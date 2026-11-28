@@ -263,3 +263,16 @@ func GetGlobalOrchestrator() *CustomerOrchestrator {
 	defer globalMu.RUnlock()
 	return globalOrch
 }
+
+// NotifyCustomerCreated 是服务层直接经仓储创建客户后的统一联动入口。
+// 入站建档、访客建档、OneID 识别等路径不经过 CustomerService.CreateOrUpdate，
+// 若不补这一跳，客户会存在于客户 360 但永远不进入旅程/标签体系。
+// global orchestrator 未装配时保持原行为（返回 nil 不报错）。
+func NotifyCustomerCreated(ctx context.Context, customer *model.Customer) {
+	if customer == nil {
+		return
+	}
+	if o := GetGlobalOrchestrator(); o != nil {
+		o.OnCustomerCreated(ctx, customer)
+	}
+}

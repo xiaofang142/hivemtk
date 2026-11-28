@@ -730,6 +730,9 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 		tenantID = hubMsg.TenantID
 	}
+	// 出站解析出的租户必须回到 ctx：能力证据仓储/授权器按 ctx 租户做隔离，
+	// 少了这步会报 capability_submit_denied: tenant_scope_invalid（2026-11-28 实测）。
+	ctx = bindOutboundTenantContext(ctx, tenantID)
 	resolvedAccountID, resolveErr := resolveOutboundAccount(ctx, tenantID, channel, accountID)
 	if resolveErr != nil {
 		sendErr = preSendFailure(channel, CategoryBadRequest, resolveErr.Error())
@@ -1104,4 +1107,16 @@ func htmlEscapeText(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// bindOutboundTenantContext 把出站解析出的租户写回 ctx，供能力证据仓储按租户隔离。
+// 只补不覆盖同租户；租户 0 保持原样（on 模式继续 fail-closed）。
+func bindOutboundTenantContext(ctx context.Context, tenantID uint) context.Context {
+	if ctx == nil || tenantID == 0 {
+		return ctx
+	}
+	if current, ok := tenant.FromContext(ctx); ok && current == tenantID {
+		return ctx
+	}
+	return tenant.WithTenantID(ctx, tenantID)
 }

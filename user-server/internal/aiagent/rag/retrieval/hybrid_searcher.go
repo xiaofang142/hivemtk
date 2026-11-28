@@ -298,8 +298,19 @@ func (h *HybridSearcher) embedQuery(ctx context.Context, query string) ([]float3
 	if h.embeddingClient == nil {
 		return nil, fmt.Errorf("embedding client not configured")
 	}
-	cfg := h.embeddingClient.DefaultConfig()
-	vec, err := h.embeddingClient.EmbedOne(ctx, cfg, query)
+	base := h.embeddingClient.DefaultConfig()
+	if base == nil {
+		return nil, fmt.Errorf("embedding config not configured")
+	}
+	// DefaultConfig 可能返回共享指针；查询侧只改副本，不能把短超时传染给批量入库。
+	cfg := *base
+	// 查询向量化是可降级步骤（失败后走关键词检索），不能沿用批量入库的 60s 超时：
+	// 云端 embedding 冷启动/不可用时，一次检索就会吃光整轮 AI 预算（实测 180s）。
+	// 收敛到 10s，失败由 Search 的既有分支降级为 keyword-only。
+	if cfg.RequestTimeout <= 0 || cfg.RequestTimeout > retrievalEmbeddingTimeoutSeconds {
+		cfg.RequestTimeout = retrievalEmbeddingTimeoutSeconds
+	}
+	vec, err := h.embeddingClient.EmbedOne(ctx, &cfg, query)
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +319,10 @@ func (h *HybridSearcher) embedQuery(ctx context.Context, query string) ([]float3
 	}
 	return vec, nil
 }
+
+// retrievalEmbeddingTimeoutSeconds 查询向量化的硬上限（秒）。批量入库仍走
+// EmbeddingConfig.RequestTimeout，不受此常量影响。
+const retrievalEmbeddingTimeoutSeconds = 10
 
 func (h *HybridSearcher) vectorSearchPG(ctx context.Context, productID string, queryVec []float32, topK int) ([]Chunk, error) {
 	if h.db == nil {

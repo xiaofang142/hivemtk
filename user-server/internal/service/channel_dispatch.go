@@ -272,6 +272,13 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 			tenantID = tid
 		}
 	}
+	// off 模式只有一个租户：桥接入站异步 AI 上下文可能没有显式绑定租户，
+	// 但入站 hub 行/账号都属于默认租户。此处回落 DefaultTenantID，否则 AI 回复
+	// 已生成也会卡在 "outbound account tenant required"（2026-11-28 实测）。
+	// on 模式仍 fail-closed，绝不跨租户猜账号。
+	if tenantID == 0 && !tenant.IsMultiTenant() {
+		tenantID = tenant.DefaultTenantID
+	}
 	if tenantID == 0 {
 		return "", fmt.Errorf("outbound account tenant required")
 	}

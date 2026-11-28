@@ -397,7 +397,9 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 			return
 		}
 		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", unifiedID, err)
+		return
 	}
+	NotifyCustomerCreated(ctx, cust)
 }
 
 func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub) error {

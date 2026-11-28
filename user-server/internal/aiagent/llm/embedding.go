@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -348,6 +349,16 @@ func (s *EmbeddingService) callProviderWithRetry(ctx context.Context, cfg *Embed
 				return vectors, nil
 			}
 			lastErr = err
+			// 超时/取消不是可退避重试的瞬时故障：本轮 AI 已经有总超时，
+			// 再等同一端点 N 次只会把检索拖满总预算（实测 60s×3，AI 直接失败）。
+			// 立即改试候选 BaseURL；没有候选就快速失败，让检索降级关键词。
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				if ci < len(candidates)-1 {
+					logger.Warnf("[Embedding] %s 请求超时，立即改试候选 BaseURL: %v", baseURL, err)
+					break
+				}
+				return nil, fmt.Errorf("embedding 调用超时（%s），已快速失败: %w", cfg.BaseURL, err)
+			}
 			// "连不上"和"连上了但失败"是两类故障：前者（端口无人监听/域名不存在）在
 			// 一次请求的生命周期内不会自愈，退避重试只会把一次检索拖成 30s；
 			// 后者（5xx/超时/限流）才值得退避。

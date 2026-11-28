@@ -285,3 +285,39 @@ func TestChannelInbound_ArchiveSentAtFromEnvelopeMilli(t *testing.T) {
 		t.Fatalf("SentAt 应等于信封 UnixMilli，got=%d", got)
 	}
 }
+
+// TestChannelDispatch_ExplicitOutboundOffModeDefaultsTenant 回归 AI 回复外发腿：
+// 桥接入站消息的 hubMsg 未携带 TenantID，异步 AI 上下文在 off 模式也不绑定租户，
+// 旧 ResolveExplicitOutboundAccount 直接报 "outbound account tenant required"，
+// AI 回复已生成却永远发不出去（2026-11-28 本地真实消息实测）。
+// off 模式只有一个租户，允许回落 DefaultTenantID；on 模式仍必须显式租户，不得放宽隔离。
+func TestChannelDispatch_ExplicitOutboundOffModeDefaultsTenant(t *testing.T) {
+	previousChannels := BridgeOutboxChannels()
+	SetBridgeOutboxChannels(append(append([]string{}, previousChannels...), "telegram"))
+	t.Cleanup(func() {
+		if len(previousChannels) > 0 {
+			SetBridgeOutboxChannels(previousChannels)
+		}
+	})
+	previousMode := tenant.CurrentMode()
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
+	tenant.SetMode(tenant.ModeOff)
+
+	ctx := context.Background()
+	chRepo := newMemChannelRepo()
+	_ = chRepo.Create(ctx, &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true})
+	accRepo := &memAccountRepo{rows: []model.ChannelAccount{
+		{ID: 9, TenantID: 1, ChannelID: 1, Name: "a", Status: 1},
+	}, nextID: 10}
+	svc := NewChannelDispatchServiceWithRepos(chRepo, &dispatchConversationRepoStub{}, accRepo)
+
+	got, err := svc.ResolveExplicitOutboundAccount(ctx, 0, "telegram", "9")
+	if err != nil || got != "9" {
+		t.Fatalf("off 模式缺租户应按默认租户解析出账号，got=%q err=%v", got, err)
+	}
+
+	tenant.SetMode(tenant.ModeOn)
+	if _, err := svc.ResolveExplicitOutboundAccount(context.Background(), 0, "telegram", "9"); err == nil {
+		t.Fatal("on 模式缺租户必须显式失败，不能回落到默认租户")
+	}
+}

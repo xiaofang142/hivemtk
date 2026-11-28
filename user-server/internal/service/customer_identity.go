@@ -106,6 +106,7 @@ func (s *CustomerIdentityService) IdentifyOrCreate(ctx context.Context, identifi
 		}
 		return nil, err
 	}
+	NotifyCustomerCreated(ctx, customer)
 
 	return customer, nil
 }

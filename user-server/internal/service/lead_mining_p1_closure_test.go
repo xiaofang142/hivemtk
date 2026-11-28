@@ -271,3 +271,33 @@ func TestP1EvidenceSnapshotReferences(t *testing.T) {
 		t.Fatal("合成/伪造 ID 必须拒绝")
 	}
 }
+
+// TestP1TailForceReplayIgnoresDedupClaim 回归真实消息的尾判死循环：
+// 首次处理被 DedupHash 占用防抖窗口后，如果没走到判定（配置/规则/上下文早退），
+// flushDueTails 每 5s 重放同一条消息；旧代码在 forced 分支仍调用 TryClaim，
+// 于是每次都“防抖命中”返回，水位永远清不掉，形成无限重放 + LLM 空转。
+// 尾判重放的语义是“明确已超过最大等待，必须分析末条”，不能再被防抖拦住。
+func TestP1TailForceReplayIgnoresDedupClaim(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"意向"}}}
+	s := p1TestService(judge, newFakeClueRepo())
+	hub := &model.MessageHub{Platform: "douyin", AccountID: "acc", ConversationID: "force-dedup-c1", MsgID: "force-dedup-m1", Direction: "inbound", SenderID: "u1", Content: "我想购买", DedupHash: "force-dedup-hash"}
+	key := leadTailKeyFor(hub)
+	s.tail.NoteEnqueued(key, 9, time.Now().Add(-time.Hour))
+	// 模拟首次处理已经占用防抖窗口，但没走到判定。
+	if !LeadDebounce().TryClaim(ctx, &model.MessageEvent{Content: hub.Content, SessionID: hub.ConversationID}, p1DebounceKey(s, hub, ctx), hub.DedupHash) {
+		t.Fatal("夹具失效：首次防抖占用应成功")
+	}
+	forced := context.WithValue(ctx, leadTailForceKey{}, true)
+	forced = context.WithValue(forced, leadTailSeqKey{}, uint64(9))
+	s.process(forced, hub)
+	if judge.calls != 1 {
+		t.Fatalf("尾判重放必须越过 DedupHash 防抖，实际调用 %d 次", judge.calls)
+	}
+	if s.tail.HasUnfinished(key) {
+		t.Fatal("判定落库后应清除待处理水位")
+	}
+}

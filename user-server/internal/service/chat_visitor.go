@@ -99,6 +99,7 @@ func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, session 
 		}
 		return fmt.Errorf("建档失败: %w", err)
 	}
+	NotifyCustomerCreated(ctx, cust)
 	return nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 )
 
 const (
@@ -262,12 +263,30 @@ var ErrJourneyVersionConflict = fmt.Errorf("journey version conflict")
 //
 // P-5 多实例权威化：读路径以 Redis（L2）为权威源，内存（L1）仅作 60s 读缓存；
 // 写路径双写（L1 + L2）保持兼容。
+// customerCounter 是总览补全用的最小客户计数口。做成窄接口而不是直接依赖
+// repository.CustomerRepository，测试可注入只实现 CountAll 的替身。
+type customerCounter interface {
+	CountAll(ctx context.Context) (int64, error)
+}
+
+// newCustomerCounter 从客户仓储接口取出 CountAll 能力；仓储未实现时返回 nil，
+// 总览退回旧口径而不是整页报错。
+func newCustomerCounter() customerCounter {
+	if c, ok := repository.NewCustomerRepository().(customerCounter); ok {
+		return c
+	}
+	return nil
+}
+
 type CustomerJourneyService struct {
 	mu          sync.RWMutex
 	states      map[string]*JourneyState
 	l1ExpiresAt map[string]time.Time
 	cache       cache.Cache
 	subscribers []JourneySubscriber
+	// customers 用于把“尚未进入旅程索引”的客户按陌生客户计入总览。
+	// 没有它时行为保持旧口径（只统计已索引客户）。
+	customers customerCounter
 }
 
 // JourneySubscriber 旅程订阅者
@@ -279,7 +298,8 @@ type JourneySubscriber interface {
 func NewCustomerJourneyService() *CustomerJourneyService {
 	return &CustomerJourneyService{
 		states: make(map[string]*JourneyState), l1ExpiresAt: make(map[string]time.Time),
-		cache: cache.GetGlobalCache(),
+		cache:     cache.GetGlobalCache(),
+		customers: newCustomerCounter(),
 	}
 }
 
@@ -290,7 +310,8 @@ func NewCustomerJourneyServiceWithCache(c cache.Cache) *CustomerJourneyService {
 	}
 	return &CustomerJourneyService{
 		states: make(map[string]*JourneyState), l1ExpiresAt: make(map[string]time.Time),
-		cache: c,
+		cache:     c,
+		customers: newCustomerCounter(),
 	}
 }
 
@@ -916,6 +937,17 @@ func (s *CustomerJourneyService) GetOverview(ctx context.Context) *JourneyOvervi
 		}
 		overview.TotalEvents += len(state.StageHistory)
 	})
+
+	// 客户 360 里有档案、但从未触发旅程的客户不是“不存在”。旧口径只统计
+	// 旅程索引成员，导致“客户总数=1、客户 360=37”的误导读数。这里把差额
+	// 计入陌生客户；已索引客户仍按权威阶段计数，不会重复。
+	if s.customers != nil {
+		if total, err := s.customers.CountAll(ctx); err == nil && total > int64(overview.TotalCustomers) {
+			missing := int(total) - overview.TotalCustomers
+			stageCounts[StageStranger] += missing
+			overview.TotalCustomers = int(total)
+		}
+	}
 
 	for _, st := range AllStages {
 		count := stageCounts[st]

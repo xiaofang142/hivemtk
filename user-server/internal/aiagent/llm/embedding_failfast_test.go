@@ -96,3 +96,43 @@ func TestEmbeddingServerErrorStillRetries(t *testing.T) {
 		t.Fatalf("未观察到退避痕迹（耗时 %.1fs），重试链路可能被误伤", elapsed.Seconds())
 	}
 }
+
+// TestEmbeddingTimeoutFailsFast 回归 2026-11-28 真实消息：HF Space embedding 冷启动时
+// 单次请求 60s 超时被重试 3 次（约 180s），检索节点直到 AI 总超时才返回，
+// 客户消息已经入库却永远拿不到 AI 回复。超时属于"本轮已无时间预算"，
+// 必须立即失败并让检索降级到关键词，不能在同一请求里反复等满。
+func TestEmbeddingTimeoutFailsFast(t *testing.T) {
+	clearEmbeddingEnv(t)
+	var mu sync.Mutex
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		time.Sleep(1500 * time.Millisecond)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := NewEmbeddingService()
+	cfg := embeddingErrConfig(svc, srv.URL+"/v1")
+	cfg.MaxRetries = 3
+	cfg.RequestTimeout = 1
+
+	start := time.Now()
+	_, err := svc.Embed(context.Background(), cfg, []string{"hello"})
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("请求超时应返回错误")
+	}
+	mu.Lock()
+	got := hits
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("超时不应重试同一端点，期望 1 次请求，实际 %d 次", got)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("超时快速失败失效：耗时 %.1fs", elapsed.Seconds())
+	}
+}

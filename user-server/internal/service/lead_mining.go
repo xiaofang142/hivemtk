@@ -541,7 +541,9 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 
 	// T040：复用 ai_debounce.go 的窗口配置做线索去重；无 dedup_hash 的测试/历史
 	// 消息不参与，避免把不同来源的消息误合并。
-	if hub.DedupHash != "" {
+	// 尾判重放（forced）必须越过防抖：它的语义是“已超过最大等待，必须分析末条”，
+	// 再被同一个 DedupHash 拦住会让水位永远清不掉，形成每 5s 一次的空转重放。
+	if hub.DedupHash != "" && !forced {
 		evt := &model.MessageEvent{Content: content, SessionID: hub.ConversationID}
 		if !LeadDebounce().TryClaim(ctx, evt, debounceKey, hub.DedupHash) {
 			logger.Infof("[lead-mining] 防抖命中，跳过重复消息 msgID=%s hash=%s", hub.MsgID, hub.DedupHash)
@@ -1293,6 +1295,7 @@ func (s *Service) resolveCustomer(ctx context.Context, platform, sourceAccountID
 		}
 		return nil, cerr
 	}
+	NotifyCustomerCreated(ctx, candidate)
 	return candidate, nil
 }
 

@@ -36,7 +36,7 @@
 | D-10 | P2 | M1 | 监控 `sync_gap` 常驻 5–10 条 | seed message_hub 与 inbox 的平台/账号/客户三元组不一致；群聊标记错误 | **FIXED** |
 | D-11 | P2 | B1 | 新建渠道账号 `identify_code=""`，扩展端无法立即上报 | Create 不生成识别码 | **FIXED** |
 | D-12 | P3 | B3 | `/api/geo/entity/list?page_size=10` 返回 page_size=20 | **误报**：后端契约为 `limit`，前端 `geoEntity.js` 也传 `limit`；用错参数才回默认 20 | CLOSED（非缺陷） |
-| D-13 | P3 | B4 | 客户旅程 `total_customers=1`，客户 360 为 37 行；页面标签“客户总数” | 口径是 journey 索引内客户，未在 UI 明示 | OPEN（口径待产品确认） |
+| D-13 | P3 | B4 | 客户旅程 `total_customers=1`，客户 360 为 78 行 | 总览只统计 journey 索引成员，未索引客户被完全漏掉 | **FIXED**：未索引客户按陌生客户计入总量；实测 78 客户 / 78 总数、stranger 77 |
 | D-14 | P3 | B1 | 停用渠道后无法从管理页恢复 | 列表不含停用预设 + 全局渠道读取缺失 | **FIXED** |
 | D-15 | P2 | B1 | opensource 下 `/api/channels` 暴露微信公众号/个微/钉钉/京东/B站/微博/拼多多/淘宝/抖店/快手小店 | `edition.domesticChannelCodes` 只覆盖 7 个码 | **FIXED** |
 | D-16 | P1 | B2 | 线索通知投递失败：`authorization_denied: recipient disabled/status/role` | `IsValidSystemUserRole` 只认 admin/user，不认 v3.1 的 customer_service/staff | **FIXED** |
@@ -50,7 +50,7 @@
 
 | ID | 依赖 | 证据 | 影响 |
 |---|---|---|---|
-| X-01 | LLM 免费额度/速率 | 运行期 provider 指向本机 `127.0.0.1:8300` 的 free-llm-proxy（上游 Pollinations，免费 1 次/45 秒）；proxy 串行排队，单次约 46 秒。代理日志显示 `event=ok`，但线索判定需要多次调用，耗时长 | 全链路判定需数分钟；本轮已投递最终线索消息并轮询判定/线索/通知结果 |
+| X-01 | LLM 供应商延迟/额度 | 当前 provider `tokenrouter-free`（deepseek-v4.1-flash）单次意图 9–18 秒；健康检查旧 5s 误判 down，已把 `agent_llm.default_health_check_timeout` 调到 15s，`/health inference=up`；回复生成已可用。模型偶发用阿拉伯语回复中文提问，属模型质量问题 | 已用配置修正健康误判；语言漂移记模型质量风险 |
 | X-02 | 真实渠道凭证/扩展登录态 | 本机无抖音/企微/TG/WA 账号 | 只验证协议入口与模拟上报，不做真实外发；触达闸门实测拦截 |
 
 ## D. 修复与回归证据

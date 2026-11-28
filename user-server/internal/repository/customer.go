@@ -478,6 +478,16 @@ func (r *customerRepository) FindByIdentityAll(ctx context.Context, phone, email
 	return customers, nil
 }
 
+// CountAll 返回当前租户未删除客户总数。供客户旅程总览把“尚未进入旅程索引”
+// 的客户补成陌生客户，避免总览读数远小于客户 360。
+func (r *customerRepository) CountAll(ctx context.Context) (int64, error) {
+	var n int64
+	if err := dbFromCtx(ctx).Model(&model.Customer{}).Count(&n).Error; err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 func (r *customerRepository) CountNotEmpty(ctx context.Context, fieldName string) (int64, error) {
 	if fieldName == "" {
 		return 0, nil
