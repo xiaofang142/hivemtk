@@ -18,8 +18,12 @@
            - connect-src 收死 'self'：SDK 宿主侧脚本不发网络请求，WS/API 都发生在 iframe 文档内，
              由 iframe 自身的文档源管辖，宿主 CSP 不约束
            - frame-ancestors 不写：该指令经 <meta> 交付会被浏览器忽略（仅 HTTP 响应头有效），
-             GitHub Pages 也无法自定义响应头，写进 meta 只会每屏刷一条控制台告警 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://work.xapptool.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-src https://work.xapptool.cn" />
+             GitHub Pages 也无法自定义响应头，写进 meta 只会每屏刷一条控制台告警
+           - script-src 必须放行 'unsafe-eval'（2026-11-28 事故复盘）：vue-i18n 9 的 JIT 消息编译器
+             在运行时用 new Function 编译文案；禁 eval 会让所有使用 $t() 的组件抛 EvalError，
+             整站只剩 skip-link。根治需引入 @intlify/unplugin-vue-i18n 预编译文案（后续项）；
+             当前为纯静态站、无用户输入，在保留其余收口指令的前提下放行 eval 风险可控 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' https://work.xapptool.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-src https://work.xapptool.cn" />
 
     <!-- Open Graph / 社交分享 -->
     <meta property="og:type" content="website" />
@@ -126,28 +130,8 @@
   <body>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
-    <!-- HiveMTK 网页客服浮标（右下角）— 接 work.xapptool.cn 的 web 渠道智能体 -->
-    <script>
-      // SDK auto-init 会读取此全局配置创建唯一实例（避免 onload 重复 new 出双浮标）
-      window.MarketingChatWidgetConfig = {
-        appKey: 'ak_79Zw7HWzR5wNUnNn6QMnkw8B',
-        apiBaseURL: 'https://work.xapptool.cn',
-        title: 'HiveMTK 在线客服',
-        welcome: '您好！我是 HiveMTK 智能客服，请问有什么可以帮您？',
-        color: '#1989fa',
-        position: 'bottom-right'
-      };
-      (function() {
-        var s = document.createElement('script');
-        // 路径必须是 /embed/（work.xapptool.cn 的该前缀反代到 user-server 的 SDK 静态目录）；
-        // 旧值 /embed-sdk-dist/ 在 nginx 与 user-server 两侧都没有对应产物，浮标从未加载出来
-        s.src = 'https://work.xapptool.cn/embed/marketing-chat-widget.iife.js';
-        s.async = true;
-        s.onerror = function() {
-          console.error('[客服浮标] SDK 加载失败：work.xapptool.cn/embed/marketing-chat-widget.iife.js');
-        };
-        document.head.appendChild(s);
-      })();
-    </script>
+    <!-- HiveMTK 网页客服浮标（右下角）— 接 work.xapptool.cn 的 web 渠道智能体
+         CSP 未放行 'unsafe-inline'，引导逻辑必须外置到 public/widget-init.js（同源脚本才被放行） -->
+    <script src="/widget-init.js"></script>
   </body>
 </html>

@@ -60,16 +60,20 @@ const shellText = readFileSync(distIndex, 'utf-8')
 // 右下角客服整块消失——而当时构建、断言、发布全部是绿的：没有任何门禁看这一项。
 // 浮动 SDK 由 work.xapptool.cn 提供（实测 200 / 11984 B），是**在服能力**，不是死代码。
 // 判定规约与在服依赖清单见 ~/Documents/www/go/hivemtk/deploy/README.md §9（deploy/ 不入 git）。
-// 这里只断言「壳里还挂着」两件事：配置全局 + SDK 地址；两者缺一，浮标就加载不出来。
-// 断言对象是 dist/index.html 而不是源文件——改名/重构 index.html 时，只要产物里少了就拦。
+// 这里只断言「产物里还挂着」两件事：配置全局 + SDK 地址；两者缺一，浮标就加载不出来。
+// 2026-11-28 起引导逻辑从内联脚本外置到 public/widget-init.js（CSP 不放行 'unsafe-inline'），
+// 因此断言对象是 dist/index.html + dist/widget-init.js 的合并文本；两个文件都缺就拦。
+const widgetInitPath = resolve(distDir, 'widget-init.js')
+const widgetText = existsSync(widgetInitPath) ? readFileSync(widgetInitPath, 'utf-8') : ''
+const widgetGateText = shellText + '\n' + widgetText
 const WIDGET_MARKERS = [
   ['配置全局 window.MarketingChatWidgetConfig', 'window.MarketingChatWidgetConfig'],
   ['SDK 地址 https://work.xapptool.cn/embed/marketing-chat-widget.iife.js',
     'https://work.xapptool.cn/embed/marketing-chat-widget.iife.js'],
 ]
-const missing = WIDGET_MARKERS.filter(([, marker]) => !shellText.includes(marker))
+const missing = WIDGET_MARKERS.filter(([, marker]) => !widgetGateText.includes(marker))
 if (missing.length > 0) {
-  console.error('✗ dist/index.html 里缺少网页客服浮标（这是官网唯一的运行期外部依赖，不是死代码）：')
+  console.error('✗ dist/index.html 或 dist/widget-init.js 里缺少网页客服浮标（这是官网唯一的运行期外部依赖，不是死代码）：')
   for (const [label] of missing) console.error(`    - ${label}`)
   console.error('  浮标由 work.xapptool.cn 的 web 渠道智能体提供，删掉后线上右下角客服直接消失，')
   console.error('  而构建/发布全程仍会全绿。确实要下线客服，请先改这道门并在 deploy/README.md §9 登记。')
