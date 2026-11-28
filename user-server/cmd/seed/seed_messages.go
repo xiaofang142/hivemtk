@@ -248,6 +248,10 @@ func (s *messagesSeeder) buildUnifiedReplies(messages []model.UnifiedMessage) []
 	return replies
 }
 
+// inboxSeedPlatforms 必须与 reachSeeder.buildInboxConversations 的平台轮转一致，
+// 否则 message_hub 与 inbox 的 (platform,account,customer) 三元组对不上。
+var inboxSeedPlatforms = []string{"wecom", "douyin", "xiaohongshu", "feishu", "dingtalk", "whatsapp", "telegram"}
+
 func (s *messagesSeeder) buildMessageHub(accounts []model.PlatformAccount, ctx *SeedContext) []model.MessageHub {
 	if len(accounts) == 0 {
 		return nil
@@ -271,6 +275,24 @@ func (s *messagesSeeder) buildMessageHub(accounts []model.PlatformAccount, ctx *
 		direction := directions[i%len(directions)]
 		msgType := msgTypes[i%len(msgTypes)]
 		acc := accounts[i%len(accounts)]
+		// 收件箱会话由 reachSeeder 生成（platforms 7 循环、account seed-account-N、
+		// 会话/客户取 ctx 中已播种的真实行）。message_hub 必须落进同一组
+		// (platform, account, customer) 三元组，否则 /monitor/anomalies 会把这些
+		// 历史消息报成 sync_gap（2026-11-28 深审计实测 5 条常驻）。
+		conversationID := fmt.Sprintf("seed-conv-%d", (i%8)+1)
+		accountID := acc.AccountID
+		customerID := fmt.Sprintf("seed-hub-customer-%d", (i%5)+1)
+		if len(ctx.SessionIDs) > 0 {
+			idx := i % 15
+			platform = inboxSeedPlatforms[idx%len(inboxSeedPlatforms)]
+			conversationID = ctx.SessionIDs[idx%len(ctx.SessionIDs)]
+			accountID = fmt.Sprintf("seed-account-%d", idx+1)
+			if len(ctx.CustomerIDs) > 0 {
+				customerID = ctx.CustomerIDs[idx%len(ctx.CustomerIDs)]
+			}
+		} else if len(ctx.CustomerIDs) > 0 {
+			customerID = ctx.CustomerIDs[i%len(ctx.CustomerIDs)]
+		}
 		sentAt := hoursAgo(randInt(1, 96))
 		isAI := i%4 == 0
 		var aiAgent string
@@ -283,24 +305,29 @@ func (s *messagesSeeder) buildMessageHub(accounts []model.PlatformAccount, ctx *
 		} else {
 			content = fmt.Sprintf(`{"type":"%s","url":"https://example.com/seed/hub-%d","desc":"%s %s"}`, msgType, i+1, extras[i%len(extras)], seedTag)
 		}
-		customerID := fmt.Sprintf("seed-hub-customer-%d", (i%5)+1)
-		if len(ctx.CustomerIDs) > 0 {
-			customerID = ctx.CustomerIDs[i%len(ctx.CustomerIDs)]
+		// 收件箱会话是单聊（REACH seedInboxConversations）；把同一会话里的消息
+		// 标成群聊会让 inboxCustomerID 改用 conversation_id，而 inbox 行是按
+		// 客户 UUID 建的，monitor 会把这些行永久报成 sync_gap。
+		isGroup := i%6 == 0 && len(ctx.SessionIDs) == 0
+		// 出站行的 inbox 客户键取 receiver_id（inboxCustomerID）；种子里写
+		// seed-recv-N 会让纯出站会话与收件箱客户 UUID 对不上，产生 sync_gap。
+		receiverID := fmt.Sprintf("seed-recv-%d", (i%3)+1)
+		if len(ctx.SessionIDs) > 0 {
+			receiverID = customerID
 		}
-		isGroup := i%6 == 0
 		h := model.MessageHub{
 			MsgID:          fmt.Sprintf("seed-hub-%d", i+1),
 			Platform:       platform,
-			AccountID:      acc.AccountID,
+			AccountID:      accountID,
 			Direction:      direction,
 			MsgType:        msgType,
 			SenderID:       customerID,
 			SenderName:     fmt.Sprintf("客户%d号", (i%5)+1),
-			ReceiverID:     fmt.Sprintf("seed-recv-%d", (i%3)+1),
+			ReceiverID:     receiverID,
 			ReceiverName:   fmt.Sprintf("客服%d号", (i%3)+1),
 			Content:        content,
 			MediaURL:       fmt.Sprintf("https://example.com/seed/hub-media-%d", i+1),
-			ConversationID: fmt.Sprintf("seed-conv-%d", (i%8)+1),
+			ConversationID: conversationID,
 			IsGroup:        isGroup,
 			GroupID: func() string {
 				if isGroup {

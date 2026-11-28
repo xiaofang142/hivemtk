@@ -234,6 +234,28 @@ func (r *InboxConversationRepository) UpdateLastMessage(ctx context.Context, id 
 		}).Error
 }
 
+// RecordOutbound 记录一条出站消息：刷新预览/活动时间/来源，总数 +1，未读不变。
+// 与 UpdateLastMessage 分开，是因为出站不代表“客户发来一条”，不能加未读。
+func (r *InboxConversationRepository) RecordOutbound(ctx context.Context, id uint, content string, at time.Time, from string) error {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	if limit := previewMaxLen(); len(content) > limit {
+		content = content[:limit]
+	}
+	if strings.TrimSpace(from) == "" {
+		from = "ai"
+	}
+	return r.db.WithContext(ctx).Model(&model.InboxConversation{}).Where("id = ?", id).
+		Updates(map[string]any{
+			"last_message_preview": content,
+			"last_message_at":      at,
+			"last_message_from":    from,
+			"last_activity_at":     at,
+			"total_count":          gorm.Expr("total_count + 1"),
+		}).Error
+}
+
 func (r *InboxConversationRepository) GetByID(ctx context.Context, id uint) (*model.InboxConversation, error) {
 	var conv model.InboxConversation
 	err := r.db.WithContext(ctx).First(&conv, id).Error

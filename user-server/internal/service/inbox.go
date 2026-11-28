@@ -17,6 +17,7 @@ import (
 
 	"hivemtk-user/internal/repository"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"sort"
 
@@ -145,6 +146,8 @@ type InboxService struct {
 	assignmentRepo *repository.InboxAssignmentRepository
 	hubRepo        *repository.MessageHubRepository
 	sessionMsgRepo *repository.SessionMessageRepository
+	sessionRepo    *repository.CustomerSessionRepository
+	customerRepo   repository.CustomerRepository
 	mu             sync.RWMutex
 
 	staffLoadCache map[string]int
@@ -158,17 +161,23 @@ func NewInboxService() *InboxService {
 	var assignmentRepo *repository.InboxAssignmentRepository
 	var hubRepo *repository.MessageHubRepository
 	var sessionMsgRepo *repository.SessionMessageRepository
+	var sessionRepo *repository.CustomerSessionRepository
+	var customerRepo repository.CustomerRepository
 	if repository.DBReady() {
 		inboxRepo = repository.NewInboxConversationRepository()
 		assignmentRepo = repository.NewInboxAssignmentRepository()
 		hubRepo = repository.NewMessageHubRepository()
 		sessionMsgRepo = repository.NewSessionMessageRepository()
+		sessionRepo = repository.NewCustomerSessionRepository()
+		customerRepo = repository.NewCustomerRepository()
 	}
 	return &InboxService{
 		inboxRepo:      inboxRepo,
 		assignmentRepo: assignmentRepo,
 		hubRepo:        hubRepo,
 		sessionMsgRepo: sessionMsgRepo,
+		sessionRepo:    sessionRepo,
+		customerRepo:   customerRepo,
 		staffLoadCache: make(map[string]int),
 	}
 }
@@ -248,6 +257,7 @@ func (s *InboxService) UpsertFromHubMessage(ctx context.Context, msg *model.Mess
 	if err != nil {
 		return nil, err
 	}
+	s.ensureCustomerFromHub(ctx, msg)
 	return conv, nil
 }
 
@@ -301,7 +311,93 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 	if err != nil {
 		return nil, err
 	}
+	s.ensureCustomerFromHub(ctx, msg)
 	return conv, nil
+}
+
+// ensureCustomerFromHub 让统一收件箱里的每个单聊入站发送者都有 CDP 客户档案。
+//
+// 现状只有 SmartCSOrchestrator 对 wechat/douyin/xiaohongshu 三渠道建档，TikTok/
+// 快手/闲鱼/TG/WA/邮件等桥接渠道的发送者一直只存在 inbox/message_hub，客户 360
+// 与 OneID 里查不到（2026-11-28 深审计实测 customer_channels=0）。这里收口到
+// InboxService（所有入站都会经过），用与线索发掘相同的稳定 UnifiedID 生成规则。
+// 失败只告警：收件箱落库是主链路，客户档案是增强层。
+func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.MessageHub) {
+	if s == nil || s.customerRepo == nil || msg == nil {
+		return
+	}
+	if msg.Direction != "inbound" || msg.IsGroup || msg.SenderID == "" || msg.Platform == "" {
+		return
+	}
+	if msg.Extra != nil {
+		if st, _ := msg.Extra["sender_type"].(string); st == "self" || st == "agent" || st == "system" {
+			return
+		}
+	}
+	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
+	var unifiedID string
+	switch platform {
+	case "web_embed", "web":
+		// 网页客服与 VisitorChatService.ensureVisitorCustomer 共用同一键，避免同一
+		// 访客在 CDP 里出现两条（一条 visitor: 一条 lm:）。
+		unifiedID = "visitor:" + msg.AccountID + ":" + msg.SenderID
+	default:
+		unifiedID = leadMiningUnifiedIDFor(platform, msg.AccountID, msg.SenderID)
+	}
+	if unifiedID == "" {
+		return
+	}
+	if msg.TenantID > 0 {
+		ctx = tenant.WithTenantID(ctx, msg.TenantID)
+	}
+	now := time.Now()
+	if existing, err := s.customerRepo.GetByUnifiedID(ctx, unifiedID); err == nil && existing != nil {
+		changed := false
+		if existing.Name == "" && msg.SenderName != "" {
+			existing.Name = msg.SenderName
+			changed = true
+		}
+		if existing.SourceChannel == "" {
+			existing.SourceChannel = platform
+			changed = true
+		}
+		if existing.SourceAccountID == "" {
+			existing.SourceAccountID = msg.AccountID
+			changed = true
+		}
+		if existing.SourceConversationID == "" && msg.ConversationID != "" {
+			existing.SourceConversationID = msg.ConversationID
+			changed = true
+		}
+		existing.LastTouchAt = &now
+		changed = true
+		if changed {
+			if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
+				logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
+			}
+		}
+		return
+	}
+	cust := &model.Customer{
+		UnifiedID:            unifiedID,
+		Name:                 msg.SenderName,
+		SourceChannel:        platform,
+		SourceAccountID:      msg.AccountID,
+		SourceConversationID: msg.ConversationID,
+		SourceMessageID:      msg.MsgID,
+		Tags:                 "[\"inbound\"]",
+		ChurnRisk:            "low",
+		FirstTouchAt:         &now,
+		LastTouchAt:          &now,
+	}
+	applyLeadMiningIdentity(cust, platform, msg.SenderID)
+	if err := s.customerRepo.Create(ctx, cust); err != nil {
+		// 并发同一发送者：唯一键冲突时回读一次，不把已存在的档案当失败。
+		if existing, gerr := s.customerRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && existing != nil {
+			return
+		}
+		logger.Warnf("[Inbox] 入站客户建档失败 unified_id=%s: %v", unifiedID, err)
+	}
 }
 
 func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub) error {
@@ -831,6 +927,40 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 //
 // 统一收件箱的消息来源有两套存储，必须合并后才能给坐席看到完整会话流：
 //  1. message_hub：webhook / 渠道接入（企微、抖音等）的消息中台；
+//
+// inboxAISessionID 复刻 SmartCSOrchestrator.findOrCreateSession 的稳定会话键：
+// sess_<platform>_<accountID>_<oneID>。收件箱合并 AI 回复时用它兜底，
+// 权威来源仍是 customer_sessions 行（GetByUserID）。
+func inboxAISessionID(platform, accountID, customerID string) string {
+	p := strings.TrimSpace(platform)
+	a := strings.TrimSpace(accountID)
+	c := strings.TrimSpace(customerID)
+	if p == "" || a == "" || c == "" {
+		return ""
+	}
+	return fmt.Sprintf("sess_%s_%s_%s", p, a, c)
+}
+
+// InboxSessionIDCandidates 给「按收件箱会话找客服会话」的调用方（人工回复、
+// 接管、消息合并）返回候选键：渠道原始 conversation_id + AI 会话稳定键。
+// 桥接渠道两者不同（audit-conv-1 vs sess_tiktok_1_buyer），只查前者会让
+// 收件箱人工回复 404「客服会话不存在」（2026-11-28 分支审计实测）。
+func InboxSessionIDCandidates(platform, accountID, customerID, conversationID string) []string {
+	out := make([]string, 0, 2)
+	seen := make(map[string]struct{}, 2)
+	for _, sid := range []string{strings.TrimSpace(conversationID), inboxAISessionID(platform, accountID, customerID)} {
+		if sid == "" {
+			continue
+		}
+		if _, dup := seen[sid]; dup {
+			continue
+		}
+		seen[sid] = struct{}{}
+		out = append(out, sid)
+	}
+	return out
+}
+
 //  2. session_messages：网页 widget 访客消息 + 坐席在客服会话里的回复，
 //     以 session_id 关联（InboxConversation.ConversationID == SessionMessage.SessionID）。
 //
@@ -858,7 +988,73 @@ func (s *InboxService) GetMessagesByConversation(ctx context.Context, conversati
 
 	var sms []*model.SessionMessage
 	if s.sessionMsgRepo != nil && s.sessionMsgRepo.HasTable(ctx) {
-		sms, _ = s.sessionMsgRepo.ListAllBySessionID(ctx, conv.ConversationID)
+		// AI/坐席回复写在客服会话里（session_id=sess_<platform>_<account>_<oneID>），
+		// 而收件箱会话键是渠道原始 conversation_id。只查后者会让 AI 回复在
+		// 统一收件箱线程里完全不可见（2026-11-28 分支审计实测）。
+		sessionIDs := []string{strings.TrimSpace(conv.ConversationID)}
+		if s.sessionRepo != nil && strings.TrimSpace(conv.CustomerID) != "" {
+			if rows, err := s.sessionRepo.GetByUserID(ctx, conv.CustomerID); err == nil {
+				for _, sess := range rows {
+					if sess == nil {
+						continue
+					}
+					if sess.Platform == model.Platform(conv.Platform) && sess.AccountID == conv.AccountID {
+						sessionIDs = append(sessionIDs, sess.SessionID)
+					}
+				}
+			}
+		}
+		if aiSID := inboxAISessionID(conv.Platform, conv.AccountID, conv.CustomerID); aiSID != "" {
+			sessionIDs = append(sessionIDs, aiSID)
+		}
+		seenSID := make(map[string]struct{}, len(sessionIDs))
+		seen := make(map[uint]struct{}, len(sms))
+		// AI 会话落库时会把客户消息再写一份到 session_messages；与 message_hub
+		// 的同一句相差通常 <1s。合并线程时按「同发送者 + 同内容 + ≤2s」去重，
+		// 否则客户会看到自己说的话出现两遍（2026-11-28 分支审计实测）。
+		isHubEcho := func(sm *model.SessionMessage) bool {
+			if sm == nil {
+				return false
+			}
+			content := strings.TrimSpace(sm.Content)
+			for _, h := range hubs {
+				if h == nil || strings.TrimSpace(h.Content) != content {
+					continue
+				}
+				if strings.TrimSpace(h.SenderID) != strings.TrimSpace(sm.SenderID) {
+					continue
+				}
+				dt := h.SentAt.Sub(sm.CreatedAt)
+				if dt < 0 {
+					dt = -dt
+				}
+				if dt <= 2*time.Second {
+					return true
+				}
+			}
+			return false
+		}
+		for _, sid := range sessionIDs {
+			sid = strings.TrimSpace(sid)
+			if sid == "" {
+				continue
+			}
+			if _, dup := seenSID[sid]; dup {
+				continue
+			}
+			seenSID[sid] = struct{}{}
+			rows, _ := s.sessionMsgRepo.ListAllBySessionID(ctx, sid)
+			for _, sm := range rows {
+				if sm == nil || isHubEcho(sm) {
+					continue
+				}
+				if _, dup := seen[sm.ID]; dup {
+					continue
+				}
+				seen[sm.ID] = struct{}{}
+				sms = append(sms, sm)
+			}
+		}
 	}
 
 	type mergedMsg struct {

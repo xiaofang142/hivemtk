@@ -297,3 +297,28 @@ func TestMatchModuleSegsTailWildcard(t *testing.T) {
 		}
 	}
 }
+
+// TestGuardModulePath_OffModeRejectsUnownedPaidModule 离线单机（TENANT_MODE=off）
+// 也必须执行模块闸：off 模式只是没有"订阅关系"，不是"所有买断模块白送"。
+//
+// 2026-11-28 审计 AC-21 实测：browser-automation 未开通（/api/modules/my 23/24），
+// 菜单按模块闸剪掉（246/258），但 cs01/staff01 直接调
+// GET /api/browser-automation/tasks 返回 200 —— GuardModulePath 里
+// `if enabled || !tenant.IsMultiTenant() { 放行 }` 把整个闸在 off 模式短路了。
+// 对照事实源：service/module_catalog.go offlineGiftModuleRows 明确把
+// browser-automation 排除在离线赠送之外（"保持不可购不可用"）。
+func TestGuardModulePath_OffModeRejectsUnownedPaidModule(t *testing.T) {
+	orig := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(orig) })
+
+	withChecker(t, fakeChecker{enabled: map[string]bool{}})
+	if !runThroughPath(GuardModulePath(), "/api/browser-automation/tasks") {
+		t.Fatal("off 模式下未开通的买断模块被放行：菜单没有、接口可用（AC-21 口径不一致）")
+	}
+
+	withChecker(t, fakeChecker{enabled: map[string]bool{"browser-automation": true}})
+	if runThroughPath(GuardModulePath(), "/api/browser-automation/tasks") {
+		t.Fatal("模块已开通时不应被拦")
+	}
+}

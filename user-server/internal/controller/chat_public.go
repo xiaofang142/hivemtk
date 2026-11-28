@@ -296,6 +296,9 @@ func (ctrl *ChatPublicController) SendMessage(c *gin.Context) {
 		MediaType   string `json:"media_type"`
 		MediaName   string `json:"media_name"`
 		MediaSize   int64  `json:"media_size"`
+		// Timezone 访客浏览器自报 IANA 时区（J-12）；漏绑会让“静默窗口按客户时区”
+		// 的功能永远拿不到数据（2026-11-28 深审计实测）。
+		Timezone string `json:"timezone,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		response.Error(c, http.StatusBadRequest, "请求参数错误", err.Error())
@@ -319,6 +322,7 @@ func (ctrl *ChatPublicController) SendMessage(c *gin.Context) {
 		MediaType:   body.MediaType,
 		MediaName:   body.MediaName,
 		MediaSize:   body.MediaSize,
+		Timezone:    body.Timezone,
 	}
 	result, err := ctrl.visitorSvc.SendMessage(c.Request.Context(), req)
 	if err != nil {

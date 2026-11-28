@@ -11,10 +11,15 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrHandoffTenantContextMissing on 模式下拿不到租户归属时拒绝扫/写 customer_sessions。
 var ErrHandoffTenantContextMissing = errors.New("handoff: 表 customer_sessions 需要租户上下文但 ctx 未绑定")
+
+// ErrHandoffDecisionExists 同一 (tenant, decision_id) 已存在：规则已应用过。
+// 转派链 cron 每轮都会重新匹配未解决会话，重复写决策记录不是故障，是必然重放。
+var ErrHandoffDecisionExists = errors.New("handoff: 转派决策记录已存在")
 
 // HandoffChainRepository 转派链规则与决策记录查询收口
 //
@@ -146,7 +151,14 @@ func (r *HandoffChainRepository) CreateHandoffDecisionRecord(ctx context.Context
 	if r.db == nil {
 		return nil
 	}
-	return r.db.WithContext(ctx).Create(record).Error
+	res := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(record)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrHandoffDecisionExists
+	}
+	return nil
 }
 
 // EscalateSession 会话升级：本租户内 status → escalated

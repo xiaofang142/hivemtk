@@ -49,7 +49,8 @@ func seatEngine(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Setenv("ENABLE_DEBUG_ROUTES", "true")
 	database := testutil.NewTestDB(t,
 		&model.CustomerSession{}, &model.InboxConversation{}, &model.InboxAssignment{},
-		&model.SystemUser{}, &model.RoleMenuPermission{}, &model.SystemConfigKV{})
+		&model.SystemUser{}, &model.RoleMenuPermission{}, &model.SystemConfigKV{},
+		&model.TenantModule{})
 	if database == nil {
 		t.Skip("测试库不可达")
 	}

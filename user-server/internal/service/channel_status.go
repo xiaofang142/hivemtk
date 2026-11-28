@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -42,7 +43,14 @@ func (r *channelStatusReader) Available() bool {
 }
 
 func (r *channelStatusReader) ChannelByID(ctx context.Context, tenantID, id uint) (*model.Channel, error) {
-	return r.ch.GetByID(ctx, tenantID, id)
+	ch, err := r.ch.GetByID(ctx, tenantID, id)
+	if err != nil || ch != nil {
+		return ch, err
+	}
+	// 预设渠道是跨租户全局模板（tenant_id=0）；停用闸门只按租户查会把
+	// 已启用账号对应的全局渠道误判为“渠道已停用”，AI/人工出站全断
+	// （2026-11-28 分支审计实测 outbound: 渠道已停用）。
+	return r.ch.GetByID(tenant.WithSystemScope(ctx), repository.ChannelGlobalTenantID, id)
 }
 
 func (r *channelStatusReader) AccountByID(ctx context.Context, tenantID, id uint) (*model.ChannelAccount, error) {

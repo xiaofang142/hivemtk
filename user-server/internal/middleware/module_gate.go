@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"hivemtk-user/internal/domain/errors"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 
@@ -139,19 +138,22 @@ func GuardModulePath() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		// 注意：即便 off 模式要「全部放行」，也必须**先调用 checker**——
+		// 注意：即便要「全部放行」，也必须**先调用 checker**——
 		// checker 的 ctx 透传是既有契约（TestGateThreadsRequestContextToChecker），
 		// 直接 return 会把「模块开关读到的是哪个租户」这条证据链掐断。
-		_ = tenant.IsMultiTenant()
 		checker := currentModuleGate()
 		if checker == nil {
 			c.Next()
 			return
 		}
 		enabled := checker.IsEnabled(c.Request.Context(), owner)
-		// 私域独立部署（TENANT_MODE=off）没有「订阅」这层商业关系：整实例就是
-		// 一个商户的自有系统，未订阅不等于不可用（A17）。
-		if enabled || !tenant.IsMultiTenant() {
+		// 私域独立部署（TENANT_MODE=off）没有「订阅」这层商业关系，但**不等于**
+		// 所有买断模块都可用：off 启动时 bootstrapOffline 会落基础模块 + 0 元赠送
+		// 模块（service/module_catalog.go offlineGiftModuleRows），browser-automation
+		// 被明确排除（¥1 买断、本地无支付通道）。若此处按租户形态整体短路，
+		// 就会出现「菜单已按模块闸剪掉、接口却 200」——2026-11-28 审计 AC-21 实测。
+		// 闸的判定只看该模块是否在开通行集合里，与租户形态无关。
+		if enabled {
 			c.Next()
 			return
 		}

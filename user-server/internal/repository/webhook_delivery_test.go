@@ -58,7 +58,7 @@ func TestWebhookDeliveryRepository_StaleClaimCannotCompleteNewerClaim(t *testing
 	if err != nil || oldClaim == nil {
 		t.Fatalf("旧 claim 应成功: %+v err=%v", oldClaim, err)
 	}
-	newVersion := now.Add(20 * time.Second)
+	newVersion := now.Add(20 * time.Second).Truncate(time.Microsecond)
 	if err := database.Model(&model.WebhookDelivery{}).Where("id = ?", row.ID).Updates(map[string]any{
 		"status": "replaying", "attempts": 5, "updated_at": newVersion, "last_error": "new-claim",
 	}).Error; err != nil {

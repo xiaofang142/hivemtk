@@ -25,6 +25,13 @@ func (s *InboxIngressService) resolveRoute(ctx context.Context, event *model.Mes
 	// 租户来源有两处：事件载荷里带的 tenant_id（webhook 解析器写入）、
 	// 或请求 ctx 上绑定的租户（管理端/内部调用）。两者都不存在时不读任何规则。
 	// 这里补齐而不是让引擎自己去猜：规则表的 tenant_id 是字符串，而 ctx 是 uint。
+	//
+	// 2026-11-28 审计 F-04：网页客服 SendMessage 构造的 MessageEvent 不带 Extra，
+	// 直接写 map 会 panic（assignment to entry in nil map），公开发消息接口 500。
+	// Extra 是可选载荷，缺失时按空 map 处理，不能假定调用方一定初始化。
+	if event.Extra == nil {
+		event.Extra = map[string]any{}
+	}
 	if _, ok := event.Extra["tenant_id"]; !ok {
 		if tid, has := tenant.FromContext(ctx); has && tid != 0 {
 			event.Extra["tenant_id"] = strconv.FormatUint(uint64(tid), 10)

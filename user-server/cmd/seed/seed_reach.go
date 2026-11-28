@@ -18,6 +18,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -61,7 +62,7 @@ func (s *reachSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.InboxAssignment{}, "remark LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 inbox_assignments 失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.InboxConversation{}, "last_message_preview LIKE ?", "%"+seedTag+"%"); err != nil {
+	if _, err := cleanByCondition(database, &model.InboxConversation{}, "account_id LIKE ?", "seed-account-%"); err != nil {
 		return fmt.Errorf("清空 inbox_conversations 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.ReachJob{}, "payload::text LIKE ?", "%"+seedTag+"%"); err != nil {
@@ -91,6 +92,12 @@ func (s *reachSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 	}
 
 	inboxConvs := s.buildInboxConversations(ctx)
+	// 会话列表的预览/总数/最后时间必须回填真实消息。此前 preview/total 是
+	// 凭空生成的（"最近消息预览 #N"），而会话 ID 又与已播种的 session_messages
+	// 对不上，导致收件箱"有预览、点开全空"（2026-11-28 审计 AC-09/AC-10）。
+	if err := s.hydrateInboxFromSessions(database, inboxConvs); err != nil {
+		return fmt.Errorf("回填收件箱会话消息摘要失败: %w", err)
+	}
 	if err := batchInsert(database, inboxConvs, 50); err != nil {
 		return fmt.Errorf("写入 inbox_conversations 失败: %w", err)
 	}
@@ -221,13 +228,11 @@ func (s *reachSeeder) buildPipelines() []model.ReachPipeline {
 	return pipelines
 }
 
-func (s *reachSeeder) pipelineStep(order int, name, action string) map[string]any {
-	return map[string]any{
-		"order":  order,
-		"name":   name,
-		"action": action,
-		"seed":   seedTag,
-	}
+// pipelineStep 返回 []string 形态的一步（reach_pipeline_claim.go 按 []string
+// 反序列化 Steps；旧实现返回 map，导致任务领取时反复报
+// `json: cannot unmarshal object into .0 of type string`，2026-11-28 分支审计实测）。
+func (s *reachSeeder) pipelineStep(order int, name, action string) string {
+	return fmt.Sprintf("%d.%s:%s", order, name, action)
 }
 
 func (s *reachSeeder) buildReachJobs(pipelines []model.ReachPipeline, ctx *SeedContext) []model.ReachJob {
@@ -305,18 +310,25 @@ func (s *reachSeeder) buildInboxConversations(ctx *SeedContext) []model.InboxCon
 			t := hoursAgo(randInt(1, 12))
 			closedAt = &t
 		}
+		// 收件箱会话必须指向已播种的客服会话（sessionsSeeder 在 reachSeeder 之前
+		// 运行并填充 ctx.SessionIDs）。此前用独立的 seed-conv-N，与 session_messages
+		// 的 session_id 对不上，导致会话消息查询恒为空。
+		conversationID := fmt.Sprintf("seed-conv-%d", i+1)
+		if len(ctx.SessionIDs) > 0 {
+			conversationID = ctx.SessionIDs[i%len(ctx.SessionIDs)]
+		}
 		conv := model.InboxConversation{
 			Platform:           platform,
 			AccountID:          fmt.Sprintf("seed-account-%d", i+1),
 			CustomerID:         customerID,
 			CustomerName:       fmt.Sprintf("客户%d号", i+1),
-			ConversationID:     fmt.Sprintf("seed-conv-%d", i+1),
+			ConversationID:     conversationID,
 			Status:             status,
 			AssignedTo:         assignedTo,
 			AssignedAt:         assignedAt,
 			UnreadCount:        randInt(0, 5),
 			TotalCount:         randInt(5, 50),
-			LastMessageID:      uint(i + 1),
+			LastMessageID:      0, // 真实消息 ID 由 hydrateInboxFromSessions 回填摘要，不制造悬空指针
 			LastMessagePreview: fmt.Sprintf("最近消息预览 #%d %s", i+1, seedTag),
 			LastMessageAt:      &lastMsgAt,
 			LastMessageFrom:    fromType,
@@ -330,6 +342,71 @@ func (s *reachSeeder) buildInboxConversations(ctx *SeedContext) []model.InboxCon
 		convs = append(convs, conv)
 	}
 	return convs
+}
+
+// hydrateInboxFromSessions 用真实 session_messages 回填收件箱会话的摘要字段。
+// 会话 ID 已指向 sessionsSeeder 播种的客服会话，因此 count / last / unread 都能对上。
+func (s *reachSeeder) hydrateInboxFromSessions(database *gorm.DB, convs []model.InboxConversation) error {
+	for i := range convs {
+		sessionID := convs[i].ConversationID
+		if sessionID == "" {
+			continue
+		}
+		var total int64
+		if err := database.Model(&model.SessionMessage{}).
+			Where("session_id = ?", sessionID).Count(&total).Error; err != nil {
+			return err
+		}
+		if total == 0 {
+			convs[i].TotalCount = 0
+			convs[i].UnreadCount = 0
+			convs[i].LastMessagePreview = "暂无消息"
+			convs[i].LastMessageAt = nil
+			convs[i].LastMessageFrom = ""
+			convs[i].LastMessageID = 0
+			continue
+		}
+		var last model.SessionMessage
+		if err := database.Where("session_id = ?", sessionID).
+			Order("created_at DESC, id DESC").First(&last).Error; err != nil {
+			return err
+		}
+		var unread int64
+		if err := database.Model(&model.SessionMessage{}).
+			Where("session_id = ? AND sender_type = ? AND is_read = ?", sessionID, "user", false).
+			Count(&unread).Error; err != nil {
+			return err
+		}
+		convs[i].TotalCount = int(total)
+		convs[i].UnreadCount = int(unread)
+		convs[i].LastMessagePreview = inboxPreview(last.Content)
+		convs[i].LastMessageAt = &last.CreatedAt
+		convs[i].LastMessageFrom = inboxLastFrom(last.SenderType)
+		convs[i].LastMessageID = 0
+	}
+	return nil
+}
+
+// inboxPreview 会话列表预览：压平空白并截到 80 个字符（按 rune，避免切坏中文）。
+func inboxPreview(content string) string {
+	flat := strings.Join(strings.Fields(content), " ")
+	runes := []rune(flat)
+	if len(runes) > 80 {
+		return string(runes[:80]) + "…"
+	}
+	return flat
+}
+
+// inboxLastFrom 把 session_messages.sender_type 映射成收件箱列表口径。
+func inboxLastFrom(senderType string) string {
+	switch strings.ToLower(strings.TrimSpace(senderType)) {
+	case "user", "customer":
+		return "customer"
+	case "ai", "bot":
+		return "ai"
+	default:
+		return "staff"
+	}
 }
 
 func (s *reachSeeder) buildInboxAssignments(convs []model.InboxConversation, ctx *SeedContext) []model.InboxAssignment {

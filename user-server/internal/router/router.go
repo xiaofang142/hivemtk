@@ -432,10 +432,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			repository.NewConversationContextRepositoryWithDB(gormDB),
 			repository.NewLeadMiningJudgementRepositoryWithDB(gormDB),
 		)
-		builder := service.NewConversationContextBuilder(service.NewUnifiedMessageReader(
-			repository.NewMessageHubRepositoryWithDB(gormDB),
-			repository.NewSessionMessageRepositoryWithDB(gormDB),
-		))
+		builder := service.NewConversationContextBuilder(app.NewUnifiedMessageReader(gormDB))
 		miningSvc.SetContextViewProvider(service.NewLeadContextViewProvider(builder, factProvider))
 	}
 	if err := installLeadMiningReAct(gormDB); err != nil {
@@ -853,7 +850,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		// B1-a 读侧：运营面看判定结果（登录态）。与上面 busWS 里的 POST 上报口
 		// 刻意挂在不同组：扩展凭证不该读得到「全渠道健康度」这张运营表。
-		auth.GET("/bridge/selector-health", selectorHealthCtrl.List)
+		// 路径归一化到 channelbus（2026-11-28 审计 AC-22）：控制器注解、桥接注册
+		// 测试与 /api/bridge/* 退役清单三处都要求 canonical 路径；旧路径不得保留别名。
+		auth.GET("/channelbus/selector-health", selectorHealthCtrl.List)
 
 		// 桥接扩展安装包下载口：浏览器扩展不上架商店，平台运营上传、租户在此下载。
 		// 平台关闭时该服务返回"当前部署未接入平台"，不是 500。

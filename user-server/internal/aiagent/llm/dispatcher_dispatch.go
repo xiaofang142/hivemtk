@@ -389,9 +389,37 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	return dispatchResult, nil
 }
 
+// ensureJSONWordForJSONMode 保证请求文本里出现小写 "json"。
+// OpenAI 兼容网关（Pollinations 等）在 response_format=json_object 时会硬校验
+// messages 必须包含字面量 "json"；中文提示常见写法是「JSON」大写，会被 400 拒绝。
+// 只在缺失时补一句，不覆盖已有提示词。
+func ensureJSONWordForJSONMode(req *DispatchRequest) {
+	if req == nil {
+		return
+	}
+	if strings.Contains(req.SystemPrompt, "json") || strings.Contains(req.Prompt, "json") {
+		return
+	}
+	for _, m := range req.Messages {
+		if strings.Contains(m.Content, "json") {
+			return
+		}
+	}
+	const instruction = "Return only a valid json object."
+	if len(req.Messages) == 0 {
+		req.Prompt += "\n\n" + instruction
+		return
+	}
+	// 统一走 messages：部分 provider 适配层只序列化 Messages，SystemPrompt
+	// 单独字段会被忽略（实测 mock 请求体只有用户消息），补在 SystemPrompt
+	// 上无法保证到达上游。
+	req.Messages = append(req.Messages, ChatMessage{Role: "system", Content: instruction})
+}
+
 // DispatchStructured 结构化输出
 func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest, schema any) (*DispatchResult, error) {
 	req.JSONMode = true
+	ensureJSONWordForJSONMode(&req)
 	result, err := d.Dispatch(ctx, req)
 	if err != nil {
 		return nil, err
@@ -487,6 +515,11 @@ func (d *Dispatcher) GetAllRoutes() []ScenarioRoute {
 // 不调 AlertProviderFailure/Success、不调 LogRoutingDecision、不更新 provider.AvgLatencyMs；
 // 走 callProvider 同一逻辑（testMode 开关屏蔽副作用）。
 func (d *Dispatcher) CallProviderForTest(ctx context.Context, provider *ProviderConfig, req DispatchRequest, route *ScenarioRoute) (*DispatchResult, error) {
+
+	// 管理后台测试入口不经过 Dispatch 的场景预处理，这里补同一套 legacy 场景映射，
+	// 否则 req.ExecutionScenarioID 为空会在 applyDispatchCallContext 被判「执行场景非法」，
+	// 任何 provider 的「测试连通性」都必然失败。
+	fillLegacyExecutionScenario(&req)
 
 	d.testMode.Store(true)
 	defer d.testMode.Store(false)

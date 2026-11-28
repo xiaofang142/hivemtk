@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -25,6 +26,7 @@ type channelMasterService struct {
 	repo             repository.ChannelRepository
 	identifyCodeRepo repository.ChannelIdentifyCodeRepository
 	accountRepo      repository.ChannelAccountRepository
+	presetRepo       repository.ChannelPresetStateRepository
 }
 
 // NewChannelMasterService 创建渠道主数据服务。
@@ -33,6 +35,7 @@ func NewChannelMasterService() ChannelMasterService {
 		repo:             repository.NewChannelRepository(),
 		identifyCodeRepo: repository.NewChannelIdentifyCodeRepository(),
 		accountRepo:      repository.NewChannelAccountRepository(),
+		presetRepo:       repository.NewChannelPresetStateRepository(),
 	}
 }
 
@@ -42,6 +45,7 @@ func NewChannelMasterServiceWithRepo(repo repository.ChannelRepository) ChannelM
 		repo:             repo,
 		identifyCodeRepo: repository.NewChannelIdentifyCodeRepository(),
 		accountRepo:      repository.NewChannelAccountRepository(),
+		presetRepo:       repository.NewChannelPresetStateRepository(),
 	}
 }
 
@@ -51,7 +55,10 @@ func NewChannelMasterServiceWithDeps(
 	identifyCodeRepo repository.ChannelIdentifyCodeRepository,
 	accountRepo repository.ChannelAccountRepository,
 ) ChannelMasterService {
-	return &channelMasterService{repo: repo, identifyCodeRepo: identifyCodeRepo, accountRepo: accountRepo}
+	return &channelMasterService{
+		repo: repo, identifyCodeRepo: identifyCodeRepo, accountRepo: accountRepo,
+		presetRepo: repository.NewChannelPresetStateRepository(),
+	}
 }
 
 func toChannelOption(ch *model.Channel) dto.ChannelOption {
@@ -64,10 +71,13 @@ func (s *channelMasterService) List(ctx context.Context, tenantID uint, q dto.Ch
 	}
 	rows, err := s.repo.List(ctx, repository.ChannelListOptions{
 		TenantID: tenantID,
-		Keyword:  q.Keyword,
-		Enabled:  q.Enabled,
-		Limit:    q.Limit,
-		Offset:   q.Offset,
+		// 管理面渠道目录必须同时看到跨租户预设模板（tenant_id=0），否则
+		// “渠道管理”页永远 0 行、已停用渠道也无法从页面恢复（深审计 D-07）。
+		IncludeGlobal: true,
+		Keyword:       q.Keyword,
+		Enabled:       q.Enabled,
+		Limit:         q.Limit,
+		Offset:        q.Offset,
 	})
 	if err != nil {
 		return nil, err
@@ -77,7 +87,26 @@ func (s *channelMasterService) List(ctx context.Context, tenantID uint, q dto.Ch
 		if edition.IsDomesticChannel(rows[i].Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 			continue
 		}
-		out = append(out, toChannelOption(&rows[i]))
+		opt := toChannelOption(&rows[i])
+		// 全局模板行的 enabled 是模板开关，管理面要展示的是本租户启停；
+		// 预设码的租户状态在 system_config_kv（与 /channels/catalog 同源）。
+		if rows[i].TenantID == repository.ChannelGlobalTenantID && s.presetRepo != nil && s.presetRepo.Available() {
+			if v, gerr := s.presetRepo.Get(ctx, tenantID, rows[i].Code); gerr == nil && strings.TrimSpace(v) != "" {
+				opt.Enabled = opt.Enabled && (v == "1" || strings.EqualFold(v, "true"))
+			}
+		}
+		out = append(out, opt)
+	}
+	// Enabled 过滤在仓储层只过滤了模板行；租户 KV 的状态要在合并后二次过滤，
+	// 保证 /api/channels?enabled=true 与下拉语义一致。
+	if q.Enabled != nil {
+		filtered := out[:0]
+		for _, opt := range out {
+			if opt.Enabled == *q.Enabled {
+				filtered = append(filtered, opt)
+			}
+		}
+		out = filtered
 	}
 	return out, nil
 }
@@ -89,6 +118,18 @@ func (s *channelMasterService) Get(ctx context.Context, tenantID, id uint) (*dto
 	ch, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
+	}
+	if ch == nil {
+		// 管理面用全局预设渠道的 ID 调开关/详情时必须能取到模板行；
+		// 只用租户 ID 查会把所有预设渠道判成“渠道不存在”（深审计 D-18）。
+		if g, ok := s.repo.(interface {
+			GetGlobalByID(context.Context, uint) (*model.Channel, error)
+		}); ok {
+			ch, err = g.GetGlobalByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if ch == nil {
 		return nil, ErrChannelNotFound

@@ -68,9 +68,19 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 	}
 
 	sessionSvc := service.NewCustomerSessionService()
-	session, err := sessionSvc.GetSessionByIDStringScoped(ctx.Request.Context(), conv.ConversationID, sessionScopeFromCtx(ctx))
-	if err != nil {
-		writeSessionScopedError(ctx, err, "客服会话不存在")
+	// 桥接渠道的收件箱会话键是渠道原始 conversation_id，而 AI/坐席会话键是
+	// sess_<platform>_<account>_<customer>；只查前者会让人工回复 404
+	// 「客服会话不存在」（2026-11-28 分支审计实测）。按候选键逐个查，命中即用。
+	var session *model.CustomerSession
+	var sessErr error
+	for _, sid := range service.InboxSessionIDCandidates(conv.Platform, conv.AccountID, conv.CustomerID, conv.ConversationID) {
+		session, sessErr = sessionSvc.GetSessionByIDStringScoped(ctx.Request.Context(), sid, sessionScopeFromCtx(ctx))
+		if sessErr == nil && session != nil {
+			break
+		}
+	}
+	if sessErr != nil || session == nil {
+		writeSessionScopedError(ctx, sessErr, "客服会话不存在")
 		return
 	}
 	// 仍在 AI/待处理态时先接管为人工，避免「人已经回了、会话还标 AI 处理中」的漂移。

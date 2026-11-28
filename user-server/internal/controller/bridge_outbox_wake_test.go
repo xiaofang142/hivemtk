@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
 
@@ -71,17 +70,14 @@ func TestBridgeOutboxWakeController_RealBridgeAuthentication(t *testing.T) {
 	if err := database.WithContext(seedCtx).Create(channel).Error; err != nil {
 		t.Fatal(err)
 	}
+	// 账号级识别码是鉴权候选的唯一权威源（channel_accounts.identify_code）；
+	// 历史 channel_identify_codes 行已退出鉴权链，测试不能再只种旧表。
 	account := &model.ChannelAccount{TenantID: 18, ChannelID: channel.ID, Name: "Wake fixture",
-		IdentifyCode: "synthetic-wake-account-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+		IdentifyCode: wakeIdentifyCode, Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
 	if err := database.WithContext(seedCtx).Create(account).Error; err != nil {
 		t.Fatal(err)
 	}
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
-	if err := repository.NewChannelIdentifyCodeRepository().Upsert(seedCtx, &model.ChannelIdentifyCode{
-		TenantID: 18, ChannelID: channel.ID, Code: wakeIdentifyCode, Version: 1,
-	}); err != nil {
-		t.Fatalf("种子识别码写入失败: %v", err)
-	}
 	t.Setenv("BRIDGE_INGEST_AUTH", "")
 	for _, tc := range []struct {
 		name, token, account string

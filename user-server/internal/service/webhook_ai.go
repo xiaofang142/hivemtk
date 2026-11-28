@@ -276,7 +276,11 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	if OutboundCorrelationFromContext(ctx) == "" {
 		ctx = OutboundCorrelationToContext(ctx, newOutboundCorrelation(channel, accountID, convIDOrEmpty(hubMsg), p.EventID))
 	}
-	go s.runAIGeneration(ctx, channel, accountID, p, hubMsg, in, agentCtx)
+	// 异步生成不能继承 HTTP 请求的取消信号：入站 handler 返回后 request ctx 立即
+	// done，runAIGeneration 一进来就 `ctx.Done()` 跳过（日志「runAIGeneration ctx
+	// 取消，跳过」），AI 回复永远不产生。WithoutCancel 保留 trace/租户/关联值。
+	genCtx := context.WithoutCancel(ctx)
+	go s.runAIGeneration(genCtx, channel, accountID, p, hubMsg, in, agentCtx)
 }
 
 func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {

@@ -186,3 +186,66 @@ func TestDispatchStructuredGivesUpAfterRetryAndClipsContent(t *testing.T) {
 		t.Fatalf("错误串过长: %d runes", len([]rune(msg)))
 	}
 }
+
+// OpenAI 兼容网关在使用 response_format=json_object 时要求 messages 里出现小写
+// "json"。中文提示常写成「JSON」，不能作为通过依据；这里断言首轮请求已补小写。
+func TestDispatchStructuredEnsuresLowercaseJSONWord(t *testing.T) {
+	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `{"is_lead":true,"intent_score":70}`)
+	})
+	var out leadJudgeSchema
+	_, err := d.DispatchStructured(context.Background(), DispatchRequest{
+		Scenario:     ScenarioLowCost,
+		SystemPrompt: "你是线索助手，只输出 JSON。",
+		Messages:     []ChatMessage{{Role: "user", Content: "咨询报价"}},
+	}, &out)
+	if err != nil {
+		t.Fatalf("结构化调用失败: %v", err)
+	}
+	if len(probe.bodies) == 0 {
+		t.Fatal("未捕获请求体")
+	}
+	msgs, _ := probe.bodies[0]["messages"].([]any)
+	found := false
+	for _, raw := range msgs {
+		m, _ := raw.(map[string]any)
+		content, _ := m["content"].(string)
+		if strings.Contains(content, "json") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("JSON 模式请求的 messages 必须含小写 json，实际=%v", probe.bodies[0]["messages"])
+	}
+}
+
+// 直连 Dispatch 的 JSONMode 调用（意图/画像/检测）也必须补小写 json，
+// 不能只修 DispatchStructured 一条入口。
+func TestDispatchEnsuresLowercaseJSONWordForDirectJSONMode(t *testing.T) {
+	d, probe := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `{"ok":true}`)
+	})
+	_, err := d.Dispatch(context.Background(), DispatchRequest{
+		Scenario:     ScenarioLowCost,
+		JSONMode:     true,
+		SystemPrompt: "只输出 JSON。",
+		Messages:     []ChatMessage{{Role: "user", Content: "测试"}},
+	})
+	if err != nil {
+		t.Fatalf("Dispatch 失败: %v", err)
+	}
+	msgs, _ := probe.bodies[0]["messages"].([]any)
+	found := false
+	for _, raw := range msgs {
+		m, _ := raw.(map[string]any)
+		content, _ := m["content"].(string)
+		if strings.Contains(content, "json") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("JSONMode 直连请求必须含小写 json，实际=%v", probe.bodies[0]["messages"])
+	}
+}

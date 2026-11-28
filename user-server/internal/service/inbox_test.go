@@ -1814,3 +1814,64 @@ func TestAutoAssign_Reentrant(t *testing.T) {
 		}
 	}
 }
+
+// TestGetMessagesByConversation_MergesAISessionMessages 统一收件箱线程必须能看到
+// AI/坐席在客服会话里写的回复。2026-11-28 分支审计实测：桥接入站消息落 message_hub，
+// AI 回复落 session_messages（session_id=sess_<platform>_<account>_<customer>），
+// 而 GetMessagesByConversation 只按 inbox_conversations.conversation_id 查 session_messages，
+// 两者不同键 ⇒ 客户只看到自己的话，AI 回复在收件箱里完全不可见。
+func TestGetMessagesByConversation_MergesAISessionMessages(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t,
+		&model.MessageHub{}, &model.InboxConversation{}, &model.InboxAssignment{}, &model.SessionMessage{})
+	now := time.Now()
+	hub := mkMsg("merge-ai")
+	hub.ID = 1
+	hub.Platform = "tiktok"
+	hub.AccountID = "1"
+	hub.SenderID = "customer-merge"
+	hub.SenderName = "Merge Customer"
+	hub.ConversationID = "conv-merge-ai"
+	hub.SentAt = now
+	if err := db.Create(hub).Error; err != nil {
+		t.Fatalf("写 hub 失败: %v", err)
+	}
+	svc := NewInboxService()
+	if err := svc.UpsertFromMessage(context.Background(), hub); err != nil {
+		t.Fatalf("upsert 会话失败: %v", err)
+	}
+	conv, err := svc.GetByID(context.Background(), 1)
+	if err != nil || conv == nil {
+		t.Fatalf("读会话失败: conv=%+v err=%v", conv, err)
+	}
+	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", hub.Platform, hub.AccountID, hub.SenderID)
+	if err := db.Create(&model.SessionMessage{
+		SessionID: aiSessionID, SenderType: "ai", SenderID: "ai_assistant",
+		Content: "AI 已收到，马上为您安排演示", CreatedAt: now.Add(time.Second),
+	}).Error; err != nil {
+		t.Fatalf("写 AI 回复失败: %v", err)
+	}
+	// AI 会话会再写一份客户消息（user）；收件箱合并时必须与 message_hub 的同一句去重。
+	if err := db.Create(&model.SessionMessage{
+		SessionID: aiSessionID, SenderType: "user", SenderID: hub.SenderID,
+		Content: hub.Content, CreatedAt: now.Add(300 * time.Millisecond),
+	}).Error; err != nil {
+		t.Fatalf("写会话客户消息失败: %v", err)
+	}
+
+	list, total, err := svc.GetMessagesByConversation(context.Background(), conv.ID, 1, 20)
+	if err != nil {
+		t.Fatalf("读会话消息失败: %v", err)
+	}
+	if total != 2 || len(list) != 2 {
+		t.Fatalf("应同时返回客户消息与 AI 回复，实际 total=%d len=%d: %+v", total, len(list), list)
+	}
+	found := false
+	for _, m := range list {
+		if strings.Contains(fmt.Sprint(m["content"]), "AI 已收到") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("AI 回复未合并进收件箱线程: %+v", list)
+	}
+}

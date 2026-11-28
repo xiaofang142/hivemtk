@@ -117,10 +117,12 @@ func embeddingStatus() (string, string) {
 	return "up", ""
 }
 
-// probeEmbeddingHTTP 对 https embedding base 做真实 HTTP GET 探活（2s 超时）。
+// probeEmbeddingHTTP 对 https embedding base 做真实 HTTP GET 探活。
 // 2xx/3xx/4xx → up（401 说明服务在响应）；5xx / 连接失败 / 超时 → down。
+// 超时从 2s 放宽到 8s：公共 TEI Space（bge-m3）冷启动实测 2.4s，2s 会把
+// 「服务可用但刚唤醒」误报为 down（2026-11-28 免费 API 配置实测）。
 func probeEmbeddingHTTP(u *url.URL) (string, string) {
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := &http.Client{Timeout: 8 * time.Second}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "down", "invalid embedding probe request: " + err.Error()

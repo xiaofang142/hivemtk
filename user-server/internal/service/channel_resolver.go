@@ -123,7 +123,22 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 	if err != nil {
 		return nil, nil, err
 	}
-	if ch == nil || ch.ID != acc.ChannelID || ch.TenantID != acc.TenantID || strings.TrimSpace(ch.Code) == "" {
+	if ch == nil {
+		// 预设渠道是跨租户全局模板（channels.tenant_id=0，EnsurePresets 只建一行），
+		// 而渠道账号属于具体租户。只按 acc.TenantID 查会漏掉全局模板，
+		// 账号/识别码都配好却解析成"渠道身份主数据不一致"（2026-11-28 分支审计实测）。
+		globalCtx := tenant.WithSystemScope(channelCtx)
+		if version, ok := edition.FromContext(channelCtx); ok {
+			globalCtx = edition.WithContext(globalCtx, version)
+		}
+		ch, err = r.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, acc.ChannelID)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if ch == nil || ch.ID != acc.ChannelID ||
+		(ch.TenantID != acc.TenantID && ch.TenantID != repository.ChannelGlobalTenantID) ||
+		strings.TrimSpace(ch.Code) == "" {
 		return nil, nil, ErrChannelIdentityInvalid
 	}
 	out := &ResolvedChannelAccount{
@@ -134,6 +149,39 @@ func (r *ChannelResolver) resolveAccountChannel(ctx context.Context, acc *model.
 		IdentifyCode: acc.IdentifyCode,
 	}
 	return out, ch, nil
+}
+
+// ChannelForAccount 返回账号所属渠道主数据；预设渠道是跨租户全局模板
+// （channels.tenant_id=0），租户内查不到时回退系统作用域。渠道账号已配好却因
+// 全局模板不可见而解析成「渠道身份不一致」是 2026-11-28 深审计实测缺陷，
+// 所有需要“账号 → 渠道”主数据的调用方统一走本方法，避免各自复制租户查询。
+func (r *ChannelResolver) ChannelForAccount(ctx context.Context, tenantID, channelID uint) (*model.Channel, error) {
+	if r == nil || r.channelRepo == nil || !r.channelRepo.Available() || tenantID == 0 || channelID == 0 {
+		return nil, ErrChannelIdentityInvalid
+	}
+	channelCtx := tenant.OnlyTenant(ctx, tenantID)
+	if version, ok := edition.FromContext(ctx); ok {
+		channelCtx = edition.WithContext(channelCtx, version)
+	}
+	ch, err := r.channelRepo.GetByID(channelCtx, tenantID, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if ch != nil {
+		return ch, nil
+	}
+	globalCtx := tenant.WithSystemScope(channelCtx)
+	if version, ok := edition.FromContext(channelCtx); ok {
+		globalCtx = edition.WithContext(globalCtx, version)
+	}
+	ch, err = r.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if ch == nil {
+		return nil, ErrChannelIdentityInvalid
+	}
+	return ch, nil
 }
 
 // ResolveByAccountRef 把上报消息里的账号标识解析为渠道账号数值 ID。

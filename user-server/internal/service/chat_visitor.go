@@ -69,27 +69,85 @@ func NewVisitorChatService(channelSvc *ChatChannelService, orchestrator *SmartCS
 	}
 }
 
-func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, req *VisitorSendMessageRequest, session *model.CustomerSession) error {
-	_ = ctx
-	if s.customerRepo == nil {
+func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, session *model.CustomerSession, tz string) error {
+	if s.customerRepo == nil || session == nil || session.UserID == "" {
 		return nil
 	}
-	unifiedID := "visitor:" + req.ChannelID + ":" + req.VisitorID
+	unifiedID := "visitor:" + session.AccountID + ":" + session.UserID
 	if existing, _ := s.customerRepo.GetByUnifiedID(ctx, unifiedID); existing != nil {
-		// J-12：老访客缺时区而本次请求带了 → 补写（只增不覆盖既有值）。
-		s.fillVisitorTimezone(ctx, existing, req.Timezone)
-		return nil
+		return s.enrichVisitorCustomer(ctx, existing, session, tz)
 	}
+	now := time.Now()
 	cust := &model.Customer{
-		UnifiedID: unifiedID,
-		Tags:      "[\"web_visitor\"]",
+		UnifiedID:            unifiedID,
+		Name:                 session.UserName,
+		Phone:                session.UserPhone,
+		Email:                session.UserEmail,
+		SourceChannel:        string(model.PlatformWebEmbed),
+		SourceAccountID:      session.AccountID,
+		SourceConversationID: session.SessionID,
+		Tags:                 "[\"web_visitor\"]",
+		ChurnRisk:            "low",
 		// J-12：访客浏览器自报时区进档案（触达静默窗口按客户时区判定的数据源）
-		CustomAttributes: visitorTimezoneAttrs("", req.Timezone),
+		CustomAttributes: visitorTimezoneAttrs("", tz),
+		FirstTouchAt:     &now,
+		LastTouchAt:      &now,
 	}
 	if err := s.customerRepo.Create(ctx, cust); err != nil {
+		if existing, _ := s.customerRepo.GetByUnifiedID(ctx, unifiedID); existing != nil {
+			return s.enrichVisitorCustomer(ctx, existing, session, tz)
+		}
 		return fmt.Errorf("建档失败: %w", err)
 	}
 	return nil
+}
+
+// enrichVisitorCustomer 老访客补档案：姓名/手机/邮箱/来源只补空值，不覆盖人工维护值；
+// 时区只增不覆盖（以客户首次自报为准）。
+func (s *VisitorChatService) enrichVisitorCustomer(ctx context.Context, cust *model.Customer, session *model.CustomerSession, tz string) error {
+	if cust == nil || session == nil {
+		return nil
+	}
+	changed := false
+	if cust.Name == "" && session.UserName != "" {
+		cust.Name = session.UserName
+		changed = true
+	}
+	if cust.Phone == "" && session.UserPhone != "" {
+		cust.Phone = session.UserPhone
+		changed = true
+	}
+	if cust.Email == "" && session.UserEmail != "" {
+		cust.Email = session.UserEmail
+		changed = true
+	}
+	if cust.SourceChannel == "" {
+		cust.SourceChannel = string(model.PlatformWebEmbed)
+		changed = true
+	}
+	if cust.SourceAccountID == "" {
+		cust.SourceAccountID = session.AccountID
+		changed = true
+	}
+	if cust.SourceConversationID == "" {
+		cust.SourceConversationID = session.SessionID
+		changed = true
+	}
+	now := time.Now()
+	if cust.FirstTouchAt == nil {
+		cust.FirstTouchAt = &now
+		changed = true
+	}
+	cust.LastTouchAt = &now
+	changed = true
+	if merged := visitorTimezoneAttrs(cust.CustomAttributes, tz); merged != cust.CustomAttributes {
+		cust.CustomAttributes = merged
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.customerRepo.Update(ctx, cust)
 }
 
 // visitorTimezoneAttrs 把 IANA 时区名并入 custom_attributes jsonb（已有属性保留）。
@@ -164,7 +222,11 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		Content:        req.Content,
 		MediaURL:       req.MediaURL,
 		ConversationID: session.SessionID,
-		Timestamp:      userMsg.CreatedAt,
+		// 总线落库的 account_id 只认 Extra（persistMessageWithLeadEligibility 从
+		// Extra["account_id"] 取值，缺省归一为 "default"）。不写就会与
+		// syncToInbox 用渠道 UUID 建的行分裂成两行（2026-11-28 深审计实测）。
+		Extra:     map[string]any{"account_id": session.AccountID},
+		Timestamp: userMsg.CreatedAt,
 	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
@@ -522,16 +584,19 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 	}
 	_ = s.sessionRepo.UpdateLastMessage(ctx, session.ID, req.Content, "user")
 
-	if err := s.ensureVisitorCustomer(ctx, req, session); err != nil {
+	if err := s.ensureVisitorCustomer(ctx, session, req.Timezone); err != nil {
 		logger.Warnf("[Visitor] 访客建档失败（不影响消息发送）: %v", err)
 	}
-
-	s.syncToInbox(ctx, session, req.Content)
 
 	// G-02：统一消息总线归一。InboxIngress 内部会做门禁/去重/落 message_hub，
 	// 并按线索发掘闸门 Enqueue；下面 legacy synthetic hub 仅在无 ingress 句柄时
 	// 保留，避免同一条访客消息被发掘两次。
 	s.reportToMessageBus(ctx, req, session, userMsg, contentType)
+	// 有 ingress 时收件箱会话由总线的 UpsertFromHubMessage 维护；再调 syncToInbox
+	// 会对同一条入站重复 +1（深审计实测 total=3/unread=2，实际只有 1 问 1 答）。
+	if s.ingressHandler == nil {
+		s.syncToInbox(ctx, session, req.Content)
+	}
 
 	if s.ingressHandler == nil && s.leadMiningSvc != nil {
 		func() {
@@ -636,7 +701,9 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 	const webChatReplyTimeout = 60 * time.Second
 	aiCtx, aiCancel := context.WithTimeout(ctx, webChatReplyTimeout)
 	defer aiCancel()
-	handleResult, err := s.orchestrator.HandleIncomingWithAgent(aiCtx, in, agentCtxFromChannel)
+	// 访客链路自己负责会话计数与收件箱首行（上/下方），编排器不再重复 +1；
+	// 其他渠道没有访客包装层，仍由编排器计数。
+	handleResult, err := s.orchestrator.HandleIncomingWithAgent(WithInboundCountedByCaller(aiCtx), in, agentCtxFromChannel)
 	if err != nil {
 		return &VisitorSendMessageResult{
 			UserMessage: userMsg,
@@ -692,7 +759,11 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 			_ = s.sessionRepo.IncrementAIReplyCount(ctx, session.ID)
 			result.AIResponse = aiMsg
 		}
+		// 访客链路以 WithInboundCountedByCaller 告知编排器不要重复计数，
+		// 因此 AI 回复的 last_message 在这里统一 +1（不论 AI 行由谁落库）。
 		_ = s.sessionRepo.UpdateLastMessage(ctx, session.ID, handleResult.Reply, "ai")
+		// 收件箱首行跟随出站回复；未读数不变、总数 +1。
+		s.syncOutboundToInbox(ctx, session, handleResult.Reply, "ai")
 
 		// T2：引用随回复完整落定后的尾帧下发（RAGFlow 式 reference 范式，
 		// 复用 message 帧不新增 type，旧前端忽略未知字段）。
@@ -749,11 +820,9 @@ func (s *VisitorChatService) syncToInbox(ctx context.Context, session *model.Cus
 		return
 	}
 	now := time.Now()
-	conv, err := s.inboxConvRepo.FindByPlatformAccountCustomer(ctx, string(model.PlatformWebEmbed), session.AccountID, session.UserID)
-	if err == nil && conv != nil {
-		_ = s.inboxConvRepo.UpdateLastMessage(ctx, conv.ID, content, now, 1)
-		return
-	}
+	// 唯一键 (tenant,platform,account,customer) 上的 upsert：先查后建在
+	// syncToInbox 与 ingress 同一条消息的两条腿之间有竞态，裸 Create 会把同一
+	// 访客拆成两行（2026-11-28 深审计实测）。
 	newConv := &model.InboxConversation{
 		Platform:           string(model.PlatformWebEmbed),
 		AccountID:          session.AccountID,
@@ -762,13 +831,27 @@ func (s *VisitorChatService) syncToInbox(ctx context.Context, session *model.Cus
 		ConversationID:     session.SessionID,
 		LastMessagePreview: content,
 		LastMessageAt:      &now,
+		LastMessageFrom:    "customer",
 		UnreadCount:        1,
 		TotalCount:         1,
 		Status:             "unread",
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	_ = s.inboxConvRepo.Create(ctx, newConv)
+	_ = s.inboxConvRepo.CreateOrUpdateByChannel(ctx, newConv)
+}
+
+// syncOutboundToInbox 把 AI/人工出站写回收件箱首行，保证工作台最后一条消息与
+// 会话内一致；只加总数、不加未读。失败静默（收件箱是展示层，不阻断消息发送）。
+func (s *VisitorChatService) syncOutboundToInbox(ctx context.Context, session *model.CustomerSession, content, from string) {
+	if s.inboxConvRepo == nil || session == nil || strings.TrimSpace(content) == "" {
+		return
+	}
+	conv, err := s.inboxConvRepo.FindByPlatformAccountCustomer(ctx, string(model.PlatformWebEmbed), session.AccountID, session.UserID)
+	if err != nil || conv == nil {
+		return
+	}
+	_ = s.inboxConvRepo.RecordOutbound(ctx, conv.ID, content, time.Now(), from)
 }
 
 // GetMessages 访客获取历史消息

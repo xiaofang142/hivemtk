@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,6 +24,10 @@ type HandoffRule struct {
 	Action      string `json:"action"`
 	Description string `json:"description,omitempty"`
 }
+
+// errHandoffRuleAlreadyApplied 规则已在本会话应用过（决策记录幂等命中）。
+// 不是错误，CheckRules 直接跳过，避免每轮 cron 刷重复键告警。
+var errHandoffRuleAlreadyApplied = errors.New("handoff rule already applied")
 
 type HandoffChainService struct {
 	repo *repository.HandoffChainRepository
@@ -119,6 +124,9 @@ func (s *HandoffChainService) CheckRules(ctx context.Context, sessionID string) 
 		}
 		if s.matchRule(r, sess, now) {
 			if err := s.applyRule(ctx, r, sessionID); err != nil {
+				if errors.Is(err, errHandoffRuleAlreadyApplied) {
+					continue
+				}
 				logger.Warnf("[HandoffChain] 规则 %s 应用失败: %v", r.ID, err)
 				continue
 			}
@@ -197,6 +205,9 @@ func (s *HandoffChainService) applyRule(ctx context.Context, rule HandoffRule, s
 		IntentType:   rule.TargetRole,
 	}
 	if err := s.repo.CreateHandoffDecisionRecord(ctx, &record); err != nil {
+		if errors.Is(err, repository.ErrHandoffDecisionExists) {
+			return errHandoffRuleAlreadyApplied
+		}
 		return fmt.Errorf("写转派决策记录: %w", err)
 	}
 

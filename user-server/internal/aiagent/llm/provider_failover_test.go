@@ -3,6 +3,8 @@ package llm
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -572,5 +574,48 @@ func TestDefaultHealthCheckPath(t *testing.T) {
 	cfg := DefaultFailoverConfig()
 	if cfg.HealthCheckPath != "/health" {
 		t.Errorf("expected /health, got %s", cfg.HealthCheckPath)
+	}
+}
+
+// 11. /health 404（标准 OpenAI 兼容端点常见）时退化为 /models 探活。
+// 回归背景：TokenRouter/OpenAI 兼容端点没有 /v1/health，旧逻辑把 404 直接判不健康，
+// 导致可用 provider 熔断、health=down、所有场景回退模板。
+func TestHTTPHealthCheckerFallsBackToModelsOn404(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case "/v1/health":
+			http.NotFound(w, r)
+		case "/v1/models":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	checker := NewHTTPHealthChecker()
+	_, err := checker.Ping(context.Background(), &ProviderConfig{Name: "p", BaseURL: srv.URL + "/v1"}, FailoverConfig{HealthCheckPath: "/health"})
+	if err != nil {
+		t.Fatalf("expected /models fallback to be healthy, got %v", err)
+	}
+	if len(paths) != 2 || paths[0] != "/v1/health" || paths[1] != "/v1/models" {
+		t.Fatalf("expected /v1/health then /v1/models, got %v", paths)
+	}
+}
+
+// 12. /health 404 且 /models 也失败时仍判不健康（不能把 404 本身当可用）。
+func TestHTTPHealthCheckerModelsFallbackFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	checker := NewHTTPHealthChecker()
+	_, err := checker.Ping(context.Background(), &ProviderConfig{Name: "p", BaseURL: srv.URL + "/v1"}, FailoverConfig{HealthCheckPath: "/health"})
+	if err == nil {
+		t.Fatal("expected error when both /health and /models are 404")
 	}
 }

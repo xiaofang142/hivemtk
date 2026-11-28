@@ -28,6 +28,21 @@ import (
 
 const faqPromptVersion = "v1"
 
+// inboundCountedByCallerKey 标记「调用方已负责会话 message_count/最后消息」。
+// 访客链路（VisitorChatService）先落 session_messages 再调编排器，两条腿各
+// UpdateLastMessage 一次会让 1 条用户消息计成 2 条（2026-11-28 深审计实测）。
+type inboundCountedByCallerKey struct{}
+
+// WithInboundCountedByCaller 告知编排器：入站/出站计数由调用方维护，不要重复 +1。
+func WithInboundCountedByCaller(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inboundCountedByCallerKey{}, true)
+}
+
+func inboundCountedByCaller(ctx context.Context) bool {
+	v, _ := ctx.Value(inboundCountedByCallerKey{}).(bool)
+	return v
+}
+
 // SmartCSOrchestrator 智能体编排器
 type SmartCSOrchestrator struct {
 	engine         *SalesEngine
@@ -433,10 +448,12 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 	}
 
-	if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, in.Content, "user"); err != nil {
-		logger.Ctx(ctx).Warn().Err(err).
-			Str("session_id", session.SessionID).
-			Msg("[Orchestrator] UpdateLastMessage(user) failed — message_count 可能不准")
+	if !inboundCountedByCaller(ctx) {
+		if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, in.Content, "user"); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).
+				Str("session_id", session.SessionID).
+				Msg("[Orchestrator] UpdateLastMessage(user) failed — message_count 可能不准")
+		}
 	}
 
 	if session.HandlerType == model.HandlerTypeHuman && session.AgentID > 0 {
@@ -662,10 +679,12 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		utils.WarnErrKV("smartcs.markSuggestionUsed", o.markSuggestionUsed(ctx, suggestionID), "session_id", session.SessionID, "suggestion_id", strconv.FormatUint(uint64(suggestionID), 10))
 		utils.WarnErrKV("smartcs.incrementAIReplyCount", o.incrementAIReplyCount(ctx, session), "session_id", session.SessionID, "ai_reply_count", strconv.Itoa(session.AIReplyCount+1))
 
-		if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, salesResp.Reply, "ai"); err != nil {
-			logger.Ctx(ctx).Warn().Err(err).
-				Str("session_id", session.SessionID).
-				Msg("[Orchestrator] UpdateLastMessage(ai) failed — message_count 可能不准")
+		if !inboundCountedByCaller(ctx) {
+			if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, salesResp.Reply, "ai"); err != nil {
+				logger.Ctx(ctx).Warn().Err(err).
+					Str("session_id", session.SessionID).
+					Msg("[Orchestrator] UpdateLastMessage(ai) failed — message_count 可能不准")
+			}
 		}
 		sla.Record(sla.SLOAIAutoReplyCoverage, true)
 	}

@@ -31,6 +31,18 @@ func NewOutboxAckDispositionApplier(gormDB *gorm.DB, dispositions service.Conver
 	)
 }
 
+// NewUnifiedMessageReader 装配线索判定链用的统一消息读取器（message_hub + session_messages）。
+//
+// 2026-11-28 审计：router.Setup 里直接 new 了 MessageHub 仓储，router 的源形状守卫
+// （message_routes_assembly_test.go）要求这类桥接仓储构造全部收口在 app 包。
+// 这里只做构造，不引入任何路由/状态；与 WireBridgeGlobals 同属桥接装配面。
+func NewUnifiedMessageReader(gormDB *gorm.DB) *service.UnifiedMessageReader {
+	return service.NewUnifiedMessageReader(
+		repository.NewMessageHubRepositoryWithDB(gormDB),
+		repository.NewSessionMessageRepositoryWithDB(gormDB),
+	)
+}
+
 func WireBridgeGlobals(gormDB *gorm.DB, ingressSvc *service.InboxIngressService) *bridge.BridgeIngestHandler {
 	SetBridgeIngressSvc(ingressSvc)
 	bridgeHandler := bridge.NewBridgeIngestHandler(ingressSvc)

@@ -381,3 +381,35 @@ func TestLeadHistory_DBAccountScope(t *testing.T) {
 		t.Fatalf("raw-source-only 账号不得读写共享摘要：rows=%d err=%v", shared, err)
 	}
 }
+
+// D-01 回归：预设渠道是跨租户全局模板（tenant_id=0），账号属于租户。
+// historyScope 必须通过 ChannelResolver 的全局回退拿到渠道，否则线索发掘
+// 在所有预设渠道上都会以“渠道身份无法自证”被拒。
+func TestLeadHistoryScope_GlobalPresetChannel(t *testing.T) {
+	setupLeadHistoryTest(t)
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{},
+		&model.MessageHub{}, &model.ConversationContext{})
+	var channelID uint
+	if err := database.Raw(`INSERT INTO channels (tenant_id, name, code, type, enabled)
+		VALUES (0, 'Telegram', 'telegram', 'group', true) RETURNING id`).Scan(&channelID).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := tenant.OnlyTenant(context.Background(), 61)
+	acc := model.ChannelAccount{TenantID: 61, ChannelID: channelID, Name: "account-global", IdentifyCode: "cid_global_scope", DataScope: "{}"}
+	if err := database.WithContext(ctx).Create(&acc).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{channelResolver: NewChannelResolverWithRepos(
+		repository.NewChannelAccountRepositoryWithDB(database),
+		repository.NewChannelRepositoryWithDB(database),
+	)}
+	hub := &model.MessageHub{TenantID: 61, Platform: "telegram", AccountID: acc.IdentifyCode,
+		ConversationID: "conv-global", SenderID: "peer", Direction: "inbound", MsgID: "m-global"}
+	scope, err := svc.historyScope(ctx, hub)
+	if err != nil {
+		t.Fatalf("全局预设渠道应可自证，got err=%v", err)
+	}
+	if scope.accountID != acc.ID || scope.channelID != channelID {
+		t.Fatalf("作用域未命中全局渠道账号: %+v", scope)
+	}
+}

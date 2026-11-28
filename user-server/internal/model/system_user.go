@@ -19,9 +19,14 @@ const (
 	SystemUserRoleUser  = "user"
 )
 
-// IsValidSystemUserRole 校验系统用户角色是否合法
+// IsValidSystemUserRole 校验系统用户角色是否合法。
+//
+// 必须认可 v3.1 三档（admin/customer_service/staff）：种子与后台创建的用户
+// 都是这三档，只认 admin/user 会让线索通知把客服/员工一律判成“收件人角色非法”
+// （2026-11-28 深审计：通知 outbox authorization_denied）。"user" 作为 v1 历史值
+// 仍保留兼容，创建入口会归一为 staff。
 func IsValidSystemUserRole(role string) bool {
-	return role == SystemUserRoleAdmin || role == SystemUserRoleUser
+	return IsValidRole(role) || role == SystemUserRoleUser
 }
 
 // DataScope 数据范围枚举（行级权限）

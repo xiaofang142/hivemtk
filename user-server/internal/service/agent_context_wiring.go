@@ -29,8 +29,18 @@ func buildIncomingContextView(
 		return nil, errors.New("入站上下文为空")
 	}
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
+	if tenant.IsSystemScope(ctx) {
 		return nil, errors.New("上下文租户范围无效")
+	}
+	if !ok || tid == 0 {
+		// off 模式（单商户私有部署）的桥接入站 ctx 不绑定租户；不能因此把
+		// 权威上下文降级成有限历史（2026-11-28 分支审计实测降级日志）。
+		// on 模式未绑定仍 fail-closed，绝不用默认租户兜别家数据。
+		if tenant.IsMultiTenant() {
+			return nil, errors.New("上下文租户范围无效")
+		}
+		tid = tenant.DefaultTenantID
+		ctx = tenant.WithTenantID(ctx, tid)
 	}
 	accountID, err := strconv.ParseUint(strings.TrimSpace(in.AccountID), 10, 64)
 	if err != nil || accountID == 0 {

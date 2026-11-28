@@ -258,3 +258,91 @@ func TestChannelResolver_FullPageCannotProveUniqueName(t *testing.T) {
 		t.Fatalf("incomplete page cannot prove unique identity: got=%+v err=%v", got, err)
 	}
 }
+
+// TestChannelResolver_IdentifyCodeResolvesGlobalPresetChannel 预设渠道是全局模板
+// （channels.tenant_id=0，EnsurePresets 明确只建一行），而渠道账号属于具体租户。
+// 识别码解析必须接受"账号租户 + 全局模板渠道"这一组合，否则账号建好、码生成好，
+// 首次上报仍然 404「尚未归属任何租户」——2026-11-28 分支审计实测。
+func TestChannelResolver_IdentifyCodeResolvesGlobalPresetChannel(t *testing.T) {
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
+
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	channel := &model.Channel{
+		TenantID: repository.ChannelGlobalTenantID, Name: "TikTok", Code: "tiktok",
+		Type: "dm", Enabled: true,
+	}
+	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
+		t.Fatalf("创建全局预设渠道失败: %v", err)
+	}
+	// 测试库的租户写 callback 会把 tenant_id 兜成 1；全局模板必须显式落 0。
+	if err := db.Exec("UPDATE channels SET tenant_id = 0 WHERE id = ?", channel.ID).Error; err != nil {
+		t.Fatalf("改写全局租户失败: %v", err)
+	}
+	var stored model.Channel
+	if err := db.WithContext(tenant.WithSystemScope(context.Background())).First(&stored, channel.ID).Error; err != nil {
+		t.Fatalf("回读渠道失败: %v", err)
+	}
+	if stored.TenantID != repository.ChannelGlobalTenantID {
+		t.Fatalf("夹具失效：渠道 tenant_id=%d，期望 0", stored.TenantID)
+	}
+	account := &model.ChannelAccount{
+		TenantID: 1, ChannelID: channel.ID, Name: "global-preset-account", Type: "dm",
+		IdentifyCode: "cid_global_preset_case", Status: 1,
+		DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+	}
+	if err := db.WithContext(tenant.WithTenantID(context.Background(), 1)).Create(account).Error; err != nil {
+		t.Fatalf("创建租户账号失败: %v", err)
+	}
+
+	resolver := NewChannelResolverWithRepos(
+		repository.NewChannelAccountRepositoryWithDB(db),
+		repository.NewChannelRepositoryWithDB(db),
+	)
+	got, err := resolver.ResolveByIdentifyCode(tenant.WithTenantID(context.Background(), 1), account.IdentifyCode)
+	if err != nil || got == nil {
+		t.Fatalf("全局预设渠道 + 租户账号应可解析，实际 got=%+v err=%v", got, err)
+	}
+	if got.TenantID != 1 || got.AccountID != account.ID || got.ChannelCode != "tiktok" {
+		t.Fatalf("解析结果错误: %+v", got)
+	}
+}
+
+// TestLeadHistoryScopeGlobalPresetChannel 线索发掘的历史作用域解析必须接受
+// "租户账号 + 全局预设渠道"；否则消息进得来、收件箱有、线索永远不判
+// （2026-11-28 分支审计实测 [lead-mining] 拒绝不明确的历史作用域）。
+func TestLeadHistoryScopeGlobalPresetChannel(t *testing.T) {
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
+
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	channel := &model.Channel{TenantID: repository.ChannelGlobalTenantID, Name: "TikTok", Code: "tiktok", Type: "dm", Enabled: true}
+	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
+		t.Fatalf("创建渠道失败: %v", err)
+	}
+	if err := db.Exec("UPDATE channels SET tenant_id = 0 WHERE id = ?", channel.ID).Error; err != nil {
+		t.Fatalf("改写全局租户失败: %v", err)
+	}
+	account := &model.ChannelAccount{
+		TenantID: 1, ChannelID: channel.ID, Name: "lead-scope-account", Type: "dm",
+		IdentifyCode: "cid_leadscope_global", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+	}
+	if err := db.WithContext(tenant.WithTenantID(context.Background(), 1)).Create(account).Error; err != nil {
+		t.Fatalf("创建账号失败: %v", err)
+	}
+	svc := &Service{
+		hubRepo:         repository.NewMessageHubRepositoryWithDB(db),
+		channelResolver: NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(db), repository.NewChannelRepositoryWithDB(db)),
+	}
+	hub := &model.MessageHub{TenantID: 1, Platform: "tiktok", AccountID: "1", SenderID: "buyer-scope", ConversationID: "conv-scope"}
+	ctx := tenant.WithTenantID(context.Background(), 1)
+	scope, err := svc.historyScope(ctx, hub)
+	if err != nil || scope == nil {
+		t.Fatalf("全局预设渠道的线索历史作用域应可解析: scope=%+v err=%v", scope, err)
+	}
+	if scope.accountID != account.ID || scope.Platform != "tiktok" {
+		t.Fatalf("作用域错误: %+v", scope)
+	}
+}

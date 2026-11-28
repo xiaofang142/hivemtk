@@ -1947,6 +1947,7 @@
       "prev": "Previous",
       "done": "Finish",
       "close": "Close tour",
+      "skip": "Skip tour",
       "global": {
         "step1": {
           "title": "Brand mark",

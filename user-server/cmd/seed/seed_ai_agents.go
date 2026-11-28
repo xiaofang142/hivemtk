@@ -75,7 +75,9 @@ func (s *aiAgentsSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.CustomerServiceAgent{}, "1=1"); err != nil {
 		database.Unscoped().Where("ai_agent_id IN (SELECT id FROM ai_agents WHERE agent_code LIKE 'seed-%')").Delete(&model.CustomerServiceAgent{})
 	}
-	if _, err := cleanByCondition(database, &model.ChannelAgentBinding{}, "account_id LIKE ?", "seed-%"); err != nil {
+	// default 账号绑定也由本 seeder 维护；只清 seed-% 会留下旧 agent_id，
+	// 再插同唯一键失败 → 绑定悬挂到已删智能体（深审计 D-08）。
+	if _, err := cleanByCondition(database, &model.ChannelAgentBinding{}, "account_id LIKE ? OR account_id = ?", "seed-%", "default"); err != nil {
 		return fmt.Errorf("清空 channel_agent_bindings 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.AIAgent{}, "agent_code LIKE ?", "seed-%"); err != nil {
@@ -417,37 +419,58 @@ func (s *aiAgentsSeeder) buildAIAgents() []model.AIAgent {
 }
 
 func (s *aiAgentsSeeder) buildBindings(agents []model.AIAgent) []model.ChannelAgentBinding {
-	if len(agents) < 11 {
-		log.Printf("[WARN] 智能体不足 11 个，buildBindings 跳过部分默认绑定（实际=%d）", len(agents))
+	if len(agents) == 0 {
+		log.Printf("[WARN] 无智能体，buildBindings 跳过")
+		return nil
 	}
-	hivemtkSvc := model.AIAgent{}
-	if len(agents) > 10 {
-		hivemtkSvc = agents[10]
+	// 按 agent_code 取 ID，不用切片下标：智能体重建后自增 ID 会漂移，下标绑定
+	// 会把渠道绑到已删除的 ID 上（深审计 D-08）。
+	byCode := make(map[string]uint, len(agents))
+	for i := range agents {
+		byCode[agents[i].AgentCode] = agents[i].ID
 	}
+	pick := func(codes ...string) uint {
+		for _, code := range codes {
+			if id := byCode[code]; id > 0 {
+				return id
+			}
+		}
+		return agents[0].ID
+	}
+	hivemtkSvc := pick("seed-hivemtk-product-service", "seed-channel-demo-01")
+	consult := pick("seed-deploy-consult-01")
+	feature := pick("seed-feature-explain-01")
+	asset := pick("seed-asset-market-01")
+	contributor := pick("seed-contributor-support-01")
+	channelDemo := pick("seed-channel-demo-01")
 	bindings := []model.ChannelAgentBinding{
-		{ChannelType: string(model.ChannelTypeWeb), AccountID: "default", AgentID: hivemtkSvc.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "default", AgentID: hivemtkSvc.ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeWeb), AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "default", AgentID: hivemtkSvc, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
 
-		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-001", AgentID: agents[0].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-002", AgentID: agents[1].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeWhatsApp), AccountID: "seed-wa-001", AgentID: agents[0].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeFeishu), AccountID: "seed-feishu-001", AgentID: agents[2].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeDingTalk), AccountID: "seed-dingtalk-001", AgentID: agents[2].ID, IsPrimary: boolPtr(false), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "seed-tg-001", AgentID: agents[3].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeDouyin), AccountID: "seed-dy-001", AgentID: agents[1].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{ChannelType: string(model.ChannelTypeXiaohongshu), AccountID: "seed-xhs-001", AgentID: agents[4].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeWeCom), AccountID: "seed-wecom-002", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeWhatsApp), AccountID: "seed-wa-001", AgentID: consult, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeFeishu), AccountID: "seed-feishu-001", AgentID: asset, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeDingTalk), AccountID: "seed-dingtalk-001", AgentID: asset, IsPrimary: boolPtr(false), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeTelegram), AccountID: "seed-tg-001", AgentID: contributor, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeDouyin), AccountID: "seed-dy-001", AgentID: feature, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
+		{ChannelType: string(model.ChannelTypeXiaohongshu), AccountID: "seed-xhs-001", AgentID: channelDemo, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
 	}
 	return bindings
 }
 
 func (s *aiAgentsSeeder) buildCustomerServiceAgents(agents []model.AIAgent, ctx *SeedContext) []model.CustomerServiceAgent {
+	// 种子库只有 2 个坐席，旧代码固定取 [2] 会越界 panic；按实际数量生成。
 	if len(ctx.AgentStatusIDs) == 0 || len(agents) < 3 {
 		return nil
 	}
 	csAgents := []model.CustomerServiceAgent{
 		{AgentStatusID: ctx.AgentStatusIDs[0], AIAgentID: agents[0].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{AgentStatusID: ctx.AgentStatusIDs[1], AIAgentID: agents[2].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
-		{AgentStatusID: ctx.AgentStatusIDs[2], AIAgentID: agents[1].ID, IsPrimary: boolPtr(false), Enabled: boolPtr(true)},
+	}
+	if len(ctx.AgentStatusIDs) > 1 {
+		csAgents = append(csAgents, model.CustomerServiceAgent{
+			AgentStatusID: ctx.AgentStatusIDs[1], AIAgentID: agents[2].ID, IsPrimary: boolPtr(true), Enabled: boolPtr(true),
+		})
 	}
 	return csAgents
 }

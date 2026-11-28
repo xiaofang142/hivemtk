@@ -139,3 +139,13 @@ describe('新手引导 · 「完成」按钮必须真的关掉导览', () => {
     expect(destroyAt).toBeGreaterThan(onCompleteAt)
   })
 })
+
+describe('新手引导 · 可退出性', () => {
+  it('必须提供可读的“跳过”按钮，而不是只靠右上角 ×', () => {
+    // 2026-11-28 分支审计：导览遮罩拦截页面第一次点击，弹窗只有上一步/下一步/×，
+    // 新用户找不到跳过入口。这里钉住 onPopoverRender 注入的 skip 按钮。
+    expect(code).toMatch(/onPopoverRender:/)
+    expect(code).toMatch(/driver-popover-skip/)
+    expect(code).toMatch(/setup\.onboarding\.skip/)
+  })
+})

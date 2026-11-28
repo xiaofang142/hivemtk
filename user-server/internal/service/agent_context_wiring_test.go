@@ -96,3 +96,27 @@ func (r *wiringContextReader) List(_ context.Context, query UnifiedMessageQuery)
 	r.lastQuery = query
 	return r.rows, nil
 }
+
+// TestBuildIncomingContextViewOffModeDefaultsTenant 离线单机（TENANT_MODE=off）的
+// 桥接入站 ctx 未绑定租户；上下文构建器不能因此降级——2026-11-28 分支审计实测
+// 真实消息触发 `[Orchestrator] 统一上下文快照构建失败，降级到有限历史路径`。
+// on 模式未绑定仍必须 fail-closed。
+func TestBuildIncomingContextViewOffModeDefaultsTenant(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+
+	builder := NewConversationContextBuilder(&wiringContextReader{})
+	in := &IncomingContext{
+		Platform: model.Platform("tiktok"), AccountID: "1", SenderID: "buyer-off",
+		Content: "off mode context", MessageID: "hub:off:1", ConversationID: "conv-off",
+		OriginalSentAt: time.Unix(200, 0),
+	}
+	view, err := buildIncomingContextView(context.Background(), in, "session-off", builder, time.Unix(300, 0))
+	if err != nil {
+		t.Fatalf("off 模式未绑定租户不应降级: %v", err)
+	}
+	if view == nil || view.Scope.TenantID != tenant.DefaultTenantID {
+		t.Fatalf("off 模式应使用默认租户构建上下文: %+v", view)
+	}
+}

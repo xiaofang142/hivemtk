@@ -84,17 +84,21 @@ type ChannelAccountService interface {
 }
 
 type channelAccountService struct {
-	repo repository.ChannelAccountRepository
+	repo     repository.ChannelAccountRepository
+	identify ChannelIdentifyService
 }
 
 // NewChannelAccountService 创建渠道账号服务。
 func NewChannelAccountService() ChannelAccountService {
-	return &channelAccountService{repo: repository.NewChannelAccountRepository()}
+	return &channelAccountService{
+		repo:     repository.NewChannelAccountRepository(),
+		identify: NewChannelIdentifyService(),
+	}
 }
 
 // NewChannelAccountServiceWithRepo 用显式仓储构造（装配点/测试用）。
 func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo}
+	return &channelAccountService{repo: repo, identify: NewChannelIdentifyService()}
 }
 
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
@@ -218,6 +222,18 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	}
 	if err := s.repo.Create(ctx, acc); err != nil {
 		return nil, err
+	}
+	// 新建账号即刻生成识别码：桥接扩展用 identify_code 上报，空码等于账号不可用，
+	// 必须再点一次“重置识别码”才能接入（2026-11-28 深审计 D-11）。生成失败视为
+	// 创建失败，不把不可上报的账号交给调用方。
+	if s.identify != nil && strings.TrimSpace(acc.IdentifyCode) == "" {
+		view, err := s.identify.CreateOrRotateForAccount(ctx, tenantID, acc.ChannelID, acc.ID)
+		if err != nil {
+			return nil, fmt.Errorf("生成渠道账号识别码失败: %w", err)
+		}
+		if view != nil {
+			acc.IdentifyCode = view.Code
+		}
 	}
 	opt := toAccountOption(acc)
 	return &opt, nil

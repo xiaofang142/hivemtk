@@ -194,6 +194,12 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (*Dispat
 	if d == nil {
 		return nil, errors.New("llm dispatcher is nil")
 	}
+	// JSONMode 的调用点不止 DispatchStructured：意图/画像/检测等直连 Dispatch
+	// 也带 JSONMode=true。OpenAI 兼容网关要求 messages 出现小写 "json"，
+	// 在唯一出口统一兜底，避免逐调用点漏改。
+	if req.JSONMode {
+		ensureJSONWordForJSONMode(&req)
+	}
 	d.mu.RLock()
 	route, ok := d.routes[req.Scenario]
 	if !ok {

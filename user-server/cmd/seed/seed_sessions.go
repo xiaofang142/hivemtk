@@ -25,7 +25,10 @@ func (s *sessionsSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.UserBlacklist{}, "reason LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 user_blacklist 失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.SessionMessage{}, "sender_id LIKE ?", "seed_%"); err != nil {
+	// 按会话清，而不是只按 sender_id：buildMessages 的发送者用真实客户 UUID，
+	// 只删 seed_% 会让每次重跑都把消息叠加到同一批 seed-sess-* 上（深审计实测
+	// 单会话累计 140+ 条，收件箱 total_count 随每次 seed 膨胀）。
+	if _, err := cleanByCondition(database, &model.SessionMessage{}, "session_id LIKE ? OR sender_id LIKE ?", "seed-sess-%", "seed_%"); err != nil {
 		return fmt.Errorf("清空 session_messages 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.CustomerSession{}, "session_id LIKE ?", "seed-sess-%"); err != nil {

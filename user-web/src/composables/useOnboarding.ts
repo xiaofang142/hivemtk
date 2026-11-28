@@ -347,6 +347,19 @@ export function useOnboarding() {
       // driver.js 1.x 的配置名是 closeBtnLabel（1.x 之前的 closeBtnText 已被移除，
       // 写 closeBtnText 不会报错但也不会生效，× 按钮的 aria-label 会一直是英文 Close）。
       closeBtnLabel: t('setup.onboarding.close'),
+      // 2026-11-28 分支审计：导览遮罩会拦截页面的第一次点击，而弹窗只有
+      // 上一步/下一步与右上角 ×，没有可读的“跳过”入口。补一个显式跳过按钮，
+      // 点击走 destroy()，由 onDestroyed 统一记“已看过”，不会下次再弹。
+      onPopoverRender: (popover) => {
+        if (!popover?.footerButtons || popover.footerButtons.querySelector('.driver-popover-skip')) return
+        const skip = document.createElement('button')
+        skip.type = 'button'
+        skip.className = 'driver-popover-skip'
+        skip.textContent = t('setup.onboarding.skip')
+        skip.style.cssText = 'margin-right:auto;border:0;background:transparent;color:#6b7280;cursor:pointer;font-size:13px;padding:0 6px;'
+        skip.addEventListener('click', () => { driverInstance?.destroy() })
+        popover.footerButtons.prepend(skip)
+      },
       keyboardControl: true,
       steps,
       onHighlightStarted: (_element, _step, opts) => {

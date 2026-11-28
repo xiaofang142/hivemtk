@@ -196,8 +196,14 @@ func Allows(first interface{}, rest ...interface{}) bool {
 	return true
 }
 
+// domesticChannelCodes 必须覆盖 channels 表里全部中国大陆市场渠道码；
+// 漏项会让 opensource 版把这些渠道当“国外渠道”暴露出来（2026-11-28 深审计
+// 实测 /api/channels 出现 weixin/京东/B站/微博/拼多多/淘宝/抖店/快手小店）。
 var domesticChannelCodes = []string{
-	"douyin", "xiaohongshu", "kuaishou", "xianyu", "wecom", "qq", "feishu",
+	"douyin", "xiaohongshu", "kuaishou", "xianyu",
+	"wecom", "weixin", "personal_wx", "qq", "feishu", "dingtalk",
+	"jd", "bilibili", "weibo", "pdd", "taobao",
+	"douyin_shop", "kuaishou_shop",
 }
 
 // DomesticChannelCodes 返回国内渠道码集合的副本，供 repository 构造参数化

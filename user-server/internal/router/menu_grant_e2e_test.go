@@ -24,9 +24,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -183,7 +185,26 @@ func TestRBACMenuGrants_TreeAndCapabilityFollowRoleGrants(t *testing.T) {
 	//
 	// seatEngine 建的正是这套表（含 RoleMenuPermission）与真实装配，菜单域复用它
 	// 比另起一份引擎更接近生产链路。
-	engine, _ := seatEngine(t)
+	engine, database := seatEngine(t)
+
+	// 模块闸在 2026-11-27 改为按请求租户读 DB 镜像（service/menu.go 双闸说明）。
+	// 本用例只考 RBAC，因此把 24 个模块按"全部开通"落库，再撤掉进程级快照缓存；
+	// 这样菜单树的差异只由 role_menu_permissions 决定，不会被"空模块镜像"污染。
+	for _, m := range model.ModuleCatalogMeta {
+		menuKeys, _ := json.Marshal(model.ModuleMenuBindings[m.Key])
+		if err := database.Create(&model.TenantModule{
+			TenantID:    1,
+			ModuleKey:   m.Key,
+			Status:      model.TenantModuleActive,
+			Category:    m.Category,
+			PriceCents:  m.PriceCents,
+			MenuKeys:    string(menuKeys),
+			ActivatedAt: time.Now(),
+		}).Error; err != nil {
+			t.Fatalf("铺模块 %s 开通行失败: %v", m.Key, err)
+		}
+	}
+	service.NewModuleGateService().Invalidate()
 
 	model.SetModuleEnabledFilter(nil)
 	t.Cleanup(func() { model.SetModuleEnabledFilter(nil) })

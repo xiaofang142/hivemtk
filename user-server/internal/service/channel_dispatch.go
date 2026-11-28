@@ -305,6 +305,16 @@ func (s *ChannelDispatchService) ResolveExplicitOutboundAccount(ctx context.Cont
 		return "", fmt.Errorf("query explicit outbound channel: %w", err)
 	}
 	if ch == nil {
+		// 预设渠道是跨租户全局模板（channels.tenant_id=0）。账号属于租户、渠道是
+		// 全局行时，只按 tenantID 查会误报“channel not found or disabled by edition”，
+		// 收件箱人工回复/AI 出站全部失败（2026-11-28 分支审计实测）。
+		globalCtx := tenant.WithSystemScope(ctx)
+		ch, err = s.channelRepo.GetByID(globalCtx, repository.ChannelGlobalTenantID, acc.ChannelID)
+		if err != nil {
+			return "", fmt.Errorf("query explicit outbound channel: %w", err)
+		}
+	}
+	if ch == nil {
 		return "", fmt.Errorf("explicit outbound channel %d not found or disabled by edition", acc.ChannelID)
 	}
 	requested := strings.TrimSpace(channel)

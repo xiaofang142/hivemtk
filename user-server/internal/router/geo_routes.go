@@ -412,6 +412,7 @@ func (r *geoLeadReporter) CountCapturedLeads(ctx context.Context) (int64, error)
 func geoCaptureLeadPort(clues mainrepo.ClueRepository, chains georepo.GeoQueryChainRepository, identitySvc *service.CustomerIdentityService) geoservice.LeadCapturePort {
 	return geoservice.CaptureLeadFunc(func(ctx context.Context, contact, contactType, sourceID, intent string) (string, error) {
 		oneID := ""
+		customerID := ""
 		if identitySvc != nil {
 			ids := identity.Identifiers{}
 			switch contactType {
@@ -425,6 +426,7 @@ func geoCaptureLeadPort(clues mainrepo.ClueRepository, chains georepo.GeoQueryCh
 					utils.WarnErrKV("router.geo.identifyLead", err, "contact_type", contactType)
 				} else if customer != nil {
 					oneID = customer.UnifiedID
+					customerID = customer.ID
 				}
 			}
 		}
@@ -437,7 +439,12 @@ func geoCaptureLeadPort(clues mainrepo.ClueRepository, chains georepo.GeoQueryCh
 			SourceID: sourceID,
 			Desc:     intent,
 			OneID:    oneID,
-			Type:     service.ClueTypeGeoCapture,
+			// 客户 360 与线索列表按 customer_id 关联；只写 OneID 会让 GEO 线索在
+			// 客户工作台里查不到（2026-11-28 深审计实测 customer_id 为空）。
+			CustomerID: customerID,
+			// GEO 承接没有消息渠道账号，用 "geo" 保留来源维度，避免统计归到 unknown。
+			SourceChannel: "geo",
+			Type:          service.ClueTypeGeoCapture,
 		}
 		if err := clues.Create(ctx, clue); err != nil {
 			return "", err

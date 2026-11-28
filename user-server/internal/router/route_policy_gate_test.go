@@ -41,8 +41,12 @@ import (
 // 在 Setup 里编译成 router.Setup.JWTAuthMiddleware.func27），前缀与编号都随构建方式变，
 // 只有构造器名本身是稳定的。
 const (
-	guardJWT         = "JWTAuthMiddleware"
-	guardBridge      = "BridgeIngressGuard"
+	guardJWT    = "JWTAuthMiddleware"
+	guardBridge = "BridgeIngressGuard"
+	// 2026-11-28 审计：BridgeIngressGuard() 现在委派给 bridgeIngressGuard(...) 闭包，
+	// gin 记录的 handler 名是后者（首字母小写）。两者是同一道身份门，必须都认，
+	// 否则 channelbus 十条路由会被误判成匿名面。
+	guardBridgeLower = "bridgeIngressGuard"
 	guardMCP         = "MCPGuard"
 	guardIngress     = "IngressSecretAuth"
 	guardRequireAdm  = "RequireAdminMiddleware"
@@ -60,7 +64,7 @@ const (
 // identityGuards 认"这条链知道请求者是谁"的守卫：坐席登录态、渠道机对接令牌、
 // MCP 工具令牌、坐席侧投递密钥都算。InitGuard/SetupOnlyGuard 不是身份守卫（它们只读
 // 安装态），所以安装引导口仍要进匿名清单并写明它靠哪一道门收口。
-var identityGuards = []string{guardJWT, guardBridge, guardMCP, guardIngress}
+var identityGuards = []string{guardJWT, guardBridge, guardBridgeLower, guardMCP, guardIngress}
 
 // superAdminGuards 认"这条链会拒绝非超管"的守卫。
 var superAdminGuards = []string{guardRequireAdm, guardAdminAuth, guardPolicy}

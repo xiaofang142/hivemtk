@@ -533,3 +533,32 @@ func TestCustomer360Service_orderStatusToString(t *testing.T) {
 		})
 	}
 }
+
+// TestCustomer360_ResolveCustomerForSessionsFallsBackToUnifiedID 只有平台 user_id、
+// 没有手机号/邮箱的渠道客户（TikTok/TG/WA 等）也必须能关联到 CDP 客户档案，
+// 否则客户 360 的「来源账号/会话/首次触达」永远空白（2026-11-28 分支审计实测）。
+func TestCustomer360_ResolveCustomerForSessionsFallsBackToUnifiedID(t *testing.T) {
+	db := setupCustomer360TestDB(t)
+	svc := setupCustomer360Service(t, db)
+	prev := dbUtil.GetDB()
+	dbUtil.SetTestDB(db)
+	defer dbUtil.SetTestDB(prev)
+
+	now := time.Now()
+	cust := &model.Customer{
+		ID: "cust-unified-001", UnifiedID: "tiktok:buyer-001", Name: "渠道客户",
+		SourceChannel: "tiktok", SourceAccountID: "1", SourceConversationID: "conv-001",
+		FirstTouchAt: &now, LastTouchAt: &now,
+	}
+	if err := db.Create(cust).Error; err != nil {
+		t.Fatalf("创建客户失败: %v", err)
+	}
+	sess := &model.CustomerSession{
+		SessionID: "sess_tiktok_1_buyer-001", Platform: "tiktok", AccountID: "1",
+		UserID: "buyer-001", OneID: "buyer-001", UserName: "渠道客户",
+	}
+	got := svc.resolveCustomerForSessions(context.Background(), []*model.CustomerSession{sess})
+	if got == nil || got.ID != cust.ID {
+		t.Fatalf("应按 unified_id 回退关联客户档案: got=%+v", got)
+	}
+}

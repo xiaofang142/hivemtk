@@ -24,7 +24,11 @@ const (
 
 const (
 	leadReactMaxRounds = 3
-	leadReactTimeout   = 8 * time.Second
+	// leadReactTimeout 覆盖“模型先调工具、再给结论”两轮往返。8s 只适合本地
+	// GPU 小模型；慢速代理/云端 provider 单次就需 40s+，会在证据已足够时被
+	// 误判 degraded 并丢弃高分判定（2026-11-28 深审计：98 分 demand 被判降级）。
+	// 线索发掘是异步链路，放长超时只影响单任务耗时，不阻塞用户请求。
+	leadReactTimeout = 120 * time.Second
 )
 
 const (

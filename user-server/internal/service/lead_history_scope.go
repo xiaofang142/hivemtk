@@ -70,7 +70,10 @@ func (s *Service) historyScope(ctx context.Context, hub *model.MessageHub) (*lea
 	if acc == nil || acc.TenantID != tid {
 		return nil, ErrChannelTenantUnresolved
 	}
-	ch, err := r.channelRepo.GetByID(ctx, tid, acc.ChannelID)
+	// 预设渠道是跨租户全局模板（channels.tenant_id=0），必须与 ChannelResolver 共用
+	// 同一份“租户行 → 全局模板”回退口径；直接用租户 ID 查会把所有预设渠道判成
+	// 身份不一致，导致线索发掘全渠道停摆（2026-11-28 深审计实测）。
+	ch, err := r.ChannelForAccount(ctx, tid, acc.ChannelID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +126,7 @@ func leadHistoryRefUnique(ctx context.Context, resolver *ChannelResolver, scope 
 		if acc.ID == accountID || (strconv.FormatUint(uint64(acc.ID), 10) != strings.TrimSpace(ref) && !strings.EqualFold(strings.TrimSpace(acc.Name), strings.TrimSpace(ref)) && !strings.EqualFold(strings.TrimSpace(acc.IdentifyCode), strings.TrimSpace(ref))) {
 			continue
 		}
-		ch, err := resolver.channelRepo.GetByID(ctx, scope.tenantID, acc.ChannelID)
+		ch, err := resolver.ChannelForAccount(ctx, scope.tenantID, acc.ChannelID)
 		if err != nil {
 			return err
 		}

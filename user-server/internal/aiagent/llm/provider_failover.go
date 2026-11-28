@@ -189,8 +189,10 @@ func NewHTTPHealthChecker() *HTTPHealthChecker {
 	}
 }
 
-// Ping 实现 HealthChecker 接口
-// 优先 GET {BaseURL}{HealthCheckPath}，失败时退化为轻量 chat completion 请求
+// Ping 实现 HealthChecker 接口。
+// 优先 GET {BaseURL}{HealthCheckPath}；/health 不存在（404/405）时退化为
+// GET {BaseURL}/models——标准 OpenAI 兼容端点没有 /health，但 /models 同样
+// 轻量、只读且能验证鉴权，不能把「无此路由」误判成「推理不可用」。
 func (h *HTTPHealthChecker) Ping(ctx context.Context, provider *ProviderConfig, config FailoverConfig) (int64, error) {
 	if provider == nil {
 		return 0, fmt.Errorf("provider is nil")
@@ -220,7 +222,35 @@ func (h *HTTPHealthChecker) Ping(ctx context.Context, provider *ProviderConfig, 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		return latency, fmt.Errorf("health check %s returned status %d", url, resp.StatusCode)
+		status := resp.StatusCode
+		_ = resp.Body.Close()
+		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+			return h.pingModels(ctx, provider, start)
+		}
+		return latency, fmt.Errorf("health check %s returned status %d", url, status)
+	}
+	return latency, nil
+}
+
+// pingModels 是 /health 不存在时的兼容探活：GET {BaseURL}/models。
+// 只接受 2xx；4xx/5xx/网络失败都返回错误，不把任意响应当成健康。
+func (h *HTTPHealthChecker) pingModels(ctx context.Context, provider *ProviderConfig, start time.Time) (int64, error) {
+	url := strings.TrimRight(provider.BaseURL, "/") + "/models"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, fmt.Errorf("build models probe request: %w", err)
+	}
+	if provider.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+provider.APIKey)
+	}
+	resp, err := h.httpClient.Do(req)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return latency, fmt.Errorf("models probe %s: %w", url, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 {
+		return latency, fmt.Errorf("models probe %s returned status %d", url, resp.StatusCode)
 	}
 	return latency, nil
 }

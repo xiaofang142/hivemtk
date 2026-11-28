@@ -1947,6 +1947,7 @@
       "prev": "Précédent",
       "done": "Terminer",
       "close": "Fermer le guide",
+      "skip": "Passer le guide",
       "global": {
         "step1": {
           "title": "Marque du produit",

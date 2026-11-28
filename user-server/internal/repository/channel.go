@@ -35,10 +35,13 @@ type ChannelRepository interface {
 // ChannelListOptions 渠道列表查询条件（Repository 层只做数据过滤，不含业务判断）。
 type ChannelListOptions struct {
 	TenantID uint
-	Keyword  string
-	Enabled  *bool
-	Limit    int
-	Offset   int
+	// IncludeGlobal 同时返回跨租户预设模板（tenant_id=0）。管理面渠道目录
+	// 需要看到并启停预设渠道；下拉/自定义渠道列表保持只读本租户行。
+	IncludeGlobal bool
+	Keyword       string
+	Enabled       *bool
+	Limit         int
+	Offset        int
 }
 
 type channelRepo struct {
@@ -73,6 +76,27 @@ func (r *channelRepo) GetByID(ctx context.Context, tenantID, id uint) (*model.Ch
 	}
 	var ch model.Channel
 	err := r.db.WithContext(ctx).First(&ch, "tenant_id = ? AND id = ?", tenantID, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
+		return nil, nil
+	}
+	return &ch, nil
+}
+
+// GetGlobalByID 读取跨租户预设模板行（tenant_id=0）。管理面对预设渠道做
+// 启停/详情时必须走系统作用域，否则租户 callback 会注入 tenant_id 把模板行过滤掉。
+func (r *channelRepo) GetGlobalByID(ctx context.Context, id uint) (*model.Channel, error) {
+	if !r.Available() || id == 0 {
+		return nil, nil
+	}
+	var ch model.Channel
+	err := r.db.WithContext(tenant.WithSystemScope(ctx)).
+		First(&ch, "tenant_id = ? AND id = ?", ChannelGlobalTenantID, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -130,7 +154,12 @@ func (r *channelRepo) List(ctx context.Context, opts ChannelListOptions) ([]mode
 	if !r.Available() {
 		return nil, ErrChannelStoreUnavailable
 	}
-	q := r.db.WithContext(ctx).Model(&model.Channel{}).Where("tenant_id = ?", opts.TenantID)
+	q := r.db.WithContext(ctx).Model(&model.Channel{})
+	if opts.IncludeGlobal {
+		q = q.Where("tenant_id = ? OR tenant_id = ?", opts.TenantID, ChannelGlobalTenantID)
+	} else {
+		q = q.Where("tenant_id = ?", opts.TenantID)
+	}
 	if opts.Keyword != "" {
 		q = q.Where("name ILIKE ? OR code ILIKE ?", "%"+opts.Keyword+"%", "%"+opts.Keyword+"%")
 	}

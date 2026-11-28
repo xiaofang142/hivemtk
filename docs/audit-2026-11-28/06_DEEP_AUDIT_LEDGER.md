@@ -1,0 +1,104 @@
+# 06_DEEP_AUDIT_LEDGER — 主线与四支线深审计台账
+
+- 审计时间：2026-11-28 13:30–18:30（CST）
+- 基线：`46aa8411b` + 在途未提交补丁（上一轮 11 文件）
+- 环境：PG 8202（业务）/8217（测试）、Redis 8203、user-server 8204（本轮源码构建 `bin/user-server-deep.exe`）、Vite 8211
+- 权限：本地 admin 全权；写操作使用 `deepaudit/audit-*` 前缀测试数据，结束后清理
+- 口径：每条缺陷有「可复现证据 → 根因 → 补丁 → 回归证据」；外部依赖不可达单列，不冒充代码缺陷
+
+## A. 旅程与分支映射
+
+| 编号 | 分支 | 管理端配置旅程 | 用户消息旅程 |
+|---|---|---|---|
+| M1 | 主线：消息总线多渠道上报 | 渠道账号可用、识别码可用 | Widget / Bridge / Webhook 入站 → message_hub |
+| M2 | 主线：统一收件箱 | — | 入站 → 会话列表/消息/发送/已读 |
+| M3 | 主线：用户识别入库 | — | 入站 → OneID/客户档案/来源 |
+| M4 | 主线：线索/客服智能体 | 渠道账号绑定自动回复/线索智能体 | 入站 → 选智能体 → 回复 |
+| M5 | 主线：线索入库 | 线索规则、通知路由、线索智能体 | 入站 → 判定 → clues / 通知 |
+| B1 | 支线1：渠道/账号/智能体配置 | 渠道目录、账号 CRUD、智能体绑定 | 配置生效验证 |
+| B2 | 支线2：RBAC 与线索通知人员 | 角色菜单、操作权限、通知收件人 | 受限角色边界 |
+| B3 | 支线3：触达与 GEO | 触达闸门、GEO 配置/报表 | 校验/阻断/报表 |
+| B4 | 支线4：系统功能与统计 | 参数、LLM、备份、监控 | 统计口径 |
+
+## B. 缺陷清单（最终）
+
+| ID | 严重度 | 分支 | 现象（实测） | 根因 | 状态 |
+|---|---|---|---|---|---|
+| D-01 | P0 | M5 | 任意渠道入站线索发掘均被拒：`渠道身份无法自证`；判定/线索长期 0 行 | `lead_history_scope.go` 按租户查 `channels`，预设渠道是 `tenant_id=0` 全局模板；未复用 `ChannelResolver` 的全局回退 | **FIXED** |
+| D-02 | P1 | M2/M3 | Widget 同一会话收件箱两行：`account_id=<渠道UUID>` + `default` | `reportToMessageBus` 未写 `Extra.account_id`；`syncToInbox` 用 `Create` 非幂等 | **FIXED** |
+| D-03 | P1 | M2 | `message_count=4`，实际 2 条消息 | Visitor 与 Orchestrator 对同一消息各 `UpdateLastMessage` 一次 | **FIXED** |
+| D-04 | P1 | M2 | 收件箱最后消息仍是客户提问，AI 回复不进预览/总数 | Widget 出站未同步 `inbox_conversations` | **FIXED** |
+| D-05 | P1 | M3 | 访客带 name/phone/timezone，客户档案仍空 | Controller 未绑定 timezone；`ensureVisitorCustomer` 只写 UnifiedID+tags | **FIXED** |
+| D-06 | P1 | M1/M3 | Bridge 入站只写 hub+inbox，不建客户；`customer_channels=0` | 只有 Orchestrator 对 3 个渠道建档，TikTok/快手/闲鱼/TG/WA/邮件无入口 | **FIXED** |
+| D-07 | P1 | B1 | `GET /api/channels` 恒空，渠道管理页 0 行 | 仓储只查租户行，预设渠道为全局模板 | **FIXED** |
+| D-08 | P2 | M4/B1 | web/default、telegram/default 绑定指向已不存在的 agent 12 | seed 按切片下标硬编码绑定，重跑后 ID 漂移且 default 绑定未清理 | **FIXED** |
+| D-09 | P2 | M4 | 转人工链每 5 分钟刷 duplicate key | `applyRule` 对 `(tenant_id, decision_id)` 无幂等 | **FIXED** |
+| D-10 | P2 | M1 | 监控 `sync_gap` 常驻 5–10 条 | seed message_hub 与 inbox 的平台/账号/客户三元组不一致；群聊标记错误 | **FIXED** |
+| D-11 | P2 | B1 | 新建渠道账号 `identify_code=""`，扩展端无法立即上报 | Create 不生成识别码 | **FIXED** |
+| D-12 | P3 | B3 | `/api/geo/entity/list?page_size=10` 返回 page_size=20 | **误报**：后端契约为 `limit`，前端 `geoEntity.js` 也传 `limit`；用错参数才回默认 20 | CLOSED（非缺陷） |
+| D-13 | P3 | B4 | 客户旅程 `total_customers=1`，客户 360 为 37 行；页面标签“客户总数” | 口径是 journey 索引内客户，未在 UI 明示 | OPEN（口径待产品确认） |
+| D-14 | P3 | B1 | 停用渠道后无法从管理页恢复 | 列表不含停用预设 + 全局渠道读取缺失 | **FIXED** |
+| D-15 | P2 | B1 | opensource 下 `/api/channels` 暴露微信公众号/个微/钉钉/京东/B站/微博/拼多多/淘宝/抖店/快手小店 | `edition.domesticChannelCodes` 只覆盖 7 个码 | **FIXED** |
+| D-16 | P1 | B2 | 线索通知投递失败：`authorization_denied: recipient disabled/status/role` | `IsValidSystemUserRole` 只认 admin/user，不认 v3.1 的 customer_service/staff | **FIXED** |
+| D-17 | P2 | M5/B3 | GEO 公开留资线索 `customer_id` 为空、`source_channel=unknown` | `geoCaptureLeadPort` 只写 OneID，不回填客户与来源 | **FIXED** |
+| D-18 | P1 | B1 | `PUT /api/channels/:id/tenant-enabled` 对预设渠道返回 404 | `ChannelMasterService.Get` 只按租户查，未回退全局模板 | **FIXED** |
+| D-19 | P2 | M1 | 每次重跑 seed，`seed-sess-*` 消息累加（单会话 140+ 条），收件箱 total 膨胀 | sessionsSeeder Clean 只按 `sender_id LIKE seed_%`，实际发送者是客户 UUID | **FIXED** |
+| D-20 | P1 | M5 | 慢速 LLM 返回 98 分 demand 判定，仍被标 degraded、不落线索 | `lead_react.go` 硬编码 8s ReAct 超时；代理单次约 46s，ReAct 必超时，`ReactOutcome.Degraded` 再否决全部副作用 | **FIXED（120s）** |
+| D-21 | P1 | M5 | Structured judge 被 Pollinations 400 拒绝：`messages must contain the word json` | `DispatchStructured` 只设 `response_format=json_object`，中文提示只写「JSON」大写；OpenAI 兼容网关硬校验小写字面量 | **FIXED（自动补 json 指令 + 单测）** |
+
+## C. 外部依赖阻塞（不是代码缺陷）
+
+| ID | 依赖 | 证据 | 影响 |
+|---|---|---|---|
+| X-01 | LLM 免费额度/速率 | 运行期 provider 指向本机 `127.0.0.1:8300` 的 free-llm-proxy（上游 Pollinations，免费 1 次/45 秒）；proxy 串行排队，单次约 46 秒。代理日志显示 `event=ok`，但线索判定需要多次调用，耗时长 | 全链路判定需数分钟；本轮已投递最终线索消息并轮询判定/线索/通知结果 |
+| X-02 | 真实渠道凭证/扩展登录态 | 本机无抖音/企微/TG/WA 账号 | 只验证协议入口与模拟上报，不做真实外发；触达闸门实测拦截 |
+
+## D. 修复与回归证据
+
+| 缺陷 | 回归证据 | 结果 |
+|---|---|---|
+| D-01 | 新增 `TestLeadHistoryScope_GlobalPresetChannel`；bridge 入站后 `lead_mining_judgements=1`（修复前 0），日志不再出现“渠道身份无法自证” | PASS |
+| D-02 | Widget 新访客：`inbox_conversations` 恰好 1 行，`account_id=<渠道UUID>` | PASS |
+| D-03 | 同会话 `message_count=2` == `session_messages=2`（修复前 4） | PASS |
+| D-04 | 收件箱 `last_message_from=ai`、`total_count=2`、`unread_count=1` | PASS |
+| D-05 | 客户档案 `name/phone/source_*/custom_attributes.timezone` 全部非空 | PASS |
+| D-06 | Bridge 入站后 `customers.tik_tok_open_id` 建档，来源/会话/首触时间齐全 | PASS |
+| D-07 | `/api/channels` 返回 10 条非国内渠道；渠道页渲染 10 行 | PASS |
+| D-08 | seed 重跑成功 5/0；`channel_agent_bindings` 无悬挂 agent | PASS |
+| D-09 | 连续多轮 cron 无 duplicate key；同规则第二次返回“已应用”跳过 | PASS |
+| D-10 | `/api/monitor/health sync_gap_count=0`；anomalies 列表空 | PASS |
+| D-11 | 新建账号响应直接返回 `cid_...` | PASS |
+| D-14/D-18 | UI 停用 TikTok → 列表仍显示 enabled=false、options 移除；再启用恢复；API 200 | PASS |
+| D-15 | `/api/channels` 由 20 条降至 10 条（国内渠道全部过滤） | PASS |
+| D-16 | 线索归档 → `lead_notify_outbox=delivered`，cs01 通知中心出现“发现新线索（已归档）” | PASS |
+| D-17 | GEO 留资线索 `customer_id` 非空、`source_channel=geo` | PASS |
+| D-19 | seed 后单会话消息 ~30 条（修复前 140+），收件箱 total 不再膨胀 | PASS |
+| D-20 | 干净复测（清空队列 + 关闭自动回复竞争）：判定 95 分 demand、`clues` 落库为 candidate、`customer_id` 已关联；候选按设计不自动通知。代理串行仍偶发 degraded，属 X-01 吞吐限制 | FIXED（线索已入库） |
+| D-21 | `TestDispatchStructuredEnsuresLowercaseJSONWord` / `TestDispatchEnsuresLowercaseJSONWordForDirectJSONMode` PASS；代理日志 json 400 消失 | PASS |
+
+## E. 测试门禁
+
+| 命令 | 结果 |
+|---|---|
+| `go build ./...` | PASS |
+| `go vet ./...` | PASS |
+| `go test ./internal/router` | PASS（34.4s） |
+| `go test ./cmd/seed` | PASS |
+| 新增定向测试（channel resolver/global、channel master global、tenant toggle、inbox customer、handoff idempotent、role validation、edition list） | 全部 PASS |
+| `go test ./internal/app` | PASS（37.5s） |
+| `go test ./internal/controller` | FAIL 2 项 QQ fullchain（等待 AI 外发超时，受 X-01/测试环境限制）；桥接唤醒鉴权测试已修正为账号级识别码并 PASS |
+| `go test ./internal/repository` | 仍有存量失败：`TestChannelIdentifyAccount_ValidCodesUnionAndGrace`（测试期望旧渠道级码，架构文档称已退出鉴权链，语义待产品确认）、`TestLeadNotifyDurableRepositoryRetryStaleAndFence`（微秒精度断言）、`TestLiveCodeQRRepository_GetByLiveCodeID`（排序）、`TestMessageHub...dedupHash`；本轮已修 `TestWebhookDelivery...StaleClaim` 的微秒精度问题 |
+| 前端 | 本轮未改前端代码；UI 只做只读渲染验证 |
+
+## F. UI 实测（IAB）
+
+| 页面 | 结果 |
+|---|---|
+| 登录 → `/messageHub/list` | PASS（顶栏 9 菜单、侧栏系统管理） |
+| `/channels/manage` | PASS：10 个渠道，TikTok/WhatsApp/Telegram/Shopee… |
+| `/channels/accounts` | PASS：账号行、识别码、启停/编辑操作可见 |
+| `/inbox/list` | PASS：18 会话、预览/未读/等待时长；点首条显示 2 条消息与“共 2 条” |
+| `/lead-mining/index` | PASS：运行中、队列 0、账号级配置与规则状态 |
+| `/leads/rules` | PASS：空态 + 新增规则弹窗（粒度/范围/关键词/语义/描述/启用） |
+
+> IAB 标签页未获得系统焦点时 `requestAnimationFrame` 被暂停，SPA 路由切换的 0.25s 淡出动画会卡在 `fade-leave-active`，表现为“URL 变了但内容没换”；整页刷新后正常。这是浏览器自动化焦点限制，不是产品缺陷（`document.hasFocus()=false`、rAF 2s 未回调已实测）。

@@ -868,14 +868,33 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 	if s.customerRepo == nil || len(sessions) == 0 {
 		return nil
 	}
-	var phone, email string
+	var phone, email, userID, oneID, platform string
 	for _, sess := range sessions {
 		if sess.UserID == sessions[0].UserID {
 			phone, email = sess.UserPhone, sess.UserEmail
+			userID, oneID, platform = sess.UserID, sess.OneID, string(sess.Platform)
 			break
 		}
 	}
 	if phone == "" && email == "" {
+		// 渠道客户（TikTok/TG/WA 等）往往只有平台 user_id，没有手机/邮箱。
+		// CDP 建档用的是稳定 UnifiedID（如 tiktok:buyer-001），这里按 unified_id
+		// 回退关联，否则客户 360 的来源账号/会话/触达时间永远空白。
+		seen := make(map[string]struct{}, 4)
+		for _, key := range []string{userID, oneID, platform + ":" + userID, platform + ":" + oneID} {
+			key = strings.TrimSpace(key)
+			if key == "" || key == ":" {
+				continue
+			}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			cust, err := s.customerRepo.GetByUnifiedID(ctx, key)
+			if err == nil && cust != nil {
+				return cust
+			}
+		}
 		return nil
 	}
 	cust, err := s.customerRepo.FindByIdentity(ctx, phone, email, "", "", "")
