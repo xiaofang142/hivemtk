@@ -21,7 +21,7 @@ func TestCapRetrievalTraceError(t *testing.T) {
 }
 
 func TestCapRetrievalTraceError_RedactsSecrets(t *testing.T) {
-	in := `POST https://api.example.com/v1?api_key=abc123 failed; Authorization: Bearer sk-live-abcdef123456 token=xyz monkey=keep`
+	in := `POST https://api.example.com/v1?api_key=abc123 failed; monkey=keep; Authorization: Bearer sk-live-abcdef123456 token=xyz`
 	got := capRetrievalTraceError(in)
 	for _, leak := range []string{"abc123", "sk-live-abcdef123456", "token=xyz"} {
 		if strings.Contains(got, leak) {
@@ -67,5 +67,15 @@ func TestCapRetrievalTraceError_RedactsBasicURLQuoted(t *testing.T) {
 				t.Fatalf("未看到脱敏占位: %q", got)
 			}
 		})
+	}
+}
+
+func TestCapRetrievalTraceError_RedactsHeaders(t *testing.T) {
+	in := "Authorization: Custom abc123\nCookie: sid=xyz\n{\"client_secret\":\"s3cr3t\"}"
+	got := capRetrievalTraceError(in)
+	for _, leak := range []string{"abc123", "xyz", "s3cr3t"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("敏感串未脱敏: %q", got)
+		}
 	}
 }

@@ -929,6 +929,9 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 		WithOriginalSentAt(event.Timestamp),
 	)
 	if event.Extra != nil {
+		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {
+			opts = append(opts, WithAccountNamespace(v))
+		}
 		if v, ok := event.Extra["session_webhook"].(string); ok && v != "" {
 			var exp int64
 			switch t := event.Extra["session_webhook_expired_at"].(type) {

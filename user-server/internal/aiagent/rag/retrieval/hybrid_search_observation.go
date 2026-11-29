@@ -209,16 +209,20 @@ func capRetrievalTraceError(s string) string {
 // 轨迹错误可能来自上游 HTTP 客户端，包含完整 URL/请求头/响应体；只截断不脱敏
 // 会把 api_key/token/Bearer 等写进长期保留的 message_trace。这里先做最小集合脱敏。
 var (
-	reTraceBasic    = regexp.MustCompile(`(?i)basic\s+[A-Za-z0-9+/=]+`)
-	reTraceBearer   = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._\-+/=]+`)
-	reTraceSK       = regexp.MustCompile(`sk-[A-Za-z0-9._\-]{6,}`)
-	reTraceURLUser  = regexp.MustCompile(`(?i)(https?://)[^/@\s]+@`)
-	reTraceKV       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(api[_-]?key|access[_-]?token|token|secret|password|key)=([^&\s"'{}]+)`)
-	reTraceJSONKV   = regexp.MustCompile(`(?i)"(api[_-]?key|access[_-]?token|token|secret|password|key)"\s*:\s*"[^"]*"`)
-	reTraceQuotedKV = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(api[_-]?key|access[_-]?token|token|secret|password|key)=("[^"]*"|'[^']*')`)
+	reTraceBasic        = regexp.MustCompile(`(?i)basic\s+[A-Za-z0-9+/=]+`)
+	reTraceAuthHeader   = regexp.MustCompile(`(?i)(authorization|proxy-authorization)\s*:\s*[^\r\n]+`)
+	reTraceCookieHeader = regexp.MustCompile(`(?i)(cookie|set-cookie)\s*:\s*[^\r\n]+`)
+	reTraceBearer       = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._\-+/=]+`)
+	reTraceSK           = regexp.MustCompile(`sk-[A-Za-z0-9._\-]{6,}`)
+	reTraceURLUser      = regexp.MustCompile(`(?i)(https?://)[^/@\s]+@`)
+	reTraceKV           = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(api[_-]?key|access[_-]?token|client[_-]?secret|refresh_token|id_token|token|secret|password|passwd|pwd|key|apikey|x-api-key|session|cookie)=([^&\s"'{}]+)`)
+	reTraceJSONKV       = regexp.MustCompile(`(?i)"(api[_-]?key|access[_-]?token|client[_-]?secret|refresh_token|id_token|token|secret|password|passwd|pwd|key|apikey|x-api-key|session|cookie)"\s*:\s*"[^"]*"`)
+	reTraceQuotedKV     = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(api[_-]?key|access[_-]?token|client[_-]?secret|refresh_token|id_token|token|secret|password|passwd|pwd|key|apikey|x-api-key|session|cookie)=("[^"]*"|'[^']*')`)
 )
 
 func redactRetrievalTraceError(s string) string {
+	s = reTraceAuthHeader.ReplaceAllString(s, "${1}: [REDACTED]")
+	s = reTraceCookieHeader.ReplaceAllString(s, "${1}: [REDACTED]")
 	s = reTraceBasic.ReplaceAllString(s, "Basic [REDACTED]")
 	s = reTraceBearer.ReplaceAllString(s, "Bearer [REDACTED]")
 	s = reTraceURLUser.ReplaceAllString(s, "${1}[REDACTED]@")

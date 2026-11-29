@@ -1611,6 +1611,9 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 	// 服务端权威标记入口：非桥接 gateway 上报的群消息没有官方「仅 @」语义，
 	// 群 AI 触发需要显式 ctx.mentioned/ctx.group_ai_enabled（A1）。
 	extra["ingress_entry"] = "gateway"
+	// 统一入站的 account_id 是 channel_accounts.id（识别码解析），显式声明命名空间，
+	// 避免 WebhookService 再去平台账号表猜测（A2/A4）。
+	extra["account_namespace"] = "channel"
 	receiver := m.ReceiverID
 	if receiver == "" {
 		receiver = accountID

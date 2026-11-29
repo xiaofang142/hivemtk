@@ -708,6 +708,12 @@ func (e *Event) Ingress(ctx context.Context, h core.IngressHandler, accountID st
 		return nil
 	}
 	event := inbound.ToMessageEvent(accountID)
+	if event.Extra == nil {
+		event.Extra = map[string]any{}
+	}
+	// 官方 QQ webhook 传的是 qq_accounts.id，显式声明平台命名空间；
+	// 统一 gateway/桥接/SageX 传 channel_accounts.id，声明 channel。
+	event.Extra["account_namespace"] = "platform"
 	if id := e.HubMsgID(); id != "" {
 		event.EventID = id
 	}

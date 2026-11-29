@@ -80,21 +80,29 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 // 平台账号行存在时仍以它的 AIAgentEnabled 为准（兼容直连 webhook 与统一入站共用
 // 同一数字 ID 的部署）；查不到时回落 channel_accounts 存在性。账号归属、绑定与
 // 渠道可回写性由 Ingress / 绑定门 / 出站能力各自校验，不在这里合并判断。
-func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID string) bool {
+func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID, namespace string) bool {
 	if s.salesEngine == nil {
 		return false
 	}
 	if _, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64); err != nil {
 		return false
 	}
-	// 统一入站优先按 channel_accounts 命名空间判定：账号存在且渠道匹配时不查平台账号表。
-	// 两套自增 ID 相互独立，先查平台表会在同租户 ID 碰撞时取错 AI 开关（A2）。
-	if channelAccountMatchesChannelFn(ctx, string(channel), accountID) {
+	// 入口显式声明命名空间，彻底消除两套自增 ID 的推断/碰撞（A2）：
+	//   channel  = channel_accounts.id（bridge/gateway/SageX，识别码已证明账号）
+	//   platform = 平台账号表 id（QQ 官方 webhook 等）
+	// 空值保留 legacy 混合回落，兼容尚未升级的调用方。
+	switch strings.ToLower(strings.TrimSpace(namespace)) {
+	case "channel":
 		return true
+	case "platform":
+		allowed, found := s.platformAccountAISwitch(ctx, channel, accountID)
+		return found && allowed
+	default:
+		if channelAccountMatchesChannelFn(ctx, string(channel), accountID) {
+			return true
+		}
+		return s.shouldTriggerAI(ctx, channel, accountID)
 	}
-	// 平台原生 webhook（如 QQ 官方机器人）在 Ingress 路径仍传平台账号 ID；
-	// 通道账号不匹配时回落到平台账号开关，保留官方群 @ 能力。
-	return s.shouldTriggerAI(ctx, channel, accountID)
 }
 
 // channelAccountMatchesChannelFn 是可替换的「通道账号存在且属于该渠道」判定（测试注入）。
@@ -445,7 +453,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 
 	// 渠道账号 AI 开关守卫：仅对有账号级 AI 开关字段的渠道生效
 	// （wechat/dingtalk/桥接五端等无开关渠道直接放行，避免误杀既有 AI 链路）
-	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAIForUnifiedIngress(ctx, WebhookChannel(channel), accountID) {
+	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAIForUnifiedIngress(ctx, WebhookChannel(channel), accountID, meta.AccountNamespace) {
 		logger.Ctx(ctx).Info().Str("channel", channel).Str("account_id", accountID).
 			Msg("[Webhook] TriggerInboundAI skipped: channel AI agent disabled")
 		return

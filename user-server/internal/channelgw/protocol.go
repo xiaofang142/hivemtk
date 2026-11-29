@@ -429,9 +429,10 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 		GroupID:         m.GroupID,
 		Timestamp:       ts,
 		Extra: map[string]any{
-			"account_id":  m.AccountID,
-			"bridge":      true,
-			"sender_type": m.SenderType,
+			"account_id":        m.AccountID,
+			"bridge":            true,
+			"sender_type":       m.SenderType,
+			"account_namespace": "channel",
 		},
 	}
 	if transport != "" {

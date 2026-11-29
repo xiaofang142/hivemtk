@@ -541,7 +541,8 @@ func (s *SageXUploadService) buildMessageEvent(inst *model.SageXInstallation, in
 		GroupID:        groupID,
 		Timestamp:      ts,
 		Extra: map[string]any{
-			"channel_msg_id": eventIdentity,
+			"channel_msg_id":    eventIdentity,
+			"account_namespace": "channel",
 			"sagex": map[string]any{
 				"event_id":        eventID,
 				"batch_id":        batchID,
@@ -639,7 +640,8 @@ func (s *SageXUploadService) buildNormalizedMessageEvents(inst *model.SageXInsta
 			GroupID:        primary.GroupID,
 			Timestamp:      at,
 			Extra: map[string]any{
-				"channel_msg_id": sourceIdentity,
+				"channel_msg_id":    sourceIdentity,
+				"account_namespace": "channel",
 				"sagex": map[string]any{
 					"event_id":              strings.TrimSpace(ev.EventID),
 					"batch_id":              batchID,

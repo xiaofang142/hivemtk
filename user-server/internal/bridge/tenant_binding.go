@@ -39,7 +39,9 @@ var (
 	// ErrBridgeTenantUnresolved 账号还没注册过且没带 tenant_code ⇒ 首次注册缺归属
 	ErrBridgeTenantUnresolved = errors.New("该渠道账号尚未归属任何租户，首次上报请携带 tenant_code")
 	// ErrBridgeTenantAmbiguous 同一 (channel, account_id) 在多个租户各有一行
-	ErrBridgeTenantAmbiguous = errors.New("渠道账号归属不唯一或与识别码不一致：请使用合法 identify_code，并确保 account_id 与识别码解析出的账号一致")
+	ErrBridgeTenantAmbiguous = errors.New("该渠道账号同时存在于多个租户，请携带 tenant_code 或合法 identify_code 指明归属")
+	// ErrBridgeAccountMismatch 识别码有效，但调用方自报的纯数字 account_id 指向同租户另一个账号。
+	ErrBridgeAccountMismatch = errors.New("account_id 与识别码解析出的账号不一致：请使用识别码对应的内部账号 ID")
 	// ErrBridgeTenantCodeInvalid 带了 tenant_code 但解析不到有效租户
 	ErrBridgeTenantCodeInvalid = errors.New("tenant_code 无效")
 )
@@ -286,6 +288,8 @@ func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context
 // 500 是反查自身故障（重试帮不上忙，需要人看日志）。
 func bridgeTenantHTTPStatus(err error) int {
 	switch {
+	case errors.Is(err, ErrBridgeAccountMismatch):
+		return http.StatusForbidden
 	case errors.Is(err, ErrBridgeTenantUnresolved),
 		errors.Is(err, ErrBridgeTenantAmbiguous),
 		errors.Is(err, ErrBridgeTenantCodeInvalid):
@@ -295,12 +299,26 @@ func bridgeTenantHTTPStatus(err error) int {
 	}
 }
 
+// bridgeTenantErrorCode 稳定错误分类：客户端按 code 分支，不解析文案。
+func bridgeTenantErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrBridgeAccountMismatch):
+		return "account_mismatch"
+	case errors.Is(err, ErrBridgeTenantUnresolved),
+		errors.Is(err, ErrBridgeTenantAmbiguous),
+		errors.Is(err, ErrBridgeTenantCodeInvalid):
+		return "tenant_unresolved"
+	default:
+		return "tenant_lookup_failed"
+	}
+}
+
 // writeBridgeTenantError 统一出口（outbox / ack / sse 三个入口共用同一份错误体形状）。
 func writeBridgeTenantError(c *gin.Context, err error) {
 	status := bridgeTenantHTTPStatus(err)
 	reason := err.Error()
-	if status != http.StatusNotFound {
+	if status >= http.StatusInternalServerError {
 		reason = "tenant lookup failed: " + err.Error()
 	}
-	c.JSON(status, gin.H{"status": "error", "code": "tenant_unresolved", "message": reason})
+	c.JSON(status, gin.H{"status": "error", "code": bridgeTenantErrorCode(err), "message": reason})
 }

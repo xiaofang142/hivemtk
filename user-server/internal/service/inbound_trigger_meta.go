@@ -12,6 +12,10 @@ type TriggerInboundMeta struct {
 	GroupID    string
 	GroupName  string
 
+	// AccountNamespace 由入口显式声明：channel=channel_accounts.id，
+	// platform=平台账号表（如 qq_accounts.id）。空值走 legacy 混合回落。
+	AccountNamespace string
+
 	// SessionWebhook 钉钉机器人临时回复通道（官方协议：回复即 POST 此 URL）。
 	SessionWebhook          string
 	SessionWebhookExpiredAt int64
@@ -85,4 +89,8 @@ func (m *TriggerInboundMeta) EffectiveSentAt(fallback time.Time) time.Time {
 		return m.OriginalSentAt
 	}
 	return fallback
+}
+
+func WithAccountNamespace(ns string) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.AccountNamespace = ns }
 }

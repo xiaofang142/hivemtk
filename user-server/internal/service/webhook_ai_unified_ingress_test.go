@@ -9,42 +9,50 @@ import (
 // channel_accounts.id，不能先拿去 wecom/feishu/telegram/whatsapp/qq 的平台账号表里查。
 // A2 进一步收紧：通道账号必须存在且渠道匹配时才按通道命名空间放行；否则回落平台账号开关，
 // 避免两套自增 ID 碰撞时取错开关。
-func TestShouldTriggerAIForUnifiedIngress_NamespaceMatchFirst(t *testing.T) {
+func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	svc.SetSalesEngine(context.Background(), &SalesEngine{})
 
 	orig := channelAccountMatchesChannelFn
 	t.Cleanup(func() { channelAccountMatchesChannelFn = orig })
-
-	// 通道账号存在且渠道匹配 → 统一入站放行（不再查平台账号表）。
-	channelAccountMatchesChannelFn = func(_ context.Context, _ string, accountID string) bool {
-		return accountID == "11"
-	}
-	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11") {
-		t.Fatal("channel_accounts 匹配时统一入站被误判为 AI 关闭")
+	channelAccountMatchesChannelFn = func(context.Context, string, string) bool {
+		return false // 显式 namespace 路径不得再查库推断
 	}
 
-	// 通道账号不匹配、平台账号也不存在 → fail-closed（官方 QQ 号未配置时同样拒绝）。
-	if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "22") {
-		t.Fatal("两套命名空间都不存在时必须拒绝")
+	// channel 命名空间：入口已由识别码证明账号，不再查库/平台表。
+	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "channel") {
+		t.Fatal("channel 命名空间应直接放行")
+	}
+
+	// platform 命名空间：只认平台账号开关，不得回落到通道账号推断。
+	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return true }
+	if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "platform") {
+		t.Fatal("platform 命名空间不得回落到通道账号（qq_accounts 无行应拒绝）")
+	}
+
+	// legacy 空命名空间：保留混合回落。
+	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "") {
+		t.Fatal("legacy 空命名空间应保留通道匹配回落")
+	}
+
+	// 非法账号 ID 在任何命名空间都拒绝。
+	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return true }
+	for _, ns := range []string{"channel", "platform", ""} {
+		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc", ns) {
+			t.Fatalf("非法账号 ID 不得放行 (ns=%s)", ns)
+		}
+	}
+
+	// 无账号级 AI 开关的渠道（桥接五端等）继续按默认语义放行。
+	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return false }
+	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12", "") {
+		t.Fatal("无账号级 AI 开关的渠道不应被拦截")
 	}
 
 	// 直连 webhook 路径语义不变：平台账号表查不到仍返回 false。
 	if svc.shouldTriggerAI(context.Background(), ChannelQQ, "11") {
 		t.Fatal("shouldTriggerAI 直连语义被放宽：平台账号缺失应返回 false")
-	}
-
-	// 非法账号 ID 不得因通道匹配桩宽松而放行。
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return true }
-	if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc") {
-		t.Fatal("非法账号 ID 不得放行")
-	}
-
-	// 无账号级 AI 开关的渠道（桥接五端等）继续直接放行。
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return false }
-	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12") {
-		t.Fatal("无账号级 AI 开关的渠道不应被拦截")
 	}
 }
 

@@ -683,6 +683,10 @@ func (s *WebhookService) ingressPlatformInbound(ctx context.Context, in *core.In
 		return nil, nil
 	}
 	ev := in.ToMessageEvent(in.AccountID)
+	if ev.Extra == nil {
+		ev.Extra = map[string]any{}
+	}
+	ev.Extra["account_namespace"] = "platform"
 	if s.ingressSvc != nil {
 		if _, err := s.ingressSvc.HandleIngressMessage(ctx, ev); err != nil {
 			return nil, err
