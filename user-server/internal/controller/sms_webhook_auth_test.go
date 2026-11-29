@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"net/http"
 	"net/http/httptest"
@@ -183,7 +184,7 @@ func TestSmsInboundWebhook_RejectsUnsignedAndWrongSignature(t *testing.T) {
 	}
 
 	var count int64
-	if err := database.Model(&model.SmsUnsubscribe{}).Count(&count).Error; err != nil {
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SmsUnsubscribe{}).Count(&count).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if count != 0 {
@@ -225,7 +226,7 @@ func TestSmsInboundWebhook_SignedTenantOnly(t *testing.T) {
 		t.Fatalf("跨租户重放应 401，实际 %d：%s", foreign.Code, foreign.Body.String())
 	}
 	var count int64
-	if err := database.Model(&model.SmsUnsubscribe{}).Count(&count).Error; err != nil {
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.SmsUnsubscribe{}).Count(&count).Error; err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if count != 0 {
@@ -239,7 +240,7 @@ func TestSmsInboundWebhook_SignedTenantOnly(t *testing.T) {
 		t.Fatalf("正确签名应 200，实际 %d：%s", ok.Code, ok.Body.String())
 	}
 	var row model.SmsUnsubscribe
-	if err := database.Where("phone = ?", "13800138002").First(&row).Error; err != nil {
+	if err := database.WithContext(tenant.WithTenantID(context.Background(), alpha.ID)).Where("phone = ?", "13800138002").First(&row).Error; err != nil {
 		t.Fatalf("查询退订记录: %v", err)
 	}
 	if row.TenantID != alpha.ID {
