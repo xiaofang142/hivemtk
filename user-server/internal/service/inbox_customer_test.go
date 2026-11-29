@@ -118,11 +118,6 @@ func TestHandoffApplyRuleIsIdempotent(t *testing.T) {
 	svc := NewHandoffChainService()
 	svc.repo = repository.NewHandoffChainRepositoryWithDB(database)
 	ctx := tenant.OnlyTenant(context.Background(), 1)
-	if err := database.WithContext(ctx).Create(&model.CustomerSession{
-		SessionID: "sess-1", TenantID: 1, Platform: "web", Status: model.SessionStatusPending,
-	}).Error; err != nil {
-		t.Fatalf("seed session: %v", err)
-	}
 	rule := HandoffRule{ID: "escalate_24h", Action: "escalate", Description: "24h 未解决"}
 	if err := svc.applyRule(ctx, rule, "sess-1"); err != nil {
 		t.Fatalf("首次应用应成功: %v", err)

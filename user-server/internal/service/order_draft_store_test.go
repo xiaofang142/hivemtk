@@ -260,7 +260,9 @@ func TestOrderDraftStore_KnownDivergences(t *testing.T) {
 
 func durableDraftService(t *testing.T, database *gorm.DB) *OrderDraftService {
 	t.Helper()
-	return NewOrderDraftServiceWithRepo(nil, repository.NewOrderDraftRepositoryWithDB(database))
+	svc := NewOrderDraftServiceWithRepo(nil, repository.NewOrderDraftRepositoryWithDB(database))
+	stubOrderDraftCreate(t, svc)
+	return svc
 }
 
 // AC①：重启后草稿不丢。

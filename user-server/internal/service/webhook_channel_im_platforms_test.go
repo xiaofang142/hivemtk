@@ -88,7 +88,8 @@ func TestVerifySlackAndOneBot(t *testing.T) {
 func TestVerifyWeComCS(t *testing.T) {
 	token := "tok"
 	body := []byte(`<xml><Encrypt><![CDATA[cipher]]></Encrypt><MsgType><![CDATA[event]]></MsgType></xml>`)
-	ts, nonce := "1700000000", "42"
+	// 验签含 ±5 分钟新鲜度窗口（防重放），时间戳必须取当前时间。
+	ts, nonce := fmt.Sprintf("%d", time.Now().Unix()), "42"
 	parts := []string{token, ts, nonce, "cipher"}
 	sort.Strings(parts)
 	sum := sha1.Sum([]byte(strings.Join(parts, "")))

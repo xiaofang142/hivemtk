@@ -41,6 +41,7 @@ func draftForSentinel(t *testing.T, svc *OrderDraftService, status DraftStatus, 
 
 func TestOrderDraftSentinels_Confirm(t *testing.T) {
 	svc := NewOrderDraftService()
+	stubOrderDraftCreate(t, svc)
 	ctx := context.Background()
 
 	_, err := svc.Confirm(ctx, "draft_absent", "7")

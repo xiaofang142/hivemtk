@@ -1105,8 +1105,9 @@ func TestWeComIntegration_SendBanned(t *testing.T) {
 		ExternalUserID: "ext-001",
 		Content:        "x",
 	})
-	if err != ErrWeComAccountNotFound {
-		t.Errorf("expected account not found, got %v", err)
+	// 账号行存在但处于封禁态：应返回封禁错误而不是“账号不存在”。
+	if err != ErrWeComAccountBanned {
+		t.Errorf("expected account banned, got %v", err)
 	}
 }
 

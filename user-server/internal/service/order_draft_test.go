@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ func setupDraftEnv(t *testing.T) (*CustomerJourneyService, *FollowUpService, *AI
 	extractor := NewOrderIntentExtractor()
 	stats := NewSalesEventStatsServiceWithRepo(repository.NewSalesEventRepositoryWithDB(database))
 	draftSvc := NewOrderDraftService()
+	stubOrderDraftCreate(t, draftSvc)
 	draftSvc.SetJourney(context.Background(), journey)
 	draftSvc.SetStats(context.Background(), stats)
 	draftSvc.SetFollowUp(context.Background(), followup)
@@ -727,14 +729,10 @@ func TestDraft_NilServiceSafe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	result, err := draftSvc.Confirm(context.Background(), draft.ID, "s1")
-	if err != nil {
-		t.Fatalf("确认失败: %v", err)
+	if _, err := draftSvc.Confirm(context.Background(), draft.ID, "s1"); !errors.Is(err, ErrOrderServiceUnavailable) {
+		t.Fatalf("无订单服务时应返回 ErrOrderServiceUnavailable，实际 %v", err)
 	}
-	if result.OrderID == "" {
-		t.Error("应生成订单 ID")
-	}
-	t.Logf("✅ 空服务安全: 订单 ID=%s", result.OrderID)
+	t.Log("✅ 空服务安全：不产假单号、不 panic")
 }
 
 // TestDraft_ConfidenceBoost 高置信度字段加成
