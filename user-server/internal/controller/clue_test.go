@@ -25,6 +25,13 @@ func setupClueTestDB(t *testing.T) *gorm.DB {
 		&model.Clue{},
 		&model.SystemUser{},
 	)
+	// 生产库由 v3.118.0 迁移建这枚部分唯一索引；测试库只跑 AutoMigrate，
+	// 不补的话批量导入的 ON CONFLICT 会因无匹配约束报 42P10。
+	if err := database.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_clue_tenant_type_account
+		ON clues (tenant_id, type, account)
+		WHERE deleted_at IS NULL AND account <> ''`).Error; err != nil {
+		t.Fatalf("创建线索去重部分唯一索引失败: %v", err)
+	}
 	db.SetTestDB(database)
 	return database
 }
