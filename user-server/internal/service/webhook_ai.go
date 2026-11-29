@@ -7,6 +7,8 @@ import (
 
 	"strconv"
 
+	"strings"
+
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -14,6 +16,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -62,64 +65,113 @@ func (s *WebhookService) markProcessed(ctx context.Context, evt *model.WebhookEv
 }
 
 func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookChannel, accountID string) bool {
+	allowed, found := s.platformAccountAISwitch(ctx, channel, accountID)
+	return found && allowed
+}
+
+// shouldTriggerAIForUnifiedIngress 是统一入站专用判定。
+//
+// 统一入站（channelbus ingest/gateway、SageX 上报）传入的 accountID 是本系统
+// channel_accounts.id；而 wecom/feishu/telegram/whatsapp/qq 直连账号表的主键是
+// 另一套命名空间。用平台账号仓储查不到 ≠ 账号级 AI 被关闭。
+// 2026-11-29 本地 E2E 实证：QQ（SageX 上报）触发决策全部 ok，却 0 次 AI 调度，
+// 原因就是 qq_accounts 里没有同名 ID，被判成「channel AI agent disabled」。
+//
+// 平台账号行存在时仍以它的 AIAgentEnabled 为准（兼容直连 webhook 与统一入站共用
+// 同一数字 ID 的部署）；查不到时回落 channel_accounts 存在性。账号归属、绑定与
+// 渠道可回写性由 Ingress / 绑定门 / 出站能力各自校验，不在这里合并判断。
+func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID string) bool {
+	allowed, found := s.platformAccountAISwitch(ctx, channel, accountID)
+	if found {
+		return allowed
+	}
+	return channelAccountExistsFn(ctx, accountID)
+}
+
+// channelAccountExistsFn 是可替换的租户通道账号存在性判定（测试注入）。
+var channelAccountExistsFn = channelAccountExists
+
+// platformAccountAISwitch 返回 (是否允许 AI, 平台账号行是否存在)。
+// found=false 表示该 ID 在对应平台账号表里没有行（通常是统一入站的通道账号命名空间）。
+func (s *WebhookService) platformAccountAISwitch(ctx context.Context, channel WebhookChannel, accountID string) (bool, bool) {
 	if s.salesEngine == nil {
-		return false
+		// 引擎未装配是硬失败，不因命名空间差异回落。
+		return false, true
 	}
 	accID, err := strconv.ParseUint(accountID, 10, 64)
 	if err != nil || accID == 0 {
-		return false
+		return false, true
 	}
 	switch channel {
 	case ChannelWeCom:
 		if s.wecomRepo == nil {
-			return false
+			return false, false
 		}
 		acc, err := s.wecomRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
+		if err != nil || acc == nil {
+			return false, false
 		}
-		return acc.AIAgentEnabled
+		return acc.AIAgentEnabled, true
 	case ChannelFeishu:
 		if s.feishuRepo == nil {
-			return false
+			return false, false
 		}
 		acc, err := s.feishuRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
+		if err != nil || acc == nil {
+			return false, false
 		}
-		return acc.AIAgentEnabled
+		return acc.AIAgentEnabled, true
 	case ChannelTelegram:
 		if s.telegramRepo == nil {
-			return false
+			return false, false
 		}
 		acc, err := s.telegramRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
+		if err != nil || acc == nil {
+			return false, false
 		}
-		return acc.AIAgentEnabled && acc.Status == 1
+		return acc.AIAgentEnabled && acc.Status == 1, true
 	case ChannelWhatsapp:
 		if s.waRepo == nil {
-			return false
+			return false, false
 		}
 		acc, err := s.waRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
+		if err != nil || acc == nil {
+			return false, false
 		}
-		return acc.AIAgentEnabled
+		return acc.AIAgentEnabled, true
 	case ChannelQQ:
 		if s.qqRepo == nil {
-			return false
+			return false, false
 		}
 		acc, err := s.qqRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
+		if err != nil || acc == nil {
+			return false, false
 		}
-		return acc.AIAgentEnabled && acc.Status == 1
+		return acc.AIAgentEnabled && acc.Status == 1, true
 	default:
 		// 无账号级 AI 开关的渠道（wechat/dingtalk/桥接五端等）不在此拦截：
 		// 经 TriggerInboundAI 路径的 AI 触发放行，避免误杀既有渠道。
-		return true
+		return true, true
 	}
+}
+
+// channelAccountExists 判断 accountID 是否是**当前租户**的 channel_accounts 行 ID。
+// 统一入站的 accountID 命名空间以此为准；查不到即 fail-closed。
+func channelAccountExists(ctx context.Context, accountID string) bool {
+	id, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64)
+	if err != nil || id == 0 {
+		return false
+	}
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
+		return false
+	}
+	repo := repository.NewChannelAccountRepository()
+	if !repo.Available() {
+		return false
+	}
+	acc, err := repo.GetByID(ctx, tid, uint(id))
+	return err == nil && acc != nil
 }
 
 // channelHasAIAgentSwitch 渠道是否有账号级 AI 开关字段。
@@ -218,7 +270,7 @@ func (s *WebhookService) loadAgentForChannel(ctx context.Context, channel Webhoo
 	return s.agentBindingSvc.LoadAgentForChannel(ctx, channelType, accountID)
 }
 
-func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
+func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) bool {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Ctx(ctx).Error().
@@ -236,7 +288,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 			Str("event_id", p.EventID).
 			Str("conv_id", hubMsg.ConversationID).
 			Msg("[Webhook] smartOrchestrator 未注入 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 webhookCtrl.SetSmartOrchestrator(orchestrator) 是否先于 bridgeIngressSvc.SetAITrigger(webhookSvc) 执行。")
-		return
+		return false
 	}
 	logger.Ctx(ctx).Info().
 		Str("channel", string(channel)).
@@ -281,6 +333,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	// 取消，跳过」），AI 回复永远不产生。WithoutCancel 保留 trace/租户/关联值。
 	genCtx := context.WithoutCancel(ctx)
 	go s.runAIGeneration(genCtx, channel, accountID, p, hubMsg, in, agentCtx)
+	return true
 }
 
 func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
@@ -296,6 +349,29 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 				Msg("[Webhook] TriggerInboundAI panic recovered — AI 链路已断开，请查 root cause")
 		}
 	}()
+
+	// AI 处理锁交接：triggerAIForEvent 在调用本函数前已 markAIProcessing（2 分钟 TTL），
+	// 正常路径由 runAIGeneration 的 defer 释放。任何提前 return（系统公告/重复/渠道 AI
+	// 关闭/绑定门/限流/门控/编排器缺失）不会进 runAIGeneration，必须在这里主动释放；
+	// 否则会话被锁满 TTL，后续消息全部 ai_processing_locked。
+	// 2026-11-29 二轮复核实证：生产 QQ 5,556 条 lock skip = 命名空间误判提前 return 后
+	// 锁未释放的连锁效应。
+	handedOff := false
+	if conversationID != "" {
+		ingress := s.ingressSvc
+		if ingress == nil {
+			// 兼容未显式注入 ingressSvc 的临时 WebhookService（如人工回复路径）：
+			// 锁由全局 Ingress 的 cache 设置，释放也必须落到同一实例/同一 Redis。
+			ingress = GlobalInboxIngressService()
+		}
+		if ingress != nil {
+			defer func() {
+				if !handedOff {
+					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID)
+				}
+			}()
+		}
+	}
 
 	// 输入卫生（2026-11-15）：平台系统公告不是客户发言——不触发 AI（各渠道通用）。
 	// 回复策略（是否应答/答什么）由 LLM 基于上下文判断，此处只拦非客户发言。
@@ -322,7 +398,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 
 	// 渠道账号 AI 开关守卫：仅对有账号级 AI 开关字段的渠道生效
 	// （wechat/dingtalk/桥接五端等无开关渠道直接放行，避免误杀既有 AI 链路）
-	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAI(ctx, WebhookChannel(channel), accountID) {
+	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAIForUnifiedIngress(ctx, WebhookChannel(channel), accountID) {
 		logger.Ctx(ctx).Info().Str("channel", channel).Str("account_id", accountID).
 			Msg("[Webhook] TriggerInboundAI skipped: channel AI agent disabled")
 		return
@@ -379,7 +455,9 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		p.Extra = map[string]any{"sender_name": meta.SenderName}
 	}
 	hubMsg := newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID, meta)
-	s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
+	// 只有真正把任务交给 runAIGeneration（其 defer 负责释放）才算交接；
+	// false 时上面的 defer 会立即释放本会话的 AI 处理锁。
+	handedOff = s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
 }
 
 // newInboundHubMessage 构造入站 hub 行时只采用服务端/消息总线的权威元数据；

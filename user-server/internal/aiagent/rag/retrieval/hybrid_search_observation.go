@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,10 @@ type retrievalObservationWriter interface {
 type retrievalPhase struct {
 	started, completed time.Time
 	failed             bool
+	// err 保留失败原因，随 retrieval_<phase> 轨迹节点落库。
+	// 2026-11-29 E2E：embedding 失败只写 {"failed":true}，排障必须回捞进程日志，
+	// 轨迹本身无法回答「为什么降级」。这里只存错误串（不含 query/文档内容）。
+	err string
 }
 
 func (p *retrievalPhase) elapsed() *int64 {
@@ -157,15 +162,24 @@ func recordRetrievalPhases(ctx context.Context, row *model.KnowledgeSearchLog, o
 			return ctx.Err()
 		}
 		status := tracing.StatusOk
+		abnormal, errText := "", ""
 		if step.phase.failed {
 			status = tracing.StatusAbnormal
+			abnormal = "retrieval_" + step.name + "_failed"
+			errText = capRetrievalTraceError(step.phase.err)
+		}
+		output := map[string]any{"failed": step.phase.failed}
+		if errText != "" {
+			output["error"] = errText
 		}
 		if err := tracing.RecordNodeContext(ctx, tracing.NodeSpan{
 			Node: "retrieval_" + step.name, NodeOrder: 2,
 			StartedAt: &step.phase.started, CompletedAt: &step.phase.completed,
 			DurationMeasured: true, DurationMs: *step.phase.elapsed(), Status: status,
-			Input:  map[string]any{"query_hash": row.QueryHash, "product_id": row.ProductID},
-			Output: map[string]any{"failed": step.phase.failed},
+			Abnormal: abnormal,
+			Error:    errText,
+			Input:    map[string]any{"query_hash": row.QueryHash, "product_id": row.ProductID},
+			Output:   output,
 		}); err != nil {
 			return err
 		}
@@ -174,3 +188,18 @@ func recordRetrievalPhases(ctx context.Context, row *model.KnowledgeSearchLog, o
 }
 
 func phaseFailed(phase *retrievalPhase) bool { return phase != nil && phase.failed }
+
+// capRetrievalTraceError 把阶段错误收敛成可落库的单行短文本：
+// 上游 HTTP 错误可能带整段响应体/多行栈，原样写 message_trace 会放大表体积；
+// 换行也会破坏按行排障。只保留前 500 字节，按 UTF-8 边界截断。
+func capRetrievalTraceError(s string) string {
+	s = strings.TrimSpace(strings.NewReplacer(string(rune(13)), " ", string(rune(10)), " ").Replace(s))
+	if len(s) <= 500 {
+		return s
+	}
+	cut := 500
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}

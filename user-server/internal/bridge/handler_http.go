@@ -1260,13 +1260,26 @@ func (h *BridgeIngestHandler) applyAckDispositions(
 		return
 	}
 	inputs := make([]service.OutboxAckDispositionInput, 0, len(req.Items)+len(req.MsgIDs))
+	// 只推进真正翻转为 acked 的行：fenced ack 的 duplicate（行已被回收/重领）不得把
+	// 处置台账推到 replied，否则出现「台账已回复、hub 仍 pending」并被再次下发。
+	// ack.Items 为空表示调用方未提供逐项结果（旧/测试路径），沿用原语义不筛选。
+	acked := make(map[string]bool, len(ack.Items))
+	for _, it := range ack.Items {
+		if it.Status == model.BridgeAckStatusAcked {
+			acked[it.MsgID] = true
+		}
+	}
+	// 注意：不能用 len(acked)==0 判断「无逐项结果」——全部 item 都是 duplicate 时
+	// 该 map 同样为空，会把整批放行。是否有逐项结果只看 ack.Items 本身。
+	filterByAck := len(ack.Items) > 0
+	ackedOnly := func(id string) bool { return !filterByAck || acked[id] }
 	if len(req.Items) > 0 {
 		for _, it := range req.Items {
 			st := it.Status
 			if st == "" {
 				st = model.BridgeAckStatusDelivered
 			}
-			if st != model.BridgeAckStatusDelivered {
+			if st != model.BridgeAckStatusDelivered || !ackedOnly(it.MsgID) {
 				continue
 			}
 			inputs = append(inputs, service.OutboxAckDispositionInput{
@@ -1280,6 +1293,9 @@ func (h *BridgeIngestHandler) applyAckDispositions(
 		}
 		if st == model.BridgeAckStatusDelivered {
 			for _, id := range req.MsgIDs {
+				if !ackedOnly(id) {
+					continue
+				}
 				inputs = append(inputs, service.OutboxAckDispositionInput{MsgID: id, Status: st})
 			}
 		}

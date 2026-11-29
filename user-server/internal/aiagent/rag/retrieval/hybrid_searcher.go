@@ -157,6 +157,9 @@ func (h *HybridSearcher) SearchIndex(ctx context.Context, productID string, quer
 	operation.embedding.completed = time.Now()
 	operation.embedding.failed = err != nil
 	if err != nil {
+		operation.embedding.err = err.Error()
+	}
+	if err != nil {
 
 		logger.Ctx(ctx).Warn().Err(err).Msg("[Hybrid] embedding query failed, degrade to keyword-only search")
 		queryVec = nil
@@ -177,6 +180,9 @@ func (h *HybridSearcher) SearchIndex(ctx context.Context, productID string, quer
 			res, err := h.vectorSearcher.SearchVector(ctx, productID, queryVec, vecTopK)
 			operation.vector.completed = time.Now()
 			operation.vector.failed = err != nil
+			if err != nil {
+				operation.vector.err = err.Error()
+			}
 			if err == nil {
 				vecResults = res
 			} else {
@@ -187,6 +193,9 @@ func (h *HybridSearcher) SearchIndex(ctx context.Context, productID string, quer
 			res, err := h.vectorSearchPG(ctx, productID, queryVec, vecTopK)
 			operation.vector.completed = time.Now()
 			operation.vector.failed = err != nil
+			if err != nil {
+				operation.vector.err = err.Error()
+			}
 			if err == nil {
 				vecResults = res
 			} else {
@@ -207,6 +216,9 @@ func (h *HybridSearcher) SearchIndex(ctx context.Context, productID string, quer
 		res, err := h.keywordSearcher.SearchKeyword(ctx, productID, query, kwTopK)
 		operation.keyword.completed = time.Now()
 		operation.keyword.failed = err != nil
+		if err != nil {
+			operation.keyword.err = err.Error()
+		}
 		if err == nil {
 			kwResults = res
 		} else {
@@ -217,6 +229,9 @@ func (h *HybridSearcher) SearchIndex(ctx context.Context, productID string, quer
 		res, err := h.keywordSearchPG(ctx, productID, query, kwTopK)
 		operation.keyword.completed = time.Now()
 		operation.keyword.failed = err != nil
+		if err != nil {
+			operation.keyword.err = err.Error()
+		}
 		if err == nil {
 			kwResults = res
 		} else {
@@ -284,6 +299,7 @@ func (h *HybridSearcher) applyRerankObserved(ctx context.Context, query string, 
 	phase.completed = time.Now()
 	phase.failed = rerr != nil
 	if rerr != nil {
+		phase.err = rerr.Error()
 		logger.Warnf("[Hybrid] rerank 失败，降级使用原始融合结果: %v", rerr)
 		return fused, 0, phase
 	}
