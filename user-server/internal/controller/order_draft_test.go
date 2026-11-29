@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -346,8 +349,19 @@ func TestOrderDraftController_CancelNeedsReason(t *testing.T) {
 	}
 }
 
-func TestOrderDraftController_Edit(t *testing.T) {
+// orderDraftServiceWithOrderDB 给"已确认草稿不可编辑"这类用例注入真实建单通路：
+// 内存草稿服务 + 测试库订单服务，确认会落一张真订单，而不是走临时单号。
+func orderDraftServiceWithOrderDB(t *testing.T) *service.OrderDraftService {
+	t.Helper()
+	database := testutil.NewTestDB(t, &model.Order{})
+	db.SetTestDB(database)
 	svc := service.NewOrderDraftService()
+	svc.SetOrderService(context.Background(), service.NewOrderService())
+	return svc
+}
+
+func TestOrderDraftController_Edit(t *testing.T) {
+	svc := orderDraftServiceWithOrderDB(t)
 	id := orderDraftSeed(t, svc, "cust-a", "7", "云企版", 19.99, 3)
 	engine := orderDraftTestEnv(t, svc, "7")
 
