@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // GeoConfigRepository GEO 配置仓储接口
@@ -67,31 +69,30 @@ func (r *geoConfigRepo) GetBrandProfile(ctx context.Context) (*GeoBrandProfile, 
 	return &cfg, err
 }
 
+// Update 按租户写入配置（一租户一行）。
+//
+// 旧实现 SELECT-then-INSERT：两个并发首存请求都会读到 ErrRecordNotFound 并各插一行，
+// 之后 Get 的 First 在随机 UUID 主键上只能任意选一行 —— 保存看似成功、读到的却是另一行，
+// 且品牌提示词可能读到空配置（F-S043-02）。
+//
+// 现在以 uniq_geo_config_tenant(tenant_id) 为冲突键做原子 upsert：首存与更新同一条 SQL，
+// 并发下由 PG 唯一索引串行化，COUNT 恒为 1。tenant_id 不在 DO UPDATE 列表里——
+// 隔离 callback 明确拒绝改写 tenant_id（跨租户搬行）。
 func (r *geoConfigRepo) Update(ctx context.Context, config *model.GeoConfig) error {
 	db := r.db.WithContext(ctx)
-	var existing model.GeoConfig
-	err := db.First(&existing).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return db.Create(config).Error
-	}
-	if err != nil {
-		return err
-	}
-	config.ID = existing.ID
-	// 不用 Save：并发删除后 Save 会把整行重新 INSERT（复活已删配置），且命中 0 行
-	// 时无法与「不存在」区分。
-	res := db.Model(&model.GeoConfig{}).Where("id = ?", existing.ID).
-		Select("brand_name", "brand_description", "advantages", "competitors", "domain",
-			"language", "default_model", "verify_models", "negative_keywords", "cron_specs",
-			"product_category", "target_audience", "key_features", "generation_note", "version_label").
-		Updates(config)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	updates := clause.AssignmentColumns([]string{
+		"brand_name", "brand_description", "advantages", "competitors", "domain",
+		"language", "default_model", "verify_models", "negative_keywords", "cron_specs",
+		"product_category", "target_audience", "key_features", "generation_note", "version_label",
+		"deleted_at",
+	})
+	// updated_at 不在 AssignmentColumns 的语义里（那会把配置结构体的零值时间写回）；
+	// 与旧实现 Model.Updates 的 autoUpdateTime 一致，显式写当前时间。
+	updates = append(updates, clause.Assignment{Column: clause.Column{Name: "updated_at"}, Value: time.Now()})
+	return db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}},
+		DoUpdates: updates,
+	}).Create(config).Error
 }
 
 // GeoPlatformAccountRepository GEO 平台账号仓储接口

@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"hivemtk-user/internal/pkg/utils/logger"
 
+	"golang.org/x/net/http/httpproxy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -386,6 +388,12 @@ func GetProxyTransport() *http.Transport {
 	if proxyTransport != nil && proxyTransportKey == branch {
 		return proxyTransport
 	}
+	// 配置换了键就换实例：旧实例的空闲连接必须显式关掉。只丢引用的话，
+	// 那些 keep-alive 连接会继续钉着一对 readLoop/writeLoop goroutine 直到
+	// GC/超时；本函数被 tgbot 每次出站动作调用，代理切换频繁时会累积。
+	if proxyTransport != nil {
+		proxyTransport.CloseIdleConnections()
+	}
 
 	t := &http.Transport{
 		IdleConnTimeout:     proxyIdleConnTimeout,
@@ -394,16 +402,7 @@ func GetProxyTransport() *http.Transport {
 	}
 	switch {
 	case configured:
-		httpProxy, httpsProxy := cfg.HTTPProxy, cfg.HTTPSProxy
-		t.Proxy = func(req *http.Request) (*url.URL, error) {
-			if req.URL.Scheme == "https" && httpsProxy != "" {
-				return url.Parse(httpsProxy)
-			}
-			if httpProxy != "" {
-				return url.Parse(httpProxy)
-			}
-			return nil, nil
-		}
+		t.Proxy = newConfiguredProxyFunc(cfg)
 	case envProxy:
 		t.Proxy = http.ProxyFromEnvironment
 	}
@@ -413,6 +412,23 @@ func GetProxyTransport() *http.Transport {
 	return t
 }
 
+// newConfiguredProxyFunc 把 config.yaml proxy 段翻译成 http.Transport.Proxy。
+//
+// 必须走 httpproxy 而不是「有 http_proxy 就返回它」：no_proxy 是代理配置的
+// 一部分，忽略它会把 localhost / 内网 / 平台与推理端点也送进外部代理，
+// 既造成内网不可达，也把内部地址暴露给代理。httpproxy 同时处理
+// localhost/回环默认绕过、域名后缀、CIDR（10.0.0.0/8）与端口限定。
+func newConfiguredProxyFunc(cfg ProxyConfig) func(*http.Request) (*url.URL, error) {
+	proxyFunc := (&httpproxy.Config{
+		HTTPProxy:  cfg.HTTPProxy,
+		HTTPSProxy: cfg.HTTPSProxy,
+		NoProxy:    cfg.NoProxy,
+	}).ProxyFunc()
+	return func(req *http.Request) (*url.URL, error) {
+		return proxyFunc(req.URL)
+	}
+}
+
 // ExternalConfig 外部可达地址配置
 //
 // 用途：用户端 user-server 通常部署在内网/反代后面（frp / 反向代理层 / 云函数），
@@ -420,11 +436,12 @@ func GetProxyTransport() *http.Transport {
 // 显式声明 public_base_url 后，系统在注册被动渠道 webhook 时优先使用该地址，
 // 避免因「localhost:8080」导致 Telegram 无法向本系统投递更新。
 //
-// 覆盖优先级（自高到低）：
-//  1. 环境变量 PUBLIC_BASE_URL（部署期直接覆盖）
-//  2. config.yaml external.public_base_url 字段
-//  3. X-Forwarded-Proto / X-Forwarded-Host 头（反代透传）
-//  4. 请求自身 Host（仅适合公网直连调试）
+// 覆盖优先级（自高到低，与 GetPublicBaseURLFor 的实现一致）：
+//  1. 参数中心 urls.public_base_url（按 ctx 解析租户覆盖；平台默认未配 = 空）
+//  2. 环境变量 PUBLIC_BASE_URL（部署期直接覆盖）
+//  3. config.yaml external.public_base_url 字段（旧文件兼容兜底）
+//  4. 以上皆空时返回空串，调用方回退到 X-Forwarded-Proto / X-Forwarded-Host
+//     头或请求自身 Host（仅适合公网直连调试）
 type ExternalConfig struct {
 	PublicBaseURL string `yaml:"public_base_url" json:"public_base_url"`
 }
@@ -471,10 +488,26 @@ func GetPublicBaseURLFor(ctx context.Context) string {
 // GetPublicBaseURL 无 ctx 形态：平台级调用（无租户归属）等价于未绑定租户读取。
 func GetPublicBaseURL() string { return GetPublicBaseURLFor(context.Background()) }
 
-// NormalizePublicBaseURL 规范化公网基座 URL：
-//   - 去除尾部斜杠
-//   - 若 scheme 缺失，无端口默认补 https（公网基线）
-//   - 若显式 http 但提供端口，自动升级为 https（Telegram / 飞书等强制 https）
+// NormalizePublicBaseURL 规范化公网基座 URL。
+//
+// 行为矩阵（“带端口”指 scheme 之后出现冒号，含 IPv6 字面量：
+// `http://[::1]:8080` 同样算带端口）：
+//
+//	输入                          输出                        说明
+//	"" / "   "                    ""                          空值不补 scheme
+//	example.com                   https://example.com          缺 scheme ⇒ 公网默认 https
+//	example.com:8443              https://example.com:8443     缺 scheme 且带端口
+//	http://example.com:8443       https://example.com:8443     http+端口 ⇒ 强制升级
+//	http://example.com            http://example.com           保留（dev 无反代的既有用法）
+//	https://example.com/path      https://example.com/path     已 https 原样保留
+//	https://example.com/          https://example.com          去尾部斜杠
+//
+// 已知取舍：升级规则**不看主机是否回环/内网**。`http://127.0.0.1:8080` 与
+// `http://192.168.1.10:8204` 也会被升级为 https——因为它们正是 Telegram/飞书
+// 注册 webhook 时会拒收的形态，而部署方真正需要的是把公网入口换成 https
+// 反代/隧道，而不是把内网地址原样注册出去。局域网纯 HTTP 调试请直接使用
+// polling 模式或自备 https 反代；这里不做“内网放行 http”的分支，避免同一个
+// 输入在不同部署上产生两种回调地址（不可预期的注册结果比不能注册更难排查）。
 //
 // 暴露为公开函数，便于 controller / bootstrap 单测直接覆盖。
 func NormalizePublicBaseURL(raw string) string {
@@ -527,28 +560,69 @@ func GetServerBaseURL() string {
 // 由 merchant_init 流程在部署阶段确保 config.yaml 已生成。
 //
 // 实现说明：
-//   - 未注入时按需懒加载：读取 config.yaml 并展开 ${VAR:default}，不修改全局状态
-//   - 测试场景可通过 SetAppConfig 注入自定义配置（用 nil 重置）
+//   - 未注入时按需懒加载并**缓存**：首次读取 config.yaml 并展开 ${VAR:default}，
+//     之后返回同一份副本。此前每次调用都重新读文件 + 解析 + 打一条 Info 日志，
+//     而 GetProxyTransport 等热路径会在每次出站动作调用它（Telegram 每条消息
+//     一次），既浪费 IO 又刷日志。
+//   - 测试场景可通过 SetAppConfig 注入自定义配置（用 nil 重置；重置同时丢弃
+//     懒加载缓存，下一次调用重新读文件）。
 func GetAppConfig() AppConfig {
+	appConfigMu.RLock()
+	if appConfig != nil {
+		cfg := *appConfig
+		appConfigMu.RUnlock()
+		return cfg
+	}
+	if loadedAppConfig != nil {
+		cfg := *loadedAppConfig
+		appConfigMu.RUnlock()
+		return cfg
+	}
+	appConfigMu.RUnlock()
+
+	appConfigMu.Lock()
+	defer appConfigMu.Unlock()
 	if appConfig != nil {
 		return *appConfig
 	}
-	return loadAppConfigOnce()
+	if loadedAppConfig == nil {
+		cfg := loadAppConfigOnce()
+		loadedAppConfig = &cfg
+	}
+	return *loadedAppConfig
 }
 
 // SetAppConfig 注入应用配置（测试场景专用）
 //
 // 生产代码请勿调用——它会把注入值一直保留到下一次 SetAppConfig(nil)。
+// nil 同时清空懒加载缓存，使下一次 GetAppConfig 重新读取 config.yaml。
 // 仅用于单测替换配置，验证 GetPublicBaseURL 等函数对配置的读取行为。
 func SetAppConfig(cfg *AppConfig) {
-	if cfg == nil {
-		appConfig = nil
-		return
-	}
+	appConfigMu.Lock()
+	defer appConfigMu.Unlock()
 	appConfig = cfg
+	if cfg == nil {
+		loadedAppConfig = nil
+	}
 }
 
-var appConfig *AppConfig
+// ReloadAppConfig 丢弃懒加载缓存，下一次 GetAppConfig 重新读取 config.yaml/env。
+//
+// 启动早期（logger 初始化）就会第一次取 AppConfig，而 /run/secrets 的密钥文件
+// 通常在更晚的 secrets.LoadFiles 才注入环境变量。缓存化之后，那些
+// ${VISITOR_TOKEN_SECRET} 之类的占位符会永远停在注入前的空值。
+// 装配层在 secrets 注入完成后必须调用本函数一次。
+func ReloadAppConfig() {
+	appConfigMu.Lock()
+	loadedAppConfig = nil
+	appConfigMu.Unlock()
+}
+
+var (
+	appConfigMu     sync.RWMutex
+	appConfig       *AppConfig
+	loadedAppConfig *AppConfig
+)
 
 // configSearchPaths 返回 config.yaml 的搜索链（CF-05，2026-11-12 §3.17 配置审计批）。
 //
@@ -572,16 +646,212 @@ func configSearchPaths() []string {
 	return paths
 }
 
+// Validate 校验 config.yaml 的结构性契约并执行密钥卫生检查。
+//
+// 调用点：loadAppConfig（每次从磁盘加载后）。返回值语义：
+//   - nil：通过
+//   - error：描述到具体字段（不输出密钥值）；调用方记录错误后仍保留解析结果，
+//     因为 GetAppConfig 的既有契约是返回值而不是 (值, error)。
+//
+// 校验范围（F-S001-09/F-S001-07）：
+//   - database.postgres 必填字段与端口范围 1..65535、sslmode 枚举
+//   - 连接池参数不得为负
+//   - inference.{embedding,rerank,llm}.mode 只允许 local/remote（空=未配置）
+//   - embedding.dimension 与 vector_database.pgvector.dimension 必须一致且非负
+//   - LLM 温度/令牌/超时/重试不得为负
+//   - 部署密钥字段（DB password、各 api_key）必须来自运行时注入而不是 YAML：
+//     开发环境只告警，非开发环境返回错误（fail-closed）
+func (c *AppConfig) Validate() error {
+	if err := c.validateDatabase(); err != nil {
+		return err
+	}
+	if err := c.validateInference(); err != nil {
+		return err
+	}
+	return c.validateNoPlaintextSecrets()
+}
+
+func (c *AppConfig) validateDatabase() error {
+	if c.Database.Type != "" && c.Database.Type != DBTypePostgres {
+		return fmt.Errorf("database.type=%q 非法：本系统仅支持 postgres", c.Database.Type)
+	}
+	pg := c.Database.Postgres
+	if strings.TrimSpace(pg.Host) == "" {
+		return fmt.Errorf("database.postgres.host 不能为空（缺少 database.postgres 段或 host 未配置）")
+	}
+	if pg.Port < 1 || pg.Port > 65535 {
+		return fmt.Errorf("database.postgres.port=%d 超出合法范围 1..65535（端口 0 通常意味着缺少 database.postgres 段）", pg.Port)
+	}
+	if strings.TrimSpace(pg.User) == "" {
+		return fmt.Errorf("database.postgres.user 不能为空")
+	}
+	if strings.TrimSpace(pg.DBName) == "" {
+		return fmt.Errorf("database.postgres.dbname 不能为空")
+	}
+	// 空 sslmode 交给驱动默认值；显式值必须是 libpq 认识的枚举。
+	if ssl := strings.ToLower(strings.TrimSpace(pg.SSLMode)); ssl != "" {
+		switch ssl {
+		case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
+		default:
+			return fmt.Errorf("database.postgres.sslmode=%q 非法（允许 disable/allow/prefer/require/verify-ca/verify-full）", pg.SSLMode)
+		}
+	}
+	pool := c.Database.Pool
+	for _, kv := range []struct {
+		name string
+		v    int
+	}{
+		{"max_idle_conns", pool.MaxIdleConns},
+		{"max_open_conns", pool.MaxOpenConns},
+		{"conn_max_idle_time", pool.ConnMaxIdleTime},
+		{"conn_max_lifetime", pool.ConnMaxLifetime},
+	} {
+		if kv.v < 0 {
+			return fmt.Errorf("database.pool.%s=%d 不能为负", kv.name, kv.v)
+		}
+	}
+	return nil
+}
+
+func (c *AppConfig) validateInference() error {
+	for _, section := range []struct {
+		name string
+		mode InferenceMode
+	}{
+		{"inference.embedding", c.Inference.Embedding.Mode},
+		{"inference.rerank", c.Inference.Rerank.Mode},
+		{"inference.llm", c.Inference.LLM.Mode},
+	} {
+		switch section.mode {
+		case "", InferenceModeLocal, InferenceModeRemote:
+		default:
+			return fmt.Errorf("%s.mode=%q 非法（只允许 local/remote）", section.name, section.mode)
+		}
+	}
+
+	embDim := c.Inference.Embedding.Dimension
+	pgDim := c.VectorDatabase.PGVector.Dimension
+	if embDim < 0 {
+		return fmt.Errorf("inference.embedding.dimension=%d 不能为负", embDim)
+	}
+	if pgDim < 0 {
+		return fmt.Errorf("vector_database.pgvector.dimension=%d 不能为负", pgDim)
+	}
+	// mode 显式配置时维度必须为正：消费方按该值建向量表/请求，0 会让整条链路错位。
+	if c.Inference.Embedding.Mode != "" && embDim <= 0 {
+		return fmt.Errorf("inference.embedding.dimension 必须为正数（mode=%s 已启用）", c.Inference.Embedding.Mode)
+	}
+	if embDim > 0 && pgDim > 0 && embDim != pgDim {
+		return fmt.Errorf("inference.embedding.dimension=%d 与 vector_database.pgvector.dimension=%d 不一致："+
+			"二者必须指向同一个向量维度", embDim, pgDim)
+	}
+
+	llm := c.Inference.LLM
+	if llm.Temperature < 0 || llm.Temperature > 2 {
+		return fmt.Errorf("inference.llm.temperature=%v 超出合法范围 [0,2]", llm.Temperature)
+	}
+	for _, kv := range []struct {
+		name string
+		v    int
+	}{
+		{"max_tokens", llm.MaxTokens},
+		{"timeout_seconds", llm.TimeoutSeconds},
+		{"max_retries", llm.MaxRetries},
+	} {
+		if kv.v < 0 {
+			return fmt.Errorf("inference.llm.%s=%d 不能为负", kv.name, kv.v)
+		}
+	}
+	return nil
+}
+
+// plaintextSecretFields 列出 config.yaml 中“应由运行时注入而不是落盘”的字段路径。
+// 只返回字段名，绝不返回值：错误日志/指标会被采集，密钥不能出现在任何格式化输出里。
+func (c *AppConfig) plaintextSecretFields() []string {
+	var fields []string
+	if strings.TrimSpace(c.Database.Postgres.Password) != "" {
+		fields = append(fields, "database.postgres.password")
+	}
+	if strings.TrimSpace(c.Inference.Embedding.APIKey) != "" {
+		fields = append(fields, "inference.embedding.api_key")
+	}
+	if strings.TrimSpace(c.Inference.Rerank.APIKey) != "" {
+		fields = append(fields, "inference.rerank.api_key")
+	}
+	if strings.TrimSpace(c.Inference.LLM.APIKey) != "" {
+		fields = append(fields, "inference.llm.api_key")
+	}
+	for i, p := range c.Inference.LLM.CloudProviders {
+		if strings.TrimSpace(p.APIKey) != "" {
+			fields = append(fields, fmt.Sprintf("inference.llm.cloud_providers[%d].api_key", i))
+		}
+	}
+	return fields
+}
+
+// validateNoPlaintextSecrets 执行合规基线 §7.2 的密钥卫生检查。
+//
+// 判定基于“加载后的值是否非空”，因此 `${API_KEY:}` 这类在 YAML 里写法安全、
+// 但展开后非空的字段同样会命中——提示文案因此要求把 YAML 字段留空、值只走
+// 环境变量/密钥文件。开发环境放行（只告警）是为了不打断本地联调；非开发
+// 环境返回错误，由加载器记录为启动期错误。
+func (c *AppConfig) validateNoPlaintextSecrets() error {
+	fields := c.plaintextSecretFields()
+	if len(fields) == 0 {
+		return nil
+	}
+	list := strings.Join(fields, ", ")
+	if IsDevelopmentEnv() {
+		logger.Warnf("[config] config.yaml 含明文密钥字段 %s（开发环境放行，生产环境会校验失败）；"+
+			"请把值移到环境变量/密钥文件并把 YAML 字段留空；本告警不输出字段值", list)
+		return nil
+	}
+	return fmt.Errorf("config.yaml 含明文密钥字段 %s：合规基线要求密钥只来自环境变量/密钥文件/参数中心，"+
+		"请清空这些 YAML 字段并改用运行时注入（错误信息不输出字段值）；确为开发环境请显式设置 APP_ENV=development", list)
+}
+
+// defaultAppConfig 是 config.yaml 缺失时的回落配置（既有口径：不挡启动）。
+func defaultAppConfig() AppConfig {
+	var config AppConfig
+	config.Database.Type = DBTypePostgres
+	config.Database.Postgres.Host = "postgres-user"
+	config.Database.Postgres.Port = DefaultDBPortDocker
+	config.Database.Postgres.User = "admin"
+	config.Database.Postgres.Password = os.Getenv("POSTGRES_PASSWORD")
+	config.Database.Postgres.DBName = "user_db"
+	config.Database.Postgres.SSLMode = "disable"
+	config.VectorDatabase.Type = VectorDBTypePGVector
+	config.VectorDatabase.PGVector.Table = "knowledge_embeddings"
+	config.VectorDatabase.PGVector.Dimension = 1024
+	config.Inference = DefaultInferenceConfig()
+	return config
+}
+
 func loadAppConfigOnce() AppConfig {
+	cfg, err := loadAppConfig()
+	if err != nil {
+		logger.Errorf("[config] config.yaml 加载/校验失败：%v"+
+			"（已保留解析结果继续；生产环境请先修复配置再重启）", err)
+	}
+	return cfg
+}
+
+// loadAppConfig 读取并校验 config.yaml。
+//
+// 与 GetAppConfig 的分工：本函数把失败变成 error，GetAppConfig 的公开契约仍是
+// 返回值（既有调用方不感知错误），由 loadAppConfigOnce 记录 Error 日志。
+func loadAppConfig() (AppConfig, error) {
 	var config AppConfig
 
 	configPaths := configSearchPaths()
 
 	var data []byte
 	var err error
+	loadedFrom := ""
 	for _, p := range configPaths {
 		data, err = os.ReadFile(p)
 		if err == nil {
+			loadedFrom = p
 			logger.Infof("[config] 从 %s 加载 config.yaml", p)
 			break
 		}
@@ -599,26 +869,18 @@ func loadAppConfigOnce() AppConfig {
 			}
 			return wd
 		}())
-		config.Database.Type = DBTypePostgres
-		config.Database.Postgres.Host = "postgres-user"
-		config.Database.Postgres.Port = DefaultDBPortDocker
-		config.Database.Postgres.User = "admin"
-		config.Database.Postgres.Password = os.Getenv("POSTGRES_PASSWORD")
-		config.Database.Postgres.DBName = "user_db"
-		config.Database.Postgres.SSLMode = "disable"
-		config.VectorDatabase.Type = VectorDBTypePGVector
-		config.VectorDatabase.PGVector.Table = "knowledge_embeddings"
-		config.VectorDatabase.PGVector.Dimension = 1024
-		config.Inference = DefaultInferenceConfig()
-		return config
+		return defaultAppConfig(), nil
 	}
 
-	err = yaml.Unmarshal([]byte(expandEnvWithDefault(string(data))), &config)
-	if err != nil {
-		panic(err)
+	if err := yaml.Unmarshal([]byte(expandEnvWithDefault(string(data))), &config); err != nil {
+		// 不再 panic：返回 error 让加载器带着文件路径记录 Error（与 F-S001-09 的
+		// fail-fast 口径一致，同时不改变 GetAppConfig 的返回值契约）。
+		return config, fmt.Errorf("解析 %s 失败: %w", loadedFrom, err)
 	}
 
 	config.Database.Type = DBTypePostgres
-
-	return config
+	if err := config.Validate(); err != nil {
+		return config, err
+	}
+	return config, nil
 }

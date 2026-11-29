@@ -33,6 +33,35 @@ type RedisConfig struct {
 	PoolSize int    `yaml:"pool_size"`
 }
 
+// TTL 与写入必须在同一次往返里完成：INCR 后再 EXPIRE 的两步写法若在中途断链，
+// 会留下永不消失的计数器/锁；列表 push 的 Expire 错误此前更是被完全吞掉。
+// 脚本与 ReleaseLock 的既有原子口径一致。
+var (
+	incrWithTTLScript = redis.NewScript(`
+local n = redis.call('INCR', KEYS[1])
+local ttl = tonumber(ARGV[1])
+if n == 1 and ttl and ttl > 0 then
+  redis.call('PEXPIRE', KEYS[1], ttl)
+end
+return n`)
+
+	lpushWithTTLScript = redis.NewScript(`
+local n = redis.call('LPUSH', KEYS[1], ARGV[1])
+local ttl = tonumber(ARGV[2])
+if ttl and ttl > 0 then
+  redis.call('PEXPIRE', KEYS[1], ttl)
+end
+return n`)
+
+	rpushWithTTLScript = redis.NewScript(`
+local n = redis.call('RPUSH', KEYS[1], ARGV[1])
+local ttl = tonumber(ARGV[2])
+if ttl and ttl > 0 then
+  redis.call('PEXPIRE', KEYS[1], ttl)
+end
+return n`)
+)
+
 // NewRedisCache 创建 Redis 缓存
 func NewRedisCache(config RedisConfig) (*RedisCache, error) {
 	client := redis.NewClient(&redis.Options{
@@ -52,9 +81,20 @@ func NewRedisCache(config RedisConfig) (*RedisCache, error) {
 	}, nil
 }
 
-// scopeKey 租户分域入口（T010）：off 模式键形不变；on 模式按 ctx 租户加前缀
+// cacheKeyPrefix 是缓存层专属命名空间。
+//
+// 共享 Redis 里还住着会话/吊销名单/分布式锁/限流/幂等键/队列；缓存的
+// Clear 绝不能 FLUSHDB 整个逻辑库。所有键统一加 hmcache: 前缀后，Clear 才能
+// 用 SCAN MATCH hmcache:* 只清自己。租户段由缓存层 scopedKey 追加（见 keys.go）：
+//
+//	off / 无租户 ctx → hmcache:{key}
+//	on + 无租户 ctx   → hmcache:sys:{key}
+//	on + 租户 ctx     → hmcache:t{id}:{key}
+const cacheKeyPrefix = "hmcache:"
+
+// scopeKey 租户分域入口（T010）：在租户前缀之外再加缓存命名空间。
 func (r *RedisCache) scopeKey(ctx context.Context, key string) string {
-	return tenant.RedisKey(ctx, key)
+	return cacheKeyPrefix + scopedKey(ctx, key)
 }
 
 // Get 获取缓存
@@ -117,25 +157,13 @@ end`)
 
 func (r *RedisCache) LPush(ctx context.Context, key string, value any, expiration time.Duration) error {
 	key = r.scopeKey(ctx, key)
-	if err := r.client.LPush(ctx, key, value).Err(); err != nil {
-		return err
-	}
-	if expiration > 0 {
-		r.client.Expire(ctx, key, expiration)
-	}
-	return nil
+	return lpushWithTTLScript.Run(ctx, r.client, []string{key}, value, expiration.Milliseconds()).Err()
 }
 
 // RPush 向列表尾部推入
 func (r *RedisCache) RPush(ctx context.Context, key string, value any, expiration time.Duration) error {
 	key = r.scopeKey(ctx, key)
-	if err := r.client.RPush(ctx, key, value).Err(); err != nil {
-		return err
-	}
-	if expiration > 0 {
-		r.client.Expire(ctx, key, expiration)
-	}
-	return nil
+	return rpushWithTTLScript.Run(ctx, r.client, []string{key}, value, expiration.Milliseconds()).Err()
 }
 
 // LPop 从列表头部弹出
@@ -195,16 +223,7 @@ func (r *RedisCache) Delete(ctx context.Context, key string) error {
 // Incr 原子自增并返回新值（首次 value=1，expiration>0 时作为 TTL 应用）
 func (r *RedisCache) Incr(ctx context.Context, key string, expiration time.Duration) (int64, error) {
 	key = r.scopeKey(ctx, key)
-	n, err := r.client.Incr(ctx, key).Result()
-	if err != nil {
-		return 0, err
-	}
-	if n == 1 && expiration > 0 {
-		if err := r.client.Expire(ctx, key, expiration).Err(); err != nil {
-			return n, err
-		}
-	}
-	return n, nil
+	return incrWithTTLScript.Run(ctx, r.client, []string{key}, expiration.Milliseconds()).Int64()
 }
 
 // Exists 检查缓存是否存在
@@ -242,9 +261,42 @@ func (r *RedisCache) SetJSON(ctx context.Context, key string, value any, expirat
 	return r.client.Set(ctx, key, data, expiration).Err()
 }
 
-// Clear 清空缓存
+// clearPattern 返回本次 Clear 允许触碰的键空间。
+//
+// 带租户 ctx ⇒ 只清该租户的缓存段；无租户（全局缓存语义）⇒ 清缓存命名空间
+// 全部租户段，但仍不越出 hmcache:。
+func (r *RedisCache) clearPattern(ctx context.Context) string {
+	if tenant.IsMultiTenant() {
+		if id, ok := tenant.FromContext(ctx); ok {
+			return fmt.Sprintf("%st%d:*", cacheKeyPrefix, id)
+		}
+	}
+	return cacheKeyPrefix + "*"
+}
+
+// Clear 清空**缓存命名空间**（绝不 FLUSHDB）。
+//
+// 历史实现直接 FlushDB：共享 Redis 里的会话/吊销名单/分布式锁/限流/幂等键/
+// 队列会连同所有租户数据一起被删，而调用方只是一次 few-shot 内容失效。
+// 现在按 hmcache: 前缀 SCAN + UNLINK 分批删除，其它子系统零影响。
 func (r *RedisCache) Clear(ctx context.Context) error {
-	return r.client.FlushDB(ctx).Err()
+	pattern := r.clearPattern(ctx)
+	var cursor uint64
+	for {
+		keys, next, err := r.client.Scan(ctx, cursor, pattern, 512).Result()
+		if err != nil {
+			return err
+		}
+		if len(keys) > 0 {
+			if err := r.client.Unlink(ctx, keys...).Err(); err != nil {
+				return err
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
 }
 
 // NewRedisCacheWithClient 基于已存在的（共享）Redis 客户端创建缓存实现。

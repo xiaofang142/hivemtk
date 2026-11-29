@@ -119,11 +119,19 @@ type SiteAuditFix struct {
 
 var siteAuditClient = newSiteAuditHTTPClient(siteFetchTimeout)
 
-// newSiteAuditHTTPClient 构造带 SSRF 防护的抓取客户端：
+// newSiteAuditHTTPClient 构造站点抓取用的 SSRF 防护客户端（10s 响应头超时）。
+func newSiteAuditHTTPClient(timeout time.Duration) *http.Client {
+	return newGuardedHTTPClient(timeout, 10*time.Second)
+}
+
+// newGuardedHTTPClient 构造带 SSRF 防护的抓取客户端：
 //   - 连接前解析域名，只拨号到通过 host 校验的 IP（防 DNS 指向内网/重绑定）；
 //   - 每次重定向重新校验，最多 5 跳；
 //   - 不走环境代理，避免代理地址绕过校验。
-func newSiteAuditHTTPClient(timeout time.Duration) *http.Client {
+//
+// responseHeaderTimeout 供慢响应场景（如 GEO 探针的 LLM POST）放宽：
+// 固定 10s 会把首字节超过 10s 的正常上游误判为失败。
+func newGuardedHTTPClient(timeout, responseHeaderTimeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -154,7 +162,7 @@ func newSiteAuditHTTPClient(timeout time.Duration) *http.Client {
 			return nil, lastErr
 		},
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: responseHeaderTimeout,
 		MaxIdleConns:          10,
 		IdleConnTimeout:       30 * time.Second,
 	}
@@ -175,7 +183,12 @@ func newSiteAuditHTTPClient(timeout time.Duration) *http.Client {
 
 // siteAuditHostValidator 出站前的主机校验（SSRF 防护）。
 // 默认拒绝私网/回环/元数据地址；测试用 httptest 时在 site_audit_test.go 的 init 里放行。
-var siteAuditHostValidator = func(rawURL string) error {
+var siteAuditHostValidator = defaultSiteAuditHostValidator
+
+// defaultSiteAuditHostValidator 默认 SSRF 校验：复用 safeAuditBaseURL 的协议
+// 白名单与内网/元数据地址拒绝规则。测试替换 siteAuditHostValidator 后可用本
+// 函数恢复真实校验（否则负例测试跑在 no-op 校验上，等于没测）。
+func defaultSiteAuditHostValidator(rawURL string) error {
 	_, err := safeAuditBaseURL(rawURL)
 	return err
 }

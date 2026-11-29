@@ -7,6 +7,9 @@
 //     绝不因为一条新记录把已有永久冻结降回临时（那等于给违规者自动减刑）。
 //  3. **缓存带失效**：热路径（每条消息判断"这个用户还能不能发"）不能每次都查库，
 //     但施加/解除必须立刻生效，否则运营点了"解除"而用户还在被拦，会被当成系统坏了。
+//  4. **一个主体至多一行生效**：Apply 进程内按主体串行 + 库级部分唯一索引
+//     （uq_guard_sanction_active_subject）双重保证；Release 一次清掉该主体**全部**
+//     active 行——历史重复行只解一行，用户仍会被拦，那正是"系统坏了"。
 package service
 
 import (
@@ -22,6 +25,9 @@ import (
 // DefaultSanctionCacheTTL 处置缓存有效期。
 const DefaultSanctionCacheTTL = 5 * time.Second
 
+// subjectLockStripes 进程内主体锁的分片数（按 tenant|subject 哈希取模）。
+const subjectLockStripes = 32
+
 type sanctionCacheEntry struct {
 	sanction *model.GuardSanction
 	at       time.Time
@@ -35,6 +41,10 @@ type SanctionService struct {
 
 	mu    sync.Mutex
 	cache map[string]sanctionCacheEntry
+
+	// locks 按主体串行化 Apply/Release：Apply 的"读当前生效行 → 更新或新建"
+	// 在并发 worker 下是 TOCTOU，不加锁会各插一行 active。
+	locks [subjectLockStripes]sync.Mutex
 }
 
 // NewSanctionService 构造处置服务。
@@ -62,6 +72,16 @@ func (s *SanctionService) cacheKey(ctx context.Context, subjectType, subjectID s
 	return strings.Join([]string{
 		itoa(uint64(id)), subjectType, subjectID,
 	}, "|")
+}
+
+// subjectLock 返回该主体的进程内串行锁（按 cacheKey 哈希分片，租户也参与分片）。
+func (s *SanctionService) subjectLock(ctx context.Context, subjectType, subjectID string) *sync.Mutex {
+	key := s.cacheKey(ctx, subjectType, subjectID)
+	var h uint32
+	for i := 0; i < len(key); i++ {
+		h = h*31 + uint32(key[i])
+	}
+	return &s.locks[h%uint32(len(s.locks))]
 }
 
 // IsBlocked 查询主体当前是否被拦（供热路径调用，命中缓存时不查库）。
@@ -148,40 +168,26 @@ func (s *SanctionService) Apply(ctx context.Context, in ApplyInput) (*model.Guar
 	now := s.now()
 	expires := expiryFor(in.Level, in.DurationMinutes, now)
 
+	// 同一主体的写操作在进程内串行：FindActive→Create 若并发执行，两个 worker
+	// 都会看到 cur==nil 并各插一行 active。跨进程再靠库级部分唯一索引兜底
+	// （uq_guard_sanction_active_subject），冲突时回读赢家行并合并。
+	lock := s.subjectLock(ctx, in.SubjectType, in.SubjectID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	// 部分唯一索引以 active 为谓词，而临时处置到期后没有定时任务回写 active=false：
+	// 先把过期行收口，否则一条到期旧行会占住唯一槽位，新的处置插不进去
+	// （该被罚的人反而没被罚）。
+	if _, err := s.store.DeactivateExpired(ctx, in.SubjectType, in.SubjectID, now); err != nil {
+		return nil, err
+	}
+
 	cur, err := s.store.FindActive(ctx, in.SubjectType, in.SubjectID, now)
 	if err != nil {
 		return nil, err
 	}
 	if cur != nil && cur.Effective(now) {
-		updated := *cur
-		if cur.Level == model.SanctionLevelPermanent {
-			// 已永久：不再改档，但把最后一次证据挂上去（审计要能追到"最后一次为什么"）。
-			updated.RecordID = in.RecordID
-			updated.TraceID = in.TraceID
-			updated.Reason = in.Reason
-			if err := s.store.Update(ctx, &updated); err != nil {
-				return nil, err
-			}
-			s.invalidateKey(ctx, in.SubjectType, in.SubjectID)
-			return &updated, nil
-		}
-		if in.Level == model.SanctionLevelPermanent {
-			updated.Level = model.SanctionLevelPermanent
-			updated.ExpiresAt = nil
-		} else if expires != nil {
-			if updated.ExpiresAt == nil || updated.ExpiresAt.Before(*expires) {
-				updated.ExpiresAt = expires
-			}
-		}
-		updated.RecordID = in.RecordID
-		updated.TraceID = in.TraceID
-		updated.Reason = in.Reason
-		updated.Kind = in.Kind
-		if err := s.store.Update(ctx, &updated); err != nil {
-			return nil, err
-		}
-		s.invalidateKey(ctx, in.SubjectType, in.SubjectID)
-		return &updated, nil
+		return s.mergeActive(ctx, cur, in, expires)
 	}
 
 	row := &model.GuardSanction{
@@ -199,13 +205,51 @@ func (s *SanctionService) Apply(ctx context.Context, in ApplyInput) (*model.Guar
 		Active:       true,
 	}
 	if err := s.store.Create(ctx, row); err != nil {
+		// 跨进程并发撞唯一索引：赢家已经落库，回读它并按"已有生效处置"续期/升级。
+		// 不能把错误直接上抛——那会让这条处置彻底丢掉（记录 block 但人没被冻结）。
+		if winner, ferr := s.store.FindActive(ctx, in.SubjectType, in.SubjectID, now); ferr == nil && winner != nil && winner.Effective(now) {
+			return s.mergeActive(ctx, winner, in, expires)
+		}
 		return nil, err
 	}
 	s.invalidateKey(ctx, in.SubjectType, in.SubjectID)
 	return row, nil
 }
 
+// mergeActive 把一次新处置合并进已生效行：只续期或升级，绝不降级
+// （永久不会被一条新的临时处置"减刑"）。
+func (s *SanctionService) mergeActive(ctx context.Context, cur *model.GuardSanction, in ApplyInput, expires *time.Time) (*model.GuardSanction, error) {
+	updated := *cur
+	if cur.Level == model.SanctionLevelPermanent {
+		// 已永久：不再改档，但把最后一次证据挂上去（审计要能追到"最后一次为什么"）。
+		updated.RecordID = in.RecordID
+		updated.TraceID = in.TraceID
+		updated.Reason = in.Reason
+	} else {
+		if in.Level == model.SanctionLevelPermanent {
+			updated.Level = model.SanctionLevelPermanent
+			updated.ExpiresAt = nil
+		} else if expires != nil {
+			if updated.ExpiresAt == nil || updated.ExpiresAt.Before(*expires) {
+				updated.ExpiresAt = expires
+			}
+		}
+		updated.RecordID = in.RecordID
+		updated.TraceID = in.TraceID
+		updated.Reason = in.Reason
+		updated.Kind = in.Kind
+	}
+	if err := s.store.Update(ctx, &updated); err != nil {
+		return nil, err
+	}
+	s.invalidateKey(ctx, in.SubjectType, in.SubjectID)
+	return &updated, nil
+}
+
 // Release 解除处置（人工操作）。
+//
+// 解除作用于**主体**而不是单行：同一主体若因历史并发存在多行 active，只解传进来的
+// 那一行会让"已解除"变成用户仍被拦。这里一次清掉该主体全部 active 行。
 func (s *SanctionService) Release(ctx context.Context, id uint64, operatorID uint, reason string) (*model.GuardSanction, error) {
 	if s == nil || s.store == nil {
 		return nil, ErrSanctionStoreUnavailable
@@ -217,16 +261,29 @@ func (s *SanctionService) Release(ctx context.Context, id uint64, operatorID uin
 	if row == nil {
 		return nil, ErrSanctionNotFound
 	}
+
+	lock := s.subjectLock(ctx, row.SubjectType, row.SubjectID)
+	lock.Lock()
+	defer lock.Unlock()
+
 	now := s.now()
-	row.Active = false
-	row.ReleasedAt = &now
-	row.ReleaseReason = reason
-	row.OperatorID = operatorID
-	if err := s.store.Update(ctx, row); err != nil {
+	if _, err := s.store.DeactivateActive(ctx, row.SubjectType, row.SubjectID, now, reason, operatorID); err != nil {
 		return nil, err
 	}
 	s.invalidateKey(ctx, row.SubjectType, row.SubjectID)
-	return row, nil
+
+	updated, err := s.store.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		updated = row
+		updated.Active = false
+		updated.ReleasedAt = &now
+		updated.ReleaseReason = reason
+		updated.OperatorID = operatorID
+	}
+	return updated, nil
 }
 
 // Get 处置详情。

@@ -86,7 +86,7 @@ func (r *dashboardStatsRepo) CountSessionsByStatus(ctx context.Context, statuses
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
 		Where("status IN ?", statuses).
-		Where("last_message_at > ? OR last_message_at IS NULL", onlineThreshold).
+		Where("(last_message_at > ? OR last_message_at IS NULL)", onlineThreshold).
 		Count(&n).Error
 	if err != nil {
 		return 0, err

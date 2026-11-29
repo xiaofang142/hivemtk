@@ -43,9 +43,9 @@ func (r *MessageHubRepository) MarkInboundRecalledByChannelMsgID(ctx context.Con
 	if r == nil || r.db == nil || msgID == "" {
 		return false, nil
 	}
-	if len(reason) > 200 {
-		reason = reason[:200]
-	}
+	// recall_error 列 varchar(200)：按 rune 边界截断，避免 CJK 原因串被切成
+	// 非法 UTF-8 让整条撤回标记写不进去。
+	reason = truncateUTF8Safe(reason, 200)
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("platform = ? AND msg_id = ? AND direction = ? AND recalled_at IS NULL", channel, msgID, "inbound")
 	if accountID != "" {

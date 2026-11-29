@@ -581,6 +581,9 @@ func fanOutStrategyImplemented(strategy string) bool {
 }
 
 func (d *Dispatcher) dispatchFanOut(ctx context.Context, req DispatchRequest, route *ScenarioRoute, candidates []string) (*DispatchResult, error) {
+	// 与 Dispatch 同一套场景预处理：fan-out 也走 callProvider 的
+	// applyDispatchCallContext，缺 ExecutionScenarioID 会被判「执行场景非法」。
+	fillLegacyExecutionScenario(&req)
 	strategy := "fastest"
 	timeout := 5 * time.Second
 	if req.FanOut.Strategy != "" {

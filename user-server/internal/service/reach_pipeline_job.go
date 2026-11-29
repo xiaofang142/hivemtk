@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -138,8 +139,16 @@ func (s *ReachPipelineService) RetryJob(ctx context.Context, id uint) error {
 	return nil
 }
 
-// ListJobsByExperiment 按实验 ID 关联查询触达任务
+// ListJobsByExperiment 按实验 ID 关联查询触达任务。
+//
+// 实验归属存放在 reach_jobs.payload.experiment_id（见编辑器 abtest 节点），
+// 由 repository 按 JSON 字段过滤；绝不能把 experimentID 当作 channel 传给
+// ListJobs——那会把真实的实验 ID 与 channel 列比较，且空值会退化为全量列表。
 func (s *ReachPipelineService) ListJobsByExperiment(ctx context.Context, experimentID string, page, pageSize int) ([]model.ReachJob, int64, error) {
+	experimentID = strings.TrimSpace(experimentID)
+	if experimentID == "" {
+		return nil, 0, ErrReachInvalidExperiment
+	}
 	if page < 1 {
 		page = 1
 	}
@@ -147,7 +156,7 @@ func (s *ReachPipelineService) ListJobsByExperiment(ctx context.Context, experim
 		pageSize = 20
 	}
 
-	return s.repo.ListJobs(ctx, experimentID, "", page, pageSize)
+	return s.repo.ListJobsByExperiment(ctx, experimentID, page, pageSize)
 }
 
 // Stats 统计

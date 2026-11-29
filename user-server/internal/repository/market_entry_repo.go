@@ -7,6 +7,7 @@ import (
 	"hivemtk-user/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // MarketEntryRepository 模板/技能市场写侧闭环的存取口
@@ -109,9 +110,44 @@ func (r *MarketEntryRepository) UpdateEntryStatus(ctx context.Context, id, from,
 
 // ── 购买订单 ────────────────────────────────────────────────────────────────
 
-// CreateOrder 写入购买订单。
+// marketOrderActivePredicate 部分唯一索引 uq_market_order_active 的 WHERE 谓词
+// （与 model.MarketEntryOrder 上三个列标签里的 where 逐字一致）。
+// 不能写成 IN (...)：GORM 按逗号切索引标签，含逗号的谓词会把 AutoMigrate 顶到 42601。
+const marketOrderActivePredicate = "status <> 'cancelled'"
+
+// CreateOrder 写入购买订单（无条件插入）。
+//
+// 活跃单唯一性由库层索引兜底：同 (tenant,buyer,entry) 的第二条**活跃**单会撞
+// uq_market_order_active 报 23505。建单路径请用 CreateOrderIfAbsent 走幂等回显，
+// 本方法留给测试与需要显式观察约束的调用方。
 func (r *MarketEntryRepository) CreateOrder(ctx context.Context, o *model.MarketEntryOrder) error {
 	return r.db.WithContext(ctx).Create(o).Error
+}
+
+// CreateOrderIfAbsent 幂等建单：同 (tenant,buyer,entry) 已有活跃单时不插，
+// 返回 created=false（而不是错误）。
+//
+// 这是 count-then-insert 的**收口**：并发双提交（双击/客户端重试）在两条语句的
+// 版本里都会数到 0 然后各插一行——付费条目会被审核台确认收款两次，0 元条目在
+// 「我的已获得」里出现两次。这里把判定交给库层的部分唯一索引，一条语句完成
+// 「有则不动、无则插入」。
+//
+// 冲突目标显式带谓词（TargetWhere）：只吞活跃单冲突；order_no 之类**别的**唯一键
+// 撞车照旧报错，不被静默当成幂等命中。
+func (r *MarketEntryRepository) CreateOrderIfAbsent(ctx context.Context, o *model.MarketEntryOrder) (bool, error) {
+	res := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "tenant_id"}, {Name: "buyer_id"}, {Name: "entry_id"}},
+			TargetWhere: clause.Where{Exprs: []clause.Expression{
+				clause.Expr{SQL: marketOrderActivePredicate},
+			}},
+			DoNothing: true,
+		}).
+		Create(o)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 // GetOrderByNo 按单号取订单（租户隔离由 callback 按表裁决）；查无返回 (nil, nil)。
@@ -135,6 +171,26 @@ func (r *MarketEntryRepository) CountOrdersByBuyerAndEntry(ctx context.Context, 
 			[]string{model.MarketOrderPendingPayment, model.MarketOrderPaid}).
 		Count(&cnt).Error
 	return cnt, err
+}
+
+// GetActiveOrderByBuyerAndEntry 取某买家某条目的活跃单（待支付/已支付）；查无返回 (nil, nil)。
+//
+// 幂等回显用：CreateOrderIfAbsent 返回 created=false 时，把**对手先落的那一单**
+// 原样回给调用方（重复点击拿到的是同一张单，而不是一张查无的空结果）。
+func (r *MarketEntryRepository) GetActiveOrderByBuyerAndEntry(ctx context.Context, buyerID int64, entryID string) (*model.MarketEntryOrder, error) {
+	var o model.MarketEntryOrder
+	err := r.db.WithContext(ctx).
+		Where("buyer_id = ? AND entry_id = ? AND status IN ?", buyerID, entryID,
+			[]string{model.MarketOrderPendingPayment, model.MarketOrderPaid}).
+		Order("created_at DESC, id DESC").
+		First(&o).Error
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &o, nil
 }
 
 // ListOrdersByBuyer 买家订单列表（我的订单），稳定序：created_at DESC。

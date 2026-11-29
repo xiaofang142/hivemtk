@@ -56,10 +56,68 @@ type Client struct {
 	// 握手时从 JWT 租户 claim 绑定，推送按租户过滤（0=off 模式/系统广播）
 	tenantID          uint
 	onConnectInflight atomic.Bool
+	// done 连接关闭信号：Close 只关它，绝不 close(send)。
+	// send 会被多个 goroutine 并发投递（广播/单播/心跳），close(send) 与并发发送
+	// 竞争就是 "send on closed channel" panic；写泵改为监听 done 退出。
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // TenantID 连接归属租户（推送分桶判定用）
 func (c *Client) TenantID() uint { return c.tenantID }
+
+// Close 幂等关闭连接：只关 done，由写泵退出并关 TCP，读泵随之结束。
+// 绝不在连接被多方投递时 close(send)（见 Client.done 注释）。
+func (c *Client) Close() {
+	c.closeOnce.Do(func() {
+		close(c.done)
+	})
+}
+
+// Done 连接关闭信号（写泵/测试用）
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+func (c *Client) isClosed() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// trySend 非阻塞投递一帧。连接已关闭或缓冲满返回 false，绝不 panic。
+func (c *Client) trySend(payload []byte) bool {
+	if c.isClosed() {
+		return false
+	}
+	select {
+	case c.send <- payload:
+		return true
+	case <-c.done:
+		return false
+	default:
+		return false
+	}
+}
+
+// sendWithTimeout 缓冲满时最多等 d；连接关闭/超时返回 false。
+// 用于离线补发等地需要知道"这帧到底进没进发送队列"的场景。
+func (c *Client) sendWithTimeout(payload []byte, d time.Duration) bool {
+	if c.isClosed() {
+		return false
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case c.send <- payload:
+		return true
+	case <-c.done:
+		return false
+	case <-timer.C:
+		return false
+	}
+}
 
 // Message WebSocket消息
 type Message struct {
@@ -131,8 +189,8 @@ func (h *Hub) Run() {
 			h.mu.Lock()
 			if prev, ok := h.dropLocked(client.tenantID, client.agentID); ok {
 				// 同桶同 agentID 重连：旧连接必须显式关掉，否则它留在 writePump 里
-				// 永远等不到 EOF（send 无人再写），泄漏一个 goroutine + 一条 TCP。
-				close(prev.send)
+				// 永远等不到退出（send 无人再写），泄漏一个 goroutine + 一条 TCP。
+				prev.Close()
 			}
 			h.bucketLocked(client.tenantID)[client.agentID] = client
 			h.mu.Unlock()
@@ -143,7 +201,7 @@ func (h *Hub) Run() {
 			// 只摘"这条连接自己"：同 agentID 的新连接已经接管时，旧连接的
 			// unregister 不能把新连接摘掉（修前的一级 map 正是这么误杀的）。
 			if existing, ok := h.dropLocked(client.tenantID, client.agentID); ok && existing == client {
-				close(existing.send)
+				existing.Close()
 			}
 			h.mu.Unlock()
 			logger.GetLogger().Info().Str("agent_id", client.agentID).Uint("tenant_id", client.tenantID).Msg("agent disconnected")
@@ -162,10 +220,8 @@ func (h *Hub) Run() {
 			h.mu.RUnlock()
 
 			for _, client := range targets {
-				select {
-				case client.send <- frame.bytes:
-				default:
-					logger.GetLogger().Warn().Str("agent_id", frame.agentID).Uint("tenant_id", client.tenantID).Msg("ws send buffer full, frame dropped")
+				if !client.trySend(frame.bytes) {
+					logger.GetLogger().Warn().Str("agent_id", frame.agentID).Uint("tenant_id", client.tenantID).Msg("ws send buffer full or closed, frame dropped")
 				}
 			}
 
@@ -175,14 +231,15 @@ func (h *Hub) Run() {
 			h.mu.RUnlock()
 
 			for _, client := range clients {
-				select {
-				case client.send <- []byte(`{"type":"heartbeat"}`):
-				default:
+				if !client.trySend([]byte(`{"type":"heartbeat"}`)) {
+					if client.isClosed() {
+						continue
+					}
 
 					logger.GetLogger().Warn().Str("agent_id", client.agentID).Msg("ws heartbeat dropped, marking offline")
 					h.mu.Lock()
 					if existing, ok := h.dropLocked(client.tenantID, client.agentID); ok && existing == client {
-						close(existing.send)
+						existing.Close()
 					}
 					h.mu.Unlock()
 				}
@@ -397,6 +454,7 @@ func NewAgentClient(hub *Hub, agentID, agentName string) *Client {
 		clientType: ClientTypeAgent,
 		agentID:    agentID,
 		agentName:  agentName,
+		done:       make(chan struct{}),
 	}
 }
 
@@ -409,6 +467,7 @@ func NewVisitorClient(hub *Hub, sessionID, visitorID, channelID string) *Client 
 		sessionID:  sessionID,
 		visitorID:  visitorID,
 		channelID:  channelID,
+		done:       make(chan struct{}),
 	}
 }
 

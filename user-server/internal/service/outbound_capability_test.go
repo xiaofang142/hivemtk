@@ -176,6 +176,11 @@ func (tr *submitCountingTransport) RoundTrip(req *http.Request) (*http.Response,
 
 // 仓储已真实装配；统计 Create 尝试与最终记录，不能靠 nil 仓储制造假绿。
 func TestBridgeSubmit_CapabilityDenialsHaveNoOutboxOrRetry(t *testing.T) {
+	// douyin_shop 属国内渠道：默认 opensource 版本门会把账号查询挡掉，
+	// 这里要验证的是能力裁决而不是版本可见性。
+	prevEdition := edition.Current()
+	edition.ResetForTest(edition.TypeCustom)
+	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 501, "douyin_shop", "local-account")
 	setupBridgeWhitelistForTest(t, "douyin_shop")
@@ -360,6 +365,9 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 
 // 上下文授权不可被复用来给另一个租户的入站消息入队；正常工厂与直接 sender 都拒绝。
 func TestWebhookBridgeSubmit_HubTenantMismatchHasNoPersistence(t *testing.T) {
+	prevEdition := edition.Current()
+	edition.ResetForTest(edition.TypeCustom)
+	t.Cleanup(func() { edition.ResetForTest(prevEdition) })
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
 	localAccountID := seedCanonicalOutboundAccount(t, db, 502, "douyin_shop", "local-account")
 	setupBridgeOutboxForTest(t, "douyin_shop")

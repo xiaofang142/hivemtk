@@ -623,6 +623,16 @@ func allModels() []any {
 		&model.WorkflowNodeExecution{},
 		&model.WorkflowVersion{},
 
+		// SLAPolicy / SLAViolation（表 sla_policies / sla_violations）：S011-04 之前
+		// 两张表只在 module_tables 里"声明归属"，既没进 allModels() 也没进任何
+		// 建表迁移 —— 全新部署永远没有这两张表，而 model.SLAPolicy 的 JSON 列
+		// (applies_to jsonb) 让它一旦被"接上 SLA 服务"就在运行时炸
+		// `relation "sla_policies" does not exist`。当前无生产读写方（human_task.go
+		// 明确改用 config_params），登记建表是低风险的一侧；不删除模型是因为
+		// module_tables/soft-delete 迁移仍把它们当在册表名引用。
+		&model.SLAPolicy{},
+		&model.SLAViolation{},
+
 		// BrowserAuditDigest / BrowserAuditPruneRun（批22 / A6）：command_log 裁剪前的内容摘要
 		// 与每次扫描的留痕。这两张表是「删掉的那段」唯一的凭据，本身永不裁剪；
 		// 没建出来的失效方向是 fail-close（PruneBefore 写不进摘要就整批回滚，一行都不删），
@@ -778,6 +788,10 @@ func AutoMigrate() *gorm.DB {
 	nullifyEmptyJSONTextColumns(DB)
 
 	tolerated := 0
+	// geo_config 在模型层新增了 uniq_geo_config_tenant(tenant_id)（一租户一行）。
+	// 存量库可能已有旧 SELECT-then-INSERT 并发首存留下的重复行：不清重则
+	// CREATE UNIQUE INDEX 直接失败、AutoMigrate panic。必须在建表/建索引之前。
+	dedupeGeoConfigRows(DB)
 	all := append(allModels(), ExtraModels()...)
 	for _, m := range all {
 		if err := DB.AutoMigrate(m); err != nil {
@@ -947,13 +961,18 @@ func postMigrateOpportunityClueUniqueIndex(db *gorm.DB) {
 	logger.Info("post-migrate: opportunities 非空 clue_id 唯一索引已就绪（手工商机的空 clue_id 不受约束）")
 }
 
-// postMigrateObsDefaultUniqueIndex 给"全站最多一条默认存储"配库级守卫（批M / N-26）。
+// postMigrateObsDefaultUniqueIndex 给"每个租户最多一条默认存储"配库级守卫（批M / N-26）。
 //
 // 为什么必须有这一道：obs_config 的 is_default 是**选取判据**而不是普通布尔列 ——
-// 一旦同时有两条为真，GetDefault 的 First 就退化成按 uuid 主键序随便挑一条，
+// 一旦同一租户内有两条为真，GetDefault 的 First 就退化成按 uuid 主键序随便挑一条，
 // 而主键是随机串，等于每次进程重启都可能换一台存储：媒体转存、素材上传会分别
 // 落到两台桶上，两边都能"成功"，只有取回时才露馅。应用层的两条 UPDATE 挡不住
 // 旁路写入（管理页并发、SQL 运维、别家 service 整行 Save 的陈旧快照）。
+//
+// 租户维度：GetDefault/GetDefaultForUpload 都按请求租户过滤，SetDefault 也只摘
+// 本租户的默认行 —— 库级守卫必须同维度，否则只有唯一一个租户能持有默认，
+// 其余租户的 SetDefault 会撞 23505 回滚、上传/媒体永久没有存储配置。
+// 唯一键因此是 (tenant_id) WHERE is_default，而不是全局 (is_default)。
 //
 // 为什么是裸 DDL 而不是 struct tag：GORM 的索引标签表达不了 **partial**（带 WHERE 谓词）。
 // 这里必须有谓词 —— is_default=false 的行是绝大多数，不带 WHERE 的唯一索引会把
@@ -961,8 +980,8 @@ func postMigrateOpportunityClueUniqueIndex(db *gorm.DB) {
 //
 // 为什么先清重再建索引（与 clue_id 那条不同）：那条的重复只可能来自历史旁路写入，
 // 清它需要人判断留哪一条；这里的重复**语义上必然有一行是错的**，而"哪一行是对的"
-// 有唯一不自相矛盾的答案 —— 保留 GetDefault 本来就会选中的那一行（最早 created_at，
-// 同值按 id 升序），因为那是存量文件已经实际落在的那台。
+// 有唯一不自相矛盾的答案 —— 每个租户保留 GetDefault 本来就会选中的那一行（最早
+// created_at，同值按 id 升序），因为那是存量文件已经实际落在的那台。
 // 降级动作只在真的出现重复时才发生，并原样报出条数。
 func postMigrateObsDefaultUniqueIndex(db *gorm.DB) {
 	if db == nil {
@@ -974,23 +993,43 @@ func postMigrateObsDefaultUniqueIndex(db *gorm.DB) {
 	// obs_config 需要租户上下文但 ctx 未绑定（query）"）。这里没有 HTTP 请求 ctx 可绑，
 	// 走 tenant.WithSystemScope 这条平台级豁免通道（与 migration/备份/健康检查同类）。
 	db = db.WithContext(tenant.WithSystemScope(context.Background()))
-	var dups int64
-	if err := db.Table("obs_config").Where("is_default = ?", true).Count(&dups).Error; err != nil {
+	// 存量升级：库里还是旧的全局索引（定义里没有 tenant_id）时先拆掉，
+	// 否则 CREATE UNIQUE INDEX IF NOT EXISTS 对同名索引是静默 no-op，
+	// 守卫会继续按实例级生效（重启多少次都不会自己变过来）。
+	if !obsDefaultIndexHasTenantColumn(db) {
+		if err := db.Exec(`DROP INDEX IF EXISTS idx_obs_config_single_default`).Error; err != nil {
+			logger.Warn(fmt.Sprintf("post-migrate: DROP 旧版 idx_obs_config_single_default 失败(跳过唯一索引): %v", err))
+			return
+		}
+	}
+	var defaults, dupTenants int64
+	if err := db.Table("obs_config").Where("is_default = ?", true).Count(&defaults).Error; err != nil {
 		logger.Warn(fmt.Sprintf("post-migrate: 统计 obs_config 默认行失败(跳过唯一索引): %v", err))
 		return
 	}
-	if dups > 1 {
+	// 重复是按租户算的：两个租户各有一条默认是合法形状，不能触发清重。
+	if err := db.Raw(`SELECT COUNT(*) FROM (
+			SELECT tenant_id FROM obs_config WHERE is_default GROUP BY tenant_id HAVING COUNT(*) > 1
+		) dup`).Scan(&dupTenants).Error; err != nil {
+		logger.Warn(fmt.Sprintf("post-migrate: 统计 obs_config 租户内重复默认失败(跳过唯一索引): %v", err))
+		return
+	}
+	if dupTenants > 0 {
 		res := db.Exec(`UPDATE obs_config SET is_default = false
-			WHERE is_default AND id <> (
-				SELECT id FROM obs_config WHERE is_default ORDER BY created_at ASC, id ASC LIMIT 1)`)
+			WHERE is_default AND id NOT IN (
+				SELECT id FROM (
+					SELECT DISTINCT ON (tenant_id) id FROM obs_config
+					WHERE is_default ORDER BY tenant_id, created_at ASC, id ASC
+				) keep
+			)`)
 		if res.Error != nil {
 			logger.Warn(fmt.Sprintf("post-migrate: obs_config 双默认清重失败(跳过唯一索引): %v", res.Error))
 			return
 		}
-		logger.Warn(fmt.Sprintf("post-migrate: obs_config 有 %d 条默认存储，已保留 GetDefault 会选中的最早一条、降级 %d 条", dups, res.RowsAffected))
+		logger.Warn(fmt.Sprintf("post-migrate: obs_config 有 %d 条默认存储，已保留 GetDefault 会选中的最早一条、降级 %d 条", defaults, res.RowsAffected))
 	}
 	const ddl = `CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_config_single_default
-		ON obs_config (is_default) WHERE is_default`
+		ON obs_config (tenant_id) WHERE is_default`
 	if err := db.Exec(ddl).Error; err != nil {
 		logger.Warn(fmt.Sprintf("post-migrate: CREATE idx_obs_config_single_default 失败: %v", err))
 		return
@@ -999,7 +1038,22 @@ func postMigrateObsDefaultUniqueIndex(db *gorm.DB) {
 		logger.Warn("post-migrate: " + why + " ⇒ 双默认的库级兜底并未生效，需人工 DROP 那枚同名非唯一索引后重启")
 		return
 	}
-	logger.Info("post-migrate: obs_config 单默认偏唯一索引已就绪（is_default=false 的行不受约束）")
+	logger.Info("post-migrate: obs_config 单默认偏唯一索引已就绪（按租户唯一；is_default=false 的行不受约束）")
+}
+
+// obsDefaultIndexHasTenantColumn 判断同名索引是否已按租户维度建过（定义含 tenant_id）。
+// 查不到（尚未建索引）返回 false —— 调用方随后的 DROP IF EXISTS 是 no-op。
+func obsDefaultIndexHasTenantColumn(db *gorm.DB) bool {
+	var def string
+	row := db.Raw(`SELECT pg_get_indexdef(i.indexrelid)
+		FROM pg_index i
+		JOIN pg_class ic ON ic.oid = i.indexrelid
+		JOIN pg_namespace n ON n.oid = ic.relnamespace
+		WHERE ic.relname = 'idx_obs_config_single_default' AND n.nspname = current_schema()`).Row()
+	if err := row.Scan(&def); err != nil {
+		return false
+	}
+	return strings.Contains(def, "tenant_id")
 }
 
 // postMigrateDropLegacyPlaintextResetTokens 作废"改哈希之前"落库的那批明文密码重置令牌。
@@ -1401,6 +1455,44 @@ func nullifyEmptyJSONTextColumns(db *gorm.DB) {
 			logger.Warnf("[migrate] 归一化 %s.%s 的历史空串失败: %v", t.table, t.column, err)
 		}
 	}
+}
+
+// dedupeGeoConfigRows 清掉 geo_config 同租户重复行，为 uniq_geo_config_tenant 让路。
+//
+// 重复来源：旧 GeoConfigRepository.Update 是 SELECT-then-INSERT，并发首存 / 双开保存
+// 都会各插一行；随后 Get 的 First 在 UUID 主键上任意选一行，造成"保存成功但读不到"。
+//
+// 保留策略与读取顺序一致：Get 是 `deleted_at IS NULL ORDER BY id LIMIT 1`，
+// 因此优先保留未删除行、同状态取 id 最小的一条。被丢弃行里的字段无法自动判定
+// 谁更新（这正是旧实现丢编辑的形态），只记录条数供人工核对。
+func dedupeGeoConfigRows(db *gorm.DB) {
+	if db == nil || !db.Migrator().HasTable("geo_config") {
+		return
+	}
+	// 平台级启动期操作：TENANT_MODE=on 时裸 SQL 需要系统作用域豁免。
+	db = db.WithContext(tenant.WithSystemScope(context.Background()))
+	var dupTenants int64
+	if err := db.Raw(`SELECT COUNT(*) FROM (
+		SELECT tenant_id FROM geo_config GROUP BY tenant_id HAVING COUNT(*) > 1
+	) dup`).Scan(&dupTenants).Error; err != nil {
+		logger.Warnf("[migrate] 统计 geo_config 租户内重复行失败（唯一索引可能建不起来）: %v", err)
+		return
+	}
+	if dupTenants == 0 {
+		return
+	}
+	res := db.Exec(`DELETE FROM geo_config WHERE id NOT IN (
+		SELECT id FROM (
+			SELECT DISTINCT ON (tenant_id) id FROM geo_config
+			ORDER BY tenant_id, (deleted_at IS NULL) DESC, id ASC
+		) keep
+	)`)
+	if res.Error != nil {
+		logger.Warnf("[migrate] geo_config 重复行清理失败（uniq_geo_config_tenant 将建不起来）: %v", res.Error)
+		return
+	}
+	logger.Warnf("[migrate] geo_config 有 %d 个租户存在重复配置行，已保留读取顺序第一行、删除 %d 行（需人工核对被丢字段）",
+		dupTenants, res.RowsAffected)
 }
 
 // isTextColumn 直读 information_schema 判断列类型；查询失败按「不是 text」处理，

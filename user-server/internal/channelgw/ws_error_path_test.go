@@ -629,7 +629,7 @@ func TestCollectFrameMessages_Backfill(t *testing.T) {
 			AccountID: "",
 		},
 	}
-	msgs := collectFrameMessages(f, "ch-xhs", "acc-backfill")
+	msgs, _, _ := collectFrameMessages(f, "ch-xhs", "acc-backfill", 0)
 	if len(msgs) != 1 {
 		t.Fatalf("期望 1 条消息, got %d", len(msgs))
 	}
@@ -647,7 +647,7 @@ func TestCollectFrameMessages_Merge(t *testing.T) {
 		Message:  &IngestMessage{EventID: "ev-single", Channel: "c1"},
 		Messages: []*IngestMessage{{EventID: "ev-list-1", Channel: "c1"}, nil, {EventID: "ev-list-2", Channel: "c1"}},
 	}
-	msgs := collectFrameMessages(f, "c1", "a1")
+	msgs, _, _ := collectFrameMessages(f, "c1", "a1", 0)
 	if len(msgs) != 4 {
 		t.Fatalf("期望 4 条（Message + Messages 直接 append 不过滤 nil）, got %d", len(msgs))
 	}

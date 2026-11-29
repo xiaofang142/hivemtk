@@ -70,7 +70,7 @@ func TestBridgeTenant_PreboundContextWithoutIdentifyCode(t *testing.T) {
 			c.Request = c.Request.WithContext(tc.ctx)
 			before := c.Request
 			httpCtx, httpErr := bindBridgeTenant(c, "douyin", "1")
-			wsCtx, wsErr := BridgeTenantForRequest(before, "douyin", "1")
+			wsCtx, _, wsErr := BridgeTenantForRequest(before, "douyin", "1")
 			for _, result := range []struct {
 				entry string
 				ctx   context.Context
@@ -345,7 +345,7 @@ func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
 	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
-	ctx, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
+	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
 	if err != nil {
 		t.Fatalf("WS 合法识别码应成功: %v", err)
 	}
@@ -358,7 +358,7 @@ func TestBridgeTenantForRequest_MissingCodeRejected(t *testing.T) {
 	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
 	modeOn(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
-	if _, err := BridgeTenantForRequest(req, "douyin", "1"); !errors.Is(err, ErrBridgeTenantUnresolved) {
+	if _, _, err := BridgeTenantForRequest(req, "douyin", "1"); !errors.Is(err, ErrBridgeTenantUnresolved) {
 		t.Fatalf("WS 缺识别码必须拒绝: %v", err)
 	}
 }
@@ -371,11 +371,32 @@ func TestBridgeTenantForRequest_OffModePassesThroughWithoutBinding(t *testing.T)
 	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
 	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
-	ctx, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
+	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
 	if err != nil || ctx != req.Context() {
 		t.Fatalf("off 模式应原样 ctx 且不失败: changed=%v err=%v", ctx != req.Context(), err)
 	}
 	if _, bound := tenant.FromContext(ctx); bound {
 		t.Fatal("off 模式不应绑定租户")
+	}
+}
+
+// TestBindBridgeOutboundTenant_OffModeDefaults 回归 outbox/ack：
+// off 模式的身份解析刻意不把租户写回请求 ctx（见 OffModeResolvesWithoutBinding），
+// 但出站认领/能力授权要求 ctx 有租户，否则合法待发消息永远 403 tenant_scope_invalid。
+// 出站入口单独补默认租户；on 模式仍不补，继续 fail-closed。
+func TestBindBridgeOutboundTenant_OffModeDefaults(t *testing.T) {
+	previous := tenant.CurrentMode()
+	t.Cleanup(func() { tenant.SetMode(previous) })
+
+	tenant.SetMode(tenant.ModeOff)
+	ctx := bindBridgeOutboundTenant(context.Background())
+	if id, ok := tenant.FromContext(ctx); !ok || id != tenant.DefaultTenantID {
+		t.Fatalf("off 模式出站 ctx 应绑定默认租户，实际 ok=%v id=%d", ok, id)
+	}
+
+	tenant.SetMode(tenant.ModeOn)
+	ctx = bindBridgeOutboundTenant(context.Background())
+	if _, ok := tenant.FromContext(ctx); ok {
+		t.Fatal("on 模式出站 ctx 不得静默补默认租户")
 	}
 }

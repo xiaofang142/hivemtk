@@ -94,6 +94,21 @@ func (m *ReachTablesMigration) Up(ctx context.Context) error {
 			lease_until TIMESTAMPTZ,
 			created_at TIMESTAMPTZ
 		)`,
+		// 模型后来长出的 9 列（correlation_id/origin/session_id/is_group/group_id/
+		// visibility/audience_json/visibility_evidence/hub_extra）。上面的 CREATE 只对
+		// 新库生效，存量库必须显式补列（同 reach_compliance_log 的 5 列）——漏一列，
+		// 纯迁移链恢复的库第一次读写就报 42703，v3_26_0 测试当场红。
+		// 类型/默认值与 internal/model/reach_delayed_outbound.go 保持一致；
+		// IF NOT EXISTS 保证重入，也保证与 v3.86.2 的 AutoMigrate 补列互不打架。
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS correlation_id VARCHAR(100) DEFAULT ''`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS origin VARCHAR(20) DEFAULT ''`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS session_id VARCHAR(120) DEFAULT ''`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS is_group BOOLEAN DEFAULT FALSE`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS group_id VARCHAR(100) DEFAULT ''`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS visibility VARCHAR(32) DEFAULT 'unknown'`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS audience_json JSONB`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS visibility_evidence JSONB`,
+		`ALTER TABLE reach_delayed_outbound ADD COLUMN IF NOT EXISTS hub_extra JSONB`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_platform ON reach_delayed_outbound(platform)`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_conversation ON reach_delayed_outbound(conversation_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_reach_delayed_outbound_send_at ON reach_delayed_outbound(send_at)`,

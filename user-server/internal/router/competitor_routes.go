@@ -2,6 +2,7 @@ package router
 
 import (
 	"hivemtk-user/internal/controller"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -43,10 +44,17 @@ func setupCompetitorFeatureRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	auth.PUT("/mcp-servers/:id/enabled", mcpClientCtrl.SetEnabled)
 	auth.GET("/mcp-servers/:id/test", mcpClientCtrl.Test)
 
+	// OpenAPI 工具管理是**租户级能力面**：导入即注册进本租户的工具叠加层（该租户的
+	// Agent 之后会照它出网调用），删除影响全体 Agent，不是调用者自己的数据。
+	// 登录档可达等于最低角色就能改工具图与出网凭据（S027-02 P1 BFLA），
+	// 因此 import/list/delete 三条统一收租户 admin 档。
 	customToolCtrl := controller.NewCustomToolController()
-	auth.POST("/custom-tools/import", customToolCtrl.Import)
-	auth.GET("/custom-tools", customToolCtrl.List)
-	auth.DELETE("/custom-tools/:id", customToolCtrl.Delete)
+	customToolAdmin := auth.Group("/custom-tools", middleware.AdminAuthMiddleware())
+	{
+		customToolAdmin.POST("/import", customToolCtrl.Import)
+		customToolAdmin.GET("", customToolCtrl.List)
+		customToolAdmin.DELETE("/:id", customToolCtrl.Delete)
+	}
 
 	agentAttrCtrl := controller.NewAgentAttributionController()
 	auth.GET("/agent-attribution/performance", agentAttrCtrl.GetPerformance)

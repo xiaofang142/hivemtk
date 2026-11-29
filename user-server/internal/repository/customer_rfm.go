@@ -86,7 +86,7 @@ func (r *customerRFMRepo) ListBySegment(ctx context.Context, segment string, pag
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("composite_score DESC, monetary_total DESC").
+	if err := q.Order("composite_score DESC, monetary_total DESC, id DESC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&rfms).Error; err != nil {
 		return nil, 0, err
 	}
@@ -245,6 +245,8 @@ func (r *recoveryQueueRepo) ListReadyForAttempt(ctx context.Context, now time.Ti
 	return items, err
 }
 
+// MarkAttempt / MarkStage 命中 0 行有意返回 nil：调用点是挽回 worker 的循环，
+// 记录可能已被保留期清理或人工标记终态，把幂等 no-op 变成错误只会造成重试风暴。
 func (r *recoveryQueueRepo) MarkAttempt(ctx context.Context, id uint64, channel, result string, nextAt *time.Time) error {
 	updates := map[string]any{
 		"attempts":        gorm.Expr("attempts + 1"),
@@ -280,5 +282,12 @@ func (r *recoveryQueueRepo) CountByStage(ctx context.Context) (map[string]int64,
 }
 
 func (r *recoveryQueueRepo) Delete(ctx context.Context, id uint64) error {
-	return r.db.WithContext(ctx).Delete(&model.RecoveryQueue{}, id).Error
+	res := r.db.WithContext(ctx).Delete(&model.RecoveryQueue{}, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
@@ -14,6 +15,7 @@ import (
 type EmailUnsubscribeRepository interface {
 	Create(ctx context.Context, record *model.EmailUnsubscribe) error
 	Update(ctx context.Context, record *model.EmailUnsubscribe) error
+	Reactivate(ctx context.Context, record *model.EmailUnsubscribe) (bool, error)
 	GetByEmail(ctx context.Context, email string) (*model.EmailUnsubscribe, error)
 	ExistsByEmail(ctx context.Context, email string) (bool, error)
 	DeleteByEmail(ctx context.Context, email string) error
@@ -61,6 +63,32 @@ func (r *emailUnsubscribeRepo) ExistsByEmail(ctx context.Context, email string) 
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// Reactivate 把同邮箱的既有记录（含已被软删的）恢复为有效并刷新字段。
+//
+// 必须 Unscoped：email 唯一索引包含软删行，重新退订时若只用 Create 会撞 23505，
+// 上层 IsUnsubscribed 恒 false ⇒ 用户退订后邮件继续发送（合规事故）。
+// 返回 false 表示该邮箱没有任何历史记录。
+func (r *emailUnsubscribeRepo) Reactivate(ctx context.Context, record *model.EmailUnsubscribe) (bool, error) {
+	updates := map[string]any{
+		"deleted_at":      nil,
+		"reason":          record.Reason,
+		"source_link":     record.SourceLink,
+		"ip":              record.IP,
+		"ua":              record.UA,
+		"unsubscribed_at": record.UnsubscribedAt,
+		"updated_at":      time.Now(),
+	}
+	if record.JobID != "" {
+		updates["job_id"] = record.JobID
+	}
+	res := r.db.WithContext(ctx).Unscoped().Model(&model.EmailUnsubscribe{}).
+		Where("email = ?", record.Email).Updates(updates)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *emailUnsubscribeRepo) DeleteByEmail(ctx context.Context, email string) error {

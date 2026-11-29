@@ -55,13 +55,13 @@ func (r *customerImportJobRepository) List(ctx context.Context, page, pageSize i
 		return nil, 0, err
 	}
 	var items []model.CustomerImportJob
-	err := q.Order("created_at desc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error
+	err := q.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error
 	return items, total, err
 }
 
 func (r *customerImportJobRepository) UpdateStatus(ctx context.Context, jobID, status string, total, success, failed, skipped, updated int, errReport string) error {
 	tid := tenant.WriteTenantID(ctx)
-	return r.db(ctx).Model(&model.CustomerImportJob{}).Where("tenant_id=? AND job_id=?", tid, jobID).
+	res := r.db(ctx).Model(&model.CustomerImportJob{}).Where("tenant_id=? AND job_id=?", tid, jobID).
 		Updates(map[string]any{
 			"status":       status,
 			"total_rows":   total,
@@ -70,7 +70,14 @@ func (r *customerImportJobRepository) UpdateStatus(ctx context.Context, jobID, s
 			"skipped_rows": skipped,
 			"updated_rows": updated,
 			"error_report": errReport,
-		}).Error
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *customerImportJobRepository) Update(ctx context.Context, j *model.CustomerImportJob) error {

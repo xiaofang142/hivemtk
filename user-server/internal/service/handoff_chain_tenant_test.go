@@ -71,8 +71,8 @@ func TestHandoffChainRunCron_FiresAndStaysInsideTenant(t *testing.T) {
 	if err := db.WithContext(newHandoffTenantCtx(11)).First(&mine, "session_id = ?", "sess_old_11").Error; err != nil {
 		t.Fatalf("读回租户 11 的会话失败: %v", err)
 	}
-	if mine.Status != "escalated" {
-		t.Errorf("租户 11 的会话 status = %s，期望 escalated（触发了规则却没落库）", mine.Status)
+	if mine.Status != model.SessionStatusWaiting {
+		t.Errorf("租户 11 的会话 status = %s，期望 %s（枚举内的人工待接入状态；触发了规则却没落库或写成枚举外值都会命中这里）", mine.Status, model.SessionStatusWaiting)
 	}
 	if err := db.WithContext(newHandoffTenantCtx(12)).First(&theirs, "session_id = ?", "sess_old_12").Error; err != nil {
 		t.Fatalf("读回租户 12 的会话失败: %v", err)
@@ -107,7 +107,7 @@ func TestHandoffChainRunCron_FiresAndStaysInsideTenant(t *testing.T) {
 	var escalated11 int64
 	if err := db.WithContext(newHandoffTenantCtx(11)).
 		Model(&model.CustomerSession{}).
-		Where("status = ?", "escalated").
+		Where("status = ?", model.SessionStatusWaiting).
 		Count(&escalated11).Error; err != nil {
 		t.Fatalf("统计租户 11 升级数失败: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestHandoffChainRunCron_UnboundCtxIsRefused(t *testing.T) {
 	if err := db.WithContext(newHandoffTenantCtx(11)).First(&sess, "session_id = ?", "sess_unbound_11").Error; err != nil {
 		t.Fatalf("读回会话失败: %v", err)
 	}
-	if sess.Status == "escalated" {
-		t.Error("被拒的扫描仍然升级了会话")
+	if sess.Status != model.SessionStatusPending {
+		t.Errorf("被拒的扫描仍然把会话改成了 %s，期望仍是 pending", sess.Status)
 	}
 }

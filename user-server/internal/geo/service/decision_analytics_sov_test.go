@@ -59,7 +59,7 @@ func (stubCrawlerRepo) BulkCreate(_ context.Context, _ []*model.GeoCrawlerVisit)
 func (stubCrawlerRepo) StatsByEngine(_ context.Context, _ int) (map[string]int64, error) {
 	return nil, nil
 }
-func (stubCrawlerRepo) StatsByDomain(_ context.Context, _ int) ([]repository.DomainStatRow, error) {
+func (stubCrawlerRepo) StatsByDomain(_ context.Context, _ int, _ map[string]string) ([]repository.DomainStatRow, error) {
 	return nil, nil
 }
 func (stubCrawlerRepo) StatsByKeyword(_ context.Context, _ int) ([]repository.KeywordStatRow, error) {

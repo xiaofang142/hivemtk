@@ -47,13 +47,24 @@ func stubSmtp() *model.EmailSmtp {
 	return &model.EmailSmtp{Server: "smtp.example.com", Port: 465, Username: "noreply@example.com"}
 }
 
+// mustBuildEmailMessage 组装成功路径的测试助手。FX-16 收口后 buildEmailMessage
+// 返回 error（CR/LF 头值必须拒发），断言头之前先确认组装本身成功。
+func mustBuildEmailMessage(t *testing.T, svc *EmailSendService, smtpCfg *model.EmailSmtp, email *model.EmailSend) *gomail.Message {
+	t.Helper()
+	m, err := svc.buildEmailMessage(context.Background(), smtpCfg, email)
+	if err != nil {
+		t.Fatalf("组装邮件失败: %v", err)
+	}
+	return m
+}
+
 // TestBuildEmailMessageCarriesOneClickHeaders 有链接 ⇒ 两个头必须一起上，且值就是那条链接。
 func TestBuildEmailMessageCarriesOneClickHeaders(t *testing.T) {
 	linker := &stubUnsubLinker{link: unsubLink}
 	svc := NewEmailSendService()
 	svc.SetUnsubscribeLinker(linker)
 
-	m := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	m := mustBuildEmailMessage(t, svc, stubSmtp(), newHeaderTestSend("a@b.example"))
 
 	if want := "<" + unsubLink + ">"; headerOrEmpty(m, "List-Unsubscribe") != want {
 		t.Errorf("List-Unsubscribe = %q，期望 %q", headerOrEmpty(m, "List-Unsubscribe"), want)
@@ -77,7 +88,7 @@ func TestBuildEmailMessageOmitsHeadersWithoutLinker(t *testing.T) {
 	svc := NewEmailSendService()
 	svc.SetUnsubscribeLinker(nil)
 
-	m := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	m := mustBuildEmailMessage(t, svc, stubSmtp(), newHeaderTestSend("a@b.example"))
 	if got := headerOrEmpty(m, "List-Unsubscribe"); got != "" {
 		t.Errorf("无 linker 却有退订头：%q", got)
 	}
@@ -96,7 +107,7 @@ func TestBuildEmailMessageFailOpenWhenSigningFails(t *testing.T) {
 	svc := NewEmailSendService()
 	svc.SetUnsubscribeLinker(linker)
 
-	m := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	m := mustBuildEmailMessage(t, svc, stubSmtp(), newHeaderTestSend("a@b.example"))
 	if got := headerOrEmpty(m, "List-Unsubscribe"); got != "" {
 		t.Errorf("签发失败仍写了退订头：%q", got)
 	}
@@ -135,7 +146,7 @@ func TestNewEmailSendServiceDefaultsLinker(t *testing.T) {
 // 不是环境变量里的默认账号 —— 一封信用 A 账号签的退订链接、从 B 账号发出，
 // 退订落库时就没有可靠的归属。
 func TestBuildEmailMessageFromComesFromSmtpConfig(t *testing.T) {
-	m := NewEmailSendService().buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("x@y.example"))
+	m := mustBuildEmailMessage(t, NewEmailSendService(), stubSmtp(), newHeaderTestSend("x@y.example"))
 	if got := headerOrEmpty(m, "From"); got != "noreply@example.com" {
 		t.Errorf("From = %q，期望取自 SMTP 配置的 Username", got)
 	}

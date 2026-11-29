@@ -235,8 +235,8 @@ func SetupGeoRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	geo.GET("/content/list", contentCtrl.GetArticleList)
 	geo.GET("/content/:id", contentCtrl.GetArticleByID)
 
-	geo.POST("/verification/verify", verifyCtrl.VerifyArticle)
-	geo.POST("/verification/negative", verifyCtrl.MonitorNegative)
+	// 验证写操作会触发外部付费探针 + 8000-token LLM 补全（可多模型扇出），
+	// 归管理员专属（S046-02）；结果读取保持普通鉴权。
 	geo.GET("/verification/results/:article_id", verifyCtrl.GetVerifyResults)
 
 	geo.GET("/reports/summary", reportCtrl.GetReport)
@@ -358,12 +358,19 @@ func SetupGeoRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 	geoAdmin := geo.Group("")
 	geoAdmin.Use(middleware.AdminAuthMiddleware())
-	// 推送凭据含百度 token / Google 私钥 / IndexNow key：列表回显明文，必须管理员专属
-	geo.GET("/pushers", pusherCRUDCtrl.List)
-	geo.POST("/pushers", pusherCRUDCtrl.Create)
-	geo.GET("/pushers/:id", pusherCRUDCtrl.Get)
-	geo.PUT("/pushers/:id", pusherCRUDCtrl.Update)
-	geo.DELETE("/pushers/:id", pusherCRUDCtrl.Delete)
+
+	// 验证接口 = 外部付费探针 + 8000-token LLM 补全（可多模型扇出），
+	// 任意租户用户可循环触发会打穿成本；与写配置同属管理员动作（S046-02）。
+	geoAdmin.POST("/verification/verify", verifyCtrl.VerifyArticle)
+	geoAdmin.POST("/verification/negative", verifyCtrl.MonitorNegative)
+	// 推送凭据含百度 token / Google 私钥 / IndexNow key：CRUD 必须管理员专属（S034-01）。
+	// 此前这五条误挂普通 geo 组，只剩菜单能力表兜底，而该表把 /api/geo/pushers
+	// 的所有权摊给了全部二十个 GEO 菜单——只授一个只读页的角色就能增删凭据。
+	geoAdmin.GET("/pushers", pusherCRUDCtrl.List)
+	geoAdmin.POST("/pushers", pusherCRUDCtrl.Create)
+	geoAdmin.GET("/pushers/:id", pusherCRUDCtrl.Get)
+	geoAdmin.PUT("/pushers/:id", pusherCRUDCtrl.Update)
+	geoAdmin.DELETE("/pushers/:id", pusherCRUDCtrl.Delete)
 
 	geoAdmin.PUT("/config", configCtrl.UpdateConfig)
 	geoAdmin.POST("/config/optimize", configCtrl.OptimizeConfig)
@@ -372,11 +379,13 @@ func SetupGeoRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	geoAdmin.DELETE("/platform/accounts/:id", platformCtrl.DeleteAccount)
 	geoAdmin.POST("/platform/publish", platformCtrl.Publish)
 
-	geo.POST("/workflow/workflows", wfCtrl.Create)
-	geo.PUT("/workflow/workflows/:id", wfCtrl.Update)
-	geo.DELETE("/workflow/workflows/:id", wfCtrl.Delete)
-	geo.POST("/workflow/workflows/:id/run", wfCtrl.Run)
-	geo.POST("/workflow/templates", wfCtrl.CreateTemplate)
+	// 工作流写/运行会执行任意步骤链（含 jump 回跳与 LLM 步骤），按管理员动作收口，
+	// 防普通成员构造自跳转工作流放大付费调用（S046-03）。读取保持普通鉴权。
+	geoAdmin.POST("/workflow/workflows", wfCtrl.Create)
+	geoAdmin.PUT("/workflow/workflows/:id", wfCtrl.Update)
+	geoAdmin.DELETE("/workflow/workflows/:id", wfCtrl.Delete)
+	geoAdmin.POST("/workflow/workflows/:id/run", wfCtrl.Run)
+	geoAdmin.POST("/workflow/templates", wfCtrl.CreateTemplate)
 
 	geo.POST("/kb/documents", kbCtrl.Save)
 	geo.DELETE("/kb/documents/:id", kbCtrl.Delete)

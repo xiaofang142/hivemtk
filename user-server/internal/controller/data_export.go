@@ -3,6 +3,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -42,12 +43,20 @@ func (c *DataExportController) Export(ctx *gin.Context) {
 		})
 		return
 	}
+	// 行级隔离：路由已登记在 model.DataScopeRow（middleware.DataScopeGuard 会拦），
+	// handler 里再判一次是纵深防御——同一条命令将来若被别人挂到别的路径上，
+	// 不会因为换了路由形状就把整包 PII 送出去。
+	if !requireCustomerRowScope(ctx, customerID) {
+		return
+	}
 
-	data, err := c.svc.ExportJSON(ctx.Request.Context(), customerID)
+	data, err := c.svc.ExportJSONForUser(ctx.Request.Context(), customerID, getUserIDFromContext(ctx))
 	if err != nil {
 		msg := err.Error()
 
 		switch {
+		case errors.Is(err, service.ErrCRMCustomerForbidden):
+			response.Envelope(ctx, http.StatusForbidden, gin.H{"code": 403, "message": "无权导出该客户"})
 		case strings.Contains(msg, "DSAR_001"):
 			response.Envelope(ctx, http.StatusBadRequest, gin.H{"code": 400, "message": msg})
 		case strings.Contains(msg, "DSAR_002") || utils.IsRecordNotFound(err) || strings.Contains(msg, "不存在"):

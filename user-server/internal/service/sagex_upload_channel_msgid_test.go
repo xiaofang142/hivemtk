@@ -29,6 +29,9 @@ func TestSageXBuildMessageEvent_ChannelMsgID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造单事件失败: %v", err)
 	}
+	if got == nil {
+		t.Fatal("buildMessageEvent 返回 (nil,nil)：后续断言会解引用空事件")
+	}
 
 	want := "sagex:" + installationID + ":" + sourceEventID
 	if got.EventID != want {
@@ -142,6 +145,9 @@ func TestSageXChannelMsgID_SkipsContentWindowDedup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("构造事件 %s 失败: %v", eventID, err)
 		}
+		if event == nil {
+			t.Fatalf("构造事件 %s 返回 (nil,nil)", eventID)
+		}
 		// 只验内容窗口那一维；会话维度由 ingress 既有测试覆盖。
 		event.ConversationID = ""
 		return event
@@ -157,6 +163,9 @@ func TestSageXChannelMsgID_SkipsContentWindowDedup(t *testing.T) {
 		decision, err := ingress.interceptInbound(context.Background(), event)
 		if err != nil {
 			t.Fatalf("第 %d 条入站判定失败: %v", i+1, err)
+		}
+		if decision == nil {
+			t.Fatalf("第 %d 条入站判定返回 (nil,nil)", i+1)
 		}
 		if decision.Blocked {
 			t.Fatalf("第 %d 条合法消息被内容窗口吞掉: %s", i+1, decision.Reason)

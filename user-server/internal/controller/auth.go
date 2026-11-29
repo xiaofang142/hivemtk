@@ -700,8 +700,9 @@ func (c *AuthController) ResolveSecurityAlert(ctx *gin.Context) {
 	}
 	_ = ctx.ShouldBindJSON(&req)
 
-	if err := c.riskService.ResolveSecurityAlert(ctx.Request.Context(), uint(alertID), uid, req.Note); err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+	if err := c.riskService.ResolveSecurityAlertAs(ctx.Request.Context(), uint(alertID), uid, isAdmin(ctx), req.Note); err != nil {
+		// S026-01：不存在 / 不属于调用者（非管理员）统一 404，防按 ID 枚举他人告警。
+		response.ErrorFromDB(ctx, err, "告警处理失败，请稍后重试")
 		return
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
@@ -209,6 +210,22 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 	return bridgeResolvedTenantCtx(rctx, resolved.TenantID), true, id, nil
 }
 
+// bindBridgeOutboundTenant 只给 outbox/ack 这类出站入口补 off 模式默认租户。
+// 身份解析本身（bindBridgeTenant）保持“off 模式不绑定”的既有语义，避免改写入站/WS；
+// 但出站认领与能力证据仓储要求显式租户，off 模式单租户回落是安全的。
+func bindBridgeOutboundTenant(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := tenant.FromContext(ctx); ok {
+		return ctx
+	}
+	if tenant.IsMultiTenant() {
+		return ctx
+	}
+	return tenant.WithTenantID(ctx, tenant.DefaultTenantID)
+}
+
 // bindBridgeTenant 解析 (channel, accountID) 的归属租户并绑定进请求上下文。
 //
 // 返回的 ctx 与就地改写后的 c.Request 携带同一个租户：handler 里既有"用返回值"的
@@ -239,17 +256,30 @@ func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Contex
 // WS 的 channel/account_id 来自 register 帧而不是 URL 路径，所以自证只能在读到
 // register 帧之后做；首次注册（库里还没有账号行）的租户短码走握手 URL：
 // `?tenant_code=xxx` 或握手请求头 `X-Tenant-Code`。
-func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context.Context, error) {
+//
+// 返回的 BoundIdentity 是识别码证明的权威身份：AccountID 为内部账号行 ID，
+// AccountRef 为 register 帧自报原文（由 channelgw 复核两者指向同一账号）。
+// 无识别码时返回 nil 身份，由 channelgw 按 on/off 模式决定拒绝或沿用帧值。
+func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context.Context, *channelgw.BoundIdentity, error) {
 	rctx := r.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(r)
 	ctx2, _, identity, err := resolveBridgeIdentity(rctx, channel, accountID, bridgeTenantHintFromRequest(r), identifyCode)
 	if err != nil {
-		return rctx, err
+		return rctx, nil, err
 	}
-	if identity != nil && identity.TenantID > 0 {
-		return ctx2, nil
+	if identity == nil || identity.TenantID == 0 {
+		return ctx2, nil, nil
 	}
-	return ctx2, nil
+	accountRef := strings.TrimSpace(accountID)
+	if accountRef == "" {
+		accountRef = identity.AccountID
+	}
+	return ctx2, &channelgw.BoundIdentity{
+		TenantID:   identity.TenantID,
+		Channel:    identity.Channel,
+		AccountID:  identity.AccountID,
+		AccountRef: accountRef,
+	}, nil
 }
 
 // bridgeTenantHTTPStatus 租户判定失败 → 状态码：404 是"照着提示补 tenant_code 就能重试"，

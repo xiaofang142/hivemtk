@@ -607,7 +607,9 @@ func TestBuildLeadReactTask_RejectsInvalidFrozenScope(t *testing.T) {
 }
 
 func TestLeadReactTask_TimeoutConstantBounded(t *testing.T) {
-	if leadReactTimeout <= 0 || leadReactTimeout > 30*time.Second {
-		t.Fatalf("ReAct 超时必须有界，实际 %v", leadReactTimeout)
+	// 上限 2m：慢速代理单次 40s+，两轮 ReAct 需要 >80s（2026-11-28 实测）；
+	// 仍必须有界——无上限会让一次卡死的 provider 永久占用线索任务。
+	if leadReactTimeout <= 0 || leadReactTimeout > 2*time.Minute {
+		t.Fatalf("ReAct 超时必须有界（≤2m），实际 %v", leadReactTimeout)
 	}
 }

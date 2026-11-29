@@ -459,10 +459,51 @@ func (s *BatchOperationService) GenerateMarkdown(ctx context.Context, exportType
 	fmt.Fprintf(&buf, "| %s |\n", strings.Join(headers, " | "))
 	fmt.Fprintf(&buf, "|%s|\n", strings.Repeat("---|", len(headers)))
 	for _, row := range rows {
-		fmt.Fprintf(&buf, "| %s |\n", strings.Join(row, " | "))
+		escaped := make([]string, len(row))
+		for i, cell := range row {
+			escaped[i] = markdownCell(cell)
+		}
+		fmt.Fprintf(&buf, "| %s |\n", strings.Join(escaped, " | "))
 	}
 	return &buf, nil
 }
+
+// csvFormulaPrefixes 触发电子表格公式求值的首字符（含全角变体）。
+// encoding/csv 只转义引号/分隔符，不会中和公式（OWASP CSV Injection）。
+var csvFormulaPrefixes = []string{"=", "+", "-", "@", "＝", "＋", "－", "＠"}
+
+// csvSafeCell 中和 CSV 公式注入（F-S049-01）。
+//
+// 以公式字符（允许前导空格）、制表符或换行开头，或含 CR/LF 的单元格前置单引号，
+// 让 Excel/WPS 按文本渲染；与 controller/operation_log.go 的 csvSafeCell 同口径，
+// 并覆盖全角 ＝＋－＠。线索/用户名等字段可由 CSV 导入与公开留资写入，导出前必须过。
+func csvSafeCell(v string) string {
+	if v == "" {
+		return v
+	}
+	if strings.HasPrefix(v, "\t") || strings.ContainsAny(v, "\r\n") {
+		return "'" + v
+	}
+	trimmed := strings.TrimLeft(v, " ")
+	for _, p := range csvFormulaPrefixes {
+		if strings.HasPrefix(trimmed, p) {
+			return "'" + v
+		}
+	}
+	return v
+}
+
+// markdownCellReplacer 转义 Markdown 表格分隔符/换行，防止单元格里的 `|`、
+// 换行或反斜杠破坏表格结构（F-S049-01/F-S049-18）。
+var markdownCellReplacer = strings.NewReplacer(
+	"\\", "\\\\",
+	"|", "\\|",
+	"\r\n", "<br>",
+	"\r", "<br>",
+	"\n", "<br>",
+)
+
+func markdownCell(v string) string { return markdownCellReplacer.Replace(v) }
 
 func (s *BatchOperationService) exportClues(ctx context.Context, writer *csv.Writer, buf *bytes.Buffer, ids []string) (*bytes.Buffer, error) {
 	headers := []string{"ID", "姓名", "账户", "类型", "城市", "地址", "描述", "来源ID", "是否验证", "创建时间"}
@@ -478,13 +519,13 @@ func (s *BatchOperationService) exportClues(ctx context.Context, writer *csv.Wri
 	for _, clue := range clues {
 		row := []string{
 			clue.ID,
-			clue.Name,
-			clue.Account,
+			csvSafeCell(clue.Name),
+			csvSafeCell(clue.Account),
 			strconv.FormatInt(clue.Type, 10),
-			clue.City,
-			clue.Address,
-			clue.Desc,
-			clue.SourceID,
+			csvSafeCell(clue.City),
+			csvSafeCell(clue.Address),
+			csvSafeCell(clue.Desc),
+			csvSafeCell(clue.SourceID),
 			strconv.FormatInt(clue.IsVerify, 10),
 			time.Unix(clue.CreateTime, 0).Format("2006-01-02 15:04:05"),
 		}
@@ -514,10 +555,10 @@ func (s *BatchOperationService) exportUsers(ctx context.Context, writer *csv.Wri
 	for _, u := range users {
 		row := []string{
 			u.ID,
-			u.Username,
-			u.Email,
-			u.Phone,
-			u.RealName,
+			csvSafeCell(u.Username),
+			csvSafeCell(u.Email),
+			csvSafeCell(u.Phone),
+			csvSafeCell(u.RealName),
 			strconv.Itoa(int(u.Status)),
 			time.Unix(u.CreateTime, 0).Format("2006-01-02 15:04:05"),
 		}

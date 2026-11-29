@@ -62,7 +62,19 @@ type SearchProbe interface {
 	Probe(ctx context.Context, query string) (*ProbeResult, error)
 }
 
-var probeHTTPClient = &http.Client{Timeout: 60 * time.Second}
+// probeHTTPClient 探针出站客户端：复用站点审计的 SSRF 守卫（拨号前解析域名并
+// 逐 IP 校验，防 DNS 指向内网/重绑定），并禁止重定向——探针是 POST，跟随重定向
+// 既改变请求语义，也会让目标校验落在跳转后的地址之外。
+var probeHTTPClient = newProbeHTTPClient(60 * time.Second)
+
+func newProbeHTTPClient(timeout time.Duration) *http.Client {
+	// 响应头超时放宽到 55s：LLM 非流式补全的首字节常超过抓取页面的 10s 口径。
+	c := newGuardedHTTPClient(timeout, 55*time.Second)
+	c.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+		return fmt.Errorf("探针请求禁止重定向: %s", req.URL.Hostname())
+	}
+	return c
+}
 
 func doJSON(ctx context.Context, endpoint, authHeader string, payload, out any) error {
 	body, err := json.Marshal(payload)
@@ -630,14 +642,20 @@ func probeModeOrDefault(mode string) string {
 	}
 }
 
-// checkProbeDailyQuota 每租户每日探针配额（架构师深度审计轮资金守卫）。
+// checkProbeDailyQuota 每租户每日探针配额（ProbeService 内部入口）。
+func (s *ProbeService) checkProbeDailyQuota(ctx context.Context, weight int) error {
+	return ProbeDailyQuotaGuard(ctx, weight)
+}
+
+// ProbeDailyQuotaGuard 每租户每日探针配额（架构师深度审计轮资金守卫）。
 //
 // 外部探针引擎（perplexity/kimi 等）按次计费，/geo/probe/test 与 /probe/all
 // 挂登录组且此前无任何配额——任意租户用户可无限触发真实消耗。
-// 计数走 Redis（cache 全局句柄，按租户+当日分键）；weight=本次消耗的引擎调用数。
+// 计数走 Redis（cache 全局句柄，按租户+当日分键）；weight=本次消耗的付费调用数
+//（探针引擎调用 + 验证路径的 LLM 补全，验证接口与探针共用同一计数器）。
 // Redis 不可用 fail-open 放行并告警（防滥用护栏非核心交易，不因护栏放大故障面）。
 // limit 读参数中心 geo.probe_daily_limit（默认 50，≤0 = 不限档）。
-func (s *ProbeService) checkProbeDailyQuota(ctx context.Context, weight int) error {
+func ProbeDailyQuotaGuard(ctx context.Context, weight int) error {
 	limit := baseservice.GlobalConfigParam().GetInt(ctx, "geo", "probe_daily_limit", 50)
 	if limit <= 0 {
 		return nil

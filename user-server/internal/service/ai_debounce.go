@@ -21,6 +21,16 @@ const (
 	aiDebounceMaxMessages = 20
 )
 
+// aiDebounceScopedKey 把已确认租户纳入合并键。session_id 只在租户内唯一；
+// 多租户共用 Redis 时只用 sessionID 会让 A 租户的爆发窗吞掉 B 租户的同名
+// 会话消息，合并内容与追踪副本串租户（2026-11-29 全量 service 实测）。
+func aiDebounceScopedKey(ctx context.Context, prefix, sessionID string) string {
+	if tid, ok := tenant.FromContext(ctx); ok && tid != 0 {
+		return prefix + strconv.FormatUint(uint64(tid), 10) + ":" + sessionID
+	}
+	return prefix + sessionID
+}
+
 func aiDebounceSeconds(ctx context.Context, event *model.MessageEvent) int {
 	// 参数中心优先（2026-11-14 参数化并默认启用 12s：客户连发消息合并一批应答，
 	// 防逐条轰炸——机制本就存在于本文件，此前仅 env 可开、生产恒 0 形同虚设）。
@@ -117,7 +127,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		return
 	}
 
-	gate := aiDebounceGatePrefix + sessionID
+	gate := aiDebounceScopedKey(ctx, aiDebounceGatePrefix, sessionID)
 	gateToken := uuid.NewString()
 	ok, err := s.cache.SetNX(ctx, gate, gateToken, time.Duration(seconds)*time.Second+time.Second)
 	if err != nil {
@@ -188,7 +198,7 @@ func (s *InboxIngressService) drainOnePending(ctx context.Context, sessionID str
 	if s.cache == nil || sessionID == "" {
 		return
 	}
-	if _, err := s.cache.LPop(ctx, InboxPendingKey+sessionID); err != nil {
+	if _, err := s.cache.LPop(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID)); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("session_id", sessionID).Msg("[Inbox][Debounce] drain pending failed (TTL will reclaim)")
 	}
 }

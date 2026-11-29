@@ -139,18 +139,35 @@ func MarketOrderTransitionAllowed(from, to string) bool {
 // 与 module_orders 同构的**线下收款**形态：用户端只建单 + 展示，
 // 钱到账与否由审核台（管理端）MarkPaid 确认——本仓没有聚合支付通道，
 // 把「收款确认」做成显式管理动作，而不是假装有一条不存在的支付回调。
+//
+// 幂等键 uq_market_order_active：**库层**保证「同一租户同一买家同一条目只有一张
+// 活跃单」，而不是靠 service 的 count-then-insert（那组两条语句在并发双提交下
+// 都会读到 0 然后各插一行：付费条目会被审核台确认收款两次，0 元条目在
+// 「我的已获得」里出现两次）。写侧配套 CreateOrderIfAbsent 的
+// ON CONFLICT (tenant_id,buyer_id,entry_id) WHERE status <> 'cancelled' DO NOTHING。
+//
+// 谓词为什么写成「不是终态」而不是 IN ('pending_payment','paid')，两个理由与
+// human_task 的 uq_human_task_open 逐字相同：
+//  1. GORM 按逗号切 tag，含逗号的谓词会被劈成两段，AutoMigrate 直接在 42601 上炸；
+//  2. 将来新增状态时它默认**受约束**（仍占坑），而不是静默允许同一买家再下一单。
+//
+// 升级注意：本索引是新增约束，存量库里若已有重复活跃单，AutoMigrate 会失败并
+// panic（fail-closed）。上线前先跑下方 SQL 查重、人工裁决（退款/取消）后重启：
+//
+//	SELECT tenant_id, buyer_id, entry_id, count(*) FROM market_entry_orders
+//	 WHERE status <> 'cancelled' GROUP BY 1,2,3 HAVING count(*) > 1;
 type MarketEntryOrder struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
+	TenantID uint `gorm:"not null;default:1;index;uniqueIndex:uq_market_order_active,priority:1,where:status <> 'cancelled'" json:"tenant_id"`
 
 	ID int64 `gorm:"primaryKey;autoIncrement" json:"id"`
 	// OrderNo 业务单号（展示/对账键，TM 前缀 + 时间戳 + 随机段）
 	OrderNo string `gorm:"type:varchar(32);uniqueIndex;not null" json:"order_no"`
 	// EntryID 购买哪条目录条目（market_catalog_entries.id，字符串外键语义，不回查）
-	EntryID string `gorm:"type:varchar(64);index;not null" json:"entry_id"`
+	EntryID string `gorm:"type:varchar(64);index;not null;uniqueIndex:uq_market_order_active,priority:3,where:status <> 'cancelled'" json:"entry_id"`
 	// EntryName 下单时的条目名快照（条目改名/下架后订单页仍读得懂）
 	EntryName string `gorm:"type:varchar(128);not null" json:"entry_name"`
 	// BuyerID 买家（user id）
-	BuyerID int64 `gorm:"index;not null" json:"buyer_id"`
+	BuyerID int64 `gorm:"index;not null;uniqueIndex:uq_market_order_active,priority:2,where:status <> 'cancelled'" json:"buyer_id"`
 	// AmountCents 下单时快照的售价（分）；0=免费领取单（直接落 paid）
 	AmountCents int64  `gorm:"type:bigint;not null;default:0" json:"amount_cents"`
 	Currency    string `gorm:"type:varchar(8);not null;default:'CNY'" json:"currency"`

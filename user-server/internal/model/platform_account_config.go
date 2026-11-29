@@ -3,6 +3,7 @@ package model
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,7 +27,16 @@ func (r *ReplyRule) Scan(value any) error {
 	if value == nil {
 		return nil
 	}
-	return json.Unmarshal(value.([]byte), r)
+	// 驱动返回 []byte（bytea/jsonb）或 string（text/varchar）都合法；
+	// 其余类型回错误而不是 panic（S011-05）。
+	switch v := value.(type) {
+	case []byte:
+		return json.Unmarshal(v, r)
+	case string:
+		return json.Unmarshal([]byte(v), r)
+	default:
+		return fmt.Errorf("ReplyRule.Scan: unsupported type %T", value)
+	}
 }
 
 type PlatformAccountConfig struct {

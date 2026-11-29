@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,5 +160,89 @@ func TestAuditMiddleware_QueryWithoutSensitiveKeys(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(e.Detail), &detail))
 		require.Equal(t, []string{"3"}, detail.Query["page"])
 		require.Equal(t, []string{"hello"}, detail.Query["keyword"])
+	}
+}
+
+// ===== F-S037-04：审计请求体/错误体与 api_logger 同口径 =====
+
+// TestAuditSanitizeMap_MixedCaseArraysAndPII 钉住四个缺口：
+// 大小写不敏感的键、[]any 递归、PII 键、字符串内容级脱敏。
+func TestAuditSanitizeMap_MixedCaseArraysAndPII(t *testing.T) {
+	input := map[string]any{
+		"Password":      "top-s3cr3t",
+		"Authorization": "Bearer head-s3cr3t",
+		"note":          "callback 13700002222",
+		"users": []any{
+			map[string]any{
+				"name":     "alice",
+				"password": "nested-s3cr3t",
+				"Phone":    "13812345678",
+				"email":    "alice@example.com",
+			},
+		},
+	}
+	out := sanitizeMap(input)
+	raw, err := json.Marshal(out)
+	require.NoError(t, err)
+	detail := string(raw)
+
+	for _, secret := range []string{
+		"top-s3cr3t", "head-s3cr3t", "nested-s3cr3t",
+		"13812345678", "13700002222", "alice@example.com",
+	} {
+		require.NotContains(t, detail, secret, "审计脱敏后仍含明文 %q：%s", secret, detail)
+	}
+	require.Contains(t, detail, "alice", "非敏感字段应保留用于排障")
+	require.Contains(t, detail, apiLogRedactedMask)
+}
+
+// TestAuditMiddleware_RequestBodyAndErrorRedacted 端到端红转绿锚点：
+// 登录态写请求的嵌套数组密码、混合大小写 PII、Authorization 与 ≥400 错误体
+// 都不得以原文写进 audit_logs.detail。
+func TestAuditMiddleware_RequestBodyAndErrorRedacted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	sink := &captureAuditEntries{}
+	SetAuditSink(sink)
+	t.Cleanup(func() { SetAuditSink(nil) })
+
+	r := gin.New()
+	r.Use(AuditMiddleware())
+	r.POST("/api/audit-redact-probe", func(c *gin.Context) {
+		c.Set("user_id", uint(1))
+		// 审计通过 TeeReader 记录请求体，只有 handler 真实读取时预览才非空；
+		// 真实写接口都会绑定 body，这里同构地绑定一次（不为测试改产品语义）。
+		var payload any
+		_ = c.ShouldBindJSON(&payload)
+		c.JSON(http.StatusBadRequest, gin.H{
+			"message": "validation failed for 13900001111",
+			"phone":   "13900001111",
+			"detail":  gin.H{"token": "resp-token-s3cr3t"},
+		})
+	})
+
+	body := `{"users":[{"password":"nested-s3cr3t","Phone":"13812345678","name":"alice"}],` +
+		`"Authorization":"Bearer head-s3cr3t","note":"call 13700002222"}`
+	const n = 50
+	for i := 0; i < n; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/audit-redact-probe", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	}
+
+	require.Eventually(t, func() bool {
+		return len(sink.all()) >= n
+	}, 3*time.Second, 10*time.Millisecond, "审计条目应经批处理刷盘送达 sink")
+
+	for _, e := range sink.all() {
+		for _, secret := range []string{
+			"nested-s3cr3t", "head-s3cr3t", "resp-token-s3cr3t",
+			"13812345678", "13900001111", "13700002222",
+		} {
+			require.NotContains(t, e.Detail, secret, "audit_logs.detail 泄漏明文 %q：%s", secret, e.Detail)
+		}
+		require.Contains(t, e.Detail, "alice")
 	}
 }

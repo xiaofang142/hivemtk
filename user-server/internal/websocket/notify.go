@@ -81,10 +81,8 @@ func (h *Hub) SendToVisitor(sessionID, messageType string, payload any) error {
 	}
 	GlobalPendingAck().Track(sessionID, env.Seq)
 
-	select {
-	case visitor.send <- bytes:
-	default:
-	}
+	// 连接可能正在被替换/关闭：只做非阻塞入队，不碰 send 的关闭状态。
+	visitor.trySend(bytes)
 	return nil
 }
 
@@ -116,23 +114,23 @@ func (h *Hub) BroadcastToAllCtx(ctx context.Context, messageType string, payload
 	h.mu.RUnlock()
 
 	for _, client := range pool {
-		select {
-		case client.send <- bytes:
-		default:
-		}
+		client.trySend(bytes)
 	}
 
 	// 访客连接不在 connections 里（见 visitor_registry.go），访客侧已由 sessionID 维度
 	// 自带隔离（SendToVisitor 按 session 路由），这里不重复按租户过滤——但 on 模式下
 	// 无租户的调用已在上面 fail-closed 掉，不会有人从这里"顺路"广播给所有访客。
 	visitorClientsMu.RLock()
+	visitors := make([]*Client, 0, len(visitorClients))
 	for _, client := range visitorClients {
-		select {
-		case client.send <- bytes:
-		default:
-		}
+		visitors = append(visitors, client)
 	}
 	visitorClientsMu.RUnlock()
+
+	// 快照后再投递：投递走 trySend（done 感知），不持锁做可能阻塞的操作。
+	for _, client := range visitors {
+		client.trySend(bytes)
+	}
 
 	return nil
 }
@@ -165,10 +163,7 @@ func (h *Hub) BroadcastToAgentsCtx(ctx context.Context, messageType string, payl
 		if client.IsVisitor() {
 			continue
 		}
-		select {
-		case client.send <- bytes:
-		default:
-		}
+		client.trySend(bytes)
 	}
 	return nil
 }

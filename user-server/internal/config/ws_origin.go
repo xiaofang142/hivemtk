@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -27,8 +28,14 @@ type WSCORSConfig struct {
 	AllowedOrigins []string `yaml:"allowed_ws_origins" json:"allowed_ws_origins"`
 }
 
-var allowedWSOriginsCache []string
-var allowedWSOriginsLoaded bool
+// allowedWSOriginsMu 保护下面的缓存的读取、首次加载与显式重载。
+// GetAllowedWSOrigins 在每次 WebSocket 握手时调用，并发首连会同时命中
+// loaded=false 分支；无锁时两个写者会竞争 slice 头，读者可能看到撕裂值。
+var (
+	allowedWSOriginsMu     sync.RWMutex
+	allowedWSOriginsCache  []string
+	allowedWSOriginsLoaded bool
+)
 
 // GetAllowedWSOrigins 获取 WebSocket Origin 白名单
 //
@@ -57,41 +64,61 @@ func GetAllowedWSOrigins() []string {
 		}
 	}
 
-	if !allowedWSOriginsLoaded {
-		allowedWSOriginsCache = loadAllowedWSOriginsFromYAML()
-		allowedWSOriginsLoaded = true
+	allowedWSOriginsMu.RLock()
+	cached := allowedWSOriginsCache
+	loaded := allowedWSOriginsLoaded
+	allowedWSOriginsMu.RUnlock()
+
+	if !loaded {
+		allowedWSOriginsMu.Lock()
+		if !allowedWSOriginsLoaded {
+			allowedWSOriginsCache = loadAllowedWSOriginsFromYAML()
+			allowedWSOriginsLoaded = true
+		}
+		cached = allowedWSOriginsCache
+		allowedWSOriginsMu.Unlock()
 	}
-	if len(allowedWSOriginsCache) > 0 {
-		return allowedWSOriginsCache
+	if len(cached) > 0 {
+		// 返回副本：调用方无法改写共享缓存，重载与在途握手互不影响。
+		return append([]string{}, cached...)
 	}
 
 	return append([]string{}, DefaultAllowedWSOrigins...)
 }
 
+// loadAllowedWSOriginsFromYAML 读取 config.yaml 的 platform.allowed_ws_origins。
+//
+// 必须与 loadAppConfig 共用 configSearchPaths() + expandEnvWithDefault()：
+//   - 裸读 ./config.yaml 会让“从仓库根启动”（configSearchPaths 明确支持的姿势）
+//     静默丢掉白名单，回落到内置 localhost 列表；
+//   - os.ExpandEnv 不认识 ${VAR:default}，而 config.yaml 的其他键都用该语法，
+//     同一个文件出现两套展开语法会让“我的默认值没生效”无从解释。
 func loadAllowedWSOriginsFromYAML() []string {
-	data, err := os.ReadFile("config.yaml")
-	if err != nil {
-		return nil
+	for _, p := range configSearchPaths() {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Platform WSCORSConfig `yaml:"platform"`
+		}
+		if err := yaml.Unmarshal([]byte(expandEnvWithDefault(string(data))), &cfg); err != nil {
+			continue
+		}
+		if len(cfg.Platform.AllowedOrigins) > 0 {
+			return cfg.Platform.AllowedOrigins
+		}
 	}
-	expanded := os.ExpandEnv(string(data))
-
-	var cfg struct {
-		Platform WSCORSConfig `yaml:"platform"`
-	}
-	if err := yaml.Unmarshal([]byte(expanded), &cfg); err != nil {
-		return nil
-	}
-	if len(cfg.Platform.AllowedOrigins) == 0 {
-		return nil
-	}
-	return cfg.Platform.AllowedOrigins
+	return nil
 }
 
 // ReloadAllowedWSOrigins 清空缓存, 下次 GetAllowedWSOrigins 时重新读 yaml
 // 用于 SIGHUP / admin API 触发配置重载。
 func ReloadAllowedWSOrigins() {
+	allowedWSOriginsMu.Lock()
 	allowedWSOriginsLoaded = false
 	allowedWSOriginsCache = nil
+	allowedWSOriginsMu.Unlock()
 }
 
 // RequestScheme 取「浏览器视角」的请求 scheme。

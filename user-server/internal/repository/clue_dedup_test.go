@@ -3,7 +3,11 @@
 // 去重键是 (type, account)。account 为空时这个键没有任何区分度：同类型的
 // 第 2 条空账号线索会被判成「重复」而整条丢掉，而邮件列表等链路本来就存在
 // 空账号线索。这里钉住空账号照常入库、非空账号同批/跨批仍按租户内去重。
-package repository
+//
+// 放在 repository_test 外部测试包：批量写入的 ON CONFLICT 依赖迁移 v3.118.0
+// 的部分唯一索引，而索引只能从迁移包建（迁移包反向依赖 repository，包内测试
+// 导入会形成 import cycle）。
+package repository_test
 
 import (
 	"context"
@@ -12,7 +16,10 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 )
+
+const clueDedupTenantA = uint(418)
 
 func TestClueRepository_BatchCreateWithDedup_KeepEmptyAccounts(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
@@ -21,8 +28,9 @@ func TestClueRepository_BatchCreateWithDedup_KeepEmptyAccounts(t *testing.T) {
 		tenant.SetMode(tenant.ModeOff)
 	})
 	db := testutil.NewTestDB(t, &model.Clue{})
-	repo := NewClueRepositoryWithDB(db)
-	ctx := tenant.WithTenantID(context.Background(), clueTenantA)
+	ensureClueDedupIndex(t, db)
+	repo := repository.NewClueRepositoryWithDB(db)
+	ctx := tenant.WithTenantID(context.Background(), clueDedupTenantA)
 
 	batch := []*model.Clue{
 		{Type: 1, Account: "", Name: "无账号 1"},

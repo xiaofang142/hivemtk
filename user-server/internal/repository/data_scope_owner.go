@@ -51,3 +51,43 @@ func LookupRowOwner(ctx context.Context, table, idColumn, ownerColumn, idValue s
 	}
 	return *owner, true, nil
 }
+
+// rowOwnerPair 批量归属查询的扫描目标（列别名固定为 id_value / owner_value，
+// gorm tag 写死映射，不依赖命名策略对 IDValue 这类缩写的推断）。
+type rowOwnerPair struct {
+	IDValue    string  `gorm:"column:id_value"`
+	OwnerValue *string `gorm:"column:owner_value"`
+}
+
+// LookupRowOwners 批量读多行的归属列值，返回 idValue → 归属字符串（未分配为 ""）。
+//
+// 只用于"先有一批 ID、再按行级隔离筛"的列表接口（如 journey 按阶段列客户）：
+// 逐个调 LookupRowOwner 是 N 次往返，而这条路径上的 N 可能上万。
+// 不在返回 map 里的 ID 表示行不存在（含软删除），调用方按不可见处理。
+//
+// 标识符约束与 LookupRowOwner 相同：三元组由 service.DataScopeService 核过登记表，
+// 值一律走占位符绑定。
+func LookupRowOwners(ctx context.Context, table, idColumn, ownerColumn string, idValues []string) (map[string]string, error) {
+	if len(idValues) == 0 {
+		return map[string]string{}, nil
+	}
+	var pairs []rowOwnerPair
+	err := GetDB().WithContext(ctx).
+		Table(table).
+		Select(idColumn+" AS id_value, "+ownerColumn+" AS owner_value").
+		Where(idColumn+" IN ?", idValues).
+		Where("deleted_at IS NULL").
+		Scan(&pairs).Error
+	if err != nil {
+		return nil, err
+	}
+	owners := make(map[string]string, len(pairs))
+	for _, p := range pairs {
+		owner := ""
+		if p.OwnerValue != nil {
+			owner = *p.OwnerValue
+		}
+		owners[p.IDValue] = owner
+	}
+	return owners, nil
+}

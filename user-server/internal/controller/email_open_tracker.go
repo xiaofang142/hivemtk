@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/response"
 	emailsvc "hivemtk-user/internal/service/email"
 
@@ -22,21 +23,61 @@ func NewEmailOpenTrackerController(svc *emailsvc.EmailOpenTrackerService) *Email
 	return &EmailOpenTrackerController{svc: svc}
 }
 
-func verifyWebhookSharedSecret(ctx *gin.Context) bool {
-	want := os.Getenv("EMAIL_WEBHOOK_SECRET")
+// emailWebhookSecretEnv 邮件/短信 webhook 的共享密钥（X-Webhook-Secret）。
+const emailWebhookSecretEnv = "EMAIL_WEBHOOK_SECRET"
+
+// webhookSecretCheck 共享密钥校验结果。
+//
+// 区分「没配」与「配了但对不上」是为了让调用方给出不同状态码：前者是本侧配置
+// 缺陷（503），后者是调用方凭据错误（401）。
+type webhookSecretCheck int
+
+const (
+	webhookSecretOK webhookSecretCheck = iota
+	webhookSecretUnset
+	webhookSecretMismatch
+)
+
+// checkWebhookSharedSecret 校验 X-Webhook-Secret。
+//
+// 2026-11-29 审计 F-S029-01：旧实现在 EMAIL_WEBHOOK_SECRET 未配置时直接放行，
+// 而这两个公开 webhook 会写入打开/退订/退订黑名单（DNC）数据 —— 默认部署即
+// 等于匿名可写。现在改为 fail-closed：未配置时只有显式开发环境
+// （config.IsDevelopmentEnv：APP_ENV/HIVEMTK_ENV=development 等）才放行，
+// 其余一律拒绝；已配置时用常量时间比较，避免逐字节探测密钥。
+func checkWebhookSharedSecret(ctx *gin.Context) webhookSecretCheck {
+	want := os.Getenv(emailWebhookSecretEnv)
 	if want == "" {
-		return true
+		if config.IsDevelopmentEnv() {
+			return webhookSecretOK
+		}
+		return webhookSecretUnset
 	}
 	got := ctx.GetHeader("X-Webhook-Secret")
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+		return webhookSecretOK
+	}
+	return webhookSecretMismatch
+}
+
+// guardWebhookSharedSecret 校验共享密钥，未通过时写出 503/401 并返回 false。
+func guardWebhookSharedSecret(ctx *gin.Context) bool {
+	switch checkWebhookSharedSecret(ctx) {
+	case webhookSecretUnset:
+		response.Error(ctx, http.StatusServiceUnavailable, "webhook 未配置共享密钥，已拒绝")
+		return false
+	case webhookSecretMismatch:
+		ctx.String(http.StatusUnauthorized, "invalid webhook secret")
+		return false
+	}
+	return true
 }
 
 // @Summary      邮件打开追踪服务未初始化
 // @Tags      email-open-tracker
 // @Router    /api/email/track/webhook/postmark [post]
 func (c *EmailOpenTrackerController) PostmarkWebhook(ctx *gin.Context) {
-	if !verifyWebhookSharedSecret(ctx) {
-		ctx.String(http.StatusUnauthorized, "invalid webhook secret")
+	if !guardWebhookSharedSecret(ctx) {
 		return
 	}
 	if c.svc == nil {
@@ -65,8 +106,7 @@ func (c *EmailOpenTrackerController) PostmarkWebhook(ctx *gin.Context) {
 // @Router    /api/email/track/webhook/sendcloud [post]
 // SendCloudWebhook POST /api/email/track/webhook/sendcloud
 func (c *EmailOpenTrackerController) SendCloudWebhook(ctx *gin.Context) {
-	if !verifyWebhookSharedSecret(ctx) {
-		ctx.String(http.StatusUnauthorized, "invalid webhook secret")
+	if !guardWebhookSharedSecret(ctx) {
 		return
 	}
 	if c.svc == nil {

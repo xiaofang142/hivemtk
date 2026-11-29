@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/sso"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/secrets"
@@ -41,6 +41,7 @@ type TenantSSOProvider struct {
 	ClientSecret          string   `json:"client_secret,omitempty"`
 	RedirectURL           string   `json:"redirect_url,omitempty"`
 	AutoProvision         bool     `json:"auto_provision,omitempty"`
+	TrustEmail            bool     `json:"trust_email,omitempty"`
 	DefaultRole           string   `json:"default_role,omitempty"`
 	Scopes                []string `json:"scopes,omitempty"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint,omitempty"`
@@ -195,25 +196,10 @@ func validateSSOEndpoint(name, field, value string, required bool) error {
 		}
 		return nil
 	}
-	u, err := url.Parse(v)
-	if err != nil {
-		return fmt.Errorf("sso: IdP %q 的 %s 解析失败: %w", name, field, err)
+	if err := sso.ValidateEndpoint(v, sso.InsecureHTTPAllowed()); err != nil {
+		return fmt.Errorf("sso: IdP %q 的 %s 不合法: %w", name, field, err)
 	}
-	if u.Host == "" {
-		return fmt.Errorf("sso: IdP %q 的 %s 缺 host（当前=%q）", name, field, v)
-	}
-	if u.Scheme == "https" {
-		return nil
-	}
-	if u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
-		return nil
-	}
-	return fmt.Errorf("sso: IdP %q 的 %s 必须是 https（本机回环可用 http，当前=%q）", name, field, v)
-}
-
-func isLoopbackHost(host string) bool {
-	h := strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]"))
-	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	return nil
 }
 
 // PreserveMaskedClientSecrets 把 GET 回显里的 "***" 还原成库里真实存过的那份密钥。

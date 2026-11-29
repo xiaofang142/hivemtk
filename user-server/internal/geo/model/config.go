@@ -7,9 +7,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// GeoConfig GEO 全局配置模型（单例：固定 ID=1）
+// GeoConfig GEO 全局配置模型（一租户一行：tenant_id 唯一）
 type GeoConfig struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
+	// TenantID 唯一索引是业务不变式「每个租户一份配置」的库级兜底：
+	// 旧实现 SELECT-then-INSERT 在并发首存时会插出两行，Get 的 First 只能随机选一行。
+	// 索引名不带 global_uniq_ 前缀，tenancyidx.Normalize 看到定义已含 tenant_id 会原样保留。
+	TenantID uint `gorm:"not null;default:1;uniqueIndex:uniq_geo_config_tenant" json:"tenant_id"`
 
 	ID               string `gorm:"type:varchar(36);primaryKey" json:"id"`
 	BrandName        string `gorm:"type:varchar(200)" json:"brand_name"`

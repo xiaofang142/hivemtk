@@ -58,6 +58,15 @@ var (
 	ErrReportForbidden = errors.New("无权操作该报表")
 )
 
+// reportAggErr 把仓储的「不支持的维度」翻成参数错误：控制器 isReportParamInvalid
+// 会把它映射为 HTTP 400，而不是 500。其余错误原样返回。
+func reportAggErr(err error) error {
+	if errors.Is(err, opsrepo.ErrReportDimUnsupported) {
+		return bizerr.New(bizerr.CodeParamInvalid, err.Error())
+	}
+	return err
+}
+
 // CreateReportRequest 创建报表请求
 type CreateReportRequest struct {
 	Name        string                  `json:"name"`
@@ -302,7 +311,7 @@ func (s *CustomReportService) querySessionData(ctx context.Context, report *mode
 	}
 	aggs, err := s.reportRepo.AggregateSessionsByDim(ctx, dimField, conds, args)
 	if err != nil {
-		return nil, err
+		return nil, reportAggErr(err)
 	}
 
 	data := make([]map[string]any, 0, len(aggs))
@@ -362,7 +371,7 @@ func (s *CustomReportService) queryMessageData(ctx context.Context, report *mode
 
 	aggs, err := s.reportRepo.AggregateMessagesByDim(ctx, dimField, conds, args)
 	if err != nil {
-		return nil, err
+		return nil, reportAggErr(err)
 	}
 
 	data := make([]map[string]any, 0, len(aggs))
@@ -410,7 +419,7 @@ func (s *CustomReportService) queryClueData(ctx context.Context, report *model.C
 	}
 	aggs, err := s.reportRepo.AggregateCluesByDim(ctx, dimField, conds, args)
 	if err != nil {
-		return nil, err
+		return nil, reportAggErr(err)
 	}
 
 	metricField := "clue_count"
@@ -537,7 +546,7 @@ func (s *CustomReportService) queryUserData(ctx context.Context, report *model.C
 	conds, args := BuildReportFilterSQL("users", report.Filters)
 	aggs, err := s.reportRepo.AggregateUsersByDim(ctx, dimField, conds, args)
 	if err != nil {
-		return nil, err
+		return nil, reportAggErr(err)
 	}
 
 	data := make([]map[string]any, 0, len(aggs))

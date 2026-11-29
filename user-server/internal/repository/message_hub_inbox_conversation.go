@@ -12,6 +12,7 @@ import (
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 func (r *InboxConversationRepository) DeletePollutedInboxRows(ctx context.Context) (int64, error) {
@@ -220,9 +221,7 @@ func previewMaxLen() int {
 // UpdateLastMessage 更新最后消息字段（含 unread_count 自增）
 func (r *InboxConversationRepository) UpdateLastMessage(ctx context.Context, id uint, lastMessage string, lastMessageAt time.Time, unreadInc int) error {
 
-	if limit := previewMaxLen(); len(lastMessage) > limit {
-		lastMessage = lastMessage[:limit]
-	}
+	lastMessage = truncateUTF8Safe(lastMessage, previewMaxLen())
 	return r.db.WithContext(ctx).Model(&model.InboxConversation{}).Where("id = ?", id).
 		Updates(map[string]any{
 			"last_message_preview": lastMessage,
@@ -240,9 +239,7 @@ func (r *InboxConversationRepository) RecordOutbound(ctx context.Context, id uin
 	if r == nil || r.db == nil {
 		return nil
 	}
-	if limit := previewMaxLen(); len(content) > limit {
-		content = content[:limit]
-	}
+	content = truncateUTF8Safe(content, previewMaxLen())
 	if strings.TrimSpace(from) == "" {
 		from = "ai"
 	}
@@ -322,8 +319,13 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 	in.CustomerName = sanitizeUTF8(in.CustomerName)
 	in.CustomerAvatar = sanitizeUTF8(in.CustomerAvatar)
 	var conv model.InboxConversation
-	err := tx.Where("platform = ? AND account_id = ? AND customer_id = ?",
-		in.Platform, in.AccountID, in.CustomerID).
+	// 行锁把「读计数/状态 → 算更新 → 写回」收口成串行：无锁的读-改-写在
+	// READ COMMITTED 下会按各自快照算 unread/total 并互相覆盖（丢增量），
+	// 同时用陈旧快照重写 waiting_since/first_reply_at。锁住之后计数仍用
+	// gorm.Expr 自增（防御 UpdateLastMessage/RecordOutbound 旁路写入）。
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("platform = ? AND account_id = ? AND customer_id = ?",
+			in.Platform, in.AccountID, in.CustomerID).
 		First(&conv).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -361,20 +363,25 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 		return err
 	}
 
+	// 尾部字段只在「本条不旧于当前尾部」时覆盖：乱序/补录的旧消息照常计数，
+	// 但不能把 last_message_id/preview/from 指回更早那条（消费方按尾部做排序/
+	// 未读预览）。last_message_at/last_activity_at 用 GREATEST 兜底（PG 的
+	// GREATEST 忽略 NULL，全部为 NULL 才返回 NULL）。
+	tailIsNewer := "last_message_at IS NULL OR last_message_at <= ?"
 	updates := map[string]any{
-		"last_message_id":      in.LastMessageID,
-		"last_message_preview": in.LastMessagePreview,
-		"last_message_at":      in.LastMessageAt,
-		"last_message_from":    in.LastMessageFrom,
-		"last_activity_at":     in.LastMessageAt,
-		"total_count":          conv.TotalCount + 1,
+		"last_message_id":      gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_id END", in.LastMessageAt, in.LastMessageID),
+		"last_message_preview": gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_preview END", in.LastMessageAt, in.LastMessagePreview),
+		"last_message_from":    gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_from END", in.LastMessageAt, in.LastMessageFrom),
+		"last_message_at":      gorm.Expr("GREATEST(last_message_at, ?)", in.LastMessageAt),
+		"last_activity_at":     gorm.Expr("GREATEST(last_activity_at, ?)", in.LastMessageAt),
+		"total_count":          gorm.Expr("total_count + 1"),
 		"customer_name":        firstNonEmpty(in.CustomerName, conv.CustomerName),
 		// 客户头像「新值优先、空值保旧」：与 customer_name 同语义，出站/空头像行不清掉已有值。
 		"sender_avatar":   firstNonEmpty(in.CustomerAvatar, conv.SenderAvatar),
 		"conversation_id": firstNonEmpty(in.ConversationID, conv.ConversationID),
 	}
 	if in.LastMessageFrom == "customer" {
-		updates["unread_count"] = conv.UnreadCount + 1
+		updates["unread_count"] = gorm.Expr("unread_count + 1")
 		// 等待首响只覆盖「从无到有」：已在等待中再来的消息不刷新起点，
 		// 否则客户连发会把等待时长清零（SLA 判定要看最早那条）。
 		if conv.WaitingSince == nil {
@@ -427,6 +434,24 @@ func sanitizeUTF8(s string) string {
 		return s
 	}
 	return strings.ToValidUTF8(s, "�")
+}
+
+// truncateUTF8Safe 按字节上限截断，但截断点回退到 rune 边界，再兜底清洗
+// 非法字节。直接 s[:limit] 可能把 3 字节 CJK 字符切成两半，PostgreSQL 的
+// text/varchar 拒收非法 UTF-8（`invalid byte sequence for encoding "UTF8"`），
+// 结果是整条会话尾部/回执更新失败而不是写入一个短预览。
+func truncateUTF8Safe(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(s) > limit {
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return sanitizeUTF8(s)
 }
 
 func (r *InboxConversationRepository) MarkRead(ctx context.Context, conversationID uint) error {

@@ -311,6 +311,14 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	lr := service.NewLayerRouter(nil, repository.NewSOPTemplateRepository(database), nil, nil, service.NewSOPTemplateService())
 	engine.SetLayerRouter(context.Background(), lr)
 	orch := service.NewSmartCSOrchestrator(engine, service.DefaultOrchestratorConfig(), nil)
+	// 群回复硬门要求 audience 已验证的不可变上下文快照；注入与生产同构的
+	// 统一消息读取器，否则群消息会以 group_context_unverified 静默放弃。
+	orch.SetContextBuilder(service.NewConversationContextBuilder(
+		service.NewUnifiedMessageReader(
+			repository.NewMessageHubRepositoryWithDB(database),
+			repository.NewSessionMessageRepositoryWithDB(database),
+		),
+	))
 
 	// webhook 服务 + AI 注入
 	// 生产装配（router.go:348,466-467）：bridgeIngressSvc 是独立 ingress，

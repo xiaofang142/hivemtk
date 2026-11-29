@@ -31,6 +31,12 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 		failUntracked(err)
 		return
 	}
+	// sendOutbound 已在 sender 前建立 canonical pending 行。桥接 sender 只负责
+	// 让扩展看到这条行，不能再自建第二条 outbound（CS01/02/04 实测双行）。
+	if canonical := outboundCanonicalFromContext(ctx); canonical != nil && canonical.ID != 0 {
+		publishBridgeOutboundWake(ctx, channel, accountID, canonical)
+		return true
+	}
 	// Markdown 清洗已在 sendOutbound 的 RenderForChannel 里完成（specs/024 T404）：
 	// sender 只负责投递，不再做格式变换。重复清洗会掩盖渲染层的漏配——
 	// 渲染层少剥一次，这里也不会补上，问题会直接在客户侧暴露。
@@ -72,43 +78,10 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 
 		outMsg.DedupHash = ContentHashWithSender(string(channel), accountID, content)
 
-		outMsg.Extra = model.JSONMap{
-			"dm_target":    "conv",
-			"scenario":     "auto_reply",
-			"triggered_by": "ai_dispatch",
-		}
-		if agentID := extractAgentIDFromCtx(ctx); agentID != "" {
-			outMsg.Extra["agent_id"] = agentID
-		}
-		if result := HandleResultFromContext(ctx); result != nil {
-			// 降级轮（模型空输出 → emptyReplyFallback）没有模型答案：摘掉继承来的
-			// 意图置信度并写 degraded 标记——应答质量指标据此把降级轮与正常 AI
-			// 回答分开计数（CS-02 口径修复；handler_type/scenario/放行语义不变）。
-			if result.Confidence > 0 && !result.Degraded {
-				outMsg.Extra["confidence"] = result.Confidence
-			}
-			if result.IntentType != "" {
-				outMsg.Extra["intent"] = result.IntentType
-			}
-			if result.HandlerType != "" {
-				outMsg.Extra["handler_type"] = string(result.HandlerType)
-			}
-			if result.Degraded {
-				outMsg.Extra["degraded"] = "model_empty_reply"
-			}
-		}
-		if cardsFallbackCount > 0 {
-			outMsg.Extra["cards_fallback_count"] = cardsFallbackCount
-		}
+		outMsg.Extra = bridgeOutboundExtra(ctx, hubMsg, cardsFallbackCount)
 		outCarrier := tracing.CarrierForHub(ctx, hubMsg).WithMsgID(outMsg.MsgID)
 		outCarrier.Direction = "outbound"
 		ctx = tracing.WithCarrier(ctx, outCarrier)
-		if outCarrier.TurnID != "" {
-			outMsg.Extra["turn_id"] = outCarrier.TurnID
-		}
-		if outCarrier.AnswerAttempt > 0 {
-			outMsg.Extra["answer_attempt"] = outCarrier.AnswerAttempt
-		}
 		if undeliverable, reason := isBridgeChannelUndeliverableLocal(accountID, outMsg.ConversationID); undeliverable {
 			outMsg.Status = "failed"
 			if outMsg.Extra == nil {
@@ -184,37 +157,7 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 			}
 		}
 
-		if GlobalSSEPublisher != nil && persisted != nil && persisted.ID != 0 &&
-			(persisted.Status == "pending" || persisted.Status == "inflight") {
-			logger.Ctx(ctx).Debug().
-				Int("hub_id", int(persisted.ID)).
-				Str("channel", string(channel)).
-				Str("account_id", accountID).
-				Str("conv_id", persisted.ConversationID).
-				Msg("[SSE] webhook_outbound calling GlobalSSEPublisher")
-			// 派生带租户的 ctx（认领要 UPDATE message_hub，on 模式下无租户即被守卫拒绝），
-			// 口径同 bridge_outbound.go 的同名调用点。
-			pubCtx := tenant.BackgroundWithTenant(ctx)
-			go func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logger.Ctx(ctx).Error().Any("error", r).Msg("[SSE] GlobalSSEPublisher panic recovered in webhook_outbound")
-					}
-				}()
-				GlobalSSEPublisher(
-					pubCtx,
-					string(channel), accountID,
-					uint64(persisted.ID),
-					persisted.ConversationID,
-					persisted.MsgType,
-					persisted.ReceiverID,
-					persisted.Content,
-					persisted.MediaURL,
-					persisted.IsAIReply,
-					persisted.SentAt,
-				)
-			}()
-		}
+		publishBridgeOutboundWake(ctx, channel, accountID, persisted)
 
 		enqueueAbnormal := ""
 		enqueueStatus := tracing.StatusOk
@@ -312,4 +255,84 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 			fmt.Sprintf("%s 桥接出站缺少入站上下文，无 conversation 目标，未出库", channel)))
 	}
 	return
+}
+
+// bridgeOutboundExtra 组装桥接出站行的可观测标记。canonical 行在 Begin 时就落这些
+// 字段；旧桥接 sender 事后再建行/补写的路径已废弃，两处共用本函数防止口径漂移。
+func bridgeOutboundExtra(ctx context.Context, hubMsg *model.MessageHub, cardsFallbackCount int) model.JSONMap {
+	extra := model.JSONMap{
+		"dm_target":    "conv",
+		"scenario":     "auto_reply",
+		"triggered_by": "ai_dispatch",
+		"agent_id":     extractAgentIDFromCtx(ctx),
+	}
+	if result := HandleResultFromContext(ctx); result != nil {
+		// 降级轮（模型空输出 → emptyReplyFallback）没有模型答案：摘掉继承来的
+		// 意图置信度并写 degraded 标记——应答质量指标据此把降级轮与正常 AI
+		// 回答分开计数（CS-02 口径修复；handler_type/scenario/放行语义不变）。
+		if result.Confidence > 0 && !result.Degraded {
+			extra["confidence"] = result.Confidence
+		}
+		if result.IntentType != "" {
+			extra["intent"] = result.IntentType
+		}
+		if result.HandlerType != "" {
+			extra["handler_type"] = string(result.HandlerType)
+		}
+		if result.Degraded {
+			extra["degraded"] = "model_empty_reply"
+		}
+	}
+	if cardsFallbackCount > 0 {
+		extra["cards_fallback_count"] = cardsFallbackCount
+	}
+	if hubMsg != nil {
+		carrier := tracing.CarrierForHub(ctx, hubMsg)
+		if carrier.TurnID != "" {
+			extra["turn_id"] = carrier.TurnID
+		}
+		if carrier.AnswerAttempt > 0 {
+			extra["answer_attempt"] = carrier.AnswerAttempt
+		}
+	}
+	return extra
+}
+
+// publishBridgeOutboundWake 把一条 bridge outbound canonical 行推给扩展 SSE。
+// 只对 pending/inflight 发唤醒；已 sent/delivered 的行不需要扩展再认领。
+func publishBridgeOutboundWake(ctx context.Context, channel WebhookChannel, accountID string, row *model.MessageHub) {
+	if GlobalSSEPublisher == nil || row == nil || row.ID == 0 {
+		return
+	}
+	if row.Status != "pending" && row.Status != "inflight" {
+		return
+	}
+	logger.Ctx(ctx).Debug().
+		Int("hub_id", int(row.ID)).
+		Str("channel", string(channel)).
+		Str("account_id", accountID).
+		Str("conv_id", row.ConversationID).
+		Msg("[SSE] webhook_outbound calling GlobalSSEPublisher")
+	// 派生带租户的 ctx（认领要 UPDATE message_hub，on 模式下无租户即被守卫拒绝），
+	// 口径同 bridge_outbound.go 的同名调用点。
+	pubCtx := tenant.BackgroundWithTenant(ctx)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Ctx(ctx).Error().Any("error", r).Msg("[SSE] GlobalSSEPublisher panic recovered in webhook_outbound")
+			}
+		}()
+		GlobalSSEPublisher(
+			pubCtx,
+			string(channel), accountID,
+			uint64(row.ID),
+			row.ConversationID,
+			row.MsgType,
+			row.ReceiverID,
+			row.Content,
+			row.MediaURL,
+			row.IsAIReply,
+			row.SentAt,
+		)
+	}()
 }

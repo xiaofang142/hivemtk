@@ -99,6 +99,29 @@ func (AIAgent) TableName() string {
 	return "ai_agents"
 }
 
+// SanitizeForResponse 出参脱敏（2026-11-29 S026-03）：llm_provider_config.api_key
+// 是可计费的凭据，任何读取/回显路径都不得把原文送出网。返回副本并改成
+// api_key_set 布尔，形状与 RAG 产品（RagProduct.SanitizeForResponse）一致。
+// 不修改接收者：同一结构体仍要被运行时/仓储消费。
+func (a *AIAgent) SanitizeForResponse() *AIAgent {
+	if a == nil {
+		return nil
+	}
+	out := *a
+	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
+	out.LLMProviderConfig.APIKey = ""
+	return &out
+}
+
+// SanitizeAIAgentsForResponse 列表出参批量脱敏。
+func SanitizeAIAgentsForResponse(list []*AIAgent) []*AIAgent {
+	out := make([]*AIAgent, len(list))
+	for i, a := range list {
+		out[i] = a.SanitizeForResponse()
+	}
+	return out
+}
+
 // ChannelType 渠道类型枚举
 type ChannelType string
 

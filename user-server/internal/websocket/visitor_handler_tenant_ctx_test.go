@@ -55,7 +55,7 @@ func TestVisitorOnConnect_OfflineMessages_CarriesTenantContext(t *testing.T) {
 	}
 
 	h := NewVisitorWSHandler(database)
-	client := &Client{sessionID: msg.SessionID, visitorID: "v1", channelID: "ch1"}
+	client := &Client{sessionID: msg.SessionID, visitorID: "v1", channelID: "ch1", send: make(chan []byte, 8)}
 
 	// onConnect 内部对失败只记日志、不返回 error —— 用「delivered_at 是否被写上」
 	// 作为判据：查询+更新两步都过了，才会写 delivered_at。

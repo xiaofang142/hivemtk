@@ -29,6 +29,13 @@ func IsRecordNotFound(err error) bool {
 	return errors.Is(err, gorm.ErrRecordNotFound)
 }
 
+// IsLeadScopeDenied reports whether err means the caller has no visible account
+// for the requested lead/customer. Controller maps it to 403 (business refusal),
+// not 500 — an empty authorization set is a permission outcome, not a server fault.
+func IsLeadScopeDenied(err error) bool {
+	return errors.Is(err, repository.ErrLeadScopeDenied)
+}
+
 const (
 	leadMiningQueueSize       = 8192
 	leadMiningWorkers         = 4
@@ -506,6 +513,19 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	}
 	seq, _ := ctx.Value(leadTailSeqKey{}).(uint64)
 	tailKey := leadTailKeyFor(hub)
+	// flushDueTails 的 force/seq 放在 context 里，但队列真正传递的是 *MessageHub，
+	// worker 拿不到那个 context。这里按“该 key 已过最大等待 + 本消息正是候选末条”
+	// 重新判定 forced，否则尾判永远被 DedupHash 拦住、每 5s 空转一次。
+	if !forced && s.tail != nil && tailKey != "" && s.tail.ShouldFlush(tailKey, time.Now(), s.tailMaxWait) {
+		if v, ok := s.tailHubs.Load(tailKey); ok {
+			if cand, ok := v.(leadTailCandidate); ok && cand.hub != nil && cand.hub.MsgID == hub.MsgID {
+				forced = true
+				if cand.seq > 0 {
+					seq = cand.seq
+				}
+			}
+		}
+	}
 	if hub.TenantID == 0 && tenant.IsMultiTenant() {
 		logger.Warnf("[lead-mining] 拒绝无租户归属的消息 msgID=%s", hub.MsgID)
 		return
@@ -647,8 +667,14 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 		return
 	}
 	// LM-09：判定耐久保存后才清除待处理水位；迟到旧任务不会回退新水位。
+	// 尾判分析的是最新一条，历史轮次已被同一次判定覆盖，必须清到该 seq；
+	// 只清 exact seq 会让重复 Enqueue 的旧水位残留，ShouldFlush 每 5s 再次触发。
 	if s.tail != nil && tailKey != "" {
-		s.tail.NoteJudged(tailKey, seq, time.Now())
+		if forced {
+			s.tail.NoteJudgedThrough(tailKey, seq, time.Now())
+		} else {
+			s.tail.NoteJudged(tailKey, seq, time.Now())
+		}
 	}
 	// D8：判定成功后把结论写成会话历史摘要（compaction），供多轮/长会话复用。
 	saveCompactSummary(ctx, hub, jctx.ChannelAccountID, jd)

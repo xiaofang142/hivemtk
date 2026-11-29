@@ -40,18 +40,25 @@ func TestGetEnvDir_Consistency(t *testing.T) {
 
 func TestIsDevelopmentEnv(t *testing.T) {
 	cases := []struct {
-		name   string
-		appEnv string
-		mode   string
-		gin    string
-		want   bool
+		name       string
+		appEnv     string
+		hivemtkEnv string
+		mode       string
+		gin        string
+		want       bool
 	}{
 		{name: "APP_ENV development", appEnv: "development", want: true},
 		{name: "APP_ENV dev 大小写", appEnv: "DEV", want: true},
 		{name: "APP_ENV local", appEnv: " local ", want: true},
-		{name: "MODE 兜底", mode: "test", want: true},
+		{name: "HIVEMTK_ENV test", hivemtkEnv: "test", want: true},
+		{name: "APP_ENV 优先于 HIVEMTK_ENV", appEnv: "production", hivemtkEnv: "development", want: false},
 		{name: "APP_ENV 优先于 MODE", appEnv: "production", mode: "dev", want: false},
+		// F-S001-08：MODE 是通用变量，不得再把生产姿态降级为开发。
+		{name: "MODE=test 不再生效", mode: "test", gin: "release", want: false},
+		{name: "MODE=dev 不再生效", mode: "dev", gin: "release", want: false},
 		{name: "APP_ENV production", appEnv: "production", want: false},
+		{name: "HIVEMTK_ENV production", hivemtkEnv: "production", want: false},
+		// GIN_MODE=debug 是历史兼容回落（本用例钉住它仍生效；生产应显式声明 APP_ENV）。
 		{name: "未声明环境但 GIN_MODE debug", gin: "debug", want: true},
 		{name: "未声明环境且 GIN_MODE release", gin: "release", want: false},
 		{name: "全部未声明", want: false},
@@ -59,6 +66,7 @@ func TestIsDevelopmentEnv(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("APP_ENV", tc.appEnv)
+			t.Setenv("HIVEMTK_ENV", tc.hivemtkEnv)
 			t.Setenv("MODE", tc.mode)
 			t.Setenv("GIN_MODE", tc.gin)
 			if got := IsDevelopmentEnv(); got != tc.want {

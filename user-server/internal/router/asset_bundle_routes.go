@@ -45,8 +45,11 @@ func setupAssetBundleRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	storeSvc := service.NewAssetStoreService()
 	storeCtrl := controller.NewAssetStoreController(storeSvc)
 	storeCtrl.RegisterMerchantRoutes(auth.Group("/v1/asset-store"))
-	// 审核后台仅平台管理员可用（此前误挂普通 auth 组，任何登录用户可过审/驳回/下架）
-	storeCtrl.RegisterAdminRoutes(auth.Group("/v1/asset-admin", middleware.AdminAuthMiddleware()))
+	// 审核后台是**平台级**后台（跨租户过审/驳回/下架/举报/月账），必须平台运营方守卫。
+	// 此前挂的是 AdminAuthMiddleware —— SaaS 模式下 role=="admin" 同时表示租户管理员，
+	// 任意租户 admin 都能打开审核队列（S034-04）。off 模式 PlatformOperatorMiddleware
+	// 恒放行，单机行为不变。
+	storeCtrl.RegisterAdminRoutes(auth.Group("/v1/asset-admin", middleware.PlatformOperatorMiddleware()))
 }
 
 func setupAssetMarketRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {

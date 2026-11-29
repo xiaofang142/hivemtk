@@ -200,12 +200,14 @@ func (s *OperationLogService) GetStatistics(ctx context.Context) (*OperationLogS
 	}, nil
 }
 
-// ExportAll 导出操作日志（返回视图列表，controller 负责渲染 CSV）
-func (s *OperationLogService) ExportAll(ctx context.Context, pageSize int) ([]*OperationLogView, error) {
+// ExportAll 导出操作日志（返回视图列表，controller 负责渲染 CSV）。
+// filters 与列表接口同口径（user_id/action/module/start_time/end_time），
+// 导出必须尊重调用方的筛选条件，不能永远全量。
+func (s *OperationLogService) ExportAll(ctx context.Context, pageSize int, filters map[string]any) ([]*OperationLogView, error) {
 	if pageSize <= 0 || pageSize > 50000 {
 		pageSize = 10000
 	}
-	logs, _, err := s.logRepo.GetAll(ctx, 1, pageSize, nil)
+	logs, _, err := s.logRepo.GetAll(ctx, 1, pageSize, filters)
 	if err != nil {
 		return nil, err
 	}

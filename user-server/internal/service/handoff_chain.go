@@ -204,17 +204,25 @@ func (s *HandoffChainService) applyRule(ctx context.Context, rule HandoffRule, s
 		ReasonDetail: rule.Description,
 		IntentType:   rule.TargetRole,
 	}
+
+	// 顺序：先落副作用（升级），再写决策记录。
+	//
+	// 反过来写（旧实现）时决策行是最先提交的"已应用"标记：EscalateSession 一旦失败
+	// （瞬时 DB 错、终态竞争、租户守卫），下一轮 cron 命中 ErrHandoffDecisionExists
+	// 就当成"已应用"永久跳过——审计表说升级了，会话其实没升级（F-S017-04）。
+	// EscalateSession 现在是带终态谓词的幂等 CAS，重试只会把 waiting 再写一次；
+	// 而决策记录写失败时重跑仍会重新升级，不会留下"有标记、无效果"的状态。
+	if rule.Action == "escalate" {
+		if err := s.repo.EscalateSession(ctx, sessionID); err != nil {
+			return fmt.Errorf("升级会话 %s: %w", sessionID, err)
+		}
+	}
+
 	if err := s.repo.CreateHandoffDecisionRecord(ctx, &record); err != nil {
 		if errors.Is(err, repository.ErrHandoffDecisionExists) {
 			return errHandoffRuleAlreadyApplied
 		}
 		return fmt.Errorf("写转派决策记录: %w", err)
-	}
-
-	if rule.Action == "escalate" {
-		if err := s.repo.EscalateSession(ctx, sessionID); err != nil {
-			return fmt.Errorf("升级会话 %s: %w", sessionID, err)
-		}
 	}
 	return nil
 }

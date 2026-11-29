@@ -31,6 +31,7 @@ import (
 	"fmt"
 
 	"hivemtk-user/internal/content/model"
+	"hivemtk-user/internal/pkg/crypto"
 )
 
 // MarketingFlowEmailConfig 营销流程邮件动作的传输配置（由动作节点 config 解析而来）。
@@ -103,7 +104,17 @@ func buildMarketingFlowEmailConfig(config map[string]any) (MarketingFlowEmailCon
 
 	cfg.Host, _ = config["smtp_host"].(string)
 	cfg.User, _ = config["smtp_user"].(string)
-	cfg.Pass, _ = config["smtp_pass"].(string)
+	// F-S049-02：密码落库/快照里是 smtp_pass_enc 密文，发送时点才解密；
+	// 仅存量明文行在下次更新前仍读 smtp_pass（发送侧兼容，不改变对外契约）。
+	if encrypted, _ := config[smtpPassEncConfigKey].(string); encrypted != "" {
+		pass, err := crypto.Decrypt(encrypted)
+		if err != nil {
+			return cfg, errors.New("SMTP 密码解密失败（凭据不可用），已拒绝发送")
+		}
+		cfg.Pass = pass
+	} else {
+		cfg.Pass, _ = config[smtpPassConfigKey].(string)
+	}
 
 	if cfg.Host == "" {
 		return cfg, errors.New("SMTP 主机未配置，请在动作配置或环境变量中设置 smtp_host")

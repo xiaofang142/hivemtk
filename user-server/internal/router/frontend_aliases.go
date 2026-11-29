@@ -355,10 +355,13 @@ func setupFrontendAliases(auth, systemAdmin *gin.RouterGroup, engine *gin.Engine
 	doReg("GET", "/live-codes", liveCodeCtrl.GetList)
 
 	ragProductCtrl := controller.NewRagProductController()
-	doReg("GET", "/rag-product-configs", ragProductCtrl.List)
-	doReg("GET", "/rag-product-configs/list", ragProductCtrl.List)
-	doReg("GET", "/rag-product-configs/stats", ragProductCtrl.Stats)
-	doReg("GET", "/rag-product-configs/:id", ragProductCtrl.Get)
+	// S011-01：/api/rag-product-configs 回的是租户 LLM/Embedding/Rerank 凭据面，
+	// 与权威 knowledge 控制器同级配置面，必须 admin 档；此前用 doReg（登录即可读）
+	// 且未脱敏，等于换个 URL 就掉两级守卫。
+	doRegAdmin("GET", "/rag-product-configs", ragProductCtrl.List)
+	doRegAdmin("GET", "/rag-product-configs/list", ragProductCtrl.List)
+	doRegAdmin("GET", "/rag-product-configs/stats", ragProductCtrl.Stats)
+	doRegAdmin("GET", "/rag-product-configs/:id", ragProductCtrl.Get)
 
 	aiContentCtrl := contentctrl.NewAIContentController(
 		contentService.NewAIContentService(contentService.AIContentDeps{
@@ -569,7 +572,9 @@ func setupFrontendAliases(auth, systemAdmin *gin.RouterGroup, engine *gin.Engine
 	doReg("GET", "/email/bounces/breakdown", emailGapCtrl.BounceBreakdown)
 	doReg("GET", "/email/domain-reputation", emailGapCtrl.DomainReputation)
 	doRegAdmin("POST", "/email/domains/:id/suspend", emailGapCtrl.SuspendDomain)
-	doReg("POST", "/email/test-send", emailGapCtrl.TestSend)
+	// 测试发信会以租户 SMTP 域发出任意 HTML：必须管理员，且 controller 侧还有
+	// 收件人上限/退订检查/按操作者限流（见 EmailGapController.TestSend）。
+	doRegAdmin("POST", "/email/test-send", emailGapCtrl.TestSend)
 	doReg("GET", "/user-segments/rfm", emailGapCtrl.RFMMatrix)
 	doReg("GET", "/user-segments/rfm/stats", emailGapCtrl.RFMMatrixStats)
 	doRegAdmin("POST", "/message-hub/dlq/batch-retry", csPlusCtrl.DLQBatchRetry)
@@ -577,8 +582,11 @@ func setupFrontendAliases(auth, systemAdmin *gin.RouterGroup, engine *gin.Engine
 	doRegAdmin("POST", "/message-hub/dlq/:id/retry", csPlusCtrl.DLQRetryOne)
 	doRegAdmin("DELETE", "/message-hub/dlq/:id", csPlusCtrl.DLQDrop)
 	doReg("GET", "/knowledge/playground/presets", emailGapCtrl.PlaygroundPresets)
-	doReg("PATCH", "/knowledge/documents/:id/public-visibility", controller.NewHelpCenterController().SetVisibility)
-	doReg("PATCH", "/knowledge/documents/:id/help-center-status", controller.NewHelpCenterController().SetStatus)
+	// 文档发布/隐藏与状态变更改变匿名帮助中心可见面，属内容发布权限：
+	// 这两个别名是 5 段路径，3/4 段的 /api/knowledge/documents* 能力行匹配不到，
+	// 此前 doReg 让任意登录账号都能把内部文档公开（S034-05）。
+	doRegAdmin("PATCH", "/knowledge/documents/:id/public-visibility", controller.NewHelpCenterController().SetVisibility)
+	doRegAdmin("PATCH", "/knowledge/documents/:id/help-center-status", controller.NewHelpCenterController().SetStatus)
 	doReg("GET", "/knowledge/help-center/top", controller.NewHelpCenterController().TopArticles)
 	doReg("POST", "/knowledge/help-center/retrieval-test", controller.NewHelpCenterController().RetrievalTest)
 	doRegAdmin("POST", "/clues/import/apply-suggestions", emailGapCtrl.ClueApplySuggestions)

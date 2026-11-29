@@ -1,15 +1,29 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
+	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/geo/dto"
 	"hivemtk-user/internal/geo/service"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
 
 	"github.com/gin-gonic/gin"
 )
+
+// respondVerifyQuota 付费预算类错误回 429（用户可自解：等窗口/找管理员调参），
+// 不能落 500「验证失败」——那是服务故障口径。返回 true 表示已写响应。
+func respondVerifyQuota(ctx *gin.Context, err error) bool {
+	var be *bizerr.BizError
+	if errors.As(err, &be) && be.Code == bizerr.CodeGeoProbeQuotaExceeded {
+		response.ErrorWithCode(ctx, utils.ErrorCodeUpstreamFailure, http.StatusTooManyRequests, be.Message)
+		return true
+	}
+	return false
+}
 
 // VerificationController GEO AI 搜索验证控制器。
 type VerificationController struct {
@@ -38,6 +52,9 @@ func (c *VerificationController) VerifyArticle(ctx *gin.Context) {
 	}
 	result, err := c.svc.VerifyArticle(ctx.Request.Context(), req)
 	if err != nil {
+		if respondVerifyQuota(ctx, err) {
+			return
+		}
 		// 服务层错误带具体原因（如 provider 连接失败），直接透出比「服务器内部错误」可执行
 		msg := err.Error()
 		if !strings.Contains(msg, "AI 搜索验证失败") {
@@ -63,6 +80,9 @@ func (c *VerificationController) MonitorNegative(ctx *gin.Context) {
 	}
 	result, err := c.svc.MonitorNegative(ctx.Request.Context(), req.BrandName)
 	if err != nil {
+		if respondVerifyQuota(ctx, err) {
+			return
+		}
 		response.Error(ctx, http.StatusInternalServerError, "负面监控失败")
 		return
 	}

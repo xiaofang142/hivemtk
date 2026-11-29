@@ -29,8 +29,28 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/capregistry"
-	"hivemtk-user/internal/repository"
 )
+
+// maxConnectorRespBodyBytes 连接器响应体封顶（与 platform 客户端 MA-06 同口径）。
+// 三方对象比平台更不可信：Timeout 限时不限长，无上限的 io.ReadAll 等于把进程
+// 内存交给对端。读 cap+1 字节，超出即报错——不静默截断。
+//
+// var 而非 const：测试需要临时收紧上限验证超限分支，不必真的吐 32MB。
+var maxConnectorRespBodyBytes int64 = 32 << 20
+
+// newConnectorHTTPClient 连接器出站客户端。
+//
+// 不跟随重定向（F-S007-04）：跳转目标永远不会过 SSRF 基址校验，而鉴权头
+// 会随同源跳转带过去。跟随即把「只允许配置的基址」变成「由对端指定目标」。
+// 3xx 响应原样返回给调用方，由状态码错误面透出。
+func newConnectorHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
 
 // ---------- 方言插件接口 ----------
 
@@ -140,7 +160,7 @@ type Executor struct {
 
 func NewExecutor() *Executor {
 	return &Executor{
-		http:             &http.Client{Timeout: 10 * time.Second},
+		http:             newConnectorHTTPClient(),
 		baseURLValidator: tooluse.ValidateOpenAPIBaseURL,
 	}
 }
@@ -149,7 +169,7 @@ func NewExecutor() *Executor {
 // 生产路径用 NewExecutor 的严格口径）。
 func NewExecutorWithValidator(validator func(string) error) *Executor {
 	return &Executor{
-		http:             &http.Client{Timeout: 10 * time.Second},
+		http:             newConnectorHTTPClient(),
 		baseURLValidator: validator,
 	}
 }
@@ -163,7 +183,7 @@ func NewExecutorWithValidator(validator func(string) error) *Executor {
 // 基址选择权在模型手里，必须走 NewExecutor 严格口径（缺口=把内网打通给模型）。
 func NewExecutorUnrestricted() *Executor {
 	return &Executor{
-		http: &http.Client{Timeout: 10 * time.Second},
+		http: newConnectorHTTPClient(),
 	}
 }
 
@@ -182,6 +202,11 @@ func (e *Executor) Call(ctx context.Context, cfg ConnectorConfig, ep EndpointCon
 		if err := e.baseURLValidator(cfg.BaseURL); err != nil {
 			return nil, err
 		}
+	}
+	// 端点 Path 在拼接前校验（F-S007-05）：`@`/scheme/`//`/`..` 都能把
+	// base+path 的 authority 换掉，而基址校验器只看 BaseURL。
+	if err := validateEndpointPath(ep.Path); err != nil {
+		return nil, err
 	}
 	d := Get(cfg.Provider)
 	if d == nil {
@@ -219,18 +244,18 @@ func (e *Executor) Call(ctx context.Context, cfg ConnectorConfig, ep EndpointCon
 	if err != nil {
 		return nil, err
 	}
-	client := e.http
-	if boundWrite {
-		copy := *e.http
-		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		client = &copy
+	// 最终请求目标必须与配置基址同源：方言插件可能自行改写 URL（或 preset Path
+	// 里藏了 authority），基址校验器看不到改写后的目标。绑定写路径已在
+	// capability_execution.go 做同款检查，这里覆盖通用读/写路径。
+	if err := validateRequestTarget(cfg.BaseURL, req); err != nil {
+		return nil, err
 	}
-	resp, err := client.Do(req.WithContext(ctx))
+	resp, err := e.http.Do(req.WithContext(ctx))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
+	body, err := readConnectorBody(resp.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -265,20 +290,13 @@ func authorizePersistentConnectorWrite(ctx context.Context, ref *CapabilityCellR
 	if !validCapabilityCellRef(ref) || ref.Carrier != capregistry.ModeAPIAdapter {
 		return fmt.Errorf("%w: capability cell metadata missing", ErrCapabilityCellDenied)
 	}
-	shopArgument := ref.ShopArgument
-	if shopArgument == "" {
-		shopArgument = "shop_id"
-	}
-	shop, _ := args[shopArgument].(string)
-	orderID, _ := args["order_id"].(string)
-	if strings.TrimSpace(shop) == "" || strings.TrimSpace(orderID) == "" {
-		return fmt.Errorf("%w: execution resource binding missing", ErrCapabilityCellDenied)
-	}
-	source := capregistry.CapabilitySource{Kind: capregistry.SubmissionSourceAfterSale, Product: ref.Product, ResourceID: orderID}
-	resolver := capregistry.PersistentCapabilityResolver{Reader: repository.DefaultCapabilityEvidenceRepository()}
-	if err := resolver.Authorize(ctx, source, ref.Action, ref.Carrier, shop, ref.Region, time.Now().UTC()); err != nil {
-		return fmt.Errorf("%w: %w", ErrCapabilityCellDenied, err)
-	}
+	// 生产路径没有任何构造器绑定 CapabilityRequestBuilder（NewExecutorWithCapabilityBinding
+	// 仅测试/未来适配面使用），所以未绑定执行目标的写端点必然无法执行。
+	// 在能力 DB 查询之前直接拒绝：那条查询的结果无论是什么都会落到同一个 deny，
+	// 留着只会让调用方以为「授权后就能写」。桥接层对这类端点已在注册期 skip
+	// （bridge.go C1-3），不会把不可执行的写工具摆进工具目录。
+	_ = ctx
+	_ = args
 	return fmt.Errorf("%w: execution_target_unbound", ErrCapabilityCellDenied)
 }
 
@@ -293,6 +311,38 @@ func truncateForError(b []byte) string {
 		return s[:500] + "...(truncated)"
 	}
 	return s
+}
+
+// readConnectorBody 读三方响应体并封顶，超限报错（不静默截断）。
+func readConnectorBody(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxConnectorRespBodyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxConnectorRespBodyBytes {
+		return nil, fmt.Errorf("连接器响应体超 %dMB 上限，已停止读取", maxConnectorRespBodyBytes>>20)
+	}
+	return b, nil
+}
+
+// validateRequestTarget 校验方言构造出的最终请求与配置基址同源。
+// 这是 SSRF 白名单的最后一格：基址校验器只校验 BaseURL，方言/preset 仍可能把
+// 实际目标改到别处（Path 里的 authority、`Host` 头覆盖等）。
+func validateRequestTarget(baseURL string, req *http.Request) error {
+	if req == nil || req.URL == nil {
+		return errors.New("连接器请求为空")
+	}
+	if req.URL.User != nil || req.URL.Fragment != "" || (req.Host != "" && req.Host != req.URL.Host) {
+		return fmt.Errorf("连接器请求目标含不允许的 authority: %s", req.URL.Redacted())
+	}
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return fmt.Errorf("连接器 base_url 无法解析: %q", baseURL)
+	}
+	if req.URL.Scheme != base.Scheme || req.URL.Host != base.Host {
+		return fmt.Errorf("连接器请求目标 %q 与 base_url %q 不同源（拒绝 authority 替换）", req.URL.Redacted(), base.Redacted())
+	}
+	return nil
 }
 
 // ---------- 统一信封 ----------
@@ -407,4 +457,28 @@ func epParamName(ep EndpointConfig, arg string) string {
 // init 注册内置方言（generic 为零代码接入面；签名类方言随 preset 注册）。
 func init() {
 	Register(GenericDialect{})
+}
+
+// validateEndpointPath 拒绝能把 base+path 的 authority 换掉的端点路径。
+// 基址校验器只看 BaseURL；path 以 // 开头会变成 scheme-relative URL，含 scheme
+// 会覆盖整个目标，反斜杠会被部分代理归一成斜杠。要求以单个 / 开头的站内路径。
+func validateEndpointPath(path string) error {
+	raw := strings.TrimSpace(path)
+	if raw == "" {
+		return errors.New("connector endpoint path 不能为空")
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return fmt.Errorf("connector endpoint path 必须以单个 / 开头: %q", path)
+	}
+	if strings.Contains(raw, "\\") || strings.Contains(raw, "://") || strings.Contains(raw, "..") {
+		return fmt.Errorf("connector endpoint path 含越权字符: %q", path)
+	}
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return fmt.Errorf("connector endpoint path 含控制字符: %q", path)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Scheme != "" {
+		return fmt.Errorf("connector endpoint path 非法: %q", path)
+	}
+	return nil
 }

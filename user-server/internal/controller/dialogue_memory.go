@@ -17,11 +17,29 @@ import (
 // DialogueMemoryController 对话记忆控制器
 type DialogueMemoryController struct {
 	svc *service.DialogueMemoryService
+	// sessionSvc 只用于按 session_id 复核可见性：记忆是会话的派生物，
+	// 会话行的行级隔离口径（SessionScope）必须同样套在记忆读写上（S028-04）。
+	sessionSvc *service.CustomerSessionService
 }
 
 // NewDialogueMemoryController 创建对话记忆控制器
 func NewDialogueMemoryController(svc *service.DialogueMemoryService) *DialogueMemoryController {
-	return &DialogueMemoryController{svc: svc}
+	return &DialogueMemoryController{
+		svc:        svc,
+		sessionSvc: service.NewCustomerSessionService(),
+	}
+}
+
+// ensureSessionScoped 校验 session_id 指向的会话对当前请求者可见。
+//
+// 口径与相邻的 /api/customer-sessions/:id/* 完全一致（service.SessionScope：
+// 非超管只看 agent_id=自己或未分配池）。可见返回 true；否则已写好 403/404 响应。
+func (c *DialogueMemoryController) ensureSessionScoped(ctx *gin.Context, sessionID string) bool {
+	if _, err := c.sessionSvc.GetSessionByIDStringScoped(ctx.Request.Context(), sessionID, sessionScopeFromCtx(ctx)); err != nil {
+		writeSessionScopedError(ctx, err, "会话不存在")
+		return false
+	}
+	return true
 }
 
 // AppendMessageRequest 追加消息
@@ -40,6 +58,13 @@ func (c *DialogueMemoryController) AppendMessage(ctx *gin.Context) {
 	var req AppendMessageRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id、role、content 均为必填，customer_id 可选")
+		return
+	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
+		return
+	}
+	// customer_id 会写进记忆行并按客户聚合查询：指到别人名下同样要把数据写歪。
+	if strings.TrimSpace(req.CustomerID) != "" && !requireCustomerRowScope(ctx, req.CustomerID) {
 		return
 	}
 	err := c.svc.AppendMessage(ctx.Request.Context(), req.SessionID, req.CustomerID, dto.Message{
@@ -64,6 +89,9 @@ func (c *DialogueMemoryController) ShortTerm(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "session_id 必填")
 		return
 	}
+	if !c.ensureSessionScoped(ctx, sessionID) {
+		return
+	}
 	msgs, err := c.svc.GetShortTermMemory(ctx.Request.Context(), sessionID)
 	if err != nil {
 		replyMemoryError(ctx, err, "查询短期记忆失败")
@@ -80,6 +108,9 @@ func (c *DialogueMemoryController) LongTerm(ctx *gin.Context) {
 	sessionID := strings.TrimSpace(ctx.Query("session_id"))
 	if sessionID == "" {
 		response.Error(ctx, http.StatusBadRequest, "session_id 必填")
+		return
+	}
+	if !c.ensureSessionScoped(ctx, sessionID) {
 		return
 	}
 	mem, err := c.svc.GetLongTermMemory(ctx.Request.Context(), sessionID)
@@ -104,6 +135,9 @@ func (c *DialogueMemoryController) UpdateKeyFacts(ctx *gin.Context) {
 	var req UpdateKeyFactsRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id 与 facts（字符串字典）均为必填")
+		return
+	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
 		return
 	}
 	err := c.svc.UpdateKeyFacts(ctx.Request.Context(), req.SessionID, req.Facts)
@@ -131,6 +165,9 @@ func (c *DialogueMemoryController) RecordObjection(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id、objection_type、content 均为必填")
 		return
 	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
+		return
+	}
 	err := c.svc.RecordObjection(ctx.Request.Context(), req.SessionID, req.ObjectionType, req.Content)
 	if err != nil {
 		replyMemoryError(ctx, err, "记录异议失败")
@@ -153,6 +190,9 @@ func (c *DialogueMemoryController) UpdatePurchaseIntent(ctx *gin.Context) {
 	var req UpdatePurchaseIntentRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id 与 level 均为必填")
+		return
+	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
 		return
 	}
 	err := c.svc.UpdatePurchaseIntent(ctx.Request.Context(), req.SessionID, req.Level)
@@ -179,6 +219,9 @@ func (c *DialogueMemoryController) RecordIntent(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id 与 intent_type 均为必填")
 		return
 	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
+		return
+	}
 	err := c.svc.RecordIntent(ctx.Request.Context(), req.SessionID, req.IntentType)
 	if err != nil {
 		replyMemoryError(ctx, err, "记录意图失败")
@@ -203,6 +246,9 @@ func (c *DialogueMemoryController) RecordSOP(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：session_id 与 sop_name 均为必填")
 		return
 	}
+	if !c.ensureSessionScoped(ctx, req.SessionID) {
+		return
+	}
 	err := c.svc.RecordSOP(ctx.Request.Context(), req.SessionID, req.SOPName)
 	if err != nil {
 		replyMemoryError(ctx, err, "记录 SOP 失败")
@@ -218,6 +264,17 @@ func (c *DialogueMemoryController) RecordSOP(ctx *gin.Context) {
 func (c *DialogueMemoryController) BuildContext(ctx *gin.Context) {
 	sessionID := ctx.Query("session_id")
 	customerID := ctx.Query("customer_id")
+	// session_id 有值时会话行是权威（记忆按会话键存放）；只有 customer_id 时
+	// 按客户行级隔离判定。两者都空时行为不变（取不到任何记忆）。
+	if sessionID != "" {
+		if !c.ensureSessionScoped(ctx, sessionID) {
+			return
+		}
+	} else if customerID != "" {
+		if !requireCustomerRowScope(ctx, customerID) {
+			return
+		}
+	}
 	s, err := c.svc.BuildContext(ctx.Request.Context(), sessionID, customerID)
 	if err != nil {
 		replyMemoryError(ctx, err, "构建记忆上下文失败")
@@ -232,6 +289,10 @@ func (c *DialogueMemoryController) BuildContext(ctx *gin.Context) {
 // Stats 客户会话列表
 func (c *DialogueMemoryController) Stats(ctx *gin.Context) {
 	customerID := strings.TrimSpace(ctx.Query("customer_id"))
+	// 记忆按客户聚合，customer_id 必须落在调用者可见的行范围内（超管除外）。
+	if customerID != "" && !requireCustomerRowScope(ctx, customerID) {
+		return
+	}
 	pageSize := memoryPageSize(ctx)
 	mems, total, err := c.svc.ListByCustomerID(ctx.Request.Context(), customerID, pageSize)
 	if err != nil {

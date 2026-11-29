@@ -10,6 +10,7 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -325,5 +326,80 @@ func TestMarketEntryServiceOrderTenantScope(t *testing.T) {
 	}
 	if owned, _ := f.svc.ListOwnedEntriesWithMeta(ctxA, 404); len(owned) != 0 {
 		t.Fatalf("A 租户同 ID 买家不应看到 B 的获得: %v", owned)
+	}
+}
+
+// TestMarketEntryServiceCreateOrderConcurrentIdempotent F-S018-01（服务侧）：
+// 双击/客户端重试并发下单只落**一张**活跃单，且每个调用都拿到同一张单。
+//
+// 用免费条目（0 元直通 paid）是因为它的后果最直观：旧实现下两个 goroutine 都
+// 数到 0、各插一行 paid，「我的已获得」里同一条目出现两次；付费条目则是审核台
+// 能把同一份钱确认两次。这条用例在旧 count-then-insert 代码上会红（2 行 paid）。
+func TestMarketEntryServiceCreateOrderConcurrentIdempotent(t *testing.T) {
+	f := newMarketEntryFixture(t)
+	ctx := context.Background()
+
+	in := f.validInput()
+	in.ID = f.id("tpl-race")
+	in.PriceCents = 0
+	if _, err := f.svc.Submit(ctx, 101, in); err != nil {
+		t.Fatalf("提审失败: %v", err)
+	}
+	if _, err := f.svc.Review(ctx, 1, in.ID, true, ""); err != nil {
+		t.Fatalf("审核失败: %v", err)
+	}
+
+	const workers = 8
+	results := make([]*MarketOrderCreated, workers)
+	errs := make([]error, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], errs[i] = f.svc.CreateOrder(ctx, 303, in.ID, MarketEntryOrderInput{})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	fresh := 0
+	var winner *model.MarketEntryOrder
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("第 %d 个并发下单报错（应幂等回显而不是报错）: %v", i, errs[i])
+		}
+		if results[i] == nil || results[i].Order == nil {
+			t.Fatalf("第 %d 个并发下单没拿到订单（幂等回显不能只回一个 duplicate 标记）: %+v", i, results[i])
+		}
+		if !results[i].Duplicate {
+			fresh++
+			winner = results[i].Order
+		}
+	}
+	if fresh != 1 {
+		t.Fatalf("并发下单应恰好 1 个非 duplicate，实得 %d（>1 说明活跃单被插了多行）", fresh)
+	}
+	// 每个调用拿到的都是同一张单：重复点击的客户端看到的 order_no 必须一致。
+	for i := 0; i < workers; i++ {
+		if results[i].Order.OrderNo != winner.OrderNo {
+			t.Fatalf("第 %d 个调用拿到 order_no=%s，与赢家 %s 不同（幂等键没收敛）",
+				i, results[i].Order.OrderNo, winner.OrderNo)
+		}
+		if !results[i].FreeDirect || results[i].Order.Status != model.MarketOrderPaid {
+			t.Fatalf("0 元单每个回显都应是 paid 直通: %+v", results[i])
+		}
+	}
+	orders, err := f.svc.ListMyOrders(ctx, 303)
+	if err != nil {
+		t.Fatalf("读订单列表失败: %v", err)
+	}
+	if len(orders) != 1 {
+		t.Fatalf("并发下单后库里应只有 1 张单，实得 %d 张", len(orders))
+	}
+	if owned, err := f.svc.ListOwnedEntriesWithMeta(ctx, 303); err != nil || len(owned) != 1 {
+		t.Fatalf("「我的已获得」应恰好 1 条（重复=同一份权益发两次）: len=%d err=%v", len(owned), err)
 	}
 }

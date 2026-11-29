@@ -17,6 +17,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"sync"
 	"time"
@@ -64,13 +65,22 @@ func TryAdvisoryLock(ctx context.Context, gdb *gorm.DB, key int64) (bool, error)
 
 // ReleaseAdvisoryLock 释放会话级 advisory lock（必须在**加锁的同一会话**上调用）。
 // 与 TryAdvisoryLock 同一约束：不要传池句柄。
+//
+// 审计 F-S002-04：pg_advisory_unlock 在"别的会话持有该锁"时返回 false 且**不报错**；
+// 旧实现把这个返回值丢掉，调用方拿到 nil 却已留下泄漏的锁。现在与句柄形态同判据。
 func ReleaseAdvisoryLock(ctx context.Context, gdb *gorm.DB, key int64) error {
 	if gdb == nil {
 		return fmt.Errorf("db is nil")
 	}
 	var unlocked bool
-	return gdb.WithContext(ctx).Table(advisoryLockFrom).
-		Select("pg_advisory_unlock(?)", key).Scan(&unlocked).Error
+	if err := gdb.WithContext(ctx).Table(advisoryLockFrom).
+		Select("pg_advisory_unlock(?)", key).Scan(&unlocked).Error; err != nil {
+		return err
+	}
+	if !unlocked {
+		return fmt.Errorf("advisory unlock(%d) 返回 false：本会话未持有该锁（加解锁不在同一会话）", key)
+	}
+	return nil
 }
 
 // AdvisoryLockHandle 一条**独占连接**上的会话级 advisory lock 句柄。
@@ -127,13 +137,21 @@ func (h *AdvisoryLockHandle) Release(ctx context.Context) error {
 			return
 		}
 		var unlocked bool
+		unlockFailed := false
 		if err := conn.QueryRowContext(ctx, "SELECT pg_advisory_unlock($1)", h.key).Scan(&unlocked); err != nil {
 			h.err = fmt.Errorf("advisory unlock(%d) 失败: %w", h.key, err)
+			unlockFailed = true
 		} else if !unlocked {
 			h.err = fmt.Errorf("advisory unlock(%d) 返回 false：本会话未持有该锁（加解锁不在同一会话）", h.key)
+			unlockFailed = true
 		}
-		// 归还连接放在最后：万一 QueryRowContext 让连接变坏，Close 会丢弃它；
-		// 丢掉坏连接不影响锁 —— 连接断开本身就会让 PG 释放会话锁。
+		if unlockFailed {
+			// 审计 F-S002-02：sql.Conn.Close 只是**归还**连接（健康连接会进空闲池），
+			// 不是丢弃。解锁失败时这条物理会话可能仍持有会话级锁；还给池等于让
+			// 后续所有实例读到 held=false 并静默跳过该任务，直到连接被回收。
+			// 标记 driver.ErrBadConn 迫使 database/sql 物理关闭会话，PG 随之释放锁。
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
 		if cerr := conn.Close(); cerr != nil && h.err == nil {
 			h.err = fmt.Errorf("advisory lock(%d) 归还连接失败: %w", h.key, cerr)
 		}
@@ -206,9 +224,16 @@ func TryAdvisoryLockConn(ctx context.Context, conn *gorm.DB, key int64) (bool, e
 // try 变体返回 boolean，能走下面这条恒一行派生表的形态（陷阱见 advisoryLockFrom 注释）。
 //
 // 返回 acquired=false 表示锁被别人持有（不是错误），调用方决定重试还是放弃。
+//
+// 审计 F-S002-03：pg_try_advisory_xact_lock 只在**当前事务**内有效。传池句柄时
+// 每条 SELECT 各自是一个立即提交的隐式事务，"拿到锁"这件事在函数返回前就已经
+// 释放了 —— 调用方却以为互斥成立。故这里显式要求 *sql.Tx，池句柄/独占连接直接报错。
 func TryAdvisoryXactLock(ctx context.Context, gdb *gorm.DB, key int64) (bool, error) {
 	if gdb == nil {
 		return false, fmt.Errorf("db is nil")
+	}
+	if err := requireXactLockHandle(gdb); err != nil {
+		return false, err
 	}
 	var held bool
 	if err := gdb.WithContext(ctx).Table(advisoryLockFrom).
@@ -216,6 +241,23 @@ func TryAdvisoryXactLock(ctx context.Context, gdb *gorm.DB, key int64) (bool, er
 		return false, err
 	}
 	return held, nil
+}
+
+// requireXactLockHandle 确认句柄绑定在一条**打开的事务**上。
+//
+// GORM 的 db.Transaction(func(tx *gorm.DB)) 会把 Statement.ConnPool 换成 *sql.Tx；
+// 池句柄是 *sql.DB，db.Connection 回调里是 *sql.Conn —— 后两者都不满足事务级
+// 锁的生命周期前提。
+func requireXactLockHandle(gdb *gorm.DB) error {
+	if gdb.Statement == nil {
+		return fmt.Errorf("事务级 advisory lock 需要有效的事务句柄（Statement 为空）")
+	}
+	if tx, ok := gdb.Statement.ConnPool.(*sql.Tx); !ok || tx == nil {
+		return fmt.Errorf("事务级 advisory lock 必须在 *sql.Tx 事务内获取（当前句柄 %T）："+
+			"池句柄/独占连接上的 pg_try_advisory_xact_lock 会在单条语句结束即释放，返回 true 也不持有任何锁",
+			gdb.Statement.ConnPool)
+	}
+	return nil
 }
 
 // AcquireAdvisoryXactLock 轮询直到拿到事务级锁，或 ctx 结束 / 超时。

@@ -12,6 +12,9 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -143,5 +146,81 @@ func TestMarketEntryRepositoryOrderTenantIsolation(t *testing.T) {
 	}
 	if paid, err := repo.ListPaidEntriesByBuyer(ctxA, 9201); err != nil || len(paid) != 0 {
 		t.Fatalf("待支付单不应算已获得: %v err=%v", paid, err)
+	}
+}
+
+// TestMarketEntryRepositoryCreateOrderIfAbsentConcurrent F-S018-01：
+// 「同一买家同一条目只有一张活跃单」必须是**库层**约束，而不是 service 的
+// count-then-insert。后者在并发双提交下两条语句都读到 0 → 各插一行：付费条目
+// 会被审核台确认收款两次，0 元条目在「我的已获得」里出现两次。
+func TestMarketEntryRepositoryCreateOrderIfAbsentConcurrent(t *testing.T) {
+	repo, ctx := marketEntryRepoDB(t)
+
+	const workers = 8
+	created := make([]bool, workers)
+	errs := make([]error, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start // 同一瞬间放行：把竞态窗口压到最大
+			created[i], errs[i] = repo.CreateOrderIfAbsent(ctx, &model.MarketEntryOrder{
+				OrderNo: fmt.Sprintf("TMCONC%02d", i), EntryID: "repo-conc", EntryName: "并发条目",
+				BuyerID: 9301, AmountCents: 0, Status: model.MarketOrderPaid,
+			})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	wins := 0
+	for i := 0; i < workers; i++ {
+		if errs[i] != nil {
+			t.Fatalf("第 %d 个并发建单报错（幂等路径不该把冲突当错误）: %v", i, errs[i])
+		}
+		if created[i] {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("并发建单应恰好 1 个 created=true，实得 %d（>1 说明活跃单被插了多行）", wins)
+	}
+	cnt, err := repo.CountOrdersByBuyerAndEntry(ctx, 9301, "repo-conc")
+	if err != nil || cnt != 1 {
+		t.Fatalf("活跃单应只剩 1 行: cnt=%d err=%v", cnt, err)
+	}
+
+	// 库层证据：绕开 OnConflict 直接插第二条活跃单必须被 PG 判 23505，且命中的是
+	// 本表这条部分唯一索引——只认 23505 会把「别的唯一键撞车」误读成「闸门有效」。
+	err = repo.CreateOrder(ctx, &model.MarketEntryOrder{
+		OrderNo: "TMCONC-RAW", EntryID: "repo-conc", EntryName: "并发条目",
+		BuyerID: 9301, AmountCents: 0, Status: model.MarketOrderPaid,
+	})
+	if err == nil {
+		t.Fatal("第二条活跃单居然落库成功：活跃单唯一约束不存在（uq_market_order_active 没建出来）")
+	}
+	if msg := err.Error(); !strings.Contains(msg, "23505") || !strings.Contains(msg, "uq_market_order_active") {
+		t.Fatalf("第二条活跃单应撞 uq_market_order_active（SQLSTATE 23505），实得: %v", err)
+	}
+
+	// 谓词方向：取消后活跃单让位，同一买家可以重新下单（终态不占坑）。
+	active, err := repo.GetActiveOrderByBuyerAndEntry(ctx, 9301, "repo-conc")
+	if err != nil || active == nil {
+		t.Fatalf("取活跃单失败: active=%+v err=%v", active, err)
+	}
+	if ok, err := repo.UpdateOrderStatus(ctx, active.OrderNo, active.Status, model.MarketOrderCancelled, nil); err != nil || !ok {
+		t.Fatalf("取消活跃单失败: ok=%v err=%v", ok, err)
+	}
+	got, err := repo.CreateOrderIfAbsent(ctx, &model.MarketEntryOrder{
+		OrderNo: "TMCONC-AFTER", EntryID: "repo-conc", EntryName: "并发条目",
+		BuyerID: 9301, AmountCents: 0, Status: model.MarketOrderPaid,
+	})
+	if err != nil || !got {
+		t.Fatalf("取消后应能重新建活跃单（终态不占坑）: created=%v err=%v", got, err)
+	}
+	if cnt, err := repo.CountOrdersByBuyerAndEntry(ctx, 9301, "repo-conc"); err != nil || cnt != 1 {
+		t.Fatalf("取消后重新建单，活跃单仍应=1: cnt=%d err=%v", cnt, err)
 	}
 }

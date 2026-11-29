@@ -5,10 +5,13 @@
 // 免得再挂一个中间件、再让常驻门多认一个守卫名。
 //
 // 缓存口径（ deliberate ）：
+//   - 键是 (tenant_id, role)：role_menu_permissions 带 tenant_id，同一 role code
+//     在不同租户下的授予集合互不相干；只按 role 做键会把租户 A 的授予发给租户 B
+//     （跨租户授权外溢）。租户从 ctx 取，off 模式为 0（单租户，等价旧行为）；
 //   - TTL 60s：菜单授权是低频管理动作，60s 的传播窗比每次请求一趟库划算；
 //   - 管理员改分配后主动 Invalidate（controller.MenuController.AdminUpdateRoleMenus
 //     保存成功后调；service 不能 import 本包，middleware→service 已有依赖方向）；
-//     所以界面点完即生效，TTL 只是兜住别的进程实例；
+//     角色维度的撤销覆盖所有租户的同一 role 键，界面点完即生效，TTL 只是兜住别的进程实例；
 //   - 查询失败时**用旧值**（stale-while-error）：库抖动不该把坐席全数拦在门外，
 //     但一次都没有查成功过（无旧值）时按"无授予"处理 ⇒ 拦，向拒的方向收。
 package middleware
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -37,10 +41,22 @@ type menuGrantEntry struct {
 	cachedAt time.Time
 }
 
+// menuGrantCacheKey 授予缓存键：租户 + 角色。
+// tenantID==0 是 off 模式（单租户）的桶，与任何真实租户桶都不相交。
+type menuGrantCacheKey struct {
+	tenantID uint
+	role     string
+}
+
+func menuGrantKey(ctx context.Context, role string) menuGrantCacheKey {
+	tenantID, _ := tenant.FromContext(ctx)
+	return menuGrantCacheKey{tenantID: tenantID, role: role}
+}
+
 var (
 	menuGrantMu       sync.RWMutex
 	menuGrantProvider MenuGrantProvider
-	menuGrantCache    = map[string]menuGrantEntry{}
+	menuGrantCache    = map[menuGrantCacheKey]menuGrantEntry{}
 	// menuGrantNow 是可替换的时钟：用例要验 TTL 到期，不该真等 60 秒。
 	menuGrantNow = time.Now
 )
@@ -50,25 +66,32 @@ func SetMenuGrantProvider(p MenuGrantProvider) {
 	menuGrantMu.Lock()
 	defer menuGrantMu.Unlock()
 	menuGrantProvider = p
-	menuGrantCache = map[string]menuGrantEntry{}
+	menuGrantCache = map[menuGrantCacheKey]menuGrantEntry{}
 }
 
 // InvalidateMenuGrants 丢掉某角色（role 为空则全部）的缓存。
+// 按角色撤销覆盖所有租户的同一 role 键：宁多撤一次（多查一趟库），不留旧租户读数。
 func InvalidateMenuGrants(role string) {
 	menuGrantMu.Lock()
 	defer menuGrantMu.Unlock()
 	if role == "" {
-		menuGrantCache = map[string]menuGrantEntry{}
+		menuGrantCache = map[menuGrantCacheKey]menuGrantEntry{}
 		return
 	}
-	delete(menuGrantCache, role)
+	for key := range menuGrantCache {
+		if key.role == role {
+			delete(menuGrantCache, key)
+		}
+	}
 }
 
-// grantedMenuKeys 取角色的授予集合，第三个返回值说明"这次有没有可信读数"。
+// grantedMenuKeys 取（ctx 租户下）角色的授予集合，第三个返回值说明"这次有没有可信读数"。
 func grantedMenuKeys(ctx context.Context, role string) (map[string]struct{}, bool, error) {
+	cacheKey := menuGrantKey(ctx, role)
+
 	menuGrantMu.RLock()
 	provider := menuGrantProvider
-	entry, hasEntry := menuGrantCache[role]
+	entry, hasEntry := menuGrantCache[cacheKey]
 	menuGrantMu.RUnlock()
 
 	if provider == nil {
@@ -80,13 +103,13 @@ func grantedMenuKeys(ctx context.Context, role string) (map[string]struct{}, boo
 	keys, err := provider(ctx, role)
 	if err != nil {
 		if hasEntry {
-			logger.Warnf("能力面授予查询失败，沿用上次读数 role=%s: %v", role, err)
+			logger.Warnf("能力面授予查询失败，沿用上次读数 tenant=%d role=%s: %v", cacheKey.tenantID, role, err)
 			return entry.keys, true, err
 		}
 		return nil, false, err
 	}
 	menuGrantMu.Lock()
-	menuGrantCache[role] = menuGrantEntry{keys: keys, cachedAt: menuGrantNow()}
+	menuGrantCache[cacheKey] = menuGrantEntry{keys: keys, cachedAt: menuGrantNow()}
 	menuGrantMu.Unlock()
 	return keys, true, nil
 }

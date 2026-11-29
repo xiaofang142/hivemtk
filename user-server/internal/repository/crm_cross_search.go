@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 )
@@ -79,6 +80,41 @@ func (r *crmCrossSearchRepository) scopedCustomerIDs(ctx context.Context, f CRMC
 	return applyCustomerScope(q, base)
 }
 
+// crossSearchCustomerExpr 返回「该实体行对应哪个客户」的 SQL 表达式。
+//
+// company 通过 customer_company_relations 关联客户：companies 表本身没有 customer_id
+// 列（migrations/053+079 只建了 customers.company_id / customer_company_relations.customer_id），
+// 早期实现直接取 companies.customer_id，导致 entity_types=company 恒报 42703。
+// 一家公司可能被多个可见客户关联，取 is_primary 优先、id 最大的关系作为代表客户；
+// 关联行一被软删就返回 NULL，由调用方 COALESCE 成空串。
+func crossSearchCustomerExpr(table, via string) string {
+	if via != "relation" {
+		return table + ".customer_id"
+	}
+	return "(SELECT rel.customer_id FROM customer_company_relations rel" +
+		" WHERE rel.company_id = " + table + ".id AND rel.tenant_id = " + table + ".tenant_id" +
+		" AND rel.deleted_at IS NULL ORDER BY rel.is_primary DESC, rel.id DESC LIMIT 1)"
+}
+
+// errCrossSearchQueryFailed 是对外暴露的统一错误文本。
+// 底层 *pgconn.PgError 含表名/列名/SQL 片段，而 CRM360Service 会把 err.Error()
+// 原样塞进 PerType[i].Error 返回前端，因此 raw DB 错误不能透出。
+var errCrossSearchQueryFailed = errors.New("跨账号检索查询失败，请稍后重试")
+
+type crossSearchQueryError struct{ cause error }
+
+func (e *crossSearchQueryError) Error() string { return errCrossSearchQueryFailed.Error() }
+func (e *crossSearchQueryError) Unwrap() error { return e.cause }
+
+// crossSearchQueryErr 保留底层错误供日志/errors.Is 使用，但对外只给通用文本。
+func crossSearchQueryErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	logger.Warnf("[CRMCrossSearch] 查询失败: %v", err)
+	return &crossSearchQueryError{cause: err}
+}
+
 func normalizeCrossPage(page, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
@@ -103,7 +139,7 @@ func (r *crmCrossSearchRepository) ListScoped(ctx context.Context, f CRMCrossSea
 		q = applyCustomerScope(q, f.CustomerScopeFilter)
 		var total int64
 		if err := q.Count(&total).Error; err != nil {
-			return nil, 0, err
+			return nil, 0, crossSearchQueryErr(err)
 		}
 		page, pageSize := normalizeCrossPage(f.Page, f.PageSize)
 		var rows []*model.Customer
@@ -111,7 +147,7 @@ func (r *crmCrossSearchRepository) ListScoped(ctx context.Context, f CRMCrossSea
 			"customers.industry AS industry, customers.source_account_id AS source_account_id, " +
 			"COALESCE(customers.owner_user_id,0) AS owner_user_id").
 			Order("customers.id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&rows).Error; err != nil {
-			return nil, 0, err
+			return nil, 0, crossSearchQueryErr(err)
 		}
 		out := make([]CRMCrossSearchItem, 0, len(rows))
 		for _, c := range rows {
@@ -142,36 +178,37 @@ func (r *crmCrossSearchRepository) ListScoped(ctx context.Context, f CRMCrossSea
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
-		return nil, 0, err
+		return nil, 0, crossSearchQueryErr(err)
 	}
 	page, pageSize := normalizeCrossPage(f.Page, f.PageSize)
 	var raw []struct {
-		ID         string `gorm:"column:id"`
-		Name       string `gorm:"column:name"`
-		CustomerID string `gorm:"column:customer_id"`
-		SourceRef  string `gorm:"column:source_ref"`
-		Industry   string `gorm:"column:industry"`
+		ID              string `gorm:"column:id"`
+		Name            string `gorm:"column:name"`
+		CustomerID      string `gorm:"column:customer_id"`
+		SourceRef       string `gorm:"column:source_ref"`
+		Industry        string `gorm:"column:industry"`
+		SourceAccountID string `gorm:"column:source_account_id"`
 	}
-	if err := q.Select(table+".id AS id, "+table+".name AS name, "+table+".customer_id AS customer_id, "+
-		table+".source_ref AS source_ref, "+
-		"(SELECT industry FROM customers WHERE customers.tenant_id = ? AND customers.id = "+table+".customer_id) AS industry", tid).
+	// 来源账号/行业都从「代表客户」回查，随主查询一起取回：
+	// 逐行再查一次是 per-page N+1，且错误被丢弃后账号徽标会静默消失。
+	custExpr := crossSearchCustomerExpr(table, via)
+	custWhere := " AND c.tenant_id = " + table + ".tenant_id"
+	selectSQL := table + ".id AS id, " + table + ".name AS name, " +
+		"COALESCE(" + custExpr + ", '') AS customer_id, " +
+		table + ".source_ref AS source_ref, " +
+		"COALESCE((SELECT c.industry FROM customers c WHERE c.id = " + custExpr + custWhere + "), '') AS industry, " +
+		"COALESCE((SELECT c.source_account_id FROM customers c WHERE c.id = " + custExpr + custWhere + "), '') AS source_account_id"
+	if err := q.Select(selectSQL).
 		Order(table + ".id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&raw).Error; err != nil {
-		return nil, 0, err
+		return nil, 0, crossSearchQueryErr(err)
 	}
 	out := make([]CRMCrossSearchItem, 0, len(raw))
 	for _, row := range raw {
-		item := CRMCrossSearchItem{
+		out = append(out, CRMCrossSearchItem{
 			EntityType: f.EntityType, ID: row.ID, Name: row.Name,
 			CustomerID: row.CustomerID, SourceRef: row.SourceRef, Industry: row.Industry,
-		}
-		// 关联实体没有独立 account_id 列时，来源账号由关联客户回查（不伪造）。
-		if item.CustomerID != "" {
-			var acc string
-			_ = r.db(ctx).Model(&model.Customer{}).Select("source_account_id").
-				Where("tenant_id = ? AND id = ?", tid, item.CustomerID).Scan(&acc).Error
-			item.SourceAccountID = acc
-		}
-		out = append(out, item)
+			SourceAccountID: row.SourceAccountID,
+		})
 	}
 	return out, total, nil
 }
@@ -216,5 +253,8 @@ func scanIndustryAccountCounts(q *gorm.DB) ([]CRMIndustryAccountCount, error) {
 	var out []CRMIndustryAccountCount
 	err := q.Select("c.industry AS industry, c.source_account_id AS source_account_id, COUNT(*) AS count").
 		Group("c.industry, c.source_account_id").Scan(&out).Error
-	return out, err
+	if err != nil {
+		return nil, crossSearchQueryErr(err)
+	}
+	return out, nil
 }

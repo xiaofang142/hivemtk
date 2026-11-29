@@ -26,3 +26,15 @@ func (s *DataScopeService) LookupOwner(ctx context.Context, table, idColumn, own
 	}
 	return repository.LookupRowOwner(ctx, table, idColumn, ownerColumn, idValue)
 }
+
+// LookupOwners 批量版的归属查询，供"先有 ID 列表、再按行级隔离过滤"的读口使用。
+//
+// 三元组校验口径与 LookupOwner 相同；返回值里缺席的 ID 表示行不存在，调用方按不可见处理。
+// 归属判据本身不在这里：调用方拿归属值后交给 middleware.RowScopeAllows 裁决，
+// 超管/未分配/用户名归属三档仍只有一处实现。
+func (s *DataScopeService) LookupOwners(ctx context.Context, table, idColumn, ownerColumn string, idValues []string) (map[string]string, error) {
+	if _, ok := model.DataScopeRowByID(table, idColumn, ownerColumn); !ok {
+		return nil, errors.New("归属查询收到不在登记表里的表/列组合")
+	}
+	return repository.LookupRowOwners(ctx, table, idColumn, ownerColumn, idValues)
+}

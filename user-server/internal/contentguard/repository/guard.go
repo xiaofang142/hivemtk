@@ -398,6 +398,38 @@ func (r *GuardSanctionRepository) FindActive(ctx context.Context, subjectType, s
 	return &row, nil
 }
 
+// DeactivateExpired 收口已到期但仍 active 的临时处置。
+//
+// 部分唯一索引（uq_guard_sanction_active_subject）以 active 为谓词，而临时处置
+// 到期后没有任何定时任务回写 active=false；不收口就会占住唯一槽位，新处置插不进去。
+func (r *GuardSanctionRepository) DeactivateExpired(ctx context.Context, subjectType, subjectID string, now time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Model(&model.GuardSanction{}).
+		Where("subject_type = ? AND subject_id = ? AND active = ?", subjectType, subjectID, true).
+		Where("level = ? AND expires_at IS NOT NULL AND expires_at <= ?", model.SanctionLevelTemp, now).
+		Updates(map[string]any{
+			"active":         false,
+			"released_at":    now,
+			"release_reason": "到期自动失效",
+		})
+	return res.RowsAffected, res.Error
+}
+
+// DeactivateActive 批量解除该主体全部 active 处置（Release 的兜底）。
+//
+// 只解一行会让唯一索引上线前产生的历史重复行继续生效——运营看到"已解除"，
+// 用户仍然被拦。这里是单条 UPDATE，一次清干净。
+func (r *GuardSanctionRepository) DeactivateActive(ctx context.Context, subjectType, subjectID string, now time.Time, reason string, operatorID uint) (int64, error) {
+	res := r.db.WithContext(ctx).Model(&model.GuardSanction{}).
+		Where("subject_type = ? AND subject_id = ? AND active = ?", subjectType, subjectID, true).
+		Updates(map[string]any{
+			"active":         false,
+			"released_at":    now,
+			"release_reason": reason,
+			"operator_id":    operatorID,
+		})
+	return res.RowsAffected, res.Error
+}
+
 // Get 按主键取处置。
 func (r *GuardSanctionRepository) Get(ctx context.Context, id uint64) (*model.GuardSanction, error) {
 	var row model.GuardSanction

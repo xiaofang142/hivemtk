@@ -176,7 +176,7 @@ func (r *CustomerSessionRepository) GetByMerchant(ctx context.Context, status mo
 
 	offset := (page - 1) * pageSize
 
-	err = query.Order("priority DESC, last_message_at DESC").Offset(offset).Limit(pageSize).Find(&sessions).Error
+	err = query.Order("priority DESC, last_message_at DESC NULLS LAST, id DESC").Offset(offset).Limit(pageSize).Find(&sessions).Error
 	return sessions, total, err
 }
 
@@ -199,7 +199,7 @@ func (r *CustomerSessionRepository) GetByMerchantForAgent(ctx context.Context, s
 
 	offset := (page - 1) * pageSize
 
-	err := query.Order("priority DESC, last_message_at DESC").Offset(offset).Limit(pageSize).Find(&sessions).Error
+	err := query.Order("priority DESC, last_message_at DESC NULLS LAST, id DESC").Offset(offset).Limit(pageSize).Find(&sessions).Error
 	return sessions, total, err
 }
 
@@ -568,7 +568,7 @@ func (r *CustomerSessionRepository) GetActiveByUserIDWithin(ctx context.Context,
 		model.SessionStatusWaiting,
 		model.SessionStatusHumanHandling,
 	}).Where("COALESCE(last_message_at, created_at) > ?", cutoff).
-		Order("last_message_at DESC, id DESC").First(&session).Error
+		Order("last_message_at DESC NULLS LAST, id DESC").First(&session).Error
 	if err != nil {
 		return nil, err
 	}
@@ -582,6 +582,9 @@ func (r *CustomerSessionRepository) GetActiveByUserIDWithin(ctx context.Context,
 //
 // 命中条件：one_id = ? AND status IN 活跃状态 AND 在 TTL 内。
 // one_id 为空时直接返回 nil（让调用方降级走 user_id 路径）。
+//
+// 排序必须 NULLS LAST（与 GetActiveByUserID 同口径）：PG 的 `DESC` 把 NULL 排最前，
+// 从未收到消息的新会话会压过刚收到消息的会话，编排器据此复用错会话。
 func (r *CustomerSessionRepository) GetActiveByOneID(ctx context.Context, oneID string) (*model.CustomerSession, error) {
 	if oneID == "" {
 		return nil, nil
@@ -594,7 +597,7 @@ func (r *CustomerSessionRepository) GetActiveByOneID(ctx context.Context, oneID 
 		model.SessionStatusWaiting,
 		model.SessionStatusHumanHandling,
 	}).Where("COALESCE(last_message_at, created_at) > ?", cutoff).
-		Order("last_message_at DESC, id DESC").First(&session).Error
+		Order("last_message_at DESC NULLS LAST, id DESC").First(&session).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -682,6 +685,15 @@ func (r *CustomerSessionRepository) AutoCloseStaleSessions(ctx context.Context, 
 	}
 	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
 		Where("id IN ?", ids).
+		// SELECT 与 UPDATE 之间可能有新入站消息改写 status/last_message_at；
+		// 只按 id 更新会把刚活跃起来的会话也关掉（closed_at 还是 SELECT 之前的 now）。
+		Where("status IN ?", []model.SessionStatus{
+			model.SessionStatusPending,
+			model.SessionStatusAIHandling,
+			model.SessionStatusWaiting,
+			model.SessionStatusHumanHandling,
+		}).
+		Where("COALESCE(last_message_at, created_at) <= ?", cutoff).
 		Updates(updates)
 	if res.Error != nil {
 		return 0, res.Error
@@ -699,17 +711,33 @@ func (r *CustomerSessionRepository) UpdateStatus(ctx context.Context, id uint, s
 		now := time.Now()
 		updates["closed_at"] = &now
 	}
-	return r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Updates(updates).Error
+	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // AssignAgent 分配客服
 func (r *CustomerSessionRepository) AssignAgent(ctx context.Context, id uint, agentID uint, agentName string) error {
-	return r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Updates(map[string]any{
+	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Updates(map[string]any{
 		"agent_id":     agentID,
 		"agent_name":   agentName,
 		"handler_type": model.HandlerTypeHuman,
 		"status":       model.SessionStatusHumanHandling,
-	}).Error
+	})
+	if res.Error != nil {
+		return res.Error
+	}
+	// 0 行 = 会话已删/不属于当前租户：静默返回 nil 会让前端显示"已分配"，
+	// 而升级队列里根本没有这条会话。命中不到必须让调用方看见。
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // UpdateLastMessage 更新最后消息
@@ -739,13 +767,13 @@ func (r *CustomerSessionRepository) UpdateLastMessageBySessionID(ctx context.Con
 	}).Update("message_count", gorm.Expr("message_count + 1")).Error
 }
 
-// IncrementAIReplyCount 增加AI回复计数
+// IncrementAIReplyCount 增加AI回复计数（best-effort：会话已被清理时命中 0 行按成功处理）
 func (r *CustomerSessionRepository) IncrementAIReplyCount(ctx context.Context, id uint) error {
 	return r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).
 		Update("ai_reply_count", gorm.Expr("ai_reply_count + 1")).Error
 }
 
-// IncrementHumanReplyCount 增加人工回复计数
+// IncrementHumanReplyCount 增加人工回复计数（best-effort，同 IncrementAIReplyCount）
 func (r *CustomerSessionRepository) IncrementHumanReplyCount(ctx context.Context, id uint) error {
 	return r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).
 		Update("human_reply_count", gorm.Expr("human_reply_count + 1")).Error
@@ -765,6 +793,9 @@ func (r *CustomerSessionRepository) UpdateFirstHumanReplyAt(ctx context.Context,
 // 再 UpdateFields 更新 status / last_message_at 等附属字段。
 // 避免 sessionRepo.Update(ctx, session) 把内存中的零值 message_count
 // 回写到 DB，破坏其他原子操作。
+//
+// 命中 0 行有意返回 nil（best-effort）：调用点在消息主链路上，会话可能恰在
+// 并发关闭/清理，把幂等 no-op 升级成错误会让一条已处理的消息反复重试。
 func (r *CustomerSessionRepository) UpdateFields(ctx context.Context, id uint, fields map[string]any) error {
 	if len(fields) == 0 {
 		return nil
@@ -778,9 +809,16 @@ func (r *CustomerSessionRepository) UpdateFields(ctx context.Context, id uint, f
 // 用于关键词触发自动转人工但 AutoAssign 失败的场景：
 // 仅修改 handler_type，不动 status（由调用方另行控制）。
 func (r *CustomerSessionRepository) UpdateHandlerType(ctx context.Context, id uint, handlerType model.HandlerType) error {
-	return r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
 		Where("id = ?", id).
-		Update("handler_type", handlerType).Error
+		Update("handler_type", handlerType)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // GetBySessionIDPlatformAccountUser 按 (session_id, platform, account_id, user_id) 查询会话
@@ -855,10 +893,17 @@ func (r *CustomerSessionRepository) ListRecentClosedByPlatformAccountUser(
 
 // UpdateTags 更新会话标签（JSON 数组字符串；标签规则 ApplyTagRule 使用）
 func (r *CustomerSessionRepository) UpdateTags(ctx context.Context, sessionID, tagsJSON string) error {
-	return r.db.WithContext(ctx).
+	res := r.db.WithContext(ctx).
 		Model(&model.CustomerSession{}).
 		Where("session_id = ?", sessionID).
-		Update("tags", tagsJSON).Error
+		Update("tags", tagsJSON)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // CreateSegment 创建分群
@@ -942,11 +987,20 @@ func (r *CustomerSessionRepository) CountSessionsSince(ctx context.Context, sinc
 	return n, err
 }
 
-// CountOpenSessionsSince24h 统计 24 小时内 open 状态会话数（SLA 采集用）
+// CountOpenSessionsSince24h 统计 24 小时内仍处于「未结束」状态的会话数（SLA 采集用）。
+//
+// 旧实现过滤 status='open'，而会话状态机里只有 pending/ai_handling/human_handling/
+// waiting/resolved/closed —— "open" 从未被写入过，这个 SLA 指标恒为 0（监控盲点）。
+// 口径与 AutoCloseStaleSessions/GetActiveBy* 一致：四个非终态都算「进行中」。
 func (r *CustomerSessionRepository) CountOpenSessionsSince24h(ctx context.Context) (int64, error) {
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
-		Where("status = ? AND created_at > ?", "open", time.Now().Add(-24*time.Hour)).
+		Where("status IN ? AND created_at > ?", []model.SessionStatus{
+			model.SessionStatusPending,
+			model.SessionStatusAIHandling,
+			model.SessionStatusWaiting,
+			model.SessionStatusHumanHandling,
+		}, time.Now().Add(-24*time.Hour)).
 		Count(&n).Error
 	return n, err
 }

@@ -73,6 +73,8 @@ func mcpDedicatedCandidates(ctx context.Context) []string {
 //     请求头接受 X-MCP-Token 或 Authorization: Bearer；此时桥接那枚值不在候选集合里，
 //     从哪个头进来都换不到工具调用权限；
 //     没配专用凭证时**回落到桥接凭证**（等价于拆分前的行为，存量部署不会当场 401）；
+//     多租户（TENANT_MODE=on）下回落必须显式开启 MCP_ALLOW_BRIDGE_FALLBACK=1，
+//     且租户归属由识别码自身决定，调用方 tenant_code 不一致即 403（F-S037-01/07）；
 //   - 两者都没有：fail-closed 503，且绝不读 BRIDGE_INGEST_AUTH=off。
 //
 // 租户归属（on 模式必需，两条链各自自证，互不覆写）：
@@ -112,6 +114,19 @@ func MCPGuard(resolveTenant TenantCodeResolver) gin.HandlerFunc {
 		candidates := mcpDedicatedCandidates(ctx)
 		dedicated := len(candidates) > 0
 		if !dedicated {
+			// F-S037-07：回落桥接凭证 = 把「每台运营机器都有的渠道识别码」当成
+			// 工具调用凭证。多租户下这是一次能力降级，必须运维显式开启；
+			// 否则 fail-closed 503 并点名两个开关（off 模式保持存量默认）。
+			if tenant.IsMultiTenant() && !mcpBridgeFallbackOptIn() {
+				response.Error(c, 503, "MCP 入口未配置专用凭证（MCP_TOKEN）；多租户模式需显式设置 MCP_ALLOW_BRIDGE_FALLBACK=1 才允许回落渠道识别码")
+				c.Abort()
+				return
+			}
+			if tenant.IsMultiTenant() {
+				mcpFallbackWarnOnce.Do(func() {
+					logger.Warnf("[MCP] 多租户模式已开启 MCP_ALLOW_BRIDGE_FALLBACK：渠道识别码可换取工具调用能力（建议改用 MCP_TOKEN 或 mcp_credentials 凭证对）")
+				})
+			}
 			candidates = bridgeCredentialCandidates()
 		}
 		if len(candidates) == 0 {
@@ -132,6 +147,22 @@ func MCPGuard(resolveTenant TenantCodeResolver) gin.HandlerFunc {
 		}
 		for _, want := range candidates {
 			if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+				if !dedicated {
+					// F-S037-01：回落凭据是**某一租户**的渠道识别码，租户归属由码
+					// 自身决定（channel_accounts.tenant_id）；调用方带来的
+					// tenant_code / X-Tenant-Code 只做交叉校验，不一致即 403。
+					tid, err := fallbackIdentifyCodeTenantID(c, got, resolveTenant)
+					if err != nil {
+						response.Error(c, 403, "MCP 识别码租户归属校验失败: "+err.Error())
+						c.Abort()
+						return
+					}
+					if tid != 0 {
+						c.Request = c.Request.WithContext(tenant.OnlyTenant(c.Request.Context(), tid))
+					}
+					c.Next()
+					return
+				}
 				tid, err := sharedTokenTenantID(c, resolveTenant)
 				if err != nil {
 					response.Error(c, 403, "MCP 单值凭证需要明确的租户线索: "+err.Error())
@@ -305,4 +336,76 @@ func InvalidateMCPCredentialCache() {
 	mcpCredMu.Lock()
 	mcpCredCache = nil
 	mcpCredMu.Unlock()
+}
+
+// =============================================================================
+// 回落链路：识别码 → 归属租户（F-S037-01 / F-S037-07）
+// =============================================================================
+
+// fallbackIdentifyCodeTenantID 为「未配置专用凭证、回落渠道识别码」这条链路解析
+// 归属租户。识别码在 channel_accounts 里自带 tenant_id，这才是权威来源；调用方
+// 带来的 tenant_code / X-Tenant-Code 只用于交叉校验：解析结果与码归属不一致
+// 一律 403——绝不把租户 A 的码绑到调用方声明的租户 B 上。
+//
+// off 模式保持历史行为（返回 0，不绑定）：单机部署没有跨租户面，隔离 callback 直通。
+func fallbackIdentifyCodeTenantID(c *gin.Context, code string, resolveTenant TenantCodeResolver) (uint, error) {
+	if !tenant.IsMultiTenant() {
+		return 0, nil
+	}
+	codeTenant, err := mcpIdentifyCodeTenant(c.Request.Context(), code)
+	if err != nil {
+		return 0, fmt.Errorf("识别码归属解析失败: %w", err)
+	}
+	if codeTenant == 0 {
+		return 0, errors.New("识别码未归属任何租户")
+	}
+	declared := tenantHintFromRequest(c)
+	if declared == "" {
+		return codeTenant, nil
+	}
+	if resolveTenant == nil {
+		return 0, errors.New("请求携带 tenant_code 但服务端未配置租户解析器")
+	}
+	declaredTenant, err := resolveTenant(c.Request.Context(), declared)
+	if err != nil {
+		return 0, fmt.Errorf("tenant_code 解析失败: %w", err)
+	}
+	if declaredTenant != codeTenant {
+		return 0, errors.New("tenant_code 与识别码归属租户不一致")
+	}
+	return codeTenant, nil
+}
+
+// mcpIdentifyCodeTenant 把识别码解析成它自己的归属租户。
+//
+// 真实来源是 channel_accounts（含重置在途旧码与历史渠道级码，与 ValidCodes 同一
+// 判定）。做成包级变量是测试 seam：本包不能 import service（service 已 import
+// middleware，反向依赖会成环），仓库直读避免成环。
+var mcpIdentifyCodeTenant = func(ctx context.Context, code string) (uint, error) {
+	acc, err := repository.NewChannelAccountRepository().GetByIdentifyCode(ctx, code)
+	if err != nil {
+		return 0, err
+	}
+	if acc == nil {
+		return 0, nil
+	}
+	return acc.TenantID, nil
+}
+
+// mcpFallbackWarnOnce 保证「多租户回落已开启」只告警一次，而不是每请求一行。
+var mcpFallbackWarnOnce sync.Once
+
+// mcpBridgeFallbackOptIn 多租户模式下是否允许「未配专用凭证 → 回落渠道识别码」。
+// 默认关闭：识别码存在于每台运营机器上，拿到它不该自动等于拿到工具调用能力。
+// 存量单机部署（off 模式）不受此开关影响。
+//
+// 这里用字面量 os.Getenv 是配置面可发现性门（scripts/check-env-example-coverage.py）
+// 的要求：绕开字面键名等于新增了一个运营看不见、硬闸也数不清的环境变量。
+func mcpBridgeFallbackOptIn() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MCP_ALLOW_BRIDGE_FALLBACK"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }

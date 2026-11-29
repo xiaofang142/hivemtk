@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/pkg/utils/response"
@@ -20,6 +21,7 @@ func reachHTTPStatus(err error) int {
 	case errors.Is(err, service.ErrReachInvalidChannel),
 		errors.Is(err, service.ErrReachInvalidSteps),
 		errors.Is(err, service.ErrReachInvalidPayload),
+		errors.Is(err, service.ErrReachInvalidExperiment),
 		errors.Is(err, service.ErrReachJobNotPending),
 		errors.Is(err, service.ErrReachRateLimited):
 		return http.StatusBadRequest
@@ -334,7 +336,12 @@ func (c *ReachPipelineController) ResetRateLimit(ctx *gin.Context) {
 // @Router    /api/reach/jobs/with-experiment [get]
 // ListJobsWithExperiment GET /api/reach/jobs/with-experiment?experiment_id=xxx
 func (c *ReachPipelineController) ListJobsWithExperiment(ctx *gin.Context) {
-	experimentID := ctx.Query("experiment_id")
+	experimentID := strings.TrimSpace(ctx.Query("experiment_id"))
+	if experimentID == "" {
+		// 空 experiment_id 不得退化成「列出全部任务」：显式 400 让调用方改参数。
+		response.Error(ctx, http.StatusBadRequest, "experiment_id 必填")
+		return
+	}
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "20"))
 	if page < 1 {

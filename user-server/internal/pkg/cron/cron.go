@@ -24,6 +24,14 @@ var (
 	once        sync.Once
 )
 
+// cronLocation 是全部 cron 表达式的解释时区（审计 F-S002-10）。
+//
+// robfig/cron 默认按 time.Local 解释 spec，而容器里 time.Local 通常是 UTC：
+// `0 30 3 * * *` 会变成 11:30 CST 才跑，与 DB 会话的 TimeZone=Asia/Shanghai
+// 和业务口径（每日 03:30 本地）错开 8 小时。中国不实行夏令时，固定 +8 与
+// Asia/Shanghai 等价且不依赖容器 tzdata，故用 FixedZone 钉死。
+var cronLocation = time.FixedZone("CST", 8*3600)
+
 type TaskManager struct {
 	cron     *cron.Cron
 	mu       sync.Mutex
@@ -36,7 +44,7 @@ func newTaskManager() *TaskManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &TaskManager{
 		ctx: ctx, cancel: cancel,
-		cron: cron.New(cron.WithSeconds(), cron.WithChain(
+		cron: cron.New(cron.WithSeconds(), cron.WithLocation(cronLocation), cron.WithChain(
 			cron.SkipIfStillRunning(cron.PrintfLogger(logger.StdLogger())),
 			// Recover 必须在 Skip 内侧，否则 panic 跳过令牌归还，任务会永久被跳过。
 			cron.Recover(cron.PrintfLogger(logger.StdLogger())),

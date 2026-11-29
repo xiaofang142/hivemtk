@@ -62,7 +62,7 @@ func (r *HelpCenterRepository) CategoryStats(ctx context.Context) ([]HCCategoryR
 	err := r.db.WithContext(ctx).
 		Table("knowledge_documents").
 		Select("COALESCE(NULLIF(category,''),'未分类') AS category, COUNT(*) AS cnt").
-		Where("(public_visible = ? OR hc_status = ?)", true, "published").
+		Where("public_visible = ? AND hc_status = ?", true, "published").
 		Group("category").Order("cnt DESC").
 		Scan(&rows).Error
 	return rows, err
@@ -102,7 +102,7 @@ func (r *HelpCenterRepository) ListPublicArticles(ctx context.Context, category,
 	qry := r.db.WithContext(ctx).
 		Table("knowledge_documents").
 		Select("id, title, COALESCE(NULLIF(category,''),'未分类') AS category, updated_at").
-		Where("(public_visible = ? OR hc_status = ?)", true, "published")
+		Where("public_visible = ? AND hc_status = ?", true, "published")
 	if category != "" && category != "未分类" {
 		qry = qry.Where("category = ?", category)
 	} else if category == "未分类" {
@@ -163,7 +163,7 @@ func (r *HelpCenterRepository) GetPublicArticle(ctx context.Context, id uint64) 
 	err := r.db.WithContext(ctx).
 		Table("knowledge_documents").
 		Select("id, title, COALESCE(NULLIF(category,''),'未分类') AS category, updated_at").
-		Where("id = ? AND (public_visible = ? OR hc_status = ?)", id, true, "published").
+		Where("id = ? AND public_visible = ? AND hc_status = ?", id, true, "published").
 		Scan(&doc).Error
 	if err != nil {
 		return nil, err
@@ -193,15 +193,29 @@ func (r *HelpCenterRepository) GetPublicArticle(ctx context.Context, id uint64) 
 	}, nil
 }
 
-// SetArticleVisibility 管理端切换发布状态
+// SetArticleVisibility 管理端切换发布状态（public_visible 与 hc_status 同步写）
+//
+// 两个公开读路径与分类聚合现在都要求"两个标记同时为真"（AND），因此切换必须
+// 同时维护两列，否则 visible=false 后 hc_status='published' 仍会让文章可达
+// （旧实现的 OR 谓词正是 F-S017-02 的根因）。口径与 SetArticleStatus 一致：
+//   - 发布：public_visible=true, hc_status='published'（draft/archived 一并上线，
+//     与端点"发布到帮助中心"的语义一致）；
+//   - 下线：public_visible=false；若原来是 published 则回落 'draft'，已 archived
+//     的行保留归档态，不把归档信息降级掉。
 func (r *HelpCenterRepository) SetArticleVisibility(ctx context.Context, docID uint64, visible bool) error {
 	if r == nil || r.db == nil {
 		return gorm.ErrInvalidDB
 	}
+	updates := map[string]any{"public_visible": visible}
+	if visible {
+		updates["hc_status"] = "published"
+	} else {
+		updates["hc_status"] = gorm.Expr("CASE WHEN hc_status = ? THEN ? ELSE hc_status END", "published", "draft")
+	}
 	res := r.db.WithContext(ctx).
 		Table("knowledge_documents").
 		Where("id = ?", docID).
-		Update("public_visible", visible)
+		Updates(updates)
 	if res.Error != nil {
 		return res.Error
 	}

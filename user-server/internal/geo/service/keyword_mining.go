@@ -615,6 +615,60 @@ func mergeSuggestResults(results []suggestResult) *SuggestOutcome {
 	return outcome
 }
 
+// 下拉词抓取的资源上限（F-S045-01）。
+//
+// API 入口原先只受 binding:"required" 约束：一次请求 10,000 个种子会按
+// 种子×引擎展开成 50,000 个 goroutine 与出站请求，既打爆本进程的 FD/内存，
+// 也把上游引擎变成请求放大器。cron 管线只用 30 个种子，这里取 50 作为
+// “远超正常用量、又不会产生大量并发”的硬上限；控制器在入口直接 400。
+const (
+	// MaxCrawlSuggestSeeds 单次抓取允许的种子词数量上限
+	MaxCrawlSuggestSeeds = 50
+	// crawlSuggestConcurrency 单次抓取对下游引擎的并发上限
+	crawlSuggestConcurrency = 8
+)
+
+// ValidateSuggestEngines 校验请求里的引擎名（空集合表示全部内置引擎）。
+// 未知引擎必须在入口拒绝：CrawlSuggest 对“全都不认识”的输入会回退到全部
+// 引擎，等于让调用方用任意字符串跳过 engines 白名单。
+func ValidateSuggestEngines(engines []string) error {
+	if len(engines) == 0 {
+		return nil
+	}
+	known := map[string]struct{}{}
+	for _, e := range (&KeywordMiningService{}).allEngines() {
+		known[e.Name()] = struct{}{}
+	}
+	for _, name := range engines {
+		if _, ok := known[name]; !ok {
+			return fmt.Errorf("不支持的引擎 %q（可选：baidu/bing/google/360/sogou）", name)
+		}
+	}
+	return nil
+}
+
+// normalizeSuggestSeeds 去空白、去重并截断到 MaxCrawlSuggestSeeds，保持请求顺序
+// （seedIdx 参与结果定序，顺序不能随 map 抖动）。
+func normalizeSuggestSeeds(seedWords []string) []string {
+	out := make([]string, 0, len(seedWords))
+	seen := make(map[string]struct{}, len(seedWords))
+	for _, seed := range seedWords {
+		seed = strings.TrimSpace(seed)
+		if seed == "" {
+			continue
+		}
+		if _, dup := seen[seed]; dup {
+			continue
+		}
+		seen[seed] = struct{}{}
+		out = append(out, seed)
+		if len(out) >= MaxCrawlSuggestSeeds {
+			break
+		}
+	}
+	return out
+}
+
 // CrawlSuggest 并发抓取 5 引擎下拉词
 // 每个种子词 × 每个引擎 = 一次请求
 // 结果去重合并，source 标记为 suggest_<engine>
@@ -627,28 +681,65 @@ func (s *KeywordMiningService) CrawlSuggest(ctx context.Context, seedWords []str
 	}
 
 	targetEngines := []SuggestEngine{}
+	seenEngine := map[string]bool{}
 	for _, name := range engines {
+		if seenEngine[name] {
+			continue
+		}
 		if e, ok := engineMap[name]; ok {
 			targetEngines = append(targetEngines, e)
+			seenEngine[name] = true
 		}
 	}
 	if len(targetEngines) == 0 {
+		// 显式传了引擎名却一个都不认识：不再回退全部引擎（那是放大面），
+		// 直接把「没有可用引擎」交回调用方；未传 engines 才用内置全集。
+		if len(engines) > 0 {
+			outcome := mergeSuggestResults(nil)
+			outcome.Errors = append(outcome.Errors, fmt.Sprintf("没有可用的 suggest 引擎: %s", strings.Join(engines, ",")))
+			return outcome
+		}
 		targetEngines = s.allEngines()
 	}
 
+	seeds := normalizeSuggestSeeds(seedWords)
+	results := fetchSuggestResults(ctx, seeds, targetEngines)
+	sortSuggestResults(results)
+	return mergeSuggestResults(results)
+}
+
+// fetchSuggestResults 有界并发抓取 (种子, 引擎) 组合。
+//
+// 并发上限由信号量兜住：循环在启动 goroutine **之前**取信号，槽满即阻塞，
+// 因此同时 in-flight 的 goroutine（及其连接/FD）不会超过 crawlSuggestConcurrency；
+// ctx 取消后停止启动剩余组合。
+func fetchSuggestResults(ctx context.Context, seeds []string, engines []SuggestEngine) []suggestResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var (
 		wg      sync.WaitGroup
 		mu      sync.Mutex
 		results []suggestResult
 	)
+	sem := make(chan struct{}, crawlSuggestConcurrency)
 
-	for si, seed := range seedWords {
-		for ei, eng := range targetEngines {
+launch:
+	for si, seed := range seeds {
+		for ei, eng := range engines {
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				break launch
+			}
 			wg.Add(1)
 			// utils.SafeGo 收口（Go 1.22+ 循环变量逐迭代语义下闭包捕获与原参数传递等价）：
-			// suggest 引擎 HTTP 抓取/编码转换 panic 不击穿进程
+			// suggest 引擎 HTTP 抓取/编码转换 panic 不击穿进程。
+			// SafeGo 恒会调用 fn（见 pkg/utils/recover.go），所以信号量释放与 wg.Done
+			// 一定成对执行，不会把槽永久占住。
 			utils.SafeGo(ctx, "geo.suggest.fetch", func(ctx context.Context) {
 				defer wg.Done()
+				defer func() { <-sem }()
 				suggests, err := eng.Fetch(ctx, seed)
 				mu.Lock()
 				defer mu.Unlock()
@@ -666,9 +757,7 @@ func (s *KeywordMiningService) CrawlSuggest(ctx context.Context, seedWords []str
 		}
 	}
 	wg.Wait()
-
-	sortSuggestResults(results)
-	return mergeSuggestResults(results)
+	return results
 }
 
 // LongtailTemplate 长尾词模板

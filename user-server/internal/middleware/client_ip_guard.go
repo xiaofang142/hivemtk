@@ -215,16 +215,26 @@ func requestPeerIP(c *gin.Context) string {
 //
 // 顺序要求：必须在注册**任何路由之前**调用。gin 的 `Use` 只对之后登记的路由生效，
 // 反过来装的话观测中间件会被静默跳过（不留任何报错）；`SetTrustedProxies` 同理应尽早。
+//
+// F-S037-03：env 解析失败时**绝不能直接返回**——gin.New() 的初始 trustedCIDRs 是
+// 0.0.0.0/0 + ::/0（信任所有对端），不调用 SetTrustedProxies 就等于允许任意调用方
+// 伪造 X-Forwarded-For，恰好与本文件"失配必须响亮"的前提相反。因此失败时先落内置
+// 私网默认名单（只信私网反代，公网对端伪造的 XFF 一律忽略），再把错误交给调用方记录。
 func ConfigureTrustedProxies(r *gin.Engine) ([]string, error) {
 	list, fromEnv, err := TrustedProxiesFromEnv()
 	if err != nil {
+		if setErr := applyTrustedProxies(r, DefaultTrustedProxies); setErr != nil {
+			logger.Errorf("[proxy] TRUSTED_PROXIES 非法且回落内置默认名单失败（引擎可能仍信任所有对端）: %v", setErr)
+		}
 		return nil, err
 	}
-	if setErr := r.SetTrustedProxies(list); setErr != nil {
+	if setErr := applyTrustedProxies(r, list); setErr != nil {
 		return list, setErr
 	}
-	guard := newClientIPGuard(list, clientIPGuardWarnHook)
-	r.Use(guard.handler())
+	if trustsAllPeers(list) {
+		logger.Warnf("[proxy] 可信反代名单包含 0.0.0.0/0 或 ::/0：gin 会信任任意对端的 X-Forwarded-For，" +
+			"限流/审计来源 IP 可被伪造。请把名单收窄到真实反代地址")
+	}
 	if fromEnv {
 		logger.Infof("[proxy] 可信反代名单来自 env TRUSTED_PROXIES：%s（%d 条）", strings.Join(list, ","), len(list))
 	} else if strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")) != "" {
@@ -240,4 +250,24 @@ func ConfigureTrustedProxies(r *gin.Engine) ([]string, error) {
 			"否则 ClientIP() 会退化成反代出口地址（全站同一限流桶）", len(list))
 	}
 	return list, nil
+}
+
+// applyTrustedProxies 把名单写进引擎并挂上失配观测中间件；两处必须同进同退。
+func applyTrustedProxies(r *gin.Engine, list []string) error {
+	if err := r.SetTrustedProxies(list); err != nil {
+		return err
+	}
+	r.Use(newClientIPGuard(list, clientIPGuardWarnHook).handler())
+	return nil
+}
+
+// trustsAllPeers 判定名单是否等于"信任所有对端"（gin 默认语义）。
+func trustsAllPeers(list []string) bool {
+	for _, e := range list {
+		switch strings.TrimSpace(e) {
+		case "0.0.0.0/0", "::/0":
+			return true
+		}
+	}
+	return false
 }

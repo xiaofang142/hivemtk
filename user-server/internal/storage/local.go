@@ -122,7 +122,13 @@ func (d *LocalDriver) UploadReader(ctx context.Context, reader io.Reader, size i
 	}
 
 	storagePath := d.tenantPathPrefix(ctx) + d.generatePath(folder, filename)
-	fullPath := filepath.Join(d.baseDir, storagePath)
+	// 写路径与读/删共用同一套 containment 校验：folder 由调用方传入，一旦有
+	// 调用方转发用户可控值（当前 material/channel_media/obs_config 都传 folder），
+	// 不校验就能用 "../.." 把文件写到存储根之外。
+	fullPath, err := d.resolve(storagePath)
+	if err != nil {
+		return "", "", err
+	}
 
 	if err := d.ensureDir(filepath.Dir(fullPath)); err != nil {
 		return "", "", fmt.Errorf("create upload dir failed: %w", err)

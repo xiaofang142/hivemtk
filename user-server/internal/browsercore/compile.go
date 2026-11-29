@@ -18,13 +18,41 @@ func CompileOpsScript(ops []Op, observe ObserveSpec, round int) string {
 		ops = []Op{}
 	}
 	observe.Normalize()
-	opsJSON, err := json.Marshal(ops)
+	roots := UploadRoots()
+	compiled := make([]Op, len(ops))
+	copy(compiled, ops)
+	// upload 的 path 在编译期解析并做根目录/符号链接校验：确认文案与 setInputFiles
+	// 都使用解析后的真实路径，调用方无法用自定义 label 隐藏实际读取的文件。
+	uploadPaths := make([]string, len(compiled))
+	confirmTexts := make([]string, len(compiled))
+	for i := range compiled {
+		if compiled[i].Op != OpUpload {
+			continue
+		}
+		resolved, err := ResolveUploadPath(compiled[i].Path, roots)
+		if err != nil {
+			confirmTexts[i] = fmt.Sprintf("上传本地文件被拒绝：%v", err)
+			continue
+		}
+		compiled[i].Path = resolved
+		uploadPaths[i] = resolved
+		confirmTexts[i] = fmt.Sprintf("上传本地文件：%s → %s", resolved, compiled[i].Target)
+	}
+	opsJSON, err := json.Marshal(compiled)
 	if err != nil {
 		opsJSON = []byte("[]")
 	}
 	obsJSON, err := json.Marshal(observe)
 	if err != nil {
 		obsJSON = []byte("{}")
+	}
+	uploadsJSON, err := json.Marshal(uploadPaths)
+	if err != nil {
+		uploadsJSON = []byte("[]")
+	}
+	confirmJSON, err := json.Marshal(confirmTexts)
+	if err != nil {
+		confirmJSON = []byte("[]")
 	}
 	return fmt.Sprintf(`
 const __OPS__ = %s;
@@ -33,6 +61,8 @@ const __OBSERVE_SPEC__ = Object.assign(
   %s || {}
 );
 const __ROUND_NO__ = %d;
+const __UPLOAD_PATHS__ = %s;
+const __CONFIRM_TEXTS__ = %s;
 const __WRITE_OPS__ = ["click", "fill", "press", "select", "upload"];
 
 async function __main__() {
@@ -123,7 +153,9 @@ async function __main__() {
     try {
       const isWrite = __WRITE_OPS__.indexOf(op.op) >= 0;
       if (isWrite && __CONFIRM_POLICY__ === "require") {
-        const allowed = await __awaitConfirm__(op.label || (op.op + " " + (op.target || "")));
+        // upload 必须显示编译期解析出的真实路径（op.label 不得覆盖/隐藏它）。
+        const prompt = __CONFIRM_TEXTS__[i] || op.label || (op.op + " " + (op.target || ""));
+        const allowed = await __awaitConfirm__(prompt);
         if (!allowed) {
           err = { code: "CONFIRM_DENIED", msg: "写确认被拒绝或超时", step: i };
           break;
@@ -169,7 +201,9 @@ async function __main__() {
           });
         }, arg);
       } else if (op.op === "upload") {
-        await page.setInputFiles(op.target, op.path);
+        const uploadPath = __UPLOAD_PATHS__[i];
+        if (!uploadPath) throw new Error("upload path 不在允许的上传目录内");
+        await page.setInputFiles(op.target, uploadPath);
       } else if (op.op === "screenshot") {
         const p = await page.screenshot({ path: __ARTIFACT_DIR__ + "/shot-" + Date.now() + ".png", fullPage: !!op.full_page });
         artifacts.push({ kind: "screenshot", path: p });
@@ -202,5 +236,5 @@ async function __main__() {
 }
 
 await __main__();
-`, string(opsJSON), string(obsJSON), round)
+`, string(opsJSON), string(obsJSON), round, string(uploadsJSON), string(confirmJSON))
 }

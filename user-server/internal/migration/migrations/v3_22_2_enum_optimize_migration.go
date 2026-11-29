@@ -52,6 +52,38 @@ func (m *EnumOptimizeMigration) createEnumIfNotExists(ctx context.Context, name 
 	return m.db.WithContext(ctx).Exec(sql).Error
 }
 
+// ensureEnumValues 幂等补齐枚举 label。
+//
+// 为什么必须在 ALTER COLUMN ... USING 之前：存量库的 ai_agents.agent_type /
+// channel_agent_bindings.channel_type 可能已经有代码写入的新值（lead_mining、qq、
+// wecomcs…）。v3.22.2 首次执行时 CREATE TYPE 只有老词表，convert 的
+// `USING col::text::enum` 会以 22P02 中止整条迁移链；枚举一旦建出，后续迁移没补
+// 的值则永久拒写。这里在建/查枚举后逐值查 pg_enum，缺了才 ADD VALUE：
+// 迁移执行器逐条 Exec（autocommit），ADD VALUE 不落事务块（PG 12 前不允许），
+// 且新 label 在下一条语句（转换）前已提交可用。重入为空操作。
+func (m *EnumOptimizeMigration) ensureEnumValues(ctx context.Context, name string, values []string) error {
+	for _, v := range values {
+		var present bool
+		err := m.db.WithContext(ctx).Raw(
+			`SELECT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+			 WHERE t.typname = ? AND e.enumlabel = ?)`,
+			name, v,
+		).Scan(&present).Error
+		if err != nil {
+			return fmt.Errorf("检查 ENUM %s 值 %s 失败: %w", name, v, err)
+		}
+		if present {
+			continue
+		}
+		if err := m.db.WithContext(ctx).Exec(
+			fmt.Sprintf(`ALTER TYPE %q ADD VALUE '%s'`, name, v),
+		).Error; err != nil {
+			return fmt.Errorf("ENUM %s ADD VALUE %s 失败: %w", name, v, err)
+		}
+	}
+	return nil
+}
+
 func (m *EnumOptimizeMigration) alterColumnToEnum(ctx context.Context, table, column, enumType, defaultVal string) error {
 	stmts := []string{
 		fmt.Sprintf(`ALTER TABLE %q ALTER COLUMN %q DROP DEFAULT`, table, column),
@@ -74,10 +106,16 @@ func (m *EnumOptimizeMigration) Up(ctx context.Context) error {
 	}
 
 	enums := map[string][]string{
-		"agent_type_enum": {"sales", "customer_service", "hybrid"},
+		// lead_mining 由 model.AgentTypeLeadMining 写入（service/lead_mining_agent.go）；
+		// 枚举词表必须覆盖代码常量，否则升级转换 22P02、转换后新值永久拒写。
+		"agent_type_enum": {"sales", "customer_service", "hybrid", "lead_mining"},
 		"agent_mode_enum": {"passive", "active"},
+		// qq/wecomcs/onebot/slack/wecombot/custom 与 model.ChannelType* 常量
+		// （internal/model/ai_agent.go）及 capability_runtime 的平台批一致；
+		// v3.92/v3.98 只补桥接/店铺渠道，漏的正是这批模型常量。
 		"channel_type_enum": {"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
-			"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed"},
+			"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
+			"qq", "wecomcs", "onebot", "slack", "wecombot", "custom"},
 		"kb_type_enum":             {"faq", "rag", "sop"},
 		"kb_owner_type_enum":       {"private", "shared"},
 		"asset_bundle_scope_enum":  {"private", "shared", "official"},
@@ -87,6 +125,11 @@ func (m *EnumOptimizeMigration) Up(ctx context.Context) error {
 	for name, values := range enums {
 		if err := m.createEnumIfNotExists(ctx, name, values); err != nil {
 			return fmt.Errorf("创建 ENUM %s 失败: %w", name, err)
+		}
+		// 已存在的枚举不会因 CREATE TYPE IF NOT EXISTS 扩容：老库（含 v3.22.2
+		// 旧版执行中断/重试的库）在这里补齐代码要写的新值。
+		if err := m.ensureEnumValues(ctx, name, values); err != nil {
+			return fmt.Errorf("补齐 ENUM %s 值失败: %w", name, err)
 		}
 	}
 

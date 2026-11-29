@@ -56,7 +56,7 @@ func (c *ClueController) GetClueList(ctx *gin.Context) {
 	if req.PageSize <= 0 {
 		req.PageSize = 20
 	}
-	clues, total, err := c.svc.ListWithQuery(ctx.Request.Context(), req)
+	clues, total, err := c.svc.ListWithQueryScoped(ctx.Request.Context(), req, getUserIDFromContext(ctx))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取线索列表失败")
 		return
@@ -146,7 +146,7 @@ func (c *ClueController) DeleteClue(ctx *gin.Context) {
 // @Success      200  {object}  response.Response  "成功"
 // @Router       /api/clues/statistics [get]
 func (c *ClueController) GetClueStatistics(ctx *gin.Context) {
-	statistics, err := c.svc.GetClueStatistics(ctx.Request.Context())
+	statistics, err := c.svc.GetClueStatisticsScoped(ctx.Request.Context(), 0, 0, getUserIDFromContext(ctx))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取线索统计失败")
 		return
@@ -183,7 +183,7 @@ func (c *ClueController) GetClueStatisticsWithRange(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误：时间窗无效（start 不得大于 end）")
 		return
 	}
-	stats, err := c.svc.GetClueStatisticsWithRange(ctx.Request.Context(), req.Start, req.End)
+	stats, err := c.svc.GetClueStatisticsWithRangeScoped(ctx.Request.Context(), req.Start, req.End, getUserIDFromContext(ctx))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取线索统计失败")
 		return

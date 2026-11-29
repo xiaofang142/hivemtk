@@ -47,16 +47,19 @@ func (r *FeedbackRecordRepository) Create(ctx context.Context, orm *model.Feedba
 // feedback_record 的 customer_accept=true：创建时 CustomerAccept=false（生成时尚
 // 不知客户是否接受），客户下一条消息进来 = 收到 AI 回复并继续对话 = 接受了。
 // 幂等，重复调用无副作用。
+//
+// 注意：GORM 的 UPDATE 只构建 UPDATE/SET/WHERE（v1.31.2 updateClauses），
+// Order/Limit 会被静默丢弃，直接 Order("id DESC").Limit(1) 会翻转该 session
+// 全部未接受行。这里用子查询把目标限定为「最近一条（未软删）」的 id，外层
+// 再要求它仍未接受：重复调用命中 0 行，保持幂等，也不会回头翻旧记录。
 func (r *FeedbackRecordRepository) UpdateCustomerAcceptBySession(ctx context.Context, sessionID string) (int64, error) {
 	if r == nil || r.db == nil || sessionID == "" {
 		return 0, nil
 	}
 	res := r.db.WithContext(ctx).
 		Model(&model.FeedbackRecordORM{}).
-		Where("session_id = ?", sessionID).
+		Where("id = (SELECT id FROM feedback_records WHERE session_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1)", sessionID).
 		Where("customer_accept = ?", false).
-		Order("id DESC").
-		Limit(1).
 		Update("customer_accept", true)
 	if res.Error != nil {
 		return 0, res.Error

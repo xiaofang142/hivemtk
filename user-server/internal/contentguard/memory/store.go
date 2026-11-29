@@ -504,6 +504,50 @@ func (r SanctionRepo) FindActive(_ context.Context, subjectType, subjectID strin
 	return nil, nil
 }
 
+// DeactivateExpired 收口已到期但仍 active 的临时处置（部分唯一索引的前置收口）。
+func (r SanctionRepo) DeactivateExpired(_ context.Context, subjectType, subjectID string, now time.Time) (int64, error) {
+	s := r.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for i := range s.sanctions {
+		row := &s.sanctions[i]
+		if row.SubjectType != subjectType || row.SubjectID != subjectID || !row.Active {
+			continue
+		}
+		if row.Level != model.SanctionLevelTemp || row.ExpiresAt == nil || row.ExpiresAt.After(now) {
+			continue
+		}
+		releasedAt := now
+		row.Active = false
+		row.ReleasedAt = &releasedAt
+		row.ReleaseReason = "到期自动失效"
+		n++
+	}
+	return n, nil
+}
+
+// DeactivateActive 批量解除该主体全部 active 处置（Release 的兜底）。
+func (r SanctionRepo) DeactivateActive(_ context.Context, subjectType, subjectID string, now time.Time, reason string, operatorID uint) (int64, error) {
+	s := r.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for i := range s.sanctions {
+		row := &s.sanctions[i]
+		if row.SubjectType != subjectType || row.SubjectID != subjectID || !row.Active {
+			continue
+		}
+		releasedAt := now
+		row.Active = false
+		row.ReleasedAt = &releasedAt
+		row.ReleaseReason = reason
+		row.OperatorID = operatorID
+		n++
+	}
+	return n, nil
+}
+
 // Get 取处置。
 func (r SanctionRepo) Get(_ context.Context, id uint64) (*model.GuardSanction, error) {
 	s := r.s

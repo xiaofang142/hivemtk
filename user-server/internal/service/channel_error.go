@@ -381,6 +381,9 @@ func (s *WebhookService) outboundSendFailed(ctx context.Context, channel Webhook
 	}
 	extra["send_failed_category"] = string(ce.Category)
 	extra["send_failed_reason"] = ce.Raw
+	// 失败时刻必须随行：只有状态和原因时无法判断「什么时候开始发不出去」，
+	// 也无法和平台回执/重试窗口对齐。
+	extra["send_failed_at"] = time.Now()
 
 	// 只有"本来就有一行出站记录"时才能就地改状态。AI 出站链路实际拿到的 hubMsg 是入站
 	// 消息的内存副本（ID==0、Direction=="inbound"），而 MarkOutboundSendFailed 的 WHERE

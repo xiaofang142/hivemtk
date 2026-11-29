@@ -2,9 +2,13 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/pkg/testutil"
+
+	"gorm.io/gorm"
 )
 
 // TestTryAdvisoryLock_AcquiresAndExcludes 锁必须真的拿到。
@@ -21,25 +25,33 @@ func TestTryAdvisoryLock_AcquiresAndExcludes(t *testing.T) {
 	ctx := context.Background()
 	const key = int64(9173001)
 
-	held, err := TryAdvisoryLock(ctx, db, key)
-	if err != nil {
-		t.Fatalf("TryAdvisoryLock 失败: %v", err)
-	}
-	if !held {
-		t.Fatal("锁没拿到：返回值 false 会被调用方读成「已有实例在运行」⇒ 实际从未加锁")
-	}
+	// 加锁与解锁必须落在同一后端会话：用 db.Connection 把两句钉在一条连接上。
+	// （池句柄下 ReleaseAdvisoryLock 现在会如实报 unlock=false —— 见 F-S002-04。）
+	err := db.Connection(func(tx *gorm.DB) error {
+		held, err := TryAdvisoryLock(ctx, tx, key)
+		if err != nil {
+			return fmt.Errorf("TryAdvisoryLock 失败: %w", err)
+		}
+		if !held {
+			t.Fatal("锁没拿到：返回值 false 会被调用方读成「已有实例在运行」⇒ 实际从未加锁")
+		}
 
-	// 同一 session 再取一次：PG 的会话级 advisory lock 可重入 ⇒ 仍为 true。
-	held2, err := TryAdvisoryLock(ctx, db, key)
-	if err != nil {
-		t.Fatalf("二次 TryAdvisoryLock 失败: %v", err)
-	}
-	if !held2 {
-		t.Log("二次加锁返回 false（会话级锁可重入时不会发生）")
-	}
+		// 同一 session 再取一次：PG 的会话级 advisory lock 可重入 ⇒ 仍为 true。
+		held2, err := TryAdvisoryLock(ctx, tx, key)
+		if err != nil {
+			return fmt.Errorf("二次 TryAdvisoryLock 失败: %w", err)
+		}
+		if !held2 {
+			t.Log("二次加锁返回 false（会话级锁可重入时不会发生）")
+		}
 
-	if err := ReleaseAdvisoryLock(ctx, db, key); err != nil {
-		t.Fatalf("ReleaseAdvisoryLock 失败: %v", err)
+		if err := ReleaseAdvisoryLock(ctx, tx, key); err != nil {
+			return fmt.Errorf("ReleaseAdvisoryLock 失败: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%v", err)
 	}
 }
 
@@ -247,5 +259,143 @@ func TestTryAdvisoryLockOnConn_NilDB(t *testing.T) {
 	}
 	if err := (*AdvisoryLockHandle)(nil).Release(context.Background()); err != nil {
 		t.Fatalf("nil 句柄 Release 应是空操作，实际: %v", err)
+	}
+}
+
+// TestAdvisoryLockReleaseDiscardsConnOnUnlockFailure 审计 F-S002-02：
+// 解锁失败时连接必须被**丢弃**，不能作为健康连接回到空闲池（旧实现只 Close）。
+func TestAdvisoryLockReleaseDiscardsConnOnUnlockFailure(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	ctx := context.Background()
+	const key = int64(9173020)
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("取 sql.DB 失败: %v", err)
+	}
+	// 先禁掉空闲保留，清掉历史 idle；再开 1 个槽位，让"归还 vs 丢弃"在 Stats 上可区分。
+	sqlDB.SetMaxIdleConns(0)
+	before := sqlDB.Stats()
+
+	handle, held, err := TryAdvisoryLockOnConn(ctx, db, key)
+	if err != nil || !held || handle == nil {
+		t.Fatalf("加锁失败: held=%v err=%v", held, err)
+	}
+	sqlDB.SetMaxIdleConns(1)
+	// 前置：这条连接确实在池外（InUse=1）。
+	if got := sqlDB.Stats().InUse; got < 1 {
+		t.Fatalf("夹具不成立：持锁连接未计入 InUse（%d）", got)
+	}
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := handle.Release(canceled); err == nil {
+		t.Fatal("解锁失败的 Release 必须返回错误（旧实现可能静默成功）")
+	}
+
+	// 旧实现：conn.Close 把仍持锁的会话还给空闲池 ⇒ Idle 增加。
+	// 修复后：driver.ErrBadConn 让 database/sql 物理关闭它 ⇒ Idle 不增加。
+	if after := sqlDB.Stats(); after.Idle > before.Idle {
+		t.Fatalf("解锁失败的连接被归还到空闲池（before idle=%d, after idle=%d）⇒ 该会话仍持有的 advisory lock 会滞留在池里",
+			before.Idle, after.Idle)
+	}
+
+	// 旧会话关闭后 PG 应已释放会话锁：同一键必须能重新拿到。
+	handle2, held2, err := TryAdvisoryLockOnConn(ctx, db, key)
+	if err != nil || !held2 || handle2 == nil {
+		t.Fatalf("解锁失败后锁未释放（旧会话仍存活）：held=%v err=%v", held2, err)
+	}
+	if err := handle2.Release(ctx); err != nil {
+		t.Fatalf("清理句柄失败: %v", err)
+	}
+}
+
+// TestReleaseAdvisoryLockReportsNotOwner 审计 F-S002-04：
+// pg_advisory_unlock 在别的会话上返回 false 且不报错，原语必须把它翻成 error。
+func TestReleaseAdvisoryLockReportsNotOwner(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	ctx := context.Background()
+	const key = int64(9173021)
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("取 sql.DB 失败: %v", err)
+	}
+	connA, err := sqlDB.Conn(ctx)
+	if err != nil {
+		t.Fatalf("取连接 A 失败: %v", err)
+	}
+	defer connA.Close()
+	var held bool
+	if err := connA.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&held); err != nil || !held {
+		t.Fatalf("连接 A 加锁失败: held=%v err=%v", held, err)
+	}
+	defer func() {
+		var rel bool
+		_ = connA.QueryRowContext(context.Background(), "SELECT pg_advisory_unlock($1)", key).Scan(&rel)
+	}()
+
+	// 连接 B（db.Connection 固定一条会话）尝试解锁 ⇒ 必须报错，不能返回 nil。
+	err = db.Connection(func(tx *gorm.DB) error {
+		return ReleaseAdvisoryLock(ctx, tx, key)
+	})
+	if err == nil {
+		t.Fatal("非持有会话的 ReleaseAdvisoryLock 返回 nil：锁泄漏会再次变成静默失败")
+	}
+}
+
+// TestAcquireAdvisoryXactLockRejectsPoolHandle 审计 F-S002-03：
+// 池句柄上的事务级锁在语句结束即释放，必须在 API 层拒绝。
+func TestAcquireAdvisoryXactLockRejectsPoolHandle(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	const key = int64(9173022)
+	if err := AcquireAdvisoryXactLock(context.Background(), db, key, 10*time.Millisecond); err == nil {
+		t.Fatal("池句柄上 AcquireAdvisoryXactLock 返回 nil：调用方以为持锁，实际语句一结束锁就没了")
+	}
+}
+
+// TestAdvisoryXactLockHeldInsideTransaction 修复后的正向契约：
+// 事务内能拿到，且事务提交前另一条会话拿不到。
+func TestAdvisoryXactLockHeldInsideTransaction(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if db == nil {
+		t.Fatal("测试库不可达")
+	}
+	ctx := context.Background()
+	const key = int64(9173023)
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := AcquireAdvisoryXactLock(ctx, tx, key, time.Second); err != nil {
+			return fmt.Errorf("事务内拿锁失败: %w", err)
+		}
+		sqlDB, err := db.DB()
+		if err != nil {
+			return err
+		}
+		conn, err := sqlDB.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		var otherHeld bool
+		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock($1)", key).Scan(&otherHeld); err != nil {
+			return err
+		}
+		if otherHeld {
+			return fmt.Errorf("事务持锁期间另一会话也拿到了同键：互斥失效")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

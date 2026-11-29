@@ -99,6 +99,17 @@ var resolveUploadParamMaxBytes = func(ctx context.Context) int64 {
 	return mbToBytes(service.GlobalConfigParam().GetInt(ctx, "misc", "upload_max_size_mb", 0))
 }
 
+// resolveUploadVirusScanEnabled / resolveUploadVirusScanURL 是病毒扫描配置的取值口，
+// 与 resolveMaxUploadBytes 同款包级变量：测试要能分别钉住「开了但没配 URL」
+// 「扫描器不可达」两种 fail-open 形态，而不必去造参数中心的 DB 记录。
+var resolveUploadVirusScanEnabled = func(ctx context.Context) bool {
+	return service.GlobalConfigParam().GetBool(ctx, "misc", "upload_virus_scan_enabled", false)
+}
+
+var resolveUploadVirusScanURL = func(ctx context.Context) string {
+	return service.GlobalConfigParam().GetString(ctx, "misc", "upload_virus_scan_url", "")
+}
+
 // resolveUploadMaxSize 定出本次上传真正生效的上限（字节）。
 // 优先级：env UPLOAD_MAX_SIZE > 参数中心 misc.upload_max_size_mb
 //
@@ -131,10 +142,10 @@ func UploadFile(ctx *gin.Context) {
 
 	// SaaS 配置面改造（B5，2026-11-17）：UPLOAD_VIRUS_SCAN / VIRUS_SCAN_URL 环境变量退役，
 	// 入参数中心 misc 组（upload_virus_scan_enabled / upload_virus_scan_url）。
-	if service.GlobalConfigParam().GetBool(ctx, "misc", "upload_virus_scan_enabled", false) {
+	if resolveUploadVirusScanEnabled(ctx) {
 		config.EnableVirusScan = true
 	}
-	if virusURL := service.GlobalConfigParam().GetString(ctx, "misc", "upload_virus_scan_url", ""); virusURL != "" {
+	if virusURL := resolveUploadVirusScanURL(ctx); virusURL != "" {
 		config.VirusScanURL = virusURL
 		config.EnableVirusScan = true
 	}
@@ -142,6 +153,12 @@ func UploadFile(ctx *gin.Context) {
 	// 多租户 on 模式下病毒扫描必须开启，否则拒绝上传（D-04）。
 	if tenant.IsMultiTenant() && !config.EnableVirusScan {
 		response.Error(ctx, http.StatusServiceUnavailable, "多租户模式下未配置病毒扫描，拒绝上传")
+		return
+	}
+	// 「开关开了但没有扫描服务地址」不等于「扫描通过」：旧实现会直接跳过扫描，
+	// 仍在响应里回 virus_clean=true。这里一律 fail-closed（F-S032-04）。
+	if config.EnableVirusScan && strings.TrimSpace(config.VirusScanURL) == "" {
+		response.Error(ctx, http.StatusServiceUnavailable, "病毒扫描已启用但未配置扫描服务地址，拒绝上传")
 		return
 	}
 
@@ -205,8 +222,13 @@ func UploadFile(ctx *gin.Context) {
 
 	virusScanned := false
 	virusClean := true
-	if config.EnableVirusScan && config.VirusScanURL != "" {
-		virusScanned, virusClean = scanFileForVirus(fileBytes, config.VirusScanURL)
+	if config.EnableVirusScan {
+		virusScanned, virusClean = scanUploadedFileForVirus(fileBytes, config.VirusScanURL)
+		if !virusScanned {
+			// 扫描器不可达/返回不可判定结果 ⇒ 拒绝，绝不把「没扫」当「干净」。
+			response.Error(ctx, http.StatusServiceUnavailable, "病毒扫描服务不可用，已拒绝上传")
+			return
+		}
 		if !virusClean {
 			response.Error(ctx, http.StatusBadRequest, "文件可能包含病毒，已拒绝上传")
 			return
@@ -380,17 +402,26 @@ func getFileType(ext string) string {
 	return "other"
 }
 
+// scanUploadedFileForVirus 是 UploadFile 调用扫描器的唯一出口，做成包级变量
+// 便于用例稳定复现「扫描器不可达」而不依赖真实网络。
+var scanUploadedFileForVirus = scanFileForVirus
+
+// scanFileForVirus 调用外部病毒扫描服务。
+//
+// 返回 scanned=false 表示「没有拿到有效判定」（网络错误、构造请求失败、
+// 非 200 且响应体不含 clean/ok），调用方必须按 fail-closed 拒绝上传；
+// 旧实现在这些分支返回 (false, true)，等价于扫描器一宕机就全部放行。
 func scanFileForVirus(fileData []byte, scanURL string) (scanned bool, clean bool) {
 	req, err := http.NewRequest("POST", scanURL, bytes.NewReader(fileData))
 	if err != nil {
-		return false, true
+		return false, false
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false, true
+		return false, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -400,13 +431,14 @@ func scanFileForVirus(fileData []byte, scanURL string) (scanned bool, clean bool
 		return true, true
 	}
 
-	responseStr := string(body)
-	if strings.Contains(strings.ToLower(responseStr), "clean") ||
-		strings.Contains(strings.ToLower(responseStr), "ok") {
+	responseStr := strings.ToLower(string(body))
+	if strings.Contains(responseStr, "clean") ||
+		strings.Contains(responseStr, "ok") {
 		return true, true
 	}
 
-	return true, false
+	// 非 200 且没有可识别的判定：这是「扫描不可用」，不是「发现病毒」。
+	return false, false
 }
 
 func parseInt64(s string) int64 {

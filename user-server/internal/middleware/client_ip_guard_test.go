@@ -157,3 +157,59 @@ func TestConfigureTrustedProxies_WiresEngineAndGuard(t *testing.T) {
 		t.Fatalf("不可信对端带 XFF 必须告警 1 次，实际 %d", warnings)
 	}
 }
+
+// TestConfigureTrustedProxies_InvalidOrUnsetIgnoresSpoofedXFF 是 F-S037-03 的
+// 红转绿锚点：env 非法时此前直接 return，gin.New() 保留默认 trustedCIDRs =
+// 0.0.0.0/0 + ::/0，于是任何公网对端都能用 X-Forwarded-For 冒充任意客户端 IP
+// （IP 维度锁定/审计来源全部失真）。现在必须回落到内置私网名单：公网对端的
+// XFF 一律不采信，ClientIP 返回真实 TCP 对端。
+func TestConfigureTrustedProxies_InvalidOrUnsetIgnoresSpoofedXFF(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	cases := []struct {
+		name string
+		env  string
+		want string
+	}{
+		{name: "invalid env", env: "10.0.0.0/8,not-an-ip", want: "198.51.100.9"},
+		{name: "unset env", env: "", want: "198.51.100.9"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TRUSTED_PROXIES", tc.env)
+			r := gin.New()
+			list, err := ConfigureTrustedProxies(r)
+			if tc.env != "" {
+				if err == nil {
+					t.Fatalf("非法 env 必须返回错误（让装配层记录），实际 nil list=%v", list)
+				}
+			} else if err != nil {
+				t.Fatalf("未设置 env 不应报错: %v", err)
+			}
+			r.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
+
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/ip", nil)
+			req.RemoteAddr = "198.51.100.9:1234" // 公网直连（非可信反代）
+			req.Header.Set("X-Forwarded-For", "1.2.3.4")
+			r.ServeHTTP(w, req)
+
+			if got := w.Body.String(); got != tc.want {
+				t.Fatalf("公网对端伪造的 XFF 必须被忽略：ClientIP=%q want=%q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTrustsAllPeers 钉住"信任所有对端"的识别（TRUSTED_PROXIES=0.0.0.0/0 的告警判据）。
+func TestTrustsAllPeers(t *testing.T) {
+	if !trustsAllPeers([]string{"10.0.0.0/8", "0.0.0.0/0"}) {
+		t.Fatalf("0.0.0.0/0 应判定为信任所有对端")
+	}
+	if !trustsAllPeers([]string{"::/0"}) {
+		t.Fatalf("::/0 应判定为信任所有对端")
+	}
+	if trustsAllPeers(DefaultTrustedProxies) {
+		t.Fatalf("内置私网名单不应判定为信任所有对端")
+	}
+}

@@ -5,11 +5,14 @@ package health
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,8 +21,31 @@ import (
 	"hivemtk-user/internal/app"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 )
+
+// correlationID 为一条探活失败生成 12 位关联 id（仅用于把对外文案和服务端
+// 日志对上号，不含任何部署信息）。
+func correlationID() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "unavailable"
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// maskedCheckError 把探活失败的内部原文留在服务端日志，对外只回固定类别 +
+// 关联 id（F-S005-06）。/health 与 /readyz 通常匿名可达，驱动错误里常带
+// host:port、DSN 片段、内网 DNS——原样返回等于免费给攻击者一张网络地图。
+func maskedCheckError(category string, err error) string {
+	if err == nil {
+		return ""
+	}
+	ref := correlationID()
+	logger.Errorf("[health] %s probe failed (ref=%s): %v", category, ref, err)
+	return category + " unavailable (ref=" + ref + ")"
+}
 
 // embeddingCriticalProvider 是「embedding 探活失败是否算整体不健康」的取值口。
 // SaaS 配置面改造（B14，2026-11-17）：HEALTH_EMBEDDING_CRITICAL 环境变量退役，
@@ -35,6 +61,37 @@ func SetEmbeddingCriticalProvider(fn func() bool) {
 }
 
 func embeddingCritical() bool { return embeddingCriticalProvider() }
+
+// migrationProblem 记录启动期迁移链未完成（失败或等待超时）。
+//
+// 迁移失败绝不能以"健康"姿态接流量：schema 半成品时业务查询可能整类 500，
+// 而 LB/K8s 只看探针。因此 Report 之后 /health 与 /readyz 一律 503，
+// 直到后台补等确认迁移链真正完成（或运维修好环境后重启）。
+// 存固定文案而不是原始错误：/health、/readyz 通常匿名可达，驱动错误可能带 DSN/内网地址。
+var migrationProblem atomic.Pointer[string]
+
+// ReportMigrationProblem 标记启动期迁移未完成（F-S025-06）。
+// 原始 err 只进服务端日志，对外只回固定类别 + 关联 id。
+func ReportMigrationProblem(err error) {
+	if err == nil {
+		return
+	}
+	ref := correlationID()
+	logger.Errorf("[health] startup migration incomplete (ref=%s): %v", ref, err)
+	msg := "database migration incomplete (ref=" + ref + ")"
+	migrationProblem.Store(&msg)
+}
+
+// ClearMigrationProblem 迁移链最终完成后解除降级。
+func ClearMigrationProblem() { migrationProblem.Store(nil) }
+
+// MigrationProblem 返回当前降级文案；ok=false 表示迁移链已完成/未上报。
+func MigrationProblem() (string, bool) {
+	if p := migrationProblem.Load(); p != nil {
+		return *p, true
+	}
+	return "", false
+}
 
 // Pinger Redis 健康检查接口（避免强制依赖 go-redis 模块）。
 type Pinger interface {
@@ -162,10 +219,20 @@ func (h *Handler) Check(c *gin.Context) {
 		dbStatus = "not_configured"
 	} else if probeErr != nil {
 		dbStatus = "down"
-		dbErr = probeErr.Error()
+		dbErr = maskedCheckError("database", probeErr)
 		overallOK = false
 	}
 	checks["database"] = gin.H{"status": dbStatus, "error": dbErr}
+
+	// F-S025-06：启动期迁移失败/超时后，补跑完成前不得报健康。
+	migrationStatus := "ok"
+	migrationErr := ""
+	if problem, incomplete := MigrationProblem(); incomplete {
+		migrationStatus = "incomplete"
+		migrationErr = problem
+		overallOK = false
+	}
+	checks["migration"] = gin.H{"status": migrationStatus, "error": migrationErr}
 
 	redisStatus := "not_configured"
 	redisErr := ""
@@ -173,7 +240,7 @@ func (h *Handler) Check(c *gin.Context) {
 		redisStatus = "ok"
 		if err := h.redis.Ping(ctx); err != nil {
 			redisStatus = "down"
-			redisErr = err.Error()
+			redisErr = maskedCheckError("cache", err)
 			overallOK = false
 		}
 	}
@@ -188,6 +255,10 @@ func (h *Handler) Check(c *gin.Context) {
 	checks["inference"] = gin.H{"status": infStatus, "error": infErr}
 
 	embStatus, embErr := embeddingStatus()
+	if embStatus == "down" && embErr != "" {
+		// embeddingStatus 的原文可能含内网 host:port；对外只留固定类别 + ref。
+		embErr = maskedCheckError("embedding", fmt.Errorf("%s", embErr))
+	}
 	checks["embedding"] = gin.H{"status": embStatus, "error": embErr}
 	if embStatus == "down" && embeddingCritical() {
 		overallOK = false
@@ -202,7 +273,13 @@ func (h *Handler) Check(c *gin.Context) {
 	}
 	if !overallOK {
 		data["status"] = "degraded"
-		response.ErrorWithBusinessCode(c, 50301, "service degraded", data)
+		// F-S005-07：/health 是 LB/K8s 的默认探针；只改 body 不改 HTTP 状态码，
+		// HTTP-only 探针永远看到"健康"。降级必须真实返回 503。
+		response.Envelope(c, http.StatusServiceUnavailable, response.Response{
+			Code:    50301,
+			Message: "service degraded",
+			Data:    data,
+		})
 		return
 	}
 	response.Success(c, data, "ok")
@@ -221,18 +298,27 @@ func (h *Handler) Ready(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 1*time.Second)
 	defer cancel()
 
+	if h.db == nil {
+		notReadyResponse(c, 50302, "database not initialized")
+		return
+	}
 	configured, dbErr := h.db(ctx)
 	if !configured {
 		notReadyResponse(c, 50302, "database not initialized")
 		return
 	}
 	if dbErr != nil {
-		notReadyResponse(c, 50303, "database: "+dbErr.Error())
+		notReadyResponse(c, 50303, maskedCheckError("database", dbErr))
+		return
+	}
+	// F-S025-06：半迁移的 schema 不接流量（只读探针 503，等后台补跑完成或运维修复）。
+	if problem, incomplete := MigrationProblem(); incomplete {
+		notReadyResponse(c, 50307, problem)
 		return
 	}
 	if h.redis != nil {
 		if err := h.redis.Ping(ctx); err != nil {
-			notReadyResponse(c, 50304, "redis: "+err.Error())
+			notReadyResponse(c, 50304, maskedCheckError("cache", err))
 			return
 		}
 	}
@@ -241,7 +327,11 @@ func (h *Handler) Ready(c *gin.Context) {
 		return
 	}
 	if embStatus, embErr := embeddingStatus(); embStatus == "down" && embeddingCritical() {
-		notReadyResponse(c, 50306, "embedding: "+embErr)
+		reason := "embedding unavailable"
+		if embErr != "" {
+			reason = maskedCheckError("embedding", fmt.Errorf("%s", embErr))
+		}
+		notReadyResponse(c, 50306, reason)
 		return
 	}
 	response.Success(c, gin.H{

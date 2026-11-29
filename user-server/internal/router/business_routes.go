@@ -319,12 +319,17 @@ func setupIntegrationRoutes(auth *gin.RouterGroup) {
 		admin.POST("/integrations/:id/sync-customers", integrationCtrl.SyncCustomers)
 		admin.POST("/integrations/:id/sync-products", integrationCtrl.SyncProducts)
 	}
-	// 旧契约（T-P2-02 起标记 deprecation，保留一个大版本）：挂在 auth 组里，
-	// 语义是"调用方是我们的登录用户"。外部电商平台不该持有会话票，所以新对接走
-	// setupOrderWebhookRoutes 那条公开 + HMAC 的路径。这里不删、也不改成验签 ——
+	// 旧契约（T-P2-02 起标记 deprecation，保留一个大版本）：语义是"调用方是我们的
+	// 登录用户"。外部电商平台不该持有会话票，所以新对接走 setupOrderWebhookRoutes
+	// 那条公开 + HMAC 的路径。这里不删、也不改成验签 ——
 	// 现网可能真有内部服务在用它，直接换语义会把能跑的调用打挂；改为每次命中
 	// 回 deprecation 头 + 限速告警，日志即下线前的名单。
+	//
+	// 2026-11-29 审计 F-S029-02：旧路径曾只要"已登录"就能写订单镜像并驱动
+	// payment 记账，任何租户内员工账号都能碰到钱的链路。保留语义（会话票）但把
+	// 主体升到管理员档：内部服务使用的账号本来就是 admin/平台运营方角色。
 	auth.POST(orderWebhookLegacyPath,
+		middleware.AdminAuthMiddleware(),
 		middleware.LegacyDeprecationNotice(orderWebhookSuccessorPrefix),
 		integrationCtrl.ReceiveOrderWebhook)
 }

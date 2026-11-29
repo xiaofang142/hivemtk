@@ -29,15 +29,22 @@ package connector
 //   C1-6 输出：Executor.Call 的统一信封 map 原样进 ToolResult.Data；错误原样透传
 //       （平台错误进 error 面，不包装成成功）；回灌 LLM 的截断沿 executor 既有
 //       MaxContentLen 面，不新造第二套截断。
+//   C1-7 租户/店铺限定（F-S007-01）：preset 凭证是 preset 全局的，只读端点必须
+//       声明 CapabilityCellRef 才能被租户调用（要求 tenant+shop+店铺证据三者匹配）；
+//       未声明 Cell 的只读端点只对系统/后台调用开放，租户调用 fail-closed。
+//       写端点还必须绑定 CapabilityRequestBuilder（C1-3 的注册期 skip），否则
+//       不会出现在工具目录里（F-S007-02）。
 
 import (
 	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/capregistry"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -102,6 +109,14 @@ func bridgePresetsWithExecutor(presets []ConnectorPreset, exec *Executor) ([]too
 					Reason: "写端点缺少已登记店铺动作能力格，fail-closed 不桥接"})
 				continue
 			}
+			if risk == tooluse.RiskHighWrite && !writeExecutionBound(exec) {
+				// F-S007-02：没有 CapabilityRequestBuilder 的执行器永远无法执行写端点
+				// （默认授权器在 DB 查询后也必然 deny）。注册一个带审批包装却注定
+				// 失败的写工具属于契约欺骗，注册期直接跳过并给出明确原因。
+				rep.Skipped = append(rep.Skipped, BridgeSkipReason{Preset: p.Name, Endpoint: ep.Name,
+					Reason: "写端点未绑定能力执行目标（无请求构造器），fail-closed 不桥接"})
+				continue
+			}
 			t := &dialectTool{
 				base: tooluse.BaseTool{
 					NameVal:        bridgeToolName(presetName, endpointName),
@@ -138,6 +153,54 @@ func registeredCapabilityCellRef(ref *CapabilityCellRef) bool {
 	}
 	_, ok := capregistry.FindCellDefinition(ref.Product, ref.Region, ref.Action, ref.Carrier)
 	return ok
+}
+
+// writeExecutionBound 执行器是否绑定了可执行的写请求构造器。
+func writeExecutionBound(exec *Executor) bool {
+	return exec != nil && exec.execution != nil && exec.execution.builder != nil
+}
+
+// authorizeBridgedRead 只读端点的租户/店铺限定（F-S007-01）。
+//
+// preset 的凭证是 preset 全局的（一个 platform 一把 key），只读端点又接受模型
+// 传入的任意 order_id/tracking_no；不做限定的话，任何租户都能借共享凭证读别的
+// 店铺/租户的记录。能在本层表达的只有「租户 + 店铺能力格证据」：
+//   - 端点声明了 Cell：要求租户上下文 + shop 参数 + 与 (tenant, shop, action)
+//     完全匹配的店铺证据，与写路径同一套 ResolveCell 判据；
+//   - 端点没声明 Cell：无法证明这次读取属于调用租户 —— 租户调用一律 fail-closed
+//     （系统/后台调用没有跨租户归属问题，保持原行为）。
+//
+// 拒绝发生在任何网络出站之前（dialectTool.Execute 的第一条语句）。
+func authorizeBridgedRead(ctx context.Context, ref *CapabilityCellRef, args map[string]any) error {
+	tenantID, hasTenant := tenant.FromContext(ctx)
+	tenantScoped := hasTenant && !tenant.IsSystemScope(ctx)
+	if !validCapabilityCellRef(ref) {
+		if tenantScoped {
+			return fmt.Errorf("%w: 只读端点缺少店铺能力格，租户调用无法限定跨租户读取范围", ErrCapabilityCellDenied)
+		}
+		return nil
+	}
+	if !tenantScoped {
+		return fmt.Errorf("%w: 只读端点要求租户上下文", ErrCapabilityCellDenied)
+	}
+	shopArgument := ref.ShopArgument
+	if shopArgument == "" {
+		shopArgument = "shop_id"
+	}
+	shop, _ := args[shopArgument].(string)
+	if strings.TrimSpace(shop) == "" {
+		return fmt.Errorf("%w: 只读端点缺少店铺绑定参数 %s", ErrCapabilityCellDenied, shopArgument)
+	}
+	evidence, ok := capregistry.CellEvidenceFromContext(ctx)
+	if !ok {
+		return fmt.Errorf("%w: 只读端点缺少店铺证据", ErrCapabilityCellDenied)
+	}
+	key := capregistry.CellKey{TenantID: tenantID, ShopID: shop, Product: ref.Product, Region: ref.Region, Action: ref.Action, Carrier: ref.Carrier}
+	resolution := capregistry.ResolveCell(key, &evidence, time.Now().UTC())
+	if !resolution.ProductionAllowed {
+		return fmt.Errorf("%w: %s", ErrCapabilityCellDenied, resolution.ReasonCode)
+	}
+	return nil
 }
 
 // bridgeToolName C1-1：connector.<preset>.<endpoint>（点分惯例，沿 order.lookup/
@@ -223,6 +286,11 @@ func (t *dialectTool) RiskLevel() tooluse.ToolRiskLevel { return t.base.RiskLeve
 // Execute 经既有 Executor.Call 执行（SSRF/未注册方言/平台错误语义全部复用
 // connector 既有实现，不重写）。
 func (t *dialectTool) Execute(ctx context.Context, args map[string]any) (tooluse.ToolResult, error) {
+	if endpointReadOnly(t.endpoint) {
+		if err := authorizeBridgedRead(ctx, t.endpoint.Cell, args); err != nil {
+			return tooluse.ErrorResult(t.Name(), err), err
+		}
+	}
 	out, err := t.exec.Call(ctx, t.preset.Config, t.endpoint, args)
 	if err != nil {
 		return tooluse.ErrorResult(t.Name(), err), err

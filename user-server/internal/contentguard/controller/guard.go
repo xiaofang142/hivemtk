@@ -202,13 +202,13 @@ type policyReq struct {
 	SubjectType       string `json:"subject_type"`
 	Enabled           *bool  `json:"enabled"`
 	Scenes            string `json:"scenes"`
-	BlockSeverity     int    `json:"block_severity"`
-	ReviewSeverity    int    `json:"review_severity"`
+	BlockSeverity     *int   `json:"block_severity"`
+	ReviewSeverity    *int   `json:"review_severity"`
 	BlockAction       string `json:"block_action"`
-	EscalatePermanent int    `json:"escalate_permanent"`
-	TempFreezeMinutes int    `json:"temp_freeze_minutes"`
-	WindowMinutes     int    `json:"window_minutes"`
-	APISampleRate     int    `json:"api_sample_rate"`
+	EscalatePermanent *int   `json:"escalate_permanent"`
+	TempFreezeMinutes *int   `json:"temp_freeze_minutes"`
+	WindowMinutes     *int   `json:"window_minutes"`
+	APISampleRate     *int   `json:"api_sample_rate"`
 	APIEnabled        *bool  `json:"api_enabled"`
 }
 

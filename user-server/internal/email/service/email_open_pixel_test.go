@@ -37,7 +37,9 @@ func TestBuildEmailMessageSignsPixelForThisRecipient(t *testing.T) {
 	svc := NewEmailSendService()
 	svc.SetOpenPixelLinker(linker)
 
-	svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	if _, err := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example")); err != nil {
+		t.Fatalf("组装邮件失败: %v", err)
+	}
 
 	if linker.calls != 1 {
 		t.Fatalf("签发调用 %d 次，期望 1 次", linker.calls)
@@ -82,7 +84,10 @@ func TestBuildEmailMessageFailOpenWhenPixelSigningFails(t *testing.T) {
 	svc := NewEmailSendService()
 	svc.SetOpenPixelLinker(linker)
 
-	m := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	m, err := svc.buildEmailMessage(context.Background(), stubSmtp(), newHeaderTestSend("a@b.example"))
+	if err != nil {
+		t.Fatalf("组装邮件失败: %v", err)
+	}
 	if got := headerOrEmpty(m, "To"); got != "a@b.example" {
 		t.Errorf("像素签发失败把信本身也带坏了，To = %q", got)
 	}

@@ -13,7 +13,7 @@ import (
 // v3.92.0（桥接渠道枚举扩容）验收判据：
 //
 //	① 空操作分支：channel_type_enum 不存在（v3.22.2 未跑）时 Up 不报错、不抢先建 ENUM；
-//	② 存量库形态重建：按 v3.22.2 建 12 值 ENUM 并把 channel_agent_bindings.channel_type
+//	② 存量库形态重建：按 v3.22.2 建 18 值 ENUM 并把 channel_agent_bindings.channel_type
 //	   转成 ENUM 后，五值（jd/bilibili/weibo/personal_wx/pdd）确认缺失——这是漂移现场；
 //	③ Up 补齐五值（pg_enum 可查，12+5=17）；
 //	④ 幂等重入：第二次 Up 不报错不重复；
@@ -58,7 +58,7 @@ func TestChannelTypeEnumBridgeValuesMigration(t *testing.T) {
 		t.Fatal("① ENUM 不存在时 Up 不得抢先创建 channel_type_enum")
 	}
 
-	// ② 重建 v3.22.2 存量形态：建表（varchar 列）→ 跑 v3.22.2（建 12 值 ENUM + 转列）
+	// ② 重建 v3.22.2 存量形态：建表（varchar 列）→ 跑 v3.22.2（建 18 值 ENUM + 转列）
 	if err := database.AutoMigrate(&model.ChannelAgentBinding{}); err != nil {
 		t.Fatalf("② 重建 channel_agent_bindings 失败: %v", err)
 	}
@@ -157,9 +157,12 @@ func enumLabelsOrFatal(t *testing.T, db *gorm.DB) map[string]bool {
 	return set
 }
 
-// v3222ChannelTypeEnumValues 是 v3.22.2 建枚举时的 12 值快照（与该迁移
+// v3222ChannelTypeEnumValues 是 v3.22.2 建枚举时的词表快照（与该迁移
 // enums map 保持字面一致；此处复制而非引用私有变量，避免为测试改生产代码签名）。
+// S024 修复后 v3.22.2 已含模型常量 qq/wecomcs/onebot/slack/wecombot/custom，
+// 本快照随之扩容——它是下面计数断言的基线，不是"12 值"的历史常量。
 var v3222ChannelTypeEnumValues = []string{
 	"telegram", "wecom", "feishu", "whatsapp", "dingtalk",
 	"douyin", "xiaohongshu", "kuaishou", "xianyu", "tiktok", "web", "web_embed",
+	"qq", "wecomcs", "onebot", "slack", "wecombot", "custom",
 }

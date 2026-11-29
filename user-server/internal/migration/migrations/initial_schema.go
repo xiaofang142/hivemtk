@@ -386,4 +386,10 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewChannelCodeUnifyMigration(db))
 	// v3.117.0（item2）：线索通知耐久 outbox 与独立送达历史；Down 只回滚本 lane 两表。
 	register(NewLeadNotifyOutboxMigration(db))
+	// v3.118.0：线索批量导入去重的库级唯一兜底——非空且未软删的
+	// (tenant_id, type, account) 建部分唯一索引，仓库侧 ON CONFLICT 依赖它推断目标。
+	register(NewClueDedupPartialUniqueMigration(db))
+	// v3.119.0：内容安全闸——同一主体至多一行生效处置的部分唯一索引。
+	// 先把过期未收口的临时行与历史并发重复行收口，再建索引（幂等可重入）。
+	register(NewGuardSanctionActiveUniqueMigration(db))
 }

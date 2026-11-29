@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // CRM-22/23：员工 CRM 助手的服务端受限会话与行动草稿审批闭环。
@@ -436,7 +438,7 @@ func (s *CRMActionApprovalService) CreateDraft(ctx context.Context, scope CRMAss
 	}
 	now := s.now()
 	d := &CRMActionApprovalDraft{
-		ID: fmt.Sprintf("draft_%d", now.UnixNano()), SessionID: scope.SessionID,
+		ID: fmt.Sprintf("draft_%d_%s", now.UnixNano(), uuid.NewString()[:8]), SessionID: scope.SessionID,
 		TenantID: scope.TenantID, EmployeeID: scope.EmployeeID,
 		BusinessType: businessType, PayloadJSON: payload,
 		Evidence: append([]string(nil), evidence...), ObjectVersion: objectVersion,

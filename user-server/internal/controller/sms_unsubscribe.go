@@ -1,12 +1,11 @@
 package controller
 
 import (
-	"crypto/subtle"
 	"encoding/csv"
 	"net/http"
-	"os"
 	"strconv"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
 	smssvc "hivemtk-user/internal/service/sms"
 
@@ -51,13 +50,18 @@ type InboundSmsWebhookRequest struct {
 // 处理运营商推送的上行短信（用户回复）
 // 自动识别退订关键词并加入退订名单
 func (c *SmsUnsubscribeController) InboundSmsWebhook(ctx *gin.Context) {
-
-	if want := os.Getenv("EMAIL_WEBHOOK_SECRET"); want != "" {
-		if subtle.ConstantTimeCompare([]byte(ctx.GetHeader("X-Webhook-Secret")), []byte(want)) != 1 {
-			ctx.String(http.StatusUnauthorized, "invalid webhook secret")
-			return
-		}
+	// F-S032-02：公开上行短信入口必须有可验证的密钥，且租户归属要落在签名
+	// 覆盖范围内。旧实现「EMAIL_WEBHOOK_SECRET 未配置就匿名放行 + 租户取
+	// 调用方的 tenant_code」等于让任何人替任意租户写退订名单。
+	authMode, ok := guardInboundSMSWebhook(ctx)
+	if !ok {
+		return
 	}
+	if c.svc == nil {
+		response.Error(ctx, http.StatusServiceUnavailable, "短信退订服务未初始化")
+		return
+	}
+
 	var req InboundSmsWebhookRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "参数错误："+err.Error())
@@ -65,7 +69,17 @@ func (c *SmsUnsubscribeController) InboundSmsWebhook(ctx *gin.Context) {
 	}
 	// 上行短信只有手机号，无法反查唯一租户（同一号码可属于多个租户）：
 	// on 模式必须由 webhook 地址上的 tenant_code 显式声明归属，缺失即拒绝。
-	requestCtx, err := resolvePublicTenantCtx(ctx, ctx.Query("tenant_code"))
+	// 已签名模式下该短码同时是签名串的一部分，改了短码签名即失效；
+	// 旧共享口令模式不消费调用方的任何租户线索，一律绑定默认租户。
+	tenantCode := ""
+	if authMode == smsInboundAuthSigned {
+		tenantCode = smsWebhookTenantHint(ctx)
+		if tenant.IsMultiTenant() && tenantCode == "" {
+			response.Error(ctx, http.StatusBadRequest, "多租户模式下必须显式提供 tenant_code")
+			return
+		}
+	}
+	requestCtx, err := resolvePublicTenantCtx(ctx, tenantCode)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, "无法确定租户："+err.Error())
 		return
@@ -164,6 +178,23 @@ func (c *SmsUnsubscribeController) ListUnsubscribes(ctx *gin.Context) {
 // @Summary GET /api/sms/unsubscribe/export
 // @Tags      sms-unsubscribe
 // @Router    /api/sms/unsubscribe/export [get]
+// sanitizeCSVField 中和电子表格公式注入（F-S032-03）。
+//
+// encoding/csv 只负责引号/分隔符转义，不会阻止以 = + - @ 制表符或回车开头的
+// 单元格被 Excel/WPS 当公式执行。Phone 来自匿名上行 webhook、Reason 来自
+// 手动添加请求体，导出前必须加单引号前缀让表格软件按文本处理。
+func sanitizeCSVField(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	default:
+		return v
+	}
+}
+
 // ExportUnsubscribes GET /api/sms/unsubscribe/export
 //
 // 导出退订名单 CSV
@@ -182,7 +213,13 @@ func (c *SmsUnsubscribeController) ExportUnsubscribes(ctx *gin.Context) {
 	w := csv.NewWriter(ctx.Writer)
 	_ = w.Write([]string{"phone", "reason", "unsubscribed_at", "source_message_id", "keyword_matched"})
 	for _, r := range records {
-		_ = w.Write([]string{r.Phone, r.Reason, r.UnsubscribedAt.Format("2006-01-02 15:04:05"), r.SourceMessageID, r.KeywordMatched})
+		_ = w.Write([]string{
+			sanitizeCSVField(r.Phone),
+			sanitizeCSVField(r.Reason),
+			sanitizeCSVField(r.UnsubscribedAt.Format("2006-01-02 15:04:05")),
+			sanitizeCSVField(r.SourceMessageID),
+			sanitizeCSVField(r.KeywordMatched),
+		})
 	}
 	w.Flush()
 }

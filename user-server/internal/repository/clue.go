@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ClueRepository interface {
@@ -22,8 +23,15 @@ type ClueRepository interface {
 	Delete(ctx context.Context, id string) error
 	GetClueStatistics(ctx context.Context) ([]map[string]any, error)
 	GetClueStatisticsWithRange(ctx context.Context, start, end int64) ([]map[string]any, error)
+	// GetClueStatisticsFiltered 按来源账号集合聚合；accounts=nil 全量，空切片返回全零。
+	GetClueStatisticsFiltered(ctx context.Context, start, end int64, accounts []string) ([]map[string]any, error)
 	GetLeadMiningStats(ctx context.Context) (map[string]any, error)
 	GetLeadMiningStatsWithRange(ctx context.Context, start, end int64) (map[string]any, error)
+	// GetLeadMiningStatsScoped 按员工可见来源账号聚合；accounts=nil 表示管理员全量，
+	// 空切片表示受限且无授权（返回全零统计，不查库、不回退全量）。
+	GetLeadMiningStatsScoped(ctx context.Context, accounts []string) (map[string]any, error)
+	// GetLeadMiningStatsScopedWithRange 受限员工按来源账号 + 时间窗聚合。
+	GetLeadMiningStatsScopedWithRange(ctx context.Context, start, end int64, accounts []string) (map[string]any, error)
 	GetClueAllList(ctx context.Context, clueType int64) ([]*model.Clue, int64, error)
 	GetWhatsappClues(ctx context.Context) ([]*model.Clue, int64, error)
 	ExistsByTypeAndAccount(ctx context.Context, clueType int64, account string) (bool, error)
@@ -148,10 +156,29 @@ func (r *clueRepo) BatchCreateWithDedup(ctx context.Context, clues []*model.Clue
 		return 0, skipCount, nil
 	}
 
-	if err := r.db.WithContext(ctx).CreateInBatches(toInsert, 100).Error; err != nil {
-		return 0, skipCount, err
+	// 写入用 ON CONFLICT ... DO NOTHING：上面的预扫只负责常规跳过计数，挡不住
+	// READ COMMITTED 下的 TOCTOU —— 两个导入源同时看到「不存在」会各插一行。
+	// 冲突目标必须逐列写出并带上部分索引的谓词（只写列名 PG 报 42P10）：
+	// 库里是 uq_clue_tenant_type_account (tenant_id, type, account)
+	// WHERE deleted_at IS NULL AND account <> ''（迁移 v3.118.0）。
+	res := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "tenant_id"},
+			{Name: "type"},
+			{Name: "account"},
+		},
+		TargetWhere: clause.Where{Exprs: []clause.Expression{
+			clause.Expr{SQL: "deleted_at IS NULL AND account <> ''"},
+		}},
+		DoNothing: true,
+	}).CreateInBatches(toInsert, 100)
+	if res.Error != nil {
+		return 0, skipCount, res.Error
 	}
-	successCount = int64(len(toInsert))
+	// RowsAffected 只算真正落库的行：被库级唯一兜底吞掉的（并发导入的另一侧刚写进去）
+	// 计为跳过，success+skip 才与本批条数对得上，调用方的导入报数不会虚高。
+	successCount = res.RowsAffected
+	skipCount += int64(len(toInsert)) - successCount
 	return successCount, skipCount, nil
 }
 
@@ -228,11 +255,23 @@ func (r *clueRepo) GetClueStatistics(ctx context.Context) ([]map[string]any, err
 // start/end 为 unix 秒；任一为 0 表示不设该侧边界，与原 GetClueStatistics 行为一致。
 // 服务端全量聚合，不设行数上限——避免前端拉列表自行聚合时的 10000 行静默截断。
 func (r *clueRepo) GetClueStatisticsWithRange(ctx context.Context, start, end int64) ([]map[string]any, error) {
+	return r.GetClueStatisticsFiltered(ctx, start, end, nil)
+}
+
+// GetClueStatisticsFiltered 按来源账号集合聚合类型统计。
+// accounts=nil 全量；空切片是“受限但零授权”，返回空数组，不能回退全量。
+func (r *clueRepo) GetClueStatisticsFiltered(ctx context.Context, start, end int64, accounts []string) ([]map[string]any, error) {
 	var statistics []map[string]any
+	if accounts != nil && len(accounts) == 0 {
+		return []map[string]any{}, nil
+	}
 	tx := r.db.WithContext(ctx).Model(&model.Clue{}).
 		Select("type AS type, COUNT(*) AS total, " +
 			"SUM(CASE WHEN COALESCE(is_verify,0) >= 1 THEN 1 ELSE 0 END) AS verify_total").
 		Where("deleted_at IS NULL")
+	if accounts != nil {
+		tx = tx.Where("source_account_id IN ?", accounts)
+	}
 	if start > 0 {
 		tx = tx.Where("create_time >= ?", start)
 	}
@@ -253,13 +292,49 @@ func (r *clueRepo) GetLeadMiningStatsWithRange(ctx context.Context, start, end i
 	return r.leadMiningStats(ctx, start, end)
 }
 
+// GetLeadMiningStatsScoped 受限员工只能看到授权来源账号的聚合。
+// accounts=nil 表示管理员全量；空切片是"有权限体系但一条授权都没有"，
+// 必须回全零而不是全量——否则空授权等于全量泄露。
+func (r *clueRepo) GetLeadMiningStatsScoped(ctx context.Context, accounts []string) (map[string]any, error) {
+	return r.GetLeadMiningStatsScopedWithRange(ctx, 0, 0, accounts)
+}
+
+// GetLeadMiningStatsScopedWithRange 受限员工按来源账号 + 时间窗聚合。
+func (r *clueRepo) GetLeadMiningStatsScopedWithRange(ctx context.Context, start, end int64, accounts []string) (map[string]any, error) {
+	if accounts != nil && len(accounts) == 0 {
+		return emptyLeadMiningStats(), nil
+	}
+	return r.leadMiningStatsFiltered(ctx, start, end, accounts)
+}
+
+func emptyLeadMiningStats() map[string]any {
+	return map[string]any{
+		"total":           int64(0),
+		"truncated":       false,
+		"by_type":         []map[string]any{},
+		"by_lead_role":    []map[string]any{},
+		"by_status":       []map[string]any{},
+		"by_channel":      []map[string]any{},
+		"by_conversation": []map[string]any{},
+	}
+}
+
 func (r *clueRepo) leadMiningStats(ctx context.Context, start, end int64) (map[string]any, error) {
+	return r.leadMiningStatsFiltered(ctx, start, end, nil)
+}
+
+func (r *clueRepo) leadMiningStatsFiltered(ctx context.Context, start, end int64, accounts []string) (map[string]any, error) {
 	db := r.db.WithContext(ctx).Model(&model.Clue{}).Where("deleted_at IS NULL")
 	if start > 0 {
 		db = db.Where("create_time >= ?", start)
 	}
 	if end > 0 {
 		db = db.Where("create_time <= ?", end)
+	}
+	if accounts != nil {
+		// 来源账号的权威列是 source_account_id（线索表的 account 是
+		// platform:customer 统一客户键，不能拿来当账号 ACL）。
+		db = db.Where("source_account_id IN ?", accounts)
 	}
 	var byRole []map[string]any
 	if err := db.Session(&gorm.Session{}).Select("COALESCE(NULLIF(lead_role,''),'unknown') AS lead_role, COUNT(*) AS total").

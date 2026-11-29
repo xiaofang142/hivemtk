@@ -95,3 +95,35 @@
 ### 最终判定：**NOT CONVERGED**
 
 产品主线的**入站、收件箱、客户识别、AI 回复可见性、RBAC、通知、GEO、统计**已打通并修复 10 项问题；但**人工/AI 外发**仍被能力证据缺口阻断，**线索判定**因无 LLM 不可达。按 R4 分别归入 UNRESOLVED（承接：运营管理员完成业务账号授权）与 UNREACHABLE（承接：部署/推理负责人）。
+
+---
+
+## 8. 2026-11-29 更新（免费 API + 全链路复测）
+
+| AC-ID | 旧状态 | 新状态 | 证据 |
+|---|---|---|---|
+| AC-R16 | FAIL | **FIXED（本地模拟桥接） / 真实平台 UNREACHABLE** | `message_hub.id=291`（AI）与 `id=289`（人工）均 pending→outbox 拉取→ack→`delivered`；收件箱 `last_message_from=ai/staff`、unread=0。无真实 TikTok 扩展，送达为模拟 ack。 |
+| AC-R17 | UNREACHABLE | **PASS** | `lead_mining_judgements.id=144`：matched=true、intent=98、degraded=false、evidence_complete=true；`clues.id=40ba0112-...` 入库。 |
+
+### 新增修复（详见 `11_FINAL_FULL_JOURNEY.md`）
+
+- LLM 健康检查 `/health` 404 → `/models` 回退，修复可用 provider 被熔断
+- “测试模型连通性”补 legacy 执行场景；fan-out 同修
+- embedding 超时快速失败 + 查询向量化 10s 上限，避免检索拖死 AI
+- 线索尾判每 5s 空转（forced 标志跨队列丢失 + 水位只清 exact seq）
+- off 模式出站租户缺失（`outbound account tenant required` / `tenant_scope_invalid`）
+- 桥接 outbox/ack off 模式 403
+- AI/人工外发后收件箱预览不同步；人工回复用错会话键
+- 桥接 Queued 被误判“未送达”；免打扰排队被误报 failed
+
+### 测试状态
+
+- `internal/aiagent/llm` 全量：**PASS**
+- 目标 service / bridge / retrieval 用例：**PASS**
+- 全量 `internal/service`：**FAIL / 10m 超时**，集中在并行改动中的外发生命周期/能力测试夹具（`outbound lifecycle store unavailable`、`explicit outbound account 1 not found`），不能宣称全绿。
+
+### 最终判定（更新）
+
+- **本地模拟全旅程：CONVERGED**（入站、AI 回复、非降级线索、线索入库、AI/人工外发、outbox/ack、收件箱回显）
+- **生产/真实渠道：NOT CONVERGED**（真实平台送达、生产级能力证据、全量 service 测试绿均未闭合）
+

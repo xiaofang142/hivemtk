@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -249,7 +250,7 @@ func (r *customerRepository) List(ctx context.Context, page, limit int, keyword 
 		return nil, 0, err
 	}
 
-	if err := q.Offset(offset).Limit(limit).Order("created_at DESC").Find(&customers).Error; err != nil {
+	if err := q.Offset(offset).Limit(limit).Order("created_at DESC, id DESC").Find(&customers).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -289,7 +290,7 @@ func (r *customerRepository) ListBySourceScope(ctx context.Context, page, limit 
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Offset(offset).Limit(limit).Order("created_at DESC").Find(&customers).Error; err != nil {
+	if err := q.Offset(offset).Limit(limit).Order("created_at DESC, id DESC").Find(&customers).Error; err != nil {
 		return nil, 0, err
 	}
 	return customers, total, nil
@@ -481,6 +482,9 @@ func (r *customerRepository) FindByIdentityAll(ctx context.Context, phone, email
 // CountAll 返回当前租户未删除客户总数。供客户旅程总览把“尚未进入旅程索引”
 // 的客户补成陌生客户，避免总览读数远小于客户 360。
 func (r *customerRepository) CountAll(ctx context.Context) (int64, error) {
+	if _db.GetDB() == nil {
+		return 0, errors.New("customer store unavailable")
+	}
 	var n int64
 	if err := dbFromCtx(ctx).Model(&model.Customer{}).Count(&n).Error; err != nil {
 		return 0, err
@@ -638,7 +642,14 @@ func (r *customerRepository) SearchByFilter(ctx context.Context, filter Customer
 	q := dbFromCtx(ctx).Model(&model.Customer{})
 
 	if filter.Tag != "" {
-		q = q.Where("tags::jsonb @> ?", fmt.Sprintf(`["%s"]`, escapeJSONString(filter.Tag)))
+		// 不能手拼 `["..."]`：JSON 字符串不允许裸控制字符（\n/\t/未配对代理），
+		// 手写转义只处理 '"' 和 '\'，标签里带换行就会让 PG 以
+		// 22P02 invalid input syntax for type json 拒掉整条分段查询。
+		tagJSON, err := json.Marshal([]string{filter.Tag})
+		if err != nil {
+			return nil, 0, err
+		}
+		q = q.Where("tags::jsonb @> ?", string(tagJSON))
 	}
 	if filter.HasRFMMin {
 		q = q.Where("rfm_score >= ?", filter.RFMMin)
@@ -663,27 +674,11 @@ func (r *customerRepository) SearchByFilter(ctx context.Context, filter Customer
 
 	offset := (page - 1) * pageSize
 	var customers []*model.Customer
-	if err := q.Order("created_at DESC").
+	if err := q.Order("created_at DESC, id DESC").
 		Offset(offset).
 		Limit(pageSize).
 		Find(&customers).Error; err != nil {
 		return nil, 0, err
 	}
 	return customers, total, nil
-}
-
-func escapeJSONString(s string) string {
-	out := make([]byte, 0, len(s)+2)
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			out = append(out, '\\', '"')
-		case '\\':
-			out = append(out, '\\', '\\')
-		default:
-			out = append(out, c)
-		}
-	}
-	return string(out)
 }

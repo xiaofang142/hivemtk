@@ -160,6 +160,7 @@ func (c *SSOController) Callback(ctx *gin.Context) {
 	}
 
 	verifier, _ := ctx.Cookie("sso_verifier")
+	nonce, _ := ctx.Cookie("sso_nonce")
 
 	requestCtx := ctx.Request.Context()
 	if tenant.IsMultiTenant() {
@@ -176,7 +177,7 @@ func (c *SSOController) Callback(ctx *gin.Context) {
 		requestCtx = bound
 	}
 
-	result, err := c.ssoService.HandleCallback(requestCtx, provider, ctx.Query("code"), verifier)
+	result, err := c.ssoService.HandleCallback(requestCtx, provider, ctx.Query("code"), verifier, nonce)
 	clearSSOCookies(ctx)
 	if err != nil {
 		c.callbackError(ctx, err)

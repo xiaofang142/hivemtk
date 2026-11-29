@@ -97,6 +97,7 @@ func GateOn() bool { return modeValue() == modeOn }
 const hiddenPredicate = `EXISTS (
 	SELECT 1 FROM kb_releases kr
 	WHERE kr.product_id = knowledge_chunks.product_id
+	  AND kr.tenant_id = knowledge_chunks.tenant_id
 	  AND kr.governed
 	  AND (knowledge_chunks.kb_version > kr.effective_version
 	       OR (knowledge_chunks.retired_version > 0

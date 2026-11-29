@@ -106,6 +106,10 @@ var (
 	ErrReachJobNotPending = errors.New("job is not pending/running")
 
 	ErrReachInvalidPayload = errors.New("invalid payload")
+
+	// ErrReachInvalidExperiment 表示按实验查询任务时 experiment_id 为空。
+	// 空值绝不能退化成"列出全部任务"（跨实验泄漏 + 无过滤全表扫描）。
+	ErrReachInvalidExperiment = errors.New("experiment_id is required")
 )
 
 type StepResult struct {

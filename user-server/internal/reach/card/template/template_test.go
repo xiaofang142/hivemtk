@@ -130,16 +130,20 @@ func TestTemplateService_GenerateLiveCodePage(t *testing.T) {
 	}
 }
 
-func TestTemplateService_GenerateLiveCodePage_NonExistentTemplate(t *testing.T) {
+// 活码页是公开入口，磁盘模板缺失时必须回落到编译期内嵌副本，而不是 500。
+func TestTemplateService_GenerateLiveCodePage_FallsBackWhenDiskTemplateMissing(t *testing.T) {
 	tempDir := t.TempDir()
 	service := NewTemplateService(tempDir)
 	data := &LiveCodeTemplateData{
 		Title: "Test Title",
 	}
 
-	_, err := service.GenerateLiveCodePage(data)
-	if err == nil {
-		t.Error("Expected error for non-existent template")
+	result, err := service.GenerateLiveCodePage(data)
+	if err != nil {
+		t.Fatalf("expected embedded fallback, got error: %v", err)
+	}
+	if !strings.Contains(result, "Test Title") {
+		t.Error("Expected embedded result to contain 'Test Title'")
 	}
 }
 

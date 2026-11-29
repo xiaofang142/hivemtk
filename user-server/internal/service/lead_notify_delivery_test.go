@@ -81,7 +81,7 @@ func TestLeadNotifyOutboxBackoffAndManualRetry(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
 	store := repository.NewLeadNotifyRepository(db)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "backoff-key", ClueID: "clue-1", EventID: "event-1",
 		Recipient: "42", Channel: "in_app", NextAttemptAt: now, MaxAttempts: 2,

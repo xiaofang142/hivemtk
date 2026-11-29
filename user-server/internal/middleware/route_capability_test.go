@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // 能力面授予缓存的行为用例：判据都打在**注入的假 provider** 上，
@@ -95,6 +96,65 @@ func TestCapabilityInvalidateDropsEntry(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Errorf("InvalidateMenuGrants 没让下一次重新查库（calls=%d，应为 2）⇒ 界面改完授权要等 TTL 才生效", calls)
+	}
+}
+
+// TestCapabilityGrant_TenantScopedCacheNoBleed 钉住缓存键必须含租户：
+// 同一 role code 在两个租户下授予集不同，读租户 B 时绝不能拿到租户 A 的集合。
+func TestCapabilityGrant_TenantScopedCacheNoBleed(t *testing.T) {
+	var calls int
+	withProvider(t, func(ctx context.Context, role string) (map[string]struct{}, error) {
+		calls++
+		tid, _ := tenant.FromContext(ctx)
+		keys := map[string]struct{}{}
+		// 只有租户 5 授予了该能力；租户 6 未授予
+		if tid == 5 && role == "staff" {
+			keys["systemFeatureFlags"] = struct{}{}
+		}
+		return keys, nil
+	})
+	t.Cleanup(func() { InvalidateMenuGrants("") })
+
+	ctx5 := tenant.WithTenantID(context.Background(), 5)
+	ctx6 := tenant.WithTenantID(context.Background(), 6)
+
+	keys5, ok, err := grantedMenuKeys(ctx5, "staff")
+	if err != nil || !ok {
+		t.Fatalf("租户 5 取授予失败 ok=%v err=%v", ok, err)
+	}
+	if _, hit := keys5["systemFeatureFlags"]; !hit {
+		t.Fatal("租户 5 应拿到自己的授予")
+	}
+
+	keys6, ok, err := grantedMenuKeys(ctx6, "staff")
+	if err != nil || !ok {
+		t.Fatalf("租户 6 取授予失败 ok=%v err=%v", ok, err)
+	}
+	if _, hit := keys6["systemFeatureFlags"]; hit {
+		t.Fatal("租户 6 读到了租户 5 的授予集合（缓存键缺 tenant_id ⇒ 跨租户授权外溢）")
+	}
+	if calls != 2 {
+		t.Fatalf("两个租户应各查一次库，实际 %d 次（键仍只按 role）", calls)
+	}
+
+	// 缓存命中仍按租户各自隔离
+	if _, _, err := grantedMenuKeys(ctx5, "staff"); err != nil {
+		t.Fatalf("租户 5 二次取授予失败: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("TTL 内同租户应命中缓存，实际查库 %d 次", calls)
+	}
+
+	// 角色维度的撤销必须覆盖所有租户：两个租户都在下一次重新取数
+	InvalidateMenuGrants("staff")
+	if _, _, err := grantedMenuKeys(ctx5, "staff"); err != nil {
+		t.Fatalf("撤缓存后租户 5 取授予失败: %v", err)
+	}
+	if _, _, err := grantedMenuKeys(ctx6, "staff"); err != nil {
+		t.Fatalf("撤缓存后租户 6 取授予失败: %v", err)
+	}
+	if calls != 4 {
+		t.Fatalf("InvalidateMenuGrants(role) 应吊销所有租户的该角色缓存，实际查库 %d 次（应为 4）", calls)
 	}
 }
 

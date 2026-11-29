@@ -3,6 +3,9 @@ package cache_test
 import (
 	"context"
 	"fmt"
+	"net"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -15,6 +18,8 @@ import (
 // cacheImpl 缓存实现的统一形状（MemoryCache 与 RedisCache 各起一列）。
 type cacheImpl struct {
 	name string
+	// skip 非空 ⇒ 该列在子测试内 Skip（只跳过本列，Memory 列永远跑）。
+	skip string
 	get  func(ctx context.Context, key string) (string, error)
 	lpop func(ctx context.Context, key string) (string, error)
 	incr func(ctx context.Context, key string, ttl time.Duration) (int64, error)
@@ -38,13 +43,42 @@ func memoryImpl() *cacheImpl {
 	}
 }
 
-// redisImpl 可选：本机没有 Redis 时跳过该列（契约测试的两列设计里 Redis 列
-// 只在实例可用时跑；Memory 列永远跑——降级态必须绿）。
+// redisTestConfig 读取 Redis 集成测试连接（REDIS_TEST_ADDR/REDIS_TEST_PASSWORD）。
+// 未配置时回落到历史默认 127.0.0.1:6379，仍连不上才由调用方跳过该列。
+func redisTestConfig(t *testing.T) (cache.RedisConfig, bool) {
+	t.Helper()
+	addr := os.Getenv("REDIS_TEST_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:6379"
+	}
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return cache.RedisConfig{}, false
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return cache.RedisConfig{}, false
+	}
+	return cache.RedisConfig{
+		Host:     host,
+		Port:     port,
+		Password: os.Getenv("REDIS_TEST_PASSWORD"),
+		DB:       15,
+	}, true
+}
+
+// redisImpl 可选列：Redis 不可用时返回带 skip 的占位实现，由子测试 Skip。
+// **不得**在父测试上 Skip——那会连 Memory 腿一起跳过，降级态的契约就没跑过。
 func redisImpl(t *testing.T) *cacheImpl {
 	t.Helper()
-	r, err := cache.NewRedisCache(cache.RedisConfig{Host: "127.0.0.1", Port: 6379, DB: 15})
+	const reason = "Redis 不可用，本列跳过（Memory 列照跑——降级态必须绿）"
+	cfg, ok := redisTestConfig(t)
+	if !ok {
+		return &cacheImpl{name: "redis", skip: reason}
+	}
+	r, err := cache.NewRedisCache(cfg)
 	if err != nil {
-		t.Skip("本机无 Redis，只跑 Memory 腿（降级态必须绿，Redis 腿在 CI 有 Redis 时补跑）")
+		return &cacheImpl{name: "redis", skip: reason}
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return &cacheImpl{
@@ -64,6 +98,7 @@ func redisImpl(t *testing.T) *cacheImpl {
 // cacheImpl2 契约第二组用例的形状：覆盖 Get/LPop 之外的共享面。
 type cacheImpl2 struct {
 	name    string
+	skip    string
 	set     func(ctx context.Context, key string, val any, ttl time.Duration) error
 	get     func(ctx context.Context, key string) (string, error)
 	exists  func(ctx context.Context, key string) (bool, error)
@@ -97,9 +132,14 @@ func memoryImpl2() *cacheImpl2 {
 
 func redisImpl2(t *testing.T) *cacheImpl2 {
 	t.Helper()
-	r, err := cache.NewRedisCache(cache.RedisConfig{Host: "127.0.0.1", Port: 6379, DB: 15})
+	const reason = "Redis 不可用，本列跳过（Memory 列照跑——降级态必须绿）"
+	cfg, ok := redisTestConfig(t)
+	if !ok {
+		return &cacheImpl2{name: "redis", skip: reason}
+	}
+	r, err := cache.NewRedisCache(cfg)
 	if err != nil {
-		t.Skip("本机无 Redis，只跑 Memory 腿（降级态必须绿，Redis 腿在 CI 有 Redis 时补跑）")
+		return &cacheImpl2{name: "redis", skip: reason}
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return &cacheImpl2{
@@ -142,6 +182,9 @@ func TestCacheContract2_ListAndLockParity(t *testing.T) {
 	const ttl = 1100 * time.Millisecond
 	for _, impl := range impls {
 		t.Run(impl.name, func(t *testing.T) {
+			if impl.skip != "" {
+				t.Skip(impl.skip)
+			}
 			ctx := context.Background()
 			// DB 15 在多次 go test 之间持久：键名必须逐运行唯一，否则上一轮
 			// 分钟级 TTL 的残留键会把下一轮的"过期"断言整个毒化。
@@ -222,6 +265,9 @@ func TestCacheContract_MemoryMatchesRedis(t *testing.T) {
 
 	for _, impl := range impls {
 		t.Run(impl.name, func(t *testing.T) {
+			if impl.skip != "" {
+				t.Skip(impl.skip)
+			}
 			ctx := context.Background()
 			nonce := time.Now().UnixNano()
 			_ = nonce

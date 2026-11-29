@@ -53,42 +53,44 @@ func NewEmailUnsubscribeService(repo repository.EmailUnsubscribeRepository) *Ema
 }
 
 // UnsubscribeEmail 记录退订请求
-// 重复退订幂等：若已存在退订记录，更新退订时间和原因
+// 重复退订幂等：若已存在退订记录（含软删的历史记录），恢复并更新退订时间和原因。
 func (s *EmailUnsubscribeService) UnsubscribeEmail(ctx context.Context, email, reason, sourceLink, jobID, ip, ua string) error {
 	email = normalizeEmail(email)
 	if email == "" {
 		return errors.New("email 不能为空")
 	}
 
-	existing, err := s.repo.GetByEmail(ctx, email)
-	if err != nil {
-		logger.Errorf("查询邮件退订记录失败 email=%s: %v", email, err)
-		return err
-	}
-
-	now := time.Now()
-	if existing != nil {
-		existing.Reason = reason
-		existing.SourceLink = sourceLink
-		existing.IP = ip
-		existing.UA = ua
-		existing.UnsubscribedAt = now
-		if jobID != "" {
-			existing.JobID = jobID
-		}
-		return s.repo.Update(ctx, existing)
-	}
-
 	record := &model.EmailUnsubscribe{
 		Email:          email,
 		Reason:         reason,
-		UnsubscribedAt: now,
+		UnsubscribedAt: time.Now(),
 		SourceLink:     sourceLink,
 		IP:             ip,
 		UA:             ua,
 		JobID:          jobID,
 	}
-	return s.repo.Create(ctx, record)
+
+	// 先恢复（包含 soft-delete 的历史行）：email 唯一索引覆盖软删行，
+	// 只用 Create 会在"退订→重新订阅→再退订"时撞 23505，导致退订请求失败、
+	// 发送侧 IsUnsubscribed 仍为 false（邮件继续发送）。
+	reactivated, err := s.repo.Reactivate(ctx, record)
+	if err != nil {
+		logger.Errorf("恢复邮件退订记录失败 email=%s: %v", email, err)
+		return err
+	}
+	if reactivated {
+		return nil
+	}
+
+	if err := s.repo.Create(ctx, record); err != nil {
+		// 并发退订/遗留软删行的竞态：再恢复一次，成功即视为退订完成。
+		if ok, rerr := s.repo.Reactivate(ctx, record); rerr == nil && ok {
+			return nil
+		}
+		logger.Errorf("创建邮件退订记录失败 email=%s: %v", email, err)
+		return err
+	}
+	return nil
 }
 
 // IsUnsubscribed 检查邮箱是否已退订（发送前必须调用）

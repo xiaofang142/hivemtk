@@ -231,7 +231,24 @@ func (h *VisitorWSHandler) HandleVisitorWebSocket(c *gin.Context) {
 		ctx = tenant.WithTenantID(ctx, resolvedChannel.TenantID)
 	}
 	client.hub = h.hub
-	registerVisitorClient(client)
+	// 注册即顶替同 session 旧连接（旧连接必须关，见 registerVisitorClient），
+	// 超过全实例/单租户连接上限则拒绝本次升级。
+	prev, registered := registerVisitorClient(client)
+	if !registered {
+		logger.Ctx(ctx).Warn().
+			Str("session_id", sessionID).
+			Uint("tenant_id", client.tenantID).
+			Msg("visitor connection limit reached, rejecting")
+		_ = conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "visitor connection limit reached"),
+			time.Now().Add(writeWait))
+		_ = conn.Close()
+		return
+	}
+	if prev != nil {
+		// 同 session 重连：关掉旧连接，其写泵退出并关 TCP，读泵随之结束。
+		prev.Close()
+	}
 
 	logger.Ctx(ctx).Info().
 		Str("session_id", sessionID).
@@ -315,9 +332,11 @@ func (h *VisitorWSHandler) onConnect(client *Client, sinceSeq uint64, ctx contex
 		return
 	}
 
+	// delivered_at 只标"确实进了发送队列"的行：sendToClient 在缓冲满/连接关闭时
+	// 返回 false（500ms 超时），这些行必须留在 delivered_at IS NULL，下次连接重投；
+	// 否则客户端永远拿不到（PendingSince 只有序号，没有内容端点）。
 	ids := make([]uint, 0, len(rows))
 	for _, r := range rows {
-		ids = append(ids, r.ID)
 		env := MustEnvelope(NextSeq(), TypeMessage, map[string]any{
 			"id":          r.ID,
 			"content":     r.Content,
@@ -329,9 +348,17 @@ func (h *VisitorWSHandler) onConnect(client *Client, sinceSeq uint64, ctx contex
 			"offline":     true,
 		})
 		if bytes, err := env.MarshalBytes(); err == nil {
-			sendToClient(client, bytes)
-			GlobalPendingAck().Track(client.sessionID, env.Seq)
+			if sendToClient(client, bytes) {
+				ids = append(ids, r.ID)
+				GlobalPendingAck().Track(client.sessionID, env.Seq)
+			}
 		}
+	}
+
+	if len(ids) == 0 {
+		logger.Ctx(ctx).Warn().Str("session_id", client.sessionID).
+			Msg("offline messages all dropped (send buffer full), left delivered_at NULL for retry")
+		return
 	}
 
 	now := time.Now()
@@ -342,16 +369,15 @@ func (h *VisitorWSHandler) onConnect(client *Client, sinceSeq uint64, ctx contex
 	}
 }
 
-func sendToClient(client *Client, payload []byte) {
+// sendToClient 把一帧投进客户端发送队列；返回是否入队成功。
+// 调用方（离线补发）据此决定 delivered_at 是否可标——失败即留待下次重试。
+func sendToClient(client *Client, payload []byte) bool {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Errorf("[WebSocket] send panic recovered: session=%s panic=%v\n%s", client.sessionID, r, debug.Stack())
 		}
 	}()
-	select {
-	case client.send <- payload:
-	case <-time.After(500 * time.Millisecond):
-	}
+	return client.sendWithTimeout(payload, 500*time.Millisecond)
 }
 
 func (h *VisitorWSHandler) writePump(client *Client, conn *websocket.Conn) {
@@ -364,6 +390,11 @@ func (h *VisitorWSHandler) writePump(client *Client, conn *websocket.Conn) {
 
 	for {
 		select {
+		case <-client.done:
+			// 连接被 Close（同 session 重连顶替/上限清理）：发关闭帧退出。
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			_ = conn.WriteMessage(websocket.CloseMessage, []byte{})
+			return
 		case message, ok := <-client.send:
 			if !ok {
 				_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
@@ -385,8 +416,13 @@ func (h *VisitorWSHandler) writePump(client *Client, conn *websocket.Conn) {
 
 func (h *VisitorWSHandler) readPump(client *Client, conn *websocket.Conn, ctx context.Context) {
 	defer func() {
-		GlobalPendingAck().Drop(client.sessionID)
 		unregisterVisitorClient(client)
+		// 待 ACK 集合按 session 共享：只有"当前注册的那条连接"退出时才清理。
+		// 旧连接被同 session 新连接顶替后（registerVisitorClient 会 Close 旧连接），
+		// 它的读泵迟到退出不能清掉新连接刚 Track 的离线消息。
+		if getVisitorClient(client.sessionID) == nil {
+			GlobalPendingAck().Drop(client.sessionID)
+		}
 		_ = conn.Close()
 		logger.Ctx(ctx).Info().Str("session_id", client.sessionID).Msg("visitor disconnected")
 	}()

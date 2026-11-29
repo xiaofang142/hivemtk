@@ -269,12 +269,18 @@ func (c *LiveCodeController) RedirectLiveCode(ctx *gin.Context) {
 
 	userAgent := strings.ToLower(ctx.GetHeader("User-Agent"))
 
+	// 302 Found（不是 301）：活码的存在前提是目标/AB 分流会变，而 301 是
+	// "永久"语义，会被浏览器、微信 WebView 与 CDN 缓存住——运营改了
+	// entry_url/landing_url 之后，客户端仍会一直去旧目标，且第二次扫码不再
+	// 到达服务端（丢 Share 统计与逐次 QR 轮换）。no-store 阻止中间层缓存。
+	ctx.Header("Cache-Control", "no-store")
+
 	if strings.Contains(userAgent, "micromessenger") {
-		ctx.Redirect(http.StatusMovedPermanently, response.EntryLink)
+		ctx.Redirect(http.StatusFound, response.EntryLink)
 		return
 	}
 
-	ctx.Redirect(http.StatusMovedPermanently, response.LandingLink)
+	ctx.Redirect(http.StatusFound, response.LandingLink)
 }
 
 // @Summary      渲染活码页面
@@ -309,6 +315,7 @@ func (c *LiveCodeController) RenderLiveCodePage(ctx *gin.Context) {
 		ImageURL:    liveCode.ImageURL,
 		EntryURL:    liveCode.EntryURL,
 		LandingURL:  liveCode.LandingURL,
+		RedirectURL: liveCode.LandingURL,
 		ShowStats:   true,
 		ShowQR:      len(qrCodes) > 0,
 		TotalClicks: stats.TotalClicks,

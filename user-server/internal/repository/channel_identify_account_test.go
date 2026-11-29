@@ -10,8 +10,8 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// 账号级识别码语义：凭证候选源必须包含每个账号的当前码与在途旧码，
-// 同时继续接受存量渠道级码（历史兼容）；过期旧码一律失效（fail-closed）。
+// 账号级识别码语义：凭证候选源只包含每个账号的当前码与在途旧码；
+// 历史渠道级码已退出鉴权链；过期旧码一律失效（fail-closed）。
 func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
@@ -30,17 +30,11 @@ func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 			t.Fatalf("seed account %d: %v", i, err)
 		}
 	}
-	if err := NewChannelIdentifyCodeRepositoryWithDB(database).Upsert(ctx, &model.ChannelIdentifyCode{
-		TenantID: 1, ChannelID: ch.ID, Code: "legacy-channel", Version: 1,
-	}); err != nil {
-		t.Fatalf("seed legacy code: %v", err)
-	}
-
 	codes, err := NewChannelIdentifyCodeRepositoryWithDB(database).ValidCodes(ctx)
 	if err != nil {
 		t.Fatalf("ValidCodes: %v", err)
 	}
-	want := map[string]bool{"acct-a-new": true, "acct-a-old": true, "acct-b": true, "legacy-channel": true}
+	want := map[string]bool{"acct-a-new": true, "acct-a-old": true, "acct-b": true}
 	got := map[string]bool{}
 	for _, c := range codes {
 		got[c] = true

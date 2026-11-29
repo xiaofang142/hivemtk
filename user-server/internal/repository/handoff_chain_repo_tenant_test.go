@@ -147,8 +147,8 @@ func TestEscalateSession_CannotEscalateOtherTenantSession(t *testing.T) {
 	seedHandoffSessionAs(t, db, 12, "sess_theirs", model.SessionStatusPending, 5)
 
 	r := NewHandoffChainRepositoryWithDB(db)
-	if err := r.EscalateSession(tenant.WithTenantID(context.Background(), 11), "sess_theirs"); err != nil {
-		t.Fatalf("跨租户升级调用失败: %v", err)
+	if err := r.EscalateSession(tenant.WithTenantID(context.Background(), 11), "sess_theirs"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("跨租户升级返回 err=%v，期望 ErrRecordNotFound（0 行不能当成功）", err)
 	}
 	if got := readHandoffStatus(t, db, 12, "sess_theirs"); got != string(model.SessionStatusPending) {
 		t.Errorf("租户 11 把租户 12 的会话升级成了 %s，期望仍是 pending", got)
@@ -157,8 +157,8 @@ func TestEscalateSession_CannotEscalateOtherTenantSession(t *testing.T) {
 	if err := r.EscalateSession(tenant.WithTenantID(context.Background(), 12), "sess_theirs"); err != nil {
 		t.Fatalf("本租户升级调用失败: %v", err)
 	}
-	if got := readHandoffStatus(t, db, 12, "sess_theirs"); got != "escalated" {
-		t.Errorf("本租户升级后 status=%s，期望 escalated", got)
+	if got := readHandoffStatus(t, db, 12, "sess_theirs"); got != string(model.SessionStatusWaiting) {
+		t.Errorf("本租户升级后 status=%s，期望 %s（枚举内、人工待接入状态）", got, model.SessionStatusWaiting)
 	}
 }
 

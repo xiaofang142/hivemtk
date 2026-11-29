@@ -144,8 +144,10 @@ const (
 	// 报价审批腿沿用既有 qsClockBase 绝对冻结惯例（该链路有 SetClock 注入口）。
 )
 
-// c01FixedTime 样本帧的冻结事件时间戳（用例进程起点时刻，见上方冻结时间戳惯例）。
-var c01FixedTime = time.Now().UTC().Truncate(time.Second)
+// c01EventTime 样本帧的事件时间戳。必须是「此刻」而不是进程起点：全量 suite
+// 可能跑几十分钟，进程起点会落到 5 分钟回复窗外，入站被当成历史消息跳过 AI
+// （2026-11-29 全量 service 实测）。截断到秒保持同轮 trace 稳定。
+func c01EventTime() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
 // c01DouyinSampleEvent 样本帧：douyin 传输真实字段冻结
 // （event_id/session_id/channel/sender/receiver/content/type/timestamp/conversation）。
@@ -163,7 +165,7 @@ func c01DouyinSampleEvent(eventID, conv, sender, accountID, content string) *mod
 		Content:        content,
 		ConversationID: conv,
 		Extra:          map[string]any{"account_id": accountID},
-		Timestamp:      c01FixedTime,
+		Timestamp:      c01EventTime(),
 	}
 }
 
@@ -180,7 +182,7 @@ func c01InboundHub(eventID, conv, sender, accountID, content string) *model.Mess
 		Direction:      "inbound",
 		MsgType:        c01MsgType,
 		IsRead:         true,
-		SentAt:         c01FixedTime,
+		SentAt:         c01EventTime(),
 	}
 }
 
@@ -373,10 +375,10 @@ func TestSmartCS01_SampleA_KnowledgeHit_AIReplyApprovedOutbound(t *testing.T) {
 		t.Errorf("ai_suggestions 应 1 条，实际 %d", suggestions)
 	}
 
-	// 时序锚点：入站行 SentAt = 冻结 timestamp（服务端不覆盖事件自带时刻）。
+	// 时序锚点：入站行 SentAt 来自事件自带时刻（服务端不覆盖），且必须在回复窗内。
 	inbound := c01HubRowsByConv(t, db, c01ConvA)
-	if len(inbound) < 1 || !inbound[0].SentAt.Equal(c01FixedTime) {
-		t.Errorf("入站行 SentAt 应为冻结时间 %v，实际 %+v", c01FixedTime, inbound)
+	if len(inbound) < 1 || inbound[0].SentAt.IsZero() || time.Since(inbound[0].SentAt) > InboxReplyWindow {
+		t.Errorf("入站行 SentAt 应为事件自带且位于回复窗内，实际 %+v", inbound)
 	}
 }
 

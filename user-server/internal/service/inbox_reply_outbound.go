@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -18,8 +19,12 @@ const (
 	InboxReplyPlatformConfirmed = "platform_confirmed" // 平台已受理但无 ACK 回执
 	InboxReplyDelivered         = "delivered"          // 平台确认且有回执 / web 本地 WS 已推
 	InboxReplyFailed            = "failed"             // 离线 / 拒收 / 本地写失败
+	InboxReplyDelayed           = "delayed"            // 命中免打扰，已进入延迟出站队列
 	InboxReplyNoRoute           = "no_route"           // 平台无出站发送器
 )
+
+// ErrOutboundDelayed 命中免打扰窗且已成功进入延迟队列：不是失败，不能回“未送达”。
+var ErrOutboundDelayed = errors.New("outbound delayed by quiet hours")
 
 // InboxReplyDelivery 是人工回复的投递事实，供 controller 原样回给前端。
 type InboxReplyDelivery struct {
@@ -72,10 +77,21 @@ func defaultInboxReplyLocalSend(ctx context.Context, sessionID, content, senderI
 
 func defaultInboxReplyDispatch(ctx context.Context, ch WebhookChannel, accountID, eventID, content string, hub *model.MessageHub) (bool, string, error) {
 	svc := NewWebhookService()
+	// 人工回复走的是临时构造的 WebhookService；把全局收件箱 ingress 接回来，
+	// 出站落库后的收件箱预览/人工锁/延迟队列才能看到同一套仓储（否则人工回复
+	// 预览仍停在客户最后一条，或延迟重放无法确认人工权限）。
+	if global := GlobalInboxIngressService(); global != nil {
+		svc.SetIngressSvc(global)
+	}
 	p := &ParsedPayload{EventID: eventID, EventType: "human_reply", Content: content}
 	// sendOutbound 只回 sent/error；Sent=至少一跳成功，无平台消息 ID 视为「平台确认但 ACK 丢失」。
 	// B01：必须传 Hub，缺会话/收件人时出站发送器无法形成可投递消息。
 	sent, err := svc.sendOutbound(ctx, ch, accountID, p, content, hub, nil)
+	if err == nil && !sent && hub != nil && hub.ConversationID != "" && svc.delayedRepo != nil {
+		if queued, qerr := svc.delayedRepo.HasPendingByConversation(ctx, hub.ConversationID); qerr == nil && queued {
+			return false, "", ErrOutboundDelayed
+		}
+	}
 	return sent, "", err
 }
 
@@ -102,6 +118,9 @@ func (s *InboxReplyOutboundService) Reply(ctx context.Context, req *InboxReplyRe
 	}
 	// correlation/origin/session 已由 Reply 注入同一 ctx，本地与会话外发始终同身份。
 	sent, platformMsgID, err := s.dispatch(ctx, ch, req.AccountID, eventID, req.Content, req.Hub)
+	if errors.Is(err, ErrOutboundDelayed) {
+		return &InboxReplyDelivery{Status: InboxReplyDelayed, Channel: string(ch)}, msg, nil
+	}
 	if err != nil {
 		return &InboxReplyDelivery{Status: InboxReplyFailed, Channel: string(ch), Error: err.Error()}, msg, nil
 	}

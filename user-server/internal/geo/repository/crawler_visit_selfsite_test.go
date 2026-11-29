@@ -33,7 +33,7 @@ func TestStatsByDomainFlagsSelfSite(t *testing.T) {
 		t.Fatalf("写入爬虫访问失败: %v", err)
 	}
 
-	rows, err := repo.StatsByDomain(ctx, 1)
+	rows, err := repo.StatsByDomain(ctx, 1, nil)
 	if err != nil {
 		t.Fatalf("StatsByDomain 失败: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestSelfSiteNotKeyedByHost(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写入历史访问失败: %v", err)
 	}
-	rows, err := repo.StatsByDomain(ctx, 1)
+	rows, err := repo.StatsByDomain(ctx, 1, nil)
 	if err != nil {
 		t.Fatalf("StatsByDomain 失败: %v", err)
 	}

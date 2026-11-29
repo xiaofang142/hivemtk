@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -29,10 +30,16 @@ func (s *CacheStats) Total() int64 {
 	return s.Hits + s.Misses
 }
 
+// ErrBackendDegraded 配置的后端（Redis）不可用、已降级为进程内内存缓存。
+// 依赖分布式互斥的调用方应查询 CacheManager.Degraded() 并自行 fail-closed。
+var ErrBackendDegraded = errors.New("cache: configured redis backend unavailable, running degraded in-memory")
+
 // CacheManager 缓存管理器
 type CacheManager struct {
-	cache Cache
-	stats CacheStats
+	cache    Cache
+	stats    CacheStats
+	backend  string
+	degraded bool
 }
 
 // CacheConfig 缓存配置
@@ -40,29 +47,58 @@ type CacheConfig struct {
 	Type       string        `yaml:"type"`
 	Redis      RedisConfig   `yaml:"redis"`
 	DefaultTTL time.Duration `yaml:"default_ttl"`
+	// StrictBackend 为 true 时，配置了 type=redis 却连不上 ⇒ NewCacheManager 返回
+	// error 而不是静默降级。默认 false 保留单实例部署"降级必须可用"的既有行为；
+	// 多实例部署应打开——此时进程内锁无法替代分布式锁，静默降级会让同一把锁
+	// 在每个实例同时获取成功（重复外呼/重复发送）。
+	StrictBackend bool `yaml:"strict_backend"`
 }
 
 // NewCacheManager 创建缓存管理器
 func NewCacheManager(config CacheConfig) (*CacheManager, error) {
-	var cache Cache
-	var err error
+	m := &CacheManager{}
 
 	switch config.Type {
 	case "redis":
-		cache, err = NewRedisCache(config.Redis)
+		cache, err := NewRedisCache(config.Redis)
 		if err != nil {
-			logger.Errorf("Redis 连接失败，使用内存缓存：%v", err)
-			cache = NewMemoryCache()
+			if config.StrictBackend {
+				return nil, fmt.Errorf("cache: Redis 后端不可用且 strict_backend=true，拒绝降级为进程内缓存: %w", err)
+			}
+			// 降级本身是既有生产行为（单实例部署不能因为 Redis 抖动起不来），
+			// 但必须足够响亮：分布式锁退化成本进程锁后，锁语义已经改变。
+			logger.Errorf("[SECURITY] cache backend degraded: configured=redis active=memory —— %v", err)
+			logger.Errorf("[SECURITY] 降级期间 SetNX/ReleaseLock 只在**本进程内**互斥；多实例部署会出现同一把锁在各实例同时获取成功。依赖互斥的调用方应检查 CacheManager.Degraded() 并 fail-closed")
+			m.cache = NewMemoryCache()
+			m.backend = "memory"
+			m.degraded = true
+		} else {
+			m.cache = cache
+			m.backend = "redis"
 		}
 	case "memory", "":
-		cache = NewMemoryCache()
+		m.cache = NewMemoryCache()
+		m.backend = "memory"
 	default:
-		cache = NewMemoryCache()
+		m.cache = NewMemoryCache()
+		m.backend = "memory"
 	}
 
-	return &CacheManager{
-		cache: cache,
-	}, nil
+	return m, nil
+}
+
+// Backend 实际生效的后端名（"redis" | "memory"）。
+func (m *CacheManager) Backend() string {
+	if m == nil || m.backend == "" {
+		return "unknown"
+	}
+	return m.backend
+}
+
+// Degraded 报告"配置的后端不可用、已降级为进程内缓存"。
+// 依赖分布式互斥的调用方必须据此 fail-closed（ErrBackendDegraded）。
+func (m *CacheManager) Degraded() bool {
+	return m != nil && m.degraded
 }
 
 // GetStats 返回缓存统计信息（副本）

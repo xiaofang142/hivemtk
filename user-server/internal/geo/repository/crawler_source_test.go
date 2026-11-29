@@ -48,14 +48,14 @@ func TestCrawlerSource_AllStatsExcludeUnattributedAndOtherTenant(t *testing.T) {
 	if err != nil || len(kw) != 1 || kw[0].Keyword != "probe" || kw[0].VisitCount != 1 {
 		t.Errorf("关键词聚合混入其他来源: %+v，错误 %v", kw, err)
 	}
-	domains, err := repo.StatsByDomain(ctxA, 30)
+	domains, err := repo.StatsByDomain(ctxA, 30, nil)
 	if err != nil || len(domains) != 1 || domains[0].Domain != "probe.example" || domains[0].VisitCount != 1 {
 		t.Errorf("域名聚合混入其他来源: %+v，错误 %v", domains, err)
 	}
 	if _, err := repo.StatsByKeyword(context.Background(), 30); err == nil {
 		t.Error("关键词聚合缺租户必须 fail-closed")
 	}
-	if _, err := repo.StatsByDomain(context.Background(), 30); err == nil {
+	if _, err := repo.StatsByDomain(context.Background(), 30, nil); err == nil {
 		t.Error("域名聚合缺租户必须 fail-closed")
 	}
 }

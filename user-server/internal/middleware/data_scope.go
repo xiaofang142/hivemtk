@@ -85,91 +85,99 @@ func DataScopeGuard() gin.HandlerFunc {
 			return
 		}
 
-		role := utils.GetRole(c)
-		scope := c.GetString("data_scope")
-		if role == model.SystemRoleCodeAdmin {
+		status, message := CheckRowScope(c, row, c.Param(row.Param))
+		if status == 0 {
 			c.Next()
 			return
 		}
-		if scope == model.DataScopeDepartment || scope == model.DataScopeTeam {
-			narrowScopeLog.Do(func() {
-				logger.Warnf("行级隔离：data_scope=%s 没有成员关系事实源（team_users 已 DROP），按 self 收口执行",
-					scope)
-			})
-		}
-
-		lookup := currentOwnerLookup()
-		if lookup == nil {
-			logger.Warnf("行级隔离没拿到归属查询源（装配缺 SetOwnerLookup），按无归属拦 path=%s role=%s",
-				c.FullPath(), role)
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"code": http.StatusForbidden, "message": DataScopeDeniedMessage,
-			})
-			return
-		}
-
-		idValue := c.Param(row.Param)
-		if idValue == "" {
-			logger.Warnf("行级隔离登记表与路由形状不符：path=%s 上没有参数 :%s（装配错，按拦处理）",
-				c.FullPath(), row.Param)
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"code": http.StatusForbidden, "message": DataScopeDeniedMessage,
-			})
-			return
-		}
-
-		owner, found, err := lookup(c.Request.Context(), row.Table, row.IDColumn, row.OwnerColumn, idValue)
-		if err != nil {
-			logger.Warnf("行级隔离查归属失败 table=%s %s=%s: %v", row.Table, row.IDColumn, idValue, err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-				"code": http.StatusInternalServerError, "message": "数据权限校验失败",
-			})
-			return
-		}
-		if !found {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{
-				"code": http.StatusNotFound, "message": "数据不存在",
-			})
-			return
-		}
-
-		unowned := owner == "" || owner == "0"
-		if unowned {
-			if row.AllowUnowned {
-				c.Next()
-				return
-			}
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"code": http.StatusForbidden, "message": DataScopeDeniedMessage,
-			})
-			return
-		}
-
-		var caller string
-		if row.OwnerIsUsername {
-			caller = utils.GetUsername(c)
-		} else {
-			caller = strconv.FormatUint(uint64(utils.GetUID(c)), 10)
-		}
-		if caller == "" || caller == "0" {
-			// 行上有归属值却读不到调用者身份：守卫挂在没跑 JWT 的组上，或令牌缺字段。
-			// 两种都是装配错，向拒的方向收（401）——把"读不到自己是谁"当成不匹配会给出 403，
-			// 当成放行则是整层静默失效。
-			logger.Warnf("行级隔离读不到调用者身份 path=%s usernameKind=%v（守卫挂在 JWT 之前？）",
-				c.FullPath(), row.OwnerIsUsername)
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-				"code": http.StatusUnauthorized, "message": "未授权",
-			})
-			return
-		}
-		if caller != owner {
-			logger.Warnf("行级隔离拒 path=%s table=%s %s=%s 归属=%s 调用者=%s role=%s",
-				c.FullPath(), row.Table, row.IDColumn, idValue, owner, caller, role)
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"code": http.StatusForbidden, "message": DataScopeDeniedMessage,
-			})
-			return
-		}
-		c.Next()
+		c.AbortWithStatusJSON(status, gin.H{"code": status, "message": message})
 	}
+}
+
+// RowScopeAllows 判定"归属值为 owner 的这一行"对当前请求者是否可见。
+//
+// 这是行级隔离唯一的判据实现：DataScopeGuard 走 CheckRowScope 调它，而
+// customer_id / session_id 来自 query 或 body、登记表（只能按路径参数寻址）
+// 挂不上的 handler 也直接调它——两处共用一份口径，不再各写一遍"是不是你的"。
+//
+// 返回 (0, "") 表示放行；非 0 是建议的 HTTP 状态及响应文案。
+//
+// 判据与 DataScopeGuard 完全一致：超管全量可见；归属为空（NULL/0/空串）按
+// AllowUnowned；其余按 OwnerIsUsername 取 username 或 user_id 比对。
+// data_scope 的 department/team 在本仓没有成员关系事实源，按 self 收并打一次告警。
+func RowScopeAllows(c *gin.Context, row model.DataScopeRow, owner string) (int, string) {
+	role := utils.GetRole(c)
+	if role == model.SystemRoleCodeAdmin {
+		return 0, ""
+	}
+	scope := c.GetString("data_scope")
+	if scope == model.DataScopeDepartment || scope == model.DataScopeTeam {
+		narrowScopeLog.Do(func() {
+			logger.Warnf("行级隔离：data_scope=%s 没有成员关系事实源（team_users 已 DROP），按 self 收口执行",
+				scope)
+		})
+	}
+
+	unowned := owner == "" || owner == "0"
+	if unowned {
+		if row.AllowUnowned {
+			return 0, ""
+		}
+		return http.StatusForbidden, DataScopeDeniedMessage
+	}
+
+	var caller string
+	if row.OwnerIsUsername {
+		caller = utils.GetUsername(c)
+	} else {
+		caller = strconv.FormatUint(uint64(utils.GetUID(c)), 10)
+	}
+	if caller == "" || caller == "0" {
+		// 行上有归属值却读不到调用者身份：守卫挂在没跑 JWT 的组上，或令牌缺字段。
+		// 两种都是装配错，向拒的方向收（401）——把"读不到自己是谁"当成不匹配会给出 403，
+		// 当成放行则是整层静默失效。
+		logger.Warnf("行级隔离读不到调用者身份 table=%s usernameKind=%v（守卫挂在 JWT 之前？）",
+			row.Table, row.OwnerIsUsername)
+		return http.StatusUnauthorized, "未授权"
+	}
+	if caller != owner {
+		logger.Warnf("行级隔离拒 table=%s %s 归属=%s 调用者=%s role=%s",
+			row.Table, row.IDColumn, owner, caller, role)
+		return http.StatusForbidden, DataScopeDeniedMessage
+	}
+	return 0, ""
+}
+
+// CheckRowScope 按一条登记行查归属并裁决当前请求者能否访问 idValue 指向的那一行。
+//
+// 供 DataScopeGuard（路径参数寻址）与"参数在 query/body 里"的 handler 共用。
+// 行不存在返回 404（不区分"没这行"和"不是你的行"），查询源缺失/查询失败一律向拒收。
+func CheckRowScope(c *gin.Context, row model.DataScopeRow, idValue string) (int, string) {
+	// 超管不需要查库：与 DataScopeGuard 原判据一致（连"行不存在"也不拦）。
+	if utils.GetRole(c) == model.SystemRoleCodeAdmin {
+		return 0, ""
+	}
+
+	lookup := currentOwnerLookup()
+	if lookup == nil {
+		logger.Warnf("行级隔离没拿到归属查询源（装配缺 SetOwnerLookup），按无归属拦 table=%s path=%s role=%s",
+			row.Table, c.FullPath(), utils.GetRole(c))
+		return http.StatusForbidden, DataScopeDeniedMessage
+	}
+
+	if idValue == "" {
+		logger.Warnf("行级隔离登记表与路由形状不符：path=%s 上没有参数 :%s（装配错，按拦处理）",
+			c.FullPath(), row.Param)
+		return http.StatusForbidden, DataScopeDeniedMessage
+	}
+
+	owner, found, err := lookup(c.Request.Context(), row.Table, row.IDColumn, row.OwnerColumn, idValue)
+	if err != nil {
+		logger.Warnf("行级隔离查归属失败 table=%s %s=%s: %v", row.Table, row.IDColumn, idValue, err)
+		return http.StatusInternalServerError, "数据权限校验失败"
+	}
+	if !found {
+		return http.StatusNotFound, "数据不存在"
+	}
+	return RowScopeAllows(c, row, owner)
 }

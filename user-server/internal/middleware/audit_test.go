@@ -148,8 +148,9 @@ func TestSanitizeMap_Nested(t *testing.T) {
 	if profile["token"] != apiLogRedactedMask {
 		t.Errorf("Expected nested token to be masked, got %v", profile["token"])
 	}
-	if profile["email"] != "john@example.com" {
-		t.Errorf("Expected email to be preserved, got %v", profile["email"])
+	if profile["email"] != apiLogRedactedMask {
+		// S037-04：email 属 PII 键，审计 detail 与访问日志同口径整值掩码。
+		t.Errorf("Expected email PII to be masked, got %v", profile["email"])
 	}
 }
 
@@ -358,14 +359,15 @@ func TestSplitPath_LeadingSlash(t *testing.T) {
 
 // TestIsSensitiveField 测试敏感字段检测
 func TestIsSensitiveField_Extended(t *testing.T) {
-	sensitiveFields := []string{"password", "token", "secret", "old_password", "new_password"}
+	// F-S037-04：键名大小写不敏感，且与 api_logger 键表并集（含 PII 键）。
+	sensitiveFields := []string{"password", "token", "secret", "old_password", "new_password", "Password", "TOKEN", "phone", "email", "authorization"}
 	for _, field := range sensitiveFields {
 		if !isSensitiveField(field) {
 			t.Errorf("Expected '%s' to be sensitive", field)
 		}
 	}
 
-	nonSensitiveFields := []string{"name", "email", "phone"}
+	nonSensitiveFields := []string{"name", "keyword", "page"}
 	for _, field := range nonSensitiveFields {
 		if isSensitiveField(field) {
 			t.Errorf("Expected '%s' to not be sensitive", field)

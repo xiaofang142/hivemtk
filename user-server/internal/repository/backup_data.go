@@ -3,8 +3,10 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -37,28 +39,24 @@ func NewBackupDataRepositoryWithDB(gormDB *gorm.DB) BackupDataRepository {
 	return &backupDataRepo{db: gormDB}
 }
 
+// DumpClues 导出 clues 全列（F-S013-03）。
+//
+// 旧实现只投影 10 列：one_id/customer_id/status/lead_role/level/intent_score/
+// evidence_json 等 20 余列在灾难恢复后全部丢失，线索降级为「新/unknown」空壳。
+// 现在直接 SELECT * 取整行，恢复端按键写回；软删行不导出（Table() 没有模型
+// 作用域，必须显式 `deleted_at IS NULL`，否则删除过的线索会被当成活行复活）。
+//
+// G-6：分批拉取，clues 全表单次 Find 会随数据增长变内存炸弹；批大小 1000。
+// G-10 二次审核：offset 分页在导出窗口内有并发写入时会整窗漏行（窗口位移），
+// 改 id 游标（clues.id 是 TEXT 业务键，PG 字典序与 ORDER BY 一致）不漏不重。
 func (r *backupDataRepo) DumpClues(ctx context.Context) (json.RawMessage, error) {
-	type clueRow struct {
-		TenantID uint   `json:"tenant_id"`
-		ID       string `json:"id"`
-		SourceID string `json:"source_id"`
-		Account  string `json:"account"`
-		Type     int64  `json:"type"`
-		IsVerify int64  `json:"is_verify"`
-		Name     string `json:"name"`
-		City     string `json:"city"`
-		Address  string `json:"address"`
-		Desc     string `json:"desc"`
-	}
-	// G-6：分批拉取，clues 全表单次 Find 会随数据增长变内存炸弹；批大小 1000。
-	// G-10 二次审核：offset 分页在导出窗口内有并发写入时会整窗漏行（窗口位移），
-	// 改 id 游标（clues.id 是 TEXT 业务键，PG 字典序与 ORDER BY 一致）不漏不重。
 	const batchSize = 1000
-	rows := make([]clueRow, 0, batchSize)
+	var rows []map[string]any
 	cursor := ""
 	for {
-		var batch []clueRow
-		q := r.db.WithContext(ctx).Table("clues").Order("id ASC").Limit(batchSize)
+		var batch []map[string]any
+		q := r.db.WithContext(ctx).Table("clues").
+			Where("deleted_at IS NULL").Order("id ASC").Limit(batchSize)
 		if cursor != "" {
 			q = q.Where("id > ?", cursor)
 		}
@@ -69,7 +67,14 @@ func (r *backupDataRepo) DumpClues(ctx context.Context) (json.RawMessage, error)
 		if len(batch) < batchSize {
 			break
 		}
-		cursor = batch[len(batch)-1].ID
+		lastID, ok := backupCursor(batch)
+		if !ok {
+			return nil, fmt.Errorf("clues 的 id 列缺失或为空，无法游标分批")
+		}
+		cursor, _ = lastID.(string)
+	}
+	if rows == nil {
+		return []byte("[]"), nil
 	}
 	return json.Marshal(rows)
 }
@@ -114,18 +119,17 @@ func (r *backupDataRepo) DumpUsers(ctx context.Context) (json.RawMessage, error)
 	return json.Marshal(rows)
 }
 
+// DumpShortLinks 导出短链全列（F-S013-04）。
+//
+// 旧实现只带 tenant_id/id/short_code/original_url：恢复后 password、expire_time、
+// status、domain_id 等全部回落列默认值 —— 带密码/已过期的链接变成公开永久链接，
+// 这是恢复路径上的安全回退。改为 SELECT * 整行导出，恢复端按列写回。
 func (r *backupDataRepo) DumpShortLinks(ctx context.Context) (json.RawMessage, error) {
-	type row struct {
-		TenantID    uint   `json:"tenant_id"`
-		ID          uint   `json:"id"`
-		ShortCode   string `json:"short_code"`
-		OriginalURL string `gorm:"column:original_url" json:"original_url"`
-	}
 	const batchSize = 1000
-	rows := make([]row, 0, batchSize)
+	var rows []map[string]any
 	var cursor uint
 	for {
-		var batch []row
+		var batch []map[string]any
 		q := r.db.WithContext(ctx).Table("short_links").Order("id ASC").Limit(batchSize)
 		if cursor > 0 {
 			q = q.Where("id > ?", cursor)
@@ -137,7 +141,16 @@ func (r *backupDataRepo) DumpShortLinks(ctx context.Context) (json.RawMessage, e
 		if len(batch) < batchSize {
 			break
 		}
-		cursor = batch[len(batch)-1].ID
+		lastID, ok := backupCursor(batch)
+		if !ok {
+			return nil, fmt.Errorf("short_links 的 id 列缺失或为空，无法游标分批")
+		}
+		if n, ok := backupUint(lastID); ok {
+			cursor = n
+		}
+	}
+	if rows == nil {
+		return []byte("[]"), nil
 	}
 	return json.Marshal(rows)
 }
@@ -210,8 +223,47 @@ func (r *backupDataRepo) ClueExists(ctx context.Context, tenantID uint, id strin
 	return count > 0, nil
 }
 
+// RestoreClue 恢复一行完整线索（F-S013-03）：调用方传入导出时的整行 map，
+// 所有列原样写回；带非空 deleted_at 的行不复活（导出端已过滤，这里兜底旧备份）。
+// 同主键的软删行就地复活，避免 PK 冲突把整条线索挡在恢复之外。
 func (r *backupDataRepo) RestoreClue(ctx context.Context, row map[string]any) error {
-	return r.db.WithContext(ctx).Table("clues").Create(row).Error
+	if row == nil {
+		return fmt.Errorf("线索行为空")
+	}
+	if v, ok := row["deleted_at"]; ok && v != nil {
+		return nil
+	}
+	id, _ := row["id"].(string)
+	if id == "" {
+		return fmt.Errorf("线索行缺少 id")
+	}
+	values := make(map[string]any, len(row))
+	for k, v := range row {
+		if k == "deleted_at" || k == "id" {
+			continue
+		}
+		values[k] = v
+	}
+	tenantID := backupRowTenantID(row)
+	values["tenant_id"] = tenantID
+	values["deleted_at"] = nil
+
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.Clue
+		err := tx.Unscoped().Where("tenant_id = ? AND id = ?", tenantID, id).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return tx.Table("clues").Create(row).Error
+		}
+		if err != nil {
+			return err
+		}
+		if !existing.DeletedAt.Valid {
+			return nil // 已存在且未删除：恢复是幂等的，不覆盖现场数据
+		}
+		return tx.Unscoped().Model(&model.Clue{}).
+			Where("tenant_id = ? AND id = ?", tenantID, id).
+			Updates(values).Error
+	})
 }
 
 func (r *backupDataRepo) UserExistsByUsername(ctx context.Context, tenantID uint, username string) (bool, error) {
@@ -238,7 +290,15 @@ func (r *backupDataRepo) ShortLinkExistsByCode(ctx context.Context, tenantID uin
 	return count > 0, nil
 }
 
+// RestoreShortLink 恢复一行完整短链（F-S013-04）：password/expire_time/status/
+// domain_id/title/description/click_count 全部来自导出整行，不再回落列默认值。
 func (r *backupDataRepo) RestoreShortLink(ctx context.Context, row map[string]any) error {
+	if row == nil {
+		return fmt.Errorf("短链行为空")
+	}
+	if code, _ := row["short_code"].(string); code == "" {
+		return fmt.Errorf("短链行缺少 short_code")
+	}
 	return r.db.WithContext(ctx).Table("short_links").Create(row).Error
 }
 

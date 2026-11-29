@@ -37,7 +37,7 @@ func TestShopChannelTypeEnumMigration(t *testing.T) {
 	if err := database.AutoMigrate(&model.ChannelAgentBinding{}); err != nil {
 		t.Fatalf("重建 channel_agent_bindings 失败: %v", err)
 	}
-	// 重建 v3.22.2（12 值 ENUM）+ v3.92.0（桥接五值）形态，再钉本轮漂移现场。
+	// 重建 v3.22.2（18 值 ENUM）+ v3.92.0（桥接五值）形态，再钉本轮漂移现场。
 	if err := NewEnumOptimizeMigration(database).Up(ctx); err != nil {
 		t.Fatalf("重建 v3.22.2 形态失败: %v", err)
 	}

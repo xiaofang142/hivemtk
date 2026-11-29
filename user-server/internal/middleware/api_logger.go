@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -100,7 +101,7 @@ func APIInteractionLogger() gin.HandlerFunc {
 
 		reqBodyLog := ""
 		if reqCap != nil {
-			reqBodyLog = redactJSON(reqCap.Bytes(), apiLogReqBodyCap)
+			reqBodyLog = apiLogRequestBodySnapshot(c, reqCap)
 		}
 
 		status := c.Writer.Status()
@@ -222,24 +223,52 @@ func apiLogResponseSnapshot(status int, raw string) string {
 	return SanitizeString(redactJSON([]byte(raw), apiLogRespBodyCap))
 }
 
+// apiLogRequestBodySnapshot 请求体落日志口径（F-S037-02）：
+//   - 非 JSON（表单/XML/文本/multipart）：不落内容，只落 Content-Type；
+//   - JSON 但超过日志 cap（cappedBufferWriter 已截断）：半份 JSON 无法可靠按键脱敏，
+//     整段省略，只落 cap；
+//   - JSON 且可解析：键级 redact + 内容级 SanitizeString 后落 ≤cap 片段。
+//
+// 任何分支都**不再落原始前缀**：`password=` / `Authorization` / 客户 PII 不能因为
+// "body 不是 JSON" 或"body 大到被截断"这两条最常见的情形绕过键级清单。
+func apiLogRequestBodySnapshot(c *gin.Context, w *cappedBufferWriter) string {
+	if w == nil || c == nil || c.Request == nil {
+		return ""
+	}
+	ct := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
+	if !isJSONContentType(ct) {
+		if ct == "" {
+			ct = "(none)"
+		}
+		return "(request body omitted: non-JSON content-type=" + ct + ")"
+	}
+	if w.full {
+		return "(request body omitted: exceeds " + strconv.Itoa(apiLogReqBodyCap) + "-byte log cap)"
+	}
+	return SanitizeString(redactJSON(w.Bytes(), apiLogReqBodyCap))
+}
+
 func redactJSON(b []byte, capSize int) string {
 	if len(b) == 0 {
 		return ""
 	}
 	if len(b) > capSize {
-		return string(b[:capSize]) + "...(truncated)"
+		// 截断的 JSON 是半份文档，无法按键脱敏；原始前缀一律不落。
+		return "(body omitted: " + strconv.Itoa(len(b)) + " bytes exceeds " + strconv.Itoa(capSize) + "-byte log cap)"
 	}
 	var v any
 	if err := json.Unmarshal(b, &v); err != nil {
-		return string(b)
+		// 非 JSON（表单/XML/文本）或截断后的半份 JSON：绝不落原文前缀。
+		// 只报解析结论与大小，敏感字段（password=/Authorization/手机号）无从泄漏。
+		return "(body omitted: not parseable JSON, " + strconv.Itoa(len(b)) + " bytes)"
 	}
 	redactValue(v)
 	out, err := json.Marshal(v)
 	if err != nil {
-		return string(b)
+		return "(body omitted: JSON re-encode failed, " + strconv.Itoa(len(b)) + " bytes)"
 	}
 	if len(out) > capSize {
-		return string(out[:capSize]) + "...(truncated)"
+		return "(body omitted: redacted JSON exceeds " + strconv.Itoa(capSize) + "-byte log cap)"
 	}
 	return string(out)
 }

@@ -9,6 +9,7 @@ import (
 func LLMProviderConfigToDTO(c model.LLMProviderConfig) dto.LLMProviderConfig {
 	return dto.LLMProviderConfig{
 		APIKey:         c.APIKey,
+		APIKeySet:      c.APIKey != "",
 		BaseURL:        c.BaseURL,
 		APIType:        c.APIType,
 		Model:          c.Model,

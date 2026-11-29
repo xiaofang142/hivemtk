@@ -209,18 +209,48 @@ func (r *geoKeywordRepo) CountByLayerStatus(ctx context.Context, layer, status s
 // 关键词挖掘持久化组（AV-04b 自 KeywordMiningService 下沉，语义逐项保持）
 // ────────────────────────────────────────────
 
+// keywordQueryChunk 是 `IN (?)` 单条语句的绑定参数上限。
+//
+// PostgreSQL 扩展协议硬上限是 65535 个参数，触顶后整条语句失败（错误与业务
+// 原因无关，排查成本极高）。API 入口的挖掘结果在限幅前可达数万条，因此这里
+// 按 1000 分批：既远离上限，也避免超长 SQL。批量插入沿用 CreateInBatches(100)。
+const keywordQueryChunk = 1000
+
 func (r *geoKeywordRepo) FindExistingByKeywords(ctx context.Context, keywords []string) ([]model.GeoKeyword, error) {
+	if len(keywords) == 0 {
+		return nil, nil
+	}
 	var rows []model.GeoKeyword
-	err := r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
-		Where("keyword IN ?", keywords).
-		Find(&rows).Error
-	return rows, err
+	for start := 0; start < len(keywords); start += keywordQueryChunk {
+		end := start + keywordQueryChunk
+		if end > len(keywords) {
+			end = len(keywords)
+		}
+		var chunk []model.GeoKeyword
+		err := r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
+			Where("keyword IN ?", keywords[start:end]).
+			Find(&chunk).Error
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, chunk...)
+	}
+	return rows, nil
 }
 
 func (r *geoKeywordRepo) TouchMinedAtByIDs(ctx context.Context, ids []string, now time.Time) error {
-	return r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
-		Where("id IN ?", ids).
-		Updates(map[string]any{"last_mined_at": now, "updated_at": now}).Error
+	for start := 0; start < len(ids); start += keywordQueryChunk {
+		end := start + keywordQueryChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		if err := r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
+			Where("id IN ?", ids[start:end]).
+			Updates(map[string]any{"last_mined_at": now, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *geoKeywordRepo) UpdateMiningFields(ctx context.Context, id string, patch GeoKeywordMiningPatch) error {

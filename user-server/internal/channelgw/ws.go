@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -24,10 +26,26 @@ const (
 	wsRegisterTimeout     = 15 * time.Second
 	wsReadIdleTimeout     = 90 * time.Second
 	wsWriteTimeout        = 10 * time.Second
+	wsHandshakeTimeout    = 10 * time.Second
 	wsPushIntervalDefault = 2 * time.Second
 	wsPushBatchDefault    = 20
 	wsMaxFrameSize        = 1 << 20
 	wsPipelineTimeout     = 30 * time.Second
+
+	// wsIngestMaxMessagesDefault 与 bridge.HTTPIngestMaxMessages 同值：两条入口
+	// 共读参数中心 bridge.ingest_max_messages，改一处两边同时生效。channelgw 不能
+	// import bridge（bridge 已 import 本包），所以常量在这里再声明一次，改动必须同步。
+	wsIngestMaxMessagesDefault = 200
+)
+
+// WS 注册/帧级拒绝的稳定原因码：客户端据此分支，不依赖中文文案或 DB 原文。
+const (
+	// wsReasonIdentityUnavailable 连接没有可用的账号级身份（缺识别码 / 绑定器缺省）。
+	wsReasonIdentityUnavailable = "identity_unavailable"
+	// wsReasonIdentityMismatch register 帧自报的渠道/账号与凭据解析结果不一致。
+	wsReasonIdentityMismatch = "register_identity_mismatch"
+	// wsReasonMessageMismatch 帧内单条消息的渠道/账号与连接身份不一致。
+	wsReasonMessageMismatch = "message_identity_mismatch"
 )
 
 func runtimeWSRegisterTimeout(ctx context.Context) time.Duration {
@@ -50,6 +68,42 @@ func runtimeWSPipelineTimeout(ctx context.Context) time.Duration {
 	return service.GlobalConfigParam().GetDuration(ctx, "channelgw", "ws_pipeline_timeout", wsPipelineTimeout)
 }
 
+// runtimeWSIngestMaxMessages 单帧上行消息条数上限。
+//
+// key 与 HTTP 入口（bridge.ingest_max_messages）同源：channelgw 不能 import bridge，
+// 只能共读参数中心；运维改一处，/api/channelbus/ingest 与 WS 两条入口同时生效。
+func runtimeWSIngestMaxMessages(ctx context.Context) int {
+	n := service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_messages", wsIngestMaxMessagesDefault)
+	if n <= 0 {
+		return wsIngestMaxMessagesDefault
+	}
+	return n
+}
+
+// WSIngestTruncatedMessages 因超出 bridge.ingest_max_messages 被截断的 WS 上行消息
+// 累计数。与 IngestExtraDroppedKeys 同为进程级原子计数：WS 此前完全没有条数上限，
+// 一帧 1 MB 可以推上千条消息逐条落库 + 触发 AI（F-S055-05）。
+var WSIngestTruncatedMessages atomic.Int64
+
+// BoundIdentity 是连接凭据（identify_code）证明的权威身份，由装配层注入的
+// TenantBinder 返回。
+//
+// AccountID 必须是内部 channel_accounts.id 的十进制串：WS 的入站落库、出站认领
+// 与 ack 回写全部只用它一个键。平台侧账号标识（如小红书用户 ID）只能在绑定器内部
+// 一次性映射成行 ID，绝不允许以原文进入本结构——否则 ClaimOutbound 永远匹配不到
+// 用内部 ID 写入的 message_hub.account_id，表现为「连接健康但零下发」。
+type BoundIdentity struct {
+	TenantID uint
+	// Channel 是 NormalizeChannel 之后的规范渠道名。
+	Channel string
+	// AccountID 是内部账号行 ID 的十进制串（唯一认领键）。
+	AccountID string
+	// AccountRef 是 register 帧自报、并经绑定器验证指向同一账号行的原文。
+	// 允许与 AccountID 不同（平台标识经显式映射）；channelgw 用它复核
+	// 「帧里声明的账号」就是绑定器验证过的那个，防止绑定器悄悄换号。
+	AccountRef string
+}
+
 // WSTransport WebSocket 传输处理器。
 type WSTransport struct {
 	pipeline     IngressPipeline
@@ -59,14 +113,19 @@ type WSTransport struct {
 	pushBatch    int
 	OnRegister   func(ctx context.Context, channel, accountID string)
 
-	// TenantBinder 在 register 帧判清渠道账号的租户归属（on 模式必需）。
+	// TenantBinder 在 register 帧判清连接身份（租户 + 规范渠道 + 内部账号行 ID）。
 	//
 	// 由装配层注入（router 把 bridge 的解析函数交进来）：本包不能直接 import
 	// bridge —— bridge 已经 import channelgw，反向依赖会成环。
 	//
-	// 契约：返回携带租户的 ctx；判不出归属时返回 error，调用方据此拒绝这条连接。
-	// off 模式下注入方原样返回入参 ctx，行为与旧版本等价。
-	TenantBinder func(r *http.Request, channel, accountID string) (context.Context, error)
+	// 契约：
+	//   - 返回 error ⇒ 拒绝该连接（回 register_reject）。
+	//   - identity 非 nil ⇒ 它是权威身份。帧里自报的 (channel, account_id) 必须与
+	//     之一致（渠道按别名归一后比较，账号与 AccountRef 比较），否则拒绝；
+	//     连接后续所有管道调用只用 identity 的规范 (channel, accountID)。
+	//   - identity 为 nil 且多租户模式 ⇒ 判不清账号归属，拒绝（fail-closed）；
+	//     off 模式（无识别码的单机部署）保持旧语义，沿用帧自报值。
+	TenantBinder func(r *http.Request, channel, accountID string) (context.Context, *BoundIdentity, error)
 }
 
 // NewWSTransport 构造 WS 传输。registry 为 nil 时使用 Default。
@@ -80,6 +139,9 @@ func NewWSTransport(pipeline IngressPipeline, registry *Registry) *WSTransport {
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
+			// 升级握手本身也要有上界：没有 HandshakeTimeout 时，一个只发一半
+			// 请求头就不再读写的对端同样能钉住 handler goroutine。
+			HandshakeTimeout: wsHandshakeTimeout,
 			// 校验 Origin 与 Host 一致（同源）或命中显式白名单；
 			// 渠道客户端通常不带 Origin（非浏览器），不受影响。
 			CheckOrigin: func(r *http.Request) bool {
@@ -114,13 +176,14 @@ func NewWSTransport(pipeline IngressPipeline, registry *Registry) *WSTransport {
 // HandleWS gin 处理器：GET /api/channelbus/ws。
 // 握手（register）通过后进入双泵循环，连接断开才返回。
 func (t *WSTransport) HandleWS(c *gin.Context) {
+	reqCtx := c.Request.Context()
 	conn, err := t.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		logger.Warnf("[ChannelGW WS] 协议升级失败: %v", err)
 		return
 	}
 
-	_ = conn.SetReadDeadline(time.Now().Add(runtimeWSRegisterTimeout(c.Request.Context())))
+	_ = conn.SetReadDeadline(time.Now().Add(runtimeWSRegisterTimeout(reqCtx)))
 	var reg Frame
 	if err := conn.ReadJSON(&reg); err != nil {
 		logger.Warnf("[ChannelGW WS] 读取 register 帧失败: %v", err)
@@ -129,37 +192,53 @@ func (t *WSTransport) HandleWS(c *gin.Context) {
 	}
 	channel, accountID, reason := t.validateRegister(&reg)
 	if reason != "" {
-		logger.Warnf("[ChannelGW WS] 注册拒绝: channel=%s account=%s reason=%s", channel, accountID, reason)
-		_ = conn.WriteJSON(&Frame{
-			V: CurrentProtocolVersion, Type: FrameRegisterReject,
-			Channel: channel, AccountID: accountID, Reason: reason,
-		})
-		_ = conn.Close()
+		t.reject(conn, reqCtx, channel, accountID, reason)
 		return
 	}
 
-	// 租户归属必须在双泵启动前判清：on 模式下 channel/account_id 是唯一的归属线索，
+	// 身份归属必须在双泵启动前判清：on 模式下 channel/account_id 是唯一的归属线索，
 	// 带着无绑定的 ctx 进泵，每一帧的读写都会被隔离 callback 判错，而泵里所有错误
 	// 只落一行 Warn —— 渠道端看见连接正常、心跳照常，消息与下发却一条都没落地。
 	base := context.Background()
-	if t.TenantBinder != nil {
-		bound, terr := t.TenantBinder(c.Request, channel, accountID)
-		if terr != nil {
-			logger.Warnf("[ChannelGW WS] 注册拒绝（租户归属判不清）: channel=%s account=%s: %v",
-				channel, accountID, terr)
-			_ = conn.WriteJSON(&Frame{
-				V: CurrentProtocolVersion, Type: FrameRegisterReject,
-				Channel: channel, AccountID: accountID,
-				Reason: terr.Error(),
-			})
-			_ = conn.Close()
+	if t.TenantBinder == nil {
+		// 没有注入绑定器就等于没有身份校验。多租户下必须 fail-closed
+		// （F-S055-10）；单租户保持改造前行为，但至少留下一条可查的告警。
+		if tenant.IsMultiTenant() {
+			t.reject(conn, reqCtx, channel, accountID, wsReasonIdentityUnavailable)
 			return
+		}
+		logger.Warnf("[ChannelGW WS] 未注入身份绑定器，单租户模式按旧语义放行: channel=%s account=%s",
+			channel, accountID)
+	} else {
+		bound, identity, terr := t.TenantBinder(c.Request, channel, accountID)
+		if terr != nil {
+			t.reject(conn, reqCtx, channel, accountID, terr.Error())
+			return
+		}
+		if identity == nil {
+			// 绑定器没有给出账号级身份：on 模式判不清归属，拒绝；off 模式
+			// （单机、无识别码部署）保持旧语义。
+			if tenant.IsMultiTenant() {
+				t.reject(conn, reqCtx, channel, accountID, wsReasonIdentityUnavailable)
+				return
+			}
+		} else {
+			canonicalChannel, canonicalAccount, mismatch := t.admitIdentity(identity, channel, accountID)
+			if mismatch != "" {
+				logger.Warnf("[ChannelGW WS] 注册拒绝（身份与帧不一致）: frame_channel=%s frame_account=%s identity_channel=%s identity_account=%s reason=%s",
+					channel, accountID, identity.Channel, identity.AccountID, mismatch)
+				t.reject(conn, reqCtx, channel, accountID, mismatch)
+				return
+			}
+			// 从这里起只用凭据证明的规范身份：入站落库、出站认领、ack 回写
+			// 共用同一个键，客户端自报值不再参与（F-S055-01 / F-S055-02）。
+			channel, accountID = canonicalChannel, canonicalAccount
 		}
 		if bound != nil {
 			base = bound
 		}
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(runtimeWSReadIdleTimeout(c.Request.Context())))
+	_ = conn.SetReadDeadline(time.Now().Add(runtimeWSReadIdleTimeout(reqCtx)))
 
 	cn := &wsConn{
 		t:         t,
@@ -194,6 +273,54 @@ func (t *WSTransport) HandleWS(c *gin.Context) {
 	logger.Infof("[ChannelGW WS] 渠道连接已断开: channel=%s account=%s", channel, accountID)
 }
 
+// reject 写 register_reject 帧并关闭连接。
+//
+// 拒绝发生在 gin 的请求 goroutine 上，而 /api/channelbus/ws 被排除在全局限流之外：
+// 对端升级成功后不读（脚本一行即可），没有写超时的 WriteJSON 会一直阻塞在 socket
+// 发送缓冲区，把 goroutine + TCP + FD 一起钉住（F-S055-04）。所以每条 pre-pump 写
+// 都必须先设写超时，与 send() 的数据帧路径保持同一条纪律。
+func (t *WSTransport) reject(conn *websocket.Conn, ctx context.Context, channel, accountID, reason string) {
+	logger.Warnf("[ChannelGW WS] 注册拒绝: channel=%s account=%s reason=%s", channel, accountID, reason)
+	_ = conn.SetWriteDeadline(time.Now().Add(runtimeWSWriteTimeout(ctx)))
+	_ = conn.WriteJSON(&Frame{
+		V: CurrentProtocolVersion, Type: FrameRegisterReject,
+		Channel: channel, AccountID: accountID, Reason: reason,
+	})
+	_ = conn.Close()
+}
+
+// admitIdentity 复核绑定器返回的权威身份与 register 帧自报值一致，
+// 返回连接后续使用的规范 (channel, accountID)；不一致时返回拒绝原因码。
+//
+// 分工：绑定器负责「凭据 → 账号行」的解析与映射（唯一的 DB 解析点）；
+// 本方法负责「帧里说的就是绑定器验过的那个」这条断言。两者都过才放行，
+// 任何一处存疑都拒绝——identify_code 是账号级凭据，不能升级成租户级万能凭据。
+func (t *WSTransport) admitIdentity(identity *BoundIdentity, frameChannel, frameAccount string) (string, string, string) {
+	if identity == nil || identity.TenantID == 0 {
+		return "", "", wsReasonIdentityUnavailable
+	}
+	canonicalChannel := NormalizeChannel(identity.Channel)
+	if canonicalChannel == "" {
+		return "", "", wsReasonIdentityUnavailable
+	}
+	if canonicalChannel != frameChannel {
+		return "", "", wsReasonIdentityMismatch
+	}
+	// 规范键必须是内部账号行 ID 的十进制串：绑定器若返回平台标识原文，
+	// 连接会「健康但零下发」，宁可拒绝。
+	if _, err := strconv.ParseUint(identity.AccountID, 10, 64); err != nil {
+		return "", "", wsReasonIdentityUnavailable
+	}
+	assertedRef := identity.AccountRef
+	if assertedRef == "" {
+		assertedRef = identity.AccountID
+	}
+	if assertedRef != frameAccount {
+		return "", "", wsReasonIdentityMismatch
+	}
+	return canonicalChannel, identity.AccountID, ""
+}
+
 func (t *WSTransport) validateRegister(f *Frame) (string, string, string) {
 	if f == nil || f.Type != FrameRegister {
 		return "", "", "first frame must be register"
@@ -204,6 +331,10 @@ func (t *WSTransport) validateRegister(f *Frame) (string, string, string) {
 		channel = firstNonEmpty(channel, f.Message.Channel)
 		accountID = firstNonEmpty(accountID, f.Message.AccountID)
 	}
+	// 别名在准入处一次归一：注册表 / message_hub.platform 只认规范名，否则
+	// xhs 这类已登记别名会在握手就被拒，而同一个名字在 HTTP 入口是放行的。
+	channel = NormalizeChannel(channel)
+	accountID = strings.TrimSpace(accountID)
 	if channel == "" || accountID == "" {
 		return channel, accountID, "channel and account_id required"
 	}
@@ -350,33 +481,70 @@ func (c *wsConn) handleAckFrame(f *Frame) {
 	logger.Infof("[ChannelGW WS] 出站已确认 delivered: channel=%s account=%s acked=%d", c.channel, c.accountID, acked)
 }
 
-func collectFrameMessages(f *Frame, channel, accountID string) []*IngestMessage {
+// collectFrameMessages 合并帧内单条与批量消息，并做连接身份一致性校验与批次上限。
+//
+// 返回值：
+//   - kept：归属与连接身份一致（或为空、由连接身份回填）的消息；nil 条目原样保留，
+//     由调用方跳过（与改造前一致）；
+//   - rejected：归属与连接身份冲突的消息对应的逐条拒绝结果（不落库、不触发 AI）；
+//   - truncated：超出 limit 被截断的消息条数，0 表示未截断。
+//
+// limit<=0 表示不限制（仅供直接调用的单测使用）。
+func collectFrameMessages(f *Frame, channel, accountID string, limit int) (kept []*IngestMessage, rejected []*IngestResult, truncated int) {
+	if f == nil {
+		return nil, nil, 0
+	}
 	msgs := make([]*IngestMessage, 0, len(f.Messages)+1)
 	if f.Message != nil {
 		msgs = append(msgs, f.Message)
 	}
 	msgs = append(msgs, f.Messages...)
+	if limit > 0 && len(msgs) > limit {
+		truncated = len(msgs) - limit
+		msgs = msgs[:limit]
+	}
+	kept = make([]*IngestMessage, 0, len(msgs))
 	for _, m := range msgs {
 		if m == nil {
+			kept = append(kept, nil)
 			continue
 		}
-		if m.Channel == "" {
-			m.Channel = channel
+		// 帧级字段不得覆盖连接身份：以前这里是「为空才回填」，非空值直接生效——
+		// 任何持有本账号识别码的连接都能以同租户另一个账号落库并触发 AI。
+		if m.Channel != "" && NormalizeChannel(m.Channel) != channel {
+			rejected = append(rejected, &IngestResult{EventID: m.EventID, Accepted: false, Reason: wsReasonMessageMismatch})
+			continue
 		}
-		if m.AccountID == "" {
-			m.AccountID = accountID
+		if m.AccountID != "" && strings.TrimSpace(m.AccountID) != accountID {
+			rejected = append(rejected, &IngestResult{EventID: m.EventID, Accepted: false, Reason: wsReasonMessageMismatch})
+			continue
 		}
+		m.Channel = channel
+		m.AccountID = accountID
+		kept = append(kept, m)
 	}
-	return msgs
+	return kept, rejected, truncated
 }
 
 func (c *wsConn) handleInbound(f *Frame) {
-	msgs := collectFrameMessages(f, c.channel, c.accountID)
-	if len(msgs) == 0 {
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.baseCtx(), runtimeWSPipelineTimeout(c.baseCtx()))
 	defer cancel()
+
+	maxMessages := runtimeWSIngestMaxMessages(ctx)
+	msgs, results, truncated := collectFrameMessages(f, c.channel, c.accountID, maxMessages)
+	if truncated > 0 {
+		WSIngestTruncatedMessages.Add(int64(truncated))
+		logger.Warnf("[ChannelGW WS] 上行批次超过上限，已截断: channel=%s account=%s truncated=%d limit=%d",
+			c.channel, c.accountID, truncated, maxMessages)
+		// 截断必须让客户端看见：多出来的消息不会落库，客户端需要靠巡检补齐。
+		results = append(results, &IngestResult{
+			Accepted: false,
+			Reason:   "batch truncated: " + strconv.Itoa(truncated) + " messages over limit " + strconv.Itoa(maxMessages),
+		})
+	}
+	if len(msgs) == 0 && len(results) == 0 {
+		return
+	}
 
 	events := make([]*model.MessageEvent, 0, len(msgs))
 	for _, m := range msgs {
@@ -404,28 +572,26 @@ func (c *wsConn) handleInbound(f *Frame) {
 		}
 		events = append(events, m.ToEvent(string(TransportWebSocket)))
 	}
-	if len(events) == 0 {
-		return
-	}
 
-	batchResult, err := c.t.pipeline.IngestBatch(ctx, events)
-	results := make([]*IngestResult, 0, len(events))
-	if err != nil {
-		logger.Warnf("[ChannelGW WS] IngestBatch 失败 channel=%s account=%s: %v", c.channel, c.accountID, err)
-		for _, ev := range events {
-			results = append(results, &IngestResult{EventID: ev.EventID, Accepted: false, Reason: err.Error()})
-		}
-	} else if batchResult != nil {
-		for i, ev := range events {
-			r := &IngestResult{EventID: ev.EventID}
-			if i < len(batchResult.PerEvent) && batchResult.PerEvent[i] != nil {
-				pr := batchResult.PerEvent[i]
-				r.Accepted = pr.Accepted
-				r.AIHandled = pr.QueuedForAI
-				r.Reason = pr.Reason
-				r.Duplicate = IsDuplicateReason(pr.Reason)
+	if len(events) > 0 {
+		batchResult, err := c.t.pipeline.IngestBatch(ctx, events)
+		if err != nil {
+			logger.Warnf("[ChannelGW WS] IngestBatch 失败 channel=%s account=%s: %v", c.channel, c.accountID, err)
+			for _, ev := range events {
+				results = append(results, &IngestResult{EventID: ev.EventID, Accepted: false, Reason: err.Error()})
 			}
-			results = append(results, r)
+		} else if batchResult != nil {
+			for i, ev := range events {
+				r := &IngestResult{EventID: ev.EventID}
+				if i < len(batchResult.PerEvent) && batchResult.PerEvent[i] != nil {
+					pr := batchResult.PerEvent[i]
+					r.Accepted = pr.Accepted
+					r.AIHandled = pr.QueuedForAI
+					r.Reason = pr.Reason
+					r.Duplicate = IsDuplicateReason(pr.Reason)
+				}
+				results = append(results, r)
+			}
 		}
 	}
 	c.send(&Frame{
@@ -436,12 +602,22 @@ func (c *wsConn) handleInbound(f *Frame) {
 }
 
 func (c *wsConn) handleHistory(f *Frame) {
-	msgs := collectFrameMessages(f, c.channel, c.accountID)
+	ctx, cancel := context.WithTimeout(c.baseCtx(), runtimeWSPipelineTimeout(c.baseCtx()))
+	defer cancel()
+	maxMessages := runtimeWSIngestMaxMessages(ctx)
+	msgs, rejected, truncated := collectFrameMessages(f, c.channel, c.accountID, maxMessages)
+	if truncated > 0 {
+		WSIngestTruncatedMessages.Add(int64(truncated))
+		logger.Warnf("[ChannelGW WS] history 帧超过上限，已截断: channel=%s account=%s truncated=%d limit=%d",
+			c.channel, c.accountID, truncated, maxMessages)
+	}
+	for _, r := range rejected {
+		logger.Warnf("[ChannelGW WS] history 帧身份不一致，已丢弃: channel=%s account=%s event_id=%s",
+			c.channel, c.accountID, r.EventID)
+	}
 	if len(msgs) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.baseCtx(), runtimeWSPipelineTimeout(c.baseCtx()))
-	defer cancel()
 	for _, m := range msgs {
 		if m == nil {
 			continue

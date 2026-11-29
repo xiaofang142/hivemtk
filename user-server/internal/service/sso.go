@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -155,6 +156,8 @@ func oidcConfigFrom(pcfg config.SSOProviderConfig) sso.OIDCConfig {
 		AutoProvision:         pcfg.AutoProvision,
 		DefaultRole:           pcfg.DefaultRole,
 		Scopes:                pcfg.Scopes,
+		TrustEmail:            pcfg.TrustEmail,
+		AllowInsecureHTTP:     sso.InsecureHTTPAllowed(),
 		AuthorizationEndpoint: pcfg.AuthorizationEndpoint,
 		TokenEndpoint:         pcfg.TokenEndpoint,
 		UserInfoEndpoint:      pcfg.UserInfoEndpoint,
@@ -178,6 +181,8 @@ func (s *SSOService) buildAdapters(providers []TenantSSOProvider) map[string]sso
 			AutoProvision:         p.AutoProvision,
 			DefaultRole:           p.DefaultRole,
 			Scopes:                p.Scopes,
+			TrustEmail:            p.TrustEmail,
+			AllowInsecureHTTP:     sso.InsecureHTTPAllowed(),
 			AuthorizationEndpoint: p.AuthorizationEndpoint,
 			TokenEndpoint:         p.TokenEndpoint,
 			UserInfoEndpoint:      p.UserInfoEndpoint,
@@ -336,7 +341,9 @@ func (s *SSOService) SetProviderHTTPClient(client *http.Client) {
 //
 // ctx 必须已绑定发起方所属租户（controller 在匿名入口用 tenant_code 解析过）：
 // IdP 配置、身份绑定、用户行读写都按这个租户走，换租户等于换一套签名密钥。
-func (s *SSOService) HandleCallback(ctx context.Context, provider, code, verifier string) (*SSOLoginResult, error) {
+// expectedNonce 可选：传入后强制校验 ID Token 的 nonce claim（生产控制器必传）。
+// 不传保持旧调用形态（仅用于无浏览器的兼容路径）。
+func (s *SSOService) HandleCallback(ctx context.Context, provider, code, verifier string, expectedNonce ...string) (*SSOLoginResult, error) {
 	if !s.EnabledFor(ctx) {
 		return nil, ErrSSONotEnabled
 	}
@@ -356,6 +363,14 @@ func (s *SSOService) HandleCallback(ctx context.Context, provider, code, verifie
 	claims, err := oidc.VerifyIDToken(ctx, tok.IDToken)
 	if err != nil {
 		return nil, fmt.Errorf("sso: ID Token 校验失败: %w", err)
+	}
+	// 防重放：发起登录时下发的 nonce 必须与 ID Token 一致（审计 S003-05）。
+	// 传了空期望值同样拒绝——缺 cookie 的请求不能降级成"不校验"。
+	if len(expectedNonce) > 0 {
+		want := expectedNonce[0]
+		if want == "" || subtle.ConstantTimeCompare([]byte(claims.Nonce), []byte(want)) != 1 {
+			return nil, ErrSSOInvalidState
+		}
 	}
 	nu := adapter.MapClaims(claims)
 	if nu.Subject == "" {
@@ -422,7 +437,9 @@ func (s *SSOService) resolveUser(ctx context.Context, adapter sso.Adapter, nu *s
 		return user, true, nil
 	}
 
-	if nu.Email != "" {
+	// 只有 IdP 证明过归属的邮箱才允许绑定既有本地账号（审计 S003-02）：
+	// 未验证的 email 谁都能声明，按它绑定等于把任意本地账号交给 IdP 运营方。
+	if nu.Email != "" && nu.EmailVerified {
 		user, err := s.userRepo.GetByEmail(ctx, nu.Email)
 		if err == nil {
 			if user.Status != 1 || !user.Enabled {
@@ -451,6 +468,11 @@ func (s *SSOService) provisionUser(ctx context.Context, nu *sso.NormalizedUser, 
 
 	username := s.uniqueUsername(ctx, nu.Username, nu.Email)
 	email := nu.Email
+	// 未验证邮箱不落库：新建账号的 email 参与跨租户唯一性判断，
+	// 让 IdP 单方面声明就占用别人的邮箱不是可接受的语义（S003-02）。
+	if !nu.EmailVerified {
+		email = ""
+	}
 	if email != "" {
 		// 邮箱唯一性是跨租户全局的（global_uniq_system_users_email 部分唯一索引）。
 		// 按当前租户查重会漏掉别的租户已占用的同一邮箱，落库时才被唯一索引

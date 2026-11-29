@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -828,10 +829,11 @@ func guardInsecureWebhookAtStartup() {
 	})
 }
 
-// runningUnderGoTest 与 utils 里同名判断同一口径（go test 产物以 .test 结尾）。
-// utils 那份是包内私有函数，service 包取不到，只能按同一判据本地取一份。
+// runningUnderGoTest 只在 go test 的测试二进制里为真。
+// 不能按可执行名后缀判断：生产进程被改名为 api.test 就会跳过启动期的
+// 不安全 webhook 配置拦截（fail-fast 失效）。
 func runningUnderGoTest() bool {
-	return strings.HasSuffix(os.Args[0], ".test") || strings.HasSuffix(os.Args[0], ".test.exe")
+	return testing.Testing()
 }
 
 func (s *WebhookService) Verify(ctx context.Context, channel WebhookChannel, accountID string, body []byte, headers map[string]string, query map[string]string) (bool, error) {

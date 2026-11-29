@@ -376,28 +376,51 @@ func (s *LoginRiskService) ListSecurityAlerts(ctx context.Context, userID uint, 
 	return s.repo.ListSecurityAlerts(ctx, userID, status, page, pageSize)
 }
 
-// ResolveSecurityAlert 处理安全告警
+// ResolveSecurityAlert 处理安全告警（仅本人；管理员请走 ResolveSecurityAlertAs）
 func (s *LoginRiskService) ResolveSecurityAlert(ctx context.Context, alertID, resolverUserID uint, note string) error {
+	return s.ResolveSecurityAlertAs(ctx, alertID, resolverUserID, false, note)
+}
+
+// ResolveSecurityAlertAs 处理安全告警（S026-01 BOLA）。
+// isAdmin=true 时保留管理员/租户管理豁免；否则把所有权写进更新谓词，
+// 非本人告警与不存在的告警同样返回 not found，避免按 ID 枚举他人告警。
+func (s *LoginRiskService) ResolveSecurityAlertAs(ctx context.Context, alertID, resolverUserID uint, isAdmin bool, note string) error {
 	if s.repo == nil {
 		return errors.New("repo 未初始化")
 	}
-	return alertWriteError(s.repo.ResolveSecurityAlert(ctx, alertID, resolverUserID, note, time.Now(), string(model.SecurityAlertStatusResolved)))
+	return alertWriteError(s.repo.ResolveSecurityAlert(ctx, alertID, alertOwner(resolverUserID, isAdmin), resolverUserID, note, time.Now(), string(model.SecurityAlertStatusResolved)))
 }
 
-// IgnoreSecurityAlert 忽略告警
+// IgnoreSecurityAlert 忽略告警（仅本人；管理员请走 IgnoreSecurityAlertAs）
 func (s *LoginRiskService) IgnoreSecurityAlert(ctx context.Context, alertID, resolverUserID uint, note string) error {
+	return s.IgnoreSecurityAlertAs(ctx, alertID, resolverUserID, false, note)
+}
+
+// IgnoreSecurityAlertAs 忽略告警（S026-01 BOLA），语义同 ResolveSecurityAlertAs。
+func (s *LoginRiskService) IgnoreSecurityAlertAs(ctx context.Context, alertID, resolverUserID uint, isAdmin bool, note string) error {
 	if s.repo == nil {
 		return errors.New("repo 未初始化")
 	}
-	return alertWriteError(s.repo.ResolveSecurityAlert(ctx, alertID, resolverUserID, note, time.Now(), string(model.SecurityAlertStatusIgnored)))
+	return alertWriteError(s.repo.ResolveSecurityAlert(ctx, alertID, alertOwner(resolverUserID, isAdmin), resolverUserID, note, time.Now(), string(model.SecurityAlertStatusIgnored)))
 }
 
-// alertWriteError 把仓储的"命中 0 行"翻成给用户看的话。
+// alertOwner 计算仓储写谓词里的归属约束：管理员传 0（豁免），
+// 其余一律以操作者本身为归属；未登录身份（uid=0）不会命中任何 user_id>0 的告警。
+func alertOwner(resolverUserID uint, isAdmin bool) uint {
+	if isAdmin {
+		return 0
+	}
+	return resolverUserID
+}
+
+// alertWriteError 把仓储的"命中 0 行"翻成给用户看的话，同时保留
+// gorm.ErrRecordNotFound 分类，让 controller 经 response.ErrorFromDB
+// 统一回 404（不存在与无权处理同一响应，防枚举）。
 // 告警已被并发处理或已删时，仓储返回 not found，控制器原样外抛会露出 GORM 的
 // 英文 record not found。
 func alertWriteError(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errors.New("安全告警不存在或已处理")
+		return fmt.Errorf("%w: 安全告警不存在或已处理", gorm.ErrRecordNotFound)
 	}
 	return err
 }

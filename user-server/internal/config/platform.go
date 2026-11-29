@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"hivemtk-user/internal/pkg/utils/logger"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -240,6 +242,38 @@ const defaultPlatformConfigPath = "config/platform.yaml"
 // 回落用例能把该目录指到临时目录（生产恒为 config.GetRootDir）。
 var platformConfigRootDir = GetRootDir
 
+// minHMACSecretBytes 是商户请求签名（HMAC-SHA256）密钥的最小长度。
+//
+// RFC 7518 §3.2 要求 HS256 密钥至少 256 bit = 32 字节；.env-example 也声明
+// MERCHANT_API_SECRET 必须 ≥32。注意这里是**字节**数：len() 统计 UTF-8 字节，
+// 一个 16 字符的中文串是 48 字节但熵远低于 32 字节随机值，生成密钥请用
+// `openssl rand -hex 32`（64 个十六进制字符 = 32 字节随机熵）。
+const minHMACSecretBytes = 32
+
+// validatePlatformSecret 校验平台 secret 的存在性与强度。
+//
+// 强度不足时：开发环境（显式 APP_ENV/HIVEMTK_ENV）只打 Warn 放行，避免本地
+// 联调被短密钥卡死；非开发环境返回错误——弱密钥让商户请求签名可被离线爆破，
+// 属于启动期就该拒绝的配置。错误/告警都只报长度，绝不输出密钥值。
+func validatePlatformSecret(secret string) error {
+	if strings.TrimSpace(secret) == "" {
+		return fmt.Errorf("平台配置缺少必填字段 secret（HMAC 签名密钥）")
+	}
+	if len(secret) >= minHMACSecretBytes {
+		return nil
+	}
+	if IsDevelopmentEnv() {
+		logger.Warnf("[config] 平台配置 secret 强度不足（%d 字节 < %d 字节）：开发环境放行，"+
+			"生产环境将拒绝装配。建议轮换为 `openssl rand -hex 32` 生成的值（本告警不输出密钥）",
+			len(secret), minHMACSecretBytes)
+		return nil
+	}
+	return fmt.Errorf("平台配置 secret 强度不足（%d 字节 < %d 字节）：HMAC-SHA256 密钥必须至少 %d 字节，"+
+		"请改用 `openssl rand -hex 32` 生成的新密钥（只报长度，不输出密钥）；"+
+		"确为开发环境请显式设置 APP_ENV=development 或 HIVEMTK_ENV=development 放行",
+		len(secret), minHMACSecretBytes, minHMACSecretBytes)
+}
+
 // LoadPlatform 从 YAML 文件加载平台配置
 //
 // 开关：PLATFORM_ENABLED 未开启时直接早退并把 PlatformCfg 置 nil，
@@ -293,13 +327,17 @@ func LoadPlatform(path string) error {
 	} else if v := os.Getenv("PLATFORM_API_URL"); v != "" {
 		cfg.APIURL = v
 	}
-	if cfg.Secret == "" {
-		return fmt.Errorf("平台配置缺少必填字段 secret（HMAC 签名密钥）")
+	if err := validatePlatformSecret(cfg.Secret); err != nil {
+		return err
 	}
 	PlatformCfg = &cfg
 	// 装配后再判地址：此刻 PlatformCfg 已就位，PlatformURL() 才能按
 	// 参数中心 > yaml/env 的真实优先级解析出最终值。
 	if PlatformURL() == "" {
+		// 错误路径必须撤销装配：下游（platform client / InitSync / 心跳）用
+		// PlatformCfg != nil 作为"平台已配置"的快速失败信号；留下半截配置会让
+		// 它们用相对 URL 反复请求，而不是干净地停在未配置状态。
+		PlatformCfg = nil
 		return fmt.Errorf("平台地址未配置（请在管理端参数中心设置 platform.api_host，" +
 			"或通过环境变量 PLATFORM_API_HOST/PLATFORM_API_URL 或 config/platform.yaml 的 api_url 指定；容器内禁止留空）")
 	}

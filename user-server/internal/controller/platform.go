@@ -47,14 +47,33 @@ func (pc *PlatformController) platformData(c *gin.Context, method, path string, 
 		return true
 	}
 
-	// R11 起"平台答话了但拒绝"会上抛 *PlatformError，与"根本没答话"分得开：
-	// 混成一句"平台不可达"会把商户被停用/签名不对推给网络排查。
-	reason := "平台不可达"
+	// 失败不能伪装成 HTTP 200 + code:0 + 空数据：前端/自动化按 code===0 分支，
+	// 会把"商户被停用/签名不对/平台挂了"渲染成"没有商户、没有消息、零营收"，
+	// 监控也只看到 200。这里按上游状态/业务码回非 2xx，并保留可读原因；
+	// 只有真正的"空结果"才走 platformCall 的 200。
 	var perr *platform.PlatformError
-	if errors.As(err, &perr) && perr.Resp != nil && perr.Resp.Code != 0 {
+	if !errors.As(err, &perr) {
+		response.Error(c, http.StatusBadGateway, errMsg+"（平台不可达）")
+		return false
+	}
+
+	status := perr.StatusCode
+	if status < 400 || status > 599 {
+		status = 0
+	}
+	if perr.Resp != nil && perr.Resp.Code >= 400 && perr.Resp.Code <= 599 {
+		status = perr.Resp.Code
+	}
+	// 401/407 是"平台侧身份失效"，不是终端用户身份失效；原样透传会让前端
+	// 误登出。按上游故障回 502，原因仍写清楚。
+	if status == http.StatusUnauthorized || status == 0 {
+		status = http.StatusBadGateway
+	}
+	reason := "平台不可达"
+	if perr.Resp != nil && perr.Resp.Code != 0 {
 		reason = fmt.Sprintf("平台拒绝(code=%d): %s", perr.Resp.Code, perr.Resp.Msg)
 	}
-	response.Success(c, resp, errMsg+"（"+reason+"，返回空数据）")
+	response.Error(c, status, errMsg+"（"+reason+"）")
 	return false
 }
 

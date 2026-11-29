@@ -230,6 +230,10 @@ func (GuardRecord) TableName() string { return "guard_records" }
 //
 // 生效判定唯一依据：Active=true 且（Level=permanent 或 ExpiresAt 在未来）。
 // 只要 ExpiresAt 过了就当失效，不依赖任何定时任务（时间判定永远比定时任务可靠）。
+//
+// 一个主体至多一行 active=true：由部分唯一索引 uq_guard_sanction_active_subject
+// （v3.119.0 迁移创建）兜底；到期但未收口的临时行由 SanctionService.Apply 先置为
+// 解除，避免占住唯一槽位。
 type GuardSanction struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 

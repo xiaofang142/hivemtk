@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 var (
@@ -20,12 +22,27 @@ var (
 	oneidSaltVal  string
 )
 
+// oneidSalt 返回 OneID 哈希盐（按 kind 域分离）。
+//
+// ONEID_SALT 显式配置优先；未配置时派生自部署级加密密钥（MASTER_KEY /
+// FIELD_ENCRYPTION_KEY）——同一部署内稳定，So 重启不会让 OneID 漂移。
+// 三者都缺时退回历史公开常量并告警：此时不同部署的同一手机号哈希相同，
+// 可被跨站关联，生产部署必须配置 ONEID_SALT。
 func oneidSalt(kind string) string {
 	oneidSaltOnce.Do(func() {
-		oneidSaltVal = os.Getenv("ONEID_SALT")
-		if oneidSaltVal == "" {
-			oneidSaltVal = "oneid_salt::"
+		if v := strings.TrimSpace(os.Getenv("ONEID_SALT")); v != "" {
+			oneidSaltVal = v
+			return
 		}
+		for _, key := range []string{"MASTER_KEY", "FIELD_ENCRYPTION_KEY"} {
+			if v := strings.TrimSpace(os.Getenv(key)); len(v) >= 16 {
+				oneidSaltVal = v
+				return
+			}
+		}
+		logger.Warnf("[identity] ONEID_SALT/MASTER_KEY/FIELD_ENCRYPTION_KEY 均未配置，" +
+			"OneID 使用公开回退盐；不同部署间同一手机号哈希可关联，生产必须配置 ONEID_SALT")
+		oneidSaltVal = "oneid_salt::"
 	})
 	return oneidSaltVal + kind + "_salt::"
 }

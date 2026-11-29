@@ -173,11 +173,7 @@ func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, 
 			continue
 		}
 		c.LastMessageID = l.ID
-		preview := l.Content
-		if len(preview) > 200 {
-			preview = preview[:200]
-		}
-		c.LastMessagePreview = preview
+		c.LastMessagePreview = truncateUTF8Safe(l.Content, 200)
 		c.LastMessageAt = l.SentAt
 		switch {
 		case l.Direction == "inbound":
@@ -220,11 +216,7 @@ func (r *InboxConversationRepository) attachSessionMessageFallback(ctx context.C
 	}
 	bySession := make(map[string]string, len(rows))
 	for i := range rows {
-		content := rows[i].Content
-		if len(content) > 200 {
-			content = content[:200]
-		}
-		bySession[rows[i].SessionID] = content
+		bySession[rows[i].SessionID] = truncateUTF8Safe(rows[i].Content, 200)
 	}
 	for _, c := range missing {
 		if preview, ok := bySession[c.ConversationID]; ok && preview != "" {

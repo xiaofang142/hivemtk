@@ -43,7 +43,7 @@
 | D-17 | P2 | M5/B3 | GEO 公开留资线索 `customer_id` 为空、`source_channel=unknown` | `geoCaptureLeadPort` 只写 OneID，不回填客户与来源 | **FIXED** |
 | D-18 | P1 | B1 | `PUT /api/channels/:id/tenant-enabled` 对预设渠道返回 404 | `ChannelMasterService.Get` 只按租户查，未回退全局模板 | **FIXED** |
 | D-19 | P2 | M1 | 每次重跑 seed，`seed-sess-*` 消息累加（单会话 140+ 条），收件箱 total 膨胀 | sessionsSeeder Clean 只按 `sender_id LIKE seed_%`，实际发送者是客户 UUID | **FIXED** |
-| D-20 | P1 | M5 | 慢速 LLM 返回 98 分 demand 判定，仍被标 degraded、不落线索 | `lead_react.go` 硬编码 8s ReAct 超时；代理单次约 46s，ReAct 必超时，`ReactOutcome.Degraded` 再否决全部副作用 | **FIXED（120s）** |
+| D-20 | P1 | M5 | 慢速 LLM 返回 98 分 demand 判定，仍被标 degraded、不落线索 | `lead_react.go` 硬编码 8s ReAct 超时；代理单次约 46s，ReAct 必超时，`ReactOutcome.Degraded` 再否决全部副作用 | **FIXED（120s，测试边界同步为 ≤2m）** |
 | D-21 | P1 | M5 | Structured judge 被 Pollinations 400 拒绝：`messages must contain the word json` | `DispatchStructured` 只设 `response_format=json_object`，中文提示只写「JSON」大写；OpenAI 兼容网关硬校验小写字面量 | **FIXED（自动补 json 指令 + 单测）** |
 
 ## C. 外部依赖阻塞（不是代码缺陷）
@@ -102,3 +102,45 @@
 | `/leads/rules` | PASS：空态 + 新增规则弹窗（粒度/范围/关键词/语义/描述/启用） |
 
 > IAB 标签页未获得系统焦点时 `requestAnimationFrame` 被暂停，SPA 路由切换的 0.25s 淡出动画会卡在 `fade-leave-active`，表现为“URL 变了但内容没换”；整页刷新后正常。这是浏览器自动化焦点限制，不是产品缺陷（`document.hasFocus()=false`、rAF 2s 未回调已实测）。
+
+## G. 存量测试债务清偿（2026-11-28 晚）
+
+| 失败 | 归因 | 处理 |
+|---|---|---|
+| `TestChannelIdentifyAccount_ValidCodesUnionAndGrace` | 测试仍期望历史渠道级识别码；现行架构只认账号级 | 更新测试与注释，移除 legacy 期望，不改产品 fail-closed 行为 |
+| `TestLeadNotifyDurableRepositoryRetryStaleAndFence` / `TestLeadNotifyOutboxBackoffAndManualRetry` | PostgreSQL 微秒精度 vs 测试纳秒 `next` | 测试时间戳按 `time.Microsecond` 截断 |
+| `TestLiveCodeQRRepository_GetByLiveCodeID` | `created_at DESC` 同微秒并列时顺序不稳定 | 仓储排序补 `id DESC`，顺序确定 |
+| `TestQQFullchain_GroupAtMessage_SignToReply` / `ReplayIdempotent` | 群回复硬门要求已验证 ContextView；测试未注入上下文构建器 | 测试注入与生产同构的 `ConversationContextBuilder + UnifiedMessageReader`；安全门未放宽 |
+| `TestMerchantCallbackLogging_*` / `TestMerchantConnectionLogging_*` | Windows 下 `logger.InitLogger` 重复初始化未关闭旧文件句柄，TempDir 清理失败 | `rotatingWriter.Close` + InitLogger 关闭旧句柄（生产同样受益） |
+
+### G.1 全量包状态（2026-11-29）
+
+| 包 | 状态 | 说明 |
+|---|---|---|
+| `internal/repository` | ✅ GREEN | 575.8s（并发跑批下变慢），识别码/精度/排序/FAQ 专属优先测试通过 |
+| `internal/controller` | ⚠️ 6 条失败（并发改动中） | 291.8s；失败集中在 05:15–05:49 被并发修改的 platform/customer/security/sms 路由（状态码/必填/租户 ctx 语义），不属于本轮 service 出站/测试债务补丁；待对应模块收口后复跑 |
+| `internal/middleware` | ✅ GREEN | 14.7s，logger 关闭旧文件句柄后 TempDir 清理不再失败 |
+| `internal/service` | ✅ GREEN | 90m 快照全量跑 45m：仅 `TestAssetStoreOnModeTenantCtx` 旧断言失败（平台审核队列改跨租户视图）；修正后单测 PASS，其余全部通过 |
+
+### G.2 service 剩余失败根因与处置
+
+| 根因 | 处置 | 状态 |
+|---|---|---|
+| 桥接出站双写：`outboundLifecycle.Begin` 建 canonical pending 行后，`outboundBridge` 又建一条 pending 行 | bridge sender 复用 ctx 中的 canonical 行，只发 SSE 唤醒并返回 `Queued=true`；`Settle` 把 Queued 保持为 pending，等扩展 ack | ✅ |
+| canonical 行缺少 `handler_type/scenario/degraded/cards_fallback_count/turn_id/answer_attempt`，CS01/02/04 口径丢失 | 新增 `outboundLifecycleRequest.Extra`，Begin 时合并 `bridgeOutboundExtra`；enqueue span 恢复为落库前开始并以 canonical msg_id 收口 | ✅ |
+| 旧测试夹具未接 lifecycle：直接 `&WebhookService{}` 的 DB-free transport 用例在 Begin 直接失败，HTTP 0 次 | 无 store 或无会话目标时按历史语义把原始 hub 交给 sender，不伪造 canonical 行；DB-backed 夹具保留 canonical 路径 | ✅ |
+| `session_messages` 缺表把 canonical 出站打成硬失败 | 对齐只对有 `session_id` 的回复执行；仓储在缺表时跳过投影对齐 | ✅ |
+| quiet hours 在 canonical 落库后判断，桥接延迟回复留下 pending 行（扩展会领取） | 桥接族在 Begin 前分流 quiet hours；直发渠道仍先建 canonical pending 再延迟，重放沿用同一行 | ✅ |
+| canonical msg_id 改为 correlation 后，同会话同文案的重复回复不再被内容唯一键挡住 | 入队前按会话+账号+正文查近期出站行，命中则落 `:dup` 审计行并不可重试拒绝；重放路径不过此门 | ✅ |
+| Begin 失败时 `canRetryPersist` 尚未置位，回复既没出库也没进重试队列 | Begin 失败即置可重试并让 defer 用入站 hub 补齐 conversation_id 入队 | ✅ |
+| 多租户 debounce 缓存键只用 session_id：A 租户的窗口吞掉 B 租户消息 | gate/pending 键统一加已确认租户前缀（`aiDebounceScopedKey`） | ✅ |
+| `recordAITriggerDecision` 调 `LinkInboundTraceID` 会原地改写调用方 Carrier，回调持有的 trace 被改成 ingest trace | 只取 `NodeTraceID` 值，不再回写 Carrier | ✅ |
+| CRM 草稿 ID 用 `UnixNano`，同纳秒内连续创建触发“草稿已存在” | ID 追加 UUID 片段 | ✅ |
+| 能力测试用 `douyin_shop` 但默认 opensource 版本门挡住国内账号；预检期望仍停留在未登记格时代 | 测试显式切 custom edition；预检按现行六渠道登记面更新 | ✅ |
+| `newOutboundParityService` 未注入 OneBot 仓储，分块回执用例拿不到账号 | 夹具注入 `NewOneBotAccountRepositoryWithDB` | ✅ |
+| CS01/CS04 样本事件时间冻结在进程起点；全量 suite 跑过 5 分钟后入站被判“历史消息”，AI 不触发 | 样本帧改用每帧当前时刻并截断到秒；时序断言改为“在回复窗内” | ✅ |
+| 延迟重放 EventID 固定 `delayed-<rec.ID>`，跨用例撞全局 `ClaimReply` 键，重放被误判重复静默丢弃 | EventID 带本次认领令牌（无令牌时带 correlation），canonical 幂等仍由 correlation 收口 | ✅ |
+| 官网 FAQ：智能体专属答案与全局种子同层同强度时，种子靠历史 `hit_count` 压过专属答案 | 排序在层/强度之后加“智能体专属优先于全局共享”，最后才比分数 | ✅ |
+| `BatchImportClues` 的 ON CONFLICT 依赖迁移 v3.118.0 的部分唯一索引，service 夹具只 AutoMigrate 不建索引 | 夹具显式创建 `uq_clue_tenant_type_account`（谓词与迁移逐字一致） | ✅ |
+| 并发认领用例一次领 100 条，撞产品侧 60/min 下发限速；限速本身有独立用例 | 该用例测试内显式关闭限速（0=停用），限速判定仍由 `deliver_rate_limit_test` 覆盖 | ✅ |
+| 平台审核队列改为显式系统作用域（S034-04 跨租户视图），旧断言仍要求无租户 fail-closed | 测试改为验证平台审核队列允许跨租户系统视图（路由侧由平台运营中间件守卫） | ✅ |

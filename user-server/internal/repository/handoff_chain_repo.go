@@ -161,7 +161,20 @@ func (r *HandoffChainRepository) CreateHandoffDecisionRecord(ctx context.Context
 	return nil
 }
 
-// EscalateSession 会话升级：本租户内 status → escalated
+// EscalateSession 会话升级：本租户内 status → waiting（待人接入）。
+//
+// 目标状态必须落在 model.SessionStatus 枚举内。旧实现写 "escalated" 这个枚举外值：
+// 队列/活跃/自动关闭/待处理池全部按枚举过滤，升级后的会话反而从人工队列里消失，
+// 还会永远留在 ListUnresolvedSessionIDs 的扫描窗内（F-S017-01）。
+// waiting 是既有的"已转人工、尚未被接起"状态（chat_visitor / session_chain 同口径），
+// 进待处理池（service GetPendingSessions 与 CountPendingUnassigned 都含 waiting）。
+//
+// 写入口径照 human_task.ApplyAction：带终态谓词 + RowsAffected 校验。
+//   - 快照评估与升级之间会话可能已 resolved/closed：不允许把终态改回活跃，
+//     否则 resolved_at 还留着而 status 又变活跃，成为自相矛盾的脏行。
+//   - 缺失/跨租户/已终态一律 ErrRecordNotFound，不再静默成功（0 行 ≠ 升级成功）。
+//   - 重放幂等：pending → waiting 成功；再次升级 waiting 仍是 1 行（PostgreSQL 按命中行
+//     计数），配合 F-S017-04 的"先副作用后决策记录"顺序，失败重试不会重复登记。
 func (r *HandoffChainRepository) EscalateSession(ctx context.Context, sessionID string) error {
 	if r.db == nil {
 		return nil
@@ -170,7 +183,14 @@ func (r *HandoffChainRepository) EscalateSession(ctx context.Context, sessionID 
 	if err != nil {
 		return err
 	}
-	return tx.
-		Where("session_id = ?", sessionID).
-		Update("status", "escalated").Error
+	res := tx.
+		Where("session_id = ? AND status NOT IN ?", sessionID, []model.SessionStatus{
+			model.SessionStatusResolved,
+			model.SessionStatusClosed,
+		}).
+		Updates(map[string]any{
+			"status":     model.SessionStatusWaiting,
+			"updated_at": time.Now(),
+		})
+	return _db.EnsureAffected(res)
 }

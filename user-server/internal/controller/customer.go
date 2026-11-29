@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"context"
+	"errors"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/pagination"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -10,6 +12,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// errCustomerUpdateDenied 行级隔离已在 requireCustomerRowScope 内写好拒绝响应
+// （403 无权 / 404 不存在 / 500 校验失败），handler 只需直接返回，不再写第二次响应。
+var errCustomerUpdateDenied = errors.New("客户更新被行级隔离拒绝")
 
 // CustomerController 客户管理控制器
 type CustomerController struct {
@@ -115,8 +121,20 @@ func (c *CustomerController) CreateCustomer(ctx *gin.Context) {
 		return
 	}
 
-	customer, err := c.customerService.CreateOrUpdate(ctx.Request.Context(), &req)
+	// 命中既有客户的更新分支要过行级隔离（S027-03）：本口没有 customer_id 路径参数，
+	// 登记表挂不上，直接调同一判据 requireCustomerRowScope（customers.id →
+	// owner_agent_id：超管全放、未分配放行、其余必须等于本人）。
+	// 拒绝时 helper 已写好响应，下面的 sentinel 只负责终止。
+	customer, err := c.customerService.CreateOrUpdateScoped(ctx.Request.Context(), &req, func(_ context.Context, existingID string) error {
+		if !requireCustomerRowScope(ctx, existingID) {
+			return errCustomerUpdateDenied
+		}
+		return nil
+	})
 	if err != nil {
+		if errors.Is(err, errCustomerUpdateDenied) {
+			return
+		}
 		if err == service.ErrInvalidDTO {
 			response.Error(ctx, http.StatusBadRequest, err.Error())
 			return

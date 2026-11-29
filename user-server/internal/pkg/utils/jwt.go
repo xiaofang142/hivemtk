@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
@@ -55,8 +56,9 @@ func LoadDotEnv(path string) {
 }
 
 func isTestProcess() bool {
-	// Windows 下 go test 编译产物为 xxx.test.exe，需同时兼容两种后缀
-	return strings.HasSuffix(os.Args[0], ".test") || strings.HasSuffix(os.Args[0], ".test.exe")
+	// 不能看 os.Args[0] 后缀：部署把二进制改名成 api.test 就会拿到公开的测试密钥，
+	// 等于允许伪造 JWT。testing.Testing() 只在 go test 生成的测试二进制里为真。
+	return testing.Testing()
 }
 
 func loadJWTSecret() string {

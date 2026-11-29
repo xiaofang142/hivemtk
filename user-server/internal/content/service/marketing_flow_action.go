@@ -563,6 +563,11 @@ func (s *MarketingFlowService) sendActionCreateOrder(ctx context.Context, config
 }
 
 func (s *MarketingFlowService) sendActionWebhook(ctx context.Context, config map[string]any, userID string, data map[string]any) (map[string]any, error) {
+	// F-S049-05：webhook 与短信/邮件走同一状态闸口——流程在途被暂停/停用后，
+	// 不得继续把触发数据外发给第三方 URL。
+	if err := s.ensureFlowActiveAtSend(ctx); err != nil {
+		return nil, err
+	}
 	url, ok := config["url"].(string)
 	if !ok || url == "" {
 		return nil, errors.New("webhook URL 未指定")

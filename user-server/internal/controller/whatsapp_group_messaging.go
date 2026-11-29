@@ -191,6 +191,17 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请求参数错误：lead_ids（线索 ID 列表）与 template_id（模板 ID）均为必填")
 		return
 	}
+	// 定时发送没有落地：本仓**没有**按 schedule_at 拉取队列的调度器/worker
+	// （internal/ 下 ScheduleAt 的读者只有本文件与模型定义）。此前的写法是把批次
+	// 写进队列、回 200「消息已添加到发送队列」，然后永远不投递 —— 一次计划群发被
+	// 静默吞掉，队列记录永远停在 pending。在调度器补齐前让契约显式失败：
+	// 未来时点一律 400，且**拒绝发生在 AddBatch 之前**（不留孤儿队列行）。
+	// 过去时点/空值仍按立即发送处理，与旧行为一致。
+	if req.ScheduleAt != nil && req.ScheduleAt.After(time.Now()) {
+		response.Error(c, http.StatusBadRequest,
+			"暂不支持定时发送：服务端还没有按 schedule_at 投递的调度器/worker，请去掉 schedule_at 立即发送")
+		return
+	}
 
 	template, err := gmc.templateService.GetTemplate(c.Request.Context(), req.TemplateID)
 	if gmc.replyTemplateError(c, err, "获取消息模板") {
@@ -273,18 +284,18 @@ func (gmc *GroupMessagingController) SelectGroupAndSendMessage(c *gin.Context) {
 		return
 	}
 
-	if req.ScheduleAt == nil || req.ScheduleAt.Before(time.Now()) {
-		// 同一队列禁止并发重复处理（重复提交会导致重复扣发）
-		if !gmc.queueRunning.CompareAndSwap(false, true) {
-			response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试", "已有群发队列在处理中，请稍后再试")
-			return
-		}
-		bgCtx := tenant.BackgroundWithTenant(c.Request.Context())
-		utils.SafeGo(bgCtx, "whatsapp.group_messaging", func(ctx context.Context) {
-			defer gmc.queueRunning.Store(false)
-			gmc.processMessageQueue(ctx, queueID)
-		})
+	// 走到这里 schedule_at 只可能是空或过去时点（未来时点上面已 400）：
+	// 一律立即开工，不再有「落库了但没人发」的分支。
+	// 同一队列禁止并发重复处理（重复提交会导致重复扣发）。
+	if !gmc.queueRunning.CompareAndSwap(false, true) {
+		response.Error(c, http.StatusConflict, "已有群发队列在处理中，请稍后再试", "已有群发队列在处理中，请稍后再试")
+		return
 	}
+	bgCtx := tenant.BackgroundWithTenant(c.Request.Context())
+	utils.SafeGo(bgCtx, "whatsapp.group_messaging", func(ctx context.Context) {
+		defer gmc.queueRunning.Store(false)
+		gmc.processMessageQueue(ctx, queueID)
+	})
 
 	response.Success(c, gin.H{
 		"queue_id": queueID,

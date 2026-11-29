@@ -2,6 +2,7 @@ package email
 
 import (
 	"errors"
+	"fmt"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/mail"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -110,9 +111,27 @@ func (s *EmailListService) CreateEmailList(ctx context.Context, subject string, 
 		emailList = append(emailList, &emailInfo)
 	}
 
+	if len(emailList) == 0 {
+		// 全部线索都被过滤（空账号/非法地址）：沿用既有契约返回 0 行。
+		// 不调用 BatchCreate —— GORM 对空切片返回 ErrEmptySlice，会被误报成 DB 故障。
+		return 0, nil
+	}
+
 	total, err = s.repo.BatchCreate(ctx, emailList)
 	if err != nil {
+		// 行没落库，任务就不能留着冒充"进行中的活动"：失败即回收，
+		// 否则仪表盘上会出现 email_total=N、永远没有收件人的孤儿任务
+		// （审计 F-S053-02）。
+		if derr := jobsService.DeleteEmailJobs(ctx, job.ID); derr != nil {
+			logger.Errorf("邮件批次写入失败后回收任务失败 [%s]: %v", job.ID, derr)
+		}
 		return 0, err
+	}
+	if total != int64(len(emailList)) {
+		if derr := jobsService.DeleteEmailJobs(ctx, job.ID); derr != nil {
+			logger.Errorf("邮件批次行数不符后回收任务失败 [%s]: %v", job.ID, derr)
+		}
+		return 0, fmt.Errorf("邮件批次写入行数不符：期望 %d 行，实际 %d 行", len(emailList), total)
 	}
 	return total, nil
 }
@@ -130,6 +149,12 @@ func (s *EmailListService) GetEmailListList(ctx context.Context, page int, pageS
 // UpdateEmailList 更新列表
 func (s *EmailListService) UpdateEmailList(ctx context.Context, list model.EmailList) error {
 	return s.repo.Update(ctx, &list)
+}
+
+// MarkEmailListSkipped 合规跳过收口：只写 is_send/is_success，保留 send_time 为 NULL
+// （与"合规跳过不写完结时间、不占日发额度"的既有契约一致，见 EmailListCron）。
+func (s *EmailListService) MarkEmailListSkipped(ctx context.Context, id uuid.UUID) error {
+	return s.repo.MarkSkipped(ctx, id)
 }
 
 // DeleteEmailList 删除列表
@@ -200,12 +225,18 @@ func (s *EmailListService) UpdateEmailListDTO(ctx context.Context, req dto.Updat
 	if err != nil {
 		return err
 	}
-	return s.UpdateEmailList(ctx, model.EmailList{
-		ID:          id,
-		Subject:     req.Subject,
-		Content:     req.Content,
-		Attachments: strings.Join(req.Attachments, ","),
-	})
+	columns := map[string]any{
+		"subject": req.Subject,
+		"content": req.Content,
+	}
+	// nil = 请求未带 attachments（保留旧值）；显式空数组 = 清空。
+	if req.Attachments != nil {
+		columns["attachments"] = strings.Join(req.Attachments, ",")
+	}
+	// 定向更新可编辑列，而不是整行回写：DTO 不带 to/from/jobs_id/trace_id/
+	// tenant_id，saveWholeRow 会把它们写成零值 —— 排期中的营销行会失去收件人/
+	// 发信账号/任务归属，on 模式下还会被租户守卫 fail-closed 成 500（F-S053-01）。
+	return s.repo.UpdateEditable(ctx, id, columns)
 }
 
 func toEmailListResponse(l *model.EmailList) *dto.EmailListResponse {

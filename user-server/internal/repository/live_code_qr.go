@@ -60,7 +60,7 @@ func (r *liveCodeQRRepository) GetByID(ctx context.Context, id string) (*model.L
 
 func (r *liveCodeQRRepository) GetByLiveCodeID(ctx context.Context, liveCodeID string) ([]*model.LiveCodeQR, error) {
 	var qrCodes []*model.LiveCodeQR
-	err := r.db.WithContext(ctx).Where("live_code_id = ?", liveCodeID).Order("created_at DESC").Find(&qrCodes).Error
+	err := r.db.WithContext(ctx).Where("live_code_id = ?", liveCodeID).Order("created_at DESC, id DESC").Find(&qrCodes).Error
 	if err != nil {
 		return nil, err
 	}

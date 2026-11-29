@@ -408,9 +408,17 @@ func (s *ChannelAgentBindingService) Create(ctx context.Context, b *model.Channe
 		return err
 	}
 	if boolOrDefaultTrue(b.IsPrimary) {
-		if err := s.repo.ClearPrimaryByChannelAccount(ctx, b.ChannelType, b.AccountID); err != nil {
-			return fmt.Errorf("清除旧主绑定失败: %w", err)
+		// 清除旧主绑定与创建新主绑定的同一事务在仓储层完成：Create 撞键时
+		// 清除随之回滚，不会留下「旧主已清、新主没建」的无主状态（F-S013-02）。
+		if err := s.repo.CreatePrimaryBinding(ctx, b); err != nil {
+			if repository.IsDuplicateKeyErr(err) {
+				return bizerr.New(bizerr.CodeConflict, fmt.Sprintf(
+					"渠道账号 %s/%s 已存在相同绑定，请改为更新现有绑定（或换用不同的 chat_id）",
+					b.ChannelType, b.AccountID))
+			}
+			return err
 		}
+		return nil
 	}
 	if err := s.repo.Create(ctx, b); err != nil {
 		// idx_channel_binding_unique(tenant_id, channel_type, account_id, COALESCE(chat_id,''))

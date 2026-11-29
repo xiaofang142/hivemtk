@@ -95,11 +95,17 @@ func (f *fakeMailer) SendMail(cfg mail.Config, to []string, subject, body string
 
 type fakeLists struct {
 	updates []model.EmailList
+	skipped []uuid.UUID
 	err     error
 }
 
 func (f *fakeLists) UpdateEmailList(_ context.Context, list model.EmailList) error {
 	f.updates = append(f.updates, list)
+	return f.err
+}
+
+func (f *fakeLists) MarkEmailListSkipped(_ context.Context, id uuid.UUID) error {
+	f.skipped = append(f.skipped, id)
 	return f.err
 }
 
@@ -204,13 +210,11 @@ func TestDeliverEmailListRowSkipsUnsubscribed(t *testing.T) {
 	if f.subs.gotEmail != "lead@example.com" {
 		t.Errorf("退订检查用了未归一化的地址 %q（名单里存的是小写）", f.subs.gotEmail)
 	}
-	if len(f.lists.updates) != 1 || f.lists.updates[0].IsSend != 1 {
-		t.Errorf("跳过行未被收口：%+v", f.lists.updates)
+	if len(f.lists.updates) != 0 {
+		t.Errorf("合规跳过走了整行回写（会把 SendTime 零值写成 0001-01-01）：%+v", f.lists.updates)
 	}
-	// 收口≠记账：没拨过 SMTP 的行不该写 from/send_time，否则 GetTodayCountByFrom 会把它
-	// 数进"今日实发"，退订得越多反而越早撞满 Limit、把整波正常投递堵住。
-	if got := f.lists.updates[0]; !got.SendTime.IsZero() || got.From != "" {
-		t.Errorf("合规跳过被记成了实发：from=%q send_time=%v", got.From, got.SendTime)
+	if len(f.lists.skipped) != 1 {
+		t.Errorf("跳过行未被定向收口：%+v", f.lists.skipped)
 	}
 	if len(f.jobs.send)+len(f.jobs.success)+len(f.jobs.fail) != 0 {
 		t.Errorf("合规跳过被计进了外发指标：%+v", f.jobs)

@@ -33,14 +33,19 @@ func (ctrl *AIAgentController) SetSalesEngine(engine *service.SalesEngine) {
 func (ctrl *AIAgentController) RegisterRoutes(router *gin.RouterGroup) {
 	g := router.Group("/ai-agents")
 	{
+		// 读侧对登录态开放（aiAgent 列表/详情是 staff 可见页面）；
+		// 2026-11-29 S026-02（BFLA）：写侧此前只要求登录，任意 staff/customer_service
+		// 都能创建/改写/停用/删除回答真实客户的智能体。菜单注册表里
+		// aiAgentCreate 本就是 admin 专属（model/menu.go），这里按同一口径收口，
+		// 与同文件 channel-agent-bindings 的 A-8 写法一致。
 		g.GET("", ctrl.List)
 		g.GET("/by-code", ctrl.FindByCode)
 		g.GET("/:id", ctrl.Get)
-		g.POST("", ctrl.Create)
-		g.PUT("/:id", ctrl.Update)
-		g.DELETE("/:id", ctrl.Delete)
-		g.POST("/:id/toggle", ctrl.Toggle)
-		g.POST("/:id/test", ctrl.Test)
+		g.POST("", middleware.RequireAdminMiddleware(), ctrl.Create)
+		g.PUT("/:id", middleware.RequireAdminMiddleware(), ctrl.Update)
+		g.DELETE("/:id", middleware.RequireAdminMiddleware(), ctrl.Delete)
+		g.POST("/:id/toggle", middleware.RequireAdminMiddleware(), ctrl.Toggle)
+		g.POST("/:id/test", middleware.RequireAdminMiddleware(), ctrl.Test)
 		g.GET("/:id/context", ctrl.GetContext)
 	}
 	router.GET("/ai-agents-enabled", ctrl.ListEnabled)
@@ -73,6 +78,8 @@ func (ctrl *AIAgentController) List(c *gin.Context) {
 		response.ErrorFromDB(c, err, "查询失败")
 		return
 	}
+	// S026-03：llm_provider_config.api_key 不出网。
+	list = model.SanitizeAIAgentsForResponse(list)
 	response.SuccessWithList(c, list, int64(len(list)))
 }
 
@@ -89,7 +96,8 @@ func (ctrl *AIAgentController) FindByCode(c *gin.Context) {
 		response.ErrorFromDB(c, err, "查询智能体编码失败")
 		return
 	}
-	response.Success(c, agent, "获取成功")
+	// S026-03：与 Get/List 同一脱敏口径（此前遗漏的读取路径同样会带出 key）。
+	response.Success(c, agent.SanitizeForResponse(), "获取成功")
 }
 
 // ListEnabled godoc
@@ -105,6 +113,8 @@ func (ctrl *AIAgentController) ListEnabled(c *gin.Context) {
 		response.ErrorFromDB(c, err, "查询失败")
 		return
 	}
+	// S026-03：启用列表同样可能带出已配置的 key。
+	list = model.SanitizeAIAgentsForResponse(list)
 	response.SuccessWithList(c, list, int64(len(list)))
 }
 
@@ -129,7 +139,8 @@ func (ctrl *AIAgentController) Get(c *gin.Context) {
 		response.Error(c, http.StatusNotFound, "智能体不存在", err.Error())
 		return
 	}
-	response.Success(c, agent, "获取成功")
+	// S026-03：详情是最容易被逐页截图/落 APM 的读取路径，key 必须掩码。
+	response.Success(c, agent.SanitizeForResponse(), "获取成功")
 }
 
 // temperatureOrDefault 三态浮点落到「默认值」：nil（未传）= def；显式 0 原样保留。
@@ -270,7 +281,8 @@ func (ctrl *AIAgentController) Create(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "创建失败", err.Error())
 		return
 	}
-	response.Success(c, agent, "创建成功")
+	// S026-03：创建回显脱敏，只回 api_key_set。
+	response.Success(c, agent.SanitizeForResponse(), "创建成功")
 }
 
 // @Summary      更新 AI 智能体
@@ -356,7 +368,14 @@ func (ctrl *AIAgentController) Update(c *gin.Context) {
 		existing.LLMModel = req.LLMModel
 	}
 	if hasKey("llm_provider_config") {
-		existing.LLMProviderConfig = req.LLMProviderConfig
+		cfg := req.LLMProviderConfig
+		// S026-03：出参已脱敏（api_key 恒为空）。前端编辑表单原样回存时，
+		// 空 key 按「保留旧值」处理，避免保存一次就把已配置的凭据清掉；
+		// 与 RAG Update 的 SELECT-then-MERGE 语义一致。
+		if cfg.APIKey == "" {
+			cfg.APIKey = existing.LLMProviderConfig.APIKey
+		}
+		existing.LLMProviderConfig = cfg
 	}
 	if hasKey("temperature") && req.Temperature != nil {
 		existing.Temperature = *req.Temperature
@@ -411,7 +430,8 @@ func (ctrl *AIAgentController) Update(c *gin.Context) {
 		response.ErrorFromDB(c, err, "更新智能体失败")
 		return
 	}
-	response.Success(c, existing, "更新成功")
+	// S026-03：回显同样脱敏。
+	response.Success(c, existing.SanitizeForResponse(), "更新成功")
 }
 
 // @Summary      删除 AI 智能体
@@ -523,7 +543,9 @@ func (ctrl *AIAgentController) GetContext(c *gin.Context) {
 		response.Error(c, http.StatusNotFound, "智能体不存在或已禁用", "")
 		return
 	}
-	response.Success(c, ctx, "加载成功")
+	// S026-03：AgentContext 与 Get 同源（含 llm_provider_config），同样脱敏。
+	// SanitizeForResponse 返回副本，service 缓存里的真实 key 不受影响。
+	response.Success(c, ctx.SanitizeForResponse(), "加载成功")
 }
 
 type ChannelAgentBindingController struct {

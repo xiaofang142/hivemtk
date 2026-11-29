@@ -28,7 +28,10 @@ func flowTriggerKey(ctx context.Context, flow *model.MarketingFlow, triggerID, u
 	if triggerID == "" || len(triggerID) > 160 || userID == "" {
 		return "", fmt.Errorf("%w: 缺少稳定事件和收件身份", utils.ErrInvalidInput)
 	}
-	raw, _ := json.Marshal([]any{id, flow.ID, flow.Version, triggerID, userID})
+	// 幂等键只由「租户 + 流程 + 稳定事件 + 收件身份」决定，不含 flow.Version：
+	// 版本随任意一次流程编辑自增，把版本放进栅栏会让改名后的同一事件重新放行，
+	// 造成重复执行/重复发送（F-S049-03）。版本只作为审计字段进执行快照。
+	raw, _ := json.Marshal([]any{id, flow.ID, triggerID, userID})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }

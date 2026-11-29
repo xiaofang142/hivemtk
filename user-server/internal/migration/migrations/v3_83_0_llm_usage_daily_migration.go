@@ -88,11 +88,14 @@ func (m *LLMUsageDailyMigration) Up(ctx context.Context) error {
 }
 
 func (m *LLMUsageDailyMigration) Down(ctx context.Context) error {
-	// Down 只删本迁移显式创建的复合唯一索引。表与 idx_llm_usage_daily_tenant_date /
-	// idx_llm_usage_daily_model 由模型声明 + AutoMigrate 持有（全链路回滚测试的归属
-	// 判据：Down 不得删模型在用对象），故此处不 DropTable、不删那两个索引。
-	// error_class 回填数据不还原（无源可还原）。
-	return m.db.WithContext(ctx).Exec(`DROP INDEX IF EXISTS uk_llm_usage_daily_dims`).Error
+	// Down 不删 uk_llm_usage_daily_dims：报表聚合 upsert 的 ON CONFLICT 目标就是这枚
+	// 唯一索引，删掉后所有租户的聚合写入立即 42P10；而 AutoMigrate 只在启动时跑，
+	// 当前进程不会补回（实测滚回 v3.83.0 即坏）。Up 用 IF 判存建索引，留着不影响再升级。
+	// 表与 idx_llm_usage_daily_tenant_date / idx_llm_usage_daily_model 由模型声明 +
+	// AutoMigrate 持有（全链路回滚测试的归属判据：Down 不得删模型在用对象），
+	// 故此处不 DropTable、不删任何索引。error_class 回填数据不还原（无源可还原）。
+	declineIndexDrop(m.Version(), "uk_llm_usage_daily_dims")
+	return nil
 }
 
 // modelLLMUsageDaily 迁移侧最小模型（与 model.LLMUsageDaily 同形状，避免循环依赖）。

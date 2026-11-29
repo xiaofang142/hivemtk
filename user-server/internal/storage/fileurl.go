@@ -45,6 +45,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
@@ -220,9 +221,13 @@ func fileURLTTL() time.Duration {
 	return 0
 }
 
-// isTestProcess 与 utils.isTestProcess 同一判据（两边都判一次是为了不让存储层依赖 utils）。
+// isTestProcess 只在 go test 的测试二进制里为真。
+//
+// 历史判据看 os.Args[0] 是否以 .test 结尾：任何部署只要把二进制/别名改成
+// api.test(.exe)，签名器就会用公开常量 testFileURLSecret 签/验文件 URL，
+// 等于给所有路径与租户发万能 ?s= token。testing.Testing() 不受可执行名影响。
 func isTestProcess() bool {
-	return strings.HasSuffix(os.Args[0], ".test") || strings.HasSuffix(os.Args[0], ".test.exe")
+	return testing.Testing()
 }
 
 // splitTenantPath 拆分存储路径的租户段：`tenant_{id}/rest`。

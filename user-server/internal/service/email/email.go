@@ -59,6 +59,17 @@ func NewEmailServiceAuto(hub OutboundHubPusher) *EmailService {
 }
 
 // Send 发送邮件（通过指定 accountID 或默认账号）
+// sanitizeMailHeaderValue 去掉头值里的 CR/LF。
+//
+// net/smtp 只校验信封地址（From/To 参数），不校验 DATA 段里我们自己拼的头：
+// Subject/FromName 一旦带上 "\r\nBcc: ..." 就是 SMTP 头注入。这里统一折叠成
+// 空格而不是拒绝，保持既有调用方（标题里带换行只是排版问题）可用。
+func sanitizeMailHeaderValue(v string) string {
+	v = strings.ReplaceAll(v, "\r", " ")
+	v = strings.ReplaceAll(v, "\n", " ")
+	return strings.TrimSpace(v)
+}
+
 func (s *EmailService) Send(ctx context.Context, accountID uint, to, subject, content string, attachments []string) (string, error) {
 	if s == nil {
 		return "", errors.New("email service not initialized")
@@ -138,9 +149,9 @@ func (s *EmailService) smtpSend(ctx context.Context, acc *model.EmailAccount, to
 		from = acc.Username
 	}
 	header := make(map[string]string)
-	header["From"] = fmt.Sprintf("%s <%s>", acc.FromName, from)
-	header["To"] = to
-	header["Subject"] = subject
+	header["From"] = fmt.Sprintf("%s <%s>", sanitizeMailHeaderValue(acc.FromName), sanitizeMailHeaderValue(from))
+	header["To"] = sanitizeMailHeaderValue(to)
+	header["Subject"] = sanitizeMailHeaderValue(subject)
 	header["MIME-Version"] = "1.0"
 	header["Content-Type"] = "text/html; charset=UTF-8"
 	header["Date"] = time.Now().Format(time.RFC1123Z)

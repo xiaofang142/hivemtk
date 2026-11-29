@@ -62,6 +62,14 @@ func (ctrl *ChannelOverviewController) ListCustomerChannels(ctx *gin.Context) {
 		return
 	}
 
+	// 回出的是客户手机/邮箱与全部渠道绑定，属客户隐私面：按客户行级隔离收口
+	// （S027-04），判据与 /api/customer/:id 同一条登记行（customers.id →
+	// owner_agent_id：超管全放、未分配放行、其余必须等于本人）。
+	// 这条口没有登记进 dataScopeRoutes，执行点由 controller 直接调同一实现。
+	if !requireCustomerRowScope(ctx, customerID) {
+		return
+	}
+
 	data, err := ctrl.svc.ListCustomerChannels(ctx.Request.Context(), customerID)
 	if err != nil {
 		if errors.Is(err, service.ErrChannelCustomerNotFound) {

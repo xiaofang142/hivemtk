@@ -48,7 +48,11 @@ func TestBuildEmailMessageAttachesOwnStorageURL(t *testing.T) {
 	// 混一条挂不上的值：合法项必须照常附上，不被连坐。
 	email.Attachments = "/files/attachments/2026/09/quote.pdf , https://elsewhere.example/files/attachments/x.pdf"
 
-	text := renderMessage(t, svc.buildEmailMessage(context.Background(), stubSmtp(), email))
+	m, err := svc.buildEmailMessage(context.Background(), stubSmtp(), email)
+	if err != nil {
+		t.Fatalf("组装邮件失败: %v", err)
+	}
+	text := renderMessage(t, m)
 
 	if !strings.Contains(text, "quote.pdf") {
 		t.Errorf("自家存储 URL 没被当成附件挂上 ⇒ 附件出口仍是死的：%s", text)
@@ -71,7 +75,10 @@ func TestBuildEmailMessageUnresolvableAttachmentsDoNotBlockSend(t *testing.T) {
 	email := newHeaderTestSend("a@b.example")
 	email.Attachments = "/files/attachments/2026/09/gone.pdf,../../etc/passwd"
 
-	m := svc.buildEmailMessage(context.Background(), stubSmtp(), email)
+	m, err := svc.buildEmailMessage(context.Background(), stubSmtp(), email)
+	if err != nil {
+		t.Fatalf("组装邮件失败: %v", err)
+	}
 	if got := headerOrEmpty(m, "To"); got != "a@b.example" {
 		t.Errorf("To = %q", got)
 	}

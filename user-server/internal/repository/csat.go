@@ -179,9 +179,11 @@ func (r *CSATSurveyRepository) ListNegative(ctx context.Context, threshold int, 
 	err := r.db.WithContext(ctx).
 		Table("csat_surveys cs").
 		Select("cs.*, COALESCE(sess.agent_name, '') AS agent_name, COALESCE(sess.user_name, '') AS user_name").
-		Joins("LEFT JOIN customer_sessions sess ON sess.session_id = cs.session_id").
+		// 关联键再加租户：session_id 当前每租户唯一，但 join 若不带 tenant_id，
+		// 未来一旦出现跨租户复用 session_id，差评列表就会渲染别家的坐席/客户姓名。
+		Joins("LEFT JOIN customer_sessions sess ON sess.session_id = cs.session_id AND sess.tenant_id = cs.tenant_id").
 		Where("cs.status = ? AND cs.score <= ?", model.CSATStatusResponded, threshold).
-		Order("cs.responded_at DESC").
+		Order("cs.responded_at DESC, cs.id DESC").
 		Limit(limit).
 		Scan(&list).Error
 	return list, err

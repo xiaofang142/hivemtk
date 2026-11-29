@@ -7,8 +7,6 @@
 package router
 
 import (
-	"context"
-
 	"hivemtk-user/internal/app"
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -132,7 +130,11 @@ func orderDraftStatsPayload(snap app.OrderDraftSnapshot) gin.H {
 }
 
 func handleOrderDraftStats(c *gin.Context) {
-	snap := app.GetOrderDraftSnapshot(context.Background())
+	// 必须透传**请求**上下文：这条路由挂在 auth 组，ctx 里带着调用方的租户绑定
+	// （多租户 on 模式下 GORM 隔离 callback 的 fail-closed 判据）。早先用
+	// context.Background() 等于把绑定丢掉——on 模式 + 持久化底座时每一次计数读
+	// 都会被租户闸拒绝，端点对所有租户恒回 503；其他模式也白白丢掉客户端断开/超时。
+	snap := app.GetOrderDraftSnapshot(c.Request.Context())
 
 	if snap.Assembled && snap.CountsError != "" {
 		// 装配在位却读不到计数 ⇒ 503，不回空计数。口径与 T-P1-08 的审计读侧一致：

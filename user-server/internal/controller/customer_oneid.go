@@ -69,6 +69,10 @@ func (c *CustomerOneIDController) MergeIdentity(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "不能合并同一客户")
 		return
 	}
+	// 合并是不可逆的写操作：两个客户都必须落在调用者可见的行范围内（超管除外）。
+	if !requireCustomerRowScope(ctx, req.PrimaryID) || !requireCustomerRowScope(ctx, req.SecondaryID) {
+		return
+	}
 	custSvc := service.NewCustomerService()
 	svcCtx := service.WithOperator(ctx.Request.Context(), service.Operator{
 		UserID:   getUserIDFromContext(ctx),
@@ -78,7 +82,7 @@ func (c *CustomerOneIDController) MergeIdentity(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	primary, _ := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), req.PrimaryID)
+	primary, _ := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), req.PrimaryID, getUserIDFromContext(ctx))
 	response.Success(ctx, gin.H{"primary": primary, "merged_id": req.SecondaryID}, "合并成功")
 }
 
@@ -164,6 +168,10 @@ func (c *CustomerOneIDController) ResolveConflict(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "不能合并同一客户")
 		return
 	}
+	// 合并是不可逆的写操作：两个客户都必须落在调用者可见的行范围内（超管除外）。
+	if !requireCustomerRowScope(ctx, req.PrimaryID) || !requireCustomerRowScope(ctx, req.SecondaryID) {
+		return
+	}
 	custSvc := service.NewCustomerService()
 	svcCtx := service.WithOperator(ctx.Request.Context(), service.Operator{
 		UserID:   getUserIDFromContext(ctx),
@@ -173,7 +181,7 @@ func (c *CustomerOneIDController) ResolveConflict(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	primary, _ := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), req.PrimaryID)
+	primary, _ := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), req.PrimaryID, getUserIDFromContext(ctx))
 	response.Success(ctx, gin.H{"id": id, "primary": primary, "merged_id": req.SecondaryID}, "冲突已解决")
 }
 
@@ -187,7 +195,11 @@ func (c *CustomerOneIDController) GetIdentityMappings(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "缺少 customer_id")
 		return
 	}
-	customer, err := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), customerID)
+	// 行级隔离：路由已登记在 model.DataScopeRow，handler 内再判一次是纵深防御。
+	if !requireCustomerRowScope(ctx, customerID) {
+		return
+	}
+	customer, err := c.custQuerySvc.GetCustomerByID(ctx.Request.Context(), customerID, getUserIDFromContext(ctx))
 	if err != nil || customer == nil || customer.ID == "" {
 		response.NotFound(ctx, "客户不存在")
 		return
@@ -222,6 +234,10 @@ func (c *CustomerOneIDController) LinkIdentity(ctx *gin.Context) {
 	customerID := ctx.Param("customer_id")
 	if customerID == "" {
 		response.Error(ctx, http.StatusBadRequest, "缺少 customer_id")
+		return
+	}
+	// 行级隔离：向客户追加身份是写操作，必须落在自己的行范围内（超管除外）。
+	if !requireCustomerRowScope(ctx, customerID) {
 		return
 	}
 	var identifiers identity.Identifiers
@@ -262,6 +278,8 @@ func (c *CustomerOneIDController) ResolveIdentity(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
+	// 行级隔离：按手机号/邮箱反查客户对非归属者不能当 PII 反查口用（超管除外）。
+	customers = filterVisibleCustomers(ctx, customers)
 	normalized := identity.Identifiers{
 		Phone:         identity.NormalizePhone(identifiers.Phone),
 		Email:         identity.NormalizeEmail(identifiers.Email),

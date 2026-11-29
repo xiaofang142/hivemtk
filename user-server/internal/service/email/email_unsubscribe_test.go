@@ -468,3 +468,32 @@ func TestEmailUnsubscribe_FullLifecycle(t *testing.T) {
 		t.Error("Should be resubscribed after ResubscribeEmail")
 	}
 }
+
+// F-S009-01 合规回归：退订 → 重新订阅 → 再退订必须成功且状态为已退订。
+// 修复前第二次退订命中 email 唯一索引（软删行仍占位）返回 23505，
+// IsUnsubscribed 仍为 false ⇒ 用户已退订但邮件继续发送。
+func TestEmailUnsubscribe_UnsubscribeAfterResubscribe(t *testing.T) {
+	database := setupEmailUnsubscribeTestDB(t)
+	svc := newEmailUnsubscribeService(database)
+	ctx := context.Background()
+	const email = "resubscribe-flow@example.com"
+
+	if err := svc.UnsubscribeEmail(ctx, email, "first", "/unsub", "job-1", "127.0.0.1", "ua"); err != nil {
+		t.Fatalf("first unsubscribe: %v", err)
+	}
+	if !svc.IsUnsubscribed(ctx, email) {
+		t.Fatal("email should be unsubscribed")
+	}
+	if err := svc.ResubscribeEmail(ctx, email); err != nil {
+		t.Fatalf("resubscribe: %v", err)
+	}
+	if svc.IsUnsubscribed(ctx, email) {
+		t.Fatal("email should be resubscribed")
+	}
+	if err := svc.UnsubscribeEmail(ctx, email, "second", "/unsub", "job-2", "127.0.0.1", "ua"); err != nil {
+		t.Fatalf("re-unsubscribe after resubscribe failed: %v", err)
+	}
+	if !svc.IsUnsubscribed(ctx, email) {
+		t.Fatal("compliance breach: email unsubscribed again but IsUnsubscribed=false")
+	}
+}

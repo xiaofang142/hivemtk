@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -43,8 +43,15 @@ const quietDeferredMaxAttempts = 3
 type PersistentQuietHoursQueue struct {
 	repo *repository.ReachDeferredOutboundRepository
 	// quota 系统侧配额释放（FA-08）：取消/耗尽失败时返还仍处 reserved 的预占。
-	quota   SystemQuotaReleaser
-	started atomic.Bool
+	quota SystemQuotaReleaser
+
+	// mu 保护 worker 生命周期状态（Start/Stop/Running）。started 用 mutex 而不是
+	// atomic：Stop 要把 cancel/done/started 作为一个整体读改写，拆成多个原子量
+	// 会出现"看到新 cancel 但读到旧 done"的窗口。
+	mu      sync.Mutex
+	started bool
+	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 // SetQuotaReleaser 注入系统侧释放器（装配点调用；nil=不参与配额结算）。
@@ -148,10 +155,23 @@ func (q *PersistentQuietHoursQueue) Defer(ctx context.Context, req *ReachSendReq
 // Start 启动到期重发 worker：认领（租约+token）→ 原管线重发（bypass quiet）→
 // 成功 sent / 失败退避改排 / 次数用尽 failed；租约过期的 sending 行转 unknown 待人工核对。
 func (q *PersistentQuietHoursQueue) Start(ctx context.Context, pipeline SendPipeline) {
-	if !q.started.CompareAndSwap(false, true) {
+	q.mu.Lock()
+	if q.started {
+		q.mu.Unlock()
 		return
 	}
-	utils.SafeGo(ctx, "reach_send_pipeline.quiet_hours_persistent_queue", func(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	q.started = true
+	q.cancel = cancel
+	q.done = done
+	q.mu.Unlock()
+
+	utils.SafeGo(runCtx, "reach_send_pipeline.quiet_hours_persistent_queue", func(ctx context.Context) {
+		defer close(done)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
@@ -174,6 +194,44 @@ func (q *PersistentQuietHoursQueue) Start(ctx context.Context, pipeline SendPipe
 			}
 		}
 	})
+}
+
+// Stop 停止到期重发 worker 并等待它退出（F-S040-02）。
+//
+// ctx 只约束**等待**：取消后 worker 在下一次 select 就会返回；ctx 到期仍未退出
+// 则返回 ctx.Err()，调用方（main 的退出序列）可以继续关库，而不是被一个卡在
+// 慢查询上的 tick 无限拖住。可重复调用：第一次之后的调用直接返回 nil。
+func (q *PersistentQuietHoursQueue) Stop(ctx context.Context) error {
+	q.mu.Lock()
+	cancel, done := q.cancel, q.done
+	q.mu.Unlock()
+	if cancel == nil {
+		return nil
+	}
+	cancel()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-done:
+		q.mu.Lock()
+		if q.done == done {
+			q.started = false
+			q.cancel = nil
+			q.done = nil
+		}
+		q.mu.Unlock()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Running 报告 worker 是否在运行（测试/观测用）。
+func (q *PersistentQuietHoursQueue) Running() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.started
 }
 
 // dispatchDue 单轮派发（导出为包内可测）

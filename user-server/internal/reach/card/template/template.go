@@ -2,6 +2,7 @@ package template
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"html/template"
 	"net/url"
@@ -10,6 +11,16 @@ import (
 
 	cardpkg "hivemtk-user/internal/reach/card"
 )
+
+// liveCodePageHTML 是活码落地页的编译期内嵌副本。
+//
+// 控制器历史上以 template.NewTemplateService("internal/template") 构造服务，
+// 而 live_code.html 只存在于 internal/reach/card/template/ —— 生产里两者
+// 路径不一致，公开的 GET /api/livecode/:id 每次都 500。内嵌后不再依赖
+// 进程 CWD 或部署目录布局；磁盘上的同名文件仍优先（便于运维热改模板）。
+//
+//go:embed live_code.html
+var liveCodePageHTML []byte
 
 // CardTemplateData 卡片模板数据
 type CardTemplateData struct {
@@ -65,6 +76,9 @@ type LiveCodeTemplateData struct {
 	ImageURL    string
 	EntryURL    string
 	LandingURL  string
+	// RedirectURL 供模板 og:url 使用。模板引用了它，但结构体此前没有该字段，
+	// 即使模板路径正确，Execute 也会因 can't evaluate field 直接 500。
+	RedirectURL string
 	ShowStats   bool
 	ShowQR      bool
 	TotalClicks int
@@ -105,6 +119,11 @@ func (s *TemplateService) GenerateDouyinCardPage(data *CardTemplateData) (string
 func (s *TemplateService) GenerateLiveCodePage(data *LiveCodeTemplateData) (string, error) {
 	tmplPath := filepath.Join(s.templateDir, "live_code.html")
 	tmpl, err := template.ParseFiles(tmplPath)
+	if err != nil {
+		// 磁盘模板缺失（控制器传的是 internal/template，真实文件在
+		// internal/reach/card/template）⇒ 用编译期内嵌副本，保证落地页可用。
+		tmpl, err = template.New("live_code.html").Parse(string(liveCodePageHTML))
+	}
 	if err != nil {
 		return "", err
 	}

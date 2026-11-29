@@ -14,6 +14,7 @@ package cache
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,6 +40,10 @@ func TestCacheManager_RedisDownFallsBackToMemory(t *testing.T) {
 	if rc, ok := mgr.cache.(*RedisCache); ok && rc.Client() != nil {
 		t.Fatal("降级后后端仍是 RedisCache：Redis 都连不上了，缓存读写会全部失败")
 	}
+	// F-S005-18：降级不得静默——调用方必须能查询到"已降级"并自行 fail-closed。
+	if !mgr.Degraded() || mgr.Backend() != "memory" {
+		t.Fatalf("降级后应报告 Degraded()=true Backend()=memory，实际 %v/%q", mgr.Degraded(), mgr.Backend())
+	}
 
 	ctx := context.Background()
 	// 降级腿的契约面：写入可读回、未命中是统一哨兵。
@@ -53,5 +58,39 @@ func TestCacheManager_RedisDownFallsBackToMemory(t *testing.T) {
 	}
 	if _, err := mgr.LPop(ctx, "fb-lpop-empty"); !errors.Is(err, ErrCacheMiss) {
 		t.Fatalf("降级腿 LPop 未命中必须是 ErrCacheMiss，得 %v", err)
+	}
+}
+
+// F-S005-18 回归：strict_backend 打开时，配置 Redis 却连不上必须显式失败，
+// 不允许把分布式锁静默换成本进程锁。
+func TestCacheManager_StrictBackendRejectsDowngrade(t *testing.T) {
+	if testing.Short() {
+		t.Skip("需要网络拨号（连保留端口 1）")
+	}
+	_, err := NewCacheManager(CacheConfig{
+		Type:          "redis",
+		Redis:         RedisConfig{Host: "127.0.0.1", Port: 1, DB: 15},
+		StrictBackend: true,
+	})
+	if err == nil {
+		t.Fatal("strict_backend=true 且 Redis 不可用时必须返回 error，不能降级")
+	}
+	if !errors.Is(err, ErrBackendDegraded) && !strings.Contains(err.Error(), "strict_backend") {
+		t.Fatalf("错误应说明 strict_backend 拒绝降级，实际 %v", err)
+	}
+}
+
+// 默认（非 strict）模式下 memory 后端不得被标记为 degraded。
+func TestCacheManager_MemoryBackendNotDegraded(t *testing.T) {
+	mgr, err := NewCacheManager(CacheConfig{Type: "memory"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	if mgr.Degraded() {
+		t.Fatal("显式配置 memory 不是降级态")
+	}
+	if mgr.Backend() != "memory" {
+		t.Fatalf("Backend() = %q, want memory", mgr.Backend())
 	}
 }

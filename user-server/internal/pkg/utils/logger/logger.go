@@ -42,6 +42,10 @@ func DefaultConfig() LoggingConfig {
 var (
 	mu   sync.RWMutex
 	inst *zerolog.Logger
+	// activeFileWriter 是当前文件日志器持有的句柄；重复 InitLogger 时必须
+	// 先关闭旧句柄，否则 Windows 下临时目录/日志文件会一直被占用（测试清理失败），
+	// 生产热重载也会泄漏 fd。
+	activeFileWriter *rotatingWriter
 )
 
 func parseLevel(s string) zerolog.Level {
@@ -86,14 +90,14 @@ func InitLogger(c LoggingConfig) {
 	level := parseLevel(c.Level)
 
 	var writer io.Writer
+	var fileWriter *rotatingWriter
 	switch c.Output {
 	case "file":
-		writer = newRotatingWriter(c.File, int64(c.MaxSizeMB)*1024*1024)
+		fileWriter = newRotatingWriter(c.File, int64(c.MaxSizeMB)*1024*1024)
+		writer = fileWriter
 	case "both":
-		writer = zerolog.MultiLevelWriter(
-			consoleWriter(c.Format),
-			newRotatingWriter(c.File, int64(c.MaxSizeMB)*1024*1024),
-		)
+		fileWriter = newRotatingWriter(c.File, int64(c.MaxSizeMB)*1024*1024)
+		writer = zerolog.MultiLevelWriter(consoleWriter(c.Format), fileWriter)
 	default:
 		writer = consoleWriter(c.Format)
 	}
@@ -106,6 +110,10 @@ func InitLogger(c LoggingConfig) {
 		Logger()
 
 	mu.Lock()
+	if activeFileWriter != nil {
+		_ = activeFileWriter.Close()
+	}
+	activeFileWriter = fileWriter
 	inst = &z
 	mu.Unlock()
 }
@@ -311,6 +319,22 @@ func (w *rotatingWriter) rotate() error {
 	w.f = f
 	w.size = 0
 	return nil
+}
+
+// Close 关闭当前文件句柄；可重复调用。重复 InitLogger / 测试清理依赖它释放
+// Windows 文件锁。
+func (w *rotatingWriter) Close() error {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.f == nil {
+		return nil
+	}
+	err := w.f.Close()
+	w.f = nil
+	return err
 }
 
 func (w *rotatingWriter) Write(p []byte) (int, error) {

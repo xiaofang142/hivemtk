@@ -165,7 +165,7 @@ func TestLoadPlatformAddressRequired(t *testing.T) {
 	t.Cleanup(func() { PlatformCfg = nil })
 
 	p := filepath.Join(t.TempDir(), "platform.yaml")
-	if err := os.WriteFile(p, []byte("secret: s3cr3t\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("secret: 0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PLATFORM_CONFIG_PATH", p)
@@ -183,6 +183,9 @@ func TestLoadPlatformAddressRequired(t *testing.T) {
 	if !strings.Contains(err.Error(), "platform.api_host") {
 		t.Fatalf("报错必须点名参数中心的键（运维要在管理端改它），实际=%v", err)
 	}
+	if PlatformCfg != nil {
+		t.Fatal("地址缺失的错误路径必须撤销装配：PlatformCfg 非 nil 会让下游误判平台已配置")
+	}
 
 	// 2. yaml 空但参数中心有值 ⇒ 不报错
 	PlatformCfg = nil
@@ -192,7 +195,7 @@ func TestLoadPlatformAddressRequired(t *testing.T) {
 	}
 
 	// 3. yaml 有值 ⇒ 不报错
-	if err := os.WriteFile(p, []byte("api_url: http://127.0.0.1:8205\nsecret: s3cr3t\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("api_url: http://127.0.0.1:8205\nsecret: 0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	PlatformCfg = nil
@@ -276,7 +279,7 @@ func TestLoadPlatformEnabledLoadsFully(t *testing.T) {
 	PlatformCfg = nil
 
 	p := filepath.Join(t.TempDir(), "platform.yaml")
-	body := "api_url: http://127.0.0.1:8205\nsecret: s3cr3t\nadmin_username: admin\nlog_report_interval: 30\nlicense_sync_interval: 60\n"
+	body := "api_url: http://127.0.0.1:8205\nsecret: 0123456789abcdef0123456789abcdef\nadmin_username: admin\nlog_report_interval: 30\nlicense_sync_interval: 60\n"
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

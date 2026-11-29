@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"net/http"
 
 	"hivemtk-user/internal/geo/service"
@@ -31,6 +32,17 @@ func (c *KeywordMiningController) CrawlSuggest(ctx *gin.Context) {
 		Engines []string `json:"engines"`
 	}
 	if !response.BindJSON(ctx, &req) {
+		return
+	}
+	// F-S045-01：种子×引擎是乘法放大的外部请求面，入口先限幅。
+	// 超限直接 400（不静默截断）：调用方要明确知道自己的批次没有被完整执行。
+	if len(req.Seeds) > service.MaxCrawlSuggestSeeds {
+		response.Error(ctx, http.StatusBadRequest,
+			fmt.Sprintf("seeds 最多 %d 个，本次 %d 个", service.MaxCrawlSuggestSeeds, len(req.Seeds)))
+		return
+	}
+	if err := service.ValidateSuggestEngines(req.Engines); err != nil {
+		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
 	outcome := c.svc.CrawlSuggest(ctx.Request.Context(), req.Seeds, req.Engines)

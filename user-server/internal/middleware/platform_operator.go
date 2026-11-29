@@ -120,11 +120,25 @@ var platformOperatorResolver = defaultPlatformOperatorResolver
 func SetPlatformOperatorResolverForTest(fn func(ctx context.Context) (uint, error)) {
 	if fn != nil {
 		platformOperatorResolver = fn
+		resetPlatformOperatorCacheForTest()
 	}
 }
 
 // ResetPlatformOperatorResolver 恢复默认判定器（仅测试用）。
-func ResetPlatformOperatorResolver() { platformOperatorResolver = defaultPlatformOperatorResolver }
+func ResetPlatformOperatorResolver() {
+	platformOperatorResolver = defaultPlatformOperatorResolver
+	resetPlatformOperatorCacheForTest()
+}
+
+// resetPlatformOperatorCacheForTest 失效进程级首租户缓存。
+// 注入/复位判定器后不失效，上一例的判定结果会串到下一例（权限边界用例会假绿）。
+func resetPlatformOperatorCacheForTest() {
+	platformOperatorCache.mu.Lock()
+	platformOperatorCache.loaded = false
+	platformOperatorCache.tenantID = 0
+	platformOperatorCache.at = time.Time{}
+	platformOperatorCache.mu.Unlock()
+}
 
 // defaultPlatformOperatorResolver 默认判定器：查 tenants 表 ID 最小的行。
 //

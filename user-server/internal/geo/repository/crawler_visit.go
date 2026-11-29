@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"hivemtk-user/internal/config"
@@ -19,7 +18,11 @@ type GeoCrawlerVisitRepository interface {
 	Create(ctx context.Context, v *model.GeoCrawlerVisit) error
 	BulkCreate(ctx context.Context, vs []*model.GeoCrawlerVisit) error
 	// StatsByDomain 按域名 + UA 分组聚合明确来源的主动探测（近 days 天）。
-	StatsByDomain(ctx context.Context, days int) ([]DomainStatRow, error)
+	//
+	// sourceLevels 是调用方按**本租户**从 geo_dicts/source_levels 读出的等级映射；
+	// nil/空 表示回退内置 domainSourceLevel。映射随调用传入而非进程级全局，
+	// 避免多租户进程里 A 租户的字典覆盖 B 租户的统计口径（F-S043-01）。
+	StatsByDomain(ctx context.Context, days int, sourceLevels map[string]string) ([]DomainStatRow, error)
 	// StatsByKeyword 按任务关键词标签 + UA 分组聚合主动探测，不代表引擎搜索频次。
 	StatsByKeyword(ctx context.Context, days int) ([]KeywordStatRow, error)
 	// TotalVisits 近 days 天总访问数
@@ -66,30 +69,15 @@ var domainSourceLevel = map[string]string{
 	"bing.com":          "A",
 }
 
-// domainSourceLevelOverride DB 驱动覆盖（service 层经 geo_dicts/source_levels 加载后注入）。
-// 为空时回退内置 domainSourceLevel；Repository 不直接读字典表（五层架构：禁止反向依赖 service）。
-// 读写锁：注入发生在请求路径（GetCrawlerStats），读取发生在爬虫记录路径，并发读写需互斥。
-var (
-	domainSourceLevelOverride map[string]string
-	domainSourceLevelMu       sync.RWMutex
-)
-
-// SetDomainSourceLevel 注入 DB 驱动的站点等级映射（nil/空表示用内置表）
-func SetDomainSourceLevel(m map[string]string) {
-	domainSourceLevelMu.Lock()
-	defer domainSourceLevelMu.Unlock()
-	domainSourceLevelOverride = m
-}
-
-func sourceLevelOf(site string, isSelfSite bool) string {
+// sourceLevelOf 站点等级：自家站恒 A；sourceLevels 非空时以它为准（未命中 → D），
+// 否则回退内置 domainSourceLevel。映射由调用方按请求/租户传入，不再读写进程级全局，
+// 因此 A/B 租户交替请求不会互相改写显示等级。
+func sourceLevelOf(site string, isSelfSite bool, sourceLevels map[string]string) string {
 	if isSelfSite {
 		return "A"
 	}
-	domainSourceLevelMu.RLock()
-	override := domainSourceLevelOverride
-	domainSourceLevelMu.RUnlock()
-	if len(override) > 0 {
-		if lv, ok := override[site]; ok {
+	if len(sourceLevels) > 0 {
+		if lv, ok := sourceLevels[site]; ok {
 			return lv
 		}
 		return "D"
@@ -155,7 +143,7 @@ func (r *geoCrawlerVisitRepo) BulkCreate(ctx context.Context, vs []*model.GeoCra
 	return r.db.WithContext(ctx).CreateInBatches(vs, 200).Error
 }
 
-func (r *geoCrawlerVisitRepo) StatsByDomain(ctx context.Context, days int) ([]DomainStatRow, error) {
+func (r *geoCrawlerVisitRepo) StatsByDomain(ctx context.Context, days int, sourceLevels map[string]string) ([]DomainStatRow, error) {
 	since := time.Now().AddDate(0, 0, -days)
 
 	type rawRow struct {
@@ -191,7 +179,7 @@ func (r *geoCrawlerVisitRepo) StatsByDomain(ctx context.Context, days int) ([]Do
 			Domain:      k.Site,
 			Engine:      k.Engine,
 			VisitCount:  n,
-			SourceLevel: sourceLevelOf(k.Site, selfSite[k.Site]),
+			SourceLevel: sourceLevelOf(k.Site, selfSite[k.Site], sourceLevels),
 			IsSelfSite:  selfSite[k.Site],
 		})
 	}

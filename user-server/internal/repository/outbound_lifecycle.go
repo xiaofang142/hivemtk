@@ -181,6 +181,11 @@ func (r *MessageHubRepository) AlignOutboundSession(ctx context.Context, row *mo
 	if correlationID == "" {
 		return errors.New("outbound lifecycle: session alignment correlation missing")
 	}
+	// 会话补充行是投影，不是 canonical 出站行本身。库没装 session_messages 的最小
+	// 部署/transport 夹具里没有可对齐对象，不能让附属投影的缺表把主投递打成硬失败。
+	if !r.db.Migrator().HasTable(&model.SessionMessage{}) {
+		return nil
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return alignOutboundSessionTx(tx, row.TenantID, correlationID, row.Content, row.IsAIReply, row.SenderID, deliveredAt)
 	})

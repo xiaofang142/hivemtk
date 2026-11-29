@@ -16,10 +16,13 @@ type NormalizedUser struct {
 	Subject  string
 	Username string
 	Email    string
-	RealName string
-	Avatar   string
-	Role     string
-	Groups   []string
+	// EmailVerified 该邮箱是否由 IdP 验证过（email_verified=true，或 provider 显式 TrustEmail）。
+	// 只有 true 时本地才允许按邮箱绑定既有账号（审计 S003-02）。
+	EmailVerified bool
+	RealName      string
+	Avatar        string
+	Role          string
+	Groups        []string
 }
 
 type baseAdapter struct {
@@ -35,15 +38,49 @@ func (a *baseAdapter) OIDC() *OIDCProvider { return a.provider }
 func (a *baseAdapter) normalize(c *IDTokenClaims) *NormalizedUser {
 	prov := a.provider
 	return &NormalizedUser{
-		Provider: a.name,
-		Subject:  c.Subject,
-		Username: prov.MapUsername(c),
-		Email:    prov.MapEmail(c),
-		RealName: c.Name,
-		Avatar:   c.Picture,
-		Role:     prov.MapRole(c),
-		Groups:   c.Groups,
+		Provider:      a.name,
+		Subject:       c.Subject,
+		Username:      prov.MapUsername(c),
+		Email:         prov.MapEmail(c),
+		EmailVerified: prov.emailVerified(c),
+		RealName:      c.Name,
+		Avatar:        c.Picture,
+		Role:          prov.MapRole(c),
+		Groups:        c.Groups,
 	}
+}
+
+// emailVerified 判定 IdP 是否证明了邮箱归属。
+//
+// 判据优先级：标准 claim bool → provider 在 Extra 里给的等价 claim（bool 或
+// "true"/"1" 字符串）→ provider 级显式 TrustEmail。默认不信任：Feishu/DingTalk/
+// WeCom 这类不发该 claim 的 IdP 必须由运维显式打开 trust_email，否则邮箱只用于
+// 展示，不参与账号绑定（不用"默认信任"换兼容性）。
+func (p *OIDCProvider) emailVerified(c *IDTokenClaims) bool {
+	if c == nil {
+		return false
+	}
+	if c.EmailVerified {
+		return true
+	}
+	if p != nil {
+		if v, ok := c.Extra["email_verified"]; ok {
+			switch t := v.(type) {
+			case bool:
+				if t {
+					return true
+				}
+			case string:
+				if t == "true" || t == "1" {
+					return true
+				}
+			}
+		}
+		if p.Config().TrustEmail {
+			return true
+		}
+	}
+	return false
 }
 
 // NewAdapter 按 provider 名称构建统一适配器

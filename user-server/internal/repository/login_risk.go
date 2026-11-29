@@ -24,7 +24,9 @@ type LoginRiskRepository interface {
 	CreateSecurityAlert(ctx context.Context, alert *model.SecurityAlert) (*model.SecurityAlert, error)
 	MarkAlertNotified(ctx context.Context, alertID uint) error
 	ListSecurityAlerts(ctx context.Context, userID uint, status string, page, pageSize int) ([]*model.SecurityAlert, int64, error)
-	ResolveSecurityAlert(ctx context.Context, alertID, resolverUserID uint, note string, now time.Time, status string) error
+	// ResolveSecurityAlert 关闭告警。ownerUserID 非 0 时把归属写进谓词
+	// （id + user_id 同时命中）：非管理员只能处理自己的告警，0 表示管理员/系统豁免。
+	ResolveSecurityAlert(ctx context.Context, alertID, ownerUserID, resolverUserID uint, note string, now time.Time, status string) error
 
 	CreateNotification(ctx context.Context, notif *model.Notification) error
 }
@@ -168,11 +170,16 @@ func (r *loginRiskRepo) ListSecurityAlerts(ctx context.Context, userID uint, sta
 	return alerts, total, nil
 }
 
-func (r *loginRiskRepo) ResolveSecurityAlert(ctx context.Context, alertID, resolverUserID uint, note string, now time.Time, status string) error {
-	// 命中 0 行即告警不存在（已删/别租户），不能回"处理成功"——
+func (r *loginRiskRepo) ResolveSecurityAlert(ctx context.Context, alertID, ownerUserID, resolverUserID uint, note string, now time.Time, status string) error {
+	q := r.db.WithContext(ctx).Model(&model.SecurityAlert{}).Where("id = ?", alertID)
+	// 归属写进写谓词（S026-01 BOLA）：非管理员只能关自己的告警。
+	// 对发起方不存在的告警 ID 一并返回 0 行，与"已删/别租户"同一响应，防枚举。
+	if ownerUserID != 0 {
+		q = q.Where("user_id = ?", ownerUserID)
+	}
+	// 命中 0 行即告警不存在（已删/别租户/不属于调用者），不能回"处理成功"——
 	// 上层 controller 会把它翻成对用户的失败提示。
-	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.SecurityAlert{}).
-		Where("id = ?", alertID).
+	return _db.EnsureAffected(q.
 		Updates(map[string]any{
 			"status":       status,
 			"resolved_at":  now,

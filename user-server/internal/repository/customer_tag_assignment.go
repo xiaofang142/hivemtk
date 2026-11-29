@@ -111,9 +111,11 @@ func (r *customerTagAssignmentRepository) Upsert(ctx context.Context, assignment
 			{Name: "customer_id"},
 			{Name: "tag"},
 		},
+		// category/source 用「空值不覆盖」：只带 customer_id/tag/confidence 的调用
+		// （重新打标、批量打标）不该把历史分类/来源清空；confidence 仍防回退。
 		DoUpdates: clause.Assignments(map[string]any{
-			"category": assignment.Category,
-			"source":   assignment.Source,
+			"category": gorm.Expr("COALESCE(NULLIF(EXCLUDED.category, ''), customer_tag_assignments.category)"),
+			"source":   gorm.Expr("COALESCE(NULLIF(EXCLUDED.source, ''), customer_tag_assignments.source)"),
 
 			"confidence": gorm.Expr("GREATEST(customer_tag_assignments.confidence, ?)", assignment.Confidence),
 		}),
@@ -140,7 +142,7 @@ func (r *customerTagAssignmentRepository) ListCustomerIDsByTag(ctx context.Conte
 	var ids []string
 	if err := database.Model(&model.CustomerTagAssignment{}).
 		Where("tag = ?", tag).
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		Limit(limit).
 		Pluck("customer_id", &ids).Error; err != nil {
 		return nil, 0, err

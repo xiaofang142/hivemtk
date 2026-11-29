@@ -23,8 +23,21 @@ func NewContactConsentRepository(db *gorm.DB) *ContactConsentRepository {
 	return &ContactConsentRepository{db: db}
 }
 
+// 身份图遍历的上界：一次坏导入（大量共享手机号）就能把整个连通分量拉进内存，
+// 并在每次同意判定/客户 360 上放大成无界查询量。
+const (
+	maxConsentLinkHops  = 5
+	maxConsentLinkedIDs = 5000
+)
+
+var errConsentLinkGraphTooLarge = errors.New("contact consent: identity graph exceeds traversal bound")
+
 // LinkedOneIDs 遍历租户内的身份连通组；去重使链式、反向关联不会循环。
 // 使用 GORM 查询，任一步失败均返回错误，不能降级为原单一身份。
+//
+// 层数与身份数都有上界，超界返回错误而不是静默截断：同意判定拿到的身份集合
+// 一旦不完整，就可能漏掉某一原身份上的 revoke（fail-open），必须让调用方
+// 按 unavailable 拒发（见 ContactConsentService.CheckSendConsent）。
 func (r *ContactConsentRepository) LinkedOneIDs(ctx context.Context, oneID string) ([]string, error) {
 	database, err := r.scopedDB(ctx)
 	if err != nil {
@@ -32,10 +45,17 @@ func (r *ContactConsentRepository) LinkedOneIDs(ctx context.Context, oneID strin
 	}
 	seen := map[string]bool{oneID: true}
 	frontier := []string{oneID}
-	for len(frontier) > 0 {
+	for hop := 0; len(frontier) > 0; hop++ {
+		if hop >= maxConsentLinkHops {
+			return nil, errConsentLinkGraphTooLarge
+		}
 		var links []model.ContactConsentIdentityLink
-		if err := database.Where("left_one_id IN ? OR right_one_id IN ?", frontier, frontier).Find(&links).Error; err != nil {
+		if err := database.Where("left_one_id IN ? OR right_one_id IN ?", frontier, frontier).
+			Limit(maxConsentLinkedIDs + 1).Find(&links).Error; err != nil {
 			return nil, err
+		}
+		if len(links) > maxConsentLinkedIDs {
+			return nil, errConsentLinkGraphTooLarge
 		}
 		frontier = nil
 		for _, link := range links {
@@ -43,6 +63,9 @@ func (r *ContactConsentRepository) LinkedOneIDs(ctx context.Context, oneID strin
 				if !seen[id] {
 					seen[id] = true
 					frontier = append(frontier, id)
+					if len(seen) > maxConsentLinkedIDs {
+						return nil, errConsentLinkGraphTooLarge
+					}
 				}
 			}
 		}

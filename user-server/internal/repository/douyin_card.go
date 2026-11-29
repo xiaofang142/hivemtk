@@ -105,7 +105,7 @@ func (r *douyinCardRepository) GetList(ctx context.Context, req CardListFilter) 
 	query := r.db.WithContext(ctx).Model(&model.DouyinCard{})
 
 	if req.Keyword != "" {
-		query = query.Where("title LIKE ? OR description LIKE ? OR tags LIKE ?",
+		query = query.Where("(title LIKE ? OR description LIKE ? OR tags LIKE ?)",
 			"%"+req.Keyword+"%", "%"+req.Keyword+"%", "%"+req.Keyword+"%")
 	}
 

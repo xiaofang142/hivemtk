@@ -777,18 +777,14 @@ func (s *RestoreService) restoreClues(ctx context.Context, rows []map[string]any
 		if exists {
 			continue
 		}
-		row := map[string]any{
-			"tenant_id": tenantID,
-			"id":        id,
-			"source_id": c["source_id"],
-			"account":   c["account"],
-			"type":      c["type"],
-			"is_verify": c["is_verify"],
-			"name":      c["name"],
-			"city":      c["city"],
-			"address":   c["address"],
-			"desc":      c["desc"],
+		// F-S013-03：整行写回，不再按旧版 10 列投影重建（one_id/customer_id/
+		// status/lead_role/level/evidence_json 等列必须随备份恢复）。
+		row := make(map[string]any, len(c)+2)
+		for k, v := range c {
+			row[k] = v
 		}
+		row["tenant_id"] = tenantID
+		row["id"] = id
 		if err := s.backupDataRepo.RestoreClue(ctx, row); err != nil {
 			logger.Error(err, "恢复线索失败: "+id)
 			failed = append(failed, id)
@@ -857,11 +853,14 @@ func (s *RestoreService) restoreShortLinks(ctx context.Context, rows []map[strin
 		if exists {
 			continue
 		}
-		if err := s.backupDataRepo.RestoreShortLink(ctx, map[string]any{
-			"tenant_id":    tenantID,
-			"short_code":   code,
-			"original_url": l["original_url"],
-		}); err != nil {
+		// F-S013-04：整行写回，password/expire_time/status 等安全字段不丢。
+		row := make(map[string]any, len(l)+2)
+		for k, v := range l {
+			row[k] = v
+		}
+		row["tenant_id"] = tenantID
+		row["short_code"] = code
+		if err := s.backupDataRepo.RestoreShortLink(ctx, row); err != nil {
 			logger.Error(err, "恢复短链失败: "+code)
 			failed = append(failed, code)
 			continue

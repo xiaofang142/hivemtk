@@ -26,6 +26,9 @@ type ClueQuery struct {
 	Status           string
 	SourceChannel    string
 	SourceAccountID  string
+	// SourceAccountIDs 是受限员工可见的来源账号集合（IN 过滤）。
+	// nil=不按账号过滤（管理员/内部调用）；空切片由调用方直接拒绝，不落到这里。
+	SourceAccountIDs []string
 	ConversationType string
 }
 
@@ -75,6 +78,9 @@ func applyClueQuery(db *gorm.DB, q ClueQuery) *gorm.DB {
 	}
 	if q.SourceAccountID != "" {
 		tx = tx.Where("source_account_id = ?", q.SourceAccountID)
+	}
+	if q.SourceAccountIDs != nil {
+		tx = tx.Where("source_account_id IN ?", q.SourceAccountIDs)
 	}
 	if q.ConversationType != "" {
 		tx = tx.Where("conversation_type = ?", q.ConversationType)

@@ -388,16 +388,17 @@ func (s *GeoDecisionAnalyticsService) GetCrawlerStats(ctx context.Context) (*Cra
 		return nil, err
 	}
 	// 信源站点等级 DB 优先（geo_dicts/source_levels.map），缺行自动播种；
-	// 失败时不注入，repository 回退内置表（fail-open）。
+	// 失败时 levelMap 保持 nil，repository 回退内置表（fail-open）。
+	// 映射按本次请求传入 StatsByDomain：不再写入进程级全局，避免租户间互相覆盖（F-S043-01）。
 	var levelMap map[string]string
-	if err := DictJSON(ctx, model.DictCategorySourceLevels, "map", `{"weibanzhushou.com":"B","tanmascrm.com":"C","fengchenscrm.com":"C","hubspot.com":"A","producthunt.com":"A","techcrunch.com":"A","intercom.com":"A","baidu.com":"A","google.com":"A","bing.com":"A"}`, &levelMap); err == nil && len(levelMap) > 0 {
-		repository.SetDomainSourceLevel(levelMap)
+	if err := DictJSON(ctx, model.DictCategorySourceLevels, "map", `{"weibanzhushou.com":"B","tanmascrm.com":"C","fengchenscrm.com":"C","hubspot.com":"A","producthunt.com":"A","techcrunch.com":"A","intercom.com":"A","baidu.com":"A","google.com":"A","bing.com":"A"}`, &levelMap); err != nil || len(levelMap) == 0 {
+		levelMap = nil
 	}
 	keywordRows, err := s.crawler.StatsByKeyword(ctx, 30)
 	if err != nil {
 		return nil, fmt.Errorf("读取关键词探测统计: %w", err)
 	}
-	domainRows, err := s.crawler.StatsByDomain(ctx, 30)
+	domainRows, err := s.crawler.StatsByDomain(ctx, 30, levelMap)
 	if err != nil {
 		return nil, fmt.Errorf("读取站点探测统计: %w", err)
 	}

@@ -229,9 +229,14 @@ func (d *AnomalyLoginDetector) ListLoginEvents(ctx context.Context, userID uint,
 	return d.riskService.ListLoginEvents(ctx, userID, page, pageSize)
 }
 
-// ResolveAlert 解决告警（带审计日志）
+// ResolveAlert 解决告警（带审计日志；仅本人）
 func (d *AnomalyLoginDetector) ResolveAlert(ctx context.Context, alertID, operatorID uint, note string) error {
-	if err := d.riskService.ResolveSecurityAlert(ctx, alertID, operatorID, note); err != nil {
+	return d.ResolveAlertAs(ctx, alertID, operatorID, false, note)
+}
+
+// ResolveAlertAs 解决告警（S026-01：非管理员只能处理本人的告警）
+func (d *AnomalyLoginDetector) ResolveAlertAs(ctx context.Context, alertID, operatorID uint, isAdmin bool, note string) error {
+	if err := d.riskService.ResolveSecurityAlertAs(ctx, alertID, operatorID, isAdmin, note); err != nil {
 		return err
 	}
 	repo := repository.NewOperationLogRepository()
@@ -247,9 +252,14 @@ func (d *AnomalyLoginDetector) ResolveAlert(ctx context.Context, alertID, operat
 	return nil
 }
 
-// IgnoreAlert 忽略告警（带审计日志）
+// IgnoreAlert 忽略告警（带审计日志；仅本人）
 func (d *AnomalyLoginDetector) IgnoreAlert(ctx context.Context, alertID, operatorID uint, note string) error {
-	if err := d.riskService.IgnoreSecurityAlert(ctx, alertID, operatorID, note); err != nil {
+	return d.IgnoreAlertAs(ctx, alertID, operatorID, false, note)
+}
+
+// IgnoreAlertAs 忽略告警（S026-01：非管理员只能处理本人的告警）
+func (d *AnomalyLoginDetector) IgnoreAlertAs(ctx context.Context, alertID, operatorID uint, isAdmin bool, note string) error {
+	if err := d.riskService.IgnoreSecurityAlertAs(ctx, alertID, operatorID, isAdmin, note); err != nil {
 		return err
 	}
 	repo := repository.NewOperationLogRepository()

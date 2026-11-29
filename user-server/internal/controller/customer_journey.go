@@ -31,6 +31,10 @@ func (c *CustomerJourneyController) GetOverview(ctx *gin.Context) {
 	customerID := strings.TrimSpace(ctx.Query("customer_id"))
 
 	if customerID != "" {
+		// 单客户旅程态与客户档案同域：按客户行级隔离判定（超管除外）。
+		if !requireCustomerRowScope(ctx, customerID) {
+			return
+		}
 		state := c.svc.GetState(ctx.Request.Context(), customerID)
 		response.Success(ctx, state, "查询成功")
 		return
@@ -58,6 +62,10 @@ func (c *CustomerJourneyController) TransitionStage(ctx *gin.Context) {
 	}
 	if !isKnownJourneyStage(toStage) {
 		response.Error(ctx, http.StatusBadRequest, fmt.Sprintf("未知的阶段: %s（可用: %s）", toStage, strings.Join(journeyStageNames(), " / ")))
+		return
+	}
+	// 阶段迁移会改写客户旅程态并触发下游 SOP/自动标签：非归属者不得替别人迁移。
+	if !requireCustomerRowScope(ctx, customerID) {
 		return
 	}
 	operatorStr := journeyOperator(ctx)
@@ -92,6 +100,10 @@ func (c *CustomerJourneyController) TouchCustomer(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "customer_id 不能为空")
 		return
 	}
+	// Touch 也会写客户旅程态（LastTouchAt/TotalTouches），与 Transition 同口径。
+	if !requireCustomerRowScope(ctx, customerID) {
+		return
+	}
 	c.svc.Touch(ctx.Request.Context(), customerID, req.Source)
 	response.Success(ctx, gin.H{"customer_id": customerID, "touched": true}, "互动已记录")
 }
@@ -111,7 +123,15 @@ func (c *CustomerJourneyController) ListByStage(ctx *gin.Context) {
 		return
 	}
 	ids := c.svc.ListByStage(ctx.Request.Context(), dto.JourneyStage(stage))
-	response.Success(ctx, gin.H{"stage": stage, "customer_ids": ids, "count": len(ids)}, "查询成功")
+	// 阶段索引是全局的（Redis 追加写），全量返回等于把"每个阶段有哪些客户 ID"
+	// 交给任何登录坐席，而这些 ID 正是 /api/customer/:id 等行级隔离口的主键。
+	// 非超管只保留自己名下与未分配池的客户（判据与 /api/customer/:id 同一处）。
+	visibleIDs, err := filterCustomerIDsByRowScope(ctx, ids)
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "查询失败")
+		return
+	}
+	response.Success(ctx, gin.H{"stage": stage, "customer_ids": visibleIDs, "count": len(visibleIDs)}, "查询成功")
 }
 
 // @Summary      查询客户旅程阶段清单

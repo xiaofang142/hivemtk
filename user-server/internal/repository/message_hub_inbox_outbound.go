@@ -621,9 +621,8 @@ func (r *MessageHubRepository) ReconcileUnknownOutbound(ctx context.Context, cha
 		return 0, errors.New("reconcile operator required: 对账必须留操作来源")
 	}
 	trace := pushReconciledUnknownPrefix + operator
-	if len(trace) > 200 { // push_error varchar(200)：截断 operator 保住前缀可辨识
-		trace = trace[:200]
-	}
+	// push_error varchar(200)：按 rune 边界截断 operator，保住前缀可辨识且不产生非法 UTF-8。
+	trace = truncateUTF8Safe(trace, 200)
 	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("platform = ? AND account_id = ? AND direction = 'outbound' AND id IN ? AND status = ?",
 			channel, accountID, ids, model.BridgeAckStatusUnknown).

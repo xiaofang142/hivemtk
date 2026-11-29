@@ -28,7 +28,7 @@ func TestLeadNotifyDurableRepositoryEnqueueSurvivesRebuild(t *testing.T) {
 	ctx := durableNotifyTenantContext(t, 11)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
 	repo := NewLeadNotifyRepository(db)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	first := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "clue-1|event-1|42|in_app", ClueID: "clue-1", EventID: "event-1",
 		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
@@ -54,7 +54,7 @@ func TestLeadNotifyDurableRepositoryConcurrentClaimSingleWinner(t *testing.T) {
 	ctx := durableNotifyTenantContext(t, 11)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
 	repo := NewLeadNotifyRepository(db)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	if _, err := repo.Enqueue(ctx, &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "claim-one", EventID: "claim-event",
 		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,
@@ -100,7 +100,7 @@ func TestLeadNotifyDurableRepositoryRetryStaleAndFence(t *testing.T) {
 	ctx := durableNotifyTenantContext(t, 11)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
 	repo := NewLeadNotifyRepository(db)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "retry-key", EventID: "retry-event", Channel: model.LeadNotifyChannelInApp,
 		Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now, MaxAttempts: 3,
@@ -236,7 +236,7 @@ func TestLeadNotifyDurableRepositoryClaimByIDSharesFence(t *testing.T) {
 	ctx := durableNotifyTenantContext(t, 11)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
 	repo := NewLeadNotifyRepository(db)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	item := &model.LeadNotifyOutbox{
 		TenantID: 11, IdempotencyKey: "immediate-key", EventID: "immediate-event",
 		Channel: model.LeadNotifyChannelInApp, Recipient: "42", Status: model.LeadNotifyStatusPending, NextAttemptAt: now,

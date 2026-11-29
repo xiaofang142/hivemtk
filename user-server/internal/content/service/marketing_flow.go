@@ -70,6 +70,10 @@ type CreateFlowRequest struct {
 }
 
 func (s *MarketingFlowService) CreateFlow(ctx context.Context, createdBy uint, req *CreateFlowRequest) (*model.MarketingFlow, error) {
+	// F-S049-02：smtp_pass 只接受写入请求里的明文，落库前加密成 smtp_pass_enc。
+	if err := applyFlowSecretPolicy(req.FlowData, ""); err != nil {
+		return nil, err
+	}
 	flowData, err := json.Marshal(req.FlowData)
 	if err != nil {
 		return nil, fmt.Errorf("%w: 流程定义序列化失败", utils.ErrInvalidInput)
@@ -96,15 +100,26 @@ func (s *MarketingFlowService) CreateFlow(ctx context.Context, createdBy uint, r
 		return nil, err
 	}
 
-	return flow, nil
+	return maskMarketingFlowSecrets(flow), nil
 }
 
 func (s *MarketingFlowService) GetFlowList(ctx context.Context, page, pageSize int) ([]*model.MarketingFlow, int64, error) {
-	return s.flowRepo.GetAll(ctx, page, pageSize)
+	flows, total, err := s.flowRepo.GetAll(ctx, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range flows {
+		flows[i] = maskMarketingFlowSecrets(flows[i])
+	}
+	return flows, total, nil
 }
 
 func (s *MarketingFlowService) GetFlowByID(ctx context.Context, id uint) (*model.MarketingFlow, error) {
-	return s.flowRepo.GetByID(ctx, id)
+	flow, err := s.flowRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return maskMarketingFlowSecrets(flow), nil
 }
 
 type UpdateFlowRequest struct {
@@ -139,6 +154,11 @@ func (s *MarketingFlowService) UpdateFlow(ctx context.Context, id uint, userID u
 		flow.TriggerConfig = string(triggerConfig)
 	}
 	if req.FlowData != nil {
+		// F-S049-02：更新时把明文密码加密；响应已脱敏的 GET 结果被整份回传时，
+		// 按节点 ID 从旧定义补回 smtp_pass_enc，避免静默清空凭据。
+		if err := applyFlowSecretPolicy(req.FlowData, flow.FlowData); err != nil {
+			return nil, err
+		}
 		flowData, err := json.Marshal(req.FlowData)
 		if err != nil {
 			return nil, fmt.Errorf("%w: 流程定义序列化失败", utils.ErrInvalidInput)
@@ -154,7 +174,7 @@ func (s *MarketingFlowService) UpdateFlow(ctx context.Context, id uint, userID u
 		return nil, err
 	}
 
-	return flow, nil
+	return maskMarketingFlowSecrets(flow), nil
 }
 
 func (s *MarketingFlowService) DeleteFlow(ctx context.Context, id uint, userID uint, isAdmin bool) error {
@@ -238,6 +258,14 @@ func (s *MarketingFlowService) GetExecutionStats(ctx context.Context, flowID uin
 	return s.executionRepo.GetStats(ctx, flowID)
 }
 
+// maxConcurrentFlowExecutions 同时执行的 durable 流程 worker 上限（F-S049-04 最小收口）。
+// 触发风暴（批量导入/事件重投）下每个事件立刻起一个 goroutine 会让 HTTP/DB 并发
+// 无限放大；超出上限的触发在本进程内排队，等空闲槽位再执行。残余风险：排队者
+// 仍是 goroutine，彻底解决需要外部队列。
+const maxConcurrentFlowExecutions = 64
+
+var flowExecutionSlots = make(chan struct{}, maxConcurrentFlowExecutions)
+
 // EC-24 不变量（服务事件先行，营销后置）：营销流程只能消费「已持久化的服务事实」作为触发输入；
 //   - 调用方必须先完成订单/售后/资金等服务链路并落库，再以标准字段（customer_id/event_type/...）
 //     触发本流程；营销不得先于服务、不得重做/回写服务状态；触发失败不得反向影响服务链路；
@@ -265,7 +293,7 @@ func (s *MarketingFlowService) TriggerFlow(ctx context.Context, flow *model.Mark
 	}
 	execution := &model.FlowExecution{
 		FlowID: flow.ID, TriggerID: triggerID, UserID: userID, Status: "running", StartedAt: time.Now(),
-		FlowVersion: flow.Version, GraphSnapshot: flow.FlowData, InputSnapshot: string(encoded), TriggerKey: &key,
+		FlowVersion: flow.Version, GraphSnapshot: flowSnapshotData(flow.FlowData), InputSnapshot: string(encoded), TriggerKey: &key,
 	}
 	created, err := s.executionRepo.CreateDurable(ctx, execution)
 	if err != nil {
@@ -274,6 +302,12 @@ func (s *MarketingFlowService) TriggerFlow(ctx context.Context, flow *model.Mark
 	if created {
 		workerExecution := *execution
 		utils.SafeGo(tenant.BackgroundWithTenant(ctx), "marketing-flow", func(workerCtx context.Context) {
+			select {
+			case flowExecutionSlots <- struct{}{}:
+				defer func() { <-flowExecutionSlots }()
+			case <-workerCtx.Done():
+				return
+			}
 			if err := s.executeDurableFlow(workerCtx, &workerExecution); err != nil {
 				logger.Errorf("[MarketingFlow] durable execution %d requires recovery", workerExecution.ID)
 			}

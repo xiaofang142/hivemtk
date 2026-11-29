@@ -33,7 +33,10 @@ type OutboundRequest struct {
 // OutboundResult 是 sender 的投递事实：Sent 表示至少有一跳成功（不等于客户已收到）。
 // Receipts 保留每个文本分块/卡片的平台回执；Partial/Unknown 不能被折叠成普通成功。
 type OutboundResult struct {
-	Sent          bool
+	Sent bool
+	// Queued 表示消息已进入渠道出库队列（如桥接 outbox），但平台尚未回执。
+	// canonical 行应保持 pending，不能像 Sent 一样落 sent，否则扩展不会认领。
+	Queued        bool
 	PlatformMsgID string
 	Receipts      []OutboundArtifactReceipt
 	Partial       bool

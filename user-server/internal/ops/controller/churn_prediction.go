@@ -5,6 +5,7 @@ import (
 	"hivemtk-user/internal/ops/model"
 	"hivemtk-user/internal/ops/service"
 	"hivemtk-user/internal/pkg/errhttp"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
 	domainsvc "hivemtk-user/internal/service"
 	"io"
@@ -116,7 +117,10 @@ func (c *ChurnPredictionController) GetChurnPredictions(ctx *gin.Context) {
 // GetHighRiskUsers 获取高风险用户列表
 func (c *ChurnPredictionController) GetHighRiskUsers(ctx *gin.Context) {
 
+	// limit 是用户可控的 LIMIT 参数：非数字/0/负数一律回落 50，超过 200 夹到 200。
+	// 裸 Atoi 会放过 -1，而 GORM 的 Limit(-1) 会整条省略 LIMIT 子句（无界查询）。
 	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "50"))
+	limit = utils.ClampLimit(limit, 50, 200)
 
 	users, err := c.churnService.GetHighRiskUsers(ctx.Request.Context(), limit)
 	if err != nil {

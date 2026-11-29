@@ -315,10 +315,19 @@ func (s *MarketEntryService) CreateOrder(ctx context.Context, buyerID int64, ent
 		return nil, ErrMarketEntryStateNotAllowed // 未上架/已下架条目不可购买
 	}
 	// 幂等：已有活跃单直接回显（重复点击/重试不重复建单）。
+	//
+	// 这条只是快路径：并发双提交下两条语句都会数到 0，真正的判据是下面
+	// CreateOrderIfAbsent 的库层部分唯一索引（uq_market_order_active）。
 	if cnt, err := s.repo.CountOrdersByBuyerAndEntry(ctx, buyerID, row.ID); err != nil {
 		return nil, err
 	} else if cnt > 0 {
-		return &MarketOrderCreated{Duplicate: true, PaymentGuide: MarketPaymentGuide}, nil
+		if res, err := s.existingActiveOrder(ctx, buyerID, row.ID); err != nil {
+			return nil, err
+		} else if res != nil {
+			return res, nil
+		}
+		// 计数与读取之间那单被取消了：按无活跃单继续建单（不报错；
+		// 此刻再撞并发由 CreateOrderIfAbsent 收口）。
 	}
 
 	contact := strings.TrimSpace(in.ContactPhone)
@@ -341,8 +350,22 @@ func (s *MarketEntryService) CreateOrder(ctx context.Context, buyerID int64, ent
 		order.PaidAt = &now
 		order.PaidBy = buyerID // 领取动作即确认，无收款环节
 	}
-	if err := s.repo.CreateOrder(ctx, order); err != nil {
+	created, err := s.repo.CreateOrderIfAbsent(ctx, order)
+	if err != nil {
 		return nil, err
+	}
+	if !created {
+		// 并发对手先落了同一张活跃单：把那一单原样回给调用方（不重复建单）。
+		res, err := s.existingActiveOrder(ctx, buyerID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		if res == nil {
+			// 插入被判重复、却读不到活跃单：冲突不在活跃单唯一键上（如单号撞车）。
+			// 不能回 Duplicate=true —— 那等于告诉买家「单已经在了」，而实际没建成。
+			return nil, fmt.Errorf("建单未落库且查无活跃单（唯一键冲突不在活跃单上）：entry=%s buyer=%d", row.ID, buyerID)
+		}
+		return res, nil
 	}
 	guide := ""
 	if order.AmountCents > 0 {
@@ -350,6 +373,26 @@ func (s *MarketEntryService) CreateOrder(ctx context.Context, buyerID int64, ent
 	}
 	return &MarketOrderCreated{
 		Order: order, FreeDirect: order.AmountCents == 0, PaymentGuide: guide,
+	}, nil
+}
+
+// existingActiveOrder 幂等回显：把既有活跃单原样回给调用方（Duplicate=true）。
+// 查无返回 (nil, nil)，由调用方决定是"继续建单"还是"报冲突"。
+func (s *MarketEntryService) existingActiveOrder(ctx context.Context, buyerID int64, entryID string) (*MarketOrderCreated, error) {
+	existing, err := s.repo.GetActiveOrderByBuyerAndEntry(ctx, buyerID, entryID)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, nil
+	}
+	guide := ""
+	if existing.AmountCents > 0 {
+		guide = MarketPaymentGuide
+	}
+	return &MarketOrderCreated{
+		Order: existing, Duplicate: true,
+		FreeDirect: existing.AmountCents == 0, PaymentGuide: guide,
 	}, nil
 }
 

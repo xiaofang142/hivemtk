@@ -25,8 +25,11 @@ type LLMProviderConfig struct {
 // 列前缀 emb_（由 embeddedPrefix 自动添加），per 知识库覆盖全局 config.yaml inference.embedding
 // 注意：字段的 column 标签须为裸名（api_key 而非 emb_api_key），否则会与 embeddedPrefix 叠加成 emb_emb_api_key
 type EmbeddingProviderConfig struct {
-	TenantID uint   `gorm:"not null;default:1;index" json:"tenant_id"`
-	APIKey   string `json:"api_key" gorm:"column:api_key"`
+	// 注意：本结构体是 RagProduct 的 embedded 块，行租户是 RagProduct.TenantID。
+	// 这里不得再有 TenantID 字段：embeddedPrefix:emb_ 会把它变成第二列
+	// emb_tenant_id（恒为默认 1），且 GORM 按名查找 "TenantID" 会先命中它，
+	// 让 Select/Omit/LookUpField("TenantID") 打到影子列上（S011-03）。
+	APIKey string `json:"api_key" gorm:"column:api_key"`
 	// 同 LLMProviderConfig.APIKeySet：出参脱敏布尔（审计 P1-4）。
 	APIKeySet bool   `json:"api_key_set" gorm:"-"`
 	BaseURL   string `json:"base_url" gorm:"column:base_url"`
@@ -98,6 +101,27 @@ type RagProduct struct {
 // TableName 指定表名
 func (RagProduct) TableName() string {
 	return "rag_products"
+}
+
+// SanitizeForResponse 出参脱敏：三组 provider 的 api_key 本体一律不出网，
+// 只回 api_key_set 布尔（2026-11-17 审计 P1-4 的形状）。
+//
+// 收在 model 层是因为有两个控制器同时暴露 RagProduct（controller/rag_product.go
+// 与 aiagent/knowledge/controller/rag_config.go）；只在一个控制器里脱敏会让
+// 另一个成为旁路（S011-01）。返回副本，不改调用方持有的原对象。
+// 入参侧（Create/Update 的 JSON 绑定）不受影响，仍接收明文 key。
+func (p *RagProduct) SanitizeForResponse() *RagProduct {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
+	out.LLMProviderConfig.APIKey = ""
+	out.EmbeddingProviderConfig.APIKeySet = out.EmbeddingProviderConfig.APIKey != ""
+	out.EmbeddingProviderConfig.APIKey = ""
+	out.RerankProviderConfig.APIKeySet = out.RerankProviderConfig.APIKey != ""
+	out.RerankProviderConfig.APIKey = ""
+	return &out
 }
 
 // IntentConfig 精细意图识别配置（运行时反序列化 IntentClassification）

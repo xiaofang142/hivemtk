@@ -74,7 +74,28 @@ func (s *ClueService) Register(ctx context.Context, clue model.Clue) (*model.Clu
 // ListWithQuery 带筛选条件的分页查询：筛选在 DB 侧完成，total 与筛选同口径。
 // 页面上的「线索类型/关键字/验证状态」必须走这里 —— 前端自己过滤只能过滤已加载的那一页。
 func (s *ClueService) ListWithQuery(ctx context.Context, req dto.GetClueRequest) ([]*model.Clue, int64, error) {
-	q := repository.ClueQuery{
+	return s.repo.ListWithQuery(ctx, clueQueryFromDTO(req), req.Page, req.PageSize)
+}
+
+// ListWithQueryScoped 按员工可见渠道账号过滤线索列表。
+// 受限员工无任何账号授权时返回空，不回退全量；管理员（AllAccounts）不追加账号条件。
+func (s *ClueService) ListWithQueryScoped(ctx context.Context, req dto.GetClueRequest, userID uint) ([]*model.Clue, int64, error) {
+	all, accounts, err := clueScopeAccounts(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !all && len(accounts) == 0 {
+		return []*model.Clue{}, 0, nil
+	}
+	q := clueQueryFromDTO(req)
+	if !all {
+		q.SourceAccountIDs = accounts
+	}
+	return s.repo.ListWithQuery(ctx, q, req.Page, req.PageSize)
+}
+
+func clueQueryFromDTO(req dto.GetClueRequest) repository.ClueQuery {
+	return repository.ClueQuery{
 		Keyword:          req.Keyword,
 		Type:             req.Type,
 		IsVerify:         req.IsVerify,
@@ -88,7 +109,19 @@ func (s *ClueService) ListWithQuery(ctx context.Context, req dto.GetClueRequest)
 		OwnerAccount:     req.OwnerAccount,
 		ConversationType: req.ConversationType,
 	}
-	return s.repo.ListWithQuery(ctx, q, req.Page, req.PageSize)
+}
+
+// clueScopeAccounts 复用 CRM 统一数据权限解析（业务账号授权 + Phase2 账号授权）。
+// 返回 all=true 表示管理员/全量，accounts 为可见渠道账号 ID。
+func clueScopeAccounts(ctx context.Context, userID uint) (bool, []string, error) {
+	scope, err := NewCustomerPermissionService().Resolve(ctx, userID)
+	if err != nil {
+		return false, nil, err
+	}
+	if scope.AllAccounts {
+		return true, nil, nil
+	}
+	return false, append([]string(nil), scope.AccountIDs...), nil
 }
 
 func (s *ClueService) DeleteClue(ctx context.Context, id string) error {
@@ -99,9 +132,32 @@ func (s *ClueService) GetClueStatistics(ctx context.Context) ([]map[string]any, 
 	return s.repo.GetClueStatistics(ctx)
 }
 
+// GetClueStatisticsScoped 按员工可见账号聚合类型统计；受限零授权返回空数组。
+func (s *ClueService) GetClueStatisticsScoped(ctx context.Context, start, end int64, userID uint) ([]map[string]any, error) {
+	all, accounts, err := clueScopeAccounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !all && len(accounts) == 0 {
+		return []map[string]any{}, nil
+	}
+	return s.repo.GetClueStatisticsFiltered(ctx, start, end, accounts)
+}
+
 // GetClueStatisticsWithRange 按时间窗返回线索统计。
 // start/end 为 unix 秒，0 表示不设边界；start>end 属参数错误，由 Controller 映射为 400。
 // 返回六维聚合 + truncated=false（服务端全量聚合，不再依赖前端列表截断）。
+func (s *ClueService) GetClueStatisticsWithRangeScoped(ctx context.Context, start, end int64, userID uint) (map[string]any, error) {
+	all, accounts, err := clueScopeAccounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !all && len(accounts) == 0 {
+		accounts = []string{}
+	}
+	return s.repo.GetLeadMiningStatsScopedWithRange(ctx, start, end, accounts)
+}
+
 func (s *ClueService) GetClueStatisticsWithRange(ctx context.Context, start, end int64) (map[string]any, error) {
 	stats, err := s.repo.GetLeadMiningStatsWithRange(ctx, start, end)
 	if err != nil {
@@ -120,6 +176,12 @@ func (s *ClueService) GetClueStatisticsWithRange(ctx context.Context, start, end
 
 func (s *ClueService) GetLeadMiningStats(ctx context.Context) (map[string]any, error) {
 	return s.repo.GetLeadMiningStats(ctx)
+}
+
+// GetLeadMiningStatsScoped 按员工可见来源账号聚合线索挖掘统计。
+// accounts=nil 表示管理员全量；空切片表示受限且无授权（返回全零，不查库）。
+func (s *ClueService) GetLeadMiningStatsScoped(ctx context.Context, accounts []string) (map[string]any, error) {
+	return s.repo.GetLeadMiningStatsScoped(ctx, accounts)
 }
 
 func (s *ClueService) GetClueAllList(ctx context.Context, clueType int64) ([]*model.Clue, int64, error) {

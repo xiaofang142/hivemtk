@@ -64,6 +64,23 @@ func (w *LeadTailWatermark) NoteJudged(key string, seq uint64, at time.Time) {
 	}
 }
 
+// NoteJudgedThrough 尾判成功后清除 <= seq 的全部待处理水位。
+// 尾判分析的是“当前最新一条”，其历史轮次已被同一次判定覆盖；只清 exact seq
+// 会把更早的重复 Enqueue 留在 pending，ShouldFlush 永远为真，形成 5s 空转重放。
+func (w *LeadTailWatermark) NoteJudgedThrough(key string, seq uint64, at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := w.state(key)
+	for pendingSeq := range s.pending {
+		if pendingSeq <= seq {
+			delete(s.pending, pendingSeq)
+		}
+	}
+	if seq > s.watermark && at.After(s.lastAt) {
+		s.watermark, s.lastAt = seq, at
+	}
+}
+
 func (w *LeadTailWatermark) Watermark(key string) uint64 {
 	w.mu.Lock()
 	defer w.mu.Unlock()

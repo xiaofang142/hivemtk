@@ -10,8 +10,6 @@ import (
 	"errors"
 	"sync"
 	"time"
-
-	"hivemtk-user/internal/pkg/tenant"
 )
 
 // ErrCacheMiss key 不存在或已过期时返回（两后端统一哨兵：RedisCache 的 Get/GetJSON/LPop
@@ -187,7 +185,7 @@ func (m *MemoryCache) peekItem(key string) (*cacheItem, bool) {
 // Get 获取缓存
 // 未命中或已过期返回 ErrCacheMiss（两后端统一哨兵，见 RedisCache.Get 的转换）
 func (m *MemoryCache) Get(ctx context.Context, key string) (string, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	item, ok := m.peekItem(key)
 	if !ok || (!item.expiration.IsZero() && item.expiration.Before(time.Now())) {
 		return "", ErrCacheMiss
@@ -206,7 +204,7 @@ func (m *MemoryCache) Get(ctx context.Context, key string) (string, error) {
 
 // Set 设置缓存
 func (m *MemoryCache) Set(ctx context.Context, key string, value any, expiration time.Duration) error {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -228,7 +226,7 @@ func (m *MemoryCache) Set(ctx context.Context, key string, value any, expiration
 
 // SetNX 仅在 key 不存在时设置；返回 true 表示本次设置成功
 func (m *MemoryCache) SetNX(ctx context.Context, key string, value any, expiration time.Duration) (bool, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -237,6 +235,10 @@ func (m *MemoryCache) SetNX(ctx context.Context, key string, value any, expirati
 		if item.expiration.IsZero() || item.expiration.After(time.Now()) {
 			return false, nil
 		}
+		// 过期节点必须先摘链：只覆盖 m.data[key] 会把它留在 order 里，
+		// 之后 deleteExpired/evictIfNeeded 按 key 删除时会误删**新值**。
+		m.order.Remove(ele)
+		delete(m.data, key)
 	}
 
 	var exp time.Time
@@ -251,7 +253,7 @@ func (m *MemoryCache) SetNX(ctx context.Context, key string, value any, expirati
 
 // ReleaseLock 仅当 key 的值等于 token 时删除（安全释放 SetNX 锁）。返回 true 表示成功释放。
 func (m *MemoryCache) ReleaseLock(ctx context.Context, key, token string) (bool, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ele, ok := m.data[key]
@@ -276,7 +278,7 @@ func (m *MemoryCache) RefreshLock(ctx context.Context, key, token string, ttl ti
 	if ttl <= 0 {
 		return false, errors.New("锁续期 TTL 必须大于 0")
 	}
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ele, ok := m.data[key]
@@ -297,7 +299,7 @@ func (m *MemoryCache) RefreshLock(ctx context.Context, key, token string, ttl ti
 }
 
 func (m *MemoryCache) LPush(ctx context.Context, key string, value any, expiration time.Duration) error {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -315,6 +317,11 @@ func (m *MemoryCache) LPush(ctx context.Context, key string, value any, expirati
 		m.touch(ele)
 	}
 	if item == nil || !item.listMode {
+		// 同键此前是标量/其他形态：先把旧节点摘链再挂新列表，否则残留节点
+		// 会在 deleteExpired/evictIfNeeded 按 key 删除时误删这条活列表。
+		if ele, ok := m.data[key]; ok {
+			m.order.Remove(ele)
+		}
 		item = &cacheItem{key: key, listMode: true, listItems: []string{s}}
 		ele := m.order.PushFront(item)
 		m.data[key] = ele
@@ -330,7 +337,7 @@ func (m *MemoryCache) LPush(ctx context.Context, key string, value any, expirati
 
 // RPush 向列表尾部推入
 func (m *MemoryCache) RPush(ctx context.Context, key string, value any, expiration time.Duration) error {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -346,6 +353,10 @@ func (m *MemoryCache) RPush(ctx context.Context, key string, value any, expirati
 		m.touch(ele)
 	}
 	if item == nil || !item.listMode {
+		// 同键此前是标量/其他形态：先摘旧节点（见 LPush 同名注释）。
+		if ele, ok := m.data[key]; ok {
+			m.order.Remove(ele)
+		}
 		item = &cacheItem{key: key, listMode: true, listItems: []string{s}}
 		ele := m.order.PushFront(item)
 		m.data[key] = ele
@@ -366,7 +377,7 @@ func (m *MemoryCache) RPush(ctx context.Context, key string, value any, expirati
 // 调用方（inbox_ingress / human_escalation 等）靠错误哨兵区分"没有"与"空串"，
 // 两腿语义必须一致（规划 §4.6b：以 Redis 为准）。
 func (m *MemoryCache) LPop(ctx context.Context, key string) (string, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -398,7 +409,7 @@ func (m *MemoryCache) LPop(ctx context.Context, key string) (string, error) {
 // LRange 获取列表区间
 // PopAll 原子取出并删除整个 list（写锁内交换，无丢消息窗口）。
 func (m *MemoryCache) PopAll(ctx context.Context, key string) ([]string, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ele, ok := m.data[key]
@@ -423,7 +434,7 @@ func (m *MemoryCache) PopAll(ctx context.Context, key string) ([]string, error) 
 }
 
 func (m *MemoryCache) LRange(ctx context.Context, key string, start, stop int64) ([]string, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -461,7 +472,7 @@ func (m *MemoryCache) LRange(ctx context.Context, key string, start, stop int64)
 
 // LLen 列表长度
 func (m *MemoryCache) LLen(ctx context.Context, key string) (int64, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -494,7 +505,7 @@ func stringifyValue(v any) string {
 
 // Delete 删除缓存
 func (m *MemoryCache) Delete(ctx context.Context, key string) error {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ele, ok := m.data[key]; ok {
@@ -508,7 +519,7 @@ func (m *MemoryCache) Delete(ctx context.Context, key string) error {
 // 首次设置 value=1；expiration>0 时作为 TTL 应用（用于单实例下的 RPM/计数兜底）。
 // 注：调用方应以「按时间窗口轮转的 key」（如带分钟时间戳）驱动窗口重置，TTL 仅用于清理旧 key。
 func (m *MemoryCache) Incr(ctx context.Context, key string, expiration time.Duration) (int64, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var exp time.Time
@@ -531,6 +542,10 @@ func (m *MemoryCache) Incr(ctx context.Context, key string, expiration time.Dura
 				return n, nil
 			}
 		}
+		// 过期或类型不符（例如键被 Set 成字符串/列表）：摘掉旧节点再落新值，
+		// 否则残留节点会在清理时按 key 删除刚写入的计数器。
+		m.order.Remove(ele)
+		delete(m.data, key)
 	}
 	item := &cacheItem{key: key, value: int64(1), expiration: exp}
 	ele := m.order.PushFront(item)
@@ -541,7 +556,7 @@ func (m *MemoryCache) Incr(ctx context.Context, key string, expiration time.Dura
 
 // Exists 检查缓存是否存在
 func (m *MemoryCache) Exists(ctx context.Context, key string) (bool, error) {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	item, ok := m.peekItem(key)
 	if !ok {
 		return false, nil
@@ -555,7 +570,7 @@ func (m *MemoryCache) Exists(ctx context.Context, key string) (bool, error) {
 // GetJSON 获取 JSON 缓存并反序列化
 // 优化：SetJSON 写入时已序列化缓存，命中时直接反序列化，跳过 Marshal
 func (m *MemoryCache) GetJSON(ctx context.Context, key string, dest any) error {
-	key = tenant.RedisKey(ctx, key)
+	key = scopedKey(ctx, key)
 	item, ok := m.peekItem(key)
 	if !ok {
 		return ErrCacheMiss

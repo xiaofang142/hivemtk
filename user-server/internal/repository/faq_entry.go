@@ -113,7 +113,7 @@ func (r *FAQRepository) listEnabledForAgent(ctx context.Context, agentID uint, l
 		Order("hit_count DESC, confidence DESC, id ASC").
 		Limit(limit)
 	if agentID > 0 {
-		q = q.Where("agent_id = ? OR agent_id IS NULL", agentID)
+		q = q.Where("(agent_id = ? OR agent_id IS NULL)", agentID)
 	}
 	if err := q.Find(&entries).Error; err != nil {
 		return nil, err
@@ -213,6 +213,7 @@ func (r *FAQRepository) scoreAndRanked(all []model.FAQEntry, msg string, topK in
 		entry     model.FAQEntry
 		score     float64
 		level     float64
+		strength  float64
 		matchType string
 	}
 	var results []scored
@@ -267,12 +268,23 @@ func (r *FAQRepository) scoreAndRanked(all []model.FAQEntry, msg string, topK in
 				matchType = model.FAQMatchKeywordFallback
 			}
 		}
-		results = append(results, scored{entry: e, score: score, level: level, matchType: matchType})
+		results = append(results, scored{entry: e, score: score, level: level, strength: strength, matchType: matchType})
 	}
-	// 层是主键：先按层排，层内按强度排。
+	// 层是主键：先按层排，层内按命中强度排。同层同强度时，智能体专属 FAQ
+	// 优先于全局共享 FAQ：专属条目是本智能体的知识，共享条目是平台种子；
+	// 让种子靠历史 hit_count 压过专属答案会出现「问的是本项目，答的是平台介绍」
+	//（2026-11-29 官网 E2E 实测）。最后才用分数（置信度/热度）决胜。
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].level != results[j].level {
 			return results[i].level > results[j].level
+		}
+		if results[i].strength != results[j].strength {
+			return results[i].strength > results[j].strength
+		}
+		iBound := results[i].entry.AgentID != nil
+		jBound := results[j].entry.AgentID != nil
+		if iBound != jBound {
+			return iBound
 		}
 		return results[i].score > results[j].score
 	})
@@ -291,7 +303,7 @@ func (r *FAQRepository) ListWithFilter(ctx context.Context, filter FAQListParams
 	q := r.db.WithContext(ctx).Model(&model.FAQEntry{})
 	if filter.Keyword != "" {
 		kw := "%" + filter.Keyword + "%"
-		q = q.Where("question LIKE ? OR answer LIKE ?", kw, kw)
+		q = q.Where("(question LIKE ? OR answer LIKE ?)", kw, kw)
 	}
 	if filter.Category != "" {
 		q = q.Where("category = ?", filter.Category)

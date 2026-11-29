@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -157,7 +158,12 @@ func (s *AssetStoreService) TransitionListing(ctx context.Context, tenantID uint
 	return s.repo.UpdateListingByID(ctx, l, updates)
 }
 
-// ReviewQueue 审核队列（平台后台）：submitted/auto_check/manual_review
+// ReviewQueue 审核队列（平台后台）：submitted/auto_check/manual_review。
+//
+// 这是**平台级跨租户**视图（调用方已由 PlatformOperatorMiddleware 守卫）：
+// 显式打上系统作用域，隔离 callback 才不会再按调用者租户过滤——否则平台运营方
+// 在租户 1 只能看到租户 1 的提审，其余租户的队列永远空着（S034-04）。
+// 打作用域是刻意的：本方法只允许挂在平台审核后台，不得被租户侧复用。
 func (s *AssetStoreService) ReviewQueue(ctx context.Context, assetType string, page, pageSize int) ([]model.AssetListing, int64, error) {
 	if page <= 0 {
 		page = 1
@@ -165,7 +171,7 @@ func (s *AssetStoreService) ReviewQueue(ctx context.Context, assetType string, p
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	return s.repo.ReviewQueue(ctx, assetType, page, pageSize)
+	return s.repo.ReviewQueue(tenant.WithSystemScope(ctx), assetType, page, pageSize)
 }
 
 // Rate 评分（purchase 门槛：purchase_id 必须能对应到该用户在 local_assets 的购买记录）。

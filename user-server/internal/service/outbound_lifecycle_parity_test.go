@@ -23,9 +23,12 @@ import (
 
 func newOutboundParityService(t *testing.T, db *gorm.DB) *WebhookService {
 	t.Helper()
+	onebotRepo := repository.NewOneBotAccountRepository()
+	onebotRepo.SetDB(context.Background(), db)
 	return &WebhookService{
 		messageHubRepo: repository.NewMessageHubRepositoryWithDB(db),
 		delayedRepo:    repository.NewDelayedOutboundRepositoryWithDB(db),
+		onebotRepo:     onebotRepo,
 		ingressSvc:     NewInboxIngressService(),
 		senders:        map[WebhookChannel]channelSender{},
 	}

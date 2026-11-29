@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+const platformTestSecret = "0123456789abcdef0123456789abcdef" // 32 字节，满足生产最小长度
+
 func TestLoadPlatform(t *testing.T) {
 	t.Setenv("PLATFORM_ENABLED", "true") // 本组用例验的是"开启态"的加载与必填校验；默认关态会在 LoadPlatform 早退
 	// 环境隔离:LoadPlatform 的环境变量覆盖优先级高于配置文件,
@@ -20,7 +22,7 @@ func TestLoadPlatform(t *testing.T) {
 
 	configContent := `
 api_url: http://test.example.com
-secret: test_secret
+secret: 0123456789abcdef0123456789abcdef
 log_report_interval: 30
 license_sync_interval: 60
 admin_username: admin
@@ -41,8 +43,8 @@ admin_username: admin
 	if PlatformCfg.APIURL != "http://test.example.com" {
 		t.Errorf("Expected APIURL 'http://test.example.com', got %s", PlatformCfg.APIURL)
 	}
-	if PlatformCfg.Secret != "test_secret" {
-		t.Errorf("Expected Secret 'test_secret', got %s", PlatformCfg.Secret)
+	if PlatformCfg.Secret != platformTestSecret {
+		t.Errorf("Expected Secret %q, got %s", platformTestSecret, PlatformCfg.Secret)
 	}
 	if PlatformCfg.LogReportInterval != 30 {
 		t.Errorf("Expected LogReportInterval 30, got %d", PlatformCfg.LogReportInterval)
@@ -106,7 +108,7 @@ api_url: http://test.example.com
 // TestLoadPlatform_EnvExpansion 验证：${VAR} 形式的环境变量能被正确展开
 func TestLoadPlatform_EnvExpansion(t *testing.T) {
 	t.Setenv("PLATFORM_ENABLED", "true") // 本组用例验的是"开启态"的加载与必填校验；默认关态会在 LoadPlatform 早退
-	t.Setenv("TEST_PLATFORM_SECRET", "env_injected_secret")
+	t.Setenv("TEST_PLATFORM_SECRET", "fedcba9876543210fedcba9876543210")
 
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "platform.yaml")
@@ -124,8 +126,8 @@ secret: "${TEST_PLATFORM_SECRET}"
 	if err != nil {
 		t.Fatalf("LoadPlatform failed: %v", err)
 	}
-	if PlatformCfg.Secret != "env_injected_secret" {
-		t.Errorf("Expected Secret 'env_injected_secret', got %s", PlatformCfg.Secret)
+	if PlatformCfg.Secret != "fedcba9876543210fedcba9876543210" {
+		t.Errorf("Expected Secret 'fedcba9876543210fedcba9876543210', got %s", PlatformCfg.Secret)
 	}
 }
 
@@ -147,7 +149,7 @@ func TestLoadPlatform_FallsBackToExecutableDir(t *testing.T) {
 	}
 	content := `
 api_url: https://exe-dir.example.com
-secret: exe_dir_secret
+secret: 0123456789abcdef0123456789abcdef
 `
 	if err := os.WriteFile(filepath.Join(exeDir, "config", "platform.yaml"), []byte(content), 0o644); err != nil {
 		t.Fatalf("写二进制旁配置失败: %v", err)
@@ -179,7 +181,7 @@ func TestLoadPlatform_NoFallbackWhenPathExplicit(t *testing.T) {
 	}
 	content := `
 api_url: https://exe-dir.example.com
-secret: exe_dir_secret
+secret: 0123456789abcdef0123456789abcdef
 `
 	if err := os.WriteFile(filepath.Join(exeDir, "config", "platform.yaml"), []byte(content), 0o644); err != nil {
 		t.Fatalf("写二进制旁配置失败: %v", err)

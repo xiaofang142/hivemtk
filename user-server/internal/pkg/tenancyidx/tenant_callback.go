@@ -834,7 +834,13 @@ func guardUpdateTenantAssignments(stmt *gorm.Statement, id uint) error {
 }
 
 // guardOnConflictTenantAssignments upsert 的 DO UPDATE 不得把 tenant_id 改成别的值。
-// excluded.tenant_id 是本次插入值（已填充为上下文租户），放行。
+//
+// UpdateAll 一律拒绝：GORM `Save` 在 UPDATE 命中 0 行时的回退正是
+// `OnConflict{UpdateAll:true}`（gorm finisher_api.go），它按**裸主键**冲突并把
+// 全列（含 tenant_id = excluded.tenant_id）写回。租户表上这意味着"更新一条
+// 别家租户同 id 的行"= 把整行搬到调用方租户（S014-01）。excluded.tenant_id
+// 也一并拒绝：冲突目标是否含 tenant_id 在守卫处无法保证，唯一能确认安全的形态
+// 是不改写 tenant_id。
 func guardOnConflictTenantAssignments(stmt *gorm.Statement, id uint, bound bool) error {
 	c, ok := stmt.Clauses["ON CONFLICT"]
 	if !ok {
@@ -844,15 +850,20 @@ func guardOnConflictTenantAssignments(stmt *gorm.Statement, id uint, bound bool)
 	if !ok {
 		return nil
 	}
+	if oc.UpdateAll {
+		return fmt.Errorf("[tenant] upsert 的 ON CONFLICT DO UPDATE(UpdateAll=true) 会整行改写（含 tenant_id）；"+
+			"跨租户按主键 Save 会把行搬到上下文租户 %d，拒绝执行", id)
+	}
 	for _, a := range oc.DoUpdates {
 		if !isTenantColumnName(a.Column.Name) {
 			continue
 		}
-		if col, ok := a.Value.(clause.Column); ok && strings.EqualFold(col.Table, "excluded") && isTenantColumnName(col.Name) {
-			continue
-		}
 		if n, ok := asUint(a.Value); bound && ok && n == id {
 			continue
+		}
+		if col, ok := a.Value.(clause.Column); ok && strings.EqualFold(col.Table, "excluded") && isTenantColumnName(col.Name) {
+			return fmt.Errorf("[tenant] upsert 的 ON CONFLICT DO UPDATE 不可赋 tenant_id = excluded.tenant_id（上下文租户 %d）；"+
+				"冲突目标可能不按租户收敛，拒绝执行", id)
 		}
 		return fmt.Errorf("[tenant] upsert 的 ON CONFLICT DO UPDATE 不可改写 tenant_id（上下文租户 %d）", id)
 	}

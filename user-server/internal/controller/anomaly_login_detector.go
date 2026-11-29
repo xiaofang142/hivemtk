@@ -133,8 +133,9 @@ func (c *AnomalyLoginDetectorController) ResolveAlert(ctx *gin.Context) {
 		return
 	}
 
-	if err := c.detector.ResolveAlert(ctx.Request.Context(), uint(alertID), uid, body.Note); err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+	if err := c.detector.ResolveAlertAs(ctx.Request.Context(), uint(alertID), uid, isAdmin(ctx), body.Note); err != nil {
+		// 不存在 / 不属于调用者（非管理员）统一 404，不区分文案，防按 ID 枚举他人告警。
+		response.ErrorFromDB(ctx, err, "告警处理失败，请稍后重试")
 		return
 	}
 
@@ -171,8 +172,9 @@ func (c *AnomalyLoginDetectorController) IgnoreAlert(ctx *gin.Context) {
 		return
 	}
 
-	if err := c.detector.IgnoreAlert(ctx.Request.Context(), uint(alertID), uid, body.Note); err != nil {
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+	if err := c.detector.IgnoreAlertAs(ctx.Request.Context(), uint(alertID), uid, isAdmin(ctx), body.Note); err != nil {
+		// 同 ResolveAlert：不存在 / 非本人（非管理员）统一 404。
+		response.ErrorFromDB(ctx, err, "告警处理失败，请稍后重试")
 		return
 	}
 

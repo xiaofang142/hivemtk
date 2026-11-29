@@ -836,10 +836,12 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// T015：channelgw 入口归一化投递收口（不改 IngressPipeline 接口）。
 		channelgw.AttachInboundDispatcher(channelPipeline, inboundDispatcher)
 		channelWSTransport := channelgw.NewWSTransport(channelPipeline, channelgw.Default)
-		// 渠道 WS 的归属只能由 register 帧的 (channel, account_id) 自证；解析函数住在
-		// bridge 包，而 bridge 已经 import channelgw——反向依赖会成环，所以在这里接线。
-		channelWSTransport.TenantBinder = bridge.BridgeTenantForRequest
-		// 总线 WS 唯一入口；register 帧携带识别码，连接级绑定租户。
+		// 渠道 WS 的身份只能由 register 帧 + identify_code 判清；解析函数住在 bridge 包，
+		// 而 bridge 已经 import channelgw——反向依赖会成环，所以在这里接线。
+		// 返回的是**账号级**权威身份（租户 + 规范渠道 + channel_accounts.id）：传输层
+		// 只用它做落库/认领/回写键，帧里自报的 account_id 仅作一致性断言。
+		channelWSTransport.TenantBinder = bridge.BridgeWSIdentityForRequest
+		// 总线 WS 唯一入口；register 帧携带识别码，连接级绑定账号身份。
 		busWS.GET("/ws", channelWSTransport.HandleWS)
 
 		tracing.Init(gormDB)
@@ -1014,7 +1016,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupBackupRoutes(systemAdmin, gormDB)
 
-		setupMigrationRoutes(auth, gormDB)
+		setupMigrationRoutes(tenantAdmin, systemAdmin, gormDB)
 
 		auth.POST("/upload", controller.UploadFile)
 

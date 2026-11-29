@@ -12,6 +12,7 @@ import (
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	ssopkg "hivemtk-user/internal/pkg/sso"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -82,6 +83,8 @@ var _ repository.SystemConfigKVRepository = (*tenantKV)(nil)
 // ---- 校验 ------------------------------------------------------------------
 
 func TestValidateTenantSSOProviders(t *testing.T) {
+	// 「回环 http 放行」是开发态显式开关，不是生产默认；测试显式打开。
+	t.Setenv(ssopkg.EnvAllowInsecureHTTP, "1")
 	valid := TenantSSOProvider{
 		Name:     "corp-idp",
 		Issuer:   "https://idp.example.com",

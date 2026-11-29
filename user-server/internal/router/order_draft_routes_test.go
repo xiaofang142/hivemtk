@@ -18,6 +18,7 @@ import (
 
 	"hivemtk-user/internal/app"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
 
@@ -373,5 +374,44 @@ func TestHandleOrderDraftStats_AssembledReturns200(t *testing.T) {
 	}
 	if _, has := data["sweep"]; !has {
 		t.Error("已装配 ⇒ sweep 必须回显（PurgeTerminal 的定时调用方要有可见性）")
+	}
+}
+
+// TestHandleOrderDraftStats_TenantModeUsesRequestContext F-S035-04：
+// 端点挂在 auth 组，请求 ctx 里带着调用方的租户绑定；handler 必须把它透传给快照
+// 读取，而不是换成 context.Background()。后者在多租户 on 模式 + 持久化底座下会让
+// 每一次计数读都被隔离 callback fail-closed，端点对**所有**租户恒回 503。
+//
+// 这条用例在旧代码上必红：下面第一条断言先证明「同一时刻、无租户 ctx 确实读不动」，
+// 所以 200 只可能来自 handler 真的把请求上下文传下去了。
+func TestHandleOrderDraftStats_TenantModeUsesRequestContext(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
+
+	database := testutil.NewTestDB(t, &model.OrderDraft{})
+	t.Cleanup(app.StopOrderDraftRuntime)
+	t.Setenv(app.OrderDraftFlagEnv, "on")
+	if app.InitOrderDraftRuntime(database) == nil {
+		t.Fatal("on 档应装配")
+	}
+
+	// 前置条件：无租户 ctx 的计数读必须 fail-closed —— 这正是旧 handler 的形态。
+	if snap := app.GetOrderDraftSnapshot(context.Background()); snap.CountsError == "" {
+		t.Fatal("前置条件破了：租户 on + 无租户 ctx 的计数读应 fail-closed，否则本用例区分不出修与没修")
+	}
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/api/agent/order-drafts/stats", nil)
+	c.Request = req.WithContext(tenant.WithTenantID(req.Context(), 7))
+	handleOrderDraftStats(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("请求 ctx 带租户绑定时 stats 应 200（handler 丢了请求上下文就会 503），实际 %d：%s",
+			w.Code, w.Body.String())
+	}
+	if body := w.Body.String(); strings.Contains(body, "计数读取失败") {
+		t.Fatalf("不应走「计数读失败」出口：%s", body)
 	}
 }

@@ -176,9 +176,38 @@ func (s *ClueService) GetLeadMiningClueByID(ctx context.Context, id string) (*mo
 	return s.repo.GetByID(ctx, strings.TrimSpace(id))
 }
 
+// GetLeadMiningClueByIDScoped 读取线索并按员工可见来源账号校验。
+//
+// accounts=nil 表示管理员全量；空切片表示受限且无任何授权 ⇒ 拒绝（不能
+// 因为"没有授权记录"就放行任意 ID）。线索的来源账号落在 account 列
+// （lead_mining 写入时与 source_account_id 同值），两列都认以兼容历史行。
+func (s *ClueService) GetLeadMiningClueByIDScoped(ctx context.Context, id string, accounts []string) (*model.Clue, error) {
+	clue, err := s.GetLeadMiningClueByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if accounts == nil {
+		return clue, nil
+	}
+	if len(accounts) == 0 {
+		return nil, repository.ErrLeadScopeDenied
+	}
+	for _, a := range accounts {
+		allowed := strings.TrimSpace(a)
+		if allowed == "" {
+			continue
+		}
+		if allowed == strings.TrimSpace(clue.Account) || allowed == strings.TrimSpace(clue.SourceAccountID) {
+			return clue, nil
+		}
+	}
+	return nil, repository.ErrLeadScopeDenied
+}
+
 // EnsureLeadMiningClueRepoAccess is a compile-time guard for expected repo capabilities.
 var _ interface {
 	GetByID(ctx context.Context, id string) (*model.Clue, error)
 	UpdateByID(ctx context.Context, id string, updates map[string]any) error
 	GetLeadMiningStats(ctx context.Context) (map[string]any, error)
+	GetLeadMiningStatsScoped(ctx context.Context, accounts []string) (map[string]any, error)
 } = (repository.ClueRepository)(nil)

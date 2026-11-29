@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/pkg/timeutil"
@@ -17,6 +18,27 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// csvSafeCell 中和 CSV 公式注入。
+//
+// Excel/LibreOffice 会把以 = + - @（以及 TAB/CR/LF）开头的单元格当公式执行，
+// 引号加倍并不能阻止；Username 可由注册/改名写入，Action/Module 也可能含
+// 运营文本。OWASP 推荐的显示层中和是在最前面加单引号，让单元格按文本渲染。
+// 全角 ＝＋－＠ 一并覆盖（部分中文输入法/旧版 Excel 同样识别）。
+var csvFormulaPrefixes = []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", "\t", "\r", "\n"}
+
+func csvSafeCell(v string) string {
+	trimmed := strings.TrimLeft(v, " \t\r\n")
+	for _, p := range csvFormulaPrefixes {
+		if strings.HasPrefix(trimmed, p) {
+			return "'" + v
+		}
+	}
+	if strings.ContainsAny(v, "\r\n") {
+		return "'" + v
+	}
+	return v
+}
 
 // isEmptyJSONObject 判断请求体是不是空 JSON 对象（{} 或纯空白）。
 // 空 body 是文档化的"按默认 90 天清理"入参，不触发未知字段守卫。
@@ -122,7 +144,13 @@ func (c *OperationLogController) GetByID(ctx *gin.Context) {
 
 	log, err := c.logSvc.GetByID(ctx.Request.Context(), uint(id))
 	if err != nil {
-		response.Error(ctx, http.StatusNotFound, "日志不存在")
+		// 只有"记录不存在"才是 404；DB 故障必须报 5xx——在审计场景里把
+		// 数据库故障说成"日志不存在"等于暗示记录被删了。
+		if service.IsRecordNotFound(err) {
+			response.Error(ctx, http.StatusNotFound, "日志不存在")
+			return
+		}
+		response.ErrorFromDB(ctx, err, "获取日志详情失败")
 		return
 	}
 	if log == nil {
@@ -203,7 +231,30 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 		pageSize = 10000
 	}
 
-	logs, err := c.logSvc.ExportAll(ctx.Request.Context(), pageSize)
+	// 文档化过滤器必须真的生效（此前只写在注释里，导出总是全量）。
+	filters := make(map[string]any)
+	if module := strings.TrimSpace(ctx.Query("module")); module != "" {
+		filters["module"] = module
+	}
+	if raw := strings.TrimSpace(ctx.Query("start_date")); raw != "" {
+		t, err := timeutil.ParseBusinessDate(raw)
+		if err != nil {
+			response.Error(ctx, http.StatusBadRequest, "start_date 格式错误，需要 YYYY-MM-DD")
+			return
+		}
+		filters["start_time"] = t
+	}
+	if raw := strings.TrimSpace(ctx.Query("end_date")); raw != "" {
+		t, err := timeutil.ParseBusinessDate(raw)
+		if err != nil {
+			response.Error(ctx, http.StatusBadRequest, "end_date 格式错误，需要 YYYY-MM-DD")
+			return
+		}
+		// end_date 是包含当天：仓库按 created_at <= ? 过滤，取当天最后一纳秒。
+		filters["end_time"] = t.AddDate(0, 0, 1).Add(-time.Nanosecond)
+	}
+
+	logs, err := c.logSvc.ExportAll(ctx.Request.Context(), pageSize, filters)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "查询日志失败，请稍后重试")
 		return
@@ -215,10 +266,10 @@ func (c *OperationLogController) ExportLogs(ctx *gin.Context) {
 	for _, log := range logs {
 		_ = writer.Write([]string{
 			fmt.Sprintf("%d", log.ID),
-			log.Module,
-			log.Action,
-			log.Username,
-			log.IP,
+			csvSafeCell(log.Module),
+			csvSafeCell(log.Action),
+			csvSafeCell(log.Username),
+			csvSafeCell(log.IP),
 			log.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}

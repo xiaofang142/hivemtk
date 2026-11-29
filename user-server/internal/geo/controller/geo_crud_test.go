@@ -11,6 +11,7 @@ import (
 	georepo "hivemtk-user/internal/geo/repository"
 	geoservice "hivemtk-user/internal/geo/service"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/secrets"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -70,6 +71,13 @@ func do(t *testing.T, r *gin.Engine, method, path, body string) (int, envelope) 
 }
 
 func TestGeoPusherConfigCRUD(t *testing.T) {
+	// config_json 现在 fail-closed 加密（FX-15 同口径）：没有 MASTER_KEY 不能落库。
+	t.Setenv("MASTER_KEY", strings.Repeat("k", 32))
+	secrets.ResetForTest()
+	t.Cleanup(secrets.ResetForTest)
+	if err := secrets.InitFromEnv(); err != nil {
+		t.Fatalf("初始化测试 MASTER_KEY 失败: %v", err)
+	}
 	db := testutil.NewTestDBOrSkip(t, &geomodel.GeoPusherConfig{})
 	r := newGeoCRUDRouter(db)
 

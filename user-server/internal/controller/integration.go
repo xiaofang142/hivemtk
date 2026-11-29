@@ -45,6 +45,7 @@ func (c *IntegrationController) CreateAccount(ctx *gin.Context) {
 	if HandleDBError(ctx, err, "创建对接账号") {
 		return
 	}
+	maskIntegrationAccountCredential(account)
 
 	response.Success(ctx, account, "创建成功")
 }
@@ -88,6 +89,24 @@ func maskConfigJSON(raw string) string {
 	return string(out)
 }
 
+// maskIntegrationAccountCredential 对账号出参统一脱敏。
+//
+// 2026-11-29 审计 F-S029-03：Create/Update 曾把 service 返回的
+// model.IntegrationAccount 原样回传，明文 api_key/api_secret/access_token/
+// refresh_token/config 会重新进入浏览器内存、访问日志与 APM。GET 早在
+// 2026-11-17 审计 P2-1 就已掩码，这里把四个出口（list/get/create/update）
+// 收口成同一份掩码口径，避免新增写口时又漏。
+func maskIntegrationAccountCredential(account *model.IntegrationAccount) {
+	if account == nil {
+		return
+	}
+	account.APISecret = maskCredential(account.APISecret)
+	account.AccessToken = maskCredential(account.AccessToken)
+	account.RefreshToken = maskCredential(account.RefreshToken)
+	account.APIKey = maskCredential(account.APIKey)
+	account.Config = maskConfigJSON(account.Config)
+}
+
 // @Summary      获取平台集成账号列表
 // @Tags      integration
 // @Router    /api/integrations [get]
@@ -99,14 +118,7 @@ func (c *IntegrationController) GetAccountList(ctx *gin.Context) {
 		return
 	}
 	for _, acc := range accounts {
-		acc.APISecret = maskCredential(acc.APISecret)
-		acc.AccessToken = maskCredential(acc.AccessToken)
-		acc.RefreshToken = maskCredential(acc.RefreshToken)
-		// 2026-11-17 审计 P2-1：api_key 与 config（含 presets 的 server_key 签名密钥）
-		// 原明文出参，持之可伪造对 ERP/电商侧的签名调用。读口已收 admin（route_policy），
-		// 出参再按键名脱敏兜底。
-		acc.APIKey = maskCredential(acc.APIKey)
-		acc.Config = maskConfigJSON(acc.Config)
+		maskIntegrationAccountCredential(acc)
 	}
 
 	response.Success(ctx, accounts, "获取成功")
@@ -130,12 +142,7 @@ func (c *IntegrationController) GetAccountByID(ctx *gin.Context) {
 		response.Error(ctx, http.StatusNotFound, err.Error())
 		return
 	}
-	account.APISecret = maskCredential(account.APISecret)
-	account.AccessToken = maskCredential(account.AccessToken)
-	account.RefreshToken = maskCredential(account.RefreshToken)
-	// 同 GetAccountList：api_key/config 出参脱敏（审计 P2-1）。
-	account.APIKey = maskCredential(account.APIKey)
-	account.Config = maskConfigJSON(account.Config)
+	maskIntegrationAccountCredential(account)
 
 	response.Success(ctx, account, "获取成功")
 }
@@ -163,6 +170,7 @@ func (c *IntegrationController) UpdateAccount(ctx *gin.Context) {
 	if HandleDBError(ctx, err, "更新对接账号") {
 		return
 	}
+	maskIntegrationAccountCredential(account)
 
 	response.Success(ctx, account, "更新成功")
 }

@@ -301,7 +301,9 @@ func AuditMiddleware() gin.HandlerFunc {
 		if !metadataOnly && c.Writer.Status() >= 400 {
 			var responseBody map[string]any
 			if err := json.Unmarshal(responseWriter.body.Bytes(), &responseBody); err == nil {
-				detail["error"] = responseBody
+				// F-S037-04：错误体与请求体同一脱敏口径（键级 + 内容级），
+				// 不再把 validation/error envelope 原文写进 audit_logs。
+				detail["error"] = sanitizeMap(responseBody)
 			}
 		}
 
@@ -348,25 +350,47 @@ func (w *auditResponseWriter) WriteString(s string) (int, error) {
 }
 
 func sanitizeMap(m map[string]any) map[string]any {
-	result := make(map[string]any)
+	result := make(map[string]any, len(m))
 	for k, v := range m {
-		if isSensitiveField(k) {
-			result[k] = apiLogRedactedMask
-		} else {
-			switch val := v.(type) {
-			case map[string]any:
-				result[k] = sanitizeMap(val)
-			default:
-				result[k] = v
-			}
-		}
+		result[k] = sanitizeAuditValue(k, v)
 	}
 	return result
 }
 
+// sanitizeAuditValue 审计 detail 的统一脱敏（F-S037-04：与 api_logger 同口径）：
+//   - 键名不区分大小写命中敏感表 ⇒ 整值替换为 apiLogRedactedMask（共享掩码）；
+//   - map / []any 递归（旧实现不递归数组，{"users":[{"password":...}]} 会整段明文）；
+//   - 字符串再做内容级 SanitizeString（手机号/邮箱/身份证/银行卡/长 token 段）。
+func sanitizeAuditValue(field string, v any) any {
+	if field != "" && isSensitiveField(field) {
+		return apiLogRedactedMask
+	}
+	switch val := v.(type) {
+	case map[string]any:
+		return sanitizeMap(val)
+	case []any:
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = sanitizeAuditValue("", item)
+		}
+		return out
+	case string:
+		return SanitizeString(val)
+	default:
+		return v
+	}
+}
+
+// isSensitiveField 判定审计字段名是否敏感：不区分大小写，并与 api_logger 的
+// 键表（apiLogSensitiveKeys，含 phone/mobile/email 等 PII 键）取并集——
+// 两套日志的脱敏键表不再各自漂移。
 func isSensitiveField(field string) bool {
+	lower := strings.ToLower(strings.TrimSpace(field))
+	if _, ok := apiLogSensitiveKeys[lower]; ok {
+		return true
+	}
 	for _, sensitiveField := range DefaultAuditConfig.SensitiveFields {
-		if field == sensitiveField {
+		if strings.EqualFold(lower, sensitiveField) {
 			return true
 		}
 	}

@@ -358,11 +358,21 @@ func (s *EmailSendService) sendActualEmail(ctx context.Context, email *model.Ema
 		return fmt.Errorf("邮件发送失败：未找到可用的 SMTP 配置（请配置 SmtpID，或在邮件账号页新增一条 SMTP）")
 	}
 
-	m := s.buildEmailMessage(ctx, smtpConfig, email)
+	m, merr := s.buildEmailMessage(ctx, smtpConfig, email)
+	if merr != nil {
+		logger.Errorf("邮件组装失败 [%s]: %v", email.ID, merr)
+		return merr
+	}
 
-	d := gomail.NewDialer(smtpConfig.Server, smtpConfig.Port, smtpConfig.Username, smtpConfig.Password)
+	// 投递连接必须带 deadline：gomail 的 DialAndSend 只给 TCP connect 设超时，
+	// 对端接受连接后不再说话会把排水协程/即时发送槽位永久占住（F-S053-03）。
+	sender, derr := dialSMTPWithDeadline(ctx, smtpConfig)
+	if derr != nil {
+		return derr
+	}
+	defer func() { _ = sender.Close() }()
 
-	return d.DialAndSend(m)
+	return gomail.Send(sender, m)
 }
 
 // smtpPassword 统一 SMTP 凭据解析（FA-EMAIL-03）：所有选路复用同一解密口，
@@ -445,18 +455,37 @@ func smtpRowReady(cfg *model.EmailSmtp, wantName string) *model.EmailSmtp {
 // 单独成函数是因为"这封信长什么样"是能断言的（本包其余部分的判据都要连 SMTP 或 DB），
 // 而退订出口恰恰是最需要被断言的那部分 —— 它错了不会报错，只会让收件人找不到退订入口，
 // 然后以举报率的形式打在发信域信誉上。
-func (s *EmailSendService) buildEmailMessage(ctx context.Context, smtpConfig *model.EmailSmtp, email *model.EmailSend) *gomail.Message {
-	unsub := s.unsubscribeLink(ctx, email.To)
+func (s *EmailSendService) buildEmailMessage(ctx context.Context, smtpConfig *model.EmailSmtp, email *model.EmailSend) (*gomail.Message, error) {
+	if smtpConfig == nil || email == nil {
+		return nil, errors.New("邮件组装参数为空")
+	}
+	// FX-16：From/To/Subject 都可能来自 DB 行（历史数据、导入、未来的写入方），
+	// 不能只依赖 SendEmail 入口的清洗。CR/LF 会追加 Bcc/Reply-To 等任意头，
+	// 这里统一 fail-closed，让 deliverClaimed 把该行记为失败而不是把注入发出去。
+	from, err := sanitizeEmailHeader(smtpConfig.Username)
+	if err != nil {
+		return nil, fmt.Errorf("发信人地址非法: %w", err)
+	}
+	to, err := sanitizeEmailHeader(email.To)
+	if err != nil {
+		return nil, fmt.Errorf("收件人地址非法: %w", err)
+	}
+	subject, err := sanitizeEmailHeader(email.Subject)
+	if err != nil {
+		return nil, fmt.Errorf("邮件主题非法: %w", err)
+	}
+
+	unsub := s.unsubscribeLink(ctx, to)
 
 	m := gomail.NewMessage()
-	m.SetHeader("From", smtpConfig.Username)
-	m.SetHeader("To", email.To)
-	m.SetHeader("Subject", email.Subject)
+	m.SetHeader("From", from)
+	m.SetHeader("To", to)
+	m.SetHeader("Subject", subject)
 	mail.Unsubscribe(unsub)(m)
 	m.SetBody("text/html", s.emailBody(email, unsub, s.openPixelURL(ctx, email)))
 
 	mail.AttachmentsFromPaths(s.attachmentPaths(email.Attachments))(m)
-	return m
+	return m, nil
 }
 
 // attachmentPaths 把附件列换成"真能挂上的磁盘路径"，并在填了却一项都挂不上时出声。

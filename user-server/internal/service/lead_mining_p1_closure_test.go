@@ -301,3 +301,32 @@ func TestP1TailForceReplayIgnoresDedupClaim(t *testing.T) {
 		t.Fatal("判定落库后应清除待处理水位")
 	}
 }
+
+// TestP1DueTailIsForcedFromWorkerQueue 回归真实队列链路：flushDueTails 把
+// force 标志放在 context 里，但真正消费的是 queue worker，ctx 并不会随
+// *MessageHub 一起传递。旧代码在 worker 里 forced=false，仍被 DedupHash 拦住，
+// 每 5s 重放一次又立刻“防抖命中”，水位永远清不掉。
+// 修复后 worker 只要看到“自己的 key 已过最大等待且处理的是候选末条”，即按尾判执行。
+func TestP1DueTailIsForcedFromWorkerQueue(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"意向"}}}
+	s := p1TestService(judge, newFakeClueRepo())
+	s.tailMaxWait = time.Second
+	hub := &model.MessageHub{Platform: "douyin", AccountID: "acc", ConversationID: "worker-tail-c1", MsgID: "worker-tail-m1", Direction: "inbound", SenderID: "u1", Content: "我想购买", DedupHash: "worker-tail-hash"}
+	key := leadTailKeyFor(hub)
+	s.tail.NoteEnqueued(key, 11, time.Now().Add(-time.Hour))
+	s.tailHubs.Store(key, leadTailCandidate{hub: hub, seq: 11})
+	if !LeadDebounce().TryClaim(ctx, &model.MessageEvent{Content: hub.Content, SessionID: hub.ConversationID}, p1DebounceKey(s, hub, ctx), hub.DedupHash) {
+		t.Fatal("夹具失效：首次防抖占用应成功")
+	}
+	s.process(ctx, hub) // 模拟 queue worker：没有 forced ctx
+	if judge.calls != 1 {
+		t.Fatalf("到期的尾判消息在 worker 中也必须越过防抖，实际调用 %d 次", judge.calls)
+	}
+	if s.tail.HasUnfinished(key) {
+		t.Fatal("判定落库后应清除待处理水位")
+	}
+}

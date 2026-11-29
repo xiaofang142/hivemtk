@@ -12,6 +12,7 @@ type SSOProviderConfig struct {
 	ClientSecret          string   `yaml:"client_secret" json:"client_secret"`
 	RedirectURL           string   `yaml:"redirect_url" json:"redirect_url"`
 	AutoProvision         bool     `yaml:"auto_provision" json:"auto_provision"`
+	TrustEmail            bool     `yaml:"trust_email" json:"trust_email"`
 	DefaultRole           string   `yaml:"default_role" json:"default_role"`
 	Scopes                []string `yaml:"scopes" json:"scopes"`
 	AuthorizationEndpoint string   `yaml:"authorization_endpoint" json:"authorization_endpoint"`

@@ -107,7 +107,9 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 		Platform:       string(session.Platform),
 		AccountID:      session.AccountID,
 		SenderID:       session.UserID,
-		ConversationID: session.SessionID,
+		// 必须用收件箱渠道会话键，不能用 sess_<platform>... 的 AI 会话键：
+		// 桥接扩展按收件箱 conversation_id 拉 outbox，用 sess_ 键会永远拉不到。
+		ConversationID: conv.ConversationID,
 		Direction:      "outbound",
 		Content:        content,
 	}
@@ -143,6 +145,8 @@ func replySuccessMessage(status string) string {
 		return "回复已受理"
 	case service.InboxReplyNoRoute:
 		return "回复已记录，但当前平台无出站发送器"
+	case service.InboxReplyDelayed:
+		return "回复已进入延迟队列，将于免打扰结束后发送"
 	case service.InboxReplyFailed:
 		return "回复未送达"
 	default:

@@ -17,7 +17,7 @@
 | A6 | RBAC：撤销 customer_service 的 `badCase`，cs01 重新登录 | `/api/menus` 60 节点（原 62），`badCase` 消失；ego-browser 侧栏只剩「统一收件箱 / 待办中心」 | 撤销即时生效 | **AC-R04b/AC-R20 PASS** |
 | A7 | 恢复 customer_service 原 62 节点 | PUT 200「保存角色菜单权限成功」 | 还原 | PASS |
 | A8 | 创建线索通知路由 | POST 200；再打开 `/leads/notify-routes`，行显示 `audit-route-20261128 / 账号 / 审计TikTok账号 / 李美琪[seed-demo](#2) / in_app` | **AC-R05/R21 PASS** |
-| A9 | GEO 品牌配置 | 页面原显示乱码（`˽�� AI ...`，DB 本身数据损坏）；PUT 正确中文后 GET/页面均正常 | **AC-R06/R22 PASS（数据修复）** |
+| A9 | GEO 品牌配置 | 页面原显示乱码（形如若干无效字节 + “AI ...” 的片段，DB 本身数据损坏）；PUT 正确中文后 GET/页面均正常 | **AC-R06/R22 PASS（数据修复）** |
 | A10 | 触达 Pipeline | 初次页面统计样本 0；服务日志反复 `解析 Steps 失败: json: cannot unmarshal object into .0 of type string`；修复 seed 后重跑，页面显示 6 Pipeline / 21 任务 / 成功 4 / 失败 5，日志无新解析错误 | **AC-R07/R24 PASS（修复后）** |
 
 ## 2. 用户消息主线（P-B/P-D）

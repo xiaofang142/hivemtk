@@ -39,6 +39,9 @@ const (
 	JobSiteAudit       = "site_audit"     // P0：启用站点月度体检 + 分数下降告警
 
 	geoJobRunRetention = 30 * 24 * time.Hour
+	// geoJobTerminalWriteTimeout 是任务收尾（运行记录回写 + 过期清理）的硬上限。
+	// 收尾 ctx 与任务超时脱钩（任务超时后仍要写终态），但 DB 卡死不能拖住 worker。
+	geoJobTerminalWriteTimeout = 5 * time.Second
 )
 
 // jobKey 「任务 × 租户」维度的调度/互斥/记账键。
@@ -491,12 +494,13 @@ func (m *JobManager) execute(def geoJobDef, runID uint, trigger string, ctx cont
 	start := time.Now()
 	// 每租户一份超时预算：任务级 def.Timeout 叠在本租户 ctx 上，先跑的租户不会
 	// 把后面的租户饿死（与 sop_scheduler tick 的 P2-5 修法同一口径）。
-	ctx, cancel := context.WithTimeout(ctx, def.Timeout)
+	// 注意命名：这是**任务体**的 ctx，收尾写入不能复用它（见下方 terminalCtx）。
+	taskCtx, cancel := context.WithTimeout(ctx, def.Timeout)
 	defer cancel()
 
-	// 运行记录回写（Finish）直接用本租户 ctx：geo_job_runs 是租户表，这里
+	// 运行记录回写（Finish）用本租户 ctx：geo_job_runs 是租户表，这里
 	// 包 system scope 会把 Create/Finish 都摊成跨租户、行落列默认值 1（记账串租户）。
-	// def.Fn(ctx) 同样拿到本租户 ctx —— 各 job 入口不再自己补 system scope
+	// def.Fn(taskCtx) 同样拿到本租户 ctx —— 各 job 入口不再自己补 system scope
 	// （见 scheduler.go / keyword_pipeline.go 的判读注释；on 模式下裸 ctx 会被
 	// 隔离 callback fail-closed，那是漏装配的兜底不是常态路径）。
 	status, summary, errMsg := "success", "", ""
@@ -508,7 +512,7 @@ func (m *JobManager) execute(def geoJobDef, runID uint, trigger string, ctx cont
 				logger.Error(fmt.Errorf("%s", errMsg), fmt.Sprintf("[GEO Jobs] 任务 %s panic（trigger=%s）", def.Name, trigger))
 			}
 		}()
-		s, err := def.Fn(ctx)
+		s, err := def.Fn(taskCtx)
 		summary = s
 		if err != nil {
 			status = "failed"
@@ -518,8 +522,15 @@ func (m *JobManager) execute(def geoJobDef, runID uint, trigger string, ctx cont
 	}()
 
 	duration := time.Since(start).Milliseconds()
+	// 终态回写必须脱离任务超时 ctx：任务真的跑到 def.Timeout 时 taskCtx 已取消，
+	// 用 taskCtx 写 Finish 只会得到 context deadline exceeded，行永远停在 running
+	// （重启前 ListJobs 一直显示在跑）。BackgroundWithTenant 保留租户绑定/系统
+	// 豁免、只摘掉取消链，再叠一个 5s 硬上限防止 DB 故障拖住收尾。
+	terminalCtx, terminalCancel := context.WithTimeout(tenant.BackgroundWithTenant(ctx), geoJobTerminalWriteTimeout)
+	defer terminalCancel()
+
 	if runID > 0 {
-		if err := m.runRepo.Finish(ctx, runID, status, runeTruncate(summary, 2000), runeTruncate(errMsg, 2000), duration); err != nil {
+		if err := m.runRepo.Finish(terminalCtx, runID, status, runeTruncate(summary, 2000), runeTruncate(errMsg, 2000), duration); err != nil {
 			logger.Error(err, fmt.Sprintf("[GEO Jobs] 任务 %s 回写运行记录失败", def.Name))
 		}
 	}
@@ -528,7 +539,7 @@ func (m *JobManager) execute(def geoJobDef, runID uint, trigger string, ctx cont
 
 	// 过期运行记录清理是**跨租户**的保留期维护（30 天），与本租户记账无关：
 	// 用 system scope 豁免通道，否则 on 模式下只能清到当前租户这一份。
-	if err := m.runRepo.DeleteBefore(tenant.WithSystemScope(ctx), time.Now().Add(-geoJobRunRetention)); err != nil {
+	if err := m.runRepo.DeleteBefore(tenant.WithSystemScope(terminalCtx), time.Now().Add(-geoJobRunRetention)); err != nil {
 		logger.Warn(fmt.Sprintf("[GEO Jobs] 清理过期运行记录失败: %v", err))
 	}
 }

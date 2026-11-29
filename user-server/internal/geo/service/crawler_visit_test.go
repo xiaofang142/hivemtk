@@ -28,7 +28,7 @@ func (r *fakeCrawlerVisitRepo) BulkCreate(_ context.Context, vs []*model.GeoCraw
 	return nil
 }
 
-func (r *fakeCrawlerVisitRepo) StatsByDomain(context.Context, int) ([]repository.DomainStatRow, error) {
+func (r *fakeCrawlerVisitRepo) StatsByDomain(context.Context, int, map[string]string) ([]repository.DomainStatRow, error) {
 	return nil, nil
 }
 

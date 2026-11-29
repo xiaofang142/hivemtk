@@ -5,11 +5,26 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"hivemtk-user/internal/cache"
+	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/geo/dto"
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
+	baseservice "hivemtk-user/internal/service"
+)
+
+// 验证路径的单次付费调用上限（S046-02）：
+//   - maxVerifyModels：每个对比模型是一次 8000-token 补全，Models 由请求体直传，
+//     此前无上限，可把单次请求放大成 N 倍成本；
+//   - maxNegativeQueries：负面监控的查询清单由 LLM 生成，不设上限时模型输出
+//     直接决定外部探针扇出规模（兜底清单为 5 条）。
+const (
+	maxVerifyModels    = 5
+	maxNegativeQueries = 5
 )
 
 type VerificationService struct {
@@ -19,6 +34,7 @@ type VerificationService struct {
 	taskRepo    repository.GeoContentTaskRepository
 	llm         *LLMAdapter
 	probe       SearchProbe
+	quota       func(ctx context.Context, weight int) error
 }
 
 // NewVerificationService 创建 AI 搜索验证服务
@@ -41,6 +57,50 @@ func NewVerificationService(
 		llm:         adapter,
 		probe:       probe,
 	}
+}
+
+// SetQuotaGuard 覆盖验证路径的付费调用守卫（默认复用 ProbeDailyQuotaGuard）。
+// 装配层/测试可注入替身；未注入时走探针每日配额。
+func (s *VerificationService) SetQuotaGuard(g func(ctx context.Context, weight int) error) {
+	s.quota = g
+}
+
+// checkVerifyBudget 验证路径的付费预算（S046-02）：
+//  1. 复用探针每日配额（与 /geo/probe/* 同一计数器，weight=本次预计付费调用数：
+//     探针 + 8000-token LLM 补全）；
+//  2. 每租户每小时验证请求上限（参数中心 geo.verification_hourly_limit，默认 20），
+//     防同一租户在日配额内短时间刷爆成本。
+//
+// Redis 不可用时与探针配额同策略 fail-open 并告警：护栏不放大故障面。
+func (s *VerificationService) checkVerifyBudget(ctx context.Context, weight int) error {
+	guard := s.quota
+	if guard == nil {
+		guard = ProbeDailyQuotaGuard
+	}
+	if err := guard(ctx, weight); err != nil {
+		return err
+	}
+	limit := baseservice.GlobalConfigParam().GetInt(ctx, "geo", "verification_hourly_limit", 20)
+	if limit <= 0 {
+		return nil
+	}
+	c := cache.GetGlobalCache()
+	if c == nil {
+		logger.Ctx(ctx).Warn().Msg("[geo-verify] 全局缓存未装配，验证限流 fail-open 放行")
+		return nil
+	}
+	tenantID, _ := tenant.FromContext(ctx)
+	key := fmt.Sprintf("geo:verification:hourly:t%d:%s", tenantID, time.Now().Format("2006010215"))
+	n, ierr := c.Incr(ctx, key, time.Hour)
+	if ierr != nil {
+		logger.Ctx(ctx).Warn().Err(ierr).Msg("[geo-verify] 验证限流计数失败（本次放行，后续按 0 重计）")
+		return nil
+	}
+	if int(n) > limit {
+		return bizerr.New(bizerr.CodeGeoProbeQuotaExceeded,
+			fmt.Sprintf("本小时 AI 搜索验证次数已达上限（%d 次），请稍后再试或联系管理员调整 geo.verification_hourly_limit", limit))
+	}
+	return nil
 }
 
 type verifyLLMResponse struct {
@@ -91,6 +151,13 @@ func normalizeBrandContext(s string) string {
 }
 
 func (s *VerificationService) VerifyArticle(ctx context.Context, req dto.VerifyRequest) (*model.GeoVerifyResult, error) {
+	if len(req.Models) > maxVerifyModels {
+		return nil, fmt.Errorf("单次验证最多支持 %d 个对比模型，当前请求 %d 个", maxVerifyModels, len(req.Models))
+	}
+	// weight：1 次外部探针 + 1 次主模型补全 + 每个对比模型 1 次（最坏情况全付费）。
+	if berr := s.checkVerifyBudget(ctx, 1+1+len(req.Models)); berr != nil {
+		return nil, berr
+	}
 
 	probeResult, probeErr := s.probe.Probe(ctx, req.Query)
 	probeResponse := ""
@@ -233,6 +300,10 @@ type negativeMonitorResult struct {
 }
 
 func (s *VerificationService) MonitorNegative(ctx context.Context, brandName string) (map[string]any, error) {
+	// weight：最多 maxNegativeQueries 次外部探针 + 生成查询 1 次 + 汇总分析 1 次。
+	if berr := s.checkVerifyBudget(ctx, maxNegativeQueries+2); berr != nil {
+		return nil, berr
+	}
 
 	negativeQueries, err := s.generateNegativeQueries(ctx, brandName)
 	if err != nil || len(negativeQueries) == 0 {
@@ -344,6 +415,10 @@ func (s *VerificationService) generateNegativeQueries(ctx context.Context, brand
 			seen[q] = true
 			clean = append(clean, q)
 		}
+	}
+	// 模型输出决定探针扇出规模：超出上限直接截断，其余忽略。
+	if len(clean) > maxNegativeQueries {
+		clean = clean[:maxNegativeQueries]
 	}
 	return clean, nil
 }

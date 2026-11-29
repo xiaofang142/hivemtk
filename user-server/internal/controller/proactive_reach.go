@@ -2,7 +2,9 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
@@ -11,20 +13,40 @@ import (
 )
 
 // reachFail 区分「外发门/冷却/配额/合规拒绝」与未知故障：
-// 前者是调用方需要读到原因的业务拒绝（保留原 error 文本，沿用既有 500 契约），
+// 前者是调用方需要读到原因的业务拒绝，必须用 4xx（403/429）+ 业务码表达；
 // 后者按 ErrorFromDB 统一掩码并落服务端日志。
+//
+// 为什么不能沿用 500：冷却/配额/未授权/合规拒绝都是预期业务结果，调用方应
+// 停止重试或补授权，而 500 会让前端/自动化重试一条不可重试的外发（短信/邮件
+// 按条计费），同时把业务拒绝污染进错误率告警，真正的服务故障反而被淹没。
 func reachFail(ctx *gin.Context, err error, fallbackMsg string) {
 	switch {
 	case errors.Is(err, service.ErrReachApprovalDenied),
-		errors.Is(err, service.ErrReachCooldown),
-		errors.Is(err, service.ErrReachRateLimited),
 		errors.Is(err, service.ErrSendPermissionDenied),
-		errors.Is(err, service.ErrSendQuotaDenied),
-		errors.Is(err, service.ErrSendComplianceDenied):
-		response.Error(ctx, http.StatusInternalServerError, err.Error())
+		errors.Is(err, service.ErrSendComplianceDenied),
+		errors.Is(err, service.ErrReachComplianceDenied),
+		errors.Is(err, service.ErrDoNotContact):
+		response.Error(ctx, http.StatusForbidden, err.Error())
+	case errors.Is(err, service.ErrReachCooldown),
+		errors.Is(err, service.ErrReachRateLimited),
+		errors.Is(err, service.ErrSendQuotaDenied):
+		response.Error(ctx, http.StatusTooManyRequests, err.Error())
+	case errors.Is(err, service.ErrNoChannelIdentity),
+		errors.Is(err, service.ErrNoActiveAccount):
+		response.Error(ctx, http.StatusBadRequest, err.Error())
 	default:
 		response.ErrorFromDB(ctx, err, fallbackMsg)
 	}
+}
+
+// quickSendChannels QuickSend 允许显式指定的渠道集合，与
+// service.ProactiveReachService.pickChannel 的分派分支同集。
+var quickSendChannels = map[string]bool{
+	"sms": true, "email": true, "telegram": true, "whatsapp": true,
+	"wecom": true, "wechat": true, "feishu": true, "dingtalk": true,
+	"douyin": true, "tiktok": true, "kuaishou": true, "xiaohongshu": true,
+	"xianyu": true, "jd": true, "bilibili": true, "weibo": true,
+	"personal_wx": true, "pdd": true,
 }
 
 // ProactiveReachController 主动触达控制器（按 OneID 智能选渠道）
@@ -78,12 +100,35 @@ func (c *ProactiveReachController) QuickSend(ctx *gin.Context) {
 		return
 	}
 
+	// 契约是「指定渠道 + 接收方」：channel 必须真的决定选路，否则请求
+	// channel=email 却走短信（或反之）会变成"发送成功但发错渠道"。
+	channel := strings.ToLower(strings.TrimSpace(req.Channel))
+	if !quickSendChannels[channel] {
+		response.Error(ctx, http.StatusBadRequest, fmt.Sprintf("不支持的渠道: %s", req.Channel))
+		return
+	}
+	// 直发手机号/邮箱的两个分支在 service 内固定走 sms/email，无法被
+	// PreferredChannels 覆盖；显式指出冲突比静默换渠道好。
+	if req.Phone != "" && channel != "sms" {
+		response.Error(ctx, http.StatusBadRequest, fmt.Sprintf("渠道 %s 不能发送到手机号；phone 仅支持 channel=sms", channel))
+		return
+	}
+	if req.Email != "" && channel != "email" {
+		response.Error(ctx, http.StatusBadRequest, fmt.Sprintf("渠道 %s 不能发送到邮箱；email 仅支持 channel=email", channel))
+		return
+	}
+	if req.Phone == "" && req.Email == "" && strings.TrimSpace(req.UserID) == "" && strings.TrimSpace(req.AccountID) == "" {
+		response.Error(ctx, http.StatusBadRequest, "接收方不能为空：请提供 phone/email/user_id")
+		return
+	}
+
 	v2req := &service.ProactiveReachRequest{
-		Phone:     req.Phone,
-		Email:     req.Email,
-		Content:   req.Content,
-		Subject:   req.Subject,
-		AccountID: req.AccountID,
+		Phone:             req.Phone,
+		Email:             req.Email,
+		Content:           req.Content,
+		Subject:           req.Subject,
+		AccountID:         req.AccountID,
+		PreferredChannels: []string{channel},
 	}
 
 	if req.UserID != "" {

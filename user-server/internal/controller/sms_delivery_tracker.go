@@ -155,7 +155,7 @@ type WebhookRequest struct {
 
 // Webhook godoc
 // @Summary      统一运营商回执 webhook
-// @Description  接收阿里云/腾讯云/华为云短信回执；自动检测携号转网 + 记录黑名单
+// @Description  接收阿里云/腾讯云/华为云短信回执；要求 X-Webhook-Signature HMAC 签名；自动检测携号转网 + 记录黑名单
 // @Tags         SMS Delivery
 // @Accept       json
 // @Produce      json
@@ -163,6 +163,12 @@ type WebhookRequest struct {
 // @Success      200   {object}  map[string]any
 // @Router       /api/sms/delivery/webhook [post]
 func (c *SmsDeliveryTrackerController) Webhook(ctx *gin.Context) {
+	// F-S032-01：回执会改写送达状态、写黑名单事件并触发携号转网外呼，必须
+	// 先验证运营商签名再落库。未配置密钥时生产环境 fail-closed（503），只有
+	// 显式开发环境放行，便于本地联调。
+	if !guardSMSWebhookSignature(ctx, smsDeliveryWebhookSecretEnv, true) {
+		return
+	}
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "短信到达率服务未初始化")
 		return

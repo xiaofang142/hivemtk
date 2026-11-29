@@ -580,7 +580,7 @@ func TestIsSensitiveField(t *testing.T) {
 		}
 	}
 
-	nonSensitiveFields := []string{"name", "email"}
+	nonSensitiveFields := []string{"name", "keyword"}
 	for _, field := range nonSensitiveFields {
 		if isSensitiveField(field) {
 			t.Errorf("Expected '%s' to not be sensitive", field)

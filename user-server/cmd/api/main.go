@@ -24,6 +24,7 @@ import (
 	"hivemtk-user/internal/event"
 	georepo "hivemtk-user/internal/geo/repository"
 	geoservice "hivemtk-user/internal/geo/service"
+	"hivemtk-user/internal/health"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/migration"
 	"hivemtk-user/internal/migration/migrations"
@@ -365,6 +366,10 @@ func main() {
 		}
 	}
 	markPhase("secrets")
+	// secrets.LoadFiles 注入的是环境变量；AppConfig 可能已在 logger 初始化时
+	// 缓存，不重置就永远读不到 /run/secrets 里的 VISITOR_TOKEN_SECRET 等占位符。
+	config.ReloadAppConfig()
+	appCfg = config.GetAppConfig()
 	llm.InitGlobalDispatcherWithDB(llm.NewDispatcherFromConfig(appCfg), db.GetDB())
 
 	// ── 功能模块化 · 平台垫资模型装配 ──────────────────────────────
@@ -512,12 +517,29 @@ func main() {
 	// 走 tenant.WithSystemScope 这条平台级豁免通道（与 migration/备份/健康检查同类），
 	// 不放宽任何带请求 ctx 的 HTTP 路径（controller/migration.go 传的是 request ctx）。
 	migrationCtx := tenant.WithSystemScope(context.Background())
-	if task, err := migrationSvc.ExecuteUpgrade(migrationCtx, "v1.0.0", "v1.0.0"); err != nil {
+	// toVersion 传空 = 执行到最新。旧值 "v1.0.0" 在 F-S025-11 修复（目标版本被真正遵守）后
+	// 会把启动链截断在 v1.0.0，之后的版本永不执行。
+	if task, err := migrationSvc.ExecuteUpgrade(migrationCtx, "", ""); err != nil {
 		logger.Errorf("[migration] ExecuteUpgrade 启动失败：%v", err)
+		// F-S025-06：迁移未成功不得以健康姿态接流量，/health 与 /readyz 转为 503。
+		health.ReportMigrationProblem(err)
 	} else if task != nil {
 		logger.Infof("[migration] 启动同步等待迁移完成（task_id=%d）", task.ID)
 		if err := migrationSvc.WaitForTask(migrationCtx, task.ID, 60*time.Second); err != nil {
 			logger.Errorf("[migration] 同步等待迁移超时或失败：%v", err)
+			health.ReportMigrationProblem(err)
+			// 后台补等：60s 超时可能只是链还在跑（大表 DDL/回填）。链真正结束后
+			// 解除降级；若链最终失败则保持 503，等运维修复后重启重跑。
+			// 用 SafeGo 而非裸 goroutine：panic 不得带走进程，且 bare-go 门禁要求收口。
+			taskID := task.ID
+			utils.SafeGo(migrationCtx, "migration.background_wait", func(ctx context.Context) {
+				if err := migrationSvc.WaitForTask(ctx, taskID, 30*time.Minute); err != nil {
+					logger.Errorf("[migration] 后台等待迁移仍未完成，/health 保持 degraded：%v", err)
+					return
+				}
+				health.ClearMigrationProblem()
+				logger.Info("[migration] 后台等待迁移完成，已解除 /health 降级")
+			})
 		} else {
 			logger.Info("[migration] 同步迁移完成，audit 表已就绪")
 		}
@@ -805,6 +827,15 @@ func main() {
 
 	router.Setup(r, db.GetDB())
 	markPhase("router_setup")
+	// F-S040-02：触达持久 quiet 延迟队列派发器由 router.Setup 里的工具装配启动
+	// （ReachToolProvider / RegisterAgentReachTools）。它挂在 context.Background()
+	// 上，不登记就在这里停 ⇒ 库关掉后每秒刷一行 "sql: database is closed"，
+	// 停机窗口里还会继续用老管线出网。登记在持久层 Close 之后 ⇒ LIFO 下先于关库执行。
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		app.StopReachQuietDispatchers(stopCtx)
+	}()
 	// 处理器、租户枚举和外发闸先装配；唯一后台实例先停，再关闭持久层。
 	leadWorker, leadErr := app.InitBridgeLeadRuntime(db.GetDB(), app.GetBridgeIngressSvc())
 	if leadErr != nil {

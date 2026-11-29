@@ -241,6 +241,30 @@ func (r *ReachPipelineRepository) ListJobs(ctx context.Context, channel, state s
 	return list, total, err
 }
 
+// ListJobsByExperiment 按 payload.experiment_id 过滤任务。
+//
+// reach_jobs 没有独立的 experiment 列：实验归属写在 payload（历史迁移是 JSONB，
+// AutoMigrate 生成的是 TEXT）里，查询统一 `::jsonb` 后再取键，两种列类型都成立。
+// experimentID 为空必须报错——空过滤条件退化成全量列表就是跨实验泄漏。
+// 租户谓词仍由 GORM 隔离 callback 注入（与 ListJobs 同一条路径）。
+func (r *ReachPipelineRepository) ListJobsByExperiment(ctx context.Context, experimentID string, page, pageSize int) ([]model.ReachJob, int64, error) {
+	if r == nil || r.db == nil {
+		return nil, 0, errors.New("reach pipeline repository not initialized")
+	}
+	if experimentID == "" {
+		return nil, 0, errors.New("experiment_id is required")
+	}
+	q := r.db.WithContext(ctx).Model(&model.ReachJob{}).
+		Where("(payload::jsonb)->>'experiment_id' = ?", experimentID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []model.ReachJob
+	err := q.Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
+	return list, total, err
+}
+
 // UpdateJobStateWithCond 在指定 state 范围内更新任务字段，返回受影响行数
 // （用于 CancelJob 与 RetryJob）。
 func (r *ReachPipelineRepository) UpdateJobStateWithCond(ctx context.Context, id uint, fromStates []string, updates map[string]any) (int64, error) {

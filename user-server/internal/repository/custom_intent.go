@@ -30,37 +30,54 @@ func NewCustomIntentRepositoryWithDB(db *gorm.DB) CustomIntentRepository {
 	return &customIntentRepo{db: db}
 }
 
-func (r *customIntentRepo) tenantScope(ctx context.Context) uint {
-	if id, ok := tenant.FromContext(ctx); ok && id > 0 {
-		return id
+// tenantID 返回本仓应操作的租户。
+//
+// on 模式（SaaS）无绑定必须 fail-closed：旧实现无条件回落 tenant.DefaultTenantID，
+// 让一次漏配的 ctx 静默读写 1 号租户的意图词库（读作用域泄漏 + 误改他人配置）。
+// off 模式（单租户）由 tenant.WriteTenantID 显式给出默认租户，不算越权。
+func (r *customIntentRepo) tenantID(ctx context.Context) (uint, error) {
+	id := tenant.WriteTenantID(ctx)
+	if id == 0 {
+		return 0, errCustomIntentTenantRequired
 	}
-	return tenant.DefaultTenantID
+	return id, nil
 }
 
-func (r *customIntentRepo) dbw(ctx context.Context) *gorm.DB {
+func (r *customIntentRepo) dbw(ctx context.Context) (*gorm.DB, error) {
 	if r.db == nil {
-		return nil
+		return nil, errCustomIntentDBNotReady
+	}
+	tid, err := r.tenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return r.db.WithContext(ctx).Model(&model.CustomIntent{}).
-		Where("tenant_id = ?", r.tenantScope(ctx))
+		Where("tenant_id = ?", tid), nil
 }
 
-var errCustomIntentDBNotReady = errors.New("custom_intent repository: db not ready")
+var (
+	errCustomIntentDBNotReady     = errors.New("custom_intent repository: db not ready")
+	errCustomIntentTenantRequired = errors.New("custom_intent repository: tenant context required")
+)
 
 func (r *customIntentRepo) Create(ctx context.Context, rec *model.CustomIntent) error {
 	if r.db == nil {
 		return errCustomIntentDBNotReady
 	}
+	tid, err := r.tenantID(ctx)
+	if err != nil {
+		return err
+	}
 	if rec.TenantID == 0 {
-		rec.TenantID = r.tenantScope(ctx)
+		rec.TenantID = tid
 	}
 	return r.db.WithContext(ctx).Create(rec).Error
 }
 
 func (r *customIntentRepo) Update(ctx context.Context, rec *model.CustomIntent) error {
-	db := r.dbw(ctx)
-	if db == nil {
-		return errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return err
 	}
 	res := db.Where("id = ?", rec.ID).Updates(map[string]any{
 		"name":          rec.Name,
@@ -79,9 +96,9 @@ func (r *customIntentRepo) Update(ctx context.Context, rec *model.CustomIntent) 
 }
 
 func (r *customIntentRepo) Delete(ctx context.Context, id uint) error {
-	db := r.dbw(ctx)
-	if db == nil {
-		return errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return err
 	}
 	res := db.Where("id = ?", id).Delete(&model.CustomIntent{})
 	if res.Error != nil {
@@ -94,9 +111,9 @@ func (r *customIntentRepo) Delete(ctx context.Context, id uint) error {
 }
 
 func (r *customIntentRepo) GetByID(ctx context.Context, id uint) (*model.CustomIntent, error) {
-	db := r.dbw(ctx)
-	if db == nil {
-		return nil, errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var rec model.CustomIntent
 	if err := db.Where("id = ?", id).First(&rec).Error; err != nil {
@@ -106,12 +123,12 @@ func (r *customIntentRepo) GetByID(ctx context.Context, id uint) (*model.CustomI
 }
 
 func (r *customIntentRepo) GetByType(ctx context.Context, intentType string) (*model.CustomIntent, error) {
-	db := r.dbw(ctx)
-	if db == nil {
-		return nil, errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var rec model.CustomIntent
-	err := db.Where("type = ?", intentType).First(&rec).Error
+	err = db.Where("type = ?", intentType).First(&rec).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -122,9 +139,9 @@ func (r *customIntentRepo) GetByType(ctx context.Context, intentType string) (*m
 }
 
 func (r *customIntentRepo) ListEnabled(ctx context.Context) ([]model.CustomIntent, error) {
-	db := r.dbw(ctx)
-	if db == nil {
-		return nil, errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var rows []model.CustomIntent
 	if err := db.Where("enabled = ?", true).Order("id ASC").Find(&rows).Error; err != nil {
@@ -134,9 +151,9 @@ func (r *customIntentRepo) ListEnabled(ctx context.Context) ([]model.CustomInten
 }
 
 func (r *customIntentRepo) List(ctx context.Context, page, pageSize int) ([]model.CustomIntent, int64, error) {
-	db := r.dbw(ctx)
-	if db == nil {
-		return nil, 0, errCustomIntentDBNotReady
+	db, err := r.dbw(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {

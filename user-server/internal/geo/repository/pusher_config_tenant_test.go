@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/secrets"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -25,6 +27,13 @@ const (
 
 func gpcSetupDB(t *testing.T) *gorm.DB {
 	t.Helper()
+	// config_json 现在 fail-closed 加密（FX-15 同口径）：没有 MASTER_KEY 不能落库。
+	t.Setenv("MASTER_KEY", strings.Repeat("k", 32))
+	secrets.ResetForTest()
+	t.Cleanup(secrets.ResetForTest)
+	if err := secrets.InitFromEnv(); err != nil {
+		t.Fatalf("初始化测试 MASTER_KEY 失败: %v", err)
+	}
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() {
 		tenant.ResetRegistryForTest()

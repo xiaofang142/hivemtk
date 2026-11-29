@@ -37,7 +37,10 @@ type MigrationRecord struct {
 	Status     string    `gorm:"type:varchar(20);default:'pending'" json:"status"`
 	ExecutedAt time.Time `json:"executed_at"`
 	ExecutedBy string    `gorm:"type:varchar(50)" json:"executed_by"`
-	CreatedAt  time.Time `gorm:"autoCreateTime" json:"created_at"`
+	// ErrorMessage 失败尝试的原因（status=failed 时非空；成功后清空）。
+	// 失败尝试不进入 completed 集合 ⇒ 下次启动会重试该版本，而不是永久卡死。
+	ErrorMessage string    `gorm:"type:text" json:"error_message"`
+	CreatedAt    time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
 
 // TableName 指定表名

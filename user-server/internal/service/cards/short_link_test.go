@@ -1612,8 +1612,8 @@ func TestShortLinkService_Create_WithAllFields(t *testing.T) {
 	if resp.DomainID != uint(domain.ID) {
 		t.Errorf("Expected DomainID %d, got %d", domain.ID, resp.DomainID)
 	}
-	if resp.Password != "password123" {
-		t.Errorf("Expected Password 'password123', got %s", resp.Password)
+	if !resp.HasPassword {
+		t.Error("Expected HasPassword true（出参只回 has_password，不回明文/摘要）")
 	}
 	if resp.ExpireTime == nil {
 		t.Error("Expected ExpireTime to be set")

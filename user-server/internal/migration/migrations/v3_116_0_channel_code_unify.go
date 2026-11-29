@@ -25,7 +25,9 @@ func NewChannelCodeUnifyMigration(db *gorm.DB) *ChannelCodeUnifyMigration {
 
 func (*ChannelCodeUnifyMigration) Version() string { return "v3.116.0" }
 
-func (*ChannelCodeUnifyMigration) Name() string { return "渠道主数据补齐与历史渠道码归一" }
+func (*ChannelCodeUnifyMigration) Name() string {
+	return "渠道主数据补齐与历史渠道码归一"
+}
 
 func (*ChannelCodeUnifyMigration) Description() string {
 	return "幂等补齐 27 个规范渠道全局行；把已知旧码按单一映射归一到规范码（缺表/缺列跳过）"
@@ -90,6 +92,10 @@ func (m *ChannelCodeUnifyMigration) Up(ctx context.Context) error {
 	if !db.Migrator().HasTable("channels") {
 		return nil
 	}
+	enumTypes, err := prepareEnumColumns(db)
+	if err != nil {
+		return err
+	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		for _, ch := range canonicalChannels {
 			if err := tx.Exec(`
@@ -104,7 +110,18 @@ func (m *ChannelCodeUnifyMigration) Up(ctx context.Context) error {
 				continue
 			}
 			stmt := fmt.Sprintf("UPDATE %q SET %q = ? WHERE %q = ?", pair.Table, pair.Column, pair.Column)
+			if enumType := enumTypes[pair.Table+"."+pair.Column]; enumType != "" {
+				// 枚举列不能直接比较：旧码不是枚举 label，PG 会先把 ? 字面量
+				// CAST 成枚举并报 22P02（invalid input value for enum），与是否
+				// 命中行无关。改按 ::text 比较、写入时显式 CAST，值域由
+				// prepareEnumColumns 前置补齐的 label 保证。
+				stmt = fmt.Sprintf("UPDATE %q SET %q = CAST(? AS %q) WHERE %q::text = ?",
+					pair.Table, pair.Column, enumType, pair.Column)
+			}
 			for _, alias := range legacyChannelCodes {
+				if alias.Old == alias.New {
+					continue // 恒等映射不产生写入，跳过省一次全表扫描
+				}
 				if err := tx.Exec(stmt, alias.New, alias.Old).Error; err != nil {
 					return fmt.Errorf("normalize %s.%s (%s): %w", pair.Table, pair.Column, alias.Old, err)
 				}
@@ -112,6 +129,94 @@ func (m *ChannelCodeUnifyMigration) Up(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// prepareEnumColumns 找出 legacyChannelColumns 中的 PostgreSQL ENUM 列，
+// 返回 "table.column" → 枚举类型名，并在事务外（autocommit）幂等补齐
+// 归一化要写回的规范码 label。
+//
+// 为什么必须在事务外：ALTER TYPE ... ADD VALUE 在 PG 12 前不允许出现在事务块内；
+// 即便 PG 12+ 允许，同一事务里也不能使用刚加的枚举值（unsafe use of new value）。
+// label 只增不删，重复执行是空操作，失败重试可收敛。
+func prepareEnumColumns(db *gorm.DB) (map[string]string, error) {
+	enumTypes := make(map[string]string, 1)
+	prepared := make(map[string]bool, 1)
+	for _, pair := range legacyChannelColumns {
+		if !db.Migrator().HasTable(pair.Table) || !db.Migrator().HasColumn(pair.Table, pair.Column) {
+			continue
+		}
+		enumType, err := legacyColumnEnumType(db, pair.Table, pair.Column)
+		if err != nil {
+			return nil, err
+		}
+		if enumType == "" {
+			continue
+		}
+		enumTypes[pair.Table+"."+pair.Column] = enumType
+		if prepared[enumType] {
+			continue
+		}
+		if err := ensureEnumLabels(db, enumType, canonicalChannelCodesWritten()); err != nil {
+			return nil, err
+		}
+		prepared[enumType] = true
+	}
+	return enumTypes, nil
+}
+
+// legacyColumnEnumType 返回 table.column 实际使用的 ENUM 类型名；非枚举列返回 ""。
+func legacyColumnEnumType(db *gorm.DB, table, column string) (string, error) {
+	var enumType string
+	err := db.Raw(`
+		SELECT c.udt_name
+		FROM information_schema.columns c
+		JOIN pg_type t ON t.typname = c.udt_name
+		JOIN pg_namespace n ON n.oid = t.typnamespace AND n.nspname = c.udt_schema
+		WHERE c.table_schema = 'public' AND c.table_name = ? AND c.column_name = ?
+		  AND t.typtype = 'e'`, table, column).Scan(&enumType).Error
+	if err != nil {
+		return "", fmt.Errorf("check enum type of %s.%s: %w", table, column, err)
+	}
+	return enumType, nil
+}
+
+// canonicalChannelCodesWritten 返回归一化会写回的全部规范码（去重，顺序稳定）。
+func canonicalChannelCodesWritten() []string {
+	seen := make(map[string]struct{}, len(legacyChannelCodes))
+	codes := make([]string, 0, len(legacyChannelCodes))
+	for _, alias := range legacyChannelCodes {
+		if alias.Old == alias.New {
+			continue
+		}
+		if _, ok := seen[alias.New]; ok {
+			continue
+		}
+		seen[alias.New] = struct{}{}
+		codes = append(codes, alias.New)
+	}
+	return codes
+}
+
+// ensureEnumLabels 幂等补齐枚举 label：先查 pg_enum，缺了才 ADD VALUE。
+func ensureEnumLabels(db *gorm.DB, enumType string, labels []string) error {
+	for _, label := range labels {
+		var present bool
+		if err := db.Raw(
+			`SELECT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+			 WHERE t.typname = ? AND e.enumlabel = ?)`, enumType, label,
+		).Scan(&present).Error; err != nil {
+			return fmt.Errorf("check enum %s label %s: %w", enumType, label, err)
+		}
+		if present {
+			continue
+		}
+		if err := db.Exec(
+			fmt.Sprintf("ALTER TYPE %q ADD VALUE '%s'", enumType, label),
+		).Error; err != nil {
+			return fmt.Errorf("add enum %s label %s: %w", enumType, label, err)
+		}
+	}
+	return nil
 }
 
 // Down 不做反向归一：历史码无法区分原始来源，回滚会把已统一数据改回旧码，

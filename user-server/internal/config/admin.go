@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 // AdminConfig 管理员配置（仅承载非敏感的 UI 行为配置，不再含密码字段）
@@ -95,25 +97,31 @@ func GetAdminConfig() *AdminConfig {
 		config.DefaultAdmin.RealName = realName
 	}
 
-	if autoLogin := os.Getenv("AUTO_LOGIN_ENABLED"); autoLogin != "" {
-		if enabled, err := strconv.ParseBool(autoLogin); err == nil {
-			config.AutoLogin.Enabled = enabled
-		}
-	}
-	if useDefault := os.Getenv("USE_DEFAULT_ADMIN"); useDefault != "" {
-		if use, err := strconv.ParseBool(useDefault); err == nil {
-			config.AutoLogin.UseDefaultAdmin = use
-		}
-	}
+	applyBoolEnv("AUTO_LOGIN_ENABLED", &config.AutoLogin.Enabled)
+	applyBoolEnv("USE_DEFAULT_ADMIN", &config.AutoLogin.UseDefaultAdmin)
+	applyBoolEnv("SHOW_DEFAULT_CREDENTIALS", &config.Login.ShowDefaultCredentials)
 
-	if showHint := os.Getenv("SHOW_DEFAULT_CREDENTIALS"); showHint != "" {
-		if show, err := strconv.ParseBool(showHint); err == nil {
-			config.Login.ShowDefaultCredentials = show
-		}
-	}
 	if hint := os.Getenv("DEFAULT_CREDENTIALS_HINT"); hint != "" {
 		config.Login.DefaultCredentialsHint = hint
 	}
 
 	return &config
+}
+
+// applyBoolEnv 把布尔型环境变量写入 dst；空值不覆盖，非法值保持原值并告警。
+//
+// 此前非法值（如 AUTO_LOGIN_ENABLED=yes）被静默忽略：运维以为开关生效，
+// 实际是默认值——一个安全相关开关“看起来关了/开了”而没有任何线索。
+func applyBoolEnv(key string, dst *bool) {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		logger.Warnf("[config] %s=%q 不是合法布尔值，已忽略并保持当前值 %v（合法值如 true/false/1/0）",
+			key, raw, *dst)
+		return
+	}
+	*dst = v
 }

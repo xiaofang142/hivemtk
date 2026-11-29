@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"hivemtk-user/internal/geo/dto"
@@ -15,6 +16,39 @@ import (
 	"hivemtk-user/internal/geo/repository"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
+
+// 单次工作流执行的资源上限（S046-03）：jump 回跳与 LLM 步骤都会放大外部付费
+// 调用，必须由引擎兜底，不能依赖工作流作者写对跳转。
+const (
+	// maxWorkflowIterations 单次执行最多迭代步数（含 jump 回跳轮次）。
+	maxWorkflowIterations = 100
+	// maxWorkflowLLMCalls 单次执行最多 LLM 调用次数（所有内置执行器合并计数）。
+	maxWorkflowLLMCalls = 20
+)
+
+// workflowLLMBudget 单次执行的 LLM 调用预算，经 ctx 传给内置执行器。
+type workflowLLMBudget struct {
+	mu    sync.Mutex
+	spent int
+}
+
+type workflowLLMBudgetKey struct{}
+
+// takeWorkflowLLMCredit 从本次执行预算中扣减 n 次 LLM 调用。
+// ctx 无预算（直接调用执行器的测试/离线路径）时不限制。
+func takeWorkflowLLMCredit(ctx context.Context, n int) bool {
+	b, _ := ctx.Value(workflowLLMBudgetKey{}).(*workflowLLMBudget)
+	if b == nil {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.spent+n > maxWorkflowLLMCalls {
+		return false
+	}
+	b.spent += n
+	return true
+}
 
 // StepExecutor 工作流步骤执行器类型
 type StepExecutor func(ctx context.Context, step map[string]interface{}) (string, error)
@@ -274,6 +308,10 @@ func (s *WorkflowService) Run(ctx context.Context, id string) (*dto.RunWorkflowR
 		return nil, err
 	}
 
+	// 单次执行的 LLM 预算：内置执行器经 ctx 读取；耗尽即失败，
+	// 防止 jump 循环把 3000-token 步骤放大成上千次付费调用。
+	ctx = context.WithValue(ctx, workflowLLMBudgetKey{}, &workflowLLMBudget{})
+
 	defer func() {
 		if exec.Status == "running" {
 			completedAt := time.Now()
@@ -359,12 +397,17 @@ func (s *WorkflowService) Run(ctx context.Context, id string) (*dto.RunWorkflowR
 	var anyErr error
 	idx := 0
 
-	const maxIterations = 1000
 	iterations := 0
 	for idx < len(steps) {
+		// 请求方断开（客户端超时/取消）后不再进入下一步：jump 循环必须可被取消。
+		// 终态落库仍走 WithoutCancel（见 defer），执行记录不会停在 running。
+		if cerr := ctx.Err(); cerr != nil {
+			anyErr = fmt.Errorf("工作流执行已取消: %w", cerr)
+			break
+		}
 		iterations++
-		if iterations > maxIterations {
-			anyErr = fmt.Errorf("工作流执行超过最大迭代次数 %d（检查 jump_to 是否构成死循环）", maxIterations)
+		if iterations > maxWorkflowIterations {
+			anyErr = fmt.Errorf("工作流执行超过最大迭代次数 %d（检查 jump_to 是否构成死循环）", maxWorkflowIterations)
 			break
 		}
 		step := steps[idx]
@@ -420,7 +463,9 @@ func (s *WorkflowService) Run(ctx context.Context, id string) (*dto.RunWorkflowR
 		}
 		stepWithResults["_step_results"] = prevResults
 
-		result, err := executor(context.WithoutCancel(ctx), stepWithResults)
+		// 取消信号透传给执行器：请求方断开后当前 LLM/探针调用也随之终止；
+		// 进度与终态落库另有 WithoutCancel（见 emitProgress / defer），不受影响。
+		result, err := executor(ctx, stepWithResults)
 		now := time.Now()
 		sr.CompletedAt = &now
 		if err != nil {
@@ -484,6 +529,15 @@ func workflowBrandMentioned(answer, brand string) bool {
 	return strings.Contains(lower, "提及")
 }
 
+// generate 内置执行器的 LLM 入口：先扣本次执行预算，再调用真实适配器。
+// 预算耗尽返回显式错误，工作流以 failed 终止而不是继续烧钱。
+func (s *WorkflowService) generate(ctx context.Context, systemPrompt, prompt string, temperature float64, maxTokens int) (*LLMResult, error) {
+	if !takeWorkflowLLMCredit(ctx, 1) {
+		return nil, fmt.Errorf("工作流单次执行的 LLM 调用次数超过上限 %d（检查 jump_to 是否构成循环）", maxWorkflowLLMCalls)
+	}
+	return s.llm.Generate(ctx, systemPrompt, prompt, temperature, maxTokens)
+}
+
 func (s *WorkflowService) registerBuiltinExecutors() {
 	gen := s.llm
 
@@ -505,7 +559,7 @@ func (s *WorkflowService) registerBuiltinExecutors() {
 		if gen == nil {
 			return "", fmt.Errorf("content_generate 需要 LLM：当前未配置 LLM 提供商")
 		}
-		resp, err := gen.Generate(ctx, "", prompt, 0.7, 3000)
+		resp, err := s.generate(ctx, "", prompt, 0.7, 3000)
 		if err != nil {
 			return "", fmt.Errorf("content_generate LLM 调用失败: %w", err)
 		}
@@ -524,7 +578,7 @@ func (s *WorkflowService) registerBuiltinExecutors() {
 		}
 		{
 			prompt := fmt.Sprintf("请对以下内容进行评分（满分100分），评分维度包括：结构完整性(25分)、品牌提及自然度(25分)、权威性信号(25分)、引用与数据支撑(25分)。\n品牌：%s\n内容：\n---\n%s\n---\n请仅返回一个数字分数。", brand, content)
-			resp, err := gen.Generate(ctx, "", prompt, 0.3, 500)
+			resp, err := s.generate(ctx, "", prompt, 0.3, 500)
 			if err != nil {
 				return "", fmt.Errorf("content_score LLM 调用失败: %w", err)
 			}
@@ -554,7 +608,7 @@ func (s *WorkflowService) registerBuiltinExecutors() {
 			return "", fmt.Errorf("eeat_enhance 需要 LLM：当前未配置 LLM 提供商")
 		}
 		prompt := fmt.Sprintf("请对以下内容进行E-E-A-T（经验、专业、权威、可信）增强。\n品牌：%s\n原始内容：\n---\n%s\n---\n请在不改变核心观点的前提下：\n1. 添加作者资质和专业背景说明\n2. 增加具体案例和实践经验描述\n3. 引用权威来源和行业数据\n4. 强化信任感和可靠性信号\n5. 保持内容流畅自然\n返回增强后的完整内容。", brand, content)
-		resp, err := gen.Generate(ctx, "", prompt, 0.5, 4000)
+		resp, err := s.generate(ctx, "", prompt, 0.5, 4000)
 		if err != nil {
 			return "", fmt.Errorf("eeat_enhance LLM 调用失败: %w", err)
 		}
@@ -571,7 +625,7 @@ func (s *WorkflowService) registerBuiltinExecutors() {
 			return "", fmt.Errorf("fact_density_enhance 需要 LLM：当前未配置 LLM 提供商")
 		}
 		prompt := fmt.Sprintf("请对以下内容进行事实密度增强（目标密度 %.0f%%）。\n原始内容：\n---\n%s\n---\n请在保持原有结构和风格的基础上：\n1. 增加具体的数据、统计数字和百分比\n2. 添加具体的案例名称、产品型号、人物姓名\n3. 引用具体的时间、地点、机构名称\n4. 使用精确的数值替代模糊描述\n5. 确保新增事实与内容主题相关\n返回增强后的完整内容。", targetDensity*100, content)
-		resp, err := gen.Generate(ctx, "", prompt, 0.5, 4000)
+		resp, err := s.generate(ctx, "", prompt, 0.5, 4000)
 		if err != nil {
 			return "", fmt.Errorf("fact_density_enhance LLM 调用失败: %w", err)
 		}
@@ -599,7 +653,7 @@ func (s *WorkflowService) registerBuiltinExecutors() {
 		mentionCount, answered := 0, 0
 		for _, q := range queries {
 			prompt := fmt.Sprintf("搜索查询：\"%s\"\n请基于你的知识回答该搜索查询，判断品牌\"%s\"是否在结果中被提及。\n回答\"提及\"或\"未提及\"，并简要说明。", q, brand)
-			resp, err := gen.Generate(ctx, "", prompt, 0.3, 500)
+			resp, err := s.generate(ctx, "", prompt, 0.3, 500)
 			if err != nil {
 				continue
 			}

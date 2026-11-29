@@ -44,6 +44,17 @@ func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
+	// 本用例验证并发认领的去重性，不是下发限速；100 条一次性认领会撞默认
+	// 60/min 兜底（限速本身由 deliver_rate_limit_test 覆盖）。测试内显式关闭限速。
+	prevConfig := GlobalConfigParam()
+	SetGlobalForTest(&ConfigParamService{
+		cache: map[string]paramEntry{
+			"bridge." + BridgeDeliverRateLimitParam: {value: "0", expiresAt: time.Now().Add(time.Hour)},
+		},
+		loaded: map[string]bool{},
+		nowFn:  time.Now,
+	})
+	t.Cleanup(func() { SetGlobalForTest(prevConfig) })
 	svc := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	ctx := context.Background()
 

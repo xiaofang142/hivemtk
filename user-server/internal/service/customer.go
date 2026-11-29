@@ -95,6 +95,25 @@ const (
 // 修复：空 body（全部标识符为空）直接拒绝，避免脏数据入库；
 // 至少需要提供一个有效身份标识（phone/email/wechat_open_id/douyin_open_id/xiaohongshu_id）。
 func (s *CustomerService) CreateOrUpdate(ctx context.Context, dto *CustomerDTO) (*model.Customer, error) {
+	return s.createOrUpdate(ctx, dto, nil)
+}
+
+// CustomerUpdateAuthorizer 在"身份命中既有客户、即将整行回写"之前执行一次授权检查。
+//
+// S027-03：CreateOrUpdate 的更新分支会用请求里的身份锚点覆盖既有行的 phone/email/
+// open_id。调用方若对该客户没有行级可见性，这条路径就等于"知道对方任一公开标识
+// 即可改写其身份锚点"。判据由调用方注入（controller 复用 DataScopeGuard 的
+// customers/id/owner_agent_id 登记行），服务层不另造一套策略；
+// Agent 工具等内部调用仍走不带 authorize 的 CreateOrUpdate。
+type CustomerUpdateAuthorizer func(ctx context.Context, customerID string) error
+
+// CreateOrUpdateScoped 是 CreateOrUpdate 的授权版：命中既有客户时先过 authorize，
+// 被拒即不落库（返回 authorize 的错误，客户行原样不动）。
+func (s *CustomerService) CreateOrUpdateScoped(ctx context.Context, dto *CustomerDTO, authorize CustomerUpdateAuthorizer) (*model.Customer, error) {
+	return s.createOrUpdate(ctx, dto, authorize)
+}
+
+func (s *CustomerService) createOrUpdate(ctx context.Context, dto *CustomerDTO, authorize CustomerUpdateAuthorizer) (*model.Customer, error) {
 	if dto == nil {
 		return nil, ErrInvalidDTO
 	}
@@ -122,6 +141,12 @@ func (s *CustomerService) CreateOrUpdate(ctx context.Context, dto *CustomerDTO) 
 	}
 
 	if existing != nil {
+		// 更新分支是"整行回写 + 身份锚点覆盖"：先授权再改，被拒时客户行保持原样。
+		if authorize != nil {
+			if authErr := authorize(ctx, existing.ID); authErr != nil {
+				return nil, authErr
+			}
+		}
 		if dto.Phone != "" {
 			existing.Phone = dto.Phone
 		}

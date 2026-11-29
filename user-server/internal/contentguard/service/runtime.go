@@ -234,17 +234,21 @@ func (r *Runtime) invalidateDict(ctx context.Context) {
 // ── 策略 ───────────────────────────────────────────────────────────────
 
 // PolicyInput 策略写入入参（缺省字段保留原值）。
+//
+// 数值字段用指针而不是 int：0 在策略里是有意义的取值（0 = 不冻结 / 不自动升级 /
+// 不抽样），int 的零值与"未提交"无法区分——PUT 一个无关字段会把 api_sample_rate
+// 静默清零，而运营想关掉自动冻结/升级时提交的 0 又永远落不了库。
 type PolicyInput struct {
 	SubjectType       string `json:"subject_type"`
 	Enabled           *bool  `json:"enabled"`
 	Scenes            string `json:"scenes"`
-	BlockSeverity     int    `json:"block_severity"`
-	ReviewSeverity    int    `json:"review_severity"`
+	BlockSeverity     *int   `json:"block_severity"`
+	ReviewSeverity    *int   `json:"review_severity"`
 	BlockAction       string `json:"block_action"`
-	EscalatePermanent int    `json:"escalate_permanent"`
-	TempFreezeMinutes int    `json:"temp_freeze_minutes"`
-	WindowMinutes     int    `json:"window_minutes"`
-	APISampleRate     int    `json:"api_sample_rate"`
+	EscalatePermanent *int   `json:"escalate_permanent"`
+	TempFreezeMinutes *int   `json:"temp_freeze_minutes"`
+	WindowMinutes     *int   `json:"window_minutes"`
+	APISampleRate     *int   `json:"api_sample_rate"`
 	APIEnabled        *bool  `json:"api_enabled"`
 	OperatorID        uint   `json:"-"`
 }
@@ -278,6 +282,9 @@ func (r *Runtime) SavePolicy(ctx context.Context, in PolicyInput) (*model.GuardP
 	if err := ValidateSubjectType(in.SubjectType); err != nil {
 		return nil, err
 	}
+	if err := validatePolicyInput(in); err != nil {
+		return nil, err
+	}
 	cur, err := r.Policies.Get(ctx, in.SubjectType)
 	if err != nil || cur == nil {
 		cur = DefaultPolicy(in.SubjectType)
@@ -295,26 +302,29 @@ func (r *Runtime) SavePolicy(ctx context.Context, in PolicyInput) (*model.GuardP
 		}
 		next.Scenes = in.Scenes
 	}
-	if in.BlockSeverity > 0 {
-		next.BlockSeverity = in.BlockSeverity
+	if in.BlockSeverity != nil {
+		next.BlockSeverity = *in.BlockSeverity
 	}
-	if in.ReviewSeverity > 0 {
-		next.ReviewSeverity = in.ReviewSeverity
+	if in.ReviewSeverity != nil {
+		next.ReviewSeverity = *in.ReviewSeverity
 	}
 	if in.BlockAction != "" {
 		next.BlockAction = in.BlockAction
 	}
-	if in.EscalatePermanent > 0 {
-		next.EscalatePermanent = in.EscalatePermanent
+	if in.EscalatePermanent != nil {
+		// 0 = 不自动升级：必须能显式落库，不能再用 ">0 才写入" 把 0 吞掉。
+		next.EscalatePermanent = *in.EscalatePermanent
 	}
-	if in.TempFreezeMinutes > 0 {
-		next.TempFreezeMinutes = in.TempFreezeMinutes
+	if in.TempFreezeMinutes != nil {
+		// 0 = 不冻结，只拦当次内容：同上，显式 0 与"未提交"必须区分。
+		next.TempFreezeMinutes = *in.TempFreezeMinutes
 	}
-	if in.WindowMinutes > 0 {
-		next.WindowMinutes = in.WindowMinutes
+	if in.WindowMinutes != nil {
+		next.WindowMinutes = *in.WindowMinutes
 	}
-	if in.APISampleRate >= 0 {
-		next.APISampleRate = in.APISampleRate
+	if in.APISampleRate != nil {
+		// 显式 0 是"关闭外部审核抽样"；未提交（nil）必须保留库里的比例。
+		next.APISampleRate = *in.APISampleRate
 	}
 	if in.APIEnabled != nil {
 		next.APIEnabled = *in.APIEnabled
@@ -325,6 +335,33 @@ func (r *Runtime) SavePolicy(ctx context.Context, in PolicyInput) (*model.GuardP
 		return nil, err
 	}
 	return saved, nil
+}
+
+// validatePolicyInput 校验**显式提交**的数值字段；未提交（nil）不参与校验。
+//
+// 0 只在部分字段合法：冻结时长 / 升级次数 / 抽样比例的 0 是"关闭这个功能"，
+// 是运营必须能表达的值；阈值与窗口的 0 没有语义（策略永不生效 / 没有计数窗口），
+// 显式拒绝比静默回落出厂值更容易被发现（静默回落正是本组缺陷的来源）。
+func validatePolicyInput(in PolicyInput) error {
+	if in.BlockSeverity != nil && (*in.BlockSeverity < 1 || *in.BlockSeverity > 3) {
+		return fmt.Errorf("block_severity 只支持 1..3（收到 %d）", *in.BlockSeverity)
+	}
+	if in.ReviewSeverity != nil && (*in.ReviewSeverity < 1 || *in.ReviewSeverity > 3) {
+		return fmt.Errorf("review_severity 只支持 1..3（收到 %d）", *in.ReviewSeverity)
+	}
+	if in.EscalatePermanent != nil && *in.EscalatePermanent < 0 {
+		return fmt.Errorf("escalate_permanent 不得为负（收到 %d）", *in.EscalatePermanent)
+	}
+	if in.TempFreezeMinutes != nil && *in.TempFreezeMinutes < 0 {
+		return fmt.Errorf("temp_freeze_minutes 不得为负（收到 %d）", *in.TempFreezeMinutes)
+	}
+	if in.WindowMinutes != nil && *in.WindowMinutes <= 0 {
+		return fmt.Errorf("window_minutes 必须为正（收到 %d）", *in.WindowMinutes)
+	}
+	if in.APISampleRate != nil && (*in.APISampleRate < 0 || *in.APISampleRate > 100) {
+		return fmt.Errorf("api_sample_rate 必须在 0..100（收到 %d）", *in.APISampleRate)
+	}
+	return nil
 }
 
 // ── 审查 ───────────────────────────────────────────────────────────────

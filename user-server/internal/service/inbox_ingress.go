@@ -501,14 +501,14 @@ func (s *InboxIngressService) AppendPendingMessage(ctx context.Context, sessionI
 	if s.cache == nil || sessionID == "" {
 		return nil
 	}
-	return s.cache.LPush(ctx, InboxPendingKey+sessionID, content, inboxPendingTTL())
+	return s.cache.LPush(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID), content, inboxPendingTTL())
 }
 
 func (s *InboxIngressService) PopPendingMessages(ctx context.Context, sessionID string) ([]string, error) {
 	if s.cache == nil || sessionID == "" {
 		return nil, nil
 	}
-	key := InboxPendingKey + sessionID
+	key := aiDebounceScopedKey(ctx, InboxPendingKey, sessionID)
 
 	items, err := s.cache.PopAll(ctx, key)
 	if err != nil {
@@ -821,7 +821,9 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	// 与 ingest Span 走同一个确定性 trace_id：LineInboundTraceID 按会话派生，
 	// 不依赖 Carrier（早退分支可能还没注入 carrier），否则决策节点会落到空 trace 上，
 	// 在 /api/monitor/trace-tree 里表现为「missing=[ai_trigger_decision]」的假缺失。
-	traceID := tracing.LinkInboundTraceID(ctx, event.ConversationID)
+	// 只取值不改调用方 Carrier：trigger 已把回调副本交给下游，事后回写会把
+	// 下游/调用方正在持有的 trace 改掉（2026-11-29 多租户 debounce 实测串轮）。
+	traceID := tracing.NodeTraceID(event.ConversationID, "")
 	// TraceTreeRows 以最新 span 的 turn_id 锚定整轮链路；早退分支没有 carrier，
 	// 必须按与 CarrierForHub 相同的确定性公式补 turn_id，否则会把同轮 ingest/
 	// inbox_sync 从 trace-tree 里挤掉（表现为 missing=[ingest,inbox_sync]）。

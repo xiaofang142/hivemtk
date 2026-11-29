@@ -1,7 +1,7 @@
 # HiveMTK 端口注册表（权威单一文档源）
 
 > 本文件是仓库所有端口/URL 的**唯一权威文档**。\
-> 代码单一源：`hivemtk/user-server/internal/config/ports.go`\
+> 代码单一源：`hivemtk/user-server/internal/config/ports.go`（生产/本地服务端口；测试专用映射见对应行备注）\
 > 审计脚本：`hivemtk/scripts/audit-cross-package-ports.sh`\
 > 改动流程：先改 ports.go → 跑审计脚本 → 同步本文件 → 同步 .env-example / docker-compose.yml / config.yaml 注释\
 > **严禁不经流程随意改端口**——改完必须 `bash scripts/audit-cross-package-ports.sh` 通过
@@ -12,8 +12,8 @@
 
 | 端口       | 服务               | 模式            | 容器内       | 宿主机默认                           | 宿主机可覆盖                         | 配置键                            | 说明                                    |
 | -------- | ---------------- | ------------- | --------- | ------------------------------- | ------------------------------ | ------------------------------ | ------------------------------------- |
-| **8202** | PostgreSQL       | Docker 数据层    | ✅ 固定 8202 | 8202（docker-compose 默认）         | `USER_POSTGRES_HOST_PORT`      | `DB_PORT`（config.yaml 默认 8232） | **容器内固定 8202**，宿主机映射可改                |
-| **8232** | PostgreSQL       | 宿主机直连（Dev）    | —         | 8232（ports.go DefaultDBPortDev） | `DB_PORT`（config.yaml 默认 8232） | `DB_PORT`                      | 避开 8202（历史遗留其他服务占用），**只在宿主机直连模式使用**   |
+| **8202** | PostgreSQL       | Docker 数据层    | ✅ 固定 8202 | 8202（docker-compose 默认）         | `USER_POSTGRES_HOST_PORT`      | `DB_PORT`（config.yaml 默认 8202） | **容器内固定 8202**，宿主机映射可改                |
+| **8232** | PostgreSQL       | 宿主机直连（Dev）    | —         | 8232（ports.go DefaultDBPortDev） | `DB_PORT`（config.yaml 默认 8202，由 .env 覆盖为 8232） | `DB_PORT`                      | 避开 8202（历史遗留其他服务占用），**只在宿主机直连模式使用**   |
 | **8203** | Redis            | Docker 数据层    | ✅ 8203    | 8203                            | `REDIS_HOST_PORT`              | `REDIS_PORT`                   | 与容器内同号                                |
 | **8204** | user-server API  | Docker（dev 热重载） | ✅ 8204 | 127.0.0.1:8204（docker-proxy 转发） | `PORT`（服务端）+ `USER_SERVER_PORT`（脚本侧） | `PORT` / `SERVER_HOST`         | 主 API + WebSocket + Swagger。容器 `mtk-user-server-dev`（`docker-compose.dev.yml`，air 监听源码 bind-mount 即时重编）。**禁止宿主机 `make dev`/air 同起抢 8204**（见 §2 模式 C）。`SERVER_HOST=127.0.0.1` 收回本机（读点 `cmd/api/main.go` `resolveListenAddr`）。注意 Go 进程只读 `PORT`：`USER_SERVER_PORT` 只被 `bootstrap.sh` / `rotate-secrets.sh` 拿来拼 curl 目标，**挪不动服务监听端口**，改端口两个必须一起改 |
 | **8205** | platform API     | 独立服务          | —         | 8205                            | `PLATFORM_API_HOST`（host:port） | `PLATFORM_API_URL`             | 平台端，与用户端物理隔离                          |
@@ -22,7 +22,7 @@
 | **8208** | Embedding 推理     | 宿主机 llama     | —         | 8208                            | `EMBEDDING_BASE_URL`           | `inference.embedding.base_url` | **私域部署强制本地**（数据不出域）                   |
 | **8209** | Rerank 推理        | 宿主机 llama     | —         | 8209                            | `RERANK_BASE_URL`              | `inference.rerank.base_url`    | 与 Embedding 同属 RAG 链路                 |
 | **8210** | Laya 决策服务      | 宿主机 torch（FastAPI） | —      | 8210                            | `LAYA_PORT`（`LAYA_BASE_URL` 暂无） | —                        | ModernBERT-large 421M，非自回归 choice/score/noul；端点 `POST /v1/decide`（非 OpenAI chat 形态，不走 llama.cpp） |
-| **8217** | PostgreSQL 专用测试库 | Docker 测试（fsync=off） | ✅ 8202 | 8217（docker-compose.test.yml） | `USER_POSTGRES_TEST_HOST_PORT` | `POSTGRES_TEST_PORT` | 仅 `go test` 用，数据可丢；与业务库 `mtk-postgres` 独立容器/卷；`make test-db-fast-up` 启动，`make test-service-fast` / `make test-go-fast` 使用 |
+| **8217** | PostgreSQL 专用测试库 | Docker 测试（fsync=off） | ✅ 8202 | 8217（docker-compose.test.yml） | `USER_POSTGRES_TEST_HOST_PORT` | `POSTGRES_TEST_PORT` | 仅 `go test` 用，数据可丢；与业务库 `mtk-postgres` 独立容器/卷；`make test-db-fast-up` 启动，`make test-service-fast` / `make test-go-fast` 使用。**端口由 docker-compose.test.yml 维护，不是 ports.go 常量**（ports.go 只列生产/本地服务端口；上一行的“代码单一源”不覆盖本行） |
 
 ### 前端开发端口（外部依赖，不在 ports.go）
 

@@ -114,6 +114,15 @@ func readPlatformBody(r io.Reader) ([]byte, error) {
 	return b, nil
 }
 
+// platformRequestURL 拼接平台 base 与相对 path，保证中间只有一层斜杠。
+//
+// 直接 base+path 时，base 尾斜杠 / path 首斜杠会造成 //api/...：Go 客户端按
+// 该形状发送，平台验签读到的 RequestURI 是 //api/...，而客户端此前按未拼接的
+// 相对 path 签名 ⇒ 签名必失败。统一在这里规整，签名处改用 req.URL.RequestURI()。
+func platformRequestURL(base, path string) string {
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(path, "/")
+}
+
 func (c *Client) sign(method, path string, body []byte) (string, string, error) {
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
 	// 2026-11-17 审计 P3-9（与平台端 merchant_auth.go 同日收口）：签名载荷改签
@@ -163,7 +172,7 @@ func (c *Client) doRetry(ctx context.Context, method, path string, reqData, resp
 		logger.Error(err, "商户上报请求失败")
 		return err
 	}
-	url := config.PlatformURL() + path
+	url := platformRequestURL(config.PlatformURL(), path)
 	var body []byte
 	if reqData != nil {
 		var err error
@@ -187,7 +196,10 @@ func (c *Client) doRetry(ctx context.Context, method, path string, reqData, resp
 
 	// JWT 代理通道已删（方案A，2026-11-11 L-1）：不再有 /platform/ 前缀的
 	// 管理员 JWT 分支，所有出站路径统一走商户签名。
-	sig, timestamp, err := c.sign(method, path, body)
+	// 签名必须覆盖「实际发出去的 request-target」：平台验签读 URL.RequestURI()
+	//（含 base 的 path 前缀与规整后的斜杠），用调用方传入的原始 path 会在
+	// base 带前缀/尾斜杠时与服务端看到的字节不一致，整条通道 401。
+	sig, timestamp, err := c.sign(method, req.URL.RequestURI(), body)
 	if err != nil {
 		logger.Error(err, "商户签名失败")
 		return err
@@ -566,33 +578,40 @@ func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
 	if err != nil {
 		return fmt.Errorf("序列化心跳数据失败: %w", err)
 	}
-	url := strings.TrimRight(config.PlatformURL(), "/") + "/api/platform/heartbeat"
+	url := platformRequestURL(config.PlatformURL(), "/api/platform/heartbeat")
+	buildReq := func() (*http.Request, error) {
+		r, rerr := newPlatformRequest(context.Background(), "POST", url, body)
+		if rerr != nil {
+			return nil, rerr
+		}
+		r.Header.Set("Content-Type", "application/json")
+		return r, nil
+	}
+	httpReq, err := buildReq()
+	if err != nil {
+		return fmt.Errorf("构造心跳上报请求失败: %w", err)
+	}
 	// L-15：平台心跳闸（L-3 方案B）对「非空 merchant_key 声明」要求 HMAC 签名
-	//（X-Merchant-Key/X-Timestamp/X-Signature，payload = method+"\n"+path+"\n"+timestamp+"\n"+body，
+	//（X-Merchant-Key/X-Timestamp/X-Signature，payload = method+"\n"+request-target+"\n"+timestamp+"\n"+body，
 	// 口径与 Client.sign / 平台 VerifyHeartbeatSignature 三方一致）。secret 缺失时
 	// 降级为纯心跳（剥离关联声明）保活统计面——带关联硬发会被平台 401 信封拒。
-	headerKey, headerTS, headerSig := "", "", ""
+	// 签名取实际发出的 RequestURI（含 base path 前缀），与平台验签字节一致。
 	if req.MerchantKey != "" {
-		if sig, ts, serr := c.sign("POST", "/api/platform/heartbeat", body); serr != nil {
+		if sig, ts, serr := c.sign("POST", httpReq.URL.RequestURI(), body); serr != nil {
 			logger.Warnf("心跳签名失败（%v）：本次降级为纯心跳（剥离 merchant_key 关联声明）。"+
 				"配置 PlatformCfg.Secret 后恢复关联上报", serr)
 			req.MerchantKey = ""
 			if body, err = json.Marshal(req); err != nil {
 				return fmt.Errorf("序列化降级心跳数据失败: %w", err)
 			}
+			if httpReq, err = buildReq(); err != nil {
+				return fmt.Errorf("构造降级心跳上报请求失败: %w", err)
+			}
 		} else {
-			headerKey, headerTS, headerSig = req.MerchantKey, ts, sig
+			httpReq.Header.Set("X-Merchant-Key", req.MerchantKey)
+			httpReq.Header.Set("X-Timestamp", ts)
+			httpReq.Header.Set("X-Signature", sig)
 		}
-	}
-	httpReq, err := newPlatformRequest(context.Background(), "POST", url, body)
-	if err != nil {
-		return fmt.Errorf("构造心跳上报请求失败: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if headerSig != "" {
-		httpReq.Header.Set("X-Merchant-Key", headerKey)
-		httpReq.Header.Set("X-Timestamp", headerTS)
-		httpReq.Header.Set("X-Signature", headerSig)
 	}
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {

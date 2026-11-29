@@ -17,6 +17,9 @@
 #     同上，整文件即 pgvector 运维域）
 #   - 豁免文件：internal/pkg/moduleidx/moduleidx.go（索引形状修复工具：DROP/CREATE INDEX DDL
 #     与 pg_index 自省，GORM 无方言表达，与 tenancyidx/pgvector_index_ops 同域）
+#   - 豁免文件：internal/pkg/db/advisory_lock.go（`sql.Conn.Raw(func() error { return
+#     driver.ErrBadConn })` 不是数据访问：它把解锁失败的物理会话标记为坏连接，迫使
+#     database/sql 丢弃连接、让 PG 释放会话级 advisory lock；GORM 无等价表达）
 #   - 豁免文件：*_test.go（测试夹具，不承载生产隔离语义）
 #
 # 用法：
@@ -39,6 +42,7 @@ violations=$(grep -rn --include='*.go' -e '\.Exec(' -e '\.Raw(' internal/ 2>/dev
   | grep -v '^internal/pkg/testutil/' \
   | grep -v '^internal/pkg/db/migrate\.go:' \
   | grep -v '^internal/pkg/db/tenant_id_normalize\.go:' \
+  | grep -v '^internal/pkg/db/advisory_lock\.go:' \
   | grep -v '^internal/pkg/tenancyidx/' \
   | grep -v '^internal/aiagent/rag/retrieval/pgvector_session.go:' \
   | grep -v '^internal/aiagent/rag/retrieval/pgvector_index_ops.go:' \

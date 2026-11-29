@@ -39,3 +39,23 @@ func TestLeadTailWatermark_EnqueueIsNotCompletion(t *testing.T) {
 		t.Fatalf("队列满不得丢请求，应保留待处理: %d", st.Pending("x"))
 	}
 }
+
+// TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending 回归尾判死循环：
+// 同一会话重复 Enqueue 会留下多个 pending seq；尾判只清最新 seq 时，旧 seq 永远
+// 留在 pending，ShouldFlush 每 5s 再触发一次，形成空转。尾判成功应清到该水位。
+func TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending(t *testing.T) {
+	st := NewLeadTailWatermark()
+	st.NoteEnqueued("k", 1, time.Unix(100, 0))
+	st.NoteEnqueued("k", 2, time.Unix(101, 0))
+	st.NoteEnqueued("k", 3, time.Unix(102, 0))
+	st.NoteJudgedThrough("k", 3, time.Unix(200, 0))
+	if st.Pending("k") != 0 {
+		t.Fatalf("尾判到 seq=3 后应清空全部待处理，实际 %d", st.Pending("k"))
+	}
+	if st.Watermark("k") != 3 {
+		t.Fatalf("水位应前进到 3，实际 %d", st.Watermark("k"))
+	}
+	if st.ShouldFlush("k", time.Unix(300, 0), time.Second) {
+		t.Fatal("已结算的水位不应再触发尾判")
+	}
+}

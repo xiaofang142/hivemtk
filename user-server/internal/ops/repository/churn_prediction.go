@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/ops/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/utils"
 
 	"gorm.io/gorm"
 )
@@ -112,11 +113,16 @@ func (r *ChurnPredictionRepository) GetByUserID(ctx context.Context, userID stri
 	return &prediction, err
 }
 
-// GetHighRiskUsers 获取高风险用户列表
+// GetHighRiskUsers 获取高风险用户列表。
+//
+// limit 必须在仓储再夹一次：GORM 的 Limit(-1) 会省略 LIMIT 子句（变成全表无界
+// 查询），Limit(0) 会返回空页；控制器与仓储共用 utils.ClampLimit，任何第二调用方
+// 也无法绕过 1..200 的不变量。
 func (r *ChurnPredictionRepository) GetHighRiskUsers(ctx context.Context, limit int) ([]*model.ChurnPrediction, error) {
+	limit = utils.ClampLimit(limit, 50, 200)
 	var predictions []*model.ChurnPrediction
 	err := r.db.WithContext(ctx).Where("churn_risk IN ?", []string{"high", "critical"}).
-		Order("churn_score DESC").
+		Order("churn_score DESC, id DESC").
 		Limit(limit).
 		Find(&predictions).Error
 	return predictions, err

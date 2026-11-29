@@ -68,7 +68,9 @@ func TestQuietReplay_OnlyConfirmedHandoffIsSent(t *testing.T) {
 				}
 				rec.Kind = ""
 			}
-			eventID := fmt.Sprintf("delayed-%d", id)
+			// 重放 EventID 已带本次认领令牌（防跨用例/跨租户撞全局 ClaimReply 键）；
+			// 重复认领前置必须用同一把逻辑键。
+			eventID := fmt.Sprintf("delayed-%d-%s", id, rec.ClaimToken)
 			releaseReplyClaimForTest(t, eventID)
 			if tc.duplicate && !agent_runtime.ClaimReply(eventID) {
 				t.Fatal("重复认领前置必须成立")

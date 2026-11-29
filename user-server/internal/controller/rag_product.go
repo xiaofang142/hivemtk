@@ -27,7 +27,13 @@ func (c *RagProductController) List(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, products, "ok")
+	// S011-01：本控制器是 /api/rag-product-configs 的旁路，出参必须与
+	// knowledge 控制器同口径脱敏；路由已升 admin（frontend_aliases.go）。
+	sanitized := make([]*model.RagProduct, 0, len(products))
+	for _, p := range products {
+		sanitized = append(sanitized, p.SanitizeForResponse())
+	}
+	response.Success(ctx, sanitized, "ok")
 }
 
 // @Summary      RAG 产品配置统计
@@ -56,7 +62,7 @@ func (c *RagProductController) Get(ctx *gin.Context) {
 		response.Error(ctx, http.StatusNotFound, err.Error())
 		return
 	}
-	response.Success(ctx, p, "ok")
+	response.Success(ctx, p.SanitizeForResponse(), "ok")
 }
 
 func (c *RagProductController) Create(ctx *gin.Context) {
@@ -73,7 +79,7 @@ func (c *RagProductController) Create(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, p, "ok")
+	response.Success(ctx, p.SanitizeForResponse(), "ok")
 }
 
 func (c *RagProductController) Update(ctx *gin.Context) {
@@ -88,7 +94,7 @@ func (c *RagProductController) Update(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, p, "ok")
+	response.Success(ctx, p.SanitizeForResponse(), "ok")
 }
 
 func (c *RagProductController) Delete(ctx *gin.Context) {

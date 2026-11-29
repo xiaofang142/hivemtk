@@ -126,9 +126,13 @@ func (c *OrderChangeController) Reject(ctx *gin.Context) {
 		return
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason string `json:"reason" binding:"required"`
 	}
-	_ = ctx.ShouldBindJSON(&body)
+	// 拒绝理由要进审计轨迹：坏 body 不能降级成"空理由拒绝成功"。
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误：拒绝原因必填")
+		return
+	}
 	rec, err := c.svc.Reject(ctx.Request.Context(), uint(id), c.operator(ctx), body.Reason)
 	if err != nil {
 		replyCustomIntegrationError(ctx, err, "拒绝失败")

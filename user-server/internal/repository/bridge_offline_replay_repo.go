@@ -225,6 +225,12 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 		}
 		res := tx.Model(&model.MessageHub{}).
 			Where("id IN ?", ids).
+			// 取号与写入之间没有任何行锁（外连接可空侧不接受 FOR UPDATE），
+			// 桥端完全可能在这个窗口里认领并投递成功。终态必须在写的这一刻重判：
+			// 只结算仍是 pending/inflight 且未软删的行，否则会把已 delivered 的消息
+			// 改成 failed（sent_at 还留着），回执台账说「没送到」而客户已经收到。
+			Where("status IN ?", []string{"pending", "inflight"}).
+			Where("deleted_at IS NULL").
 			Updates(map[string]any{
 				"status":     "failed",
 				"push_error": reason,
@@ -236,5 +242,9 @@ func (r *BridgeOfflineReplayRepository) SettleOrphanOutbound(ctx context.Context
 		affected = res.RowsAffected
 		return nil
 	})
-	return affected, err
+	if err != nil {
+		// 事务已回滚：affected 是回滚前那条 UPDATE 的计数，不能当作已落库的结算数返回。
+		return 0, err
+	}
+	return affected, nil
 }

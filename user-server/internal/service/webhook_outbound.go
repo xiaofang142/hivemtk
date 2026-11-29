@@ -21,6 +21,7 @@ import (
 
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -628,7 +629,15 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		Extra:              cloneJSONMap(rec.HubExtra),
 		SentAt:             rec.CreatedAt,
 	}
-	p := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d", rec.ID), Sender: rec.SenderID}
+	// EventID 必须带认领令牌：delayed-<id> 会跨测试/跨租户复用同一个全局
+	// ClaimReply 键，前一次认领未释放时重放会被误判为重复而静默丢弃
+	//（2026-11-29 全量 service 实测 calls=0）。令牌每次认领唯一，重放本身幂等仍由
+	// canonical correlation 与延迟行状态收口。
+	eventID := fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken)
+	if strings.TrimSpace(rec.ClaimToken) == "" {
+		eventID = fmt.Sprintf("delayed-%d-%s", rec.ID, correlationID)
+	}
+	p := &ParsedPayload{EventID: eventID, Sender: rec.SenderID}
 
 	var cards []model.RichCard
 	if rec.Cards != nil {
@@ -700,12 +709,12 @@ func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutbound
 // 重放 worker 只能记一句"无渠道错误"，失败轨迹与类别就此丢失。
 // 调用方据 sendErr 决定是否进入持久化重试通道（只重试 Retryable 的那批）。
 func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard) (sent bool, sendErr error) {
-	ctxTenantID, _ := tenant.FromContext(ctx)
+	// WriteTenantID 在 off 模式会显式回落到默认租户（FromContext 不会）。
+	// 桥接入站异步 AI 上下文常常没有绑定租户，这里必须用写入口径取租户。
+	ctxTenantID := tenant.WriteTenantID(ctx)
+	hubProvided := hubMsg != nil
 	if hubMsg == nil && p != nil {
 		conversationID := strings.TrimSpace(p.ChatID)
-		if conversationID == "" {
-			conversationID = strings.TrimSpace(p.Sender)
-		}
 		if conversationID != "" {
 			hubMsg = &model.MessageHub{
 				TenantID:       ctxTenantID,
@@ -724,11 +733,26 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	tenantID := ctxTenantID
 	if hubMsg != nil && hubMsg.TenantID != 0 {
 		if ctxTenantID != 0 && hubMsg.TenantID != ctxTenantID {
-			sendErr = preSendFailure(channel, CategoryBadRequest, "出站租户与入站消息租户不一致")
+			if isBridgeOutboundChannel(channel) {
+				// 桥接族把跨租户归为能力拒绝 tenant_binding_mismatch：调用方据此
+				// 区分「配置错」与「普通参数错」，也避免能力审计日志断链。
+				if authErr := authorizeBridgeReplySubmit(ctx, channel, accountID, hubMsg); authErr != nil {
+					sendErr = authErr
+				}
+			}
+			if sendErr == nil {
+				sendErr = preSendFailure(channel, CategoryBadRequest, "出站租户与入站消息租户不一致")
+			}
 			recordOutboundSendFailed(channel, sendErr)
 			return false, sendErr
 		}
 		tenantID = hubMsg.TenantID
+	}
+	// off 模式只有一个租户：桥接入站 hub 行/异步 AI ctx 都可能没有显式租户，
+	// 这里与 ResolveExplicitOutboundAccount 的回落保持一致；否则本地 tenantID 仍为 0，
+	// 能力授权器拿不到租户会报 tenant_scope_invalid。
+	if tenantID == 0 && !tenant.IsMultiTenant() {
+		tenantID = tenant.DefaultTenantID
 	}
 	// 出站解析出的租户必须回到 ctx：能力证据仓储/授权器按 ctx 租户做隔离，
 	// 少了这步会报 capability_submit_denied: tenant_scope_invalid（2026-11-28 实测）。
@@ -771,7 +795,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			Str("channel", string(channel)).
 			Str("account_id", accountID).
 			Int("cards_fallback_count", cardsFallbackCount)
-		if hubMsg != nil {
+		if hubProvided && hubMsg != nil {
 			fallback = fallback.Str("conversation_id", hubMsg.ConversationID)
 		}
 		fallback.Msg("outbound rich cards rendered as complete text")
@@ -807,9 +831,14 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	markSendFailed := func(err error) {
 		sendErr = err
 		recordOutboundSendFailed(channel, err)
-		if canonical == nil {
-			s.outboundSendFailed(ctx, channel, accountID, hubMsg, content, err)
+		// canonical 是本次出站的权威行；失败时必须就地改它的状态，不能再拿
+		// 入站副本另造一条 send_failed 轨迹，否则一次失败会在库里留下两条
+		// outbound（2026-11-29 全量 service 实测 CS01/02/04 均按 2 条报警）。
+		target := hubMsg
+		if canonical != nil {
+			target = canonical
 		}
+		s.outboundSendFailed(ctx, channel, accountID, target, content, err)
 	}
 
 	// markSendFailedLogged 用于"这一支没有可归属的轨迹行"（渠道不在出站分支表里 ⇒
@@ -827,7 +856,13 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	//     重放路径不做补触发：这条记录本身就是待投回复，重投结果由 replayDelayedOutbound 收口。
 	defer func() {
 		if canRetryPersist && sendErr != nil && !sent && !isDelayedReplay(ctx) {
-			s.enqueueSendRetry(ctx, channel, accountID, p, content, canonical, cards, sendErr)
+			retryHub := canonical
+			if retryHub == nil {
+				// canonical 落库失败时仍要能重投：用调用方的入站行补齐会话/收件人，
+				// 否则重试记录 conversation_id 为空，到期派发器永远捡不到。
+				retryHub = hubMsg
+			}
+			s.enqueueSendRetry(ctx, channel, accountID, p, content, retryHub, cards, sendErr)
 		}
 		if s.ingressSvc == nil || hubMsg == nil || hubMsg.ConversationID == "" {
 			return
@@ -849,32 +884,101 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			fmt.Sprintf("出站不支持该渠道(%s)：webhookInboundCapable 与 sendOutbound 分支表已漂移", channel)))
 		return
 	}
-	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
-	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
-		Channel:   channel,
-		AccountID: accountID,
-		Payload:   p,
-		Content:   content,
-		Cards:     cards,
-		Source:    hubMsg,
-		Origin:    OutboundOriginFromContext(ctx),
-		SessionID: outboundSessionIDFromContext(ctx),
-	})
-	if err != nil {
-		markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
-		return
-	}
-	ctx = outboundCanonicalToContext(ctx, canonical)
-	canRetryPersist = true
-	if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
-		return true, nil
-	}
-	if canonical.Status == OutboundStatusUnknown {
-		return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
-	}
-	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
-		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
+	store := s.ensureOutboundLifecycleStore()
+	lifecycle := newOutboundLifecycle(store)
+	// 桥接族在 canonical 落库前分流 quiet hours：延迟回复尚未出站，不应在
+	// message_hub 留 pending 行（扩展会把它当可认领出站任务领走）。直发渠道
+	// （custom 等）仍先建 canonical pending 再延迟，重放据此沿用同一行。
+	if isBridgeOutboundChannel(channel) && !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
+		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, hubMsg, cards) {
 			return false, nil
+		}
+	}
+	// 桥接入队的可观测性必须在落库前开始计时（StartedAt 早于 canonical 行创建），
+	// 且 span 的 msg_id 就是 canonical 行最终的 msg_id。
+	var enqueueSpan *tracing.Span
+	var lifecycleExtra model.JSONMap
+	if store != nil && isBridgeOutboundChannel(channel) {
+		lifecycleExtra = bridgeOutboundExtra(ctx, hubMsg, cardsFallbackCount)
+		enqueueSpan = tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+			Input(map[string]any{"channel": string(channel), "account_id": accountID,
+				"conv_id": convIDOrEmpty(hubMsg), "content_len": len(content), "is_ai_reply": true}).
+			Expected("回复实际落库并进入可认领队列；不是平台送达")
+	}
+	// 同会话同文案已经 delivered/pending：旧桥接靠 message_hub 内容哈希唯一键挡下，
+	// canonical 行的 msg_id 是 correlation 键，必须在入库前显式查一次，否则 AI 对
+	// 重复问题确定性输出同一话术会重复投递。重放路径不过此门（重试的就是这一条）。
+	if store != nil && isBridgeOutboundChannel(channel) && !isDelayedReplay(ctx) {
+		if dup := s.findDuplicateBridgeOutbound(ctx, channel, accountID, hubMsg, content); dup != nil {
+			s.recordDuplicateBridgeOutbound(ctx, channel, accountID, hubMsg, content, dup)
+			sendErr = &ChannelError{
+				Category:  CategoryBadRequest,
+				Retryable: false,
+				Raw:       "duplicate reply already delivered/pending (same conv+content); needs human follow-up",
+			}
+			recordOutboundSendFailed(channel, sendErr)
+			if enqueueSpan != nil {
+				enqueueSpan.MsgID(ContentHashMsgID(string(channel), convIDOrEmpty(hubMsg), content)+":dup").
+					End(nil, sendErr)
+			}
+			return false, sendErr
+		}
+	}
+	if store == nil || hubMsg == nil {
+		// 无生命周期仓储或调用方确实没有会话目标（如 QQ 缺 conv 的负例）：
+		// 不伪造 canonical 行，按历史语义把原始上下文交给 sender 自行判定。
+		if store == nil {
+			logger.Ctx(ctx).Warn().Str("channel", string(channel)).Str("account_id", accountID).
+				Msg("outbound lifecycle store unavailable, sending without canonical persistence")
+		}
+		canonical = hubMsg
+	} else {
+		var err error
+		canonical, err = lifecycle.Begin(ctx, outboundLifecycleRequest{
+			Channel:   channel,
+			AccountID: accountID,
+			Payload:   p,
+			Content:   content,
+			Cards:     cards,
+			Source:    hubMsg,
+			Origin:    OutboundOriginFromContext(ctx),
+			SessionID: outboundSessionIDFromContext(ctx),
+			Extra:     lifecycleExtra,
+		})
+		if err != nil {
+			if enqueueSpan != nil {
+				enqueueSpan.End(nil, err)
+			}
+			// 落库失败≠未发生：回复既没出库也没人再投就永久丢了。按旧桥接口径
+			// （D-02）进入可重试通道；入队记录本身写 delayed_outbound_reply，
+			// 不依赖 message_hub 那一行是否成功。
+			canRetryPersist = true
+			markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
+			return
+		}
+		if enqueueSpan != nil {
+			enqueueSpan.MsgID(canonical.MsgID).Output(map[string]any{
+				"msg_id":   canonical.MsgID,
+				"status":   canonical.Status,
+				"id":       canonical.ID,
+				"enqueued": canonical.ID != 0 && (canonical.Status == OutboundStatusPending || canonical.Status == "inflight"),
+			}).End(nil, nil)
+		}
+		ctx = outboundCanonicalToContext(ctx, canonical)
+		canRetryPersist = true
+		// AI/触达出站也要刷新统一收件箱预览。人工代发路径已有同语义同步，
+		// 但 AI 回复此前只落 message_hub，收件箱仍停在客户最后一条（2026-11-28 实测）。
+		s.syncOutboundToInbox(ctx, canonical)
+		if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
+			return true, nil
+		}
+		if canonical.Status == OutboundStatusUnknown {
+			return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
+		}
+		if !isBridgeOutboundChannel(channel) && !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
+			if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
+				return false, nil
+			}
 		}
 	}
 	res := sender.Send(ctx, &OutboundRequest{
@@ -890,6 +994,13 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	})
 	if res != nil {
 		sent = res.Sent
+		// 桥接 sender 只负责“入队”：Queued=true/Sent=false 表示已进入 outbox，
+		// 后续由扩展拉取并 ack。对调用方这是“已受理”，不是失败；canonical 行
+		// 仍会由 Settle 保持 pending，等真实回执。旧逻辑把它判成
+		// “sender reported neither success nor failure”，坐席看到“回复未送达”但实际已排队。
+		if !sent && res.Queued && sendErr == nil {
+			sent = true
+		}
 	}
 	if !sent && sendErr == nil {
 		if res != nil && res.Unknown {
@@ -898,6 +1009,9 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			// sender 既没报成功也没报失败：落 unknown，不能静默吞回复或盲重试。
 			sendErr = preSendFailure(channel, CategoryUnknown, "sender reported neither success nor failure")
 		}
+	}
+	if store == nil || canonical == nil {
+		return sent, sendErr
 	}
 	settled, settleErr := lifecycle.Settle(ctx, canonical, res, sendErr)
 	if settleErr != nil {
@@ -908,6 +1022,69 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	canonical = settled
 	canRetryPersist = canonical != nil && canonical.Status == OutboundStatusPending
 	return
+}
+
+// findDuplicateBridgeOutbound 找到同会话近期已存在的同文案出站行（不含本条关联的
+// canonical 行、也不含重复审计行）。桥接族 AI 对重复问题会确定性输出同一话术，
+// 重复投递对客户是骚扰，对坐席是「已经回过却看不见」的假未答。
+func (s *WebhookService) findDuplicateBridgeOutbound(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub, content string) *model.MessageHub {
+	if s.messageHubRepo == nil || hubMsg == nil || hubMsg.ConversationID == "" || content == "" {
+		return nil
+	}
+	rows, err := s.messageHubRepo.ListRecentOutboundInConv(ctx, string(channel), accountID, hubMsg.ConversationID, time.Now().Add(-24*time.Hour), 50)
+	if err != nil {
+		return nil
+	}
+	for i := range rows {
+		if rows[i].Content != content {
+			continue
+		}
+		if kind, _ := rows[i].Extra["delivery_kind"].(string); kind == "audit" {
+			continue
+		}
+		if dupCorrelation, _ := rows[i].Extra["correlation_id"].(string); dupCorrelation != "" &&
+			dupCorrelation == OutboundCorrelationFromContext(ctx) {
+			continue
+		}
+		return &rows[i]
+	}
+	return nil
+}
+
+// recordDuplicateBridgeOutbound 落一条坐席可见的重复审计行。审计行的 msg_id 固定为
+// 内容哈希 + ":dup"，多轮重复只留一行；状态 failed、未认领，不会被扩展取走。
+func (s *WebhookService) recordDuplicateBridgeOutbound(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub, content string, dup *model.MessageHub) {
+	if s.delayedRepo == nil || hubMsg == nil {
+		return
+	}
+	auditID := ContentHashMsgID(string(channel), hubMsg.ConversationID, content) + ":dup"
+	row := &model.MessageHub{
+		TenantID:       outboundTenantID(ctx, hubMsg),
+		MsgID:          auditID,
+		Platform:       string(channel),
+		AccountID:      accountID,
+		Direction:      "outbound",
+		Status:         "failed",
+		MsgType:        "text",
+		SenderID:       accountID,
+		ReceiverID:     hubMsg.SenderID,
+		Content:        content,
+		ConversationID: hubMsg.ConversationID,
+		IsGroup:        hubMsg.IsGroup,
+		GroupID:        hubMsg.GroupID,
+		IsAIReply:      true,
+		AIAgent:        "sales_engine",
+		IsRead:         false,
+		SentAt:         time.Now(),
+		Extra: model.JSONMap{
+			"duplicate_of":     dup.MsgID,
+			"duplicate_reason": "same reply already delivered/pending",
+		},
+	}
+	if _, err := s.delayedRepo.CreateMessageHubAudit(ctx, row); err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").
+			Str("conv_id", hubMsg.ConversationID).Msg("[Bridge] 重复话术占位行落库失败（坐席可见性降级）")
+	}
 }
 
 func isBridgeChannelUndeliverableLocal(accountID, conversationID string) (bool, string) {
@@ -1119,4 +1296,19 @@ func bindOutboundTenantContext(ctx context.Context, tenantID uint) context.Conte
 		return ctx
 	}
 	return tenant.WithTenantID(ctx, tenantID)
+}
+
+// syncOutboundToInbox 把已持久化的出站行同步到统一收件箱（预览/最后来源/未读收口）。
+// 失败只告警，不阻断投递：收件箱展示是派生视图，不能反过来卡住真实外发。
+func (s *WebhookService) syncOutboundToInbox(ctx context.Context, hub *model.MessageHub) {
+	if s == nil || hub == nil || hub.ID == 0 || s.ingressSvc == nil || s.ingressSvc.inboxSvc == nil {
+		return
+	}
+	if _, err := s.ingressSvc.inboxSvc.UpsertFromHubMessage(ctx, hub); err != nil {
+		logger.Ctx(ctx).Warn().Err(err).
+			Str("channel", hub.Platform).
+			Str("account_id", hub.AccountID).
+			Str("conv_id", hub.ConversationID).
+			Msg("[Outbound] 同步统一收件箱失败（不影响投递）")
+	}
 }

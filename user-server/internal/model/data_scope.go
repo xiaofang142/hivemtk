@@ -153,6 +153,27 @@ var dataScopeRoutes = map[string]DataScopeRow{
 		OwnerColumn: "owner_agent_id", AllowUnowned: true,
 		Note: "客户沟通记录（消息史）",
 	},
+	// GDPR DSAR 导出：整包返回客户主表 + 全部会话/消息/记忆，读到即是客户隐私全量。
+	// 与 /api/customer/:id 同一份数据，此前只因路径形状（:customer_id、不同前缀）
+	// 没被登记，任何登录坐席都能用客户 UUID 导出别人名下客户的全部个人信息（S028-01）。
+	"GET /api/gdpr/export/:customer_id": {
+		Table: "customers", IDColumn: "id", Param: "customer_id",
+		OwnerColumn: "owner_agent_id", AllowUnowned: true,
+		Note: "DSAR 全量导出（PII/消息/记忆），与 /api/customer/:id 同口径",
+	},
+	// OneID 身份映射：返回手机号/邮箱/各渠道 open_id，是客户档案里最敏感的身份列。
+	// 同一份数据在 /api/customer/:id 受行级隔离保护，换一条路径形状不能绕过（S028-02）。
+	"GET /api/customer-oneid/:customer_id/identities": {
+		Table: "customers", IDColumn: "id", Param: "customer_id",
+		OwnerColumn: "owner_agent_id", AllowUnowned: true,
+		Note: "OneID 身份映射（手机/邮箱/open_id）",
+	},
+	// 把任意标识（手机号/邮箱/open_id）挂到目标客户名下，属写操作（S028-03）。
+	"POST /api/customer-oneid/:customer_id/identities": {
+		Table: "customers", IDColumn: "id", Param: "customer_id",
+		OwnerColumn: "owner_agent_id", AllowUnowned: true,
+		Note: "向客户追加身份标识：可造成 OneID 抢占/数据污染",
+	},
 	// 收件箱按行寻址的那批（详情/消息/打标/置顶/静音/删除消息）已在 service 层过
 	// InboxScope，不再重复登记；这里没有 inbox_conversations 的行不是"漏了"，
 	// 是它们已有执行点。登记表与 live 路由的差集由

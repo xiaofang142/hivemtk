@@ -152,19 +152,15 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 		}
 		role, exists := c.Get("role")
 		if !exists {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"code": 401,
-				"msg":  "未找到用户角色信息",
-			})
+			// 统一响应契约：前端 request.js 读 `message`，不是 `msg`。
+			// 裸 c.JSON 的 msg 字段会让所有 401/403 退化成通用失败提示。
+			response.Error(c, http.StatusUnauthorized, "未找到用户角色信息")
 			c.Abort()
 			return
 		}
 
 		if role != "admin" {
-			c.JSON(http.StatusForbidden, gin.H{
-				"code": 403,
-				"msg":  "权限不足，需要管理员权限",
-			})
+			response.Error(c, http.StatusForbidden, "权限不足，需要管理员权限")
 			c.Abort()
 			return
 		}

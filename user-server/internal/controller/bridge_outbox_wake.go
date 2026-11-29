@@ -33,7 +33,7 @@ func (c *BridgeOutboxWakeController) Stream(ctx *gin.Context) {
 		response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge account scope required"})
 		return
 	}
-	boundCtx, err := bridge.BridgeTenantForRequest(ctx.Request, channel, accountID)
+	boundCtx, _, err := bridge.BridgeTenantForRequest(ctx.Request, channel, accountID)
 	if err != nil {
 		response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge tenant scope unavailable"})
 		return

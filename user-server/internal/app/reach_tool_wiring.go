@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
 
 	"hivemtk-user/internal/repository"
@@ -27,6 +29,54 @@ func NewReachToolDepsWithAdapter(db *gorm.DB, adapter tooluse.ReachAdapter) tool
 		Pipeline:     &reachBatchPipelineAdapter{svc: service.NewReachPipelineService(repository.NewReachPipelineRepository(db))},
 		DB:           db,
 		SendPipeline: newReachSendPipelineWithDB(adapter, db),
+	}
+}
+
+// reachQuietDispatchers 进程级持久 quiet 延迟队列派发器登记表（F-S040-02）。
+//
+// 为什么需要登记：NewReachToolDepsWithAdapter 有多条装配路径（ReachToolProvider
+// 生产注册、RegisterAgentReachTools、端到端集成测试），每构造一次就 new 一个
+// PersistentQuietHoursQueue 并 Start 一个 1s 轮询协程。此前它挂在
+// context.Background() 上且没有 Stop，重复装配会留下 N 个派发器抢同一批
+// reach_deferred_outbound 行，优雅停机也收不回来。现在按 *gorm.DB 认身份：
+// 同一库只跑一个派发器，重复装配复用它；停止统一走 StopReachQuietDispatchers。
+var (
+	reachQuietMu          sync.Mutex
+	reachQuietDispatchers = map[*gorm.DB]*service.PersistentQuietHoursQueue{}
+)
+
+// startReachQuietDispatch 为 db 启动唯一的持久 quiet 延迟队列派发器。
+func startReachQuietDispatch(db *gorm.DB, q *service.PersistentQuietHoursQueue, sp service.SendPipeline) {
+	if db == nil || q == nil {
+		return
+	}
+	reachQuietMu.Lock()
+	defer reachQuietMu.Unlock()
+	if existing, ok := reachQuietDispatchers[db]; ok {
+		if existing.Running() {
+			return // 重复装配：复用在跑的派发器，不再起第二个
+		}
+		delete(reachQuietDispatchers, db)
+	}
+	q.Start(context.Background(), sp)
+	reachQuietDispatchers[db] = q
+}
+
+// StopReachQuietDispatchers 停止所有持久 quiet 延迟队列派发器并等待它们的
+// 轮询协程退出（F-S040-02）。
+//
+// cmd/api/main.go 在 router.Setup 之后注册 defer（LIFO 下先于持久层 Close 执行）：
+// 不先停，worker 会在库关掉后每秒打一行 "sql: database is closed"，停机窗口里
+// 还会继续用老管线出网。
+func StopReachQuietDispatchers(ctx context.Context) {
+	reachQuietMu.Lock()
+	pending := reachQuietDispatchers
+	reachQuietDispatchers = map[*gorm.DB]*service.PersistentQuietHoursQueue{}
+	reachQuietMu.Unlock()
+	for _, q := range pending {
+		if err := q.Stop(ctx); err != nil {
+			logger.Warnf("[reach] 持久 quiet 延迟队列停止超时: %v", err)
+		}
 	}
 }
 
@@ -97,7 +147,7 @@ func newReachSendPipelineWithDB(adapter tooluse.ReachAdapter, db *gorm.DB) toolu
 			}
 			cfg.QuietHoursDeferrer = q
 			sp = service.NewSendPipeline(cfg)
-			q.Start(context.Background(), sp)
+			startReachQuietDispatch(db, q, sp)
 			return &reachSendPipelineAdapter{sp: sp}
 		}
 		q := service.GetGlobalQuietHoursQueue()

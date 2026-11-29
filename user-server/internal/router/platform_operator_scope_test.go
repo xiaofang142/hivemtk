@@ -68,6 +68,9 @@ var platformOperatorPaths = []string{
 	"/api/backups/stats",
 	// 进程内路由注册表巡检（全局）
 	"/api/modules/uncovered-routes",
+	// 迁移写侧：跑平台级 schema 链（SystemScope）与任意版本 Down（全局删除/掉索引）
+	"/api/migration/task",
+	"/api/migration/rollback",
 	// 业务字典写侧：dictionaries / dictionary_transitions 是全局只读共享数据，
 	// 改词条是全局治理动作
 	"/api/manage/dictionaries/:parent/items",
@@ -89,6 +92,13 @@ var tenantScopedAdminPaths = []string{
 	"/api/manage/config-params",
 	"/api/modules/sync-logs",
 	"/api/sso/config",
+	// 迁移读侧：migration_records / upgrade_tasks 是全局表，但只读且只暴露版本/任务元数据，
+	// 运营排查需要租户 admin 可见 ⇒ 租户 admin 档（写侧才是平台运营方档）。
+	"/api/migration/records",
+	"/api/migration/history",
+	"/api/migration/task/:id",
+	"/api/migration/current-version",
+	"/api/migration/available",
 }
 
 // routePathsOf 收集一个引擎里注册的全部路径（去掉方法，只看路径）。
@@ -127,6 +137,8 @@ func newScopedEngine(t *testing.T) (tenantPaths, systemPaths map[string]bool) {
 	// 备份/恢复只有平台运营方档：全局表 backups / restore_records
 	setupBackupRoutes(systemAdmin, nil)
 	setupBackupAliases(systemAdmin, nil)
+	// 迁移路由按档位拆在两组：读侧租户 admin、写侧平台运营方。
+	setupMigrationRoutes(tenantAdmin, systemAdmin, nil)
 
 	return routePathsOf(tenantEngine), routePathsOf(systemEngine)
 }

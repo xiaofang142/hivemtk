@@ -4,6 +4,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
@@ -146,7 +147,7 @@ func (c *ScriptLibraryController) UpdateABConfig(ctx *gin.Context) {
 // RecordConversion POST /api/script-ab/conversion（转化回写：one_id/conversation_id/outcome）
 func (c *ScriptLibraryController) RecordConversion(ctx *gin.Context) {
 	var req struct {
-		OneID          string `json:"one_id" binding:"required"`
+		OneID          string `json:"one_id"`
 		ConversationID string `json:"conversation_id"`
 		Outcome        string `json:"outcome"`
 	}
@@ -154,7 +155,19 @@ func (c *ScriptLibraryController) RecordConversion(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误："+err.Error())
 		return
 	}
-	if err := c.abSvc.RecordConversion(ctx.Request.Context(), req.OneID, req.ConversationID, req.Outcome); HandleServiceError(ctx, err) {
+	oneID := strings.TrimSpace(req.OneID)
+	conversationID := strings.TrimSpace(req.ConversationID)
+	// 归因回写必须有锚点：两者皆空会让仓储按 converted=false + 时间窗匹配
+	// 租户内全部未转化曝光（F-S020-02）。长度按列宽封顶，避免溢出成 500。
+	if oneID == "" && conversationID == "" {
+		response.Error(ctx, http.StatusBadRequest, "one_id 与 conversation_id 至少提供一个")
+		return
+	}
+	if len(oneID) > 128 || len(conversationID) > 64 {
+		response.Error(ctx, http.StatusBadRequest, "one_id 或 conversation_id 超出长度限制")
+		return
+	}
+	if err := c.abSvc.RecordConversion(ctx.Request.Context(), oneID, conversationID, req.Outcome); HandleServiceError(ctx, err) {
 		return
 	}
 	response.Success(ctx, gin.H{"recorded": true}, "ok")

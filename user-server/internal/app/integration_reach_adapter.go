@@ -22,6 +22,7 @@ import (
 	"hivemtk-user/internal/dto"
 	email "hivemtk-user/internal/email/service"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
@@ -649,8 +650,19 @@ func (a *IntegrationReachAdapter) Recall(ctx context.Context, channel, msgID str
 	if a.db == nil {
 		return ErrIntegrationServiceNotConfigured
 	}
+	// F-S040-01：msg_id 只在租户内唯一（唯一索引是 (tenant_id, platform, msg_id,
+	// conversation_id, direction) 四元组），不带 tenant 谓词就能用别的租户的消息键
+	// 定位到它的行，再由 recallTelegram/Feishu/WeCom 拿它的账号令牌出网。
+	// 多租户模式下 ctx 没有绑定一律按"查无此行"收口：绝不回落默认租户，
+	// 那会把一次漏配变成静默跨租户操作。
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 {
+		logger.Ctx(ctx).Warn().Str("channel", channel).Str("msg_id", msgID).
+			Msg("reach recall 拒绝：多租户模式下 ctx 无租户绑定")
+		return fmt.Errorf("recall(%s): 查 message_hub 无此行: %w", channel, ErrHubKeyNotFound)
+	}
 	var hub model.MessageHub
-	if err := a.db.WithContext(ctx).Where("msg_id = ?", msgID).First(&hub).Error; err != nil {
+	if err := a.db.WithContext(ctx).Where("tenant_id = ? AND msg_id = ?", tenantID, msgID).First(&hub).Error; err != nil {
 		return fmt.Errorf("recall(%s): 查 message_hub 无此行: %w", channel, ErrHubKeyNotFound)
 	}
 	return a.RecallHub(ctx, &hub)
@@ -670,6 +682,15 @@ func (a *IntegrationReachAdapter) Recall(ctx context.Context, channel, msgID str
 func (a *IntegrationReachAdapter) RecallHub(ctx context.Context, hub *model.MessageHub) error {
 	if hub == nil {
 		return &service.RecallFailure{Kind: service.RecallKindChannelError, Err: errors.New("nil hub row")}
+	}
+	// F-S040-01：行与请求 ctx 的租户必须一致。Recall 已按租户定位行；HTTP 路径
+	// 的行来自仓储（按 id 定位），这里再对一次，避免把别人的行交给 recallXxx
+	// 去取账号令牌。查无此行式拒绝，不泄漏"这行存在"。
+	if ctxTID, ok := tenant.FromContext(ctx); ok && hub.TenantID != 0 && hub.TenantID != ctxTID {
+		return &service.RecallFailure{
+			Kind: service.RecallKindChannelError,
+			Err:  fmt.Errorf("recall(%s): %w", hub.Platform, ErrHubKeyNotFound),
+		}
 	}
 	if bridge.IsBridgeChannel(hub.Platform) {
 		return &service.RecallFailure{
@@ -734,6 +755,26 @@ func recallWindow(platform string) (time.Duration, bool) {
 	}
 }
 
+// recallAccountTenantID 账号行读取的租户谓词（F-S040-01）。
+//
+// hub 行自带 TenantID（Recall 已按 ctx 租户定位；HTTP 路径的行按 id 定位后再由
+// RecallHub 对租户），ctx 另有绑定时要求两者一致——不一致说明拿的是别人的行，
+// 返回 0 让随后的查询自然查不到（按"查无此行"收口）。两者都取不到时同样返回 0：
+// on 模式无绑定绝不回落默认租户，那正是一次跨租户读。
+func recallAccountTenantID(ctx context.Context, hub *model.MessageHub) uint {
+	tid := hub.TenantID
+	if ctxTID, ok := tenant.FromContext(ctx); ok {
+		if tid != 0 && tid != ctxTID {
+			return 0
+		}
+		return ctxTID
+	}
+	if tid == 0 {
+		return tenant.WriteTenantID(ctx)
+	}
+	return tid
+}
+
 // recallTelegram 平台撤回（Telegram deleteMessage）。
 func (a *IntegrationReachAdapter) recallTelegram(ctx context.Context, hub *model.MessageHub) error {
 	if a.tg == nil {
@@ -746,7 +787,8 @@ func (a *IntegrationReachAdapter) recallTelegram(ctx context.Context, hub *model
 	}
 
 	var acc model.TelegramAccount
-	if err := a.db.WithContext(ctx).Where("id = ?", hub.AccountID).First(&acc).Error; err != nil {
+	tenantID := recallAccountTenantID(ctx, hub)
+	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
 		return fmt.Errorf("recallTelegram: 查 TelegramAccount 无此行: %w", err)
 	}
 
@@ -790,7 +832,8 @@ func (a *IntegrationReachAdapter) recallFeishu(ctx context.Context, hub *model.M
 	}
 
 	var acc model.FeishuAccount
-	if err := a.db.WithContext(ctx).Where("id = ?", hub.AccountID).First(&acc).Error; err != nil {
+	tenantID := recallAccountTenantID(ctx, hub)
+	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
 		return fmt.Errorf("recallFeishu: 查 FeishuAccount 无此行: %w", err)
 	}
 
@@ -858,7 +901,8 @@ func (a *IntegrationReachAdapter) recallWeCom(ctx context.Context, hub *model.Me
 	}
 
 	var acc model.WeComAccount
-	if err := a.db.WithContext(ctx).Where("id = ?", hub.AccountID).First(&acc).Error; err != nil {
+	tenantID := recallAccountTenantID(ctx, hub)
+	if err := a.db.WithContext(ctx).Where("id = ? AND tenant_id = ?", hub.AccountID, tenantID).First(&acc).Error; err != nil {
 		return fmt.Errorf("recallWeCom: 查 WeComAccount 无此行: %w", err)
 	}
 

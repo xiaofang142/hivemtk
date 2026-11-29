@@ -23,6 +23,11 @@ func TestNormalizePublicBaseURL(t *testing.T) {
 		{name: "https with subdomain kept", in: "https://chat.example.com", want: "https://chat.example.com"},
 		{name: "https with path kept", in: "https://example.com/api", want: "https://example.com/api"},
 		{name: "uppercase scheme lowercased only when http+port", in: "HTTP://Example.com:8443", want: "https://Example.com:8443"},
+		// F-S001-10 行为矩阵：升级规则不看主机是否回环/内网（理由见 NormalizePublicBaseURL 注释）。
+		{name: "loopback http+port → upgraded (webhook registrar rejects http)", in: "http://127.0.0.1:8080", want: "https://127.0.0.1:8080"},
+		{name: "lan http+port → upgraded", in: "http://192.168.1.10:8204", want: "https://192.168.1.10:8204"},
+		{name: "ipv6 literal http+port → upgraded", in: "http://[::1]:8080", want: "https://[::1]:8080"},
+		{name: "loopback http without port → kept", in: "http://localhost", want: "http://localhost"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

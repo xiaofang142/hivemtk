@@ -27,17 +27,9 @@ func NewRagConfigController(service *service.RagConfigService) *RagConfigControl
 // 入参侧 json tag 未动（创建/更新仍要收 key）；Update 走 SELECT-then-MERGE，
 // 空 key=保留旧值，前端不带 key 保存不会清掉已存密钥。
 func sanitizeRagProduct(p *model.RagProduct) *model.RagProduct {
-	if p == nil {
-		return nil
-	}
-	out := *p
-	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
-	out.LLMProviderConfig.APIKey = ""
-	out.EmbeddingProviderConfig.APIKeySet = out.EmbeddingProviderConfig.APIKey != ""
-	out.EmbeddingProviderConfig.APIKey = ""
-	out.RerankProviderConfig.APIKeySet = out.RerankProviderConfig.APIKey != ""
-	out.RerankProviderConfig.APIKey = ""
-	return &out
+	// 实现在 model 层，与 controller/rag_product.go 的 legacy 别名口共用同一份，
+	// 避免两个控制器再次漂移（S011-01）。
+	return p.SanitizeForResponse()
 }
 
 func (ctrl *RagConfigController) RegisterRoutes(router *gin.RouterGroup) {

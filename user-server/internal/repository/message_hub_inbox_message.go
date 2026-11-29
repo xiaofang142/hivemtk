@@ -28,9 +28,17 @@ func (r *MessageHubRepository) CreateWithInboxTx(
 		return r.Create(ctx, hub)
 	}
 
+	// 去重键必须是真正唯一键 (tenant_id, platform, msg_id, conversation_id, direction)：
+	// 只用 msg_id 会把「另一会话里的同一平台消息号」当成重复（TG/飞书/QQ 的
+	// message_id 按聊天独立计数），既不落库也跳过会话预览/未读刷新 —— 静默丢消息。
+	// tenant_id 由隔离 callback 按 ctx 注入（on 模式未绑定即 fail-closed），
+	// 库级兜底见 migrate.go 的 uni_message_hub_platform_msg_conv。
 	if hub.MsgID != "" {
 		var existing model.MessageHub
-		if err := r.db.WithContext(ctx).Where("msg_id = ?", hub.MsgID).First(&existing).Error; err == nil {
+		if err := r.db.WithContext(ctx).
+			Where("platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+				hub.Platform, hub.MsgID, hub.ConversationID, hub.Direction).
+			First(&existing).Error; err == nil {
 			return nil
 		}
 	}

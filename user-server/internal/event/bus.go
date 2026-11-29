@@ -15,6 +15,7 @@ package event
 import (
 	"context"
 	"reflect"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -50,6 +51,8 @@ type EventBus struct {
 	wg             sync.WaitGroup
 	stopped        bool
 	stopMu         sync.Mutex
+	drainWG        sync.WaitGroup // 在途 Publish：Stop 关 stopCh 前先等它们完成入队
+	done           chan struct{}  // Stop 完成信号；并发 Stop 等待同一终态
 }
 
 // New 创建事件总线
@@ -74,6 +77,7 @@ func New(workerCount, queueSize int) *EventBus {
 		criticalQueue:  make(chan Event, queueSize),
 		criticalTopics: map[string]bool{TopicCustomerMessageReceived: true},
 		stopCh:         make(chan struct{}),
+		done:           make(chan struct{}),
 	}
 	for i := 0; i < workerCount; i++ {
 		b.wg.Add(1)
@@ -127,7 +131,9 @@ func (b *EventBus) Publish(evt Event) {
 		logger.Warnf("[EventBus] bus stopped, dropping event topic=%s", evt.Topic)
 		return
 	}
+	b.drainWG.Add(1)
 	b.stopMu.Unlock()
+	defer b.drainWG.Done()
 
 	if evt.Timestamp.IsZero() {
 		evt.Timestamp = time.Now()
@@ -180,26 +186,57 @@ func (b *EventBus) dispatch(evt Event) {
 	b.mu.RUnlock()
 
 	for _, h := range handlersCopy {
-		if err := h(evt); err != nil {
-			logger.Errorf("[EventBus] handler error topic=%s err=%v", evt.Topic, err)
+		b.invokeHandler(h, evt)
+	}
+}
+
+// invokeHandler 调用单个 handler：返回错误只记录；panic 在本次调用内 recover，
+// 一个订阅者的 nil deref / 类型断言不能炸掉整个进程（其余 handler 继续执行）。
+func (b *EventBus) invokeHandler(h Handler, evt Event) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Errorf("[EventBus] handler panic topic=%s panic=%v stack=%s", evt.Topic, r, debug.Stack())
 		}
+	}()
+	if err := h(evt); err != nil {
+		logger.Errorf("[EventBus] handler error topic=%s err=%v", evt.Topic, err)
 	}
 }
 
 // Stop 优雅关闭：等待所有已入队事件处理完成
-// 可重复调用（幂等）
+//
+// 可重复/并发调用（幂等）；并发调用会等待同一关闭完成。
+// stopMu 只保护 stopped 标志的切换，**不跨 wg.Wait 持有**：handler 在收尾时
+// 再 Publish（事件链）或调用 GetGlobalBus 会立即返回，不会与 Stop 互锁。
 func (b *EventBus) Stop() {
 	if b == nil {
 		return
 	}
 	b.stopMu.Lock()
-	defer b.stopMu.Unlock()
 	if b.stopped {
+		done := b.done
+		b.stopMu.Unlock()
+		if done != nil {
+			<-done
+		}
 		return
 	}
 	b.stopped = true
-	close(b.stopCh)
+	stopCh, done := b.stopCh, b.done
+	b.stopMu.Unlock()
+
+	if stopCh == nil {
+		// 零值总线（从未 New）：没有 worker 可等待。
+		return
+	}
+	// stopped 已置位，不会再有新的 Publish 注册；等在途生产者把事件入队后再关
+	// stopCh，worker 才能完整 drain，避免"通过 stopped 检查却丢事件"。
+	b.drainWG.Wait()
+	close(stopCh)
 	b.wg.Wait()
+	if done != nil {
+		close(done)
+	}
 }
 
 // HasSubscribers 检查指定主题是否有订阅者（用于测试和调试）
@@ -351,11 +388,15 @@ func warnIfTenantMissing(topic string, payload any) {
 }
 
 // StopGlobal 停止全局事件总线（main.go 退出时调用）
+//
+// 先在 globalMu 内取走并清空全局引用，再在锁外 Stop：handler 内调用
+// GetGlobalBus（RLock 同一把锁）不会卡住关闭流程。
 func StopGlobal() {
 	globalMu.Lock()
-	defer globalMu.Unlock()
-	if globalBus != nil {
-		globalBus.Stop()
-		globalBus = nil
+	b := globalBus
+	globalBus = nil
+	globalMu.Unlock()
+	if b != nil {
+		b.Stop()
 	}
 }

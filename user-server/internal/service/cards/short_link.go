@@ -105,9 +105,12 @@ func (s *shortLinkService) Create(ctx context.Context, req *dto.CreateShortLinkR
 		Title:       req.Title,
 		Description: req.Description,
 		DomainID:    req.DomainID,
-		Password:    req.Password,
 		ExpireTime:  req.ExpireTime,
 		Status:      1,
+	}
+	// S011-02：访问密码只落 bcrypt 摘要，明文不落库。
+	if err := shortLink.HashAccessPassword(req.Password); err != nil {
+		return nil, errors.New("访问密码过长或无法处理")
 	}
 
 	err := s.shortLinkRepo.Create(ctx, shortLink)
@@ -151,7 +154,15 @@ func (s *shortLinkService) Update(ctx context.Context, req *dto.UpdateShortLinkR
 	shortLink.OriginalURL = req.OriginalURL
 	shortLink.Title = req.Title
 	shortLink.Description = req.Description
-	shortLink.Password = req.Password
+	// S011-02：空密码 = 保留旧值（前端不再能回显明文，留空保存不应静默清除
+	// 访问控制）；要清空必须显式 clear_password。
+	if req.ClearPassword {
+		shortLink.Password = ""
+	} else if req.Password != "" {
+		if err := shortLink.HashAccessPassword(req.Password); err != nil {
+			return nil, errors.New("访问密码过长或无法处理")
+		}
+	}
 	shortLink.ExpireTime = req.ExpireTime
 	shortLink.Status = req.Status
 
@@ -246,8 +257,15 @@ func (s *shortLinkService) AccessShortLink(ctx context.Context, req *dto.AccessS
 		return nil, errors.New("短链已过期或已禁用")
 	}
 
-	if shortLink.Password != "" && shortLink.Password != req.Password {
+	// S011-02：双读兼容存量明文；校验通过后立即改写成 bcrypt 摘要。
+	if ok, legacy := shortLink.VerifyAccessPassword(req.Password); !ok {
 		return nil, errors.New("密码错误")
+	} else if legacy && shortLink.Password != "" {
+		if err := shortLink.HashAccessPassword(req.Password); err == nil {
+			if updErr := s.shortLinkRepo.Update(ctx, shortLink); updErr != nil {
+				logger.Errorf("短链 %d 访问密码重哈希失败: %v", shortLink.ID, updErr)
+			}
+		}
 	}
 
 	err = s.shortLinkRepo.IncreaseClickCount(ctx, shortLink.ID)
@@ -327,7 +345,7 @@ func (s *shortLinkService) modelToResponse(ctx context.Context, shortLink *model
 		Title:       shortLink.Title,
 		Description: shortLink.Description,
 		DomainID:    shortLink.DomainID,
-		Password:    shortLink.Password,
+		HasPassword: shortLink.HasAccessPassword(),
 		ExpireTime:  shortLink.ExpireTime,
 		ClickCount:  shortLink.ClickCount,
 		Status:      shortLink.Status,

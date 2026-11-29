@@ -916,6 +916,9 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		writeBridgeTenantError(c, terr)
 		return
 	}
+	// off 模式身份解析不写回租户（保持入站/WS 既有语义），但出站认领必须带租户。
+	ctx = bindBridgeOutboundTenant(ctx)
+	c.Request = c.Request.WithContext(ctx)
 	if ident, ok := BridgeIdentityFromContext(c); ok {
 		if channel == "" {
 			channel = ident.Channel
@@ -1060,6 +1063,9 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 		writeBridgeTenantError(c, terr)
 		return
 	}
+	// 与 outbox 对齐：off 模式出站 ack 也必须带默认租户，否则旧批量路径能写、
+	// 能力校验路径 403，前端看到的状态会分裂。
+	c.Request = c.Request.WithContext(bindBridgeOutboundTenant(c.Request.Context()))
 	var req BridgeOutboxAckRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "invalid body"})

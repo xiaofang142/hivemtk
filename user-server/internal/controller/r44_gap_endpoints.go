@@ -3,7 +3,10 @@ package controller
 import (
 	"context"
 	"net/http"
+	"net/mail"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	ksvc "hivemtk-user/internal/aiagent/knowledge/service"
@@ -14,6 +17,7 @@ import (
 	emailsvc "hivemtk-user/internal/service/email"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/time/rate"
 )
 
 // BackupGapController backup 页面端点组
@@ -249,11 +253,60 @@ func (c *AnalyticsGapController) Path(ctx *gin.Context) {
 // EmailGapController 邮件送达端点组
 type EmailGapController struct {
 	svc *service.EmailGapService
+
+	// /email/test-send 的可替换接缝：生产默认走 EmailService.Send 与退订名单，
+	// 测试注入假实现即可断言"未退订才发、退订拒发"而不真连 SMTP / 数据库。
+	testSendMail         func(ctx context.Context, to, subject, html string) (string, error)
+	testSendUnsubscribed func(ctx context.Context, email string) bool
+	testSendLimiter      *testSendRateLimiter
+}
+
+// maxTestSendRecipients 单次测试发送的收件人上限。
+// 测试发信是连通性验证工具，不是群发通道；5 个足以覆盖"自己 + 同事 + 外部邮箱"。
+const maxTestSendRecipients = 5
+
+// testSendRateLimiter 按操作者（user_id）分桶的测试发信限流器：
+// 突发 3 次、之后每分钟补 1 次，防止管理员账号被脚本化滥用为群发器。
+type testSendRateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]*rate.Limiter
+}
+
+func newTestSendRateLimiter() *testSendRateLimiter {
+	return &testSendRateLimiter{buckets: make(map[string]*rate.Limiter)}
+}
+
+func (l *testSendRateLimiter) Allow(key string) bool {
+	if l == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		// 桶数量上限：键来自 user_id/ClientIP，正常规模很小；异常增长时整体重置，
+		// 宁可让限流窗口短暂重开，也不让 map 无界增长。
+		if len(l.buckets) >= 10000 {
+			l.buckets = make(map[string]*rate.Limiter)
+		}
+		b = rate.NewLimiter(rate.Every(time.Minute), 3)
+		l.buckets[key] = b
+	}
+	return b.Allow()
 }
 
 // NewEmailGapController 构造
 func NewEmailGapController() *EmailGapController {
-	return &EmailGapController{svc: service.NewEmailGapServiceFromGlobal()}
+	unsub := emailsvc.NewEmailUnsubscribeService(nil)
+	return &EmailGapController{
+		svc:                  service.NewEmailGapServiceFromGlobal(),
+		testSendUnsubscribed: unsub.IsUnsubscribed,
+		testSendMail: func(ctx context.Context, to, subject, html string) (string, error) {
+			svc := emailsvc.NewEmailServiceAuto(service.NewMessageHubService())
+			return svc.Send(ctx, 0, to, subject, html, nil)
+		},
+		testSendLimiter: newTestSendRateLimiter(),
+	}
 }
 
 // @Summary      查询邮件送达率统计（按天窗口）
@@ -327,7 +380,19 @@ func (c *EmailGapController) SuspendDomain(ctx *gin.Context) {
 // @Tags      email-gap
 // @Router    /api/email/test-send [post]
 // TestSend POST /api/email/test-send {subject, html, to[]}
+//
+// 这是管理员连通性自测，不是群发入口：路由层 doRegAdmin + 本函数角色复核双重
+// 限制；收件人 ≤5 并逐条解析去重；命中退订名单的收件人整单拒发；按操作者限流。
+// 早先的实现对任意登录用户开放、无收件人上限、也不查退订名单，等于把租户 SMTP
+// 域借给任何 agent 发任意 HTML（钓鱼/品牌滥用/配额耗尽）。
 func (c *EmailGapController) TestSend(ctx *gin.Context) {
+	// 纵深防御：路由已限管理员，但 handler 本身也拒绝非管理员，
+	// 避免未来被误挂到 auth 组时静默恢复成任意用户可发。
+	if role := ctx.GetString("role"); role != "admin" {
+		response.Error(ctx, http.StatusForbidden, "权限不足，需要管理员权限")
+		return
+	}
+
 	var req struct {
 		Subject string   `json:"subject" binding:"required"`
 		HTML    string   `json:"html" binding:"required"`
@@ -337,11 +402,49 @@ func (c *EmailGapController) TestSend(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "请求参数错误："+err.Error())
 		return
 	}
-	svc := emailsvc.NewEmailServiceAuto(service.NewMessageHubService())
+
+	recipients, ok := normalizeTestSendRecipients(req.To)
+	if !ok {
+		response.Error(ctx, http.StatusBadRequest,
+			"收件人必须是合法邮箱且不超过 "+strconv.Itoa(maxTestSendRecipients)+" 个")
+		return
+	}
+
+	// 按操作者限流（user_id 缺失时退化为 IP，仅用于测试装配缺失的防御路径）。
+	actor := strconv.FormatUint(uint64(currentStaffUserID(ctx)), 10)
+	if actor == "0" {
+		actor = ctx.ClientIP()
+	}
+	if !c.testSendLimiter.Allow(actor) {
+		response.Error(ctx, http.StatusTooManyRequests, "测试发信过于频繁，请稍后再试")
+		return
+	}
+
+	// 发送前统一做退订检查：任一收件人已退订则整单拒发，避免"部分已发"后
+	// 才发现合规拦截。查询失败按项目既有口径记日志并放行（IsUnsubscribed 的语义）。
+	unsub := c.testSendUnsubscribed
+	if unsub == nil {
+		unsub = emailsvc.NewEmailUnsubscribeService(nil).IsUnsubscribed
+	}
+	for _, to := range recipients {
+		if unsub(ctx.Request.Context(), to) {
+			response.Error(ctx, http.StatusBadRequest, "收件人已退订，拒绝发送："+to)
+			return
+		}
+	}
+
+	send := c.testSendMail
+	if send == nil {
+		es := emailsvc.NewEmailServiceAuto(service.NewMessageHubService())
+		send = func(ctx context.Context, to, subject, html string) (string, error) {
+			return es.Send(ctx, 0, to, subject, html, nil)
+		}
+	}
+
 	sent, failed := 0, 0
 	var lastErr error
-	for _, to := range req.To {
-		if _, err := svc.Send(ctx.Request.Context(), 0, to, req.Subject, req.HTML, nil); err != nil {
+	for _, to := range recipients {
+		if _, err := send(ctx.Request.Context(), to, req.Subject, req.HTML); err != nil {
 			failed++
 			lastErr = err
 			continue
@@ -353,6 +456,36 @@ func (c *EmailGapController) TestSend(ctx *gin.Context) {
 		return
 	}
 	response.Success(ctx, gin.H{"sent": sent, "failed": failed}, "测试发送完成")
+}
+
+// normalizeTestSendRecipients 解析、校验并去重测试发信收件人。
+// 返回 ok=false 表示存在非法地址或数量超限（调用方统一回 400）。
+func normalizeTestSendRecipients(raw []string) ([]string, bool) {
+	if len(raw) == 0 || len(raw) > maxTestSendRecipients {
+		return nil, false
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		item = strings.TrimSpace(item)
+		if item == "" || strings.ContainsAny(item, "\r\n") {
+			return nil, false
+		}
+		addr, err := mail.ParseAddress(item)
+		if err != nil || addr.Address == "" || strings.ContainsAny(addr.Address, "\r\n") {
+			return nil, false
+		}
+		key := strings.ToLower(addr.Address)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, addr.Address)
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
 }
 
 // @Summary      查询 RFM 用户分层矩阵

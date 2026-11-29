@@ -138,6 +138,11 @@ func (r *ReachQuotaRepository) MarkUnknownIntent(ctx context.Context, intentID, 
 
 // ReleaseIntent 确定未发送才可释放：reserved → released 并返还额度。
 // committed（已发生的动作不得错误返额）与 unknown（结果未知不释放）拒绝。
+//
+// 状态 CAS 是唯一仲裁者：先读只为区分「令牌不匹配 / 非法状态 / 已释放幂等」，
+// 真正决定是否返额的是 `reserved → released` 的条件更新。并发释放中只有
+// RowsAffected==1 的调用会扣减 counter，其余调用按幂等返回 nil——读后写路径
+// 否则会让两次并发释放各扣一次，把硬配额悄悄放宽。
 func (r *ReachQuotaRepository) ReleaseIntent(ctx context.Context, intentID, token string) error {
 	if r == nil || r.db == nil {
 		return errors.New("reach quota repository not initialized")
@@ -150,23 +155,28 @@ func (r *ReachQuotaRepository) ReleaseIntent(ctx context.Context, intentID, toke
 		if rec.Token != token {
 			return ErrQuotaTokenMismatch
 		}
-		if rec.State == model.QuotaStateCommitted {
+		switch rec.State {
+		case model.QuotaStateCommitted:
 			return ErrQuotaInvalidState // 取消已提交动作不得错误返额
-		}
-		if rec.State == model.QuotaStateUnknown {
+		case model.QuotaStateUnknown:
 			return ErrQuotaInvalidState // unknown 不释放：可能已发生的动作不能当未发生
-		}
-		if rec.State == model.QuotaStateReleased {
+		case model.QuotaStateReleased:
 			return nil // 幂等
 		}
-		// reserved → released：返还额度（同事务）
-		if err := tx.Model(&model.ReachQuotaCounter{}).
-			Where("scope = ? AND day = ?", rec.Scope, rec.Day).
-			Update("used", gorm.Expr("GREATEST(used - 1, 0)")).Error; err != nil {
-			return err
+		res := tx.Model(&model.ReachQuotaReservation{}).
+			Where("id = ? AND token = ? AND state = ?", rec.ID, token, model.QuotaStateReserved).
+			Update("state", model.QuotaStateReleased)
+		if res.Error != nil {
+			return res.Error
 		}
-		return tx.Model(&model.ReachQuotaReservation{}).Where("id = ?", rec.ID).
-			Update("state", model.QuotaStateReleased).Error
+		if res.RowsAffected == 0 {
+			// 并发释放已抢先完成（状态已不是 reserved）：幂等成功，不再返额。
+			return nil
+		}
+		// 只有 CAS 成功的这一次调用返额（同事务）。
+		return tx.Model(&model.ReachQuotaCounter{}).
+			Where("scope = ? AND day = ?", rec.Scope, rec.Day).
+			Update("used", gorm.Expr("GREATEST(used - 1, 0)")).Error
 	})
 }
 

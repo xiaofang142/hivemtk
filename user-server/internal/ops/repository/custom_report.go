@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"hivemtk-user/internal/ops/model"
@@ -10,6 +11,13 @@ import (
 
 	"gorm.io/gorm"
 )
+
+// ErrReportDimUnsupported 报表维度不在该数据源的可用列映射内。
+//
+// 历史实现把未知维度静默回落到某个默认列（users 源甚至把 user_type 画成
+// churn_risk 分布），调用方拿到的是「形状正确、语义错误」的图表且没有任何错误。
+// 现在未知维度一律显式报错，由 service 翻成参数错误（HTTP 400）。
+var ErrReportDimUnsupported = errors.New("不支持的报表维度")
 
 // CustomReportRepository 自定义报表仓库
 type CustomReportRepository struct {
@@ -186,11 +194,11 @@ type CustomReportAgentAggRow struct {
 	AvgResponseTime float64
 }
 
-// AggregateSessionsByDim 按维度聚合 customer_sessions（dimField→SQL 表达式映射逐字保留）。
-// 与 messages 源 / report_filter 白名单对齐：platform 是合法维度，不能静默落到
-// default 的 status 列（曾把平台分布画成会话状态分布）。
+// AggregateSessionsByDim 按维度聚合 customer_sessions。
+// 每个分支必须是白名单内的固定列；未知维度返回 ErrReportDimUnsupported，
+// 不再静默落到 status（曾把平台分布画成会话状态分布）。
 func (r *CustomReportRepository) AggregateSessionsByDim(ctx context.Context, dimField string, conds []string, args []any) ([]CustomReportSessionAggRow, error) {
-	var groupExpr, dimValueExpr string // 分支（含 default）各自赋值
+	var groupExpr, dimValueExpr string
 	switch dimField {
 	case "date", "created_at":
 		groupExpr = "DATE(created_at)"
@@ -201,9 +209,11 @@ func (r *CustomReportRepository) AggregateSessionsByDim(ctx context.Context, dim
 	case "platform":
 		groupExpr = "COALESCE(NULLIF(platform, ''), 'unknown')"
 		dimValueExpr = "COALESCE(NULLIF(platform, ''), 'unknown')"
-	default:
+	case "status":
 		groupExpr = "status"
 		dimValueExpr = "status::text"
+	default:
+		return nil, fmt.Errorf("%w: sessions.%q", ErrReportDimUnsupported, dimField)
 	}
 
 	q := r.db.WithContext(ctx).Table("customer_sessions").
@@ -218,9 +228,11 @@ func (r *CustomReportRepository) AggregateSessionsByDim(ctx context.Context, dim
 	return aggs, nil
 }
 
-// AggregateMessagesByDim 按维度聚合 unified_messages（dimField→SQL 表达式映射逐字保留）。
+// AggregateMessagesByDim 按维度聚合 unified_messages。
+// msg_type 是历史报表模板（006_custom_reports.sql）使用的字段名，与 content_type
+// 同义；两者都映射到 content_type 列。未知维度返回 ErrReportDimUnsupported。
 func (r *CustomReportRepository) AggregateMessagesByDim(ctx context.Context, dimField string, conds []string, args []any) ([]CustomReportAggRow, error) {
-	var dimValueExpr, groupExpr string // 三个分支（含 default）各自赋值
+	var dimValueExpr, groupExpr string
 	switch dimField {
 	case "date", "created_at":
 		groupExpr = "DATE(created_at)"
@@ -228,9 +240,11 @@ func (r *CustomReportRepository) AggregateMessagesByDim(ctx context.Context, dim
 	case "platform":
 		groupExpr = "COALESCE(platform, 'unknown')"
 		dimValueExpr = "COALESCE(platform, 'unknown')"
-	default:
+	case "content_type", "msg_type":
 		groupExpr = "COALESCE(content_type, 'unknown')"
 		dimValueExpr = "COALESCE(content_type, 'unknown')"
+	default:
+		return nil, fmt.Errorf("%w: messages.%q", ErrReportDimUnsupported, dimField)
 	}
 
 	q := r.db.WithContext(ctx).
@@ -246,9 +260,9 @@ func (r *CustomReportRepository) AggregateMessagesByDim(ctx context.Context, dim
 	return aggs, nil
 }
 
-// AggregateCluesByDim 按维度聚合 clues（dimField→SQL 表达式映射逐字保留）。
+// AggregateCluesByDim 按维度聚合 clues。未知维度返回 ErrReportDimUnsupported。
 func (r *CustomReportRepository) AggregateCluesByDim(ctx context.Context, dimField string, conds []string, args []any) ([]CustomReportAggRow, error) {
-	var dimValueExpr, groupExpr string // 各分支（含 default）各自赋值
+	var dimValueExpr, groupExpr string
 	switch dimField {
 	case "is_verify":
 		dimValueExpr = "is_verify::text"
@@ -259,9 +273,11 @@ func (r *CustomReportRepository) AggregateCluesByDim(ctx context.Context, dimFie
 	case "is_group":
 		dimValueExpr = "is_group::text"
 		groupExpr = "is_group"
-	default:
+	case "type":
 		dimValueExpr = "type::text"
 		groupExpr = "type"
+	default:
+		return nil, fmt.Errorf("%w: clues.%q", ErrReportDimUnsupported, dimField)
 	}
 
 	q := r.db.WithContext(ctx).Table("clues").
@@ -276,19 +292,23 @@ func (r *CustomReportRepository) AggregateCluesByDim(ctx context.Context, dimFie
 	return aggs, nil
 }
 
-// AggregateUsersByDim 按维度聚合 customers（dimField→SQL 表达式映射逐字保留）。
+// AggregateUsersByDim 按维度聚合 customers。
+//
+// customers 表没有 user_type 列：历史实现把 user_type 与 churn_risk 合并到
+// churn_risk 分支，导致「用户类型」报表实际画的是流失风险分布。现在 user_type
+// 与任何未知字段一样返回 ErrReportDimUnsupported；产品若确实需要该维度，必须
+// 先加列/迁移，再在白名单里显式登记。
 func (r *CustomReportRepository) AggregateUsersByDim(ctx context.Context, dimField string, conds []string, args []any) ([]CustomReportAggRow, error) {
-	var groupExpr, dimValueExpr string // 三个分支（含 default）各自赋值
+	var groupExpr, dimValueExpr string
 	switch dimField {
-	case "user_type", "churn_risk":
+	case "churn_risk":
 		groupExpr = "churn_risk"
 		dimValueExpr = "churn_risk::text"
 	case "date", "created_at":
 		groupExpr = "DATE(created_at)"
 		dimValueExpr = "TO_CHAR(DATE(created_at), 'YYYY-MM-DD')"
 	default:
-		groupExpr = "DATE(created_at)"
-		dimValueExpr = "TO_CHAR(DATE(created_at), 'YYYY-MM-DD')"
+		return nil, fmt.Errorf("%w: users.%q", ErrReportDimUnsupported, dimField)
 	}
 
 	q := r.db.WithContext(ctx).

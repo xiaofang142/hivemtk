@@ -36,7 +36,12 @@ type OIDCConfig struct {
 	RoleClaim     string
 	DefaultRole   string
 	AutoProvision bool
-	HTTPTimeout   time.Duration
+	// TrustEmail 显式声明信任该 IdP 的 email claim（不要求 email_verified）。
+	// 只给"从不发 email_verified"的 IdP 用；默认 false，未验证邮箱不参与账号绑定。
+	TrustEmail bool
+	// AllowInsecureHTTP 开发态允许 http://回环 的 IdP 端点（生产必须为 false）。
+	AllowInsecureHTTP bool
+	HTTPTimeout       time.Duration
 
 	AuthorizationEndpoint string
 	TokenEndpoint         string
@@ -52,7 +57,15 @@ type OIDCProvider struct {
 	jwks        *JWKS
 	lastRefresh time.Time
 	http        *http.Client
+	guardedOnce sync.Once
+	guarded     *http.Client
 }
+
+// maxSSOBodyBytes discovery / JWKS / token 响应体上限（1 MiB 对这三类文档绰绰有余）。
+const maxSSOBodyBytes = 1 << 20
+
+// maxSSOErrorBodyBytes 非 200 响应体只留一句错误摘要，避免被巨量错误页拖垮。
+const maxSSOErrorBodyBytes = 4 << 10
 
 // DiscoveryDoc OIDC Discovery 文档
 type DiscoveryDoc struct {
@@ -144,15 +157,51 @@ func NewOIDCProvider(cfg OIDCConfig) *OIDCProvider {
 	return &OIDCProvider{cfg: cfg}
 }
 
+// config 返回一致的配置快照（所有读 p.cfg 的地方都走这里，避免与 SetRedirectURL 竞争）。
+func (p *OIDCProvider) config() OIDCConfig {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cfg
+}
+
+func (p *OIDCProvider) discoverySnapshot() *DiscoveryDoc {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.discovery
+}
+
 func (p *OIDCProvider) httpClient() *http.Client {
-	if p.http != nil {
-		return p.http
+	p.mu.RLock()
+	injected := p.http
+	cfg := p.cfg
+	p.mu.RUnlock()
+	if injected != nil {
+		return injected
 	}
-	return &http.Client{Timeout: p.cfg.HTTPTimeout}
+	p.guardedOnce.Do(func() {
+		p.guarded = newGuardedHTTPClient(cfg.HTTPTimeout, cfg.AllowInsecureHTTP)
+	})
+	return p.guarded
+}
+
+// readLimitedBody 读取响应体并执行上限；超限返回错误而不是把内存吃光。
+func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("响应体超过 %d 字节上限", limit)
+	}
+	return b, nil
 }
 
 func (p *OIDCProvider) refreshDiscovery(ctx context.Context) error {
-	wellKnownURL := strings.TrimRight(p.cfg.Issuer, "/") + "/.well-known/openid-configuration"
+	cfg := p.config()
+	wellKnownURL := strings.TrimRight(cfg.Issuer, "/") + "/.well-known/openid-configuration"
+	if err := ValidateEndpoint(wellKnownURL, cfg.AllowInsecureHTTP); err != nil {
+		return fmt.Errorf("sso: discovery 地址被拒: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", wellKnownURL, nil)
 	if err != nil {
 		return fmt.Errorf("sso: build discovery request: %w", err)
@@ -166,7 +215,7 @@ func (p *OIDCProvider) refreshDiscovery(ctx context.Context) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("sso: discovery returned status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimitedBody(resp.Body, maxSSOBodyBytes)
 	if err != nil {
 		return fmt.Errorf("sso: read discovery body: %w", err)
 	}
@@ -174,8 +223,22 @@ func (p *OIDCProvider) refreshDiscovery(ctx context.Context) error {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return fmt.Errorf("sso: parse discovery: %w", err)
 	}
-	if doc.Issuer != p.cfg.Issuer {
-		return fmt.Errorf("sso: issuer mismatch: got %q expected %q", doc.Issuer, p.cfg.Issuer)
+	if doc.Issuer != cfg.Issuer {
+		return fmt.Errorf("sso: issuer mismatch: got %q expected %q", doc.Issuer, cfg.Issuer)
+	}
+	// discovery 里的每个端点都按同一策略复校后才允许入库/使用（jwks_uri 是主目标）。
+	for _, ep := range []struct{ field, value string }{
+		{"authorization_endpoint", doc.AuthorizationEndpoint},
+		{"token_endpoint", doc.TokenEndpoint},
+		{"userinfo_endpoint", doc.UserinfoEndpoint},
+		{"jwks_uri", doc.JWKSURI},
+	} {
+		if strings.TrimSpace(ep.value) == "" {
+			continue
+		}
+		if err := ValidateEndpoint(ep.value, cfg.AllowInsecureHTTP); err != nil {
+			return fmt.Errorf("sso: discovery 的 %s 被拒: %w", ep.field, err)
+		}
 	}
 	p.mu.Lock()
 	p.discovery = &doc
@@ -184,32 +247,50 @@ func (p *OIDCProvider) refreshDiscovery(ctx context.Context) error {
 	return nil
 }
 
-func (p *OIDCProvider) loadExplicitEndpoints() {
+func (p *OIDCProvider) loadExplicitEndpoints() error {
+	cfg := p.config()
+	for _, ep := range []struct{ field, value string }{
+		{"issuer", cfg.Issuer},
+		{"authorization_endpoint", cfg.AuthorizationEndpoint},
+		{"token_endpoint", cfg.TokenEndpoint},
+		{"userinfo_endpoint", cfg.UserInfoEndpoint},
+		{"jwks_uri", cfg.JWKSURI},
+	} {
+		if strings.TrimSpace(ep.value) == "" {
+			continue
+		}
+		if err := ValidateEndpoint(ep.value, cfg.AllowInsecureHTTP); err != nil {
+			return fmt.Errorf("sso: 显式端点 %s 被拒: %w", ep.field, err)
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.discovery = &DiscoveryDoc{
-		Issuer:                p.cfg.Issuer,
-		AuthorizationEndpoint: p.cfg.AuthorizationEndpoint,
-		TokenEndpoint:         p.cfg.TokenEndpoint,
-		UserinfoEndpoint:      p.cfg.UserInfoEndpoint,
-		JWKSURI:               p.cfg.JWKSURI,
+		Issuer:                cfg.Issuer,
+		AuthorizationEndpoint: cfg.AuthorizationEndpoint,
+		TokenEndpoint:         cfg.TokenEndpoint,
+		UserinfoEndpoint:      cfg.UserInfoEndpoint,
+		JWKSURI:               cfg.JWKSURI,
 	}
 	p.lastRefresh = time.Now()
+	return nil
 }
 
 func (p *OIDCProvider) refreshJWKS(ctx context.Context) error {
-	p.mu.RLock()
+	cfg := p.config()
 	jwksURI := ""
-	if p.discovery != nil {
-		jwksURI = p.discovery.JWKSURI
+	if d := p.discoverySnapshot(); d != nil {
+		jwksURI = d.JWKSURI
 	}
-	p.mu.RUnlock()
 	if jwksURI == "" {
-		if p.cfg.JWKSURI != "" {
-			jwksURI = p.cfg.JWKSURI
+		if cfg.JWKSURI != "" {
+			jwksURI = cfg.JWKSURI
 		} else {
-			jwksURI = strings.TrimRight(p.cfg.Issuer, "/") + "/.well-known/jwks.json"
+			jwksURI = strings.TrimRight(cfg.Issuer, "/") + "/.well-known/jwks.json"
 		}
+	}
+	if err := ValidateEndpoint(jwksURI, cfg.AllowInsecureHTTP); err != nil {
+		return fmt.Errorf("sso: jwks 地址被拒: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", jwksURI, nil)
 	if err != nil {
@@ -224,7 +305,7 @@ func (p *OIDCProvider) refreshJWKS(ctx context.Context) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("sso: jwks returned status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimitedBody(resp.Body, maxSSOBodyBytes)
 	if err != nil {
 		return fmt.Errorf("sso: read jwks body: %w", err)
 	}
@@ -239,15 +320,18 @@ func (p *OIDCProvider) refreshJWKS(ctx context.Context) error {
 }
 
 func (p *OIDCProvider) ensureFresh(ctx context.Context) error {
+	cfg := p.config()
 	p.mu.RLock()
 	stale := time.Since(p.lastRefresh) > 5*time.Minute
 	hasDiscovery := p.discovery != nil
 	hasJWKS := p.jwks != nil
-	explicit := p.cfg.AuthorizationEndpoint != "" || p.cfg.TokenEndpoint != ""
 	p.mu.RUnlock()
+	explicit := cfg.AuthorizationEndpoint != "" || cfg.TokenEndpoint != ""
 	if !hasDiscovery || stale {
 		if explicit {
-			p.loadExplicitEndpoints()
+			if err := p.loadExplicitEndpoints(); err != nil {
+				return err
+			}
 		} else {
 			if err := p.refreshDiscovery(ctx); err != nil {
 				return err
@@ -255,7 +339,7 @@ func (p *OIDCProvider) ensureFresh(ctx context.Context) error {
 		}
 	}
 	if !hasJWKS || stale {
-		if p.cfg.JWKSURI != "" || !explicit {
+		if cfg.JWKSURI != "" || !explicit {
 			if err := p.refreshJWKS(ctx); err != nil {
 				return err
 			}
@@ -281,16 +365,21 @@ func (p *OIDCProvider) LoginHandler() gin.HandlerFunc {
 		setSecureCookie(c, "sso_nonce", nonce, 5*time.Minute)
 		setSecureCookie(c, "sso_verifier", codeVerifier, 5*time.Minute)
 
-		authURL, err := url.Parse(p.discovery.AuthorizationEndpoint)
+		authEp := ""
+		if d := p.discoverySnapshot(); d != nil {
+			authEp = d.AuthorizationEndpoint
+		}
+		authURL, err := url.Parse(authEp)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "invalid authorization endpoint"})
 			return
 		}
+		cfg := p.config()
 		q := authURL.Query()
 		q.Set("response_type", "code")
-		q.Set("client_id", p.cfg.ClientID)
-		q.Set("redirect_uri", p.cfg.RedirectURL)
-		q.Set("scope", strings.Join(p.cfg.Scopes, " "))
+		q.Set("client_id", cfg.ClientID)
+		q.Set("redirect_uri", cfg.RedirectURL)
+		q.Set("scope", strings.Join(cfg.Scopes, " "))
 		q.Set("state", state)
 		q.Set("nonce", nonce)
 		q.Set("code_challenge", codeChallenge)
@@ -348,17 +437,18 @@ func (p *OIDCProvider) CallbackHandler() gin.HandlerFunc {
 
 		_ = tok.AccessToken
 
+		cfg := p.config()
 		c.JSON(http.StatusOK, gin.H{
 			"sub":            claims.Subject,
-			"username":       mapUsername(claims, p.cfg),
-			"email":          mapEmail(claims, p.cfg),
-			"role":           mapRole(claims, p.cfg),
+			"username":       mapUsername(claims, cfg),
+			"email":          mapEmail(claims, cfg),
+			"role":           mapRole(claims, cfg),
 			"groups":         claims.Groups,
 			"id_token":       tok.IDToken,
 			"access_token":   tok.AccessToken,
 			"refresh_token":  tok.RefreshToken,
 			"expires_in":     tok.ExpiresIn,
-			"auto_provision": p.cfg.AutoProvision,
+			"auto_provision": cfg.AutoProvision,
 		})
 	}
 }
@@ -374,19 +464,26 @@ type TokenResponse struct {
 }
 
 func (p *OIDCProvider) exchangeCode(ctx context.Context, code, verifier string) (*TokenResponse, error) {
+	cfg := p.config()
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
-	form.Set("redirect_uri", p.cfg.RedirectURL)
-	form.Set("client_id", p.cfg.ClientID)
-	if p.cfg.ClientSecret != "" {
-		form.Set("client_secret", p.cfg.ClientSecret)
+	form.Set("redirect_uri", cfg.RedirectURL)
+	form.Set("client_id", cfg.ClientID)
+	if cfg.ClientSecret != "" {
+		form.Set("client_secret", cfg.ClientSecret)
 	}
 	if verifier != "" {
 		form.Set("code_verifier", verifier)
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", p.discovery.TokenEndpoint,
-		strings.NewReader(form.Encode()))
+	tokenEp := ""
+	if d := p.discoverySnapshot(); d != nil {
+		tokenEp = d.TokenEndpoint
+	}
+	if err := ValidateEndpoint(tokenEp, cfg.AllowInsecureHTTP); err != nil {
+		return nil, fmt.Errorf("sso: token 端点被拒: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", tokenEp, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +496,7 @@ func (p *OIDCProvider) exchangeCode(ctx context.Context, code, verifier string) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := readLimitedBody(resp.Body, maxSSOErrorBodyBytes)
 		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(body))
 	}
 	var tr TokenResponse
@@ -413,6 +510,7 @@ func (p *OIDCProvider) exchangeCode(ctx context.Context, code, verifier string) 
 }
 
 func (p *OIDCProvider) verifyIDToken(ctx context.Context, idToken string) (*IDTokenClaims, error) {
+	cfg := p.config()
 	parts := strings.Split(idToken, ".")
 	if len(parts) != 3 {
 		return nil, fmt.Errorf("malformed JWT")
@@ -512,18 +610,18 @@ func (p *OIDCProvider) verifyIDToken(ctx context.Context, idToken string) (*IDTo
 		claims.Extra[k] = v
 	}
 
-	if claims.Issuer != p.cfg.Issuer {
-		return nil, fmt.Errorf("issuer mismatch: got %q want %q", claims.Issuer, p.cfg.Issuer)
+	if claims.Issuer != cfg.Issuer {
+		return nil, fmt.Errorf("issuer mismatch: got %q want %q", claims.Issuer, cfg.Issuer)
 	}
 	audOK := false
 	for _, a := range claims.Audience {
-		if a == p.cfg.ClientID {
+		if a == cfg.ClientID {
 			audOK = true
 			break
 		}
 	}
 	if !audOK {
-		return nil, fmt.Errorf("audience mismatch: %v does not contain client_id %q", claims.Audience, p.cfg.ClientID)
+		return nil, fmt.Errorf("audience mismatch: %v does not contain client_id %q", claims.Audience, cfg.ClientID)
 	}
 	return claims, nil
 }
@@ -664,12 +762,14 @@ func mapRole(c *IDTokenClaims, cfg OIDCConfig) string {
 
 // SetHTTPClient 注入自定义 HTTP 客户端（测试用 mock，生产不调用）
 func (p *OIDCProvider) SetHTTPClient(client *http.Client) {
+	p.mu.Lock()
 	p.http = client
+	p.mu.Unlock()
 }
 
 // Config 返回当前提供方配置副本
 func (p *OIDCProvider) Config() OIDCConfig {
-	return p.cfg
+	return p.config()
 }
 
 // EnsureFresh 确保 discovery/jwks 已加载（供外部在无 gin 上下文场景调用）
@@ -695,17 +795,17 @@ func (p *OIDCProvider) VerifyIDToken(ctx context.Context, idToken string) (*IDTo
 
 // MapUsername 映射本地用户名（公开方法）
 func (p *OIDCProvider) MapUsername(c *IDTokenClaims) string {
-	return mapUsername(c, p.cfg)
+	return mapUsername(c, p.config())
 }
 
 // MapEmail 映射本地邮箱（公开方法）
 func (p *OIDCProvider) MapEmail(c *IDTokenClaims) string {
-	return mapEmail(c, p.cfg)
+	return mapEmail(c, p.config())
 }
 
 // MapRole 映射本地角色（公开方法）
 func (p *OIDCProvider) MapRole(c *IDTokenClaims) string {
-	return mapRole(c, p.cfg)
+	return mapRole(c, p.config())
 }
 
 // BuildAuthURL 构造授权 URL（PKCE S256 + state + nonce）
@@ -717,9 +817,9 @@ func (p *OIDCProvider) MapRole(c *IDTokenClaims) string {
 //	verifier := randString(64)
 //	authURL, _ := provider.BuildAuthURL(state, nonce, verifier)
 func (p *OIDCProvider) BuildAuthURL(state, nonce, codeVerifier string) (string, error) {
+	cfg := p.config()
 	p.mu.RLock()
 	authEp := ""
-	redirect := p.cfg.RedirectURL
 	if p.discovery != nil {
 		authEp = p.discovery.AuthorizationEndpoint
 	}
@@ -727,7 +827,7 @@ func (p *OIDCProvider) BuildAuthURL(state, nonce, codeVerifier string) (string, 
 	if authEp == "" {
 		return "", fmt.Errorf("sso: authorization endpoint not loaded")
 	}
-	if redirect == "" {
+	if cfg.RedirectURL == "" {
 		return "", fmt.Errorf("sso: redirect_url not configured")
 	}
 	authURL, err := url.Parse(authEp)
@@ -736,9 +836,9 @@ func (p *OIDCProvider) BuildAuthURL(state, nonce, codeVerifier string) (string, 
 	}
 	q := authURL.Query()
 	q.Set("response_type", "code")
-	q.Set("client_id", p.cfg.ClientID)
-	q.Set("redirect_uri", redirect)
-	q.Set("scope", strings.Join(p.cfg.Scopes, " "))
+	q.Set("client_id", cfg.ClientID)
+	q.Set("redirect_uri", cfg.RedirectURL)
+	q.Set("scope", strings.Join(cfg.Scopes, " "))
 	q.Set("state", state)
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", pkceS256(codeVerifier))

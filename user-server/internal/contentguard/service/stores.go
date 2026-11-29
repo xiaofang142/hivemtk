@@ -69,6 +69,12 @@ type RecordStore interface {
 type SanctionStore interface {
 	// FindActive 取该主体当前生效的处置（无则返回 nil, nil）。
 	FindActive(ctx context.Context, subjectType, subjectID string, now time.Time) (*model.GuardSanction, error)
+	// DeactivateExpired 把该主体已到期但仍 active=true 的临时处置收口为解除。
+	// 部分唯一索引以 active 为谓词，过期未收口的行会占住唯一槽位，新处置插不进去。
+	DeactivateExpired(ctx context.Context, subjectType, subjectID string, now time.Time) (int64, error)
+	// DeactivateActive 把该主体全部 active 处置标记解除（Release 的兜底：
+	// 历史重复行必须一并清掉，否则"已解除"但用户仍被拦）。
+	DeactivateActive(ctx context.Context, subjectType, subjectID string, now time.Time, reason string, operatorID uint) (int64, error)
 	Get(ctx context.Context, id uint64) (*model.GuardSanction, error)
 	Create(ctx context.Context, s *model.GuardSanction) error
 	Update(ctx context.Context, s *model.GuardSanction) error

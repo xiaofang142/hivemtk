@@ -35,6 +35,8 @@ type sendFunc func(cfg mail.Config, to []string, subject, body string, isHTML bo
 
 type emailListStore interface {
 	UpdateEmailList(ctx context.Context, list model.EmailList) error
+	// MarkEmailListSkipped 合规跳过的定向收口：只写 is_send/is_success，不写 send_time。
+	MarkEmailListSkipped(ctx context.Context, id uuid.UUID) error
 }
 
 type jobTotaller interface {
@@ -150,7 +152,10 @@ func deliverEmailListRow(ctx context.Context, row *model.EmailList, deps emailRo
 		// 根本没坏过的链路。行必须收口：否则这一行每分钟被重捞一次，永远堵在队首。
 		row.IsSend = 1
 		row.IsSuccess = 0
-		if e := deps.lists.UpdateEmailList(ctx, *row); e != nil {
+		// 审计 F-S002-07：这里不能走 UpdateEmailList —— 它经 saveWholeRow 的
+		// Select("*") 把 SendTime 的零值一起写回库，实际落成 0001-01-01。
+		// MarkEmailListSkipped 只 UPDATE is_send/is_success，send_time 保持 NULL。
+		if e := deps.lists.MarkEmailListSkipped(ctx, row.ID); e != nil {
 			logger.Warnf("[email_list_cron] 退订跳过落库失败 id=%s: %v", row.ID, e)
 		}
 		logger.Infof("[email_list_cron] 收件人 %s 已在退订名单，跳过 id=%s", to, row.ID)

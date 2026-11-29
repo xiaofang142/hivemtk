@@ -112,9 +112,13 @@ func (m *BridgeChannelUnifyV2Migration) Up(ctx context.Context) error {
 	}
 
 	for old, new := range bridgeUnifyV2Map {
+		// 位置截断必须用 substr(text, int)：SUBSTRING(x FROM <text>) 是 POSIX 正则
+		// 重载，前缀不匹配时返回 NULL，`new || NULL` 会把 session_id 静默写成 NULL。
+		// 这里以字面量 old 计算起始位置（length 按字符计，substr 同样按字符），
+		// WHERE LIKE 保证 session_id 非 NULL，结果永不为 NULL。
 		result := m.db.WithContext(ctx).
-			Exec(`UPDATE ai_suggestions SET session_id = ? || SUBSTRING(session_id FROM ?) WHERE session_id LIKE ?`,
-				new, fmt.Sprintf("LENGTH('%s') + 1", old)+"", old+":%")
+			Exec(`UPDATE ai_suggestions SET session_id = ? || substr(session_id, length(?) + 1) WHERE session_id LIKE ?`,
+				new, old, old+":%")
 		if result.Error != nil {
 			return fmt.Errorf("ai_suggestions session_id 归一化 %s: -> %s: 失败: %w", old, new, result.Error)
 		}
@@ -141,8 +145,10 @@ func (m *BridgeChannelUnifyV2Migration) Down(ctx context.Context) error {
 		m.db.WithContext(ctx).Table("inbox_conversations").Where("platform = ?", new).Update("platform", old)
 		m.db.WithContext(ctx).Table("bridge_accounts").Where("channel = ?", new).Update("channel", old)
 		m.db.WithContext(ctx).Table("channel_agent_bindings").Where("channel_type = ?", new).Update("channel_type", old)
-		m.db.WithContext(ctx).Exec(`UPDATE ai_suggestions SET session_id = ? || SUBSTRING(session_id FROM ?) WHERE session_id LIKE ?`,
-			old, fmt.Sprintf("LENGTH('%s') + 1", new)+"", new+":%")
+		// 与 Up 同一修复：位置截断用 substr(text, int)，禁用会返回 NULL 的
+		// SUBSTRING(text FROM text) 正则重载，避免回滚把 session_id 清空。
+		m.db.WithContext(ctx).Exec(`UPDATE ai_suggestions SET session_id = ? || substr(session_id, length(?) + 1) WHERE session_id LIKE ?`,
+			old, new, new+":%")
 	}
 	return nil
 }

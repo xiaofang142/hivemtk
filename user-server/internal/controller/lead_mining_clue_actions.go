@@ -27,8 +27,17 @@ func (c *LeadMiningClueActionController) RegisterRoutes(auth *gin.RouterGroup, a
 
 func (c *LeadMiningClueActionController) GetClue(ctx *gin.Context) {
 	id := strings.TrimSpace(ctx.Param("id"))
-	clue, err := c.svc.GetLeadMiningClueByID(ctx.Request.Context(), id)
+	accounts, _, scopeErr := leadMiningAccountScope(ctx)
+	if scopeErr != nil {
+		writeLeadScopeError(ctx)
+		return
+	}
+	clue, err := c.svc.GetLeadMiningClueByIDScoped(ctx.Request.Context(), id, accounts)
 	if err != nil {
+		if service.IsLeadScopeDenied(err) {
+			response.Error(ctx, http.StatusForbidden, "无权访问该线索")
+			return
+		}
 		response.ErrorFromDB(ctx, err, "获取线索失败")
 		return
 	}

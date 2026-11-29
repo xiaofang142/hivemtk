@@ -33,6 +33,10 @@ type fakeUnsubRepo struct {
 
 func (f *fakeUnsubRepo) Create(_ context.Context, _ *model.EmailUnsubscribe) error { return nil }
 func (f *fakeUnsubRepo) Update(_ context.Context, _ *model.EmailUnsubscribe) error { return nil }
+func (f *fakeUnsubRepo) Reactivate(_ context.Context, _ *model.EmailUnsubscribe) (bool, error) {
+	// 夹具没有历史行；错误优先透出（退订写入路径的故障用例会读它）。
+	return false, f.err
+}
 func (f *fakeUnsubRepo) GetByEmail(_ context.Context, _ string) (*model.EmailUnsubscribe, error) {
 	return nil, nil
 }

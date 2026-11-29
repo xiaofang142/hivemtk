@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/dbencrypt"
+	"hivemtk-user/internal/secrets"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -68,7 +70,11 @@ func (r *geoPusherConfigRepo) GetByID(ctx context.Context, id string) (*model.Ge
 
 func (r *geoPusherConfigRepo) Create(ctx context.Context, cfg *model.GeoPusherConfig) error {
 	plain := cfg.ConfigJSON
-	cfg.ConfigJSON = sealConfig(plain)
+	sealed, err := sealConfig(plain)
+	if err != nil {
+		return err
+	}
+	cfg.ConfigJSON = sealed
 	// 软删除行仍占着 (tenant_id, platform) 唯一索引：先找未删行会漏掉它，
 	// 直接 Create 会抛 23505。命中同平台的历史行时原位复活并覆盖配置。
 	var existing model.GeoPusherConfig
@@ -94,17 +100,21 @@ func (r *geoPusherConfigRepo) Create(ctx context.Context, cfg *model.GeoPusherCo
 		cfg.ConfigJSON = plain
 		return nil
 	}
-	err := r.db.WithContext(ctx).Create(cfg).Error
+	err = r.db.WithContext(ctx).Create(cfg).Error
 	cfg.ConfigJSON = plain // 响应回显明文，不把密文吐给调用方
 	return err
 }
 
 func (r *geoPusherConfigRepo) Update(ctx context.Context, cfg *model.GeoPusherConfig) error {
+	sealed, err := sealConfig(cfg.ConfigJSON)
+	if err != nil {
+		return err
+	}
 	res := r.db.WithContext(ctx).Model(&model.GeoPusherConfig{}).
 		Where("id = ?", cfg.ID).
 		Updates(map[string]any{
 			"platform":    cfg.Platform,
-			"config_json": sealConfig(cfg.ConfigJSON),
+			"config_json": sealed,
 			"daily_limit": cfg.DailyLimit,
 			"active":      cfg.Active,
 			"updated_at":  time.Now(),
@@ -149,20 +159,32 @@ func (r *geoPusherConfigRepo) UpdateUsage(ctx context.Context, platform string, 
 }
 
 // sealConfig 落库加密：密文以 JSON 字符串形式存进 jsonb 列（`"enc:v1:..."`）。
-// 未加密（MASTER_KEY 缺失/已是密文）时原样返回，避免把明文包装成字符串改变语义。
-func sealConfig(raw datatypes.JSON) datatypes.JSON {
+//
+// fail-closed（与 FX-15 的 platform encryptCredentials 同口径）：config_json 存百度
+// token / Google Service Account 私钥 / IndexNow key，MASTER_KEY 缺失或加密失败时
+// 必须返回错误，绝不能像旧实现那样静默降级明文落库。
+//
+// 空值原样返回；已是「JSON 字符串形态的密文」幂等返回，避免二次加密。
+func sealConfig(raw datatypes.JSON) (datatypes.JSON, error) {
 	if len(raw) == 0 {
-		return raw
+		return raw, nil
 	}
-	sealed := dbencrypt.Encrypt(string(raw))
-	if sealed == string(raw) {
-		return raw
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil && secrets.IsCiphertextFormat(s) {
+		return raw, nil
+	}
+	if !secrets.Ready() {
+		return nil, fmt.Errorf("推送平台凭据加密失败（MASTER_KEY 缺失或短于 32 字节），拒绝明文落库")
+	}
+	sealed, err := secrets.EncryptString(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("推送平台凭据加密失败（检查 MASTER_KEY），拒绝明文落库: %w", err)
 	}
 	b, err := json.Marshal(sealed)
 	if err != nil {
-		return raw
+		return nil, fmt.Errorf("推送平台凭据封装失败: %w", err)
 	}
-	return datatypes.JSON(b)
+	return datatypes.JSON(b), nil
 }
 
 // openConfig 读取解密；非「JSON 字符串形态」的存量明文对象原样返回。

@@ -8,7 +8,10 @@ import (
 
 // LLMProviderConfig LLM 提供商配置（镜像 model.LLMProviderConfig，去 gorm 标签）
 type LLMProviderConfig struct {
-	APIKey         string `json:"api_key"`
+	APIKey string `json:"api_key"`
+	// APIKeySet 出参脱敏布尔（2026-11-29 S026-03）：HTTP 响应会把 api_key 清空，
+	// 只回“是否已配置”；空 key 的更新请求按“保留旧值”处理，避免前端回存掩码值清钥。
+	APIKeySet      bool   `json:"api_key_set"`
 	BaseURL        string `json:"base_url"`
 	APIType        string `json:"api_type"`
 	Model          string `json:"model"`
@@ -256,6 +259,20 @@ type AgentContext struct {
 	Tools []string `json:"tools,omitempty"`
 
 	Version int `json:"version"`
+}
+
+// SanitizeForResponse 出参脱敏（2026-11-29 S026-03）：AgentContext 会被
+// /ai-agents/:id/context 原样序列化，其 llm_provider_config.api_key 是凭据原文。
+// 返回副本（service 侧可能持有缓存指针，运行时还要用真实 key），清空 key 并回填
+// api_key_set。与 model.AIAgent.SanitizeForResponse 同一口径。
+func (a *AgentContext) SanitizeForResponse() *AgentContext {
+	if a == nil {
+		return nil
+	}
+	out := *a
+	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
+	out.LLMProviderConfig.APIKey = ""
+	return &out
 }
 
 // AgentContextToSalesEngineConfig 将 AgentContext 转换为 SalesEngineConfig（包级函数，type alias 不能定义方法）

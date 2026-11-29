@@ -206,6 +206,12 @@ func (h *WSHandler) writePump(client *Client, conn *websocket.Conn, ctx context.
 
 	for {
 		select {
+		case <-client.done:
+			// 连接被 Close（重连顶替/慢消费者摘除/注销）：主动发关闭帧并退出。
+			// send 从不由别人 close，避免与并发发送竞争 panic。
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			_ = conn.WriteMessage(websocket.CloseMessage, []byte{})
+			return
 		case message, ok := <-client.send:
 			if !ok {
 				_ = conn.SetWriteDeadline(time.Now().Add(writeWait))

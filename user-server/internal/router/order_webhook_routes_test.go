@@ -323,6 +323,31 @@ func TestOrderWebhook_UnconfiguredPlatformFailsClosed(t *testing.T) {
 	}
 }
 
+// TestOrderWebhook_LegacyPathRequiresAdmin F-S029-02 回归：旧路径保留"会话票"语义，
+// 但主体必须升到管理员档。任何普通租户员工令牌打到这条路径都必须 403，且不得
+// 写入订单镜像 —— 它身后是 payment 记账，不能让"已登录"就等于"可以动钱"。
+func TestOrderWebhook_LegacyPathRequiresAdmin(t *testing.T) {
+	r, database := newOrderWebhookEngine(t)
+	platform := uniquePlatform(t)
+	cleanupOrderWebhookRows(t, database, platform)
+
+	token, err := utils.NewJWTUtils(utils.DefaultJWTConfig).GenerateToken(2, "tenant-staff", "customer-service")
+	if err != nil {
+		t.Fatalf("生成租户员工令牌失败：%v", err)
+	}
+
+	body := []byte(`{"order_id":"FORBIDDEN-` + platform + `","status":"paid","payment":{"amount":100}}`)
+	resp := postOrderWebhook(t, r, "/api/integration/order-webhook/"+platform,
+		map[string]string{"Authorization": "Bearer " + token}, body)
+	msg := drainBody(t, resp)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("非管理员走旧订单回调必须 403，实际 %d：%s ⇒ 角色闸没挂上", resp.StatusCode, msg)
+	}
+	if n := countWebhookRows(t, database, platform); n != 0 {
+		t.Errorf("被拒绝的请求不得写入订单镜像，实际 %d 条", n)
+	}
+}
+
 // TestOrderWebhook_LegacyPathAnouncesDeprecationAndPointsToLiveRoute 真凭证走旧路径：
 // 仍然照常服务（AC③"保留一个大版本"）+ 回 deprecation 头，而头里指的替代路径要能被一次
 // 真签名打通 —— 对接方照抄那个头就能迁移。这条同时钉住"旧路径别被顺手改成验签"。

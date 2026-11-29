@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"strings"
@@ -23,7 +24,39 @@ const ImplicitTLSPort = 465
 // SendMail 发一封信。opts 是给合规头部（List-Unsubscribe 等）留的接缝：
 // 可变参数让既有调用方一行不改，新调用方能控制最终发出的邮件头。
 func SendMail(cfg Config, to []string, subject, body string, isHTML bool, opts ...Option) error {
+	// FX-16：群发路径的 From/To/Subject 来自 DB 行与线索字段的模板替换，
+	// 不能只依赖库把控制字节编码掉；CR/LF 在这里 fail-closed（F-S053-07）。
+	cleanFrom, err := sanitizeHeaderValue(cfg.From)
+	if err != nil {
+		return fmt.Errorf("发信人地址非法: %w", err)
+	}
+	cfg.From = cleanFrom
+
+	cleanSubject, err := sanitizeHeaderValue(subject)
+	if err != nil {
+		return fmt.Errorf("邮件主题非法: %w", err)
+	}
+	subject = cleanSubject
+
+	cleanTo := make([]string, 0, len(to))
+	for _, addr := range to {
+		v, err := sanitizeHeaderValue(addr)
+		if err != nil {
+			return fmt.Errorf("收件人地址非法: %w", err)
+		}
+		cleanTo = append(cleanTo, v)
+	}
+	to = cleanTo
+
 	cfg = resolveSendConfig(cfg)
+
+	// 租户可配 Server/Port，拨号前必须确认目标不是回环/内网/云元数据地址
+	// （审计 F-S053-04）。校验紧贴拨号，缩短 DNS 与连接之间的重绑定窗口。
+	lookupCtx, cancel := context.WithTimeout(context.Background(), smtpLookupTimeout)
+	defer cancel()
+	if err := ValidateSMTPDestination(lookupCtx, cfg.Host, cfg.Port); err != nil {
+		return fmt.Errorf("SMTP 目标校验失败: %w", err)
+	}
 
 	m := buildMessage(cfg, to, subject, body, isHTML, opts)
 

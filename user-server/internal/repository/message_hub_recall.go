@@ -46,9 +46,8 @@ func (r *MessageHubRepository) MarkRecallFailed(ctx context.Context, id uint, re
 	if r == nil || r.db == nil || id == 0 {
 		return nil
 	}
-	if len(reason) > 200 {
-		reason = reason[:200]
-	}
+	// recall_error 列 varchar(200)：按 rune 边界截断，避免 CJK 原因串被切成非法 UTF-8。
+	reason = truncateUTF8Safe(reason, 200)
 	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("id = ? AND direction = ? AND recalled_at IS NULL", id, "outbound").
 		Update("recall_error", reason).Error

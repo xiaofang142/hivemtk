@@ -308,7 +308,12 @@ func (r *ConfigParamRepository) BulkResetGroup(ctx context.Context, group string
 				continue
 			}
 			oldValue := p.Value
-			if err := tx.Model(&p).Update("Value", p.DefaultValue).Error; err != nil {
+			// updated_by 必须与单条重置同口径：否则批量重置后行上的「最后修改人」
+			// 仍指向上一任管理员，而审计日志写的是本次 actor —— 两条相反的证据链。
+			if err := tx.Model(&p).Updates(map[string]any{
+				"Value":      p.DefaultValue,
+				"updated_by": actorID,
+			}).Error; err != nil {
 				return err
 			}
 			encOld, encNew := encryptAuditValues(oldValue, p.DefaultValue)
@@ -336,7 +341,7 @@ func (r *ConfigParamRepository) AuditLogs(ctx context.Context, limit int) ([]mod
 		limit = 100
 	}
 	var logs []model.ConfigParamAuditLog
-	if err := r.db.WithContext(ctx).Order("created_at DESC").Limit(limit).Find(&logs).Error; err != nil {
+	if err := r.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(limit).Find(&logs).Error; err != nil {
 		return nil, err
 	}
 	for i := range logs {

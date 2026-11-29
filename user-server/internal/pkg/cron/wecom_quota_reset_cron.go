@@ -19,6 +19,7 @@ type WeComQuotaResetCron struct {
 	executeFn func(ctx context.Context) (int64, error)
 
 	stop      chan struct{}
+	stopOnce  sync.Once
 	wg        sync.WaitGroup
 	startOnce sync.Once
 }
@@ -40,23 +41,18 @@ func (c *WeComQuotaResetCron) Start(ctx context.Context) {
 	})
 }
 
-// Stop 停止（幂等：重复调用安全返回）
+// Stop 停止（幂等：重复或并发调用安全返回）
 func (c *WeComQuotaResetCron) Stop(_ context.Context) {
-	select {
-	case <-c.stop:
-		return
-	default:
-		close(c.stop)
-	}
+	// 审计 F-S002-17：check-then-close 在并发 Stop 下会 double close 直接 panic。
+	c.stopOnce.Do(func() { close(c.stop) })
 	c.wg.Wait()
 	logger.Info("[WeComQuotaResetCron] 已停止")
 }
 
 func (c *WeComQuotaResetCron) loop(ctx context.Context) {
 	defer c.wg.Done()
-	cst := time.FixedZone("CST", 8*3600)
 	for {
-		next := nextDailyTick(time.Now(), 0, 5, cst)
+		next := nextDailyTick(time.Now(), 0, 5, cronLocation)
 		timer := time.NewTimer(time.Until(next))
 		select {
 		case <-c.stop:

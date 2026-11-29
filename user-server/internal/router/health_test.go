@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/health"
@@ -46,14 +47,21 @@ func TestHealthCheck_NoDependencies(t *testing.T) {
 func TestHealthCheck_RedisDown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/health", health.New(&errorPinger{err: errors.New("connection refused")}, noDBProbe()).Check)
+	// 错误原文里带内网地址：既验证 HTTP 503（F-S005-07），也验证原文不外泄（F-S005-06）。
+	r.GET("/health", health.New(&errorPinger{err: errors.New("dial tcp 10.0.0.9:6379: connect: connection refused")}, noDBProbe()).Check)
 
 	req := httptest.NewRequest("GET", "/health", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusServiceUnavailable && w.Code != http.StatusOK {
-		t.Errorf("expected 200 or 503, got %d", w.Code)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("degraded /health must return 503, got %d", w.Code)
+	}
+	if body := w.Body.String(); strings.Contains(body, "10.0.0.9") || strings.Contains(body, "connection refused") {
+		t.Errorf("/health leaked internal error detail: %s", body)
+	}
+	if body := w.Body.String(); !strings.Contains(body, "cache unavailable") || !strings.Contains(body, "ref=") {
+		t.Errorf("/health should return a fixed category + correlation id, got %s", body)
 	}
 }
 

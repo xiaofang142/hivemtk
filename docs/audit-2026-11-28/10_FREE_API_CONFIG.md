@@ -111,3 +111,31 @@ node C:/Users/xiaohp/hivemtk-runtime/audit-branch/free-llm-proxy.cjs   # 免费 
 # .env / llm_providers 指向 http://127.0.0.1:8300/v1 + openai-fast
 # Embedding/Rerank 已在 .env + config_params 指向两个 HF Space TEI 端点
 ```
+
+## 8. 2026-11-29 更新：改用 TokenRouter 免费 DeepSeek（已跑通全链路）
+
+Pollinations 的 1 次/45 秒匿名限流无法支撑 Agent 多轮；本轮改用本机用户已配置的免费端点：
+
+- `https://api.tokenrouter.com/v1`
+- `deepseek/deepseek-v4.1-flash-1017-free`
+- Key 来自 `~/.zcode/v2/provider_config.json`（不落报告、不提交）
+
+实测：
+- `/models` 200；chat 200；工具调用 200（`finish_reason=tool_calls`）；JSON 模式 200
+- 单次 1.8–10.2s；长任务/高峰偶发 429 `cache_only_cold`
+- 18 工具 `sop_reply` 可能 >60s，故生产使用 `tokenrouter-fast`（`no_fc=true`）单轮档
+
+产品配置（管理 API 写入 DB，非环境变量）：
+- provider `tokenrouter-fast`：`base_url=https://api.tokenrouter.com/v1`、`model=deepseek/deepseek-v4.1-flash-1017-free`、`no_fc=true`、`quality_score=0.99`、`max_rpm=600`
+- 8 条场景路由全部指向 `tokenrouter-fast`；`tokenrouter-free`（FC 档）与旧 8300 provider 停用
+- 本地 `.env` 审计项：`LEAD_LLM_DETECT_TIMEOUT_MS=25000`
+
+最终证据见 `11_FINAL_FULL_JOURNEY.md`：
+- AI 回复 `session_messages.id=3696`
+- 线索判定 `lead_mining_judgements.id=144`（intent 98、degraded=false、evidence_complete=true）
+- 线索 `clues.id=40ba0112-...`
+- 外发 `message_hub.id=291`（pending→ack→delivered）
+
+> 真实平台送达仍 UNREACHABLE：本机无 TikTok 扩展/凭证，outbox 拉取/ack 为模拟扩展。
+> 生产不得使用 `CAPABILITY_PROOF_FAKE=1`；该开关仅用于本地审计。
+

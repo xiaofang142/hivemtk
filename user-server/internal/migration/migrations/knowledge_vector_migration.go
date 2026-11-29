@@ -72,13 +72,18 @@ func (m *KnowledgeVectorMigration) Up(ctx context.Context) error {
 	return nil
 }
 
+// Down 不销毁在用的向量列与 ANN 索引（F-S023-04）。
+//
+// embedding 是 RAG 读路径的活数据：internal/aiagent/knowledge/repository/rag_search.go
+// 的 VectorSearchRows 直接 `embedding <=> ?::vector` 排序。旧 Down 一句
+// `DROP COLUMN` 会删掉所有 1024 维向量，rollback 记录又让下次启动重跑 Up，
+// 于是列被以「空列」形式补回——向量召回静默退化为 BM25，直到全库重新 embedding。
+// 这与 down_drop_policy.go 的纪律（列与表是数据丢失，降级不销毁在用对象）相悖。
+//
+// 真要物理删除必须由运维单独确认并先具备重新 embedding 的能力，不走本迁移。
 func (m *KnowledgeVectorMigration) Down(ctx context.Context) error {
-	if err := m.db.Exec(`DROP INDEX IF EXISTS idx_knowledge_chunks_embedding`).Error; err != nil {
-		return err
-	}
-	if err := m.db.Exec(`ALTER TABLE knowledge_chunks DROP COLUMN IF EXISTS embedding`).Error; err != nil {
-		return err
-	}
+	declineIndexDrop(m.Version(), "idx_knowledge_chunks_embedding")
+	declineColumnDrop(m.Version(), "knowledge_chunks.embedding")
 	return nil
 }
 

@@ -48,6 +48,22 @@ const (
 	MaxPageSizeUser = 200
 )
 
+// ClampLimit 把调用方传入的 limit 夹到 [1, max]；非正数回落 def。
+//
+// 专用于「LIMIT 列表」参数（不是分页 page_size）：GORM 的 Limit(-1) 不会生成
+// LIMIT 子句（clause.Limit 只在 *Limit >= 0 时输出），等于取消上限；Limit(0)
+// 则生成 LIMIT 0，列表恒空。两种都不是调用方想要的结果，必须在入口与仓储
+// 两道都夹一次。
+func ClampLimit(limit, def, max int) int {
+	if limit < 1 {
+		return def
+	}
+	if max > 0 && limit > max {
+		return max
+	}
+	return limit
+}
+
 // PageOption 配置 ParsePagination 的行为。
 //
 // 通过函数式选项组合可在不破坏调用方的前提下扩展行为（vs. 加参数列）。

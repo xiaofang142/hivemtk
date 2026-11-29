@@ -15,6 +15,11 @@ type ScriptLibraryRepository struct {
 	db *gorm.DB
 }
 
+// ErrScriptExposureAnchorRequired 转化归因至少需要一个曝光锚点（one_id /
+// conversation_id）。两者皆空时谓词只剩 converted=false + 时间窗，会把租户内
+// 窗口期内的全部未转化曝光标记为已转化，永久污染归因统计。
+var ErrScriptExposureAnchorRequired = errors.New("script exposure: one_id or conversation_id required")
+
 func NewScriptLibraryRepository(db *gorm.DB) *ScriptLibraryRepository {
 	return &ScriptLibraryRepository{db: db}
 }
@@ -147,6 +152,9 @@ func (r *ScriptLibraryRepository) MarkScriptExposuresConverted(ctx context.Conte
 	if r == nil || r.db == nil {
 		return 0, errors.New("script library repository not initialized")
 	}
+	if oneID == "" && conversationID == "" {
+		return 0, ErrScriptExposureAnchorRequired
+	}
 	q := r.db.WithContext(ctx).
 		Model(&model.ScriptExposureLog{}).
 		Where("converted = ?", false).
@@ -171,6 +179,9 @@ func (r *ScriptLibraryRepository) MarkScriptExposuresConverted(ctx context.Conte
 func (r *ScriptLibraryRepository) ListScriptIDsByExposureAnchor(ctx context.Context, oneID, conversationID string) ([]uint, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("script library repository not initialized")
+	}
+	if oneID == "" && conversationID == "" {
+		return nil, ErrScriptExposureAnchorRequired
 	}
 	q := r.db.WithContext(ctx).Model(&model.ScriptExposureLog{})
 	if oneID != "" {

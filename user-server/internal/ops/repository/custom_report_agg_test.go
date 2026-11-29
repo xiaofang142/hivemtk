@@ -66,7 +66,7 @@ func TestApplyConds(t *testing.T) {
 	}
 }
 
-// AggregateSessionsByDim：default 分支落 status 列；platform 分支不静默落到 status
+// AggregateSessionsByDim：status 分支按会话状态分组；platform 分支不静默落到 status
 // （曾把平台分布画成会话状态分布的判例）；agent_name 分支空名归「未分配」。
 func TestAggregateSessionsByDim(t *testing.T) {
 	db := testutil.NewTestDB(t, &sysmodel.CustomerSession{})
@@ -84,8 +84,8 @@ func TestAggregateSessionsByDim(t *testing.T) {
 		}
 	}
 
-	// default（dimField 未知值）：按 status 分组，消息数求和。
-	rows, err := repo.AggregateSessionsByDim(ctx, "unknown_dim", nil, nil)
+	// status（显式白名单维度）：按会话状态分组，消息数求和。
+	rows, err := repo.AggregateSessionsByDim(ctx, "status", nil, nil)
 	if err != nil {
 		t.Fatalf("AggregateSessionsByDim: %v", err)
 	}
@@ -135,8 +135,8 @@ func TestAggregateSessionsByDim(t *testing.T) {
 	}
 }
 
-// AggregateMessagesByDim：default 分支按 COALESCE(content_type,'unknown') 分组；
-// platform 分支按平台分组。
+// AggregateMessagesByDim：msg_type/content_type 分支按 COALESCE(content_type,'unknown')
+// 分组；platform 分支按平台分组。
 func TestAggregateMessagesByDim(t *testing.T) {
 	db := testutil.NewTestDB(t, &sysmodel.UnifiedMessage{})
 	ctx := context.Background()
@@ -159,7 +159,7 @@ func TestAggregateMessagesByDim(t *testing.T) {
 		t.Fatalf("seed null content_type: %v", err)
 	}
 
-	rows, err := repo.AggregateMessagesByDim(ctx, "", nil, nil)
+	rows, err := repo.AggregateMessagesByDim(ctx, "msg_type", nil, nil)
 	if err != nil {
 		t.Fatalf("AggregateMessagesByDim: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestAggregateMessagesByDim(t *testing.T) {
 	}
 }
 
-// AggregateCluesByDim：default 分支按 type 分组；level 分支空值归 warm。
+// AggregateCluesByDim：type 分支按 type 分组；level 分支空值归 warm。
 func TestAggregateCluesByDim(t *testing.T) {
 	db := testutil.NewTestDB(t, &sysmodel.Clue{})
 	ctx := context.Background()
@@ -230,8 +230,8 @@ func TestAggregateCluesByDim(t *testing.T) {
 	}
 }
 
-// AggregateUsersByDim：default 与 date 分支按 DATE(created_at) 分组；churn_risk
-// 分支按客户风险层分组。
+// AggregateUsersByDim：date 分支按 DATE(created_at) 分组；churn_risk 分支按客户
+// 风险层分组（user_type 不再被别名成 churn_risk）。
 func TestAggregateUsersByDim(t *testing.T) {
 	db := testutil.NewTestDB(t, &sysmodel.Customer{})
 	ctx := context.Background()

@@ -90,7 +90,7 @@ func (p *recordingPipeline) snapshot() (ingest, claim, ack []uint) {
 	return append([]uint(nil), p.ingestCtx...), append([]uint(nil), p.claimCtx...), append([]uint(nil), p.ackCtx...)
 }
 
-func newTenantAwareServer(t *testing.T, fp IngressPipeline, binder func(*http.Request, string, string) (context.Context, error)) *httptest.Server {
+func newTenantAwareServer(t *testing.T, fp IngressPipeline, binder func(*http.Request, string, string) (context.Context, *BoundIdentity, error)) *httptest.Server {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -121,8 +121,8 @@ func dialAndRegister(t *testing.T, srv *httptest.Server, channel, accountID stri
 func TestWS_TenantBinderRejectionRejectsHandshake(t *testing.T) {
 	fp := &recordingPipeline{}
 	wantErr := errors.New("该渠道账号尚未归属任何租户，首次上报请携带 tenant_code")
-	srv := newTenantAwareServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, error) {
-		return nil, wantErr
+	srv := newTenantAwareServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, *BoundIdentity, error) {
+		return nil, nil, wantErr
 	})
 
 	u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/ws/channel"
@@ -164,11 +164,16 @@ func TestWS_PumpsCarryBoundTenant(t *testing.T) {
 
 	var gotChannel, gotAccount string
 	var mu sync.Mutex
-	srv := newTenantAwareServer(t, fp, func(_ *http.Request, channel, accountID string) (context.Context, error) {
+	srv := newTenantAwareServer(t, fp, func(_ *http.Request, channel, accountID string) (context.Context, *BoundIdentity, error) {
 		mu.Lock()
 		gotChannel, gotAccount = channel, accountID
 		mu.Unlock()
-		return tenant.WithTenantID(context.Background(), wantTenant), nil
+		return tenant.WithTenantID(context.Background(), wantTenant), &BoundIdentity{
+			TenantID:   wantTenant,
+			Channel:    channel,
+			AccountID:  "7",
+			AccountRef: accountID,
+		}, nil
 	})
 
 	conn := dialAndRegister(t, srv, "douyin", "acc-7")
@@ -260,8 +265,8 @@ func TestWS_NilBinderKeepsLegacyContext(t *testing.T) {
 // binder 返回 nil ctx 时不得把 nil 传进泵（nil ctx 会 panic 并带走整个进程）。
 func TestWS_BinderNilCtxFallsBackToBackground(t *testing.T) {
 	fp := &recordingPipeline{}
-	srv := newTenantAwareServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, error) {
-		return nil, nil
+	srv := newTenantAwareServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, *BoundIdentity, error) {
+		return nil, nil, nil
 	})
 
 	conn := dialAndRegister(t, srv, "douyin", "acc-nil")

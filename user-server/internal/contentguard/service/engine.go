@@ -21,8 +21,9 @@ import (
 // 运营要的是"能看懂这段为什么被拦"，不是把用户原文复制一份到可导出的表里。
 const SnippetRunes = 200
 
-// MaxScanRunes 单条内容审查上限（rune）的**兜底默认值**。超出部分不审但**不会**因此
-// 判 pass：调用方拿到 Truncated=true 后自行决定（默认按"内容超长"转人工）。
+// MaxScanRunes 单条内容审查上限（rune）的**兜底默认值**。超出部分不审，因此引擎
+// 不会把"只审了前缀"报成 pass：截断时结论至少是 review（前缀已命中 block 的保持
+// block），并追加一条 truncated 证据说明尾部未审。调用方也可据 Truncated 自行升级。
 //
 // 为什么它是参数中心的兜底值而不是不可改的常量：这个数决定"多长的内容会被完整审"。
 // 商户侧的长文素材（营销长文、KB 文档）超过它就会被截断审查，运营确实可能需要调；
@@ -73,7 +74,7 @@ type Assessment struct {
 	Snippet string
 	// LatencyMs 本层耗时。
 	LatencyMs int
-	// Truncated 内容是否被截断审查。
+	// Truncated 内容是否被截断审查（true 时结论至少是 review，绝不可能是 pass）。
 	Truncated bool
 	// DictErr 词库不可用时的错误文本（失败开放，但必须留痕）。
 	DictErr string
@@ -171,9 +172,11 @@ func (e *Engine) Scan(ctx context.Context, req ScanRequest) (*Assessment, error)
 	}
 
 	content := req.Content
+	totalRunes := 0
 	if limit := e.scanLimit(); limit > 0 {
 		if runes := []rune(content); len(runes) > limit {
 			content = string(runes[:limit])
+			totalRunes = len(runes)
 			out.Truncated = true
 		}
 	}
@@ -207,6 +210,20 @@ func (e *Engine) Scan(ctx context.Context, req ScanRequest) (*Assessment, error)
 	out.RawHits = kept
 	out.Hits = toGuardHits(kept, res)
 	out.Decision = Evaluate(out.Policy, kept, 0)
+	if out.Truncated && out.Decision.Verdict != model.VerdictBlock {
+		// 只审了前缀：尾部未审的内容不能报 pass——否则前缀塞满无害字符就能让整条
+		// 内容"审查通过"（L1 是唯一常开防线）。一律转人工；前缀已命中 block 的
+		// 保持 block（违规已被证明，尾部是否还有更重的命中不改变"拦"这个结论）。
+		out.Decision.Verdict = model.VerdictReview
+		out.Decision.Action = model.ActionReview
+		out.Decision.FreezeLevel = ""
+		out.Hits = append(out.Hits, model.GuardHit{
+			Category: "truncated",
+			Word:     "内容超过单条审查上限，尾部未审查",
+			Start:    e.scanLimit(),
+			End:      totalRunes,
+		})
+	}
 	if len(kept) > 0 || out.DictErr == "" {
 		out.Sources = append(out.Sources, "dict")
 	}

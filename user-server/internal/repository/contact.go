@@ -73,7 +73,14 @@ func (r *contactRepository) Update(ctx context.Context, row *model.Contact) erro
 }
 
 func (r *contactRepository) Delete(ctx context.Context, id int64) error {
-	return r.db(ctx).Model(&model.Contact{}).
+	res := r.db(ctx).Model(&model.Contact{}).
 		Where("id = ? AND tenant_id = ?", id, tenant.WriteTenantID(ctx)).
-		Update("deleted_at", gorm.Expr("now()")).Error
+		Update("deleted_at", gorm.Expr("now()"))
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

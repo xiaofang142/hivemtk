@@ -161,21 +161,25 @@ func setupBackupRoutes(systemAdmin *gin.RouterGroup, gormDB *gorm.DB) {
 	systemAdmin.POST("/restore", restoreCtrl.RestoreBackup)
 }
 
-func setupMigrationRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
+func setupMigrationRoutes(tenantAdmin, systemAdmin *gin.RouterGroup, gormDB *gorm.DB) {
 	registry := migration.NewMigrationRegistry()
 	migrationSvc := migration.NewMigrationService(registry, gormDB, migrations.RegisterMigrations)
 	migrationCtrl := controller.NewMigrationController(migrationSvc)
-	auth.GET("/migration/task/:id", migrationCtrl.GetUpgradeTask)
-	auth.GET("/migration/history", migrationCtrl.GetUpgradeHistory)
-	auth.GET("/migration/records", migrationCtrl.GetMigrationRecords)
-	auth.GET("/migration/current-version", migrationCtrl.GetCurrentVersion)
-	auth.GET("/migration/available", migrationCtrl.GetAvailableUpgrades)
 
-	admin := auth.Group("", middleware.AdminAuthMiddleware())
-	{
-		admin.POST("/migration/task", migrationCtrl.CreateUpgradeTask)
-		admin.POST("/migration/rollback", migrationCtrl.Rollback)
-	}
+	// 读侧：migration_records / upgrade_tasks 是**全局表**（无 tenant_id），
+	// 记录的是全实例的 schema 版本与升级任务，任意登录用户不该枚举 ⇒ 租户 admin 档。
+	tenantAdmin.GET("/migration/task/:id", migrationCtrl.GetUpgradeTask)
+	tenantAdmin.GET("/migration/history", migrationCtrl.GetUpgradeHistory)
+	tenantAdmin.GET("/migration/records", migrationCtrl.GetMigrationRecords)
+	tenantAdmin.GET("/migration/current-version", migrationCtrl.GetCurrentVersion)
+	tenantAdmin.GET("/migration/available", migrationCtrl.GetAvailableUpgrades)
+
+	// 写侧：跑的是**平台级 schema 链**（service.executeUpgradeAsync 走 tenant.WithSystemScope，
+	// 刻意绕开租户隔离），回滚还会执行各版本 Down（全局删除/掉索引）⇒ 平台运营方档。
+	// AdminAuthMiddleware 只判 role=="admin"，SaaS 模式下租户管理员同样是 admin，
+	// 只判角色等于把平台 schema 交给任意租户 admin（2026-10-21 同形越权）。
+	systemAdmin.POST("/migration/task", migrationCtrl.CreateUpgradeTask)
+	systemAdmin.POST("/migration/rollback", migrationCtrl.Rollback)
 }
 
 func setupI18nRoutes(auth *gin.RouterGroup, db *gorm.DB) {
@@ -187,7 +191,15 @@ func setupI18nRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	companyCtrl := controller.NewCompanyController(service.NewCompanyServiceDefault())
 	companyCtrl.RegisterRoutes(auth)
 	// CRM PR-5/6/7/8 最小可用 API
-	controller.NewBusinessAccountAuthController().RegisterRoutes(auth)
+	//
+	// 业务账号授权是**活的授权源**（service.BusinessScopeService → CustomerPermissionService
+	// 把它翻成客户的可见范围），不是普通主数据：挂在登录档上时任何坐席只要 POST
+	// {"user_id":<自己>,"channel":...,"account_id":...,"scope":"manage"} 就能给自己
+	// 或他人发/撤渠道账号的客户范围，也能枚举同事的授权（S027-01 P0 BOLA）。
+	// 三条口统一收租户 admin 档；租户隔离另由仓储强制（tenant 一律取 ctx，带 id 的写
+	// 只能是本租户内的 UPDATE，见 repository/business_account_auth.go）。
+	businessAuthAdmin := auth.Group("", middleware.AdminAuthMiddleware())
+	controller.NewBusinessAccountAuthController().RegisterRoutes(businessAuthAdmin)
 	controller.NewCustomerImportJobController().RegisterRoutes(auth)
 	controller.NewAIInsightDraftController().RegisterRoutes(auth)
 	controller.NewCrossAccountSearchController().RegisterRoutes(auth)

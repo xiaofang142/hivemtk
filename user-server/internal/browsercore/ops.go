@@ -98,8 +98,15 @@ func validateOne(i int, op Op) error {
 		if op.Op == OpPress && op.Key == "" {
 			return at("press 缺少 key")
 		}
-		if op.Op == OpUpload && op.Path == "" {
-			return at("upload 缺少 path")
+		if op.Op == OpUpload {
+			if op.Path == "" {
+				return at("upload 缺少 path")
+			}
+			// path 由 LLM/页面注入控制：只放行工作区/临时目录（见 UploadRoots），
+			// 绝对路径越界与 ../ 穿越在此 fail-close。
+			if _, err := CheckUploadPath(op.Path, UploadRoots()); err != nil {
+				return at("%v", err)
+			}
 		}
 		if op.Op == OpScreenshot && op.Scope != "" && !validScope(op.Scope) {
 			return at("screenshot scope 非法（viewport/full_page）")

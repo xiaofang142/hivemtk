@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -77,7 +79,7 @@ func (r *companyRepository) List(ctx context.Context, keyword string, page, page
 		return nil, 0, err
 	}
 	var items []*model.Company
-	if err := q.Order("updated_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := q.Order("updated_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, 0, err
 	}
 	return items, total, nil
@@ -85,7 +87,14 @@ func (r *companyRepository) List(ctx context.Context, keyword string, page, page
 
 func (r *companyRepository) Delete(ctx context.Context, id int64) error {
 	tid := tenant.WriteTenantID(ctx)
-	return r.db(ctx).Where("id = ? AND tenant_id = ?", id, tid).Delete(&model.Company{}).Error
+	res := r.db(ctx).Where("id = ? AND tenant_id = ?", id, tid).Delete(&model.Company{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *companyRepository) UpsertRelation(ctx context.Context, rel *model.CustomerCompanyRelation) error {
@@ -114,14 +123,54 @@ func (r *companyRepository) UpsertRelation(ctx context.Context, rel *model.Custo
 		err := tx.Where("tenant_id=? AND customer_id=? AND company_id=? AND relation_type=? AND deleted_at IS NULL",
 			rel.TenantID, rel.CustomerID, rel.CompanyID, rel.RelationType).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return tx.Create(rel).Error
+			// 只落业务列：controller 把请求体整个绑定进 ORM 模型，
+			// 用 Create(rel) 会让客户端顺手写 created_by / deleted_at 等审计列。
+			row := &model.CustomerCompanyRelation{
+				TenantID: rel.TenantID, CustomerID: rel.CustomerID, CompanyID: rel.CompanyID,
+				RelationType: rel.RelationType, IsPrimary: rel.IsPrimary,
+				Source: rel.Source, SourceRef: rel.SourceRef,
+			}
+			if createErr := tx.Create(row).Error; createErr != nil {
+				// 两个并发 upsert 都判定"不存在"时，唯一键 uk_ccr_active 会给出裸 23505。
+				// 退化成按同一业务键 UPDATE，让 upsert 语义真正成立。
+				if !isActiveCompanyRelationConflict(createErr) {
+					return createErr
+				}
+				return tx.Model(&model.CustomerCompanyRelation{}).
+					Where("tenant_id=? AND customer_id=? AND company_id=? AND relation_type=? AND deleted_at IS NULL",
+						rel.TenantID, rel.CustomerID, rel.CompanyID, rel.RelationType).
+					Updates(customerCompanyRelationUpdates(rel)).Error
+			}
+			rel.ID = row.ID
+			return nil
 		}
 		if err != nil {
 			return err
 		}
 		rel.ID = existing.ID
-		return tx.Model(&existing).Updates(rel).Error
+		// 显式列清单 + map：结构体 Updates 会跳过零值，客户端把 is_primary 降为
+		// false 永远写不进去；map 更新则会把入参里的 deleted_at/created_by 一并落库。
+		// source/source_ref 为空时保留历史值，避免"只改主关系"顺手清空来源。
+		return tx.Model(&model.CustomerCompanyRelation{}).
+			Where("id = ?", existing.ID).Updates(customerCompanyRelationUpdates(rel)).Error
 	})
+}
+
+// customerCompanyRelationUpdates 是 UpsertRelation 唯一允许写回的列集合。
+func customerCompanyRelationUpdates(rel *model.CustomerCompanyRelation) map[string]any {
+	return map[string]any{
+		"is_primary": rel.IsPrimary,
+		"source":     gorm.Expr("COALESCE(NULLIF(?, ''), source)", rel.Source),
+		"source_ref": gorm.Expr("COALESCE(NULLIF(?, ''), source_ref)", rel.SourceRef),
+		"updated_at": time.Now(),
+	}
+}
+
+// isActiveCompanyRelationConflict 只认 uk_ccr_active 这一条唯一约束：
+// 只判 23505 会把主键/其它索引冲突也当成"并发 upsert"而改写别的行。
+func isActiveCompanyRelationConflict(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "23505") && strings.Contains(msg, "uk_ccr_active")
 }
 
 func (r *companyRepository) ListRelationsByCustomer(ctx context.Context, customerID string) ([]*model.CustomerCompanyRelation, error) {

@@ -220,7 +220,10 @@ func (s *PlatformService) SaveAccount(ctx context.Context, req *dto.SavePlatform
 			return nil, fmt.Errorf("序列化凭证失败: %w", err)
 		}
 
-		configJSON = encryptCredentials(string(b))
+		configJSON, err = encryptCredentials(string(b))
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	existing, err := s.accountRepo.GetByPlatformAndName(ctx, req.Platform, req.AccountName)
@@ -254,16 +257,23 @@ func (s *PlatformService) SaveAccount(ctx context.Context, req *dto.SavePlatform
 	return toAccountResponse(account), nil
 }
 
-func encryptCredentials(plain string) string {
+// platformCredentialEncrypt 是加密实现的注入点，便于测试 fail-closed 分支。
+var platformCredentialEncrypt = crypto.Encrypt
+
+// encryptCredentials 加密平台凭据；失败必须 fail-closed。
+//
+// 历史实现加密失败时"降级为明文存储"：FIELD_ENCRYPTION_KEY 缺失/轮换后，
+// 平台账号密码会以明文落库，且日志只留一行错误。凭据落库是安全边界，
+// 与 SMTP 路径（email/service 加密失败即拒绝）保持同一口径。
+func encryptCredentials(plain string) (string, error) {
 	if plain == "" {
-		return ""
+		return "", nil
 	}
-	enc, err := crypto.Encrypt(plain)
+	enc, err := platformCredentialEncrypt(plain)
 	if err != nil {
-		logger.Errorf("平台凭据加密失败（检查 FIELD_ENCRYPTION_KEY，需≥32字节），降级为明文存储: %v", err)
-		return plain
+		return "", fmt.Errorf("平台凭据加密失败（检查 FIELD_ENCRYPTION_KEY，需≥32字节），拒绝明文落库: %w", err)
 	}
-	return enc
+	return enc, nil
 }
 
 func decryptCredentials(stored string) string {
@@ -408,12 +418,17 @@ func (s *PlatformService) publishGitHub(
 	if req.Platform == "github" {
 		credPlatforms = []string{"github_readme", "github_blog"}
 	}
-	token := ""
+	token, user, savedRepo := "", "", ""
 	if creds := s.latestAccountCredentials(ctx, credPlatforms...); creds != nil {
 		token = creds["access_token"]
 		if token == "" {
 			token = creds["api_key"]
 		}
+		// 账号里 AppKey 即 owner（normalizePlatformCredentials 存成 user），
+		// 前端就是按这个口径引导用户填写（PlatformPublish.vue「AppKey 填 owner」）。
+		// 已保存的 owner 必须优先于环境变量，否则按 UI 保存的账号永远发布失败。
+		user = strings.TrimSpace(creds["user"])
+		savedRepo = strings.TrimSpace(creds["repo"])
 	}
 	if token == "" {
 		token = os.Getenv("GEO_GITHUB_TOKEN")
@@ -421,10 +436,17 @@ func (s *PlatformService) publishGitHub(
 	if token == "" {
 		token = req.AuthToken
 	}
-	user := os.Getenv("GEO_GITHUB_USER")
+	if user == "" {
+		user = strings.TrimSpace(os.Getenv("GEO_GITHUB_USER"))
+	}
 	repo := req.Repo
+	if repo == "" {
+		// 前端发布弹窗不传 options（repo 恒为空）；允许在账号“额外配置”里预存
+		// repo，与 owner/token 同属已保存凭证的一部分。
+		repo = savedRepo
+	}
 	if token == "" || user == "" {
-		return nil, fmt.Errorf("未配置 GitHub 凭证：请先保存平台账号（含 access_token/api_key），或配置 GEO_GITHUB_TOKEN/GEO_GITHUB_USER 环境变量")
+		return nil, fmt.Errorf("未配置 GitHub 凭证：请先保存平台账号（含 owner 与 access_token/api_key），或配置 GEO_GITHUB_TOKEN/GEO_GITHUB_USER 环境变量")
 	}
 	if repo == "" {
 		return nil, fmt.Errorf("缺少 repo 参数")

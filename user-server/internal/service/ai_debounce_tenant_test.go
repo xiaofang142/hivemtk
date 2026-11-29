@@ -66,7 +66,13 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 			}
 			parent := parents[call.tenantID]
 			if call.carrier == nil || call.carrier == parent || call.carrier.TraceID != parent.TraceID || call.carrier.TenantID != call.tenantID {
-				t.Fatal("回调必须携带独立且同租户的追踪副本")
+				gotTrace, gotTenant := "<nil>", uint(0)
+				same := false
+				if call.carrier != nil {
+					gotTrace, gotTenant, same = call.carrier.TraceID, call.carrier.TenantID, call.carrier == parent
+				}
+				t.Fatalf("回调必须携带独立且同租户的追踪副本: tenant=%d trace=%q want_trace=%q got_tenant=%d same_ptr=%v",
+					call.tenantID, gotTrace, parent.TraceID, gotTenant, same)
 			}
 			if call.canceled || call.system {
 				t.Fatal("已入窗处理不继承请求取消或系统豁免")

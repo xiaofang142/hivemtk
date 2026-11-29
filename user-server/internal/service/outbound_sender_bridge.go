@@ -10,5 +10,10 @@ type bridgeOutboxSender struct{ svc *WebhookService }
 func (x *bridgeOutboxSender) Channel() WebhookChannel { return "" }
 
 func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *OutboundResult {
-	return &OutboundResult{Sent: x.svc.outboundBridge(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.CardsFallbackCount, req.Fail, req.FailUntracked)}
+	sent := x.svc.outboundBridge(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.CardsFallbackCount, req.Fail, req.FailUntracked)
+	if !sent {
+		return &OutboundResult{}
+	}
+	// 桥接只完成“入队”：canonical 行保持 pending，等扩展 ack 后再 delivered。
+	return &OutboundResult{Queued: true}
 }

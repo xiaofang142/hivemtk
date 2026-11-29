@@ -161,8 +161,9 @@ func TestAssetStoreOnModeTenantCtx(t *testing.T) {
 		t.Fatalf("on 模式带租户 ctx 审核队列失败: %v", err)
 	}
 
-	// 无租户绑定：仓储查询必须 fail-closed，而不是静默查出别的租户数据。
-	if _, _, err := svc.ReviewQueue(context.Background(), "extension", 1, 20); err == nil {
-		t.Fatal("on 模式无 ctx 租户绑定必须 fail-closed")
+	// 平台审核队列是显式系统作用域的跨租户视图（S034-04，仅平台运营中间件可挂）；
+	// 无 ctx 租户绑定也应成功，而不是 fail-closed 到只看调用者租户。
+	if _, _, err := svc.ReviewQueue(context.Background(), "extension", 1, 20); err != nil {
+		t.Fatalf("平台审核队列应允许跨租户系统视图: %v", err)
 	}
 }

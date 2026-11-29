@@ -10,8 +10,9 @@ package connector
 //  3. 负例三件套：未注册方言拒绝 / SSRF 拒绝（无外发）/ 能力标签缺失不桥接不外发。
 
 import (
+	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -21,8 +22,20 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/capregistry"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
+
+// writeBoundTestExecutor 绑定一个可执行的写请求构造器（F-S007-02 的注册期
+// 前提）。metadata 用例只关心桥接结构，builder 不会被调用。
+func writeBoundTestExecutor() *Executor {
+	exec := NewExecutorWithValidator(func(string) error { return nil })
+	exec.execution = &capabilityExecution{builder: executionBuilder(func(ctx context.Context, cfg ConnectorConfig, ep EndpointConfig, _ map[string]any) (*http.Request, capregistry.CapabilityExecutionIdentity, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+ep.Path, nil)
+		return req, capregistry.CapabilityExecutionIdentity{}, err
+	})}
+	return exec
+}
 
 // ---------- 夹具：记录型装饰器端口 ----------
 
@@ -98,7 +111,7 @@ func TestBridge_FictionalPresetBecomesTools(t *testing.T) {
 			},
 		},
 	}
-	tools, skipped, presetErrs := BridgePresetsWithExecutor(NewExecutorWithValidator(func(string) error { return nil }), preset)
+	tools, skipped, presetErrs := BridgePresetsWithExecutor(writeBoundTestExecutor(), preset)
 	if len(presetErrs) != 0 {
 		t.Fatalf("不应有 preset 级错误: %v", presetErrs)
 	}
@@ -170,8 +183,31 @@ func TestBridge_ExecutesThroughFullDecoratorChain(t *testing.T) {
 	defer upstream.Close()
 
 	// 桥接（测试接缝 Executor 放行环回上游）→ 注册进注册中心 → executor 建链。
-	fixtureExecutor := NewExecutorWithValidator(func(string) error { return nil })
-	fixtureExecutor.writeAuthorizer = authorizeCapabilityCell
+	// 写端点要求绑定能力执行目标（F-S007-02），故链上执行器用本包 fake
+	// resolver/builder（不构成真实平台证据）。
+	expires := time.Now().Add(time.Hour)
+	writeKey := capregistry.CellKey{TenantID: 7, ShopID: "shop-a", Product: "douyin_shop", Region: "CN", Action: "order.address.change", Carrier: capregistry.ModeAPIAdapter}
+	def, _ := capregistry.FindCellDefinition(writeKey.Product, writeKey.Region, writeKey.Action, writeKey.Carrier)
+	reader := &executionReader{
+		connection: model.MerchantConnection{ID: 1, TenantID: writeKey.TenantID, Provider: writeKey.Product, ShopID: writeKey.ShopID, Version: 2, CredentialVersion: 3, ConsentVersion: 4, CredentialContract: "contract-A", Scopes: def.RequiredScopes, ExpiresAt: &expires},
+		binding:    model.CapabilitySourceBinding{ID: 1, TenantID: writeKey.TenantID, Source: capregistry.SubmissionSourceAfterSale, Product: writeKey.Product, ResourceID: "order-A", ShopID: writeKey.ShopID, Region: writeKey.Region, ConnectionID: 1, ConsentVersion: 4},
+		evidence:   model.CapabilityEvidence{ID: 1, TenantID: writeKey.TenantID, ShopID: writeKey.ShopID, Product: writeKey.Product, Region: writeKey.Region, Action: writeKey.Action, Carrier: writeKey.Carrier, ConnectionID: 1, ConnectionVersion: 2, CredentialVersion: 3, ConsentVersion: 4, ContractVersion: def.ContractVersion, DocumentationVersion: def.DocumentationVersion, Scopes: def.RequiredScopes, ExpiresAt: expires, Documentation: true, Implementation: true, Provenance: "test", RuntimeProofRef: "fake-proof"},
+	}
+	fixtureExecutor := NewExecutorWithCapabilityBinding(
+		capregistry.PersistentCapabilityResolver{Reader: reader, Verifier: executionProof{}},
+		executionBuilder(func(ctx context.Context, cfg ConnectorConfig, ep EndpointConfig, args map[string]any) (*http.Request, capregistry.CapabilityExecutionIdentity, error) {
+			bodyArgs := map[string]any{}
+			for k, v := range args {
+				if k != "shop_id" {
+					bodyArgs[k] = v
+				}
+			}
+			buf, _ := json.Marshal(bodyArgs)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+ep.Path, bytes.NewReader(buf))
+			return req, capregistry.CapabilityExecutionIdentity{ConnectionID: 1, ConnectionVersion: 2, CredentialVersion: 3, ConsentVersion: 4, CredentialContract: "contract-A"}, err
+		}),
+	)
+	fixtureExecutor.baseURLValidator = func(string) error { return nil }
 	tools, _, _ := BridgePresetsWithExecutor(fixtureExecutor,
 		ConnectorPreset{
 			Name:   "chain_fakemart",
@@ -235,7 +271,7 @@ func TestBridge_ExecutesThroughFullDecoratorChain(t *testing.T) {
 	ctx := capregistry.WithCellEvidence(tenant.WithTenantID(context.Background(), 7), readyConnectorCellEvidence(key, time.Now()))
 	res2 := exec.Execute(ctx, tooluse.ExecuteRequest{
 		ToolName: "connector.chain_fakemart.modify_order",
-		Args:     map[string]any{"note": "客户要求改地址", "shop_id": "shop-a"},
+		Args:     map[string]any{"note": "客户要求改地址", "shop_id": "shop-a", "order_id": "order-A"},
 		ToolCtx:  &tooluse.ToolContext{CallerID: "caller-1", AgentID: "agent-1"},
 	})
 	if res2.Err != nil || !res2.Success {
@@ -456,7 +492,7 @@ func TestBridge_PlatformErrorSurfaces(t *testing.T) {
 	if err == nil || res.Success {
 		t.Fatal("平台非 200 必须进 error 面，不得包装成成功")
 	}
-	if !errors.Is(err, err) || !contains(res.Error, "status 502") {
+	if !contains(err.Error(), "status 502") || !contains(res.Error, "status 502") {
 		t.Fatalf("错误应含平台状态: %v / %s", err, res.Error)
 	}
 }

@@ -111,6 +111,21 @@ func (s *DataExportService) Export(ctx context.Context, customerID string) (*Exp
 	return bundle, nil
 }
 
+// ExportJSONForUser 在 DSAR 导出前执行与 CRM 同一套客户数据权限校验。
+// 管理员/全量数据范围放行；受限员工必须命中其可见渠道账号，未分配客户也不放行
+// （DataScopeGuard 的 AllowUnowned 只解决“待分配池可见”，不能替代客户数据授权）。
+func (s *DataExportService) ExportJSONForUser(ctx context.Context, customerID string, userID uint) ([]byte, error) {
+	perm := NewCustomerPermissionService()
+	scope, err := perm.Resolve(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := perm.GetByIDScoped(ctx, scope, customerID); err != nil {
+		return nil, err
+	}
+	return s.ExportJSON(ctx, customerID)
+}
+
 // ExportJSON 导出为 JSON 字节流（供 controller 直接写入 ResponseWriter）
 func (s *DataExportService) ExportJSON(ctx context.Context, customerID string) ([]byte, error) {
 	bundle, err := s.Export(ctx, customerID)
