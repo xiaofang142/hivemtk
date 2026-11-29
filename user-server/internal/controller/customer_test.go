@@ -34,6 +34,8 @@ func setupCustomerRouter(t *testing.T) *gin.Engine {
 
 	router.Use(func(c *gin.Context) {
 		c.Set("user_id", "merchant-test")
+		// 写口已接行级隔离：模拟平台管理员，既有客户更新分支才不会被 403。
+		c.Set("role", "admin")
 		c.Next()
 	})
 
