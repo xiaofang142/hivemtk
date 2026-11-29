@@ -274,6 +274,7 @@ func TestSubscriptionRefreshSkipsFreshMirror(t *testing.T) {
 //
 // 这正是事故现场：镜像 trial 已过（10-27 之后再没刷新），平台已顺延到 12-04。
 func TestSubscriptionRefreshStaleMirrorWritesPeriod(t *testing.T) {
+	t.Setenv("PLATFORM_ENABLED", "true")
 	newEnd := time.Now().Add(30 * 24 * time.Hour).UTC().Truncate(time.Second)
 	sub := &platform.SubscriptionSnapshot{
 		Status:           "active",
@@ -310,6 +311,7 @@ func TestSubscriptionRefreshStaleMirrorWritesPeriod(t *testing.T) {
 
 // TestSubscriptionRefreshFailureKeepsMirror 平台不可达时返回错误且不覆盖镜像。
 func TestSubscriptionRefreshFailureKeepsMirror(t *testing.T) {
+	t.Setenv("PLATFORM_ENABLED", "true")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
