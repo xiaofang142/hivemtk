@@ -146,7 +146,7 @@ func TestBindBridgeTenant_AccountMismatchRejected(t *testing.T) {
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id=999999", fixture.Code)
-	if _, err := bindBridgeTenant(c, "douyin", "999999"); !errors.Is(err, ErrBridgeTenantAmbiguous) {
+	if _, err := bindBridgeTenant(c, "douyin", "999999"); !errors.Is(err, ErrBridgeAccountMismatch) {
 		t.Fatalf("识别码与显式账号不一致必须拒绝: %v", err)
 	}
 }

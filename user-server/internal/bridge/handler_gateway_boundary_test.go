@@ -192,6 +192,9 @@ func TestGatewayReportUsesResolvedIdentity(t *testing.T) {
 
 func invokeGatewayReport(t *testing.T, h *BridgeIngestHandler, req UnifiedChannelGatewayRequest, identities ...*BridgeResolvedIdentity) *httptest.ResponseRecorder {
 	t.Helper()
+	if req.SchemaVersion == "" {
+		req.SchemaVersion = "hivemtk.channel.v1"
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
