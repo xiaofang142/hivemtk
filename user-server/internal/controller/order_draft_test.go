@@ -276,39 +276,34 @@ func TestOrderDraftController_GetNotFoundAndOversizedID(t *testing.T) {
 	}
 }
 
-// TestOrderDraftController_ConfirmProvisionalOrderID 没注入订单服务时确认仍然会翻状态，
-// 但响应必须把"这个订单号是本进程临时生成的"说出口 —— 判据正是本卡开工前那处会被读反的半边。
-func TestOrderDraftController_ConfirmProvisionalOrderID(t *testing.T) {
+// TestOrderDraftController_ConfirmWithoutOrderServiceFailsClosed 没注入订单服务时，
+// 确认必须 fail-closed：503、草稿仍 pending、不写任何假订单号。
+// FA-ORDER-01 之前这里会翻成 confirmed 并生成"临时单号"，下游对账会打在不存在的单上。
+func TestOrderDraftController_ConfirmWithoutOrderServiceFailsClosed(t *testing.T) {
 	svc := service.NewOrderDraftService()
 	id := orderDraftSeed(t, svc, "cust-a", "7", "云企版", 1999, 2)
 	engine := orderDraftTestEnv(t, svc, "7")
 
 	rec := orderDraftDo(t, engine, http.MethodPost, "/api/manage/order-drafts/"+id+"/confirm", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("确认期望 200，实际 %d：%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("缺少订单服务期望 503，实际 %d：%s", rec.Code, rec.Body.String())
 	}
-	data, msg := orderDraftDecode(t, rec)
-	if provisional, _ := data["order_provisional"].(bool); !provisional {
-		t.Errorf("order_provisional 必须为 true，实际 %#v", data["order_provisional"])
+	_, msg := orderDraftDecode(t, rec)
+	if !strings.Contains(msg, "订单服务不可用") {
+		t.Errorf("message 应说明订单服务不可用，实际 %q", msg)
 	}
-	if orderID, _ := data["order_id"].(string); orderID == "" {
-		t.Error("确认结果里连临时订单号都没有，说明走的是失败分支")
+	cur := mustOrderDraft(t, svc, id)
+	if cur.Status != service.DraftStatusPending {
+		t.Errorf("确认失败后草稿应保持 pending，实际 %s", cur.Status)
 	}
-	// 值在场还不够：展示 order_id 的前端多半不读那个布尔，所以这句话要跟着值一起被读走。
-	if !strings.Contains(msg, "临时") {
-		t.Errorf("message 应说明订单号是临时生成的，实际 %q", msg)
-	}
-	if cur := mustOrderDraft(t, svc, id); cur.Status != service.DraftStatusConfirmed {
-		t.Errorf("确认成功后草稿应是 confirmed，实际 %s", cur.Status)
+	if cur.OrderID != "" {
+		t.Errorf("确认失败不得写入假订单号，实际 %q", cur.OrderID)
 	}
 
+	// 重试仍是 503，而不是"已确认/重复确认"的 409。
 	rec = orderDraftDo(t, engine, http.MethodPost, "/api/manage/order-drafts/"+id+"/confirm", "")
-	if rec.Code != http.StatusConflict {
-		t.Errorf("重复确认期望 409（前端该刷新列表），实际 %d：%s", rec.Code, rec.Body.String())
-	}
-	// 第二次确认（409）不该再产生一个新订单号，也不该改动已经落在草稿上的那个。
-	if cur := mustOrderDraft(t, svc, id); cur.OrderID != data["order_id"] {
-		t.Errorf("重复确认后草稿上的订单号变了：草稿里 %q，首次响应 %v", cur.OrderID, data["order_id"])
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("重试期望仍为 503，实际 %d：%s", rec.Code, rec.Body.String())
 	}
 }
 

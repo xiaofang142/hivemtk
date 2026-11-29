@@ -444,6 +444,10 @@ func (c *OrderDraftController) replyError(ctx *gin.Context, err error) {
 		// 这是"那个产品已经有一张待确认草稿了"的业务结论，不是服务器故障。
 		response.ErrorWithCode(ctx, utils.ErrorCodeOrderDraftStateConflict, http.StatusConflict,
 			"该客户名下同一产品已有一张待确认草稿，改成这个名字会与之冲突："+err.Error())
+	case errors.Is(err, service.ErrOrderServiceUnavailable):
+		// 本进程没有真实建单通路：草稿保持 pending，调用方稍后重试或修装配。
+		// 500 会被读成"代码 bug"，503 才表达"服务暂不可用"。
+		response.Error(ctx, http.StatusServiceUnavailable, err.Error())
 	default:
 		logger.Warnf("[OrderDraft] 未预期错误: %v", err)
 		response.Error(ctx, http.StatusInternalServerError, "订单草稿操作失败")
