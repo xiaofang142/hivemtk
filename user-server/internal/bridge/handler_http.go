@@ -516,8 +516,8 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 			Str("account_id", accountID).
 			Str("remote_addr", info.RemoteAddr).
 			Msg("[Bridge HTTP] 租户归属解析失败，拒绝 ingest")
-		bridgeHTTPIngestError("tenant_unresolved")
-		c.JSON(bridgeTenantHTTPStatus(terr), HTTPIngestResponse{OK: false, Reason: terr.Error()})
+		bridgeHTTPIngestError(bridgeTenantErrorCode(terr))
+		c.JSON(bridgeTenantHTTPStatus(terr), HTTPIngestResponse{OK: false, Code: bridgeTenantErrorCode(terr), Reason: terr.Error()})
 		return
 	}
 	ctx0 = reqCtx

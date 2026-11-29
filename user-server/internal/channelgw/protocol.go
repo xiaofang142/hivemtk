@@ -256,8 +256,10 @@ type IngestResponse struct {
 	// SessionID 是总线会话键（SessionIDForInbound 的映射结果），供客户端缓存；
 	// 不是 AI checkpoint 线程 ID，详见 SessionIDForInbound 注释（G-05）。7 天 TTL
 	// 由 chat_history_redis 承载，客户端过期后重新上报即可重建。
-	SessionID  string `json:"session_id,omitempty"`
-	Reason     string `json:"reason,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	// Code 是稳定机器码（如 account_mismatch / tenant_unresolved），additive 字段。
+	Code       string `json:"code,omitempty"`
 	ServerTime int64  `json:"server_time"`
 }
 

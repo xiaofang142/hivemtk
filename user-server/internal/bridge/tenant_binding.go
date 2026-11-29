@@ -193,7 +193,7 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		// 外部标识只作为客户端提示，不能覆盖内部账号，也不能因格式不同判歧义。
 		// 仅当调用方显式传了本系统行 ID（纯数字）且与识别码结果冲突时才拒绝。
 		if _, numeric := strconv.ParseUint(accountID, 10, 64); numeric == nil && resolvedAccountID != "" && accountID != resolvedAccountID {
-			return rctx, false, nil, ErrBridgeTenantAmbiguous
+			return rctx, false, nil, ErrBridgeAccountMismatch
 		}
 		if resolvedAccountID == "" {
 			resolvedAccountID = accountID
