@@ -16,6 +16,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/utils"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -187,7 +188,7 @@ func TestSecurityAlertResolveOwner_NotFound(t *testing.T) {
 
 	var body map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
-	if body["code"] != float64(404) {
-		t.Errorf("业务码应为 404，实得 %v", body["code"])
+	if body["code"] != string(utils.ErrorCodeNotFound) {
+		t.Errorf("业务码应为 %s，实得 %v", utils.ErrorCodeNotFound, body["code"])
 	}
 }
