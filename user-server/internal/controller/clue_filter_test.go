@@ -11,6 +11,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -38,6 +39,14 @@ type clueListEnvelope struct {
 func clueGetList(t *testing.T, query string) (clueListEnvelope, string) {
 	t.Helper()
 	router := gin.New()
+	// 列表已接数据权限（受限员工按渠道账号过滤）：测试模拟已登录的平台管理员，
+	// 否则 userID=0 会 fail-closed 返回空列表，测不到筛选下推。
+	router.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(tenant.WithTenantID(c.Request.Context(), 1))
+		c.Set("user_id", uint(1))
+		c.Set("role", model.SystemUserRoleAdmin)
+		c.Next()
+	})
 	router.GET("/clues", newTestClueController().GetClueList)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/clues"+query, nil))
@@ -57,6 +66,12 @@ func clueGetList(t *testing.T, query string) (clueListEnvelope, string) {
 
 func seedClueFilterRows(t *testing.T, database *gorm.DB) {
 	t.Helper()
+	if err := database.Create(&model.SystemUser{
+		ID: 1, TenantID: 1, Username: "clue-filter-admin", Password: "test-password",
+		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Status: 1,
+	}).Error; err != nil {
+		t.Fatalf("写入管理员夹具失败: %v", err)
+	}
 	// create_time / updated_at 显式给值：autoCreateTime 只在零值时填充，
 	// 而时间区间那几格的期望值要靠可比的已知刻度算出来。
 	base := int64(1790000000)

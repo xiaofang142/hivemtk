@@ -23,6 +23,7 @@ import (
 func setupClueTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.Clue{},
+		&model.SystemUser{},
 	)
 	db.SetTestDB(database)
 	return database
