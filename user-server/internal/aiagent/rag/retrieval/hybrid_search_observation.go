@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -193,6 +194,7 @@ func phaseFailed(phase *retrievalPhase) bool { return phase != nil && phase.fail
 // 上游 HTTP 错误可能带整段响应体/多行栈，原样写 message_trace 会放大表体积；
 // 换行也会破坏按行排障。只保留前 500 字节，按 UTF-8 边界截断。
 func capRetrievalTraceError(s string) string {
+	s = redactRetrievalTraceError(s)
 	s = strings.TrimSpace(strings.NewReplacer(string(rune(13)), " ", string(rune(10)), " ").Replace(s))
 	if len(s) <= 500 {
 		return s
@@ -202,4 +204,21 @@ func capRetrievalTraceError(s string) string {
 		cut--
 	}
 	return s[:cut] + "…"
+}
+
+// 轨迹错误可能来自上游 HTTP 客户端，包含完整 URL/请求头/响应体；只截断不脱敏
+// 会把 api_key/token/Bearer 等写进长期保留的 message_trace。这里先做最小集合脱敏。
+var (
+	reTraceBearer = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._\-+/=]+`)
+	reTraceSK     = regexp.MustCompile(`sk-[A-Za-z0-9._\-]{6,}`)
+	reTraceKV     = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(api[_-]?key|access[_-]?token|token|secret|password|key)=([^&\s"'{}]+)`)
+	reTraceJSONKV = regexp.MustCompile(`(?i)"(api[_-]?key|access[_-]?token|token|secret|password|key)":"[^"]*"`)
+)
+
+func redactRetrievalTraceError(s string) string {
+	s = reTraceBearer.ReplaceAllString(s, "Bearer [REDACTED]")
+	s = reTraceSK.ReplaceAllString(s, "sk-[REDACTED]")
+	s = reTraceKV.ReplaceAllString(s, "${1}${2}=[REDACTED]")
+	s = reTraceJSONKV.ReplaceAllString(s, `"${1}":"[REDACTED]"`)
+	return s
 }

@@ -19,3 +19,29 @@ func TestCapRetrievalTraceError(t *testing.T) {
 		t.Fatalf("截断必须落在 UTF-8 边界并带省略号: %q", got[len(got)-8:])
 	}
 }
+
+func TestCapRetrievalTraceError_RedactsSecrets(t *testing.T) {
+	in := `POST https://api.example.com/v1?api_key=abc123 failed; Authorization: Bearer sk-live-abcdef123456 token=xyz monkey=keep`
+	got := capRetrievalTraceError(in)
+	for _, leak := range []string{"abc123", "sk-live-abcdef123456", "token=xyz"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("敏感串未脱敏: %q", got)
+		}
+	}
+	if !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("未看到脱敏占位: %q", got)
+	}
+	if !strings.Contains(got, "monkey=keep") {
+		t.Fatalf("普通 key 被误伤: %q", got)
+	}
+}
+
+func TestCapRetrievalTraceError_RedactsJSONSecrets(t *testing.T) {
+	got := capRetrievalTraceError(`{"token":"abc123","other":"keep"}`)
+	if strings.Contains(got, "abc123") || !strings.Contains(got, `"token":"[REDACTED]"`) {
+		t.Fatalf("JSON 密钥未脱敏: %q", got)
+	}
+	if !strings.Contains(got, "keep") {
+		t.Fatalf("普通字段被误伤: %q", got)
+	}
+}
