@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 	"net/http"
 	"net/http/httptest"
@@ -82,7 +83,14 @@ func setupCustomer360TestDB(t *testing.T) *gorm.DB {
 		&model.UnifiedMessage{},
 		&model.UnifiedReply{},
 		&model.UserTag{},
+		&model.SystemUser{},
 	)
+	if err := database.Create(&model.SystemUser{
+		ID: 1, TenantID: 1, Username: "customer360-admin", Password: "test-password",
+		Role: model.SystemUserRoleAdmin, DataScope: model.DataScopeAll, Status: 1,
+	}).Error; err != nil {
+		t.Fatalf("写入管理员夹具失败: %v", err)
+	}
 	db.SetTestDB(database)
 	return database
 }
@@ -102,7 +110,10 @@ func setupCustomer360Router(t *testing.T, db *gorm.DB) *gin.Engine {
 	router := gin.New()
 
 	router.Use(func(c *gin.Context) {
-		c.Set("user_id", "merchant-test")
+		// 列表/360 已接数据权限：模拟已登录管理员，否则 userID=0 fail-closed 返回空。
+		c.Request = c.Request.WithContext(tenant.WithTenantID(c.Request.Context(), 1))
+		c.Set("user_id", uint(1))
+		c.Set("role", model.SystemUserRoleAdmin)
 		c.Next()
 	})
 
