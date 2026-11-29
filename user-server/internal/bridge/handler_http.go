@@ -1608,6 +1608,9 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 	// 身份来自已绑定的渠道/租户，客户端诊断字段不得覆盖。
 	extra["account_id"] = accountID
 	extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
+	// 服务端权威标记入口：非桥接 gateway 上报的群消息没有官方「仅 @」语义，
+	// 群 AI 触发需要显式 ctx.mentioned/ctx.group_ai_enabled（A1）。
+	extra["ingress_entry"] = "gateway"
 	receiver := m.ReceiverID
 	if receiver == "" {
 		receiver = accountID

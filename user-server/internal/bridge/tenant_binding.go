@@ -39,7 +39,7 @@ var (
 	// ErrBridgeTenantUnresolved 账号还没注册过且没带 tenant_code ⇒ 首次注册缺归属
 	ErrBridgeTenantUnresolved = errors.New("该渠道账号尚未归属任何租户，首次上报请携带 tenant_code")
 	// ErrBridgeTenantAmbiguous 同一 (channel, account_id) 在多个租户各有一行
-	ErrBridgeTenantAmbiguous = errors.New("该渠道账号同时存在于多个租户，请携带 tenant_code 指明归属")
+	ErrBridgeTenantAmbiguous = errors.New("渠道账号归属不唯一或与识别码不一致：请使用合法 identify_code，并确保 account_id 与识别码解析出的账号一致")
 	// ErrBridgeTenantCodeInvalid 带了 tenant_code 但解析不到有效租户
 	ErrBridgeTenantCodeInvalid = errors.New("tenant_code 无效")
 )

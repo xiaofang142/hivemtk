@@ -45,3 +45,27 @@ func TestCapRetrievalTraceError_RedactsJSONSecrets(t *testing.T) {
 		t.Fatalf("普通字段被误伤: %q", got)
 	}
 }
+
+func TestCapRetrievalTraceError_RedactsBasicURLQuoted(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		leak string
+	}{
+		{"basic auth", "Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"},
+		{"url userinfo", "https://user:pass@api.example.com/v1", "user:pass"},
+		{"quoted query", `POST /v1?token="abc123" failed`, "abc123"},
+		{"spaced json", `{"password": "hunter2"}`, "hunter2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := capRetrievalTraceError(c.in)
+			if strings.Contains(got, c.leak) {
+				t.Fatalf("敏感串未脱敏: %q -> %q", c.in, got)
+			}
+			if !strings.Contains(got, "[REDACTED]") {
+				t.Fatalf("未看到脱敏占位: %q", got)
+			}
+		})
+	}
+}

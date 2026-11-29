@@ -879,6 +879,16 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
 		return
 	}
+	// A1：gateway 上报的群消息没有官方「仅 @」语义，必须显式 mention/opt-in 才触发 AI。
+	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra) {
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("group_id", event.GroupID).
+			Msg("[Inbox] gateway group message without mention/opt-in — skip AI trigger")
+		s.recordAITriggerDecision(ctx, event, "skipped", "gateway_group_requires_mention")
+		return
+	}
 	// T051：自动回复侧写/读交叉引用备注（共享 ConversationContext，不直调线索发现）。
 	// best-effort，失败只记 warn，不影响自动回复主链。
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {

@@ -81,15 +81,24 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 // 同一数字 ID 的部署）；查不到时回落 channel_accounts 存在性。账号归属、绑定与
 // 渠道可回写性由 Ingress / 绑定门 / 出站能力各自校验，不在这里合并判断。
 func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID string) bool {
-	allowed, found := s.platformAccountAISwitch(ctx, channel, accountID)
-	if found {
-		return allowed
+	if s.salesEngine == nil {
+		return false
 	}
-	return channelAccountExistsFn(ctx, accountID)
+	if _, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64); err != nil {
+		return false
+	}
+	// 统一入站优先按 channel_accounts 命名空间判定：账号存在且渠道匹配时不查平台账号表。
+	// 两套自增 ID 相互独立，先查平台表会在同租户 ID 碰撞时取错 AI 开关（A2）。
+	if channelAccountMatchesChannelFn(ctx, string(channel), accountID) {
+		return true
+	}
+	// 平台原生 webhook（如 QQ 官方机器人）在 Ingress 路径仍传平台账号 ID；
+	// 通道账号不匹配时回落到平台账号开关，保留官方群 @ 能力。
+	return s.shouldTriggerAI(ctx, channel, accountID)
 }
 
-// channelAccountExistsFn 是可替换的租户通道账号存在性判定（测试注入）。
-var channelAccountExistsFn = channelAccountExists
+// channelAccountMatchesChannelFn 是可替换的「通道账号存在且属于该渠道」判定（测试注入）。
+var channelAccountMatchesChannelFn = channelAccountMatchesChannel
 
 // platformAccountAISwitch 返回 (是否允许 AI, 平台账号行是否存在)。
 // found=false 表示该 ID 在对应平台账号表里没有行（通常是统一入站的通道账号命名空间）。
@@ -155,9 +164,40 @@ func (s *WebhookService) platformAccountAISwitch(ctx context.Context, channel We
 	}
 }
 
-// channelAccountExists 判断 accountID 是否是**当前租户**的 channel_accounts 行 ID。
-// 统一入站的 accountID 命名空间以此为准；查不到即 fail-closed。
-func channelAccountExists(ctx context.Context, accountID string) bool {
+const ingressEntryGateway = "ingress_entry"
+
+// gatewayGroupAIAllowed 决定统一入站群消息是否允许触发 AI。
+//
+// gateway 上报的群消息没有 QQ 官方 GROUP_AT_MESSAGE_CREATE 的「仅 @」语义；
+// 若直接放行，修复 QQ 命名空间后会把所有群消息变成 AI 回复（A1，生产 QQ 两天 8,944 条群消息）。
+// 官方 webhook（QQ 官方群 @）没有 ingress_entry=gateway 标记，不受影响；
+// gateway 客户端可用 ctx.mentioned / ctx.at_me / ctx.group_ai_enabled=true 显式声明。
+func gatewayGroupAIAllowed(channel string, isGroup bool, extra map[string]any) bool {
+	if !isGroup || !channelHasAIAgentSwitch(WebhookChannel(channel)) {
+		return true
+	}
+	if extra == nil || extra[ingressEntryGateway] != "gateway" {
+		return true
+	}
+	for _, k := range []string{"ctx.mentioned", "ctx.at_me", "ctx.group_ai_enabled"} {
+		switch v := extra[k].(type) {
+		case bool:
+			if v {
+				return true
+			}
+		case string:
+			if strings.EqualFold(strings.TrimSpace(v), "true") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// channelAccountMatchesChannel 判断 accountID 是否是**当前租户**的 channel_accounts 行 ID，
+// 且该账号所属渠道与入站 channel 一致。只做存在性判断会把「同 ID 的另一渠道账号」
+// 误当成本渠道账号；渠道匹配能在命名空间碰撞时 fail-closed 回落到平台账号判定。
+func channelAccountMatchesChannel(ctx context.Context, channel, accountID string) bool {
 	id, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64)
 	if err != nil || id == 0 {
 		return false
@@ -171,7 +211,14 @@ func channelAccountExists(ctx context.Context, accountID string) bool {
 		return false
 	}
 	acc, err := repo.GetByID(ctx, tid, uint(id))
-	return err == nil && acc != nil
+	if err != nil || acc == nil {
+		return false
+	}
+	ch, err := NewChannelResolver().ChannelForAccount(ctx, tid, acc.ChannelID)
+	if err != nil || ch == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(ch.Code), strings.TrimSpace(channel))
 }
 
 // channelHasAIAgentSwitch 渠道是否有账号级 AI 开关字段。
