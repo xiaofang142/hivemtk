@@ -492,6 +492,7 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 		return
 	}
 
+	assertedAccountID := accountID
 	identifyCode := bridgeIdentifyHintFromRequest(c.Request)
 	needsIdentity := channel == "" || accountID == ""
 	if needsIdentity && identifyCode == "" {
@@ -539,6 +540,19 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 		channel = channelNorm
 	}
 	ctx0 = c.Request.Context()
+	// 批次内自报账号先验：识别码已证明 canonical 账号，但客户端仍可能声明同租户
+	// 另一个账号行（真正越权）或无关键。必须在覆盖成 canonical 之前判断，
+	// 否则 scope 校验永远看到被改写后的值，冲突批次会被静默接受。
+	// 未命中任何账号行的纯平台标识（QQ 号/SageX 账号）按提示放行，只收敛不拒绝。
+	tenantID := uint(0)
+	if ident, ok := BridgeIdentityFromContext(c); ok && ident != nil {
+		tenantID = ident.TenantID
+	}
+	if err := validateHTTPIngestAccountRefs(ctx0, tenantID, accountID, assertedAccountID, &req); err != nil {
+		bridgeHTTPIngestError("scope_mismatch")
+		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: err.Error()})
+		return
+	}
 	// 身份已由识别码证明：线路层自报的 account_id 只是提示，落库/认领键统一收敛为
 	// 规范账号行 ID（F-S055-02）。否则 HTTP 写入平台标识、WS 用行 ID 认领，永远对不上。
 	req.AccountID = accountID
@@ -1067,6 +1081,18 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	accountID := c.Query("account_id")
 	start := time.Now()
 	bm := metrics.GetBridge()
+	// 参数缺失先回 400：无识别码时 BindBridgeRequestIdentity 会以 404
+	// tenant_unresolved 拒绝，把“漏传 channel/account_id”误报成“账号不存在”。
+	if (channel == "" || accountID == "") && bridgeIdentifyHintFromRequest(c.Request) == "" {
+		if channel == "" {
+			bm.IngestErrors.WithLabel(channel, "channel_required").Inc()
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
+			return
+		}
+		bm.IngestErrors.WithLabel(channel, "account_id_required").Inc()
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
+		return
+	}
 	// F-S056-02：ack 必须落在识别码证明的账号行上。否则持有任一识别码就能把同租户
 	// 另一个账号的行标成 delivered（停止重发 = 客户永远收不到那条消息）。
 	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)

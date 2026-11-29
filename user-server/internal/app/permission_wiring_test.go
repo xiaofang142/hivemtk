@@ -109,6 +109,10 @@ func TestApplyRiskGate_BlockMountsEnforce(t *testing.T) {
 // 而这条链在 shadow 态下不会报错，只会在 P9 的报告中表现为"100% 会被拦"。
 func TestRiskGate_EndToEndThroughPermissionGuardAndExecutor(t *testing.T) {
 	t.Setenv(RiskGateFlagEnv, "shadow")
+	// 高危写默认 fail-closed（未装配审批检查器即拒绝）；本用例测的是风险判定门，
+	// 审批门放行才能走到它。
+	tooluse.SetGlobalApprovalChecker(tooluse.AllowAllChecker{})
+	t.Cleanup(func() { tooluse.SetGlobalApprovalChecker(nil) })
 	// 名字带 wiringtest：不撞生产工具名，撞名会让同进程里真实接线用例的注册静默失败。
 	const toolName = "reach.wiringtest.send"
 	tool := &wiringRiskTool{BaseTool: tooluse.BaseTool{

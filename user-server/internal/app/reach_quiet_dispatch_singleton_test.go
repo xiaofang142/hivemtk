@@ -41,10 +41,12 @@ func TestStartReachQuietDispatch_SingletonPerDB(t *testing.T) {
 	}
 
 	reachQuietMu.Lock()
-	registered := len(reachQuietDispatchers)
+	// 登记表是进程级、按 *gorm.DB 索引；同进程其它用例的库仍可能在表里，
+	// 这里只断言本 DB 的槽位。
+	registered := reachQuietDispatchers[db]
 	reachQuietMu.Unlock()
-	if registered != 1 {
-		t.Fatalf("同一 DB 的派发器登记数 = %d，want 1", registered)
+	if registered != first {
+		t.Fatalf("同一 DB 应复用首个派发器，实际槽位=%p first=%p", registered, first)
 	}
 
 	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -55,10 +57,10 @@ func TestStartReachQuietDispatch_SingletonPerDB(t *testing.T) {
 		t.Fatal("StopReachQuietDispatchers 返回后派发器仍在运行")
 	}
 	reachQuietMu.Lock()
-	registered = len(reachQuietDispatchers)
+	registered = reachQuietDispatchers[db]
 	reachQuietMu.Unlock()
-	if registered != 0 {
-		t.Fatalf("停止后派发器登记数 = %d，want 0", registered)
+	if registered != nil {
+		t.Fatalf("停止后本 DB 的派发器应注销，实际 %p", registered)
 	}
 }
 

@@ -11,6 +11,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -482,7 +483,7 @@ func TestInitOrderDraftRuntime_ConfirmLegProducesRealOrder(t *testing.T) {
 }
 
 // TestInitOrderDraftRuntime_WithoutDBConfirmIsMarkedProvisional 这一格守的是反向那一半：
-// 没有 DB 句柄时确认照样会把草稿翻成 confirmed，但那个订单号必须是**显式标出的临时号**。
+// 没有 DB 句柄 / 订单服务时，确认必须 fail-closed，不产临时单号，草稿保持 pending。
 //
 // 它不需要测试库，所以 CI 里没起 PG 也照样开火（上一格在没库时是 Skip，
 // 只靠它的话"退成假单"这条路径在门禁里没有任何判据）。
@@ -500,14 +501,17 @@ func TestInitOrderDraftRuntime_WithoutDBConfirmIsMarkedProvisional(t *testing.T)
 	if d == nil {
 		t.Fatal("CreateFromIntent 没产出草稿")
 	}
-	res, err := rt.svc.Confirm(context.Background(), d.ID, "7")
-	if err != nil {
-		t.Fatalf("确认失败：%v", err)
+	if _, err := rt.svc.Confirm(context.Background(), d.ID, "7"); !errors.Is(err, service.ErrOrderServiceUnavailable) {
+		t.Fatalf("没有订单服务时必须返回 ErrOrderServiceUnavailable，实际 %v", err)
 	}
-	if !res.OrderProvisional {
-		t.Errorf("没有订单服务时 OrderProvisional 必须为 true，否则调用方会把临时号当真订单用：%+v", res)
+	cur, err := rt.svc.GetByID(context.Background(), d.ID)
+	if err != nil || cur == nil {
+		t.Fatalf("回读草稿失败：%v / %v", err, cur)
 	}
-	if res.OrderID == "" {
-		t.Error("临时号仍要有值：草稿状态已经翻了，回一个空订单号会让人以为确认没生效")
+	if cur.Status != service.DraftStatusPending {
+		t.Errorf("确认失败后草稿仍应为 pending，实际 %q", cur.Status)
+	}
+	if cur.OrderID != "" {
+		t.Errorf("确认失败不得写入假订单号，实际 %q", cur.OrderID)
 	}
 }

@@ -16,6 +16,7 @@ func newRetryDispatcher(t *testing.T, baseURL string) (*Dispatcher, *ProviderCon
 	p := &ProviderConfig{
 		Name: "retrytest", BaseURL: baseURL, APIType: "openai",
 		Model: "test-model", Enabled: true, APIKey: "x",
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	}
 	d.providers[p.Name] = p
 	return d, p

@@ -30,12 +30,13 @@ func TestDispatcherDefaultMaxTokensBaseline(t *testing.T) {
 	llmService := NewLLMService()
 	d := newDispatcherBase(llmService)
 	provider := &ProviderConfig{
-		Name:    "test",
-		BaseURL: srv.URL,
-		APIType: "openai",
-		Model:   "test-model",
-		Enabled: true,
-		APIKey:  "x",
+		Name:                "test",
+		BaseURL:             srv.URL,
+		APIType:             "openai",
+		Model:               "test-model",
+		Enabled:             true,
+		APIKey:              "x",
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	}
 	d.providers[provider.Name] = provider
 

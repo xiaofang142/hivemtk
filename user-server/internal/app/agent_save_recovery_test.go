@@ -47,6 +47,8 @@ func TestAgentSaveRecoveryIdentity(t *testing.T) {
 			requestContext = tenant.WithTenantID(requestContext, id)
 		}
 		c.Request = c.Request.WithContext(requestContext)
+		// 管理端写路由挂 RequireAdminMiddleware（S026-02）：测试身份带 admin 角色。
+		c.Set("role", "admin")
 		c.Next()
 	})
 	controller.NewAIAgentControllerWithService(svc).RegisterRoutes(router.Group("/api"))

@@ -19,12 +19,13 @@ func newFanOutTestDispatcher(srv *httptest.Server) *Dispatcher {
 	for _, name := range []string{"alpha", "beta"} {
 		n := name
 		d.providers[n] = &ProviderConfig{
-			Name:    n,
-			BaseURL: srv.URL,
-			APIType: "openai",
-			Model:   "fanout-test-model",
-			Enabled: true,
-			APIKey:  "x",
+			Name:                n,
+			BaseURL:             srv.URL,
+			APIType:             "openai",
+			Model:               "fanout-test-model",
+			Enabled:             true,
+			APIKey:              "x",
+			AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 		}
 	}
 	return d

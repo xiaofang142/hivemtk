@@ -32,7 +32,7 @@ func TestReasoningOnlyResponseIsNotContent(t *testing.T) {
 			defer srv.Close()
 
 			d := newDispatcherBase(NewLLMService())
-			provider := &ProviderConfig{Name: "t", BaseURL: srv.URL, APIType: "openai", Model: "m", Enabled: true, APIKey: "x"}
+			provider := &ProviderConfig{Name: "t", BaseURL: srv.URL, APIType: "openai", Model: "m", Enabled: true, APIKey: "x", AllowPrivateBaseURL: true}
 			d.providers[provider.Name] = provider
 
 			result, err := d.CallProviderForTest(context.Background(), provider,
@@ -57,7 +57,7 @@ func TestNormalContentStillReturned(t *testing.T) {
 	defer srv.Close()
 
 	d := newDispatcherBase(NewLLMService())
-	provider := &ProviderConfig{Name: "t", BaseURL: srv.URL, APIType: "openai", Model: "m", Enabled: true, APIKey: "x"}
+	provider := &ProviderConfig{Name: "t", BaseURL: srv.URL, APIType: "openai", Model: "m", Enabled: true, APIKey: "x", AllowPrivateBaseURL: true}
 	d.providers[provider.Name] = provider
 
 	result, err := d.CallProviderForTest(context.Background(), provider,

@@ -95,12 +95,13 @@ func TestSelfProviderDoesNotUseProxy(t *testing.T) {
 
 	svc := NewLLMService()
 	cfg := &LLMConfig{
-		Source:   "self", // 自带 Key
-		APIKey:   "sk-" + "user" + "-own-key",
-		BaseURL:  upstream.URL,
-		APIType:  "openai",
-		Model:    "qwen",
-		Messages: []ChatMessage{{Role: "user", Content: "hi"}},
+		Source:              "self", // 自带 Key
+		APIKey:              "sk-" + "user" + "-own-key",
+		BaseURL:             upstream.URL,
+		APIType:             "openai",
+		Model:               "qwen",
+		Messages:            []ChatMessage{{Role: "user", Content: "hi"}},
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	}
 	if _, err := svc.callProvider(context.Background(), cfg, []byte(`{"model":"qwen"}`)); err != nil {
 		t.Fatalf("自带 Key 调用失败: %v", err)
@@ -374,6 +375,7 @@ func TestDispatchSelfProviderDoesNotEmitUsageEvent(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk-" + "own", BaseURL: upstream.URL,
 		APIType: "openai", Source: "self", Enabled: true, QualityScore: 1,
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	})
 	d.SetRoute(ScenarioRoute{
 		Scenario: ScenarioSOPReply, Provider: "own", MaxLatency: 10000,
@@ -416,6 +418,7 @@ func TestPlatformProviderSkippedWhenPlatformUnconfigured(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk", BaseURL: upstream.URL, APIType: "openai",
 		Source: "self", Enabled: true, QualityScore: 1,
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	})
 	d.SetRoute(ScenarioRoute{
 		Scenario: ScenarioSOPReply, Provider: "plat",
@@ -450,6 +453,7 @@ func TestSelfProvidersUnaffectedWhenPlatformUnconfigured(t *testing.T) {
 	d.AddProvider(ProviderConfig{
 		Name: "own", Model: "qwen", APIKey: "sk", BaseURL: upstream.URL, APIType: "openai",
 		Source: "self", Enabled: true, QualityScore: 1,
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	})
 	d.SetRoute(ScenarioRoute{Scenario: ScenarioSOPReply, Provider: "own", MaxLatency: 10000})
 	if _, err := d.Dispatch(context.Background(), DispatchRequest{

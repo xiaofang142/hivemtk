@@ -130,10 +130,21 @@ func dialIdentity(t *testing.T, srv *httptest.Server, channel, accountID string)
 	return conn
 }
 
-// register 帧自报账号与识别码解析出的账号行不一致 ⇒ 拒绝，双泵不启动。
+// register 帧自报账号与绑定器验证的声明不一致 ⇒ 拒绝，双泵不启动。
+//
+// 绑定器对平台别名（如 xhs-user-7）会把 AccountRef 原样回填；这里模拟绑定器
+// 只认内部行 ID 42、帧却自报 acc-other 的情形——admitIdentity 必须拒绝，
+// 不能让帧里的另一个值混进已认证连接。
 func TestWS_RegisterRejectsAccountMismatch(t *testing.T) {
 	fp := &identityPipeline{}
-	srv := newIdentityServer(t, fp, boundIdentity(model.ChannelDouyin, "42"))
+	srv := newIdentityServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, *BoundIdentity, error) {
+		return context.Background(), &BoundIdentity{
+			TenantID:   5,
+			Channel:    model.ChannelDouyin,
+			AccountID:  "42",
+			AccountRef: "42",
+		}, nil
+	})
 
 	conn := dialIdentity(t, srv, model.ChannelDouyin, "acc-other")
 	f := readFrame(t, conn, 2*time.Second)

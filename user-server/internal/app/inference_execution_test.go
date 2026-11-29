@@ -28,6 +28,14 @@ func registerInferenceTestRoutes(auth *gin.RouterGroup) {
 	auth.GET("/agent/inference/stats", c.Stats)
 }
 
+// inferenceHTTPAllowExecution 测试用服务端执行策略：HTTP 入口默认 deny-by-default，
+// 本文件各场景要覆盖执行/待批/拒绝等分支，必须显式装配一个放行策略。
+type inferenceHTTPAllowExecution struct{}
+
+func (inferenceHTTPAllowExecution) ExecutionModeAllowed(context.Context, agent_runtime.CustomerMessagePayload) (bool, error) {
+	return true, nil
+}
+
 type inferenceHTTPGate struct {
 	state agent_runtime.ExecutionAuthorization
 }
@@ -110,6 +118,7 @@ func TestInferenceExecutionHTTPContracts(t *testing.T) {
 	for _, scenario := range []string{"default", "planning", "execution", "pending", "denied", "unconfigured", "invalid", "tool_failed", "generation_failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			orch := agent_runtime.NewCoreDataFlowOrchestrator(nil, nil)
+			orch.SetExecutionModePolicy(inferenceHTTPAllowExecution{})
 			tool := &inferenceHTTPTool{fail: scenario == "tool_failed"}
 			publisher := &inferenceHTTPPublisher{}
 			if scenario != "unconfigured" {
@@ -223,6 +232,7 @@ func TestInferenceDeliveryHTTPReceiptRecoveryAndRestart(t *testing.T) {
 		return service.NewInferenceDeliveryService(repository.NewInferenceDeliveryRepository(db), signal, inferenceHTTPDeliveryPolicy{})
 	}
 	orch := agent_runtime.NewCoreDataFlowOrchestrator(nil, nil)
+	orch.SetExecutionModePolicy(inferenceHTTPAllowExecution{})
 	orch.SetExecutionGate(inferenceHTTPGate{agent_runtime.ExecutionApproved})
 	orch.SetToolRouter(&inferenceHTTPTool{})
 	orch.SetReplyGenerator(inferenceHTTPGenerator{})

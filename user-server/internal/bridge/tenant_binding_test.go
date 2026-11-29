@@ -145,8 +145,11 @@ func TestBindBridgeTenant_AccountMismatchRejected(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
-	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id=999999", fixture.Code)
-	if _, err := bindBridgeTenant(c, "douyin", "999999"); !errors.Is(err, ErrBridgeAccountMismatch) {
+	// 同租户下另一个渠道的真实账号行：纯数字且能解析到另一行才是“指向另一账号”。
+	// 放在别的渠道，避免把 douyin 的渠道级识别码变成多账号歧义。
+	other := seedCanonicalBridgeFixtureWithID(t, db, 11, "xiaohongshu", "other-owned", 999999)
+	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id="+other.AccountID, fixture.Code)
+	if _, err := bindBridgeTenant(c, "douyin", other.AccountID); !errors.Is(err, ErrBridgeAccountMismatch) {
 		t.Fatalf("识别码与显式账号不一致必须拒绝: %v", err)
 	}
 }

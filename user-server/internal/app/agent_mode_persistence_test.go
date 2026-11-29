@@ -39,7 +39,12 @@ func TestAgentModePersistence(t *testing.T) {
 	SetAgentLifecycleRuntime(runtime)
 	t.Cleanup(func() { SetAgentLifecycleRuntime(previous) })
 	router := gin.New()
-	router.Use(func(c *gin.Context) { c.Request = c.Request.WithContext(ctx); c.Next() })
+	router.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(ctx)
+		// 管理端写路由挂 RequireAdminMiddleware（S026-02）：测试身份带 admin 角色。
+		c.Set("role", "admin")
+		c.Next()
+	})
 	group := router.Group("/api")
 	controller.NewAIAgentControllerWithService(management).RegisterRoutes(group)
 	registerLifecycleTestRoute(group)

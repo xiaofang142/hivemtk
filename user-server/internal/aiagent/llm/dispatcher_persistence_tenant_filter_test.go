@@ -49,19 +49,33 @@ func TestLoadProvidersFromDB_TenantFiltered(t *testing.T) {
 	}
 
 	var sawDefault, sawOther bool
+	var defaultTenant, otherTenant uint
 	for _, p := range d.GetAllProviders() {
 		switch p.Name {
 		case "default-tenant-provider":
 			sawDefault = true
+			defaultTenant = p.TenantID
 		case "other-tenant-provider":
 			sawOther = true
+			otherTenant = p.TenantID
 		}
 	}
+	// F-S069-05：进程注册表按 Name 装载全部租户（租户自建 provider 重启后不能消失）；
+	// 跨租户隔离在“选中”这一步做，不在装载时丢弃。两条都必须钉住。
 	if !sawDefault {
 		t.Error("默认租户（tenant_id=1）的 provider 应被装载")
 	}
-	if sawOther {
-		t.Error("tenant_id≠1 的 provider 不应进入 dispatcher 全局 map（防跨租户 Key 泄漏）")
+	if !sawOther {
+		t.Error("租户自建 provider 应进入进程注册表（否则重启后从列表消失）")
+	}
+	if defaultTenant != tenant.DefaultTenantID || otherTenant != 2 {
+		t.Errorf("provider 归属租户丢失: default=%d other=%d", defaultTenant, otherTenant)
+	}
+	if ProviderVisibleToTenant(otherTenant, 1) {
+		t.Error("tenant_id=2 的 provider 不得被租户 1 的请求选中（防跨租户 Key 泄漏）")
+	}
+	if !ProviderVisibleToTenant(otherTenant, 2) {
+		t.Error("tenant_id=2 的 provider 应能被租户 2 选中")
 	}
 }
 

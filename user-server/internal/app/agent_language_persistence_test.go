@@ -46,7 +46,7 @@ func TestAgentLanguagePersistence(t *testing.T) {
 	})
 	controller.NewAIAgentControllerWithService(management).RegisterRoutes(router.Group("/api"))
 
-	request := func(method, path string, data any, wantStatus int) map[string]any {
+	request := func(t *testing.T, method, path string, data any, wantStatus int) map[string]any {
 		t.Helper()
 		body, err := json.Marshal(data)
 		if err != nil {

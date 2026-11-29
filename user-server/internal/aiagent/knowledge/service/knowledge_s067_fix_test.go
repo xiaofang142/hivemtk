@@ -165,10 +165,11 @@ func TestQATaskContext_PinsEnqueueTenant(t *testing.T) {
 
 // ctxGateDocumentStore 拒绝在已取消 ctx 上落库，模拟 pgx 对过期 ctx 的行为。
 type ctxGateDocumentStore struct {
-	doc     *knowledgeModel.KBDocument
-	updates []context.Context
-	status  internalmodel.KBDocumentStatus
-	errMsg  string
+	doc        *knowledgeModel.KBDocument
+	updates    []context.Context
+	updateErrs []error // 每次写库时 ctx 的即时状态（cancel 后 Err 会变，不能事后查）
+	status     internalmodel.KBDocumentStatus
+	errMsg     string
 }
 
 func (f *ctxGateDocumentStore) Create(context.Context, *knowledgeModel.KBDocument) error { return nil }
@@ -182,6 +183,7 @@ func (f *ctxGateDocumentStore) List(context.Context, int, int) ([]*knowledgeMode
 }
 
 func (f *ctxGateDocumentStore) UpdateStatusFields(ctx context.Context, _ uint, fields map[string]any) error {
+	f.updateErrs = append(f.updateErrs, ctx.Err())
 	f.updates = append(f.updates, ctx)
 	if err := ctx.Err(); err != nil {
 		return err
@@ -222,8 +224,8 @@ func TestMarkDocumentFailed_WritesTerminalStatusWithFreshContext(t *testing.T) {
 		t.Fatalf("应有 processing 尝试 + failed 终态两次写，实际 %d 次", len(store.updates))
 	}
 	terminal := store.updates[len(store.updates)-1]
-	if err := terminal.Err(); err != nil {
-		t.Fatalf("终态写 ctx 必须未取消，实际: %v", err)
+	if err := store.updateErrs[len(store.updateErrs)-1]; err != nil {
+		t.Fatalf("终态写 ctx 在写入时必须未取消，实际: %v", err)
 	}
 	deadline, ok := terminal.Deadline()
 	if !ok || time.Until(deadline) > reindexFailureWriteTimeout || time.Until(deadline) <= 0 {

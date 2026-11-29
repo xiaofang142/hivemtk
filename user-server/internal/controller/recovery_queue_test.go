@@ -117,6 +117,20 @@ func (f *fakeRecoveryRepo) MarkAttempt(_ context.Context, id uint64, channel, re
 	return nil
 }
 
+func (f *fakeRecoveryRepo) MarkAttemptAndStage(_ context.Context, id uint64, channel, result string, nextAt *time.Time, stage string) error {
+	item, ok := f.items[id]
+	if !ok {
+		return errFakeNotFound
+	}
+	item.Attempts++
+	item.LastChannel = channel
+	item.LastResult = result
+	item.LastAttemptAt = &f.now
+	item.NextAttemptAt = nextAt
+	item.Stage = stage
+	return nil
+}
+
 func (f *fakeRecoveryRepo) MarkStage(_ context.Context, id uint64, stage string) error {
 	item, ok := f.items[id]
 	if !ok {

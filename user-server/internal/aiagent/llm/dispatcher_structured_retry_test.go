@@ -55,12 +55,13 @@ func newStructuredDispatcher(t *testing.T, fn respond) (*Dispatcher, *structured
 
 	d := newDispatcherBase(NewLLMService())
 	p := &ProviderConfig{
-		Name:    "jsontest",
-		BaseURL: srv.URL,
-		APIType: "openai",
-		Model:   "test-model",
-		Enabled: true,
-		APIKey:  "x",
+		Name:                "jsontest",
+		BaseURL:             srv.URL,
+		APIType:             "openai",
+		Model:               "test-model",
+		Enabled:             true,
+		APIKey:              "x",
+		AllowPrivateBaseURL: true, // httptest 回环端点：仅测试放行私网
 	}
 	d.providers[p.Name] = p
 	d.routes[ScenarioLowCost] = &ScenarioRoute{Scenario: ScenarioLowCost, Provider: p.Name, MaxLatency: 10000}
