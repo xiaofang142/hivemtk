@@ -140,6 +140,17 @@ func TestUploadFile_MultiTenantWithoutScanRejects(t *testing.T) {
 }
 
 func TestScanFileForVirus_Availability(t *testing.T) {
+	// 生产扫描器出站受 SSRF 防线约束；本用例只验证「拿到扫描器响应后如何判定」，
+	// 用测试缝模拟已通过校验的扫描器和本地 mock 客户端。
+	origValidate := validateUploadVirusScanURL
+	origClient := newUploadVirusScanHTTPClient
+	validateUploadVirusScanURL = func(string) error { return nil }
+	newUploadVirusScanHTTPClient = func() *http.Client { return http.DefaultClient }
+	t.Cleanup(func() {
+		validateUploadVirusScanURL = origValidate
+		newUploadVirusScanHTTPClient = origClient
+	})
+
 	t.Run("clean 200", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)

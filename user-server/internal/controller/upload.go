@@ -112,6 +112,20 @@ var resolveUploadVirusScanURL = func(ctx context.Context) string {
 	return service.GlobalConfigParam().GetString(ctx, "misc", "upload_virus_scan_url", "")
 }
 
+// 扫描器出站防线本身是生产安全边界（SSRF），不因测试放开；测试通过这两个
+// 包级变量模拟「已通过校验的扫描器」与本地 mock 客户端。
+var validateUploadVirusScanURL = urlguard.ValidatePublicHTTPURL
+
+var newUploadVirusScanHTTPClient = func() *http.Client {
+	return &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // resolveUploadMaxSize 定出本次上传真正生效的上限（字节）。
 // 优先级：env UPLOAD_MAX_SIZE > 参数中心 misc.upload_max_size_mb
 //
@@ -418,7 +432,7 @@ var scanUploadedFileForVirus = scanFileForVirus
 // 配置期已校验，这里再复校一次（存量行可能绕过校验），并改用拨号期复校、
 // 不跟随重定向、响应体封顶的客户端——不能在扫描器这一跳把内网打通。
 func scanFileForVirus(fileData []byte, scanURL string) (scanned bool, clean bool) {
-	if err := urlguard.ValidatePublicHTTPURL(scanURL); err != nil {
+	if err := validateUploadVirusScanURL(scanURL); err != nil {
 		logger.Warnf("[upload] 病毒扫描地址未通过出站校验，按扫描不可用处理: %v", err)
 		return false, false
 	}
@@ -428,13 +442,7 @@ func scanFileForVirus(fileData []byte, scanURL string) (scanned bool, clean bool
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	client := &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: urlguard.GuardedTransport(),
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client := newUploadVirusScanHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
 		return false, false
