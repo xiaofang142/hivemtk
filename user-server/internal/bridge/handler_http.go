@@ -1556,7 +1556,7 @@ func gatewayReportIdentity(c *gin.Context, channel, accountID string) (string, s
 		return "", "", ErrBridgeTenantAmbiguous
 	}
 	if accountID != "" && accountID != resolvedAccount {
-		return "", "", ErrBridgeTenantAmbiguous
+		return "", "", ErrBridgeAccountMismatch
 	}
 	return resolvedChannel, resolvedAccount, nil
 }

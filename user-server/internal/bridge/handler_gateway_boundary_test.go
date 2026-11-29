@@ -157,7 +157,7 @@ func TestGatewayReportUsesResolvedIdentity(t *testing.T) {
 	}{
 		{name: "canonical_channel_over_hint", channel: "qq", account: "trusted-account", ident: BridgeResolvedIdentity{TenantID: 7, Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusOK},
 		{name: "missing_hints", ident: BridgeResolvedIdentity{TenantID: 7, Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusOK},
-		{name: "account_conflict", channel: "wechat", account: "other-account", ident: BridgeResolvedIdentity{TenantID: 7, Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusNotFound},
+		{name: "account_conflict", channel: "wechat", account: "other-account", ident: BridgeResolvedIdentity{TenantID: 7, Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusForbidden},
 		{name: "tenant_conflict", channel: "wechat", account: "trusted-account", ident: BridgeResolvedIdentity{TenantID: 8, Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusNotFound},
 		{name: "missing_identity_account", channel: "wechat", account: "trusted-account", ident: BridgeResolvedIdentity{TenantID: 7, Channel: "wechat"}, want: http.StatusNotFound},
 		{name: "missing_identity_tenant", channel: "wechat", account: "trusted-account", ident: BridgeResolvedIdentity{Channel: "wechat", AccountID: "trusted-account"}, want: http.StatusNotFound},
