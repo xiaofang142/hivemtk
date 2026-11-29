@@ -232,8 +232,12 @@ func TestWS_PumpsCarryBoundTenant(t *testing.T) {
 }
 
 // 未注入 binder（off 模式部署、以及历史构造方式）必须保持改造前行为：
-// 泵用 context.Background()，不绑任何租户。
+// 泵用 context.Background()，不绑任何租户。多租户下则必须 fail-closed（见下一条）。
 func TestWS_NilBinderKeepsLegacyContext(t *testing.T) {
+	prev := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(prev) })
+
 	fp := &recordingPipeline{}
 	srv := newTenantAwareServer(t, fp, nil)
 
@@ -264,6 +268,10 @@ func TestWS_NilBinderKeepsLegacyContext(t *testing.T) {
 
 // binder 返回 nil ctx 时不得把 nil 传进泵（nil ctx 会 panic 并带走整个进程）。
 func TestWS_BinderNilCtxFallsBackToBackground(t *testing.T) {
+	prev := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(prev) })
+
 	fp := &recordingPipeline{}
 	srv := newTenantAwareServer(t, fp, func(_ *http.Request, _, _ string) (context.Context, *BoundIdentity, error) {
 		return nil, nil, nil
@@ -285,5 +293,40 @@ func TestWS_BinderNilCtxFallsBackToBackground(t *testing.T) {
 	ingest, _, _ := fp.snapshot()
 	if len(ingest) == 0 {
 		t.Fatal("入站链路没被打到")
+	}
+}
+
+// 多租户下未注入 binder = 完全没有身份校验 ⇒ 必须拒绝（F-S055-10）。
+func TestWS_NilBinderFailClosedMultiTenant(t *testing.T) {
+	prev := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(prev) })
+
+	fp := &recordingPipeline{}
+	srv := newTenantAwareServer(t, fp, nil)
+
+	u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/ws/channel"
+	conn, _, err := websocket.DefaultDialer.Dial(u, nil)
+	if err != nil {
+		t.Fatalf("WS 拨号失败: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.WriteJSON(registerFrame("douyin", "acc-mt")); err != nil {
+		t.Fatalf("发送 register 帧失败: %v", err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var f Frame
+	if err := conn.ReadJSON(&f); err != nil {
+		t.Fatalf("多租户 nil binder 应收到 register_reject，实际读帧失败: %v", err)
+	}
+	if f.Type != FrameRegisterReject || f.Reason != wsReasonIdentityUnavailable {
+		t.Fatalf("多租户下 nil binder 必须 fail-closed: %+v", f)
+	}
+
+	time.Sleep(150 * time.Millisecond)
+	ingest, claim, ack := fp.snapshot()
+	if len(ingest)+len(claim)+len(ack) != 0 {
+		t.Errorf("拒绝后双泵仍打了管道：ingest=%v claim=%v ack=%v", ingest, claim, ack)
 	}
 }

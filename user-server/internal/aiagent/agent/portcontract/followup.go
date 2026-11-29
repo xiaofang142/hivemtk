@@ -18,7 +18,9 @@ type FollowUpScheduleOptions struct {
 // 工具层不应硬编码 stage 名，而是通过 ResultInfo 反查目标 SOP 阶段。
 type FollowUpPort interface {
 	Schedule(ctx context.Context, customerID, ownerID, reminderType string, dueIn time.Duration, opts *FollowUpScheduleOptions) (any, error)
-	CompleteWithResult(reminderID string, result, note string) error
-	Cancel(reminderID string) error
+	// CompleteWithResult / Cancel 触达租户数据，必须带请求 ctx（S062-01）。
+	CompleteWithResult(ctx context.Context, reminderID string, result, note string) error
+	Cancel(ctx context.Context, reminderID string) error
+	// ResultInfo 是纯枚举反查，不触达数据，无需 ctx。
 	ResultInfo(result string) (stage string, ok bool)
 }

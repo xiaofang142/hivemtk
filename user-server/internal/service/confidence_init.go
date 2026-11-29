@@ -71,8 +71,12 @@ func buildConfidenceAggregator(policyRepo *repository.ThresholdPolicyRepository,
 
 	agg := confidencesvc.NewConfidenceAggregator(collector, calibrator, aggregator, vetoChain, calc, signalRepo)
 
+	// F-S108-02：必须注入校准器本体而不是 Predictor() 快照——Recalibrate 会替换
+	// predictor，快照永远是空校准集（Quantile=+Inf），安全升级层不会触发。
 	confCalib := confidencesvc.NewConformalCalibrator(1000, 60)
-	agg.SetConformal(confCalib.Predictor())
+	agg.SetConformalCalibrator(confCalib)
+	// 启动周期重算（60s）兜底：样本不足 100 条时也能在窗口内开始生效。
+	agg.StartConformalBackground(context.Background())
 
 	return agg
 }

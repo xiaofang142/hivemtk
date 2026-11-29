@@ -4,6 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"strings"
 	"testing"
 	"time"
 
@@ -468,5 +469,28 @@ func TestEmailListRepository_List_EmptyResult(t *testing.T) {
 
 	if total != 0 {
 		t.Errorf("Expected total 0, got %d", total)
+	}
+}
+
+// TestEmailListRepository_BatchCreatePropagatesError F-S053-02：
+// 插入失败必须返回错误，不能把 RowsAffected=0 当成成功。
+func TestEmailListRepository_BatchCreatePropagatesError(t *testing.T) {
+	ctx := context.Background()
+	repo := setupEmailListRepository(t)
+
+	rows := []*model.EmailList{
+		{
+			Subject: "主题",
+			Content: "正文",
+			// 合法格式但超出 to 列 varchar(255)，强制 DB 插入失败。
+			To:      strings.Repeat("a", 300) + "@example.com",
+			From:    "sender@example.com",
+			JobsID:  uuid.New(),
+			TraceID: uuid.New(),
+		},
+	}
+
+	if _, err := repo.BatchCreate(ctx, rows); err == nil {
+		t.Fatal("批量插入失败被吞成 (0, nil)")
 	}
 }

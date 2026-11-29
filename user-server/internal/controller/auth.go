@@ -412,7 +412,14 @@ func (c *AuthController) SetupMFA(ctx *gin.Context) {
 	username, _ := ctx.Get("username")
 	usernameStr, _ := username.(string)
 
-	resp, err := c.mfaService.SetupMFA(ctx.Request.Context(), uid, usernameStr)
+	// body 可选：首次设置不带；账户已启用 MFA 时重新绑定必须带当前
+	// 动态码（或一枚恢复码），由 service 侧强制校验。
+	var req struct {
+		Code string `json:"code"`
+	}
+	_ = ctx.ShouldBindJSON(&req)
+
+	resp, err := c.mfaService.SetupMFA(ctx.Request.Context(), uid, usernameStr, req.Code)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return

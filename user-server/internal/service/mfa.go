@@ -6,21 +6,25 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"hivemtk-user/internal/cache"
+	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/bcrypt"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 
+	qrcode "github.com/skip2/go-qrcode"
 	"gorm.io/gorm"
 )
 
@@ -70,6 +74,19 @@ func NewMFAService() *MFAService {
 }
 
 const tempTokenCachePrefix = "mtk:mfa:temp:"
+
+// mfaPendingSecretPrefix 存「已启用账户重新设置 MFA」时的新密钥。
+//
+// 为什么暂存在缓存而不是直接改库：确认新因子之前，旧 secret / backup_codes /
+// enabled_at 必须原样保留，否则任何一次 Setup 调用都会把当前 2FA 降级成
+// 「未启用 + 新密钥」，等于用一枚访问令牌就能换掉第二因子。
+const (
+	mfaPendingSecretPrefix = "mtk:mfa:pending:"
+	mfaPendingSecretTTL    = 10 * time.Minute
+)
+
+// ErrMFAReauthRequired 已启用 MFA 的账户重新设置时必须先出示当前因子。
+var ErrMFAReauthRequired = bizerr.New(bizerr.CodeParamInvalid, "MFA 已启用，请先提交当前动态码或恢复码再重新设置")
 
 type tempTokenEntry struct {
 	UserID    uint
@@ -163,7 +180,40 @@ func (s *MFAService) VerifyTOTPAt(ctx context.Context, secret, code string, now 
 
 // SetupMFA 设置 MFA：生成密钥并暂存到 user_mfa 表（mfa_enabled=false）
 // 返回 otpauth URL 供前端生成二维码
-func (s *MFAService) SetupMFA(ctx context.Context, userID uint, username string) (*MFASetupResponse, error) {
+//
+// reauthCode 仅在账户**已启用** MFA 时必填（当前 TOTP 或一枚恢复码）：
+// 重新绑定验证器等价于替换第二因子，必须先证明持有旧因子，否则任何持有
+// 有效访问令牌的人都能把 MFA 换成自己的验证器（2FA 降级）。
+func (s *MFAService) SetupMFA(ctx context.Context, userID uint, username, reauthCode string) (*MFASetupResponse, error) {
+	existing, lookupErr := s.mfaRepo.GetByUserID(ctx, userID)
+	if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+		logger.Error(lookupErr, "MFA 设置查询失败")
+		return nil, errors.New("MFA 设置失败")
+	}
+
+	// 已启用：先校验当前因子，暂存新密钥，**不动**库里的旧密钥/恢复码/enabled_at。
+	// 新密钥要等 ConfirmMFASetup 用新码确认后才落库。
+	if lookupErr == nil && existing != nil && existing.MFAEnabled {
+		if !s.verifyCurrentFactor(ctx, userID, existing, reauthCode) {
+			if strings.TrimSpace(reauthCode) == "" {
+				return nil, ErrMFAReauthRequired
+			}
+			return nil, bizerr.New(bizerr.CodeParamInvalid, "验证码错误")
+		}
+		secret, gerr := s.GenerateMFASecret(ctx)
+		if gerr != nil {
+			return nil, gerr
+		}
+		otpAuthURL := s.GenerateOTPAuthURL(ctx, secret, username, "MarketingSystem")
+		if cerr := cache.GetGlobalCache().Set(ctx,
+			mfaPendingSecretPrefix+strconv.FormatUint(uint64(userID), 10),
+			secret, mfaPendingSecretTTL); cerr != nil {
+			logger.Errorf("MFA 待确认密钥暂存失败: %v", cerr)
+			return nil, errors.New("MFA 设置失败")
+		}
+		return newMFASetupResponse(secret, otpAuthURL), nil
+	}
+
 	secret, err := s.GenerateMFASecret(ctx)
 	if err != nil {
 		return nil, err
@@ -171,46 +221,56 @@ func (s *MFAService) SetupMFA(ctx context.Context, userID uint, username string)
 
 	otpAuthURL := s.GenerateOTPAuthURL(ctx, secret, username, "MarketingSystem")
 
-	existing, err := s.mfaRepo.GetByUserID(ctx, userID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		logger.Error(err, "MFA 设置查询失败")
-		return nil, errors.New("MFA 设置失败")
-	}
-
-	mfa := &model.UserMFA{
-		UserID:     userID,
-		MFASecret:  secret,
-		MFAEnabled: false,
-		MFAType:    model.MFATypeTOTP,
-	}
-
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(lookupErr, gorm.ErrRecordNotFound) || existing == nil {
+		mfa := &model.UserMFA{
+			UserID:     userID,
+			MFASecret:  secret,
+			MFAEnabled: false,
+			MFAType:    model.MFATypeTOTP,
+		}
 		if err := s.mfaRepo.Create(ctx, mfa); err != nil {
 			logger.Error(err, "MFA 记录创建失败")
 			return nil, errors.New("MFA 设置失败")
 		}
 	} else {
-		mfa.ID = existing.ID
-		mfa.CreatedAt = existing.CreatedAt
-		// 把库里的 tenant_id 带回来。
+		// 未确认的旧密钥：只换 secret，其余字段沿用库里的现值。
 		//
-		// 为什么必须：mfa 是**新建的零值 model**（tenant_id=0），而 repo.Save 走
-		// GORM 的 Save —— Save 写**全部字段含零值** ⇒ 这一行的租户被改写成 0。
-		// 多租户模式下 tenant 回调 fail-closed 当场拒掉
-		//（"[tenant] 更新不可改写 tenant_id"），接口 500；独立部署没这层校验 ⇒ 200。
-		// 与 system_config.SaveConfig / 短信配置 SaveConfig 是同一族修法。
-		mfa.TenantID = existing.TenantID
-		if err := s.mfaRepo.Save(ctx, mfa); err != nil {
+		// 为什么不再新建零值 model 再 Save：Save 写**全部字段含零值** ⇒
+		// backup_codes / enabled_at / last_used_* 会被清空（2FA 降级同族问题）。
+		// 直接在已读出的行上改字段，租户与审计列天然保留。
+		existing.MFASecret = secret
+		existing.MFAEnabled = false
+		existing.MFAType = model.MFATypeTOTP
+		if err := s.mfaRepo.Save(ctx, existing); err != nil {
 			logger.Error(err, "MFA 记录保存失败")
 			return nil, errors.New("MFA 设置失败")
 		}
 	}
 
-	return &MFASetupResponse{
-		Secret:     secret,
-		OTPAuthURL: otpAuthURL,
-		QRCodeURL:  fmt.Sprintf("https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=%s", url.QueryEscape(otpAuthURL)),
-	}, nil
+	return newMFASetupResponse(secret, otpAuthURL), nil
+}
+
+// verifyCurrentFactor 校验重新设置时出示的当前因子：TOTP 或恢复码。
+func (s *MFAService) verifyCurrentFactor(ctx context.Context, userID uint, mfa *model.UserMFA, code string) bool {
+	code = strings.TrimSpace(code)
+	if code == "" || mfa == nil {
+		return false
+	}
+	if len(code) == totpDigits && s.VerifyTOTP(ctx, mfa.MFASecret, code) {
+		return true
+	}
+	return s.VerifyBackupCode(ctx, userID, code)
+}
+
+// newMFASetupResponse 组装设置响应。二维码在本地生成成 data URI：
+// otpauth URL 里含 TOTP 密钥，绝不能拼进第三方二维码服务的 URL 出境。
+func newMFASetupResponse(secret, otpAuthURL string) *MFASetupResponse {
+	resp := &MFASetupResponse{Secret: secret, OTPAuthURL: otpAuthURL}
+	if png, err := qrcode.Encode(otpAuthURL, qrcode.Medium, 200); err == nil {
+		resp.QRCodeURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	// 编码失败就只返回 otpauth_url，由前端本地渲染；绝不再回落到外部 QR 服务。
+	return resp
 }
 
 // ConfirmMFASetup 确认 MFA 设置：用户输入 6 位码验证，验证成功后启用 MFA
@@ -223,8 +283,31 @@ func (s *MFAService) ConfirmMFASetup(ctx context.Context, userID uint, code stri
 		return errors.New("MFA 验证失败")
 	}
 
+	pendingKey := mfaPendingSecretPrefix + strconv.FormatUint(uint64(userID), 10)
+	pending, _ := cache.GetGlobalCache().Get(ctx, pendingKey)
+
 	if mfa.MFAEnabled {
-		return errors.New("MFA 已启用")
+		// 已启用账户的重新绑定：只有 SetupMFA 先验过旧因子才会留下 pending 密钥。
+		// 没有 pending 说明是重复确认，保持原语义直接拒绝。
+		if pending == "" {
+			return errors.New("MFA 已启用")
+		}
+		if !s.VerifyTOTP(ctx, pending, code) {
+			return errors.New("验证码错误")
+		}
+		now := time.Now()
+		mfa.MFASecret = pending
+		mfa.MFAEnabled = true
+		mfa.EnabledAt = &now
+		mfa.DisabledAt = nil
+		// 密钥已轮换：旧密钥下的 last_used_* 对新因子没有意义。
+		mfa.LastUsedCode = ""
+		mfa.LastUsedAt = nil
+		if err := s.mfaRepo.Save(ctx, mfa); err != nil {
+			return errors.New("MFA 启用失败")
+		}
+		_ = cache.GetGlobalCache().Delete(ctx, pendingKey)
+		return nil
 	}
 
 	if !s.VerifyTOTP(ctx, mfa.MFASecret, code) {
@@ -361,7 +444,10 @@ func (s *MFAService) VerifyBackupCode(ctx context.Context, userID uint, code str
 			remaining := append(hashedCodes[:i], hashedCodes[i+1:]...)
 			remainingJSON, _ := json.Marshal(remaining)
 			if err := s.mfaRepo.UpdateBackupCodes(ctx, userID, string(remainingJSON)); err != nil {
+				// 删不掉就不能放行：一次性恢复码的防重放完全依赖这次删除，
+				// 失败还返回 true 等于让同一枚恢复码可以无限次使用。
 				logger.Errorf("MFA VerifyBackupCode 移除已用恢复码失败: %v", err)
+				return false
 			}
 			return true
 		}
@@ -403,22 +489,36 @@ func (s *MFAService) VerifyMFALogin(ctx context.Context, tempToken, code string)
 		return 0, "", "", errors.New("MFA 未启用")
 	}
 
-	if mfa.LastUsedCode == code && mfa.LastUsedAt != nil && time.Since(*mfa.LastUsedAt) < 60*time.Second {
+	now := time.Now()
+
+	// 重放判定按 RFC 6238「MUST NOT accept the second attempt」：
+	//   - 同一枚码一经成功使用即永久拒绝。TOTP 在 ±1 步内最多有效 90s，
+	//     原先 60s 的时间窗口会在最后 30s 放行同一枚码的重放。
+	//   - 上一条成功记录也是 TOTP 时，同一时间步内不再接受第二枚码：
+	//     否则先后出示两枚都有效的码会把 last_used_code 覆盖、为第一枚解禁。
+	if mfa.LastUsedCode != "" && mfa.LastUsedCode == code {
+		return 0, "", "", errors.New("验证码已使用，请等待下一次刷新")
+	}
+	if mfa.LastUsedAt != nil && len(mfa.LastUsedCode) == totpDigits &&
+		now.Unix()/totpTimeStep <= mfa.LastUsedAt.Unix()/totpTimeStep {
 		return 0, "", "", errors.New("验证码已使用，请等待下一次刷新")
 	}
 
 	if s.VerifyTOTP(ctx, mfa.MFASecret, code) {
-		now := time.Now()
 		if err := s.mfaRepo.UpdateLastUsed(ctx, userID, code, &now); err != nil {
+			// 写不进 last_used_code 就无从防重放 —— 宁可让这次验证失败（fail-closed），
+			// 也不能把一枚之后可以原样重用的码放行。
 			logger.Errorf("MFA last_used_at 更新失败: %v", err)
+			return 0, "", "", errors.New("验证失败，请稍后重试")
 		}
 		s.ConsumeTempToken(ctx, tempToken)
 		return userID, username, role, nil
 	}
 
 	if s.VerifyBackupCode(ctx, userID, code) {
-		now := time.Now()
 		if err := s.mfaRepo.UpdateLastUsed(ctx, userID, code, &now); err != nil {
+			// 恢复码的防重放靠 VerifyBackupCode 里的一次性删除（已成功移除）；
+			// last_used_* 只是审计列，写失败不回滚登录。
 			logger.Errorf("MFA backup code last_used_at 更新失败: %v", err)
 		}
 		s.ConsumeTempToken(ctx, tempToken)

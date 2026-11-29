@@ -108,9 +108,23 @@ func (s *FollowupRecordService) ListScoped(ctx context.Context, scope CustomerDa
 	} else if scope.OwnerUserID > 0 && ownerID == 0 {
 		ownerID = scope.OwnerUserID
 	}
-	all, _, err := s.repo.List(ctx, customerID, reminderID, ownerID, 1, 10000)
-	if err != nil {
-		return nil, 0, err
+	// 仓库单页上限为 repository.FollowupRecordMaxPageSize，这里按页显式取全量候选，
+	// 再按客户数据范围过滤。旧实现请求 pageSize=10000 会被仓库静默截成 20 条，
+	// 导致可见记录丢失且 total 偏小。
+	all := make([]model.FollowupRecord, 0, repository.FollowupRecordMaxPageSize)
+	var scanTotal int64
+	for p := 1; ; p++ {
+		batch, total, err := s.repo.List(ctx, customerID, reminderID, ownerID, p, repository.FollowupRecordMaxPageSize)
+		if err != nil {
+			return nil, 0, err
+		}
+		if p == 1 {
+			scanTotal = total
+		}
+		all = append(all, batch...)
+		if len(batch) < repository.FollowupRecordMaxPageSize || int64(len(all)) >= scanTotal {
+			break
+		}
 	}
 	allowed := make([]model.FollowupRecord, 0, len(all))
 	for _, rec := range all {
@@ -129,8 +143,11 @@ func (s *FollowupRecordService) ListScoped(ctx context.Context, scope CustomerDa
 	if page <= 0 {
 		page = 1
 	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
+	if pageSize <= 0 {
+		pageSize = repository.FollowupRecordDefaultPageSize
+	}
+	if pageSize > repository.FollowupRecordMaxPageSize {
+		pageSize = repository.FollowupRecordMaxPageSize
 	}
 	start := (page - 1) * pageSize
 	if start >= len(allowed) {

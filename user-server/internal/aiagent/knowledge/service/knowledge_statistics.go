@@ -198,8 +198,19 @@ type DocumentHit struct {
 	HitRate     float64 `json:"hit_rate"`
 }
 
+// maxStatsDays 统计窗口硬上限（F-S066-05 服务层第三道闸）。
+const maxStatsDays = 365
+
+func clampStatsDays(days int) int {
+	if days > maxStatsDays {
+		return maxStatsDays
+	}
+	return days
+}
+
 // GetDocumentStats 文档维度统计
 func (s *KnowledgeStatisticsService) GetDocumentStats(ctx context.Context, productID string, days int) (*DocumentStatsData, error) {
+	days = clampStatsDays(days)
 	overview, err := s.GetOverview(ctx, productID)
 	if err != nil {
 		return nil, err
@@ -250,6 +261,7 @@ type SearchStatsData struct {
 
 // GetSearchStats 检索维度统计
 func (s *KnowledgeStatisticsService) GetSearchStats(ctx context.Context, productID string, days int) (*SearchStatsData, error) {
+	days = clampStatsDays(days)
 	overview, err := s.GetOverview(ctx, productID)
 	if err != nil {
 		return nil, err
@@ -298,6 +310,10 @@ func (s *KnowledgeStatisticsService) GetOpenAPIStats(ctx context.Context, produc
 		return nil, err
 	}
 	data.TotalSources = int64(len(sources))
+	for i := range sources {
+		// F-S066-03：source_list 不能回明文 auth_config。
+		sources[i].AuthConfig = model.MaskAuthConfig(sources[i].AuthConfig)
+	}
 	for _, src := range sources {
 		if src.Enabled == 1 {
 			data.EnabledSources++
@@ -324,6 +340,7 @@ type ImportStatsData struct {
 
 // GetImportStats 导入维度统计
 func (s *KnowledgeStatisticsService) GetImportStats(ctx context.Context, productID string, days int) (*ImportStatsData, error) {
+	days = clampStatsDays(days)
 	data := &ImportStatsData{}
 
 	trend, err := s.importLogRepo.DailyImportTrend(ctx, productID, days)

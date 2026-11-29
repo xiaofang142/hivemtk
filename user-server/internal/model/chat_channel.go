@@ -17,13 +17,20 @@ const (
 //   - 每个 channel 对应一个 app_key + 一组白名单 origin
 //   - channel 可绑定默认 RAG 产品（智能体）
 //   - 私域部署：所有 channel 归属本实例，无 merchant_id
+//
+// 唯一性契约（S078 / F-S078-01）：channel_id 与 app_key 都只在**租户内**唯一，
+// 即 (tenant_id, channel_id) / (tenant_id, app_key)。`default`、`{platform}_card`
+// 是每租户自动创建的固定键，全局唯一会让第二个租户永远建不出自己的渠道，且公开
+// 访客链在系统作用域按业务键反查时只能命中「先建的那一个租户」——跨租户串号。
+// 索引名与历史单列唯一索引保持一致（tenancyidx.Normalize 也是原位重建，不改名），
+// 存量库由 v3.121.0 迁移收口。
 type ChatChannel struct {
-	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
+	TenantID uint `gorm:"not null;default:1;index;uniqueIndex:idx_chat_channels_channel_id,priority:1;uniqueIndex:idx_chat_channels_app_key,priority:1" json:"tenant_id"`
 
 	ID                  uint              `gorm:"primaryKey;autoIncrement" json:"id"`
-	ChannelID           string            `gorm:"type:varchar(50);uniqueIndex;not null" json:"channel_id"`
+	ChannelID           string            `gorm:"type:varchar(50);uniqueIndex:idx_chat_channels_channel_id,priority:2;not null" json:"channel_id"`
 	ChannelName         string            `gorm:"type:varchar(100);not null" json:"channel_name"`
-	AppKey              string            `gorm:"type:varchar(64);uniqueIndex;not null" json:"app_key"`
+	AppKey              string            `gorm:"type:varchar(64);uniqueIndex:idx_chat_channels_app_key,priority:2;not null" json:"app_key"`
 	AppSecretHash       string            `gorm:"type:varchar(128);not null" json:"-"`
 	AllowedOrigins      string            `gorm:"type:text" json:"allowed_origins"`
 	DefaultRAGProductID uint              `gorm:"index" json:"default_rag_product_id"`

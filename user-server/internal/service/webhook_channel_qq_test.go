@@ -92,7 +92,7 @@ func TestQQ_WebhookVerify_SignatureFlow(t *testing.T) {
 	}
 
 	body := []byte(`{"id":"e1","op":0,"t":"GROUP_AT_MESSAGE_CREATE","d":{}}`)
-	ts := "1728000000"
+	ts := fmt.Sprintf("%d", time.Now().Unix())
 	priv := qq.DerivePrivateKey("verify-secret")
 	sig := hex.EncodeToString(ed25519.Sign(priv, append([]byte(ts), body...)))
 

@@ -195,12 +195,28 @@ func (s *SOPScheduler) tick(ctx context.Context) {
 	}
 }
 
+const (
+	// sopCleanupMaxExecutionAge 单条执行允许的最长存活时间（硬上限）。
+	// 不能设成 24h：多日 nurture / 超过 24h 的 wait 节点都是合法运行，
+	// 旧实现按 started_at>24h 直接判 failed，会把仍在等 timer 的旅程杀掉。
+	sopCleanupMaxExecutionAge = 7 * 24 * time.Hour
+	// sopCleanupIdleTimeout 无任何推进（updated_at / last_event_at 心跳）的静默上限。
+	// 只有「总存活超过硬上限 + 静默超过本阈值 + 无 pending timer」才判卡死。
+	sopCleanupIdleTimeout = 24 * time.Hour
+)
+
 func (s *SOPScheduler) cleanupStuckExecutions(ctx context.Context) {
 	if s.execRepo == nil {
 		return
 	}
-	threshold := time.Now().Add(-24 * time.Hour)
-	rowsAffected, err := s.execRepo.CleanupStuck(ctx, threshold, SOPStatusRunning, SOPStatusFailed)
+	now := time.Now()
+	rowsAffected, err := s.execRepo.CleanupStuck(
+		ctx,
+		now.Add(-sopCleanupMaxExecutionAge),
+		now.Add(-sopCleanupIdleTimeout),
+		SOPStatusRunning,
+		SOPStatusFailed,
+	)
 	if err != nil {
 		logger.Errorf("[SOPScheduler] 清理超时执行失败: %v", err)
 	} else if rowsAffected > 0 {
@@ -248,20 +264,41 @@ func (s *SOPScheduler) dispatchScheduledSOPs(ctx context.Context) {
 		if lastRunAt != nil && now.Sub(*lastRunAt) < time.Duration(intervalMin)*time.Minute {
 			continue
 		}
-		s.tryExecute(ctx, agent)
+		// 只有本轮派发正常走完才推进 last_run_at：
+		//   - 旧的「无论成败都写」会把失败的一轮标成已跑，整个 interval 被跳过；
+		//   - 写失败也不能吞（脏读会让同一轮在每个 tick 重复开工）。
+		completed, runErr := s.tryExecute(ctx, agent)
+		if !completed {
+			if runErr != nil {
+				logger.Errorf("[SOPScheduler] 定时 SOP %d 本轮未完成派发，保留 last_run_at 供下轮重试: %v", agent.ID, runErr)
+			}
+			continue
+		}
 		updated := setJSONMapValue(agent.TriggerConfig, "last_run_at", now.UTC().Format(time.RFC3339))
-		_ = s.agentRepo.UpdateTriggerConfig(ctx, agent.ID, updated)
+		if err := s.agentRepo.UpdateTriggerConfig(ctx, agent.ID, updated); err != nil {
+			logger.Errorf("[SOPScheduler] 定时 SOP %d 回写 last_run_at 失败（下个 tick 可能重复派发）: %v", agent.ID, err)
+		}
 	}
 }
 
-func (s *SOPScheduler) tryExecute(ctx context.Context, agent model.SOPAgent) {
+// tryExecute 为一个 SOP 尝试本轮开工。
+//
+// completed 表示本轮派发流程是否正常走完、可以推进 last_run_at：
+//   - true：已处理（含名单为空、客户全部被 entry policy 抑制——都是确定的业务结论）；
+//   - false：本轮未完成（容量已满或需要重试的错误），调用方应保留 last_run_at。
+//
+// err 非 nil 表示本轮存在需要下轮重试的派发错误（状态写在返回前，已记日志）。
+func (s *SOPScheduler) tryExecute(ctx context.Context, agent model.SOPAgent) (bool, error) {
 	if s.execRepo == nil {
-		return
+		return false, nil
+	}
+	if s.svc == nil {
+		return false, errors.New("SOP 服务未装配")
 	}
 	count, err := s.execRepo.CountBySOPIDAndStatus(ctx, agent.ID, SOPStatusRunning)
 	if err != nil {
 		logger.Errorf("[SOPScheduler] 检查运行中执行失败: %v", err)
-		return
+		return false, err
 	}
 
 	// 上限在本轮开始时读一次，下面按剩余额度截名单，两处必须用同一个值，
@@ -269,13 +306,14 @@ func (s *SOPScheduler) tryExecute(ctx context.Context, agent model.SOPAgent) {
 	runningCap := maxRunningPerSOP()
 	if int64(runningCap) <= count {
 		logger.Warnf("[SOPScheduler] SOP %d 已在跑 %d 个，超过阈值 %d，跳过本轮调度", agent.ID, count, runningCap)
-		return
+		// 没开工不是「已跑完」：保留 last_run_at，下个 tick 在额度释放后立刻补跑。
+		return false, nil
 	}
 
 	customers, err := s.resolveTargets(ctx, agent)
 	if err != nil {
 		logger.Errorf("[SOPScheduler] SOP %d 取名单失败，本轮零开工: %v", agent.ID, err)
-		return
+		return false, err
 	}
 	// 阈值是在本轮开始时读的；圈选一轮最多可回 MaxAudienceLimit 人，所以这里按剩余额度截一次，
 	// 否则 maxRunningPerSOP 只在"上一轮已经跑满"时才生效，一轮就能把并发从 0 顶到 500。
@@ -284,6 +322,7 @@ func (s *SOPScheduler) tryExecute(ctx context.Context, agent model.SOPAgent) {
 		customers = customers[:budget]
 	}
 
+	var firstErr error
 	for _, cid := range customers {
 
 		if running, derr := s.execRepo.CountRunningBySOPAndCustomer(ctx, agent.ID, cid, SOPStatusRunning); derr == nil && running > 0 {
@@ -300,11 +339,30 @@ func (s *SOPScheduler) tryExecute(ctx context.Context, agent model.SOPAgent) {
 		}
 		exec, err := s.svc.Execute(ctx, req)
 		if err != nil {
-			logger.Errorf("[SOPScheduler] 启动 SOP %d 失败: %v", agent.ID, err)
-			continue
+			switch {
+			case errors.Is(err, ErrSOPEntrySuppressed):
+				// once/cooldown 策略的确定性拦截：不是故障，也不是一次成功开工。
+				continue
+			case errors.Is(err, ErrSOPNoStart):
+				// 执行行已创建并落 failed（图缺 start 节点是配置缺陷）。
+				// 若按可重试处理，每个 tick 都会再堆一行失败记录。
+				logger.Errorf("[SOPScheduler] SOP %d 无可执行起点节点: %v", agent.ID, err)
+				continue
+			default:
+				logger.Errorf("[SOPScheduler] 启动 SOP %d 客户 %s 失败: %v", agent.ID, cid, err)
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
 		}
 		logger.Infof("[SOPScheduler] 启动 SOP %d -> ExecutionID=%d Customer=%s", agent.ID, exec.ID, cid)
 	}
+	if firstErr != nil {
+		// 已成功的客户下轮会被 running 去重跳过，失败的客户随 last_run_at 未推进而重试。
+		return false, firstErr
+	}
+	return true, nil
 }
 
 // resolveTargets 决定本轮开工的名单。两条通道，互不回落：

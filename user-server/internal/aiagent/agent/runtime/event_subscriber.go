@@ -81,7 +81,9 @@ func (s *eventBusEventSubscriber) Handle(evt event.Event) error {
 }
 
 func (s *eventBusEventSubscriber) handleMessage(ctx context.Context, payload event.CustomerMessagePayload) error {
-	if HasReplied(payload.TraceID) {
+	// S062-05：认领键按租户隔离。平台 update_id/MsgId 是每账号序列，跨租户可重名；
+	// 用全局键会让先认领的租户压掉另一个租户的回复。
+	if HasRepliedScoped(payload.TenantID, payload.TraceID) {
 		logger.Infof("[agent_runtime] event=%s already replied by sync path, skip bus handling", payload.TraceID)
 		return nil
 	}

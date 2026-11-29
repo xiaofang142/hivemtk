@@ -19,25 +19,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// csvSafeCell 中和 CSV 公式注入。
-//
-// Excel/LibreOffice 会把以 = + - @（以及 TAB/CR/LF）开头的单元格当公式执行，
-// 引号加倍并不能阻止；Username 可由注册/改名写入，Action/Module 也可能含
-// 运营文本。OWASP 推荐的显示层中和是在最前面加单引号，让单元格按文本渲染。
-// 全角 ＝＋－＠ 一并覆盖（部分中文输入法/旧版 Excel 同样识别）。
-var csvFormulaPrefixes = []string{"=", "+", "-", "@", "＝", "＋", "－", "＠", "\t", "\r", "\n"}
-
+// csvSafeCell 中和 CSV 公式注入。实现已下沉到 pkg/utils（ops 导出复用同一份），
+// 这里保留薄封装以稳定既有调用点。
 func csvSafeCell(v string) string {
-	trimmed := strings.TrimLeft(v, " \t\r\n")
-	for _, p := range csvFormulaPrefixes {
-		if strings.HasPrefix(trimmed, p) {
-			return "'" + v
-		}
-	}
-	if strings.ContainsAny(v, "\r\n") {
-		return "'" + v
-	}
-	return v
+	return utils.CSVSafeCell(v)
 }
 
 // isEmptyJSONObject 判断请求体是不是空 JSON 对象（{} 或纯空白）。

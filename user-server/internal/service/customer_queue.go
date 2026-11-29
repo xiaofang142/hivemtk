@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"hivemtk-user/internal/repository"
@@ -37,21 +38,32 @@ type QueueSnapshot struct {
 }
 
 // GetQueue 获取客服队列长度
+//
+// F-S082-06：坐席状态词表是 online/busy/offline，原实现统计 "available"
+// （恒 0）导致预计等待永远 0；“可用”改为在线且未满的推导口径，
+// 等待时长按 ceil(等待人数/可用坐席)*60 计算，长等待取最早等待会话的账龄。
 func (s *CustomerQueueService) GetQueue(ctx context.Context) (*QueueSnapshot, error) {
 	waitingCount, err := s.sessionRepo.CountPendingUnassigned(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	availableAgents, err := s.agentRepo.CountByStatus(ctx, "available")
+	availableAgents, err := s.agentRepo.CountAvailableAgents(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	estimated := int64(0)
-	longestWait := int64(0)
 	if availableAgents > 0 {
-		estimated = waitingCount / availableAgents * 60
+		estimated = int64(math.Ceil(float64(waitingCount)/float64(availableAgents))) * 60
+	}
+	longestWait := int64(0)
+	if oldest, err := s.sessionRepo.OldestPendingUnassignedAt(ctx); err != nil {
+		return nil, err
+	} else if oldest != nil {
+		if wait := int64(time.Since(*oldest).Seconds()); wait > 0 {
+			longestWait = wait
+		}
 	}
 
 	return &QueueSnapshot{
@@ -83,17 +95,20 @@ func (s *CustomerQueueService) GetCapacity(ctx context.Context) (*CapacitySnapsh
 	result := &CapacitySnapshot{}
 	result.TotalAgents = int64(len(agents))
 	for _, a := range agents {
+		// 状态词表固定为 online/busy/offline（model.AgentStatus + AgentStatusRepository）。
+		// 原实现匹配 "available"/"idle"（永不命中），未知状态一律记在线；
+		// 现在 available 由“在线且未满”推导，未知状态不再冒充在线。
 		switch a.Status {
 		case "offline":
 			result.OfflineAgents++
 		case "busy":
 			result.BusyAgents++
 			result.OnlineAgents++
-		case "available", "idle":
-			result.AvailableAgents++
+		case "online":
 			result.OnlineAgents++
-		default:
-			result.OnlineAgents++
+			if a.ActiveSessions < a.MaxSessions {
+				result.AvailableAgents++
+			}
 		}
 		result.TotalMaxCapacity += int64(a.MaxSessions)
 		result.TotalActiveLoad += int64(a.ActiveSessions)

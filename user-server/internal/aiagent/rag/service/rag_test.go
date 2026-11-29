@@ -238,16 +238,32 @@ func TestRAGService_Retrieve_NoKBID_NoThreeTier(t *testing.T) {
 	}
 }
 
-func TestRAGService_Retrieve_ThreeTierError_Fallback(t *testing.T) {
+func TestRAGService_Retrieve_ThreeTierError_FailsClosed(t *testing.T) {
 	llmSvc := llm.NewLLMService()
 	ragEngine := rag_core.NewRAGEngineWithEmbedder(nil, rag_core.NewMockEmbedder(128))
+	// 预置一份属于「其他知识库」的内容：若实现回落到全局引擎，这里就能被召回。
+	if err := ragEngine.AddDocuments(context.Background(), []rag_core.Document{
+		{ID: "other-kb-doc", Content: "其他知识库的机密内容"},
+	}); err != nil {
+		t.Fatalf("seed engine: %v", err)
+	}
 	svc := NewRAGService(llmSvc, ragEngine)
 
 	mock := &mockThreeTier{err: &dummyError{}}
 	svc.SetThreeTier(mock)
-	_, source, _ := svc.retrieve(context.Background(), "kb1", "hello", 5)
-	if source != "engine" {
-		t.Errorf("expected engine source (fallback), got %s", source)
+
+	chunks, source, err := svc.retrieve(context.Background(), "kb1", "hello", 5)
+	if err == nil {
+		t.Fatal("三级检索失败时必须 fail closed，不能回落到无 KB 作用域的全局引擎")
+	}
+	if len(chunks) != 0 {
+		t.Fatalf("不应返回任何分片（否则即跨 KB 泄漏），got %d", len(chunks))
+	}
+	if source != "" {
+		t.Errorf("失败时 source 应为空，got %q", source)
+	}
+	if mock.calls != 1 {
+		t.Errorf("expected 1 three-tier call, got %d", mock.calls)
 	}
 }
 

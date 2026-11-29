@@ -243,6 +243,8 @@ func applyApprovalGate(config *tooluse.ToolExecutorConfig) approvalGateMode {
 		config.ApprovalShadow = false
 		approvalCheckerRef, approvalDecisions, approvalGlobalSet = nil, nil, false
 		tooluse.SetGlobalApprovalChecker(nil)
+		// off = 与接线前完全一致：高危写也不做"未接线即拒绝"（没有判定依据）。
+		tooluse.SetHighRiskWriteApprovalRequired(false)
 		return mode
 	}
 
@@ -277,6 +279,10 @@ func applyApprovalGate(config *tooluse.ToolExecutorConfig) approvalGateMode {
 	// 而不是去掉其中一层包装（两层各有各的入口）。
 	tooluse.SetGlobalApprovalChecker(globalGate)
 	approvalGlobalSet = true
+
+	// F-S063-03：审批接线在位的进程里，高危写不得因"某个工具没显式 checker"而
+	// 变成旁路——checkToolApproval 对无 checker 的高危写按 fail-closed 处理。
+	tooluse.SetHighRiskWriteApprovalRequired(true)
 
 	flagOn := featureflag.Get(approval.FlagKey).Bool()
 	if mode == approvalGateShadow {

@@ -283,13 +283,14 @@ func (s *ChurnPredictionService) CreateChurnWarning(ctx context.Context, userID 
 		IsHandled:    false,
 	}
 
-	existing, _, err := s.warningRepo.GetUnhandled(ctx, 1, 200)
-	if err == nil {
-		for _, w := range existing {
-			if w.UserID == userID && w.WarningType == warningType {
-				return nil
-			}
-		}
+	// 定向存在性查询：旧实现只扫前 200 条未处理预警，超过 200 条后必然漏判、
+	// 重复创建；且读错误被吞后会直接 Create，一次 DB 故障就能制造重复预警。
+	exists, err := s.warningRepo.ExistsUnhandled(ctx, userID, warningType)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
 	}
 
 	return s.warningRepo.Create(ctx, warning)
@@ -463,8 +464,15 @@ func (s *ChurnPredictionService) CalculateDailyStatistics(ctx context.Context, d
 	return s.statsRepo.Create(ctx, stats)
 }
 
-// RunChurnCalculation 运行流失计算（定时任务）
+// RunChurnCalculation 运行流失计算（定时任务）。
+//
+// 失败必须可见：旧实现对每个用户的错误直接 continue（无计数、无日志），最后
+// 无条件更新 last_calculated_at 并返回 nil——即使全租户每个用户都失败，cron
+// 也会认为任务成功。现在聚合成功/失败数、记录前 5 条错误、仅在有成功样本时
+// 推进计算时间，并在存在失败时返回聚合错误。
 func (s *ChurnPredictionService) RunChurnCalculation(ctx context.Context, users []map[string]any) error {
+	var processed, failed int
+	var firstErr error
 	for _, user := range users {
 		userID, ok := user["user_id"].(string)
 		if !ok {
@@ -472,8 +480,16 @@ func (s *ChurnPredictionService) RunChurnCalculation(ctx context.Context, users 
 		}
 
 		if err := s.CalculateChurnPrediction(ctx, userID, user); err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+			if failed <= 5 {
+				logger.Warnf("[Churn] 流失计算失败 userID=%s: %v", userID, err)
+			}
 			continue
 		}
+		processed++
 
 		prediction, _ := s.predictionRepo.GetByUserID(ctx, userID)
 		if prediction != nil {
@@ -483,8 +499,11 @@ func (s *ChurnPredictionService) RunChurnCalculation(ctx context.Context, users 
 		}
 	}
 
-	if err := s.configRepo.UpdateCalcTime(ctx); err != nil {
-		logger.Warnf("[Churn] 更新计算时间失败: %v", err)
+	// 全量失败时不得推进 last_calculated_at，否则运营看到的是「最近计算成功」。
+	if processed > 0 {
+		if err := s.configRepo.UpdateCalcTime(ctx); err != nil {
+			logger.Warnf("[Churn] 更新计算时间失败: %v", err)
+		}
 	}
 
 	date := timeutil.BusinessToday()
@@ -492,6 +511,9 @@ func (s *ChurnPredictionService) RunChurnCalculation(ctx context.Context, users 
 		logger.Warnf("[Churn] 计算每日统计失败 date=%s: %v", date, err)
 	}
 
+	if failed > 0 {
+		return fmt.Errorf("流失计算部分失败：成功 %d 条/失败 %d 条，首个错误: %w", processed, failed, firstErr)
+	}
 	return nil
 }
 

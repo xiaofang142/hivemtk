@@ -80,3 +80,72 @@ func TestValidateHostTokenMatch(t *testing.T) {
 		t.Error("错误 token 应拒绝")
 	}
 }
+
+// memKV 可写内存 KV（轮换用例需要读回多个键）
+type memKV struct{ m map[string]string }
+
+func (k *memKV) Available() bool { return true }
+func (k *memKV) Get(_ context.Context, key string) (string, error) {
+	return k.m[key], nil
+}
+func (k *memKV) Upsert(_ context.Context, key, value string) (string, error) {
+	k.m[key] = value
+	return value, nil
+}
+func (k *memKV) EnsureTable(context.Context) error { return nil }
+
+var _ hrepo.PlatformConfigKVRepository = (*memKV)(nil)
+
+// TestHostTokenOwnerIsCurrentTokenOwner F-S058-01 的读侧事实源：归属只认当前 token，
+// 且「没有 token」与「token 解析不出归属」必须分开（后者是错误，不是 0）。
+func TestHostTokenOwnerIsCurrentTokenOwner(t *testing.T) {
+	ctx := context.Background()
+	kv := &memKV{m: map[string]string{}}
+	if id, err := HostTokenOwner(ctx, kv); err != nil || id != 0 {
+		t.Fatalf("空 KV → (%d,%v) want (0,nil)", id, err)
+	}
+	tok, _ := GenerateHostToken(42)
+	kv.m[hostTokenKey] = tok
+	if id, err := HostTokenOwner(ctx, kv); err != nil || id != 42 {
+		t.Fatalf("当前 token 归属 → (%d,%v) want (42,nil)", id, err)
+	}
+	kv.m[hostTokenKey] = "broken-token"
+	if _, err := HostTokenOwner(ctx, kv); err == nil {
+		t.Fatal("不可解析的当前 token 必须报错：把它当 0 会让下一次重置回落到默认身份")
+	}
+}
+
+// TestRotateHostTokenForRefusesZeroOwner 归属 0 必须拒绝生成：默认 user=1 正是 F-S058-01 的入口。
+func TestRotateHostTokenForRefusesZeroOwner(t *testing.T) {
+	if _, err := RotateHostTokenFor(context.Background(), &memKV{m: map[string]string{}}, 0); !errors.Is(err, ErrHostTokenOwnerRequired) {
+		t.Fatalf("owner=0 轮换 err=%v want ErrHostTokenOwnerRequired", err)
+	}
+	if _, err := GenerateHostToken(0); !errors.Is(err, ErrHostTokenOwnerRequired) {
+		t.Fatalf("GenerateHostToken(0) err=%v want ErrHostTokenOwnerRequired", err)
+	}
+}
+
+// TestRotateHostTokenForBindsCaller 轮换后：新 token 归属=调用方，旧 token 滚入 _prev 并保留原归属。
+func TestRotateHostTokenForBindsCaller(t *testing.T) {
+	ctx := context.Background()
+	kv := &memKV{m: map[string]string{}}
+	old, _ := GenerateHostToken(7)
+	kv.m[hostTokenKey] = old
+
+	newTok, err := RotateHostTokenFor(ctx, kv, 99)
+	if err != nil {
+		t.Fatalf("轮换失败: %v", err)
+	}
+	if id, ok := parseHostTokenUser(newTok); !ok || id != 99 {
+		t.Errorf("新 token 归属 (%d,%v) want (99,true)——不得沿用旧 token 的 userID", id, ok)
+	}
+	if kv.m[hostTokenPrevKey] != old {
+		t.Errorf("旧 token 未滚入 _prev: %q", kv.m[hostTokenPrevKey])
+	}
+	if id, ok := ValidateHostToken(ctx, kv, old); !ok || id != 7 {
+		t.Errorf("旧 token 在宽限期内应仍可用且归属 7，got %d/%v", id, ok)
+	}
+	if id, ok := ValidateHostToken(ctx, kv, newTok); !ok || id != 99 {
+		t.Errorf("新 token 校验归属 (%d,%v) want (99,true)", id, ok)
+	}
+}

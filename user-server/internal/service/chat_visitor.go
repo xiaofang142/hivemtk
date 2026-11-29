@@ -23,6 +23,25 @@ import (
 	"hivemtk-user/internal/websocket"
 )
 
+// webChatReplyTimeout 访客链路等待 AI 回复的上限。
+//
+// 默认 90s：2026-11-29 全链路实测冷启动模型首次回复 76–93s，旧 60s 会在
+// AI 已生成的情况下取消上下文，用户收到空回复（ai_replied=false）。
+// 可用 WEB_CHAT_AI_TIMEOUT_SECONDS 覆盖；夹在 30–300s，避免 0/负数立即取消
+// 或无限占用 HTTP 连接。
+func webChatReplyTimeout() time.Duration {
+	const defaultTimeout = 90 * time.Second
+	raw := strings.TrimSpace(os.Getenv("WEB_CHAT_AI_TIMEOUT_SECONDS"))
+	if raw == "" {
+		return defaultTimeout
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 30 || n > 300 {
+		return defaultTimeout
+	}
+	return time.Duration(n) * time.Second
+}
+
 // VisitorChatService 访客端客服会话服务
 //
 // 职责：
@@ -699,8 +718,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		agentCtxFromChannel, _ = s.agentBindingSvc.LoadAgentForChannel(ctx, NormalizeChannelType(string(model.PlatformWebEmbed)), channel.ChannelID)
 	}
 
-	const webChatReplyTimeout = 60 * time.Second
-	aiCtx, aiCancel := context.WithTimeout(ctx, webChatReplyTimeout)
+	aiCtx, aiCancel := context.WithTimeout(ctx, webChatReplyTimeout())
 	defer aiCancel()
 	// 访客链路自己负责会话计数与收件箱首行（上/下方），编排器不再重复 +1；
 	// 其他渠道没有访客包装层，仍由编排器计数。

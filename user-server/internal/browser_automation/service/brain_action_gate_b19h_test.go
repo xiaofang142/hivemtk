@@ -33,11 +33,17 @@ func TestB19HBrainPlanStepRejectionLegs(t *testing.T) {
 		t.Errorf("screenshot 拒绝文案变了：\n got=%q\nwant=%q", got,
 			"screenshot → 被拒绝（Brain 模式禁止抢焦点截图，请用 snapshot/markdown 观察）")
 	}
-	// 除 screenshot 外，白名单内动作一律放行（返回空串）。
+	// F-S059-01：open_tab 与 prompt 护栏第 1 条同判据——Brain 轮内禁止自主导航。
+	// 此前闸门把它当白名单放行，等于「prompt 说不许、服务端放行」：被注入的页面快照
+	// 可以让计划跳到任意主机（扩展侧只查 ^https?://）。
+	if got := brainPlanStepRejection("open_tab"); got == "" || !strings.Contains(got, "禁止自主导航") {
+		t.Errorf("open_tab 在 Brain 轮内被放行（%q）：护栏禁止的动作必须由服务端闸门拒绝", got)
+	}
+	// 除 screenshot/open_tab 外，白名单内动作一律放行（返回空串）。
 	// 空 action 不在这里放行：旧代码 `it.Action == ""` 静默 continue，模型收不到任何反馈，
 	// 于是下一轮照样吐空步——拒它是信息，跳过它只是把它藏起来。
 	for _, a := range []string{
-		"open_tab", "click", "type", "click_near", "post_comment",
+		"click", "type", "click_near", "post_comment",
 		"snapshot", "markdown", "wait", "wait_for_selector", "scroll",
 		"extract", "assert", "query", "close_tab",
 	} {

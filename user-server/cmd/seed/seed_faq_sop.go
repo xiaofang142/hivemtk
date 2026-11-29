@@ -42,17 +42,55 @@ func (s *faqSopSeeder) Clean(database *gorm.DB) error {
 
 func (s *faqSopSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 	faqs := s.buildFAQs()
+	sops := s.buildSOPTemplates()
+
+	// S114 F-04：加急/求助（urgency/support）知识行原本 AgentID=nil（全智能体共享）
+	// + 默认启用 + 0.88-0.97 高置信（Layer-1 命中直接 SkipLLM），答案里还写着作者的
+	// 个人微信/邮箱。联系人已改为实例内客服渠道；这里再把这两类行默认停用并收敛到
+	// 平台客服智能体，避免真实访客被演示话术接管。
+	applySharedSupportCohortPolicy(faqs, sops, ctx.SupportAgentID)
+
 	if err := batchInsert(database, faqs, 50); err != nil {
 		return fmt.Errorf("写入 faq_entries 失败: %w", err)
 	}
 
-	sops := s.buildSOPTemplates()
 	if err := batchInsert(database, sops, 50); err != nil {
 		return fmt.Errorf("写入 sop_templates 失败: %w", err)
 	}
 
 	log.Printf("  ✓ 已写入 FAQ %d 条 + SOP 模板 %d 条", len(faqs), len(sops))
 	return nil
+}
+
+// applySharedSupportCohortPolicy 收紧加急/求助（urgency/support）知识行的生效范围：
+// 默认停用；有平台客服智能体时绑定到它，不再作为 agent_id IS NULL 的共享行
+// 对所有智能体生效。运维要演示这组话术时在 FAQ/SOP 管理页显式启用即可。
+func applySharedSupportCohortPolicy(faqs []model.FAQEntry, sops []model.SOPTemplate, supportAgentID uint) {
+	disabled := false
+	for i := range faqs {
+		if !isSupportIntent(faqs[i].Intent) {
+			continue
+		}
+		faqs[i].Enabled = &disabled
+		if supportAgentID > 0 {
+			id := supportAgentID
+			faqs[i].AgentID = &id
+		}
+	}
+	for i := range sops {
+		if !isSupportIntent(sops[i].Intent) {
+			continue
+		}
+		sops[i].Enabled = &disabled
+		if supportAgentID > 0 {
+			id := supportAgentID
+			sops[i].AgentID = &id
+		}
+	}
+}
+
+func isSupportIntent(intent string) bool {
+	return intent == "urgency" || intent == "support"
 }
 
 func (s *faqSopSeeder) buildFAQs() []model.FAQEntry {
@@ -104,7 +142,7 @@ func (s *faqSopSeeder) faqOverview() []model.FAQEntry {
 		},
 		{
 			Q:        "是免费的吗 " + seedTag,
-			A:        "项目本身完全开源免费，可自由使用与私有部署。企业级技术支持、定制集成等商务合作可通过 jideilvluoqun@gmail.com 联系。",
+			A:        "项目本身完全开源免费，可自由使用与私有部署。企业级技术支持、定制集成等商务合作可通过 support@example.com 联系。",
 			Keywords: []string{"免费", "收费", "价格", "商用"},
 			Conf:     0.94,
 		},
@@ -500,13 +538,13 @@ func (s *faqSopSeeder) faqCommunity() []model.FAQEntry {
 		},
 		{
 			Q:        "有交流群吗 " + seedTag,
-			A:        "微信交流群管理员 wxid: xiao142000，提供 7x24 答疑（产品/技术/运营）。群规：禁止广告、禁止政治、禁止人肉，违者秒踢。",
+			A:        "微信交流群入口见实例客服配置，提供 7x24 答疑（产品/技术/运营）。群规：禁止广告、禁止政治、禁止人肉，违者秒踢。",
 			Keywords: []string{"群", "微信", "交流", "社区"},
 			Conf:     0.9,
 		},
 		{
 			Q:        "商务合作怎么联系 " + seedTag,
-			A:        "企业级技术支持、定制集成等商务合作请发邮件至 jideilvluoqun@gmail.com。",
+			A:        "企业级技术支持、定制集成等商务合作请发邮件至 support@example.com。",
 			Keywords: []string{"商务", "合作", "邮箱", "企业"},
 			Conf:     0.88,
 		},
@@ -579,7 +617,7 @@ func (s *faqSopSeeder) faqGeneral() []model.FAQEntry {
 		},
 		{
 			Q:        "感谢 " + seedTag,
-			A:        "不客气，祝部署顺利！更多帮助见 GitHub/Gitee 仓库或微信交流群（管理员 wxid: xiao142000）。",
+			A:        "不客气，祝部署顺利！更多帮助见 GitHub/Gitee 仓库或微信交流群（入口见实例客服配置）。",
 			Keywords: []string{"感谢", "谢谢", "辛苦"},
 			Conf:     0.9,
 		},
@@ -670,7 +708,7 @@ func (s *faqSopSeeder) sopInitialStage() []model.SOPTemplate {
 			Name:     "社区与贡献开场 " + seedTag,
 			Intent:   "community",
 			Stage:    "initial",
-			Template: "您好，社区支持渠道：Gitee Issues（12h 首响）、微信交流群（管理员 wxid: xiao142000，7x24 答疑）、商务合作邮箱 jideilvluoqun@gmail.com。您是想报 Bug、提需求，还是想参与贡献？",
+			Template: "您好，社区支持渠道：Gitee Issues（12h 首响）、微信交流群（入口见实例客服配置，7x24 答疑）、商务合作邮箱 support@example.com。您是想报 Bug、提需求，还是想参与贡献？",
 			Vars:     `{}`,
 			Priority: 86,
 			Conf:     0.89,
@@ -966,7 +1004,7 @@ func (s *faqSopSeeder) sopClosingStage() []model.SOPTemplate {
 			Name:     "引导微信交流群 " + seedTag,
 			Intent:   "community",
 			Stage:    "closing",
-			Template: "部署或二次开发遇到问题，欢迎加微信交流群，管理员 wxid: xiao142000，7x24 答疑（产品/技术/运营）。群里也会同步版本与最佳实践。",
+			Template: "部署或二次开发遇到问题，欢迎加入微信交流群（入口见实例客服配置），7x24 答疑（产品/技术/运营）。群里也会同步版本与最佳实践。",
 			Vars:     `{}`,
 			Priority: 93,
 			Conf:     0.89,
@@ -993,7 +1031,7 @@ func (s *faqSopSeeder) sopClosingStage() []model.SOPTemplate {
 			Name:     "引导转人工/商务 " + seedTag,
 			Intent:   "community",
 			Stage:    "closing",
-			Template: "如果以上仍无法解决您的问题，可转人工支持，或发邮件 jideilvluoqun@gmail.com 谈企业级技术支持与定制集成。我们会按您的场景给出具体方案。",
+			Template: "如果以上仍无法解决您的问题，可转人工支持，或发邮件 support@example.com 谈企业级技术支持与定制集成。我们会按您的场景给出具体方案。",
 			Vars:     `{}`,
 			Priority: 86,
 			Conf:     0.86,
@@ -1036,49 +1074,49 @@ func (s *faqSopSeeder) faqUrgency() []model.FAQEntry {
 	}{
 		{
 			Q:        "什么时候好 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `加作者微信 xiao142000 直接沟通进展，备注逼单会优先处理。作者在线时间 9:00-23:00，通常 1 小时内回复。`,
+			A:        `请联系在线客服直接沟通进展，备注加急会优先处理。客服在线时间 9:00-23:00，通常 1 小时内回复。`,
 			Keywords: []string{"什么时候好", "多久好", "什么时候完成", "预计什么时候"},
 			Conf:     0.94,
 		},
 		{
 			Q:        "帮我催一下 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `好的！请加作者微信 xiao142000，备注逼单-您的需求简述，作者会优先看到。也可以拉进专属群同步进度。`,
+			A:        `好的！请联系在线客服，备注加急-您的需求简述，客服会优先看到。也可以请客服拉您进专属群同步进度。`,
 			Keywords: []string{"催", "快一点", "加急", "快点", "进展"},
 			Conf:     0.93,
 		},
 		{
 			Q:        "能快一点吗 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `理解您的急迫。加微信 xiao142000 沟通后，可以讨论走加急通道、先出 MVP 版本或优先排期。不要犹豫，直接加微信！`,
+			A:        `理解您的急迫。联系在线客服沟通后，可以讨论走加急通道、先出 MVP 版本或优先排期。`,
 			Keywords: []string{"快一点", "能快", "有没有更快", "太慢"},
 			Conf:     0.92,
 		},
 		{
 			Q:        "我比较急 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `急单请直接微信 xiao142000，备注逼单-紧急，作者会置顶处理。微信群也有 SOP 维护者在线，可以同步进度。`,
+			A:        `急单请直接联系在线客服，备注加急-紧急，客服会置顶处理。相关群内也有 SOP 维护者在线，可以同步进度。`,
 			Keywords: []string{"急", "紧急", "很急", "等不及"},
 			Conf:     0.91,
 		},
 		{
 			Q:        "谁负责这个项目 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `作者兼维护者 wxid: xiao142000。直接加微信沟通最快，微信群也有产品/技术/运营 7x24 答疑。`,
+			A:        `项目由社区维护团队负责，具体负责人请通过在线客服获取。群内也有产品/技术/运营 7x24 答疑。`,
 			Keywords: []string{"谁负责", "负责人", "作者", "维护者"},
 			Conf:     0.95,
 		},
 		{
 			Q:        "能联系作者吗 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `当然！作者微信 xiao142000。加好友时备注来意（部署/开发/逼单/合作），秒通过。`,
+			A:        `当然！请通过控制台在线客服联系我们，留言时备注来意（部署/开发/加急/合作）。`,
 			Keywords: []string{"联系作者", "联系开发", "找作者", "找开发"},
 			Conf:     0.96,
 		},
 		{
 			Q:        "你们几点在线 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `作者在线时间 9:00-23:00（北京时区）。紧急情况加微信 xiao142000 随时留言，看到就回。`,
+			A:        `客服在线时间 9:00-23:00（北京时区）。紧急情况请通过在线客服留言，看到就回。`,
 			Keywords: []string{"几点在线", "营业时间", "什么时候有人", "在线时间"},
 			Conf:     0.88,
 		},
 		{
 			Q:        "有微信吗 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `有！作者 wxid: xiao142000，加好友时备注来意更快通过。也可以说拉群进 SOP 专属微信群。`,
+			A:        `暂不提供个人微信。请通过控制台在线客服联系我们，留言时备注来意；也可以请客服拉您进 SOP 专属交流群。`,
 			Keywords: []string{"微信", "有微信吗", "联系方式", "怎么联系"},
 			Conf:     0.97,
 		},
@@ -1111,43 +1149,43 @@ func (s *faqSopSeeder) faqSupport() []model.FAQEntry {
 	}{
 		{
 			Q:        "SOP 有问题 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `SOP 遇到问题别慌！加微信 xiao142000，说明 SOP问题后可以拉您进 SOP 专属微信群，群里有维护者和同行业商户一起排查。`,
+			A:        `SOP 遇到问题别慌！请联系在线客服，说明 SOP 问题后可以拉您进 SOP 专属交流群，群里有维护者和同行业商户一起排查。`,
 			Keywords: []string{"SOP有问题", "SOP不对", "SOP bug", "SOP 出错"},
 			Conf:     0.94,
 		},
 		{
 			Q:        "SOP 不触发 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `SOP 不触发通常是意图识别没命中或 confidence 不够。加微信 xiao142000 进群，贴出您的意图配置和触发条件，维护者会帮您定位。`,
+			A:        `SOP 不触发通常是意图识别没命中或 confidence 不够。请联系在线客服进群，贴出您的意图配置和触发条件，维护者会帮您定位。`,
 			Keywords: []string{"SOP不触发", "不触发SOP", "触发不了", "触发失败"},
 			Conf:     0.93,
 		},
 		{
 			Q:        "跑不起来怎么办 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `跑不起来原因很多（端口冲突/密钥没改/Docker 没启动/模型缺失）。最快方式：加微信 xiao142000，拉进交流群，贴出报错日志，大家一起定位。`,
+			A:        `跑不起来原因很多（端口冲突/密钥没改/Docker 没启动/模型缺失）。最快方式：联系在线客服拉进交流群，贴出报错日志，大家一起定位。`,
 			Keywords: []string{"跑不起来", "启动失败", "报错", "错误", "panic"},
 			Conf:     0.92,
 		},
 		{
 			Q:        "部署卡住了 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `部署卡住常见原因：端口被占、.env 密钥没生成、Docker daemon 没启动、模型文件没下载。加微信 xiao142000，拉交流群，贴日志秒排查。`,
+			A:        `部署卡住常见原因：端口被占、.env 密钥没生成、Docker daemon 没启动、模型文件没下载。请联系在线客服拉交流群，贴日志秒排查。`,
 			Keywords: []string{"卡住", "卡死", "不动了", "一直转圈"},
 			Conf:     0.89,
 		},
 		{
 			Q:        "有群吗 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `有三个专属群：①部署/技术交流群 ②SOP 问题排查群 ③二次开发群。加微信 xiao142000 说拉群，按需拉入。`,
+			A:        `有三个专属群：①部署/技术交流群 ②SOP 问题排查群 ③二次开发群。联系在线客服说拉群，按需拉入。`,
 			Keywords: []string{"有群吗", "微信群", "交流群", "加群", "拉群"},
 			Conf:     0.95,
 		},
 		{
 			Q:        "求助 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `加微信 xiao142000，说明遇到的问题（部署/SOP/开发/架构），拉进对应群聊，维护者 7x12 小时在线。贴日志+截图定位更快。`,
+			A:        `请联系在线客服说明遇到的问题（部署/SOP/开发/架构），会拉进对应群聊，维护者 7x12 小时在线。贴日志+截图定位更快。`,
 			Keywords: []string{"求助", "救命", "help", "需要帮助", "帮我"},
 			Conf:     0.90,
 		},
 		{
 			Q:        "有没有人管 __URGENCY_SUPPORT_SEED_20260908__",
-			A:        `有的！作者兼维护者微信 xiao142000，加好友秒通过。也可以拉进交流群，产品/技术/运营都在。`,
+			A:        `有的！请通过在线客服联系我们，值班维护者会尽快响应。也可以拉进交流群，产品/技术/运营都在。`,
 			Keywords: []string{"有没有人管", "没人", "不理", "没人回复", "客服呢"},
 			Conf:     0.88,
 		},
@@ -1182,16 +1220,16 @@ func (s *faqSopSeeder) sopUrgencyStage() []model.SOPTemplate {
 		Priority int
 		Conf     float64
 	}{
-		{Name: `逼单开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "initial", Template: `您好，看来您对项目进展比较关注。请加作者微信 xiao142000 直接沟通，他会给您最及时的进展同步和优先级反馈。备注逼单会优先处理。`, Vars: `{}`, Priority: 99, Conf: 0.96},
-		{Name: `逼单澄清需求 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "middle", Template: `理解您的急迫心情。加微信 xiao142000 后直接说清需求和期望时间点，作者会评估排期并给您明确答复。微信群也有同步进度，加微信后可拉入专属群。`, Vars: `{}`, Priority: 97, Conf: 0.95},
-		{Name: `逼单方案介绍 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "late", Template: `项目持续迭代中，功能验证需要时间。加微信 xiao142000 后可以讨论：①是否先出 MVP 版本跑通核心链路 ②您的场景是否可以先手动绕过 ③排期预估。微信沟通效率最高。`, Vars: `{}`, Priority: 95, Conf: 0.93},
-		{Name: `逼单疑虑-等待太久 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `非常抱歉让您久等了。加微信 xiao142000 后可以走加急通道：①优先排期 ②指定模块先出 ③MVP 方案讨论。微信群也有 SOP 维护者同步进度。`, Vars: `{}`, Priority: 98, Conf: 0.96},
-		{Name: `逼单疑虑-不信任 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `理解您的顾虑。加微信 xiao142000 后可以：①实时看代码仓库 commit 历史 ②了解下一个版本计划 ③微信群里看同行业用户的实际部署反馈。透明化沟通最快。`, Vars: `{}`, Priority: 94, Conf: 0.92},
-		{Name: `逼单收尾-加急通道 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "closing", Template: `马上加微信 xiao142000，备注逼单-您的需求简述。作者在线时间 9:00-23:00，通常 1 小时内回复。不要等，现在就加！`, Vars: `{}`, Priority: 100, Conf: 0.97},
-		{Name: `逼单收尾-后续跟进 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "closing", Template: `加完微信后请说拉群，可以进专属进度同步群。群里会实时更新排期和变更，比单独聊天更有保障。`, Vars: `{}`, Priority: 96, Conf: 0.94},
-		{Name: `催进展-重复询问 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "middle", Template: `加微信 xiao142000 后进群，群里有进度看板实时更新。不要反复问，直接看群公告。`, Vars: `{}`, Priority: 90, Conf: 0.90},
-		{Name: `紧急排期 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "initial", Template: `紧急需求请直接微信 xiao142000，备注紧急-排期，作者会立即评估能否插队。群里也可以 @维护者。`, Vars: `{}`, Priority: 98, Conf: 0.95},
-		{Name: `加不到微信怎么办 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `如果加微信没通过：①检查微信号 xiao142000 有没有拼错 ②等 10 分钟作者会自动通过 ③发邮件 jideilvluoqun@gmail.com 邮件标题带逼单。`, Vars: `{}`, Priority: 88, Conf: 0.91},
+		{Name: `逼单开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "initial", Template: `您好，看来您对项目进展比较关注。请联系在线客服直接沟通，客服会给您最及时的进展同步和优先级反馈。备注加急会优先处理。`, Vars: `{}`, Priority: 99, Conf: 0.96},
+		{Name: `逼单澄清需求 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "middle", Template: `理解您的急迫心情。联系在线客服后直接说清需求和期望时间点，会评估排期并给您明确答复。交流群里也会同步进度，可请客服拉入专属群。`, Vars: `{}`, Priority: 97, Conf: 0.95},
+		{Name: `逼单方案介绍 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "late", Template: `项目持续迭代中，功能验证需要时间。联系在线客服后可以讨论：①是否先出 MVP 版本跑通核心链路 ②您的场景是否可以先手动绕过 ③排期预估。`, Vars: `{}`, Priority: 95, Conf: 0.93},
+		{Name: `逼单疑虑-等待太久 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `非常抱歉让您久等了。联系在线客服后可以走加急通道：①优先排期 ②指定模块先出 ③MVP 方案讨论。相关群内也有 SOP 维护者同步进度。`, Vars: `{}`, Priority: 98, Conf: 0.96},
+		{Name: `逼单疑虑-不信任 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `理解您的顾虑。联系在线客服后可以：①实时查看代码仓库 commit 历史 ②了解下一个版本计划 ③交流群里看同行业用户的实际部署反馈。透明化沟通最快。`, Vars: `{}`, Priority: 94, Conf: 0.92},
+		{Name: `逼单收尾-加急通道 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "closing", Template: `马上联系在线客服，备注加急-您的需求简述。客服在线时间 9:00-23:00，通常 1 小时内回复。`, Vars: `{}`, Priority: 100, Conf: 0.97},
+		{Name: `逼单收尾-后续跟进 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "closing", Template: `联系客服后请说明需要进度同步群，可以进专属群。群里会实时更新排期和变更，比单独沟通更有保障。`, Vars: `{}`, Priority: 96, Conf: 0.94},
+		{Name: `催进展-重复询问 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "middle", Template: `请联系在线客服进群，群里有进度看板实时更新。不要反复问，直接看群公告。`, Vars: `{}`, Priority: 90, Conf: 0.90},
+		{Name: `紧急排期 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "initial", Template: `紧急需求请直接联系在线客服，备注紧急-排期，客服会立即评估能否插队。群里也可以 @维护者。`, Vars: `{}`, Priority: 98, Conf: 0.95},
+		{Name: `加不到微信怎么办 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "urgency", Stage: "objection", Template: `如果暂时联系不上客服：①换一个渠道（控制台在线客服/邮件）重试 ②等待 10 分钟 ③发邮件 support@example.com，邮件标题带加急。`, Vars: `{}`, Priority: 88, Conf: 0.91},
 	}
 	out := make([]model.SOPTemplate, 0, len(specs))
 	for _, sp := range specs {
@@ -1223,16 +1261,16 @@ func (s *faqSopSeeder) sopSupportStage() []model.SOPTemplate {
 		Priority int
 		Conf     float64
 	}{
-		{Name: `SOP问题开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "initial", Template: `您好，SOP 遇到问题了别担心。请加微信 xiao142000，说明是 SOP 问题后可以拉您进 SOP 专属微信群，群里有维护者和同行业商户一起排查。`, Vars: `{}`, Priority: 99, Conf: 0.96},
-		{Name: `SOP问题-澄清类型 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "middle", Template: `能描述下具体是什么问题吗？比如 SOP 不触发、触发了但执行步骤不对、还是某个节点报错？加微信 xiao142000 后进群，带着报错截图或日志，大家一起定位会更快。`, Vars: `{}`, Priority: 97, Conf: 0.95},
-		{Name: `SOP问题-排查思路 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "late", Template: `SOP 不触发常见原因：①意图识别 confidence 低于阈值 ②entry_policy 拦截重复进入 ③SOP 版本没更新。加微信 xiao142000 进群，维护者会帮您逐一排查，调参建议直接给出。`, Vars: `{}`, Priority: 95, Conf: 0.93},
-		{Name: `SOP疑虑-我加过群了 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "objection", Template: `如果之前加过没解决，可能是群消息刷过去了或没 @ 维护者。重新加微信 xiao142000，说 SOP 问题-二次求助，会直接推给资深维护者。`, Vars: `{}`, Priority: 94, Conf: 0.92},
-		{Name: `SOP疑虑-线上排查慢 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "objection", Template: `SOP 逻辑跟具体业务场景强相关，线上排查确实不如群里实时沟通高效。加微信 xiao142000 后进群，维护者会根据您的场景给出调参建议或临时绕过方案。`, Vars: `{}`, Priority: 96, Conf: 0.94},
-		{Name: `SOP收尾-快速通道四步 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "closing", Template: `快速通道：①微信搜 xiao142000 ②备注 SOP问题-您的行业 ③通过后说拉SOP群 ④进群后 @维护者 + 贴问题截图。群里 7x12 小时有人响应。`, Vars: `{}`, Priority: 100, Conf: 0.97},
-		{Name: `SOP收尾-紧急情况 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "closing", Template: `紧急情况可直接私聊作者微信 xiao142000，发问题截图，通常 1 小时内回复。也可以拉群后 @维护者。`, Vars: `{}`, Priority: 98, Conf: 0.95},
-		{Name: `技术卡住开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "initial", Template: `技术问题卡住了？加微信 xiao142000 进交流群，贴出报错日志，大家一起定位比自己摸索快 10 倍。`, Vars: `{}`, Priority: 97, Conf: 0.94},
-		{Name: `技术卡住-部署失败 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "middle", Template: `部署失败常见 5 个原因：端口冲突、.env 密钥没生成、Docker daemon 没启动、模型文件缺失、PostgreSQL 连接不上。加微信 xiao142000，拉群后逐步排查。`, Vars: `{}`, Priority: 92, Conf: 0.91},
-		{Name: `技术卡住-二次开发 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "late", Template: `二次开发问题更适合拉进开发群讨论，里面有 Go 分层架构专家和 GORM 坑位经验。加微信 xiao142000，说拉开发群即可。`, Vars: `{}`, Priority: 90, Conf: 0.90},
+		{Name: `SOP问题开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "initial", Template: `您好，SOP 遇到问题了别担心。请联系在线客服，说明是 SOP 问题后可以拉您进 SOP 专属交流群，群里有维护者和同行业商户一起排查。`, Vars: `{}`, Priority: 99, Conf: 0.96},
+		{Name: `SOP问题-澄清类型 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "middle", Template: `能描述下具体是什么问题吗？比如 SOP 不触发、触发了但执行步骤不对、还是某个节点报错？联系在线客服进群，带着报错截图或日志，大家一起定位会更快。`, Vars: `{}`, Priority: 97, Conf: 0.95},
+		{Name: `SOP问题-排查思路 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "late", Template: `SOP 不触发常见原因：①意图识别 confidence 低于阈值 ②entry_policy 拦截重复进入 ③SOP 版本没更新。联系在线客服进群，维护者会帮您逐一排查，调参建议直接给出。`, Vars: `{}`, Priority: 95, Conf: 0.93},
+		{Name: `SOP疑虑-我加过群了 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "objection", Template: `如果之前进过群还没解决，可能是群消息刷过去了或没 @ 维护者。请联系在线客服，说 SOP 问题-二次求助，会直接推给资深维护者。`, Vars: `{}`, Priority: 94, Conf: 0.92},
+		{Name: `SOP疑虑-线上排查慢 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "objection", Template: `SOP 逻辑跟具体业务场景强相关，线上排查确实不如群里实时沟通高效。联系在线客服进群，维护者会根据您的场景给出调参建议或临时绕过方案。`, Vars: `{}`, Priority: 96, Conf: 0.94},
+		{Name: `SOP收尾-快速通道四步 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "closing", Template: `快速通道：①打开控制台在线客服 ②说明 SOP问题-您的行业 ③请求拉 SOP 群 ④进群后 @维护者 + 贴问题截图。群里 7x12 小时有人响应。`, Vars: `{}`, Priority: 100, Conf: 0.97},
+		{Name: `SOP收尾-紧急情况 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "closing", Template: `紧急情况可通过在线客服私信值班维护者，发问题截图，通常 1 小时内回复。也可以进群后 @维护者。`, Vars: `{}`, Priority: 98, Conf: 0.95},
+		{Name: `技术卡住开场 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "initial", Template: `技术问题卡住了？联系在线客服进交流群，贴出报错日志，大家一起定位比自己摸索快 10 倍。`, Vars: `{}`, Priority: 97, Conf: 0.94},
+		{Name: `技术卡住-部署失败 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "middle", Template: `部署失败常见 5 个原因：端口冲突、.env 密钥没生成、Docker daemon 没启动、模型文件缺失、PostgreSQL 连接不上。联系在线客服，拉群后逐步排查。`, Vars: `{}`, Priority: 92, Conf: 0.91},
+		{Name: `技术卡住-二次开发 __URGENCY_SUPPORT_SEED_20260908__`, Intent: "support", Stage: "late", Template: `二次开发问题更适合拉进开发群讨论，里面有 Go 分层架构专家和 GORM 坑位经验。联系在线客服，说拉开发群即可。`, Vars: `{}`, Priority: 90, Conf: 0.90},
 	}
 	out := make([]model.SOPTemplate, 0, len(specs))
 	for _, sp := range specs {

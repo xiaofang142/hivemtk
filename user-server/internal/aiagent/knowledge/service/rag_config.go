@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	knowledgerepo "hivemtk-user/internal/aiagent/knowledge/repository"
+	"hivemtk-user/internal/aiagent/llm"
+	rag_core "hivemtk-user/internal/aiagent/rag/core"
 	rag_service "hivemtk-user/internal/aiagent/rag/service"
 	"hivemtk-user/internal/aiagent/vector"
 	"hivemtk-user/internal/etl"
@@ -15,10 +17,17 @@ import (
 	"time"
 )
 
+// ragQueryService 是 RagConfigService 需要的 RAG 问答能力子集；
+// *rag_service.RAGService 实现。抽成接口便于单测注入 stub，
+// 断言 pgvector 召回分片确实进入了提示词（F-S073-01 回归）。
+type ragQueryService interface {
+	QueryWithChunks(ctx context.Context, query string, chunks []rag_core.Chunk, llmConfig *llm.LLMConfig, contextData map[string]any) (*rag_service.QueryResponse, error)
+}
+
 // RagConfigService RAG配置服务
 type RagConfigService struct {
 	repo              *knowledgerepo.RagConfigRepository
-	ragService        *rag_service.RAGService
+	ragService        ragQueryService
 	documentProcessor *etl.DocumentProcessor
 	vectorProcessor   *vector.VectorProcessor
 	ragSearcher       *RagSearcher

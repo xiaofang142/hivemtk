@@ -36,10 +36,23 @@ type EmailOutboundRecord struct {
 	Content    string
 }
 
+// EmailSuppressionChecker 退订/抑制名单读取接缝。
+//
+// 抽成接口是为了让发送主链路在测试里能注入假实现（不真连库），生产实现是
+// *EmailUnsubscribeService。存在性语义必须走 Strict 变体：查询失败要能被
+// 调用方感知，绝不能把"查不到"当成"未退订"（F-S108-05）。
+type EmailSuppressionChecker interface {
+	IsUnsubscribedStrict(ctx context.Context, email string) (bool, error)
+}
+
+// ErrRecipientUnsubscribed 收件人在退订/抑制名单中，本次未发送。
+var ErrRecipientUnsubscribed = errors.New("email recipient unsubscribed")
+
 // EmailService 邮件发送服务（基于 SMTP，纯协议层，不依赖第三方 SaaS）
 type EmailService struct {
-	accRepo *repository.EmailAccountRepository
-	hub     OutboundHubPusher
+	accRepo  *repository.EmailAccountRepository
+	hub      OutboundHubPusher
+	suppress EmailSuppressionChecker
 }
 
 // NewEmailService 创建邮件服务。hub 为出站台账注入位（nil 则只发不记账）。
@@ -47,15 +60,24 @@ func NewEmailService(hub OutboundHubPusher) *EmailService {
 	return &EmailService{
 		accRepo: repository.NewEmailAccountRepository(),
 		hub:     hub,
+		// 默认就带退订名单读取器：所有构造点都经过这里，漏注入等于退订名单失效。
+		// 只存仓储句柄（NewEmailUnsubscribeRepository 构造时不碰 DB），首次查询才用全局 DB。
+		suppress: NewEmailUnsubscribeService(nil),
 	}
 }
 
 // NewEmailServiceAuto 创建邮件服务（无参仓储工厂，对齐 message_hub 先例）
 func NewEmailServiceAuto(hub OutboundHubPusher) *EmailService {
 	return &EmailService{
-		accRepo: repository.NewEmailAccountRepository(),
-		hub:     hub,
+		accRepo:  repository.NewEmailAccountRepository(),
+		hub:      hub,
+		suppress: NewEmailUnsubscribeService(nil),
 	}
+}
+
+// SetSuppressionChecker 替换退订名单读取器（测试注入用；传 nil = 发送 fail-closed）。
+func (s *EmailService) SetSuppressionChecker(c EmailSuppressionChecker) {
+	s.suppress = c
 }
 
 // Send 发送邮件（通过指定 accountID 或默认账号）
@@ -70,12 +92,40 @@ func sanitizeMailHeaderValue(v string) string {
 	return strings.TrimSpace(v)
 }
 
+// ensureRecipientContactable 在发送前查退订/抑制名单。
+//
+// fail-closed 的三条路径：
+//   - checker 未装配 → 拒发（无法证明未退订，不能按"未退订"发出）
+//   - 查询失败       → 拒发（DB 抖动不等于名单为空）
+//   - 命中名单       → 拒发（ErrRecipientUnsubscribed）
+func (s *EmailService) ensureRecipientContactable(ctx context.Context, to string) error {
+	if s.suppress == nil {
+		return errors.New("email suppression checker not configured（拒发：无法校验退订名单）")
+	}
+	unsubscribed, err := s.suppress.IsUnsubscribedStrict(ctx, to)
+	if err != nil {
+		logger.Errorf("[email] 退订名单查询失败，拒发 to=%s: %v", to, err)
+		return fmt.Errorf("退订名单查询失败，已拒发: %w", err)
+	}
+	if unsubscribed {
+		logger.Infof("[email] 收件人已退订，跳过发送 to=%s", normalizeEmail(to))
+		return fmt.Errorf("%w: %s", ErrRecipientUnsubscribed, normalizeEmail(to))
+	}
+	return nil
+}
+
 func (s *EmailService) Send(ctx context.Context, accountID uint, to, subject, content string, attachments []string) (string, error) {
 	if s == nil {
 		return "", errors.New("email service not initialized")
 	}
 	if to == "" || subject == "" {
 		return "", errors.New("to and subject are required")
+	}
+	// 合规前置（F-S108-05）：退订名单必须在任何账号选择/配额计数/SMTP 拨号之前查，
+	// 且查询失败按拒发处理。以前这条链路完全不查 email_unsubscribes，退订链接
+	// 对 EmailService.Send 发出的邮件没有任何约束力。
+	if err := s.ensureRecipientContactable(ctx, to); err != nil {
+		return "", err
 	}
 
 	var acc *model.EmailAccount

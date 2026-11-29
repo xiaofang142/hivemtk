@@ -129,3 +129,38 @@ Conversation：`audit-free11-1795882181`，inbox id=133
 - 本地 **AI 主线 + 工作人员主线 + 模拟桥接外发**：**PASS / 已跑通**
 - 真实平台送达、生产级能力证据、全量 service 测试绿：**NOT CONVERGED**
 - 因此本轮结论：**本地模拟全旅程 CONVERGED；生产/真实渠道 NOT CONVERGED**。
+
+---
+
+## 8. 2026-11-29 权限/消息旅程补充（第三步/第四步）
+
+### 8.1 新增修复
+
+| 编号 | 问题 | 根因 | 修复/测试 |
+|---|---|---|---|
+| 17 | 出站 ACK 后，收件箱 AI 回复重复 | `inbox.go::isHubEcho` 只比 `message_hub.sent_at`；ACK 会把 `sent_at` 改写为送达时间，导致 ±2s 去重失效 | `inbox.go` 同时比 `created_at`（不可变）与 `sent_at`；`TestGetMessagesByConversation_DedupesAIEchoAfterAck` RED→GREEN |
+| 18 | 渠道账号配置的客服智能体不生效，`ai_agent=unknown` | `ai_agent.go::LoadAgentForChannel` 只读 `channel_agent_bindings`，未读 `channel_accounts.auto_reply_agent_id` | 路由优先级改为 chat 绑定 → 账号 auto_reply_agent_id → account binding；`TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback` RED→GREEN；实测 `ai_agent=seed-deploy-consult-01` |
+| 19 | 数字 user_id 分配后 cs01 看不到 | `assigned_to` 存 username，API 传数字 | `normalizeAssignToUser` 归一 + 租户/状态/角色校验；实测 `to_user_id=cs01`，cs01 收件箱 1→2 |
+| 20 | 只读授权仍可写 | `business_account_authorizations.scope` 未参与 `AllowsWrite` | `WriteAccountIDs` + viewer/read 拒绝；`TestCRMAccountRulePairAllowsWrite` 新增 4 用例 PASS |
+| 21 | 客户 360 列表能看到、详情 403 | 列表未按账号授权；NULL owner 被当不存在 | `GetCustomerListScoped` + `LookupRowOwner` 三态；实测 0→26/28、999 仍 403 |
+| 22 | 线索列表/统计全租户泄露 | 未按 `source_account_id` 过滤；挖掘统计用错列 | `SourceAccountIDs` + scoped 方法；实测 cs01 0→13/15 |
+
+### 8.2 端到端证据
+
+- TikTok：入站 200 → message_hub 292 → inbox 136 → AI 293 → judgement `lmj_1795927453627285500` → clue `4316106b...` → notify 12 delivered → outbox claim → ack delivered。
+- 人工回复：cs01 reply 200 `platform_confirmed` → hub 298 → outbox ack delivered → inbox preview `staff`。
+- 网页客服：session + session_messages 3700/3701 → message_hub 294/295 → inbox 137 → 线程 3 条合并无重复。
+- 鉴权：无效/缺失识别码 401；账号 1 识别码 + `account_id=2` → 400 account scope mismatch；重复事件 → duplicate=true 且行数不变。
+- 详见 `15_STEP4_MESSAGE_BUS_JOURNEY.md`。
+
+### 8.3 测试状态
+
+- 目标 service/repository/controller 用例：**PASS**（见 `16_TEST_STATUS.md`）
+- `go build ./...`：**PASS**
+- 全量 `internal/service`：**FAIL（有明确分类）**；剩余失败集中在并行 LLM 出站 https-only 校验与架构/参数计数测试，本轮权限/消息用例已通过。
+
+### 8.4 判定更新
+
+- 本地模拟全旅程：**CONVERGED**
+- 工作人员 UI 授权/撤销/数据可见性：**PASS（真实浏览器）**
+- 生产/真实渠道：**NOT CONVERGED**（真实 TikTok 送达、生产能力证据、全量测试绿仍未闭合）

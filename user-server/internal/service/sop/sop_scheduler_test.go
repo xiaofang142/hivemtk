@@ -19,6 +19,8 @@ func setupSOPSchedulerTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.SOPAgent{},
 		&model.SOPExecution{},
+		// CleanupStuck 的「有 pending timer 不算卡死」谓词会查 sop_timers。
+		&model.SOPTimer{},
 	)
 }
 
@@ -293,6 +295,7 @@ func setupSOPSchedulerAudienceTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.SOPAgent{},
 		&model.SOPExecution{},
+		&model.SOPTimer{},
 		&model.CustomerRFM{},
 		&model.CustomerTagAssignment{},
 		&model.ChurnScore{},

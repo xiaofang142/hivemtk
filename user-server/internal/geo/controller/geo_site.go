@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -30,7 +31,7 @@ type geoSiteRequest struct {
 	Active    *bool   `json:"active"`
 }
 
-func (r geoSiteRequest) toInput() service.SiteConfigInput {
+func (r geoSiteRequest) toInput(isAdmin bool) service.SiteConfigInput {
 	return service.SiteConfigInput{
 		Domain:    r.Domain,
 		Provider:  r.Provider,
@@ -38,7 +39,19 @@ func (r geoSiteRequest) toInput() service.SiteConfigInput {
 		GitRepo:   r.GitRepo,
 		DeployCmd: r.DeployCmd,
 		Active:    r.Active,
+
+		ActorIsAdmin: isAdmin,
 	}
+}
+
+// isAdminActor 读 JWT 中间件写入的角色；缺失按非管理员处理（fail closed）。
+func isAdminActor(ctx *gin.Context) bool {
+	role, exists := ctx.Get("role")
+	if !exists {
+		return false
+	}
+	r, _ := role.(string)
+	return r == "admin"
 }
 
 // @Summary      查询 GEO 站点列表
@@ -79,8 +92,12 @@ func (c *GeoSiteController) Create(ctx *gin.Context) {
 	if !response.BindJSON(ctx, &req) {
 		return
 	}
-	item, err := c.svc.Create(ctx.Request.Context(), req.toInput())
+	item, err := c.svc.Create(ctx.Request.Context(), req.toInput(isAdminActor(ctx)))
 	if err != nil {
+		if errors.Is(err, service.ErrSiteGitRepoForbidden) {
+			response.Error(ctx, http.StatusForbidden, err.Error())
+			return
+		}
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -95,10 +112,14 @@ func (c *GeoSiteController) Update(ctx *gin.Context) {
 	if !response.BindJSON(ctx, &req) {
 		return
 	}
-	item, err := c.svc.Update(ctx.Request.Context(), ctx.Param("id"), req.toInput())
+	item, err := c.svc.Update(ctx.Request.Context(), ctx.Param("id"), req.toInput(isAdminActor(ctx)))
 	if err != nil {
 		if errhttp.IsNotFoundError(err) {
 			response.Error(ctx, http.StatusNotFound, "站点配置不存在")
+			return
+		}
+		if errors.Is(err, service.ErrSiteGitRepoForbidden) {
+			response.Error(ctx, http.StatusForbidden, err.Error())
 			return
 		}
 		response.Error(ctx, http.StatusBadRequest, err.Error())

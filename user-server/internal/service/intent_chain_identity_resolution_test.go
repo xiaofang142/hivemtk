@@ -176,11 +176,11 @@ func (p *tb13FollowUpPort) Schedule(ctx context.Context, customerID, ownerID, re
 	return map[string]any{"reminder_id": "rem_tb13", "customer_id": customerID}, nil
 }
 
-func (p *tb13FollowUpPort) CompleteWithResult(reminderID string, result, note string) error {
+func (p *tb13FollowUpPort) CompleteWithResult(ctx context.Context, reminderID string, result, note string) error {
 	return nil
 }
 
-func (p *tb13FollowUpPort) Cancel(reminderID string) error {
+func (p *tb13FollowUpPort) Cancel(ctx context.Context, reminderID string) error {
 	return nil
 }
 

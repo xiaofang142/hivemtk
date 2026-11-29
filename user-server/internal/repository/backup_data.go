@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -292,6 +293,8 @@ func (r *backupDataRepo) ShortLinkExistsByCode(ctx context.Context, tenantID uin
 
 // RestoreShortLink 恢复一行完整短链（F-S013-04）：password/expire_time/status/
 // domain_id/title/description/click_count 全部来自导出整行，不再回落列默认值。
+// 写入与序列推进（F-S076-02）在同一事务：short_links.id 是 serial，显式 id
+// 恢复后必须补 setval，否则首个普通 INSERT 撞 23505。
 func (r *backupDataRepo) RestoreShortLink(ctx context.Context, row map[string]any) error {
 	if row == nil {
 		return fmt.Errorf("短链行为空")
@@ -299,7 +302,12 @@ func (r *backupDataRepo) RestoreShortLink(ctx context.Context, row map[string]an
 	if code, _ := row["short_code"].(string); code == "" {
 		return fmt.Errorf("短链行缺少 short_code")
 	}
-	return r.db.WithContext(ctx).Table("short_links").Create(row).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Table("short_links").Create(row).Error; err != nil {
+			return err
+		}
+		return advanceSequenceAfterRestore(tx, "short_links")
+	})
 }
 
 // allowedBackupTables 备份/恢复白名单，key 为数据库真实表名。
@@ -358,8 +366,35 @@ func (r *backupDataRepo) RestoreTable(ctx context.Context, tableName string, row
 				return fmt.Errorf("恢复 %s 第 %d 行失败: %w", tableName, i+1, err)
 			}
 		}
+		// F-S076-02：显式主键写入不会推进序列，必须在同一事务里补 setval；
+		// 失败即整体回滚，避免"恢复 completed、首次普通 INSERT 却撞 23505"。
+		if err := advanceSequenceAfterRestore(tx, tableName); err != nil {
+			return fmt.Errorf("推进 %s 主键序列失败: %w", tableName, err)
+		}
 		return nil
 	})
+}
+
+// advanceSequenceAfterRestore 把表 id 列的自增序列推进到 MAX(id)+1（nextval 就取到该值）。
+//
+// 灾难恢复写入的是备份里的显式 id，序列停在 1；不推进的话恢复完成后第一次
+// 普通 INSERT 会拿到已占用的 id 并报 23505 duplicate key，而恢复记录早已是
+// completed。表名来自白名单/固定清单；pg_get_serial_sequence 对 uuid/text
+// 主键、identity 之外的无序列列返回 NULL，此时跳过（不会误把文本 MAX 投进 setval）。
+func advanceSequenceAfterRestore(tx *gorm.DB, tableName string) error {
+	var seq sql.NullString
+	if err := tx.Raw("SELECT pg_get_serial_sequence(?, 'id')", tableName).Row().Scan(&seq); err != nil {
+		return err
+	}
+	if !seq.Valid || seq.String == "" {
+		return nil
+	}
+	var maxID int64
+	if err := tx.Table(tableName).Select("COALESCE(MAX(id), 0)").Scan(&maxID).Error; err != nil {
+		return err
+	}
+	// 第三个参数 false：下一个 nextval 直接返回 MAX(id)+1；空表从 1 开始。
+	return tx.Exec("SELECT setval(?::regclass, ?, false)", seq.String, maxID+1).Error
 }
 
 // backupRowTenantIDs 收集备份行覆盖的租户集合；缺省归属默认租户。

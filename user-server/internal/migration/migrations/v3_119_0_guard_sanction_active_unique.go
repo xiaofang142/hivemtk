@@ -46,7 +46,9 @@ func NewGuardSanctionActiveUniqueMigration(db *gorm.DB) *GuardSanctionActiveUniq
 func (*GuardSanctionActiveUniqueMigration) Version() string { return "v3.119.0" }
 
 // Name 迁移名。
-func (*GuardSanctionActiveUniqueMigration) Name() string { return "内容安全闸处置并发去重兜底" }
+func (*GuardSanctionActiveUniqueMigration) Name() string {
+	return "内容安全闸处置并发去重兜底"
+}
 
 // Description 描述。
 func (*GuardSanctionActiveUniqueMigration) Description() string {

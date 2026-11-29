@@ -104,17 +104,31 @@ func (r *SopExecutionRepository) CountRunningBySOPAndCustomer(ctx context.Contex
 	return n, err
 }
 
-// CleanupStuck 清理卡死的执行（started_at 早于 threshold 且 status=runningStatus 的记录批量标记为 failedStatus）
-// 返回受影响行数
-func (r *SopExecutionRepository) CleanupStuck(ctx context.Context, threshold time.Time, runningStatus, failedStatus string) (int64, error) {
+// CleanupStuck 把「确实卡死」的执行批量标记为 failedStatus，返回受影响行数。
+//
+// 「卡死」必须同时满足以下三条（缺一不可）：
+//  1. status = runningStatus 且 started_at < maxStartedAt（总存活时间硬上限）；
+//  2. 超过 idleThreshold 没有任何推进：updated_at 与 last_event_at 都早于该阈值；
+//  3. 不存在 pending 的 sop_timers —— wait 节点/审批等待是**合法**的长等待。
+//
+// 旧实现只看 started_at：多日 nurture、或 max_wait_seconds 超过阈值（默认上限 24h
+// 之上仍可配置更长）的正常等待会被误判 failed；随后 timer 点火时执行已非 running，
+// 唤醒被丢弃，客户旅程静默中断。需要恢复/重投的执行由 SOPStuckDetector 负责
+// （wait 感知 + 恢复次数上限），本方法只做最后兜底，不碰仍在等待的执行。
+// 两个阈值都由调用方显式给出，见 service/sop 的 sopCleanup* 常量。
+func (r *SopExecutionRepository) CleanupStuck(ctx context.Context, maxStartedAt, idleThreshold time.Time, runningStatus, failedStatus string) (int64, error) {
 	if r == nil || r.db == nil {
 		return 0, nil
 	}
 	res := r.db.WithContext(ctx).Model(&model.SOPExecution{}).
-		Where("status = ? AND started_at < ?", runningStatus, threshold).
+		Where("status = ? AND started_at < ?", runningStatus, maxStartedAt).
+		Where("(updated_at < ? OR updated_at IS NULL)", idleThreshold).
+		Where("(last_event_at IS NULL OR last_event_at < ?)", idleThreshold).
+		// 「pending」是 sop_timers.status 的持久化取值（repository 层不依赖 service 常量）。
+		Where(`NOT EXISTS (SELECT 1 FROM sop_timers st WHERE st.execution_id = sop_executions.id AND st.status = ?)`, "pending").
 		Updates(map[string]any{
 			"status":        failedStatus,
-			"error_message": "执行超时，自动标记失败",
+			"error_message": "执行超时且长时间无任何推进，自动标记失败",
 			"completed_at":  time.Now(),
 		})
 	if res.Error != nil {

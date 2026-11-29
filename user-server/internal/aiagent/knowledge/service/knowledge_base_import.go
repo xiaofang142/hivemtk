@@ -411,7 +411,7 @@ func (s *KnowledgeBaseService) maybeEnqueueQASplit(ctx context.Context, document
 		s.qaEnqueue(documentID, 0)
 		return
 	}
-	s.qaSplit.EnqueueDocument(documentID, 0)
+	s.qaSplit.EnqueueDocument(ctx, documentID, 0)
 }
 
 // SetQASplitService 注入 QA 拆分服务（上传文档可选 QA 增强；crawler 侧同款）。
@@ -419,8 +419,16 @@ func (s *KnowledgeBaseService) SetQASplitService(qa *QASplitService) {
 	s.qaSplit = qa
 }
 
+// markDocumentFailed 把文档标记为失败终态。
+//
+// F-S067-03：必须用新的、未取消的有限期限 ctx 写终态。async.RunWithTimeout 的
+// 15 分钟截止时间一到，ctx 已过期，pgx 直接拒绝 UPDATE——只有一条 error 日志，
+// 文档永远停在 processing（没有 kb_documents 重试 worker）。与
+// failDocumentProcessing / markReindexFailed 同一口径（WithoutCancel + 5s）。
 func (s *KnowledgeBaseService) markDocumentFailed(ctx context.Context, documentID uint, errMsg string) {
-	if err := s.docs.UpdateStatusFields(ctx, documentID, map[string]any{
+	cleanupCtx, cancel := reindexFailureContext(ctx)
+	defer cancel()
+	if err := s.docs.UpdateStatusFields(cleanupCtx, documentID, map[string]any{
 		"status":    model.KBDocumentStatusFailed,
 		"error_msg": errMsg,
 	}); err != nil {

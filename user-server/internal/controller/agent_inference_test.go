@@ -87,3 +87,34 @@ func TestAgentInferenceController_UnavailableAndBinding(t *testing.T) {
 		t.Fatalf("缺必填字段应在绑定阶段拒绝：HTTP %d", w.Code)
 	}
 }
+
+// TestAgentInferenceController_ExecutionModeNotRequestSelectable
+// 请求体里的 mode=execution 不能自证：服务端未装配执行策略时必须 403（S062-02）；
+// 未知 mode 在 DTO 绑定阶段即 400。
+func TestAgentInferenceController_ExecutionModeNotRequestSelectable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	orch := agent_runtime.NewCoreDataFlowOrchestrator(agent_runtime.NewInferenceCycle(), nil)
+	ctrl := NewAgentInferenceController(func() *agent_runtime.CoreDataFlowOrchestrator { return orch }, func() *tooluse.WhitelistPermissionChecker { return nil })
+	engine := gin.New()
+	engine.POST("/run", ctrl.Run)
+
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/run", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(w, req)
+		return w
+	}
+
+	w := post(`{"channel_type":"telegram","customer_id":"c1","content":"hi","mode":"execution"}`)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("未装配执行策略时 mode=execution 必须 403：HTTP %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "execution_mode_forbidden") {
+		t.Fatalf("403 响应应带 execution_mode_forbidden：%s", w.Body.String())
+	}
+
+	if w := post(`{"channel_type":"telegram","customer_id":"c1","content":"hi","mode":"turbo"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("未知执行模式必须 400：HTTP %d %s", w.Code, w.Body.String())
+	}
+}

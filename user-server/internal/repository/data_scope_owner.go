@@ -23,33 +23,36 @@ import (
 // （含软删除），调用方按 404 处理；err 非空是 DB 错，调用方必须回 500 而不是当成"没这行"
 // ——把库挂了读成"这行不属于你"会让值班去看错的方向。
 func LookupRowOwner(ctx context.Context, table, idColumn, ownerColumn, idValue string) (string, bool, error) {
-	var owner *string
-	// 归属列在本仓有 bigint（customer_sessions.agent_id）和 varchar（按用户名存的那几列）两类，
-	// 一律让驱动按列类型转成字符串扫进 **string，不需要在 SQL 里额外 CAST。
-	// 用 **string 而不是 string：NULL 归属（未分配）要能扫成功，
-	// 扫描失败必须是真错误而不是"空归属"。
-	//
+	// 必须把“行不存在”和“行存在但归属为 NULL”分开：单值扫描到 NULL 时
+	// *string 只会留下 nil，和零行完全同形；AllowUnowned=true 的客户/会话
+	// 因此会对非超管误报 404（2026-11-29 实测 360 未分配客户）。
+	// 扫进切片，用 len 判行是否存在，再用指针判 NULL。
+	var rows []struct {
+		Owner *string `gorm:"column:owner_value"`
+	}
 	// deleted_at 这一条必须自己补：走 Table() 的原生查询不套模型的软删除条件，少了它，
 	// 已删除的行仍会带着旧归属被查出来 ⇒ 非归属者收到 403，而业务读口把它当不存在（404），
 	// 两道口径不一致时"删掉的会话永远拦着别人"。
 	err := GetDB().WithContext(ctx).
 		Table(table).
-		Select(ownerColumn).
+		Select(ownerColumn + " AS owner_value").
 		Where(idColumn+" = ?", idValue).
 		Where("deleted_at IS NULL").
 		Limit(1).
-		Scan(&owner).Error
+		Scan(&rows).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", false, nil
 		}
 		return "", false, err
 	}
-	if owner == nil {
-		// Scan 到零行不回错，只把目标留成 nil：这一行不存在。
+	if len(rows) == 0 {
 		return "", false, nil
 	}
-	return *owner, true, nil
+	if rows[0].Owner == nil {
+		return "", true, nil
+	}
+	return *rows[0].Owner, true, nil
 }
 
 // rowOwnerPair 批量归属查询的扫描目标（列别名固定为 id_value / owner_value，

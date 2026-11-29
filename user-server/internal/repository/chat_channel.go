@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // ChatChannelRepository 客服 Web Widget 渠道仓库
@@ -22,6 +23,19 @@ type ChatChannelRepository struct {
 // 而本仓的装配口径是显式注入（router/main 传 gormDB）。
 func NewChatChannelRepositoryWithDB(db *gorm.DB) *ChatChannelRepository {
 	return &ChatChannelRepository{db: db}
+}
+
+// scopedChannelQuery 渠道读取的租户第二道闸。
+//
+// 渠道行自带 tenant_id，业务键（channel_id / app_key）在租户复合唯一索引下只在
+// 租户内唯一（每租户自动创建的 default/{platform}_card 注定跨租户重复）。隔离
+// GORM callback 只在 AutoMigrate 装配的那个连接上注册，仓储若被换成别的句柄
+// （测试/多库装配）就失去唯一保护——这里按 tenant.ScopeQuery 的口径把谓词写进
+// SQL：off 直通、系统作用域直通（公开访客链的归属由 service 侧守卫裁决）、
+// on + 已绑定追加 tenant_id = ?、on + 未绑定 fail-closed（绝不退化成跨租户并集）。
+func (r *ChatChannelRepository) scopedChannelQuery(ctx context.Context) (*gorm.DB, error) {
+	q := r.db.WithContext(ctx).Model(&model.ChatChannel{})
+	return tenant.ScopeQuery(ctx, q)
 }
 
 // Create 创建渠道
@@ -64,27 +78,63 @@ func (r *ChatChannelRepository) UpdateField(ctx context.Context, id uint, field 
 }
 
 // GetByID 按主键 ID 查询渠道
+//
+// 主键是全局唯一的，但**归属**仍要按 ctx 收敛：公开访客链在系统作用域里认数字主键
+// 等于让匿名调用方按自增序号给任意租户建会话（S078/F-S078-02），服务层已拒绝该形态；
+// 这里再加显式租户谓词，保证即使回调缺席也不会跨租户读出行。
 func (r *ChatChannelRepository) GetByID(ctx context.Context, id uint) (*model.ChatChannel, error) {
+	q, err := r.scopedChannelQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var channel model.ChatChannel
-	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&channel).Error; err != nil {
+	if err := q.Where("id = ?", id).First(&channel).Error; err != nil {
 		return nil, err
 	}
 	return &channel, nil
 }
 
 // GetByChannelID 按 channel_id 查询渠道
+//
+// channel_id 只在租户内唯一（default/{platform}_card 每租户一行），查询必须带上
+// ctx 的租户谓词；系统作用域（公开链建立租户上下文之前）由服务层的歧义守卫兜底。
 func (r *ChatChannelRepository) GetByChannelID(ctx context.Context, channelID string) (*model.ChatChannel, error) {
+	q, err := r.scopedChannelQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var channel model.ChatChannel
-	if err := r.db.WithContext(ctx).Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
+	if err := q.Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
 		return nil, err
 	}
 	return &channel, nil
 }
 
 // GetByAppKey 按 app_key 查询渠道
+//
+// 与 GetByChannelID 同口径：app_key 只在租户内唯一，读取必须带租户谓词。
 func (r *ChatChannelRepository) GetByAppKey(ctx context.Context, appKey string) (*model.ChatChannel, error) {
+	q, err := r.scopedChannelQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var channel model.ChatChannel
-	if err := r.db.WithContext(ctx).Where("app_key = ?", appKey).First(&channel).Error; err != nil {
+	if err := q.Where("app_key = ?", appKey).First(&channel).Error; err != nil {
+		return nil, err
+	}
+	return &channel, nil
+}
+
+// GetByTenantAndChannelID 按（租户, channel_id）精确查询渠道。
+//
+// 专供自动建渠道的并发冲突重查：业务键在复合唯一索引下只在租户内唯一，冲突后的
+// 重查必须钉死在**发起创建的那个租户**上，不能沿用调用方 ctx——公开链的 ctx 可能
+// 是系统作用域（跨租户并集），退回去会在别人的同名 default 上"成功"。
+func (r *ChatChannelRepository) GetByTenantAndChannelID(ctx context.Context, tenantID uint, channelID string) (*model.ChatChannel, error) {
+	var channel model.ChatChannel
+	if err := r.db.WithContext(ctx).Model(&model.ChatChannel{}).
+		Where("tenant_id = ? AND channel_id = ?", tenantID, channelID).
+		First(&channel).Error; err != nil {
 		return nil, err
 	}
 	return &channel, nil

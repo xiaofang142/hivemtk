@@ -49,8 +49,9 @@ func TestCRMAccountPairs_PublicReadWriteExportDedupe(t *testing.T) {
 		if (err == nil) != allowed[row.ID] {
 			t.Errorf("详情配对错误 id=%s err=%v", row.ID, err)
 		}
-		if perm.AllowsWrite(scope, row.SourceAccountID, row.Industry, 0) != allowed[row.ID] {
-			t.Errorf("写权限必须与读权限一致 id=%s", row.ID)
+		// Phase2 授权全部是 viewer：可读不等于可写，写闸门必须单独拒绝。
+		if perm.AllowsWrite(scope, row.SourceAccountID, row.Industry, 0) {
+			t.Errorf("viewer 授权不得获得写权限 id=%s", row.ID)
 		}
 	}
 	export := &CustomerImportExportService{permission: perm, scopeRepo: repository.NewCRMCustomerRepository()}
@@ -394,6 +395,8 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 		authRepo: repository.NewChannelAccountAuthorizationRepository(), accountRepo: repository.NewChannelAccountRepositoryWithDB(database),
 		scopeSvc: NewBusinessScopeServiceWithReaders(nil, nil), customers: repository.NewCRMCustomerRepository(),
 	}
+	// 账号 11 的授权是 owner 且客户 owner=self，可写；账号 12 viewer 只读。
+	writeWant := map[string]bool{"stable": true, "current": true, "in-flight": true, "next": true}
 	assertVisible := func(want map[string]bool) {
 		t.Helper()
 		scope, err := permission.Resolve(ctx, 3)
@@ -413,8 +416,12 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 			if row.OwnerUserID != nil {
 				owner = *row.OwnerUserID
 			}
-			if (readErr == nil) != want[row.ID] || permission.AllowsWrite(scope, row.SourceAccountID, row.Industry, owner) != want[row.ID] {
-				t.Errorf("生产解析的详情/写权限不一致 id=%s want=%v err=%v", row.ID, want[row.ID], readErr)
+			if (readErr == nil) != want[row.ID] {
+				t.Errorf("生产解析的详情权限不一致 id=%s want=%v err=%v", row.ID, want[row.ID], readErr)
+			}
+			expectedWrite := want[row.ID] && writeWant[row.ID]
+			if gotWrite := permission.AllowsWrite(scope, row.SourceAccountID, row.Industry, owner); gotWrite != expectedWrite {
+				t.Errorf("生产解析的写权限不一致 id=%s want=%v got=%v", row.ID, expectedWrite, gotWrite)
 			}
 		}
 	}
@@ -436,5 +443,8 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 	got, total, err := permission.ListScoped(ctx, admin, repository.CustomerScopeFilter{Page: 1, PageSize: 100})
 	if err != nil || total != int64(len(rows)) || len(got) != len(rows) {
 		t.Fatalf("管理员应读取本租户全部客户 rows=%d total=%d err=%v", len(got), total, err)
+	}
+	if !permission.AllowsWrite(admin, "11", "A", 0) {
+		t.Error("管理员全量作用域必须可写")
 	}
 }

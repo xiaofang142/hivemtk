@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/channelbot/core"
 	"hivemtk-user/internal/model"
@@ -23,7 +25,7 @@ func TestVerifySignature_Valid(t *testing.T) {
 	priv := DerivePrivateKey(secret)
 	pub := priv.Public().(ed25519.PublicKey)
 
-	ts := "1728000000"
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	msg := ts + `{"op":0,"t":"GROUP_AT_MESSAGE_CREATE"}`
 	sig := ed25519.Sign(priv, []byte(msg))
 	sigHex := hex.EncodeToString(sig)
@@ -32,6 +34,46 @@ func TestVerifySignature_Valid(t *testing.T) {
 		t.Fatal("expected valid signature to pass")
 	}
 	_ = pub
+}
+
+// TestVerifySignature_StaleTimestampRejected 审计 S054-03：签名覆盖了 timestamp，
+// 但不比对当前时间就能永久重放；窗口外必须拒绝，窗口内仍通过。
+func TestVerifySignature_StaleTimestampRejected(t *testing.T) {
+	secret := "test-bot-secret"
+	priv := DerivePrivateKey(secret)
+	body := []byte(`{"op":0,"t":"GROUP_AT_MESSAGE_CREATE"}`)
+	now := time.Now()
+
+	signAt := func(ts string) string {
+		return hex.EncodeToString(ed25519.Sign(priv, append([]byte(ts), body...)))
+	}
+	fresh := strconv.FormatInt(now.Unix(), 10)
+	if !VerifySignatureAt(secret, signAt(fresh), fresh, body, now) {
+		t.Fatal("当前时间戳应通过")
+	}
+	old := strconv.FormatInt(now.Add(-time.Hour).Unix(), 10)
+	if VerifySignatureAt(secret, signAt(old), old, body, now) {
+		t.Fatal("1 小时前的合法签名必须按重放拒绝")
+	}
+	future := strconv.FormatInt(now.Add(time.Hour).Unix(), 10)
+	if VerifySignatureAt(secret, signAt(future), future, body, now) {
+		t.Fatal("超前 1 小时的时间戳必须拒绝")
+	}
+	// 边界：窗口内通过，窗口外拒绝。
+	edgeIn := strconv.FormatInt(now.Add(-signatureWindow+time.Second).Unix(), 10)
+	if !VerifySignatureAt(secret, signAt(edgeIn), edgeIn, body, now) {
+		t.Fatal("窗口内一秒应通过")
+	}
+	edgeOut := strconv.FormatInt(now.Add(-signatureWindow-time.Second).Unix(), 10)
+	if VerifySignatureAt(secret, signAt(edgeOut), edgeOut, body, now) {
+		t.Fatal("窗口外一秒必须拒绝")
+	}
+	if VerifySignatureAt(secret, signAt("1"), "1", body, now) {
+		t.Fatal("非秒级/远古时间戳必须拒绝")
+	}
+	if VerifySignatureAt(secret, signAt("abc"), "abc", body, now) {
+		t.Fatal("非数字时间戳必须拒绝")
+	}
 }
 
 func TestVerifySignature_Tampered(t *testing.T) {

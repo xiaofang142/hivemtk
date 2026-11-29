@@ -308,6 +308,30 @@ func TestCRMAccountRulePairAllowsWrite(t *testing.T) {
 			name:    "zero_owner_only_owned_denied",
 			scope:   CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"62001"}, OnlyOwned: true},
 			account: "62001", industry: "A", owner: 0, want: false,
+		}, {
+			name: "viewer_role_denied",
+			scope: CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"62001"},
+				AccountRules: []CustomerAccountRule{{AccountID: "62001", Role: "viewer"}}},
+			account: "62001", industry: "A", owner: 9, want: false,
+		},
+		{
+			name: "writer_role_allowed",
+			scope: CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"62001"},
+				AccountRules: []CustomerAccountRule{{AccountID: "62001", Role: "writer"}}},
+			account: "62001", industry: "A", owner: 9, want: true,
+		},
+		{
+			name: "business_read_only_denied",
+			scope: CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"62001"},
+				AccountRules: []CustomerAccountRule{{AccountID: "62001", Role: "viewer"}}},
+			account: "62001", industry: "A", owner: 9, want: false,
+		},
+		{
+			name: "business_write_union_allowed",
+			scope: CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"62001"},
+				WriteAccountIDs: []string{"62001"},
+				AccountRules:    []CustomerAccountRule{{AccountID: "62001", Role: "viewer"}}},
+			account: "62001", industry: "A", owner: 9, want: true,
 		},
 	}
 	for _, tc := range cases {

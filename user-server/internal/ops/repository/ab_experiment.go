@@ -87,6 +87,49 @@ func (r *ABExperimentRepository) WithTransaction(ctx context.Context, fn func(tx
 	return r.db.WithContext(ctx).Transaction(fn)
 }
 
+// ErrABExperimentNotDraft 仅草稿实验可删除（运行中/已完成实验带归因历史）。
+var ErrABExperimentNotDraft = errors.New("ab experiment: 仅草稿状态的实验可删除")
+
+// DeleteDraftWithDependents 在单事务内删除草稿实验及其事件/结果/变体。
+//
+// 原子性：任何一步失败整体回滚，不留下「变体已删、实验还在」或
+// 「实验已删、事件/结果悬空」的半套数据。事务留在仓储层，避免服务层
+// 新增直接 gorm 事务（arch_gorm_guard 棘轮）。
+func (r *ABExperimentRepository) DeleteDraftWithDependents(ctx context.Context, id uint) error {
+	if r == nil || r.db == nil {
+		return errors.New("ab experiment: 数据库未装配，无法开启事务")
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exp model.ABExperiment
+		if err := tx.WithContext(ctx).First(&exp, id).Error; err != nil {
+			return err
+		}
+		if exp.Status != "draft" {
+			return ErrABExperimentNotDraft
+		}
+		if err := tx.WithContext(ctx).Where("experiment_id = ?", id).
+			Delete(&model.ABConversionEvent{}).Error; err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Where("experiment_id = ?", id).
+			Delete(&model.ABExperimentResult{}).Error; err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Where("experiment_id = ?", id).
+			Delete(&model.ABVariant{}).Error; err != nil {
+			return err
+		}
+		res := tx.WithContext(ctx).Delete(&model.ABExperiment{}, id)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
 // Delete 删除实验
 func (r *ABExperimentRepository) Delete(ctx context.Context, id uint) error {
 	res := r.db.WithContext(ctx).Delete(&model.ABExperiment{}, id)

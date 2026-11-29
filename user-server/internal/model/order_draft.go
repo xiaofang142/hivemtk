@@ -38,11 +38,16 @@ type OrderDraft struct {
 	SourceText string `gorm:"type:text" json:"source_text"`
 	IntentID   string `gorm:"type:text" json:"intent_id"`
 
-	Status       string  `gorm:"type:varchar(16);index" json:"status"`
-	OrderID      string  `gorm:"type:text;index" json:"order_id"`
-	Note         string  `gorm:"type:text" json:"note"`
-	CancelReason string  `gorm:"type:text" json:"cancel_reason"`
-	Metadata     JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
+	Status       string `gorm:"type:varchar(16);index" json:"status"`
+	OrderID      string `gorm:"type:text;index" json:"order_id"`
+	Note         string `gorm:"type:text" json:"note"`
+	CancelReason string `gorm:"type:text" json:"cancel_reason"`
+	// IdempotencyKey / OrderFailedReason FA-ORDER-01 的两个可恢复字段。
+	// 不落库的话，"建单失败后按这个键对账重试"这句提示在 DB 底座上就是假的：
+	// 重启一次键与失败原因一起消失，对账入口再也读不到当初为什么失败（F-S094-09）。
+	IdempotencyKey    string  `gorm:"type:varchar(64);index" json:"idempotency_key"`
+	OrderFailedReason string  `gorm:"type:text" json:"order_failed_reason"`
+	Metadata          JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
 
 	CreatedAt   time.Time  `gorm:"index" json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -61,6 +66,8 @@ const (
 	OrderDraftStatusConfirmed = "confirmed"
 	OrderDraftStatusCancelled = "cancelled"
 	OrderDraftStatusExpired   = "expired"
+	// OrderDraftStatusOrderFailed 草稿已确认但建单/关联失败，等待对账重试（FA-ORDER-01）。
+	OrderDraftStatusOrderFailed = "order_failed"
 )
 
 // OrderDraftTerminalStatuses 终态集合：只有落进这里的草稿才可被保留期清理。
@@ -68,7 +75,12 @@ const (
 // 为什么刻意不含 pending：**清理逻辑能删掉的每一行都必须是"不会再被任何业务流程
 // 改回去"的行**。pending 会被 Confirm/Cancel/ExpireOverdue 改写；confirmed 是成单
 // 证据链的一环（sales_events.draft_id 指向它），删了就等于把成交归因改成孤证。
+//
+// order_failed 是**有边界的失败态**而不是活状态：它只能经 ReconcileDraft 变成
+// confirmed，超保留期后与 cancelled/expired 一样清理。不列进来的话，一条没能重建
+// 订单的失败草稿会永久留在表里且不在任何运维视图里（F-S094-02）。
 var OrderDraftTerminalStatuses = []string{
 	OrderDraftStatusCancelled,
 	OrderDraftStatusExpired,
+	OrderDraftStatusOrderFailed,
 }

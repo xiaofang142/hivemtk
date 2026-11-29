@@ -2,13 +2,25 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/browser_automation/model"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ErrInflightSessionConflict 同用户已有在途会话（DB 部分唯一索引兜底）。
+// RunTask 的「先 count 再 create」在并发下存在 TOCTOU 窗口：两个请求同时读到 0，
+// 各自插一条 created。应用层的 CountRunningByUser 只能缩小窗口，收口必须靠
+// browser_sessions (tenant_id,user_id) WHERE created/active 的部分唯一索引
+// （v3.120.0）。本哨兵把 23505 翻译成调用方能判的语义（→ ErrUserBusy），
+// 而不是把一条裸 SQL 错误冒成 500。
+var ErrInflightSessionConflict = errors.New("同用户已有在途浏览器会话（库级唯一约束）")
 
 // BrowserSessionRepository 会话仓储
 type BrowserSessionRepository interface {
@@ -53,7 +65,24 @@ func NewBrowserSessionRepositoryWithDB(db *gorm.DB) BrowserSessionRepository {
 }
 
 func (r *browserSessionRepo) Create(ctx context.Context, s *model.BrowserSession) error {
-	return r.db.WithContext(ctx).Create(s).Error
+	err := r.db.WithContext(ctx).Create(s).Error
+	if err != nil && isInflightSessionConflict(err) {
+		return fmt.Errorf("%w: %v", ErrInflightSessionConflict, err)
+	}
+	return err
+}
+
+// isInflightSessionConflict 判定是否为在途会话唯一索引冲突（23505）。
+// 本仓连接未开 gorm TranslateError，拿到的是底层 *pgconn.PgError；错误串匹配
+// 是兜底（既有成例：repository/bill.go 同口径），约束名必须一起认——把主键
+// 或其他唯一键的冲突读成「用户忙」会把真正的写入损坏藏起来。
+func isInflightSessionConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505" && pgErr.ConstraintName == model.InflightSessionUniqueIndex
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "23505") && strings.Contains(msg, model.InflightSessionUniqueIndex)
 }
 
 func (r *browserSessionRepo) GetByID(ctx context.Context, id, userID uint) (*model.BrowserSession, error) {

@@ -227,6 +227,10 @@ func (e *Executor) executeBrain(ctx context.Context, task *model.BrowserTask, se
 		}
 		// 兜底开 tab：LLM 首轮 plan 若未显式 open_tab，保证有页面可操作
 		if session.ChromeTabID == 0 {
+			// F-S059-01：task.url 也要过导航策略（历史行/直改库可带内网地址）
+			if err := validateNavigateTarget(ctx, task, task.Url); err != nil {
+				return success, failed, "open_tab 失败: " + err.Error()
+			}
 			tabID, _, err := e.hand.openTab(ctx, task.UserID, task.Url, false, 0)
 			if err != nil {
 				return success, failed, "open_tab 失败: " + err.Error()
@@ -238,6 +242,10 @@ func (e *Executor) executeBrain(ctx context.Context, task *model.BrowserTask, se
 		if err != nil {
 			// tab 可能在 LLM 思考间隙被 SW 空闲回收/用户关闭：重开一次再 snapshot
 			logger.Warnf("[BrowserExec] brain snapshot 失败 session=%d tab=%d: %v，尝试重开 tab", session.ID, session.ChromeTabID, err)
+			// 同一道导航策略闸：恢复开 tab 也不许绕过
+			if err := validateNavigateTarget(ctx, task, task.Url); err != nil {
+				return success, failed, "snapshot 失败且重开 tab 失败: " + err.Error()
+			}
 			tabID, _, openErr := e.hand.openTab(ctx, task.UserID, task.Url, false, 0)
 			if openErr != nil {
 				return success, failed, "snapshot 失败且重开 tab 失败: " + openErr.Error()

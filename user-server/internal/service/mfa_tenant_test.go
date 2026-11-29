@@ -44,12 +44,12 @@ func TestSetupMFASecondTimeKeepsTenant(t *testing.T) {
 	}
 
 	// 第一次：库里没有这行 ⇒ 走 Create。
-	if _, err := s.SetupMFA(context.Background(), user.ID, user.Username); err != nil {
+	if _, err := s.SetupMFA(context.Background(), user.ID, user.Username, ""); err != nil {
 		t.Fatalf("第一次 SetupMFA 失败: %v", err)
 	}
 
 	// 第二次：库里已有 ⇒ 走 Save（本缺陷的路径）。
-	if _, err := s.SetupMFA(context.Background(), user.ID, user.Username); err != nil {
+	if _, err := s.SetupMFA(context.Background(), user.ID, user.Username, ""); err != nil {
 		t.Fatalf("第二次 SetupMFA 失败（更新分支不得把零值 tenant_id 写进去）: %v", err)
 	}
 

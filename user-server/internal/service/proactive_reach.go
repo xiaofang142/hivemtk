@@ -487,7 +487,11 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 		return nil, fmt.Errorf("customer %s has no channel identity on file, please bind at least one channel", customer.UnifiedID)
 	}
 
-	available = s.filterDoNotContactChannels(ctx, customer.UnifiedID, available)
+	var dncErr error
+	available, dncErr = s.filterDoNotContactChannels(ctx, customer.UnifiedID, available)
+	if dncErr != nil {
+		return nil, dncErr
+	}
 	if len(available) == 0 {
 		return nil, fmt.Errorf("%w: customer %s has opted out on all available channels", ErrDoNotContact, customer.UnifiedID)
 	}
@@ -713,7 +717,14 @@ func (s *ProactiveReachService) checkDoNotContact(ctx context.Context, oneID, ch
 	if key == "" {
 		key = fallbackKey
 	}
-	blocked := s.dncService().IsBlocked(ctx, key, channel)
+	// F-S108-04：主动营销外发必须故障拒发。IsBlocked 在 DB 异常时 fail-open（返回 false），
+	// 一次数据库抖动就会把已退订客户当成可触达并发出去（reach_send_pipeline 早已用
+	// DoNotContactStrict，这里与它对齐）。查询失败 ⇒ 当作已退订。
+	blocked, err := s.dncService().IsBlockedStrict(ctx, key, channel)
+	if err != nil {
+		logger.Errorf("[DNC] 退订状态查询失败，按已退订拒发 one_id=%s channel=%s: %v", key, channel, err)
+		return true
+	}
 	if blocked {
 
 		logger.Warnf("[DNC] 跳过发送 one_id=%s channel=%s（命中全局退订标志位）", key, channel)
@@ -721,17 +732,26 @@ func (s *ProactiveReachService) checkDoNotContact(ctx context.Context, oneID, ch
 	return blocked
 }
 
-func (s *ProactiveReachService) filterDoNotContactChannels(ctx context.Context, oneID string, candidates []string) []string {
+// filterDoNotContactChannels 过滤掉被退订拦截的候选渠道。
+//
+// 查询失败时返回错误而不是"当作未退订继续发"：主动营销路径的 fail-closed 口径
+// 与 checkDoNotContact 一致（F-S108-04）。调用方必须把错误上抛为拒发。
+func (s *ProactiveReachService) filterDoNotContactChannels(ctx context.Context, oneID string, candidates []string) ([]string, error) {
 	dnc := s.dncService()
 	kept := make([]string, 0, len(candidates))
 	for _, ch := range candidates {
-		if dnc.IsBlocked(ctx, oneID, ch) {
+		blocked, err := dnc.IsBlockedStrict(ctx, oneID, ch)
+		if err != nil {
+			logger.Errorf("[DNC] 退订状态查询失败，已拒发 one_id=%s channel=%s: %v", oneID, ch, err)
+			return nil, fmt.Errorf("退订状态查询失败，已拒发（one_id=%s channel=%s）: %w", oneID, ch, err)
+		}
+		if blocked {
 			logger.Warnf("[DNC] 跳过渠道 one_id=%s channel=%s（命中全局退订标志位）", oneID, ch)
 			continue
 		}
 		kept = append(kept, ch)
 	}
-	return kept
+	return kept, nil
 }
 
 func (s *ProactiveReachService) sendSMS(ctx context.Context, req *ProactiveReachRequest, phone string) (*ProactiveReachResponse, error) {

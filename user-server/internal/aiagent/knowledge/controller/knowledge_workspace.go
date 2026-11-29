@@ -105,11 +105,14 @@ func (ctrl *KnowledgeWorkspaceController) UploadImport(c *gin.Context) {
 		return
 	}
 
+	// F-S066-02：先套读取上限再解析 multipart，避免超大请求先落盘再被 50MB 业务校验拒绝。
+	limitMultipartBody(c)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "文件上传失败: "+err.Error())
+		respondUploadParseError(c, err, "文件上传失败: ")
 		return
 	}
+	defer cleanupMultipartForm(c)
 	defer func() { _ = file.Close() }()
 
 	req := &knowledgesvc.ImportRequest{
@@ -478,6 +481,8 @@ func (ctrl *KnowledgeWorkspaceController) Search(c *gin.Context) {
 	if body.Threshold <= 0 {
 		body.Threshold = 0.6
 	}
+	// F-S067-01：先收敛再检索/记账——日志里的 similarity_threshold 必须是实际生效的值。
+	body.Threshold = knowledgesvc.NormalizeSimilarityThreshold(body.Threshold)
 	productID := body.ProductID
 	start := time.Now()
 	chunks, err := ctrl.kbService.Search(c.Request.Context(), productID, body.Query, body.TopK, body.Threshold)
@@ -550,6 +555,10 @@ func (ctrl *KnowledgeWorkspaceController) ListOpenAPISources(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// F-S066-03：出参只回掩码，明文凭据永不出库外。
+	for i := range sources {
+		sources[i].AuthConfig = knowledgemodel.MaskAuthConfig(sources[i].AuthConfig)
+	}
 	response.Success(c, gin.H{"items": sources, "total": len(sources)}, "获取成功")
 }
 
@@ -573,6 +582,7 @@ func (ctrl *KnowledgeWorkspaceController) CreateOpenAPISource(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	src.AuthConfig = knowledgemodel.MaskAuthConfig(src.AuthConfig)
 	response.Success(c, src, "创建成功")
 }
 
@@ -591,6 +601,9 @@ func (ctrl *KnowledgeWorkspaceController) GetOpenAPISource(c *gin.Context) {
 	if err != nil {
 		response.Error(c, http.StatusNotFound, err.Error())
 		return
+	}
+	if src != nil {
+		src.AuthConfig = knowledgemodel.MaskAuthConfig(src.AuthConfig)
 	}
 	response.Success(c, src, "获取成功")
 }
@@ -640,6 +653,9 @@ func (ctrl *KnowledgeWorkspaceController) UpdateOpenAPISource(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if updated != nil {
+		updated.AuthConfig = knowledgemodel.MaskAuthConfig(updated.AuthConfig)
+	}
 	response.Success(c, updated, "更新成功")
 }
 
@@ -669,6 +685,10 @@ func (ctrl *KnowledgeWorkspaceController) DeleteOpenAPISource(c *gin.Context) {
 // SyncOpenAPISource 同步数据源
 func (ctrl *KnowledgeWorkspaceController) SyncOpenAPISource(c *gin.Context) {
 	if !ctrl.requireOpenAPIPort(c) {
+		return
+	}
+	// F-S066-01：同步会以服务端身份访问外部 URL 并把内容写入知识库，仅超管可用。
+	if !requireAdminAccess(c) {
 		return
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
@@ -701,6 +721,10 @@ func (ctrl *KnowledgeWorkspaceController) SyncOpenAPISource(c *gin.Context) {
 // body 未携带 endpoint 时回落到库中该 id 的已存配置（API 直连场景只传 id）。
 func (ctrl *KnowledgeWorkspaceController) TestOpenAPISource(c *gin.Context) {
 	if !ctrl.requireOpenAPIPort(c) {
+		return
+	}
+	// F-S066-01：测试连接是可被用来探测内网/云元数据的 SSRF 入口，仅超管可用。
+	if !requireAdminAccess(c) {
 		return
 	}
 	var src knowledgemodel.KnowledgeOpenAPISource
@@ -791,10 +815,9 @@ func (ctrl *KnowledgeWorkspaceController) GetOverviewStats(c *gin.Context) {
 // GetDocumentStats 文档维度统计
 func (ctrl *KnowledgeWorkspaceController) GetDocumentStats(c *gin.Context) {
 	productID := ctrl.resolveProductID(c.Query("product_id"))
-	days, _ := strconv.Atoi(c.DefaultQuery("days", strconv.Itoa(reporting.DefaultWindowDays(c.Request.Context()))))
-	if days <= 0 {
-		days = reporting.DefaultWindowDays(c.Request.Context())
-	}
+	// F-S066-05：days 不设上限时 make([]DailyTrendItem, 0, days) 可直接 OOM。
+	days := clampStatsDays(c.DefaultQuery("days", strconv.Itoa(reporting.DefaultWindowDays(c.Request.Context()))),
+		reporting.DefaultWindowDays(c.Request.Context()))
 	data, err := ctrl.statsService.GetDocumentStats(c.Request.Context(), productID, days)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err.Error())
@@ -806,10 +829,7 @@ func (ctrl *KnowledgeWorkspaceController) GetDocumentStats(c *gin.Context) {
 // GetSearchStats 检索维度统计
 func (ctrl *KnowledgeWorkspaceController) GetSearchStats(c *gin.Context) {
 	productID := ctrl.resolveProductID(c.Query("product_id"))
-	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
-	if days <= 0 {
-		days = 7
-	}
+	days := clampStatsDays(c.DefaultQuery("days", "7"), 7)
 	data, err := ctrl.statsService.GetSearchStats(c.Request.Context(), productID, days)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err.Error())
@@ -821,10 +841,8 @@ func (ctrl *KnowledgeWorkspaceController) GetSearchStats(c *gin.Context) {
 // GetImportStats 导入维度统计
 func (ctrl *KnowledgeWorkspaceController) GetImportStats(c *gin.Context) {
 	productID := ctrl.resolveProductID(c.Query("product_id"))
-	days, _ := strconv.Atoi(c.DefaultQuery("days", strconv.Itoa(reporting.DefaultWindowDays(c.Request.Context()))))
-	if days <= 0 {
-		days = reporting.DefaultWindowDays(c.Request.Context())
-	}
+	days := clampStatsDays(c.DefaultQuery("days", strconv.Itoa(reporting.DefaultWindowDays(c.Request.Context()))),
+		reporting.DefaultWindowDays(c.Request.Context()))
 	data, err := ctrl.statsService.GetImportStats(c.Request.Context(), productID, days)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err.Error())
@@ -865,11 +883,13 @@ func (ctrl *KnowledgeWorkspaceController) UploadImportToKB(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "KB ID 不能为空")
 		return
 	}
+	limitMultipartBody(c)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "文件上传失败: "+err.Error())
+		respondUploadParseError(c, err, "文件上传失败: ")
 		return
 	}
+	defer cleanupMultipartForm(c)
 	defer func() { _ = file.Close() }()
 
 	title := c.PostForm("title")

@@ -126,8 +126,18 @@ func hashQuery(query string) string {
 	return hex.EncodeToString(h[:])[:16]
 }
 
-func cacheKey(query, docID string) string {
-	return hashQuery(query) + ":" + docID
+// rerankScoreCache 命名空间：RRF 分是 1/(k+rank)（~0.016），Cross-Encoder 分是
+// 0..1 相关概率。两者共用同一张缓存时，HybridReranker 先跑的 RRFReranker 会把每个
+// 候选的 RRF 分写进 cacheKey，随后的 CrossEncoderScorer 全部命中缓存、永不调用
+// delegate —— "hybrid" 退化成纯 RRF。分数不可互换，键必须按阶段分域。
+const (
+	rerankCacheStageRRF = "rrf"
+	rerankCacheStageCE  = "ce"
+)
+
+// cacheKey 构造重排分数缓存键。stage 区分分数域（rrf / ce）。
+func cacheKey(stage, query, docID string) string {
+	return stage + ":" + hashQuery(query) + ":" + docID
 }
 
 // RerankStrategy 重排策略
@@ -171,7 +181,7 @@ func (s *CrossEncoderScorer) Score(ctx context.Context, query string, docs []Ret
 	scores := make(map[string]float64, len(docs))
 	var pending []RetrievedDoc
 	for _, d := range docs {
-		if v, ok := s.cache.Get(tenant.RedisKey(ctx, cacheKey(query, d.ID))); ok {
+		if v, ok := s.cache.Get(tenant.RedisKey(ctx, cacheKey(rerankCacheStageCE, query, d.ID))); ok {
 			scores[d.ID] = v
 			continue
 		}
@@ -193,7 +203,7 @@ func (s *CrossEncoderScorer) Score(ctx context.Context, query string, docs []Ret
 
 	for _, r := range results {
 		scores[r.ID] = r.Score
-		s.cache.Set(tenant.RedisKey(ctx, cacheKey(query, r.ID)), r.Score)
+		s.cache.Set(tenant.RedisKey(ctx, cacheKey(rerankCacheStageCE, query, r.ID)), r.Score)
 	}
 	return scores, nil
 }
@@ -337,7 +347,7 @@ func (r *RRFReranker) Rerank(ctx context.Context, query string, docs []Retrieved
 
 	ranked := make([]RankedDoc, 0, len(merged))
 	for _, e := range merged {
-		r.cache.Set(tenant.RedisKey(ctx, cacheKey(query, e.doc.ID)), e.score)
+		r.cache.Set(tenant.RedisKey(ctx, cacheKey(rerankCacheStageRRF, query, e.doc.ID)), e.score)
 		ranked = append(ranked, RankedDoc{
 			ID:         e.doc.ID,
 			Content:    e.doc.Content,

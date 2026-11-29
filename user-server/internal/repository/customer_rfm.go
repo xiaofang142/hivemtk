@@ -127,6 +127,11 @@ type RecoveryQueueRepository interface {
 	ListByStage(ctx context.Context, stage string, page, pageSize int) ([]*model.RecoveryQueue, int64, error)
 	ListReadyForAttempt(ctx context.Context, now time.Time, limit int) ([]*model.RecoveryQueue, error)
 	MarkAttempt(ctx context.Context, id uint64, channel, result string, nextAt *time.Time) error
+	// MarkAttemptAndStage 一次 UPDATE 同时写尝试台账与阶段。
+	// 拆成 MarkAttempt + MarkStage 两条语句时，中间失败会留下「attempts 已 +1、
+	// stage 未推进」的半截状态（退订客户消耗一次重试却仍留在 queued）。单条
+	// UPDATE 同时满足原子性与幂等（命中 0 行 no-op，与上一条同口径）。
+	MarkAttemptAndStage(ctx context.Context, id uint64, channel, result string, nextAt *time.Time, stage string) error
 	MarkStage(ctx context.Context, id uint64, stage string) error
 	CountByStage(ctx context.Context) (map[string]int64, error)
 	Delete(ctx context.Context, id uint64) error
@@ -253,6 +258,21 @@ func (r *recoveryQueueRepo) MarkAttempt(ctx context.Context, id uint64, channel,
 		"last_attempt_at": time.Now(),
 		"last_channel":    channel,
 		"last_result":     result,
+	}
+	if nextAt != nil {
+		updates["next_attempt_at"] = *nextAt
+	}
+	return r.db.WithContext(ctx).Model(&model.RecoveryQueue{}).Where("id = ?", id).Updates(updates).Error
+}
+
+// MarkAttemptAndStage 单条 UPDATE 写尝试台账 + 阶段（S098 F-S098-05）。
+func (r *recoveryQueueRepo) MarkAttemptAndStage(ctx context.Context, id uint64, channel, result string, nextAt *time.Time, stage string) error {
+	updates := map[string]any{
+		"attempts":        gorm.Expr("attempts + 1"),
+		"last_attempt_at": time.Now(),
+		"last_channel":    channel,
+		"last_result":     result,
+		"stage":           stage,
 	}
 	if nextAt != nil {
 		updates["next_attempt_at"] = *nextAt

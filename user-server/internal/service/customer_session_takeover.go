@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/websocket"
 )
 
@@ -86,13 +87,14 @@ func (s *CustomerSessionService) TakeoverByAgent(ctx context.Context, req *Takeo
 		return nil
 	}
 
-	if session.AgentID > 0 {
-		utils.WarnErrKV("sessions.takeover.decrementOldAgentSessions", s.agentRepo.DecrementActiveSessions(ctx, session.AgentID), "session_id", session.SessionID, "old_agent_id", strconv.FormatUint(uint64(session.AgentID), 10))
-	}
-	if err := s.sessionRepo.AssignAgent(ctx, req.SessionID, req.AgentID, agent.AgentName); err != nil {
+	// F-S082-18：改派+两侧计数在同一事务内完成；原实现先扣旧坐席，
+	// AssignAgent 失败时不回滚，旧坐席 active_sessions 永久少计。
+	if _, err := s.agentRepo.AssignSessionTx(ctx, req.SessionID, req.AgentID, agent.AgentName); err != nil {
+		if errors.Is(err, repository.ErrAgentSessionCapacity) {
+			return errors.New("坐席会话已满")
+		}
 		return err
 	}
-	utils.WarnErrKV("sessions.takeover.incrementActiveSessions", s.agentRepo.IncrementActiveSessions(ctx, req.AgentID), "session_id", strconv.FormatUint(uint64(req.SessionID), 10), "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
 
 	updated, err := s.sessionRepo.GetByID(ctx, req.SessionID)
 	if err != nil {

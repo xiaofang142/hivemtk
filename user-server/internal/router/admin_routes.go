@@ -80,7 +80,11 @@ func setupPublicRoutes(public *gin.RouterGroup, liveCodeController *controller.L
 		cardsvc.NewXianyuCardStatsService(db),
 		cardsvc.NewTikTokCardService(),
 	)
-	public.GET("/s/:code", middleware.PublicCodeTenant(db, "short_links", "short_code"), redirectCtrl.RedirectShortLink)
+	shortLinkTenant := middleware.PublicCodeTenant(db, "short_links", "short_code")
+	public.GET("/s/:code", shortLinkTenant, redirectCtrl.RedirectShortLink)
+	// 受密码保护的短链由服务端密码页以同路径 POST 提交密码：密码走表单体，
+	// 不进 URL/access log/Referer；GET 无密码时只回密码页，绝不跳转。
+	public.POST("/s/:code", shortLinkTenant, redirectCtrl.RedirectShortLink)
 	public.GET("/l/:code", middleware.PublicCodeTenant(db, "live_codes", "short_link"), liveCodeController.RedirectLiveCode)
 
 	public.GET("/livecode/:id", middleware.PublicStringIDTenant(db, "live_codes"), liveCodeController.RenderLiveCodePage)

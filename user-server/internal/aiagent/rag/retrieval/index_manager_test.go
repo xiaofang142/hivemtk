@@ -42,11 +42,11 @@ func TestInMemoryIndexManager_BuildIndex(t *testing.T) {
 			errorMsg:    "kbID cannot be empty",
 		},
 		{
-			name:        "empty_chunks",
+			// F-S072-02：空切片 = 清空该库索引（删除最后一篇文档必须能走通），不再报错。
+			name:        "empty_chunks_clears_index",
 			kbID:        "test_kb",
 			chunks:      []Chunk{},
-			expectError: true,
-			errorMsg:    "chunks cannot be empty",
+			expectError: false,
 		},
 		{
 			name:        "invalid_embedding_dimension",

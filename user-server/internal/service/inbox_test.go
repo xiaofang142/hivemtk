@@ -19,11 +19,22 @@ func setupInboxTestDB(t *testing.T) *gorm.DB {
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.InboxAssignment{},
+		&model.SystemUser{},
 	)
 }
 
 func newInboxService(t *testing.T) (*InboxService, *gorm.DB) {
 	db := setupInboxTestDB(t)
+	// 分配归一（2026-11-29）会把 to_user_id 解析为真实在职用户名；测试夹具
+	// 必须提供对应 system_users，否则合法分配会被 ErrInboxInvalidAssignTo 拒绝。
+	for _, name := range []string{"staff-1", "staff-2", "staff-3", "staff-A", "staff-B", "s0", "s1", "s2", "s3", "s4", "s5"} {
+		if err := db.Create(&model.SystemUser{
+			TenantID: 1, Username: name, Password: "test-pass", Role: "staff",
+			Status: 1, Enabled: true, DataScope: "self",
+		}).Error; err != nil {
+			t.Fatalf("seed inbox staff %s: %v", name, err)
+		}
+	}
 	return NewInboxService(), db
 }
 
@@ -1873,5 +1884,81 @@ func TestGetMessagesByConversation_MergesAISessionMessages(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("AI 回复未合并进收件箱线程: %+v", list)
+	}
+}
+
+// TestGetMessagesByConversation_DedupesAIEchoAfterAck 回归：AI 回复同时落 message_hub
+// 与 session_messages；message_hub 的 sent_at 在出站 ACK 时会被改写成「送达时间」，
+// 若去重只比 sent_at，ACK 晚于 AI 落库时同一句会在收件箱线程里出现两遍。
+// 去重窗口必须用不可变的 created_at（或两者取近），不能用会被 ACK 覆盖的 sent_at。
+func TestGetMessagesByConversation_DedupesAIEchoAfterAck(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t,
+		&model.MessageHub{}, &model.InboxConversation{}, &model.InboxAssignment{}, &model.SessionMessage{})
+	now := time.Now()
+	ctx := context.Background()
+
+	inbound := mkMsg("echo-after-ack-in")
+	inbound.ID = 1
+	inbound.Platform = "tiktok"
+	inbound.AccountID = "1"
+	inbound.SenderID = "customer-echo-ack"
+	inbound.SenderName = "Echo Customer"
+	inbound.ConversationID = "conv-echo-ack"
+	inbound.Content = "用户咨询"
+	inbound.SentAt = now
+	inbound.CreatedAt = now
+	if err := db.Create(inbound).Error; err != nil {
+		t.Fatalf("写客户消息失败: %v", err)
+	}
+	svc := NewInboxService()
+	if err := svc.UpsertFromMessage(ctx, inbound); err != nil {
+		t.Fatalf("upsert 会话失败: %v", err)
+	}
+	conv, err := svc.GetByID(ctx, 1)
+	if err != nil || conv == nil {
+		t.Fatalf("读会话失败: conv=%+v err=%v", conv, err)
+	}
+
+	outbound := mkMsg("echo-after-ack-out")
+	outbound.ID = 2
+	outbound.Platform = "tiktok"
+	outbound.AccountID = "1"
+	outbound.SenderID = "1"
+	outbound.ReceiverID = inbound.SenderID
+	outbound.Direction = "outbound"
+	outbound.Status = "delivered"
+	outbound.IsAIReply = true
+	outbound.Content = "AI 回复"
+	outbound.ConversationID = inbound.ConversationID
+	outbound.CreatedAt = now.Add(time.Second)
+	// 模拟出站 ACK 后 sent_at 被改写为两分钟后的送达时间。
+	outbound.SentAt = now.Add(2 * time.Minute)
+	if err := db.Create(outbound).Error; err != nil {
+		t.Fatalf("写 hub AI 回复失败: %v", err)
+	}
+
+	aiSessionID := fmt.Sprintf("sess_%s_%s_%s", inbound.Platform, inbound.AccountID, inbound.SenderID)
+	if err := db.Create(&model.SessionMessage{
+		SessionID: aiSessionID, SenderType: "ai", SenderID: "1",
+		Content: outbound.Content, CreatedAt: now.Add(1020 * time.Millisecond),
+	}).Error; err != nil {
+		t.Fatalf("写 session AI 回复失败: %v", err)
+	}
+
+	list, total, err := svc.GetMessagesByConversation(ctx, conv.ID, 1, 20)
+	if err != nil {
+		t.Fatalf("读会话消息失败: %v", err)
+	}
+	if total != 2 || len(list) != 2 {
+		t.Fatalf("AI 回复 ACK 后应仍只出现一次，实际 total=%d len=%d: %+v", total, len(list), list)
+	}
+	count := 0
+	for _, m := range list {
+		if strings.TrimSpace(fmt.Sprint(m["content"])) == outbound.Content {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("AI 回复应恰好出现 1 次，实际 %d 次: %+v", count, list)
 	}
 }

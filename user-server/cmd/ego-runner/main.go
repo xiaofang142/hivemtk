@@ -215,6 +215,43 @@ func (r *runner) send(ev eventLine) {
 	_ = r.conn.WriteJSON(ev)
 }
 
+// adoptConn 在 writeMu 下切换到新连接并写出 register 帧（F-S113-03）。
+//
+// 此前 connect 直接 `r.conn = conn`，而 send/flushPending 在 writeMu 下读它：
+// 重连时在途任务仍在发事件，写与读构成数据竞争（-race 可复现）。把「替换连接 +
+// 首帧 register」收进同一把锁，还顺带保证重连时 register 不会与在途 send 的帧
+// 交错写同一条连接（gorilla/websocket 只允许一个并发写者）。
+func (r *runner) adoptConn(conn *websocket.Conn, register map[string]any) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	r.conn = conn
+	if err := conn.WriteJSON(register); err != nil {
+		_ = conn.Close()
+		r.conn = nil
+		return err
+	}
+	return nil
+}
+
+// currentConn 在 writeMu 下取当前连接（读循环用；nil 表示尚未连接/已断开）。
+func (r *runner) currentConn() *websocket.Conn {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	return r.conn
+}
+
+// releaseConn 关闭并清空读循环持有的连接。只有 r.conn 仍是这一条时才清，
+// 避免未来出现并发重连时误关新连接。
+func (r *runner) releaseConn(conn *websocket.Conn) {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	if r.conn != conn {
+		return
+	}
+	_ = conn.Close()
+	r.conn = nil
+}
+
 // egoPendingCap 缓冲上限（条）。超限丢最老——长时间断线不该拖垮 runner 内存；
 // 丢过的条数在补传时以 runner 说明帧如实上报（审计诚实：不能装作没丢过）。
 const egoPendingCap = 5000
@@ -712,19 +749,21 @@ func (r *runner) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.conn = conn
 	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
 
-	// register 帧（调研 §6.5：device_id + hostname + 版本）
+	// register 帧（调研 §6.5：device_id + hostname + 版本）。连接切换与首帧写入
+	// 在 adoptConn 内同一把 writeMu 下完成，与在途 send 互斥（F-S113-03）。
 	egoVer := probeEgoVersion(r.conf.EgoBin)
-	_ = conn.WriteJSON(map[string]any{
+	if err := r.adoptConn(conn, map[string]any{
 		"type":        "register",
 		"version":     "0.1.0",
 		"device_id":   r.conf.DeviceID,
 		"hostname":    mustHostname(),
 		"ego_version": egoVer,
 		"workspace":   r.conf.WorkspaceDir,
-	})
+	}); err != nil {
+		return fmt.Errorf("发送 register 帧失败: %w", err)
+	}
 	return nil
 }
 
@@ -897,27 +936,28 @@ func main() {
 }
 
 // readLoop 读服务端下发帧；骨架版只认 task spec 与 ping。
+//
+// 连接句柄在入口处一次性取出：读循环期间只有 connect（下一轮重连）会换 conn，
+// 而那一轮一定发生在本函数返回之后；局部变量让 SetReadDeadline/ReadJSON 不再
+// 与重连的写入竞争（F-S113-03）。
 func readLoop(r *runner, ctx context.Context, once bool) {
-	defer func() {
-		r.writeMu.Lock()
-		if r.conn != nil {
-			_ = r.conn.Close()
-			r.conn = nil
-		}
-		r.writeMu.Unlock()
-	}()
+	conn := r.currentConn()
+	if conn == nil {
+		return
+	}
+	defer r.releaseConn(conn)
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		_ = r.conn.SetReadDeadline(time.Now().Add(pongWait))
+		_ = conn.SetReadDeadline(time.Now().Add(pongWait))
 		// 分型解帧（specs/014 D5）：此前把 spec 直接解成 taskSpec，confirm 帧的
 		// decision 字段不是 taskSpec 成员，解帧即丢——allow/deny 永远到不了裁决文件。
 		var frame struct {
 			Type string          `json:"type"`
 			Spec json.RawMessage `json:"spec"`
 		}
-		if err := r.conn.ReadJSON(&frame); err != nil {
+		if err := conn.ReadJSON(&frame); err != nil {
 			return
 		}
 		switch frame.Type {

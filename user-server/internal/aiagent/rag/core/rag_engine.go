@@ -51,6 +51,21 @@ type RAGEngineInterface interface {
 	GetConfig() *RAGConfig
 }
 
+// MaxTopK 单次检索允许返回的最大分片数。
+// 防止调用方传入超大 top_k 把整库内容塞进提示词（内存/费用放大，S073 P2）。
+const MaxTopK = 50
+
+// clampTopK 把 topK 限制到 [1, MaxTopK]；topK<=0 返回 0，表示「使用配置默认值」。
+func clampTopK(topK int) int {
+	if topK <= 0 {
+		return 0
+	}
+	if topK > MaxTopK {
+		return MaxTopK
+	}
+	return topK
+}
+
 // RAGEngine RAG引擎实现
 type RAGEngine struct {
 	config    *RAGConfig
@@ -59,6 +74,25 @@ type RAGEngine struct {
 	embedder  EmbedderInterface
 
 	mu sync.RWMutex
+}
+
+// snapshotConfig 返回当前配置的副本。
+//
+// 所有对 r.config 的读取都必须经由此方法：UpdateConfig 会替换指针，直接读字段
+// 与替换并发就是 data race（S073-02）。持读锁复制的成本可忽略。
+func (r *RAGEngine) snapshotConfig() RAGConfig {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.config == nil {
+		return RAGConfig{
+			ChunkSize:           512,
+			ChunkOverlap:        50,
+			MaxChunksToRetrieve: 5,
+			SimilarityThreshold: 0.5,
+			VectorDimension:     1024,
+		}
+	}
+	return *r.config
 }
 
 // EmbedderInterface 嵌入器接口
@@ -239,6 +273,7 @@ func (r *RAGEngine) AddDocuments(ctx context.Context, docs []Document) error {
 }
 
 func (r *RAGEngine) splitDocument(doc Document) []*Chunk {
+	cfg := r.snapshotConfig()
 	content := doc.Content
 
 	var chunks []*Chunk
@@ -246,7 +281,7 @@ func (r *RAGEngine) splitDocument(doc Document) []*Chunk {
 	prevStart := -1
 
 	for start < len(content) {
-		end := start + r.config.ChunkSize
+		end := start + cfg.ChunkSize
 
 		if end > len(content) {
 			end = len(content)
@@ -265,7 +300,7 @@ func (r *RAGEngine) splitDocument(doc Document) []*Chunk {
 
 		chunks = append(chunks, chunk)
 
-		newStart := actualEnd - r.config.ChunkOverlap
+		newStart := actualEnd - cfg.ChunkOverlap
 		if newStart < 0 {
 			newStart = 0
 		}
@@ -312,11 +347,34 @@ func (r *RAGEngine) DeleteDocument(ctx context.Context, docID string) error {
 	return nil
 }
 
-// Search 搜索相关分片
+// Search 搜索相关分片（使用引擎当前配置的快照，不会修改配置）
 func (r *RAGEngine) Search(ctx context.Context, query string, topK int) ([]Chunk, error) {
-	if topK <= 0 {
-		topK = r.config.MaxChunksToRetrieve
+	return r.SearchWithConfig(ctx, query, topK, nil)
+}
+
+// SearchWithConfig 使用调用方提供的检索配置执行搜索；cfg 为 nil 时取引擎当前配置快照。
+//
+// 检索参数按调用传递、不写入共享的 r.config —— 多请求并发使用不同 topK/threshold
+// 时不会互相污染（修复 F-S073-02 的跨请求串扰），也不会与 UpdateConfig 竞争。
+func (r *RAGEngine) SearchWithConfig(ctx context.Context, query string, topK int, cfg *RAGConfig) ([]Chunk, error) {
+	effective := r.snapshotConfig()
+	if cfg != nil {
+		effective = *cfg
 	}
+	if effective.SimilarityThreshold < 0 {
+		effective.SimilarityThreshold = 0
+	}
+	if effective.SimilarityThreshold > 1 {
+		effective.SimilarityThreshold = 1
+	}
+
+	if topK <= 0 {
+		topK = effective.MaxChunksToRetrieve
+	}
+	if topK <= 0 {
+		topK = 5
+	}
+	topK = clampTopK(topK)
 
 	queryEmbedding, err := r.embedder.EmbedQuery(query)
 	if err != nil {
@@ -342,7 +400,7 @@ func (r *RAGEngine) Search(ctx context.Context, query string, topK int) ([]Chunk
 		if len(results) >= topK {
 			break
 		}
-		if sc.score < r.config.SimilarityThreshold {
+		if sc.score < effective.SimilarityThreshold {
 			continue
 		}
 		copyChunk := *sc.chunk
@@ -372,8 +430,11 @@ func cosineSimilarity(a, b []float32) float64 {
 	return dotProduct / (math.Sqrt(normA) * math.Sqrt(normB))
 }
 
-// GetDocument 获取文档
+// GetDocument 获取文档（读锁保护；与 AddDocuments/DeleteDocument 并发时
+// 不再触发 Go 运行时的 concurrent map read/write）
 func (r *RAGEngine) GetDocument(ctx context.Context, docID string) (*Document, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	doc, exists := r.documents[docID]
 	if !exists {
 		return nil, errors.New("document not found")
@@ -381,8 +442,11 @@ func (r *RAGEngine) GetDocument(ctx context.Context, docID string) (*Document, e
 	return doc, nil
 }
 
-// UpdateConfig 更新配置
+// UpdateConfig 更新配置（写锁保护，并保存副本避免调用方后续改动影响引擎）
 func (r *RAGEngine) UpdateConfig(config *RAGConfig) error {
+	if config == nil {
+		return errors.New("config is required")
+	}
 	if config.ChunkSize <= 0 {
 		return errors.New("chunk size must be positive")
 	}
@@ -396,13 +460,17 @@ func (r *RAGEngine) UpdateConfig(config *RAGConfig) error {
 		return errors.New("similarity threshold must be between 0 and 1")
 	}
 
-	r.config = config
+	snapshot := *config
+	r.mu.Lock()
+	r.config = &snapshot
+	r.mu.Unlock()
 	return nil
 }
 
-// GetConfig 获取当前配置
+// GetConfig 获取当前配置的副本（读锁保护；调用方修改返回值不会影响引擎）
 func (r *RAGEngine) GetConfig() *RAGConfig {
-	return r.config
+	cfg := r.snapshotConfig()
+	return &cfg
 }
 
 // GetAllChunksForTest 仅供测试使用：返回当前所有 chunks 的副本

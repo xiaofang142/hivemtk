@@ -27,14 +27,17 @@ func NewLeadMiningController() *LeadMiningController {
 // 解析失败时返回错误由调用方拒绝请求（fail closed）。以前这里把 error 丢掉再
 // 继续查询——一旦某条路径把 nil 当成"全量"，一次 DB 抖动就变成全租户数据泄露。
 func leadMiningAccountScope(ctx *gin.Context) (accounts []string, all bool, err error) {
-	scope, err := service.NewBusinessScopeService().Resolve(ctx.Request.Context(), getUserIDFromContext(ctx))
+	// 与 /api/manage/leads、CRM、客户 360 共用 CustomerPermissionService：
+	// 业务账号授权 + Phase2 channel_account_authorizations 同时生效。
+	// 此前只读 BusinessScopeService，Phase2 授权对线索挖掘不可见，形成两套权限源。
+	scope, err := service.NewLeadScopedListService().ResolveScope(ctx.Request.Context(), getUserIDFromContext(ctx))
 	if err != nil {
 		return nil, false, err
 	}
 	if scope.AllAccounts {
 		return nil, true, nil
 	}
-	ids, _ := scope.AllowedSourceAccountIDs()
+	ids := append([]string(nil), scope.AccountIDs...)
 	if ids == nil {
 		ids = []string{}
 	}

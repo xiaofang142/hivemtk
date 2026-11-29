@@ -1151,6 +1151,56 @@ func (s *Customer360Service) GetCustomerList(ctx context.Context, page, pageSize
 	return result, total, nil
 }
 
+// GetCustomerListScoped 与 /api/customer/360/:id 使用同一套 CRM 账号授权：
+// 管理员/全量 → 全量；受限员工 → 仅授权账号的会话；零授权返回空。
+// 不再沿用“处理人 + 未分配池”的会话工作台口径，避免列表能看到、详情 404。
+func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pageSize int, filters map[string]string, userID uint) (map[string]*Customer360DTO, int64, error) {
+	scope, err := NewCustomerPermissionService().Resolve(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if scope.AllAccounts {
+		return s.GetCustomerList(ctx, page, pageSize, filters, SessionScope{Role: "admin"})
+	}
+	if len(scope.AccountIDs) == 0 {
+		return map[string]*Customer360DTO{}, 0, nil
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	} else if pageSize > 100 {
+		pageSize = 100
+	}
+	keyword := strings.TrimSpace(filters["keyword"])
+	if !customerFiltersNeedPostFilter(filters) {
+		sessions, total, err := s.sessionRepo.ListCustomerPageByAccounts(ctx, page, pageSize, keyword, scope.AccountIDs)
+		if err != nil {
+			return nil, 0, err
+		}
+		return s.assembleCustomerList(ctx, sessions), total, nil
+	}
+	matched := make(map[string]*Customer360DTO)
+	const batchSize = 100
+	for candidatePage := 1; ; candidatePage++ {
+		sessions, total, err := s.sessionRepo.ListCustomerPageByAccounts(ctx, candidatePage, batchSize, keyword, scope.AccountIDs)
+		if err != nil {
+			return nil, 0, err
+		}
+		for userID, dto := range s.assembleCustomerList(ctx, sessions) {
+			if matchesCustomerFilters(dto, filters) {
+				matched[userID] = dto
+			}
+		}
+		if int64(candidatePage)*batchSize >= total || len(sessions) == 0 {
+			break
+		}
+	}
+	result, total := paginateCustomerResults(matched, page, pageSize)
+	return result, total, nil
+}
+
 // paginateCustomerResults 与仓储一致按 user_id 排序，total 始终是匹配客户总数。
 func paginateCustomerResults(customers map[string]*Customer360DTO, page, pageSize int) (map[string]*Customer360DTO, int64) {
 	ids := make([]string, 0, len(customers))

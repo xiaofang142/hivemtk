@@ -42,6 +42,13 @@ type draftStore interface {
 	// 调用方需自行区分两者（错误消息口径不同）。
 	mutateIfPending(ctx context.Context, id string, fn func(*OrderDraft)) (*OrderDraft, bool, error)
 
+	// listByStatus 列出某状态的草稿（order_failed 的运维读口，见 ListPending 的说明）。
+	listByStatus(ctx context.Context, status DraftStatus, limit int) ([]*OrderDraft, error)
+
+	// reconcileOrderFailed 以"仍处于 order_failed"为条件把草稿收口成 confirmed，
+	// 返回是否由本次调用完成（false = 并发对账已先行，调用方须回读）。
+	reconcileOrderFailed(ctx context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error)
+
 	// expireOverdue 把所有"已到期且仍 pending"的草稿翻成 expired，对每一条被翻转的
 	// 草稿回调 ev（供上层记统计事件），返回翻转条数。
 	expireOverdue(ctx context.Context, now time.Time, ev func(*OrderDraft)) (int, error)
@@ -246,6 +253,50 @@ func (m *memoryDraftStore) mutateIfPending(_ context.Context, id string, fn func
 	return d, true, nil
 }
 
+func (m *memoryDraftStore) listByStatus(_ context.Context, status DraftStatus, limit int) ([]*OrderDraft, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*OrderDraft, 0)
+	for _, d := range m.byID {
+		if d.Status != status {
+			continue
+		}
+		out = append(out, d)
+	}
+	// 排序与 DB 侧 ORDER BY updated_at ASC, id ASC 逐字同构：换底座不改行为。
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].UpdatedAt.Before(out[j].UpdatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *memoryDraftStore) reconcileOrderFailed(_ context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.byID[id]
+	if !ok || d == nil || d.Status != DraftStatusOrderFailed {
+		return false, nil
+	}
+	if onlyIfNoOrderID {
+		if d.OrderID != "" {
+			return false, nil
+		}
+	} else if d.OrderID != orderID {
+		return false, nil
+	}
+	d.Status = DraftStatusConfirmed
+	d.OrderID = orderID
+	d.OrderFailedReason = ""
+	d.UpdatedAt = time.Now()
+	return true, nil
+}
+
 func (m *memoryDraftStore) expireOverdue(_ context.Context, now time.Time, ev func(*OrderDraft)) (int, error) {
 	m.mu.Lock()
 	victims := make([]*OrderDraft, 0)
@@ -370,6 +421,18 @@ func (s *dbDraftStore) listByOwner(ctx context.Context, ownerID string) ([]*Orde
 		return nil, err
 	}
 	return draftsFromModels(rows), nil
+}
+
+func (s *dbDraftStore) listByStatus(ctx context.Context, status DraftStatus, limit int) ([]*OrderDraft, error) {
+	rows, err := s.repo.ListByStatus(ctx, string(status), limit)
+	if err != nil {
+		return nil, err
+	}
+	return draftsFromModels(rows), nil
+}
+
+func (s *dbDraftStore) reconcileOrderFailed(ctx context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error) {
+	return s.repo.ReconcileOrderFailed(ctx, id, orderID, onlyIfNoOrderID)
 }
 
 func (s *dbDraftStore) mutateIfPending(ctx context.Context, id string, fn func(*OrderDraft)) (*OrderDraft, bool, error) {
@@ -521,6 +584,21 @@ func (s *shadowDraftStore) listByOwner(ctx context.Context, ownerID string) ([]*
 	return s.primary.listByOwner(ctx, ownerID)
 }
 
+func (s *shadowDraftStore) listByStatus(ctx context.Context, status DraftStatus, limit int) ([]*OrderDraft, error) {
+	return s.primary.listByStatus(ctx, status, limit)
+}
+
+func (s *shadowDraftStore) reconcileOrderFailed(ctx context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error) {
+	applied, err := s.primary.reconcileOrderFailed(ctx, id, orderID, onlyIfNoOrderID)
+	if err != nil || !applied {
+		return applied, err
+	}
+	if _, err := s.mirror.ReconcileOrderFailed(ctx, id, orderID, onlyIfNoOrderID); err != nil {
+		s.recordMirrorFailure(err)
+	}
+	return true, nil
+}
+
 func (s *shadowDraftStore) mutateIfPending(ctx context.Context, id string, fn func(*OrderDraft)) (*OrderDraft, bool, error) {
 	d, applied, err := s.primary.mutateIfPending(ctx, id, fn)
 	if err != nil || !applied {
@@ -618,7 +696,11 @@ func draftToModel(d *OrderDraft) *model.OrderDraft {
 		OrderID:      d.OrderID,
 		Note:         d.Note,
 		CancelReason: d.CancelReason,
-		Metadata:     meta,
+		// FA-ORDER-01 的两个字段必须双向映射：漏映射时 DB 底座读回恒为空，
+		// 对账入口拿不到当初固化的幂等键与失败原因（F-S094-09）。
+		IdempotencyKey:    d.IdempotencyKey,
+		OrderFailedReason: d.OrderFailedReason,
+		Metadata:          meta,
 		CreatedAt:    d.CreatedAt,
 		UpdatedAt:    d.UpdatedAt,
 		ExpiresAt:    d.ExpiresAt,
@@ -656,7 +738,10 @@ func draftFromModel(m *model.OrderDraft) *OrderDraft {
 		OrderID:      m.OrderID,
 		Note:         m.Note,
 		CancelReason: m.CancelReason,
-		Metadata:     meta,
+		// 读回 FA-ORDER-01 字段（写方向见 draftToModel）。
+		IdempotencyKey:    m.IdempotencyKey,
+		OrderFailedReason: m.OrderFailedReason,
+		Metadata:          meta,
 		CreatedAt:    m.CreatedAt,
 		UpdatedAt:    m.UpdatedAt,
 		ExpiresAt:    m.ExpiresAt,

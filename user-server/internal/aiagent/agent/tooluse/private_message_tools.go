@@ -138,7 +138,7 @@ func (t *readPrivateSessionTool) Execute(ctx context.Context, args map[string]an
 	if t.sessionPort == nil {
 		return ErrorResult(t.Name(), errStr("SessionPort not injected")), nil
 	}
-	messages, total, err := t.sessionPort.GetMessages(sessionID, page, pageSize)
+	messages, total, err := t.sessionPort.GetMessages(ctx, sessionID, page, pageSize)
 	if err != nil {
 		return ErrorResult(t.Name(), err), nil
 	}

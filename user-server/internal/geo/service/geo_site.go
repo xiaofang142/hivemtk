@@ -235,6 +235,11 @@ type SiteConfigInput struct {
 	GitRepo   *string
 	DeployCmd *string
 	Active    *bool
+
+	// ActorIsAdmin 由控制器按 JWT 角色注入。git_repo 决定服务器 git push 的
+	// 出站目的地，属于「服务器基础设施配置」，只有管理员可以设置或改变；
+	// 零值 false 表示非管理员（fail closed）。
+	ActorIsAdmin bool
 }
 
 // SiteConfigService 站点部署配置读写编排（配置 CRUD；导出/部署见 SiteDeployService）
@@ -289,6 +294,9 @@ func (s *SiteConfigService) Create(ctx context.Context, in SiteConfigInput) (*mo
 		if err != nil {
 			return nil, err
 		}
+		if repo != "" && !in.ActorIsAdmin {
+			return nil, fmt.Errorf("%w: 推送目标决定服务器出站流量，仅管理员可设置", ErrSiteGitRepoForbidden)
+		}
 		site.GitRepo = repo
 	}
 	if in.DeployCmd != nil {
@@ -337,6 +345,11 @@ func (s *SiteConfigService) Update(ctx context.Context, id string, in SiteConfig
 		repo, err := validateGitRepoURL(*in.GitRepo)
 		if err != nil {
 			return nil, err
+		}
+		// 前端编辑其它字段时会把当前 git_repo 原样带回；只有真正改动出站
+		// 目的地才要求管理员，避免非管理员改域名被误伤。
+		if repo != site.GitRepo && !in.ActorIsAdmin {
+			return nil, fmt.Errorf("%w: 推送目标决定服务器出站流量，仅管理员可修改", ErrSiteGitRepoForbidden)
 		}
 		site.GitRepo = repo
 	}

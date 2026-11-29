@@ -3,6 +3,7 @@ package rag_service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,9 +11,18 @@ import (
 	rag_core "hivemtk-user/internal/aiagent/rag/core"
 )
 
+// llmRunner 是 RAGService 依赖的 LLM 能力子集；*llm.LLMService 实现。
+// 抽成接口后单测可注入 stub 捕获真正发送给模型的提示词（S073-01 回归）。
+type llmRunner interface {
+	Generate(ctx context.Context, config *llm.LLMConfig, prompt string) (string, error)
+	GenerateStructured(ctx context.Context, config *llm.LLMConfig, prompt string, responseSchema any) (any, error)
+	ValidateConfig(config *llm.LLMConfig) error
+	GetDefaultConfig() *llm.LLMConfig
+}
+
 // RAGService RAG服务
 type RAGService struct {
-	llmService *llm.LLMService
+	llmService llmRunner
 	ragEngine  *rag_core.RAGEngine
 
 	threeTier ThreeTierSearcher
@@ -63,13 +73,36 @@ func (r *RAGService) HasThreeTier() bool {
 }
 
 func (r *RAGService) retrieve(ctx context.Context, kbID, query string, topK int) ([]rag_core.Chunk, string, error) {
+	return r.retrieveWithConfig(ctx, kbID, query, topK, nil)
+}
+
+// retrieveWithConfig 按调用方提供的检索配置（可为 nil）执行检索。
+//
+// 三级检索失败时 **fail closed**：绝不回落到无 KB 作用域的全局引擎，
+// 否则一次 ACL 拒绝 / 索引故障就会变成跨知识库（跨租户）召回（F-S073-03）。
+func (r *RAGService) retrieveWithConfig(ctx context.Context, kbID, query string, topK int, cfg *rag_core.RAGConfig) ([]rag_core.Chunk, string, error) {
+	if topK > rag_core.MaxTopK {
+		topK = rag_core.MaxTopK
+	}
+	if topK < 0 {
+		topK = 0
+	}
+
 	if r.threeTier != nil && kbID != "" {
 		res, err := r.threeTier.Search(ctx, kbID, query, topK)
-		if err == nil {
-			return res.Chunks, res.Source, nil
+		if err != nil {
+			return nil, "", fmt.Errorf("three-tier retrieval for kb %q failed: %w", kbID, err)
 		}
+		if res == nil {
+			return nil, "", fmt.Errorf("three-tier retrieval for kb %q returned no result", kbID)
+		}
+		return res.Chunks, res.Source, nil
 	}
-	chunks, err := r.ragEngine.Search(ctx, query, topK)
+
+	if r.ragEngine == nil {
+		return nil, "", errors.New("rag engine is not configured")
+	}
+	chunks, err := r.ragEngine.SearchWithConfig(ctx, query, topK, cfg)
 	if err != nil {
 		return nil, "", err
 	}
@@ -97,13 +130,6 @@ type QueryResponse struct {
 func (r *RAGService) Query(ctx context.Context, req *QueryRequest) (*QueryResponse, error) {
 	startTime := time.Now()
 
-	if req.RAGConfig != nil {
-		err := r.ragEngine.UpdateConfig(req.RAGConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to update RAG config: %w", err)
-		}
-	}
-
 	llmConfig := req.LLMConfig
 	if llmConfig == nil {
 		llmConfig = r.llmService.GetDefaultConfig()
@@ -114,11 +140,9 @@ func (r *RAGService) Query(ctx context.Context, req *QueryRequest) (*QueryRespon
 		return nil, fmt.Errorf("invalid LLM config: %w", err)
 	}
 
-	topK := req.TopK
-	if topK <= 0 {
-		topK = 0
-	}
-	chunks, source, err := r.retrieve(ctx, req.KBID, req.Query, topK)
+	// RAGConfig 只作为本次调用的检索参数传入，不再写入共享引擎：
+	// 否则并发请求会互相改写 topK/threshold，并与引擎读写竞争（F-S073-02）。
+	chunks, source, err := r.retrieveWithConfig(ctx, req.KBID, req.Query, req.TopK, req.RAGConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search documents: %w", err)
 	}
@@ -150,6 +174,53 @@ func (r *RAGService) Query(ctx context.Context, req *QueryRequest) (*QueryRespon
 	}
 
 	return response, nil
+}
+
+// QueryWithChunks 使用调用方已召回的 chunks 生成答案，不再访问内部 RAGEngine。
+//
+// 用于 live 端点（/rag-config/query、/rag-config/process-message）：召回来自 pgvector，
+// 答案必须基于同一份 references 生成。此前这些端点经 Query 走装配时为空的内存引擎，
+// 提示词里只有「未找到相关文档。」，模型只能凭参数化知识作答，造成假 grounding（F-S073-01）。
+//
+// chunks 为空时直接返回错误（fail closed），不允许在无召回的情况下生成「有依据」的答案。
+func (r *RAGService) QueryWithChunks(ctx context.Context, query string, chunks []rag_core.Chunk, llmConfig *llm.LLMConfig, contextData map[string]any) (*QueryResponse, error) {
+	startTime := time.Now()
+
+	if len(chunks) == 0 {
+		return nil, errors.New("no retrieved chunks: refusing to generate an ungrounded answer")
+	}
+
+	if llmConfig == nil {
+		llmConfig = r.llmService.GetDefaultConfig()
+	}
+	// 复制一份再校验：ValidateConfig 会原地归一化字段，不应污染调用方持有的
+	// 产品配置（同一 *llm.LLMConfig 可能在多个请求间复用）。
+	cfg := *llmConfig
+	if err := r.llmService.ValidateConfig(&cfg); err != nil {
+		return nil, fmt.Errorf("invalid LLM config: %w", err)
+	}
+
+	contextStr := buildContextString(chunks)
+	prompt := buildRAGPrompt(query, contextStr, contextData)
+
+	answer, err := r.llmService.Generate(ctx, &cfg, prompt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate answer: %w", err)
+	}
+
+	execTime := time.Since(startTime)
+	return &QueryResponse{
+		Answer:     answer,
+		References: chunks,
+		Metadata: map[string]any{
+			"query_time":       execTime.Seconds(),
+			"retrieved_chunks": len(chunks),
+			"llm_model":        cfg.Model,
+			"retrieval_source": "caller",
+			"retrieval_mode":   "provided_chunks",
+		},
+		ExecTime: execTime,
+	}, nil
 }
 
 func buildContextString(chunks []rag_core.Chunk) string {
@@ -201,13 +272,6 @@ func (r *RAGService) DeleteKnowledgeBaseDocument(ctx context.Context, docID stri
 func (r *RAGService) StructuredQuery(ctx context.Context, req *QueryRequest, responseSchema any) (any, error) {
 	startTime := time.Now()
 
-	if req.RAGConfig != nil {
-		err := r.ragEngine.UpdateConfig(req.RAGConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to update RAG config: %w", err)
-		}
-	}
-
 	llmConfig := req.LLMConfig
 	if llmConfig == nil {
 		llmConfig = r.llmService.GetDefaultConfig()
@@ -220,7 +284,7 @@ func (r *RAGService) StructuredQuery(ctx context.Context, req *QueryRequest, res
 		return nil, fmt.Errorf("invalid LLM config: %w", err)
 	}
 
-	chunks, source, err := r.retrieve(ctx, req.KBID, req.Query, req.TopK)
+	chunks, source, err := r.retrieveWithConfig(ctx, req.KBID, req.Query, req.TopK, req.RAGConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search documents: %w", err)
 	}

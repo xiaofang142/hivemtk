@@ -94,10 +94,12 @@ func (e *ActionNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecCont
 
 	sideEffectKey := WorkflowSideEffectKey(wctx, "action_"+actionType)
 	if HasWorkflowSideEffect(wctx, sideEffectKey) {
+		// FA-WF-07：幂等重入必须沿默认边前移。旧实现返回空 NextNodeID，
+		// 调度器把"已执行"当成执行完成——失败的后续节点永远等不到重试。
 		return &WorkflowNodeExecResult{
 			Status:      NodeStatusCompleted,
 			Output:      model.JSONMap{"_already_executed": true},
-			NextNodeID:  "",
+			NextNodeID:  defaultNextWorkflowNodeID(wctx),
 			SideEffects: []string{sideEffectKey},
 		}, nil
 	}
@@ -323,10 +325,13 @@ func (e *ConditionNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecC
 
 	sideEffectKey := WorkflowSideEffectKey(wctx, "condition")
 	if HasWorkflowSideEffect(wctx, sideEffectKey) {
+		// FA-WF-07：重入时沿上次落账的分支推进，不能一律走默认边——恢复若
+		// 回到条件节点，必须复现原判定，而不是把执行带去另一边。新断点协议
+		// 不再重入已完成节点，这里主要兜旧执行行的 last-node 断点语义。
 		return &WorkflowNodeExecResult{
 			Status:      NodeStatusCompleted,
 			Output:      model.JSONMap{"_already_executed": true},
-			NextNodeID:  "",
+			NextNodeID:  recordedConditionNextNode(wctx),
 			SideEffects: []string{sideEffectKey},
 		}, nil
 	}
@@ -378,6 +383,35 @@ func (e *ConditionNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecC
 		NextNodeID:  defaultNode.ID,
 		SideEffects: []string{sideEffectKey},
 	}, nil
+}
+
+// recordedConditionNextNode 条件节点重入时的推进目标：优先取上轮落账的分支
+// 标签（_condition_branch，dispatcher 合并节点输出时已写入执行上下文），其次
+// 默认边。空标签按默认边处理，与首次执行的兜底口径一致。
+func recordedConditionNextNode(wctx *WorkflowExecContext) string {
+	if wctx == nil {
+		return ""
+	}
+	data := wctx.Context
+	if data == nil && wctx.Execution != nil {
+		data = wctx.Execution.Context
+	}
+	branch := ""
+	if data != nil {
+		if v, ok := data["_condition_branch"].(string); ok {
+			branch = v
+		}
+	}
+	switch branch {
+	case "", "default":
+		return defaultNextWorkflowNodeID(wctx)
+	case "end":
+		return "_end_"
+	}
+	if n := NextWorkflowNode(wctx.Graph, wctx.NodeID, branch); n != nil {
+		return n.ID
+	}
+	return defaultNextWorkflowNodeID(wctx)
 }
 
 func evaluateCondition(ctxVal any, op string, target any) bool {
@@ -491,6 +525,7 @@ func (e *SubflowNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecCon
 				return &WorkflowNodeExecResult{
 					Status:      NodeStatusCompleted,
 					Output:      model.JSONMap{"_already_executed": true, "sub_workflow_id": subWorkflowID},
+					NextNodeID:  defaultNextWorkflowNodeID(wctx),
 					SideEffects: []string{sideEffectKey},
 				}, nil
 			}
@@ -499,6 +534,7 @@ func (e *SubflowNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecCon
 			return &WorkflowNodeExecResult{
 				Status:      NodeStatusCompleted,
 				Output:      model.JSONMap{"_already_executed": true, "sub_workflow_id": subWorkflowID},
+				NextNodeID:  defaultNextWorkflowNodeID(wctx),
 				SideEffects: []string{sideEffectKey},
 			}, nil
 		}
@@ -525,6 +561,7 @@ func (e *SubflowNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecCon
 		return &WorkflowNodeExecResult{
 			Status:      NodeStatusCompleted,
 			Output:      model.JSONMap{"sub_workflow_id": subWorkflowID, "execution_id": exec.ID, "status": exec.Status},
+			NextNodeID:  defaultNextWorkflowNodeID(wctx),
 			SideEffects: []string{sideEffectKey},
 		}, nil
 	}
@@ -532,6 +569,7 @@ func (e *SubflowNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExecCon
 	return &WorkflowNodeExecResult{
 		Status:      NodeStatusCompleted,
 		Output:      model.JSONMap{"sub_workflow_id": subWorkflowID, "_subflow_invoked": subWorkflowID, "_skipped_reason": "orchestrator not injected"},
+		NextNodeID:  defaultNextWorkflowNodeID(wctx),
 		SideEffects: []string{sideEffectKey},
 	}, nil
 }

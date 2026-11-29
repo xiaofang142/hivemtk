@@ -513,6 +513,25 @@ func isJevStale(decisionFP, freshFP string) bool {
 	return decisionFP != freshFP
 }
 
+// jevSnapshotFingerprint 用与 buildJevState **完全相同**的归一化计算快照指纹：
+// 去 @eN ref → 行内只留 role + name → 截断到 jevMaxTextRunes → 同一元素表。
+//
+// F-S060-15：指纹必须两侧同源。决策侧指纹是 buildJevState 对「已归一化文本」算的，
+// 而重拍侧此前直接拿原始快照（带 @eN、未截断、含空行）算——两个输入只有在
+// 「快照没有 ref 行、没有空行且 ≤6000 runes」时才可能相等，真实页面上永不相等。
+// 于是每次成功决策都会被立即判 stale 并回退 Brain：JEV 一步都执行不到，还多烧
+// 一次 LLM 调用 + 一次 snapshot，并把「页面变了」这个假事实写进审计帧。
+func jevSnapshotFingerprint(pageURL, snapshot string) string {
+	// history 不参与指纹（只有 RecentActions 用它），传 nil 与决策侧等价。
+	return buildJevState(pageURL, "", snapshot, nil).Fingerprint
+}
+
+// isJevSnapshotStale 执行前新鲜度判定的唯一入口：决策指纹 vs 重拍快照。
+// 归一化必须走 jevSnapshotFingerprint，不得把原始快照直接送进 fingerprintState。
+func isJevSnapshotStale(decisionFP, pageURL, snapshot string) bool {
+	return isJevStale(decisionFP, jevSnapshotFingerprint(pageURL, snapshot))
+}
+
 // planRound Brain 轮的规划入口：JEV 优先、Brain 回退。
 //
 //   - JEV 未启用/未配置 → 原 GeneratePlanReflect 调用（逐字保留），planTokens=Brain 消耗。
@@ -541,13 +560,23 @@ func (e *Executor) planRound(ctx context.Context, task *model.BrowserTask, sessi
 			return e.jevFallback(ctx, task, session, snap, st, seq, &out, err.Error())
 		}
 		// Freshness re-check：Choose 耗时中页面可能已变；hand==nil（单测）时跳过。
+		//
+		// F-S060-15：重拍快照必须走与决策侧相同的归一化（去掉 @eN、截断、同一元素表），
+		// 否则真实页面上「原始快照指纹」永远不等于「归一化文本指纹」——每次决策都被误判
+		// stale 并回退 Brain，JEV 事实上从不执行。判定收口在 isJevSnapshotStale。
+		// URL 取重拍回包里的 page_url（页面导航同样算 stale）；老扩展不回报时回退决策侧 URL，
+		// 否则空串会把每次决策都判成 stale。
 		if e.hand != nil {
-			fresh, _, ferr := e.hand.snapshot(ctx, task.UserID, session.ChromeTabID)
+			fresh, freshURL, ferr := e.hand.snapshot(ctx, task.UserID, session.ChromeTabID)
 			if ferr != nil {
 				out.jevAttempted = true
 				return e.jevFallback(ctx, task, session, snap, st, seq, &out, "freshness snapshot failed: "+ferr.Error())
 			}
-			if isJevStale(dec.Fingerprint, fingerprintState(pageURL, fresh, parseSnapshotElements(fresh))) {
+			compareURL := pageURL
+			if freshURL != "" {
+				compareURL = freshURL
+			}
+			if isJevSnapshotStale(dec.Fingerprint, compareURL, fresh) {
 				out.jevAttempted = true
 				*seq++
 				e.appendCommandLog(ctx, session.ID, task.ID, 0, *seq, "event", "jev_stale",

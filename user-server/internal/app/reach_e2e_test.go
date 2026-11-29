@@ -121,7 +121,10 @@ const (
 func newE2EReachDeps(t *testing.T, mock *e2eMockReachAdapter, channels ...string) (tooluse.ReachToolDeps, context.Context) {
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.ContactConsentEvent{}, &model.ContactPreference{},
-		&model.ContactConsentIdentityLink{}, &model.CustomerDoNotContact{}, &model.ConfigParam{})
+		&model.ContactConsentIdentityLink{}, &model.CustomerDoNotContact{}, &model.ConfigParam{},
+		// quiet_hours_disabled=true 时装配层仍会启动持久延迟队列（D04 consent paused 需要），
+		// 派发器按秒轮询该表——测试库不建表会每轮刷认领失败日志（S098 F-S098-01）。
+		&model.ReachDeferredOutbound{})
 	// 本组验证同意与发送接线，通过现有参数关闭静默窗口，避免依赖运行时刻。
 	if err := database.Create(&model.ConfigParam{Group: "reach", Key: "quiet_hours_disabled",
 		Name: "E2E quiet window", ValueType: "bool", Value: "true", DefaultValue: "false"}).Error; err != nil {

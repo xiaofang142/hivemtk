@@ -33,6 +33,12 @@ func (e *Executor) dispatchStep(ctx context.Context, task *model.BrowserTask, se
 		if openURL == "" {
 			openURL = task.Url // 编排未填 target 时兜底任务起始 URL
 		}
+		// F-S059-01：导航目标必须过服务端策略（scheme/私网/元数据/任务域名白名单）。
+		// 这一层是最后一道闸：Brain 的 steps 来自不可信页面快照，显式编排也可能来自
+		// 被注入的写权限。未过闸＝一帧都不下发，错误文本自证「点击从未发生」。
+		if err := validateNavigateTarget(ctx, task, openURL); err != nil {
+			return nil, fmt.Errorf("open_tab 未执行（导航目标未通过浏览器安全策略，未向扩展下发任何帧）: %w", err)
+		}
 		tabID, res, err := e.hand.openTab(ctx, userID, openURL, false, step.TimeoutMs) // active 恒 false
 		if err != nil {
 			return nil, err

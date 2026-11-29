@@ -3,6 +3,14 @@ import { chromium } from 'playwright';
 import { writeFileSync } from "fs";
 import { execSync } from "child_process";;
 
+// 凭据只从环境变量读取，缺失时在启动浏览器前拒绝运行（禁止硬编码口令）
+const ADMIN_USER = process.env.UIT_ADMIN_USER;
+const ADMIN_PASSWORD = process.env.UIT_ADMIN_PASS;
+if (!ADMIN_USER || !ADMIN_PASSWORD) {
+  console.error('UIT_ADMIN_USER / UIT_ADMIN_PASS 未设置，拒绝运行（禁止在脚本中硬编码口令）');
+  process.exit(1);
+}
+
 const BASE = 'http://localhost:8211';
 
 // 提取所有路由路径
@@ -30,8 +38,8 @@ page.on('pageerror', err => consoleErrors.push('PAGE: ' + err.message));
 _print('\n🔐 登录...');
 await page.goto(BASE + '/#/login');
 await page.waitForTimeout(1500);
-await page.getByRole('textbox', { name: '用户名' }).fill('uit_admin');
-await page.getByRole('textbox', { name: '密码' }).fill('UiTest@2026');
+await page.getByRole('textbox', { name: '用户名' }).fill(ADMIN_USER);
+await page.getByRole('textbox', { name: '密码' }).fill(ADMIN_PASSWORD);
 await page.getByRole('button', { name: '登录' }).click();
 await page.waitForTimeout(2500);
 _print(`✅ 当前: ${page.url()}`);

@@ -57,11 +57,27 @@ func (h *AgentInferenceController) Run(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
+	// S062-02：执行模式（会调用工具、产生外部副作用）必须由服务端策略判定，
+	// 不能由请求体自证。策略未装配/拒绝/报错 ⇒ 403，请求体里的 mode 只算"申请"。
+	if req.Mode == agent_runtime.ExecutionModeExecution && !orch.ExecutionModePermitted(ctx, payload) {
+		logger.Warnf("[inference_api] execution mode denied by server policy session=%s customer=%s", payload.SessionID, payload.CustomerID)
+		response.Error(c, 403, response.ErrInferenceExecutionForbidden, gin.H{
+			"mode":       req.Mode,
+			"outcome":    agent_runtime.InferenceRejected,
+			"error_code": "execution_mode_forbidden",
+		})
+		return
+	}
+
 	result, err := orch.ProcessWithMode(ctx, payload, nil, req.Mode)
 	if err != nil {
 		logger.Errorf("[inference_api] run failed: %v", err)
 		if result != nil && result.ErrorCode == "execution_not_configured" {
 			response.Error(c, 503, response.ErrInferenceExecutionUnavailable, inferenceResultData(result))
+			return
+		}
+		if result != nil && result.ErrorCode == "invalid_execution_mode" {
+			response.Error(c, 400, response.ErrInferenceExecutionModeInvalid, inferenceResultData(result))
 			return
 		}
 		response.Error(c, 500, response.ErrInferenceFailed, inferenceResultData(result))

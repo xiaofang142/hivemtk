@@ -336,12 +336,6 @@ func setupLLMProviderRoutes(auth *gin.RouterGroup) {
 	// 注意：不要放进上面 admin := auth.Group("/llm") 那个组，否则路径会带 /llm 双前缀。
 	authPlainAdmin := auth.Group("", middleware.AdminAuthMiddleware())
 	{
-		authPlainAdmin.GET("/llm/embedding-config", controller.GetEmbeddingConfig)
-		authPlainAdmin.PUT("/llm/embedding-config", controller.UpdateEmbeddingConfig)
-		authPlainAdmin.GET("/llm/llm-config", controller.GetLLMConfig)
-		authPlainAdmin.PUT("/llm/llm-config", controller.UpdateLLMConfig)
-		authPlainAdmin.GET("/llm/rerank-config", controller.GetRerankConfig)
-		authPlainAdmin.PUT("/llm/rerank-config", controller.UpdateRerankConfig)
 		authPlainAdmin.GET("/kb-connectors", controller.ListKBConnectors)
 		authPlainAdmin.POST("/kb-connectors", controller.CreateKBConnector)
 		authPlainAdmin.PUT("/kb-connectors/:id", controller.UpdateKBConnector)
@@ -351,6 +345,19 @@ func setupLLMProviderRoutes(auth *gin.RouterGroup) {
 		authPlainAdmin.POST("/mcp/credentials", controller.CreateMCPCredential)
 		authPlainAdmin.PUT("/mcp/credentials/:id", controller.UpdateMCPCredential)
 		authPlainAdmin.DELETE("/mcp/credentials/:id", controller.DeleteMCPCredential)
+	}
+	// F-S079-01：LLM/Embedding/Rerank 的全局覆盖是**平台级**配置（改一条全体
+	// 租户的默认推理通道都变），role==admin 不够——SaaS 下租户 admin 也是
+	// admin。守卫必须在 AdminAuth 之上再加 PlatformOperatorMiddleware；
+	// 读接口同样收口，避免租户 admin 看到别处部署的端点/模型清单。
+	platformCfg := auth.Group("", middleware.AdminAuthMiddleware(), middleware.PlatformOperatorMiddleware())
+	{
+		platformCfg.GET("/llm/embedding-config", controller.GetEmbeddingConfig)
+		platformCfg.PUT("/llm/embedding-config", controller.UpdateEmbeddingConfig)
+		platformCfg.GET("/llm/llm-config", controller.GetLLMConfig)
+		platformCfg.PUT("/llm/llm-config", controller.UpdateLLMConfig)
+		platformCfg.GET("/llm/rerank-config", controller.GetRerankConfig)
+		platformCfg.PUT("/llm/rerank-config", controller.UpdateRerankConfig)
 	}
 	// /api/capabilities 由 setupCapabilityRuntimeRoutes 统一注册（D01 能力运行视图）：
 	// 旧 CapabilityMatrix 同路径注册会在 Setup 时 panic（handlers already registered）。
@@ -564,12 +571,17 @@ func setupLLMRoutingRoutes(auth *gin.RouterGroup) {
 		admin.PUT("/models/:name", llmCtrl.UpdateModel)
 		admin.DELETE("/models/:name", llmCtrl.DeleteModel)
 		admin.POST("/models/:name/test", llmCtrl.TestModel)
-		admin.PUT("/strategies", llmCtrl.UpdateStrategies)
-		admin.POST("/strategies", llmCtrl.UpdateStrategies)
-		admin.PUT("/scene-routing", llmCtrl.UpdateSceneRouting)
-		admin.POST("/scene-routing", llmCtrl.UpdateSceneRouting)
-		admin.PUT("/fallback", llmCtrl.UpdateSceneRouting)
-		admin.POST("/fallback", llmCtrl.UpdateSceneRouting)
+	}
+	// F-S090-01：场景路由是 **进程级全局 map**（按 scenario 索引），改一条就改掉
+	// 所有租户的流量去向。租户 admin 的 role 同样是 admin，必须再加平台运营方判定。
+	routeAdmin := auth.Group("/llm", middleware.AdminAuthMiddleware(), middleware.PlatformOperatorMiddleware())
+	{
+		routeAdmin.PUT("/strategies", llmCtrl.UpdateStrategies)
+		routeAdmin.POST("/strategies", llmCtrl.UpdateStrategies)
+		routeAdmin.PUT("/scene-routing", llmCtrl.UpdateSceneRouting)
+		routeAdmin.POST("/scene-routing", llmCtrl.UpdateSceneRouting)
+		routeAdmin.PUT("/fallback", llmCtrl.UpdateSceneRouting)
+		routeAdmin.POST("/fallback", llmCtrl.UpdateSceneRouting)
 	}
 
 	admin.GET("/mcp/credentials", controller.ListMCPCredentials)

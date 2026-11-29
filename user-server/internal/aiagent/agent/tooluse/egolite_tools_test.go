@@ -15,7 +15,8 @@ import (
 // egolite_run 工具（specs/016 S11）的工具面语义：
 //  ① flow/asset 二选一；flow 归属=流程创建者（browser_open_task 同款）；
 //  ② 扫描门前置（红流程即时反馈，不异步静默）；写流程强制 confirm=require（决策 4）；
-//  ③ market 通道必须显式 user_id（资产是全局目录，执行绑定到该用户的本机 runner）。
+//  ③ market 通道必须有服务端执行主体（资产是全局目录，执行绑定到该用户的本机 runner；
+//     模型参数里的 user_id 不构成身份，F-S063-01）。
 
 // egoToolFlowIDs 由 newEgoToolEnv 填充（自增 ID 不做 1/2/3 假设）
 var egoToolFlowIDs [3]uint
@@ -113,16 +114,21 @@ func TestEgoLiteRunToolMarketChannel(t *testing.T) {
 		}
 	}
 
-	// market 无 user_id：拒绝
+	// market 无服务端执行主体：拒绝（模型参数不构成身份，F-S063-01）
 	res, _ := tool.Execute(context.Background(), map[string]any{"asset_id": "pack-demo"})
 	if res.Success {
-		t.Error("market 通道缺 user_id 必须被拒（执行绑定到该用户的本机 runner）")
+		t.Error("market 通道缺服务端执行主体必须被拒（执行绑定到该用户的本机 runner）")
 	}
-	// 带 user_id：派发
+	// 模型自带 user_id 但没有服务端主体：同样拒绝
 	res, _ = tool.Execute(context.Background(), map[string]any{"asset_id": "pack-demo", "user_id": int64(31)})
+	if res.Success {
+		t.Error("market 通道不得接受模型指定的 user_id")
+	}
+	// 服务端主体 31：派发
+	res, _ = tool.Execute(actorCtx(31), map[string]any{"asset_id": "pack-demo"})
 	waitFired(t)
 	if !res.Success || gotUser != 31 {
-		t.Errorf("market 通道带 user_id 应派发: res=%+v user=%d", res, gotUser)
+		t.Errorf("market 通道带服务端执行主体应派发: res=%+v user=%d", res, gotUser)
 	}
 	// params 透传
 	_, _ = tool.Execute(context.Background(), map[string]any{

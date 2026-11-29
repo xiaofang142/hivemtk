@@ -29,6 +29,9 @@ var (
 	// （已支付 / 已关闭 / 0 元直通）。单独 sentinel 的理由：处置动作是
 	// 「刷新订单页看状态」，不是「改参数重试」—— 报成参数错误会让人反复重试。
 	ErrOrderNotPayable = bizerr.New(bizerr.CodeParamInvalid, "该订单当前无需在线支付")
+	// ErrModuleOrderNotFound 订单不存在，或不属于当前租户。
+	// 两者对外同为 404：多租户下不能让人靠"存在/不存在"探测别人家的单号。
+	ErrModuleOrderNotFound = bizerr.New(bizerr.CodeNotFound, "订单不存在")
 )
 
 // ModuleMarketItem 市场卡片项
@@ -347,8 +350,9 @@ func (s *ModuleCatalogService) CreateOrder(ctx context.Context, in MarketOrderIn
 // 付款指引（联系运营），一条本可在线完成的订单被退回线下。本方法把同一张订单
 // 再交给平台现算一次参数 —— 平台按 out_trade_no 认单，不会产生第二张订单。
 //
-// 本地镜像只用来挡"这单根本不需要再付"（已支付 / 0 元直通）；镜像缺失（老订单、
-// 或某类订单没落镜像）不阻断，交给平台按订单状态与通道配置做权威判定。
+// 本地镜像只用来挡"这单根本不需要再付"（已支付 / 0 元直通）；单租户部署下
+// 镜像缺失（老订单、或某类订单没落镜像）不阻断，交给平台按订单状态与通道配置
+// 做权威判定。多租户部署下回源前必须先证明该单属于当前租户（见下方）。
 func (s *ModuleCatalogService) PayOrder(ctx context.Context, orderNo string) (*MarketOrderResult, error) {
 	if !config.PlatformEnabled() {
 		return nil, ErrPlatformUnavailable
@@ -357,9 +361,28 @@ func (s *ModuleCatalogService) PayOrder(ctx context.Context, orderNo string) (*M
 	if orderNo == "" {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "订单号不能为空")
 	}
-	if local, err := s.order.GetByOrderNo(ctx, orderNo); err == nil && local != nil {
+	local, lerr := s.order.GetByOrderNo(ctx, orderNo)
+	if lerr != nil {
+		return nil, lerr
+	}
+	if local != nil {
 		if local.Status != model.ModuleOrderPendingPayment || local.TotalAmountCents <= 0 {
 			return nil, ErrOrderNotPayable
+		}
+	} else if tenant.IsMultiTenant() && !tenant.IsSystemScope(ctx) {
+		// 本地镜像按租户隔离，查不到既可能"没落镜像"、也可能"不是你家的单"。
+		// 多租户下回源平台前必须先证明归属，否则拿别人的单号就能为别人的
+		// 订单申请支付参数（API1 BOLA）；证明不了按不存在处理。
+		remote, rerr := platform.NewModuleClient().GetOrder(ctx, orderNo)
+		if rerr != nil {
+			var pe *platform.PlatformError
+			if errors.As(rerr, &pe) && pe.StatusCode == http.StatusNotFound {
+				return nil, ErrModuleOrderNotFound
+			}
+			return nil, bizerr.Wrap(bizerr.CodePlatformUnavail, "查询订单失败", rerr)
+		}
+		if !s.platformOrderVisibleToCaller(ctx, remote) {
+			return nil, ErrModuleOrderNotFound
 		}
 	}
 	res, err := platform.NewModuleClient().CreateOrderPayment(ctx, orderNo)
@@ -437,16 +460,48 @@ func (s *ModuleCatalogService) OrderDetail(ctx context.Context, orderNo string) 
 		return local, nil
 	}
 	if !config.PlatformEnabled() {
-		return nil, bizerr.New(bizerr.CodeNotFound, "订单不存在")
+		return nil, ErrModuleOrderNotFound
 	}
 	remote, err := platform.NewModuleClient().GetOrder(ctx, orderNo)
 	if err != nil {
 		return nil, bizerr.Wrap(bizerr.CodePlatformUnavail, "查询订单失败", err)
 	}
+	if !s.platformOrderVisibleToCaller(ctx, remote) {
+		return nil, ErrModuleOrderNotFound
+	}
 	return &model.ModuleOrder{
 		OrderNo: orderNo,
 		Status:  fmt.Sprintf("%v", remote["status"]),
 	}, nil
+}
+
+// remoteOrderTenantCode 从平台订单响应里取租户短码。
+// 平台 Detail 返回 {order:{...},items,logs,payments}、List 平铺 —— 两种形状都兜住。
+func remoteOrderTenantCode(remote map[string]any) string {
+	if ord, ok := remote["order"].(map[string]any); ok {
+		if code := strings.TrimSpace(mapStr(ord, "tenant_code")); code != "" {
+			return code
+		}
+	}
+	return strings.TrimSpace(mapStr(remote, "tenant_code"))
+}
+
+// platformOrderVisibleToCaller 判断平台回源的订单能否交给当前调用方。
+//
+// 本地 module_orders 由租户隔离 callback 限域：查不到的行既可能是"本租户
+// 还没落镜像"，也可能是"别人家的单"。off 模式（单租户）没有跨租户面，
+// 保持原有回源语义；on 模式必须用平台订单上的 tenant_code 证明归属，
+// 证明不了就按不存在处理（API1 BOLA）。SystemScope 是平台运营方的显式
+// 内部豁免通道，不由 HTTP 请求中间件设置。
+func (s *ModuleCatalogService) platformOrderVisibleToCaller(ctx context.Context, remote map[string]any) bool {
+	if !tenant.IsMultiTenant() || tenant.IsSystemScope(ctx) {
+		return true
+	}
+	code := currentTenantCode(ctx)
+	if code == "" {
+		return false
+	}
+	return remoteOrderTenantCode(remote) == code
 }
 
 var _ = repository.MenuKeysOf

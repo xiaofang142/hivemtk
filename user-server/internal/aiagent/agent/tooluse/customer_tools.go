@@ -238,11 +238,10 @@ func (t *CustomerGetTool) Execute(ctx context.Context, args map[string]any) (Too
 }
 
 func (t *CustomerGetTool) fetchCustomerProfile(ctx context.Context, customerID string) (*portcontract.CustomerProfileView, error) {
-	_ = ctx
 	if t.deps.Customer == nil {
 		return nil, errors.New("CustomerPort not injected")
 	}
-	return t.deps.Customer.GetCustomerProfile(customerID)
+	return t.deps.Customer.GetCustomerProfile(ctx, customerID)
 }
 
 // CustomerCreateTool 创建客户
@@ -290,7 +289,7 @@ func (t *CustomerCreateTool) Execute(ctx context.Context, args map[string]any) (
 		return ErrorResult(t.Name(), errors.New("CustomerPort not injected")), errors.New("CustomerPort not injected")
 	}
 
-	customer, err := t.deps.Customer.CreateOrUpdate(identity)
+	customer, err := t.deps.Customer.CreateOrUpdate(ctx, identity)
 	if err != nil {
 		return ErrorResult(t.Name(), err), err
 	}
@@ -407,7 +406,7 @@ func (t *CustomerMergeTool) Execute(ctx context.Context, args map[string]any) (T
 	if t.deps.Customer == nil {
 		return ErrorResult(t.Name(), errors.New("CustomerPort not injected")), errors.New("CustomerPort not injected")
 	}
-	if err := t.deps.Customer.MergeCustomers(primaryID, secondaryID); err != nil {
+	if err := t.deps.Customer.MergeCustomers(ctx, primaryID, secondaryID); err != nil {
 		return ErrorResult(t.Name(), err), err
 	}
 	return SuccessResult(t.Name(), map[string]any{
@@ -467,7 +466,7 @@ func (t *CustomerAddTagTool) Execute(ctx context.Context, args map[string]any) (
 	if t.deps.Customer == nil {
 		return ErrorResult(t.Name(), errors.New("CustomerPort not injected")), errors.New("CustomerPort not injected")
 	}
-	if err := t.deps.Customer.AddTags(customerID, tags); err != nil {
+	if err := t.deps.Customer.AddTags(ctx, customerID, tags); err != nil {
 		return ErrorResult(t.Name(), err), err
 	}
 
@@ -533,7 +532,7 @@ func (t *CustomerRemoveTagTool) Execute(ctx context.Context, args map[string]any
 	if t.deps.Customer == nil {
 		return ErrorResult(t.Name(), errors.New("CustomerPort not injected")), errors.New("CustomerPort not injected")
 	}
-	if err := t.deps.Customer.RemoveTags(customerID, tags); err != nil {
+	if err := t.deps.Customer.RemoveTags(ctx, customerID, tags); err != nil {
 		return ErrorResult(t.Name(), err), err
 	}
 

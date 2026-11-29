@@ -82,8 +82,7 @@ func NewBrowserOpenTaskTool(deps BrowserToolDeps) *BrowserOpenTaskTool {
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"task_id": {Type: "integer", Description: "浏览器任务 ID（browser_tasks.id）"},
-					"user_id": {Type: "integer", Description: "可选，覆盖任务归属用户（默认用任务创建者）"},
+					"task_id": {Type: "integer", Description: "浏览器任务 ID（browser_tasks.id，执行归属取任务创建者 / 服务端执行主体）"},
 				},
 				Required: []string{"task_id"},
 			},
@@ -123,9 +122,17 @@ func (t *BrowserOpenTaskTool) Execute(ctx context.Context, args map[string]any) 
 		return ErrorResult(t.Name(), fmt.Errorf("browser task %d 状态 %s 不可执行（需先 publish）", taskID, task.Status)), nil
 	}
 
-	userID := task.UserID
-	if v, err := GetIntArg(args, "user_id"); err == nil && v > 0 {
-		userID = uint(v)
+	// 执行主体由服务端裁决（F-S063-01）：任务行归属是服务端事实，模型给的 user_id
+	// 既不能覆盖归属，也不能把任务跑到别人身上。
+	if actor := ActorUserID(ctx); actor > 0 && task.UserID > 0 && actor != task.UserID {
+		return ErrorResult(t.Name(), fmt.Errorf("browser task %d 不属于当前执行主体（user_id=%d），拒绝跨用户执行", taskID, actor)), nil
+	}
+	userID, err := ResolveActingUserID(ctx, args, task.UserID)
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
+	}
+	if userID == 0 {
+		return ErrorResult(t.Name(), fmt.Errorf("browser task %d 没有归属用户，且本次调用无服务端可信执行主体", taskID)), nil
 	}
 
 	if browserTaskRunner == nil {
@@ -265,7 +272,6 @@ func NewBrowserTaskListTool(deps BrowserToolDeps) *BrowserTaskListTool {
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"user_id":  {Type: "integer", Description: "可选，按归属用户过滤"},
 					"status":   {Type: "string", Description: "可选，按状态过滤（draft/ready/running/paused/done/failed/archived）"},
 					"platform": {Type: "string", Description: "可选，按平台过滤（xiaohongshu/douyin/xianyu）"},
 					"limit":    {Type: "integer", Description: "可选，返回数量上限（默认 20，最大 100）"},
@@ -283,7 +289,10 @@ func (t *BrowserTaskListTool) Execute(ctx context.Context, args map[string]any) 
 		Table("browser_tasks").
 		Where("deleted_at IS NULL")
 
-	if v, err := GetIntArg(args, "user_id"); err == nil && v > 0 {
+	if actor := ActorUserID(ctx); actor > 0 {
+		// 有可信执行主体时只列自己的任务：模型不能通过 user_id 参数翻别人的任务列表。
+		q = q.Where("user_id = ?", actor)
+	} else if v, err := GetIntArg(args, "user_id"); err == nil && v > 0 {
 		q = q.Where("user_id = ?", v)
 	}
 	if v, err := GetStringArg(args, "status"); err == nil && v != "" {

@@ -1111,39 +1111,25 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 	return msgID, nil
 }
 
+// DecryptFeishuEvent 按飞书/Lark 官方事件加密规范解密：AES-256-CBC，
+// 密钥 = sha256(EncryptKey)，IV 为 base64 解码后密文的前 16 字节，PKCS#7 填充。
+// 参考：飞书开放平台「事件订阅 Encrypt Key 加密配置案例」。
 func DecryptFeishuEvent(encryptKey, encrypted string) ([]byte, error) {
 	if encryptKey == "" {
 		return nil, errors.New("encrypt_key empty")
 	}
-	key, err := base64.StdEncoding.DecodeString(encryptKey)
-	if err != nil {
-
-		if k2, e2 := base64.RawStdEncoding.DecodeString(encryptKey); e2 == nil && len(k2) == 32 {
-			key = k2
-			err = nil
-		}
-	}
-	if err != nil || len(key) != 32 {
-
-		kb := []byte(encryptKey)
-		if len(kb) > 32 {
-			kb = kb[:32]
-		} else {
-			pad := make([]byte, 32-len(kb))
-			kb = append(kb, pad...)
-		}
-		key = kb
-	}
 	enc, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid encrypted payload")
 	}
-	block, err := aes.NewCipher(key)
+	// IV 占 16 字节，至少还需要一个完整密文块；16 字节的载荷会让后续索引空切片。
+	if len(enc) <= aes.BlockSize || len(enc)%aes.BlockSize != 0 {
+		return nil, errors.New("invalid encrypted length")
+	}
+	key := sha256.Sum256([]byte(encryptKey))
+	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
-	}
-	if len(enc)%aes.BlockSize != 0 || len(enc) < aes.BlockSize {
-		return nil, errors.New("invalid encrypted length")
 	}
 	iv := enc[:aes.BlockSize]
 	ciphertext := enc[aes.BlockSize:]
@@ -1153,6 +1139,12 @@ func DecryptFeishuEvent(encryptKey, encrypted string) ([]byte, error) {
 	padLen := int(plain[len(plain)-1])
 	if padLen < 1 || padLen > aes.BlockSize || padLen > len(plain) {
 		return nil, errors.New("invalid padding")
+	}
+	// 完整校验 PKCS#7 填充，避免只信末字节把截断/伪造载荷当成有效明文。
+	for _, b := range plain[len(plain)-padLen:] {
+		if int(b) != padLen {
+			return nil, errors.New("invalid padding")
+		}
 	}
 	plain = plain[:len(plain)-padLen]
 

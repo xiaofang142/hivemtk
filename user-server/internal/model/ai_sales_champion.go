@@ -216,6 +216,17 @@ type SOPExecution struct {
 	TraceID      string     `gorm:"type:varchar(64);index" json:"trace_id"`
 	WaitEvent    string     `gorm:"type:varchar(30)" json:"wait_event"`
 
+	// DispatchLeaseToken / DispatchLeaseUntil 执行行级派发租约（审计 F-S111-01）。
+	//
+	// 调度器在执行节点前用条件 UPDATE（id + status='running' + current_node 匹配 +
+	// 租约已过期）抢占这组字段，同一执行同一时刻因此只有一个 worker 在执行节点；
+	// 抢不到说明同一次派发已有别人在做，任务必须丢弃而不是再跑一遍
+	// （重复执行 message/reach_send 就是第二次真实外发）。
+	// token 让过期租约的旧持有者无法清掉新持有者的租约。
+	// json:"-"：纯并发控制字段，不进 API 契约。
+	DispatchLeaseToken string     `gorm:"type:varchar(64);index" json:"-"`
+	DispatchLeaseUntil *time.Time `gorm:"index" json:"-"`
+
 	// ExecutedNodes 已完成节点轨迹（SAGA 补偿依据，元素结构同 service.CompensationRecord）
 	// NULL/空 视为无补偿历史（向后兼容存量数据）
 	ExecutedNodes JSONArray `gorm:"type:text" json:"executed_nodes"`

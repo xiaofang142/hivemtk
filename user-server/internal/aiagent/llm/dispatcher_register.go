@@ -47,6 +47,10 @@ func (d *Dispatcher) registerLocalProvider(llmCfg config.InferenceLLMConfig) {
 		Enabled:      true,
 
 		NoFC: resolveNoFC(llmCfg),
+
+		// config.yaml 由平台运营方维护，本地推理/内网网关是合法部署形态：
+		// 允许私网基址（F-S090-02 的豁免位，租户接口永远拿不到）。
+		AllowPrivateBaseURL: true,
 	}
 	applyProviderCapabilities(provider, llmCfg.Capabilities, provider.APIType)
 	d.providers[provider.Name] = provider
@@ -130,6 +134,11 @@ func (d *Dispatcher) registerCloudProvidersFromConfig(llmCfg config.InferenceLLM
 
 	src := llmCfg.CloudProviders
 	for _, p := range src {
+		// F-S069-04：anthropic Messages 协议未适配，配置期拒绝而不是调用期 400。
+		if err := ValidateProviderAPIType(p.APIType); err != nil {
+			logger.Errorf("[LLM] cloud provider %q 配置被跳过: %v", p.Name, err)
+			continue
+		}
 		enabled := p.Enabled && p.APIKey != ""
 		provider := &ProviderConfig{
 			Name:         p.Name,
@@ -143,6 +152,8 @@ func (d *Dispatcher) registerCloudProvidersFromConfig(llmCfg config.InferenceLLM
 			QualityScore: 0.96,
 			MaxRPM:       60,
 			Enabled:      enabled,
+			// config.yaml 属平台运营方配置，允许内网网关基址。
+			AllowPrivateBaseURL: true,
 		}
 		applyProviderCapabilities(provider, p.Capabilities, provider.APIType)
 		d.providers[provider.Name] = provider

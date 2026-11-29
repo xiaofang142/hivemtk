@@ -170,14 +170,11 @@ func TestE2E_Feishu_DecryptEvent(t *testing.T) {
 }
 
 func encryptFeishuForTest(t *testing.T, key, plaintext string) string {
+	t.Helper()
 
-	var k []byte
-	if len(key) >= 32 {
-		k = []byte(key)[:32]
-	} else {
-		k = make([]byte, 32)
-		copy(k, key)
-	}
+	// 官方 KDF：AES-256 密钥为 sha256(EncryptKey)，而非截断/补零后的原始字符串。
+	sum := sha256.Sum256([]byte(key))
+	k := sum[:]
 	pt := []byte(plaintext)
 	padLen := 16 - (len(pt) % 16)
 	if padLen == 0 {

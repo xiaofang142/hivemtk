@@ -34,6 +34,10 @@ AI_WAIT_S="${AI_WAIT_S:-120}"
 CHANNELS=("douyin" "xiaohongshu" "kuaishou" "xianyu" "tiktok")
 PASS=0; FAIL=0; WARN=0
 declare -a REPORT
+# 本次运行实际创建的租户/会话 id：收盘清理只按这些精确 id 删（见脚本末尾 cleanup_sim_data），
+# 不再按 account_id LIKE 'sim_%'/'deep_%'/'alias_%' 跨租户批量 DELETE。
+declare -a SIM_ACCTS SIM_CONVS
+CLEANUP_FAILED=0
 RUN_TOKEN="$(python3 -c 'import uuid;print(uuid.uuid4().hex[:10])')"
 
 # ---- 数据库连接（宿主映射端口，从 hivemtk/.env 读取密码）----
@@ -244,6 +248,7 @@ NEG2=$(curl -s -m 10 -X POST "$BASE_URL/api/channelbus/ingest?channel=unknown_xy
 for ch in "${CHANNELS[@]}"; do
   echo ""; echo "${C_BLU}===== 渠道: $ch =====${C_RST}"
   ACCT="sim_${ch}_$(uid12)"; CONV="sim_conv_${ch}_$(uid12)"
+  SIM_ACCTS+=("$ACCT"); SIM_CONVS+=("$CONV")
   EVT1="sim_evt_${ch}_$(uid12)"; EVT2="sim_evt2_${ch}_$(uid12)"
   CONTENT="你好，我是${ch}渠道访客，咨询产品价格与优惠活动。run=${RUN_TOKEN}"
 
@@ -364,6 +369,7 @@ echo ""; echo "${C_BLU}########## 深度边界测试 (channel=douyin 重点深�
 DCH="douyin"
 DACCT="deep_${DCH}_$(uid12)"
 DCONV="deep_conv_${DCH}_$(uid12)"
+SIM_ACCTS+=("$DACCT"); SIM_CONVS+=("$DCONV")
 
 # ---- D1. 批量多消息 ingest（一次 3 条，含不同 sender）----
 echo ""; echo "${C_YEL}--- D1. 批量多消息 ingest ---${C_RST}"
@@ -511,6 +517,7 @@ echo ""; echo "${C_YEL}--- D3b. 渠道别名一致性（别名入参 ack 必须�
 ALIAS_CH="douyin_web"
 AL_ACCT="alias_${RUN_TOKEN}"
 AL_CONV="alias_conv_${RUN_TOKEN}"
+SIM_ACCTS+=("$AL_ACCT"); SIM_CONVS+=("$AL_CONV")
 AL_EVT="deep_alias_${RUN_TOKEN}"
 AL_BODY=$(python3 -c '
 import json, time
@@ -736,11 +743,75 @@ if [ "$FAIL" -gt 0 ] && [ "$UNREACHABLE" -gt 0 ]; then
 fi
 echo "==================================================================="
 
-# ---- 清理 sim 测试数据 ----
-if [ -n "$PW" ]; then
-  echo "${C_YEL}清理 sim/deep 测试数据 ...${C_RST}"
-  psql_q "DELETE FROM message_hub WHERE account_id LIKE 'sim_%' OR account_id LIKE 'deep_%' OR account_id LIKE 'alias_%'; DELETE FROM inbox_conversations WHERE account_id LIKE 'sim_%' OR account_id LIKE 'deep_%' OR account_id LIKE 'alias_%'; DELETE FROM customer_sessions WHERE account_id LIKE 'sim_%' OR account_id LIKE 'deep_%' OR account_id LIKE 'alias_%';" >/dev/null || true
-fi
+# ---- 清理本次运行创建的 sim 测试数据（默认关闭，需显式授权）----
+# 历史版本无条件按 account_id LIKE 'sim_%'/'deep_%'/'alias_%' 对三张表批量 DELETE，
+# 且 `|| true` 吞掉失败：DB_HOST/DB_PORT/DB_NAME 可指向任意库，前缀又不保证只属于本次测试，
+# 一次误指向 shared/staging 就会连带删掉同库其它租户的行。现在：
+#   1) 默认不删；BRIDGE_E2E_ALLOW_RESET=1 才进入清理流程；
+#   2) 非交互环境还需 BRIDGE_E2E_YES=1 二次确认，交互环境输入 yes；
+#   3) 只删本次运行实际创建的 account_id / conversation_id（精确匹配，无 LIKE）；
+#   4) 单事务执行并打印各表删除行数，失败不再被吞（非零退出 + exit 1）。
+sql_in_list() { # v1 v2 ... → 'v1','v2'（只接受脚本自己生成的 id 字符集）
+  local id out=""
+  for id in "$@"; do
+    case "$id" in
+      ""|*[!A-Za-z0-9_.:-]*) echo "非法 id，拒绝拼入 SQL: $id" >&2; return 1 ;;
+    esac
+    out="${out:+$out,}'${id}'"
+  done
+  printf '%s' "$out"
+}
+
+cleanup_sim_data() {
+  local ans a_ids c_ids sql out
+  if [ "${BRIDGE_E2E_ALLOW_RESET:-0}" != "1" ]; then
+    echo "${C_YEL}跳过数据清理：默认不删除任何行（确需清理本次运行创建的测试数据：BRIDGE_E2E_ALLOW_RESET=1）${C_RST}"
+    return 0
+  fi
+  if [ -z "$PW" ]; then
+    echo "${C_RED}清理失败：未读到 POSTGRES_PASSWORD（$ENV_FILE 或环境变量）${C_RST}" >&2
+    return 1
+  fi
+  if [ "${#SIM_ACCTS[@]}" -eq 0 ]; then
+    echo "${C_YEL}跳过数据清理：本次运行未创建测试账号${C_RST}"
+    return 0
+  fi
+  if [ "${BRIDGE_E2E_YES:-0}" != "1" ]; then
+    if [ -t 0 ]; then
+      echo "将删除本次运行创建的 ${#SIM_ACCTS[@]} 个 account_id / ${#SIM_CONVS[@]} 个 conversation_id 对应的行："
+      printf '  %s\n' "${SIM_ACCTS[@]}"
+      printf '确认删除？输入 yes 继续：'
+      read -r ans || ans=""
+      if [ "$ans" != "yes" ]; then
+        echo "${C_YEL}已取消数据清理（未删除任何行）${C_RST}"
+        return 0
+      fi
+    else
+      echo "${C_YEL}跳过数据清理：非交互环境需再设 BRIDGE_E2E_YES=1 确认${C_RST}"
+      return 0
+    fi
+  fi
+  a_ids="$(sql_in_list "${SIM_ACCTS[@]}")" || return 1
+  c_ids="$(sql_in_list "${SIM_CONVS[@]}")" || return 1
+  sql="BEGIN;
+CREATE TEMP TABLE _bridge_e2e_cleanup(tbl text, n bigint) ON COMMIT DROP;
+WITH d AS (DELETE FROM message_hub WHERE account_id IN ($a_ids) OR conversation_id IN ($c_ids) RETURNING 1)
+INSERT INTO _bridge_e2e_cleanup SELECT 'message_hub', count(*) FROM d;
+WITH d AS (DELETE FROM inbox_conversations WHERE account_id IN ($a_ids) RETURNING 1)
+INSERT INTO _bridge_e2e_cleanup SELECT 'inbox_conversations', count(*) FROM d;
+WITH d AS (DELETE FROM customer_sessions WHERE account_id IN ($a_ids) RETURNING 1)
+INSERT INTO _bridge_e2e_cleanup SELECT 'customer_sessions', count(*) FROM d;
+SELECT tbl || '=' || n FROM _bridge_e2e_cleanup ORDER BY tbl;
+COMMIT;"
+  if ! out="$(PGPASSWORD="$PW" psql "${PG_CONN[@]}" -v ON_ERROR_STOP=1 -t -A -c "$sql" 2>&1)"; then
+    echo "${C_RED}[FAIL] 清理 sim 测试数据失败（事务已回滚）：$out${C_RST}" >&2
+    return 1
+  fi
+  echo "${C_YEL}清理 sim 测试数据完成：$(printf '%s' "$out" | paste -sd, -)${C_RST}"
+  return 0
+}
+
+if ! cleanup_sim_data; then CLEANUP_FAILED=1; fi
 
 # 退出码分三档，让 cron/CI 不必读终端也能分诊：
 #   0 = 全绿；1 = 有业务红（或业务红与环境红混杂）；3 = 全部失败都发生在服务不可达的当口
@@ -749,4 +820,7 @@ if [ "$FAIL" -gt 0 ] && [ "$UNREACHABLE" -eq "$FAIL" ]; then
   echo "${C_YEL}本轮 $FAIL 枚失败判定时服务均不可达 ⇒ 判为环境红（exit 3），不代表桥接功能回归${C_RST}"
   exit 3
 fi
-[ "$FAIL" -gt 0 ] && exit 1 || exit 0
+[ "$FAIL" -gt 0 ] && exit 1
+# 清理是显式授权的破坏性操作：失败必须让退出码变红，不能只留一行告警。
+[ "$CLEANUP_FAILED" = "1" ] && exit 1
+exit 0

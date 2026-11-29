@@ -39,6 +39,7 @@ type SendMessageInput struct {
 // 工具层不得伪造 sender_type 字段。
 type SessionPort interface {
 	CreateSession(ctx context.Context, in *CreateSessionInput) (*model.CustomerSession, error)
-	GetMessages(sessionID string, page, pageSize int) ([]*model.SessionMessage, int64, error)
+	// GetMessages 必须带请求 ctx：会话消息按租户隔离，ctx 是唯一租户载体（S062-01）。
+	GetMessages(ctx context.Context, sessionID string, page, pageSize int) ([]*model.SessionMessage, int64, error)
 	SendMessage(ctx context.Context, in *SendMessageInput) (*model.SessionMessage, error)
 }

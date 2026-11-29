@@ -172,6 +172,28 @@ func isLocalURL(url string) bool {
 // 租户归属判定拒绝）。controller 用 errors.Is 映射 403。
 var ErrLLMProviderForbidden = errors.New("无权操作该模型配置")
 
+// ErrLLMProviderExists F-S090-01：同名 provider 已存在。CreateModel 不得覆盖
+// 进程级注册表里的既有条目（可能是平台通道或别的租户的 provider）。
+var ErrLLMProviderExists = errors.New("同名模型配置已存在")
+
+// providerWriteTenant 请求路径写 llm_providers 时的归属租户（F-S090-01/F-S069-05）。
+// 单租户/未绑定租户：平台默认租户；多租户：调用方租户（平台运营方=DefaultTenantID）。
+func providerWriteTenant(ctx context.Context) uint {
+	if !tenant.IsMultiTenant() {
+		return tenant.DefaultTenantID
+	}
+	if tid, ok := tenant.FromContext(ctx); ok && tid != 0 {
+		return tid
+	}
+	return tenant.DefaultTenantID
+}
+
+// errPlatformOperatorOnly 全局运行时状态（进程级 provider 注册表 / 场景路由）
+// 只允许平台运营方变更。租户 admin 的 role 同样是 "admin"，不能据此放行。
+func errPlatformOperatorOnly(what string) error {
+	return fmt.Errorf("%w: %s 为平台级配置，仅平台运营方可变更", ErrLLMProviderForbidden, what)
+}
+
 // ensureProviderManageable FA-LLM-01：管理写口（改/删/测）的租户归属判定。
 // 列表早已按租户过滤（tenantProviderNames），但写/测口此前按名字直取共享注册表
 // ——其他租户管理员可用名字改到/删到/拿密钥测到别的租户（或平台）的 provider。
@@ -314,12 +336,22 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 	if info.Model == "" {
 		return errors.New("model is required")
 	}
+	// F-S090-02：出站基址必须是 https 公网目标（拒绝环回/私网/元数据/CGNAT）。
+	if err := llm.ValidateProviderBaseURL(info.BaseURL); err != nil {
+		return err
+	}
+	// F-S090-01：先判同名再落内存。AddProvider 是 map 覆盖语义，不判的话
+	// 任何租户 admin 都能用 `deepseek` 之类的既有名字顶掉平台通道。
+	if s.dispatcher.GetProvider(info.Name) != nil {
+		return fmt.Errorf("%w: provider %q", ErrLLMProviderExists, info.Name)
+	}
 	if info.QualityScore <= 0 {
 		info.QualityScore = 0.8
 	}
 	if info.MaxRPM <= 0 {
 		info.MaxRPM = 60
 	}
+	writeTenant := providerWriteTenant(ctx)
 	pc := llm.ProviderConfig{
 		Name:            info.Name,
 		DisplayName:     info.DisplayName,
@@ -336,6 +368,9 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 		NoFC:            info.NoFC,
 		Vendor:          info.Vendor,
 		Tags:            info.Tags,
+		// 租户私有 provider 只允许自己的请求选中（F-S090-01）；
+		// 平台运营方（DefaultTenantID）的行对所有租户可见。
+		TenantID: writeTenant,
 		// 商户建 provider 恒为 self，**忽略入参里的 source**。
 		//
 		// 理由：source=platform 的 provider 是平台下发的、Key 不在商户侧。
@@ -344,10 +379,11 @@ func (s *LLMRoutingService) CreateModel(ctx context.Context, info LLMProviderInf
 		// 无法从界面上看出是自己声明错了。
 		Source: "self",
 	}
-	s.dispatcher.AddProvider(pc)
-	if err := s.dispatcher.UpsertProviderToDB(pc); err != nil {
+	// 先落库再进内存：落库失败时注册表不变（否则接口报错但运行态已改）。
+	if err := s.dispatcher.UpsertProviderToDBForTenant(pc, writeTenant); err != nil {
 		return fmt.Errorf("provider 落库失败: %w", err)
 	}
+	s.dispatcher.AddProvider(pc)
 	s.dispatcher.LogModelLifecycle(ctx,
 		"create_model", info.Name, operatorFromContext(ctx), tracing.TraceIDFromContext(ctx))
 	return nil
@@ -390,6 +426,12 @@ func (s *LLMRoutingService) UpdateModel(ctx context.Context, identifier string, 
 	case info.APIKey != "":
 		apiKey = info.APIKey
 	}
+	// F-S090-02：替换基址同样要过出站策略（只在真的要改时校验，纯开关请求不受影响）。
+	if info.BaseURL != "" {
+		if err := llm.ValidateProviderBaseURL(info.BaseURL); err != nil {
+			return err
+		}
+	}
 	updated := llm.ProviderConfig{
 		Name:         identifier,
 		DisplayName:  orDefault(info.DisplayName, old.DisplayName),
@@ -417,11 +459,16 @@ func (s *LLMRoutingService) UpdateModel(ctx context.Context, identifier string, 
 		// 而用户做的事只是点了一下"启用"，界面上没有任何异常提示。
 		Source:   old.Source,
 		PlanCode: old.PlanCode,
+		// 归属租户与出站豁免位沿用旧值：不允许通过更新接口「过户」或提权。
+		TenantID:            old.TenantID,
+		AllowPrivateBaseURL: old.AllowPrivateBaseURL,
 	}
-	s.dispatcher.AddProvider(updated)
-	if err := s.dispatcher.UpsertProviderToDB(updated); err != nil {
+	writeTenant := providerWriteTenant(ctx)
+	// 先落库再改内存：失败时运行态保持旧配置（F-S090-10 同一次修复）。
+	if err := s.dispatcher.UpsertProviderToDBForTenant(updated, writeTenant); err != nil {
 		return fmt.Errorf("provider 落库失败: %w", err)
 	}
+	s.dispatcher.AddProvider(updated)
 	return nil
 }
 
@@ -447,11 +494,13 @@ func (s *LLMRoutingService) DeleteModel(ctx context.Context, identifier string) 
 	if err := s.ensureProviderManageable(ctx, identifier); err != nil {
 		return err
 	}
+	// 先落库再摘内存：删除写库失败时运行态保持原样（F-S090-10 同一次修复），
+	// 且只删调用方租户归属的行（F-S069-05）。
+	if err := s.dispatcher.DeleteProviderFromDBForTenant(identifier, providerWriteTenant(ctx)); err != nil {
+		return fmt.Errorf("provider 落库删除失败: %w", err)
+	}
 	if !s.dispatcher.RemoveProvider(identifier) {
 		return fmt.Errorf("provider %q remove failed", identifier)
-	}
-	if err := s.dispatcher.DeleteProviderFromDB(identifier); err != nil {
-		return fmt.Errorf("provider 落库删除失败: %w", err)
 	}
 	s.mu.Lock()
 	delete(s.stats, identifier)
@@ -476,6 +525,15 @@ func (s *LLMRoutingService) ListStrategies(ctx context.Context) []llm.ScenarioRo
 func (s *LLMRoutingService) UpdateStrategies(ctx context.Context, req UpdateStrategiesRequest) error {
 	if s.dispatcher == nil {
 		return errors.New("dispatcher not initialized")
+	}
+	// F-S090-01：dispatcher.routes 是进程级全局 map（按 scenario 索引），
+	// 改一条就改掉所有租户的流量去向。多租户下只允许平台运营方（默认租户）
+	// 变更；单租户沿用既有全局管理语义。
+	if tenant.IsMultiTenant() {
+		tid, ok := tenant.FromContext(ctx)
+		if !ok || tid != tenant.DefaultTenantID {
+			return errPlatformOperatorOnly("场景路由")
+		}
 	}
 	operator := orDefault(req.Operator, operatorFromContext(ctx))
 	traceID := orDefault(req.TraceID, tracing.TraceIDFromContext(ctx))
@@ -598,6 +656,13 @@ func (s *LLMRoutingService) TestModel(ctx context.Context, req TestModelRequest)
 	}
 	if err := s.ensureProviderManageable(ctx, req.Provider); err != nil {
 		return nil, err
+	}
+	// F-S090-02：测试口是 SSRF 的最后一道可用入口（存量库行可能没经过创建校验）。
+	// 平台自有 provider（本地推理/内网网关）豁免。
+	if !provider.AllowPrivateBaseURL {
+		if err := llm.ValidateProviderBaseURL(provider.BaseURL); err != nil {
+			return nil, err
+		}
 	}
 	if req.Prompt == "" {
 		req.Prompt = "你好，请用一句话自我介绍。"

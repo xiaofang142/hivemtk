@@ -142,3 +142,14 @@ func ParseEnvelope(raw []byte) (*Envelope, error) {
 func (e *Envelope) IsBotMessage() bool {
 	return e.Event.BotID != "" || e.Event.Subtype == "bot_message"
 }
+
+// MatchesTeam 校验信封的 team_id 与账号行配置的 team_id 一致。
+//
+// Slack 的 v0 签名只认证「app」。多工作区安装共用 signing secret 时，team_id 才是
+// 这条回调属于哪个租户 workspace 的绑定依据；空值一律不匹配（无法自证归属）。
+func (e *Envelope) MatchesTeam(teamID string) bool {
+	if e == nil {
+		return false
+	}
+	return teamID != "" && e.TeamID != "" && e.TeamID == teamID
+}

@@ -154,7 +154,11 @@ func TestCustomerJourney_AutoDetectSleepingIndexesNewStage(t *testing.T) {
 	}
 	a.mu.Lock()
 	a.states["cust_sleep"].LastTouchAt = time.Now().Add(-200 * 24 * time.Hour)
+	state := a.states["cust_sleep"]
 	a.mu.Unlock()
+	if err := a.persistState(ctx, state); err != nil {
+		t.Fatalf("同步测试状态到权威层失败: %v", err)
+	}
 	if woke := a.AutoDetectSleeping(ctx); len(woke) != 1 {
 		t.Fatalf("沉睡检测应命中 1 个客户，实际 %v", woke)
 	}

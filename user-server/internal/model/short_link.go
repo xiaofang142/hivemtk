@@ -1,6 +1,7 @@
 package model
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"strings"
 	"time"
@@ -68,6 +69,10 @@ func (s *ShortLink) VerifyAccessPassword(raw string) (ok bool, legacy bool) {
 	if isBcryptHash(s.Password) {
 		return bcrypt.CheckPassword(s.Password, raw) == nil, false
 	}
-	// 存量明文：常量时间比较，避免按字节短路泄露前缀。
-	return subtle.ConstantTimeCompare([]byte(s.Password), []byte(raw)) == 1, true
+	// 存量明文：先各自 SHA-256 定长，再做常量时间比较。
+	// 直接 ConstantTimeCompare 会在长度不同时立即返回 0（长度侧信道），
+	// 定长摘要把比较固定为 32 字节，只泄露"是否相等"。
+	stored := sha256.Sum256([]byte(s.Password))
+	given := sha256.Sum256([]byte(raw))
+	return subtle.ConstantTimeCompare(stored[:], given[:]) == 1, true
 }

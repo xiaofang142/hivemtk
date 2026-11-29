@@ -2,14 +2,16 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/utils/logger"
 	cardsvc "hivemtk-user/internal/service/cards"
+	"html"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -73,33 +75,26 @@ func (ctrl *RedirectController) RedirectShortLink(ctx *gin.Context) {
 		return
 	}
 
-	shortLink, err := ctrl.shortLinkService.GetByShortCode(ctx.Request.Context(), code)
-	if err != nil {
-		ctx.String(http.StatusNotFound, "短链不存在")
-		return
-	}
-
-	if shortLink.Status == 2 {
-		ctx.String(http.StatusGone, "短链已停用")
-		return
-	}
-	if shortLink.ExpireTime != nil && shortLink.ExpireTime.Before(time.Now()) {
-		ctx.String(http.StatusGone, "短链已过期")
-		return
-	}
-
-	if _, err := ctrl.shortLinkService.AccessShortLink(ctx.Request.Context(), &dto.AccessShortLinkRequest{
+	// F-S107-01：密码校验、过期/禁用判定和访问记录必须在任何渲染/跳转之前完成。
+	//
+	// 这里唯一可信的目标地址是 AccessShortLink 校验通过后返回的 OriginalURL；
+	// 不再先 GetByShortCode 拿一份"未鉴权"的 original_url 再用它跳转——那种写法
+	// 正是本次缺陷的成因：认证错误被当成 telemetry 记日志后继续放行。
+	accessResp, err := ctrl.shortLinkService.AccessShortLink(ctx.Request.Context(), &dto.AccessShortLinkRequest{
 		ShortCode: code,
+		Password:  shortLinkRequestPassword(ctx),
 		UserAgent: ctx.GetHeader("User-Agent"),
 		IP:        ctx.ClientIP(),
 		Referer:   ctx.GetHeader("Referer"),
-	}); err != nil {
-		logger.Errorf("[RedirectShortLink] 记录短链访问失败（code=%s）: %v", code, err)
+	})
+	if err != nil {
+		writeShortLinkAccessError(ctx, code, err)
+		return
 	}
 
 	baseURL := buildBaseURL(ctx)
 
-	originalURL := shortLink.OriginalURL
+	originalURL := accessResp.OriginalURL
 
 	if id, ok := extractCardID(originalURL, "/douyin/card/"); ok {
 		renderCardChatPage(ctx, ctrl.douyinCardService.GenerateCardChatPage, id, baseURL,
@@ -136,6 +131,82 @@ func (ctrl *RedirectController) RedirectShortLink(ctx *gin.Context) {
 		return
 	}
 	ctx.Redirect(http.StatusFound, target)
+}
+
+// shortLinkRequestPassword 读取访客提交的访问密码。
+//
+// 只接受 POST 表单字段和显式请求头：不读 query，避免密码进反向代理 access log、
+// 浏览器历史与跨站 Referer。GET 请求没有密码时返回空串，由服务层判定"需要密码"。
+func shortLinkRequestPassword(ctx *gin.Context) string {
+	if password := ctx.GetHeader("X-ShortLink-Password"); password != "" {
+		return password
+	}
+	if ctx.Request.Method == http.MethodPost {
+		return ctx.PostForm("password")
+	}
+	return ""
+}
+
+// writeShortLinkAccessError 把短链访问失败映射成**不含目标地址**的响应。
+//
+// 密码类失败一律 401 + 重新渲染密码页，绝不设置 Location，也不回显
+// original_url / title；限流 429 + Retry-After；过期/禁用 410；不存在 404。
+func writeShortLinkAccessError(ctx *gin.Context, code string, err error) {
+	var rateLimit *cardsvc.ShortLinkRateLimitError
+	switch {
+	case errors.As(err, &rateLimit):
+		retryAfter := int(rateLimit.RetryAfter.Seconds())
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		ctx.Header("Retry-After", strconv.Itoa(retryAfter))
+		renderShortLinkPasswordPage(ctx, http.StatusTooManyRequests, "尝试次数过多，请稍后再试")
+	case errors.Is(err, cardsvc.ErrShortLinkPasswordRequired):
+		renderShortLinkPasswordPage(ctx, http.StatusUnauthorized, "该短链需要访问密码")
+	case errors.Is(err, cardsvc.ErrShortLinkPasswordWrong):
+		renderShortLinkPasswordPage(ctx, http.StatusUnauthorized, "密码错误，请重试")
+	case errors.Is(err, cardsvc.ErrShortLinkInactive):
+		ctx.String(http.StatusGone, "短链已过期或已停用")
+	case errors.Is(err, cardsvc.ErrShortLinkNotFound):
+		ctx.String(http.StatusNotFound, "短链不存在")
+	default:
+		logger.Errorf("[RedirectShortLink] 短链访问失败（code=%s）: %v", code, err)
+		ctx.String(http.StatusInternalServerError, "短链访问失败")
+	}
+}
+
+// renderShortLinkPasswordPage 渲染访问密码输入页（同路径 POST 提交）。
+func renderShortLinkPasswordPage(ctx *gin.Context, status int, hint string) {
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("Referrer-Policy", "no-referrer")
+	ctx.Header("X-Content-Type-Options", "nosniff")
+	ctx.Header("Content-Type", "text/html; charset=utf-8")
+	ctx.String(status, shortLinkPasswordPageHTML(hint))
+}
+
+func shortLinkPasswordPageHTML(hint string) string {
+	return `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>访问密码</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f5f7;color:#1d1d1f;
+margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;}
+form{width:min(360px,88vw);background:#fff;border-radius:14px;padding:28px 24px;box-shadow:0 8px 30px rgba(0,0,0,.08);}
+h1{font-size:18px;margin:0 0 8px;}
+.hint{font-size:13px;color:#6e6e73;margin:0 0 18px;}
+input[type=password]{width:100%;box-sizing:border-box;font-size:16px;padding:11px 12px;border:1px solid #d2d2d7;border-radius:9px;outline:none;}
+input[type=password]:focus{border-color:#0071e3;}
+button{width:100%;margin-top:14px;font-size:15px;padding:11px 12px;border:0;border-radius:9px;background:#0071e3;color:#fff;cursor:pointer;}
+button:hover{background:#0077ed;}
+</style></head>
+<body><form method="post" action="">
+<h1>此短链受密码保护</h1>
+<p class="hint">` + html.EscapeString(hint) + `</p>
+<input type="password" name="password" autocomplete="off" autofocus required placeholder="请输入访问密码">
+<button type="submit">继续访问</button>
+</form></body></html>`
 }
 
 func (ctrl *RedirectController) recordCardView(platform string, id uint, ctx *gin.Context) {

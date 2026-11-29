@@ -247,17 +247,23 @@ func (b *SSEBus) SubscribeCtx(ctx context.Context, channel, accountID string) (c
 	b.subs[key] = append(b.subs[key], ch)
 	b.mu.Unlock()
 
+	var once sync.Once
 	cancel := func() {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		subs := b.subs[key]
-		for i, sub := range subs {
-			if sub == ch {
-				b.subs[key] = append(subs[:i], subs[i+1:]...)
-				break
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			subs := b.subs[key]
+			for i, sub := range subs {
+				if sub == ch {
+					b.subs[key] = append(subs[:i], subs[i+1:]...)
+					break
+				}
 			}
-		}
-		close(ch)
+			if len(b.subs[key]) == 0 {
+				delete(b.subs, key)
+			}
+			close(ch)
+		})
 	}
 	return ch, cancel
 }
@@ -275,17 +281,26 @@ func (b *SSEBus) SubscribeByConversationCtx(ctx context.Context, conversationID 
 	b.subs[key] = append(b.subs[key], ch)
 	b.mu.Unlock()
 
+	var once sync.Once
 	cancel := func() {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		subs := b.subs[conversationID]
-		for i, sub := range subs {
-			if sub == ch {
-				b.subs[conversationID] = append(subs[:i], subs[i+1:]...)
-				break
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			// 必须用订阅时生成的租户作用域键摘除：以前这里按原始 conversationID
+			// 查 map，永远查不到 → 订阅泄漏；随后 close(ch) 又让下一次 Publish 往
+			// 已关闭的 channel 发送（panic: send on closed channel）。
+			subs := b.subs[key]
+			for i, sub := range subs {
+				if sub == ch {
+					b.subs[key] = append(subs[:i], subs[i+1:]...)
+					break
+				}
 			}
-		}
-		close(ch)
+			if len(b.subs[key]) == 0 {
+				delete(b.subs, key)
+			}
+			close(ch)
+		})
 	}
 	return ch, cancel
 }
@@ -622,16 +637,6 @@ func markBridgeAccountOffline(ctx context.Context, channel, accountID string) {
 func (h *SSEHandler) HandleOutboxSSE(c *gin.Context) {
 	channel := NormalizeBridgeChannel(c.Query("channel"))
 	accountID := c.Query("account_id")
-	if ident, ok := c.Get(BridgeResolvedIdentityKey); ok {
-		if id, ok2 := ident.(*BridgeResolvedIdentity); ok2 && id != nil {
-			if channel == "" {
-				channel = id.Channel
-			}
-			if accountID == "" {
-				accountID = id.AccountID
-			}
-		}
-	}
 	lastEventID := c.GetHeader("Last-Event-ID")
 	if lastEventID == "" {
 		lastEventID = c.Query("last_event_id")
@@ -650,21 +655,15 @@ func (h *SSEHandler) HandleOutboxSSE(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
 		return
 	}
-	reqCtx, terr := bindBridgeTenant(c, channel, accountID)
+	// F-S056-02：SSE 订阅键同样必须是识别码证明的账号行，否则持有任一识别码即可
+	// 订阅同租户另一个账号的下发流（含发往客户的正文）。
+	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)
 	if terr != nil {
 		writeBridgeTenantError(c, terr)
 		return
 	}
-	if ident, ok := c.Get(BridgeResolvedIdentityKey); ok {
-		if id, ok2 := ident.(*BridgeResolvedIdentity); ok2 && id != nil {
-			if channel == "" {
-				channel = id.Channel
-			}
-			if accountID == "" {
-				accountID = id.AccountID
-			}
-		}
-	}
+	channel, accountID = canonicalChannel, canonicalAccount
+	reqCtx := c.Request.Context()
 	if accountID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
 		return

@@ -79,11 +79,44 @@ func IsColdOutreachTool(t Tool) bool {
 
 type approvalTool struct {
 	inner   Tool
-	checker *ApprovalChecker
+	checker ApprovalChecker
 }
 
+// IsHighRiskWriteTool 判定工具是否声明为高危写（F-S063-03）。
+//
+// 用 DeclaredRisk 而非 EffectiveRisk：后者的兜底把"未声明"也读成 high_write，
+// 会让所有老工具一夜之间都要求审批。只有工具自己写下的 RiskHighWrite 才进闸。
+func IsHighRiskWriteTool(t Tool) bool {
+	return DeclaredRisk(t) == RiskHighWrite
+}
+
+// IsApprovalGatedTool 审批门的完整判据：冷触达 **或** 高危写。
+//
+// 旧判据只有 IsColdOutreachTool，于是 order.modify_request / aftersale.create
+// （RiskHighWrite + CategoryBusiness）被 WithApproval 包了也从不询问——
+// 包装在位、闸门不落，是最糟的一种"看起来有控制"。
+func IsApprovalGatedTool(t Tool) bool {
+	return IsColdOutreachTool(t) || IsHighRiskWriteTool(t)
+}
+
+// highRiskApprovalRequired 是"审批检查器未接线时高危写是否 fail-closed"的**服务端策略**。
+//
+// 默认 false = 保持既有的分层纪律：审批层没有 checker 就没有裁决依据，
+// 不凭一个空检查器把线上退款/改单全部拒掉（真正接线时由 wiring 装 checker）。
+// 配好白名单后应置 true：此时"没接线"不再等于"不用审批"。
+var highRiskApprovalRequired atomic.Bool
+
+// SetHighRiskWriteApprovalRequired 设置"未接线高危写"是否 fail-closed（进程级策略）。
+func SetHighRiskWriteApprovalRequired(required bool) { highRiskApprovalRequired.Store(required) }
+
+// HighRiskWriteApprovalRequired 读取当前策略。
+func HighRiskWriteApprovalRequired() bool { return highRiskApprovalRequired.Load() }
+
 // WithApproval 用全局审批检查器包装工具。
-// 未接线时（全局 checker 为空）行为与现状完全一致。
+//
+// F-S063-03 起，包装对"冷触达或高危写"都会真正裁决（旧实现只对冷触达询问，
+// 高危写被包了也从不检查）。全局 checker 未接线时默认放行；
+// 若 SetHighRiskWriteApprovalRequired(true)，高危写改为 fail-closed。
 func WithApproval(t Tool) Tool {
 	if t == nil {
 		return nil
@@ -98,7 +131,7 @@ func WithApprovalChecker(t Tool, c ApprovalChecker) Tool {
 	}
 	at := &approvalTool{inner: t}
 	if c != nil {
-		at.checker = &c
+		at.checker = c
 	}
 	return at
 }
@@ -108,32 +141,61 @@ func (a *approvalTool) Category() ToolCategory     { return a.inner.Category() }
 func (a *approvalTool) Description() string        { return a.inner.Description() }
 func (a *approvalTool) Parameters() ToolParameters { return a.inner.Parameters() }
 
-// IsApprovalWrapped 报告工具是否被 WithApproval/WithApprovalChecker 包装过（审批面在位）。
+// IsApprovalWrapped 报告工具是否被 WithApproval/WithApprovalChecker 包装过**且该包装会真正裁决**。
 //
 // §3.12 刀1 消费：连接器桥接的 RiskHighWrite 端点强制 WithApproval（沿改单先例），
 // 「动态工具不得成为审批旁路」这句承诺要可断言而非口头——治理报告与桥接层测试
 // 用本函数核验包装确实在工具上，而不是只看桥接器自己声称包了。
+//
+// F-S063-03：判据收紧为 IsApprovalGatedTool。旧实现只看类型，于是
+// WithApproval(CategoryBusiness 的高危写) 让 IsApprovalWrapped 返回 true，
+// 而 Execute 里根本不会询问 checker——治理断言拿到的是假绿。
 func IsApprovalWrapped(t Tool) bool {
-	_, ok := t.(*approvalTool)
-	return ok
+	a, ok := t.(*approvalTool)
+	return ok && IsApprovalGatedTool(a.inner)
 }
 
 // RiskLevel 原样透出内层分级（含"内层没声明"）。
 func (a *approvalTool) RiskLevel() ToolRiskLevel { return DeclaredRisk(a.inner) }
 
 func (a *approvalTool) Execute(ctx context.Context, args map[string]any) (ToolResult, error) {
-	if IsColdOutreachTool(a.inner) {
-		checker := a.checker
-		if checker == nil {
-			checker = globalApprovalChecker.Load()
-		}
-		ownerKey := approvalOwnerKey(ctx)
-		if checker != nil && !(*checker).IsApproved(ctx, a.inner.Name(), ownerKey) {
-			err := approvalDeniedError(a.inner, ownerKey)
-			return ErrorResult(a.inner.Name(), err), err
-		}
+	if err := checkToolApproval(ctx, a.inner, a.checker, false); err != nil {
+		return ErrorResult(a.inner.Name(), err), err
 	}
 	return a.inner.Execute(ctx, args)
+}
+
+// checkToolApproval 是两条审批形态（Tool 包装 / 装饰器链）的唯一裁决点。
+//
+// F-S063-03 语义：
+//   - 判据 = 冷触达 或 声明的高危写；
+//   - checker 显式优先，其次全局 checker；
+//   - 有 checker 且拒绝：shadow 放行（无拒绝路径），否则 ErrApprovalDenied；
+//   - 无 checker：冷触达保持既有 fail-open（不改变线上触达行为）；
+//     高危写在服务端策略 HighRiskWriteApprovalRequired=true 时 fail-closed。默认 false，
+//     因为空检查器不是"拒绝"的依据；接线方/ops 在配好白名单后应显式打开。
+func checkToolApproval(ctx context.Context, t Tool, explicit ApprovalChecker, shadow bool) error {
+	if t == nil || !IsApprovalGatedTool(t) {
+		return nil
+	}
+	checker := explicit
+	if checker == nil {
+		if p := globalApprovalChecker.Load(); p != nil {
+			checker = *p
+		}
+	}
+	ownerKey := approvalOwnerKey(ctx)
+	if checker != nil {
+		if checker.IsApproved(ctx, t.Name(), ownerKey) || shadow {
+			return nil
+		}
+		return approvalDeniedError(t, ownerKey)
+	}
+	if IsHighRiskWriteTool(t) && !IsColdOutreachTool(t) && HighRiskWriteApprovalRequired() {
+		return fmt.Errorf("%w: tool %s (%s) is high_write —— 高危写必须审批，但当前进程未接线审批检查器；"+
+			"拒绝执行（F-S063-03 fail-closed）", ErrApprovalDenied, t.Name(), t.Category())
+	}
+	return nil
 }
 
 // approvalDeniedError 拼一句**能照着处置**的拒绝原因。
@@ -183,20 +245,17 @@ func approvalOwnerKey(ctx context.Context) string {
 func ApprovalGateDecorator(t Tool, checker ApprovalChecker, shadow bool) ToolDecorator {
 	return func(next ToolHandler) ToolHandler {
 		return func(ctx context.Context, args map[string]any) (ToolResult, error) {
-			if checker == nil || t == nil || !IsColdOutreachTool(t) {
+			// 高危写即使外部 checker 为 nil 也要走裁决：由 checkToolApproval
+			// 按全局 checker / 服务端策略决定（含 fail-closed）。
+			if t == nil || !IsApprovalGatedTool(t) {
 				return next(ctx, args)
 			}
-			ownerKey := approvalOwnerKey(ctx)
-			if checker.IsApproved(ctx, t.Name(), ownerKey) {
-				return next(ctx, args)
-			}
-			if shadow {
-				return next(ctx, args)
-			}
-			// 与 approvalTool.Execute 共用同一个构造点：两条包装形态给的拒绝必须说同一句话，
+			// 与 approvalTool.Execute 共用同一个裁决点：两条包装形态给的拒绝必须说同一句话，
 			// 否则换一条接线方式（装饰器链 ↔ Tool 包装）操作者读到的处置方向就换了。
-			err := approvalDeniedError(t, ownerKey)
-			return ErrorResult(t.Name(), err), err
+			if err := checkToolApproval(ctx, t, checker, shadow); err != nil {
+				return ErrorResult(t.Name(), err), err
+			}
+			return next(ctx, args)
 		}
 	}
 }

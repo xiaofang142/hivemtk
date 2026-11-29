@@ -133,10 +133,10 @@ func (s *RecoveryQueueService) MarkAttempt(ctx context.Context, id uint64, chann
 	if !recoveryAttemptStages[stage] {
 		return fmt.Errorf("%w: stage 必须是 queued/running/failed/cancelled，标记挽回成功请用 MarkRecovered", utils.ErrInvalidInput)
 	}
-	if err := s.repo.MarkAttempt(ctx, id, channel, result, nextDelayPtr(s.nowFunc(), nextDelay)); err != nil {
-		return err
-	}
-	return s.repo.MarkStage(ctx, id, stage)
+	// S098 F-S098-05：台账与阶段必须一笔写。拆两条 UPDATE 时中间失败会留下
+	// 「attempts 已 +1、stage 未推进」的半截状态（退订客户消耗一次重试却仍留在
+	// queued）。仓库层用单条 UPDATE 同时写两列，天然原子。
+	return s.repo.MarkAttemptAndStage(ctx, id, channel, result, nextDelayPtr(s.nowFunc(), nextDelay), stage)
 }
 
 // MarkRecovered 标记为已挽回（唯一写 succeed 的路径）。

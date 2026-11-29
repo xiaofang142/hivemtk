@@ -78,7 +78,8 @@ func safeAuditBaseURL(raw string) (string, error) {
 		}
 	}
 	// 云元数据地址即使不在私网段也显式拒绝
-	if host == "169.254.169.254" || host == "metadata.google.internal" {
+	//（169.254.169.254 = AWS/Azure/GCP/OpenStack，100.100.100.200 = 阿里云）。
+	if host == "169.254.169.254" || host == "metadata.google.internal" || host == "100.100.100.200" {
 		return "", fmt.Errorf("拒绝元数据地址")
 	}
 	return strings.TrimRight(u.Scheme+"://"+u.Host, "/"), nil

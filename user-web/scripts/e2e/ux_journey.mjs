@@ -10,9 +10,69 @@ import path from 'node:path'
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:8211'
 const OUT_DIR = path.resolve('test-results/ux-audit')
+
+// 凭据只从环境变量读取，缺失时在启动浏览器前拒绝运行（禁止硬编码口令）
+const ADMIN_USER = process.env.ADMIN_USER
+const ADMIN_PASSWORD = process.env.ADMIN_PASS
+if (!ADMIN_USER || !ADMIN_PASSWORD) {
+  console.error('ADMIN_USER / ADMIN_PASS 未设置，拒绝运行（禁止在脚本中硬编码口令）')
+  process.exit(1)
+}
+
+// 写操作默认关闭：journey2/journey3 会创建智能体/知识库/SOP/触达记录。
+// --allow-write 才执行；--cleanup 额外尝试按唯一名称 UI 删除，失败时进程退出码非 0。
+const ARGS = process.argv.slice(2)
+const FLAGS = new Set(ARGS.filter((a) => a.startsWith('--')))
+const ALLOW_WRITE = FLAGS.has('--allow-write')
+const CLEANUP_ATTEMPT = FLAGS.has('--cleanup')
+const journeyArg = ARGS.find((a) => !a.startsWith('--')) || 'all'
+
+const cleanup = {
+  mode: ALLOW_WRITE ? (CLEANUP_ATTEMPT ? 'ui-cleanup' : 'manual') : 'none',
+  createdRecords: [],
+  failures: []
+}
+const createdRecords = cleanup.createdRecords
+const cleanupFailures = cleanup.failures
+
 fs.mkdirSync(OUT_DIR, { recursive: true })
 
-const journeyArg = process.argv[2] || 'all'
+function writeGate(note) {
+  if (ALLOW_WRITE) return true
+  note('只读模式：写操作已跳过（需 --allow-write 才执行）')
+  return false
+}
+
+function recordCreated(kind, name, listRoute) {
+  const rec = { kind, name, listRoute, createdAt: new Date().toISOString(), deleted: false }
+  createdRecords.push(rec)
+  _print(`  🏷️ 已创建 ${kind} "${name}"（需清理，列表页 ${listRoute}）`)
+  return rec
+}
+
+async function teardownCreatedRecords(page) {
+  for (const rec of createdRecords) {
+    if (rec.deleted) continue
+    try {
+      await gotoMenu(page, rec.listRoute)
+      const row = page.locator('.el-table__row', { hasText: rec.name }).first()
+      if ((await row.count()) === 0) throw new Error('列表中未找到按唯一名称标记的记录')
+      const del = row.locator('button:has-text("删除"), button:has-text("移除")').first()
+      if ((await del.count()) === 0) throw new Error('行内无删除按钮')
+      await del.click({ timeout: 3000 })
+      await page.waitForTimeout(500)
+      const confirm = page.locator('.el-message-box button:has-text("确定"), .el-message-box button:has-text("删除")').last()
+      if ((await confirm.count()) > 0) await confirm.click({ timeout: 2000 })
+      await page.waitForTimeout(1200)
+      rec.deleted = (await page.locator('.el-table__row', { hasText: rec.name }).count()) === 0
+      if (!rec.deleted) throw new Error('删除后记录仍存在')
+      _print(`  🧹 已删除 ${rec.kind} "${rec.name}"`)
+    } catch (e) {
+      cleanupFailures.push({ kind: rec.kind, name: rec.name, listRoute: rec.listRoute, error: String(e).slice(0, 200) })
+      _print(`  ❌ 清理失败 ${rec.kind} "${rec.name}": ${String(e).slice(0, 120)}`)
+    }
+  }
+}
 
 // ---------- 采集器 ----------
 function makeCollector() {
@@ -71,10 +131,11 @@ async function step(c, name, fn) {
 
 async function login(page) {
   await page.goto(BASE + '/login', { waitUntil: 'networkidle' })
-  await page.fill('input[placeholder*="用户名"], input[type="text"]', 'admin')
-  await page.fill('input[type="password"]', 'Test@123456')
+  await page.fill('input[placeholder*="用户名"], input[type="text"]', ADMIN_USER)
+  await page.fill('input[type="password"]', ADMIN_PASSWORD)
   await page.click('button:has-text("登"), button.login-btn, .el-button--primary')
-  await page.waitForURL(/(?!.*login)/, { timeout: 15000 })
+  // 负向前瞻 /(?!.*login)/ 会匹配空串，登录请求未完成就返回；改用路径判定
+  await page.waitForURL((url) => !/\/login\/?$/.test(url.pathname), { timeout: 15000 })
   await page.waitForTimeout(1500)
 }
 
@@ -147,18 +208,21 @@ async function journey2() {
   })
 
   await step(c, 'J2-填写并提交创建智能体', async (note) => {
+    if (!writeGate(note)) return
     // 尝试填名称等必填字段
+    const agentName = 'UX审计测试智能体' + Date.now()
     const inputs = page.locator('.el-form input:not([type="hidden"])')
     const n = await inputs.count()
     note(`表单输入框 ${n} 个`)
     // 填第一个可见文本框（一般是名称）
     const firstInput = page.locator('.el-form input:visible').first()
-    await firstInput.fill('UX审计测试智能体' + Date.now())
+    await firstInput.fill(agentName)
     await snap(page, 'j2_agent_form_filled')
     // 找提交按钮
     const btn = page.locator('button:has-text("保存"), button:has-text("创建"), button:has-text("提交")').first()
     await btn.click()
     await page.waitForTimeout(2500)
+    recordCreated('AI智能体', agentName, '/aiAgent/list')
     await recordToasts(page, c)
     await snap(page, 'j2_agent_after_submit')
     note('当前URL: ' + page.url())
@@ -171,19 +235,24 @@ async function journey2() {
   })
 
   await step(c, 'J2-创建知识库', async (note) => {
+    if (!writeGate(note)) return
     const btn = page.locator('button:has-text("新建"), button:has-text("创建"), button:has-text("新增")').first()
     if ((await btn.count()) === 0) throw new Error('找不到创建知识库入口')
     await btn.click()
     await page.waitForTimeout(1200)
     await snap(page, 'j2_kb_create_dialog')
     // 弹窗内填写名称
+    const kbName = 'UX审计知识库' + Date.now()
+    let filled = false
     const dlgInput = page.locator('.el-dialog input:visible, .el-drawer input:visible').first()
     if (await dlgInput.count()) {
-      await dlgInput.fill('UX审计知识库' + Date.now())
+      await dlgInput.fill(kbName)
+      filled = true
     }
     const confirmBtn = page.locator('.el-dialog button:has-text("确定"), .el-dialog button:has-text("保存"), .el-dialog button:has-text("创建"), .el-drawer button:has-text("确定"), .el-drawer button:has-text("保存")').last()
     await confirmBtn.click()
     await page.waitForTimeout(2000)
+    if (filled) recordCreated('知识库', kbName, '/knowledgeBase')
     await recordToasts(page, c)
     await snap(page, 'j2_kb_after_create')
     note('当前URL: ' + page.url())
@@ -206,7 +275,8 @@ async function journey2() {
   })
 
   // 对话测试（回到智能体列表，用测试弹窗）
-  await step(c, 'J2-智能体对话测试', async (_note) => {
+  await step(c, 'J2-智能体对话测试', async (note) => {
+    if (!writeGate(note)) return
     await gotoMenu(page, '/aiAgent/list')
     await page.waitForTimeout(1500)
     const testBtn = page.locator('button:has-text("测试")').first()
@@ -254,11 +324,13 @@ async function journey3() {
     }
   })
 
-  await step(c, 'J3-SOP模板提交（若表单可填）', async (__note) => {
+  await step(c, 'J3-SOP模板提交（若表单可填）', async (note) => {
+    if (!writeGate(note)) return
     const saveBtn = page.locator('button:has-text("保存"), button:has-text("提交"), button:has-text("创建")').last()
     if (await saveBtn.count()) {
       await saveBtn.click()
       await page.waitForTimeout(2000)
+      recordCreated('SOP模板', '(编辑器默认名称，运行于 ' + new Date().toISOString() + ')', '/sopTemplate/list')
       await recordToasts(page, c)
       await snap(page, 'j3_sop_submit_result')
     }

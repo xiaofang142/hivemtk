@@ -3,6 +3,7 @@ package ragretrieval
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -44,6 +45,29 @@ func (m *mockRedisClient) Set(_ context.Context, key, value string, ttl time.Dur
 	m.store[key] = value
 	m.lastTTL = ttl
 	return nil
+}
+
+func (m *mockRedisClient) Delete(_ context.Context, keys ...string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, k := range keys {
+		delete(m.store, k)
+	}
+	return nil
+}
+
+// ScanKeys 仅供翻译缓存 Invalidate 使用：mock 只支持以 "*" 结尾的前缀匹配。
+func (m *mockRedisClient) ScanKeys(_ context.Context, match string, _ int64) ([]string, error) {
+	prefix := strings.TrimSuffix(match, "*")
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]string, 0, len(m.store))
+	for k := range m.store {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	return out, nil
 }
 
 func (m *mockRedisClient) Contains(key string) bool {

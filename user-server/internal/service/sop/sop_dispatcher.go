@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hivemtk-user/internal/dto"
@@ -40,6 +41,39 @@ const (
 	DefaultSOPDispatcherMaxBackoff        = 30 * time.Second
 	DefaultSOPDispatcherBackoffMultiplier = 2.0
 )
+
+// sopDispatchLeaseTTL 执行行派发租约时长（F-S111-01）。
+//
+// 必须覆盖 worker 单任务的最长 ctx 预算（utils.CronShortTimeout = 5min），否则节点还在
+// 执行时租约就过期，另一个 worker 能抢进来把同一节点再跑一遍。留 1 分钟余量给收尾写库。
+// 进程崩溃时租约自然过期即可恢复，不需要人工清理。
+const sopDispatchLeaseTTL = utils.CronShortTimeout + time.Minute
+
+// dispatchLeaseSeq 派发租约 token 的进程内单调序号（与纳秒时间戳拼成 token）。
+var dispatchLeaseSeq atomic.Uint64
+
+// newDispatchLeaseToken 生成一次派发租约的持有者 token。
+func newDispatchLeaseToken() string {
+	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), dispatchLeaseSeq.Add(1))
+}
+
+// releaseExecutionDispatchLease 释放执行行派发租约。
+//
+// 用 background ctx 而不是 worker ctx：worker ctx 可能在节点超时/取消时已经失效，
+// 而"释放租约"是收尾动作，必须仍然落库（否则后续任务要等租约自然过期）。
+// 租户上下文按执行行自证（TENANT_MODE=on 下隔离 callback fail-closed 会吞掉无租户写）。
+func releaseExecutionDispatchLease(repo *repository.SopExecutionRepository, exec *model.SOPExecution, token string) {
+	if repo == nil || exec == nil || token == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(tenant.WithTenantID(context.Background(), exec.TenantID), 5*time.Second)
+	defer cancel()
+	if err := repo.ReleaseNodeDispatch(ctx, exec.ID, token); err != nil {
+		logger.GetLogger().Warn().Err(err).
+			Uint("execution_id", exec.ID).
+			Msg("[sop_dispatcher] release dispatch lease failed")
+	}
+}
 
 // DefaultSOPDispatcherConfig 默认配置
 func DefaultSOPDispatcherConfig() *SOPDispatcherConfig {
@@ -407,6 +441,35 @@ func (d *SOPExecutionDispatcher) processTask(ctx context.Context, workerID int, 
 		return
 	}
 
+	// F-S111-01(c)：任务里的节点必须仍是执行行的当前节点。
+	// 生产者（timer/Step/重试定时器/卡死恢复）都可能送来过期节点；不校验就会出现
+	// "流程已经推进到 B，旧任务又把 A 跑一遍"。
+	if exec.CurrentNode == "" || exec.CurrentNode != task.NodeID {
+		logger.Ctx(ctx).Warn().
+			Str("task_node_id", task.NodeID).
+			Str("current_node", exec.CurrentNode).
+			Msg("[worker] stale task (node is no longer current), drop")
+		return
+	}
+
+	// F-S111-01(a)(b)：先在执行行上抢派发租约，再执行节点。
+	// 条件 UPDATE（id + status=running + current_node 匹配 + 租约已过期）在库内原子完成；
+	// 抢不到说明同一执行正被另一个 worker/实例执行，本任务必须丢弃 ——
+	// 重复投递若也执行，message/greeting/reach_send 就是第二次真实外发。
+	leaseToken := newDispatchLeaseToken()
+	claimed, claimErr := d.execRepo.ClaimNodeDispatch(ctx, exec.ID, SOPStatusRunning, exec.CurrentNode, leaseToken, sopDispatchLeaseTTL)
+	if claimErr != nil {
+		logger.Ctx(ctx).Error().Err(claimErr).
+			Uint("execution_id", exec.ID).
+			Msg("[worker] claim dispatch lease failed, drop task (stuck detector will recover)")
+		return
+	}
+	if !claimed {
+		d.logUnclaimedTask(ctx, task)
+		return
+	}
+	defer d.releaseNodeDispatch(exec, leaseToken)
+
 	graph, err := d.loadGraph(ctx, exec)
 	if err != nil {
 		logger.Ctx(ctx).Error().Err(err).Msg("[worker] load sop graph failed")
@@ -505,6 +568,23 @@ func (d *SOPExecutionDispatcher) processTask(ctx context.Context, workerID int, 
 		appendExecutedNode(exec, node, task.Attempt, "")
 		d.handleNodeSuccess(ctx, exec, node, graph, result, task, entryPolicy, latencyMs)
 	}
+}
+
+// logUnclaimedTask 记录一条因派发租约已被其他 worker 持有而丢弃的任务。
+func (d *SOPExecutionDispatcher) logUnclaimedTask(ctx context.Context, task *dispatchTask) {
+	if task == nil {
+		return
+	}
+	logger.Ctx(ctx).Info().
+		Uint("execution_id", task.ExecutionID).
+		Str("node_id", task.NodeID).
+		Int("attempt", task.Attempt).
+		Msg("[worker] dispatch lease held by another worker, drop duplicate task")
+}
+
+// releaseNodeDispatch 释放执行行派发租约（worker 收尾必须落库）。
+func (d *SOPExecutionDispatcher) releaseNodeDispatch(exec *model.SOPExecution, token string) {
+	releaseExecutionDispatchLease(d.execRepo, exec, token)
 }
 
 func (d *SOPExecutionDispatcher) loadExecution(ctx context.Context, execID uint) (*model.SOPExecution, error) {

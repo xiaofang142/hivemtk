@@ -652,7 +652,7 @@ func (s *ProbeService) checkProbeDailyQuota(ctx context.Context, weight int) err
 // 外部探针引擎（perplexity/kimi 等）按次计费，/geo/probe/test 与 /probe/all
 // 挂登录组且此前无任何配额——任意租户用户可无限触发真实消耗。
 // 计数走 Redis（cache 全局句柄，按租户+当日分键）；weight=本次消耗的付费调用数
-//（探针引擎调用 + 验证路径的 LLM 补全，验证接口与探针共用同一计数器）。
+// （探针引擎调用 + 验证路径的 LLM 补全，验证接口与探针共用同一计数器）。
 // Redis 不可用 fail-open 放行并告警（防滥用护栏非核心交易，不因护栏放大故障面）。
 // limit 读参数中心 geo.probe_daily_limit（默认 50，≤0 = 不限档）。
 func ProbeDailyQuotaGuard(ctx context.Context, weight int) error {

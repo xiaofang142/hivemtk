@@ -108,9 +108,11 @@ func maskMarketingFlowSecrets(flow *model.MarketingFlow) *model.MarketingFlow {
 		if config == nil {
 			continue
 		}
-		_, hasPlain := config[smtpPassConfigKey]
-		_, hasEnc := config[smtpPassEncConfigKey]
-		if !hasPlain && !hasEnc {
+		_, hasPlainSecret := config[smtpPassConfigKey]
+		if enc, _ := config[smtpPassEncConfigKey].(string); enc != "" {
+			hasPlainSecret = true
+		}
+		if !hasPlainSecret {
 			continue
 		}
 		delete(config, smtpPassConfigKey)

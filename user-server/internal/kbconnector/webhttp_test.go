@@ -11,6 +11,7 @@ import (
 
 // 上游清单 URL 指向普通网页时，必须归为「配置不合法」而不是服务端内部错误。
 func TestWebhttpProviderHTMLManifestIsInvalidInput(t *testing.T) {
+	allowLoopbackForTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<!doctype html><html><body>not a manifest</body></html>"))
@@ -41,6 +42,7 @@ func TestWebhttpProviderMissingManifestURLIsInvalidInput(t *testing.T) {
 // 非 200 的清单响应：错误文案只许带状态码与操作提示，禁止把上游响应体
 // （登录页/CDN 拦截页等远端内容）回显给 API 调用方（2026-10-31 api 全量回归）。
 func TestWebhttpProviderNon200DoesNotEchoUpstreamBody(t *testing.T) {
+	allowLoopbackForTest(t)
 	mark := "SECRET-UPSTREAM-PAGE-MARKER-1031"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -67,6 +69,7 @@ func TestWebhttpProviderNon200DoesNotEchoUpstreamBody(t *testing.T) {
 
 // 非 200 且上游回 HTML 页：提示里要给出「HTML 页面」的可操作方向，但同样不回显 body。
 func TestWebhttpProviderNon200HTMLPageHintsHTML(t *testing.T) {
+	allowLoopbackForTest(t)
 	mark := "SECRET-LOGIN-PAGE-MARKER-1031"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -90,6 +93,7 @@ func TestWebhttpProviderNon200HTMLPageHintsHTML(t *testing.T) {
 
 // 合法 JSON 清单仍应正常解析（含 UTF-8 BOM）。
 func TestWebhttpProviderValidManifest(t *testing.T) {
+	allowLoopbackForTest(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("\xEF\xBB\xBF{\"docs\":[{\"title\":\"a\",\"url\":\"https://example.com/a.md\"}]}"))

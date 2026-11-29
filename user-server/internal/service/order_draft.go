@@ -87,7 +87,7 @@ type DraftUpdates struct {
 	Note        *string  `json:"note,omitempty"`
 }
 
-// 草稿读写的三类可预期失败。
+// 草稿读写的四类可预期失败。
 //
 // 包级哨兵是为了 HTTP 层能把"这条不存在"与"库里读不动"翻成 404 与 500 两个状态码：
 // 只靠 fmt 的中文消息匹配，前端刷新列表（409/404）和重试打转（500）就分不开。
@@ -97,21 +97,22 @@ var (
 	ErrOrderDraftNotFound   = errors.New("订单草稿不存在")
 	ErrOrderDraftNotPending = errors.New("订单草稿已过待确认态")
 	ErrOrderDraftExpired    = errors.New("草稿已过期")
+	// ErrOrderServiceUnavailable 本进程没有真实建单通路（既无 OrderService 也无注入 seam）。
+	// 确认/对账必须在翻状态**之前**因此失败；HTTP 层翻 503（F-S094-04）。
+	ErrOrderServiceUnavailable = errors.New("订单服务不可用")
 )
 
 // DraftConfirmResult 草稿确认结果
 type DraftConfirmResult struct {
-	Draft         *OrderDraft  `json:"draft"`
-	OrderID       string       `json:"order_id"`
-	Order         *orderRecord `json:"order,omitempty"`
-	StageAdvanced string       `json:"stage_advanced"`
-	FollowUpID    string       `json:"followup_id,omitempty"`
-	// OrderProvisional 为真表示 order_id 是本进程临时生成的、orders 表里**没有**这一行。
-	//
-	// 它是"确认成功"这句话里唯一会被读反的半边：没有订单服务时确认仍然会翻草稿状态，
-	// 但若把这个号当真实订单回给销售，下一步（开票/发货/对账）就会打在一个不存在的单上。
-	// HTTP 出口必须把它透出去，而不是把订单号单独回一个看起来正常的字符串。
-	OrderProvisional bool `json:"order_provisional,omitempty"`
+	Draft   *OrderDraft `json:"draft"`
+	OrderID string      `json:"order_id"`
+	// OrderProvisional 保留字段名以兼容既有前端/响应契约；F-S094-04 起恒为 false。
+	// 本服务不再生成临时单号：没有真实建单通路时 Confirm 直接失败并保持草稿 pending，
+	// 所以 order_id 一旦有值，orders 表里就一定有这一行。
+	OrderProvisional bool         `json:"order_provisional,omitempty"`
+	Order            *orderRecord `json:"order,omitempty"`
+	StageAdvanced    string       `json:"stage_advanced"`
+	FollowUpID       string       `json:"followup_id,omitempty"`
 }
 
 type orderRecord struct {
@@ -601,6 +602,18 @@ func (s *OrderDraftService) Confirm(ctx context.Context, draftID, confirmedBy st
 		}
 		return nil, ErrOrderDraftExpired
 	}
+	// FA-ORDER-01 / F-S094-04：没有真实建单通路时必须在翻状态**之前**失败。
+	// 原实现退成"本进程临时单号 + confirmed"，写进 order_drafts.order_id 的号在 orders
+	// 表里并不存在，下游开票/发货/对账会打在一张不存在的单上。宁可不确认，也不产假单号。
+	createFn := s.createOrderFn
+	if createFn == nil {
+		if s.orderService == nil {
+			return nil, fmt.Errorf("%w：草稿 %s 未确认（仍为 %s），本进程未装配订单服务",
+				ErrOrderServiceUnavailable, draftID, cur.Status)
+		}
+		createFn = s.createOrderFromDraft
+	}
+
 	// 判 pending 与翻 confirmed 是一次加锁读里的一个动作（见 repository.MutatePending）：
 	// 分成两步 = 两个销售同时点确认时会各建一张订单。
 	draft, applied, err := s.store.mutateIfPending(ctx, draftID, func(d *OrderDraft) {
@@ -621,7 +634,6 @@ func (s *OrderDraftService) Confirm(ctx context.Context, draftID, confirmedBy st
 	if confirmedBy == "" {
 		confirmedBy = draft.OwnerID
 	}
-	orderID := ""
 
 	result := &DraftConfirmResult{
 		Draft:         draft,
@@ -629,68 +641,58 @@ func (s *OrderDraftService) Confirm(ctx context.Context, draftID, confirmedBy st
 	}
 
 	// FA-ORDER-01：草稿级幂等建单凭据。首次确认即固化（取 draft.ID），全程不变；
-	// 重试/重启/双确认都靠它保证"同一草稿至多一单"。
+	// 重试/重启/双确认/对账都靠它保证"同一草稿至多一单"（orders.idempotency_key 唯一索引兜底）。
 	if draft.IdempotencyKey == "" {
 		draft.IdempotencyKey = draft.ID
 	}
 
-	// 建单 seam：显式注入的 createOrderFn（测试用）优先；否则仅当真实 orderService
-	// 存在才走建单分支。orderService==nil 且未注入 seam 时保持原有"临时单号"口径，
-	// 不破坏既有无 orderService 的用例。
-	createFn := s.createOrderFn
-
-	var order *orderRecord
-	if s.orderService != nil || createFn != nil {
-		fn := createFn
-		if fn == nil {
-			fn = s.createOrderFromDraft
+	order, err := createFn(ctx, draft)
+	if err == nil && order == nil {
+		// seam 返回空结果与建单失败同义：不能把 confirmed 当成功回给调用方。
+		err = errors.New("订单创建返回为空")
+	}
+	if err != nil {
+		// FA-ORDER-01：建单失败不再只 return，先把草稿持久化为可恢复的 order_failed，
+		// 记下幂等键与失败原因，供 ReconcileDraft 对账/重试，不留死状态。
+		draft.Status = DraftStatusOrderFailed
+		draft.OrderFailedReason = err.Error()
+		if putErr := s.store.put(ctx, draft); putErr != nil {
+			// 回写也失败 = "订单没建出来"与"草稿已是 order_failed"都说不准，必须点名需人工核对，
+			// 不能吞掉这一次失败再回一句普通建单错误（F-S094-05）。
+			logger.Errorf("[order-draft] 建单失败后草稿 %s 状态回写也失败 ⇒ 状态未知，需人工核对：%v", draftID, putErr)
+			return result, fmt.Errorf("创建订单失败且草稿状态回写失败（状态未知，需人工核对）: %v（建单错误: %w）",
+				putErr, err)
 		}
-		var err error
-		order, err = fn(ctx, draft)
-		if err != nil {
-			// FA-ORDER-01：建单失败不再只 return，先把草稿持久化为可恢复的 order_failed，
-			// 记下幂等键与失败原因，供 ReconcileDraft 对账/重试，不留死状态。
-			draft.Status = DraftStatusOrderFailed
-			draft.OrderFailedReason = err.Error()
-			_ = s.store.put(ctx, draft)
-			return result, fmt.Errorf("创建订单失败（草稿已标记 %s，可用幂等键 %s 对账重试）: %w",
-				DraftStatusOrderFailed, draft.IdempotencyKey, err)
-		}
-		if order != nil {
-			orderID = order.ID
-			result.OrderID = orderID
-			result.Order = &orderRecord{
-				ID:          order.ID,
-				AccountID:   order.AccountID,
-				ProductName: draft.ProductName,
-				Quantity:    draft.Quantity,
-				UnitPrice:   draft.UnitPrice,
-				TotalAmount: draft.TotalAmount,
-				Status:      "pending",
-				Source:      "draft",
-				CreatedAt:   now,
-			}
-		}
-	} else {
-		orderID = generateTempOrderID()
-		result.OrderID = orderID
-		result.OrderProvisional = true
+		return result, fmt.Errorf("创建订单失败（草稿已标记 %s，可用幂等键 %s 对账重试）: %w",
+			DraftStatusOrderFailed, draft.IdempotencyKey, err)
 	}
 
-	if orderID != "" {
-		draft.OrderID = orderID
-		if err := s.store.put(ctx, draft); err != nil {
-			// FA-ORDER-01：订单已建但草稿关联落库失败——不再只记日志。
-			// 订单真实存在，标记 order_failed + 失败原因，可由 ReconcileDraft 按幂等键对账回填，
-			// 既不盲目重复建单（避免双单），也不把真实故障伪装成成功。
-			draft.Status = DraftStatusOrderFailed
-			draft.OrderFailedReason = "订单已创建但草稿关联失败，需对账: " + err.Error()
-			_ = s.store.put(ctx, draft)
-			logger.Errorf("[order-draft] 订单 %s 已创建但草稿 %s 的关联未落库 ⇒ 已标记 %s 待对账：%v",
-				orderID, draftID, DraftStatusOrderFailed, err)
-			return result, fmt.Errorf("订单 %s 已创建但草稿关联未落库（草稿已标记 %s，可按幂等键 %s 对账）: %w",
-				orderID, DraftStatusOrderFailed, draft.IdempotencyKey, err)
-		}
+	orderID := order.ID
+	result.OrderID = orderID
+	result.Order = &orderRecord{
+		ID:          order.ID,
+		AccountID:   order.AccountID,
+		ProductName: draft.ProductName,
+		Quantity:    draft.Quantity,
+		UnitPrice:   draft.UnitPrice,
+		TotalAmount: draft.TotalAmount,
+		Status:      "pending",
+		Source:      "draft",
+		CreatedAt:   now,
+	}
+
+	draft.OrderID = orderID
+	if err := s.store.put(ctx, draft); err != nil {
+		// FA-ORDER-01：订单已建但草稿关联落库失败——不再只记日志。
+		// 订单真实存在，标记 order_failed + 失败原因，可由 ReconcileDraft 按幂等键对账回填，
+		// 既不盲目重复建单（避免双单），也不把真实故障伪装成成功。
+		draft.Status = DraftStatusOrderFailed
+		draft.OrderFailedReason = "订单已创建但草稿关联失败，需对账: " + err.Error()
+		_ = s.store.put(ctx, draft)
+		logger.Errorf("[order-draft] 订单 %s 已创建但草稿 %s 的关联未落库 ⇒ 已标记 %s 待对账：%v",
+			orderID, draftID, DraftStatusOrderFailed, err)
+		return result, fmt.Errorf("订单 %s 已创建但草稿关联未落库（草稿已标记 %s，可按幂等键 %s 对账）: %w",
+			orderID, DraftStatusOrderFailed, draft.IdempotencyKey, err)
 	}
 
 	if s.journey != nil {
@@ -754,13 +756,21 @@ func (s *OrderDraftService) Confirm(ctx context.Context, draftID, confirmedBy st
 	return result, nil
 }
 
-// ReconcileDraft FA-ORDER-01：对账/重试入口。
-// 针对 order_failed 草稿按幂等键对账：若草稿已带 OrderID（建单成功仅关联失败），
-// 直接回填 confirmed 并清失败原因，不重复建单；否则走 createOrderFn（其幂等实现按
-// IdempotencyKey 去重，保证重启/双确认恰好一单），成功后关联草稿。
+// ReconcileDraft FA-ORDER-01：对账/重试入口（HTTP: POST /api/manage/order-drafts/:id/reconcile）。
+//
+// 两种 order_failed：
+//   - 订单已建、仅关联未落库（OrderID 非空）⇒ 只回填 confirmed，绝不重复建单；
+//   - 建单失败/响应丢失（OrderID 为空）⇒ 按幂等键重试建单，成功后回填关联。
+//
+// 并发：读—建—写不是一把锁（建单是 orders 表的外部写，持草稿行锁跨写会互相等待），
+// 所以最终回填写入是状态 CAS（store.reconcileOrderFailed）。落败方回读赢家写下的订单号，
+// 而不是用整行覆盖成自己那份——否则两个并发对账会留下一张孤儿订单（F-S094-14）。
 func (s *OrderDraftService) ReconcileDraft(ctx context.Context, draftID string) (*DraftConfirmResult, error) {
 	draft, err := s.store.get(ctx, draftID)
-	if err != nil || draft == nil {
+	if err != nil {
+		return nil, fmt.Errorf("读取草稿 %s 失败: %w", draftID, err)
+	}
+	if draft == nil {
 		return nil, ErrOrderDraftNotFound
 	}
 	if draft.Status != DraftStatusOrderFailed {
@@ -772,35 +782,67 @@ func (s *OrderDraftService) ReconcileDraft(ctx context.Context, draftID string) 
 
 	// 情形一：订单已建（关联失败），只回填关联，绝不重复建单。
 	if draft.OrderID != "" {
-		draft.Status = DraftStatusConfirmed
-		draft.OrderFailedReason = ""
-		draft.UpdatedAt = time.Now()
-		if putErr := s.store.put(ctx, draft); putErr != nil {
-			return nil, fmt.Errorf("对账回填订单关联失败: %w", putErr)
+		existing := draft.OrderID
+		applied, casErr := s.store.reconcileOrderFailed(ctx, draftID, existing, false)
+		if casErr != nil {
+			return nil, fmt.Errorf("对账回填订单关联失败: %w", casErr)
 		}
-		return &DraftConfirmResult{Draft: draft, OrderID: draft.OrderID}, nil
+		if applied {
+			draft.Status = DraftStatusConfirmed
+			draft.OrderFailedReason = ""
+			return &DraftConfirmResult{Draft: draft, OrderID: existing}, nil
+		}
+		return s.reconcileAfterCASLoss(ctx, draftID)
 	}
 
-	// 情形二：建单失败/响应丢失，按幂等键重试建单（createOrderFn 幂等去重 ⇒ 恰好一单）。
+	// 情形二：建单失败/响应丢失，按幂等键重试建单（仓储按 IdempotencyKey 去重 ⇒ 恰好一单）。
 	createFn := s.createOrderFn
 	if createFn == nil {
+		if s.orderService == nil {
+			return nil, fmt.Errorf("%w：无法对账草稿 %s（本进程未装配订单服务），草稿仍为 %s",
+				ErrOrderServiceUnavailable, draftID, DraftStatusOrderFailed)
+		}
 		createFn = s.createOrderFromDraft
 	}
 	order, err := createFn(ctx, draft)
+	if err == nil && order == nil {
+		err = errors.New("对账重建订单返回空结果")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("对账重建订单失败（草稿仍为 %s，可再次重试）: %w", DraftStatusOrderFailed, err)
 	}
-	if order == nil {
-		return nil, fmt.Errorf("对账重建订单返回空结果（草稿仍为 %s）", DraftStatusOrderFailed)
+	orderID := order.ID
+	applied, casErr := s.store.reconcileOrderFailed(ctx, draftID, orderID, true)
+	if casErr != nil {
+		return nil, fmt.Errorf("对账重建成功但草稿关联落库失败: %w", casErr)
 	}
-	draft.OrderID = order.ID
+	if !applied {
+		// 并发对账/人工确认已先行：回读当前行，返回赢家写下的那一单。
+		return s.reconcileAfterCASLoss(ctx, draftID)
+	}
+	draft.OrderID = orderID
 	draft.Status = DraftStatusConfirmed
 	draft.OrderFailedReason = ""
 	draft.UpdatedAt = time.Now()
-	if putErr := s.store.put(ctx, draft); putErr != nil {
-		return nil, fmt.Errorf("对账重建成功但草稿关联落库失败: %w", putErr)
+	return &DraftConfirmResult{Draft: draft, OrderID: orderID}, nil
+}
+
+// reconcileAfterCASLoss CAS 落败后的统一出口：回读当前行。
+// 已 confirmed 且有订单号 ⇒ 返回那一单（对调用方等价于"对账已由并发调用完成"）；
+// 否则把当前状态原样报出去，让调用方决定重试还是人工介入。
+func (s *OrderDraftService) reconcileAfterCASLoss(ctx context.Context, draftID string) (*DraftConfirmResult, error) {
+	cur, err := s.store.get(ctx, draftID)
+	if err != nil {
+		return nil, fmt.Errorf("对账 CAS 落败后回读草稿 %s 失败: %w", draftID, err)
 	}
-	return &DraftConfirmResult{Draft: draft, OrderID: order.ID}, nil
+	if cur == nil {
+		return nil, fmt.Errorf("%w：草稿 %s 不存在", ErrOrderDraftNotFound, draftID)
+	}
+	if cur.Status == DraftStatusConfirmed && cur.OrderID != "" {
+		return &DraftConfirmResult{Draft: cur, OrderID: cur.OrderID}, nil
+	}
+	return nil, fmt.Errorf("对账写入未生效：草稿 %s 当前状态 %s（订单 %q），可重试",
+		draftID, cur.Status, cur.OrderID)
 }
 
 // Cancel 销售取消草稿

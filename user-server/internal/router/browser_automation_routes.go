@@ -150,11 +150,25 @@ func SetupBrowserAutomationRoutes(auth *gin.RouterGroup, engine *gin.Engine, gor
 	ba.GET("/platforms", platformCtrl.List)
 	ba.GET("/platforms/:id/locators", platformCtrl.Locators)
 
-	// Admin 专用
+	// 租户 admin 专用（操作租户内数据）
 	baAdmin := ba.Group("")
 	baAdmin.Use(middleware.AdminAuthMiddleware())
-	baAdmin.POST("/host/token/reset", hostCtrl.ResetToken)
 	baAdmin.POST("/profile/recover", taskCtrl.RecoverProfile) // Chunk2：主 Profile 熔断人工恢复
+
+	// 平台运营方专用（操作实例级凭证/进程级状态）。
+	// F-S058-01：Host token 是**实例级**通道凭证（KV 走平台配置，WS 握手发生在租户解析之前），
+	// 轮换它等于换掉全实例唯一 Host 的归属。AdminAuthMiddleware 只判 role=="admin"，
+	// SaaS 模式下租户 admin 也过——于是任何一个租户管理员都能重置平台 Host token 并拿到
+	// 一条绑定别人身份的令牌。这条路由必须与 systemAdmin 同档：PlatformOperatorMiddleware。
+	baPlatform := ba.Group("")
+	baPlatform.Use(middleware.PlatformOperatorMiddleware())
+	// 控制器需要区分「平台运营方」与「租户管理员」来自证归属（两个角色都是 admin）。
+	// 标记只在这条守卫**通过之后**写入；守卫失败时请求已被 abort，标记不会出现。
+	baPlatform.Use(func(c *gin.Context) {
+		c.Set("platform_operator", true)
+		c.Next()
+	})
+	baPlatform.POST("/host/token/reset", hostCtrl.ResetToken)
 
 	// --- Host WebSocket（双层防护：token + 本地回环 IP；fail-closed）---
 	engine.GET("/api/browser/host-ws", bactrl.NewHostWSHandler(registry, kvRepo).Handle)

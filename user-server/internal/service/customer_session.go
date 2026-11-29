@@ -368,7 +368,11 @@ func (s *CustomerSessionService) GetMessages(ctx context.Context, sessionID stri
 // UpdateSessionStatus 更新会话状态
 //
 // 幂等保护: 对已处于目标状态的会话重复调用不会产生副作用
-// (如 agent active_sessions 不会被重复扣减)
+// (如 agent active_sessions 不会被重复扣减)。
+//
+// F-S082-08：幂等判定下推到单条 UPDATE（status <> ?），只有真正完成迁移的
+// 那次调用（RowsAffected==1）才会扣减坐席负载、推 WS、撤销待办、发 CSAT 与
+// session_resolved 事件；并发的第二个 resolve/close 直接 no-op。
 func (s *CustomerSessionService) UpdateSessionStatus(ctx context.Context, sessionID uint, status model.SessionStatus) error {
 	session, err := s.sessionRepo.GetByID(ctx, sessionID)
 	if err != nil {
@@ -378,18 +382,22 @@ func (s *CustomerSessionService) UpdateSessionStatus(ctx context.Context, sessio
 		return errors.New("会话不存在")
 	}
 
-	if err := s.sessionRepo.UpdateStatus(ctx, sessionID, status); err != nil {
+	changed, err := s.sessionRepo.UpdateStatusIfChanged(ctx, sessionID, status)
+	if err != nil {
 		return err
 	}
+	if !changed {
+		return nil
+	}
 
-	if (status == model.SessionStatusResolved || status == model.SessionStatusClosed) &&
-		session.AgentID > 0 && session.Status != status {
+	terminal := status == model.SessionStatusResolved || status == model.SessionStatusClosed
+	if terminal && session.AgentID > 0 {
 		if e := s.agentRepo.DecrementActiveSessions(ctx, session.AgentID); e != nil {
 			logger.Warnf("[Session] 坐席活跃会话计数扣减失败 agentID=%d: %v", session.AgentID, e)
 		}
 	}
 
-	if session.AgentID > 0 && session.Status != status {
+	if session.AgentID > 0 {
 		if e := websocket.NotifySessionUpdate(ctx, strconv.FormatUint(uint64(session.AgentID), 10), map[string]any{
 			"session_id": session.SessionID,
 			"status":     status,
@@ -398,7 +406,7 @@ func (s *CustomerSessionService) UpdateSessionStatus(ctx context.Context, sessio
 		}
 	}
 
-	if (status == model.SessionStatusResolved || status == model.SessionStatusClosed) && session.Status != status {
+	if terminal {
 		// 统一待办收口：会话都结束了，池子里那条"这条会话等人工"必须跟着落定。
 		cancelOpenHumanTaskForSession(ctx, session.SessionID, status)
 

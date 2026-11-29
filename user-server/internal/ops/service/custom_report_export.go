@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/ops/model"
+	"hivemtk-user/internal/pkg/utils"
 )
 
 // CSVExportMaxRows CSV 同步导出行数上限的代码兜底值，与参数中心
@@ -46,11 +47,26 @@ func (s *CustomReportService) ExportReportCSV(ctx context.Context, w io.Writer, 
 	return ExportReportDataCSV(w, data)
 }
 
-// ExportReportDataCSV 行数校验 + CSV 写出（独立导出便于单测覆盖上限语义）。
-func ExportReportDataCSV(w io.Writer, data *model.ReportData) error {
+// CheckCSVExportLimit 预检导出上限。
+//
+// 控制器必须在写 Content-Type/Content-Disposition 之前调用：一旦 CSV 响应头
+// 提交，再返回 4xx/5xx 就把 JSON 错误体追加进了 CSV 流，浏览器会存下一个
+// 既不是 CSV 也不是 JSON 的坏文件。
+func CheckCSVExportLimit(data *model.ReportData) error {
+	if data == nil {
+		return nil
+	}
 	limit := int64(csvExportMaxRows())
 	if data.Total > limit || int64(len(data.Data)) > limit {
 		return fmt.Errorf("%w（当前上限 %d 行）", ErrReportTooManyRows, limit)
+	}
+	return nil
+}
+
+// ExportReportDataCSV 行数校验 + CSV 写出（独立导出便于单测覆盖上限语义）。
+func ExportReportDataCSV(w io.Writer, data *model.ReportData) error {
+	if err := CheckCSVExportLimit(data); err != nil {
+		return err
 	}
 	return writeReportCSV(w, data)
 }
@@ -111,7 +127,7 @@ func formatCSVCell(v any) string {
 	case nil:
 		return ""
 	case string:
-		return t
+		return utils.CSVSafeCell(t)
 	case bool:
 		return strconv.FormatBool(t)
 	case int:
@@ -123,6 +139,6 @@ func formatCSVCell(v any) string {
 	case time.Time:
 		return t.Format("2006-01-02 15:04:05")
 	default:
-		return fmt.Sprintf("%v", t)
+		return utils.CSVSafeCell(fmt.Sprintf("%v", t))
 	}
 }

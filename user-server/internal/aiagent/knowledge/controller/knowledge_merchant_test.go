@@ -63,6 +63,9 @@ func setupKMRouter(t *testing.T, ctrl *KnowledgeMerchantController) *gin.Engine 
 	group.Use(func(c *gin.Context) {
 		c.Set("operator", "tester")
 		c.Set("user_id", "u-1")
+		// F-S066-04：token 签发/吊销与外部凭证写入收为超管档；
+		// 本组用例验证业务行为，统一以超管身份进入。
+		c.Set("role", "admin")
 		c.Next()
 	})
 	ctrl.RegisterRoutes(group)

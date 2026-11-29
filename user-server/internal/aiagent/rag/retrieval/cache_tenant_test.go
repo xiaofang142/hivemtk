@@ -83,7 +83,7 @@ func TestRagSearch_ValidatesKBBeforeCacheHit(t *testing.T) {
 		t.Fatal("首次 Search 无结果，缓存路径未被覆盖")
 	}
 
-	cacheKey := fmt.Sprintf("search:%s:%s:%v", "kb_guard", "归属", params)
+	cacheKey := fmt.Sprintf("search:%s:g%d:%s:%v", "kb_guard", service.kbCacheGeneration(ctx, "kb_guard"), "归属", params)
 	if _, ok := memCache.Get(ctx, cacheKey); !ok {
 		t.Fatal("首次 Search 未写入缓存")
 	}
@@ -120,7 +120,7 @@ func TestRagSearch_CacheKeysScopedPerTenant(t *testing.T) {
 		t.Fatalf("Search: %v", err)
 	}
 
-	cacheKey := fmt.Sprintf("search:%s:%s:%v", "kb_scope", "作用域", params)
+	cacheKey := fmt.Sprintf("search:%s:g%d:%s:%v", "kb_scope", service.kbCacheGeneration(ctxA, "kb_scope"), "作用域", params)
 	if _, ok := memCache.Get(ctxA, cacheKey); !ok {
 		t.Fatal("未按租户前缀写入缓存键")
 	}

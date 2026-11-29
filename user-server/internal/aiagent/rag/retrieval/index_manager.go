@@ -35,10 +35,9 @@ func (im *InMemoryIndexManager) BuildIndex(ctx context.Context, kbID string, chu
 		return errors.New("kbID cannot be empty")
 	}
 
-	if len(chunks) == 0 {
-		return errors.New("chunks cannot be empty")
-	}
-
+	// 空切片 = 清空该库索引（BuildIndex 是全量替换语义）。
+	// 删除知识库最后一篇文档时必须能走到这里：旧实现直接报 "chunks cannot be empty"，
+	// 于是最后一篇文档永远删不掉，storage 里的删除也永远执行不到。
 	im.mutex.Lock()
 	defer im.mutex.Unlock()
 

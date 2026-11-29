@@ -85,7 +85,7 @@ func c01DispatcherAt(t *testing.T, baseURL, providerName string) *llm.Dispatcher
 	disp := llm.NewDispatcher(llm.NewLLMService())
 	disp.AddProvider(llm.ProviderConfig{
 		Name: providerName, APIKey: "test", BaseURL: baseURL,
-		APIType: "openai", Model: "fake", Enabled: true,
+		APIType: "openai", Model: "fake", Enabled: true, AllowPrivateBaseURL: true,
 	})
 	for _, sc := range []llm.DispatchScenario{
 		llm.ScenarioSOPReply, llm.ScenarioObjection, llm.ScenarioFriendlyChat,

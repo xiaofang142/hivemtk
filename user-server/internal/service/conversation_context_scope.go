@@ -56,7 +56,15 @@ func resolveConversationContextID(ctx context.Context, accountID uint, convID st
 	if err != nil {
 		return "", err
 	}
-	if ch == nil || ch.TenantID != tid {
+	if ch == nil {
+		// channels 是全局目录：预设行 tenant_id=0，租户作用域查不到时必须回落
+		// 全局模板行；否则自动回复/线索发现的双向备注全部被判「归属不明确」。
+		ch, err = r.channelRepo.GetByID(tenant.WithSystemScope(ctx), repository.ChannelGlobalTenantID, acc.ChannelID)
+		if err != nil {
+			return "", err
+		}
+	}
+	if ch == nil || (ch.TenantID != tid && ch.TenantID != repository.ChannelGlobalTenantID) {
 		return "", ErrConversationContextScope
 	}
 	if len(scopes) == 1 {

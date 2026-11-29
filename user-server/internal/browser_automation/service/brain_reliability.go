@@ -64,6 +64,12 @@ func brainPlanStepRejection(action string) string {
 		// G17：captureVisibleTab 必然把 tab 切到用户前台抢焦点，Brain 轮内一律拒绝（文案逐字锁定）。
 		return "screenshot → 被拒绝（Brain 模式禁止抢焦点截图，请用 snapshot/markdown 观察）"
 	}
+	if action == "open_tab" {
+		// F-S059-01：护栏第 1 条早就写着「Brain 轮内禁止 open_tab」，但闸门把它当白名单动作放行——
+		// 于是被注入的页面快照可以让计划跳到任意主机（扩展侧只查 ^https?://）。服务端闸门
+		// 必须与 prompt 同判据：每轮系统已自动打开目标页，页面内跳转走 click。
+		return "open_tab → 被拒绝（Brain 轮内禁止自主导航：每轮系统已自动打开目标页，跳转请用 click）"
+	}
 	if dto.IsKnownStepAction(action) {
 		return ""
 	}

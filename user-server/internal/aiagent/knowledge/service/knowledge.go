@@ -80,8 +80,11 @@ type KnowledgeService struct {
 	// reindexEmbed is a narrow seam for the synchronous reindex path. Normal
 	// imports continue to use the concrete service directly.
 	reindexEmbed func(context.Context, *llm.EmbeddingService, *llm.EmbeddingConfig, []string) ([][]float32, error)
-	llmSvc       *llm.LLMService
-	ragSearcher  *RagSearcher
+	// searchIndexFn 检索实现覆盖（仅测试注入；零值＝ragSearcher.SearchIndex）。
+	// 用来在不依赖 DB/embedding 栈的前提下锁定 Search 的阈值过滤契约。
+	searchIndexFn func(ctx context.Context, productID, query string, topK int, metadata map[string]string) ([]MerchantRAGChunk, error)
+	llmSvc        *llm.LLMService
+	ragSearcher   *RagSearcher
 }
 
 // KnowledgeServiceDeps 仓储依赖集合（装配点/测试显式注入；替代 *gorm.DB 形参）。
@@ -417,22 +420,51 @@ func (s *KnowledgeService) EmbedAndPersistChunks(ctx context.Context, numericPro
 	})
 }
 
-// Search 检索知识库
-func (s *KnowledgeService) Search(ctx context.Context, productID string, query string, topK int, threshold float64) ([]model.KnowledgeChunk, error) {
+// NormalizeSimilarityThreshold 把调用方传入的相似度阈值收敛到 [0,1]。
+//
+// 负数与 NaN 视为 0（不过滤）；>1 视为 1。审计日志（KnowledgeSearchLog.
+// SimilarityThreshold）必须记录收敛后的值，否则会声称应用了一个实际未生效的阈值
+// （F-S067-01：controller 默认写 0.6，而 Search 此前从未使用该参数）。
+func NormalizeSimilarityThreshold(threshold float64) float64 {
+	// 用 !(>0) 而不是 <0：NaN 与负数在此处同一处置，且不引入 math 依赖。
+	if !(threshold > 0) {
+		return 0
+	}
+	if threshold > 1 {
+		return 1
+	}
+	return threshold
+}
 
-	if s.ragSearcher == nil {
-		return nil, errors.New("rag searcher 未初始化")
+// Search 检索知识库
+//
+// threshold 是生效的相似度下限：与 Playground 同口径，在 SearchIndex 返回的命中
+// （Score 已含分段权重，由 rankMerchantChunks 折算）上后置过滤；0 表示不过滤。
+// F-S067-01：此前该参数被接收后从未读取，接口返回低于请求下限的分段，而检索日志
+// 已按"阈值已应用"记账——两处检索体验与质量看板因此对不上。
+func (s *KnowledgeService) Search(ctx context.Context, productID string, query string, topK int, threshold float64) ([]model.KnowledgeChunk, error) {
+	threshold = NormalizeSimilarityThreshold(threshold)
+
+	searchIndex := s.searchIndexFn
+	if searchIndex == nil {
+		if s.ragSearcher == nil {
+			return nil, errors.New("rag searcher 未初始化")
+		}
+		searchIndex = s.ragSearcher.SearchIndex
 	}
 
 	// D-27：必须走 SearchIndex 带上 product_id 过滤。此前调用的是全库检索 Search，
 	// 再把请求的 productID 回填到每条结果上——别的产品的文档会被贴上本产品标签返回，
 	// 前端"产品级检索"看到的其实是跨产品内容（串数据）。
-	ragChunks, err := s.ragSearcher.SearchIndex(ctx, productID, query, topK, nil)
+	ragChunks, err := searchIndex(ctx, productID, query, topK, nil)
 	if err != nil {
 		return nil, fmt.Errorf("混合检索失败: %w", err)
 	}
 	out := make([]model.KnowledgeChunk, 0, len(ragChunks))
 	for _, c := range dedupeMerchantChunks(ragChunks) {
+		if c.Score < threshold {
+			continue
+		}
 		out = append(out, knowledgeChunkFromMerchant(productID, c))
 	}
 	return out, nil

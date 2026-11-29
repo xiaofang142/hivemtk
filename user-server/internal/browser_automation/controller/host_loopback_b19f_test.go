@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,11 +85,26 @@ func b19fWSCall(t *testing.T, h *HostWSHandler, remoteAddr string, headers map[s
 
 func b19fReset(t *testing.T, c *HostController) (int, b19fResp) {
 	t.Helper()
+	return b19fResetAs(t, c, b19fOwner, "admin", false)
+}
+
+// b19fResetAs 以指定身份打重置接口。operator=false 模拟「租户 admin」——角色是 admin，
+// 但路由层平台运营方标记不存在（F-S058-01 的核心区分）。
+func b19fResetAs(t *testing.T, c *HostController, caller uint, role string, operator bool) (int, b19fResp) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(w)
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/browser-automation/host/token/reset", nil)
-	ctx.Set("user_id", b19fOwner)
+	if caller != 0 {
+		ctx.Set("user_id", caller)
+	}
+	if role != "" {
+		ctx.Set("role", role)
+	}
+	if operator {
+		ctx.Set(platformOperatorCtxKey, true)
+	}
 	c.ResetToken(ctx)
 	var b b19fResp
 	if e := json.Unmarshal(w.Body.Bytes(), &b); e != nil {
@@ -192,15 +208,19 @@ func TestB19FResetTokenMessageMatchesPrevTokenLifetime(t *testing.T) {
 		t.Fatalf("无存量 token 时首次重置 → HTTP %d want 200（msg=%q）", code, b1.Message)
 	}
 	first := b19fToken(t, b1)
-	// KV 里没有任何归属线索时，重置落到默认 admin(1)——本用例后面两次 Validate 的归属都以此为前提。
-	if !strings.HasPrefix(first, "bh_1_") {
-		t.Fatalf("无存量 token 时首次重置应生成默认归属的 token，实际 %q", first)
+	// F-S058-01：无存量 token 时，新 token 绑定**调用方**而不是默认 admin(1)。
+	// 旧实现回 bh_1_，调用方拿到的是别人的通道凭证。
+	if !strings.HasPrefix(first, "bh_"+strconv.FormatUint(uint64(b19fOwner), 10)+"_") {
+		t.Fatalf("首次重置应绑定调用方 %d，实际 %q", b19fOwner, first)
 	}
 	if strings.Contains(b1.Message, "24h") || strings.Contains(b1.Message, "24 小时") {
 		t.Errorf("重置文案向运维承诺了实现里不存在的过期时间：%q", b1.Message)
 	}
 	if !strings.Contains(b1.Message, "下一次重置") {
 		t.Errorf("重置文案没说明旧 token 真正的失效条件：%q", b1.Message)
+	}
+	if !strings.Contains(b1.Message, "展示一次") {
+		t.Errorf("重置文案没说明 token 只展示一次（F-S058-01 的契约半边）：%q", b1.Message)
 	}
 
 	_, b2 := b19fReset(t, c)
@@ -215,7 +235,76 @@ func TestB19FResetTokenMessageMatchesPrevTokenLifetime(t *testing.T) {
 		t.Fatal("旧 token 已判失效：文案与实现的锁该同步更新（见 controller/host.go ResetToken）")
 	}
 	// 轮换不得偷偷改归属：token 里的 userID 是「命令只投归属 Host」那条多租户边界。
-	if id, ok := basvc.ValidateHostToken(ctx, kv, second); !ok || id != 1 {
-		t.Errorf("第二次重置的新 token 归属 %d ok=%v，want 1/true（EnsureHostToken 默认 admin=1）", id, ok)
+	// 归属=调用方；调用方两次相同，第二次重置必须保持同一归属。
+	if id, ok := basvc.ValidateHostToken(ctx, kv, second); !ok || id != b19fOwner {
+		t.Errorf("第二次重置的新 token 归属 %d ok=%v，want %d/true", id, ok, b19fOwner)
+	}
+}
+
+// TestB19FResetTokenRejectsTenantAdminRotatingForeignToken F-S058-01 红腿：
+// 租户 admin（role=admin、无平台运营方标记）持有别人的 Host token 时，重置必须 403，
+// 且响应里绝不能出现 token——旧实现正是把上一任的 userID 抄进新 token 回给他。
+func TestB19FResetTokenRejectsTenantAdminRotatingForeignToken(t *testing.T) {
+	kv := b19fKV()
+	ctx := context.Background()
+	const legitOwner = uint(900001)
+	legit, err := basvc.GenerateHostToken(legitOwner)
+	if err != nil {
+		t.Fatalf("生成 Host token 失败：%v", err)
+	}
+	if _, err := kv.Upsert(ctx, "browser_host_token", legit); err != nil {
+		t.Fatalf("写入 token 失败：%v", err)
+	}
+	c := NewHostController(basvc.NewHostRegistry(), kv)
+
+	code, b := b19fResetAs(t, c, b19fOwner, "admin", false)
+	if code != http.StatusForbidden {
+		t.Fatalf("租户 admin 重置他人 token → HTTP %d want 403（msg=%q）", code, b.Message)
+	}
+	if len(b.Data) > 0 && strings.Contains(string(b.Data), "bh_") {
+		t.Errorf("403 响应仍带出了 token：%s", b.Data)
+	}
+	// KV 必须原样不动：拒绝不能有副作用（不能把旧值滚进 _prev 再失败）。
+	if got, _ := kv.Get(ctx, "browser_host_token"); got != legit {
+		t.Errorf("被拒绝的重置改写了 KV：%q → %q", legit, got)
+	}
+}
+
+// TestB19FResetTokenOperatorRebindsToCaller 平台运营方可以轮换他人的 Host token，
+// 但拿到的新 token 必须绑定**他自己**（而不是被轮换者）——这样「谁持有 token 谁就是 Host」
+// 始终成立，运营方不会意外冒充别人。
+func TestB19FResetTokenOperatorRebindsToCaller(t *testing.T) {
+	kv := b19fKV()
+	ctx := context.Background()
+	const previousOwner = uint(900002)
+	old, err := basvc.GenerateHostToken(previousOwner)
+	if err != nil {
+		t.Fatalf("生成 Host token 失败：%v", err)
+	}
+	if _, err := kv.Upsert(ctx, "browser_host_token", old); err != nil {
+		t.Fatalf("写入 token 失败：%v", err)
+	}
+	c := NewHostController(basvc.NewHostRegistry(), kv)
+
+	code, b := b19fResetAs(t, c, b19fOwner, "admin", true)
+	if code != http.StatusOK {
+		t.Fatalf("平台运营方轮换 → HTTP %d want 200（msg=%q）", code, b.Message)
+	}
+	tok := b19fToken(t, b)
+	if id, ok := basvc.ValidateHostToken(ctx, kv, tok); !ok || id != b19fOwner {
+		t.Errorf("新 token 归属 %d ok=%v，want %d/true（必须绑定调用方）", id, ok, b19fOwner)
+	}
+	// 旧 token 仍作为 _prev 候选：轮换宽限期语义不变。
+	if id, ok := basvc.ValidateHostToken(ctx, kv, old); !ok || id != previousOwner {
+		t.Errorf("旧 token 在 _prev 中应仍可用且保留原归属，got %d/%v", id, ok)
+	}
+}
+
+// TestB19FResetTokenRequiresIdentity 无登录身份一律 401，不得靠「默认 admin=1」兜底。
+func TestB19FResetTokenRequiresIdentity(t *testing.T) {
+	c := NewHostController(basvc.NewHostRegistry(), b19fKV())
+	code, b := b19fResetAs(t, c, 0, "admin", true)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("无 user_id 重置 → HTTP %d want 401（msg=%q）", code, b.Message)
 	}
 }

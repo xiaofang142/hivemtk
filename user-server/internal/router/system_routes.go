@@ -82,6 +82,9 @@ func setupSystemRoutes(tenantAdmin, systemAdmin *gin.RouterGroup, gormDB *gorm.D
 func setupRagRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	ragRepo := knowledgerepo.NewRagConfigRepository(gormDB)
 	llmService := llm.NewLLMService()
+	// 内存引擎仅在显式注入 KBID / three-tier 的兼容路径使用；live 端点
+	// （/rag-config/query、/rag-config/process-message）改为 pgvector 召回 +
+	// QueryWithChunks，不再从这个装配时永远为空的引擎取答案（S073-01）。
 	rageEngine := rag_core.NewRAGEngine(nil)
 	ragCoreService := rag_service.NewRAGService(llmService, rageEngine)
 	docProcessor := etl.NewDocumentProcessor(nil)

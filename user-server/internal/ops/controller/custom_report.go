@@ -268,6 +268,13 @@ func (c *CustomReportController) ExportCSV(ginCtx *gin.Context) {
 		return
 	}
 
+	// 行数上限必须在写响应头之前预检：ExportReportDataCSV 内部虽然还会再查一次，
+	// 但那时 Content-Type 已提交，400 错误体会被追加进 CSV 流。
+	if err := service.CheckCSVExportLimit(data); err != nil {
+		replyReportError(ginCtx, err, "导出报表")
+		return
+	}
+
 	ginCtx.Header("Content-Type", "text/csv; charset=utf-8")
 	ginCtx.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="report_%d.csv"`, id))
 	if err := service.ExportReportDataCSV(ginCtx.Writer, data); err != nil {

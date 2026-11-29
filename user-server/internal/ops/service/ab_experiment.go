@@ -8,6 +8,7 @@ import (
 	"hivemtk-user/internal/ops/repository"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"math"
+	"strconv"
 
 	"gorm.io/gorm"
 )
@@ -16,6 +17,9 @@ import (
 var (
 	ErrExperimentNotEditable    = errors.New("实验已启动，版本与分桶身份已冻结，不可编辑变体")
 	ErrExperimentHistoricalData = errors.New("实验已有转化事件或结果，编辑会破坏历史事件追溯，需先走数据迁移")
+	// ErrExperimentNotDeletable 仅草稿可删除：运行中/已完成实验带着已收集的
+	// 归因数据，直接删除会静默销毁实验历史。
+	ErrExperimentNotDeletable = errors.New("仅草稿状态的实验可删除；运行中/已完成实验请先归档")
 )
 
 // ABExperimentService A/B 测试服务
@@ -193,12 +197,17 @@ func (s *ABExperimentService) UpdateExperiment(ctx context.Context, id uint, req
 	return updated, nil
 }
 
-// DeleteExperiment 删除实验
+// DeleteExperiment 删除实验。
+//
+// 单事务 + 状态守卫：仅 draft 可删；events/results/variants/experiment 在同一事务
+// 内按依赖顺序删除，任何一步失败整体回滚，不留下「变体已删、实验还在」或
+// 「实验已删、事件/结果悬空」的半套数据。
 func (s *ABExperimentService) DeleteExperiment(ctx context.Context, id uint) error {
-	if err := s.variantRepo.DeleteByExperiment(ctx, id); err != nil {
-		return err
+	err := s.experimentRepo.DeleteDraftWithDependents(ctx, id)
+	if errors.Is(err, repository.ErrABExperimentNotDraft) {
+		return ErrExperimentNotDeletable
 	}
-	return s.experimentRepo.Delete(ctx, id)
+	return err
 }
 
 // StartExperiment 启动实验
@@ -391,6 +400,10 @@ func (s *ABExperimentService) GetSequentialTest(ctx context.Context, experimentI
 	return map[string]any{"method": "sequential", "result": v}, nil
 }
 
+// abAnalyticsEventLimit 统计类读取的硬上限。达到上限即视为截断样本，
+// 响应必须带 truncated/degraded 标记，不能把子集当全量结论。
+const abAnalyticsEventLimit = 5000
+
 // GetDiagnostics SRM + 最小样本 + 多曝光诊断
 func (s *ABExperimentService) GetDiagnostics(ctx context.Context, experimentID uint) (map[string]any, error) {
 	if err := s.ensureExperimentExists(ctx, experimentID); err != nil {
@@ -400,15 +413,27 @@ func (s *ABExperimentService) GetDiagnostics(ctx context.Context, experimentID u
 	if err != nil {
 		return nil, err
 	}
-	multi := s.countMultiExposeUsers(ctx, experimentID)
-	d := Diagnostics(counts, multi)
-	return map[string]any{"diagnostics": d}, nil
+	multi, truncated, err := s.countMultiExposeUsers(ctx, experimentID)
+	if err != nil {
+		// 读取失败不能伪装成「0 个多曝光用户 = 质量检查通过」。
+		logger.Warnf("[ABExperiment] 多曝光诊断读取失败 experimentID=%d: %v", experimentID, err)
+		return map[string]any{
+			"diagnostics": nil,
+			"degraded":    true,
+			"error":       "转化事件读取失败，多曝光诊断不可用",
+		}, nil
+	}
+	out := map[string]any{"diagnostics": Diagnostics(counts, multi)}
+	if truncated {
+		out["truncated"] = true
+	}
+	return out, nil
 }
 
-func (s *ABExperimentService) countMultiExposeUsers(ctx context.Context, experimentID uint) int {
-	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, 5000)
+func (s *ABExperimentService) countMultiExposeUsers(ctx context.Context, experimentID uint) (int, bool, error) {
+	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, abAnalyticsEventLimit)
 	if err != nil {
-		return 0
+		return 0, false, err
 	}
 	userVariants := map[string]map[uint]bool{}
 	for _, e := range events {
@@ -426,7 +451,7 @@ func (s *ABExperimentService) countMultiExposeUsers(ctx context.Context, experim
 			multi++
 		}
 	}
-	return multi
+	return multi, len(events) >= abAnalyticsEventLimit, nil
 }
 
 // GetCUPED CUPED 方差缩减（协变量=实验前事件计数；无数据退化）
@@ -440,10 +465,15 @@ func (s *ABExperimentService) GetCUPED(ctx context.Context, experimentID uint) (
 	}
 	users, err := s.cupedUserMetrics(ctx, experimentID)
 	if err != nil {
-		users = nil
+		// 降级但不静默：调用方必须知道这不是「无协变量可用」而是读取失败。
+		logger.Warnf("[ABExperiment] CUPED 协变量读取失败 experimentID=%d: %v", experimentID, err)
+		return map[string]any{
+			"cuped":    CUPED(counts, nil),
+			"degraded": true,
+			"error":    "协变量读取失败，CUPED 结果已降级",
+		}, nil
 	}
-	res := CUPED(counts, users)
-	return map[string]any{"cuped": res}, nil
+	return map[string]any{"cuped": CUPED(counts, users)}, nil
 }
 
 func (s *ABExperimentService) cupedUserMetrics(ctx context.Context, experimentID uint) ([]cupedUserMetric, error) {
@@ -451,7 +481,7 @@ func (s *ABExperimentService) cupedUserMetrics(ctx context.Context, experimentID
 	if err != nil {
 		return nil, err
 	}
-	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, 5000)
+	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, abAnalyticsEventLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +518,7 @@ func (s *ABExperimentService) GetResultsWithReach(ctx context.Context, experimen
 	if err != nil {
 		return nil, err
 	}
-	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, 5000)
+	events, err := s.conversionRepo.ListAllByExperiment(ctx, experimentID, abAnalyticsEventLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -496,12 +526,17 @@ func (s *ABExperimentService) GetResultsWithReach(ctx context.Context, experimen
 	byVariantEvent := map[string]int64{}
 	for _, e := range events {
 		byEventType[e.EventType]++
-		key := e.EventType
-		byVariantEvent[key]++
+		// variant_event 的键必须是变体 ID：旧实现用 EventType，导致它与
+		// event_breakdown 是同一份数字，任何「哪个变体产生哪种事件」的图表都错。
+		byVariantEvent[strconv.FormatUint(uint64(e.VariantID), 10)]++
 	}
-	return map[string]any{
+	out := map[string]any{
 		"results":         results,
 		"event_breakdown": byEventType,
 		"variant_event":   byVariantEvent,
-	}, nil
+	}
+	if len(events) >= abAnalyticsEventLimit {
+		out["truncated"] = true
+	}
+	return out, nil
 }

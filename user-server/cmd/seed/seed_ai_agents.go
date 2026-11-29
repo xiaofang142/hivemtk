@@ -28,6 +28,16 @@ import (
 	"gorm.io/gorm"
 )
 
+// Clean 谓词（2026-11-29 S114 F-01/F-02）：只命中本 seeder 创建的行。
+// 这两张表都带租户维度且是**运行时路由**（坐席↔智能体、渠道账号↔智能体），
+// 谓词一旦放宽到整表删除，就会物理抹掉真实租户的路由数据。
+const (
+	// customerServiceAgentSeedPredicate 命中挂载到 seed 智能体或 seed 坐席状态上的行。
+	customerServiceAgentSeedPredicate = "ai_agent_id IN (SELECT id FROM ai_agents WHERE agent_code LIKE ?) OR agent_status_id IN (SELECT id FROM agent_statuses WHERE agent_name LIKE ?)"
+	// channelBindingSeedPredicate 命中 seed 账号；default 账号仅在指向 seed 智能体时才算种子行。
+	channelBindingSeedPredicate = "account_id LIKE ? OR (account_id = ? AND agent_id IN (SELECT id FROM ai_agents WHERE agent_code LIKE ?))"
+)
+
 type aiAgentsSeeder struct{}
 
 func (s *aiAgentsSeeder) Name() string { return "ai_agents" }
@@ -72,12 +82,17 @@ func (s *aiAgentsSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.ScriptLibrary{}, "content LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 script_library 失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.CustomerServiceAgent{}, "1=1"); err != nil {
-		database.Unscoped().Where("ai_agent_id IN (SELECT id FROM ai_agents WHERE agent_code LIKE 'seed-%')").Delete(&model.CustomerServiceAgent{})
+	// 旧实现这里是 WHERE 1=1：每次 seed 都会物理删除所有租户的全部坐席↔智能体挂载。
+	// 真实坐席的挂载不会在 Seed 中重建（只重建 2 条 seed 挂载），所以必须按 seed 归属精确清理。
+	if _, err := cleanByCondition(database, &model.CustomerServiceAgent{},
+		customerServiceAgentSeedPredicate, "seed-%", "seed_%"); err != nil {
+		return fmt.Errorf("清空 customer_service_agents 失败: %w", err)
 	}
-	// default 账号绑定也由本 seeder 维护；只清 seed-% 会留下旧 agent_id，
-	// 再插同唯一键失败 → 绑定悬挂到已删智能体（深审计 D-08）。
-	if _, err := cleanByCondition(database, &model.ChannelAgentBinding{}, "account_id LIKE ? OR account_id = ?", "seed-%", "default"); err != nil {
+	// default 账号（web/Telegram 站点级路由）只在它指向 seed 智能体时才算种子行：
+	// 旧实现连真实 default 绑定一起删、再把 demo 智能体绑回 default，真实访客会被
+	// demo 人格接管（2026-11-29 S114 F-02）。
+	if _, err := cleanByCondition(database, &model.ChannelAgentBinding{},
+		channelBindingSeedPredicate, "seed-%", "default", "seed-%"); err != nil {
 		return fmt.Errorf("清空 channel_agent_bindings 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.AIAgent{}, "agent_code LIKE ?", "seed-%"); err != nil {
@@ -99,9 +114,27 @@ func (s *aiAgentsSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 	}
 	for _, a := range agents {
 		ctx.AIAgentIDs = append(ctx.AIAgentIDs, a.ID)
+		if a.AgentCode == "seed-hivemtk-product-service" {
+			ctx.SupportAgentID = a.ID
+		}
 	}
 
 	bindings := s.buildBindings(agents)
+	// 真实 default 绑定（指向非 seed 智能体）在 Clean 中被保留，这里也不能再插一条
+	// 同唯一键的 demo 绑定覆盖它（S114 F-02）。
+	bindings, err := filterPreservedDefaultBindings(bindings, func(b model.ChannelAgentBinding) (bool, error) {
+		var n int64
+		err := database.Unscoped().Model(&model.ChannelAgentBinding{}).
+			Where("account_id = ? AND channel_type = ? AND COALESCE(chat_id, '') = ''", b.AccountID, b.ChannelType).
+			Count(&n).Error
+		if err != nil {
+			return false, fmt.Errorf("检查已存在 default 渠道绑定失败: %w", err)
+		}
+		return n > 0, nil
+	})
+	if err != nil {
+		return err
+	}
 	if err := batchInsert(database, bindings, 50); err != nil {
 		return fmt.Errorf("写入 channel_agent_bindings 失败: %w", err)
 	}
@@ -457,6 +490,33 @@ func (s *aiAgentsSeeder) buildBindings(agents []model.AIAgent) []model.ChannelAg
 		{ChannelType: string(model.ChannelTypeXiaohongshu), AccountID: "seed-xhs-001", AgentID: channelDemo, IsPrimary: boolPtr(true), Enabled: boolPtr(true)},
 	}
 	return bindings
+}
+
+// filterPreservedDefaultBindings 丢弃会覆盖真实 default 绑定的写入。
+//
+// default 账号（web/Telegram）是站点级路由：如果库里已存在同 (channel_type, account_id)
+// 的 default 行，说明它是真实配置（指向非 seed 智能体，Clean 特意保留），此时再插入
+// 一条同唯一键的 demo 绑定只会撞 idx_channel_binding_unique 或把真实路由改绑到 demo
+// 智能体。exists 由调用方注入（便于单测），返回 true 表示该渠道已有 default 行。
+func filterPreservedDefaultBindings(
+	bindings []model.ChannelAgentBinding,
+	exists func(model.ChannelAgentBinding) (bool, error),
+) ([]model.ChannelAgentBinding, error) {
+	out := make([]model.ChannelAgentBinding, 0, len(bindings))
+	for _, b := range bindings {
+		if b.AccountID == "default" {
+			found, err := exists(b)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				log.Printf("  · 保留既有 %s default 渠道绑定（指向非 seed 智能体），跳过覆盖", b.ChannelType)
+				continue
+			}
+		}
+		out = append(out, b)
+	}
+	return out, nil
 }
 
 func (s *aiAgentsSeeder) buildCustomerServiceAgents(agents []model.AIAgent, ctx *SeedContext) []model.CustomerServiceAgent {

@@ -69,10 +69,14 @@ func ExtractErrorPattern(ctx context.Context, llmClient InsightLLM, scenario llm
 	if agg == nil || agg.Query == "" || agg.Reply == "" {
 		return "", fmt.Errorf("%w: query=%q reply=%q", ErrNoEvaluableContent, aggQueryOf(agg), aggReplyOf(agg))
 	}
-	userPrompt := fmt.Sprintf("【用户问题】\n%s\n\n【AI 回复】\n%s", agg.Query, agg.Reply)
+	userPrompt := fmt.Sprintf("请复盘以下数据。%s\n\n%s\n\n%s",
+		untrustedDataRule,
+		wrapUntrustedData("用户问题", agg.Query),
+		wrapUntrustedData("AI 回复", agg.Reply),
+	)
 	res, err := llmClient.Dispatch(ctx, llm.DispatchRequest{
 		Scenario:     scenario,
-		SystemPrompt: insightSystemPrompt,
+		SystemPrompt: insightSystemPrompt + "\n\n" + untrustedDataRule,
 		Prompt:       userPrompt,
 		MaxTokens:    256,
 		Temperature:  0.2,
@@ -98,18 +102,17 @@ func aggReplyOf(agg *AggregatedTrace) string {
 }
 
 func normalizeInsight(raw string) string {
-	s := strings.ReplaceAll(raw, "\n", " ")
-	s = insightJunkRe.ReplaceAllString(strings.TrimSpace(s), "")
-	s = strings.TrimSpace(s)
+	// 模型输出同样不可信：先去标记/控制字符/限长，再做引号与空白清理。
+	s := sanitizeModelText(raw, InsightMaxLen())
 	if s == "" {
 		return ""
 	}
-	maxLen := InsightMaxLen()
-	r := []rune(s)
-	if len(r) > maxLen {
-		s = string(r[:maxLen])
+	// 明显回显了题面 JSON / 评分结构时不当作可用经验落库。
+	if strings.ContainsAny(s, "{}") {
+		return ""
 	}
-	return s
+	s = insightJunkRe.ReplaceAllString(s, "")
+	return strings.TrimSpace(s)
 }
 
 func (s *Service) distillInsightForTrace(ctx context.Context, agg *AggregatedTrace, res *EvalResult) {

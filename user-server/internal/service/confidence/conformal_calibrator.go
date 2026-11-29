@@ -15,6 +15,10 @@ type ConformalCalibrator struct {
 	scores         []float64
 	maxRetained    int
 	recalibrateSec int
+	// pending 自上次重算以来累计的样本数（F-S108-08）。
+	// 不能用 len(scores)%100==0 判定：窗口饱和后 len 恒等于 maxRetained（默认 1000），
+	// 1000%100==0 恒真 ⇒ 每条消息都触发一次 O(n log n) 排序。
+	pending int
 }
 
 // NewConformalCalibrator 构造在线校准器
@@ -66,7 +70,13 @@ func (c *ConformalCalibrator) AddScore(score float64) {
 		c.scores = c.scores[len(c.scores)-c.maxRetained:]
 	}
 
-	shouldRecalib := len(c.scores)%100 == 0
+	// 每累计 100 条新样本重算一次；只在入队侧维护计数（后台 ticker 的 Recalibrate
+	// 不重置它，最坏也只是多算一次，绝不会退化成"每条都算"）。
+	c.pending++
+	shouldRecalib := c.pending >= 100
+	if shouldRecalib {
+		c.pending = 0
+	}
 	c.mu.Unlock()
 
 	if shouldRecalib {
@@ -136,6 +146,7 @@ func (c *ConformalCalibrator) Reset() {
 	}
 	c.mu.Lock()
 	c.scores = c.scores[:0]
+	c.pending = 0
 	c.predictor = NewConformalPredictor(nil, c.predictor.delta)
 	c.mu.Unlock()
 }

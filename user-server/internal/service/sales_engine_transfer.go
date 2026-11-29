@@ -102,7 +102,10 @@ func (e *SalesEngine) shouldTransferByConfidence(ctx context.Context, intent *dt
 
 	switch dec.DecisionBand {
 	case dto.BandHandoff:
-		return true, fmt.Sprintf("低置信度转人工 (aggregated=%.2f < threshold=%.2f)", dec.AggregatedConf, dec.DynamicThreshold)
+		// 只陈述事实，不硬写 "<"：handoff 由 band 边界（或否决）决定，aggregated 不一定
+		// 低于 threshold（例如运营把 BandHandoffUpper 调到 0.60 而 threshold=0.50 时，
+		// conf=0.55 会转人工，但 "0.55 < 0.50" 是假命题）。
+		return true, fmt.Sprintf("低置信度转人工 (band=%s, aggregated=%.2f, threshold=%.2f)", dec.DecisionBand, dec.AggregatedConf, dec.DynamicThreshold)
 	case dto.BandLLMFallback, dto.BandReview:
 
 		return false, ""

@@ -132,7 +132,14 @@ func extractWAID(respB []byte) (string, error) {
 }
 
 // VerifySubscribe 处理 Webhook 订阅的 GET 校验；校验通过返回 challenge
+//
+// verify_token 未配置时一律拒绝：core.SecureEqual 的空串分支是 `"" == ""`，
+// 若直接放行，未配置 verify_token 的账号会被任意匿名 GET（hub.verify_token= 空）
+// 握手成功，并让 Meta 把后续投递指向该租户。这是本系列最后一处 fail-open 比较。
 func VerifySubscribe(mode, token, challenge, verifyToken string) (string, bool) {
+	if verifyToken == "" || token == "" {
+		return "", false
+	}
 	if strings.EqualFold(mode, "subscribe") && core.SecureEqual(token, verifyToken) {
 		return challenge, true
 	}
@@ -224,6 +231,50 @@ func ParseWebhook(body []byte) (*WebhookEvent, error) {
 		return nil, fmt.Errorf("wa parse webhook: %w", err)
 	}
 	return &ev, nil
+}
+
+// PrimaryPhoneNumberID 返回本次推送声明的目标号码 ID（metadata.phone_number_id）。
+//
+// Meta 的 X-Hub-Signature-256 认证的是「应用」，不是「目标号码」：同一个 App 下
+// 多个商户号码共用 App Secret 时，仅凭签名无法判断这条回调属于哪个租户的账号行。
+// service 层因此用本方法取目标号码反查账号，再核对回调 URL 里的 account_id。
+func (e *WebhookEvent) PrimaryPhoneNumberID() (string, bool) {
+	if e == nil {
+		return "", false
+	}
+	for _, ent := range e.Entry {
+		for _, ch := range ent.Changes {
+			if id := strings.TrimSpace(ch.Value.Metadata.PhoneNumberID); id != "" {
+				return id, true
+			}
+		}
+	}
+	return "", false
+}
+
+// MatchesPhoneNumber 校验本次推送里出现的每个目标号码都等于 phoneID。
+//
+// 一次批量推送理论上可以携带多个号码；只要有一个号码不属于该账号就整体拒绝，
+// 避免「一部分消息落进别人的租户」。没有任何 metadata.phone_number_id 时返回 false
+// （WhatsApp 消息类推送必带该字段，缺失说明载荷不可信）。
+func (e *WebhookEvent) MatchesPhoneNumber(phoneID string) bool {
+	if e == nil || phoneID == "" {
+		return false
+	}
+	seen := false
+	for _, ent := range e.Entry {
+		for _, ch := range ent.Changes {
+			id := strings.TrimSpace(ch.Value.Metadata.PhoneNumberID)
+			if id == "" {
+				continue
+			}
+			seen = true
+			if id != phoneID {
+				return false
+			}
+		}
+	}
+	return seen
 }
 
 // InboundPlaceholder 非文本消息的可读正文占位符。

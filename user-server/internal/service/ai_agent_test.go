@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"hivemtk-user/internal/dto"
@@ -20,6 +21,8 @@ func setupAgentTestDB(t *testing.T) *gorm.DB {
 		&model.ChannelAgentBinding{},
 		&model.CustomerServiceAgent{},
 		&model.AgentStatus{},
+		&model.ChannelAccount{},
+		&model.Channel{},
 	)
 	db.SetTestDB(database)
 	return database
@@ -738,5 +741,41 @@ func TestE2E_UserMountToLoadContext(t *testing.T) {
 	}
 	if ctx.Name != "客服AI" {
 		t.Errorf("智能体名称应为 客服AI, 实际 %s", ctx.Name)
+	}
+}
+
+// TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback 回归：
+// channel_accounts.auto_reply_agent_id 是客服智能体绑定的权威列（model 注释与 UI 配置口），
+// 但 LoadAgentForChannel 只读 channel_agent_bindings，导致「账号配置里选了智能体、
+// 自动回复闸门已开」，实际推理仍走默认 agent、出站 agent_id 落 unknown。
+func TestChannelBinding_LoadAgentForChannel_AccountAutoReplyAgentFallback(t *testing.T) {
+	db := setupAgentTestDB(t)
+	agentSvc := NewAIAgentService()
+	bindSvc := NewChannelAgentBindingService()
+
+	agent := makeAgent("account_auto_reply_01", "账号级自动回复智能体", "sales")
+	if err := agentSvc.Create(context.Background(), agent); err != nil {
+		t.Fatalf("创建智能体失败: %v", err)
+	}
+	if err := db.Create(&model.Channel{ID: 13, TenantID: 1, Name: "TikTok", Code: "tiktok", Type: "dm", Enabled: true}).Error; err != nil {
+		t.Fatalf("创建渠道失败: %v", err)
+	}
+	acc := &model.ChannelAccount{
+		TenantID: 1, ChannelID: 13, Name: "tiktok-e2e", Status: 1, DataScope: "{}",
+		AutoReplyAgentID: &agent.ID,
+	}
+	if err := db.Create(acc).Error; err != nil {
+		t.Fatalf("创建渠道账号失败: %v", err)
+	}
+
+	got, err := bindSvc.LoadAgentForChannel(context.Background(), "tiktok", fmt.Sprint(acc.ID))
+	if err != nil {
+		t.Fatalf("加载账号级智能体失败: %v", err)
+	}
+	if got == nil {
+		t.Fatal("channel_accounts.auto_reply_agent_id 已配置时必须加载该智能体，实际 nil")
+	}
+	if got.AgentID != agent.ID {
+		t.Fatalf("应加载账号配置的智能体 %d，实际 %d", agent.ID, got.AgentID)
 	}
 }

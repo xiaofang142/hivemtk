@@ -50,7 +50,12 @@ func runtimeIngestMaxBodySize(ctx context.Context) int {
 	return service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_body_bytes", HTTPIngestMaxBodySize)
 }
 func runtimeIngestMaxMessages(ctx context.Context) int {
-	return service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_messages", HTTPIngestMaxMessages)
+	n := service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_messages", HTTPIngestMaxMessages)
+	if n <= 0 {
+		// 0/负数会让 req.Messages[:n] panic 或把整批消息静默丢光；坏配置一律回落默认上限。
+		return HTTPIngestMaxMessages
+	}
+	return n
 }
 func runtimeMaxAckMsgIDs(ctx context.Context) int {
 	return service.GlobalConfigParam().GetInt(ctx, "bridge", "max_ack_msg_ids", 500)
@@ -505,30 +510,42 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 		return
 	}
 
-	// 租户自证必须排在任何写之前；缺省 channel/account 仅可由合法 identify_code 补全。
-	reqCtx, terr := bindBridgeTenant(c, channelNorm, accountID)
+	// 租户/账号身份必须排在任何写之前。F-S056-02：identify_code 证明的是**账号行**，
+	// 请求自报的 (channel, account_id) 必须与之一致（别名/平台标识先显式映射回行 ID）；
+	// 指向同租户另一个账号的直接 4xx，不落任何写。
+	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channelNorm, accountID)
 	if terr != nil {
+		reqCtx := c.Request.Context()
 		logger.Ctx(reqCtx).Warn().
 			Err(terr).
 			Str("module", "bridge").
-			Str("event", "http_ingest_tenant_unresolved").
+			Str("event", "http_ingest_identity_rejected").
 			Str("channel", channelNorm).
 			Str("account_id", accountID).
 			Str("remote_addr", info.RemoteAddr).
-			Msg("[Bridge HTTP] 租户归属解析失败，拒绝 ingest")
-		bridgeHTTPIngestError(bridgeTenantErrorCode(terr))
-		c.JSON(bridgeTenantHTTPStatus(terr), HTTPIngestResponse{OK: false, Code: bridgeTenantErrorCode(terr), Reason: terr.Error()})
+			Msg("[Bridge HTTP] 账号归属与识别码不一致，拒绝 ingest")
+		code := bridgeTenantErrorCode(terr)
+		bridgeHTTPIngestError(code)
+		status := bridgeTenantHTTPStatus(terr)
+		reason := terr.Error()
+		if status >= http.StatusInternalServerError {
+			reason = "租户/账号归属解析失败，请稍后重试"
+		}
+		c.JSON(status, HTTPIngestResponse{OK: false, Code: code, Reason: reason})
 		return
 	}
-	ctx0 = reqCtx
-	if ident, ok := BridgeIdentityFromContext(c); ok {
-		if channel == "" {
-			channel = ident.Channel
+	channelNorm, accountID = canonicalChannel, canonicalAccount
+	if channel == "" {
+		channel = channelNorm
+	}
+	ctx0 = c.Request.Context()
+	// 身份已由识别码证明：线路层自报的 account_id 只是提示，落库/认领键统一收敛为
+	// 规范账号行 ID（F-S055-02）。否则 HTTP 写入平台标识、WS 用行 ID 认领，永远对不上。
+	req.AccountID = accountID
+	for _, m := range req.Messages {
+		if m != nil {
+			m.AccountID = accountID
 		}
-		if accountID == "" {
-			accountID = ident.AccountID
-		}
-		channelNorm = NormalizeBridgeChannel(channel)
 	}
 	if channel == "" {
 		bridgeHTTPIngestError("channel_required")
@@ -552,14 +569,34 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: err.Error()})
 		return
 	}
+	// 幂等键兜底：客户端没给 event_id 时，旧链路在 service 里生成随机 UUID，重发
+	// 永远是"新消息"。这里按内容哈希生成稳定 ID（同批内按出现次数加 #n 后缀，
+	// 与 service 约定的 mh:<hash>#<n> 口径一致），让重试/重连天然幂等。
+	fillMissingIngestEventIDs(req.Messages, channelNorm, conversationID)
+
 	maxMessages := runtimeIngestMaxMessages(ctx0)
+	truncatedCount := 0
+	var truncatedIDs []string
 	if len(req.Messages) > maxMessages {
+		dropped := req.Messages[maxMessages:]
+		truncatedCount = len(dropped)
+		for _, m := range dropped {
+			if m != nil && m.EventID != "" {
+				truncatedIDs = append(truncatedIDs, m.EventID)
+			}
+		}
+		preview := truncatedIDs
+		if len(preview) > 50 {
+			preview = preview[:50]
+		}
 		logger.Ctx(ctx0).Warn().
 			Str("module", "bridge").
 			Str("event", "http_ingest_truncated").
 			Str("full_url", info.FullURL).
 			Int("messages", len(req.Messages)).
 			Int("truncated_to", maxMessages).
+			Int("dropped_count", truncatedCount).
+			Strs("dropped_event_ids", preview).
 			Msg("[Bridge HTTP] 消息数超过上限，截断处理（剩余由下轮巡检补齐）")
 		req.Messages = req.Messages[:maxMessages]
 	}
@@ -628,6 +665,14 @@ func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
 		OK:         true,
 		Ingested:   make([]*HTTPIngestResult, 0, len(req.Messages)),
 		ServerTime: time.Now().UnixMilli(),
+	}
+	if truncatedCount > 0 {
+		// 截断信号必须回给客户端：被丢弃的消息不会落库，客户端要据此让下一轮巡检补齐。
+		resp.Truncated = truncatedCount
+		resp.DroppedEventIDs = truncatedIDs
+		if len(resp.DroppedEventIDs) > 200 {
+			resp.DroppedEventIDs = resp.DroppedEventIDs[:200]
+		}
 	}
 
 	var batchEvents []*model.MessageEvent
@@ -910,23 +955,18 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
 		return
 	}
-	ctx, terr := bindBridgeTenant(c, channel, accountID)
+	// F-S056-02：出站认领必须用识别码证明的账号行，不能拿客户端自报的 (channel, account)
+	// 直接当队列键——否则持有任一账号识别码就能读走同租户另一个账号的待发正文。
+	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)
 	if terr != nil {
-		bridgeOutboxError("tenant_unresolved")
+		bridgeOutboxError("identity_mismatch")
 		writeBridgeTenantError(c, terr)
 		return
 	}
+	channel, accountID = canonicalChannel, canonicalAccount
 	// off 模式身份解析不写回租户（保持入站/WS 既有语义），但出站认领必须带租户。
-	ctx = bindBridgeOutboundTenant(ctx)
+	ctx := bindBridgeOutboundTenant(c.Request.Context())
 	c.Request = c.Request.WithContext(ctx)
-	if ident, ok := BridgeIdentityFromContext(c); ok {
-		if channel == "" {
-			channel = ident.Channel
-		}
-		if accountID == "" {
-			accountID = ident.AccountID
-		}
-	}
 	if accountID == "" {
 		bridgeOutboxError("account_id_required")
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -1025,29 +1065,17 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	// 其实早就收到了，剩下的 19 遍是刷屏，最后台账还把它记成"发送失败"。
 	channel := NormalizeBridgeChannel(c.Query("channel"))
 	accountID := c.Query("account_id")
-	if ident, ok := BridgeIdentityFromContext(c); ok {
-		if channel == "" {
-			channel = ident.Channel
-		}
-		if accountID == "" {
-			accountID = ident.AccountID
-		}
-	}
 	start := time.Now()
 	bm := metrics.GetBridge()
-	if accountID == "" || channel == "" {
-		// bind to resolve identity_code
-		if _, terr := bindBridgeTenant(c, channel, accountID); terr == nil {
-			if ident, ok := BridgeIdentityFromContext(c); ok {
-				if channel == "" {
-					channel = ident.Channel
-				}
-				if accountID == "" {
-					accountID = ident.AccountID
-				}
-			}
-		}
+	// F-S056-02：ack 必须落在识别码证明的账号行上。否则持有任一识别码就能把同租户
+	// 另一个账号的行标成 delivered（停止重发 = 客户永远收不到那条消息）。
+	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)
+	if terr != nil {
+		bm.IngestErrors.WithLabel(channel, "identity_mismatch").Inc()
+		writeBridgeTenantError(c, terr)
+		return
 	}
+	channel, accountID = canonicalChannel, canonicalAccount
 	if accountID == "" {
 		bm.IngestErrors.WithLabel(channel, "account_id_required").Inc()
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
@@ -1056,11 +1084,6 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	if channel == "" {
 		bm.IngestErrors.WithLabel(channel, "channel_required").Inc()
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
-		return
-	}
-	if _, terr := bindBridgeTenant(c, channel, accountID); terr != nil {
-		bm.IngestErrors.WithLabel(channel, "tenant_unresolved").Inc()
-		writeBridgeTenantError(c, terr)
 		return
 	}
 	// 与 outbox 对齐：off 模式出站 ack 也必须带默认租户，否则旧批量路径能写、
@@ -1341,6 +1364,36 @@ func (h *BridgeIngestHandler) callHandleIngressBatch(ctx context.Context, events
 	return h.ingress.HandleIngressBatch(ctx, events)
 }
 
+// fillMissingIngestEventIDs 给缺 event_id 的上行消息补一个稳定幂等键。
+//
+// 旧链路对空 event_id 在 service 层生成随机 UUID ⇒ 客户端重发同一批消息永远被当成
+// 新消息（AI 重复回复、message_hub 重复行）。这里按内容哈希生成稳定 ID：
+//   - 同一批内相同内容按出现次数加 #n 后缀（与 service 的 mh:<hash>#<n> 约定一致），
+//     不会把"客户连发两条 OK"折叠成一条；
+//   - 客户端重发整批时编号顺序不变，ID 不变 ⇒ 服务端 msg_id 幂等命中。
+//
+// 已有 event_id 的消息一律不动（客户端显式身份优先）。
+func fillMissingIngestEventIDs(messages []*HTTPIngestMessage, channel, conversationID string) {
+	occurrences := make(map[string]int, len(messages))
+	for _, m := range messages {
+		if m == nil || strings.TrimSpace(m.EventID) != "" {
+			continue
+		}
+		conv := m.ConversationID
+		if conv == "" {
+			conv = conversationID
+		}
+		base := service.ContentHashMsgIDTyped(channel, conv, m.MsgType, m.MediaURL, m.Content)
+		n := occurrences[base]
+		occurrences[base] = n + 1
+		if n == 0 {
+			m.EventID = base
+		} else {
+			m.EventID = base + "#" + strconv.Itoa(n)
+		}
+	}
+}
+
 func httpMessageToEvent(m *HTTPIngestMessage) *model.MessageEvent {
 	if m == nil {
 		return nil
@@ -1409,8 +1462,17 @@ type UnifiedGatewayMessage struct {
 // action=report 上报入收件箱；action=ack 确认下发；action=heartbeat 在线心跳。
 func (h *BridgeIngestHandler) HandleGateway(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
+	// F-S056-01：action=ack 会复用 AckBridgeOutbox，而 ShouldBindJSON 是一次性消费
+	// body 的。先把 body 读成字节并重新挂回，ack 分支才能再解析一次——否则它读到
+	// EOF，msg_ids/items 全丢，所有 gateway ack 恒 400 invalid body。
+	rawBody, readErr := io.ReadAll(c.Request.Body)
+	if readErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "invalid json body"})
+		return
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
 	var req UnifiedChannelGatewayRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := json.Unmarshal(rawBody, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "invalid json body"})
 		return
 	}
@@ -1434,7 +1496,9 @@ func (h *BridgeIngestHandler) HandleGateway(c *gin.Context) {
 	}
 	switch action {
 	case "ack":
-		// 复用 bridge outbox ack 语义
+		// 复用 bridge outbox ack 语义。body 已在入口读过一次（ShouldBindJSON 不会
+		// 回绕），这里必须重新挂回，否则 ack 恒失败（F-S056-01）。
+		c.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
 		h.AckBridgeOutbox(c)
 		return
 	case "heartbeat":

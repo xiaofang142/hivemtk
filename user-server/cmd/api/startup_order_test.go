@@ -328,3 +328,85 @@ func TestWorkerAssemblyRefusalKeptInMain(t *testing.T) {
 		}
 	}
 }
+
+// TestSecretFilesLoadedBeforeDBAndRedis（F-S113-01）/run/secrets 的密钥文件加载与
+// MASTER_KEY 校验必须早于**任何** DB/Redis 连接、AutoMigrate 与 seed。
+//
+// 本条拦的是「顺序即安全」的那类漏法：把 LoadFiles 挪回 db.InitDB 之后，挂载
+// POSTGRES_PASSWORD.txt 的部署会在连库时 panic（文件明明挂上了），REDIS_PASSWORD
+// 则静默丢失；MASTER_KEY 的 fail-fast 若晚于 AutoMigrate/SeedConfigParams，
+// 「拒绝启动」发生在 schema 与种子已写进生产库之后。判据沿用本文件既有的偏移量
+// 门写法，每步探针必须唯一，避免误命中函数定义或注释。
+func TestSecretFilesLoadedBeforeDBAndRedis(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("读取 main.go: %v", err)
+	}
+	s := string(src)
+
+	// LoadFiles 本体收在 secrets_boot.go 的 loadSecretFiles 里（便于单测与复用），
+	// main.go 只保留调用点；两处一起判，删掉任一半都会红。
+	helper, err := os.ReadFile("secrets_boot.go")
+	if err != nil {
+		t.Fatalf("读取 secrets_boot.go: %v", err)
+	}
+	if n := strings.Count(string(helper), "secrets.LoadFiles(dir)"); n != 1 {
+		t.Fatalf("secrets_boot.go 里 secrets.LoadFiles(dir) 出现 %d 次，期望 1 次（密钥文件通道装配失效）", n)
+	}
+
+	steps := []struct {
+		name  string
+		probe string
+	}{
+		{"loadSecretFiles", "loadSecretFiles(secretsDir)"},
+		{"secrets.InitFromEnv", "secrets.InitFromEnv()"},
+		{"config.ReloadAppConfig", "config.ReloadAppConfig()"},
+		{"requireDatabasePassword", "requireDatabasePassword(secretsDir)"},
+		{"buildRedisClient", "redisClient := buildRedisClient()"},
+		{"db.InitDB", "db.InitDB()"},
+		{"db.AutoMigrate", "db.AutoMigrate()"},
+		{"service.SeedConfigParams", "service.SeedConfigParams("},
+	}
+	prevAt, prevName := -1, ""
+	for _, st := range steps {
+		if n := strings.Count(s, st.probe); n != 1 {
+			t.Fatalf("%s 探针在 main.go 中出现 %d 次，期望 1 次（启动顺序判据失效）", st.name, n)
+		}
+		at := strings.Index(s, st.probe)
+		if prevAt >= 0 && at < prevAt {
+			t.Errorf("%s(偏移 %d) 早于 %s(偏移 %d)：密钥文件必须在连接/schema 变更之前加载并校验",
+				st.name, at, prevName, prevAt)
+		}
+		prevAt, prevName = at, st.name
+	}
+}
+
+// TestNoStartupErrorRecommendsGinModeDebug（F-S113-02）启动错误提示不得再把
+// GIN_MODE=debug 当作缺 MASTER_KEY 的降级开关。此前生产拒绝启动的那行日志恰好
+// 教运维开 debug，而 debug 会同时启用伪造的商户 OAuth provider / capability
+// 校验器并打印 SQL 参数——照着提示操作等于关掉治理并把凭据写进日志。
+func TestNoStartupErrorRecommendsGinModeDebug(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("读取 cmd/api 目录: %v", err)
+	}
+	banned := []string{
+		"GIN_MODE=debug 可临时降级",
+		"设置 APP_ENV=development 或 GIN_MODE=debug",
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("读取 %s: %v", name, err)
+		}
+		for _, bad := range banned {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("%s 仍在启动错误提示里推荐 %q", name, bad)
+			}
+		}
+	}
+}

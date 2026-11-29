@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/pkg/kbrelease"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type LexicalRetriever struct {
@@ -71,6 +72,10 @@ func (r *LexicalRetriever) tryTSQuery(ctx context.Context, productID string, que
 	q := r.db.WithContext(ctx).Table("knowledge_chunks").
 		Select(fmt.Sprintf("id, document_id, content, parent_chunk_id, ts_rank(%s, plainto_tsquery('%s', ?))::float8 AS score", safeCol, safeConfig), query).
 		Where(fmt.Sprintf("%s @@ plainto_tsquery('%s', ?)", safeCol, safeConfig), query)
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?"+kbrelease.AndVisible(), productID)
 	} else if vis := kbrelease.AndVisible(); vis != "" {
@@ -90,6 +95,10 @@ func (r *LexicalRetriever) ilikeFallback(ctx context.Context, productID string, 
 	q := r.db.WithContext(ctx).Table("knowledge_chunks").
 		Select("id, document_id, content, parent_chunk_id, 1.0::float8 AS score").
 		Where("content ILIKE ?", pattern)
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?"+kbrelease.AndVisible(), productID)
 	} else if vis := kbrelease.AndVisible(); vis != "" {

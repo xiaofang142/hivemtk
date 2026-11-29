@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/urlguard"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 	"hivemtk-user/internal/storage"
@@ -411,21 +413,35 @@ var scanUploadedFileForVirus = scanFileForVirus
 // 返回 scanned=false 表示「没有拿到有效判定」（网络错误、构造请求失败、
 // 非 200 且响应体不含 clean/ok），调用方必须按 fail-closed 拒绝上传；
 // 旧实现在这些分支返回 (false, true)，等价于扫描器一宕机就全部放行。
+//
+// F-S079-02：scanURL 来自可被租户 admin 改写的参数中心（misc.upload_virus_scan_url）。
+// 配置期已校验，这里再复校一次（存量行可能绕过校验），并改用拨号期复校、
+// 不跟随重定向、响应体封顶的客户端——不能在扫描器这一跳把内网打通。
 func scanFileForVirus(fileData []byte, scanURL string) (scanned bool, clean bool) {
+	if err := urlguard.ValidatePublicHTTPURL(scanURL); err != nil {
+		logger.Warnf("[upload] 病毒扫描地址未通过出站校验，按扫描不可用处理: %v", err)
+		return false, false
+	}
 	req, err := http.NewRequest("POST", scanURL, bytes.NewReader(fileData))
 	if err != nil {
 		return false, false
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return false, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 
 	if resp.StatusCode == http.StatusOK {
 		return true, true

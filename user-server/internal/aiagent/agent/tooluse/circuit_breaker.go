@@ -108,6 +108,14 @@ func (c *toolCircuit) Allow(now time.Time, cfg CircuitBreakerConfig) bool {
 
 	case CircuitHalfOpen:
 		if c.halfOpenAttempts.Add(1) > int32(cfg.HalfOpenMaxAttempts) {
+			// F-S063-04：探针预算耗尽时必须离开 half_open。旧实现只返回 false，
+			// 状态永远停在 HalfOpen（探针若被取消/超时也没人记失败），
+			// 结果是一次失败就让工具永久不可用，直到运维手动 ResetTool。
+			// 这里转回 Open 并重置冷却起点，让下一轮冷却后还能再探。
+			if c.state.CompareAndSwap(int32(CircuitHalfOpen), int32(CircuitOpen)) {
+				c.openedAt.Store(now.UnixNano())
+				c.openCount.Add(1)
+			}
 			return false
 		}
 		return true
@@ -218,6 +226,19 @@ func (r *CircuitBreakerRegistry) RecordFailure(toolName string) {
 	c.RecordFailure(time.Now(), r.cfg)
 }
 
+// RecordAbandonedProbe 记录一次半开探针因取消/超时而未完成（F-S063-04）。
+//
+// 只在 HalfOpen 时转 Open：普通请求被客户端取消不应累计失败（否则用户取消
+// 就能把健康的下游熔断掉）。半开探针则相反——没有结果就是一次失败，
+// 不记的话半开状态会因探针卡死而没有恢复路径。
+func (r *CircuitBreakerRegistry) RecordAbandonedProbe(toolName string) {
+	c := r.GetCircuit(toolName)
+	if c.State() != CircuitHalfOpen {
+		return
+	}
+	c.RecordFailure(time.Now(), r.cfg)
+}
+
 // State 查询指定工具的熔断状态
 func (r *CircuitBreakerRegistry) State(toolName string) CircuitState {
 	c := r.GetCircuit(toolName)
@@ -310,6 +331,9 @@ func circuitBreakerDecorator(registry *CircuitBreakerRegistry, shadow bool, onDe
 
 			if err != nil || !result.Success {
 				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					// F-S063-04：半开探针被取消/超时也算失败（没有结果 ≠ 健康）。
+					// 普通请求的取消不计失败，避免用户取消把下游误熔断。
+					registry.RecordAbandonedProbe(toolName)
 					return result, err
 				}
 				registry.RecordFailure(toolName)

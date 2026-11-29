@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"hivemtk-user/internal/domain/asset"
 	bizerr "hivemtk-user/internal/domain/errors"
@@ -115,7 +116,12 @@ func (s *LocalAssetService) pullDataWithRetry(ctx context.Context, assetID strin
 
 func (s *LocalAssetService) PurchaseAndSync(ctx context.Context, platformAssetID string) error {
 	existing, err := s.assetRepo.FindByAssetID(ctx, platformAssetID)
-	if err == nil && existing != nil {
+	// F-S090-03：只有「确实不存在」才允许继续购买。把 DB 故障当成 not-found
+	// 会在读库抖动时再触发一次扣费；这里显式区分 gorm.ErrRecordNotFound。
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return bizerr.Wrap(bizerr.CodeInternal, "查询本地资产失败，请稍后重试（未发起购买）", err)
+	}
+	if err == nil && existing != nil && existing.ID > 0 {
 		return bizerr.New(bizerr.CodeAssetDup, "资产已存在,请直接点击「同步到最新版本」")
 	}
 
@@ -186,7 +192,15 @@ func (s *LocalAssetService) PurchaseAndSync(ctx context.Context, platformAssetID
 	syncLog := &model.LocalAssetSyncLog{
 		AssetID: la.AssetID, Action: "purchase_sync", Status: "success",
 	}
-	return s.assetRepo.PurchaseAndSyncTx(ctx, la, payload.Data, syncLog)
+	// F-S090-03：扣费 + 数据交付都已完成，最后一步落库失败也必须冲正——
+	// 否则平台已扣积分、本地没有资产行，且没有补偿入口。
+	if err := s.assetRepo.PurchaseAndSyncTx(ctx, la, payload.Data, syncLog); err != nil {
+		if rerr := s.platformClient.RefundPurchase(ctx, platformAssetID, "delivery_failed: persist"); rerr == nil {
+			return bizerr.Wrap(bizerr.CodeSyncFailed, "购买已扣费但资产保存失败，扣除的积分已自动退回", err)
+		}
+		return bizerr.Wrap(bizerr.CodeSyncFailed, "购买已扣费但资产保存失败且自动退款失败，请联系平台管理员人工处理", err)
+	}
+	return nil
 }
 
 // SyncFromPlatform 同步最新版本

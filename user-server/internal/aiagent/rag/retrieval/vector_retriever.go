@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/kbrelease"
 	"hivemtk-user/internal/pkg/pgvector"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -61,6 +62,10 @@ func (r *VectorRetriever) SearchVector(ctx context.Context, kbID string, queryVe
 		q := tx.Table("knowledge_chunks").
 			Select("id, document_id, content, parent_chunk_id, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 			Where("embedding IS NOT NULL AND embedding_source = 'tei'")
+		q, err := tenant.ScopeQuery(ctx, q)
+		if err != nil {
+			return err
+		}
 		if kbID != "" {
 			q = q.Where("product_id = ?"+kbrelease.AndVisible(), kbID)
 		} else if vis := kbrelease.AndVisible(); vis != "" {
@@ -110,6 +115,10 @@ func (r *VectorRetriever) Retrieve(ctx context.Context, productID string, query 
 		q := tx.Table("knowledge_chunks").
 			Select("id, document_id, content, parent_chunk_id, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 			Where("embedding IS NOT NULL AND embedding_source = 'tei'")
+		q, err := tenant.ScopeQuery(ctx, q)
+		if err != nil {
+			return err
+		}
 		if productID != "" {
 			q = q.Where("product_id = ?"+kbrelease.AndVisible(), productID)
 		} else if vis := kbrelease.AndVisible(); vis != "" {

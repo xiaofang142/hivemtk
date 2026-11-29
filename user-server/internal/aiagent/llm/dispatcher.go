@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -88,6 +89,15 @@ type ProviderConfig struct {
 	// 配置不一致）。此时 APIKey 已被置空——不置空的话上游只会回一个 401，
 	// 运维看到的信息量等于零。置位后调用前显式回报可执行文案，前端也会打标。
 	KeyInvalid bool `json:"key_invalid,omitempty"`
+
+	// TenantID provider 归属租户（F-S090-01 / F-S069-05）。
+	// 0 = 平台装配（config.yaml）；tenant.DefaultTenantID = 平台运营方配置，
+	// 对该实例所有租户可见；其他值 = 该租户私有，只允许本租户请求选中。
+	// 旧版仅内存字段，不从 llm_providers 的 tenant_id 列回写以外的地方赋值。
+	TenantID uint `json:"tenant_id,omitempty"`
+	// AllowPrivateBaseURL 允许私网基址（平台自有 provider：本地推理/内网网关）。
+	// 租户创建的 provider 恒为 false（F-S090-02）。
+	AllowPrivateBaseURL bool `json:"-"`
 }
 
 type ScenarioRoute struct {
@@ -183,6 +193,10 @@ func providerWithGlobalOverride(registered *ProviderConfig) *ProviderConfig {
 	effective.RouteMode = RouteModeDirect
 	effective.KeyInvalid = false
 	effective.Enabled = true
+	// 覆盖值是平台运营方在参数中心配置的（可能指向内网网关），按平台自有
+	// provider 对待：允许私网基址、对所有租户可见。
+	effective.AllowPrivateBaseURL = true
+	effective.TenantID = 0
 	return &effective
 }
 
@@ -281,12 +295,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (*Dispat
 
 	var lastErr error
 	attempted := 0
+	reqTenantID, _ := tenant.FromContext(ctx)
 	for _, providerName := range candidates {
 		d.mu.RLock()
 		registered, exists := d.providers[providerName]
 		d.mu.RUnlock()
 		if !exists {
 			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=not_in_registry", req.Scenario, providerName)
+			continue
+		}
+		// F-S090-01：租户私有 provider 只能被本租户请求选中；平台装配
+		// （TenantID=0）与平台运营方（DefaultTenantID）的 provider 对所有租户可见。
+		if !ProviderVisibleToTenant(registered.TenantID, reqTenantID) {
+			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=tenant_mismatch", req.Scenario, providerName)
 			continue
 		}
 		provider := providerWithGlobalOverride(registered)
@@ -396,7 +417,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (*Dispat
 	}
 
 	if attempted == 0 {
-		if fb := d.pickEnabledFallback(activeRoute); fb != "" {
+		if fb := d.pickGatedFallback(ctx, activeRoute); fb != "" {
 			d.mu.RLock()
 			registeredFallback, exists := d.providers[fb]
 			d.mu.RUnlock()
@@ -613,12 +634,13 @@ func (d *Dispatcher) dispatchFanOut(ctx context.Context, req DispatchRequest, ro
 		maxConcurrent = 2
 	}
 	ch := make(chan fanResult, maxConcurrent)
+	reqTenantID, _ := tenant.FromContext(ctx)
 	for i := 0; i < maxConcurrent; i++ {
 		providerName := candidates[i]
 		d.mu.RLock()
 		provider, exists := d.providers[providerName]
 		d.mu.RUnlock()
-		if !exists || !provider.Enabled {
+		if !exists || !provider.Enabled || !ProviderVisibleToTenant(provider.TenantID, reqTenantID) {
 			ch <- fanResult{idx: i, err: fmt.Errorf("provider %s not available", providerName)}
 			continue
 		}
@@ -730,10 +752,26 @@ func (d *Dispatcher) HasHealthyProvider(scenario DispatchScenario) bool {
 	return false
 }
 
+// ProviderVisibleToTenant 判断归属于 providerTenantID 的 provider 能否被
+// requestTenantID 的请求选中（F-S090-01）。
+//
+//   - 单租户/ctx 未绑定租户（0）：不做过滤，沿用既有全局语义。
+//   - 平台装配 provider（TenantID=0）与平台运营方 provider（DefaultTenantID）
+//     对所有租户可见——它们是平台下发的公共通道。
+//   - 其余租户私有 provider 仅对本租户可见，跨租户不可选中。
+func ProviderVisibleToTenant(providerTenantID, requestTenantID uint) bool {
+	if !tenant.IsMultiTenant() || requestTenantID == 0 {
+		return true
+	}
+	if providerTenantID == 0 || providerTenantID == tenant.DefaultTenantID {
+		return true
+	}
+	return providerTenantID == requestTenantID
+}
+
 // ProviderSource 取 provider 来源；空值按 self（商户自带 Key）处理：
 // 漏填 Source 的 provider 绝大多数是用户自己在后台加的，落到 platform 会凭空产生"欠平台的账"。
-func (p ProviderConfig) ProviderSource() string {
-	if p.Source == "" {
+func (p ProviderConfig) ProviderSource() string {	if p.Source == "" {
 		return "self"
 	}
 	return p.Source

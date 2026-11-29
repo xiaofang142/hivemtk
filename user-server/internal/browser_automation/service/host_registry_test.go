@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -156,5 +158,27 @@ func TestStatusForShapeIsRoleIndependent(t *testing.T) {
 	}
 	if n := r.StatusFor(8, true)["count"]; n != 1 {
 		t.Errorf("admin 视角应看到 user=7 的 1 台，got %v", n)
+	}
+}
+
+// F-S058-01 的「别处不漏 token」半边：host/status（self 与 admin 两个视角）都只暴露
+// 连接元数据，绝不携带 token 或 token 前缀。审计报告点名的 host status/list 两条读口
+// 目前只有这一条，锁在序列化结果上而不是字段名上——将来加字段也会被这条抓住。
+func TestStatusForNeverCarriesHostToken(t *testing.T) {
+	r := NewHostRegistry()
+	c := newHostConn(7, "1.4.2", 4242, nil, r)
+	r.mu.Lock()
+	r.conns[7] = c
+	r.mu.Unlock()
+
+	for _, all := range []bool{false, true} {
+		blob, err := json.Marshal(r.StatusFor(7, all))
+		if err != nil {
+			t.Fatalf("状态序列化失败: %v", err)
+		}
+		lower := strings.ToLower(string(blob))
+		if strings.Contains(lower, "token") || strings.Contains(lower, "bh_") {
+			t.Errorf("all=%t 的 host/status 载荷出现 token 痕迹: %s", all, blob)
+		}
 	}
 }

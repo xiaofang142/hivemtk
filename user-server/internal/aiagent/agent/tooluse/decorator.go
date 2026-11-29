@@ -13,7 +13,10 @@ type ToolHandler func(ctx context.Context, args map[string]any) (ToolResult, err
 type ToolDecorator func(next ToolHandler) ToolHandler
 
 type ToolContext struct {
-	CallerID    string
+	CallerID string
+	// UserID 是鉴权层写入的可信执行主体（F-S063-01）。浏览器/ego-lite 工具
+	// 的 user_id 只从这里（或 CallerID 的十进制形式）取，绝不从模型参数取。
+	UserID      uint
 	AgentID     string
 	CustomerID  string
 	SessionID   string

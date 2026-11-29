@@ -187,7 +187,7 @@ func (s *sessionsSeeder) buildMessages(sessions []model.CustomerSession, ctx *Se
 		"请确认本地推理栈已起：curl http://localhost:8208/health 应返回 200，否则 RAG 召回为空。",
 		"已为您转接人工支持，请稍候。",
 		"建议参考文档对比章节，或直接转人工咨询。",
-		"开源版 AGPL-3.0 免费；企业级集成与定制联系运营商务邮箱 jideilvluoqun@gmail.com。",
+		"开源版 AGPL-3.0 免费；企业级集成与定制联系运营商务邮箱 support@example.com。",
 		"欢迎！Fork 仓库后提 PR，先读 CONTRIBUTING.md 与分层架构规范。",
 	}
 	agentMsgs := []string{
@@ -196,7 +196,7 @@ func (s *sessionsSeeder) buildMessages(sessions []model.CustomerSession, ctx *Se
 		"已为您查询：推理栈状态正常，Embedding 端点 8208 连通，RAG 可正常召回。",
 		"可以的呢，请提供报错日志或 Gitee Issue 编号，我帮您排查。",
 		"已收到您的反馈，我们会在 12 小时内回复（Gitee Issues 首响承诺）。",
-		"感谢您的咨询，如需实时讨论可加微信交流群（wxid: xiao142000）。",
+		"感谢您的咨询，如需实时讨论可加微信交流群（入口见实例客服配置）。",
 	}
 
 	messages := make([]model.SessionMessage, 0, len(sessions)*15)
@@ -257,7 +257,7 @@ func (s *sessionsSeeder) buildAISuggestions(ctx *SeedContext) []model.AISuggesti
 		"建议回复：已查配置，dev 档模型本地就绪，prod 档需 16GB+ 内存或 GPU。",
 		"建议回复：推理栈状态正常，Embedding 端点 8208 连通，RAG 可正常召回。",
 		"建议转人工：客户问企业定制报价，需商务介入。",
-		"建议回复：开源版 AGPL-3.0 免费；企业集成与定制联系商务邮箱 jideilvluoqun@gmail.com。",
+		"建议回复：开源版 AGPL-3.0 免费；企业集成与定制联系商务邮箱 support@example.com。",
 		"建议回复：资产市场的付费资产由 ISV 定价，售后走平台工单流程。",
 		"建议回复：新版本已发布，更新日志见 Gitee Releases，建议尽早升级。",
 	}

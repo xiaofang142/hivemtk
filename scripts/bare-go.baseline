@@ -18,7 +18,6 @@
 #       （robfig cron 侧另有 Recover+SkipIfStillRunning 双保险，见 internal/pkg/cron/cron.go:37）。
 #   [E] 优雅停机助手：`go func(){ wg.Wait(); close(done) }()` 形态，Stop() 内瞬时协程。
 #   [F] 特例：system_ops.go=ALLOW_SELF_RESTART 下 time.Sleep+os.Exit（无 panic 面）；
-#       performance_testing.go:86=纯数学/计时体（rand/atomic/append，无 panic 面）；
 #       testdb.go=测试基建；integration_smoke/perflib=开发工具（go run 跑批脚本）。
 user-server/cmd/bridge-mock/main.go 2 # [A]
 user-server/cmd/ego-runner/main.go 9 # [A]
@@ -40,7 +39,6 @@ user-server/internal/middleware/audit.go 1 # [C] go m.processAuditLogs() 中间�
 user-server/internal/middleware/rate_quota.go 1 # [C] go cleanupLoop() 装配期启动
 user-server/internal/middleware/ratelimit.go 1 # [C] 同上
 user-server/internal/middleware/visitor_rate_limit.go 1 # [C] 同上
-user-server/internal/ops/service/performance_testing.go 1 # [F] 压测内层纯数学/计时体（rand/atomic/append）
 user-server/internal/pkg/cron/wecom_quota_reset_cron.go 1 # [D] go c.loop(ctx) cron 循环
 user-server/internal/pkg/testutil/testdb.go 1 # [F] 测试基建（_test 之外的 testutil 工具）
 user-server/internal/pkg/tracing/tracing.go 1 # [C] go flushLoop(d) 启动循环

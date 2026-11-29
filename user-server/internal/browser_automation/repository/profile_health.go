@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"hivemtk-user/internal/browser_automation/model"
@@ -18,6 +19,14 @@ type BrowserProfileHealthRepository interface {
 	MarkBlocked(ctx context.Context, platform, reason string) error
 	// MarkRecovered 人工恢复：清本租户该平台的 Blocked/BlockedAt（不清行）
 	MarkRecovered(ctx context.Context, platform string) error
+}
+
+// IsProfileHealthNotFound 无健康行（= 该平台尚未熔断）。
+// 服务层用它把「没有行」与「读失败」分开：F-S060-04 之前 RunTask 的读闸把
+// 所有 error 都当成「未熔断」（fail-open），一次 DB 抖动就会让新任务在已封号的
+// Profile 上发布。只有 RecordNotFound 可以读成「没有熔断」。
+func IsProfileHealthNotFound(err error) bool {
+	return errors.Is(err, gorm.ErrRecordNotFound)
 }
 
 type browserProfileHealthRepo struct {

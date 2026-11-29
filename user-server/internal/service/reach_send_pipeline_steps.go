@@ -222,7 +222,16 @@ func (p *defaultSendPipeline) runPermission(ctx context.Context, req *ReachSendR
 		}
 	}
 
-	if p.checkQuietHours(ctx, req, resp) {
+	deferred, qhErr := p.checkQuietHours(ctx, req, resp)
+	if qhErr != nil {
+		// 命中窗口却没有可用的派发器：不许继续发送（绕过静默守卫），也不许回执「已延后」。
+		log.Success = false
+		log.Error = qhErr.Error()
+		log.EndedAt = time.Now()
+		log.DurationMs = time.Since(start).Milliseconds()
+		return log
+	}
+	if deferred {
 		log.Success = true
 		log.Skipped = true
 		log.Output = []any{map[string]any{
@@ -282,19 +291,17 @@ func (p *defaultSendPipeline) checkSendConsent(ctx context.Context, req *ReachSe
 		return true
 	case ConsentStatusPaused:
 		// 暂停 = 持久延后：恢复时刻明确则延到该点，否则顺延到静默窗口放开。
+		// 与 R-4/E1 走同一个入队口径：只接受配置的或**已启动**的派发队列，
+		// 入队失败（含队列未启动）一律按拒绝处理，不回执「已延后」。
 		sendAt := time.Now().Add(time.Minute)
 		if dec.PausedUntil != nil {
 			sendAt = *dec.PausedUntil
 		}
-		if deferrer := p.config.QuietHoursDeferrer; deferrer != nil {
-			if err := deferrer.Defer(ctx, req, sendAt); err == nil {
-				resp.Deferred = true
-				resp.DeferredAt = sendAt
-				log.Success = true
-				log.Skipped = true
-				log.Output = []any{map[string]any{"deferred": true, "send_at": sendAt.Format(time.RFC3339), "reason": ConsentReasonPaused}}
-				return true
-			}
+		if p.deferSend(ctx, req, resp, p.resolveQuietHoursDeferrer(), sendAt, "[D04] consent paused") {
+			log.Success = true
+			log.Skipped = true
+			log.Output = []any{map[string]any{"deferred": true, "send_at": sendAt.Format(time.RFC3339), "reason": ConsentReasonPaused}}
+			return true
 		}
 		// 延迟队列不可用：按拒绝处理（与 deferSend 的入队失败口径一致）
 		log.Success = false
@@ -338,14 +345,32 @@ func (p *defaultSendPipeline) checkSendConsent(ctx context.Context, req *ReachSe
 	}
 }
 
-func (p *defaultSendPipeline) checkQuietHours(ctx context.Context, req *ReachSendRequest, resp *SendResponse) bool {
+// resolveQuietHoursDeferrer 返回本次可用的延迟入队器。
+//
+// 配置里显式给了入队器就信它（装配层负责 Start）；没有配置时只接受**已启动**的
+// 全局进程内队列——未启动的队列只有 Defer 没有派发协程，收下消息再回执
+// Deferred=true 就是「回执成功但永不发送」（S098 F-S098-01）。
+// 两者都不可用返回 nil，调用方必须按拒发处理。
+func (p *defaultSendPipeline) resolveQuietHoursDeferrer() SendQuietHoursDeferrer {
+	if d := p.config.QuietHoursDeferrer; d != nil {
+		return d
+	}
+	if gq := GetGlobalQuietHoursQueue(); gq.Running() {
+		return gq
+	}
+	return nil
+}
+
+// checkQuietHours 返回 (是否已延后, 错误)。错误只用于「命中窗口但无可用入队器/入队失败」，
+// 调用方必须据此拒发——这既不能回执成已延后，也不能当作没命中窗口直接放行。
+func (p *defaultSendPipeline) checkQuietHours(ctx context.Context, req *ReachSendRequest, resp *SendResponse) (bool, error) {
 	if !p.config.QuietHoursEnabled || req.Channel == "sms" {
-		return false
+		return false, nil
 	}
 	// D02：延迟队列 worker 的重发带豁免标记——这条消息已经等到窗口放开才重发，
 	// 再判延会让它永远在队列里自旋。
 	if quietHoursBypassed(ctx) {
-		return false
+		return false, nil
 	}
 	now := time.Now()
 	if p.config.QuietHoursClock != nil {
@@ -354,14 +379,14 @@ func (p *defaultSendPipeline) checkQuietHours(ctx context.Context, req *ReachSen
 	// J-12（选项③）：静默窗口按收件客户时区判定（metadata > 档案 > cstZone 回退）。
 	zone := resolveCustomerZone(ctx, &p.config, req)
 	if !inQuietHoursWindow(now, reachQuietHoursStart(ctx), reachQuietHoursEnd(ctx), zone) {
-		return false
+		return false, nil
 	}
-	deferrer := p.config.QuietHoursDeferrer
-	if deferrer == nil {
-		deferrer = GetGlobalQuietHoursQueue()
-	}
+	deferrer := p.resolveQuietHoursDeferrer()
 	sendAt := nextQuietHoursRelease(now, reachQuietHoursEnd(ctx), zone)
-	return p.deferSend(ctx, req, resp, deferrer, sendAt, "[R-4] quiet hours")
+	if !p.deferSend(ctx, req, resp, deferrer, sendAt, "[R-4] quiet hours") {
+		return false, ErrSendQuietHoursUnavailable
+	}
+	return true, nil
 }
 
 // deferSend 把一条消息放进延迟队列并标记 resp.Deferred。
@@ -421,11 +446,28 @@ func (p *defaultSendPipeline) runCompliancePolicy(ctx context.Context, req *Reac
 	recordComplianceDecision(ctx, req, decision)
 
 	if decision.Deferred {
-		deferrer := p.config.QuietHoursDeferrer
-		if deferrer == nil {
-			deferrer = GetGlobalQuietHoursQueue()
+		// 静默窗整条管线停用（reach.quiet_hours_disabled=true）时，合规判定的
+		// 「等到窗口放开」不再适用：没有可依赖的延迟派发器就不该把消息扣下。
+		// 直接按放行继续走发送——绝不能塞进未启动的队列再回执 Deferred=true
+		// （那是「回执成功但消息永远不发」，S098 F-S098-01）。
+		if !p.config.QuietHoursEnabled {
+			log.Success = true
+			log.Skipped = true
+			log.Output = []any{map[string]any{
+				"deferred":             false,
+				"sent_immediately":     true,
+				"quiet_hours_disabled": true,
+				"send_at":              decision.SendAt.Format(time.RFC3339),
+				"reason":               decision.Reason,
+				"region":               decision.Region,
+				"industry":             decision.Industry,
+				"policy_scope":         decision.PolicyScope,
+			}}
+			logger.Warnf("[E1] 静默窗已整条停用（quiet_hours_disabled=true）⇒ 合规延后判定改为立即发送 channel=%s region=%s industry=%s reason=%s",
+				req.Channel, decision.Region, decision.Industry, decision.Reason)
+			return log
 		}
-		if p.deferSend(ctx, req, resp, deferrer, decision.SendAt, "[E1] compliance quiet hours") {
+		if p.deferSend(ctx, req, resp, p.resolveQuietHoursDeferrer(), decision.SendAt, "[E1] compliance quiet hours") {
 			log.Success = true
 			log.Skipped = true
 			log.Output = []any{map[string]any{

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/channelbot/core"
 	"hivemtk-user/internal/model"
@@ -94,16 +96,26 @@ func TestToInboundSkipsNonCustomerAndMapsTypes(t *testing.T) {
 }
 
 func TestVerifySignature(t *testing.T) {
-	token, ts, nonce, encrypt := "tok", "1700000000", "42", "cipher"
+	token, nonce, encrypt := "tok", "42", "cipher"
+	now := time.Now()
+	ts := strconv.FormatInt(now.Unix(), 10)
 	parts := []string{token, ts, nonce, encrypt}
 	sort.Strings(parts)
 	sum := sha1.Sum([]byte(strings.Join(parts, "")))
 	sig := hex.EncodeToString(sum[:])
-	if !VerifySignature(token, sig, ts, nonce, encrypt) {
+	if !VerifySignatureAt(token, sig, ts, nonce, encrypt, now) {
 		t.Fatal("正确签名应通过")
 	}
-	if VerifySignature(token, sig, ts, nonce, "other") {
+	if VerifySignatureAt(token, sig, ts, nonce, "other", now) {
 		t.Fatal("被篡改的 encrypt 必须拒绝")
+	}
+	// 审计 S054-04：签名参与时间戳但不比对当前时间 ⇒ 旧回调可永久重放。
+	old := strconv.FormatInt(now.Add(-time.Hour).Unix(), 10)
+	oldParts := []string{token, old, nonce, encrypt}
+	sort.Strings(oldParts)
+	oldSum := sha1.Sum([]byte(strings.Join(oldParts, "")))
+	if VerifySignatureAt(token, hex.EncodeToString(oldSum[:]), old, nonce, encrypt, now) {
+		t.Fatal("1 小时前的合法签名必须按重放拒绝")
 	}
 }
 

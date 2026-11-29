@@ -204,7 +204,7 @@ func (s *messagesSeeder) buildUnifiedReplies(messages []model.UnifiedMessage) []
 	}
 	replyTypes := []string{"rule", "rag", "llm", "human"}
 	templates := []string{
-		"HiveMTK 开源版 AGPL-3.0 免费自部署；企业级集成与定制联系商务邮箱 jideilvluoqun@gmail.com",
+		"HiveMTK 开源版 AGPL-3.0 免费自部署；企业级集成与定制联系商务邮箱 support@example.com",
 		"根据您的需求，推荐了解 HiveMTK 七端接入与 ReAct 智能体：%s",
 		"数据 100% 私域零出域，对话与向量存于您内网，Embedding/Rerank 强制本地",
 		"已为您查询推理栈状态，Embedding 端点 8208 连通，RAG 可正常召回",

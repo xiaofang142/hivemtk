@@ -85,10 +85,14 @@ type WeCombBotAccount struct {
 
 	ID uint `gorm:"primaryKey;autoIncrement" json:"id"`
 
-	OwnerUserID    uint      `gorm:"default:0;index" json:"owner_user_id"`
-	AccountName    string    `gorm:"type:varchar(100);not null" json:"account_name"`
-	Token          string    `gorm:"type:varchar(200)" json:"-"`
-	AESKey         string    `gorm:"type:varchar(200)" json:"-"`
+	OwnerUserID uint   `gorm:"default:0;index" json:"owner_user_id"`
+	AccountName string `gorm:"type:varchar(100);not null" json:"account_name"`
+	Token       string `gorm:"type:varchar(200)" json:"-"`
+	AESKey      string `gorm:"type:varchar(200)" json:"-"`
+	// ReceiveID 回调明文尾部的收件方标识（智能机器人为 botid，自建应用为 corpid）。
+	// 解密后必须与密文尾部的 receiveid 一致，才能证明这条回调是发给本账号的；
+	// 留空表示历史配置尚未补齐，链路会告警但无法做绑定校验。
+	ReceiveID      string    `gorm:"type:varchar(100)" json:"receive_id"`
 	WebhookURL     string    `gorm:"type:varchar(500)" json:"webhook_url"`
 	AIAgentEnabled bool      `gorm:"default:false" json:"ai_agent_enabled"`
 	Status         int       `gorm:"default:1" json:"status"`

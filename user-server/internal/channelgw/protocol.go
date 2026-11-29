@@ -257,7 +257,12 @@ type IngestResponse struct {
 	// 不是 AI checkpoint 线程 ID，详见 SessionIDForInbound 注释（G-05）。7 天 TTL
 	// 由 chat_history_redis 承载，客户端过期后重新上报即可重建。
 	SessionID string `json:"session_id,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	// Truncated / DroppedEventIDs 截断信号（additive）：批次超过 ingest_max_messages
+	// 时被丢弃的条数与 event_id 列表。以前只落一行 Warn，客户端完全不知道哪些消息
+	// 没进库；现在可据此让下一轮巡检补齐，而不是等客户发现回复丢了。
+	Truncated       int      `json:"truncated,omitempty"`
+	DroppedEventIDs []string `json:"dropped_event_ids,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
 	// Code 是稳定机器码（如 account_mismatch / tenant_unresolved），additive 字段。
 	Code       string `json:"code,omitempty"`
 	ServerTime int64  `json:"server_time"`

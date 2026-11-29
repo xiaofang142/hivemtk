@@ -246,6 +246,9 @@ func (r *KnowledgeSearchLogRepository) SearchTrend(ctx context.Context, productI
 	if days <= 0 {
 		days = reporting.DefaultWindowDays(ctx)
 	}
+	if days > MaxTrendDays {
+		days = MaxTrendDays
+	}
 	start := timeutil.BusinessDate(time.Now().AddDate(0, 0, -days+1))
 
 	type Result struct {

@@ -99,6 +99,10 @@ func (ctrl *KnowledgeMerchantController) GetExternalCredentials(c *gin.Context) 
 // SaveExternalCredentials 保存外部导入凭证（PUT /api/knowledge-merchant/external/credentials）。
 // 前端把未修改的脱敏值原样传回时按「保持不变」处理，避免把掩码串当新凭证存库。
 func (ctrl *KnowledgeMerchantController) SaveExternalCredentials(c *gin.Context) {
+	// F-S066-04：写租户级外部导入凭证仅超管可用（读侧已脱敏，保持登录档）。
+	if !requireAdminAccess(c) {
+		return
+	}
 	var req service.KnowledgeImportCredentials
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, http.StatusBadRequest, "参数错误: "+err.Error())
@@ -166,11 +170,13 @@ func (ctrl *KnowledgeMerchantController) BatchUpload(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "请选择目标知识库（产品）后再上传导入")
 		return
 	}
+	limitMultipartBody(c)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "文件错误: "+err.Error())
+		respondUploadParseError(c, err, "文件错误: ")
 		return
 	}
+	defer cleanupMultipartForm(c)
 	defer func() { _ = file.Close() }()
 	req := &service.BatchImportRequest{
 		ProductID: productID,
@@ -348,6 +354,11 @@ func (ctrl *KnowledgeMerchantController) ListFeedbacks(c *gin.Context) {
 }
 
 func (ctrl *KnowledgeMerchantController) CreateToken(c *gin.Context) {
+	// F-S066-04：API Token 可跨产品读写知识库，签发/吊销仅超管可用。
+	// 此前仅凭 knowledgePlayground 等菜单即可签发 product_id="*" 的写令牌。
+	if !requireAdminAccess(c) {
+		return
+	}
 	var req service.CreateTokenRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.Error(c, http.StatusBadRequest, "参数错误: "+err.Error())
@@ -375,6 +386,9 @@ func (ctrl *KnowledgeMerchantController) ListTokens(c *gin.Context) {
 }
 
 func (ctrl *KnowledgeMerchantController) RevokeToken(c *gin.Context) {
+	if !requireAdminAccess(c) {
+		return
+	}
 	idStr := c.Param("id")
 	id, err := strconv.ParseUint(idStr, 10, 64)
 	if err != nil {

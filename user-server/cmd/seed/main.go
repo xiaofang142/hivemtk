@@ -78,6 +78,7 @@ type SeedContext struct {
 	ResolvedSessionIDs []string
 
 	AIAgentIDs       []uint
+	SupportAgentID   uint
 	SOPAgentIDs      []uint
 	RagProductIDs    []string
 	ScriptLibraryIDs []uint

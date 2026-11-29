@@ -90,7 +90,10 @@ type TokenUsage struct {
 	CacheCreationTokens int `json:"cache_creation_tokens,omitempty"`
 }
 
-func (d *Dispatcher) pickEnabledFallback(route *ScenarioRoute) string {
+// fallbackCandidates 按 QualityScore 降序返回「启用且满足路由最低质量」的
+// provider 名单。原实现只按 enabled/minQuality 选一个，绕过了熔断、限流、
+// 平台未配置、租户归属四道闸门（F-S069-03），调用方必须继续过滤。
+func (d *Dispatcher) fallbackCandidates(route *ScenarioRoute) []string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	type pe struct {
@@ -108,10 +111,51 @@ func (d *Dispatcher) pickEnabledFallback(route *ScenarioRoute) string {
 		list = append(list, pe{name: name, score: p.QualityScore})
 	}
 	if len(list) == 0 {
-		return ""
+		return nil
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].score > list[j].score })
-	return list[0].name
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		out = append(out, e.name)
+	}
+	return out
+}
+
+// pickEnabledFallback 保留既有签名（同包测试按它断言质量排序）。
+func (d *Dispatcher) pickEnabledFallback(route *ScenarioRoute) string {
+	if names := d.fallbackCandidates(route); len(names) > 0 {
+		return names[0]
+	}
+	return ""
+}
+
+// pickGatedFallback 在 fallbackCandidates 之上继续过与主循环同一套闸门：
+// 租户归属、平台代理是否配置、熔断、RPM 限流（F-S069-03）。全部不过则返回空，
+// 由调用方走降级回复——绝不因为「没有主候选」就绕过保护去打一个不可用通道。
+func (d *Dispatcher) pickGatedFallback(ctx context.Context, route *ScenarioRoute) string {
+	reqTenantID, _ := tenant.FromContext(ctx)
+	for _, name := range d.fallbackCandidates(route) {
+		d.mu.RLock()
+		p, exists := d.providers[name]
+		d.mu.RUnlock()
+		if !exists || !p.Enabled {
+			continue
+		}
+		if !ProviderVisibleToTenant(p.TenantID, reqTenantID) {
+			continue
+		}
+		if p.IsPlatformProvider() && !IsPlatformProxyConfigured() {
+			continue
+		}
+		if fo := GetGlobalFailover(); fo != nil && fo.IsCircuitOpen(name) {
+			continue
+		}
+		if !d.allowRequest(name, p.MaxRPM) {
+			continue
+		}
+		return name
+	}
+	return ""
 }
 
 func degradedReply(req DispatchRequest) *DispatchResult {
@@ -151,6 +195,12 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	if route != nil && route.MaxLatency > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(route.MaxLatency)*time.Millisecond)
+		defer cancel()
+	}
+	// provider 声明的单请求超时（协议/部署上限）优先于路由兜底：两者取更短者。
+	if provider.RequestTimeoutSeconds > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(provider.RequestTimeoutSeconds)*time.Second)
 		defer cancel()
 	}
 
@@ -194,6 +244,10 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 		TraceID:      traceContextTraceID(ctx),
 		AgentID:      req.AgentID,
 		UserID:       req.UserID,
+		// F-S090-02 / F-S069-03：平台自有 provider 才允许私网基址；租户
+		// provider 的出站由 LLMService 的 GuardedTransport 拨号期复校。
+		AllowPrivateBaseURL: provider.AllowPrivateBaseURL,
+		MaxRequestBytes:     provider.MaxRequestBytes,
 	}
 	if err := applyDispatchCallContext(config, req); err != nil {
 		return nil, err

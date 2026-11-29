@@ -88,6 +88,7 @@ type Service struct {
 	channelResolver    *ChannelResolver
 	mu                 sync.Mutex
 	lastJudge          map[string]time.Time
+	judging            map[string]bool // debounceKey 在途判定；防尾判并发重放重复烧 LLM
 	persistLocks       sync.Map
 	cfgCache           map[uint]leadMiningConfigCacheEntry
 	cfgGeneration      map[uint]uint64
@@ -619,6 +620,26 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 		return
 	}
 	s.mu.Unlock()
+
+	// 同一 debounceKey 同时只允许一轮判定。尾判到点后 flushDueTails 每 5s 会把
+	// 同一条末消息再次入队；首轮 LLM 可能跑 90s，第二轮看到 ShouldFlush 仍为真，
+	// 会再次 forced 判定（2026-11-29 实测同一消息落 5 条 judgement）。
+	s.mu.Lock()
+	if s.judging == nil {
+		s.judging = make(map[string]bool)
+	}
+	if s.judging[debounceKey] {
+		s.mu.Unlock()
+		logger.Infof("[lead-mining] 判定在途，跳过重复尾判 msgID=%s", hub.MsgID)
+		return
+	}
+	s.judging[debounceKey] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.judging, debounceKey)
+		s.mu.Unlock()
+	}()
 
 	history := s.fetchHistory(ctx, hub)
 	if len(history) == 0 {

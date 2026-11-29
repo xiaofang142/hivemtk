@@ -78,6 +78,12 @@ var (
 	// ErrSendQuietHoursDeferred R-4：命中全渠道 quiet hours，消息已入延迟队列（非失败）
 	ErrSendQuietHoursDeferred = errors.New("send deferred to quiet hours release time")
 
+	// ErrSendQuietHoursUnavailable R-4：命中静默窗口，但没有可用的延迟入队器/派发器。
+	// fail-closed：把「延后失败」当成「没命中窗口」直接发出去，等于绕过静默守卫；
+	// 把消息塞进没有 worker 消费的队列再回执成功，则是静默丢消息。两者都不允许，
+	// 唯一正确的结局是明确失败（S098 F-S098-01）。
+	ErrSendQuietHoursUnavailable = errors.New("send blocked: quiet hours active but deferral queue unavailable")
+
 	ErrSendRateLimited = errors.New("send rate limited")
 
 	ErrSendInsufficientCost = errors.New("insufficient balance for send")

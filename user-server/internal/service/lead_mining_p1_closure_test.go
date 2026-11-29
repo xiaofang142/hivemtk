@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -328,5 +329,68 @@ func TestP1DueTailIsForcedFromWorkerQueue(t *testing.T) {
 	}
 	if s.tail.HasUnfinished(key) {
 		t.Fatal("判定落库后应清除待处理水位")
+	}
+}
+
+// TestP1TailConcurrentReplayJudgesOnce 回归：尾判到点后 flushDueTails 每 5s 会把
+// 同一条末消息再次入队；首轮 LLM 尚未返回时，第二轮看到 ShouldFlush 仍为真，
+// 于是并发再判一次。实测同一 msg2 落了 5 条 judgement、烧了 5 次 LLM。
+// 同一 debounceKey 必须串行：已有在途判定时，重复任务直接跳过。
+type p1BlockingJudge struct {
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (j *p1BlockingJudge) Judge(context.Context, *model.LeadMiningConfig, []llm.ChatMessage) (*LeadJudgement, error) {
+	j.calls.Add(1)
+	select {
+	case <-j.started:
+	default:
+		close(j.started)
+	}
+	<-j.release
+	return &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"意向"}}, nil
+}
+
+func TestP1TailConcurrentReplayJudgesOnce(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	judge := &p1BlockingJudge{started: make(chan struct{}), release: make(chan struct{})}
+	s := p1TestService(judge, newFakeClueRepo())
+	s.tailMaxWait = time.Second
+	hub := &model.MessageHub{Platform: "douyin", AccountID: "acc", ConversationID: "concurrent-tail-c1",
+		MsgID: "concurrent-tail-m1", Direction: "inbound", SenderID: "u1", Content: "我想购买", DedupHash: "concurrent-tail-hash"}
+	key := leadTailKeyFor(hub)
+	s.tail.NoteEnqueued(key, 21, time.Now().Add(-time.Hour))
+	s.tailHubs.Store(key, leadTailCandidate{hub: hub, seq: 21})
+	forced := context.WithValue(ctx, leadTailForceKey{}, true)
+	forced = context.WithValue(forced, leadTailSeqKey{}, uint64(21))
+
+	done1 := make(chan struct{})
+	go func() { s.process(forced, hub); close(done1) }()
+	select {
+	case <-judge.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("首轮判定未启动")
+	}
+
+	done2 := make(chan struct{})
+	go func() { s.process(forced, hub); close(done2) }()
+	select {
+	case <-done2:
+		// 期望：同 key 在途，重复尾判直接跳过。
+	case <-time.After(2 * time.Second):
+		close(judge.release)
+		<-done2
+		<-done1
+		t.Fatalf("在途判定期间重复尾判必须跳过，实际 judge 调用 %d 次", judge.calls.Load())
+	}
+	close(judge.release)
+	<-done1
+	if got := judge.calls.Load(); got != 1 {
+		t.Fatalf("同一尾判消息只应判定 1 次，实际 %d 次", got)
 	}
 }

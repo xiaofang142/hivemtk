@@ -3,6 +3,7 @@ package confidence
 import (
 	"context"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,8 @@ type ConfidenceAggregator struct {
 	vetoChain      *VetoChain
 	calc           *DynamicThresholdCalculator
 	signalRepo     *repository.ConfidenceSignalRepository
+	// conformalOnce 保证后台重算只启动一次（装配层与构造处都可能调用）。
+	conformalOnce sync.Once
 }
 
 // NewConfidenceAggregator 创建总聚合器
@@ -57,6 +60,32 @@ func (a *ConfidenceAggregator) SetPlatt(p *PlattScaling) {
 // 调用时机：CalibrateOnline 收集到足够非一致性分数后；亦可 nil 关闭
 func (a *ConfidenceAggregator) SetConformal(c *ConformalPredictor) {
 	a.conformal = c
+}
+
+// SetConformalCalibrator 注入在线共形校准器（F-S108-02）。
+//
+// 与 SetConformal 的区别：Aggregate 必须通过校准器**实时**读取阈值，而不是保存
+// Predictor() 的返回值快照——ConformalCalibrator.Recalibrate 会整体替换 predictor，
+// 快照会永远停在空校准集的 +Inf，SelectivePredict 永不成立，安全升级层形同虚设。
+// 注入后 Aggregate 的每次决策都会把非一致性分数回流到校准器（AddScore）。
+func (a *ConfidenceAggregator) SetConformalCalibrator(calib *ConformalCalibrator) {
+	a.conformalCalib = calib
+	if calib != nil {
+		// 保留一份预测器引用仅供 GetConformal / 覆盖率报告；判定阈值始终走校准器。
+		a.conformal = calib.Predictor()
+	}
+}
+
+// currentConformalThreshold 返回当前应使用的共形阈值。
+// enabled=false 表示未装配任何共形层（不做升级判定）。
+func (a *ConfidenceAggregator) currentConformalThreshold() (threshold float64, enabled bool) {
+	if a.conformalCalib != nil {
+		return a.conformalCalib.Threshold(), true
+	}
+	if a.conformal != nil {
+		return a.conformal.Quantile(), true
+	}
+	return 0, false
 }
 
 // GetPlatt 返回当前 Platt（用于运行时查询 / 持久化）
@@ -150,19 +179,22 @@ func (a *ConfidenceAggregator) Aggregate(ctx context.Context, in *dto.SignalColl
 	}
 
 	conformalUncertain := false
-	if a.conformal != nil {
+	if conformalThreshold, conformalEnabled := a.currentConformalThreshold(); conformalEnabled {
 
 		nonConformity := 1.0 - aggregatedConf
-		conformalThreshold := a.conformal.Quantile()
 		if SelectivePredict(conformalThreshold, nonConformity) {
 			conformalUncertain = true
 
 			if !vetoTriggered && (band == dto.BandAuto || band == dto.BandReview) {
 				band = dto.BandHandoff
+				coverage := 0.9
+				if a.conformal != nil {
+					coverage = a.conformal.CoverageGuarantee()
+				}
 				logger.Ctx(ctx).Info().
 					Float64("non_conformity", nonConformity).
 					Float64("conformal_threshold", conformalThreshold).
-					Float64("conformal_coverage", a.conformal.CoverageGuarantee()).
+					Float64("conformal_coverage", coverage).
 					Msg("[Confidence] Conformal: high uncertainty, escalate to handoff")
 			}
 		}
@@ -253,10 +285,12 @@ type aggError struct{ msg string }
 func (e *aggError) Error() string { return e.msg }
 
 // StartConformalBackground D19: 启动 Conformal 在线重校准后台任务（每 recalibrateSec 周期 Recalibrate）。
-// 未注入校准器时为 no-op。
+// 未注入校准器时为 no-op；重复调用只启动一次（装配层与构造处都可能调）。
 func (a *ConfidenceAggregator) StartConformalBackground(ctx context.Context) {
 	if a == nil || a.conformalCalib == nil {
 		return
 	}
-	go a.conformalCalib.BackgroundRunner(ctx)
+	a.conformalOnce.Do(func() {
+		go a.conformalCalib.BackgroundRunner(ctx)
+	})
 }

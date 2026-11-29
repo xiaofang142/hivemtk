@@ -5,14 +5,15 @@
 package service
 
 import (
-	"context"
-
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/text"
-	urlutil "hivemtk-user/internal/pkg/utils/url"
 )
 
+// validateURL URL 导入的出站校验（F-S064-01）：网段判据统一委托 urlguard
+// 单一事实源（scheme 仅 http/https；拒绝环回/私网/链路本地/CGNAT/云元数据）。
+// 旧实现只拦 loopback/private/link-local，漏拒 CGNAT 与 0.0.0.0/8。
 func validateURL(rawURL string) error {
-	return urlutil.ValidateURL(context.Background(), rawURL)
+	return urlguard.ValidatePublicHTTPURL(rawURL)
 }
 
 func stripHTML(html string) string {

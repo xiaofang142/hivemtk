@@ -83,14 +83,7 @@ func Sync(ctx context.Context, connectorID uint) (*SyncResult, error) {
 		if ext == "" {
 			ext = ".txt" // 无扩展名按纯文本兜底（在导入白名单内）
 		}
-		tmpDir, _ := os.MkdirTemp("", "kbconn")
-		tmpPath := filepath.Join(tmpDir, fmt.Sprintf("%s%s", sanitizeFilename(doc.DocKey), ext))
-		if werr := os.WriteFile(tmpPath, blob, 0o644); werr != nil {
-			res.Failed++
-			upsertItem(g, conn.ID, doc, hash, "failed", truncate(werr.Error(), 500), 0, now)
-			continue
-		}
-		docID, ierr := kbSvc.IngestLocalFile(ctx, doc.Title, tmpPath, ext)
+		docID, ierr := importDocBlob(ctx, kbSvc, doc, blob, ext)
 		if ierr != nil {
 			res.Failed++
 			upsertItem(g, conn.ID, doc, hash, "failed", truncate(ierr.Error(), 500), 0, now)
@@ -109,6 +102,37 @@ func Sync(ctx context.Context, connectorID uint) (*SyncResult, error) {
 	res.Summary = summary
 	logger.Infof("[kbconnector] connector=%d(%s) %s", conn.ID, conn.Type, summary)
 	return res, nil
+}
+
+// importDocBlob 把下载字节落到临时文件后交给知识库导入管线。
+//
+// 临时目录生命周期（F-S116-03）：IngestLocalFile 落库后在进程内异步 goroutine 里
+// 读取该文件，成功返回时文件仍被引用，不能在 Sync 返回前删除（否则解析读到缺文件）；
+// 失败路径（MkdirTemp/写盘/落库失败）没有调度异步任务，立即清理，避免每次失败都
+// 在系统临时目录留一个含最多 64 MiB 文件的目录。成功路径的最终回收依赖知识库
+// 服务把源文件复制进托管存储后再接管/删除入参文件（当前 IngestLocalFile 直接引用
+// 路径，见 reports/S116-fix.md 的 F-S116-03 FOLLOWUP）。
+func importDocBlob(ctx context.Context, kbSvc *service.KnowledgeBaseService, doc ExternalDoc, blob []byte, ext string) (uint, error) {
+	tmpDir, err := os.MkdirTemp("", "kbconn")
+	if err != nil {
+		return 0, fmt.Errorf("创建临时目录失败: %w", err)
+	}
+	asyncOwnsFile := false
+	defer func() {
+		if !asyncOwnsFile {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
+	tmpPath := filepath.Join(tmpDir, fmt.Sprintf("%s%s", sanitizeFilename(doc.DocKey), ext))
+	if err := os.WriteFile(tmpPath, blob, 0o644); err != nil {
+		return 0, fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	docID, err := kbSvc.IngestLocalFile(ctx, doc.Title, tmpPath, ext)
+	if err != nil {
+		return 0, err
+	}
+	asyncOwnsFile = true
+	return docID, nil
 }
 
 // SyncResult 单次同步结果摘要。

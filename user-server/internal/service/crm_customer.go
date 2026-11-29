@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -491,7 +492,46 @@ func (s *CustomerPermissionService) AllowsWrite(scope CustomerDataScope, account
 	if ownerID > 0 {
 		candidate.OwnerUserID = &ownerID
 	}
-	return s.CanAccess(scope, candidate)
+	if !s.CanAccess(scope, candidate) {
+		return false
+	}
+	if scope.AllAccounts {
+		return true
+	}
+	// 业务账号授权 scope=read 只进 WriteAccountIDs 之外的规则，不能写。
+	bizWrite := containsCRMString(scope.WriteAccountIDs, accountID)
+	ruleMatched := false
+	ruleWrite := false
+	for _, rule := range scope.AccountRules {
+		if scope.RestrictedAccounts && !containsCRMString(scope.AccountIDs, rule.AccountID) {
+			continue
+		}
+		refs := rule.SourceAccountIDs
+		if len(refs) == 0 {
+			refs = []string{rule.AccountID}
+		}
+		if !containsCRMString(refs, accountID) {
+			continue
+		}
+		if len(rule.Industries) > 0 && !containsCRMString(rule.Industries, industry) {
+			continue
+		}
+		if strings.EqualFold(rule.Role, "owner") && (scope.UserID == 0 || ownerID == 0 || ownerID != scope.UserID) {
+			continue
+		}
+		if rule.OwnerUserID > 0 && ownerID != rule.OwnerUserID {
+			continue
+		}
+		ruleMatched = true
+		if !strings.EqualFold(rule.Role, "viewer") {
+			ruleWrite = true
+		}
+	}
+	// 有显式授权对（业务/Phase2）时，必须至少有一条写授权；没有配对的旧 scope 保持兼容。
+	if ruleMatched || len(scope.WriteAccountIDs) > 0 {
+		return bizWrite || ruleWrite
+	}
+	return true
 }
 
 // DescribeScope 供 Controller 输出当前用户的权限范围（便于前端收敛选项）。

@@ -37,11 +37,13 @@ func (ctrl *KnowledgeBaseController) RegisterRoutes(router *gin.RouterGroup) {
 
 // ImportKnowledgeBase 导入知识库文件:保存文件 + 入库(status=pending) + 异步分片/向量化/入索引
 func (ctrl *KnowledgeBaseController) ImportKnowledgeBase(c *gin.Context) {
+	limitMultipartBody(c)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		response.Error(c, http.StatusBadRequest, "Failed to get file: "+err.Error())
+		respondUploadParseError(c, err, "Failed to get file: ")
 		return
 	}
+	defer cleanupMultipartForm(c)
 	defer func() { _ = file.Close() }()
 
 	title := c.PostForm("title")

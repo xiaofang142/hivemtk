@@ -93,6 +93,65 @@ func TestVerifySubscribe(t *testing.T) {
 	}
 }
 
+// TestVerifySubscribe_EmptyConfiguredTokenFailsClosed 审计 S054-05：
+// core.SecureEqual("","") == true，未配置 verify_token 的账号原先会接受
+// hub.verify_token= 空的 GET 握手（fail-open）。配置侧为空必须直接拒绝。
+func TestVerifySubscribe_EmptyConfiguredTokenFailsClosed(t *testing.T) {
+	cases := []struct{ name, mode, token, challenge, verify string }{
+		{"空配置+空请求", "subscribe", "", "ch", ""},
+		{"空配置+任意请求", "subscribe", "anything", "ch", ""},
+		{"有配置+空请求", "subscribe", "", "ch", "vtoken"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if chal, ok := VerifySubscribe(c.mode, c.token, c.challenge, c.verify); ok || chal != "" {
+				t.Fatalf("空 token 不得通过握手，got %q %v", chal, ok)
+			}
+		})
+	}
+}
+
+// TestMatchesPhoneNumber 审计 S054-01：载荷 metadata.phone_number_id 是
+// 目标账号的唯一绑定依据；缺失、空值或多号码混合都必须判为不匹配。
+func TestMatchesPhoneNumber(t *testing.T) {
+	body := func(ids ...string) *WebhookEvent {
+		changes := ""
+		for i, id := range ids {
+			if i > 0 {
+				changes += ","
+			}
+			changes += `{"field":"messages","value":{"metadata":{"phone_number_id":"` + id + `"}}}`
+		}
+		raw := `{"object":"whatsapp_business_account","entry":[{"id":"WABA","changes":[` + changes + `]}]}`
+		ev, err := ParseWebhook([]byte(raw))
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return ev
+	}
+	if id, ok := body("PN-A").PrimaryPhoneNumberID(); !ok || id != "PN-A" {
+		t.Fatalf("PrimaryPhoneNumberID = %q %v", id, ok)
+	}
+	if !body("PN-A").MatchesPhoneNumber("PN-A") {
+		t.Fatal("同号码应匹配")
+	}
+	if body("PN-A").MatchesPhoneNumber("PN-B") {
+		t.Fatal("不同号码必须不匹配")
+	}
+	if body("PN-A", "PN-B").MatchesPhoneNumber("PN-A") {
+		t.Fatal("混合号码必须整体拒绝")
+	}
+	if body("").MatchesPhoneNumber("PN-A") {
+		t.Fatal("空号码不得匹配")
+	}
+	if body().MatchesPhoneNumber("PN-A") {
+		t.Fatal("缺失号码不得匹配")
+	}
+	if _, ok := body("").PrimaryPhoneNumberID(); ok {
+		t.Fatal("空号码不得报告 ok")
+	}
+}
+
 func TestParseWebhook_FirstMessage(t *testing.T) {
 	body := []byte(`{
 		"object":"whatsapp_business_account",

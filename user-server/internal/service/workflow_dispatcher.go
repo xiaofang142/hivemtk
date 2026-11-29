@@ -144,7 +144,7 @@ func (d *WorkflowDispatcher) runExecution(ctx context.Context, executionID uint,
 		return
 	}
 
-	currentNode := d.findFirstNode(def)
+	currentNode := d.resumeNode(ctx, def, exec)
 	if currentNode == nil {
 		logger.Ctx(ctx).Error().Msg("no start node found in workflow definition")
 		d.failExecution(ctx, exec, "no start node found")
@@ -214,6 +214,27 @@ func (d *WorkflowDispatcher) findFirstNode(def *WorkflowDefinition) *WorkflowDef
 		}
 	}
 	return &def.Nodes[0]
+}
+
+// resumeNode 选择本次执行的入口节点：优先从执行断点（current_node_id）恢复。
+//
+// FA-WF-07 / F-S105-01：断点的语义是「下一次要执行的节点」——executeNode 在
+// 每次节点收口时写入（成功沿边前移，失败/等待停在当前节点）。旧实现重试一律
+// 从触发器重来，而重入的 action/condition/subflow 因副作用键短路返回空
+// NextNodeID，被调度器当成执行完成：真正失败的节点从未被重试，失败被抹掉。
+//
+// 兼容旧执行行：修复前 current_node_id 写的是「最后执行过的节点」，重入该节点
+// 由各执行器的副作用幂等分支收口（action 走默认边，condition 按落账分支）。
+// 断点节点在当前定义里找不到（定义被人工修订等）时回落图起点，避免卡死。
+func (d *WorkflowDispatcher) resumeNode(ctx context.Context, def *WorkflowDefinition, exec *model.WorkflowExecution) *WorkflowDefNode {
+	if exec != nil && exec.CurrentNodeID != "" {
+		if n := FindWorkflowNode(def, exec.CurrentNodeID); n != nil {
+			return n
+		}
+		logger.Ctx(ctx).Warn().Str("node_id", exec.CurrentNodeID).
+			Msg("resume node missing in definition, falling back to start node")
+	}
+	return d.findFirstNode(def)
 }
 
 func (d *WorkflowDispatcher) executeNode(
@@ -312,16 +333,30 @@ func (d *WorkflowDispatcher) executeNode(
 	for _, effect := range result.SideEffects {
 		AppendWorkflowSideEffect(wctx, effect)
 	}
-	// FA-WF-02：上下文/进度写失败同样不得报成功（CurrentNode 断点丢失 = 恢复
-	// 协议失效，下一步推进建立在不可恢复的假断点上）。
+	// FA-WF-07 / F-S105-01：断点语义 = 「下一次要执行的节点」，与上下文同一次
+	// UPDATE 落库（二者分叉会让恢复停在不存在的阶段）：
+	//   - completed/skipped/未知（按完成处理）→ 沿边前移；无后继（空/"_end_"）清空，
+	//     由循环收口为 completed；
+	//   - failed/waiting → 停在当前节点：失败节点必须在重试时重跑（副作用只记在
+	//     成功路径），等待节点恢复时重入（执行器按副作用键幂等）。
+	resumeNodeID := node.ID
+	if result.Status != NodeStatusFailed && result.Status != NodeStatusWaiting {
+		resumeNodeID = result.NextNodeID
+		if resumeNodeID == "_end_" {
+			resumeNodeID = ""
+		}
+	}
+	// FA-WF-02：上下文/进度写失败同样不得报成功（断点丢失 = 恢复协议失效，
+	// 下一步推进建立在不可恢复的假断点上）。
 	if err := d.execRepo.UpdateFields(ctx, exec.ID, map[string]any{
 		"context":         exec.Context,
-		"current_node_id": node.ID,
+		"current_node_id": resumeNodeID,
 		"updated_at":      time.Now(),
 	}); err != nil {
 		d.failExecution(ctx, exec, fmt.Sprintf("node %s context write failed (persistence unconfirmed): %v", node.ID, err))
 		return "", false, true
 	}
+	exec.CurrentNodeID = resumeNodeID
 
 	switch result.Status {
 	case NodeStatusCompleted, NodeStatusSkipped:

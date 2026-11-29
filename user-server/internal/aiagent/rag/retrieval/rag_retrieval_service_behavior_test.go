@@ -47,7 +47,7 @@ func TestRagRetrievalServiceImpl_Search_CacheHit(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotEmpty(t, results)
 
-	key := fmt.Sprintf("search:%s:%s:%v", "cache_kb", "缓存", params)
+	key := fmt.Sprintf("search:%s:g%d:%s:%v", "cache_kb", service.kbCacheGeneration(ctx, "cache_kb"), "缓存", params)
 	cached, ok := cache.Get(context.Background(), key)
 	assert.True(t, ok, "search result should be cached")
 	cachedResults, ok := cached.([]SearchResult)

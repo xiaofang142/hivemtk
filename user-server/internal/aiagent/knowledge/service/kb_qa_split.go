@@ -19,6 +19,7 @@ import (
 	"hivemtk-user/internal/aiagent/knowledge/kbcrawler"
 	knowledgeRepo "hivemtk-user/internal/aiagent/knowledge/repository"
 	internalmodel "hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/async"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -60,18 +61,39 @@ func NewQASplitServiceWithRepos(docs *knowledgeRepo.KBCrawlerRepository, qaRepo 
 }
 
 type qaTask struct {
-	DocID uint
-	KBID  uint
+	DocID    uint
+	KBID     uint
+	TenantID uint
 }
 
-// EnqueueDocument 投一篇文档进拆分队列（异步执行）
-func (s *QASplitService) EnqueueDocument(docID, kbID uint) {
+// qaAsyncRun 异步执行入口（测试注入；生产为 async.RunWithTimeout）。
+var qaAsyncRun = async.RunWithTimeout
+
+// EnqueueDocument 投一篇文档进拆分队列（异步执行）。
+//
+// F-S067-02：后台 goroutine 不能从 context.Background() 起步。TENANT_MODE=on 下
+// kb_documents 读取会因缺少租户上下文被隔离 callback fail-closed，drain 只记一条
+// Warn 就跳下一项——每篇文档都"入库成功但没有 QA 候选"，用户侧无任何报错。
+// 两条路一起走：ctx 交给 async.RunWithTimeout 保留 value（trace 等），同时把入队
+// 租户记进任务行，drain 逐任务复绑——队列是进程级共享的，多个 drain goroutine
+// 可能取到别的租户投的任务，只靠外层 ctx 会把任务做到别的租户下。
+func (s *QASplitService) EnqueueDocument(ctx context.Context, docID, kbID uint) {
+	tenantID, _ := tenant.FromContext(ctx)
 	s.mu.Lock()
-	s.pending = append(s.pending, qaTask{DocID: docID, KBID: kbID})
+	s.pending = append(s.pending, qaTask{DocID: docID, KBID: kbID, TenantID: tenantID})
 	s.mu.Unlock()
-	async.RunWithTimeout(context.Background(), 5*time.Minute, func(ctx context.Context) {
+	qaAsyncRun(ctx, 5*time.Minute, func(ctx context.Context) {
 		s.drain(ctx)
 	})
+}
+
+// qaTaskContext 把任务绑定到入队时的租户（保留 trace 等其余 value）。
+// tenant.WithTenantID 是叠加绑定：外层 drain ctx 的租户会被任务租户覆盖。
+func qaTaskContext(ctx context.Context, tenantID uint) context.Context {
+	if tenantID == 0 {
+		return ctx
+	}
+	return tenant.WithTenantID(ctx, tenantID)
 }
 
 // drain 消费队列
@@ -85,7 +107,7 @@ func (s *QASplitService) drain(ctx context.Context) {
 		task := s.pending[0]
 		s.pending = s.pending[1:]
 		s.mu.Unlock()
-		if err := s.ProcessDocument(ctx, task.DocID, task.KBID); err != nil {
+		if err := s.ProcessDocument(qaTaskContext(ctx, task.TenantID), task.DocID, task.KBID); err != nil {
 			logger.Warnf("[QASplit] 文档 %d 拆分失败: %v", task.DocID, err)
 		}
 	}
@@ -257,8 +279,15 @@ func (s *QASplitService) PublishQACandidate(ctx context.Context, id uint64, kb *
 	if err := s.qaRepo.UpdateStatus(ctx, id, internalmodel.QACandidateStatusIndexed); err != nil {
 		return err
 	}
-	go kb.ProcessDocumentByID(context.Background(), doc.ID)
+	// F-S067-02：后台索引必须带租户。context.Background() 在 TENANT_MODE=on 下读
+	// kb_documents 会被 fail-closed 拒绝，行永远停在 pending，而 API 已回复"已启动"。
+	go qaPublishIndex(kb, tenant.BackgroundWithTenant(ctx), doc.ID)
 	return nil
+}
+
+// qaPublishIndex 发布后的后台索引入口（测试注入；生产为 kb.ProcessDocumentByID）。
+var qaPublishIndex = func(kb *KnowledgeBaseService, ctx context.Context, docID uint) {
+	kb.ProcessDocumentByID(ctx, docID)
 }
 
 // ensure kbcrawler import kept for ErrEmptyPage doc reference linkage

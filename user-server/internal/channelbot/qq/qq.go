@@ -357,12 +357,32 @@ func DerivePrivateKey(secret string) ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed(seed[:32])
 }
 
-// VerifySignature Ed25519 验签
+// signatureWindow webhook 推送时间戳的新鲜度窗口（与 Op13 挑战同口径 ±5 分钟）。
+// 签名把 timestamp 一起签了，但若不比对当前时间，捕获到的合法投递可以永久重放。
+const signatureWindow = 5 * time.Minute
+
+// VerifySignature Ed25519 验签（带时间戳新鲜度校验）
 //
 // sigHex: X-Signature-Ed25519 头（hex）；timestamp: X-Signature-Timestamp 头；body: 原始请求体。
 // 官方约束：签名 hex 解码后 64 字节且 sig[63]&224==0（Ed25519 高位约束），消息 = timestamp + body。
+// timestamp 超出 ±5 分钟一律拒绝——QQ 官方推送的该头是秒级 Unix 时间。
 func VerifySignature(secret, sigHex, timestamp string, body []byte) bool {
+	return VerifySignatureAt(secret, sigHex, timestamp, body, time.Now())
+}
+
+// VerifySignatureAt 显式传入「当前时间」的验签入口（测试注入固定时钟用）。
+func VerifySignatureAt(secret, sigHex, timestamp string, body []byte, now time.Time) bool {
 	if secret == "" || sigHex == "" || timestamp == "" {
+		return false
+	}
+	ts, terr := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	if terr != nil || ts <= 0 {
+		return false
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if d := now.Sub(time.Unix(ts, 0)); d > signatureWindow || d < -signatureWindow {
 		return false
 	}
 	sig, err := hex.DecodeString(sigHex)

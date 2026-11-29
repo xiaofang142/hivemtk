@@ -51,18 +51,23 @@ func (f *fakeSessionPort) Finish(ctx context.Context, userID, sessionID uint, ke
 	return &browsercore.SessionInfo{ID: sessionID, State: browsercore.SessionFinished}, nil
 }
 
+// actorCtx 绑定服务端执行主体（F-S063-01：身份只能来自 ToolContext）。
+func actorCtx(userID uint) context.Context {
+	return WithToolContext(context.Background(), &ToolContext{UserID: userID})
+}
+
 func TestBrowserSessionOpenTool(t *testing.T) {
 	port := &fakeSessionPort{}
 	SetBrowserSessionPort(port)
 	defer SetBrowserSessionPort(nil)
 	tool := NewBrowserSessionOpenTool(BrowserToolDeps{})
 
-	res, _ := tool.Execute(context.Background(), map[string]any{"user_id": 3})
+	res, _ := tool.Execute(actorCtx(3), map[string]any{})
 	if res.Success {
 		t.Fatal("缺 domains 必须即时反馈")
 	}
-	res, _ = tool.Execute(context.Background(), map[string]any{
-		"user_id": 3, "goal": "抓取文章", "domains": []any{"example.com"}, "timeout_sec": 60,
+	res, _ = tool.Execute(actorCtx(3), map[string]any{
+		"goal": "抓取文章", "domains": []any{"example.com"}, "timeout_sec": 60,
 	})
 	if !res.Success {
 		t.Fatalf("合法入参失败: %+v", res)
@@ -73,6 +78,9 @@ func TestBrowserSessionOpenTool(t *testing.T) {
 	if port.opened.Policy.TimeoutSec != 60 {
 		t.Fatalf("timeout 未透传: %+v", port.opened.Policy)
 	}
+	if port.opened.Policy.WriteConfirm != "require" {
+		t.Fatalf("服务端策略必须强制 require，got %q", port.opened.Policy.WriteConfirm)
+	}
 }
 
 func TestBrowserActTool(t *testing.T) {
@@ -81,10 +89,10 @@ func TestBrowserActTool(t *testing.T) {
 	defer SetBrowserSessionPort(nil)
 	tool := NewBrowserActTool(BrowserToolDeps{})
 
-	_, _ = tool.Execute(context.Background(), map[string]any{"user_id": 1, "session_id": 2})
-	res, _ := tool.Execute(context.Background(), map[string]any{
-		"user_id": 1, "session_id": 2,
-		"ops": []any{map[string]any{"op": "click", "target": "loc=role:button[name='Go']"}},
+	_, _ = tool.Execute(actorCtx(1), map[string]any{"session_id": 2})
+	res, _ := tool.Execute(actorCtx(1), map[string]any{
+		"session_id": 2,
+		"ops":        []any{map[string]any{"op": "click", "target": "loc=role:button[name='Go']"}},
 	})
 	if !res.Success {
 		t.Fatalf("act 失败: %+v", res)
@@ -93,8 +101,8 @@ func TestBrowserActTool(t *testing.T) {
 		t.Fatalf("ops 未正确解析: %+v", port.acted)
 	}
 	// 非法 ops 形状
-	_, _ = tool.Execute(context.Background(), map[string]any{
-		"user_id": 1, "session_id": 2, "ops": "not-an-array",
+	_, _ = tool.Execute(actorCtx(1), map[string]any{
+		"session_id": 2, "ops": "not-an-array",
 	})
 }
 
@@ -104,7 +112,7 @@ func TestBrowserObserveAndFinishTools(t *testing.T) {
 	defer SetBrowserSessionPort(nil)
 
 	obs := NewBrowserObserveTool(BrowserToolDeps{})
-	res, _ := obs.Execute(context.Background(), map[string]any{"user_id": 5, "session_id": 6})
+	res, _ := obs.Execute(actorCtx(5), map[string]any{"session_id": 6})
 	if !res.Success || port.observed == nil || port.observed.SessionID != 6 {
 		t.Fatalf("observe 失败: %+v / %+v", res, port.observed)
 	}
@@ -113,14 +121,14 @@ func TestBrowserObserveAndFinishTools(t *testing.T) {
 	}
 
 	fin := NewBrowserSessionFinishTool(BrowserToolDeps{})
-	res, _ = fin.Execute(context.Background(), map[string]any{"user_id": 5, "session_id": 6, "keep": []any{"p1"}})
+	res, _ = fin.Execute(actorCtx(5), map[string]any{"session_id": 6, "keep": []any{"p1"}})
 	if !res.Success || len(port.finished.keep) != 1 || port.finished.sessionID != 6 {
 		t.Fatalf("finish 失败: %+v / %+v", res, port.finished)
 	}
 
 	// 端口错误必须原样回灌
 	port.err = errors.New("boom")
-	res, _ = obs.Execute(context.Background(), map[string]any{"user_id": 5, "session_id": 6})
+	res, _ = obs.Execute(actorCtx(5), map[string]any{"session_id": 6})
 	if res.Success {
 		t.Fatal("端口错误不应成功")
 	}

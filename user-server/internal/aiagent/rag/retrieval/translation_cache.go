@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -21,9 +23,13 @@ const TranslationCacheKeyPrefixDefault = "i18n:trans:"
 // TranslationCacheMaxEntriesDefault 默认最大条目数
 const TranslationCacheMaxEntriesDefault = 100000
 
+// translationCacheInvalidateBatch 是 Invalidate 扫描键时的单批 count。
+const translationCacheInvalidateBatch int64 = 1000
+
 // TranslationCache 翻译缓存：
-// key 为 hash(internal_lang + target_lang + query + kb_version)，
-// value 为 LLM 生成的目标语言回复。底层 RedisClient 自带并发保护。
+// key 为 tenant 作用域前缀 + internal_lang:target_lang + hash(query|kb_version|tenant)，
+// value 为 LLM 生成的目标语言回复——可能含本租户的商品/价格/订单信息，必须按租户
+// 分域（含租户进哈希 + 租户前缀双保险）。底层 RedisClient 自带并发保护。
 type TranslationCache struct {
 	redis      RedisClient
 	ttl        time.Duration
@@ -55,7 +61,10 @@ func (c *TranslationCache) Get(ctx context.Context, internalLang, targetLang, qu
 	if c == nil || c.redis == nil {
 		return "", nil
 	}
-	key := c.buildKey(internalLang, targetLang, query, kbVersion)
+	key, ok := c.buildKey(ctx, internalLang, targetLang, query, kbVersion)
+	if !ok {
+		return "", nil // 无租户归属：宁可不缓存，也绝不读写租户间共享的键
+	}
 	val, err := c.redis.Get(ctx, key)
 	if err != nil {
 		if IsRedisNil(err) {
@@ -75,7 +84,10 @@ func (c *TranslationCache) Set(ctx context.Context, internalLang, targetLang, qu
 	if strings.TrimSpace(reply) == "" {
 		return nil
 	}
-	key := c.buildKey(internalLang, targetLang, query, kbVersion)
+	key, ok := c.buildKey(ctx, internalLang, targetLang, query, kbVersion)
+	if !ok {
+		return nil
+	}
 	if err := c.redis.Set(ctx, key, reply, c.ttl); err != nil {
 		logger.Warnf("[TranslationCache] Set 失败，跳过缓存: %v", err)
 		return nil
@@ -83,13 +95,34 @@ func (c *TranslationCache) Set(ctx context.Context, internalLang, targetLang, qu
 	return nil
 }
 
-// Invalidate 失效某语言对的所有缓存。lang 为空时清空所有语言对；
-// 非空时仅清空包含该语言的缓存（internalLang 或 targetLang 任一匹配）。
+// Invalidate 失效当前租户某语言对的所有缓存。lang 为空时清空本租户全部语言对；
+// 非空时仅清空包含该语言（internalLang 或 targetLang 任一匹配）的键。
 func (c *TranslationCache) Invalidate(ctx context.Context, lang string) error {
 	if c == nil || c.redis == nil {
 		return nil
 	}
-	logger.Warnf("[TranslationCache] Invalidate called but RedisClient 接口未暴露 Delete；请通过 redis-cli 清理 prefix=%s lang=%s", c.keyPrefix, lang)
+	base, ok := c.tenantPrefix(ctx)
+	if !ok {
+		// on 模式无租户绑定：拒绝执行（全前缀删除会跨租户清库）
+		return errors.New("translation cache invalidate: 多租户模式下缺少租户上下文")
+	}
+	keys, err := c.redis.ScanKeys(ctx, base+"*", translationCacheInvalidateBatch)
+	if err != nil {
+		return fmt.Errorf("translation cache invalidate: scan: %w", err)
+	}
+	targets := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if lang == "" || translationKeyMatchesLang(base, k, lang) {
+			targets = append(targets, k)
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	if err := c.redis.Delete(ctx, targets...); err != nil {
+		return fmt.Errorf("translation cache invalidate: delete: %w", err)
+	}
+	logger.Infof("[TranslationCache] 已失效 %d 条缓存 prefix=%s lang=%q", len(targets), base, lang)
 	return nil
 }
 
@@ -118,10 +151,39 @@ func (c *TranslationCache) Stats(ctx context.Context) (*CacheStats, error) {
 	}, nil
 }
 
-func (c *TranslationCache) buildKey(internalLang, targetLang, query, kbVersion string) string {
-	raw := internalLang + "|" + targetLang + "|" + query + "|" + kbVersion
+// buildKey 构造租户作用域缓存键。
+//
+// 键形：<tenant 前缀><keyPrefix><internal>:<target>:<hash16>
+//   - 哈希原文包含租户 ID，即便前缀退化（off↔on 切换、RedisKey 直通）也不会跨租户撞键；
+//   - internal/target 以明文进键段，Invalidate(lang) 才能按语言定位（查询内容仍不可逆）；
+//   - on 模式 ctx 无租户绑定返回 ok=false：调用方跳过缓存（fail-closed）。
+func (c *TranslationCache) buildKey(ctx context.Context, internalLang, targetLang, query, kbVersion string) (string, bool) {
+	base, ok := c.tenantPrefix(ctx)
+	if !ok {
+		return "", false
+	}
+	tid := tenant.WriteTenantID(ctx)
+	raw := internalLang + "|" + targetLang + "|" + query + "|" + kbVersion + "|t" + strconv.FormatUint(uint64(tid), 10)
 	h := sha256.Sum256([]byte(raw))
-	return fmt.Sprintf("%s%s", c.keyPrefix, hex.EncodeToString(h[:16]))
+	return base + internalLang + ":" + targetLang + ":" + hex.EncodeToString(h[:16]), true
+}
+
+// tenantPrefix 返回租户作用域的键前缀（off 模式 = keyPrefix，on 模式 = t<id>:keyPrefix）。
+func (c *TranslationCache) tenantPrefix(ctx context.Context) (string, bool) {
+	if tenant.WriteTenantID(ctx) == 0 {
+		return "", false
+	}
+	return tenant.RedisKey(ctx, c.keyPrefix), true
+}
+
+// translationKeyMatchesLang 判断缓存键的语言段是否包含 lang。
+func translationKeyMatchesLang(base, key, lang string) bool {
+	rest := strings.TrimPrefix(key, base)
+	parts := strings.SplitN(rest, ":", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	return parts[0] == lang || parts[1] == lang
 }
 
 var translationCacheMaxEntriesProvider func() int

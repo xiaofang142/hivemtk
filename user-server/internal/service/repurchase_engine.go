@@ -78,10 +78,14 @@ func (e *RepurchaseEngine) RecordPurchase(ctx context.Context, event PurchaseEve
 	e.history[event.CustomerID] = append(e.history[event.CustomerID], event)
 }
 
-// ComputeRFM 计算 RFM
+// ComputeRFM 计算 RFM 并写入 scores 快照。
+//
+// 必须用写锁：本方法在 :122 写 e.scores，而 ListReactivationCandidates 持有写锁
+// 写同一张 map（computeRFMLocked）。此前这里用 RLock，两个并发请求就可能同时写
+// map 触发 "fatal error: concurrent map writes" 直接打崩进程（S098 F-S098-03）。
 func (e *RepurchaseEngine) ComputeRFM(ctx context.Context, customerID string) *RFMScore {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	events := e.history[customerID]
 	if len(events) == 0 {
 		return &RFMScore{

@@ -157,9 +157,12 @@ func (e *EgoLiteRunNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExec
 	// 而不是 ctx 里的 egolite_execution_id——后者是把所有节点输出合并后的全局键，
 	// 一条流程里放两个 egolite_run 节点时会被上一个节点覆盖，用它判重等于让第二个节点静默不跑。
 	if id := egoliteRunExistingID(wctx); id != "" {
+		// FA-WF-07：幂等复用也必须沿边前移——空 NextNodeID 会被调度器当成
+		// 执行完成，后续节点（含真正失败的节点）永远不会再被进入。
 		return &WorkflowNodeExecResult{
 			Status:      NodeStatusCompleted,
 			Output:      model.JSONMap{"egolite_execution_id": id, "egolite_reused": true},
+			NextNodeID:  defaultNextWorkflowNodeID(wctx),
 			SideEffects: []string{egoliteRunSideEffectKey(wctx, id)},
 		}, nil
 	}
@@ -188,6 +191,7 @@ func (e *EgoLiteRunNodeExecutor) Execute(ctx context.Context, wctx *WorkflowExec
 			"egolite_exec_key":     execKey,
 			"egolite_status":       exec.Status,
 		},
+		NextNodeID:  defaultNextWorkflowNodeID(wctx),
 		SideEffects: []string{egoliteRunSideEffectKey(wctx, strconv.FormatUint(uint64(exec.ID), 10))},
 	}, nil
 }

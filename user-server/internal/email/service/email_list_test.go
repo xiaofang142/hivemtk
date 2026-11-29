@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/repository"
@@ -780,5 +781,121 @@ func TestEmailListService_GetUnsentEmailList_Empty(t *testing.T) {
 
 	if len(list) != 0 {
 		t.Errorf("Expected 0 unsent emails, got %d", len(list))
+	}
+}
+
+// TestEmailListService_UpdateEmailListDTOKeepsUnrelatedColumns F-S053-01：
+// DTO 更新只能动 subject/content/attachments，整行回写会把收件人/发信账号/
+// 任务归属/租户/发送状态一起写成零值。
+func TestEmailListService_UpdateEmailListDTOKeepsUnrelatedColumns(t *testing.T) {
+	database := setupEmailListServiceTestDB(t)
+	service := NewEmailListService(repository.NewClueRepositoryWithDB(db.GetDB()))
+
+	jobsID := uuid.New()
+	traceID := uuid.New()
+	row := model.EmailList{
+		TenantID:    1,
+		Subject:     "旧主题",
+		Content:     "旧正文",
+		Attachments: "old.pdf",
+		To:          "lead@example.com",
+		From:        "sender@example.com",
+		IsSend:      1,
+		JobsID:      jobsID,
+		TraceID:     traceID,
+	}
+	if err := database.Create(&row).Error; err != nil {
+		t.Fatalf("创建邮件行失败: %v", err)
+	}
+	savedID := row.ID
+
+	if err := service.UpdateEmailListDTO(context.Background(), dto.UpdateEmailListRequest{
+		ID:      savedID.String(),
+		Subject: "新主题",
+		Content: "新正文",
+	}); err != nil {
+		t.Fatalf("UpdateEmailListDTO failed: %v", err)
+	}
+
+	var got model.EmailList
+	if err := database.First(&got, "id = ?", savedID).Error; err != nil {
+		t.Fatalf("重新读取邮件行失败: %v", err)
+	}
+	if got.Subject != "新主题" || got.Content != "新正文" {
+		t.Errorf("可编辑列没有更新: subject=%q content=%q", got.Subject, got.Content)
+	}
+	if got.Attachments != "old.pdf" {
+		t.Errorf("未提供 attachments 时应保留旧值，实际 %q", got.Attachments)
+	}
+	if got.TenantID != 1 {
+		t.Errorf("tenant_id 被清零: %d", got.TenantID)
+	}
+	if got.To != "lead@example.com" {
+		t.Errorf("to 被清零: %q", got.To)
+	}
+	if got.From != "sender@example.com" {
+		t.Errorf("from 被清零: %q", got.From)
+	}
+	if got.JobsID != jobsID {
+		t.Errorf("jobs_id 被清零: %s", got.JobsID)
+	}
+	if got.TraceID != traceID {
+		t.Errorf("trace_id 被清零: %s", got.TraceID)
+	}
+	if got.IsSend != 1 {
+		t.Errorf("is_send 被清零: %d", got.IsSend)
+	}
+
+	// 显式空数组 = 清空附件列（与 nil=保留 区分）。
+	if err := service.UpdateEmailListDTO(context.Background(), dto.UpdateEmailListRequest{
+		ID:          savedID.String(),
+		Subject:     "新主题",
+		Content:     "新正文",
+		Attachments: []string{},
+	}); err != nil {
+		t.Fatalf("UpdateEmailListDTO(clear attachments) failed: %v", err)
+	}
+	if err := database.First(&got, "id = ?", savedID).Error; err != nil {
+		t.Fatalf("重新读取邮件行失败: %v", err)
+	}
+	if got.Attachments != "" {
+		t.Errorf("显式空附件数组应清空 attachments，实际 %q", got.Attachments)
+	}
+}
+
+// TestEmailListService_CreateEmailList_BatchCreateFailureRemovesJob F-S053-02：
+// 批次写入失败必须返回错误，且不能留下一个没有收件人的孤儿任务。
+func TestEmailListService_CreateEmailList_BatchCreateFailureRemovesJob(t *testing.T) {
+	database := setupEmailListServiceTestDB(t)
+	service := NewEmailListService(repository.NewClueRepositoryWithDB(db.GetDB()))
+
+	// 合法邮箱格式但超出 to 列 varchar(255)：正则放行，DB 插入失败。
+	longAccount := strings.Repeat("a", 250) + "@example.com"
+	if err := database.Create(&model.Clue{
+		Account: longAccount,
+		Type:    1,
+		Name:    "超长账号",
+		City:    "北京",
+		Address: "北京市",
+	}).Error; err != nil {
+		t.Fatalf("创建线索失败: %v", err)
+	}
+	if err := database.Create(&model.SystemConfig{
+		Name:       "测试系统",
+		WebsiteURL: "http://localhost:8080",
+	}).Error; err != nil {
+		t.Fatalf("创建系统配置失败: %v", err)
+	}
+
+	if _, err := service.CreateEmailList(context.Background(), "测试主题", "测试正文", "[]"); err == nil {
+		t.Fatal("批次写入失败时 CreateEmailList 必须返回错误（过去会被吞成 total=0）")
+	}
+
+	var jobCount int64
+	if err := database.Model(&model.EmailJobs{}).Count(&jobCount).Error; err != nil {
+		t.Fatalf("统计任务失败: %v", err)
+	}
+	if jobCount != 0 {
+		t.Errorf("批次失败后孤儿任务未回收: email_jobs = %d", jobCount)
 	}
 }

@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hivemtk-user/internal/aiagent/llm"
-	rag_core "hivemtk-user/internal/aiagent/rag/core"
-	rag_service "hivemtk-user/internal/aiagent/rag/service"
 	"hivemtk-user/internal/model"
 	"strings"
 	"time"
@@ -82,51 +79,13 @@ func (s *RagConfigService) ProcessMessage(ctx context.Context, platform, account
 }
 
 func (s *RagConfigService) processWithRag(ctx context.Context, productID, message, platform, accountID string) (string, error) {
-	product, err := s.repo.GetRagProductByID(ctx, productID)
-	if err != nil {
-		return "", fmt.Errorf("failed to get rag product: %w", err)
-	}
-
-	if product == nil {
-		return "", errors.New("rag product not found")
-	}
-
-	llmConfig := &llm.LLMConfig{
-		APIKey:           product.LLMProviderConfig.APIKey,
-		BaseURL:          product.LLMProviderConfig.BaseURL,
-		APIType:          product.LLMProviderConfig.APIType,
-		Model:            product.LLMProviderConfig.Model,
-		MaxRetries:       product.LLMProviderConfig.MaxRetries,
-		RequestTimeout:   product.LLMProviderConfig.RequestTimeout,
-		Temperature:      product.Temperature,
-		MaxTokens:        product.MaxTokens,
-		TopP:             product.TopP,
-		FrequencyPenalty: product.FrequencyPenalty,
-		PresencePenalty:  product.PresencePenalty,
-		ResponseFormat:   product.ResponseFormat,
-		SystemPrompt:     product.SystemPrompt,
-	}
-
-	ragConfig := &rag_core.RAGConfig{
-		ChunkSize:           512,
-		ChunkOverlap:        50,
-		MaxChunksToRetrieve: DefaultTopK(),
-		SimilarityThreshold: DefaultSimilarityThreshold(),
-		VectorDimension:     EmbeddingDim(),
-	}
-
-	queryReq := &rag_service.QueryRequest{
-		Query:     message,
-		RAGConfig: ragConfig,
-		LLMConfig: llmConfig,
-		Context: map[string]any{
-			"platform":  platform,
-			"accountID": accountID,
-			"productID": productID,
-		},
-	}
-
-	response, err := s.ragService.Query(ctx, queryReq)
+	// 与 /rag-config/query 共用同一条 pgvector 召回 + 基于 references 的答案生成路径；
+	// 此前直接走 RAGService.Query，而该路径检索引擎在装配时为空，答案没有任何
+	// 知识库依据（F-S073-01）。
+	response, err := s.queryKnowledgeBase(ctx, productID, message, DefaultTopK(), map[string]any{
+		"platform":  platform,
+		"accountID": accountID,
+	})
 	if err != nil {
 		return "", fmt.Errorf("failed to execute rag query: %w", err)
 	}

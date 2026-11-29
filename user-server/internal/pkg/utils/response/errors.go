@@ -29,6 +29,8 @@ const (
 	ErrInferenceFailed               = "推理执行失败，请根据阶段诊断重试"
 	ErrInferenceRejected             = "推理结果未通过复核，未发布回复"
 	ErrInferenceExecutionUnavailable = "推理执行端口未配置，本次未执行"
+	ErrInferenceExecutionForbidden   = "执行模式未由服务端策略开启，本次未执行"
+	ErrInferenceExecutionModeInvalid = "不支持的推理执行模式"
 	MsgInferenceApprovalPending      = "执行等待审批，本次未调用工具或发布回复"
 	MsgInferenceDeliveryPending      = "交付意向已持久受理，外部确认尚未完成"
 	ErrInferenceDeliveryKey          = "交付幂等键格式不正确"

@@ -58,10 +58,10 @@ func UpdateLLMConfig(ctx *gin.Context) {
 		return
 	}
 	req.APIType = strings.ToLower(strings.TrimSpace(req.APIType))
-	switch req.APIType {
-	case "", "openai", "azure", "anthropic":
-	default:
-		response.Error(ctx, http.StatusBadRequest, "api_type 仅支持 openai / azure / anthropic")
+	// F-S069-04：anthropic Messages 协议未适配（请求体/响应都是 OpenAI 格式），
+	// 配成 anthropic 只会在调用期收到厂商 400。配置期直接拒绝，并同步拒绝未知值。
+	if err := llm.ValidateProviderAPIType(req.APIType); err != nil {
+		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
 	if req.Enabled && (req.BaseURL == "" || req.Model == "") {

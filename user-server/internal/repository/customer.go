@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -56,6 +57,17 @@ type CustomerRepository interface {
 	WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error
 	LockMergeCustomers(ctx context.Context, primaryID, secondaryID string) (*model.Customer, *model.Customer, error)
 	LinkConsentIdentities(ctx context.Context, leftOneID, rightOneID string) error
+}
+
+// CustomerTagWriter 是 CustomerRepository 的原子标签写入窄切片。
+//
+// 刻意不并入 CustomerRepository：该接口已有大量测试桩实现（同 CRMCustomerRepository
+// 口径），扩接口会连锁改桩；AutoTagger 通过类型断言取用本能力。
+type CustomerTagWriter interface {
+	// ApplyTagChange 在行锁保护下把 add/remove 增量合并进最新 tags 并写回，
+	// 返回合并后的最终标签。客户不存在（含并发软删）返回 gorm.ErrRecordNotFound，
+	// 绝不回退 INSERT。
+	ApplyTagChange(ctx context.Context, customerID string, add, remove []string) ([]string, error)
 }
 
 // CustomerSearchFilter 客户搜索过滤条件（CustomerRepository.SearchByFilter 入参）
@@ -210,6 +222,87 @@ func (r *customerRepository) GetByDouyinOpenID(ctx context.Context, openID strin
 // 而是回退成 INSERT 凭空插一条新行；这里翻成 ErrRecordNotFound 由上层映射 404。
 func (r *customerRepository) Update(ctx context.Context, customer *model.Customer) error {
 	return saveWholeRow(dbFromCtx(ctx), customer)
+}
+
+// maxCustomerTagsPerCustomer 单客户标签上限。规则/事件驱动会持续追加标签，
+// 没有上限时 tags 文本与按标签过滤的查询都会被无界增长拖垮；超限只丢新增，
+// 既有标签原样保留（不破坏历史数据）。
+const maxCustomerTagsPerCustomer = 200
+
+// ApplyTagChange 原子增删客户标签（F-S076-01）。
+//
+// 旧实现是 GetByID → 改内存 → Update 整行回写：两个事件并发打标时后写覆盖先写，
+// 标签静默丢失；整行回写还会覆盖并发修改的 RFM/负责人，并把读后被删除的客户复活。
+// 这里改为锁行 + 单列 UPDATE，只写 tags：
+//   - SELECT ... FOR UPDATE 锁住客户行，同一客户的并发打标串行化；
+//   - 增删只作用于锁内读到的最新 tags，不再整行回写其他列；
+//   - UPDATE 显式带 deleted_at IS NULL（GORM 软删条件也会附加），并发删除的客户
+//     不会被写回/复活，命中 0 行按 gorm.ErrRecordNotFound 上报。
+func (r *customerRepository) ApplyTagChange(ctx context.Context, customerID string, add, remove []string) ([]string, error) {
+	if customerID == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var final []string
+	err := dbFromCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		var customer model.Customer
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", customerID).First(&customer).Error; err != nil {
+			return err
+		}
+		merged := mergeCustomerTags(model.GetCustomerTags(&customer), add, remove)
+		if err := model.SetCustomerTags(&customer, merged); err != nil {
+			return err
+		}
+		res := tx.Model(&model.Customer{}).
+			Where("id = ? AND deleted_at IS NULL", customerID).
+			Update("tags", customer.Tags)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		final = merged
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return final, nil
+}
+
+// mergeCustomerTags 在现有标签上应用删除与新增：去重、忽略空串，新增按字典序
+// 保证并发写出的结果稳定，超过上限后只丢弃新增。
+func mergeCustomerTags(existing, add, remove []string) []string {
+	removeSet := make(map[string]bool, len(remove))
+	for _, tag := range remove {
+		if tag != "" {
+			removeSet[tag] = true
+		}
+	}
+	seen := make(map[string]bool, len(existing)+len(add))
+	merged := make([]string, 0, len(existing)+len(add))
+	for _, tag := range existing {
+		if tag == "" || removeSet[tag] || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		merged = append(merged, tag)
+	}
+	// 先删后加：同一标签既命中移除条件又命中规则时，以新增为准（与旧实现顺序一致）。
+	addSorted := append([]string(nil), add...)
+	sort.Strings(addSorted)
+	for _, tag := range addSorted {
+		if tag == "" || seen[tag] {
+			continue
+		}
+		if len(merged) >= maxCustomerTagsPerCustomer {
+			break
+		}
+		seen[tag] = true
+		merged = append(merged, tag)
+	}
+	return merged
 }
 
 // Delete 软删除客户；命中 0 行即客户不存在（已删/别租户）。

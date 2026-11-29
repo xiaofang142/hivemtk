@@ -109,6 +109,12 @@ func TestInboxRecordOutbound(t *testing.T) {
 // D-09 回归：同一会话同一规则重复应用必须幂等，不再刷 duplicate key。
 func TestHandoffApplyRuleIsIdempotent(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.HandoffDecisionRecord{}, &model.CustomerSession{})
+	if err := database.Create(&model.CustomerSession{
+		TenantID: 1, SessionID: "sess-1", UserID: "u1", OneID: "one-sess-1",
+		Status: model.SessionStatusPending,
+	}).Error; err != nil {
+		t.Fatalf("种会话失败: %v", err)
+	}
 	svc := NewHandoffChainService()
 	svc.repo = repository.NewHandoffChainRepositoryWithDB(database)
 	ctx := tenant.OnlyTenant(context.Background(), 1)

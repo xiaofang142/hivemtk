@@ -250,7 +250,7 @@ func TestSetupMFA(t *testing.T) {
 		t.Fatalf("创建测试用户失败: %v", err)
 	}
 
-	resp, err := s.SetupMFA(context.Background(), user.ID, user.Username)
+	resp, err := s.SetupMFA(context.Background(), user.ID, user.Username, "")
 	if err != nil {
 		t.Fatalf("SetupMFA 失败: %v", err)
 	}
@@ -260,8 +260,11 @@ func TestSetupMFA(t *testing.T) {
 	if resp.OTPAuthURL == "" {
 		t.Error("SetupMFA 返回的 otpauth_url 为空")
 	}
-	if !strings.HasPrefix(resp.QRCodeURL, "https://") {
-		t.Errorf("QRCodeURL 应该是 https URL: %s", resp.QRCodeURL)
+	if !strings.HasPrefix(resp.QRCodeURL, "data:image/png;base64,") {
+		t.Errorf("QRCodeURL 应是本地生成的 data URI（密钥不出境）: %.80s", resp.QRCodeURL)
+	}
+	if strings.Contains(resp.QRCodeURL, "://") {
+		t.Errorf("QRCodeURL 不应指向任何外部主机: %.80s", resp.QRCodeURL)
 	}
 
 	var mfa model.UserMFA
@@ -290,7 +293,7 @@ func TestConfirmMFASetup_VerifyAndEnable(t *testing.T) {
 	}
 	database.Create(user)
 
-	resp, err := s.SetupMFA(context.Background(), user.ID, user.Username)
+	resp, err := s.SetupMFA(context.Background(), user.ID, user.Username, "")
 	if err != nil {
 		t.Fatalf("SetupMFA 失败: %v", err)
 	}
@@ -345,7 +348,7 @@ func TestIsMFAEnabled(t *testing.T) {
 		t.Error("未设置 MFA 的用户 enabled 应为 false")
 	}
 
-	resp, _ := s.SetupMFA(context.Background(), user.ID, user.Username)
+	resp, _ := s.SetupMFA(context.Background(), user.ID, user.Username, "")
 	var mfa model.UserMFA
 	database.Where("user_id = ?", user.ID).First(&mfa)
 	code, _ := s.GenerateTOTP(context.Background(), resp.Secret, time.Now())
@@ -374,7 +377,7 @@ func TestVerifyMFALogin_ReplayProtection(t *testing.T) {
 	}
 	database.Create(user)
 
-	resp, _ := s.SetupMFA(context.Background(), user.ID, user.Username)
+	resp, _ := s.SetupMFA(context.Background(), user.ID, user.Username, "")
 	var mfa model.UserMFA
 	database.Where("user_id = ?", user.ID).First(&mfa)
 	code, _ := s.GenerateTOTP(context.Background(), resp.Secret, time.Now())
@@ -412,7 +415,7 @@ func TestGenerateBackupCodes(t *testing.T) {
 	}
 	database.Create(user)
 
-	_, err := s.SetupMFA(context.Background(), user.ID, user.Username)
+	_, err := s.SetupMFA(context.Background(), user.ID, user.Username, "")
 	if err != nil {
 		t.Fatalf("SetupMFA 失败: %v", err)
 	}

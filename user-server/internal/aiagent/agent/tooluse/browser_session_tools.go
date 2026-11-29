@@ -50,17 +50,16 @@ func NewBrowserSessionOpenTool(deps BrowserToolDeps) *BrowserSessionOpenTool {
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"user_id":       {Type: "integer", Description: "会话归属用户（执行绑定到该用户本机 runner）"},
 					"goal":          {Type: "string", Description: "任务目标（审计/展示用，不直接下发浏览器）"},
 					"engine":        {Type: "string", Description: "auto|ego|nm（默认 auto）"},
 					"space_name":    {Type: "string", Description: "可选，TaskSpace 名（同名=续跑）"},
-					"domains":       {Type: "array", Description: "域名白名单（必填；\"*\" 表示任意站点）"},
-					"write_confirm": {Type: "string", Description: "none|require（默认 require）"},
+					"domains":       {Type: "array", Description: "域名白名单（必填；只能收窄服务端浏览器策略，越界即拒绝）"},
+					"write_confirm": {Type: "string", Description: "none|require（只能保持或加强服务端策略，不能降级）"},
 					"timeout_sec":   {Type: "integer", Description: "单轮硬超时秒数（默认 300，上限 3600）"},
 					"max_rounds":    {Type: "integer", Description: "总轮次上限（默认 30，上限 200）"},
 					"max_actions":   {Type: "integer", Description: "单轮动作上限（默认 20，上限 100）"},
 				},
-				Required: []string{"user_id", "domains"},
+				Required: []string{"domains"},
 			},
 		},
 		deps: deps,
@@ -72,26 +71,25 @@ func (t *BrowserSessionOpenTool) Execute(ctx context.Context, args map[string]an
 	if browserSessionPort == nil {
 		return ErrorResult(t.Name(), fmt.Errorf("浏览器会话端口未装配")), nil
 	}
-	userID, err := GetIntArg(args, "user_id")
-	if err != nil || userID <= 0 {
-		return ErrorResult(t.Name(), fmt.Errorf("user_id 必填且必须为正整数")), nil
+	userID, err := requireActorUserID(ctx, args, t.Name())
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
 	}
 	domains, err := getStringSliceArg(args, "domains")
 	if err != nil {
 		return ErrorResult(t.Name(), err), nil
 	}
-	if len(domains) == 0 {
-		return ErrorResult(t.Name(), fmt.Errorf("domains 必填（空表示拒绝一切导航；确需任意站点请显式写 \"*\"）")), nil
+	pol := browsercore.DefaultPolicy()
+	effectiveDomains, err := GetBrowserToolPolicy().EffectiveDomains(domains)
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
 	}
+	pol.Domains = effectiveDomains
+	confirm, _ := GetStringArg(args, "write_confirm")
+	pol.WriteConfirm = GetBrowserToolPolicy().EffectiveWriteConfirm(confirm)
 	engine, _ := GetStringArg(args, "engine")
 	space, _ := GetStringArg(args, "space_name")
 	goal, _ := GetStringArg(args, "goal")
-	confirm, _ := GetStringArg(args, "write_confirm")
-	pol := browsercore.DefaultPolicy()
-	pol.Domains = domains
-	if confirm != "" {
-		pol.WriteConfirm = confirm
-	}
 	if v, e := GetIntArg(args, "timeout_sec"); e == nil && v > 0 {
 		pol.TimeoutSec = v
 	}
@@ -137,12 +135,11 @@ func NewBrowserActTool(deps BrowserToolDeps) *BrowserActTool {
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"user_id":    {Type: "integer", Description: "会话归属用户"},
 					"session_id": {Type: "integer", Description: "browser_session_open 返回的会话 ID"},
 					"ops":        {Type: "array", Description: "动作数组（闭合集合，见工具描述）"},
 					"observe":    {Type: "object", Description: "可选观测选项 {scope,max_targets,max_text,screenshot}"},
 				},
-				Required: []string{"user_id", "session_id", "ops"},
+				Required: []string{"session_id", "ops"},
 			},
 		},
 		deps: deps,
@@ -154,9 +151,9 @@ func (t *BrowserActTool) Execute(ctx context.Context, args map[string]any) (Tool
 	if browserSessionPort == nil {
 		return ErrorResult(t.Name(), fmt.Errorf("浏览器会话端口未装配")), nil
 	}
-	userID, err := GetIntArg(args, "user_id")
-	if err != nil || userID <= 0 {
-		return ErrorResult(t.Name(), fmt.Errorf("user_id 必填")), nil
+	userID, err := requireActorUserID(ctx, args, t.Name())
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
 	}
 	sessionID, err := GetIntArg(args, "session_id")
 	if err != nil || sessionID <= 0 {
@@ -204,11 +201,10 @@ func NewBrowserObserveTool(deps BrowserToolDeps) *BrowserObserveTool {
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"user_id":    {Type: "integer", Description: "会话归属用户"},
 					"session_id": {Type: "integer", Description: "会话 ID"},
 					"round":      {Type: "integer", Description: "轮次号（0=最新）"},
 				},
-				Required: []string{"user_id", "session_id"},
+				Required: []string{"session_id"},
 			},
 		},
 		deps: deps,
@@ -220,10 +216,13 @@ func (t *BrowserObserveTool) Execute(ctx context.Context, args map[string]any) (
 	if browserSessionPort == nil {
 		return ErrorResult(t.Name(), fmt.Errorf("浏览器会话端口未装配")), nil
 	}
-	userID, _ := GetIntArg(args, "user_id")
+	userID, err := requireActorUserID(ctx, args, t.Name())
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
+	}
 	sessionID, err := GetIntArg(args, "session_id")
-	if userID <= 0 || err != nil || sessionID <= 0 {
-		return ErrorResult(t.Name(), fmt.Errorf("user_id / session_id 必填")), nil
+	if err != nil || sessionID <= 0 {
+		return ErrorResult(t.Name(), fmt.Errorf("session_id 必填")), nil
 	}
 	round, _ := GetIntArg(args, "round")
 	info, err := browserSessionPort.Observe(ctx, browsercore.ObserveRequest{
@@ -254,11 +253,10 @@ func NewBrowserSessionFinishTool(deps BrowserToolDeps) *BrowserSessionFinishTool
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
-					"user_id":    {Type: "integer", Description: "会话归属用户"},
 					"session_id": {Type: "integer", Description: "会话 ID"},
 					"keep":       {Type: "array", Description: "要保留给用户的 Page label（如 [\"p1\"]）"},
 				},
-				Required: []string{"user_id", "session_id"},
+				Required: []string{"session_id"},
 			},
 		},
 		deps: deps,
@@ -270,10 +268,13 @@ func (t *BrowserSessionFinishTool) Execute(ctx context.Context, args map[string]
 	if browserSessionPort == nil {
 		return ErrorResult(t.Name(), fmt.Errorf("浏览器会话端口未装配")), nil
 	}
-	userID, _ := GetIntArg(args, "user_id")
+	userID, err := requireActorUserID(ctx, args, t.Name())
+	if err != nil {
+		return ErrorResult(t.Name(), err), nil
+	}
 	sessionID, err := GetIntArg(args, "session_id")
-	if userID <= 0 || err != nil || sessionID <= 0 {
-		return ErrorResult(t.Name(), fmt.Errorf("user_id / session_id 必填")), nil
+	if err != nil || sessionID <= 0 {
+		return ErrorResult(t.Name(), fmt.Errorf("session_id 必填")), nil
 	}
 	keep, _ := getStringSliceArg(args, "keep")
 	sess, err := browserSessionPort.Finish(ctx, uint(userID), uint(sessionID), keep)

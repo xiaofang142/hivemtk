@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/kbrelease"
 	"hivemtk-user/internal/pkg/pgvector"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
@@ -348,6 +349,10 @@ func (h *HybridSearcher) vectorSearchPG(ctx context.Context, productID string, q
 	q := h.db.WithContext(ctx).Table("knowledge_chunks").
 		Select("id, document_id, content, parent_chunk_id, embedding <=> ?::vector AS score", vecStr).
 		Where("embedding IS NOT NULL AND embedding_source = 'tei'")
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?", productID)
 	}
@@ -391,6 +396,10 @@ func (h *HybridSearcher) tsvectorSearch(ctx context.Context, tsConfig, tsvCol, p
 		Select(fmt.Sprintf("id, document_id, content, parent_chunk_id, ts_rank(%s, plainto_tsquery(?, ?))::float8 AS score", tsvCol),
 			tsConfig, query).
 		Where(fmt.Sprintf("%s @@ plainto_tsquery(?, ?)", tsvCol), tsConfig, query)
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?", productID)
 	}
@@ -447,6 +456,10 @@ func (h *HybridSearcher) keywordSearchPGFallback(ctx context.Context, productID 
 	q := h.db.WithContext(ctx).Table("knowledge_chunks").
 		Select("id, document_id, content, parent_chunk_id, 1.0::float8 AS score").
 		Where("content ILIKE ?", pattern)
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?", productID)
 	}

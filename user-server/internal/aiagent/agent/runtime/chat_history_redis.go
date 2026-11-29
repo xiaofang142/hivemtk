@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/aiagent/agent/portcontract"
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -36,8 +37,21 @@ func NewChatHistoryRedisAdapter(defaultLimit int) *ChatHistoryRedisAdapter {
 	}
 }
 
-func chatHistoryKey(sessionID string) string {
-	return "chat_history:" + sessionID
+// chatHistoryKey 生成带租户作用域的 Redis key（S062-04）。
+//
+// 会话 ID 由渠道侧构造（"telegram:<chatID>" 等），同一 chatID 在不同租户的机器人
+// 之间会重名 —— 不带租户前缀就会读到/写进别的租户的会话（telegram 私聊 id 对所有
+// bot 相同）。租户只从可信 ctx 取；多租户模式下取不到租户即拒绝，绝不回落到默认
+// 租户。单租户模式显式使用默认租户，key 形状与多租户一致。
+func chatHistoryKey(ctx context.Context, sessionID string) (string, error) {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok {
+		if tenant.IsMultiTenant() {
+			return "", portcontract.ErrTenantRequired
+		}
+		tenantID = tenant.DefaultTenantID
+	}
+	return fmt.Sprintf("chat_history:%d:%s", tenantID, sessionID), nil
 }
 
 // FetchHistory 拉取指定会话最近 N 条历史消息
@@ -56,8 +70,11 @@ func (a *ChatHistoryRedisAdapter) FetchHistory(ctx context.Context, sessionID st
 	if limit <= 0 {
 		limit = a.defaultLimit
 	}
+	key, err := chatHistoryKey(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	c := cache.GetGlobalCache()
-	key := chatHistoryKey(sessionID)
 	start := int64(-limit)
 	stop := int64(-1)
 	rawList, err := c.LRange(ctx, key, start, stop)
@@ -98,8 +115,11 @@ func (a *ChatHistoryRedisAdapter) AppendHistory(ctx context.Context, sessionID s
 	if err != nil {
 		return fmt.Errorf("marshal msg: %w", err)
 	}
+	key, err := chatHistoryKey(ctx, sessionID)
+	if err != nil {
+		return err
+	}
 	c := cache.GetGlobalCache()
-	key := chatHistoryKey(sessionID)
 	if err := c.RPush(ctx, key, string(data), a.ttl); err != nil {
 		logger.Warnf("[chat_history] append failed session=%s err=%v", sessionID, err)
 		return nil

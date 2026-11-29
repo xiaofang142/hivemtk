@@ -2,10 +2,18 @@ package agent_runtime
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
+
+	"hivemtk-user/internal/pkg/tenant"
 )
+
+// maxSentimentWindows 情绪窗口表上限（S062-03）。
+// 每个 (租户, 渠道, 会话) 一个 20 槽环形缓冲；窗口数是活跃会话规模的函数，
+// 必须设界，满时淘汰一个旧条目（随机，O(1)），而不是无界增长。
+const maxSentimentWindows = 512
 
 // HandoffCustomerNotice 转人工时**发给客户看**的那一句，全仓唯一一份。
 //
@@ -35,7 +43,12 @@ type DefaultCrisisDetector struct {
 	HighRiskKeywords   []string
 	MediumRiskKeywords []string
 	LowRiskKeywords    []string
-	SlidingWindow      *SentimentSlidingWindow
+
+	// windows 按 (租户, 渠道, 会话) 隔离的情绪滑动窗口（S062-03）。
+	// 此前是全进程共享一个 20 槽窗口：任意三个不相关客户的连续下降分就能把
+	// 下一个客户的 Crisis.Level 抬到 Medium —— 跨租户的可变共享通道。
+	windowsMu sync.Mutex
+	windows   map[string]*SentimentSlidingWindow
 }
 
 // NewDefaultCrisisDetector 构造默认危机检测器
@@ -54,8 +67,50 @@ func NewDefaultCrisisDetector() *DefaultCrisisDetector {
 			"急", "着急", "焦虑", "担心", "麻烦",
 			"urgent", "worried", "anxious",
 		},
-		SlidingWindow: NewSentimentSlidingWindow(20),
+		windows: make(map[string]*SentimentSlidingWindow),
 	}
+}
+
+// sentimentWindowKey 情绪窗口的归属键。
+//
+// 租户来自 ctx（可信来源），会话缺失时退到客户，都缺失时用固定键 —— 退化时
+// 至少保证不跨租户共享。不构造 context.Background()：拿不到租户就是 ""
+// 作用域，多租户模式下各租户的"无会话"请求也不会互相污染。
+func sentimentWindowKey(ctx context.Context, ic *InferenceContext) string {
+	var tenantID uint
+	if id, ok := tenant.FromContext(ctx); ok {
+		tenantID = id
+	}
+	scope := ""
+	if ic != nil {
+		scope = ic.Payload.SessionID
+		if scope == "" {
+			scope = ic.Payload.CustomerID
+		}
+	}
+	return fmt.Sprintf("%d|%s", tenantID, scope)
+}
+
+// windowFor 返回该 (租户, 会话) 专属的窗口；表满时淘汰一个条目保持有界。
+func (d *DefaultCrisisDetector) windowFor(ctx context.Context, ic *InferenceContext) *SentimentSlidingWindow {
+	key := sentimentWindowKey(ctx, ic)
+	d.windowsMu.Lock()
+	defer d.windowsMu.Unlock()
+	if d.windows == nil {
+		d.windows = make(map[string]*SentimentSlidingWindow)
+	}
+	if w, ok := d.windows[key]; ok {
+		return w
+	}
+	if len(d.windows) >= maxSentimentWindows {
+		for k := range d.windows {
+			delete(d.windows, k)
+			break
+		}
+	}
+	w := NewSentimentSlidingWindow(20)
+	d.windows[key] = w
+	return w
 }
 
 // Name 阶段名
@@ -143,9 +198,9 @@ func (d *DefaultCrisisDetector) Detect(ctx context.Context, ic *InferenceContext
 		reason = "angry_sentiment_high"
 	}
 
-	if d.SlidingWindow != nil {
-		d.SlidingWindow.Record(ic.Sentiment.Score)
-		if level < CrisisMedium && d.SlidingWindow.IsDeclining(3) {
+	if w := d.windowFor(ctx, ic); w != nil {
+		w.Record(ic.Sentiment.Score)
+		if level < CrisisMedium && w.IsDeclining(3) {
 			level = CrisisMedium
 			reason = "sentiment_sliding_decline"
 			triggers = append(triggers, "sliding_decline")

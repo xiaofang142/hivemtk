@@ -38,6 +38,12 @@ func NewHostController(registry *service.HostRegistry, kvRepo platformConfigKV) 
 // register 帧，否则判僵尸连接关闭——与 service/timeouts.go 同族，跨包不引私有常量。
 const hostHandshakeReadDeadline = 10 * time.Second
 
+// platformOperatorCtxKey 路由层在 PlatformOperatorMiddleware 通过后写入的标记。
+// 控制器自己不能只靠 role=="admin" 区分「平台运营方」与「租户管理员」——SaaS 模式下
+// 两者都是 admin（见 middleware/platform_operator.go 的设计注释）。Host token 是实例级
+// 凭证，必须知道调用者到底属于哪一档，才能拒绝「租户 admin 轮换平台 Host」。
+const platformOperatorCtxKey = "platform_operator"
+
 // GetStatus GET /browser-automation/host/status
 // admin 看全量、其他登录用户只看自己，但响应形状一致（count/hosts 恒在，见 StatusFor）。
 func (c *HostController) GetStatus(ctx *gin.Context) {
@@ -49,11 +55,45 @@ func (c *HostController) GetStatus(ctx *gin.Context) {
 }
 
 // ResetToken POST /browser-automation/host/token/reset
-// 生成新 token 并写入 KV（旧值滚入 _prev，双 token 轮换，参照 bridge token 机制）
+// 生成新 token 并写入 KV（旧值滚入 _prev，双 token 轮换，参照 bridge token 机制）。
+//
+// F-S058-01 授权收口：这条路由是**平台运营方档**（router 层挂 PlatformOperatorMiddleware），
+// 且控制器在这里再做一次归属判定——路由档位是权限边界的第一道，不是唯一一道：
+//   - 新 token 一律绑定当前登录账号。旧实现沿用旧 token 的 userID（缺省 1），
+//     于是调用方会收到一条属于别人的通道凭证；拿到它就等于成为那个用户的 Host。
+//   - 存量 token 归属他人且调用方不是平台运营方 → 403。租户 admin 不能靠一次重置
+//     把平台唯一 Host 的归属换到自己的租户，也不能读到那条 token。
+//   - 响应标 Cache-Control: no-store，token 只在这一次响应里展示，不写日志、不复述。
 func (c *HostController) ResetToken(ctx *gin.Context) {
-	token, err := service.RotateHostToken(ctx.Request.Context(), c.kvRepo)
+	caller := ctx.GetUint("user_id")
+	if caller == 0 {
+		response.Error(ctx, http.StatusUnauthorized, "缺少登录身份，无法重置 Host token")
+		return
+	}
+	owner, err := service.HostTokenOwner(ctx.Request.Context(), c.kvRepo)
 	if err != nil {
-		response.Error(ctx, http.StatusInternalServerError, "重置 token 失败: "+err.Error())
+		logger.Errorf("[BrowserHost] 读取 Host token 归属失败（拒绝轮换，避免按默认身份生成）: %v", err)
+		response.Error(ctx, http.StatusInternalServerError, "重置 token 失败：无法判定现有 token 归属，请查看服务端日志")
+		return
+	}
+	operator := ctx.GetBool(platformOperatorCtxKey)
+	if owner != 0 && owner != caller && !operator {
+		logger.Warnf("[BrowserHost] 拒绝非平台运营方轮换他人 Host token caller=%d owner=%d", caller, owner)
+		response.Error(ctx, http.StatusForbidden, "Host token 归属于其他账号，只有平台运营方可以重置")
+		return
+	}
+	if owner == 0 && !operator {
+		// 无存量 token 的首次生成同样只给平台运营方/管理员：这是「谁来当 Host」的初始化，
+		// 不是普通登录用户可以代劳的动作。
+		if role, _ := ctx.Get("role"); role != "admin" {
+			response.Error(ctx, http.StatusForbidden, "权限不足，需要平台运营方权限")
+			return
+		}
+	}
+	token, err := service.RotateHostTokenFor(ctx.Request.Context(), c.kvRepo, caller)
+	if err != nil {
+		logger.Errorf("[BrowserHost] 重置 Host token 失败 user=%d: %v", caller, err)
+		response.Error(ctx, http.StatusInternalServerError, "重置 token 失败，请查看服务端日志")
 		return
 	}
 	// 文案只说实现真做的事：ValidateHostToken 对 _prev 没有时限（全仓 bridge/webhook 的
@@ -61,7 +101,10 @@ func (c *HostController) ResetToken(ctx *gin.Context) {
 	// 没人实现的承诺，运维按它以为泄露的 token 一天后自动失效，实际不会。
 	// 要真撤销：重置之后再重置一次（把旧值挤出 _prev）。改这句话前先改 host_token.go 的语义，
 	// 二者由 controller/host_loopback_b19f_test.go 钉成一条锁的两半。
-	response.Success(ctx, gin.H{"token": token}, "已重置；旧 token 仍可用，直到下一次重置")
+	// F-S058-01：归属随调用方走，文案必须写明「绑给谁」与「只展示一次」。
+	ctx.Header("Cache-Control", "no-store")
+	response.Success(ctx, gin.H{"token": token, "user_id": caller},
+		"已重置并绑定到当前登录账号；新 token 只在此响应中展示一次，旧 token 仍可用，直到下一次重置")
 }
 
 const hostTokenUpgraderBufferSize = 4096

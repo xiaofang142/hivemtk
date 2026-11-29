@@ -373,12 +373,12 @@ func TestCache_Eviction(t *testing.T) {
 
 // 18) TestCacheKey 不同 query 不同 key
 func TestCacheKey(t *testing.T) {
-	k1 := cacheKey("query1", "d1")
-	k2 := cacheKey("query2", "d1")
+	k1 := cacheKey("rerank", "query1", "d1")
+	k2 := cacheKey("rerank", "query2", "d1")
 	if k1 == k2 {
 		t.Errorf("different queries should produce different keys")
 	}
-	k3 := cacheKey("query1", "d1")
+	k3 := cacheKey("rerank", "query1", "d1")
 	if k1 != k3 {
 		t.Errorf("same query+doc should produce same key")
 	}

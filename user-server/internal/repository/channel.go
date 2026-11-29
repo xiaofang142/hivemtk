@@ -75,12 +75,15 @@ func (r *channelRepo) GetByID(ctx context.Context, tenantID, id uint) (*model.Ch
 		return nil, ErrChannelStoreUnavailable
 	}
 	var ch model.Channel
-	err := r.db.WithContext(ctx).First(&ch, "tenant_id = ? AND id = ?", tenantID, id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+	// Find + Limit(1) 与 First 语义相同，但未命中不会触发 GORM record-not-found
+	// 日志。channels 是全局目录，租户查不到后回落 tenant_id=0 是常态，用 First
+	// 会让每次回落都打一条 error 级“record not found”，把真实错误淹没。
+	res := r.db.WithContext(ctx).Limit(1).Find(&ch, "tenant_id = ? AND id = ?", tenantID, id)
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if err != nil {
-		return nil, err
+	if res.RowsAffected == 0 {
+		return nil, nil
 	}
 	if edition.IsDomesticChannel(ch.Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels) {
 		return nil, nil

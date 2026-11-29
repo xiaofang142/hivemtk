@@ -136,7 +136,7 @@ func newCaptureScriptedLLM(t *testing.T, steps []scriptedLLMStep) *captureScript
 	t.Cleanup(cap.srv.Close)
 
 	disp := llm.NewDispatcher(llm.NewLLMService())
-	disp.AddProvider(llm.ProviderConfig{Name: "fake-tb03", APIKey: "test", BaseURL: cap.srv.URL, APIType: "openai", Model: "fake", Enabled: true})
+	disp.AddProvider(llm.ProviderConfig{Name: "fake-tb03", APIKey: "test", BaseURL: cap.srv.URL, APIType: "openai", Model: "fake", Enabled: true, AllowPrivateBaseURL: true})
 	for _, sc := range []llm.DispatchScenario{
 		llm.ScenarioSOPReply, llm.ScenarioObjection, llm.ScenarioFriendlyChat,
 		llm.ScenarioIntentRecognize, llm.ScenarioHighQuality, llm.ScenarioLowCost, llm.ScenarioLongSummary,

@@ -236,6 +236,61 @@ type JourneyEvent struct {
 	Timestamp  time.Time      `json:"timestamp"`
 }
 
+// journeyStageRanks 阶段的规范先后次序（F-S082-04）。
+//
+// 客户旅程是单向推进的生命周期：stranger → lead → contact → interested → quoted →
+// won → after_sale → repurchase → sleeping → lost。自动事件（登录/浏览/点击等）
+// 只能把客户往前推；已经成交的客户再点一次页面不应该被改回 contact。
+// 未知阶段不在此表：老数据里出现词表外阶段时按“无法比较”处理（放行），
+// 避免一次数据修复把正常迁移全部挡掉。
+var journeyStageRanks = map[JourneyStage]int{
+	StageStranger:   0,
+	StageLead:       1,
+	StageContact:    2,
+	StageInterested: 3,
+	StageQuoted:     4,
+	StageWon:        5,
+	StageAfterSale:  6,
+	StageRepurchase: 7,
+	StageSleeping:   8,
+	StageLost:       9,
+}
+
+// journeyStageRank 返回阶段的规范序号；未知阶段返回 ok=false。
+func journeyStageRank(stage JourneyStage) (int, bool) {
+	rank, ok := journeyStageRanks[stage]
+	return rank, ok
+}
+
+// journeyStageIsRegression 判断 to 是否早于 from（两者都必须在词表内）。
+func journeyStageIsRegression(from, to JourneyStage) bool {
+	// sleeping / lost 是「冷状态」，不是漏斗里的高阶段：客户被重新激活并成交
+	// 必须允许 sleeping→won（2026-11-29 E2E：沉睡客户成交后仍停在 sleeping）。
+	// 若不特判，rank(sleeping)=8 > rank(won)=5，系统事件会被单调守卫静默丢弃。
+	if from == StageSleeping || from == StageLost {
+		return false
+	}
+	fromRank, okFrom := journeyStageRank(from)
+	toRank, okTo := journeyStageRank(to)
+	return okFrom && okTo && toRank < fromRank
+}
+
+// journeyStageRegressionAllowed 显式回退的放行口径：只有人工/运维操作
+// （manual/operator/admin）或调用方显式带 metadata.allow_regress=true 才能把
+// 阶段往回改。系统事件（system/ai_chat/rfm_engine/followup…）一律不回退。
+func journeyStageRegressionAllowed(source string, metadata map[string]any) bool {
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case "manual", "operator", "admin":
+		return true
+	}
+	if metadata != nil {
+		if allow, ok := metadata["allow_regress"].(bool); ok && allow {
+			return true
+		}
+	}
+	return false
+}
+
 // JourneyState 旅程状态
 type JourneyState struct {
 	CustomerID   string            `json:"customer_id"`
@@ -537,6 +592,15 @@ func (s *CustomerJourneyService) Transition(ctx context.Context, customerID stri
 	state := cloneJourneyState(base)
 	state.CustomerID = customerID
 	fromStage := state.CurrentStage
+	// F-S082-04 单调守卫：系统事件只能把阶段往前推（成交后再浏览页面不得退回 contact）。
+	// 回退只允许人工/运维显式操作或调用方带 metadata.allow_regress=true。
+	// 忽略时返回 (nil, nil)，与“已在目标阶段”同一幂等语义（调用方无需区分）。
+	if fromStage != toStage && journeyStageIsRegression(fromStage, toStage) &&
+		!journeyStageRegressionAllowed(source, metadata) {
+		logger.Ctx(ctx).Debug().Msgf("journey.Transition(%s) 忽略阶段回退 %s → %s（source=%s）",
+			customerID, fromStage, toStage, source)
+		return nil, nil
+	}
 	if fromStage == toStage {
 		// FA-JOURNEY-01：同阶段也要先持久化再提交 L1（虽不发事件）。
 		expectedVersion := state.Version
@@ -676,32 +740,26 @@ func (s *CustomerJourneyService) listByStageLocal(ctx context.Context, stage Jou
 // 商业逻辑：成交后 30 天未互动 → 复购期；复购期 60 天未互动 → 沉睡
 // DefaultFollowup=0 的阶段（如 won）也需处理，否则成交客户无法沉淀
 // 商业产品级要求：所有"持续型"阶段（contact → repurchase）必须可检测沉睡
+//
+// F-S082-01：候选来自**权威层**（阶段索引 + 逐成员回读 L2），不再扫本实例 L1。
+// 原实现只遍历 s.states，而 cron 用的 service 实例没有任何请求写过它的 L1；
+// 即使共享实例，L1 也只有 60s TTL，03:30 的定时任务永远看不到“活着的”客户。
+// 现在与 ListByStage/GetOverview 同一条口径：索引只是提示，是否到期按回读到的
+// 权威态判定；迁移结果按版本 CAS 写回，写失败不放进 detected。
 func (s *CustomerJourneyService) AutoDetectSleeping(ctx context.Context) []string {
-	s.mu.Lock()
-	wokeUp := []string{}
 	now := time.Now()
 	snapshots := make([]JourneyState, 0)
-	scope := journeyScope(ctx)
-	for key, state := range s.states {
-		cid, inScope := trimJourneyScope(scope, key)
-		if !inScope {
-			continue
-		}
-		if exp, ok := s.l1ExpiresAt[key]; ok && now.After(exp) {
-			delete(s.states, key)
-			delete(s.l1ExpiresAt, key)
-			continue
-		}
+	s.forEachLiveState(ctx, func(state *JourneyState) {
 		meta := StageMetas[state.CurrentStage]
 		if meta == nil {
-			continue
+			return
 		}
 		threshold := meta.DefaultFollowup * 3
 		if threshold == 0 {
 			threshold = stageDefaultSleepThreshold(state.CurrentStage)
 		}
 		if threshold == 0 {
-			continue
+			return
 		}
 		ref := state.StageSince
 		if !state.LastTouchAt.IsZero() && state.LastTouchAt.Before(ref) {
@@ -710,32 +768,40 @@ func (s *CustomerJourneyService) AutoDetectSleeping(ctx context.Context) []strin
 		if state.LastTouchAt.IsZero() {
 			ref = state.StageSince
 		}
-		if now.Sub(ref) > threshold {
-			event := &JourneyEvent{
-				Type:       "auto_sleep",
-				FromStage:  state.CurrentStage,
-				ToStage:    StageSleeping,
-				Reason:     fmt.Sprintf("超 %v 未互动（阶段=%s）", threshold, state.CurrentStage),
-				Source:     "system",
-				OperatorID: "system",
-				Timestamp:  now,
-			}
-			state.CurrentStage = StageSleeping
-			state.StageSince = now
-			state.StageHistory = append(state.StageHistory, *event)
-			s.applyStageSideEffects(ctx, state, StageSleeping)
-			wokeUp = append(wokeUp, cid)
-			s.l1ExpiresAt[key] = now.Add(journeyL1TTL)
-			snapshots = append(snapshots, cloneJourneyState(state))
+		// 零值时间不是“从纪元开始就没互动”：账龄未知时不做自动降级。
+		if ref.IsZero() || now.Sub(ref) <= threshold {
+			return
 		}
-	}
-	s.mu.Unlock()
+		event := &JourneyEvent{
+			Type:       "auto_sleep",
+			FromStage:  state.CurrentStage,
+			ToStage:    StageSleeping,
+			Reason:     fmt.Sprintf("超 %v 未互动（阶段=%s）", threshold, state.CurrentStage),
+			Source:     "system",
+			OperatorID: "system",
+			Timestamp:  now,
+		}
+		state.CurrentStage = StageSleeping
+		state.StageSince = now
+		state.StageHistory = append(state.StageHistory, *event)
+		s.applyStageSideEffects(ctx, state, StageSleeping)
+		snapshots = append(snapshots, cloneJourneyState(state))
+	})
+	detected := make([]string, 0, len(snapshots))
 	for i := range snapshots {
-		if err := s.persistState(ctx, &snapshots[i]); err != nil {
-			logger.Warnf("journey.autoDetectSleeping(%s) 状态持久化失败: %v", snapshots[i].CustomerID, err)
+		state := &snapshots[i]
+		// F-S082-19：与 Transition/Touch 同一版本 CAS 口径，命中冲突说明期间
+		// 有其他实例写过（例如刚发生一次 Touch），本次放弃而不是覆盖。
+		expectedVersion := state.Version
+		state.Version++
+		if err := s.persistStateCAS(ctx, state, expectedVersion); err != nil {
+			logger.Warnf("journey.autoDetectSleeping(%s) 状态持久化失败: %v", state.CustomerID, err)
+			continue
 		}
+		s.putL1(journeyScope(ctx), state.CustomerID, state)
+		detected = append(detected, state.CustomerID)
 	}
-	return wokeUp
+	return detected
 }
 
 // JourneySleepCron 客户旅程沉睡检测定时任务。
@@ -809,14 +875,23 @@ func (c *JourneySleepCron) runOnce(ctx context.Context) (detected []string) {
 		logger.Ctx(ctx).Error().Msg("[JourneySleepCron] svc 为 nil，跳过沉睡检测")
 		return nil
 	}
-	// 租户扇出（specs/001-saas-multi-tenant T020）：沉睡检测按租户隔离执行
+	// 租户扇出（specs/001-saas-multi-tenant T020）：沉睡检测按租户隔离执行。
+	// F-S082-07：每个租户只跑一遍，detected 明细在回调内聚合；不再在扇出后
+	// 用无租户 ctx 再跑一次（那一次会把状态写进 hmcache:sys:* 全局命名空间）。
+	var mu sync.Mutex
 	_, err := tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
-		c.svc.AutoDetectSleeping(ctx)
-		return 0, nil
+		ids := c.svc.AutoDetectSleeping(ctx)
+		if len(ids) > 0 {
+			mu.Lock()
+			detected = append(detected, ids...)
+			mu.Unlock()
+		}
+		return int64(len(ids)), nil
 	})
-	_ = err
-	// detected 明细在扇出下按租户产出，原聚合返回保持（日志型任务）
-	return c.svc.AutoDetectSleeping(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Msgf("[JourneySleepCron] 租户扇出失败（部分租户未检测）: %v", err)
+	}
+	return detected
 }
 
 func stageDefaultSleepThreshold(stage JourneyStage) time.Duration {
@@ -1009,6 +1084,12 @@ func (s *CustomerJourneyService) Funnel(ctx context.Context) *JourneyFunnel {
 	funnel.TotalWon = stageCounts[StageWon]
 	if funnel.TotalEntered > 0 {
 		funnel.EndToEndRate = float64(funnel.TotalWon) / float64(funnel.TotalEntered)
+		// F-S082-05：TotalEntered 只是“当前仍停留在早期阶段”的人数，不是同批进入
+		// 漏斗的 cohort；已推进到 won 的客户不在分母里，比值因此可能 >1。
+		// 契约上转化率不能超过 100%，先夹到 1，避免仪表盘展示 250% 这种读数。
+		if funnel.EndToEndRate > 1 {
+			funnel.EndToEndRate = 1
+		}
 	}
 
 	orderedStages := []JourneyStage{
@@ -1046,6 +1127,10 @@ func (s *CustomerJourneyService) Funnel(ctx context.Context) *JourneyFunnel {
 		// 200 再序列化，于是端点只剩一个空 body —— 客户端读到的是一次"成功"的空响应。
 		if funnel.TotalEntered > 0 {
 			funnel.Stages[i].StageRate = float64(funnel.Stages[i].Customers) / float64(funnel.TotalEntered) * 100
+			// 同 EndToEndRate：非 cohort 口径下可能超过 100%，按契约夹住。
+			if funnel.Stages[i].StageRate > 100 {
+				funnel.Stages[i].StageRate = 100
+			}
 		}
 		if i == 0 {
 			funnel.Stages[i].StepRate = 100

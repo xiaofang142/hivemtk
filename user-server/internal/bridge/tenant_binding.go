@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
@@ -188,15 +189,25 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 		}
 	}
 	if accountID != "" {
-		// 桥接扩展上报的 account_id 是第三方平台账号/会话标识（如小红书用户 ID），
+		// 桥接扩展上报的 account_id 是第三方平台账号/会话标识（如小红书用户 ID、QQ 号），
 		// 不是本系统 channel_accounts 行 ID。identify_code 已解析出内部账号时，
 		// 外部标识只作为客户端提示，不能覆盖内部账号，也不能因格式不同判歧义。
-		// 仅当调用方显式传了本系统行 ID（纯数字）且与识别码结果冲突时才拒绝。
-		if _, numeric := strconv.ParseUint(accountID, 10, 64); numeric == nil && resolvedAccountID != "" && accountID != resolvedAccountID {
-			return rctx, false, nil, ErrBridgeAccountMismatch
-		}
-		if resolvedAccountID == "" {
+		//
+		// 纯数字**同样不等于**内部行 ID（QQ 号/SageX 账号都是数字）：以前 ParseUint
+		// 成功就判 ErrBridgeTenantAmbiguous，QQ/SageX 的真实流量被误拒。现在统一显式
+		// 映射回该租户的账号行——命中同一行=一致、命中另一行=冲突、一行都没命中=
+		// 平台提示（保留识别码解析出的内部账号）。
+		switch {
+		case resolvedAccountID == "":
 			resolvedAccountID = accountID
+		case strings.TrimSpace(accountID) != resolvedAccountID:
+			same, conflict := bridgeAccountRefConflicts(rctx, resolved.TenantID, resolved.AccountID, accountID)
+			switch {
+			case same:
+				// 平台标识/别名收敛到同一账号行，保留内部行 ID。
+			case conflict:
+				return rctx, false, nil, ErrBridgeAccountMismatch
+			}
 		}
 	}
 	id := &BridgeResolvedIdentity{TenantID: resolved.TenantID, Channel: resolvedChannel, AccountID: resolvedAccountID, IdentifyCode: resolved.IdentifyCode}
@@ -284,11 +295,14 @@ func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context
 	}, nil
 }
 
-// bridgeTenantHTTPStatus 租户判定失败 → 状态码：404 是"照着提示补 tenant_code 就能重试"，
-// 500 是反查自身故障（重试帮不上忙，需要人看日志）。
+// bridgeTenantHTTPStatus 租户/身份判定失败 → 状态码：403 是"声明的账号/渠道与凭据不符"，
+// 404 是"照着提示补 tenant_code/识别码就能重试"，500 是反查自身故障（重试帮不上忙，
+// 需要人看日志）。
 func bridgeTenantHTTPStatus(err error) int {
 	switch {
-	case errors.Is(err, ErrBridgeAccountMismatch):
+	case errors.Is(err, ErrBridgeAccountMismatch),
+		errors.Is(err, ErrBridgeIdentityMismatch),
+		errors.Is(err, ErrBridgeIdentityUnavailable):
 		return http.StatusForbidden
 	case errors.Is(err, ErrBridgeTenantUnresolved),
 		errors.Is(err, ErrBridgeTenantAmbiguous),
@@ -304,6 +318,10 @@ func bridgeTenantErrorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrBridgeAccountMismatch):
 		return "account_mismatch"
+	case errors.Is(err, ErrBridgeIdentityMismatch):
+		return "identity_mismatch"
+	case errors.Is(err, ErrBridgeIdentityUnavailable):
+		return "identity_unavailable"
 	case errors.Is(err, ErrBridgeTenantUnresolved),
 		errors.Is(err, ErrBridgeTenantAmbiguous),
 		errors.Is(err, ErrBridgeTenantCodeInvalid):
@@ -313,12 +331,23 @@ func bridgeTenantErrorCode(err error) string {
 	}
 }
 
-// writeBridgeTenantError 统一出口（outbox / ack / sse 三个入口共用同一份错误体形状）。
+// writeBridgeTenantError 统一出口（outbox / ack / sse / ingest 共用同一份错误体形状）。
+//
+// 500 类（反查自身故障）只回稳定分类 + 通用文案：内部包名、SQL/约束原文只进日志，
+// 不再原样回给渠道端。4xx 类保留手写的可自救提示（补 tenant_code / 换识别码），
+// 这些文案本身不含内部细节。
 func writeBridgeTenantError(c *gin.Context, err error) {
 	status := bridgeTenantHTTPStatus(err)
-	reason := err.Error()
+	code := bridgeTenantErrorCode(err)
+	message := err.Error()
 	if status >= http.StatusInternalServerError {
-		reason = "tenant lookup failed: " + err.Error()
+		if c != nil && c.Request != nil {
+			logger.Ctx(c.Request.Context()).Error().Err(err).
+				Str("module", "bridge").
+				Str("event", "bridge_identity_lookup_failed").
+				Msg("[Bridge] 租户/账号归属反查失败")
+		}
+		message = "租户/账号归属解析失败，请稍后重试"
 	}
-	c.JSON(status, gin.H{"status": "error", "code": bridgeTenantErrorCode(err), "message": reason})
+	c.JSON(status, gin.H{"status": "error", "code": code, "message": message})
 }

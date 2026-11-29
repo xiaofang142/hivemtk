@@ -7,6 +7,8 @@ import (
 
 	"fmt"
 
+	"strconv"
+
 	"strings"
 
 	"sync"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/text"
 
 	"hivemtk-user/internal/repository"
 
@@ -141,6 +144,12 @@ const InboxDefaultStaffLoadLimit = 30
 
 // Deprecated: unified_inbox 内存收件箱已废弃，建议通过 inbox_ingress / message_hub 统一入口。
 // 本结构体保留以兼容 legacy 调用方，新功能请直接调用 repository 层。
+// InboxStaffLookup 收件箱分配所需的员工最小读口（生产为 SystemUserRepository）。
+type InboxStaffLookup interface {
+	GetByID(ctx context.Context, id uint) (*model.SystemUser, error)
+	GetByUsername(ctx context.Context, username string) (*model.SystemUser, error)
+}
+
 type InboxService struct {
 	inboxRepo      *repository.InboxConversationRepository
 	assignmentRepo *repository.InboxAssignmentRepository
@@ -148,6 +157,7 @@ type InboxService struct {
 	sessionMsgRepo *repository.SessionMessageRepository
 	sessionRepo    *repository.CustomerSessionRepository
 	customerRepo   repository.CustomerRepository
+	staffRepo      InboxStaffLookup
 	mu             sync.RWMutex
 
 	staffLoadCache map[string]int
@@ -163,6 +173,7 @@ func NewInboxService() *InboxService {
 	var sessionMsgRepo *repository.SessionMessageRepository
 	var sessionRepo *repository.CustomerSessionRepository
 	var customerRepo repository.CustomerRepository
+	var staffRepo InboxStaffLookup
 	if repository.DBReady() {
 		inboxRepo = repository.NewInboxConversationRepository()
 		assignmentRepo = repository.NewInboxAssignmentRepository()
@@ -170,6 +181,7 @@ func NewInboxService() *InboxService {
 		sessionMsgRepo = repository.NewSessionMessageRepository()
 		sessionRepo = repository.NewCustomerSessionRepository()
 		customerRepo = repository.NewCustomerRepository()
+		staffRepo = repository.NewSystemUserRepository()
 	}
 	return &InboxService{
 		inboxRepo:      inboxRepo,
@@ -178,6 +190,7 @@ func NewInboxService() *InboxService {
 		sessionMsgRepo: sessionMsgRepo,
 		sessionRepo:    sessionRepo,
 		customerRepo:   customerRepo,
+		staffRepo:      staffRepo,
 		staffLoadCache: make(map[string]int),
 	}
 }
@@ -280,10 +293,9 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 	if lastMsgAt.IsZero() {
 		lastMsgAt = now
 	}
-	preview := msg.Content
-	if len(preview) > 200 {
-		preview = preview[:200]
-	}
+	// 预览按 200 字节上限，但必须回退到 rune 边界：s[:200] 会把 CJK 切半，
+	// PG 22021 会让整笔入站事务回滚（S085-01 P0）。
+	preview := text.TruncateUTF8Bytes(msg.Content, 200)
 	from := InboxFromCustomer
 	if msg.Direction == "outbound" {
 		if msg.IsAIReply {
@@ -419,10 +431,9 @@ func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub
 	if lastMsgAt.IsZero() {
 		lastMsgAt = now
 	}
-	preview := msg.Content
-	if len(preview) > 200 {
-		preview = preview[:200]
-	}
+	// 预览按 200 字节上限，但必须回退到 rune 边界：s[:200] 会把 CJK 切半，
+	// PG 22021 会让整笔入站事务回滚（S085-01 P0）。
+	preview := text.TruncateUTF8Bytes(msg.Content, 200)
 	from := InboxFromCustomer
 	if msg.Direction == "outbound" {
 		if msg.IsAIReply {
@@ -560,6 +571,32 @@ func (s *InboxService) RemoveTag(ctx context.Context, conversationID uint, tag s
 	return s.inboxRepo.UpdateField(ctx, conversationID, "tags", newTags)
 }
 
+// normalizeAssignToUser 把数字 user_id 或 username 归一为 username，并校验同租户/启用/角色合法。
+// staffRepo 未装配（单测/legacy）时保持原值，不改变既有行为。
+func (s *InboxService) normalizeAssignToUser(ctx context.Context, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", ErrInboxInvalidAssignTo
+	}
+	if s.staffRepo == nil {
+		return raw, nil
+	}
+	var user *model.SystemUser
+	var err error
+	if id, perr := strconv.ParseUint(raw, 10, 32); perr == nil && id > 0 {
+		user, err = s.staffRepo.GetByID(ctx, uint(id))
+	} else {
+		user, err = s.staffRepo.GetByUsername(ctx, raw)
+	}
+	if err != nil || user == nil || user.Status != 1 || !user.Enabled || !model.IsValidSystemUserRole(user.Role) {
+		return "", ErrInboxInvalidAssignTo
+	}
+	if tid := tenant.WriteTenantID(ctx); tid != 0 && user.TenantID != tid {
+		return "", ErrInboxInvalidAssignTo
+	}
+	return user.Username, nil
+}
+
 func (s *InboxService) Assign(ctx context.Context, req InboxAssignRequest) (*model.InboxAssignment, error) {
 	if s.inboxRepo == nil {
 		return nil, nil
@@ -584,6 +621,15 @@ func (s *InboxService) Assign(ctx context.Context, req InboxAssignRequest) (*mod
 		}
 		if req.ToType == InboxAssignToSOP && req.ToSOPID == 0 {
 			return nil, ErrInboxInvalidAssignTo
+		}
+		if req.ToType == InboxAssignToHuman {
+			// assigned_to 列存 username；API 同时兼容数字 user_id，但必须归一成
+			// 真实用户名，否则 cs01 看到 assigned_to="2" 会 403（2026-11-29 实测）。
+			normalized, nerr := s.normalizeAssignToUser(ctx, req.ToUserID)
+			if nerr != nil {
+				return nil, nerr
+			}
+			req.ToUserID = normalized
 		}
 	}
 
@@ -1014,6 +1060,20 @@ func (s *InboxService) GetMessagesByConversation(ctx context.Context, conversati
 		// AI 会话落库时会把客户消息再写一份到 session_messages；与 message_hub
 		// 的同一句相差通常 <1s。合并线程时按「同发送者 + 同内容 + ≤2s」去重，
 		// 否则客户会看到自己说的话出现两遍（2026-11-28 分支审计实测）。
+		//
+		// 时间锚点必须包含 created_at：message_hub.sent_at 在出站 ACK 时会被改写为
+		// 实际送达时间，若只比较 sent_at，ACK 晚于 AI 落库（常见于桥接轮询）时同一句
+		// AI 回复会在收件箱里出现两遍（2026-11-29 全链路实测）。
+		withinEchoWindow := func(ts time.Time, sm *model.SessionMessage) bool {
+			if ts.IsZero() || sm == nil {
+				return false
+			}
+			dt := ts.Sub(sm.CreatedAt)
+			if dt < 0 {
+				dt = -dt
+			}
+			return dt <= 2*time.Second
+		}
 		isHubEcho := func(sm *model.SessionMessage) bool {
 			if sm == nil {
 				return false
@@ -1026,11 +1086,7 @@ func (s *InboxService) GetMessagesByConversation(ctx context.Context, conversati
 				if strings.TrimSpace(h.SenderID) != strings.TrimSpace(sm.SenderID) {
 					continue
 				}
-				dt := h.SentAt.Sub(sm.CreatedAt)
-				if dt < 0 {
-					dt = -dt
-				}
-				if dt <= 2*time.Second {
+				if withinEchoWindow(h.CreatedAt, sm) || withinEchoWindow(h.SentAt, sm) {
 					return true
 				}
 			}

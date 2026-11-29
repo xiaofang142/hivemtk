@@ -18,6 +18,10 @@ type AssignSessionRequest struct {
 }
 
 // AssignSession 分配会话给客服
+//
+// F-S082-03：改派走仓储层的单事务 AssignSessionTx——旧坐席 active_sessions-1、
+// 新坐席 +1 与容量判定在同一事务/行锁内完成。旧的“检查→写会话→+1”三步
+// 既不会回退原坐席（active_sessions 只涨不跌），也挡不住并发超卖 MaxSessions。
 func (s *CustomerSessionService) AssignSession(ctx context.Context, req *AssignSessionRequest) error {
 	agent, err := s.agentRepo.GetByAgentID(ctx, req.AgentID)
 	if err != nil {
@@ -31,11 +35,10 @@ func (s *CustomerSessionService) AssignSession(ctx context.Context, req *AssignS
 		return errors.New("客服会话已满")
 	}
 
-	if err := s.sessionRepo.AssignAgent(ctx, req.SessionID, req.AgentID, agent.AgentName); err != nil {
-		return err
-	}
-
-	if err := s.agentRepo.IncrementActiveSessions(ctx, req.AgentID); err != nil {
+	if _, err := s.agentRepo.AssignSessionTx(ctx, req.SessionID, req.AgentID, agent.AgentName); err != nil {
+		if errors.Is(err, repository.ErrAgentSessionCapacity) {
+			return errors.New("客服会话已满")
+		}
 		return err
 	}
 
@@ -94,17 +97,12 @@ func (s *CustomerSessionService) TransferSession(ctx context.Context, sessionID 
 		return errors.New("目标客服不在线，无法转接")
 	}
 
-	if session.AgentID > 0 {
-		if err := s.agentRepo.DecrementActiveSessions(ctx, session.AgentID); err != nil {
-			logger.Warnf("[CustomerSession] 转接时回退原客服会话数失败 agentID=%d: %v", session.AgentID, err)
+	// F-S082-18：原实现先扣旧坐席再改派，AssignAgent 失败时不回滚，旧坐席计数永久丢；
+	// 改派与两侧计数现在由 AssignSessionTx 原子完成。
+	if _, err := s.agentRepo.AssignSessionTx(ctx, sessionID, newAgentID, newAgent.AgentName); err != nil {
+		if errors.Is(err, repository.ErrAgentSessionCapacity) {
+			return errors.New("目标客服会话已满")
 		}
-	}
-
-	if err := s.sessionRepo.AssignAgent(ctx, sessionID, newAgentID, newAgent.AgentName); err != nil {
-		return err
-	}
-
-	if err := s.agentRepo.IncrementActiveSessions(ctx, newAgentID); err != nil {
 		return err
 	}
 
@@ -122,11 +120,3 @@ func (s *CustomerSessionService) TransferSession(ctx context.Context, sessionID 
 
 	return nil
 }
-
-var _ = func() error {
-	t := struct {
-		x *repository.AgentStatusRepository
-	}{}.x
-	_ = t
-	return nil
-}()

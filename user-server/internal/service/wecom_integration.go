@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -139,11 +140,21 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 		req.MsgType = "text"
 	}
 
-	acc, err := s.healthSvc.SelectHealthyAccount(ctx)
-	if err != nil || acc == nil {
+	// F-S105-02：配额/封禁校验的对象必须就是实际出站的账号。旧实现用
+	// SelectHealthyAccount 选出的「最佳账号」做校验、却拿 req.AccountID 发送：
+	// 只要租户里还有任意一个健康账号，已封禁/停用/超额的目标账号照样能发出去；
+	// 反过来健康账号的额度也会被无关账号的耗尽状态挡住。
+	acc, err := s.repo.GetByID(ctx, req.AccountID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrWeComAccountNotFound
+		}
+		return nil, fmt.Errorf("load wecom account %d: %w", req.AccountID, err)
+	}
+	if acc == nil || acc.ID == 0 {
 		return nil, ErrWeComAccountNotFound
 	}
-	if acc.LoginState == WeComLoginBanned {
+	if acc.Status != 1 || acc.LoginState == WeComLoginBanned {
 		return nil, ErrWeComAccountBanned
 	}
 	if acc.DailyMsgUsed+1 > acc.DailyMsgQuota {

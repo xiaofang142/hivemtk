@@ -27,10 +27,60 @@ type CustomerImportJobService struct {
 	companyRepo   repository.CompanyRepository
 	readCSVFileFn func(path string) ([][]string, error) // nil 用生产实现；测试注入故障出口
 	permission    *CustomerPermissionService
-	rowScopeCheck func(rec map[string]string) error // scoped 执行时逐行校验写入权限
-	executeScope  CustomerDataScope
-	hasScope      bool
-	precheckActor uint // scoped 预检时记录创建者
+}
+
+// importRowGuard 单次导入执行/预检的请求级授权上下文（F-S082-02）。
+//
+// 这些值原先挂在 CustomerImportJobService 上，而控制器只构造一个 service 供全进程
+// 复用（router 装配时 New 一次）：两个并发 execute 会互相覆盖 scope/actor，
+// 一个请求的 defer 还能把另一个请求的逐行校验清空，等于跨请求授权旁路。
+// 现在按调用构造、只经参数传递，service 本身在构造完成后不可变。
+type importRowGuard struct {
+	scope       CustomerDataScope
+	permission  *CustomerPermissionService
+	companyRepo repository.CompanyRepository
+	actorID     uint
+}
+
+// checkRow 逐行校验“最终写入值”是否在当前员工范围内。
+func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) error {
+	ownerID, _ := cjParseUint(rec["owner_user_id"])
+	if g.permission != nil && !g.permission.AllowsWrite(g.scope, rec["source_account_id"], rec["industry"], ownerID) {
+		return ErrImportJobForbidden
+	}
+	if g.scope.OnlyOwned && ownerID != g.scope.UserID {
+		return ErrImportJobForbidden
+	}
+	if rec["company_id"] != "" {
+		id, err := cjParseInt64(rec["company_id"])
+		if err != nil {
+			return ErrImportJobForbidden
+		}
+		companyRepo := g.companyRepo
+		if companyRepo == nil {
+			companyRepo = repository.NewCompanyRepository()
+		}
+		comp, err := companyRepo.GetByID(ctx, id)
+		if err != nil || comp == nil {
+			return ErrImportJobForbidden
+		}
+		tid := tenant.WriteTenantID(ctx)
+		if tid > 0 && comp.TenantID != tid {
+			return ErrImportJobForbidden
+		}
+		if !g.scope.AllAccounts {
+			if len(g.scope.Industries) > 0 && comp.Industry != "" && !containsCRMString(g.scope.Industries, comp.Industry) {
+				return ErrImportJobForbidden
+			}
+			if g.scope.OnlyOwned && (comp.OwnerUserID == nil || *comp.OwnerUserID != g.scope.UserID) {
+				return ErrImportJobForbidden
+			}
+			if g.scope.OwnerUserID > 0 && (comp.OwnerUserID == nil || *comp.OwnerUserID != g.scope.OwnerUserID) {
+				return ErrImportJobForbidden
+			}
+		}
+	}
+	return nil
 }
 
 func NewCustomerImportJobService() *CustomerImportJobService {
@@ -186,7 +236,18 @@ func normalizeDedupStrategy(s string) string {
 	}
 }
 
-func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
+func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string, guards ...*importRowGuard) (*ImportPrecheckReport, error) {
+	var guard *importRowGuard
+	if len(guards) > 0 {
+		guard = guards[0]
+	}
+	return s.precheck(ctx, guard, fileName, reader, entityType, dedupStrategy, mappingJSON)
+}
+
+// precheck 预检实现。创建者/授权信息经 guard 按调用传入（guard 为 nil 表示
+// 未登录/系统调用），不写到 receiver 上：作业的 CreatedBy 决定后续 jobOwnedBy
+// 归属，必须与本次请求绑定。
+func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRowGuard, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
 	entityType = strings.ToLower(strings.TrimSpace(entityType))
 	if entityType == "" {
 		entityType = "customer"
@@ -291,8 +352,8 @@ func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string
 		PrecheckReport: string(precheckJSON),
 		ErrorReport:    cjMustJSON(report.Errors),
 	}
-	if s.precheckActor > 0 {
-		job.CreatedBy = &s.precheckActor
+	if guard != nil && guard.actorID > 0 {
+		job.CreatedBy = &guard.actorID
 	}
 	if err := s.repo.Create(ctx, job); err != nil {
 		return nil, err
@@ -300,7 +361,11 @@ func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string
 	return report, nil
 }
 
-func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string) (*ImportExecuteReport, error) {
+func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, guards ...*importRowGuard) (*ImportExecuteReport, error) {
+	var guard *importRowGuard
+	if len(guards) > 0 {
+		guard = guards[0]
+	}
 	job, err := s.repo.GetByJobID(ctx, jobID)
 	if err != nil {
 		return nil, err
@@ -366,8 +431,8 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string) (*
 			}
 			continue
 		}
-		if s.rowScopeCheck != nil {
-			if err := s.rowScopeCheck(rec); err != nil {
+		if guard != nil {
+			if err := guard.checkRow(ctx, rec); err != nil {
 				report.FailedRows++
 				report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权导入该客户的账号/行业/负责人"})
 				continue
@@ -392,7 +457,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string) (*
 			case "update":
 				original := *existing
 				// 先验证旧对象在当前员工范围内，再应用新值并验证最终状态。
-				if s.hasScope && s.permission != nil && !s.permission.CanAccess(s.executeScope, existing) {
+				if guard != nil && guard.permission != nil && !guard.permission.CanAccess(guard.scope, existing) {
 					report.FailedRows++
 					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权更新该客户"})
 					continue
@@ -402,7 +467,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string) (*
 				if existing.OwnerUserID != nil {
 					ownerID = *existing.OwnerUserID
 				}
-				if s.hasScope && s.permission != nil && !s.permission.AllowsWrite(s.executeScope, existing.SourceAccountID, existing.Industry, ownerID) {
+				if guard != nil && guard.permission != nil && !guard.permission.AllowsWrite(guard.scope, existing.SourceAccountID, existing.Industry, ownerID) {
 					*existing = original
 					report.FailedRows++
 					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权导入该客户的账号/行业/负责人"})
@@ -866,55 +931,11 @@ func (s *CustomerImportJobService) ExecuteScoped(ctx context.Context, scope Cust
 	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
 		return nil, ErrImportJobForbidden
 	}
-	previous := s.rowScopeCheck
-	previousScope := s.executeScope
-	previousHas := s.hasScope
-	s.executeScope = scope
-	s.hasScope = true
-	s.rowScopeCheck = func(rec map[string]string) error {
-		ownerID, _ := cjParseUint(rec["owner_user_id"])
-		if !s.permission.AllowsWrite(scope, rec["source_account_id"], rec["industry"], ownerID) {
-			return ErrImportJobForbidden
-		}
-		if scope.OnlyOwned && ownerID != scope.UserID {
-			return ErrImportJobForbidden
-		}
-		if rec["company_id"] != "" {
-			id, err := cjParseInt64(rec["company_id"])
-			if err != nil {
-				return ErrImportJobForbidden
-			}
-			if s.companyRepo == nil {
-				s.companyRepo = repository.NewCompanyRepository()
-			}
-			comp, err := s.companyRepo.GetByID(ctx, id)
-			if err != nil || comp == nil {
-				return ErrImportJobForbidden
-			}
-			tid := tenant.WriteTenantID(ctx)
-			if tid > 0 && comp.TenantID != tid {
-				return ErrImportJobForbidden
-			}
-			if !scope.AllAccounts {
-				if len(scope.Industries) > 0 && comp.Industry != "" && !containsCRMString(scope.Industries, comp.Industry) {
-					return ErrImportJobForbidden
-				}
-				if scope.OnlyOwned && (comp.OwnerUserID == nil || *comp.OwnerUserID != scope.UserID) {
-					return ErrImportJobForbidden
-				}
-				if scope.OwnerUserID > 0 && (comp.OwnerUserID == nil || *comp.OwnerUserID != scope.OwnerUserID) {
-					return ErrImportJobForbidden
-				}
-			}
-		}
-		return nil
+	guard := &importRowGuard{scope: scope, permission: s.permission, companyRepo: s.companyRepo, actorID: actorID}
+	if guard.permission == nil {
+		guard.permission = NewCustomerPermissionService()
 	}
-	defer func() {
-		s.rowScopeCheck = previous
-		s.executeScope = previousScope
-		s.hasScope = previousHas
-	}()
-	return s.Execute(ctx, jobID)
+	return s.Execute(ctx, jobID, guard)
 }
 
 func cjParseUint(v string) (uint, error) {
@@ -928,17 +949,21 @@ func cjParseUint(v string) (uint, error) {
 
 // PrecheckScoped 按员工范围预检：记录作业创建者以便后续归属校验。
 func (s *CustomerImportJobService) PrecheckScoped(ctx context.Context, actorID uint, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
-	previous := s.precheckActor
-	s.precheckActor = actorID
-	defer func() { s.precheckActor = previous }()
-	return s.Precheck(ctx, fileName, reader, entityType, dedupStrategy, mappingJSON)
+	guard := &importRowGuard{actorID: actorID, permission: s.permission, companyRepo: s.companyRepo}
+	if guard.permission == nil {
+		guard.permission = NewCustomerPermissionService()
+	}
+	return s.Precheck(ctx, fileName, reader, entityType, dedupStrategy, mappingJSON, guard)
 }
 
 // Scope 从可信登录用户解析 CRM 数据范围。
+// 不懒初始化 s.permission：控制器共享同一实例，请求期写字段就是数据竞争；
+// 缺省时构造一个局部实例（Resolve 只读依赖，构造不影响 service 状态）。
 func (s *CustomerImportJobService) Scope(ctx context.Context, userID uint) CustomerDataScope {
-	if s.permission == nil {
-		s.permission = NewCustomerPermissionService()
+	perm := s.permission
+	if perm == nil {
+		perm = NewCustomerPermissionService()
 	}
-	scope, _ := s.permission.Resolve(ctx, userID)
+	scope, _ := perm.Resolve(ctx, userID)
 	return scope
 }

@@ -16,6 +16,7 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/platform"
 	"hivemtk-user/internal/repository"
@@ -795,6 +796,9 @@ func (s *ConfigParamService) UpdateValue(ctx context.Context, group, key, newVal
 		if err := validateValue(p.ValueType, newValue, p.Min, p.Max); err != nil {
 			return err
 		}
+		if err := validateParamURLValue(group, key, newValue); err != nil {
+			return err
+		}
 		oldValue, _ := s.getString(ctx, group, key)
 		if err := s.tenantRepo.UpsertOverride(tenant.OnlyTenant(ctx, tenantID), tenantID, group, key, newValue, oldValue, actorID); err != nil {
 			return err
@@ -816,6 +820,9 @@ func (s *ConfigParamService) UpdateValue(ctx context.Context, group, key, newVal
 		return repository.ErrParamReadOnly
 	}
 	if err := validateValue(p.ValueType, newValue, p.Min, p.Max); err != nil {
+		return err
+	}
+	if err := validateParamURLValue(group, key, newValue); err != nil {
 		return err
 	}
 	newValue, err = normalizeValueForType(p.ValueType, newValue)
@@ -901,6 +908,9 @@ func (s *ConfigParamService) UpdatePlatformDefault(ctx context.Context, group, k
 		return repository.ErrParamDeprecated
 	}
 	if err := validateValue(p.ValueType, newValue, p.Min, p.Max); err != nil {
+		return err
+	}
+	if err := validateParamURLValue(group, key, newValue); err != nil {
 		return err
 	}
 	newValue, err = normalizeValueForType(p.ValueType, newValue)
@@ -1075,6 +1085,34 @@ func (s *ConfigParamService) invalidateTenantGroup(tenantID uint, group string) 
 	}
 	s.loaded[prefix+group] = false
 	s.mu.Unlock()
+}
+
+// urlScopedParams 值是「服务端会主动发请求的 URL」的参数键（F-S079-02）。
+//
+// 这些键允许任意 admin（含租户 admin）写，随后服务端以该地址出站：
+//   - misc.upload_virus_scan_url：上传链路把文件内容 POST 过去
+//   - channelbot.qq_api_base_url：QQ 出站客户端用它替换官方基址
+//
+// 不校验就等于把「认证后的 SSRF」做成一个参数项：租户 admin 填
+// http://127.0.0.1:xx 或 169.254.169.254，再由一次上传/发消息触发。
+var urlScopedParams = map[string]bool{
+	"misc.upload_virus_scan_url": true,
+	"channelbot.qq_api_base_url": true,
+}
+
+// validateParamURLValue 对 urlScopedParams 做配置期出站策略校验（空值=不启用，合法）。
+func validateParamURLValue(group, key, value string) error {
+	if !urlScopedParams[fullParamKey(group, key)] {
+		return nil
+	}
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return nil
+	}
+	if err := urlguard.ValidatePublicHTTPURL(v); err != nil {
+		return fmt.Errorf("%s 必须是公网 http/https 地址: %w", fullParamKey(group, key), err)
+	}
+	return nil
 }
 
 // validateValue 校验待写入的值是否符合该参数的类型与范围。

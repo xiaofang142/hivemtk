@@ -8,6 +8,7 @@ import (
 	rag_core "hivemtk-user/internal/aiagent/rag/core"
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	rag_service "hivemtk-user/internal/aiagent/rag/service"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"strconv"
 )
@@ -50,8 +51,15 @@ func (s *RagConfigService) AddKnowledgeBaseDocument(ctx context.Context, product
 // QueryKnowledgeBase 查询知识库
 //
 // 直接走 pgvector + TEI bge-m3 向量检索。
-// 这样 RAG 召回与 RAG 产品实际写入的 knowledge_chunks 数据保持一致。
+// 这样 RAG 召回与 RAG 产品实际写入的 knowledge_chunks 数据保持一致；
+// 答案基于同一份召回分片生成，不再经过装配时为空的内存引擎（F-S073-01）。
 func (s *RagConfigService) QueryKnowledgeBase(ctx context.Context, productID, query string, topK int) (*rag_service.QueryResponse, error) {
+	return s.queryKnowledgeBase(ctx, productID, query, topK, nil)
+}
+
+// queryKnowledgeBase 是 QueryKnowledgeBase 的实现；extraContext 会合并进提示词的
+// 「额外上下文」（/rag-config/process-message 用它带上 platform/accountID）。
+func (s *RagConfigService) queryKnowledgeBase(ctx context.Context, productID, query string, topK int, extraContext map[string]any) (*rag_service.QueryResponse, error) {
 	product, err := s.repo.GetRagProductByID(ctx, productID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get rag product: %w", err)
@@ -62,7 +70,45 @@ func (s *RagConfigService) QueryKnowledgeBase(ctx context.Context, productID, qu
 	if topK <= 0 {
 		topK = DefaultTopK()
 	}
+	// 单次召回条数上限：top_k 来自请求体，不设上限会把整库塞进向量检索与
+	// 提示词（S073 P2 unbounded topK）。
+	if topK > rag_core.MaxTopK {
+		topK = rag_core.MaxTopK
+	}
 
+	references, maxScore := s.searchProductReferences(ctx, product, productID, query, topK)
+
+	answer := ""
+	if len(references) > 0 {
+		if generated := s.answerFromReferences(ctx, product, productID, query, references, extraContext); generated != "" {
+			answer = generated
+		} else {
+			answer = "根据知识库：\n" + references[0].Content
+		}
+	} else {
+		answer = "未在知识库中检索到相关内容"
+	}
+
+	return &rag_service.QueryResponse{
+		Answer:     answer,
+		References: references,
+		Metadata: map[string]any{
+			"product_id":   productID,
+			"product_name": product.Name,
+			"query":        query,
+			"top_k":        topK,
+			"source_count": len(references),
+			"max_score":    maxScore,
+			"vector_path":  "pgvector+bge-m3",
+		},
+		ExecTime: 0,
+	}, nil
+}
+
+// searchProductReferences 通过 pgvector 召回产品分片（与知识库搜索同一路径）。
+// 向量检索失败时按既有 fail-soft 语义记录日志并返回空召回，由调用方给出
+// 「未在知识库中检索到相关内容」，不凭空生成答案。
+func (s *RagConfigService) searchProductReferences(ctx context.Context, product *model.RagProduct, productID, query string, topK int) ([]rag_core.Chunk, float64) {
 	productNumericID := productID
 
 	var merchantChunks []MerchantRAGChunk
@@ -125,64 +171,45 @@ func (s *RagConfigService) QueryKnowledgeBase(ctx context.Context, productID, qu
 		}
 	}
 
-	answer := ""
-	if len(references) > 0 {
-		if s.llmServiceConfigured(product) {
-			llmConfig := &llm.LLMConfig{
-				APIKey:           product.LLMProviderConfig.APIKey,
-				BaseURL:          product.LLMProviderConfig.BaseURL,
-				APIType:          product.LLMProviderConfig.APIType,
-				Model:            product.LLMProviderConfig.Model,
-				MaxRetries:       product.LLMProviderConfig.MaxRetries,
-				RequestTimeout:   product.LLMProviderConfig.RequestTimeout,
-				Temperature:      product.Temperature,
-				MaxTokens:        product.MaxTokens,
-				TopP:             product.TopP,
-				FrequencyPenalty: product.FrequencyPenalty,
-				PresencePenalty:  product.PresencePenalty,
-				ResponseFormat:   product.ResponseFormat,
-				SystemPrompt:     product.SystemPrompt,
-			}
-			ragConfig := &rag_core.RAGConfig{
-				ChunkSize:           512,
-				ChunkOverlap:        50,
-				MaxChunksToRetrieve: topK,
-				SimilarityThreshold: DefaultSimilarityThreshold(),
-				VectorDimension:     EmbeddingDim(),
-			}
-			queryReq := &rag_service.QueryRequest{
-				Query:     query,
-				RAGConfig: ragConfig,
-				LLMConfig: llmConfig,
-				Context: map[string]any{
-					"productID": productID,
-				},
-			}
-			if resp, qErr := s.ragService.Query(ctx, queryReq); qErr == nil && resp != nil && resp.Answer != "" {
-				answer = resp.Answer
-			} else if qErr != nil {
-				logger.Errorf("[QueryKnowledgeBase] LLM 调用失败: %v,使用 chunk 摘要兜底", qErr)
-			}
-		}
-		if answer == "" {
-			answer = "根据知识库：\n" + references[0].Content
-		}
-	} else {
-		answer = "未在知识库中检索到相关内容"
+	return references, maxScore
+}
+
+// answerFromReferences 用已召回的 references 构造提示词并调用产品 LLM。
+// 返回空串表示 LLM 未配置或调用失败，由调用方走 chunk 摘要兜底。
+func (s *RagConfigService) answerFromReferences(ctx context.Context, product *model.RagProduct, productID, query string, references []rag_core.Chunk, extraContext map[string]any) string {
+	if product == nil || s.ragService == nil || !s.llmServiceConfigured(product) {
+		return ""
 	}
 
-	return &rag_service.QueryResponse{
-		Answer:     answer,
-		References: references,
-		Metadata: map[string]any{
-			"product_id":   productID,
-			"product_name": product.Name,
-			"query":        query,
-			"top_k":        topK,
-			"source_count": len(references),
-			"max_score":    maxScore,
-			"vector_path":  "pgvector+bge-m3",
-		},
-		ExecTime: 0,
-	}, nil
+	llmConfig := &llm.LLMConfig{
+		APIKey:           product.LLMProviderConfig.APIKey,
+		BaseURL:          product.LLMProviderConfig.BaseURL,
+		APIType:          product.LLMProviderConfig.APIType,
+		Model:            product.LLMProviderConfig.Model,
+		MaxRetries:       product.LLMProviderConfig.MaxRetries,
+		RequestTimeout:   product.LLMProviderConfig.RequestTimeout,
+		Temperature:      product.Temperature,
+		MaxTokens:        product.MaxTokens,
+		TopP:             product.TopP,
+		FrequencyPenalty: product.FrequencyPenalty,
+		PresencePenalty:  product.PresencePenalty,
+		ResponseFormat:   product.ResponseFormat,
+		SystemPrompt:     product.SystemPrompt,
+	}
+
+	contextData := map[string]any{"productID": productID}
+	for k, v := range extraContext {
+		contextData[k] = v
+	}
+
+	resp, err := s.ragService.QueryWithChunks(ctx, query, references, llmConfig, contextData)
+	if err != nil {
+		logger.Errorf("[QueryKnowledgeBase] LLM 调用失败: %v,使用 chunk 摘要兜底", err)
+		return ""
+	}
+	if resp == nil || resp.Answer == "" {
+		return ""
+	}
+
+	return resp.Answer
 }

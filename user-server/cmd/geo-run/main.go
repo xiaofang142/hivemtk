@@ -16,6 +16,7 @@ import (
 	georepo "hivemtk-user/internal/geo/repository"
 	geoservice "hivemtk-user/internal/geo/service"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/secrets"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -36,6 +37,26 @@ func must(err error, what string) {
 	}
 }
 
+// encodeProviderAPIKey 把环境变量里的 provider 密钥转成落库格式（F-S113-04）。
+//
+// 与 service/dispatcher 的写路径同一原语（secrets.EncryptString → `enc:v1:` 密文）：
+//   - 已是密文的输入原样保留（支持从密钥管理注入现成密文，重跑幂等）；
+//   - MASTER_KEY 缺失/加密失败时返回 error，调用方 must() 直接退出——宁可写不进去，
+//     也不能把明文覆盖到已有的 enc:v1 行上。明文会随备份/副本/GORM SQL 日志扩散，
+//     而 model.LLMProvider 没有任何 before-save hook 兜底。
+func encodeProviderAPIKey(raw string) (string, error) {
+	if raw == "" {
+		return "", fmt.Errorf("provider API Key 为空")
+	}
+	if secrets.IsCiphertextFormat(raw) {
+		return raw, nil
+	}
+	if !secrets.Ready() {
+		return "", secrets.ErrMasterKeyMissing
+	}
+	return secrets.EncryptString(raw)
+}
+
 type providerSeed struct {
 	name, display, base, model, apiKey string
 	quality                            float64
@@ -43,6 +64,14 @@ type providerSeed struct {
 }
 
 func main() {
+	// F-S113-04：llm_providers.api_key 在库里必须始终是 enc:v1 密文。本工具此前把
+	// DEEPSEEK_API_KEY 等环境变量原样写库，覆盖 service 写路径产出的密文。先初始化
+	// AEAD：缺 MASTER_KEY 时没有任何安全方式写 provider key，直接拒绝启动。
+	if err := secrets.InitFromEnv(); err != nil {
+		fmt.Printf("❌ secrets 初始化失败（MASTER_KEY 未设置或过短）：llm_providers 的 API Key 必须加密落库，拒绝明文写入。请在已加载 .env 的 shell 中运行或显式 export MASTER_KEY: %v\n", err)
+		os.Exit(1)
+	}
+
 	brand := "HiveMtk"
 	advantages := []string{
 		"私域营销 AI 操作系统，数据 100% 本地部署不出域",
@@ -80,9 +109,12 @@ func main() {
 		if sd.apiKey == "" {
 			continue
 		}
+		// 落库前先加密（F-S113-04）：更新分支同样用密文，绝不把明文覆盖到已有 enc:v1 行。
+		storedKey, kerr := encodeProviderAPIKey(sd.apiKey)
+		must(kerr, "加密 provider API Key "+sd.name)
 		row := model.LLMProvider{
 			Name: sd.name, DisplayName: sd.display, BaseURL: sd.base,
-			Model: sd.model, APIKey: sd.apiKey, APIType: "openai",
+			Model: sd.model, APIKey: storedKey, APIType: "openai",
 			Enabled: true, QualityScore: sd.quality, CostPer1k: sd.cost,
 			MaxRPM: 60, AvgLatencyMs: 2000,
 		}
@@ -102,6 +134,18 @@ func main() {
 		_ = i
 	}
 	fmt.Printf("== [A] llm_providers 已就绪（DB 为真相，%d 个厂商种子） ==\n", len(seeds))
+
+	// 落库不变量（F-S113-04 验证口径）：非空 api_key 必须全部是 enc:v1 密文。
+	// 本工具写入的行必然满足；其余历史/其他写入路径留下的明文行在这里点名，
+	// 便于在后台「模型提供商」重新保存一次完成加密迁移。
+	var plaintextKeys int64
+	if err := db.Model(&model.LLMProvider{}).
+		Where("api_key <> '' AND api_key NOT LIKE ?", "enc:v1:%").
+		Count(&plaintextKeys).Error; err != nil {
+		fmt.Printf("⚠️ 明文 API Key 不变量检查失败: %v\n", err)
+	} else if plaintextKeys > 0 {
+		fmt.Printf("⚠️ llm_providers 有 %d 行 API Key 仍为明文（非本工具写入），请在后台重新保存对应 provider 以加密\n", plaintextKeys)
+	}
 
 	cfg := config.AppConfig{}
 	cfg.Inference.LLM.Mode = config.InferenceModeRemote

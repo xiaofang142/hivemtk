@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/channelbot/qq"
+	"hivemtk-user/internal/channelbot/slack"
 	"hivemtk-user/internal/channelbot/telegram"
 	"hivemtk-user/internal/channelbot/whatsapp"
 	"hivemtk-user/internal/model"
@@ -933,6 +934,22 @@ func (s *WebhookService) Verify(ctx context.Context, channel WebhookChannel, acc
 			}
 			return false, errors.New("slack signing_secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
 		}
+		// 租户绑定：v0 签名只认证 Slack app，team_id 才指向具体 workspace。
+		// 多工作区安装共用 signing secret 时，不比对 team_id 就等于任何持有一条
+		// 账号回调 URL 的人都能把载荷投进别人的租户。空 team_id 无法自证归属，拒。
+		env, perr := slack.ParseEnvelope(body)
+		if perr != nil {
+			return false, fmt.Errorf("slack payload: %w", perr)
+		}
+		if acc == nil || acc.TeamID == "" {
+			logger.Errorf("[Webhook] slack 账号 %s 未配置 team_id，拒绝回调（无法绑定 workspace）", accountID)
+			return false, errors.New("slack team_id 未配置，无法校验回调归属")
+		}
+		if !env.MatchesTeam(acc.TeamID) {
+			logger.Errorf("[Webhook] slack team_id 不匹配 account=%s payload_team=%q want=%q",
+				accountID, env.TeamID, acc.TeamID)
+			return false, errors.New("slack team_id 与回调账号不一致")
+		}
 		return VerifySlack(secret, body, headers), nil
 	case ChannelOneBot:
 		acc := s.oneBotAccount(ctx, accountID)
@@ -1025,11 +1042,47 @@ func (s *WebhookService) Verify(ctx context.Context, channel WebhookChannel, acc
 		}
 		return verifyHMAC(secret, body, headers, "X-Signature", "Signature", "X-Hub-Signature-256"), nil
 	case ChannelWhatsapp:
-
-		secret, serr := s.getAccountSecret(ctx, string(channel), accountID)
+		// 租户绑定（审计 S054-01）：X-Hub-Signature-256 认证的是 Meta App，不是
+		// 目标号码。同一个 App 下多个商户号码共用 App Secret 时，仅凭签名无法
+		// 判断回调属于哪个租户。这里先按载荷 metadata.phone_number_id 反查账号，
+		// 要求它与回调 URL 的 account_id 是同一行，再优先用该账号自己的 AppSecret。
+		//
+		// 解析发生在验签之前是刻意为之：不知道目标账号就选不出该用哪把密钥。
+		// 解析结果在签名通过前不被信任、也不产生任何副作用；body 已由 service.ReadAll
+		// 限制在 2MB 内。错误对调用方保持笼统，细节只落日志，避免匿名探测号码归属。
+		ev, perr := whatsapp.ParseWebhook(body)
+		if perr != nil {
+			return false, errors.New("whatsapp payload 无法解析")
+		}
+		phoneID, ok := ev.PrimaryPhoneNumberID()
+		if !ok {
+			logger.Warnf("[Webhook] whatsapp account=%s 载荷缺少 metadata.phone_number_id，拒绝", accountID)
+			return false, errors.New("whatsapp webhook 缺少目标号码，无法绑定账号")
+		}
+		if !ev.MatchesPhoneNumber(phoneID) {
+			logger.Errorf("[Webhook] whatsapp account=%s 载荷携带多个目标号码，拒绝（首个=%s）", accountID, phoneID)
+			return false, errors.New("whatsapp webhook 目标号码不一致")
+		}
+		waAcc := s.waAccountByPhoneNumber(ctx, phoneID)
+		if waAcc == nil {
+			logger.Errorf("[Webhook] whatsapp 目标号码 %s 无对应账号（回调 account=%s），拒绝", phoneID, accountID)
+			return false, errors.New("whatsapp webhook 目标号码未知")
+		}
+		boundID := strconv.FormatUint(uint64(waAcc.ID), 10)
+		if boundID != accountID {
+			logger.Errorf("[Webhook] whatsapp 目标号码 %s 属于 account=%s，与回调 URL account=%s 不一致，拒绝",
+				phoneID, boundID, accountID)
+			return false, errors.New("whatsapp webhook 目标号码与回调账号不一致")
+		}
+		secret := waAcc.AppSecret
+		if secret == "" {
+			// 兼容历史配置：per-account AppSecret 未填时退回 integration_accounts 的平台密钥。
+			// 归属绑定已由上面的 account 行比对完成，共享密钥不再独自决定租户。
+			secret, _ = s.getAccountSecret(ctx, string(channel), accountID)
+		}
 		if secret == "" {
 			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("whatsapp", accountID, serr)
+				logInsecureWebhookBypass("whatsapp", accountID, errors.New("app secret 未配置"))
 				return true, nil
 			}
 			return false, errors.New("whatsapp app secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")

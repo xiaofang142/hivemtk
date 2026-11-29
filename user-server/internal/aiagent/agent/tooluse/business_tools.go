@@ -375,7 +375,7 @@ func (t *FollowTaskUpdateTool) Execute(ctx context.Context, args map[string]any)
 		default:
 			return ErrorResult(t.Name(), fmt.Errorf("result 必须是 contacted/interested/quoted/converted/rejected/lost/no_response，实际：%s", resultStr)), fmt.Errorf("result 非法")
 		}
-		if err := followUpPort.CompleteWithResult(reminderID, resultStr, note); err != nil {
+		if err := followUpPort.CompleteWithResult(ctx, reminderID, resultStr, note); err != nil {
 			return ErrorResult(t.Name(), err), err
 		}
 		targetStage, ok := followUpPort.ResultInfo(resultStr)
@@ -391,7 +391,7 @@ func (t *FollowTaskUpdateTool) Execute(ctx context.Context, args map[string]any)
 		}), nil
 
 	case "cancel":
-		if err := followUpPort.Cancel(reminderID); err != nil {
+		if err := followUpPort.Cancel(ctx, reminderID); err != nil {
 			return ErrorResult(t.Name(), err), err
 		}
 		return SuccessResult(t.Name(), map[string]any{
@@ -437,20 +437,40 @@ func NewOrderLookupTool(deps BusinessToolDeps) *OrderLookupTool {
 }
 
 // resolveIdentityFromContext 服务端身份解析：ToolContext.CustomerID → CustomerStore.GetByID
-// → (phone, name)。store/ctx 未就绪返回空串（fail-open 回落 LLM 供给，行为不变）。
+// → (phone, name)。store/ctx 未就绪返回空串（不绑定身份，调用方按工具语义决定边界）。
 func (t *OrderLookupTool) resolveIdentityFromContext(ctx context.Context) (string, string) {
-	if t.deps.CustomerStore == nil {
+	return resolveCustomerIdentity(ctx, t.deps.CustomerStore)
+}
+
+// resolveCustomerIdentity 订单/售后共用的服务端身份解析入口。
+func resolveCustomerIdentity(ctx context.Context, store CustomerDataStore) (string, string) {
+	if store == nil {
 		return "", ""
 	}
 	tc := GetToolContext(ctx)
 	if tc == nil || tc.CustomerID == "" {
 		return "", ""
 	}
-	customer, err := t.deps.CustomerStore.GetByID(ctx, tc.CustomerID)
+	customer, err := store.GetByID(ctx, tc.CustomerID)
 	if err != nil || customer == nil {
 		return "", ""
 	}
 	return customer.Phone, customer.Name
+}
+
+// identityMatchesLookupArgs 校验模型提供的查询身份与已绑定客户身份一致（F-S063-02）。
+// 绑定身份存在时，模型只能用"自己的"手机号/姓名查询；不一致即拒绝。
+// 未绑定时不约束（例如后台客服代查，由上层授权决定范围）。
+func identityMatchesLookupArgs(argsPhone, argsName, resolvedPhone, resolvedName string) bool {
+	rp := digitsOnly(strings.TrimSpace(resolvedPhone))
+	if strings.TrimSpace(argsPhone) != "" && rp != "" && digitsOnly(strings.TrimSpace(argsPhone)) != rp {
+		return false
+	}
+	rn := strings.ToLower(strings.TrimSpace(resolvedName))
+	if strings.TrimSpace(argsName) != "" && rn != "" && strings.ToLower(strings.TrimSpace(argsName)) != rn {
+		return false
+	}
+	return true
 }
 
 // orderBelongsToIdentity best-effort ownership check between a mirrored order and resolved customer identity.
@@ -459,8 +479,21 @@ func orderBelongsToIdentity(v *portcontract.OrderView, resolvedPhone, resolvedNa
 	if v == nil {
 		return false
 	}
+	return profileBelongsToIdentity(v.UserPhone, v.UserName, resolvedPhone, resolvedName)
+}
+
+// afterSaleBelongsToIdentity 与订单同口径的售后单归属判定：售后行同样带
+// CustomerPhone/CustomerName，必须逐行比对，否则 order_id 分支会绕过买家绑定。
+func afterSaleBelongsToIdentity(v *portcontract.AfterSaleView, resolvedPhone, resolvedName string) bool {
+	if v == nil {
+		return false
+	}
+	return profileBelongsToIdentity(v.CustomerPhone, v.CustomerName, resolvedPhone, resolvedName)
+}
+
+func profileBelongsToIdentity(viewPhone, viewName, resolvedPhone, resolvedName string) bool {
 	rp := digitsOnly(strings.TrimSpace(resolvedPhone))
-	op := digitsOnly(strings.TrimSpace(v.UserPhone))
+	op := digitsOnly(strings.TrimSpace(viewPhone))
 	if rp != "" && op != "" {
 		if rp == op {
 			return true
@@ -471,11 +504,11 @@ func orderBelongsToIdentity(v *portcontract.OrderView, resolvedPhone, resolvedNa
 		}
 	}
 	rn := strings.ToLower(strings.TrimSpace(resolvedName))
-	on := strings.ToLower(strings.TrimSpace(v.UserName))
+	on := strings.ToLower(strings.TrimSpace(viewName))
 	if rn != "" && on != "" && rn == on {
 		return true
 	}
-	// If we have resolved identity but order has neither comparable field, reject (conservative).
+	// If we have resolved identity but the row has neither comparable field, reject (conservative).
 	if (rp != "" || rn != "") && op == "" && on == "" {
 		return false
 	}
@@ -502,11 +535,27 @@ func (t *OrderLookupTool) Execute(ctx context.Context, args map[string]any) (Too
 
 	orderID := getArgString(args, "order_id")
 	phone := getArgString(args, "phone")
+	name := getArgString(args, "name")
+	platform := getArgString(args, "platform")
+
+	// F-S063-02：一次解析服务端身份，后续所有分支（order_id / phone-name）共用。
+	// 旧实现只在 LLM 不传身份键时才解析，phone/name 分支因此完全绕过买家绑定。
+	resolvedPhone, resolvedName := t.resolveIdentityFromContext(ctx)
+	hasResolvedIdentity := resolvedPhone != "" || resolvedName != ""
+	if !identityMatchesLookupArgs(phone, name, resolvedPhone, resolvedName) {
+		// 不泄露任何订单细节：模型（或经提示注入）试图查别人的手机号/姓名。
+		return SuccessResult(t.Name(), map[string]any{
+			"found":   false,
+			"count":   0,
+			"message": "查询身份与当前已绑定客户不一致，拒绝展示（buyer ownership check）",
+		}), nil
+	}
+
 	// TB-13 服务端身份解析：LLM 未提供任何身份键时，按 ToolContext.CustomerID
 	// 经 CustomerStore 服务端解析（手机号不进 prompt，由执行层供给）。
 	resolvedFromCtx := false
-	if orderID == "" && phone == "" && getArgString(args, "name") == "" {
-		if resolvedPhone, resolvedName := t.resolveIdentityFromContext(ctx); resolvedPhone != "" || resolvedName != "" {
+	if orderID == "" && phone == "" && name == "" {
+		if hasResolvedIdentity {
 			resolvedFromCtx = true
 			phone = resolvedPhone
 			if phone == "" {
@@ -514,8 +563,6 @@ func (t *OrderLookupTool) Execute(ctx context.Context, args map[string]any) (Too
 			}
 		}
 	}
-	name := getArgString(args, "name")
-	platform := getArgString(args, "platform")
 
 	if orderID != "" {
 		view, err := orderPort.LookupByOrderID(ctx, platform, orderID)
@@ -526,8 +573,8 @@ func (t *OrderLookupTool) Execute(ctx context.Context, args map[string]any) (Too
 			return SuccessResult(t.Name(), map[string]any{"found": false, "message": "未找到该订单（镜像）"}), nil
 		}
 		// Buyer binding: if we can resolve the current customer identity from context, ensure the order belongs to them.
-		if rp, rn := t.resolveIdentityFromContext(ctx); rp != "" || rn != "" {
-			if !orderBelongsToIdentity(view, rp, rn) {
+		if hasResolvedIdentity {
+			if !orderBelongsToIdentity(view, resolvedPhone, resolvedName) {
 				// Do not leak details of another customer's order.
 				return SuccessResult(t.Name(), map[string]any{
 					"found":   false,
@@ -548,6 +595,17 @@ func (t *OrderLookupTool) Execute(ctx context.Context, args map[string]any) (Too
 	views, err := orderPort.LookupByCustomer(ctx, phone, name)
 	if err != nil {
 		return ErrorResult(t.Name(), err), err
+	}
+	// F-S063-02：即使查询身份与绑定身份一致（或未绑定），返回行仍逐条过归属检查；
+	// 镜像里同一手机号/姓名可能命中他人订单（脏数据），不能整批透出。
+	if hasResolvedIdentity {
+		filtered := make([]*portcontract.OrderView, 0, len(views))
+		for _, v := range views {
+			if orderBelongsToIdentity(v, resolvedPhone, resolvedName) {
+				filtered = append(filtered, v)
+			}
+		}
+		views = filtered
 	}
 	limit, _ := GetIntArg(args, "limit")
 	if limit <= 0 || limit > 50 {
@@ -681,9 +739,30 @@ func (t *AfterSaleQueryTool) Execute(ctx context.Context, args map[string]any) (
 	if orderID == "" && phone == "" {
 		return ErrorResult(t.Name(), errors.New("order_id 与 customer_phone 至少提供一个")), errors.New("order_id 与 customer_phone 至少提供一个")
 	}
+	// F-S063-02：售后查询与订单查询同口径——绑定客户时，模型提供的手机号必须
+	// 等于绑定身份；返回行再逐条按 CustomerPhone/CustomerName 过滤（order_id
+	// 分支同样要过滤，旧实现此处完全没有归属检查）。
+	resolvedPhone, resolvedName := resolveCustomerIdentity(ctx, t.deps.CustomerStore)
+	hasResolvedIdentity := resolvedPhone != "" || resolvedName != ""
+	if !identityMatchesLookupArgs(phone, "", resolvedPhone, resolvedName) {
+		return SuccessResult(t.Name(), map[string]any{
+			"count":       0,
+			"after_sales": []*portcontract.AfterSaleView{},
+			"message":     "查询身份与当前已绑定客户不一致，拒绝展示（buyer ownership check）",
+		}), nil
+	}
 	views, err := afterSalePort.Query(ctx, platform, orderID, phone)
 	if err != nil {
 		return ErrorResult(t.Name(), err), err
+	}
+	if hasResolvedIdentity {
+		filtered := make([]*portcontract.AfterSaleView, 0, len(views))
+		for _, v := range views {
+			if afterSaleBelongsToIdentity(v, resolvedPhone, resolvedName) {
+				filtered = append(filtered, v)
+			}
+		}
+		views = filtered
 	}
 	return SuccessResult(t.Name(), map[string]any{
 		"count":       len(views),

@@ -58,3 +58,25 @@ func TestEnvelopeBotDetection(t *testing.T) {
 		t.Fatalf("bot 消息未识别: %+v %v", env, err)
 	}
 }
+
+// TestEnvelopeMatchesTeam 审计 S054-01：Slack 签名只认证 app，team_id 才绑定 workspace。
+// 空 team_id 无法自证归属，一律不匹配。
+func TestEnvelopeMatchesTeam(t *testing.T) {
+	env, err := ParseEnvelope([]byte(`{"type":"event_callback","team_id":"T-A","event":{}}`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !env.MatchesTeam("T-A") {
+		t.Fatal("同 team_id 应匹配")
+	}
+	if env.MatchesTeam("T-B") {
+		t.Fatal("不同 team_id 必须不匹配")
+	}
+	if env.MatchesTeam("") {
+		t.Fatal("空配置必须不匹配")
+	}
+	empty, _ := ParseEnvelope([]byte(`{"type":"event_callback","event":{}}`))
+	if empty.MatchesTeam("T-A") {
+		t.Fatal("载荷缺 team_id 必须不匹配")
+	}
+}

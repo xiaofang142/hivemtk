@@ -45,6 +45,22 @@ func gitDeployError(args []string, err error) error {
 	return fmt.Errorf("%v: %w", scrubGitCredentialURL(strings.Join(args, " ")), err)
 }
 
+// gitDeployEnv 构造 git 子进程环境：GIT_TERMINAL_PROMPT=0 防止 https 远端
+// 缺凭据时卡在交互输入；清掉代理变量并显式 NO_PROXY=*，避免 git/curl 走
+// 环境代理绕过 git_repo 的出站 IP 校验（与 FX-02 的 no_proxy 口径一致）。
+func gitDeployEnv() []string {
+	env := make([]string, 0, len(os.Environ())+3)
+	for _, kv := range os.Environ() {
+		name := strings.ToUpper(strings.SplitN(kv, "=", 2)[0])
+		switch name {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "NO_PROXY=*", "no_proxy=*")
+}
+
 // safeGitCommand 是静态站部署调用 git 的唯一安全出口（Mimosa command-injection 收敛）。
 // 固定可执行文件 "git"（不经 shell、无 sh -c 拼接串）；-C 的工作目录 hugoPath 已由
 // validateHugoPath 做租户根目录白名单 + 符号链接解析校验，且作为独立 argv 参数传入；
@@ -348,19 +364,34 @@ func (s *SiteDeployService) TriggerDeploy(ctx context.Context) (string, error) {
 	}
 
 	// git_repo 配置了远端时以它为准（origin 指到该地址再推）；
-	// 没配置则沿用仓库里已有的 origin。GIT_TERMINAL_PROMPT=0 防止
-	// https 远端缺凭据时 git 卡在交互输入上把 goroutine 挂死。
-	deployEnv := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	// 没配置则沿用仓库里已有的 origin。TriggerDeploy 可能在配置写入很久之后
+	// 才执行，这里按 S042-02 的同一套 SSRF 口径再校验一次：修复前写入的历史行
+	// （ssh:// / 私网 / 元数据地址）不能因为绕过创建校验而继续出站。
+	repoURL := strings.TrimSpace(siteCfg.GitRepo)
+	if repoURL != "" {
+		validated, err := validateGitRepoURL(repoURL)
+		if err != nil {
+			return "", err
+		}
+		repoURL = validated
+	}
+	deployEnv := gitDeployEnv()
 	// 固定命令模板 + 位置参数：可执行文件恒为 "git"，hugoPath 经 validateHugoPath
 	// 白名单校验且作为 -C 的独立 argv 传入，不经 shell；子命令参数逐项传递。
 	cmds := [][]string{
 		{"add", "."},
 		{"commit", "-m", fmt.Sprintf("GEO deploy: %s", time.Now().Format("2006-01-02 15:04"))},
 	}
-	if repo := strings.TrimSpace(siteCfg.GitRepo); repo != "" {
-		cmds = append(cmds, []string{"remote", "set-url", "origin", repo})
+	if repoURL != "" {
+		cmds = append(cmds, []string{"remote", "set-url", "origin", repoURL})
 	}
-	cmds = append(cmds, []string{"push", "origin", "main"})
+	// S042-02：git 自行建连无法复用 Dialer.Control，push 阶段再用 git 配置关掉
+	// 重定向与代理——否则 302 到内网或经环境代理都能绕过前面的解析校验。
+	cmds = append(cmds, []string{
+		"-c", "http.followRedirects=false",
+		"-c", "http.proxy=",
+		"push", "origin", "main",
+	})
 	for _, args := range cmds {
 		c := safeGitCommand(ctx, hugoPath, args...)
 		c.Env = deployEnv

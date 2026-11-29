@@ -24,9 +24,10 @@ const planOutputSchema = `输出严格 JSON（一个对象，无多余文本、�
   "steps": [ {"action":"click","target":"@e3"}, {"action":"extract","selectors":{}} ]
 }`
 
-// planActionTable 缺省动作表（platformID 注入的片段可能增删此表）
+// planActionTable 缺省动作表（platformID 注入的片段可能增删此表）。
+// open_tab 不在表内：护栏第 1 条禁止 Brain 轮内自主导航，F-S059-01 把服务端闸门
+// （brainPlanStepRejection）也对齐成拒绝——「表里教用、护栏禁止、闸门放行」是三重裂脑。
 const planActionTable = `可用 action（字段语义）：
-- open_tab：url 放 target 字段
 - click：target=CSS 或快照 @eN 引用
 - type：target/value/clear_first/submit_on_enter
 - post_comment：value=评论文本（服务端三段式执行：注入→提交→验证，提交与验证分离、单次提交禁重试；优先于 click+type 组合）

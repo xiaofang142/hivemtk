@@ -52,7 +52,14 @@ func InitInferenceOrchestrator() {
 		globalInferenceOrchestrator.SetDeliveryGateway(GetInferenceDeliveryService())
 		// S5 写侧：装配会话历史 Redis 适配器，AI 回复成功后 AppendHistory（7 天 TTL）。
 		globalInferenceOrchestrator.SetChatHistory(agent_runtime.NewChatHistoryRedisAdapter(10))
-		logger.Info("[inference] ✅ CoreDataFlowOrchestrator 已装配（五阶段推理及持久交付账本，默认仅规划）")
+		// S062-02：执行闸必须存在且拒绝一切执行请求。此前四件执行端口全部未装配，
+		// executePlan 靠 gate==nil 返回 execution_not_configured —— 那是"配件没接"，
+		// 不是"授权拒绝"。装上 deny-by-default 闸后，一旦有人补接 router/generator，
+		// 工具也不会在没有任何审批/风险策略的情况下被执行。
+		// 执行模式策略（ExecutionModePolicy）刻意不装配：/api/agent/inference/run
+		// 的 mode=execution 一律 403，直到审批与风险策略真正接入。
+		globalInferenceOrchestrator.SetExecutionGate(agent_runtime.NewDenyByDefaultExecutionGate("生产未配置工具执行授权/审批策略"))
+		logger.Info("[inference] ✅ CoreDataFlowOrchestrator 已装配（五阶段推理及持久交付账本，默认仅规划；执行闸 deny-by-default）")
 	})
 }
 

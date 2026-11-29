@@ -2,8 +2,8 @@
 //
 // 历史缺陷：users 源把 user_type 与 churn_risk 合并到同一分支，导致「用户类型」
 // 报表静默返回流失风险分布；其余源把未知维度静默回落到默认列。本文件锁死两点：
-//   1. user_type 绝不返回 churn_risk 的聚合结果（customers 表没有 user_type 列）；
-//   2. 四个聚合器的未知维度都返回 ErrReportDimUnsupported，而不是某个默认列。
+//  1. user_type 绝不返回 churn_risk 的聚合结果（customers 表没有 user_type 列）；
+//  2. 四个聚合器的未知维度都返回 ErrReportDimUnsupported，而不是某个默认列。
 package repository
 
 import (

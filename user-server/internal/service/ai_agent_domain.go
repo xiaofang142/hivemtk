@@ -38,6 +38,7 @@ type AIAgentCreateDTO struct {
 	Description          string          `json:"description"`
 	Avatar               string          `json:"avatar"`
 	AgentType            string          `json:"agent_type"`
+	AgentMode            string          `json:"agent_mode"`
 	Persona              string          `json:"persona"`
 	SystemPrompt         string          `json:"system_prompt"`
 	Greeting             string          `json:"greeting"`
@@ -61,6 +62,11 @@ type AIAgentCreateDTO struct {
 	ConfidenceThreshold  float64         `json:"confidence_threshold"`
 	MaxAIConsecutive     int             `json:"max_ai_consecutive"`
 	Status               int             `json:"status"`
+	// 多语言：与 controller/ai_agent.go 的 aiAgentCreateReq 同口径。model 侧
+	// 这三列早已存在（AgentMode/InternalLanguage/TargetLanguage），缺在 DTO 上，
+	// 任何走本入口的创建/更新都会静默丢弃（S124-01）。
+	InternalLanguage string `json:"internal_language"`
+	TargetLanguage   string `json:"target_language"`
 }
 
 // CreateAIAgent 创建智能体（组装 model 并应用默认值）
@@ -82,6 +88,7 @@ func (s *AIAgentService) CreateAIAgent(ctx context.Context, req *AIAgentCreateDT
 		Description:      req.Description,
 		Avatar:           req.Avatar,
 		AgentType:        req.AgentType,
+		AgentMode:        req.AgentMode,
 		Persona:          req.Persona,
 		SystemPrompt:     systemPrompt,
 		Greeting:         greeting,
@@ -106,6 +113,8 @@ func (s *AIAgentService) CreateAIAgent(ctx context.Context, req *AIAgentCreateDT
 		ConfidenceThreshold:  req.ConfidenceThreshold,
 		MaxAIConsecutive:     req.MaxAIConsecutive,
 		Status:               req.Status,
+		InternalLanguage:     req.InternalLanguage,
+		TargetLanguage:       req.TargetLanguage,
 	}
 	if len(req.LLMProviderConfig) > 0 {
 		var cfg model.LLMProviderConfig
@@ -169,6 +178,10 @@ func (s *AIAgentService) UpdateAIAgentFromJSON(ctx context.Context, id uint, raw
 	}
 	if hasKey("agent_type") && req.AgentType != "" {
 		existing.AgentType = req.AgentType
+	}
+	// agent_mode 的取值校验由 s.Update 统一执行（非法值返回 400），这里只落字段。
+	if hasKey("agent_mode") {
+		existing.AgentMode = req.AgentMode
 	}
 	if hasKey("persona") && req.Persona != "" {
 		existing.Persona = req.Persona
@@ -248,6 +261,14 @@ func (s *AIAgentService) UpdateAIAgentFromJSON(ctx context.Context, id uint, raw
 	}
 	if hasKey("status") && req.Status != 0 {
 		existing.Status = req.Status
+	}
+	// 语言字段允许显式清空（target_language="" 是「跟随渠道/默认」的合法值），
+	// 因此只按 hasKey 判断，不跳过空串。
+	if hasKey("internal_language") {
+		existing.InternalLanguage = req.InternalLanguage
+	}
+	if hasKey("target_language") {
+		existing.TargetLanguage = req.TargetLanguage
 	}
 
 	if err := s.Update(ctx, existing); err != nil {

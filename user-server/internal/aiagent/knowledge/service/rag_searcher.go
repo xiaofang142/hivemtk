@@ -35,6 +35,34 @@ func (a *cacheRedisAdapter) Set(ctx context.Context, key, value string, ttl time
 	return a.c.Set(ctx, key, value, ttl)
 }
 
+// Delete 删除一到多个缓存键（ragretrieval.RedisClient 契约要求 variadic）。
+func (a *cacheRedisAdapter) Delete(ctx context.Context, keys ...string) error {
+	if a == nil || a.c == nil {
+		return nil
+	}
+	for _, key := range keys {
+		if err := a.c.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ScanKeys 按前缀扫描缓存键；底层 Cache 未暴露扫描能力时显式报错，
+// 避免调用方把「扫描不到」误当成「没有键」而跳过失效。
+func (a *cacheRedisAdapter) ScanKeys(ctx context.Context, match string, count int64) ([]string, error) {
+	if a == nil || a.c == nil {
+		return nil, nil
+	}
+	type keyScanner interface {
+		ScanKeys(context.Context, string, int64) ([]string, error)
+	}
+	if s, ok := a.c.(keyScanner); ok {
+		return s.ScanKeys(ctx, match, count)
+	}
+	return nil, fmt.Errorf("cache backend %T does not support ScanKeys", a.c)
+}
+
 func getGlobalRedisClient() ragretrieval.RedisClient {
 	if !cache.GlobalIsRedis() {
 		return nil

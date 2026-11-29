@@ -50,6 +50,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -334,7 +335,15 @@ func (w *RecoveryQueueWorker) loop(ctx context.Context) {
 
 // RunOnce 跑一轮：取到期项 → 逐条处置 → 汇总留痕。
 //
-// 返回的 error 只代表"这一轮整体没跑起来"（列不到到期项），单条的失败都记在报告里。
+// 返回的 error 只代表"这一轮整体没跑起来"（任一租户都列不到到期项），单条的失败
+// 都记在报告里。
+//
+// 取数必须逐租户进行：worker 由装配层用 context.Background() 启动，没有任何租户
+// 绑定；recovery_queue 是租户表，隔离 callback 在 on 模式下对未绑定 ctx 是
+// fail-closed 的——直接查会每轮都报 "需要租户上下文但 ctx 未绑定"，一条也领不到
+// （S098 F-S098-02 现场：消费者在租户模式下恒零发送）。用 tenant.Fanout 与
+// retention_cleanup / 各 cron 同一口径：off 模式退化为默认租户单次执行，on 模式
+// 逐活跃租户执行，回调内的查询与逐条处理都带着该租户的 ctx。
 func (w *RecoveryQueueWorker) RunOnce(ctx context.Context) (*RecoveryWorkerRoundReport, error) {
 	report := &RecoveryWorkerRoundReport{Mode: string(w.mode), StartedAt: w.nowFunc()}
 	if w.queue == nil {
@@ -347,16 +356,31 @@ func (w *RecoveryQueueWorker) RunOnce(ctx context.Context) (*RecoveryWorkerRound
 		w.setLast(report)
 		return report, nil
 	}
-	items, err := w.queue.ListReadyForAttempt(ctx, w.batch)
+	var listErrs []string
+	total, err := tenant.Fanout(ctx, nil, func(tctx context.Context, tenantID uint) (int64, error) {
+		items, lerr := w.queue.ListReadyForAttempt(tctx, w.batch)
+		if lerr != nil {
+			listErrs = append(listErrs, fmt.Sprintf("租户 %d: %v", tenantID, lerr))
+			return 0, lerr
+		}
+		report.Scanned += len(items)
+		for _, item := range items {
+			// tctx 已绑定本轮租户：MarkAttempt/DeferAttempt 与 ReachByCustomer
+			// 的租户谓词都来自它，行归属不依赖 item 快照。
+			w.processItem(tctx, item, report)
+		}
+		return int64(len(items)), nil
+	})
+	if len(listErrs) > 0 {
+		report.ListError = strings.Join(listErrs, "; ")
+	}
 	if err != nil {
-		report.ListError = err.Error()
+		// Fanout 仅在全部租户都失败时返回错误（部分失败已由它逐租户记日志）；
+		// 此时本轮没有可处理项，按整轮失败上抛，让运维看到"消费者没跑起来"。
 		w.setLast(report)
 		return report, fmt.Errorf("recovery worker: 拉取到期项失败: %w", err)
 	}
-	report.Scanned = len(items)
-	for _, item := range items {
-		w.processItem(ctx, item, report)
-	}
+	_ = total // 计数由 report.Scanned 承载（需要跨租户明细，Fanout 的求和不够）
 	w.setLast(report)
 	w.logRound(report)
 	return report, nil

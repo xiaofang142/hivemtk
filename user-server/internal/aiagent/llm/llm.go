@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -64,6 +63,14 @@ type LLMConfig struct {
 	LLMSessionRef         string
 	RequestIdempotencyKey string
 	PromptPrefixHash      string
+
+	// AllowPrivateBaseURL 允许私网/环回基址（平台自有 provider 专用）。
+	// 租户经管理接口创建的 provider 永远为 false——那条路径必须过
+	// ValidateProviderBaseURL + 拨号期 GuardedTransport（F-S090-02）。
+	AllowPrivateBaseURL bool
+	// MaxRequestBytes 请求体上限（provider 声明的协议上限，0=不额外限制；
+	// 响应体另有全局 32MB 封顶，见 maxLLMResponseBytes）。
+	MaxRequestBytes int64
 }
 
 // ToolDefinition OpenAI 兼容的工具定义
@@ -114,6 +121,9 @@ type LLMServiceInterface interface {
 // 支持 OpenAI 兼容协议（OpenAI/Azure OpenAI/DeepSeek/通义千问/Moonshot 等）
 type LLMService struct {
 	httpClient *http.Client
+	// guardedClient 直连租户 provider 的出站客户端（禁止私网/重定向/代理）。
+	// 平台自有 provider（AllowPrivateBaseURL=true）仍走 httpClient。
+	guardedClient *http.Client
 }
 
 // DefaultLLMHTTPTimeout LLM 客户端 HTTP 请求默认超时的代码兜底。
@@ -154,6 +164,7 @@ func NewLLMService() *LLMService {
 		httpClient: &http.Client{
 			Timeout: DefaultHTTPTimeout(),
 		},
+		guardedClient: guardedLLMHTTPClient(),
 	}
 }
 
@@ -527,6 +538,21 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 			baseURL = "https://api.openai.com"
 		}
 	}
+	// F-S090-02：配置期已经校验过租户 provider 的 base_url，这里再复校一次
+	// （数据库存量行、config 装配行、参数中心全局覆盖都可能绕过创建校验）。
+	// 平台自有 provider（AllowPrivateBaseURL）豁免——本地推理/内网网关是合法形态。
+	if !config.AllowPrivateBaseURL {
+		if err := ValidateProviderBaseURL(baseURL); err != nil {
+			return nil, err
+		}
+	}
+	if config.MaxRequestBytes > 0 && int64(len(body)) > config.MaxRequestBytes {
+		return nil, fmt.Errorf("请求体 %d 字节超过 provider 声明的上限 %d", len(body), config.MaxRequestBytes)
+	}
+	client := s.httpClient
+	if !config.AllowPrivateBaseURL && s.guardedClient != nil {
+		client = s.guardedClient
+	}
 	endpoint := chatCompletionsEndpoint(baseURL, config.APIType, config.Model)
 
 	maxRetries := config.MaxRetries
@@ -556,11 +582,14 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		case "anthropic":
 			req.Header.Set("x-api-key", config.APIKey)
 			req.Header.Set("anthropic-version", "2023-06-01")
+		case "azure":
+			// Azure OpenAI 用 api-key 头，Bearer 会被 401（F-S069-04）。
+			req.Header.Set("api-key", config.APIKey)
 		default:
 			req.Header.Set("Authorization", "Bearer "+config.APIKey)
 		}
 
-		resp, err := s.httpClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("HTTP request failed: %w", err)
 			logger.Errorf("[LLM] request error (attempt %d/%d): %v", attempt+1, maxRetries, err)
@@ -571,7 +600,9 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 			continue
 		}
 
-		respBody, err := io.ReadAll(resp.Body)
+		// F-S090-02：响应体封顶；错误文本只带截断后的 body，避免把内网页面/
+		// 元数据文档原样回给调用方。
+		respBody, err := readBoundedLLMBody(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("read response: %w", err)
@@ -579,8 +610,8 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 
 		if resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, string(respBody))
-			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, string(respBody))
+			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, truncateLLMBody(respBody))
 			continue
 		}
 
@@ -590,10 +621,10 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 				return nil, &RateLimitError{
 					StatusCode: resp.StatusCode,
 					RetryAfter: parseRetryAfterSeconds(resp.Header.Get("Retry-After")),
-					Body:       string(respBody),
+					Body:       truncateLLMBody(respBody),
 				}
 			}
-			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, string(respBody))
+			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 		}
 
 		var chatResp chatResponse

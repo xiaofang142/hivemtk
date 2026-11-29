@@ -22,6 +22,20 @@ func waMessageContent(msgType string, body string) string {
 	return whatsapp.InboundPlaceholder(msgType)
 }
 
+// waAccountByPhoneNumber 按载荷声明的目标号码反查账号行（租户绑定的锚点）。
+// 只用于验签前定位候选账号；调用方必须再核对它与回调 URL 的 account_id 一致。
+func (s *WebhookService) waAccountByPhoneNumber(ctx context.Context, phoneID string) *model.WhatsAppCloudAccount {
+	if s == nil || s.waRepo == nil || phoneID == "" {
+		return nil
+	}
+	acc, err := s.waRepo.GetByPhoneNumberID(ctx, phoneID)
+	if err != nil {
+		return nil
+	}
+	return acc
+}
+
+// dispatchWhatsApp 处理 WhatsApp 入站回调（文本/媒体/状态回执）。
 func (s *WebhookService) dispatchWhatsApp(ctx context.Context, accountID string, p *ParsedPayload, raw []byte) (*model.MessageHub, error) {
 	if !s.connected() {
 		return nil, nil

@@ -116,6 +116,7 @@ func handleToolExecute(c *gin.Context) {
 	}
 	toolCtx := &tooluse.ToolContext{
 		AgentID:    req.AgentID,
+		UserID:     c.GetUint("user_id"),
 		SessionID:  req.SessionID,
 		CustomerID: req.CustomerID,
 		Source:     req.Source,

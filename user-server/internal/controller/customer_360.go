@@ -153,7 +153,7 @@ func (c *Customer360Controller) GetCustomerList(ctx *gin.Context) {
 		filters["industry"] = industry
 	}
 
-	result, total, err := c.customer360Service.GetCustomerList(ctx.Request.Context(), page, pageSize, filters, customerScopeFromCtx(ctx))
+	result, total, err := c.customer360Service.GetCustomerListScoped(ctx.Request.Context(), page, pageSize, filters, getUserIDFromContext(ctx))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return

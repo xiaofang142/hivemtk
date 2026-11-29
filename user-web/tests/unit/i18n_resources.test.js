@@ -9,6 +9,11 @@ import i18n from '@/i18n'
 const directory = resolve(process.cwd(), 'src/i18n/locales')
 const raw = assembleResources(resources, file => JSON.parse(readFileSync(resolve(directory, file), 'utf8')))
 
+const values = (object, prefix = '') => Object.entries(object).flatMap(([key, value]) => {
+  const path = prefix ? `${prefix}.${key}` : key
+  return value && typeof value === 'object' ? values(value, path) : [[path, value]]
+})
+
 describe('i18n 资源清单', () => {
   it('所有资源均登记且原始 JSON 与运行时预编译消息提供相同的键', () => {
     const registered = resources.locales.map(locale => `${locale}.json`)
@@ -28,5 +33,20 @@ describe('i18n 资源清单', () => {
       expect(i18n.global.t('navigationContent.geoDetails.leadsCaptured', {}, { locale }))
         .toBe(source.navigationContent.geoDetails.leadsCaptured)
     }
+  })
+
+  // F-S119-02：CAT 工具回写的 PO/XLIFF 内联标记（<g id="Bold">、<x id="1"/>）
+  // 会被 Element Plus 当普通文本渲染，用户直接看到标签本身。
+  it('语言包值不含 PO/XLIFF 内联标记', () => {
+    const offenders = []
+    for (const file of readdirSync(directory).filter(file => file.endsWith('.json'))) {
+      const data = JSON.parse(readFileSync(resolve(directory, file), 'utf8'))
+      for (const [key, value] of values(data)) {
+        if (typeof value === 'string' && /<\s*(g|x|b|i|string)\b[^>]*>/.test(value)) {
+          offenders.push(`${file} :: ${key} = ${value}`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })

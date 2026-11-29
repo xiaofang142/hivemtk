@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"hivemtk-user/internal/ops/service"
 	"hivemtk-user/internal/pkg/errhttp"
 	"hivemtk-user/internal/pkg/utils"
@@ -8,6 +9,7 @@ import (
 	"hivemtk-user/internal/pkg/utils/response"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -127,7 +129,12 @@ func (c *ABExperimentController) DeleteExperiment(ctx *gin.Context) {
 		return
 	}
 
-	if errhttp.HandleDBError(ctx, c.abService.DeleteExperiment(ctx.Request.Context(), uint(id)), "删除实验") {
+	err = c.abService.DeleteExperiment(ctx.Request.Context(), uint(id))
+	if errors.Is(err, service.ErrExperimentNotDeletable) {
+		response.Error(ctx, http.StatusConflict, err.Error())
+		return
+	}
+	if errhttp.HandleDBError(ctx, err, "删除实验") {
 		return
 	}
 
@@ -332,8 +339,33 @@ func (c *ABExperimentController) GetResultsWithReach(ctx *gin.Context) {
 	response.Success(ctx, out, "ok")
 }
 
+// requireExperimentOwnership 实验写口的行级归属校验（镜像大屏的
+// requireScreenOwnership，dashboard_screen.go:92-112）：创建者或 admin/super_admin
+// 才能操作；其余同租户用户一律 403。
+func (c *ABExperimentController) requireExperimentOwnership(ctx *gin.Context, createdBy uint) bool {
+	uidAny, _ := ctx.Get("user_id")
+	uid, _ := uidAny.(uint)
+	if uid == 0 {
+		response.Error(ctx, http.StatusUnauthorized, "未找到用户信息")
+		return false
+	}
+	if isDashboardAdmin(ctx) {
+		return true
+	}
+	if createdBy != uid {
+		response.Error(ctx, http.StatusForbidden, "仅创建者或管理员可操作该实验")
+		return false
+	}
+	return true
+}
+
 // PostReachMetrics POST /api/ab-experiments/reach-metrics
-// 批量上报触达指标（前端把 reach pipeline 的发送结果回灌到 AB 实验）
+// 批量上报触达指标（前端把 reach pipeline 的发送结果回灌到 AB 实验）。
+//
+// 服务端目前没有触达计数表/写入路径，因此本接口只做参数校验、实验存在性与
+// 归属校验，然后明确返回 501。历史实现直接返回「触达指标已接收」但不落任何
+// 数据（契约谎言 + 无实验归属校验），本实现不再制造成功假象。
+// 写入路径落地前，调用方必须把 501 当作「未记录」处理。
 func (c *ABExperimentController) PostReachMetrics(ctx *gin.Context) {
 	var req struct {
 		ExperimentID    uint   `json:"experiment_id"`
@@ -348,23 +380,37 @@ func (c *ABExperimentController) PostReachMetrics(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "参数错误: "+err.Error())
 		return
 	}
-
-	out := gin.H{
-		"experiment_id":   req.ExperimentID,
-		"channel":         req.Channel,
-		"sent":            req.SentCount,
-		"delivered":       req.DeliveredCount,
-		"deliver_rate":    safeDiv(req.DeliveredCount, req.SentCount),
-		"open_rate":       safeDiv(req.OpenCount, req.DeliveredCount),
-		"click_rate":      safeDiv(req.ClickCount, req.OpenCount),
-		"conversion_rate": safeDiv(req.ConversionCount, req.ClickCount),
+	if req.ExperimentID == 0 {
+		response.Error(ctx, http.StatusBadRequest, "experiment_id 必填")
+		return
 	}
-	response.Success(ctx, out, "触达指标已接收")
-}
-
-func safeDiv(num, den int) float64 {
-	if den == 0 {
-		return 0
+	if strings.TrimSpace(req.Channel) == "" {
+		response.Error(ctx, http.StatusBadRequest, "channel 必填")
+		return
 	}
-	return float64(num) / float64(den)
+	if req.SentCount < 0 || req.DeliveredCount < 0 || req.OpenCount < 0 ||
+		req.ClickCount < 0 || req.ConversionCount < 0 {
+		response.Error(ctx, http.StatusBadRequest, "触达计数不能为负数")
+		return
+	}
+
+	// 先按租户作用域解析实验：不存在/跨租户 → 404；存在但非本人或管理员 → 403。
+	exp, err := c.abService.GetExperiment(ctx.Request.Context(), req.ExperimentID)
+	if err != nil {
+		if errhttp.IsNotFoundError(err) {
+			response.Error(ctx, http.StatusNotFound, "实验不存在")
+			return
+		}
+		if errhttp.HandleDBError(ctx, err, "校验实验归属") {
+			return
+		}
+		response.Error(ctx, http.StatusInternalServerError, "校验实验归属失败，请稍后重试")
+		return
+	}
+	if !c.requireExperimentOwnership(ctx, exp.CreatedBy) {
+		return
+	}
+
+	response.Error(ctx, http.StatusNotImplemented,
+		"触达指标回灌尚未实现：服务端未持久化任何数据，请勿视为已记录")
 }

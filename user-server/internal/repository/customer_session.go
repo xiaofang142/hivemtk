@@ -251,6 +251,42 @@ func (r *CustomerSessionRepository) ListCustomerPage(ctx context.Context, page, 
 	return sessions, total, err
 }
 
+// ListCustomerPageByAccounts 按租户 + 授权来源账号分页客户。
+// 与 ListCustomerPage 的区别：不按处理人/未分配池，只保留 account_id 在授权集合内的会话。
+// 供 /api/customer-360/list 与 CRM 客户权限同一口径；accounts 为空表示零授权，直接返回空。
+func (r *CustomerSessionRepository) ListCustomerPageByAccounts(ctx context.Context, page, pageSize int, keyword string, accounts []string) ([]*model.CustomerSession, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if len(accounts) == 0 {
+		return []*model.CustomerSession{}, 0, nil
+	}
+	candidates := func() *gorm.DB {
+		q := r.customerListScope(ctx, nil).Where("account_id IN ?", accounts)
+		if keyword = strings.TrimSpace(keyword); keyword != "" {
+			pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(keyword) + "%"
+			q = q.Where(`(user_name ILIKE ? ESCAPE '\' OR user_phone ILIKE ? ESCAPE '\' OR user_email ILIKE ? ESCAPE '\')`, pattern, pattern, pattern)
+		}
+		return q
+	}
+	var total int64
+	if err := candidates().Distinct("user_id").Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total == 0 || int64(page-1) > (total-1)/int64(pageSize) {
+		return []*model.CustomerSession{}, total, nil
+	}
+	customers := candidates().Select("user_id").Distinct().Order("user_id ASC").Offset((page - 1) * pageSize).Limit(pageSize)
+	var sessions []*model.CustomerSession
+	err := r.customerListScope(ctx, nil).Where("account_id IN ?", accounts).
+		Where("user_id IN (?)", customers).
+		Order("user_id ASC, created_at ASC, id ASC").Find(&sessions).Error
+	return sessions, total, err
+}
+
 // ----------------------------------------------------------------------------
 // 待处理池读口（AV-04c 批次5 刀1 自 service/customer_session.go、
 // customer_session_scope.go 下沉）：原先 service 经 sessionRepo.GetDB(ctx)
@@ -721,6 +757,40 @@ func (r *CustomerSessionRepository) UpdateStatus(ctx context.Context, id uint, s
 	return nil
 }
 
+// UpdateStatusIfChanged 原子地“仅当状态不同才更新”，返回是否真的发生了迁移。
+//
+// F-S082-08：服务层的 check-then-act（先 GetByID 读旧状态、再 UPDATE）在并发
+// resolve+close / 自动关单同时发生时会让两个请求都判定“状态变了”，于是
+// active_sessions 被扣两次、CSAT 发两次、session_resolved 规则事件发两次。
+// 这里把判定下推成 UPDATE ... WHERE status <> ?，RowsAffected==1 的请求才是赢家。
+// 0 行时额外区分“已是目标状态（幂等 no-op）”与“行不存在（ErrRecordNotFound）”。
+func (r *CustomerSessionRepository) UpdateStatusIfChanged(ctx context.Context, id uint, status model.SessionStatus) (bool, error) {
+	updates := map[string]any{"status": status}
+	if status == model.SessionStatusResolved {
+		now := time.Now()
+		updates["resolved_at"] = &now
+	} else if status == model.SessionStatusClosed {
+		now := time.Now()
+		updates["closed_at"] = &now
+	}
+	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+		Where("id = ? AND status <> ?", id, status).Updates(updates)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected > 0 {
+		return true, nil
+	}
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count == 0 {
+		return false, gorm.ErrRecordNotFound
+	}
+	return false, nil
+}
+
 // AssignAgent 分配客服
 func (r *CustomerSessionRepository) AssignAgent(ctx context.Context, id uint, agentID uint, agentName string) error {
 	res := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("id = ?", id).Updates(map[string]any{
@@ -967,6 +1037,24 @@ func (r *CustomerSessionRepository) CountPendingUnassigned(ctx context.Context) 
 		Where("status IN ? AND agent_id = 0", []string{"pending", "waiting"}).
 		Count(&count).Error
 	return count, err
+}
+
+// OldestPendingUnassignedAt 返回等待池里最早一条会话的创建时间。
+//
+// F-S082-06：QueueSnapshot.LongestWaitSec 之前是硬编码 0；用同一谓词的
+// MIN(created_at) 填充，避免“队列里有人等了两小时”被报成 0 秒。
+// 队列为空时返回 (nil, nil)。
+func (r *CustomerSessionRepository) OldestPendingUnassignedAt(ctx context.Context) (*time.Time, error) {
+	var row struct {
+		Oldest *time.Time
+	}
+	err := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+		Where("status IN ? AND agent_id = 0", []string{"pending", "waiting"}).
+		Select("MIN(created_at) AS oldest").Scan(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	return row.Oldest, nil
 }
 
 // CountSessionsByStatusSince 统计 since 之后指定状态集合的会话数（SLA 统计用）

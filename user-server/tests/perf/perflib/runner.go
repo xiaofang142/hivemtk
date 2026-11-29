@@ -89,13 +89,23 @@ func (lr *LoadRunner) Run(ctx context.Context, cfg Config) (*Result, error) {
 		mu           sync.Mutex
 	)
 
-	var bodyReader io.Reader
+	// 请求体只序列化一次，但每个请求必须构造独立的 *bytes.Reader：
+	// 共享同一个 Reader 会被第一个请求消费完，后续请求发出空 body，且并发 Read
+	// 是数据竞争（F-S116-02）。
+	var bodyBytes []byte
 	if cfg.Body != nil {
 		b, err := json.Marshal(cfg.Body)
 		if err != nil {
 			return nil, fmt.Errorf("序列化请求体失败: %w", err)
 		}
-		bodyReader = bytes.NewReader(b)
+		bodyBytes = b
+	}
+
+	// 复用执行器的 Transport（连接池），超时仍按本次压测配置；
+	// 不再为每个请求新建 http.Client。
+	client := &http.Client{Timeout: cfg.Timeout}
+	if lr != nil && lr.client != nil {
+		client.Transport = lr.client.Transport
 	}
 
 	startTime := time.Now()
@@ -113,7 +123,11 @@ func (lr *LoadRunner) Run(ctx context.Context, cfg Config) (*Result, error) {
 			for range jobs {
 				reqStart := time.Now()
 
-				req, err := http.NewRequestWithContext(ctx, cfg.Method, cfg.URL, bodyReader)
+				var body io.Reader
+				if bodyBytes != nil {
+					body = bytes.NewReader(bodyBytes)
+				}
+				req, err := http.NewRequestWithContext(ctx, cfg.Method, cfg.URL, body)
 				if err != nil {
 					atomic.AddInt64(&failedCount, 1)
 					continue
@@ -125,7 +139,6 @@ func (lr *LoadRunner) Run(ctx context.Context, cfg Config) (*Result, error) {
 					req.Header.Set("Content-Type", "application/json")
 				}
 
-				client := &http.Client{Timeout: cfg.Timeout}
 				resp, err := client.Do(req)
 				latency := time.Since(reqStart)
 

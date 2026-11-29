@@ -37,6 +37,9 @@ type CustomerDataScope struct {
 	OwnerUserID uint `json:"owner_user_id"`
 	// OnlyOwned 为 true 时强制按当前登录用户作为负责人过滤（授权角色 owner）。
 	OnlyOwned bool `json:"only_owned"`
+	// WriteAccountIDs 业务账号授权中 scope=write/manage 的账号 ID。
+	// read 授权只进 AccountIDs/AccountRules(viewer)，不写这里；AllowsWrite 据此拒绝只读写入。
+	WriteAccountIDs []string `json:"write_account_ids,omitempty"`
 }
 
 // CustomerPermissionService 数据权限过滤（FR-002/010/016）。
@@ -89,6 +92,17 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 		return scope, nil
 	}
 	bizIDs, _ := bizScope.AllowedSourceAccountIDs()
+	// business_account_authorizations.scope 是 read/write/manage；旧数据空 scope 按 write 兼容。
+	bizWrite := make(map[string]bool, len(bizScope.Authorizations))
+	for _, a := range bizScope.Authorizations {
+		ref := strings.TrimSpace(a.AccountID)
+		if ref == "" {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(a.Scope)) != "read" {
+			bizWrite[ref] = true
+		}
+	}
 	auths, err := s.authRepo.ListByUser(ctx, userID)
 	if err != nil {
 		// fail-closed：同上，授权表读取失败不得退化为不过滤。
@@ -153,9 +167,16 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 		seen[idRef] = true
 	}
 	for _, ref := range bizIDs {
-		if id := businessIDs[ref]; id > 0 && containsCRMString(refs[id], ref) {
-			addRule(id, nil, "viewer")
+		id := businessIDs[ref]
+		if id == 0 || !containsCRMString(refs[id], ref) {
+			continue
 		}
+		role := "viewer"
+		if bizWrite[ref] {
+			role = "writer"
+			scope.WriteAccountIDs = append(scope.WriteAccountIDs, strconv.FormatUint(uint64(id), 10))
+		}
+		addRule(id, nil, role)
 	}
 	for _, auth := range auths {
 		inds, valid := parseVisibleIndustries(auth.VisibleIndustryScope)
@@ -169,6 +190,7 @@ func (s *CustomerPermissionService) Resolve(ctx context.Context, userID uint) (C
 		scope.AccountIDs = append(scope.AccountIDs, id)
 	}
 	sort.Strings(scope.AccountIDs)
+	sort.Strings(scope.WriteAccountIDs)
 	scope.AccountRules = rules
 	return scope, nil
 }

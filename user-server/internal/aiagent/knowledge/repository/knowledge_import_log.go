@@ -67,6 +67,11 @@ func (r *KnowledgeImportLogRepository) List(ctx context.Context, filter ImportLo
 	return logs, total, nil
 }
 
+// MaxTrendDays 趋势窗口硬上限（F-S066-05 仓储层第二道闸）。
+// 控制器已 clamp；这里兜住直接调用仓储的路径，避免 make([]DailyTrendItem,0,days)
+// 被 days=2e9 之类的入参撑爆内存。
+const MaxTrendDays = 365
+
 // DailyTrendItem 每日趋势
 type DailyTrendItem struct {
 	Day    string `json:"day"`
@@ -78,6 +83,9 @@ type DailyTrendItem struct {
 func (r *KnowledgeImportLogRepository) DailyImportTrend(ctx context.Context, productID string, days int) ([]DailyTrendItem, error) {
 	if days <= 0 {
 		days = reporting.DefaultWindowDays(ctx)
+	}
+	if days > MaxTrendDays {
+		days = MaxTrendDays
 	}
 	start := timeutil.BusinessDate(time.Now().AddDate(0, 0, -days+1))
 

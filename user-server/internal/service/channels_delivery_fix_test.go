@@ -32,14 +32,9 @@ var _ = json.Marshal
 // 官方布局的加密夹具见 dingtalk_official_contract_test.go 的 dtOfficialEncrypt。
 
 func feishuEncryptForTest(encKey, plain string) (string, error) {
-	key := []byte(encKey)
-	if len(key) > 32 {
-		key = key[:32]
-	} else {
-		pad := make([]byte, 32-len(key))
-		key = append(key, pad...)
-	}
-	block, err := aes.NewCipher(key)
+	// 官方 KDF：key = sha256(EncryptKey)，不是 base64 解码或截断/补零。
+	sum := sha256.Sum256([]byte(encKey))
+	block, err := aes.NewCipher(sum[:])
 	if err != nil {
 		return "", err
 	}
@@ -369,16 +364,14 @@ func TestFeishuTextContentJSON_IsStringifiedJSON(t *testing.T) {
 	}
 }
 
-func TestDecryptFeishuEvent_OfficialPrefixFormat(t *testing.T) {
-	raw := bytes.Repeat([]byte{0x37}, 32)
-	key43 := base64.StdEncoding.WithPadding(base64.NoPadding).EncodeToString(raw)
-	if len(key43) != 43 {
-		t.Fatalf("测试前置失败: key len=%d", len(key43))
-	}
-
+func TestDecryptFeishuEvent_OfficialKDF(t *testing.T) {
+	// Encrypt Key 是任意字符串，官方 KDF 对其做 sha256；这里故意选一个非 base64、
+	// 长度也不是 32 的值，旧实现会走截断/补零分支而解不开。
+	encryptKey := "test key"
 	payload := []byte(`{"challenge":"abc","type":"url_verification","token":"t"}`)
 
-	block, _ := aes.NewCipher(raw)
+	sum := sha256.Sum256([]byte(encryptKey))
+	block, _ := aes.NewCipher(sum[:])
 
 	frame := make([]byte, 0, 20+len(payload)+aes.BlockSize)
 	for i := 0; i < 16; i++ {
@@ -395,9 +388,9 @@ func TestDecryptFeishuEvent_OfficialPrefixFormat(t *testing.T) {
 	mode.CryptBlocks(ctBody, frame)
 	encrypted := base64.StdEncoding.EncodeToString(append(append([]byte{}, iv...), ctBody...))
 
-	got, err := DecryptFeishuEvent(key43, encrypted)
+	got, err := DecryptFeishuEvent(encryptKey, encrypted)
 	if err != nil {
-		t.Fatalf("官方格式解密失败: %v", err)
+		t.Fatalf("官方 KDF 解密失败: %v", err)
 	}
 	if string(got) != string(payload) {
 		t.Fatalf("解密内容不符:\n got=%q\nwant=%q", got, payload)

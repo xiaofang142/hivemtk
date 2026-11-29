@@ -60,14 +60,13 @@ func NewEgoLiteRunTool(deps BrowserToolDeps) *EgoLiteRunTool {
 			RiskVal:     RiskHighWrite,
 			CategoryVal: CategoryBusiness,
 			DescriptionVal: "在本机 ego lite 浏览器（用户已登录会话）中发起一个流程/资产执行。" +
-				"flow_id 走用户自建流程（draft，归属人即发起人），asset_id 走资产中心（market，需显式给 user_id），二选一必填。" +
+				"flow_id 走用户自建流程（draft，归属人即发起人），asset_id 走资产中心（market，执行主体取服务端可信身份），二选一必填。" +
 				"返回执行信息并异步派发；执行进度与事件时间线用 egolite 执行查询接口。",
 			ParamsVal: ToolParameters{
 				Type: "object",
 				Properties: map[string]ToolParam{
 					"flow_id":     {Type: "integer", Description: "ego-lite 流程 ID（egolite_flows.id，draft 通道）"},
 					"asset_id":    {Type: "string", Description: "资产编码（egolite_assets.asset_code，market 通道）"},
-					"user_id":     {Type: "integer", Description: "可选，覆盖归属用户（flow 通道默认用流程创建者；asset 通道必填）"},
 					"params":      {Type: "object", Description: "可选，调用方参数（透传给脚本 __PARAMS__）"},
 					"space_name":  {Type: "string", Description: "可选，TaskSpace 名（同名 space 续跑）"},
 					"timeout_sec": {Type: "integer", Description: "可选，执行超时秒数（默认 1800，上限 3600）"},
@@ -121,7 +120,19 @@ func (t *EgoLiteRunTool) Execute(ctx context.Context, args map[string]any) (Tool
 		if !flow.ScanPassed {
 			return ErrorResult(t.Name(), fmt.Errorf("ego-lite 流程 %d 扫描门未通过（存在 block 级命中），禁止执行", req.FlowID)), nil
 		}
-		userID = flow.UserID
+		// 执行主体由服务端裁决（F-S063-01）：流程归属是服务端事实，
+		// 模型给的 user_id 不能覆盖它，也不能把流程跑到别人身上。
+		if actor := ActorUserID(ctx); actor > 0 && flow.UserID > 0 && actor != flow.UserID {
+			return ErrorResult(t.Name(), fmt.Errorf("ego-lite 流程 %d 不属于当前执行主体（user_id=%d），拒绝跨用户执行", req.FlowID, actor)), nil
+		}
+		var err error
+		userID, err = ResolveActingUserID(ctx, args, flow.UserID)
+		if err != nil {
+			return ErrorResult(t.Name(), err), nil
+		}
+		if userID == 0 {
+			return ErrorResult(t.Name(), fmt.Errorf("ego-lite 流程 %d 没有归属用户，且本次调用无服务端可信执行主体", req.FlowID)), nil
+		}
 		var writes []string
 		if json.Unmarshal(flow.WritesJSON, &writes) == nil && len(writes) > 0 {
 			// 决策 4：声明写动作 ⇒ 逐步确认（客户端不可关闭）
@@ -130,16 +141,13 @@ func (t *EgoLiteRunTool) Execute(ctx context.Context, args map[string]any) (Tool
 			req.ConfirmPolicy = "none"
 		}
 	} else {
-		// market 通道：资产是全局目录，发起人必须显式给定
-		if v, err := GetIntArg(args, "user_id"); err == nil && v > 0 {
-			userID = uint(v)
+		// market 通道：资产是全局目录，执行绑定到本次调用的服务端执行主体。
+		// 模型参数不构成身份（旧行为"必须显式给 user_id"正是越权入口）。
+		var err error
+		userID, err = requireActorUserID(ctx, args, t.Name())
+		if err != nil {
+			return ErrorResult(t.Name(), err), nil
 		}
-		if userID == 0 {
-			return ErrorResult(t.Name(), fmt.Errorf("asset_id（market）通道必须显式提供 user_id（执行绑定到该用户的本机 runner）")), nil
-		}
-	}
-	if v, err := GetIntArg(args, "user_id"); err == nil && v > 0 {
-		userID = uint(v) // 可选覆盖（browser_open_task 同款）
 	}
 	if v, ok := args["params"]; ok && v != nil {
 		if b, err := json.Marshal(v); err == nil {

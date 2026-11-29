@@ -24,7 +24,9 @@ var draftWriteColumns = []string{
 	"customer_id", "one_id", "owner_id", "product_name", "product_id", "category",
 	"quantity", "unit_price", "total_amount", "confidence",
 	"source", "source_text", "intent_id",
-	"status", "order_id", "note", "cancel_reason", "metadata",
+	"status", "order_id", "note", "cancel_reason",
+	"idempotency_key", "order_failed_reason",
+	"metadata",
 	"updated_at", "expires_at", "confirmed_at", "cancelled_at",
 }
 
@@ -64,7 +66,18 @@ type OrderDraftRepository interface {
 	// 返回 false = 行不存在或已不是 pending（fn 未被调用）——并发点确认时落败方拿到 false 而不是"成功"。
 	MutatePending(ctx context.Context, id string, fn func(*model.OrderDraft)) (bool, error)
 
-	// PurgeTerminal 删除终态（cancelled/expired）且 updated_at 早于 before 的行，
+	// ListByStatus 列出某状态的草稿（运维视图：order_failed 既不是 pending 也不在
+	// ListPending 里，没有这个读口就只能靠已知 ID 去猜）。按 updated_at 升序，limit<=0 不限。
+	ListByStatus(ctx context.Context, status string, limit int) ([]*model.OrderDraft, error)
+
+	// ReconcileOrderFailed 以 CAS 把一条 order_failed 草稿翻成 confirmed：
+	//   - onlyIfNoOrderID=true 时要求 order_id 仍为空（"建单失败后重试"这一支）；
+	//   - onlyIfNoOrderID=false 时要求 order_id 恰为传入的 orderID（"订单已建、仅关联失败"这一支）。
+	// 返回 false = 该行已不是 order_failed 或订单号与期望不符（并发对账的落败方），
+	// 调用方必须回读而不是把结果当成成功覆盖。
+	ReconcileOrderFailed(ctx context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error)
+
+	// PurgeTerminal 删除终态（cancelled/expired/order_failed）且 updated_at 早于 before 的行，
 	// 返回删除行数。pending/confirmed 不在删除集合内，见 model.OrderDraftTerminalStatuses。
 	PurgeTerminal(ctx context.Context, before time.Time, limit int) (int64, error)
 
@@ -284,6 +297,49 @@ func (r *orderDraftRepo) MutatePending(ctx context.Context, id string, fn func(*
 		return false, err
 	}
 	return applied, nil
+}
+
+func (r *orderDraftRepo) ListByStatus(ctx context.Context, status string, limit int) ([]*model.OrderDraft, error) {
+	if err := r.require(); err != nil {
+		return nil, err
+	}
+	q := r.db.WithContext(ctx).
+		Where("status = ?", status).
+		Order("updated_at ASC, id ASC")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	var rows []*model.OrderDraft
+	err := q.Find(&rows).Error
+	return rows, err
+}
+
+// ReconcileOrderFailed 用一条带状态/订单号条件的 UPDATE 收口并发对账。
+//
+// 不用 SELECT ... FOR UPDATE 包住建单：建单是外部（orders 表）写，持行锁跨写会让
+// 两个事务互相等待；而"同一草稿至多一单"已由 orders.idempotency_key 唯一索引兜底。
+// 这里要防的是**回填覆盖**：落败方的 CAS 命中 0 行，回读后拿到赢家写下的订单号。
+func (r *orderDraftRepo) ReconcileOrderFailed(ctx context.Context, id, orderID string, onlyIfNoOrderID bool) (bool, error) {
+	if err := r.require(); err != nil {
+		return false, err
+	}
+	q := r.db.WithContext(ctx).Model(&model.OrderDraft{}).
+		Where("id = ? AND status = ?", id, model.OrderDraftStatusOrderFailed)
+	if onlyIfNoOrderID {
+		q = q.Where("(order_id = ? OR order_id IS NULL)", "")
+	} else {
+		q = q.Where("order_id = ?", orderID)
+	}
+	res := q.Updates(map[string]any{
+		"status":              model.OrderDraftStatusConfirmed,
+		"order_id":            orderID,
+		"order_failed_reason": "",
+		"updated_at":          time.Now(),
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
 }
 
 func (r *orderDraftRepo) PurgeTerminal(ctx context.Context, before time.Time, limit int) (int64, error) {

@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/pkg/kbrelease"
 	"hivemtk-user/internal/pkg/pgvector"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -43,6 +44,10 @@ func (r *KnowledgeChunkRepository) BM25ScanRows(ctx context.Context, limit int) 
 		Table("knowledge_chunks").
 		Select("id, document_id, content").
 		Where("embedding IS NULL OR embedding IS NOT NULL"))
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if err := q.Limit(limit).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -56,6 +61,10 @@ func (r *KnowledgeChunkRepository) BM25ScanRowsByProduct(ctx context.Context, pr
 		Table("knowledge_chunks").
 		Select("id, document_id, content").
 		Where("product_id = ?", productID))
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if err := q.Limit(limit).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -69,6 +78,10 @@ func (r *KnowledgeChunkRepository) VectorSearchRows(ctx context.Context, product
 	q := r.db.WithContext(ctx).Table("knowledge_chunks").
 		Select("id, document_id, content, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 		Where("embedding IS NOT NULL AND embedding_source = 'tei'")
+	q, err := tenant.ScopeQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	if productID != "" {
 		q = q.Where("product_id = ?"+kbrelease.AndVisible(), productID)
 	} else if vis := kbrelease.AndVisible(); vis != "" {

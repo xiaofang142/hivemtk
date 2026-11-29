@@ -113,7 +113,11 @@ func TestJourneySleepCron_RunOnce(t *testing.T) {
 
 	svc.mu.Lock()
 	svc.states["cust_sleep_a"].LastTouchAt = time.Now().Add(-200 * 24 * time.Hour)
+	state := svc.states["cust_sleep_a"]
 	svc.mu.Unlock()
+	if err := svc.persistState(context.Background(), state); err != nil {
+		t.Fatalf("同步测试状态到权威层失败: %v", err)
+	}
 
 	c := NewJourneySleepCron(svc)
 	detected := c.runOnce(context.Background())

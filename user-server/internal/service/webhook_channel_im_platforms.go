@@ -534,9 +534,13 @@ func (s *WebhookService) dispatchWeCombBot(ctx context.Context, accountID string
 	if err != nil || acc == nil {
 		return nil, fmt.Errorf("wecombot account %s 不存在: %w", accountID, err)
 	}
-	plain, err := wecombot.Decrypt(acc.AESKey, enc.Encrypt)
+	plain, err := wecombot.DecryptWithReceiveID(acc.AESKey, acc.ReceiveID, enc.Encrypt)
 	if err != nil {
 		return nil, fmt.Errorf("wecombot decrypt: %w", err)
+	}
+	if acc.ReceiveID == "" {
+		// 未配置 receiveid 时无法校验密文归属：记录告警，避免「以为验了其实没验」。
+		logger.Warnf("[WeCombBot] 账号 %s 未配置 receive_id，回调密文无法与收件方绑定（请在账号配置中补齐）", accountID)
 	}
 	m, err := wecombot.ParseMessage(plain)
 	if err != nil {

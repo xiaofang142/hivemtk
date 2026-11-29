@@ -15,7 +15,6 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-	dncsvc "hivemtk-user/internal/service/dnc"
 )
 
 var EmailOpenPixel = []byte{
@@ -43,6 +42,10 @@ const EmailOpenPixelMaxAge = 30 * 24 * 3600
 type EmailOpenTrackerService struct {
 	tracking *EmailTrackingService
 	repo     repository.EmailTrackingRepository
+	// unsub 硬退信/垃圾投诉的邮箱维度抑制落点（F-S108-01）。
+	// 退订名单既是用户主动退订的账本，也是这里的抑制名单：发送侧
+	// EmailService.Send 在拨号前严格查询它（F-S108-05），一条记录即可拦住后续投递。
+	unsub *EmailUnsubscribeService
 }
 
 // NewEmailOpenTrackerService 创建邮件打开追踪服务
@@ -54,6 +57,19 @@ func NewEmailOpenTrackerService(tracking *EmailTrackingService, repo repository.
 		repo = repository.NewEmailTrackingRepository(nil)
 	}
 	return &EmailOpenTrackerService{tracking: tracking, repo: repo}
+}
+
+// SetUnsubscribeService 注入邮箱抑制落点（测试可注入带假仓储的实例）。
+func (s *EmailOpenTrackerService) SetUnsubscribeService(unsub *EmailUnsubscribeService) {
+	s.unsub = unsub
+}
+
+func (s *EmailOpenTrackerService) unsubscribeService() *EmailUnsubscribeService {
+	if s.unsub != nil {
+		return s.unsub
+	}
+	s.unsub = NewEmailUnsubscribeService(nil)
+	return s.unsub
 }
 
 // GenerateOpenPixelURL 生成邮件打开追踪的 1×1 像素 URL
@@ -134,7 +150,7 @@ func (s *EmailOpenTrackerService) RecordPostmarkEvent(ctx context.Context, evt *
 
 		rt := strings.ToLower(evt.RecordType)
 		if rt == "bounce" || rt == "hardbounce" {
-			s.autoBlockOnBounce(ctx, evt.Recipient)
+			s.suppressEmailOnBounce(ctx, evt.Recipient, emailReasonHardBounce)
 		}
 		return nil
 	case "spamcomplaint":
@@ -142,7 +158,7 @@ func (s *EmailOpenTrackerService) RecordPostmarkEvent(ctx context.Context, evt *
 			return err
 		}
 
-		s.autoBlockOnBounce(ctx, evt.Recipient)
+		s.suppressEmailOnBounce(ctx, evt.Recipient, emailReasonSpamComplaint)
 		return nil
 	default:
 		return fmt.Errorf("%w: unsupported RecordType: %s", utils.ErrInvalidInput, evt.RecordType)
@@ -233,7 +249,15 @@ func (s *EmailOpenTrackerService) RecordSendCloudEvent(ctx context.Context, evt 
 	case "click":
 		return s.recordClickByEmail(ctx, evt.Recipient, evt.MessageID, evt.URL, evt.IP, evt.UserAgent)
 	case "bounce", "spam_report":
-		return s.tracking.RecordBounceEvent(ctx, evt.Recipient, evt.MessageID, evt.IP, evt.UserAgent)
+		if err := s.tracking.RecordBounceEvent(ctx, evt.Recipient, evt.MessageID, evt.IP, evt.UserAgent); err != nil {
+			return err
+		}
+		reason := emailReasonHardBounce
+		if strings.ToLower(evt.Event) == "spam_report" {
+			reason = emailReasonSpamComplaint
+		}
+		s.suppressEmailOnBounce(ctx, evt.Recipient, reason)
+		return nil
 	case "unsubscribe":
 		return s.tracking.RecordUnsubscribeEvent(ctx, evt.Recipient, evt.MessageID, evt.IP, evt.UserAgent)
 	default:
@@ -352,13 +376,30 @@ func PrettyPrintJSON(v any) (string, error) {
 	return string(b), nil
 }
 
-func (s *EmailOpenTrackerService) autoBlockOnBounce(ctx context.Context, email string) {
+const (
+	// emailReasonHardBounce 硬退信写入 email_unsubscribes.reason 的来源标记
+	emailReasonHardBounce = "email_hard_bounce"
+	// emailReasonSpamComplaint 垃圾投诉写入 email_unsubscribes.reason 的来源标记
+	emailReasonSpamComplaint = "email_spam_complaint"
+)
+
+// suppressEmailOnBounce 把硬退信/垃圾投诉收敛为"邮箱维度的抑制"。
+//
+// 旧实现（F-S108-01）把 email 的 local-part 当手机号，经 dnc.BlockFromPhone 写
+// 一条 channel=""（全渠道）的 customer_do_not_contact：
+//   - 数字本地部分（13800138000@example.com）恰好是真实客户手机号 → 一次退信把
+//     该客户在短信/微信/电话等所有渠道静默拉黑；
+//   - 非数字本地部分（john.doe@…）写入永远匹配不上的 "phone:john.doe" 垃圾行。
+//
+// 合规语义：退信/投诉只应影响该邮箱的后续投递。这里只写 email_unsubscribes
+// （发送前由 EmailService.Send 严格查询，查询失败 fail-closed），不产生任何
+// 手机号/全渠道 DNC 行。错误不再丢弃：写失败必须能在日志里追到（否则抑制静默失效）。
+func (s *EmailOpenTrackerService) suppressEmailOnBounce(ctx context.Context, email, reason string) {
 	email = normalizeEmail(email)
 	if email == "" || !strings.Contains(email, "@") {
 		return
 	}
-	phone := strings.Split(email, "@")[0]
-	// 退订判定已下沉 internal/service/dnc（按域拆包），这里直引子包，不再绕根包别名。
-	dnCSVc := dncsvc.NewDoNotContactService(nil)
-	_ = dnCSVc.BlockFromPhone(ctx, phone, "email_hard_bounce")
+	if err := s.unsubscribeService().UnsubscribeEmail(ctx, email, reason, "", "", "", ""); err != nil {
+		logger.Errorf("[email_open] 写入邮箱抑制名单失败 email=%s reason=%s: %v", email, reason, err)
+	}
 }

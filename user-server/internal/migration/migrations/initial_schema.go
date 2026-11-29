@@ -392,4 +392,8 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// v3.119.0：内容安全闸——同一主体至多一行生效处置的部分唯一索引。
 	// 先把过期未收口的临时行与历史并发重复行收口，再建索引（幂等可重入）。
 	register(NewGuardSanctionActiveUniqueMigration(db))
+	// v3.120.0（F-S060-01）：browser_sessions 每用户至多一条在途会话的部分唯一索引——
+	// RunTask 的「先 count 再 create」在并发下有 TOCTOU 窗口，DB 约束才是收口。
+	// 先把历史并发重复在途会话收敛为 failed，再建索引（幂等可重入）。
+	register(NewBrowserSessionInflightUniqueMigration(db))
 }

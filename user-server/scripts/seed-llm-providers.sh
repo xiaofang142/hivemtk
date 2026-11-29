@@ -67,16 +67,17 @@ upsert doubao   "豆包(Doubao)"     doubao-pro-32k        "https://ark.cn-beiji
 upsert ernie    "文心一言(ERNIE)"  ernie-4.0-8k-latest   "https://qianfan.baidubce.com/v2"                     "$ER_KEY" 0.86 0.004
 
 # ---- 2) 场景路由切到 deepseek 主选 + 门禁适配 ----
-CUR=$(curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/llm/scene-routing")
-PAYLOAD=$(python3 - <<PY
+# 响应体只作为数据经 stdin 交给 python（json.load(sys.stdin)），绝不拼进 Python 源码：
+# 否则响应里的 `'''` 可以截断字符串字面量，追加的表达式会以操作者权限执行。
+# 解析失败时 python 非零退出，配合 set -e/pipefail 立即中止，不会把空 PAYLOAD PUT 出去。
+PAYLOAD=$(curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/llm/scene-routing" | python3 -c '
 import json,sys
-rows=json.loads('''$CUR''')["data"]
+rows=json.load(sys.stdin)["data"]
 fb=["qwen","doubao","ernie"]
 for r in rows:
     r["provider"]="deepseek"; r["fallbacks"]=fb; r["min_quality"]=min(r.get("min_quality",0.9),0.7)
 print(json.dumps({"routes":rows,"operator":"geo-seed","commit_msg":"国产渠道主选路由(质量门禁适配DB评分)"}))
-PY
-)
+')
 curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   "$BASE/api/llm/scene-routing" -d "$PAYLOAD" > /dev/null
 echo "== 场景路由已切换（primary=deepseek, 门禁≤0.7） =="

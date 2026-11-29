@@ -128,6 +128,35 @@ func main() {
 	logger.InitLogger(config.GetLoggingConfig())
 	markPhase("env_logger")
 
+	// ── 密钥文件通道（F-S113-01）─────────────────────────────────────────
+	//
+	// /run/secrets（K8s Secret / Vault Agent 挂载卷）以文件分发密钥，LoadFiles
+	// 把它们预加载成环境变量。这一步必须在**任何 DB/Redis 连接、AutoMigrate、
+	// seed 之前**完成：
+	//   - 晚于 buildRedisClient：挂载的 REDIS_PASSWORD 读不到，Redis 静默无密码连接；
+	//   - 晚于 db.InitDB：挂载的 POSTGRES_PASSWORD 读不到，连库直接 panic；
+	//   - 晚于 AutoMigrate/SeedConfigParams：MASTER_KEY 缺失时「拒绝启动」发生在
+	//     schema 与种子已经落库之后，一次失败的重启也改了生产库。
+	// 失败一律 fail-closed：生产缺 MASTER_KEY 拒绝启动（见 secretsBootFailure）。
+	secretsDir := secretFilesDir()
+	loadSecretFiles(secretsDir)
+	if err := secrets.InitFromEnv(); err != nil {
+		if msg := secretsBootFailure(err, config.IsDevelopmentEnv(), os.Getenv("GIN_MODE")); msg != "" {
+			logger.Errorf("%s", msg)
+			os.Exit(1)
+		}
+		logger.Warnf("[secrets] MASTER_KEY 未配置（APP_ENV=development 显式降级为明文存储；生产环境必须配置）: %v", err)
+	}
+	markPhase("secrets")
+	// LoadFiles 注入的是环境变量；AppConfig 可能已在 logger 初始化时缓存，
+	// 不重置就永远读不到 /run/secrets 里的 VISITOR_TOKEN_SECRET 等占位符。
+	config.ReloadAppConfig()
+	// DB 连接口令在连库前校验：把 db.InitDB 的 panic 换成指明「文件挂载未生效」
+	// 的可操作错误，且发生在建立任何连接之前。
+	requireDatabasePassword(secretsDir)
+	// Redis 口令同口径：生产缺口令拒绝连一个开放 Redis，开发只告警。
+	requireRedisPassword(config.IsDevelopmentEnv())
+
 	// TENANT_MODE 装配（001 多租户双形态）：必须在 db.InitDB/router.Setup 之前生效——
 	// 十二个 callback/中间件/登录通道全部读 tenant.IsMultiTenant()，
 	// 漏掉本调用则进程永远停在默认 off，环境变量静默失效（003 活体联调发现的装配缺口）。
@@ -344,32 +373,6 @@ func main() {
 
 	appCfg := config.GetAppConfig()
 	service.SetAgentLoopTimeout(appCfg.Inference.LLM.TimeoutSeconds)
-
-	// 先从 /run/secrets（K8s Secret/Vault Agent 挂载卷）预加载密钥文件为
-	// env，再执行 InitFromEnv；已显式设置的 env 优先，不覆盖。
-	secretsDir := os.Getenv("HIVEMTK_SECRETS_DIR")
-	if secretsDir == "" {
-		secretsDir = "/run/secrets"
-	}
-	if injected, err := secrets.LoadFiles(secretsDir); err != nil {
-		logger.Warnf("[secrets] 加载 %s 密钥文件部分失败（继续启动）: %v", secretsDir, err)
-	} else if injected > 0 {
-		logger.Infof("[secrets] 从 %s 注入 %d 个密钥环境变量", secretsDir, injected)
-	}
-
-	if err := secrets.InitFromEnv(); err != nil {
-		if config.IsDevelopmentEnv() {
-			logger.Warnf("[secrets] MASTER_KEY 未配置（非生产环境降级明文存储）: %v", err)
-		} else {
-			logger.Errorf("[secrets] MASTER_KEY 未配置或无效，生产环境拒绝启动（设置 APP_ENV=development 或 GIN_MODE=debug 可临时降级）: %v", err)
-			os.Exit(1)
-		}
-	}
-	markPhase("secrets")
-	// secrets.LoadFiles 注入的是环境变量；AppConfig 可能已在 logger 初始化时
-	// 缓存，不重置就永远读不到 /run/secrets 里的 VISITOR_TOKEN_SECRET 等占位符。
-	config.ReloadAppConfig()
-	appCfg = config.GetAppConfig()
 	llm.InitGlobalDispatcherWithDB(llm.NewDispatcherFromConfig(appCfg), db.GetDB())
 
 	// ── 功能模块化 · 平台垫资模型装配 ──────────────────────────────

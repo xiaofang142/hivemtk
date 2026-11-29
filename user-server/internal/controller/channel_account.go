@@ -75,6 +75,22 @@ func (c *ChannelAccountController) Options(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询渠道账号失败")
 		return
 	}
+	// 非超管只返回其账号数据权限范围内的账号；零授权返回空，不回退全量。
+	if scope, serr := service.NewCustomerPermissionService().Resolve(ctx.Request.Context(), getUserIDFromContext(ctx)); serr == nil && !scope.AllAccounts {
+		allowed := make(map[string]struct{}, len(scope.AccountIDs))
+		for _, id := range scope.AccountIDs {
+			allowed[id] = struct{}{}
+		}
+		filtered := make([]dto.ChannelAccountOption, 0, len(rows))
+		for _, row := range rows {
+			if _, ok := allowed[strconv.FormatUint(uint64(row.ID), 10)]; ok {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
+	} else if serr != nil {
+		rows = []dto.ChannelAccountOption{}
+	}
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
@@ -95,6 +111,10 @@ func (c *ChannelAccountController) Get(ctx *gin.Context) {
 			return
 		}
 		response.ErrorFromDB(ctx, err, "查询渠道账号失败")
+		return
+	}
+	if scope, serr := service.NewCustomerPermissionService().Resolve(ctx.Request.Context(), getUserIDFromContext(ctx)); serr != nil || (!scope.AllAccounts && !containsChannelAccountID(scope.AccountIDs, uint(id))) {
+		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
 		return
 	}
 	response.Success(ctx, row, "ok")
@@ -155,4 +175,15 @@ func (c *ChannelAccountController) Delete(ctx *gin.Context) {
 		return
 	}
 	response.Success(ctx, nil, "删除成功")
+}
+
+// containsChannelAccountID 判断账号 ID 是否在授权集合（字符串 ID）内。
+func containsChannelAccountID(ids []string, id uint) bool {
+	target := strconv.FormatUint(uint64(id), 10)
+	for _, v := range ids {
+		if v == target {
+			return true
+		}
+	}
+	return false
 }

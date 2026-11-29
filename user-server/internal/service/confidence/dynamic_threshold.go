@@ -87,43 +87,37 @@ func (c *DynamicThresholdCalculator) Calculate(ctx context.Context, in *Threshol
 
 // DetermineBand 根据 conf 和 threshold 决定决策区间
 //
-// 注意：band 边界由策略的 BandHandoffUpper / BandFallbackUpper / BandReviewUpper 决定
-// 这样允许不同意图有不同的区间边界（运营可调）
+// band 边界由策略的 BandHandoffUpper / BandFallbackUpper / BandReviewUpper 决定，
+// 允许不同意图有不同的区间边界（运营可调）；动态阈值 threshold 是 auto 的上车门：
+// conf 低于阈值时不允许自动回复，最多落到 review（边界审核）。
 //
-// 但 conf 与 threshold 的关系也需考虑：
-//   - 当 conf < threshold 且 conf < BandHandoffUpper → handoff
-//   - 当 conf < threshold 但 conf ∈ [BandHandoffUpper, BandFallbackUpper) → llm_fallback
-//   - 当 conf >= threshold 但 conf < BandReviewUpper → review（边界审核）
-//   - 当 conf >= BandReviewUpper → auto
+// 口径（F-S108-03）：
+//   - [0, BandHandoffUpper)                        → handoff
+//   - [BandHandoffUpper, BandFallbackUpper)        → llm_fallback
+//   - [BandFallbackUpper, max(BandReviewUpper,T))  → review
+//   - [max(BandReviewUpper, T), 1.0]               → auto   （T = threshold）
 //
-// 简化实现（按设计文档 §15.2.6）：
-//
-//	[0, BandHandoffUpper)        → handoff
-//	[BandHandoffUpper, BandFallbackUpper) → llm_fallback
-//	[BandFallbackUpper, BandReviewUpper)  → review
-//	[BandReviewUpper, 1.0]               → auto
-//
-// threshold 用于触发条件判定，band 边界用 policy 配置
+// 以前的实现接收 threshold 却从不读它：Calculate 算出的 VIP/时段/坐席可用度因子
+// 只落库不生效，夜间 VIP 高阈值请求仍会按固定 0.75 直接自动回复。
 func (c *DynamicThresholdCalculator) DetermineBand(conf, threshold float64, policy *model.ThresholdPolicy) string {
-	if policy == nil {
-		if conf < 0.40 {
-			return dto.BandHandoff
-		}
-		if conf < 0.60 {
-			return dto.BandLLMFallback
-		}
-		if conf < 0.75 {
-			return dto.BandReview
-		}
-		return dto.BandAuto
+	handoffUpper, fallbackUpper, reviewUpper := 0.40, 0.60, 0.75
+	if policy != nil {
+		handoffUpper = policy.BandHandoffUpper
+		fallbackUpper = policy.BandFallbackUpper
+		reviewUpper = policy.BandReviewUpper
 	}
-	if conf < policy.BandHandoffUpper {
+	if conf < handoffUpper {
 		return dto.BandHandoff
 	}
-	if conf < policy.BandFallbackUpper {
+	if conf < fallbackUpper {
 		return dto.BandLLMFallback
 	}
-	if conf < policy.BandReviewUpper {
+	if conf < reviewUpper {
+		return dto.BandReview
+	}
+	// 固定 band 已到 auto 区间，但动态阈值更高时降级为 review：
+	// threshold 的语义就是"低于它不要自动回"。
+	if conf < threshold {
 		return dto.BandReview
 	}
 	return dto.BandAuto

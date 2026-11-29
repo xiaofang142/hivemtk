@@ -3,17 +3,26 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 const followupScopeTenant = uint(6601)
 
 func setupFollowupScopeFixture(t *testing.T) (*FollowupRecordService, context.Context) {
+	t.Helper()
+	svc, ctx, _ := setupFollowupScopeFixtureWithDB(t)
+	return svc, ctx
+}
+
+func setupFollowupScopeFixtureWithDB(t *testing.T) (*FollowupRecordService, context.Context, *gorm.DB) {
 	t.Helper()
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
@@ -42,7 +51,7 @@ func setupFollowupScopeFixture(t *testing.T) (*FollowupRecordService, context.Co
 	return &FollowupRecordService{
 		repo:       repository.NewFollowupRecordRepository(),
 		permission: NewCustomerPermissionService(),
-	}, ctx
+	}, ctx, db
 }
 
 func followupScopeA() CustomerDataScope {
@@ -95,5 +104,44 @@ func TestFollowupScope_CreateAllowed(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("合法创建应成功，实际 err=%v", err)
+	}
+}
+
+// 超过仓库单页上限的记录不能被静默截断：page=1 返回 100 条，后续页仍可取到剩余记录，
+// total 为数据范围内全量条数（回归 F-S084-07：旧实现固定只取 20 条）。
+func TestFollowupScope_ListPaginatesBeyondSinglePage(t *testing.T) {
+	svc, ctx, db := setupFollowupScopeFixtureWithDB(t)
+	const extra = 250
+	rows := make([]*model.FollowupRecord, 0, extra)
+	for i := 0; i < extra; i++ {
+		rows = append(rows, &model.FollowupRecord{
+			TenantID:   followupScopeTenant,
+			RecordID:   fmt.Sprintf("fr-page-%03d", i),
+			CustomerID: "fu-a",
+			OwnerID:    7,
+			Content:    "paged",
+		})
+	}
+	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&rows).Error; err != nil {
+		t.Fatalf("准备分页数据失败: %v", err)
+	}
+
+	scope := CustomerDataScope{UserID: 7, AllAccounts: true}
+	wantTotal := int64(extra + 2) // 夹具 fr-a/fr-b 各 1 条 + 新增 250 条（AllAccounts 全可见）
+
+	page1, total1, err := svc.ListScoped(ctx, scope, "", "", 0, 1, 100)
+	if err != nil {
+		t.Fatalf("第 1 页失败: %v", err)
+	}
+	if total1 != wantTotal || len(page1) != 100 {
+		t.Fatalf("第 1 页应返回 100/%d 条，实际 %d/%d", wantTotal, len(page1), total1)
+	}
+
+	page3, total3, err := svc.ListScoped(ctx, scope, "", "", 0, 3, 100)
+	if err != nil {
+		t.Fatalf("第 3 页失败: %v", err)
+	}
+	if total3 != wantTotal || len(page3) != int(wantTotal)-200 {
+		t.Fatalf("第 3 页应返回 %d/%d 条，实际 %d/%d", int(wantTotal)-200, wantTotal, len(page3), total3)
 	}
 }

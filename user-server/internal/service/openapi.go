@@ -11,9 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	knowledgemodel "hivemtk-user/internal/aiagent/knowledge/model"
 	knowledgerepo "hivemtk-user/internal/aiagent/knowledge/repository"
 	knowledgesvc "hivemtk-user/internal/aiagent/knowledge/service"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/urlguard"
+	"hivemtk-user/internal/secrets"
 	"io"
 	"net/http"
 	"strings"
@@ -31,16 +34,54 @@ type OpenAPIService struct {
 	client    *http.Client
 }
 
+// maxOpenAPIResponseBytes 上游响应体读取上限（5MB）。
+// 防止数据源返回超大响应把进程内存打满——与 body_size 截断口径一致。
+const maxOpenAPIResponseBytes int64 = 5 << 20
+
+// newGuardedOpenAPIClient 构造出站客户端（F-S066-01）：
+//   - Transport 走 urlguard.GuardedTransport：拨号期 Control 复校 IP，DNS rebinding
+//     与重定向之后的地址同样被拒；
+//   - 不设 Proxy：出站目标必须是被校验过的 endpoint 本身；
+//   - CheckRedirect=ErrUseLastResponse：重定向不跟随（避免 302 到内网绕过校验），
+//     由调用方把 3xx 当失败处理。
+func newGuardedOpenAPIClient() *http.Client {
+	return &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // NewOpenAPIService 创建 OpenAPI 服务
 func NewOpenAPIService() *OpenAPIService {
 	return &OpenAPIService{
 		srcRepo:   knowledgerepo.NewKnowledgeOpenAPIRepositoryDefault(),
 		docRepo:   knowledgerepo.NewKnowledgeDocumentRepositoryDefault(),
 		kbService: knowledgesvc.NewKnowledgeService(),
-		client: &http.Client{
-			Timeout: 60 * time.Second,
-		},
+		client:    newGuardedOpenAPIClient(),
 	}
+}
+
+// validateSourceEndpoint 配置期/请求前校验：scheme 限 http/https + 解析期公网校验。
+func validateSourceEndpoint(endpoint string) error {
+	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		return errors.New("数据源端点必须以 http:// 或 https:// 开头")
+	}
+	return urlguard.ValidatePublicHTTPURL(endpoint)
+}
+
+// readCappedBody 读取响应体并截断到 maxOpenAPIResponseBytes；第二个返回值表示是否截断。
+func readCappedBody(body io.Reader) ([]byte, bool, error) {
+	b, err := io.ReadAll(io.LimitReader(body, maxOpenAPIResponseBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(b)) > maxOpenAPIResponseBytes {
+		return b[:maxOpenAPIResponseBytes], true, nil
+	}
+	return b, false, nil
 }
 
 // CreateSource 创建 OpenAPI 数据源
@@ -51,11 +92,15 @@ func (s *OpenAPIService) CreateSource(ctx context.Context, src *model.KnowledgeO
 	if src.Endpoint == "" {
 		return errors.New("数据源端点不能为空")
 	}
-	if !strings.HasPrefix(src.Endpoint, "http://") && !strings.HasPrefix(src.Endpoint, "https://") {
-		return errors.New("数据源端点必须以 http:// 或 https:// 开头")
+	if err := validateSourceEndpoint(src.Endpoint); err != nil {
+		return err
 	}
 	if src.ProductID == "" {
 		return errors.New("product_id 不能为空")
+	}
+	// F-S066-03：认证材料 AES-GCM 加密落库；响应侧由 MaskAuthConfig 收口。
+	if err := s.encryptAuthConfig(ctx, src); err != nil {
+		return fmt.Errorf("加密认证配置失败: %w", err)
 	}
 	return s.srcRepo.Create(ctx, src)
 }
@@ -101,6 +146,8 @@ func (s *OpenAPIService) UpdateSource(ctx context.Context, id uint64, patch mode
 		src.Name = *patch.Name
 	}
 	if patch.Endpoint != nil {
+		// 端点是否可用在真正发请求时（TestConnection/SyncSource）再校验：
+		// 更新接口只保存配置，历史数据源可能指向暂时不可解析的域名。
 		src.Endpoint = *patch.Endpoint
 	}
 	if patch.Method != nil {
@@ -110,7 +157,7 @@ func (s *OpenAPIService) UpdateSource(ctx context.Context, id uint64, patch mode
 		src.AuthType = *patch.AuthType
 	}
 	if patch.AuthConfig != nil {
-		src.AuthConfig = *patch.AuthConfig
+		src.AuthConfig = mergeMaskedAuthConfig(existing.AuthConfig, *patch.AuthConfig)
 	}
 	if patch.RequestTemplate != nil {
 		src.RequestTemplate = *patch.RequestTemplate
@@ -162,6 +209,10 @@ func (s *OpenAPIService) ToggleEnabled(ctx context.Context, productID string, id
 	} else {
 		src.Enabled = 0
 	}
+	// 历史明文行顺路升级为密文。
+	if err := s.encryptAuthConfig(ctx, src); err != nil {
+		return err
+	}
 	return s.srcRepo.Update(ctx, src)
 }
 
@@ -187,6 +238,12 @@ func (s *OpenAPIService) SyncSource(ctx context.Context, productID string, sourc
 
 	result := &SyncResult{
 		SourceID: uint64(sourceID),
+	}
+
+	// 运行期复校：库里的 endpoint 可能来自旧版本未校验的写入。
+	if err := validateSourceEndpoint(src.Endpoint); err != nil {
+		s.recordSyncError(ctx, src, fmt.Sprintf("请求失败: 端点校验未通过: %v", err), result, start)
+		return result, fmt.Errorf("请求失败: 端点校验未通过: %w", err)
 	}
 
 	body, headers, err := s.buildRequest(ctx, src)
@@ -217,14 +274,24 @@ func (s *OpenAPIService) SyncSource(ctx context.Context, productID string, sourc
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		s.recordSyncError(ctx, src, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(bodyBytes)), result, start)
+		// 上游错误正文不落库、不回显：只记状态码，避免把内部响应内容带出边界。
+		s.recordSyncError(ctx, src, fmt.Sprintf("HTTP %d", resp.StatusCode), result, start)
 		return result, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.Contains(strings.ToLower(ct), "json") {
+		err = fmt.Errorf("响应 Content-Type 非 JSON: %s", ct)
+		s.recordSyncError(ctx, src, err.Error(), result, start)
+		return result, err
+	}
 
-	rawBody, err := io.ReadAll(resp.Body)
+	rawBody, truncated, err := readCappedBody(resp.Body)
 	if err != nil {
 		s.recordSyncError(ctx, src, fmt.Sprintf("读取响应失败: %v", err), result, start)
+		return result, err
+	}
+	if truncated {
+		err = fmt.Errorf("响应超过大小上限 %d 字节", maxOpenAPIResponseBytes)
+		s.recordSyncError(ctx, src, err.Error(), result, start)
 		return result, err
 	}
 	items, err := s.extractItems(ctx, rawBody, src.ResponsePath)
@@ -284,14 +351,22 @@ func (s *OpenAPIService) SyncAllEnabled(ctx context.Context) ([]SyncResult, erro
 }
 
 // TestConnection 测试数据源连接
+//
+// F-S066-01：任何调用方都不能借这个接口让服务端抓取任意 URL 并回读响应。
+// 端点先过 urlguard（scheme + 解析期公网校验），请求走 GuardedTransport（拨号期
+// 复校 + 不跟随重定向），响应体只回大小/状态码/延迟，绝不回显正文；失败原因也
+// 只给可执行的方向，不回传上游错误原文。
 func (s *OpenAPIService) TestConnection(ctx context.Context, src *model.KnowledgeOpenAPISource) (map[string]any, error) {
+	if err := validateSourceEndpoint(src.Endpoint); err != nil {
+		return map[string]any{"success": false, "error": "端点不合法或指向内网/保留地址"}, nil
+	}
 	body, headers, err := s.buildRequest(ctx, src)
 	if err != nil {
-		return map[string]any{"success": false, "error": err.Error()}, nil
+		return map[string]any{"success": false, "error": "请求构建失败，请检查认证配置与请求模板"}, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, src.Method, src.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return map[string]any{"success": false, "error": err.Error()}, nil
+		return map[string]any{"success": false, "error": "请求构建失败，请检查端点与请求方法"}, nil
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -302,26 +377,30 @@ func (s *OpenAPIService) TestConnection(ctx context.Context, src *model.Knowledg
 	if err != nil {
 		return map[string]any{
 			"success":    false,
-			"error":      err.Error(),
+			"error":      "连接失败，请检查端点是否可达",
 			"latency_ms": time.Since(start).Milliseconds(),
 		}, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, _ := io.ReadAll(resp.Body)
-	return map[string]any{
-		"success":     resp.StatusCode < 400,
-		"status_code": resp.StatusCode,
-		"latency_ms":  time.Since(start).Milliseconds(),
-		"body_size":   len(respBody),
-		"body_sample": truncateString(string(respBody), 500),
-	}, nil
+	respBody, truncated, readErr := readCappedBody(resp.Body)
+	result := map[string]any{
+		"success":      resp.StatusCode >= 200 && resp.StatusCode < 300 && !truncated && readErr == nil,
+		"status_code":  resp.StatusCode,
+		"latency_ms":   time.Since(start).Milliseconds(),
+		"body_size":    len(respBody),
+		"content_type": resp.Header.Get("Content-Type"),
+	}
+	if truncated {
+		result["truncated"] = true
+	}
+	return result, nil
 }
 
 func (s *OpenAPIService) buildRequest(ctx context.Context, src *model.KnowledgeOpenAPISource) ([]byte, map[string]string, error) {
 	headers := make(map[string]string)
 
-	authConfig := parseJSONField(src.AuthConfig)
+	authConfig := parseJSONField(decryptAuthConfig(src.AuthConfig))
 	switch src.AuthType {
 	case "bearer":
 		if token, ok := authConfig["token"].(string); ok && token != "" {
@@ -429,15 +508,95 @@ func (s *OpenAPIService) recordSyncError(ctx context.Context, src *model.Knowled
 	_ = s.srcRepo.UpdateSyncStatus(ctx, src.ID, "failed", errMsg, 0)
 }
 
-func (s *OpenAPIService) encryptAuthConfig(ctx context.Context, src *model.KnowledgeOpenAPISource) error {
-	if src.AuthConfig == "" {
+// encryptAuthConfig 把 auth_config 中的敏感字段（token/key/secret/password）加密为
+// `enc:v1:...`，已是密文或掩码的值跳过（F-S066-03）。
+//
+// MASTER_KEY 缺失时 secrets.Ready() 为 false：与导入凭证同口径降级为明文（启动期
+// 已有 WARN），不阻断保存；生产装配层已按 config 决定是否 fail-fast。
+func (s *OpenAPIService) encryptAuthConfig(_ context.Context, src *model.KnowledgeOpenAPISource) error {
+	if src.AuthConfig == "" || !secrets.Ready() {
 		return nil
 	}
 	cfg := parseJSONField(src.AuthConfig)
-	if _, ok := cfg["encrypted"]; ok {
+	changed := false
+	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
+		v, ok := cfg[k].(string)
+		if !ok || v == "" || secrets.IsCiphertextFormat(v) || knowledgemodel.IsMaskedSecret(v) {
+			continue
+		}
+		enc, err := secrets.EncryptString(v)
+		if err != nil {
+			return err
+		}
+		cfg[k] = enc
+		changed = true
+	}
+	if !changed {
 		return nil
 	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	src.AuthConfig = string(raw)
 	return nil
+}
+
+// decryptAuthConfig 返回解密后的 auth_config（仅用于内部发起请求，绝不回给客户端）。
+// 解密失败的字段保留原值，交由认证失败路径统一收敛。
+func decryptAuthConfig(raw string) string {
+	if raw == "" || !secrets.Ready() {
+		return raw
+	}
+	cfg := parseJSONField(raw)
+	changed := false
+	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
+		v, ok := cfg[k].(string)
+		if !ok || !secrets.IsCiphertextFormat(v) {
+			continue
+		}
+		plain, err := secrets.DecryptString(v)
+		if err != nil {
+			continue
+		}
+		cfg[k] = plain
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(cfg)
+	if err != nil {
+		return raw
+	}
+	return string(out)
+}
+
+// mergeMaskedAuthConfig 处理「前端把 GET 到的掩码串原样 PUT 回来」：
+// 敏感字段是 "****xxxx" 时保留库中密文，其余字段按请求覆盖。
+func mergeMaskedAuthConfig(existingRaw, incomingRaw string) string {
+	if !strings.Contains(incomingRaw, "****") {
+		return incomingRaw
+	}
+	existing := parseJSONField(existingRaw)
+	incoming := parseJSONField(incomingRaw)
+	if len(incoming) == 0 {
+		return incomingRaw
+	}
+	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
+		v, ok := incoming[k].(string)
+		if !ok || !knowledgemodel.IsMaskedSecret(v) {
+			continue
+		}
+		if old, ok2 := existing[k].(string); ok2 {
+			incoming[k] = old
+		}
+	}
+	out, err := json.Marshal(incoming)
+	if err != nil {
+		return incomingRaw
+	}
+	return string(out)
 }
 
 func parseJSONField(s string) map[string]any {

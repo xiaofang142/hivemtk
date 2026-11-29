@@ -16,6 +16,13 @@ type FollowupRecordRepository interface {
 	List(ctx context.Context, customerID, reminderID string, ownerID uint, page, pageSize int) ([]model.FollowupRecord, int64, error)
 }
 
+// 跟进记录列表的显式分页约束：未指定时每页 20 条，单页上限 100 条。
+// 调用方必须用返回的 total 翻页，不能依赖一次拉全量。
+const (
+	FollowupRecordDefaultPageSize = 20
+	FollowupRecordMaxPageSize     = 100
+)
+
 type followupRecordRepository struct{}
 
 func NewFollowupRecordRepository() FollowupRecordRepository { return &followupRecordRepository{} }
@@ -50,8 +57,11 @@ func (r *followupRecordRepository) List(ctx context.Context, customerID, reminde
 	if page < 1 {
 		page = 1
 	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
+	if pageSize <= 0 {
+		pageSize = FollowupRecordDefaultPageSize
+	}
+	if pageSize > FollowupRecordMaxPageSize {
+		pageSize = FollowupRecordMaxPageSize
 	}
 	tid := tenant.WriteTenantID(ctx)
 	q := r.db(ctx).Model(&model.FollowupRecord{}).Where("tenant_id=?", tid)

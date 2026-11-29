@@ -24,14 +24,35 @@ export const SUPPORTED_LOCALES = [
 
 const STORAGE_KEY = 'app_locale'
 
+// 第三方 iframe / 隐私模式 / 禁用 Cookie 的浏览器里访问 localStorage 会抛
+// SecurityError。i18n 在模块求值阶段就要读语言，不能让一次存储异常把整个
+// 应用（含 chat/embed 独立包）的启动打断，所以读写统一走这里：
+// 失败时回落到内存副本，本次会话内 setLocale/getStoredLocale 仍然自洽。
+const memoryStorage = new Map()
+
+function readStorage(key) {
+  try {
+    const v = localStorage.getItem(key)
+    if (v !== null) return v
+  } catch { /* 存储被禁用：使用内存副本 */ }
+  return memoryStorage.has(key) ? memoryStorage.get(key) : null
+}
+
+function writeStorage(key, value) {
+  memoryStorage.set(key, value)
+  try {
+    localStorage.setItem(key, value)
+  } catch { /* 存储被禁用：仅保留内存副本 */ }
+}
+
 export function isSupported(code) {
   return SUPPORTED_LOCALES.some((l) => l.code === code)
 }
 
 export function getStoredLocale() {
-  const v = localStorage.getItem(STORAGE_KEY)
+  const v = readStorage(STORAGE_KEY)
   if (v && isSupported(v)) return v
-  const nav = (navigator.language || 'zh').toLowerCase();
+  const nav = (typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh').toLowerCase();
   const base = nav.split('-')[0]
   if (base === 'en') return 'en'
   if (base === 'ja') return 'ja'
@@ -46,12 +67,13 @@ export function getStoredLocale() {
 
 export function setLocale(locale) {
   if (!isSupported(locale)) locale = 'zh'
-  localStorage.setItem(STORAGE_KEY, locale)
+  writeStorage(STORAGE_KEY, locale)
   applyDirection(locale)
   return locale
 }
 
 export function applyDirection(locale) {
+  if (typeof document === 'undefined') return
   const item = SUPPORTED_LOCALES.find((l) => l.code === locale)
   const dir = item && item.rtl ? 'rtl' : 'ltr'
   document.documentElement.setAttribute('dir', dir)

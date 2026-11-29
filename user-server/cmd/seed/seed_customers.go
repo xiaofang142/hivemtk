@@ -19,6 +19,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// customerEventSeedPredicate 只命中种子事件：写入侧每条事件都带 seed 标记
+// （event_data.seed），同时兼容旧数据——旧版本只有 signup 事件带 seed-demo，
+// 其孤儿事件按 customer_id 归属到 seed 客户一并清理（2026-11-29 S114 F-05）。
+const customerEventSeedPredicate = "event_data LIKE ? OR customer_id IN (SELECT id FROM customers WHERE email LIKE ?)"
+
 type customersSeeder struct{}
 
 func (s *customersSeeder) Name() string { return "customers" }
@@ -33,7 +38,8 @@ func (s *customersSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.CustomerLongTermMemory{}, "metadata::text LIKE ?", "%seed-demo%"); err != nil {
 		return fmt.Errorf("清空 customer_long_term_memory 失败: %w", err)
 	}
-	if _, err := cleanByCondition(database, &model.CustomerEvent{}, "event_data LIKE ?", "%seed-demo%"); err != nil {
+	if _, err := cleanByCondition(database, &model.CustomerEvent{},
+		customerEventSeedPredicate, "%seed-demo%", "seed-%"); err != nil {
 		return fmt.Errorf("清空 customer_events 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.CustomerRFM{}, "unified_id LIKE ?", "seed-%"); err != nil {
@@ -257,6 +263,12 @@ func (s *customersSeeder) buildEvents(customers []model.Customer) []model.Custom
 			case model.EventTypeLogin:
 				data = map[string]any{"device": randPick([]string{"ios", "android", "web"}), "ip": "192.168.1.1"}
 			}
+			// 每条事件都带 seed 标记，Clean 才能与写入按同一谓词清理；否则非 signup
+			// 事件在客户重建后成为孤儿并计入转化漏斗（2026-11-29 S114 F-05）。
+			if data == nil {
+				data = map[string]any{}
+			}
+			data["seed"] = seedTag
 			dataJSON, _ := json.Marshal(data)
 			events = append(events, model.CustomerEvent{
 				CustomerID:  c.ID,

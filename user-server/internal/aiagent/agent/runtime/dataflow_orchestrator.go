@@ -17,15 +17,18 @@ type CoreDataFlowOrchestrator struct {
 	cycle    *InferenceCycle
 	escalate EscalationTrigger
 
-	assetLoader     AssetLoader
-	chatHistory     portcontract.ChatHistoryPort
-	toolRouter      ToolRouterExecutor
-	trimmer         ResponseTrimmer
-	publisher       ResponsePublisher
-	executionGate   ExecutionGate
-	replyGenerator  ReplyGenerator
-	finalReviewer   Reviewer
-	deliveryGateway delivery.Gateway
+	assetLoader   AssetLoader
+	chatHistory   portcontract.ChatHistoryPort
+	toolRouter    ToolRouterExecutor
+	trimmer       ResponseTrimmer
+	publisher     ResponsePublisher
+	executionGate ExecutionGate
+	// executionModePolicy 服务端执行策略（S062-02）：nil ⇒ 执行模式一律拒绝。
+	// 请求体里的 mode 不得单独决定执行，必须再经本策略判定。
+	executionModePolicy ExecutionModePolicy
+	replyGenerator      ReplyGenerator
+	finalReviewer       Reviewer
+	deliveryGateway     delivery.Gateway
 
 	mu    sync.RWMutex
 	stats DataFlowStats

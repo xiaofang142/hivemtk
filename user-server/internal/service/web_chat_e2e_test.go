@@ -131,6 +131,7 @@ func newFakeLLMDispatcher(t *testing.T) *llm.Dispatcher {
 		APIType: "openai",
 		Model:   "fake",
 		Enabled: true,
+		AllowPrivateBaseURL: true,
 	}
 	disp.AddProvider(fake)
 	for _, sc := range []llm.DispatchScenario{

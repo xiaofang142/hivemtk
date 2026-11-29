@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,14 @@ type RagRetrievalServiceImpl struct {
 	config     *RetrievalConfig
 	reranker   RerankerInterface
 }
+
+const (
+	// cacheGenerationKeyPrefix 知识库缓存代际键前缀，值为十进制代际号。
+	cacheGenerationKeyPrefix = "rag:cachegen:"
+	// cacheGenerationTTL 代际键存活期，必须显著长于条目 TTL（CacheTTL 默认 30m）：
+	// 代际键先过期归零而旧代条目还活着，旧结果就会复活。
+	cacheGenerationTTL = 7 * 24 * time.Hour
+)
 
 // StorageInterface 存储接口
 type StorageInterface interface {
@@ -114,14 +123,9 @@ func (r *RagRetrievalServiceImpl) IndexDocuments(ctx context.Context, kbID strin
 		return fmt.Errorf("failed to preprocess documents: %w", err)
 	}
 
-	allChunks := r.createChunks(processedDocs)
-
-	for i := range allChunks {
-		embedding, err := r.vectorizer.EmbedText(allChunks[i].Content)
-		if err != nil {
-			return fmt.Errorf("failed to embed chunk: %w", err)
-		}
-		allChunks[i].Embedding = embedding
+	allChunks, err := r.buildChunksWithEmbeddings(ctx, processedDocs)
+	if err != nil {
+		return err
 	}
 
 	for _, doc := range processedDocs {
@@ -153,7 +157,7 @@ func (r *RagRetrievalServiceImpl) IndexDocuments(ctx context.Context, kbID strin
 		return fmt.Errorf("failed to update knowledge base info: %w", err)
 	}
 
-	r.clearCacheForKB(kbID)
+	r.clearCacheForKB(ctx, kbID)
 
 	return nil
 }
@@ -178,7 +182,9 @@ func (r *RagRetrievalServiceImpl) Search(ctx context.Context, kbID string, query
 		return nil, fmt.Errorf("knowledge base not found: %w", err)
 	}
 
-	cacheKey := fmt.Sprintf("search:%s:%s:%v", kbID, query, params)
+	// 键内含知识库代际号：clearCacheForKB 自增代际即让本库全部旧结果立即失效
+	// （CacheInterface 只有单键 Delete，无法按前缀枚举）。
+	cacheKey := fmt.Sprintf("search:%s:g%d:%s:%v", kbID, r.kbCacheGeneration(ctx, kbID), query, params)
 	if cached, found := r.cache.Get(ctx, cacheKey); found {
 		if results, ok := cached.([]SearchResult); ok {
 			return results, nil
@@ -273,7 +279,7 @@ func (r *RagRetrievalServiceImpl) DeleteKnowledgeBase(ctx context.Context, kbID 
 		return fmt.Errorf("failed to delete knowledge base from storage: %w", err)
 	}
 
-	r.clearCacheForKB(kbID)
+	r.clearCacheForKB(ctx, kbID)
 
 	return nil
 }
@@ -304,14 +310,11 @@ func (r *RagRetrievalServiceImpl) DeleteDocumentFromKB(ctx context.Context, kbID
 		}
 	}
 
-	allChunks := r.createChunks(remainingDocs)
-
-	for i := range allChunks {
-		embedding, err := r.vectorizer.EmbedText(allChunks[i].Content)
-		if err != nil {
-			return fmt.Errorf("failed to embed chunk: %w", err)
-		}
-		allChunks[i].Embedding = embedding
+	// 空切片表示"该库已无文档"，BuildIndex 必须按清空处理（见 index_manager.go）；
+	// 旧实现对空切片报错，导致最后一篇文档永远删不掉。
+	allChunks, err := r.buildChunksWithEmbeddings(ctx, remainingDocs)
+	if err != nil {
+		return err
 	}
 
 	err = r.indexer.BuildIndex(ctx, kbID, allChunks)
@@ -338,7 +341,7 @@ func (r *RagRetrievalServiceImpl) DeleteDocumentFromKB(ctx context.Context, kbID
 		return fmt.Errorf("failed to update knowledge base info: %w", err)
 	}
 
-	r.clearCacheForKB(kbID)
+	r.clearCacheForKB(ctx, kbID)
 
 	return nil
 }
@@ -357,20 +360,54 @@ func (r *RagRetrievalServiceImpl) UpdateDocumentInKB(ctx context.Context, kbID, 
 		return fmt.Errorf("document not found: %w", err)
 	}
 
-	err = r.DeleteDocumentFromKB(ctx, kbID, docID)
-	if err != nil {
-		return fmt.Errorf("failed to delete old document: %w", err)
-	}
-
 	updatedDoc := document
 	updatedDoc.ID = docID
 	updatedDoc.CreatedAt = existingDoc.CreatedAt
 	updatedDoc.UpdatedAt = time.Now()
 
-	err = r.IndexDocuments(ctx, kbID, []Document{updatedDoc})
+	processed, err := r.preprocessDocuments([]Document{updatedDoc})
 	if err != nil {
-		return fmt.Errorf("failed to index updated document: %w", err)
+		return fmt.Errorf("failed to preprocess document: %w", err)
 	}
+	updatedDoc = processed[0]
+	if err := r.storage.SaveDocument(ctx, kbID, updatedDoc); err != nil {
+		return fmt.Errorf("failed to save updated document: %w", err)
+	}
+
+	// BuildIndex 是**全量替换**语义：旧实现 delete 后只 IndexDocuments(updatedDoc)，
+	// 索引里就只剩这一篇，同库其它文档还在 storage 里却再也召回不到；
+	// 单文档库则因 DeleteDocumentFromKB 的"空索引"报错直接更新失败。
+	// 正确做法：以 storage 里的全量文档重建索引。
+	allDocs, err := r.storage.ListDocuments(ctx, kbID)
+	if err != nil {
+		return fmt.Errorf("failed to list documents: %w", err)
+	}
+	for i := range allDocs {
+		if allDocs[i].ID == docID {
+			allDocs[i] = updatedDoc
+		}
+	}
+
+	allChunks, err := r.buildChunksWithEmbeddings(ctx, allDocs)
+	if err != nil {
+		return err
+	}
+	if err := r.indexer.BuildIndex(ctx, kbID, allChunks); err != nil {
+		return fmt.Errorf("failed to rebuild index: %w", err)
+	}
+
+	kbInfo, err := r.storage.GetKnowledgeBase(ctx, kbID)
+	if err != nil {
+		return fmt.Errorf("failed to get knowledge base info: %w", err)
+	}
+	kbInfo.DocCount = len(allDocs)
+	kbInfo.TotalChunks = len(allChunks)
+	kbInfo.UpdatedAt = time.Now()
+	if err := r.storage.SaveKnowledgeBase(ctx, *kbInfo); err != nil {
+		return fmt.Errorf("failed to update knowledge base info: %w", err)
+	}
+
+	r.clearCacheForKB(ctx, kbID)
 
 	return nil
 }
@@ -641,5 +678,60 @@ func (r *RagRetrievalServiceImpl) calculateConfidence(similarityScore float64) f
 	return confidence
 }
 
-func (r *RagRetrievalServiceImpl) clearCacheForKB(kbID string) {
+func (r *RagRetrievalServiceImpl) clearCacheForKB(ctx context.Context, kbID string) {
+	if r == nil || r.cache == nil || kbID == "" {
+		return
+	}
+	// CacheInterface 没有前缀删除/键枚举，逐键 Delete 无从下手；改为代际失效：
+	// Search 的缓存键里带代际号（见 Search），这里自增代际，旧代键立即不可达，
+	// 随后按各自 TTL 自然淘汰。此前这里是空函数 ⇒ 删除/更新后旧内容最长仍可返回 30 分钟。
+	next := r.kbCacheGeneration(ctx, kbID) + 1
+	r.cache.Set(ctx, cacheGenerationKeyPrefix+kbID, strconv.FormatUint(next, 10), cacheGenerationTTL)
+}
+
+// kbCacheGeneration 读取知识库的缓存代际号（无记录 = 0）。
+func (r *RagRetrievalServiceImpl) kbCacheGeneration(ctx context.Context, kbID string) uint64 {
+	if r == nil || r.cache == nil {
+		return 0
+	}
+	v, ok := r.cache.Get(ctx, cacheGenerationKeyPrefix+kbID)
+	if !ok {
+		return 0
+	}
+	switch g := v.(type) {
+	case string:
+		if n, err := strconv.ParseUint(g, 10, 64); err == nil {
+			return n
+		}
+	case int:
+		if g >= 0 {
+			return uint64(g)
+		}
+	case int64:
+		if g >= 0 {
+			return uint64(g)
+		}
+	case uint64:
+		return g
+	case float64:
+		// RedisBackedCache 的 "Any" 信封经 JSON 往返后数字是 float64。
+		if g >= 0 {
+			return uint64(g)
+		}
+	}
+	return 0
+}
+
+// buildChunksWithEmbeddings 分片 + 逐片向量化。三条写路径（全量索引、删除重建、
+// 更新重建）共用，避免同形循环各写一份。
+func (r *RagRetrievalServiceImpl) buildChunksWithEmbeddings(ctx context.Context, docs []Document) ([]Chunk, error) {
+	chunks := r.createChunks(docs)
+	for i := range chunks {
+		embedding, err := r.vectorizer.EmbedText(chunks[i].Content)
+		if err != nil {
+			return nil, fmt.Errorf("failed to embed chunk: %w", err)
+		}
+		chunks[i].Embedding = embedding
+	}
+	return chunks, nil
 }

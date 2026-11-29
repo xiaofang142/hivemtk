@@ -5,10 +5,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -96,6 +98,10 @@ type MemoryQuietHoursQueue struct {
 type deferredSendItem struct {
 	req    *ReachSendRequest
 	sendAt time.Time
+	// tenantID 入队那一刻的租户归属。重发发生在进程级后台协程里，请求 ctx 早已结束；
+	// 若不在入队时抄下来，on 模式下重发 ctx 无租户绑定，合规审计行会被
+	// flushByTenant 当作无归属丢弃（S098 F-S098-07）。
+	tenantID uint
 }
 
 func NewMemoryQuietHoursQueue() *MemoryQuietHoursQueue {
@@ -103,9 +109,17 @@ func NewMemoryQuietHoursQueue() *MemoryQuietHoursQueue {
 }
 
 // Defer 实现 SendQuietHoursDeferrer
-func (q *MemoryQuietHoursQueue) Defer(_ context.Context, req *ReachSendRequest, sendAt time.Time) error {
+//
+// 多租户模式下 ctx 未绑定租户时拒绝入队：这条消息几秒后会在进程级后台协程里重发，
+// 到那时已无法知道它属于哪个租户。收下它等于接受一次「能发出去但审计无归属」的
+// 跨租户发送；返回错误让管线按拒发处理（fail-closed），而不是回执成功后丢失归属。
+func (q *MemoryQuietHoursQueue) Defer(ctx context.Context, req *ReachSendRequest, sendAt time.Time) error {
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 {
+		return errors.New("memory quiet hours queue: 多租户模式下 ctx 未绑定租户，拒绝入队（重发将丢失租户归属）")
+	}
 	q.mu.Lock()
-	q.items = append(q.items, deferredSendItem{req: req, sendAt: sendAt})
+	q.items = append(q.items, deferredSendItem{req: req, sendAt: sendAt, tenantID: tenantID})
 	q.mu.Unlock()
 	select {
 	case q.wake <- struct{}{}:
@@ -123,8 +137,21 @@ func (q *MemoryQuietHoursQueue) Len() int {
 	return len(q.items)
 }
 
+// Running 报告重发循环是否已启动。调用方（尤其是 defer 失败兜底路径）
+// 用它区分「队列已有人消费」与「只入队、永远没人发」——后者是回执成功但消息丢失。
+func (q *MemoryQuietHoursQueue) Running() bool {
+	if q == nil {
+		return false
+	}
+	return q.started.Load()
+}
+
 // Start 启动到期重发循环；每秒扫描一次，到期项经 pipeline.Send 重发。
 func (q *MemoryQuietHoursQueue) Start(ctx context.Context, pipeline SendPipeline) {
+	if q == nil || pipeline == nil {
+		logger.Errorf("[R-4] 进程内 quiet 延迟队列未启动：queue 或 pipeline 为 nil（到期项将无人派发）")
+		return
+	}
 	if !q.started.CompareAndSwap(false, true) {
 		return
 	}
@@ -153,7 +180,9 @@ func (q *MemoryQuietHoursQueue) Start(ctx context.Context, pipeline SendPipeline
 			q.items = kept
 			q.mu.Unlock()
 			for _, it := range pending {
-				pipeline.Send(ctx, it.req)
+				// 用入队时抄下的租户重建 ctx：OnlyTenant 保留父 ctx 的取消/截止语义，
+				// 但把归属钉死在消息所属租户上（S098 F-S098-07）。
+				pipeline.Send(tenant.OnlyTenant(ctx, it.tenantID), it.req)
 			}
 		}
 	})

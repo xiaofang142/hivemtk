@@ -219,11 +219,31 @@ func (c *Client) SendMsg(ctx context.Context, accessToken string, req *SendMsgRe
 	return r.MsgID, nil
 }
 
+// signatureWindow 回调时间戳的新鲜度窗口（±5 分钟）。
+// timestamp 参与摘要只证明「未被篡改」，不证明「不是旧的」；不比对当前时间，
+// 捕获到的合法回调可以永久重放。
+const signatureWindow = 5 * time.Minute
+
 // VerifySignature 校验回调签名：sha1(sort(token,timestamp,nonce,echostr) 拼接)。
 // 与企微官方回调签名算法一致（字典序排序后直接拼接，无分隔符）。
 // SHA-1 由企微客服回调协议强制规定，非本项目自选；仅在受控封装内使用。
 func VerifySignature(token, signature, timestamp, nonce, echostr string) bool {
-	if token == "" || signature == "" {
+	return VerifySignatureAt(token, signature, timestamp, nonce, echostr, time.Now())
+}
+
+// VerifySignatureAt 显式传入「当前时间」的验签入口（测试注入固定时钟用）。
+func VerifySignatureAt(token, signature, timestamp, nonce, echostr string, now time.Time) bool {
+	if token == "" || signature == "" || timestamp == "" {
+		return false
+	}
+	ts, err := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	if err != nil || ts <= 0 {
+		return false
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if d := now.Sub(time.Unix(ts, 0)); d > signatureWindow || d < -signatureWindow {
 		return false
 	}
 	parts := []string{token, timestamp, nonce, echostr}

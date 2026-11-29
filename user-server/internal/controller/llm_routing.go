@@ -60,6 +60,16 @@ func (c *LLMRoutingController) CreateModel(ctx *gin.Context) {
 	}
 	keyProvided := info.APIKey != ""
 	if err := c.routingService.CreateModel(ctx.Request.Context(), info); err != nil {
+		// F-S090-01：同名 provider 已存在是冲突（409），不是参数错误——调用方
+		// 需要知道「这个名字被别人占了」，而不是「我填错了」。
+		if errors.Is(err, service.ErrLLMProviderExists) {
+			response.Envelope(ctx, http.StatusConflict, gin.H{"code": 409, "message": err.Error()})
+			return
+		}
+		if errors.Is(err, service.ErrLLMProviderForbidden) {
+			response.Envelope(ctx, http.StatusForbidden, gin.H{"code": 403, "message": err.Error()})
+			return
+		}
 		response.Envelope(ctx, http.StatusBadRequest, gin.H{"code": 400, "message": err.Error()})
 		return
 	}

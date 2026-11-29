@@ -48,6 +48,21 @@ XHS_CUSTOMER="63bd52380000000027029f4d"
 # DB 口令仅来自环境（历史上的内网默认口令 :-hivemtk 不再兜底）。
 DB_PASS="${POSTGRES_PASSWORD:-}"
 
+# DB 连接参数：环境变量 > hivemtk/.env > 默认值。
+# 历史版本把 -p 8232 硬编码进每条 psql，而 .env 默认 USER_POSTGRES_HOST_PORT/DB_PORT=8202
+# （Docker 数据层模式）⇒ insert_outbound 连不上库，set -e 直接终止脚本。端口/库名以 .env 为权威。
+ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.env"
+envv() { { grep -E "^[[:space:]]*$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r'; } || true; }
+DB_HOST="${DB_HOST:-$(envv DB_HOST)}"; DB_HOST="${DB_HOST:-localhost}"
+DB_PORT="${DB_PORT:-$(envv USER_POSTGRES_HOST_PORT)}"
+DB_PORT="${DB_PORT:-$(envv DB_PORT)}"; DB_PORT="${DB_PORT:-8202}"
+DB_NAME="${DB_NAME:-$(envv USER_DB_NAME)}"; DB_NAME="${DB_NAME:-user_db}"
+# 直插/直查用超管账号：POSTGRES_PASSWORD 是超管口令，而 .env 的 DB_USER=hivemtk_app 配的是另一份口令。
+# 变量名刻意不用 DB_USER：`set -a; . .env` 导出 POSTGRES_PASSWORD 时会同时导出 DB_USER=hivemtk_app，
+# 用超管口令去连该角色必然认证失败。
+TEST_PG_USER="${TEST_PG_USER:-$(envv POSTGRES_USER)}"; TEST_PG_USER="${TEST_PG_USER:-admin}"
+PG_CONN=(-h "$DB_HOST" -p "$DB_PORT" -U "$TEST_PG_USER" -d "$DB_NAME")
+
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 ts_min_ago() { local m=$1; echo $(( $(now_ms) - m * 60000 )); }
 
@@ -64,7 +79,7 @@ insert_outbound() {
   local content="$2"
   local acct="${3:-$XHS_ACCOUNT}"
   local msgid="ob-$(now_ms)-$RANDOM"
-  env "PGPASSWORD=$DB_PASS" psql -h localhost -p 8232 -U admin -d user_db -c \
+  env "PGPASSWORD=$DB_PASS" psql "${PG_CONN[@]}" -c \
     "INSERT INTO message_hub (platform, account_id, conversation_id, msg_id, sender_id, sender_name, direction, content, msg_type, is_ai_reply, sent_at, created_at) VALUES ('xiaohongshu', '$acct', '$conv', '$msgid', 'bot', 'AI助手', 'outbound', '$content', 'text', true, now(), now());" 2>&1
 }
 
@@ -163,7 +178,7 @@ RESP=$(post_ingest "$XHS_CHANNEL" "$XHS_ACCOUNT" "$CONV" \
   "{\"v\":2,\"channel\":\"$XHS_CHANNEL\",\"account_id\":\"$XHS_ACCOUNT\",\"conversation_id\":\"$CONV\",\"messages\":[{\"event_id\":\"$(gen_msg_id)\",\"content\":\"$LOOP_CONTENT\",\"sender_id\":\"cust-1\",\"sender_type\":\"customer\",\"msg_type\":\"text\",\"conversation_id\":\"$CONV\",\"timestamp\":$(now_ms)}]}")
 assert_ok "3.1 回环消息上报 ok=true" "$RESP"
 # 验证未触发新的 outbound（DB outbound 数量应仍为 1，即插入的那条平台回复）
-OUT_COUNT=$(env "PGPASSWORD=$DB_PASS" psql -h localhost -p 8232 -U admin -d user_db -t -c "SELECT COUNT(*) FROM message_hub WHERE conversation_id='$CONV' AND direction='outbound';" 2>/dev/null | xargs)
+OUT_COUNT=$(env "PGPASSWORD=$DB_PASS" psql "${PG_CONN[@]}" -t -c "SELECT COUNT(*) FROM message_hub WHERE conversation_id='$CONV' AND direction='outbound';" 2>/dev/null | xargs)
 if [ "${OUT_COUNT:-0}" = "1" ]; then
   echo -e "${GREEN}[PASS]${NC} 3.2 回环消息未触发新 AI（outbound 仍为 1）"
   PASS=$((PASS+1))
@@ -218,7 +233,7 @@ RESP=$(post_ingest "$XHS_CHANNEL" "$XHS_ACCOUNT" "$CONV" \
 assert_ok "7.1 客户新消息 ok=true" "$RESP"
 # 验证产生了新的 outbound（插入的 1 条 + 新 AI 1 条 = 2）
 sleep 2
-OUT_COUNT=$(env "PGPASSWORD=$DB_PASS" psql -h localhost -p 8232 -U admin -d user_db -t -c "SELECT COUNT(*) FROM message_hub WHERE conversation_id='$CONV' AND direction='outbound';" 2>/dev/null | xargs)
+OUT_COUNT=$(env "PGPASSWORD=$DB_PASS" psql "${PG_CONN[@]}" -t -c "SELECT COUNT(*) FROM message_hub WHERE conversation_id='$CONV' AND direction='outbound';" 2>/dev/null | xargs)
 if [ "${OUT_COUNT:-0}" = "2" ]; then
   echo -e "${GREEN}[PASS]${NC} 7.2 客户新消息触发了新 AI（outbound=2）"
   PASS=$((PASS+1))
@@ -423,7 +438,7 @@ echo ""
 
 # ---- 场景 22: DB 数据验证（查 1783 参考会话最新状态）----
 echo "=== 场景 22: DB 数据验证（1783 参考会话）==="
-DB_LAST=$(env "PGPASSWORD=$DB_PASS" psql -h localhost -p 8232 -U admin -d user_db -t -c "SELECT direction FROM message_hub WHERE conversation_id = '$XHS_CONV' ORDER BY sent_at DESC LIMIT 1;" 2>/dev/null | xargs)
+DB_LAST=$(env "PGPASSWORD=$DB_PASS" psql "${PG_CONN[@]}" -t -c "SELECT direction FROM message_hub WHERE conversation_id = '$XHS_CONV' ORDER BY sent_at DESC LIMIT 1;" 2>/dev/null | xargs)
 if [ -n "$DB_LAST" ]; then
   echo -e "${GREEN}[PASS]${NC} 22.1 会话 1783 DB 最后一条方向: $DB_LAST"
   PASS=$((PASS+1))

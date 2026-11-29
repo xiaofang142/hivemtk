@@ -380,11 +380,15 @@ func (e *ToolExecutor) buildHandler(tool Tool) ToolHandler {
 	if e.config.FeedbackSink != nil {
 		chain = FeedbackCollectorDecorator(e.config.FeedbackSink)(chain)
 	}
-	if e.config.ApprovalChecker != nil && IsColdOutreachTool(tool) {
-		// 审批门放在整条链之外（含 feedback）：被拒的冷触达不消耗限流令牌、不进重试、
+	if IsApprovalGatedTool(tool) {
+		// 审批门放在整条链之外（含 feedback）：被拒的冷触达/高危写不消耗限流令牌、不进重试、
 		// 不被 audit 记成"执行过一次外发"、也不产生工具反馈（留痕走 checker 自己的 OnDecision）。
 		// shadow 态这一层纯透传；block 态开始真拦，观察期攒下的 would_deny 与
 		// 阻断期的实际拦截量因此可比。
+		//
+		// F-S063-03：判据从"外部 checker 非 nil 且冷触达"扩为 IsApprovalGatedTool。
+		// checker 为 nil 时高危写不会因此被跳过——checkToolApproval 按全局 checker /
+		// 服务端策略决定，未接线即 fail-closed（冷触达仍保持既有 fail-open）。
 		chain = ApprovalGateDecorator(tool, e.config.ApprovalChecker, e.config.ApprovalShadow)(chain)
 	}
 	if e.config.RiskGrants != nil && e.config.RiskObserver != nil {
@@ -626,7 +630,7 @@ func (e *ToolExecutor) executeSingleLLMToolCall(ctx context.Context, call LLMToo
 			}
 		}
 	}
-	if err := e.preflightToolCall(call.Function.Name, args); err != nil {
+	if err := e.preflightToolCall(ctx, call.Function.Name); err != nil {
 		return LLMToolResult{
 			ToolCallID: call.ID,
 			Content:    mustToolErrorJSON(ClassifyToolError(err), fmt.Sprintf("preflight_check_failed: %s", err.Error())),
@@ -750,18 +754,21 @@ func GetGlobalExecutor() *ToolExecutor {
 	return globalExecutor
 }
 
-func (e *ToolExecutor) preflightToolCall(toolName string, args map[string]any) error {
+func (e *ToolExecutor) preflightToolCall(ctx context.Context, toolName string) error {
 	if toolName == "" {
 		return fmt.Errorf("tool_name is empty")
 	}
-	tool, err := e.registry.Get(toolName)
-	if err != nil {
-		return fmt.Errorf("tool %q not registered", toolName)
+	// 与 Execute 同一解析顺序：内置注册表优先，未命中时回落「当前请求租户」的
+	// 叠加层（F-S063-05）。旧实现只查 e.registry，导致 ListAvailableLLMFunctionsForTenant
+	// 广告出去的租户 custom/MCP 工具在派发时被 preflight 判成 not registered。
+	if _, err := e.registry.getSnapshot(toolName); err != nil {
+		if _, terr := getToolSnapshotForTenant(ctx, toolName); terr != nil {
+			return fmt.Errorf("tool %q not registered", toolName)
+		}
 	}
 	if o, ok := e.GetOverride(toolName); ok && o.Disabled {
 		return fmt.Errorf("tool %q is disabled", toolName)
 	}
-	_ = tool
 	return nil
 }
 

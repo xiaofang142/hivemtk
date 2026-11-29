@@ -59,7 +59,7 @@ func newLeadReactTestDispatcher(t *testing.T, noFC bool, contents ...string) (*l
 	dispatcher := llm.NewDispatcher(llm.NewLLMService())
 	dispatcher.AddProvider(llm.ProviderConfig{
 		Name: "lead-react-fake", BaseURL: server.URL, Model: "fake-model",
-		Enabled: true, NoFC: noFC, QualityScore: 1,
+		Enabled: true, NoFC: noFC, QualityScore: 1, AllowPrivateBaseURL: true,
 	})
 	dispatcher.SetRoute(llm.ScenarioRoute{Scenario: llm.ScenarioLowCost, Provider: "lead-react-fake"})
 	return dispatcher, capture

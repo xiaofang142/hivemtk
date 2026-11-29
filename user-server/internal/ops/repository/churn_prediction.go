@@ -212,6 +212,22 @@ func (r *ChurnWarningRepository) GetUnhandled(ctx context.Context, page, pageSiz
 	return warnings, total, err
 }
 
+// ExistsUnhandled 判断某用户某类型是否已有未处理预警。
+//
+// 定向 LIMIT 1 查询替代「扫前 200 行」：预警总量超过 200 后旧实现会漏判并重复
+// 创建；本方法把去重判定下推到数据库，不受分页上限影响。
+func (r *ChurnWarningRepository) ExistsUnhandled(ctx context.Context, userID, warningType string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.ChurnWarning{}).
+		Where("user_id = ? AND warning_type = ? AND is_handled = ?", userID, warningType, false).
+		Limit(1).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // LatestUnhandledByUser 取某用户最新一条未处理预警（0 行 ⇒ ErrRecordNotFound）。
 //
 // 供「按用户干预」使用：预测列表行只有 user_id，没有预警 ID。

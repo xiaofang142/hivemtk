@@ -94,6 +94,10 @@ func (s *EmailUnsubscribeService) UnsubscribeEmail(ctx context.Context, email, r
 }
 
 // IsUnsubscribed 检查邮箱是否已退订（发送前必须调用）
+//
+// 注意：查询失败时返回 false（fail-open），只用于页面展示/非发送判定。
+// 发送主链路必须用 IsUnsubscribedStrict：把"查不到"当成"未退订"等于一次
+// 数据库抖动就让退订名单失效（F-S108-05）。
 func (s *EmailUnsubscribeService) IsUnsubscribed(ctx context.Context, email string) bool {
 	email = normalizeEmail(email)
 	if email == "" {
@@ -105,6 +109,24 @@ func (s *EmailUnsubscribeService) IsUnsubscribed(ctx context.Context, email stri
 		return false
 	}
 	return exists
+}
+
+// IsUnsubscribedStrict 故障显式版（发送主链路 fail-closed 用）：
+// 查询失败原样上抛错误，由调用方拒发；绝不把查询失败当成"未退订"。
+func (s *EmailUnsubscribeService) IsUnsubscribedStrict(ctx context.Context, email string) (bool, error) {
+	if s == nil || s.repo == nil {
+		return false, errors.New("email unsubscribe repository 未初始化")
+	}
+	email = normalizeEmail(email)
+	if email == "" {
+		return false, errors.New("email 不能为空")
+	}
+	exists, err := s.repo.ExistsByEmail(ctx, email)
+	if err != nil {
+		logger.Errorf("查询邮件退订状态失败(严格) email=%s: %v", email, err)
+		return false, fmt.Errorf("退订名单查询失败: %w", err)
+	}
+	return exists, nil
 }
 
 // ResubscribeEmail 允许用户重新订阅（合规要求）

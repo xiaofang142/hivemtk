@@ -8,8 +8,27 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/portcontract"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
+
+// requireTenantCtx 校验端口调用的 ctx 能承载租户（S062-01）。
+//
+// 多租户模式下没有租户绑定的 ctx 一律拒绝：GORM 隔离 callback 会 fail-closed
+// 拒掉这次读写，适配器若继续调用只会把真实原因（丢租户）藏进一条底层 SQL 错误；
+// 更糟的是任何未接隔离 callback 的路径会静默落到默认租户。单租户（off）模式
+// 行为不变，ctx 原样下传。
+func requireTenantCtx(ctx context.Context) (context.Context, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if tenant.IsMultiTenant() {
+		if _, ok := tenant.FromContext(ctx); !ok {
+			return nil, portcontract.ErrTenantRequired
+		}
+	}
+	return ctx, nil
+}
 
 // CustomerPortAdapter 适配 CustomerService → portcontract.CustomerPort
 type CustomerPortAdapter struct {
@@ -24,8 +43,12 @@ func NewCustomerPortAdapter(svc *CustomerService) *CustomerPortAdapter {
 	return &CustomerPortAdapter{svc: svc}
 }
 
-func (a *CustomerPortAdapter) GetCustomerProfile(customerID string) (*portcontract.CustomerProfileView, error) {
-	p, err := a.svc.GetCustomerProfile(context.Background(), customerID)
+func (a *CustomerPortAdapter) GetCustomerProfile(ctx context.Context, customerID string) (*portcontract.CustomerProfileView, error) {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.svc.GetCustomerProfile(ctx, customerID)
 	if err != nil {
 		if errors.Is(err, ErrCustomerNotFound) {
 			return nil, portcontract.ErrCustomerNotFound
@@ -42,11 +65,15 @@ func (a *CustomerPortAdapter) GetCustomerProfile(customerID string) (*portcontra
 	}, nil
 }
 
-func (a *CustomerPortAdapter) CreateOrUpdate(identity *portcontract.CustomerIdentity) (*model.Customer, error) {
+func (a *CustomerPortAdapter) CreateOrUpdate(ctx context.Context, identity *portcontract.CustomerIdentity) (*model.Customer, error) {
 	if identity == nil {
 		return nil, ErrInvalidDTO
 	}
-	return a.svc.CreateOrUpdate(context.Background(), &CustomerDTO{
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return a.svc.CreateOrUpdate(ctx, &CustomerDTO{
 		Phone:         identity.Phone,
 		Email:         identity.Email,
 		WechatOpenID:  identity.WechatOpenID,
@@ -55,16 +82,28 @@ func (a *CustomerPortAdapter) CreateOrUpdate(identity *portcontract.CustomerIden
 	})
 }
 
-func (a *CustomerPortAdapter) MergeCustomers(primaryID, secondaryID string) error {
-	return a.svc.MergeCustomers(context.Background(), primaryID, secondaryID)
+func (a *CustomerPortAdapter) MergeCustomers(ctx context.Context, primaryID, secondaryID string) error {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return a.svc.MergeCustomers(ctx, primaryID, secondaryID)
 }
 
-func (a *CustomerPortAdapter) AddTags(customerID string, tags []string) error {
-	return a.svc.AddTags(context.Background(), customerID, tags)
+func (a *CustomerPortAdapter) AddTags(ctx context.Context, customerID string, tags []string) error {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return a.svc.AddTags(ctx, customerID, tags)
 }
 
-func (a *CustomerPortAdapter) RemoveTags(customerID string, tags []string) error {
-	return a.svc.RemoveTags(context.Background(), customerID, tags)
+func (a *CustomerPortAdapter) RemoveTags(ctx context.Context, customerID string, tags []string) error {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return a.svc.RemoveTags(ctx, customerID, tags)
 }
 
 // SessionPortAdapter 适配 CustomerSessionService → portcontract.SessionPort
@@ -94,8 +133,12 @@ func (a *SessionPortAdapter) CreateSession(ctx context.Context, in *portcontract
 	})
 }
 
-func (a *SessionPortAdapter) GetMessages(sessionID string, page, pageSize int) ([]*model.SessionMessage, int64, error) {
-	return a.svc.GetMessages(context.Background(), sessionID, page, pageSize)
+func (a *SessionPortAdapter) GetMessages(ctx context.Context, sessionID string, page, pageSize int) ([]*model.SessionMessage, int64, error) {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	return a.svc.GetMessages(ctx, sessionID, page, pageSize)
 }
 
 func (a *SessionPortAdapter) SendMessage(ctx context.Context, in *portcontract.SendMessageInput) (*model.SessionMessage, error) {
@@ -157,12 +200,20 @@ func parseReminderPriority(p string) ReminderPriority {
 	}
 }
 
-func (a *FollowUpPortAdapter) CompleteWithResult(reminderID string, result, note string) error {
-	return a.svc.CompleteWithResult(context.Background(), reminderID, FollowUpResult(result), note)
+func (a *FollowUpPortAdapter) CompleteWithResult(ctx context.Context, reminderID string, result, note string) error {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return a.svc.CompleteWithResult(ctx, reminderID, FollowUpResult(result), note)
 }
 
-func (a *FollowUpPortAdapter) Cancel(reminderID string) error {
-	return a.svc.Cancel(context.Background(), reminderID)
+func (a *FollowUpPortAdapter) Cancel(ctx context.Context, reminderID string) error {
+	ctx, err := requireTenantCtx(ctx)
+	if err != nil {
+		return err
+	}
+	return a.svc.Cancel(ctx, reminderID)
 }
 
 func (a *FollowUpPortAdapter) ResultInfo(result string) (stage string, ok bool) {

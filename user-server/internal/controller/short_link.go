@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/utils/response"
 	cardsvc "hivemtk-user/internal/service/cards"
@@ -158,8 +159,21 @@ func (c *ShortLinkController) AccessShortLink(ctx *gin.Context) {
 		return
 	}
 
+	// 公开入口：客户端自报的 ip/user_agent 可伪造，既污染访问流水也会让
+	// 「短码+IP」防爆破计数被轮换字段绕过。一律以本次连接为准。
+	req.IP = ctx.ClientIP()
+	req.UserAgent = ctx.GetHeader("User-Agent")
+
 	resp, err := c.shortLinkService.AccessShortLink(ctx.Request.Context(), &req)
 	if err != nil {
+		var rateLimit *cardsvc.ShortLinkRateLimitError
+		if errors.As(err, &rateLimit) {
+			retryAfter := int(rateLimit.RetryAfter.Seconds())
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			ctx.Header("Retry-After", strconv.Itoa(retryAfter))
+		}
 		response.Error(ctx, accessErrorStatus(err), err.Error())
 		return
 	}
@@ -168,6 +182,21 @@ func (c *ShortLinkController) AccessShortLink(ctx *gin.Context) {
 }
 
 func accessErrorStatus(err error) int {
+	var rateLimit *cardsvc.ShortLinkRateLimitError
+	if errors.As(err, &rateLimit) {
+		return http.StatusTooManyRequests
+	}
+	switch {
+	case errors.Is(err, cardsvc.ErrShortLinkPasswordRequired),
+		errors.Is(err, cardsvc.ErrShortLinkPasswordWrong):
+		return http.StatusUnauthorized
+	case errors.Is(err, cardsvc.ErrShortLinkInactive):
+		return http.StatusForbidden
+	case errors.Is(err, cardsvc.ErrShortLinkNotFound):
+		return http.StatusNotFound
+	}
+
+	// 兼容仍以字符串返回的历史错误，按关键字兜底。
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "密码"):

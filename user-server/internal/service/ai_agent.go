@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -542,8 +543,9 @@ func (s *ChannelAgentBindingService) ReplaceBinding(ctx context.Context, channel
 //
 // 路由优先级：
 //  1. chat_id 精确匹配 → 这个群/会话专属 agent
-//  2. account 级默认绑定（chat_id IS NULL）
-//  3. 兜底 fallback
+//  2. channel_accounts.auto_reply_agent_id（渠道账号配置的权威绑定）
+//  3. account 级默认绑定（chat_id IS NULL，历史兼容）
+//  4. 兜底 fallback
 //
 // chatID 为空字符串时退化到旧行为（只看 account 级默认）。
 // 返回 nil, nil 表示未绑定（调用方回退默认配置）。
@@ -553,20 +555,60 @@ func (s *ChannelAgentBindingService) LoadAgentForChannel(ctx context.Context, ch
 		chat = chatID[0]
 	}
 
-	var binding *model.ChannelAgentBinding
-	var err error
 	if chat != "" {
-		binding, err = s.repo.ResolveBinding(ctx, channelType, accountID, chat)
-	} else {
-		binding, err = s.repo.GetPrimaryByChannelAccount(ctx, channelType, accountID)
+		binding, err := s.repo.ResolveBinding(ctx, channelType, accountID, chat)
+		if err != nil {
+			return nil, err
+		}
+		if binding != nil {
+			return s.agentSvc.LoadContext(ctx, binding.AgentID)
+		}
 	}
+	// channel_accounts.auto_reply_agent_id 是渠道账号配置口的权威绑定列；
+	// 只读 channel_agent_bindings 会让「账号里选了智能体」的配置不生效，
+	// 推理落到默认 agent，出站 attribution 落 unknown（2026-11-29 全链路实测）。
+	if accCtx := s.loadAccountAutoReplyAgent(ctx, accountID); accCtx != nil {
+		return accCtx, nil
+	}
+	if chat == "" {
+		binding, err := s.repo.GetPrimaryByChannelAccount(ctx, channelType, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if binding != nil {
+			return s.agentSvc.LoadContext(ctx, binding.AgentID)
+		}
+	}
+	return nil, nil
+}
+
+// loadAccountAutoReplyAgent 读取渠道账号上配置的客服智能体。
+// accountID 非数字（渠道侧字符串账号）或账号未启用/未配置时返回 nil，由调用方继续兜底。
+func (s *ChannelAgentBindingService) loadAccountAutoReplyAgent(ctx context.Context, accountID string) *AgentContext {
+	id, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 32)
+	if err != nil || id == 0 {
+		return nil
+	}
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return nil
+	}
+	repo := repository.NewChannelAccountRepository()
+	if !repo.Available() {
+		return nil
+	}
+	acc, err := repo.GetByID(ctx, tid, uint(id))
+	if err != nil || acc == nil || acc.ID != uint(id) || acc.TenantID != tid {
+		return nil
+	}
+	if acc.Status != 1 || acc.AutoReplyAgentID == nil || *acc.AutoReplyAgentID == 0 {
+		return nil
+	}
+	agentCtx, err := s.agentSvc.LoadContext(ctx, *acc.AutoReplyAgentID)
 	if err != nil {
-		return nil, err
+		return nil
 	}
-	if binding == nil {
-		return nil, nil
-	}
-	return s.agentSvc.LoadContext(ctx, binding.AgentID)
+	return agentCtx
 }
 
 func NormalizeChannelType(ch string) string {

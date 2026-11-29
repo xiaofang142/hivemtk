@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"hivemtk-user/internal/browser_automation/model"
@@ -103,20 +102,10 @@ func invalidInput(format string, a ...any) error {
 	return &InvalidInputError{Msg: fmt.Sprintf(format, a...)}
 }
 
-// ValidateURL scheme 白名单：仅 http/https（防 chrome://、file://、内网 file 探测）
+// ValidateURL 是浏览器导航 URL 的兼容入口：统一转到导航策略层
+// （scheme/私网/元数据/数字主机名/用户凭据/DNS 复核）。
 func ValidateURL(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return ErrInvalidURL
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return ErrInvalidURL
-	}
-	if u.Host == "" {
-		return ErrInvalidURL
-	}
-	return nil
+	return ValidateNavigationURL(raw)
 }
 
 // requireTaskPlatform 平台必填（B21）：空值一律拒绝，不再缺省任何平台。
@@ -193,7 +182,9 @@ func validateStepsCapabilities(t *model.BrowserTask) error {
 }
 
 func (s *TaskService) Create(ctx context.Context, userID uint, t *model.BrowserTask) error {
-	if err := ValidateURL(t.Url); err != nil {
+	// F-S059-01：起始 URL + 编排里每个显式 open_tab target 都要过导航策略。
+	// 只校验 task.url 时，步骤里的 open_tab 可以带 file:/// 或内网地址直达 Host。
+	if err := validateTaskNavigation(t); err != nil {
 		return err
 	}
 	// 平台必填且必须是已注册适配器（P5 注册表唯一入口 + P4 fails-loudly）
@@ -250,7 +241,8 @@ func (s *TaskService) Update(ctx context.Context, id, userID uint, mutator func(
 	if err := mutator(t); err != nil {
 		return nil, err
 	}
-	if err := ValidateURL(t.Url); err != nil {
+	// F-S059-01：编辑面与创建面同口径（改 task.url/steps 同样能改出内网导航目标）
+	if err := validateTaskNavigation(t); err != nil {
 		return nil, err
 	}
 	// 编辑也是平台的门：把 platform 清空等于让执行面按「无平台」跑（B21 fail-open 回归位）
@@ -348,6 +340,10 @@ func (s *TaskService) Publish(ctx context.Context, id, userID uint) error {
 	}
 	// Publish 是进入可执行态的唯一门：平台在这里再校验一次（历史行/直改库都可能带空值）
 	if err := requireTaskPlatform(t); err != nil {
+		return err
+	}
+	// F-S059-01：草稿/历史行可能在导航策略上线前落库，进入可执行态前必须重新过一遍
+	if err := validateTaskNavigation(t); err != nil {
 		return err
 	}
 	// 能力校验也在这里再走一遍：Create 之后平台适配器可能已经变了（能力删了/加了），
@@ -538,6 +534,11 @@ func (s *TaskService) RunTask(ctx context.Context, taskID, userID uint, retryCou
 	if err := requireTaskPlatform(t); err != nil {
 		return nil, err
 	}
+	// F-S059-01：执行面再静态校验一次导航目标（历史行/直改库可以绕过 Create/Update）。
+	// 解析期复核在 dispatchStep/executeBrain 的 openTab 调用点做，那里拿得到执行 ctx。
+	if err := validateTaskNavigation(t); err != nil {
+		return nil, err
+	}
 	// 幂等：同任务已有运行中 session 则拒绝（并发触发防重，靠 DB 唯一性兜底竞态）
 	runningByTask, err := s.sessionRepo.CountRunningByTask(ctx, userID, taskID)
 	if err != nil {
@@ -563,9 +564,16 @@ func (s *TaskService) RunTask(ctx context.Context, taskID, userID uint, retryCou
 
 	// 主 Profile 熔断门：同平台被封后新任务拒绝，需人工恢复（单 Profile 无他号可换，
 	// 熔断行由 Executor.detectBlockedIfFatal 命中时经 recordProfileBlocked 写入）。
+	// F-S060-04：读失败必须 fail-closed。旧写法 `err == nil && h.Blocked` 把 DB 错误
+	// 与「没有熔断行」并成一类——一次抖动就会让已封号的 Profile 继续接新任务。
+	// 只有 RecordNotFound（= 从未熔断）可以放行；其余错误原样上抛成 5xx。
 	if s.profileHealthRepo != nil {
 		platform := taskPlatformID(t)
-		if h, err := s.profileHealthRepo.GetByPlatform(ctx, platform); err == nil && h != nil && h.Blocked {
+		h, err := s.profileHealthRepo.GetByPlatform(ctx, platform)
+		if err != nil && !repository.IsProfileHealthNotFound(err) {
+			return nil, fmt.Errorf("主 Profile 熔断状态不可读，拒绝下发（fail-closed）: %w", err)
+		}
+		if h != nil && h.Blocked {
 			return nil, stateConflict("主 Profile 在 %s 被拦截（%s），已熔断暂停，需人工恢复后重试", platform, h.Reason)
 		}
 	}
@@ -586,6 +594,12 @@ func (s *TaskService) RunTask(ctx context.Context, taskID, userID uint, retryCou
 		Status: "created",
 	}
 	if err := s.sessionRepo.Create(ctx, session); err != nil {
+		// F-S060-01：应用层两道 count 是「先查后插」，并发下两个请求会同时读到 0。
+		// 库级部分唯一索引（v3.120.0）是真正的收口；冲突语义与 ErrUserBusy 相同
+		// （同 Host 只能有一个会话在跑），不能冒成 500 让前端以为服务端坏了。
+		if errors.Is(err, repository.ErrInflightSessionConflict) {
+			return nil, ErrUserBusy
+		}
 		return nil, err
 	}
 	if retryCount > 0 {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 	"strings"
@@ -59,12 +60,8 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 	}
 
 	currentTags := GetCustomerTags(customer)
-	tagSet := make(map[string]bool)
+	oldTagSet := make(map[string]bool, len(currentTags))
 	for _, tag := range currentTags {
-		tagSet[tag] = true
-	}
-	oldTagSet := make(map[string]bool, len(tagSet))
-	for tag := range tagSet {
 		oldTagSet[tag] = true
 	}
 
@@ -80,7 +77,7 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 
 	removedTags := make([]string, 0)
 	for _, tag := range autoTags {
-		if !tagSet[tag.Name] || tag.Rule == "" {
+		if !oldTagSet[tag.Name] || tag.Rule == "" {
 			continue
 		}
 		var parsed map[string]any
@@ -97,43 +94,64 @@ func (s *AutoTagger) EvaluateAndTag(ctx context.Context, customerID string) erro
 		}
 		addedAt, hasAt := addedAtByTag[tag.Name]
 		if s.shouldRemoveTag(rcMap, events, addedAt, hasAt && hasAddedAt, now) {
-			if oldTagSet[tag.Name] {
-				removedTags = append(removedTags, tag.Name)
-			}
-			delete(tagSet, tag.Name)
+			removedTags = append(removedTags, tag.Name)
 		}
 	}
 
 	customerData := s.buildCustomerDataSnapshot(ctx, customer, events)
 
+	matchedTags := make([]string, 0, len(autoTags))
 	for _, tag := range autoTags {
 		ruleStr := tag.Rule
 		if ruleStr == "" {
 			continue
 		}
 
-		matched := s.evaluateRuleWithEvents(ctx, customerData, ruleStr)
-
-		if matched {
-			tagSet[tag.Name] = true
+		if s.evaluateRuleWithEvents(ctx, customerData, ruleStr) {
+			matchedTags = append(matchedTags, tag.Name)
 		}
 	}
 
-	newTags := make([]string, 0, len(tagSet))
-	for tag := range tagSet {
-		newTags = append(newTags, tag)
-	}
-
-	if err := SetCustomerTags(customer, newTags); err != nil {
+	// F-S076-01：只把增删增量交给仓储在行锁内合并写入，不再整行 Save。
+	// 并发事件各自读到同一份快照时，后写不再覆盖先写；读后被删除的客户也不会复活。
+	finalTags, err := s.applyTagChanges(ctx, customerID, matchedTags, removedTags)
+	if err != nil {
 		return err
 	}
+	finalTagSet := make(map[string]bool, len(finalTags))
+	for _, tag := range finalTags {
+		finalTagSet[tag] = true
+	}
 
-	s.recordNewAssignments(ctx, customerID, oldTagSet, tagSet, autoTags)
+	// 以落库后的最终标签为准：并发打标新增的标签同样要补 assignment；
+	// 移除只针对确实已不在客户标签里的项，避免删掉并发重新写入的标签关联。
+	s.recordNewAssignments(ctx, customerID, oldTagSet, finalTagSet, autoTags)
 	for _, removedTag := range removedTags {
+		if finalTagSet[removedTag] {
+			continue
+		}
 		_ = s.assignRepo.DeleteByCustomerAndTag(ctx, customerID, removedTag)
 	}
 
-	return s.custRepo.Update(ctx, customer)
+	return nil
+}
+
+// customerTagWriter 是 custRepo 的原子标签写入窄切片（*repository.customerRepository 实现）。
+// 不并入 repository.CustomerRepository：该接口已有大量测试桩实现，扩接口会连锁改桩。
+type customerTagWriter interface {
+	ApplyTagChange(ctx context.Context, customerID string, add, remove []string) ([]string, error)
+}
+
+// applyTagChanges 只写 customers.tags 列，不再整行回写。
+//
+// 仓储未实现 customerTagWriter 时返回错误而不是退回整行 Update：整行回写正是
+// F-S076-01 的数据丢失/复活路径，宁可失败也不静默退化。
+func (s *AutoTagger) applyTagChanges(ctx context.Context, customerID string, add, remove []string) ([]string, error) {
+	writer, ok := s.custRepo.(customerTagWriter)
+	if !ok {
+		return nil, fmt.Errorf("自动标签：客户仓储未提供原子标签写入能力（ApplyTagChange）")
+	}
+	return writer.ApplyTagChange(ctx, customerID, add, remove)
 }
 
 func (s *AutoTagger) loadAssignmentTimes(ctx context.Context, customerID string) (map[string]time.Time, bool) {

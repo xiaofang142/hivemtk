@@ -7,6 +7,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// InflightSessionUniqueIndex 同用户同时在途（created/active）会话至多一条的
+// 部分唯一索引名（v3.120.0 迁移创建）。名称是仓储判 23505 与迁移建索引的共同真源：
+// 两处各写一份字符串，改了一处就会出现「索引建了但仓储认不出冲突」的静默失效。
+const InflightSessionUniqueIndex = "uq_browser_sessions_user_inflight"
+
 // BrowserSession Chrome tab 会话（一次执行 = 一个 session）
 // Chrome "寄生"式：复用主 Profile、后台 tab、不抢焦点
 // G9 死字段收口：title/llm_plan/hand_latency_ms/console_errors 四列——

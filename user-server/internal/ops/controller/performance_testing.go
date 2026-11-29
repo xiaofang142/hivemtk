@@ -2,6 +2,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -31,7 +32,13 @@ func (c *PerformanceTestController) RunTest(ctx *gin.Context) {
 	}
 	record, err := c.svc.RunTest(ctx.Request.Context(), req)
 	if err != nil {
-		response.Error(ctx, http.StatusInternalServerError, "压测启动失败: "+err.Error())
+		// 参数类错误（target_url 非法/并发或时长越界）回 400；其余按服务故障处理，
+		// 且不把内部错误原文透给调用方。
+		if errors.Is(err, service.ErrPerfParamInvalid) {
+			response.Error(ctx, http.StatusBadRequest, err.Error())
+			return
+		}
+		response.Error(ctx, http.StatusInternalServerError, "压测启动失败，请稍后重试")
 		return
 	}
 	response.Success(ctx, record, "压测已启动")
