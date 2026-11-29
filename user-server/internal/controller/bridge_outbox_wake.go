@@ -33,8 +33,23 @@ func (c *BridgeOutboxWakeController) Stream(ctx *gin.Context) {
 		response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge account scope required"})
 		return
 	}
-	boundCtx, _, err := bridge.BridgeTenantForRequest(ctx.Request, channel, accountID)
+	boundCtx, identity, err := bridge.BridgeTenantForRequest(ctx.Request, channel, accountID)
 	if err != nil {
+		response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge tenant scope unavailable"})
+		return
+	}
+	// wake 的订阅键必须与出站认领键完全一致（channel_accounts 行 ID）。
+	// 这里不接受“平台标识提示”：认领器 Publish 用规范行 ID，传第三方 ID 的订阅
+	// 永远收不到信号，还会让持 A 账号识别码的连接挂到 B 账号的键上。
+	if identity != nil {
+		if identity.AccountID == "" || identity.AccountID != accountID {
+			response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge account scope mismatch"})
+			return
+		}
+		if canonical := bridge.NormalizeBridgeChannel(identity.Channel); canonical != "" {
+			channel = canonical
+		}
+	} else if tenant.IsMultiTenant() {
 		response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge tenant scope unavailable"})
 		return
 	}
