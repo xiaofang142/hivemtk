@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""FAQ 种子租户作用域静态闸 —— `fix_website_faq_seed.sql` 不许再写死 tenant 1 / agent 1。
+"""FAQ 种子租户作用域静态闸 —— 两个手工 FAQ 脚本不许再写死 tenant 1 / agent 1。
 
-为什么需要它（T-P1-0350 / S169 F-S169-15）：
+覆盖范围（T-P1-0350 / S169 F-S169-15）：
+  - `scripts/fix_website_faq_seed.sql`
+  - `scripts/import_website_faq.sql`
 
-`scripts/fix_website_faq_seed.sql` 原本把 `tenant_id = 1 AND agent_id = 1` 写进 10 条
-UPDATE；INSERT 列清单没有 `tenant_id`（依赖列默认值 1），4 条 VALUES 行硬编码
-`agent_id = 1`；幂等 NOT EXISTS 与末尾自检 SELECT 同样写死 1。脚本注释却宣称支持
-`-v tid=... -v aid=...` 的本地验证方式 ⇒ 带变量执行仍把 FAQ 写进 tenant 1 / agent 1，
-在商户实例上还会覆盖该商户 `ai_agents.id=1` 的 FAQ（跨租户数据注入）。
+为什么需要它：
 
-这类脚本不在任何自动迁移路径上，CI 也没有 SQL 执行面，所以写死值可以躺很久没人发现。
-本闸把「租户/智能体作用域必须来自 psql 变量」变成可重复执行的机械判据。
+`fix_website_faq_seed.sql` 原本把 `tenant_id = 1 AND agent_id = 1` 写进 10 条 UPDATE；
+INSERT 列清单没有 `tenant_id`（依赖列默认值 1），4 条 VALUES 行硬编码 `agent_id = 1`；
+幂等 NOT EXISTS 与末尾自检 SELECT 同样写死 1。
 
-判据（任一命中即 rc=1）：
+`import_website_faq.sql` 虽然已把 VALUES/WHERE 改成 psql 变量，但守卫是
+`\\warn + \\quit 2`；psql 的 `\\quit N` 不会设置退出码，缺变量时 rc 仍是 0。
 
-  1. 注释外的 SQL 不得出现 `tenant_id = 1` / `agent_id = 1`，也不得出现旧 VALUES
-     行形状 `TRUE, 1, NOW()`（agent_id 字面量 1）。
+两个脚本都不在任何自动迁移路径上，CI 也没有 SQL 执行面，所以这类缺陷可以躺很久
+没人发现。本闸把「租户/智能体作用域必须来自 psql 变量，缺失时必须 rc≠0」变成
+可重复执行的机械判据。
+
+判据（对两个文件各自适用；任一命中即 rc=1）：
+
+  1. 注释外的 SQL 不得出现 `tenant_id = 1` / `agent_id = 1`（含 `'1'` 写法），
+     也不得出现旧 VALUES 行形状 `TRUE, 1, NOW()`（agent_id 字面量 1）。
   2. 必须有 `\\if :{?tid}` 与 `\\if :{?aid}` 两个守卫，且各自 else 分支同时含
      `\\warn` 与 `RAISE EXCEPTION`；`\\set ON_ERROR_STOP on` 必须在第一个守卫之前。
      —— psql 的 `\\quit N` **不会**设置退出码（`N` 只触发 "extra argument ignored"
@@ -34,10 +40,11 @@ rc 口径（与 scripts/check-sql-secrets.py 一致）：
   2 与 1 必须分开：2 是「这一维没判定」，不能读成绿。
 
 执行：
-  - `python3 scripts/check-faq-seed-tenant-scope.py`
-  - 换文件：`python3 scripts/check-faq-seed-tenant-scope.py --file <path>`
+  - `python3 scripts/check-faq-seed-tenant-scope.py`（默认检查上述两个文件）
+  - 换文件：`python3 scripts/check-faq-seed-tenant-scope.py --file <path> --file <path>`
   - 牙齿：`python3 scripts/check-faq-seed-tenant-scope.py --self-check`
-    （只喂内存夹具，证明各条判据能开火、干净样本不误伤；不在工作树里造文件）
+    （合成夹具 + 对两个真实文件做内存变异，证明两文件都能判绿/判红；
+    不在工作树里造文件）
 """
 
 from __future__ import annotations
@@ -55,7 +62,10 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_TARGET = REPO / "scripts" / "fix_website_faq_seed.sql"
+DEFAULT_TARGETS = (
+    REPO / "scripts" / "fix_website_faq_seed.sql",
+    REPO / "scripts" / "import_website_faq.sql",
+)
 
 # 旧脚本的写死形状（注释剥掉后再匹配，避免把说明文字当成违规）。
 HARDCODED = (
@@ -395,6 +405,61 @@ def self_check() -> int:
         if not problems:
             failures.append("牙口失效：%s 未命中任何判据" % label)
 
+    # 两个真实文件都必须判绿；各自做内存变异后必须判红。
+    # 这样 self-check 直接证明「两个文件」都在判据覆盖内，而不是只验一份合成样本。
+    mutation_count = 0
+    for target in DEFAULT_TARGETS:
+        if not target.is_file():
+            failures.append("真实文件缺失：%s" % target)
+            continue
+        try:
+            text = target.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            failures.append("真实文件读取失败：%s（%s）" % (target, exc))
+            continue
+
+        problems = inspect(text)
+        if problems:
+            failures.append(
+                "%s 当前应判绿却判红：\n  %s" % (target.name, "\n  ".join(problems))
+            )
+            continue
+
+        mutations = (
+            (
+                "写死 tenant_id = 1",
+                text.replace("tenant_id = :'tid'::bigint", "tenant_id = 1", 1),
+            ),
+            (
+                "去掉 ON_ERROR_STOP",
+                text.replace("\\set ON_ERROR_STOP on", "", 1),
+            ),
+            (
+                "守卫用 \\quit 2 冒充非零退出",
+                re.sub(
+                    r"DO \$\$ BEGIN RAISE EXCEPTION '[^']*'; END \$\$;",
+                    lambda _match: "\\quit 2",
+                    text,
+                    count=1,
+                ),
+            ),
+            (
+                "删除 aid 守卫",
+                re.sub(r"\\if :\{\?aid\}.*?\\endif", "", text, flags=re.S),
+            ),
+            (
+                "INSERT 列清单缺 tenant_id",
+                text.replace("(tenant_id, question,", "(question,", 1),
+            ),
+        )
+        for label, mutated in mutations:
+            if mutated == text:
+                failures.append("%s 变异夹具失效：%s 没有改动文本" % (target.name, label))
+            elif not inspect(mutated):
+                failures.append("%s 变异后未判红：%s" % (target.name, label))
+            else:
+                mutation_count += 1
+
     if failures:
         print("── FAQ 种子租户作用域闸自检（FAILED）──", file=sys.stderr)
         for failure in failures:
@@ -402,7 +467,9 @@ def self_check() -> int:
         return 2
 
     print(
-        "OK self-check：干净样本 0 命中；%d 个坏样本全部按预期判红" % len(BAD_SAMPLES)
+        "OK self-check：干净样本 0 命中；%d 个坏样本全部判红；"
+        "2 个真实文件判绿，且 %d 个内存变异全部判红"
+        % (len(BAD_SAMPLES), mutation_count)
     )
     return 0
 
@@ -411,38 +478,52 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="FAQ 种子租户作用域静态闸")
     parser.add_argument(
         "--file",
-        default=str(DEFAULT_TARGET),
-        help="待检查的 SQL 文件（默认 scripts/fix_website_faq_seed.sql）",
+        action="append",
+        default=None,
+        help="待检查的 SQL 文件，可重复；默认检查 fix/import 两个 FAQ 种子脚本",
     )
-    parser.add_argument("--self-check", action="store_true", help="只跑内存牙齿夹具")
+    parser.add_argument("--self-check", action="store_true", help="跑合成夹具与真实文件变异")
     args = parser.parse_args()
 
     if args.self_check:
         return self_check()
 
-    target = Path(args.file)
-    if not target.is_file():
-        print("✗ 目标文件不存在：%s（rc=2：区分「没扫」与「零命中」）" % target, file=sys.stderr)
-        return 2
-    try:
-        text = target.read_text(encoding="utf-8")
-    except OSError as exc:
-        print("✗ 目标文件读取失败：%s（%s）" % (target, exc), file=sys.stderr)
+    targets = [Path(p) for p in args.file] if args.file else list(DEFAULT_TARGETS)
+    if not targets:
+        print("✗ 没有待检查文件（rc=2：区分「没扫」与「零命中」）", file=sys.stderr)
         return 2
 
-    problems = inspect(text)
-    if problems:
+    all_problems: list[tuple[Path, list[str]]] = []
+    for target in targets:
+        if not target.is_file():
+            print(
+                "✗ 目标文件不存在：%s（rc=2：区分「没扫」与「零命中」）" % target,
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            text = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            print("✗ 目标文件读取失败：%s（%s）" % (target, exc), file=sys.stderr)
+            return 2
+        problems = inspect(text)
+        if problems:
+            all_problems.append((target, problems))
+
+    if all_problems:
         print("── FAQ 种子租户作用域闸（FAILED）──")
-        for problem in problems:
-            print("  %s: %s" % (target.name, problem))
+        for target, problems in all_problems:
+            for problem in problems:
+                print("  %s: %s" % (target.name, problem))
         print()
         print("判据见脚本头注释；修复方向：tid/aid 全程走 psql 变量，缺失时 rc≠0 且不写库。")
         return 1
 
-    print(
-        "OK faq-seed-tenant-scope：%s 的 UPDATE / INSERT / NOT EXISTS / 自检全部绑定 "
-        ":'tid' / :'aid'，且无写死 1" % target.name
-    )
+    for target in targets:
+        print(
+            "OK faq-seed-tenant-scope：%s 的 UPDATE / INSERT / NOT EXISTS / 自检全部绑定 "
+            ":'tid' / :'aid'，且无写死 1" % target.name
+        )
     return 0
 
 
