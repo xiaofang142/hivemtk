@@ -24,6 +24,21 @@ import (
 // ErrChatChannelNotFound 渠道不存在（控制器据此回 404，而不是 400）
 var ErrChatChannelNotFound = errors.New("渠道不存在")
 
+// chatChannelStore 是 ChatChannelService 依赖的仓储契约。
+// 生产装配仍传 *repository.ChatChannelRepository；抽象出来是为了让作用域判据
+// 能在不连库的单元测试里验证"系统作用域绝不走主键读取"。
+type chatChannelStore interface {
+	Create(ctx context.Context, channel *model.ChatChannel) error
+	Updates(ctx context.Context, id uint, updates map[string]any) error
+	UpdateField(ctx context.Context, id uint, field string, value any) error
+	GetByID(ctx context.Context, id uint) (*model.ChatChannel, error)
+	GetByChannelID(ctx context.Context, channelID string) (*model.ChatChannel, error)
+	GetByAppKey(ctx context.Context, appKey string) (*model.ChatChannel, error)
+	ListByQuery(ctx context.Context, q repository.ChatChannelListQuery) ([]model.ChatChannel, int64, error)
+	IncrementVisitorCount(ctx context.Context, channelID string) error
+	IncrementSessionCount(ctx context.Context, channelID string) error
+}
+
 // ChatChannelService 客服 Web Widget 渠道管理服务
 //
 // 职责：
@@ -35,7 +50,7 @@ var ErrChatChannelNotFound = errors.New("渠道不存在")
 // 五层架构：Service 层，依赖 Repository，被 Controller 调用。
 // service 层禁止直接持有/调用 *gorm.DB，db 仅在构造期用于绑定 repository。
 type ChatChannelService struct {
-	repo *repository.ChatChannelRepository
+	repo chatChannelStore
 }
 
 // NewChatChannelService 构造 ChatChannelService
@@ -399,9 +414,13 @@ func (s *ChatChannelService) GetByChannelID(ctx context.Context, channelID strin
 	if strings.TrimSpace(channelID) == "" {
 		return nil, errors.New("channel_id 不能为空")
 	}
-	if id, err := strconv.ParseUint(channelID, 10, 64); err == nil {
-		if ch, err2 := s.repo.GetByID(ctx, uint(id)); err2 == nil && ch != nil {
-			return ch, nil
+	// F-S078-02：系统作用域（公开入口尚未绑定租户）绝不接受自增主键引用；
+	// 它绕过 channel_id/app_key 的租户自证守卫，等于拿任意 id 认领别人的租户。
+	if !tenant.IsSystemScope(ctx) {
+		if id, err := strconv.ParseUint(channelID, 10, 64); err == nil {
+			if ch, err2 := s.repo.GetByID(ctx, uint(id)); err2 == nil && ch != nil {
+				return ch, nil
+			}
 		}
 	}
 	if err := guardSystemScopeChannelKey(ctx, "channel_id", channelID); err != nil {
