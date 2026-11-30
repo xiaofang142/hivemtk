@@ -34,6 +34,10 @@ if (manifest.version !== version) {
 // 发 1.0.3 时又只改了标题、正文还是上一版内容 —— 两次都把变更说明说错。
 // 现在发版前必须为当前 package.json version 补一节，漏了 npm run release 直接红。
 const CHANGELOGS = {
+  '1.3.13': `- 本轮扩展代码无功能变更；随平台/服务端发版同步版本。
+- 配套修复：平台商户身份不再被租户登记覆盖；租户注册 IP 改走可信 Docker 网关后记录真实公网 IP；
+  签名心跳刷新商户 last_seen_at（活跃商户统计恢复）；租户列表新增「注册 IP」列；
+  外部通知路由 target 缺失/非法时落 no_target 审计历史。`,
   '1.3.12': `- 统一消息总线线路协议：全部上行/下行/SSE/wake/能力端点迁移到 canonical /api/channelbus/*，
   与服务端删除旧 /api/bridge/* 后的线路保持一致（旧路径不再兼容）。
 - 下行 ack 闭环补齐：items 回传 claimed_at/push_attempts，msg_ids 分支携带 fence，
