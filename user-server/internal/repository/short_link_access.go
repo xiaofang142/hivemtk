@@ -30,6 +30,13 @@ func NewShortLinkAccessRepository(db *gorm.DB) ShortLinkAccessRepository {
 	return &shortLinkAccessRepository{db: db}
 }
 
+// NewShortLinkAccessRepositoryDefault 默认构造（全局句柄；与传 GetDB() 同语义）。
+// AV-04c：service/cards/tiktok_card.go 装配收口——句柄解析收回仓储层，
+// service 层禁止直取全局 DB 句柄。
+func NewShortLinkAccessRepositoryDefault() ShortLinkAccessRepository {
+	return NewShortLinkAccessRepository(GetDB())
+}
+
 func (r *shortLinkAccessRepository) Create(ctx context.Context, access *model.ShortLinkAccess) error {
 	return r.db.WithContext(ctx).Create(access).Error
 }
