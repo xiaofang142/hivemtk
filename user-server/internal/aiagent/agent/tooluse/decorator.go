@@ -4,8 +4,11 @@ import (
 	"context"
 	"math"
 	"math/rand/v2"
+	"strconv"
 	"sync/atomic"
 	"time"
+
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
 )
 
 type ToolHandler func(ctx context.Context, args map[string]any) (ToolResult, error)
@@ -28,7 +31,17 @@ type ToolContext struct {
 type toolContextKey struct{}
 
 func WithToolContext(ctx context.Context, tc *ToolContext) context.Context {
-	return context.WithValue(ctx, toolContextKey{}, tc)
+	ctx = context.WithValue(ctx, toolContextKey{}, tc)
+	// 同步发布可信调用方身份到低层级包可见的 context 键（避免它们反向 import
+	// tooluse 造成循环依赖）。CallerID 优先，其次 UserID 的十进制串。
+	callerID := ""
+	if tc != nil {
+		callerID = tc.CallerID
+		if callerID == "" && tc.UserID != 0 {
+			callerID = strconv.FormatUint(uint64(tc.UserID), 10)
+		}
+	}
+	return toolidentity.WithCallerID(ctx, callerID)
 }
 
 func GetToolContext(ctx context.Context) *ToolContext {

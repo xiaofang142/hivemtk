@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -37,7 +39,7 @@ func TestRagRetrievalServiceImpl_Search_CacheHit(t *testing.T) {
 		MaxQueryLength: 1000, DefaultTopK: 5, DefaultSimilarityThreshold: 0.3, MinSimilarityThreshold: 0.1,
 		MaxChunkSize: 1000, DefaultChunkOverlap: 100, MaxDocLength: 10000,
 	})
-	ctx := context.Background()
+	ctx := toolidentity.WithCallerID(context.Background(), "u1")
 
 	storage.SaveKnowledgeBase(ctx, KnowledgeBaseInfo{ID: "cache_kb", OwnerID: "u1"})
 	assert.NoError(t, service.IndexDocuments(ctx, "cache_kb", []Document{{ID: "d1", Content: "缓存测试文档"}}))
