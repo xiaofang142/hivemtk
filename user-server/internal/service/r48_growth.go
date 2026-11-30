@@ -19,6 +19,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -31,7 +32,23 @@ type WebhookSubscription = model.WebhookSubscription
 
 // Webhook 事件常量
 
-var webhookOutClient = &http.Client{Timeout: 5 * time.Second}
+// validateWebhookTargetURL 是出站 webhook 目标 URL 的校验缝（默认严格档：拒绝私网/环回/userinfo/fragment）。
+// 测试可通过替换此变量放宽；负例用例必须显式恢复为严格档。
+var validateWebhookTargetURL = urlguard.ValidateEgressHTTPURL
+
+// newWebhookOutClient 构造生产用出站客户端：带拨号期 SSRF 复校的 Transport，且禁用自动重定向
+// （避免 302 跳到内网目标绕过配置期校验）。测试缝集中在此，便于负例用例锁定生产档。
+var newWebhookOutClient = func() *http.Client {
+	return &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+var webhookOutClient = newWebhookOutClient()
 
 const (
 	webhookReplayMaxAttempts = 8
@@ -64,8 +81,8 @@ func NewWebhookSubServiceFromGlobal() *WebhookSubService { return NewWebhookSubS
 
 // Create 创建订阅（URL 必须 http(s)，secret 自动生成）
 func (s *WebhookSubService) Create(ctx context.Context, url, events string) (*model.WebhookSubscription, error) {
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return nil, fmt.Errorf("url 必须以 http(s):// 开头")
+	if err := validateWebhookTargetURL(url); err != nil {
+		return nil, fmt.Errorf("url 非法或不是公网地址: %w", err)
 	}
 	if strings.TrimSpace(events) == "" {
 		events = "all"
@@ -154,6 +171,10 @@ func webhookDeliveryID(sub model.WebhookSubscription, event string, body []byte)
 }
 
 func deliverWebhookOnce(sub model.WebhookSubscription, event string, body []byte) (status string, attempts int, responseCode int, err error) {
+	// 运行期再校验一次：存量坏行可能是旧版本写入的私网地址，必须在发起请求前挡住。
+	if err := validateWebhookTargetURL(sub.URL); err != nil {
+		return "dead_letter", 1, 0, fmt.Errorf("webhook 目标非法: %w", err)
+	}
 	reqCtx, cancel := context.WithTimeout(context.Background(), utils.ShortTimeout)
 	defer cancel()
 	req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, sub.URL, strings.NewReader(string(body)))

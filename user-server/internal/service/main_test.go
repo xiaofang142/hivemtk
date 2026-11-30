@@ -14,9 +14,11 @@
 package service
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/config"
@@ -56,6 +58,12 @@ func TestMain(m *testing.M) {
 		panic("创建测试用 install.lock 目录失败: " + err.Error())
 	}
 	_ = os.Setenv("INSTALL_LOCK_PATH", filepath.Join(installLockDir, "install.lock"))
+
+	// service 包大量 webhook 投递用例用 httptest 127.0.0.1 作为订阅 URL；
+	// 统一在此放宽写口/投递口两道 SSRF 校验，避免逐用例改动。
+	// F-S096-03 负例用例内部会显式恢复严格档（见 r48_webhook_ssrf_test.go）。
+	validateWebhookTargetURL = func(string) error { return nil }
+	webhookOutClient = &http.Client{Timeout: 5 * time.Second}
 
 	code := m.Run()
 	storagetest.Sweep(".")
