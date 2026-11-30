@@ -1179,8 +1179,8 @@ const fetchConversations = async () => {
     const res = await inboxApi.listConversations(params)
     const data = res?.data || res || {}
     conversations.value = data.list || []
-    // 群聊按 group_key 只读折叠成一张卡；单聊原样保留各自绑定。
-    groupCards.value = partitionInboxConversations(conversations.value).groups
+    // grouped=true 时服务端已按群卡片分页；这里只做只读折叠展示，不再按时间重排。
+    groupCards.value = partitionInboxConversations(conversations.value, true).groups
     pagination.total = data.total || 0
   } catch (e) {
     console.error('[inbox] fetchConversations', e)

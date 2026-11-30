@@ -4,6 +4,13 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 统一收件箱群卡片分页修复（待发布）
+
+- **根因**：`GET /api/inbox/conversations` 按原始 `inbox_conversations` 行分页，前端 `partitionInboxConversations` 只对当前页做群折叠；同一群的多个会话行跨页时会重复显示成多张卡片（线上 tenant 18 的「成都非正常人类精神研究院」58 行、「来碗红苕稀饭」47 行等）。
+- **修复**：Controller/Service/Repository 增加 `grouped=true`（或 `1`）；grouped 分支先取全部命中行（上限 20000，超限告警）并补最新消息/T10 群元数据，再按 `platform|account|groupName` 折叠为群卡片，`total` 取折叠后卡片数，最后按卡片分页；单聊行原样保留。非 grouped 路径不变。前端请求带 `grouped=true`，`partitionInboxConversations(list, keepOrder=true)` 不再按时间重选代表卡/重排分组，保留服务端自然顺序。
+- **验证**：`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`、161 包 ok（`/tmp/gotest-grouped-final.log`）；新增 `TestInboxGroupedPagination_FoldsBeforePage` 验证先折叠再分页。前端 `npm run lint:check` 0 errors（6 个既有 warnings），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-grouped-final2.log`）。
+- **合并**：本轮 `git fetch --all --prune` 后 hivemtk-user 与双远端均 0/0；sagex/assetdpo 同步；hivemtk-platform 快进 3 个远端提交（`36763bb → 31c290e`，仅 regress 脚本，未触碰其他会话的 payment_callback 修改）。
+
 ## 2026-11-30 · 消息自然顺序（client_seq/occurred_at）全链路改造（已发布：API + SPA；APK 见发布条目）
 
 - **背景与根因**：旧链路只有 `message_hub.sent_at`（落库/到达时间），补报、重试、合并窗口都会改变展示顺序；`inbox_conversations.last_message_id` 长期为 0，默认按 `pinned DESC, id DESC` 排序，和消息真实发生顺序不一致。SageX QQ 群 `0|com.tencent.mobileqq|g:ranker_group` 因通知标题未归一化产生 1595 个 `conversation_id`，会话身份不稳定；客户端没有序号，重试会重算 envelope `sent_at`；AI 去抖窗口按到达顺序反转内容，goroutine+信号量不保证按会话 FIFO；`OutboundReply.ReplyToEventID` 协议字段存在但 WS 从未写入，回复无法锚定入站消息。

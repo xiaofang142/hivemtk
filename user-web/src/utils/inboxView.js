@@ -65,7 +65,7 @@ const convTime = (conv) => {
  * 代表卡取最近活跃的一条；不能命名的群退化为自己的单卡，不与其他群误并。
  * 客户/线索绑定（customer_id）保持原样，不回填、不改写。
  */
-export function partitionInboxConversations(list) {
+export function partitionInboxConversations(list, keepOrder = false) {
   const singles = []
   const groupMap = new Map()
   for (const conv of Array.isArray(list) ? list : []) {
@@ -94,7 +94,8 @@ export function partitionInboxConversations(list) {
       if (id && !card.ids.includes(id)) card.ids.push(id)
     }
     card.members = Math.max(card.members, card.conversations.length, Number(conv.member_count || 0) || 0)
-    if (convTime(conv) > convTime(card.representative)) card.representative = conv
+    // 服务端 grouped 已按自然顺序给出代表卡，客户端不再按时间重选/重排。
+    if (!keepOrder && convTime(conv) > convTime(card.representative)) card.representative = conv
   }
   const groups = [...groupMap.values()].map((card) => {
     const rep = card.representative
@@ -110,7 +111,7 @@ export function partitionInboxConversations(list) {
       customer_name: card.name
     }
   })
-  groups.sort((a, b) => convTime(b) - convTime(a))
+  if (!keepOrder) groups.sort((a, b) => convTime(b) - convTime(a))
   return { singles, groups }
 }
 
@@ -146,7 +147,7 @@ export function buildInboxListParams(form, page, pageSize) {
   const f = form || {}
   // 默认服务端排序 = 自然序号倒序；置顶仍由服务端最高优先级处理。
   // 「待首次回复」筛选自带 waiting_since ASC 语义，不能强加序号排序覆盖它。
-  const params = { page, page_size: pageSize }
+  const params = { page, page_size: pageSize, grouped: 'true' }
   if (f.order_by) {
     params.order_by = f.order_by
   } else if (f.filter !== 'awaiting_first_reply') {

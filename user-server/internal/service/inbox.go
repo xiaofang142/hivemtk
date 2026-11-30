@@ -214,6 +214,8 @@ type InboxQuery struct {
 	// T10 会话类型（"single" | "group"）与用户昵称（CRM 绑定人）筛选。
 	ConversationType string
 	Nickname         string
+	// Grouped=true 时服务端先折叠群聊再分页，避免同一群跨页重复出现为多张卡。
+	Grouped bool
 }
 
 type InboxAssignRequest struct {
@@ -490,6 +492,7 @@ func (s *InboxService) List(ctx context.Context, q InboxQuery) ([]*model.InboxCo
 		Filter:           q.Filter,
 		ConversationType: q.ConversationType,
 		Nickname:         q.Nickname,
+		Grouped:          q.Grouped,
 	})
 	if err != nil {
 		return nil, 0, err

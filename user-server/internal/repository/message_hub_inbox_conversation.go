@@ -124,6 +124,9 @@ type InboxConversationQuery struct {
 	ConversationType string
 	// Nickname T10 用户昵称筛选：匹配 customer_name / customer_id（CRM 绑定的具体人）。
 	Nickname string
+	// Grouped 按群卡片分页：先按同一口径折叠群聊再分页，
+	// 避免同一群的成员会话散落在多页、前端二次折叠后出现重复群卡。
+	Grouped bool
 }
 
 // SetDB 注入 db（用于测试）

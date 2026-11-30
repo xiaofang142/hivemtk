@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 // inboxGroupConvPredicate T10 群聊判定 SQL（只读，不依赖新增列）。
@@ -126,6 +127,34 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 		orderBy = "waiting_since ASC"
 	}
 
+	// 群卡片分页：必须先在全量匹配集上折叠再切片。
+	// 否则同一群的成员会话散落在多页，前端只能按页折叠，翻页时会重复出现同一张群卡。
+	if q.Grouped {
+		const maxGroupScan = 20000
+		var all []*model.InboxConversation
+		if err := tx.Order(orderBy).Limit(maxGroupScan).Find(&all).Error; err != nil {
+			return nil, 0, err
+		}
+		if len(all) >= maxGroupScan {
+			logger.Warnf("[inbox] grouped list hit scan cap %d, result may be incomplete: page=%d", maxGroupScan, q.Page)
+		}
+		r.attachLatestMessages(ctx, all)
+		if err := r.AttachT10ConversationMeta(ctx, all); err != nil {
+			logger.Warnf("[inbox] grouped list attach T10 meta failed: %v", err)
+		}
+		folded := foldInboxGroupCards(all)
+		total = int64(len(folded))
+		start := (q.Page - 1) * q.PageSize
+		if start > len(folded) {
+			start = len(folded)
+		}
+		end := start + q.PageSize
+		if end > len(folded) {
+			end = len(folded)
+		}
+		return folded[start:end], total, nil
+	}
+
 	var list []*model.InboxConversation
 	if err := tx.Order(orderBy).
 		Offset((q.Page - 1) * q.PageSize).
@@ -136,6 +165,56 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 
 	r.attachLatestMessages(ctx, list)
 	return list, total, nil
+}
+
+// foldInboxGroupCards 按群展示键折叠全量会话，返回已按服务端顺序排好的卡片列表。
+// 代表卡取首次出现的行（已按自然序号倒序），因此整页顺序不会被客户端二次重排打乱。
+func foldInboxGroupCards(list []*model.InboxConversation) []*model.InboxConversation {
+	cards := make([]*model.InboxConversation, 0, len(list))
+	byKey := make(map[string]*model.InboxConversation, len(list))
+	for _, c := range list {
+		if c == nil {
+			continue
+		}
+		if !c.IsGroup || c.GroupKey == "" {
+			cards = append(cards, c)
+			continue
+		}
+		rep, ok := byKey[c.GroupKey]
+		if !ok {
+			rep = c
+			rep.ConversationIDs = uniqueStrings(append(append([]string{}, c.ConversationIDs...), c.ConversationID))
+			byKey[c.GroupKey] = rep
+			cards = append(cards, rep)
+			continue
+		}
+		seen := make(map[string]bool, len(rep.ConversationIDs))
+		for _, id := range rep.ConversationIDs {
+			seen[id] = true
+		}
+		for _, id := range append(append([]string{}, c.ConversationIDs...), c.ConversationID) {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				rep.ConversationIDs = append(rep.ConversationIDs, id)
+			}
+		}
+		if c.MemberCount > rep.MemberCount {
+			rep.MemberCount = c.MemberCount
+		}
+	}
+	return cards
+}
+
+func uniqueStrings(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, s := range in {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, list []*model.InboxConversation) {
