@@ -145,6 +145,9 @@ func (c *WeComHealthController) GetHealthSummary(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
+	// 出参脱敏：summary.RiskAccounts 是完整账号（含五个密钥字段），
+	// 与 GetRiskAccounts / ListAccountsWithHealth 同口径（D-37）。
+	maskAccountHealthSummary(summary)
 	response.Success(ctx, summary, "查询成功")
 }
 
