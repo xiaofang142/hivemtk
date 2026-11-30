@@ -43,7 +43,7 @@ DO $$
 DECLARE
     web_embed_channel_id BIGINT;
     r RECORD;
-    code text;
+    new_code text;
     raw_bytes bytea;
     new_account_id BIGINT;
 BEGIN
@@ -62,7 +62,7 @@ BEGIN
         EXCEPTION WHEN undefined_function THEN
             raw_bytes := digest(md5(random()::text || r.id::text || clock_timestamp()::text), 'sha256');
         END;
-        code := 'cid_' || rtrim(translate(encode(raw_bytes, 'base64'), E'+/', '-_'), '=');
+        new_code := 'cid_' || rtrim(translate(encode(raw_bytes, 'base64'), E'+/', '-_'), '=');
 
         INSERT INTO channel_accounts (
             tenant_id, channel_id, name, remark, type,
@@ -73,7 +73,7 @@ BEGIN
             r.channel_name,
             '由 chat_channel #' || r.id || ' 迁移',
             'dm',
-            code,
+            new_code,
             CASE WHEN r.status = 'active' THEN 1 ELSE 0 END,
             now(), now()
         )
