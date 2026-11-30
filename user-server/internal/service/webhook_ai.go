@@ -387,7 +387,11 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	// done，runAIGeneration 一进来就 `ctx.Done()` 跳过（日志「runAIGeneration ctx
 	// 取消，跳过」），AI 回复永远不产生。WithoutCancel 保留 trace/租户/关联值。
 	genCtx := context.WithoutCancel(ctx)
-	go s.runAIGeneration(genCtx, channel, accountID, p, hubMsg, in, agentCtx)
+	// 有 client_seq 的消息按会话 FIFO 执行，回复顺序与客户端捕获顺序一致；
+	// 旧消息保持原有并发语义。
+	dispatchAIGenerationInOrder(genCtx, hubMsg, func() {
+		s.runAIGeneration(genCtx, channel, accountID, p, hubMsg, in, agentCtx)
+	})
 	return true
 }
 
@@ -540,6 +544,18 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 	if meta.CorrelationID != "" {
 		extra["correlation_id"] = meta.CorrelationID
 	}
+	if meta.ClientSeq > 0 {
+		extra["client_seq"] = meta.ClientSeq
+	}
+	if meta.ConversationKey != "" {
+		extra["conversation_key"] = meta.ConversationKey
+	}
+	if meta.ReplyToEventID != "" {
+		extra["reply_to_event_id"] = meta.ReplyToEventID
+	}
+	if meta.ReplyToSeq > 0 {
+		extra["reply_to_seq"] = meta.ReplyToSeq
+	}
 	if meta.SessionWebhook != "" {
 		extra["session_webhook"] = meta.SessionWebhook
 		if meta.SessionWebhookExpiredAt > 0 {
@@ -558,6 +574,17 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 			extra["group_name"] = meta.GroupName
 		}
 	}
+	// 无序号的行必须写 NULL：部分唯一索引允许多个 NULL，但不允许同一会话多行都是 0。
+	var clientSeq, replyToSeq *int64
+	if meta.ClientSeq > 0 {
+		v := meta.ClientSeq
+		clientSeq = &v
+	}
+	if meta.ReplyToSeq > 0 {
+		v := meta.ReplyToSeq
+		replyToSeq = &v
+	}
+	occurredAt := meta.EffectiveSentAt(time.Now())
 	visibility := model.VisibilityPublic
 	var audience model.JSONStrings
 	evidence := model.JSONMap{"source": "channel_ingress"}
@@ -580,7 +607,12 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		GroupID:            meta.GroupID,
 		PlatformMsgID:      meta.PlatformMsgID,
 		IsRead:             true,
-		SentAt:             meta.EffectiveSentAt(time.Now()),
+		SentAt:             occurredAt,
+		OccurredAt:         &occurredAt,
+		ClientSeq:          clientSeq,
+		ConversationKey:    meta.ConversationKey,
+		ReplyToEventID:     meta.ReplyToEventID,
+		ReplyToSeq:         replyToSeq,
 		Visibility:         visibility,
 		AudienceJSON:       audience,
 		VisibilityEvidence: evidence,

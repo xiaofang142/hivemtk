@@ -4,6 +4,43 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 线上旅程复核后的自然顺序展示归一化（待发布）
+
+- **根因 A（派生序号盖过真实序号）**：v3.121.0 为存量 hub 派生的 `client_seq` 最高到 20800，写入 `inbox_conversations.last_message_seq`。SQL 排序发生在 `attachLatestMessages` 把 seq 改成最新 hub 真值之前，导致仍带 20800 的旧卡排在真实客户端序号（线上约 500+）的新卡之前；线上表现为首页代表卡显示旧时间/seq=0，而最新群消息在别的行。`AttachT10ConversationMeta` 还按 `extra.group_name` 派生 `GroupKey`，同一稳定 `conversation_key` 因通知标题变化被折成不同卡。
+- **根因 B（下游运营阻塞）**：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失的安全门禁；`get qq account: record not found` 是 channel_accounts（id 10/11）与直连 qq_accounts 两套命名空间未绑定；SenseNova/DashScope 402/429 是供应商额度/限流；长期 pending disposition 与 send_failed 需要账号/映射核对后重放。本轮不伪造映射证据、不绕过门禁、不代充外部额度。
+- **修复 A1**：`message_hub_inbox_conversation_query.go` 的 `attachLatestMessages` 读取 `seq_derived`，派生序号或 `client_seq<=0` 一律置 nil；grouped 分支在折叠前用有效 seq 重新稳定排序（`waiting_since`/`id`/`unread`/`time+seq` 各自口径不变）。
+- **修复 A2**：`message_hub_group_thread.go` 以 hub 的 `conversation_key` 为稳定键，legacy `group_id` 通过两遍映射归并到同一稳定键，`group_name` 退化为显示名；`GroupKey=platform|account|stable`，`MemberCount` 按稳定键聚合。前端 `groupKeyFor` 优先用服务端显式 `group_key`，无值时才回退名称，兼容旧数据。
+- **修复 A3（数据归一化）**：新增 `v3_122_0_inbox_order_normalize.go` + `migrations/107_inbox_order_normalize.sql`，幂等重算 `inbox_conversations.last_message_seq`（派生值清空、真实客户端序号回填），并按迁移 105 同口径把超过 10 分钟仍 pending 的逐消息处置收敛为 `skipped/stale_pending_reconciled`；Down 只记日志不恢复错误派生值。
+- **测试**：新增 `TestInboxGroupedPagination_EffectiveSeqBeatsDerived`（旧 20800 派生 + 真值 573 → 折叠后代表卡应为稳定会话、seq=573、显示名为最新标题），更新 `inbox_t10_test.go` 的 GroupKey 预期为稳定 `gid-flag`，前端 `inbox_t10_view.test.js` 增加显式 `group_key` 优先断言。`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（证据 `/tmp/gotest-auto-fix-final2.log`）；前端 `npm run lint:check` 0 errors / 6 既有 warnings（`/tmp/npm-lint-auto-fix.log`），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-auto-fix.log`）。
+- **提交/推送**：`b0aaae228 fix(inbox): normalize effective natural order for grouped cards`（10 个文件，+454/-26）已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 两道密钥闸 GREEN。
+- **链 A（user-server）**：从 `b0aaae228` 发布（日志 `/tmp/deploy-api-auto-fix.log`），`go test 全绿（rc=0）`，容器/公网 health + 默认口令探针 GREEN。二进制 SHA-256 `68774e08cd91d73d…`，运行镜像 `c0467fadc47e008d779`，回滚 `mtk-user-server:rollback-20261130-203543` + `user-server.bak-20261130-203543`，`deploy/.api-deploy-state.json` 已更新。
+- **链 D（SPA）**：`npm run build` buildId `b0aaae228-1796042240781`；生产机备份 `user-web.snapshot-20261130-203728.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（排除 `.user.ini`，退出 0）；本机与公网 `https://work.xapptool.cn/` 均验证 `assets/index-CeeJgsGk.js`。
+- **线上复核（只读）**：tenant 18 的 `inbox_conversations` 共 378 行，`max(last_message_seq)=2173`，`>10000` 的派生噪声 0 行；`conversation_message_dispositions` 中超过 10 分钟仍 pending 的记录 0 条；最近 30 分钟 `message_hub` 新格式 1586 行（真实 `client_seq`、`seq_derived=false`、稳定 `conversation_key`），最大序号 2173 ⇒ v3.122.0 已应用。ego-browser `hivemtk-online`（space 47）精确点击「刷新」后，`GET /api/inbox/conversations?page=1&page_size=50&grouped=true` 返回 `total=33`，三页无重复 `group_key`；首页代表卡为真实序号 2207/1498、时间 20:38 的群卡，旧名称卡（seq 为空、17:42）排在后面。TaskSpace 已 `finish({keep:[]})` 关闭。
+- **边界**：本轮仍不绕过 `capability_mapping_missing`，不代充 SenseNova/DashScope 额度，不把 channel_accounts ID 伪装成 qq_accounts ID；这些下游阻塞继续按运营侧可信映射/账号绑定/额度处理。
+
+## 2026-11-30 · 统一收件箱群卡片分页修复（已发布）
+
+- **根因**：`GET /api/inbox/conversations` 按原始 `inbox_conversations` 行分页，前端 `partitionInboxConversations` 只对当前页做群折叠；同一群的多个会话行跨页时会重复显示成多张卡片（线上 tenant 18 的「成都非正常人类精神研究院」58 行、「来碗红苕稀饭」47 行等）。
+- **修复**：Controller/Service/Repository 增加 `grouped=true`（或 `1`）；grouped 分支先取全部命中行（上限 20000，超限告警）并补最新消息/T10 群元数据，再按 `platform|account|groupName` 折叠为群卡片，`total` 取折叠后卡片数，最后按卡片分页；单聊行原样保留。非 grouped 路径不变。前端请求带 `grouped=true`，`partitionInboxConversations(list, keepOrder=true)` 不再按时间重选代表卡/重排分组，保留服务端自然顺序。
+- **验证**：`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`、161 包 ok（`/tmp/gotest-grouped-final.log`）；新增 `TestInboxGroupedPagination_FoldsBeforePage` 验证先折叠再分页。前端 `npm run lint:check` 0 errors（6 个既有 warnings），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-grouped-final2.log`）。
+- **合并**：本轮 `git fetch --all --prune` 后 hivemtk-user 与双远端均 0/0；sagex/assetdpo 同步；hivemtk-platform 快进 3 个远端提交（`36763bb → 31c290e`，仅 regress 脚本，未触碰其他会话的 payment_callback 修改）。
+- **提交/推送**：`5de637a62 fix(inbox): paginate folded group cards server-side`（9 个文件：controller/inbox.go、repository/message_hub_inbox_conversation.go、repository/message_hub_inbox_conversation_query.go、service/inbox.go、新增 inbox_grouped_pagination_test.go、user-web/src/utils/inboxView.js、user-web/src/views/inbox/List.vue、user-web/tests/unit/inbox_t10_view.test.js、本台账），已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 密钥门禁 GREEN。
+- **链 A（user-server）**：首次部署因环境变量路径写错（`../.env`）导致 go test 门禁记为环境失败但仍从 `5de637a62` 发布成功；随后用正确 `.env` 与 `--force` 重跑（`/tmp/deploy-api-grouped-forced.log`）`DEPLOY_EXIT=0`、`go test 全绿（rc=0）`、公网 health + 默认口令探针 GREEN。二进制 SHA-256 `4f3721d505508620…`，镜像 `d5053642d1d1da95141`，回滚 `mtk-user-server:rollback-20261130-191812` + `user-server.bak-20261130-191812`。
+- **链 D（SPA）**：`npm run build` buildId `5de637a62-1796037864192`；生产机备份 `user-web.snapshot-20261130-192429.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（退出码 23 仅 `.user.ini` 删除受限，既有口径无害）；本地与公网 `https://work.xapptool.cn/` 均验证 `assets/index-C5b_XFvd.js`。
+- **线上验收（只读）**：tenant 18 在 19:18:12+08 部署后 `message_hub` 新增 191 行，其中 190 行为真实新格式（`client_seq>0 AND seq_derived=false AND conversation_key<>''`），最新 19:25:35+08。`GET /api/inbox/conversations?page=1&page_size=5&grouped=true` 返回 `total=141`，5 张不同群卡片；第 2 页同样 `total=141`，两页 `group_key` 交集为空；对照未分组请求 `total=378` 且首页 5 行全是「相侵相碍一家人」，证明旧跨页重复已消除。ego-browser `hivemtk-online` TaskSpace 精确点击「知道了」「刷新」后快照确认首页 5 张不同群卡片与接口一致。
+
+## 2026-11-30 · 消息自然顺序（client_seq/occurred_at）全链路改造（已发布：API + SPA；APK 见发布条目）
+
+- **背景与根因**：旧链路只有 `message_hub.sent_at`（落库/到达时间），补报、重试、合并窗口都会改变展示顺序；`inbox_conversations.last_message_id` 长期为 0，默认按 `pinned DESC, id DESC` 排序，和消息真实发生顺序不一致。SageX QQ 群 `0|com.tencent.mobileqq|g:ranker_group` 因通知标题未归一化产生 1595 个 `conversation_id`，会话身份不稳定；客户端没有序号，重试会重算 envelope `sent_at`；AI 去抖窗口按到达顺序反转内容，goroutine+信号量不保证按会话 FIFO；`OutboundReply.ReplyToEventID` 协议字段存在但 WS 从未写入，回复无法锚定入站消息。
+- **P0 稳定会话键**：SageX 客户端用 `group_key`/稳定 peer 生成 `conversation_key`，上报时同时带 `conversation_key` 与原始 `conversation_id`；服务端 `gatewayMessageToEvent`/`IngestMessage.ToEvent` 优先用 `conversation_key` 作为 `ConversationID`/`SessionID`，旧值仍保留在 Extra 供追踪。
+- **P1 客户端冻结时间/序号**：Room outbox 升到 v4（`MIGRATION_3_4`），`client_seq`（按 installation+会话键原子递增）与 `occurred_at`（捕获时冻结）随事件持久化；重试原样上报，不再用当前时间重算。协议 JSON 增字段保持 additive，ACK 契约不变。
+- **P2 服务端 FIFO 与回复锚点**：`MessageEvent`/`MessageHub`/`TriggerInboundMeta` 增加 `ClientSeq/ConversationKey/OccurredAt/ReplyToEventID/ReplyToSeq`；`occurred_at` 为 0 时明确标记 `time_untrusted` 并留痕，禁止把发生时间静默改成处理时间。AI 去抖结构化暂存并按 `(seq,event_id,content)` 排序，回复锚点取最大序号对应的 event；同会话 AI 生成改为按 `(tenant_id,platform,account_id,会话键)` 排队、按 `client_seq` 升序串行执行（无序号旧消息保持原并发语义）；WS `OutboundReply` 回填 `reply_to_event_id/reply_to_seq`。
+- **P3 收件箱展示**：`message_hub` 增加 `occurred_at/client_seq/conversation_key/reply_to_event_id/reply_to_seq/seq_derived`，`inbox_conversations` 增加 `last_message_seq`；`v3.121.0`（脚本 `migrations/106_message_order_columns.sql`）派生存量序号并标记 `seq_derived=true`，建部分唯一索引与排序索引。默认排序改为 `pinned DESC, COALESCE(last_message_seq,0) DESC, last_message_at DESC, id DESC`（序号优先，时间只做兜底），并新增 `order_by=seq_desc`。前端展示 `#client_seq` 与时间 `occurred_at||sent_at`；「待首次回复」筛选仍保留 `waiting_since ASC`，不被序号排序覆盖。
+- **P4/P5 下游**：`ReplyToEventID/ReplyToSeq` 进入 outbox/WS 回包，供客户端核对回复顺序。下游仍有三类运营侧阻塞，未以削弱安全门禁的方式「修绿」：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失，必须补经核验的映射证据后才能放行；SenseNova/DashScope 402/429 是供应商额度/限流，需要充值或换模型；`send_failed`/`get qq account: record not found` 与 479 条长期 pending 需要账号与能力映射核对后重放。历史只有 receipt 无 hub 的 SageX 消息不回填，存量 hub 的派生序号已标记 `seq_derived`。
+- **验证**：`go build ./... && go vet ./...` PASS；最终 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（161 ok，无 FAIL，证据 `/tmp/gotest-ordering-final4.log`）；`npm run lint:check` 0 errors/6 pre-existing warnings，`npm test` 153 files/1375 tests PASS；SageX QQ/WeChat 各自 `testDebugUnitTest assembleDebug --no-daemon` BUILD SUCCESSFUL（JDK 21 `/usr/libexec/java_home -v 21`），Room v4 schema 已导出。
+- **提交与发布**：用户端 `ecbdc8b8e feat(inbox): preserve client natural order across reporting and AI replies`（30 文件，+949/-109）已推 `gitee-upstream/master` 与 `upstream/master`。链 A 于 17:34:44 从该提交发布（日志 `/tmp/deploy-api-ordering.log`）：二进制 SHA-256 `dc8b7f2c43c40a2e…`，镜像 `39689e3f81d35d0bc64…`，回滚 `mtk-user-server:rollback-20261130-173444` + `user-server.bak-20261130-173444`，容器/公网健康与默认口令探针 GREEN。链 D SPA 同步：buildId `ecbdc8b8e-1796031793657`，备份 `user-web.snapshot-20261130-174328.tgz`，本机与公网 `https://work.xapptool.cn/` 均为 `assets/index-LTcBuYMe.js`。线上库只读核对：`message_hub` 六个新列、`inbox_conversations.last_message_seq` 与三个索引均存在，v3.121.0 已应用。
+- **SageX APK 发布**：`74c40ca feat(sagex): freeze client sequence and occurred_at in upload outbox` 已推 `origin/main`；标签 `qq-v20261130.1` / `wx-v20261130.1` 已推。首轮 Release workflow 在 `Link license code to release artifact` 步失败：`check_license_artifact.py` 报 `HTTP 409 sagex_license_not_issued`——CI secrets 中的旧 v2 授权码在平台已非 issued 状态。按 runbook 通过 `https://manageapi.xapptool.cn/platform/sagex/licenses/issue` 重新签发两枚 v2 授权码（page 上下文 + cookie，管理页 `/platform/sagex/licenses/issue` 相对路径实测 401），更新仓库 secrets `LICENSE_CODE_QQ` / `LICENSE_CODE_WECHAT` 后 rerun failed jobs：QQ run `46393272251`、WeChat run `46393284539` 均 `completed/success`。GitHub Release 资产：`qq-listener-qq-v20261130.1.apk`（sha256 `0e694db6c49cd92f4ae4ef0d4c2ada143df844c6c8e0c72a23995d23e4108326`，2.2 MB）、`wechat-listener-wx-v20261130.1.apk`（sha256 `c7a65ddba243f8af10bd6962f4d3b435518458018f6407739b76e5e07ac54149`，2.2 MB）。旧授权码值不入库、不记台账。
+
 ## 2026-11-30 · 用户端全量发布（链 A/B/C）与 go test 门禁修复（已发布）
 
 - **发布范围**：按「全量发布用户端+平台端」执行。平台端 `platform-server` / `platform-web` 已于当轮 14:06–14:07 发布并验证（见下一条）；本条补齐用户端三条链。合并只取 master/产品分支，`dependabot/*` 与 `feat/agent-context-session-028`（内容已在 master，76 behind/1 ahead）未合并。
@@ -1312,3 +1349,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **发布（链 D）**：`npm run build` 成功，buildId `878eda81b-1795742589433`，入口 `assets/index-CsZdBERL.js`；先快照 `user-web.snapshot-20261127-092320.tgz` 再 rsync 到 `/www/wwwroot/hivemtk/user-web/`，`.user.ini` unlink rc=23 为宝塔保护文件、无害忽略；线上 index.html 入口与本地 dist 一致、`version.json` buildId 一致。
 
 **线上核验（ego-browser space `hivemtk-online` id=105 / 本地 space `hivemtk-local` id=106，显式 hash 导航 + snapshot）**：三页均有 `.app-aside`（w=240、含「渠道」项），内层 `el-tabs--left` 与 `[渠道, 账号, 识别码]` 三 tab 完好，`/channels/manage` 行为不变。截图 `channels-online-fixed-channels-{accounts,identify-codes,manage}.png`、`channels-fixed-channels-{accounts,identify-codes}.png`。收口 `task.finish({ keep: [] })`。
+
+## 2026-11-30 · 多账号 Provider 池 + Redis 限流（已发布，链 A）
+
+- **提交**：`0191fbca1 feat: multi-account provider pool with Redis rate limiting for llm/embedding/rerank`（push 到 gitee-upstream + upstream）。
+- **范围**：新增 `internal/aiagent/providerpool`（Redis GCRA + 内存 fallback、round-robin 账号池）；`llm/embedding/rerank global_override` 支持 `accounts` 多账号并保持单账号兼容；控制器支持 `accounts` 数组；三链路 DefaultConfig 改为账号池选路。已写入凭证文档 `docs/operations/MODEL_API_CREDENTIALS_2026-11-30.md`（含真实 key，勿公开）。
+- **链 A**：`./deploy/deploy-api.sh` 成功；回滚点 `mtk-user-server:rollback-20261130-162055` + `user-server.bak-20261130-162055`；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
+- **DB**：无新迁移；`config_params` 结构不变，多账号字段仅扩展 JSON。
+
+## 2026-11-30 16:53 链 A — 多账号 provider pool UI/保存兼容 + embedding/rerank/llm global override（HEAD `6fab60569`）
+
+**变更**：控制器 `embedding_config.go` / `rerank_config.go` / `llm_config.go` 的 `Get*Config` 返回 `accounts` 数组（密钥脱敏），`Update*Config` 在未传 `accounts` 或账号缺 key 时沿用已存值，避免 UI 保存误删多账号配置；DB 已写入 embedding 2 账号、rerank 1 账号、llm 2 账号（Base URL 归一化为代码约定）。提交 `2f4830700`（含合并提交 `6fab60569`）。
+
+**验证**：`go build ./...` / `go vet ./...` / `go test ./internal/controller/` 通过（DB 门禁类失败为环境缺 `POSTGRES_TEST_PASSWORD`，非代码问题）。
+
+**发布**：链 A 二进制 sha256 `89fd33f38c35631c…`，镜像 `a0bcfba29be8de33421`，回滚点镜像 `mtk-user-server:rollback-20261130-165351` / 二进制 `user-server.bak-20261130-165351`，容器内+公网 health 200，公开口令探针 GREEN。

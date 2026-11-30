@@ -108,20 +108,28 @@ type MessageEvent struct {
 	// SenderAvatar 发送者头像 URL（M-2 客户头像链路，2026-11-11）：与 SenderName 同语义 ——
 	// 桥端 1v1 私信抓「对方」头像，群聊/抓不到时为空。列宽同 media_url（varchar(500)），
 	// 入库前由 TruncateMediaURL 收口（channelgw ToEvent/HistoryToEvent 与 persist 双保险）。
-	SenderAvatar   string                    `json:"sender_avatar,omitempty"`
-	SenderType     string                    `json:"sender_type,omitempty"`
-	ReceiverID     string                    `json:"receiver_id,omitempty"`
-	MsgType        string                    `json:"msg_type"`
-	Content        string                    `json:"content"`
-	MediaURL       string                    `json:"media_url,omitempty"`
-	ConversationID string                    `json:"conversation_id,omitempty"`
-	IsGroup        bool                      `json:"is_group,omitempty"`
-	GroupID        string                    `json:"group_id,omitempty"`
-	IsAIReply      bool                      `json:"is_ai_reply,omitempty"`
-	AIAgent        string                    `json:"ai_agent,omitempty"`
-	Extra          map[string]any            `json:"extra,omitempty"`
-	Timestamp      time.Time                 `json:"timestamp"`
-	History        []MessageEventHistoryItem `json:"history,omitempty"`
+	SenderAvatar   string         `json:"sender_avatar,omitempty"`
+	SenderType     string         `json:"sender_type,omitempty"`
+	ReceiverID     string         `json:"receiver_id,omitempty"`
+	MsgType        string         `json:"msg_type"`
+	Content        string         `json:"content"`
+	MediaURL       string         `json:"media_url,omitempty"`
+	ConversationID string         `json:"conversation_id,omitempty"`
+	IsGroup        bool           `json:"is_group,omitempty"`
+	GroupID        string         `json:"group_id,omitempty"`
+	IsAIReply      bool           `json:"is_ai_reply,omitempty"`
+	AIAgent        string         `json:"ai_agent,omitempty"`
+	Extra          map[string]any `json:"extra,omitempty"`
+	Timestamp      time.Time      `json:"timestamp"`
+	// OccurredAt 为客户端冻结的消息发生时间；零值表示上报方没有提供可信时间，
+	// 落库层必须显式标记 time_untrusted，不得静默用 now() 冒充。
+	OccurredAt time.Time `json:"occurred_at,omitempty"`
+	// ClientSeq / ConversationKey / ReplyTo* 为自然顺序链路的附加字段。
+	ClientSeq       int64                     `json:"client_seq,omitempty"`
+	ConversationKey string                    `json:"conversation_key,omitempty"`
+	ReplyToEventID  string                    `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq      int64                     `json:"reply_to_seq,omitempty"`
+	History         []MessageEventHistoryItem `json:"history,omitempty"`
 }
 
 // MessageEventHistoryItem 多轮历史中的单轮（与扩展 HistoryItem 对齐的轻量镜像）

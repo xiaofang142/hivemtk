@@ -1,0 +1,22 @@
+-- 109_drop_channel_identify_codes.sql
+--
+-- 删除渠道级识别码表 channel_identify_codes。
+--
+-- 背景（一账号一码）：
+--   识别码的唯一权威是 channel_accounts.identify_code —— 账号级、全局唯一
+--   （索引 global_uniq_channel_account_identify_code）。
+--   channel_identify_codes 是**渠道级**码：channel_id 唯一，一渠道一码。
+--   同渠道多账号会共用一个码，调用方无论怎么传都拿不到确定身份，
+--   与「一账号一码」直接冲突。
+--
+--   代码侧已全部移除对它的读写：
+--     - 凭证闸门 ValidIdentifyCodes 只读 channel_accounts
+--     - 解析器 GetByIdentifyCode 不再回落「渠道码 → 渠道 → 猜账号」
+--     - 管理面删除了渠道级查询端点，只保留账号级列表与轮转
+--     - 渠道删除不再级联清理本表
+--
+--   因此本表已是纯死表，直接 DROP。
+--
+-- 幂等：IF EXISTS，可重复执行。
+
+DROP TABLE IF EXISTS channel_identify_codes;

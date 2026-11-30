@@ -29,6 +29,12 @@ type TriggerInboundMeta struct {
 	PlatformMsgID   string
 	CorrelationID   string
 	OriginalSentAt  time.Time
+	// 自然顺序元数据：ReplyToEventID/ReplyToSeq 把 AI 回复钉回触发它的入站行，
+	// ClientSeq/ConversationKey 用于同会话内严格按捕获顺序处理。
+	ClientSeq       int64
+	ConversationKey string
+	ReplyToEventID  string
+	ReplyToSeq      int64
 }
 
 func WithSenderName(name string) TriggerInboundOption {
@@ -81,6 +87,16 @@ func WithCorrelationID(id string) TriggerInboundOption {
 
 func WithOriginalSentAt(at time.Time) TriggerInboundOption {
 	return func(m *TriggerInboundMeta) { m.OriginalSentAt = at }
+}
+
+// WithNaturalOrder 传递客户端冻结的自然顺序元数据（序号/稳定会话键/回复锚点）。
+func WithNaturalOrder(clientSeq int64, conversationKey, replyToEventID string, replyToSeq int64) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) {
+		m.ClientSeq = clientSeq
+		m.ConversationKey = conversationKey
+		m.ReplyToEventID = replyToEventID
+		m.ReplyToSeq = replyToSeq
+	}
 }
 
 // EffectiveSentAt 只有缺少权威原始时间时才允许兜底，禁止把入站时刻覆盖为处理时刻。

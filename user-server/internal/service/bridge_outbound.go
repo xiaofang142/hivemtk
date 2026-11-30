@@ -40,35 +40,8 @@ var errBridgeOutboundNotReady = errors.New("bridge outbound not ready: InboxIngr
 
 var globalInboxIngressService *InboxIngressService
 
-// GlobalSSEPublisher SSE 事件通知回调（由 bridge 包在初始化时设置）。
-//
-// 解耦：service 包不能 import bridge（避免循环依赖 bridge → service → bridge），
-// 故通过全局函数回调通知 bridge 包的 SSEBus.Publish。回调在独立 goroutine 中执行，
-// 不阻塞 DeliverBridgeOutbound 主路径。
-//
-// 参数：
-//   - ctx: **必须携带租户归属**。SSE 推送前的"出站认领"（ClaimOutboundForPush）
-//     要 UPDATE message_hub 这张租户表，on 模式下 ctx 不带租户即被隔离守卫
-//     fail-closed 拒绝 ⇒ 现场是 "[SSE] 出站认领报错，放弃本次推送（行仍待办，
-//     超时后重投）"——推送看着通了，其实每条都靠超时重投兜着。
-//     调用方在起 goroutine 前用 tenant.BackgroundWithTenant(ctx) 派生
-//     （保留租户归属、丢掉请求的取消信号），见本仓既有用法
-//     （account_domain.go / customer_session.go）。
-//   - channel, accountID: 渠道和账号标识
-//   - hubID: message_hub 表主键（用于 SSE id/Last-Event-ID）
-//   - convID: 会话 ID（用于前端路由）
-//   - msgType: 消息类型 (text/image/voice etc)
-//   - receiverID: 接收者 ID
-//   - content: 消息内容
-//   - isAIReply: 是否为 AI 回复
-//   - createdAt: 创建时间
-var GlobalSSEPublisher func(ctx context.Context, channel, accountID string, hubID uint64, convID, msgType, receiverID, content, mediaURL string, isAIReply bool, createdAt time.Time)
-
-// SetGlobalSSEPublisher 由 bridge 包在初始化时调用，注入 SSE 通知回调
-func SetGlobalSSEPublisher(fn func(ctx context.Context, channel, accountID string, hubID uint64, convID, msgType, receiverID, content, mediaURL string, isAIReply bool, createdAt time.Time)) {
-	GlobalSSEPublisher = fn
-	logger.Info("[SSE] GlobalSSEPublisher registered successfully")
-}
+// GlobalSSEPublisher / SetGlobalSSEPublisher 已移除：出站 SSE 通道下线，
+// 出站统一走 GET /api/channelbus/outbox 轮询认领，不再需要推送回调。
 
 // SetGlobalInboxIngressService 由 router.Setup 在装配完成后调用一次。
 func SetGlobalInboxIngressService(s *InboxIngressService) { globalInboxIngressService = s }
@@ -192,36 +165,9 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 		return 0, "", err
 	}
 
-	if GlobalSSEPublisher != nil {
-		// 进协程前把包级注入点快照成本地（check-async-global-read.py 同口径，reach 族
-		// 4176e599 同款）：体内直读全局会与测试 Cleanup 的 SetGlobalSSEPublisher 写回
-		// 构成 DATA RACE（-race 实证），生产语义不变（该 seam 运行期从不改）。
-		pub := GlobalSSEPublisher
-		// 派生带租户的 ctx：认领那一步要 UPDATE message_hub（租户表），
-		// on 模式下 ctx 不带租户会被隔离守卫 fail-closed 拒绝。
-		// BackgroundWithTenant 保留租户归属、丢掉请求的取消信号（请求早结束、
-		// 推送还没发出去时不能把推送一起取消）。
-		pubCtx := tenant.BackgroundWithTenant(ctx)
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Errorf("[SSE] panic recovered while publishing bridge outbound: %v", r)
-				}
-			}()
-			pub(
-				pubCtx,
-				channel, accountID,
-				uint64(h.ID),
-				h.ConversationID,
-				h.MsgType,
-				h.ReceiverID,
-				h.Content,
-				h.MediaURL,
-				h.IsAIReply,
-				h.CreatedAt,
-			)
-		}()
-	}
+	// SSE 推送已移除：出站 SSE 端点下线，出站统一走 GET /api/channelbus/outbox 轮询。
+	// 原这里会 GlobalSSEPublisher 起协程推送，但装配点已删、该变量恒为 nil，
+	// 保留只是一段永不执行的空判断。
 
 	return uint64(h.ID), h.MsgID, nil
 }

@@ -25,12 +25,17 @@ type stubAICall struct {
 	conversationID string
 	content        string
 	eventID        string
+	meta           TriggerInboundMeta
 }
 
 func (s *stubAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
+	var meta TriggerInboundMeta
+	for _, opt := range opts {
+		opt(&meta)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.calls = append(s.calls, stubAICall{conversationID: conversationID, content: content, eventID: eventID})
+	s.calls = append(s.calls, stubAICall{conversationID: conversationID, content: content, eventID: eventID, meta: meta})
 }
 
 func (s *stubAITrigger) count() int {
@@ -113,6 +118,49 @@ func TestAIDebounce_CoalesceWindow(t *testing.T) {
 
 	if strings.Index(last.content, "在吗") > strings.Index(last.content, "就是那个订单") {
 		t.Fatalf("合并内容应为时间序, got %q", last.content)
+	}
+}
+
+// TestAIDebounce_NaturalOrder 带客户端序号的补报/重试必须按 (seq,content) 升序合并，
+// 回复锚点取最大序号；不能沿用旧路径的「到达顺序反转」。
+func TestAIDebounce_NaturalOrder(t *testing.T) {
+	svc, stub, session := newDebounceFixture(t, 1)
+	ctx := context.Background()
+
+	arrivals := []struct {
+		seq     int64
+		content string
+	}{{2, "第二条"}, {1, "第一条"}, {3, "第三条"}}
+	wantEventID := ""
+	for _, a := range arrivals {
+		ev := debounceEvent(session, a.content, 1)
+		ev.ClientSeq = a.seq
+		ev.ConversationKey = "stable-group-key"
+		if a.seq == 3 {
+			wantEventID = ev.EventID
+		}
+		svc.triggerAIWithDebounce(ctx, ev)
+	}
+
+	deadline := time.Now().Add(4 * time.Second)
+	for stub.count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if stub.count() != 1 {
+		t.Fatalf("窗口关闭后应恰好触发 1 次 AI, got %d", stub.count())
+	}
+	last := stub.last()
+	for i, want := range []string{"第一条", "第二条", "第三条"} {
+		got := strings.Index(last.content, want)
+		if got < 0 {
+			t.Fatalf("合并内容应包含 %q, got %q", want, last.content)
+		}
+		if i > 0 && got <= strings.Index(last.content, []string{"第一条", "第二条", "第三条"}[i-1]) {
+			t.Fatalf("合并内容未按自然序号排序, got %q", last.content)
+		}
+	}
+	if last.meta.ClientSeq != 3 || last.meta.ReplyToSeq != 3 || last.meta.ReplyToEventID != wantEventID {
+		t.Fatalf("回复锚点应取最大序号: %+v", last.meta)
 	}
 }
 

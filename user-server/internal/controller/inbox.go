@@ -62,6 +62,7 @@ func (c *InboxController) List(ctx *gin.Context) {
 		Filter:           ctx.Query("filter"),
 		ConversationType: ctx.Query("conversation_type"),
 		Nickname:         ctx.Query("nickname"),
+		Grouped:          ctx.Query("grouped") == "true" || ctx.Query("grouped") == "1",
 	}
 	if v := ctx.Query("assigned_sop"); v != "" {
 		if n, err := strconv.ParseUint(v, 10, 32); err == nil {

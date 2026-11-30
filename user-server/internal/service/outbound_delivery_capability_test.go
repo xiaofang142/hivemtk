@@ -133,9 +133,7 @@ func TestOutboundDelivery_RawProducerGateDoesNotAffectInbound(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 	ctx := tenant.WithTenantID(context.Background(), 501)
-	previous := GlobalSSEPublisher
-	GlobalSSEPublisher = nil
-	t.Cleanup(func() { GlobalSSEPublisher = previous })
+	// SSE 推送已彻底移除，无需再临时置 nil 屏蔽回调。
 	for _, direction := range []string{"", "outbound"} {
 		h := &model.MessageHub{TenantID: 501, MsgID: "raw-" + direction, Platform: "douyin_shop", AccountID: "raw-account", Direction: direction, MsgType: "image", Content: "raw"}
 		before := *h

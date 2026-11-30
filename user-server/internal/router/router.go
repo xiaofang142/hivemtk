@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/app"
-	"hivemtk-user/internal/bridge"
 	channelgw "hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/controller"
 	georepo "hivemtk-user/internal/geo/repository"
@@ -74,23 +73,6 @@ func isSameOrigin(origin string, r *http.Request) bool {
 	return origin == requestScheme(r)+"://"+r.Host
 }
 
-func sseOriginAllowed(origin string, r *http.Request) bool {
-	if isSameOrigin(origin, r) {
-		return true
-	}
-	if origin == "" {
-		return false
-	}
-	for _, list := range [][]string{sseAllowedCORSOrigins, allowedCORSOrigins} {
-		for _, a := range list {
-			if a == origin {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func parseCORSOrigins(s string) []string {
 	if s == "" {
 		return nil
@@ -129,15 +111,10 @@ func corsMiddleware(c *gin.Context) {
 			}
 		default:
 
-			fullPath := c.Request.URL.Path
-			if strings.HasSuffix(fullPath, "/outbox/sse") || strings.Contains(fullPath, "outbox/sse") {
-				allow = sseOriginAllowed(origin, c.Request)
-			} else {
-				for _, a := range allowedCORSOrigins {
-					if a == origin {
-						allow = true
-						break
-					}
+			for _, a := range allowedCORSOrigins {
+				if a == origin {
+					allow = true
+					break
 				}
 			}
 		}
@@ -282,9 +259,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		BucketSize: service.GlobalConfigParam().GetInt(context.Background(), "ratelimit", "global_bucket", 20000),
 		Enabled:    true,
 		ExemptPaths: []string{
-			// 只保留 canonical 总线端点：批量上报与 WS 不能被全局桶 429。
+			// 只保留 canonical 总线端点：批量上报不能被全局桶 429。
+			// WS 端点已随总线 WS 传输下线，不再需要豁免。
 			"/api/channelbus/ingest",
-			"/api/channelbus/ws",
 		},
 	}))
 
@@ -804,8 +781,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			service.NewSelectorHealthService(repository.NewBridgeSelectorHealthRepository(gormDB)))
 		busWS.POST("/selector-health", selectorHealthCtrl.Ingest)
 
-		busWS.GET("/outbox/sse", bridgeHandler.HandleOutboxSSE)
-		busWS.GET("/outbox/wake", controller.NewBridgeOutboxWakeController(service.GlobalBridgeOutboxWake).Stream)
+		// SSE 出站通道已移除：出站统一走 GET /outbox 轮询。SSE 与轮询功能重叠，
+		// 且需要维护独立的长连接与心跳，对本项目属额外复杂度。
+		// /outbox/wake（长轮询唤醒流）与 SSE 同属旁路推送，一并移除。
 		busWS.GET("/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
 
 		sagexUploadSvc := service.NewSageXUploadService(
@@ -835,14 +813,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		channelPipeline := channelgw.NewPipeline(bridgeIngressSvc)
 		// T015：channelgw 入口归一化投递收口（不改 IngressPipeline 接口）。
 		channelgw.AttachInboundDispatcher(channelPipeline, inboundDispatcher)
-		channelWSTransport := channelgw.NewWSTransport(channelPipeline, channelgw.Default)
-		// 渠道 WS 的身份只能由 register 帧 + identify_code 判清；解析函数住在 bridge 包，
-		// 而 bridge 已经 import channelgw——反向依赖会成环，所以在这里接线。
-		// 返回的是**账号级**权威身份（租户 + 规范渠道 + channel_accounts.id）：传输层
-		// 只用它做落库/认领/回写键，帧里自报的 account_id 仅作一致性断言。
-		channelWSTransport.TenantBinder = bridge.BridgeWSIdentityForRequest
-		// 总线 WS 唯一入口；register 帧携带识别码，连接级绑定账号身份。
-		busWS.GET("/ws", channelWSTransport.HandleWS)
+		// 总线 WS 传输已移除：四条入站链路统一走 HTTP，出站统一走 GET /outbox 轮询。
+		// 删除的是 channelgw/ws.go（约 700 行）与 /api/channelbus/ws 端点——
+		// WS 只影响出站实时性，与入站统一无关；新项目不需要秒级推送。
 
 		tracing.Init(gormDB)
 		tooluse.ToolTraceSink = tracing.ReportToolCall

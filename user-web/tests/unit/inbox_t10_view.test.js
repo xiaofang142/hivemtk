@@ -53,6 +53,9 @@ describe('T10 群聊检测与归并键', () => {
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', group_name: '群A' })).toBe('wecom|acc-1|群A')
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-2', group_name: '群A' })).toBe('wecom|acc-2|群A')
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
+    // 服务端 group_key 由客户端冻结的 conversation_key 派生，通知标题变化不得拆卡
+    expect(groupKeyFor({ platform: 'qq', account_id: '11', group_name: '旧标题', group_key: 'qq|11|0|qq|g:ranker_group' }))
+      .toBe('qq|11|0|qq|g:ranker_group')
   })
 })
 
@@ -130,12 +133,33 @@ describe('T10 筛选参数映射', () => {
     }, 2, 20)).toEqual({
       page: 2,
       page_size: 20,
+      grouped: 'true',
+      order_by: 'seq_desc',
       platform: 'wecom',
       account_id: 'acc-1',
       conversation_type: 'group',
       nickname: '张三',
       status: 'open'
     })
-    expect(buildInboxListParams({}, 1, 10)).toEqual({ page: 1, page_size: 10 })
+    expect(buildInboxListParams({}, 1, 10)).toEqual({ page: 1, page_size: 10, grouped: 'true', order_by: 'seq_desc' })
+    expect(buildInboxListParams({ order_by: 'latest_desc' }, 1, 10).order_by).toBe('latest_desc')
+    expect(buildInboxListParams({ filter: 'awaiting_first_reply' }, 1, 10).order_by).toBeUndefined()
+  })
+})
+
+describe('群卡片服务端分组', () => {
+  it('keepOrder=true 保留服务端代表卡与顺序，不再按时间重选', () => {
+    const first = {
+      id: 1, conversation_type: 'group', group_name: '同一群', conversation_id: 'c1',
+      last_message_at: '2026-11-30T10:00:00Z', last_message_seq: 10
+    }
+    const second = {
+      id: 2, conversation_type: 'group', group_name: '同一群', conversation_id: 'c2',
+      last_message_at: '2026-11-30T11:00:00Z', last_message_seq: 11
+    }
+    const groups = partitionInboxConversations([first, second], true).groups
+    expect(groups).toHaveLength(1)
+    expect(groups[0].id).toBe(1)
+    expect(groups[0].conversation_ids).toEqual(['c1', 'c2'])
   })
 })

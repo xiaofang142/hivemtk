@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ import (
 // 访客"换回某条历史会话的 visitor_token"这一口的装配与归属，必须在**路由层**验一次。
 //
 // 为什么不是只在 service 层测：service 用例证明不了三件事 —— 路由有没有挂上（少写一行
-// chatPublic.POST 的表现是 404，而不是报错）、public 组那几个中间件（AppKeyResolve /
+// chatPublic.POST 的表现是 404，而不是报错）、public 组那几个中间件（IdentifyCodeResolve /
 // LangResolver / VisitorRateLimit / Sanitize）会不会把这一口拦在控制器之前、以及
 // 访客 ID 与 token 的传递方式（X-Chat-Visitor-Id 头 vs query）在控制器里接得不接得住。
 // 这一口的存在意义就是把 403 变成 200，所以还要拿它真去打一次会话级调用。
@@ -47,15 +48,44 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 
-	channel, err := service.MustNewChatChannelService(repository.NewChatChannelRepositoryWithDB(database)).GetOrCreateDefaultChannel(context.Background())
+	// 直接建渠道 + 关联账号：GetOrCreateDefaultChannel 已随「default 回落」一起移除。
+	// 生产口径下 web_embed 的身份是 chat_channels.linked_account_id（channel_accounts.id），
+	// 所以这里返回账号 ID，而不是 chat_channels.channel_id。
+	channelSvc := service.MustNewChatChannelService(repository.NewChatChannelRepositoryWithDB(database))
+	var origins service.AllowedOriginsInput
+	if err := json.Unmarshal([]byte(`["http://localhost"]`), &origins); err != nil {
+		t.Fatalf("构造 allowed_origins 失败: %v", err)
+	}
+	created, err := channelSvc.Create(context.Background(), &service.CreateChannelRequest{
+		ChannelName:    "token-route-fixture",
+		AllowedOrigins: origins,
+	}, 1)
 	if err != nil {
-		t.Fatalf("取默认渠道失败: %v", err)
+		t.Fatalf("建测试渠道失败: %v", err)
+	}
+	// 建关联账号并回填 linked_account_id：生产口径下会话身份键就是这个账号 ID。
+	accountRepo := repository.NewChannelAccountRepositoryWithDB(database)
+	acc := &model.ChannelAccount{
+		TenantID:     1,
+		ChannelID:    created.Channel.ID,
+		Name:         "token-route-account",
+		IdentifyCode: "cid_token_route_fixture",
+		Status:       1,
+		DataScope:    "{}",
+		OwnerUserIDs: model.JSONStrings{},
+	}
+	if err := accountRepo.Create(context.Background(), acc); err != nil {
+		t.Fatalf("建关联账号失败: %v", err)
+	}
+	if err := database.Model(&model.ChatChannel{}).Where("id = ?", created.Channel.ID).
+		Update("linked_account_id", acc.ID).Error; err != nil {
+		t.Fatalf("回填 linked_account_id 失败: %v", err)
 	}
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	Setup(r, database)
-	return r, database, channel.ChannelID
+	return r, database, strconv.FormatUint(uint64(acc.ID), 10)
 }
 
 // seedVisitorSession 直接落一条属于该访客的已结束会话（不绕 OpenSession：

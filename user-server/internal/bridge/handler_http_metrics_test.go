@@ -81,7 +81,7 @@ func TestIngestMetrics_ValidationError(t *testing.T) {
 // TestIngestMetrics_Success 验证 ingest 成功时 IngestTotal 计数（channel + agent_id 维度）。
 func TestIngestMetrics_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "metrics-ingest")
 	h := NewBridgeIngestHandlerWithMock(
 		func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error) {
@@ -139,7 +139,7 @@ func TestOutboxMetrics_IdentifyCodeRequired(t *testing.T) {
 // 依赖真实 PG：seed 2 条 pending，GET outbox 后 OutboxFetched +2。
 func TestOutboxMetrics_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	if db == nil {
 		return
 	}
@@ -219,7 +219,7 @@ func TestAckMetrics_ValidationError(t *testing.T) {
 // 依赖真实 PG：seed 2 条 pending + 1 条 delivered，批量 ack 3 条 + 1 条不存在。
 func TestAckMetrics_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	if db == nil {
 		return
 	}

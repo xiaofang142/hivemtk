@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
 )
@@ -189,31 +190,76 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		}
 	}
 
-	// 2) 消息侧群标记 / 群名 / 群 ID（新 APK / 官方群渠道）。
+	// 2) 消息侧群标记 / 群名 / 群 ID / 稳定会话键（新 APK / 官方群渠道）。
+	//    conversation_key 由 SageX 在捕获时按 group_key 冻结，通知标题变化不会漂移；
+	//    extra.group_name 只做展示名，绝不能再当归并键。
 	type hubRow struct {
-		TenantID       uint
-		Platform       string
-		AccountID      string
-		ConversationID string
-		SenderID       string
-		IsGroup        bool
-		GroupID        string
-		Extra          string
+		TenantID        uint
+		Platform        string
+		AccountID       string
+		ConversationID  string
+		SenderID        string
+		IsGroup         bool
+		GroupID         string
+		ConversationKey string
+		Extra           string
+		OccurredAt      *time.Time
+		ClientSeq       *int64
+		ID              uint
 	}
 	var hubs []hubRow
 	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("tenant_id, platform, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(extra, '') AS extra").
+		Select("tenant_id, platform, account_id, conversation_id, sender_id, is_group, COALESCE(group_id, '') AS group_id, COALESCE(conversation_key, '') AS conversation_key, COALESCE(extra, '') AS extra, occurred_at, client_seq, id").
 		Where("conversation_id IN ?", ids).
 		Scan(&hubs).Error; err != nil {
 		return err
 	}
+	type hubRank struct {
+		time int64
+		seq  int64
+		id   uint
+	}
+	newerHubRank := func(a, b hubRank) bool {
+		if a.time != b.time {
+			return a.time > b.time
+		}
+		if a.seq != b.seq {
+			return a.seq > b.seq
+		}
+		return a.id > b.id
+	}
 	type hubMeta struct {
-		isGroup   bool
-		groupID   string
-		groupName string
-		senders   map[string]bool
+		isGroup    bool
+		groupID    string
+		groupName  string
+		stableKey  string
+		latestRank hubRank
+		senders    map[string]bool
 	}
 	hubByConv := map[string]*hubMeta{}
+	stableByConv := map[string]string{}
+	nameToStable := map[string]string{}
+	displayNameByStable := map[string]string{}
+	nameRankByStable := map[string]hubRank{}
+	// 同一群可能同时有旧 APK 的 group_id 会话和新 APK 的 conversation_key 会话；
+	// 先把 group_id 映射到客户端冻结键，避免同一个群折成两张卡。
+	stableConvKeyByGroupID := map[string]string{}
+	for _, h := range hubs {
+		gid, ck := strings.TrimSpace(h.GroupID), strings.TrimSpace(h.ConversationKey)
+		if gid != "" && ck != "" {
+			stableConvKeyByGroupID[gid] = ck
+		}
+	}
+	rowRank := func(h *hubRow) hubRank {
+		r := hubRank{id: h.ID}
+		if h.OccurredAt != nil {
+			r.time = h.OccurredAt.UnixNano()
+		}
+		if h.ClientSeq != nil {
+			r.seq = *h.ClientSeq
+		}
+		return r
+	}
 	for i := range hubs {
 		h := &hubs[i]
 		k := convScopeKey(h.TenantID, h.Platform, h.AccountID, h.ConversationID)
@@ -240,10 +286,57 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 				m.groupName = strings.TrimSpace(name)
 			}
 		}
+		stable := strings.TrimSpace(h.ConversationKey)
+		if stable == "" && m.groupID != "" {
+			stable = t10FirstNonEmpty(stableConvKeyByGroupID[m.groupID], m.groupID)
+		}
+		stable = t10FirstNonEmpty(stable, m.groupName)
+		if stable == "" {
+			continue
+		}
+		rank := rowRank(h)
+		if stableByConv[k] == "" || newerHubRank(rank, m.latestRank) {
+			m.latestRank = rank
+			m.stableKey = stable
+			stableByConv[k] = stable
+		}
+		prefix := t10ScopePrefix(h.TenantID, h.Platform, h.AccountID)
+		sk := stableScopeKey(prefix, stable)
+		if m.groupName != "" {
+			nameToStable[stableNameKey(prefix, m.groupName)] = stable
+			if displayNameByStable[sk] == "" || newerHubRank(rank, nameRankByStable[sk]) {
+				displayNameByStable[sk] = m.groupName
+				nameRankByStable[sk] = rank
+			}
+		}
+		if displayNameByStable[sk] == "" {
+			displayNameByStable[sk] = stable
+		}
 	}
 
-	// 3) 投影到每个会话；group_key 用群名（新 APK 优先 extra.group_name），
-	//    旧 APK 即 conversation_id。空名 fail-closed 落单聊。
+	// 2b) 成员数按稳定群键聚合：旧 APK 的会话名会被 nameToStable 映射到同一稳定键。
+	customerSetByStable := map[string]map[string]bool{}
+	for _, row := range shared {
+		prefix := t10ScopePrefix(row.TenantID, row.Platform, row.AccountID)
+		convKey := convScopeKey(row.TenantID, row.Platform, row.AccountID, row.ConversationID)
+		stable := stableByConv[convKey]
+		if stable == "" {
+			stable = nameToStable[stableNameKey(prefix, row.ConversationID)]
+		}
+		if stable == "" {
+			stable = row.ConversationID
+		}
+		sk := stableScopeKey(prefix, stable)
+		if customerSetByStable[sk] == nil {
+			customerSetByStable[sk] = map[string]bool{}
+		}
+		if row.CustomerID != "" {
+			customerSetByStable[sk][row.CustomerID] = true
+		}
+	}
+
+	// 3) 投影到每个会话。group_key 优先用客户端冻结的 conversation_key；
+	//    旧 APK 没有稳定键，用 group_name/conversation_id 兜底，空名 fail-closed 落单聊。
 	for _, c := range list {
 		if c == nil {
 			continue
@@ -255,30 +348,49 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		k := convScopeKey(c.TenantID, c.Platform, c.AccountID, c.ConversationID)
 		hm := hubByConv[k]
 		isGroup := len(customerSet[k]) >= 2
-		groupName, groupID := "", ""
+		groupName, groupID, stable := "", "", ""
 		if hm != nil {
 			isGroup = isGroup || hm.isGroup || hm.groupID != "" || hm.groupName != ""
-			groupName, groupID = hm.groupName, hm.groupID
+			groupName, groupID, stable = hm.groupName, hm.groupID, hm.stableKey
 		}
 		if !isGroup {
 			continue
 		}
-		name := t10FirstNonEmpty(groupName, groupID, strings.TrimSpace(c.ConversationID))
-		if name == "" {
+		prefix := t10ScopePrefix(c.TenantID, c.Platform, c.AccountID)
+		if stable == "" {
+			// 旧 APK 会话名就是群名；新 APK 不同通知标题都指向同一稳定键。
+			stable = nameToStable[stableNameKey(prefix, strings.TrimSpace(c.ConversationID))]
+		}
+		stable = t10FirstNonEmpty(stable, groupID, groupName, strings.TrimSpace(c.ConversationID))
+		if stable == "" {
 			continue
 		}
+		sk := stableScopeKey(prefix, stable)
+		name := t10FirstNonEmpty(displayNameByStable[sk], groupName, groupID, stable)
 		c.IsGroup = true
 		c.ConversationType = "group"
 		c.GroupName = name
 		c.GroupID = groupID
-		c.GroupKey = c.Platform + "|" + c.AccountID + "|" + name
-		c.MemberCount = len(customerSet[k])
+		c.GroupKey = c.Platform + "|" + c.AccountID + "|" + stable
+		c.MemberCount = len(customerSetByStable[sk])
 		if hm != nil && len(hm.senders) > c.MemberCount {
 			c.MemberCount = len(hm.senders)
 		}
 		c.ConversationIDs = []string{c.ConversationID}
 	}
 	return nil
+}
+
+func t10ScopePrefix(tenant uint, platform, accountID string) string {
+	return strings.Join([]string{itoaUint(tenant), platform, accountID}, "|")
+}
+
+func stableScopeKey(prefix, stable string) string {
+	return prefix + "|" + stable
+}
+
+func stableNameKey(prefix, name string) string {
+	return prefix + "|" + name
 }
 
 func convScopeKey(tenant uint, platform, accountID, convID string) string {

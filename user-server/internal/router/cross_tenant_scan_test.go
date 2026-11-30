@@ -14,7 +14,7 @@ package router
 //
 //   - 闸一（匿名参数路由的租户定位机制）：没有身份守卫、路径里还带参数的端点，**必须能说出
 //     这一行/这个租户是怎么定位的**。已经被链上租户解析中间件覆盖的（`PublicIDTenant` /
-//     `PublicCodeTenant` / `PublicStringIDTenant` / `AppKeyResolve`）由本文件按活体 handler
+//     `PublicCodeTenant` / `PublicStringIDTenant` / `IdentifyCodeResolve`）由本文件按活体 handler
 //     链自动认；其余必须逐条登记在 anonymousParamMechanisms 里写明机制。未登记 ⇒ 红。
 //     这条闸对准本审计反复出现的形状：**没有 JWT ⇒ 没有租户 claim ⇒ 每一次租户表访问都
 //     只能靠调用方显式分域**（P0-2 的 `/files`、A7 的知识库导入都是这个形状）。
@@ -62,7 +62,7 @@ var tenantResolvers = []string{
 	"PublicIDTenant",       // 按数字主键 :id 反查行所属租户
 	"PublicStringIDTenant", // 按字符串主键 :id
 	"PublicCodeTenant",     // 按业务码 :code
-	"AppKeyResolve",        // 官网访客组件：AppKey → 渠道 → 租户
+	"IdentifyCodeResolve",  // 官网访客组件：渠道识别码 → 渠道账号 → 租户
 }
 
 // anonymousParamMechanisms 没有身份守卫、链上也没有租户解析中间件的参数路由，
@@ -140,7 +140,7 @@ func TestAnonymousParamRoutesDeclareTenantMechanism(t *testing.T) {
 		if _, ok := anonymousParamMechanisms[spec]; !ok {
 			t.Errorf("匿名参数路由 %s 既没有身份守卫、链上也没有租户解析中间件，且没有登记机制。\n"+
 				"没有 JWT 就没有租户 claim：这条链路上的每一次租户表访问都只能靠调用方显式分域。"+
-				"要么挂上 PublicIDTenant/PublicCodeTenant/PublicStringIDTenant/AppKeyResolve，"+
+				"要么挂上 PublicIDTenant/PublicCodeTenant/PublicStringIDTenant/IdentifyCodeResolve，"+
 				"要么在 anonymousParamMechanisms 里写明靠什么把租户/行限定住。", spec)
 		}
 	}
@@ -172,7 +172,7 @@ func TestAnonymousRowScopedRoutesRejectUnknownKey(t *testing.T) {
 	chains := liveRouteGuardChains(t)
 
 	// 只挑"按行/按码定位租户"的三类：它们的契约就是"定位不到行 ⇒ 拒"，
-	// 所以未知键必须 404。AppKeyResolve 那组还要看请求头里的 AppKey，拒绝形态不同，
+	// 所以未知键必须 404。IdentifyCodeResolve 那组还要看请求头里的 AppKey，拒绝形态不同，
 	// 由访客链自己的用例管，这里不掺和。匹配走闭包实际名（A-3，同 tenantResolvers）。
 	rowScoped := []string{"publicResourceTenant"}
 

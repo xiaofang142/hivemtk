@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"time"
 
 	"runtime/debug"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tracing"
@@ -20,28 +22,59 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if s.hubRepo == nil {
 		return nil
 	}
-	accountID := "default"
+	// account_id 必须由链路显式给出（四条链路都写 Extra["account_id"]）。
+	// **不再回落 "default"**：回落会让「链路漏填」变成「消息静默落进一个叫 default
+	// 的假账号」，既查不出是谁发的，也无法用识别码解析回真实账号。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
+	}
+	if accountID == "" {
+		logger.Ctx(ctx).Error().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 拒绝落库：链路未提供 account_id（禁止回落 default）")
+		return errors.New("inbox: event missing account_id")
 	}
 
 	now := time.Now()
-	sentAt := event.Timestamp
-	if sentAt.IsZero() {
-		sentAt = now
-	} else if sentAt.After(now.Add(InboxBackfillFutureTolerance)) {
-
+	// 自然顺序口径：occurred_at 是客户端在消息发生当下冻结的时间，优先于通用
+	// timestamp；两者都缺时只能标记为不可信并用 now 兜底落库，但要在 extra 留痕，
+	// 绝不把「不知道发生时间」伪装成「现在发生」。
+	messageTime := event.OccurredAt
+	if messageTime.IsZero() {
+		messageTime = event.Timestamp
+	}
+	untrustedTime := messageTime.IsZero()
+	originalTime := messageTime
+	if untrustedTime {
+		messageTime = now
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 发生时间缺失：上报未提供 occurred_at/timestamp，落库时间按 now 记为不可信")
+	} else if messageTime.After(now.Add(InboxBackfillFutureTolerance)) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
-			Time("orig_timestamp", event.Timestamp).
-			Msg("[Inbox] 时序修正：timestamp 未来超过容差，修正为 now()")
-		sentAt = now
+			Time("orig_timestamp", messageTime).
+			Msg("[Inbox] 时序修正：发生时间未来超过容差，截断为 now 并在 extra 留痕")
+		messageTime = now
+	}
+	sentAt := messageTime
+	occurredAt := originalTime
+	if untrustedTime || originalTime.After(now.Add(InboxBackfillFutureTolerance)) {
+		occurredAt = messageTime
 	}
 
+	clientSeq := event.ClientSeq
+	replyToSeq := event.ReplyToSeq
+	occurredPtr := occurredAt
 	direction := "inbound"
 	if event.SenderType == "self" || event.SenderType == "agent" {
 		direction = "outbound"
@@ -89,6 +122,11 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		AIAgent:            event.AIAgent,
 		IsRead:             false,
 		SentAt:             sentAt,
+		OccurredAt:         &occurredPtr,
+		ClientSeq:          &clientSeq,
+		ConversationKey:    event.ConversationKey,
+		ReplyToEventID:     event.ReplyToEventID,
+		ReplyToSeq:         &replyToSeq,
 		Extra:              nil,
 		Visibility:         visibility.Visibility,
 		AudienceJSON:       append([]string{}, visibility.Audience...),
@@ -125,6 +163,20 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	}
 	for k, v := range hubIngressAuthorityExtraFromEvent(ctx, accountID, event) {
 		hub.Extra[k] = v
+	}
+	// 时序/顺序证据留痕：发生时间是冻结事实，落库时间是到达事实，两者都可能被
+	// 修正；把原始值和修正原因写进 extra，运维可对账而不需要猜。
+	if untrustedTime {
+		hub.Extra["time_untrusted"] = true
+	}
+	if !originalTime.IsZero() && !originalTime.Equal(messageTime) {
+		hub.Extra["original_occurred_at"] = originalTime.UnixMilli()
+	}
+	if event.ReplyToEventID != "" {
+		hub.Extra["reply_to_event_id"] = event.ReplyToEventID
+	}
+	if event.ReplyToSeq > 0 {
+		hub.Extra["reply_to_seq"] = event.ReplyToSeq
 	}
 	if hub.Extra != nil {
 		delete(hub.Extra, "bridge_lead_eligible")
@@ -390,11 +442,20 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 	if s.hubRepo == nil {
 		return nil
 	}
-	accountID := "default"
+	// 同 persistMessage：不回落 default。历史补拉若缺 account_id，跳过并留痕，
+	// 不中断主流程（历史不是实时路径，丢一条比写错归属好）。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
+	}
+	if accountID == "" {
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Msg("[Inbox] 跳过历史落库：未提供 account_id（禁止回落 default）")
+		return nil
 	}
 	hub := &model.MessageHub{
 		// 同 persistMessage：非文本空 event_id 兜底哈希并入类型与媒体（002-multi-type-messages）。

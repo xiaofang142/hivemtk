@@ -142,7 +142,7 @@ func TestWriteOutboxJSON_PassesExtra(t *testing.T) {
 // identify_code-only：缺码必须 fail-closed；合法识别码可在省略 account_id 时补全身份。
 func TestGetBridgeOutbox_IdentifyCodeRequired(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "outbox-identify")
 	h := NewBridgeIngestHandler(service.NewInboxIngressService())
 	r := gin.New()

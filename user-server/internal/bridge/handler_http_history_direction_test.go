@@ -19,7 +19,7 @@ import (
 // 用父消息把 inbound 历史改写成 outbound，会把客户的问题也塞进下行回放队列。
 func TestHTTPIngest_HistoryDirection_PreservesItemDirection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "history-direction")
 
 	type rec struct {

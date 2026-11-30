@@ -11,10 +11,9 @@ import (
 )
 
 func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	channelRepo := NewChannelRepositoryWithDB(database)
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
-	codeRepo := NewChannelIdentifyCodeRepositoryWithDB(database)
 
 	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
 	foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
@@ -40,11 +39,8 @@ func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
 			t.Fatalf("seed account %d: %v", i, err)
 		}
 	}
-	if err := codeRepo.Upsert(context.Background(), &model.ChannelIdentifyCode{
-		TenantID: 1, ChannelID: authorityDomestic.ID, Code: "edition-domestic-authority-code", Version: 1,
-	}); err != nil {
-		t.Fatalf("seed authority code: %v", err)
-	}
+	// 渠道级码表已废弃（一账号一码）。账号行自带 IdentifyCode，无需额外权威码种子。
+	_ = authorityDomestic
 
 	for _, tc := range []struct {
 		name    string

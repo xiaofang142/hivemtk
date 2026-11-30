@@ -32,7 +32,7 @@ type cursorOnlyDelivery struct {
 }
 
 func TestOutboundDelivery_PollHTTPReturnsCommittedClaims(t *testing.T) {
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	fixture := seedCanonicalBridgeFixture(t, db, 501, "douyin_shop", "partial-http")
 	account := fixture.AccountID
 	ctx := localDeliveryContext(t, tenant.WithTenantID(context.Background(), 501), account, "text", "")

@@ -68,7 +68,7 @@ func TestConversationContext_EmployeeAccountScope(t *testing.T) {
 			t.Cleanup(func() { tenant.SetMode(oldMode) })
 			database := testutil.NewTestDB(t, &model.SystemUser{}, &model.BusinessAccountAuthorization{},
 				&model.ChannelAccountAuthorization{}, &model.Channel{}, &model.ChannelAccount{},
-				&model.ChannelIdentifyCode{}, &model.MessageHub{}, &model.ConversationContext{})
+				&model.MessageHub{}, &model.ConversationContext{})
 			if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 				t.Fatal(err)
 			}

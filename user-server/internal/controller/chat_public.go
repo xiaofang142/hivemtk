@@ -103,13 +103,22 @@ func (ctrl *ChatPublicController) GetChannelInfoByAppKey(c *gin.Context) {
 	}, "ok")
 }
 
+// resolveChannelID 取当前请求的渠道 ID，以中间件解析结果为准。
+//
+// 识别码已由 IdentifyCodeResolve 解析成渠道账号，请求体里的 channel_id / app_key
+// 只作为「首次接入时的引导参数」兼容读取——**中间件已定身份时以中间件为准**，
+// 否则调用方可以传一个别的 channel_id 把会话建到别人的渠道下。
+//
+// 类型转换统一交给 middleware.GetChatChannelID（它接受 uint/string 两种写入形态）。
+// 曾在此处直接断言 string，而中间件写的是 uint，导致恒返回空串。
 func resolveChannelID(c *gin.Context, reqBody *service.VisitorOpenSessionRequest) string {
-	if v, ok := c.Get("chat_channel_id"); ok {
-		if s, ok := v.(string); ok && s != "" {
-			return s
-		}
+	if id := middleware.GetChatChannelID(c); id != "" {
+		return id
 	}
-	return middleware.GetChatChannelID(c)
+	if reqBody != nil && strings.TrimSpace(reqBody.ChannelID) != "" {
+		return strings.TrimSpace(reqBody.ChannelID)
+	}
+	return ""
 }
 
 // @Summary      会话已打开
@@ -124,8 +133,14 @@ func (ctrl *ChatPublicController) OpenSession(c *gin.Context) {
 		return
 	}
 
-	if req.ChannelID == "" {
-		req.ChannelID = resolveChannelID(c, &req)
+	// 身份以中间件为准：识别码已证明「这是哪个渠道账号」，请求体里的 channel_id
+	// 只是首次接入的引导参数，**不能覆盖已证明的身份**。
+	//
+	// 旧写法是 `if req.ChannelID == "" { 用中间件 }`——调用方随便传一个别的
+	// channel_id 就能把会话建到别人的渠道下（IDOR）。现在的顺序是反过来的：
+	// 中间件有结果就无条件采用，只在中间件没给（理论上不会，它已 401 挡掉）时才看请求体。
+	if resolved := middleware.GetChatChannelID(c); resolved != "" {
+		req.ChannelID = resolved
 	}
 	if req.VisitorID == "" {
 		req.VisitorID = c.GetHeader("X-Chat-Visitor-Id")

@@ -232,11 +232,14 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		return
 	}
 	event := &model.MessageEvent{
-		EventID:        fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
-		SessionID:      session.SessionID,
-		Channel:        string(model.PlatformWebEmbed),
-		SenderID:       req.VisitorID,
-		SenderName:     session.UserName,
+		EventID:    fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
+		SessionID:  session.SessionID,
+		Channel:    string(model.PlatformWebEmbed),
+		SenderID:   req.VisitorID,
+		SenderName: session.UserName,
+		SenderType: "user", // 与同函数上方 SessionMessage 的取值一致（"user"）；
+		// 不能写 "customer"：那是 sales_persona 的词表，中台链路判方向只认 self/agent，
+		// 其余一律 inbound，写错会让访客消息在 persona 口径里被当成另一类主体。
 		ReceiverID:     session.AccountID,
 		MsgType:        string(contentType),
 		Content:        req.Content,
@@ -245,7 +248,14 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		// 总线落库的 account_id 只认 Extra（persistMessageWithLeadEligibility 从
 		// Extra["account_id"] 取值，缺省归一为 "default"）。不写就会与
 		// syncToInbox 用渠道 UUID 建的行分裂成两行（2026-11-28 深审计实测）。
-		Extra:     map[string]any{"account_id": session.AccountID},
+		//
+		// account_namespace 显式声明 "channel"：session.AccountID 现在是
+		// channel_accounts.id（十进制串）——与四条入站链路同一个账号主键。
+		// 声明它能避免落到 shouldTriggerAIForUnifiedIngress 的 legacy 混合回落分支。
+		Extra: map[string]any{
+			"account_id":        session.AccountID,
+			"account_namespace": "channel",
+		},
 		Timestamp: userMsg.CreatedAt,
 	}
 	if event.Timestamp.IsZero() {
@@ -301,35 +311,52 @@ func ValidateVisitorToken(token, channelID, visitorID, sessionID string) error {
 	return security.ValidateVisitorToken(string(visitorTokenSecret()), token, channelID, visitorID, sessionID)
 }
 
+// visitorAccountKey 返回 web_embed 会话应当使用的 account_id。
+//
+// 口径：channel_accounts.id（十进制串），**不是** chat_channels.channel_id（UUID）。
+// 四条入站链路统一用识别码解析到 channel_accounts，会话侧必须用同一个主键，
+// 否则同一条渠道在 message_hub 里会出现两种 account_id 口径。
+//
+// 缺失 linked_account_id 时返回错误而不回落 UUID：回落会让「迁移没跑」
+// 伪装成「一切正常」，直到有人发现识别码解析不出会话归属。
+func (s *VisitorChatService) visitorAccountKey(ctx context.Context, channel *model.ChatChannel) (string, error) {
+	if channel == nil {
+		return "", errors.New("渠道为空，无法确定账号")
+	}
+	if channel.LinkedAccountID != nil && *channel.LinkedAccountID != 0 {
+		return strconv.FormatUint(uint64(*channel.LinkedAccountID), 10), nil
+	}
+	return "", fmt.Errorf(
+		"渠道 %s 未关联渠道账号（linked_account_id 为空）：请执行迁移 108 或重建该渠道",
+		channel.ChannelID,
+	)
+}
+
+// resolveChannel 把渠道引用解析成 chat_channels 行（展示配置：欢迎语、外观、白名单）。
+//
+// 身份已由 IdentifyCodeResolve 中间件确定（识别码 → 渠道账号）。本函数只负责
+// 「拿到那行的展示配置」，**不再自己猜身份**：
+//   - 不再回落 GetOrCreateDefaultChannel（"default" 渠道）
+//   - 不再按 AppKey 反查
+//   - 不再按卡片引用自动建渠道
+//
+// 这些兜底逻辑的共同问题：请求没带有效身份时，它们会**造一个**渠道出来，
+// 让「配置漏了」表现成「悄悄用了默认渠道」。识别码体系下没有「无身份的请求」——
+// 中间件已经 401 挡掉了，走到这里还解析不出就是真的配置有问题，应当报错。
 func (s *VisitorChatService) resolveChannel(ctx context.Context, channelRef string) (*model.ChatChannel, error) {
-	// 渠道解析是建立租户上下文的引导步骤（channel 行自带 tenant_id），公开路由此时
-	// 可能还没有租户 ctx，才需要退到系统作用域去读。**已绑定的 ctx 不许再退**：
-	// default/{platform}_card 这类每租户自动建的渠道键在多租户下注定重复，退到系统
-	// 作用域就在跨租户并集里 First()，于是"中间件把访客定在 A 租户、这里读到 B 租户
-	// 的渠道"，会话落进第三方。绑定优先；未绑定时的误指派由 service 侧的歧义守卫
-	// 兜住（匹配行跨 ≥2 个租户直接拒，不猜）。
+	// 渠道行自带 tenant_id，是建立租户上下文的引导步骤；公开路由此刻可能还没有
+	// 租户 ctx，才需要退到系统作用域去读。已绑定的 ctx 不许再退：default/{platform}_card
+	// 这类每租户自动建的键在多租户下注定重复。
 	readCtx := ChannelReadScope(ctx)
 	ref := strings.TrimSpace(channelRef)
 	if ref == "" {
-		return s.channelSvc.GetOrCreateDefaultChannel(readCtx)
+		return nil, fmt.Errorf("缺少渠道标识：识别码未解析出渠道账号")
 	}
-	if channel, err := s.channelSvc.GetByChannelID(readCtx, ref); err == nil {
-		return channel, nil
-	} else if !strings.Contains(err.Error(), "渠道不存在") && !strings.Contains(err.Error(), "channel_id 不能为空") {
-		return nil, err
+	channel, err := s.channelSvc.GetByChannelID(readCtx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("渠道不存在: %s", ref)
 	}
-	if channel, err := s.channelSvc.GetByAppKey(readCtx, ref); err == nil {
-		return channel, nil
-	} else if !strings.Contains(err.Error(), "AppKey 无效") {
-		return nil, err
-	}
-	if ref == "default" {
-		return s.channelSvc.GetOrCreateDefaultChannel(readCtx)
-	}
-	if platform, ok := IsCardChannelRef(ref); ok {
-		return s.channelSvc.GetOrCreateCardChannel(readCtx, platform)
-	}
-	return nil, fmt.Errorf("渠道不存在: %s", ref)
+	return channel, nil
 }
 
 // OpenSession 打开（或续接）会话
@@ -349,6 +376,21 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 		return nil, errors.New("渠道已禁用")
 	}
 
+	// 统一身份：web_embed 的账号主键是 channel_accounts.id（linked_account_id），
+	// 不再是 chat_channels.id。
+	//
+	// 为什么必须切换：四条入站链路统一用「账号识别码 → channel_accounts」识别账号，
+	// 若这里仍写 chat_channels.channel_id，同一条渠道的消息在 message_hub 里会
+	// 出现两种 account_id 口径（访客链写 UUID、其他链写数字），既无法按账号聚合，
+	// 也无法用识别码解析回同一个账号。
+	//
+	// 缺失即报错，不回落：迁移 108 已为存量行生成账号，缺失说明数据未迁移，
+	// 静默回落会让「没迁移」表现成「一切正常」。
+	accountID, err := s.visitorAccountKey(ctx, channel)
+	if err != nil {
+		return nil, err
+	}
+
 	// 黑名单守卫：与 CustomerSessionService.CreateSession 的 preCreateBlacklistGuard
 	// 同一口径。被拉黑访客（含 resume 复活旧会话）不得获取新 visitor_token，
 	// 否则黑名单形同虚设——拉黑只拦了管理端建会话路径，embed 端绕过。
@@ -360,7 +402,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 
 	if req.Resume {
 		existing, err := s.sessionRepo.GetLatestActiveByPlatformAccountUser(ctx,
-			model.PlatformWebEmbed, channel.ChannelID, req.VisitorID,
+			model.PlatformWebEmbed, accountID, req.VisitorID,
 			[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 		)
 		if err == nil && existing != nil {
@@ -399,7 +441,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 	session := &model.CustomerSession{
 		SessionID:   generateSessionID(),
 		Platform:    model.PlatformWebEmbed,
-		AccountID:   channel.ChannelID,
+		AccountID:   accountID,
 		UserID:      req.VisitorID,
 		UserName:    defaultIfEmpty(req.VisitorName, "访客"),
 		UserPhone:   req.VisitorPhone,
@@ -460,8 +502,12 @@ func (s *VisitorChatService) GetSessionByVisitorSessionID(ctx context.Context, c
 	if err != nil {
 		return nil, ErrVisitorSessionNotOwned
 	}
+	accountID, err := s.visitorAccountKey(ctx, channel)
+	if err != nil {
+		return nil, err
+	}
 	session, err := s.sessionRepo.GetBySessionIDPlatformAccountUser(ctx,
-		sessionID, model.PlatformWebEmbed, channel.ChannelID, visitorID)
+		sessionID, model.PlatformWebEmbed, accountID, visitorID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrVisitorSessionNotOwned
@@ -703,9 +749,11 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		_ = websocket.SendToVisitor(websocket.TypeAITyping, map[string]any{"typing": false}, session.SessionID)
 	}()
 
+	// 账号键取会话自身携带的（写会话时已统一为 channel_accounts.id），
+	// 不再重新解析渠道——重解析会让「会话属 A、本次请求解析出 B」时串号。
 	in := &IncomingContext{
 		Platform:   model.PlatformWebEmbed,
-		AccountID:  channel.ChannelID,
+		AccountID:  session.AccountID,
 		SenderID:   req.VisitorID,
 		SenderName: session.UserName,
 		Content:    req.Content,
@@ -915,8 +963,12 @@ func (s *VisitorChatService) GetRecentClosedSessions(ctx context.Context, channe
 		return []*model.CustomerSession{}, nil
 	}
 	sevenDaysAgo := time.Now().AddDate(0, 0, -7)
+	accountID, err := s.visitorAccountKey(ctx, channel)
+	if err != nil {
+		return nil, err
+	}
 	return s.sessionRepo.ListRecentClosedByPlatformAccountUser(ctx,
-		model.PlatformWebEmbed, channel.ChannelID, visitorID,
+		model.PlatformWebEmbed, accountID, visitorID,
 		[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 		sevenDaysAgo, limit,
 	)

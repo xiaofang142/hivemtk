@@ -13,23 +13,23 @@ var ErrLegacyBridgeTokenRetired = errors.New("旧 Bridge 通道凭证已退役�
 
 // BridgeTokenService 旧 Bridge 通道凭证的只读退役提示器。
 //
-// T058 起凭证闸门只认渠道识别码表；T061 停用双写；T063 移除全部 KV 写入与键位。
+// T058 起凭证闸门只认账号识别码；T061 停用双写；T063 移除全部 KV 写入与键位。
 // 本类型仅保留以兼容既有管理端路由（/api/bridge/token/status|reset），不再写任何凭证，
 // 也不再持有 bridge_ingest_token / bridge_ingest_token_prev 这类旧字段。
 type BridgeTokenService struct {
-	codes repository.ChannelIdentifyCodeRepository
+	accounts repository.ChannelAccountRepository
 }
 
 // NewBridgeTokenService 创建退役提示器（全局 DB 装配）。
 func NewBridgeTokenService() *BridgeTokenService {
-	return &BridgeTokenService{codes: repository.NewChannelIdentifyCodeRepository()}
+	return &BridgeTokenService{accounts: repository.NewChannelAccountRepository()}
 }
 
 // Status 返回退役状态：识别码数量 + 明确提示不再使用 Bridge token。
 func (s *BridgeTokenService) Status(ctx context.Context) map[string]any {
 	count := 0
-	if s != nil && s.codes != nil && s.codes.Available() {
-		codes, err := s.codes.ValidCodes(ctx)
+	if s != nil && s.accounts != nil && s.accounts.Available() {
+		codes, err := s.accounts.ValidIdentifyCodes(ctx)
 		if err == nil {
 			count = len(codes)
 		}
@@ -39,7 +39,7 @@ func (s *BridgeTokenService) Status(ctx context.Context) map[string]any {
 		"identify_codes":  count,
 		"main_configured": count > 0,
 		"prev_configured": false,
-		"source":          "channel_accounts.identify_code（含存量渠道码）",
+		"source":          "channel_accounts.identify_code（账号级，一账号一码）",
 		"token":           "",
 		"message":         "旧 Bridge token 已退役，请使用账号识别码",
 	}

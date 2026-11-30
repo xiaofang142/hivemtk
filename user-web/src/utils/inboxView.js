@@ -46,15 +46,23 @@ export function groupNameFor(conv) {
   return ''
 }
 
-/** 群归并键：渠道 + 账号 + 群名称；群名为空返回空串（调用方落单聊，绝不跨群合并）。 */
+/**
+ * 群归并键：服务端按客户端冻结的 conversation_key 生成的 group_key 优先；
+ * 老数据没有该字段时退回「渠道 + 账号 + 群名称」，群名为空落单聊（绝不跨群误并）。
+ */
 export function groupKeyFor(conv) {
+  if (!conv) return ''
+  const explicit = String(conv.group_key || '').trim()
+  if (explicit) return explicit
   const name = groupNameFor(conv)
   if (!name) return ''
   return `${conv.platform || ''}|${conv.account_id || ''}|${name}`
 }
 
 const convTime = (conv) => {
-  const t = Date.parse(conv && (conv.last_message_at || conv.created_at))
+  // 展示时间取「消息发生时间」而非到达时间：后端 attachLatestMessages 已优先用
+  // occurred_at 刷新 last_message_at，这里再加一层 occurred_at 兼容直接传入的行。
+  const t = Date.parse(conv && (conv.occurred_at || conv.last_message_at || conv.created_at))
   return Number.isFinite(t) ? t : 0
 }
 
@@ -63,7 +71,7 @@ const convTime = (conv) => {
  * 代表卡取最近活跃的一条；不能命名的群退化为自己的单卡，不与其他群误并。
  * 客户/线索绑定（customer_id）保持原样，不回填、不改写。
  */
-export function partitionInboxConversations(list) {
+export function partitionInboxConversations(list, keepOrder = false) {
   const singles = []
   const groupMap = new Map()
   for (const conv of Array.isArray(list) ? list : []) {
@@ -92,7 +100,8 @@ export function partitionInboxConversations(list) {
       if (id && !card.ids.includes(id)) card.ids.push(id)
     }
     card.members = Math.max(card.members, card.conversations.length, Number(conv.member_count || 0) || 0)
-    if (convTime(conv) > convTime(card.representative)) card.representative = conv
+    // 服务端 grouped 已按自然顺序给出代表卡，客户端不再按时间重选/重排。
+    if (!keepOrder && convTime(conv) > convTime(card.representative)) card.representative = conv
   }
   const groups = [...groupMap.values()].map((card) => {
     const rep = card.representative
@@ -108,7 +117,7 @@ export function partitionInboxConversations(list) {
       customer_name: card.name
     }
   })
-  groups.sort((a, b) => convTime(b) - convTime(a))
+  if (!keepOrder) groups.sort((a, b) => convTime(b) - convTime(a))
   return { singles, groups }
 }
 
@@ -141,8 +150,15 @@ export function defaultMemberHighlight(conv, members) {
 
 /** 筛选表单 → 服务端查询参数（分页/租户隔离始终留在服务端）。 */
 export function buildInboxListParams(form, page, pageSize) {
-  const params = { page, page_size: pageSize }
   const f = form || {}
+  // 默认服务端排序 = 自然序号倒序；置顶仍由服务端最高优先级处理。
+  // 「待首次回复」筛选自带 waiting_since ASC 语义，不能强加序号排序覆盖它。
+  const params = { page, page_size: pageSize, grouped: 'true' }
+  if (f.order_by) {
+    params.order_by = f.order_by
+  } else if (f.filter !== 'awaiting_first_reply') {
+    params.order_by = 'seq_desc'
+  }
   if (f.platform) params.platform = f.platform
   if (f.account_id) params.account_id = f.account_id
   if (f.conversation_type) params.conversation_type = f.conversation_type

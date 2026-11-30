@@ -20,7 +20,7 @@ func TestHTTPIngestScope_ValidateWholeBatchBeforeSideEffects(t *testing.T) {
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "scope-account")
 	accountID := fixture.AccountID
 	for _, tc := range []struct {

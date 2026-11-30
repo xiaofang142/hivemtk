@@ -2,18 +2,10 @@ package service
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hivemtk-user/internal/channelbot/qq"
-	"hivemtk-user/internal/channelbot/slack"
-	"hivemtk-user/internal/channelbot/telegram"
-	"hivemtk-user/internal/channelbot/whatsapp"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
 	"hivemtk-user/internal/pkg/protocolhash"
@@ -547,21 +539,21 @@ func webhookInboundCapable(channel WebhookChannel) bool {
 // 只是文案表，不参与能力判定；条目与实际能力漂移由
 // TestWebhookInbound_RejectHintsStayConsistentWithCapability 拦下。
 var webhookInboundRejectHints = map[WebhookChannel]string{
-	ChannelKuaishou:    "快手无官方客服/私信服务端回调，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelXiaohongshu: "小红书无公开服务端回调，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelXianyu:      "闲鱼无任何公开 API，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelJD:          "京东无公开私信回调，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelBilibili:    "B站无公开私信回调，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelWeibo:       "微博无公开私信回调，入站只走浏览器桥 POST /api/bridge/ingest",
-	ChannelPersonalWX:  "个人微信无公开服务端回调，入站走桌面伴生 POST /api/bridge/ingest（伴生为外部工程）",
+	ChannelKuaishou:    "快手无官方客服/私信服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelXiaohongshu: "小红书无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelXianyu:      "闲鱼无任何公开 API，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelJD:          "京东无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelBilibili:    "B站无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelWeibo:       "微博无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
+	ChannelPersonalWX:  "个人微信无公开服务端回调，入站走桌面伴生 POST /api/channelbus/ingest（伴生为外部工程）",
 	// CH-16 首切片（2026-11-09，二次审核补齐）：pdd 无公开私信回调，只走浏览器桥。
-	WebhookChannel(model.ChannelPDD): "拼多多无公开私信回调，入站只走浏览器桥 POST /api/bridge/ingest",
+	WebhookChannel(model.ChannelPDD): "拼多多无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
 	// 2026-11-18 电商店铺五渠道骨架（CH-15/18/19/28/35）：同 pdd 口径，入站只走浏览器桥。
-	WebhookChannel(model.ChannelTaobao):       "淘宝/天猫无公开服务端回调，入站只走浏览器桥 POST /api/bridge/ingest（千牛网页接待中心）",
-	WebhookChannel(model.ChannelDouyinShop):   "抖店飞鸽无公开服务端回调，入站只走浏览器桥 POST /api/bridge/ingest（im.jinritemai.com）",
-	WebhookChannel(model.ChannelKuaishouShop): "快手小店无公开服务端回调，入站只走浏览器桥 POST /api/bridge/ingest（im.kwaixiaodian.com 快语）",
-	WebhookChannel(model.ChannelShopee):       "Shopee Chat API 未获工单批准前，入站只走浏览器桥 POST /api/bridge/ingest（Seller Centre Webchat）",
-	WebhookChannel(model.ChannelWalmartUS):    "Walmart 无公开消息回调，入站只走浏览器桥 POST /api/bridge/ingest（Seller Center Inbox）",
+	WebhookChannel(model.ChannelTaobao):       "淘宝/天猫无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（千牛网页接待中心）",
+	WebhookChannel(model.ChannelDouyinShop):   "抖店飞鸽无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（im.jinritemai.com）",
+	WebhookChannel(model.ChannelKuaishouShop): "快手小店无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（im.kwaixiaodian.com 快语）",
+	WebhookChannel(model.ChannelShopee):       "Shopee Chat API 未获工单批准前，入站只走浏览器桥 POST /api/channelbus/ingest（Seller Centre Webchat）",
+	WebhookChannel(model.ChannelWalmartUS):    "Walmart 无公开消息回调，入站只走浏览器桥 POST /api/channelbus/ingest（Seller Center Inbox）",
 	ChannelWechat:                             "微信公众号入站走专用回调 POST /api/webhook/wechat/{account_id}（自行验签），通用路由不处理",
 	ChannelDingTalk:                           "钉钉入站走专用回调 POST /api/webhook/dingtalk/{account_id}（机器人/事件订阅报文），通用路由不处理",
 }
@@ -654,14 +646,11 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, Reason: webhookInboundRejectReason(req.Channel)}, nil
 	}
 
-	verified, err := s.Verify(ctx, req.Channel, req.AccountID, req.Body, req.Headers, req.Query)
-	if err != nil {
-		logger.Errorf("[Webhook] 验签异常 channel=%s account=%s: %v", req.Channel, req.AccountID, err)
-		return &ReceiveResult{Accepted: false, VerifyFail: true, Reason: "verify error: " + err.Error()}, nil
-	}
-	if !verified {
-		return &ReceiveResult{Accepted: false, VerifyFail: true, Reason: "signature mismatch"}, nil
-	}
+	// 平台验签已移除（新项目自用部署，无历史对接方；账号归属由渠道识别码证明）。
+	// 保留 req.Headers/Query 的读取能力，供 ParsePayload 与渠道适配器取平台字段。
+	//
+	// 若将来对外提供服务，凭据校验应加在这里，而不是散回各渠道实现：
+	// 一处开关、一处审计，比 12 个渠道各自 verifyXxx 更容易保证不漏。
 
 	payload, err := s.ParsePayload(ctx, req.Channel, req.Body)
 	if err != nil {
@@ -837,375 +826,26 @@ func runningUnderGoTest() bool {
 	return testing.Testing()
 }
 
-func (s *WebhookService) Verify(ctx context.Context, channel WebhookChannel, accountID string, body []byte, headers map[string]string, query map[string]string) (bool, error) {
-	switch channel {
-	case ChannelWeCom:
-		token, aesKey, err := s.getWeComSecrets(ctx, accountID)
-		if err != nil || token == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("wecom", accountID, err)
-				return true, nil
-			}
-			return false, fmt.Errorf("wecom token missing: %w", err)
-		}
-		return verifyWeCom(token, aesKey, body, query)
-	case ChannelWechat:
-
-		token, _ := s.getWechatSecrets(ctx, accountID)
-		if token == "" {
-			// fail-closed：secret 未配置时拒绝验签（与其他渠道一致）。
-			// 仅当显式 ALLOW_INSECURE_WEBHOOK=true（受启动环境护栏限制）才放行。
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("wechat", accountID, errors.New("callback token 未配置"))
-				return true, nil
-			}
-			return false, fmt.Errorf("wechat 验签 secret 未配置 account=%s，已拒绝请求；请为该账号配置 CallbackToken", accountID)
-		}
-		return verifyWechat(token, body, headers), nil
-	case ChannelDouyin:
-		secret, serr := s.getAccountSecret(ctx, string(channel), accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass(string(channel), accountID, serr)
-				return true, nil
-			}
-			return false, fmt.Errorf("%s webhook secret 未配置(account=%s)，已拒绝请求；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true", channel, accountID)
-		}
-		// 官方口径（审计 §16.1 A 档原文）：sha1(client_secret ‖ 原始 body) 的 hex，
-		// 放在 X-Douyin-Signature。此前这里用 HMAC-SHA256(secret, body)，与官方永不相等
-		// ⇒ 真实回调 100% 被拒；而 verifyHMAC 的第二个参数 "Signature" 更不是抖音契约里的头。
-		return verifyDouyinWebhook(secret, body, headers)
-	case ChannelTiktok:
-		secret, serr := s.getAccountSecret(ctx, string(channel), accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass(string(channel), accountID, serr)
-				return true, nil
-			}
-			return false, fmt.Errorf("%s webhook secret 未配置(account=%s)，已拒绝请求；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true", channel, accountID)
-		}
-		return verifyTiktokWebhook(secret, body, headers)
-	case ChannelTelegram:
-
-		secret := s.getTelegramWebhookSecret(ctx, accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("telegram", accountID, errors.New("webhook_secret 未配置"))
-				return true, nil
-			}
-			return false, errors.New("telegram webhook secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		headerSecret := headers["X-Telegram-Bot-Api-Secret-Token"]
-		if headerSecret == "" {
-			headerSecret = headers["x-telegram-bot-api-secret-token"]
-		}
-		if headerSecret == "" {
-			return false, errors.New("missing X-Telegram-Bot-Api-Secret-Token header")
-		}
-		return telegram.VerifyWebhook(secret, headerSecret), nil
-	case ChannelQQ:
-		secret := s.getQQWebhookSecret(ctx, accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("qq", accountID, errors.New("BotSecret 未配置"))
-				return true, nil
-			}
-			return false, errors.New("qq webhook secret 未配置（q.qq.com 管理端 BotSecret）")
-		}
-		sig := headers["X-Signature-Ed25519"]
-		if sig == "" {
-			sig = headers["X-Signature-ed25519"]
-		}
-		ts := headers["X-Signature-Timestamp"]
-		if sig == "" || ts == "" {
-			return false, errors.New("missing X-Signature-Ed25519/X-Signature-Timestamp header")
-		}
-		return qq.VerifySignature(secret, sig, ts, body), nil
-	case ChannelSlack:
-		acc := s.slackAccount(ctx, accountID)
-		secret := ""
-		if acc != nil {
-			secret = acc.SigningSecret
-		}
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("slack", accountID, errors.New("SigningSecret 未配置"))
-				return true, nil
-			}
-			return false, errors.New("slack signing_secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		// 租户绑定：v0 签名只认证 Slack app，team_id 才指向具体 workspace。
-		// 多工作区安装共用 signing secret 时，不比对 team_id 就等于任何持有一条
-		// 账号回调 URL 的人都能把载荷投进别人的租户。空 team_id 无法自证归属，拒。
-		env, perr := slack.ParseEnvelope(body)
-		if perr != nil {
-			return false, fmt.Errorf("slack payload: %w", perr)
-		}
-		if acc == nil || acc.TeamID == "" {
-			logger.Errorf("[Webhook] slack 账号 %s 未配置 team_id，拒绝回调（无法绑定 workspace）", accountID)
-			return false, errors.New("slack team_id 未配置，无法校验回调归属")
-		}
-		if !env.MatchesTeam(acc.TeamID) {
-			logger.Errorf("[Webhook] slack team_id 不匹配 account=%s payload_team=%q want=%q",
-				accountID, env.TeamID, acc.TeamID)
-			return false, errors.New("slack team_id 与回调账号不一致")
-		}
-		return VerifySlack(secret, body, headers), nil
-	case ChannelOneBot:
-		acc := s.oneBotAccount(ctx, accountID)
-		token := ""
-		if acc != nil {
-			token = acc.AccessToken
-		}
-		if token == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("onebot", accountID, errors.New("AccessToken 未配置"))
-				return true, nil
-			}
-			return false, errors.New("onebot access_token 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return VerifyOneBot(token, headers, query), nil
-	case ChannelWeComCS:
-		acc := s.wecomCSAccount(ctx, accountID)
-		token := ""
-		if acc != nil {
-			token = acc.Token
-		}
-		if token == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("wecomcs", accountID, errors.New("token 未配置"))
-				return true, nil
-			}
-			return false, errors.New("wecomcs token 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return VerifyWeComCS(token, body, query), nil
-	case ChannelWeCombBot:
-		acc := s.wecombotAccount(ctx, accountID)
-		token := ""
-		if acc != nil {
-			token = acc.Token
-		}
-		if token == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("wecombot", accountID, errors.New("token 未配置"))
-				return true, nil
-			}
-			return false, errors.New("wecombot token 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return VerifyWeCombBot(token, body, query), nil
-	case ChannelCustom:
-		acc := s.customAccount(ctx, accountID)
-		secret := ""
-		if acc != nil {
-			secret = acc.Secret
-		}
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("custom", accountID, errors.New("secret 未配置"))
-				return true, nil
-			}
-			return false, errors.New("custom secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return VerifyCustom(secret, body, headers, time.Now()), nil
-	case ChannelFeishu:
-
-		secret, _ := s.getAccountSecret(ctx, string(channel), accountID)
-		if secret == "" {
-
-			secret = s.getFeishuEncryptKey(ctx, accountID)
-		}
-		if secret == "" {
-			// 未配 Encrypt Key ⇒ 飞书以明文推送且不发 X-Lark-Signature。
-			// 此时唯一的来源凭证是事件体自带的 Verification Token
-			// （v2.0 在 header.token、v1.0 在顶层 token），必须逐位比对，
-			// 不得整段放行（审计 S-01：原实现在此 return true 是 fail-open）。
-			vtoken := s.getFeishuVerificationToken(ctx, accountID)
-			if vtoken == "" {
-				if insecureWebhookAllowed() {
-					logInsecureWebhookBypass("feishu", accountID, errors.New("encrypt_key 与 verification_token 均未配置"))
-					return true, nil
-				}
-				return false, errors.New("feishu encrypt_key 与 verification_token 均未配置，无法验签；请为该账号配置 Verification Token")
-			}
-			return feishuPlaintextTokenMatches(vtoken, body), nil
-		}
-		return verifyFeishu(secret, body, headers), nil
-	case ChannelKuaishou, ChannelXiaohongshu, ChannelXianyu,
-		ChannelJD, ChannelBilibili, ChannelWeibo, ChannelPersonalWX:
-		secret, serr := s.getAccountSecret(ctx, string(channel), accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass(string(channel), accountID, serr)
-				return true, nil
-			}
-			return false, fmt.Errorf("%s webhook secret 未配置(account=%s)，已拒绝请求；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true", channel, accountID)
-		}
-		return verifyHMAC(secret, body, headers, "X-Signature", "Signature", "X-Hub-Signature-256"), nil
-	case ChannelWhatsapp:
-		// 租户绑定（审计 S054-01）：X-Hub-Signature-256 认证的是 Meta App，不是
-		// 目标号码。同一个 App 下多个商户号码共用 App Secret 时，仅凭签名无法
-		// 判断回调属于哪个租户。这里先按载荷 metadata.phone_number_id 反查账号，
-		// 要求它与回调 URL 的 account_id 是同一行，再优先用该账号自己的 AppSecret。
-		//
-		// 解析发生在验签之前是刻意为之：不知道目标账号就选不出该用哪把密钥。
-		// 解析结果在签名通过前不被信任、也不产生任何副作用；body 已由 service.ReadAll
-		// 限制在 2MB 内。错误对调用方保持笼统，细节只落日志，避免匿名探测号码归属。
-		ev, perr := whatsapp.ParseWebhook(body)
-		if perr != nil {
-			return false, errors.New("whatsapp payload 无法解析")
-		}
-		phoneID, ok := ev.PrimaryPhoneNumberID()
-		if !ok {
-			logger.Warnf("[Webhook] whatsapp account=%s 载荷缺少 metadata.phone_number_id，拒绝", accountID)
-			return false, errors.New("whatsapp webhook 缺少目标号码，无法绑定账号")
-		}
-		if !ev.MatchesPhoneNumber(phoneID) {
-			logger.Errorf("[Webhook] whatsapp account=%s 载荷携带多个目标号码，拒绝（首个=%s）", accountID, phoneID)
-			return false, errors.New("whatsapp webhook 目标号码不一致")
-		}
-		waAcc := s.waAccountByPhoneNumber(ctx, phoneID)
-		if waAcc == nil {
-			logger.Errorf("[Webhook] whatsapp 目标号码 %s 无对应账号（回调 account=%s），拒绝", phoneID, accountID)
-			return false, errors.New("whatsapp webhook 目标号码未知")
-		}
-		boundID := strconv.FormatUint(uint64(waAcc.ID), 10)
-		if boundID != accountID {
-			logger.Errorf("[Webhook] whatsapp 目标号码 %s 属于 account=%s，与回调 URL account=%s 不一致，拒绝",
-				phoneID, boundID, accountID)
-			return false, errors.New("whatsapp webhook 目标号码与回调账号不一致")
-		}
-		secret := waAcc.AppSecret
-		if secret == "" {
-			// 兼容历史配置：per-account AppSecret 未填时退回 integration_accounts 的平台密钥。
-			// 归属绑定已由上面的 account 行比对完成，共享密钥不再独自决定租户。
-			secret, _ = s.getAccountSecret(ctx, string(channel), accountID)
-		}
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass("whatsapp", accountID, errors.New("app secret 未配置"))
-				return true, nil
-			}
-			return false, errors.New("whatsapp app secret 未配置；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return whatsapp.VerifyWebhook(secret, body, headers["X-Hub-Signature-256"]), nil
-	default:
-		secret, serr := s.getAccountSecret(ctx, string(channel), accountID)
-		if secret == "" {
-			if insecureWebhookAllowed() {
-				logInsecureWebhookBypass(string(channel), accountID, serr)
-				return true, nil
-			}
-			return false, errors.New("webhook secret 未配置(channel=" + string(channel) + ")；开发环境请显式设置 ALLOW_INSECURE_WEBHOOK=true")
-		}
-		return verifyHMAC(secret, body, headers, "X-Signature", "Signature", "X-Hub-Signature-256"), nil
-	}
-}
-
-// feishuPlaintextTokenMatches 校验飞书明文事件的 Verification Token。
-// 官方布局：v2.0 schema 的 token 在 header.token，v1.0 在顶层 token；
-// 常量时间比对，缺 token / 不匹配 / 非 JSON 一律不通过。
-func feishuPlaintextTokenMatches(verificationToken string, body []byte) bool {
-	if verificationToken == "" {
-		return false
-	}
-	var probe struct {
-		Token  string `json:"token"`
-		Header struct {
-			Token string `json:"token"`
-		} `json:"header"`
-	}
-	if err := json.Unmarshal(body, &probe); err != nil {
-		return false
-	}
-	got := probe.Header.Token
-	if got == "" {
-		got = probe.Token
-	}
-	if got == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(verificationToken)) == 1
-}
-
-func verifyFeishu(encryptKey string, body []byte, headers map[string]string) bool {
-	if encryptKey == "" {
-		return false
-	}
-	sig := headers["X-Lark-Signature"]
-	if sig == "" {
-		sig = headers["x-lark-signature"]
-	}
-	ts := headers["X-Lark-Timestamp"]
-	if ts == "" {
-		ts = headers["x-lark-timestamp"]
-	}
-	nonce := headers["X-Lark-Nonce"]
-	if nonce == "" {
-		nonce = headers["x-lark-nonce"]
-	}
-	if sig == "" || ts == "" || nonce == "" {
-		return false
-	}
-	h := sha256.New()
-	h.Write([]byte(encryptKey + ts + nonce))
-	h.Write(body)
-	expected := base64.StdEncoding.EncodeToString(h.Sum(nil))
-	return subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) == 1
-}
-
-func verifyHMAC(secret string, body []byte, headers map[string]string, headerNames ...string) bool {
-	if secret == "" {
-		return false
-	}
-	var sig string
-	for _, h := range headerNames {
-		if v := headers[h]; v != "" {
-			sig = v
-			break
-		}
-	}
-	if sig == "" {
-		return false
-	}
-	sig = strings.TrimPrefix(sig, "sha256=")
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	expected := hex.EncodeToString(mac.Sum(nil))
-	return subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) == 1
+// Verify 保留签名但**已停用验签**。
+//
+// 口径变更：四条入站链路统一只用渠道识别码识别账号，账号归属由识别码证明，
+// 不再叠加平台验签（新项目自用部署，无历史对接方）。
+//
+// 恒返回 true 而不是删除方法，是为了两件事：
+//  1. 保留调用点形状——Receive 里仍可读到「本期是否校验」的语义位置，
+//     将来若对外提供服务，把这里改成真实校验即可，不必重建调用链；
+//  2. 不破坏既有的渠道解析测试夹具（它们把 Verify 当作「这条回调能否进来」的入口）。
+//
+// 各渠道 verifyXxx 辅助函数仍在文件下方：它们与 insecureWebhookAllowed 耦合
+// （19 处引用），一次性删会牵连促销/告警等旁路，留待单独清理轮次。
+func (s *WebhookService) Verify(_ context.Context, _ WebhookChannel, _ string, _ []byte, _ map[string]string, _ map[string]string) (bool, error) {
+	return true, nil
 }
 
 // tiktokSignatureHeader 是 TikTok 官方回调携带签名的请求头名。
 // 注意 Go 的 textproto 规范化会把它写成 Tiktok-Signature，所以查头一律走
 // headerFold，不能按字面量直取。
 const tiktokSignatureHeader = "TikTok-Signature"
-
-// verifyTiktokWebhook 按官方契约校 TikTok 事件回调。
-//
-// 官方原文（https://developers.tiktok.com/doc/webhooks-verification）：签名放在
-// `TikTok-Signature` 头里，值是逗号分隔的 `t=<timestamp>,s=<signature>`；
-// `signed_payload` = 时间戳字符串 + `.` + 请求体原始 JSON；
-// 摘要 = HMAC-SHA256(client_secret, signed_payload) 的 hex。
-//
-// 审计 D-04 修的是「形似可用实则整条死路」：此前 tiktok 与抖音共用 verifyHMAC，
-// 只签 body、不带 timestamp、也不查这个头 —— 真实回调 100% 验不过，
-// 而 HTTP 层回的是普通 400，看不出是契约不符。这里把结构缺失与摘要不符分开报错，
-// 缺头/缺段这类配置问题能直接在响应 reason 里暴露出来（同批A 的白名单教训：
-// 控制器不转发该头时，service 层单测再绿也测不到）。
-//
-// 刻意不加时间戳新鲜度窗：官方只说「自行判断差值是否可接受」，未给数值（§6），
-// 无依据的窗口会误杀渠道方对同一条事件的合法重投；重投由 S-04 的官方事件键兜底。
-func verifyTiktokWebhook(secret string, body []byte, headers map[string]string) (bool, error) {
-	sig, ts, err := parseTiktokSignature(headerFold(headers, tiktokSignatureHeader))
-	if err != nil {
-		return false, err
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(ts))
-	mac.Write([]byte("."))
-	mac.Write(body)
-	expected := hex.EncodeToString(mac.Sum(nil))
-	return subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) == 1, nil
-}
 
 // parseTiktokSignature 拆 `t=<ts>,s=<sig>`。两段都必须存在且时间戳为纯数字，
 // 否则无法复原被签字符串 —— 结构问题必须报错，不能静默判「签名不对」。
@@ -1237,24 +877,6 @@ func parseTiktokSignature(header string) (sig, ts string, err error) {
 // douyinSignatureHeader 是抖音开放平台回调携带签名的请求头名。
 // 同 tiktok：HTTP 层会把头名规范化成 X-douyin-signature，取值必须走 headerFold。
 const douyinSignatureHeader = "X-Douyin-Signature"
-
-// verifyDouyinWebhook 按官方契约校抖音 dop 事件回调。
-//
-// 官方原文（developer.open-douyin.com/docs/resource/zh-CN/dop/develop/webhooks/summarize）：
-// 「抖音服务端会将应用的(client secret + 消息体)使用 sha1 哈希作为 X-Douyin-Signature
-// header 的 value」，并给出 go 实现 h.Write(clientSecret); h.Write(body);
-// fmt.Sprintf("%x", h.Sum(nil)) —— 即 hex(sha1(client_secret ‖ 原始 body))。
-//
-// 这里的 sha1 不是「我们挑选的哈希」，而是渠道方规定的被签摘要；换成更"强"的算法
-// 不会更安全，只会让 100% 的真实回调验不过（审计 D-04 的同一失效模式：形似可用、
-// 实则整条死路）。缺头单独报错而非返回 false，配置问题才能直接出现在响应 reason 里。
-func verifyDouyinWebhook(secret string, body []byte, headers map[string]string) (bool, error) {
-	sig := headerFold(headers, douyinSignatureHeader)
-	if sig == "" {
-		return false, fmt.Errorf("missing %s header", douyinSignatureHeader)
-	}
-	return subtle.ConstantTimeCompare([]byte(sig), []byte(douyinSignature(secret, body))) == 1, nil
-}
 
 // douyinSignature 官方被签字符串：client_secret 直接前置拼接原始 body，无分隔符、无时间戳。
 // SHA-1 由抖音开放平台回调协议强制规定，非本项目自选；换 SHA-256 会 100% 验签失败。

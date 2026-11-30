@@ -214,6 +214,8 @@ type InboxQuery struct {
 	// T10 会话类型（"single" | "group"）与用户昵称（CRM 绑定人）筛选。
 	ConversationType string
 	Nickname         string
+	// Grouped=true 时服务端先折叠群聊再分页，避免同一群跨页重复出现为多张卡。
+	Grouped bool
 }
 
 type InboxAssignRequest struct {
@@ -274,6 +276,16 @@ func (s *InboxService) UpsertFromHubMessage(ctx context.Context, msg *model.Mess
 	return conv, nil
 }
 
+// messageClientSeq 返回可写入收件箱尾部的客户端自然序号；0/旧客户端返回 nil，
+// 排序回落到 last_message_at + id，避免把无序号的历史行当成"最新序号 0"。
+func messageClientSeq(msg *model.MessageHub) *int64 {
+	if msg == nil || msg.ClientSeq == nil || *msg.ClientSeq <= 0 {
+		return nil
+	}
+	v := *msg.ClientSeq
+	return &v
+}
+
 func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.MessageHub, hubRepo *repository.MessageHubRepository) (*model.InboxConversation, error) {
 	if s.inboxRepo == nil || msg == nil {
 		return nil, nil
@@ -314,6 +326,7 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 		LastMessageID:      msg.ID,
 		LastMessagePreview: preview,
 		LastMessageAt:      lastMsgAt,
+		LastMessageSeq:     messageClientSeq(msg),
 		LastMessageFrom:    from,
 	}
 	if err := hubRepo.CreateWithInboxTx(ctx, msg, s.inboxRepo, input); err != nil {
@@ -453,6 +466,7 @@ func (s *InboxService) upsertInternal(ctx context.Context, msg *model.MessageHub
 		LastMessageID:      msg.ID,
 		LastMessagePreview: preview,
 		LastMessageAt:      lastMsgAt,
+		LastMessageSeq:     messageClientSeq(msg),
 		LastMessageFrom:    from,
 	})
 }
@@ -478,6 +492,7 @@ func (s *InboxService) List(ctx context.Context, q InboxQuery) ([]*model.InboxCo
 		Filter:           q.Filter,
 		ConversationType: q.ConversationType,
 		Nickname:         q.Nickname,
+		Grouped:          q.Grouped,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -962,6 +977,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 		LastMessageID:      latest.ID,
 		LastMessagePreview: latest.Content,
 		LastMessageAt:      latest.CreatedAt,
+		LastMessageSeq:     messageClientSeq(latest),
 		LastMessageFrom:    from,
 	}
 	if err := s.inboxRepo.UpsertFromMessage(ctx, input); err != nil {

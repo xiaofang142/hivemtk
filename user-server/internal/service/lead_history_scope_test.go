@@ -55,7 +55,7 @@ func setupLeadHistoryTest(t *testing.T) {
 // 名称/数值ID/识别码必须归一到同一真实账号；外租户及错平台识别码不能扩权。
 func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	setupLeadHistoryTest(t)
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{},
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.ConversationContext{}, &model.LeadMiningRule{}, &model.LeadMiningHit{}, &model.LeadMiningJudgement{})
 	// 复用生产迁移 094 的冲突目标，AutoMigrate 不会创建该手写唯一索引。
 	if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
@@ -183,14 +183,17 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	if scope, err := s.historyScope(tenant.OnlyTenant(context.Background(), 52), hub); err == nil || scope != nil {
 		t.Fatalf("消息与上下文跨租户必须拒绝：%+v err=%v", scope, err)
 	}
-	sharedCode := model.ChannelIdentifyCode{TenantID: 51, ChannelID: channel.ID, Code: "cid_history_shared"}
-	if err := database.WithContext(ctx).Create(&sharedCode).Error; err != nil {
+	// 一账号一码：同渠道下再建一个账号，它的码不能解析成 hub 所属账号。
+	// （旧逻辑用「渠道级码 → 多渠道多账号」制造歧义，那条路径已废弃。）
+	sibling := model.ChannelAccount{TenantID: 51, ChannelID: channel.ID, Name: "sibling-history",
+		IdentifyCode: "cid_history_sibling", DataScope: "{}", OwnerUserIDs: model.JSONStrings{}}
+	if err := database.WithContext(ctx).Create(&sibling).Error; err != nil {
 		t.Fatal(err)
 	}
 	ambiguous := *hub
-	ambiguous.AccountID = sharedCode.Code
+	ambiguous.AccountID = sibling.IdentifyCode
 	if scope, err := s.historyScope(ctx, &ambiguous); err == nil || scope != nil {
-		t.Fatalf("渠道识别码对应多个账号必须拒绝：%+v err=%v", scope, err)
+		t.Fatalf("同渠道他账号的识别码不得读出本账号历史：%+v err=%v", scope, err)
 	}
 	// B 的外部名称若恰好等于 A 的数值 ID，历史原始引用无法证明属于谁。
 	if err := database.WithContext(ctx).Model(&b).Update("name", refs[0]).Error; err != nil {

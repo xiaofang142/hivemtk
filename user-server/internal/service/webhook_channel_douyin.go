@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -212,21 +211,9 @@ func (s *WebhookService) HandleDouyinURLVerification(ctx context.Context, accoun
 	if uerr := json.Unmarshal(raw, &env); uerr != nil || env.Event != dyEventVerifyWebhook {
 		return nil, false, nil
 	}
-	secret, serr := s.getAccountSecret(ctx, string(ChannelDouyin), accountID)
-	if secret == "" {
-		if !insecureWebhookAllowed() {
-			return nil, true, fmt.Errorf("douyin webhook secret 未配置(account=%s)，无法验签；开发放行需显式 ALLOW_INSECURE_WEBHOOK=true", accountID)
-		}
-		logInsecureWebhookBypass(string(ChannelDouyin), accountID, serr)
-	} else {
-		ok, verr := verifyDouyinWebhook(secret, raw, headers)
-		if verr != nil {
-			return nil, true, verr
-		}
-		if !ok {
-			return nil, true, errors.New("X-Douyin-Signature 与 hex(sha1(client_secret+body)) 不匹配")
-		}
-	}
+	// 平台验签已移除（四链路统一只用渠道识别码识别账号）。
+	// URL 验证只回显 challenge —— 它证明的是「这个 URL 是我们配的」，
+	// 与「消息属于哪个账号」无关，后者由识别码证明。
 	contentRaw, ok := douyinContentObject(env.Content)
 	if !ok {
 		return nil, true, errors.New("verify_webhook 缺少 content")

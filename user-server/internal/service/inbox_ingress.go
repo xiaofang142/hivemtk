@@ -521,6 +521,12 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	if event == nil {
 		return errors.New("event is nil")
 	}
+	// 四链路契约收敛（inbound_contract.go）：把 Bridge / SageX / Webhook / WebEmbed
+	// 各自构造时漏填或写歪的字段，统一成一套契约。必须排在任何业务判定之前——
+	// 其后的路由、事件分流、幂等、人肉锁、落库方向都要读这些字段。
+	// 只补缺省/归一取值域/搬移语义等价字段，不猜、不查库。
+	NormalizeInboundContract(event)
+
 	if event.EventID == "" {
 		event.EventID = uuid.NewString()
 	}
@@ -803,10 +809,12 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	if s == nil || event == nil {
 		return
 	}
-	accountID := "default"
+	// 观测留痕：缺 account_id 时用空串记账，不用 "default" ——
+	// 那会让「链路漏填」在决策日志里看起来像「有个叫 default 的账号」。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
 	}
 	now := time.Now()
@@ -862,11 +870,22 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			return
 		}
 	}
-	accountID := "default"
+	// account_id 必须由链路显式给出；缺了就用空串，让下游 eval 闸门 fail-closed，
+	// **不能用 "default" 冒充**——那会让「查不到账号」被当成「模块关闭」，
+	// 把「链路漏填」伪装成一个确定的业务判断。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
+	}
+	if accountID == "" {
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Msg("[Inbox] 缺 account_id：跳过自动回复触发（禁止回落 default）")
+		s.recordAITriggerDecision(ctx, event, "skipped", "missing_account_id")
+		return
 	}
 	// T048：自动回复模块独立启停闸门。按 channel_account.auto_reply_agent_id 判定；
 	// 关闭时只跳过自动回复触发，不影响落库与线索发现腿。
@@ -921,12 +940,17 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	if event.IsGroup {
 		opts = append(opts, WithGroup(event.GroupID, groupNameOf(event)))
 	}
+	originalAt := event.Timestamp
+	if !event.OccurredAt.IsZero() {
+		originalAt = event.OccurredAt
+	}
 	opts = append(opts,
 		WithConversationID(event.ConversationID),
 		WithMessageID(event.EventID),
 		WithDirection("inbound"),
 		WithBusLLMSessionID(event.BusLLMSessionID),
-		WithOriginalSentAt(event.Timestamp),
+		WithOriginalSentAt(originalAt),
+		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {

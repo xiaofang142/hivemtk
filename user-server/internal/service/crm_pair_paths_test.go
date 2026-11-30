@@ -341,24 +341,21 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.Customer{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.ChannelAccountAuthorization{})
+	database := testutil.NewTestDB(t, &model.Customer{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelAccountAuthorization{})
 	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), 7), edition.TypeCustom)
 	for _, id := range []uint{11, 12, 13} {
 		if err := database.WithContext(ctx).Create(&model.Channel{ID: id, TenantID: 7, Code: fmt.Sprintf("crm24-%d", id), Name: "CRM", Type: "web"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
+	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	// 一账号一码：每个账号各自持有自己的码，同渠道（13）的两个账号不共用。
 	accounts := []model.ChannelAccount{
-		{ID: 11, TenantID: 7, ChannelID: 11, IdentifyCode: "stale-a", DataScope: "{}"},
+		// 账号 11：当前码 code-a，在途旧码 in-flight-a 仍有效
+		{ID: 11, TenantID: 7, ChannelID: 11, IdentifyCode: "code-a", PrevCode: "in-flight-a", PrevValidUntil: &future, DataScope: "{}"},
 		{ID: 12, TenantID: 7, ChannelID: 12, IdentifyCode: "code-b", DataScope: "{}"},
 		{ID: 13, TenantID: 7, ChannelID: 13, IdentifyCode: "shared-one", DataScope: "{}"},
 		{ID: 14, TenantID: 7, ChannelID: 13, IdentifyCode: "shared-two", DataScope: "{}"},
-	}
-	future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
-	codes := []model.ChannelIdentifyCode{
-		{TenantID: 7, ChannelID: 11, Code: "code-a", PrevCode: "in-flight-a", PrevValidUntil: &future},
-		{TenantID: 7, ChannelID: 12, Code: "code-b"},
-		{TenantID: 7, ChannelID: 13, Code: "shared-code"},
 	}
 	grants := []model.ChannelAccountAuthorization{
 		{TenantID: 7, UserID: 3, ChannelAccountID: 11, Role: "owner", VisibleIndustryScope: `["A"]`},
@@ -366,7 +363,7 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 		{TenantID: 7, UserID: 3, ChannelAccountID: 13, Role: "viewer", VisibleIndustryScope: `[]`},
 		{TenantID: 7, UserID: 3, ChannelAccountID: 99, Role: "viewer", VisibleIndustryScope: `[]`},
 	}
-	for _, rows := range []any{&accounts, &codes, &grants} {
+	for _, rows := range []any{&accounts, &grants} {
 		if err := database.WithContext(ctx).Create(rows).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -426,8 +423,8 @@ func TestCRMAccountPairs_ProductionResolveRotationAndRevoke(t *testing.T) {
 		}
 	}
 	assertVisible(map[string]bool{"stable": true, "current": true, "in-flight": true, "viewer": true})
-	if err := database.WithContext(ctx).Model(&model.ChannelIdentifyCode{}).Where("channel_id = ?", 11).
-		Updates(map[string]any{"code": "rotated-a", "prev_code": "code-a", "prev_valid_until": past}).Error; err != nil {
+	if err := database.WithContext(ctx).Model(&model.ChannelAccount{}).Where("id = ?", 11).
+		Updates(map[string]any{"identify_code": "rotated-a", "prev_code": "code-a", "prev_valid_until": past}).Error; err != nil {
 		t.Fatal(err)
 	}
 	assertVisible(map[string]bool{"stable": true, "next": true, "viewer": true})

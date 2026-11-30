@@ -77,12 +77,6 @@ type ChatChannelView struct {
 	TenantID uint
 }
 
-// ChatChannelResolver 渠道解析窄接口（装配层由 service.ChatChannelService 适配）
-type ChatChannelResolver interface {
-	ResolveByAppKey(ctx context.Context, appKey string) (*ChatChannelView, error)
-	ResolveByChannelID(ctx context.Context, channelID string) (*ChatChannelView, error)
-}
-
 // TenantCodeResolver 租户短码解析窄接口（装配层由 service.TenantService 适配）。
 //
 // 为什么做成注入的窄接口而不是直接调用 service：service 包已经 import middleware，

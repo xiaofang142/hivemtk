@@ -27,10 +27,19 @@ const (
 type ChatChannel struct {
 	TenantID uint `gorm:"not null;default:1;index;uniqueIndex:idx_chat_channels_channel_id,priority:1;uniqueIndex:idx_chat_channels_app_key,priority:1" json:"tenant_id"`
 
-	ID                  uint              `gorm:"primaryKey;autoIncrement" json:"id"`
-	ChannelID           string            `gorm:"type:varchar(50);uniqueIndex:idx_chat_channels_channel_id,priority:2;not null" json:"channel_id"`
-	ChannelName         string            `gorm:"type:varchar(100);not null" json:"channel_name"`
-	AppKey              string            `gorm:"type:varchar(64);uniqueIndex:idx_chat_channels_app_key,priority:2;not null" json:"app_key"`
+	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
+	ChannelID   string `gorm:"type:varchar(50);uniqueIndex:idx_chat_channels_channel_id,priority:2;not null" json:"channel_id"`
+	ChannelName string `gorm:"type:varchar(100);not null" json:"channel_name"`
+	AppKey      string `gorm:"type:varchar(64);uniqueIndex:idx_chat_channels_app_key,priority:2;not null" json:"app_key"`
+	// LinkedAccountID 指向 channel_accounts.id —— web_embed 的**身份**在那边。
+	//
+	// 职责分离（R2 迁移后）：
+	//   channel_accounts  = 身份与运营归属（识别码、负责人、AI 绑定、数据范围）
+	//   chat_channels     = widget 展示配置（外观、欢迎语、域名白名单、阈值）
+	//
+	// 为什么不合并两张表：一张行同时装「身份」和「展示配置」会让渠道账号管理页
+	// 与客服工作台的渠道设置页互相耦合，改欢迎语要动身份表、轮换识别码要动配置表。
+	LinkedAccountID     *uint             `gorm:"index" json:"linked_account_id,omitempty"`
 	AppSecretHash       string            `gorm:"type:varchar(128);not null" json:"-"`
 	AllowedOrigins      string            `gorm:"type:text" json:"allowed_origins"`
 	DefaultRAGProductID uint              `gorm:"index" json:"default_rag_product_id"`

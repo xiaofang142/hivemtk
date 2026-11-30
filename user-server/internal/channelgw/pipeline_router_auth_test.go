@@ -32,7 +32,6 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -57,11 +56,7 @@ func cs02SeedIdentifyCode(t *testing.T, code string) string {
 	if err := database.WithContext(ctx).Create(account).Error; err != nil {
 		t.Fatalf("种子 canonical 账号失败: %v", err)
 	}
-	if err := repository.NewChannelIdentifyCodeRepository().Upsert(context.Background(), &model.ChannelIdentifyCode{
-		TenantID: 1, ChannelID: channel.ID, Code: code, Version: 1,
-	}); err != nil {
-		t.Fatalf("种子识别码写入失败: %v", err)
-	}
+	// 识别码已在账号行上（一账号一码）；渠道级码表已废弃，无需额外种子。
 	return strconv.FormatUint(uint64(account.ID), 10)
 }
 
@@ -98,7 +93,7 @@ func (f *cs02AuthTrigger) snapshot() map[string]string {
 // 真实 pipeline/服务 + 真库。返回 router、触发 fake、库句柄。
 func cs02AuthSetup(t *testing.T) (*gin.Engine, *cs02AuthTrigger) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.Channel{}, &model.ChannelAccount{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 	previousEdition := edition.Current()

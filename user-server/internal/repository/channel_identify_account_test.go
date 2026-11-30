@@ -13,7 +13,7 @@ import (
 // 账号级识别码语义：凭证候选源只包含每个账号的当前码与在途旧码；
 // 历史渠道级码已退出鉴权链；过期旧码一律失效（fail-closed）。
 func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
 	ch := model.Channel{TenantID: 1, Name: "微信", Code: "personal_wx", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {
@@ -30,7 +30,7 @@ func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 			t.Fatalf("seed account %d: %v", i, err)
 		}
 	}
-	codes, err := NewChannelIdentifyCodeRepositoryWithDB(database).ValidCodes(ctx)
+	codes, err := NewChannelAccountRepositoryWithDB(database).ValidIdentifyCodes(ctx)
 	if err != nil {
 		t.Fatalf("ValidCodes: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestChannelIdentifyAccount_ValidCodesUnionAndGrace(t *testing.T) {
 
 // 账号级在途旧码必须解析回同一账号，与 ValidCodes 的候选判定保持一致。
 func TestChannelIdentifyAccount_GetByIdentifyCodeGrace(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
 	ch := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}
 	if err := database.WithContext(ctx).Create(&ch).Error; err != nil {

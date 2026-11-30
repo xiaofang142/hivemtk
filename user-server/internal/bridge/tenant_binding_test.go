@@ -41,7 +41,7 @@ func modeOn(t *testing.T) {
 func TestBindBridgeTenant_IdentifyCodeRequiredInAllModes(t *testing.T) {
 	for _, mode := range []tenant.Mode{tenant.ModeOff, tenant.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
-			testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+			testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 			tenant.SetMode(mode)
 			t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 			c := bindingCtx(t, "channel=douyin&account_id=1", nil)
@@ -97,7 +97,7 @@ func TestBridgeTenant_PreboundContextWithoutIdentifyCode(t *testing.T) {
 }
 
 func TestBindBridgeTenant_ValidIdentifyCodeBindsTenant(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id="+fixture.AccountID, fixture.Code)
@@ -119,7 +119,7 @@ func TestBindBridgeTenant_ValidIdentifyCodeBindsTenant(t *testing.T) {
 }
 
 func TestBindBridgeTenant_OffModeResolvesWithoutBinding(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "offline")
@@ -142,7 +142,7 @@ func TestBindBridgeTenant_OffModeResolvesWithoutBinding(t *testing.T) {
 }
 
 func TestBindBridgeTenant_AccountMismatchRejected(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	// 同租户下另一个渠道的真实账号行：纯数字且能解析到另一行才是“指向另一账号”。
@@ -155,7 +155,7 @@ func TestBindBridgeTenant_AccountMismatchRejected(t *testing.T) {
 }
 
 func TestBindBridgeTenant_ExternalAccountHintDoesNotOverrideIdentifyCode(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	// 桥接扩展上报的是第三方平台账号 ID，不是 channel_accounts 行 ID。
@@ -174,7 +174,7 @@ func TestBindBridgeTenant_ExternalAccountHintDoesNotOverrideIdentifyCode(t *test
 }
 
 func TestBindBridgeTenant_ChannelHintDoesNotOverrideIdentifyCode(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	c := bindingCtxWithIdentifyCode(t, "channel=weibo&account_id="+fixture.AccountID, fixture.Code)
@@ -192,7 +192,7 @@ func TestBindBridgeTenant_ChannelHintDoesNotOverrideIdentifyCode(t *testing.T) {
 }
 
 func TestBindBridgeTenant_SageXServiceBindingUsesMessagePlatform(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "service-binding")
 	for _, platform := range []string{"qq", "personal_wx"} {
@@ -215,7 +215,7 @@ func TestBindBridgeTenant_SageXServiceBindingUsesMessagePlatform(t *testing.T) {
 }
 
 func TestBindBridgeTenant_InvalidIdentifyCodeRejected(t *testing.T) {
-	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id=1", "not-a-valid-code")
 	if _, err := bindBridgeTenant(c, "douyin", "1"); !errors.Is(err, ErrBridgeTenantUnresolved) {
@@ -224,7 +224,7 @@ func TestBindBridgeTenant_InvalidIdentifyCodeRejected(t *testing.T) {
 }
 
 func TestBindBridgeTenant_AlreadyBoundSameTenantNoop(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id="+fixture.AccountID, fixture.Code)
@@ -237,7 +237,7 @@ func TestBindBridgeTenant_AlreadyBoundSameTenantNoop(t *testing.T) {
 }
 
 func TestBindBridgeTenant_AlreadyBoundDifferentTenantRejected(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "owned")
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin&account_id="+fixture.AccountID, fixture.Code)
@@ -248,7 +248,7 @@ func TestBindBridgeTenant_AlreadyBoundDifferentTenantRejected(t *testing.T) {
 }
 
 func TestBindBridgeTenant_AliasChannelMatchesCanonical(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "alias")
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin_web&account_id="+fixture.AccountID, fixture.Code)
@@ -262,7 +262,7 @@ func TestBindBridgeTenant_AliasChannelMatchesCanonical(t *testing.T) {
 }
 
 func TestBindBridgeTenant_ChannelFallbackQueryErrorRejected(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "fallback-error")
 	queryErr := errors.New("fallback channel query failed")
@@ -283,9 +283,9 @@ func TestBindBridgeTenant_ChannelFallbackQueryErrorRejected(t *testing.T) {
 
 // 账号或权威识别码查询故障必须可见，不能继续回退成另一条身份路径。
 func TestBindBridgeTenant_IdentityLookupQueryErrorRejected(t *testing.T) {
-	for _, table := range []string{"channel_accounts", "channel_identify_codes"} {
+	for _, table := range []string{"channel_accounts"} {
 		t.Run(table, func(t *testing.T) {
-			db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+			db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 			modeOn(t)
 			fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "lookup-error")
 			queryErr := errors.New("identity lookup query failed")
@@ -309,8 +309,8 @@ func TestBindBridgeTenant_IdentityLookupQueryErrorRejected(t *testing.T) {
 	}
 }
 
-func TestBindBridgeTenant_ChannelCodeDisabledAccountCannotSend(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+func TestBindBridgeTenant_DisabledAccountCannotSend(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	channel := &model.Channel{TenantID: 11, Name: "douyin", Code: "douyin", Type: "dm", Enabled: true}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
@@ -323,26 +323,24 @@ func TestBindBridgeTenant_ChannelCodeDisabledAccountCannotSend(t *testing.T) {
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.ChannelAccount{}).Where("id = ?", account.ID).Update("status", 0).Error; err != nil {
 		t.Fatalf("disable account: %v", err)
 	}
-	const identifyCode = "disabled-channel-code"
-	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(&model.ChannelIdentifyCode{TenantID: 11, ChannelID: channel.ID, Code: identifyCode, Version: 1}).Error; err != nil {
-		t.Fatalf("seed identify code: %v", err)
-	}
+	// 用账号自己的识别码（一账号一码），不再有渠道级码这条路径。
+	identifyCode := account.IdentifyCode
 	c := bindingCtxWithIdentifyCode(t, "channel=douyin", identifyCode)
 	ctx, err := bindBridgeTenant(c, "douyin", "")
 	if err != nil {
-		t.Fatalf("channel-level code 应解析身份: %v", err)
+		t.Fatalf("账号识别码应解析身份: %v", err)
 	}
 	identity, ok := BridgeIdentityFromContext(c)
 	if !ok || identity.AccountID == "" {
-		t.Fatalf("channel-level code 应补全账号: %+v", identity)
+		t.Fatalf("账号识别码应补全账号: %+v", identity)
 	}
 	if _, err := service.NewChannelDispatchService().ResolveExplicitOutboundAccount(ctx, 11, "douyin", identity.AccountID); err == nil {
-		t.Fatal("disabled-only 账号不得通过显式出站校验")
+		t.Fatal("disabled 账号不得通过显式出站校验")
 	}
 }
 
 func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws")
 	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
@@ -358,7 +356,7 @@ func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
 }
 
 func TestBridgeTenantForRequest_MissingCodeRejected(t *testing.T) {
-	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
 	if _, _, err := BridgeTenantForRequest(req, "douyin", "1"); !errors.Is(err, ErrBridgeTenantUnresolved) {
@@ -367,7 +365,7 @@ func TestBridgeTenantForRequest_MissingCodeRejected(t *testing.T) {
 }
 
 func TestBridgeTenantForRequest_OffModePassesThroughWithoutBinding(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws-off")

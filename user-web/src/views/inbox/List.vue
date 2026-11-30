@@ -621,7 +621,12 @@
                 >
                   {{ msg.source === 'hub' ? $t('渠道') : $t('客服') }}
                 </el-tag>
-                <span class="msg-time">{{ formatTime(msg.sent_at || msg.created_at) }}</span>
+                <span
+                  v-if="msg.client_seq"
+                  class="msg-seq"
+                  :title="$t('inboxT10.naturalSeq')"
+                >#{{ msg.client_seq }}</span>
+                <span class="msg-time">{{ formatTime(msg.occurred_at || msg.sent_at || msg.created_at) }}</span>
                 <el-popconfirm
                   :title="$t('确认删除这条消息？')"
                   @confirm="handleDeleteMessage(msg)"
@@ -1174,8 +1179,8 @@ const fetchConversations = async () => {
     const res = await inboxApi.listConversations(params)
     const data = res?.data || res || {}
     conversations.value = data.list || []
-    // 群聊按 group_key 只读折叠成一张卡；单聊原样保留各自绑定。
-    groupCards.value = partitionInboxConversations(conversations.value).groups
+    // grouped=true 时服务端已按群卡片分页；这里只做只读折叠展示，不再按时间重排。
+    groupCards.value = partitionInboxConversations(conversations.value, true).groups
     pagination.total = data.total || 0
   } catch (e) {
     console.error('[inbox] fetchConversations', e)
@@ -1707,6 +1712,7 @@ onUnmounted(stopPolling)
   color: #606266;
 }
 .msg-time { flex-shrink: 0; }
+.msg-seq { flex-shrink: 0; color: #909399; font-variant-numeric: tabular-nums; }
 .msg-del { margin-left: auto; }
 .msg-content {
   font-size: 14px;

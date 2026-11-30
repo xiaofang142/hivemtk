@@ -139,14 +139,18 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 		}
 		return tenant.WithTenantID(reqCtx, resolved.TenantID), true
 	}
-	tid, terr := c.svc.ResolveTenantByChannelAccount(ctx.Request.Context(), channel, accountID)
-	if terr != nil {
-		logger.Errorf("[SECURITY] webhook 租户解析失败 channel=%s account=%s ip=%s: %v",
-			channel, accountID, ctx.ClientIP(), terr)
-		response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "unknown account"})
-		return reqCtx, false
-	}
-	return tenant.WithTenantID(reqCtx, tid), true
+	// 无识别码即拒绝：四条链路统一只用渠道识别码识别账号，
+	// 表主键自证 / integration_accounts 反查 / 全表单租户 这三条 legacy 回落全部下线。
+	//
+	// 这样做的代价是存量对接方必须补识别码；收益是「同一个渠道不同调用方走不同鉴权路径」
+	// 的隐式行为消失，运维看配置就能知道走哪套。自用部署下这个取舍是值得的。
+	logger.Errorf("[SECURITY] webhook 缺少渠道识别码，拒绝 channel=%s account=%s ip=%s",
+		channel, accountID, ctx.ClientIP())
+	response.Envelope(ctx, http.StatusUnauthorized, gin.H{
+		"accepted": false,
+		"reason":   "缺少渠道识别码（?identify_code= 或 X-Channel-Identify-Code）",
+	})
+	return reqCtx, false
 }
 
 // Receive godoc

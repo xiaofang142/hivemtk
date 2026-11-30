@@ -96,8 +96,7 @@ class MarketingChatWidget {
 
     this.panel = new IframePanel({
       apiBaseURL: this.config.apiBaseURL,
-      appKey: this.config.appKey,
-      channelId: this.config.channelId,
+      identifyCode: this.config.identifyCode,
       position: this.config.position,
       color: this.config.color,
       title: this.config.title,

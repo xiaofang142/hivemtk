@@ -191,7 +191,7 @@ func TestInboxT10GroupFlagFromMessage(t *testing.T) {
 	}
 	for _, got := range list {
 		if got.ID == c.ID {
-			if !got.IsGroup || got.GroupName != "官方群" || got.GroupKey != "wecom|acc-t10|官方群" {
+			if !got.IsGroup || got.GroupName != "官方群" || got.GroupKey != "wecom|acc-t10|gid-flag" {
 				t.Fatalf("message group flag not projected: %+v", got)
 			}
 			return

@@ -18,8 +18,7 @@
  * Iframe 面板构造选项
  * @typedef {Object} IframePanelOptions
  * @property {string}   apiBaseURL
- * @property {string}   [appKey]
- * @property {string}   [channelId]
+ * @property {string}   [identifyCode]
  * @property {string}   [position]
  * @property {string}   [color]
  * @property {string}   [title]
@@ -44,8 +43,8 @@ export class IframePanel {
    */
   constructor(options) {
     this.apiBaseURL = options.apiBaseURL
-    this.appKey = options.appKey || ''
-    this.channelId = options.channelId || ''
+    // identifyCode 是唯一身份凭证（渠道账号识别码，cwc_ 或 cid_ 前缀）
+    this.identifyCode = options.identifyCode || ''
     this.position = options.position || 'bottom-right'
     this.color = options.color || '#1989fa'
     this.title = options.title || '在线客服'
@@ -69,9 +68,9 @@ export class IframePanel {
   }
 
   getChannelRef() {
-    if (this.channelId) return this.channelId
-    if (this.appKey) return this.appKey
-    return 'default'
+    // 只返回识别码，不再回落 'default'：回落会让「配置漏了」变成
+    // 「悄悄用了默认渠道」，比直接报错更难排查。
+    return this.identifyCode
   }
 
   show() {
@@ -82,7 +81,7 @@ export class IframePanel {
     this.iframe.style.display = 'block'
     this.shown = true
     // mcw-config 死协议已删除（N-6①）：iframe 端从未监听该消息，配置实际全靠
-    // iframe URL（title/color/source/card_id 走 query；welcome/lang/appKey 的生效化
+    // iframe URL（title/color/source/card_id 走 query；welcome/lang 的生效化
     // 见任务清单 N-20）。删除以消除「发出去没人收」的假通道与维护误导。
     setTimeout(() => {
       this.setupVisualViewport()
@@ -116,7 +115,7 @@ export class IframePanel {
     const channelRef = this.getChannelRef()
     // mcwParent（N-6③）：iframe 端 postMessage 的目标 origin 协商参数（hash 内 query），
     // 缺省由 iframe 端回退 document.referrer 推导——消除双端 '*' 通配。
-    // N-20：welcome/lang 经 URL query 生效（appKey 已走路径参数 getChannelRef）；
+    // N-20：welcome/lang 经 URL query 生效（identifyCode 已走路径参数 getChannelRef）；
     // query 挂在 hash 内（embed 端 vue-router hash 模式 route.query 只认 hash 内参数）。
     var extraQ = ''
     if (this.welcome) extraQ += '&welcome=' + encodeURIComponent(this.welcome)

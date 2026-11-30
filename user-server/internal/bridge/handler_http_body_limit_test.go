@@ -125,7 +125,7 @@ func TestHTTPIngestHandler_BodyLimitBeforeIdentity(t *testing.T) {
 	})
 
 	t.Run("valid-size-ingest", func(t *testing.T) {
-		db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+		db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 		fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "body-limit-valid")
 		body := fmt.Sprintf(`{"channel":"douyin","account_id":"%s","messages":[{"event_id":"body-limit-valid-1","sender_id":"customer","content":"hi"}]}`, fixture.AccountID)
 		probe := &boundedReadProbe{data: []byte(body), limit: HTTPIngestMaxBodySize + 1}
@@ -158,7 +158,7 @@ func TestHTTPIngestHandler_BodyLimitBeforeIdentity(t *testing.T) {
 	})
 
 	t.Run("valid-code-over-limit", func(t *testing.T) {
-		db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+		db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 		fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "body-limit")
 		req := httptest.NewRequest(http.MethodPost, "/api/bridge/ingest?channel=douyin&account_id="+fixture.AccountID, strings.NewReader(large))
 		req.Header.Set("Content-Type", "application/json")

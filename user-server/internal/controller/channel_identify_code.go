@@ -39,28 +39,6 @@ func (c *ChannelIdentifyCodeController) List(ctx *gin.Context) {
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
-func (c *ChannelIdentifyCodeController) Get(ctx *gin.Context) {
-	tid, ok := channelTenantID(ctx)
-	if !ok {
-		return
-	}
-	channelID, err := strconv.ParseUint(ctx.Param("channel_id"), 10, 32)
-	if err != nil || channelID == 0 {
-		response.Error(ctx, http.StatusBadRequest, "无效的渠道 ID")
-		return
-	}
-	row, err := c.svc.Get(ctx.Request.Context(), tid, uint(channelID))
-	if err != nil {
-		if errors.Is(err, service.ErrChannelIdentifyNotFound) {
-			response.Error(ctx, http.StatusNotFound, "识别码不存在")
-			return
-		}
-		response.ErrorFromDB(ctx, err, "查询识别码失败")
-		return
-	}
-	response.Success(ctx, row, "ok")
-}
-
 // RotateForAccount 生成/重置账号级识别码（唯一写入口，旧码进入短暂在途窗口）。
 func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 	tid, ok := channelTenantID(ctx)

@@ -165,7 +165,6 @@ func allModels() []any {
 		// 运行期建表真值仍是本 allModels() 的 AutoMigrate，缺登记则新部署无表。
 		&model.Channel{},
 		&model.ChannelAccount{},
-		&model.ChannelIdentifyCode{},
 		&model.ChannelAccountAuthorization{},
 		&model.TelegramGroupGate{},
 		&model.TelegramGroupMember{},

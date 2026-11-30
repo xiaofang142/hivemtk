@@ -17,18 +17,16 @@
 //   - 复用现有长轮询的「取 outbox」逻辑（同一数据源）
 //   - HTTP 响应头：text/event-stream, Cache-Control: no-cache, Connection: keep-alive,
 //     X-Accel-Buffering: no（后两个头是给反代看的，见 docs/operations/reverse-proxy/README.md）
-//   - 建连先写 retry: 15000，之后空闲时每 15s 发一条注释帧 ": ping\n\n" 防代理超时
-//   - 自动重连：客户端用 Last-Event-ID header 续传
-//   - 并发安全：每客户端独立 goroutine + ctx cancel
-//   - Phase 1 新增：SSEBus 事件驱动推送（轮询 → 即时推送，延迟降至 <500ms）
+//
+// **SSE 传输已下线**（出站统一走 GET /api/channelbus/outbox 轮询）。
+// 本文件保留的是 SSEBus 的事件类型与**推送预算控制**（OutboundPushClaimer /
+// claimForPush / tryClaimForPush）——后者被 ingest 的出站认领路径复用，
+// 与"用不用 SSE 传"无关，删掉会让出站认领失去幂等闸。
 package bridge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -36,8 +34,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
-
-	"github.com/gin-gonic/gin"
 )
 
 // SSE 配置（DB 驱动，以下为 fallback 默认值）
@@ -567,36 +563,6 @@ func (b *SSEBus) PublishCtx(ctx context.Context, event SSEEvent) {
 	}
 }
 
-// SSEHandler SSE 处理器
-type SSEHandler struct {
-	fetcher           SSEOutboxFetcher
-	heartbeatInterval time.Duration
-	maxStreamDuration time.Duration
-}
-
-// NewSSEHandler 构造 SSE 处理器
-func NewSSEHandler(fetcher SSEOutboxFetcher) *SSEHandler {
-	return &SSEHandler{
-		fetcher:           fetcher,
-		heartbeatInterval: SSEDefaultHeartbeatInterval,
-		maxStreamDuration: SSEDefaultMaxStreamDuration,
-	}
-}
-
-// SetHeartbeat 设置心跳间隔（用于测试 / 调优）
-func (h *SSEHandler) SetHeartbeat(d time.Duration) {
-	if d > 0 {
-		h.heartbeatInterval = d
-	}
-}
-
-// SetMaxDuration 设置最大流时长（防止无限连接）
-func (h *SSEHandler) SetMaxDuration(d time.Duration) {
-	if d > 0 {
-		h.maxStreamDuration = d
-	}
-}
-
 // bridgeAccountStateWriteTimeout 在线位落库的写超时：状态写不进去只报警，绝不断流。
 const bridgeAccountStateWriteTimeout = 2 * time.Second
 
@@ -632,251 +598,6 @@ func markBridgeAccountOffline(ctx context.Context, channel, accountID string) {
 			Str("channel", channel).Str("account_id", accountID).
 			Msg("[SSE] 离线位置写入失败（status 将停在 online 直到下次心跳刷新）")
 	}
-}
-
-func (h *SSEHandler) HandleOutboxSSE(c *gin.Context) {
-	channel := NormalizeBridgeChannel(c.Query("channel"))
-	accountID := c.Query("account_id")
-	lastEventID := c.GetHeader("Last-Event-ID")
-	if lastEventID == "" {
-		lastEventID = c.Query("last_event_id")
-	}
-
-	identifyCode := bridgeIdentifyHintFromRequest(c.Request)
-	if (channel == "" || accountID == "") && identifyCode == "" {
-		if channel == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
-		return
-	}
-	if channel != "" && !IsBridgeChannel(channel) {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
-		return
-	}
-	// F-S056-02：SSE 订阅键同样必须是识别码证明的账号行，否则持有任一识别码即可
-	// 订阅同租户另一个账号的下发流（含发往客户的正文）。
-	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)
-	if terr != nil {
-		writeBridgeTenantError(c, terr)
-		return
-	}
-	channel, accountID = canonicalChannel, canonicalAccount
-	reqCtx := c.Request.Context()
-	if accountID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "account_id required (or provide X-Channel-Identify-Code)"})
-		return
-	}
-	if channel == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
-		return
-	}
-	if !IsBridgeChannel(channel) {
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
-		return
-	}
-	ctxReq := reqCtx
-
-	heartbeatInterval := h.heartbeatInterval
-	if heartbeatInterval == SSEDefaultHeartbeatInterval {
-		heartbeatInterval = runtimeSSEHeartbeatInterval(ctxReq)
-	}
-	maxStreamDuration := h.maxStreamDuration
-	if maxStreamDuration == SSEDefaultMaxStreamDuration {
-		maxStreamDuration = runtimeSSEMaxStreamDuration(ctxReq)
-	}
-
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
-
-	flusher, ok := c.Writer.(http.Flusher)
-	if !ok {
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	if _, err := fmt.Fprintf(c.Writer, "retry: %d\n\n", heartbeatInterval.Milliseconds()); err != nil {
-		return
-	}
-	flusher.Flush()
-
-	ctx, cancel := context.WithTimeout(ctxReq, maxStreamDuration)
-	defer cancel()
-
-	logger.Ctx(ctx).Info().
-		Str("channel", channel).
-		Str("account_id", accountID).
-		Str("last_event_id", lastEventID).
-		Msg("[SSE] client connected")
-
-	newLastID := lastEventID
-
-	if h.fetcher != nil {
-		events, newID, err := h.fetcher.FetchOutboxSince(ctx, channel, accountID, lastEventID)
-		if err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Msg("[SSE] initial fetch failed")
-		}
-		for _, ev := range events {
-			if !writeSSEEvent(c.Writer, ev) {
-				logger.Ctx(ctx).Info().Msg("[SSE] client disconnected during backlog")
-				return
-			}
-			newLastID = ev.ID
-		}
-		if newID != "" && (err == nil || len(events) != 0) {
-			newLastID = newID
-		}
-		flusher.Flush()
-	}
-
-	busCh, busCancel := GlobalSSEBus.SubscribeCtx(ctx, channel, accountID)
-	logger.Ctx(ctx).Info().
-		Str("channel", channel).
-		Str("account_id", accountID).
-		Str("bus_key", sseSubscriptionKey(sseTenantScope(ctx), channel, accountID)).
-		Msg("[SSE] subscribed to SSEBus")
-	// defer 顺序即语义：LIFO 下后注册的先执行 —— 必须先摘掉本流订阅，再判
-	// 「该账号最后一条流是否退出了」。反序注册时判离线会看见自己那条还挂着的订阅，
-	// 账号永远摘不掉 online，补投门就此失真。
-	defer markBridgeAccountOffline(ctx, channel, accountID)
-	defer busCancel()
-
-	touchBridgeAccountOnline(ctx, channel, accountID)
-
-	if h.fetcher != nil {
-		events, newID, err := h.fetcher.FetchOutboxSince(ctx, channel, accountID, newLastID)
-		if err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Msg("[SSE] post-subscribe fetch failed")
-		}
-		for _, ev := range events {
-			if !writeSSEEvent(c.Writer, ev) {
-				logger.Ctx(ctx).Info().Msg("[SSE] client disconnected during post-subscribe backlog")
-				return
-			}
-			newLastID = ev.ID
-		}
-		if newID != "" && (err == nil || len(events) != 0) {
-			newLastID = newID
-		}
-		if len(events) > 0 {
-			logger.Ctx(ctx).Info().Int("count", len(events)).Msg("[SSE] post-subscribe catchup: filled gap")
-		}
-		flusher.Flush()
-	}
-
-	pollInterval := 2 * heartbeatInterval
-	idlePollInterval := 4 * heartbeatInterval
-
-	heartbeat := time.NewTicker(heartbeatInterval)
-	poll := time.NewTicker(pollInterval)
-	defer heartbeat.Stop()
-	defer poll.Stop()
-
-	clientGone := c.Request.Context().Done()
-	lastBusEventAt := time.Now()
-
-	// 轮询定时器仅在目标间隔变化时 Reset——每轮 select 前无条件
-	// Reset，而心跳每 15s 也触发一轮，poll 计时被反复续期 → 永远不到点 → 总线丢事件时
-	// 的 DB 兜底补拉形同虚设。
-	curPollInterval := pollInterval
-
-	for {
-
-		desired := pollInterval
-		if time.Since(lastBusEventAt) < 30*time.Second {
-			desired = idlePollInterval
-		}
-		if desired != curPollInterval {
-			poll.Reset(desired)
-			curPollInterval = desired
-		}
-
-		select {
-		case <-ctx.Done():
-			logger.Ctx(ctx).Info().Msg("[SSE] stream ended (timeout or cancel)")
-			return
-		case <-clientGone:
-			logger.Ctx(ctx).Info().Msg("[SSE] client disconnected")
-			return
-		case <-heartbeat.C:
-			if _, err := c.Writer.WriteString(": ping\n\n"); err != nil {
-				return
-			}
-			flusher.Flush()
-			// 心跳即「这条流还活着」的证据，顺手刷新在线位：只在建流时刷一次的话，
-			// 长连接稳定运行的账号会随 last_sync_at 老化看起来重新掉线。
-			touchBridgeAccountOnline(ctx, channel, accountID)
-		case ev, ok := <-busCh:
-			if !ok {
-				// channel 被关闭：若继续 select 会立即变 hot-spin 空转烧 CPU，直接结束流
-				logger.Ctx(ctx).Info().Msg("[SSE] bus channel closed, stream ended")
-				return
-			}
-			if !writeSSEEvent(c.Writer, ev) {
-				logger.Ctx(ctx).Info().Msg("[SSE] client disconnected during bus event")
-				return
-			}
-			newLastID = ev.ID
-			lastBusEventAt = time.Now()
-			flusher.Flush()
-
-		case <-poll.C:
-			if h.fetcher == nil {
-				continue
-			}
-			events, newID, err := h.fetcher.FetchOutboxSince(ctx, channel, accountID, newLastID)
-			if err != nil {
-				logger.Ctx(ctx).Debug().Err(err).Msg("[SSE] poll fetch failed")
-			}
-			for _, ev := range events {
-				if !writeSSEEvent(c.Writer, ev) {
-					return
-				}
-				newLastID = ev.ID
-			}
-			if newID != "" && (err == nil || len(events) != 0) {
-				newLastID = newID
-			}
-			if len(events) > 0 {
-				logger.Ctx(ctx).Info().Int("count", len(events)).Msg("[SSE] poll catchup delivered events")
-				lastBusEventAt = time.Now()
-			}
-			flusher.Flush()
-		}
-	}
-}
-
-func writeSSEEvent(w http.ResponseWriter, ev SSEEvent) bool {
-	if ev.ID != "" {
-		if _, err := fmt.Fprintf(w, "id: %s\n", ev.ID); err != nil {
-			return false
-		}
-	}
-	if ev.Event != "" {
-		if _, err := fmt.Fprintf(w, "event: %s\n", ev.Event); err != nil {
-			return false
-		}
-	}
-	dataJSON, err := json.Marshal(ev.Data)
-	if err != nil {
-		// 序列化失败 = 该事件必丢——Error 级日志留痕（只写注释帧给客户端，
-		// 客户端按协议忽略注释 → 静默丢消息且服务端零感知）。
-		logger.GetLogger().Error().Err(err).
-			Str("event", "sse_marshal_error").
-			Str("event_id", ev.ID).
-			Str("conv_id", ev.ConversationID).
-			Msg("[SSE] 事件 Data 序列化失败，已降级为注释帧（消息未送达，需排查 Data 内容）")
-		_, _ = fmt.Fprintf(w, ":marshal_error=%v\n\n", err)
-		return true
-	}
-	if _, err := fmt.Fprintf(w, "data: %s\n\n", dataJSON); err != nil {
-		return false
-	}
-	return true
 }
 
 // MemoryOutboxFetcher 内存版 outbox fetcher（用于单进程 / 测试）
