@@ -81,8 +81,16 @@ func (s *EgoFlowCronService) Upsert(ctx context.Context, userID, flowID uint, re
 	return final, nil
 }
 
-// Delete 摘除触发器（注销调度 + 删行）
+// Delete 摘除触发器（归属前置校验 → 注销调度 → 删行）。
+//
+// F-S061-05：归属检查必须在 unregister **之前**。旧实现先摘调度再删行，
+// 任何登录用户都能拿别人的 flowID 把对方调度摘掉（即使删行最终被 repo 拒）。
+// 前置读同一张行拿 UserID 做判据，失败统一回"未挂载"（同响应防枚举）。
 func (s *EgoFlowCronService) Delete(ctx context.Context, userID, flowID uint) error {
+	tr, err := s.cronRepo.GetByFlow(ctx, flowID)
+	if err != nil || tr == nil || tr.UserID != userID {
+		return ErrFlowCronNotFound
+	}
 	s.unregister(flowID)
 	return s.cronRepo.DeleteByFlow(ctx, flowID, userID)
 }

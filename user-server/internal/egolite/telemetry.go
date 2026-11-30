@@ -15,12 +15,14 @@ package egolite
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // TelemetryEvent 一条遥测样本（最终落库/上报的形状，全部是低基数枚举或数值）。
@@ -224,6 +226,12 @@ const (
 // （默认拒绝白名单，页面内容类键在此丢弃并计数），批次超限截断。
 // 返回 (入库数, 丢弃键总数, 截断数, error)。
 func IngestTelemetry(ctx context.Context, userID uint, repo EgoTelemetryRepository, rawEvents []map[string]any) (accepted, droppedKeys, truncated int, err error) {
+	// F-S061-01：租户从 ctx 解析，不再写死 1。on 模式无绑定 ⇒ 0 ⇒ 整批拒收
+	// （fail-closed，绝不静默落进默认租户）；off 模式无绑定 ⇒ 默认租户。
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return 0, 0, 0, fmt.Errorf("缺少租户上下文，拒绝写入遥测")
+	}
 	if len(rawEvents) > telemetryMaxBatch {
 		truncated = len(rawEvents) - telemetryMaxBatch
 		rawEvents = rawEvents[:telemetryMaxBatch]
@@ -236,7 +244,7 @@ func IngestTelemetry(ctx context.Context, userID uint, repo EgoTelemetryReposito
 			continue // 缺 kind 等不可救样本：不入库（口径：宁缺毋脏）
 		}
 		rows = append(rows, &model.EgoliteTelemetry{
-			TenantID:   1,
+			TenantID:   tid,
 			UserID:     userID,
 			Kind:       ev.Kind,
 			At:         ev.At,
