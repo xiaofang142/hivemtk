@@ -21,7 +21,7 @@
 | JWT 签名（用户端） | `USER_JWT_SECRET` | 90 天 | 根 `.env` **与** `user-server/.env`（后者覆盖前者，见二A.2） |
 | JWT 签名（商户/平台侧） | `JWT_SECRET` | 90 天 | 各自服务目录的 `.env` |
 | 商户 HMAC | `MERCHANT_API_SECRET` | 180 天 | `.env`（user 与 platform 两侧必须同值）；仅平台集成开启时参与出站签名 |
-| 字段加密 | `FIELD_ENCRYPTION_KEY` | 180 天 | `.env` 或 `/run/secrets`（见第六节） |
+| 字段加密 | `FIELD_ENCRYPTION_KEY` | 180 天 | `.env` 或 `/run/secrets`（见第六节）；重加密边界见 §4.3 |
 | 数据库密码 | `POSTGRES_PASSWORD` | 180 天 | `.env` + `user-server/.env` + `assetdpo/.env`(`HIVE_DB_PASSWORD`)，同一个 role |
 | Redis 密码 | `REDIS_PASSWORD` | 365 天 | `.env` + `redis.conf` |
 
@@ -261,6 +261,34 @@ bash scripts/rotate-secrets.sh --rollback <脚本打印的备份目录>
 部署机（如 `hiveuser.*`）不会因本机轮换而变安全：同名凭证要在部署侧各自轮换一遍，
 且部署侧轮换后本机的旧值才算彻底失效。
 
+### 4.3 字段加密密钥（FEK）重加密：当前不可自动化
+
+`FIELD_ENCRYPTION_KEY` 变更后，既有 `enc:v1:` 密文无法解密，必须先把存量行重加密、
+校验 100% 完成后再切换。仓内目前**没有**接线并验证过的批量重加密工具：
+
+- `scripts/ops/rotate-field-encryption.sh` 是**计划输出（plan-only）**：默认只打印步骤，
+  不连接数据库、不改数据；`--execute` 会显式拒绝并以非 0 退出。
+- 该脚本**不会**修改、删除或重命名任何加密列。旧骨架里的「删旧列、改名全 NULL 新列、
+  同轮删备份」步骤已移除；在重加密未满 100% 时执行它们会丢失密文。
+- 脚本内置的 `customer.phone_encrypted` 等列名来自 2026-08 历史骨架，**尚未与当前
+  user-server schema 核对**；真正接线前必须替换为实际 FEK 列清单并重新评审。
+
+真实切换的前置条件（全部满足后才允许单独执行）：重加密工具已接线并有失败重试；
+`SELECT count(*) ... WHERE col IS NOT NULL AND col_new IS NULL` 为 0；备份表已做恢复演练；
+DBA + SRE 双人审批。
+
+备份表清理必须单独执行，不能与轮换同轮：
+
+```bash
+PURGE_AUTHORIZED=1 bash scripts/ops/rotate-field-encryption.sh \
+  --purge-backup --column customer.phone_encrypted \
+  --backup-table customer_fek_backup_20260101_000000
+```
+
+脚本先校验表名形状、备份表时间戳距今至少 30 天（T+30d）、备份表只有 `id`/目标列两列、
+线上与备份总行数一致、非 NULL 数一致、不存在「备份有值而线上为 NULL」的行、无 id 集合差异；
+任一失败即退非 0 且不执行删除。只想看检查项时加 `--dry-run`（不连接数据库）。
+
 ---
 
 ## 五、检查命令
@@ -354,12 +382,12 @@ kubectl -n hivemtk create secret generic hivemtk-secrets \
 # 2. 确认注入生效（启动日志应出现 "[secrets] 从 /run/secrets 注入 N 个密钥环境变量"）
 kubectl -n hivemtk logs deploy/hivemtk-user-server | grep '\[secrets\]'
 
-# 3. MASTER_KEY 轮换后需按第三节流程重新加密依赖字段（旧密文 Decrypt 失败会原样返回）
+# 3. MASTER_KEY 轮换后需按 §4.3 的边界处理存量密文（当前无自动化重加密工具）
 ```
 
 > 注意：`MASTER_KEY` 变更后，数据库中既有 `enc:v1:` 密文无法解密；`api_logs`
 > 类日志字段读取出口会原样返回密文（不报错），LLM provider 类字段将以空 key 显式失败。
-> 生产轮换需配合一次性重加密任务。
+> 生产轮换需配合一次性重加密任务；该任务当前没有自动化实现，边界见 §4.3。
 
 ---
 
