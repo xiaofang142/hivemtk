@@ -32,10 +32,19 @@ func NewLLMScorer(dispatcher LLMDispatcher) *LLMScorerImpl {
 	}
 }
 
-// WithBaseline 注入销冠基线（每次评估前注入）
+// WithBaseline 注入销冠基线，返回携带该基线的副本。
+//
+// LLMScorerImpl 是进程级单例，基线属于单次请求（persona / 租户维度）。
+// 每次注入必须返回副本，不得原地改写共享实例，否则并发请求会互相覆盖基线，
+// 串 persona / 租户。selfConsistencyN、temperature 等配置随副本拷贝，
+// 与 WithSelfConsistencyN / WithTemperature 的链式调用仍然兼容。
 func (s *LLMScorerImpl) WithBaseline(b *model.ChampionBaseline) *LLMScorerImpl {
-	s.baseline = b
-	return s
+	if s == nil {
+		return nil
+	}
+	clone := *s
+	clone.baseline = b
+	return &clone
 }
 
 // WithSelfConsistencyN 设置 self-consistency 采样次数
