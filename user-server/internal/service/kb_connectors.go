@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/repository"
 )
 
@@ -17,13 +18,27 @@ type KBConnectorService struct {
 	httpCli *http.Client
 }
 
+// 测试缝：生产实现严格校验租户可写的出站 URL；测试可临时放宽以单独验证运行期第二层防线。
+var validateKBConnectorURL = urlguard.ValidateEgressHTTPURL
+
+// newKBConnectorHTTPClient 出站受控客户端：拨号期复校 + 禁代理 + 不跟随重定向。
+// CRM webhook 是租户可写字段，默认 http.Client 跟随重定向会把公网 302 引到内网，
+// 绕过配置期校验，因此这里显式禁跳转，由 urlguard.GuardedTransport 在拨号期兜底复校。
+var newKBConnectorHTTPClient = func() *http.Client {
+	return &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // NewKBConnectorService 构造
 func NewKBConnectorService() *KBConnectorService {
 	return &KBConnectorService{
-		kv: repository.NewSystemConfigKVRepository(),
-		httpCli: &http.Client{
-			Timeout: 5 * time.Second,
-		},
+		kv:      repository.NewSystemConfigKVRepository(),
+		httpCli: newKBConnectorHTTPClient(),
 	}
 }
 
@@ -218,8 +233,8 @@ func (s *KBConnectorService) probe(ctx context.Context, source string, cfg map[s
 			res.Message = "缺少 webhook_url"
 			return res
 		}
-		if !strings.HasPrefix(str("webhook_url"), "https://") && !strings.HasPrefix(str("webhook_url"), "http://") {
-			res.Message = "webhook_url 必须以 http(s):// 开头"
+		if err := validateKBConnectorURL(str("webhook_url")); err != nil {
+			res.Message = "webhook_url 非法或不是公网地址: " + err.Error()
 			return res
 		}
 		url, method = str("webhook_url"), http.MethodGet
