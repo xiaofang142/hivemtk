@@ -310,7 +310,6 @@ Made with ❤️ by HiveMtk Team
 
 开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,抖音私信,小红书私信,闲鱼私信,TikTok 私信,企业微信 SCRM,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech
 
-
 <!-- 广告位 / Sponsored：IPWO 住宅代理。项目无融资、无付费墙，服务器与 API 账单由该广告位支撑。 -->
 <div align="center">
 
