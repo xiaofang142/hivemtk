@@ -20,8 +20,21 @@ import (
 func GetLLMConfig(ctx *gin.Context) {
 	o := llm.GetGlobalLLMOverride()
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "api_type": ""}, "ok")
+		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "api_type": "", "accounts": []interface{}{}}, "ok")
 		return
+	}
+	accounts := make([]gin.H, 0, len(o.Accounts))
+	for _, a := range o.Accounts {
+		accounts = append(accounts, gin.H{
+			"base_url":        a.BaseURL,
+			"model":           a.Model,
+			"api_type":        a.APIType,
+			"qps":             a.QPS,
+			"burst":           a.Burst,
+			"max_concurrency": a.MaxConcurrency,
+			"weight":          a.Weight,
+			"api_key_set":     a.APIKey != "",
+		})
 	}
 	response.Success(ctx, gin.H{
 		"enabled":     o.Enabled,
@@ -29,6 +42,7 @@ func GetLLMConfig(ctx *gin.Context) {
 		"model":       o.Model,
 		"api_type":    o.APIType,
 		"api_key_set": o.APIKey != "",
+		"accounts":    accounts,
 	}, "ok")
 }
 
@@ -72,6 +86,28 @@ func UpdateLLMConfig(ctx *gin.Context) {
 	cur := llm.GetGlobalLLMOverride()
 	if req.APIKey == "" && cur != nil {
 		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
+	}
+	if req.Accounts == nil && cur != nil {
+		req.Accounts = cur.Accounts
+	}
+	if cur != nil {
+		for i := range req.Accounts {
+			if req.Accounts[i].APIKey == "" {
+				if i < len(cur.Accounts) && cur.Accounts[i].BaseURL == req.Accounts[i].BaseURL && cur.Accounts[i].Model == req.Accounts[i].Model {
+					req.Accounts[i].APIKey = cur.Accounts[i].APIKey
+				} else {
+					for _, c := range cur.Accounts {
+						if c.BaseURL == req.Accounts[i].BaseURL && c.Model == req.Accounts[i].Model {
+							req.Accounts[i].APIKey = c.APIKey
+							break
+						}
+					}
+				}
+				if req.Accounts[i].APIKey == "" {
+					req.Accounts[i].APIKey = req.APIKey
+				}
+			}
+		}
 	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把 LLM 指到外部端点要查得到。
 	// 取不到会话不拦这次写入（装配期自检也要能写），但那条审计会记成系统来路。
