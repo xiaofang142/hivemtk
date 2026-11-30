@@ -258,6 +258,10 @@ func (HelpCenterTestRecord) TableName() string { return "help_center_test_record
 // 放在 model 层是为了让 controller 的 port 与 service 共用同一份结构，
 // 不必让 controller 反向依赖 service。
 type OpenAPISourcePatch struct {
+	// ProductID 是显式声明的产品归属（可选）：nil=请求未携带（不做归属校验，
+	// 保持既有调用方行为）；非 nil=必须与该数据源库中的 product_id 一致，
+	// 否则拒绝更新——避免跨产品改写端点与认证材料（F-S093-01）。
+	ProductID       *string `json:"product_id"`
 	Name            *string
 	Endpoint        *string
 	Method          *string

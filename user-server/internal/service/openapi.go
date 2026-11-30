@@ -26,9 +26,23 @@ import (
 	"gorm.io/gorm"
 )
 
+// openAPISourceRepo OpenAPI 数据源仓储的最小读写入口。
+// 收口成接口仅为可注入 fake 做归属判据测试；生产装配仍由 NewOpenAPIService
+// 使用 knowledgerepo.KnowledgeOpenAPIRepository 具体实现，方法集合保持一一对应。
+type openAPISourceRepo interface {
+	Create(ctx context.Context, src *model.KnowledgeOpenAPISource) error
+	List(ctx context.Context, productID string) ([]model.KnowledgeOpenAPISource, error)
+	ListEnabled(ctx context.Context) ([]model.KnowledgeOpenAPISource, error)
+	GetByID(ctx context.Context, id uint64) (*model.KnowledgeOpenAPISource, error)
+	GetByProductAndID(ctx context.Context, productID string, id int64) (*model.KnowledgeOpenAPISource, error)
+	Update(ctx context.Context, src *model.KnowledgeOpenAPISource) error
+	Delete(ctx context.Context, id uint64) error
+	UpdateSyncStatus(ctx context.Context, id uint64, status, errMsg string, totalSynced int64) error
+}
+
 // OpenAPIService 知识库 OpenAPI 数据源同步服务
 type OpenAPIService struct {
-	srcRepo   *knowledgerepo.KnowledgeOpenAPIRepository
+	srcRepo   openAPISourceRepo
 	docRepo   *knowledgerepo.KnowledgeDocumentRepository
 	kbService *knowledgesvc.KnowledgeService
 	client    *http.Client
@@ -134,6 +148,13 @@ func (s *OpenAPIService) UpdateSource(ctx context.Context, id uint64, patch mode
 			return nil, fmt.Errorf("数据源不存在: id=%d", id)
 		}
 		return nil, err
+	}
+	// F-S093-01：显式声明产品时，必须先确认这条数据源确实属于该产品再写。
+	// 此前只按 id 取行、patch 又不含产品归属，同租户任意用户可把别的产品的数据源
+	// 端点/凭据改向自己控制的地址（写口已收 admin 档，仍缺服务端产品绑定）。
+	// nil=请求未携带（兼容存量调用方），非 nil=必须严格相等，绝不靠空串放行。
+	if patch.ProductID != nil && *patch.ProductID != existing.ProductID {
+		return nil, fmt.Errorf("数据源不属于指定产品，拒绝更新")
 	}
 	// 以库中行为底版，只覆盖补丁里出现的字段（patch 见 model.OpenAPISourcePatch）。
 	// 为什么必须：repo.Update 走 GORM 的 Save —— Save 写**全部字段含零值**，

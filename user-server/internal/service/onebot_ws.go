@@ -13,8 +13,17 @@ import (
 
 	"hivemtk-user/internal/channelbot/onebot"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
+
+// oneBotAccountRepo OneBot 账号仓储的最小读写入口。
+// 收口成接口仅为让上线回调可被 fake 注入验证 ctx 归属；生产装配仍是
+// repository.OneBotAccountRepository，方法与签名保持不变。
+type oneBotAccountRepo interface {
+	GetByID(ctx context.Context, id uint) (*model.OneBotAccount, error)
+	Update(ctx context.Context, acc *model.OneBotAccount) error
+}
 
 // onebot_ws.go OneBot v11 反向 WebSocket 连接表。
 //
@@ -271,23 +280,35 @@ func (s *WebhookService) OneBotWSManager() *OneBotWSManager {
 	defer s.mu.Unlock()
 	if s.onebotWS == nil {
 		s.onebotWS = newOneBotWSManager()
-		mgr := s.onebotWS
-		mgr.SetOnlineHook(func(accountID uint, online bool) {
-			if s.onebotRepo == nil {
-				return
-			}
-			acc, err := s.onebotRepo.GetByID(context.Background(), accountID)
-			if err != nil || acc == nil {
-				return
-			}
-			now := time.Now()
-			if online {
-				acc.LastOnlineAt = &now
-			}
-			_ = s.onebotRepo.Update(context.Background(), acc)
-		})
+		s.onebotWS.SetOnlineHook(s.oneBotOnlineHook())
 	}
 	return s.onebotWS
+}
+
+// oneBotOnlineHook 上线/掉线回调：刷新 onebot_accounts.last_online_at。
+//
+// F-S093-02：反向 WS 握手只有 account_id，没有请求 ctx，回调此前直接用
+// context.Background() 读写 —— on 模式下 tenant 回调 fail-closed 当场拒掉，
+// 结果 last_online_at 永远不刷新；而若用系统作用域直接写又会绕过租户隔离。
+// 正确顺序是：系统作用域**只用于按 id 反查归属**（跨租户豁免），拿到账号后
+// 用 OnlyTenant 把写操作钉死在该账号自己的租户上（剥离豁免，防止跨租户写）。
+func (s *WebhookService) oneBotOnlineHook() func(accountID uint, online bool) {
+	return func(accountID uint, online bool) {
+		if s.onebotRepo == nil {
+			return
+		}
+		sysCtx := tenant.WithSystemScope(context.Background())
+		acc, err := s.onebotRepo.GetByID(sysCtx, accountID)
+		if err != nil || acc == nil {
+			return
+		}
+		now := time.Now()
+		if online {
+			acc.LastOnlineAt = &now
+		}
+		writeCtx := tenant.OnlyTenant(sysCtx, acc.TenantID)
+		_ = s.onebotRepo.Update(writeCtx, acc)
+	}
 }
 
 // OneBotAccountForWS 反向 WS 握手取账号（不存在返回 nil）。

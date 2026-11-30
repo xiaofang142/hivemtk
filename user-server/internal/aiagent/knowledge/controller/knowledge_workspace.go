@@ -650,6 +650,11 @@ func (ctrl *KnowledgeWorkspaceController) UpdateOpenAPISource(c *gin.Context) {
 		RequestTemplate: body.RequestTemplate, ResponsePath: body.ResponsePath,
 		FieldMapping: body.FieldMapping, Schedule: body.Schedule, Enabled: body.Enabled,
 	}
+	// 产品归属由 query 显式声明时填入补丁，service 据此拒绝跨产品改写。
+	// 未携带则留 nil（保持旧调用方行为，兼容不带 product_id 的存量客户端）。
+	if productID := ctrl.resolveProductID(c.Query("product_id")); productID != "" {
+		patch.ProductID = &productID
+	}
 
 	updated, err := ctrl.openapiService.UpdateSource(c.Request.Context(), id, patch)
 	if err != nil {
