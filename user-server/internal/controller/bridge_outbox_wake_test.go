@@ -78,6 +78,17 @@ func TestBridgeOutboxWakeController_RealBridgeAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
+	// 同租户另一个渠道的账号行：自报 999999 解析到它时才是真正的账号冲突。
+	otherChannel := &model.Channel{TenantID: 18, Code: "xiaohongshu", Name: "Wake other", Type: "dm", Enabled: true}
+	if err := database.WithContext(seedCtx).Create(otherChannel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(seedCtx).Create(&model.ChannelAccount{
+		ID: 999999, TenantID: 18, ChannelID: otherChannel.ID, Name: "Wake other account",
+		IdentifyCode: "synthetic-wake-other-code", Status: 1, DataScope: "{}", OwnerUserIDs: model.JSONStrings{},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("BRIDGE_INGEST_AUTH", "")
 	for _, tc := range []struct {
 		name, token, account string
@@ -88,9 +99,11 @@ func TestBridgeOutboxWakeController_RealBridgeAuthentication(t *testing.T) {
 		{name: "错误凭证不得开流", token: "invalid-identify-code", tenantID: 18, account: accountID, status: http.StatusUnauthorized},
 		{name: "有效凭证且租户账号一致", token: wakeIdentifyCode, tenantID: 18, account: accountID, status: http.StatusOK},
 		{name: "凭证租户不符不得开流", token: wakeIdentifyCode, tenantID: 19, account: accountID, status: http.StatusBadRequest},
-		// 内部行 ID 与识别码解析结果冲突必须拒绝；第三方平台的不透明会话 ID
-		// 只是客户端提示，不会覆盖识别码解析出的内部账号（另见 bridge 包测试）。
-		{name: "凭证账号不符不得开流", token: wakeIdentifyCode, tenantID: 18, account: "999999", status: http.StatusBadRequest},
+		// 内部行 ID 指向同租户另一个账号 ⇒ 真冲突，必须拒绝。
+		{name: "凭证账号指向另一账号行不得开流", token: wakeIdentifyCode, tenantID: 18, account: "999999", status: http.StatusBadRequest},
+		// 平台 opaque 标识只是客户端提示：绑定器收敛为识别码对应的行 ID 后开流；
+		// 直接按客户端原文当订阅键才会永远收不到 outbox_ready。
+		{name: "第三方平台标识收敛到规范账号", token: wakeIdentifyCode, tenantID: 18, account: "MS4wLjABAAAAsecuid", status: http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requestCtx, cancel := context.WithCancel(edition.WithContext(tenant.OnlyTenant(context.Background(), tc.tenantID), edition.TypeCustom))

@@ -39,13 +39,16 @@ func (c *BridgeOutboxWakeController) Stream(ctx *gin.Context) {
 		return
 	}
 	// wake 的订阅键必须与出站认领键完全一致（channel_accounts 行 ID）。
-	// 这里不接受“平台标识提示”：认领器 Publish 用规范行 ID，传第三方 ID 的订阅
-	// 永远收不到信号，还会让持 A 账号识别码的连接挂到 B 账号的键上。
+	// 桥接扩展自报的 account_id 常是平台账号（抖音 secUid、QQ 号等），不能直接
+	// 当订阅键：这里统一收敛为识别码解析出的规范账号行。若自报值指向同租户
+	// 另一个账号行，BridgeTenantForRequest 已返回 ErrBridgeAccountMismatch，
+	// 不会走到这里；未命中任何账号行的平台标识只作提示。
 	if identity != nil {
-		if identity.AccountID == "" || identity.AccountID != accountID {
-			response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge account scope mismatch"})
+		if identity.AccountID == "" {
+			response.Envelope(ctx, http.StatusBadRequest, gin.H{"status": "error", "message": "bridge account scope unavailable"})
 			return
 		}
+		accountID = identity.AccountID
 		if canonical := bridge.NormalizeBridgeChannel(identity.Channel); canonical != "" {
 			channel = canonical
 		}
