@@ -204,7 +204,9 @@ func setupI18nRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	businessAuthAdmin := auth.Group("", middleware.AdminAuthMiddleware())
 	controller.NewBusinessAccountAuthController().RegisterRoutes(businessAuthAdmin)
 	controller.NewCustomerImportJobController().RegisterRoutes(auth)
-	controller.NewAIInsightDraftController().RegisterRoutes(auth)
+	// F-S074-01：确认/应用动作会写客户标签与跟进（Confirm→applyAction），
+	// 必须是租户 admin 档；挂登录档会让任意坐席借草稿把动作写到任意客户上。
+	controller.NewAIInsightDraftController().RegisterRoutes(businessAuthAdmin)
 	controller.NewCrossAccountSearchController().RegisterRoutes(auth)
 
 	statsRepo := repository.NewI18nStatsRepositoryWithDB(db)

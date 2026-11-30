@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/aiagent/agent/portcontract"
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
 )
 
 // BusinessToolDeps 业务工具依赖
@@ -744,6 +745,13 @@ func (t *AfterSaleQueryTool) Execute(ctx context.Context, args map[string]any) (
 	// 分支同样要过滤，旧实现此处完全没有归属检查）。
 	resolvedPhone, resolvedName := resolveCustomerIdentity(ctx, t.deps.CustomerStore)
 	hasResolvedIdentity := resolvedPhone != "" || resolvedName != ""
+	// F-S074-04：把服务端解析出的客户身份写入低层 ctx，供 AfterSaleService.Query
+	// 做服务层归属守卫（工具层过滤之外再留一道防线，避免其它调用方绕过）。
+	if resolvedPhone != "" {
+		ctx = toolidentity.WithCallerID(ctx, resolvedPhone)
+	} else if resolvedName != "" {
+		ctx = toolidentity.WithCallerID(ctx, resolvedName)
+	}
 	if !identityMatchesLookupArgs(phone, "", resolvedPhone, resolvedName) {
 		return SuccessResult(t.Name(), map[string]any{
 			"count":       0,
