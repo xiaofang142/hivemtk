@@ -596,6 +596,9 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 		logger.Error(err, "UpdateByAdmin 查询 target 失败")
 		return nil, err
 	}
+	// 权限相关字段的原值必须在下文修改 target 之前留存：target 会被逐字段就地改写，
+	// 事后用 target.Role/target.Status 比较永远相等，吊销永远不会触发。
+	originalRole, originalStatus := target.Role, target.Status
 
 	if req.Role != nil && *req.Role != target.Role {
 		if actorID == targetID {
@@ -675,6 +678,12 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 		target.Enabled = next == 1
 	}
 
+	// 与 UpdateUser/DeleteByAdmin 同口径：角色/启停状态真实变化 ⇒ 该用户此前
+	// 签发的 JWT（claims 里带着旧 role/data_scope）必须立即作废，否则降级/禁用
+	// 最长 24h 仍能以旧权限访问。只改手机号等资料不踢会话。
+	privilegeChanged := (req.Role != nil && *req.Role != originalRole) ||
+		(req.Status != nil && *req.Status != originalStatus)
+
 	// FA-AUTH-01：保存走 UpdateGuarded——本次变更若移除启用超管（降级角色/禁用状态），
 	// 在咨询锁+事务内按库内现值原子复查，杜绝并发下清空启用超管。
 	if err := s.repo.UpdateGuarded(ctx, targetID, func(current *model.SystemUser) error {
@@ -686,6 +695,9 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 		}
 		logger.Error(err, "UpdateByAdmin 保存失败")
 		return nil, err
+	}
+	if privilegeChanged {
+		utils.RevokeUserTokens(ctx, targetID)
 	}
 	return target, nil
 }

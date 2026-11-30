@@ -246,15 +246,18 @@ func (s *HumanizeEvalService) Evaluate(ctx context.Context, input *dto.HumanizeE
 	)
 
 	if decision.NeedLLM && s.llmScorer != nil {
-		if s.baselineRepo != nil && input.Persona != "" {
-			baseline, berr := s.baselineRepo.FindByPersonaIndustryIntent(ctx, input.Persona, input.Industry, input.Intent)
-			if berr == nil && baseline != nil {
-				if ls, ok := s.llmScorer.(*LLMScorerImpl); ok {
-					ls.WithBaseline(baseline)
+		// 基线只属于本次请求：只在 LLMScorerImpl 上查并注入到副本，
+		// 后续评估必须用副本，避免并发请求互相覆盖共享单例的基线。
+		scorer := s.llmScorer
+		if ls, ok := scorer.(*LLMScorerImpl); ok {
+			if s.baselineRepo != nil && input.Persona != "" {
+				baseline, berr := s.baselineRepo.FindByPersonaIndustryIntent(ctx, input.Persona, input.Industry, input.Intent)
+				if berr == nil && baseline != nil {
+					scorer = ls.WithBaseline(baseline)
 				}
 			}
 		}
-		llmResult, lerr := s.llmScorer.Evaluate(ctx, input)
+		llmResult, lerr := scorer.Evaluate(ctx, input)
 		if lerr == nil && llmResult != nil {
 			llmResult.SampleStrategy = decision.Strategy
 			llmResult.EvaluatorType = "hybrid"

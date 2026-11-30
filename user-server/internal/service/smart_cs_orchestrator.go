@@ -1397,6 +1397,7 @@ func (o *SmartCSOrchestrator) extractConfidenceWithTopK(ctx context.Context, res
 			// T1 低置信回流：handoff/fallback 带沉淀为 unknown_question（异步非阻塞，nil 关闭）
 			if o.refluxCollector != nil && (dec.DecisionBand == "handoff" || dec.DecisionBand == "fallback") {
 				o.refluxCollector.Emit(reflux.Event{
+					TenantID:     tenant.WriteTenantID(ctx),
 					Question:     in.Text,
 					Source:       model.UQSourceLowConfidence,
 					SessionID:    in.SessionID,

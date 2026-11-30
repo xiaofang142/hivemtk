@@ -11,12 +11,16 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
-	"hivemtk-user/internal/repository"
 )
 
 // Event 一次未知问题触发事件
+//
+// TenantID 必须在**入队那一刻**从请求 ctx 抄进来（T-P1-0244）：消费端是后台
+// goroutine，拿不到请求 ctx；on 模式无 ID 只能丢弃，off 模式回退默认租户。
 type Event struct {
+	TenantID     uint
 	Question     string // 原始问句
 	Source       string // model.UQSource*
 	SourceID     string // signal_id / decision_id / bad_case_id / csat_id
@@ -27,9 +31,15 @@ type Event struct {
 	LowConfScore float64
 }
 
+// collectorRepo 是 collector 沉淀 unknown_questions 的最小写入口，
+// 由 *repository.RefluxRepository 满足；窄接口让租户上下文用例可纯内存注入。
+type collectorRepo interface {
+	UpsertUnknownQuestion(ctx context.Context, row *model.UnknownQuestion) error
+}
+
 // Collector 异步收集器（2026-10-25：句柄下沉，db 为构造瞬时参量）
 type Collector struct {
-	repo  *repository.RefluxRepository
+	repo  collectorRepo
 	ch    chan Event
 	wg    sync.WaitGroup
 	drops int64 // 队满丢弃计数（观测丢弃率）
@@ -41,7 +51,7 @@ type Collector struct {
 
 // NewCollector 构造并启动消费 goroutine。
 // queueSize 有界队列容量；refluxEnabled=false 时仅建结构不消费（灰度开关）。
-func NewCollector(repo *repository.RefluxRepository, queueSize int, refluxEnabled bool) *Collector {
+func NewCollector(repo collectorRepo, queueSize int, refluxEnabled bool) *Collector {
 	if queueSize <= 0 {
 		queueSize = 512
 	}
@@ -102,14 +112,25 @@ func (c *Collector) consumeLoop() {
 
 // processOne 单事件处理：upsert 沉淀 + 归簇。失败仅记日志（不重试——下一同问句事件会再来）。
 func (c *Collector) processOne(ev Event) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	tid := ev.TenantID
+	if tid == 0 {
+		if tenant.IsMultiTenant() {
+			// on 模式 fail-closed：宁可丢一条，也不能把未知问题写进 platform/tenant 0。
+			logger.Warnf("[reflux] drop unknown-question event without tenant (q=%q)", ev.Question)
+			return
+		}
+		tid = tenant.DefaultTenantID // off 模式无事件租户 → 显式落默认租户
+	}
+	// OnlyTenant 剥掉 SystemScope 等无关 value，只钉死本事件的租户；
+	// 这样隔离 callback 不会放行跨租户查询，也不会把写落列默认值。
+	ctx, cancel := context.WithTimeout(tenant.OnlyTenant(context.Background(), tid), 10*time.Second)
 	defer cancel()
 
 	hash := QuestionHash(ev.Question)
 	now := time.Now()
 	// upsert：命中指纹则频次+1、刷新 last_seen；否则新建 draft。
 	row := model.UnknownQuestion{
-		TenantID:     0,
+		TenantID:     tid,
 		QuestionHash: hash,
 		Question:     ev.Question,
 		Status:       model.UQStatusDraft,

@@ -13,7 +13,8 @@ import { createPinia } from 'pinia'
 // 断言的是**打到了哪个接口、带了什么字段**：
 //   1) 填了租户代码 → 打 /api/auth/register 且带 tenant_code，不打 /api/tenant/register；
 //   2) 留空         → 仍走 /api/tenant/register（原有开户路径不能被带偏）；
-//   3) off 形态     → 租户代码框不渲染（私域部署没有租户概念）。
+//   3) off 形态     → 租户代码框不渲染（私域部署没有租户概念）；
+//   4) off 形态提交 → 打 /api/auth/register 且不带 tenant_code（不触发 4104）。
 
 const httpMock = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
 vi.mock('@/utils/request', () => ({
@@ -164,5 +165,29 @@ describe('register/Register.vue 租户代码', () => {
     expect(joinCall, '不应调用 /api/auth/register').toBeFalsy()
     expect(openCall[1].tenant_code).toBeUndefined()
     expect(openCall[1].legal_person).toBe('张负责人')
+  })
+
+  it('私域形态提交 → 走 /api/auth/register 且不带 tenant_code', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    httpMock.post.mockResolvedValue({
+      token: 'jwt-site',
+      user: { id: 7, username: 'siteuser', email: 'site@x.com', role: 'user' },
+      tenant_id: 1
+    })
+
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'siteuser', email: 'site@x.com', password: 'Hive@Test123' })
+    await goToLastStep(wrapper)
+    await fillRegistration(wrapper)
+    await clickSubmit(wrapper)
+
+    const calls = httpMock.post.mock.calls
+    const siteCall = calls.find((c) => c[0] === '/api/auth/register')
+    const openCall = calls.find((c) => c[0] === '/api/tenant/register')
+    expect(siteCall, '应调用 /api/auth/register').toBeTruthy()
+    expect(openCall, '不应调用 /api/tenant/register').toBeFalsy()
+    expect(siteCall[1].tenant_code).toBeUndefined()
+    expect(siteCall[1].real_name).toBe('张负责人')
+    expect(userStoreMock.login).toHaveBeenCalled()
   })
 })

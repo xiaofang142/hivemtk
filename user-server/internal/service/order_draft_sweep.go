@@ -18,10 +18,14 @@ package service
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -55,6 +59,9 @@ type OrderDraftSweepWorker struct {
 	svc       *OrderDraftService
 	interval  time.Duration
 	retention time.Duration
+	// db 只为 tenant.Fanout 服务（枚举活跃租户用）；Fanout 当前签名虽不用它做查询，
+	// 但把句柄留在 worker 上，装配层换回按 db 枚举的实现时无需再改调用点。
+	db *gorm.DB
 
 	startOnce sync.Once
 	stop      chan struct{}
@@ -76,16 +83,26 @@ type OrderDraftSweepWorker struct {
 //
 // interval <= 0 走 DefaultOrderDraftSweepInterval；retention <= 0 交给
 // PurgeTerminal 自己回落到 defaultDraftRetention（90 天），两处不各写一份默认值。
-func NewOrderDraftSweepWorker(svc *OrderDraftService, interval, retention time.Duration) *OrderDraftSweepWorker {
+//
+// db 是可选变参：第一个非 nil 句柄交给 worker 做租户扇出，老调用方（内存底座、
+// 单测）不传时行为与以前完全一致。
+func NewOrderDraftSweepWorker(svc *OrderDraftService, interval, retention time.Duration, db ...*gorm.DB) *OrderDraftSweepWorker {
 	if interval <= 0 {
 		interval = DefaultOrderDraftSweepInterval
 	}
-	return &OrderDraftSweepWorker{
+	w := &OrderDraftSweepWorker{
 		svc:       svc,
 		interval:  interval,
 		retention: retention,
 		stop:      make(chan struct{}),
 	}
+	for _, handle := range db {
+		if handle != nil {
+			w.db = handle
+			break
+		}
+	}
+	return w
 }
 
 // Start 启动轮询协程（幂等）。svc 为 nil 时不启动并出声。
@@ -200,16 +217,61 @@ func (w *OrderDraftSweepWorker) loop(ctx context.Context) {
 
 // RunOnce 跑一轮"过期 → 清理"，返回本轮结果。
 //
-// 两段各自独立成败：过期段失败**不**跳过清理段 —— 库里可能已经堆着一批准终态行，
-// 因为一次 UPDATE 失败就连带停掉删除，等于把可恢复的小故障放大成两个都不做。
-// 反过来清理失败也不影响过期结果已落库这件事。
+// 有 DB 句柄时按租户扇出：Start 拿到的是 context.Background，on 模式下没有租户绑定，
+// 隔离 callback 对 order_drafts 的访问会 fail-closed —— 直接跑等于清扫轮轮失败，
+// 到期草稿永远不退场。Fanout 给每个活跃租户注入 ctx，回调里才真正跑两段清扫。
+// 扇出结果在本层汇总成一份 report，rounds/counts 只加一次（不是每租户一轮）。
 func (w *OrderDraftSweepWorker) RunOnce(ctx context.Context) *OrderDraftSweepReport {
+	if w == nil {
+		return w.runOnceScoped(ctx)
+	}
+	if w.db != nil && w.svc != nil {
+		report := &OrderDraftSweepReport{At: time.Now()}
+		_, err := tenant.Fanout(ctx, w.db, func(scoped context.Context, _ uint) (int64, error) {
+			sub := w.runOnceScoped(scoped)
+			report.Expired += sub.Expired
+			report.Purged += sub.Purged
+			report.ExpireError = joinSweepErrors(report.ExpireError, sub.ExpireError)
+			report.PurgeError = joinSweepErrors(report.PurgeError, sub.PurgeError)
+			if report.Store == "" {
+				report.Store = sub.Store
+				report.Durable = sub.Durable
+			}
+			return int64(sub.Expired + sub.Purged), nil
+		})
+		if err != nil {
+			// Fanout 自身失败（on 模式枚举器漏装配、ctx 取消）意味着两段都没跑成：
+			// 两个错误字段都记，Failed() 必须为真，不能静默成"扫过了但没有行"。
+			msg := "租户扇出失败: " + err.Error()
+			report.ExpireError = joinSweepErrors(report.ExpireError, msg)
+			report.PurgeError = joinSweepErrors(report.PurgeError, msg)
+		}
+		// 枚举器缺失时回调一次都没进，Store/Durable 仍要从服务读出真实底座。
+		if report.Store == "" {
+			report.Store = w.svc.StoreKind()
+			report.Durable = w.svc.Durable()
+		}
+		w.recordRound(report)
+		return report
+	}
+	report := w.runOnceScoped(ctx)
+	w.recordRound(report)
+	return report
+}
+
+// runOnceScoped 在一个（已绑定租户的）ctx 内跑一轮的两段动作。
+// 统计口径的累加放在 RunOnce 外层：扇出时一轮要跨多个租户，只有外层知道
+// "这一轮"何时结束。
+func (w *OrderDraftSweepWorker) runOnceScoped(ctx context.Context) *OrderDraftSweepReport {
 	report := &OrderDraftSweepReport{At: time.Now()}
 	if w == nil || w.svc == nil {
 		report.ExpireError = "草稿服务未注入"
 		report.PurgeError = report.ExpireError
 		return report
 	}
+	// 两段各自独立成败：过期段失败**不**跳过清理段 —— 库里可能已经堆着一批准终态行，
+	// 因为一次 UPDATE 失败就连带停掉删除，等于把可恢复的小故障放大成两个都不做。
+	// 反过来清理失败也不影响过期结果已落库这件事。
 	expired, err := w.svc.ExpireOverdue(ctx)
 	if err != nil {
 		report.ExpireError = err.Error()
@@ -227,15 +289,6 @@ func (w *OrderDraftSweepWorker) RunOnce(ctx context.Context) *OrderDraftSweepRep
 	report.Store = w.svc.StoreKind()
 	report.Durable = w.svc.Durable()
 
-	w.mu.Lock()
-	w.rounds++
-	// 失败轮里已成的那部分也计入（过期段失败时 expired 是"已翻条数"，不是 0）：
-	// 计数回答的是"库里少了多少行"，不是"这一轮整不整齐"。
-	w.expiredAll += int64(report.Expired)
-	w.purgedAll += int64(report.Purged)
-	w.lastReport = report
-	w.mu.Unlock()
-
 	if report.Failed() {
 		logger.Warnf("[order-draft] 清扫轮结束（有失败）：expired=%d purge_err=%q purged=%d expire_err=%q store=%s",
 			report.Expired, report.ExpireError, report.Purged, report.PurgeError, report.Store)
@@ -244,4 +297,31 @@ func (w *OrderDraftSweepWorker) RunOnce(ctx context.Context) *OrderDraftSweepRep
 	logger.Infof("[order-draft] 清扫轮结束：expired=%d purged=%d store=%s durable=%t",
 		report.Expired, report.Purged, report.Store, report.Durable)
 	return report
+}
+
+// recordRound 把一轮（扇出汇总后的）结果计入读口。
+func (w *OrderDraftSweepWorker) recordRound(report *OrderDraftSweepReport) {
+	if w == nil || report == nil {
+		return
+	}
+	w.mu.Lock()
+	w.rounds++
+	// 失败轮里已成的那部分也计入（过期段失败时 expired 是"已翻条数"，不是 0）：
+	// 计数回答的是"库里少了多少行"，不是"这一轮整不整齐"。
+	w.expiredAll += int64(report.Expired)
+	w.purgedAll += int64(report.Purged)
+	w.lastReport = report
+	w.mu.Unlock()
+}
+
+// joinSweepErrors 汇总同一段在多个租户上的失败；任一租户的失败都要在报告里可见，
+// 不能让"先报的那个"覆盖后面的。
+func joinSweepErrors(existing, next string) string {
+	if next == "" {
+		return existing
+	}
+	if existing == "" {
+		return next
+	}
+	return strings.Join([]string{existing, next}, "; ")
 }

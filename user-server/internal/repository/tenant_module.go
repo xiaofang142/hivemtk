@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"hivemtk-user/internal/model"
 
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -100,14 +102,44 @@ func (r *tenantModuleRepo) UpsertMany(ctx context.Context, rows []*model.TenantM
 	return r.upsertSlow(ctx, rows)
 }
 
+// tenantModuleWriteTenantID 钉死慢路径每一行的目标租户。
+//
+// 为什么不能靠 ctx 或 GORM 回调：调用方对默认租户保留 SystemScope（隔离 callback
+// 直通、不填 tenant_id），而慢路径的「先查」若只按 module_key 找，First 会拿到
+// 任意租户的同名镜像行，随后 SaveWholeRow 把 tenant 1 的整行快照覆盖过去 ——
+// 既跨租户写坏别人的门禁状态，又没把自己的行写进去。行上若已带租户（平台下发
+// clone 显式设置 / baseTenantModuleRows），一律以行上的为准；否则从 ctx 取，
+// 取不到就 fail-closed（on 模式无绑定返回 0），绝不让一次漏配变成静默跨租户写。
+func tenantModuleWriteTenantID(ctx context.Context, row *model.TenantModule) (uint, error) {
+	if row != nil && row.TenantID != 0 {
+		return row.TenantID, nil
+	}
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return 0, fmt.Errorf("tenant_modules upsertSlow: 无法确定目标租户，拒绝跨租户写入")
+	}
+	return tid, nil
+}
+
 // upsertSlow 先查后写的兜底路径（不依赖任何唯一索引）
 func (r *tenantModuleRepo) upsertSlow(ctx context.Context, rows []*model.TenantModule) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, row := range rows {
+			tid, err := tenantModuleWriteTenantID(ctx, row)
+			if err != nil {
+				return err
+			}
+			// 查询必须自带 tenant_id 谓词：SystemScope 直通时隔离 callback 不会
+			// 补这个条件，只按 module_key 找会命中别的租户的同名镜像行。
 			var existing model.TenantModule
-			err := tx.Where("module_key = ?", row.ModuleKey).First(&existing).Error
+			err = tx.Where("tenant_id = ? AND module_key = ?", tid, row.ModuleKey).First(&existing).Error
 			switch {
 			case err == nil:
+				// 防御性核对：即便 SQL 带了谓词，也要在回写前确认命中的确实是
+				// 本租户行，异常时报错而不是把快照盖到别人身上。
+				if existing.TenantID != tid {
+					return fmt.Errorf("tenant_modules upsertSlow: 命中的镜像行 tenant_id=%d 与目标 %d 不符，拒绝跨租户覆盖", existing.TenantID, tid)
+				}
 				existing.Status = row.Status
 				existing.Source = row.Source
 				existing.Category = row.Category
@@ -125,6 +157,9 @@ func (r *tenantModuleRepo) upsertSlow(ctx context.Context, rows []*model.TenantM
 					return err
 				}
 			case errors.Is(err, gorm.ErrRecordNotFound):
+				// 不依赖隔离 callback 在 Create 时补 tenant_id（SystemScope 会
+				// 跳过它），显式把刚才解析出的租户写进行里。
+				row.TenantID = tid
 				if err := tx.Create(row).Error; err != nil {
 					return err
 				}

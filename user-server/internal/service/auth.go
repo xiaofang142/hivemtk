@@ -77,6 +77,17 @@ type ChangePasswordRequest struct {
 	NewPassword string `json:"new_password" binding:"required,min=8"`
 }
 
+// UpdateProfileRequest 用户自助修改资料请求（T-P1-0258 / F-S122-01）。
+//
+// 字段白名单即权限边界：只接受 real_name/email/phone 三列。role/status/tenant_id/
+// username/password 等敏感字段在 struct 里不存在，gin 的 ShouldBindJSON 会直接忽略
+// body 里夹带的这些键——自助写口从结构上无法提权。
+type UpdateProfileRequest struct {
+	RealName string `json:"real_name" binding:"required,max=50"`
+	Email    string `json:"email" binding:"required,email,max=100"`
+	Phone    string `json:"phone" binding:"required,max=20"`
+}
+
 // RegisterRequest 用户自助注册请求
 type RegisterRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=32"`
@@ -112,6 +123,15 @@ func NewAuthService() *AuthService {
 	return &AuthService{
 		jwtUtils:       utils.NewJWTUtils(utils.DefaultJWTConfig),
 		systemUserRepo: repository.NewSystemUserRepository(),
+	}
+}
+
+// NewAuthServiceWithRepo 以指定仓储构造 AuthService（依赖注入）。
+// 供测试与非 HTTP 入口使用，避免为了拿一个 fake repo 而绕过分层用反射改私有字段。
+func NewAuthServiceWithRepo(repo repository.SystemUserRepository) *AuthService {
+	return &AuthService{
+		jwtUtils:       utils.NewJWTUtils(utils.DefaultJWTConfig),
+		systemUserRepo: repo,
 	}
 }
 
@@ -407,6 +427,56 @@ func (s *AuthService) GetCurrentUser(ctx context.Context, userID uint) (*SystemU
 	}
 
 	return s.toUserResponse(ctx, user), nil
+}
+
+// UpdateOwnProfile 自助修改当前用户资料（T-P1-0258 / F-S122-01）。
+//
+// userID 必须由 controller 从 JWT 解析后传入，绝不读取 body 里的 id——否则任意
+// 登录用户都能改别人的资料。只改 real_name/email/phone 三列：
+//   - email 唯一性校验排除自身（与管理员侧 UpdateByAdmin 同口径）；
+//   - 落库走 repo.UpdateGuarded，回调只覆盖这三列，role/status/enabled/
+//     tenant_id/password 等其他列一律保留库内现值，杜绝自助写口提权或改租户。
+func (s *AuthService) UpdateOwnProfile(ctx context.Context, userID uint, req *UpdateProfileRequest) (*SystemUserResponse, error) {
+	if userID == 0 {
+		return nil, errors.New("用户ID无效")
+	}
+	current, err := s.systemUserRepo.GetByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("用户不存在")
+		}
+		logger.Error(err, "查询用户失败")
+		return nil, errors.New("修改资料失败")
+	}
+
+	if req.Email != current.Email {
+		exists, err := s.systemUserRepo.EmailExists(ctx, req.Email, userID)
+		if err != nil {
+			logger.Error(err, "检查邮箱失败")
+			return nil, errors.New("修改资料失败")
+		}
+		if exists {
+			return nil, ErrEmailExists
+		}
+	}
+
+	updated := *current
+	updated.RealName = req.RealName
+	updated.Email = req.Email
+	updated.Phone = req.Phone
+
+	// 只覆盖三个允许字段；其余列保留 UpdateGuarded 锁内读到的库内现值。
+	if err := s.systemUserRepo.UpdateGuarded(ctx, userID, func(row *model.SystemUser) error {
+		row.RealName = updated.RealName
+		row.Email = updated.Email
+		row.Phone = updated.Phone
+		return nil
+	}); err != nil {
+		logger.Error(err, "保存用户资料失败")
+		return nil, errors.New("修改资料失败")
+	}
+
+	return s.toUserResponse(ctx, &updated), nil
 }
 
 // initialAdminID 初始超管的固定用户 ID（system_init 初始化向导创建的第一个账号）。

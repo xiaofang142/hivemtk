@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -496,10 +497,10 @@ func (p *ConfigCompliancePolicy) RecordSentInput(ctx context.Context, in Complia
 	day := p.now().In(cstZone).Format("2006-01-02")
 
 	if rule, ok := lookupComplianceRule(pol.Regions, region); ok && rule.DailyLimit > 0 {
-		usage.Incr(ctx, complianceUsageKey(region, industry, in), day)
+		usage.Incr(ctx, complianceUsageKey(ctx, region, industry, in), day)
 	}
 	if rule, ok := lookupComplianceRule(pol.Industries, industry); ok && rule.DailyLimit > 0 {
-		usage.Incr(ctx, complianceUsageKey(region, industry, in), day)
+		usage.Incr(ctx, complianceUsageKey(ctx, region, industry, in), day)
 	}
 }
 
@@ -599,7 +600,7 @@ func (p *ConfigCompliancePolicy) judgeRule(ctx context.Context, rule ComplianceR
 	if rule.DailyLimit > 0 {
 		if usage := p.counter(); usage != nil {
 			day := now.In(cstZone).Format("2006-01-02")
-			if usage.Count(ctx, complianceUsageKey(region, industry, in), day) >= rule.DailyLimit {
+			if usage.Count(ctx, complianceUsageKey(ctx, region, industry, in), day) >= rule.DailyLimit {
 				return ruleJudgement{kind: ComplianceDecisionDeny, reason: ComplianceReasonDailyLimit}
 			}
 		}
@@ -623,8 +624,9 @@ func complianceQuietWindow(rule ComplianceRule) (int, int, bool) {
 	return start, end, true
 }
 
-// complianceUsageKey 计数键：地区|行业|渠道|客户（无 customer_id 用收件人）。
-func complianceUsageKey(region, industry string, in ComplianceInput) string {
+// complianceUsageKey 计数键：租户|地区|行业|渠道|客户（无 customer_id 用收件人）。
+// 计数器是进程全局的，租户前缀必须参与键，否则一个租户的日上限会被另一个租户消耗。
+func complianceUsageKey(ctx context.Context, region, industry string, in ComplianceInput) string {
 	who := in.CustomerID
 	if who == "" {
 		who = in.RecipientID
@@ -632,7 +634,8 @@ func complianceUsageKey(region, industry string, in ComplianceInput) string {
 	if who == "" {
 		who = "-"
 	}
-	return strings.Join([]string{region, industry, strings.ToLower(strings.TrimSpace(in.Channel)), who}, "|")
+	return strconv.FormatUint(uint64(tenantScopeID(ctx)), 10) + "|" +
+		strings.Join([]string{region, industry, strings.ToLower(strings.TrimSpace(in.Channel)), who}, "|")
 }
 
 func lookupComplianceRule(rules map[string]ComplianceRule, key string) (ComplianceRule, bool) {

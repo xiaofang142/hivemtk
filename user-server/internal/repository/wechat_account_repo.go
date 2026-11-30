@@ -81,6 +81,13 @@ func (r *WechatAccountRepository) Create(ctx context.Context, acc *model.WechatA
 
 // UpdateCredentials 更新账号凭证字段
 func (r *WechatAccountRepository) UpdateCredentials(ctx context.Context, acc *model.WechatAccount) error {
+	// 主键守卫必须前置于 db == nil 检查：on 模式下租户回调会在
+	// Before("gorm:update") 注入 WHERE tenant_id=?，让 GORM 的 ErrMissingWhereClause
+	// 守卫误以为「有 WHERE」而放行；ID=0 的 acc 会让 Model(acc) 退化为无主键条件，
+	// 于是把当前租户的全部账号批量覆盖成同一组凭证（RowsAffected>0，还不报 404）。
+	if acc == nil || acc.ID == 0 {
+		return ErrWechatAccountNotFound
+	}
 	if r.db == nil {
 		return gorm.ErrInvalidDB
 	}

@@ -212,8 +212,8 @@ import * as _echarts from 'echarts'
 import { safeInit } from '@/utils/echarts'
 import { getSOV, getSOVTrend, listCompetitors } from '@/api/geoProbe.js'
 import ProbeModeBanner from './ProbeModeBanner.vue'
+import { mapSovRows, ownBrandFromRows, findPrevOwnEntry } from './sovBoardUtils'
 
-const BRAND_HINTS = ['hivemtk', 'hivemtk']
 const trendDays = 30
 
 const loading = ref(false)
@@ -224,13 +224,10 @@ const prevSovList = ref([]) // 上一窗口各品牌 SOV（行级环比用）
 const barChartRef = ref(null)
 let chartInstance = null
 
-const ownBrand = computed(() => {
-  const own = sovData.value.find((r) =>
-    BRAND_HINTS.some((h) => (r.brand || '').toLowerCase().includes(h))
-  )
-  return own?.brand || 'HiveMTK'
-})
+// 自有品牌以后端 is_own 为唯一权威；未识别返回空串，不回退 'HiveMTK'。
+const ownBrand = computed(() => ownBrandFromRows(sovData.value))
 
+// 以下变量名保留（模板引用），含义为「自有品牌条目」，不再是 HiveMTK 专属。
 const hiveMTKEntry = computed(() => sovData.value.find(r => r.is_own))
 const hiveMTKSov = computed(() => hiveMTKEntry.value?.sov_percent || 0)
 const hiveMTKMentions = computed(() => hiveMTKEntry.value?.mentions || 0)
@@ -262,8 +259,9 @@ const summary = computed(() => ({
 // 竞品覆盖缺口：geo_competitors 配置了但探针记录中没出现的竞品
 const uncoveredCompetitors = computed(() => {
   const seen = new Set(sovData.value.map((r) => (r.brand || '').toLowerCase()))
+  const own = (ownBrand.value || '').toLowerCase()
   return configuredCompetitors.value.filter(
-    (c) => c && !seen.has(c.toLowerCase()) && !BRAND_HINTS.some((h) => c.toLowerCase().includes(h))
+    (c) => c && !seen.has(c.toLowerCase()) && (!own || c.toLowerCase() !== own)
   )
 })
 
@@ -318,33 +316,25 @@ const load = async () => {
         .filter(Boolean)
     }
 
-    // 上一窗口各品牌 SOV（行级环比基准）
+    // 主 SOV 数据：以后端 is_own 为唯一权威，mapSovRows 原样保留该判定；
+    // 老版本响应缺 is_own 时降级为 false，不按品牌名猜测。
+    if (results[0].status === 'fulfilled') {
+      sovData.value = mapSovRows(results[0].value)
+    } else {
+      sovData.value = []
+    }
+
+    // 上一窗口各品牌 SOV（行级环比基准 + 自有品牌环比基准）
     if (results[1].status === 'fulfilled') {
       const t = results[1].value || {}
       const prev = Array.isArray(t.previous) ? t.previous : []
       prevSovList.value = prev
-      const ownEntry = prev.find((e) => BRAND_HINTS.some((h) => (e.brand || '').toLowerCase().includes(h)))
+      // 优先 is_own；老响应无该字段时按当前自有品牌名精确匹配
+      const ownEntry = findPrevOwnEntry(prev, ownBrand.value)
       prevWindowSov.value = ownEntry ? Number(ownEntry.sov_percent || 0) : null
     } else {
       prevSovList.value = []
       prevWindowSov.value = null
-    }
-
-    // 主 SOV 数据
-    if (results[0].status === 'fulfilled') {
-      const data = results[0].value
-      const list = Array.isArray(data) ? data : (data?.list || data?.data || []);
-      sovData.value = list.map(r => ({
-        brand: r.brand || '未知',
-        mentions: Number(r.mentions || 0),
-        total_mentions_all_brands: Number(r.total_mentions_all_brands || 0),
-        sov_percent: Number(r.sov_percent || 0),
-        avg_sentiment: r.avg_sentiment || 'neutral',
-        is_own: (r.brand || '').toLowerCase() === ownBrand.value.toLowerCase() ||
-          BRAND_HINTS.some((h) => (r.brand || '').toLowerCase().includes(h))
-      }))
-    } else {
-      sovData.value = []
     }
 
     await nextTick()

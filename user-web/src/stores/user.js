@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { resetEntityOptions } from '@/composables/useEntityOptions'
+import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 export const useUserStore = defineStore('user', () => {
   const userInfo = ref({
@@ -99,6 +101,12 @@ export const useUserStore = defineStore('user', () => {
     restorePromise = null
     localStorage.removeItem('token')
     localStorage.removeItem('user_info')
+    // 清掉模块级实体选项缓存：否则 60s TTL 内下一位登录用户会拿到
+    // 上一租户/用户的员工与客户姓名+ID（labelOf/optionLabel 直接回显）。
+    resetEntityOptions()
+    // 渠道/账号目录同样是租户维度：登出不清 ⇒ 下一位登录用户（可能不同租户）
+    // 的下拉仍拿到上一租户的渠道与账号（ready=true 还挡住重新拉取）。
+    useChannelCatalogStore().reset()
   }
   
   const initAuth = () => {

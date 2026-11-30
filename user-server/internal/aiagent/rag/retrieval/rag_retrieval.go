@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -162,6 +163,14 @@ func (r *RagRetrievalServiceImpl) IndexDocuments(ctx context.Context, kbID strin
 	return nil
 }
 
+// callerIDFromCtx 读取 ToolContext 写入的可信调用方身份（CallerID 优先，
+// 其次 UserID 的十进制串）；未绑定时返回空串（私有 KB 一律拒绝）。
+// 身份值由 tooluse.WithToolContext 归一化后发布到 toolidentity，
+// 这里不直接 import tooluse，避免循环依赖。
+func callerIDFromCtx(ctx context.Context) string {
+	return toolidentity.CallerID(ctx)
+}
+
 // Search 在知识库中检索相关信息
 func (r *RagRetrievalServiceImpl) Search(ctx context.Context, kbID string, query string, params SearchParams) ([]SearchResult, error) {
 	if kbID == "" {
@@ -178,8 +187,15 @@ func (r *RagRetrievalServiceImpl) Search(ctx context.Context, kbID string, query
 
 	// 先校验知识库归属，再读缓存：缓存键包含 kbID，若先命中缓存，
 	// 猜测他人 kbID 即可绕过 storage 的租户作用域。
-	if _, err := r.storage.GetKnowledgeBase(ctx, kbID); err != nil {
+	kbInfo, err := r.storage.GetKnowledgeBase(ctx, kbID)
+	if err != nil {
 		return nil, fmt.Errorf("knowledge base not found: %w", err)
+	}
+	// 归属守卫：公开 KB 任何调用方可读；私有 KB 必须与调用方身份一致。
+	// 调用方身份只从 ToolContext 的可信字段取，取不到则 fail-closed。
+	callerID := callerIDFromCtx(ctx)
+	if !kbInfo.IsPublic && (callerID == "" || kbInfo.OwnerID != callerID) {
+		return nil, fmt.Errorf("knowledge base not found or access denied: %s", kbID)
 	}
 
 	// 键内含知识库代际号：clearCacheForKB 自增代际即让本库全部旧结果立即失效

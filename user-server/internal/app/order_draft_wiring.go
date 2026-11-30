@@ -279,7 +279,7 @@ func InitOrderDraftRuntime(db *gorm.DB) *OrderDraftRuntime {
 	}
 	// 清扫 worker 两档都装：ExpireOverdue 在内存底座上同样要跑 ——
 	// "7 天未确认自动过期"这条口径此前只存在于注释里，从来没有调用方。
-	rt.sweeper = service.NewOrderDraftSweepWorker(svc, service.DefaultOrderDraftSweepInterval, 0)
+	rt.sweeper = service.NewOrderDraftSweepWorker(svc, service.DefaultOrderDraftSweepInterval, 0, db)
 	rt.sweeper.Start(context.Background())
 
 	orderDraftMu.Lock()

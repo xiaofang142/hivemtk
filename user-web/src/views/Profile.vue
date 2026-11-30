@@ -444,7 +444,10 @@ const onSave = async () => {
   try {
     await formRef.value.validate()
     saving.value = true
-    await http.put(`/api/users/${form.id}`, {
+    // T-P1-0258 / F-S122-01：改用自助写口。旧的管理员专用写口挂在 admin 组，
+    // staff/customer_service/viewer/manager 改自己的资料必得 403。
+    // 用户身份由后端从 JWT 取，body 只带三个白名单字段。
+    await http.put('/api/auth/profile', {
       real_name: form.real_name,
       email: form.email,
       phone: form.phone

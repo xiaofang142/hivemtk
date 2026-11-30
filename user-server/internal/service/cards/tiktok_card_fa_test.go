@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/repository"
 )
@@ -65,8 +66,50 @@ func (f *faShortLinkRepo) Delete(_ context.Context, id uint) error {
 	return nil
 }
 
+// faShortLinkServiceAdapter 把 faShortLinkRepo 包装成 ShortLinkService，
+// 让 GenerateShortLink 走服务口径的同时保留 FA 用例对仓储状态的断言。
+type faShortLinkServiceAdapter struct {
+	ShortLinkService
+	repo *faShortLinkRepo
+	code string
+}
+
+func (a *faShortLinkServiceAdapter) GenerateShortCode(_ context.Context, _ *dto.GenerateShortCodeRequest) (*dto.GenerateShortCodeResponse, error) {
+	return &dto.GenerateShortCodeResponse{ShortCode: a.code}, nil
+}
+
+func (a *faShortLinkServiceAdapter) Create(_ context.Context, req *dto.CreateShortLinkRequest) (*dto.ShortLinkResponse, error) {
+	sl := &model.ShortLink{
+		ShortCode:   req.ShortCode,
+		OriginalURL: req.OriginalURL,
+		Title:       req.Title,
+		Description: req.Description,
+		DomainID:    req.DomainID,
+	}
+	if err := a.repo.Create(context.Background(), sl); err != nil {
+		return nil, err
+	}
+	return &dto.ShortLinkResponse{ID: sl.ID, ShortCode: sl.ShortCode}, nil
+}
+
+func (a *faShortLinkServiceAdapter) GetByID(ctx context.Context, id uint) (*dto.ShortLinkResponse, error) {
+	sl, err := a.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &dto.ShortLinkResponse{ID: sl.ID, ShortCode: sl.ShortCode}, nil
+}
+
+func (a *faShortLinkServiceAdapter) Delete(ctx context.Context, id uint) error {
+	return a.repo.Delete(ctx, id)
+}
+
 func faNewSvc(cardRepo *faCardRepo, slRepo *faShortLinkRepo) *tiktokCardService {
-	return &tiktokCardService{repo: cardRepo, shortLinkRepo: slRepo}
+	return &tiktokCardService{
+		repo:             cardRepo,
+		shortLinkRepo:    slRepo,
+		shortLinkService: &faShortLinkServiceAdapter{repo: slRepo, code: "newcode"},
+	}
 }
 
 func faCard(oldLink uint) *model.TikTokCard {

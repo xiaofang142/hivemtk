@@ -354,11 +354,16 @@ async function submit () {
   submitting.value = true
   try {
     const tenantCode = String(form.tenant_code || '').trim()
-    // 两条注册路径，由「填没填租户代码」分流：
-    //   填了 → 加入已有商户：POST /api/auth/register（on 模式必填 tenant_code，
+    // 注册路径分流：先看部署形态，再看「填没填租户代码」：
+    //   off（私域）→ 本站注册：POST /api/auth/register，不带 tenant_code
+    //          （私域没有租户代码框，form.tenant_code 恒空；若按 on 口径走开户，
+    //           后端 off 模式会直接拒 4104「注册未开放」）。
+    //   on  填了 → 加入已有商户：POST /api/auth/register（必填 tenant_code，
     //          后端 resolvePublicTenantCtx 按短码把账号落进那个租户）；
-    //   留空 → 新商户开户：POST /api/tenant/register（顺带创建租户并返回租户代码）。
-    if (tenantCode) {
+    //   on  留空 → 新商户开户：POST /api/tenant/register（顺带创建租户并返回租户代码）。
+    if (!tenantMode.value) {
+      await submitSiteRegister()
+    } else if (tenantCode) {
       await submitJoinTenant(tenantCode)
     } else {
       await submitOpenTenant()
@@ -376,6 +381,47 @@ async function submit () {
     ElMessage.error(codeMsg[bizCode] || e?.response?.data?.message || e?.message || '注册失败')
   } finally {
     submitting.value = false
+  }
+}
+
+// 私域（off 形态）本站注册：表单没有租户代码框，账号绑定本站租户。
+// 走 /api/auth/register 但不带 tenant_code —— 后端 off 模式不解析租户短码，
+// 传了反而会触发 4106；/api/tenant/register 在 off 模式更是直接 4104。
+// 载荷与「加入已有商户」一致（后端 RegisterRequest 口径：负责人叫 real_name），
+// 仅去掉 tenant_code。
+async function submitSiteRegister () {
+  const res = await http.post('/api/auth/register', {
+    username: form.username,
+    password: form.password,
+    email: form.email,
+    phone: form.phone,
+    real_name: form.real_name,
+    company_name: form.company_name,
+    license_no: form.license_no,
+    address: form.address,
+    regulatory_ack: form.regulatory_ack,
+    agreement_version: notice.value.agreement_version
+  })
+  ElNotification({
+    type: 'success',
+    title: '注册成功！',
+    message: '账号注册成功，已为您自动登录。',
+    duration: 0
+  })
+  const token = res?.token || res?.data?.token || ''
+  const user = res?.user || res?.data?.user || {}
+  if (token) {
+    userStore.login({
+      ...user,
+      username: user.username || form.username,
+      email: user.email || form.email,
+      role: user.role || 'user',
+      tenant_id: res?.tenant_id ?? res?.data?.tenant_id ?? ''
+    }, token)
+    permissionStore.resetMenus()
+    router.push('/')
+  } else {
+    router.push('/login')
   }
 }
 

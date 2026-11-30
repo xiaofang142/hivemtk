@@ -27,12 +27,15 @@ func setupToolDebugRoutes(auth *gin.RouterGroup) {
 	auth.GET("/agent/tools/circuit", handleToolCircuitState)
 	auth.GET("/agent/tools/approval", handleToolApprovalState)
 	auth.GET("/agent/tools/reach-gate", handleReachGateState)
-	auth.GET("/agent/tools/risk", handleToolRiskReport)
 	auth.GET("/agent/tools/providers", handleToolProviders)
 
 	admin := auth.Group("", middleware.AdminAuthMiddleware())
 	{
+		// T-P1-0129 / F-S065-01：risk 报告枚举实例级 agent ID、每 agent 的工具白名单
+		// 以及无租户维度的调用计数（含他租户信息），与 cost 同属运营面板口径，
+		// 不能留在登录档让任意租户用户读到别的租户。
 		admin.GET("/agent/tools/cost", handleToolCost)
+		admin.GET("/agent/tools/risk", handleToolRiskReport)
 		admin.POST("/agent/tools/execute", handleToolExecute)
 		admin.POST("/agent/tools/circuit/reset", handleToolCircuitReset)
 		admin.POST("/agent/tools/approval/whitelist", handleToolApprovalWhitelist)

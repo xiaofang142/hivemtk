@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -60,7 +61,8 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		t.Fatalf("WhatsApp 入站不应由中台 Ingress 触发 AI（渠道 dispatch 才是唯一归属），实际 %d 次", tr.called)
 	}
 	// 不触发 AI 的同时必须留下「AI 处理中」标记，否则并发入站会被 recheck 当孤儿补触发。
-	if exists, _ := mc.Exists(context.Background(), InboxAIProcessingKey+hub.ConversationID); !exists {
+	ctx := context.Background()
+	if exists, _ := mc.Exists(ctx, tenant.RedisKey(ctx, InboxAIProcessingKey+hub.ConversationID)); !exists {
 		t.Fatal("渠道自管分支应设置 ai_processing 标记，实际未设置")
 	}
 

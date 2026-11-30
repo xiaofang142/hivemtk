@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/pkg/tenant"
 )
@@ -65,7 +66,8 @@ func TestRagSearch_ValidatesKBBeforeCacheHit(t *testing.T) {
 		MaxQueryLength: 1000, DefaultTopK: 5, DefaultSimilarityThreshold: 0.3, MinSimilarityThreshold: 0.1,
 		MaxChunkSize: 1000, DefaultChunkOverlap: 100, MaxDocLength: 10000, CacheTTL: time.Minute,
 	})
-	ctx := context.Background()
+	// 私有 KB 必须带可信调用方身份，否则归属守卫应当拒绝。
+	ctx := toolidentity.WithCallerID(context.Background(), "u1")
 
 	if err := storage.SaveKnowledgeBase(ctx, KnowledgeBaseInfo{ID: "kb_guard", OwnerID: "u1"}); err != nil {
 		t.Fatalf("SaveKnowledgeBase: %v", err)
@@ -107,7 +109,7 @@ func TestRagSearch_CacheKeysScopedPerTenant(t *testing.T) {
 		MaxChunkSize: 1000, DefaultChunkOverlap: 100, MaxDocLength: 10000, CacheTTL: time.Minute,
 	})
 
-	ctxA := tenant.WithTenantID(context.Background(), 11)
+	ctxA := toolidentity.WithCallerID(tenant.WithTenantID(context.Background(), 11), "u1")
 	if err := storage.SaveKnowledgeBase(ctxA, KnowledgeBaseInfo{ID: "kb_scope", OwnerID: "u1"}); err != nil {
 		t.Fatalf("SaveKnowledgeBase: %v", err)
 	}

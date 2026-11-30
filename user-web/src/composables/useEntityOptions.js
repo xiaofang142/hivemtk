@@ -23,6 +23,16 @@ const state = {
   customer: { options: ref([]), ts: 0, pending: null }
 }
 
+/** 登出/换租户时清空模块级选项缓存与在途 Promise，避免上一会话的人员/客户资料串给下一会话。 */
+export function resetEntityOptions() {
+  for (const s of Object.values(state)) {
+    if (!s) continue
+    s.options.value = []
+    s.ts = 0
+    s.pending = null
+  }
+}
+
 function pickList(res) {
   return Array.isArray(res) ? res : (Array.isArray(res?.list) ? res.list : (Array.isArray(res?.data?.list) ? res.data.list : []))
 }

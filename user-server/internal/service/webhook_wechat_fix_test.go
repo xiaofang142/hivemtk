@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -141,7 +142,7 @@ func TestRunAIGeneration_ReleasesAILock_OnErrorExit(t *testing.T) {
 	}
 
 	const conv = "conv-wx-lock-err"
-	key := InboxAIProcessingKey + conv
+	key := tenant.RedisKey(ctx, InboxAIProcessingKey+conv)
 	ok, err := ingress.cache.SetNX(ctx, key, "1", time.Minute)
 	if err != nil || !ok {
 		t.Fatalf("preset AI lock failed: ok=%v err=%v", ok, err)
@@ -192,8 +193,9 @@ func TestRunAIGeneration_ReleasesAILock_OnSemaphoreTimeout(t *testing.T) {
 	}
 
 	const conv = "conv-wx-lock-sem"
-	key := InboxAIProcessingKey + conv
-	ok, err := ingress.cache.SetNX(context.Background(), key, "1", time.Minute)
+	seedCtx := context.Background()
+	key := tenant.RedisKey(seedCtx, InboxAIProcessingKey+conv)
+	ok, err := ingress.cache.SetNX(seedCtx, key, "1", time.Minute)
 	if err != nil || !ok {
 		t.Fatalf("preset AI lock failed: ok=%v err=%v", ok, err)
 	}

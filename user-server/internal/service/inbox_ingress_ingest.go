@@ -10,6 +10,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"strings"
@@ -301,7 +302,7 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 		// media_url —— content 只到「[图片]」占位符粒度，两张不同图必须各自成键。
 		// 文本消息输入逐字节不变（见 MediaAwareDedupInput）。
 		dedupHash := ContentHashWithSender(event.Channel, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, content))
-		dupKey := InboxSenderContentDedupKey + dedupHash + ":" + event.ConversationID
+		dupKey := tenant.RedisKey(ctx, InboxSenderContentDedupKey+dedupHash+":"+event.ConversationID)
 		ok, derr := s.cache.SetNX(ctx, dupKey, "1", s.contentDedupWindow())
 		if derr == nil {
 			if !ok {

@@ -11,14 +11,23 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
+// sessionCSATTrigger 是 TriggerCSATOnClose 对 CSAT 的最小依赖面。
+// 抽出它只为让单测能用纯内存替身捕获异步 ctx 的租户绑定；默认实现仍是
+// NewCSATService，且构造仍在 goroutine 之外（见 TriggerCSATOnClose 的注释）。
+type sessionCSATTrigger interface {
+	Trigger(ctx context.Context, sessionID, triggeredBy string) (*model.CSATSurvey, error)
+}
+
 // SessionChainService 会话生命周期链服务
 type SessionChainService struct {
 	repo *repository.SessionChainRepository
+	csat sessionCSATTrigger // 测试接缝；nil → NewCSATService()
 }
 
 // NewSessionChainService 构造
@@ -37,17 +46,33 @@ func (s *SessionChainService) TriggerCSATOnClose(session *model.CustomerSession)
 	if session == nil || session.SessionID == "" {
 		return
 	}
+	// 租户只能取自 session 行本身：这是关闭时的回调，请求 ctx 在调用点已经丢失。
+	// on 模式下 TenantID 缺失必须 fail-closed（异步写库会被隔离 callback 拒掉，
+	// 与其派出必然失败的任务，不如不派）；off 模式沿用默认租户。
+	tenantID := session.TenantID
+	if tenantID == 0 {
+		if tenant.IsMultiTenant() {
+			return
+		}
+		tenantID = tenant.DefaultTenantID
+	}
 	// 仓储在构造时读 pkg/db 的全局句柄（repository/csat.go:23 等三处），所以构造必须留在调用方
 	// 这一侧：一旦放进下面的异步体，那次读就可能与"下一条用例改写全局句柄"的 db.SetTestDB()
 	// 撞在同一地址上 —— -race 在 TestE2E_WebChat_* 之间实测到这条竞态（单跑不复现）。
-	csat := NewCSATService()
+	csat := s.csat
+	if csat == nil {
+		csat = NewCSATService()
+	}
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
 				logger.Errorf("[panic-recover] %T: %v\n%s", r, r, string(debug.Stack()))
 			}
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), utils.RagMetricsTimeout)
+		// 只携带 session 的租户，不继承请求里的 SystemScope 等 value；
+		// 裸 Background 在 on 模式下会被隔离 callback fail-closed，自动 CSAT 永远落不了库。
+		baseCtx := tenant.OnlyTenant(context.Background(), tenantID)
+		ctx, cancel := context.WithTimeout(baseCtx, utils.RagMetricsTimeout)
 		defer cancel()
 		if _, err := csat.Trigger(ctx, session.SessionID, "auto"); err != nil {
 

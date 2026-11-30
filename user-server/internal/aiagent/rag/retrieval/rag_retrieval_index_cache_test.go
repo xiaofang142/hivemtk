@@ -75,6 +75,10 @@ func TestUpdateDocumentKeepsOtherDocumentsIndexed(t *testing.T) {
 
 	svc, idx, _ := newIndexTestService(t)
 	ctx := context.Background()
+	// 本用例只关心索引/缓存行为；显式声明为公开库，不涉及归属守卫。
+	if err := svc.CreateKnowledgeBase(ctx, KnowledgeBaseInfo{ID: "kb_upd", IsPublic: true}); err != nil {
+		t.Fatalf("CreateKnowledgeBase: %v", err)
+	}
 	if err := svc.IndexDocuments(ctx, "kb_upd", []Document{
 		{ID: "d1", Content: "苹果 香蕉"},
 		{ID: "d2", Content: "橙子 葡萄"},
@@ -117,6 +121,10 @@ func TestSearchCacheInvalidatedOnDocumentDelete(t *testing.T) {
 
 	svc, _, _ := newIndexTestService(t)
 	ctx := context.Background()
+	// 本用例只关心缓存代际失效；显式声明为公开库，不涉及归属守卫。
+	if err := svc.CreateKnowledgeBase(ctx, KnowledgeBaseInfo{ID: "kb_cache", IsPublic: true}); err != nil {
+		t.Fatalf("CreateKnowledgeBase: %v", err)
+	}
 	if err := svc.IndexDocuments(ctx, "kb_cache", []Document{
 		{ID: "d1", Content: "缓存文档一"},
 		{ID: "d2", Content: "缓存文档二"},

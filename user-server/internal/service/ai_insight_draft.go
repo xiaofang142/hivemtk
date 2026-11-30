@@ -202,6 +202,15 @@ func (s *AIInsightDraftService) Confirm(ctx context.Context, draftID string, con
 		return nil, errors.New("无证据不允许确认可应用动作")
 	}
 	action, hasAction := parseProposedAction(d.ProposedActionJSON)
+	// F-S074-01：确认人必须是从鉴权上下文解析出的可信主体；0 表示无法识别，拒绝确认。
+	// 客户类草稿的动作不得指向草稿实体以外的客户，避免客户端篡改 customer_id 后
+	// 借 applyAction 把标签/跟进写到他人客户上。
+	if confirmedBy == 0 {
+		return nil, errors.New("缺少确认人，拒绝确认可应用动作草稿")
+	}
+	if d.EntityType == "customer" && strings.TrimSpace(action.CustomerID) != "" && strings.TrimSpace(action.CustomerID) != strings.TrimSpace(d.EntityID) {
+		return nil, errors.New("动作客户与草稿实体不一致，拒绝应用")
+	}
 	applied := map[string]any{"applied": false}
 	status := "confirmed"
 	if hasAction {

@@ -7,6 +7,11 @@ package service
 //
 // 为什么需要它：snoozed 是「我稍后再看」的**临时**状态，没有到期重置就永远停在那里，
 // 客户的会话既不出现在待处理里、也不再计入未读——静默丢客户。
+//
+// 公开入口不再自动启动（F-S086-04）：原先包级 init() 在初始化期捕获可能为 nil 的
+// 全局 DB、用 context.Background() 起一个无租户作用域的任务，既永远不工作又会
+// 在共用进程里越权扫描。生产 snooze 恢复由 cmd/api/main.go 装配的 tenant.Fanout
+// 版 cronpkg.SnoozeRecoveryCron 承担；本文件保留类型与方法仅供显式装配/测试使用。
 
 import (
 	"context"
@@ -108,17 +113,3 @@ func (c *InboxSnoozeCron) Stop(ctx context.Context) {
 	case <-ctx.Done():
 	}
 }
-
-var inboxSnoozeCron *InboxSnoozeCron
-
-func init() {
-	repo := repository.NewInboxConversationRepository()
-	if repo == nil {
-		return
-	}
-	inboxSnoozeCron = NewInboxSnoozeCron(repo)
-	inboxSnoozeCron.Start(context.Background())
-}
-
-// InboxSnoozeCronForTest 暴露全局任务（仅测试用）。
-func InboxSnoozeCronForTest() *InboxSnoozeCron { return inboxSnoozeCron }

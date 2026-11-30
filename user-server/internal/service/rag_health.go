@@ -28,13 +28,23 @@ const (
 	RagHealthWeightAlerts      = 0.15
 )
 
+// ragHealthCacheEntry 单条缓存：按租户+时间窗口分格，避免单例服务下跨租户/跨窗口串缓存。
+type ragHealthCacheEntry struct {
+	report *RagHealthReport
+	at     time.Time
+}
+
 // RagHealthService RAG 健康度服务
 type RagHealthService struct {
-	repo     repository.RagHealthRepository
-	metric   *RagMetricsService
-	mu       sync.Mutex
-	cached   *RagHealthReport
-	cachedAt time.Time
+	repo   repository.RagHealthRepository
+	metric *RagMetricsService
+	mu     sync.Mutex
+	cache  map[string]ragHealthCacheEntry
+}
+
+// ragHealthCacheKey 缓存键：租户作用域 + 时间窗口（窗口按纳秒计入，避免不同窗口串格）。
+func ragHealthCacheKey(ctx context.Context, window time.Duration) string {
+	return fmt.Sprintf("%d|%d", tenantScopeID(ctx), int64(window))
 }
 
 // NewRagHealthService 创建 RAG 健康度服务
@@ -49,6 +59,7 @@ func NewRagHealthService(repo repository.RagHealthRepository, metric *RagMetrics
 	return &RagHealthService{
 		repo:   repo,
 		metric: metric,
+		cache:  make(map[string]ragHealthCacheEntry),
 	}
 }
 
@@ -147,11 +158,16 @@ func (s *RagHealthService) GetHealth(ctx context.Context, window time.Duration) 
 	return report, nil
 }
 
-// GetHealthCached 带缓存的 GetHealth（缓存 30 秒）
+// GetHealthCached 带缓存的 GetHealth（缓存 30 秒，按租户与时间窗口分格）
 func (s *RagHealthService) GetHealthCached(ctx context.Context, window time.Duration) (*RagHealthReport, error) {
+	key := ragHealthCacheKey(ctx, window)
+
 	s.mu.Lock()
-	if s.cached != nil && time.Since(s.cachedAt) < 30*time.Second {
-		r := *s.cached
+	if s.cache == nil {
+		s.cache = make(map[string]ragHealthCacheEntry)
+	}
+	if entry, ok := s.cache[key]; ok && entry.report != nil && time.Since(entry.at) < 30*time.Second {
+		r := *entry.report
 		s.mu.Unlock()
 		return &r, nil
 	}
@@ -163,8 +179,7 @@ func (s *RagHealthService) GetHealthCached(ctx context.Context, window time.Dura
 	}
 
 	s.mu.Lock()
-	s.cached = r
-	s.cachedAt = time.Now()
+	s.cache[key] = ragHealthCacheEntry{report: r, at: time.Now()}
 	s.mu.Unlock()
 	return r, nil
 }
@@ -372,10 +387,9 @@ func (s *RagHealthService) getChunkCount(ctx context.Context) (int64, error) {
 	return s.repo.CountKnowledgeChunks(ctx)
 }
 
-// ClearCache 清除缓存（测试用）
+// ClearCache 清除全部租户/窗口的缓存（测试用）
 func (s *RagHealthService) ClearCache(ctx context.Context) {
 	s.mu.Lock()
-	s.cached = nil
-	s.cachedAt = time.Time{}
+	s.cache = make(map[string]ragHealthCacheEntry)
 	s.mu.Unlock()
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	hrepo "hivemtk-user/internal/repository"
 )
 
@@ -15,15 +16,45 @@ type EgoRunnerAdminService struct {
 	tokens   EgoRunnerTokenRepository
 	kv       hrepo.PlatformConfigKVRepository
 	registry *EgoRunnerRegistry
+	users    hrepo.SystemUserRepository // 可选：userID → tenantID 解析（F-S061-01）
 }
 
-func NewEgoRunnerAdminService(tokens EgoRunnerTokenRepository, kv hrepo.PlatformConfigKVRepository, registry *EgoRunnerRegistry) *EgoRunnerAdminService {
-	return &EgoRunnerAdminService{tokens: tokens, kv: kv, registry: registry}
+// users 用 variadic 注入，保持老调用方（三参）源码兼容；未注入时 AuthenticateWithTenant
+// 退回请求 ctx 解析，on 模式无绑定会 fail-closed。
+func NewEgoRunnerAdminService(tokens EgoRunnerTokenRepository, kv hrepo.PlatformConfigKVRepository, registry *EgoRunnerRegistry, users ...hrepo.SystemUserRepository) *EgoRunnerAdminService {
+	s := &EgoRunnerAdminService{tokens: tokens, kv: kv, registry: registry}
+	if len(users) > 0 {
+		s.users = users[0]
+	}
+	return s
 }
 
 // Authenticate 校验 runner 明文令牌（行表优先，KV 双候选兜底）。
 func (s *EgoRunnerAdminService) Authenticate(ctx context.Context, plain string) (uint, bool) {
 	return NewEgoTokenAuthenticator(s.tokens, s.kv).Authenticate(ctx, plain)
+}
+
+// AuthenticateWithTenant 校验令牌并解析归属租户（F-S061-01）。
+//
+// runner 路由挂在无租户中间件的 engine 上，请求 ctx 没有租户绑定；令牌只证明
+// userID，租户必须从系统用户行反查（system scope 豁免隔离 callback）。仓储
+// 未注入或读取失败时退回 ctx 解析：off 模式得到默认租户，on 模式得到 0 ⇒ ok=false。
+func (s *EgoRunnerAdminService) AuthenticateWithTenant(ctx context.Context, plain string) (userID, tenantID uint, ok bool) {
+	userID, ok = s.Authenticate(ctx, plain)
+	if !ok {
+		return 0, 0, false
+	}
+	if s.users != nil {
+		u, err := s.users.GetByID(tenant.WithSystemScope(ctx), userID)
+		if err == nil && u != nil && u.TenantID != 0 {
+			return userID, u.TenantID, true
+		}
+	}
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return userID, 0, false
+	}
+	return userID, tid, true
 }
 
 // StatusFor 用户可见的 runner 状态（admin 看全量）。

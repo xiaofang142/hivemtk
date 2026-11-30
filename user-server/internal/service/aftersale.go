@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/aiagent/agent/portcontract"
+	"hivemtk-user/internal/aiagent/agent/toolidentity"
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -164,8 +167,17 @@ func (s *AfterSaleService) applyRemoteWriteBack(ctx context.Context, as *model.A
 	}
 }
 
-// Query 查询售后单（按 平台+订单号 或 客户手机）
+// Query 查询售后单（按 平台+订单号 或 客户手机）。
+//
+// F-S074-04：服务层不得按模型给的 phone/orderID 返回任意客户的售后 PII。
+// 请求者身份必须由上游（工具层）经 toolidentity.WithCallerID 绑定；无绑定即拒绝。
+// 查询出的每一行还要与请求者比对（手机号数字归一化或客户名小写相等），
+// 因为 order_id 分支本身并不隐含归属关系。
 func (s *AfterSaleService) Query(ctx context.Context, platform, orderID, customerPhone string) ([]*portcontract.AfterSaleView, error) {
+	requester := strings.TrimSpace(toolidentity.CallerID(ctx))
+	if requester == "" {
+		return nil, errors.New("缺少已绑定客户身份，拒绝查询售后（需 staff 显式授权）")
+	}
 	var records []model.AfterSale
 	var err error
 	if orderID != "" {
@@ -178,9 +190,38 @@ func (s *AfterSaleService) Query(ctx context.Context, platform, orderID, custome
 	}
 	views := make([]*portcontract.AfterSaleView, 0, len(records))
 	for i := range records {
+		if !afterSaleViewMatchesRequester(&records[i], requester) {
+			continue
+		}
 		views = append(views, afterSaleToView(&records[i]))
 	}
 	return views, nil
+}
+
+// afterSaleViewMatchesRequester 判定单条售后记录是否属于请求者：手机号按数字
+// 归一化比较（容忍分隔符/国家码写法），或客户名按小写比较；两者都不可比时拒绝。
+func afterSaleViewMatchesRequester(as *model.AfterSale, requester string) bool {
+	if as == nil {
+		return false
+	}
+	rd := afterSalePhoneDigits(requester)
+	pd := afterSalePhoneDigits(as.CustomerPhone)
+	if rd != "" && pd != "" && rd == pd {
+		return true
+	}
+	rn := strings.ToLower(strings.TrimSpace(requester))
+	an := strings.ToLower(strings.TrimSpace(as.CustomerName))
+	return rn != "" && an != "" && rn == an
+}
+
+func afterSalePhoneDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func afterSaleToView(as *model.AfterSale) *portcontract.AfterSaleView {

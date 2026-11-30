@@ -258,14 +258,20 @@ func (s *SubscriptionMirrorService) Renew(ctx context.Context, clientOrderNo, co
 			clientNo = fmt.Sprintf("SR%d%s", time.Now().UnixMilli(), strings.ToUpper(fmt.Sprintf("%x", buf))[:10])
 		}
 	}
+	tenantCode := currentTenantCode(ctx)
+	if tenant.IsMultiTenant() && tenantCode == "" {
+		// 与 Refresh 同口径：多租户下解析不出本租户短码时，平台会按 tenant_code=''
+		// 找到商户级默认订阅行，把续费单打到别的租户头上。宁可拒绝下单，
+		// 等一个带得上租户绑定的请求，也不能静默串租户。
+		return nil, fmt.Errorf("续费下单跳过：多租户下未解析出 tenant_code")
+	}
 	pc := platform.NewModuleClient()
 	res, err := pc.CreateOrder(ctx, platform.CreateOrderInput{
 		ClientOrderNo: clientNo,
 		OrderType:     "subscription",
 		// 平台端订阅按 (merchant_key, tenant_code) 每租户一行：续费单必须带
-		// 本租户 code，平台才知道给哪一行顺延。取不到（off 模式无租户行 /
-		// ctx 无绑定）传空 —— 平台对空值走旧行为兜底，不报错。
-		TenantCode:   currentTenantCode(ctx),
+		// 本租户 code，平台才知道给哪一行顺延；多租户下空 code 已在上面 fail-closed。
+		TenantCode:   tenantCode,
 		ContactName:  contactName,
 		ContactPhone: contactPhone,
 		ContactEmail: contactEmail,

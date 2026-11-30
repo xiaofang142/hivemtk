@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/app"
 	"hivemtk-user/internal/approval"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/pkg/featureflag"
 
 	"github.com/gin-gonic/gin"
@@ -1484,5 +1486,85 @@ func TestHandleToolRiskReport_ReportsLevelsAndHints_HTTP(t *testing.T) {
 	}
 	if persisted, ok := data["observations_persisted"].(bool); !ok || persisted {
 		t.Errorf("observations_persisted=%v，期望 false（观察数据只在内存）", data["observations_persisted"])
+	}
+}
+
+// --- T-P1-0129 / F-S065-01 /agent/tools/risk 档位锁 ------------------------
+
+// risk 报告枚举实例级 agent ID、每 agent 的工具白名单以及无租户维度的调用计数，
+// 与 cost 同属运营面板口径：留在登录档会让任意租户用户读到别的租户。
+// 沿用仓内「读源码 + 字符串判据」的守卫风格（见 browser_host_token_route_test.go、
+// asset_bundle_operator_guard_test.go）：起整套装配需要真 DB，而这里要锁的事实
+// 只有一行注册的归属 group。把行挪回 auth、或挪到守卫安装之前，本用例都会红。
+func TestToolRiskReportAdminGateSource(t *testing.T) {
+	b, err := os.ReadFile("tool_debug_routes.go")
+	if err != nil {
+		t.Fatalf("读 tool_debug_routes.go 失败，档位锁失效即视同红: %v", err)
+	}
+	src := string(b)
+
+	reg := `admin.GET("/agent/tools/risk"`
+	if strings.Contains(src, `auth.GET("/agent/tools/risk"`) {
+		t.Error(`risk 仍注册在 auth（仅 JWT+租户）档：任意登录租户用户可读实例级 agent 白名单与他租户调用量（F-S065-01）`)
+	}
+	if !strings.Contains(src, reg) {
+		t.Fatal(`找不到 admin.GET("/agent/tools/risk"：风险报告未收入运营面板档`)
+	}
+
+	group := `admin := auth.Group("", middleware.AdminAuthMiddleware())`
+	if !strings.Contains(src, group) {
+		t.Fatal("找不到 admin 组的 AdminAuthMiddleware 守卫：运营面板档不存在")
+	}
+	if idxGroup, idxReg := strings.Index(src, group), strings.Index(src, reg); idxReg < idxGroup {
+		t.Error("risk 注册行在 admin 组守卫安装之前：gin 按注册顺序绑定中间件，注册前行等于无守卫")
+	}
+}
+
+// 路由级验证：租户角色 403，admin 角色 200。真 JWT 校验要查黑名单/DB，
+// 这里只替换 claims 注入这一步，被测的是 AdminAuthMiddleware 对 role 的判定
+// （生产环境 role 由 JWTAuthMiddleware 填入）。
+func TestToolRiskReportRequiresAdminRole(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prevTestMode := middleware.IsTestMode
+	middleware.IsTestMode = false
+	t.Cleanup(func() { middleware.IsTestMode = prevTestMode })
+
+	r := gin.New()
+	auth := r.Group("/api", func(c *gin.Context) {
+		c.Set("role", c.GetHeader("X-Test-Role"))
+		c.Next()
+	})
+	setupToolDebugRoutes(auth)
+
+	// handleToolRiskReport 在注册中心为空时回 503，给 admin 腿挂一个工具确保 200。
+	const demoTool = "risk.report.admin-gate.demo"
+	if err := tooluse.GetGlobalRegistry().Register(newMockEchoTool(demoTool)); err != nil {
+		t.Fatalf("注册演示工具失败：%v", err)
+	}
+	t.Cleanup(func() {
+		if err := tooluse.GetGlobalRegistry().Unregister(demoTool); err != nil {
+			t.Errorf("卸载演示工具失败：%v（残留会污染依赖空注册中心的用例）", err)
+		}
+	})
+	t.Setenv(app.RiskGateFlagEnv, "off")
+
+	cases := []struct {
+		name string
+		role string
+		want int
+	}{
+		{"tenant user", "user", http.StatusForbidden},
+		{"admin", "admin", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/api/agent/tools/risk", nil)
+			req.Header.Set("X-Test-Role", tc.role)
+			r.ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("role=%q 应回 HTTP %d，实际 %d；body=%s", tc.role, tc.want, w.Code, w.Body.String())
+			}
+		})
 	}
 }

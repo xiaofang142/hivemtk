@@ -407,7 +407,7 @@ func (s *InboxIngressService) IsSessionHumanLocked(ctx context.Context, sessionI
 	if s.cache == nil || sessionID == "" {
 		return false, nil
 	}
-	key := InboxHumanLockKey + sessionID
+	key := tenant.RedisKey(ctx, InboxHumanLockKey+sessionID)
 	v, err := s.cache.Get(ctx, key)
 	switch {
 	case err == nil:
@@ -437,12 +437,12 @@ func (s *InboxIngressService) LockSessionForHuman(ctx context.Context, sessionID
 	if s.cache == nil || sessionID == "" {
 		return errors.New("cache unavailable")
 	}
-	key := InboxHumanLockKey + sessionID
+	key := tenant.RedisKey(ctx, InboxHumanLockKey+sessionID)
 	if err := s.cache.Set(ctx, key, "true", inboxHumanLockTTL()); err != nil {
 		return err
 	}
 	if reason != "" {
-		_ = s.cache.Set(ctx, InboxHumanLockKey+"reason:"+sessionID, reason, inboxHumanLockTTL())
+		_ = s.cache.Set(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+"reason:"+sessionID), reason, inboxHumanLockTTL())
 	}
 	logger.Infof("[Inbox] 会话 %s 已被人工接管: %s", sessionID, reason)
 	return nil
@@ -452,8 +452,8 @@ func (s *InboxIngressService) UnlockSessionForHuman(ctx context.Context, session
 	if s.cache == nil || sessionID == "" {
 		return nil
 	}
-	_ = s.cache.Delete(ctx, InboxHumanLockKey+sessionID)
-	_ = s.cache.Delete(ctx, InboxHumanLockKey+"reason:"+sessionID)
+	_ = s.cache.Delete(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+sessionID))
+	_ = s.cache.Delete(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+"reason:"+sessionID))
 	return nil
 }
 
@@ -464,7 +464,7 @@ func (s *InboxIngressService) RenewSessionHumanLock(ctx context.Context, session
 	if ttl <= 0 {
 		ttl = inboxHumanLockTTL()
 	}
-	if err := s.cache.Set(ctx, InboxHumanLockKey+sessionID, "true", ttl); err != nil {
+	if err := s.cache.Set(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+sessionID), "true", ttl); err != nil {
 		return err
 	}
 	logger.Infof("[Inbox] session=%s 人工锁已续期 ttl=%s", sessionID, ttl)
@@ -1035,7 +1035,7 @@ func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversation
 	if s.cache == nil || conversationID == "" {
 		return true
 	}
-	aiKey := InboxAIProcessingKey + conversationID
+	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
 	acquired, lerr := s.cache.SetNX(ctx, aiKey, "1", aiProcessingTTL())
 	if lerr != nil {
 		logger.Ctx(ctx).Warn().Err(lerr).
@@ -1055,7 +1055,7 @@ func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conve
 	if s == nil || s.cache == nil || conversationID == "" {
 		return
 	}
-	aiKey := InboxAIProcessingKey + conversationID
+	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
 	if err := s.cache.Delete(ctx, aiKey); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -1067,7 +1067,7 @@ func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID
 	if s.cache == nil || conversationID == "" {
 		return true, fn()
 	}
-	key := IngestLockKey + conversationID
+	key := tenant.RedisKey(ctx, IngestLockKey+conversationID)
 	token := uuid.NewString()
 	const retries = 4
 	for i := 0; i < retries; i++ {
@@ -1151,7 +1151,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil {
-		aiKey := InboxAIProcessingKey + conversationID
+		aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
 		if exists, _ := s.cache.Exists(ctx, aiKey); exists {
 			logger.Ctx(ctx).Info().
 				Str("conv_id", conversationID).
@@ -1287,7 +1287,7 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 		}
 
 		if s.cache != nil {
-			aiKey := InboxAIProcessingKey + convID
+			aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+convID)
 			if exists, _ := s.cache.Exists(ctx, aiKey); exists {
 				s.recordAITriggerDecision(ctx, firstInboundEvent, "skipped", "batch_ai_processing_locked")
 				logger.Ctx(ctx).Info().

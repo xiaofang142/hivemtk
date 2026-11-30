@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/egolite"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/storage"
@@ -165,7 +166,9 @@ func (h *EgoLiteController) TrustPEM(c *gin.Context) {
 
 // IngestTelemetry POST /api/egolite/runner/telemetry（S-9）
 func (h *EgoLiteController) IngestTelemetry(c *gin.Context) {
-	userID, ok := h.runner.Authenticate(c.Request.Context(), runnerTokenOf(c))
+	// F-S061-01：runner 走无租户中间件的 engine，token 只给 userID；
+	// 归属租户由 AuthenticateWithTenant 反查，再钉进下游 ctx。
+	userID, tenantID, ok := h.runner.AuthenticateWithTenant(c.Request.Context(), runnerTokenOf(c))
 	if !ok {
 		response.Envelope(c, 401, gin.H{"code": 1, "message": "runner token 无效"})
 		return
@@ -177,7 +180,10 @@ func (h *EgoLiteController) IngestTelemetry(c *gin.Context) {
 		response.Envelope(c, 400, gin.H{"code": 1, "message": "events 必填（非空数组）"})
 		return
 	}
-	accepted, droppedKeys, truncated, err := h.telemetry.Ingest(c.Request.Context(), userID, body.Events)
+	// OnlyTenant 剥掉可能残留的 SystemScope（若有），保证写入行与隔离 callback
+	// 钉在同一个租户上；tenantID==0 的路径已在上面 401 拦掉。
+	ctx := tenant.OnlyTenant(c.Request.Context(), tenantID)
+	accepted, droppedKeys, truncated, err := h.telemetry.Ingest(ctx, userID, body.Events)
 	if err != nil {
 		response.Envelope(c, 500, gin.H{"code": 1, "message": "遥测入库失败"})
 		return

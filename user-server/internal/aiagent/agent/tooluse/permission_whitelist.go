@@ -134,8 +134,9 @@ type WhitelistPermissionChecker struct {
 //     observations_persisted=true，且 counts 里的 would_deny 分布在开旗前被评审过。
 //
 // 2026-11-17 修订（审计 P2-3）：出厂收口改走 RiskGate enforce（FF_TOOL_PERMISSION_ENFORCE=block，
-// 位于审批门之后、专为"高危需逐条授权"设计的既有机器），不在本层内嵌高危门——
-// 权限层在审批门之前，内嵌会卡死人工审批放行链。
+// 位于审批门之后、专为"高危需逐条授权"设计的既有机器），不在本层内嵌完整高危门——
+// 权限层在审批门之前，内嵌会卡死人工审批放行链。defaultAllow 分支仅保留一道窄判据
+// （已声明 high_write 且无任何显式授权时拒绝，见 Check），不替代 RiskGate enforce。
 func NewWhitelistPermissionChecker() *WhitelistPermissionChecker {
 	return &WhitelistPermissionChecker{
 		agentWhitelist:  make(map[string]map[string]bool),
@@ -147,11 +148,14 @@ func NewWhitelistPermissionChecker() *WhitelistPermissionChecker {
 // Check 实现 PermissionChecker 接口
 //
 // 2026-11-17 审计 P2-3 收口（部署方明确拍板，替代 D-2 的"暂保持放行"口径）：
-// defaultAllow 分支不再是无条件放行——**高危工具（EffectiveRisk=high_write，即
-// 出域/不可逆类：真实外发、RAG 语料改写等）默认拒绝**，只读/低写工具照常放行，
-// 保证存量智能体业务不塌方；高危工具如需启用走 AI 工具管理显式授权
+// defaultAllow 分支不再无条件放行——能查到工具且工具**自己声明**为 high_write
+// （出域/不可逆类：真实外发、RAG 语料改写等）时，若上面的 agent 白名单 / 全局
+// 白名单 / tc.Permissions "*" 都没命中（即没有显式授权），一律拒绝；只读/低写
+// 工具照常放行。判据只看工具自己的声明（declared && level==high_write），
+// 不经 EffectiveRisk 的兜底：未分级/拼错分级的存量工具不能被一夜全拒，
+// 这类工具的 fail-closed 由 admission 层负责。注册表查不到的工具（测试/内部
+// 伪工具名）也保持放行，不在这里误伤。高危工具如需启用走 AI 工具管理显式授权
 // （/api/tools/permission，超管面）或 TOOL_PERMISSION_WHITELIST_SEED_FILE。
-// 未知工具（注册表查无）fail-closed。
 func (c *WhitelistPermissionChecker) Check(ctx context.Context, toolName string, tc *ToolContext) error {
 	if c == nil {
 		return nil
@@ -187,6 +191,15 @@ func (c *WhitelistPermissionChecker) Check(ctx context.Context, toolName string,
 	}
 
 	if c.defaultAllow {
+		// 注释承诺的「高危默认拒绝」：只拒工具自己声明为 high_write 的，
+		// 且仅当上面几级显式授权都没命中（走到这里说明没有授权）。
+		// 未声明分级 / 注册表查不到的工具保持既有放行行为：fail-closed
+		// 另由 admission 层负责，不在权限层一刀切误伤存量工具。
+		if t, err := GetToolForTenant(ctx, toolName); err == nil && t != nil {
+			if level, declared := EffectiveRisk(t); declared && level == RiskHighWrite {
+				return fmt.Errorf("%w: agent=%s tool=%s is high_write and not explicitly whitelisted", ErrPermissionDenied, agentID, toolName)
+			}
+		}
 		return nil
 	}
 

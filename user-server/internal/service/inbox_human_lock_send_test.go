@@ -71,7 +71,7 @@ func TestConfirmHumanLockBeforeSend_ContextScope(t *testing.T) {
 			}
 		})
 	}
-	if err := memory.Set(ctx, InboxHumanLockKey+"scope-session", "true", 0); err != nil {
+	if err := memory.Set(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+"scope-session"), "true", 0); err != nil {
 		t.Fatal(err)
 	}
 	locked, err := svc.ConfirmHumanLockBeforeSend(ctx, "scope-session")

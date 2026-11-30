@@ -183,34 +183,40 @@ func (s *tiktokCardService) GenerateShortLink(ctx context.Context, cardID uint) 
 	// FA-CARD-01：先记住旧关联，任何失败路径都必须保持它继续可用。
 	oldShortLinkID := card.ShortLinkID
 
-	shortCode := generateRandomCode(8)
-	sl := &model.ShortLink{
+	// 短码由短链服务安全随机生成（带唯一性重试），不再用可预测的确定性短码。
+	genResp, err := s.shortLinkService.GenerateShortCode(ctx, &dto.GenerateShortCodeRequest{Length: 6})
+	if err != nil {
+		return nil, fmt.Errorf("生成短码失败: %w", err)
+	}
+	shortCode := genResp.ShortCode
+
+	// FA-CARD-01：先创建可用候选短链，创建失败前不触碰原关联。
+	// HTTPS 目标校验、域名有效性、短码唯一性统一由 ShortLinkService.Create 保证；
+	// DomainID 恒为 0，不再回退到跨租户的默认域。
+	created, err := s.shortLinkService.Create(ctx, &dto.CreateShortLinkRequest{
 		ShortCode:   shortCode,
 		OriginalURL: card.RedirectURL,
 		Title:       card.Title,
 		Description: card.Description,
-		DomainID:    card.DomainPoolID,
-	}
-	if sl.DomainID == 0 {
-		sl.DomainID = 1
-	}
-	// FA-CARD-01：先创建可用候选短链，创建失败前不触碰原关联。
-	if err := s.shortLinkRepo.Create(ctx, sl); err != nil {
+		DomainID:    0,
+	})
+	if err != nil {
 		return nil, fmt.Errorf("创建短链失败: %w", err)
 	}
+
 	// FA-CARD-01：再切换卡片关联；失败则回收刚建的候选短链，
 	// 原 ShortLinkID 保持不动，原链接继续可用。
-	card.ShortLinkID = sl.ID
+	card.ShortLinkID = created.ID
 	if _, err := s.repo.Update(ctx, card); err != nil {
-		_ = s.shortLinkRepo.Delete(ctx, sl.ID)
+		_ = s.shortLinkService.Delete(ctx, created.ID)
 		card.ShortLinkID = oldShortLinkID
 		return nil, fmt.Errorf("更新卡片短链ID失败: %w", err)
 	}
 	// FA-CARD-01：仅在卡片关联成功后才回收旧短链；删除失败只忽略，
-	// 不影响本次成功（卡片只关联一个有效目标 sl.ID）。
-	if oldShortLinkID != 0 && oldShortLinkID != sl.ID {
-		if _, e := s.shortLinkRepo.GetByID(ctx, oldShortLinkID); e == nil {
-			_ = s.shortLinkRepo.Delete(ctx, oldShortLinkID)
+	// 不影响本次成功（卡片只关联一个有效目标 created.ID）。
+	if oldShortLinkID != 0 && oldShortLinkID != created.ID {
+		if _, e := s.shortLinkService.GetByID(ctx, oldShortLinkID); e == nil {
+			_ = s.shortLinkService.Delete(ctx, oldShortLinkID)
 		}
 	}
 
@@ -335,15 +341,4 @@ func (s *tiktokCardService) toResponse(ctx context.Context, card *model.TikTokCa
 		CreatedAt:    card.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:    card.UpdatedAt.Format(time.RFC3339),
 	}
-}
-
-func generateRandomCode(length int) string {
-	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	b := make([]byte, length)
-	now := time.Now().UnixNano()
-	for i := range b {
-		b[i] = charset[now%int64(len(charset))]
-		now = now/int64(len(charset)) + 1
-	}
-	return string(b)
 }

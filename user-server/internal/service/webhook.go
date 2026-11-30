@@ -66,7 +66,7 @@ type WebhookService struct {
 
 	// 025 平台批账号仓储：每个平台一张表（见 model/im_platforms.go）。
 	wecomCSRepo  *repository.WeComCSAccountRepository
-	onebotRepo   *repository.OneBotAccountRepository
+	onebotRepo   oneBotAccountRepo
 	slackRepo    *repository.SlackAccountRepository
 	wecombotRepo *repository.WeCombBotAccountRepository
 	customRepo   *repository.CustomAccountRepository

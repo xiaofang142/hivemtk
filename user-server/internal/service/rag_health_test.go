@@ -557,13 +557,13 @@ func TestRagHealth_ClearCache(t *testing.T) {
 	svc := NewRagHealthService(repository.NewRagHealthRepository(db), nil)
 
 	_, _ = svc.GetHealthCached(context.Background(), time.Hour)
-	if svc.cached == nil {
-		t.Fatal("Expected non-nil cache after GetHealthCached")
+	if len(svc.cache) == 0 {
+		t.Fatal("Expected non-empty cache after GetHealthCached")
 	}
 
 	svc.ClearCache(context.Background())
-	if svc.cached != nil {
-		t.Error("Expected nil cache after ClearCache")
+	if len(svc.cache) != 0 {
+		t.Error("Expected empty cache after ClearCache")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -53,8 +54,9 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 
 	// 抑制 AI 的同时必须保留「AI 处理中」排他标记：渠道 dispatch 随即开始推理，
 	// 标记缺失会让并发消息被 recheck 当成孤儿补触发。
-	aiKey := InboxAIProcessingKey + ev.ConversationID
-	if exists, _ := mc.Exists(context.Background(), aiKey); !exists {
+	ctx := context.Background()
+	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+ev.ConversationID)
+	if exists, _ := mc.Exists(ctx, aiKey); !exists {
 		t.Fatal("渠道自管触发分支应设置 ai_processing 标记，实际未设置")
 	}
 }

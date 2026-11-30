@@ -58,6 +58,7 @@ import (
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/egolite"
 	"hivemtk-user/internal/middleware"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	hrepo "hivemtk-user/internal/repository"
@@ -182,7 +183,8 @@ func SetupEgoLiteRoutes(auth *gin.RouterGroup, engine *gin.Engine, gormDB *gorm.
 	egolite.EnsureEgoTokenExists(context.Background(), kvRepo)
 
 	ctl := controller.NewEgoLiteController(
-		egolite.NewEgoRunnerAdminService(tokenRepo, kvRepo, registry),
+		// F-S061-01：runner 入口无租户中间件，解析 userID → tenantID 用系统用户仓储。
+		egolite.NewEgoRunnerAdminService(tokenRepo, kvRepo, registry, hrepo.NewSystemUserRepository()),
 		execSvc,
 		flowSvc,
 		assetSvc,
@@ -216,8 +218,15 @@ func SetupEgoLiteRoutes(auth *gin.RouterGroup, engine *gin.Engine, gormDB *gorm.
 		govSvc := egolite.NewEgoGovernanceServiceWithDB(gormDB)
 		for range ticker.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_, _ = execSvc.WatchdogSweep(ctx)
-			_, _ = sessionSvc.WatchdogSweep(ctx)
+			// F-S061-02：看门狗/留存是平台级全租户扫描，裸 Background 在 on 模式
+			// 首查就 fail-closed。走系统作用域豁免，错误出声（不再 _, _ 丢弃）。
+			ctx = tenant.WithSystemScope(ctx)
+			if n, err := execSvc.WatchdogSweep(ctx); err != nil {
+				logger.Warnf("[egolite] 执行看门狗扫描失败（处理 %d 行）: %v", n, err)
+			}
+			if n, err := sessionSvc.WatchdogSweep(ctx); err != nil {
+				logger.Warnf("[egolite] 会话看门狗扫描失败（处理 %d 行）: %v", n, err)
+			}
 			if day := time.Now().UTC().YearDay(); day != lastRetentionDay {
 				lastRetentionDay = day
 				n, err := govSvc.SweepRetention(ctx)
