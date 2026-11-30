@@ -234,7 +234,7 @@ test.describe('权限系统 UI 多角色验证', () => {
       body: JSON.stringify({ username, password })
     })
     const data = await resp.json()
-    if (data?.code === 'SUCCESS' && data?.data?.token) {
+    if ((data?.code === 0 || data?.code === 'SUCCESS') && data?.data?.token) {
       return { token: data.data.token, user: data.data.user }
     }
     return null
@@ -255,7 +255,7 @@ test.describe('权限系统 UI 多角色验证', () => {
       real_name: '系统超管',
       email: 'admin@hivemtk.demo'
     }
-    _print(`✓ admin token 获取成功 (pwd=${adminPassword})`)
+    _print('✓ admin token 获取成功 (password omitted)')
 
     const cs = await createCustomerServiceUser(adminToken)
     if (cs) {
@@ -425,7 +425,9 @@ test.describe('权限系统 UI 多角色验证', () => {
   // ----- 7. 客服登录后顶栏/侧边栏不可见团队菜单 -----
   test('7. 客服登录后侧边栏不显示"团队"', async ({ page }) => {
     test.setTimeout(60000)
-    test.skip(!csUsername, '客服账号不可用（beforeAll 未能经 API 创建客服账号；/api/system/users 路由已注册，勿再引用旧结论）')
+    if (!csUsername) {
+      throw new Error('客服账号不可用：beforeAll 未创建/登录成功，权限回归不能跳过')
+    }
 
     await webLogin(page, csUsername, csPassword, csToken, csUserInfo)
     await page.screenshot({ path: `${SCREENSHOT_DIR}/cs-home.png`, fullPage: true })
@@ -448,7 +450,9 @@ test.describe('权限系统 UI 多角色验证', () => {
   // ----- 8. 客服直接访问 /system/users 应被路由拦截 -----
   test('8. 客服直接访问 /system/users 应被路由拦截', async ({ page }) => {
     test.setTimeout(60000)
-    test.skip(!csUsername, '客服账号不可用')
+    if (!csUsername) {
+      throw new Error('客服账号不可用：beforeAll 未创建/登录成功，权限回归不能跳过')
+    }
 
     await webLogin(page, csUsername, csPassword, csToken, csUserInfo)
     await page.goto(`${BASE}/#/system/users`)
