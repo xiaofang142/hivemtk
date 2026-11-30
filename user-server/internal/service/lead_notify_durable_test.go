@@ -290,6 +290,52 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 		t.Fatalf("外部历史应成功且目标脱敏：%+v", rows)
 	}
 }
+// TestLeadNotifyDurableExternalClueNoTargetIsPersisted 外部通知 target 缺失/非法时必须留失败历史，且租户只取冻结上下文。
+func TestLeadNotifyDurableExternalClueNoTargetIsPersisted(t *testing.T) {
+	cases := []struct {
+		name   string
+		target string
+	}{
+		{name: "missing"},
+		{name: "invalid", target: "not-an-account:123"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDurableLeadNotifyFixture(t)
+			routeID := "route-no-target-" + tc.name
+			f.addRoute(t, &model.LeadMiningNotifyRoute{
+				RouteID: routeID, Scope: "tenant", NotifyChannel: model.LeadNotifyChannelTelegram,
+				Target: tc.target, Enabled: true,
+			})
+			clueID := "clue-no-target-" + tc.name
+			clue := &model.Clue{TenantID: 22, ID: clueID, SourceChannel: "telegram", CustomerID: "customer-" + tc.name, Summary: "no target"}
+			frozenCtx := tenant.OnlyTenant(tenant.WithSystemScope(tenant.WithTenantID(context.Background(), 22)), 11)
+
+			if err := f.svc.EnqueueExternalForClue(frozenCtx, clue); err == nil {
+				t.Fatal("外部通知 target 缺失或非法不得返回成功")
+			}
+			if f.sender.count() != 0 {
+				t.Fatalf("外部通知 target 缺失或非法不得发送，calls=%d", f.sender.count())
+			}
+			var outboxCount int64
+			if err := f.db.WithContext(frozenCtx).Model(&model.LeadNotifyOutbox{}).Count(&outboxCount).Error; err != nil {
+				t.Fatalf("查询 outbox 行数失败：%v", err)
+			}
+			if outboxCount != 0 {
+				t.Fatalf("外部通知 target 缺失或非法不得新增 outbox，count=%d", outboxCount)
+			}
+			rows := f.histories(t, clueID)
+			if len(rows) != 1 {
+				t.Fatalf("外部通知 target 缺失或非法应持久化一条历史，实际 %d 条：%+v", len(rows), rows)
+			}
+			row := rows[0]
+			if row.Success || row.Status != "no_target" || row.TenantID != 11 || row.OutboxID != 0 || row.RouteID != routeID || row.Channel != model.LeadNotifyChannelTelegram {
+				t.Fatalf("no_target 历史不正确：%+v", row)
+			}
+		})
+	}
+}
+
 func TestLeadNotifyDurablePartialSuccessSummaryAndReceiptUnknown(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 42, 11, true, 1)

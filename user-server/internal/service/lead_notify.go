@@ -319,6 +319,9 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 		target := strings.TrimSpace(route.Target)
 		targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
 		if target == "" || targetErr != nil {
+			if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, target, "no_target", "外部通知路由 target 缺失或非法"); err != nil {
+				return err
+			}
 			lastErr = errors.New("外部通知路由 target 缺失或非法")
 			continue
 		}
