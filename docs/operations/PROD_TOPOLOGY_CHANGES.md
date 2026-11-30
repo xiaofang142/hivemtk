@@ -4,12 +4,16 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
-## 2026-11-30 · 统一收件箱群卡片分页修复（待发布）
+## 2026-11-30 · 统一收件箱群卡片分页修复（已发布）
 
 - **根因**：`GET /api/inbox/conversations` 按原始 `inbox_conversations` 行分页，前端 `partitionInboxConversations` 只对当前页做群折叠；同一群的多个会话行跨页时会重复显示成多张卡片（线上 tenant 18 的「成都非正常人类精神研究院」58 行、「来碗红苕稀饭」47 行等）。
 - **修复**：Controller/Service/Repository 增加 `grouped=true`（或 `1`）；grouped 分支先取全部命中行（上限 20000，超限告警）并补最新消息/T10 群元数据，再按 `platform|account|groupName` 折叠为群卡片，`total` 取折叠后卡片数，最后按卡片分页；单聊行原样保留。非 grouped 路径不变。前端请求带 `grouped=true`，`partitionInboxConversations(list, keepOrder=true)` 不再按时间重选代表卡/重排分组，保留服务端自然顺序。
 - **验证**：`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`、161 包 ok（`/tmp/gotest-grouped-final.log`）；新增 `TestInboxGroupedPagination_FoldsBeforePage` 验证先折叠再分页。前端 `npm run lint:check` 0 errors（6 个既有 warnings），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-grouped-final2.log`）。
 - **合并**：本轮 `git fetch --all --prune` 后 hivemtk-user 与双远端均 0/0；sagex/assetdpo 同步；hivemtk-platform 快进 3 个远端提交（`36763bb → 31c290e`，仅 regress 脚本，未触碰其他会话的 payment_callback 修改）。
+- **提交/推送**：`5de637a62 fix(inbox): paginate folded group cards server-side`（9 个文件：controller/inbox.go、repository/message_hub_inbox_conversation.go、repository/message_hub_inbox_conversation_query.go、service/inbox.go、新增 inbox_grouped_pagination_test.go、user-web/src/utils/inboxView.js、user-web/src/views/inbox/List.vue、user-web/tests/unit/inbox_t10_view.test.js、本台账），已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 密钥门禁 GREEN。
+- **链 A（user-server）**：首次部署因环境变量路径写错（`../.env`）导致 go test 门禁记为环境失败但仍从 `5de637a62` 发布成功；随后用正确 `.env` 与 `--force` 重跑（`/tmp/deploy-api-grouped-forced.log`）`DEPLOY_EXIT=0`、`go test 全绿（rc=0）`、公网 health + 默认口令探针 GREEN。二进制 SHA-256 `4f3721d505508620…`，镜像 `d5053642d1d1da95141`，回滚 `mtk-user-server:rollback-20261130-191812` + `user-server.bak-20261130-191812`。
+- **链 D（SPA）**：`npm run build` buildId `5de637a62-1796037864192`；生产机备份 `user-web.snapshot-20261130-192429.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（退出码 23 仅 `.user.ini` 删除受限，既有口径无害）；本地与公网 `https://work.xapptool.cn/` 均验证 `assets/index-C5b_XFvd.js`。
+- **线上验收（只读）**：tenant 18 在 19:18:12+08 部署后 `message_hub` 新增 191 行，其中 190 行为真实新格式（`client_seq>0 AND seq_derived=false AND conversation_key<>''`），最新 19:25:35+08。`GET /api/inbox/conversations?page=1&page_size=5&grouped=true` 返回 `total=141`，5 张不同群卡片；第 2 页同样 `total=141`，两页 `group_key` 交集为空；对照未分组请求 `total=378` 且首页 5 行全是「相侵相碍一家人」，证明旧跨页重复已消除。ego-browser `hivemtk-online` TaskSpace 精确点击「知道了」「刷新」后快照确认首页 5 张不同群卡片与接口一致。
 
 ## 2026-11-30 · 消息自然顺序（client_seq/occurred_at）全链路改造（已发布：API + SPA；APK 见发布条目）
 
