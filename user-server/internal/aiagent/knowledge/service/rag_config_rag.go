@@ -9,6 +9,7 @@ import (
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	rag_service "hivemtk-user/internal/aiagent/rag/service"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"strconv"
 )
@@ -113,6 +114,9 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 
 	var merchantChunks []MerchantRAGChunk
 	var vecErr error
+	// F-S069-02 / T-P0-0013：per-KB 基址是租户可写面；非默认租户必须走
+	// urlguard 配置期+拨号期双重校验（默认租户=平台运营方，保留本机/内网形态）。
+	tenantControlled := product.TenantID != tenant.DefaultTenantID
 	if product.EmbeddingProviderConfig.BaseURL != "" || (product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled) {
 		embClient := llm.NewEmbeddingService()
 		if product.EmbeddingProviderConfig.BaseURL != "" {
@@ -121,14 +125,15 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 				dim = EmbeddingDim()
 			}
 			embClient = llm.NewEmbeddingServiceWithConfig(&llm.EmbeddingConfig{
-				APIType:        "openai",
-				BaseURL:        product.EmbeddingProviderConfig.BaseURL,
-				Model:          product.EmbeddingProviderConfig.Model,
-				APIKey:         product.EmbeddingProviderConfig.APIKey,
-				Dimension:      dim,
-				AllowFallback:  false,
-				RequestTimeout: DefaultRequestTimeoutSeconds(),
-				MaxRetries:     2,
+				APIType:          "openai",
+				BaseURL:          product.EmbeddingProviderConfig.BaseURL,
+				Model:            product.EmbeddingProviderConfig.Model,
+				APIKey:           product.EmbeddingProviderConfig.APIKey,
+				Dimension:        dim,
+				AllowFallback:    false,
+				RequestTimeout:   DefaultRequestTimeoutSeconds(),
+				MaxRetries:       2,
+				TenantControlled: tenantControlled,
 			})
 		}
 		var reranker ragretrieval.RerankerInterface
@@ -140,9 +145,10 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 				Enabled: true,
 				// Protocol 为空时由 NormalizeRerankConfig 按 base 特征推断
 				// （InferRerankProtocol），复用全局配置的自愈逻辑
-				Protocol:   product.RerankProviderConfig.Protocol,
-				Timeout:    30,
-				MaxRetries: 2,
+				Protocol:         product.RerankProviderConfig.Protocol,
+				Timeout:          30,
+				MaxRetries:       2,
+				TenantControlled: tenantControlled,
 			})
 		}
 		merchantChunks, vecErr = s.ragSearcher.SearchIndexWithConfig(ctx, productNumericID, query, topK, embClient, reranker)

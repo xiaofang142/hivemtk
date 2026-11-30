@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -40,6 +39,14 @@ type EmbeddingConfig struct {
 	RequestTimeout    int
 	MaxRetries        int
 	AllowFallback     bool
+	// TenantControlled 标记该配置来自租户可写口（rag_products.emb_base_url）。
+	// 为 true 且未显式 AllowPrivateBaseURL 时，调用前用
+	// ValidateEmbeddingBaseURL 复校并走 urlguard.GuardedTransport（禁代理/禁重定向/
+	// 拨号期复校/响应体封顶）——F-S069-02 残留。
+	TenantControlled bool
+	// AllowPrivateBaseURL 平台运营方显式放行私网/环回基址（本地推理栈、内网网关）。
+	// 只应由平台装配设置；租户写口恒为 false。
+	AllowPrivateBaseURL bool
 }
 
 // EmbeddingServiceInterface Embedding 服务接口
@@ -233,6 +240,10 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 		RequestTimeout:    60,
 		MaxRetries:        5,
 		AllowFallback:     allowFallback,
+		// 平台自有默认（config.yaml / 参数中心 / 内置本地栈）：本地 127.0.0.1:8208
+		// 与 mtk-embedding:8208 是合法部署形态，显式放行私网。
+		// 租户 per-KB 覆盖走 NewEmbeddingServiceWithConfig + TenantControlled，不经过这里。
+		AllowPrivateBaseURL: true,
 	}
 }
 
@@ -349,6 +360,10 @@ func (s *EmbeddingService) callProviderWithRetry(ctx context.Context, cfg *Embed
 				return vectors, nil
 			}
 			lastErr = err
+			// 出站策略拒绝是配置问题，退避重试与换候选都不会自愈：立即失败。
+			if errors.Is(err, ErrEmbeddingBaseURLBlocked) {
+				return nil, err
+			}
 			// 超时/取消不是可退避重试的瞬时故障：本轮 AI 已经有总超时，
 			// 再等同一端点 N 次只会把检索拖满总预算（实测 60s×3，AI 直接失败）。
 			// 立即改试候选 BaseURL；没有候选就快速失败，让检索降级关键词。
@@ -533,31 +548,47 @@ func (s *EmbeddingService) callProvider(ctx context.Context, cfg *EmbeddingConfi
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
 
-	resp, err := s.httpClient.Do(req)
+	// F-S069-02 残留：租户 per-KB emb_base_url 在配置期已校验，这里对存量库行
+	// 再复校一次；拨号仍由 GuardedTransport 兜底（DNS rebinding/重定向）。
+	client := s.httpClient
+	if embeddingEgressGuardRequired(cfg) {
+		if err := ValidateEmbeddingBaseURL(cfg.BaseURL); err != nil {
+			return nil, err
+		}
+		client = guardedEmbeddingHTTPClient
+	}
+	if client == nil {
+		return nil, fmt.Errorf("embedding HTTP client 未装配")
+	}
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(resp.Body)
+	// 响应体封顶（8MB）：上游可能是被 SSRF 打到的内网服务，无界 ReadAll 等于
+	// 把进程内存交给对端。
+	respBody, err := readBoundedBody(resp.Body, maxEmbeddingResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
+	// 错误文本只带截断后的 body：不得把内网页面/元数据文档原样回给调用方。
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("embedding 鉴权失败 status=%d body=%s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("embedding 鉴权失败 status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 	}
 	if resp.StatusCode >= 500 {
-		return nil, fmt.Errorf("embedding 服务端错误 status=%d body=%s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("embedding 服务端错误 status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("embedding API error status=%d body=%s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("embedding API error status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 	}
 
 	if tei {
 		var vectors [][]float32
 		if err := json.Unmarshal(respBody, &vectors); err != nil {
-			return nil, fmt.Errorf("decode TEI response: %w (body=%s)", err, string(respBody))
+			return nil, fmt.Errorf("decode TEI response: %w (body=%s)", err, truncateLLMBody(respBody))
 		}
 		if len(vectors) != len(texts) {
 			return nil, fmt.Errorf("embedding 返回数量不匹配: expect %d, got %d", len(texts), len(vectors))
@@ -576,10 +607,11 @@ func (s *EmbeddingService) callProvider(ctx context.Context, cfg *EmbeddingConfi
 
 	var er embeddingResponse
 	if err := json.Unmarshal(respBody, &er); err != nil {
-		return nil, fmt.Errorf("decode response: %w (body=%s)", err, string(respBody))
+		return nil, fmt.Errorf("decode response: %w (body=%s)", err, truncateLLMBody(respBody))
 	}
 	if er.Error != nil {
-		return nil, fmt.Errorf("embedding API error: %s", er.Error.Message)
+		// 上游 error.message 也是不可信文本（可能回显请求体/内网信息），同样截断。
+		return nil, fmt.Errorf("embedding API error: %s", truncateBody([]byte(er.Error.Message), 500))
 	}
 	if len(er.Data) != len(texts) {
 		return nil, fmt.Errorf("embedding 返回数量不匹配: expect %d, got %d", len(texts), len(er.Data))

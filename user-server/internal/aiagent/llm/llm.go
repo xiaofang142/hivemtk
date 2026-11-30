@@ -629,11 +629,12 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 
 		var chatResp chatResponse
 		if err := json.Unmarshal(respBody, &chatResp); err != nil {
-			return nil, fmt.Errorf("decode response: %w (body=%s)", err, string(respBody))
+			return nil, fmt.Errorf("decode response: %w (body=%s)", err, truncateLLMBody(respBody))
 		}
 
 		if chatResp.Error != nil {
-			return nil, fmt.Errorf("LLM API error: %s", chatResp.Error.Message)
+			// 上游 error.message 同样是不可信文本（可能回显请求体/内网信息），截断。
+			return nil, fmt.Errorf("LLM API error: %s", truncateBody([]byte(chatResp.Error.Message), 500))
 		}
 		applyNormalizedProviderUsage(&chatResp, respBody, config)
 

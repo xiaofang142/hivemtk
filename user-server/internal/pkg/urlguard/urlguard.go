@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -88,6 +89,37 @@ func ValidatePublicHTTPURL(raw string) error {
 		return errors.New("URL 缺少主机")
 	}
 	return CheckHost(u.Host)
+}
+
+// ValidateEgressHTTPURL 租户可写基址的出站校验（配置期与运行期同口径）。
+//
+// 在 ValidatePublicHTTPURL 之上再拒绝三类形态：
+//   - userinfo（`https://key@host`）：凭据会被写进日志/错误文本，且主机判定与
+//     实际拨号目标可能不一致；
+//   - fragment：不参与请求，但常被用来伪装 URL（`host#@127.0.0.1`）；
+//   - 反斜杠：net/url 与部分下游解析器对 `\` 的处理不一致，是经典 SSRF 绕过段。
+//
+// 与 ValidatePublicHTTPURL 一样允许 http（部署/自建端点常见），是否强制 https
+// 由调用方按链路（API Key 是否出网）决定。
+func ValidateEgressHTTPURL(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return errors.New("URL 不能为空")
+	}
+	if strings.Contains(trimmed, "\\") {
+		return errors.New("URL 不得包含反斜杠")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return errors.New("URL 非法")
+	}
+	if u.User != nil {
+		return errors.New("URL 不得内嵌凭据（userinfo）")
+	}
+	if u.Fragment != "" || strings.Contains(trimmed, "#") {
+		return errors.New("URL 不得包含 fragment")
+	}
+	return ValidatePublicHTTPURL(trimmed)
 }
 
 // DialControl 拨号期复校，适配 http.Transport.DialContext.Control 回调签名

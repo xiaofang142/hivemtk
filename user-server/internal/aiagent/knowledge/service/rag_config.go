@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/aiagent/vector"
 	"hivemtk-user/internal/etl"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/urlguard"
 	"strings"
 	"time"
 )
@@ -49,6 +50,36 @@ func NewRagConfigService(
 	}
 }
 
+// validateTenantProviderBaseURLs 校验 KB 写口可设置的三组 provider 基址
+// （F-S069-02 / T-P0-0013）。
+//
+// 空值表示沿用平台默认（config.yaml / 参数中心 / 内置本地栈），放行；非空必须是
+// http/https 公网目标：环回/RFC1918/链路本地/云元数据/CGNAT/0.0.0.0 与
+// userinfo/fragment/反斜杠一律拒绝。运行期 embedding/rerank 车道还会用同一校验
+// 复校存量行，并用 urlguard.GuardedTransport 在拨号期再挡一次。
+func validateTenantProviderBaseURLs(product *model.RagProduct) error {
+	if product == nil {
+		return nil
+	}
+	checks := []struct {
+		field string
+		raw   string
+	}{
+		{"llm_base_url", product.LLMProviderConfig.BaseURL},
+		{"emb_base_url", product.EmbeddingProviderConfig.BaseURL},
+		{"rerank_base_url", product.RerankProviderConfig.BaseURL},
+	}
+	for _, c := range checks {
+		if strings.TrimSpace(c.raw) == "" {
+			continue
+		}
+		if err := urlguard.ValidateEgressHTTPURL(c.raw); err != nil {
+			return fmt.Errorf("%s 未通过出站安全校验: %w", c.field, err)
+		}
+	}
+	return nil
+}
+
 // CreateRagProduct 创建RAG产品
 func (s *RagConfigService) CreateRagProduct(ctx context.Context, req *model.RagProduct) (*model.RagProduct, error) {
 	if req.Name == "" {
@@ -57,6 +88,10 @@ func (s *RagConfigService) CreateRagProduct(ctx context.Context, req *model.RagP
 
 	if req.Category == "" {
 		return nil, errors.New("product category is required")
+	}
+
+	if err := validateTenantProviderBaseURLs(req); err != nil {
+		return nil, err
 	}
 
 	if req.Temperature == 0 {
@@ -176,6 +211,11 @@ func (s *RagConfigService) UpdateRagProduct(ctx context.Context, req *model.RagP
 	}
 	if req.Name == "" {
 		return errors.New("product name is required")
+	}
+
+	// F-S069-02：坏基址必须在落库前拒绝（空值=沿用旧值，MERGE 语义不变）。
+	if err := validateTenantProviderBaseURLs(req); err != nil {
+		return err
 	}
 
 	original, err := s.repo.GetRagProductByID(ctx, req.ID)

@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	"hivemtk-user/internal/etl"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/async"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"mime/multipart"
@@ -360,6 +361,10 @@ func (s *KnowledgeService) resolveEmbeddingConfig(ctx context.Context, numericPr
 			AllowFallback:  false,
 			RequestTimeout: DefaultRequestTimeoutSeconds(),
 			MaxRetries:     2,
+			// F-S069-02 / T-P0-0013：per-KB 基址是租户可写面，非默认租户必须
+			// 走 urlguard 配置期+拨号期双重校验；默认租户（平台运营方）保留
+			// 既有本机/内网 embedding 形态（与 llm_providers 的 tenant-1 口径一致）。
+			TenantControlled: prod.TenantID != tenant.DefaultTenantID,
 		}
 		return llm.NewEmbeddingServiceWithConfig(cfg), cfg
 	}

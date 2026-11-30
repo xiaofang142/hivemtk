@@ -17,6 +17,7 @@ import (
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -52,6 +53,12 @@ type RerankConfig struct {
 	// "tei" = TEI 原生协议（POST {base}/rerank，请求 {query,texts,truncate}，
 	//   响应 [{index,score}]；用于公开 TEI Space 等非 OpenAI 兼容端点）
 	Protocol string
+	// TenantControlled 标记该配置来自租户可写口（rag_products.rerank_base_url）。
+	// 为 true 且未显式 AllowPrivateBaseURL 时，调用前校验公网基址并走
+	// urlguard.GuardedTransport（禁代理/禁重定向/拨号期复校/响应体封顶）。
+	TenantControlled bool
+	// AllowPrivateBaseURL 平台运营方显式放行私网/环回基址（本地 rerank 栈）。
+	AllowPrivateBaseURL bool
 }
 
 // LocalReranker 基于本地推理服务的重排实现（OpenAI 兼容 /v1/rerank）
@@ -90,6 +97,56 @@ var sharedRerankTransport = &http.Transport{
 	TLSHandshakeTimeout: 10 * time.Second,
 }
 
+// ErrRerankBaseURLBlocked rerank base_url 未通过租户出站策略。
+var ErrRerankBaseURLBlocked = errRerankBaseURLBlocked{}
+
+type errRerankBaseURLBlocked struct{}
+
+func (errRerankBaseURLBlocked) Error() string { return "rerank base_url 未通过出站安全校验" }
+
+// maxRerankResponseBytes rerank 响应体上限（8MB）；超限报错而不是无界读入内存。
+const maxRerankResponseBytes int64 = 8 << 20
+
+// ValidateRerankBaseURL 租户可写 rerank 基址校验（配置期/运行期共用）。
+func ValidateRerankBaseURL(raw string) error {
+	if err := urlguard.ValidateEgressHTTPURL(raw); err != nil {
+		return fmt.Errorf("%w: %v", ErrRerankBaseURLBlocked, err)
+	}
+	return nil
+}
+
+// rerankEgressGuardRequired 租户配置必须走出站防线；平台配置（DefaultRerankConfig
+// 已置 AllowPrivateBaseURL=true）保持既有私网/代理行为。
+func rerankEgressGuardRequired(cfg *RerankConfig) bool {
+	return cfg != nil && cfg.TenantControlled && !cfg.AllowPrivateBaseURL
+}
+
+// sharedGuardedRerankTransport 租户 rerank 出站 Transport：拨号期逐 IP 复校，
+// 不读环境代理（代理会让复校只看到代理地址）。
+var sharedGuardedRerankTransport = func() *http.Transport {
+	tr := urlguard.GuardedTransport()
+	tr.MaxIdleConns = 50
+	tr.MaxIdleConnsPerHost = 10
+	tr.IdleConnTimeout = 90 * time.Second
+	tr.TLSHandshakeTimeout = 10 * time.Second
+	return tr
+}()
+
+// newGuardedRerankHTTPClient 租户 rerank 客户端：不跟随重定向（3xx 原样返回）。
+func newGuardedRerankHTTPClient(timeoutSec int) *http.Client {
+	t := time.Duration(timeoutSec) * time.Second
+	if t < minRerankHTTPClientTimeout {
+		t = minRerankHTTPClientTimeout
+	}
+	return &http.Client{
+		Transport: sharedGuardedRerankTransport,
+		Timeout:   t,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // NewLocalReranker 构造本地重排器
 //
 // 超时取 DefaultRerankConfig().Timeout（RERANK_TIMEOUT / 配置文件），
@@ -112,8 +169,12 @@ func NewLocalRerankerWithConfig(cfg *RerankConfig) *LocalReranker {
 		// 装配期静默自愈（warn=false）：per 知识库覆盖每次查询都会构造一次，避免日志刷屏
 		NormalizeRerankConfig(cfg, false)
 	}
+	client := newRerankHTTPClient(timeoutSeconds(cfg))
+	if rerankEgressGuardRequired(cfg) {
+		client = newGuardedRerankHTTPClient(timeoutSeconds(cfg))
+	}
 	return &LocalReranker{
-		httpClient: newRerankHTTPClient(timeoutSeconds(cfg)),
+		httpClient: client,
 		cfg:        cfg,
 	}
 }
@@ -202,6 +263,10 @@ func DefaultRerankConfig() *RerankConfig {
 		Timeout:    timeout,
 		MaxRetries: 2,
 		Protocol:   protocol,
+		// 平台自有默认（config.yaml / 参数中心 / 内置本地栈 127.0.0.1:8209）：
+		// 本地 rerank 是合法部署形态，显式放行私网。租户 per-KB 覆盖另行标记
+		// TenantControlled，走 urlguard 防线。
+		AllowPrivateBaseURL: true,
 	}
 	// 启动期/装配期协议校验与自愈（warn=true 打 WARN 日志），详见 NormalizeRerankConfig
 	NormalizeRerankConfig(cfg, true)
@@ -574,6 +639,13 @@ func (r *LocalReranker) Rerank(ctx context.Context, query string, docs []RerankD
 	if !cfg.Enabled {
 		return nil, fmt.Errorf("rerank 未启用（RERANK_ENABLED=false）")
 	}
+	// T-P0-0013：租户 per-KB rerank_base_url 在配置期已校验，这里对存量库行
+	// 再复校一次；拨号仍由 GuardedTransport 兜底（DNS rebinding/重定向）。
+	if rerankEgressGuardRequired(cfg) {
+		if err := ValidateRerankBaseURL(cfg.BaseURL); err != nil {
+			return nil, err
+		}
+	}
 
 	texts := make([]string, len(docs))
 	for i, d := range docs {
@@ -634,6 +706,10 @@ func (e *rerankStatusError) Error() string {
 //   - 5xx、429（限流）→ 可重试
 //   - 其余 4xx（400/401/403/404 等）→ 不可重试
 func isRetryableRerankErr(err error) bool {
+	// 出站策略拒绝是配置问题，退避重试不会自愈。
+	if errors.Is(err, ErrRerankBaseURLBlocked) {
+		return false
+	}
 	var se *rerankStatusError
 	if errors.As(err, &se) {
 		if se.StatusCode >= 400 && se.StatusCode < 500 && se.StatusCode != http.StatusTooManyRequests {
@@ -681,18 +757,20 @@ func (r *LocalReranker) callOnce(ctx context.Context, endpoint string, timeout t
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(resp.Body)
+	// T-P0-0013：响应体封顶（8MB），错误文本只带截断后的 body——上游可能是被
+	// SSRF 打到的内网服务，不得无界读入或原样回给调用方。
+	respBody, err := readBoundedRerankBody(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, &rerankStatusError{StatusCode: resp.StatusCode, Body: string(respBody)}
+		return nil, &rerankStatusError{StatusCode: resp.StatusCode, Body: truncateRerankBody(respBody)}
 	}
 
 	if tei {
 		var items []teiRerankResult
 		if err := json.Unmarshal(respBody, &items); err != nil {
-			return nil, fmt.Errorf("decode TEI rerank response: %w (body=%s)", err, string(respBody))
+			return nil, fmt.Errorf("decode TEI rerank response: %w (body=%s)", err, truncateRerankBody(respBody))
 		}
 		return toRerankResponseFromTEI(cfg.Model, items), nil
 	}
@@ -700,22 +778,43 @@ func (r *LocalReranker) callOnce(ctx context.Context, endpoint string, timeout t
 	if dashscope {
 		var ds dashscopeResponse
 		if err := json.Unmarshal(respBody, &ds); err != nil {
-			return nil, fmt.Errorf("decode dashscope rerank response: %w (body=%s)", err, string(respBody))
+			return nil, fmt.Errorf("decode dashscope rerank response: %w (body=%s)", err, truncateRerankBody(respBody))
 		}
 		if strings.TrimSpace(ds.Code) != "" {
-			return nil, fmt.Errorf("dashscope rerank API error code=%s message=%s", ds.Code, ds.Message)
+			return nil, fmt.Errorf("dashscope rerank API error code=%s message=%s", ds.Code, truncateRerankBody([]byte(ds.Message)))
 		}
 		return ds.toRerankResponse(cfg.Model), nil
 	}
 
 	var rr rerankResponse
 	if err := json.Unmarshal(respBody, &rr); err != nil {
-		return nil, fmt.Errorf("decode rerank response: %w (body=%s)", err, string(respBody))
+		return nil, fmt.Errorf("decode rerank response: %w (body=%s)", err, truncateRerankBody(respBody))
 	}
 	if rr.Error != nil {
-		return nil, fmt.Errorf("rerank API error: %s", rr.Error.Message)
+		return nil, fmt.Errorf("rerank API error: %s", truncateRerankBody([]byte(rr.Error.Message)))
 	}
 	return &rr, nil
+}
+
+// readBoundedRerankBody 读响应体并封顶；超限报错而不是静默截断半截 JSON。
+func readBoundedRerankBody(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxRerankResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxRerankResponseBytes {
+		return nil, fmt.Errorf("rerank 响应体超 %dMB 上限，已停止读取", maxRerankResponseBytes>>20)
+	}
+	return b, nil
+}
+
+// truncateRerankBody 错误文本里的响应体截断（不超过 500 字节）。
+func truncateRerankBody(b []byte) string {
+	const limit = 500
+	if len(b) <= limit {
+		return string(b)
+	}
+	return string(b[:limit]) + "...(truncated)"
 }
 
 // normalizeRerankScores 把重排分归一到 0~1 概率域。

@@ -33,7 +33,9 @@ var ErrProviderBaseURLBlocked = errProviderBaseURLBlocked{}
 
 type errProviderBaseURLBlocked struct{}
 
-func (errProviderBaseURLBlocked) Error() string { return "provider base_url 未通过出站安全校验" }
+func (errProviderBaseURLBlocked) Error() string {
+	return "provider base_url 未通过出站安全校验"
+}
 
 // maxLLMResponseBytes LLM 响应体上限（32MB，与 connector/platform 客户端同口径）。
 // 上游（尤其被 SSRF 打到的内网服务）可能返回无界响应，io.ReadAll 无上限等于把
@@ -66,6 +68,11 @@ func ValidateProviderBaseURL(raw string) error {
 	}
 	if u.User != nil {
 		return fmt.Errorf("%w: base_url 不得内嵌凭据（userinfo）", ErrProviderBaseURLBlocked)
+	}
+	// fragment 不参与请求，但常被用来伪装 URL（`host#@127.0.0.1`）；反斜杠在
+	// net/url 与下游解析器之间语义不一致，是经典 SSRF 绕过段（F-S069-02）。
+	if u.Fragment != "" || strings.Contains(raw, "#") || strings.Contains(raw, "\\") {
+		return fmt.Errorf("%w: base_url 不得包含 fragment 或反斜杠", ErrProviderBaseURLBlocked)
 	}
 	host := u.Hostname()
 	if host == "" {
@@ -132,19 +139,31 @@ func guardedLLMHTTPClient() *http.Client {
 
 // readBoundedLLMBody 读响应体并封顶；超限返回错误而不是截断后的半截 JSON。
 func readBoundedLLMBody(r io.Reader) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, maxLLMResponseBytes+1))
+	return readBoundedBody(r, maxLLMResponseBytes)
+}
+
+// readBoundedBody 通用响应体封顶读取（embedding/rerank 复用，限额由调用方给）。
+func readBoundedBody(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(b)) > maxLLMResponseBytes {
-		return nil, fmt.Errorf("provider 响应体超 %dMB 上限，已停止读取", maxLLMResponseBytes>>20)
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("上游响应体超 %dMB 上限，已停止读取", limit>>20)
 	}
 	return b, nil
 }
 
 // truncateLLMBody 错误文本里的响应体截断（避免把内网页面/元数据文档原样回给调用方）。
 func truncateLLMBody(b []byte) string {
-	const limit = 500
+	return truncateBody(b, 500)
+}
+
+// truncateBody 错误文本截断的通用实现（embedding/rerank 复用）。
+func truncateBody(b []byte, limit int) string {
+	if limit < 0 {
+		limit = 0
+	}
 	if len(b) <= limit {
 		return string(b)
 	}
