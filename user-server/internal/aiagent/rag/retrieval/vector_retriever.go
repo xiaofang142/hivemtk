@@ -2,6 +2,7 @@ package ragretrieval
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -41,6 +42,8 @@ type chunkScanRow struct {
 	DocumentID uint64  `gorm:"column:document_id"`
 	Content    string  `gorm:"column:content"`
 	Score      float64 `gorm:"column:score"`
+	Metadata   string  `gorm:"column:metadata"`
+	ChunkIndex int     `gorm:"column:chunk_index"`
 	// ParentID 父子分段的父块引用（历史数据与短文档为 0 ⇒ 检索侧原样返回）。
 	ParentID uint64 `gorm:"column:parent_chunk_id"`
 }
@@ -60,7 +63,7 @@ func (r *VectorRetriever) SearchVector(ctx context.Context, kbID string, queryVe
 			return err
 		}
 		q := tx.Table("knowledge_chunks").
-			Select("id, document_id, content, parent_chunk_id, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
+			Select("id, document_id, content, parent_chunk_id, metadata, chunk_index, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 			Where("embedding IS NOT NULL AND embedding_source = 'tei'")
 		q, err := tenant.ScopeQuery(ctx, q)
 		if err != nil {
@@ -113,7 +116,7 @@ func (r *VectorRetriever) Retrieve(ctx context.Context, productID string, query 
 			return err
 		}
 		q := tx.Table("knowledge_chunks").
-			Select("id, document_id, content, parent_chunk_id, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
+			Select("id, document_id, content, parent_chunk_id, metadata, chunk_index, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 			Where("embedding IS NOT NULL AND embedding_source = 'tei'")
 		q, err := tenant.ScopeQuery(ctx, q)
 		if err != nil {
@@ -163,8 +166,26 @@ func rowsToChunks(rows []chunkScanRow) []Chunk {
 			DocumentID:    strconv.FormatUint(r.DocumentID, 10),
 			Content:       truncateContent(r.Content, 500),
 			Score:         r.Score,
+			Metadata:      parseMetadataJSON(r.Metadata),
+			ChunkIndex:    r.ChunkIndex,
+			HasChunkIndex: true,
 			ParentChunkID: r.ParentID,
 		})
+	}
+	return out
+}
+
+// parseMetadataJSON 把 JSONB 文本转成 Chunk.Metadata；空串/非法 JSON 退化为非 nil 空 map。
+func parseMetadataJSON(raw string) map[string]any {
+	out := make(map[string]any)
+	if raw == "" {
+		return out
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return make(map[string]any)
+	}
+	if out == nil {
+		return make(map[string]any)
 	}
 	return out
 }

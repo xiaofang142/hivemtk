@@ -28,6 +28,9 @@ type Chunk struct {
 	Weight     float64        `json:"weight"`
 	TokenCount int            `json:"token_count"`
 	ChunkIndex int            `json:"chunk_index"`
+	// HasChunkIndex 标记 chunk_index 是否来自真实列读取；
+	// false 时调用方零值不得被写成 {"chunk_index":0} 参与过滤。
+	HasChunkIndex bool `json:"-"`
 	// ParentChunkID 父块 ID（父子分段；0=无父块，检索侧按原样返回）。
 	ParentChunkID uint64 `json:"parent_chunk_id,omitempty"`
 }

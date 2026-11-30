@@ -347,7 +347,7 @@ func (h *HybridSearcher) vectorSearchPG(ctx context.Context, productID string, q
 	}
 	vecStr := vecToPGString(queryVec)
 	q := h.db.WithContext(ctx).Table("knowledge_chunks").
-		Select("id, document_id, content, parent_chunk_id, embedding <=> ?::vector AS score", vecStr).
+		Select("id, document_id, content, parent_chunk_id, metadata, chunk_index, embedding <=> ?::vector AS score", vecStr).
 		Where("embedding IS NOT NULL AND embedding_source = 'tei'")
 	q, err := tenant.ScopeQuery(ctx, q)
 	if err != nil {
@@ -393,7 +393,7 @@ func (h *HybridSearcher) detectTSVectorConfig(ctx context.Context) {
 
 func (h *HybridSearcher) tsvectorSearch(ctx context.Context, tsConfig, tsvCol, productID, query string, topK int) ([]Chunk, error) {
 	q := h.db.WithContext(ctx).Table("knowledge_chunks").
-		Select(fmt.Sprintf("id, document_id, content, parent_chunk_id, ts_rank(%s, plainto_tsquery(?, ?))::float8 AS score", tsvCol),
+		Select(fmt.Sprintf("id, document_id, content, parent_chunk_id, metadata, chunk_index, ts_rank(%s, plainto_tsquery(?, ?))::float8 AS score", tsvCol),
 			tsConfig, query).
 		Where(fmt.Sprintf("%s @@ plainto_tsquery(?, ?)", tsvCol), tsConfig, query)
 	q, err := tenant.ScopeQuery(ctx, q)
@@ -454,7 +454,7 @@ func (h *HybridSearcher) keywordSearchPGFallback(ctx context.Context, productID 
 	escaped := strings.NewReplacer("%", "\\%", "_", "\\_").Replace(query)
 	pattern := "%" + escaped + "%"
 	q := h.db.WithContext(ctx).Table("knowledge_chunks").
-		Select("id, document_id, content, parent_chunk_id, 1.0::float8 AS score").
+		Select("id, document_id, content, parent_chunk_id, metadata, chunk_index, 1.0::float8 AS score").
 		Where("content ILIKE ?", pattern)
 	q, err := tenant.ScopeQuery(ctx, q)
 	if err != nil {

@@ -15,12 +15,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// RagSearchChunkRow 检索行（id/document_id/content[/score]）。
+// RagSearchChunkRow 检索行（id/document_id/content/metadata/chunk_index[/score]）。
 type RagSearchChunkRow struct {
 	ID         uint64
 	DocumentID uint64
 	Content    string
 	Score      float64
+	Metadata   string `gorm:"column:metadata"`
+	ChunkIndex int    `gorm:"column:chunk_index"`
+	// HasChunkIndex 标记 chunk_index 来自真实列读取（非调用方零值），不映射表列。
+	HasChunkIndex bool `gorm:"-"`
 }
 
 // RagSearchWeightRow 权重行（id → weight）。
@@ -42,7 +46,7 @@ func (r *KnowledgeChunkRepository) BM25ScanRows(ctx context.Context, limit int) 
 	var rows []RagSearchChunkRow
 	q := kbrelease.WhereVisible(r.db.WithContext(ctx).
 		Table("knowledge_chunks").
-		Select("id, document_id, content").
+		Select("id, document_id, content, metadata, chunk_index").
 		Where("embedding IS NULL OR embedding IS NOT NULL"))
 	q, err := tenant.ScopeQuery(ctx, q)
 	if err != nil {
@@ -51,6 +55,7 @@ func (r *KnowledgeChunkRepository) BM25ScanRows(ctx context.Context, limit int) 
 	if err := q.Limit(limit).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	markChunkIndexLoaded(rows)
 	return rows, nil
 }
 
@@ -59,7 +64,7 @@ func (r *KnowledgeChunkRepository) BM25ScanRowsByProduct(ctx context.Context, pr
 	var rows []RagSearchChunkRow
 	q := kbrelease.WhereVisible(r.db.WithContext(ctx).
 		Table("knowledge_chunks").
-		Select("id, document_id, content").
+		Select("id, document_id, content, metadata, chunk_index").
 		Where("product_id = ?", productID))
 	q, err := tenant.ScopeQuery(ctx, q)
 	if err != nil {
@@ -68,6 +73,7 @@ func (r *KnowledgeChunkRepository) BM25ScanRowsByProduct(ctx context.Context, pr
 	if err := q.Limit(limit).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	markChunkIndexLoaded(rows)
 	return rows, nil
 }
 
@@ -76,7 +82,7 @@ func (r *KnowledgeChunkRepository) BM25ScanRowsByProduct(ctx context.Context, pr
 func (r *KnowledgeChunkRepository) VectorSearchRows(ctx context.Context, productID, vecLiteral string, topK int) ([]RagSearchChunkRow, error) {
 	var rows []RagSearchChunkRow
 	q := r.db.WithContext(ctx).Table("knowledge_chunks").
-		Select("id, document_id, content, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
+		Select("id, document_id, content, metadata, chunk_index, (1 - (embedding <=> ?::vector))::float8 AS score", vecLiteral).
 		Where("embedding IS NOT NULL AND embedding_source = 'tei'")
 	q, err := tenant.ScopeQuery(ctx, q)
 	if err != nil {
@@ -91,7 +97,16 @@ func (r *KnowledgeChunkRepository) VectorSearchRows(ctx context.Context, product
 	if err := q.Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	markChunkIndexLoaded(rows)
 	return rows, nil
+}
+
+// markChunkIndexLoaded 三处检索 SQL 都 select 了真实 chunk_index，
+// 扫描后逐行置位，供 service 区分「真实 0」与「未读到的零值」。
+func markChunkIndexLoaded(rows []RagSearchChunkRow) {
+	for i := range rows {
+		rows[i].HasChunkIndex = true
+	}
 }
 
 func trimPrefixAND(s string) string {

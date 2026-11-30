@@ -39,16 +39,8 @@ func (s *RagSearcher) bm25SearchIndex(ctx context.Context, productID string, que
 	if len(pairs) > topK {
 		pairs = pairs[:topK]
 	}
-	result := make([]MerchantRAGChunk, 0, len(pairs))
-	for _, p := range pairs {
-		result = append(result, MerchantRAGChunk{
-			ID:         p.row.ID,
-			DocumentID: p.row.DocumentID,
-			Content:    truncateText(p.row.Content, ChunkContentPreview()),
-			Score:      p.score,
-		})
-	}
-	return result, nil
+	// 与向量兜底同样走 toMerchantChunks：真实 metadata / chunk_index 才能贯通到过滤器。
+	return s.toMerchantChunks(pairs), nil
 }
 
 func (s *RagSearcher) bm25RankAndReturn(rows []chunkRow, terms []string, topK int) []RAGChunk {

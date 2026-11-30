@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -22,11 +23,44 @@ type MerchantRAGChunk struct {
 	Weight     float64        `json:"weight"`
 }
 
+// chunkRow 与 repository.RagSearchChunkRow 同形（字段直转换），
+// 新增的 metadata/chunk_index/HasChunkIndex 由 repository 检索 SQL 填充。
 type chunkRow struct {
-	ID         uint64
-	DocumentID uint64
-	Content    string
-	Score      float64
+	ID            uint64
+	DocumentID    uint64
+	Content       string
+	Score         float64
+	Metadata      string
+	ChunkIndex    int
+	HasChunkIndex bool
+}
+
+// parseChunkMetadata 解析 JSONB 文本；空串/非法 JSON/null 一律退化为非 nil 空 map，不 panic。
+func parseChunkMetadata(raw string) map[string]any {
+	out := make(map[string]any)
+	if raw == "" {
+		return out
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return make(map[string]any)
+	}
+	if out == nil {
+		return make(map[string]any)
+	}
+	return out
+}
+
+// cloneChunkMetadata 深拷贝调用方的 metadata（JSON 往返），
+// 避免转换时往调用方 map 写入 title/chunk_index。
+func cloneChunkMetadata(meta map[string]any) map[string]any {
+	if len(meta) == 0 {
+		return make(map[string]any)
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return make(map[string]any)
+	}
+	return parseChunkMetadata(string(raw))
 }
 
 func chunksToRAGChunks(chunks []ragretrieval.Chunk) []RAGChunk {
@@ -55,14 +89,14 @@ func chunksToMerchantChunks(chunks []ragretrieval.Chunk) []MerchantRAGChunk {
 	for _, c := range chunks {
 		id, _ := strconv.ParseUint(c.ID, 10, 64)
 		docID, _ := strconv.ParseUint(c.DocumentID, 10, 64)
-		meta := c.Metadata
-		if meta == nil {
-			meta = make(map[string]any)
-		}
+		meta := cloneChunkMetadata(c.Metadata)
 		if c.Title != "" {
 			meta["title"] = c.Title
 		}
-		meta["chunk_index"] = c.ChunkIndex
+		// 只有真实读到 chunk_index 才写入；否则零值会被过滤条件 "0" 假阳性命中。
+		if c.HasChunkIndex {
+			meta["chunk_index"] = c.ChunkIndex
+		}
 		result = append(result, MerchantRAGChunk{
 			ID:         id,
 			DocumentID: docID,
@@ -91,11 +125,16 @@ func (s *RagSearcher) toRAGChunks(pairs []scored) []RAGChunk {
 func (s *RagSearcher) toMerchantChunks(pairs []scored) []MerchantRAGChunk {
 	result := make([]MerchantRAGChunk, 0, len(pairs))
 	for _, p := range pairs {
+		meta := parseChunkMetadata(p.row.Metadata)
+		if p.row.HasChunkIndex {
+			meta["chunk_index"] = p.row.ChunkIndex
+		}
 		result = append(result, MerchantRAGChunk{
 			ID:         p.row.ID,
 			DocumentID: p.row.DocumentID,
 			Content:    truncateText(p.row.Content, ChunkContentPreview()),
 			Score:      p.score,
+			Metadata:   meta,
 		})
 	}
 	return result
