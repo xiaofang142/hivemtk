@@ -1,9 +1,15 @@
-# HiveBridge 蜂桥 v1.3.12 发布包
+# HiveBridge 蜂桥 v1.3.13 发布包
 
-- 产物：`release/hivebridge-1.3.12.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
-- 构建时间：2026-11-27T05:37:20.159Z
+- 产物：`release/hivebridge-1.3.13.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
+- 构建时间：2026-11-30T07:27:43.360Z
 
-## 本版变更（v1.3.12）
+## 本版变更（v1.3.13）
+- 本轮扩展代码无功能变更；随平台/服务端发版同步版本。
+- 配套修复：平台商户身份不再被租户登记覆盖；租户注册 IP 改走可信 Docker 网关后记录真实公网 IP；
+  签名心跳刷新商户 last_seen_at（活跃商户统计恢复）；租户列表新增「注册 IP」列；
+  外部通知路由 target 缺失/非法时落 no_target 审计历史。
+
+## 历史变更（v1.3.12）
 - 统一消息总线线路协议：全部上行/下行/SSE/wake/能力端点迁移到 canonical /api/channelbus/*，
   与服务端删除旧 /api/bridge/* 后的线路保持一致（旧路径不再兼容）。
 - 下行 ack 闭环补齐：items 回传 claimed_at/push_attempts，msg_ids 分支携带 fence，

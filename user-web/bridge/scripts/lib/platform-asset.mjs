@@ -18,9 +18,12 @@
 //   POST /platform/asset-market/file-assets   multipart/form-data
 //   字段：file(blob, filename=zip名) / name / industry / version / changelog
 //   头：优先 Authorization: Bearer <localStorage.token>；2026-11-26 起平台后台
-//       改为 HttpOnly cookie 会话（localStorage.token 为空），此时用 same-origin
-//       fetch 的 credentials:'include' 携带 cookie，实测列表/详情接口 200。
-//       X-Contract-Version: 1 可选，实测带与不带都 200。
+//       改为 HttpOnly cookie 会话（localStorage.token 为空）。cookie 只在
+//       manageapi.xapptool.cn 域下，manage.xapptool.cn 页面里用相对路径会 401
+//       （实测 GET/POST 均回 {"code":401,"msg":"未登录"}）。因此所有接口必须
+//       用绝对 URL https://manageapi.xapptool.cn/platform/asset-market/... +
+//       credentials:'include'。不要加 X-Contract-Version 之类的自定义头：它触发
+//       CORS 预检，manageapi.xapptool.cn 不允许该头，请求会直接失败。
 //   成功返回 {code:200, msg:'安装包上传成功，请核对内容并审核上架',
 //            data:{asset_id, file_sha256, file_url, filename, name,
 //                  size_bytes, status:'pending', version}}
@@ -40,6 +43,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync, readFileSync } from 'node:fs';
 
 const ASSET_LIST_URL = 'https://manage.xapptool.cn/#/platform/asset-market/list';
+const API_BASE = 'https://manageapi.xapptool.cn';
 const TENANT_PAGE_URL = 'https://work.xapptool.cn/#/bridge/extension';
 
 /**
@@ -81,7 +85,7 @@ const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
 const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); return Promise.resolve(); };
 (async () => {
   try {
-    const ts = await taskSpace('hivebridge-platform-upload');
+    const ts = await taskSpace('hivemtk-online');
     const p = await ts.page('p1');
     await p.goto(${JSON.stringify(ASSET_LIST_URL)});
     await p.waitForTimeout(3000);
@@ -113,9 +117,9 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
       fd.append('industry', INDUSTRY);
       fd.append('version', VERSION);
       fd.append('changelog', NOTES || ('v' + VERSION + ' 发行构建'));
-      const r = await fetch('/platform/asset-market/file-assets', {
+      const r = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/file-assets')}, {
         method: 'POST',
-        headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Contract-Version': '1' },
+        headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}) },
         credentials: 'include',
         body: fd,
       });
@@ -142,8 +146,8 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
       const review = await p.evaluate(async (arg) => {
         const [id, expectedVersion, expectedSHA256] = arg;
         const token = localStorage.getItem('token') || '';
-        const headers = { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'X-Contract-Version': '1' };
-        const listResponse = await fetch('/platform/asset-market/assets?status=pending&page=1&size=100', { headers, credentials: 'include' });
+        const headers = { ...(token ? { Authorization: 'Bearer ' + token } : {}) };
+        const listResponse = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/assets?status=pending&page=1&size=100')}, { headers, credentials: 'include' });
         const listText = await listResponse.text();
         let listEnvelope = null;
         try { listEnvelope = JSON.parse(listText); } catch { /* 保持原文 */ }
@@ -155,7 +159,7 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
         if (!row || !Number.isInteger(row.id) || row.id <= 0) {
           return { ok: false, step: 'review-row-not-found', error: 'uploaded asset was not present in pending review list' };
         }
-        const detailResponse = await fetch('/platform/asset-market/assets/' + encodeURIComponent(row.id), { headers, credentials: 'include' });
+        const detailResponse = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/assets/')} + encodeURIComponent(row.id), { headers, credentials: 'include' });
         const detailText = await detailResponse.text();
         let detailEnvelope = null;
         try { detailEnvelope = JSON.parse(detailText); } catch { /* 保持原文 */ }
@@ -176,11 +180,10 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
       }
       const pub = await p.evaluate(async (target) => {
         const token = localStorage.getItem('token') || '';
-        const r = await fetch('/platform/asset-market/assets/batch-publish', {
+        const r = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/assets/batch-publish')}, {
           method: 'POST',
           headers: {
             ...(token ? { Authorization: 'Bearer ' + token } : {}),
-            'X-Contract-Version': '1',
             'Content-Type': 'application/json',
           },
           credentials: 'include',
@@ -237,7 +240,7 @@ const V = ${JSON.stringify(version)};
 const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
 (async () => {
   try {
-    const ts = await taskSpace('hivebridge-tenant-page');
+    const ts = await taskSpace('hivemtk-online');
     const p = await ts.page('p1');
     await p.goto(${JSON.stringify(TENANT_PAGE_URL)});
     await p.waitForTimeout(3200);

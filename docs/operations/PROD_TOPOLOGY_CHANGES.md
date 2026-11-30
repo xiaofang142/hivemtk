@@ -4,6 +4,16 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 用户端全量发布（链 A/B/C）与 go test 门禁修复（已发布）
+
+- **发布范围**：按「全量发布用户端+平台端」执行。平台端 `platform-server` / `platform-web` 已于当轮 14:06–14:07 发布并验证（见下一条）；本条补齐用户端三条链。合并只取 master/产品分支，`dependabot/*` 与 `feat/agent-context-session-028`（内容已在 master，76 behind/1 ahead）未合并。
+- **go test 门禁修复**：首个 `deploy-api.sh` 被 13 个既存/漂移用例拦住；按用户决定「停止发布，先修失败用例」逐项定位后修复：`urlguard.CheckHost` 先剥离 `[]` 并用 `net.ParseIP` 识别 IP 字面量（SSRF `[::1]` 真漏洞）；OIDC 测试显式 `AllowInsecureHTTP:true`；`ExecuteUpgrade` 空版本号测试对齐启动调用；`RfmRule` 15 个金额字段补 `gorm:"column:..."` 显式标签；LLM 迁移测试补 `model.LLMRoutingLog` 表；SOP 清理测试把 `started_at` 拉到 8 天前并显式回写 `updated_at/last_event_at`；`GuardSanction.Active` 去掉 `default:true`；路由白名单补 `POST /api/s/:code`，`@Router` 注解归位；feedback/crm_cross_search/sop 子查询补租户范围；`migrate.go` 只丢弃「同名且非租户列的旧 UNIQUE 索引」并保留非唯一占位索引；obs_config 测试加清理；custom_report 维度改为 `churn_risk`；outbound golden 夹具劫持 `qqAPIHTTPClient.Transport`。全量 `go test ./internal/... ./cmd/...` 最终 `GOTEST_EXIT=0`（160 ok，无 FAIL，证据 `/tmp/gotest-final2.log`）。
+- **提交**：`e8b893c71 fix(tests): align regression suite and close SSRF/tenant-scope gaps` → rebase 到他人新提交后 `f37a0de09` → 再修 QQ golden 夹具得 `d8ee9a9fd fix(tests): hijack QQ client in outbound golden transport fixture`，均已推 `gitee-upstream/master` 与 `upstream/master`。
+- **链 A（user-server）**：`./deploy/deploy-api.sh`（未用 `--skip-tests`）从 `d8ee9a9fd` 发布 53 个待发布提交成功（15:25–15:27）；回滚点 `mtk-user-server:rollback-20261130-152558` + `user-server.bak-20261130-152558`；本地二进制 SHA-256 `236a30a0b86bdcca…`，镜像 `5fa99bdb56a7183836d`；容器内与公网 `/api/health`、默认口令探针 GREEN；`deploy/.api-deploy-state.json` 已更新 `deployed_sha`。
+- **链 B（桥接扩展）**：版本 1.3.13（`package.json`/`manifest.json`/`CHANGELOGS` 同版本），`BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload` 成功；产物 `release/hivebridge-1.3.13.zip`，加载目录 `/Users/xiaofang/Documents/tool/hivebridge-1.0.2` 原机 rsync，回滚备份 `hivebridge-rollback-v1.3.12-2026-11-30_07-27-43`；`chrome://extensions` 快照回验显示 v1.3.13。
+- **链 C（平台上链）**：首次 401「未登录」，根因是 `scripts/lib/platform-asset.mjs` 用相对路径 `/platform/asset-market/...` 从 `manage.xapptool.cn` 页面发请求，而登录 cookie 只在 `manageapi.xapptool.cn` 域；同时自定义头 `X-Contract-Version:1` 会触发 CORS 预检。改为全部使用绝对 `https://manageapi.xapptool.cn/platform/asset-market/...` + `credentials:'include'` 且去掉自定义头后成功：资产 ID `ast-general-c79ebcc623ac3bfc31`，文件 `/files/extensions/2026/11/9e2963b2-5c6a-4f96-a750-ae86b5d546e3.zip`，`batch-publish` 200 `approved:1`，用户端「桥接扩展安装包」页回验显示 v1.3.13。诊断期误上传的探针资产 `ast-general-dbaa043f987fa29226`（numeric id 166）已通过审核接口拒绝清理。
+- **TaskSpace 口径**：链 C 脚本内的 ego-browser TaskSpace 统一改为仓库允许的 `hivemtk-online`；无自动枚举/循环点击，仅精确页面操作与 page 上下文 API 校验。
+
 ## 2026-11-30 · 商户/租户上报信息失真修复（已发布：平台链 + 线上 .env 变更）
 
 - **根因 1（商户名被租户覆盖）**：平台 `platform-server/internal/repository/merchant.go` 的 `UpsertFromRegistration` 在 `ON CONFLICT(merchant_key)` 时用租户登记的 `name/contact_email/contact_phone/install_id/updated_at` 刷新已有商户行，调用链为 `internal/service/tenant_registration_service.go:172-177` 的 `syncMerchant`（每次租户登记都会触发）。结果商户列表展示的是**最近注册的租户公司名**，而非部署方身份（线上从「萧天少」变为「武汉立吉美医疗美容诊所有限公司」）。镜像失败只记日志、不回滚。
