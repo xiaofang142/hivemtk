@@ -20,6 +20,10 @@ func setupAuthRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	auth.POST("/auth/logout", authCtrl.Logout)
 	auth.GET("/auth/current-user", authCtrl.GetCurrentUser)
 	auth.POST("/auth/change-password", authCtrl.ChangePassword)
+	// T-P1-0258 / F-S122-01：自助资料写口。必须留在裸 auth 组（仅 JWT），
+	// 不能挂到 setupUserRoutes 的 admin 组——否则 staff/customer_service/viewer/manager
+	// 改自己的 real_name/email/phone 会拿到 403。
+	auth.PUT("/auth/profile", authCtrl.UpdateProfile)
 	// 2026-11-15 审计 L7：WS 一次性 ticket 铸造（JWT 在 Authorization 头里换，
 	// 连接时 URL 只带一次性 ticket，长期凭据不进 access log）。
 	auth.POST("/ws/ticket", authCtrl.WsTicket)

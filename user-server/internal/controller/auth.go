@@ -392,6 +392,49 @@ func (c *AuthController) ChangePassword(ctx *gin.Context) {
 	response.Success(ctx, nil, "修改密码成功")
 }
 
+// UpdateProfile godoc
+// @Summary      修改当前登录用户资料
+// @Description  仅允许修改 real_name/email/phone；user_id 从 JWT token 取，不接受 body 传入
+// @Tags         Auth
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body  service.UpdateProfileRequest  true  "修改资料请求"
+// @Success      200   {object}  response.Response  "成功"
+// @Failure      400   {object}  response.Response  "参数错误"
+// @Failure      401   {object}  response.Response  "未登录"
+// @Router       /api/auth/profile [put]
+//
+// T-P1-0258 / F-S122-01：个人资料页此前调管理员专用的 PUT /api/users/:id，
+// 非管理员必得 403。这里提供自助写口：身份只认 JWT，body 只收三个白名单字段。
+func (c *AuthController) UpdateProfile(ctx *gin.Context) {
+	userID, exists := ctx.Get("user_id")
+	if !exists {
+		response.Error(ctx, http.StatusUnauthorized, "未找到用户信息")
+		return
+	}
+
+	uid, ok := userID.(uint)
+	if !ok {
+		response.Error(ctx, http.StatusInternalServerError, "用户ID类型错误")
+		return
+	}
+
+	var req service.UpdateProfileRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams, err.Error())
+		return
+	}
+
+	user, err := c.authService.UpdateOwnProfile(ctx.Request.Context(), uid, &req)
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	response.Success(ctx, user, "修改资料成功")
+}
+
 // @Summary      请使用 Google Authenticator 扫描二维码
 // @Tags      auth
 // @Router    /api/auth/mfa/setup [post]
