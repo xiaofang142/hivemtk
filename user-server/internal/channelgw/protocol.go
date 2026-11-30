@@ -77,22 +77,31 @@ type HistoryItem struct {
 //   - ContentHash 前端按与服务端 ContentHashMsgID 同源算法生成（mh: 前缀 FNV-1a），
 //     用作回环去重钩子2 的兜底依据
 type IngestMessage struct {
-	EventID         string         `json:"event_id,omitempty"`
-	Channel         string         `json:"channel,omitempty"`
-	AccountID       string         `json:"account_id,omitempty"`
-	AgentID         uint           `json:"agent_id,omitempty"`
-	AccountName     string         `json:"account_name,omitempty"`
-	ConversationID  string         `json:"conversation_id"`
-	BusLLMSessionID string         `json:"llm_session_id,omitempty"`
-	SenderID        string         `json:"sender_id"`
-	SenderName      string         `json:"sender_name,omitempty"`
-	SenderAvatar    string         `json:"sender_avatar,omitempty"`
-	ReceiverID      string         `json:"receiver_id,omitempty"`
-	SenderType      string         `json:"sender_type,omitempty"`
-	MsgType         string         `json:"msg_type"`
-	Content         string         `json:"content"`
-	MediaURL        string         `json:"media_url,omitempty"`
-	Timestamp       int64          `json:"timestamp"`
+	EventID         string `json:"event_id,omitempty"`
+	Channel         string `json:"channel,omitempty"`
+	AccountID       string `json:"account_id,omitempty"`
+	AgentID         uint   `json:"agent_id,omitempty"`
+	AccountName     string `json:"account_name,omitempty"`
+	ConversationID  string `json:"conversation_id"`
+	BusLLMSessionID string `json:"llm_session_id,omitempty"`
+	SenderID        string `json:"sender_id"`
+	SenderName      string `json:"sender_name,omitempty"`
+	SenderAvatar    string `json:"sender_avatar,omitempty"`
+	ReceiverID      string `json:"receiver_id,omitempty"`
+	SenderType      string `json:"sender_type,omitempty"`
+	MsgType         string `json:"msg_type"`
+	Content         string `json:"content"`
+	MediaURL        string `json:"media_url,omitempty"`
+	Timestamp       int64  `json:"timestamp"`
+	// 以下四字段为自然顺序链（客户端在消息发生当下冻结，重试不重算）：
+	//   occurred_at     unix ms，消息发生时间；优先于 timestamp
+	//   client_seq      (installation, conversation_key) 内单调递增
+	//   conversation_key 稳定会话键（group_key / 稳定对端），不再被群标题污染
+	//   reply_to_event_id 本条回复针对的入站 event_id
+	OccurredAt      int64          `json:"occurred_at,omitempty"`
+	ClientSeq       int64          `json:"client_seq,omitempty"`
+	ConversationKey string         `json:"conversation_key,omitempty"`
+	ReplyToEventID  string         `json:"reply_to_event_id,omitempty"`
 	Direction       string         `json:"direction,omitempty"`
 	IsGroup         bool           `json:"is_group,omitempty"`
 	GroupID         string         `json:"group_id,omitempty"`
@@ -279,6 +288,7 @@ type OutboundReply struct {
 	MsgType        string `json:"msg_type"`
 	MediaURL       string `json:"media_url,omitempty"`
 	ReplyToEventID string `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq     int64  `json:"reply_to_seq,omitempty"`
 	Truncated      bool   `json:"truncated,omitempty"`
 
 	// CH-37b 刀2：认领租约透出（claim 时服务端写下的乐观并发锚点，均为 message_hub 既有列）。
@@ -299,6 +309,8 @@ type OutboxMessage struct {
 	ReceiverID     string         `json:"receiver_id"`
 	IsAIReply      bool           `json:"is_ai_reply"`
 	CreatedAt      time.Time      `json:"created_at"`
+	ReplyToEventID string         `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq     int64          `json:"reply_to_seq,omitempty"`
 	Extra          map[string]any `json:"extra,omitempty"`
 
 	// 认领栅栏锚点：客户端 ack 时原样回传 claimed_at，服务端据此拒绝陈旧认领的翻转。
@@ -414,13 +426,30 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m == nil {
 		return nil
 	}
-	ts := time.UnixMilli(m.Timestamp)
-	if m.Timestamp == 0 {
-		ts = time.Now()
+	// 发生时间优先取客户端冻结的 occurred_at；缺失再退回历史 timestamp。
+	// 两者都缺时保留零值——落库层会把 time_untrusted 写进 extra，
+	// 不再用 now() 把「不知道何时发生」伪装成「现在发生」。
+	tsMillis := m.OccurredAt
+	if tsMillis == 0 {
+		tsMillis = m.Timestamp
+	}
+	// UnixMilli(0) 是 1970-01-01，不是消息事件里的「时间未知」零值；
+	// 必须显式保留 time.Time{}，否则落库层会把 1970 年当成可信发生时间。
+	var ts time.Time
+	if tsMillis != 0 {
+		ts = time.UnixMilli(tsMillis)
+	}
+	var occurredAt time.Time
+	if m.OccurredAt != 0 {
+		occurredAt = time.UnixMilli(m.OccurredAt)
+	}
+	convKey := m.ConversationKey
+	if convKey == "" {
+		convKey = m.ConversationID
 	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
-		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, m.ConversationID, m.GroupID, m.SenderID, m.SenderName, m.IsGroup),
+		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, m.GroupID, m.SenderID, m.SenderName, m.IsGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
 		Channel:         m.Channel,
 		SenderID:        m.SenderID,
@@ -431,7 +460,11 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 		MsgType:         m.MsgType,
 		Content:         m.Content,
 		MediaURL:        model.TruncateMediaURL(m.MediaURL),
-		ConversationID:  m.ConversationID,
+		ConversationID:  convKey,
+		ConversationKey: convKey,
+		ClientSeq:       m.ClientSeq,
+		OccurredAt:      occurredAt,
+		ReplyToEventID:  m.ReplyToEventID,
 		IsGroup:         m.IsGroup,
 		GroupID:         m.GroupID,
 		Timestamp:       ts,

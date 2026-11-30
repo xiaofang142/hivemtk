@@ -130,12 +130,15 @@ describe('T10 筛选参数映射', () => {
     }, 2, 20)).toEqual({
       page: 2,
       page_size: 20,
+      order_by: 'seq_desc',
       platform: 'wecom',
       account_id: 'acc-1',
       conversation_type: 'group',
       nickname: '张三',
       status: 'open'
     })
-    expect(buildInboxListParams({}, 1, 10)).toEqual({ page: 1, page_size: 10 })
+    expect(buildInboxListParams({}, 1, 10)).toEqual({ page: 1, page_size: 10, order_by: 'seq_desc' })
+    expect(buildInboxListParams({ order_by: 'latest_desc' }, 1, 10).order_by).toBe('latest_desc')
+    expect(buildInboxListParams({ filter: 'awaiting_first_reply' }, 1, 10).order_by).toBeUndefined()
   })
 })

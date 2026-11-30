@@ -17,7 +17,7 @@ func (r *MessageHubRepository) GetLastByPlatformAccount(ctx context.Context, pla
 	var msg model.MessageHub
 	err := r.db.WithContext(ctx).
 		Where("platform = ? AND account_id = ?", platform, accountID).
-		Order("sent_at DESC").First(&msg).Error
+		Order(hubNaturalOrder).First(&msg).Error
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +36,11 @@ const notSystemEventCond = "COALESCE(msg_type, '') <> ?"
 
 var notSystemEventArgs = []any{"event"}
 
+// hubNaturalOrder 是消息发生顺序的统一 SQL 口径：真实发生时间优先，
+// 同毫秒用客户端自然序号破平，id 只是稳定性兜底（不是业务顺序）。
+// 所有"最新一条/最近 N 条"的读取必须共用它，否则 AI 判定与收件箱展示会错位。
+const hubNaturalOrder = "COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC"
+
 func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, conversationID string, replyWindow time.Duration) (unreplied bool, withinWindow bool, err error) {
 	if r == nil || r.db == nil {
 		return false, false, nil
@@ -49,7 +54,7 @@ func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, 
 		Where("conversation_id = ?", conversationID).
 		Where(undeliveredOutboundCond, undeliveredOutboundArgs...).
 		Where(notSystemEventCond, notSystemEventArgs...).
-		Order("sent_at DESC").
+		Order(hubNaturalOrder).
 		Limit(1).
 		First(&last).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -83,7 +88,7 @@ func (r *MessageHubRepository) GetLastOutboundByConversation(ctx context.Context
 	var msg model.MessageHub
 	err := r.db.WithContext(ctx).
 		Where("conversation_id = ? AND direction = ? AND sent_at >= ?", conversationID, "outbound", cutoff).
-		Order("sent_at DESC").
+		Order(hubNaturalOrder).
 		First(&msg).Error
 	if err != nil {
 		return nil, err
@@ -102,7 +107,7 @@ func (r *MessageHubRepository) GetLastInboundByConversation(ctx context.Context,
 	err := r.db.WithContext(ctx).
 		Where("conversation_id = ? AND direction = ?", conversationID, "inbound").
 		Where(notSystemEventCond, notSystemEventArgs...).
-		Order("sent_at DESC").
+		Order(hubNaturalOrder).
 		First(&msg).Error
 	if err != nil {
 		return nil, err
@@ -184,7 +189,7 @@ func (r *MessageHubRepository) FindLatestByConversation(ctx context.Context, con
 	var msg model.MessageHub
 	if err := r.db.WithContext(ctx).
 		Where("conversation_id = ?", conversationID).
-		Order("id DESC").
+		Order(hubNaturalOrder).
 		First(&msg).Error; err != nil {
 		return nil, err
 	}

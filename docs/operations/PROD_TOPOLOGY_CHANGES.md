@@ -4,6 +4,16 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 消息自然顺序（client_seq/occurred_at）全链路改造（待发布）
+
+- **背景与根因**：旧链路只有 `message_hub.sent_at`（落库/到达时间），补报、重试、合并窗口都会改变展示顺序；`inbox_conversations.last_message_id` 长期为 0，默认按 `pinned DESC, id DESC` 排序，和消息真实发生顺序不一致。SageX QQ 群 `0|com.tencent.mobileqq|g:ranker_group` 因通知标题未归一化产生 1595 个 `conversation_id`，会话身份不稳定；客户端没有序号，重试会重算 envelope `sent_at`；AI 去抖窗口按到达顺序反转内容，goroutine+信号量不保证按会话 FIFO；`OutboundReply.ReplyToEventID` 协议字段存在但 WS 从未写入，回复无法锚定入站消息。
+- **P0 稳定会话键**：SageX 客户端用 `group_key`/稳定 peer 生成 `conversation_key`，上报时同时带 `conversation_key` 与原始 `conversation_id`；服务端 `gatewayMessageToEvent`/`IngestMessage.ToEvent` 优先用 `conversation_key` 作为 `ConversationID`/`SessionID`，旧值仍保留在 Extra 供追踪。
+- **P1 客户端冻结时间/序号**：Room outbox 升到 v4（`MIGRATION_3_4`），`client_seq`（按 installation+会话键原子递增）与 `occurred_at`（捕获时冻结）随事件持久化；重试原样上报，不再用当前时间重算。协议 JSON 增字段保持 additive，ACK 契约不变。
+- **P2 服务端 FIFO 与回复锚点**：`MessageEvent`/`MessageHub`/`TriggerInboundMeta` 增加 `ClientSeq/ConversationKey/OccurredAt/ReplyToEventID/ReplyToSeq`；`occurred_at` 为 0 时明确标记 `time_untrusted` 并留痕，禁止把发生时间静默改成处理时间。AI 去抖结构化暂存并按 `(seq,event_id,content)` 排序，回复锚点取最大序号对应的 event；同会话 AI 生成改为按 `(tenant_id,platform,account_id,会话键)` 排队、按 `client_seq` 升序串行执行（无序号旧消息保持原并发语义）；WS `OutboundReply` 回填 `reply_to_event_id/reply_to_seq`。
+- **P3 收件箱展示**：`message_hub` 增加 `occurred_at/client_seq/conversation_key/reply_to_event_id/reply_to_seq/seq_derived`，`inbox_conversations` 增加 `last_message_seq`；`v3.121.0`（脚本 `migrations/106_message_order_columns.sql`）派生存量序号并标记 `seq_derived=true`，建部分唯一索引与排序索引。默认排序改为 `pinned DESC, last_message_at DESC, COALESCE(last_message_seq,0) DESC, id DESC`，并新增 `order_by=seq_desc`。前端展示 `#client_seq` 与时间 `occurred_at||sent_at`；「待首次回复」筛选仍保留 `waiting_since ASC`，不被序号排序覆盖。
+- **P4/P5 下游**：`ReplyToEventID/ReplyToSeq` 进入 outbox/WS 回包，供客户端核对回复顺序。下游仍有三类运营侧阻塞，未以削弱安全门禁的方式「修绿」：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失，必须补经核验的映射证据后才能放行；SenseNova/DashScope 402/429 是供应商额度/限流，需要充值或换模型；`send_failed`/`get qq account: record not found` 与 479 条长期 pending 需要账号与能力映射核对后重放。历史只有 receipt 无 hub 的 SageX 消息不回填，存量 hub 的派生序号已标记 `seq_derived`。
+- **验证**：`go build ./... && go vet ./...` PASS；`go test ./internal/... ./cmd/...` 与 `npm run lint:check && npm test` 结果见下方发布条目；SageX QQ/WeChat 各自 `testDebugUnitTest` 与 `assembleDebug` PASS，Room v4 schema 已导出。
+
 ## 2026-11-30 · 用户端全量发布（链 A/B/C）与 go test 门禁修复（已发布）
 
 - **发布范围**：按「全量发布用户端+平台端」执行。平台端 `platform-server` / `platform-web` 已于当轮 14:06–14:07 发布并验证（见下一条）；本条补齐用户端三条链。合并只取 master/产品分支，`dependabot/*` 与 `feat/agent-context-session-028`（内容已在 master，76 behind/1 ahead）未合并。
@@ -1312,3 +1322,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **发布（链 D）**：`npm run build` 成功，buildId `878eda81b-1795742589433`，入口 `assets/index-CsZdBERL.js`；先快照 `user-web.snapshot-20261127-092320.tgz` 再 rsync 到 `/www/wwwroot/hivemtk/user-web/`，`.user.ini` unlink rc=23 为宝塔保护文件、无害忽略；线上 index.html 入口与本地 dist 一致、`version.json` buildId 一致。
 
 **线上核验（ego-browser space `hivemtk-online` id=105 / 本地 space `hivemtk-local` id=106，显式 hash 导航 + snapshot）**：三页均有 `.app-aside`（w=240、含「渠道」项），内层 `el-tabs--left` 与 `[渠道, 账号, 识别码]` 三 tab 完好，`/channels/manage` 行为不变。截图 `channels-online-fixed-channels-{accounts,identify-codes,manage}.png`、`channels-fixed-channels-{accounts,identify-codes}.png`。收口 `task.finish({ keep: [] })`。
+
+## 2026-11-30 · 多账号 Provider 池 + Redis 限流（已发布，链 A）
+
+- **提交**：`0191fbca1 feat: multi-account provider pool with Redis rate limiting for llm/embedding/rerank`（push 到 gitee-upstream + upstream）。
+- **范围**：新增 `internal/aiagent/providerpool`（Redis GCRA + 内存 fallback、round-robin 账号池）；`llm/embedding/rerank global_override` 支持 `accounts` 多账号并保持单账号兼容；控制器支持 `accounts` 数组；三链路 DefaultConfig 改为账号池选路。已写入凭证文档 `docs/operations/MODEL_API_CREDENTIALS_2026-11-30.md`（含真实 key，勿公开）。
+- **链 A**：`./deploy/deploy-api.sh` 成功；回滚点 `mtk-user-server:rollback-20261130-162055` + `user-server.bak-20261130-162055`；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
+- **DB**：无新迁移；`config_params` 结构不变，多账号字段仅扩展 JSON。
+
+## 2026-11-30 16:53 链 A — 多账号 provider pool UI/保存兼容 + embedding/rerank/llm global override（HEAD `6fab60569`）
+
+**变更**：控制器 `embedding_config.go` / `rerank_config.go` / `llm_config.go` 的 `Get*Config` 返回 `accounts` 数组（密钥脱敏），`Update*Config` 在未传 `accounts` 或账号缺 key 时沿用已存值，避免 UI 保存误删多账号配置；DB 已写入 embedding 2 账号、rerank 1 账号、llm 2 账号（Base URL 归一化为代码约定）。提交 `2f4830700`（含合并提交 `6fab60569`）。
+
+**验证**：`go build ./...` / `go vet ./...` / `go test ./internal/controller/` 通过（DB 门禁类失败为环境缺 `POSTGRES_TEST_PASSWORD`，非代码问题）。
+
+**发布**：链 A 二进制 sha256 `89fd33f38c35631c…`，镜像 `a0bcfba29be8de33421`，回滚点镜像 `mtk-user-server:rollback-20261130-165351` / 二进制 `user-server.bak-20261130-165351`，容器内+公网 health 200，公开口令探针 GREEN。

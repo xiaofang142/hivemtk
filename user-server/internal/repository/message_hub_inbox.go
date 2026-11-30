@@ -336,7 +336,7 @@ func (r *MessageHubRepository) GetLastByConversation(ctx context.Context, conver
 	var msg model.MessageHub
 	err := r.db.WithContext(ctx).
 		Where("conversation_id = ?", conversationID).
-		Order("sent_at DESC").First(&msg).Error
+		Order(hubNaturalOrder).First(&msg).Error
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +389,7 @@ func (r *MessageHubRepository) historyQuery(ctx context.Context, scope MessageHu
 	}
 	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, scope.Platform, scope.AccountIDs, scope.IsGroup).
-		Order("sent_at DESC").Order("id DESC").Limit(limit), nil
+		Order(hubNaturalOrder).Limit(limit), nil
 }
 
 // ListRecentByConversation 获取来源账号同一会话的双向消息，返回稳定倒序。

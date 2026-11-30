@@ -54,7 +54,9 @@ export function groupKeyFor(conv) {
 }
 
 const convTime = (conv) => {
-  const t = Date.parse(conv && (conv.last_message_at || conv.created_at))
+  // 展示时间取「消息发生时间」而非到达时间：后端 attachLatestMessages 已优先用
+  // occurred_at 刷新 last_message_at，这里再加一层 occurred_at 兼容直接传入的行。
+  const t = Date.parse(conv && (conv.occurred_at || conv.last_message_at || conv.created_at))
   return Number.isFinite(t) ? t : 0
 }
 
@@ -141,8 +143,15 @@ export function defaultMemberHighlight(conv, members) {
 
 /** 筛选表单 → 服务端查询参数（分页/租户隔离始终留在服务端）。 */
 export function buildInboxListParams(form, page, pageSize) {
-  const params = { page, page_size: pageSize }
   const f = form || {}
+  // 默认服务端排序 = 自然序号倒序；置顶仍由服务端最高优先级处理。
+  // 「待首次回复」筛选自带 waiting_since ASC 语义，不能强加序号排序覆盖它。
+  const params = { page, page_size: pageSize }
+  if (f.order_by) {
+    params.order_by = f.order_by
+  } else if (f.filter !== 'awaiting_first_reply') {
+    params.order_by = 'seq_desc'
+  }
   if (f.platform) params.platform = f.platform
   if (f.account_id) params.account_id = f.account_id
   if (f.conversation_type) params.conversation_type = f.conversation_type

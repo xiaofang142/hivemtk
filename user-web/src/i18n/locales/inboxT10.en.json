@@ -12,5 +12,6 @@
   "members": "members",
   "highlightMember": "Highlight member",
   "me": "Me",
-  "channelAccount": "Channel account"
+  "channelAccount": "Channel account",
+  "naturalSeq": "Sequence"
 }

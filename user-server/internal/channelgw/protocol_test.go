@@ -46,15 +46,38 @@ func TestIngestMessage_ToEvent(t *testing.T) {
 	}
 }
 
-// TestIngestMessage_ToEvent_ZeroTimestamp 时间戳缺省回退当前时间。
+// TestIngestMessage_ToEvent_ZeroTimestamp 时间戳缺省不再伪造 now()：
+// 「不知道发生时间」必须是零值，由落库层写 time_untrusted 留痕。
 func TestIngestMessage_ToEvent_ZeroTimestamp(t *testing.T) {
 	m := &IngestMessage{Channel: "douyin", AccountID: "a", ConversationID: "c"}
 	ev := m.ToEvent("")
 	if _, ok := ev.Extra["transport"]; ok {
 		t.Error("transport 为空时不应写入 Extra")
 	}
-	if time.Since(ev.Timestamp) > time.Minute {
-		t.Errorf("Timestamp=0 应回退当前时间, got %v", ev.Timestamp)
+	if !ev.Timestamp.IsZero() {
+		t.Errorf("Timestamp=0/OccurredAt=0 应保持零值，got %v", ev.Timestamp)
+	}
+}
+
+// TestIngestMessage_ToEvent_NaturalOrder 客户端冻结的 occurred_at/client_seq/
+// conversation_key 必须原样透传，且 conversation_key 优先作为会话标识。
+func TestIngestMessage_ToEvent_NaturalOrder(t *testing.T) {
+	m := &IngestMessage{
+		Channel: "qq", AccountID: "11", ConversationID: "polluted-(20条新消息)",
+		OccurredAt: time.Date(2026, 11, 30, 15, 46, 30, 0, time.UTC).UnixMilli(),
+		Timestamp:  time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC).UnixMilli(),
+		ClientSeq:  42, ConversationKey: "g:ranker_group", ReplyToEventID: "evt-41",
+	}
+	ev := m.ToEvent("")
+	if ev.ClientSeq != 42 || ev.ConversationKey != "g:ranker_group" || ev.ReplyToEventID != "evt-41" {
+		t.Errorf("自然顺序字段未透传: %+v", ev)
+	}
+	if ev.ConversationID != "g:ranker_group" {
+		t.Errorf("conversation_key 应优先作为会话标识, got %q", ev.ConversationID)
+	}
+	want := time.UnixMilli(m.OccurredAt)
+	if !ev.Timestamp.Equal(want) {
+		t.Errorf("occurred_at 应优先于 timestamp, got %v want %v", ev.Timestamp, want)
 	}
 }
 

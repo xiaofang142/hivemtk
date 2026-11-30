@@ -621,7 +621,12 @@
                 >
                   {{ msg.source === 'hub' ? $t('渠道') : $t('客服') }}
                 </el-tag>
-                <span class="msg-time">{{ formatTime(msg.sent_at || msg.created_at) }}</span>
+                <span
+                  v-if="msg.client_seq"
+                  class="msg-seq"
+                  :title="$t('inboxT10.naturalSeq')"
+                >#{{ msg.client_seq }}</span>
+                <span class="msg-time">{{ formatTime(msg.occurred_at || msg.sent_at || msg.created_at) }}</span>
                 <el-popconfirm
                   :title="$t('确认删除这条消息？')"
                   @confirm="handleDeleteMessage(msg)"
@@ -1707,6 +1712,7 @@ onUnmounted(stopPolling)
   color: #606266;
 }
 .msg-time { flex-shrink: 0; }
+.msg-seq { flex-shrink: 0; color: #909399; font-variant-numeric: tabular-nums; }
 .msg-del { margin-left: auto; }
 .msg-content {
   font-size: 14px;

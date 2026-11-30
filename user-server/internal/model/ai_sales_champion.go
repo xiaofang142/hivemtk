@@ -53,7 +53,25 @@ type MessageHub struct {
 	IsRead       bool       `gorm:"default:false" json:"is_read"`
 	ReadAt       *time.Time `json:"read_at"`
 	SentAt       time.Time  `gorm:"index" json:"sent_at"`
-	Extra        JSONMap    `gorm:"type:text" json:"extra"`
+	// OccurredAt 是客户端在消息**发生当下**冻结的时间（经统一收件箱上报），
+	// 不随重试/补报变化；SentAt 记的是服务端落库时间，两者用途不同：
+	// 排序/展示以 OccurredAt 为准，SentAt 只做可观测的对账锚点。
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
+	// ClientSeq 是客户端按 (installation, conversation_key) 单调递增的自然序号，
+	// 与发生时间共同决定消息顺序；列级唯一索引由迁移 v3.121.0 建立（这里有意
+	// 不加 gorm index/uniqueIndex 标签，避免 AutoMigrate Down 删掉在用索引）。
+	ClientSeq *int64 `json:"client_seq,omitempty"`
+	// ConversationKey 是稳定会话键（由客户端 group_key/稳定对端 ID 生成），
+	// 修复历史上同一群因标题带「(N条新消息)」被拆成上千个 conversation_id 的问题。
+	ConversationKey string `json:"conversation_key,omitempty"`
+	// ReplyToEventID / ReplyToSeq 把 AI 回复钉回它正在回答的那条入站消息，
+	// 保证「回复顺序 = 上报前自然顺序」可核对。
+	ReplyToEventID string `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq     *int64 `json:"reply_to_seq,omitempty"`
+	// SeqDerived=true 表示该行 client_seq 是迁移按 (occurred_at,id) 推导出来的，
+	// 不是客户端真实上报的序号，排序时仍可用，但不可当客户端序号做跨端对账。
+	SeqDerived bool    `json:"seq_derived,omitempty"`
+	Extra      JSONMap `gorm:"type:text" json:"extra"`
 	// BridgeLeadEligible 只由服务端实时入站判据写入；旧消息默认不参与后置触达。
 	BridgeLeadEligible bool `gorm:"not null;default:false;index:idx_hub_bridge_lead,priority:1" json:"-"`
 	// PlatformMsgID D-9（2026-10-24）：平台侧消息号（发送成功后由平台返回；
@@ -492,15 +510,18 @@ type InboxConversation struct {
 	CustomerName string `gorm:"type:varchar(200)" json:"customer_name"`
 	// SenderAvatar 客户头像（M-2，2026-11-11）：随 last message upsert 按「新值优先、空值保旧」
 	// 刷新（与 CustomerName 同款 firstNonEmpty 语义）；列名沿用消息侧 sender_avatar。
-	SenderAvatar       string     `gorm:"type:varchar(500)" json:"sender_avatar"`
-	ConversationID     string     `gorm:"type:varchar(100);index" json:"conversation_id"`
-	Status             string     `gorm:"type:varchar(20);default:'unread';index" json:"status"`
-	AssignedTo         string     `gorm:"type:varchar(64);index" json:"assigned_to"`
-	AssignedToSOP      uint       `gorm:"index" json:"assigned_to_sop"`
-	AssignedAt         *time.Time `json:"assigned_at"`
-	UnreadCount        int        `gorm:"default:0" json:"unread_count"`
-	TotalCount         int        `gorm:"default:0" json:"total_count"`
-	LastMessageID      uint       `json:"last_message_id"`
+	SenderAvatar   string     `gorm:"type:varchar(500)" json:"sender_avatar"`
+	ConversationID string     `gorm:"type:varchar(100);index" json:"conversation_id"`
+	Status         string     `gorm:"type:varchar(20);default:'unread';index" json:"status"`
+	AssignedTo     string     `gorm:"type:varchar(64);index" json:"assigned_to"`
+	AssignedToSOP  uint       `gorm:"index" json:"assigned_to_sop"`
+	AssignedAt     *time.Time `json:"assigned_at"`
+	UnreadCount    int        `gorm:"default:0" json:"unread_count"`
+	TotalCount     int        `gorm:"default:0" json:"total_count"`
+	LastMessageID  uint       `json:"last_message_id"`
+	// LastMessageSeq 是会话最新消息的客户端序号（自然排序键）。缺省 0 表示
+	// 该会话还没有带序号的消息，排序时回退到 last_message_at + id。
+	LastMessageSeq     *int64     `json:"last_message_seq,omitempty"`
 	LastMessagePreview string     `gorm:"type:varchar(500)" json:"last_message_preview"`
 	LastMessageAt      *time.Time `gorm:"index" json:"last_message_at"`
 	LastMessageFrom    string     `gorm:"type:varchar(20)" json:"last_message_from"`

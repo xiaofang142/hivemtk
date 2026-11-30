@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -121,7 +123,15 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		}
 	}
 
-	if err := s.AppendPendingMessage(ctx, sessionID, content); err != nil {
+	// 带序号的消息用结构化载荷入队：合并窗关闭时按 client_seq 排序，
+	// 而不是只按 LPush 的到达顺序反转，避免补报/重试打乱回复顺序。
+	if event.ClientSeq > 0 {
+		if err := s.appendPendingOrderedMessage(ctx, sessionID, event.ClientSeq, event.EventID, content); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Str("session_id", sessionID).Msg("[Inbox][Debounce] append ordered pending failed, fallback to immediate trigger")
+			s.triggerAIForEvent(ctx, event)
+			return
+		}
+	} else if err := s.AppendPendingMessage(ctx, sessionID, content); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("session_id", sessionID).Msg("[Inbox][Debounce] append pending failed, fallback to immediate trigger")
 		s.triggerAIForEvent(ctx, event)
 		return
@@ -148,6 +158,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 	}
 
 	latestContent := content
+	ordered := event.ClientSeq > 0
 	mergedEvent := *event
 
 	if event.Extra != nil {
@@ -164,7 +175,39 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() {
 
 		bctx := callbackCtx
-		pending, perr := s.PopPendingMessages(bctx, sessionID)
+		var pending []string
+		var perr error
+		if ordered {
+			var orderedPending []pendingOrderedMessage
+			orderedPending, perr = s.popPendingOrderedMessages(bctx, sessionID)
+			if perr == nil && len(orderedPending) > 0 {
+				lastSeq := orderedPending[0].Seq
+				lastEventID := orderedPending[0].EventID
+				for _, p := range orderedPending {
+					if p.Seq > lastSeq || (p.Seq == lastSeq && p.EventID > lastEventID) {
+						lastSeq = p.Seq
+						lastEventID = p.EventID
+					}
+				}
+				mergedEvent.ClientSeq = lastSeq
+				mergedEvent.ReplyToSeq = lastSeq
+				if lastEventID != "" {
+					mergedEvent.ReplyToEventID = lastEventID
+				} else if mergedEvent.ReplyToEventID == "" {
+					mergedEvent.ReplyToEventID = event.EventID
+				}
+				if mergedEvent.Extra == nil {
+					mergedEvent.Extra = map[string]any{}
+				}
+				mergedEvent.Extra["ai_debounce_last_seq"] = lastSeq
+				pending = make([]string, 0, len(orderedPending))
+				for _, p := range orderedPending {
+					pending = append(pending, p.Content)
+				}
+			}
+		} else {
+			pending, perr = s.PopPendingMessages(bctx, sessionID)
+		}
 
 		_, _ = s.cache.ReleaseLock(bctx, gate, gateToken)
 		if perr != nil {
@@ -175,7 +218,15 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 			pending = []string{latestContent}
 		}
 
-		pending = coalescePending(pending)
+		if ordered {
+			// 结构化序号已按 (seq,content) 升序排好；只保留最新 N 条，不能再反转，
+			// 否则送给模型的内容顺序会与回复锚定的自然顺序相反。
+			if len(pending) > aiDebounceMaxMessages {
+				pending = pending[len(pending)-aiDebounceMaxMessages:]
+			}
+		} else {
+			pending = coalescePending(pending)
+		}
 
 		mergedEvent.Content = strings.Join(pending, "\n")
 		if mergedEvent.Extra == nil {
@@ -201,6 +252,53 @@ func (s *InboxIngressService) drainOnePending(ctx context.Context, sessionID str
 	if _, err := s.cache.LPop(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID)); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("session_id", sessionID).Msg("[Inbox][Debounce] drain pending failed (TTL will reclaim)")
 	}
+}
+
+// pendingOrderedMessage 把客户端自然序号随内容一起暂存，避免合并窗只按
+// LPush 到达顺序反转（补报时会把旧消息排到新消息之后）。
+type pendingOrderedMessage struct {
+	Seq     int64  `json:"s"`
+	EventID string `json:"e"`
+	Content string `json:"c"`
+}
+
+func (s *InboxIngressService) appendPendingOrderedMessage(ctx context.Context, sessionID string, seq int64, eventID, content string) error {
+	if s.cache == nil || sessionID == "" {
+		return nil
+	}
+	encoded, err := json.Marshal(pendingOrderedMessage{Seq: seq, EventID: eventID, Content: content})
+	if err != nil {
+		return err
+	}
+	return s.cache.LPush(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID), string(encoded), inboxPendingTTL())
+}
+
+// popPendingOrderedMessages 返回按 (Seq, 内容) 升序排列的缓冲消息；
+// 非结构化旧载荷（滚动升级期）以 Seq=0 兼容，排在最前。
+func (s *InboxIngressService) popPendingOrderedMessages(ctx context.Context, sessionID string) ([]pendingOrderedMessage, error) {
+	if s.cache == nil || sessionID == "" {
+		return nil, nil
+	}
+	items, err := s.cache.PopAll(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pendingOrderedMessage, 0, len(items))
+	for _, item := range items {
+		var p pendingOrderedMessage
+		if err := json.Unmarshal([]byte(item), &p); err != nil || p.Content == "" {
+			out = append(out, pendingOrderedMessage{Content: item})
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Seq != out[j].Seq {
+			return out[i].Seq < out[j].Seq
+		}
+		return out[i].Content < out[j].Content
+	})
+	return out, nil
 }
 
 func coalescePending(pending []string) []string {

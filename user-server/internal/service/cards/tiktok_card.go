@@ -36,7 +36,7 @@ func NewTikTokCardService() TikTokCardService {
 	return &tiktokCardService{
 		repo:             repository.NewTikTokCardRepositoryDefault(),
 		shortLinkRepo:    repository.NewShortLinkRepositoryDefault(),
-		shortLinkService: NewShortLinkService(repository.NewShortLinkRepositoryDefault(), repository.NewDomainPoolRepositoryDefault(), repository.NewShortLinkAccessRepository(repository.GetDB())),
+		shortLinkService: NewShortLinkService(repository.NewShortLinkRepositoryDefault(), repository.NewDomainPoolRepositoryDefault(), repository.NewShortLinkAccessRepositoryDefault()),
 	}
 }
 

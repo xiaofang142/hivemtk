@@ -28,20 +28,40 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	}
 
 	now := time.Now()
-	sentAt := event.Timestamp
-	if sentAt.IsZero() {
-		sentAt = now
-	} else if sentAt.After(now.Add(InboxBackfillFutureTolerance)) {
-
+	// 自然顺序口径：occurred_at 是客户端在消息发生当下冻结的时间，优先于通用
+	// timestamp；两者都缺时只能标记为不可信并用 now 兜底落库，但要在 extra 留痕，
+	// 绝不把「不知道发生时间」伪装成「现在发生」。
+	messageTime := event.OccurredAt
+	if messageTime.IsZero() {
+		messageTime = event.Timestamp
+	}
+	untrustedTime := messageTime.IsZero()
+	originalTime := messageTime
+	if untrustedTime {
+		messageTime = now
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 发生时间缺失：上报未提供 occurred_at/timestamp，落库时间按 now 记为不可信")
+	} else if messageTime.After(now.Add(InboxBackfillFutureTolerance)) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
-			Time("orig_timestamp", event.Timestamp).
-			Msg("[Inbox] 时序修正：timestamp 未来超过容差，修正为 now()")
-		sentAt = now
+			Time("orig_timestamp", messageTime).
+			Msg("[Inbox] 时序修正：发生时间未来超过容差，截断为 now 并在 extra 留痕")
+		messageTime = now
+	}
+	sentAt := messageTime
+	occurredAt := originalTime
+	if untrustedTime || originalTime.After(now.Add(InboxBackfillFutureTolerance)) {
+		occurredAt = messageTime
 	}
 
+	clientSeq := event.ClientSeq
+	replyToSeq := event.ReplyToSeq
+	occurredPtr := occurredAt
 	direction := "inbound"
 	if event.SenderType == "self" || event.SenderType == "agent" {
 		direction = "outbound"
@@ -89,6 +109,11 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		AIAgent:            event.AIAgent,
 		IsRead:             false,
 		SentAt:             sentAt,
+		OccurredAt:         &occurredPtr,
+		ClientSeq:          &clientSeq,
+		ConversationKey:    event.ConversationKey,
+		ReplyToEventID:     event.ReplyToEventID,
+		ReplyToSeq:         &replyToSeq,
 		Extra:              nil,
 		Visibility:         visibility.Visibility,
 		AudienceJSON:       append([]string{}, visibility.Audience...),
@@ -125,6 +150,20 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	}
 	for k, v := range hubIngressAuthorityExtraFromEvent(ctx, accountID, event) {
 		hub.Extra[k] = v
+	}
+	// 时序/顺序证据留痕：发生时间是冻结事实，落库时间是到达事实，两者都可能被
+	// 修正；把原始值和修正原因写进 extra，运维可对账而不需要猜。
+	if untrustedTime {
+		hub.Extra["time_untrusted"] = true
+	}
+	if !originalTime.IsZero() && !originalTime.Equal(messageTime) {
+		hub.Extra["original_occurred_at"] = originalTime.UnixMilli()
+	}
+	if event.ReplyToEventID != "" {
+		hub.Extra["reply_to_event_id"] = event.ReplyToEventID
+	}
+	if event.ReplyToSeq > 0 {
+		hub.Extra["reply_to_seq"] = event.ReplyToSeq
 	}
 	if hub.Extra != nil {
 		delete(hub.Extra, "bridge_lead_eligible")

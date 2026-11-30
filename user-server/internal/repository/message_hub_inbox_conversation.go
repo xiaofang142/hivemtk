@@ -292,7 +292,9 @@ type UpsertFromMessageInput struct {
 	LastMessageID      uint
 	LastMessagePreview string
 	LastMessageAt      time.Time
-	LastMessageFrom    string
+	// LastMessageSeq 尾部消息的客户端自然序号；nil 表示旧客户端/补录行无序号。
+	LastMessageSeq  *int64
+	LastMessageFrom string
 }
 
 // UpsertFromMessage 根据消息 upsert 会话（事务封装在 repo 内）：
@@ -342,6 +344,7 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 			LastMessageID:      in.LastMessageID,
 			LastMessagePreview: in.LastMessagePreview,
 			LastMessageAt:      &in.LastMessageAt,
+			LastMessageSeq:     in.LastMessageSeq,
 			LastMessageFrom:    in.LastMessageFrom,
 			LastActivityAt:     &in.LastMessageAt,
 		}
@@ -367,11 +370,17 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 	// 但不能把 last_message_id/preview/from 指回更早那条（消费方按尾部做排序/
 	// 未读预览）。last_message_at/last_activity_at 用 GREATEST 兜底（PG 的
 	// GREATEST 忽略 NULL，全部为 NULL 才返回 NULL）。
-	tailIsNewer := "last_message_at IS NULL OR last_message_at <= ?"
+	// 尾部判定：真实发生时间优先；同一毫秒用客户端自然序号破平，序号缺省按 0。
+	// last_message_at/last_activity_at 仍用 GREATEST 兜底，不让乱序补录把时间倒退。
+	var seq int64
+	if in.LastMessageSeq != nil {
+		seq = *in.LastMessageSeq
+	}
+	tailIsNewer := "last_message_at IS NULL OR last_message_at < ? OR (last_message_at = ? AND COALESCE(last_message_seq,0) <= ?)"
 	updates := map[string]any{
-		"last_message_id":      gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_id END", in.LastMessageAt, in.LastMessageID),
-		"last_message_preview": gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_preview END", in.LastMessageAt, in.LastMessagePreview),
-		"last_message_from":    gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_from END", in.LastMessageAt, in.LastMessageFrom),
+		"last_message_id":      gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_id END", in.LastMessageAt, in.LastMessageAt, seq, in.LastMessageID),
+		"last_message_preview": gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_preview END", in.LastMessageAt, in.LastMessageAt, seq, in.LastMessagePreview),
+		"last_message_from":    gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_from END", in.LastMessageAt, in.LastMessageAt, seq, in.LastMessageFrom),
 		"last_message_at":      gorm.Expr("GREATEST(last_message_at, ?)", in.LastMessageAt),
 		"last_activity_at":     gorm.Expr("GREATEST(last_activity_at, ?)", in.LastMessageAt),
 		"total_count":          gorm.Expr("total_count + 1"),
@@ -379,6 +388,9 @@ func (r *InboxConversationRepository) UpsertFromMessageTx(ctx context.Context, t
 		// 客户头像「新值优先、空值保旧」：与 customer_name 同语义，出站/空头像行不清掉已有值。
 		"sender_avatar":   firstNonEmpty(in.CustomerAvatar, conv.SenderAvatar),
 		"conversation_id": firstNonEmpty(in.ConversationID, conv.ConversationID),
+	}
+	if seq > 0 {
+		updates["last_message_seq"] = gorm.Expr("CASE WHEN "+tailIsNewer+" THEN ? ELSE last_message_seq END", in.LastMessageAt, in.LastMessageAt, seq, seq)
 	}
 	if in.LastMessageFrom == "customer" {
 		updates["unread_count"] = gorm.Expr("unread_count + 1")

@@ -396,4 +396,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// RunTask 的「先 count 再 create」在并发下有 TOCTOU 窗口，DB 约束才是收口。
 	// 先把历史并发重复在途会话收敛为 failed，再建索引（幂等可重入）。
 	register(NewBrowserSessionInflightUniqueMigration(db))
+	// v3.121.0：消息发生时刻/自然序号列——上报前冻结的时间与序号是收件箱顺序、
+	// AI 回复顺序的唯一权威；存量回填派生序号并标记 seq_derived（幂等可重入）。
+	register(NewMessageOrderColumnsMigration(db))
 }

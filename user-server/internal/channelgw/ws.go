@@ -646,6 +646,14 @@ func (c *wsConn) pushPump() {
 	}
 }
 
+// int64Value 把可空序号列摊平成协议字段；0 表示旧行没有序号。
+func int64Value(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
 func (c *wsConn) pushOnce() {
 	ctx, cancel := context.WithTimeout(c.baseCtx(), runtimeWSPipelineTimeout(c.baseCtx()))
 	hubs, err := c.t.pipeline.ClaimOutbound(ctx, c.channel, c.accountID, c.t.pushBatch)
@@ -670,6 +678,9 @@ func (c *wsConn) pushOnce() {
 				Content:        hub.Content,
 				MsgType:        hub.MsgType,
 				MediaURL:       hub.MediaURL,
+				// 自然顺序锚点：客户端据此把回复挂回触发它的入站消息，并按序号核对回复顺序。
+				ReplyToEventID: hub.ReplyToEventID,
+				ReplyToSeq:     int64Value(hub.ReplyToSeq),
 				// CH-37b 刀2：认领租约透出（既有列），供客户端回 ack 时原样带回做栅栏断言。
 				ClaimedAt:    hub.ClaimedAt,
 				PushAttempts: hub.PushAttempts,

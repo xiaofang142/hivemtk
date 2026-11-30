@@ -102,18 +102,23 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 		return nil, 0, err
 	}
 
-	orderBy := "pinned DESC, id DESC"
+	// 默认按客户端冻结的自然序号倒序：这才是消息真实发生顺序；
+	// 序号为 NULL 的旧行 COALESCE 到 0，再由发生时间/id 稳定破平。
+	orderBy := "pinned DESC, COALESCE(last_message_seq,0) DESC, last_message_at DESC, id DESC"
 	switch q.OrderBy {
 	case "pinned_first":
-		orderBy = "pinned DESC, last_message_at DESC"
+		orderBy = "pinned DESC, COALESCE(last_message_seq,0) DESC, last_message_at DESC, id DESC"
 	case "id_desc":
 		orderBy = "id DESC"
 	case "unread_desc":
-		orderBy = "unread_count DESC, last_message_at DESC"
+		orderBy = "unread_count DESC, last_message_at DESC, COALESCE(last_message_seq,0) DESC, id DESC"
 	case "oldest_asc":
-		orderBy = "last_message_at ASC"
+		orderBy = "last_message_at ASC, COALESCE(last_message_seq,0) ASC, id ASC"
 	case "latest_desc":
-		orderBy = "last_message_at DESC"
+		orderBy = "last_message_at DESC, COALESCE(last_message_seq,0) DESC, id DESC"
+	case "seq_desc":
+		// 显式序号倒序：与默认值一致，置顶仍最高优先级。
+		orderBy = "pinned DESC, COALESCE(last_message_seq,0) DESC, last_message_at DESC, id DESC"
 	}
 	// 待首响默认按等待时长升序：等最久的最该先被看到。
 	// 只有调用方没显式指定排序时才生效，避免覆盖前端用户的排序选择。
@@ -151,15 +156,17 @@ func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, 
 		ID             uint
 		Content        string
 		SentAt         *time.Time
+		OccurredAt     *time.Time
+		ClientSeq      *int64
 		Direction      string
 		IsAIReply      bool
 	}
 	var rows []latestHub
 	if err := r.db.WithContext(ctx).
 		Table("message_hub").
-		Select("DISTINCT ON (conversation_id) conversation_id, id, content, sent_at, direction, is_ai_reply").
+		Select("DISTINCT ON (conversation_id) conversation_id, id, content, sent_at, occurred_at, client_seq, direction, is_ai_reply").
 		Where("conversation_id IN ?", ids).
-		Order("conversation_id, sent_at DESC").
+		Order("conversation_id, COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC").
 		Find(&rows).Error; err != nil {
 		return
 	}
@@ -174,7 +181,11 @@ func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, 
 		}
 		c.LastMessageID = l.ID
 		c.LastMessagePreview = truncateUTF8Safe(l.Content, 200)
-		c.LastMessageAt = l.SentAt
+		c.LastMessageAt = l.OccurredAt
+		if c.LastMessageAt == nil {
+			c.LastMessageAt = l.SentAt
+		}
+		c.LastMessageSeq = l.ClientSeq
 		switch {
 		case l.Direction == "inbound":
 			c.LastMessageFrom = "customer"

@@ -30,6 +30,12 @@ func NewShortLinkAccessRepository(db *gorm.DB) ShortLinkAccessRepository {
 	return &shortLinkAccessRepository{db: db}
 }
 
+// NewShortLinkAccessRepositoryDefault 默认构造（全局句柄；与传 GetDB() 同语义）。
+// 与 NewShortLinkRepositoryDefault 一样，把句柄解析收回仓储层，避免 service 层直接取库。
+func NewShortLinkAccessRepositoryDefault() ShortLinkAccessRepository {
+	return NewShortLinkAccessRepository(GetDB())
+}
+
 func (r *shortLinkAccessRepository) Create(ctx context.Context, access *model.ShortLinkAccess) error {
 	return r.db.WithContext(ctx).Create(access).Error
 }

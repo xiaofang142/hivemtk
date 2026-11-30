@@ -921,12 +921,17 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	if event.IsGroup {
 		opts = append(opts, WithGroup(event.GroupID, groupNameOf(event)))
 	}
+	originalAt := event.Timestamp
+	if !event.OccurredAt.IsZero() {
+		originalAt = event.OccurredAt
+	}
 	opts = append(opts,
 		WithConversationID(event.ConversationID),
 		WithMessageID(event.EventID),
 		WithDirection("inbound"),
 		WithBusLLMSessionID(event.BusLLMSessionID),
-		WithOriginalSentAt(event.Timestamp),
+		WithOriginalSentAt(originalAt),
+		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {

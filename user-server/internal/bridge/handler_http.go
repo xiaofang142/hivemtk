@@ -1471,17 +1471,22 @@ type UnifiedGatewayMessage struct {
 	// SenderAvatar 发言者头像 URL（统一上报格式字段，与 channelgw.IngestMessage.SenderAvatar
 	// 同名同义）。QQ/微信等拿不到头像的渠道留空——空串是合法兜底，不编造占位值。
 	// JSON tag 带 omitempty：旧客户端缺此键时反序列化为零值，向后兼容。
-	SenderAvatar string         `json:"sender_avatar,omitempty"`
-	SenderType   string         `json:"sender_type"`
-	ReceiverID   string         `json:"receiver_id"`
-	Content      string         `json:"content"`
-	MsgType      string         `json:"msg_type"`
-	MediaURL     string         `json:"media_url"`
-	IsGroup      bool           `json:"is_group"`
-	GroupID      string         `json:"group_id"`
-	GroupName    string         `json:"group_name"`
-	Timestamp    int64          `json:"timestamp"`
-	Extra        map[string]any `json:"extra"`
+	SenderAvatar string `json:"sender_avatar,omitempty"`
+	SenderType   string `json:"sender_type"`
+	ReceiverID   string `json:"receiver_id"`
+	Content      string `json:"content"`
+	MsgType      string `json:"msg_type"`
+	MediaURL     string `json:"media_url"`
+	IsGroup      bool   `json:"is_group"`
+	GroupID      string `json:"group_id"`
+	GroupName    string `json:"group_name"`
+	Timestamp    int64  `json:"timestamp"`
+	// 自然顺序字段（客户端冻结，重试不重算；旧客户端缺键时为零值兼容）。
+	OccurredAt      int64          `json:"occurred_at,omitempty"`
+	ClientSeq       int64          `json:"client_seq,omitempty"`
+	ConversationKey string         `json:"conversation_key,omitempty"`
+	ReplyToEventID  string         `json:"reply_to_event_id,omitempty"`
+	Extra           map[string]any `json:"extra"`
 }
 
 // HandleGateway 统一渠道入口：identify_code 鉴权（BridgeIngressGuard）+ 租户自证。
@@ -1586,7 +1591,9 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 			ing.Messages = append(ing.Messages, &HTTPIngestMessage{
 				EventID: m.EventID, SenderID: m.SenderID, SenderName: m.SenderName, SenderAvatar: m.SenderAvatar, SenderType: m.SenderType,
 				Content: m.Content, MsgType: m.MsgType, MediaURL: m.MediaURL, ConversationID: conv,
-				IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp, Extra: m.Extra,
+				IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp,
+				OccurredAt: m.OccurredAt, ClientSeq: m.ClientSeq,
+				ConversationKey: m.ConversationKey, ReplyToEventID: m.ReplyToEventID, Extra: m.Extra,
 			})
 		}
 		c.Set("bridge_gateway_ingest_req", ing)
@@ -1662,7 +1669,9 @@ func (h *BridgeIngestHandler) handleGatewayBridgeIngest(c *gin.Context, channel,
 		ing.Messages = append(ing.Messages, &HTTPIngestMessage{
 			EventID: m.EventID, SenderID: m.SenderID, SenderName: m.SenderName, SenderAvatar: m.SenderAvatar, SenderType: m.SenderType,
 			Content: m.Content, MsgType: m.MsgType, MediaURL: m.MediaURL, ConversationID: conv,
-			IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp, Extra: m.Extra,
+			IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp,
+			OccurredAt: m.OccurredAt, ClientSeq: m.ClientSeq,
+			ConversationKey: m.ConversationKey, ReplyToEventID: m.ReplyToEventID, Extra: m.Extra,
 		})
 	}
 	b, _ := json.Marshal(ing)
@@ -1675,9 +1684,20 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 	if eventID == "" {
 		eventID = uuid.NewString()
 	}
-	ts := m.Timestamp
-	if ts == 0 {
-		ts = time.Now().UnixMilli()
+	tsMillis := m.OccurredAt
+	if tsMillis == 0 {
+		tsMillis = m.Timestamp
+	}
+	// 不再用 now() 补零：发生时间只能来自客户端冻结值或显式 diagnostic 兜底，
+	// 否则重试/补报会把历史消息的时间改写为到达时间，破坏自然顺序。
+	// UnixMilli(0) 是 1970-01-01，必须显式转成 time.Time{} 才表示「时间未知」。
+	var ts time.Time
+	if tsMillis != 0 {
+		ts = time.UnixMilli(tsMillis)
+	}
+	var occurredAt time.Time
+	if m.OccurredAt != 0 {
+		occurredAt = time.UnixMilli(m.OccurredAt)
 	}
 	msgType := strings.TrimSpace(m.MsgType)
 	if msgType == "" {
@@ -1687,7 +1707,10 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 	if senderType == "" {
 		senderType = "customer"
 	}
-	conv := strings.TrimSpace(m.ConversationID)
+	conv := strings.TrimSpace(m.ConversationKey)
+	if conv == "" {
+		conv = strings.TrimSpace(m.ConversationID)
+	}
 	if conv == "" {
 		conv = strings.TrimSpace(m.SenderID)
 	}
@@ -1718,7 +1741,10 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 		// SenderAvatar 与 media_url 同列宽口径，入库前收口；QQ/微信拿不到时为空串（合法兜底）。
 		SenderAvatar: model.TruncateMediaURL(m.SenderAvatar),
 		SenderType:   senderType, ReceiverID: receiver, MsgType: msgType, Content: m.Content,
-		MediaURL: m.MediaURL, ConversationID: conv, IsGroup: m.IsGroup, GroupID: m.GroupID,
-		Extra: extra, Timestamp: time.UnixMilli(ts),
+		MediaURL: m.MediaURL, ConversationID: conv, ConversationKey: m.ConversationKey,
+		ClientSeq: m.ClientSeq, ReplyToEventID: m.ReplyToEventID,
+		OccurredAt: occurredAt,
+		IsGroup:    m.IsGroup, GroupID: m.GroupID,
+		Extra: extra, Timestamp: ts,
 	}
 }
