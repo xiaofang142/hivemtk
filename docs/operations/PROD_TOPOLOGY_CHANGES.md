@@ -12,7 +12,11 @@
 - **修复 A2**：`message_hub_group_thread.go` 以 hub 的 `conversation_key` 为稳定键，legacy `group_id` 通过两遍映射归并到同一稳定键，`group_name` 退化为显示名；`GroupKey=platform|account|stable`，`MemberCount` 按稳定键聚合。前端 `groupKeyFor` 优先用服务端显式 `group_key`，无值时才回退名称，兼容旧数据。
 - **修复 A3（数据归一化）**：新增 `v3_122_0_inbox_order_normalize.go` + `migrations/107_inbox_order_normalize.sql`，幂等重算 `inbox_conversations.last_message_seq`（派生值清空、真实客户端序号回填），并按迁移 105 同口径把超过 10 分钟仍 pending 的逐消息处置收敛为 `skipped/stale_pending_reconciled`；Down 只记日志不恢复错误派生值。
 - **测试**：新增 `TestInboxGroupedPagination_EffectiveSeqBeatsDerived`（旧 20800 派生 + 真值 573 → 折叠后代表卡应为稳定会话、seq=573、显示名为最新标题），更新 `inbox_t10_test.go` 的 GroupKey 预期为稳定 `gid-flag`，前端 `inbox_t10_view.test.js` 增加显式 `group_key` 优先断言。`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（证据 `/tmp/gotest-auto-fix-final2.log`）；前端 `npm run lint:check` 0 errors / 6 既有 warnings（`/tmp/npm-lint-auto-fix.log`），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-auto-fix.log`）。
-- **发布**：待本轮完成。
+- **提交/推送**：`b0aaae228 fix(inbox): normalize effective natural order for grouped cards`（10 个文件，+454/-26）已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 两道密钥闸 GREEN。
+- **链 A（user-server）**：从 `b0aaae228` 发布（日志 `/tmp/deploy-api-auto-fix.log`），`go test 全绿（rc=0）`，容器/公网 health + 默认口令探针 GREEN。二进制 SHA-256 `68774e08cd91d73d…`，运行镜像 `c0467fadc47e008d779`，回滚 `mtk-user-server:rollback-20261130-203543` + `user-server.bak-20261130-203543`，`deploy/.api-deploy-state.json` 已更新。
+- **链 D（SPA）**：`npm run build` buildId `b0aaae228-1796042240781`；生产机备份 `user-web.snapshot-20261130-203728.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（排除 `.user.ini`，退出 0）；本机与公网 `https://work.xapptool.cn/` 均验证 `assets/index-CeeJgsGk.js`。
+- **线上复核（只读）**：tenant 18 的 `inbox_conversations` 共 378 行，`max(last_message_seq)=2173`，`>10000` 的派生噪声 0 行；`conversation_message_dispositions` 中超过 10 分钟仍 pending 的记录 0 条；最近 30 分钟 `message_hub` 新格式 1586 行（真实 `client_seq`、`seq_derived=false`、稳定 `conversation_key`），最大序号 2173 ⇒ v3.122.0 已应用。ego-browser `hivemtk-online`（space 47）精确点击「刷新」后，`GET /api/inbox/conversations?page=1&page_size=50&grouped=true` 返回 `total=33`，三页无重复 `group_key`；首页代表卡为真实序号 2207/1498、时间 20:38 的群卡，旧名称卡（seq 为空、17:42）排在后面。TaskSpace 已 `finish({keep:[]})` 关闭。
+- **边界**：本轮仍不绕过 `capability_mapping_missing`，不代充 SenseNova/DashScope 额度，不把 channel_accounts ID 伪装成 qq_accounts ID；这些下游阻塞继续按运营侧可信映射/账号绑定/额度处理。
 
 ## 2026-11-30 · 统一收件箱群卡片分页修复（已发布）
 
