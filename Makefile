@@ -702,6 +702,8 @@ audit:
 	@python3 scripts/check-i18n-coverage.py
 	@echo "── 文本编码：非 UTF-8 字节 / U+FFFD 替身字符 / 双重编码签名（替身只放行 text-encoding.baseline 登记的刻意用法）──"
 	@python3 scripts/check-text-encoding.py
+	@echo "── SQL 种子/迁移不得含明文凭证（T-P0-0023：merchant_key/appKey/私钥/高熵串；反向测试 bash scripts/check-sql-secrets.test.sh）──"
+	@python3 scripts/check-sql-secrets.py
 	@echo "── 已清零的假性未完成资产（假回执/假状态/零装配点）不得长回来 ──"
 	@bash scripts/check-cleared-fake-assets.sh --repo .
 	@echo "── 用例不得在被调函数能交回 (nil, nil) 的返回值上未判空即解引用 ──"
