@@ -133,7 +133,9 @@ func (c *PlatformConnectivityController) TestConnectivity(ctx *gin.Context) {
 // 写的是**平台默认行**（config_params 的 platform.api_host），不是租户覆盖行：
 // 平台地址是部署级事实（这台部署连哪个平台），按租户分叉会让一个租户填错
 // 地址就把全租户的资产市场/订阅/钱包一起拉空。守卫在 service 层
-// （UpdatePlatformDefault 只放行 platformScopedParams 里的键）。
+// （UpdatePlatformDefault 要求 authctx 平台运营方标记 + 键在 platformScopedParams 里）；
+// 本端点的调用方经 systemAdmin 组的 PlatformOperatorMiddleware，标记已写入
+// ctx.Request.Context()，这里原样透传即可。
 //
 // 与参数中心通用页面（PUT /api/manage/config-params/platform/api_host）的关系：
 // 通用页面在 SaaS 模式下会落进租户覆盖行（UpdateValue 见到租户 ctx 就走租户分支），

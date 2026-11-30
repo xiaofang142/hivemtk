@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
@@ -39,6 +41,13 @@ func seedPlatformHostParam(t *testing.T, db *gorm.DB, def string) {
 	}
 }
 
+// platformOperatorCtx 模拟「已经过 PlatformOperatorMiddleware」的请求 ctx：
+// 中间件在角色与首租户判定都通过后，用 authctx.WithPlatformOperator 把标记
+// 写进 c.Request.Context()。service 层只认这个标记。
+func platformOperatorCtx(tenantID uint) context.Context {
+	return authctx.WithPlatformOperator(tenantCtx(tenantID))
+}
+
 // TestUpdatePlatformDefaultWritesBaseRowInSaaSMode 是本组的主判据：
 // 带租户 ctx 的写入必须落在**平台默认行**上，不是租户覆盖行。
 func TestUpdatePlatformDefaultWritesBaseRowInSaaSMode(t *testing.T) {
@@ -47,7 +56,7 @@ func TestUpdatePlatformDefaultWritesBaseRowInSaaSMode(t *testing.T) {
 	svc, db := setupTenantParamFixture(t)
 	seedPlatformHostParam(t, db, "http://old.example.com")
 
-	ctxA := tenantCtx(41)
+	ctxA := platformOperatorCtx(41)
 	if err := svc.UpdatePlatformDefault(ctxA, "platform", "api_host", "https://new.example.com", 7); err != nil {
 		t.Fatalf("平台默认值写入被拒: %v", err)
 	}
@@ -72,6 +81,55 @@ func TestUpdatePlatformDefaultWritesBaseRowInSaaSMode(t *testing.T) {
 	}
 }
 
+// TestUpdatePlatformDefaultRequiresPlatformOperator 钉住 F-S079-01 的核心。
+//
+// 「键是平台级」只回答**写哪里**，不回答**谁能写**。此前 UpdatePlatformDefault
+// 只校验键，于是任何能直接调到 service 的代码（绕过
+// PlatformOperatorMiddleware 的路由守卫）都能改全体租户共用的 LLM/Embedding/
+// Rerank 指向。现在身份判定 fail-closed：没有 authctx 标记 ⇒ 在任何 DB 写入
+// 之前拒绝，平台默认行与租户覆盖行都必须保持原样。
+func TestUpdatePlatformDefaultRequiresPlatformOperator(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
+	svc, db := setupTenantParamFixture(t)
+	seedPlatformHostParam(t, db, "http://old.example.com")
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"普通租户 ctx（无平台运营方标记）", tenantCtx(41)},
+		{"进程背景 ctx", context.Background()},
+		{"nil ctx", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := svc.UpdatePlatformDefault(tc.ctx, "platform", "api_host", "https://evil.example.com", 7)
+			if !errors.Is(err, ErrPlatformOperatorRequired) {
+				t.Fatalf("缺少平台运营方标记必须返回 ErrPlatformOperatorRequired，实际=%v", err)
+			}
+		})
+	}
+
+	// 平台默认行必须没变：拒绝必须发生在 repo.UpdateValue 之前。
+	var base model.ConfigParam
+	if err := db.Where("param_group = ? AND key = ?", "platform", "api_host").First(&base).Error; err != nil {
+		t.Fatal(err)
+	}
+	if base.Value != "http://old.example.com" {
+		t.Fatalf("被拒的写入不得改平台默认行，实际=%q", base.Value)
+	}
+
+	// 也不许悄悄落成租户覆盖行。
+	var n int64
+	if err := db.WithContext(tenantCtx(41)).Model(&model.TenantConfigParam{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("被拒的写入不得留下租户覆盖行，实际 %d 行", n)
+	}
+}
+
 // TestUpdatePlatformDefaultRejectsTenantScopedParams 钉住守卫方向：
 // 这条通道**只**放行平台级参数。若让它能写任意键，租户就能通过它改写
 // 全体租户的默认值 —— 那正是 UpdateValue 刻意不让人做的事。
@@ -81,7 +139,7 @@ func TestUpdatePlatformDefaultRejectsTenantScopedParams(t *testing.T) {
 	svc, db := setupTenantParamFixture(t)
 	seedBaseParam(t, db, "limits", "max_items", "10")
 
-	err := svc.UpdatePlatformDefault(tenantCtx(41), "limits", "max_items", "999", 7)
+	err := svc.UpdatePlatformDefault(platformOperatorCtx(41), "limits", "max_items", "999", 7)
 	if err == nil {
 		t.Fatal("非平台级参数必须被平台默认值通道拒下")
 	}
@@ -106,7 +164,7 @@ func TestUpdatePlatformDefaultRejectsUnknownParam(t *testing.T) {
 	svc, db := setupTenantParamFixture(t)
 	_ = db
 
-	if err := svc.UpdatePlatformDefault(context.Background(), "platform", "not_exist", "x", 1); err == nil {
+	if err := svc.UpdatePlatformDefault(platformOperatorCtx(41), "platform", "not_exist", "x", 1); err == nil {
 		t.Fatal("未知键必须报错")
 	}
 }
@@ -137,7 +195,7 @@ func TestUpdatePlatformDefaultInvalidatesTenantCache(t *testing.T) {
 	svc, db := setupTenantParamFixture(t)
 	seedPlatformHostParam(t, db, "http://old.example.com")
 
-	ctxA := tenantCtx(41)
+	ctxA := platformOperatorCtx(41)
 	// 先读一次，把值灌进缓存
 	if got := svc.GetString(ctxA, "platform", "api_host", ""); got != "http://old.example.com" {
 		t.Fatalf("首次读取应得默认值，实际=%q", got)

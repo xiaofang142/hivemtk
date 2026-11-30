@@ -4,6 +4,7 @@ import (
 	"context"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/service"
 )
 
@@ -33,7 +34,13 @@ func wireLLMConfigParamsWith(cp globalOverridePlatformConfigParams) []string {
 	})
 
 	llmpkg.SetLLMOverrideWriter(func(ctx context.Context, raw string, actorID uint) error {
-		return cp.UpdatePlatformDefault(ctx, "llm", "global_override", raw, actorID)
+		// F-S079-01：这是平台级写口的装配点，上下文在这里显式声明平台运营方意图。
+		// 依据：llm.global_override 是全部署共享值（读取点固定用 context.Background()），
+		// 写侧唯一入口是挂在 PlatformOperatorMiddleware 之上的 PUT /api/llm/llm-config；
+		// aiagent/llm 无法反向依赖 service，写入口在包内以 context.Background() 起 ctx，
+		// 请求上的标记传不过来，所以由装配层补标记。service 侧仍 fail-closed：
+		// 没走到本闭包的直接调用拿不到标记，一律拒绝。
+		return cp.UpdatePlatformDefault(authctx.WithPlatformOperator(ctx), "llm", "global_override", raw, actorID)
 	})
 
 	return []string{"llm.global_override"}

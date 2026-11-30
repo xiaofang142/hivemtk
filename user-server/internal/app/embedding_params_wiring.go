@@ -4,6 +4,7 @@ import (
 	"context"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/service"
 )
 
@@ -34,7 +35,11 @@ func wireEmbeddingConfigParamsWith(cp globalOverridePlatformConfigParams) []stri
 	})
 
 	llmpkg.SetEmbeddingOverrideWriter(func(ctx context.Context, raw string, actorID uint) error {
-		return cp.UpdatePlatformDefault(ctx, "embedding", "global_override", raw, actorID)
+		// F-S079-01：平台级写口装配点，显式声明平台运营方意图。依据同 llm 那批：
+		// embedding.global_override 是部署共享值，写侧唯一入口是挂
+		// PlatformOperatorMiddleware 的 PUT /api/llm/embedding-config；aiagent/llm
+		// 在包内用 context.Background() 起 ctx，请求标记传不过来，只能由装配层补。
+		return cp.UpdatePlatformDefault(authctx.WithPlatformOperator(ctx), "embedding", "global_override", raw, actorID)
 	})
 
 	return []string{"embedding.global_override"}

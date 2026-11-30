@@ -15,6 +15,7 @@ import (
 	llmpkg "hivemtk-user/internal/aiagent/llm"
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -868,6 +869,13 @@ func normalizeValueForType(valueType, newValue string) (string, error) {
 	return strconv.FormatBool(b), nil
 }
 
+// ErrPlatformOperatorRequired 平台级参数写入缺少平台运营方授权上下文。
+//
+// 单独成哨兵而不是复用「不是平台级参数」：两者是完全不同的拒绝原因——
+// 前者是**调用者身份**不够（换人/换入口再试有意义），后者是**目标键**选错
+// （换键才有意义）。混在一句里会让排障和审计都读不出真实原因。
+var ErrPlatformOperatorRequired = errors.New("平台级参数仅平台运营方可写：调用方缺少平台运营方授权")
+
 // UpdatePlatformDefault 更新**平台默认值**（config_params 表本体），不写租户覆盖行。
 //
 // 为什么需要这条独立入口：SaaS 模式下 UpdateValue 看到请求 ctx 带着租户绑定，
@@ -882,14 +890,25 @@ func normalizeValueForType(valueType, newValue string) (string, error) {
 //
 // 判据放在 service 层而不是 controller 层：controller 不知道自己写的是
 // 哪一档，而「这一键是不是平台级」是 config_param_tenant_scope.go 里的事实。
-// 守卫放在 service ⇒ 任何调用方都绕不过去。
 //
-// 只允许写 platformScopedParams 里的键：这条路径绕过租户分支，
-// 若让它能写任意键，租户就能通过它改写全体租户的默认值 —— 那正是
-// UpdateValue 刻意不让人做的事。
+// 两道门，缺一不可（F-S079-01）：
+//  1. 调用者身份：ctx 必须带 authctx 平台运营方标记。HTTP 入口的标记只由
+//     middleware.PlatformOperatorMiddleware 在角色 + 首租户判定都通过后写入；
+//     平台自有的进程内写口（app/*_params_wiring.go）在装配点显式补标记并注明
+//     依据。直接调用 service 的代码没有标记 ⇒ 拒绝。此前这里只校验「键是平台级」，
+//     等于把「谁能写」交给「写哪个键」回答 —— 绕过路由中间件的调用方畅通无阻。
+//  2. 目标键：只允许写 platformScopedParams 里的键。这条路径绕过租户分支，
+//     若让它能写任意键，租户就能通过它改写全体租户的默认值 —— 那正是
+//     UpdateValue 刻意不让人做的事。
+//
+// 身份门排在键白名单之前：未授权的调用者不应从报错里得知哪些键是平台级
+// （那本身就是一份部署配置清单）。
 func (s *ConfigParamService) UpdatePlatformDefault(ctx context.Context, group, key, newValue string, actorID uint) error {
 	if s.repo == nil {
 		return repoNotInitializedErr
+	}
+	if !authctx.IsPlatformOperator(ctx) {
+		return ErrPlatformOperatorRequired
 	}
 	full := fullParamKey(group, key)
 	if _, isPlatformScoped := platformScopedParams[full]; !isPlatformScoped {

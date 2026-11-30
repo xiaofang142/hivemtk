@@ -4,6 +4,7 @@ import (
 	"context"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/service"
 )
 
@@ -30,7 +31,11 @@ func wireRerankConfigParamsWith(cp globalOverridePlatformConfigParams) []string 
 	})
 
 	llmpkg.SetRerankOverrideWriter(func(ctx context.Context, raw string, actorID uint) error {
-		return cp.UpdatePlatformDefault(ctx, "rerank", "global_override", raw, actorID)
+		// F-S079-01：平台级写口装配点，显式声明平台运营方意图。依据同 llm/embedding：
+		// rerank.global_override 是部署共享值，写侧唯一入口是挂
+		// PlatformOperatorMiddleware 的 PUT /api/llm/rerank-config；aiagent/llm
+		// 在包内用 context.Background() 起 ctx，请求标记传不过来，只能由装配层补。
+		return cp.UpdatePlatformDefault(authctx.WithPlatformOperator(ctx), "rerank", "global_override", raw, actorID)
 	})
 
 	return []string{"rerank.global_override"}

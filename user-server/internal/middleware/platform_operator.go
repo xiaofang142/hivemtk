@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"hivemtk-user/internal/pkg/authctx"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -60,6 +61,7 @@ func PlatformOperatorMiddleware() gin.HandlerFunc {
 
 		// 离线单机：没有跨租户这回事，全部放行。
 		if !tenant.IsMultiTenant() {
+			markPlatformOperator(c)
 			c.Next()
 			return
 		}
@@ -93,8 +95,19 @@ func PlatformOperatorMiddleware() gin.HandlerFunc {
 			})
 			return
 		}
+		markPlatformOperator(c)
 		c.Next()
 	}
+}
+
+// markPlatformOperator 把「已通过平台运营方判定」写进 request context。
+//
+// service 层拿到的是 c.Request.Context()，看不到 gin.Context 上的键；这里把
+// 判定结果落到标准 ctx，UpdatePlatformDefault 之类的平台级写口才能做
+// fail-closed 判定（F-S079-01）。gin 的 c.Set 仍保留给控制器用，但授权判定
+// 的唯一凭据是 ctx 上的标记。
+func markPlatformOperator(c *gin.Context) {
+	c.Request = c.Request.WithContext(authctx.WithPlatformOperator(c.Request.Context()))
 }
 
 // platformOperatorCacheTTL 首租户判定的缓存时长。
