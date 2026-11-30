@@ -4,6 +4,18 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 商户/租户上报信息失真修复（已发布：平台链 + 线上 .env 变更）
+
+- **根因 1（商户名被租户覆盖）**：平台 `platform-server/internal/repository/merchant.go` 的 `UpsertFromRegistration` 在 `ON CONFLICT(merchant_key)` 时用租户登记的 `name/contact_email/contact_phone/install_id/updated_at` 刷新已有商户行，调用链为 `internal/service/tenant_registration_service.go:172-177` 的 `syncMerchant`（每次租户登记都会触发）。结果商户列表展示的是**最近注册的租户公司名**，而非部署方身份（线上从「萧天少」变为「武汉立吉美医疗美容诊所有限公司」）。镜像失败只记日志、不回滚。
+- **修复 1**：`UpsertFromRegistration` 冲突时仅在新 `deploy_mode` 非空时刷新部署模式，否则 `DoNothing`；`name/contact_email/contact_phone/install_id/updated_at` 一律不再被租户登记覆盖（仅 INSERT 时取登记值）。TDD 覆盖「新建带登记身份」「已存在身份不被覆盖且 updated_at 不变」，`go test ./internal/repository -run TestUpsertFromRegistration` GREEN。
+- **根因 2（租户注册 IP 变成网关 IP）**：线上 user-server `.env` 设 `TRUSTED_PROXIES=127.0.0.1,::1`，但 user-server 跑在 Docker `hivemtk-cloud` 网络内，宿主机 nginx `workapi.xapptool.cn` 反代到 `127.0.0.1:8204` 后，容器内看到的对端是网桥网关 `172.21.0.1`，不在可信名单 → gin 忽略 `X-Forwarded-For`，`ctx.ClientIP()` 返回 `172.21.0.1`，经 `tenant.go:57 → service/tenant.go:158` 写入 `tenants.init_ip`，并经 `service/tenant.go:504` 上报平台 `tenant_registrations.init_ip`。自 2026-11-17 09:43 起 23 条平台登记 / 24 条用户端租户 IP 被污染为网关 IP（更早记录为真实公网 IP）；关联审计记录见本文件 2026-11-17 条目（当时误判「反代对端=127.0.0.1」）。商户 IP `101.35.252.112` 是部署出口 IP，属正常。
+- **生产变更 2**：线上 `/www/wwwroot/hivemtk/user-server/.env` 第 41 行改为 `TRUSTED_PROXIES=127.0.0.1,::1,172.21.0.1`；备份 `.env.bak-trusted-proxies-20261130-140255`。`docker compose up -d --force-recreate user-server` 重载 env_file（仅 `docker restart` 不会重载）。日志确认 `[proxy] 可信反代名单来自 env TRUSTED_PROXIES：127.0.0.1,::1,172.21.0.1（3 条）`，真实请求日志出现 `client_ip":"171.213.186.250"`（XFF 已生效），容器 Up。
+- **根因 3（活跃商户数恒为 0）**：带签名的心跳只刷新平台 `platform_installs`（`last_seen` 正常），不刷新 `merchants.last_seen_at`；`merchantRepo.UpdateLastSeen` 仅由 `POST /merchant-api/logs/report` 调用，该路径现需 HMAC 且 user-server 不再调用（`api_logs` 0 行）；`cache.AddMerchantInfo → async_process.go:202 UpdateContactInfo` 无调用方（死代码）。于是 `merchants.last_seen_at` 一直为 NULL，统计 `active_merchants=0`。
+- **修复 3**：`platform-server/internal/service/heartbeat_service.go` 中带 merchant_key 的签名心跳同步调用 `UpdateMerchantFields`，写入 `last_seen_at=now`、`ip=req.ClientIP`（非空时）及合法非空的 `deploy_mode`；失败仅告警。TDD `TestReceiveHeartbeat_MirrorsLastSeenAndIPToMerchantWhenSigned`，未签名心跳不镜像字段。
+- **前端**：平台 Web 租户管理列表在「联系方式」后新增「注册 IP / Registration IP」列（`src/views/platform/tenant/List.vue`，zh-CN/en-US i18n）。客户清单在**租户管理**（线上 89 条），不是商户管理（2 个部署实例）。
+- **发布与验证**：`deploy.sh platform-server` / `deploy.sh platform-web` 均成功，公网 `/health` 与 `https://manage.xapptool.cn/` 200；`go build/vet ./...`、目标 Go 测试、`make web-lint && make web-test`（8 files / 35 tests）全绿。**存量 IP 不回填**：被污染的 `172.21.0.1` 无法从登记链路忠实还原，`login_events.ip` 是登录 IP 而非注册 IP，不得伪造回填。
+- **代码仓提示**：平台侧代码改动在 `hivemtk-platform`（master → origin）；本条登记在 `hivemtk-user` 的生产拓扑台账。
+
 ## 2026-11-28 · 全局 LLM/Vectors 覆盖写入平台默认行（待发布）
 
 - **根因**：`llm.global_override` / `embedding.global_override` 的 writer 误用 `ConfigParamService.UpdateValue`，管理端 JWT 带租户上下文时写 `tenant_config_params`，而全局覆盖读取按平台默认解析；线上 `PUT /api/llm/llm-config` 返回 400 `INVALID_PARAM_1001 保存失败`，配置即使提交也不生效。
