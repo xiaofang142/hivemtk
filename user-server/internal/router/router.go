@@ -73,23 +73,6 @@ func isSameOrigin(origin string, r *http.Request) bool {
 	return origin == requestScheme(r)+"://"+r.Host
 }
 
-func sseOriginAllowed(origin string, r *http.Request) bool {
-	if isSameOrigin(origin, r) {
-		return true
-	}
-	if origin == "" {
-		return false
-	}
-	for _, list := range [][]string{sseAllowedCORSOrigins, allowedCORSOrigins} {
-		for _, a := range list {
-			if a == origin {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func parseCORSOrigins(s string) []string {
 	if s == "" {
 		return nil
@@ -128,15 +111,10 @@ func corsMiddleware(c *gin.Context) {
 			}
 		default:
 
-			fullPath := c.Request.URL.Path
-			if strings.HasSuffix(fullPath, "/outbox/sse") || strings.Contains(fullPath, "outbox/sse") {
-				allow = sseOriginAllowed(origin, c.Request)
-			} else {
-				for _, a := range allowedCORSOrigins {
-					if a == origin {
-						allow = true
-						break
-					}
+			for _, a := range allowedCORSOrigins {
+				if a == origin {
+					allow = true
+					break
 				}
 			}
 		}
@@ -281,9 +259,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		BucketSize: service.GlobalConfigParam().GetInt(context.Background(), "ratelimit", "global_bucket", 20000),
 		Enabled:    true,
 		ExemptPaths: []string{
-			// 只保留 canonical 总线端点：批量上报与 WS 不能被全局桶 429。
+			// 只保留 canonical 总线端点：批量上报不能被全局桶 429。
+			// WS 端点已随总线 WS 传输下线，不再需要豁免。
 			"/api/channelbus/ingest",
-			"/api/channelbus/ws",
 		},
 	}))
 

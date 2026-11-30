@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"time"
 
 	"runtime/debug"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tracing"
@@ -20,11 +22,22 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if s.hubRepo == nil {
 		return nil
 	}
-	accountID := "default"
+	// account_id 必须由链路显式给出（四条链路都写 Extra["account_id"]）。
+	// **不再回落 "default"**：回落会让「链路漏填」变成「消息静默落进一个叫 default
+	// 的假账号」，既查不出是谁发的，也无法用识别码解析回真实账号。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
+	}
+	if accountID == "" {
+		logger.Ctx(ctx).Error().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 拒绝落库：链路未提供 account_id（禁止回落 default）")
+		return errors.New("inbox: event missing account_id")
 	}
 
 	now := time.Now()
@@ -429,11 +442,20 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 	if s.hubRepo == nil {
 		return nil
 	}
-	accountID := "default"
+	// 同 persistMessage：不回落 default。历史补拉若缺 account_id，跳过并留痕，
+	// 不中断主流程（历史不是实时路径，丢一条比写错归属好）。
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
+	}
+	if accountID == "" {
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Msg("[Inbox] 跳过历史落库：未提供 account_id（禁止回落 default）")
+		return nil
 	}
 	hub := &model.MessageHub{
 		// 同 persistMessage：非文本空 event_id 兜底哈希并入类型与媒体（002-multi-type-messages）。

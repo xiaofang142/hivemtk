@@ -30,9 +30,12 @@ func TestWireBridgeGlobals_SetsIngressGlobalAndReturnsHandler(t *testing.T) {
 	}
 }
 
-// 源形状守卫：全局注册三件套（SSE publisher/账号仓储/归属 checker）在
-// app/bridge_wiring.go 各一次，且 R-B1 msg_id=ContentHashMsgID 与
-// PublishCtx 租户口径逐字节随迁；本文件不得新造 InboxIngressService 实例。
+// 源形状守卫：全局注册（账号仓储 / 归属 checker）在 app/bridge_wiring.go 各一次；
+// 本文件不得新造 InboxIngressService 实例。
+//
+// SSE 相关断言（SetGlobalSSEPublisher / GlobalSSEBus.PublishCtx /
+// ContentHashMsgID 的 SSE 推送口径）已随 SSE 出站通道下线一并移除——
+// 那些代码不再存在于 bridge_wiring.go，断言它们就是在守卫已删除的东西。
 func TestWireBridgeGlobals_ClosuresMovedByteForByte(t *testing.T) {
 	src, err := os.ReadFile("bridge_wiring.go")
 	if err != nil {
@@ -40,13 +43,9 @@ func TestWireBridgeGlobals_ClosuresMovedByteForByte(t *testing.T) {
 	}
 	body := string(src)
 	for _, want := range []string{
-		"service.SetGlobalSSEPublisher(",
 		"bridge.RegisterBridgeAccountRepo(",
 		"bridge.RegisterOwnershipChecker(",
-		"service.ContentHashMsgID(",
-		"bridge.GlobalSSEBus.PublishCtx(",
 		"acc.UserID == 0 || acc.UserID == userID",
-		"msg_id|conversation_id",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("bridge_wiring.go 缺少随迁片段 %q", want)

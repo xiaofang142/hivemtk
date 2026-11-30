@@ -11,7 +11,6 @@ import (
 
 	"hivemtk-user/internal/model"
 
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"hivemtk-user/internal/repository"
@@ -59,30 +58,7 @@ func (s *InboxIngressService) DeliverOutbound(ctx context.Context, h *model.Mess
 		return err
 	}
 
-	if GlobalSSEPublisher != nil && h != nil && h.ID != 0 {
-		// 派生带租户的 ctx（认领要 UPDATE message_hub，on 模式下无租户即被守卫拒绝），
-		// 口径同 bridge_outbound.go 的同名调用点。
-		pubCtx := tenant.BackgroundWithTenant(ctx)
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Errorf("[SSE] GlobalSSEPublisher panic recovered in DeliverOutbound: %v", r)
-				}
-			}()
-			GlobalSSEPublisher(
-				pubCtx,
-				h.Platform, h.AccountID,
-				uint64(h.ID),
-				h.ConversationID,
-				h.MsgType,
-				h.ReceiverID,
-				h.Content,
-				h.MediaURL,
-				h.IsAIReply,
-				h.SentAt,
-			)
-		}()
-	}
+	// SSE 推送已移除：出站走 GET /api/channelbus/outbox 轮询，无需唤醒协程。
 
 	tracing.RecordNode(ctx, tracing.NodeSpan{
 		TraceID:        h.TraceID,

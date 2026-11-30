@@ -34,7 +34,8 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 	// sendOutbound 已在 sender 前建立 canonical pending 行。桥接 sender 只负责
 	// 让扩展看到这条行，不能再自建第二条 outbound（CS01/02/04 实测双行）。
 	if canonical := outboundCanonicalFromContext(ctx); canonical != nil && canonical.ID != 0 {
-		publishBridgeOutboundWake(ctx, channel, accountID, canonical)
+		// 出站行已由 sendOutbound 建立，扩展通过 GET /outbox 轮询认领。
+		// 原这里还会 SSE 唤醒扩展；SSE 已下线，唤醒不再需要。
 		return true
 	}
 	// Markdown 清洗已在 sendOutbound 的 RenderForChannel 里完成（specs/024 T404）：
@@ -156,8 +157,6 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 				logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").Msg("failed to upsert inbox_conversations for outbound")
 			}
 		}
-
-		publishBridgeOutboundWake(ctx, channel, accountID, persisted)
 
 		enqueueAbnormal := ""
 		enqueueStatus := tracing.StatusOk
@@ -296,43 +295,4 @@ func bridgeOutboundExtra(ctx context.Context, hubMsg *model.MessageHub, cardsFal
 		}
 	}
 	return extra
-}
-
-// publishBridgeOutboundWake 把一条 bridge outbound canonical 行推给扩展 SSE。
-// 只对 pending/inflight 发唤醒；已 sent/delivered 的行不需要扩展再认领。
-func publishBridgeOutboundWake(ctx context.Context, channel WebhookChannel, accountID string, row *model.MessageHub) {
-	if GlobalSSEPublisher == nil || row == nil || row.ID == 0 {
-		return
-	}
-	if row.Status != "pending" && row.Status != "inflight" {
-		return
-	}
-	logger.Ctx(ctx).Debug().
-		Int("hub_id", int(row.ID)).
-		Str("channel", string(channel)).
-		Str("account_id", accountID).
-		Str("conv_id", row.ConversationID).
-		Msg("[SSE] webhook_outbound calling GlobalSSEPublisher")
-	// 派生带租户的 ctx（认领要 UPDATE message_hub，on 模式下无租户即被守卫拒绝），
-	// 口径同 bridge_outbound.go 的同名调用点。
-	pubCtx := tenant.BackgroundWithTenant(ctx)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				logger.Ctx(ctx).Error().Any("error", r).Msg("[SSE] GlobalSSEPublisher panic recovered in webhook_outbound")
-			}
-		}()
-		GlobalSSEPublisher(
-			pubCtx,
-			string(channel), accountID,
-			uint64(row.ID),
-			row.ConversationID,
-			row.MsgType,
-			row.ReceiverID,
-			row.Content,
-			row.MediaURL,
-			row.IsAIReply,
-			row.SentAt,
-		)
-	}()
 }
