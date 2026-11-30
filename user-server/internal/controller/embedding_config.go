@@ -22,8 +22,22 @@ import (
 func GetEmbeddingConfig(ctx *gin.Context) {
 	o := llm.GetGlobalEmbeddingOverride()
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0}, "ok")
+		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "accounts": []interface{}{}}, "ok")
 		return
+	}
+	accounts := make([]gin.H, 0, len(o.Accounts))
+	for _, a := range o.Accounts {
+		accounts = append(accounts, gin.H{
+			"base_url":        a.BaseURL,
+			"model":           a.Model,
+			"protocol":        a.Protocol,
+			"dimensions":      a.Dimensions,
+			"qps":             a.QPS,
+			"burst":           a.Burst,
+			"max_concurrency": a.MaxConcurrency,
+			"weight":          a.Weight,
+			"api_key_set":     a.APIKey != "",
+		})
 	}
 	response.Success(ctx, gin.H{
 		"enabled":     o.Enabled,
@@ -32,6 +46,7 @@ func GetEmbeddingConfig(ctx *gin.Context) {
 		"protocol":    o.Protocol,
 		"dimensions":  o.Dimensions,
 		"api_key_set": o.APIKey != "",
+		"accounts":    accounts,
 	}, "ok")
 }
 
@@ -80,6 +95,29 @@ func UpdateEmbeddingConfig(ctx *gin.Context) {
 	cur := llm.GetGlobalEmbeddingOverride()
 	if req.APIKey == "" && cur != nil {
 		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
+	}
+	if req.Accounts == nil && cur != nil {
+		req.Accounts = cur.Accounts
+	}
+	if cur != nil {
+		for i := range req.Accounts {
+			if req.Accounts[i].APIKey == "" {
+				// 按索引优先沿用；索引越界时按 base_url+model 匹配
+				if i < len(cur.Accounts) && cur.Accounts[i].BaseURL == req.Accounts[i].BaseURL && cur.Accounts[i].Model == req.Accounts[i].Model {
+					req.Accounts[i].APIKey = cur.Accounts[i].APIKey
+				} else {
+					for _, c := range cur.Accounts {
+						if c.BaseURL == req.Accounts[i].BaseURL && c.Model == req.Accounts[i].Model {
+							req.Accounts[i].APIKey = c.APIKey
+							break
+						}
+					}
+				}
+				if req.Accounts[i].APIKey == "" {
+					req.Accounts[i].APIKey = req.APIKey
+				}
+			}
+		}
 	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把向量服务指到外部端点要查得到。
 	// 取不到会话不拦这次写入（装配期自检也要能写），但那条审计会记成系统来路。
