@@ -27,7 +27,8 @@ func (s *InboxIngressService) ConfirmHumanLockBeforeSend(ctx context.Context, se
 	if s == nil || s.cache == nil || sessionID == "" {
 		return false, errors.New("人工锁状态不可确认：缓存或会话身份缺失")
 	}
-	value, err := s.cache.Get(tenant.OnlyTenant(ctx, tenantID), InboxHumanLockKey+sessionID)
+	lockCtx := tenant.OnlyTenant(ctx, tenantID)
+	value, err := s.cache.Get(lockCtx, tenant.RedisKey(lockCtx, InboxHumanLockKey+sessionID))
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}

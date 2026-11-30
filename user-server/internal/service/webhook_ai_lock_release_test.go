@@ -25,7 +25,7 @@ func TestTriggerInboundAI_ReleasesProcessingLockOnEarlyReturn(t *testing.T) {
 
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	conv := fmt.Sprintf("lock-early-%d", time.Now().UnixNano())
-	key := InboxAIProcessingKey + conv
+	key := tenant.RedisKey(ctx, InboxAIProcessingKey+conv)
 	if err := ing.cache.Set(ctx, key, "1", time.Minute); err != nil {
 		t.Fatalf("seed lock: %v", err)
 	}

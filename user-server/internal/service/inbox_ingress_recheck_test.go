@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -132,8 +133,9 @@ func TestRecheck_AIProcessingFlagExists_NoTrigger(t *testing.T) {
 	tr := &fakeAITrigger{}
 	svc.SetAITrigger(tr)
 
-	aiKey := InboxAIProcessingKey + "conv-flag"
-	if err := mc.Set(context.Background(), aiKey, "1", InboxAIProcessingTTL); err != nil {
+	ctx := context.Background()
+	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+"conv-flag")
+	if err := mc.Set(ctx, aiKey, "1", InboxAIProcessingTTL); err != nil {
 		t.Fatalf("设置 ai_processing 标记失败: %v", err)
 	}
 
@@ -203,8 +205,9 @@ func TestRecheck_FullScenario_OrphanMessage(t *testing.T) {
 	tr := &fakeAITrigger{}
 	svc.SetAITrigger(tr)
 
-	aiKey := InboxAIProcessingKey + convID
-	if err := mc.Set(context.Background(), aiKey, "1", InboxAIProcessingTTL); err != nil {
+	ctx := context.Background()
+	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+convID)
+	if err := mc.Set(ctx, aiKey, "1", InboxAIProcessingTTL); err != nil {
 		t.Fatalf("设置 ai_processing 标记失败: %v", err)
 	}
 

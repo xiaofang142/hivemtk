@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/cache"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // 这批测试是 2c 的重点：seam 测试只证明「provider 被读了」，行为测试证明
@@ -61,8 +62,8 @@ func TestHumanLockExpiresByConfiguredTTL(t *testing.T) {
 		t.Fatalf("LockSessionForHuman 失败: %v", err)
 	}
 
-	lockKey := InboxHumanLockKey + "sess-human"
-	reasonKey := InboxHumanLockKey + "reason:sess-human"
+	lockKey := tenant.RedisKey(ctx, InboxHumanLockKey+"sess-human")
+	reasonKey := tenant.RedisKey(ctx, InboxHumanLockKey+"reason:sess-human")
 	if !keyExists(t, mc, lockKey) {
 		t.Fatal("刚接管完锁就应当存在")
 	}
@@ -95,7 +96,7 @@ func TestRenewHumanLockUsesConfiguredTTL(t *testing.T) {
 		t.Fatalf("RenewSessionHumanLock(显式值) 失败: %v", err)
 	}
 
-	lockKey := InboxHumanLockKey + "sess-renew"
+	lockKey := tenant.RedisKey(ctx, InboxHumanLockKey+"sess-renew")
 	if !keyExists(t, mc, lockKey) {
 		t.Fatal("续期写完锁就应当存在")
 	}
@@ -104,7 +105,7 @@ func TestRenewHumanLockUsesConfiguredTTL(t *testing.T) {
 		t.Error("用配置 TTL 续期的锁没有按时过期，:251 的兜底分支没接上")
 	}
 
-	explicitKey := InboxHumanLockKey + "sess-renew2"
+	explicitKey := tenant.RedisKey(ctx, InboxHumanLockKey+"sess-renew2")
 	if !keyExists(t, mc, explicitKey) {
 		t.Error("显式传入 2h 的锁应当不受参数中心影响，却在配置 TTL 内消失了")
 	}
@@ -118,23 +119,24 @@ func TestAIProcessingFlagExpiresByConfiguredTTL(t *testing.T) {
 	injectAIProcessingTTL(t, 60*time.Millisecond)
 
 	conv := "conv-ai"
-	if !svc.markAIProcessing(context.Background(), conv) {
+	ctx := context.Background()
+	if !svc.markAIProcessing(ctx, conv) {
 		t.Fatal("首次获取 AI 处理中标记应当成功")
 	}
-	if !keyExists(t, mc, InboxAIProcessingKey+conv) {
+	if !keyExists(t, mc, tenant.RedisKey(ctx, InboxAIProcessingKey+conv)) {
 		t.Fatal("标记写入后应当存在")
 	}
 
 	// 未过期：第二次获取必须失败（这正是它防重复回复的机制）
-	if svc.markAIProcessing(context.Background(), conv) {
+	if svc.markAIProcessing(ctx, conv) {
 		t.Error("标记未过期时重复获取竟然成功了，AI 排他闸失效")
 	}
 
 	time.Sleep(110 * time.Millisecond)
-	if keyExists(t, mc, InboxAIProcessingKey+conv) {
+	if keyExists(t, mc, tenant.RedisKey(ctx, InboxAIProcessingKey+conv)) {
 		t.Error("标记在配置 TTL 之后仍存在，:600 的 SetNX 走的不是注入值")
 	}
-	if !svc.markAIProcessing(context.Background(), conv) {
+	if !svc.markAIProcessing(ctx, conv) {
 		t.Error("标记过期后应当能重新获取，说明 TTL 被接上了但值不对")
 	}
 }
