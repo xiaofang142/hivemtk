@@ -366,7 +366,13 @@ var pageMethodRe = regexp.MustCompile(`method:\s*'([A-Z]+)'`)
 //
 // 闲鱼卡片的 click/share/view 三条上报口已经从"无注册"改成"公网组 + per-card
 // HMAC 凭证"正式注册（见 card_routes.go setupXianyuCardTrackRoutes），原三条豁免已失效并删除。
-var pageLinkExempt = map[string]string{}
+var pageLinkExempt = map[string]string{
+	// F-S008-02：点击上报口从内联 fetch 移到 body 的 data-click-url，
+	// 由同源静态 JS（live_code.js）以 POST 调用。本门只按 URL 后面的
+	// method: 'XXX' 字面量判方法，data 属性后面没有这个线索，于是按缺省 GET
+	// 记一笔；真实口是已注册的 POST /api/livecode/:id/click，不是幽灵路由。
+	"GET /api/livecode/:x/click": "点击上报 URL 改由 data-click-url 提供，方法写在同源静态 JS 的 fetch 里（POST）",
+}
 
 // TestPageTemplateLinksMatchLiveRoutes 断言服务端生成的落地页里每一个 /api 引用都指向已注册的路由。
 func TestPageTemplateLinksMatchLiveRoutes(t *testing.T) {

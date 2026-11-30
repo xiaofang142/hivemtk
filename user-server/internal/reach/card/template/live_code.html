@@ -143,7 +143,7 @@
         }
     </style>
 </head>
-<body>
+<body data-click-url="/api/livecode/{{.ID}}/click" data-entry-url="{{.EntryURL}}" data-landing-url="{{.LandingURL}}">
     <div id="desktop-warning" class="desktop-warning">
         <h2>请在手机端打开此链接</h2>
         <p>此内容仅支持在手机端浏览，请使用手机扫描二维码或直接在手机上打开链接。</p>
@@ -185,59 +185,6 @@
         </div>
     </div>
 
-    <script>
-        // 检测是否为移动设备
-        function isMobileDevice() {
-            return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-        }
-        
-        // 检测是否为微信浏览器
-        function isWeChatBrowser() {
-            return /MicroMessenger/i.test(navigator.userAgent);
-        }
-        
-        // 页面加载完成后执行
-        document.addEventListener('DOMContentLoaded', function() {
-            const desktopWarning = document.getElementById('desktop-warning');
-            const mobileContent = document.getElementById('mobile-content');
-            const redirectButton = document.getElementById('redirect-button');
-            
-            if (!isMobileDevice()) {
-                // 非移动设备，显示警告信息
-                desktopWarning.style.display = 'block';
-                mobileContent.style.display = 'none';
-            } else {
-                // 移动设备，显示内容并设置跳转按钮
-                desktopWarning.style.display = 'none';
-                mobileContent.style.display = 'block';
-                
-                // 点击按钮跳转
-                redirectButton.addEventListener('click', function() {
-                    // 记录点击统计
-                    recordClick();
-                    
-                    // 根据是否为微信浏览器选择不同的跳转URL
-                    const redirectURL = isWeChatBrowser() ? '{{.EntryURL}}' : '{{.LandingURL}}';
-                    window.location.href = redirectURL;
-                });
-            }
-        });
-        
-        // 记录点击统计
-        function recordClick() {
-            fetch('/api/livecode/{{.ID}}/click', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    user_agent: navigator.userAgent,
-                    referrer: document.referrer
-                })
-            }).catch(function(error) {
-                console.error('记录点击统计失败:', error);
-            });
-        }
-    </script>
+    <script src="/api/livecode/asset/live_code.js"></script>
 </body>
 </html>

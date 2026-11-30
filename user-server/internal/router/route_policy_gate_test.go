@@ -130,6 +130,7 @@ var anonymousAllowedRoutes = map[string]string{
 	"GET /api/knowledge/search":                                  "已下线老域名墓碑路由（D-10）：恒 410 + 迁移指引，不读库、不读租户数据、不写状态，属终点态",
 	"GET /api/l/:code":                                           "访客侧短链/直播码/看板分享：凭 code 可达，回的是分享者主动公开的内容",
 	"GET /api/livecode/:id":                                      "访客侧短链/直播码/看板分享：凭 code 可达，回的是分享者主动公开的内容",
+	"GET /api/livecode/asset/live_code.js":                       "活码落地页同源静态 JS（CSP script-src 'self'）：无租户数据、无状态，仅页面脚本",
 	"POST /api/tenant/register":                                  "SaaS 自助开户（specs/001-saas-multi-tenant）：登录前唯一可写端点，限流 + 参数校验 + off 模式 4104",
 	"GET /api/tenant/regulatory-notice":                          "开户监管告知：注册页登录前展示，纯静态文案（平台优先/离线回落）",
 	"GET /api/module-market/list":                                "模块市场公开橱窗：未登录可浏览商品清单，无个人数据；下单/查单在鉴权档",

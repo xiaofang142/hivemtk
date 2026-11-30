@@ -313,9 +313,11 @@ func (c *LiveCodeController) RenderLiveCodePage(ctx *gin.Context) {
 		Title:       liveCode.Name,
 		Description: "点击跳转到目标页面",
 		ImageURL:    liveCode.ImageURL,
-		EntryURL:    liveCode.EntryURL,
-		LandingURL:  liveCode.LandingURL,
-		RedirectURL: liveCode.LandingURL,
+		// 落地页把这三个 URL 放进 data-* 属性供静态 JS 读取；只放行 http(s)
+		// 绝对地址，堵住 javascript: 等存储型 XSS（F-S008-03）。
+		EntryURL:    template.SafeBrowserURL(liveCode.EntryURL),
+		LandingURL:  template.SafeBrowserURL(liveCode.LandingURL),
+		RedirectURL: template.SafeBrowserURL(liveCode.LandingURL),
 		ShowStats:   true,
 		ShowQR:      len(qrCodes) > 0,
 		TotalClicks: stats.TotalClicks,
@@ -337,6 +339,16 @@ func (c *LiveCodeController) RenderLiveCodePage(ctx *gin.Context) {
 
 	ctx.Header("Content-Type", "text/html; charset=utf-8")
 	ctx.String(http.StatusOK, html)
+}
+
+// @Summary 获取活码落地页同源静态脚本
+// @Tags      live-code
+// @Router    /api/livecode/asset/live_code.js [get]
+// ServeScript 返回活码落地页的静态 JS。全局 CSP 是 script-src 'self'，
+// 页面不能内联脚本；本口只吐编译期内嵌资源，不读租户数据、不做业务判断。
+func (c *LiveCodeController) ServeScript(ctx *gin.Context) {
+	ctx.Header("Cache-Control", "public, max-age=3600")
+	ctx.Data(http.StatusOK, "application/javascript; charset=utf-8", template.LiveCodeScript())
 }
 
 // @Summary 记录点击统计

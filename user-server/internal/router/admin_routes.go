@@ -87,6 +87,10 @@ func setupPublicRoutes(public *gin.RouterGroup, liveCodeController *controller.L
 	public.POST("/s/:code", shortLinkTenant, redirectCtrl.RedirectShortLink)
 	public.GET("/l/:code", middleware.PublicCodeTenant(db, "live_codes", "short_link"), liveCodeController.RedirectLiveCode)
 
+	// 活码落地页脚本：CSP script-src 'self' 禁止内联脚本，必须同源提供静态 JS。
+	// 无租户数据、无状态，因此不挂 PublicStringIDTenant。
+	public.GET("/livecode/asset/live_code.js", liveCodeController.ServeScript)
+
 	public.GET("/livecode/:id", middleware.PublicStringIDTenant(db, "live_codes"), liveCodeController.RenderLiveCodePage)
 	public.POST("/livecode/:id/click", middleware.PublicStringIDTenant(db, "live_codes"), liveCodeController.RecordClick)
 

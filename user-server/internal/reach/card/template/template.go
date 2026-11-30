@@ -22,6 +22,38 @@ import (
 //go:embed live_code.html
 var liveCodePageHTML []byte
 
+// liveCodeScript 是活码落地页的编译期内嵌 JS。页面 CSP 为 script-src 'self'，
+// 内联脚本会被拒绝执行，因此页面只引用同源静态资源（由 controller 提供）。
+//
+//go:embed live_code.js
+var liveCodeScript []byte
+
+// LiveCodeScript 返回活码落地页的同源静态 JS（只读，调用方不得修改）。
+func LiveCodeScript() []byte {
+	return liveCodeScript
+}
+
+// SafeBrowserURL 只放行 scheme 为 http/https 且带 Host 的绝对 URL。
+//
+// 活码落地页曾把 EntryURL/LandingURL 插进内联 JS 字符串；在严格 CSP 下那段
+// 脚本不执行，一旦放宽 CSP 就会变成 javascript: 存储型 XSS（F-S008-03）。
+// 现在 URL 走 body 的 data-* 属性，这里再从源头挡掉非浏览器导航 scheme。
+func SafeBrowserURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	return raw
+}
+
 // CardTemplateData 卡片模板数据
 type CardTemplateData struct {
 	Title       string
