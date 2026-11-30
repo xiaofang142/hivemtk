@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -56,9 +57,12 @@ func (r *FeedbackRecordRepository) UpdateCustomerAcceptBySession(ctx context.Con
 	if r == nil || r.db == nil || sessionID == "" {
 		return 0, nil
 	}
+	// session_id 非唯一：子查询必须按租户收口，否则跨租户同 session_id 会命中
+	// 别人的最新行（GORM callback 只给外层 UPDATE 注入租户条件，管不到子查询）。
+	tid := tenant.WriteTenantID(ctx)
 	res := r.db.WithContext(ctx).
 		Model(&model.FeedbackRecordORM{}).
-		Where("id = (SELECT id FROM feedback_records WHERE session_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1)", sessionID).
+		Where("id = (SELECT id FROM feedback_records WHERE tenant_id = ? AND session_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1)", tid, sessionID).
 		Where("customer_accept = ?", false).
 		Update("customer_accept", true)
 	if res.Error != nil {

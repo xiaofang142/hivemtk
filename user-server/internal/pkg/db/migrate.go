@@ -996,7 +996,7 @@ func postMigrateObsDefaultUniqueIndex(db *gorm.DB) {
 	// 存量升级：库里还是旧的全局索引（定义里没有 tenant_id）时先拆掉，
 	// 否则 CREATE UNIQUE INDEX IF NOT EXISTS 对同名索引是静默 no-op，
 	// 守卫会继续按实例级生效（重启多少次都不会自己变过来）。
-	if !obsDefaultIndexHasTenantColumn(db) {
+	if obsDefaultLegacyUniqueIndexNeedsDrop(db) {
 		if err := db.Exec(`DROP INDEX IF EXISTS idx_obs_config_single_default`).Error; err != nil {
 			logger.Warn(fmt.Sprintf("post-migrate: DROP 旧版 idx_obs_config_single_default 失败(跳过唯一索引): %v", err))
 			return
@@ -1041,19 +1041,22 @@ func postMigrateObsDefaultUniqueIndex(db *gorm.DB) {
 	logger.Info("post-migrate: obs_config 单默认偏唯一索引已就绪（按租户唯一；is_default=false 的行不受约束）")
 }
 
-// obsDefaultIndexHasTenantColumn 判断同名索引是否已按租户维度建过（定义含 tenant_id）。
-// 查不到（尚未建索引）返回 false —— 调用方随后的 DROP IF EXISTS 是 no-op。
-func obsDefaultIndexHasTenantColumn(db *gorm.DB) bool {
+// obsDefaultLegacyUniqueIndexNeedsDrop 只识别“旧版全局唯一索引”：同名、唯一、
+// 定义里尚无 tenant_id。非唯一同名索引（测试占位/人为建的读索引）绝不在这里 DROP：
+// 三道形状守卫的口径是“只报不改”，启动期替运维删非唯一索引会把可用性换成一致性隐患。
+// 查不到（尚未建索引）也返回 false —— 让随后的 CREATE UNIQUE INDEX 正常建出来。
+func obsDefaultLegacyUniqueIndexNeedsDrop(db *gorm.DB) bool {
 	var def string
-	row := db.Raw(`SELECT pg_get_indexdef(i.indexrelid)
+	var unique bool
+	row := db.Raw(`SELECT i.indisunique, pg_get_indexdef(i.indexrelid)
 		FROM pg_index i
 		JOIN pg_class ic ON ic.oid = i.indexrelid
 		JOIN pg_namespace n ON n.oid = ic.relnamespace
 		WHERE ic.relname = 'idx_obs_config_single_default' AND n.nspname = current_schema()`).Row()
-	if err := row.Scan(&def); err != nil {
+	if err := row.Scan(&unique, &def); err != nil {
 		return false
 	}
-	return strings.Contains(def, "tenant_id")
+	return unique && !strings.Contains(def, "tenant_id")
 }
 
 // postMigrateDropLegacyPlaintextResetTokens 作废"改哈希之前"落库的那批明文密码重置令牌。

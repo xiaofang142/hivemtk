@@ -125,7 +125,7 @@ func (r *SopExecutionRepository) CleanupStuck(ctx context.Context, maxStartedAt,
 		Where("(updated_at < ? OR updated_at IS NULL)", idleThreshold).
 		Where("(last_event_at IS NULL OR last_event_at < ?)", idleThreshold).
 		// 「pending」是 sop_timers.status 的持久化取值（repository 层不依赖 service 常量）。
-		Where(`NOT EXISTS (SELECT 1 FROM sop_timers st WHERE st.execution_id = sop_executions.id AND st.status = ?)`, "pending").
+		Where(`NOT EXISTS (SELECT 1 FROM sop_timers st WHERE st.tenant_id = sop_executions.tenant_id AND st.execution_id = sop_executions.id AND st.status = ?)`, "pending").
 		Updates(map[string]any{
 			"status":        failedStatus,
 			"error_message": "执行超时且长时间无任何推进，自动标记失败",

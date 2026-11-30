@@ -19,6 +19,7 @@ func TestValidatePublicHTTPURL(t *testing.T) {
 		{"loopback IP", "http://127.0.0.1:8080", false},
 		{"localhost 域名", "http://localhost:9200", false},
 		{"ipv6 loopback", "http://[::1]:8080", false},
+		{"ipv6 loopback 无端口", "https://[::1]/v1", false},
 		{"私网 A 192.168", "http://192.168.1.1", false},
 		{"私网 A 10", "http://10.0.0.1", false},
 		{"私网 B 172.16", "http://172.16.0.1", false},

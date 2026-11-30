@@ -244,13 +244,15 @@ type GuardSanction struct {
 	Level       string `gorm:"type:varchar(16);not null;default:'temp'" json:"level"`
 	Reason      string `gorm:"type:varchar(500)" json:"reason"`
 	// Source auto（自动处置）/ manual（人工）
-	Source        string     `gorm:"type:varchar(16);not null;default:'auto'" json:"source"`
-	RecordID      uint64     `gorm:"not null;default:0;index" json:"record_id"`
-	TraceID       string     `gorm:"type:varchar(64)" json:"trace_id"`
-	OperatorID    uint       `gorm:"not null;default:0" json:"operator_id"`
-	OperatorName  string     `gorm:"type:varchar(100)" json:"operator_name"`
-	ExpiresAt     *time.Time `gorm:"index" json:"expires_at"`
-	Active        bool       `gorm:"not null;default:true;index:idx_guard_sanction_subject,priority:3" json:"active"`
+	Source       string     `gorm:"type:varchar(16);not null;default:'auto'" json:"source"`
+	RecordID     uint64     `gorm:"not null;default:0;index" json:"record_id"`
+	TraceID      string     `gorm:"type:varchar(64)" json:"trace_id"`
+	OperatorID   uint       `gorm:"not null;default:0" json:"operator_id"`
+	OperatorName string     `gorm:"type:varchar(100)" json:"operator_name"`
+	ExpiresAt    *time.Time `gorm:"index" json:"expires_at"`
+	// 不能声明 default:true：GORM 对带 default 的 bool 零值会在 INSERT 时省略该列，
+	// 导致「已解除」(active=false) 的历史行被写成 active=true 并撞部分唯一索引。
+	Active        bool       `gorm:"not null;index:idx_guard_sanction_subject,priority:3" json:"active"`
 	ReleasedAt    *time.Time `json:"released_at"`
 	ReleaseReason string     `gorm:"type:varchar(255)" json:"release_reason"`
 

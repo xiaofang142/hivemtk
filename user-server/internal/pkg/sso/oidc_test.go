@@ -19,6 +19,7 @@ import (
 
 func mockOIDCServer(t *testing.T) (*httptest.Server, *rsa.PrivateKey) {
 	t.Helper()
+	// httptest 用回环 http；OIDC 出站防线默认只允许 https，测试内显式开启开发态开关。
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("gen rsa: %v", err)
@@ -145,9 +146,10 @@ func TestOIDCProvider_DiscoveryAndJWKS(t *testing.T) {
 	defer srv.Close()
 
 	p := NewOIDCProvider(OIDCConfig{
-		Issuer:      srv.URL,
-		ClientID:    "test-client",
-		RedirectURL: "https://hivemtk.example.com/api/sso/callback",
+		Issuer:            srv.URL,
+		ClientID:          "test-client",
+		RedirectURL:       "https://hivemtk.example.com/api/sso/callback",
+		AllowInsecureHTTP: true, // httptest 回环 http；生产由 service 层环境开关控制，默认 false
 	})
 	if err := p.ensureFresh(testContext()); err != nil {
 		t.Fatalf("ensureFresh: %v", err)
@@ -174,9 +176,10 @@ func TestOIDCProvider_VerifyIDToken(t *testing.T) {
 	defer srv.Close()
 
 	p := NewOIDCProvider(OIDCConfig{
-		Issuer:      srv.URL,
-		ClientID:    "test-client",
-		RedirectURL: "https://hivemtk.example.com/api/sso/callback",
+		Issuer:            srv.URL,
+		ClientID:          "test-client",
+		RedirectURL:       "https://hivemtk.example.com/api/sso/callback",
+		AllowInsecureHTTP: true, // httptest 回环 http；生产由 service 层环境开关控制，默认 false
 	})
 	if err := p.ensureFresh(testContext()); err != nil {
 		t.Fatalf("ensureFresh: %v", err)
@@ -222,9 +225,10 @@ func TestOIDCProvider_VerifyIDToken_Expired(t *testing.T) {
 	defer srv.Close()
 
 	p := NewOIDCProvider(OIDCConfig{
-		Issuer:      srv.URL,
-		ClientID:    "test-client",
-		RedirectURL: "https://hivemtk.example.com/api/sso/callback",
+		Issuer:            srv.URL,
+		ClientID:          "test-client",
+		RedirectURL:       "https://hivemtk.example.com/api/sso/callback",
+		AllowInsecureHTTP: true, // httptest 回环 http；生产由 service 层环境开关控制，默认 false
 	})
 	if err := p.ensureFresh(testContext()); err != nil {
 		t.Fatalf("ensureFresh: %v", err)

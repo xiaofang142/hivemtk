@@ -557,7 +557,7 @@ func TestCustomReportService_QueryReportData_Users(t *testing.T) {
 	createReq := &CreateReportRequest{
 		Name:       "User Report",
 		DataSource: "users",
-		Dimensions: []model.ReportDimension{{Field: "gender", Label: "性别"}},
+		Dimensions: []model.ReportDimension{{Field: "churn_risk", Label: "流失风险"}},
 		Metrics:    []model.ReportMetric{{Field: "user_count", Label: "用户数"}},
 		ChartType:  "pie",
 	}

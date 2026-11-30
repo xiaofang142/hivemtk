@@ -31,6 +31,11 @@ func TestObsConfigSetDefault_PerTenant(t *testing.T) {
 		`CREATE UNIQUE INDEX idx_obs_config_single_default ON obs_config (tenant_id) WHERE is_default`).Error; err != nil {
 		t.Fatalf("建每租户默认索引失败: %v", err)
 	}
+	// 共享快测库不会被 TRUNCATE 回滚 DDL；不清理会漏给同包的旧用例
+	// （obs_config_upload_test.go 用“停用默认”种子 + 新默认，撞 23505）。
+	t.Cleanup(func() {
+		_ = db.WithContext(sys).Exec(`DROP INDEX IF EXISTS idx_obs_config_single_default`).Error
+	})
 
 	repo := NewObsConfigRepositoryWithDB(db)
 	const tenantA, tenantB = uint(911), uint(912)

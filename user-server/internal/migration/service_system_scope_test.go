@@ -34,13 +34,15 @@ func TestExecuteUpgrade_OnModeWithoutTenantCtx(t *testing.T) {
 	svc := NewMigrationService(registry, database, func(*MigrationRegistry, *gorm.DB) {})
 
 	// 隔离闸仍在：无租户 ctx 的裸 Create 必须 fail-closed（本修复不得放宽 HTTP 请求路径）
-	if _, err := svc.ExecuteUpgrade(context.Background(), "v1.0.0", "v1.0.0"); err == nil {
+	// toVersion 传 "" 对齐生产启动期调用点（cmd/api/main.go 也是空版本）；
+	// 显式版本在新版会被注册表校验拦下，测不到这里要保护的租户隔离。
+	if _, err := svc.ExecuteUpgrade(context.Background(), "", ""); err == nil {
 		t.Fatal("on 模式无租户 ctx 的 ExecuteUpgrade 必须 fail-closed（隔离不能被本修复放宽）")
 	}
 
 	// 启动期（无请求 ctx）走 system scope：Create + 后台 goroutine 落库 + WaitForTask 全链路可用
 	sysCtx := tenant.WithSystemScope(context.Background())
-	task, err := svc.ExecuteUpgrade(sysCtx, "v1.0.0", "v1.0.0")
+	task, err := svc.ExecuteUpgrade(sysCtx, "", "")
 	if err != nil {
 		t.Fatalf("启动期（无租户 ctx）ExecuteUpgrade 必须在 system scope 下成功: %v", err)
 	}

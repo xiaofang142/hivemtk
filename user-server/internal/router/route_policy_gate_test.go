@@ -146,6 +146,7 @@ var anonymousAllowedRoutes = map[string]string{
 	"GET /api/public/help-center/categories":                     "登录前必须可达（登录、注册、口令找回、站点公开配置、帮助中心）",
 	"GET /api/public/help-center/search":                         "登录前必须可达（登录、注册、口令找回、站点公开配置、帮助中心）",
 	"GET /api/s/:code":                                           "访客侧短链/直播码/看板分享：凭 code 可达，回的是分享者主动公开的内容",
+	"POST /api/s/:code":                                          "受密码保护短链的密码表单提交：同 GET 由 PublicCodeTenant 凭 code 自证租户，密码走表单体不进 URL/日志",
 	"GET /api/sso/callback/:provider":                            "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",
 	"GET /api/sso/login/:provider":                               "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",
 	"GET /api/sso/providers":                                     "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",

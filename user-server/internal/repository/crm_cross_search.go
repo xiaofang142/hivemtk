@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"hivemtk-user/internal/model"
@@ -91,9 +92,9 @@ func crossSearchCustomerExpr(table, via string) string {
 	if via != "relation" {
 		return table + ".customer_id"
 	}
-	return "(SELECT rel.customer_id FROM customer_company_relations rel" +
-		" WHERE rel.company_id = " + table + ".id AND rel.tenant_id = " + table + ".tenant_id" +
-		" AND rel.deleted_at IS NULL ORDER BY rel.is_primary DESC, rel.id DESC LIMIT 1)"
+	// 整段用一条字面量带齐 tenant_id：router/tenant_scan_test 的锚二按字面量组
+	// 检查，拆成变量会让子查询片段漏租户条件（GORM callback 注入不到子查询）。
+	return fmt.Sprintf("(SELECT rel.customer_id FROM customer_company_relations rel WHERE rel.company_id = %[1]s.id AND rel.tenant_id = %[1]s.tenant_id AND rel.deleted_at IS NULL ORDER BY rel.is_primary DESC, rel.id DESC LIMIT 1)", table)
 }
 
 // errCrossSearchQueryFailed 是对外暴露的统一错误文本。
@@ -192,12 +193,11 @@ func (r *crmCrossSearchRepository) ListScoped(ctx context.Context, f CRMCrossSea
 	// 来源账号/行业都从「代表客户」回查，随主查询一起取回：
 	// 逐行再查一次是 per-page N+1，且错误被丢弃后账号徽标会静默消失。
 	custExpr := crossSearchCustomerExpr(table, via)
-	custWhere := " AND c.tenant_id = " + table + ".tenant_id"
-	selectSQL := table + ".id AS id, " + table + ".name AS name, " +
-		"COALESCE(" + custExpr + ", '') AS customer_id, " +
-		table + ".source_ref AS source_ref, " +
-		"COALESCE((SELECT c.industry FROM customers c WHERE c.id = " + custExpr + custWhere + "), '') AS industry, " +
-		"COALESCE((SELECT c.source_account_id FROM customers c WHERE c.id = " + custExpr + custWhere + "), '') AS source_account_id"
+	// 同上：每条子查询都在同一字面量里显式带 c.tenant_id，避免被租户扫描判为盲区。
+	selectSQL := fmt.Sprintf("%[1]s.id AS id, %[1]s.name AS name, COALESCE(%[2]s, '') AS customer_id, %[1]s.source_ref AS source_ref, "+
+		"COALESCE((SELECT c.industry FROM customers c WHERE c.id = %[2]s AND c.tenant_id = %[1]s.tenant_id), '') AS industry, "+
+		"COALESCE((SELECT c.source_account_id FROM customers c WHERE c.id = %[2]s AND c.tenant_id = %[1]s.tenant_id), '') AS source_account_id",
+		table, custExpr)
 	if err := q.Select(selectSQL).
 		Order(table + ".id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&raw).Error; err != nil {
 		return nil, 0, crossSearchQueryErr(err)

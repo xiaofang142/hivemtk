@@ -67,14 +67,21 @@ func TestSOPScheduler_CleanupStuckExecutions(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
+	idleSince := now.Add(-48 * time.Hour)
 	stuck := &model.SOPExecution{
-		SOPID:      1,
-		CustomerID: "c-1",
-		Status:     SOPStatusRunning,
-		StartedAt:  now.Add(-25 * time.Hour),
+		SOPID:       1,
+		CustomerID:  "c-1",
+		Status:      SOPStatusRunning,
+		StartedAt:   now.Add(-8 * 24 * time.Hour),
+		LastEventAt: &idleSince,
 	}
 	if err := db.Create(stuck).Error; err != nil {
 		t.Fatalf("create stuck: %v", err)
+	}
+	// GORM autoUpdateTime 会把 Create 时的 updated_at 写成当前时间；
+	// CleanupStuck 要求 updated_at 也早于静默阈值，这里显式回写以模拟长期无推进。
+	if err := db.Model(stuck).UpdateColumns(map[string]any{"updated_at": idleSince}).Error; err != nil {
+		t.Fatalf("set stuck updated_at: %v", err)
 	}
 
 	fresh := &model.SOPExecution{

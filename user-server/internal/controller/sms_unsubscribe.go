@@ -178,23 +178,6 @@ func (c *SmsUnsubscribeController) ListUnsubscribes(ctx *gin.Context) {
 // @Summary GET /api/sms/unsubscribe/export
 // @Tags      sms-unsubscribe
 // @Router    /api/sms/unsubscribe/export [get]
-// sanitizeCSVField 中和电子表格公式注入（F-S032-03）。
-//
-// encoding/csv 只负责引号/分隔符转义，不会阻止以 = + - @ 制表符或回车开头的
-// 单元格被 Excel/WPS 当公式执行。Phone 来自匿名上行 webhook、Reason 来自
-// 手动添加请求体，导出前必须加单引号前缀让表格软件按文本处理。
-func sanitizeCSVField(v string) string {
-	if v == "" {
-		return v
-	}
-	switch v[0] {
-	case '=', '+', '-', '@', '\t', '\r':
-		return "'" + v
-	default:
-		return v
-	}
-}
-
 // ExportUnsubscribes GET /api/sms/unsubscribe/export
 //
 // 导出退订名单 CSV
@@ -222,6 +205,23 @@ func (c *SmsUnsubscribeController) ExportUnsubscribes(ctx *gin.Context) {
 		})
 	}
 	w.Flush()
+}
+
+// sanitizeCSVField 中和电子表格公式注入（F-S032-03）。
+//
+// encoding/csv 只负责引号/分隔符转义，不会阻止以 = + - @ 制表符或回车开头的
+// 单元格被 Excel/WPS 当公式执行。Phone 来自匿名上行 webhook、Reason 来自
+// 手动添加请求体，导出前必须加单引号前缀让表格软件按文本处理。
+func sanitizeCSVField(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	default:
+		return v
+	}
 }
 
 // RegisterRoutes 注册路由

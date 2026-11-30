@@ -9,6 +9,7 @@ import (
 	"context"
 	"testing"
 
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
 
 	"gorm.io/gorm"
@@ -28,7 +29,9 @@ func llmUsageDailyIndexExists(t *testing.T, db *gorm.DB) bool {
 }
 
 func TestLLMUsageDailyDownKeepsConflictIndex(t *testing.T) {
-	db := testutil.NewTestDB(t)
+	// Up 的 backfill 会读 llm_routing_logs.success / error_msg；不给这张表建真模型，
+	// 迁移里的最小模型会建出缺列的表并让 UPDATE 报 42703（共享库的偶发残留曾掩盖这点）。
+	db := testutil.NewTestDB(t, &model.LLMRoutingLog{})
 	if db == nil {
 		t.Fatal("测试库不可达：Down 是否删索引无法判定（不 Skip，跳过等于没锁）")
 	}

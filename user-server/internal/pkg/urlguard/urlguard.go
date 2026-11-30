@@ -61,8 +61,16 @@ func CheckHost(host string) error {
 	if split, _, err := net.SplitHostPort(host); err == nil && split != "" {
 		h = split
 	}
+	// URL 里的 IPv6 字面量带方括号（如 [::1]）；无端口时 SplitHostPort 不解析，
+	// 必须自己剥掉方括号，否则会被 DNS 当成主机名解析（本机环境甚至返回公网地址），
+	// 让环回/unspecified 等字面量绕过 CheckIP。
+	h = strings.Trim(h, "[]")
 	if h == "" {
 		return errors.New("host 不能为空")
+	}
+	// IP 字面量直接判网段，不依赖 DNS（避免解析期差异与 rebinding 误判）。
+	if ip := net.ParseIP(h); ip != nil {
+		return CheckIP(ip)
 	}
 	ips, err := net.LookupIP(h)
 	if err != nil || len(ips) == 0 {
