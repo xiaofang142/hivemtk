@@ -521,6 +521,12 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	if event == nil {
 		return errors.New("event is nil")
 	}
+	// 四链路契约收敛（inbound_contract.go）：把 Bridge / SageX / Webhook / WebEmbed
+	// 各自构造时漏填或写歪的字段，统一成一套契约。必须排在任何业务判定之前——
+	// 其后的路由、事件分流、幂等、人肉锁、落库方向都要读这些字段。
+	// 只补缺省/归一取值域/搬移语义等价字段，不猜、不查库。
+	NormalizeInboundContract(event)
+
 	if event.EventID == "" {
 		event.EventID = uuid.NewString()
 	}

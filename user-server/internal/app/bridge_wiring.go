@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"time"
 
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/repository"
@@ -50,30 +49,9 @@ func WireBridgeGlobals(gormDB *gorm.DB, ingressSvc *service.InboxIngressService)
 	messageHubRepo := repository.NewMessageHubRepositoryWithDB(gormDB)
 	bridgeHandler.SetOutboxQuerier(messageHubRepo)
 
-	service.SetGlobalSSEPublisher(func(ctx context.Context, channel, accountID string, hubID uint64, convID, msgType, receiverID, content, mediaURL string, isAIReply bool, createdAt time.Time) {
-		// 独立信号不计入旧SSE订阅，不读取载荷、不认领或更新投递预算。
-		service.GlobalBridgeOutboxWake.Publish(ctx, channel, accountID)
-		// R-B1：总线 Data 与 DB 补拉路径逐键一致（msg_id 必带——扩展端复合去重键
-		// msg_id|conversation_id 依赖它；曾缺 msg_id 致同会话第二条起静默丢消息）。
-		// msg_id 与落库行同源：service.ContentHashMsgID ≡ DeliverBridgeOutbound 赋值处。
-		// 用 PublishCtx 而非 Publish：认领那一步要 UPDATE message_hub（租户表），
-		// on 模式下 ctx 不带租户会被隔离守卫 fail-closed 拒绝
-		// （"[SSE] 出站认领报错，放弃本次推送"）。ctx 由 service 侧派生，
-		// 已带租户归属。
-		bridge.GlobalSSEBus.PublishCtx(ctx, bridge.BuildOutboundSSEEvent(bridge.OutboundEventData{
-			HubID:          hubID,
-			MsgID:          service.ContentHashMsgID(channel, convID, content),
-			Platform:       channel,
-			AccountID:      accountID,
-			ConversationID: convID,
-			Content:        content,
-			MsgType:        msgType,
-			MediaURL:       mediaURL,
-			ReceiverID:     receiverID,
-			IsAIReply:      isAIReply,
-			CreatedAt:      createdAt,
-		}))
-	})
+	// SSE 发布器装配已移除：SSE 出站长连接下线，出站统一走 GET /outbox 轮询。
+	// 原这里注入 GlobalSSEPublisher（含 GlobalBridgeOutboxWake.Publish 与
+	// GlobalSSEBus.PublishCtx），端点消失后它只会空转。
 
 	bridgeRepo := bridge.NewBridgeAccountRepository(gormDB)
 	bridge.RegisterBridgeAccountRepo(bridgeRepo)

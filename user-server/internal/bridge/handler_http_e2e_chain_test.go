@@ -95,7 +95,7 @@ func (f *fakeAIOutboundTrigger) currentTraceID() string {
 // trace_id 贯通、outbound 消息 AI 标记、message_trace 事件完整性。
 func TestBridgeE2EChain_FullLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{}, &model.MessageTrace{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.MessageTrace{})
 
 	db.Exec("DELETE FROM message_hub WHERE conversation_id LIKE 'e2e-chain-%'")
 	db.Exec("DELETE FROM message_trace WHERE conversation_id LIKE 'e2e-chain-%'")
@@ -281,7 +281,7 @@ func TestBridgeE2EChain_FullLifecycle(t *testing.T) {
 // 发送两条相同 msg_id 的消息，第二条应 duplicate=true，DB 不应有重复记录。
 func TestBridgeE2EChain_DedupAndDuplicate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	db.Exec("DELETE FROM message_hub WHERE conversation_id LIKE 'e2e-dedup-%'")
 
 	const (
@@ -345,7 +345,7 @@ func TestBridgeE2EChain_DedupAndDuplicate(t *testing.T) {
 // 此处仅验证每条 inbound 消息都获得了 trace_id。
 func TestBridgeE2EChain_TraceConsistency(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	db.Exec("DELETE FROM message_hub WHERE conversation_id LIKE 'e2e-trace-%'")
 
 	const (
@@ -399,7 +399,7 @@ func TestBridgeE2EChain_TraceConsistency(t *testing.T) {
 // 不是只看 400/422，要检查错误消息有语义（如 "channel required"、"messages empty"）。
 func TestBridgeE2EChain_ValidationErrors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.MessageHub{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "e2e-validation")
 	accountID := fixture.AccountID
 	ingressSvc := service.NewInboxIngressService()

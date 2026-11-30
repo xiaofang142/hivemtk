@@ -17,7 +17,7 @@ import (
 
 func TestHTTPIngest_DoesNotExecuteSynchronousLeadMiner(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	fixture := seedCanonicalBridgeFixture(t, db, 1, "douyin", "lead-account")
 	for _, reason := range []string{"", "self-echo", "duplicate"} {
 		t.Run("入站结果"+reason, func(t *testing.T) {

@@ -51,6 +51,7 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	// 识别码：权威是账号级 identify_code；列表/重置均以账号为单位。
 	// GET /:channel_id 保留供历史渠道码只读兼容；渠道级 rotate 入口已移除。
 	auth.GET("/identify-codes", identifyCtl.List)
-	auth.GET("/identify-codes/:channel_id", identifyCtl.Get)
+	// 渠道级查询端点已删除：识别码是一账号一码，不存在「一个渠道一个码」。
+	// 查某个渠道下各账号的码请看 GET /identify-codes（列表已按账号展开）。
 	auth.POST("/identify-codes/:channel_id/rotate-for-account", identifyCtl.RotateForAccount)
 }

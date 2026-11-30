@@ -22,11 +22,14 @@ const (
 	identifyCodeQuery  = "identify_code"
 )
 
-// channelIdentifyCodeCandidates 取当前有效账号识别码集合（权威源 = channel_accounts），
-// 并兼容存量渠道级码（VALID 并集）。凭证闸门运行在租户解析之前，仓储显式切系统作用域。
+// channelIdentifyCodeCandidates 取当前有效账号识别码集合。
+//
+// 唯一来源是 channel_accounts.identify_code（一账号一码）；
+// 渠道级码表 channel_identify_codes 已废弃，不再并入候选集。
+// 凭证闸门运行在租户解析之前，仓储内部显式切系统作用域。
 func channelIdentifyCodeCandidates() []string {
-	repo := repository.NewChannelIdentifyCodeRepository()
-	codes, err := repo.ValidCodes(context.Background())
+	repo := repository.NewChannelAccountRepository()
+	codes, err := repo.ValidIdentifyCodes(context.Background())
 	if err != nil {
 		return nil
 	}

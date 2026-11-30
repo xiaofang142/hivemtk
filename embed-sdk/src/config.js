@@ -17,8 +17,7 @@
 /**
  * Widget 完整配置项
  * @typedef {Object} McwConfig
- * @property {string}    [appKey='']            渠道 AppKey(私域部署可省略,自动用 `default` 渠道)
- * @property {string}    [channelId='']         直接指定 channel_id(与 appKey 二选一)
+ * @property {string}    [identifyCode='']     渠道识别码(cwc_ 前缀),唯一身份凭证
  * @property {string}    [apiBaseURL='']        API 基础 URL;默认使用 script 同源或 window.location.origin
  * @property {string}    [position='bottom-right']  浮标位置:bottom-right | bottom-left
  * @property {string}    [color='#1989fa']      浮标主色(hex)
@@ -54,8 +53,7 @@
  */
 
 const DEFAULTS = {
-  appKey: '',
-  channelId: '',
+  identifyCode: '',
   apiBaseURL: '',
   position: 'bottom-right',
   color: '#1989fa',
@@ -77,8 +75,7 @@ function readDataAttrs(script) {
   if (!script || !script.dataset) return {}
   const d = script.dataset
   const out = {}
-  if (d.appKey)        out.appKey = d.appKey
-  if (d.channelId)     out.channelId = d.channelId
+  if (d.identifyCode)  out.identifyCode = d.identifyCode
   if (d.apiBaseUrl)    out.apiBaseURL = d.apiBaseUrl
   if (d.position)      out.position = d.position
   if (d.color)         out.color = d.color
@@ -97,16 +94,16 @@ function readDataAttrs(script) {
 }
 
 /**
- * 从 URL query 读取配置(app_key / channel_id / lang)
+ * 从 URL query 读取配置(identify_code / lang)
  * @returns {Partial<McwConfig>}
  */
 function readQueryParams() {
   if (typeof window === 'undefined') return {}
   const params = new URLSearchParams(window.location.search)
   const out = {}
-  if (params.get('app_key'))     out.appKey = params.get('app_key')
-  if (params.get('channel_id'))  out.channelId = params.get('channel_id')
-  if (params.get('lang'))        out.lang = params.get('lang')
+  const code = params.get('identify_code')
+  if (code) out.identifyCode = code
+  if (params.get('lang')) out.lang = params.get('lang')
   return out
 }
 

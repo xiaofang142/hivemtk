@@ -44,33 +44,6 @@ func (f *channelMasterFakeChannelRepo) Delete(_ context.Context, tenantID, id ui
 	return f.deleteErr
 }
 
-type channelMasterFakeCodeRepo struct {
-	deleteErr error
-	calls     []channelMasterDeleteCall
-}
-
-func (f *channelMasterFakeCodeRepo) Available() bool { return true }
-func (f *channelMasterFakeCodeRepo) GetByChannel(_ context.Context, _, _ uint) (*model.ChannelIdentifyCode, error) {
-	return nil, nil
-}
-func (f *channelMasterFakeCodeRepo) GetByCode(_ context.Context, _ string) (*model.ChannelIdentifyCode, error) {
-	return nil, nil
-}
-func (f *channelMasterFakeCodeRepo) ListByTenant(_ context.Context, _ uint) ([]model.ChannelIdentifyCode, error) {
-	return nil, nil
-}
-func (f *channelMasterFakeCodeRepo) ValidCodes(_ context.Context) ([]string, error) { return nil, nil }
-func (f *channelMasterFakeCodeRepo) Upsert(_ context.Context, _ *model.ChannelIdentifyCode) error {
-	return nil
-}
-func (f *channelMasterFakeCodeRepo) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
-	return fn(ctx)
-}
-func (f *channelMasterFakeCodeRepo) DeleteByChannel(_ context.Context, tenantID, channelID uint) error {
-	f.calls = append(f.calls, channelMasterDeleteCall{tenantID: tenantID, channelID: channelID})
-	return f.deleteErr
-}
-
 type channelMasterFakeAccountRepo struct {
 	deleteErr error
 	calls     []channelMasterDeleteCall
@@ -96,6 +69,9 @@ func (f *channelMasterFakeAccountRepo) Update(_ context.Context, _, _ uint, _ ma
 	return nil
 }
 func (f *channelMasterFakeAccountRepo) Delete(_ context.Context, _, _ uint) error { return nil }
+func (f *channelMasterFakeAccountRepo) ValidIdentifyCodes(_ context.Context) ([]string, error) {
+	return nil, nil
+}
 func (f *channelMasterFakeAccountRepo) DeleteByChannel(_ context.Context, tenantID, channelID uint) error {
 	f.calls = append(f.calls, channelMasterDeleteCall{tenantID: tenantID, channelID: channelID})
 	return f.deleteErr
@@ -114,46 +90,30 @@ func assertChannelMasterDeleteCall(t *testing.T, name string, calls []channelMas
 	}
 }
 
-// 删除渠道必须级联清除识别码（BridgeIngressGuard 的权威候选源）与账号上的冗余码，
-// 否则已删渠道的旧识别码仍然有效（fail-open）。
-func TestChannelMasterDelete_CascadesCodeAndAccount(t *testing.T) {
+// 删除渠道必须级联清除该渠道下的账号行：识别码就存在账号行上，
+// 漏删会让已删渠道的旧码继续通过凭证闸门（fail-open）。
+// 渠道级码表（channel_identify_codes）已废弃，不再有独立级联。
+func TestChannelMasterDelete_CascadesAccount(t *testing.T) {
 	chRepo := &channelMasterFakeChannelRepo{}
-	codeRepo := &channelMasterFakeCodeRepo{}
 	accRepo := &channelMasterFakeAccountRepo{}
-	svc := NewChannelMasterServiceWithDeps(chRepo, codeRepo, accRepo)
+	svc := NewChannelMasterServiceWithDeps(chRepo, accRepo)
 
 	if err := svc.Delete(context.Background(), 42, 7); err != nil {
 		t.Fatalf("Delete 返回错误: %v", err)
 	}
 	assertChannelMasterDeleteCall(t, "channelRepo.Delete", chRepo.calls, 42, 7)
-	assertChannelMasterDeleteCall(t, "identifyCodeRepo.DeleteByChannel", codeRepo.calls, 42, 7)
 	assertChannelMasterDeleteCall(t, "accountRepo.DeleteByChannel", accRepo.calls, 42, 7)
-}
-
-func TestChannelMasterDelete_IdentifyCodeCascadeError(t *testing.T) {
-	wantErr := errors.New("识别码级联删除失败")
-	codeRepo := &channelMasterFakeCodeRepo{deleteErr: wantErr}
-	accRepo := &channelMasterFakeAccountRepo{}
-	svc := NewChannelMasterServiceWithDeps(&channelMasterFakeChannelRepo{}, codeRepo, accRepo)
-
-	got := svc.Delete(context.Background(), 42, 7)
-	if !errors.Is(got, wantErr) {
-		t.Fatalf("Delete 错误 = %v，期望透传 %v", got, wantErr)
-	}
-	assertChannelMasterDeleteCall(t, "identifyCodeRepo.DeleteByChannel", codeRepo.calls, 42, 7)
 }
 
 func TestChannelMasterDelete_AccountCascadeError(t *testing.T) {
 	wantErr := errors.New("账号级联删除失败")
-	codeRepo := &channelMasterFakeCodeRepo{}
 	accRepo := &channelMasterFakeAccountRepo{deleteErr: wantErr}
-	svc := NewChannelMasterServiceWithDeps(&channelMasterFakeChannelRepo{}, codeRepo, accRepo)
+	svc := NewChannelMasterServiceWithDeps(&channelMasterFakeChannelRepo{}, accRepo)
 
 	got := svc.Delete(context.Background(), 42, 7)
 	if !errors.Is(got, wantErr) {
 		t.Fatalf("Delete 错误 = %v，期望透传 %v", got, wantErr)
 	}
-	assertChannelMasterDeleteCall(t, "identifyCodeRepo.DeleteByChannel", codeRepo.calls, 42, 7)
 	assertChannelMasterDeleteCall(t, "accountRepo.DeleteByChannel", accRepo.calls, 42, 7)
 }
 
@@ -161,16 +121,15 @@ func TestChannelMasterDelete_AccountCascadeError(t *testing.T) {
 func TestChannelMasterDelete_ChannelDeleteErrorSkipsCascade(t *testing.T) {
 	wantErr := errors.New("渠道删除失败")
 	chRepo := &channelMasterFakeChannelRepo{deleteErr: wantErr}
-	codeRepo := &channelMasterFakeCodeRepo{}
 	accRepo := &channelMasterFakeAccountRepo{}
-	svc := NewChannelMasterServiceWithDeps(chRepo, codeRepo, accRepo)
+	svc := NewChannelMasterServiceWithDeps(chRepo, accRepo)
 
 	got := svc.Delete(context.Background(), 42, 7)
 	if !errors.Is(got, wantErr) {
 		t.Fatalf("Delete 错误 = %v，期望透传 %v", got, wantErr)
 	}
 	assertChannelMasterDeleteCall(t, "channelRepo.Delete", chRepo.calls, 42, 7)
-	if len(codeRepo.calls) != 0 || len(accRepo.calls) != 0 {
-		t.Fatalf("渠道删除失败后不应级联，实际 code=%+v account=%+v", codeRepo.calls, accRepo.calls)
+	if len(accRepo.calls) != 0 {
+		t.Fatalf("渠道删除失败后不应级联账号，实际 account=%+v", accRepo.calls)
 	}
 }

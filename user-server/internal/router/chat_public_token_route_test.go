@@ -22,7 +22,7 @@ import (
 // 访客"换回某条历史会话的 visitor_token"这一口的装配与归属，必须在**路由层**验一次。
 //
 // 为什么不是只在 service 层测：service 用例证明不了三件事 —— 路由有没有挂上（少写一行
-// chatPublic.POST 的表现是 404，而不是报错）、public 组那几个中间件（AppKeyResolve /
+// chatPublic.POST 的表现是 404，而不是报错）、public 组那几个中间件（IdentifyCodeResolve /
 // LangResolver / VisitorRateLimit / Sanitize）会不会把这一口拦在控制器之前、以及
 // 访客 ID 与 token 的传递方式（X-Chat-Visitor-Id 头 vs query）在控制器里接得不接得住。
 // 这一口的存在意义就是把 403 变成 200，所以还要拿它真去打一次会话级调用。

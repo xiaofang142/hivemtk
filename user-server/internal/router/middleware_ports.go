@@ -33,10 +33,6 @@ func (s operationLogSink) Save(ctx context.Context, entry *middleware.AuditEntry
 	})
 }
 
-type chatChannelResolver struct {
-	svc *service.ChatChannelService
-}
-
 // resolveChannelCtx 渠道解析用的作用域选择。
 //
 // 未绑定租户时走 SystemScope：channel 行本身就是租户线索，公开路由此刻还没有上下文，
@@ -58,22 +54,6 @@ func resolveChannelCtx(ctx context.Context) context.Context {
 // 调用方在没有登录态时自己声明"我属于哪个租户"。
 func tenantCodeResolver(ctx context.Context, code string) (uint, error) {
 	return service.NewTenantService().ResolvePublicTenantID(ctx, code)
-}
-
-func (r chatChannelResolver) ResolveByAppKey(ctx context.Context, appKey string) (*middleware.ChatChannelView, error) {
-	channel, err := r.svc.GetByAppKey(resolveChannelCtx(ctx), appKey)
-	if err != nil {
-		return nil, err
-	}
-	return toChatChannelView(channel), nil
-}
-
-func (r chatChannelResolver) ResolveByChannelID(ctx context.Context, channelID string) (*middleware.ChatChannelView, error) {
-	channel, err := r.svc.GetByChannelID(resolveChannelCtx(ctx), channelID)
-	if err != nil {
-		return nil, err
-	}
-	return toChatChannelView(channel), nil
 }
 
 func toChatChannelView(c *model.ChatChannel) *middleware.ChatChannelView {
@@ -119,4 +99,37 @@ func injectMiddlewarePorts(gormDB *gorm.DB) {
 
 	middleware.SetPermChecker(service.NewPermissionService())
 	middleware.SetAuditSink(operationLogSink{svc: service.NewOperationLogService()})
+}
+
+// channelAccountIdentifyResolver 装配层适配器：识别码 → 渠道账号。
+//
+// 访客链（web_embed）的账号识别入口，取代 chatChannelResolver 的 AppKey 路径。
+// 权威解析仍是 service.ChannelResolver.ResolveByIdentifyCode —— 与 Bridge/SageX/Webhook
+// 同一函数；本适配器只做「service 类型 → middleware 视图」的字段搬运，
+// 不引入任何第二套识别逻辑。
+type channelAccountIdentifyResolver struct {
+	svc *service.ChannelResolver
+}
+
+// ResolveChannelAccountByIdentifyCode 按识别码解析渠道账号。
+func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx context.Context, code string) (*middleware.ChannelAccountView, error) {
+	if r.svc == nil {
+		return nil, service.ErrChannelIdentityUnresolved
+	}
+	// 识别码解析不依赖登录态：渠道行本身就是租户线索，公开入口此刻还没有上下文。
+	resolved, err := r.svc.ResolveByIdentifyCode(resolveChannelCtx(ctx), code)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil {
+		return nil, service.ErrChannelIdentityUnresolved
+	}
+	return &middleware.ChannelAccountView{
+		AccountID:    resolved.AccountID,
+		ChannelID:    resolved.ChannelID,
+		ChannelCode:  resolved.ChannelCode,
+		IdentifyCode: resolved.IdentifyCode,
+		TenantID:     resolved.TenantID,
+		Active:       resolved.AccountID != 0 && resolved.TenantID != 0,
+	}, nil
 }

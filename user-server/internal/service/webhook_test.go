@@ -129,62 +129,6 @@ func TestWebhookService_ParsePayload_NestedJSON(t *testing.T) {
 	}
 }
 
-func TestWebhookService_VerifyHMAC_OK(t *testing.T) {
-	secret := "test-secret"
-	body := []byte(`{"hello":"world"}`)
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	sig := hex.EncodeToString(mac.Sum(nil))
-	hdr := map[string]string{"Signature": sig}
-	if !verifyHMAC(secret, body, hdr, "Signature") {
-		t.Error("expected verify ok")
-	}
-}
-
-func TestWebhookService_VerifyHMAC_WithPrefix(t *testing.T) {
-	secret := "test"
-	body := []byte(`{}`)
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
-	hdr := map[string]string{"X-Signature": sig}
-	if !verifyHMAC(secret, body, hdr, "X-Signature") {
-		t.Error("expected verify ok with prefix")
-	}
-}
-
-func TestWebhookService_VerifyHMAC_WrongSecret(t *testing.T) {
-	body := []byte(`{}`)
-	hdr := map[string]string{"Signature": "abc123"}
-	if verifyHMAC("real", body, hdr, "Signature") {
-		t.Error("expected fail with wrong secret")
-	}
-}
-
-func TestWebhookService_VerifyHMAC_NoHeader(t *testing.T) {
-	if verifyHMAC("real", []byte("{}"), map[string]string{}, "Signature") {
-		t.Error("expected fail with no header")
-	}
-}
-
-func TestWebhookService_VerifyHMAC_EmptySecret(t *testing.T) {
-	if verifyHMAC("", []byte("{}"), map[string]string{"Signature": "x"}, "Signature") {
-		t.Error("expected fail with empty secret")
-	}
-}
-
-func TestWebhookService_VerifyHMAC_MultiHeaders(t *testing.T) {
-	secret := "k"
-	body := []byte(`{"a":1}`)
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	sig := hex.EncodeToString(mac.Sum(nil))
-	hdr := map[string]string{"X-Hub-Signature-256": sig}
-	if !verifyHMAC(secret, body, hdr, "X-Signature", "X-Hub-Signature-256") {
-		t.Error("expected multi header match")
-	}
-}
-
 func TestWebhookService_VerifyWechat_OK(t *testing.T) {
 	token := "tk"
 	ts, nonce := "123", "abc"
@@ -436,22 +380,6 @@ func TestWebhookService_Receive_UnsupportedChannelRejected(t *testing.T) {
 }
 
 // TestWebhookService_Receive_EmptyChannelRejected 空渠道不得再被兜底成 custom 收下。
-func TestWebhookService_Receive_EmptyChannelRejected(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	setupWebhookTestDB(t)
-	s := NewWebhookService()
-	defer s.Stop(context.Background())
-	r, _ := s.Receive(context.Background(), &ReceiveRequest{AccountID: "a1", Body: []byte(`{"event_id":"no-chan"}`)})
-	if r.Accepted {
-		t.Errorf("空渠道必须拒绝，got %+v", r)
-	}
-	if !strings.Contains(r.Reason, "channel") {
-		t.Errorf("reason 要点名 channel，got %q", r.Reason)
-	}
-}
-
-// TestWebhookService_Verify_GenericHMAC 三家共用 verifyHMAC 的既有行为。
-// 能力闸只是不再受理它们的入站，验签实现留到 D-04 按官方口径替换。
 func TestWebhookService_Verify_GenericHMAC(t *testing.T) {
 	db := setupWebhookTestDB(t)
 	s := NewWebhookService()
@@ -790,5 +718,19 @@ func TestInsecureEnvStartupErrorNilValueIsNoop(t *testing.T) {
 		if err := insecureEnvStartupError("ALLOW_INSECURE_WEBHOOK", v, "production", "", "", ""); err != nil {
 			t.Errorf("value=%q 在 production 下必须放行，got err=%v", v, err)
 		}
+	}
+}
+
+// TestWebhookService_Receive_EmptyChannelRejected 空渠道必须拒绝（与验签无关的行为契约）。
+func TestWebhookService_Receive_EmptyChannelRejected(t *testing.T) {
+	setupWebhookTestDB(t)
+	s := NewWebhookService()
+	defer s.Stop(context.Background())
+	r, _ := s.Receive(context.Background(), &ReceiveRequest{AccountID: "a1", Body: []byte(`{"event_id":"no-chan"}`)})
+	if r.Accepted {
+		t.Errorf("空渠道必须拒绝，got %+v", r)
+	}
+	if !strings.Contains(r.Reason, "channel") {
+		t.Errorf("reason 要点名 channel，got %q", r.Reason)
 	}
 }

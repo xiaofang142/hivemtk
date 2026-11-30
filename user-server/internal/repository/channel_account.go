@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -30,6 +31,10 @@ type ChannelAccountRepository interface {
 	// GetByIdentifyCode 是跨租户解析入口，内部显式切系统作用域；歧义返回
 	// ErrAmbiguousIdentifyCode，未命中返回 (nil, nil)。
 	GetByIdentifyCode(ctx context.Context, code string) (*model.ChannelAccount, error)
+	// ValidIdentifyCodes 返回当前生效的全部账号识别码（当前码 + 未过期的在途旧码）。
+	// 跨租户系统作用域读：凭证闸门运行在租户解析之前。
+	// 这是凭证闸门的**唯一**候选源——识别码是一账号一码，没有渠道级码这回事。
+	ValidIdentifyCodes(ctx context.Context) ([]string, error)
 	Update(ctx context.Context, tenantID, id uint, updates map[string]any) error
 	Delete(ctx context.Context, tenantID, id uint) error
 	// DeleteByChannel 按租户+渠道删除该渠道下全部账号（含 identify_code 冗余列），
@@ -229,29 +234,56 @@ func (r *channelAccountRepo) GetByIdentifyCode(ctx context.Context, code string)
 		return &byPrev[0], nil
 	}
 
-	// 历史兼容的渠道级码表：当前码或在途窗口内旧码都接受，窗口外旧码返回 nil
-	// （fail-closed）。渠道码只确定 tenant+channel，多账号时由调用方用明确账号
-	// 信息消歧，这里绝不取首条。
-	rec, err := findValidIdentifyCode(ctx, dbFromCtx(ctx), code)
-	if err != nil {
+	// 未命中就是未命中：不再回落到「渠道级码 → 渠道 → 猜账号」。
+	//
+	// 旧逻辑允许一枚渠道级码定位到 channel，再从该渠道下挑账号（多于一个就报歧义）。
+	// 那正是「一渠道一码」的产物，与「一账号一码、全局唯一」冲突：同一个码会
+	// 对应整渠道的多个账号，调用方无论怎么传都拿不到确定身份。表已废弃，逻辑一并移除。
+	return nil, nil
+}
+
+// ValidIdentifyCodes 返回当前生效的全部账号识别码。
+//
+// 口径（一账号一码）：
+//   - 账号当前码 identify_code
+//   - 该账号重置在途旧码 prev_code（仅当 prev_valid_until 未过）
+//
+// 不读 channel_identify_codes：那张表是渠道级码（一渠道一码），同渠道多账号
+// 会共用一个码，与「一账号一码、全局唯一」直接冲突。表已在迁移中废弃。
+//
+// 跨租户系统作用域读：凭证闸门（BridgeIngressGuard）运行在租户解析之前，
+// 此时 ctx 还没有租户归属，不加系统作用域会被隔离回调 fail-closed。
+func (r *channelAccountRepo) ValidIdentifyCodes(ctx context.Context) ([]string, error) {
+	if !r.Available() {
+		return nil, ErrChannelStoreUnavailable
+	}
+	sysCtx := tenant.WithSystemScope(ctx)
+	now := time.Now()
+
+	var accounts []model.ChannelAccount
+	if err := r.db.WithContext(sysCtx).
+		Where("identify_code <> '' OR (prev_code <> '' AND prev_valid_until > ?)", now).
+		Find(&accounts).Error; err != nil {
 		return nil, err
 	}
-	if rec == nil {
-		return nil, nil
+
+	seen := make(map[string]bool, len(accounts)*2)
+	out := make([]string, 0, len(accounts)*2)
+	add := func(code string) {
+		code = strings.TrimSpace(code)
+		if code == "" || seen[code] {
+			return
+		}
+		seen[code] = true
+		out = append(out, code)
 	}
-	var byChannel []model.ChannelAccount
-	if err := applyChannelEditionGate(ctx, dbFromCtx(sysCtx).Model(&model.ChannelAccount{}).
-		Where("tenant_id = ? AND channel_id = ?", rec.TenantID, rec.ChannelID)).
-		Limit(2).Find(&byChannel).Error; err != nil {
-		return nil, err
+	for i := range accounts {
+		add(accounts[i].IdentifyCode)
+		if accounts[i].PrevValidUntil != nil && now.Before(*accounts[i].PrevValidUntil) {
+			add(accounts[i].PrevCode)
+		}
 	}
-	if len(byChannel) > 1 {
-		return nil, ErrAmbiguousIdentifyCode // 缺消歧信息：拒绝，禁止取首条
-	}
-	if len(byChannel) == 0 {
-		return nil, nil
-	}
-	return &byChannel[0], nil
+	return out, nil
 }
 
 func (r *channelAccountRepo) Update(ctx context.Context, tenantID, id uint, updates map[string]any) error {

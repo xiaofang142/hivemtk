@@ -11,10 +11,9 @@ import (
 )
 
 func TestEditionChannelAccountBoundaryMatrix(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	channelRepo := NewChannelRepositoryWithDB(database)
 	accountRepo := NewChannelAccountRepositoryWithDB(database)
-	codeRepo := NewChannelIdentifyCodeRepositoryWithDB(database)
 
 	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
 	foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
@@ -37,14 +36,8 @@ func TestEditionChannelAccountBoundaryMatrix(t *testing.T) {
 			t.Fatalf("seed account %d: %v", i, err)
 		}
 	}
-	for _, rec := range []*model.ChannelIdentifyCode{
-		{TenantID: 1, ChannelID: domestic.ID, Code: "boundary-domestic-authority", Version: 1},
-		{TenantID: 1, ChannelID: mixedForeign.ID, Code: "boundary-mixed", Version: 1},
-	} {
-		if err := codeRepo.Upsert(context.Background(), rec); err != nil {
-			t.Fatalf("seed authority code: %v", err)
-		}
-	}
+	// channel_identify_codes（渠道级码）已废弃：识别码只存在账号行上，
+	// 本测试的账号已各自持有 IdentifyCode，无需再种渠道级权威码。
 
 	t.Run("pagination applies gate before limit", func(t *testing.T) {
 		ctx := edition.WithContext(context.Background(), edition.TypeOpensource)

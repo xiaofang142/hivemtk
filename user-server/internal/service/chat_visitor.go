@@ -232,11 +232,14 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		return
 	}
 	event := &model.MessageEvent{
-		EventID:        fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
-		SessionID:      session.SessionID,
-		Channel:        string(model.PlatformWebEmbed),
-		SenderID:       req.VisitorID,
-		SenderName:     session.UserName,
+		EventID:    fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
+		SessionID:  session.SessionID,
+		Channel:    string(model.PlatformWebEmbed),
+		SenderID:   req.VisitorID,
+		SenderName: session.UserName,
+		SenderType: "user", // 与同函数上方 SessionMessage 的取值一致（"user"）；
+		// 不能写 "customer"：那是 sales_persona 的词表，中台链路判方向只认 self/agent，
+		// 其余一律 inbound，写错会让访客消息在 persona 口径里被当成另一类主体。
 		ReceiverID:     session.AccountID,
 		MsgType:        string(contentType),
 		Content:        req.Content,
@@ -245,7 +248,16 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		// 总线落库的 account_id 只认 Extra（persistMessageWithLeadEligibility 从
 		// Extra["account_id"] 取值，缺省归一为 "default"）。不写就会与
 		// syncToInbox 用渠道 UUID 建的行分裂成两行（2026-11-28 深审计实测）。
-		Extra:     map[string]any{"account_id": session.AccountID},
+		//
+		// account_namespace 必须显式声明 "channel"：session.AccountID 是 chat_channels.id
+		// （自增数字），语义等同 channel_accounts.id，不是平台账号表主键。
+		// 不声明会落到 shouldTriggerAIForUnifiedIngress 的 legacy 混合回落分支，
+		// 当前只因 WithChannelOwnedAITrigger 抑制了中台 AI 才没暴露——
+		// 任何移除该抑制的改动都会让访客消息无声地不触发 AI。
+		Extra: map[string]any{
+			"account_id":        session.AccountID,
+			"account_namespace": "channel",
+		},
 		Timestamp: userMsg.CreatedAt,
 	}
 	if event.Timestamp.IsZero() {

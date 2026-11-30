@@ -166,7 +166,6 @@ type BridgeIngestHandler struct {
 	mockHandle    func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error)
 	mockPersist   func(ctx context.Context, ev *model.MessageEvent, direction string) error
 	leadMiner     func(ctx context.Context, ev *model.MessageEvent)
-	sseHandler    *SSEHandler
 	outboxFetcher *outboxDBFetcher
 	// inboundDispatcher 三路归一化投递收口（T015）；nil 时跳过，不改变既有行为。
 	inboundDispatcher service.InboundDispatcher
@@ -179,26 +178,12 @@ type BridgeIngestHandler struct {
 func NewBridgeIngestHandler(ingress *service.InboxIngressService) *BridgeIngestHandler {
 	h := &BridgeIngestHandler{ingress: ingress}
 	h.outboxFetcher = &outboxDBFetcher{}
-	h.sseHandler = NewSSEHandler(h.outboxFetcher)
 	return h
 }
 
 // SetLeadMiner 设置线索挖掘回调（Douyin/TikTok 等群聊渠道用）
 func (h *BridgeIngestHandler) SetLeadMiner(fn func(ctx context.Context, ev *model.MessageEvent)) {
 	h.leadMiner = fn
-}
-
-// @Summary      桥接出站 SSE 长连接拉取（outbox 轮询推送）
-// @Tags      bridge-ingest-handler
-// @Router    /api/channelbus/outbox/sse [get]
-func (h *BridgeIngestHandler) HandleOutboxSSE(c *gin.Context) {
-	if h.sseHandler == nil {
-		if h.outboxFetcher == nil {
-			h.outboxFetcher = &outboxDBFetcher{}
-		}
-		h.sseHandler = NewSSEHandler(h.outboxFetcher)
-	}
-	h.sseHandler.HandleOutboxSSE(c)
 }
 
 // OutboxQuerier 由 repository.MessageHubRepository 实现的最小接口

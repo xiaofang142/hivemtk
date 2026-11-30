@@ -39,7 +39,7 @@ func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	setupLeadHistoryTest(t)
 	database := testutil.NewTestDB(t, &model.LeadMiningConfig{}, &model.MessageHub{},
 		&model.Customer{}, &model.Clue{}, &model.LeadMiningJudgement{}, &model.LeadMiningHit{},
-		&model.LeadMiningRule{}, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{}, &model.ConversationContext{})
+		&model.LeadMiningRule{}, &model.Channel{}, &model.ChannelAccount{}, &model.ConversationContext{})
 	if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 		t.Fatal(err)
 	}

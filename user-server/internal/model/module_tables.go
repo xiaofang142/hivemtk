@@ -94,7 +94,7 @@ var coreOwnedTables = []string{
 	// 渠道接入基座（CRM/线索渠道改造新增）：读写方是桥接入站链路与凭证闸门，
 	// 与 bridge_accounts / channel_event_audits / channel_interactions 同口径随基座常在；
 	// channelIdentifyCode 菜单也绑在 core（见 ModuleMenuBindings），不随可售模块开关。
-	"channels", "channel_accounts", "channel_identify_codes", "channel_account_authorizations",
+	"channels", "channel_accounts", "channel_account_authorizations",
 	// SageX installs report through the shared channel ingress and identify-code gate;
 	// delivery receipts remain available for operational replay when customer features are disabled.
 	"sagex_installations", "sagex_event_receipts",

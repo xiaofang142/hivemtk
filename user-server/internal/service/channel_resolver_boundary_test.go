@@ -317,7 +317,7 @@ func TestLeadHistoryScopeGlobalPresetChannel(t *testing.T) {
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
 
-	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	channel := &model.Channel{TenantID: repository.ChannelGlobalTenantID, Name: "TikTok", Code: "tiktok", Type: "dm", Enabled: true}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {
 		t.Fatalf("创建渠道失败: %v", err)

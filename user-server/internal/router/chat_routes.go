@@ -49,7 +49,11 @@ func setupChatPublicRoutes(public *gin.RouterGroup, db *gorm.DB, orchestrator *s
 	// 建的渠道键在多租户下注定重复，解析器只有在已绑定租户的作用域里读才不会挑到
 	// 别人的渠道行（跨租户同键且没声明 ⇒ 守卫判歧义，最终 401，绝不猜租户）。
 	chatPublic.Use(middleware.PublicTenantHint(tenantCodeResolver))
-	chatPublic.Use(middleware.AppKeyResolve(chatChannelResolver{svc: channelSvc}))
+	// 账号识别只认渠道识别码（与 Bridge/SageX/Webhook 同一入口）。
+	// 取代 AppKeyResolve：不再接受 AppKey / X-Chat-Channel-Id / channel_id 槽位，
+	// 也不再回落 DefaultChannelID —— 回落会把「配置漏了」伪装成「用了别人的渠道」。
+	middleware.SetIdentifyCodeResolver(channelAccountIdentifyResolver{svc: service.NewChannelResolver()})
+	chatPublic.Use(middleware.IdentifyCodeResolve())
 	chatPublic.Use(middleware.LangResolverMiddleware(langResolver))
 	// 访客双维限流四条（R2 参数化）：装配期读一次塞进限流器构造，改完需重启才生效
 	// （种子 ratelimit.visitor_* 标 Restart=true）。走直连范式——本包已 import service。

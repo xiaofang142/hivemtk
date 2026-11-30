@@ -14,7 +14,7 @@ import (
 func TestEditionChannelAccountWriteGateMatrix(t *testing.T) {
 	newDB := func(t *testing.T) (*gorm.DB, ChannelAccountRepository, model.Channel, model.Channel, model.ChannelAccount, model.ChannelAccount) {
 		t.Helper()
-		database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+		database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 		channelRepo := NewChannelRepositoryWithDB(database)
 		accountRepo := NewChannelAccountRepositoryWithDB(database)
 		domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}

@@ -149,7 +149,7 @@ func startMockServer(t *testing.T) (*mockIngestHandler, string, map[string]strin
 	t.Helper()
 	errCh := make(chan error, 1)
 	gin.SetMode(gin.TestMode)
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.ChannelIdentifyCode{})
+	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	channels := []string{
 		ChannelDouyinWeb, ChannelXHSWeb, ChannelTikTok, ChannelKuaishouWeb, ChannelXianyuWeb,
 		ChannelJDWeb, ChannelBilibiliWeb, ChannelWeiboWeb, ChannelPersonalWX, ChannelPDDWeb,
