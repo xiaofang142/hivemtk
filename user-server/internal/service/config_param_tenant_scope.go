@@ -107,6 +107,17 @@ var platformScopedParams = map[string]string{
 	// 而它们本该互不相干。SaaS 模式下所有租户连同一个平台。
 	"platform.api_host": "平台端 API 地址（部署级，租户写一律拒绝）",
 
+	// —— 服务端主动出站的端点（F-S079-02）：地址本身是**部署级**事实。
+	// 这两个键的值会被服务端直接发起请求（上传链路 POST 文件内容 / QQ 出站带
+	// AppSecret 换 token），租户可写等于把「认证后的 SSRF」做成一个参数项：
+	// 租户 admin 填 169.254.169.254 或内网地址，再由一次上传/发消息触发。
+	// 与 platform.api_host 同理，按租户分叉没有任何业务语义（同一部署的扫描器/
+	// QQ 开放平台是同一套），所以归平台运营方档；平台运营方经
+	// PUT /manage/config-params/:group/:key/platform-default 写平台默认行。
+	// 读取点仍各自复校一次地址（存量租户覆盖行绕过写入口，不能假设库里干净）。
+	"misc.upload_virus_scan_url": "病毒扫描服务地址（部署级出站端点，租户写一律拒绝）",
+	"channelbot.qq_api_base_url": "QQ 开放平台 API 基址（部署级出站端点，租户写一律拒绝）",
+
 	// —— SaaS 配置面改造（2026-11-17）env→参数中心迁移批次：读取点带
 	//    context.Background()（进程级装配/异步链），租户写会被门禁对账判红。
 	"webhook.recovery_enabled":             "恢复扫描器总开关（构造期读）",
