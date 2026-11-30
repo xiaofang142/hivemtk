@@ -6,6 +6,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"time"
 )
@@ -25,15 +26,17 @@ type TikTokCardService interface {
 }
 
 type tiktokCardService struct {
-	repo          repository.TikTokCardRepository
-	shortLinkRepo repository.ShortLinkRepository
+	repo             repository.TikTokCardRepository
+	shortLinkRepo    repository.ShortLinkRepository
+	shortLinkService ShortLinkService
 }
 
 // NewTikTokCardService 创建 TikTok 卡片服务（句柄由仓储 Default 构造自取全局库）
 func NewTikTokCardService() TikTokCardService {
 	return &tiktokCardService{
-		repo:          repository.NewTikTokCardRepositoryDefault(),
-		shortLinkRepo: repository.NewShortLinkRepositoryDefault(),
+		repo:             repository.NewTikTokCardRepositoryDefault(),
+		shortLinkRepo:    repository.NewShortLinkRepositoryDefault(),
+		shortLinkService: NewShortLinkService(repository.NewShortLinkRepositoryDefault(), repository.NewDomainPoolRepositoryDefault(), repository.NewShortLinkAccessRepository(repository.GetDB())),
 	}
 }
 
@@ -77,6 +80,7 @@ func (s *tiktokCardService) Update(ctx context.Context, req *dto.TikTokCardUpdat
 	if err != nil {
 		return nil, fmt.Errorf("卡片不存在: %w", err)
 	}
+	originalRedirectURL := card.RedirectURL
 
 	redirectURL := req.RedirectURL
 	if redirectURL == "" {
@@ -103,6 +107,13 @@ func (s *tiktokCardService) Update(ctx context.Context, req *dto.TikTokCardUpdat
 	updated, err := s.repo.Update(ctx, card)
 	if err != nil {
 		return nil, fmt.Errorf("更新 TikTok 卡片失败: %w", err)
+	}
+
+	// TikTok Update 原本也不碰短链；跳转地址变化时原地同步已有短链目标。
+	if updated.ShortLinkID != 0 && updated.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updated.ShortLinkID, updated.RedirectURL); err != nil {
+			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
+		}
 	}
 	return s.toResponse(ctx, updated, ""), nil
 }

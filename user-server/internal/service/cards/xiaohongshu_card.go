@@ -4,6 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/reach/card/template"
 	"hivemtk-user/internal/repository"
 )
@@ -89,6 +90,7 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 	}
 
 	originalDomainPoolID := card.DomainPoolID
+	originalRedirectURL := card.RedirectURL
 
 	redirectURL := req.RedirectURL
 	if redirectURL == "" {
@@ -123,6 +125,14 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 		updatedCard, err = s.repo.GetByID(ctx, updatedCard.ID)
 		if err != nil {
 			return nil, err
+		}
+	}
+
+	// 已有短链时 GenerateShortLink 会幂等跳过；跳转地址改了就必须原地同步目标，
+	// 否则已分发的 /s/xxxxxx 仍跳旧地址。同步失败只记日志，不让已落库的卡片更新失败。
+	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
+			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
 		}
 	}
 

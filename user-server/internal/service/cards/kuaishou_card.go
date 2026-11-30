@@ -95,6 +95,7 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 	// D-33：短链只在绑定的域名池变化时才需要重建。原实现每次更新都重建，
 	// 等于用户改个标题/描述就让已分发出去的 /s/xxxxxx 推广链接全部失效。
 	originalDomainPoolID := card.DomainPoolID
+	originalRedirectURL := card.RedirectURL
 
 	redirectURL := req.RedirectURL
 	if redirectURL == "" {
@@ -123,6 +124,13 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 	if originalDomainPoolID != req.DomainPoolID || card.ShortLinkID == nil || *card.ShortLinkID == 0 {
 		if err := s.GenerateShortLink(ctx, updatedCard); err != nil {
 			logger.Errorf("警告：生成短链失败：%v", err)
+		}
+	}
+
+	// 仅改跳转地址时不重建短链，原地同步旧短链的目标，保住已分发的 /s/xxxxxx。
+	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
+			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
 		}
 	}
 

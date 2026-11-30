@@ -90,6 +90,7 @@ func (s *douyinCardService) Update(ctx context.Context, req *dto.DouyinCardUpdat
 	}
 
 	originalDomainPoolID := card.DomainPoolID
+	originalRedirectURL := card.RedirectURL
 
 	redirectURL := req.RedirectURL
 
@@ -123,6 +124,13 @@ func (s *douyinCardService) Update(ctx context.Context, req *dto.DouyinCardUpdat
 	if originalDomainPoolID != req.DomainPoolID || updatedCard.ShortLinkID == 0 {
 		if err := s.GenerateShortLink(ctx, updatedCard); err != nil {
 			logger.Errorf("警告：生成短链失败：%v", err)
+		}
+	}
+
+	// 仅改跳转地址时不重建短链，原地同步旧短链的目标，保住已分发的 /s/xxxxxx。
+	if updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
+			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
 		}
 	}
 

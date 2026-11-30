@@ -74,6 +74,7 @@ func (s *xianyuCardService) Update(ctx context.Context, req *dto.XianyuCardUpdat
 	if err != nil {
 		return nil, fmt.Errorf("获取闲鱼卡片失败: %w", err)
 	}
+	originalRedirectURL := card.RedirectURL
 
 	card.Title = req.Title
 	card.Description = req.Description
@@ -90,6 +91,13 @@ func (s *xianyuCardService) Update(ctx context.Context, req *dto.XianyuCardUpdat
 
 	if err := s.repo.Update(ctx, card); err != nil {
 		return nil, fmt.Errorf("更新闲鱼卡片失败: %w", err)
+	}
+
+	// 闲鱼 Update 原本不碰短链，改跳转地址后旧 /s/xxxxxx 会一直指向旧地址。
+	if card.ShortLinkID != 0 && card.RedirectURL != originalRedirectURL {
+		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, card.ShortLinkID, card.RedirectURL); err != nil {
+			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
+		}
 	}
 
 	return s.convertToResponse(ctx, card), nil
