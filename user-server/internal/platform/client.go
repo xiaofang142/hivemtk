@@ -123,13 +123,47 @@ func platformRequestURL(base, path string) string {
 	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(path, "/")
 }
 
+// 商户面 HMAC 签名口径（v2，平台端 T-P0-0021 / S151 F-S151-01）。
+//
+// v1（历史口径）：payload = method \n RequestURI \n unix-ts \n body
+// v2：payload = "merchant-api-v2" \n X-Merchant-Key \n method \n RequestURI \n unix-ts \n body
+//
+// v1 的签名材料里没有商户身份，只要两个商户共用同一把 secret（历史全局
+// MERCHANT_API_SECRET 的未迁移形态），改 X-Merchant-Key 而不重签仍然有效。
+// v2 把 key 绑进签名材料后，这个替换在任何密钥分布下都必然失败。
+//
+// 平台侧双收 v1/v2（默认仍收 v1，MERCHANT_REQUIRE_SIGN_V2=true 后只收 v2）；
+// 本端自 2026-11-30 起**所有**签名请求统一发 v2 并带 X-Sign-Version: 2。
+// 升级顺序必须是「先平台后用户端」：旧平台不识别 X-Sign-Version，会按 v1 验签
+// 从而 401；新平台对旧的 v1 客户端仍兼容。v1 删除计划见平台
+// middleware/merchant_signature.go（2027-01-31）。
+const (
+	// merchantSignVersionHeader 与平台 middleware.MerchantSignVersionHeader 同名。
+	merchantSignVersionHeader = "X-Sign-Version"
+	// merchantSignVersionV2 与平台 middleware.MerchantSignVersionV2 同值。
+	merchantSignVersionV2 = "2"
+	// merchantSignDomainV2 与平台 middleware/merchant_signature.go 的
+	// merchantSignDomainV2 逐字一致。
+	merchantSignDomainV2 = "merchant-api-v2"
+)
+
 func (c *Client) sign(method, path string, body []byte) (string, string, error) {
+	return c.signWithMerchantKey(c.merchantKey, method, path, body)
+}
+
+// signWithMerchantKey 用调用方声明的商户 key 生成 v2 签名。
+//
+// 单独把 key 作为参数（而不是一律用 c.merchantKey）：心跳客户端以空 key 构造
+// （ReportHeartbeatDefault → NewPlatformClient("")），实际身份来自请求体的
+// merchant_key；签名材料里的 key 必须与随后写进 X-Merchant-Key 头的值**同一个**，
+// 否则平台按头里的 key 重算必然对不上。
+func (c *Client) signWithMerchantKey(merchantKey, method, path string, body []byte) (string, string, error) {
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	// 2026-11-17 审计 P3-9（与平台端 merchant_auth.go 同日收口）：签名载荷改签
-	// RequestURI（含 query），与 merchant_llm_auth 的 RequestURI 口径对齐——
-	// 窗口内改 query 参数重放不再有效。path 即 doRetry 构造请求的
-	// URL.RequestURI() 相对形式（PlatformURL()+path），两侧逐字节一致。
-	payload := method + "\n" + path + "\n" + timestamp + "\n" + string(body)
+	// 2026-11-17 审计 P3-9（与平台端 merchant_auth.go 同日收口）：签名载荷签
+	// RequestURI（含 query）而不是仅 path——窗口内改 query 参数重放不再有效。
+	// T-P0-0021 再在其前绑定商户 key（v2），与平台 MerchantSignaturePayloadV2
+	// 逐字一致（含域前缀与换行位置）。
+	payload := merchantSignDomainV2 + "\n" + merchantKey + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + string(body)
 
 	// 实例值先手（它可能来自构造期注入的显式值），其余一律交给唯一事实源。
 	secret := c.merchantSecret
@@ -207,6 +241,9 @@ func (c *Client) doRetry(ctx context.Context, method, path string, reqData, resp
 	req.Header.Set("X-Merchant-Key", c.merchantKey)
 	req.Header.Set("X-Timestamp", timestamp)
 	req.Header.Set("X-Signature", sig)
+	// v2 声明（T-P0-0021）：签名材料已绑定 c.merchantKey。平台据此选 v2 验签口径；
+	// 旧平台会忽略该头并按 v1 验签 → 401，所以部署顺序必须先升级平台。
+	req.Header.Set(merchantSignVersionHeader, merchantSignVersionV2)
 
 	start := time.Now()
 	resp, err := c.httpClient.Do(req)
@@ -592,12 +629,15 @@ func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
 		return fmt.Errorf("构造心跳上报请求失败: %w", err)
 	}
 	// L-15：平台心跳闸（L-3 方案B）对「非空 merchant_key 声明」要求 HMAC 签名
-	//（X-Merchant-Key/X-Timestamp/X-Signature，payload = method+"\n"+request-target+"\n"+timestamp+"\n"+body，
-	// 口径与 Client.sign / 平台 VerifyHeartbeatSignature 三方一致）。secret 缺失时
+	//（X-Merchant-Key/X-Timestamp/X-Signature，payload 与 Client.sign 同口径：
+	// v2 = "merchant-api-v2\n"+merchantKey+"\n"+method+"\n"+request-target+"\n"+timestamp+"\n"+body，
+	// 与平台 VerifyHeartbeatSignatureVersioned 三方一致）。secret 缺失时
 	// 降级为纯心跳（剥离关联声明）保活统计面——带关联硬发会被平台 401 信封拒。
 	// 签名取实际发出的 RequestURI（含 base path 前缀），与平台验签字节一致。
 	if req.MerchantKey != "" {
-		if sig, ts, serr := c.sign("POST", httpReq.URL.RequestURI(), body); serr != nil {
+		// 心跳客户端可能以空 key 构造（ReportHeartbeatDefault），真实身份在
+		// req.MerchantKey；签名材料里的 key 必须与 X-Merchant-Key 头一致。
+		if sig, ts, serr := c.signWithMerchantKey(req.MerchantKey, "POST", httpReq.URL.RequestURI(), body); serr != nil {
 			logger.Warnf("心跳签名失败（%v）：本次降级为纯心跳（剥离 merchant_key 关联声明）。"+
 				"配置 PlatformCfg.Secret 后恢复关联上报", serr)
 			req.MerchantKey = ""
@@ -611,6 +651,7 @@ func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
 			httpReq.Header.Set("X-Merchant-Key", req.MerchantKey)
 			httpReq.Header.Set("X-Timestamp", ts)
 			httpReq.Header.Set("X-Signature", sig)
+			httpReq.Header.Set(merchantSignVersionHeader, merchantSignVersionV2)
 		}
 	}
 	resp, err := c.httpClient.Do(httpReq)

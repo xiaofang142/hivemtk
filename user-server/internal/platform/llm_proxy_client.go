@@ -74,11 +74,32 @@ type LLMProxyResponse struct {
 
 const llmProxySignDomain = "llm-proxy-v1"
 
-// LLMProxySignature 计算 `/llm-api/v1` 请求签名。
+// llmProxySignDomainV2 是 T-P0-0021 的身份绑定口径（与平台端 merchant_llm_auth.go
+// 逐字一致）：v1 的字段之外把 X-Merchant-Key 作为第二个字段签进去。
+// 与 /merchant-api 共用 X-Sign-Version: 2 声明，但域前缀独立（两条通道的
+// 重放策略与载荷形状不同，不能互相顶替）。
+const llmProxySignDomainV2 = "llm-proxy-v2"
+
+// LLMProxySignature 计算 `/llm-api/v1` 请求签名（v1，历史口径，保留用于
+// 契约向量与旧平台兼容验证；本端实际发送不再使用它）。
 func LLMProxySignature(secret, method, requestURI, timestamp, nonce string, body []byte) string {
 	sum := sha256.Sum256(body)
 	payload := llmProxySignDomain + "\n" + method + "\n" + requestURI + "\n" + timestamp + "\n" + nonce + "\n" +
 		hex.EncodeToString(sum[:])
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// LLMProxySignatureKeyV2 计算 v2（绑定商户身份）的 `/llm-api/v1` 请求签名。
+//
+//	llm-proxy-v2 \n <merchantKey> \n <method> \n <RequestURI> \n <unix-ts> \n <nonce> \n <lower-hex sha256(body)>
+//
+// 与平台端 middleware.LLMProxySignatureKeyV2 逐字一致；两侧各有硬编码契约向量。
+func LLMProxySignatureKeyV2(secret, merchantKey, method, requestURI, timestamp, nonce string, body []byte) string {
+	sum := sha256.Sum256(body)
+	payload := llmProxySignDomainV2 + "\n" + merchantKey + "\n" + method + "\n" + requestURI + "\n" +
+		timestamp + "\n" + nonce + "\n" + hex.EncodeToString(sum[:])
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(payload))
 	return hex.EncodeToString(mac.Sum(nil))
@@ -137,14 +158,19 @@ func merchantKeyForLLM() string {
 	return "local-dev-merchant"
 }
 
-// signLLMProxyRequest 给请求补 X-Timestamp / X-Nonce / X-Signature。
+// signLLMProxyRequest 给请求补 X-Timestamp / X-Nonce / X-Signature / X-Sign-Version。
+//
+// 自 T-P0-0021 起一律使用 v2（签名材料绑定 merchantKey）：只要两个商户共用同一把
+// secret，v1 的"改 X-Merchant-Key 不重签"就能以对方身份烧钱；v2 把 key 变成签名
+// 字段后这个替换必然失败。merchantKey 必须与随后写进 X-Merchant-Key 头的值一致
+// （ChatCompletions 传入 c.key）。
 //
 // 取不到签名密钥时**不阻断请求**：照发未签名版本，并在**第一次**打一条告警。
 // 为什么不是直接报错：兼容窗口期（平台把 PLATFORM_LLM_PROXY_REQUIRE_SIGNATURE 关掉时）
 // 未签名仍被接受；而无密钥的部署本来就调不通（Available() 已要求 key），
 // 在这里 raise 只会把"平台说 401"变成"本地报错"，反而更难排查是谁没配。
 // 反过来，静默降级也不行 —— 那就是 A13 那条"不静默降级"的口径。
-func signLLMProxyRequest(req *http.Request, body []byte) error {
+func signLLMProxyRequest(req *http.Request, merchantKey string, body []byte) error {
 	secret := GetMerchantSecret()
 	if secret == "" {
 		llmProxyUnsignedWarn.Do(func() {
@@ -153,6 +179,11 @@ func signLLMProxyRequest(req *http.Request, body []byte) error {
 				"平台开启验签后将一律 401，请先完成商户注册或配置密钥")
 		})
 		return nil
+	}
+	if strings.TrimSpace(merchantKey) == "" {
+		// v2 要求 key 进入签名材料；空 key 签出来的东西平台无法按身份验证
+		//（且 X-Merchant-Key 也必然为空 → 401）。在本地给出可行动的错误。
+		return fmt.Errorf("缺少商户密钥（PLATFORM_MERCHANT_KEY / 商户注册状态），无法生成 v2 签名")
 	}
 	nonce, err := newLLMProxyNonce()
 	if err != nil {
@@ -164,6 +195,7 @@ func signLLMProxyRequest(req *http.Request, body []byte) error {
 	uri := req.URL.RequestURI()
 	req.Header.Set("X-Timestamp", ts)
 	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set(merchantSignVersionHeader, merchantSignVersionV2)
 	if req.Header.Get(llmProxyContractHeader) != "" {
 		contextHeaders := map[string]string{}
 		for _, name := range llmProxyContextSignedHeaders {
@@ -171,12 +203,11 @@ func signLLMProxyRequest(req *http.Request, body []byte) error {
 				contextHeaders[name] = value
 			}
 		}
-		sum := sha256.Sum256(body)
-		req.Header.Set("X-Signature", LLMProxySignatureV2(secret, req.Method, uri,
-			[]string{ts, nonce, hex.EncodeToString(sum[:])}, contextHeaders))
+		req.Header.Set("X-Signature", LLMProxySignatureContextKeyV2(secret, merchantKey, req.Method, uri,
+			ts, nonce, body, contextHeaders))
 		return nil
 	}
-	req.Header.Set("X-Signature", LLMProxySignature(secret, req.Method, uri, ts, nonce, body))
+	req.Header.Set("X-Signature", LLMProxySignatureKeyV2(secret, merchantKey, req.Method, uri, ts, nonce, body))
 	return nil
 }
 
@@ -235,7 +266,7 @@ func (c *LLMProxyClient) ChatCompletions(ctx context.Context, provider string, b
 	for name, value := range buildLLMProxyContextHeaders(meta) {
 		req.Header.Set(name, value)
 	}
-	if err := signLLMProxyRequest(req, body); err != nil {
+	if err := signLLMProxyRequest(req, c.key, body); err != nil {
 		return nil, err
 	}
 
