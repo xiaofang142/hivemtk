@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,7 +15,7 @@ import (
 	"hivemtk-user/internal/channelbot/qq"
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/httpclient"
+	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -221,14 +222,48 @@ func (s *QQIntegrationService) NextMsgSeq(msgID string) int {
 	return 1
 }
 
+// QQ 出站防线（F-S079-02）：qq_api_base_url 是部署级出站端点，写口按平台级拦截，
+// 但存量租户覆盖行可能绕过写口直接落库，所以读口必须再校一次。
+// 两个包级变量是测试缝（模拟平台多在 127.0.0.1），**生产默认必须是严格档**：
+// validator 用 ValidateEgressHTTPURL（比配置期更严：拒 userinfo/fragment/反斜杠），
+// client 用 GuardedTransport（拨号期复校，挡 DNS rebinding）+ 禁跟随重定向。
+var validateQQAPIBaseURL = urlguard.ValidateEgressHTTPURL
+
+var newQQAPIHTTPClient = func() *http.Client {
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: urlguard.GuardedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// qqAPIHTTPClient 是全进程共用的出站 client：SendMessage 高频调用，若在每条消息里
+// 调工厂就会每条重建一次 http.Transport、丢掉连接池与 keep-alive（性能回归）。
+// 严格档由工厂保证，测试通过替换本单例指向 httptest，不在热路径上做装配。
+var qqAPIHTTPClient = newQQAPIHTTPClient()
+
 // qqAPIBaseOverride 覆盖官方 API 域名（SaaS 配置面改造 B13，2026-11-17：
 // QQ_API_BASE_URL 环境变量退役，入参数中心 channelbot.qq_api_base_url）。
 // 生产留空走官方 https://api.bot.qq.com；测试经 QQAPIBaseURLOverrideForTest 指向模拟平台。
+// 非空值一律运行期复校，非法值 fail-closed 回官方域名，不把出站目标交给参数中心的值。
 func qqAPIBaseOverride(ctx context.Context) string {
-	return strings.TrimSpace(GlobalConfigParam().GetString(ctx, "channelbot", "qq_api_base_url", ""))
+	base := strings.TrimSpace(GlobalConfigParam().GetString(ctx, "channelbot", "qq_api_base_url", ""))
+	if base == "" {
+		return ""
+	}
+	if err := validateQQAPIBaseURL(base); err != nil {
+		logger.Warnf("[QQ] 忽略非法 API 基址，回退官方域名: %v", err)
+		return ""
+	}
+	return base
 }
 
 // QQAPIBaseURLOverrideForTest 测试装配口（跨包测试用，与 DisableAIQuietHoursForTest 同先例）。
+// 除参数中心缓存外，还临时放宽两道缝（validator 放行、client 单例换成无 Transport
+// 守卫的普通 client），以便指向 httptest 的 127.0.0.1；工厂本身不动。
+// cleanup 必须把生产严格档恢复回去，否则后续用例会在"测试缝已软"的状态下跑。
 func QQAPIBaseURLOverrideForTest(base string) func() {
 	svc := &ConfigParamService{
 		cache:  map[string]paramEntry{"channelbot.qq_api_base_url": {value: base, expiresAt: time.Now().Add(time.Hour)}},
@@ -236,7 +271,15 @@ func QQAPIBaseURLOverrideForTest(base string) func() {
 		nowFn:  time.Now,
 	}
 	SetGlobalForTest(svc)
-	return func() { SetGlobalForTest(nil) }
+	origValidate := validateQQAPIBaseURL
+	origClient := qqAPIHTTPClient
+	validateQQAPIBaseURL = func(string) error { return nil }
+	qqAPIHTTPClient = &http.Client{Timeout: 15 * time.Second}
+	return func() {
+		validateQQAPIBaseURL = origValidate
+		qqAPIHTTPClient = origClient
+		SetGlobalForTest(nil)
+	}
 }
 
 // SendMessage 出站发送 AI 回复。
@@ -247,7 +290,7 @@ func (s *QQIntegrationService) SendMessage(ctx context.Context, accountID uint, 
 	if err != nil {
 		return fmt.Errorf("get qq account: %w", err)
 	}
-	opts := []core.ClientOption{core.WithHTTPClient(httpclient.Client)}
+	opts := []core.ClientOption{core.WithHTTPClient(qqAPIHTTPClient)}
 	if base := qqAPIBaseOverride(ctx); base != "" {
 		opts = append(opts, core.WithBaseURL(base))
 	}

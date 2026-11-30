@@ -1128,7 +1128,7 @@ func validateParamURLValue(group, key, value string) error {
 	if v == "" {
 		return nil
 	}
-	if err := urlguard.ValidatePublicHTTPURL(v); err != nil {
+	if err := urlguard.ValidateEgressHTTPURL(v); err != nil {
 		return fmt.Errorf("%s 必须是公网 http/https 地址: %w", fullParamKey(group, key), err)
 	}
 	return nil

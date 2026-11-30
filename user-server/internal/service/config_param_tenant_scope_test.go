@@ -148,6 +148,53 @@ func TestTenantWriteRejectsPlatformAndPendingBeforePersisting(t *testing.T) {
 	}
 }
 
+// F-S079-02：两个服务端出站端点必须连租户写口也进不去。
+// 它们的值会被服务端直接拿去发请求（上传 POST 文件内容 / QQ 带 AppSecret 换 token），
+// 租户 admin 填元数据地址就等于把"认证后的 SSRF"做成一个配置旋钮。
+func TestTenantWriteRejectsSSRFEndpointParams(t *testing.T) {
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
+	svc, db := setupTenantParamFixture(t)
+	// 这两格在种子里是 string 且默认空，不能复用公共 helper 的 int 行为。
+	for _, c := range []struct{ group, key string }{
+		{"misc", "upload_virus_scan_url"},
+		{"channelbot", "qq_api_base_url"},
+	} {
+		if err := db.Create(&model.ConfigParam{
+			Group: c.group, Key: c.key, Name: c.key, Description: c.key,
+			ValueType: "string", Value: "", DefaultValue: "",
+		}).Error; err != nil {
+			t.Fatalf("seed %s.%s 失败: %v", c.group, c.key, err)
+		}
+	}
+
+	ctx := tenantCtx(41)
+	for _, c := range []struct{ group, key string }{
+		{"misc", "upload_virus_scan_url"},
+		{"channelbot", "qq_api_base_url"},
+	} {
+		if err := svc.UpdateValue(ctx, c.group, c.key, "http://169.254.169.254/", 7); err == nil {
+			t.Errorf("%s.%s 的租户写入必须被拒（平台级出站端点）", c.group, c.key)
+		}
+	}
+	var n int64
+	if err := db.WithContext(ctx).Model(&model.TenantConfigParam{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("被拒的写入不得留下覆盖行，实际 %d 行", n)
+	}
+	// 重置是清理存量覆盖行的退路，不能因为这一档拒写就一并没收。
+	for _, c := range []struct{ group, key string }{
+		{"misc", "upload_virus_scan_url"},
+		{"channelbot", "qq_api_base_url"},
+	} {
+		if err := svc.ResetToDefault(ctx, c.group, c.key, 7); err != nil {
+			t.Errorf("%s.%s 的重置应放行（它是退路不是写入）: %v", c.group, c.key, err)
+		}
+	}
+}
+
 // 列表读出的每一行都带档位，包括没有租户上下文的那次。
 func TestListStampsTenantScopeForEveryRow(t *testing.T) {
 	tenant.SetMode(tenant.ModeOff)
