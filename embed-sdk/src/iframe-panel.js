@@ -43,7 +43,7 @@ export class IframePanel {
    */
   constructor(options) {
     this.apiBaseURL = options.apiBaseURL
-    // identifyCode 是唯一身份凭证（渠道账号识别码，cwc_ 或 cid_ 前缀）
+    // identifyCode 是唯一身份凭证（channel_accounts.identify_code，cid_ 前缀）
     this.identifyCode = options.identifyCode || ''
     this.position = options.position || 'bottom-right'
     this.color = options.color || '#1989fa'

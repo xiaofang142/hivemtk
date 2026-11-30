@@ -254,7 +254,7 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		// 声明它能避免落到 shouldTriggerAIForUnifiedIngress 的 legacy 混合回落分支。
 		Extra: map[string]any{
 			"account_id":        session.AccountID,
-			"account_namespace": "channel",
+			"account_namespace": AccountNamespaceChannel,
 		},
 		Timestamp: userMsg.CreatedAt,
 	}
@@ -886,26 +886,23 @@ func (s *VisitorChatService) syncToInbox(ctx context.Context, session *model.Cus
 	if s.inboxConvRepo == nil {
 		return
 	}
+	// 走统一入口 UpsertFromMessage（事务 + 行锁 + 完整字段集）：自建 InboxConversation
+	// 只填 13 个字段，缺 SenderAvatar / LastMessageID / LastMessageSeq / LastActivityAt，
+	// 且绕过行锁——syncToInbox 与 ingress 两条腿并发时 unread/total 会互相覆盖。
 	now := time.Now()
-	// 唯一键 (tenant,platform,account,customer) 上的 upsert：先查后建在
-	// syncToInbox 与 ingress 同一条消息的两条腿之间有竞态，裸 Create 会把同一
-	// 访客拆成两行（2026-11-28 深审计实测）。
-	newConv := &model.InboxConversation{
+	in := repository.UpsertFromMessageInput{
 		Platform:           string(model.PlatformWebEmbed),
 		AccountID:          session.AccountID,
 		CustomerID:         session.UserID,
 		CustomerName:       session.UserName,
 		ConversationID:     session.SessionID,
 		LastMessagePreview: content,
-		LastMessageAt:      &now,
+		LastMessageAt:      now,
 		LastMessageFrom:    "customer",
-		UnreadCount:        1,
-		TotalCount:         1,
-		Status:             "unread",
-		CreatedAt:          now,
-		UpdatedAt:          now,
 	}
-	_ = s.inboxConvRepo.CreateOrUpdateByChannel(ctx, newConv)
+	if err := s.inboxConvRepo.UpsertFromMessage(ctx, in); err != nil {
+		logger.Warnf("[Visitor] upsert inbox conversation 失败 session=%s: %v", session.SessionID, err)
+	}
 }
 
 // syncOutboundToInbox 把 AI/人工出站写回收件箱首行，保证工作台最后一条消息与

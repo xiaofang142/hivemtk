@@ -786,18 +786,16 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// /outbox/wake（长轮询唤醒流）与 SSE 同属旁路推送，一并移除。
 		busWS.GET("/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
 
-		sagexUploadSvc := service.NewSageXUploadService(
-			repository.NewSageXInstallationRepository(),
-			repository.NewSageXEventReceiptRepository(),
-			bridgeIngressSvc,
-		)
-		// T059：SageX 上报可用渠道识别码反查租户/账号（与安装凭证交叉校验）。
-		sagexUploadSvc.SetChannelResolver(service.NewChannelResolver())
-		sagexCtrl := controller.NewSageXUploadController(sagexUploadSvc)
-		sagexGroup := r.Group("/api")
-		sagexGroup.Use(middleware.InitGuard())
-		sagexGroup.POST("/integrations/sagex/upload", sagexCtrl.Upload)
-		sagexGroup.POST("/integrations/sagex/bootstrap", sagexCtrl.Bootstrap)
+		// SageX 旧上报端点（/api/integrations/sagex/upload 与 /bootstrap）已删除。
+		//
+		// 理由：客户端两个 App 的默认端点都已是 /api/channelbus/gateway（见
+		// sagex/*/UploadStore.kt 的 DEFAULT_UPLOAD_ENDPOINT），代码里还有把旧地址
+		// 自动改写成 gateway 的迁移逻辑（UploadStore.kt:62）。线上实测 24 小时
+		// 内旧端点调用 0 次、gateway 328 次。
+		//
+		// 保留它意味着维护第二套鉴权（controller 内自己解 identify_code + 自己
+		// 返 401）与第二套请求体（batch_id/installation_id/events）。统一网关已经
+		// 覆盖同样能力，多一套就是多一处会漂移的地方。
 
 		// MCP 工具调用入口单独一条门：它挂在桥接组里时，BRIDGE_INGEST_AUTH=off 这条
 		// 「内网扩展可不带凭证上报」的逃生阀会把**服务端工具调用**一起放开，

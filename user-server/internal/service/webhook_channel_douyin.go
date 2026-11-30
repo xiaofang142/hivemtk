@@ -349,6 +349,10 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 		}
 	}
 
+	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
+	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
+	// 这里是它们唯一的收敛点。
+	normalizeHubBeforePersist(hub)
 	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
 		if !strings.Contains(err.Error(), "UNIQUE") && !strings.Contains(err.Error(), "duplicate") {
 			logger.Warnf("[DouyinWebhook] 写入 MessageHub 失败: %v", err)
@@ -414,6 +418,10 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 		hub.Content = "[" + platform + " generic event]"
 	}
 
+	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
+	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
+	// 这里是它们唯一的收敛点。
+	normalizeHubBeforePersist(hub)
 	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
 		if !strings.Contains(err.Error(), "UNIQUE") && !strings.Contains(err.Error(), "duplicate") {
 			logger.Warnf("[DouyinWebhook] 通用解析写入失败: %v", err)

@@ -5,10 +5,9 @@ import (
 
 	"errors"
 
-	"time"
-
 	"hivemtk-user/internal/model"
 
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -25,31 +24,40 @@ func (s *WebhookService) upsertInboxFromHub(ctx context.Context, hub *model.Mess
 	if outboundPending {
 		return
 	}
-	unreadInc := 1
-	if hub.Direction == "outbound" {
-		unreadInc = 0
-	}
-	conv, err := s.inboxConvRepo.FindByPlatformAccountCustomer(ctx, hub.Platform, hub.AccountID, hub.SenderID)
-	if err == nil && conv != nil {
 
-		_ = s.inboxConvRepo.UpdateLastMessage(ctx, conv.ID, hub.Content, hub.SentAt, unreadInc)
-		return
+	// 与 inbox.go / chat_visitor.go 同一取值口径：「customer」表示最后一条是
+	// 客户发的（未读+1、等待首响），其余（ai/agent/staff）视为我方消息。
+	lastFrom := "customer"
+	if hub.Direction == "outbound" {
+		lastFrom = "ai"
+		if hub.AIAgent == "" {
+			lastFrom = "agent"
+		}
 	}
-	newConv := &model.InboxConversation{
+
+	// 走统一入口 UpsertFromMessage（事务 + 行锁 + 完整字段集），不再自建
+	// InboxConversation。此前自建只填了 10 个字段，缺 ConversationID /
+	// LastMessageSeq / SenderAvatar / LastActivityAt / TotalCount / LastMessageFrom
+	// ——线上实测 sender_avatar 全平台为 0、last_message_seq 几乎全空。
+	// 自建还绕过了行锁，并发 webhook 重发时 unread/total 会互相覆盖丢增量。
+	seq := hub.ClientSeq
+	in := repository.UpsertFromMessageInput{
 		Platform:           hub.Platform,
 		AccountID:          hub.AccountID,
 		CustomerID:         hub.SenderID,
 		CustomerName:       customerName,
+		CustomerAvatar:     hub.SenderAvatar,
+		ConversationID:     hub.ConversationID,
+		LastMessageID:      hub.ID,
 		LastMessagePreview: hub.Content,
-		LastMessageAt:      &hub.SentAt,
-		UnreadCount:        unreadInc,
-		Status:             InboxStatusUnread,
-		CreatedAt:          time.Now(),
-		UpdatedAt:          time.Now(),
+		LastMessageAt:      hub.SentAt,
+		LastMessageSeq:     seq,
+		LastMessageFrom:    lastFrom,
 	}
-	// CreateOrUpdateByChannel：并发 webhook 重发撞 uk_inbox_conv_channel 唯一键时
-	// 退化为更新既有会话，不再静默丢消息
-	_ = s.inboxConvRepo.CreateOrUpdateByChannel(ctx, newConv)
+	if err := s.inboxConvRepo.UpsertFromMessage(ctx, in); err != nil {
+		logger.Warnf("[Webhook] upsert inbox conversation 失败 platform=%s account=%s customer=%s: %v",
+			hub.Platform, hub.AccountID, hub.SenderID, err)
+	}
 }
 
 func (s *WebhookService) dispatchToUnified(ctx context.Context, um *model.UnifiedMessage) error {

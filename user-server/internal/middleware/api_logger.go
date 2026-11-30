@@ -82,7 +82,7 @@ func APIInteractionLogger() gin.HandlerFunc {
 		}
 
 		// SageX 通知上报的 body 含个人聊天正文：只记元数据（method/path/status/latency），不落 body。
-		metadataOnly := merchantConnectionMetadataOnly(path) || strings.HasPrefix(path, "/api/integrations/sagex/upload")
+		metadataOnly := merchantConnectionMetadataOnly(path)
 		var reqCap *cappedBufferWriter
 		if !metadataOnly && c.Request.Body != nil {
 			reqCap = &cappedBufferWriter{cap: apiLogReqBodyCap}

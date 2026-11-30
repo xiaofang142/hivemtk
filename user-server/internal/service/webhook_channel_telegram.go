@@ -180,6 +180,9 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 				IsGroup:        isGroup,
 				GroupID:        chatIDStr,
 			}
+			// 入/退群事件也补齐通用契约：它们是群内可见事件，visibility 应推导为
+			// member + audience=[group_id]，否则按可见性过滤时整类事件会消失。
+			normalizeHubBeforePersist(hub)
 			if err := s.messageHubRepo.Create(ctx, hub); err != nil {
 				if !repository.IsDuplicateKeyErr(err) {
 					return nil, nil, err
@@ -226,6 +229,9 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 			IsGroup:        true,
 			GroupID:        chatIDStr,
 		}
+		// 入/退群事件也补齐通用契约：它们是群内可见事件，visibility 应推导为
+		// member + audience=[group_id]，否则按可见性过滤时整类事件会消失。
+		normalizeHubBeforePersist(hub)
 		if err := s.messageHubRepo.Create(ctx, hub); err != nil {
 			if !repository.IsDuplicateKeyErr(err) {
 				return nil, nil, err

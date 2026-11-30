@@ -40,9 +40,12 @@ const route = useRoute()
 // 路由参数/query 直接 computed 响应式读取：同文档 hash 导航（/chat/embed/A → /chat/embed/B）
 // 组件复用时 onMounted 不再重跑，旧实现会把上一渠道的 channelId 残留进新页面
 // （2026-11-10 J 轮 r5 实证：/chat/embed/uit 显示「渠道未配置或不可用: default」）。
+// 不回落 'default'：后端已删除 default 回落（漏填直接拒绝）。
+// 前端还塞 'default' 只会让请求带着一个不存在的渠道去撞 401/404，
+// 错误信息离真正原因（URL 里没有 channel_ref）很远。
 const channelId = computed(() => {
   const param = (route.params.channel_ref || route.params.app_key || '').toString().trim();
-  return param || 'default'
+  return param
 })
 const channelTitle = computed(() => String(route.query.title || '在线客服'))
 const widgetColor = computed(() => String(route.query.color || '#1989fa'))

@@ -201,10 +201,12 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 
+// 不回落 'default'：后端已删除 default 回落。这里还造一个 'default' 只会让
+// 请求带着不存在的渠道去撞 401，把「URL 里没配 channel_ref」这个真原因藏起来。
 const effectiveChannelId = computed(() => {
   if (props.channelId && props.channelId !== 'default') return props.channelId
   if (props.appKey) return props.appKey
-  return 'default'
+  return ''
 });
 
 const visitorId = ref('');

@@ -107,11 +107,9 @@ var adminOnlyRoutes = []adminRouteRule{
 	{Methods: []string{"PUT"}, Pattern: "/api/rag-config/accounts/**"},
 	// —— 2026-11-17 审计 P2-1：第三方对接账号（api_key/config 含 ERP 签名密钥）——
 	// 消费页 /integration/list 在前端 meta 声明 requiresAdmin，判据 2 成立。
-	// SageX upload/bootstrap 使用 identify_code 自证调用方，不能被用户超管策略截断。
-	{Pattern: "/api/integrations/**", ExceptPatterns: []string{
-		"/api/integrations/sagex/upload",
-		"/api/integrations/sagex/bootstrap",
-	}},
+	// 注：SageX 的 upload/bootstrap 上报端点已删除（统一到 /api/channelbus/gateway），
+	// 原先为它们开的 ExceptPatterns 例外一并移除——例外指向不存在的路由只会误导后来人。
+	{Pattern: "/api/integrations/**"},
 
 	// —— 对象存储配置：回的是桶地址与凭据材料 ——
 	{Pattern: "/api/obs-configs/**"},

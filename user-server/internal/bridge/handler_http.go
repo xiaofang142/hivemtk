@@ -1565,30 +1565,17 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 		return
 	}
 
-	// bridge 渠道走现有 ingest 管道；非 bridge 渠道直接进 InboxIngress。
-	if IsBridgeChannel(channel) {
-		ing := HTTPIngestRequest{Channel: channel, AccountID: accountID, ConversationID: strings.TrimSpace(req.ConversationID)}
-		for _, m := range req.Messages {
-			conv := m.ConversationID
-			if conv == "" {
-				conv = ing.ConversationID
-			}
-			ing.Messages = append(ing.Messages, &HTTPIngestMessage{
-				EventID: m.EventID, SenderID: m.SenderID, SenderName: m.SenderName, SenderAvatar: m.SenderAvatar, SenderType: m.SenderType,
-				Content: m.Content, MsgType: m.MsgType, MediaURL: m.MediaURL, ConversationID: conv,
-				IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp,
-				OccurredAt: m.OccurredAt, ClientSeq: m.ClientSeq,
-				ConversationKey: m.ConversationKey, ReplyToEventID: m.ReplyToEventID, Extra: m.Extra,
-			})
-		}
-		c.Set("bridge_gateway_ingest_req", ing)
-		// 复用 HandleHTTPIngest：它会再次 bindJSON; so call internal path by rebuilding request body is complex.
-		// Instead, directly invoke logic by setting a parsed request in context is not supported.
-		// Simpler: respond with redirect instruction not ideal. We'll process through a small inline path.
-		h.handleGatewayBridgeIngest(c, channel, accountID, req)
-		return
-	}
-
+	// 所有渠道走同一条路：gatewayMessageToEvent → HandleIngressMessage。
+	//
+	// 历史：这里曾对 IsBridgeChannel(channel) 为真的渠道（PDD/淘宝/抖店/快手/
+	// Shopee/Walmart 六个电商桥）单独转到 handleGatewayBridgeIngest，那条路会
+	// 把已解析好的 UnifiedChannelGatewayRequest **重新序列化成 JSON**、塞回
+	// Request.Body，再调 HandleHTTPIngest 重新解析一遍 —— 它的注释自己也承认
+	// 「借用小内联路径」。
+	//
+	// 两条路最终都落到 InboxIngressService（批量版 HandleIngressBatch 内部同样
+	// 调 NormalizeEvent），服务层行为一致，handler 层却多一次编解码 + 一次鉴权重入。
+	// 没有任何理由保留分叉。
 	if h.ingress == nil && h.mockHandle == nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"schema_version": channelbus.SchemaVersion, "status": "error", "message": "ingress unavailable"})
 		return
@@ -1643,27 +1630,6 @@ func gatewayReportIdentity(c *gin.Context, channel, accountID string) (string, s
 	return resolvedChannel, resolvedAccount, nil
 }
 
-func (h *BridgeIngestHandler) handleGatewayBridgeIngest(c *gin.Context, channel, accountID string, req *UnifiedChannelGatewayRequest) {
-	// Convert to HTTPIngestRequest and run minimal ingest path by calling HandleHTTPIngest via reconstructed body.
-	ing := HTTPIngestRequest{Channel: channel, AccountID: accountID, ConversationID: strings.TrimSpace(req.ConversationID)}
-	for _, m := range req.Messages {
-		conv := m.ConversationID
-		if conv == "" {
-			conv = ing.ConversationID
-		}
-		ing.Messages = append(ing.Messages, &HTTPIngestMessage{
-			EventID: m.EventID, SenderID: m.SenderID, SenderName: m.SenderName, SenderAvatar: m.SenderAvatar, SenderType: m.SenderType,
-			Content: m.Content, MsgType: m.MsgType, MediaURL: m.MediaURL, ConversationID: conv,
-			IsGroup: m.IsGroup, GroupID: m.GroupID, GroupName: m.GroupName, Timestamp: m.Timestamp,
-			OccurredAt: m.OccurredAt, ClientSeq: m.ClientSeq,
-			ConversationKey: m.ConversationKey, ReplyToEventID: m.ReplyToEventID, Extra: m.Extra,
-		})
-	}
-	b, _ := json.Marshal(ing)
-	c.Request.Body = io.NopCloser(bytes.NewReader(b))
-	h.HandleHTTPIngest(c)
-}
-
 func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGatewayMessage) *model.MessageEvent {
 	eventID := strings.TrimSpace(m.EventID)
 	if eventID == "" {
@@ -1711,7 +1677,7 @@ func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGa
 	extra["ingress_entry"] = "gateway"
 	// 统一入站的 account_id 是 channel_accounts.id（识别码解析），显式声明命名空间，
 	// 避免 WebhookService 再去平台账号表猜测（A2/A4）。
-	extra["account_namespace"] = "channel"
+	extra["account_namespace"] = service.AccountNamespaceChannel
 	receiver := m.ReceiverID
 	if receiver == "" {
 		receiver = accountID

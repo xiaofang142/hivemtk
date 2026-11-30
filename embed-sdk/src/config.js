@@ -17,7 +17,7 @@
 /**
  * Widget 完整配置项
  * @typedef {Object} McwConfig
- * @property {string}    [identifyCode='']     渠道识别码(cwc_ 前缀),唯一身份凭证
+ * @property {string}    [identifyCode='']     渠道账号识别码（cid_ 前缀）,唯一身份凭证
  * @property {string}    [apiBaseURL='']        API 基础 URL;默认使用 script 同源或 window.location.origin
  * @property {string}    [position='bottom-right']  浮标位置:bottom-right | bottom-left
  * @property {string}    [color='#1989fa']      浮标主色(hex)

@@ -59,15 +59,21 @@ func TestIsAdminOnlyRoute_MethodRestricted(t *testing.T) {
 	}
 }
 
-// SageX 的 upload/bootstrap 用 identify_code 在控制器/服务层完成外部身份绑定，
-// 只应从宽泛 integrations 规则中排除这两个端点，不能把后台集成账号管理一并放开。
-func TestIsAdminOnlyRoute_SageXExternalCredentialCarveOut(t *testing.T) {
+// SageX 的 upload/bootstrap 上报端点已删除（统一到 /api/channelbus/gateway），
+// 原先为它们开的 ExceptPatterns 例外也一并移除。
+//
+// 本测试从「断言这两个端点被豁免超管表」改为「断言 integrations 整体都受超管表
+// 保护、且不再有任何指向 sagex 上报的例外」——端点不存在了，再断言它被豁免
+// 就是在守卫一个已删除的路由。
+func TestIsAdminOnlyRoute_SageXUploadRoutesRemoved(t *testing.T) {
+	// 上报端点已删：不应再有任何地方为它们开例外
 	for _, path := range []string{
 		"/api/integrations/sagex/upload",
 		"/api/integrations/sagex/bootstrap",
 	} {
-		if IsAdminOnlyRoute(http.MethodPost, path) {
-			t.Errorf("POST %s 不应命中仅超管表：SageX 由 identify_code 自证身份", path)
+		if !IsAdminOnlyRoute(http.MethodPost, path) {
+			t.Errorf("POST %s 现在应受 superadmin 策略覆盖（上报端点已删除，"+
+				"不该再保留 identify_code 自证例外）", path)
 		}
 	}
 

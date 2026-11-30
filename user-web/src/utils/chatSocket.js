@@ -15,7 +15,9 @@ export class ChatSocket {
     this.sessionId = options.sessionId
     this.visitorId = options.visitorId
     this.visitorToken = options.visitorToken || options.token || '';
-    this.channelId = options.channelId || 'default';
+    // 不回落 'default'：后端已删除 default 回落，空串会在 ws-ticket 阶段被拒，
+    // 暴露「没拿到渠道」而不是悄悄连到一个不存在的渠道上。
+    this.channelId = options.channelId || '';
     this.baseURL = options.baseURL || (typeof window !== 'undefined' ? window.location.origin : '')
     this.onMessage = options.onMessage || (() => {})
     this.onAgentJoined = options.onAgentJoined || (() => {})

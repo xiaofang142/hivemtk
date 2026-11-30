@@ -1,8 +1,11 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -40,6 +43,15 @@ func channelIdentifyCodeCandidates() []string {
 // 切换后它的真实来源就是渠道识别码表，不再读旧 Bridge token KV。
 var bridgeCredentialCandidates = channelIdentifyCodeCandidates
 
+// extractIdentifyCode 按固定优先级取识别码：Header → Query → Body。
+//
+// Header 优先：它是唯一不会进 access log / Referer / 浏览器历史的位置。
+// Query 次之：兼容把码拼在 URL 上的旧客户端（会被日志留痕，故不推荐）。
+// Body 最后：SageX Android 客户端历史版本把 identify_code 放在 JSON body 里，
+// 且存量装机量不可控——不支持它等于把整批老 App 挡在 401 外面。
+//
+// 读 body 需要把字节重新挂回 Request.Body，否则后续 ShouldBindJSON 读到 EOF
+// （一次性消费）。这是 gateway 控制器当初踩过的同一个坑。
 func extractIdentifyCode(c *gin.Context) string {
 	if v := c.GetHeader(identifyCodeHeader); v != "" {
 		return strings.TrimSpace(v)
@@ -50,8 +62,34 @@ func extractIdentifyCode(c *gin.Context) string {
 		}
 		return strings.TrimSpace(v)
 	}
-	return ""
+	// Body 兜底：只在 Content-Type 是 JSON 且 body 尚未被消费时尝试。
+	if c.Request == nil || c.Request.Body == nil {
+		return ""
+	}
+	if ct := c.GetHeader("Content-Type"); !strings.Contains(strings.ToLower(ct), "json") {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, identifyCodeBodyScanLimit))
+	if err != nil {
+		return ""
+	}
+	// 必须挂回去：控制器还要再解析一次。
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	if len(raw) == 0 {
+		return ""
+	}
+	var probe struct {
+		IdentifyCode string `json:"identify_code"`
+	}
+	if jerr := json.Unmarshal(raw, &probe); jerr != nil {
+		return ""
+	}
+	return strings.TrimSpace(probe.IdentifyCode)
 }
+
+// identifyCodeBodyScanLimit 扫 body 找识别码时最多读这么多字节。
+// 识别码是短串，没必要为它把 4MB 报文整个读进内存。
+const identifyCodeBodyScanLimit = 64 << 10
 
 func BridgeIngressGuard() gin.HandlerFunc {
 	return bridgeIngressGuard(channelIdentifyCodeCandidates)

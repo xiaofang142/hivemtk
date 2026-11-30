@@ -4,9 +4,12 @@ import { getPublicRequestInstance } from '@/utils/request'
 // 公开 chat API 封装（访客端，无 JWT）
 // ----------------------------------------------------------------------------
 // 私域部署模式：
-//   - 不强制要求 AppKey
-//   - channelId 通过 X-Chat-Channel-Id Header 传递（缺失时后端使用 default）
+//   - 唯一身份凭证是渠道账号识别码，走 X-Channel-Identify-Code（与 Bridge / SageX 同一个头）
 //   - visitorId 通过 X-Chat-Visitor-Id Header 传递（必须，用于会话归属）
+//
+// 历史：这里曾用 X-Chat-Channel-Id 传 channel_id，且注释写着「缺失时后端使用 default」。
+// 后端已删除 default 回落（漏填直接拒绝），也不再读 X-Chat-Channel-Id——
+// 前端发一个后端不认的头，等于每次请求都在赌「中间件能不能从别处推出渠道」。
 // ============================================================================
 
 const publicPost = async (url, data, channelId, visitorId, visitorToken) => {
@@ -17,7 +20,7 @@ const publicPost = async (url, data, channelId, visitorId, visitorToken) => {
     timeout: 60000,
     headers: {
       'Content-Type': 'application/json',
-      'X-Chat-Channel-Id': channelId,
+      'X-Channel-Identify-Code': channelId,
       'X-Chat-Visitor-Id': visitorId,
       // 会话级操作需携带 OpenSession 返回的 visitor_token（后端 IDOR 防护）
       ...(visitorToken ? { 'X-Chat-Visitor-Token': visitorToken } : {})
@@ -30,7 +33,7 @@ const publicGet = async (url, params, channelId, visitorId, visitorToken) => {
     baseURL: window.location.origin,
     params,
     headers: {
-      'X-Chat-Channel-Id': channelId,
+      'X-Channel-Identify-Code': channelId,
       'X-Chat-Visitor-Id': visitorId,
       ...(visitorToken ? { 'X-Chat-Visitor-Token': visitorToken } : {})
     }

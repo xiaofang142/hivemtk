@@ -348,7 +348,7 @@ func (s *MessageHubService) Normalize(ctx context.Context, req *PushMessageReque
 		}
 	}
 
-	return &model.MessageHub{
+	msg := &model.MessageHub{
 
 		MsgID:          req.MsgID,
 		Platform:       req.Platform,
@@ -370,7 +370,13 @@ func (s *MessageHubService) Normalize(ctx context.Context, req *PushMessageReque
 		Status:         req.Status,
 		SentAt:         sentAt,
 		Extra:          extra,
-	}, nil
+	}
+	// Normalize 是 hub.Push 路径的守门人（企业微信客服走这里）。它此前只做
+	// direction/msg_type/status 的词表校验，**不推导 visibility**——线上 wecom
+	// 4 条消息 visibility 全是 unknown 就是这么来的。统一收敛放在这里，
+	// 让 Push 与 persistMessage 两条路径产出同样的契约。
+	normalizeHubBeforePersist(msg)
+	return msg, nil
 }
 
 // IdempotencyKey 计算幂等键

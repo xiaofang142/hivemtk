@@ -241,6 +241,10 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 			hub.Extra["file_name"] = mediaName
 		}
 	}
+	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
+	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
+	// 这里是它们唯一的收敛点。
+	normalizeHubBeforePersist(hub)
 	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
 		if !repository.IsDuplicateKeyErr(err) {
 			return nil, err
