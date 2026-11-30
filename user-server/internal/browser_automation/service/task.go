@@ -57,7 +57,8 @@ func NewTaskService(taskRepo repository.BrowserTaskRepository, sessionRepo repos
 	return &TaskService{taskRepo: taskRepo, sessionRepo: sessionRepo, executor: executor}
 }
 
-// ErrInvalidURL URL scheme 不在白名单（http/https）
+// ErrInvalidURL 导航 URL 本身不可用：scheme 不是 http/https、主机缺失、内嵌账号口令等。
+// 目的地策略（私网/元数据）是另一个哨兵 ErrPrivateDestination，见 navigation_policy.go。
 var ErrInvalidURL = errors.New("url 仅支持 http/https 协议")
 
 // ErrTaskRunning 同任务已有 running session（幂等拒绝）

@@ -123,9 +123,9 @@ func ValidateNavigationURL(raw string) error {
 	return nil
 }
 
-// validateTaskNavigation 对任务级导航面做一次性收口：task.Url 已由 ValidateURL 校验，
-// 这里补 steps[] 里 open_tab 的 target。空 target 表示回退 task.Url（executor 的语义），
-// 不重复校验。Brain 模式的 steps 在运行期生成，由 executor 下发前的同一道门拦截；
+// validateTaskNavigation 对任务级导航面做一次性收口：task.Url 与 steps[] 里 open_tab 的
+// target 共用同一道目的地策略。空 target 表示回退 task.Url（executor 的语义），不重复校验。
+// Brain 模式的 steps 在运行期生成，由 executor 下发前的同一道门拦截；
 // 且 Brain 轮内 open_tab 已在 brainPlanStepRejection 被整体禁用（F-S059-01）。
 func validateTaskNavigation(t *model.BrowserTask) error {
 	if t == nil {
@@ -140,7 +140,9 @@ func validateTaskNavigation(t *model.BrowserTask) error {
 	}
 	steps, err := ParseSteps(t.Steps)
 	if err != nil {
-		return err
+		// 编排解析失败是用户输入错（400），不是服务端故障：裸 error 会落到
+		// baErrToResponse 的 default 分支变成 500，把「你提交的 steps 坏了」藏成内部错误。
+		return invalidInput("%v", err)
 	}
 	for i, s := range steps {
 		if s.Action != "open_tab" {

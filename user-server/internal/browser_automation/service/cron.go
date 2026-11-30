@@ -90,6 +90,13 @@ func (s *CronService) Create(ctx context.Context, userID uint, taskID uint, cron
 	if t.TaskType != "cron" {
 		return nil, invalidInput("仅 cron 类型任务可配置定时触发器")
 	}
+	// F-S058-02：触发器本身没有 URL，它执行的就是挂载任务的 url / 编排。创建面先把这条
+	// 任务的导航面过一遍策略——否则一条内网 URL 的任务可以在这里被「合法地」排上日程，
+	// 直到第一次醒来才在 RunTask/执行面红掉（而那时租户只会看到一条无因的失败会话）。
+	// 执行面 RunTask 仍会再校验（防库内漂移与直改库），这里只负责尽早给出 400。
+	if err := validateTaskNavigation(t); err != nil {
+		return nil, err
+	}
 	if err := ValidateCronExpr(cronExpr, timeZone); err != nil {
 		return nil, invalidInput("%s", err)
 	}
@@ -107,6 +114,15 @@ func (s *CronService) Create(ctx context.Context, userID uint, taskID uint, cron
 func (s *CronService) Update(ctx context.Context, id, userID uint, cronExpr, timeZone string) (*model.BrowserCronTrigger, error) {
 	tr, err := s.cronRepo.GetByID(ctx, id, userID)
 	if err != nil {
+		return nil, err
+	}
+	// F-S058-02：编辑触发器同样要复核被调度任务的导航面（任务可能在建触发器之后
+	// 被改成了内网目标；本入口能推进 next_run_at，不能替它背书）。
+	t, err := s.taskRepo.GetByID(ctx, tr.TaskID, userID)
+	if err != nil {
+		return nil, notFound("任务不存在")
+	}
+	if err := validateTaskNavigation(t); err != nil {
 		return nil, err
 	}
 	// 校验结论必须是 InvalidInputError（=400），不能是裸 error。裸 error 会掉进

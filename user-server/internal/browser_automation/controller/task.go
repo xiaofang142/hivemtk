@@ -67,6 +67,10 @@ func baErrToResponse(ctx *gin.Context, err error, notFoundMsg string) {
 		response.Error(ctx, http.StatusConflict, err.Error())
 	case errors.Is(err, basvc.ErrInvalidURL):
 		response.Error(ctx, http.StatusBadRequest, err.Error())
+	case errors.Is(err, basvc.ErrPrivateDestination):
+		// 目的地策略（F-S058-02）：语法合法但落在本机/内网/链路本地/云元数据。
+		// 文案只带主机与「该由运维怎么放行」，不回显完整目标。
+		response.Error(ctx, http.StatusBadRequest, err.Error())
 	case errhttp.IsNotFoundError(err):
 		// 文本判定先于类型分支，但类型化 NotFoundError 自带更准确的主语
 		// （任务/触发器），不能被域级兜底文案盖掉。
