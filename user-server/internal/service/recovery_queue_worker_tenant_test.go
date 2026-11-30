@@ -11,6 +11,8 @@ package service
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,5 +130,38 @@ func TestRecoveryQueueWorker_RunOnceFansOutByTenant(t *testing.T) {
 	}
 	if other.Attempts != 0 || other.Stage != model.RecoveryStageQueued {
 		t.Errorf("非活跃租户的行不得被碰: attempts=%d stage=%s", other.Attempts, other.Stage)
+	}
+}
+
+// TestRecoveryQueueWorkerRunOnceUsesFanout 是 F-S098-02 的可回滚静态判据：
+// 动态用例证明"当前能跑通"，这一条钉住"取数路径仍是按租户扇出"——有人把
+// tenant.Fanout 改回拿外层 ctx 直查时，即使本地内存底座的动态用例没覆盖到，
+// 这一条也会红。
+func TestRecoveryQueueWorkerRunOnceUsesFanout(t *testing.T) {
+	const path = "recovery_queue_worker.go"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读 %s 失败: %v", path, err)
+	}
+	// 文件头的说明段就写着 tenant.Fanout / ListReadyForAttempt，必须用剥掉注释
+	// 的代码文本判定，否则"解释了为什么修"反而会误通过。
+	code := goCodeOnly(t, path, raw)
+	const signature = "func (w *RecoveryQueueWorker) RunOnce("
+	start := strings.Index(code, signature)
+	if start < 0 {
+		t.Fatalf("%s 中找不到 RunOnce（签名变更时需同步本判据）", path)
+	}
+	body := code[start:]
+	end := strings.Index(body, "\n}")
+	if end < 0 {
+		t.Fatal("找不到 RunOnce 函数结尾")
+	}
+	body = body[:end]
+
+	if !strings.Contains(body, "tenant.Fanout(") {
+		t.Error("RunOnce 必须经 tenant.Fanout 逐租户取数（on 模式外层 ctx 无租户绑定会 fail-closed）")
+	}
+	if strings.Contains(body, "w.queue.ListReadyForAttempt(ctx") {
+		t.Error("RunOnce 不得直接用外层 ctx 调用 ListReadyForAttempt；应经 fanout 回调的 tctx")
 	}
 }
