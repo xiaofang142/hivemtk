@@ -188,3 +188,18 @@ func TestScanFileForVirus_Availability(t *testing.T) {
 		}
 	})
 }
+
+// TestScanFileForVirus_RejectsPrivateScannerURL 锁住生产 SSRF 防线：
+// 上面的判定用例通过测试缝绕过出站校验，不能因此让私有/元数据地址在真实链路放行。
+func TestScanFileForVirus_RejectsPrivateScannerURL(t *testing.T) {
+	for _, raw := range []string{
+		"http://127.0.0.1:9/scan",
+		"http://10.0.0.1/scan",
+		"http://169.254.169.254/latest/meta-data",
+	} {
+		scanned, clean := scanFileForVirus([]byte("data"), raw)
+		if scanned || clean {
+			t.Fatalf("私有/元数据扫描地址 %s 必须按扫描不可用处理，got scanned=%v clean=%v", raw, scanned, clean)
+		}
+	}
+}
