@@ -46,8 +46,14 @@ export function groupNameFor(conv) {
   return ''
 }
 
-/** 群归并键：渠道 + 账号 + 群名称；群名为空返回空串（调用方落单聊，绝不跨群合并）。 */
+/**
+ * 群归并键：服务端按客户端冻结的 conversation_key 生成的 group_key 优先；
+ * 老数据没有该字段时退回「渠道 + 账号 + 群名称」，群名为空落单聊（绝不跨群误并）。
+ */
 export function groupKeyFor(conv) {
+  if (!conv) return ''
+  const explicit = String(conv.group_key || '').trim()
+  if (explicit) return explicit
   const name = groupNameFor(conv)
   if (!name) return ''
   return `${conv.platform || ''}|${conv.account_id || ''}|${name}`

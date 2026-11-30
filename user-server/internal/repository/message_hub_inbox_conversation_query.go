@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"gorm.io/gorm"
@@ -142,6 +143,9 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 		if err := r.AttachT10ConversationMeta(ctx, all); err != nil {
 			logger.Warnf("[inbox] grouped list attach T10 meta failed: %v", err)
 		}
+		// SQL 排序发生在 attachLatestMessages 刷新之前：表里残留的派生 seq（最高 20800）
+		// 会把只有真实 seq（几百）的新消息压到后面。这里用刷新后的权威值重排一次。
+		sortInboxCardsByEffectiveOrder(all, q.OrderBy, q.Filter)
 		folded := foldInboxGroupCards(all)
 		total = int64(len(folded))
 		start := (q.Page - 1) * q.PageSize
@@ -217,6 +221,87 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
+// sortInboxCardsByEffectiveOrder 用 attachLatestMessages 刷新后的权威值重排会话。
+// SQL 排序读的是库里持久化的 last_message_seq/last_message_at，而派生序号会把
+// 真实客户端序号压到后面；分组折叠必须在重排后进行，否则代表卡仍旧错。
+func sortInboxCardsByEffectiveOrder(list []*model.InboxConversation, orderBy, filter string) {
+	if len(list) < 2 {
+		return
+	}
+	const noTime = int64(1 << 62)
+	seq := func(c *model.InboxConversation) int64 {
+		if c != nil && c.LastMessageSeq != nil {
+			return *c.LastMessageSeq
+		}
+		return 0
+	}
+	at := func(c *model.InboxConversation) int64 {
+		if c != nil && c.LastMessageAt != nil {
+			return c.LastMessageAt.UnixNano()
+		}
+		return 0
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if filter == "awaiting_first_reply" && orderBy == "" {
+			wa, wb := noTime, noTime
+			if a.WaitingSince != nil {
+				wa = a.WaitingSince.UnixNano()
+			}
+			if b.WaitingSince != nil {
+				wb = b.WaitingSince.UnixNano()
+			}
+			if wa != wb {
+				return wa < wb
+			}
+			return a.ID > b.ID
+		}
+		switch orderBy {
+		case "id_desc":
+			return a.ID > b.ID
+		case "oldest_asc":
+			if at(a) != at(b) {
+				return at(a) < at(b)
+			}
+			if seq(a) != seq(b) {
+				return seq(a) < seq(b)
+			}
+			return a.ID < b.ID
+		case "unread_desc":
+			if a.UnreadCount != b.UnreadCount {
+				return a.UnreadCount > b.UnreadCount
+			}
+			if at(a) != at(b) {
+				return at(a) > at(b)
+			}
+			if seq(a) != seq(b) {
+				return seq(a) > seq(b)
+			}
+			return a.ID > b.ID
+		case "latest_desc":
+			if at(a) != at(b) {
+				return at(a) > at(b)
+			}
+			if seq(a) != seq(b) {
+				return seq(a) > seq(b)
+			}
+			return a.ID > b.ID
+		default:
+			// pinned / 默认 / seq_desc / pinned_first：序号优先，发生时间次之。
+			if a.Pinned != b.Pinned {
+				return a.Pinned
+			}
+			if seq(a) != seq(b) {
+				return seq(a) > seq(b)
+			}
+			if at(a) != at(b) {
+				return at(a) > at(b)
+			}
+			return a.ID > b.ID
+		}
+	})
+}
+
 func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, list []*model.InboxConversation) {
 	if len(list) == 0 {
 		return
@@ -237,13 +322,14 @@ func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, 
 		SentAt         *time.Time
 		OccurredAt     *time.Time
 		ClientSeq      *int64
+		SeqDerived     bool
 		Direction      string
 		IsAIReply      bool
 	}
 	var rows []latestHub
 	if err := r.db.WithContext(ctx).
 		Table("message_hub").
-		Select("DISTINCT ON (conversation_id) conversation_id, id, content, sent_at, occurred_at, client_seq, direction, is_ai_reply").
+		Select("DISTINCT ON (conversation_id) conversation_id, id, content, sent_at, occurred_at, client_seq, seq_derived, direction, is_ai_reply").
 		Where("conversation_id IN ?", ids).
 		Order("conversation_id, COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC").
 		Find(&rows).Error; err != nil {
@@ -264,7 +350,14 @@ func (r *InboxConversationRepository) attachLatestMessages(ctx context.Context, 
 		if c.LastMessageAt == nil {
 			c.LastMessageAt = l.SentAt
 		}
-		c.LastMessageSeq = l.ClientSeq
+		// v3.121.0 回填出来的 seq 不是客户端原始序号；放到会话上会把真实序号
+		// 压在后面（线上曾出现派生 20800 盖过真实 573）。这里一律不展示、不参与排序。
+		if l.SeqDerived || l.ClientSeq == nil || *l.ClientSeq <= 0 {
+			c.LastMessageSeq = nil
+		} else {
+			seq := *l.ClientSeq
+			c.LastMessageSeq = &seq
+		}
 		switch {
 		case l.Direction == "inbound":
 			c.LastMessageFrom = "customer"

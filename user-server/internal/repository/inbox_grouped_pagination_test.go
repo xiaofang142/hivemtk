@@ -70,3 +70,71 @@ func TestInboxGroupedPagination_FoldsBeforePage(t *testing.T) {
 		t.Fatalf("第二页应是剩下的单聊卡，实际 total=%d list=%+v", total2, page2)
 	}
 }
+
+// TestInboxGroupedPagination_EffectiveSeqBeatsDerived 派生序号不得盖过真实客户端序号，
+// 且同一稳定群键的不同通知标题必须折叠成一张卡、代表卡取真实序号最高的那条。
+func TestInboxGroupedPagination_EffectiveSeqBeatsDerived(t *testing.T) {
+	db := setupHubFullTestDB(t)
+	r := NewInboxConversationRepositoryWithDB(db)
+	ctx := context.Background()
+
+	derivedSeq, realSeq, oldSeq := int64(20800), int64(573), int64(100)
+	oldTime := time.Now().Add(-2 * time.Hour)
+	newTime := time.Now().Add(-time.Hour)
+	legacyConv, stableConv := "群A", "0|qq|g:ranker_group"
+	legacyRows := []*model.InboxConversation{
+		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u1",
+			Status: model.InboxStatusUnread, LastMessageSeq: &derivedSeq, LastMessageAt: &oldTime},
+		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, CustomerID: "u2",
+			Status: model.InboxStatusUnread, LastMessageSeq: &derivedSeq, LastMessageAt: &oldTime},
+	}
+	newRow := &model.InboxConversation{TenantID: 1, Platform: "qq", AccountID: "11",
+		ConversationID: stableConv, CustomerID: "u3", Status: model.InboxStatusUnread,
+		LastMessageSeq: &realSeq, LastMessageAt: &newTime}
+	for _, row := range append(legacyRows, newRow) {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatalf("seed inbox: %v", err)
+		}
+	}
+	hubs := []*model.MessageHub{
+		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-old",
+			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u1",
+			SentAt: oldTime, OccurredAt: &oldTime, ClientSeq: &oldSeq, SeqDerived: false,
+			ConversationKey: stableConv, GroupID: "grp-1", IsGroup: true,
+			Extra: model.JSONMap{"group_name": legacyConv}},
+		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: stableConv, MsgID: "hub-new",
+			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u3",
+			SentAt: newTime, OccurredAt: &newTime, ClientSeq: &realSeq, SeqDerived: false,
+			ConversationKey: stableConv, GroupID: "grp-1", IsGroup: true,
+			Extra: model.JSONMap{"group_name": "新标题"}},
+		{TenantID: 1, Platform: "qq", AccountID: "11", ConversationID: legacyConv, MsgID: "hub-derived",
+			Direction: "inbound", Status: "received", MsgType: "text", SenderID: "u2",
+			SentAt: oldTime, OccurredAt: &oldTime, ClientSeq: &derivedSeq, SeqDerived: true,
+			GroupID: "grp-1", IsGroup: true, Extra: model.JSONMap{"group_name": legacyConv}},
+	}
+	for _, hub := range hubs {
+		if err := db.Create(hub).Error; err != nil {
+			t.Fatalf("seed hub: %v", err)
+		}
+	}
+
+	list, total, err := r.ListByQuery(ctx, InboxConversationQuery{
+		Grouped: true, Page: 1, PageSize: 20, OrderBy: "seq_desc",
+	})
+	if err != nil {
+		t.Fatalf("grouped list: %v", err)
+	}
+	if total != 1 || len(list) != 1 {
+		t.Fatalf("同一稳定群键应折叠为 1 张卡，实际 total=%d len=%d", total, len(list))
+	}
+	card := list[0]
+	if card.ConversationID != stableConv {
+		t.Fatalf("代表卡应取真实序号最高的稳定会话，实际 %q", card.ConversationID)
+	}
+	if card.LastMessageSeq == nil || *card.LastMessageSeq != realSeq {
+		t.Fatalf("代表卡序号应为真实 %d，实际 %v", realSeq, card.LastMessageSeq)
+	}
+	if card.GroupName != "新标题" {
+		t.Fatalf("展示名应取最新通知标题，实际 %q", card.GroupName)
+	}
+}

@@ -4,6 +4,16 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-11-30 · 线上旅程复核后的自然顺序展示归一化（待发布）
+
+- **根因 A（派生序号盖过真实序号）**：v3.121.0 为存量 hub 派生的 `client_seq` 最高到 20800，写入 `inbox_conversations.last_message_seq`。SQL 排序发生在 `attachLatestMessages` 把 seq 改成最新 hub 真值之前，导致仍带 20800 的旧卡排在真实客户端序号（线上约 500+）的新卡之前；线上表现为首页代表卡显示旧时间/seq=0，而最新群消息在别的行。`AttachT10ConversationMeta` 还按 `extra.group_name` 派生 `GroupKey`，同一稳定 `conversation_key` 因通知标题变化被折成不同卡。
+- **根因 B（下游运营阻塞）**：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失的安全门禁；`get qq account: record not found` 是 channel_accounts（id 10/11）与直连 qq_accounts 两套命名空间未绑定；SenseNova/DashScope 402/429 是供应商额度/限流；长期 pending disposition 与 send_failed 需要账号/映射核对后重放。本轮不伪造映射证据、不绕过门禁、不代充外部额度。
+- **修复 A1**：`message_hub_inbox_conversation_query.go` 的 `attachLatestMessages` 读取 `seq_derived`，派生序号或 `client_seq<=0` 一律置 nil；grouped 分支在折叠前用有效 seq 重新稳定排序（`waiting_since`/`id`/`unread`/`time+seq` 各自口径不变）。
+- **修复 A2**：`message_hub_group_thread.go` 以 hub 的 `conversation_key` 为稳定键，legacy `group_id` 通过两遍映射归并到同一稳定键，`group_name` 退化为显示名；`GroupKey=platform|account|stable`，`MemberCount` 按稳定键聚合。前端 `groupKeyFor` 优先用服务端显式 `group_key`，无值时才回退名称，兼容旧数据。
+- **修复 A3（数据归一化）**：新增 `v3_122_0_inbox_order_normalize.go` + `migrations/107_inbox_order_normalize.sql`，幂等重算 `inbox_conversations.last_message_seq`（派生值清空、真实客户端序号回填），并按迁移 105 同口径把超过 10 分钟仍 pending 的逐消息处置收敛为 `skipped/stale_pending_reconciled`；Down 只记日志不恢复错误派生值。
+- **测试**：新增 `TestInboxGroupedPagination_EffectiveSeqBeatsDerived`（旧 20800 派生 + 真值 573 → 折叠后代表卡应为稳定会话、seq=573、显示名为最新标题），更新 `inbox_t10_test.go` 的 GroupKey 预期为稳定 `gid-flag`，前端 `inbox_t10_view.test.js` 增加显式 `group_key` 优先断言。`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（证据 `/tmp/gotest-auto-fix-final2.log`）；前端 `npm run lint:check` 0 errors / 6 既有 warnings（`/tmp/npm-lint-auto-fix.log`），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-auto-fix.log`）。
+- **发布**：待本轮完成。
+
 ## 2026-11-30 · 统一收件箱群卡片分页修复（已发布）
 
 - **根因**：`GET /api/inbox/conversations` 按原始 `inbox_conversations` 行分页，前端 `partitionInboxConversations` 只对当前页做群折叠；同一群的多个会话行跨页时会重复显示成多张卡片（线上 tenant 18 的「成都非正常人类精神研究院」58 行、「来碗红苕稀饭」47 行等）。

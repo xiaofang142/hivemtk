@@ -53,6 +53,9 @@ describe('T10 群聊检测与归并键', () => {
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', group_name: '群A' })).toBe('wecom|acc-1|群A')
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-2', group_name: '群A' })).toBe('wecom|acc-2|群A')
     expect(groupKeyFor({ platform: 'wecom', account_id: 'acc-1', conversation_id: '   ' })).toBe('')
+    // 服务端 group_key 由客户端冻结的 conversation_key 派生，通知标题变化不得拆卡
+    expect(groupKeyFor({ platform: 'qq', account_id: '11', group_name: '旧标题', group_key: 'qq|11|0|qq|g:ranker_group' }))
+      .toBe('qq|11|0|qq|g:ranker_group')
   })
 })
 

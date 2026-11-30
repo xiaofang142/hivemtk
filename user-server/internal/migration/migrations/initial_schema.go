@@ -399,4 +399,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// v3.121.0：消息发生时刻/自然序号列——上报前冻结的时间与序号是收件箱顺序、
 	// AI 回复顺序的唯一权威；存量回填派生序号并标记 seq_derived（幂等可重入）。
 	register(NewMessageOrderColumnsMigration(db))
+	// v3.122.0：v3.121.0 派生的 last_message_seq 会盖过真实客户端序号；
+	// 按 message_hub 最新消息重算，派生值清空、真实值回填（幂等可重入）。
+	register(NewInboxOrderNormalizeMigration(db))
 }
