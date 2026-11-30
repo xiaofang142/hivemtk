@@ -47,6 +47,7 @@ type goldenRouter struct {
 	routes map[string]http.Handler
 	prevHC http.RoundTripper
 	prevDT http.RoundTripper
+	prevQQ http.RoundTripper
 }
 
 func newGoldenRouter(t *testing.T) *goldenRouter {
@@ -54,11 +55,16 @@ func newGoldenRouter(t *testing.T) *goldenRouter {
 	r := &goldenRouter{routes: map[string]http.Handler{}}
 	r.prevHC = httpclient.Client.Transport
 	r.prevDT = http.DefaultClient.Transport
+	// QQ 出站已改用专用 client（qqAPIHTTPClient）并带 GuardedTransport；
+	// 金样同样要在 Transport 层劫持它，否则请求会走真实网络/守卫而钉不到假平台。
+	r.prevQQ = qqAPIHTTPClient.Transport
 	httpclient.Client.Transport = r
 	http.DefaultClient.Transport = r
+	qqAPIHTTPClient.Transport = r
 	t.Cleanup(func() {
 		httpclient.Client.Transport = r.prevHC
 		http.DefaultClient.Transport = r.prevDT
+		qqAPIHTTPClient.Transport = r.prevQQ
 	})
 	return r
 }
