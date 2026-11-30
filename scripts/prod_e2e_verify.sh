@@ -8,7 +8,7 @@
 #   公司名/地址/负责人写正常商号，不写 asdf123 这类噪声；可机辨只落在上面三个字段。
 #
 # 收尾默认调用 scripts/cleanup_qa_tenants.sh --commit，把本次建的租户连数据一起清掉；
-# 需要留下来人工排查时设 KEEP_QA_TENANT=1（此时会打印口令，否则不打印）。
+# 需要留下来人工排查时设 KEEP_QA_TENANT=1（口令随机生成且不输出；如需登录请通过受控流程重置）。
 #
 # 凭证一律从环境取，脚本不内置、不回显：
 #   QA_EPAY_KEY                易支付商户 MD5 密钥
@@ -37,13 +37,21 @@ EPAY_KEY="$QA_EPAY_KEY"
 PF_USER="$QA_PLATFORM_ADMIN_USER"
 PF_PASS="$QA_PLATFORM_ADMIN_PASSWORD"
 
+# F-S168-07: 默认指向生产域名且会创建租户/订单/自签支付回调；fail-closed。
+if [ "${ALLOW_PRODUCTION:-0}" != "1" ]; then
+  case "${API}|${USERAPI}" in
+    *xapptool.cn*) echo "拒绝默认对生产域名执行变更；设置 ALLOW_PRODUCTION=1 且显式确认后再运行" >&2; exit 2 ;;
+  esac
+fi
+[ -n "${QA_PROD_SSH:-}" ] || { echo "缺少 QA_PROD_SSH，无法保证清理；fail-closed 拒绝开始" >&2; exit 2; }
+
 PASS=0; FAIL=0
 CLEANED=0
 TS=$(date +%s)
 LICENSE="QA-$(date -u +%Y%m%d%H%M%S)"
 ADMIN_USER="qa$(date -u +%Y%m%d%H%M%S)"
 ADMIN_MAIL="${ADMIN_USER}@qa.example"
-ADMIN_PASS="Qa#Pass${TS}"
+ADMIN_PASS="$(LC_ALL=C tr -dc 'A-Za-z0-9!@#%+=_' </dev/urandom | head -c 24)"
 TENANT_CODE=""
 
 ck() { if [ "$2" = "0" ]; then PASS=$((PASS+1)); echo "  [OK] $1"; else FAIL=$((FAIL+1)); echo "  [X] $1"; fi }
@@ -76,7 +84,7 @@ jq_str() { # jq_str <key> <json>：无 jq 依赖的最小取值
 # 返回值：0=真的清掉了，3=本轮按规则不该清理（保留／还没建租户），其余=清理失败
 cleanup_tenant() {
   if [ "${KEEP_QA_TENANT:-0}" = "1" ]; then
-    echo "  [i] KEEP_QA_TENANT=1：保留租户 ${TENANT_CODE:-未创建}，登录口令 ${ADMIN_PASS}"
+    echo "  [i] KEEP_QA_TENANT=1：保留租户 ${TENANT_CODE:-未创建}（登录口令已随机生成且不输出）"
     return 3
   fi
   [ -n "$TENANT_CODE" ] || { echo "  [!] 未创建租户，无需清理"; return 3; }

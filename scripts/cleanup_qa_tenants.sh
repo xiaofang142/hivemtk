@@ -76,6 +76,13 @@ done
 case "$TENANT_CODE" in
   *[!A-Za-z0-9_-]*) echo "--tenant-code 只允许字母、数字、下划线、短横线" >&2; exit 2 ;;
 esac
+# F-S168-06: ALLOW_CODE 会被 sed 拼进 DO $$ SQL 块；未校验时可注入任意 SQL。
+# fail-closed：与 TENANT_CODE 同一字符白名单，空值表示不启用豁免。
+if [ -n "$ALLOW_CODE" ]; then
+  case "$ALLOW_CODE" in
+    *[!A-Za-z0-9_-]*) echo "--allow-code 只允许字母、数字、下划线、短横线" >&2; exit 2 ;;
+  esac
+fi
 case "$RESERVED_IDS" in
   *[!0-9,]*) echo "RESERVED_IDS 只允许数字与逗号" >&2; exit 2 ;;
 esac
