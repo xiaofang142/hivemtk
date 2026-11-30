@@ -5,6 +5,7 @@ import (
 	"fmt"
 	knowledgemodel "hivemtk-user/internal/aiagent/knowledge/model"
 	knowledgesvc "hivemtk-user/internal/aiagent/knowledge/service"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -49,44 +50,50 @@ func (ctrl *KnowledgeWorkspaceController) RegisterConnectors(router *gin.RouterG
 }
 
 // RegisterRoutes 注册路由
+//
+// T-P1-0132 / F-S066-06：能力表按路径授权、不含方法维，knowledgeOpenAPI 或
+// knowledgeStatistics 任一菜单即可命中本域全部路径。文档/分片写入此前与读口同组，
+// 统计只读角色因而可任意 PUT/DELETE/reindex。这里在路由装配层把写口统一收口到
+// 管理员档；读口（含检索）仍留在登录档。
 func (ctrl *KnowledgeWorkspaceController) RegisterRoutes(router *gin.RouterGroup) {
 	kb := router.Group("/knowledge")
+	adminKb := kb.Group("", middleware.AdminAuthMiddleware())
 	{
-		kb.POST("/import/upload", ctrl.UploadImport)
-		kb.POST("/import/text", ctrl.TextImport)
-		kb.POST("/import/url", ctrl.URLImport)
-		kb.POST("/import/document", ctrl.DocumentImport)
-
 		kb.GET("/documents", ctrl.ListDocuments)
 		kb.GET("/documents/:id", ctrl.GetDocument)
 		kb.GET("/documents/:id/progress", ctrl.GetDocumentProgress)
 		kb.GET("/documents/:id/chunks", ctrl.GetDocumentChunks)
-		kb.PUT("/documents/:id", ctrl.UpdateDocument)
-		kb.DELETE("/documents/:id", ctrl.DeleteDocument)
-		kb.POST("/documents/:id/reindex", ctrl.ReindexDocument)
+		adminKb.PUT("/documents/:id", ctrl.UpdateDocument)
+		adminKb.DELETE("/documents/:id", ctrl.DeleteDocument)
+		adminKb.POST("/documents/:id/reindex", ctrl.ReindexDocument)
 
-		kb.POST("/products/:product_id/rebuild-index", ctrl.RebuildProductIndex)
+		adminKb.POST("/products/:product_id/rebuild-index", ctrl.RebuildProductIndex)
 		kb.GET("/products/:product_id/overview", ctrl.GetProductOverview)
 
 		kb.POST("/search", ctrl.Search)
 
 		kb.GET("/import-logs", ctrl.ListImportLogs)
 
-		kb.GET("/openapi/sources", ctrl.ListOpenAPISources)
-		kb.POST("/openapi/sources", ctrl.CreateOpenAPISource)
-		kb.GET("/openapi/sources/:id", ctrl.GetOpenAPISource)
-		kb.PUT("/openapi/sources/:id", ctrl.UpdateOpenAPISource)
-		kb.DELETE("/openapi/sources/:id", ctrl.DeleteOpenAPISource)
-		kb.POST("/openapi/sources/:id/sync", ctrl.SyncOpenAPISource)
-		kb.POST("/openapi/sources/:id/test", ctrl.TestOpenAPISource)
-		kb.POST("/openapi/sources/:id/toggle", ctrl.ToggleOpenAPISource)
+		adminKb.POST("/import/upload", ctrl.UploadImport)
+		adminKb.POST("/import/text", ctrl.TextImport)
+		adminKb.POST("/import/url", ctrl.URLImport)
+		adminKb.POST("/import/document", ctrl.DocumentImport)
 
-		kb.POST("/:id/upload", ctrl.UploadImportToKB)
-		kb.POST("/:id/import/url", ctrl.URLImportToKB)
-		kb.POST("/:id/import/notion", ctrl.NotionImportToKB)
-		kb.POST("/:id/import/feishu", ctrl.FeishuImportToKB)
-		kb.POST("/:id/import/dingtalk", ctrl.DingtalkImportToKB)
-		kb.POST("/:id/import/crm", ctrl.CRMImportToKB)
+		kb.GET("/openapi/sources", ctrl.ListOpenAPISources)
+		adminKb.POST("/openapi/sources", ctrl.CreateOpenAPISource)
+		kb.GET("/openapi/sources/:id", ctrl.GetOpenAPISource)
+		adminKb.PUT("/openapi/sources/:id", ctrl.UpdateOpenAPISource)
+		adminKb.DELETE("/openapi/sources/:id", ctrl.DeleteOpenAPISource)
+		adminKb.POST("/openapi/sources/:id/sync", ctrl.SyncOpenAPISource)
+		adminKb.POST("/openapi/sources/:id/test", ctrl.TestOpenAPISource)
+		adminKb.POST("/openapi/sources/:id/toggle", ctrl.ToggleOpenAPISource)
+
+		adminKb.POST("/:id/upload", ctrl.UploadImportToKB)
+		adminKb.POST("/:id/import/url", ctrl.URLImportToKB)
+		adminKb.POST("/:id/import/notion", ctrl.NotionImportToKB)
+		adminKb.POST("/:id/import/feishu", ctrl.FeishuImportToKB)
+		adminKb.POST("/:id/import/dingtalk", ctrl.DingtalkImportToKB)
+		adminKb.POST("/:id/import/crm", ctrl.CRMImportToKB)
 		kb.GET("/document-types", ctrl.ListDocumentTypes)
 
 		kb.GET("/stats/overview", ctrl.GetOverviewStats)
