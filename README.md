@@ -44,7 +44,7 @@
 
 **HiveMtk**("Hive"+"Marketing Toolkit")是一套**面向中文私域运营场景的开源 AI 营销系统**,把四件事在同一个仓库里做透:
 
-1. **多端社媒触达** —— 抖音/小红书/闲鱼/TikTok 网页私信经 Chrome 扩展桥接(正式),快手/京东/B站/微博为实验渠道,企微/公众号/Telegram/WhatsApp/邮件/短信协议直连,统一收件箱
+1. **多端社媒触达** —— 抖音/小红书/闲鱼/TikTok 网页私信经 Chrome 扩展桥接(正式),快手/京东/B站/微博为实验渠道,企微/公众号/Telegram/WhatsApp/飞书/钉钉/QQ/邮件/短信协议直连,统一收件箱
 2. **ReAct 自主智能体** —— 感知 → 规划 → 调工具 → 反思,45 个原子工具自主组合,不是写死的 if-else 工作流
 3. **本地知识库 RAG** —— pgvector 1024 维混合检索 + bge-m3 + bge-reranker-v2-m3 精排
 4. **数据零出域** —— llama.cpp(Qwen2.5)+ TEI 本地推理栈,对话/知识库/向量化全程在客户内网完成
@@ -72,7 +72,7 @@
 
 ## 核心能力
 
-### 🌐 多端触达:一个工作台全管
+### 🌐 多端触达:统一收件箱（按支持等级如实标注，不夸大）
 
 > 支持等级三级口径(CS-07):**正式支持 / 实验性 / 未交付**。fixture/协议链路成功不等于生产转正;
 > 实验渠道必须文字标注,未验证的如实标"未验证"。渠道×载体逐行矩阵(含别名/收发媒体限制/
@@ -88,6 +88,7 @@
 | 企业微信 | ✅ | — | ✅ | ✅ | **正式**(官方 API):应用消息+外部联系人;社群群发已实现,朋友圈未实现 |
 | Telegram | ✅ | — | ✅ | ✅ | **正式**(Bot API):群线索挖掘 + 主动 DM + 入群管控;真实收发未验证(凭证未配置) |
 | WhatsApp | ✅ | — | ✅ | ✅ | **正式**(Cloud API + 模板消息):真实发信未验证(生产凭证缺失,P-5) |
+| 飞书 / 钉钉 / QQ | ✅ | — | ✅ | ✅ | **正式**(实现完整):官方 webhook/机器人接入,无账号级验收登记 |
 | 邮件 / 短信 | ✅ | — | ✅ | — | **正式**(SMTP;阿里云/腾讯云/华为云),需后台配置 |
 
 统一 CDP 客户视图,一份资料全渠道触达;统一收件箱,会话/工单/留言一处看完。渠道能力明细与 Telegram 五大获客能力,见 [docs/marketing-features/README.md](docs/marketing-features/README.md)。
@@ -304,11 +305,7 @@ Made with ❤️ by HiveMtk Team
 
 ---
 
----
-
-## 搜索关键词 / SEO Keywords
-
-开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,抖音私信,小红书私信,闲鱼私信,TikTok 私信,企业微信 SCRM,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech
+<!-- SEO keywords (not rendered): 开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,抖音私信,小红书私信,闲鱼私信,TikTok 私信,企业微信 SCRM,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech -->
 
 <!-- 广告位 / Sponsored：IPWO 住宅代理。项目无融资、无付费墙，服务器与 API 账单由该广告位支撑。 -->
 <div align="center">
