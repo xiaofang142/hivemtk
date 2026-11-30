@@ -247,6 +247,21 @@ hivemtk/                        # 用户端仓库
 | 📦 94 个功能模块明细 | [docs/marketing-features/README.md](docs/marketing-features/README.md) |
 | 📕 **功能文档 · 操作手册**（人读 / AI 读 四册） | [docs/handbook/README.md](docs/handbook/README.md) |
 | 🤝 贡献指南 / 安全策略 | [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) |
+---
+
+## 功能模块全景（94 个业务模块 · 5 层架构）
+
+> 完整明细与操作手册见 [docs/marketing-features/README.md](docs/marketing-features/README.md) 与 [docs/handbook/](docs/handbook/README.md)。以下按业务域聚合，便于快速了解系统覆盖范围。
+
+| 业务层 | 核心模块 | 关键能力 |
+|--------|---------|---------|
+| **AI 引擎层** | LLM 调度与降级 · ReAct Agent 推理闭环 · 工具集与护栏 · RAG 检索 · 知识库管线 · 拟人化 · 自学习闭环 · 多智能体 · 质量评测 | 7 场景路由 · 四级降级 · 45 原子工具 · 12 层装饰器 · 混合检索 RRF · Conformal 校准 |
+| **业务流程层** | 入站编排（9 步） · 销售回复生成管线（12 步） · 意图识别（级联） · SOP 流程引擎（19 节点） · 置信度与转人工 · 异议处理 | 13 粗粒度 / 27 细粒度意图 · 五信号置信度 · 六道否决链 · AB 分流 |
+| **渠道触达层** | 10+ 渠道接入 · 统一收件箱 · 批量群发 · 定时任务 · 消息撤回 · 平台专属卡片 · 短链追踪 · 活码 · 素材中心 | 抖音/小红书/闲鱼/TikTok/快手/京东/B站/微博/企微/公众号/Telegram/WhatsApp/邮件/短信 |
+| **客户数据层** | OneID 身份合并 · 客户 360 · 线索管理 · 标签与 RFM 分层 · 会话管理 · 黑名单 | 跨渠道身份归一 · 公海 · 客群圈选 · 行为事件 |
+| **系统管理层** | 用户/角色/权限 · 多语言界面（10 语种） · 审计日志 · 备份恢复 · 功能开关 · 监控 | `/health` `/healthz` `/readyz` · LLM 路由可视化配置 |
+
+**渠道支持等级**：正式支持 / 实验性 / 未交付，详见 [CHANNEL-GAP-ANALYSIS](docs/integration/CHANNEL-GAP-ANALYSIS-2026-11.md)。
 
 ---
 
@@ -288,6 +303,13 @@ Made with ❤️ by HiveMtk Team
 </div>
 
 ---
+
+---
+
+## 搜索关键词 / SEO Keywords
+
+开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,抖音私信,小红书私信,闲鱼私信,TikTok 私信,企业微信 SCRM,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech
+
 
 <!-- 广告位 / Sponsored：IPWO 住宅代理。项目无融资、无付费墙，服务器与 API 账单由该广告位支撑。 -->
 <div align="center">
