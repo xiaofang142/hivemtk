@@ -48,11 +48,12 @@ func GetRerankConfig(ctx *gin.Context) {
 // @Router       /api/llm/rerank-config [put]
 func UpdateRerankConfig(ctx *gin.Context) {
 	var req struct {
-		Enabled  bool   `json:"enabled"`
-		BaseURL  string `json:"base_url"`
-		APIKey   string `json:"api_key"`
-		Model    string `json:"model"`
-		Protocol string `json:"protocol"`
+		Enabled  bool                      `json:"enabled"`
+		BaseURL  string                    `json:"base_url"`
+		APIKey   string                    `json:"api_key"`
+		Model    string                    `json:"model"`
+		Protocol string                    `json:"protocol"`
+		Accounts []llm.RerankProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -87,6 +88,7 @@ func UpdateRerankConfig(ctx *gin.Context) {
 		APIKey:   req.APIKey,
 		Model:    req.Model,
 		Protocol: req.Protocol,
+		Accounts: req.Accounts,
 	}, actorID); err != nil {
 		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
 		return

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -196,16 +197,22 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	// 全局手动配置（管理端在线改，存参数中心 embedding.global_override）：优先级在文件之后、
 	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉本地栈而不给
 	// 云端地址时保持 enabled=false，走原有回落链。
-	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled && strings.TrimSpace(o.BaseURL) != "" {
-		baseURL = strings.TrimSpace(o.BaseURL)
-		model = strings.TrimSpace(o.Model)
-		apiKey = o.APIKey
-		requestDimensions = o.Dimensions
-		if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
-			protocol = p
+	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled {
+		accounts := o.NormalizeAccounts()
+		if len(accounts) > 0 {
+			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "embedding")
+			if acc, _, err := pool.Acquire(context.Background()); err == nil {
+				baseURL = strings.TrimSpace(acc.BaseURL)
+				model = strings.TrimSpace(acc.Model)
+				apiKey = acc.APIKey
+				requestDimensions = acc.Dimensions
+				if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
+					protocol = p
+				}
+				allowFallback = false // 手动指定云端提供商时禁止静默回落哈希伪向量
+				logger.Infof("[embedding] 使用全局手动配置(账号池) base_url=%s model=%s protocol=%s", baseURL, model, protocol)
+			}
 		}
-		allowFallback = false // 手动指定云端提供商时禁止静默回落哈希伪向量
-		logger.Infof("[embedding] 使用全局手动配置 base_url=%s model=%s protocol=%s", baseURL, model, protocol)
 	}
 
 	if baseURL == "" {

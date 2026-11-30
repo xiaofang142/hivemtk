@@ -16,6 +16,7 @@ import (
 	"time"
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/urlguard"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -237,15 +238,21 @@ func DefaultRerankConfig() *RerankConfig {
 
 	// 全局 rerank 手动配置（参数中心 rerank.global_override）：enabled=true
 	// 且 base_url 非空才生效；生效时允许把 enabled 拉回 true（显式开启云端档）。
-	if o := llmpkg.GetGlobalRerankOverride(); o != nil && o.Enabled && strings.TrimSpace(o.BaseURL) != "" {
-		baseURL = strings.TrimSpace(o.BaseURL)
-		model = strings.TrimSpace(o.Model)
-		apiKey = o.APIKey
-		if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
-			protocol = p
+	if o := llmpkg.GetGlobalRerankOverride(); o != nil && o.Enabled {
+		accounts := o.NormalizeAccounts()
+		if len(accounts) > 0 {
+			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "rerank")
+			if acc, _, err := pool.Acquire(context.Background()); err == nil {
+				baseURL = strings.TrimSpace(acc.BaseURL)
+				model = strings.TrimSpace(acc.Model)
+				apiKey = acc.APIKey
+				if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
+					protocol = p
+				}
+				enabled = true
+				logger.Infof("[rerank] 使用全局手动配置(账号池) base_url=%s model=%s protocol=%s", baseURL, model, protocol)
+			}
 		}
-		enabled = true
-		logger.Infof("[rerank] 使用全局手动配置 base_url=%s model=%s protocol=%s", baseURL, model, protocol)
 	}
 
 	if baseURL == "" {

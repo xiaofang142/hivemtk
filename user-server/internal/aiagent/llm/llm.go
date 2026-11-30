@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -717,14 +718,21 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 	// 全局 LLM 手动配置（参数中心 llm.global_override）：优先级在 config.yaml 之后、
 	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉线上指向时
 	// 保持 enabled=false，走原有回落链。
-	if o := GetGlobalLLMOverride(); o != nil && o.Enabled && strings.TrimSpace(o.BaseURL) != "" {
-		baseURL = strings.TrimSpace(o.BaseURL)
-		model = strings.TrimSpace(o.Model)
-		apiKey = o.APIKey
-		if p := strings.ToLower(strings.TrimSpace(o.APIType)); p != "" {
-			apiType = p
+	if o := GetGlobalLLMOverride(); o != nil && o.Enabled {
+		accounts := o.NormalizeAccounts()
+		if len(accounts) > 0 {
+			limiter := providerpool.NewGlobalLimiter()
+			pool := providerpool.New(accounts, limiter, "llm")
+			if acc, _, err := pool.Acquire(context.Background()); err == nil {
+				baseURL = strings.TrimSpace(acc.BaseURL)
+				model = strings.TrimSpace(acc.Model)
+				apiKey = acc.APIKey
+				if p := strings.ToLower(strings.TrimSpace(acc.APIType)); p != "" {
+					apiType = p
+				}
+				logger.Infof("[llm] 使用全局手动配置(账号池) base_url=%s model=%s api_type=%s", baseURL, model, apiType)
+			}
 		}
-		logger.Infof("[llm] 使用全局手动配置 base_url=%s model=%s api_type=%s", baseURL, model, apiType)
 	}
 
 	if baseURL == "" {
@@ -743,8 +751,10 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 		Temperature:      0.7,
 		MaxTokens:        2048,
 		TopP:             0.9,
-		FrequencyPenalty: 0.5,
-		PresencePenalty:  0.5,
+		// SenseNova deepseek-flash 在思考模式下不支持 frequency_penalty/presence_penalty，
+		// 且 DeepSeek 官方已标记为 deprecated；默认置 0 以 omitempty 不发送，提升兼容性。
+		FrequencyPenalty: 0,
+		PresencePenalty:  0,
 		ResponseFormat:   "json_object",
 	}
 }

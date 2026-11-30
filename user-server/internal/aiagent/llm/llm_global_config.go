@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -32,6 +34,40 @@ import (
 // 落库的是这份结构的 JSON；api_key 那一格在 marshal 之前已经过 encryptAPIKeyForStorage，
 // 所以参数中心页面上看到的是密文（secrets 未就绪时按既有语义原样存明文，
 // 与 llm_providers 那套是同一把尺子）。
+// LLMProviderAccount 单个 LLM 账号（多账号高并发场景）。
+type LLMProviderAccount struct {
+	BaseURL        string `json:"base_url"`
+	APIKey         string `json:"api_key"`
+	Model          string `json:"model"`
+	APIType        string `json:"api_type,omitempty"`
+	QPS            int    `json:"qps,omitempty"`
+	Burst          int    `json:"burst,omitempty"`
+	MaxConcurrency int    `json:"max_concurrency,omitempty"`
+	Weight         int    `json:"weight,omitempty"`
+}
+
+func (a LLMProviderAccount) AccountID() string {
+	return a.BaseURL + "|" + a.Model
+}
+
+func (a LLMProviderAccount) RateLimit() providerpool.RateLimitSpec {
+	qps := a.QPS
+	if qps <= 0 {
+		qps = 5
+	}
+	burst := a.Burst
+	if burst <= 0 {
+		burst = qps
+	}
+	return providerpool.RateLimitSpec{QPS: qps, Burst: burst}
+}
+
+// GlobalLLMOverride 全局 LLM 手动配置。
+//
+// 支持两种形态：
+//  1. 单账号（历史）：enabled/base_url/api_key/model/api_type；
+//  2. 多账号：accounts 数组，每项独立 base_url/api_key/model + 并发/频率控制。
+// NormalizeAccounts 会把单账号形态归一化为单元素 accounts，供账号池使用。
 type GlobalLLMOverride struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
@@ -40,6 +76,39 @@ type GlobalLLMOverride struct {
 	// APIType 协议：openai/azure/anthropic（与 llm_providers.api_type 同义），
 	// 决定 endpoint 构造方式（llm.go 的 switch）。
 	APIType string `json:"api_type,omitempty"`
+	// Accounts 多账号列表（高并发场景）。
+	Accounts []LLMProviderAccount `json:"accounts,omitempty"`
+}
+
+// NormalizeAccounts 将配置归一化为账号列表。
+func (o *GlobalLLMOverride) NormalizeAccounts() []LLMProviderAccount {
+	if o == nil || !o.Enabled {
+		return nil
+	}
+	if len(o.Accounts) > 0 {
+		out := make([]LLMProviderAccount, len(o.Accounts))
+		copy(out, o.Accounts)
+		for i := range out {
+			if strings.TrimSpace(out[i].APIType) == "" {
+				out[i].APIType = "openai"
+			}
+		}
+		return out
+	}
+	if strings.TrimSpace(o.BaseURL) == "" {
+		return nil
+	}
+	return []LLMProviderAccount{{
+		BaseURL:        strings.TrimSpace(o.BaseURL),
+		APIKey:         o.APIKey,
+		Model:          strings.TrimSpace(o.Model),
+		APIType:        func() string {
+			if p := strings.ToLower(strings.TrimSpace(o.APIType)); p != "" {
+				return p
+			}
+			return "openai"
+		}(),
+	}}
 }
 
 var (
@@ -82,6 +151,9 @@ func GetGlobalLLMOverride() *GlobalLLMOverride {
 		return nil
 	}
 	out.APIKey = decryptAPIKeyForUse(out.APIKey)
+	for i := range out.Accounts {
+		out.Accounts[i].APIKey = decryptAPIKeyForUse(out.Accounts[i].APIKey)
+	}
 	return &out
 }
 
@@ -100,6 +172,11 @@ func SetGlobalLLMOverride(o *GlobalLLMOverride, actorID uint) error {
 	stored := *o
 	if stored.APIKey != "" {
 		stored.APIKey = encryptAPIKeyForStorage(stored.APIKey)
+	}
+	for i := range stored.Accounts {
+		if stored.Accounts[i].APIKey != "" {
+			stored.Accounts[i].APIKey = encryptAPIKeyForStorage(stored.Accounts[i].APIKey)
+		}
 	}
 	blob, err := json.Marshal(stored)
 	if err != nil {

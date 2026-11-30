@@ -47,11 +47,12 @@ func GetLLMConfig(ctx *gin.Context) {
 // @Router       /api/llm/llm-config [put]
 func UpdateLLMConfig(ctx *gin.Context) {
 	var req struct {
-		Enabled bool   `json:"enabled"`
-		BaseURL string `json:"base_url"`
-		APIKey  string `json:"api_key"`
-		Model   string `json:"model"`
-		APIType string `json:"api_type"`
+		Enabled  bool                     `json:"enabled"`
+		BaseURL  string                   `json:"base_url"`
+		APIKey   string                   `json:"api_key"`
+		Model    string                   `json:"model"`
+		APIType  string                   `json:"api_type"`
+		Accounts []llm.LLMProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -81,11 +82,12 @@ func UpdateLLMConfig(ctx *gin.Context) {
 		}
 	}
 	if err := llm.SetGlobalLLMOverride(&llm.GlobalLLMOverride{
-		Enabled: req.Enabled,
-		BaseURL: req.BaseURL,
-		APIKey:  req.APIKey,
-		Model:   req.Model,
-		APIType: req.APIType,
+		Enabled:  req.Enabled,
+		BaseURL:  req.BaseURL,
+		APIKey:   req.APIKey,
+		Model:    req.Model,
+		APIType:  req.APIType,
+		Accounts: req.Accounts,
 	}, actorID); err != nil {
 		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
 		return

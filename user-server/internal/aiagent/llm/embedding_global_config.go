@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -37,6 +39,36 @@ import (
 // 落库的是这份结构的 JSON；api_key 那一格在 marshal 之前已经过 encryptAPIKeyForStorage，
 // 所以参数中心页面上看到的是密文（secrets 未就绪时按既有语义原样存明文，
 // 与 llm_providers 那套是同一把尺子）。
+// EmbeddingProviderAccount 单个 Embedding 账号（多账号高并发场景）。
+type EmbeddingProviderAccount struct {
+	BaseURL     string `json:"base_url"`
+	APIKey      string `json:"api_key"`
+	Model       string `json:"model"`
+	Protocol    string `json:"protocol,omitempty"`
+	Dimensions  int    `json:"dimensions,omitempty"`
+	QPS         int    `json:"qps,omitempty"`
+	Burst       int    `json:"burst,omitempty"`
+	MaxConcurrency int `json:"max_concurrency,omitempty"`
+	Weight      int    `json:"weight,omitempty"`
+}
+
+func (a EmbeddingProviderAccount) AccountID() string {
+	return a.BaseURL + "|" + a.Model
+}
+
+func (a EmbeddingProviderAccount) RateLimit() providerpool.RateLimitSpec {
+	qps := a.QPS
+	if qps <= 0 {
+		qps = 5
+	}
+	burst := a.Burst
+	if burst <= 0 {
+		burst = qps
+	}
+	return providerpool.RateLimitSpec{QPS: qps, Burst: burst}
+}
+
+// GlobalEmbeddingOverride 全局 embedding 手动配置。
 type GlobalEmbeddingOverride struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
@@ -49,6 +81,40 @@ type GlobalEmbeddingOverride struct {
 	// 0 表示不发送（原生 1024 维模型）；1024 用于 Gemini 等默认高维模型。
 	// 存储维度恒为 1024（pgvector 硬约束），这里只影响上游请求体。
 	Dimensions int `json:"dimensions,omitempty"`
+	// Accounts 多账号列表（高并发场景）。
+	Accounts []EmbeddingProviderAccount `json:"accounts,omitempty"`
+}
+
+// NormalizeAccounts 将配置归一化为账号列表。
+func (o *GlobalEmbeddingOverride) NormalizeAccounts() []EmbeddingProviderAccount {
+	if o == nil || !o.Enabled {
+		return nil
+	}
+	if len(o.Accounts) > 0 {
+		out := make([]EmbeddingProviderAccount, len(o.Accounts))
+		copy(out, o.Accounts)
+		for i := range out {
+			if strings.TrimSpace(out[i].Protocol) == "" {
+				out[i].Protocol = "openai"
+			}
+		}
+		return out
+	}
+	if strings.TrimSpace(o.BaseURL) == "" {
+		return nil
+	}
+	return []EmbeddingProviderAccount{{
+		BaseURL:     strings.TrimSpace(o.BaseURL),
+		APIKey:      o.APIKey,
+		Model:       strings.TrimSpace(o.Model),
+		Protocol:    func() string {
+			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
+				return p
+			}
+			return "openai"
+		}(),
+		Dimensions: o.Dimensions,
+	}}
 }
 
 var (
@@ -91,6 +157,9 @@ func GetGlobalEmbeddingOverride() *GlobalEmbeddingOverride {
 		return nil
 	}
 	out.APIKey = decryptAPIKeyForUse(out.APIKey)
+	for i := range out.Accounts {
+		out.Accounts[i].APIKey = decryptAPIKeyForUse(out.Accounts[i].APIKey)
+	}
 	return &out
 }
 
@@ -109,6 +178,11 @@ func SetGlobalEmbeddingOverride(o *GlobalEmbeddingOverride, actorID uint) error 
 	stored := *o
 	if stored.APIKey != "" {
 		stored.APIKey = encryptAPIKeyForStorage(stored.APIKey)
+	}
+	for i := range stored.Accounts {
+		if stored.Accounts[i].APIKey != "" {
+			stored.Accounts[i].APIKey = encryptAPIKeyForStorage(stored.Accounts[i].APIKey)
+		}
 	}
 	blob, err := json.Marshal(stored)
 	if err != nil {
