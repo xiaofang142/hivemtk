@@ -209,3 +209,34 @@ func TestIdentifyCodeResolve_NoChannelIDFallback(t *testing.T) {
 		t.Fatalf("channel_id 槽位仍被接受（%d），属于第二套识别逻辑", w.Code)
 	}
 }
+
+// TestGetChatChannelID_AcceptsBothTypes 中间件写 uint、历史代码写 string，
+// 两种都必须能读出来。只认 string 曾让访客链拿到空串（类型断言静默失败，
+// 会话建到空渠道）。
+func TestGetChatChannelID_AcceptsBothTypes(t *testing.T) {
+	cases := []struct {
+		name string
+		val  any
+		want string
+	}{
+		{"uint（IdentifyCodeResolve 写入）", uint(42), "42"},
+		{"string（历史写入）", "cid-abc", "cid-abc"},
+		{"uint64", uint64(43), "43"},
+		{"int", 44, "44"},
+		{"零值 int 视为空", 0, ""},
+		{"string 空串", "", ""},
+		{"未设置", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			c2, _ := gin.CreateTestContext(httptest.NewRecorder())
+			if c.val != nil {
+				c2.Set("chat_channel_id", c.val)
+			}
+			if got := GetChatChannelID(c2); got != c.want {
+				t.Errorf("GetChatChannelID(%v) = %q, want %q", c.val, got, c.want)
+			}
+		})
+	}
+}

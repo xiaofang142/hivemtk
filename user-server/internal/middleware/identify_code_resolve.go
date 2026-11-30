@@ -103,9 +103,12 @@ func IdentifyCodeResolve() gin.HandlerFunc {
 			return
 		}
 
-		// 身份注入：下游（controller/service）只读这些 key，不再自己解析凭证。
-		c.Set("channel_account", acc)
-		c.Set("channel_account_id", acc.AccountID)
+		// 身份注入。下游实际消费的是 chat_channel_id（渠道 UUID，用于读展示配置）
+		// 与 identify_code（用于审计/日志）；账号 ID 由 service 侧通过
+		// chat_channels.linked_account_id 推导，避免中间件与服务各存一份。
+		//
+		// 曾经还写过 channel_account / channel_account_id，但全仓零读取——
+		// 只写不读的键会让人误以为有消费方，徒增困惑，故不写。
 		c.Set("chat_channel_id", acc.ChannelID)
 		c.Set("identify_code", code)
 		if acc.TenantID != 0 {

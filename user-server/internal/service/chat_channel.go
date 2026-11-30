@@ -452,45 +452,6 @@ func channelOwnerTenantForCreate(ctx context.Context) (uint, bool) {
 	return 0, false
 }
 
-// GetOrCreateDefaultChannel 获取或自动创建默认渠道（私域部署用）
-//
-// 私域部署模式：用户首次嵌入客服 widget 时，如果 DB 没有 default 渠道，
-// 自动创建一个（无需任何配置），保证访客首次接入即可工作。
-// 后续用户可以在管理后台修改 default 渠道的配置。
-//
-// 多租户（on 模式）下"自动创建"只有在 ctx 已绑定租户时才成立——渠道行本身就是租户
-// 线索，没有线索就没有归属（判据见 channelOwnerTenantForCreate）。
-func (s *ChatChannelService) GetOrCreateDefaultChannel(ctx context.Context) (*model.ChatChannel, error) {
-	const defaultID = "default"
-	ownerTenant, knownTenant := channelOwnerTenantForCreate(ctx)
-	channel, err := s.GetByChannelID(ctx, defaultID)
-	if err == nil {
-		return channel, nil
-	}
-	if !knownTenant {
-		return nil, fmt.Errorf("默认渠道不存在且当前请求未指明租户归属，拒绝自动创建: %w", err)
-	}
-	channel = &model.ChatChannel{
-		TenantID:            ownerTenant,
-		ChannelID:           defaultID,
-		ChannelName:         "默认渠道",
-		AppKey:              "",
-		AppSecretHash:       "",
-		AllowedOrigins:      "*",
-		WelcomeMessage:      "您好，欢迎咨询！请描述您的问题，AI 助手将为您服务。",
-		WidgetColor:         "#1989fa",
-		WidgetPosition:      "bottom-right",
-		WidgetTitle:         "在线客服",
-		Status:              model.ChatChannelStatusActive,
-		AutoAssign:          true,
-		ConfidenceThreshold: 0.70,
-	}
-	if err := s.repo.Create(ctx, channel); err != nil {
-		return nil, fmt.Errorf("创建默认渠道失败: %w", err)
-	}
-	return channel, nil
-}
-
 type cardChannelMeta struct {
 	PlatformLabel string
 	ThemeColor    string
@@ -501,65 +462,6 @@ var cardChannelMetas = map[string]cardChannelMeta{
 	"kuaishou":    {PlatformLabel: "快手", ThemeColor: "#ff5000"},
 	"xiaohongshu": {PlatformLabel: "小红书", ThemeColor: "#ff2442"},
 	"xianyu":      {PlatformLabel: "闲鱼", ThemeColor: "#ff4400"},
-}
-
-// IsCardChannelRef 判断 channel_ref 是否为卡片渠道标识（{platform}_card）
-// platform ∈ {douyin, kuaishou, xiaohongshu, xianyu}
-func IsCardChannelRef(ref string) (string, bool) {
-	for platform := range cardChannelMetas {
-		if ref == platform+"_card" {
-			return platform, true
-		}
-	}
-	return "", false
-}
-
-// GetOrCreateCardChannel 获取或自动创建卡片渠道（4 平台统一）
-//
-// 私域部署模式：抖音/快手/小红书/闲鱼 4 个平台的卡片分享页
-// 通过此渠道接入网页客服。首次访问时自动创建，无需管理员手动配置。
-// 后续可在管理后台修改欢迎语、主题色等。
-//
-// platform: douyin / kuaishou / xiaohongshu / xianyu
-func (s *ChatChannelService) GetOrCreateCardChannel(ctx context.Context, platform string) (*model.ChatChannel, error) {
-	meta, ok := cardChannelMetas[platform]
-	if !ok {
-		return nil, fmt.Errorf("不支持的卡片平台: %s", platform)
-	}
-	channelID := platform + "_card"
-	ownerTenant, knownTenant := channelOwnerTenantForCreate(ctx)
-	channel, err := s.GetByChannelID(ctx, channelID)
-	if err == nil {
-		return channel, nil
-	}
-	if !knownTenant {
-		return nil, fmt.Errorf("卡片渠道 %s 不存在且当前请求未指明租户归属，拒绝自动创建: %w", channelID, err)
-	}
-	appKey := platform + "_card_app_key"
-	if tenant.IsMultiTenant() {
-		// on 模式下 app_key 只在租户内唯一：保留固定字面量会让 N 个租户的卡片渠道
-		// 共用同一枚键，按 app_key 解析（访客链的回退分支）从此无法自证归属。
-		appKey = fmt.Sprintf("%s_card_app_key_t%d", platform, ownerTenant)
-	}
-	channel = &model.ChatChannel{
-		TenantID:            ownerTenant,
-		ChannelID:           channelID,
-		ChannelName:         meta.PlatformLabel + "卡片客服",
-		AppKey:              appKey,
-		AppSecretHash:       "",
-		AllowedOrigins:      "*",
-		WelcomeMessage:      "您好，欢迎咨询！请描述您的问题，AI 助手将为您服务。",
-		WidgetColor:         meta.ThemeColor,
-		WidgetPosition:      "bottom-right",
-		WidgetTitle:         meta.PlatformLabel + " · 在线客服",
-		Status:              model.ChatChannelStatusActive,
-		AutoAssign:          true,
-		ConfidenceThreshold: 0.70,
-	}
-	if err := s.repo.Create(ctx, channel); err != nil {
-		return nil, fmt.Errorf("创建卡片渠道失败: %w", err)
-	}
-	return channel, nil
 }
 
 // List 列出渠道

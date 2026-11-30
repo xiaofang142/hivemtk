@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -14,11 +15,26 @@ import (
 // 正常路径由 IdentifyCodeResolve 写入 ctx（识别码证明的渠道账号）。
 // 不再从这里读请求头/query，也**不再回落 "default"**——回落会让「配置漏了」
 // 伪装成「用了默认渠道」，比直接返回空让调用方 fail-closed 更危险。
+//
+// 两种类型都接受：IdentifyCodeResolve 写的是 uint（channel_accounts.channel_id），
+// 历史上别处可能写 string。只认 string 曾让访客链拿到空串（类型断言静默失败）。
 func GetChatChannelID(c *gin.Context) string {
-	if v, ok := c.Get("chat_channel_id"); ok {
-		if s, ok := v.(string); ok {
-			return s
+	v, ok := c.Get("chat_channel_id")
+	if !ok {
+		return ""
+	}
+	switch id := v.(type) {
+	case string:
+		return id
+	case uint:
+		return strconv.FormatUint(uint64(id), 10)
+	case uint64:
+		return strconv.FormatUint(id, 10)
+	case int:
+		if id == 0 {
+			return ""
 		}
+		return strconv.Itoa(id)
 	}
 	return ""
 }
