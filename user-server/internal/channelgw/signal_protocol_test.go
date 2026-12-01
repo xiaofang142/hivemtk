@@ -11,7 +11,6 @@ package channelgw
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
@@ -260,17 +259,14 @@ func TestSignal_BridgeIngest_History(t *testing.T) {
 	}
 }
 
-func TestSignal_HistoryToEvent_ZeroTimestampFallsBackToNow(t *testing.T) {
-	// history 帧的时间兜底与实时帧不同：历史轮次缺时间时用 now()，
-	// 因为它本来就是回填，不是"不知道何时发生"的实时消息。
+func TestSignal_HistoryToEvent_ZeroTimestampRemainsUnknown(t *testing.T) {
 	parent := fullIngest()
-	before := time.Now().Add(-time.Second)
 	ev := HistoryToEvent(parent, &HistoryItem{EventID: "h0", Content: "无时间", Timestamp: 0})
 	if ev == nil {
-		t.Fatal("nil")
+		t.Fatal("历史事件转换结果不应为空")
 	}
-	if ev.Timestamp.Before(before) {
-		t.Errorf("history 缺时间未兜底到 now(): %v", ev.Timestamp)
+	if !ev.Timestamp.IsZero() || !ev.OccurredAt.IsZero() {
+		t.Fatalf("历史缺时应保持未知，实际 timestamp=%v occurred_at=%v", ev.Timestamp, ev.OccurredAt)
 	}
 }
 
