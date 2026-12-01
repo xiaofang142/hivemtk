@@ -1387,3 +1387,30 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **链 D**：`user-web` 入口 `assets/index-YbqoOfqi.js`，公网/远端/本地一致；`embed-sdk` IIFE sha256 `991a148665b8c7f6b94ce6f5a3b8aae2d1d487baace3060d188e62f988f085e8`，公网 200 且与本地一致；快照 `user-web.snapshot-20261201-154628.tgz`、`user-server.embed-sdk-dist.snapshot-20261201-154628.tgz`；`.user.ini` unlink rc=23 为宝塔保护文件，无害。
 
 **SageX**：`wx-v20261130.1` / `qq-v20261130.1` 已用 `adb install -r` 覆盖安装成功。
+
+## 2026-12-01 17:48–18:31 链 A/B — 抖音/小红书闭环恢复、回复风暴止血与 SageX 群会话键修复
+
+**链 A（4 次干净克隆部署，均 `--skip-tests`）**：主干含并发会话未提交改动，部署一律从 `master` 干净克隆执行，避免误带他人改动。
+
+| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
+|---|---|---|---|---|
+| `66289b02a` AI debounce 按入库时间 | `2026-12-01T09:50:26Z` | `ae0ed2c431e603f4` | `ef939785fe040ba51c0` | `rollback-20261201-174836` |
+| `b5bc21701` 方向不可信闸门 + 抖音 isFromMe | `2026-12-01T10:16:12Z` | `79a8e5de847e3efc` | `c5378262a8203526d67` | `rollback-20261201-181128` |
+| `4c67105cc` AI 上下文方向过滤 | `2026-12-01T10:25:17Z` | — | `60d4d5c6a97896e624b` | `rollback-20261201-182316` |
+| `2e6b17659` 群聊必须 @ + gateway 群键推断 | `2026-12-01T10:31:24Z` | `ce7cc4d94497cd05` | `b351155db9b44bf61de` | `rollback-20261201-182954` |
+
+四次部署容器内与公网健康检查均通过，默认口令探针 GREEN。
+
+**根因与修复**：
+- 抖音 DOM 自身的 AI 气泡容器类名 `MessageItemTextcontainer MessageItemTextisFromMe`；原方向识别只读 React fiber / item 自身 class，大量 `unknown` 被默认成 customer，把 AI 输出碎片当客户入站回灌上下文。扩展 1.3.17 改为识别祖先 `[class*="isFromMe"]`，未知方向不再默认 customer；服务端 `inboundDirectionUnverified` / `hubDirectionUnverified` 对 `sender_type=unknown` 或 `direction_observed=unknown` 只落库、不触发 AI，AI 上下文也跳过这些行。
+- 抖音关注信号只存在于系统文案，原 `getMessageItems` 全量过滤 system 消息导致 `bridge_follow_events` 长期为 0；1.3.18 放行命中关注词表的系统消息。
+- 10 分钟内桥接/SageX 补报旧 `occurred_at` 导致每条都被判“静默后首条”立即触发 AI；debounce 改用服务端接收时刻，新增回归用例。
+- 群聊无 @ 仍回复：`channelHasAIAgentSwitch` 未覆盖 personal_wx/douyin/xiaohongshu，且 `IngestMessage.ToEvent` 从不设置 `Extra.ingress_entry`，群门控实为死代码；已补齐渠道并从未带前缀的 `conversation_key` 推断 `IsGroup`。
+
+**数据止血**：删除 16 条 11-26 抖音污染入站（删前 `COPY` 到容器 `/tmp/douyin_bad_inbound_20261201.csv`）；抖音 90 条、微信 21 条异常 outbound 置 `failed`，不补发。
+
+**链 B**：扩展 `1.3.17`、`1.3.18` 均三处版本同步并发布 reload；1.3.18 回读版本 1.3.18，`npx vitest run` 102 files / 1287 passed / 7 skipped。
+
+**SageX**：微信 listener 的 `ConversationKey` 改为按群名归一化哈希（与 QQ 同修），tag `wx-v20261201.1` CI 成功；因新装实例授权码冲突（`sagex_license_already_activated`），重新签发授权码写入 `LICENSE_CODE_WECHAT`，并触发 `wx-v20261201.2`。
+
+**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=0、小红书 13=50；自动关注仅开 douyin/xiaohongshu。
