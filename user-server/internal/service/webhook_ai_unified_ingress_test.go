@@ -67,7 +67,8 @@ func TestGatewayGroupAIAllowed(t *testing.T) {
 		want    bool
 	}{
 		{"dm always allowed", "qq", false, map[string]any{"ingress_entry": "gateway"}, true},
-		{"bridge group unaffected", "personal_wx", true, map[string]any{"ingress_entry": "gateway"}, true},
+		{"bridge group requires mention", "personal_wx", true, map[string]any{"ingress_entry": "gateway"}, false},
+		{"bridge group mention", "personal_wx", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},
 		{"official path unaffected", "qq", true, map[string]any{}, true},
 		{"gateway qq group default denied", "qq", true, map[string]any{"ingress_entry": "gateway"}, false},
 		{"gateway qq group mention bool", "qq", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},

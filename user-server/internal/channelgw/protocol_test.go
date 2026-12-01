@@ -96,6 +96,32 @@ func TestIngestMessage_ToEvent_Group(t *testing.T) {
 	}
 }
 
+// TestIngestMessage_ToEvent_InfersGroupFromConversationKey 上游只带群会话 ID 时补全群语义。
+func TestIngestMessage_ToEvent_InfersGroupFromConversationKey(t *testing.T) {
+	cases := []struct {
+		conv      string
+		wantGroup bool
+	}{
+		{"0|com.tencent.mm|g:ranker_group", true},
+		{"g:12345", true},
+		{"0|com.tencent.mm|group:12345", true},
+		{"0|com.tencent.mm|-1258206989|null|10291", false},
+		{"groupbuy_user", false},
+	}
+	for _, c := range cases {
+		ev := (&IngestMessage{Channel: "personal_wx", AccountID: "10", ConversationID: c.conv, SenderID: "u"}).ToEvent(string(TransportHTTP))
+		if ev.IsGroup != c.wantGroup {
+			t.Errorf("conv %q IsGroup = %v, want %v", c.conv, ev.IsGroup, c.wantGroup)
+		}
+		if c.wantGroup && ev.GroupID != c.conv {
+			t.Errorf("conv %q GroupID = %q, want %q", c.conv, ev.GroupID, c.conv)
+		}
+		if ev.Extra["ingress_entry"] != "gateway" {
+			t.Errorf("conv %q 缺 ingress_entry=gateway: %+v", c.conv, ev.Extra)
+		}
+	}
+}
+
 // TestIngestMessage_ToEventFull History 拷贝与 Extra 冗余。
 func TestIngestMessage_ToEventFull(t *testing.T) {
 	m := &IngestMessage{

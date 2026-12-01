@@ -334,6 +334,18 @@ func bridgeSessionKey(channel, accountID, conversationID, groupID, senderID, _ s
 	return channel + ":" + accountID + ":" + conv
 }
 
+// isGroupConversationKey 识别 SageX/桥接共同使用的群会话键形态：
+// `…|g:<id>`、`g:<id>`、`…|group:<id>`、`group:<id>`。只匹配显式前缀，
+// 避免把包含 "group" 字样的普通用户名误判成群。
+func isGroupConversationKey(conv string) bool {
+	conv = strings.TrimSpace(strings.ToLower(conv))
+	if conv == "" {
+		return false
+	}
+	return strings.HasPrefix(conv, "g:") || strings.HasPrefix(conv, "group:") ||
+		strings.Contains(conv, "|g:") || strings.Contains(conv, "|group:")
+}
+
 // SessionIDForInbound 返回总线在 IngestResponse.session_id 中告知客户端的会话键（G-05）。
 //
 // 映射约定（跨渠道唯一）：
@@ -386,9 +398,16 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if convKey == "" {
 		convKey = m.ConversationID
 	}
+	// 上游可能只给 `0|com.tencent.mm|g:xxx` 这种群会话 ID 而未带 is_group；
+	// 群语义必须从会话键补全，否则群消息会被当成私聊触发 AI。
+	isGroup := m.IsGroup || isGroupConversationKey(convKey)
+	groupID := m.GroupID
+	if isGroup && groupID == "" {
+		groupID = convKey
+	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
-		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, m.GroupID, m.SenderID, m.SenderName, m.IsGroup),
+		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, groupID, m.SenderID, m.SenderName, isGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
 		Channel:         m.Channel,
 		SenderID:        m.SenderID,
@@ -404,14 +423,15 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 		ClientSeq:       m.ClientSeq,
 		OccurredAt:      occurredAt,
 		ReplyToEventID:  m.ReplyToEventID,
-		IsGroup:         m.IsGroup,
-		GroupID:         m.GroupID,
+		IsGroup:         isGroup,
+		GroupID:         groupID,
 		Timestamp:       ts,
 		Extra: map[string]any{
 			"account_id":        m.AccountID,
 			"bridge":            true,
 			"sender_type":       m.SenderType,
 			"account_namespace": "channel",
+			"ingress_entry":     "gateway",
 		},
 	}
 	if transport != "" {
@@ -423,11 +443,11 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m.BusLLMSessionID != "" {
 		ev.Extra["llm_session_id"] = m.BusLLMSessionID
 	}
-	if m.IsGroup {
+	if isGroup {
 		ev.Extra["is_group"] = true
 	}
-	if m.GroupID != "" {
-		ev.Extra["group_id"] = m.GroupID
+	if groupID != "" {
+		ev.Extra["group_id"] = groupID
 	}
 	if m.GroupName != "" {
 		ev.Extra["group_name"] = m.GroupName

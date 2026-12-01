@@ -210,7 +210,8 @@ func channelAccountMatchesChannel(ctx context.Context, channel, accountID string
 // 不在集合内的渠道（无开关概念）一律放行。
 func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 	switch ch {
-	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ:
+	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
+		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
 		return true
 	default:
 		return false
