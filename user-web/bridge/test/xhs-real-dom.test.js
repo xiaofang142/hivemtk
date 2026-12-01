@@ -112,3 +112,37 @@ describe('小红书真实 .chat-item DOM：右侧消息上报', () => {
   });
 });
 
+
+describe('小红书方向：bubble-row--right/left 是真源', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    vi.unstubAllGlobals();
+  });
+
+  function item(inner) {
+    document.body.innerHTML = `<div class="xhs-im-msg-list"><div class="chat-item" data-message-id="m-${Math.random()}">${inner}</div></div>`;
+    return document.querySelector('.chat-item');
+  }
+
+  it('右侧气泡识别为自己发送', () => {
+    const el = item('<div class="chat-item__bubble-row chat-item__bubble-row--right"><p class="xhs-im-bubble__text">hello</p></div>');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(el, {});
+    expect(msg.sender_type).toBe('self');
+  });
+
+  it('左侧气泡识别为客户', () => {
+    const el = item('<div class="chat-item__bubble-row chat-item__bubble-row--left"><p class="xhs-im-bubble__text">在吗</p></div>');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(el, {});
+    expect(msg.sender_type).toBe('customer');
+  });
+
+  it('两侧都不命中时保持 unknown，不回落 customer', () => {
+    const el = item('<p class="xhs-im-bubble__text">无方向标记</p>');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(el, {});
+    expect(msg.sender_type).toBe('unknown');
+    expect(msg.extra.direction_observed).toBe('unknown');
+  });
+});

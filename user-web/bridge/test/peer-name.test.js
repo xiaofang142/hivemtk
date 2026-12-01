@@ -159,7 +159,7 @@ describe('xhs.parseMessageItem 把对方昵称装到 sender_name', () => {
     expect(parsed.group_name).toBe('');
   });
 
-  it('1v1 自己消息 → 前端不再判定 self/other，统一 customer + 取对方昵称（后端权威重判）', async () => {
+  it('1v1 自己消息 → self，不把对方昵称写到自己消息上', async () => {
     document.body.innerHTML = '';
     const title = document.createElement('div');
     title.className = 'xhs-im-chat-title';
@@ -183,8 +183,8 @@ describe('xhs.parseMessageItem 把对方昵称装到 sender_name', () => {
     const adapter = buildXhsAdapter();
     const parsed = adapter.parseMessageItem(msg);
     expect(parsed).toBeTruthy();
-    expect(parsed.sender_type).toBe('customer');
-    expect(parsed.sender_name).toBe('咨询客户阿珍');
+    expect(parsed.sender_type).toBe('self');
+    expect(parsed.sender_name).toBe('');
   });
 });
 

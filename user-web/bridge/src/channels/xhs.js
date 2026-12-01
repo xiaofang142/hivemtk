@@ -624,11 +624,16 @@ const hooks = {
       return applyFollowSignal(sysParsed, followSignalFromSystemText(CHANNELS.XHS, sysText));
     }
 
-    // 仅真实me/other标记可判方向，旧泛left/right不猜；后端回环防护保持。
-    const self = item.matches('.chat-item__bubble--me') || !!item.querySelector('.chat-item__bubble--me');
-    const other = item.matches('.chat-item__bubble--other') || !!item.querySelector('.chat-item__bubble--other');
+    // 小红书当前 DOM 用 bubble-row--right/left 表示自己/对方；旧版用 bubble--me/other。
+    // 两侧都不命中时必须判 unknown，不能默认 customer，否则自己的气泡会回灌成客户消息。
+    const self = item.matches('.chat-item__bubble-row--right, .chat-item__content--right, .chat-item__bubble--me')
+      || !!item.querySelector('.chat-item__bubble-row--right, .chat-item__content--right, .chat-item__bubble--me');
+    const other = item.matches('.chat-item__bubble-row--left, .chat-item__content--left, .chat-item__bubble--other')
+      || !!item.querySelector('.chat-item__bubble-row--left, .chat-item__content--left, .chat-item__bubble--other');
     const direction = self === other ? 'unknown' : (self ? 'self' : 'customer');
-    const sender_type = direction === 'self' ? SENDER.SELF : FRONTEND_DEFAULT_SENDER_TYPE;
+    const sender_type = direction === 'self'
+      ? SENDER.SELF
+      : (direction === 'customer' ? FRONTEND_DEFAULT_SENDER_TYPE : 'unknown');
     // 群聊识别
     const groupInfo = detectGroup(item);
     // 发件人/对方昵称（需求③，修复 1v1 私信发件人为空/字符串 hash）：
