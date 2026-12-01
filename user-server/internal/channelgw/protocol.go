@@ -589,9 +589,15 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if it.Timestamp == 0 {
 		ts = time.Now()
 	}
+	convKey := firstNonEmpty(parent.ConversationKey, parent.ConversationID)
+	isGroup := it.IsGroup || parent.IsGroup || isGroupConversationKey(convKey) || sagexConversationIsGroup(parent.ownExtra())
+	groupID := firstNonEmpty(it.GroupID, parent.GroupID)
+	if isGroup && groupID == "" {
+		groupID = convKey
+	}
 	ev := &model.MessageEvent{
 		EventID:         it.EventID,
-		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, parent.ConversationID, parent.GroupID, parent.SenderID, parent.SenderName, parent.IsGroup),
+		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, parent.ConversationID, groupID, parent.SenderID, parent.SenderName, isGroup),
 		BusLLMSessionID: parent.BusLLMSessionID,
 		Channel:         parent.Channel,
 		SenderID:        it.SenderID,
@@ -605,8 +611,8 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		Content:        it.Content,
 		MediaURL:       model.TruncateMediaURL(it.MediaURL),
 		ConversationID: parent.ConversationID,
-		IsGroup:        it.IsGroup || parent.IsGroup,
-		GroupID:        firstNonEmpty(it.GroupID, parent.GroupID),
+		IsGroup:        isGroup,
+		GroupID:        groupID,
 		Timestamp:      ts,
 		Extra: map[string]any{
 			"account_id":  parent.AccountID,

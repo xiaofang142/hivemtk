@@ -89,3 +89,22 @@ func TestLeadMining_EnqueueSkipsGroupConversations(t *testing.T) {
 		t.Fatalf("group message must not enter lead-mining queue, got %d", got)
 	}
 }
+
+func TestLeadMining_SkipHub(t *testing.T) {
+	cases := []struct {
+		name string
+		hub  *model.MessageHub
+		want bool
+	}{
+		{"nil", nil, true},
+		{"group", &model.MessageHub{IsGroup: true, MsgType: model.MsgTypeText, Content: "多少钱"}, true},
+		{"image", &model.MessageHub{MsgType: "image", Content: "x"}, true},
+		{"placeholder", &model.MessageHub{MsgType: model.MsgTypeText, Content: "[表情]"}, true},
+		{"text", &model.MessageHub{MsgType: model.MsgTypeText, Content: "多少钱"}, false},
+	}
+	for _, tc := range cases {
+		if got := leadMiningSkipHub(tc.hub); got != tc.want {
+			t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+}

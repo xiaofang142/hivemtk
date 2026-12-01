@@ -357,6 +357,25 @@ func (s *Service) SetConfigResolver(r *LeadMiningConfigResolver) {
 	}
 }
 
+// leadMiningSkipHub 判断消息是否不值得消耗二次 LLM：
+// 群聊噪声、非文本消息、纯媒体占位（[图片]/[表情]/[语音] 等）都没有线索语义。
+func leadMiningSkipHub(hub *model.MessageHub) bool {
+	if hub == nil {
+		return true
+	}
+	if hub.IsGroup {
+		return true
+	}
+	if hub.MsgType != "" && hub.MsgType != model.MsgTypeText {
+		return true
+	}
+	content := strings.TrimSpace(hub.Content)
+	if strings.HasPrefix(content, "[") && strings.HasSuffix(content, "]") {
+		return true
+	}
+	return false
+}
+
 // Enqueue 非阻塞入队：核心业务只在消息落库后调用一次，绝不阻塞/入侵。
 // LM-09：队列满不再静默丢弃——保留水位并转待处理缓冲，由 worker 补扫；
 // 缓冲也满时记显式错误而非无声丢消息，水位保留供按 MessageHub 补扫恢复。
@@ -364,8 +383,8 @@ func (s *Service) Enqueue(hub *model.MessageHub) {
 	if s == nil || hub == nil {
 		return
 	}
-	// 群消息只入库与展示，不进入线索尾判：群会话数量与噪声会把共享 LLM 配额打满。
-	if hub.IsGroup {
+	// 群消息与纯媒体占位只入库与展示，不进入线索尾判：群会话数量与噪声会把共享 LLM 配额打满。
+	if leadMiningSkipHub(hub) {
 		return
 	}
 	if s.tail == nil {
@@ -519,7 +538,7 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	if hub == nil || hub.Direction != "inbound" {
 		return
 	}
-	if hub.IsGroup {
+	if leadMiningSkipHub(hub) {
 		return
 	}
 	// LM-09：尾判重放通过 variadic / context 传入，跳过 60 秒防抖直接分析末条。
