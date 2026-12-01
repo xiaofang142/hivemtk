@@ -229,12 +229,14 @@ func (s *ContentService) GenerateContent(ctx context.Context, provider, lang, ke
 			return nil, fmt.Errorf("保存文章失败: %w", err)
 		}
 		if s.kbRepo != nil {
-			_ = s.kbRepo.Create(ctx, &model.GeoKnowledgeDocument{
+			if kErr := s.kbRepo.Create(ctx, &model.GeoKnowledgeDocument{
 				Title:       article.Title,
 				Content:     article.Content,
 				DocType:     "generated",
 				SourceLevel: "D",
-			})
+			}); kErr != nil {
+				logger.Error(kErr, "[GEO Content] 知识库联动写入失败")
+			}
 		}
 		return article, nil
 	}
@@ -330,7 +332,9 @@ func (s *ContentService) ScoreContent(ctx context.Context, articleID, content, b
 				if detail, jErr := json.Marshal(result); jErr == nil {
 					article.ScoreDetail = string(detail)
 				}
-				_ = s.articleRepo.Update(ctx, article)
+				if uErr := s.articleRepo.Update(ctx, article); uErr != nil {
+					logger.Error(uErr, "[GEO Content] 评分持久化失败")
+				}
 			}
 		}
 		return result, nil
@@ -414,7 +418,9 @@ func (s *ContentService) EnhanceEEAT(ctx context.Context, articleID, content, br
 		if articleID != "" && s.articleRepo != nil {
 			if article, gErr := s.articleRepo.GetByID(ctx, articleID); gErr == nil && article != nil {
 				article.WordCount = len([]rune(content))
-				_ = s.articleRepo.Update(ctx, article)
+				if uErr := s.articleRepo.Update(ctx, article); uErr != nil {
+					logger.Error(uErr, "[GEO Content] EEAT 增强持久化失败")
+				}
 			}
 		}
 		return result, nil
@@ -463,7 +469,9 @@ func (s *ContentService) GenerateSchema(ctx context.Context, articleID, brandNam
 			if article, gErr := s.articleRepo.GetByID(ctx, articleID); gErr == nil && article != nil {
 				if ld, jErr := json.Marshal(schema); jErr == nil {
 					article.JSONLD = string(ld)
-					_ = s.articleRepo.Update(ctx, article)
+					if uErr := s.articleRepo.Update(ctx, article); uErr != nil {
+						logger.Error(uErr, "[GEO Content] Schema 持久化失败")
+					}
 				}
 			}
 		}

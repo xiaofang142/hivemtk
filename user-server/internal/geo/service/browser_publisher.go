@@ -79,7 +79,10 @@ func (a *apiPublisher) doPost(ctx context.Context, endpoint, token string, body 
 	if err != nil {
 		return "", fmt.Errorf("序列化请求体: %w", err)
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(jsonBody))
+	if err != nil {
+		return "", fmt.Errorf("构造 %s 请求失败: %w", a.platform, err)
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")

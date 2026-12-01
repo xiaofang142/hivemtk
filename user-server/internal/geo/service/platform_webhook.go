@@ -61,9 +61,13 @@ func (s *PlatformService) publishWebhook(ctx context.Context, article *model.Geo
 		httpReq.Header.Set("X-GEO-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 
+	record, err := s.beginPublishRecord(ctx, article.ID, req.Platform)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := s.httpClient.Do(httpReq)
 	if err != nil {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, err.Error())
+		s.markPublishFailed(ctx, record, err.Error())
 		return nil, fmt.Errorf("webhook 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -73,7 +77,7 @@ func (s *PlatformService) publishWebhook(ctx context.Context, article *model.Geo
 		if len(msg) > 500 {
 			msg = msg[:500]
 		}
-		s.saveFailedRecord(ctx, article.ID, req.Platform, msg)
+		s.markPublishFailed(ctx, record, msg)
 		return nil, fmt.Errorf("webhook %d: %s", resp.StatusCode, msg)
 	}
 
@@ -84,15 +88,5 @@ func (s *PlatformService) publishWebhook(ctx context.Context, article *model.Geo
 	if json.Unmarshal(respBody, &out) == nil && strings.TrimSpace(out.URL) != "" {
 		publishedURL = strings.TrimSpace(out.URL)
 	}
-	record := &model.GeoPublishRecord{
-		ArticleID:    article.ID,
-		Platform:     req.Platform,
-		Status:       PublishStatusCopied,
-		PublishedURL: publishedURL,
-		PublishedAt:  time.Now(),
-	}
-	if err := s.recordRepo.Create(ctx, record); err != nil {
-		return nil, err
-	}
-	return &dto.PublishResponse{ID: record.ID, Status: PublishStatusCopied, PublishedURL: publishedURL}, nil
+	return s.markPublished(ctx, record, publishedURL), nil
 }

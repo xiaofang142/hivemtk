@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"hivemtk-user/internal/geo/dto"
 	"hivemtk-user/internal/geo/model"
@@ -44,9 +43,13 @@ func (s *PlatformService) publishWordPress(ctx context.Context, article *model.G
 	httpReq.Header.Set("Content-Type", "text/xml; charset=utf-8")
 	httpReq.Header.Set("User-Agent", "HiveMtk-GEO/1.0")
 
+	record, err := s.beginPublishRecord(ctx, article.ID, req.Platform)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := s.httpClient.Do(httpReq)
 	if err != nil {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, err.Error())
+		s.markPublishFailed(ctx, record, err.Error())
 		return nil, fmt.Errorf("WordPress 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -56,33 +59,23 @@ func (s *PlatformService) publishWordPress(ctx context.Context, article *model.G
 		if len(msg) > 500 {
 			msg = msg[:500]
 		}
-		s.saveFailedRecord(ctx, article.ID, req.Platform, msg)
+		s.markPublishFailed(ctx, record, msg)
 		return nil, fmt.Errorf("WordPress XML-RPC %d: %s", resp.StatusCode, msg)
 	}
 
 	postID, fault := parseWPNewPostResponse(respBody)
 	if fault != "" {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, fault)
+		s.markPublishFailed(ctx, record, fault)
 		return nil, fmt.Errorf("WordPress 发布失败: %s", fault)
 	}
 	if postID == "" {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, "响应缺少文章 ID")
+		s.markPublishFailed(ctx, record, "响应缺少文章 ID")
 		return nil, fmt.Errorf("WordPress 响应缺少文章 ID")
 	}
 
 	site := firstNonEmpty(creds["site_url"], wpSiteFromEndpoint(endpoint))
 	publishedURL := strings.TrimRight(site, "/") + "/?p=" + url.QueryEscape(postID)
-	record := &model.GeoPublishRecord{
-		ArticleID:    article.ID,
-		Platform:     req.Platform,
-		Status:       PublishStatusCopied,
-		PublishedURL: publishedURL,
-		PublishedAt:  time.Now(),
-	}
-	if err := s.recordRepo.Create(ctx, record); err != nil {
-		return nil, err
-	}
-	return &dto.PublishResponse{ID: record.ID, Status: PublishStatusCopied, PublishedURL: publishedURL}, nil
+	return s.markPublished(ctx, record, publishedURL), nil
 }
 
 func xmlEscape(s string) string {

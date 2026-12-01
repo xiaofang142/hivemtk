@@ -105,12 +105,6 @@ UNROUTED 另有 10 枚：调用点抽取覆盖面、包装函数转发、`${id}`
 注释与文案两枚排除、以及"全接得住⇒名册空"和"api 目录读不到⇒调用点 0"两枚极性对。
 任何一枚不成立就退非零：读数先要能否掉自己，才允许拿去判别人。
 
-## 执行入口（两个面各有各的，缺一面就是半道门）
-- `--self-check`（39 枚，定位仓库根之前就返回，不读仓库、不连库、不联网）：
-  `make audit` 与 user-server-ci.yml 的 `static-gates` 作业各跑一次。
-- 全量读数（42 枚＝上面 39 枚 + 3 枚要真仓库/测试库）：`make audit-rbac-surface`
-  与 `test-race-core` 末步（带 postgres 的作业；静态线里跑只会得到恒 rc=2 的哑门）。
-
 为什么两条都要有执行点，而不是一条：本脚本一度**两个都没有**——判据与名册都在仓库里，
 `--self-check` 与 `--check-go` 都写好了，CI 与 Makefile 里却零引用，于是它是一段
 "只有脚手架没有检查器"的注释：改坏正则、把 BLOCK 的极性写反、把能力面表手改一行，
@@ -371,14 +365,39 @@ def visible(node, role):
 
 ROUTER_PATH_RE = re.compile(r"\bpath\s*:\s*(\"[^\"]*\"|'[^']*')")
 ROUTER_COMP_RE = re.compile(r"\bcomponent\s*:\s*\(?\)?\s*=>\s*import\(\s*(\"[^\"]*\"|'[^']*')\s*\)")
+ROUTER_LAZY_BIND_RE = re.compile(r"\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\(\s*\)\s*=>\s*import\(\s*(\"[^\"]*\"|'[^']*')\s*\)")
+ROUTER_COMP_IDENT_RE = re.compile(r"\bcomponent\s*:\s*([A-Za-z_$][\w$]*)\b(?![\w$.(])")
+ROUTER_COMPONENTS_RE = re.compile(r"\bcomponents\s*:\s*\{")
+ROUTER_DEFAULT_SLOT_RE = re.compile(
+    r"\bdefault\s*:\s*(?:\(\s*\)\s*=>\s*import\(\s*(\"[^\"]*\"|'[^']*')\s*\)|([A-Za-z_$][\w$]*)\b)")
+
+
+def lazy_bindings(text):
+    return {m.group(1): unquote(m.group(2)) for m in ROUTER_LAZY_BIND_RE.finditer(text)}
+
+
+def route_component(own, bindings):
+    compm = ROUTER_COMP_RE.search(own)
+    if compm:
+        return unquote(compm.group(1))
+    identm = ROUTER_COMP_IDENT_RE.search(own)
+    if identm and identm.group(1) in bindings:
+        return bindings[identm.group(1)]
+    slotsm = ROUTER_COMPONENTS_RE.search(own)
+    if slotsm:
+        try:
+            close = match_brace(own, slotsm.end() - 1)
+        except ValueError:
+            return ""
+        dm = ROUTER_DEFAULT_SLOT_RE.search(own[slotsm.end():close])
+        if dm and dm.group(1):
+            return unquote(dm.group(1))
+        if dm and dm.group(2) in bindings:
+            return bindings[dm.group(2)]
+    return ""
 
 
 def parse_router_pages(root):
-    """返回 pagePath（绝对、已按父级拼接）→ 视图文件相对路径 的表。
-
-    只认 `component: () => import('…')` 这种懒加载写法；`component: Layout` 这类
-    直接引用变量的写法不产页面归属（它是外壳，不调业务接口）。
-    """
     pages = {}
     router_dir = os.path.join(root, "user-web", "src", "router")
     if not os.path.isdir(router_dir):
@@ -401,6 +420,7 @@ def parse_router_pages(root):
 def walk_route_objects(text):
     """递归遍历路由数组里的对象，产出 (path, componentImport, parentFullPath)。"""
     results = []
+    bindings = lazy_bindings(text)
 
     def scan(inner, parent_path):
         i = 0
@@ -428,9 +448,8 @@ def walk_route_objects(text):
                     own = body[:cm.start()] + body[closer + 1:]
             own = strip_nested(own, ["meta"])
             pm = ROUTER_PATH_RE.search(own)
-            compm = ROUTER_COMP_RE.search(own)
             rel = unquote(pm.group(1)) if pm else ""
-            comp = unquote(compm.group(1)) if compm else ""
+            comp = route_component(own, bindings)
 
             full = join_route_path(parent_path, rel)
             if rel and comp:
@@ -1148,6 +1167,34 @@ export default [
         failed += 1
 
     checks += 1
+    bound_src = """
+const loadList = () => import('@/views/shop/List.vue')
+const loadEditor = () => import('@/views/shop/Editor.vue')
+
+export default [
+  {
+    path: '/shop',
+    component: Layout,
+    children: [
+      { path: 'list', component: loadList },
+      { path: 'new', components: { default: loadEditor, list: loadList } },
+      { path: 'import', components: { default: () => import('@/views/shop/Import.vue'), list: loadList } }
+    ]
+  }
+]
+"""
+    bound = dict(_route_pairs_from_text(bound_src, "/tmp"))
+    want = {"/shop/list": "List.vue", "/shop/new": "Editor.vue", "/shop/import": "Import.vue"}
+    wrong = {p: bound.get(p) for p, v in want.items() if not (bound.get(p) or "").endswith("/" + v)}
+    if not wrong and "/shop" not in bound:
+        print("  ✓ 前端路由解析：同文件懒加载绑定、components 的 default 槽（绑定/内联）都归到页面，"
+              "Layout 外壳不产页面")
+    else:
+        print(f"  ✗ 前端路由解析：懒加载绑定或 default 槽没认出来 {wrong}，或外壳被当成页面"
+              f"（实得 {sorted(bound)}）⇒ 这些页会被误报成 ORPHAN")
+        failed += 1
+
+    checks += 1
     verdict = classify_fixture(
         vis_cs=False, vis_staff=False, tiers_of_shape={"identity"})
     if verdict == "LEAK":
@@ -1361,55 +1408,16 @@ def parse_menu_tree_from_text(src):
 
 def _route_pairs_from_text(src, base_root):
     global root_marker
+    saved = root_marker
     root_marker = base_root
-    m = re.search(r"\[\s*\{", src)
-    start = src.find("[", m.start())
-    end = match_bracket(src, start)
-    out = []
-
-    def scan(inner, parent_path):
-        i, n = 0, len(inner)
-        while i < n:
-            if inner[i] != "{":
-                i += 1
-                continue
-            close = match_brace(inner, i)
-            body = inner[i + 1:close]
-            cm = re.search(r"\bchildren\s*:", body)
-            own, children_src = body, ""
-            if cm:
-                s = cm.end()
-                while s < len(body) and body[s] not in "[{":
-                    s += 1
-                closer = match_bracket(body, s) if body[s] == "[" else match_brace(body, s)
-                children_src = body[s + 1:closer]
-                own = body[:cm.start()] + body[closer + 1:]
-            own = strip_nested(own, ["meta"])
-            pm = ROUTER_PATH_RE.search(own)
-            compm = ROUTER_COMP_RE.search(own)
-            rel = unquote(pm.group(1)) if pm else ""
-            comp = unquote(compm.group(1)) if compm else ""
-            full = join_route_path(parent_path, rel)
-            if rel and comp:
-                out.append((full, comp))
-            if children_src:
-                scan(children_src, full or parent_path)
-            i = close + 1
-
-    scan(src[start + 1:end], "")
-    return out
+    try:
+        return [(join_route_path(parent, rel), comp)
+                for rel, comp, parent in walk_route_objects(src)]
+    finally:
+        root_marker = saved
 
 
 def live_repo_controls(root, globals_):
-    """拿真仓库验"递归走得动、且没走到哪都是"——夹具碰不到这一段。
-
-    三枚控制。前两枚是一对极性：前一枚断 import 递归真的跨过了 `@/api` 注册表（断在
-    第一跳时 LEAK 会读成 15、GLOBAL 读成 0，是一份看起来更干净的假名册）；后一枚断壳层
-    闭包没有把页面调用面整片吸进来（边界失效时 GLOBAL 会吞掉一切，LEAK 恒 0＝橡皮章）。
-    第三枚管的是另一份事实源：路由表解析器对 `export default {…}` 这种单页模块的覆盖面。
-    它失效时不会报错，只会凭空多出 ORPHAN 行——"菜单指向的页在前端路由里找不到"，
-    而真相是解析器没看见这条路由；假 ORPHAN 会盖住真 ORPHAN，这一档必须自己交代覆盖面。
-    """
     checks = 0
     failed = 0
 
@@ -1447,6 +1455,16 @@ def live_repo_controls(root, globals_):
     else:
         print(f"  ✗ 路由解析覆盖面：{missing} 没被解析到 ⇒ 挂在其上的菜单节点会被误报成 "
               f"ORPHAN（假『前端缺页』），真缺页也会一起被这份名册掩盖")
+        failed += 1
+
+    checks += 1
+    bound_pages = ("/aiAgent/list", "/asset-bundle/merchant-new", "/knowledge/batch-import")
+    missing = [p for p in bound_pages if p not in pages]
+    if not missing:
+        print(f"  ✓ 路由解析覆盖面：懒加载绑定与 default 槽写法的 {len(bound_pages)} 页都解析到了")
+    else:
+        print(f"  ✗ 路由解析覆盖面：{missing} 没被解析到 ⇒ 懒加载绑定或 components 写法漏认，"
+              f"挂在其上的菜单节点会被误报成 ORPHAN")
         failed += 1
 
     return checks, failed

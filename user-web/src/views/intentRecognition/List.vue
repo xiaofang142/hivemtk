@@ -496,6 +496,7 @@
               </template>
             </el-table-column>
             <el-table-column
+              v-if="userStore.isAdmin"
               label="操作"
               width="90"
               fixed="right"
@@ -1007,8 +1008,10 @@ import { intentApi } from '@/api/intentRecognition.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useUserStore } from '@/stores/user'
 
 const catalog = useChannelCatalogStore()
+const userStore = useUserStore()
 // disabled = 意图识别功能开关关闭时后端返回的 method（原样展示会变成「方法: disabled」）
 const RECOGNIZE_METHOD = { llm: 'LLM', rule: '规则', keyword: '关键词', bert: 'BERT', hybrid: '混合', disabled: '未启用' };
 const RECOGNIZE_METHOD_TAG = { llm: 'danger', rule: 'info', keyword: 'success', bert: 'warning', hybrid: 'primary', disabled: 'warning' }

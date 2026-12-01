@@ -234,6 +234,7 @@
               编辑
             </el-button>
             <el-button
+              v-if="permissionStore.isAdmin"
               link
               :type="row.status === 1 ? 'warning' : 'success'"
               size="small"
@@ -242,6 +243,7 @@
               {{ row.status === 1 ? '禁用' : '启用' }}
             </el-button>
             <el-button
+              v-if="permissionStore.isAdmin"
               link
               type="primary"
               size="small"
@@ -250,6 +252,7 @@
               测试
             </el-button>
             <el-button
+              v-if="permissionStore.isAdmin"
               link
               type="danger"
               size="small"

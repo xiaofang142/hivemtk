@@ -217,6 +217,10 @@ def resolve(fkey, var, depth=0):
         parent, prefix = d['groups'][var]
         pp = resolve(fkey, parent, depth + 1)
         return (pp or '') + prefix
+    gm = re.match(r'(\w+)\.Group\(\s*"([^"]*)"\s*\)?$', var)
+    if gm:
+        base = resolve(fkey, gm.group(1), depth + 1)
+        return None if base is None else base + gm.group(2)
     # for-range 伪组 'lv#i'：解析循环头中的组表达式（如 auth.Group("/v1") 或 auth）
     if d and '#' in var and var in d.get('_pseudo', {}):
         expr = d['_pseudo'][var][1]

@@ -671,6 +671,9 @@ audit:
 	@bash scripts/gen-third-party-notice.sh --check
 	@echo "── 前后端 API 契约（UNMATCHED 必须为 0，且不得出现通配 key）──"
 	@python3 scripts/audit_api_contract.py --strict
+	@echo "── 对外错误原文棘轮（存量逐项对账，不许新增）──"
+	@python3 scripts/test_check_error_leak.py
+	@python3 scripts/check-error-leak.py user-server
 	@echo "── GORM-only 门禁（业务包禁 Exec/Raw，strict：违规即红）──"
 	@bash user-server/scripts/check-gorm-only.sh
 	@echo "── 后台任务租户归属门（新增后台任务必须显式声明扇出/租户无关；纯静态）──"
@@ -735,7 +738,7 @@ audit:
 	@python3 scripts/mut_route_surface.py --check
 	@echo "── 路由消费面取证器的口径自检（10 枚控制，含两条极性对：夹具锚点与模块说明符都不许算消费方）──"
 	@python3 scripts/route-consumer-triage.py --self-check
-	@echo "── 菜单×路由×守卫三方对账器的口径自检（39 枚控制：两向错配各自开火且有极性对、BLOCK 拆两档的挂载区间正反两枪、UNROUTED 的调用点抽取覆盖面）──"
+	@echo "── 菜单×路由×守卫三方对账器的口径自检（40 枚控制：两向错配各自开火且有极性对、BLOCK 拆两档的挂载区间正反两枪、UNROUTED 的调用点抽取覆盖面）──"
 	@python3 scripts/menu-route-role-audit.py --self-check
 	@echo "── vite 主版本守卫：7 个 pin 必须同主版本，锁文件不得落后一个 minor（OPT-FE-07）──"
 	@bash scripts/check-vite-version.sh
@@ -804,8 +807,6 @@ audit-secrets:
 
 # 菜单 × live 路由守卫 × 前端调用图 三方对账（跨栈读数，需要测试库）。
 #
-# **不在 audit 里**：audit 整条链不碰库（CI 侧同口径挂在没有 services.postgres 的
-# static-gates 作业，所以只能跑 `--self-check` 那 39 枚内存夹具控制）。本目标跑的是
 # 真读数：live 守卫档位由 internal/router 的导出用例现打（ROUTE_GUARD_DUMP_FILE，
 # 脚本自己去调 go test），再与 model/menu.go 的注册表面、user-web 的调用图对账。
 #

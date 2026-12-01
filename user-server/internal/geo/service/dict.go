@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 )
@@ -82,7 +83,9 @@ func (s *DictService) GetString(ctx context.Context, category, key, fallback str
 		return fallback
 	}
 	// 缺行：播种缺省值（幂等 upsert，失败不阻塞）
-	_ = s.repo.Upsert(ctx, &model.GeoDict{Category: category, Key: key, Value: fallback, Active: true})
+	if err := s.repo.Upsert(ctx, &model.GeoDict{Category: category, Key: key, Value: fallback, Active: true}); err != nil {
+		logger.Warnf("[GEO 字典] 缺省值播种失败 category=%s key=%s: %v", category, key, err)
+	}
 	dictCache.Store(ck, fallback)
 	return fallback
 }

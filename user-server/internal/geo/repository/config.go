@@ -181,6 +181,7 @@ func (r *geoPlatformAccountRepo) Update(ctx context.Context, account *model.GeoP
 // GeoPublishRecordRepository GEO 发布记录仓储接口
 type GeoPublishRecordRepository interface {
 	Create(ctx context.Context, record *model.GeoPublishRecord) error
+	UpdateResult(ctx context.Context, record *model.GeoPublishRecord) error
 	GetList(ctx context.Context, articleID, platform string, page, limit int) ([]*model.GeoPublishRecord, int64, error)
 }
 
@@ -195,6 +196,20 @@ func NewGeoPublishRecordRepositoryWithDB(db *gorm.DB) GeoPublishRecordRepository
 
 func (r *geoPublishRecordRepo) Create(ctx context.Context, record *model.GeoPublishRecord) error {
 	return r.db.WithContext(ctx).Create(record).Error
+}
+
+func (r *geoPublishRecordRepo) UpdateResult(ctx context.Context, record *model.GeoPublishRecord) error {
+	res := r.db.WithContext(ctx).Model(&model.GeoPublishRecord{}).
+		Where("id = ?", record.ID).
+		Select("status", "published_url", "error", "published_at").
+		Updates(record)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *geoPublishRecordRepo) GetList(ctx context.Context, articleID, platform string, page, limit int) ([]*model.GeoPublishRecord, int64, error) {

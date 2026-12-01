@@ -205,7 +205,7 @@ func (s *VerificationService) VerifyArticle(ctx context.Context, req dto.VerifyR
 		for _, extraResp := range extraResults {
 			extraParsed := parseVerifyResponse(extraResp.Content)
 			s.recordAPICall(ctx, extraResp, "verify_search_multi")
-			_ = s.verifyRepo.Create(ctx, &model.GeoVerifyResult{
+			if err := s.verifyRepo.Create(ctx, &model.GeoVerifyResult{
 				ArticleID:      req.ArticleID,
 				BrandName:      req.BrandName,
 				Model:          extraResp.Model,
@@ -217,7 +217,9 @@ func (s *VerificationService) VerifyArticle(ctx context.Context, req dto.VerifyR
 				MentionCount:   extraParsed.MentionCount,
 				Sentiment:      extraParsed.Sentiment,
 				Position:       strings.Join(extraParsed.MentionPositions, "; "),
-			})
+			}); err != nil {
+				logger.Warnf("[GEO verify] 多模型验证结果写入失败 model=%s: %v", extraResp.Model, err)
+			}
 		}
 	}
 
@@ -251,7 +253,7 @@ func (s *VerificationService) VerifyArticle(ctx context.Context, req dto.VerifyR
 		if parsed.Sentiment == "negative" {
 			position = "negative"
 		}
-		_ = s.chainRepo.Append(ctx, &model.GeoQueryChain{
+		if err := s.chainRepo.Append(ctx, &model.GeoQueryChain{
 			ChainID:       fmt.Sprintf("verify:%s:%s", req.BrandName, req.ArticleID),
 			Seq:           1,
 			Query:         req.Query,
@@ -260,7 +262,9 @@ func (s *VerificationService) VerifyArticle(ctx context.Context, req dto.VerifyR
 			BrandPosition: position,
 			CitedURLs:     strings.Join(parsed.MentionPositions, ","),
 			Source:        "probe",
-		})
+		}); err != nil {
+			logger.Warnf("[GEO verify] 决策链写入失败 brand=%s article=%s: %v", req.BrandName, req.ArticleID, err)
+		}
 	}
 
 	return result, nil
@@ -368,17 +372,21 @@ func (s *VerificationService) MonitorNegative(ctx context.Context, brandName str
 			Sentiment:      classifyNegativeSentiment(q.IsNegative, q.NegativeScore),
 			Position:       q.RiskLevel,
 		}
-		_ = s.verifyRepo.Create(ctx, result)
+		if err := s.verifyRepo.Create(ctx, result); err != nil {
+			logger.Warnf("[GEO Verify] 负面监控结果写入失败 brand=%s query=%s: %v", brandName, q.Query, err)
+		}
 
 		if s.taskRepo != nil && result.Sentiment == "negative" {
-			_ = s.taskRepo.Create(ctx, &model.GeoContentTask{
+			if err := s.taskRepo.Create(ctx, &model.GeoContentTask{
 				Keyword: q.Query,
 				Intent:  classifyIntent(q.Query),
 				GapType: "negative_counter",
 				Detail: fmt.Sprintf("负面监控命中(risk=%s)：需生成澄清/对冲内容覆盖查询 %q 的 AI 答案",
 					q.RiskLevel, q.Query),
 				Status: "pending",
-			})
+			}); err != nil {
+				logger.Warnf("[GEO Verify] 负面对冲任务写入失败 query=%s: %v", q.Query, err)
+			}
 		}
 	}
 	return negativeResultToMap(parsed, resp.Model), nil

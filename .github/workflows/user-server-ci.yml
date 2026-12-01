@@ -19,6 +19,9 @@ on:
       - 'packages/**'
       - 'scripts/api-inventory.sh'
       - 'scripts/check-architecture.sh'
+      - 'scripts/check-error-leak.py'
+      - 'scripts/check-error-leak.baseline'
+      - 'scripts/test_check_error_leak.py'
       # 架构门的 L4 宽口径基线：门读它，不进触发面 ⇒ "只动基线"的提交不重跑这道门。
       - 'scripts/arch-l4-getdb.baseline'
       - 'scripts/check-date-bucket-tz.sh'
@@ -107,6 +110,9 @@ on:
       - 'packages/**'
       - 'scripts/api-inventory.sh'
       - 'scripts/check-architecture.sh'
+      - 'scripts/check-error-leak.py'
+      - 'scripts/check-error-leak.baseline'
+      - 'scripts/test_check_error_leak.py'
       # 架构门的 L4 宽口径基线：门读它，不进触发面 ⇒ "只动基线"的提交不重跑这道门。
       - 'scripts/arch-l4-getdb.baseline'
       - 'scripts/check-date-bucket-tz.sh'
@@ -249,6 +255,7 @@ jobs:
         # 对应 docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md
         # 阻断模式：违规直接 fail，强制修复而非 warn-only 放行
         run: |
+          python3 scripts/test_check_error_leak.py
           chmod +x scripts/check-architecture.sh
           bash scripts/check-architecture.sh
 

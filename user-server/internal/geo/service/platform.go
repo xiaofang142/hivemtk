@@ -27,6 +27,7 @@ import (
 // 发布状态常量
 const (
 	PublishStatusPending = "pending"
+	PublishStatusRunning = "running"
 	PublishStatusCopied  = "copied"
 	PublishStatusFailed  = "failed"
 )
@@ -498,21 +499,28 @@ func (s *PlatformService) publishGitHub(
 		payload["sha"] = sha
 	}
 	body, _ := json.Marshal(payload)
-	putReq, _ := http.NewRequestWithContext(ctx, http.MethodPut, apiBase, bytes.NewReader(body))
+	putReq, err := http.NewRequestWithContext(ctx, http.MethodPut, apiBase, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("构造 GitHub 请求失败: %w", err)
+	}
 	putReq.Header.Set("Authorization", "Bearer "+token)
 	putReq.Header.Set("Accept", "application/vnd.github+json")
 	putReq.Header.Set("Content-Type", "application/json")
 
+	record, err := s.beginPublishRecord(ctx, article.ID, req.Platform)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := s.httpClient.Do(putReq)
 	if err != nil {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, err.Error())
+		s.markPublishFailed(ctx, record, err.Error())
 		return nil, fmt.Errorf("GitHub 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
 		msg := strings.TrimSpace(string(respBody))
-		s.saveFailedRecord(ctx, article.ID, req.Platform, msg)
+		s.markPublishFailed(ctx, record, msg)
 		return nil, fmt.Errorf("GitHub API %d: %s", resp.StatusCode, msg)
 	}
 
@@ -522,34 +530,43 @@ func (s *PlatformService) publishGitHub(
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(respBody, &r); err != nil {
-		s.saveFailedRecord(ctx, article.ID, req.Platform, "解析 GitHub 响应失败: "+err.Error())
-		return nil, fmt.Errorf("解析 GitHub 响应失败: %w", err)
+		logger.Warnf("GEO GitHub 发布成功但响应解析失败 record=%s: %v", record.ID, err)
 	}
+	return s.markPublished(ctx, record, r.Content.HTMLURL), nil
+}
 
+func (s *PlatformService) beginPublishRecord(ctx context.Context, articleID, platform string) (*model.GeoPublishRecord, error) {
 	record := &model.GeoPublishRecord{
-		ArticleID:    article.ID,
-		Platform:     req.Platform,
-		Status:       PublishStatusCopied,
-		PublishedURL: r.Content.HTMLURL,
-		PublishedAt:  time.Now(),
+		ArticleID: articleID,
+		Platform:  platform,
+		Status:    PublishStatusRunning,
 	}
 	if err := s.recordRepo.Create(ctx, record); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("写发布记录失败（未发起远端发布）: %w", err)
+	}
+	return record, nil
+}
+
+func (s *PlatformService) markPublished(ctx context.Context, record *model.GeoPublishRecord, publishedURL string) *dto.PublishResponse {
+	record.Status = PublishStatusCopied
+	record.PublishedURL = publishedURL
+	record.PublishedAt = time.Now()
+	if err := s.recordRepo.UpdateResult(context.WithoutCancel(ctx), record); err != nil {
+		logger.Errorf("GEO 发布已成功但回填发布记录失败 record=%s platform=%s url=%s: %v", record.ID, record.Platform, publishedURL, err)
 	}
 	return &dto.PublishResponse{
 		ID:           record.ID,
 		Status:       PublishStatusCopied,
-		PublishedURL: r.Content.HTMLURL,
-	}, nil
+		PublishedURL: publishedURL,
+	}
 }
 
-func (s *PlatformService) saveFailedRecord(ctx context.Context, articleID, platform, errMsg string) {
-	_ = s.recordRepo.Create(ctx, &model.GeoPublishRecord{
-		ArticleID: articleID,
-		Platform:  platform,
-		Status:    PublishStatusFailed,
-		Error:     errMsg,
-	})
+func (s *PlatformService) markPublishFailed(ctx context.Context, record *model.GeoPublishRecord, errMsg string) {
+	record.Status = PublishStatusFailed
+	record.Error = errMsg
+	if err := s.recordRepo.UpdateResult(context.WithoutCancel(ctx), record); err != nil {
+		logger.Errorf("GEO 回填发布失败记录失败 record=%s platform=%s: %v", record.ID, record.Platform, err)
+	}
 }
 
 // ListPublishRecords 发布记录列表（分页）

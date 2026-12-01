@@ -328,7 +328,9 @@ func sourceCatalogSyncJob(ctx context.Context) (string, error) {
 			logger.Error(err, fmt.Sprintf("[GEO Job source_sync] URL=%s 访问失败", s.SourceURL))
 			continue
 		}
-		_ = sourceRepo.UpdateLastChecked(ctx, s.ID, time.Now())
+		if err := sourceRepo.UpdateLastChecked(ctx, s.ID, time.Now()); err != nil {
+			logger.Warnf("[GEO Job source_sync] URL=%s 回写检查时间失败: %v", s.SourceURL, err)
+		}
 		ok++
 	}
 	return fmt.Sprintf("种子总数=%d 可达=%d 失败=%d", len(seeds), ok, fail), nil

@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
 	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 const (
@@ -241,12 +242,20 @@ func (p *PublishPipeline) publishOne(ctx context.Context, article *model.GeoArti
 	} else if simulated {
 		rec.Status = "pending"
 	}
-	_ = p.publishRecordRepo.Create(ctx, rec)
+	ledgerMsg := ""
+	if err := p.publishRecordRepo.Create(ctx, rec); err != nil {
+		logger.Errorf("GEO 发布记录写入失败 article=%s platform=%s status=%s url=%s: %v", article.ID, platform, rec.Status, url, err)
+		ledgerMsg = "发布记录写入失败，请人工核对远端状态"
+	}
 
 	if pubErr != nil {
-		return PublishResult{Platform: platform, AccountID: account.ID, Status: "failed", Message: pubErr.Error()}
+		msg := pubErr.Error()
+		if ledgerMsg != "" {
+			msg += "；" + ledgerMsg
+		}
+		return PublishResult{Platform: platform, AccountID: account.ID, Status: "failed", Message: msg}
 	}
-	return PublishResult{Platform: platform, AccountID: account.ID, Status: rec.Status, URL: url, Simulated: simulated, PublishedAt: now}
+	return PublishResult{Platform: platform, AccountID: account.ID, Status: rec.Status, URL: url, Simulated: simulated, Message: ledgerMsg, PublishedAt: now}
 }
 
 // GetPublishRecords 查询某文章/平台的发布历史（透传）

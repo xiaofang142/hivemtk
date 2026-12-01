@@ -11,6 +11,7 @@ import (
 	"hivemtk-user/internal/geo/dto"
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 // LeadCapturePort 线索捕获端口（portcontract 模式：geo 不反向依赖业务层，
@@ -84,12 +85,14 @@ func registerQueryProbeExecutor(s *WorkflowService, deps DecisionChainDeps) {
 				position = "candidate"
 				out["brand_hits"] = out["brand_hits"].(int) + 1
 			}
-			_ = deps.ChainRepo.Append(ctx, &model.GeoQueryChain{
+			if aErr := deps.ChainRepo.Append(ctx, &model.GeoQueryChain{
 				ChainID: chainID, Seq: i + 1, Query: q,
 				Intent: stepString(step, "intent"), BrandName: deps.Brand,
 				BrandPosition: position, Source: "probe",
 				CitedURLs: strings.Join(keysOf(domains), ","),
-			})
+			}); aErr != nil {
+				logger.Warnf("[GEO 决策链] 探针链路写入失败 chain=%s seq=%d: %v", chainID, i+1, aErr)
+			}
 			out["probes"] = append(out["probes"].([]map[string]any), map[string]any{
 				"query": q, "engine": pr.Engine, "citations": len(pr.Citations), "position": position,
 			})
@@ -268,7 +271,7 @@ func (s *InboxChainSync) HandleCustomerMessage(ctx context.Context, oneID, conte
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	_ = s.chainRepo.Append(ctx, &model.GeoQueryChain{
+	if err := s.chainRepo.Append(ctx, &model.GeoQueryChain{
 		ChainID:   rows[0].ChainID,
 		Seq:       len(rows) + 1,
 		Query:     content,
@@ -276,5 +279,7 @@ func (s *InboxChainSync) HandleCustomerMessage(ctx context.Context, oneID, conte
 		BrandName: rows[0].BrandName,
 		Source:    "inbox",
 		OneID:     oneID,
-	})
+	}); err != nil {
+		logger.Warnf("[GEO 决策链] 私信回流写入失败 chain=%s one_id=%s: %v", rows[0].ChainID, oneID, err)
+	}
 }

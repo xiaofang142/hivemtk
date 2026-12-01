@@ -1,29 +1,20 @@
 #!/usr/bin/env python3
-"""S-36 静态门：controller 不得把 err.Error() 放进 ErrorFromDB 的 fallback/data。
-
-判据（2026-11-05 二次审计）：
-  1. `response.ErrorFromDB(c, err, fallback, data...)` 的第 3 个及之后的实参
-     不得出现任何 `.Error()` 调用（`err.Error()` / `e.Error()` 同样算）；
-  2. `response.ErrorWithBusinessCode(c, bizerr.CodeInternal, msg, ...)` 的 msg
-     不得出现 `.Error()`（5000 业务码同样是对外错误）。
-
-为什么单独成脚本而不是 grep：调用可能跨行，错误串也可能在字符串里带逗号；
-这里按括号/引号/注释做最小词法扫描，拿到完整实参再判。
-排除 `_test.go` 与 response 包自身（它的 c.JSON 是唯一合法出口）。
-"""
 
 from __future__ import annotations
 
+import argparse
+from collections import Counter
+import json
 import pathlib
 import re
 import sys
 
-TARGET = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
-ROOT = TARGET / "internal"
+BASELINE = pathlib.Path(__file__).with_suffix(".baseline")
+ERROR_CALL = re.compile(r"\.\s*Error\s*\(\s*\)")
+TOKENS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`[^`]*`|\s+|.', re.S)
 
 
 def strip_comments_and_strings(src: str) -> str:
-    """把注释和字符串内容替换成空格，保留长度与换行，便于找调用边界。"""
     out = list(src)
     i = 0
     n = len(src)
@@ -69,14 +60,14 @@ def strip_comments_and_strings(src: str) -> str:
 
 
 def find_calls(masked: str, name: str):
-    """在已脱敏源码里找 `name(` 的实参区间。返回 (start, end, args_text)。"""
-    needle = name + "("
+    pattern = re.compile(r"\b" + name + r"\s*\(")
     pos = 0
     while True:
-        idx = masked.find(needle, pos)
-        if idx < 0:
+        match = pattern.search(masked, pos)
+        if match is None:
             return
-        open_idx = idx + len(name)
+        idx = match.start()
+        open_idx = match.end() - 1
         depth = 0
         end = -1
         for j in range(open_idx, len(masked)):
@@ -110,9 +101,18 @@ def split_args(s: str) -> list[str]:
     return out
 
 
-def main() -> int:
+def canonical_call(src: str) -> str:
+    return "".join(token for token in TOKENS.findall(src)
+                   if not token.isspace() and not token.startswith(("//", "/*")))
+
+
+def scan(target: pathlib.Path):
+    root = target / "internal"
+    if not root.is_dir():
+        raise ValueError(f"源码目录不存在：{root}")
     violations: list[str] = []
-    for path in sorted(ROOT.rglob("*.go")):
+    findings = []
+    for path in sorted(root.rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
         if "/pkg/utils/response/" in str(path) or "/utils/response/" in str(path):
@@ -125,19 +125,70 @@ def main() -> int:
                 if name == "ErrorFromDB":
                     payload = args[2:]
                 else:
-                    # ErrorWithBusinessCode：只查 CodeInternal 分支
                     if len(args) < 3 or "CodeInternal" not in args[1]:
                         continue
                     payload = args[2:]
-                if any(re.search(r"\.Error\(\)", a) for a in payload):
+                if any(ERROR_CALL.search(a) for a in payload):
                     line = src[:start].count("\n") + 1
                     violations.append(f"{path}:{line}: {name} 实参含 .Error()")
+        for start, end, args_text in find_calls(masked, r"response\s*\.\s*\w+"):
+            if any(ERROR_CALL.search(a) for a in split_args(args_text)[1:]):
+                findings.append((path.relative_to(target).as_posix(),
+                                 canonical_call(src[start:end + 1]),
+                                 src[:start].count("\n") + 1))
+    return violations, findings
+
+
+def load_baseline(path: pathlib.Path) -> Counter:
+    entries = Counter()
+    for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not text.strip() or text.startswith("#"):
+            continue
+        try:
+            name, count, encoded = text.split("\t", 2)
+            call = json.loads(encoded)
+            count = int(count)
+            if not name.startswith("internal/") or not isinstance(call, str) or not call or count < 1:
+                raise ValueError("路径/次数/调用无效")
+            key = (name, call)
+            if key in entries:
+                raise ValueError("重复基线项")
+            entries[key] = count
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"基线格式错误 {path}:{line}: {exc}") from exc
+    return entries
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="S-36/AUD-05 原始错误响应检查")
+    parser.add_argument("target", nargs="?", type=pathlib.Path, default=pathlib.Path("."))
+    parser.add_argument("--baseline", type=pathlib.Path, default=BASELINE)
+    args = parser.parse_args(argv)
+    try:
+        violations, findings = scan(args.target)
+        baseline = load_baseline(args.baseline)
+    except (OSError, ValueError) as exc:
+        print(f"❌ S-36/AUD-05 无有效读数：{exc}")
+        return 2
+    actual = Counter((path, call) for path, call, _line in findings)
+    added, stale = actual - baseline, baseline - actual
     if violations:
         print("❌ S-36 门禁：controller 把 .Error() 原文放进对外错误文案/data")
         for v in violations:
             print("  " + v)
+    if added:
+        print(f"❌ AUD-05 新增原始错误回显 {sum(added.values())} 处（不允许用存量总数抵销）")
+        for (path, call), count in sorted(added.items()):
+            lines = [str(line) for p, c, line in findings if (p, c) == (path, call)]
+            print(f"  {path}:{','.join(lines)}: +{count} {call}")
+    if stale:
+        print(f"❌ AUD-05 陈旧基线 {sum(stale.values())} 处：已修项须同步删减，不能预留额度")
+        for (path, call), count in sorted(stale.items()):
+            print(f"  {path}: -{count} {call}")
+    if violations or added or stale:
         return 1
-    print("✅ S-36 门禁通过：controller 未把 .Error() 放进 ErrorFromDB/CodeInternal")
+    print("✅ S-36 门禁通过：未把 .Error() 放进 ErrorFromDB/CodeInternal")
+    print(f"AUD-05 棘轮通过：存量 {sum(actual.values())} 处/{len({p for p, _c in actual})} 文件，新增 0；存量仍待逐项整改")
     return 0
 
 

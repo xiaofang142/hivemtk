@@ -591,14 +591,16 @@ func (s *GeoDecisionAnalyticsService) DetectInaccurateClaims(ctx context.Context
 		if c.Claim == "" {
 			continue
 		}
-		_ = s.taskRepo.Create(ctx, &model.GeoContentTask{
+		if err := s.taskRepo.Create(ctx, &model.GeoContentTask{
 			Keyword: brandName,
 			Intent:  "信息",
 			GapType: "negative_counter",
 			Detail: fmt.Sprintf("[不准确声明|%s] AI原话:%q → 正确:%q",
 				c.Severity, truncateForLog(c.Claim, 120), truncateForLog(c.Correction, 120)),
 			Status: "pending",
-		})
+		}); err != nil {
+			logger.Warnf("[GEO 不准确声明] 对冲任务写入失败 brand=%s: %v", brandName, err)
+		}
 	}
 	return claims, nil
 }
