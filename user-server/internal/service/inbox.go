@@ -116,19 +116,19 @@ func inboxCustomerID(msg *model.MessageHub) string {
 }
 
 func inboxCustomerName(msg *model.MessageHub) string {
-	name := ""
 	// 群聊的展示对象是群，不是最后一个发言人；私聊才用发送者昵称。
 	if msg.IsGroup {
-		name = inboxPeerName(msg)
+		if peer := inboxPeerName(msg); peer != "" {
+			return peer
+		}
+		return humanConversationTitle(msg.ConversationID)
 	}
-	if name == "" {
-		name = msg.SenderName
-	}
+	name := msg.SenderName
 	if name == "" {
 		name = inboxPeerName(msg)
 	}
 	if name == "" && inboxCustomerID(msg) == msg.ConversationID {
-		name = cleanConversationTitle(msg.ConversationID)
+		name = humanConversationTitle(msg.ConversationID)
 	}
 	return name
 }
@@ -156,6 +156,26 @@ func cleanConversationTitle(convID string) string {
 		return strings.TrimPrefix(convID, "conv:")
 	}
 	return convID
+}
+
+// humanConversationTitle 只接受可读的会话标题。平台会话键（0|com.tencent...）
+// 和哈希/十六进制 ID 不是展示名，返回空让仓储保留已有名称，避免把群名覆盖成 ID。
+func humanConversationTitle(convID string) string {
+	title := cleanConversationTitle(convID)
+	if title == "" || strings.Contains(title, "|") || strings.HasPrefix(title, "g:") {
+		return ""
+	}
+	hexOnly := len(title) >= 16
+	for _, r := range title {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
+			hexOnly = false
+			break
+		}
+	}
+	if hexOnly {
+		return ""
+	}
+	return title
 }
 
 const InboxDefaultStaffLoadLimit = 30
@@ -975,17 +995,19 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 	customerName := ""
 	if latest.IsGroup {
 		customerName = inboxPeerName(latest)
-	}
-	if customerName == "" {
+		if customerName == "" {
+			customerName = humanConversationTitle(conversationID)
+		}
+	} else {
 		customerName = latest.SenderName
-	}
-	if customerName == "" {
-		customerName = inboxPeerName(latest)
-	}
-	if customerName == "" && customerID == conversationID {
-		customerName = cleanConversationTitle(conversationID)
-	} else if customerName == "" {
-		customerName = latest.ReceiverName
+		if customerName == "" {
+			customerName = inboxPeerName(latest)
+		}
+		if customerName == "" && customerID == conversationID {
+			customerName = humanConversationTitle(conversationID)
+		} else if customerName == "" {
+			customerName = latest.ReceiverName
+		}
 	}
 	input := repository.UpsertFromMessageInput{
 		Platform:           platform,
