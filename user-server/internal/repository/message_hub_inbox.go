@@ -74,15 +74,24 @@ func (r *MessageHubRepository) CorrectBridgeHistoryDirection(ctx context.Context
 	if r == nil || r.db == nil || msgID == "" {
 		return nil
 	}
-	updates := map[string]any{
-		"direction":   direction,
-		"sender_id":   senderID,
-		"sender_name": senderName,
+	var hub model.MessageHub
+	q := r.db.WithContext(ctx).Where("msg_id = ? AND conversation_id = ?", msgID, conversationID)
+	if err := q.First(&hub).Error; err != nil {
+		return err
+	}
+	hub.Direction = direction
+	hub.SenderID = senderID
+	hub.SenderName = senderName
+	if senderType != "" {
+		if hub.Extra == nil {
+			hub.Extra = model.JSONMap{}
+		}
+		hub.Extra["sender_type"] = senderType
 	}
 	return r.db.WithContext(ctx).
-		Model(&model.MessageHub{}).
-		Where("msg_id = ? AND conversation_id = ?", msgID, conversationID).
-		Updates(updates).Error
+		Model(&hub).
+		Select("direction", "sender_id", "sender_name", "extra").
+		Updates(&hub).Error
 }
 
 // GetRecentByMsgIDAnyConv 错归去重闸的查找：同一条裸 msg_id（内容哈希，无 #N 后缀）在时间窗内
