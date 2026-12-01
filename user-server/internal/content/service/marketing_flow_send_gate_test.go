@@ -106,7 +106,9 @@ func TestMarketingFlowSendGate_ActiveFlowStillSends(t *testing.T) {
 
 // 邮件动作未注册发送器 = fail-closed：不允许任何绕过闸口的直连 SMTP 通道。
 func TestMarketingFlowSendGate_EmailFailsClosedWithoutSender(t *testing.T) {
-	svc := setupMarketingFlowService(t)
+	// 发送闸口只读注入点与 ctx 上的流程引用，不需要 DB；不用 setup 可避免
+	// 无 PostgreSQL 的环境把这条 fail-closed 用例整条跳过。
+	svc := &MarketingFlowService{}
 	old := emailSenderFunc
 	SetEmailSender(nil)
 	t.Cleanup(func() { SetEmailSender(old) })
@@ -125,7 +127,7 @@ func TestMarketingFlowSendGate_EmailFailsClosedWithoutSender(t *testing.T) {
 
 // 注册后的邮件发送器收到的是解析好的配置（传输细节不在动作层）。
 func TestMarketingFlowSendGate_EmailPassesConfigToRegisteredSender(t *testing.T) {
-	svc := setupMarketingFlowService(t)
+	svc := &MarketingFlowService{}
 	var got MarketingFlowEmailConfig
 	old := emailSenderFunc
 	SetEmailSender(func(_ context.Context, cfg MarketingFlowEmailConfig) error {
@@ -146,5 +148,10 @@ func TestMarketingFlowSendGate_EmailPassesConfigToRegisteredSender(t *testing.T)
 	}
 	if got.Host != "smtp.example.com" || got.Port != 465 || got.To != "a@b.com" || got.From != "u@example.com" || got.IsHTML {
 		t.Errorf("传输配置解析不符预期：%+v", got)
+	}
+	// F-S049-22-new：原先只断言收件人/端口，明文密码是否真的交到发送器
+	// 完全没检查——把密码解析整条删掉这条测试照样绿。
+	if got.Pass != "p" {
+		t.Errorf("发送器必须收到解析后的 SMTP 密码，实际 Pass 长度=%d", len(got.Pass))
 	}
 }
