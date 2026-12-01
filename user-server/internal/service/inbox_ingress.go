@@ -712,8 +712,11 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	// 幂等判定必须排在人工锁定之前：运营正在回话的会话恰恰是「出站内容被渠道回灌」最常发生的
 	// 状态，锁定判定抢在前面会让同一条 msg_id 每次都再落一行，回声保护在该状态下彻底失效。
 	if s.hubRepo != nil {
-		existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID)
-		if err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+		existing, err := s.findIngressEvent(ctx, event, event.EventID)
+		if err != nil {
+			return result, fmt.Errorf("查询入站消息身份失败: %w", err)
+		}
+		if existing != nil {
 			result.Accepted = true
 			result.Duplicate = true
 			result.QueuedForAI = false
@@ -740,13 +743,6 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 				Msg("[Inbox] 钩子2：msg_id 已存在，幂等跳过")
 			s.recordAITriggerDecision(ctx, event, "skipped", "duplicate_msg_id")
 			return result, nil
-		}
-		if err == nil && existing != nil && existing.ConversationID != event.ConversationID {
-			logger.Ctx(ctx).Info().
-				Str("event_id", event.EventID).
-				Str("conv_id", event.ConversationID).
-				Str("existing_conv_id", existing.ConversationID).
-				Msg("[Inbox] 钩子2：msg_id 跨会话命中（algo2 同 channel+content），不跳过，各自入库")
 		}
 	}
 
@@ -1426,8 +1422,11 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 	if s.hubRepo != nil {
 
 		if event.EventID != "" {
-			if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
+				return result, fmt.Errorf("查询入站消息身份失败: %w", err)
+			} else if existing != nil {
 				result.Accepted = true
+				result.Duplicate = true
 				result.QueuedForAI = false
 				result.Reason = "msg_id already exists in DB; idempotent skip"
 				return result, nil
@@ -1436,7 +1435,9 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 			// 若同内容已在可见列表出现过，_canonicalMsgId 会追加 #N 后缀（channel-adapter.js L191-194），
 			// 导致 event_id 与出站 msg_id 字节不等。剥离后命中则判定为出站回声，幂等跳过。
 			if base := stripOccurrenceSuffix(event.EventID); base != event.EventID {
-				if existing, err := s.hubRepo.GetByMsgID(ctx, base); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+				if existing, err := s.findIngressEvent(ctx, event, base); err != nil {
+					return result, fmt.Errorf("查询出站回声身份失败: %w", err)
+				} else if existing != nil {
 					result.Accepted = true
 					result.QueuedForAI = false
 					result.Reason = "msg_id base hash already exists in DB (outbound echo with #N suffix); idempotent skip"
@@ -1447,7 +1448,9 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		}
 
 		if ch, ok := event.Extra["content_hash"].(string); ok && ch != "" {
-			if existing, err := s.hubRepo.GetByMsgID(ctx, ch); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if existing, err := s.findIngressEvent(ctx, event, ch); err != nil {
+				return result, fmt.Errorf("查询出站回声身份失败: %w", err)
+			} else if existing != nil {
 				result.Accepted = true
 				result.QueuedForAI = false
 				result.Reason = "content_hash already exists in DB (platform outbound echo); idempotent skip"

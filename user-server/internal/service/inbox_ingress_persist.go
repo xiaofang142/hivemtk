@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -413,14 +414,16 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 	}
 
 	if s.hubRepo != nil && event.EventID != "" {
-		if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+		if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
+			return fmt.Errorf("查询历史消息身份失败: %w", err)
+		} else if existing != nil {
 			// 旧客户端把认不出方向的气泡按 customer/outbound 兜底，这类证据不能拿来翻转方向。
 			// 只有新客户端给出与发送者身份自洽、且方向观测不是 unknown 的证据才允许纠正。
 			trustedShip := !inboundDirectionUnverified(event)
 			correctInbound := direction == "inbound" && event.SenderType == "customer" && trustedShip
 			correctOutbound := direction == "outbound" && (event.SenderType == "self" || event.SenderType == "agent") && trustedShip
 			if bridgeHistorySenderUnknown(existing) && (correctInbound || correctOutbound) {
-				if err := s.hubRepo.CorrectBridgeHistoryDirection(ctx, event.EventID, event.ConversationID,
+				if err := s.hubRepo.CorrectBridgeHistoryDirection(ctx, event.Channel, resolveAccountID(event), event.EventID, event.ConversationID,
 					direction, event.SenderType, event.SenderID, event.SenderName); err != nil {
 					logger.Ctx(ctx).Warn().Err(err).
 						Str("event_id", event.EventID).
@@ -460,7 +463,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 		// canonical contentHash 不区分方向，只对非 `#n` 行判等；下面两个查找只看出站行。
 		if !distinct {
 			canonicalHash := ContentHashMsgID(event.Channel, event.ConversationID, event.Content)
-			if existing, err := s.hubRepo.GetByContentHash(ctx, canonicalHash, event.ConversationID, echoSince); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if existing, err := s.hubRepo.GetByContentHashInAccount(ctx, event.Channel, resolveAccountID(event), canonicalHash, event.ConversationID, echoSince); err == nil && existing != nil {
 				logger.Ctx(ctx).Info().
 					Str("module", "bridge").
 					Str("canonical_hash", canonicalHash).
@@ -473,7 +476,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 				return nil
 			}
 		}
-		if existing, err := s.hubRepo.GetByPlatformContent(ctx, event.Channel, event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
+		if existing, err := s.hubRepo.GetByContentInAccount(ctx, event.Channel, resolveAccountID(event), event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
 			logger.Ctx(ctx).Info().
 				Str("module", "bridge").
 				Str("existing_msg_id", existing.MsgID).
@@ -485,7 +488,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 			return nil
 		}
 
-		if existing, err := s.hubRepo.GetByPlatformContentNormalized(ctx, event.Channel, event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
+		if existing, err := s.hubRepo.GetByNormalizedContentInAccount(ctx, event.Channel, resolveAccountID(event), event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
 			logger.Ctx(ctx).Info().
 				Str("module", "bridge").
 				Str("existing_msg_id", existing.MsgID).
