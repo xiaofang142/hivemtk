@@ -134,7 +134,7 @@ func TestToEventExtra_NonWhitelistedDropped(t *testing.T) {
 }
 
 // TestHistoryToEvent_ExtraRules 会话级 history 帧同规则：parent.Extra 仅按白名单透传，
-// 固定键（account_id）保持服务端权威值（HistoryItem 无独立 Extra，取 parent）。
+// 固定键（account_id）保持服务端权威值（本轮无自己的 Extra 时，会话级键取 parent）。
 func TestHistoryToEvent_ExtraRules(t *testing.T) {
 	parent := extraBaseMsg()
 	parent.Extra = map[string]any{
@@ -231,5 +231,117 @@ func TestToEventExtra_EmptyAndNilNoPanic(t *testing.T) {
 
 	if ev := HistoryToEvent(m, &HistoryItem{SenderID: "b", MsgType: "text"}); ev == nil || ev.Extra == nil {
 		t.Error("parent.Extra 为 nil 的 HistoryToEvent 不应返回 nil 事件")
+	}
+}
+
+// TestToEventExtra_DirectionEvidencePassthrough 扩展端的单气泡方向证据必须进库，
+// 服务端「方向没认出来就不触发 AI」的判定靠它（此前被白名单丢弃，判定从未生效）。
+func TestToEventExtra_DirectionEvidencePassthrough(t *testing.T) {
+	m := extraBaseMsg()
+	m.Extra = map[string]any{"direction_observed": "unknown", "direction_source": "unknown"}
+	before := IngestExtraDroppedKeys.Load()
+	ev := m.ToEvent("http")
+	if got := ev.Extra["direction_observed"]; got != "unknown" {
+		t.Errorf("Extra[direction_observed] = %v, 期望透传 unknown", got)
+	}
+	if got := ev.Extra["direction_source"]; got != "unknown" {
+		t.Errorf("Extra[direction_source] = %v, 期望透传 unknown", got)
+	}
+	if delta := IngestExtraDroppedKeys.Load() - before; delta != 0 {
+		t.Errorf("方向证据不应计入丢弃: delta = %d", delta)
+	}
+}
+
+// TestHistoryToEvent_ItemIdentityAndExtraWin 历史轮的发送者身份与单气泡证据只取本轮；
+// 帧顶层只补本轮缺的会话级键。生产实证：HistoryToEvent 从不设置 SenderType，
+// 所有历史行入库都是 unknown，自己发出的历史因此全部被方向守卫丢弃。
+func TestHistoryToEvent_ItemIdentityAndExtraWin(t *testing.T) {
+	parent := extraBaseMsg()
+	parent.Extra = map[string]any{
+		"direction_observed": "customer",
+		"direction_source":   "x-parent",
+		"new_user_signal":    "frame",
+		IngestCtxShopID:      "shop-parent",
+	}
+	it := &HistoryItem{
+		EventID:    "mh:self0001",
+		SenderType: "self",
+		SenderID:   "acc-real",
+		MsgType:    "text",
+		Content:    "我们的回复",
+		Direction:  "outbound",
+		Extra: map[string]any{
+			"direction_observed": "self",
+			"direction_source":   "xhs-bubble-class",
+			IngestCtxShopID:      "shop-item",
+		},
+	}
+	before := IngestExtraDroppedKeys.Load()
+	ev := HistoryToEvent(parent, it)
+	if ev.SenderType != "self" {
+		t.Errorf("SenderType = %q, 期望本轮的 self", ev.SenderType)
+	}
+	if got := ev.Extra["sender_type"]; got != "self" {
+		t.Errorf("Extra[sender_type] = %v, 期望 self", got)
+	}
+	for k, want := range map[string]string{
+		"direction_observed": "self",
+		"direction_source":   "xhs-bubble-class",
+		IngestCtxShopID:      "shop-item",
+		"new_user_signal":    "frame",
+	} {
+		if got := ev.Extra[k]; got != want {
+			t.Errorf("Extra[%s] = %v, 期望 %q", k, got, want)
+		}
+	}
+	if delta := IngestExtraDroppedKeys.Load() - before; delta != 0 {
+		t.Errorf("本轮覆盖帧顶层同名键不应计入丢弃: delta = %d", delta)
+	}
+
+	// 旧客户端：本轮没有 Extra，也没有 sender_type。单气泡键不从帧顶层继承，
+	// 发送者身份不拿 parent（批内最后一条）兜底。
+	bare := HistoryToEvent(parent, &HistoryItem{EventID: "mh:bare0001", SenderID: "buyer-1", MsgType: "text", Content: "旧轮次"})
+	if bare.SenderType != "" {
+		t.Errorf("SenderType = %q, 期望留空交给入库契约归一", bare.SenderType)
+	}
+	if got := bare.Extra["sender_type"]; got != "" {
+		t.Errorf("Extra[sender_type] = %v, 不应继承 parent 的 customer", got)
+	}
+	if _, ok := bare.Extra["direction_observed"]; ok {
+		t.Error("帧顶层的 direction_observed 属于批内别的消息，不应继承")
+	}
+	if got := bare.Extra[IngestCtxShopID]; got != "shop-parent" {
+		t.Errorf("Extra[ctx.shop_id] = %v, 期望继承会话级 shop-parent", got)
+	}
+}
+
+// TestToEventExtra_OwnHistoryItemEvidence 巡检帧的顶层消息是批内最后一条，顶层 Extra 却是
+// 批内首见键合并：单气泡证据要取 history 里代表本消息的那一轮。
+func TestToEventExtra_OwnHistoryItemEvidence(t *testing.T) {
+	m := extraBaseMsg()
+	m.EventID = "mh:last0001"
+	m.Extra = map[string]any{"direction_observed": "unknown", "new_user_signal": "frame"}
+	m.History = []*HistoryItem{
+		{EventID: "mh:first001", SenderType: "unknown", Content: "第一条", Extra: map[string]any{"direction_observed": "unknown"}},
+		{EventID: "mh:last0001", SenderType: "customer", Content: "hello", Extra: map[string]any{
+			"direction_observed": "customer",
+			"direction_source":   "douyin-main-dom",
+		}},
+	}
+	ev := m.ToEventFull("http")
+	if got := ev.Extra["direction_observed"]; got != "customer" {
+		t.Errorf("Extra[direction_observed] = %v, 期望本消息那一轮的 customer", got)
+	}
+	if got := ev.Extra["direction_source"]; got != "douyin-main-dom" {
+		t.Errorf("Extra[direction_source] = %v, 期望 douyin-main-dom", got)
+	}
+	if got := ev.Extra["new_user_signal"]; got != "frame" {
+		t.Errorf("Extra[new_user_signal] = %v, 期望保留帧顶层值", got)
+	}
+
+	// 旧客户端：history 轮次不带 Extra 时沿用顶层 Extra。
+	m.History[1].Extra = nil
+	if got := m.ToEvent("http").Extra["direction_observed"]; got != "unknown" {
+		t.Errorf("旧客户端 Extra[direction_observed] = %v, 期望沿用顶层 unknown", got)
 	}
 }

@@ -46,6 +46,8 @@ type HistoryItem struct {
 	IsGroup      bool   `json:"is_group,omitempty"`
 	GroupID      string `json:"group_id,omitempty"`
 	GroupName    string `json:"group_name,omitempty"`
+	// Extra 本轮消息自己的扩展键（方向证据、ctx.* 等），透传规则与 IngestMessage.Extra 相同。
+	Extra map[string]any `json:"extra,omitempty"`
 }
 
 // IngestMessage 渠道 -> 服务器 上行消息（唯一线路协议）。
@@ -149,6 +151,19 @@ var IngestExtraAllowKeys = map[string]struct{}{
 	// 它不参与任何业务判定，也不覆盖固定键，放行它是为了让现场排查能在库里看到
 	// "这条消息是哪个客户端版本、用哪套选择器抓到的"。
 	"diagnostic": {},
+	// 扩展端对单个气泡的方向判定（self/customer/unknown）及其依据。服务端的
+	// inboundDirectionUnverified / historyRowDirectionVerified 靠 direction_observed
+	// 拦住「方向没认出来」的气泡触发 AI 或进入上下文。
+	"direction_observed": {},
+	"direction_source":   {},
+}
+
+// ingestMessageLevelExtraKeys 只描述某一个气泡的键，不能从帧顶层 Extra 继承。
+// 扩展端巡检/回填帧的顶层 Extra 是整批消息首见键的合并（collectBatchExtra），
+// 这些键在顶层上属于批内第一条，而帧顶层消息是批内最后一条。
+var ingestMessageLevelExtraKeys = map[string]struct{}{
+	"direction_observed": {},
+	"direction_source":   {},
 }
 
 // ingestExtraServerKeys 服务端固定键：转换层权威写入，线路侧 Extra 不得覆盖。
@@ -208,6 +223,50 @@ func applyIngestExtra(ev *model.MessageEvent, extra map[string]any) {
 		}
 		ev.Extra[k] = v
 	}
+}
+
+// frameExtraFor 返回帧顶层 Extra 中可以合并给某条消息的部分：去掉单气泡键，
+// 去掉该消息自己已经写入的放行键（消息自身的值优先，不计入丢弃计数）。
+func frameExtraFor(ev *model.MessageEvent, frame map[string]any) map[string]any {
+	if len(frame) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(frame))
+	for k, v := range frame {
+		if _, ok := ingestMessageLevelExtraKeys[k]; ok {
+			continue
+		}
+		if _, exists := ev.Extra[k]; exists && allowIngestExtraKey(k) {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// messageLevelExtra 只取 extra 中的单气泡键。
+func messageLevelExtra(extra map[string]any) map[string]any {
+	out := make(map[string]any, len(ingestMessageLevelExtraKeys))
+	for k := range ingestMessageLevelExtraKeys {
+		if v, ok := extra[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// ownHistoryItem 找出帧 history 里代表帧顶层消息自己的那一轮（扩展端实时帧会把
+// 当前消息也放进 history 窗口；巡检帧的顶层消息就是批内最后一条）。
+func (m *IngestMessage) ownHistoryItem() *HistoryItem {
+	if m == nil || m.EventID == "" {
+		return nil
+	}
+	for _, it := range m.History {
+		if it != nil && it.EventID == m.EventID {
+			return it
+		}
+	}
+	return nil
 }
 
 // IngestRequest HTTP 上报请求体（与扩展端 http-ingest.js 严格对齐）。
@@ -452,8 +511,26 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m.GroupName != "" {
 		ev.Extra["group_name"] = m.GroupName
 	}
-	applyIngestExtra(ev, m.Extra)
+	applyIngestExtra(ev, m.ownExtra())
 	return ev
+}
+
+// ownExtra 返回帧顶层消息自己的 Extra。顶层 Extra 里的单气泡键可能来自批内别的消息，
+// 所以当 history 里有代表本消息的那一轮且它带了 Extra 时，单气泡键只取那一轮的；
+// 旧客户端（history 轮次无 Extra）维持原样。
+func (m *IngestMessage) ownExtra() map[string]any {
+	own := m.ownHistoryItem()
+	if own == nil || own.Extra == nil {
+		return m.Extra
+	}
+	out := messageLevelExtra(own.Extra)
+	for k, v := range m.Extra {
+		if _, ok := ingestMessageLevelExtraKeys[k]; ok {
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // ToEventFull 与 ToEvent 相同，但额外把 History 拷贝到 MessageEvent.History
@@ -508,18 +585,21 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		SenderID:        it.SenderID,
 		SenderName:      it.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(it.SenderAvatar),
-		ReceiverID:      firstNonEmpty(it.ReceiverID, parent.ReceiverID),
-		MsgType:         it.MsgType,
-		Content:         it.Content,
-		MediaURL:        model.TruncateMediaURL(it.MediaURL),
-		ConversationID:  parent.ConversationID,
-		IsGroup:         it.IsGroup || parent.IsGroup,
-		GroupID:         firstNonEmpty(it.GroupID, parent.GroupID),
-		Timestamp:       ts,
+		// 发送者身份只认本轮自己的 sender_type。parent 是批内最后一条，
+		// 拿它兜底会把别人的身份安到这一轮上；缺失就留空，由入库契约归一为 unknown。
+		SenderType:     it.SenderType,
+		ReceiverID:     firstNonEmpty(it.ReceiverID, parent.ReceiverID),
+		MsgType:        it.MsgType,
+		Content:        it.Content,
+		MediaURL:       model.TruncateMediaURL(it.MediaURL),
+		ConversationID: parent.ConversationID,
+		IsGroup:        it.IsGroup || parent.IsGroup,
+		GroupID:        firstNonEmpty(it.GroupID, parent.GroupID),
+		Timestamp:      ts,
 		Extra: map[string]any{
 			"account_id":  parent.AccountID,
 			"bridge":      true,
-			"sender_type": firstNonEmpty(it.SenderType, parent.SenderType),
+			"sender_type": it.SenderType,
 		},
 	}
 	if ev.ReceiverID == "" && it.Direction == "outbound" {
@@ -537,9 +617,10 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if groupName := firstNonEmpty(it.GroupName, parent.GroupName); groupName != "" {
 		ev.Extra["group_name"] = groupName
 	}
-	// 会话级 history 帧的 Extra 取自帧顶层消息 parent（HistoryItem 无独立 Extra 字段），
+	// 本轮自己的 Extra 先合并；帧顶层 Extra 只补本轮没有的会话级键，单气泡键不继承。
 	// 透传规则与 ToEvent 完全一致（applyIngestExtra 统一处理）。
-	applyIngestExtra(ev, parent.Extra)
+	applyIngestExtra(ev, it.Extra)
+	applyIngestExtra(ev, frameExtraFor(ev, parent.Extra))
 	return ev
 }
 
