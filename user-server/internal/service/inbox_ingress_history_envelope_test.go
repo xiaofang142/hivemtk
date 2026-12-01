@@ -22,26 +22,26 @@ func TestPersistBridgeHistory_PreservesNaturalOrderEnvelope(t *testing.T) {
 		Extra: map[string]any{"account_id": "13", "bridge": true},
 	}
 	if err := svc.PersistBridgeHistory(context.Background(), ev, "inbound"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("保存历史消息失败：%v", err)
 	}
 	var row model.MessageHub
 	if err := db.Where("msg_id = ?", ev.EventID).First(&row).Error; err != nil {
-		t.Fatal(err)
+		t.Fatalf("读取历史消息失败：%v", err)
 	}
 	if row.OccurredAt == nil || !row.OccurredAt.Equal(occurredAt) {
-		t.Errorf("occurred_at = %v, want %v", row.OccurredAt, occurredAt)
+		t.Fatalf("历史发生时间不符：期望 %v，实际 %v", occurredAt, row.OccurredAt)
 	}
 	if row.ClientSeq == nil || *row.ClientSeq != ev.ClientSeq {
-		t.Errorf("client_seq = %v, want %d", row.ClientSeq, ev.ClientSeq)
+		t.Fatalf("历史客户端序号不符：期望 %d，实际 %v", ev.ClientSeq, row.ClientSeq)
 	}
 	if row.ConversationKey != ev.ConversationKey || row.ReplyToEventID != ev.ReplyToEventID {
-		t.Errorf("conversation_key/reply_to_event_id = %q/%q, want %q/%q", row.ConversationKey, row.ReplyToEventID, ev.ConversationKey, ev.ReplyToEventID)
+		t.Fatalf("历史会话键与回复关联不符：期望 %q/%q，实际 %q/%q", ev.ConversationKey, ev.ReplyToEventID, row.ConversationKey, row.ReplyToEventID)
 	}
 	if row.ReplyToSeq == nil || *row.ReplyToSeq != ev.ReplyToSeq {
-		t.Errorf("reply_to_seq = %v, want %d", row.ReplyToSeq, ev.ReplyToSeq)
+		t.Fatalf("历史回复序号不符：期望 %d，实际 %v", ev.ReplyToSeq, row.ReplyToSeq)
 	}
 	if !row.SentAt.Equal(ev.Timestamp) || row.Status != "received" || row.Direction != "inbound" {
-		t.Errorf("history delivery semantics changed: sent_at=%v status=%q direction=%q", row.SentAt, row.Status, row.Direction)
+		t.Fatalf("历史投递语义改变：期望时间 %v、状态 received、方向 inbound，实际 %v/%q/%q", ev.Timestamp, row.SentAt, row.Status, row.Direction)
 	}
 }
 
@@ -56,17 +56,17 @@ func TestPersistBridgeHistory_PreservesNormalizedOccurrenceTime(t *testing.T) {
 		Extra: map[string]any{"account_id": "13", "bridge": true},
 	}
 	if err := svc.PersistBridgeHistory(context.Background(), ev, "inbound"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("保存历史消息失败：%v", err)
 	}
 	var row model.MessageHub
 	if err := db.Where("msg_id = ?", ev.EventID).First(&row).Error; err != nil {
-		t.Fatal(err)
+		t.Fatalf("读取历史消息失败：%v", err)
 	}
 	if row.OccurredAt == nil || !row.OccurredAt.Equal(timestamp) {
-		t.Errorf("occurred_at = %v, want normalized timestamp %v", row.OccurredAt, timestamp)
+		t.Fatalf("规范化发生时间不符：期望 %v，实际 %v", timestamp, row.OccurredAt)
 	}
 	if row.ClientSeq != nil || row.ReplyToSeq != nil || row.ConversationKey != "" || row.ReplyToEventID != "" {
-		t.Errorf("absent optional order/reply metadata must stay absent: %+v", row)
+		t.Fatalf("缺失的排序或回复字段不得补造：实际记录 %+v", row)
 	}
 }
 
@@ -80,13 +80,13 @@ func TestPersistBridgeHistory_DoesNotInventOccurrenceTime(t *testing.T) {
 		Extra: map[string]any{"account_id": "13", "bridge": true},
 	}
 	if err := svc.PersistBridgeHistory(context.Background(), ev, "inbound"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("保存历史消息失败：%v", err)
 	}
 	var row model.MessageHub
 	if err := db.Where("msg_id = ?", ev.EventID).First(&row).Error; err != nil {
-		t.Fatal(err)
+		t.Fatalf("读取历史消息失败：%v", err)
 	}
 	if row.OccurredAt != nil {
-		t.Errorf("occurred_at = %v, want nil when both client timestamps are absent", row.OccurredAt)
+		t.Fatalf("未提供时间戳时发生时间应为 NULL：实际 %v", row.OccurredAt)
 	}
 }

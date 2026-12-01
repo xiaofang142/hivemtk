@@ -101,7 +101,7 @@ func TestInboxT10HubProjectionKeepsAvatarAndGroup(t *testing.T) {
 	}
 }
 
-func TestInboxT10HubProjectionPreservesBridgeMarker(t *testing.T) {
+func TestInboxT10HubProjection_PreservesBridgeMarker(t *testing.T) {
 	cases := []struct {
 		name  string
 		extra model.JSONMap
@@ -119,18 +119,18 @@ func TestInboxT10HubProjectionPreservesBridgeMarker(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			data := inboxHubToMessage(&model.MessageHub{Extra: tc.extra})
 			if got := data["bridge"]; got != tc.want {
-				t.Errorf("bridge = %#v, want %#v", got, tc.want)
+				t.Fatalf("桥接标记投影不符：期望 %#v，实际 %#v", tc.want, got)
 			}
 			encoded, err := json.Marshal(data)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("消息投影序列化失败：%v", err)
 			}
 			var decoded map[string]any
 			if err := json.Unmarshal(encoded, &decoded); err != nil {
-				t.Fatal(err)
+				t.Fatalf("消息投影反序列化失败：%v", err)
 			}
 			if got := decoded["bridge"]; got != tc.want {
-				t.Errorf("JSON bridge = %#v, want %#v", got, tc.want)
+				t.Fatalf("JSON 桥接标记不符：期望 %#v，实际 %#v", tc.want, got)
 			}
 		})
 	}
