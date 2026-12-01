@@ -3,10 +3,12 @@ package egolite
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
@@ -37,20 +39,67 @@ func NewEgoFlowCronRepositoryWithDB(db *gorm.DB) EgoFlowCronRepository {
 
 var ErrFlowCronNotFound = errors.New("流程未挂载定时触发器")
 
+// UpsertByFlow 按 flow_id 幂等写入/更新，并返回库里的最终行。
+//
+// F-S061-03：旧实现 FirstOrCreate 先落库、再用 context.Background() 回读——on 模式
+// 下这次回读没有租户绑定，被隔离回调拒绝，handler 报「挂载失败」而 enabled=true
+// 的行已经存在，下次启动 RestoreAll 会调度一条用户被告知「从未创建」的触发器。
+// 现在写与回读在同一事务、同一调用方 ctx 内：任何一步失败整体回滚，
+// **API 报失败 ⇔ 库里没有这条变更**。
 func (r *egoFlowCronRepo) UpsertByFlow(ctx context.Context, tr *model.EgoliteFlowCron) (*model.EgoliteFlowCron, error) {
-	// 冲突面只有 flow_id（租户面由 tenancy 钩子收窄）：换表达式/启停都是这一条路径
-	err := r.db.WithContext(ctx).
-		Where("flow_id = ?", tr.FlowID).
-		Assign(map[string]any{
-			"user_id": tr.UserID, "cron_expr": tr.CronExpr, "time_zone": tr.TimeZone,
-			"enabled": tr.Enabled, "deleted_at": gorm.DeletedAt{},
-		}).
-		FirstOrCreate(tr).Error
+	final, err := r.upsertOnce(ctx, tr)
+	if err == nil {
+		return final, nil
+	}
+	// 并发首挂窗口：两个请求同时看不到行，一个 INSERT 撞唯一索引 23505。
+	// 重走一次即进入 UPDATE 分支（行已由对方提交），不把并发变成 API 失败。
+	if isFlowCronFlowIDConflict(err) {
+		return r.upsertOnce(ctx, tr)
+	}
+	return nil, err
+}
+
+// upsertOnce 单事务内完成「改/建 + 回读」。事务是失败语义的载体：
+// 回读失败时连同刚写下的行一起回滚，不在库里留下任何调用方不知情的变更。
+func (r *egoFlowCronRepo) upsertOnce(ctx context.Context, tr *model.EgoliteFlowCron) (*model.EgoliteFlowCron, error) {
+	var final model.EgoliteFlowCron
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 冲突面只有 flow_id（租户面由 tenancy 钩子收窄）。
+		// Unscoped：唯一索引不排除软删行，历史软删行必须原地复活（deleted_at=NULL），
+		// 否则 UPDATE 打不中、INSERT 必然撞 23505（DeleteByFlow 物理删除之外的存量行）。
+		res := tx.Unscoped().Model(&model.EgoliteFlowCron{}).
+			Where("flow_id = ?", tr.FlowID).
+			Updates(map[string]any{
+				"user_id": tr.UserID, "cron_expr": tr.CronExpr, "time_zone": tr.TimeZone,
+				"enabled": tr.Enabled, "deleted_at": nil,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			if err := tx.Create(tr).Error; err != nil {
+				return err
+			}
+		}
+		// 回读与写同一事务、同一 ctx：租户/身份不丢，失败则整体回滚。
+		return tx.Where("flow_id = ?", tr.FlowID).Take(&final).Error
+	})
 	if err != nil {
 		return nil, err
 	}
-	// FirstOrCreate 命中已有行时 Assign 的值不会自动回填结构体——重读拿最终行
-	return r.GetByFlow(context.Background(), tr.FlowID)
+	return &final, nil
+}
+
+// isFlowCronFlowIDConflict 是否撞了 flow_id 唯一索引（SQLSTATE 23505）。
+// 本仓连接未开 gorm TranslateError，优先认底层 *pgconn.PgError；驱动未暴露类型时
+// 退回 SQLSTATE/索引名文本（bridge/account_repo.go 同款兜底）。
+func isFlowCronFlowIDConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "23505") || strings.Contains(msg, "idx_egolite_flow_crons_flow_id")
 }
 
 func (r *egoFlowCronRepo) GetByFlow(ctx context.Context, flowID uint) (*model.EgoliteFlowCron, error) {
