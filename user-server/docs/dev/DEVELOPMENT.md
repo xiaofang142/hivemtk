@@ -4,7 +4,7 @@
 > **关联文档**:
 > - 架构图: [./ARCHITECTURE.md](./ARCHITECTURE.md)
 > - 代码规范: [./CONVENTIONS.md](./CONVENTIONS.md)
-> - 功能清单: [./FEATURES.md](./FEATURES.md)
+> - 业务实现: [internal/](../../internal/)
 > - **热重载工作流（⭐必读）**: [./HOT_RELOAD.md](./HOT_RELOAD.md)
 > - 五层架构硬约束: [../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md)
 > - 工程 README: [../README.md](../../README.md)
@@ -201,7 +201,6 @@ user-server/
 │   ├── dev/DEVELOPMENT.md               本文档（环境/启动/目录/新增API/迁移/测试/调试/构建）
 │   ├── dev/ARCHITECTURE.md              架构图（模块 / 时序 / 子系统）
 │   ├── dev/CONVENTIONS.md               代码规范（分层 / 命名 / 错误 / 日志）
-│   └── dev/FEATURES.md                  功能清单（按业务域分组）
 ├── internal/
 │   ├── router/                           L2 路由声明（router.go + *_routes.go）
 │   ├── controller/                       L3 表现层（薄 handler）
@@ -662,7 +661,7 @@ go build -o bin/embedding-server ./cmd/embedding-server
 # 多阶段 Docker 构建 —— 已无此路径：user-server/Dockerfile 随 94415060（2026-08-17）删除，部署形态是宿主机二进制
 ```
 
-> ℹ️ **Embedding 子服务定位**：`cmd/embedding-server/` 源码仍保留（纯 Go char n-gram TF-IDF + 随机投影实现，无 Python/ONNX 依赖），供无 host 推理栈的环境单独构建运行。当前部署形态下 Embedding 能力由宿主机 llama.cpp 提供（详见 [../../docs/architecture/HOST_INFERENCE_PLAN.md](../../../docs/architecture/HOST_INFERENCE_PLAN.md)），`cmd/embedding-server` 只在没有 host 推理栈时才需要单独 `go build` 运行。
+> ℹ️ **Embedding 子服务定位**：`cmd/embedding-server/` 源码仍保留（纯 Go char n-gram TF-IDF + 随机投影实现，无 Python/ONNX 依赖），供无 host 推理栈的环境单独构建运行。宿主机推理栈的部署命令见 [inference-host](../../../scripts/inference-host/README.md)；`cmd/embedding-server` 只在没有 host 推理栈时才需要单独 `go build` 运行。
 
 ### 9.2 Dockerfile：已退役，别再照着它部署
 
@@ -781,13 +780,13 @@ bash ../../scripts/api-inventory.sh                # API 一致性报告
 | **热重载工作流（air 详解）** | [./HOT_RELOAD.md](./HOT_RELOAD.md) |
 | 架构图（模块 / 时序 / 子系统） | [./ARCHITECTURE.md](./ARCHITECTURE.md) |
 | 代码规范（分层约束 / 命名 / 错误处理 / 日志） | [./CONVENTIONS.md](./CONVENTIONS.md) |
-| 功能清单（按业务域分组） | [./FEATURES.md](./FEATURES.md) |
+| 业务实现 | [internal/](../../internal/) |
 | 五层架构硬约束 + 编码模板 | [../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md) |
 | 系统级 C4 / Container / Deployment | [../../docs/architecture/ARCHITECTURE_DIAGRAM.md](../../../docs/architecture/ARCHITECTURE_DIAGRAM.md) |
 | 用户/角色/授权三模块 | [../../docs/architecture/USER_SYSTEM.md](../../../docs/architecture/USER_SYSTEM.md) |
-| 菜单与权限设计 | [../../docs/architecture/MENU_PERMISSION_PLAN.md](../../../docs/architecture/MENU_PERMISSION_PLAN.md) |
+| 菜单与权限实现 | [menu.go](../../internal/model/menu.go) |
 | 营销功能模块索引（94+ 子模块） | [../../docs/marketing-features/README.md](../../../docs/marketing-features/README.md) |
-| host 推理栈部署方案 | [../../docs/architecture/HOST_INFERENCE_PLAN.md](../../../docs/architecture/HOST_INFERENCE_PLAN.md) |
+| host 推理栈部署 | [inference-host](../../../scripts/inference-host/README.md) |
 | 工程级 README | [../README.md](../../README.md) |
 | 函数清单 | `user-server/NEW_FUNCTIONS_INVENTORY.md`（机器生成，.gitignore 排除，不入库） |
 

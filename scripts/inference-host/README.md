@@ -4,7 +4,7 @@
 >
 > 📦 **与 `scripts/inference/` 的关系**:`scripts/inference/` 是旧版 Docker 容器化推理栈(已弃用,保留兼容)。新部署请使用本目录;旧部署可参考 `scripts/inference/README.md` 了解历史方案。
 >
-> 完整方案：[../../docs/architecture/HOST_INFERENCE_PLAN.md](../../docs/architecture/HOST_INFERENCE_PLAN.md)
+> 部署步骤：[部署指南](../../docs/DEPLOYMENT_GUIDE.md)。具体命令与参数以本目录脚本为准。
 
 ## 一、文件清单
 

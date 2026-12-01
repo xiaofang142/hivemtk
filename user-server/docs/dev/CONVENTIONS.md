@@ -4,7 +4,7 @@
 > **关联文档**:
 > - 架构图: [./ARCHITECTURE.md](./ARCHITECTURE.md)
 > - 代码开发手册: [./DEVELOPMENT.md](./DEVELOPMENT.md)
-> - 功能清单: [./FEATURES.md](./FEATURES.md)
+> - 业务实现: [internal/](../../internal/)
 > - 五层架构硬约束（最高规则）: [../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md)
 > - 用户体系规范: [../../docs/architecture/USER_SYSTEM.md](../../../docs/architecture/USER_SYSTEM.md)
 
@@ -614,10 +614,10 @@ type ToolExecutorPort interface {
 | --- | --- |
 | 架构图（模块 / 时序 / 子系统） | [./ARCHITECTURE.md](./ARCHITECTURE.md) |
 | 代码开发手册（环境 / 启动 / 调试 / 部署） | [./DEVELOPMENT.md](./DEVELOPMENT.md) |
-| 功能清单（按业务域分组） | [./FEATURES.md](./FEATURES.md) |
+| 业务实现 | [internal/](../../internal/) |
 | 五层架构硬约束 + 编码模板（最高规则） | [../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md) |
 | 用户/角色/授权三模块 | [../../docs/architecture/USER_SYSTEM.md](../../../docs/architecture/USER_SYSTEM.md) |
-| 菜单与权限设计 | [../../docs/architecture/MENU_PERMISSION_PLAN.md](../../../docs/architecture/MENU_PERMISSION_PLAN.md) |
+| 菜单与权限实现 | [menu.go](../../internal/model/menu.go) |
 | LLM 路由策略 | [../../docs/marketing-features/llm-routing.md`llm-routing.md` |
 | 工程级 README | [../README.md](../../README.md) |
 

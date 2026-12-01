@@ -22,14 +22,14 @@
 
 - 命名规范统一见 [`user-server/docs/dev/CONVENTIONS.md`](../../user-server/docs/dev/CONVENTIONS.md) §2（文件命名 / 标题规范）。
 - 官网命名统一规范见 [`hivemtk/website/TERMINOLOGY.md`](../../website/TERMINOLOGY.md)。
-- 智能体命名铁律（禁「机器人/助手」）见 [`architecture/ARCHITECTURE_DIAGRAM.md`](../architecture/ARCHITECTURE_DIAGRAM.md) §九 与 [`DEV_DOCS_INDEX.md`](../DEV_DOCS_INDEX.md) E6/E7。
+- 智能体命名铁律（禁「机器人/助手」）见 [`architecture/ARCHITECTURE_DIAGRAM.md`](../architecture/ARCHITECTURE_DIAGRAM.md) §九。
 
 ## 相关索引
 
 | 索引 | 内容 |
 |---|---|
 | [`../INDEX.md`](../INDEX.md) | 用户端子索引 |
-| [`../DEV_DOCS_INDEX.md`](../DEV_DOCS_INDEX.md) | 工程开发文档索引 + 硬约束矩阵 |
+| [`../INDEX.md`](../INDEX.md) | 工程文档入口 |
 | [`../architecture/README.md`](../architecture/README.md) | 架构层导航 |
 | [`../handbook/README.md`](../handbook/README.md) | 功能文档 / 操作手册四册入口 |
 | [`../../user-web/src/i18n/TRANSLATOR_GUIDE.md`](../../user-web/src/i18n/TRANSLATOR_GUIDE.md) | 前端 i18n 翻译协作指南 |

@@ -126,7 +126,7 @@ type 分派：`warning` → `ElMessage.warning`、`info` → `ElMessage.info`、
 
 ### 4.1 路由台账（改路由必同步）
 
-- `router-list.md`（仓根）+ `user-web/router-list.md` 同源，逐路由记录状态/路径/组件/回归结论。
+- `router-list.md`（仓根）由源码提取路径与组件，保留状态列供回归工具使用；当次验证须另有真实证据。
 - 新增路由必须补台账行；UI 回归按台账逐页跑（见 AGENTS.md 规则-1）。
 
 ### 4.2 新手引导三层体系
@@ -147,7 +147,7 @@ type 分派：`warning` → `ElMessage.warning`、`info` → `ElMessage.info`、
 5. 新错误先查 `response/errors.go` 有没有现成常量，不许随手 new 错误字符串。
 6. 改 `request.js` 401 逻辑不许破坏「同一把令牌才清会话 + 并发只处理第一条 + 登录端点裸调」三条既有口径。
 7. 新增用户可见文案必须进 i18n 10 语言，中文为基准。
-8. 新增/修改路由必须同步 `router-list.md` 两份。
+8. 新增/修改路由必须同步仓根 `router-list.md`。
 9. 403/404 的服务端文案不许在前端吞掉。
 
 ---

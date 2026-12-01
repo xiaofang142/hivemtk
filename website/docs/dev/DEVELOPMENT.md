@@ -8,8 +8,7 @@
 - 项目总览：[../../README.md](../../README.md)
 - 架构图：[./ARCHITECTURE.md](./ARCHITECTURE.md)
 - 代码规范：[./CONVENTIONS.md](./CONVENTIONS.md)
-- 功能清单：[./FEATURES.md](./FEATURES.md)
-- 菜单规格：[../../MENU_SPEC.md](../../MENU_SPEC.md)
+- 页面与导航实现：[src/](../../src/)
 - 术语规范：[../../TERMINOLOGY.md](../../TERMINOLOGY.md)
 
 ---

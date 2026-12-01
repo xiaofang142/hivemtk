@@ -194,9 +194,9 @@ export const campaignAPI = {
 export default campaignAPI
 ```
 
-### Step 5：注册菜单（MENU_SPEC.md）
+### Step 5：注册菜单
 
-参照 [../../MENU_SPEC.md](../ui-inventory/MENU_SPEC.md) 的结构在文档中追加菜单项；如需在 `Layout.vue` 的 `topMenus` 中挂菜单，编辑 `Layout.vue` 的菜单树（参考既有分组字段 `group: 'reach'`）。
+菜单与权限由 [SystemMenuTree](../../../user-server/internal/model/menu.go) 驱动；新增页面时同步 [前端路由](../../src/router/)，并核对角色可见性。
 
 ### Step 6：补 i18n 文案
 
@@ -428,7 +428,7 @@ test.describe('客户360', () => {
 
 - 路由模块文件与 `moduleNames` 列表一致性
 - 菜单配置（`Layout.vue` 中 `topMenus`）与实际路由是否对应
-- `MENU_SPEC.md` 中记录的页面与代码中实际存在的视图组件是否匹配
+- 前端路由、视图组件与后端菜单树是否匹配
 
 ```bash
 node check_menu.mjs        # 基础校验
@@ -576,9 +576,9 @@ await updateRequestConfig()
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md) - 架构图
 - [CONVENTIONS.md](./CONVENTIONS.md) - 代码规范
-- [FEATURES.md](./FEATURES.md) - 功能清单
+- [src/](../../src/) - 页面与业务实现
 - [../../README.md](../../README.md) - 项目说明
-- [../../MENU_SPEC.md](../ui-inventory/MENU_SPEC.md) - 菜单页面规格清单
+- [src/router/](../../src/router/) - 页面路由实现
 - [../ui-inventory/](../ui-inventory/) - UI 清单文件
 
 ---

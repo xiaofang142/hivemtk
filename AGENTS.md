@@ -99,9 +99,8 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 | Model | 数据结构与表映射 | 带行为逻辑 |
 
 - 代码位置：`user-server/internal/{router,controller,service,repository,model}/`。
-  **本仓无 `handler` 包**：新域一律 `XxxController`，不引入 handler 同义词
-  （2026-11-25 快照：`internal/controller/` 241 个顶层非测试 `.go`、231 个 `XxxController` struct 类型、`XxxHandler` struct 零命中；计数方法与最新快照见
-  `../docs/architecture/FULL_FEATURE_INVENTORY.md` §3 I-04，不在此长期硬编码维护）。
+  **本仓无 `handler` 包**：新域一律 `XxxController`，不引入 handler 同义词。
+  类型与装配直接核对 `internal/controller/`、`internal/router/` 及对应测试，不维护数量快照。
 - 分层有 CI 静态门：`python3 scripts/check-layer-boundary.py`（GitHub Actions `Layer Boundary`
   作业强制，新增跨层 import 即红）。存量例外 2026-11-14 已清零：router 层 33 处装配经
   AV-04c 溯源转为合法口径，controller→gorm 与 service→gin 共 5 处已重构消除；
@@ -195,4 +194,4 @@ cd user-web && npx eslint src --max-warnings 80   # 全量 warning 基线 63、�
 | 协作规范 / 代码地图 / Git 规则 | `docs/contribute/`（CODE_COLLABORATION.md / CODEBASE_MAP.md / GIT_RULES.md） |
 | 发布链 / 线上拓扑台账 / 排障 | `docs/operations/`、`docs/TROUBLESHOOTING.md` |
 | 桥接架构（HTTP 三通道） | `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md` |
-| 文档总索引 | `docs/DEV_DOCS_INDEX.md`、`docs/INDEX.md` |
+| 文档总索引 | `docs/INDEX.md` |

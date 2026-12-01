@@ -134,8 +134,8 @@ done
 | 项 | 读数 |
 |---|---|
 | 泄漏载体 | `hivemtk/scripts/import_website_faq.sql` 修复前第 3 行（第三方 appKey）与第 20–22 行（生产 merchant_key、商户主体名称）；全部写在注释里，不参与 SQL 执行 |
-| 公开判据 | 文件自 `0df8edfe2`（2026-10-22）起入仓；同一枚 merchant_key 的完整值还出现在相邻平台仓的生产回归记录 `hivemtk-platform/router-list.online.md:59-66`（该仓记录的是生产商户钱包/订阅实测），据此按**仍在用**处理，直到平台侧确认轮换完成 |
-| 同值扩散面 | 第三方 appKey 另见 `hivemtk/website/public/widget-init.js:7` 与 `hivemtk/website/README.md:13`（官网浮标的前端配置，按设计随静态站点下发）；merchant_key 在本仓除该 SQL 文件外未见第二处，但相邻平台仓的 `router-list.online.md` 仍含完整值（非本仓，本轮未改动，轮换后应一并清理） |
+| 公开判据 | 文件自 `0df8edfe2`（2026-10-22）起入仓；同一枚 merchant_key 曾出现在相邻平台仓的生产回归台账（该仓记录的是生产商户钱包/订阅实测），据此按**仍在用**处理，直到平台侧确认轮换完成 |
+| 同值扩散面 | 第三方 appKey 另见 `hivemtk/website/public/widget-init.js:7` 与 `hivemtk/website/README.md:13`（官网浮标的前端配置，按设计随静态站点下发）；merchant_key 在本仓除该 SQL 文件外未见第二处；相邻平台仓的历史线上回归台账已在本轮清理，轮换后仍须按平台侧当前凭据记录复核 |
 | 本任务已做 | ① `hivemtk/scripts/import_website_faq.sql` 删除三处字面量，改为只接受运行时的 `tid`/`aid`（缺失即 `\warn` + `\quit 2`，无默认值），本脚本不读取也不落盘 merchant_key/appKey；② 新增 `scripts/check-sql-secrets.py` 静态闸（已知凭证格式 / 敏感字段字面量 / 高熵引号串），接入 `make audit` 与 `.github/workflows/secret-patterns.yml`；③ 反向测试 `scripts/check-sql-secrets.test.sh`（8 格：种入假值必红、干净 SQL 必绿、红因不吐值） |
 | **仍需 owner 执行（本任务不代做）** | ① **轮换 merchant_key**：在平台库/平台控制台为该商户签发新 key，并同步所有读它的部署（旧 key 当场作废后，旧值在任何历史里都不再可用）；② **轮换/重签 appKey**：由浮标所属第三方应用/平台侧重新签发，更新 `website/public/widget-init.js` 与 `website/README.md` 后重新发布官网（该值随静态页公开，不能当作秘密长期复用）；③ 轮换后按“旧值被拒 + 新值可用”双验：平台商户接口用旧 key 必须 401/403，官网浮标用新 appKey 必须能建立会话 |
 | 不改历史 | 本轮**不**改写 git 历史、不强推、不 `filter-repo`。理由同二A.2：值已在公开历史里，改写只把“可查”变“不可查”，而轮换才能把“可用”变“不可用”；且会作废既有克隆与 CI 缓存。处置顺序仍是 **rotate, don't erase** |

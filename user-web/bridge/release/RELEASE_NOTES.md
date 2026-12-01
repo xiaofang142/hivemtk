@@ -1,9 +1,12 @@
-# HiveBridge 蜂桥 v1.3.16 发布包
+# HiveBridge 蜂桥 v1.3.17 发布包
 
-- 产物：`release/hivebridge-1.3.16.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
-- 构建时间：2026-12-01T09:18:14.102Z
+- 产物：`release/hivebridge-1.3.17.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
+- 构建时间：2026-12-01T10:10:20.851Z
 
-## 本版变更（v1.3.16）
+## 本版变更（v1.3.17）
+- 抖音方向识别优先采用平台 isFromMe 容器类；方向未知的气泡标 sender_type=unknown，服务端只落库不触发 AI，阻断自我回复与上下文污染。
+
+## 历史变更（v1.3.16）
 - 同一浏览器多渠道分别使用各自识别码（bridgeChannelTokens），修复小红书复用抖音识别码导致 identity_mismatch。
 
 ## 历史变更（v1.3.15）

@@ -22,8 +22,7 @@ internal/pkg/            # 横向能力包（logger/metrics/trace/response…）
 ```
 
 五层固定为 **Router → Controller → Service → Repository → Model**；Middleware、DTO、Pkg 是辅助/横切层。
-各层文件规模不在本文件硬编码维护；当前快照与计数口径见
-`../../../docs/architecture/FULL_FEATURE_INVENTORY.md` §3 I-19（Controller 类型计数另见 I-04）。
+各层文件与类型直接核对 `user-server/internal/` 对应目录及 router 装配，不维护数量快照。
 
 **命名事实（2026-11-25）**：本仓**没有 `internal/handler/` 包**，`XxxHandler` struct 命名 0 命中；
 控制器类型统一为 `XxxController`。写 `handler.go` / `XxxHandler` 就是错的。

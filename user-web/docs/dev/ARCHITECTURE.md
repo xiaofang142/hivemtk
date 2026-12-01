@@ -93,10 +93,10 @@ user-web/
 ├── eslint.config.recommended.mjs   # 推荐的 ESLint 配置（未启用）
 ├── check_menu.mjs / check_menu2.mjs / check_menu3.mjs   # 菜单 / 路由一致性巡检脚本
 ├── package.json
-└── README.md / MENU_SPEC.md
+└── README.md
 ```
 
-> 上述目录根据 `user-web/src/` 实际文件整理；`api/`、`router/modules/`、`views/` 的完整清单见 [FEATURES.md](./FEATURES.md)。
+> 目录与实现直接查阅 [src/](../../src/)，页面入口见 [router/](../../src/router/)。
 
 ## 2. 模块依赖图
 
@@ -505,9 +505,9 @@ graph LR
 
 - [DEVELOPMENT.md](./DEVELOPMENT.md) - 代码开发手册
 - [CONVENTIONS.md](./CONVENTIONS.md) - 代码规范
-- [FEATURES.md](./FEATURES.md) - 功能清单
+- [src/](../../src/) - 页面与业务实现
 - [../README.md](../../README.md) - 项目说明
-- [../../MENU_SPEC.md](../ui-inventory/MENU_SPEC.md) - 菜单页面规格清单
+- [src/router/](../../src/router/) - 页面路由实现
 
 ---
 

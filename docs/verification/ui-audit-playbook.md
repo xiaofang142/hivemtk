@@ -134,7 +134,7 @@ const bad = ev.filter(e => e.method==='Network.responseReceived' && e.params.res
 - 前端 `npx vite build --mode production` 通过（PWA 705 entries）。
 
 ### INV-04a/b/c（3 个 router 守卫失败）根因、误修警示与修复状态
-这 3 个失败原登记于 `docs/architecture/FULL_FEATURE_INVENTORY.md:250-252`，**不是本轮 UI 测试引入，也不能靠"补守卫"修**。已于 **2026-11-25 `2656c5452` 修复并链 A 上线**（见 `PROD_TOPOLOGY_CHANGES.md` 当日条目）；下表为历史根因与实际采用的修法（非最初的设想方案）：
+这 3 个失败来自当时的路由守卫复核，**不是本轮 UI 测试引入，也不能靠"补守卫"修**。已于 **2026-11-25 `2656c5452` 修复并链 A 上线**（见 `PROD_TOPOLOGY_CHANGES.md` 当日条目）；下表为历史根因与实际采用的修法（非最初的设想方案）：
 
 | 缺陷 | 路由 | 根因 | 实际修法（`2656c5452`） |
 |---|---|---|---|

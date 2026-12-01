@@ -133,9 +133,8 @@ Router → Controller → Service → Repository → Model
 
 > 目录即层名：`internal/{router,controller,service,repository,model}`。**本仓库无 `handler` 包**：
 > `internal/controller/` 下控制器类型全为 `XxxController`（如 `CustomerController`）。
-> 2026-11-25 快照为 241 个顶层非测试 `.go`、231 个 `XxxController` struct 类型、`XxxHandler` struct 零命中；
-> 计数方法与最新快照以 `../docs/architecture/FULL_FEATURE_INVENTORY.md` §3 I-04 为准，
-> 不把数量当长期硬编码规则。新增业务域一律按 `controller` 落地，不引入 `handler` 同义词（避免双命名）。
+> 类型与装配直接核对 `internal/controller/`、`internal/router/` 及对应测试，不维护数量快照。
+> 新增业务域一律按 `controller` 落地，不引入 `handler` 同义词（避免双命名）。
 
 ### 各层职责
 
@@ -247,7 +246,7 @@ Router → Controller → Service → Repository → Model
 
 ## 🏆 工程文档索引
 
-- 工程开发文档总索引见 `docs/DEV_DOCS_INDEX.md`；架构决策记录见 `docs/architecture/adr/`。
+- 工程文档入口见 `docs/INDEX.md`；架构决策记录见 `docs/architecture/adr/`。
 - 跨编辑器入口与契约：本仓根 `AGENTS.md`（摘要）→ `docs/standards/AI-EDITOR-CONTRACT.md`（可判定契约）。
 - **spec-kit 资产**（规则 3/规则 4 的执行体，不要凭空捏造流程，一律 Read 这些文件）：
   - 双车道执行手册：`docs/standards/SPEC-KIT-WORKFLOW.md`（分流/命令体/铁律全文）

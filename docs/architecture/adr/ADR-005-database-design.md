@@ -1,6 +1,6 @@
 # ADR-005: 数据库设计（关系建模 + 索引策略）
 
-- **状态**：✅ Accepted（主规范见 [DATABASE_SCHEMA_DEEP_DIVE.md](../DATABASE_SCHEMA_DEEP_DIVE.md)）
+- **状态**：✅ Accepted（实现以 `user-server/internal/model/`、迁移与测试为准）
 - **范围**：所有后端服务的数据建模
 - **原始编号**：DOC-DB-001
 
@@ -15,11 +15,11 @@
 
 ## 决策
 
-**主规范见 [DATABASE_SCHEMA_DEEP_DIVE.md](../DATABASE_SCHEMA_DEEP_DIVE.md)**，包含以下统一约定：
+实现与迁移共同构成当前数据库约定；涉及具体表和字段时，以
+[`user-server/internal/model/`](../../../user-server/internal/model/) 与迁移文件为准：
 
 1. **基类嵌入**：所有表统一嵌入 `BaseModel`，提供 id/created_at/updated_at/deleted_at
-2. **单租户**：项目为本地/私域单租户部署，无 `merchant_id` 字段（依据见主规范 [DATABASE_SCHEMA_DEEP_DIVE.md](../DATABASE_SCHEMA_DEEP_DIVE.md) §3.1/§3.2；旧引用 ADR-003 已作废且编号不复用）
-   > **勘误（2026-10-19）**：「单租户」为旧口径——多租户/租户模型已由 `specs/001-saas-multi-tenant` 确立，`.specify/003-saas-billing-v2` 进一步引入 `tenant_subscriptions` / `subscription_grants` 等租户计费表；本条仅保留其字段命名与基类约定部分，租户维度以上述两份文档为准。
+2. **租户维度**：租户字段、关联关系和隔离行为以当前模型、迁移与测试为准；不要依据历史单租户快照推断字段是否存在
 3. **软删除**：使用 gorm 的 `gorm.DeletedAt`，禁止硬删除（除审计日志）
 4. **字段命名**：
    - 时间：`xxx_at`（如 `created_at`、`published_at`）
@@ -46,8 +46,7 @@
 
 ## 落地
 
-- `DATABASE_SCHEMA_DEEP_DIVE.md` 第 2~4 章
-- `hivemtk/migrations/` 全部 SQL 遵循上述规范
+- `user-server/migrations/` 全部 SQL 遵循上述规范
 - CI 中 `check-db-conventions.sh` 静态扫描（命名/索引/字段）
 
 ## 关联

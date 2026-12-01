@@ -525,15 +525,15 @@ graph TD
 | 五层架构硬约束 + 编码模板 | [../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../../../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md) |
 | 系统级 C4 / Container / Deployment | [../../docs/architecture/ARCHITECTURE_DIAGRAM.md](../../../docs/architecture/ARCHITECTURE_DIAGRAM.md) |
 | 用户/角色/授权三模块 | [../../docs/architecture/USER_SYSTEM.md](../../../docs/architecture/USER_SYSTEM.md) |
-| 菜单与权限设计 | [../../docs/architecture/MENU_PERMISSION_PLAN.md](../../../docs/architecture/MENU_PERMISSION_PLAN.md) |
+| 菜单与权限实现 | [menu.go](../../internal/model/menu.go) |
 | 营销功能模块索引（94+ 子模块） | [../../docs/marketing-features/README.md](../../../docs/marketing-features/README.md) |
-| host 推理栈部署方案 | [../../docs/architecture/HOST_INFERENCE_PLAN.md](../../../docs/architecture/HOST_INFERENCE_PLAN.md) |
+| host 推理栈部署 | [inference-host](../../../scripts/inference-host/README.md) |
 | ADR 决策记录（当前仅有 ADR-001/002/003/004，ADR-008 待补） | [../../../docs/architecture/adr/](../../../docs/architecture/adr/) |
 | 工程级 README | [../README.md](../../README.md) |
 | 函数清单 | `user-server/NEW_FUNCTIONS_INVENTORY.md`（机器生成，.gitignore 排除，不入库） |
 | 代码开发手册 | [./DEVELOPMENT.md](./DEVELOPMENT.md) |
 | 代码规范 | [./CONVENTIONS.md](./CONVENTIONS.md) |
-| 功能清单 | [./FEATURES.md](./FEATURES.md) |
+| 业务实现 | [internal/](../../internal/) |
 
 > ℹ️ **Event Bus ADR 待补**：`main.go` 的 `registerEventSubscribers()` 注释曾引用 `ADR-008 §2.2`，但 `ADR-008` 实为「触达限流策略」（且已合并进 `docs/operations/SLA_SLO.md`），与 Event Bus 无关。
 > 现行 ADR 目录为 001~015 共 14 份，其中 **ADR-003 已作废、缺号不复用**（缺号说明见 [adr/README.md](../../../docs/architecture/adr/README.md)）。Event Bus 订阅者注册规范暂无对应 ADR，补写时请从 **ADR-016** 起顺延；在补齐之前，相关注释已在 `main.go` 中改为说明性描述。

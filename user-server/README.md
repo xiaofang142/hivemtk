@@ -2,7 +2,7 @@
 
 > HiveMtk 的 Go 后端核心服务：多渠道 CDP、ReAct 智能体引擎、RAG 知识库、智能卡片、触达编排都从这里出。覆盖用户端 94 个核心业务模块，Go 1.26 / Gin / GORM,所有客户业务数据本地化存储。项目总览见 [仓库根 README](../README.md)。
 >
-> 推理栈架构：**宿主机 llama.cpp + TEI 兼容服务**（非容器化），数据层（PostgreSQL + Redis）走 Docker。详见 [`../docs/architecture/HOST_INFERENCE_PLAN.md`](../docs/architecture/HOST_INFERENCE_PLAN.md)。
+> 推理栈架构：**宿主机 llama.cpp + TEI 兼容服务**（非容器化），数据层（PostgreSQL + Redis）走 Docker。详见 [宿主机推理脚本](../scripts/inference-host/README.md)。
 >
 > 🚀 **开发体验**：项目内置 [air 热重载](docs/dev/HOT_RELOAD.md)，`make dev` 一行启动，保存 .go / .yaml / .env 即自动重编+重启，**无需手动 `go build` / `docker compose restart`**。
 
@@ -96,7 +96,6 @@ user-server/
 │       ├── DEVELOPMENT.md
 │       ├── ARCHITECTURE.md
 │       ├── CONVENTIONS.md
-│       └── FEATURES.md
 ├── internal/
 │   ├── aiagent/                # 智能体引擎（ReAct / RAG / LLM 抽象）
 │   ├── cache/                  # 缓存抽象（内存 + Redis）
@@ -299,7 +298,7 @@ go run ./cmd/routeinspect -format=md > ROUTES.md
 - 架构图 [../docs/architecture/ARCHITECTURE_DIAGRAM.md](../docs/architecture/ARCHITECTURE_DIAGRAM.md)
 - Go 五层架构规范 [../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md](../docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md)
 - AI Agent 内置工具清单（15 个注册工具口径） [../docs/architecture/agent-tools-inventory.md](docs/AGENT_TOOLS.md)
-- 宿主机推理栈方案 [../docs/architecture/HOST_INFERENCE_PLAN.md](../docs/architecture/HOST_INFERENCE_PLAN.md)
+- [宿主机推理脚本与运行步骤](../scripts/inference-host/README.md)
 - 商户部署手册 [../docs/operations/MERCHANT_DEPLOYMENT.md](../docs/operations/MERCHANT_DEPLOYMENT.md)
 
 ## 📄 许可证

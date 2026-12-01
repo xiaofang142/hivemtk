@@ -187,5 +187,4 @@ if !IsAdmin(role) {
 | `user-server/internal/middleware/permission.go`     | PermissionMiddleware + PermChecker 接口 |
 | `user-server/internal/router/system_user_routes.go` | `/system/users` 路由                    |
 | `user-server/internal/repository/scope/tenant.go`   | tenant scope 角色隔离                     |
-| `docs/architecture/MENU_PERMISSION_PLAN.md`         | 菜单与权限矩阵                               |
-
+| `user-server/internal/model/menu.go`                | 菜单树与权限元数据                           |

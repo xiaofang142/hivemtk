@@ -8,7 +8,7 @@
 - 项目总览：[../../README.md](../../README.md)
 - 架构图：[./ARCHITECTURE.md](./ARCHITECTURE.md)
 - 开发手册：[./DEVELOPMENT.md](./DEVELOPMENT.md)
-- 功能清单：[./FEATURES.md](./FEATURES.md)
+- 页面实现：[src/](../../src/)
 - 术语规范：[../../TERMINOLOGY.md](../../TERMINOLOGY.md)（最高优先级，冲突时以项目级词典为准）
 
 ---
@@ -26,7 +26,7 @@
 - Vue 单文件组件：`.vue`，PascalCase
 - JavaScript 模块：`.js`，camelCase（`content.js` / `useSite.js` / `platform.js`）
 - 配置脚本：`.cjs`（CommonJS）/ `.mjs`（ESM），保持当前后缀
-- 文档：`.md`，全大写 + 下划线分隔（`ARCHITECTURE.md` / `MENU_SPEC.md`）
+- 文档：`.md`，全大写 + 下划线分隔（如 `ARCHITECTURE.md`）
 - **禁止**文件名带版本后缀：`Homepage_v2.vue` / `FeaturesPage-2026.vue` 等一律禁止
 
 ### 1.3 变量名

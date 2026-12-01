@@ -288,7 +288,7 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `CONTENT_GUARD_WORKERS` | `2` | 异步审查 worker 协程数（装配期读一次 ⇒ 改档要重启）。审查跑在专用 worker 里，不占请求协程；调大只加快积压消化，不会让单条审查变快 |
 | `CONTENT_GUARD_BATCH` | `32` | 单轮领取任务条数（worker 从 `guard_tasks` 领批）。配得比 `CONTENT_GUARD_WORKERS` 小不会报错，但每轮必有 worker 空转一次 |
 | `CONTENT_GUARD_POLL_MS` | `2000` | 队列轮询间隔（毫秒）。正常路径靠进程内 notify channel 唤醒，本值只决定"兜底轮询"多快发现漏唤醒的积压（跨进程写入、notify 丢失时的那条保险） |
-| `CONTENT_GUARD_MAX_ATTEMPTS` | `5` | 单条审查任务最多尝试次数。用尽即转 `failed` 死信（不再重试，也不留在 `pending` 里污染积压数）。死信**落表不落日志**：`guard_tasks` 留有 `status=failed` 行与最后一次错误；**本次没有死信列表端点**（`GET /api/manage/content-guard/stats` 只给 `pending_tasks` 与流水线计数），查死信需直查表——已列入 `docs/architecture/CONTENT_MODERATION_RESEARCH.md` §7 差距 |
+| `CONTENT_GUARD_MAX_ATTEMPTS` | `5` | 单条审查任务最多尝试次数。用尽即转 `failed` 死信（不再重试，也不留在 `pending` 里污染积压数）。死信**落表不落日志**：`guard_tasks` 留有 `status=failed` 行与最后一次错误；**本次没有死信列表端点**（`GET /api/manage/content-guard/stats` 只给 `pending_tasks` 与流水线计数），查死信需直查表——异步链路约束见 [ADR-017](architecture/adr/ADR-017-content-guard-async-pipeline.md)。 |
 | `BROWSER_ALLOW_PRIVATE_HOSTS` | 空 | 浏览器自动化导航的私网目的地白名单，逗号分隔：精确主机名、`*.后缀` 通配、IP（可带端口）或 CIDR（`internal/browser_automation/service/navigation_policy.go`，每次判定时读取）。不设时私网、回环、链路本地及云元数据地址一律拒绝。**只给内网测试站点和本地调试开口子**；API 侧的 DNS 判定不代表 Host 侧解析结果，真正的兜底仍是部署网络隔离 |
 | `EMAIL_SMTP_ALLOW_PRIVATE_NETWORKS` | 关 | 允许 SMTP 连接私网地址，例如企业内网中继（`internal/pkg/mail/smtp_guard.go`，按 `strconv.ParseBool` 解析）。不设时 SMTP 目标只能是公网地址 |
 | `EMAIL_SMTP_ALLOW_LOOPBACK` | 关 | 允许 SMTP 连接回环地址，**仅供本地测试中继**（同上文件）。生产环境不应设置 |

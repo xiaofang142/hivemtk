@@ -5,7 +5,7 @@
 >
 > **读者**：实施工程师、运维、运营。
 > **代码基线**：`hivemtk/` 仓库 main 分支，复核日期 2026-10-13。
-> 功能范围请看 [功能文档（人读版）](./FEATURES-FOR-HUMANS.md)。
+> 页面使用见 [快速上手](QUICKSTART-FOR-HUMANS.md)。
 
 ---
 
@@ -366,7 +366,7 @@ make db-up
 diff <(grep -o '^[A-Z_]*' .env) <(grep -o '^[A-Z_]*' .env-example)
 ```
 
-改完代码后建议跑一遍门禁（命令详解见 [操作手册 AI 读版](./OPERATIONS-FOR-AI.md)）：
+改完代码后运行相关门禁（按 [编辑器入口](../../AGENTS.md) 选择对应代码区的检查）：
 
 ```bash
 make lint        # golangci-lint v2.10.0（CI pin 一致）
@@ -380,9 +380,9 @@ make audit       # ~30 项静态门禁，红就得修
 
 | 文档 | 内容 |
 |------|------|
-| [功能文档（人读版）](./FEATURES-FOR-HUMANS.md) | 功能全集与已知限制 |
-| [功能文档（AI 读版）](./FEATURES-FOR-AI.md) | 接口清单、模块地图 |
-| [操作手册（AI 读版）](./OPERATIONS-FOR-AI.md) | 门禁与新增功能流程 |
+| [快速上手](QUICKSTART-FOR-HUMANS.md) | 页面使用与配置 |
+| [后端路由](../../user-server/internal/router/) | 接口与权限装配 |
+| [编辑器入口](../../AGENTS.md) | 门禁与开发约束 |
 | [`../DEPLOYMENT_GUIDE.md`](../DEPLOYMENT_GUIDE.md) | 部署详细指南 |
 | [`../TROUBLESHOOTING.md`](../TROUBLESHOOTING.md) | 故障排查 |
 | [`../PORT_REGISTRY.md`](../PORT_REGISTRY.md) | 端口注册表 |

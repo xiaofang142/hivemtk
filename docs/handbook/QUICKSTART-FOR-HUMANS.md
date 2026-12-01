@@ -10,13 +10,13 @@
 > **权威口径来源**：菜单树逐项对齐 `user-server/internal/model/menu.go` 的 `SystemMenuTree`
 > （后端驱动 RBAC）；智能体表单字段对齐 `user-web/src/views/aiAgent/Edit.vue`。
 > **本手册不写接口调用**——接口/数据结构是开发者视角，需要时查
-> [功能文档（AI 读版）](./FEATURES-FOR-AI.md)与 [`user-server/docs/dev/FEATURES.md`](../../user-server/docs/dev/FEATURES.md)（94 子模块）。
+> [后端路由](../../user-server/internal/router/)与 [数据模型](../../user-server/internal/model/)。
 >
 > | 想做什么 | 看哪份 |
 > |---|---|
-> | 查功能全集与已知限制 | [功能文档（人读版）](./FEATURES-FOR-HUMANS.md) |
+> | 查页面入口 | [菜单树](../../user-server/internal/model/menu.go) |
 > | 查部署 / 配置 / 备份细节 | [操作手册（人读版）](./OPERATIONS-FOR-HUMANS.md) |
-> | 查接口、目录、数据结构 | [功能文档（AI 读版）](./FEATURES-FOR-AI.md) |
+> | 查接口与数据结构 | [路由](../../user-server/internal/router/) · [模型](../../user-server/internal/model/) |
 
 ---
 
@@ -602,7 +602,7 @@ flowchart TB
 
 > 原「桥接凭证」（`/bridge/token`）已退役：页面只保留旧书签兼容并指向渠道识别码；
 > 不要再把它当作扩展鉴权来源。菜单项的权威清单以 `user-server/internal/model/menu.go` 的
-> `SystemMenuTree` 为准（见 [菜单决策](../architecture/USERWEB_MENU_DECISIONS_2026-11-24.md)）。
+> `SystemMenuTree` 为准（见 [菜单实现](../../user-server/internal/model/menu.go)）。
 
 #### 3.7.4 能力运行诊断（`/cap/diagnostics`，admin）
 
@@ -792,7 +792,7 @@ npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 [生成/重置] → 复制明文 → 粘贴到扩展 popup「通道识别码」→ 保存并重连。请求以
 `X-Channel-Identify-Code` 头携带（同时附 `Authorization: Bearer` 以兼容既有反代，但闸门不读它）；服务端 fail-closed：识别码无效时
 上行/下发/ack 一律 401。**旧 `X-Channel-Identify-Code` / Bridge Token 协议已退役，服务端不再接受**，
-不再是鉴权来源（见 [菜单决策](../architecture/USERWEB_MENU_DECISIONS_2026-11-24.md)）。
+不再是鉴权来源（见 [菜单实现](../../user-server/internal/model/menu.go)）。
 重置后旧码仅在短暂在途窗口有效，请同步更新所有扩展/上报端，否则请求被 401 拒绝。
 
 **验证**：popup「测试连接」健康即通；也可在 [能力运行诊断]（`/cap/diagnostics`）看各渠道 ready 状态。
@@ -937,7 +937,7 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 | 14 | 置信度阈值怎么调都不对 | 存在两套置信度体系未打通（G4），阈值语义需人工确认，调参前先看 [置信度看板] 实际用哪套 |
 | 15 | 主动触达绕过同意账 | 客户同意与偏好（`/customer360/consents`）是触达前置事实账；合规责任由部署方承担 |
 
-已知限制全集（G4/G7/G9/G10/G11/G12 + 跨域欠债）见[功能文档 §11](./FEATURES-FOR-HUMANS.md#11-已知限制与缺陷)。
+尚未完成的跨仓事项见工作区根 `docs/未完成任务清单.md`，已实现行为以代码与测试为准。
 
 ---
 
@@ -945,11 +945,11 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 
 | 想查什么 | 去哪 |
 |---------|------|
-| 功能全集 · 渠道矩阵 · AI 引擎 · 已知限制 | [功能文档（人读版）](./FEATURES-FOR-HUMANS.md) |
+| 文档入口 | [文档索引](../INDEX.md) |
 | 部署 · 配置 · 备份恢复 · 安全红线 | [操作手册（人读版）](./OPERATIONS-FOR-HUMANS.md) |
 | 故障排查 | [`../TROUBLESHOOTING.md`](../TROUBLESHOOTING.md) |
 | 部署详细指南（端口/环境变量/密钥轮换/生产模式） | [`../DEPLOYMENT_GUIDE.md`](../DEPLOYMENT_GUIDE.md) |
-| 94 个业务子模块明细（含 API 路由） | [`../../user-server/docs/dev/FEATURES.md`](../../user-server/docs/dev/FEATURES.md) |
+| API 与数据结构 | [后端路由](../../user-server/internal/router/) · [模型](../../user-server/internal/model/) |
 | GEO 模块使用指南 | [`../../user-server/docs/geo-module-guide.md`](../../user-server/docs/geo-module-guide.md) |
 | 消息总线 · 四链路 · 协议 · 默认值 | [`../architecture/MESSAGE_BUS.md`](../architecture/MESSAGE_BUS.md) |
 | Widget 嵌入指南 | [`../architecture/adr/ADR-011-chat-widget-embed.md`](../architecture/adr/ADR-011-chat-widget-embed.md) |

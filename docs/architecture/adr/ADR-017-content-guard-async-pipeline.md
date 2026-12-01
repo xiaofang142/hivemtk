@@ -8,7 +8,7 @@
 | 决策者 | @maintainer-team（阈值/冻结时长属经营口径，已与业务方确认） |
 | 日期 | 2026-10-23 |
 | 适用范围 | `user-server/internal/contentguard/**`、`guard_*` 五张表、`/api/manage/content-guard/*` 15 个端点、`agent_runtime` 入站闸门 |
-| **关联文档** | [CONTENT_MODERATION_RESEARCH.md](../CONTENT_MODERATION_RESEARCH.md)（调研与法条）、[ADR-010](ADR-010-log-masking.md)（脱敏）、[ADR-001](ADR-001-five-layer-architecture.md)（分层） |
+| **关联文档** | [ADR-010](ADR-010-log-masking.md)（脱敏）、[ADR-001](ADR-001-five-layer-architecture.md)（分层） |
 
 ## 背景
 

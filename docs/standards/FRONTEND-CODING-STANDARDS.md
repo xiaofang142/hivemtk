@@ -64,7 +64,7 @@ export const getAsset = (id) => http.get(`/api/v1/local-assets/${id}`);
 
 - 按业务域拆模块：一域一文件放在 `src/router/modules/`，由 `index.js` 汇总。
 - `name` = PascalCase 组件名；`path` = kebab-case。
-- **改路由必须同步 `router-list.md` 台账**（仓根一份、`user-web/` 一份同源）——这是 UI 回归的逐页清单。
+- **改路由必须同步仓根 `router-list.md`**：由 `scripts/gen_router_list.py` 从源码提取，供回归工具读取。
 - 新路由要配新手引导（三层体系，见 `INTERACTION-STANDARDS.md` §5）。
 
 ### 1.4 组件规范
@@ -185,7 +185,7 @@ user-web/bridge/
 1. 改 `user-web/src/**` ⇒ 跑 `cd user-web && npm run lint:check && npm run test`。
 2. 改 `user-web/bridge/**` ⇒ 跑 `cd user-web/bridge && npm run lint && npm run test`。
 3. 新 api 文件必须 named import `{ http }`；**不许** `import request from '@/utils/request'`。
-4. 新增路由 ⇒ 同步 `router-list.md`（仓根 + `user-web/` 两份）。
+4. 新增路由 ⇒ 同步仓根 `router-list.md`。
 5. 改 `channels/*.js` 选择器 ⇒ 先 ego-browser 真机读 DOM，把证据写进提交信息或注释。
 6. 新增渠道 ⇒ manifest matches + channels + content 三处齐，缺一不发。
 7. 扩展发版 ⇒ package.json / manifest.json / release.mjs CHANGELOGS 三处同版本。
@@ -203,7 +203,7 @@ user-web/bridge/
 | 接口信封/toast/i18n/引导 | `docs/standards/INTERACTION-STANDARDS.md` |
 | 测试规范 | `docs/standards/TESTING-STANDARDS.md` |
 | 桥接架构 | `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md`（注意：该目录被 .gitignore 忽略，未入仓） |
-| 路由台账 | `router-list.md` / `user-web/router-list.md` |
+| 路由工具输入 | 仓根 `router-list.md` |
 
 ## 5. embed-sdk（客服 Widget，ADR-011，2026-11-14 补章）
 
