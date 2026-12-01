@@ -116,16 +116,29 @@ func inboxCustomerID(msg *model.MessageHub) string {
 }
 
 func inboxCustomerName(msg *model.MessageHub) string {
-	name := msg.SenderName
+	name := ""
+	// 群聊的展示对象是群，不是最后一个发言人；私聊才用发送者昵称。
+	if msg.IsGroup {
+		name = inboxPeerName(msg)
+	}
 	if name == "" {
-		if peer, ok := msg.Extra["ctx.peer_name"].(string); ok {
-			name = strings.TrimSpace(peer)
-		}
+		name = msg.SenderName
+	}
+	if name == "" {
+		name = inboxPeerName(msg)
 	}
 	if name == "" && inboxCustomerID(msg) == msg.ConversationID {
 		name = cleanConversationTitle(msg.ConversationID)
 	}
 	return name
+}
+
+func inboxPeerName(msg *model.MessageHub) string {
+	if msg == nil || msg.Extra == nil {
+		return ""
+	}
+	peer, _ := msg.Extra["ctx.peer_name"].(string)
+	return strings.TrimSpace(peer)
 }
 
 // inboxCustomerAvatar 会话列表客户头像（M-2 客户头像链路，2026-11-11）：
@@ -959,11 +972,15 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 			from = InboxFromStaff
 		}
 	}
-	customerName := latest.SenderName
+	customerName := ""
+	if latest.IsGroup {
+		customerName = inboxPeerName(latest)
+	}
 	if customerName == "" {
-		if peer, ok := latest.Extra["ctx.peer_name"].(string); ok {
-			customerName = strings.TrimSpace(peer)
-		}
+		customerName = latest.SenderName
+	}
+	if customerName == "" {
+		customerName = inboxPeerName(latest)
 	}
 	if customerName == "" && customerID == conversationID {
 		customerName = cleanConversationTitle(conversationID)

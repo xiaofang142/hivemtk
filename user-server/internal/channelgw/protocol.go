@@ -464,13 +464,22 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if isGroup && groupID == "" {
 		groupID = convKey
 	}
+	ownExtra := m.ownExtra()
+	senderName := m.SenderName
+	peerName := ""
+	if isGroup {
+		peerName = cleanSagexTitle(sagexConversationTitle(ownExtra))
+	}
+	if senderName == "" {
+		senderName = sagexSenderName(ownExtra)
+	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
-		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, groupID, m.SenderID, m.SenderName, isGroup),
+		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, groupID, m.SenderID, senderName, isGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
 		Channel:         m.Channel,
 		SenderID:        m.SenderID,
-		SenderName:      m.SenderName,
+		SenderName:      senderName,
 		SenderAvatar:    model.TruncateMediaURL(m.SenderAvatar),
 		SenderType:      m.SenderType,
 		ReceiverID:      m.ReceiverID,
@@ -511,7 +520,10 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m.GroupName != "" {
 		ev.Extra["group_name"] = m.GroupName
 	}
-	applyIngestExtra(ev, m.ownExtra())
+	if peerName != "" {
+		ev.Extra["ctx.peer_name"] = peerName
+	}
+	applyIngestExtra(ev, ownExtra)
 	return ev
 }
 
@@ -622,6 +634,79 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	applyIngestExtra(ev, it.Extra)
 	applyIngestExtra(ev, frameExtraFor(ev, parent.Extra))
 	return ev
+}
+
+// sagexConversationTitle 从 SageX raw_event 取会话标题。
+// 群聊标题是群名，私聊标题是联系人名；网关脱离 raw_event 后无法再恢复。
+func sagexConversationTitle(extra map[string]any) string {
+	if extra == nil {
+		return ""
+	}
+	raw, _ := extra["raw_event"].(map[string]any)
+	if raw == nil {
+		return ""
+	}
+	conv, _ := raw["conversation"].(map[string]any)
+	if conv == nil {
+		return ""
+	}
+	title, _ := conv["title"].(string)
+	return strings.TrimSpace(title)
+}
+
+// sagexSenderName 从 SageX raw_event 补发送者名称。
+//
+// 通知聚合后 message.sender 可能为空，但 ticker_text 仍保留「发送者: 内容」；
+// 取最后一段冒号前的发送者，避免整条消息因为通知体缺字段就丢掉发送者。
+func sagexSenderName(extra map[string]any) string {
+	if extra == nil {
+		return ""
+	}
+	raw, _ := extra["raw_event"].(map[string]any)
+	if raw == nil {
+		return ""
+	}
+	if msg, _ := raw["message"].(map[string]any); msg != nil {
+		if s, _ := msg["sender"].(string); strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	notif, _ := raw["raw_notification"].(map[string]any)
+	if notif == nil {
+		return ""
+	}
+	ticker, _ := notif["ticker_text"].(string)
+	return sagexTickerSender(ticker)
+}
+
+func sagexTickerSender(ticker string) string {
+	ticker = strings.TrimSpace(ticker)
+	if ticker == "" {
+		return ""
+	}
+	if strings.HasPrefix(ticker, "[") {
+		if i := strings.Index(ticker, "]"); i >= 0 {
+			ticker = strings.TrimSpace(ticker[i+1:])
+		}
+	}
+	parts := strings.Split(ticker, ": ")
+	switch {
+	case len(parts) >= 3:
+		return strings.TrimSpace(parts[len(parts)-2])
+	case len(parts) == 2:
+		return strings.TrimSpace(parts[0])
+	default:
+		return ""
+	}
+}
+
+// cleanSagexTitle 去掉微信/QQ 群通知标题里的「(100条以上新消息)」后缀。
+func cleanSagexTitle(title string) string {
+	title = strings.TrimSpace(title)
+	if i := strings.LastIndex(title, "("); i > 0 && strings.HasSuffix(title, "消息)") {
+		return strings.TrimSpace(title[:i])
+	}
+	return title
 }
 
 // duplicateOutcomePrefixes 服务端「这条已处理过」的**结论短语**，按前缀认。
