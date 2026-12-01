@@ -118,6 +118,15 @@ describe('follow-signal / 渠道 parseMessageItem 集成（system 归类现状�
     expect(parsed.extra[FOLLOW_SIGNAL_SOURCE_KEY]).toBe(FOLLOW_SIGNAL_SOURCES.MUTUAL);
   });
 
+  it('douyin：关注类系统消息可被扫描到，普通系统消息仍被过滤', () => {
+    const a = buildDouyinAdapter();
+    document.body.innerHTML = `<div class="MessageItemTextcontainer">你们已互相关注</div><div class="MessageItemTextcontainer">对方撤回了一条消息</div>`;
+    const items = a.hooks.getMessageItems();
+    const texts = items.map((el) => el.textContent);
+    expect(texts).toContain('你们已互相关注');
+    expect(texts).not.toContain('对方撤回了一条消息');
+  });
+
   it('douyin：普通系统消息（撤回）→ system 归类不变且不打标（无误伤）', () => {
     const a = buildDouyinAdapter();
     const item = sysEl('对方撤回了一条消息', 'system-msg');

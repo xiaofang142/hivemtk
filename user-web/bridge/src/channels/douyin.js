@@ -688,7 +688,9 @@ const hooks = {
       itemSelectors: m.itemSelectors,
       listSelectors: m.listSelectors,
     });
-    const filtered = items.filter((it) => !isListNoise(it) && !isSystemMessage(it));
+    // 关注关系系统文案是「自动关注陌生好友」的唯一信号源：普通系统消息仍过滤，
+    // 只有命中 follow-signal 词表的系统消息进入解析（parseMessageItem 会标 system+extra）。
+    const filtered = items.filter((it) => !isListNoise(it) && (!isSystemMessage(it) || !!followSignalFromSystemText(CHANNELS.DOUYIN, cleanText(it))));
     if (filtered.length) return filtered;
     // 兜底：抖音气泡 class 多变时，用「消息线程容器内的文本叶子」推断气泡。
     // 线程容器 = 最近的可滚动区域（输入框/会话列表之上的公共滚动区）。
@@ -718,7 +720,7 @@ const hooks = {
     // 否则整段线程会被当成一条消息上报（历史回放 + 重复发送的放大器）。
     return SelectorEngine.expandMultiBubbleItems(leafText)
       .filter((el) => !SelectorEngine.isOversizedBubble(el))
-      .filter((el) => !isListNoise(el) && !isSystemMessage(el));
+      .filter((el) => !isListNoise(el) && (!isSystemMessage(el) || !!followSignalFromSystemText(CHANNELS.DOUYIN, cleanText(el))));
   },
   parseMessageItem(item) {
     if (isListNoise(item)) return null;
