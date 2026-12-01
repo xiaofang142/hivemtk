@@ -370,6 +370,16 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	return err
 }
 
+// bridgeHistorySenderUnknown 旧客户端历史回放会把客户气泡标成 outbound，且只写 sender_type=unknown。
+// 只有这种无身份行才允许用后续客户方向证据纠正；明确的 self/agent 行不在此列。
+func bridgeHistorySenderUnknown(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	t, _ := hub.Extra["sender_type"].(string)
+	return t == "unknown"
+}
+
 func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *model.MessageEvent, direction string) error {
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return err
@@ -409,6 +419,24 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 
 	if s.hubRepo != nil && event.EventID != "" {
 		if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if direction == "inbound" && existing.Direction != "inbound" && event.SenderType == "customer" &&
+				bridgeHistorySenderUnknown(existing) {
+				if err := s.hubRepo.CorrectBridgeHistoryDirection(ctx, event.EventID, event.ConversationID,
+					direction, event.SenderType, event.SenderID, event.SenderName); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).
+						Str("event_id", event.EventID).
+						Str("direction", direction).
+						Msg("[Inbox] 修正历史行方向失败")
+				} else {
+					logger.Ctx(ctx).Info().
+						Str("module", "bridge").
+						Str("event_id", event.EventID).
+						Str("old_direction", existing.Direction).
+						Str("new_direction", direction).
+						Str("sender_id", event.SenderID).
+						Msg("[Inbox] 已修正历史行的方向与发送者")
+				}
+			}
 			logger.Ctx(ctx).Info().
 				Str("module", "bridge").
 				Str("event_id", event.EventID).

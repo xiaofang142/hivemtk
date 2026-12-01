@@ -52,7 +52,51 @@ func TestPersistBridgeHistory_StatusReflectsObservedDelivery(t *testing.T) {
 	}
 }
 
-// 方向与发送者身份冲突的历史行无法证明归属，必须丢弃，不能落成待发出站。
+// 旧客户端曾把客户消息回放成 outbound；同一 msg_id 后续带可信方向重报时必须修正，
+// 否则错误行会永久留在收件箱并进入 AI 上下文。
+func TestPersistBridgeHistory_CorrectsDirectionOnRepeat(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	svc := NewInboxIngressService()
+	ctx := context.Background()
+	ev := &model.MessageEvent{
+		Channel:        model.ChannelDouyin,
+		SenderID:       "peer-1",
+		SenderType:     "customer",
+		Content:        "内容太多了，简短一点",
+		EventID:        "hist-correct-1",
+		ConversationID: "conv-hist-correct",
+		MsgType:        "text",
+		Timestamp:      time.Now().Add(-time.Hour),
+		Extra:          map[string]any{"account_id": "12"},
+	}
+	if err := db.Create(&model.MessageHub{
+		MsgID:          ev.EventID,
+		Platform:       ev.Channel,
+		AccountID:      "12",
+		Direction:      "outbound",
+		Status:         "delivered",
+		MsgType:        "text",
+		ConversationID: ev.ConversationID,
+		Content:        ev.Content,
+		Extra:          map[string]any{"sender_type": "unknown"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	ev.SenderName = "做点吃的也不是很难啊"
+	if err := svc.PersistBridgeHistory(ctx, ev, "inbound"); err != nil {
+		t.Fatal(err)
+	}
+
+	var row model.MessageHub
+	if err := db.Where("msg_id = ?", ev.EventID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Direction != "inbound" || row.SenderName != "做点吃的也不是很难啊" {
+		t.Fatalf("direction=%q sender_name=%q，期望 inbound/做点吃的也不是很难啊", row.Direction, row.SenderName)
+	}
+}
+
 func TestPersistBridgeHistory_SkipsDirectionConflict(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := NewInboxIngressService()

@@ -68,6 +68,23 @@ func (r *MessageHubRepository) GetByMsgID(ctx context.Context, msgID string) (*m
 	return &hub, err
 }
 
+// CorrectBridgeHistoryDirection 修正历史回放期间被旧客户端写入错误方向的行。
+// 同一 msg_id + 会话只对应同一条消息，后续客户端用更可靠的方向证据重报时以新证据为准。
+func (r *MessageHubRepository) CorrectBridgeHistoryDirection(ctx context.Context, msgID, conversationID, direction, senderType, senderID, senderName string) error {
+	if r == nil || r.db == nil || msgID == "" {
+		return nil
+	}
+	updates := map[string]any{
+		"direction":   direction,
+		"sender_id":   senderID,
+		"sender_name": senderName,
+	}
+	return r.db.WithContext(ctx).
+		Model(&model.MessageHub{}).
+		Where("msg_id = ? AND conversation_id = ?", msgID, conversationID).
+		Updates(updates).Error
+}
+
 // GetRecentByMsgIDAnyConv 错归去重闸的查找：同一条裸 msg_id（内容哈希，无 #N 后缀）在时间窗内
 // 是否已在**任意会话**入库。不带会话界是故意的——查的就是「别的会话已经收过这条」，但必须带
 // 时间界：msg_id 即内容哈希，不设窗就是「历史上任何会话说过的原话，今天再在别的会话里说一遍
