@@ -579,7 +579,7 @@ await updateRequestConfig()
 - [src/](../../src/) - 页面与业务实现
 - [../../README.md](../../README.md) - 项目说明
 - [src/router/](../../src/router/) - 页面路由实现
-- [../ui-inventory/](../ui-inventory/) - UI 清单文件
+- [src/views/](../../src/views/) - 当前版本的页面实现；历史 UI 清单未纳入当前版本
 
 ---
 
