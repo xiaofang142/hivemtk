@@ -51,7 +51,7 @@ describe('稳定会话与明确方向证据', () => {
     expect(adapter.hooks.parseMessageItem(item).sender_type).toBe('self');
     item.setAttribute('data-hivebridge-message-conversation', 'MS4wLjABAAAA_other_customer');
     const unknown = adapter.hooks.parseMessageItem(item);
-    expect(unknown.sender_type).toBe('customer');
+    expect(unknown.sender_type).toBe('unknown');
     expect(unknown.extra.direction_source).toBe('unknown');
   });
 

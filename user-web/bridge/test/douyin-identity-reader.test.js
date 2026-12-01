@@ -49,16 +49,26 @@ describe('抖音MAIN身份读器：只读字段和会话绑定', () => {
     expect(readDouyinDirection(f.item, B)).toBe('unknown');
   });
 
-  it('无方向、冲突class与React或非法ID不能猜测', () => {
+  it('isFromMe 平台类优先于缺失/冲突的React方向，仍不猜测空证据', () => {
     const f = fixture();
     f.item.classList.add('MessageItemTextisFromMe'); f.message.isMyMessage = false;
     refreshDouyinIdentity(document);
-    expect(readDouyinDirection(f.item, A)).toBe('unknown');
+    expect(readDouyinDirection(f.item, A)).toBe('self');
     delete f.message.isMyMessage; f.item.classList.remove('MessageItemTextisFromMe');
     refreshDouyinIdentity(document);
     expect(readDouyinDirection(f.item, A)).toBe('unknown');
     f.row.setAttribute('data-hivebridge-peer-id', 'conv:同名客户');
     expect(readDouyinPeerIdentity(f.row)).toBe('');
+  });
+
+  it('气泡嵌在 isFromMe 容器内也能识别为自己的消息', () => {
+    const f = fixture();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'MessageItemTextcontainer MessageItemTextisFromMe';
+    f.item.replaceWith(wrapper);
+    wrapper.appendChild(f.item);
+    refreshDouyinIdentity(document);
+    expect(readDouyinDirection(f.item, A)).toBe('self');
   });
 
   it('固定刷新事件同步更新指定节点，不读取事件detail中的参数', () => {

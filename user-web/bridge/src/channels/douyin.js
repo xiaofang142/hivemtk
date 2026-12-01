@@ -750,8 +750,12 @@ const hooks = {
     const { msgType, mediaUrl, text } = extractMessageContent(item);
     if (!text && msgType === 'text') return null; 
     const direction = readDouyinDirection(item, conversationId);
-    // 未知保留客户占位而不是吞消息；明确方向也不替代后端回环防护。
-    const sender_type = direction === 'self' ? SENDER.SELF : FRONTEND_DEFAULT_SENDER_TYPE;
+    // 方向判不出时显式标 unknown：服务端会落库但不触发 AI（方向不可信）。
+    // 绝不能把未知方向默认成 customer —— 平台自己的气泡回放会被当成客户消息，
+    // 进而污染 AI 上下文并形成自我回复循环。
+    const sender_type = direction === 'self'
+      ? SENDER.SELF
+      : direction === 'customer' ? FRONTEND_DEFAULT_SENDER_TYPE : 'unknown';
     // 群聊识别（问题 2）：检测群特征（群标题 / @全员 / 多人昵称前缀）
     const groupInfo = detectGroup(item);
     // 发件人/对方昵称（需求③，修复 1v1 私信发件人为空/字符串 hash）：
@@ -760,13 +764,13 @@ const hooks = {
     //   - 1v1 私信客户消息 → 对方昵称（getPeerName() 抓自聊天 header class）
     //   - 1v1 私信自己消息 → 不需要 sender_name → 留空
     let senderName = groupInfo.senderName || '';
-    if (!senderName && !groupInfo.isGroup && sender_type === SENDER.CUSTOMER) {
+    if (!senderName && !groupInfo.isGroup && direction !== 'self') {
       senderName = getPeerName();
     }
     // M-2 客户头像链路：1v1 客户消息 → 对方头像（getPeerAvatar，与 sender_name 同语义）；
     // 群聊/自己消息留空（成员头像不区分侧别抓取，宁空不错）。
     let senderAvatar = '';
-    if (!groupInfo.isGroup && sender_type === SENDER.CUSTOMER) {
+    if (!groupInfo.isGroup && direction !== 'self') {
       senderAvatar = getPeerAvatar();
     }
     // 兜底 msg_id：优先取 DOM 自带 id，否则按文本内容生成确定性 id。

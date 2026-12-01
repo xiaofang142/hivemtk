@@ -107,14 +107,16 @@ function refreshMessage(item, current) {
   let explicitSelf = false;
   try {
     explicitSelf = item.classList.contains('MessageItemTextisFromMe')
-      || !!(item.closest && item.closest('[class*="is-me" i], [class*="isMe" i], [class*="chatMessageItemSelf" i]'));
+      || !!(item.closest && item.closest('[class*="isFromMe"], [class*="is-me"], [class*="isMe"], [class*="chatMessageItemSelf"]'));
   } catch (_) {  }
   let direction = 'unknown';
   if (values.length && values.every((value) => typeof value === 'boolean' && value === values[0])) {
     direction = values[0] ? 'self' : (explicitSelf ? 'unknown' : 'customer');
   } else if (!values.length && explicitSelf) direction = 'self';
   setEvidence(item, DIRECTION, current && !stale && direction !== 'unknown' ? direction : '');
-  setEvidence(item, CONVERSATION, current && !stale && direction !== 'unknown' ? current : '');
+  // 会话证据与方向证据分开：方向不确定时仍要证明气泡属于当前会话，
+  // readDouyinDirection 才能安全地用 isFromMe 容器类补 self。
+  setEvidence(item, CONVERSATION, current && !stale ? current : '');
   setEvidence(item, STALE, current && stale ? current : '');
 }
 
@@ -136,11 +138,18 @@ export function readDouyinPeerIdentityLoose(row) {
 }
 
 export function readDouyinDirection(item, conversationId) {
-  if (!validLoosePeer(conversationId)) return 'unknown';
   const element = item?.matches(MESSAGE) ? item : item?.querySelector(MESSAGE) || item?.closest(MESSAGE);
+  if (!validLoosePeer(conversationId)) return 'unknown';
   if (!element || element.getAttribute(CONVERSATION) !== conversationId) return 'unknown';
   const direction = element.getAttribute(DIRECTION);
-  return direction === 'self' || direction === 'customer' ? direction : 'unknown';
+  if (direction === 'customer') return 'customer';
+  // 「我的」气泡最稳定的证据是 isFromMe 祖先类：抖音把容器类名写成
+  // MessageItemTextcontainer MessageItemTextisFromMe，React fiber 缺失时仍可用。
+  // 只在会话证据匹配后采信，避免切换会话时把旧气泡重绑给新客户。
+  try {
+    if (element.closest?.('[class*="isFromMe"]')) return 'self';
+  } catch (_) {  }
+  return direction === 'self' ? 'self' : 'unknown';
 }
 
 export function requestDouyinIdentityRefresh(root = document) {

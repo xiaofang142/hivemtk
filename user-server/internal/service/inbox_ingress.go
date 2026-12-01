@@ -267,6 +267,45 @@ func (s *InboxIngressService) SetBridgeFollowService(svc *BridgeFollowService) {
 	s.bridgeFollow = svc
 }
 
+// inboundDirectionUnverified 判断桥接入站的方向是否不可信：扩展明确上报
+// direction_observed=unknown，或 sender_type 归一后仍是 unknown。这类消息可能是
+// 平台自己发出的气泡（历史回放/回显）被误判为客户消息，落库后进入 AI 上下文会
+// 触发自我回复循环，因此只允许查询与人工查看，绝不自动触发 AI。
+func inboundDirectionUnverified(event *model.MessageEvent) bool {
+	if event == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(event.SenderType), "unknown") {
+		return true
+	}
+	if event.Extra == nil {
+		return false
+	}
+	v, ok := event.Extra["direction_observed"]
+	if !ok {
+		return false
+	}
+	s, _ := v.(string)
+	return strings.EqualFold(strings.TrimSpace(s), "unknown")
+}
+
+// hubDirectionUnverified 是 inboundDirectionUnverified 的已落库版本：recheck 只看
+// 库里的最后一条入站，必须同样认 extra.direction_observed / sender_type 标记。
+func hubDirectionUnverified(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	if v, ok := hub.Extra["sender_type"].(string); ok && strings.EqualFold(strings.TrimSpace(v), "unknown") {
+		return true
+	}
+	v, ok := hub.Extra["direction_observed"]
+	if !ok {
+		return false
+	}
+	s, _ := v.(string)
+	return strings.EqualFold(strings.TrimSpace(s), "unknown")
+}
+
 // followSignalOfEvent 从事件 Extra 提取 M-6 关注信号（未标记返回空串）。
 // 键经 channelgw 显式白名单（IngestExtraAllowKeys）透传，键名与扩展端 follow-signal.js 一致。
 func followSignalOfEvent(event *model.MessageEvent) (marked bool, signal string) {
@@ -761,6 +800,18 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		return result, nil
 	}
 
+	if inboundDirectionUnverified(event) {
+		result.QueuedForAI = false
+		result.Reason = "sender direction unverified; persisted only (方向不可信不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "direction_unverified")
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 方向不可信：仅落库不触发 AI")
+		return result, nil
+	}
+
 	if s.hubRepo != nil {
 		unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, event.ConversationID, InboxReplyWindow)
 		if err != nil {
@@ -1161,6 +1212,13 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
 			Msg("[Inbox][Recheck] 获取最后一条客户消息失败，跳过补触发")
+		return
+	}
+	if hubDirectionUnverified(last) {
+		logger.Ctx(ctx).Info().
+			Str("conv_id", conversationID).
+			Str("msg_id", last.MsgID).
+			Msg("[Inbox][Recheck] 最后一条入站方向不可信，跳过补触发")
 		return
 	}
 
