@@ -14,10 +14,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/geo/dto"
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/repository"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -31,6 +33,73 @@ func platformTestService(t *testing.T) (*PlatformService, repository.GeoArticleR
 	recordRepo := repository.NewGeoPublishRecordRepositoryWithDB(db)
 	articleRepo := repository.NewGeoArticleRepositoryWithDB(db)
 	return NewPlatformService(accountRepo, recordRepo, articleRepo), articleRepo, recordRepo
+}
+
+type publishResultContextKey struct{}
+
+type publishResultContextRepo struct {
+	repository.GeoPublishRecordRepository
+	update func(context.Context, *model.GeoPublishRecord) error
+}
+
+func (r *publishResultContextRepo) UpdateResult(ctx context.Context, record *model.GeoPublishRecord) error {
+	return r.update(ctx, record)
+}
+
+func TestPlatformService_PublishResultWriteContext(t *testing.T) {
+	for _, status := range []string{PublishStatusCopied, PublishStatusFailed} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.WithValue(context.Background(), publishResultContextKey{}, "publish-review")
+			ctx = tenant.WithTenantID(ctx, 43)
+			ctx, cancel := context.WithTimeout(ctx, time.Hour)
+			defer cancel()
+			cancel()
+
+			var writeCtx context.Context
+			updates := 0
+			repo := &publishResultContextRepo{update: func(ctx context.Context, record *model.GeoPublishRecord) error {
+				updates++
+				writeCtx = ctx
+				if ctx.Err() != nil {
+					t.Errorf("请求已取消不应阻止终态回填，实际: %v", ctx.Err())
+				}
+				deadline, ok := ctx.Deadline()
+				remaining := time.Until(deadline)
+				if !ok || remaining <= 0 || remaining > 5*time.Second {
+					t.Errorf("回填必须有独立且不超过 5 秒的预算，实际 deadline=%v remaining=%v", ok, remaining)
+				}
+				if id, ok := tenant.FromContext(ctx); !ok || id != 43 {
+					t.Errorf("回填必须保留原租户，实际 tenant=%d bound=%v", id, ok)
+				}
+				if ctx.Value(publishResultContextKey{}) != "publish-review" {
+					t.Error("回填必须保留请求上下文的值")
+				}
+				if record.Status != status {
+					t.Errorf("回填状态应为 %s，实际 %s", status, record.Status)
+				}
+				return context.DeadlineExceeded
+			}}
+			svc := &PlatformService{recordRepo: repo}
+			record := &model.GeoPublishRecord{ID: "publish-review", Platform: "webhook"}
+			if status == PublishStatusCopied {
+				resp := svc.markPublished(ctx, record, "https://example.com/published")
+				if resp.Status != PublishStatusCopied || resp.ID != record.ID || resp.PublishedURL != record.PublishedURL {
+					t.Fatalf("台账回填超时不能改写远端成功结果，实际: %+v", resp)
+				}
+			} else {
+				svc.markPublishFailed(ctx, record, "remote rejected")
+				if record.Error != "remote rejected" {
+					t.Fatalf("回填失败不能覆盖远端错误，实际: %s", record.Error)
+				}
+			}
+			if updates != 1 {
+				t.Fatalf("终态回填应仅执行一次，实际 %d 次", updates)
+			}
+			if writeCtx.Err() != context.Canceled {
+				t.Fatalf("返回后必须释放回填上下文，实际: %v", writeCtx.Err())
+			}
+		})
+	}
 }
 
 func TestPlatformService_PublishWordPress(t *testing.T) {

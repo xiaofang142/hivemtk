@@ -32,6 +32,8 @@ const (
 	PublishStatusFailed  = "failed"
 )
 
+const geoPublishResultWriteTimeout = 5 * time.Second
+
 type platformDef struct {
 	Name        string
 	DisplayName string
@@ -548,10 +550,12 @@ func (s *PlatformService) beginPublishRecord(ctx context.Context, articleID, pla
 }
 
 func (s *PlatformService) markPublished(ctx context.Context, record *model.GeoPublishRecord, publishedURL string) *dto.PublishResponse {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), geoPublishResultWriteTimeout)
+	defer cancel()
 	record.Status = PublishStatusCopied
 	record.PublishedURL = publishedURL
 	record.PublishedAt = time.Now()
-	if err := s.recordRepo.UpdateResult(context.WithoutCancel(ctx), record); err != nil {
+	if err := s.recordRepo.UpdateResult(writeCtx, record); err != nil {
 		logger.Errorf("GEO 发布已成功但回填发布记录失败 record=%s platform=%s url=%s: %v", record.ID, record.Platform, publishedURL, err)
 	}
 	return &dto.PublishResponse{
@@ -562,9 +566,11 @@ func (s *PlatformService) markPublished(ctx context.Context, record *model.GeoPu
 }
 
 func (s *PlatformService) markPublishFailed(ctx context.Context, record *model.GeoPublishRecord, errMsg string) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), geoPublishResultWriteTimeout)
+	defer cancel()
 	record.Status = PublishStatusFailed
 	record.Error = errMsg
-	if err := s.recordRepo.UpdateResult(context.WithoutCancel(ctx), record); err != nil {
+	if err := s.recordRepo.UpdateResult(writeCtx, record); err != nil {
 		logger.Errorf("GEO 回填发布失败记录失败 record=%s platform=%s: %v", record.ID, record.Platform, err)
 	}
 }
