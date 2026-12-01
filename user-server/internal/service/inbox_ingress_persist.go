@@ -72,7 +72,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		occurredAt = messageTime
 	}
 
-	clientSeq := event.ClientSeq
 	replyToSeq := event.ReplyToSeq
 	occurredPtr := occurredAt
 	direction := "inbound"
@@ -122,7 +121,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		IsRead:             false,
 		SentAt:             sentAt,
 		OccurredAt:         &occurredPtr,
-		ClientSeq:          &clientSeq,
 		ConversationKey:    event.ConversationKey,
 		ReplyToEventID:     event.ReplyToEventID,
 		ReplyToSeq:         &replyToSeq,
@@ -130,6 +128,10 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		Visibility:         visibility.Visibility,
 		AudienceJSON:       append([]string{}, visibility.Audience...),
 		VisibilityEvidence: visibility.Evidence,
+	}
+	if event.ClientSeq != 0 {
+		clientSeq := event.ClientSeq
+		hub.ClientSeq = &clientSeq
 	}
 
 	// dedup_hash 列与 interceptInbound 的 Redis 窗口键共用 MediaAwareDedupInput（F1 收口）：
@@ -268,14 +270,9 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {
 			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, s.hubRepo); uerr != nil {
-				if isDuplicateKey(uerr) {
-					logger.Warnf("[Inbox] message_hub duplicate msg_id (idempotent skip): msg_id=%s session=%s",
-						event.EventID, event.SessionID)
-					return nil
-				}
-				return uerr
+				return s.hubRepo.ResolveMessageCreateError(ctx, hub, uerr)
 			}
-			persisted = true
+			persisted = hub.ID != 0
 			ingestCompleted := time.Now()
 
 			tracing.RecordNode(ctx, tracing.NodeSpan{
@@ -325,12 +322,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			return nil
 		}
 		if cerr := s.hubRepo.Create(ctx, hub); cerr != nil {
-			if isDuplicateKey(cerr) {
-				logger.Warnf("[Inbox] message_hub duplicate msg_id (idempotent skip): msg_id=%s session=%s",
-					event.EventID, event.SessionID)
-				return nil
-			}
-			return cerr
+			return s.hubRepo.ResolveMessageCreateError(ctx, hub, cerr)
 		}
 		persisted = true
 		ingestCompleted := time.Now()
@@ -596,13 +588,7 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		}
 	}
 	if err := s.hubRepo.Create(ctx, hub); err != nil {
-
-		if isDuplicateKey(err) {
-			logger.Warnf("[Inbox] message_hub duplicate msg_id (history idempotent skip): msg_id=%s session=%s",
-				event.EventID, event.ConversationID)
-			return nil
-		}
-		return err
+		return s.hubRepo.ResolveMessageCreateError(ctx, hub, err)
 	}
 
 	// 历史帧是回放事实，不是待下发队列：这里绝不发布 SSE。发布会让扩展把同一条文案
