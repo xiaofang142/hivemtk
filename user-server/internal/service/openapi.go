@@ -529,8 +529,10 @@ func (s *OpenAPIService) recordSyncError(ctx context.Context, src *model.Knowled
 	_ = s.srcRepo.UpdateSyncStatus(ctx, src.ID, "failed", errMsg, 0)
 }
 
-// encryptAuthConfig 把 auth_config 中的敏感字段（token/key/secret/password）加密为
-// `enc:v1:...`，已是密文或掩码的值跳过（F-S066-03）。
+// encryptAuthConfig 把 auth_config 中疑似凭据字段（统一判定见
+// knowledgemodel.IsSensitiveAuthConfigKey）加密为 `enc:v1:...`，已是密文或掩码的
+// 值跳过（F-S066-03 / F-S166-01）。嵌套对象与数组由
+// knowledgemodel.TransformAuthConfigSecrets 递归处理。
 //
 // MASTER_KEY 缺失时 secrets.Ready() 为 false：与导入凭证同口径降级为明文（启动期
 // 已有 WARN），不阻断保存；生产装配层已按 config 决定是否 fail-fast。
@@ -538,86 +540,57 @@ func (s *OpenAPIService) encryptAuthConfig(_ context.Context, src *model.Knowled
 	if src.AuthConfig == "" || !secrets.Ready() {
 		return nil
 	}
-	cfg := parseJSONField(src.AuthConfig)
-	changed := false
-	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
-		v, ok := cfg[k].(string)
-		if !ok || v == "" || secrets.IsCiphertextFormat(v) || knowledgemodel.IsMaskedSecret(v) {
-			continue
+	var encErr error
+	out, changed, err := knowledgemodel.TransformAuthConfigSecrets(src.AuthConfig, func(v string) (string, bool) {
+		if encErr != nil || v == "" || secrets.IsCiphertextFormat(v) || knowledgemodel.IsMaskedSecret(v) {
+			return v, false
 		}
 		enc, err := secrets.EncryptString(v)
 		if err != nil {
-			return err
+			encErr = err
+			return v, false
 		}
-		cfg[k] = enc
-		changed = true
+		return enc, true
+	})
+	if encErr != nil {
+		return encErr
 	}
-	if !changed {
+	// 非法 JSON/顶层非对象：保持历史 no-op 行为，脏值不阻断保存。
+	if err != nil || !changed {
 		return nil
 	}
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	src.AuthConfig = string(raw)
+	src.AuthConfig = out
 	return nil
 }
 
 // decryptAuthConfig 返回解密后的 auth_config（仅用于内部发起请求，绝不回给客户端）。
-// 解密失败的字段保留原值，交由认证失败路径统一收敛。
+// 只处理疑似凭据字段中的 enc:v1 密文；解密失败的字段保留密文，交由认证失败路径
+// 统一收敛（fail-closed，绝不把密文当明文使用）。
 func decryptAuthConfig(raw string) string {
 	if raw == "" || !secrets.Ready() {
 		return raw
 	}
-	cfg := parseJSONField(raw)
-	changed := false
-	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
-		v, ok := cfg[k].(string)
-		if !ok || !secrets.IsCiphertextFormat(v) {
-			continue
+	out, changed, err := knowledgemodel.TransformAuthConfigSecrets(raw, func(v string) (string, bool) {
+		if !secrets.IsCiphertextFormat(v) {
+			return v, false
 		}
 		plain, err := secrets.DecryptString(v)
 		if err != nil {
-			continue
+			return v, false
 		}
-		cfg[k] = plain
-		changed = true
-	}
-	if !changed {
+		return plain, true
+	})
+	if err != nil || !changed {
 		return raw
 	}
-	out, err := json.Marshal(cfg)
-	if err != nil {
-		return raw
-	}
-	return string(out)
+	return out
 }
 
 // mergeMaskedAuthConfig 处理「前端把 GET 到的掩码串原样 PUT 回来」：
-// 敏感字段是 "****xxxx" 时保留库中密文，其余字段按请求覆盖。
+// 疑似凭据字段是 "****xxxx"（含嵌套 headers/数组）时保留库中同一路径的密文，
+// 其余字段按请求覆盖。
 func mergeMaskedAuthConfig(existingRaw, incomingRaw string) string {
-	if !strings.Contains(incomingRaw, "****") {
-		return incomingRaw
-	}
-	existing := parseJSONField(existingRaw)
-	incoming := parseJSONField(incomingRaw)
-	if len(incoming) == 0 {
-		return incomingRaw
-	}
-	for _, k := range knowledgemodel.SensitiveAuthConfigKeys() {
-		v, ok := incoming[k].(string)
-		if !ok || !knowledgemodel.IsMaskedSecret(v) {
-			continue
-		}
-		if old, ok2 := existing[k].(string); ok2 {
-			incoming[k] = old
-		}
-	}
-	out, err := json.Marshal(incoming)
-	if err != nil {
-		return incomingRaw
-	}
-	return string(out)
+	return knowledgemodel.MergeMaskedAuthConfig(existingRaw, incomingRaw)
 }
 
 func parseJSONField(s string) map[string]any {

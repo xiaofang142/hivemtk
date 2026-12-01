@@ -11,7 +11,12 @@ type DoNotContactService = dnc.DoNotContactService
 
 type PhoneToOneIDResolver = dnc.PhoneToOneIDResolver
 
+type EmailToOneIDResolver = dnc.EmailToOneIDResolver
+
 const PhoneOneIDPrefix = dnc.PhoneOneIDPrefix
+
+// EmailOneIDPrefix 邮箱维度归一键前缀（与 email 首身份客户的 UnifiedID 同形）。
+const EmailOneIDPrefix = dnc.EmailOneIDPrefix
 
 func NewDoNotContactService(repo repository.CustomerDoNotContactRepository) *DoNotContactService {
 	return dnc.NewDoNotContactService(repo)
