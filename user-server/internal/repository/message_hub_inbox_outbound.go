@@ -137,11 +137,10 @@ func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTi
 	}
 	reclaimed = res.RowsAffected
 
-	// c. 陈旧非终态老化（全表；staleAfter<=0 视为关闭老化）
 	if staleAfter > 0 {
 		staleCutoff := now.Add(-staleAfter)
 		res = r.db.WithContext(ctx).Model(&model.MessageHub{}).
-			Where("direction = 'outbound' AND status IN ('pending', 'inflight') AND created_at < ?", staleCutoff).
+			Where("direction = 'outbound' AND status = 'pending' AND created_at < ?", staleCutoff).
 			Where(outboundDeliveryPredicate("")).
 			Where("push_attempts < ?", MaxOutboundPushAttempts).
 			Updates(map[string]any{
@@ -517,17 +516,6 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatus(
 	return updatedIDs, affectedRows, nil
 }
 
-// AckOutboundDeliveredBatchReturningWithStatusFenced CH-37b 刀2：claim 栅栏版详细 ack 条件更新。
-// 与 AckOutboundDeliveredBatchReturningWithStatus 同构（事务内 FOR UPDATE 取号 + 条件更新），
-// 差别仅在谓词：status 收紧为 'inflight' 且追加 claimed_at IN (调用方所见集合)——
-// 仅当行仍是「调用方认领的那一次」才翻转（乐观并发，防 30s 认领租约回收重领后旧 acker
-// 覆盖新一轮认领）。无 DDL：谓词完全落在既有 claimed_at 列上，不动索引不动 schema。
-//
-// 批量语义（一批多行各自 claimed_at）：谓词用本批 msgIDs 对应的 claimed_at 去重集合
-// 单条 UPDATE 放行，逐行结果经返回的 updatedIDs 区分——未翻转的行由 service 层按既有
-// 「toAck 但未更新」路径归 duplicate。claimedAtByMsgID 中键不属于本批 msgIDs 的条目
-// 不参与谓词；行无对应条目则不可能翻转（栅栏是白名单语义，不是黑名单）。
-// 集合内撞值（同批两行共用同一 claimed_at 瞬时值）是纳秒级时钟碰撞，忽略。
 func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFenced(
 	ctx context.Context,
 	channel, accountID, conversationID, terminalStatus string,
@@ -537,37 +525,31 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 	if r.db == nil || len(msgIDs) == 0 || len(claimedAtByMsgID) == 0 {
 		return nil, 0, nil
 	}
-	// CH-37b 刀4：terminalStatus 扩为三值（delivered/failed/unknown），与无栅栏版同词表。
-	// 栅栏谓词（status='inflight' AND claimed_at IN ...）对 unknown 行天然不匹配——
-	// 行一旦落 unknown 就不再被任何 ack 翻转，对账只能走 ReconcileUnknownOutbound。
 	if !model.IsBridgeAckTerminalStatus(terminalStatus) {
 		return nil, 0, fmt.Errorf("invalid terminal status: %q", terminalStatus)
 	}
-	// 栅栏值域收紧到本批 msgIDs：键不在批内的条目绝不参与谓词。
-	leaseValues := make([]time.Time, 0, len(msgIDs))
-	seenLease := make(map[time.Time]struct{}, len(msgIDs))
+	leasePairs := make([]clause.Expression, 0, len(msgIDs))
+	seenMessages := make(map[string]struct{}, len(msgIDs))
 	for _, id := range msgIDs {
-		t, ok := claimedAtByMsgID[id]
+		lease, ok := claimedAtByMsgID[id]
 		if !ok {
 			continue
 		}
-		if _, dup := seenLease[t]; dup {
+		if _, dup := seenMessages[id]; dup {
 			continue
 		}
-		seenLease[t] = struct{}{}
-		leaseValues = append(leaseValues, t)
+		seenMessages[id] = struct{}{}
+		leasePairs = append(leasePairs, clause.Expr{SQL: "(msg_id = ? AND claimed_at = ?)", Vars: []any{id, lease}})
 	}
-	if len(leaseValues) == 0 {
+	if len(leasePairs) == 0 {
 		return nil, 0, nil
 	}
 	updatedIDs = make([]string, 0, len(msgIDs))
 
-	// 事务内 FOR UPDATE 取号 + 条件更新（与无栅栏版同构，仅谓词收紧）
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sel := tx.Model(&model.MessageHub{}).
-			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? "+
-				"AND status = 'inflight' AND claimed_at IN ?",
-				channel, accountID, msgIDs, leaseValues)
+			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND status = 'inflight'", channel, accountID).
+			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
 			sel = sel.Where("conversation_id = ?", conversationID)
 		}
@@ -579,9 +561,8 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 			return nil
 		}
 		upd := tx.Model(&model.MessageHub{}).
-			Where("platform = ? AND account_id = ? AND msg_id IN ? "+
-				"AND status = 'inflight' AND claimed_at IN ?",
-				channel, accountID, updatedIDs, leaseValues)
+			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status = 'inflight'", channel, accountID, updatedIDs).
+			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
 			upd = upd.Where("conversation_id = ?", conversationID)
 		}
