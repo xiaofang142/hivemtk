@@ -1172,8 +1172,8 @@ func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID
 	}
 	logger.Ctx(ctx).Warn().
 		Str("conv_id", conversationID).
-		Msg("[Ingest] 入库锁被占用（重试耗尽），跳过本次（前端将重新上报，DB 唯一约束保证幂等）")
-	return false, nil
+		Msg("[Ingest] 入库锁被占用（重试耗尽），拒绝确认未落库事件")
+	return false, fmt.Errorf("ingestion lock retries exhausted for conversation %s", conversationID)
 }
 
 func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, conversationID, sessionID string) {
