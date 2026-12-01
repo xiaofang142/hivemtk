@@ -124,6 +124,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		OccurredAt:         &occurredPtr,
 		ClientSeq:          &clientSeq,
 		ConversationKey:    event.ConversationKey,
+		InstallationID:     event.InstallationID,
 		ReplyToEventID:     event.ReplyToEventID,
 		ReplyToSeq:         &replyToSeq,
 		Extra:              nil,
@@ -481,6 +482,15 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		AIAgent:   event.AIAgent,
 		IsRead:    direction == "outbound",
 		SentAt:    event.Timestamp,
+	}
+	// 历史帧是已在平台上发生的事实：入站已收到、出站已由账号发出。
+	// 若留空，数据库默认把出站行写成 pending，扩展开机回放历史时会把
+	// 客户消息/自己此前的回复当成待发送队列重新发出去。
+	switch direction {
+	case "outbound":
+		hub.Status = "delivered"
+	case "inbound":
+		hub.Status = "received"
 	}
 	if IsPlatformSystemNotice(event.Content) {
 		if event.Extra == nil {
