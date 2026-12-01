@@ -694,7 +694,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupFeishuRoutes(auth, gormDB)
 
-		bridgeIngressSvc = service.NewInboxIngressService()
+		bridgeIngressSvc = service.NewInboxIngressService(service.NewBridgeAccountOutboundAuthorizer())
 
 		setupWechatRoutes(auth, gormDB, bridgeIngressSvc)
 
