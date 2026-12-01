@@ -3,6 +3,8 @@ package service
 import (
 	"testing"
 	"time"
+
+	"hivemtk-user/internal/model"
 )
 
 // LM-09 正例：尾触发保留最新水位，最大等待有确定结果；旧水位后到不覆盖新水位。
@@ -77,5 +79,13 @@ func TestLeadMining_CompleteTailClearsWatermarkAndCandidate(t *testing.T) {
 	}
 	if _, ok := s.tailHubs.Load("k"); ok {
 		t.Fatal("completeTail 后必须删除重放候选")
+	}
+}
+
+func TestLeadMining_EnqueueSkipsGroupConversations(t *testing.T) {
+	s := &Service{queue: make(chan *model.MessageHub, 1)}
+	s.Enqueue(&model.MessageHub{MsgID: "hub:group:1", IsGroup: true, GroupID: "g1", Direction: "inbound"})
+	if got := len(s.queue); got != 0 {
+		t.Fatalf("group message must not enter lead-mining queue, got %d", got)
 	}
 }

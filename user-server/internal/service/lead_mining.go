@@ -364,6 +364,10 @@ func (s *Service) Enqueue(hub *model.MessageHub) {
 	if s == nil || hub == nil {
 		return
 	}
+	// 群消息只入库与展示，不进入线索尾判：群会话数量与噪声会把共享 LLM 配额打满。
+	if hub.IsGroup {
+		return
+	}
 	if s.tail == nil {
 		select {
 		case s.queue <- hub:
@@ -513,6 +517,9 @@ func leadSideEffectsEligible(jd *LeadJudgement, evidenceComplete bool, minScore 
 
 func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...bool) {
 	if hub == nil || hub.Direction != "inbound" {
+		return
+	}
+	if hub.IsGroup {
 		return
 	}
 	// LM-09：尾判重放通过 variadic / context 传入，跳过 60 秒防抖直接分析末条。
