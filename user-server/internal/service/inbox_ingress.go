@@ -344,6 +344,16 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 		return
 	}
 	marked, signal := followSignalOfEvent(event)
+	// 陌生人私信不一定带平台「非好友」系统文案。首次入站（同会话此前无入站）
+	// 且发生在近 10 分钟内，视为陌生人首触，按 not_mutual 处理以便回关。
+	if !marked && s.hubRepo != nil && event.SenderType == "customer" && !event.IsGroup &&
+		!event.Timestamp.IsZero() && time.Since(event.Timestamp) < 10*time.Minute {
+		accountID := resolveAccountID(event)
+		prior, err := s.hubRepo.CountPriorInbound(ctx, event.Channel, accountID, event.ConversationID, event.EventID)
+		if err == nil && prior == 0 {
+			marked, signal = true, model.FollowSignalNotMutual
+		}
+	}
 	if !marked {
 		return
 	}

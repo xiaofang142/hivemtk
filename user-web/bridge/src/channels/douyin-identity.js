@@ -106,8 +106,7 @@ function refreshMessage(item, current) {
   if (current && !stale) messageBindings.set(item, { conversation: current, entity: entity || item });
   let explicitSelf = false;
   try {
-    explicitSelf = item.classList.contains('MessageItemTextisFromMe')
-      || !!(item.closest && item.closest('[class*="isFromMe"], [class*="is-me"], [class*="isMe"], [class*="chatMessageItemSelf"]'));
+    explicitSelf = item.classList.contains('MessageItemTextisFromMe');
   } catch (_) {  }
   let direction = 'unknown';
   if (values.length && values.every((value) => typeof value === 'boolean' && value === values[0])) {
@@ -143,11 +142,10 @@ export function readDouyinDirection(item, conversationId) {
   if (!element || element.getAttribute(CONVERSATION) !== conversationId) return 'unknown';
   const direction = element.getAttribute(DIRECTION);
   if (direction === 'customer') return 'customer';
-  // 「我的」气泡最稳定的证据是 isFromMe 祖先类：抖音把容器类名写成
-  // MessageItemTextcontainer MessageItemTextisFromMe，React fiber 缺失时仍可用。
-  // 只在会话证据匹配后采信，避免切换会话时把旧气泡重绑给新客户。
+  // 「我的」气泡只认元素自身的 isFromMe 类。祖先类可能落在会话容器上，
+  // 曾把客户气泡误判成 self 并回灌 outbox；宁可 unknown 也不误判。
   try {
-    if (element.closest?.('[class*="isFromMe"]')) return 'self';
+    if (element.classList?.contains('MessageItemTextisFromMe')) return 'self';
   } catch (_) {  }
   return direction === 'self' ? 'self' : 'unknown';
 }

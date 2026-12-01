@@ -24,6 +24,22 @@ func (r *MessageHubRepository) GetLastByPlatformAccount(ctx context.Context, pla
 	return &msg, nil
 }
 
+// CountPriorInbound 统计同一会话在指定消息之前是否已有入站（用于判断陌生人首触）。
+func (r *MessageHubRepository) CountPriorInbound(ctx context.Context, channel, accountID, conversationID, excludeMsgID string) (int64, error) {
+	if r == nil || r.db == nil || conversationID == "" {
+		return 0, nil
+	}
+	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("platform = ? AND conversation_id = ? AND direction = ? AND msg_id <> ?",
+			channel, conversationID, "inbound", excludeMsgID)
+	if accountID != "" {
+		q = q.Where("account_id = ?", accountID)
+	}
+	var n int64
+	err := q.Count(&n).Error
+	return n, err
+}
+
 // undeliveredOutboundCond 排除投递失败的出站行（客户从未收到，不能充当「已回复」证据）。
 // status 列可空（历史/直插行为 NULL），必须 NULL 安全比较，否则正常出站被误滤、补触发风暴复发。
 const undeliveredOutboundCond = "NOT (direction = ? AND COALESCE(status, '') = ?)"

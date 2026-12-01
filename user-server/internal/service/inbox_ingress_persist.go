@@ -124,6 +124,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		OccurredAt:         &occurredPtr,
 		ClientSeq:          &clientSeq,
 		ConversationKey:    event.ConversationKey,
+		InstallationID:     event.InstallationID,
 		ReplyToEventID:     event.ReplyToEventID,
 		ReplyToSeq:         &replyToSeq,
 		Extra:              nil,
@@ -138,6 +139,11 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 	if hub.Direction == "inbound" {
 		hub.Status = "received"
+	}
+	// 网关上报的 outbound 是平台上已发生的事实（自己/账号此前发出的气泡），
+	// 不是待发送队列；必须落 delivered，否则历史回放与方向回声会被再次推送。
+	if hub.Direction == "outbound" {
+		hub.Status = "delivered"
 	}
 	if notice && hub.Direction == "outbound" {
 		hub.Status = "received" // 公告留痕即可，永不进下行队列（不浪费平台额度）
