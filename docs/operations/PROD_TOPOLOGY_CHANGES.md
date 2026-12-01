@@ -1489,3 +1489,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 修复前启用 3 分钟：尾判重放 483、429 617、all providers failed 142；修复后启用 150 秒：尾判重放 48（仅 2 个 `c:` 键），429=0、all providers failed=0。
 - 群类型修正后重启，两个 `c:` 键消失；近 4 分钟尾判/429/fallback 均为 0。
 - 生产数据：`117bd008…` 528 行、`42c42976…` 70 行补 `is_group=true, group_id=conversation_id`；收件箱名称稳定为“成都非正常人类精神研究院”与“QQ群 42c42976”，全库空名 0。
+
+**2026-12-01 15:07:43Z 追加部署**：`ed6456b0d fix(lead): skip media placeholders and infer history groups`，二进制 `0bc0e75be40f13a2`，镜像 `0c373255c0eadddf5d9`，回滚点 `rollback-20261201-230615`。
+
+- `HistoryToEvent` 复用群推断（会话键 / 父消息 / `raw_event.conversation.type`），历史回放的群媒体消息不再退化成私聊。
+- 线索终判新增 `leadMiningSkipHub`：群聊、非文本消息、纯媒体占位（`[图片]/[表情]/[动画表情]` 等）直接跳过，不再消耗共享 LLM 配额。
+- 部署后重新开启 `lead.llm_refine_enabled=true`，近 3 分钟 `尾判重放 / 429 / all providers failed` 计数为 **0**。
+- 近 10 分钟入站：微信 232、QQ 45，全部 `received`；收件箱 `2232=成都非正常人类精神研究院`、`2339=QQ群 42c42976`，全库空名 0。
