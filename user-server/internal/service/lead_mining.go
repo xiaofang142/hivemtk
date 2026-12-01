@@ -458,6 +458,15 @@ func (s *Service) drainPending() {
 
 // flushDueTails 最后一条入队后超过最大等待仍无判定结果时，强制重放最新消息做尾判。
 // 尾判只在仍有 unfinished 水位时触发；判定落库成功后水位已被 NoteJudged 清除。
+// completeTail 清掉一个已无处理意义的尾判水位，避免关闭规则后仍被每 5s 重放。
+func (s *Service) completeTail(tailKey string, seq uint64) {
+	if s.tail == nil || tailKey == "" {
+		return
+	}
+	s.tail.NoteJudgedThrough(tailKey, seq, time.Now())
+	s.tailHubs.Delete(tailKey)
+}
+
 func (s *Service) flushDueTails(ctx context.Context) {
 	if s.tail == nil {
 		return
@@ -581,6 +590,9 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	}
 	gate := leadMiningGateFor(cfg, rule, hub.Platform)
 	if !gate.enabled {
+		// 规则已关闭时必须清掉尾判水位，否则 flushDueTails 每 5s 把同一条末消息
+		// 重新入队，形成永不结束的重放。
+		s.completeTail(tailKey, seq)
 		return
 	}
 

@@ -59,3 +59,23 @@ func TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending(t *testing.T) {
 		t.Fatal("已结算的水位不应再触发尾判")
 	}
 }
+
+// 关闭规则后仍反复尾判重放：completeTail 必须同时清水位并丢掉重放候选。
+func TestLeadMining_CompleteTailClearsWatermarkAndCandidate(t *testing.T) {
+	s := &Service{tail: NewLeadTailWatermark()}
+	s.tail.NoteEnqueued("k", 1, time.Unix(100, 0))
+	s.tail.NoteEnqueued("k", 2, time.Unix(101, 0))
+	s.tailHubs.Store("k", leadTailCandidate{seq: 2})
+
+	s.completeTail("k", 2)
+
+	if s.tail.Pending("k") != 0 {
+		t.Fatalf("尾判水位应清空到 seq=2，实际 pending=%d", s.tail.Pending("k"))
+	}
+	if s.tail.ShouldFlush("k", time.Unix(999, 0), time.Second) {
+		t.Fatal("completeTail 后不得再触发尾判")
+	}
+	if _, ok := s.tailHubs.Load("k"); ok {
+		t.Fatal("completeTail 后必须删除重放候选")
+	}
+}
