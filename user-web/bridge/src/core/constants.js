@@ -298,7 +298,7 @@ export const PROTOCOL = Object.freeze({
     ERROR: 'error',
   },
   SENDER: { CUSTOMER: 'customer', AGENT: 'agent', SELF: 'self', SYSTEM: 'system' },
-  DIRECTION: { INBOUND: 'inbound', OUTBOUND: 'outbound' },
+  DIRECTION: { INBOUND: 'inbound', OUTBOUND: 'outbound', UNKNOWN: 'unknown' },
 });
 
 // =============================================================

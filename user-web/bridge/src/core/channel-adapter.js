@@ -31,6 +31,14 @@ function throttledWarn(log, key, intervalMs, msg, extra) {
 }
 const WARN_THROTTLE_MS = 15000;
 
+// 历史消息的方向只由发送者身份决定：客户=入站、自己/坐席=出站；
+// 系统或方向未知的消息不猜方向，交给服务端跳过，绝不能回灌成待发出站。
+function historyDirectionFor(senderType) {
+  if (senderType === SENDER.CUSTOMER) return DIRECTION.INBOUND;
+  if (senderType === SENDER.SELF || senderType === SENDER.AGENT) return DIRECTION.OUTBOUND;
+  return DIRECTION.UNKNOWN;
+}
+
 // M-6（2026-11-11）：parsed.extra（渠道打标：new_user_unfollowed 等）与调用方显式
 // extra（如 send_verified 结论位）的合并。只加字段不改语义：两键冲突时调用方
 // （既有调用点）优先；两侧皆空返回 undefined（makeIngestMessage 对空 extra 无键输出，
@@ -1522,7 +1530,7 @@ export class BaseAdapter {
 
   _emitPatrolMessage(cid, conv, batch) {
     const history = batch.map((p) =>
-      this._historyItem(p, p.sender_type === SENDER.CUSTOMER ? DIRECTION.INBOUND : DIRECTION.OUTBOUND)
+      this._historyItem(p, historyDirectionFor(p.sender_type))
     );
     const last = batch[batch.length - 1];
     const groupItem = [...batch].reverse().find((p) => p.is_group);
@@ -1652,7 +1660,7 @@ export class BaseAdapter {
       }
       parsed.message_id = this._canonicalMsgId(item, cid, parsed, occurrence);
       this._markSent(key);
-      batch.push({ parsed, direction: parsed.sender_type === SENDER.CUSTOMER ? DIRECTION.INBOUND : DIRECTION.OUTBOUND });
+      batch.push({ parsed, direction: historyDirectionFor(parsed.sender_type) });
     }
     if (batch.length) {
       const now = Date.now();
@@ -1708,8 +1716,10 @@ export class BaseAdapter {
     const groupId = (groupItem && groupItem.parsed.group_id) || '';
     const groupName = (groupItem && groupItem.parsed.group_name) || '';
     const history = batch.map(({ parsed, direction }) => this._historyItem(parsed, direction));
-    // 摘要方向：有客户消息 → inbound（主导），否则 outbound
-    const summaryDirection = batch.some((b) => b.direction === DIRECTION.INBOUND) ? DIRECTION.INBOUND : DIRECTION.OUTBOUND;
+    // 摘要方向：有客户消息 → inbound（主导），只有自己消息才 outbound，其余保持 unknown
+    const summaryDirection = batch.some((b) => b.direction === DIRECTION.INBOUND)
+      ? DIRECTION.INBOUND
+      : (batch.some((b) => b.direction === DIRECTION.OUTBOUND) ? DIRECTION.OUTBOUND : DIRECTION.UNKNOWN);
     // 摘要方向：sender_type 取最后一条历史项的 sender_type（可能为 system）；event_id 用其 message_id（稳定）。
     const lastSenderType = last.parsed.sender_type || SENDER.CUSTOMER;
     const msg = makeIngestMessage({
@@ -1760,7 +1770,7 @@ export class BaseAdapter {
       // M-6：parsed.extra（渠道 parseMessageItem 打的 new_user_unfollowed 标记等）
       // 随帧透传；调用方显式 extra（如批24 send_verified 结论位）优先，同键不覆盖。
       extra: mergeParsedExtra(parsed, extra),
-      history: windowMsgs.map((m) => this._historyItem(m, m.sender_type === SENDER.CUSTOMER ? DIRECTION.INBOUND : DIRECTION.OUTBOUND)),
+      history: windowMsgs.map((m) => this._historyItem(m, historyDirectionFor(m.sender_type))),
     });
     this.log.info('上行消息:', (msg.content || `[${msg.msg_type}]`).slice(0, 40));
     if (this.callbacks.onMessage) this.callbacks.onMessage(msg);

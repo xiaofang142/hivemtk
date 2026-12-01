@@ -36,6 +36,8 @@ if (manifest.version !== version) {
 const CHANGELOGS = {
   '1.3.16': `- 同一浏览器多渠道分别使用各自识别码（bridgeChannelTokens），修复小红书复用抖音识别码导致 identity_mismatch。`,
   '1.3.17': `- 抖音方向识别优先采用平台 isFromMe 容器类；方向未知的气泡标 sender_type=unknown，服务端只落库不触发 AI，阻断自我回复与上下文污染。`,
+  '1.3.20': `- 历史方向只认发送者身份：未知方向不再默认出站，客户消息不会回灌待发队列；会话展示名取私信对方昵称。
+`,
   '1.3.19': `
 - 抖音方向只认气泡自身 isFromMe 类，不再把客户消息误判为自己发送
 - 陌生人首触私信自动登记并回关

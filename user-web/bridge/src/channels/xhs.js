@@ -669,7 +669,7 @@ const hooks = {
       sender_avatar: senderAvatar,
       sender_id: (sender_type === SENDER.SELF ? getAccountId() : getConversationId()) || '',
       conversation_id: getConversationId() || '',
-      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'xhs-bubble-class', direction_observed: direction },
+      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'xhs-bubble-class', direction_observed: direction, 'ctx.peer_name': getPeerName() },
       timestamp: Date.now(),
       raw: item.outerHTML?.slice(0, 500),
     };

@@ -18,18 +18,20 @@ func TestPersistBridgeHistory_StatusReflectsObservedDelivery(t *testing.T) {
 
 	base := time.Now().Add(-time.Hour)
 	cases := []struct {
-		name      string
-		direction string
-		want      string
+		name       string
+		direction  string
+		senderType string
+		want       string
 	}{
-		{name: "出站历史已发送", direction: "outbound", want: "delivered"},
-		{name: "入站历史已收到", direction: "inbound", want: "received"},
+		{name: "出站历史已发送", direction: "outbound", senderType: "self", want: "delivered"},
+		{name: "入站历史已收到", direction: "inbound", senderType: "customer", want: "received"},
 	}
 
 	for i, tc := range cases {
 		ev := &model.MessageEvent{
 			Channel:        model.ChannelDouyin,
 			SenderID:       "cust-1",
+			SenderType:     tc.senderType,
 			Content:        tc.name,
 			EventID:        "hist-status-" + tc.direction,
 			ConversationID: "conv-hist-status",
@@ -46,6 +48,46 @@ func TestPersistBridgeHistory_StatusReflectsObservedDelivery(t *testing.T) {
 		}
 		if row.Status != tc.want {
 			t.Fatalf("%s: status=%q, want %q（历史帧不得进入待发送队列）", tc.name, row.Status, tc.want)
+		}
+	}
+}
+
+// 方向与发送者身份冲突的历史行无法证明归属，必须丢弃，不能落成待发出站。
+func TestPersistBridgeHistory_SkipsDirectionConflict(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	svc := NewInboxIngressService()
+	ctx := context.Background()
+
+	cases := []struct {
+		name       string
+		direction  string
+		senderType string
+	}{
+		{name: "方向未知", direction: "unknown", senderType: ""},
+		{name: "客户却被标出站", direction: "outbound", senderType: "customer"},
+		{name: "自己却被标入站", direction: "inbound", senderType: "self"},
+	}
+	for i, tc := range cases {
+		ev := &model.MessageEvent{
+			Channel:        model.ChannelDouyin,
+			SenderID:       "cust-1",
+			SenderType:     tc.senderType,
+			Content:        tc.name,
+			EventID:        "hist-conflict-" + tc.name,
+			ConversationID: "conv-hist-conflict",
+			MsgType:        "text",
+			Timestamp:      time.Now().Add(-time.Duration(i) * time.Minute),
+			Extra:          map[string]any{"account_id": "12"},
+		}
+		if err := svc.PersistBridgeHistory(ctx, ev, tc.direction); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var count int64
+		if err := db.Model(&model.MessageHub{}).Where("msg_id = ?", ev.EventID).Count(&count).Error; err != nil {
+			t.Fatalf("%s: count: %v", tc.name, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s: 冲突历史行被落库 %d 条", tc.name, count)
 		}
 	}
 }

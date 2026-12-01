@@ -374,8 +374,27 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return err
 	}
-	if direction == "" {
-		direction = "inbound"
+	// 历史行只接受方向自洽的两类：客户=inbound、自己/坐席=outbound。
+	// 旧客户端会把方向未知的历史一律标为 outbound，进库后就成了待发队列；
+	// 这类行无法证明归属，直接丢弃比污染收件箱安全。
+	switch direction {
+	case "inbound":
+		if event.SenderType == "self" || event.SenderType == "agent" {
+			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+				Msg("[Inbox] 跳过方向冲突的历史行：customer 方向但发送者是自己")
+			return nil
+		}
+	case "outbound":
+		if event.SenderType != "self" && event.SenderType != "agent" {
+			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+				Str("sender_type", event.SenderType).
+				Msg("[Inbox] 跳过方向冲突的历史行：outbound 方向但发送者不是自己")
+			return nil
+		}
+	default:
+		logger.Ctx(ctx).Info().Str("channel", event.Channel).Str("event_id", event.EventID).
+			Str("direction", direction).Msg("[Inbox] 跳过方向未知的历史行")
+		return nil
 	}
 
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
