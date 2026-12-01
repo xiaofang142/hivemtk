@@ -70,7 +70,7 @@ function untilAborted(work, signal) {
   });
 }
 
-function configuredRequest(message, cfg, channel) {
+function configuredRequest(message, cfg, channel, perChannelTokens = {}) {
   if (typeof cfg?.serverUrl !== 'string' || typeof cfg.token !== 'string' || !cfg.token.trim()) throw new Error('配置未确认');
   const base = new URL(cfg.serverUrl.replace(/^ws/, 'http'));
   if (base.username || base.password || base.search || base.hash
@@ -90,11 +90,19 @@ function configuredRequest(message, cfg, channel) {
     || (requestedChannel && normalizeChannel(requestedChannel) !== channel)) throw new Error('渠道不匹配');
   if ((url.searchParams.get('tenant_code') || '') !== (cfg.tenantCode || '')) throw new Error('租户配置不匹配');
   const headers = new Headers(message.options?.headers || {});
-  const token = cfg.token.trim();
+  const fallbackToken = cfg.token.trim();
+  const channelTokens = perChannelTokens && typeof perChannelTokens === 'object' ? perChannelTokens : {};
+  const token = typeof channelTokens[channel] === 'string' && channelTokens[channel].trim()
+    ? channelTokens[channel].trim() : fallbackToken;
+  const configuredTokens = new Set([fallbackToken, ...Object.values(channelTokens)
+    .filter(value => typeof value === 'string' && value.trim())
+    .map(value => value.trim())]);
   const identifyCode = headers.get('X-Channel-Identify-Code');
   const authorization = headers.get('Authorization');
-  if ((!identifyCode && !authorization) || (identifyCode && identifyCode !== token)
-    || (authorization && authorization !== `Bearer ${token}`)) throw new Error('请求凭证已过期');
+  const bearer = authorization && authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  if (!identifyCode && !bearer) throw new Error('请求凭证已过期');
+  if (identifyCode && !configuredTokens.has(identifyCode.trim())) throw new Error('请求凭证已过期');
+  if (bearer && !configuredTokens.has(bearer)) throw new Error('请求凭证已过期');
   let body;
   if (method === 'POST') {
     body = message.options?.body;
@@ -141,9 +149,9 @@ export async function relayHttpRequest(message, sender) {
   pending.set(reservation, { controller, scope });
   const timer = setTimeout(() => controller.abort(), HTTP_INGEST_DEFAULTS.requestTimeoutMs);
   try {
-    const stored = await untilAborted(chrome.storage.local.get('bridgeConfig'), controller.signal);
+    const stored = await untilAborted(chrome.storage.local.get(['bridgeConfig', 'bridgeChannelTokens']), controller.signal);
     if (controller.signal.aborted) throw abortError();
-    const request = configuredRequest(message, stored?.bridgeConfig, channel);
+    const request = configuredRequest(message, stored?.bridgeConfig, channel, stored?.bridgeChannelTokens);
     const response = await untilAborted(fetch(request.url, { ...request.options, signal: controller.signal }), controller.signal);
     const body = await untilAborted(response.text(), controller.signal);
     return {

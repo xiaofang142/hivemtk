@@ -43,6 +43,19 @@ describe('HTTP 中转只允许已配置的桥接边界', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('同一浏览器多渠道按渠道使用各自的识别码，结束配置覆盖页面自报值', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      bridgeConfig: cfg,
+      bridgeChannelTokens: { xiaohongshu: 'xhs-secret' },
+    });
+    const xhsSender = { ...sender, url: 'https://www.xiaohongshu.com/chat' };
+    const xhsMessage = { ...message, url: message.url.replace('channel=douyin', 'channel=xiaohongshu') };
+    expect((await relay(xhsMessage, xhsSender)).status).toBe(200);
+    const headers = new Headers(fetcher.mock.calls[0][1].headers);
+    expect(headers.get('X-Channel-Identify-Code')).toBe('xhs-secret');
+    expect(headers.get('Authorization')).toBe('Bearer xhs-secret');
+  });
+
   it.each([
     ['其它扩展', (m, s) => [m, { ...s, id: 'other-extension' }]],
     ['过期凭证', (m, s) => [{ ...m, options: { ...m.options, headers: { 'X-Channel-Identify-Code': 'stale-secret' } } }, s]],

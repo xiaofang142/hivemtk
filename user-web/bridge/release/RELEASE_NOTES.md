@@ -1,9 +1,12 @@
-# HiveBridge 蜂桥 v1.3.15 发布包
+# HiveBridge 蜂桥 v1.3.16 发布包
 
-- 产物：`release/hivebridge-1.3.15.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
-- 构建时间：2026-12-01T08:31:41.744Z
+- 产物：`release/hivebridge-1.3.16.zip`（解压后含 manifest.json，可直接「加载已解压的扩展程序」）
+- 构建时间：2026-12-01T09:18:14.102Z
 
-## 本版变更（v1.3.15）
+## 本版变更（v1.3.16）
+- 同一浏览器多渠道分别使用各自识别码（bridgeChannelTokens），修复小红书复用抖音识别码导致 identity_mismatch。
+
+## 历史变更（v1.3.15）
 - 上行 gateway 顶层 account_id 改为可选：识别码已证明内部账号，扩展不再用第三方平台 ID 触发 account_mismatch。
 - 抖音/小红书私信恢复入库；消息级平台标识仍保留用于追踪。
 
