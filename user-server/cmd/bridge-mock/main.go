@@ -40,6 +40,7 @@ import (
 
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -162,7 +163,12 @@ func main() {
 
 	m := newMockInbox(aiDelay, aiReply)
 	h := bridge.NewBridgeIngestHandlerWithMock(m.mockHandle, m.mockPersist)
-	r.POST("/api/channelbus/gateway", h.HandleGateway)
+	r.POST("/api/channelbus/gateway", func(c *gin.Context) {
+		// mock 没有 DB/识别码：显式绑定默认租户，满足 bindBridgeTenant 的 fail-closed 前提。
+		// 真实部署仍必须用渠道账号识别码解析租户。
+		c.Request = c.Request.WithContext(tenant.WithTenantID(c.Request.Context(), 1))
+		h.HandleGateway(c)
+	})
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "ai_delay_ms": aiDelay.Milliseconds()})
