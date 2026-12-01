@@ -1440,3 +1440,35 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **SageX**：微信 `wx-v20261201.2`、QQ `qq-v20261201.3` 均重新签发授权码并重装成功；两端接收端均指向 `/api/channelbus/gateway`，微信 Bearer `cid_t18_wx_maagex`、QQ `cid_t18_qq_magex`。QQ/微信群键均已按群名哈希分开。
 
 **当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50；自动关注仅开 douyin/xiaohongshu。微信/QQ 仍为单向监听（SageX 无发送能力），抖音/小红书待真实新消息验证方向修复后的单条回复。
+
+## 2026-12-01 19:56–21:31 链 A/B/C — 方向自洽、退化文本闸门与小红书真实 DOM 方向
+
+**链 A（干净克隆，`--skip-tests`）**：
+
+| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
+|---|---|---|---|---|
+| `1792e3367` 退化文本不进上下文/不发送 | `2026-12-01T12:38:21Z` | `a1457f4986a22810` | `fed6a89ff0ed9b92ed9` | `rollback-20261201-203701` |
+| `e40207062` 未知方向历史可纠正 | `2026-12-01T12:45:22Z` | `9a22aa097799d773` | `08168163759d7d8932d` | `rollback-20261201-204354` |
+| `3a53cd1b1` trust self 历史纠正为出站 | `2026-12-01T13:00:55Z` | `69dbc348fd0bb05e` | `878c3654e565d115729` | `rollback-20261201-205915` |
+| `76807105e` SageX 群标题/发送者补全 | `2026-12-01T13:31:02Z` | `8916af4f9c133cbc` | `031b59a0b335db8b8ff` | `rollback-20261201-212949` |
+
+**修复**：
+- 历史回放方向与发送者身份自洽：`customer→inbound`、`self/agent→outbound`、其余 `unknown`；服务端历史帧方向冲突直接跳过，网关 outbound 一律 `delivered`。
+- 对既有 `sender_type=unknown` 的行，可信重报可纠正方向（客户消息纠正为 inbound，AI 自回声纠正为 outbound），并同步 `extra.sender_type`。
+- 退化文本闸门：重复拼接/超长历史不进 AI 上下文；AI 生成同类退化回复时记 `degenerate_reply` 并丢弃，不发送。
+- 小红书方向改为真实 DOM：`.chat-item__bubble-row--right/left`（旧 `.bubble--me/other` 不存在），未知方向不再默认 customer。
+- SageX 群消息从 `raw_event.conversation.title` 补群标题、从 `message.sender`/`ticker_text` 补发送者；收件箱群聊优先使用 `ctx.peer_name`。
+
+**字段审计与数据修正**：
+- 四渠道 24h `direction` 与 `sender_type` 错配均为 0。
+- 微信/QQ 空 `sender_name` 绝大多数是 `[图片]/[表情]/[动画表情]/[语音]/[撤回]` 等通知占位（微信 2293/2310、QQ 1388/1423），通知本身无发送者。
+- 小红书 31 条历史 inbound `occurred_at` 回填为 `sent_at`；抖音 2 条 `is_group=true` 且 `group_id` 空的出站改为私聊。
+- 修正小红书自回环 9 条为 outbound/self；修正抖音“内容太多了，简短一点”为客户入站；收件箱名称修正 xhs 2233/2539、douyin 2230。
+- 微信/QQ 各 1 个群收件箱仅含占位消息、无群标题可用，先用稳定标签占位，待后续真实群消息由 `ctx.peer_name` 自动补全。
+- 收件箱群名保护：群聊名称只接受 `ctx.peer_name` 或可读会话标题，禁止用发送者覆盖；微信 2232 恢复为“成都非正常人类精神研究院”，飞书 2419/2420、QQ 2339 使用稳定标签。
+
+**链 B/C**：扩展 `1.3.20`（历史方向只认发送者、携带 peer name）与 `1.3.21`（小红书真实气泡方向）发布并 reload；平台资产 `ast-general-f5bf0c0fd19928ba4c`、`ast-general-924b63180d50c972f6` 均 approved，用户端已显示 v1.3.20/v1.3.21。
+
+**2026-12-01 13:51:07Z 追加部署**：`73be24d89 fix(inbox): never overwrite group names with sender names`，二进制 `881e3a681430071a`，镜像 `71c98ca774c406995e8`，回滚点 `rollback-20261201-214955`；定向测试 `CustomerName|Inbox|SyncGap` 通过。
+
+**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50。小红书 `hello → AI 回复 → delivered` 已验证；抖音待真实新消息验证单条正常回复。
