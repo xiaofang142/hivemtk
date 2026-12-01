@@ -1414,3 +1414,29 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **SageX**：微信 listener 的 `ConversationKey` 改为按群名归一化哈希（与 QQ 同修），tag `wx-v20261201.1` CI 成功；因新装实例授权码冲突（`sagex_license_already_activated`），重新签发授权码写入 `LICENSE_CODE_WECHAT`，并触发 `wx-v20261201.2`。
 
 **当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=0、小红书 13=50；自动关注仅开 douyin/xiaohongshu。
+
+## 2026-12-01 19:26–19:53 链 A/B/C — 历史回放不进出站队列、抖音方向收窄与 SageX 双端接入
+
+**链 A（干净克隆，`--skip-tests`）**：
+
+| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
+|---|---|---|---|---|
+| `a26942090` 历史帧按方向落事实状态 | `2026-12-01T11:26:14Z` | `4fc381e343c6e37f` | `22b711fa366be1189a5` | `rollback-20261201-192352` |
+| `f7d539900` 网关 outbound 不待发 + 陌生人首触回关 | `2026-12-01T11:49:50Z` | `e6da1bdaa53eb86a` | `4754357a7274c02ff29` | `rollback-20261201-194739` |
+
+两次部署容器内与公网 health 均通过；19:26 重启窗口出现 24 秒 `tenant_unresolved`，19:27 起归零。
+
+**修复**：
+- Bridge history 帧原先不写 `status`，数据库默认把历史出站落成 `pending`，扩展开机回放会把旧 AI 回复和客户消息当成待发队列重发；现 history 出站落 `delivered`、入站落 `received`。
+- 网关上报的出站一律 `delivered`，不再进入待发队列。
+- 抖音方向只认气泡自身 `MessageItemTextisFromMe`，祖先容器命中不再算 self；宁可 `unknown` 也不把客户消息当自己发送。
+- 陌生人首触：`CountPriorInbound==0` 的私聊 customer 消息登记 `not_mutual` 关注信号并触发回关动作。
+- `inbox_conversations` 历史回放未读清理 427 行（微信/QQ），未读从 4 万级降到 80。
+
+**数据止血**：抖音 51 条历史回放产生的 pending 置 `failed`；微信 7 条无发送能力的 pending 置 `failed`。
+
+**链 B/C**：扩展 `1.3.19` 发布并 reload；平台上链成功（资产 ID `ast-general-2954af794222bc1227`，approved），用户端页面已回验显示 v1.3.19。
+
+**SageX**：微信 `wx-v20261201.2`、QQ `qq-v20261201.3` 均重新签发授权码并重装成功；两端接收端均指向 `/api/channelbus/gateway`，微信 Bearer `cid_t18_wx_maagex`、QQ `cid_t18_qq_magex`。QQ/微信群键均已按群名哈希分开。
+
+**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50；自动关注仅开 douyin/xiaohongshu。微信/QQ 仍为单向监听（SageX 无发送能力），抖音/小红书待真实新消息验证方向修复后的单条回复。
