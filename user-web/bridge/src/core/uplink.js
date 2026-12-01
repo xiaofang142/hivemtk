@@ -398,7 +398,9 @@ export class Uplink {
       action: 'report',
       schema_version: 'hivemtk.channel.v1',
       channel: ch,
-      account_id: accountId,
+      // 顶层 account_id 留空：识别码已证明内部账号，扩展手里只有第三方平台 ID，
+      // 传外部 ID 会被 gateway 误判为 account_mismatch。账号仍由识别码解析。
+      account_id: '',
       conversation_id: conversationId,
       account_name: '',
       agent_id: 0,
