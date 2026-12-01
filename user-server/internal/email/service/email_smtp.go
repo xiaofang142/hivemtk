@@ -46,6 +46,10 @@ func (s *EmailSmtpService) GetEmailSmtpList(ctx context.Context) ([]*model.Email
 	return s.repo.GetEmailSmtpList(ctx)
 }
 
+// UpdateEmailSmtp 更新 SMTP 配置；Password 一律按**明文**处理，非空时加密后落库。
+//
+// 已经加密的存量密文不能走这里（会被二次加密，见 F-S053-20-new）；
+// DTO 更新未传密码时走 updateEmailSmtpRow 原样回写。
 func (s *EmailSmtpService) UpdateEmailSmtp(ctx context.Context, emailSmtp model.EmailSmtp) error {
 
 	if emailSmtp.Password != "" {
@@ -55,6 +59,11 @@ func (s *EmailSmtpService) UpdateEmailSmtp(ctx context.Context, emailSmtp model.
 		}
 		emailSmtp.Password = enc
 	}
+	return s.updateEmailSmtpRow(ctx, emailSmtp)
+}
+
+// updateEmailSmtpRow 整行回写；Password 原样落库（调用方保证它已是密文或空）。
+func (s *EmailSmtpService) updateEmailSmtpRow(ctx context.Context, emailSmtp model.EmailSmtp) error {
 	return s.repo.Update(ctx, &emailSmtp)
 }
 
@@ -134,9 +143,6 @@ func (s *EmailSmtpService) UpdateEmailSmtpDTO(ctx context.Context, req dto.Updat
 	if err != nil {
 		return err
 	}
-	if req.Password == "" {
-		req.Password = old.Password
-	}
 	// 零值=保留原值：防止部分字段漏传把端口/限额静默清零（对齐 Password 的保留语义）
 	if req.Port == 0 {
 		req.Port = old.Port
@@ -144,7 +150,7 @@ func (s *EmailSmtpService) UpdateEmailSmtpDTO(ctx context.Context, req dto.Updat
 	if req.Limit == 0 {
 		req.Limit = old.Limit
 	}
-	return s.UpdateEmailSmtp(ctx, model.EmailSmtp{
+	target := model.EmailSmtp{
 		ID:       req.ID,
 		TenantID: old.TenantID,
 		Name:     req.Name,
@@ -153,7 +159,15 @@ func (s *EmailSmtpService) UpdateEmailSmtpDTO(ctx context.Context, req dto.Updat
 		Username: req.Username,
 		Password: req.Password,
 		Limit:    req.Limit,
-	})
+	}
+	// 未传密码=保留库里已有的密文，必须**原样**回写：UpdateEmailSmtp 把非空
+	// Password 一律当明文加密，把 old.Password（密文）交给它会二次加密，该账号
+	// 之后每封信都只解出内层密文，SMTP AUTH 静默失败（F-S053-20-new）。
+	if target.Password == "" {
+		target.Password = old.Password
+		return s.updateEmailSmtpRow(ctx, target)
+	}
+	return s.UpdateEmailSmtp(ctx, target)
 }
 
 func toEmailSmtpResponse(s *model.EmailSmtp) *dto.EmailSmtpResponse {
