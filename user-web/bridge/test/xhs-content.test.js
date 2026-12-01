@@ -24,9 +24,9 @@ beforeEach(() => {
 });
 
 describe('xhs parseMessageItem 消息类型提取', () => {
-  it('普通文本消息 → msg_type=text，sender_type=customer（.left 对方）', () => {
+  it('普通文本消息 → msg_type=text，sender_type=customer（左侧对方气泡）', () => {
     const a = setup();
-    const parsed = a.parseMessageItem(msgItem('<div class="left"><div class="text-message">你好，在吗</div></div>'));
+    const parsed = a.parseMessageItem(msgItem('<div class="chat-item__content--left"><div class="text-message">你好，在吗</div></div>'));
     expect(parsed).not.toBeNull();
     expect(parsed.text).toBe('你好，在吗');
     expect(parsed.msg_type).toBe('text');
@@ -34,16 +34,16 @@ describe('xhs parseMessageItem 消息类型提取', () => {
     expect(parsed.media_url).toBe('');
   });
 
-  it('自己发送（.right）→ 前端不再判定 self/other，统一 sender_type=customer（后端权威重判）', () => {
+  it('自己发送（右侧气泡）→ sender_type=self', () => {
     const a = setup();
-    const parsed = a.parseMessageItem(msgItem('<div class="right"><div class="text-message">收到</div></div>'));
-    expect(parsed.sender_type).toBe('customer');
+    const parsed = a.parseMessageItem(msgItem('<div class="chat-item__content--right"><div class="text-message">收到</div></div>'));
+    expect(parsed.sender_type).toBe('self');
   });
 
   it('图片消息（含非头像 img，无文本）→ msg_type=image + media_url', () => {
     const a = setup();
     const parsed = a.parseMessageItem(
-      msgItem('<div class="left"><img class="image-item" src="https://img.xhs.com/a.jpg"></div>')
+      msgItem('<div class="chat-item__content--left"><img class="image-item" src="https://img.xhs.com/a.jpg"></div>')
     );
     expect(parsed.msg_type).toBe('image');
     expect(parsed.media_url).toBe('https://img.xhs.com/a.jpg');
@@ -52,7 +52,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
   it('文本消息带发送者头像时，头像图不误判为图片消息', () => {
     const a = setup();
     const parsed = a.parseMessageItem(
-      msgItem('<div class="left"><img class="avatar" src="https://img.xhs.com/av.jpg"><div class="text-message">仅文本</div></div>')
+      msgItem('<div class="chat-item__content--left"><img class="avatar" src="https://img.xhs.com/av.jpg"><div class="text-message">仅文本</div></div>')
     );
     expect(parsed.msg_type).toBe('text');
     expect(parsed.media_url).toBe('');
@@ -61,7 +61,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
   it('笔记卡片消息 → msg_type=card，文本取卡片 info/title', () => {
     const a = setup();
     const parsed = a.parseMessageItem(
-      msgItem('<div class="left"><div class="card_container"><div class="card_bottom_title">XX 笔记</div><div class="card_bottom_info">详情见笔记</div></div></div>')
+      msgItem('<div class="chat-item__content--left"><div class="card_container"><div class="card_bottom_title">XX 笔记</div><div class="card_bottom_info">详情见笔记</div></div></div>')
     );
     expect(parsed.msg_type).toBe('card');
     expect(parsed.text).toContain('详情见笔记');
@@ -69,7 +69,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
 
   it('撤回消息 → msg_type=system, sender_type=system（不再触发 AI）', () => {
     const a = setup();
-    const parsed = a.parseMessageItem(msgItem('<div class="left"><div class="text-message">撤回了一条消息</div></div>'));
+    const parsed = a.parseMessageItem(msgItem('<div class="chat-item__content--left"><div class="text-message">撤回了一条消息</div></div>'));
     expect(parsed.msg_type).toBe('system');
     expect(parsed.sender_type).toBe('system');
     expect(parsed.message_id).toBe('sys:撤回了一条消息');
@@ -79,7 +79,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
   it('聚光进线（source-tip）→ msg_type=system, sender_type=system', () => {
     const a = setup();
     const parsed = a.parseMessageItem(
-      msgItem('<div class="left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>')
+      msgItem('<div class="chat-item__content--left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>')
     );
     expect(parsed.msg_type).toBe('system');
     expect(parsed.sender_type).toBe('system');
@@ -103,7 +103,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
     const a = setup();
     // 即便 DOM 里有 .left（对方）标记，系统消息分支优先，sender_type 必须为 system
     const parsed = a.parseMessageItem(
-      msgItem('<div class="left"><div class="source-tip">系统通知</div></div>')
+      msgItem('<div class="chat-item__content--left"><div class="source-tip">系统通知</div></div>')
     );
     expect(parsed.msg_type).toBe('system');
     expect(parsed.sender_type).toBe('system');
@@ -113,7 +113,7 @@ describe('xhs parseMessageItem 消息类型提取', () => {
 describe('xhs 系统消息 msg_id 跨轮询稳定性', () => {
   it('同一系统消息 DOM 节点两次解析 → message_id 完全相同', () => {
     const a = setup();
-    const el = msgItem('<div class="left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>');
+    const el = msgItem('<div class="chat-item__content--left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>');
     const parsed1 = a.parseMessageItem(el);
     const parsed2 = a.parseMessageItem(el);
     expect(parsed1).not.toBeNull();
@@ -124,7 +124,7 @@ describe('xhs 系统消息 msg_id 跨轮询稳定性', () => {
 
   it('系统消息 message_id 不含 Date.now() / textContent.length（稳定性核心）', () => {
     const a = setup();
-    const el = msgItem('<div class="left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>');
+    const el = msgItem('<div class="chat-item__content--left"><div class="source-tip">来自聚光</div><div class="text-message">你好</div></div>');
     const parsed = a.parseMessageItem(el);
     expect(parsed.message_id).toMatch(/^sys:/);
     expect(parsed.message_id).not.toMatch(/\d{10,}/); 
@@ -132,8 +132,8 @@ describe('xhs 系统消息 msg_id 跨轮询稳定性', () => {
 
   it('不同文本的系统消息 → message_id 不同（避免误合并）', () => {
     const a = setup();
-    const p1 = a.parseMessageItem(msgItem('<div class="left"><div class="source-tip">来自聚光A</div></div>'));
-    const p2 = a.parseMessageItem(msgItem('<div class="left"><div class="source-tip">来自聚光B</div></div>'));
+    const p1 = a.parseMessageItem(msgItem('<div class="chat-item__content--left"><div class="source-tip">来自聚光A</div></div>'));
+    const p2 = a.parseMessageItem(msgItem('<div class="chat-item__content--left"><div class="source-tip">来自聚光B</div></div>'));
     expect(p1.message_id).not.toBe(p2.message_id);
   });
 });
@@ -165,8 +165,8 @@ describe('xhs getMessageItems 只返回消息项（不混入会话列表）', ()
         <div class="sx-contact-item" data-id="b"><div class="nick-name">李四</div></div>
       </div>
       <div class="im-chat-window">
-        <div class="im-msg-item"><div class="left"><div class="text-message">你好</div></div></div>
-        <div class="im-msg-item"><div class="left"><div class="text-message">在吗</div></div></div>
+        <div class="im-msg-item"><div class="chat-item__content--left"><div class="text-message">你好</div></div></div>
+        <div class="im-msg-item"><div class="chat-item__content--left"><div class="text-message">在吗</div></div></div>
       </div>
       <textarea id="jarvis-reply-textarea"></textarea>
     `;

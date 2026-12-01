@@ -220,7 +220,7 @@ describe('小红书系统消息漏斗（P1-3 修复）', () => {
   it('正常客户消息不受影响（漏斗不收窄）', () => {
     const a = buildXhsAdapter();
     const parsed = a.parseMessageItem(xhsItem(
-      '<div class="left"><div class="xhs-im-bubble__text">这个还有货吗</div></div>'
+      '<div class="chat-item__content--left"><div class="xhs-im-bubble__text">这个还有货吗</div></div>'
     ));
     expect(parsed).not.toBeNull();
     expect(parsed.msg_type).toBe('text');

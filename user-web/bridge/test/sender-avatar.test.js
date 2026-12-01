@@ -214,7 +214,7 @@ describe('M-2 xhs getPeerAvatar / parseMessageItem', () => {
     document.body.innerHTML = '<div class="chat-window"><div class="header"><img src="https://img.xhscdn.com/av.jpg"></div></div>';
     const item = document.createElement('div');
     item.className = 'im-msg-item';
-    item.innerHTML = '<div class="left"><div class="text-message">你好呀</div></div>';
+    item.innerHTML = '<div class="chat-item__content--left"><div class="text-message">你好呀</div></div>';
     const parsed = a.parseMessageItem(item);
     expect(parsed).not.toBeNull();
     expect(parsed.sender_avatar).toBe('https://img.xhscdn.com/av.jpg');
@@ -230,7 +230,7 @@ describe('M-2 xhs getPeerAvatar / parseMessageItem', () => {
     document.body.appendChild(active);
     const item = document.createElement('div');
     item.className = 'im-msg-item';
-    item.innerHTML = '<div class="left"><div class="text-message">hi</div></div>';
+    item.innerHTML = '<div class="chat-item__content--left"><div class="text-message">hi</div></div>';
     const parsed = a.parseMessageItem(item);
     expect(parsed.sender_avatar).toBe('https://img.xhscdn.com/conv-av.jpg');
   });
@@ -239,7 +239,7 @@ describe('M-2 xhs getPeerAvatar / parseMessageItem', () => {
     const a = buildXhsAdapter();
     const item = document.createElement('div');
     item.className = 'im-msg-item';
-    item.innerHTML = '<div class="left"><img class="avatar" src="https://img.xhscdn.com/av.jpg"><div class="text-message">仅文本</div></div>';
+    item.innerHTML = '<div class="chat-item__content--left"><img class="avatar" src="https://img.xhscdn.com/av.jpg"><div class="text-message">仅文本</div></div>';
     const parsed = a.parseMessageItem(item);
     expect(parsed.msg_type).toBe('text');
     expect(parsed.media_url).toBe('');

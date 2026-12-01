@@ -793,7 +793,8 @@ const hooks = {
       group_name: groupInfo.groupName,
       sender_name: senderName,
       sender_avatar: senderAvatar,
-      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction },
+      sender_id: direction === 'self' ? getAccountId() : (direction === 'customer' ? conversationId : ''),
+      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction, 'ctx.peer_name': getPeerName() },
       timestamp: Date.now(),
       raw: item.outerHTML?.slice(0, 500),
     };

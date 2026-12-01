@@ -370,20 +370,78 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	return err
 }
 
+// bridgeHistorySenderUnknown 旧客户端历史回放会把客户气泡标成 outbound，且只写 sender_type=unknown。
+// 只有这种无身份行才允许用后续客户方向证据纠正；明确的 self/agent 行不在此列。
+func bridgeHistorySenderUnknown(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	t, _ := hub.Extra["sender_type"].(string)
+	return t == "unknown"
+}
+
 func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *model.MessageEvent, direction string) error {
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return err
 	}
-	if direction == "" {
-		direction = "inbound"
+	// 历史行只接受方向自洽的两类：客户=inbound、自己/坐席=outbound。
+	// 旧客户端会把方向未知的历史一律标为 outbound，进库后就成了待发队列；
+	// 这类行无法证明归属，直接丢弃比污染收件箱安全。
+	switch direction {
+	case "inbound":
+		if event.SenderType == "self" || event.SenderType == "agent" {
+			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+				Msg("[Inbox] 跳过方向冲突的历史行：customer 方向但发送者是自己")
+			return nil
+		}
+	case "outbound":
+		if event.SenderType != "self" && event.SenderType != "agent" {
+			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+				Str("sender_type", event.SenderType).
+				Msg("[Inbox] 跳过方向冲突的历史行：outbound 方向但发送者不是自己")
+			return nil
+		}
+	default:
+		logger.Ctx(ctx).Info().Str("channel", event.Channel).Str("event_id", event.EventID).
+			Str("direction", direction).Msg("[Inbox] 跳过方向未知的历史行")
+		return nil
 	}
 
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
 	}
+	if (event.SenderType == "self" || event.SenderType == "agent") && looksDegenerateText(event.Content) {
+		logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+			Int("content_runes", len([]rune(event.Content))).
+			Msg("[Inbox] 跳过退化的历史自发言文本：疑似模型重复拼接")
+		return nil
+	}
 
 	if s.hubRepo != nil && event.EventID != "" {
 		if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			// 旧客户端把认不出方向的气泡按 customer/outbound 兜底，这类证据不能拿来翻转方向。
+			// 只有新客户端给出与发送者身份自洽、且方向观测不是 unknown 的证据才允许纠正。
+			trustedShip := !inboundDirectionUnverified(event)
+			correctInbound := direction == "inbound" && event.SenderType == "customer" && trustedShip
+			correctOutbound := direction == "outbound" && (event.SenderType == "self" || event.SenderType == "agent") && trustedShip
+			if existing.Direction != direction && bridgeHistorySenderUnknown(existing) && (correctInbound || correctOutbound) {
+				if err := s.hubRepo.CorrectBridgeHistoryDirection(ctx, event.EventID, event.ConversationID,
+					direction, event.SenderType, event.SenderID, event.SenderName); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).
+						Str("event_id", event.EventID).
+						Str("direction", direction).
+						Msg("[Inbox] 修正历史行方向失败")
+				} else {
+					logger.Ctx(ctx).Info().
+						Str("module", "bridge").
+						Str("event_id", event.EventID).
+						Str("old_direction", existing.Direction).
+						Str("new_direction", direction).
+						Str("sender_type", event.SenderType).
+						Str("sender_id", event.SenderID).
+						Msg("[Inbox] 已修正历史行的方向与发送者")
+				}
+			}
 			logger.Ctx(ctx).Info().
 				Str("module", "bridge").
 				Str("event_id", event.EventID).
@@ -399,20 +457,26 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 	// 钩子2.5 全部按内容判等，是「内容即身份」时代的产物。上报方一旦用 `mh:<hash>#<n>` 这种
 	// 发生次数身份显式声明「这是同一句话的第二条」（§8.3-17），内容维度就没有权判它重复；
 	// 上面的钩子2（msg_id 精确判等）不受影响，所以同一帧重发依旧只有一行。
-	if s.hubRepo != nil && event.Content != "" && event.Channel != "" && !eventAssertsDistinctMessage(event.EventID) {
+	// 例外是入站行撞上本会话的出站原文：发生次数只能区分同方向的两句话，页面上我们自己的
+	// 回复被认成客户气泡时同样带 `#n`，这时仍要按出站回显挡掉（与实时入站的回显判定一致）。
+	distinct := eventAssertsDistinctMessage(event.EventID)
+	if s.hubRepo != nil && event.Content != "" && event.Channel != "" && (!distinct || direction == "inbound") {
 		echoSince := time.Now().Add(-InboxOutboundEchoWindow)
-		canonicalHash := ContentHashMsgID(event.Channel, event.ConversationID, event.Content)
-		if existing, err := s.hubRepo.GetByContentHash(ctx, canonicalHash, event.ConversationID, echoSince); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
-			logger.Ctx(ctx).Info().
-				Str("module", "bridge").
-				Str("canonical_hash", canonicalHash).
-				Str("existing_msg_id", existing.MsgID).
-				Str("existing_direction", existing.Direction).
-				Str("conv_id", event.ConversationID).
-				Str("channel", event.Channel).
-				Str("sender_id", event.SenderID).
-				Msg("[Inbox] PersistBridgeHistory 钩子2.5 命中：canonical contentHash 已存在，幂等跳过（防回环）")
-			return nil
+		// canonical contentHash 不区分方向，只对非 `#n` 行判等；下面两个查找只看出站行。
+		if !distinct {
+			canonicalHash := ContentHashMsgID(event.Channel, event.ConversationID, event.Content)
+			if existing, err := s.hubRepo.GetByContentHash(ctx, canonicalHash, event.ConversationID, echoSince); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+				logger.Ctx(ctx).Info().
+					Str("module", "bridge").
+					Str("canonical_hash", canonicalHash).
+					Str("existing_msg_id", existing.MsgID).
+					Str("existing_direction", existing.Direction).
+					Str("conv_id", event.ConversationID).
+					Str("channel", event.Channel).
+					Str("sender_id", event.SenderID).
+					Msg("[Inbox] PersistBridgeHistory 钩子2.5 命中：canonical contentHash 已存在，幂等跳过（防回环）")
+				return nil
+			}
 		}
 		if existing, err := s.hubRepo.GetByPlatformContent(ctx, event.Channel, event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
 			logger.Ctx(ctx).Info().

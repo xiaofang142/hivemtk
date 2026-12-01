@@ -117,6 +117,11 @@ func inboxCustomerID(msg *model.MessageHub) string {
 
 func inboxCustomerName(msg *model.MessageHub) string {
 	name := msg.SenderName
+	if name == "" {
+		if peer, ok := msg.Extra["ctx.peer_name"].(string); ok {
+			name = strings.TrimSpace(peer)
+		}
+	}
 	if name == "" && inboxCustomerID(msg) == msg.ConversationID {
 		name = cleanConversationTitle(msg.ConversationID)
 	}
@@ -955,7 +960,12 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 		}
 	}
 	customerName := latest.SenderName
-	if customerID == conversationID {
+	if customerName == "" {
+		if peer, ok := latest.Extra["ctx.peer_name"].(string); ok {
+			customerName = strings.TrimSpace(peer)
+		}
+	}
+	if customerName == "" && customerID == conversationID {
 		customerName = cleanConversationTitle(conversationID)
 	} else if customerName == "" {
 		customerName = latest.ReceiverName
