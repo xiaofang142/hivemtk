@@ -99,6 +99,15 @@ func tgGateDefaultWelcome() string {
 	return "👋 欢迎 {{display}}！\n\n请点击这里完成验证：{{verify_link}}\n\n验证后即可正常发言~"
 }
 
+// redactChannelErr service 层日志出口的防御性脱敏。
+//
+// 渠道客户端的网络错误通常是 *url.Error，Error() 带完整请求 URL：Telegram 的
+// bot token 在 path（/bot<token>/<method>），企业微信的 access_token 在 query。
+// 根因修复在 channelbot/core.DoJSON 的错误边界；客户端实现变更、错误不经过
+// core.DoJSON、或上游再包装时，这一层保证日志仍不落明文凭证。
+// 无可脱敏内容时返回原 error，不改变调用方的错误链判据。
+func redactChannelErr(err error) error { return core.RedactError(err) }
+
 // client 加载 Bot 客户端
 func (s *TelegramGateService) client(ctx context.Context, accountID uint) (*telegram.Client, error) {
 	if s.tgRepo == nil {
@@ -260,7 +269,7 @@ func (s *TelegramGateService) HandleJoinRequest(ctx context.Context, accountID u
 	delivered := false
 	if cli, cerr := s.client(ctx, accountID); cerr == nil {
 		if _, serr := cli.SendMessage(ctx, req.From.ID, welcome, telegram.SendMessageOptions{DisableMarkdownConversion: true}); serr != nil {
-			logger.Infof("[TG-Gate] 私聊引导未达（用户尚未与 Bot 交互，属预期）account=%d user=%d: %v", accountID, req.From.ID, serr)
+			logger.Infof("[TG-Gate] 私聊引导未达（用户尚未与 Bot 交互，属预期）account=%d user=%d: %v", accountID, req.From.ID, redactChannelErr(serr))
 			// 私聊不可达 → 退化为群内提示（不含 token，避免泄露；引导点击深链）
 			if link != "" {
 				groupTip := fmt.Sprintf("@%s 你的入群申请已收到，请点击 %s 完成验证后自动批准。", req.From.Username, link)
@@ -328,7 +337,7 @@ func (s *TelegramGateService) HandleNewMembers(ctx context.Context, accountID ui
 		// 为空，交给 StartGateSweeper 的补偿循环（HandleNewMembers 本身可能已被 30s
 		// webhook 超时打断，在请求内重试只会加剧超时）。
 		if err := cli.RestrictChatMember(ctx, chatID, m.ID, 0); err != nil {
-			logger.Errorf("[TG-Gate] 禁言失败（已入补偿队列，清扫器将重试）account=%d user=%d: %v", accountID, m.ID, err)
+			logger.Errorf("[TG-Gate] 禁言失败（已入补偿队列，清扫器将重试）account=%d user=%d: %v", accountID, m.ID, redactChannelErr(err))
 			continue
 		}
 
@@ -342,7 +351,7 @@ func (s *TelegramGateService) HandleNewMembers(ctx context.Context, accountID ui
 			// 清扫器带 verify_token 补发（上限 tgGateWelcomeResendMax 次）。
 			// 这条支路必须 continue：把"发失败"也登记成送达，等于同时关掉补偿循环
 			// 的补发（查询只取未送达的行）和清扫器的免罚判据——人被判了刑却没收到传票。
-			logger.Errorf("[TG-Gate] 群内验证提示发送失败（已入补偿队列，清扫器将补发）account=%d chat=%s: %v", accountID, chatIDStr, err)
+			logger.Errorf("[TG-Gate] 群内验证提示发送失败（已入补偿队列，清扫器将补发）account=%d chat=%s: %v", accountID, chatIDStr, redactChannelErr(err))
 			s.bumpWelcomeResend(ctx, accountID, chatIDStr, strconv.FormatInt(m.ID, 10))
 			continue
 		}
@@ -407,7 +416,7 @@ func (s *TelegramGateService) HandleStartCommand(ctx context.Context, accountID 
 	}
 
 	if err := s.AuthorizeMember(ctx, member); err != nil {
-		logger.Errorf("[TG-Gate] 放行失败 account=%d chat=%s user=%s: %v", member.AccountID, member.ChatID, member.UserID, err)
+		logger.Errorf("[TG-Gate] 放行失败 account=%d chat=%s user=%s: %v", member.AccountID, member.ChatID, member.UserID, redactChannelErr(err))
 		s.replyPrivate(ctx, accountID, privateChatID, "验证成功，但放行时出现问题，请联系群管理员处理。")
 		return true
 	}
@@ -431,7 +440,7 @@ func (s *TelegramGateService) AuthorizeMember(ctx context.Context, member *model
 	if member.JoinMode == TGGateModeJoinRequest {
 		if err := cli.ApproveChatJoinRequest(ctx, chatID, userID); err != nil {
 			// 已被人工批准/已加入时会报错，降级为记录日志不阻断
-			logger.Warnf("[TG-Gate] approve 失败（可能已加入）chat=%s user=%d: %v", member.ChatID, userID, err)
+			logger.Warnf("[TG-Gate] approve 失败（可能已加入）chat=%s user=%d: %v", member.ChatID, userID, redactChannelErr(err))
 		}
 	} else {
 		// 先落库再解禁：Authorized 翻 true 后，RecoverStalled/SweepExpired 都会
@@ -475,7 +484,7 @@ func (s *TelegramGateService) replyPrivate(ctx context.Context, accountID uint, 
 		return
 	}
 	if _, err := cli.SendMessage(ctx, chatID, text, telegram.SendMessageOptions{DisableMarkdownConversion: true}); err != nil {
-		logger.Warnf("[TG-Gate] 私聊回复失败 account=%d chat=%d: %v", accountID, chatID, err)
+		logger.Warnf("[TG-Gate] 私聊回复失败 account=%d chat=%d: %v", accountID, chatID, redactChannelErr(err))
 	}
 }
 
@@ -532,7 +541,7 @@ func (s *TelegramGateService) exemptPrivilegedSpeaker(ctx context.Context, accou
 	res, err := cli.GetChatMember(ctx, chatIDInt, userIDInt)
 	if err != nil {
 		logger.Errorf("[TG-Gate] 特权发言人判定失败（getChatMember 打不通，继续按未验证处理）account=%d chat=%s user=%s: %v",
-			accountID, chatID, userID, err)
+			accountID, chatID, userID, redactChannelErr(err))
 		return false
 	}
 	status, _ := res["status"].(string)
@@ -799,7 +808,7 @@ func (s *TelegramGateService) RecoverStalled(ctx context.Context, limit int) {
 		}
 		// 幂等补禁言：若首次禁言就成功，重复 restrict 只是幂等写，无副作用
 		if err := cli.RestrictChatMember(ctx, chatID, userID, 0); err != nil {
-			logger.Warnf("[TG-Gate] 补偿禁言失败 chat=%s user=%s: %v", m.ChatID, m.UserID, err)
+			logger.Warnf("[TG-Gate] 补偿禁言失败 chat=%s user=%s: %v", m.ChatID, m.UserID, redactChannelErr(err))
 			continue
 		}
 		botUsername := s.botUsername(ctx, m.AccountID)
@@ -809,7 +818,7 @@ func (s *TelegramGateService) RecoverStalled(ctx context.Context, limit int) {
 		}
 		welcome = renderTGGateWelcome(welcome, m.FullName, botUsername, m.VerifyToken)
 		if _, err := cli.SendMessage(ctx, chatID, welcome, telegram.SendMessageOptions{DisableMarkdownConversion: true}); err != nil {
-			logger.Warnf("[TG-Gate] 补偿提示发送失败 chat=%s user=%s: %v", m.ChatID, m.UserID, err)
+			logger.Warnf("[TG-Gate] 补偿提示发送失败 chat=%s user=%s: %v", m.ChatID, m.UserID, redactChannelErr(err))
 			continue // 认领时已计数，到上限后不再重发
 		}
 		s.markWelcomeSent(ctx, m.AccountID, m.ChatID, m.UserID)
@@ -909,18 +918,18 @@ func (s *TelegramGateService) sweepTenantExpired(ctx context.Context, limit int)
 		}
 		if fresh.JoinMode == TGGateModeJoinRequest {
 			if err := cli.DeclineChatJoinRequest(ctx, chatID, userID); err != nil {
-				logger.Warnf("[TG-Gate] decline 超时申请失败 chat=%s user=%d: %v", fresh.ChatID, userID, err)
+				logger.Warnf("[TG-Gate] decline 超时申请失败 chat=%s user=%d: %v", fresh.ChatID, userID, redactChannelErr(err))
 			}
 		} else {
 			// 踢出（untilDate=过去时间 → 只踢不拉黑，用户可再次申请加入）
 			if err := cli.BanChatMember(ctx, chatID, userID, now.Add(-time.Minute).Unix()); err != nil {
-				logger.Warnf("[TG-Gate] 踢出超时成员失败 chat=%s user=%d: %v", fresh.ChatID, userID, err)
+				logger.Warnf("[TG-Gate] 踢出超时成员失败 chat=%s user=%d: %v", fresh.ChatID, userID, redactChannelErr(err))
 				continue // TG 侧没动成功就别把台账写成 kicked，下轮还会重试
 			} else {
 				// Telegram 实际行为：banChatMember 过去时间 = 永久拉黑。补一次 unban
 				// 解除拉黑，保留"只踢不拉黑、可再次申请加入"的产品语义
 				if err := cli.UnbanChatMember(ctx, chatID, userID); err != nil {
-					logger.Warnf("[TG-Gate] 解除拉黑失败（仍为拉黑状态，用户无法再次加入）chat=%s user=%d: %v", fresh.ChatID, userID, err)
+					logger.Warnf("[TG-Gate] 解除拉黑失败（仍为拉黑状态，用户无法再次加入）chat=%s user=%d: %v", fresh.ChatID, userID, redactChannelErr(err))
 				}
 			}
 			logger.Infof("[TG-Gate] 超时未验证已移出（可重新入群）chat=%s user=%s 提示送达于=%s",

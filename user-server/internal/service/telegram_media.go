@@ -119,7 +119,7 @@ func (s *WebhookService) persistTelegramMediaAsync(ctx context.Context, accountI
 			}
 			data, contentType, ferr := mediaFetchFn(gctx, token, ref.FileID)
 			if ferr != nil {
-				logger.Ctx(gctx).Warn().Err(ferr).Str("msg_id", hubMsgID).Int("index", i).
+				logger.Ctx(gctx).Warn().Err(redactChannelErr(ferr)).Str("msg_id", hubMsgID).Int("index", i).
 					Msg("[Telegram] 媒体下载失败（占位符保留）")
 				continue
 			}
