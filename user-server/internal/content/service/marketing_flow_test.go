@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -880,39 +881,56 @@ func TestMarketingFlowService_sendActionWebhook(t *testing.T) {
 	}
 }
 
-// TestMarketingFlowService_sendActionSendEmail 测试发送邮件动作
+// TestMarketingFlowService_sendActionSendEmail 测试发送邮件动作。
+//
+// F-S049-22-new：原用例直接喂 smtp_pass 明文，且没注册发送器——错误实际来自
+// 「邮件发送器未注册」，收件人/正文校验根本没执行。现在注册发送器并改用
+// 落库形态的 smtp_pass_enc，同时断言具体错误与零外发。
 func TestMarketingFlowService_sendActionSendEmail(t *testing.T) {
-	service := setupMarketingFlowService(t)
+	setFlowSecretTestKey(t)
+	service := &MarketingFlowService{}
 
+	senderCalls := 0
+	oldSender := emailSenderFunc
+	SetEmailSender(func(_ context.Context, _ MarketingFlowEmailConfig) error {
+		senderCalls++
+		return nil
+	})
+	t.Cleanup(func() { SetEmailSender(oldSender) })
+
+	encrypted := mustFlowSecretEncrypt(t, "pass")
 	tests := []struct {
-		name    string
-		config  map[string]any
-		userID  string
-		wantErr bool
+		name           string
+		config         map[string]any
+		userID         string
+		wantErr        bool
+		wantErrContain string
 	}{
 		{
 			name: "missing recipient email",
 			config: map[string]any{
-				"subject":   "Test Subject",
-				"body":      "Test Body",
-				"smtp_host": "smtp.example.com",
-				"smtp_user": "user",
-				"smtp_pass": "pass",
+				"subject":            "Test Subject",
+				"body":               "Test Body",
+				"smtp_host":          "smtp.example.com",
+				"smtp_user":          "user",
+				smtpPassEncConfigKey: encrypted,
 			},
-			userID:  "user-1",
-			wantErr: true,
+			userID:         "user-1",
+			wantErr:        true,
+			wantErrContain: "收件人邮箱未指定",
 		},
 		{
 			name: "missing email body",
 			config: map[string]any{
-				"to":        "test@example.com",
-				"subject":   "Test Subject",
-				"smtp_host": "smtp.example.com",
-				"smtp_user": "user",
-				"smtp_pass": "pass",
+				"to":                 "test@example.com",
+				"subject":            "Test Subject",
+				"smtp_host":          "smtp.example.com",
+				"smtp_user":          "user",
+				smtpPassEncConfigKey: encrypted,
 			},
-			userID:  "user-3",
-			wantErr: true,
+			userID:         "user-3",
+			wantErr:        true,
+			wantErrContain: "邮件正文未指定",
 		},
 	}
 
@@ -922,6 +940,12 @@ func TestMarketingFlowService_sendActionSendEmail(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("sendActionSendEmail() error = %v, wantErr %v", err, tt.wantErr)
 			}
+			if tt.wantErrContain != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErrContain)) {
+				t.Errorf("错误应包含 %q，实际 %v", tt.wantErrContain, err)
+			}
 		})
+	}
+	if senderCalls != 0 {
+		t.Errorf("校验失败的邮件不得外发，实际调用发送器 %d 次", senderCalls)
 	}
 }
