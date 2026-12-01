@@ -53,8 +53,6 @@ func sovRefreshJob(ctx context.Context) (string, error) {
 
 	keywordRepo := repository.NewGeoKeywordRepository()
 	probeRepo := repository.NewGeoProbeRunRepository()
-	probes := NewEngineProbesForContext(ctx)
-	probeSvc := NewProbeService(probes, probeRepo)
 
 	const sovKeywordSample = 60
 	var allKW []string
@@ -72,6 +70,11 @@ func sovRefreshJob(ctx context.Context) (string, error) {
 	if len(allKW) == 0 {
 		return "无关键词可探测，跳过本轮", nil
 	}
+	probes := NewEngineProbesForContext(ctx)
+	if len(probes) == 0 {
+		return "", fmt.Errorf("无可用的 GEO 搜索探针引擎，请检查本租户模型配置与代理可用性")
+	}
+	probeSvc := NewProbeService(probes, probeRepo)
 	logger.Info(fmt.Sprintf("[GEO Job sov_refresh] SOV 刷新覆盖关键词数=%d", len(allKW)))
 
 	success, partial, failed := 0, 0, 0
@@ -240,9 +243,11 @@ func negativeMonitorJob(ctx context.Context) (string, error) {
 	if brandName == "" {
 		return "未配置品牌名，跳过本轮", nil
 	}
-	negativeWords := loadNegativeKeywords(ctx, config)
-
 	probes := NewEngineProbesForContext(ctx)
+	if len(probes) == 0 {
+		return "", fmt.Errorf("无可用的 GEO 搜索探针引擎，请检查本租户模型配置与代理可用性")
+	}
+	negativeWords := loadNegativeKeywords(ctx, config)
 	probeSvc := NewProbeService(probes, probeRepo)
 
 	queries := make([]string, 0, len(negativeWords))
