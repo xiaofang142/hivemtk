@@ -27,13 +27,14 @@ func inboxHubToMessage(h *model.MessageHub) map[string]any {
 	}
 	senderType := inboxHubSenderType(h)
 	groupName := ""
-	bridge := ""
+	var bridge any = ""
 	transport := ""
 	if h.Extra != nil {
 		if v, ok := h.Extra["group_name"].(string); ok {
 			groupName = strings.TrimSpace(v)
 		}
-		if v, ok := h.Extra["bridge"].(string); ok {
+		switch v := h.Extra["bridge"].(type) {
+		case bool, string:
 			bridge = v
 		}
 		if v, ok := h.Extra["transport"].(string); ok {

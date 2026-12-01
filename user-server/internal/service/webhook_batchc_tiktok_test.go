@@ -116,9 +116,14 @@ func tikTokGroupBody(msgID, userID, nick, text string) []byte {
 		`","user_infos":[{"open_id":"` + userID + `","nick_name":"` + nick + `"}]}}`)
 }
 
-// TestDispatchDouyin_LeadRowKeepsPlatform（P0-c 改口径）：同一个客户名分别经抖音、TikTok
-// 入站，落 hub 后必须分别触发发掘 Enqueue，且 hub.Platform 按渠道分开（D-01）。
-// 线索库写入已统一由主 Service.process 承担，故本门只钉「落 hub → 发掘接线」这一跳。
+func tikTokDirectBody(msgID, userID, nick, text string) []byte {
+	return []byte(`{"event":"im_receive_msg","client_key":"ck_c","from_user_id":"` + userID +
+		`","to_user_id":"bot_1","log_id":"lg_` + msgID + `",` +
+		`"content":{"conversation_short_id":"@c_direct_1","server_message_id":"` + msgID +
+		`","create_time":1681303285997,"message_type":"text","text":"` + text +
+		`","user_infos":[{"open_id":"` + userID + `","nick_name":"` + nick + `"}]}}`)
+}
+
 func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.InboxConversation{},
@@ -150,11 +155,11 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	}
 
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
-		tikTokGroupBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
+		tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
 		t.Fatalf("douyin dispatch: %v", err)
 	}
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelTiktok, accounts[ChannelTiktok], &ParsedPayload{},
-		tikTokGroupBody("m_lead_tt", "u_lead_tt", "客户同步", "这个产品多少钱")); err != nil {
+		tikTokDirectBody("m_lead_tt", "u_lead_tt", "客户同步", "这个产品多少钱")); err != nil {
 		t.Fatalf("tiktok dispatch: %v", err)
 	}
 
@@ -173,12 +178,24 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		t.Errorf("发掘入口必须保持平台分离（douyin/tiktok），实际 %+v", got)
 	}
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
-		tikTokGroupBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
+		tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
 		t.Fatalf("douyin duplicate: %v", err)
 	}
 	select {
 	case hub := <-mining.queue:
 		t.Fatalf("已持久化消息重投不得再次发掘: %+v", hub)
+	default:
+	}
+	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
+		hub, _, err := svc.dispatchDouyin(ctx, platform, accounts[platform], &ParsedPayload{},
+			tikTokGroupBody("m_lead_group", "u_lead_group", "群客户", "这个产品多少钱"))
+		if err != nil || hub == nil || !hub.IsGroup || hub.Platform != string(platform) {
+			t.Fatalf("群消息必须按来源平台入库: platform=%s hub=%+v err=%v", platform, hub, err)
+		}
+	}
+	select {
+	case hub := <-mining.queue:
+		t.Fatalf("群消息不得触发线索发掘: %+v", hub)
 	default:
 	}
 }

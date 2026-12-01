@@ -243,7 +243,6 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	}
 }
 
-// 同租户同会话同发送者的两个账号必须各自判定，同群成员则共用同一节流窗口。
 func TestLeadHistory_ProcessAccountDebounce(t *testing.T) {
 	setupLeadHistoryTest(t)
 	t.Setenv("AI_DEBOUNCE_SECONDS", "30")
@@ -288,14 +287,14 @@ func TestLeadHistory_ProcessAccountDebounce(t *testing.T) {
 			groupOtherAccount := groupA
 			groupOtherAccount.AccountID = "unknown-b"
 			s.process(context.Background(), &groupOtherAccount)
-			if len(j.histories) != 5 {
-				t.Fatalf("同群成员共窗，不同账号同群独立，实际 %d", len(j.histories))
+			if len(j.histories) != 3 {
+				t.Fatalf("群消息不得进入线索判定，实际 %d", len(j.histories))
 			}
 			missingAccount := *a
 			missingAccount.AccountID = ""
 			s.process(context.Background(), &missingAccount)
 			s.process(tenant.OnlyTenant(context.Background(), 52), a)
-			if len(j.histories) != 5 {
+			if len(j.histories) != 3 {
 				t.Fatalf("空账号及跨租户上下文不得进入Judge，实际 %d", len(j.histories))
 			}
 		})

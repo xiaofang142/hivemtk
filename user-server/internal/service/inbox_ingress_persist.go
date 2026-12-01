@@ -554,7 +554,6 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		IsRead:    direction == "outbound",
 		SentAt:    event.Timestamp,
 	}
-	// 历史事件也保留归一后的自然排序与回复关联；客户端未提供的可选值仍留空。
 	if !event.OccurredAt.IsZero() {
 		occurredAt := event.OccurredAt
 		hub.OccurredAt = &occurredAt

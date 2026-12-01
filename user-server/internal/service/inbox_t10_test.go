@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -97,6 +98,41 @@ func TestInboxT10HubProjectionKeepsAvatarAndGroup(t *testing.T) {
 	}
 	if _, ok := data["platform_msg_id"]; !ok {
 		t.Error("platform_msg_id missing from projection")
+	}
+}
+
+func TestInboxT10HubProjectionPreservesBridgeMarker(t *testing.T) {
+	cases := []struct {
+		name  string
+		extra model.JSONMap
+		want  any
+	}{
+		{name: "gateway true", extra: model.JSONMap{"bridge": true}, want: true},
+		{name: "explicit false", extra: model.JSONMap{"bridge": false}, want: false},
+		{name: "legacy string", extra: model.JSONMap{"bridge": "wecom"}, want: "wecom"},
+		{name: "missing", extra: model.JSONMap{}, want: ""},
+		{name: "nil extra", want: ""},
+		{name: "null marker", extra: model.JSONMap{"bridge": nil}, want: ""},
+		{name: "unsupported marker", extra: model.JSONMap{"bridge": 1}, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := inboxHubToMessage(&model.MessageHub{Extra: tc.extra})
+			if got := data["bridge"]; got != tc.want {
+				t.Errorf("bridge = %#v, want %#v", got, tc.want)
+			}
+			encoded, err := json.Marshal(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(encoded, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if got := decoded["bridge"]; got != tc.want {
+				t.Errorf("JSON bridge = %#v, want %#v", got, tc.want)
+			}
+		})
 	}
 }
 
