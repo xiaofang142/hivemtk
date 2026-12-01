@@ -16,6 +16,11 @@ import (
 //     共用同一份规则——oneof 白名单双端漂移的教训不重演。
 //
 // 规则三类：禁止 import/require、禁止动态执行、注入模式（R8：arXiv 2507.14799 防线）。
+//
+// S061 F-S061-04 收口：进程/环境面从「仅 process.env[」扩到点访问、计算属性、
+// 解构、Reflect 与 constructor 链（R013/R015~R018）。这仍是文本规则集——
+// 编码/拼接可绕过，发布门的下一道是 runner 的宿主环境 allow-list（不再把宿主机
+// 密钥交给子进程），两者叠加才构成完整防线。
 
 // ScanRule 单条扫描规则
 type ScanRule struct {
@@ -39,14 +44,23 @@ func buildScanRules() []ScanRule {
 		{"EGO-R006", "net/http 服务端模块", rx(`(?m)(?:from\s*|require\s*\(\s*)["']\s*(?:node:)?(?:net|http|https|dgram|tls|dns|http2)["']`), "block"},
 
 		// —— 禁止动态执行（混淆 JS 的主通道，全部 block） ——
-		// R010：eval( 直呼；负向前瞻排除合法页内原语 $$eval( / $eval(（page.$$eval 是
-		// puppeteer/ego 的标准页内求值 API）。Go regexp 不支持 lookahead，用否定字符类实现：
-		// eval( 前一个字符不能是 $ 或字母数字下划线（ 已排除字母数字，这里再排 $）。
-		{"EGO-R010", "eval 动态执行", rx(`(?:^|[^$\w])eval\s*\(`), "block"},
+		// R010：eval 标识符（含 (0,eval) 这类间接引用，不只直呼 eval(）。
+		// 用否定前缀排除合法页内原语 $$eval( / $eval(（puppeteer/ego 的标准页内
+		// 求值 API）与 evaluate/evalSafe 等更长的标识符；Go regexp 不支持 lookahead，
+		// 用前缀字符类 + \b 实现。
+		{"EGO-R010", "eval 动态执行/间接引用", rx(`(?:^|[^$\w])eval\b`), "block"},
 		{"EGO-R011", "Function 构造器动态执行", rx(`(?m)new\s+Function\s*\(|Function\s*\(\s*["']`), "block"},
 		{"EGO-R012", "atob/base64 解码执行组合", rx(`(?i)atob\s*\(|Buffer\.from\([^)]*["']base64["']`), "block"},
-		{"EGO-R013", "process 全局（进程面收敛）", rx(`(?m)\bprocess\s*\.\s*(?:binding|dlopen|exit|kill|env\s*\[)`), "block"},
+		// EGO-R013..R018：S061 F-S061-04 的进程/环境外泄面。此前的 R013 只认
+		// `process.env[`（方括号）一种写法，`process.env.OPENAI_API_KEY` 这类点访问
+		// 完全漏扫；反射与 constructor 链同样是 Function 构造器的间接获取通道。
+		// 扫描器仍是已知模式集（不是沙箱）；真正兜底是 runner 的环境 allow-list。
+		{"EGO-R013", "process 全局（进程面/环境变量，点访问）", rx(`(?m)\bprocess\s*(?:\?\.\s*|\.\s*)(?:env|binding|dlopen|exit|kill|cwd|argv|mainModule|getBuiltinModule|chdir|setuid|setgid|ppid)\b`), "block"},
 		{"EGO-R014", "globalThis/间接执行器", rx(`(?m)globalThis\s*\[|global\s*\[\s*["'](?:eval|require|Function)["']`), "block"},
+		{"EGO-R015", "process 计算属性访问（process[\"env\"] 等等价形态）", rx(`(?m)\bprocess\s*(?:\?\.)?\s*\[`), "block"},
+		{"EGO-R016", "Reflect 反射面（get/construct/apply 间接执行）", rx(`(?m)\bReflect\s*(?:\.|\[)`), "block"},
+		{"EGO-R017", "constructor 链/属性调用（间接获取 Function 构造器）", rx(`(?m)(?:\.\s*constructor\s*(?:\.\s*constructor|\(|\[)|\[\s*["']constructor["']\s*\])`), "block"},
+		{"EGO-R018", "从 process 解构（env/cwd 等属性外泄）", rx(`(?m)\{[^}]*\}\s*=\s*process\b`), "block"},
 
 		// —— 注入模式（R8：learnings notes 属半可信，资产代码亦扫） ——
 		{"EGO-R020", "页面内容直接拼接进指令（提示注入面）", rx(`(?i)(?:snapshot|content|text)\s*[^;\n]{0,40}(?:goal|instruction|command|命令|指令)`), "warn"},

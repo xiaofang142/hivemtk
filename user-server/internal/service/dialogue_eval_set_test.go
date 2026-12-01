@@ -79,13 +79,17 @@ func TestEvalSetCSV_ImportReadBackExportByteIdentical(t *testing.T) {
 		t.Fatalf("样本读回失败: n=%d err=%v", len(samples), err)
 	}
 
-	// 可读回 ③：作为评测入口能跑出 runs（基线相至少一行）
+	// 可读回 ③：作为评测入口能跑出 runs。CSV 不含 candidate 列（形状与旧模板
+	// 兼容），因此基线相只能是 fixture-selfcheck；关键是不得落 1.0 假分。
 	runs, err := svc.RunGoldEvaluationWithSet(ctx, "set-run", 0, set.ID)
 	if err != nil {
 		t.Fatalf("按集评测失败: %v", err)
 	}
-	if len(runs) == 0 || runs[0].SampleCount != 2 {
-		t.Fatalf("评测 runs 异常: %+v", runs)
+	if len(runs) == 0 || runs[0].Mode != model.DialogueEvalModeSelfCheck || !runs[0].Ephemeral {
+		t.Fatalf("无 candidate 的导入集应返回 fixture-selfcheck 标记: %+v", runs)
+	}
+	if runs[0].SampleCount != 0 || runs[0].CompositeAvg != 0 {
+		t.Fatalf("自检不得携带评测分: %+v", runs[0])
 	}
 
 	// 字节对账：导出 == 导入（规范形恒等）

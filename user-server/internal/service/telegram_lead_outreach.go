@@ -68,7 +68,7 @@ func (s *TelegramDMOutreachService) TriggerDMOutreach(ctx context.Context, accou
 	}
 	if err := s.svc.tgIntegration.SendMessage(ctx, parseAccountID(accountID), userID, template); err != nil {
 		logger.Warnf("[TG-DM-Outreach] 私信发送失败 account=%s user=%d group=%s: %v",
-			accountID, userID, groupID, err)
+			accountID, userID, groupID, redactChannelErr(err))
 		return
 	}
 

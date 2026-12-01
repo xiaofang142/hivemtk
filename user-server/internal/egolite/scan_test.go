@@ -18,10 +18,24 @@ func TestScanBlocksKnownMaliciousPatterns(t *testing.T) {
 		{"fs 写文件", `writeFile("/etc/passwd", data);`, "EGO-R005"},
 		{"net 模块", `import net from "node:net";`, "EGO-R006"},
 		{"eval", `eval(userInput);`, "EGO-R010"},
+		{"间接 eval (0,eval)", `const run = (0, eval); run("1+1");`, "EGO-R010"},
 		{"Function 构造器", `const f = new Function("return 1");`, "EGO-R011"},
 		{"atob", `const s = atob(payload);`, "EGO-R012"},
 		{"process.binding", `process.binding("spawn_sync");`, "EGO-R013"},
+		{"process.env 点访问", `const k = process.env.OPENAI_API_KEY;`, "EGO-R013"},
+		{"process?.env 可选链", `const k = process?.env.ANTHROPIC_API_KEY;`, "EGO-R013"},
+		{"process.cwd", `const root = process.cwd();`, "EGO-R013"},
+		{"process.argv", `const arg = process.argv[2];`, "EGO-R013"},
+		{"process.mainModule", `const m = process.mainModule;`, "EGO-R013"},
+		{"process[\"env\"] 计算属性", `const k = process["env"]["OPENAI_API_KEY"];`, "EGO-R015"},
+		{"process['env'] 单引号", `const k = process['env'].SECRET;`, "EGO-R015"},
+		{"process 解构", `const { env } = process;`, "EGO-R018"},
+		{"Reflect.get", `const p = Reflect.get(globalThis, "process");`, "EGO-R016"},
+		{"Reflect 计算属性", `const v = Reflect["get"](target, "constructor");`, "EGO-R016"},
+		{"constructor.constructor 链", `const f = "".constructor.constructor("return process")();`, "EGO-R017"},
+		{"函数属性取构造器", `const f = [].filter.constructor("return process")();`, "EGO-R017"},
 		{"globalThis 间接", `globalThis["eval"]("x");`, "EGO-R014"},
+		{"字符串拼接动态 import", `const m = await import("node:" + "fs");`, "EGO-R004"},
 	}
 	for _, tc := range malicious {
 		r := ScanScript(tc.src)
@@ -76,6 +90,16 @@ await page.fill("@15", "hello");
 await task.finish({keep: []});`,
 		`const data = await page.evaluate(() => document.title);
 console.log(JSON.stringify({ok: true, label: "标题读取"}));`,
+		// 类声明里的 constructor 是合法定义（无点访问），不得被 EGO-R017 误杀
+		`class RepoReader {
+  constructor(page) { this.page = page; }
+  async read() { return this.page.$$eval("a", els => els.length); }
+}
+const n = await new RepoReader(page).read();
+console.log(JSON.stringify({type:"extract", count: n}));`,
+		// 含 process 前缀的普通标识符（不是 Node 全局）不得被 EGO-R013 误杀
+		`const processedRows = rows.filter(r => r.title);
+console.log(JSON.stringify({type:"extract", count: processedRows.length}));`,
 	}
 	for i, src := range benign {
 		r := ScanScript(src)

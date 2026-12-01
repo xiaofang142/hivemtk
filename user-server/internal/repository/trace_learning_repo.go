@@ -7,8 +7,10 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"hivemtk-user/internal/model"
+	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tracing"
 
 	"gorm.io/gorm"
@@ -246,6 +248,13 @@ func (r *TraceLearningRepository) RecentHubContent(ctx context.Context, conversa
 	return content, err
 }
 
+// evalLogLockWait 同 trace 评估串行化等锁上限。
+//
+// 取 10s，与 payment.go 的 refundLockWait 同口径：事务体只有「查重 + 逐 chunk 调权
+// + upsert」三小步，正常毫秒级；10s 仍拿不到锁说明另一个事务/实例卡住，应当以
+// 「等锁超时」显式报错并回滚，而不是把评估请求永久挂死。
+const evalLogLockWait = 10 * time.Second
+
 // UpsertEvalLogAtomic 评估结果落库的事务体（原 service 侧整体下沉）：
 // 事务内 advisory lock 防同 trace 并发重评 → 查重 →（可选）事务内调权 → upsert 评估日志。
 // 调权与日志同事务：AdjustedChunks 与权重写入要么同成要么同败。
@@ -266,8 +275,12 @@ func (r *TraceLearningRepository) UpsertEvalLogAtomic(
 	var resultLog *model.TraceEvalLog
 	var changes []TLWeightChange
 	txErr := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var lockHeld bool
-		if e := tx.Select("pg_advisory_xact_lock(?)", lockKey).Scan(&lockHeld).Error; e != nil {
+		// 事务级 advisory lock（GORM 形态接缝）：阻塞版 pg_advisory_xact_lock 返回
+		// void，Scan 进任何 Go 值都报 "unsupported data type: <nil>"；Exec 被
+		// GORM-only 门禁禁在业务包外。改用返回 boolean 的 try 变体有界轮询，
+		// 语义仍是「同 trace 串行化」；超时/ctx 取消返回显式错误而非静默放行。
+		// 锁在事务提交/回滚时由 PG 自动释放，不需要手工 unlock。
+		if e := dbutil.AcquireAdvisoryXactLock(ctx, tx, lockKey, evalLogLockWait); e != nil {
 			return e
 		}
 		var existing model.TraceEvalLog

@@ -23,6 +23,9 @@ import (
 // newTestRunner 造一个 workspace 里已装好一个资产的 runner（形状对齐 assets.go 的 installAsset）
 func newTestRunner(t *testing.T, assetID, entry, script string) (*runner, string) {
 	t.Helper()
+	// 本 helper 服务的是「组装/执行形态」用例；market 默认 fail-closed 的语义
+	// 由 TestMarketExecutionFailClosedByDefault 单独钉死（S061 F-S061-04(c)）。
+	t.Setenv(egoAllowUnsandboxedMarketEnv, "1")
 	home := t.TempDir()
 	t.Setenv("HOME", home) // verifyAssetManifestAt 会读 ~/.hivemtk/ego_trust.pem，隔离掉
 	ws := filepath.Join(t.TempDir(), "ego-skills")

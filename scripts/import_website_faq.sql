@@ -39,19 +39,25 @@
 
 -- tenant_id / agent_id 必须由调用方传入（线上 `-v tid=... -v aid=...`，本地验证同形），
 -- 不再提供默认值：默认 1 会把 FAQ 写进 tenant 1 / agent 1，造成跨租户数据注入。
+--
+-- 注意：psql 的 `\quit 2` 不会设置退出码（多余参数被忽略并告警），
+--   所以缺变量必须用 ON_ERROR_STOP + RAISE EXCEPTION 制造 SQL 错误，
+--   让 psql 以 rc=3 退出；两者都在任何写操作之前。
+\set ON_ERROR_STOP on
+
 \if :{?aid}
 \else
   \warn 'ERROR: 缺少 psql 变量 aid。请用 -v aid=<ai_agents.id> 指定目标智能体；本脚本不提供默认值。'
-  \quit 2
+  DO $$ BEGIN RAISE EXCEPTION 'import_website_faq.sql: 缺少 psql 变量 aid，已中止（未写库）'; END $$;
 \endif
 \if :{?tid}
 \else
   \warn 'ERROR: 缺少 psql 变量 tid。请用 -v tid=<tenant_id> 指定目标租户；本脚本不提供默认值。'
-  \quit 2
+  DO $$ BEGIN RAISE EXCEPTION 'import_website_faq.sql: 缺少 psql 变量 tid，已中止（未写库）'; END $$;
 \endif
 
--- 任一条 SQL 出错立即中止（不要让后续 UPDATE/INSERT 在失败事务上继续跑）。
-\set ON_ERROR_STOP on
+-- 类型预检：tid / aid 必须是可转 bigint 的整数；非法值同样在任何写操作前失败。
+SELECT :'tid'::bigint AS tid, :'aid'::bigint AS aid;
 
 BEGIN;
 
@@ -63,42 +69,42 @@ UPDATE faq_entries SET
     answer = 'HiveMTK 的收费口径：① 基础模块免费（系统基座、客户中心、会话工作台、知识库、资产与话术、自有模型接入、平台对接 共 7 个）；② 增值模块按需开通，每个 ¥1（AI 智能体、AI 销冠、营销自动化、社媒引流卡片、浏览器自动化等 共 17 个）；③ 平台模型算力（LLM）四档预付费：体验包 ¥1、标准包 ¥3、专业包 ¥6、旗舰包 ¥9；④ 云端版软件订阅 ¥9/月，含 15 天免费体验期；⑤ 私有化部署免费，用自己的大模型 API Key 不额外计费。代码与全部功能模块 AGPL-3.0 开源，不收授权费。',
     keywords = ARRAY['收费','价格','多少钱','计费','订阅','套餐','积分','免费','购买','费用'],
     updated_at = NOW()
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 怎么收费？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 怎么收费？';
 
 -- ---------------------------------------------------------------------------
 -- A2. 其余已有 10 条的关键词同样去泛化（去掉"支持/哪些/端/平台/介绍/产品/项目"
 --     这类在多条里重复的词，只留主题词）。
 -- ---------------------------------------------------------------------------
 UPDATE faq_entries SET keywords = ARRAY['是什么','介绍','简介','产品','项目','营销系统','开源','做什么','平台','HiveMTK']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 是什么？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 是什么？';
 
 UPDATE faq_entries SET keywords = ARRAY['渠道','接入','Telegram','QQ','企业微信','飞书','WhatsApp','钉钉','抖音','小红书','快手','闲鱼','TikTok','网页客服']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 支持哪些渠道？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 支持哪些渠道？';
 
 UPDATE faq_entries SET keywords = ARRAY['私有化','部署','Docker','安装','本地','服务器','环境','私有化部署']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 支持私有化部署吗？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 支持私有化部署吗？';
 
 UPDATE faq_entries SET keywords = ARRAY['智能体','AI','RAG','自动回复','功能','能力','销冠','自动应答','有什么功能','产品功能','功能有哪些']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 的 AI 智能体能做什么？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 的 AI 智能体能做什么？';
 
 UPDATE faq_entries SET keywords = ARRAY['联系','微信','人工','客服','联系方式','官网','客服呢','找谁','商务']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = '怎么联系 HiveMTK 官方？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = '怎么联系 HiveMTK 官方？';
 
 UPDATE faq_entries SET keywords = ARRAY['架构','技术栈','Go','Vue','pgvector','Redis','原理','分层']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 是什么技术架构？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 是什么技术架构？';
 
 UPDATE faq_entries SET keywords = ARRAY['安全','出域','隐私','数据','合规','私有','零出域']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = 'HiveMTK 的数据安全吗？会出域吗？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = 'HiveMTK 的数据安全吗？会出域吗？';
 
 UPDATE faq_entries SET keywords = ARRAY['资产市场','资产包','资产','共享','市场']
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = '什么是资产市场？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = '什么是资产市场？';
 
 -- 生产的这条问法与新增的那条重名 ⇒ 改名区分，并把泛化关键词换成主题词。
 UPDATE faq_entries SET
     question = 'AI 智能体在哪里配置？后台怎么操作？',
     keywords = ARRAY['智能体','配置','后台','绑定','人设','欢迎语','渠道绑定'],
     updated_at = NOW()
-WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid' AND question = '如何配置 AI 智能体？';
+WHERE tenant_id = :'tid'::bigint AND agent_id = :'aid'::bigint AND question = '如何配置 AI 智能体？';
 
 -- ---------------------------------------------------------------------------
 -- B. 补充 FAQ：把资产包 140 的真实问法按官网口径改写后补进 FAQ 层。
