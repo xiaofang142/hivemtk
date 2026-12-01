@@ -58,6 +58,11 @@ var MenuCapabilitySupplement = []MenuCapability{
 	// 平台发布
 	{Pattern: "/api/geo/platform/publish", MenuKeys: []string{"geoPlatformPublish"}},
 	{Pattern: "/api/geo/platform/accounts/*", MenuKeys: []string{"geoPlatformPublish"}},
+	{Pattern: "/api/geo/pushers", MenuKeys: []string{"geoPusherConfig"}},
+	{Pattern: "/api/geo/pushers/*", MenuKeys: []string{"geoPusherConfig"}},
+	{Pattern: "/api/geo/verification/negative", MenuKeys: []string{"geoVerification"}},
+	{Pattern: "/api/geo/verification/verify", MenuKeys: []string{"geoVerification"}},
+	{Pattern: "/api/geo/workflow/workflows/*/run", MenuKeys: []string{"geoWorkflow"}},
 	// 2026-11-17 审计 P2-2：短信发送/重发按"能力位"收口（判据来自消费页 sms/List.vue
 	// 的 smsList 菜单节点，staff 默认授予；未授予 smsList 的角色不可直调发送面）。
 	// 配置读写口 /api/sms/config 走 adminOnlyRoutes（smsConfig 已收归 admin），不在此表。
@@ -88,13 +93,15 @@ var MenuCapabilitySupplement = []MenuCapability{
 	{Pattern: "/api/manage/lead-mining-agents/*", MenuKeys: []string{"leadGovernance"}},
 	{Pattern: "/api/lead-mining/*", MenuKeys: []string{"leadGovernance"}},
 	{Pattern: "/api/lead-mining/*/*", MenuKeys: []string{"leadGovernance"}},
-	// 渠道统一治理（预设渠道/账号/共享上下文），归渠道账号管理菜单。
-	// /api/identify-codes* 归 channelIdentifyCode（生成件已有，不重复）。
-	{Pattern: "/api/channels", MenuKeys: []string{"channelManage", "channelAccount"}},
-	{Pattern: "/api/channels/*", MenuKeys: []string{"channelManage", "channelAccount"}},
-	{Pattern: "/api/channel-accounts", MenuKeys: []string{"channelAccount"}},
-	{Pattern: "/api/channel-accounts/*", MenuKeys: []string{"channelAccount"}},
-	{Pattern: "/api/conversation-context", MenuKeys: []string{"channelAccount"}},
+	{Pattern: "/api/channels", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/channels/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/channel-accounts", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/channel-accounts/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/conversation-context", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
+	{Pattern: "/api/platform-accounts", MenuKeys: []string{"channelAccount"}},
+	{Pattern: "/api/platform-accounts/*", MenuKeys: []string{"channelAccount"}},
+	{Pattern: "/api/platform-accounts/*/status", MenuKeys: []string{"channelAccount"}},
+	{Pattern: "/api/platform-accounts/platforms", MenuKeys: []string{"channelAccount"}},
 	// 二次审核补充：/api/channels/customer/:customer_id 是 4 段形状，上面的
 	// /api/channels/*（3 段）接不住；它读的是某客户的渠道列表，与渠道管理同族，
 	// 不收口就等于任何登录角色都能按 customer_id 枚举渠道绑定。
@@ -105,8 +112,6 @@ var MenuCapabilitySupplement = []MenuCapability{
 	{Pattern: "/api/v1/commerce/*/*/*", MenuKeys: []string{"commerceOperations"}},
 }
 
-// AllMenuCapabilities 返回补充件 + 生成件。补充件在前：同名形状以补充件的
-// 归属为准，避免人工判定被生成件的旧推导覆盖。
 func AllMenuCapabilities() []MenuCapability {
 	out := make([]MenuCapability, 0, len(MenuCapabilitySupplement)+len(MenuCapabilities))
 	out = append(out, MenuCapabilitySupplement...)

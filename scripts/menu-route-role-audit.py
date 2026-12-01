@@ -1348,6 +1348,8 @@ LEAK_TRIGGER_TIERS = {"identity", "capability"}
 #   2. 该形状的所有 live 路由档位都只剩 capability。还留着 identity 说明它注册在
 #      RoutePolicyGuard 的快照之外（auth.Use 之前），表罩不住它，读数会假绿。
 FORCED_CAPABILITY_SHAPES = {
+    "/api/channel-agent-bindings": "渠道绑定读取保留现有菜单授权，菜单外编辑页不降级为登录态",
+    "/api/channel-agent-bindings/by-agent/*": "按智能体读取渠道绑定沿用相同菜单授权",
     "/api/quick-replies": "工作台快捷回复目录：写侧曾钉死超管，坐席改不了自己在用的话术",
     "/api/quick-replies/*": "单条快捷回复的改／删，同上",
     "/api/session-tags": "会话标签目录：写侧曾钉死超管，坐席建不了自己打标签用的分类",
@@ -1739,6 +1741,10 @@ def self_check():
     t3, f3 = unrouted_api_controls()
     total += t2 + t3
     failed += f2 + f3
+    policy_test = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-menu-capability-policy.py")
+    policy_rc = subprocess.run([sys.executable, policy_test], check=False).returncode
+    total += 1
+    failed += int(policy_rc != 0)
     print(f"自检：{total} 枚控制，失败 {failed} 枚")
     # rc 从合计的失败数重算，不沿用 synthetic_controls 那一位：BLOCK 两档的控制住在
     # 另一个函数里，沿用那个 rc 会让"自检打了 ✗、进程照样退 0、名册照样写出"——
