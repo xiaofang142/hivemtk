@@ -1509,3 +1509,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **验证**：
 - 部署后 90 秒：新增文本入站 7 条（personal_wx），媒体占位 0 条；部署窗口 `tenant_unresolved` 仅重启瞬时。
 - 近 6 分钟 `429 / all providers failed` 计数 0。
+
+## 2026-12-02 00:23+08:00 补记 — 历史消息身份、AI 重检隔离与字段保留
+
+本条补记此前已上线的消息链路修复，不代表本时刻新增部署。
+
+- `5a36b6b92` 随 `76807105e` 上线：`HistoryToEvent` 保留逐条历史消息的发送者身份，只透传允许的方向证据，不把父帧的逐气泡方向证据套到历史项。已用 Git 祖先关系核对两个提交的包含关系。
+- `2651d1466` 随 `77afd5e88` 上线：`RecheckUnrepliedAndTrigger` 排除 `bridge=true` 且没有 `ingress_entry` 键的纯历史记录，避免周期重检把仅供持久化的历史重新送入 AI。已用 Git 祖先关系核对两个提交的包含关系。
+- 历史排序与回复关联字段映射已进入 `3b8356683`：保留规范化后的 `OccurredAt` 以及上游提供的 `ClientSeq`、`ConversationKey`、`ReplyToEventID`、`ReplyToSeq`；未知时间和序号保持缺省。`f2259cc80` 补齐该映射的回归覆盖，并修复收件箱投影丢失布尔 `bridge` 标记的问题；截至本条核验时，该提交已推送双远端，尚未部署。
+
+**生产证据与边界**：
+
+- 2026-12-01 22:34:30+08:00 创建的小红书历史行 `163191`，`sender_type=customer`、`direction_observed=customer`、`direction_source=xhs-bubble-class`，验证逐条发送者与方向证据已保留；该行当时 `occurred_at=NULL`，是后续历史字段修复的生产依据。
+- 对 21:31 后 2,467 条有效消息完成 45 列审计：核心租户、账号、消息与会话标识齐全，未观察到方向冲突或群消息缺少群 ID；缺少发送者名称 19 条、接收者 ID 1 条、trace ID 1 条。平台原生 ID、媒体地址和部分名称、头像仍需上游提供，不能据此推造。
+- 2026-12-02 00:23:26+08:00 独立 SSH 回读仍为 `vcs.revision=3b8356683b272abadf25c3522c2c04ce70d8818c`、`vcs.modified=false`；二进制 SHA-256 为 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，容器启动时间 `2026-12-01T15:29:26.066972879Z`，内网与公网健康均返回 `code=0, data.status=ok`。
+- 本轮只读查询在 `3b8356683` 部署后的窗口尚未发现新的纯桥接历史行；同期微信 140 条、QQ 63 条实时消息均有 `occurred_at`、`client_seq` 和非空 `conversation_key`，这些实时行不能替代历史消息自然流量验收。已有记录未回写，本轮未执行生产 SQL 修改或发送外部消息。
