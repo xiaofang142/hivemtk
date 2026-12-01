@@ -19,17 +19,26 @@ func isPlaceholderOnlyMessage(event *model.MessageEvent) bool {
 	if event == nil || strings.TrimSpace(event.MediaURL) != "" {
 		return false
 	}
-	_, ok := placeholderOnlyContents[strings.TrimSpace(event.Content)]
-	return ok
+	_, placeholder := placeholderOnlyContents[strings.TrimSpace(event.Content)]
+	if !placeholder || !isNonTextMessage(event) {
+		return placeholder
+	}
+	switch bridge := event.Extra["bridge"].(type) {
+	case bool:
+		return bridge
+	case string:
+		return strings.TrimSpace(bridge) != ""
+	}
+	return false
 }
 
 func isNonTextMessage(event *model.MessageEvent) bool {
 	if event == nil {
 		return false
 	}
-	switch strings.ToLower(strings.TrimSpace(event.MsgType)) {
-	case "image", "video", "voice", "audio", "file", "emoji", "sticker", "media":
+	switch InboundHubMsgType(event.MsgType) {
+	case model.MsgTypeImage, model.MsgTypeVideo, model.MsgTypeAudio, model.MsgTypeFile:
 		return true
 	}
-	return false
+	return strings.EqualFold(strings.TrimSpace(event.MsgType), "media")
 }
