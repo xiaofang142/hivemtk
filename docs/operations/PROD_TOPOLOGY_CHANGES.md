@@ -4,6 +4,15 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-01 · 四链路发布后的生产修复与 QQ/SageX 收口
+
+- **webhook_events 缺列**：生产表来自 007，缺 `recovery_attempts/last_error/dead_lettered_at`，恢复扫描持续 42703。新增并执行 `migrations/112_webhook_events_recovery_columns.sql` 幂等补列 + 索引；复核三列存在，日志报错归零。
+- **QQ 出站阻塞**：直连出站要求 `qq_accounts` 记录，生产该表为空，234 条 AI 出站持续 pending（`push_error=get qq account: record not found`）。已将 `channel_accounts.id=11`（蜜语-QQ）的 `auto_reply_agent_id` 置 0，避免继续生成无法发送的回复；234 条 pending 统一置 `failed`，原因写明“QQ 出站凭证未配置，停止重试”。不批量补发旧消息。
+- **SageX QQ 群身份**：旧 APK 把通知 groupKey `g:ranker_group` 当作会话键，导致不同 QQ 群塌缩到同一 `conversation_id`。SageX 提交 `845f021` 已改为按群名归一化后哈希生成会话键；`2f8a925` 为 release workflow 增加 Robolectric runtime 预取。tag `qq-v20261201.1` 首次 CI 因测试依赖下载失败，`qq-v20261201.2` 全链路通过并发布，APK 已 `adb install -r` 覆盖安装。
+- **平台重复资产**：链 C 误执行 `--help` 触发第二次上传，产生重复 1.3.14 资产。已将后建的 numeric id `169`（`ast-general-6af8ee15481878b11b`）通过 `POST /platform/asset-market/assets/169/offline` 下架；保留 `168`（`ast-general-d7724207f4d9dd3e38`）。
+- **线上数据快照**：近 24h `personal_wx` inbound 54134、`qq` inbound 31004；douyin/xiaohongshu 最后消息仍为 2026-11-26。`inbox_conversations`：personal_wx 194、qq 287、douyin 7、xiaohongshu 1。抖音/小红书需确认对应浏览器与扩展是否在站点运行。
+- **SageX 授权码**：平台重新签发两枚 v2 授权码并更新 GitHub secrets `LICENSE_CODE_QQ` / `LICENSE_CODE_WECHAT`；授权码不入库、不记台账。
+
 ## 2026-11-30 · 线上旅程复核后的自然顺序展示归一化（待发布）
 
 - **根因 A（派生序号盖过真实序号）**：v3.121.0 为存量 hub 派生的 `client_seq` 最高到 20800，写入 `inbox_conversations.last_message_seq`。SQL 排序发生在 `attachLatestMessages` 把 seq 改成最新 hub 真值之前，导致仍带 20800 的旧卡排在真实客户端序号（线上约 500+）的新卡之前；线上表现为首页代表卡显示旧时间/seq=0，而最新群消息在别的行。`AttachT10ConversationMeta` 还按 `extra.group_name` 派生 `GroupKey`，同一稳定 `conversation_key` 因通知标题变化被折成不同卡。
