@@ -1,0 +1,35 @@
+package service
+
+import (
+	"strings"
+
+	"hivemtk-user/internal/model"
+)
+
+var placeholderOnlyContents = map[string]struct{}{
+	"[图片]": {}, "[表情]": {}, "[动画表情]": {}, "[语音]": {}, "[视频]": {},
+	"[文件]": {}, "[撤回]": {}, "[位置]": {}, "[链接]": {}, "[音乐]": {},
+	"[红包]": {}, "[转账]": {}, "[名片]": {}, "[小程序]": {}, "[聊天记录]": {},
+	"[拍一拍]": {}, "[视频号]": {}, "[直播]": {}, "[接龙]": {}, "[卡券]": {},
+	"[礼物]": {}, "[骰子]": {}, "[石头剪刀布]": {}, "[强提醒]": {}, "[群公告]": {},
+	"[系统消息]": {}, "[未知消息]": {},
+}
+
+func isPlaceholderOnlyMessage(event *model.MessageEvent) bool {
+	if event == nil || strings.TrimSpace(event.MediaURL) != "" {
+		return false
+	}
+	_, ok := placeholderOnlyContents[strings.TrimSpace(event.Content)]
+	return ok
+}
+
+func isNonTextMessage(event *model.MessageEvent) bool {
+	if event == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(event.MsgType)) {
+	case "image", "video", "voice", "audio", "file", "emoji", "sticker", "media":
+		return true
+	}
+	return false
+}

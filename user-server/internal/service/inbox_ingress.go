@@ -701,6 +701,14 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 
 	isSystemMsg := event.SenderType == "system"
 
+	if isPlaceholderOnlyMessage(event) {
+		result.Accepted = true
+		result.QueuedForAI = false
+		result.Reason = "non-text placeholder; skipped before persistence"
+		s.recordAITriggerDecision(ctx, event, "skipped", "placeholder_message")
+		return result, nil
+	}
+
 	// 幂等判定必须排在人工锁定之前：运营正在回话的会话恰恰是「出站内容被渠道回灌」最常发生的
 	// 状态，锁定判定抢在前面会让同一条 msg_id 每次都再落一行，回声保护在该状态下彻底失效。
 	if s.hubRepo != nil {
@@ -822,6 +830,13 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 			Str("conv_id", event.ConversationID).
 			Str("event_id", event.EventID).
 			Msg("[Inbox] 渠道自管 AI 触发：仅落库不重复触发")
+		return result, nil
+	}
+
+	if isNonTextMessage(event) {
+		result.QueuedForAI = false
+		result.Reason = "non-text message; persisted only (非文本不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "non_text_message")
 		return result, nil
 	}
 

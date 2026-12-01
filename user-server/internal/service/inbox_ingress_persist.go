@@ -381,6 +381,9 @@ func bridgeHistorySenderUnknown(hub *model.MessageHub) bool {
 }
 
 func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *model.MessageEvent, direction string) error {
+	if isPlaceholderOnlyMessage(event) {
+		return nil
+	}
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return err
 	}
@@ -550,6 +553,21 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		AIAgent:   event.AIAgent,
 		IsRead:    direction == "outbound",
 		SentAt:    event.Timestamp,
+	}
+	// 历史事件也保留归一后的自然排序与回复关联；客户端未提供的可选值仍留空。
+	if !event.OccurredAt.IsZero() {
+		occurredAt := event.OccurredAt
+		hub.OccurredAt = &occurredAt
+	}
+	if event.ClientSeq != 0 {
+		clientSeq := event.ClientSeq
+		hub.ClientSeq = &clientSeq
+	}
+	hub.ConversationKey = event.ConversationKey
+	hub.ReplyToEventID = event.ReplyToEventID
+	if event.ReplyToSeq != 0 {
+		replyToSeq := event.ReplyToSeq
+		hub.ReplyToSeq = &replyToSeq
 	}
 	// 历史帧是已在平台上发生的事实：入站已收到、出站已由账号发出。
 	// 若留空，数据库默认把出站行写成 pending，扩展开机回放历史时会把
