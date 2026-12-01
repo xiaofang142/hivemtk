@@ -424,7 +424,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 			trustedShip := !inboundDirectionUnverified(event)
 			correctInbound := direction == "inbound" && event.SenderType == "customer" && trustedShip
 			correctOutbound := direction == "outbound" && (event.SenderType == "self" || event.SenderType == "agent") && trustedShip
-			if existing.Direction != direction && bridgeHistorySenderUnknown(existing) && (correctInbound || correctOutbound) {
+			if bridgeHistorySenderUnknown(existing) && (correctInbound || correctOutbound) {
 				if err := s.hubRepo.CorrectBridgeHistoryDirection(ctx, event.EventID, event.ConversationID,
 					direction, event.SenderType, event.SenderID, event.SenderName); err != nil {
 					logger.Ctx(ctx).Warn().Err(err).

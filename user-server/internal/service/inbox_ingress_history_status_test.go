@@ -290,3 +290,47 @@ func TestPersistBridgeHistory_UnverifiedCustomerDoesNotCorrectDirection(t *testi
 		t.Fatalf("direction=%q，方向未验证的上报不应修正已有行", row.Direction)
 	}
 }
+
+func TestPersistBridgeHistory_CorrectsSenderTypeOnSameDirection(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	svc := NewInboxIngressService()
+	ctx := context.Background()
+	ev := &model.MessageEvent{
+		Channel:        model.ChannelXHS,
+		SenderID:       "peer-xhs",
+		SenderType:     "customer",
+		SenderName:     "Libin Cui",
+		Content:        "可以先回答我问题呢",
+		EventID:        "hist-sender-1",
+		ConversationID: "conv-xhs",
+		MsgType:        "text",
+		Timestamp:      time.Now().Add(-10 * time.Minute),
+		Extra:          map[string]any{"account_id": "13", "direction_observed": "customer"},
+	}
+	if err := db.Create(&model.MessageHub{
+		MsgID:          ev.EventID,
+		Platform:       ev.Channel,
+		AccountID:      "13",
+		Direction:      "inbound",
+		Status:         "received",
+		MsgType:        "text",
+		ConversationID: ev.ConversationID,
+		Content:        ev.Content,
+		Extra:          map[string]any{"sender_type": "unknown"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.PersistBridgeHistory(ctx, ev, "inbound"); err != nil {
+		t.Fatal(err)
+	}
+	var row model.MessageHub
+	if err := db.Where("msg_id = ?", ev.EventID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Direction != "inbound" || row.SenderName != "Libin Cui" {
+		t.Fatalf("direction=%q sender_name=%q", row.Direction, row.SenderName)
+	}
+	if got, _ := row.Extra["sender_type"].(string); got != "customer" {
+		t.Fatalf("sender_type=%q, want customer", got)
+	}
+}
