@@ -10,7 +10,10 @@
 > - `docs/standards/INTERACTION-STANDARDS.md`（接口与 toast/i18n 口径）
 > - `docs/operations/RELEASE-PIPELINE.md`（发布链 SOP）
 >
-> 版本：v1.0 · 2026-11-13
+> 版本：v1.1 · 2026-12-01
+>
+> 最高规则见 `AGENTS.md`：用命名、职责和控制流表达意图，禁止功能性注释；逐文件完整审核后明确修改。
+> 先完成全工作区说明性注释清理，再逐模块优化代码；每段验证后定向提交，必要工具指令和第三方权属逐项核实保全。
 
 ---
 
@@ -48,7 +51,6 @@ user-web/src/
 ```js
 import { http } from '@/utils/request';
 
-// AM-02：商户积分余额自查（透传平台 MerchantCreditView）
 export const listAssets = (params) => http.get('/api/v1/asset-market/list', params);
 export const getAsset = (id) => http.get(`/api/v1/local-assets/${id}`);
 ```
@@ -58,7 +60,7 @@ export const getAsset = (id) => http.get(`/api/v1/local-assets/${id}`);
 2. 路径一律带 `/api/v1/` 前缀；id 用模板字面量拼接，不要字符串加号。
 3. 命名语义化：`listXxx` / `getXxx` / `createXxx` / `updateXxx` / `deleteXxx` / `toggleXxx`。
 4. **api 文件只放请求函数**，不放业务判断、不放 state、不放格式化逻辑。
-5. 行内中文注释写**业务缘由**（为什么要有这个接口/字段），不要复述函数名。
+5. 用请求函数名、参数和数据结构直接表达业务含义；业务缘由放独立文档，不写功能性注释。
 
 ### 1.3 路由（`src/router/`）
 
@@ -165,7 +167,7 @@ user-web/bridge/
 ### 2.3 隐私红线（硬禁止）
 
 **源码零厂商域名字面量**：`douyin.com` / `xiaohongshu.com` 等平台域名只能出现在
-`manifest.json` 的 `matches` 与 `src/core/constants.js` 的注释里（作文档源），
+`manifest.json` 的 `matches` 中；平台域名说明放独立文档，
 业务代码不得硬编码。线上服务地址一律走构建注入 `__BRIDGE_ONLINE_SERVER__`
 （`BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run release`），
 不带 env 的产物预填 localhost，**禁止把 localhost 包当线上包发**。
@@ -186,7 +188,7 @@ user-web/bridge/
 2. 改 `user-web/bridge/**` ⇒ 跑 `cd user-web/bridge && npm run lint && npm run test`。
 3. 新 api 文件必须 named import `{ http }`；**不许** `import request from '@/utils/request'`。
 4. 新增路由 ⇒ 同步仓根 `router-list.md`。
-5. 改 `channels/*.js` 选择器 ⇒ 先 ego-browser 真机读 DOM，把证据写进提交信息或注释。
+5. 改 `channels/*.js` 选择器 ⇒ 先 ego-browser 真机读 DOM，把证据写进提交信息。
 6. 新增渠道 ⇒ manifest matches + channels + content 三处齐，缺一不发。
 7. 扩展发版 ⇒ package.json / manifest.json / release.mjs CHANGELOGS 三处同版本。
 8. **不许**在源码硬编码平台域名或线上地址（隐私红线）。

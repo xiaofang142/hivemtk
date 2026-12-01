@@ -7,6 +7,9 @@
 >
 > 触发条件：任何改动落在 `user-server/**`（含 `cmd/`、`internal/`）之前必须读本文件。
 
+最高规则见 `AGENTS.md`：用命名、职责和控制流表达意图，禁止功能性注释；必须逐文件完整审核后明确修改。
+先完成全工作区说明性注释清理，再逐模块优化代码，每段验证后定向提交。必要工具指令和第三方权属逐项核实保全。
+
 ## 1. 分层与目录（不可协商）
 
 ```
@@ -55,20 +58,15 @@ internal/pkg/            # 横向能力包（logger/metrics/trace/response…）
 ### 1.3 Controller 样板（`internal/controller/bridge_extension.go` 实证）
 
 ```go
-// 包注释用中文说明「本 controller 只回答什么问题」
-type XxxController struct { svc *service.XxxService }        // 私有字段 + 构造注入
+type XxxController struct { svc *service.XxxService }
 func NewXxxController(svc *service.XxxService) *XxxController { ... }
-func (c *XxxController) RegisterRoutes(auth *gin.RouterGroup) { ... }  // 挂路由
+func (c *XxxController) RegisterRoutes(auth *gin.RouterGroup) { ... }
 
-// handler 方法注释必须写状态码口径（200 / 404 / 503 各自语义与文案差异）
-// @Summary 中文标题
-// @Tags Xxx
-// @Router /api/xxx [get]
 func (c *XxxController) GetXxx(ctx *gin.Context) {
     pkg, err := c.svc.Xxx(ctx.Request.Context(), id)
     if err != nil {
         if errors.Is(err, service.ErrXxxNotFound) {
-            response.Error(ctx, http.StatusNotFound, "扩展包不存在")  // 中文文案
+            response.Error(ctx, http.StatusNotFound, "扩展包不存在")
             return
         }
         response.Error(ctx, http.StatusInternalServerError, errors.ErrSystemError)
@@ -78,7 +76,9 @@ func (c *XxxController) GetXxx(ctx *gin.Context) {
 }
 ```
 
-**铁律：Controller 一律禁止 `c.JSON`**（门禁注释明确指向 check-architecture.sh 的 [L3] 条）。
+状态码语义由响应调用、测试和独立接口文档表达；Swagger 等工具实际消费的指令逐项核实，普通方法说明不予保留。
+
+**铁律：Controller 一律禁止 `c.JSON`**（由 check-architecture.sh 的 [L3] 条检查）。
 所有响应必须走 `internal/pkg/utils/response` 出口。
 
 ### 1.4 响应与错误（`internal/pkg/utils/response/response.go` + `errors.go` 实证）

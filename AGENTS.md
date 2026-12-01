@@ -1,5 +1,14 @@
 # AGENTS.md — 所有 AI 编辑器通用入口（本仓最高规则摘要）
 
+## 最高规则：代码自解释，禁止功能性注释（2026-12-01 用户指令）
+
+- 用准确的目录、类型、变量、方法命名及清晰职责、控制流表达意图，不依赖注释解释代码。
+- 禁止新增或保留说明功能、流程、参数、返回值、历史缘由的行注释、块注释、文档字符串、TODO 和废弃代码；设计说明放独立文档。
+- 编译器、解释器、构建工具实际执行的必要指令逐项核实保留，第三方许可与权属保全；普通说明不得借此豁免。
+- 必须逐文件完整阅读、审核并明确修改；禁止脚本、正则替换或 AST 批处理清注释。只读盘点与验证可自动化。
+- 全工作区第一阶段清理自有源码、测试、脚本、配置的说明性注释并保持行为；全部验收后才进入第二阶段，按模块改善命名、职责和可读性。不改写依赖、生成物、备份。
+- 每完成一段可验证修改即定向提交，只提交自己的改动并保留其他会话工作；本规则优先于旧的注释要求和整任务一次提交约定。
+
 > 本文件是**跨编辑器统一入口**：OpenCode / Codex / Cursor / Windsurf / Copilot / Claude 均读它。
 > Claude 另外读 `CLAUDE.md`（更详细的版本，本文件与其冲突时以 `CLAUDE.md` 为准）。
 > 深度规范见 `docs/standards/AI-EDITOR-CONTRACT.md`（AI 必须逐条遵守的契约）。
@@ -69,8 +78,7 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 
 ### 规则 0：Git 协作模式（优先级最高）
 
-- 仓库整体完成才**一次性** `git commit` + push 到**双远端**（`gitee-upstream` + `upstream`），
-  禁止小步中途提交。
+- 每完成一段可验证修改即定向 `git commit` 防止丢失；整任务验收后按既有流程 push 到**双远端**（`gitee-upstream` + `upstream`）。
 - `commit-msg` hook 只允许 Conventional Commits 类型：
   `feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert`（**`release` 被拒，用 `build`**）。
 - 只提交自己本轮改动的文件；工作区有并行会话未提交文件时**不要 `git add -A` 一把梭**。
