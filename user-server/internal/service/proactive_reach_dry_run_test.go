@@ -101,6 +101,8 @@ func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 				svc, db := newSpyReachService(t, spy)
 				ctx := context.Background()
 				req := &ProactiveReachRequest{Content: "正式发送", Region: "US"}
+				// F-S096-01：生产写入的键是 phone:<hash>/phone:<normalized>，
+				// 裸号码行生产永远不会产生——种裸键等于测一条不可能存在的记录。
 				dncKey := "13900002108"
 				switch target {
 				case "phone":
@@ -122,8 +124,16 @@ func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 				switch rejection {
 				case "dnc":
 					dnc := NewDoNotContactService(repository.NewCustomerDoNotContactRepository(db))
-					if err := dnc.Block(ctx, dncKey, model.DoNotContactChannelAll, "manual"); err != nil {
-						t.Fatalf("写退订记录失败: %v", err)
+					var blockErr error
+					if target == "phone" {
+						// 与 SMS STOP 同一条写入口：陌生号码落 phone:<normalized> 降级键。
+						dnc.SetPhoneResolver(func(context.Context, string) string { return "" })
+						blockErr = dnc.BlockFromPhone(ctx, req.Phone, "manual")
+					} else {
+						blockErr = dnc.Block(ctx, dncKey, model.DoNotContactChannelAll, "manual")
+					}
+					if blockErr != nil {
+						t.Fatalf("写退订记录失败: %v", blockErr)
 					}
 					svc.SetDoNotContact(dnc)
 					want, wantGateCalls = ErrDoNotContact, 0

@@ -426,7 +426,10 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 	}()
 
 	if req.Phone != "" {
-		if s.checkDoNotContact(ctx, "", "sms", req.Phone) {
+		// F-S096-01：显式收件人必须先解析成 DNC 生产键再查库——生产行写的是
+		// customer.unified_id（phone:<hash>）或 BlockFromPhone 的 phone:<normalized>
+		// 降级键，裸号码永远不命中（退订客户仍会被触达）。
+		if s.checkExplicitDoNotContact(ctx, "sms", req.Phone) {
 			return nil, fmt.Errorf("%w: phone %s has opted out globally, send skipped", ErrDoNotContact, req.Phone)
 		}
 		if req.DryRun {
@@ -445,7 +448,9 @@ func (s *ProactiveReachService) ReachByCustomer(ctx context.Context, req *Proact
 	}
 	if req.Email != "" {
 		normalized := NormalizeEmail(req.Email)
-		if s.checkDoNotContact(ctx, "", "email", "email:"+normalized) {
+		// 邮箱同样先解析：手机优先建立的客户其 OneID 是 phone:<hash>，只查
+		// "email:<addr>" 会漏掉这类客户的退订行。
+		if s.checkExplicitDoNotContact(ctx, "email", req.Email) {
 			return nil, fmt.Errorf("%w: email %s has opted out globally, send skipped", ErrDoNotContact, req.Email)
 		}
 		if req.DryRun {
@@ -710,6 +715,18 @@ func (s *ProactiveReachService) checkCooldown(ctx context.Context, oneID string)
 		return true
 	}
 	return set
+}
+
+// checkExplicitDoNotContact 显式收件人的 DNC 判定：先把收件人解析成生产写入的
+// 聚合键，再按 strict 口径查库。
+//
+// F-S096-01：显式 phone/email 分支曾直接拿裸收件人当 key，而生产写入的是
+// customer.unified_id（phone:<sha256> / email:<normalized>）或 BlockFromPhone 的
+// phone:<normalized> 降级键——键形不一致，生产 opt-out 行永远不命中。
+// 解析放在 DNC 服务里（ResolveOneIDForChannel），写入侧与查询侧共用同一口径。
+func (s *ProactiveReachService) checkExplicitDoNotContact(ctx context.Context, channel, recipient string) bool {
+	key := s.dncService().ResolveOneIDForChannel(ctx, channel, recipient)
+	return s.checkDoNotContact(ctx, key, channel, recipient)
 }
 
 func (s *ProactiveReachService) checkDoNotContact(ctx context.Context, oneID, channel, fallbackKey string) bool {

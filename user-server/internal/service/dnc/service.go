@@ -8,9 +8,14 @@ import (
 
 	"hivemtk-user/internal/identity"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
+
+// EmailOneIDPrefix 无法反查 one_id 时，邮箱维度归一键前缀。
+// 与 email 首身份客户的 customer.unified_id 同形（model.GenerateCustomerUnifiedID）。
+const EmailOneIDPrefix = "email:"
 
 // PhoneOneIDPrefix 无法反查 one_id 时，phone 维度归一键前缀。
 //
@@ -23,6 +28,9 @@ const PhoneOneIDPrefix = "phone:"
 // PhoneToOneIDResolver 手机号 → OneID 反查函数；返回空串表示无法反查
 type PhoneToOneIDResolver func(ctx context.Context, phone string) string
 
+// EmailToOneIDResolver 邮箱 → OneID 反查函数；返回空串表示无法反查
+type EmailToOneIDResolver func(ctx context.Context, email string) string
+
 // DoNotContactService 客户全局跨渠道退订标志位服务
 //
 // 合规语义：
@@ -30,9 +38,10 @@ type PhoneToOneIDResolver func(ctx context.Context, phone string) string
 //   - IsBlocked：发送前置检查，先查渠道精确行再查全局行(channel="")，任一命中即 blocked
 //   - BackfillFromSMSUnsubscribe：存量 sms_unsubscribes 数据一次性回填到全局表（幂等）
 type DoNotContactService struct {
-	repo         repository.CustomerDoNotContactRepository
-	smsUnsubRepo repository.SmsUnsubscribeRepository
-	resolveOneID PhoneToOneIDResolver
+	repo              repository.CustomerDoNotContactRepository
+	smsUnsubRepo      repository.SmsUnsubscribeRepository
+	resolveOneID      PhoneToOneIDResolver
+	resolveEmailOneID EmailToOneIDResolver
 }
 
 // NewDoNotContactService 创建全局退订标志位服务
@@ -54,12 +63,41 @@ func (s *DoNotContactService) SetPhoneResolver(fn PhoneToOneIDResolver) {
 	s.resolveOneID = fn
 }
 
+// SetEmailResolver 注入 email→one_id 反查实现（默认走 customer 表）
+func (s *DoNotContactService) SetEmailResolver(fn EmailToOneIDResolver) {
+	s.resolveEmailOneID = fn
+}
+
 func (s *DoNotContactService) defaultPhoneResolver() PhoneToOneIDResolver {
 	customerRepo := repository.NewCustomerRepository()
 	return func(ctx context.Context, phone string) string {
+		// 无全局库（测试装配早期/离线用例）按"查不到"处理，由调用方走降级键；
+		// 不能让 nil 句柄在这里 panic —— 降级键仍可命中陌生号码的退订行。
+		if dbstate.Get() == nil {
+			return ""
+		}
 		customer, err := customerRepo.GetByPhone(ctx, phone)
 		if err != nil {
 			logger.Errorf("[DNC] 反查 customer 失败 phone=%s: %v", phone, err)
+			return ""
+		}
+		if customer == nil || customer.UnifiedID == "" {
+			return ""
+		}
+		return customer.UnifiedID
+	}
+}
+
+func (s *DoNotContactService) defaultEmailResolver() EmailToOneIDResolver {
+	customerRepo := repository.NewCustomerRepository()
+	return func(ctx context.Context, email string) string {
+		// 同 defaultPhoneResolver：无全局库时按查不到处理，不 panic。
+		if dbstate.Get() == nil {
+			return ""
+		}
+		customer, err := customerRepo.GetByEmail(ctx, email)
+		if err != nil {
+			logger.Errorf("[DNC] 反查 customer 失败 email=%s: %v", email, err)
 			return ""
 		}
 		if customer == nil || customer.UnifiedID == "" {
@@ -85,6 +123,53 @@ func (s *DoNotContactService) ResolveOneID(ctx context.Context, identifier strin
 	}
 	// 反查失败/无结果：降级 phone: 归一键（该标识后续仍可被拦截）
 	return PhoneOneIDPrefix + identifier
+}
+
+// ResolveOneIDForChannel 按渠道把显式收件人解析为 DNC 生产写入用的聚合键。
+//
+// 为什么不能直接拿裸收件人查库（F-S096-01）：DNC 行写入的是 customer.unified_id
+// （phone:<sha256> / email:<normalized>，见 model.GenerateCustomerUnifiedID）或
+// BlockFromPhone 的 phone:<normalized> 降级键。裸号码/裸邮箱在生产表里永远不命中，
+// 退订客户会被显式外发分支继续触达。
+//
+// 口径与写入侧一致：
+//   - email：NormalizeEmail 后按 customer 表反查真实 OneID —— 邮箱属于手机优先
+//     建立的客户时得到的就是 phone:<hash>（这正是不反查就漏拦的形态）；
+//     查不到降级 "email:"+normalized，与 email 首身份客户的 UnifiedID 同形。
+//   - 其余（phone 类渠道）：NormalizePhone 后反查真实 OneID；查不到降级
+//     "phone:"+normalized，与 BlockFromPhone 给陌生号码写的键一致。
+//
+// 反查失败/未注入/无库时只降级不报错；是否拒发由调用方按 IsBlockedStrict 的
+// fail-closed 口径决定（查询错误一律按已退订处理，见 ProactiveReachService.checkDoNotContact）。
+func (s *DoNotContactService) ResolveOneIDForChannel(ctx context.Context, channel, identifier string) string {
+	if s == nil {
+		return ""
+	}
+	identifier = strings.TrimSpace(identifier)
+	if identifier == "" {
+		return ""
+	}
+	switch channel {
+	case "email":
+		// 允许调用方已带生产前缀（email:xxx），避免二次拼成 email:email:xxx。
+		email := identity.NormalizeEmail(strings.TrimPrefix(identifier, EmailOneIDPrefix))
+		if email == "" {
+			return ""
+		}
+		if id := s.resolveEmailToOneID(ctx, email); id != "" {
+			return id
+		}
+		return EmailOneIDPrefix + email
+	default:
+		phone := identity.NormalizePhone(identifier)
+		if phone == "" {
+			return ""
+		}
+		if id := s.resolvePhoneToOneID(ctx, phone); id != "" {
+			return id
+		}
+		return PhoneOneIDPrefix + phone
+	}
 }
 
 // Block 写入全局退订标志位（幂等）并写审计日志
@@ -249,6 +334,13 @@ func (s *DoNotContactService) resolvePhoneToOneID(ctx context.Context, phone str
 		return s.resolveOneID(ctx, phone)
 	}
 	return s.defaultPhoneResolver()(ctx, phone)
+}
+
+func (s *DoNotContactService) resolveEmailToOneID(ctx context.Context, email string) string {
+	if s.resolveEmailOneID != nil {
+		return s.resolveEmailOneID(ctx, email)
+	}
+	return s.defaultEmailResolver()(ctx, email)
 }
 
 // ListBlocks 查询 one_id 的全部退订标志位（管理端排查用）
