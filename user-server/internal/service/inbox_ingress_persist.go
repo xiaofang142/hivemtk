@@ -124,7 +124,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		OccurredAt:         &occurredPtr,
 		ClientSeq:          &clientSeq,
 		ConversationKey:    event.ConversationKey,
-		InstallationID:     event.InstallationID,
 		ReplyToEventID:     event.ReplyToEventID,
 		ReplyToSeq:         &replyToSeq,
 		Extra:              nil,
