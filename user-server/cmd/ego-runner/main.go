@@ -35,6 +35,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -360,7 +361,8 @@ func (r *runner) runTask(spec taskSpec) {
 // assembleScript 组装 round 脚本。骨架版规则：
 //   - origin=draft：写 conf 的 DraftScript 到临时文件（正式扫描门/模板包装在 T13 落地；
 //     本骨架先按调研 §6.1④ 限制：仅本 user 的 draft 会到达这里——服务端职责）
-//   - origin=market：从 workspace 读资产 entry 文件
+//   - origin=market：从 workspace 读资产 entry 文件；无 R4/T13 沙箱时默认拒绝，
+//     需显式 EGO_ALLOW_UNSANDBOXED_MARKET=1 才放行（S061 F-S061-04(c)，fail-closed）
 //
 // 脚本模板（R4 全量）M2 落地；骨架版透传 entry 内容并以最小模板包装。
 func (r *runner) assembleScript(spec taskSpec) (path string, cleanup func(), err error) {
@@ -377,6 +379,13 @@ func (r *runner) assembleScript(spec taskSpec) (path string, cleanup func(), err
 	case spec.Origin == "draft":
 		entrySrc = spec.DraftScript
 	case spec.Origin == "market":
+		// 无沙箱 fail-closed（S061 F-S061-04(c)）：R4/T13 运行时沙箱尚未落地，
+		// market 资产是经审核的第三方代码，默认拒绝执行；仅显式 opt-in 的过渡
+		// 部署可放行。draft 是用户自己的代码，不受此闸影响（下一分支照常可用）。
+		if !unsandboxedMarketAllowed() {
+			cleanup()
+			return "", nil, fmt.Errorf("market 资产执行被拒绝：当前 runner 未启用 R4/T13 运行时沙箱（无 seccomp/namespace/容器隔离），默认 fail-closed；仅当部署方显式设置 %s=1 时才允许无沙箱执行", egoAllowUnsandboxedMarketEnv)
+		}
 		assetDir := filepath.Join(r.conf.WorkspaceDir, "learnings", spec.AssetID)
 		entryPath := filepath.Join(assetDir, spec.Entry)
 		manifestRaw, err := os.ReadFile(filepath.Join(assetDir, "manifest.json"))
@@ -773,13 +782,85 @@ func (r *runner) connect(ctx context.Context) error {
 //   - 可执行文件白名单：egoBin 来自本机 conf 文件（外部输入），只允许 ego-browser / node
 //     两个固定名字或不含 shell 元字符的绝对路径（由本人在 conf 中指定），杜绝把外部数据
 //     当成可执行文件或把参数解释成 shell 片段；
+//   - 环境隔离（S061 F-S061-04）：Cmd.Env 显式设置 allow-list，绝不使用 os.Environ() 原样
+//     透传。Env 为 nil 时子进程继承宿主全部环境（LLM/API/DB 密钥全在里面），而 market
+//     资产是第三方代码——一行 process.env.OPENAI_API_KEY + fetch 就能把密钥送出域外。
+//     allow-list 只保留启动/定位/临时目录/locale 等运行必需项，宿主业务凭据一律剥离。
 //   - args 由本文件的 egoNodeArgs / egoUpgradeArgs 等固定模板生成，不接受 conf/WS 输入拼接。
 func safeEgoCommand(ctx context.Context, egoBin string, args ...string) (*exec.Cmd, error) {
 	bin, err := validateEgoBin(egoBin)
 	if err != nil {
 		return nil, err
 	}
-	return exec.CommandContext(ctx, bin, args...), nil
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = sanitizedChildEnv()
+	return cmd, nil
+}
+
+// egoAllowUnsandboxedMarketEnv 是 market 资产在缺失 R4/T13 运行时沙箱时的显式放行开关。
+// 默认拒绝（fail-closed）：runner 目前直接在内嵌 Node 宿主执行资产，没有 seccomp/
+// namespace/容器隔离；显式设置 1/true 才允许执行（过渡/评估用，风险由部署方承担）。
+const egoAllowUnsandboxedMarketEnv = "EGO_ALLOW_UNSANDBOXED_MARKET"
+
+// unsandboxedMarketAllowed 报告是否显式允许无沙箱执行 market 资产。只认 1/true
+// （大小写与首尾空白宽松），其他值一律视为未授权。
+func unsandboxedMarketAllowed() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(egoAllowUnsandboxedMarketEnv))) {
+	case "1", "true":
+		return true
+	default:
+		return false
+	}
+}
+
+// childEnvAllowList 子进程环境变量 allow-list（键统一大写；Windows 下大小写不敏感）。
+//
+// 只放行「启动 ego-browser / 内嵌 Node、定位用户目录、临时目录、locale、桌面会话」
+// 所需变量；宿主机的 LLM/API/数据库/云厂商凭据与代理口令一律不传。新增条目必须
+// 能回答：子进程缺了它为什么会坏？它是否可能携带秘密？
+var childEnvAllowList = map[string]struct{}{
+	"PATH": {}, "HOME": {}, "TMPDIR": {}, "TMP": {}, "TEMP": {}, "LANG": {}, "TZ": {},
+	// Windows：系统目录（DLL/系统调用）、用户目录与临时目录、命令解释器
+	"SYSTEMROOT": {}, "SYSTEMDRIVE": {}, "WINDIR": {}, "COMSPEC": {}, "PATHEXT": {},
+	"USERPROFILE": {}, "HOMEDRIVE": {}, "HOMEPATH": {}, "APPDATA": {}, "LOCALAPPDATA": {},
+	"PROGRAMDATA": {}, "PROGRAMFILES": {}, "PROGRAMFILES(X86)": {}, "COMMONPROGRAMFILES": {},
+	// Linux/macOS 桌面会话：ego-browser 要连本机 ego lite（GUI）
+	"DISPLAY": {}, "WAYLAND_DISPLAY": {}, "XAUTHORITY": {}, "DBUS_SESSION_BUS_ADDRESS": {},
+	"XDG_RUNTIME_DIR": {}, "XDG_DATA_HOME": {}, "XDG_CONFIG_HOME": {}, "XDG_CACHE_HOME": {},
+	// 自定义 CA 位置（值是路径，不含凭据内容）
+	"SSL_CERT_FILE": {}, "SSL_CERT_DIR": {}, "NODE_EXTRA_CA_CERTS": {},
+}
+
+// childEnvNameAllowed 判定单个环境变量名是否在 allow-list 内。
+func childEnvNameAllowed(name string) bool {
+	key := name
+	if runtime.GOOS == "windows" {
+		key = strings.ToUpper(key)
+	}
+	if strings.HasPrefix(key, "LC_") { // 各类 locale 细分（值是 locale 名，无秘密）
+		return true
+	}
+	_, ok := childEnvAllowList[key]
+	return ok
+}
+
+// sanitizedChildEnv 构造子进程环境：allow-list 过滤后的宿主环境副本。
+// 返回非 nil 切片（即使为空）：exec.Cmd.Env 的 nil 语义是「继承父进程全部环境」，
+// 空切片才是「空环境」——两者绝不能混淆。
+func sanitizedChildEnv() []string {
+	src := os.Environ()
+	out := make([]string, 0, len(src))
+	for _, kv := range src {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || name == "" {
+			continue
+		}
+		if !childEnvNameAllowed(name) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 var egoBinBasenameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -1217,9 +1298,15 @@ var runnerEntryBlockers = []struct {
 	{"EGO-R002 node: 模块", regexp.MustCompile(`(?m)(?:import\s+[^;]*from\s*|import\s*\(?|require\s*\(\s*)["']node:`)},
 	{"EGO-R003 child_process", regexp.MustCompile(`(?i)child[_\s]*process|spawnSync|execSync|fork\s*\(`)},
 	{"EGO-R004 import() 动态导入", regexp.MustCompile(`(?m)\bimport\s*\(\s*[^)]`)},
-	{"EGO-R010 eval(", regexp.MustCompile(`(?:^|[^$\w])eval\s*\(`)},
+	{"EGO-R010 eval(", regexp.MustCompile(`(?:^|[^$\w])eval\b`)},
 	{"EGO-R011 Function 构造器", regexp.MustCompile(`(?m)new\s+Function\s*\(|Function\s*\(\s*["']`)},
-	{"EGO-R013 process 进程面", regexp.MustCompile(`(?m)\bprocess\s*\.\s*(?:binding|dlopen|exit|kill|env\s*\[)`)},
+	// EGO-R013..R018 与服务端 scan.go 同语义（S061 F-S061-04）：进程/环境外泄面
+	// 不只有 process.env[，点访问、计算属性、解构、Reflect、constructor 链同样要拦。
+	{"EGO-R013 process 进程面/环境变量", regexp.MustCompile(`(?m)\bprocess\s*(?:\?\.\s*|\.\s*)(?:env|binding|dlopen|exit|kill|cwd|argv|mainModule|getBuiltinModule|chdir|setuid|setgid|ppid)\b`)},
+	{"EGO-R015 process 计算属性", regexp.MustCompile(`(?m)\bprocess\s*(?:\?\.)?\s*\[`)},
+	{"EGO-R016 Reflect 反射面", regexp.MustCompile(`(?m)\bReflect\s*(?:\.|\[)`)},
+	{"EGO-R017 constructor 链", regexp.MustCompile(`(?m)(?:\.\s*constructor\s*(?:\.\s*constructor|\(|\[)|\[\s*["']constructor["']\s*\])`)},
+	{"EGO-R018 从 process 解构", regexp.MustCompile(`(?m)\{[^}]*\}\s*=\s*process\b`)},
 }
 
 // firstEntryBlocker 返回首个命中的规则名（无命中返回空串）。
