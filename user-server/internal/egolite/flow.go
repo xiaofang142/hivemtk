@@ -139,20 +139,34 @@ func (s *EgoFlowService) Publish(ctx context.Context, userID, flowID uint) (*mod
 	return s.republish(ctx, f)
 }
 
+// flowFinalWriteBudget 决策已定之后的收口动作（状态 UPDATE / 归属回读 / 调度记账）
+// 独立预算：都是单条短语句。请求 ctx 到这一刻可能已被客户端取消（F-S061-03），
+// 这类收口写走 context.WithoutCancel 保留租户/身份取值、只摘掉取消信号；预算与
+// browser_automation/service/timeouts.go 的 ledgerWriteBudget 同口径。
+const flowFinalWriteBudget = 3 * time.Second
+
 func (s *EgoFlowService) republish(ctx context.Context, f *model.EgoliteFlow) (*model.EgoliteFlow, error) {
 	newVer := f.Version + 1
 	if f.Status == model.EgoFlowDraft {
 		newVer = f.Version // 首次发布保持 v1
 	}
-	err := s.flowRepo.Update(context.Background(), f.ID, f.UserID, map[string]any{
+	// 归属读与扫描门都已用过调用方 ctx（决策已定）；状态写是收口动作——请求恰在
+	// 此刻断开不能把发布半途砍掉。WithoutCancel 保留租户/身份 values（旧实现用
+	// context.Background() 在 on 模式被隔离回调拒绝，发布链路整条死掉）。
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), flowFinalWriteBudget)
+	defer cancelWrite()
+	if err := s.flowRepo.Update(writeCtx, f.ID, f.UserID, map[string]any{
 		"status":     model.EgoFlowPublished,
 		"version":    newVer,
 		"updated_at": time.Now(),
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	return s.flowRepo.GetForUser(context.Background(), f.ID, f.UserID)
+	// 回读同一口径（独立预算）：写已落定，回读失败只该是 DB 故障，不该把一次
+	// 成功发布报成失败。
+	readCtx, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), flowFinalWriteBudget)
+	defer cancelRead()
+	return s.flowRepo.GetForUser(readCtx, f.ID, f.UserID)
 }
 
 // Submit 提交平台审核（决策 5：上架走 scan gate + 人工审核 + 沙箱复扫；M2 落 submitted 态）

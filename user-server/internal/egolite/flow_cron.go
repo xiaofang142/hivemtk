@@ -72,7 +72,9 @@ func (s *EgoFlowCronService) Upsert(ctx context.Context, userID, flowID uint, re
 		CronExpr: strings.TrimSpace(req.CronExpr), TimeZone: strings.TrimSpace(req.TimeZone),
 		Enabled: enabled,
 	}
-	s.unregister(flowID)
+	// 先落行、成功后才动调度：仓储失败（含事务回滚）时不能把已经在跑的调度条目
+	// 摘掉——那会让 API 报失败而触发器实际停摆（F-S061-03 同族：API 结论必须与
+	// 行/调度状态一致；applySchedule 内部本来就会先 unregister）。
 	final, err := s.cronRepo.UpsertByFlow(ctx, tr)
 	if err != nil {
 		return nil, err
@@ -112,12 +114,17 @@ func (s *EgoFlowCronService) Get(ctx context.Context, userID, flowID uint) (*mod
 // 同步成「按当前表达式算出的下一次」（停用=NULL）。Upsert 与 RestoreAll 都走这里。
 func (s *EgoFlowCronService) applySchedule(ctx context.Context, tr *model.EgoliteFlowCron) {
 	s.unregister(tr.FlowID)
+	// 记账是收口动作：Upsert 返回前请求 ctx 可能已取消，next_run_at 必须照写
+	// （否则前端「下次触发时间」要空到下次恢复）。WithoutCancel 保留租户/
+	// SystemScope values、只摘掉取消信号，预算独立且短（F-S061-03）。
+	timesCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flowFinalWriteBudget)
+	defer cancel()
 	if !tr.Enabled {
-		s.storeTimes(ctx, tr.ID, nil, nil)
+		s.storeTimes(timesCtx, tr.ID, nil, nil)
 		return
 	}
 	s.register(tr)
-	s.storeTimes(ctx, tr.ID, nextRunAt(tr.CronExpr, tr.TimeZone, time.Now()), nil)
+	s.storeTimes(timesCtx, tr.ID, nextRunAt(tr.CronExpr, tr.TimeZone, time.Now()), nil)
 }
 
 // triggerOnce 一次触发（调度回调的全部副作用都收敛在这里）。
