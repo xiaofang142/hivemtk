@@ -457,14 +457,14 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if convKey == "" {
 		convKey = m.ConversationID
 	}
-	// 上游可能只给 `0|com.tencent.mm|g:xxx` 这种群会话 ID 而未带 is_group；
-	// 群语义必须从会话键补全，否则群消息会被当成私聊触发 AI。
-	isGroup := m.IsGroup || isGroupConversationKey(convKey)
+	ownExtra := m.ownExtra()
+	// 上游可能只给群会话键或 raw_event.conversation.type=group 而未带 is_group；
+	// 群语义必须补全，否则群消息会被当成私聊触发 AI 与线索终判。
+	isGroup := m.IsGroup || isGroupConversationKey(convKey) || sagexConversationIsGroup(ownExtra)
 	groupID := m.GroupID
 	if isGroup && groupID == "" {
 		groupID = convKey
 	}
-	ownExtra := m.ownExtra()
 	senderName := m.SenderName
 	peerName := ""
 	if isGroup {
@@ -638,6 +638,28 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 
 // sagexConversationTitle 从 SageX raw_event 取会话标题。
 // 群聊标题是群名，私聊标题是联系人名；网关脱离 raw_event 后无法再恢复。
+// sagexConversationIsGroup 判断 SageX raw_event 的会话类型是否为群聊。
+func sagexConversationIsGroup(extra map[string]any) bool {
+	if extra == nil {
+		return false
+	}
+	raw, _ := extra["raw_event"].(map[string]any)
+	if raw == nil {
+		return false
+	}
+	conv, _ := raw["conversation"].(map[string]any)
+	if conv == nil {
+		return false
+	}
+	typ, _ := conv["type"].(string)
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "group", "groupchat", "group_chat":
+		return true
+	default:
+		return false
+	}
+}
+
 func sagexConversationTitle(extra map[string]any) string {
 	if extra == nil {
 		return ""

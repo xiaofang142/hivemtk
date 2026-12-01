@@ -79,3 +79,29 @@ func TestIngestMessage_ToEvent_DirectKeepsNoPeer(t *testing.T) {
 		t.Errorf("私聊不应写群展示名: %v", ev.Extra["ctx.peer_name"])
 	}
 }
+
+func TestIngestMessage_ToEvent_InfersGroupFromSagexConversationType(t *testing.T) {
+	m := &IngestMessage{
+		EventID:        "evt-group-type",
+		Channel:        "personal_wx",
+		AccountID:      "10",
+		ConversationID: "hash-group",
+		SenderType:     "customer",
+		Content:        "有人吗",
+		Extra: map[string]any{
+			"raw_event": map[string]any{
+				"conversation": map[string]any{"type": "group", "title": "测试群(20条新消息)"},
+			},
+		},
+	}
+	ev := m.ToEvent("http")
+	if ev == nil {
+		t.Fatal("nil event")
+	}
+	if !ev.IsGroup || ev.GroupID != "hash-group" {
+		t.Fatalf("group inference failed: is_group=%v group_id=%q", ev.IsGroup, ev.GroupID)
+	}
+	if got := ev.Extra["ctx.peer_name"]; got != "测试群" {
+		t.Errorf("peer=%v", got)
+	}
+}
