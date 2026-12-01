@@ -10,8 +10,9 @@
 | 修改后端 | [服务装配](../user-server/internal/app/) · [路由](../user-server/internal/router/) · [数据模型](../user-server/internal/model/) · [迁移](../migrations/) |
 | 修改工作台 | [前端路由](../user-web/src/router/) · [API 调用](../user-web/src/api/) |
 | 修改跨端契约或部署方式 | [架构约束](architecture/README.md) · [ADR](architecture/adr/README.md) |
-| 接入聊天组件 | [嵌入 SDK](../embed-sdk/README.md) |
+| 接入聊天组件 | [嵌入 SDK](../embed-sdk/README.md) · [Chat Widget ADR](architecture/adr/ADR-011-chat-widget-embed.md) |
 | 开发蜂桥 | [Bridge 开发手册](../user-web/bridge/docs/dev/DEVELOPMENT.md) |
+| 私域穿透部署 | [FRP 私域部署指南](architecture/FRP私域部署指南.md) |
 | 运维、发布与排障 | [运维入口](operations/README.md) · [故障排查](TROUBLESHOOTING.md) |
 
 已完成的规格、旧审计和功能快照不再维护。尚未完成的规格保留在 `specs/`，跨仓待办由工作区的唯一任务清单跟踪。
