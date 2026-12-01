@@ -185,15 +185,12 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
 		Str("event", "http_outbox_request").
-		Str("full_url", c.Request.URL.String()).
 		Str("method", c.Request.Method).
 		Str("path", c.Request.URL.Path).
-		Str("raw_query", c.Request.URL.RawQuery).
 		Str("channel", channel).
 		Str("account_id", accountID).
 		Str("remote_addr", c.Request.RemoteAddr).
-		Interface("parsed_query", describeUpstreamQuery(c.Request.URL.Query())).
-		Msg("[Bridge HTTP] 收到 outbox 请求（完整 URL + 全部参数）")
+		Msg("[Bridge HTTP] 收到 outbox 请求")
 
 	limit := 50
 	if q := c.Query("limit"); q != "" {
@@ -225,13 +222,11 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
 		Str("event", "http_outbox_response").
-		Str("full_url", c.Request.URL.String()).
 		Str("channel", channel).
 		Str("account_id", accountID).
 		Int("limit", limit).
 		Int("messages_count", len(hubs)).
-		Interface("messages", _bridgeOutboxHubsForLog(hubs)).
-		Msg("[Bridge HTTP] outbox 响应（完整待发消息列表，含 content）")
+		Msg("[Bridge HTTP] outbox 响应")
 	bm.OutboxFetched.WithLabel(channel, accountID).Add(uint64(len(hubs)))
 	bm.OutboxDuration.WithLabel(channel).Observe(float64(time.Since(start).Milliseconds()))
 	writeOutboxJSON(c, hubs)
@@ -352,18 +347,14 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
 		Str("event", "http_outbox_ack_request").
-		Str("full_url", c.Request.URL.String()).
 		Str("method", c.Request.Method).
 		Str("path", c.Request.URL.Path).
-		Str("raw_query", c.Request.URL.RawQuery).
 		Str("channel", channel).
 		Str("account_id", accountID).
 		Str("remote_addr", c.Request.RemoteAddr).
-		Interface("parsed_query", describeUpstreamQuery(c.Request.URL.Query())).
-		Str("body_status", req.Status).
 		Int("body_msg_ids_count", len(req.MsgIDs)).
-		Interface("body_msg_ids", req.MsgIDs).
-		Msg("[Bridge HTTP] 收到 outbox ack 请求（完整 URL + 全部参数 + 完整 msg_ids 列表）")
+		Int("body_items_count", len(req.Items)).
+		Msg("[Bridge HTTP] 收到 outbox ack 请求")
 
 	terminalStatus := req.Status
 	if terminalStatus == "" {
@@ -443,7 +434,6 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
 		Str("event", "http_outbox_ack_response").
-		Str("full_url", c.Request.URL.String()).
 		Str("channel", channel).
 		Str("account_id", accountID).
 		Int("affected_count", ackResult.AffectedCount).
@@ -451,9 +441,11 @@ func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 		Int("duplicate_count", ackResult.DuplicateCount).
 		Int("not_found_count", ackResult.NotFoundCount).
 		Int("request_msg_ids_count", len(req.MsgIDs)).
-		Interface("request_msg_ids", req.MsgIDs).
-		Interface("ack_items", ackResult.Items).
-		Msg("[Bridge HTTP] outbox ack 响应（行级 affected + msg_id 级 acked + 详细 ack 结果）")
+		Int("request_items_count", len(req.Items)).
+		Int("failed_items_count", ackResult.FailedItemsCount).
+		Int("unknown_items_count", ackResult.UnknownItemsCount).
+		Int("not_in_scope_count", ackResult.NotInScopeCount).
+		Msg("[Bridge HTTP] outbox ack 响应")
 	for _, item := range ackResult.Items {
 		if item.Status == "" {
 			continue
@@ -995,32 +987,6 @@ func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub) {
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "messages": msgs})
-}
-
-func _bridgeOutboxHubsForLog(hubs []*model.MessageHub) []map[string]any {
-	out := make([]map[string]any, 0, len(hubs))
-	for _, h := range hubs {
-		if h == nil {
-			continue
-		}
-		out = append(out, map[string]any{
-			"msg_id":          h.MsgID,
-			"conversation_id": h.ConversationID,
-			"platform":        h.Platform,
-			"account_id":      h.AccountID,
-			"sender_id":       h.SenderID,
-			"receiver_id":     h.ReceiverID,
-			"msg_type":        h.MsgType,
-			"content":         h.Content,
-			"media_url":       h.MediaURL,
-			"is_ai_reply":     h.IsAIReply,
-			"status":          h.Status,
-			"sent_at":         h.SentAt,
-			"created_at":      h.CreatedAt,
-			"extra":           h.Extra,
-		})
-	}
-	return out
 }
 
 type BridgeOutboxMessage struct {
