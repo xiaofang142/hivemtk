@@ -298,3 +298,37 @@ func TestAIDebounce_AdaptiveSilentFirstMessageImmediate(t *testing.T) {
 	}
 	t.Fatalf("静默后首条消息应跳过合并窗立即触发 AI，实际 %d 次", stub.count())
 }
+
+// 桥接/SageX 补报旧消息不得绕过合并窗：occurred_at 可能是数小时前，但落库时刻是现在。
+// 自适应判定必须以服务端接收时刻为分界，否则同批补报每条都会被当成“静默后首条”，
+// 对同一会话各触发一次 AI（抖音回复风暴回归钉）。
+func TestAIDebounce_StaleOccurredAtStillCoalesces(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{})
+	db.SetTestDB(database)
+	t.Cleanup(func() { db.SetTestDB(nil) })
+
+	svc, stub, sessionID := newDebounceFixture(t, 12)
+	svc.hubRepo = repository.NewMessageHubRepository()
+	conv := sessionID + "-conv"
+	const account = "acc-stale"
+
+	row := &model.MessageHub{
+		TenantID: 18, Platform: "douyin", AccountID: account, ConversationID: conv,
+		MsgID: "mh:stale-fresh", Direction: "inbound", MsgType: "text",
+		Content: "刚落库的补报消息", SenderID: "cust-stale", Status: "received",
+	}
+	if err := database.Create(row).Error; err != nil {
+		t.Fatalf("seed 刚落库 inbound 失败: %v", err)
+	}
+
+	ev := debounceEvent(sessionID, "补报的旧消息", 12)
+	ev.Channel = "douyin"
+	ev.Timestamp = time.Now().Add(-2 * time.Hour) // 客户端 occurred_at 很旧
+	ev.Extra["account_id"] = account
+	svc.triggerAIWithDebounce(context.Background(), ev)
+
+	time.Sleep(300 * time.Millisecond)
+	if got := stub.count(); got != 0 {
+		t.Fatalf("旧 occurred_at 的补报消息仍在合并窗内，不应立即触发 AI，实际 %d 次", got)
+	}
+}

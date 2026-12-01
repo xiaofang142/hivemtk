@@ -106,10 +106,10 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 	// 首条）→ 立即触发，省掉整窗首响延迟（生产实测单条消息因固定窗多等 12s，
 	// 端到端 35-40s 的贡献项之一）。
 	if s.hubRepo != nil {
-		before := event.Timestamp
-		if before.IsZero() {
-			before = time.Now().Add(time.Millisecond) // 无时间戳时取全部（含本条由时间严格小于排除失败→按连发处理，保守）
-		}
+		// 以服务端接收时刻而非客户端 occurred_at 作为分界：桥接/SageX 补报的旧消息
+		// occurred_at 可能是数小时前，若用它查询“上一条”会错过刚落库的同批消息，
+		// 导致每条补报都被判为静默后首条并各触发一次 AI（抖音回复风暴实测）。
+		before := time.Now()
 		if prev, perr := s.hubRepo.PrevInboundCreatedAt(ctx, event.Channel, resolveAccountID(event), event.ConversationID, before); perr == nil && !prev.IsZero() {
 			if since := time.Since(prev); since >= time.Duration(seconds)*time.Second {
 				logger.Ctx(ctx).Info().
