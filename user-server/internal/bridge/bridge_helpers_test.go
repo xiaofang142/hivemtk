@@ -256,8 +256,8 @@ func TestHistoryItemToEvent(t *testing.T) {
 				if ev.Extra["group_name"] != "产品交流群" {
 					t.Fatalf("群名应继承顶层: %+v", ev.Extra)
 				}
-				if ev.Timestamp.IsZero() {
-					t.Fatal("timestamp 应为当前时间而非零值")
+				if !ev.Timestamp.IsZero() || !ev.OccurredAt.IsZero() {
+					t.Fatalf("缺失历史时间应保持未知，实际 timestamp=%v occurred_at=%v", ev.Timestamp, ev.OccurredAt)
 				}
 			},
 		},
