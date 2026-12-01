@@ -13,19 +13,19 @@ import (
 // ClueQuery 线索查询条件。
 // Type / IsVerify 用指针，nil 表示不参与过滤（区别于值为 0）。
 type ClueQuery struct {
-	Keyword          string
-	Type             *int64
-	IsVerify         *int64
-	OwnerAccount     string
-	IsOpportunity    *int64
-	IsGroup          *bool
-	GroupID          string
-	StartUnix        int64
-	EndUnix          int64
-	LeadRole         string
-	Status           string
-	SourceChannel    string
-	SourceAccountID  string
+	Keyword         string
+	Type            *int64
+	IsVerify        *int64
+	OwnerAccount    string
+	IsOpportunity   *int64
+	IsGroup         *bool
+	GroupID         string
+	StartUnix       int64
+	EndUnix         int64
+	LeadRole        string
+	Status          string
+	SourceChannel   string
+	SourceAccountID string
 	// SourceAccountIDs 是受限员工可见的来源账号集合（IN 过滤）。
 	// nil=不按账号过滤（管理员/内部调用）；空切片由调用方直接拒绝，不落到这里。
 	SourceAccountIDs []string

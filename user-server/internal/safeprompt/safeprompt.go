@@ -345,37 +345,3 @@ func maskSpans(s string, spans [][2]int, replacement string) string {
 	b.WriteString(s[last:])
 	return b.String()
 }
-
-// maskOccurrences 单遍、rune 安全地替换大小写不敏感的字面命中。
-// 历史实现是 "ToLower 后取字节下标 → 原串切片" 的循环：大小写折叠改变字节
-// 长度时（İ 等）会错位切坏原文；替换文本若含 needle 还会无限循环（挂死请求路径）。
-func maskOccurrences(s, needle, replacement string) string {
-	if needle == "" {
-		return s
-	}
-	n := []rune(needle)
-	r := []rune(s)
-	var out []rune
-	for i := 0; i < len(r); {
-		if i+len(n) <= len(r) && equalFoldRunes(r[i:i+len(n)], n) {
-			out = append(out, []rune(replacement)...)
-			i += len(n)
-			continue
-		}
-		out = append(out, r[i])
-		i++
-	}
-	return string(out)
-}
-
-func equalFoldRunes(a, b []rune) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] && unicode.ToLower(a[i]) != unicode.ToLower(b[i]) {
-			return false
-		}
-	}
-	return true
-}

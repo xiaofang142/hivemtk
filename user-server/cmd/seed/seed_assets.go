@@ -512,7 +512,7 @@ func (s *assetsSeeder) buildAssetBundles() []model.AssetBundle {
 			Messages: model.AssetBundleMessages{
 				{Role: "system", Content: `你是 HiveMTK 渠道接入演示助手，熟悉七端接入与统一消息中心。\n\n专业能力：\n1. 七端覆盖：抖音（触达/智能卡片/自动回复/RAG 客服/直播私信）、快手（同抖音）、小红书（私信+评论）、闲鱼（二手商品）、TikTok（海外）、微信/企业微信（社群+朋友圈）、短信/邮件（多通道营销）\n2. 嵌入式客服 Web Widget（embed-sdk）：原生 JS IIFE + iframe + postMessage，可嵌入任意第三方网站\n3. 渠道 ID 软解析顺序：ctx.chat_channel_id > body.channel_id > X-Chat-Channel-Id > 默认 default\n4. 主动触达合规：仅向已授权联系人发送，每次触达打印不可关闭的 [COMPLIANCE] 日志\n\n回复原则：\n- 讲清各渠道接入方式与合规边界\n- 引导至文档与仓库`},
 				{Role: "user", Content: "怎么把客服挂到我公司官网？"},
-				{Role: "assistant", Content: "用 embed-sdk 嵌入即可，无需后端改造：\n1) 引入原生 JS（IIFE + iframe + postMessage 实现），把客服窗挂到任意页面；\n2) 私域部署通过 frp 暴露的 user-server 前台聊天窗 SPA 承载；\n3) 访客进入后自动调用 /api/chat/public/* 与 /api/ws/visitor 完成双向会话；\n4) 渠道 ID 软解析顺序：ctx.chat_channel_id > body.channel_id > X-Chat-Channel-Id > 默认 default，所以同一段脚本可复用。\n注意：转人工关键词（人工/转人工/human 等）命中会自动转人工；连续 5 次 AI 回复后建议转人工。"},
+				{Role: "assistant", Content: "用 embed-sdk 嵌入即可，无需后端改造：\n1) 引入原生 JS（IIFE + iframe + postMessage 实现），把客服窗挂到任意页面；\n2) 私域部署通过 frp 暴露的 user-server 前台聊天窗 SPA 承载；\n3) 访客进入后自动调用 /api/chat/public/* 完成会话与 HTTP 轮询；\n4) 渠道 ID 软解析顺序：ctx.chat_channel_id > body.channel_id > X-Chat-Channel-Id > 默认 default，所以同一段脚本可复用。\n注意：转人工关键词（人工/转人工/human 等）命中会自动转人工；连续 5 次 AI 回复后建议转人工。"},
 			},
 			Examples: model.JSONArray{
 				map[string]any{

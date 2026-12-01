@@ -41,7 +41,7 @@ const $ = (id) => document.getElementById(id);
 // ---- 默认值（全部来自 constants.js，禁止就地写死） ----
 // 文档源：user-server/docs/dev/DEVELOPMENT.md 端口对照表 + user-server/cmd/api/main.go 读 env `PORT`
 //         + user-server/cmd/api/main.go listenAddr 兜底 :8204
-// 调整流程：见 docs/bridge/DEFAULTS.md §3
+// 调整流程：修改 constants.js 的 DEFAULT_USER_SERVER 与 ONLINE_USER_SERVER。
 const DEFAULT_PORT_HINT = DEFAULT_USER_SERVER.port;
 const DEFAULT_PLACEHOLDER = DEFAULT_USER_SERVER.baseUrl;
 // 线上（SaaS 云端）地址：扩展默认用它 —— 安装包从平台下载的租户开箱即连云端。
@@ -306,7 +306,7 @@ async function readHealthVerdict(res) {
 //
 // 为什么原本要补这一格：「测试连接」只打无鉴权的健康口，所以**凭证填错也照样报「✓ 服务端可达」**，
 // 用户下一步看到的就是"扩展连着、一条客户消息也不上来、一条回复也不下发"。
-// 选这个口是因为它是 bridge 五条路由里唯一"只读、无副作用、又与 ingest/outbox/ack/SSE 挂同一道
+// 选这个口是因为它是 bridge 四条路由里唯一"只读、无副作用、又与 gateway/outbox/ack 挂同一道
 // `BridgeIngressGuard`"的（`internal/router/router.go` 的 bridge group）——活实测三态互不混淆：
 //   不带凭证 ⇒ 401 `缺少 X-Channel-Identify-Code`；带错 ⇒ 401 `渠道识别码无效`；带对 ⇒ 200 + 能力读数。
 // 反过来说 ingest/outbox/ack 会真写队列，不能拿来"测试"。
@@ -335,7 +335,6 @@ async function probeBridgeCredential(serverUrl, token) {
         state: 'verified',
         url,
         status: res.status,
-        sseEnabled: !!(caps && caps.sse_enabled),
         pollIntervalMs: caps && caps.poll_interval_ms,
       };
     }
@@ -410,15 +409,13 @@ function buildConnectionVerdict(reach, cred) {
       // 标题不许盖掉健康口那一路已经判出的降级：颜色与文案必须同一条口径，
       // 否则「黄底绿字」会让用户以为一切正常，依赖故障这一条就白报了。
       if (kind === 'success') title = '✓ 可达，凭证可用';
-      lines.push(c.sseEnabled
-        ? '凭证可用；下行形态 SSE 长连接（服务端 capabilities 实报 sse_enabled=true）。'
-        : `凭证可用；下行形态轮询（服务端实报 sse_enabled=false${c.pollIntervalMs ? `，间隔 ${c.pollIntervalMs}ms` : ''}）。`);
+      lines.push(`凭证可用；下行形态轮询（${c.pollIntervalMs ? `间隔 ${c.pollIntervalMs}ms` : '默认间隔'}）。`);
       break;
     case 'rejected':
       kind = 'error';
       title = '✗ 凭证被服务端拒绝';
       lines.push(`capabilities 返回 ${c.status}${c.serverMessage ? `：${c.serverMessage}` : ''}\n`
-        + '上报/拉取/ack/SSE 五条路由挂的是同一道闸门，全都会被拦下 ⇒ 扩展会"连着"却一条也不同步。\n'
+        + '上报/拉取/ack 四条路由挂的是同一道闸门，全都会被拦下 ⇒ 扩展会"连着"却一条也不同步。\n'
         + '请核对这里填的识别码与服务端「渠道识别码」页当前生效的识别码是否一致，请求头用 X-Channel-Identify-Code（旧桥接凭证协议已退役，不再被接受）。');
       break;
     case 'missing':

@@ -59,21 +59,6 @@ func TestSignal_ProtocolConstantsSingleSource(t *testing.T) {
 		t.Error("channelgw 协议版本别名与 channelbus 单源不一致")
 	}
 
-	frames := []string{
-		FrameRegister, FrameRegisterReject, FrameInbound, FrameHistory,
-		FramePong, FrameAck, FramePing, FrameOutboundReply, FrameConfigPush,
-	}
-	seen := map[string]bool{}
-	for _, f := range frames {
-		if f == "" {
-			t.Fatal("存在空帧类型常量")
-		}
-		if seen[f] {
-			t.Fatalf("帧类型 %q 重复定义", f)
-		}
-		seen[f] = true
-	}
-
 	// 上行 ingest 与下行 outbox 的 ack 词表必须互不污染：
 	// 把 delivered 当 ingest 状态会让扩展把一条入站当投递成功。
 	ingest := []string{channelbus.StatusAccepted, channelbus.StatusDuplicate, channelbus.StatusRetry, channelbus.StatusRejected}
@@ -241,7 +226,7 @@ func TestSignal_BridgeIngest_SessionKeyFallbackChain(t *testing.T) {
 	}
 }
 
-func TestSignal_BridgeIngest_HistoryFrame(t *testing.T) {
+func TestSignal_BridgeIngest_History(t *testing.T) {
 	parent := fullIngest()
 	parent.History = []*HistoryItem{
 		{EventID: "h1", SenderType: "customer", MsgType: "text", Content: "在吗", Timestamp: 1_700_000_000_000},
@@ -439,42 +424,5 @@ func TestSignal_IsDuplicateReason(t *testing.T) {
 	} else {
 		t.Log("[已知隐患] 裸 PG 错误原文会被判为重复：依赖 service 层包装前缀兜底，" +
 			"新代码若直接透传 err.Error() 会丢消息")
-	}
-}
-
-func TestSignal_FrameMessageEventID(t *testing.T) {
-	// 真实实现只读帧内**单条** Message 字段（不是 Messages 数组）。
-	// 这条差异值得钉死：批量帧的 id 不会从这里取。
-	f := &Frame{Type: FrameInbound, EventID: "top-1"}
-	if got := f.MessageEventID(); got != "" {
-		t.Errorf("帧顶层 EventID 不参与该方法，实际 %q", got)
-	}
-	f2 := &Frame{Type: FrameInbound, Message: &IngestMessage{EventID: "inner-1"}}
-	if got := f2.MessageEventID(); got != "inner-1" {
-		t.Errorf("应从 Message 取 id，实际 %q", got)
-	}
-	f3 := &Frame{Type: FrameInbound, Messages: []*IngestMessage{{EventID: "batch-1"}}}
-	if got := f3.MessageEventID(); got != "" {
-		t.Errorf("Messages 数组不参与该方法（取到 %q），批量帧需另走 PerEvent 结果", got)
-	}
-	var nilFrame *Frame
-	if got := nilFrame.MessageEventID(); got != "" {
-		t.Errorf("nil 帧应返回空串，实际 %q", got)
-	}
-}
-
-func TestSignal_FrameProtocolVersionDefaults(t *testing.T) {
-	// 缺 v 字段按 v1 处理（向后兼容老扩展）
-	f := &Frame{Type: FrameInbound}
-	if got := f.ProtocolVersion(); got != ProtocolVersionV1 {
-		t.Errorf("缺省版本 = %d, want v1", got)
-	}
-	f.V = ProtocolVersionV2
-	if got := f.ProtocolVersion(); got != ProtocolVersionV2 {
-		t.Errorf("显式 v2 被读成 %d", got)
-	}
-	var nilFrame *Frame
-	if got := nilFrame.ProtocolVersion(); got != ProtocolVersionV1 {
-		t.Errorf("nil 帧应按 v1，实际 %d", got)
 	}
 }

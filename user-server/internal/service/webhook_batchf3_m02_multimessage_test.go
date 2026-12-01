@@ -40,8 +40,7 @@ func m02Body(nonce string, ids []string, bodies []string) []byte {
 
 func TestM02_WhatsAppMultiMessageBatchFeedsEveryMessageToAI(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -84,8 +83,7 @@ func TestM02_WhatsAppMultiMessageBatchFeedsEveryMessageToAI(t *testing.T) {
 // TestM02_SingleMessagePayloadUnchanged 反向边界：单条推送不得被合成逻辑加进多余换行。
 func TestM02_SingleMessagePayloadUnchanged(t *testing.T) {
 	testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())

@@ -7,9 +7,9 @@ package service
 // web_embed 是本系统内部的网页客服渠道，没有任何一方来认领，员工从中台发出的
 // 消息永远 pending，访客永远收不到。
 //
-// 修复口径：web_embed 的 outbound 行在 Push 落库后由本服务**直接投递**——
-// 定位访客会话 → 落 session_messages（sender_type='agent'，访客轮询/离线拉取都可见）
-// → WebSocket 在线则实时推送并记 delivered_at → hub 行置 delivered（extra 记录投递元信息）。
+// 投递口径：web_embed 的 outbound 行在 Push 落库后由本服务直接投递——
+// 定位访客会话 → 落 session_messages（sender_type='agent'，访客轮询可见）
+// → hub 行置 delivered（extra 记录投递元信息）。
 // 与 CustomerSessionService.SendMessage 的 agent 通道同一份落点语义，不新建第二条消息面。
 //
 // 找不到可投递会话时返回错误但**不回滚 hub 行**：轨迹留着（extra.web_embed_error），
@@ -19,12 +19,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-	"hivemtk-user/internal/websocket"
 )
 
 // DeliverWebEmbedOutbound 把一条 web_embed 出站 hub 行投递到访客会话。
@@ -49,7 +47,7 @@ func (s *MessageHubService) DeliverWebEmbedOutbound(ctx context.Context, msg *mo
 		contentType = model.MessageTypeText
 	}
 
-	message, txErr := s.repo.DeliverWebEmbedOutboundTx(ctx, repository.WebEmbedDeliveryInput{
+	_, txErr := s.repo.DeliverWebEmbedOutboundTx(ctx, repository.WebEmbedDeliveryInput{
 		MsgID:       msg.ID,
 		Extra:       msg.Extra,
 		SessionID:   session.ID,
@@ -64,21 +62,6 @@ func (s *MessageHubService) DeliverWebEmbedOutbound(ctx context.Context, msg *mo
 		return txErr
 	}
 
-	if websocket.IsVisitorOnline(session.SessionID) {
-		payload := map[string]any{
-			"session_id":   session.SessionID,
-			"id":           message.ID,
-			"content":      message.Content,
-			"content_type": message.ContentType,
-			"media_url":    message.MediaURL,
-			"sender_type":  message.SenderType,
-			"sender_name":  message.SenderName,
-			"sender_id":    message.SenderID,
-		}
-		if err := websocket.SendToVisitor("message", payload, session.SessionID); err == nil {
-			_ = s.repo.MarkSessionMessageDeliveredAt(ctx, message.ID, time.Now())
-		}
-	}
 	return nil
 }
 

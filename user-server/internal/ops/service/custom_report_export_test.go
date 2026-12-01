@@ -89,7 +89,7 @@ func TestExportReportDataCSV_OverLimitRejected(t *testing.T) {
 }
 
 func TestCustomReportService_ExportCSV_FullPath(t *testing.T) {
-	database := testutil.NewTestDB(t, &sysmodel.UnifiedMessage{})
+	database := testutil.NewTestDB(t, &sysmodel.MessageHub{})
 	db.SetTestDB(database)
 
 	svc := NewCustomReportServiceWithRepos(
@@ -108,10 +108,10 @@ func TestCustomReportService_ExportCSV_FullPath(t *testing.T) {
 		ChartType:  "table",
 		IsPublic:   true,
 	}
-	rows := []*sysmodel.UnifiedMessage{
-		{MessageID: "m1", Platform: sysmodel.PlatformWeChat, ContentType: sysmodel.MessageTypeText},
-		{MessageID: "m2", Platform: sysmodel.PlatformWeChat, ContentType: sysmodel.MessageTypeText},
-		{MessageID: "m3", Platform: sysmodel.PlatformWeChat, ContentType: sysmodel.MessageTypeImage},
+	rows := []*sysmodel.MessageHub{
+		{MsgID: "m1", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
+		{MsgID: "m2", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "text"},
+		{MsgID: "m3", Platform: "wechat", Direction: "inbound", AccountID: "report-account", ConversationID: "report-conv", MsgType: "image"},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatalf("seed: %v", err)

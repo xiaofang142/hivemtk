@@ -2,13 +2,10 @@ package service
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"runtime/debug"
 	"strings"
 	"time"
 
-	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -257,72 +254,6 @@ func (s *IntentRecognizer) recognizeFineByRule(ctx context.Context, text string)
 		Confidence: conf,
 		Method:     "rule",
 	}
-}
-
-func (s *IntentRecognizer) recognizeFineByLLM(ctx context.Context, text string) (*IntentResult, error) {
-	if s.dispatcher == nil {
-		return nil, fmt.Errorf("dispatcher is nil")
-	}
-
-	var sb strings.Builder
-	for _, mr := range fineIntentRules {
-		sb.WriteString(fmt.Sprintf("- %s\n", mr.major))
-	}
-
-	prompt := fmt.Sprintf(`你是销售对话意图识别专家。分析以下客户消息，从给定意图列表中选择最匹配的 1 个大类。
-
-【客户消息】: %s
-
-【意图列表】:
-%s
-unknown: 无法确定或消息不属于以上任何意图（这是合法答案，信息不足时必须选择它）
-
-【输出要求】(严格按 JSON 格式输出，不要添加任何其他内容):
-{
-  "major": "8 大类之一或 unknown",
-  "confidence": 0.0-1.0 的置信度,
-  "reasoning": "简短解释为何选择此意图（不超过 50 字）"
-}`, text, sb.String())
-
-	result, err := s.dispatcher.Dispatch(ctx, llm.DispatchRequest{
-		Scenario:    llm.ScenarioIntentRecognize,
-		Prompt:      prompt,
-		JSONMode:    true,
-		MaxTokens:   300,
-		Temperature: 0,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("llm dispatch: %w", err)
-	}
-
-	var parsed struct {
-		Major      string  `json:"major"`
-		Confidence float64 `json:"confidence"`
-		Reasoning  string  `json:"reasoning"`
-	}
-	if err := json.Unmarshal([]byte(extractJSONFromStr(result.Content)), &parsed); err != nil {
-		return nil, fmt.Errorf("parse llm intent: %w", err)
-	}
-
-	if !isValidMajor(parsed.Major) || parsed.Confidence < 0.7 {
-		parsed.Major = "unknown"
-	}
-	if parsed.Confidence <= 0 {
-		parsed.Confidence = 0.5
-	}
-	if parsed.Confidence > 1 {
-		parsed.Confidence = 1
-	}
-
-	minor := refineMinorByKeywords(parsed.Major, text)
-	return &IntentResult{
-		Major:      parsed.Major,
-		Minor:      minor,
-		Confidence: parsed.Confidence,
-		Method:     "llm",
-		Reasoning:  parsed.Reasoning,
-		LLMModel:   result.Model,
-	}, nil
 }
 
 func refineMinorByKeywords(major, text string) string {

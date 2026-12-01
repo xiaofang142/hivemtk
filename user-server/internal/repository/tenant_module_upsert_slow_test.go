@@ -138,6 +138,7 @@ func TestTenantModuleUpsertSlowDoesNotCrossTenants(t *testing.T) {
 	rows := []*model.TenantModule{{
 		TenantID: 1, ModuleKey: key, Status: model.TenantModuleActive,
 		Source: model.TenantModuleSourceGift, Category: "base", PriceCents: 0,
+		MenuKeys: "[]",
 	}}
 	if err := repo.upsertSlow(sysCtx, rows); err != nil {
 		t.Fatalf("upsertSlow: %v", err)

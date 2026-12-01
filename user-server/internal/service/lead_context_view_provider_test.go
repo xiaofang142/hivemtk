@@ -143,7 +143,7 @@ func TestBuildLeadJudgeContext_WithoutProviderKeepsLegacyNilView(t *testing.T) {
 
 func TestNewLeadContextViewProvider_BuildsGroupViewWithCanonicalSession(t *testing.T) {
 	base := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
-	reader := &fakeAgentContextReader{messages: []UnifiedMessage{
+	reader := &fakeAgentContextReader{messages: []HistoryMessage{
 		builderTestMessage("hub:11", "u2", "群里公开问题", base.Add(-time.Minute), agentcontext.VisibilityPublic),
 		builderTestMessage("hub:12", "u2", "私下报价秘密", base.Add(-30*time.Second), agentcontext.VisibilityMember),
 	}}

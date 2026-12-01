@@ -1,21 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const refreshAccessToken = vi.hoisted(() => vi.fn())
-vi.mock('@/utils/request', () => ({ refreshAccessToken }))
 vi.mock('@/utils/configManager', () => ({ getApiConfig: () => ({ baseUrl: window.location.origin }) }))
 vi.mock('@/utils/runtimeConfig', () => ({
   rtNum: (_group, _key, fallback) => fallback,
   rtDur: (_group, _key, fallback) => fallback,
 }))
 
-// 令牌取自内存 store（JWT 不落 localStorage）；测试里没有 pinia，用可写桩模拟「已登录」。
-const storeToken = vi.hoisted(() => ({ value: '' }))
-vi.mock('@/stores/user', () => ({
-  useUserStore: () => ({ get token() { return storeToken.value } }),
-}))
+// 令牌取自内存 store（JWT 不落 localStorage）；测试不需要换票。
+vi.mock('@/stores/user', () => ({ useUserStore: () => ({ token: '' }) }))
 
 import AgentSocket from '@/utils/agentSocket'
-import { ChatSocket } from '@/utils/chatSocket'
 
 let sockets, connections
 
@@ -36,12 +30,6 @@ function agent() {
   return socket
 }
 
-function chat(options = {}) {
-  const socket = new ChatSocket({ sessionId: 'synthetic-session', visitorId: 'synthetic-visitor', ...options })
-  sockets.push(socket)
-  return socket
-}
-
 beforeEach(() => {
   // jsdom 的存储清理可能安排 storage 事件；它不属于 Socket 的计时器。
   localStorage.clear()
@@ -49,7 +37,6 @@ beforeEach(() => {
   vi.useFakeTimers()
   sockets = []
   connections = []
-  refreshAccessToken.mockReset()
   vi.stubGlobal('WebSocket', SocketBoundary)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -85,19 +72,17 @@ describe('主动关闭后不再建立 Socket 连接', () => {
     expect(connections).toHaveLength(0)
   })
 
-  it.each(['坐席', '访客'])('%s实例关闭后显式 connect 也不会复活', (name) => {
-    const socket = name === '坐席' ? agent() : chat()
+  it('坐席实例关闭后显式 connect 也不会复活', () => {
+    const socket = agent()
     socket.close()
     socket.connect()
     expect(connections).toHaveLength(0)
   })
 
-  it.each(['坐席', '访客'])('%s关闭后晚到的 open 事件不能重新启动心跳或回调', async (name) => {
+  it('坐席关闭后晚到的 open 事件不能重新启动心跳或回调', async () => {
     const onConnected = vi.fn()
-    const socket = name === '坐席'
-      ? new AgentSocket('synthetic-agent', 'synthetic-agent', { onConnected })
-      : chat({ onConnected })
-    if (name === '坐席') sockets.push(socket)
+    const socket = new AgentSocket('synthetic-agent', 'synthetic-agent', { onConnected })
+    sockets.push(socket)
     await socket.connect()
     const boundary = connections.at(-1)
     // buildWsUrl 写入 sticky sessionStorage 会安排 jsdom 的存储事件；
@@ -114,29 +99,4 @@ describe('主动关闭后不再建立 Socket 连接', () => {
     expect(boundary.send).not.toHaveBeenCalled()
   })
 
-  it.each(['成功', '失败'])('访客关闭期间晚到的刷新%s不建立连接或安排重试', async (outcome) => {
-    storeToken.value = 'synthetic-agent-token'
-    let finish
-    refreshAccessToken.mockImplementation(() => new Promise((resolve, reject) => {
-      finish = outcome === '成功' ? () => resolve('synthetic-new-token') : () => reject(new Error('synthetic network failure'))
-    }))
-    const onError = vi.fn()
-    const socket = chat({ onError })
-    const pending = socket._tryRefreshTokenAndReconnect(true)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(refreshAccessToken).toHaveBeenCalledTimes(1)
-    socket.close()
-    finish()
-    await pending
-    expect(connections).toHaveLength(0)
-    expect(vi.getTimerCount()).toBe(0)
-    expect(onError).not.toHaveBeenCalled()
-  })
-
-  it('未关闭的访客刷新成功仍建立连接，主动关闭前提不会全局禁止续期', async () => {
-    storeToken.value = 'synthetic-agent-token'
-    refreshAccessToken.mockResolvedValue('synthetic-new-token')
-    await chat()._tryRefreshTokenAndReconnect(true)
-    expect(connections).toHaveLength(1)
-  })
 })

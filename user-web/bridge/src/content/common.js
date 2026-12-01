@@ -464,7 +464,7 @@ export function startBridge(channel, buildAdapter) {
     // （所有渠道 douyin/xhs/tiktok/xianyu 共用），用户可从 console 直接看到上行地址。
     //
     // 2026-08-06 架构重构：上行统一收口到 Uplink（父层封装，三通道相互独立）。
-    // 4 个渠道的聊天内容都经 uplink.enqueue 推入上报队列；Uplink 负责短窗口合并 + POST /api/channelbus/ingest。
+    // 4 个渠道的聊天内容都经 uplink.enqueue 推入上报队列；Uplink 负责短窗口合并 + POST /api/channelbus/gateway。
     // 消息 hash（event_id）在前端完成：渠道已给则沿用，否则 Uplink 兜底补全（后端按 event_id 去重）。
     // AI 回复不再随 ingest 响应返回，改由 downlink 独立轮询 GET /api/channelbus/outbox 拉取下发。
     // account_id 必须每次实时从 DOM 抓取：bridge 初始化时 SPA 可能尚未渲染账号链接，
@@ -525,7 +525,7 @@ export function startBridge(channel, buildAdapter) {
       getConfig,
       getMeta: () => ({ accountId: resolveAccountId() }),
       channels: [channel],
-      // content script 运行在页面源下：SSE 直连会被生产 CORS 拦截（2026-11-12
+      // content script 运行在页面源下：长连接直连会被生产 CORS 拦截（2026-11-12
       // 生产实证出站全卡 inflight/exhausted），显式声明页面上下文强制轮询。
       pageContext: true,
     });

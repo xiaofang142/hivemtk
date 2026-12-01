@@ -159,13 +159,6 @@ func setupCustomerServiceRoutes(auth *gin.RouterGroup, aiAgentSvc *service.AIAge
 }
 
 func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.InboxIngressService) {
-	unifiedMsgCtrl := controller.NewUnifiedMessageController()
-	// 统一消息（跨平台消息归档）无用户归属字段，按共享全量读会把全部平台消息
-	// 暴露给任意登录用户 —— 收紧为仅管理员可读（菜单 unifiedMessage 同步限 admin/manager）。
-	unifiedMsgAdmin := auth.Group("/messages", middleware.RequireAdminMiddleware())
-	unifiedMsgAdmin.GET("", unifiedMsgCtrl.GetMessages)
-	unifiedMsgAdmin.GET("/:id", unifiedMsgCtrl.GetMessageByID)
-
 	// 消息中心（message-hub）同理：全量跨账号消息读口，仅管理员可用
 	// （菜单 messageHub 本就限 admin/manager，这里把 API 层补上同一道闸）。
 	// 撤回端口（B2）按 db 装配：拿到句柄才装 —— 未装配时端点回 503，
@@ -229,11 +222,8 @@ func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.
 	inboxAdmin.GET("/inbox/outbound-unknown/count", inboxIngressCtrl.CountOutboundUnknown)
 	inboxAdmin.POST("/inbox/outbound-unknown/reconcile", inboxIngressCtrl.ReconcileOutboundUnknown)
 
-	sagexSvc := service.NewSageXUploadService(
-		repository.NewSageXInstallationRepository(),
-		repository.NewSageXEventReceiptRepository(),
-		ingressSvc,
-	)
+	// 上报链路已删除，本服务现在只管 installation 绑定，构造不再需要 receipt 仓与 ingress 句柄。
+	sagexSvc := service.NewSageXUploadService(repository.NewSageXInstallationRepository())
 	sagexCtrl := controller.NewSageXUploadController(sagexSvc)
 	sagexCtrl.RegisterAdminRoutes(inboxAdmin)
 }

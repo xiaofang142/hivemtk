@@ -814,6 +814,9 @@ func TestMarketingFlowSecret_UpdateMigratesLegacyPlaintextRow(t *testing.T) {
 
 func TestMarketingFlowSecret_TriggerSnapshotScrubsPlaintext(t *testing.T) {
 	setFlowSecretTestKey(t)
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
 	database := setupMarketingFlowServiceTestDB(t)
 	svc := NewMarketingFlowService(newMarketingFlowDeps(database))
 	ctx := tenant.WithTenantID(context.Background(), 9305)
@@ -852,7 +855,9 @@ func TestMarketingFlowSecret_TriggerSnapshotScrubsPlaintext(t *testing.T) {
 			t.Fatalf("%s：GraphSnapshot 含明文密码", label)
 		}
 		cfg := flowNodeConfig(t, parseFlowDefinition(t, snapshot), "send")
-		assertNoSecretKeys(t, cfg, label+"（smtp_pass）")
+		if _, hasPlaintext := cfg[smtpPassConfigKey]; hasPlaintext {
+			t.Fatalf("%s：GraphSnapshot 保留了明文密码键", label)
+		}
 		encrypted, ok := cfg[smtpPassEncConfigKey].(string)
 		if !ok || encrypted == "" {
 			t.Fatalf("%s：GraphSnapshot 缺少可用的 smtp_pass_enc", label)

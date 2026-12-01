@@ -114,11 +114,6 @@ func (s *CustomerSessionService) TakeoverByAgent(ctx context.Context, req *Takeo
 	}
 	utils.WarnErrKV("sessions.takeover.lockHumanSession.takeover", s.lockHumanSession(ctx, updated.SessionID, req.Reason), "session_id", updated.SessionID, "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
 	utils.WarnErrKV("sessions.takeover.notifySessionUpdate.takeover", s.notifySessionUpdate(ctx, updated, "handler_changed", "human"), "session_id", updated.SessionID, "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
-	utils.WarnErrKV("sessions.takeover.sendToVisitor.takeover", websocket.SendToVisitor(websocket.TypeAgentJoined, map[string]any{
-		"session_id": updated.SessionID,
-		"handler":    "human",
-		"reason":     "客服已接管，正在为您服务",
-	}, updated.SessionID), "session_id", updated.SessionID)
 	return nil
 }
 
@@ -165,11 +160,6 @@ func (s *CustomerSessionService) ReleaseToAI(ctx context.Context, req *ReleaseTo
 	utils.WarnErrKV("sessions.release.decrementActiveSessions", s.agentRepo.DecrementActiveSessions(ctx, req.AgentID), "session_id", session.SessionID, "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
 	utils.WarnErrKV("sessions.release.unlockHumanSession", s.unlockHumanSession(ctx, session.SessionID), "session_id", session.SessionID, "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
 	utils.WarnErrKV("sessions.release.notifySessionUpdate", s.notifySessionUpdate(ctx, session, "handler_changed", "ai"), "session_id", session.SessionID, "agent_id", strconv.FormatUint(uint64(req.AgentID), 10))
-	utils.WarnErrKV("sessions.release.sendToVisitor", websocket.SendToVisitor(websocket.TypeAgentJoined, map[string]any{
-		"session_id": session.SessionID,
-		"handler":    "ai",
-		"reason":     "已切回 AI 托管，请稍候",
-	}, session.SessionID), "session_id", session.SessionID)
 	return nil
 }
 

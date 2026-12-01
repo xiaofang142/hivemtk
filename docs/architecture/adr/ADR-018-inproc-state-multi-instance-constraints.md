@@ -91,7 +91,7 @@
   分钟键 `mtk:ratelimit:{clientKey}:{minute}` 的 `Incr` 计数（`ratelimit.go:270-277`），
   计数后端异常 **fail-open 放行**（`ratelimit.go:273-275`）；非 Redis（单机）部署退回进程内桶。
 - 全局挂载：`router.go:248` `r.Use(middleware.RateLimitMiddleware(...))`（默认 1000 RPS / 20000 bucket，
-  装配期读参，豁免 `/api/bridge/ingest` 与 `/api/ws/channel`）。
+  装配期读参，豁免 `/api/channelbus/gateway`）。
 
 ## 3. 约束与影响量化（N 实例）
 

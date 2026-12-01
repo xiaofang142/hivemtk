@@ -1,9 +1,7 @@
-// seed_messages.go 模块 H：统一消息种子数据
+// seed_messages.go 模块 H：消息中台种子数据
 //
 // 覆盖表：
 // platform_accounts (8) 平台账号配置，覆盖 douyin/kuaishou/xiaohongshu/xianyu/wecom/web 等平台
-// unified_messages (30) 统一消息，覆盖各平台 + 各状态 + 各消息类型
-// unified_replies (15) 统一回复，覆盖 rule/rag/llm/human 四种回复路径
 // message_hub (40) 消息中台聚合消息，覆盖 inbound/outbound 双向
 package main
 
@@ -22,18 +20,12 @@ type messagesSeeder struct{}
 
 func (s *messagesSeeder) Name() string { return "messages" }
 func (s *messagesSeeder) Description() string {
-	return "平台账号(8)+统一消息(30)+统一回复(15)+消息中台(40)"
+	return "平台账号(8)+消息中台(40)"
 }
 
 func (s *messagesSeeder) Clean(database *gorm.DB) error {
 	if _, err := cleanByCondition(database, &model.MessageHub{}, "msg_id LIKE ?", "seed-hub-%"); err != nil {
 		return fmt.Errorf("清空 message_hub 失败: %w", err)
-	}
-	if _, err := cleanByCondition(database, &model.UnifiedReply{}, "reply_id LIKE ?", "seed-reply-%"); err != nil {
-		return fmt.Errorf("清空 unified_replies 失败: %w", err)
-	}
-	if _, err := cleanByCondition(database, &model.UnifiedMessage{}, "message_id LIKE ?", "seed-msg-%"); err != nil {
-		return fmt.Errorf("清空 unified_messages 失败: %w", err)
 	}
 	if _, err := cleanByCondition(database, &model.PlatformAccount{}, "account_name LIKE ?", "%"+seedTag+"%"); err != nil {
 		return fmt.Errorf("清空 platform_accounts 失败: %w", err)
@@ -50,26 +42,12 @@ func (s *messagesSeeder) Seed(database *gorm.DB, ctx *SeedContext) error {
 		ctx.PlatformAccountIDs = append(ctx.PlatformAccountIDs, a.ID)
 	}
 
-	messages := s.buildUnifiedMessages(accounts, ctx)
-	if err := batchInsert(database, messages, 50); err != nil {
-		return fmt.Errorf("写入 unified_messages 失败: %w", err)
-	}
-	for _, m := range messages {
-		ctx.UnifiedMessageIDs = append(ctx.UnifiedMessageIDs, uint64(m.ID))
-	}
-
-	replies := s.buildUnifiedReplies(messages)
-	if err := batchInsert(database, replies, 50); err != nil {
-		return fmt.Errorf("写入 unified_replies 失败: %w", err)
-	}
-
 	hubMessages := s.buildMessageHub(accounts, ctx)
 	if err := batchInsert(database, hubMessages, 50); err != nil {
 		return fmt.Errorf("写入 message_hub 失败: %w", err)
 	}
 
-	log.Printf("  ✓ 已写入 平台账号%d+统一消息%d+统一回复%d+消息中台%d",
-		len(accounts), len(messages), len(replies), len(hubMessages))
+	log.Printf("  ✓ 已写入 平台账号%d+消息中台%d", len(accounts), len(hubMessages))
 	return nil
 }
 
@@ -116,136 +94,6 @@ func (s *messagesSeeder) buildPlatformAccounts() []model.PlatformAccount {
 		accounts = append(accounts, acc)
 	}
 	return accounts
-}
-
-func (s *messagesSeeder) buildUnifiedMessages(accounts []model.PlatformAccount, ctx *SeedContext) []model.UnifiedMessage {
-	if len(accounts) == 0 {
-		return nil
-	}
-	platforms := []model.Platform{
-		model.PlatformDouyin, model.PlatformKuaishou, model.PlatformXiaohongshu,
-		model.PlatformXianyu, model.PlatformTiktok, model.PlatformWeChat,
-	}
-	contentTypes := []model.MessageType{
-		model.MessageTypeText, model.MessageTypeText, model.MessageTypeText,
-		model.MessageTypeImage, model.MessageTypeVideo, model.MessageTypeCard,
-	}
-	statuses := []model.MessageStatus{
-		model.MessageStatusReplied, model.MessageStatusReplied, model.MessageStatusReplied,
-		model.MessageStatusPending, model.MessageStatusProcessing, model.MessageStatusFailed, model.MessageStatusIgnored,
-	}
-	texts := []string{
-		"您好，想咨询一下这款产品的价格",
-		"这个颜色有现货吗？",
-		"可以发一下产品详情吗？",
-		"我已经下单了，什么时候发货？",
-		"质量怎么样？有售后保障吗？",
-		"看到你们在直播，想了解一下",
-		"这个型号有什么区别？",
-		"有没有更优惠的活动？",
-		"我朋友推荐的，想咨询一下",
-	}
-	senders := []struct {
-		ID, Name, Avatar string
-	}{
-		{"seed-user-01", "张小姐", "https://example.com/seed/u1.png"},
-		{"seed-user-02", "李先生", "https://example.com/seed/u2.png"},
-		{"seed-user-03", "王女士", "https://example.com/seed/u3.png"},
-		{"seed-user-04", "刘总", "https://example.com/seed/u4.png"},
-		{"seed-user-05", "陈同学", "https://example.com/seed/u5.png"},
-	}
-	messages := make([]model.UnifiedMessage, 0, 30)
-	for i := 0; i < 30; i++ {
-		acc := accounts[i%len(accounts)]
-		platform := platforms[i%len(platforms)]
-		contentType := contentTypes[i%len(contentTypes)]
-		status := statuses[i%len(statuses)]
-		sender := senders[i%len(senders)]
-		text := texts[i%len(texts)]
-		chatType := model.ChatTypePrivate
-		if i%7 == 0 {
-			chatType = model.ChatTypeGroup
-		}
-		var mediaURL string
-		if contentType != model.MessageTypeText {
-			mediaURL = fmt.Sprintf("https://example.com/seed/media-%d.mp4", i+1)
-		}
-		content := text
-		if contentType == model.MessageTypeCard {
-			content = fmt.Sprintf(`{"title":"智能卡片 #%d","price":%d}`, i+1, (i+1)*100)
-		}
-		msg := model.UnifiedMessage{
-			MessageID:    fmt.Sprintf("seed-msg-%d", i+1),
-			Platform:     platform,
-			AccountID:    acc.AccountID,
-			AccountName:  acc.AccountName,
-			ChatID:       fmt.Sprintf("seed-chat-%d", (i%8)+1),
-			ChatType:     chatType,
-			SenderID:     sender.ID,
-			SenderName:   sender.Name,
-			SenderAvatar: sender.Avatar,
-			Content:      content,
-			ContentType:  contentType,
-			MediaURL:     mediaURL,
-			Status:       status,
-			RawData:      fmt.Sprintf(`{"seed":true,"idx":%d}`, i+1),
-		}
-		if len(ctx.CustomerIDs) > 0 {
-			msg.SenderID = ctx.CustomerIDs[i%len(ctx.CustomerIDs)]
-		}
-		messages = append(messages, msg)
-	}
-	return messages
-}
-
-func (s *messagesSeeder) buildUnifiedReplies(messages []model.UnifiedMessage) []model.UnifiedReply {
-	if len(messages) == 0 {
-		return nil
-	}
-	replyTypes := []string{"rule", "rag", "llm", "human"}
-	templates := []string{
-		"HiveMTK 开源版 AGPL-3.0 免费自部署；企业级集成与定制联系商务邮箱 support@example.com",
-		"根据您的需求，推荐了解 HiveMTK 七端接入与 ReAct 智能体：%s",
-		"数据 100% 私域零出域，对话与向量存于您内网，Embedding/Rerank 强制本地",
-		"已为您查询推理栈状态，Embedding 端点 8208 连通，RAG 可正常召回",
-		"我们的支持工程师会尽快为您处理，请稍候",
-	}
-	replies := make([]model.UnifiedReply, 0, 15)
-	for i := 0; i < 15; i++ {
-		msg := messages[i%len(messages)]
-		replyType := replyTypes[i%len(replyTypes)]
-		status := model.ReplyStatusSent
-		if replyType == "human" && i%3 == 0 {
-			status = model.ReplyStatusPending
-		}
-		var sentAt *time.Time
-		if status == model.ReplyStatusSent {
-			t := hoursAgo(randInt(1, 24))
-			sentAt = &t
-		}
-		var errMsg string
-		if status == model.ReplyStatusFailed {
-			errMsg = "演示：平台风控拒绝"
-		}
-		r := model.UnifiedReply{
-			ReplyID:       fmt.Sprintf("seed-reply-%d", i+1),
-			MessageID:     msg.MessageID,
-			Platform:      msg.Platform,
-			AccountID:     msg.AccountID,
-			ChatID:        msg.ChatID,
-			Content:       fmt.Sprintf(templates[i%len(templates)], (i+1)*100) + " " + seedTag,
-			ContentType:   model.MessageTypeText,
-			ReplyType:     replyType,
-			Confidence:    randFloat(0.55, 0.98),
-			AgentID:       uint(i%3) + 1,
-			Status:        status,
-			ErrorMessage:  errMsg,
-			PlatformMsgID: fmt.Sprintf("platform-msg-%d", i+1),
-			SentAt:        sentAt,
-		}
-		replies = append(replies, r)
-	}
-	return replies
 }
 
 // inboxSeedPlatforms 必须与 reachSeeder.buildInboxConversations 的平台轮转一致，

@@ -12,12 +12,9 @@
 // 交叉验证：user-server/Dockerfile:57  ENV SERVER_PORT=8204
 // 交叉验证：user-server/cmd/api/main.go listenAddr 默认 :8204
 //
-// 这里刻意没有 wsPath：扩展与 user-server 之间只有 HTTP 上行 /api/channelbus/ingest、
-// 下行轮询 /api/channelbus/outbox、回执 /api/channelbus/outbox/ack，加一条下行推送 SSE
-// /api/channelbus/outbox/sse（capabilities 报 sse_enabled=false 时自动退回轮询）。
-// 那个常量的值 /api/ws/bridge 在服务端从未注册过（router 层全量 grep 零命中；同前缀下
-// 真实存在的是 /api/ws/channel，那是 channelgw 的传输口，扩展不走它），而扩展 src/ 里
-// 也从未出现 new WebSocket。
+// 扩展与 user-server 之间只有 HTTP：
+// 上行 /api/channelbus/gateway、下行轮询 /api/channelbus/outbox、
+// 回执 /api/channelbus/outbox/ack。扩展不使用 WebSocket。
 export const DEFAULT_USER_SERVER = {
   host: 'localhost',
   port: 8204,
@@ -115,7 +112,7 @@ export const PLATFORM_ENTRY_URLS = {
 // 3) 限速/风控默认值（详见 bridge.md §17.3 三层风控）
 // =============================================================
 // 约束：所有数字都基于业务经验值，禁止"软启动"空值
-// 调整建议：见 docs/bridge/DEFAULTS.md
+// 调整时同步修改本文件的 RATE_LIMIT_DEFAULTS。
 export const RATE_LIMIT_DEFAULTS = Object.freeze({
   accountCapacity: 12,
   accountRefillPerMin: 12,
@@ -354,11 +351,11 @@ export const SECURITY = Object.freeze({
 // 9) 桥接下发三通道配置（2026-08-06 架构重构，要求1：参数可配置）
 // =============================================================
 // 三通道相互独立：
-//   通道A·上报:  uplink  → POST /api/channelbus/ingest（父层统一上报，消息 hash 前端完成）
+//   通道A·上报:  uplink  → POST /api/channelbus/gateway（父层统一上报，消息 hash 前端完成）
 //   通道B·状态:  status → POST /api/channelbus/outbox/ack（确认 delivered）
 //   通道C·下发:  downlink → GET /api/channelbus/outbox（独立轮询拉取待发消息）
 //
-// 全部可在 docs/bridge/DEFAULTS.md 覆盖（运行时读取使用者覆盖值）。
+// 默认值集中在 BRIDGE_THREE_CHANNEL，运行时读取使用者覆盖值。
 export const BRIDGE_THREE_CHANNEL = Object.freeze({
   uplinkMergeWindowMs: 350,
   uplinkMaxBatch: 20,
@@ -372,8 +369,8 @@ export const BRIDGE_THREE_CHANNEL = Object.freeze({
   // 有界是为了回收：界之后的记录既不防任何在途重推，还占着 sentCacheMax 的名额。
   sentCacheTtlMs: 24 * 3600 * 1000,
   sendOutboundTimeoutMs: 20000,
-  // R22 §6-4：SSE 形态下 _pendingAck 的排水节拍。轮询每 outboxPollIntervalMs(1.5s) 顺带排一次，
-  // SSE 没有那个循环，只能自己定。取 5s：退避首档 1s、服务端可见性超时 30s，再密只是多打 ack 接口。
+  // _pendingAck 的排水节拍。轮询每 outboxPollIntervalMs(1.5s) 顺带排一次；
+  // 这个常量是给"轮询间隔被调大"时兜底用的独立节拍。
   pendingAckDrainIntervalMs: 5000,
   // 批24 §8.3-8：出站发送后回 DOM 复核自己气泡的预算与节拍。取 2.5s 的理由：各渠道
   // historyGraceMs 是 2–6s（SPA 渲染滞后），而这条回查**只产结论位、不改 ack 与重发**，

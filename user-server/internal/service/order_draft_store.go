@@ -701,11 +701,11 @@ func draftToModel(d *OrderDraft) *model.OrderDraft {
 		IdempotencyKey:    d.IdempotencyKey,
 		OrderFailedReason: d.OrderFailedReason,
 		Metadata:          meta,
-		CreatedAt:    d.CreatedAt,
-		UpdatedAt:    d.UpdatedAt,
-		ExpiresAt:    d.ExpiresAt,
-		ConfirmedAt:  d.ConfirmedAt,
-		CancelledAt:  d.CancelledAt,
+		CreatedAt:         d.CreatedAt,
+		UpdatedAt:         d.UpdatedAt,
+		ExpiresAt:         d.ExpiresAt,
+		ConfirmedAt:       d.ConfirmedAt,
+		CancelledAt:       d.CancelledAt,
 	}
 }
 
@@ -742,11 +742,11 @@ func draftFromModel(m *model.OrderDraft) *OrderDraft {
 		IdempotencyKey:    m.IdempotencyKey,
 		OrderFailedReason: m.OrderFailedReason,
 		Metadata:          meta,
-		CreatedAt:    m.CreatedAt,
-		UpdatedAt:    m.UpdatedAt,
-		ExpiresAt:    m.ExpiresAt,
-		ConfirmedAt:  m.ConfirmedAt,
-		CancelledAt:  m.CancelledAt,
+		CreatedAt:         m.CreatedAt,
+		UpdatedAt:         m.UpdatedAt,
+		ExpiresAt:         m.ExpiresAt,
+		ConfirmedAt:       m.ConfirmedAt,
+		CancelledAt:       m.CancelledAt,
 	}
 }
 

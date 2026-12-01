@@ -55,10 +55,8 @@ type ReplayStats struct {
 // 两侧必须互斥且并集为全集：若"离线"取自一条永远报 42703 的 bridge_metrics
 // 聚合查询、"在线"根本没有这一侧，于是回扫既检不出渠道，也谈不上投递。
 //
-// 判据取行上的 Reachable（SQL 侧按 grace 窗口算），不取 status：status='online' 是粘住的列，
-// 只有 SSE 正常收尾才会被改回 offline，扩展崩溃/断网/被杀都留着 online。实测 164 台里
-// 159 台标在线而按同步时间判定的真值是 0 —— 拿它划批，这份报告就是一屏假绿（补投本身另有
-// bridgeChannelOnline 这道门拦着，所以坏的是读数，不是投递）。
+// 判据取行上的 Reachable（SQL 侧按 grace 窗口算），不取 status：status 是粘滞的
+// 在线标记，扩展崩溃/断网/被杀后仍可能留着 online。按同步时间判定才能反映真实可达性。
 func partitionBridgeChannels(rows []repository.BridgeChannelRow) (on, off []OfflineChannel) {
 	for _, a := range rows {
 		// "掉线时刻"取最后同步时间而不是 updated_at：现在这一批里大多是 status 仍标 online
@@ -80,18 +78,12 @@ func partitionBridgeChannels(rows []repository.BridgeChannelRow) (on, off []Offl
 
 // --- 补投门：扩展此刻收不收得到消息 ---------------------------------------
 //
-// 单看 status 不能当这道门的判据：
-//   - 入站通道的 upsert 与心跳会按「最后收到的渠道键」把整串账号刷成 online，
-//     扩展只是没连 SSE 时它们照样显示在线（webhook 类渠道甚至根本没有 SSE）。
+// 单看 status 不能当这道门的判据：入站 upsert 与心跳会按最后收到的渠道键刷新
+// 账号在线位，崩溃的扩展也可能仍显示在线。
 //
-// 但也**不能只看 SSE 订阅表**：下行有两条路（user-web/bridge/src/core/polling-loop.js），
-// 服务端支持 SSE 时挂流、否则每 1.5s 轮询 GET /api/bridge/outbox，
-// 运维可按 docs/TROUBLESHOOTING.md 用 FF_SSE_BRIDGE=0 强制回退轮询。只认订阅会让
-// 轮询模式下所有延后出站被逐轮跳过且不报错。
-//
-// 因此真值由 bridge 侧的 BridgeChannelOnline 给出（活订阅 OR 宽限窗内同步过，
-// 轮询与心跳都会刷新同步时间）。service 不能 import bridge（循环依赖），
-// 故由 bridge 的装配口 SetOutboxQuerier 注入探针，与认领器同一处、同一口径。
+// 真值由 bridge 侧的 BridgeChannelOnline 给出（账号在线位 + 宽限窗内的同步时间，
+// 轮询与心跳都会刷新）。service 不能 import bridge（循环依赖），故由 bridge 装配层
+// 通过 SetBridgeChannelOnlineProbe 注入探针。
 
 // bridgeChannelOnlineProbe 该渠道账号此刻是否收得到消息。带 ctx：探针在 bridge 侧
 // 要读账号行的在线位（轮询式下发不留订阅，只有 DB 里刷过的同步时间），读库得挂在调用方 ctx 上。
@@ -119,7 +111,7 @@ func storeBridgeChannelOnlineProbe(fn func(ctx context.Context, channel, account
 // probeWarned 探针缺件是否已告警过：缺件是一次性装配问题，不该每轮每渠道刷一条。
 var probeWarned atomic.Bool
 
-// SetBridgeChannelOnlineProbe 由 bridge 包在装配 SSE 出站口时调用一次。
+// SetBridgeChannelOnlineProbe 由 bridge 装配层调用一次。
 func SetBridgeChannelOnlineProbe(fn func(ctx context.Context, channel, accountID string) bool) {
 	storeBridgeChannelOnlineProbe(fn)
 	logger.Info("[BridgeReplay] 可达性探针已注册：延后出站仅补投给收得到的渠道")
@@ -133,7 +125,7 @@ func bridgeChannelOnline(ctx context.Context, channel, accountID string) bool {
 	probe := loadBridgeChannelOnlineProbe()
 	if probe == nil {
 		if !probeWarned.Swap(true) {
-			logger.Warn("[BridgeReplay] SSE 在线探针未注册，补投门退化为全量放行（掉线渠道的历史行会被烧进判弃）")
+			logger.Warn("[BridgeReplay] 渠道在线探针未注册，补投门退化为全量放行（掉线渠道的历史行会被烧进判弃）")
 		}
 		return true
 	}
@@ -323,7 +315,7 @@ func (s *BridgeOfflineReplayService) RunOnce(ctx context.Context) ReplayStats {
 
 	perChannelLimit := 50
 	for _, ch := range channels {
-		// 补投门：另一端收不到（既没挂 SSE、也没在宽限窗内轮询/心跳过）就整条渠道跳过、一行都不碰，
+		// 补投门：另一端收不到（在线位关闭且未在宽限窗内同步过）就整条渠道跳过、一行都不碰，
 		// 行留在 pending 等下一次可达的那轮；进去走一遍状态机只会把存量行烧成判弃。
 		if !bridgeChannelOnline(ctx, ch.Platform, ch.AccountID) {
 			stats.SkippedOffline++
@@ -362,7 +354,7 @@ func (s *BridgeOfflineReplayService) RunOnce(ctx context.Context) ReplayStats {
 
 	stats.FinishedAt = time.Now()
 	// 计数名用「不可达」而不是「无订阅者」：轮询式下发的账号没有订阅，
-	// 它是在线位过期才落到这里的，取证时按"没连 SSE"读会找错方向。
+	// 它是在线位过期才落到这里的，取证时按"当前不可达"读。
 	// online/offline 旁边必须带 grace 秒数：这两个数是按窗口算的，读数不带口径就没法和
 	// 采集脚本、渠道总览对账（三处同一条 SQL，但窗口是运维可改的配置项）。
 	logger.Infof("[BridgeReplay] 回扫完成: scanned=%d online=%d offline=%d grace=%ds unreachable_channels=%d replayed=%d failed=%d duration=%s",
@@ -464,7 +456,7 @@ func (s *BridgeOfflineReplayService) SettleOrphanBridgeOutbound(ctx context.Cont
 		out.Groups++
 		out.CandidateRows += g.Rows
 		if probe(ctx, g.Platform, g.AccountID) {
-			// 此刻收得到（挂着 SSE，或宽限窗内同步过）就不烧：让下一轮回扫照常补投。
+			// 此刻收得到（在线位开启或宽限窗内同步过）就不烧：让下一轮回扫照常补投。
 			out.SkippedReachable += g.Rows
 			continue
 		}

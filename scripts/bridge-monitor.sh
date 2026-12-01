@@ -78,8 +78,7 @@ downgrade_to_fail() { overall="FAIL"; }
 # 坏参数直接退 2 而不是往下跑：rc=1 在本脚本里专指「bridge 功能异常」这条业务结论，
 # 参数写错却报成 1，cron 会把一次敲错命令当成线上故障去喊人；而往下跑更糟——数据库节
 # 照样出数、【结论】照样印「请立即排查」，读的人拿到的是半份报告加一条假红。
-# 这类「脚本没跑起来」的独立档，与 user-server/scripts/bridge-e2e-sim.sh 用 rc=3 区分
-# 「服务没起」是同一个道理。
+# 这类「脚本没跑起来」的独立档用 rc=2 表达，不混进 rc=1 的功能异常结论。
 if [[ ! "$SINCE" =~ ^[0-9]+[smhd]$ ]]; then
   echo "窗口写法「${SINCE}」不被接受：只认 <整数><s|m|h|d>（如 45s / 30m / 2h / 1d），复合写法请自己换算（1h30m ⇒ 90m）" >&2
   exit 2
@@ -182,7 +181,7 @@ if [ -n "$LOG_LINES" ]; then
   # 仅统计 bridge 相关错误（避免平台端/触达工具等无关噪声）。4xx 与 5xx 必须分开看：
   # 4xx 是调用方没带对凭证/参数（开发机上大量是仿真脚本的负向用例），5xx 才是服务端真把
   # 请求处理挂了。混成一个数，读的人要么跟着 119 条 4xx 紧张，要么把 2 条 500 当噪声跳过。
-  bridge_err_lines=$(printf '%s\n' "$LOG_LINES" | grep -E '"event":"api_interaction"' | grep -E '/bridge' | grep -E '"status":[45][0-9][0-9]' || true)
+  bridge_err_lines=$(printf '%s\n' "$LOG_LINES" | grep -E '"event":"api_interaction"' | grep -E '/(bridge|api/channelbus)' | grep -E '"status":[45][0-9][0-9]' || true)
   cnt_err_4xx=0
   cnt_err_5xx=0
   if [ -n "$bridge_err_lines" ]; then
@@ -214,7 +213,7 @@ if [ -n "$LOG_LINES" ]; then
     downgrade_to_warn
   fi
   if [ "$cnt_err" -gt 0 ]; then
-    printf '%s\n' "$LOG_LINES" | grep -E '"event":"api_interaction".*/bridge' | grep -iE '"status":[45]' | tail -n 5 | while read -r l; do dim "$l"; done
+    printf '%s\n' "$LOG_LINES" | grep -E '"event":"api_interaction".*/(bridge|api/channelbus)' | grep -iE '"status":[45]' | tail -n 5 | while read -r l; do dim "$l"; done
   fi
 else
   if [ -n "$LOG_SOURCE" ]; then

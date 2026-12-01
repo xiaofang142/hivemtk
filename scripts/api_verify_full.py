@@ -692,7 +692,7 @@ def run_chain(keep=False):
     bridge = APIClient(bridge_token=BRIDGE_TOKEN)  # bridge 通道无需 JWT
     # on 模式首次上报必须显式指认归属租户：脚本每轮都是新 account_id，
     # 自证查不到 bridge_accounts 行，只能靠短码（见 _bridge_default_tenant_code）。
-    # 走请求头而不是 query，一条 session 覆盖 ingest/outbox/ack/sse 四个入口
+    # 走请求头而不是 query，一条 session 覆盖 gateway/outbox/ack 四个入口
     # ——四者都经 bindBridgeTenant → bridgeTenantHintFromRequest 读同一个头。
     tenant_code = os.environ.get("HIVEMTK_BRIDGE_TENANT_CODE") or _bridge_default_tenant_code(channel)
     if tenant_code:
@@ -701,8 +701,9 @@ def run_chain(keep=False):
     login_admin()
 
     # ---- Step1 消息入库 (ingest) ----
-    section("Step1 消息入库: POST /api/bridge/ingest")
+    section("Step1 消息入库: POST /api/channelbus/gateway")
     body = {
+        "action": "report", "schema_version": "hivemtk.channel.v1",
         "v": 1, "channel": channel, "account_id": account_id,
         "conversation_id": conversation_id,
         "messages": [{
@@ -713,12 +714,14 @@ def run_chain(keep=False):
         }],
         "expect_reply": True, "timeout_ms": 5000,
     }
-    j, ok = bridge.req("POST", "/api/bridge/ingest", "S1 客户消息上报", expect_code=200, json=body)
+    j, ok = bridge.req("POST", "/api/channelbus/gateway", "S1 客户消息上报", expect_code=200, json=body)
     if not ok or not j:
         return finish(keep)
     ing = (j.get("ingested") or [{}])[0]
     check("S1.1 accepted=true", ing.get("accepted") is True, f"result={ing}")
     check("S1.2 duplicate=false", ing.get("duplicate") is False, f"result={ing}")
+    check("S1.3 schema_version", j.get("schema_version") == "hivemtk.channel.v1", f"got={j.get('schema_version')}")
+    check("S1.4 acks", bool(j.get("acks")) and j["acks"][0].get("status") == "accepted", f"got={j.get('acks')}")
 
     # ---- Step2 DB断言: message_hub 入库 ----
     section("Step2 DB断言: message_hub 入站行")
@@ -740,7 +743,7 @@ def run_chain(keep=False):
 
     # ---- Step4 幂等闸门: 重复上报同 event_id ----
     section("Step4 幂等闸门: 重复 event_id 上报")
-    j2, _ = bridge.req("POST", "/api/bridge/ingest", "S4 重复上报", expect_code=200, json=body)
+    j2, _ = bridge.req("POST", "/api/channelbus/gateway", "S4 重复上报", expect_code=200, json=body)
     ing2 = (j2.get("ingested") or [{}])[0] if j2 else {}
     check("S4.1 duplicate=true", ing2.get("duplicate") is True, f"result={ing2}")
     cnt = q1("SELECT count(*) c FROM message_hub WHERE msg_id=%s AND platform=%s", (event_id, channel))["c"]
@@ -805,8 +808,8 @@ def run_chain(keep=False):
         check("S5.5 trace_id可观测", bool(reply["trace_id"]), f"trace_id={reply['trace_id']}")
 
     # ---- Step6 出库: 扩展端拉取 outbox ----
-    section("Step6 出库: GET /api/bridge/outbox")
-    j6, ok6 = bridge.req("GET", "/api/bridge/outbox", "S6 拉取待发消息", expect_code=200,
+    section("Step6 出库: GET /api/channelbus/outbox")
+    j6, ok6 = bridge.req("GET", "/api/channelbus/outbox", "S6 拉取待发消息", expect_code=200,
                          params={"channel": channel, "account_id": account_id, "limit": 50})
     msgs = (j6 or {}).get("messages") or []
     check("S6.1 outbox包含AI回复", any(m["msg_id"] == reply["msg_id"] for m in msgs) if reply else False,
@@ -818,10 +821,10 @@ def run_chain(keep=False):
               f"item={json.dumps(target, ensure_ascii=False)[:150] if target else None}")
 
     # ---- Step7 ack 送达确认 ----
-    section("Step7 ack: POST /api/bridge/outbox/ack")
+    section("Step7 ack: POST /api/channelbus/outbox/ack")
     if reply:
         ack_body = {"msg_ids": [reply["msg_id"]], "status": "delivered"}
-        j7, _ = bridge.req("POST", "/api/bridge/outbox/ack", "S7 送达确认", expect_code=200,
+        j7, _ = bridge.req("POST", "/api/channelbus/outbox/ack", "S7 送达确认", expect_code=200,
                            params={"channel": channel, "account_id": account_id}, json=ack_body)
         check("S7.1 acked_items_count=1", (j7 or {}).get("acked_items_count") == 1, f"resp={j7}")
         # msg_id=内容hash：相同兜底内容跨运行复用同一 msg_id（多行共存是设计内，
@@ -839,6 +842,7 @@ def run_chain(keep=False):
     section("Step8 回声拦截: outbound回文不重触发AI")
     if reply:
         echo_body = {
+            "action": "report", "schema_version": "hivemtk.channel.v1",
             "v": 1, "channel": channel, "account_id": account_id,
             "conversation_id": conversation_id,
             "messages": [{
@@ -849,7 +853,7 @@ def run_chain(keep=False):
                 "timestamp": int(time.time() * 1000),
             }],
         }
-        j8, _ = bridge.req("POST", "/api/bridge/ingest", "S8 回文上报", expect_code=200, json=echo_body)
+        j8, _ = bridge.req("POST", "/api/channelbus/gateway", "S8 回文上报", expect_code=200, json=echo_body)
         ing8 = (j8.get("ingested") or [{}])[0] if j8 else {}
         check("S8.1 回文未触发AI", ing8.get("ai_handled") is not True,
               f"ai_handled={ing8.get('ai_handled')} reason={ing8.get('reason')}")

@@ -277,7 +277,7 @@ function expireSession(sentWith) {
 // ============================================================================
 
 // 续期的单飞锁、401 分档与“不覆盖并发新令牌”全在 tokenRefresh.js 里，
-// request 拦截器与 chatSocket 共用同一份状态（这是修“偶发被踢回登录”的关键：
+// request 拦截器与其它非 axios 入口共用同一份状态（这是修“偶发被踢回登录”的关键：
 // 两个入口各自 refresh 会让后端轮换两次，后一次必 401，旧失败分支还会清掉新令牌）。
 const tokenRefresher = createTokenRefresher({
   // 令牌存取都在 Pinia store 内存态（JWT 不再持久化进 localStorage）
@@ -309,7 +309,7 @@ function ensureFreshToken() {
   return tokenRefresher.refresh()
 }
 
-// chatSocket 等非 axios 入口复用同一把单飞锁；force=true 用于 WS 4001（鉴权失败）。
+// 非 axios 入口复用同一把单飞锁；force=true 用于鉴权失败后的强制刷新。
 export function refreshAccessToken(options) {
   return tokenRefresher.refresh(options)
 }

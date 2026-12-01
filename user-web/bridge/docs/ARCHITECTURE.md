@@ -64,8 +64,8 @@ bridgeWS.GET("/bridge/capabilities", controller.NewBridgeCapabilitiesController(
 
 `user-server/internal/channelgw` 包定义跨 HTTP / WS 共用的协议类型：
 
-- `IngestMessage` ↔ 前端 `src/core/types.js::UnifiedMessage`
-- `OutboxMessage` ↔ 前端 `src/core/types.js::UnifiedReply`
+- `IngestMessage` ↔ 前端 `src/core/types.js::IngestMessage`
+- `OutboundReply` ↔ 前端 `src/core/types.js::OutboundReply`
 - `HistoryItem` ↔ 前端 history 帧中的单轮
 
 **禁止在 bridge 业务代码中重定义协议结构**；调整时同步 channelgw + 前端 types.js + DEFAULTS.md + 单测。
@@ -77,7 +77,7 @@ bridgeWS.GET("/bridge/capabilities", controller.NewBridgeCapabilitiesController(
 ```
 客户发私信
   → content script MutationObserver 监听到新 DOM 节点
-  → 解析为 UnifiedMessage
+  → 解析为 IngestMessage
   → chrome.runtime port.send → background
   → Uplink 在 350ms 合并窗口内合并（按 account|conversation 分桶）
   → POST /api/bridge/ingest 上报 messages[]

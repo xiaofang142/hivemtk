@@ -289,6 +289,15 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `CONTENT_GUARD_BATCH` | `32` | 单轮领取任务条数（worker 从 `guard_tasks` 领批）。配得比 `CONTENT_GUARD_WORKERS` 小不会报错，但每轮必有 worker 空转一次 |
 | `CONTENT_GUARD_POLL_MS` | `2000` | 队列轮询间隔（毫秒）。正常路径靠进程内 notify channel 唤醒，本值只决定"兜底轮询"多快发现漏唤醒的积压（跨进程写入、notify 丢失时的那条保险） |
 | `CONTENT_GUARD_MAX_ATTEMPTS` | `5` | 单条审查任务最多尝试次数。用尽即转 `failed` 死信（不再重试，也不留在 `pending` 里污染积压数）。死信**落表不落日志**：`guard_tasks` 留有 `status=failed` 行与最后一次错误；**本次没有死信列表端点**（`GET /api/manage/content-guard/stats` 只给 `pending_tasks` 与流水线计数），查死信需直查表——已列入 `docs/architecture/CONTENT_MODERATION_RESEARCH.md` §7 差距 |
+| `BROWSER_ALLOW_PRIVATE_HOSTS` | 空 | 浏览器自动化导航的私网目的地白名单，逗号分隔：精确主机名、`*.后缀` 通配、IP（可带端口）或 CIDR（`internal/browser_automation/service/navigation_policy.go`，每次判定时读取）。不设时私网、回环、链路本地及云元数据地址一律拒绝。**只给内网测试站点和本地调试开口子**；API 侧的 DNS 判定不代表 Host 侧解析结果，真正的兜底仍是部署网络隔离 |
+| `EMAIL_SMTP_ALLOW_PRIVATE_NETWORKS` | 关 | 允许 SMTP 连接私网地址，例如企业内网中继（`internal/pkg/mail/smtp_guard.go`，按 `strconv.ParseBool` 解析）。不设时 SMTP 目标只能是公网地址 |
+| `EMAIL_SMTP_ALLOW_LOOPBACK` | 关 | 允许 SMTP 连接回环地址，**仅供本地测试中继**（同上文件）。生产环境不应设置 |
+| `HIVEMTK_UPLOAD_ROOTS` | 进程工作目录 + 系统临时目录 | 浏览器自动化 `upload` 动作允许读取的本地根目录，按系统路径分隔符分隔（Unix 为 `:`）（`internal/browsercore/upload.go`）。服务端预检和执行端必须配置相同的根目录，否则两侧判定不一致 |
+| `EMAIL_WEBHOOK_SECRET` | 空 | 邮件打开追踪 webhook（`POST /api/email/track/webhook/postmark`、`POST /api/email/track/webhook/sendcloud`）的共享密钥，调用方放在请求头 `X-Webhook-Secret`，按常量时间比较（`internal/controller/email_open_tracker.go`）。**未配置时非开发环境返回 503**，只有明确的开发环境放行；密钥不符返回 401。它也是下面上行短信入口的单租户旧接线口令 |
+| `SMS_DELIVERY_WEBHOOK_SECRET` | 空 | `POST /api/sms/delivery/webhook` 的签名密钥（`internal/controller/sms_webhook_auth.go`）。请求头 `X-Webhook-Signature` 为 `hex(HMAC_SHA256(secret, tenant_code + "\n" + 原始请求体))`，可带 `sha256=` 前缀。**未配置时非开发环境返回 503**；只有明确的开发环境允许无签名请求并告警一次；签名错误返回 401 |
+| `SMS_INBOUND_WEBHOOK_SECRET` | 空 | `POST /api/sms/webhook/inbound`（上行短信、退订）的签名密钥，签名算法同上，支持多租户。未配置时，只有设置了 `EMAIL_WEBHOOK_SECRET` 且只有一个租户才接受旧的 `X-Webhook-Secret`；多租户没有专用密钥时拒绝；两者都未配置返回 503。**此入口没有开发环境免签** |
+| `SSO_ALLOW_INSECURE_HTTP` | 关 | 允许回环地址上的 `http://` IdP 端点，供本地 Keycloak 或测试服务器使用（`internal/pkg/sso/urlguard.go`，接受 `1/true/yes/on`）。私网、链路本地和元数据地址在任何模式下都拒绝，主机名在建立连接时重新校验。**生产环境不得设置** |
+| `WEB_CHAT_AI_TIMEOUT_SECONDS` | `90` | 访客网页聊天等待 AI 回复的上限秒数（`internal/service/chat_visitor.go`）。只接受 30–300 的整数；非整数或超出范围时使用 90，不会截到边界值。超时后取消本次生成，访客收到空回复（`ai_replied=false`） |
 
 > **换掉"已经装好的那台"的超管口令，不能靠重跑 bootstrap。** `SEED_PASSWORD=… bash scripts/bootstrap.sh`
 > 只在**新装 / 库里还没有 admin 行**时决定口令；存量实例上它三重失效：`system_users` 上有 v3_36.0 装的两把守卫触发器

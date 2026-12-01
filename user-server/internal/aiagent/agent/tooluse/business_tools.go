@@ -89,7 +89,7 @@ func reminderAnyToMap(v any) map[string]any {
 		return out
 	}
 	rv := reflect.ValueOf(v)
-	if rv.Kind() == reflect.Ptr {
+	if rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return out
 		}
@@ -124,7 +124,7 @@ func reminderAnyToMap(v any) map[string]any {
 			}
 			if s, ok := val.(fmt.Stringer); ok {
 				switch rvField.Kind() {
-				case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+				case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
 					if rvField.IsNil() {
 						continue
 					}

@@ -92,7 +92,7 @@ func TestToEventFull_HistorySenderAvatarCopied(t *testing.T) {
 			{EventID: "e1", MsgType: "text", Content: "hi", SenderAvatar: u, Timestamp: time.Now().UnixMilli()},
 		},
 	}
-	ev := m.ToEventFull("websocket")
+	ev := m.ToEventFull("http")
 	if ev == nil {
 		t.Fatal("ToEventFull 返回 nil")
 	}

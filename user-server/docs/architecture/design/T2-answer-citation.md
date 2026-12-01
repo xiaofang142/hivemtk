@@ -133,7 +133,7 @@ type FAQCitation struct {
 访客侧对话**不是 SSE，是 HTTP + WebSocket 混合**：
 
 - `POST /api/chat/public/session/:id/messages`（`internal/controller/chat_public.go` → `VisitorChatService.SendMessage`）：同步返回 `VisitorSendMessageResult`；
-- `WS /api/ws/visitor`（`chatSocket.js`，消息帧 `{type, payload, seq}`，ACK/恢复机制齐备）：服务端经 `websocket.SendToVisitor(TypeNewMessage / TypeAITyping, ...)` 主动推送 AI 回复。
+- `GET /api/chat/public/messages` 轮询（`ChatWindow.vue`）：增量拉取会话消息，服务端不再主动推送。
 
 ### 5.2 引用字段扩展方式（向后兼容）
 
@@ -236,7 +236,7 @@ type DocAgg struct {
 ### 7.1 现状确认
 
 - 嵌入式客服组件：`src/views/chat/embed/ChatWindow.vue` + `src/views/chat/embed/components/ChatMessages.vue`（气泡内 `v-html="formatContent(msg.content)"` 渲染）；
-- 通道：`src/utils/chatSocket.js`（`onmessage` 解析 `{type, payload, seq}` 帧并分发给 handlers）；
+- 通道：`ChatWindow.vue` 按消息 id 轮询 `GET /api/chat/public/messages` 增量拉取；
 - API 层：`src/api/chatPublic.js`。
 
 ### 7.2 组件设计
@@ -251,7 +251,7 @@ src/views/chat/embed/components/citation/
 - **气泡内引用角标**：`ChatMessages.vue` 渲染 `msg.citations` 存在时在 `.bubble-content` 下方追加 `<CitationList :citations="msg.citations" />`；正文中的 `[n]` 标记由后端生成（阶段二由 prompt 约定"引用时输出 [n]"），前端只对已存在的 citation 序号渲染可点击样式，**没有 citation 的 [n] 不渲染**（防幻觉序号）。
 - **高亮渲染**：`CitationDrawer` 拉取文档原文（新接口 `GET /api/chat/public/documents/:document_id/content?visitor_token=...`，校验该文档确在本会话 citation 中，防越权读任意文档），按 `start_offset/end_offset` 字节区间换算为字符串区间做 `<mark>` 包裹（UTF-8 安全切分：按 rune 边界对齐，offset 越界或 `start_offset===0` 时降级为只显示 snippet）。对齐 FastGPT 分块阅读器交互。
 - **来源卡片**：`doc_aggs` 聚合渲染（RAGFlow 式），FAQ 卡显示 `match_type` 徽标：`精确命中`（实心）/ `语义匹配`（描边）/ `可能相关`（灰色折叠，keyword_fallback）。
-- **chatSocket.js**：`new_message` handler 透传 payload（含 citations）给消息 store，不改帧协议。
+- **ChatWindow 轮询**：新消息 payload 含 citations 时直接写入消息 store，不新增传输协议。
 
 ---
 
@@ -305,13 +305,13 @@ src/views/chat/embed/components/citation/
 |---|---|---|
 | T2-01 | FAQ MatchType 显式化 + 泛词过滤（repo + dto + 单测） | 1.5d |
 | T2-02 | FAQCitation 组装接入 fastpath + orchestrator（旁路，不碰置信度） | 1d |
-| T2-03 | `VisitorSendMessageResult`/`HandleResult`/`SendToVisitor` 字段透传 + 落库 037 | 1d |
+| T2-03 | `VisitorSendMessageResult`/`HandleResult` 字段透传 + 落库 037 | 1d |
 | T2-04 | **阶段一**前端：CitationList/Card 组件 + ChatMessages 接入 | 1.5d |
 | T2-05 | 阶段一回归（含 website_handoff_regression_test）+ 联调 | 1d |
 | T2-06 | 036 迁移 + 切分器写 offset/page + 回填脚本 | 2d |
 | T2-07 | 检索器（bm25/vector/types）补列透传 + RAGChunk 扩展 | 1.5d |
 | T2-08 | ChunkCitation/DocAggs 组装 + 文档原文只读接口（权限校验） | 1.5d |
-| T2-09 | CitationDrawer 浮窗 + 高亮渲染 + chatSocket 透传 | 2d |
+| T2-09 | CitationDrawer 浮窗 + 高亮渲染 + 轮询 payload 透传 | 2d |
 | T2-10 | 坐席端只读引用卡片 | 0.5d |
 | T2-11 | 阶段二回归 + e2e（offset 边界、越权用例） | 1.5d |
 

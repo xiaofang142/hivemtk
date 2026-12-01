@@ -1,8 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,77 +12,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// SageXUploadController 管理 SageX 安装绑定（installation）。
+
 type SageXUploadController struct {
 	svc *service.SageXUploadService
 }
 
 func NewSageXUploadController(svc *service.SageXUploadService) *SageXUploadController {
 	return &SageXUploadController{svc: svc}
-}
-
-func (c *SageXUploadController) Upload(ctx *gin.Context) {
-	const maxBody = int64(service.SageXMaxRequestBytes + 4096)
-	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxBody)
-
-	raw, err := ctx.GetRawData()
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) || len(raw) > service.SageXMaxRequestBytes {
-			sagexWriteError(ctx, http.StatusRequestEntityTooLarge, "request_too_large")
-			return
-		}
-		sagexWriteError(ctx, http.StatusBadRequest, "invalid_body")
-		return
-	}
-	if len(raw) > service.SageXMaxRequestBytes {
-		sagexWriteError(ctx, http.StatusRequestEntityTooLarge, "request_too_large")
-		return
-	}
-
-	var req service.SageXUploadRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
-		sagexWriteError(ctx, http.StatusBadRequest, "invalid_json")
-		return
-	}
-	identifyCode := strings.TrimSpace(req.IdentifyCode)
-	if identifyCode == "" {
-		identifyCode = strings.TrimSpace(ctx.GetHeader("X-Channel-Identify-Code"))
-	}
-	if identifyCode == "" {
-		sagexWriteError(ctx, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	resp, err := c.svc.HandleUpload(ctx.Request.Context(), identifyCode, &req, len(raw))
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrSageXUnauthorized):
-			sagexWriteError(ctx, http.StatusUnauthorized, "unauthorized")
-		case errors.Is(err, service.ErrSageXInvalidInstallationID):
-			sagexWriteError(ctx, http.StatusBadRequest, "invalid_installation_id")
-		case errors.Is(err, service.ErrSageXInstallationForbidden):
-			sagexWriteError(ctx, http.StatusForbidden, "installation_forbidden")
-		case errors.Is(err, service.ErrSageXInstallationDisabled):
-			sagexWriteError(ctx, http.StatusForbidden, "installation_disabled")
-		case errors.Is(err, service.ErrSageXInstallationConflict):
-			sagexWriteError(ctx, http.StatusConflict, "installation_conflict")
-		case errors.Is(err, service.ErrSageXUnsupportedSchema):
-			sagexWriteError(ctx, http.StatusBadRequest, "unsupported_schema")
-		case errors.Is(err, service.ErrSageXTooManyEvents), errors.Is(err, service.ErrSageXEmptyEvents), errors.Is(err, service.ErrSageXInvalidEnvelope):
-			sagexWriteError(ctx, http.StatusBadRequest, "invalid_envelope")
-		default:
-			sagexWriteError(ctx, http.StatusInternalServerError, "internal_error")
-		}
-		return
-	}
-
-	body, err := json.Marshal(resp)
-	if err != nil {
-		sagexWriteError(ctx, http.StatusInternalServerError, "internal_error")
-		return
-	}
-	ctx.Header("X-Compat-Route", "sagex-upload; prefer /api/channelbus/gateway")
-	response.Protocol(ctx, http.StatusOK, "application/json; charset=utf-8", body)
 }
 
 func (c *SageXUploadController) RegisterAdminRoutes(auth *gin.RouterGroup) {
@@ -206,50 +141,4 @@ func (c *SageXUploadController) UpdateInstallation(ctx *gin.Context) {
 		return
 	}
 	response.Success(ctx, existing, "ok")
-}
-
-func (c *SageXUploadController) Bootstrap(ctx *gin.Context) {
-	var req struct {
-		InstallationID string `json:"installation_id"`
-		IdentifyCode   string `json:"identify_code"`
-	}
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		sagexBootstrapError(ctx, http.StatusBadRequest, "invalid_request", "请求参数无效")
-		return
-	}
-	if strings.TrimSpace(req.IdentifyCode) == "" {
-		sagexBootstrapError(ctx, http.StatusBadRequest, "invalid_identify_code", "identify_code 不能为空")
-		return
-	}
-	inst, err := c.svc.BootstrapInstallation(ctx.Request.Context(), req.InstallationID, req.IdentifyCode)
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrSageXInvalidInstallationID):
-			sagexBootstrapError(ctx, http.StatusBadRequest, "invalid_installation_id", "installation_id 无效")
-		case errors.Is(err, service.ErrSageXUnauthorized):
-			sagexBootstrapError(ctx, http.StatusUnauthorized, "unauthorized", "bootstrap 未授权")
-		case errors.Is(err, service.ErrSageXInstallationForbidden):
-			sagexBootstrapError(ctx, http.StatusForbidden, "installation_forbidden", "installation_id 不属于当前账号")
-		case errors.Is(err, service.ErrSageXInstallationDisabled):
-			sagexBootstrapError(ctx, http.StatusForbidden, "installation_disabled", "installation_id 已禁用")
-		case errors.Is(err, service.ErrSageXInstallationConflict):
-			sagexBootstrapError(ctx, http.StatusConflict, "installation_conflict", "installation_id 状态冲突")
-		default:
-			sagexBootstrapError(ctx, http.StatusInternalServerError, "internal_error", "bootstrap 服务暂不可用")
-		}
-		return
-	}
-	response.Success(ctx, gin.H{"installation": inst, "token": inst.Token}, "ok")
-}
-
-func sagexBootstrapError(ctx *gin.Context, status int, reason, message string) {
-	response.Error(ctx, status, message, gin.H{"reason": reason})
-}
-
-func sagexWriteError(ctx *gin.Context, status int, code string) {
-	body, _ := json.Marshal(map[string]any{
-		"schema_version": service.SageXProtocolVersion,
-		"error":          code,
-	})
-	response.Protocol(ctx, status, "application/json; charset=utf-8", body)
 }

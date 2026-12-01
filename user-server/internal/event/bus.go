@@ -328,7 +328,7 @@ func StampTenantFromCtx(ctx context.Context, payload any) any {
 	}
 	target := v
 	switch v.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if v.IsNil() {
 			return payload
 		}
@@ -367,7 +367,7 @@ func warnIfTenantMissing(topic string, payload any) {
 		return
 	}
 	v := reflect.ValueOf(payload)
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return
 		}

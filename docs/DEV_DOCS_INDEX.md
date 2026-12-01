@@ -237,7 +237,6 @@ graph TB
 | --- | --- | --- | --- |
 | `/api/auth/login` | `POST /api/auth/login` | user-server | 账号密码 |
 | `/api/ws/agent` | `GET /api/ws/agent` | user-server | JWT 鉴权 |
-| `/api/ws/visitor` | `GET /api/ws/visitor` | user-server | 公开（访客） |
 | `/platform/*` | `POST/GET /platform/*` | platform-server | JWT 鉴权（平台运营） |
 | `/merchant-api/*` | `POST/GET /merchant-api/*` | platform-server | HMAC 签名（商户端调用） |
 | `/public/*` | `GET /public/*` | platform-server | 公开（官网/SDK 引流） |

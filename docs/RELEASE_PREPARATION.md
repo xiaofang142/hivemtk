@@ -293,7 +293,6 @@ cd "$REMOTE_DEPLOY_DIR" && set -a && source .env && set +a && cd platform-server
 | `docs/handbook/OPERATIONS-FOR-HUMANS.md` | 人读 SOP | 日常操作 |
 | `user-server/docs/dev/DEVELOPMENT.md` §9.4 | 构建面部署检查清单 | 构建细节 |
 | `P/发布流程.md` | 平台端手动上线步骤 | 平台端操作步骤 |
-| `docs/operations/AI_AGENT_PERF_DEPLOY.md` §三~§四 | 灰度发布与紧急回滚方法论 | 发布执行 |
 | `docs/PORT_REGISTRY.md` | 端口唯一权威 | — |
 
 本文定位：**发布前的配置/数据/部署逻辑核查 + 准备清单**，是上述操作文档的"前置核对层"。

@@ -83,7 +83,7 @@ describe('P3-H e2e: 三通道端到端 (douyin/e2e)', () => {
   it.skipIf(!serverAvailable)('ingest 上报 customer 消息 → 服务端落库 + AI 触发', async () => {
     const reqId = `e2e-req-${Date.now().toString(36)}`;
     const r = await postJSON(
-      `/api/channelbus/ingest?channel=${CHANNEL}&account_id=${ACCOUNT}`,
+      `/api/channelbus/gateway?channel=${CHANNEL}&account_id=${ACCOUNT}`,
       {
         channel: CHANNEL,
         account_id: ACCOUNT,
@@ -166,7 +166,7 @@ describe('P3-H e2e: 三通道端到端 (douyin/e2e)', () => {
 
   it.skipIf(!serverAvailable)('account_id 缺失 → 400 拒绝', async () => {
     const r = await postJSON(
-      `/api/channelbus/ingest?channel=${CHANNEL}`,
+      `/api/channelbus/gateway?channel=${CHANNEL}`,
       {
         channel: CHANNEL,
         account_id: '',
@@ -180,7 +180,7 @@ describe('P3-H e2e: 三通道端到端 (douyin/e2e)', () => {
 
   it.skipIf(!serverAvailable)('channel 不在白名单 → 400 拒绝', async () => {
     const r = await postJSON(
-      `/api/channelbus/ingest?channel=evil_unknown&account_id=${ACCOUNT}`,
+      `/api/channelbus/gateway?channel=evil_unknown&account_id=${ACCOUNT}`,
       {
         channel: 'evil_unknown',
         account_id: ACCOUNT,
@@ -196,7 +196,7 @@ describe('P3-H e2e: 三通道端到端 (douyin/e2e)', () => {
     const reqId = `e2e-trace-${Math.random().toString(36).slice(2, 10)}`;
     // ingest 不依赖消息落库（空消息体应快速返回 400 而不是 200）
     const r = await postJSON(
-      `/api/channelbus/ingest?channel=${CHANNEL}&account_id=${ACCOUNT}`,
+      `/api/channelbus/gateway?channel=${CHANNEL}&account_id=${ACCOUNT}`,
       { channel: CHANNEL, account_id: ACCOUNT, conversation_id: 'c', messages: [] },
       { 'X-Request-Id': reqId }
     );

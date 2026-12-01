@@ -217,7 +217,7 @@ curl http://localhost:8204/health
 2. **命名禁用清单**：禁止「机器人/助手」等称呼智能体
 3. **`AIAgent.AgentType`**（sales / customer_service / hybrid）仅作内部子类型
 4. **embedding 私域部署强制本地**：使用 llama.cpp + BAAI/bge-m3，维度 1024；禁止静默降级到云端 LLM 厂商 / hash 伪向量
-5. **实时通道**：WebSocket 为现行实时通道——访客端 `WS /api/ws/visitor`（`chat_routes.go:55`）、渠道网关 `WS /api/ws/channel`（`router.go:645`）；另有 `/api/bridge/outbox/sse` 供渠道扩展长连消费出站
+5. **实时通道**：座席工作台走 `WS /api/ws/agent`；访客会话与渠道扩展出站均走 HTTP 轮询（`/api/chat/public/*`、`/api/channelbus/outbox` + ack）
 
 ---
 

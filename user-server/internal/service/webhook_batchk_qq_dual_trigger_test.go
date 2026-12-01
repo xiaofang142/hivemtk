@@ -119,14 +119,14 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	// 生产入口是 Receive → 队列 → handleJob；这里直调 handleJob，被测判据就在该函数体内。
 	ws.handleJob(context.Background(), &webhookJob{event: evt, raw: raw, channel: ChannelQQ, account: "1"})
 
-	// 到达见证：unified_messages 落在 dispatch 之后、AI 触发判定之前。缺了这一步，
+	// 到达见证：message_hub 落在 dispatch 之后、AI 触发判定之前。缺了这一步，
 	// 「0 次触发」也可能只是 handleJob 中途 return（非消息事件 / dispatch 失败）。
 	var unified int64
-	if err := db.Model(&model.UnifiedMessage{}).Count(&unified).Error; err != nil {
+	if err := db.Model(&model.MessageHub{}).Count(&unified).Error; err != nil {
 		t.Fatalf("count unified: %v", err)
 	}
 	if unified == 0 {
-		t.Fatal("handleJob 没走到守卫那一行（unified_messages 零行）——后面的触发计数无效")
+		t.Fatal("handleJob 没走到守卫那一行（message_hub 零行）——后面的触发计数无效")
 	}
 
 	if tr.called != 1 {

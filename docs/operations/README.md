@@ -28,10 +28,7 @@
 
 | 文档 | 说明 |
 |---|---|
-| [Bridge_Runbook.md](Bridge_Runbook.md) | Bridge 桥接系统企业运维手册 |
-| [CHAT_WIDGET_EMBED.md](CHAT_WIDGET_EMBED.md) | 嵌入式 Chat Widget 集成指南 |
-| [AI_AGENT_PERF_DEPLOY.md](AI_AGENT_PERF_DEPLOY.md) | AI 销冠部署 |
-| [AI_AGENT_PERF_API.md](AI_AGENT_PERF_API.md) | AI 销冠 API |
+| [MESSAGE_BUS.md](../architecture/MESSAGE_BUS.md) | 消息总线与四链路唯一权威文档 |
 | [KNOWLEDGE_GROUP_DEPLOY.md](KNOWLEDGE_GROUP_DEPLOY.md) | 智能体知识库隔离部署指南 |
 | [KNOWLEDGE_GROUP_API.md](KNOWLEDGE_GROUP_API.md) | 智能体知识库隔离 API 参考 |
 

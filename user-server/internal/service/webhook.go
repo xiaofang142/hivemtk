@@ -2,19 +2,17 @@ package service
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
-	"hivemtk-user/internal/pkg/protocolhash"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"os"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +20,6 @@ import (
 )
 
 // webhookIntegrations 各渠道出站/外呼 service 的构造工厂（E-4 webhook 域下沉，
-// 2026-10-24）。
 //
 // 原形状：dispatch/outbound 里 `if s.xxxIntegration == nil { s.xxxIntegration =
 // NewXxxIntegrationService(s.lazyDB()) }`——service 伸手要 DB 句柄自己造下游，
@@ -83,7 +80,6 @@ type WebhookService struct {
 
 	messageHubRepo *repository.MessageHubRepository
 	inboxConvRepo  *repository.InboxConversationRepository
-	unifiedMsgRepo repository.UnifiedMessageRepository
 	delayedRepo    *repository.DelayedOutboundRepository
 	// bridgeAccountTenantRepo 延迟重放反查 bridge_accounts 租户归属的只读 seam。
 	bridgeAccountTenantRepo repository.BridgeAccountTenantRepository
@@ -108,8 +104,6 @@ type WebhookService struct {
 	// resolverOnce 用 sync.Once 避免并发首次解析重复建仓储。
 	resolverOnce    sync.Once
 	channelResolver *ChannelResolver
-	// inboundDispatcher 三路入口归一化投递收口（T015）。
-	inboundDispatcher InboundDispatcher
 
 	// integrations 渠道 service 构造工厂（E-4：见 webhookIntegrations 注释）。
 	integrations webhookIntegrations
@@ -191,10 +185,6 @@ func NewWebhookService() *WebhookService {
 	if repository.DBReady() {
 		inboxConvRepo = repository.NewInboxConversationRepository()
 	}
-	var unifiedMsgRepo repository.UnifiedMessageRepository
-	if repository.DBReady() {
-		unifiedMsgRepo = repository.NewUnifiedMessageRepository()
-	}
 	var bridgeAccountTenantRepo repository.BridgeAccountTenantRepository
 	if repository.DBReady() {
 		bridgeAccountTenantRepo = repository.NewBridgeAccountTenantRepository()
@@ -221,7 +211,6 @@ func NewWebhookService() *WebhookService {
 		customRepo:              repository.NewCustomAccountRepository(),
 		messageHubRepo:          messageHubRepo,
 		inboxConvRepo:           inboxConvRepo,
-		unifiedMsgRepo:          unifiedMsgRepo,
 		delayedRepo:             repository.NewDelayedOutboundRepositoryDefault(),
 		bridgeAccountTenantRepo: bridgeAccountTenantRepo,
 		cardInteractionRepo:     repository.NewChannelInteractionRepositoryDefault(),
@@ -252,7 +241,6 @@ func NewWebhookService() *WebhookService {
 	// 进程重启后已到期的 AI 回复会永久搁置。
 	s.startDelayedOutboundDispatch()
 
-	// 审计 N-04：此处原先注册 globalReorderBuffer.FlushHandler（WhatsApp 乱序缓冲的
 	// 稍后投递回调）。该回调随缓冲一起删除——缓冲的 delayed 分支不可达，回调实为
 	// 死代码；留着它还等于在 handleJob 之外悄悄开了第二条 WhatsApp 派发+AI 触发路径。
 
@@ -262,6 +250,9 @@ func NewWebhookService() *WebhookService {
 func (s *WebhookService) SetIngressSvc(ingress *InboxIngressService) {
 	if ingress != nil {
 		s.ingressSvc = ingress
+		if s.leadDiscoverySvc != nil {
+			ingress.SetLeadDiscoveryGate(s.leadDiscoverySvc)
+		}
 	}
 }
 
@@ -273,22 +264,14 @@ func (s *WebhookService) SetConversationDispositionService(svc *ConversationDisp
 }
 
 // SetLeadDiscovery 注入线索发掘出口（P0-c 装配点用；nil 视为不注入）。
-// 与 InboxIngressService.SetLeadDiscoveryGate 同一个实例：渠道 handler 落 hub 后
-// 调用 notifyLeadMined，统一经由 LeadDiscoveryService.Process → Service.Enqueue。
+// 与 InboxIngressService.SetLeadDiscoveryGate 同一个实例：渠道经 ingress 落 hub 后
+// 由持久化出口统一触发 Process，不再从渠道内存 hub 重复 Enqueue。
 func (s *WebhookService) SetLeadDiscovery(svc *LeadDiscoveryService) {
 	if s != nil && svc != nil {
 		s.leadDiscoverySvc = svc
-	}
-}
-
-// notifyLeadMined 在渠道 handler 成功落 hub 后调用，触发统一发掘入口。
-// 只走已注入的出口，绝不在 service 内隐式构造带 DB 的服务（五层架构）。
-func (s *WebhookService) notifyLeadMined(ctx context.Context, hub *model.MessageHub) {
-	if s == nil || hub == nil || hub.Direction != "inbound" || strings.TrimSpace(hub.Content) == "" {
-		return
-	}
-	if s.leadDiscoverySvc != nil {
-		s.leadDiscoverySvc.Process(ctx, hub)
+		if s.ingressSvc != nil {
+			s.ingressSvc.SetLeadDiscoveryGate(svc)
+		}
 	}
 }
 
@@ -322,13 +305,6 @@ func (s *WebhookService) ResolveByIdentifyCode(ctx context.Context, code string)
 	return resolver.ResolveByIdentifyCode(ctx, code)
 }
 
-// SetInboundDispatcher 注入三路消息归一化投递器（T015）。
-func (s *WebhookService) SetInboundDispatcher(d InboundDispatcher) {
-	if s != nil && d != nil {
-		s.inboundDispatcher = d
-	}
-}
-
 // connected 装配判据：eventRepo 有没有 DB。原先 lazyDB()==nil 的 9 处判装配
 // 全部改走这一句——service 不再自己拿句柄比 nil。
 func (s *WebhookService) connected() bool {
@@ -347,9 +323,6 @@ func (s *WebhookService) ensureReposFromDB(ctx context.Context) {
 	}
 	if s.inboxConvRepo == nil {
 		s.inboxConvRepo = repository.NewInboxConversationRepositoryShared(s.eventRepo)
-	}
-	if s.unifiedMsgRepo == nil {
-		s.unifiedMsgRepo = repository.NewUnifiedMessageRepositoryShared(s.eventRepo)
 	}
 	if s.clueRepo == nil {
 		s.clueRepo = repository.NewClueRepositoryShared(s.eventRepo)
@@ -373,18 +346,25 @@ type webhookIngressAdapter struct {
 }
 
 func (a webhookIngressAdapter) HandleIngressMessage(ctx context.Context, event *model.MessageEvent) error {
+	_, err := a.handleIngressMessageWithResult(ctx, event)
+	return err
+}
+
+// 保留 concrete ingress 的幂等/拒绝结果，供渠道决定是否应继续产生副作用。
+func (a webhookIngressAdapter) handleIngressMessageWithResult(ctx context.Context, event *model.MessageEvent) (*InboxIngressResult, error) {
+	var result *InboxIngressResult
 	var err error
 	if a.pipeline != nil {
 		err = a.pipeline.HandleIngressMessage(ctx, event)
 	} else if a.svc != nil {
-		_, err = a.svc.HandleIngressMessage(ctx, event)
+		result, err = a.svc.HandleIngressMessage(ctx, event)
 	} else {
-		return nil
+		return nil, nil
 	}
-	if err != nil && repository.IsDuplicateKeyErr(err) {
-		return nil
+	if err != nil && (errors.Is(err, ErrMessageHubIdempotent) || repository.IsDuplicateKeyErr(err)) {
+		return &InboxIngressResult{Accepted: true, Duplicate: true}, nil
 	}
-	return err
+	return result, err
 }
 
 // SetIngressPipeline 注入统一入站管线；nil 时保留原 concrete 句柄（存量装配零改动）。
@@ -470,9 +450,10 @@ type ReceiveRequest struct {
 // event_id 是渠道平台原始事件 ID（ParsePayload 后由官方键或哈希兜底生成）。
 // 平台渠道没有「认领下行」语义，因此这里只有入站回执，不复用 outbox ack。
 type WebhookIngestAck struct {
-	EventID string `json:"event_id"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
+	SchemaVersion string `json:"schema_version"`
+	EventID       string `json:"event_id"`
+	Status        string `json:"status"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 const (
@@ -485,6 +466,7 @@ const (
 // fillFromResult 由 Receive 的 defer 统一生成，避免每个 return 分支各写一份 ack
 // 造成状态漂移（同一事件在 A 分支 accepted、B 分支 rejected 的旧风险）。
 func (a *WebhookIngestAck) fillFromResult(r *ReceiveResult) {
+	a.SchemaVersion = channelbus.SchemaVersion
 	a.EventID = r.EventID
 	a.Reason = r.Reason
 	switch {
@@ -523,7 +505,6 @@ var ErrWebhookInboundNotWired = errors.New("webhook inbound channel not wired")
 // dispatchToChannel 有分支 ⇒ 消息能落 message_hub、进收件箱、触发 AI 并出站。
 //
 // 不在表内的渠道一律按不支持处理（含未来新增的渠道常量）：宁可明确拒绝，
-// 也不能静默收下（审计 D-03）。
 func webhookInboundCapable(channel WebhookChannel) bool {
 	switch channel {
 	case ChannelWeCom, ChannelWhatsapp, ChannelTelegram, ChannelQQ,
@@ -539,21 +520,19 @@ func webhookInboundCapable(channel WebhookChannel) bool {
 // 只是文案表，不参与能力判定；条目与实际能力漂移由
 // TestWebhookInbound_RejectHintsStayConsistentWithCapability 拦下。
 var webhookInboundRejectHints = map[WebhookChannel]string{
-	ChannelKuaishou:    "快手无官方客服/私信服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelXiaohongshu: "小红书无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelXianyu:      "闲鱼无任何公开 API，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelJD:          "京东无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelBilibili:    "B站无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelWeibo:       "微博无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	ChannelPersonalWX:  "个人微信无公开服务端回调，入站走桌面伴生 POST /api/channelbus/ingest（伴生为外部工程）",
-	// CH-16 首切片（2026-11-09，二次审核补齐）：pdd 无公开私信回调，只走浏览器桥。
-	WebhookChannel(model.ChannelPDD): "拼多多无公开私信回调，入站只走浏览器桥 POST /api/channelbus/ingest",
-	// 2026-11-18 电商店铺五渠道骨架（CH-15/18/19/28/35）：同 pdd 口径，入站只走浏览器桥。
-	WebhookChannel(model.ChannelTaobao):       "淘宝/天猫无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（千牛网页接待中心）",
-	WebhookChannel(model.ChannelDouyinShop):   "抖店飞鸽无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（im.jinritemai.com）",
-	WebhookChannel(model.ChannelKuaishouShop): "快手小店无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/ingest（im.kwaixiaodian.com 快语）",
-	WebhookChannel(model.ChannelShopee):       "Shopee Chat API 未获工单批准前，入站只走浏览器桥 POST /api/channelbus/ingest（Seller Centre Webchat）",
-	WebhookChannel(model.ChannelWalmartUS):    "Walmart 无公开消息回调，入站只走浏览器桥 POST /api/channelbus/ingest（Seller Center Inbox）",
+	ChannelKuaishou:                           "快手无官方客服/私信服务端回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelXiaohongshu:                        "小红书无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelXianyu:                             "闲鱼无任何公开 API，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelJD:                                 "京东无公开私信回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelBilibili:                           "B站无公开私信回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelWeibo:                              "微博无公开私信回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	ChannelPersonalWX:                         "个人微信无公开服务端回调，入站走桌面伴生 POST /api/channelbus/gateway（伴生为外部工程）",
+	WebhookChannel(model.ChannelPDD):          "拼多多无公开私信回调，入站只走浏览器桥 POST /api/channelbus/gateway",
+	WebhookChannel(model.ChannelTaobao):       "淘宝/天猫无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/gateway（千牛网页接待中心）",
+	WebhookChannel(model.ChannelDouyinShop):   "抖店飞鸽无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/gateway（im.jinritemai.com）",
+	WebhookChannel(model.ChannelKuaishouShop): "快手小店无公开服务端回调，入站只走浏览器桥 POST /api/channelbus/gateway（im.kwaixiaodian.com 快语）",
+	WebhookChannel(model.ChannelShopee):       "Shopee Chat API 未获工单批准前，入站只走浏览器桥 POST /api/channelbus/gateway（Seller Centre Webchat）",
+	WebhookChannel(model.ChannelWalmartUS):    "Walmart 无公开消息回调，入站只走浏览器桥 POST /api/channelbus/gateway（Seller Center Inbox）",
 	ChannelWechat:                             "微信公众号入站走专用回调 POST /api/webhook/wechat/{account_id}（自行验签），通用路由不处理",
 	ChannelDingTalk:                           "钉钉入站走专用回调 POST /api/webhook/dingtalk/{account_id}（机器人/事件订阅报文），通用路由不处理",
 }
@@ -642,15 +621,16 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	}
 	if !webhookInboundCapable(req.Channel) {
 		// 必须在这里拒绝，不能验签后收下回 200：渠道方收到 200 就不重投了，
-		// 而这条客户消息既没进收件箱也不会被回复，等于凭空消失（审计 D-03）。
 		return &ReceiveResult{Accepted: false, Reason: webhookInboundRejectReason(req.Channel)}, nil
+	}
+	if err := s.validateInboundAccountBinding(ctx, req.Channel, req.AccountID, req.Body); err != nil {
+		return &ReceiveResult{Accepted: false, Reason: "account binding: " + err.Error()}, nil
 	}
 
 	// 平台验签已移除（新项目自用部署，无历史对接方；账号归属由渠道识别码证明）。
 	// 保留 req.Headers/Query 的读取能力，供 ParsePayload 与渠道适配器取平台字段。
 	//
 	// 若将来对外提供服务，凭据校验应加在这里，而不是散回各渠道实现：
-	// 一处开关、一处审计，比 12 个渠道各自 verifyXxx 更容易保证不漏。
 
 	payload, err := s.ParsePayload(ctx, req.Channel, req.Body)
 	if err != nil {
@@ -669,9 +649,6 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		payload.EventType = "unknown"
 	}
 
-	// T015：三路入口之一——webhook 验签/解析后做归一化投递收口（骨架）。
-	s.deliverInbound(ctx, req, payload)
-
 	key := string(req.Channel) + ":" + req.AccountID
 	if !s.allowRate(ctx, key) {
 		return &ReceiveResult{Accepted: false, RateLimit: true, Reason: "rate limited"}, nil
@@ -682,7 +659,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		EventID:   payload.EventID,
 		EventType: payload.EventType,
 		AccountID: req.AccountID,
-		RawData:   s.TruncateForStore(ctx, req.Body),
+		RawData:   string(req.Body),
 		Processed: false,
 	}
 	// 只有事件已经进入 durable store，才能确认接受或判定为重复。
@@ -702,14 +679,19 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, Reason: "persist error: " + err.Error()}, nil
 	}
 
+	jobTenantID := evt.TenantID
+	if jobTenantID == 0 {
+		jobTenantID = tenant.WriteTenantID(ctx)
+	}
 	job := &webhookJob{
-		event:   evt,
-		raw:     req.Body,
-		header:  req.Headers,
-		source:  req.SourceIP,
-		channel: req.Channel,
-		account: req.AccountID,
-		payload: payload,
+		event:    evt,
+		raw:      req.Body,
+		header:   req.Headers,
+		source:   req.SourceIP,
+		channel:  req.Channel,
+		account:  req.AccountID,
+		payload:  payload,
+		tenantID: jobTenantID,
 	}
 
 	if s.queue == nil {
@@ -790,15 +772,8 @@ var insecureWebhookGuardOnce sync.Once
 // insecureWebhookAllowed 开发联调开关：显式置 true 才跳过渠道验签（受启动环境护栏约束）。
 //
 // 豁免范围严格限定为「该渠道账号压根没配密钥」；已配置密钥的账号无论开关如何
-// 都走真实验签，否则这个开关就成了伪造签名的通用后门（审计 S-02）。
 func insecureWebhookAllowed() bool {
 	return os.Getenv("ALLOW_INSECURE_WEBHOOK") == "true"
-}
-
-// logInsecureWebhookBypass 给每一次豁免留痕，避免开发开关长期静默生效。
-func logInsecureWebhookBypass(channel, accountID string, cause error) {
-	logger.Warnf("[Webhook] %s 渠道密钥未配置(account=%s)，ALLOW_INSECURE_WEBHOOK=true 已启用，跳过本次验签 cause=%v",
-		channel, accountID, cause)
 }
 
 func guardInsecureWebhookAtStartup() {
@@ -831,78 +806,16 @@ func runningUnderGoTest() bool {
 // 口径变更：四条入站链路统一只用渠道识别码识别账号，账号归属由识别码证明，
 // 不再叠加平台验签（新项目自用部署，无历史对接方）。
 //
-// 恒返回 true 而不是删除方法，是为了两件事：
-//  1. 保留调用点形状——Receive 里仍可读到「本期是否校验」的语义位置，
-//     将来若对外提供服务，把这里改成真实校验即可，不必重建调用链；
-//  2. 不破坏既有的渠道解析测试夹具（它们把 Verify 当作「这条回调能否进来」的入口）。
-//
-// 各渠道 verifyXxx 辅助函数仍在文件下方：它们与 insecureWebhookAllowed 耦合
-// （19 处引用），一次性删会牵连促销/告警等旁路，留待单独清理轮次。
-func (s *WebhookService) Verify(_ context.Context, _ WebhookChannel, _ string, _ []byte, _ map[string]string, _ map[string]string) (bool, error) {
+// 兼容保留 Verify 接缝，不再消费 provider 签名头；载荷声明的目标账号仍须匹配。
+// controller 负责识别码身份闸，此处的 phone/team 绑定防止合法入口被投递其他账号的载荷。
+// 各渠道独立 verifyXxx helper 仍供专用握手和算法测试使用。
+func (s *WebhookService) Verify(ctx context.Context, channel WebhookChannel, accountID string, body []byte, _ map[string]string, _ map[string]string) (bool, error) {
+	if err := s.validateInboundAccountBinding(ctx, channel, accountID, body); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
-// tiktokSignatureHeader 是 TikTok 官方回调携带签名的请求头名。
-// 注意 Go 的 textproto 规范化会把它写成 Tiktok-Signature，所以查头一律走
-// headerFold，不能按字面量直取。
-const tiktokSignatureHeader = "TikTok-Signature"
-
-// parseTiktokSignature 拆 `t=<ts>,s=<sig>`。两段都必须存在且时间戳为纯数字，
-// 否则无法复原被签字符串 —— 结构问题必须报错，不能静默判「签名不对」。
-func parseTiktokSignature(header string) (sig, ts string, err error) {
-	if header == "" {
-		return "", "", fmt.Errorf("missing %s header", tiktokSignatureHeader)
-	}
-	for _, part := range strings.Split(header, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		switch strings.TrimSpace(k) {
-		case "t":
-			ts = strings.TrimSpace(v)
-		case "s":
-			sig = strings.TrimSpace(v)
-		}
-	}
-	if ts == "" || sig == "" {
-		return "", "", fmt.Errorf("%s 必须同时带 t=<timestamp> 与 s=<signature>，got %q", tiktokSignatureHeader, header)
-	}
-	if _, convErr := strconv.ParseInt(ts, 10, 64); convErr != nil {
-		return "", "", fmt.Errorf("%s 的 t= 段不是数字时间戳: %q", tiktokSignatureHeader, ts)
-	}
-	return sig, ts, nil
-}
-
-// douyinSignatureHeader 是抖音开放平台回调携带签名的请求头名。
-// 同 tiktok：HTTP 层会把头名规范化成 X-douyin-signature，取值必须走 headerFold。
-const douyinSignatureHeader = "X-Douyin-Signature"
-
-// douyinSignature 官方被签字符串：client_secret 直接前置拼接原始 body，无分隔符、无时间戳。
-// SHA-1 由抖音开放平台回调协议强制规定，非本项目自选；换 SHA-256 会 100% 验签失败。
-func douyinSignature(secret string, body []byte) string {
-	signed := make([]byte, 0, len(secret)+len(body))
-	signed = append(signed, secret...)
-	signed = append(signed, body...)
-	sum := protocolhash.LegacyProtocolSHA1(signed)
-	return hex.EncodeToString(sum[:])
-}
-
-// headerFold 在头 map 里按大小写不敏感取值：调用方可能是 HTTP 层（键为 Go 规范形
-// 式 Tiktok-Signature），也可能是直接构造 map 的内部调用方（键为官方拼写）。
-func headerFold(headers map[string]string, name string) string {
-	if v := headers[name]; v != "" {
-		return v
-	}
-	for k, v := range headers {
-		if strings.EqualFold(k, name) {
-			return v
-		}
-	}
-	return ""
-}
-
-// 审计 D-04 对快手/小红书/闲鱼/custom 的处置：这几家**没有可引用的服务端回调
 // 验签契约**（§3.8：快手无客服私信 API、小红书无公开私信 API、闲鱼无任何公开 API），
 // 且自 D-03 起通用 webhook 路由已在 Receive 入口按能力表把它们拒掉，下面的
 // verifyHMAC 分支从 HTTP 侧不可达（Verify 的唯一生产调用点是 Receive）。
@@ -949,7 +862,6 @@ func (s *WebhookService) ParsePayload(ctx context.Context, channel WebhookChanne
 }
 
 // webhookEnvelopeMap 按渠道把回调外壳解成 map。除企微外一律 JSON（现状不变）；
-// 企微额外认官方 <xml> 外壳（审计 N-08）：此前这里 json.Unmarshal 失败会让 Receive
 // 直接返回 "parse error"，加密回调在**验签之前**就 400，整个渠道的 XML 形态进不来。
 func webhookEnvelopeMap(channel WebhookChannel, body []byte) (map[string]any, error) {
 	if channel == ChannelWeCom || channel == ChannelWeComCS {
@@ -965,22 +877,8 @@ func webhookEnvelopeMap(channel WebhookChannel, body []byte) (map[string]any, er
 	return raw, nil
 }
 
-// ToUnifiedMessage 转成统一消息
-func (s *WebhookService) ToUnifiedMessage(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload) *model.UnifiedMessage {
-	return &model.UnifiedMessage{
-		MessageID:   s.genMessageID(ctx, channel, accountID, p),
-		Platform:    model.Platform(channel),
-		AccountID:   accountID,
-		ChatID:      p.ChatID,
-		SenderID:    p.Sender,
-		Content:     p.Content,
-		ContentType: model.MessageTypeText,
-		RawData:     "",
-		Status:      model.MessageStatusPending,
-	}
-}
-
 func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
+	ctx = job.tenantContext(ctx)
 	channel := job.channel
 	if channel == "" {
 		channel = WebhookChannel(job.event.Platform)
@@ -1001,30 +899,13 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 	}
 	hubMsg, tgExtra, dispatchErr := dispatchFn(ctx, channel, job.account, payload, job.raw, job.header)
 	if errors.Is(dispatchErr, ErrWebhookInboundNotWired) {
-		// 只有改造前入库的旧事件行会走到这里（Receive 已按能力表拒绝新请求）。
-		// 不能再往下写 unified_messages：那等于把一条没人能处理的消息记成"已收到"，
-		// 收件箱看得到、永远没人回复；就地标记处理完，让恢复扫描器不再重投。
+		// 能力表未登记的渠道没有可处理路径；就地标记完成，避免恢复扫描反复重投。
 		s.markProcessed(ctx, job.event)
 		return
 	}
 	if dispatchErr != nil {
-		// FA-CHANNEL-03：权威入站（适配器/入站仓储）失败 = 可恢复状态。
-		// 绝不能走到末尾 markProcessed：那样事件进入"已处理"，message_hub/AI 链却没完成，
-		// 恢复扫描器不再重投，客户消息永久丢失。
-		//
-		// legacy unified_messages 只作"适配器报错、消息仍要留痕"的旁路（写失败仍重试），
-		// 它不能冒充"权威入站已确认"：留痕成功也保持 processed=false，交由恢复扫描重投。
-		// 重投时入站幂等（hub 按官方 msg_id 收敛、legacy 按唯一键去重），恢复后
-		// 权威 message_hub / 会话 / AI 派工各恰好一次，legacy 行不单作完成凭据。
+		// 权威入站失败 = 可恢复状态：保持未处理，由恢复扫描重投。
 		logger.Errorf("[Webhook] dispatch %s failed event=%s, 保持未处理待恢复重投: %v", channel, job.event.EventID, dispatchErr)
-		um := s.ToUnifiedMessage(ctx, channel, job.account, payload)
-		if um.AccountID == "" {
-			um.AccountID = job.event.EventID
-		}
-		if err := s.dispatchToUnified(ctx, um); err != nil {
-			// 留痕本身失败不改变"可恢复"结论：事件仍未处理，恢复重投会再次尝试。
-			logger.Errorf("[Webhook] dispatch 失败后的 legacy 留痕也失败 event=%s: %v", job.event.EventID, err)
-		}
 		return
 	}
 
@@ -1037,14 +918,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		return
 	}
 
-	um := s.ToUnifiedMessage(ctx, channel, job.account, payload)
-	if um.AccountID == "" {
-		um.AccountID = job.event.EventID
-	}
-	if err := s.dispatchToUnified(ctx, um); err != nil {
-		s.retryWithBackoff(ctx, job, payload, err)
-		return
-	}
+	_ = payload
 
 	triggerAI := hubMsg != nil && s.shouldTriggerAI(ctx, channel, job.account)
 	// QQ 渠道 AI 触发已由 dispatchQQ → Ingress（aiTrigger=webhookSvc.TriggerInboundAI）
@@ -1087,43 +961,12 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 }
 
 func (s *WebhookService) dispatchToChannel(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, raw []byte, headers map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
-	switch channel {
-	case ChannelWeCom:
-		hub, err := s.dispatchWeCom(ctx, accountID, p, raw, headers)
-		return hub, nil, err
-	case ChannelWhatsapp:
-		hub, err := s.dispatchWhatsApp(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelTelegram:
-		return s.dispatchTelegram(ctx, accountID, p, raw)
-	case ChannelQQ:
-		hub, err := s.dispatchQQ(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelFeishu:
-		hub, err := s.dispatchFeishu(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelDouyin, ChannelTiktok:
-		return s.dispatchDouyin(ctx, channel, accountID, p, raw)
-	case ChannelSlack:
-		hub, err := s.dispatchSlack(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelOneBot:
-		hub, err := s.dispatchOneBot(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelWeCombBot:
-		hub, err := s.dispatchWeCombBot(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelCustom:
-		hub, err := s.dispatchCustom(ctx, accountID, p, raw)
-		return hub, nil, err
-	case ChannelWeComCS:
-		hub, err := s.dispatchWeComCS(ctx, accountID, p, raw)
-		return hub, nil, err
-	default:
-		// 原先这里是静默 return nil, nil, nil：事件已被 Receive 收下并回 200，
-		// 却没有任何适配器处理它（审计 D-03）。能力表漏配必须报出来，不能靠人翻日志。
-		logger.Errorf("[Webhook] 渠道 %s 无入站适配器，事件未处理 account=%s：能力表 webhookInboundCapable 与 dispatchToChannel 分支已漂移",
+	adapter, ok := webhookInboundAdapters[channel]
+	if !ok {
+		// 未注册渠道必须显式报错：事件已被 Receive 收下，静默返回会让消息无声消失。
+		logger.Errorf("[Webhook] 渠道 %s 无入站适配器，事件未处理 account=%s：能力表 webhookInboundCapable 与注册表已漂移",
 			channel, accountID)
 		return nil, nil, fmt.Errorf("%w: %s", ErrWebhookInboundNotWired, channel)
 	}
+	return adapter(s, ctx, channel, accountID, p, raw, headers)
 }

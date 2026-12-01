@@ -30,13 +30,11 @@ func NewOutboxAckDispositionApplier(gormDB *gorm.DB, dispositions service.Conver
 	)
 }
 
-// NewUnifiedMessageReader 装配线索判定链用的统一消息读取器（message_hub + session_messages）。
+// NewMessageHistoryReader 装配线索判定链用的消息历史读取器（message_hub + session_messages）。
 //
-// 2026-11-28 审计：router.Setup 里直接 new 了 MessageHub 仓储，router 的源形状守卫
-// （message_routes_assembly_test.go）要求这类桥接仓储构造全部收口在 app 包。
-// 这里只做构造，不引入任何路由/状态；与 WireBridgeGlobals 同属桥接装配面。
-func NewUnifiedMessageReader(gormDB *gorm.DB) *service.UnifiedMessageReader {
-	return service.NewUnifiedMessageReader(
+// 桥接仓储构造统一收口在 app 包，router 不直接构造。
+func NewMessageHistoryReader(gormDB *gorm.DB) *service.MessageHistoryReader {
+	return service.NewMessageHistoryReader(
 		repository.NewMessageHubRepositoryWithDB(gormDB),
 		repository.NewSessionMessageRepositoryWithDB(gormDB),
 	)
@@ -46,15 +44,11 @@ func WireBridgeGlobals(gormDB *gorm.DB, ingressSvc *service.InboxIngressService)
 	SetBridgeIngressSvc(ingressSvc)
 	bridgeHandler := bridge.NewBridgeIngestHandler(ingressSvc)
 
-	messageHubRepo := repository.NewMessageHubRepositoryWithDB(gormDB)
-	bridgeHandler.SetOutboxQuerier(messageHubRepo)
-
-	// SSE 发布器装配已移除：SSE 出站长连接下线，出站统一走 GET /outbox 轮询。
-	// 原这里注入 GlobalSSEPublisher（含 GlobalBridgeOutboxWake.Publish 与
-	// GlobalSSEBus.PublishCtx），端点消失后它只会空转。
+	// 出站统一走 GET /outbox 轮询 + ack，认领由 service.OutboundDeliveryService 完成。
 
 	bridgeRepo := bridge.NewBridgeAccountRepository(gormDB)
 	bridge.RegisterBridgeAccountRepo(bridgeRepo)
+	service.SetBridgeChannelOnlineProbe(bridge.BridgeChannelOnline)
 	// 归属判据：user_id=0 是租户资产（HTTP 登记入口只认实例级桥接凭证，没有用户身份），
 	// 对租户内用户可见；非零是显式认领，只对本人放行。查无此行（含被隔离 callback
 	// 挡掉的跨租户行）⇒ 不归当前用户，不能当成"尚未注册所以放行"。

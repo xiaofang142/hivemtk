@@ -2,14 +2,12 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 	dbpkg "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/websocket"
 )
 
 // TestReachWebSend_RealEndToEnd 真实打通网页客服渠道
@@ -40,15 +38,6 @@ func TestReachWebSend_RealEndToEnd(t *testing.T) {
 	}
 	if err := db.Create(session).Error; err != nil {
 		t.Fatalf("插入真实会话失败：%v", err)
-	}
-
-	hub := websocket.GetHub()
-	visitor := websocket.NewVisitorClient(hub, sessionID, visitorID, "default")
-	websocket.RegisterVisitorClient(visitor)
-	defer websocket.UnregisterVisitorClient(visitor)
-
-	if !websocket.IsVisitorOnline(sessionID) {
-		t.Fatalf("前置失败：访客应处于在线状态（真实 WebSocket 注册）")
 	}
 
 	adapter := NewIntegrationReachAdapterFromDB(db)
@@ -86,29 +75,6 @@ func TestReachWebSend_RealEndToEnd(t *testing.T) {
 		t.Fatalf("会话 HumanReplyCount 应 +1，实际 %d", updated.HumanReplyCount)
 	}
 	t.Logf("✅ 会话 LastMessage/HumanReplyCount 真实更新")
-
-	select {
-	case raw := <-visitor.SendChan():
-		var frame struct {
-			Type    string         `json:"type"`
-			Payload map[string]any `json:"payload"`
-		}
-		if uErr := json.Unmarshal(raw, &frame); uErr != nil {
-			t.Fatalf("收到非法 WebSocket 帧：%v\nraw=%s", uErr, string(raw))
-		}
-		if frame.Type != websocket.TypeMessage {
-			t.Fatalf("访客前端收到帧 type 应为 %q，实际 %q", websocket.TypeMessage, frame.Type)
-		}
-		if frame.Payload["content"] != pushContent {
-			t.Fatalf("访客前端收到内容不匹配：%v", frame.Payload["content"])
-		}
-		if frame.Payload["sender_name"] != "客服" {
-			t.Fatalf("访客前端收到 sender_name 应为 客服，实际 %v", frame.Payload["sender_name"])
-		}
-		t.Logf("✅ 访客前端 WebSocket 真实收到推送：%s", string(raw))
-	case <-time.After(3 * time.Second):
-		t.Fatalf("超时：访客前端未真实收到 WebSocket 推送（web 渠道未打通）")
-	}
 
 	_, errNotFound := adapter.SendWeb(context.Background(), "non-existent-session", "内容")
 	if errNotFound == nil {

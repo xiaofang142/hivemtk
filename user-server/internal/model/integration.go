@@ -239,7 +239,11 @@ type WebhookEvent struct {
 	RawData     string     `gorm:"type:text" json:"raw_data"`
 	Processed   bool       `gorm:"default:false;index:idx_webhook_events_processed_created,priority:1" json:"processed"`
 	ProcessedAt *time.Time `json:"processed_at"`
-	CreatedAt   time.Time  `gorm:"autoCreateTime;index:idx_webhook_events_processed_created,priority:2" json:"created_at"`
+	// 恢复扫描的持久失败计数与死信标记：失败不再冒充 processed。
+	RecoveryAttempts int        `gorm:"not null;default:0" json:"recovery_attempts"`
+	LastError        string     `gorm:"type:text" json:"last_error"`
+	DeadLetteredAt   *time.Time `gorm:"index" json:"dead_lettered_at"`
+	CreatedAt        time.Time  `gorm:"autoCreateTime;index:idx_webhook_events_processed_created,priority:2" json:"created_at"`
 }
 
 // TableName 指定表名

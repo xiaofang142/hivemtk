@@ -67,7 +67,7 @@ fi
 
 # ── L2 merchant_key 注释字面量必须红 ───────────────────────────
 LEAK="$TMP/leak-merchant-key.sql"
-printf '%s\n' "-- 目标租户：tenant_id=1（商户 Example / merchant_key=$FAKE）" >"$LEAK"
+printf '%s\n' "-- 目标租户：tenant_id=1（商户 Example / merchant_key=${FAKE}）" >"$LEAK"
 out=$(run_gate "$LEAK" 2>&1); rc=$?
 if [[ $rc != 1 ]]; then
   bad "L2 merchant_key 注释字面量应退 1" "实退 ${rc}，输出：$(printf '%s' "$out" | head -2 | tr '\n' ' ')"

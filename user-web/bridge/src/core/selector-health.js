@@ -212,7 +212,7 @@ function toHttpUrl(serverUrl) {
  *
  * 识别码走 Header（X-Channel-Identify-Code + Authorization），与 http-ingest.js 同一条铁律：
  * 服务端 `/api/channelbus/*` 的守卫只认 X-Channel-Identify-Code（或 identify_code 查询参数），
- * 旧 X-Bridge-Token 已退役，只发 Bearer 会被 401，而下行/上报都把 401 吞成一行日志。
+ * 只发 Bearer 会被 401，而下行/上报都把 401 吞成一行日志。
  */
 export function buildSelectorHealthRequest({
   serverUrl,

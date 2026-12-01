@@ -44,8 +44,6 @@ var businessTablesWithMerchantID = []string{
 	"material_categories",
 	"knowledge_documents",
 	"knowledge_chunks",
-	"unified_messages",
-	"unified_replies",
 	"platform_accounts",
 	"wecom_accounts",
 	"wecom_account_healths",

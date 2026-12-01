@@ -18,7 +18,6 @@ beforeEach(() => {
 describe('polling-loop / capabilities follow_user 解析', () => {
   it('服务端全字段下发 → 原样解析（enabled=true + 渠道清单）', async () => {
     fetchMock = () => new Response(JSON.stringify({
-      sse_enabled: false,
       poll_interval_ms: 1500,
       patrol_unread_first_channels: ['douyin'],
       follow_user_enabled: true,
@@ -30,7 +29,7 @@ describe('polling-loop / capabilities follow_user 解析', () => {
   });
 
   it('字段缺失（旧服务端）→ 默认关（follow_user_enabled=false + 空清单）', async () => {
-    fetchMock = () => new Response(JSON.stringify({ sse_enabled: false, poll_interval_ms: 1500 }), { status: 200 });
+    fetchMock = () => new Response(JSON.stringify({ poll_interval_ms: 1500 }), { status: 200 });
     const caps = await getServerCapabilities(cfg);
     expect(caps.follow_user_enabled).toBe(false);
     expect(caps.follow_user_channels).toEqual([]);

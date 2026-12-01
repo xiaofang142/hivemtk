@@ -30,7 +30,6 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.WeComGroup{},
 		&model.WeComMessage{},
 		&model.WeComTag{},
-		&model.UnifiedMessage{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -484,6 +483,7 @@ func TestWebhook_DuplicateEvent(t *testing.T) {
 func TestWebhook_MultiChannelConcurrent(t *testing.T) {
 	svc := NewWebhookService()
 	svc.accountRepo = nil
+	svc.waRepo = nil // 无 DB 夹具：WhatsApp 账号绑定校验应返回错误而不是解引用空句柄
 	var wg sync.WaitGroup
 	channels := []WebhookChannel{ChannelWeCom, ChannelWhatsapp, ChannelTelegram, ChannelFeishu}
 	for _, ch := range channels {
@@ -528,38 +528,6 @@ func TestParsePayload_Invalid(t *testing.T) {
 	_, err := svc.ParsePayload(context.Background(), ChannelWeCom, []byte(`not json`))
 	if err == nil {
 		t.Error("expected err on invalid JSON")
-	}
-}
-
-// TestDispatchToUnified_Integration 验证入库 unified_messages
-//
-// 渠道归属判定已改版：有入站适配器的渠道正常消息直接落 message_hub，不再写 unified_messages
-// （审计 D-03 把"哪条路由真正服务这个渠道"变成显式能力表）。unified_messages 现在
-// 承接的是「适配器报错、消息仍要留痕」这一条路径，故用一条 telegram 官方形状都对不上的
-// 报文来驱动：ParseUpdate 必失败，handleJob 才继续往下写。
-func TestDispatchToUnified_Integration(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	t.Setenv("ALLOW_INSECURE_TELEGRAM_WEBHOOK", "true")
-	db := setupTestDB(t)
-	svc := NewWebhookService()
-	defer svc.Stop(context.Background())
-	body := []byte(`{"update_id":"not-a-number","from":"u_d03_unified","content":"hi"}`)
-	r, _ := svc.Receive(context.Background(), &ReceiveRequest{
-		Channel:   ChannelTelegram,
-		AccountID: "1",
-		Body:      body,
-	})
-	if !r.Accepted {
-		t.Fatalf("receive: %+v", r)
-	}
-	time.Sleep(500 * time.Millisecond)
-	var um model.UnifiedMessage
-	// 用本用例独有的 sender：共用库里若命中别人的行，这条断言就成了假绿。
-	if err := db.Where("sender_id = ?", "u_d03_unified").First(&um).Error; err != nil {
-		t.Errorf("unified message not found: %v", err)
-	}
-	if um.Content != "hi" {
-		t.Errorf("content: %s", um.Content)
 	}
 }
 

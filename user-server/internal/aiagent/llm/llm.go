@@ -742,15 +742,15 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 		model = config.DefaultLLMModel()
 	}
 	return &LLMConfig{
-		Model:            model,
-		APIType:          apiType,
-		BaseURL:          baseURL,
-		APIKey:           apiKey,
-		MaxRetries:       3,
-		RequestTimeout:   60,
-		Temperature:      0.7,
-		MaxTokens:        2048,
-		TopP:             0.9,
+		Model:          model,
+		APIType:        apiType,
+		BaseURL:        baseURL,
+		APIKey:         apiKey,
+		MaxRetries:     3,
+		RequestTimeout: 60,
+		Temperature:    0.7,
+		MaxTokens:      2048,
+		TopP:           0.9,
 		// SenseNova deepseek-flash 在思考模式下不支持 frequency_penalty/presence_penalty，
 		// 且 DeepSeek 官方已标记为 deprecated；默认置 0 以 omitempty 不发送，提升兼容性。
 		FrequencyPenalty: 0,

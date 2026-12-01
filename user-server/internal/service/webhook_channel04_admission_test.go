@@ -233,11 +233,6 @@ func TestWebhookReceive_DurableEventRecoversWhenQueueUnavailable(t *testing.T) {
 	svc.queue = nil
 
 	eventID := fmt.Sprintf("channel04-recovery-%d", time.Now().UnixNano())
-	retryKey := "mtk:webhook:retry:" + eventID
-	if err := cache.GetGlobalCache().Delete(context.Background(), retryKey); err != nil {
-		t.Fatalf("clear retry counter: %v", err)
-	}
-	t.Cleanup(func() { _ = cache.GetGlobalCache().Delete(context.Background(), retryKey) })
 
 	result, err := svc.Receive(context.Background(), webhookAdmissionRequest(eventID))
 	if err != nil {

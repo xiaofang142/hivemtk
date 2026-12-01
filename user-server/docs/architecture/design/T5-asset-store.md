@@ -9,7 +9,7 @@
 > `internal/service/asset_bundle.go`（CreateBundle/UpdateBundle/PublishBundle/ArchiveBundle + AssetBundleVersionLog 版本审计）、
 > `internal/controller/asset_bundle_submit_platform_test.go`（submit_platform 链路测试）、
 > `internal/platform/contributor_client.go`（CreateAsset → `POST /contributor-api/v1/assets`，SubmitAudit → `POST /contributor-api/v1/assets/{id}/submit`）、
-> `internal/middleware/bridge_ingress_guard.go`（fail-closed 的 X-Bridge-Token 校验，token 候选：KV `bridge_ingest_token`(+prev) → 环境变量）、
+> `internal/middleware/bridge_ingress_guard.go`（fail-closed 的 `X-Channel-Identify-Code` 校验，候选来自 `channel_accounts.identify_code`）、
 > `internal/bridge/tenant_binding.go`（缺 tenant_code 时 `ErrBridgeTenantUnresolved`）。
 
 ## 1. 竞品依据

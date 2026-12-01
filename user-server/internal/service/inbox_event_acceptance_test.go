@@ -47,7 +47,7 @@ func eventAcceptDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.InboxConversation{}, &model.DelayedOutboundReply{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.UnifiedMessage{},
+		&model.WebhookEvent{}, &model.IntegrationAccount{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
 		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
 		&model.ChannelEventAudit{}, &model.ChannelInteraction{}, &model.ChannelRouteRule{},

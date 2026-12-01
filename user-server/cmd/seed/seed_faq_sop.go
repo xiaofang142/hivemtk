@@ -422,7 +422,7 @@ func (s *faqSopSeeder) faqFeatures() []model.FAQEntry {
 		},
 		{
 			Q:        "嵌入式客服怎么接 " + seedTag,
-			A:        "embed-sdk（原生 JS IIFE + iframe + postMessage）可嵌入任意第三方网站。私域部署通过 frp 暴露的 user-server 前台聊天窗 SPA；进入后自动调用 /api/chat/public/* 与 /api/ws/visitor 完成双向会话。渠道 ID 软解析顺序：ctx.chat_channel_id > body.channel_id > X-Chat-Channel-Id > 默认 default。",
+			A:        "embed-sdk（原生 JS IIFE + iframe + postMessage）可嵌入任意第三方网站。私域部署通过 frp 暴露的 user-server 前台聊天窗 SPA；进入后自动调用 /api/chat/public/* 完成会话与 HTTP 轮询。渠道 ID 软解析顺序：ctx.chat_channel_id > body.channel_id > X-Chat-Channel-Id > 默认 default。",
 			Keywords: []string{"嵌入式", "客服", "widget", "embed", "iframe"},
 			Conf:     0.88,
 		},

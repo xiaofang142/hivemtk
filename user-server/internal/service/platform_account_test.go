@@ -15,8 +15,6 @@ import (
 func setupPlatformAccountServiceTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.PlatformAccount{},
-		&model.UnifiedMessage{},
-		&model.UnifiedReply{},
 	)
 }
 

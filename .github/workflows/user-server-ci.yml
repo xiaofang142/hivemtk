@@ -81,6 +81,7 @@ on:
       # Makefile 不进触发面 ⇒ "只改这两道门的配方"的提交根本不重跑它们。
       # 由 scripts/check-ci-gate-paths.py 第 4 条判据常驻守着（含 pull_request 那份镜像）。
       - 'Makefile'
+      - 'scripts/test-lint-toolchain.py'
       - '.github/workflows/user-server-ci.yml'
       # 后台任务租户归属门：判据脚本本体与登记表都进触发面 ——
       # 只改判据、或只动登记表的提交必须重跑这道门（同 check-ci-gate-paths 的规矩）；
@@ -152,6 +153,7 @@ on:
       - 'scripts/menu-block-residual.baseline'
       # 与上面 push 段同因：`make fmt-check`／`make lint-config-verify` 的判据在 Makefile 里。
       - 'Makefile'
+      - 'scripts/test-lint-toolchain.py'
       - '.github/workflows/user-server-ci.yml'
       # 与 push 段同因：后台任务租户归属门的判据本体、登记表与自检脚本。
       - 'scripts/check-tenant-ctx-writes.py'
@@ -456,6 +458,9 @@ jobs:
         # 格式门会对着语法坏掉的文件打 ✅）。
         run: make fmt-check
 
+      - name: lint 工具链守卫用例（离线，无数据库）
+        run: python3 scripts/test-lint-toolchain.py -v
+
       - name: 安装 golangci-lint（装一次，下面两步共用同一份二进制）
         # 拆成「装 / 校验配置 / 跑分析」三步的原因：action 的 verify（默认 true）在
         # 分析前要用**一次不重试的 HTTPS 请求**去拉
@@ -468,8 +473,12 @@ jobs:
         # **之前**执行 core.addPath(path.dirname(binPath))，所以下面的 make 与
         # install-mode: none 都走 PATH，不再各装一份。
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        # 使用 setup-go 已选的精确补丁工具链源码构建；不依赖官方二进制的构建 Go 版本。
+        env:
+          GOTOOLCHAIN: local
         with:
-          version: v2.10.0
+          version: v2.14.0
+          install-mode: goinstall
           install-only: true
           working-directory: user-server
 
@@ -492,12 +501,11 @@ jobs:
         #   is lower than the targeted Go version (1.25)
         # 即：errcheck / depguard / staticcheck 五道护栏在 master 上从未执行过，
         # 且它排在 go build 之前，单测、基准、覆盖率、覆盖率阈值四步被连带 skipped。
-        # 不选最新 v2.13.2：同一份 HEAD 影子克隆里 v2.10.0 为 0 issues，v2.13.2 另报 6 条
-        # 新命中（5 govet + 1 staticcheck），换版本与修存量不应混在一个提交里。
+        # 2026-12-01：v2.10.0 即使用 Go1.27.4 重编，其 x/tools v0.42.0 仍只支持 V2；
+        # v2.13.2 也只到 V4。固定 v2.14.0（x/tools v0.50.0）以读取当前 V5 export data。
         # 再升 Go 目标版本时，这里的 pin 要一并核对 —— Makefile 的 GOLANGCI_LINT_VERSION
         # 与本行由 `make lint-version-check` 强制对齐（不一致就拒绝跑本地 lint）。
-        # 2026-09-29：go.mod/.golangci.yml 升 go1.26 后复核过 pin：v2.10.0 以 go1.26.0 构建
-        # ≥ 目标 1.26，config 加载不会再 exit 3。
+        # 安装步骤用 setup-go 的补丁版源码构建；前置 make 守卫核对 pin 与二进制构建工具链。
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           install-mode: none

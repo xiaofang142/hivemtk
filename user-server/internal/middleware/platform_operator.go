@@ -108,6 +108,7 @@ func PlatformOperatorMiddleware() gin.HandlerFunc {
 // 的唯一凭据是 ctx 上的标记。
 func markPlatformOperator(c *gin.Context) {
 	c.Request = c.Request.WithContext(authctx.WithPlatformOperator(c.Request.Context()))
+	c.Set("platform_operator", true)
 }
 
 // platformOperatorCacheTTL 首租户判定的缓存时长。

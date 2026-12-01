@@ -111,7 +111,6 @@ func setupDedupEnv(t *testing.T) *WebhookService {
 		&model.WebhookEvent{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.UnifiedMessage{},
 		&model.IntegrationAccount{},
 		&model.CustomerSession{},
 		&model.SessionMessage{},

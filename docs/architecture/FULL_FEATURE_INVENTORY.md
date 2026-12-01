@@ -194,7 +194,7 @@ BodyLimit / Locale / Context / RateLimit / Trace / APIInteractionLogger / Audit
 | 链路 | 前端/客户端 | 后端入口 | 数据 | 逻辑/契约 | 已知问题 |
 |---|---|---|---|---|---|
 | 三路消息统一 | bridge 扩展、channelgw 客户端、外部 webhook、SageX | `router.go`、`internal/bridge/`、`internal/channelgw/`、`internal/service/webhook*.go` | `message_hub`、`inbox_conversations`、`session_messages`、`channel_accounts`、`channel_identify_codes` | identify_code 解析租户/账号；自动分派；hook 死信 CAS/lease；统一收件箱 | INV-08 真实渠道/生产重启未验；INV-07 全包基线失败 |
-| 访客聊天与 Widget | `embed-sdk`、`user-web/views/chat` | `chat_routes.go`、`embed_static_routes.go` | `chat_channels`、`customer_sessions`、`session_messages` | AppKey/visitor token、WS `/api/ws/visitor`、iframe/postMessage | INV-08 真实 UI/跨站未验 |
+| 访客聊天与 Widget | `embed-sdk`、`user-web/views/chat` | `chat_routes.go`、`embed_static_routes.go` | `chat_channels`、`customer_sessions`、`session_messages` | AppKey/visitor token、HTTP 轮询、iframe/postMessage | INV-08 真实 UI/跨站未验 |
 | SageX 通知上报 | SageX QQ/微信 Android | `router.go:762-773`、`controller/sagex_upload.go`、`service/sagex_upload.go`、`repository/sagex_upload.go` | `sagex_installations`、SageX event receipts、`message_hub` | identify_code-only；installation 租户/账号边界；事件幂等；持久化后 ACK | INV-04a/b 独立组身份/策略守卫缺口；真机 A01–A06 未验 |
 | MCP 工具入口 | `mcp/credentials`、MCP 客户端 | `router.go:778-784`、`middleware/mcp_guard.go`、`controller/mcp.go` | `mcp_credentials`、`mcp_servers` | JSON-RPC 2.0；MCPGuard 凭证对/单值密钥+tenant_code | INV-04c `/api/mcp` 有能力面归属但缺 RoutePolicyGuard |
 | Edition 渠道门 | `channels/*` 及渠道选择器 | `repository/channel_account.go`、`service/channel_account.go`、`internal/pkg/edition/` | `channels`、`channel_accounts` | custom 国内+国外；opensource/unknown 仅国外；服务端 fail-closed | INV-04d `channel_account.go:76` 子查询缺 `tenant_id` |

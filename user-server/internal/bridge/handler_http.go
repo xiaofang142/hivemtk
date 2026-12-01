@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -46,9 +45,6 @@ const (
 	HTTPIngestMaxMessages = 200
 )
 
-func runtimeIngestMaxBodySize(ctx context.Context) int {
-	return service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_body_bytes", HTTPIngestMaxBodySize)
-}
 func runtimeIngestMaxMessages(ctx context.Context) int {
 	n := service.GlobalConfigParam().GetInt(ctx, "bridge", "ingest_max_messages", HTTPIngestMaxMessages)
 	if n <= 0 {
@@ -63,7 +59,7 @@ func runtimeMaxAckMsgIDs(ctx context.Context) int {
 
 type HTTPIngestRequest = channelgw.IngestRequest
 
-// HTTPIngestMessage 单条消息（别名 channelgw.IngestMessage，与前端 types.js UnifiedMessage 对齐）。
+// HTTPIngestMessage 单条消息（别名 channelgw.IngestMessage）。
 //
 // SenderType 仅供前端参考；服务端在入库环节按“内容是否命中本会话平台下发(outbound)”
 // 权威重判自/他（见 InboxIngressService.isPlatformOutboundEcho），不再信任此字段。
@@ -83,92 +79,11 @@ type HTTPIngestResult = channelgw.IngestResult
 type HTTPIngestPending struct {
 }
 
-type httpRequestInfo struct {
-	Method         string
-	Path           string
-	RawQuery       string
-	FullURL        string
-	ContentType    string
-	ContentLength  int64
-	Channel        string
-	AccountID      string
-	ConversationID string
-	TokenMasked    string
-	RemoteAddr     string
-	Origin         string
-	UserAgent      string
-	ParsedQuery    map[string]string
-	BodyPreview    string
-	BodySize       int
-}
-
-// collectHTTPRequestInfoWithLimit 最多读取 maxBodyBytes+1 字节；多读的 1 字节只用于
-// 判定超限，不再把整个超大 body 缓存在内存或日志预览里。
-func collectHTTPRequestInfoWithLimit(c *gin.Context, maxBodyBytes int) (httpRequestInfo, []byte, bool) {
-	if maxBodyBytes <= 0 {
-		maxBodyBytes = HTTPIngestMaxBodySize
-	}
-	token := c.Query("token")
-	origContentLength := c.Request.ContentLength
-	fullBody, bodySize, bodyPreview, tooLarge := readBodyForLog(c.Request.Body, 4096, maxBodyBytes)
-	if c.Request != nil && c.Request.Body != nil {
-		c.Request.Body = io.NopCloser(strings.NewReader(fullBody))
-		c.Request.ContentLength = int64(len(fullBody))
-	}
-	return httpRequestInfo{
-		Method:         c.Request.Method,
-		Path:           c.Request.URL.Path,
-		RawQuery:       c.Request.URL.RawQuery,
-		FullURL:        c.Request.URL.String(),
-		ContentType:    c.GetHeader("Content-Type"),
-		ContentLength:  origContentLength,
-		Channel:        c.Query("channel"),
-		AccountID:      c.Query("account_id"),
-		ConversationID: c.Query("conversation_id"),
-		TokenMasked:    maskTokenBridge(token),
-		RemoteAddr:     c.Request.RemoteAddr,
-		Origin:         c.GetHeader("Origin"),
-		UserAgent:      c.GetHeader("User-Agent"),
-		ParsedQuery:    describeUpstreamQuery(c.Request.URL.Query()),
-		BodyPreview:    bodyPreview,
-		BodySize:       bodySize,
-	}, []byte(fullBody), tooLarge
-}
-
-func readBodyForLog(rc io.ReadCloser, previewBytes, maxBodyBytes int) (string, int, string, bool) {
-	if rc == nil {
-		return "", 0, "", false
-	}
-	if maxBodyBytes <= 0 {
-		maxBodyBytes = HTTPIngestMaxBodySize
-	}
-	all, err := io.ReadAll(io.LimitReader(rc, int64(maxBodyBytes)+1))
-	_ = rc.Close()
-	if err != nil {
-		msg := fmt.Sprintf("[read body failed: %v]", err)
-		return msg, 0, msg, false
-	}
-	tooLarge := len(all) > maxBodyBytes
-	if tooLarge {
-		all = all[:maxBodyBytes]
-	}
-	total := len(all)
-	full := string(all)
-	if total <= previewBytes {
-		return full, total, full, tooLarge
-	}
-	preview := string(all[:previewBytes]) + fmt.Sprintf("... [truncated, total=%d bytes]", total)
-	return full, total, preview, tooLarge
-}
-
 type BridgeIngestHandler struct {
-	ingress       *service.InboxIngressService
-	mockHandle    func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error)
-	mockPersist   func(ctx context.Context, ev *model.MessageEvent, direction string) error
-	leadMiner     func(ctx context.Context, ev *model.MessageEvent)
-	outboxFetcher *outboxDBFetcher
-	// inboundDispatcher 三路归一化投递收口（T015）；nil 时跳过，不改变既有行为。
-	inboundDispatcher service.InboundDispatcher
+	ingress     *service.InboxIngressService
+	mockHandle  func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error)
+	mockPersist func(ctx context.Context, ev *model.MessageEvent, direction string) error
+	leadMiner   func(ctx context.Context, ev *model.MessageEvent)
 	// ackDisposition 把真实 outbox ACK 推进逐入站消息处置台账；nil 时跳过，
 	// 不改变既有 ACK 行为（未装配的部署不会凭空把 processing 标成 replied）。
 	ackDisposition service.OutboxAckDisposition
@@ -176,9 +91,13 @@ type BridgeIngestHandler struct {
 
 // NewBridgeIngestHandler 构造 HTTP ingest 处理器
 func NewBridgeIngestHandler(ingress *service.InboxIngressService) *BridgeIngestHandler {
-	h := &BridgeIngestHandler{ingress: ingress}
-	h.outboxFetcher = &outboxDBFetcher{}
-	return h
+	return &BridgeIngestHandler{ingress: ingress}
+}
+
+// SetOutboxAckDisposition 注入「真实 ACK → 逐入站消息处置」推进器（由 router 装配一次）。
+// nil 视为不注入；未注入时 ACK 端点保持原有行为，不会推进 replied。
+func (h *BridgeIngestHandler) SetOutboxAckDisposition(d service.OutboxAckDisposition) {
+	h.ackDisposition = d
 }
 
 // SetLeadMiner 设置线索挖掘回调（Douyin/TikTok 等群聊渠道用）
@@ -192,153 +111,6 @@ func (h *BridgeIngestHandler) SetLeadMiner(fn func(ctx context.Context, ev *mode
 // 故在 bridge 内定义最小化接口，由 repository.MessageHubRepository 隐式实现。
 type OutboxQuerier interface {
 	FetchOutboundSince(ctx context.Context, channel, accountID string, sinceID uint64, limit int) ([]model.MessageHub, error)
-}
-
-// OutboxOwedQuerier 「仍欠交付」出站集合查询（批11 §3.7-2），同理由 repository 隐式实现。
-//
-// 与 OutboxQuerier 的分工就是本批要修的语义差：游标查询答不出「这条还没交付」，
-// 它只答「id 比游标大的」——推送失败/发送超时的行一旦落在游标之下就再也不被看见。
-type OutboxOwedQuerier interface {
-	FetchOutboundUndelivered(ctx context.Context, channel, accountID string, claimTimeout time.Duration, limit int) ([]model.MessageHub, error)
-}
-
-type outboxDBFetcher struct {
-	querier OutboxQuerier
-	owed    OutboxOwedQuerier
-}
-
-func (f *outboxDBFetcher) SetQuerier(q OutboxQuerier) {
-	f.querier = q
-}
-
-// SetOwedQuerier 注入未交付查询器；未注入时 FetchOutboxSince 退回游标旧语义（由装配处 Warn 留痕）。
-func (f *outboxDBFetcher) SetOwedQuerier(q OutboxOwedQuerier) {
-	f.owed = q
-}
-
-// SetOutboxAckDisposition 注入「真实 ACK → 逐入站消息处置」推进器（由 router 装配一次）。
-// nil 视为不注入；未注入时 ACK 端点保持原有行为，不会推进 replied。
-func (h *BridgeIngestHandler) SetOutboxAckDisposition(d service.OutboxAckDisposition) {
-	h.ackDisposition = d
-}
-
-// SetOutboxQuerier 注入 OutboxQuerier（由 router 在装配完成后调用一次）。
-//
-// 原生 repository 先包装为 service，统一执行当前授权与认领；可选查询口只影响查询方式，
-// 不得绕开消费裁决。未装配认领服务时，总线和补拉均保持阻塞并记录原因。
-func (h *BridgeIngestHandler) SetOutboxQuerier(q OutboxQuerier) {
-	// 原生仓储必须经过 service 的消费裁决，不能直接装作总线认领器。
-	if store, ok := q.(service.OutboundDeliveryRepository); ok {
-		q = service.NewOutboundDeliveryService(store)
-	}
-	owed, hasOwed := q.(OutboxOwedQuerier)
-	if h.outboxFetcher != nil {
-		h.outboxFetcher.SetQuerier(q)
-		h.outboxFetcher.SetOwedQuerier(owed)
-		if !hasOwed {
-			logger.GetLogger().Error().
-				Msg("[SSE] outbox 查询器缺未交付查询口，使用兼容游标查询，关闭即时出站推送")
-		}
-	}
-	claimer, _ := q.(OutboundPushClaimer)
-	GlobalSSEBus.setOutboundClaimer(claimer, !hasOwed)
-}
-
-// FetchOutboxSince 取「此刻该发给这条连接」的出站事件。
-//
-// 两条语义，取决于注入方是否实现了未交付查询（装配缺件时 SetOutboxQuerier 已 Error 留痕）：
-//   - owed（生产主路径，批11 §3.7-2）：按状态取仍欠交付的行，**与游标无关**。
-//     每条先过 GlobalSSEBus.claimForPush 认领门，抢不到就不发（同一行只可能有一条路径发出去）。
-//     交付完成的行靠 ack 离开集合，所以这条查询天然收敛、也不会重放历史。
-//   - 游标（兼容查询口）：id > 游标，仍须逐行经过同一消费裁决和认领门。
-//
-// newLastID 只推进至本次实际获准交付的事件；拒绝不能让兼容游标跳过历史待发事实。
-func (f *outboxDBFetcher) FetchOutboxSince(ctx context.Context, channel, accountID, lastEventID string) ([]SSEEvent, string, error) {
-	if f.querier == nil {
-		return nil, "", nil
-	}
-	if f.owed != nil {
-		rows, err := f.owed.FetchOutboundUndelivered(ctx, channel, accountID, service.InboxOutboundClaimTimeout, sseBacklogLimit)
-		if err != nil && len(rows) == 0 {
-			return nil, "", err
-		}
-		events := make([]SSEEvent, 0, len(rows))
-		for _, row := range rows {
-			ev := buildOutboundEvent(row)
-			// 认领门与总线路径同一个函数：补拉发出去的行同样占 inflight，
-			// 于是轮询拿不到它（双投收口），超时未 ack 又会回到欠交付集合（重投收口）。
-			if !GlobalSSEBus.claimForPush(ctx, ev, false) {
-				continue
-			}
-			events = append(events, ev)
-		}
-		// 游标只作协议记账（id: 帧 / Last-Event-ID），不再是读取闸门
-		newLastID := lastEventID
-		if len(events) > 0 {
-			newLastID = events[len(events)-1].ID
-		}
-		return events, newLastID, err
-	}
-
-	var sinceID uint64
-	if lastEventID != "" {
-		id, err := strconv.ParseUint(lastEventID, 10, 64)
-		if err != nil {
-			// B8：非法游标 ≠ 无游标。旧行为把垃圾游标当 0 → 全量回放
-			// 最多 200 条已投递 outbound → 浏览器重复转发。fail-closed：返回 0 行、
-			// 游标原样保留（连接继续收增量），Warn 留现场。空游标（首连）仍走全量补齐。
-			logger.Ctx(ctx).Warn().
-				Str("channel", channel).
-				Str("account_id", accountID).
-				Str("last_event_id", lastEventID).
-				Msg("[SSE] 非法 Last-Event-ID，游标 fail-closed 不回放大批量历史")
-			return nil, lastEventID, nil
-		}
-		sinceID = id
-	}
-
-	rows, err := f.querier.FetchOutboundSince(ctx, channel, accountID, sinceID, sseBacklogLimit)
-	if err != nil && len(rows) == 0 {
-		return nil, "", err
-	}
-	events := make([]SSEEvent, 0, len(rows))
-	for _, row := range rows {
-		// 旧游标查询也必须经过当前消费裁决与认领，缺装配不能直接放行。
-		ev := buildOutboundEvent(row)
-		claimed, blocked := GlobalSSEBus.tryClaimForPush(ctx, ev, false)
-		if blocked {
-			break
-		}
-		if claimed {
-			events = append(events, ev)
-		}
-	}
-
-	newLastID := lastEventID
-	if len(events) > 0 {
-		newLastID = events[len(events)-1].ID
-	}
-	return events, newLastID, err
-}
-
-// sseBacklogLimit 单次补拉上限（两条语义共用同一个数，避免兜底路径比主路径更宽）。
-const sseBacklogLimit = 200
-
-func buildOutboundEvent(row model.MessageHub) SSEEvent {
-	return BuildOutboundSSEEvent(OutboundEventData{
-		HubID:          uint64(row.ID),
-		MsgID:          row.MsgID,
-		Platform:       row.Platform,
-		AccountID:      row.AccountID,
-		ConversationID: row.ConversationID,
-		Content:        row.Content,
-		MsgType:        row.MsgType,
-		MediaURL:       row.MediaURL,
-		ReceiverID:     row.ReceiverID,
-		IsAIReply:      row.IsAIReply,
-		Extra:          row.Extra,
-		CreatedAt:      row.CreatedAt,
-	})
 }
 
 // NewBridgeIngestHandlerWithMock 构造带 mock 的 HTTP ingest 处理器（仅测试用）
@@ -359,577 +131,6 @@ func (h *BridgeIngestHandler) callPersistHistory(ctx context.Context, ev *model.
 	return h.ingress.PersistBridgeHistory(ctx, ev, direction)
 }
 
-// @Summary      抖音网页
-// @Tags      bridge-ingest-handler
-// @Router    /api/channelbus/ingest [post]
-func (h *BridgeIngestHandler) HandleHTTPIngest(c *gin.Context) {
-	maxBodySize := runtimeIngestMaxBodySize(c.Request.Context())
-	if maxBodySize <= 0 {
-		maxBodySize = HTTPIngestMaxBodySize
-	}
-	if c.Request.ContentLength > int64(maxBodySize) {
-		logger.Ctx(c.Request.Context()).Warn().
-			Str("module", "bridge").
-			Str("event", "http_ingest_body_too_large").
-			Str("full_url", c.Request.URL.String()).
-			Int64("content_length", c.Request.ContentLength).
-			Msg("[Bridge HTTP] body 超过上限")
-		c.JSON(http.StatusRequestEntityTooLarge, HTTPIngestResponse{
-			OK: false, Reason: fmt.Sprintf("body too large (max %d bytes)", maxBodySize),
-		})
-		return
-	}
-	info, rawBody, tooLarge := collectHTTPRequestInfoWithLimit(c, maxBodySize)
-	if tooLarge {
-		logger.Ctx(c.Request.Context()).Warn().
-			Str("module", "bridge").
-			Str("event", "http_ingest_body_too_large").
-			Str("full_url", info.FullURL).
-			Int("body_size", info.BodySize).
-			Msg("[Bridge HTTP] body 超过上限")
-		c.JSON(http.StatusRequestEntityTooLarge, HTTPIngestResponse{
-			OK: false, Reason: fmt.Sprintf("body too large (max %d bytes)", maxBodySize),
-		})
-		return
-	}
-	channel := info.Channel
-	accountID := info.AccountID
-	conversationID := info.ConversationID
-	ctx0 := c.Request.Context()
-	start := time.Now()
-	bm := metrics.GetBridge()
-
-	var req HTTPIngestRequest
-	bodyBindErr := json.Unmarshal(rawBody, &req)
-	if bodyBindErr == nil {
-		if channel == "" {
-			channel = req.Channel
-		}
-		if accountID == "" {
-			accountID = req.AccountID
-		}
-		if conversationID == "" {
-			conversationID = req.ConversationID
-		}
-		// 平铺字段守卫（T2 验收缺陷，2026-11-04）：顶层没有 "messages" 键、
-		// 且带了 content/sender_type/events 等平铺字段 = 调用方协议用错。
-		// 旧代码 Bind 成功但 Messages 为空后一路 OK:true，调用方以为上报成功
-		// 实际一条没进库。显式 "messages":[]（扩展空批次心跳）保持既有契约：
-		// ok=true + ingested=[]。
-		if !bytes.Contains(rawBody, []byte(`"messages"`)) && len(rawBody) > 2 {
-			logger.Ctx(ctx0).Warn().
-				Str("module", "bridge").
-				Str("event", "http_ingest_flat_payload").
-				Str("full_url", info.FullURL).
-				Str("body_preview", info.BodyPreview).
-				Msg("[Bridge HTTP] body 缺 messages 键：请按 {channel,account_id,conversation_id,messages:[{...}]} 上报")
-			bm.IngestErrors.WithLabel(NormalizeBridgeChannel(channel), "messages_required").Inc()
-			c.JSON(http.StatusBadRequest, HTTPIngestResponse{
-				OK:     false,
-				Reason: `messages required: body must be {"messages":[{...}]}; flat top-level content/sender_type fields are not accepted`,
-			})
-			return
-		}
-	}
-
-	channelNorm := NormalizeBridgeChannel(channel)
-
-	bridgeHTTPIngestError := func(errCode string) {
-		// 标签必须用规范名：成功计数（IngestTotal/IngestDuration）都按 channelNorm 上报，
-		// 错误计数若按原始入参打标，同一个渠道的"抖音网页"会被拆成 douyin_web 与 douyin 两条曲线。
-		bm.IngestErrors.WithLabel(channelNorm, errCode).Inc()
-		bm.IngestDuration.WithLabel(channelNorm).Observe(float64(time.Since(start).Milliseconds()))
-	}
-
-	logger.Ctx(ctx0).Info().
-		Str("module", "bridge").
-		Str("event", "http_ingest_request").
-		Str("full_url", info.FullURL).
-		Str("method", info.Method).
-		Str("path", info.Path).
-		Str("raw_query", info.RawQuery).
-		Str("content_type", info.ContentType).
-		Int64("content_length", info.ContentLength).
-		Str("channel", channel).
-		Str("channel_norm", channelNorm).
-		Str("account_id", accountID).
-		Str("conversation_id", conversationID).
-		Str("token", info.TokenMasked).
-		Str("remote_addr", info.RemoteAddr).
-		Str("origin", info.Origin).
-		Str("user_agent", info.UserAgent).
-		Interface("parsed_query", info.ParsedQuery).
-		Str("body_preview", info.BodyPreview).
-		Int("body_size", info.BodySize).
-		Msg("[Bridge HTTP] 收到 ingest 请求（完整 URL + 全部参数 + body 预览）")
-
-	if bodyBindErr != nil && len(rawBody) > 0 {
-		logger.Ctx(ctx0).Warn().
-			Str("module", "bridge").
-			Str("event", "http_ingest_bind_json_failed").
-			Err(bodyBindErr).
-			Str("full_url", info.FullURL).
-			Msg("[Bridge HTTP] body JSON 解析失败")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{
-			OK:     false,
-			Reason: "invalid json body: " + bodyBindErr.Error(),
-		})
-		return
-	}
-
-	assertedAccountID := accountID
-	identifyCode := bridgeIdentifyHintFromRequest(c.Request)
-	needsIdentity := channel == "" || accountID == ""
-	if needsIdentity && identifyCode == "" {
-		if channel == "" {
-			bridgeHTTPIngestError("channel_required")
-			c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "channel required"})
-			return
-		}
-		bridgeHTTPIngestError("account_id_required")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "account_id required (or provide X-Channel-Identify-Code)"})
-		return
-	}
-	if channel != "" && !IsBridgeChannel(channel) {
-		bridgeHTTPIngestError("unsupported_channel")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "unsupported bridge channel"})
-		return
-	}
-
-	// 租户/账号身份必须排在任何写之前。F-S056-02：identify_code 证明的是**账号行**，
-	// 请求自报的 (channel, account_id) 必须与之一致（别名/平台标识先显式映射回行 ID）；
-	// 指向同租户另一个账号的直接 4xx，不落任何写。
-	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channelNorm, accountID)
-	if terr != nil {
-		reqCtx := c.Request.Context()
-		logger.Ctx(reqCtx).Warn().
-			Err(terr).
-			Str("module", "bridge").
-			Str("event", "http_ingest_identity_rejected").
-			Str("channel", channelNorm).
-			Str("account_id", accountID).
-			Str("remote_addr", info.RemoteAddr).
-			Msg("[Bridge HTTP] 账号归属与识别码不一致，拒绝 ingest")
-		code := bridgeTenantErrorCode(terr)
-		bridgeHTTPIngestError(code)
-		status := bridgeTenantHTTPStatus(terr)
-		reason := terr.Error()
-		if status >= http.StatusInternalServerError {
-			reason = "租户/账号归属解析失败，请稍后重试"
-		}
-		c.JSON(status, HTTPIngestResponse{OK: false, Code: code, Reason: reason})
-		return
-	}
-	channelNorm, accountID = canonicalChannel, canonicalAccount
-	if channel == "" {
-		channel = channelNorm
-	}
-	ctx0 = c.Request.Context()
-	// 批次内自报账号先验：识别码已证明 canonical 账号，但客户端仍可能声明同租户
-	// 另一个账号行（真正越权）或无关键。必须在覆盖成 canonical 之前判断，
-	// 否则 scope 校验永远看到被改写后的值，冲突批次会被静默接受。
-	// 未命中任何账号行的纯平台标识（QQ 号/SageX 账号）按提示放行，只收敛不拒绝。
-	tenantID := uint(0)
-	if ident, ok := BridgeIdentityFromContext(c); ok && ident != nil {
-		tenantID = ident.TenantID
-	}
-	if err := validateHTTPIngestAccountRefs(ctx0, tenantID, accountID, assertedAccountID, &req); err != nil {
-		bridgeHTTPIngestError("scope_mismatch")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: err.Error()})
-		return
-	}
-	// 身份已由识别码证明：线路层自报的 account_id 只是提示，落库/认领键统一收敛为
-	// 规范账号行 ID（F-S055-02）。否则 HTTP 写入平台标识、WS 用行 ID 认领，永远对不上。
-	req.AccountID = accountID
-	for _, m := range req.Messages {
-		if m != nil {
-			m.AccountID = accountID
-		}
-	}
-	if channel == "" {
-		bridgeHTTPIngestError("channel_required")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "channel required"})
-		return
-	}
-	if accountID == "" {
-		bridgeHTTPIngestError("account_id_required")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "account_id required (or provide X-Channel-Identify-Code)"})
-		return
-	}
-	if !IsBridgeChannel(channel) {
-		bridgeHTTPIngestError("unsupported_channel")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: "unsupported bridge channel"})
-		return
-	}
-
-	// 必须在截断、账号登记、历史保存和实时处理之前验证所有消息。
-	if err := validateHTTPIngestScope(&req, channelNorm, accountID, conversationID); err != nil {
-		bridgeHTTPIngestError("scope_mismatch")
-		c.JSON(http.StatusBadRequest, HTTPIngestResponse{OK: false, Reason: err.Error()})
-		return
-	}
-	// 幂等键兜底：客户端没给 event_id 时，旧链路在 service 里生成随机 UUID，重发
-	// 永远是"新消息"。这里按内容哈希生成稳定 ID（同批内按出现次数加 #n 后缀，
-	// 与 service 约定的 mh:<hash>#<n> 口径一致），让重试/重连天然幂等。
-	fillMissingIngestEventIDs(req.Messages, channelNorm, conversationID)
-
-	maxMessages := runtimeIngestMaxMessages(ctx0)
-	truncatedCount := 0
-	var truncatedIDs []string
-	if len(req.Messages) > maxMessages {
-		dropped := req.Messages[maxMessages:]
-		truncatedCount = len(dropped)
-		for _, m := range dropped {
-			if m != nil && m.EventID != "" {
-				truncatedIDs = append(truncatedIDs, m.EventID)
-			}
-		}
-		preview := truncatedIDs
-		if len(preview) > 50 {
-			preview = preview[:50]
-		}
-		logger.Ctx(ctx0).Warn().
-			Str("module", "bridge").
-			Str("event", "http_ingest_truncated").
-			Str("full_url", info.FullURL).
-			Int("messages", len(req.Messages)).
-			Int("truncated_to", maxMessages).
-			Int("dropped_count", truncatedCount).
-			Strs("dropped_event_ids", preview).
-			Msg("[Bridge HTTP] 消息数超过上限，截断处理（剩余由下轮巡检补齐）")
-		req.Messages = req.Messages[:maxMessages]
-	}
-	// 完整批次 scope 校验通过后，所有消费者只接收截断后的消息。
-	h.deliverInbound(ctx0, channelNorm, accountID, conversationID, req.Messages)
-
-	traceID := c.GetHeader("X-Trace-Id")
-	if traceID == "" {
-		if v, ok := c.Get("trace_id"); ok {
-			traceID, _ = v.(string)
-		}
-	}
-	ctx := c.Request.Context()
-	if traceID != "" {
-		ctx = logger.WithTraceID(ctx, traceID)
-	} else {
-		ctx = logger.WithTraceID(ctx, "")
-	}
-	ctx = logger.WithModule(ctx, "bridge")
-
-	if GlobalBridgeAccountRepo != nil && (req.AgentID > 0 || req.AccountName != "" || len(req.Messages) > 0) {
-		up := BridgeAccountUpsert{
-			// 入站没有用户身份：账号登记为租户资产（user_id=0），
-			// 管理面的可见性/归属判据见 account_service.go 与 router 的 OwnershipChecker。
-			UserID:      0,
-			Channel:     NormalizeBridgeChannel(channel),
-			AccountID:   accountID,
-			AgentID:     req.AgentID,
-			AccountName: req.AccountName,
-			Status:      "online",
-		}
-		// bridge_accounts 是租户表：入站 ctx 已由 bindBridgeTenant 绑定账号租户，
-		// 异步 Update 必须带着它（只解绑取消、不丢租户），否则 on 模式写入被拒。
-		bgCtx := tenant.BackgroundWithTenant(ctx)
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					logger.Ctx(bgCtx).Error().
-						Interface("panic", r).
-						Str("stack", string(debug.Stack())).
-						Str("module", "bridge").
-						Str("channel", up.Channel).
-						Str("account_id", up.AccountID).
-						Msg("[Bridge] async HTTP Upsert panic recovered")
-				}
-			}()
-			upCtx, cancel := context.WithTimeout(bgCtx, 3*time.Second)
-			defer cancel()
-			if err := GlobalBridgeAccountRepo.Upsert(upCtx, up); err != nil {
-				// 归属冲突也要留痕：这正是"别的用户试图上报本账号"的审计信号，
-				// 不能把它当预期内静默吞掉（注释说要记日志，代码里没有）。
-				event := "http_upsert_failed"
-				if errors.Is(err, ErrAccountOwnedByOther) {
-					event = "http_upsert_ownership_conflict"
-				}
-				logger.Ctx(context.Background()).Warn().Err(err).
-					Str("module", "bridge").
-					Str("event", event).
-					Str("channel", up.Channel).Str("account_id", up.AccountID).
-					Msg("bridge HTTP Upsert 未完成（non-fatal）")
-			}
-		}()
-	}
-
-	resp := &HTTPIngestResponse{
-		OK:         true,
-		Ingested:   make([]*HTTPIngestResult, 0, len(req.Messages)),
-		ServerTime: time.Now().UnixMilli(),
-	}
-	if truncatedCount > 0 {
-		// 截断信号必须回给客户端：被丢弃的消息不会落库，客户端要据此让下一轮巡检补齐。
-		resp.Truncated = truncatedCount
-		resp.DroppedEventIDs = truncatedIDs
-		if len(resp.DroppedEventIDs) > 200 {
-			resp.DroppedEventIDs = resp.DroppedEventIDs[:200]
-		}
-	}
-
-	var batchEvents []*model.MessageEvent
-	batchIdxMap := make(map[int]int)
-
-	for i, m := range req.Messages {
-		if m == nil {
-			continue
-		}
-		if m.Channel == "" {
-			m.Channel = req.Channel
-		}
-		if m.AccountID == "" {
-			m.AccountID = req.AccountID
-		}
-		if m.ConversationID == "" {
-			m.ConversationID = req.ConversationID
-		}
-		if len(m.History) > 0 {
-			liveEventID := m.EventID
-			for hi, it := range m.History {
-				if it == nil {
-					continue
-				}
-				if liveEventID != "" && it.EventID == liveEventID {
-					continue
-				}
-				item := historyItemToEvent(httpMessageToUnified(m), it)
-				// 父消息的 sender_type 只描述当前这条，不描述整段历史；
-				// 用它改写历史方向会把客户问题也标成 outbound。
-				histDir := it.Direction
-				if histDir == "" {
-					histDir = "inbound"
-				}
-				if err := h.callPersistHistory(ctx, item, histDir); err != nil {
-					logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").
-						Str("event_id", it.EventID).Str("conv_id", m.ConversationID).
-						Int("history_idx", hi).
-						Msg("[Bridge HTTP] history context persist failed")
-				}
-			}
-		}
-		ev := httpMessageToEvent(m)
-		if req.InternalOnly {
-			if err := h.callPersistHistory(ctx, ev, "inbound"); err != nil {
-				logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").
-					Str("event_id", m.EventID).Str("conv_id", m.ConversationID).
-					Msg("[Bridge HTTP] internal_only persist failed")
-			}
-			resp.Ingested = append(resp.Ingested, &HTTPIngestResult{
-				EventID:  m.EventID,
-				Accepted: true,
-				Reason:   "internal_only: persisted only",
-			})
-			continue
-		}
-		batchIdxMap[i] = len(batchEvents)
-		batchEvents = append(batchEvents, ev)
-	}
-
-	anyAIQueued := false
-	if len(batchEvents) > 0 {
-		batchResult, err := h.callHandleIngressBatch(ctx, batchEvents)
-		if err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").
-				Msg("[Bridge HTTP] HandleIngressBatch failed")
-		}
-		if batchResult != nil {
-			for origIdx, batchIdx := range batchIdxMap {
-				if batchIdx >= len(batchResult.PerEvent) {
-					continue
-				}
-				result := batchResult.PerEvent[batchIdx]
-				if result == nil {
-					continue
-				}
-				m := req.Messages[origIdx]
-				r := &HTTPIngestResult{
-					EventID:   m.EventID,
-					Accepted:  result.Accepted,
-					AIHandled: result.QueuedForAI,
-					Reason:    result.Reason,
-				}
-				if isIngestDuplicate(result.Reason) {
-					r.Duplicate = true
-				}
-				if result.SessionID != "" {
-					resp.SessionID = result.SessionID
-				}
-				resp.Ingested = append(resp.Ingested, r)
-				if result.QueuedForAI {
-					anyAIQueued = true
-				}
-			}
-			_ = batchResult.TriggeredAI
-		}
-	}
-
-	// 可信资格已随正常入站消息写入；后台持久任务补齐和挖掘。
-	// Accepted也可能代表自回显/重复，不在HTTP路径据此调用矿工。
-
-	ingestedCount := len(resp.Ingested)
-	// 统一网关契约（hivemtk.channel.v1）：SageX Android 客户端的 AckValidator
-	// 只接受 schema_version + acks[{event_id,status}]，缺 acks 即 ACK_INVALID 暂停。
-	// 这里按已落库结果生成 ACK，additive 附加到既有 ingested 响应，浏览器扩展不受影响。
-	resp.SchemaVersion = channelbus.SchemaVersion
-	resp.Acks = buildIngestAcks(resp.Ingested)
-	logger.Ctx(ctx).Info().
-		Str("module", "bridge").
-		Str("event", "http_ingest_response").
-		Str("full_url", info.FullURL).
-		Str("channel", channelNorm).
-		Str("channel_raw", channel).
-		Str("account_id", accountID).
-		Str("conv_id", conversationID).
-		Int("ingested_count", ingestedCount).
-		Int("any_ai_queued", boolToInt(anyAIQueued)).
-		Int64("server_time_ms", resp.ServerTime).
-		Msg("[Bridge HTTP] ingest 响应（每条结果）")
-
-	bm.IngestTotal.WithLabel(channelNorm, strconv.FormatUint(uint64(req.AgentID), 10)).Inc()
-	bm.IngestDuration.WithLabel(channelNorm).Observe(float64(time.Since(start).Milliseconds()))
-
-	c.JSON(http.StatusOK, resp)
-}
-
-// buildIngestAcks 把落库结果映射为统一网关 ACK，供 SageX Android 客户端
-// 的 AckValidator 消费。Duplicate→duplicate、未接收→retry、其余→accepted。
-func buildIngestAcks(results []*HTTPIngestResult) []*channelgw.IngestAck {
-	acks := make([]*channelgw.IngestAck, 0, len(results))
-	for _, item := range results {
-		status := channelbus.StatusAccepted
-		if item.Duplicate {
-			status = channelbus.StatusDuplicate
-		} else if !item.Accepted {
-			status = channelbus.StatusRetry
-		}
-		acks = append(acks, &channelgw.IngestAck{EventID: item.EventID, Status: status})
-	}
-	return acks
-}
-
-// BridgeOutboxMessage 下发队列中的一条待发消息（别名 channelgw.OutboxMessage，HTTP/WS 共用序列化）。
-type BridgeOutboxMessage = channelgw.OutboxMessage
-
-type BridgeOutboxAckItem struct {
-	MsgID          string `json:"msg_id"`
-	ConversationID string `json:"conversation_id"`
-	Status         string `json:"status,omitempty"`
-	Error          string `json:"error,omitempty"`
-	// ClaimedAt 是 v3 乐观栅栏：必须回传 GET outbox 那一行见到的 claimed_at
-	// （RFC3339Nano）。缺省即 legacy 无栅栏语义；填了但格式非法整批 400。
-	ClaimedAt string `json:"claimed_at,omitempty"`
-	// PushAttempts 回传认领时的推送次数，仅用于诊断日志，不参与条件更新谓词。
-	PushAttempts int `json:"push_attempts,omitempty"`
-}
-
-type BridgeOutboxAckRequest struct {
-	V      int                   `json:"v,omitempty"`
-	MsgIDs []string              `json:"msg_ids"`
-	Status string                `json:"status"`
-	Items  []BridgeOutboxAckItem `json:"items"`
-	// Fence 供 v1 msg_ids[] 形态使用：msg_id → claimed_at（RFC3339Nano）。
-	Fence map[string]string `json:"fence,omitempty"`
-}
-
-// buildAckClaimFence 从 v3 请求构造 service 层 claim 栅栏（G-06）。
-// items[] 的逐项 claimed_at 优先；v1 请求用顶层 fence。解析失败的字段返回错误，
-// 由调用方在任何写之前整批拒绝，防止半批翻转。
-func buildAckClaimFence(req *BridgeOutboxAckRequest) (service.AckOutboundClaimFence, error) {
-	if req == nil {
-		return nil, nil
-	}
-	fence := make(service.AckOutboundClaimFence, len(req.Items)+len(req.Fence))
-	for _, it := range req.Items {
-		if it.ClaimedAt == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339Nano, it.ClaimedAt)
-		if err != nil {
-			return nil, fmt.Errorf("invalid claimed_at for %s: %w", it.MsgID, err)
-		}
-		fence[it.MsgID] = t.UTC()
-	}
-	for id, raw := range req.Fence {
-		if raw == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339Nano, raw)
-		if err != nil {
-			return nil, fmt.Errorf("invalid fence claimed_at for %s: %w", id, err)
-		}
-		fence[id] = t.UTC()
-	}
-	if len(fence) == 0 {
-		return nil, nil
-	}
-	return fence, nil
-}
-
-func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub) {
-	msgs := make([]BridgeOutboxMessage, 0, len(hubs))
-	for _, hub := range hubs {
-		msgs = append(msgs, BridgeOutboxMessage{
-			MsgID:          hub.MsgID,
-			ConversationID: hub.ConversationID,
-			MsgType:        hub.MsgType,
-			Content:        hub.Content,
-			MediaURL:       hub.MediaURL,
-			SenderID:       hub.SenderID,
-			ReceiverID:     hub.ReceiverID,
-			IsAIReply:      hub.IsAIReply,
-			CreatedAt:      hub.CreatedAt,
-			Extra:          hub.Extra,
-			ClaimedAt:      hub.ClaimedAt,
-			PushAttempts:   hub.PushAttempts,
-		})
-	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "messages": msgs})
-}
-
-func isIngestDuplicate(reason string) bool {
-	return channelgw.IsDuplicateReason(reason)
-}
-
-// P0-c：Bridge 侧硬编码 leadMiningChannels map 与 AddLeadMiningChannel 已删除，
-// 发掘渠道资格单源自 channelgw.Default 的 MineMode 投影（service.SetLeadMiningChannels）。
-// 新渠道只需在 channelgw.Default 注册带 MineMode 的 ChannelSpec 即自动纳入发掘。
-
-func _bridgeOutboxHubsForLog(hubs []*model.MessageHub) []map[string]any {
-	out := make([]map[string]any, 0, len(hubs))
-	for _, h := range hubs {
-		if h == nil {
-			continue
-		}
-		out = append(out, map[string]any{
-			"msg_id":          h.MsgID,
-			"conversation_id": h.ConversationID,
-			"platform":        h.Platform,
-			"account_id":      h.AccountID,
-			"sender_id":       h.SenderID,
-			"receiver_id":     h.ReceiverID,
-			"msg_type":        h.MsgType,
-			"content":         h.Content,
-			"media_url":       h.MediaURL,
-			"is_ai_reply":     h.IsAIReply,
-			"status":          h.Status,
-			"sent_at":         h.SentAt,
-			"created_at":      h.CreatedAt,
-			"extra":           h.Extra,
-		})
-	}
-	return out
-}
-
-// @Summary      客户端活着
-// @Tags      bridge-ingest-handler
-// @Router    /api/channelbus/outbox [get]
 func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 	channel := NormalizeBridgeChannel(c.Query("channel"))
 	accountID := c.Query("account_id")
@@ -979,9 +180,8 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
 		return
 	}
-	// 轮询本身就是「这个账号还在同步」的证据，必须刷在线位：长轮询模式下扩展不建 SSE 订阅，
-	// 不刷的话补投门（订阅 OR 最近同步）两个信号都读不到，延后出站会被逐轮跳过、永不补投。
-	// 放在取消息之前：outbox 空与「有待投」在这里语义相同，都是"客户端活着"。
+	// 轮询即“账号仍在同步”的证据，先刷新在线位再取消息：
+	// outbox 为空与有待投在这里语义相同，都表示客户端存活。
 	touchBridgeAccountOnline(ctx, channel, accountID)
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
@@ -1057,11 +257,8 @@ type BridgeOutboxAckResponse struct {
 // @Router    /api/channelbus/outbox/ack [post]
 func (h *BridgeIngestHandler) AckBridgeOutbox(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-	// 三个 HTTP 入口里只有这里曾经不归一渠道（ingest 在 httpMessageToEvent 里归一、
-	// outbox/SSE 在入口归一）。`message_hub.platform` 只存规范名，别名 ack 取不到行 ⇒
-	// 每格都报 not_found 却仍回 200 status:ok，那一行离不开"欠交付"集合：
-	// 30s 认领租约到期后被重新下发，最多 20 次（约 10 分钟）才落 failed —— 客户第一条
-	// 其实早就收到了，剩下的 19 遍是刷屏，最后台账还把它记成"发送失败"。
+	// ack 入口必须与 ingest/outbox 一样归一渠道：`message_hub.platform` 只存规范名，
+	// 别名会导致 ack 取不到行，消息被反复重投直至 failed。
 	channel := NormalizeBridgeChannel(c.Query("channel"))
 	accountID := c.Query("account_id")
 	start := time.Now()
@@ -1353,28 +550,6 @@ func (h *BridgeIngestHandler) applyAckDispositions(
 	}
 }
 
-func (h *BridgeIngestHandler) callHandleIngressBatch(ctx context.Context, events []*model.MessageEvent) (*service.InboxIngressBatchResult, error) {
-	if h.mockHandle != nil {
-		results := make([]*service.InboxIngressResult, len(events))
-		triggered := false
-		for i, ev := range events {
-			r, err := h.mockHandle(ctx, ev)
-			if err != nil {
-				r = &service.InboxIngressResult{Reason: err.Error()}
-			}
-			results[i] = r
-			if r.QueuedForAI {
-				triggered = true
-			}
-		}
-		return &service.InboxIngressBatchResult{PerEvent: results, TriggeredAI: triggered}, nil
-	}
-	if h.ingress == nil {
-		return nil, errors.New("ingress service not configured")
-	}
-	return h.ingress.HandleIngressBatch(ctx, events)
-}
-
 // fillMissingIngestEventIDs 给缺 event_id 的上行消息补一个稳定幂等键。
 //
 // 旧链路对空 event_id 在 service 层生成随机 UUID ⇒ 客户端重发同一批消息永远被当成
@@ -1405,32 +580,25 @@ func fillMissingIngestEventIDs(messages []*HTTPIngestMessage, channel, conversat
 	}
 }
 
-func httpMessageToEvent(m *HTTPIngestMessage) *model.MessageEvent {
-	if m == nil {
-		return nil
+// applyGatewayEntryMarkers 写入统一入站口的**服务端权威标记**。
+//
+// 三条路径（gateway 的 report、内部的 ingest 信封、history 落库）共用这一份：
+//   - ingress_entry=gateway：未声明 @ 的群消息不得触发 AI（A1 闸门读这个键）；
+//   - account_namespace=channel：account_id 是 channel_accounts.id，下游不必再猜；
+//   - tenant_id：识别码已证明的租户。
+//
+// 必须写在 ToEvent/ToEventFull **之后**：那些函数里的 applyIngestExtra 只放行
+// ctx.* 与显式白名单，且绝不覆盖已存在的键——把标记塞在转换前的 Extra 里会被丢掉。
+// 反过来说，线路侧伪造同名的键也进不来（它是服务端固定键）。
+func applyGatewayEntryMarkers(ev *model.MessageEvent) {
+	if ev == nil {
+		return
 	}
-	m.Channel = NormalizeBridgeChannel(m.Channel)
-	return m.ToEvent("http")
-}
-
-func httpMessageToUnified(m *HTTPIngestMessage) *UnifiedMessage {
-	return &UnifiedMessage{
-		Channel:        m.Channel,
-		AccountID:      m.AccountID,
-		ConversationID: m.ConversationID,
-		ReceiverID:     m.ReceiverID,
-		SenderType:     m.SenderType,
-		IsGroup:        m.IsGroup,
-		GroupID:        m.GroupID,
-		GroupName:      m.GroupName,
+	if ev.Extra == nil {
+		ev.Extra = map[string]any{}
 	}
-}
-
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
+	ev.Extra["ingress_entry"] = "gateway"
+	ev.Extra["account_namespace"] = service.AccountNamespaceChannel
 }
 
 var _ = url.Values{}
@@ -1439,39 +607,33 @@ var _ = bytes.NewBuffer
 // =================== 统一渠道网关（路由1：identify_code 唯一凭证） ===================
 
 type UnifiedChannelGatewayRequest struct {
-	Action         string                  `json:"action"` // report|ack|heartbeat
-	SchemaVersion  string                  `json:"schema_version"`
-	Channel        string                  `json:"channel"`
-	AccountID      string                  `json:"account_id"`
-	ConversationID string                  `json:"conversation_id"`
-	Messages       []UnifiedGatewayMessage `json:"messages"`
-	Items          []map[string]any        `json:"items"`
+	Action         string `json:"action"` // report|ack|heartbeat
+	SchemaVersion  string `json:"schema_version"`
+	Channel        string `json:"channel"`
+	AccountID      string `json:"account_id"`
+	ConversationID string `json:"conversation_id"`
+	// Messages 用总线权威结构 channelgw.IngestMessage：它与旧 UnifiedGatewayMessage
+	// 字段完全兼容（并多出 history/content_hash/direction/llm_session_id/agent_id/
+	// account_name），因此合并后 ingest 的 history 落库、回环去重、会话续接全部可用。
+	Messages []*channelgw.IngestMessage `json:"messages"`
+	Items    []map[string]any           `json:"items"`
+	// InternalOnly 只落库、不进总线（伴生工具回填本地历史用，不产生 AI 回复）。
+	InternalOnly bool `json:"internal_only,omitempty"`
 }
 
-type UnifiedGatewayMessage struct {
-	EventID        string `json:"event_id"`
-	ConversationID string `json:"conversation_id"`
-	SenderID       string `json:"sender_id"`
-	SenderName     string `json:"sender_name"`
-	// SenderAvatar 发言者头像 URL（统一上报格式字段，与 channelgw.IngestMessage.SenderAvatar
-	// 同名同义）。QQ/微信等拿不到头像的渠道留空——空串是合法兜底，不编造占位值。
-	// JSON tag 带 omitempty：旧客户端缺此键时反序列化为零值，向后兼容。
-	SenderAvatar string `json:"sender_avatar,omitempty"`
-	SenderType   string `json:"sender_type"`
-	ReceiverID   string `json:"receiver_id"`
-	Content      string `json:"content"`
-	MsgType      string `json:"msg_type"`
-	MediaURL     string `json:"media_url"`
-	IsGroup      bool   `json:"is_group"`
-	GroupID      string `json:"group_id"`
-	GroupName    string `json:"group_name"`
-	Timestamp    int64  `json:"timestamp"`
-	// 自然顺序字段（客户端冻结，重试不重算；旧客户端缺键时为零值兼容）。
-	OccurredAt      int64          `json:"occurred_at,omitempty"`
-	ClientSeq       int64          `json:"client_seq,omitempty"`
-	ConversationKey string         `json:"conversation_key,omitempty"`
-	ReplyToEventID  string         `json:"reply_to_event_id,omitempty"`
-	Extra           map[string]any `json:"extra"`
+// UnifiedChannelGatewayResponse 统一入站回执。
+//
+// 形状与 IngestResponse 对齐（schema_version + acks + 截断信号），
+// 因为合并后 gateway 就是唯一入站口，客户端只有这一份回执可读。
+type UnifiedChannelGatewayResponse struct {
+	SchemaVersion string `json:"schema_version"`
+	Status        string `json:"status"`
+	// Acks 逐条回执：accepted / duplicate / retry / rejected
+	Acks []*channelgw.IngestAck `json:"acks"`
+	// 截断信号（additive）：超上限被丢弃的条数与 event_id 列表，供客户端下轮补齐。
+	Truncated       int      `json:"truncated,omitempty"`
+	DroppedEventIDs []string `json:"dropped_event_ids,omitempty"`
+	ServerTime      int64    `json:"server_time"`
 }
 
 // HandleGateway 统一渠道入口：identify_code 鉴权（BridgeIngressGuard）+ 租户自证。
@@ -1544,13 +706,19 @@ func (h *BridgeIngestHandler) HandleGateway(c *gin.Context) {
 	}
 }
 
+// handleGatewayReport 处理 action=report：统一入站口的上报分支。
+//
+// 这是唯一的上报实现。它覆盖全部入口级能力：
+//   - 批次截断 + 截断信号回传（客户端据此下一轮补齐，而不是静默丢消息）
+//   - history 逐条落库（历史上下文不是新消息，不能触发 AI）
+//   - internal_only 只落库不进总线
+//   - 逐条 ack 四态（accepted/duplicate/retry/rejected）
 func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedChannelGatewayRequest) {
 	channel, accountID, err := gatewayReportIdentity(c, req.Channel, req.AccountID)
 	if err != nil {
 		writeBridgeTenantError(c, err)
 		return
 	}
-	// identify_code-only: resolve identity early to fill channel/account.
 	if _, err := bindBridgeTenant(c, channel, accountID); err != nil {
 		writeBridgeTenantError(c, err)
 		return
@@ -1564,48 +732,169 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 		c.JSON(http.StatusBadRequest, gin.H{"schema_version": channelbus.SchemaVersion, "status": "error", "message": "channel/account_id required (or identify_code)"})
 		return
 	}
-
-	// 所有渠道走同一条路：gatewayMessageToEvent → HandleIngressMessage。
-	//
-	// 历史：这里曾对 IsBridgeChannel(channel) 为真的渠道（PDD/淘宝/抖店/快手/
-	// Shopee/Walmart 六个电商桥）单独转到 handleGatewayBridgeIngest，那条路会
-	// 把已解析好的 UnifiedChannelGatewayRequest **重新序列化成 JSON**、塞回
-	// Request.Body，再调 HandleHTTPIngest 重新解析一遍 —— 它的注释自己也承认
-	// 「借用小内联路径」。
-	//
-	// 两条路最终都落到 InboxIngressService（批量版 HandleIngressBatch 内部同样
-	// 调 NormalizeEvent），服务层行为一致，handler 层却多一次编解码 + 一次鉴权重入。
-	// 没有任何理由保留分叉。
 	if h.ingress == nil && h.mockHandle == nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"schema_version": channelbus.SchemaVersion, "status": "error", "message": "ingress unavailable"})
 		return
 	}
-	tenantID, _ := tenant.FromContext(c.Request.Context())
-	acks := make([]map[string]any, 0, len(req.Messages))
+
+	ctx := c.Request.Context()
+	tenantID, _ := tenant.FromContext(ctx)
+	identityTenantID := tenantID
+	identity, _ := BridgeIdentityFromContext(c)
+
+	// 身份已由识别码证明：线路自报的 channel/account_id 只是提示，统一收敛为规范值，
+	// 否则落库与出站认领会各用一套键（F-S055-02 的老问题）。
 	for _, m := range req.Messages {
-		ev := gatewayMessageToEvent(channel, accountID, tenantID, m)
-		var result *service.InboxIngressResult
-		var err error
-		if h.mockHandle != nil {
-			result, err = h.mockHandle(c.Request.Context(), ev)
-		} else {
-			result, err = h.ingress.HandleIngressMessage(c.Request.Context(), ev)
-		}
-		if err != nil {
-			acks = append(acks, map[string]any{"event_id": ev.EventID, "status": channelbus.StatusRetry, "code": "INGRESS_FAILED"})
+		if m == nil {
 			continue
 		}
-		if result == nil {
-			acks = append(acks, map[string]any{"event_id": ev.EventID, "status": channelbus.StatusRetry, "code": "INGRESS_RESULT_MISSING"})
-			continue
+		m.Channel = channel
+		m.AccountID = accountID
+		if m.ConversationID == "" && req.ConversationID != "" {
+			m.ConversationID = req.ConversationID
 		}
-		if !result.Accepted {
-			acks = append(acks, map[string]any{"event_id": ev.EventID, "status": channelbus.StatusRejected, "code": "INGRESS_NOT_ACCEPTED"})
-			continue
-		}
-		acks = append(acks, map[string]any{"event_id": ev.EventID, "status": channelbus.StatusAccepted})
 	}
-	c.JSON(http.StatusOK, gin.H{"schema_version": channelbus.SchemaVersion, "status": "ok", "acks": acks})
+
+	// 幂等键兜底：客户端没给 event_id 时按内容哈希生成稳定 ID（重试/重连天然幂等）。
+	fillMissingIngestEventIDs(req.Messages, channel, req.ConversationID)
+
+	resp := &UnifiedChannelGatewayResponse{
+		SchemaVersion: channelbus.SchemaVersion,
+		Status:        "ok",
+		Acks:          make([]*channelgw.IngestAck, 0, len(req.Messages)),
+		ServerTime:    time.Now().UnixMilli(),
+	}
+
+	// 批次截断：超上限的消息不落库，但必须回传"哪些没进去"，否则客户消息静默消失。
+	maxMessages := runtimeIngestMaxMessages(ctx)
+	if len(req.Messages) > maxMessages {
+		dropped := req.Messages[maxMessages:]
+		resp.Truncated = len(dropped)
+		for _, m := range dropped {
+			if m != nil && m.EventID != "" {
+				resp.DroppedEventIDs = append(resp.DroppedEventIDs, m.EventID)
+			}
+		}
+		if len(resp.DroppedEventIDs) > 200 {
+			resp.DroppedEventIDs = resp.DroppedEventIDs[:200]
+		}
+		logger.Ctx(ctx).Warn().
+			Str("module", "bridge").
+			Str("event", "gateway_report_truncated").
+			Str("channel", channel).
+			Str("account_id", accountID).
+			Int("messages", len(req.Messages)).
+			Int("truncated_to", maxMessages).
+			Msg("[Gateway] 消息数超过上限，截断处理（剩余由下轮巡检补齐）")
+		req.Messages = req.Messages[:maxMessages]
+	}
+
+	for _, m := range req.Messages {
+		if m == nil {
+			continue
+		}
+		// history 只落库、不触发 AI：历史上下文不是新消息。
+		if len(m.History) > 0 {
+			liveEventID := m.EventID
+			for _, it := range m.History {
+				if it == nil {
+					continue
+				}
+				if liveEventID != "" && it.EventID == liveEventID {
+					continue
+				}
+				histEvent := channelgw.HistoryToEvent(m, it)
+				if histEvent == nil {
+					continue
+				}
+				if identityTenantID != 0 {
+					histEvent.Extra["tenant_id"] = strconv.FormatUint(uint64(identityTenantID), 10)
+				}
+				histDir := it.Direction
+				if histDir == "" {
+					histDir = "inbound"
+				}
+				if perr := h.callPersistHistory(ctx, histEvent, histDir); perr != nil {
+					logger.Ctx(ctx).Warn().Err(perr).Str("module", "bridge").
+						Str("event_id", it.EventID).Str("conv_id", m.ConversationID).
+						Msg("[Gateway] history 上下文落库失败")
+				}
+			}
+		}
+
+		ev := channelgwMessageToEvent(channel, accountID, tenantID, m)
+		if ev == nil {
+			continue
+		}
+		if tenantID != 0 {
+			ev.Extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
+		}
+		applyGatewaySageXSource(ev, m, identity)
+
+		// internal_only：只落库、不进总线（伴生工具回填本地历史，不产生 AI 回复）。
+		if req.InternalOnly {
+			if perr := h.callPersistHistory(ctx, ev, "inbound"); perr != nil {
+				resp.Acks = append(resp.Acks, &channelgw.IngestAck{EventID: ev.EventID, Status: channelbus.StatusRetry})
+			} else {
+				resp.Acks = append(resp.Acks, &channelgw.IngestAck{EventID: ev.EventID, Status: channelbus.StatusAccepted})
+			}
+			continue
+		}
+
+		var result *service.InboxIngressResult
+		var ierr error
+		if h.mockHandle != nil {
+			result, ierr = h.mockHandle(ctx, ev)
+		} else {
+			result, ierr = h.ingress.HandleIngressMessage(ctx, ev)
+		}
+		resp.Acks = append(resp.Acks, gatewayAckFor(ev.EventID, result, ierr))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// applyGatewaySageXSource 仅在统一入口完成身份绑定后收紧通知消息的 AI 行为。
+// 账号所属服务渠道可以证明 SageX 绑定；普通 QQ/个人微信账号的客户端声明
+// 只能禁用本条通知的自动回复，不能证明安装、改变身份或授予权限。
+func applyGatewaySageXSource(ev *model.MessageEvent, m *channelgw.IngestMessage, identity *BridgeResolvedIdentity) {
+	if ev == nil || m == nil || identity == nil || identity.TenantID == 0 || identity.AccountID == "" {
+		return
+	}
+	if ev.Channel != model.ChannelQQ && ev.Channel != model.ChannelPersonalWX {
+		return
+	}
+	if identity.ClientSource != "sagex" && !strings.EqualFold(strings.TrimSpace(m.ClientSource), "sagex") {
+		return
+	}
+	ev.Extra["sagex"] = true
+	ev.Extra["ctx.sagex"] = true
+	if sourcePackage := strings.TrimSpace(m.SourcePackage); sourcePackage != "" {
+		ev.Extra["ctx.source_package"] = sourcePackage
+	}
+}
+
+// gatewayAckFor 把 ingress 结果映射为逐条 ack。
+//
+// code 是稳定机器码，客户端按 code 分支而不解析文案（旧 gateway 契约）：
+//
+//	INGRESS_FAILED         消费方报错，可重试
+//	INGRESS_RESULT_MISSING 消费方没给结论
+//	INGRESS_NOT_ACCEPTED   消费方明确拒绝（route discard 等）
+//
+// 重复（IsDuplicateReason）映射 duplicate、其余成功映射 accepted，都不带 code。
+func gatewayAckFor(eventID string, result *service.InboxIngressResult, err error) *channelgw.IngestAck {
+	switch {
+	case err != nil:
+		return &channelgw.IngestAck{EventID: eventID, Status: channelbus.StatusRetry, Code: "INGRESS_FAILED"}
+	case result == nil:
+		return &channelgw.IngestAck{EventID: eventID, Status: channelbus.StatusRetry, Code: "INGRESS_RESULT_MISSING"}
+	case channelgw.IsDuplicateReason(result.Reason):
+		return &channelgw.IngestAck{EventID: eventID, Status: channelbus.StatusDuplicate}
+	case !result.Accepted:
+		return &channelgw.IngestAck{EventID: eventID, Status: channelbus.StatusRejected, Code: "INGRESS_NOT_ACCEPTED"}
+	default:
+		return &channelgw.IngestAck{EventID: eventID, Status: channelbus.StatusAccepted}
+	}
 }
 
 // gatewayReportIdentity 固定使用已解析身份；渠道提示不决定消费分支。
@@ -1630,72 +919,147 @@ func gatewayReportIdentity(c *gin.Context, channel, accountID string) (string, s
 	return resolvedChannel, resolvedAccount, nil
 }
 
-func gatewayMessageToEvent(channel, accountID string, tenantID uint, m UnifiedGatewayMessage) *model.MessageEvent {
-	eventID := strings.TrimSpace(m.EventID)
-	if eventID == "" {
-		eventID = uuid.NewString()
+// channelgwMessageToEvent 把上行消息转为 model.MessageEvent。
+//
+// 直接复用 channelgw.IngestMessage.ToEventFull 是刻意的：四链路必须产出同一套字段契约，
+// 转换逻辑一旦复制就会漂移（extra 白名单、content_hash 回环去重、history 拷贝、
+// occurred_at/timestamp 语义都在那一份实现里）。本函数只补 gateway 入口特有的标记。
+func channelgwMessageToEvent(channel, accountID string, tenantID uint, m *channelgw.IngestMessage) *model.MessageEvent {
+	ev := m.ToEventFull("http")
+	if ev == nil {
+		return nil
 	}
-	tsMillis := m.OccurredAt
-	if tsMillis == 0 {
-		tsMillis = m.Timestamp
+	if ev.EventID == "" {
+		ev.EventID = uuid.NewString()
 	}
-	// 不再用 now() 补零：发生时间只能来自客户端冻结值或显式 diagnostic 兜底，
-	// 否则重试/补报会把历史消息的时间改写为到达时间，破坏自然顺序。
-	// UnixMilli(0) 是 1970-01-01，必须显式转成 time.Time{} 才表示「时间未知」。
-	var ts time.Time
-	if tsMillis != 0 {
-		ts = time.UnixMilli(tsMillis)
+	if ev.Channel == "" {
+		ev.Channel = channel
 	}
-	var occurredAt time.Time
-	if m.OccurredAt != 0 {
-		occurredAt = time.UnixMilli(m.OccurredAt)
+	if ev.MsgType == "" {
+		ev.MsgType = model.MsgTypeText
 	}
-	msgType := strings.TrimSpace(m.MsgType)
-	if msgType == "" {
-		msgType = "text"
+	if ev.SenderType == "" {
+		ev.SenderType = "customer"
 	}
-	senderType := strings.TrimSpace(m.SenderType)
-	if senderType == "" {
-		senderType = "customer"
+	if ev.ReceiverID == "" {
+		ev.ReceiverID = accountID
 	}
-	conv := strings.TrimSpace(m.ConversationKey)
-	if conv == "" {
-		conv = strings.TrimSpace(m.ConversationID)
-	}
-	if conv == "" {
-		conv = strings.TrimSpace(m.SenderID)
-	}
-	extra := make(map[string]any, len(m.Extra)+2)
-	for k, v := range m.Extra {
-		extra[k] = v
+	if ev.Extra == nil {
+		ev.Extra = map[string]any{}
 	}
 	// 身份来自已绑定的渠道/租户，客户端诊断字段不得覆盖。
-	extra["account_id"] = accountID
-	extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
-	// 服务端权威标记入口：非桥接 gateway 上报的群消息没有官方「仅 @」语义，
-	// 群 AI 触发需要显式 ctx.mentioned/ctx.group_ai_enabled（A1）。
-	extra["ingress_entry"] = "gateway"
-	// 统一入站的 account_id 是 channel_accounts.id（识别码解析），显式声明命名空间，
-	// 避免 WebhookService 再去平台账号表猜测（A2/A4）。
-	extra["account_namespace"] = service.AccountNamespaceChannel
-	receiver := m.ReceiverID
-	if receiver == "" {
-		receiver = accountID
+	ev.Extra["account_id"] = accountID
+	ev.Extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
+	applyGatewayEntryMarkers(ev)
+	return ev
+}
+
+type BridgeOutboxAckRequest struct {
+	V      int                   `json:"v,omitempty"`
+	MsgIDs []string              `json:"msg_ids"`
+	Status string                `json:"status"`
+	Items  []BridgeOutboxAckItem `json:"items"`
+	Fence  map[string]string     `json:"fence,omitempty"`
+}
+
+func buildAckClaimFence(req *BridgeOutboxAckRequest) (service.AckOutboundClaimFence, error) {
+	if req == nil {
+		return nil, nil
 	}
-	// 统一上报格式（群聊字段）：MessageEvent 无独立 GroupName 列，群名与 channelgw.ToEvent
-	// 同口径落 Extra["group_name"]，供统一收件箱/客户资料展示。群 ID/IsGroup 走顶层字段。
-	if m.GroupName != "" {
-		extra["group_name"] = m.GroupName
+	fence := make(service.AckOutboundClaimFence, len(req.Items)+len(req.Fence))
+	for _, it := range req.Items {
+		if it.ClaimedAt == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, it.ClaimedAt)
+		if err != nil {
+			return nil, fmt.Errorf("invalid claimed_at for %s: %w", it.MsgID, err)
+		}
+		fence[it.MsgID] = t.UTC()
 	}
-	return &model.MessageEvent{
-		EventID: eventID, Channel: channel, SenderID: m.SenderID, SenderName: m.SenderName,
-		// SenderAvatar 与 media_url 同列宽口径，入库前收口；QQ/微信拿不到时为空串（合法兜底）。
-		SenderAvatar: model.TruncateMediaURL(m.SenderAvatar),
-		SenderType:   senderType, ReceiverID: receiver, MsgType: msgType, Content: m.Content,
-		MediaURL: m.MediaURL, ConversationID: conv, ConversationKey: m.ConversationKey,
-		ClientSeq: m.ClientSeq, ReplyToEventID: m.ReplyToEventID,
-		OccurredAt: occurredAt,
-		IsGroup:    m.IsGroup, GroupID: m.GroupID,
-		Extra: extra, Timestamp: ts,
+	for id, raw := range req.Fence {
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid fence claimed_at for %s: %w", id, err)
+		}
+		fence[id] = t.UTC()
 	}
+	if len(fence) == 0 {
+		return nil, nil
+	}
+	return fence, nil
+}
+
+func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub) {
+	msgs := make([]BridgeOutboxMessage, 0, len(hubs))
+	for _, hub := range hubs {
+		msgs = append(msgs, BridgeOutboxMessage{
+			MsgID:          hub.MsgID,
+			ConversationID: hub.ConversationID,
+			MsgType:        hub.MsgType,
+			Content:        hub.Content,
+			MediaURL:       hub.MediaURL,
+			SenderID:       hub.SenderID,
+			ReceiverID:     hub.ReceiverID,
+			IsAIReply:      hub.IsAIReply,
+			CreatedAt:      hub.CreatedAt,
+			Extra:          hub.Extra,
+			ClaimedAt:      hub.ClaimedAt,
+			PushAttempts:   hub.PushAttempts,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "messages": msgs})
+}
+
+func _bridgeOutboxHubsForLog(hubs []*model.MessageHub) []map[string]any {
+	out := make([]map[string]any, 0, len(hubs))
+	for _, h := range hubs {
+		if h == nil {
+			continue
+		}
+		out = append(out, map[string]any{
+			"msg_id":          h.MsgID,
+			"conversation_id": h.ConversationID,
+			"platform":        h.Platform,
+			"account_id":      h.AccountID,
+			"sender_id":       h.SenderID,
+			"receiver_id":     h.ReceiverID,
+			"msg_type":        h.MsgType,
+			"content":         h.Content,
+			"media_url":       h.MediaURL,
+			"is_ai_reply":     h.IsAIReply,
+			"status":          h.Status,
+			"sent_at":         h.SentAt,
+			"created_at":      h.CreatedAt,
+			"extra":           h.Extra,
+		})
+	}
+	return out
+}
+
+type BridgeOutboxMessage struct {
+	MsgID          string        `json:"msg_id"`
+	ConversationID string        `json:"conversation_id"`
+	MsgType        string        `json:"msg_type"`
+	Content        string        `json:"content"`
+	MediaURL       string        `json:"media_url,omitempty"`
+	SenderID       string        `json:"sender_id,omitempty"`
+	ReceiverID     string        `json:"receiver_id,omitempty"`
+	IsAIReply      bool          `json:"is_ai_reply"`
+	CreatedAt      time.Time     `json:"created_at"`
+	Extra          model.JSONMap `json:"extra,omitempty"`
+	ClaimedAt      *time.Time    `json:"claimed_at,omitempty"`
+	PushAttempts   int           `json:"push_attempts,omitempty"`
+}
+
+type BridgeOutboxAckItem struct {
+	MsgID          string `json:"msg_id"`
+	ConversationID string `json:"conversation_id"`
+	Status         string `json:"status,omitempty"`
+	Error          string `json:"error,omitempty"`
+	ClaimedAt      string `json:"claimed_at,omitempty"`
+	PushAttempts   int    `json:"push_attempts,omitempty"`
 }

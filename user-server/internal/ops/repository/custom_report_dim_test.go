@@ -50,8 +50,7 @@ func TestAggregateUsersByDim_UserTypeNotAliasedToChurnRisk(t *testing.T) {
 
 func TestAggregateByDim_UnknownDimensionRejected(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&sysmodel.Customer{}, &sysmodel.CustomerSession{},
-		&sysmodel.UnifiedMessage{}, &sysmodel.Clue{})
+		&sysmodel.Customer{}, &sysmodel.CustomerSession{}, &sysmodel.Clue{})
 	ctx := context.Background()
 	repo := NewCustomReportRepositoryWithDB(db)
 

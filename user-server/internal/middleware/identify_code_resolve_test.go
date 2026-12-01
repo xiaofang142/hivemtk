@@ -38,7 +38,7 @@ func newIdentifyTestRouter(r IdentifyCodeResolver) *gin.Engine {
 }
 
 func activeAccount() *ChannelAccountView {
-	return &ChannelAccountView{AccountID: 42, ChannelID: 42, TenantID: 1, IdentifyCode: "cwc_ok", Active: true}
+	return &ChannelAccountView{AccountID: 42, ChannelID: 101, ChatChannelID: "display-uuid", TenantID: 1, IdentifyCode: "cwc_ok", Active: true}
 }
 
 // TestIdentifyCodeResolve_RejectsMissing 无识别码必须 401，且**不得回落 default 渠道**。
@@ -89,6 +89,25 @@ func TestIdentifyCodeResolve_RejectsDisabled(t *testing.T) {
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("停用渠道应 403，实际 %d", w.Code)
+	}
+}
+
+func TestIdentifyCodeResolve_UsesDisplayIdentity(t *testing.T) {
+	stub := &stubIdentifyResolver{acc: activeAccount()}
+	r := newIdentifyTestRouter(stub)
+	r.GET("/display", func(c *gin.Context) { c.String(http.StatusOK, GetChatChannelID(c)) })
+	req := httptest.NewRequest(http.MethodGet, "/display", nil)
+	req.Header.Set("X-Channel-Identify-Code", "cwc_ok")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || w.Body.String() != "display-uuid" {
+		t.Fatalf("展示身份与渠道主键混用: %d %s", w.Code, w.Body.String())
+	}
+	stub.acc.ChatChannelID = ""
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("未绑定展示配置应拒绝: %d %s", w.Code, w.Body.String())
 	}
 }
 

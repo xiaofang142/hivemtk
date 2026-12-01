@@ -6,12 +6,10 @@ import (
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
-	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 	cardsvc "hivemtk-user/internal/service/cards"
 	"hivemtk-user/internal/service/translation"
-	"hivemtk-user/internal/websocket"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -52,7 +50,7 @@ func setupChatPublicRoutes(public *gin.RouterGroup, db *gorm.DB, orchestrator *s
 	// 账号识别只认渠道识别码（与 Bridge/SageX/Webhook 同一入口）。
 	// 取代 AppKeyResolve：不再接受 AppKey / X-Chat-Channel-Id / channel_id 槽位，
 	// 也不再回落 DefaultChannelID —— 回落会把「配置漏了」伪装成「用了别人的渠道」。
-	middleware.SetIdentifyCodeResolver(channelAccountIdentifyResolver{svc: service.NewChannelResolver()})
+	middleware.SetIdentifyCodeResolver(channelAccountIdentifyResolver{svc: service.NewChannelResolver(), chatSvc: channelSvc})
 	chatPublic.Use(middleware.IdentifyCodeResolve())
 	chatPublic.Use(middleware.LangResolverMiddleware(langResolver))
 	// 访客双维限流四条（R2 参数化）：装配期读一次塞进限流器构造，改完需重启才生效
@@ -97,19 +95,6 @@ func setupChatPublicRoutes(public *gin.RouterGroup, db *gorm.DB, orchestrator *s
 
 	chatPublic.GET("/upload-token", ctrl.GetUploadToken)
 
-	// 2026-11-15 审计 L7：访客 WS 一次性 ticket 铸造（visitor_token 校验通过后
-	// 换发，连接 /api/ws/visitor 时 URL 只带 ticket，visitor_token 不进 access log）。
-	chatPublic.POST("/ws-ticket", ctrl.WsTicket)
-}
-
-func setupChatPublicWebSocket(r *gin.Engine, langResolver *translation.LangConfigResolver) {
-	visitorWS := websocket.NewVisitorWSHandler(dbutil.GetDB())
-	visitorWS.SetLangResolver(langResolver)
-	// 与 HTTP 公开组同一条引导：handler 用 channel_id 反查渠道时 ctx 还没绑租户，
-	// 而 default/{platform}_card 这类键在多租户下注定重复 ⇒ 跨租户同键既不猜也不
-	// 落第三方（守卫判歧义→不绑定→下游 fail-closed）。带 ?tenant_code= 声明时
-	// 这里先绑定，渠道解析随即在已绑定作用域里读到本租户那一行。
-	r.GET("/api/ws/visitor", middleware.PublicTenantHint(tenantCodeResolver), visitorWS.HandleVisitorWebSocket)
 }
 
 func setupChatChannelAdminRoutes(auth *gin.RouterGroup, db *gorm.DB) {

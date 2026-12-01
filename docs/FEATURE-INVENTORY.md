@@ -171,7 +171,7 @@
 ## I. Chrome MV3 扩展（user-web/bridge）——✅ 审计通过
 
 - 渠道适配器 `src/channels/`（10 平台）+ 共享 `src/core/`（熔断器/限流/选择器健康/净化）
-- 凭证一律走 `X-Bridge-Token` 头（不放 URL query，P0-A 口径）；租户短码 query 与服务端对齐
+- 凭证一律走 `X-Channel-Identify-Code` 头（不放 URL query，P0-A 口径）；租户短码 query 与服务端对齐
 - vitest：**102 文件 / 1249 通过 / 7 跳过 / 0 失败** ✅
 
 ## J. embed-sdk 客服浮窗（/embed/* + chat/public 公开通道）——✅ 审计通过

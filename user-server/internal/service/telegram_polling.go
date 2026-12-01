@@ -483,10 +483,6 @@ func buildTelegramPollingWebhookURL(baseURL string, accountID uint, identifyCode
 	return parsed.String()
 }
 
-func deliverTelegramUpdate(ctx context.Context, client *http.Client, accountID uint, webhookSecret string, raw json.RawMessage) error {
-	return deliverTelegramUpdateWithIdentity(ctx, client, accountID, webhookSecret, "", raw)
-}
-
 // deliverTelegramUpdateWithIdentity 与 deliverTelegramUpdate 同语义，额外携带任务侧识别码。
 func deliverTelegramUpdateWithIdentity(ctx context.Context, client *http.Client, accountID uint, webhookSecret, identifyCode string, raw json.RawMessage) error {
 	url := buildTelegramPollingWebhookURL(config.UserServerSelfBaseURL(), accountID, identifyCode)

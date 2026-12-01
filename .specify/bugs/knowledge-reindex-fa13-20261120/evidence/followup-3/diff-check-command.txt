@@ -1,2 +1,0 @@
-Working directory: /Users/xiaofang/Documents/www/go/hivemtk/hivemtk
-git diff --check

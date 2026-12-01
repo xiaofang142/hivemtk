@@ -154,7 +154,7 @@ func collectFieldNames(t reflect.Type, out map[string]string, depth int) {
 		return
 	}
 	switch t.Kind() {
-	case reflect.Ptr, reflect.Slice, reflect.Array, reflect.Map:
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 		collectFieldNames(t.Elem(), out, depth)
 	case reflect.Struct:
 		for i := 0; i < t.NumField(); i++ {

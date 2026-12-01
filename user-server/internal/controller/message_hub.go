@@ -154,7 +154,7 @@ func (c *MessageHubController) List(ctx *gin.Context) {
 	response.SuccessWithPage(ctx, list, int64(q.Page), int64(q.PageSize), total)
 }
 
-// @Summary      按 ID 查询统一消息详情
+// @Summary      按 ID 查询消息中台详情
 // @Tags      message-hub
 // @Router    /api/message-hub/{id} [get]
 // GetByID 详情

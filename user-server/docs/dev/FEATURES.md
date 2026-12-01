@@ -36,12 +36,12 @@
 | 系统管理 | 11 | `system-*` / `obs-*` / `backup-*` / `operation-log-*` / `security-audit-*` / `trace-*` / `sse-*` / `llm-provider-*` / `tuning-*` / `anomaly-*` |
 | 安全与权限 | 2 | `permission-*` / `row-level-security-*` |
 | 第三方对接 | 2 | `integration-*` / `sync-*` |
-| 统一消息 | 4 | `unified-message-*` / `unified-inbox-*` / `message-hub-*` / `platform-account-*` |
+| 消息中心 | 3 | `unified-inbox-*` / `message-hub-*` / `platform-account-*` |
 | **AI 销冠核心** | 7 | `dialogue-memory-*` / `intent-*` / `sop-*` / `llm-routing-*` / `objection-*` / `persona-*` / `reach-pipeline-*` |
 | 多 AI 智能体 | 3 | `ai-agent-*` / `channel-agent-binding-*` / `cs-agent-mount-*` |
 | 数据分析 | 3 | `customer-journey-*` / `conversion-funnel-*` / `ai-productivity-*` |
 | 客服 Web Widget | 1 | `chat-channel-*` |
-| **合计（用户端）** | **94** | - |
+| **合计（用户端）** | **93** | - |
 
 > 平台端 10 份功能文档见 `hivemtk-platform/docs/platform-features/`（独立仓库）。
 
@@ -54,7 +54,7 @@
 | 登录认证与 JWT 鉴权 | ✅ | `controller/auth.go` · `service/auth.go` · `service/mfa.go` · `service/login_risk.go` | `POST /api/auth/login` / `POST /api/auth/refresh-token` / `GET /api/auth/current-user` / `POST /api/auth/change-password` | `auth-login-jwt.md` |
 | 用户管理 CRUD | ✅ | `controller/user.go` · `service/user.go` · `service/system_user.go` | `GET/POST/PUT/DELETE /api/system/users` | `user-management.md` |
 | 商户初始化向导 | ✅ | `controller/auth.go` · `controller/system_init.go` · `system/install/install.go` | `GET /api/public/register` 一类的公开面里没有 init；初始化管理员走 `POST /api/system/init-admin` / `POST /api/system/init-admin` | `merchant-initialization.md` |
-| WebSocket 实时通信 | ✅ | `websocket/hub.go` · `websocket/handler.go` · `websocket/visitor_handler.go` · `websocket/seq.go` · `websocket/ack_tracker.go` · `websocket/notify.go` | `GET /api/ws/agent` / `GET /api/ws/visitor` | `websocket-realtime.md` |
+| WebSocket 实时通信 | ✅ | `websocket/hub.go` · `websocket/handler.go` · `websocket/seq.go` · `websocket/ack_tracker.go` · `websocket/notify.go` | `GET /api/ws/agent` | `websocket-realtime.md` |
 
 ---
 
@@ -219,14 +219,13 @@
 
 ---
 
-## 十五、统一消息域
+## 十五、消息中心域
 
 | 功能名称 | 状态 | 所在包 | API 路由 | 关联文档（计划文件名，尚未编写） |
 | --- | --- | --- | --- | --- |
-| 统一消息 | ✅ | `service/message.go` · `model/message.go` · `repository/message.go` | `GET/POST /api/messages` | `unified-message.md` |
 | 统一收件箱 | ✅ | `controller/inbox.go` · `service/inbox.go` | `GET /api/inbox` | `unified-inbox.md` |
 | 消息中心（7 大渠道接入总览） | ✅ | `service/message_hub.go` | `GET /api/message-hub` | `message-hub.md` |
-| 平台账号管理 | ✅ | `controller/account.go` · `service/account.go` · `repository/account.go` · `model/account.go` | `GET/POST /api/platform-accounts` | `platform-account.md` |
+| 平台账号管理 | ✅ | `controller/platform_account.go` · `service/platform_account.go` · `repository/platform_account.go` · `model/platform_types.go` | `GET/POST /api/platform-accounts` | `platform-account.md` |
 
 ---
 
@@ -330,7 +329,7 @@
 | QQ 官方机器人 | `POST /api/webhook/qq/:account_id` | `service/webhook_channel_qq.go` + `channelbot/qq/` | ✅ |
 | 抖音 | `POST /api/webhook/douyin/:account_id` | `service/webhook_channel_douyin.go`；入站验签为**本地策略**（官方 dop 被签串未取到原文） | ✅ 代码在位，无凭据未真机验证 |
 | TikTok | `POST /api/webhook/tiktok/:account_id` | 与抖音共用解析、按渠道分平台落库；验签按官方 `TikTok-Signature: t=,s=` | ✅ 代码在位，无凭据未真机验证 |
-| 快手 / 小红书 / 闲鱼 / custom | 通配路由**存在但固定 400** | `Receive` 的 `webhookInboundCapable` 能力闸：这三家+custom 无入站适配器，拒收并在响应里指路，绝不"收下回 200"（审计 D-03） | ✘ 无渠道 API，真实链路是 `POST /api/bridge/ingest` 浏览器桥 |
+| 快手 / 小红书 / 闲鱼 / custom | 通配路由**存在但固定 400** | `Receive` 的 `webhookInboundCapable` 能力闸：这三家+custom 无入站适配器，拒收并在响应里指路，绝不"收下回 200"（审计 D-03） | ✘ 无渠道 API，真实链路是 `POST /api/channelbus/gateway` 浏览器桥 |
 | 邮件追踪 | `GET /api/email/track/open/:id` · `GET /api/email/track/click/:id` | `internal/email/service/` | ✅ |
 
 `GET /api/webhook/stats` 与 `GET /api/webhook/health` 是运维端点，不属于渠道入站。

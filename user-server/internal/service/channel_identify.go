@@ -27,19 +27,16 @@ var ErrIdentifyAccountRequired = errors.New("识别码定位需要明确的账�
 
 // ChannelIdentifyService 识别码服务。
 //
-// 语义（T07 修正）：识别码是**每个渠道账号一枚**的唯一凭证，权威列是
-// channel_accounts.identify_code。channel_identify_codes 是存量渠道级兼容表：
-// 老码继续被凭证闸门与解析器接受，管理面不再为渠道生成新码，避免同渠道
-// 多账号互相顶掉（CH-06 旧口径）。
+// 识别码是每个渠道账号一枚的唯一凭证，权威列是 channel_accounts.identify_code。
 type ChannelIdentifyService interface {
-	// List 账号级列表：每个有识别码的账号一行；无账号归属的存量渠道码附后。
+	// List 账号级列表：每个有识别码的账号一行。
 	List(ctx context.Context, tenantID uint) ([]dto.ChannelIdentifyCodeView, error)
 	// CreateOrRotateForAccount 账号级唯一写入口：只写账号行（含在途窗口），不写渠道表。
 	CreateOrRotateForAccount(ctx context.Context, tenantID, channelID, accountID uint) (*dto.ChannelIdentifyCodeView, error)
 }
 
 // channelIdentifyService 只依赖账号仓储：识别码是账号级属性（identify_code 列），
-// 不存在「渠道级码」这个对象。历史 channel_identify_codes 表已废弃。
+// 不存在渠道级码这个对象。
 type channelIdentifyService struct {
 	accountRepo repository.ChannelAccountRepository
 }
@@ -105,9 +102,6 @@ func (s *channelIdentifyService) List(ctx context.Context, tenantID uint) ([]dto
 			Code: code, Version: 1,
 		})
 	}
-	// 渠道级码（channel_identify_codes）不再参与展示：识别码是一账号一码，
-	// 同渠道多账号各自持码。历史渠道级码已在迁移中废弃，读它会让用户看到
-	// 一个「不属于任何账号」的码，反而误导。
 	return out, nil
 }
 
@@ -130,7 +124,6 @@ func (s *channelIdentifyService) CreateOrRotateForAccount(ctx context.Context, t
 }
 
 // rotateAccount 生成新码并原子写回账号行（identify_code + prev_code + prev_valid_until）。
-// 不写 channel_identify_codes：每个账号各自持码，同渠道多账号互不顶替。
 func (s *channelIdentifyService) rotateAccount(ctx context.Context, tenantID, channelID uint, acc *model.ChannelAccount) (*dto.ChannelIdentifyCodeView, error) {
 	if tenantID == 0 || channelID == 0 || acc == nil || acc.ID == 0 {
 		return nil, ErrIdentifyAccountRequired

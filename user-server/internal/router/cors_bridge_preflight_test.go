@@ -12,26 +12,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// /api/channelbus/* 整组只认 X-Channel-Identify-Code 这一枚凭证头（不认 Authorization），而浏览器发自定义头
+// /api/channelbus/* 使用渠道识别码而非用户 Authorization 认身份，而浏览器发 X-Channel-Identify-Code 头
 // 之前必须先过预检。预检响应里没有这枚头，请求在预检阶段就被浏览器拦下，调用方拿到的报错与
 // 「凭证不对」长得完全不同，会被当成服务端故障。这条契约只有浏览器能观察到，所以钉在装配层。
 
 // preflight 是一次预检的读数：状态码、按逗号拆开并去空白的允许头集合、来源回显与 Vary。
 type preflight struct {
-	code         int
-	allowHeaders map[string]bool
-	allowOrigin  string
-	vary         string
+	code             int
+	allowHeaders     map[string]bool
+	allowOrigin      string
+	allowCredentials string
+	vary             string
 }
 
 // optionsProbe 打一枚不带任何凭证的预检请求。
-func optionsProbe(t *testing.T, r *gin.Engine, target, origin string) preflight {
+func optionsProbe(t *testing.T, r *gin.Engine, target, origin, method string) preflight {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodOptions, target, nil)
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
-	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Method", method)
 	req.Header.Set("Access-Control-Request-Headers", "Content-Type,X-Channel-Identify-Code")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -47,10 +48,11 @@ func optionsProbe(t *testing.T, r *gin.Engine, target, origin string) preflight 
 		}
 	}
 	return preflight{
-		code:         w.Code,
-		allowHeaders: set,
-		allowOrigin:  w.Header().Get("Access-Control-Allow-Origin"),
-		vary:         strings.Join(w.Header().Values("Vary"), ","),
+		code:             w.Code,
+		allowHeaders:     set,
+		allowOrigin:      w.Header().Get("Access-Control-Allow-Origin"),
+		allowCredentials: w.Header().Get("Access-Control-Allow-Credentials"),
+		vary:             strings.Join(w.Header().Values("Vary"), ","),
 	}
 }
 
@@ -78,16 +80,15 @@ func setupWithBridgeRoutes(t *testing.T) *gin.Engine {
 }
 
 // TestCorsPreflightAdvertisesIdentifyCodeHeader 预检必须把 X-Channel-Identify-Code 列进允许头，
-// 同时把既有那几枚（Content-Type/Authorization/Last-Event-ID）留着——扩展的 SSE 重连要带
-// Last-Event-ID，丢了它等于丢了断线续传。
+// 同时保留 JSON 与用户 JWT 的允许头；桥接出站现使用 HTTP 轮询。
 func TestCorsPreflightAdvertisesIdentifyCodeHeader(t *testing.T) {
 	r := setupWithBridgeRoutes(t)
 
-	pf := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", "http://other.example")
+	pf := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", "http://other.example", http.MethodGet)
 	if pf.code != http.StatusNoContent {
 		t.Errorf("预检返回 %d，期望 204 ⇒ CORS 层没有在鉴权前接住 OPTIONS", pf.code)
 	}
-	for _, want := range []string{"X-Channel-Identify-Code", "Content-Type", "Authorization", "Last-Event-ID"} {
+	for _, want := range []string{"X-Channel-Identify-Code", "Content-Type", "Authorization"} {
 		if !pf.allowHeaders[want] {
 			t.Errorf("允许头里没有 %s，浏览器会在预检阶段拦掉带这枚头的请求", want)
 		}
@@ -98,9 +99,9 @@ func TestCorsPreflightAdvertisesIdentifyCodeHeader(t *testing.T) {
 	}
 }
 
-// TestCorsPreflightAdvertisesWidgetHeaders 前台聊天窗的四个自定义头必须在允许头里：
-// /api/chat/public/* 用 X-Chat-Visitor-Id 做会话归属（缺了后端直接回 400）、用
-// X-Chat-Channel-Id 选渠道。仓库自带的 iframe 窗与 API 同源、走不到预检，所以这格在现网
+// TestCorsPreflightAdvertisesWidgetHeaders 前台聊天窗的身份与 JSON 请求头必须在允许头里：
+// /api/chat/public/* 用 X-Channel-Identify-Code 认账号、用 X-Chat-Visitor-Id 与 token 校验会话归属。
+// 仓库自带的 iframe 窗与 API 同源、走不到预检，所以这格在现网
 // 不会红；它守的是 ADR-011 §6.2 那种「接入方自建前端 + CORS_ALLOW_ORIGINS_USER 放行来源」
 // 的部署——那种页面一旦放行来源却漏登记允许头，请求死在预检，而调用方读到的形态像服务端故障。
 // 反向那腿同样要紧：机器侧凭证/签名头不许被顺手加进来，否则等于把它们的可达面摊给
@@ -108,11 +109,11 @@ func TestCorsPreflightAdvertisesIdentifyCodeHeader(t *testing.T) {
 func TestCorsPreflightAdvertisesWidgetHeaders(t *testing.T) {
 	r := setupWithBridgeRoutes(t)
 
-	pf := optionsProbe(t, r, "http://localhost:8204/api/chat/public/session", "http://console.example")
+	pf := optionsProbe(t, r, "http://localhost:8204/api/chat/public/sessions", "http://console.example", http.MethodPost)
 	if pf.code != http.StatusNoContent {
 		t.Fatalf("预检返回 %d，期望 204", pf.code)
 	}
-	for _, want := range []string{"X-Chat-App-Key", "X-Chat-Channel-Id", "X-Chat-Visitor-Id", "X-Chat-Visitor-Token"} {
+	for _, want := range []string{"X-Channel-Identify-Code", "X-Chat-Visitor-Id", "X-Chat-Visitor-Token", "Content-Type"} {
 		if !pf.allowHeaders[want] {
 			t.Errorf("允许头里没有 %s，跨源的聊天窗调用会在预检阶段被浏览器拦掉", want)
 		}
@@ -126,13 +127,13 @@ func TestCorsPreflightAdvertisesWidgetHeaders(t *testing.T) {
 	}
 }
 
-// TestCorsPreflightAnswersBeforeAuth 管理台口（auth 组 + 超管）的预检同样不得要求凭证：
+// TestCorsPreflightAnswersBeforeAuth 管理台口（auth 组）的预检同样不得要求凭证：
 // 浏览器按规范发预检时不会带 Authorization / Cookie，若这层漏到鉴权中间件后面，
 // 管理台一整个跨源场景都会以 401 形态死在预检上。
 func TestCorsPreflightAnswersBeforeAuth(t *testing.T) {
 	r := setupWithBridgeRoutes(t)
 
-	req := httptest.NewRequest(http.MethodOptions, "http://localhost:8204/api/bridge/token/status", nil)
+	req := httptest.NewRequest(http.MethodOptions, "http://localhost:8204/api/menus", nil)
 	req.Header.Set("Origin", "http://other.example")
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
 	req.Header.Set("Access-Control-Request-Headers", "X-Channel-Identify-Code")
@@ -158,12 +159,15 @@ func TestCorsPreflightEchoesAllowlistedOrigin(t *testing.T) {
 	allowedCORSOrigins = []string{listed}
 	t.Cleanup(func() { allowedCORSOrigins = before })
 
-	pf := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", listed)
+	pf := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", listed, http.MethodGet)
 	if pf.code != http.StatusNoContent {
 		t.Fatalf("白名单来源的预检返回 %d，期望 204", pf.code)
 	}
 	if pf.allowOrigin != listed {
 		t.Errorf("白名单来源 %q 未被回显（实际 %q）", listed, pf.allowOrigin)
+	}
+	if pf.allowCredentials != "true" {
+		t.Errorf("白名单来源未允许携带凭据（实际 %q）", pf.allowCredentials)
 	}
 	if !strings.Contains(pf.vary, "Origin") {
 		t.Errorf("回显了来源却没带 Vary: Origin（实际 %q），共享缓存会把一个来源的响应发给别的来源", pf.vary)
@@ -174,31 +178,95 @@ func TestCorsPreflightEchoesAllowlistedOrigin(t *testing.T) {
 
 	// 没列进来的来源不得回显：否则「任意来源 + 允许自定义凭证头」等于把桥接口开放给任何网页。
 	// 这一腿也自证上面那枚夹具真参与了判定——同一个口，列进去的回显、没列进去的不回显。
-	unlisted := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", "http://not-allowlisted.example")
-	if unlisted.allowOrigin != "" {
-		t.Errorf("未列入白名单的来源被回显 Access-Control-Allow-Origin=%q", unlisted.allowOrigin)
+	unlisted := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", "http://not-allowlisted.example", http.MethodGet)
+	if unlisted.allowOrigin != "" || unlisted.allowCredentials != "" {
+		t.Errorf("未列入白名单的来源被允许：origin=%q credentials=%q", unlisted.allowOrigin, unlisted.allowCredentials)
 	}
 }
 
-// TestCorsSSEPreflightToleratesSameOrigin SSE 那条口额外放行同源来源（部署时不必把控制台域名
-// 写进白名单），非 SSE 口没有这条宽容：两处口径本来不同，分开钉住，免得日后「统一一下」
-// 把其中一侧悄悄改没。
-func TestCorsSSEPreflightToleratesSameOrigin(t *testing.T) {
+// 当前 gateway/outbox 没有旧 SSE 的同源来源回显特例，仍以来源白名单决定 CORS 回显。
+// 同源访问本身不依赖 CORS；空白名单不应因此放行其他网页来源。
+func TestCorsPollingPreflightRequiresAllowlistedOrigin(t *testing.T) {
 	r := setupWithBridgeRoutes(t)
 
 	before := allowedCORSOrigins
-	allowedCORSOrigins = nil
 	t.Cleanup(func() { allowedCORSOrigins = before })
 
 	const origin = "http://localhost:8204"
-	pf := optionsProbe(t, r, origin+"/api/channelbus/outbox/sse", origin)
-	if pf.code != http.StatusNoContent {
-		t.Fatalf("同源 SSE 预检返回 %d，期望 204", pf.code)
+	for _, tc := range []struct {
+		path   string
+		method string
+	}{
+		{path: "/api/channelbus/outbox", method: http.MethodGet},
+		{path: "/api/channelbus/gateway", method: http.MethodPost},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			allowedCORSOrigins = nil
+			pf := optionsProbe(t, r, origin+tc.path, origin, tc.method)
+			if pf.code != http.StatusNoContent || pf.allowOrigin != "" || pf.allowCredentials != "" {
+				t.Errorf("空白名单应只答复预检而不回显来源：status=%d origin=%q credentials=%q", pf.code, pf.allowOrigin, pf.allowCredentials)
+			}
+			allowedCORSOrigins = []string{origin}
+			pf = optionsProbe(t, r, origin+tc.path, origin, tc.method)
+			if pf.code != http.StatusNoContent || pf.allowOrigin != origin || pf.allowCredentials != "true" {
+				t.Errorf("登记来源后应答复预检并允许凭据：status=%d origin=%q credentials=%q", pf.code, pf.allowOrigin, pf.allowCredentials)
+			}
+		})
 	}
-	if pf.allowOrigin != origin {
-		t.Errorf("同源 SSE 预检未回显来源（实际 %q）：白名单为空时控制台自己就断流了", pf.allowOrigin)
+}
+
+// 扩展来源必须逐字命中专用白名单，空配置、其他扩展及相似前缀均拒绝回显。
+func TestCorsExtensionPreflightRequiresAllowlist(t *testing.T) {
+	r := setupWithBridgeRoutes(t)
+	const extension = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for _, tc := range []struct {
+		name   string
+		listed string
+		origin string
+		allow  bool
+	}{
+		{name: "空配置", origin: extension},
+		{name: "其他扩展", listed: "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", origin: extension},
+		{name: "精确登记", listed: extension, origin: extension, allow: true},
+		{name: "相似前缀", listed: extension, origin: extension + "evil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CORS_ALLOWED_EXTENSIONS", tc.listed)
+			pf := optionsProbe(t, r, "http://localhost:8204/api/channelbus/outbox", tc.origin, http.MethodGet)
+			if pf.code != http.StatusNoContent {
+				t.Fatalf("扩展预检回 HTTP %d，期望 204", pf.code)
+			}
+			if tc.allow {
+				if pf.allowOrigin != tc.origin || pf.allowCredentials != "true" || !strings.Contains(pf.vary, "Origin") {
+					t.Errorf("登记扩展缺少来源/凭据/Vary 回显：%+v", pf)
+				}
+			} else if pf.allowOrigin != "" || pf.allowCredentials != "" {
+				t.Errorf("未登记扩展被允许：origin=%q credentials=%q", pf.allowOrigin, pf.allowCredentials)
+			}
+		})
 	}
-	if !pf.allowHeaders["Last-Event-ID"] {
-		t.Error("SSE 预检未允许 Last-Event-ID，断线续传带的游标头会被浏览器拦在预检")
+}
+
+// CORS 只解决浏览器来源可读性，预检通过不能替代实际请求的识别码鉴权。
+func TestCorsAllowlistedOriginDoesNotBypassIdentity(t *testing.T) {
+	r := setupWithBridgeRoutes(t)
+	const origin = "http://console.example"
+	before := allowedCORSOrigins
+	allowedCORSOrigins = []string{origin}
+	t.Cleanup(func() { allowedCORSOrigins = before })
+	pf := optionsProbe(t, r, "http://localhost:8204/api/chat/public/sessions/active", origin, http.MethodGet)
+	if pf.code != http.StatusNoContent || pf.allowOrigin != origin {
+		t.Fatalf("正控制预检未通过：status=%d origin=%q", pf.code, pf.allowOrigin)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:8204/api/chat/public/sessions/active", nil)
+	req.Header.Set("Origin", origin)
+	req.Header.Set("X-Chat-Visitor-Id", "v_cors_without_identity")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("白名单来源无识别码回 HTTP %d，期望 401: %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != origin {
+		t.Errorf("实际请求未经过白名单 CORS 层：origin=%q", got)
 	}
 }

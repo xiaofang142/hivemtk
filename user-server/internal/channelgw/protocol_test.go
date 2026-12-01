@@ -87,7 +87,7 @@ func TestIngestMessage_ToEvent_Group(t *testing.T) {
 		Channel: "kuaishou", AccountID: "a", ConversationID: "c",
 		IsGroup: true, GroupID: "g-1", GroupName: "测试群",
 	}
-	ev := m.ToEvent(string(TransportWebSocket))
+	ev := m.ToEvent(string(TransportHTTP))
 	if !ev.IsGroup || ev.GroupID != "g-1" {
 		t.Errorf("群聊字段映射错误: %+v", ev)
 	}
@@ -162,27 +162,6 @@ func TestHistoryToEvent(t *testing.T) {
 	}
 }
 
-// TestFrame_ProtocolVersionAndEventID 帧协议版本缺省与事件 ID 透传。
-func TestFrame_ProtocolVersionAndEventID(t *testing.T) {
-	var nilFrame *Frame
-	if nilFrame.ProtocolVersion() != ProtocolVersionV1 {
-		t.Error("nil 帧应按 v1 处理")
-	}
-	if (&Frame{}).ProtocolVersion() != ProtocolVersionV1 {
-		t.Error("V=0 应按 v1 处理")
-	}
-	if (&Frame{V: 2}).ProtocolVersion() != ProtocolVersionV2 {
-		t.Error("V=2 应透传")
-	}
-	f := &Frame{Message: &IngestMessage{EventID: "ev-x"}}
-	if f.MessageEventID() != "ev-x" {
-		t.Errorf("MessageEventID = %q, want ev-x", f.MessageEventID())
-	}
-	if (&Frame{}).MessageEventID() != "" {
-		t.Error("无 Message 时应返回空串")
-	}
-}
-
 // TestIsDuplicateReason 幂等/拦截原因判定。
 // 批15 起判定改成「只认结论前缀」（见 protocol.go 注释），因此原先靠子串命中的两行翻面：
 //   - "skip: locked"：人工接管根本不是重复（该分支 Accepted=true 且已落库），
@@ -235,26 +214,6 @@ func TestIngestMessage_JSONCompat(t *testing.T) {
 		if !jsonContains(string(out), key) {
 			t.Errorf("序列化结果缺 %s: %s", key, out)
 		}
-	}
-}
-
-// TestFrame_JSONRoundtrip 帧结构序列化/反序列化往返一致。
-func TestFrame_JSONRoundtrip(t *testing.T) {
-	f := &Frame{
-		V: CurrentProtocolVersion, Type: FrameInbound,
-		Channel: "douyin", AccountID: "acc-1", TraceID: "t-1",
-		Messages: []*IngestMessage{{EventID: "ev-1", ConversationID: "c", MsgType: "text", Content: "x"}},
-	}
-	data, err := json.Marshal(f)
-	if err != nil {
-		t.Fatalf("帧序列化失败: %v", err)
-	}
-	var back Frame
-	if err := json.Unmarshal(data, &back); err != nil {
-		t.Fatalf("帧反序列化失败: %v", err)
-	}
-	if back.Type != FrameInbound || len(back.Messages) != 1 || back.Messages[0].EventID != "ev-1" {
-		t.Errorf("帧往返不一致: %+v", back)
 	}
 }
 

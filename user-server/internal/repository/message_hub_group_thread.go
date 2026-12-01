@@ -175,10 +175,6 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		Scan(&shared).Error; err != nil {
 		return err
 	}
-	type convScope struct {
-		tenant            uint
-		platform, account string
-	}
 	customerSet := map[string]map[string]bool{} // key: tenant|platform|account|convID
 	for _, row := range shared {
 		k := convScopeKey(row.TenantID, row.Platform, row.AccountID, row.ConversationID)

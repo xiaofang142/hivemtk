@@ -24,13 +24,14 @@ import (
 //
 // 为什么不是只在 service 层测：service 用例证明不了三件事 —— 路由有没有挂上（少写一行
 // chatPublic.POST 的表现是 404，而不是报错）、public 组那几个中间件（IdentifyCodeResolve /
-// LangResolver / VisitorRateLimit / Sanitize）会不会把这一口拦在控制器之前、以及
+// LangResolver / VisitorRateLimit）会不会把这一口拦在控制器之前、以及
 // 访客 ID 与 token 的传递方式（X-Chat-Visitor-Id 头 vs query）在控制器里接得不接得住。
 // 这一口的存在意义就是把 403 变成 200，所以还要拿它真去打一次会话级调用。
 //
 // 归属那一格是安全判据：这个口不能变成"知道 session_id 就能替别人领证"。
 
 const chatPublicTokenPath = "/api/chat/public/sessions/"
+const chatTokenIdentifyCode = "cid_token_route_fixture"
 
 func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	t.Helper()
@@ -40,6 +41,8 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 		&model.AgentStatus{},
 		&model.AISuggestion{},
 		&model.ChatChannel{},
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.QuickReply{},
 		&model.SessionTag{},
 		&model.UserBlacklist{},
@@ -48,7 +51,12 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	dbutil.SetTestDB(database)
 	t.Cleanup(func() { dbutil.SetTestDB(nil) })
 
-	// 直接建渠道 + 关联账号：GetOrCreateDefaultChannel 已随「default 回落」一起移除。
+	// 渠道主数据、展示配置、账号是三张独立表，主键刻意不同，禁止靠碰巧同号认身份。
+	channel := &model.Channel{ID: 101, TenantID: 1, Name: "网页客服", Code: "web_embed", Enabled: true}
+	if err := database.Create(channel).Error; err != nil {
+		t.Fatalf("建渠道主数据失败: %v", err)
+	}
+	// 直接建展示渠道 + 关联账号：GetOrCreateDefaultChannel 已随「default 回落」一起移除。
 	// 生产口径下 web_embed 的身份是 chat_channels.linked_account_id（channel_accounts.id），
 	// 所以这里返回账号 ID，而不是 chat_channels.channel_id。
 	channelSvc := service.MustNewChatChannelService(repository.NewChatChannelRepositoryWithDB(database))
@@ -66,10 +74,11 @@ func newChatTokenTestEngine(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	// 建关联账号并回填 linked_account_id：生产口径下会话身份键就是这个账号 ID。
 	accountRepo := repository.NewChannelAccountRepositoryWithDB(database)
 	acc := &model.ChannelAccount{
+		ID:           201,
 		TenantID:     1,
-		ChannelID:    created.Channel.ID,
+		ChannelID:    channel.ID,
 		Name:         "token-route-account",
-		IdentifyCode: "cid_token_route_fixture",
+		IdentifyCode: chatTokenIdentifyCode,
 		Status:       1,
 		DataScope:    "{}",
 		OwnerUserIDs: model.JSONStrings{},
@@ -116,6 +125,7 @@ func exchangeToken(t *testing.T, r *gin.Engine, sessionID, visitorID string) (in
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, chatPublicTokenPath+sessionID+"/token", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Channel-Identify-Code", chatTokenIdentifyCode)
 	req.Header.Set("X-Chat-Visitor-Id", visitorID)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -139,6 +149,7 @@ func exchangeToken(t *testing.T, r *gin.Engine, sessionID, visitorID string) (in
 func getMessages(t *testing.T, r *gin.Engine, sessionID, visitorID, token string) int {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, chatPublicTokenPath+sessionID+"/messages?page=1", nil)
+	req.Header.Set("X-Channel-Identify-Code", chatTokenIdentifyCode)
 	req.Header.Set("X-Chat-Visitor-Id", visitorID)
 	if token != "" {
 		req.Header.Set("X-Chat-Visitor-Token", token)
@@ -191,6 +202,22 @@ func TestChatPublicSessionTokenRoute(t *testing.T) {
 		}
 	})
 
+	t.Run("错误 token 仍被拒绝", func(t *testing.T) {
+		if code := getMessages(t, r, sessionID, owner, "invalid-visitor-token"); code != http.StatusForbidden {
+			t.Errorf("错误 token 拉历史消息回 HTTP %d，期望 403", code)
+		}
+	})
+
+	t.Run("本人的 token 不能给别的访客使用", func(t *testing.T) {
+		_, token := exchangeToken(t, r, sessionID, owner)
+		if token == "" {
+			t.Fatal("正控制未换到 token，无法验证跨访客拒绝")
+		}
+		if code := getMessages(t, r, sessionID, stranger, token); code != http.StatusForbidden {
+			t.Errorf("他人使用本人 token 回 HTTP %d，期望 403", code)
+		}
+	})
+
 	t.Run("别人的会话换不到证", func(t *testing.T) {
 		code, token := exchangeToken(t, r, sessionID, stranger)
 		if code != http.StatusForbidden {
@@ -204,6 +231,7 @@ func TestChatPublicSessionTokenRoute(t *testing.T) {
 	t.Run("不存在的会话回 403 且不区分存在性", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, chatPublicTokenPath+"sess_never_seeded"+owner+"/token", strings.NewReader("{}"))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Channel-Identify-Code", chatTokenIdentifyCode)
 		req.Header.Set("X-Chat-Visitor-Id", owner)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -218,6 +246,7 @@ func TestChatPublicSessionTokenRoute(t *testing.T) {
 	t.Run("缺访客标识回 400", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, chatPublicTokenPath+sessionID+"/token", strings.NewReader("{}"))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Channel-Identify-Code", chatTokenIdentifyCode)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusBadRequest {

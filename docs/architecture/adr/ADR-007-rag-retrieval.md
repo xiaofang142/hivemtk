@@ -1,6 +1,6 @@
 # ADR-007: RAG 检索增强生成架构
 
-- **状态**：已合并到 `docs/operations/AI_AGENT_PERF_API.md` 与 `docs/architecture/USER_SYSTEM.md`
+- **状态**：✅ Accepted
 - **范围**：user-server 知识库 / FAQ / 销冠对话
 - **原始编号**：DOC-RAG-001
 
@@ -14,7 +14,7 @@
 
 ## 决策
 
-**已合并到 `AI_AGENT_PERF_API.md`**，核心架构：
+**核心架构**：
 
 ### 1. 检索流程
 

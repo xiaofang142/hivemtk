@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -56,24 +55,33 @@ func TestEditionChannelAccountBoundaryMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("blocked domestic authority does not create false ambiguity", func(t *testing.T) {
+	t.Run("account codes follow edition gate without channel ambiguity", func(t *testing.T) {
 		opensource := edition.WithContext(context.Background(), edition.TypeOpensource)
-		got, err := accountRepo.GetByIdentifyCode(opensource, "boundary-domestic-authority")
+		got, err := accountRepo.GetByIdentifyCode(opensource, accounts[3].IdentifyCode)
 		if err != nil || got != nil {
-			t.Fatalf("opensource 国内权威码应直接不可解析而非假歧义: got=%+v err=%v", got, err)
+			t.Fatalf("opensource 国内账号码应不可解析: got=%+v err=%v", got, err)
 		}
 		custom := edition.WithContext(context.Background(), edition.TypeCustom)
-		got, err = accountRepo.GetByIdentifyCode(custom, "boundary-domestic-authority")
-		if got != nil || !errors.Is(err, ErrAmbiguousIdentifyCode) {
-			t.Fatalf("custom 同渠道多账号仍应判歧义: got=%+v err=%v", got, err)
+		got, err = accountRepo.GetByIdentifyCode(custom, accounts[3].IdentifyCode)
+		if err != nil || got == nil || got.ID != accounts[3].ID {
+			t.Fatalf("custom 应解析真实账号码且不混淆同渠道账号: got=%+v err=%v", got, err)
+		}
+		for _, ctx := range []context.Context{opensource, custom} {
+			if got, err := accountRepo.GetByIdentifyCode(ctx, "boundary-domestic-authority"); err != nil || got != nil {
+				t.Fatalf("退役渠道码不得回落到任意账号: got=%+v err=%v", got, err)
+			}
 		}
 	})
 
-	t.Run("mixed blocked account code falls through to allowed authority code", func(t *testing.T) {
+	t.Run("blocked account code never falls through to another account", func(t *testing.T) {
 		opensource := edition.WithContext(context.Background(), edition.TypeOpensource)
-		got, err := accountRepo.GetByIdentifyCode(opensource, "boundary-mixed")
+		got, err := accountRepo.GetByIdentifyCode(opensource, accounts[1].IdentifyCode)
+		if err != nil || got != nil {
+			t.Fatalf("被禁国内码不得回落到国外账号: got=%+v err=%v", got, err)
+		}
+		got, err = accountRepo.GetByIdentifyCode(opensource, accounts[2].IdentifyCode)
 		if err != nil || got == nil || got.ID != accounts[2].ID {
-			t.Fatalf("已禁国内账号码不得遮蔽国外权威码: got=%+v err=%v", got, err)
+			t.Fatalf("国外账号自己的码应可解析: got=%+v err=%v", got, err)
 		}
 	})
 }

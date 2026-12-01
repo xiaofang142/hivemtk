@@ -40,8 +40,7 @@ func n14Body(nonce, wamid1, wamid2 string) []byte {
 
 func TestN14_RepeatedContentWithDistinctWAMIDsIsNotDropped(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -76,8 +75,7 @@ func TestN14_RepeatedContentWithDistinctWAMIDsIsNotDropped(t *testing.T) {
 // 去重，否则平台重投会双份入库、双份触发 AI。
 func TestN14_IDLessEventStillDedupsByContent(t *testing.T) {
 	_ = testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	mc := cache.NewMemoryCache()
 	t.Cleanup(mc.Close)

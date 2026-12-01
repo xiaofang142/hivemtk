@@ -32,14 +32,14 @@ import (
 // 与 llm_providers 那套是同一把尺子）。
 // RerankProviderAccount 单个 Rerank 账号（多账号高并发场景）。
 type RerankProviderAccount struct {
-	BaseURL string `json:"base_url"`
-	APIKey  string `json:"api_key"`
-	Model   string `json:"model"`
-	Protocol string `json:"protocol,omitempty"`
-	QPS     int    `json:"qps,omitempty"`
-	Burst   int    `json:"burst,omitempty"`
-	MaxConcurrency int `json:"max_concurrency,omitempty"`
-	Weight  int    `json:"weight,omitempty"`
+	BaseURL        string `json:"base_url"`
+	APIKey         string `json:"api_key"`
+	Model          string `json:"model"`
+	Protocol       string `json:"protocol,omitempty"`
+	QPS            int    `json:"qps,omitempty"`
+	Burst          int    `json:"burst,omitempty"`
+	MaxConcurrency int    `json:"max_concurrency,omitempty"`
+	Weight         int    `json:"weight,omitempty"`
 }
 
 func (a RerankProviderAccount) AccountID() string {
@@ -90,9 +90,9 @@ func (o *GlobalRerankOverride) NormalizeAccounts() []RerankProviderAccount {
 		return nil
 	}
 	return []RerankProviderAccount{{
-		BaseURL:  strings.TrimSpace(o.BaseURL),
-		APIKey:   o.APIKey,
-		Model:    strings.TrimSpace(o.Model),
+		BaseURL: strings.TrimSpace(o.BaseURL),
+		APIKey:  o.APIKey,
+		Model:   strings.TrimSpace(o.Model),
 		Protocol: func() string {
 			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
 				return p

@@ -342,7 +342,7 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 024 B1 收口勘误：helper 内 defer 会在 helper 返回时提前复位，AI 腿（异步）跑在 setup 之后——勿扰窗复活，23–7 点窗口内测试必红；改为挂到测试级 cleanup // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.DelayedOutboundReply{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
 		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},

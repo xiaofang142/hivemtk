@@ -24,7 +24,7 @@ import (
 // 两边不一致时下面 TestRetiredParamsHaveNoDeadMarker 会先红一次。
 const markerToken = "未接线"
 
-// retiredSeedKeys 是 16 条下架项的完整清单，逐条写死而不是从种子里过滤。
+// retiredSeedKeys 是下架项的完整清单，逐条写死而不是从种子里过滤。
 //
 // 为什么写死：如果用「把种子里
 // deprecated 的都算进来」来生成期望值，那有人误把一条正常参数标成下架时，
@@ -47,6 +47,17 @@ var retiredSeedKeys = []struct{ group, key string }{
 	{"feedback", "bandit_min_samples_for_exploit"},
 	{"feedback", "bandit_exploration_floor"},
 	{"feedback", "bandit_traffic_ceiling"},
+	// channelgw WebSocket 传输删除后下架五条无读取点参数。
+	{"channelgw", "ws_register_timeout"},
+	{"channelgw", "ws_read_idle_timeout"},
+	{"channelgw", "ws_write_timeout"},
+	{"channelgw", "ws_push_interval"},
+	{"channelgw", "ws_pipeline_timeout"},
+	// 访客 chatSocket 删除后下架四条聊天气泡重连/心跳参数。
+	{"frontend_ws", "chat_max_reconnect_attempts"},
+	{"frontend_ws", "chat_initial_reconnect_delay_ms"},
+	{"frontend_ws", "chat_ping_interval_ms"},
+	{"frontend_ws", "chat_ack_batch_interval_ms"},
 	// 2026-11-26：journeyTracker 无导入或启动入口，删除后下架三个无消费方参数。
 	{"frontend_ws", "journey_history_max"},
 	{"frontend_ws", "journey_queue_max"},

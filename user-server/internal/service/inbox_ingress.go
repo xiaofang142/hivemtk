@@ -53,7 +53,6 @@ const (
 	// InboxOutboundEchoWindow 出站回声的回看窗口：一条出站消息 only 在这个窗口内才有
 	// 「平台把它回显回来 / DOM 抖动重报」的可能，超出之后同内容命中就不再是回声，而是客户
 	// 把同一句话又说了一遍——此时按内容吞掉＝「说了没回」。入口与 hub 两层共用这一个界。
-	// 2026-11-14 由 2h 扩到 7d（仅桥接 DOM 巡检渠道）：xhs/douyin 历史回扫
 	//（rescan 每 10-30 分钟）会把数天前投递的出站气泡变形重采为假入站
 	//（第五形态 5033/5034：FAQ 原文逐字收录），2h 窗罩不住。非桥接渠道
 	//（官网浮标/API 直连，消息为真实 HTTP 发送、无 DOM 重采）维持 2h 旧契约
@@ -89,6 +88,7 @@ type AITrigger interface {
 
 type InboxIngressResult struct {
 	Accepted    bool   `json:"accepted"`
+	Duplicate   bool   `json:"duplicate,omitempty"`
 	HumanLocked bool   `json:"human_locked"`
 	QueuedForAI bool   `json:"queued_for_ai"`
 	SessionID   string `json:"session_id"`
@@ -124,7 +124,6 @@ type InboxIngressService struct {
 	// 为 nil 时（未接库/单测）视为无排队，行为与接入前一致。
 	pendingOutbound *repository.DelayedOutboundRepository
 
-	// auditRepo 平台事件审计出口（specs/024 D2/R3）：编辑/撤回/入群/机器人事件不落消息表，
 	// 但必须有证据落库——总线是 best-effort（队列满即丢），不能当证据。
 	auditRepo *repository.ChannelEventAuditRepository
 
@@ -351,7 +350,6 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 	})
 }
 
-// FlushConversationBacklog 关注事件驱动的积压补发（2026-11-15，用户裁决「检测到
 // 对方关注我们后补发积压待发」）：客户关注我们后平台限额解除，该会话两类积压立即
 // 可投——① reach_delayed_outbound quiet_hours/send_retry 行到期（send_at=now，常规
 // 认领消费）；② message_hub 该会话 send_failed 行复活为 pending（预算清零重投）。
@@ -564,7 +562,6 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	}
 	// 非文字占位符反向归一：部分渠道把 [图片]/[表情]/[视频] 写进 content 却标
 	// msg_type=text，导致按类型统计永远看不到、线索判定又拿占位文本当正文。
-	// 只认"正文恰好等于占位符"的确定形态；原始占位符写入 Extra 保留审计能力。
 	if event.MsgType == "" || event.MsgType == model.MsgTypeText {
 		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
 			event.MsgType = normalized
@@ -581,7 +578,6 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	// 事件类型归一（specs/024 D2）：这里是唯一收口点——channelbot 客户端与各渠道解析器
 	// 两条构建路径都会经过此函数，默认值加在这里，存量调用零改动。
 	// 未知类型不在这里改写：交给 dispatch 的 default 分支按 message.received 处理，
-	// 避免把渠道新事件静默吞掉（审计里仍能看到原始类型）。
 	if event.EventType == "" {
 		event.EventType = model.EventTypeMessageReceived
 	}
@@ -647,6 +643,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID)
 		if err == nil && existing != nil && existing.ConversationID == event.ConversationID {
 			result.Accepted = true
+			result.Duplicate = true
 			result.QueuedForAI = false
 
 			incomingDir := "inbound"
@@ -830,7 +827,6 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	// 不依赖 Carrier（早退分支可能还没注入 carrier），否则决策节点会落到空 trace 上，
 	// 在 /api/monitor/trace-tree 里表现为「missing=[ai_trigger_decision]」的假缺失。
 	// 只取值不改调用方 Carrier：trigger 已把回调副本交给下游，事后回写会把
-	// 下游/调用方正在持有的 trace 改掉（2026-11-29 多租户 debounce 实测串轮）。
 	traceID := tracing.NodeTraceID(event.ConversationID, "")
 	// TraceTreeRows 以最新 span 的 turn_id 锚定整轮链路；早退分支没有 carrier，
 	// 必须按与 CarrierForHub 相同的确定性公式补 turn_id，否则会把同轮 ingest/

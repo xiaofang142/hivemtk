@@ -5,6 +5,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,7 +26,9 @@ func setupWebEmbedRepoTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestFindDeliverableWebEmbedSession_ExactThenFallback(t *testing.T) {
+// 出站直投只认「会话键 + 渠道账号」同时命中的那一条：同账号下有多个访客，
+// 回退到"最近一条未结束会话"会把 A 访客的回复投给 B 访客。
+func TestFindDeliverableWebEmbedSession_RequiresSessionAndAccount(t *testing.T) {
 	db := setupWebEmbedRepoTestDB(t)
 	repo := &MessageHubRepository{db: db}
 	ctx := context.Background()
@@ -46,27 +49,38 @@ func TestFindDeliverableWebEmbedSession_ExactThenFallback(t *testing.T) {
 	if err := db.Create(newer).Error; err != nil {
 		t.Fatalf("seed newer: %v", err)
 	}
+	other := &model.CustomerSession{
+		SessionID: "sess-other", Platform: model.PlatformWebEmbed, AccountID: "acc-2",
+		Status: model.SessionStatusHumanHandling, LastMessageAt: &newerAt,
+	}
+	if err := db.Create(other).Error; err != nil {
+		t.Fatalf("seed other: %v", err)
+	}
 
-	// 1) 精确命中：按 chat session_id 取，不受排序影响
+	// 1) 精确命中：按 chat session_id + 账号取，不受排序影响
 	got, err := repo.FindDeliverableWebEmbedSession(ctx, "sess-old", "acc-1")
 	if err != nil || got == nil || got.SessionID != "sess-old" {
 		t.Fatalf("精确命中失败: got=%+v err=%v", got, err)
 	}
 
-	// 2) 回退：会话键缺失时取该账号最近一条未结束会话
-	got, err = repo.FindDeliverableWebEmbedSession(ctx, "missing", "acc-1")
-	if err != nil || got == nil || got.SessionID != "sess-new" {
-		t.Fatalf("回退取最近会话失败: got=%+v err=%v", got, err)
+	// 2) 会话键未命中：不得回退到该账号最近会话
+	if got, err := repo.FindDeliverableWebEmbedSession(ctx, "missing", "acc-1"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("会话键未命中必须 not found，got=%+v err=%v", got, err)
 	}
 
-	// 3) 已结束会话不参与回退
-	if err := db.Model(&model.CustomerSession{}).
-		Where("session_id IN ?", []string{"sess-old", "sess-new"}).
-		Update("status", model.SessionStatusResolved).Error; err != nil {
-		t.Fatalf("置为已结束: %v", err)
+	// 3) 会话键为空：不得回退
+	if got, err := repo.FindDeliverableWebEmbedSession(ctx, "", "acc-1"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("会话键为空必须 not found，got=%+v err=%v", got, err)
 	}
-	if _, err := repo.FindDeliverableWebEmbedSession(ctx, "missing", "acc-1"); err == nil {
-		t.Fatal("全部会话已结束时不应命中")
+
+	// 4) 会话属于其他账号：不得跨账号投递
+	if got, err := repo.FindDeliverableWebEmbedSession(ctx, "sess-other", "acc-1"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("跨账号会话必须 not found，got=%+v err=%v", got, err)
+	}
+
+	// 5) 账号为空：不得只凭会话键命中
+	if got, err := repo.FindDeliverableWebEmbedSession(ctx, "sess-old", ""); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("账号为空必须 not found，got=%+v err=%v", got, err)
 	}
 }
 

@@ -221,8 +221,8 @@ func TestToEventExtra_EmptyAndNilNoPanic(t *testing.T) {
 	}
 
 	m.Extra = map[string]any{} // 空 Extra
-	ev = m.ToEvent("websocket")
-	if ev == nil || ev.Extra["transport"] != "websocket" {
+	ev = m.ToEvent("http")
+	if ev == nil || ev.Extra["transport"] != "http" {
 		t.Error("空 Extra 应走常规转换路径（transport 正常写入）")
 	}
 	if delta := IngestExtraDroppedKeys.Load() - before; delta != 0 {

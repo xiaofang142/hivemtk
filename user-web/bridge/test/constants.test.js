@@ -99,7 +99,8 @@ describe('RATE_LIMIT_DEFAULTS', () => {
 describe('WS_CLIENT_DEFAULTS 已随 WS 传输一起删除', () => {
   // 扩展这条链路两侧都没有 WebSocket 了：服务端 internal/bridge 包里 pongWait/pingPeriod 零命中
   // （那个 WS handler 早随传输一起删除），扩展 src/ 里 new WebSocket 零命中。留下的只有
-  // HTTP 上行/下行轮询/ack 三条加一条 SSE。（channelgw 的 /api/ws/channel 是另一条口的东西，
+  // HTTP 上行(gateway)/下行轮询(outbox)/ack 三条。SSE 与 /outbox/wake 已随服务端端点
+  // 一起删除（2026-12-01），扩展侧不再有第二条下行通道。（channelgw 的 /api/ws/channel 是另一条口的东西，
   // 扩展不连它。）这格守的是「别再往 DEFAULT_USER_SERVER 里塞一个指向不存在端点的字段」
   // ——历史上 wsPath:'/api/ws/bridge' 就是这么活着的，而服务端从未注册过那个路径。
   it('DEFAULT_USER_SERVER 的字段集合就是这四条通道用到的那些', () => {

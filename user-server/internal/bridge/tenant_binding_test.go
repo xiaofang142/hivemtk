@@ -343,7 +343,7 @@ func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws")
-	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/channelbus/gateway", nil)
 	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)
@@ -358,7 +358,7 @@ func TestBridgeTenantForRequest_IdentifyCode(t *testing.T) {
 func TestBridgeTenantForRequest_MissingCodeRejected(t *testing.T) {
 	testutil.NewTestDBOrSkip(t, &model.Channel{}, &model.ChannelAccount{})
 	modeOn(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/channelbus/gateway", nil)
 	if _, _, err := BridgeTenantForRequest(req, "douyin", "1"); !errors.Is(err, ErrBridgeTenantUnresolved) {
 		t.Fatalf("WS 缺识别码必须拒绝: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestBridgeTenantForRequest_OffModePassesThroughWithoutBinding(t *testing.T)
 	tenant.SetMode(tenant.ModeOff)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	fixture := seedCanonicalBridgeFixture(t, db, 11, "douyin", "ws-off")
-	req := httptest.NewRequest(http.MethodGet, "/api/ws/channel", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/channelbus/gateway", nil)
 	req = req.WithContext(edition.WithContext(req.Context(), edition.TypeCustom))
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	ctx, _, err := BridgeTenantForRequest(req, "douyin", fixture.AccountID)

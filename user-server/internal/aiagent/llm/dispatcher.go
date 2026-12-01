@@ -771,7 +771,8 @@ func ProviderVisibleToTenant(providerTenantID, requestTenantID uint) bool {
 
 // ProviderSource 取 provider 来源；空值按 self（商户自带 Key）处理：
 // 漏填 Source 的 provider 绝大多数是用户自己在后台加的，落到 platform 会凭空产生"欠平台的账"。
-func (p ProviderConfig) ProviderSource() string {	if p.Source == "" {
+func (p ProviderConfig) ProviderSource() string {
+	if p.Source == "" {
 		return "self"
 	}
 	return p.Source

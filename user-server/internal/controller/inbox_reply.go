@@ -103,10 +103,10 @@ func (c *InboxController) Reply(ctx *gin.Context) {
 	// B01：给外部渠道出站提供完整 Hub 上下文（会话/收件人/方向/租户），
 	// 缺收件人时发送器应明确拒绝，而不是记录一条本地消息假装已发送。
 	hub := &model.MessageHub{
-		TenantID:       session.TenantID,
-		Platform:       string(session.Platform),
-		AccountID:      session.AccountID,
-		SenderID:       session.UserID,
+		TenantID:  session.TenantID,
+		Platform:  string(session.Platform),
+		AccountID: session.AccountID,
+		SenderID:  session.UserID,
 		// 必须用收件箱渠道会话键，不能用 sess_<platform>... 的 AI 会话键：
 		// 桥接扩展按收件箱 conversation_id 拉 outbox，用 sess_ 键会永远拉不到。
 		ConversationID: conv.ConversationID,

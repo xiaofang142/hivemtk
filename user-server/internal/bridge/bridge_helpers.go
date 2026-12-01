@@ -3,9 +3,6 @@ package bridge
 import (
 	"context"
 	"net/url"
-
-	gw "hivemtk-user/internal/channelgw"
-	"hivemtk-user/internal/model"
 )
 
 // OwnershipChecker 账号归属校验回调：
@@ -72,8 +69,4 @@ func describeUpstreamQuery(values url.Values) map[string]string {
 		}
 	}
 	return out
-}
-
-func historyItemToEvent(m *UnifiedMessage, it *HistoryItem) *model.MessageEvent {
-	return gw.HistoryToEvent(m, it)
 }

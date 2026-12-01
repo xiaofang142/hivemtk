@@ -452,7 +452,7 @@ func (r *WebhookEventRepository) CountUnprocessed(ctx context.Context) (int64, e
 
 // ListStaleUnprocessedAfter 列出积压的未处理 Webhook 事件候选（id 游标分页）。
 // webhook 主链路走进程内 chan（重启即丢），本方法供恢复扫描器兜底重放
-// processed=false 的历史事件。仅返回 created_at < olderThan 的行（冷却期，
+// processed=false 且未转入死信的历史事件。仅返回 created_at < olderThan 的行（冷却期，
 // 避免与内存队列 fast path 竞争刚落库的事件）。
 // 跨实例互斥不在 SQL 层做：行锁覆盖不了处理窗口，由扫描器的 Redis SetNX
 // 认领门闸承担；重放副作用幂等性由下游兜底（message_hub 唯一索引 + AI ClaimReply 防重）。
@@ -464,7 +464,7 @@ func (r *WebhookEventRepository) ListStaleUnprocessedAfter(ctx context.Context, 
 		limit = 100
 	}
 	q := r.db.WithContext(ctx).
-		Where("processed = ? AND created_at < ?", false, olderThan)
+		Where("processed = ? AND dead_lettered_at IS NULL AND created_at < ?", false, olderThan)
 	if afterID > 0 {
 		q = q.Where("id > ?", afterID)
 	}
@@ -473,6 +473,24 @@ func (r *WebhookEventRepository) ListStaleUnprocessedAfter(ctx context.Context, 
 		Limit(limit).
 		Find(&events).Error
 	return events, err
+}
+
+// RecordRecoveryFailure 记录一次恢复失败（持久计数 + 最近错误），deadLetter=true 时转入死信。
+// 只更新仍未处理的行，避免覆盖并发已成功处理的事件。
+func (r *WebhookEventRepository) RecordRecoveryFailure(ctx context.Context, id uint, attempts int, lastError string, deadLetter bool) error {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	updates := map[string]interface{}{
+		"recovery_attempts": attempts,
+		"last_error":        lastError,
+	}
+	if deadLetter {
+		updates["dead_lettered_at"] = time.Now()
+	}
+	return r.db.WithContext(ctx).Model(&model.WebhookEvent{}).
+		Where("id = ? AND processed = ?", id, false).
+		Updates(updates).Error
 }
 
 // GetDB 暴露底层连接（测试辅助：回拨 created_at 等数据构造）。

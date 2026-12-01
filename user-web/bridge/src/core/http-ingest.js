@@ -3,8 +3,8 @@ import { createLogger } from './logger.js';
 
 const log = createLogger('http', 'bridge');
 
-// HTTP ingest 端点路径（与 user-server/internal/bridge/handler_http.go POST /api/channelbus/ingest 严格对齐）
-const INGEST_PATH = '/api/channelbus/ingest';
+// 上行端点路径（与 user-server/internal/bridge/handler_http.go 的 POST /api/channelbus/gateway 对齐）
+const GATEWAY_PATH = '/api/channelbus/gateway';
 
 // 长轮询/连接默认参数
 const HTTP_INGEST_DEFAULTS = Object.freeze({
@@ -15,17 +15,16 @@ const HTTP_INGEST_DEFAULTS = Object.freeze({
   maxContentBytes: 4 * 1024,
 });
 
-// 把 serverUrl 的 scheme 切换为 http(s)（ingest 是 HTTP，非 WS）
+// 把 serverUrl 的 scheme 切换为 http(s)。
 function toHttpUrl(serverUrl) {
   return serverUrl.replace(/^ws/, 'http');
 }
 
 // 构造带认证的请求头（识别码一律走 Header，绝不放 URL query）。
 //
-// 服务端闸门是 `middleware.BridgeIngressGuard`（router.go 挂在 /api/channelbus/* 上），自 US4
-// 起它只认 `X-Channel-Identify-Code` 头或 `identify_code` 查询参数；旧 `X-Bridge-Token`
-// 已一次性退役，发旧头一律 401。`Authorization: Bearer` 一并保留：不改已有部署/反代
-// 可能读取的头部形状，但闸门本身不读它。
+// 服务端闸门是 `middleware.BridgeIngressGuard`（router.go 挂在 /api/channelbus/* 上），
+// 只认 `X-Channel-Identify-Code` 头或 `identify_code` 查询参数。`Authorization: Bearer`
+// 一并保留以兼容既有部署/反代，但闸门本身不读它。
 export function buildAuthHeaders(token) {
   const headers = { 'Content-Type': 'application/json' };
   if (token && token.trim()) {
@@ -49,10 +48,10 @@ export function applyTenantCode(url, tenantCode) {
   return u.toString();
 }
 
-// 构造完整的上行 URL（HTTP ingest 端点 + channel/account_id/conversation_id 全部 query 参数）。
+// 构造完整的上行 URL（gateway 端点 + channel/account_id/conversation_id 全部 query 参数）。
 //
-// 文档源：DEFAULT_USER_SERVER.baseUrl（用户配置或默认）与 user-server internal/router/router.go:337
-// （POST /api/channelbus/ingest）严格对齐。
+// 文档源：DEFAULT_USER_SERVER.baseUrl（用户配置或默认）与 user-server/router 的
+// POST /api/channelbus/gateway 对齐。
 //
 // 入参：
 //   - serverUrl: 用户配置的 baseUrl（http/https/ws/wss 都接受，自动归一为 http(s)）
@@ -60,7 +59,7 @@ export function applyTenantCode(url, tenantCode) {
 //   - 识别码一律走 Header（X-Channel-Identify-Code + Authorization），绝不进 URL query。
 // 返回：完整 URL 字符串，可直接传给 fetch。
 function buildIngestUrl(serverUrl, params) {
-  const u = new URL(`${toHttpUrl(serverUrl)}${INGEST_PATH}`);
+  const u = new URL(`${toHttpUrl(serverUrl)}${GATEWAY_PATH}`);
   u.searchParams.set('channel', params.channel || '');
   u.searchParams.set('account_id', params.accountId || '');
   if (params.conversationId) u.searchParams.set('conversation_id', params.conversationId);
@@ -475,7 +474,7 @@ async function ackOutbox({ serverUrl, channel, accountId, token, tenantCode }, m
 }
 
 export {
-  INGEST_PATH,
+  GATEWAY_PATH,
   OUTBOX_PATH,
   HTTP_INGEST_DEFAULTS,
   buildIngestUrl,

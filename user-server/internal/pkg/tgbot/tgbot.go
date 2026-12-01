@@ -41,8 +41,12 @@ func InitTGBot(botToken string, groupID int64, proxyEnabled bool, proxyProto str
 		if err != nil {
 			return nil, fmt.Errorf("failed to obtain proxy dialer: %s", err)
 		}
+		contextDialer, ok := tgDialer.(proxy.ContextDialer)
+		if !ok {
+			return nil, fmt.Errorf("proxy dialer does not support context cancellation")
+		}
 		tgTransport := &http.Transport{
-			Dial: tgDialer.Dial,
+			DialContext: contextDialer.DialContext,
 		}
 		client.Transport = tgTransport
 	}

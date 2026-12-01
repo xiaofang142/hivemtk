@@ -25,7 +25,6 @@ import (
 
 // webChatReplyTimeout 访客链路等待 AI 回复的上限。
 //
-// 默认 90s：2026-11-29 全链路实测冷启动模型首次回复 76–93s，旧 60s 会在
 // AI 已生成的情况下取消上下文，用户收到空回复（ai_replied=false）。
 // 可用 WEB_CHAT_AI_TIMEOUT_SECONDS 覆盖；夹在 30–300s，避免 0/负数立即取消
 // 或无限占用 HTTP 连接。
@@ -65,8 +64,8 @@ type VisitorChatService struct {
 	agentBindingSvc *ChannelAgentBindingService
 	inboxConvRepo   *repository.InboxConversationRepository
 	leadMiningSvc   *Service
-	// ingressHandler 把网页客服入站归一进统一消息总线（G-02）。由 Router 注入
-	// InboxIngressService.HandleIngressMessage；nil 时保持旧行为（无总线归一）。
+	// ingressHandler 把网页客服入站归一进统一消息总线。由 Router 注入
+	// InboxIngressService.HandleIngressMessage；nil 时不做总线归一。
 	ingressHandler func(context.Context, *model.MessageEvent) error
 }
 
@@ -128,44 +127,32 @@ func (s *VisitorChatService) enrichVisitorCustomer(ctx context.Context, cust *mo
 	if cust == nil || session == nil {
 		return nil
 	}
-	changed := false
 	if cust.Name == "" && session.UserName != "" {
 		cust.Name = session.UserName
-		changed = true
 	}
 	if cust.Phone == "" && session.UserPhone != "" {
 		cust.Phone = session.UserPhone
-		changed = true
 	}
 	if cust.Email == "" && session.UserEmail != "" {
 		cust.Email = session.UserEmail
-		changed = true
 	}
 	if cust.SourceChannel == "" {
 		cust.SourceChannel = string(model.PlatformWebEmbed)
-		changed = true
 	}
 	if cust.SourceAccountID == "" {
 		cust.SourceAccountID = session.AccountID
-		changed = true
 	}
 	if cust.SourceConversationID == "" {
 		cust.SourceConversationID = session.SessionID
-		changed = true
 	}
 	now := time.Now()
 	if cust.FirstTouchAt == nil {
 		cust.FirstTouchAt = &now
-		changed = true
 	}
+	// 每次触达都刷新时间并落库，不依赖档案字段是否有补全。
 	cust.LastTouchAt = &now
-	changed = true
 	if merged := visitorTimezoneAttrs(cust.CustomAttributes, tz); merged != cust.CustomAttributes {
 		cust.CustomAttributes = merged
-		changed = true
-	}
-	if !changed {
-		return nil
 	}
 	return s.customerRepo.Update(ctx, cust)
 }
@@ -192,19 +179,6 @@ func visitorTimezoneAttrs(existing, tz string) string {
 		return existing
 	}
 	return string(out)
-}
-
-// fillVisitorTimezone 老访客补时区（缺才写；写失败静默——时区是增益数据不是业务数据）。
-func (s *VisitorChatService) fillVisitorTimezone(ctx context.Context, cust *model.Customer, tz string) {
-	if strings.TrimSpace(tz) == "" || cust == nil {
-		return
-	}
-	merged := visitorTimezoneAttrs(cust.CustomAttributes, tz)
-	if merged == cust.CustomAttributes {
-		return
-	}
-	cust.CustomAttributes = merged
-	_ = s.customerRepo.Update(ctx, cust)
 }
 
 // SetOrchestrator 注入编排器（用于循环依赖解耦）
@@ -247,7 +221,6 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		ConversationID: session.SessionID,
 		// 总线落库的 account_id 只认 Extra（persistMessageWithLeadEligibility 从
 		// Extra["account_id"] 取值，缺省归一为 "default"）。不写就会与
-		// syncToInbox 用渠道 UUID 建的行分裂成两行（2026-11-28 深审计实测）。
 		//
 		// account_namespace 显式声明 "channel"：session.AccountID 现在是
 		// channel_accounts.id（十进制串）——与四条入站链路同一个账号主键。
@@ -408,7 +381,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 		if err == nil && existing != nil {
 			online, _ := s.countOnlineAgents(ctx)
 
-			token, terr := GenerateVisitorToken(channel.ChannelID, req.VisitorID, existing.SessionID)
+			token, terr := GenerateVisitorToken(strings.TrimSpace(req.ChannelID), req.VisitorID, existing.SessionID)
 			if terr != nil {
 				return nil, fmt.Errorf("生成 visitor_token 失败: %w", terr)
 			}
@@ -471,7 +444,7 @@ func (s *VisitorChatService) OpenSession(ctx context.Context, req *VisitorOpenSe
 
 	_ = session
 
-	token, err := GenerateVisitorToken(channel.ChannelID, req.VisitorID, session.SessionID)
+	token, err := GenerateVisitorToken(strings.TrimSpace(req.ChannelID), req.VisitorID, session.SessionID)
 	if err != nil {
 
 		return nil, fmt.Errorf("生成 visitor_token 失败: %w", err)
@@ -534,7 +507,7 @@ func (s *VisitorChatService) ExchangeVisitorToken(ctx context.Context, channelID
 	if err != nil {
 		return "", err
 	}
-	token, err := GenerateVisitorToken(session.AccountID, visitorID, session.SessionID)
+	token, err := GenerateVisitorToken(channelID, visitorID, session.SessionID)
 	if err != nil {
 		return "", fmt.Errorf("生成 visitor_token 失败: %w", err)
 	}
@@ -557,16 +530,6 @@ type VisitorSendMessageRequest struct {
 	// 变更；有值时写入客户档案 custom_attributes.timezone，供触达静默窗口按
 	// 访客当地时区判定（写入点见 ensureVisitorCustomer）。
 	Timezone string `json:"timezone,omitempty"`
-}
-
-// VisitorWsTicketRequest 访客 WS ticket 铸造请求（2026-11-15 审计 L7）。
-// 三元组必须与随后 /api/ws/visitor 连接参数完全一致——ticket 铸造时按它们
-// 绑定 visitor_token，连接时按它们核对，转用到他人会话即拒。
-type VisitorWsTicketRequest struct {
-	ChannelID    string `json:"channel_id" binding:"required"`
-	VisitorID    string `json:"visitor_id" binding:"required"`
-	SessionID    string `json:"session_id" binding:"required"`
-	VisitorToken string `json:"visitor_token"`
 }
 
 // VisitorSendMessageResult 访客发送消息结果
@@ -606,7 +569,6 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		return nil, fmt.Errorf("会话状态 %s 不允许发送消息，请开启新会话", session.Status)
 	}
 
-	// media_url 白名单校验（2026-11-15 审计 M-2）：此前完全零校验，任意串（含
 	// javascript:/data: 伪协议、外站钓鱼 URL）原样落库，坐席工作台/访客挂件按
 	// media_type 渲染成图片/文件卡片点击即触发。口径：空值放行；相对路径只认
 	// /files/ 前缀（本地存储交付形态）；绝对 URL 仅 http/https 且 host 必须命中
@@ -659,7 +621,6 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 	// 保留，避免同一条访客消息被发掘两次。
 	s.reportToMessageBus(ctx, req, session, userMsg, contentType)
 	// 有 ingress 时收件箱会话由总线的 UpsertFromHubMessage 维护；再调 syncToInbox
-	// 会对同一条入站重复 +1（深审计实测 total=3/unread=2，实际只有 1 问 1 答）。
 	if s.ingressHandler == nil {
 		s.syncToInbox(ctx, session, req.Content)
 	}
@@ -744,9 +705,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		}, nil
 	}
 
-	_ = websocket.SendToVisitor(websocket.TypeAITyping, map[string]any{"typing": true}, session.SessionID)
 	defer func() {
-		_ = websocket.SendToVisitor(websocket.TypeAITyping, map[string]any{"typing": false}, session.SessionID)
 	}()
 
 	// 账号键取会话自身携带的（写会话时已统一为 channel_accounts.id），
@@ -835,11 +794,6 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		// T2：引用随回复完整落定后的尾帧下发（RAGFlow 式 reference 范式，
 		// 复用 message 帧不新增 type，旧前端忽略未知字段）。
 		if len(handleResult.Citations) > 0 {
-			_ = websocket.SendToVisitor(websocket.TypeNewMessage, map[string]any{
-				"session_id": session.SessionID,
-				"message":    result.AIResponse,
-				"citations":  handleResult.Citations,
-			}, session.SessionID)
 		}
 	}
 
@@ -1012,10 +966,6 @@ func (s *VisitorChatService) RequestHumanTransfer(ctx context.Context, channelID
 	if err := s.sessionSvc.AutoAssign(ctx, session.ID); err != nil {
 		_ = s.sessionRepo.UpdateStatus(ctx, session.ID, model.SessionStatusWaiting)
 		_ = s.sessionRepo.UpdateHandlerType(ctx, session.ID, model.HandlerTypeHuman)
-		_ = websocket.SendToVisitor(websocket.TypeMessage, map[string]any{
-			"session_id": session.SessionID,
-			"system_msg": "正在为您转接人工客服，请稍候...",
-		}, session.SessionID)
 	}
 
 	return nil
@@ -1072,8 +1022,6 @@ func shouldForceTransferByKeywords(content string) bool {
 	return MatchTransferKeywords(content)
 }
 
-// validateVisitorMediaURL 访客消息 media_url 白名单校验（2026-11-15 审计 M-2）。
-//
 // 规则（见 SendMessage 调用点注释）：
 //   - 空 ⇒ 放行（纯文本消息）；
 //   - 以 "/files/" 开头的站内相对路径 ⇒ 放行（本地存储驱动签发的公开交付形态）；
@@ -1103,10 +1051,8 @@ func validateVisitorMediaURL(ctx context.Context, mediaURL string) error {
 	}
 
 	allowed := map[string]bool{}
-	// 域白名单唯一数据源改为租户级 obs_config 默认行（2026-11-17 SaaS 配置面改造 B1：
 	// config.yaml storage.qiniu 节与 QINIU_* env 已退役，此处的 cfg.Storage 引用随之失效）。
 	// ctx 必须是请求上下文：obs_config 走租户隔离回调读 ctx（on 模式下
-	// Background 会绕过租户过滤/取错租户，2026-11-18 六审修复）。
 	if oc, err := repository.NewObsUploadConfigRepository().GetDefaultForUpload(ctx); err == nil && oc != nil {
 		if d := strings.TrimSpace(oc.Domain); d != "" {
 			allowed[strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://"), "/"))] = true

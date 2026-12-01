@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/config"
 	bizerr "hivemtk-user/internal/domain/errors"
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/errhttp"
@@ -97,7 +98,7 @@ func (ctrl *AIAgentController) FindByCode(c *gin.Context) {
 		return
 	}
 	// S026-03：与 Get/List 同一脱敏口径（此前遗漏的读取路径同样会带出 key）。
-	response.Success(c, agent.SanitizeForResponse(), "获取成功")
+	response.Success(c, model.SanitizeAIAgentForResponse(agent), "获取成功")
 }
 
 // ListEnabled godoc
@@ -140,7 +141,7 @@ func (ctrl *AIAgentController) Get(c *gin.Context) {
 		return
 	}
 	// S026-03：详情是最容易被逐页截图/落 APM 的读取路径，key 必须掩码。
-	response.Success(c, agent.SanitizeForResponse(), "获取成功")
+	response.Success(c, model.SanitizeAIAgentForResponse(agent), "获取成功")
 }
 
 // temperatureOrDefault 三态浮点落到「默认值」：nil（未传）= def；显式 0 原样保留。
@@ -282,7 +283,7 @@ func (ctrl *AIAgentController) Create(c *gin.Context) {
 		return
 	}
 	// S026-03：创建回显脱敏，只回 api_key_set。
-	response.Success(c, agent.SanitizeForResponse(), "创建成功")
+	response.Success(c, model.SanitizeAIAgentForResponse(agent), "创建成功")
 }
 
 // @Summary      更新 AI 智能体
@@ -431,7 +432,7 @@ func (ctrl *AIAgentController) Update(c *gin.Context) {
 		return
 	}
 	// S026-03：回显同样脱敏。
-	response.Success(c, existing.SanitizeForResponse(), "更新成功")
+	response.Success(c, model.SanitizeAIAgentForResponse(existing), "更新成功")
 }
 
 // @Summary      删除 AI 智能体
@@ -544,8 +545,8 @@ func (ctrl *AIAgentController) GetContext(c *gin.Context) {
 		return
 	}
 	// S026-03：AgentContext 与 Get 同源（含 llm_provider_config），同样脱敏。
-	// SanitizeForResponse 返回副本，service 缓存里的真实 key 不受影响。
-	response.Success(c, ctx.SanitizeForResponse(), "加载成功")
+	// SanitizeAgentContextForResponse 返回副本，service 缓存里的真实 key 不受影响。
+	response.Success(c, dto.SanitizeAgentContextForResponse(ctx), "加载成功")
 }
 
 type ChannelAgentBindingController struct {

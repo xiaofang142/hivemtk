@@ -5,7 +5,7 @@ import "reflect"
 // sliceValue 解引用指针，返回底层切片值（GORM Find 要求 Dest 为切片指针）
 func sliceValue(dest any) reflect.Value {
 	v := reflect.ValueOf(dest)
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	return v

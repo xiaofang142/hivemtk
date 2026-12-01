@@ -370,39 +370,46 @@ dev-down:
 # 上一版是死 pin v2.1.6：它由 go1.24 构建，跑本仓声明的 go1.25 直接
 # `can't load config: the Go language version ... is lower than the targeted Go version`，
 # 于是 `make lint` 从来没真正分析过任何东西，却仍然"退出 0"（第二十五轮实测）。
-GOLANGCI_LINT_VERSION := v2.10.0
+GOLANGCI_LINT_VERSION := v2.14.0
 
-# golangci-lint 是编译好的二进制，内嵌自己构建版的 go/types；它读 stdlib 源码/导出
-# 数据的 GOROOT 却来自 PATH 上的 go（go env GOROOT 不触发工具链切换）。系统 Go 一旦
-# 比 v2.10.0 的构建版（go1.26.10）新（本机已装 go1.27.0），导出数据版本对不上，
-# typechecking 全量报错但 lint 仍打印 "0 issues." 退出 0——与 v2.1.6 同型的**假绿**
-# （2026-11-18 审计轮实测：假绿期间入库 8 处 gofmt + 6 处 unused，真实分析后现形）。
-# 治法=按 go.mod 的 toolchain 行把 GOTOOLCHAIN 钉到与二进制一致的版本，单一事实源；
+# 编译器和内嵌解析器都必须兼容项目工具链。v2.10.0 即使用 go1.27.4 重编，
+# 其 x/tools v0.42.0 仍只能读 V2，导入 unicode 的 Go1.27.4 V5 数据会 typecheck 失败。
+# v2.13.2 的 x/tools v0.49.0 也只到 V4；固定 v2.14.0 的 v0.50.0 才支持 V5。
+# 安装和执行均使用 go.mod 的 toolchain，并核对二进制自身的构建版本；
+# 只在执行时设置 GOTOOLCHAIN 无法替换已编入二进制的分析器。
 # 命令行 --timeout 覆盖 .golangci.yml 的 5m（大仓全量 typechecking 慢，负载下 5m/10m 实测都不够）。
 GOLANGCI_TOOLCHAIN := $(shell awk '$$1=="toolchain"{print $$2; exit}' user-server/go.mod)
 
 lint-install:
-	@which golangci-lint >/dev/null 2>&1 || go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	@which golangci-lint >/dev/null 2>&1 || GOTOOLCHAIN=$(GOLANGCI_TOOLCHAIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 # lint-install 只在"PATH 上完全没有二进制"时才装，版本漂移到这里强制对齐
 lint-install-force:
-	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	@GOTOOLCHAIN=$(GOLANGCI_TOOLCHAIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 # 版本守卫：CI 按 workflow 的 pin 跑分析，本地按 PATH 上的二进制跑，两边不一致
 # 等于两套护栏 —— "本地绿 / CI 红"就是这么来的。所以 lint 前先把两边对一次。
 lint-version-check:
 	@ci=$$(awk '/^ +version: v[0-9]+\.[0-9]+\.[0-9]+/ {sub(/^ +version: v/, ""); print; exit}' .github/workflows/user-server-ci.yml); \
-	local_ver=$$(golangci-lint --version 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($$i == "version") {print $$(i+1); exit}}'); \
+	version_output=$$(golangci-lint --version 2>/dev/null); \
+	local_ver=$$(printf '%s\n' "$$version_output" | awk '{for (i = 1; i <= NF; i++) if ($$i == "version") {print $$(i+1); exit}}'); \
+	build_go=$$(printf '%s\n' "$$version_output" | awk '{for (i = 1; i <= NF; i++) if ($$i == "with") {print $$(i+1); exit}}'); \
 	if [ -z "$$ci" ]; then \
 		echo "❌ 解析不到 CI 的 golangci-lint 版本 pin（workflow 里那行 version: vA.B.C 被改了？）"; exit 1; \
+	fi; \
+	if [ "v$$ci" != "$(GOLANGCI_LINT_VERSION)" ]; then \
+		printf '%s\n' "❌ golangci-lint 安装版本漂移：Makefile=$(GOLANGCI_LINT_VERSION) CI=v$${ci}，请同步固定版本"; exit 1; \
 	fi; \
 	if [ -z "$$local_ver" ]; then \
 		echo "❌ 本机没有 golangci-lint，执行 make lint-install-force（装 $$ci）"; exit 1; \
 	fi; \
 	if [ "$$ci" != "$$local_ver" ]; then \
-		echo "❌ golangci-lint 版本漂移：CI=$$ci 本机=$$local_ver，执行 make lint-install-force"; exit 1; \
+		printf '%s\n' "❌ golangci-lint 版本漂移：CI=$${ci} 本机=$${local_ver}，执行 make lint-install-force"; exit 1; \
 	fi; \
-	echo "✅ golangci-lint 版本与 CI 一致：$$ci"
+	if [ -z "$(GOLANGCI_TOOLCHAIN)" ] || [ "$$build_go" != "$(GOLANGCI_TOOLCHAIN)" ]; then \
+		printf '%s\n' "❌ golangci-lint 构建工具链不匹配：项目=$(GOLANGCI_TOOLCHAIN) 本机=$${build_go}，执行 make lint-install-force"; exit 1; \
+	fi; \
+	printf '%s\n' "✅ golangci-lint 版本与 CI 一致：$${ci}，构建工具链=$${build_go}"
 
 # 架构护栏：分层依赖方向 + depguard 规则（提交前必跑）
 lint: lint-install lint-version-check
@@ -505,8 +512,8 @@ test-env:
 	@if [ -z "$$POSTGRES_TEST_PASSWORD" ] && [ -f .env ]; then \
 		_password=$$(grep -E "^POSTGRES_PASSWORD=" .env | head -1 | cut -d= -f2-); \
 		if [ -n "$$_password" ]; then \
-			echo "[test-env] POSTGRES_PASSWORD 在 .env 中找到；make 无法向父 shell 导出，请复制执行下面这行：" \
-			echo "  export POSTGRES_TEST_PASSWORD=\"$$_password\""; \
+			printf '%s\n' '[test-env] .env 中已找到口令；请在当前 shell 执行下面的命令（不显示口令）：' \
+			'  export POSTGRES_TEST_PASSWORD="$$(grep -E "^POSTGRES_PASSWORD=" .env | head -1 | cut -d= -f2-)"'; \
 		else echo "[test-env] .env 无 POSTGRES_PASSWORD"; fi; \
 	elif [ -n "$$POSTGRES_TEST_PASSWORD" ]; then echo "[test-env] POSTGRES_TEST_PASSWORD 已设置"; \
 	else echo "[test-env] 未找到 .env 且 POSTGRES_TEST_PASSWORD 未设置"; fi

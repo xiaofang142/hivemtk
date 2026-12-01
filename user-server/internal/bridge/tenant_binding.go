@@ -19,7 +19,7 @@ import (
 	"hivemtk-user/internal/service"
 )
 
-// 桥接扩展只带一枚实例级凭证（X-Bridge-Token，判据见 middleware.BridgeIngressGuard）：
+// 桥接扩展只带一枚实例级凭证（X-Channel-Identify-Code，判据见 middleware.BridgeIngressGuard）：
 // 它证明"这台机器允许上报"，不证明"这一条会话属于哪个租户"。on 模式下归属只能由
 // 上报的 (channel, account_id) 自证（specs/001-saas-multi-tenant T023）：
 //
@@ -56,6 +56,8 @@ type BridgeResolvedIdentity struct {
 	Channel      string
 	AccountID    string
 	IdentifyCode string
+	// ClientSource 仅由已验证账号所属渠道派生，不接受请求中的来源声明。
+	ClientSource string
 }
 
 // bridgeResolvedTenantCtx 在已由识别码证明租户后派生内部读取 ctx。OnlyTenant 会剥离
@@ -167,7 +169,9 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 	if resolvedChannel == "" && resolved.ChannelID > 0 {
 		resolvedChannel = NormalizeBridgeChannel(fmt.Sprintf("channel-%d", resolved.ChannelID))
 	}
+	clientSource := ""
 	if resolvedChannel == "sagex" || resolvedChannel == fmt.Sprintf("sagex-t%d", resolved.TenantID) {
+		clientSource = "sagex"
 		// 历史 SageX 绑定只证明租户和账号；同一服务会上报 QQ、个人微信。
 		// 必须使用每条消息的真实平台，不能把服务编码写成渠道。
 		switch NormalizeBridgeChannel(channel) {
@@ -210,7 +214,7 @@ func resolveBridgeIdentity(rctx context.Context, channel, accountID, _codeHint, 
 			}
 		}
 	}
-	id := &BridgeResolvedIdentity{TenantID: resolved.TenantID, Channel: resolvedChannel, AccountID: resolvedAccountID, IdentifyCode: resolved.IdentifyCode}
+	id := &BridgeResolvedIdentity{TenantID: resolved.TenantID, Channel: resolvedChannel, AccountID: resolvedAccountID, IdentifyCode: resolved.IdentifyCode, ClientSource: clientSource}
 	if !tenant.IsMultiTenant() {
 		return rctx, false, id, nil
 	}
@@ -241,9 +245,9 @@ func bindBridgeOutboundTenant(ctx context.Context) context.Context {
 
 // bindBridgeTenant 解析 (channel, accountID) 的归属租户并绑定进请求上下文。
 //
-// 返回的 ctx 与就地改写后的 c.Request 携带同一个租户：handler 里既有"用返回值"的
-// 链路，也有直接取 c.Request.Context() 的链路（异步账号注册、SSE 心跳刷新），
-// 两处必须看到同一个租户，否则会出现"消息落进 A、在线位刷到 B"。
+// 返回的 ctx 与就地改写后的 c.Request 携带同一个租户：handler 里既有“用返回值”的
+// 链路，也有直接取 c.Request.Context() 的链路，两处必须看到同一个租户，
+// 否则会出现“消息落进 A、在线位刷到 B”。
 //
 // channel 必须是 NormalizeBridgeChannel 之后的规范名：bridge_accounts 只存规范渠道，
 // 别名（douyin_web）会让自证查不到行，把已注册的账号误判成首次注册。
@@ -263,16 +267,10 @@ func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Contex
 	return bound, nil
 }
 
-// BridgeTenantForRequest 是渠道网关 WS 传输的租户绑定入口（由 router 注入，
-// 判据见 channelgw.WSTransport.TenantBinder）。
-//
-// WS 的 channel/account_id 来自 register 帧而不是 URL 路径，所以自证只能在读到
-// register 帧之后做；首次注册（库里还没有账号行）的租户短码走握手 URL：
-// `?tenant_code=xxx` 或握手请求头 `X-Tenant-Code`。
+// BridgeTenantForRequest 按识别码解析渠道/账号归属，供桥接健康检查等入口使用。
 //
 // 返回的 BoundIdentity 是识别码证明的权威身份：AccountID 为内部账号行 ID，
-// AccountRef 为 register 帧自报原文（由 channelgw 复核两者指向同一账号）。
-// 无识别码时返回 nil 身份，由 channelgw 按 on/off 模式决定拒绝或沿用帧值。
+// AccountRef 为请求自报原文。无识别码时返回 nil 身份，由调用方按 on/off 模式处理。
 func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context.Context, *channelgw.BoundIdentity, error) {
 	rctx := r.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(r)

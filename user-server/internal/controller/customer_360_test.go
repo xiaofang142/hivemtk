@@ -80,8 +80,6 @@ func setupCustomer360TestDB(t *testing.T) *gorm.DB {
 		&model.SessionMessage{},
 		&model.Clue{},
 		&model.Order{},
-		&model.UnifiedMessage{},
-		&model.UnifiedReply{},
 		&model.UserTag{},
 		&model.SystemUser{},
 	)

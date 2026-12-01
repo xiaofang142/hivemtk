@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 
@@ -35,15 +37,47 @@ func newVisitorTokenTestService(t *testing.T) (*VisitorChatService, *gorm.DB) {
 		&model.SessionMessage{},
 		&model.AgentStatus{},
 		&model.AISuggestion{},
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.ChatChannel{},
 		&model.QuickReply{},
 		&model.SessionTag{},
 		// OpenSession 有黑名单前置校验，缺这张表会直接报 relation 不存在
 		&model.UserBlacklist{},
 		&model.CSATSurvey{},
+		&model.Customer{},
+		&model.InboxConversation{},
+		&model.MessageHub{},
 	)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
+	channel := &model.Channel{ID: 101, Name: "网页", Code: "web_embed", Type: "dm", Enabled: true}
+	if err := database.Create(channel).Error; err != nil {
+		t.Fatalf("seed web_embed channel: %v", err)
+	}
+	account := &model.ChannelAccount{
+		ID:           201,
+		ChannelID:    channel.ID,
+		Name:         "默认网页账号",
+		Type:         "dm",
+		Status:       1,
+		IdentifyCode: "test-default-web-embed",
+		OwnerUserIDs: model.JSONStrings{},
+		DataScope:    "{}",
+	}
+	if err := database.Create(account).Error; err != nil {
+		t.Fatalf("seed channel account: %v", err)
+	}
+	if err := database.Create(&model.ChatChannel{
+		ID:              301,
+		ChannelID:       "visitor-token-channel",
+		ChannelName:     "访客换证测试渠道",
+		AppKey:          "visitor-token-key",
+		Status:          model.ChatChannelStatusActive,
+		LinkedAccountID: &account.ID,
+	}).Error; err != nil {
+		t.Fatalf("seed default chat channel: %v", err)
+	}
 
 	channelSvc := MustNewChatChannelService(repository.NewChatChannelRepositoryWithDB(database))
 	svc := NewVisitorChatService(channelSvc, nil, NewChannelAgentBindingService())
@@ -69,10 +103,50 @@ func openFreshSession(t *testing.T, svc *VisitorChatService, channelID, visitorI
 	return res.Session.SessionID, res.VisitorToken
 }
 
+// 新建、续接、换证都绑定调用方已经解析成功的同一渠道引用；不能混用三张表的主键。
+func TestVisitorChatService_OpenSessionTokenUsesResolvedRequestReference(t *testing.T) {
+	svc, _ := newVisitorTokenTestService(t)
+	ctx := tenant.WithTenantID(context.Background(), 1)
+	for _, ref := range []string{"visitor-token-channel", "301"} {
+		t.Run(ref, func(t *testing.T) {
+			visitorID := "token-ref-" + ref
+			result, err := svc.OpenSession(ctx, &VisitorOpenSessionRequest{ChannelID: ref, VisitorID: visitorID})
+			if err != nil || result == nil || result.Session == nil {
+				t.Fatalf("有效展示渠道引用必须能新建会话: result=%+v err=%v", result, err)
+			}
+			if result.Session.AccountID != "201" || !result.IsNewSession {
+				t.Fatalf("会话必须归属显式 linked_account_id: %+v", result)
+			}
+			if err := ValidateVisitorToken(result.VisitorToken, ref, visitorID, result.Session.SessionID); err != nil {
+				t.Fatalf("OpenSession token 必须通过同一请求引用校验: %v", err)
+			}
+			for _, wrongKey := range []string{"101", "201", "other-widget"} {
+				if err := ValidateVisitorToken(result.VisitorToken, wrongKey, visitorID, result.Session.SessionID); err == nil {
+					t.Fatalf("token 不得在其他渠道/账号键下有效: %s", wrongKey)
+				}
+			}
+			resumed, err := svc.OpenSession(ctx, &VisitorOpenSessionRequest{ChannelID: ref, VisitorID: visitorID, Resume: true})
+			if err != nil || resumed == nil || resumed.Session == nil || resumed.IsNewSession || resumed.Session.SessionID != result.Session.SessionID {
+				t.Fatalf("必须续接本人会话: result=%+v err=%v", resumed, err)
+			}
+			if err := ValidateVisitorToken(resumed.VisitorToken, ref, visitorID, result.Session.SessionID); err != nil {
+				t.Fatalf("续接 token 必须沿用同一请求引用: %v", err)
+			}
+			token, err := svc.ExchangeVisitorToken(ctx, ref, visitorID, result.Session.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateVisitorToken(token, ref, visitorID, result.Session.SessionID); err != nil {
+				t.Fatalf("换证必须沿用同一请求引用: %v", err)
+			}
+		})
+	}
+}
+
 func TestVisitorChatService_ExchangeVisitorToken(t *testing.T) {
 	svc, database := newVisitorTokenTestService(t)
 	ctx := context.Background()
-	const channelID = "default"
+	const channelID = "visitor-token-channel"
 
 	stamp := time.Now().Format("150405.000")
 	visitorA := "v_exchange_a_" + stamp
@@ -80,6 +154,14 @@ func TestVisitorChatService_ExchangeVisitorToken(t *testing.T) {
 
 	olderID, _ := openFreshSession(t, svc, channelID, visitorA)
 	newerID, newerToken := openFreshSession(t, svc, channelID, visitorA)
+	channel, err := svc.resolveChannel(ctx, channelID)
+	if err != nil || channel.LinkedAccountID == nil {
+		t.Fatalf("夹具必须显式关联渠道账号: channel=%+v err=%v", channel, err)
+	}
+	older, err := svc.GetSessionByVisitorSessionID(ctx, channelID, visitorA, olderID)
+	if err != nil || older.AccountID != strconv.FormatUint(uint64(*channel.LinkedAccountID), 10) {
+		t.Fatalf("会话必须归属 linked_account_id: session=%+v err=%v", older, err)
+	}
 	if olderID == newerID {
 		t.Fatalf("两次 OpenSession 拿到同一条会话，用例前提不成立（id=%s）", olderID)
 	}

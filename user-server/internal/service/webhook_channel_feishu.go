@@ -21,7 +21,6 @@ import (
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
-	"hivemtk-user/internal/repository"
 )
 
 func (s *WebhookService) getFeishuEncryptKey(ctx context.Context, accountID string) string {
@@ -37,22 +36,6 @@ func (s *WebhookService) getFeishuEncryptKey(ctx context.Context, accountID stri
 		return ""
 	}
 	return acc.EncryptKey
-}
-
-// getFeishuVerificationToken 取账号的 Verification Token（明文事件模式下唯一的来源凭证）。
-func (s *WebhookService) getFeishuVerificationToken(ctx context.Context, accountID string) string {
-	if s.feishuRepo == nil {
-		return ""
-	}
-	id, err := strconv.ParseUint(accountID, 10, 64)
-	if err != nil || id == 0 {
-		return ""
-	}
-	acc, err := s.feishuRepo.GetByID(ctx, uint(id))
-	if err != nil || acc == nil {
-		return ""
-	}
-	return acc.VerificationToken
 }
 
 // HandleFeishuURLVerification 处理飞书事件订阅的 POST url_verification 挑战。
@@ -241,23 +224,42 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 			hub.Extra["file_name"] = mediaName
 		}
 	}
-	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
-	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
-	// 这里是它们唯一的收敛点。
-	normalizeHubBeforePersist(hub)
-	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
-		if !repository.IsDuplicateKeyErr(err) {
-			return nil, err
+	// route 规则 / AI 触发决策 / 线索发掘 / 收件箱 upsert 全部由 InboxIngressService 完成。
+	//
+	// 改造前这里直写 message_hub，再手动 upsertInboxFromHub + notifyLeadMined：
+	// 字段能靠 normalizeHubBeforePersist 补丁兜住，但上面那 6 项业务能力一条都没有。
+	// 幂等由 ingress 钩子2 保证（msg_id 已存在即幂等跳过），不再吞 UNIQUE 冲突。
+	event := &model.MessageEvent{
+		EventID:        m.MessageID,
+		Channel:        model.ChannelFeishu,
+		SenderID:       senderID,
+		ConversationID: m.ChatID,
+		MsgType:        hubType,
+		Content:        content,
+		IsGroup:        m.ChatType == "group",
+		GroupID:        m.ChatID,
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id":     accountID,
+			"channel_msg_id": m.MessageID,
+		},
+	}
+	if mediaKey != "" {
+		event.Extra["file_key"] = mediaKey
+		event.Extra["message_id"] = m.MessageID
+		if mediaName != "" {
+			event.Extra["file_name"] = mediaName
 		}
 	}
-	// 媒体转存（best-effort）：异步下载飞书资源并回填长期 URL
+	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+		return nil, err
+	}
+
+	// 媒体转存（best-effort）：异步下载飞书资源并回填长期 URL。
+	// 必须在 ingress 之后：回填按 msg_id 找行，先落库再异步补，避免"行还没建好"的竞态。
 	if mediaKey != "" {
 		s.persistFeishuMediaAsync(ctx, accountID, m.MessageID, mediaKey, mediaResType, mediaName)
 	}
-	s.upsertInboxFromHub(ctx, hub, "")
-
-	// P0-c：落 hub 成功后统一走发掘出口（LeadDiscoveryService.Process → Service.Enqueue）。
-	s.notifyLeadMined(ctx, hub)
 
 	p.Content = content
 	p.Sender = senderID
@@ -499,8 +501,6 @@ func feishuPlatformEventType(h *struct {
 	return ""
 }
 
-// handleFeishuPlatformEvent 把平台事件交给中台分流（编辑/撤回走仓储，其余只审计）。
-//
 // 不进 message_hub：撤回的是一条已有消息（按 message_id 定位原行），
 // 成员变更不是消息，都不该在会话里多出一行。
 func (s *WebhookService) handleFeishuPlatformEvent(ctx context.Context, accountID, eventType, messageID, chatID string, h *struct {

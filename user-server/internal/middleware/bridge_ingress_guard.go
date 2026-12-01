@@ -17,9 +17,7 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// identifyCodeHeader / identifyCodeQuery 是三路消息入口统一的识别码携带形状。
-// 旧 Bridge 凭证头（X-Bridge-Token / bridge_token）在 T058 一次性替换后不再被
-// 读取——旧客户端请求会以「缺少识别码」401 被拒（SC-005：旧凭证识别成功率 0%）。
+// identifyCodeHeader / identifyCodeQuery 是消息入口统一的识别码携带形状。
 const (
 	identifyCodeHeader = "X-Channel-Identify-Code"
 	identifyCodeQuery  = "identify_code"
@@ -69,13 +67,17 @@ func extractIdentifyCode(c *gin.Context) string {
 	if ct := c.GetHeader("Content-Type"); !strings.Contains(strings.ToLower(ct), "json") {
 		return ""
 	}
-	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, identifyCodeBodyScanLimit))
+	originalBody := c.Request.Body
+	raw, err := io.ReadAll(io.LimitReader(originalBody, identifyCodeBodyScanLimit+1))
+	// 无论成功、超限还是读取出错，都保留已读前缀、剩余流及原始 Close。
+	c.Request.Body = &struct {
+		io.Reader
+		io.Closer
+	}{Reader: io.MultiReader(bytes.NewReader(raw), originalBody), Closer: originalBody}
 	if err != nil {
 		return ""
 	}
-	// 必须挂回去：控制器还要再解析一次。
-	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
-	if len(raw) == 0 {
+	if len(raw) == 0 || len(raw) > identifyCodeBodyScanLimit {
 		return ""
 	}
 	var probe struct {
@@ -88,8 +90,8 @@ func extractIdentifyCode(c *gin.Context) string {
 }
 
 // identifyCodeBodyScanLimit 扫 body 找识别码时最多读这么多字节。
-// 识别码是短串，没必要为它把 4MB 报文整个读进内存。
-const identifyCodeBodyScanLimit = 64 << 10
+// JSON 字段可位于任意位置，需要容纳完整的合法网关报文（上限 4MiB）。
+const identifyCodeBodyScanLimit = 4 << 20
 
 func BridgeIngressGuard() gin.HandlerFunc {
 	return bridgeIngressGuard(channelIdentifyCodeCandidates)

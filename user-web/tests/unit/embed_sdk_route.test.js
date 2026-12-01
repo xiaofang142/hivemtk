@@ -13,7 +13,7 @@ describe('SDK iframe 路由参数', () => {
     ['', 'zh-CN'],
     ['字面编码 %26 %25 与 +', 'zh-TW'],
   ])('真实 router 保留 welcome=%s 和语言=%s', async (welcome, lang) => {
-    const panel = new IframePanel({ apiBaseURL: 'https://chat.example.test', channelId: 'shop / &中文', welcome, lang })
+    const panel = new IframePanel({ apiBaseURL: 'https://chat.example.test', identifyCode: 'shop / &中文', welcome, lang })
     panels.push(panel)
     panel.create()
     const url = new URL(panel.iframe.src)

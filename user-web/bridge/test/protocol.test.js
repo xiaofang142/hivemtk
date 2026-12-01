@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FRAME, makeUnifiedMessage, parseUnifiedReply, SENDER, DIRECTION, RATE_LIMIT_DEFAULTS } from '../src/core/types.js';
+import { FRAME, makeIngestMessage, parseOutboundReply, SENDER, DIRECTION, RATE_LIMIT_DEFAULTS } from '../src/core/types.js';
 
 describe('协议常量对齐服务端', () => {
   it('帧类型与服务端 frames.go 一致', () => {
@@ -13,9 +13,9 @@ describe('协议常量对齐服务端', () => {
   });
 });
 
-describe('makeUnifiedMessage 字段对齐 UnifiedMessage', () => {
+describe('makeIngestMessage 字段对齐 IngestMessage', () => {
   it('输出服务端字段名（content/event_id/sender_id 而非 text/message_id）', () => {
-    const m = makeUnifiedMessage({
+    const m = makeIngestMessage({
       channel: 'douyin_web', account_id: 'A1', conversation_id: 'C1',
       event_id: 'M1', sender_type: SENDER.CUSTOMER, content: '你好',
       timestamp: 1700000000000,
@@ -32,20 +32,20 @@ describe('makeUnifiedMessage 字段对齐 UnifiedMessage', () => {
   });
 
   it('自己/AI 消息 sender_id 回退为 account_id', () => {
-    const m = makeUnifiedMessage({ channel: 'xhs_web', account_id: 'A2', conversation_id: 'C2', sender_type: SENDER.AGENT, content: '回复' });
+    const m = makeIngestMessage({ channel: 'xhs_web', account_id: 'A2', conversation_id: 'C2', sender_type: SENDER.AGENT, content: '回复' });
     expect(m.sender_id).toBe('A2');
     expect(m.direction).toBeUndefined();
   });
 
   it('history 帧携带 direction', () => {
-    const m = makeUnifiedMessage({ channel: 'tiktok_web', account_id: 'A3', conversation_id: 'C3', sender_type: SENDER.CUSTOMER, content: 'x', direction: DIRECTION.INBOUND });
+    const m = makeIngestMessage({ channel: 'tiktok_web', account_id: 'A3', conversation_id: 'C3', sender_type: SENDER.CUSTOMER, content: 'x', direction: DIRECTION.INBOUND });
     expect(m.direction).toBe('inbound');
   });
 });
 
-describe('parseUnifiedReply 读取服务端 content', () => {
+describe('parseOutboundReply 读取服务端 content', () => {
   it('读取 content（不是 text）', () => {
-    const r = parseUnifiedReply({ channel: 'xhs_web', account_id: 'A', conversation_id: 'C', content: '你好', msg_type: 'text', media_url: '', reply_to_event_id: 'M1' });
+    const r = parseOutboundReply({ channel: 'xhs_web', account_id: 'A', conversation_id: 'C', content: '你好', msg_type: 'text', media_url: '', reply_to_event_id: 'M1' });
     expect(r.content).toBe('你好');
     expect(r.conversation_id).toBe('C');
     expect(r.reply_to_event_id).toBe('M1');

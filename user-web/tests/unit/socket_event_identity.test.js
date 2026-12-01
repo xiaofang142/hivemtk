@@ -9,7 +9,6 @@ vi.mock('@/utils/runtimeConfig', () => ({
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ token: '' }) }))
 
 import AgentSocket from '@/utils/agentSocket'
-import { ChatSocket } from '@/utils/chatSocket'
 
 let sockets, connections
 
@@ -24,17 +23,15 @@ class SocketBoundary {
   }
 }
 
-function create(kind) {
+function create() {
   const received = vi.fn(), error = vi.fn(), disconnected = vi.fn()
-  const socket = kind === '坐席'
-    ? new AgentSocket('identity-agent', 'identity-agent', { onNewMessage: received, onError: error, onDisconnected: disconnected })
-    : new ChatSocket({ sessionId: 'identity-session', visitorId: 'identity-visitor', onMessage: received, onError: error, onDisconnected: disconnected })
+  const socket = new AgentSocket('identity-agent', 'identity-agent', { onNewMessage: received, onError: error, onDisconnected: disconnected })
   sockets.push(socket)
   return { socket, received, error, disconnected }
 }
 
-function message(kind, seq) {
-  return { data: JSON.stringify({ ...(kind === '坐席' ? { event: 'new_message' } : { type: 'message' }), seq, payload: { id: 'synthetic-message' } }) }
+function message(seq) {
+  return { data: JSON.stringify({ event: 'new_message', seq, payload: { id: 'synthetic-message' } }) }
 }
 
 beforeEach(() => {
@@ -55,9 +52,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe.each(['坐席', '访客'])('%s网络事件按当前连接身份隔离', kind => {
+describe('坐席网络事件按当前连接身份隔离', () => {
   it.each(['message', 'error', 'close'])('重连后旧 %s 不能改变新连接', async event => {
-    const { socket, received, error, disconnected } = create(kind)
+    const { socket, received, error, disconnected } = create()
     await socket.connect()
     const previous = connections.at(-1)
     previous.readyState = 3
@@ -69,16 +66,14 @@ describe.each(['坐席', '访客'])('%s网络事件按当前连接身份隔离',
     current.send.mockClear()
     const stopPing = vi.spyOn(socket, 'stopPing')
     const reconnect = vi.spyOn(socket, 'scheduleReconnect')
-    const refresh = kind === '访客' ? vi.spyOn(socket, '_tryRefreshTokenAndReconnect') : null
-    if (event === 'message') previous.onmessage(message(kind, 11))
+    if (event === 'message') previous.onmessage(message(11))
     else if (event === 'error') previous.onerror(new Error('synthetic stale event'))
-    else previous.onclose({ code: kind === '访客' ? 1006 : 1000 })
+    else previous.onclose({ code: 1000 })
     expect(received).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
     expect(disconnected).not.toHaveBeenCalled()
     expect(stopPing).not.toHaveBeenCalled()
     expect(reconnect).not.toHaveBeenCalled()
-    if (refresh) expect(refresh).not.toHaveBeenCalled()
     expect(socket.connected).toBe(true)
     expect(socket.lastSeq).toBe(0)
     expect(socket.pendingAcks.size).toBe(0)
@@ -86,11 +81,11 @@ describe.each(['坐席', '访客'])('%s网络事件按当前连接身份隔离',
   })
 
   it('主动关闭后晚到消息不更新序号、回执或业务回调', async () => {
-    const { socket, received, error, disconnected } = create(kind)
+    const { socket, received, error, disconnected } = create()
     await socket.connect()
     const previous = connections.at(-1)
     socket.close()
-    previous.onmessage(message(kind, 23))
+    previous.onmessage(message(23))
     previous.onerror(new Error('synthetic closed event'))
     previous.onclose({ code: 1000 })
     expect(received).not.toHaveBeenCalled()
@@ -102,12 +97,12 @@ describe.each(['坐席', '访客'])('%s网络事件按当前连接身份隔离',
   })
 
   it('当前对象仍投递正常消息、错误和关闭通知', async () => {
-    const { socket, received, error, disconnected } = create(kind)
+    const { socket, received, error, disconnected } = create()
     await socket.connect()
     const current = connections.at(-1)
     current.readyState = WebSocket.OPEN
     current.onopen()
-    current.onmessage(message(kind, 31))
+    current.onmessage(message(31))
     expect(received).toHaveBeenCalledWith({ id: 'synthetic-message' })
     expect(socket.lastSeq).toBe(31)
     const failure = new Error('synthetic current event')

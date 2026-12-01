@@ -34,6 +34,9 @@ if (manifest.version !== version) {
 // 发 1.0.3 时又只改了标题、正文还是上一版内容 —— 两次都把变更说明说错。
 // 现在发版前必须为当前 package.json version 补一节，漏了 npm run release 直接红。
 const CHANGELOGS = {
+  '1.3.14': `- 四链路统一收尾：上行统一走 /api/channelbus/gateway，下行统一走 outbox 轮询 + ack 回执。
+- 移除访客 WebSocket 与旧 /api/bridge/* 线路残留，统一收件箱消息旅程与四链路契约对齐。
+- 修复渠道在线探针装配、访客 token 换发签名主体与重复消息回执判定。`,
   '1.3.13': `- 本轮扩展代码无功能变更；随平台/服务端发版同步版本。
 - 配套修复：平台商户身份不再被租户登记覆盖；租户注册 IP 改走可信 Docker 网关后记录真实公网 IP；
   签名心跳刷新商户 last_seen_at（活跃商户统计恢复）；租户列表新增「注册 IP」列；

@@ -234,6 +234,7 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 			// 先单独入站一帧建立去重锚点（跨批去重由进程缓存+库内约束双证），
 			// 再让混合批含「新帧 + 该锚点帧重放」→ 逐事件 accepted/duplicate 混合。
 			pre := &model.MessageEvent{
+				Extra:          map[string]any{"account_id": contractAccountID, "bridge": true},
 				EventID:        "contract-pre-" + t.Name(),
 				SessionID:      "sess-contract-pre",
 				Channel:        model.ChannelDouyin,
@@ -243,10 +244,12 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 				ConversationID: conv,
 				Timestamp:      time.Now(),
 			}
-			if _, err := p.IngestBatch(context.Background(), []*model.MessageEvent{pre}); err != nil {
+			seedCtx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), model.ChannelDouyin, contractAccountID)
+			if _, err := p.IngestBatch(seedCtx, []*model.MessageEvent{pre}); err != nil {
 				t.Fatalf("锚点帧入站失败: %v", err)
 			}
 			fresh := &model.MessageEvent{
+				Extra:          map[string]any{"account_id": contractAccountID, "bridge": true},
 				EventID:        "contract-mix-" + t.Name(),
 				SessionID:      "sess-contract-mix",
 				Channel:        model.ChannelDouyin,

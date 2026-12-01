@@ -6,14 +6,6 @@ import (
 	"time"
 )
 
-// ClientType 客户端类型
-type ClientType string
-
-const (
-	ClientTypeAgent   ClientType = "agent"
-	ClientTypeVisitor ClientType = "visitor"
-)
-
 // MsgType WebSocket 消息类型常量
 //
 // 统一管理各业务模块推送的消息类型字符串，

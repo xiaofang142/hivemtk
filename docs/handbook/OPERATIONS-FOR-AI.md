@@ -190,7 +190,7 @@ flowchart TB
 ### 场景 C：接入一个新渠道
 
 1. **先看 `docs/capabilities.md`**（`capregistry` 生成，勿手改）确认该渠道有没有真实能力，别接空气。
-2. 若是无 API 的网页渠道：走 Bridge（`internal/bridge/` + chrome 扩展 + `X-Bridge-Token` + `CORS_ALLOWED_EXTENSIONS` 白名单）。
+2. 若是无 API 的网页渠道：走 Bridge（`internal/bridge/` + chrome 扩展 + `X-Channel-Identify-Code` + `CORS_ALLOWED_EXTENSIONS` 白名单）。
 3. 若有 Webhook：`internal/controller/webhook.go` 加分支，**验签必做**；微信缺 secret 时 fail-closed，禁配 `ALLOW_INSECURE_WEBHOOK=true` 绕过。
 4. 若有官方 API：`internal/reach/` 或对应域加 sender，走统一降级链。
 5. 若该渠道**能力未开放**：按现有惯例让通配路由**固定返回 400**（快手/小红书/闲鱼就是这样），不要静默丢弃。

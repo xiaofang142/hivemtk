@@ -92,7 +92,7 @@ func TestSendOutbound_Bridge_UnknownChannelRejected(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -138,7 +138,7 @@ func TestSendOutbound_Bridge_SenderIDEqualsAccountID_NineChannels(t *testing.T) 
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -229,7 +229,7 @@ func TestSendOutbound_Bridge_ReplayKeepsSender(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -303,7 +303,7 @@ func TestSendOutbound_Bridge_MarkdownAlignedWithManualPath(t *testing.T) {
 	setupBridgeWhitelistForTest(t, "douyin")
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()

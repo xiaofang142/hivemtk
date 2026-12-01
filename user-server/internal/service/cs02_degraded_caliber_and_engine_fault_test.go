@@ -51,7 +51,7 @@ func cs02SetupEmptyEngine(t *testing.T, rag *fakeRAGSearcher) (*WebhookService, 
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
 		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},

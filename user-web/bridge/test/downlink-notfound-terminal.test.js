@@ -27,7 +27,6 @@ function makeChromeStorage() {
   };
 }
 
-let live = null;
 
 vi.mock('../src/core/http-ingest.js', () => ({
   getOutbox: vi.fn(),
@@ -39,14 +38,8 @@ vi.mock('../src/core/sanitize.js', () => ({
   stripMarkdownForDM: (t) => t,
 }));
 
-vi.mock('../src/core/sse-fetch-client.js', () => ({
-  connectSSE: (channel, accountId, opts) => new Promise(() => { live = { opts }; }),
-  getLastEventID: () => '',
-  setLastEventID: () => {},
-  stopSSE: () => false,
-}));
 
-import { pollDownlink, startSSEDelivery } from '../src/core/downlink.js';
+import { pollDownlink } from '../src/core/downlink.js';
 import { getOutbox, ackOutbox } from '../src/core/http-ingest.js';
 
 const cfg = () => async () => ({ serverUrl: 'http://localhost:8204', token: 't' });
@@ -109,26 +102,5 @@ describe('notFound 终态 ack', () => {
 
     const keys = (st._data.bridge_sent_nf_ackfail || []).map((e) => (Array.isArray(e) ? e[0] : e));
     expect(keys).not.toContain('m-nf3|c-gone2');
-  });
-
-  it('SSE：可见页上 notFound → ack failed（用 DB 会话归属，不是页面定位键）', async () => {
-    const stop = await startSSEDelivery('nf_sse', 'acc1', {
-      sendOutbound: async () => ({ ok: false, notFound: true, rateLimited: false }),
-    });
-    for (let i = 0; i < 20 && !live; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(live).toBeTruthy();
-
-    await live.opts.onMessage({
-      msg_id: 'm-nf4',
-      conversation_id: 'c-sse-gone',
-      content: '发不出去',
-    });
-    await stop();
-
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids, opts] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-nf4']);
-    expect(opts.status).toBe('failed');
-    expect(opts.items).toEqual([{ msg_id: 'm-nf4', conversation_id: 'c-sse-gone' }]);
   });
 });

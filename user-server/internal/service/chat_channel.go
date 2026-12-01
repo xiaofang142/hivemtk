@@ -39,6 +39,12 @@ type chatChannelStore interface {
 	IncrementSessionCount(ctx context.Context, channelID string) error
 }
 
+// chatChannelLinkedAccountStore 仅按已认证账号解析展示配置，不猜测其他表的主键。
+// 仓储必须在显式租户域按 linked_account_id 唯一查询；多行匹配必须返回歧义错误。
+type chatChannelLinkedAccountStore interface {
+	GetByLinkedAccountID(context.Context, uint) (*model.ChatChannel, error)
+}
+
 // ChatChannelService 客服 Web Widget 渠道管理服务
 //
 // 职责：
@@ -436,6 +442,39 @@ func (s *ChatChannelService) GetByChannelID(ctx context.Context, channelID strin
 	return ch, nil
 }
 
+// GetByLinkedAccountID 为已认证渠道账号读取唯一的 widget 展示配置。
+// 身份已由上游识别码确定，禁止退到系统作用域查找或自动创建默认渠道。
+func (s *ChatChannelService) GetByLinkedAccountID(ctx context.Context, accountID uint) (*model.ChatChannel, error) {
+	tenantID, bound := tenant.FromContext(ctx)
+	if !bound || tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("按关联账号读取展示渠道必须绑定租户且不能使用系统作用域")
+	}
+	if accountID == 0 {
+		return nil, errors.New("关联账号 ID 不能为空")
+	}
+	if s == nil {
+		return nil, errors.New("展示渠道服务未配置")
+	}
+	store, ok := s.repo.(chatChannelLinkedAccountStore)
+	if !ok {
+		return nil, errors.New("展示渠道仓储未配置关联账号查询")
+	}
+	channel, err := store.GetByLinkedAccountID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if channel == nil {
+		return nil, ErrChatChannelNotFound
+	}
+	if channel.TenantID != tenantID || channel.LinkedAccountID == nil || *channel.LinkedAccountID != accountID {
+		return nil, errors.New("展示渠道与已认证租户或账号不匹配")
+	}
+	if channel.ID == 0 || strings.TrimSpace(channel.ChannelID) == "" {
+		return nil, errors.New("展示渠道缺少有效标识")
+	}
+	return channel, nil
+}
+
 // GetByAppKey 根据 AppKey 查询
 func (s *ChatChannelService) GetByAppKey(ctx context.Context, appKey string) (*model.ChatChannel, error) {
 	if strings.TrimSpace(appKey) == "" {
@@ -452,35 +491,6 @@ func (s *ChatChannelService) GetByAppKey(ctx context.Context, appKey string) (*m
 		return nil, err
 	}
 	return channel, nil
-}
-
-// channelOwnerTenantForCreate 自动建渠道前必须有确定的归属租户。
-//
-// 为什么这条判据必须存在：SystemScope 下隔离 callback 会跳过 Create 的 tenant_id 填充，
-// 行于是落到列默认值 1 —— 每个租户首次接入时自动建的 default/卡片渠道全部建到租户 1
-// 名下，访客的会话与 AI 回复从此住在别人的租户里。宁可拒绝服务，也不替访客猜一个租户。
-//
-// off 模式恒返回默认租户 1，与列默认值同值 ⇒ 单租户部署行为零变更。
-func channelOwnerTenantForCreate(ctx context.Context) (uint, bool) {
-	if !tenant.IsMultiTenant() {
-		return tenant.DefaultTenantID, true
-	}
-	if tid, bound := tenant.FromContext(ctx); bound && tid != 0 {
-		return tid, true
-	}
-	return 0, false
-}
-
-type cardChannelMeta struct {
-	PlatformLabel string
-	ThemeColor    string
-}
-
-var cardChannelMetas = map[string]cardChannelMeta{
-	"douyin":      {PlatformLabel: "抖音", ThemeColor: "#000000"},
-	"kuaishou":    {PlatformLabel: "快手", ThemeColor: "#ff5000"},
-	"xiaohongshu": {PlatformLabel: "小红书", ThemeColor: "#ff2442"},
-	"xianyu":      {PlatformLabel: "闲鱼", ThemeColor: "#ff4400"},
 }
 
 // List 列出渠道

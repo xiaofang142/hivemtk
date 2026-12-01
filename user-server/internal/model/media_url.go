@@ -2,10 +2,8 @@ package model
 
 import "unicode/utf8"
 
-// MaxMediaURLLen media_url 列宽（message_hub / session_messages / unified_messages /
-// unified_replies 四处均为 varchar(500)，PG 按**字符**计数）。
-//
-// 2026-11-10 审计 F2：平台签名 URL（抖音 p3-sign…&x-expires=… 等）常超 500 字符，
+// MaxMediaURLLen media_url 列宽（message_hub / session_messages 均为 varchar(500)，
+// PG 按**字符**计数）。平台签名 URL 常超 500 字符，
 // 无截断时 INSERT 直接 22001 整条消息落库失败，uplink 重传永不收敛 —— 入库前必须统一收口。
 const MaxMediaURLLen = 500
 

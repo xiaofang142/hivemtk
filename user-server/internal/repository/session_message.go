@@ -69,7 +69,7 @@ func (r *SessionMessageRepository) Create(ctx context.Context, message *model.Se
 }
 
 // ListByCorrelationIDs 按跨来源 correlation 查询会话消息。
-// UnifiedMessageReader 用它补全未落 MessageHub 的 AI/人工出站，并据此与 hub 行去重。
+// MessageHistoryReader 用它补全未落 MessageHub 的 AI/人工出站，并据此与 hub 行去重。
 func (r *SessionMessageRepository) ListByCorrelationIDs(ctx context.Context, tenantID uint, correlationIDs []string, limit int) ([]model.SessionMessage, error) {
 	rows := []model.SessionMessage{}
 	if tenantID == 0 {

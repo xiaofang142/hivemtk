@@ -286,8 +286,8 @@ func main() {
 	}
 
 	// 最后一批：sales(1)+middleware(2)+knowledge(2) 五条走 provider 注入；
-	// channelgw.ws_push_interval / wecom.quota_degrade 走「读取函数自己读参数中心」的
-	// 直连范式，不需要装配（其中 ws_push_interval 原先的 key 与种子对不上，本轮已修正）。
+	// wecom.quota_degrade 走「读取函数自己读参数中心」的直连范式，不需要装配；
+	// channelgw.ws_push_interval 已随 channelgw/ws.go 删除而下架。
 	if wired := app.WireSalesMiddlewareKnowledgeWecomChannelGWConfigParams(); len(wired) > 0 {
 		logger.Info("[ConfigParam] sales/middleware/knowledge 组接线 " + strconv.Itoa(len(wired)) + " 条")
 	}

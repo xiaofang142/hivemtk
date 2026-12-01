@@ -58,7 +58,7 @@ const (
 
 	ChannelTiktok WebhookChannel = "tiktok"
 
-	// 2026-11 六渠道统一接待：桥接类（入站走 /api/bridge/ingest）+ 个人微信伴生。
+	// 桥接类渠道与个人微信伴生。
 	ChannelJD WebhookChannel = "jd"
 
 	ChannelBilibili WebhookChannel = "bilibili"
@@ -189,8 +189,6 @@ func (s *WebhookService) dispatchTelegram(ctx context.Context, accountID string,
 				}
 			}
 			s.upsertInboxFromHub(ctx, hub, fromName)
-			// 入群事件同时登记为平台事件（specs/024 T205）：审计/总线需要「谁什么时候进群」，
-			// 与上面那条 event 行不冲突（事件不分流到消息表，只写审计 + 投事件总线）。
 			s.recordTelegramMemberEvent(ctx, accountID, model.EventTypeGroupMemberJoined, hub, fromName)
 
 			// 门控群（方案 B 禁言中）：验证提示已由 HandleNewMembers 发出，
@@ -667,24 +665,8 @@ func (s *WebhookService) triggerTelegramJoinSales(ctx context.Context, accountID
 	}
 }
 
-func (s *WebhookService) getTelegramWebhookSecret(ctx context.Context, accountID string) string {
-	if s.telegramRepo == nil {
-		return ""
-	}
-	accID, err := strconv.ParseUint(accountID, 10, 64)
-	if err != nil || accID == 0 {
-		return ""
-	}
-	acc, err := s.telegramRepo.GetByID(ctx, uint(accID))
-	if err != nil {
-		return ""
-	}
-	return acc.WebhookSecret
-}
-
 // handleTelegramCallback 处理按钮回调（specs/024 T207/T210）。
 //
-// 顺序不可换：先登记（审计/交互行）再 ack。反过来的话 ack 成功后登记失败，
 // 平台不会再重投（已答复），这次点击就彻底查无实据。
 // ack 失败只记日志：平台侧会显示加载失败，但交互行仍是 pending，可人工重试或等过期清理。
 func (s *WebhookService) handleTelegramCallback(ctx context.Context, accountID string, u *telegram.Update) {
@@ -728,10 +710,7 @@ func (s *WebhookService) handleTelegramCallback(ctx context.Context, accountID s
 	}
 }
 
-// recordTelegramMemberEvent 把入群/退群登记为平台事件（审计 + 事件总线）。
-//
 // 保留既有 event 行的原因：入群欢迎语、门控禁言、线索挖掘都挂在那条 hub 行上，
-// 改成「只审计」会静默砍掉产品行为。这里做的是**追加**证据，不是替换路径。
 func (s *WebhookService) recordTelegramMemberEvent(ctx context.Context, accountID, eventType string, hub *model.MessageHub, senderName string) {
 	if hub == nil {
 		return

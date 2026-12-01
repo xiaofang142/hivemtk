@@ -136,8 +136,6 @@ func BridgeOnlineGraceWindow(ctx context.Context) time.Duration {
 
 // BridgeDeliverRateLimitParam / BridgeDeliverRateLimitDefault 是"服务端下发限速兜底"的唯一来源。
 //
-// 权威架构文档 BRIDGE-ARCHITECTURE-2026-08-14.md §4.2 明文承诺「限速（后端）：兜底 60/min
-// （防 AI 失控）」，但代码从未落地（2026-11-14 二次论证全库 grep 零命中）——本条补齐承诺。
 // 语义：单 (channel, account_id) 每 60s 内最多被认领下发 N 次（认领即「交给桥端去发」，
 // 计数口径= outbound 行 claimed_at）。前端本有拟人节奏限速（rate-limiter.js 三层），这里
 // 是服务端最后防线：前端被关闭/篡改/AI 批量误生成时不至于向平台页面倾泻消息。

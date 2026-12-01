@@ -1,7 +1,7 @@
 # HiveMtk 用户端 - FRP 私域部署指南
 
 > 适用对象：需要把部署在内网/NAT/家庭宽带环境的 HiveMtk 用户端，通过公网域名对外提供客服服务的运维/集成商
-> 关联文档：[部署方案_用户端.md](部署方案_用户端.md) / [CHAT_WIDGET_EMBED.md](../operations/CHAT_WIDGET_EMBED.md) / [ADR-011-chat-widget-embed.md](adr/ADR-011-chat-widget-embed.md)
+> 关联文档：[部署方案_用户端.md](部署方案_用户端.md) / [MESSAGE_BUS.md](MESSAGE_BUS.md) / [ADR-011-chat-widget-embed.md](adr/ADR-011-chat-widget-embed.md)
 
 ---
 
@@ -199,9 +199,9 @@ curl -I https://chat.example.com/embed/marketing-chat-widget.iife.js
 curl -I https://chat.example.com/chat/embed/default
 # 应返回 200(由 user-server 静态托管 + Vue hash 路由)
 
-# 4) WebSocket 测试(用 wscat)
-wscat -c "wss://chat.example.com/api/ws/visitor?session_id=test&visitor_id=test&channel_id=default"
-# 应能建立连接
+# 4) 访客聊天窗 HTTP 轮询入口
+curl -I "https://chat.example.com/chat/embed/default"
+# 应返回 200
 ```
 
 ---
@@ -310,9 +310,9 @@ curl -I https://chat.example.com/health
 curl -I http://127.0.0.1:8205/health
 # 200 OK
 
-# 3) WebSocket
-wscat -c "wss://chat.example.com/api/ws/visitor?session_id=test&visitor_id=test&channel_id=default"
-# 连接成功 + 收到 ping/pong
+# 3) 访客聊天窗
+curl -I "https://chat.example.com/chat/embed/default"
+# 应返回 200
 ```
 
 ---

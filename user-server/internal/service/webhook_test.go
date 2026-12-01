@@ -14,6 +14,7 @@ import (
 
 	"hivemtk-user/internal/model"
 
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 
 	"gorm.io/gorm"
@@ -27,7 +28,6 @@ func webhookTestSecret() string {
 func setupWebhookTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.WebhookEvent{},
-		&model.UnifiedMessage{},
 		&model.IntegrationAccount{},
 	)
 }
@@ -261,6 +261,41 @@ func TestWebhookService_Receive_DefaultEventType(t *testing.T) {
 	}
 }
 
+// durable admission 必须保存完整、可恢复的原始请求体，而不是仅保存展示预览。
+func TestWebhookService_Receive_PersistsCompleteRawBody(t *testing.T) {
+	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
+	setupWebhookTestDB(t)
+	s := NewWebhookService()
+	defer s.Stop(context.Background())
+	// 让事件停留在 durable store，避免测试被异步消费路径干扰。
+	s.queue = nil
+
+	content := strings.Repeat("a", 70*1024)
+	body := []byte(fmt.Sprintf(`{"event_id":"complete-raw","content":"%s"}`, content))
+	r, err := s.Receive(context.Background(), &ReceiveRequest{
+		Channel:   ChannelDouyin,
+		AccountID: "complete-raw-account",
+		Body:      body,
+	})
+	if err != nil {
+		t.Fatalf("recv: %v", err)
+	}
+	if !r.Accepted {
+		t.Fatalf("expected durable admission, got %+v", r)
+	}
+
+	evt, err := s.eventRepo.GetByID(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("load persisted event: %v", err)
+	}
+	if evt.RawData != string(body) {
+		t.Fatalf("raw payload was not preserved byte-for-byte: got %d bytes, want %d", len(evt.RawData), len(body))
+	}
+	if strings.HasSuffix(evt.RawData, webhookRawTruncatedSuffix) {
+		t.Fatal("durable raw payload must not contain the truncation marker")
+	}
+}
+
 func TestWebhookService_Receive_InvalidJSON(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
 	setupWebhookTestDB(t)
@@ -295,7 +330,7 @@ func TestWebhookService_Receive_DouyinOfficialSha1(t *testing.T) {
 	}
 }
 
-func TestWebhookService_Receive_HMAC_BadSig(t *testing.T) {
+func TestWebhookService_Receive_ProviderSignatureIgnored(t *testing.T) {
 	db := setupWebhookTestDB(t)
 	db.Create(&model.IntegrationAccount{Platform: "douyin", APISecret: webhookTestSecret(), Status: 1})
 	s := NewWebhookService()
@@ -304,11 +339,11 @@ func TestWebhookService_Receive_HMAC_BadSig(t *testing.T) {
 	body := []byte(`{"event_id":"d1"}`)
 	hdr := map[string]string{"X-Douyin-Signature": "badsig"}
 	r, _ := s.Receive(context.Background(), &ReceiveRequest{Channel: ChannelDouyin, AccountID: "a1", Body: body, Headers: hdr})
-	if r.Accepted {
-		t.Error("expected rejected for bad sig")
+	if !r.Accepted {
+		t.Errorf("provider signature is retired; expected accepted, got %+v", r)
 	}
-	if !r.VerifyFail {
-		t.Error("expected verify_fail")
+	if r.VerifyFail {
+		t.Error("retired signature must not set verify_fail")
 	}
 }
 
@@ -327,9 +362,9 @@ func TestWebhookService_Receive_UnsupportedChannelRejected(t *testing.T) {
 		wantReasonKey string
 	}{
 		// 三家没有官方服务端回调，真实入站只有浏览器桥
-		{ChannelKuaishou, "/api/bridge/ingest"},
-		{ChannelXiaohongshu, "/api/bridge/ingest"},
-		{ChannelXianyu, "/api/bridge/ingest"},
+		{ChannelKuaishou, "/api/channelbus/gateway"},
+		{ChannelXiaohongshu, "/api/channelbus/gateway"},
+		{ChannelXianyu, "/api/channelbus/gateway"},
 		// 两家有专用回调入口，通用路由收到即配置错误
 		{ChannelWechat, "/api/webhook/wechat/"},
 		{ChannelDingTalk, "/api/webhook/dingtalk/"},
@@ -379,8 +414,8 @@ func TestWebhookService_Receive_UnsupportedChannelRejected(t *testing.T) {
 	}
 }
 
-// TestWebhookService_Receive_EmptyChannelRejected 空渠道不得再被兜底成 custom 收下。
-func TestWebhookService_Verify_GenericHMAC(t *testing.T) {
+// Verify 不再消费 provider HMAC；Receive 的渠道能力闸仍须独立拒绝不支持的渠道。
+func TestWebhookService_Verify_GenericProviderSignatureIgnored(t *testing.T) {
 	db := setupWebhookTestDB(t)
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
@@ -390,7 +425,7 @@ func TestWebhookService_Verify_GenericHMAC(t *testing.T) {
 		if err := db.Create(&model.IntegrationAccount{Platform: string(ch), APISecret: secret, Status: 1}).Error; err != nil {
 			t.Fatalf("seed %s: %v", ch, err)
 		}
-		body := []byte(`{"event_id":"v-"` + string(ch) + `}`)
+		body := []byte(`{"event_id":"v-` + string(ch) + `"}`)
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write(body)
 		sig := hex.EncodeToString(mac.Sum(nil))
@@ -399,9 +434,11 @@ func TestWebhookService_Verify_GenericHMAC(t *testing.T) {
 		if err != nil || !ok {
 			t.Errorf("%s 正确签名应验签通过，got ok=%v err=%v", ch, ok, err)
 		}
-		// 反向：换一个字节就得失败，否则这条用例是假绿。
-		if ok2, _ := s.Verify(context.Background(), ch, "a1", body, map[string]string{"X-Signature": sig[:len(sig)-1] + "0"}, nil); ok2 {
-			t.Errorf("%s 错误签名不得验签通过", ch)
+		if ok2, err := s.Verify(context.Background(), ch, "a1", body, map[string]string{"X-Signature": "bogus"}, nil); err != nil || !ok2 {
+			t.Errorf("%s provider 签名头不应参与 Verify: ok=%v err=%v", ch, ok2, err)
+		}
+		if ok2, err := s.Verify(context.Background(), ch, "a1", body, nil, nil); err != nil || !ok2 {
+			t.Errorf("%s 缺签名头不应拒绝: ok=%v err=%v", ch, ok2, err)
 		}
 	}
 }
@@ -434,40 +471,66 @@ func TestWebhookService_Receive_RateLimit(t *testing.T) {
 	}
 }
 
-func TestWebhookService_ToUnifiedMessage(t *testing.T) {
-	s := &WebhookService{}
-	p := &ParsedPayload{EventID: "e1", Content: "hi", Sender: "u1", ChatID: "c1"}
-	um := s.ToUnifiedMessage(context.Background(), ChannelDouyin, "a1", p)
-	if um.Platform != model.PlatformDouyin {
-		t.Errorf("expected douyin platform, got %s", um.Platform)
+// 验证超过 64 KiB 的已接收载荷完整落库，且入队任务携带接收时的租户。
+func TestWebhookReceive_PersistsFullPayloadAndTenant(t *testing.T) {
+	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
+	db := setupWebhookTestDB(t)
+	svc := NewWebhookService()
+	svc.Stop(context.Background())
+	svc.queue = make(chan *webhookJob, 1)
+
+	eventID := fmt.Sprintf("full-payload-%d", time.Now().UnixNano())
+	cleanupWebhookDedupKeysForTest(t, eventID)
+	body := []byte(`{"event_id":"` + eventID + `","content":"` + strings.Repeat("a", 70*1024) + `"}`)
+	ctx := tenant.WithTenantID(context.Background(), tenant.DefaultTenantID)
+	result, err := svc.Receive(ctx, &ReceiveRequest{Channel: ChannelDouyin, AccountID: "full-payload-account", Body: body})
+	if err != nil {
+		t.Fatalf("Receive 失败: %v", err)
 	}
-	if um.Content != "hi" {
-		t.Errorf("expected content hi, got %s", um.Content)
+	if !result.Accepted || result.Duplicate {
+		t.Fatalf("大载荷应被接收，得到 %+v", result)
 	}
-	if um.MessageID == "" {
-		t.Error("expected message id")
+
+	var event model.WebhookEvent
+	if err := db.Where("event_id = ?", eventID).First(&event).Error; err != nil {
+		t.Fatalf("读取落库事件失败: %v", err)
 	}
-	if um.Status != model.MessageStatusPending {
-		t.Errorf("expected pending status")
+	if event.RawData != string(body) {
+		t.Fatalf("载荷必须完整落库: 落库长度=%d 原始长度=%d", len(event.RawData), len(body))
+	}
+
+	select {
+	case job := <-svc.queue:
+		if job.tenantID != tenant.DefaultTenantID {
+			t.Fatalf("入队任务必须携带接收租户: got=%d want=%d", job.tenantID, tenant.DefaultTenantID)
+		}
+	default:
+		t.Fatal("接收成功后应入队一个处理任务")
 	}
 }
 
-func TestWebhookService_TruncateForStore(t *testing.T) {
-	s := &WebhookService{}
-	short := []byte("hello")
-	if s.TruncateForStore(context.Background(), short) != "hello" {
-		t.Error("short should not truncate")
+// 验证 worker 处理任务时恢复任务租户，分发链路拿到租户上下文。
+func TestWebhookHandleJob_BindsJobTenantContext(t *testing.T) {
+	var gotTenant uint
+	var bound bool
+	svc := &WebhookService{
+		dispatchChannelFn: func(ctx context.Context, _ WebhookChannel, _ string, _ *ParsedPayload, _ []byte, _ map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
+			gotTenant, bound = tenant.FromContext(ctx)
+			return nil, nil, nil
+		},
 	}
-	long := make([]byte, 70*1024)
-	for i := range long {
-		long[i] = 'a'
+	job := &webhookJob{
+		event:    &model.WebhookEvent{EventID: "tenant-bind"},
+		channel:  ChannelCustom,
+		account:  "tenant-bind-account",
+		payload:  &ParsedPayload{EventID: "tenant-bind"},
+		tenantID: 7,
 	}
-	out := s.TruncateForStore(context.Background(), long)
-	if len(out) <= 64*1024 {
-		t.Errorf("expected truncation, got len=%d", len(out))
-	}
-	if !strings.Contains(out, "truncated") {
-		t.Error("expected truncated marker")
+
+	svc.handleJob(context.Background(), job)
+
+	if !bound || gotTenant != 7 {
+		t.Fatalf("分发上下文必须绑定任务租户: bound=%v tenant=%d", bound, gotTenant)
 	}
 }
 
@@ -482,21 +545,6 @@ func TestWebhookService_GenerateEventID_Stable(t *testing.T) {
 	id3 := s.generateEventID(context.Background(), ChannelCustom, "a2", body)
 	if id1 == id3 {
 		t.Error("expected different id for different account")
-	}
-}
-
-func TestWebhookService_DispatchToUnified_InsertsRow(t *testing.T) {
-	db := setupWebhookTestDB(t)
-	s := NewWebhookService()
-	defer s.Stop(context.Background())
-	um := &model.UnifiedMessage{MessageID: "msg_x", Platform: "douyin", Content: "hi"}
-	if err := s.dispatchToUnified(context.Background(), um); err != nil {
-		t.Fatalf("dispatch: %v", err)
-	}
-	var n int64
-	db.Model(&model.UnifiedMessage{}).Count(&n)
-	if n != 1 {
-		t.Errorf("expected 1 row, got %d", n)
 	}
 }
 

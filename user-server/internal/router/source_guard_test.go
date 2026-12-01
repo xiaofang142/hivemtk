@@ -47,27 +47,28 @@ func TestSourceGuard_VisitorChainUsesIdentifyCode(t *testing.T) {
 func TestSourceGuard_NoRetiredTransportRoutes(t *testing.T) {
 	src := readRouterFile(t, "router.go")
 	retired := []string{
-		`busWS.GET("/ws"`,
-		`busWS.GET("/outbox/sse"`,
-		`busWS.GET("/outbox/wake"`,
+		`bus.POST("/ingest"`,
+		`bus.GET("/ws"`,
+		`bus.GET("/outbox/sse"`,
+		`bus.GET("/outbox/wake"`,
 	}
 	for _, r := range retired {
 		if strings.Contains(src, r) {
-			t.Errorf("router.go 仍注册已退役端点 %s（出站统一走 GET /outbox 轮询）", r)
+			t.Errorf("router.go 仍注册已退役端点 %s（入站统一走 POST /gateway，出站走 GET /outbox 轮询）", r)
 		}
 	}
 }
 
-// TestSourceGuard_IngestEndpointPreserved 统一入站端点必须仍在。
-func TestSourceGuard_IngestEndpointPreserved(t *testing.T) {
+// TestSourceGuard_GatewayEndpointPreserved 统一入站网关与轮询/确认端点必须仍在。
+func TestSourceGuard_GatewayEndpointPreserved(t *testing.T) {
 	src := readRouterFile(t, "router.go")
-	if !strings.Contains(src, `busWS.POST("/ingest"`) {
-		t.Fatal("router.go 缺 POST /api/channelbus/ingest：四链路统一上报入口消失")
+	if !strings.Contains(src, `bus.POST("/gateway"`) {
+		t.Fatal("router.go 缺 POST /api/channelbus/gateway：统一上报入口消失")
 	}
-	if !strings.Contains(src, `busWS.GET("/outbox"`) {
+	if !strings.Contains(src, `bus.GET("/outbox"`) {
 		t.Fatal("router.go 缺 GET /api/channelbus/outbox：出站通道消失")
 	}
-	if !strings.Contains(src, `busWS.POST("/outbox/ack"`) {
+	if !strings.Contains(src, `bus.POST("/outbox/ack"`) {
 		t.Fatal("router.go 缺 POST /api/channelbus/outbox/ack：扩展无法确认投递结果")
 	}
 }

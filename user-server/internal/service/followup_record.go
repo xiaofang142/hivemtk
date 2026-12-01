@@ -199,7 +199,7 @@ func (s *FollowupRecordService) CreateScoped(ctx context.Context, scope Customer
 		return ErrFollowupForbidden
 	}
 	if scope.OwnerUserID > 0 && rec.OwnerID != scope.OwnerUserID && rec.CustomerID != "" {
-		// 允许显式 owner 为 0 的无关联记录按角色规则处理；有关联客户时仍要求负责人一致。
+		return ErrFollowupForbidden
 	}
 	return s.Create(ctx, rec)
 }

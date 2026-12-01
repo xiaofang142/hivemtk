@@ -67,6 +67,7 @@ func (a LLMProviderAccount) RateLimit() providerpool.RateLimitSpec {
 // 支持两种形态：
 //  1. 单账号（历史）：enabled/base_url/api_key/model/api_type；
 //  2. 多账号：accounts 数组，每项独立 base_url/api_key/model + 并发/频率控制。
+//
 // NormalizeAccounts 会把单账号形态归一化为单元素 accounts，供账号池使用。
 type GlobalLLMOverride struct {
 	Enabled bool   `json:"enabled"`
@@ -99,10 +100,10 @@ func (o *GlobalLLMOverride) NormalizeAccounts() []LLMProviderAccount {
 		return nil
 	}
 	return []LLMProviderAccount{{
-		BaseURL:        strings.TrimSpace(o.BaseURL),
-		APIKey:         o.APIKey,
-		Model:          strings.TrimSpace(o.Model),
-		APIType:        func() string {
+		BaseURL: strings.TrimSpace(o.BaseURL),
+		APIKey:  o.APIKey,
+		Model:   strings.TrimSpace(o.Model),
+		APIType: func() string {
 			if p := strings.ToLower(strings.TrimSpace(o.APIType)); p != "" {
 				return p
 			}

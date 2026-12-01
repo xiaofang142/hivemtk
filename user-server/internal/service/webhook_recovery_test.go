@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
@@ -68,7 +70,50 @@ func TestRecoveryListStaleUnprocessed(t *testing.T) {
 	}
 }
 
-func TestReplayLegacyRowWithoutAccountTerminates(t *testing.T) {
+func TestRecoveryListStaleUnprocessed_SkipsDeadLettered(t *testing.T) {
+	sc, repo := newRecoveryFixture(t)
+	ctx := context.Background()
+	dead := time.Now()
+	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_dead_1", AccountID: "1", RawData: "{}", Processed: false, DeadLetteredAt: &dead, LastError: "raw payload missing"}
+	if err := repo.Create(ctx, evt); err != nil {
+		t.Fatalf("创建死信事件失败: %v", err)
+	}
+	backdateEvent(t, repo, evt, sc.cooldown+time.Minute)
+
+	events, err := repo.ListStaleUnprocessedAfter(ctx, time.Now().Add(-sc.cooldown), 0, 100)
+	if err != nil {
+		t.Fatalf("查询待恢复事件失败: %v", err)
+	}
+	for _, e := range events {
+		if e.EventID == evt.EventID {
+			t.Fatalf("已进死信的事件不得再被恢复扫描捞出")
+		}
+	}
+}
+
+func reloadRecoveryEvent(t *testing.T, repo *repository.WebhookEventRepository, id uint) *model.WebhookEvent {
+	t.Helper()
+	fresh, err := repo.GetByID(context.Background(), id)
+	if err != nil || fresh == nil {
+		t.Fatalf("重新加载事件失败: %v", err)
+	}
+	return fresh
+}
+
+func assertRecoveryDeadLettered(t *testing.T, fresh *model.WebhookEvent) {
+	t.Helper()
+	if fresh.Processed {
+		t.Fatalf("恢复失败的事件不得标记为 processed")
+	}
+	if fresh.DeadLetteredAt == nil {
+		t.Fatalf("无法重放的事件必须进入死信状态")
+	}
+	if strings.TrimSpace(fresh.LastError) == "" {
+		t.Fatalf("死信事件必须记录失败原因")
+	}
+}
+
+func TestReplayLegacyRowWithoutAccount_DeadLetters(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_legacy_1", AccountID: "", RawData: "{}", Processed: false}
@@ -78,16 +123,10 @@ func TestReplayLegacyRowWithoutAccountTerminates(t *testing.T) {
 	if got := sc.replay(ctx, evt); got {
 		t.Fatalf("legacy row should not be replayable")
 	}
-	fresh, err := repo.GetByID(ctx, evt.ID)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	if !fresh.Processed {
-		t.Fatalf("legacy row should be marked processed to stop infinite replay")
-	}
+	assertRecoveryDeadLettered(t, reloadRecoveryEvent(t, repo, evt.ID))
 }
 
-func TestReplayTruncatedPayloadTerminates(t *testing.T) {
+func TestReplayTruncatedPayload_DeadLetters(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
 	evt := &model.WebhookEvent{Platform: "whatsapp", EventID: "evt_trunc_1", AccountID: "1", RawData: `{"a":1` + webhookRawTruncatedSuffix, Processed: false}
@@ -97,28 +136,116 @@ func TestReplayTruncatedPayloadTerminates(t *testing.T) {
 	if got := sc.replay(ctx, evt); got {
 		t.Fatalf("truncated payload should not be replayable")
 	}
-	fresh, _ := repo.GetByID(ctx, evt.ID)
-	if !fresh.Processed {
-		t.Fatalf("truncated row should be marked processed")
-	}
+	assertRecoveryDeadLettered(t, reloadRecoveryEvent(t, repo, evt.ID))
 }
 
-func TestReplayPoisonEventGivesUp(t *testing.T) {
+func TestReplayExhaustedAttempts_DeadLettersWithoutHandling(t *testing.T) {
 	sc, repo := newRecoveryFixture(t)
 	ctx := context.Background()
-	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_poison_" + time.Now().Format("150405.000000000"), AccountID: "1", RawData: "not-json", Processed: false}
+	called := 0
+	sc.handleFn = func(context.Context, *webhookJob) { called++ }
+	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_poison_1", AccountID: "1", RawData: "not-json", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry}
 	if err := repo.Create(ctx, evt); err != nil {
 		t.Fatalf("create: %v", err)
-	}
-	for i := 0; i < webhookRecoveryMaxRetry; i++ {
-		sc.incrRetry(ctx, evt.EventID)
 	}
 	if got := sc.replay(ctx, evt); got {
 		t.Fatalf("poison event should give up")
 	}
-	fresh, _ := repo.GetByID(ctx, evt.ID)
-	if !fresh.Processed {
-		t.Fatalf("poison event should be marked processed")
+	if called != 0 {
+		t.Fatalf("重试次数耗尽后不得再执行处理，实际执行 %d 次", called)
+	}
+	assertRecoveryDeadLettered(t, reloadRecoveryEvent(t, repo, evt.ID))
+}
+
+func TestReplayUnprocessedAfterHandle_RecordsDurableAttempt(t *testing.T) {
+	sc, repo := newRecoveryFixture(t)
+	ctx := context.Background()
+	sc.handleFn = func(context.Context, *webhookJob) {}
+	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_retry_1", AccountID: "1", RawData: "{}", Processed: false}
+	if err := repo.Create(ctx, evt); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got := sc.replay(ctx, evt); got {
+		t.Fatalf("处理后仍未完成的事件不应计为重放成功")
+	}
+	fresh := reloadRecoveryEvent(t, repo, evt.ID)
+	if fresh.Processed {
+		t.Fatalf("处理失败的事件不得标记为 processed")
+	}
+	if fresh.RecoveryAttempts != 1 {
+		t.Fatalf("恢复尝试次数应持久化为 1，实际 %d", fresh.RecoveryAttempts)
+	}
+	if fresh.DeadLetteredAt != nil {
+		t.Fatalf("未达到重试上限前不得进入死信")
+	}
+	if strings.TrimSpace(fresh.LastError) == "" {
+		t.Fatalf("处理失败必须记录失败原因")
+	}
+}
+
+func TestReplayLastAttemptFailure_DeadLetters(t *testing.T) {
+	sc, repo := newRecoveryFixture(t)
+	ctx := context.Background()
+	sc.handleFn = func(context.Context, *webhookJob) {}
+	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_retry_last", AccountID: "1", RawData: "{}", Processed: false, RecoveryAttempts: webhookRecoveryMaxRetry - 1}
+	if err := repo.Create(ctx, evt); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got := sc.replay(ctx, evt); got {
+		t.Fatalf("最后一次处理失败不应计为重放成功")
+	}
+	fresh := reloadRecoveryEvent(t, repo, evt.ID)
+	if fresh.RecoveryAttempts != webhookRecoveryMaxRetry {
+		t.Fatalf("恢复尝试次数应达到上限 %d，实际 %d", webhookRecoveryMaxRetry, fresh.RecoveryAttempts)
+	}
+	assertRecoveryDeadLettered(t, fresh)
+}
+
+func TestReplayHandlePanic_StaysUnprocessed(t *testing.T) {
+	sc, repo := newRecoveryFixture(t)
+	ctx := context.Background()
+	sc.handleFn = func(context.Context, *webhookJob) { panic("dispatch exploded") }
+	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_panic_1", AccountID: "1", RawData: "{}", Processed: false}
+	if err := repo.Create(ctx, evt); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if got := sc.replay(ctx, evt); got {
+		t.Fatalf("panic 的事件不应计为重放成功")
+	}
+	fresh := reloadRecoveryEvent(t, repo, evt.ID)
+	if fresh.Processed {
+		t.Fatalf("panic 的事件不得标记为 processed")
+	}
+	if fresh.RecoveryAttempts != 1 {
+		t.Fatalf("panic 也必须记一次恢复尝试，实际 %d", fresh.RecoveryAttempts)
+	}
+	if !strings.Contains(fresh.LastError, "panic") {
+		t.Fatalf("失败原因应包含 panic，实际 %q", fresh.LastError)
+	}
+}
+
+func TestReplay_CarriesEventTenantIntoJob(t *testing.T) {
+	sc, repo := newRecoveryFixture(t)
+	ctx := context.Background()
+	var gotJobTenant, gotCtxTenant uint
+	sc.handleFn = func(ctx context.Context, job *webhookJob) {
+		gotJobTenant = job.tenantID
+		gotCtxTenant, _ = tenant.FromContext(job.tenantContext(ctx))
+		job.event.Processed = true
+		_ = repo.Update(ctx, job.event)
+	}
+	evt := &model.WebhookEvent{Platform: "custom", EventID: "evt_tenant_1", AccountID: "1", RawData: "{}", Processed: false}
+	if err := repo.Create(ctx, evt); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if evt.TenantID == 0 {
+		t.Fatalf("测试前置：事件行必须带租户")
+	}
+	if got := sc.replay(ctx, evt); !got {
+		t.Fatalf("replay should succeed")
+	}
+	if gotJobTenant != evt.TenantID || gotCtxTenant != evt.TenantID {
+		t.Fatalf("恢复任务必须携带事件租户 %d，实际 job=%d ctx=%d", evt.TenantID, gotJobTenant, gotCtxTenant)
 	}
 }
 

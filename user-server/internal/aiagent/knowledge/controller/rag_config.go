@@ -29,7 +29,7 @@ func NewRagConfigController(service *service.RagConfigService) *RagConfigControl
 func sanitizeRagProduct(p *model.RagProduct) *model.RagProduct {
 	// 实现在 model 层，与 controller/rag_product.go 的 legacy 别名口共用同一份，
 	// 避免两个控制器再次漂移（S011-01）。
-	return p.SanitizeForResponse()
+	return sysmodel.SanitizeRagProductForResponse(p)
 }
 
 func (ctrl *RagConfigController) RegisterRoutes(router *gin.RouterGroup) {

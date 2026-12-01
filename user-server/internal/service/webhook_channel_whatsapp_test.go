@@ -16,8 +16,7 @@ func waBatchBody(msgsJSON, contactsJSON string) []byte {
 // TestDispatchWhatsApp_MultiMessageBatch 全部消息逐条入库
 func TestDispatchWhatsApp_MultiMessageBatch(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -73,8 +72,7 @@ func TestDispatchWhatsApp_MultiMessageBatch(t *testing.T) {
 // TestDispatchWhatsApp_EmptyBatch 无消息事件返回 nil 不报错
 func TestDispatchWhatsApp_EmptyBatch(t *testing.T) {
 	testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())

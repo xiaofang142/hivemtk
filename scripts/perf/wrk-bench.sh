@@ -37,22 +37,26 @@ echo "[3/5] GET /api/bridge/outbox (长轮询，1s 超时)"
 wrk -t"$THREADS" -c"$CONNECTIONS" -d"$DURATION" --latency \
     -H "Authorization: Bearer ${BRIDGE_TOKEN:-test-token}" \
     -H "X-Channel: xiaohongshu" \
-    "$TARGET/api/bridge/outbox?long_poll=1"
+    "$TARGET/api/channelbus/outbox?long_poll=1"
 
 echo
 echo "[4/5] POST /api/bridge/ingest (单条消息)"
 cat > /tmp/ingest-payload.json << 'EOF'
 {
+  "action": "report",
+  "schema_version": "hivemtk.channel.v1",
   "channel": "xiaohongshu",
   "account_id": "bench-account",
-  "agent_id": "bench-agent",
+  "agent_id": 1,
   "conversation_id": "bench-conv",
   "messages": [
     {
-      "msg_id": "msg-001",
       "event_id": "evt-001",
+      "conversation_id": "bench-conv",
+      "sender_id": "bench-user",
       "sender_type": "customer",
-      "text": "性能测试消息",
+      "msg_type": "text",
+      "content": "性能测试消息",
       "timestamp": 1700000000000
     }
   ]
@@ -63,7 +67,7 @@ wrk -t"$THREADS" -c"$CONNECTIONS" -d"$DURATION" --latency \
     -H "Authorization: Bearer ${BRIDGE_TOKEN:-test-token}" \
     -H "Content-Type: application/json" \
     -s /tmp/ingest.lua \
-    "$TARGET/api/bridge/ingest"
+    "$TARGET/api/channelbus/gateway"
 
 # 5. 阶梯压测（基线对比）
 echo

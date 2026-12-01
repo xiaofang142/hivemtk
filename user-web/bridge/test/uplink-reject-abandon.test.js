@@ -70,7 +70,7 @@ describe('uplink 服务端明确拒绝 → 放弃集合（不无限重传）', (
     expect(fetchCount).toBe(1); // 终态跳过，未发第二次请求
   });
 
-  it('HTTP 400（参数违规，nonRetryable）→ 整批放弃不回插，后续 flush 不再请求', async () => {
+  it('HTTP 400（参数违规，nonRetryable）→ 无逐条终态时保留整批并可重试', async () => {
     let fetchCount = 0;
     globalThis.fetch = vi.fn(async () => {
       fetchCount += 1;
@@ -81,11 +81,18 @@ describe('uplink 服务端明确拒绝 → 放弃集合（不无限重传）', (
     up.enqueue(msg(1));
     await up.flushAll();
     expect(fetchCount).toBe(1);
-    expect(up.buffers.has('acc-1|conv-1')).toBe(false); // 不回插
-    expect(up.metrics.rejectedDropped).toBe(2);
-    // 再触发一次 flush：buffer 已空，无第二次请求（不再打无效请求）
+    expect(up.buffers.get('acc-1|conv-1')?.items).toHaveLength(2); // 未获逐条 ACK，不得丢弃
+    expect(up.metrics.rejectedDropped).toBe(0);
+    globalThis.fetch = vi.fn(async (_u, init) => {
+      const body = JSON.parse(init.body);
+      return new Response(JSON.stringify({
+        ok: true,
+        ingested: body.messages.map((m) => ({ event_id: m.event_id, accepted: true })),
+      }), { status: 200 });
+    });
     await up.flushAll();
     expect(fetchCount).toBe(1);
+    expect(up.buffers.has('acc-1|conv-1')).toBe(false);
   });
 
   it('瞬态故障（网络失败）仍走 B4 回插重传（有界、可恢复）', async () => {
@@ -121,7 +128,7 @@ describe('uplink 服务端明确拒绝 → 放弃集合（不无限重传）', (
       up1.enqueue(msg(0));
       await up1.flushAll();
       const rejectedId = seen.messages[0].event_id;
-      expect(store.mtk_uplink_abandoned).toContain(rejectedId);
+      expect(Object.values(store.mtk_uplink_abandoned).flat()).toContain(rejectedId);
       // 新实例（模拟页面刷新后重建）：同 event_id 直接跳过
       globalThis.fetch = vi.fn(async () => { throw new Error('should not be called'); });
       const up2 = new Uplink({ channel: 'douyin', getConfig: async () => ({}) });

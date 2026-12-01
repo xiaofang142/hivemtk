@@ -68,10 +68,6 @@ func NewGlobalLimiter() Limiter {
 	return NewRedisLimiter(client)
 }
 
-type noopLimiter struct{}
-
-func (noopLimiter) Allow(context.Context, string, RateLimitSpec) bool { return true }
-
 // Acquire picks an account that passes its rate limit.
 func (p *Pool[T]) Acquire(ctx context.Context) (T, func(), error) {
 	var zero T
@@ -109,9 +105,9 @@ func (p *Pool[T]) Accounts() []T {
 // ---------- Memory limiter ----------
 
 type memoryBucket struct {
-	count  int
-	reset  time.Time
-	limit  RateLimitSpec
+	count int
+	reset time.Time
+	limit RateLimitSpec
 }
 
 type memoryLimiter struct {

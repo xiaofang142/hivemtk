@@ -14,7 +14,7 @@ import (
 
 // ConversationContextReader 只暴露构建器需要的历史读口。
 type ConversationContextReader interface {
-	List(ctx context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error)
+	List(ctx context.Context, query MessageHistoryQuery) ([]HistoryMessage, error)
 }
 
 type AgentContextBuilderInput struct {
@@ -109,16 +109,16 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 	})
 }
 
-func builderMessageQuery(input AgentContextBuilderInput) (UnifiedMessageQuery, error) {
+func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, error) {
 	scope := input.Scope
 	if scope.Platform == "" || scope.ChannelAccountID == 0 {
-		return UnifiedMessageQuery{}, errors.New("渠道账号或平台缺失")
+		return MessageHistoryQuery{}, errors.New("渠道账号或平台缺失")
 	}
 	if scope.IsGroup && scope.GroupID == "" {
-		return UnifiedMessageQuery{}, errors.New("群聊缺 group_id 根标识")
+		return MessageHistoryQuery{}, errors.New("群聊缺 group_id 根标识")
 	}
 	if !scope.IsGroup && scope.ConversationID == "" && scope.StablePeerID == "" {
-		return UnifiedMessageQuery{}, errors.New("单聊缺稳定会话标识")
+		return MessageHistoryQuery{}, errors.New("单聊缺稳定会话标识")
 	}
 	limit := input.Limit
 	if limit <= 0 {
@@ -132,14 +132,14 @@ func builderMessageQuery(input AgentContextBuilderInput) (UnifiedMessageQuery, e
 	if scope.IsGroup {
 		conversationID = ""
 	}
-	return UnifiedMessageQuery{
+	return MessageHistoryQuery{
 		TenantID: scope.TenantID, Platform: scope.Platform, AccountIDs: accountIDs,
 		IsGroup: scope.IsGroup, ConversationID: conversationID,
 		GroupID: scope.GroupID, StablePeerID: scope.StablePeerID, Limit: limit,
 	}, nil
 }
 
-func builderVisibleHistory(rows []UnifiedMessage, currentSenderID string, scope agentcontext.ConversationScope, memberships []model.ConversationMembership) []agentcontext.ContextMessage {
+func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope agentcontext.ConversationScope, memberships []model.ConversationMembership) []agentcontext.ContextMessage {
 	messages := make([]agentcontext.ContextMessage, 0, len(rows))
 	for _, row := range rows {
 		messages = append(messages, row.ContextMessage)

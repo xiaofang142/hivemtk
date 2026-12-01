@@ -25,7 +25,6 @@ func setupQQDB(t *testing.T) *gorm.DB {
 		&model.QQAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.UnifiedMessage{},
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
 	)
@@ -81,7 +80,7 @@ func TestE2E_QQ_AccountCRUD(t *testing.T) {
 	}
 }
 
-func TestQQ_WebhookVerify_SignatureFlow(t *testing.T) {
+func TestQQ_WebhookVerify_ProviderSignatureRetiredAndHelperPreserved(t *testing.T) {
 	db := setupQQDB(t)
 	svc := NewQQService()
 	acc, err := svc.CreateAccount(context.Background(), &model.QQAccount{
@@ -111,11 +110,11 @@ func TestQQ_WebhookVerify_SignatureFlow(t *testing.T) {
 	if verr != nil || !ok {
 		t.Fatalf("ws.Verify: ok=%v err=%v", ok, verr)
 	}
-	// secret 缺失必须拒绝
+	// Verify 不再读取 provider secret；独立 VerifyQQ helper 的反例仍在上方。
 	ok2, verr2 := ws.Verify(context.Background(), ChannelQQ, "404", body,
 		map[string]string{"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts}, nil)
-	if ok2 || verr2 == nil {
-		t.Fatal("missing account secret should be rejected")
+	if !ok2 || verr2 != nil {
+		t.Fatalf("retired provider signature must not require account secret: ok=%v err=%v", ok2, verr2)
 	}
 	_ = acc
 }

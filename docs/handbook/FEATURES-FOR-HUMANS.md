@@ -135,13 +135,12 @@ flowchart TB
 
 | 端点 | 方向 | 关键限制 |
 |------|------|---------|
-| `POST /api/bridge/ingest` | 入站 | body ≤ 4MB，单批 ≤ 200 条 |
-| `GET /api/bridge/outbox` | 出站 | 取待发送 |
-| `POST /api/bridge/outbox/ack` | 出站回执 | — |
-| `GET /api/bridge/outbox/sse` | 出站长轮询 | 最长 500s |
-| `GET /api/bridge/capabilities` | 能力探测 | 与 capability registry 对齐 |
+| `POST /api/channelbus/gateway` | 入站 | body ≤ 4MB，单批 ≤ 200 条 |
+| `GET /api/channelbus/outbox` | 出站 | 取待发送 |
+| `POST /api/channelbus/outbox/ack` | 出站回执 | — |
+| `GET /api/channelbus/capabilities` | 能力探测 | 与 capability registry 对齐 |
 
-安全边界：凭证头 `X-Bridge-Token`（支持 prev token 灰度）、`CORS_ALLOWED_EXTENSIONS` 扩展白名单 **fail-closed**、逃生阀 `BRIDGE_INGRESS_AUTH=off`。
+安全边界：凭证头 `X-Channel-Identify-Code`（支持 prev token 灰度）、`CORS_ALLOWED_EXTENSIONS` 扩展白名单 **fail-closed**、逃生阀 `BRIDGE_INGRESS_AUTH=off`。
 
 ---
 
@@ -151,8 +150,7 @@ flowchart TB
 flowchart LR
     subgraph IN["入站入口"]
         WH["Webhook 收报<br/>/api/webhook/:channel/:account_id"]
-        BG["Bridge ingest<br/>/api/bridge/ingest"]
-        WS["WebSocket<br/>/api/ws/channel · /api/ws/visitor"]
+        BG["Bridge gateway<br/>/api/channelbus/gateway"]
         API["官方 API<br/>wecom · telegram · sms · email"]
     end
 
@@ -204,7 +202,7 @@ flowchart LR
 - 登录风控异常检测（暴力破解、异地登录等）
 - 团队成员管理 `/api/system/users`、角色与菜单权限（`role_menu_permissions`，**后端驱动**）
 - 行级数据隔离：`data_scope` 中间件 + `RoutePolicyGuard` 能力面守卫，**fail-closed**（无策略即拒绝）
-- WebSocket：`/api/ws/agent`（座席工作台）、`/api/ws/visitor`（访客）、`/api/ws/channel`（Bridge 隧道），带 seq / ack / notify 可靠性机制
+- WebSocket：`/api/ws/agent`（座席工作台），带 seq / ack / notify 可靠性机制；访客会话走 `/api/chat/public/*` 轮询
 
 ### 6.2 多平台内容卡片
 抖音 / 快手 / 小红书 / 闲鱼 / TikTok 五个平台的卡片生成，`POST /api/{douyin,kuaishou,xiaohongshu,xianyu,tiktok}-cards`。

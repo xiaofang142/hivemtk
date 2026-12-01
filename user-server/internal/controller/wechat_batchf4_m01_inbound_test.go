@@ -31,7 +31,7 @@ import (
 func f4WxSetup(t *testing.T) (*WechatController, uint, *gorm.DB) {
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.WechatAccount{}, &model.MessageHub{},
-		&model.InboxConversation{}, &model.UnifiedMessage{})
+		&model.InboxConversation{},)
 	db.SetTestDB(database)
 	accID := uint(time.Now().UnixNano() % 1_000_000_000)
 	mc := cache.NewMemoryCache()

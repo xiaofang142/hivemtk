@@ -22,19 +22,6 @@ func waMessageContent(msgType string, body string) string {
 	return whatsapp.InboundPlaceholder(msgType)
 }
 
-// waAccountByPhoneNumber 按载荷声明的目标号码反查账号行（租户绑定的锚点）。
-// 只用于验签前定位候选账号；调用方必须再核对它与回调 URL 的 account_id 一致。
-func (s *WebhookService) waAccountByPhoneNumber(ctx context.Context, phoneID string) *model.WhatsAppCloudAccount {
-	if s == nil || s.waRepo == nil || phoneID == "" {
-		return nil
-	}
-	acc, err := s.waRepo.GetByPhoneNumberID(ctx, phoneID)
-	if err != nil {
-		return nil
-	}
-	return acc
-}
-
 // dispatchWhatsApp 处理 WhatsApp 入站回调（文本/媒体/状态回执）。
 func (s *WebhookService) dispatchWhatsApp(ctx context.Context, accountID string, p *ParsedPayload, raw []byte) (*model.MessageHub, error) {
 	if !s.connected() {
@@ -46,11 +33,9 @@ func (s *WebhookService) dispatchWhatsApp(ctx context.Context, accountID string,
 		return nil, err
 	}
 
-	// 审计 N-04：这里原先过一次 globalReorderBuffer「乱序缓冲」，已删除——它的
 	// delayed 分支不可达（Offer 只在缓冲区内 >=2 条时建定时器，而每次 flush 都会
 	// 删掉会话条目，长度恒为 1），实为纯直通。删除依据与等价性由
 	// TestDispatchWhatsApp_OutOfOrderArrivalsAreNotHeld 在删除前后各跑一次坐实。
-	// WhatsApp 官方只承诺「并发投递 + 可能重复」，从未承诺顺序（见审计 §6），
 	// 真正的防护是 wamid 幂等去重，而不是客户端重排。
 
 	waPayload, err := whatsapp.ParseWebhook(raw)

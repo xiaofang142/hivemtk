@@ -383,7 +383,8 @@ func (r *backupDataRepo) RestoreTable(ctx context.Context, tableName string, row
 // 主键、identity 之外的无序列列返回 NULL，此时跳过（不会误把文本 MAX 投进 setval）。
 func advanceSequenceAfterRestore(tx *gorm.DB, tableName string) error {
 	var seq sql.NullString
-	if err := tx.Raw("SELECT pg_get_serial_sequence(?, 'id')", tableName).Row().Scan(&seq); err != nil {
+	if err := tx.Table("(VALUES (1)) AS _sequence_probe(value)").
+		Select("pg_get_serial_sequence(?, 'id')", tableName).Scan(&seq).Error; err != nil {
 		return err
 	}
 	if !seq.Valid || seq.String == "" {
@@ -394,7 +395,9 @@ func advanceSequenceAfterRestore(tx *gorm.DB, tableName string) error {
 		return err
 	}
 	// 第三个参数 false：下一个 nextval 直接返回 MAX(id)+1；空表从 1 开始。
-	return tx.Exec("SELECT setval(?::regclass, ?, false)", seq.String, maxID+1).Error
+	var nextID int64
+	return tx.Table("(VALUES (1)) AS _sequence_probe(value)").
+		Select("setval(?::regclass, ?, false)", seq.String, maxID+1).Scan(&nextID).Error
 }
 
 // backupRowTenantIDs 收集备份行覆盖的租户集合；缺省归属默认租户。

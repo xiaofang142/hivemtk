@@ -120,7 +120,9 @@ func TestRiskGate_EndToEndThroughPermissionGuardAndExecutor(t *testing.T) {
 	}}
 
 	// ① 包装层透出声明
-	guarded := &permissionGuardedTool{Tool: tool, checker: tooluse.NewWhitelistPermissionChecker()}
+	checker := tooluse.NewWhitelistPermissionChecker()
+	checker.SetAgentWhitelist("wiring-test-agent", []string{toolName})
+	guarded := &permissionGuardedTool{Tool: tool, checker: checker}
 	level, declared := tooluse.EffectiveRisk(guarded)
 	if !declared || level != tooluse.RiskHighWrite {
 		t.Fatalf("permissionGuardedTool 洗完分级：(%s,%v)，期望 (high_write,true)", level, declared)
@@ -152,7 +154,7 @@ func TestRiskGate_EndToEndThroughPermissionGuardAndExecutor(t *testing.T) {
 	applyRiskGate(&cfg)
 	exec := tooluse.NewToolExecutor(registry, cfg)
 
-	// 该 Agent 一条白名单都没配 ⇒ 判定必为 would_deny，但放行结果不得改变。
+	// 局部执行权限已授权；全局风险判定仍无 grant，必须记录 would_deny。
 	res, err := exec.ExecuteByNameWithCtx(context.Background(), toolName, nil,
 		&tooluse.ToolContext{AgentID: "wiring-test-agent"})
 	if err != nil {

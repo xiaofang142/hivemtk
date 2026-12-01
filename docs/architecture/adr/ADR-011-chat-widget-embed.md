@@ -50,15 +50,15 @@
 
 **结论**：AppKey 软解析，符合"私域部署 = 自家用户"的定位。
 
-### 2.3 WebSocket：无鉴权
+### 2.3 实时消息：HTTP 轮询
 
-私域部署下，WebSocket 通道全部是企业自己的网站访客：
+访客聊天窗不使用长连接：
 
-- `/api/ws/visitor` 端点**无强制鉴权**
-- 仅靠 `session_id` + `visitor_id`（localStorage 生成的 UUID）标识访客
-- 风控靠**限流**（30 条/分钟/IP）+ 关键词过滤
+- 打开会话后按固定间隔轮询 `GET /api/chat/public/messages`
+- 访客身份由 `visitor_token`（HMAC 签名，绑定 channel/visitor/session）校验
+- 风控靠限流 + 关键词过滤
 
-**结论**：WebSocket 无鉴权，简化集成。
+**结论**：轮询链路更简单，反代无需为访客配置 WebSocket 升级。
 
 ### 2.4 UI：极简白底
 
@@ -125,7 +125,6 @@
    └──────────────────────────────────┘
 ```
 
-> 注：实时通道已从 WebSocket 迁移为 HTTP 长轮询（参见 `operations/AI_AGENT_PERF_API.md`）。
 
 ---
 
@@ -177,7 +176,7 @@
   → SPA 调用 POST /api/chat/public/sessions {app_key, visitor_meta}
   → 后端创建 customer_session,返回 session_id
   → SPA 渲染聊天界面
-  → 建立 WS 连接 /api/ws/visitor?session_id=xxx
+  → 轮询 GET /api/chat/public/messages?session_id=xxx
 ```
 
 ### 5.2 访客发消息
@@ -335,7 +334,7 @@ window.MarketingChatWidget     // 构造函数
 
 ## 十一、相关文档
 
-- [CHAT_WIDGET_EMBED.md](../../operations/CHAT_WIDGET_EMBED.md) - 嵌入集成指南
+- [MESSAGE_BUS.md](../MESSAGE_BUS.md) - 消息总线与四链路权威文档
 - [FRP私域部署指南.md](../FRP私域部署指南.md) - FRP 穿透完整指南
 - [embed-sdk/README.md](../../../embed-sdk/README.md) - SDK 完整说明
 - [部署方案_用户端.md](../部署方案_用户端.md) - 整体部署架构

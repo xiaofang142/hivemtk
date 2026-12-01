@@ -91,7 +91,7 @@ func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
 			if err != nil || (byCode != nil) != tc.allow {
 				t.Errorf("GetByIdentifyCode redundant domestic: got=%+v err=%v allow=%v", byCode, err, tc.allow)
 			}
-			byAuthority, err := accountRepo.GetByIdentifyCode(ctx, "edition-domestic-authority-code")
+			byAuthority, err := accountRepo.GetByIdentifyCode(ctx, accounts[2].IdentifyCode)
 			if err != nil || (byAuthority != nil) != tc.allow {
 				t.Errorf("GetByIdentifyCode authority domestic: got=%+v err=%v allow=%v", byAuthority, err, tc.allow)
 			}

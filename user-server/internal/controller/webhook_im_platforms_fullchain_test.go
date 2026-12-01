@@ -1,9 +1,10 @@
 package controller
 
-// 025 平台批全链路模拟验收（无真实账号，用签名 fixture + httptest 平台模拟）。
+// 025 平台批全链路模拟验收（真实识别码身份 + httptest 平台模拟）。
 //
 // 覆盖：custom / slack / onebot / wecombot / wecomcs 五个渠道的
-// 「HTTP 路由 → 验签 → 解析 → 入队 → dispatch → message_hub」链路。
+// 「HTTP 路由 → 识别码绑定 → 解析 → 入队 → dispatch → message_hub」链路。
+// Slack challenge 的专用验签与企微密文解密单独保留。
 // 真实账号项（T707/T806/T904）仍需在有号环境按 tasks.md 补跑。
 
 import (
@@ -44,10 +45,12 @@ type imPlatformEnv struct {
 
 func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 	t.Helper()
+	useWebhookCustomEdition(t)
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	database := testutil.NewTestDB(t,
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.WebhookEvent{},
-		&model.UnifiedMessage{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.IntegrationAccount{},
@@ -116,42 +119,32 @@ func (e *imPlatformEnv) countHub(t *testing.T, channel, content string) int64 {
 
 // ── custom ─────────────────────────────────────────────────────────────
 
-func customSignature(secret string, body []byte) map[string]string {
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(ts + "."))
-	mac.Write(body)
-	return map[string]string{"X-Hive-Signature": "t=" + ts + ",v1=" + hex.EncodeToString(mac.Sum(nil))}
-}
-
 func TestCustomFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
 	acc := &model.CustomAccount{AccountName: "custom-sim", Secret: "cus" + "tom" + "-secret", CallbackURL: "https://example.com/cb", Status: 1}
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
+	identity := seedWebhookIdentifyAccount(t, e.db, "custom", acc.ID)
 	body := []byte(`{"event_id":"ce1","channel_msg_id":"cm1","conversation_id":"conv-1","sender":{"id":"u1","name":"张三"},"msg_type":"text","content":"custom-hi","timestamp":1700000000,"is_group":false}`)
-	path := fmt.Sprintf("/api/webhook/custom/%d", acc.ID)
+	path := webhookIdentifyPath("custom", identity)
 
-	// 错签必须 401 且不落库。
-	bad := map[string]string{"X-Hive-Signature": "t=" + strconv.FormatInt(time.Now().Unix(), 10) + ",v1=deadbeef"}
-	if rec := e.post(t, path, body, bad); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("错签应 401，got %d %s", rec.Code, rec.Body.String())
+	// 缺码请求必须 401；拒绝不再归因于普通 provider 签名。
+	if rec := e.post(t, fmt.Sprintf("/api/webhook/custom/%d", acc.ID), body, nil); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"accepted":false`) {
+		t.Fatalf("缺识别码应 401，got %d %s", rec.Code, rec.Body.String())
 	}
-	var events int64
-	e.db.Model(&model.WebhookEvent{}).Where("event_id = ?", "ce1").Count(&events)
-	if events != 0 {
-		t.Fatalf("错签请求不应落 webhook_events，got %d", events)
-	}
+	assertWebhookStoresEmpty(t, e.db)
 
-	if rec := e.post(t, path, body, customSignature("custom-secret", body)); rec.Code != http.StatusOK {
-		t.Fatalf("正确签名应 200，got %d %s", rec.Code, rec.Body.String())
-	}
+	assertWebhookAccepted(t, e.post(t, path, body, nil))
 	e.waitHub(t, model.ChannelCustom, "custom-hi")
+	waitWebhookEventProcessed(t, e.db, "ce1")
 
 	// 同 event_id 重投：幂等，不产生第二行。
-	e.post(t, path, body, customSignature("custom-secret", body))
-	time.Sleep(300 * time.Millisecond)
+	replay := e.post(t, path, body, map[string]string{"X-Hive-Signature": "t=1,v1=invalid"})
+	assertWebhookAccepted(t, replay)
+	if !strings.Contains(replay.Body.String(), `"duplicate":true`) {
+		t.Fatalf("同 event_id 重投应返回 duplicate=true，got %s", replay.Body.String())
+	}
 	if n := e.countHub(t, model.ChannelCustom, "custom-hi"); n != 1 {
 		t.Fatalf("同 event_id 重投应幂等，message_hub=%d", n)
 	}
@@ -175,25 +168,36 @@ func TestSlackFullChain(t *testing.T) {
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
-	path := fmt.Sprintf("/api/webhook/slack/%d", acc.ID)
+	identity := seedWebhookIdentifyAccount(t, e.db, "slack", acc.ID)
+	path := webhookIdentifyPath("slack", identity)
 
-	// url_verification 先验签再回 challenge。
+	// url_verification 先校验识别码，再执行当前仍保留的专用验签。
 	challenge := []byte(`{"type":"url_verification","challenge":"chal-1"}`)
+	for _, headers := range []map[string]string{nil, slackHeaders("wrong-secret", challenge)} {
+		rec := e.post(t, path, challenge, headers)
+		if rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "chal-1") {
+			t.Fatalf("Slack challenge 缺签/错签应 401 且不回显，got %d %s", rec.Code, rec.Body.String())
+		}
+		assertWebhookStoresEmpty(t, e.db)
+	}
+	withoutIdentity := e.post(t, fmt.Sprintf("/api/webhook/slack/%d", acc.ID), challenge, slackHeaders("slack-secret", challenge))
+	if withoutIdentity.Code != http.StatusUnauthorized || strings.Contains(withoutIdentity.Body.String(), "chal-1") {
+		t.Fatalf("正确 challenge 签名不能替代识别码，got %d %s", withoutIdentity.Code, withoutIdentity.Body.String())
+	}
 	rec := e.post(t, path, challenge, slackHeaders("slack-secret", challenge))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "chal-1") {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"challenge":"chal-1"}` {
 		t.Fatalf("url_verification 应回 challenge，got %d %s", rec.Code, rec.Body.String())
 	}
+	assertWebhookStoresEmpty(t, e.db)
 
-	body := []byte(`{"type":"event_callback","event_id":"Ev-sim-1","team_id":"T1","event":{"type":"message","user":"U1","text":"slack-hi","channel":"C1","ts":"1700000000.0001","channel_type":"im"}}`)
-	if rec := e.post(t, path, body, slackHeaders("slack-secret", body)); rec.Code != http.StatusOK {
-		t.Fatalf("Slack 事件应 200，got %d %s", rec.Code, rec.Body.String())
-	}
+	body := []byte(fmt.Sprintf(`{"type":"event_callback","event_id":"Ev-sim-1","team_id":%q,"event":{"type":"message","user":"U1","text":"slack-hi","channel":"C1","ts":"1700000000.0001","channel_type":"im"}}`, acc.TeamID))
+	assertWebhookAccepted(t, e.post(t, path, body, nil))
 	e.waitHub(t, model.ChannelSlack, "slack-hi")
 
 	// 机器人自身消息必须忽略（不落库）。
-	bot := []byte(`{"type":"event_callback","event_id":"Ev-sim-2","event":{"type":"message","bot_id":"B1","text":"slack-bot","channel":"C1","ts":"1700000000.0002"}}`)
-	e.post(t, path, bot, slackHeaders("slack-secret", bot))
-	time.Sleep(300 * time.Millisecond)
+	bot := []byte(fmt.Sprintf(`{"type":"event_callback","event_id":"Ev-sim-2","team_id":%q,"event":{"type":"message","bot_id":"B1","text":"slack-bot","channel":"C1","ts":"1700000000.0002"}}`, acc.TeamID))
+	eventID := assertWebhookAccepted(t, e.post(t, path, bot, map[string]string{"X-Slack-Signature": "invalid"}))
+	waitWebhookEventProcessed(t, e.db, eventID)
 	if n := e.countHub(t, model.ChannelSlack, "slack-bot"); n != 0 {
 		t.Fatalf("bot 自身消息不应落库，got %d", n)
 	}
@@ -207,16 +211,15 @@ func TestOneBotFullChain(t *testing.T) {
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
-	path := fmt.Sprintf("/api/webhook/onebot/%d", acc.ID)
+	identity := seedWebhookIdentifyAccount(t, e.db, "onebot", acc.ID)
+	path := webhookIdentifyPath("onebot", identity)
 	body := []byte(`{"time":1700000000,"self_id":10001,"post_type":"message","message_type":"group","message_id":88,"group_id":777,"user_id":42,"message":[{"type":"text","data":{"text":"onebot-hi"}}],"sender":{"nickname":"张三"}}`)
 
-	if rec := e.post(t, path, body, nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("缺 token 应 401，got %d %s", rec.Code, rec.Body.String())
+	if rec := e.post(t, fmt.Sprintf("/api/webhook/onebot/%d", acc.ID), body, map[string]string{"Authorization": "Bearer ob-token"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("provider token 不能替代识别码，got %d %s", rec.Code, rec.Body.String())
 	}
-	auth := map[string]string{"Authorization": "Bearer ob-token"}
-	if rec := e.post(t, path, body, auth); rec.Code != http.StatusOK {
-		t.Fatalf("正确 token 应 200，got %d %s", rec.Code, rec.Body.String())
-	}
+	assertWebhookStoresEmpty(t, e.db)
+	assertWebhookAccepted(t, e.post(t, path, body, nil))
 	hub := e.waitHub(t, model.ChannelOneBot, "onebot-hi")
 	if !hub.IsGroup || hub.GroupID != "777" || hub.SenderID != "42" {
 		t.Fatalf("OneBot hub 映射错误: %+v", hub)
@@ -224,12 +227,12 @@ func TestOneBotFullChain(t *testing.T) {
 
 	// 撤回 notice → message.deleted，不产生 hub 消息行。
 	recall := []byte(`{"time":1700000001,"self_id":10001,"post_type":"notice","notice_type":"group_recall","group_id":777,"user_id":42,"operator_id":42}`)
-	if rec := e.post(t, path, recall, auth); rec.Code != http.StatusOK {
-		t.Fatalf("撤回事件应 200，got %d %s", rec.Code, rec.Body.String())
-	}
-	time.Sleep(300 * time.Millisecond)
+	eventID := assertWebhookAccepted(t, e.post(t, path, recall, map[string]string{"Authorization": "Bearer invalid"}))
+	waitWebhookEventProcessed(t, e.db, eventID)
 	var audits int64
-	e.db.Model(&model.ChannelEventAudit{}).Where("channel = ? AND event_type = ?", model.ChannelOneBot, model.EventTypeMessageDeleted).Count(&audits)
+	if err := e.db.Model(&model.ChannelEventAudit{}).Where("channel = ? AND event_type = ?", model.ChannelOneBot, model.EventTypeMessageDeleted).Count(&audits).Error; err != nil {
+		t.Fatal(err)
+	}
 	if audits == 0 {
 		t.Fatal("撤回事件应留 channel_event_audits 证据")
 	}
@@ -248,6 +251,7 @@ func TestWeCombBotFullChain(t *testing.T) {
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
+	identity := seedWebhookIdentifyAccount(t, e.db, "wecombot", acc.ID)
 	plain := []byte(`{"msgtype":"text","msgid":"wm1","chatid":"chat-1","from":{"userid":"u1","name":"李四"},"text":{"content":"wecombot-hi"},"create_time":1700000000}`)
 	cipher, err := wecombot.Encrypt(key, "corp", plain)
 	if err != nil {
@@ -258,12 +262,10 @@ func TestWeCombBotFullChain(t *testing.T) {
 	parts := []string{"wb-token", ts, nonce, cipher}
 	sort.Strings(parts)
 	sum := sha1.Sum([]byte(strings.Join(parts, "")))
-	path := fmt.Sprintf("/api/webhook/wecombot/%d?msg_signature=%s&timestamp=%s&nonce=%s",
-		acc.ID, hex.EncodeToString(sum[:]), ts, nonce)
+	path := webhookIdentifyPath("wecombot", identity) + fmt.Sprintf("&msg_signature=%s&timestamp=%s&nonce=%s",
+		hex.EncodeToString(sum[:]), ts, nonce)
 
-	if rec := e.post(t, path, body, nil); rec.Code != http.StatusOK {
-		t.Fatalf("wecombot 回调应 200，got %d %s", rec.Code, rec.Body.String())
-	}
+	assertWebhookAccepted(t, e.post(t, path, body, nil))
 	e.waitHub(t, model.ChannelWeCombBot, "wecombot-hi")
 }
 
@@ -275,6 +277,7 @@ func TestWeComCSFullChain(t *testing.T) {
 	if err := e.db.Create(acc).Error; err != nil {
 		t.Fatal(err)
 	}
+	identity := seedWebhookIdentifyAccount(t, e.db, "wecomcs", acc.ID)
 	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/cgi-bin/gettoken":
@@ -294,11 +297,9 @@ func TestWeComCSFullChain(t *testing.T) {
 	parts := []string{"cs-token", ts, nonce, cipher}
 	sort.Strings(parts)
 	sum := sha1.Sum([]byte(strings.Join(parts, "")))
-	path := fmt.Sprintf("/api/webhook/wecomcs/%d?msg_signature=%s&timestamp=%s&nonce=%s",
-		acc.ID, hex.EncodeToString(sum[:]), ts, nonce)
+	path := webhookIdentifyPath("wecomcs", identity) + fmt.Sprintf("&msg_signature=%s&timestamp=%s&nonce=%s",
+		hex.EncodeToString(sum[:]), ts, nonce)
 
-	if rec := e.post(t, path, body, nil); rec.Code != http.StatusOK {
-		t.Fatalf("wecomcs 回调应 200，got %d %s", rec.Code, rec.Body.String())
-	}
+	assertWebhookAccepted(t, e.post(t, path, body, nil))
 	e.waitHub(t, model.ChannelWeComCS, "wecomcs-hi")
 }

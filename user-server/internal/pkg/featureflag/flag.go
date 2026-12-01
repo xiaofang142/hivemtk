@@ -20,11 +20,6 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 )
 
-const (
-	// FF_ENABLE_SSE_BRIDGE 控制 Bridge 出站是否使用 SSE（true）还是长轮询（false）
-	FF_ENABLE_SSE_BRIDGE = "sse_bridge"
-)
-
 // DefaultPollInterval 热加载轮询周期的代码兜底（参数中心 telemetry.feature_flag_poll_interval
 // 未配置时用）。每 5s 重新读取 env，实现"改 env 不重启"的热加载。
 const DefaultPollInterval = 5 * time.Second
@@ -77,7 +72,6 @@ func DefaultManager() *FlagManager {
 		defaultManager.register("layer1", false)
 		defaultManager.register("fallback_chain", false)
 		defaultManager.register("debug_log", false)
-		defaultManager.register(FF_ENABLE_SSE_BRIDGE, true)
 		defaultManager.startPoller()
 	})
 	return defaultManager

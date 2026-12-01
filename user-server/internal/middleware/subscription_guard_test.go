@@ -203,17 +203,19 @@ func TestSubscriptionWhitelistCoversRenewalSurface(t *testing.T) {
 	// 客户面清单对账
 	customerFacing := []string{
 		"/api/chat/public/sessions/x",
-		// "/ws/chat" 已随 D-7 删除（2026-10-23）：端点与死代码一起移除，白名单行同步撤下；
-		// 客户面不再有该路径，未来上真坐席 WS 时按 /api/ws/visitor 的口径重新登记。
-		"/api/ws/visitor",
-		"/api/channelbus/ingest",
+		"/api/channelbus/gateway",
 		"/api/channelbus/outbox",
-		"/api/channelbus/outbox/sse",
+		"/api/channelbus/outbox/ack",
 		"/api/webhook/wechat/a1",
 	}
 	for _, p := range customerFacing {
 		if !subscriptionAllowPath(p) {
 			t.Fatalf("客户面路径 %s 不在放行清单（expired 会断商户客户应答）", p)
+		}
+	}
+	for _, p := range []string{"/ws/chat", "/api/ws/visitor", "/api/channelbus/ingest", "/api/channelbus/ws"} {
+		if subscriptionAllowPath(p) {
+			t.Errorf("已退役路径 %s 不应重新进入订阅放行清单", p)
 		}
 	}
 }

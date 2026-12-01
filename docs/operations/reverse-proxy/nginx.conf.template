@@ -11,10 +11,10 @@
 #
 # 路径清单从哪来（改路由后照这三条命令重取，别照抄本文件）：
 #   cd user-server && grep -rn -E '\.(GET|Any)\("[^"]*(sse|ws)' internal/router/ | grep -v _test
-#   # SSE  现测：/api/bridge/outbox/sse  /api/dashboard/sse  /api/chat/typing-predict/sse
-#   # WS   现测：/api/ws/channel  /api/ws/visitor  /api/ws/agent  /api/browser/host-ws
+#   # SSE  /api/dashboard/sse  /api/chat/typing-predict/sse
+#   # WS   /api/ws/agent  /api/browser/host-ws
 #   # 逐条证它存在（不带凭证：注册了 → 401/400；没注册 → 404）：
-#   curl -s -o /dev/null -w '%{http_code} %{url_effective}\n' http://127.0.0.1:8204/api/bridge/outbox/sse
+#   curl -s -o /dev/null -w '%{http_code} %{url_effective}\n' http://127.0.0.1:8204/api/dashboard/sse
 # ============================================================================
 
 # ---- upstream：user-server（Go, :8204）----

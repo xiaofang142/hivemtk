@@ -23,7 +23,7 @@ from pathlib import Path
 
 SECRET_KEY_RE = re.compile(r"(PASS|SECRET|TOKEN|KEY|DSN|CRED|SALT)", re.I)
 LOG_GLOB = "docs/superpowers/specs/ledger/logs/**/*.log"
-DOC = "docs/architecture/CHANNEL_INTEGRATION_AUDIT_2026-09.md"
+DOC = "docs/architecture/MESSAGE_BUS.md"
 PROBE = "scripts/cap-ab-53300-probe.py"
 
 

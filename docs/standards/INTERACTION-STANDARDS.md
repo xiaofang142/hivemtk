@@ -21,9 +21,9 @@
 ### 1.1 路径
 
 - 管理端接口一律 `/api/v1/<domain>/<resource>`（小写中划线）。
-- 桥接专用通道：`/api/bridge/*`（ingest / outbox / outbox/ack / outbox/sse / capabilities），
-  见 `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md`。
-- WebSocket 备选：`/api/ws/channel`。
+- 桥接专用通道：`/api/channelbus/*`（gateway / outbox / outbox/ack / capabilities），
+  见 `docs/architecture/MESSAGE_BUS.md`。
+- 座席工作台 WebSocket：`/api/ws/agent`。
 
 ### 1.2 信封（唯一格式）
 

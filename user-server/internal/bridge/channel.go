@@ -20,8 +20,7 @@ const (
 	ChannelWeiboWeb    = "weibo"
 	ChannelPersonalWX  = "personal_wx"
 	// CH-16 首切片：拼多多商家网页聊天（canonical=pdd）。
-	ChannelPDDWeb = "pdd"
-	// 2026-11-18 电商店铺网页桥五渠道骨架（CH-15/18/19/28/35，fail-closed，Experimental）。
+	ChannelPDDWeb          = "pdd"
 	ChannelTaobaoWeb       = "taobao"
 	ChannelDouyinShopWeb   = "douyin_shop"
 	ChannelKuaishouShopWeb = "kuaishou_shop"

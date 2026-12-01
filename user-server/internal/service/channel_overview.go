@@ -134,7 +134,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "douyin"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_douyin"},
-			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 			HealthURL:        "/api/channelbus/outbox?channel=douyin&account_id=...",
 		},
 		{
@@ -145,7 +145,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "kuaishou"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_kuaishou"},
-			ConfigURLs:       []string{"Chrome 扩展: content-kuaishou.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: content-kuaishou.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 			HealthURL:        "/api/channelbus/outbox?channel=kuaishou&account_id=...",
 		},
 		{
@@ -156,7 +156,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "xiaohongshu"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_xhs"},
-			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 		},
 		{
 			Channel:          "tiktok",
@@ -166,7 +166,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "tiktok"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_tiktok"},
-			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 		},
 		{
 			Channel:          "xianyu",
@@ -176,7 +176,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "xianyu"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_xianyu"},
-			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: ingestBridge.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 		},
 		// 2026-11-12 收口：微博/B站桥接卡片补进总览（此前 registry 已注册但观测面缺失，
 		// 运营看不到两渠道的账号数/在线数）。
@@ -188,7 +188,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "weibo"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_weibo"},
-			ConfigURLs:       []string{"Chrome 扩展: content-weibo.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: content-weibo.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 			HealthURL:        "/api/channelbus/outbox?channel=weibo&account_id=...",
 		},
 		{
@@ -199,7 +199,7 @@ func (s *ChannelOverviewService) GetOverview(ctx context.Context) dto.ChannelOve
 			OnlineCount:      s.bridgeOnlineCount(ctx, "bilibili"),
 			IntegrationReady: true,
 			RequiredFields:   []string{"chrome_extension_installed", "user_login_bilibili"},
-			ConfigURLs:       []string{"Chrome 扩展: content-bilibili.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/ingest"},
+			ConfigURLs:       []string{"Chrome 扩展: content-bilibili.js", "/api/bridge/accounts (GET) · 上报走 /api/channelbus/gateway"},
 			HealthURL:        "/api/channelbus/outbox?channel=bilibili&account_id=...",
 		},
 		{

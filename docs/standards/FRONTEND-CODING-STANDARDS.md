@@ -138,7 +138,7 @@ user-web/bridge/
   `serverUrl` 是运行时用户可配的（`core/config-store.js`，落 `chrome.storage`），自建部署的
   user-server 可在任意域名/端口——收敛到平台域枚举会让 background 对自定义 server 的
   `fetch` 全部 403，等于打断 BYO-server 部署。注入面已由 `SUPPORTED_HOSTS`（injector.js）
-  \+ manifest matches 双层限定，数据面由 http-relay 端点白名单（固定 4 个 `/api/bridge/*`、
+  \+ manifest matches 双层限定，数据面由 http-relay 端点白名单（固定 4 个 `/api/channelbus/*`、
   `sender.id === chrome.runtime.id`、HTTPS、主框架）兜住；manifest 无 `externally_connectable`，
   网页不可直达。若未来确要收敛，路径是一次架构变更：`optional_host_permissions` +
   popup 填自定义 server 时 `chrome.permissions.request`（用户手势期授权）+ 中转层目标
@@ -211,7 +211,7 @@ user-web/bridge/
 
 1. **零运行时依赖是硬约束**：客户官网技术栈不可控（Vue/React/jQuery/原生），SDK 必须纯 JS 单文件 IIFE 嵌入（`marketing-chat-widget.iife.js`）；禁止引入任何 npm 运行时依赖，构建期也不得把依赖打进产物以外的方式引用。
 2. **iframe 隔离**：Widget UI 跑在 iframe 里（嵌 `user-web` 的 `/chat/embed/:channel_ref`），外层只留悬浮按钮与通信；不直连业务 API。
-3. **AppKey 软解析（可选）+ WebSocket 无鉴权**：接入口径见 ADR-011 §2.2/§2.3；改 `config.js`/连接逻辑前先读。
+3. **AppKey 软解析（可选）+ 访客消息轮询**：接入口径见 ADR-011 §2.2；改 `config.js`/连接逻辑前先读。
 4. **附件访客直传七牛**（可 MinIO/OSS 替代）；**转人工走 NLP 关键词自动触发**（§2.6）。
 5. **测试口径**：`node:test` 原生 runner、零 npm 依赖——`npm run test:all`（unit+boundary，62 用例基线，2026-11-14 实测全绿）；改 `src/**` 后必跑，CI `ci-embed-sdk.yml` 随 `embed-sdk/**`、`packages/**` 改动强制。
 6. **packages/ 共享库**（browser-core/http-core）被管理端 `src/utils/request.js` 消费：改它 = 同时影响 Widget 与管理端请求层，两侧测试都要跑。

@@ -169,7 +169,7 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 }
 
 // AlignOutboundSession 把同 correlation 的 SessionMessage 对齐到 canonical 渲染正文，
-// 避免 raw Markdown 与 Hub 渲染正文被 UnifiedMessageReader 判为 ambiguous duplicate。
+// 避免 raw Markdown 与 Hub 渲染正文被 MessageHistoryReader 判为 ambiguous duplicate。
 func (r *MessageHubRepository) AlignOutboundSession(ctx context.Context, row *model.MessageHub, deliveredAt *time.Time) error {
 	if r == nil || r.db == nil {
 		return errors.New("outbound lifecycle repository not initialized")

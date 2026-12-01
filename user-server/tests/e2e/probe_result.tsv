@@ -766,7 +766,6 @@ OK	user	POST	/api/chat/public/sessions/:session_id/close	429
 OK	user	POST	/api/chat/public/sessions/:session_id/rate	429
 OK	user	GET	/api/chat/public/agents/available	429
 OK	user	GET	/api/chat/public/upload-token	429
-OK	user	GET	/api/ws/visitor	429
 OK	user	GET	/api/chat-channels/:channel_id	429
 OK	user	PUT	/api/chat-channels/:channel_id	429
 OK	user	DELETE	/api/chat-channels/:channel_id	429
@@ -793,10 +792,8 @@ OK	user	GET	/share/xianyu/:id	429
 OK	user	GET	/health	200
 OK	user	GET	/healthz	200
 OK	user	GET	/readyz	200
-OK	user	POST	/api/channelbus/ingest	400
 OK	user	GET	/api/channelbus/outbox	429
 OK	user	POST	/api/channelbus/outbox/ack	429
-OK	user	GET	/api/channelbus/ws	400
 OK	user	POST	/api/bridge/ai-selectors	429
 OK	user	POST	/api/monitor/trace-eval/trigger	429
 OK	user	GET	/api/monitor/trace-eval/logs	429

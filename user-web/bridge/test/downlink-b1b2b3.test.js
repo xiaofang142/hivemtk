@@ -1,4 +1,5 @@
-// 批1（2026-09-19）数据正确性回归测试：B1 SSE 键解析 / B2 ack v2 会话归属 / B3 SSE 降级重连。
+// 批1（2026-09-19）数据正确性回归测试：B2 ack v2 会话归属。
+// B1（SSE 键解析）与 B3（SSE 降级重连）已随 SSE 出站通道一起删除（2026-12-01）。
 // 对应 spec：docs/superpowers/specs/2026-09-19-browser-automation-optimization-design.md
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -29,50 +30,18 @@ vi.mock('../src/core/sanitize.js', () => ({
     sanitizeForDisplay: (t) => t,
     stripMarkdownForDM: (t) => t,
   }));
-vi.mock('../src/core/sse-fetch-client.js', () => ({
-  connectSSE: vi.fn(async () => { throw new Error('net down'); }),
-  getLastEventID: vi.fn(() => ''),
-  setLastEventID: vi.fn(),
-  closeAll: vi.fn(),
-  // B5（批3）：teardown 现在会调 stopSSE 唤醒等待体，缺此导出会抛 mock 未定义
-  stopSSE: vi.fn(),
-}));
 
 import {
   pollDownlink,
   initDownlink,
   addPendingAck,
   claimDuePendingAck,
-  resolveSSEOutboundKeys,
-  startSSEDelivery,
 } from '../src/core/downlink.js';
 import { getOutbox, ackOutbox } from '../src/core/http-ingest.js';
-import { connectSSE } from '../src/core/sse-fetch-client.js';
 import { contentHash } from '../src/core/types.js';
 
 function cfg() { return async () => ({ serverUrl: 'http://localhost:8204', token: 't' }); }
 
-describe('B1 resolveSSEOutboundKeys：SSE Data → 去重/ack 键', () => {
-  it('Data 含 msg_id → 原样返回（服务端 BuildOutboundSSEEvent 契约）', () => {
-    const { msgId, convId } = resolveSSEOutboundKeys(
-      { msg_id: 'mh:abcd1234', conversation_id: 'c1', content: '你好', hub_id: 99 }, 'xianyu');
-    expect(msgId).toBe('mh:abcd1234');
-    expect(convId).toBe('c1');
-  });
-
-  it('msg_id 缺失 → contentHash(channel,conv,content) 同源回退，且绝不吃 data.id/hub_id', () => {
-    const data = { hub_id: 99, id: '99', conversation_id: 'c1', content: ' 你好 ' };
-    const { msgId } = resolveSSEOutboundKeys(data, 'xianyu');
-    expect(msgId).toBe(contentHash('xianyu', 'c1', ' 你好 '));
-    expect(msgId).not.toBe('99');
-    expect(msgId).toMatch(/^mh:[0-9a-f]{8}$/);
-  });
-
-  it('conversation_id 缺失 → _unknown_（与 SentCache 复合键语义一致）', () => {
-    const { convId } = resolveSSEOutboundKeys({ msg_id: 'mh:x1', content: 'a' }, 'douyin');
-    expect(convId).toBe('_unknown_');
-  });
-});
 
 describe('B2 pollDownlink：ack 携带会话归属（v2 items）', () => {
   let chrome;
@@ -193,28 +162,4 @@ describe('B2 ackOutbox 真实实现：请求体形状', () => {
       expect(body.items).toBeUndefined();
     }
   });
-});
-
-describe('B3 startSSEDelivery：重连超限后降级慢重连而非永久放弃', () => {
-  let chrome;
-  beforeEach(() => {
-    chrome = makeChromeStorage(); globalThis.chrome = chrome;
-    vi.clearAllMocks();
-    vi.useFakeTimers();
-  });
-  afterEach(() => { vi.useRealTimers(); delete globalThis.chrome; });
-
-  it('connectSSE 持续失败：第 11 次后仍继续尝试（旧实现此处永久停止）', async () => {
-    connectSSE.mockImplementation(async () => { throw new Error('net down'); });
-    const stop = await startSSEDelivery('b3a', 'acc1', { sendOutbound: async () => ({ ok: true }) });
-    // 每轮推进 10 分钟：足够跨过最大指数退避(30s)与降级慢重连(5min+20%抖动)
-    for (let i = 0; i < 13; i++) {
-      await vi.advanceTimersByTimeAsync(600_000);
-    }
-    const attempts = connectSSE.mock.calls.length;
-    expect(attempts).toBeGreaterThanOrEqual(13); // 13 轮推进 → 首连 + ≥12 次重连
-    await stop();
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(connectSSE.mock.calls.length).toBe(attempts); // stop 后不再重连
-  }, 15_000);
 });

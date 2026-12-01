@@ -167,7 +167,7 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 // TestReplayDelayedOutbound_Outcomes 重放三种结局：成功落 sent、仍可重试则退避改排、
 // 次数用尽落 failed。免打扰首发维持一次性语义，失败不得伪报 sent。
 func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{})
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.BridgeAccount{})
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
 

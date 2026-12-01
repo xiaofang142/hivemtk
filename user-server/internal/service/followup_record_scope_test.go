@@ -107,6 +107,26 @@ func TestFollowupScope_CreateAllowed(t *testing.T) {
 	}
 }
 
+// 指定负责人范围时，关联客户的跟进记录不能换成其他负责人（包括空负责人）。
+func TestFollowupScope_CreateOwnerScope(t *testing.T) {
+	for _, owner := range []uint{0, 7, 8} {
+		t.Run(fmt.Sprintf("owner-%d", owner), func(t *testing.T) {
+			svc, ctx := setupFollowupScopeFixture(t)
+			scope := followupScopeA()
+			scope.OwnerUserID = 7
+			rec := &model.FollowupRecord{CustomerID: "fu-a", OwnerID: owner, Content: "owner scope", EvidenceJSON: "[]"}
+			err := svc.CreateScoped(ctx, scope, rec)
+			if owner == 7 {
+				if err != nil {
+					t.Fatalf("范围内负责人应允许创建: %v", err)
+				}
+			} else if !errors.Is(err, ErrFollowupForbidden) {
+				t.Fatalf("不一致负责人应拒绝，实际 err=%v", err)
+			}
+		})
+	}
+}
+
 // 超过仓库单页上限的记录不能被静默截断：page=1 返回 100 条，后续页仍可取到剩余记录，
 // total 为数据范围内全量条数（回归 F-S084-07：旧实现固定只取 20 条）。
 func TestFollowupScope_ListPaginatesBeyondSinglePage(t *testing.T) {

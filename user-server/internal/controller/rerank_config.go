@@ -62,11 +62,11 @@ func GetRerankConfig(ctx *gin.Context) {
 // @Router       /api/llm/rerank-config [put]
 func UpdateRerankConfig(ctx *gin.Context) {
 	var req struct {
-		Enabled  bool                      `json:"enabled"`
-		BaseURL  string                    `json:"base_url"`
-		APIKey   string                    `json:"api_key"`
-		Model    string                    `json:"model"`
-		Protocol string                    `json:"protocol"`
+		Enabled  bool                        `json:"enabled"`
+		BaseURL  string                      `json:"base_url"`
+		APIKey   string                      `json:"api_key"`
+		Model    string                      `json:"model"`
+		Protocol string                      `json:"protocol"`
 		Accounts []llm.RerankProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {

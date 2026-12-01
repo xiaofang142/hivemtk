@@ -100,8 +100,8 @@ echo "  验证: channel/account_id 可从 JSON Body 传递 (使用 Bridge 支持
 # 4a. 从 Body 传参数 (不传 Query)
 echo "  -> 测试 JSON Body 传参 (channel=douyin)"
 BRIDGE_RESP=$(curl -s -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
-    -d '{"channel":"douyin","account_id":"regression_test_acc","messages":[{"from_user_id":"dy_user_001","content":"你好"}]}' \
-    "$BASE/bridge/ingest")
+    -d '{"action":"report","schema_version":"hivemtk.channel.v1","channel":"douyin","account_id":"regression_test_acc","messages":[{"event_id":"regression-test-1","conversation_id":"regression-conv","sender_id":"dy_user_001","sender_type":"customer","msg_type":"text","content":"你好"}]}' \
+    "$BASE/channelbus/gateway")
 
 if echo "$BRIDGE_RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') == True" 2>/dev/null; then
     echo "  ✅ 4a. Bridge ingest (Body 传参) 成功"

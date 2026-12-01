@@ -8,8 +8,7 @@ import (
 
 // MD-03 渠道公共契约：IngressPipeline 对外暴露的本地结果/入参类型。
 //
-// 目标（验收口径）：调用者（真实传输 adapter ws.go、测试 adapter、未来 webhook
-// 渠道）实现/消费 IngressPipeline 时不再被迫 import 根 Service；service 层返回类型
+// 目标（验收口径）：调用者（真实传输 adapter、测试 adapter、webhook 渠道）实现/消费 IngressPipeline 时不再被迫 import 根 Service；service 层返回类型
 // 只在 pipeline.go 的接缝内做一次性映射，唯一权威实现仍是 InboxIngressService，
 // 这里不放行业务逻辑、不长期并存第二套实现。
 //
@@ -19,7 +18,7 @@ import (
 //
 // 字段取舍按「真正消费者实际使用的字段」记录（MD-01 测绘口径）：
 //   - 入站结果：per_event/triggered_ai/reason；每事件 accepted/human_locked/
-//     queued_for_ai/session_id（ws.go 回帧 FrameAck 的 IngestResult 五字段同源）。
+//     queued_for_ai/session_id。
 //   - 认领：ClaimOutbound 仍透出 ORM 行 model.MessageHub（接缝适配内部模型，
 //     不全量改 ORM 实体；认领内容/关联键/租约 claimed_at/push_attempts 随行带出）。
 //   - ack：AckOutbound 影响数量 + AckOutboundDetailed 逐项分类

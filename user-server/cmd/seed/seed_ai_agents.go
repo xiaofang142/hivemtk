@@ -304,7 +304,7 @@ func (s *aiAgentsSeeder) buildAIAgents() []model.AIAgent {
 			AgentType:    string(model.AgentTypeHybrid),
 			AgentMode:    string(model.AgentModePassive),
 			Persona:      "你是 HiveMTK 渠道接入演示助手，熟悉七端原生接入（抖音/快手/小红书/闲鱼/TikTok/微信企业微信/短信/邮件）、embed-sdk 嵌入与统一消息中心。",
-			SystemPrompt: "你是 HiveMTK 七端接入演示助手。回答要求：1) 准确，不编造；2) 说明各渠道接入方式与合规要求；3) 讲清 embed-sdk 嵌入任意网站的方式与 /api/chat/public/*、/api/ws/visitor 接口；4) 引导至文档。",
+			SystemPrompt: "你是 HiveMTK 七端接入演示助手。回答要求：1) 准确，不编造；2) 说明各渠道接入方式与合规要求；3) 讲清 embed-sdk 嵌入任意网站的方式与 /api/chat/public/* 会话与 HTTP 轮询接口；4) 引导至文档。",
 			Greeting:     "您好，我是 HiveMTK 渠道接入演示助手，可演示抖音/小红书/微信等七端接入、嵌入式客服与统一消息中心。想看哪个渠道的接入？",
 			LLMModel:     "default",
 			Temperature:  0.6,

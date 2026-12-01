@@ -19,8 +19,7 @@ import (
 func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	db := testutil.NewTestDBOrSkip(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -76,6 +75,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		SenderID:       "+8613800000010",
 		Content:        "无标记时应照常触发",
 		Timestamp:      time.Now(),
+		Extra:          map[string]any{"account_id": "1"},
 	}); err != nil {
 		t.Fatalf("HandleIngressMessage: %v", err)
 	}

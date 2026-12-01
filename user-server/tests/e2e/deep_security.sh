@@ -138,7 +138,7 @@ api POST /api/clue/import '[]'
 ##############################################
 echo "--- 7. 桥接端点 ---"
 # 7.1 ingest 无 token（设计公开）
-out=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/channelbus/ingest")
+out=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/channelbus/gateway")
 [ "$out" = "400" ] || [ "$out" = "200" ] && pass "bridge/ingest 公开 HTTP=$out" || fail "bridge/ingest 异常 $out"
 
 # 7.2 outbox 无 token

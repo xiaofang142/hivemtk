@@ -69,11 +69,12 @@ type simSentMessage struct {
 //  2. 记录机器人发出的消息（供协议字段断言）
 //  3. PushGroupAtMessage 产出可投递的 webhook 请求（模拟群 @机器人 事件）
 type SimQQPlatform struct {
-	t           *testing.T
-	Secret      string
-	mu          sync.Mutex
-	SentMsgs    []simSentMessage
-	tokenServed int
+	t            *testing.T
+	Secret       string
+	IdentifyCode string
+	mu           sync.Mutex
+	SentMsgs     []simSentMessage
+	tokenServed  int
 }
 
 func NewSimQQPlatform(t *testing.T, secret string) *SimQQPlatform {
@@ -208,6 +209,7 @@ func (s *SimQQPlatform) PostWebhook(engine *gin.Engine, accountID string, body [
 	for k, v := range s.webhookHeaders(ts, body) {
 		req.Header.Set(k, v)
 	}
+	req.Header.Set("X-Channel-Identify-Code", s.IdentifyCode)
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
 	var resp map[string]any
@@ -233,15 +235,17 @@ type qqFullchainEnv struct {
 
 func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Helper()
+	useWebhookCustomEdition(t)
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
 	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 异步回复完成前保留测试装配，结束时恢复。
 
 	database := testutil.NewTestDB(t,
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.QQAccount{},
 		&model.MessageHub{},
 		&model.DelayedOutboundReply{},
 		&model.InboxConversation{},
-		&model.UnifiedMessage{},
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
 		&model.CustomerSession{},
@@ -275,6 +279,8 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatalf("seed qq account: %v", err)
 	}
+	identity := seedWebhookIdentifyAccount(t, database, "qq", acc.ID)
+	platform.IdentifyCode = identity.IdentifyCode
 
 	// SOP 模板模拟 AI：LayerRouter SOP 分支 SkipLLM（无需 LLM 的官方零依赖旁路）。
 	// 触发条件：AgentID>0 + Intent(价格咨询) + 高置信 SOP 模板 → 模板渲染即回复。
@@ -288,7 +294,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 		t.Fatalf("seed ai agent: %v", err)
 	}
 	binding := model.ChannelAgentBinding{
-		ChannelType: "qq", AccountID: fmt.Sprintf("%d", 1), AgentID: agent.ID,
+		ChannelType: "qq", AccountID: fmt.Sprintf("%d", acc.ID), AgentID: agent.ID,
 		IsPrimary: boolPtr(true), Enabled: boolPtr(true),
 	}
 	if err := database.Create(&binding).Error; err != nil {
@@ -312,9 +318,9 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	engine.SetLayerRouter(context.Background(), lr)
 	orch := service.NewSmartCSOrchestrator(engine, service.DefaultOrchestratorConfig(), nil)
 	// 群回复硬门要求 audience 已验证的不可变上下文快照；注入与生产同构的
-	// 统一消息读取器，否则群消息会以 group_context_unverified 静默放弃。
+	// 消息历史读取器，否则群消息会以 group_context_unverified 静默放弃。
 	orch.SetContextBuilder(service.NewConversationContextBuilder(
-		service.NewUnifiedMessageReader(
+		service.NewMessageHistoryReader(
 			repository.NewMessageHubRepositoryWithDB(database),
 			repository.NewSessionMessageRepositoryWithDB(database),
 		),
@@ -377,7 +383,7 @@ func waitCond(t *testing.T, timeout time.Duration, cond func() bool, msg string)
 }
 
 // ---------------------------------------------------------------------------
-// 用例 1：正向全链路 — 群 @机器人 → 验签 → 中台 → AI(FAQ SkipLLM) → 出站到模拟平台
+// 用例 1：正向全链路 — 群 @机器人 → 识别码绑定 → 中台 → AI(FAQ SkipLLM) → 出站到模拟平台
 // ---------------------------------------------------------------------------
 
 func TestQQFullchain_GroupAtMessage_SignToReply(t *testing.T) {
@@ -472,10 +478,10 @@ func TestQQFullchain_C2CMessage_Reply(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 用例 3：负向信号 — 篡改签名/缺头/错误时间戳 → 401，且不落库不触发 AI
+// 用例 3：识别码缺失/未知/错账号即拒绝，provider 签名不能替代身份
 // ---------------------------------------------------------------------------
 
-func TestQQFullchain_TamperedSignature_Rejected(t *testing.T) {
+func TestQQFullchain_IdentifyCodeRejected(t *testing.T) {
 	env := setupQQFullchain(t)
 	defer env.webhook.Stop(context.Background())
 
@@ -483,52 +489,64 @@ func TestQQFullchain_TamperedSignature_Rejected(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		headers map[string]string
+		account string
+		code    string
+		status  int
 	}{
-		{"wrong signature", map[string]string{
-			"Content-Type": "application/json",
-			"X-Signature-Ed25519": func() string {
-				other := NewSimQQPlatform(t, "other-secret")
-				return other.sign("1728000000", body)
-			}(),
-			"X-Signature-Timestamp": "1728000000",
-		}},
-		{"missing headers", map[string]string{"Content-Type": "application/json"}},
-		{"garbage hex", map[string]string{
-			"Content-Type":          "application/json",
-			"X-Signature-Ed25519":   "zz-not-hex",
-			"X-Signature-Timestamp": "1",
-		}},
+		{"missing", env.accountID, "", http.StatusUnauthorized},
+		{"unknown", env.accountID, "cid_unknown", http.StatusNotFound},
+		{"wrong_account", "999999", env.platform.IdentifyCode, http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := fmt.Sprintf("%d", time.Now().Unix())
-			hdrs := map[string]string{}
-			for k, v := range tc.headers {
-				hdrs[k] = v
-			}
-			_ = ts
-			req := httptest.NewRequest(http.MethodPost, "/api/webhook/qq/"+env.accountID, bytes.NewReader(body))
-			for k, v := range hdrs {
+			req := httptest.NewRequest(http.MethodPost, "/api/webhook/qq/"+tc.account, bytes.NewReader(body))
+			for k, v := range env.platform.webhookHeaders(ts, body) {
 				req.Header.Set(k, v)
 			}
+			req.Header.Set("X-Channel-Identify-Code", tc.code)
 			rec := httptest.NewRecorder()
 			env.engine.ServeHTTP(rec, req)
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("expected 401, got %d body=%s", rec.Code, rec.Body.String())
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), `"accepted":false`) {
+				t.Fatalf("expected %d, got %d body=%s", tc.status, rec.Code, rec.Body.String())
+			}
+			assertWebhookStoresEmpty(t, env.db)
+			if env.platform.SentCount() != 0 {
+				t.Fatalf("身份拒绝不得触发 AI 回复，got %d", env.platform.SentCount())
 			}
 		})
 	}
+}
 
-	// 负向信号不得产生任何业务副作用
-	waitCond(t, 3*time.Second, func() bool { return true }, "")
-	var hubCount int64
-	env.db.Model(&model.MessageHub{}).Where("platform = ?", "qq").Count(&hubCount)
-	if hubCount != 0 {
-		t.Errorf("tampered signals must not persist, got %d hub rows", hubCount)
+func TestQQFullchain_IdentifyCodeAcceptsWithoutProviderSignature(t *testing.T) {
+	env := setupQQFullchain(t)
+	defer env.webhook.Stop(context.Background())
+	if err := env.db.Model(&model.QQAccount{}).Where("id = ?", env.accountID).Update("ai_agent_enabled", false).Error; err != nil {
+		t.Fatal(err)
 	}
-	if env.platform.SentCount() != 0 {
-		t.Errorf("tampered signals must not trigger AI reply, got %d", env.platform.SentCount())
+	for i, headers := range []map[string]string{
+		nil,
+		{"X-Signature-Ed25519": "invalid", "X-Signature-Timestamp": "1"},
+		{"X-Signature-Ed25519": "zz-not-hex"},
+	} {
+		body := env.platform.C2CAtMessageBody(fmt.Sprintf("m-unsigned-%d", i), "C0UNSIGNED", fmt.Sprintf("unsigned-%d", i))
+		req := httptest.NewRequest(http.MethodPost, "/api/webhook/qq/"+env.accountID, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Channel-Identify-Code", env.platform.IdentifyCode)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		env.engine.ServeHTTP(rec, req)
+		eventID := assertWebhookAccepted(t, rec)
+		waitWebhookEventProcessed(t, env.db, eventID)
+	}
+	var hubCount int64
+	if err := env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "inbound").Count(&hubCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if hubCount != 3 {
+		t.Fatalf("有效身份的三条消息应落库，实际 %d 条", hubCount)
 	}
 }
 
@@ -575,8 +593,24 @@ func TestQQFullchain_Op13Challenge(t *testing.T) {
 	defer env.webhook.Stop(context.Background())
 
 	body := env.platform.Op13Body("sim-plain-token")
+	for _, tc := range []struct {
+		account, code string
+		status        int
+	}{
+		{env.accountID, "", http.StatusUnauthorized},
+		{env.accountID, "cid_unknown", http.StatusNotFound},
+		{"999999", env.platform.IdentifyCode, http.StatusNotFound},
+	} {
+		rec := postWebhookHeaders(t, env.engine, "/api/webhook/qq/"+tc.account, body,
+			map[string]string{"X-Channel-Identify-Code": tc.code})
+		if rec.Code != tc.status || strings.Contains(rec.Body.String(), "sim-plain-token") || strings.Contains(rec.Body.String(), `"signature"`) {
+			t.Fatalf("op13 身份失败不得回 token 或签名，got %d %s", rec.Code, rec.Body.String())
+		}
+		assertWebhookStoresEmpty(t, env.db)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/api/webhook/qq/"+env.accountID, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Channel-Identify-Code", env.platform.IdentifyCode)
 	rec := httptest.NewRecorder()
 	env.engine.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -606,6 +640,7 @@ func TestQQFullchain_Op13Challenge(t *testing.T) {
 	if !ed25519.Verify(pub, []byte(eventTS+"sim-plain-token"), raw) {
 		t.Error("op13 signature should verify against derived public key")
 	}
+	assertWebhookStoresEmpty(t, env.db)
 }
 
 // ---------------------------------------------------------------------------

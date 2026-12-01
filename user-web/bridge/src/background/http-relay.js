@@ -5,7 +5,7 @@ const pending = new Map();
 const MAX_PENDING = 128;
 const MAX_DOCUMENT_PENDING = 16;
 const METHODS = new Map([
-  ['/api/channelbus/ingest', 'POST'], ['/api/channelbus/outbox', 'GET'],
+  ['/api/channelbus/gateway', 'POST'], ['/api/channelbus/outbox', 'GET'],
   ['/api/channelbus/outbox/ack', 'POST'], ['/api/channelbus/capabilities', 'GET'],
 ]);
 const QUERY_KEYS = new Set(['channel', 'account_id', 'conversation_id', 'tenant_code', 'limit']);
@@ -107,7 +107,7 @@ function configuredRequest(message, cfg, channel) {
       const scope = url.searchParams.get(key);
       if (scope && payload[key] && scope !== payload[key]) throw new Error('请求体身份不匹配');
     }
-    if (path === '/api/channelbus/ingest') {
+    if (path === '/api/channelbus/gateway') {
       const account = url.searchParams.get('account_id') || payload.account_id;
       const conversation = url.searchParams.get('conversation_id') || payload.conversation_id;
       if (typeof account !== 'string' || !account || !Array.isArray(payload.messages)) throw new Error('消息范围缺失');

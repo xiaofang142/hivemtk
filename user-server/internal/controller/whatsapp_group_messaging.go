@@ -375,12 +375,9 @@ func (gmc *GroupMessagingController) sendMessageToWhatsApp(ctx context.Context, 
 	hasSession, _ := gmc.whatsappService.LoginStatus(ctx, account.ID)
 	if !hasSession {
 		_, loginErr := gmc.whatsappService.StartLogin(ctx, account.ID, 30*time.Second)
-		if loginErr != nil {
-			logger.Errorf("启动 WhatsApp 登录失败: %v", loginErr)
-			gmc.persistSendFailure(ctx, message, "账号未登录: "+loginErr.Error())
-			return false
-		}
-		gmc.persistSendFailure(ctx, message, "账号尚未扫码登录，消息已入队待补发")
+		// 扫码入口已退役，StartLogin 恒返回错误，不能承诺消息会在扫码后补发。
+		logger.Errorf("启动 WhatsApp 登录失败: %v", loginErr)
+		gmc.persistSendFailure(ctx, message, "账号未登录: "+loginErr.Error())
 		return false
 	}
 

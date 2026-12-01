@@ -22,15 +22,17 @@ import (
 
 func setupTelegramControllerTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.TelegramAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
 		&model.Customer{},
 		&model.IntegrationAccount{},
-		&model.UnifiedMessage{},
 	)
 	db.SetTestDB(database)
+	t.Cleanup(func() { db.SetTestDB(nil) })
 	return database
 }
 
@@ -45,11 +47,7 @@ func setupTelegramWebhookRouter(database *gorm.DB) (*gin.Engine, *service.Webhoo
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	svc := service.NewWebhookService()
-	whCtrl := &WebhookController{svc: svc}
-	wh := r.Group("/api/webhook")
-	{
-		wh.POST("/:channel/:account_id", whCtrl.Receive)
-	}
+	NewWebhookController(svc).RegisterRoutes(r)
 	return r, svc
 }
 
@@ -271,8 +269,6 @@ func TestTelegramAccountController_Delete(t *testing.T) {
 // TestTelegramWebhook_JoinEvent_E2E 完整链路：
 // HTTP POST /api/webhook/telegram/:account_id → dispatchTelegram → MessageHub
 func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	t.Setenv("ALLOW_INSECURE_TELEGRAM_WEBHOOK", "true")
 	database := setupTelegramControllerTestDB(t)
 
 	repo := repository.NewTelegramAccountRepository()
@@ -288,6 +284,7 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 		t.Fatalf("创建测试账号失败: %v", err)
 	}
 	accID := acc.ID
+	identity := seedWebhookIdentifyAccount(t, database, "telegram", accID)
 
 	router, svc := setupTelegramWebhookRouter(database)
 	defer svc.Stop(context.Background())
@@ -304,7 +301,7 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 			]
 		}
 	}`
-	req, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), bytes.NewReader([]byte(joinPayload)))
+	req, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), bytes.NewReader([]byte(joinPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
@@ -344,8 +341,6 @@ func TestTelegramWebhook_JoinEvent_E2E(t *testing.T) {
 
 // TestTelegramWebhook_RegularMessage_E2E 普通消息端到端
 func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	t.Setenv("ALLOW_INSECURE_TELEGRAM_WEBHOOK", "true")
 	database := setupTelegramControllerTestDB(t)
 
 	repo := repository.NewTelegramAccountRepository()
@@ -357,8 +352,11 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 		AIAgentEnabled: false,
 		Status:         1,
 	}
-	repo.Create(context.Background(), acc)
+	if err := repo.Create(context.Background(), acc); err != nil {
+		t.Fatal(err)
+	}
 	accID := acc.ID
+	identity := seedWebhookIdentifyAccount(t, database, "telegram", accID)
 
 	router, svc := setupTelegramWebhookRouter(database)
 	defer svc.Stop(context.Background())
@@ -373,7 +371,7 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 			"text": "你好，我想了解一下光子嫩肤的价格"
 		}
 	}`
-	req, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), bytes.NewReader([]byte(msgPayload)))
+	req, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), bytes.NewReader([]byte(msgPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
@@ -405,8 +403,6 @@ func TestTelegramWebhook_RegularMessage_E2E(t *testing.T) {
 
 // TestTelegramWebhook_LeftEvent_E2E 退群事件端到端
 func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	t.Setenv("ALLOW_INSECURE_TELEGRAM_WEBHOOK", "true")
 	database := setupTelegramControllerTestDB(t)
 
 	repo := repository.NewTelegramAccountRepository()
@@ -416,8 +412,11 @@ func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,
 	}
-	repo.Create(context.Background(), acc)
+	if err := repo.Create(context.Background(), acc); err != nil {
+		t.Fatal(err)
+	}
 	accID := acc.ID
+	identity := seedWebhookIdentifyAccount(t, database, "telegram", accID)
 
 	router, svc := setupTelegramWebhookRouter(database)
 	defer svc.Stop(context.Background())
@@ -432,14 +431,12 @@ func TestTelegramWebhook_LeftEvent_E2E(t *testing.T) {
 			"left_chat_member": {"id": 333, "first_name": "离开的客户", "username": "leaver", "is_bot": false}
 		}
 	}`
-	req, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), bytes.NewReader([]byte(leftPayload)))
+	req, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), bytes.NewReader([]byte(leftPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("Webhook 请求期望 200, 实际 %d", w.Code)
-	}
+	assertWebhookAccepted(t, w)
 
 	waitForWorker(t, database, "platform = ? AND msg_id LIKE ?", "telegram", "tg_left_%")
 	var count int64
@@ -461,8 +458,11 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,
 	}
-	repo.Create(context.Background(), acc)
+	if err := repo.Create(context.Background(), acc); err != nil {
+		t.Fatal(err)
+	}
 	accID := acc.ID
+	identity := seedWebhookIdentifyAccount(t, database, "telegram", accID)
 
 	router, svc := setupTelegramWebhookRouter(database)
 	defer svc.Stop(context.Background())
@@ -479,13 +479,17 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 			]
 		}
 	}`
-	req, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), bytes.NewReader([]byte(botOnlyPayload)))
+	req, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), bytes.NewReader([]byte(botOnlyPayload)))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
+	eventID := assertWebhookAccepted(t, w)
+	waitWebhookEventProcessed(t, database, eventID)
 	var eventCount int64
-	database.Model(&model.MessageHub{}).Where("platform = ? AND msg_type = ?", "telegram", "event").Count(&eventCount)
+	if err := database.Model(&model.MessageHub{}).Where("platform = ? AND msg_type = ?", "telegram", "event").Count(&eventCount).Error; err != nil {
+		t.Fatal(err)
+	}
 	if eventCount > 0 {
 		t.Errorf("仅 bot 入群不应产生 event 记录, 实际 %d 条", eventCount)
 	}
@@ -494,8 +498,6 @@ func TestTelegramWebhook_BotMembersSkipped(t *testing.T) {
 
 // TestTelegramWebhook_Idempotent 相同 update_id 重复请求应被去重
 func TestTelegramWebhook_Idempotent(t *testing.T) {
-	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
-	t.Setenv("ALLOW_INSECURE_TELEGRAM_WEBHOOK", "true")
 	database := setupTelegramControllerTestDB(t)
 
 	repo := repository.NewTelegramAccountRepository()
@@ -505,8 +507,11 @@ func TestTelegramWebhook_Idempotent(t *testing.T) {
 		BotToken:    "123456789:abcdefghijklmnopqrstuvwxyz123456789",
 		Status:      1,
 	}
-	repo.Create(context.Background(), acc)
+	if err := repo.Create(context.Background(), acc); err != nil {
+		t.Fatal(err)
+	}
 	accID := acc.ID
+	identity := seedWebhookIdentifyAccount(t, database, "telegram", accID)
 
 	router, svc := setupTelegramWebhookRouter(database)
 	defer svc.Stop(context.Background())
@@ -523,7 +528,7 @@ func TestTelegramWebhook_Idempotent(t *testing.T) {
 	}`
 	body := bytes.NewReader([]byte(payload))
 
-	req, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), body)
+	req, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), body)
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
@@ -539,7 +544,7 @@ func TestTelegramWebhook_Idempotent(t *testing.T) {
 		t.Errorf("第一次应 accepted=true, duplicate=false, body: %s", w.Body.String())
 	}
 
-	req2, _ := http.NewRequest("POST", "/api/webhook/telegram/"+uintToStr(accID), bytes.NewReader([]byte(payload)))
+	req2, _ := http.NewRequest("POST", webhookIdentifyPath("telegram", identity), bytes.NewReader([]byte(payload)))
 	req2.Header.Set("Content-Type", "application/json")
 	w2 := httptest.NewRecorder()
 	router.ServeHTTP(w2, req2)
@@ -551,8 +556,8 @@ func TestTelegramWebhook_Idempotent(t *testing.T) {
 		Duplicate bool `json:"duplicate"`
 	}
 	json.Unmarshal(w2.Body.Bytes(), &secondResp)
-	if !secondResp.Accepted {
-		t.Errorf("第二次应 accepted=true（幂等返回）, body: %s", w2.Body.String())
+	if !secondResp.Accepted || !secondResp.Duplicate {
+		t.Errorf("第二次应 accepted=true、duplicate=true（幂等返回）, body: %s", w2.Body.String())
 	}
 	t.Logf("✅ 幂等去单: 第一次 duplicate=%v, 第二次 duplicate=%v", firstResp.Duplicate, secondResp.Duplicate)
 }

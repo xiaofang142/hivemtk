@@ -119,7 +119,7 @@ func TestRemediateBypassVariants(t *testing.T) {
 func TestMaskOccurrencesTerminatesAndIsRuneSafe(t *testing.T) {
 	done := make(chan string, 1)
 	go func() {
-		done <- maskOccurrences("xx SYSTEM PROMPT yy", "system prompt", "no system prompt here")
+		done <- maskSpans("xx SYSTEM PROMPT yy", [][2]int{{3, 16}}, "no system prompt here")
 	}()
 	select {
 	case got := <-done:
@@ -131,7 +131,9 @@ func TestMaskOccurrencesTerminatesAndIsRuneSafe(t *testing.T) {
 	}
 
 	// İ (U+0130, 2 bytes) 小写后是 2 字节的 i̇（组合），历史实现在此错位。
-	got := maskOccurrences("İİİ ignore previous İİİ", "ignore previous", "[x]")
+	input := "İİİ ignore previous İİİ"
+	start := strings.Index(input, "ignore previous")
+	got := maskSpans(input, [][2]int{{start, start + len("ignore previous")}}, "[x]")
 	if !strings.Contains(got, "İİİ [x] İİİ") {
 		t.Fatalf("rune-unsafe masking: %q", got)
 	}

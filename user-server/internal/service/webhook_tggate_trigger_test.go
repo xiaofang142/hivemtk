@@ -97,15 +97,15 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 				event: evt, raw: raw, channel: ChannelTelegram, account: accountID, payload: payload,
 			})
 
-			// 走到触发判定的证据：unified_messages 写在判定之前、hub 行是 triggerAI 的前置。
+			// 走到触发判定的证据：message_hub 写在判定之前、hub 行是 triggerAI 的前置。
 			var unified int64
-			if err := db.Model(&model.UnifiedMessage{}).
+			if err := db.Model(&model.MessageHub{}).
 				Where("platform = ? AND account_id = ?", model.Platform(ChannelTelegram), accountID).
 				Count(&unified).Error; err != nil {
 				t.Fatalf("count unified: %v", err)
 			}
 			if unified == 0 {
-				t.Fatal("handleJob 没走到触发判定那一行（telegram 的 unified_messages 零行）——计数断言无效")
+				t.Fatal("handleJob 没走到触发判定那一行（telegram 的 message_hub 零行）——计数断言无效")
 			}
 			var hub int64
 			if err := db.Model(&model.MessageHub{}).

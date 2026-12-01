@@ -1,6 +1,7 @@
 package service
 
-// 审计 D-04：TikTok 入站验签按官方契约收口。
+// 审计 D-04：保留 TikTok 签名解析 helper 的算法契约。
+// 通用 Receive/Verify 已退役 provider 验签，身份由 controller 识别码闸建立。
 //
 // 官方原文（https://developers.tiktok.com/doc/webhooks-verification ，2026-09-20 取到）：
 //   签名放在 `TikTok-Signature` 头里，值是逗号分隔的 `t=<timestamp>,s=<signature>`；
@@ -9,8 +10,7 @@ package service
 //
 // 修复前 tiktok 与 douyin 共用 verifyHMAC —— 只签 body、不查这个头、也不带时间戳，
 // 真实回调 100% 验不过（表现为 tiktok 入站整条静默死路，而不是可绕过的洞）。
-// 因此本文件的反向锚点是「按旧的 body-only 口径造签名必须被拒」：
-// 这条一旦变绿，说明两条渠道又被并进同一个分支了。
+// helper 的结构反例仍须拒绝；通用入站的测试则证明签名头不影响受理与幂等。
 
 import (
 	"context"
@@ -104,18 +104,15 @@ func TestWebhookService_Verify_DouyinIgnoresLarkHeader(t *testing.T) {
 	if ok, err := s.Verify(context.Background(), ChannelDouyin, "1", body, headers, nil); err != nil || !ok {
 		t.Errorf("携带无关飞书头时合法抖音签名仍须生效，got ok=%v err=%v", ok, err)
 	}
-	// 反向：只有飞书头、没有抖音头时不得被当成合法（那是另一家的摘要算法与编码）。
+	// 无关头与缺失抖音头都不再参与 Verify 的受理判定。
 	onlyLark := map[string]string{"X-Lark-Signature": headers["X-Lark-Signature"]}
-	if ok, err := s.Verify(context.Background(), ChannelDouyin, "1", body, onlyLark, nil); ok {
-		t.Errorf("仅带飞书签名头不得被抖音分支受理，got ok=%v err=%v", ok, err)
-	} else if err == nil || !strings.Contains(err.Error(), "X-Douyin-Signature") {
-		t.Errorf("缺头要点名 X-Douyin-Signature，got %v", err)
+	if ok, err := s.Verify(context.Background(), ChannelDouyin, "1", body, onlyLark, nil); err != nil || !ok {
+		t.Errorf("provider 签名头已退役，got ok=%v err=%v", ok, err)
 	}
 }
 
-// TestWebhookService_Receive_Tiktok_LegacySignatureRejected 端到端一点：旧口径签名
-// 必须判「验签失败」且不留事件行；官方口径才允许进漏斗。
-func TestWebhookService_Receive_Tiktok_LegacySignatureRejected(t *testing.T) {
+// 改签名头不能绕过事件幂等；非消息事件受理后仍不得产生客户消息。
+func TestWebhookService_Receive_Tiktok_ProviderSignatureIgnored(t *testing.T) {
 	db := newD03DispatchDB(t)
 	s := NewWebhookService()
 	defer s.Stop(context.Background())
@@ -133,15 +130,15 @@ func TestWebhookService_Receive_Tiktok_LegacySignatureRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receive: %v", err)
 	}
-	if res.Accepted || !res.VerifyFail {
-		t.Errorf("旧口径签名必须判验签失败，got %+v", res)
+	if !res.Accepted || res.VerifyFail {
+		t.Errorf("退役的签名头不得阻断受理，got %+v", res)
 	}
 	var rejectedRows int64
 	if err := db.Model(&model.WebhookEvent{}).Where("raw_data LIKE ?", "%d04-recv-ping%").Count(&rejectedRows).Error; err != nil {
 		t.Fatalf("count rejected: %v", err)
 	}
-	if rejectedRows != 0 {
-		t.Errorf("验签失败不得留下事件行，实际 %d 条", rejectedRows)
+	if rejectedRows != 1 {
+		t.Errorf("受理必须留下 1 条事件行，实际 %d 条", rejectedRows)
 	}
 
 	official := "t=" + d04Timestamp + ",s=" + tiktokOfficialSign(d04TiktokSecret, d04Timestamp, body)
@@ -152,15 +149,15 @@ func TestWebhookService_Receive_Tiktok_LegacySignatureRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Receive official: %v", err)
 	}
-	if !res2.Accepted {
-		t.Fatalf("官方口径签名必须被受理，got %+v", res2)
+	if !res2.Accepted || !res2.Duplicate || res2.VerifyFail {
+		t.Fatalf("只改变签名头应被识别为同一事件重投，got %+v", res2)
 	}
 	var acceptedRows int64
 	if err := db.Model(&model.WebhookEvent{}).Where("raw_data LIKE ?", "%d04-recv-ping%").Count(&acceptedRows).Error; err != nil {
 		t.Fatalf("count accepted: %v", err)
 	}
 	if acceptedRows != 1 {
-		t.Errorf("官方签名回调要留下 1 条事件行，实际 %d 条", acceptedRows)
+		t.Errorf("重投后仍应只有 1 条事件行，实际 %d 条", acceptedRows)
 	}
 	// 非消息事件不得落收件箱（D-03 同口径，这里连 content 兜底行也不允许有）。
 	var hubRows int64

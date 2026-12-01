@@ -126,7 +126,7 @@ func (p *PendingAck) Drop(sessionID string) {
 
 var globalAckTracker = NewPendingAck()
 
-// GlobalPendingAck 获取全局 ACK 跟踪器（供 visitor_handler.go 使用）
+// GlobalPendingAck 获取全局 ACK 跟踪器（坐席下行帧使用）
 func GlobalPendingAck() *PendingAck {
 	return globalAckTracker
 }

@@ -756,7 +756,7 @@ flowchart LR
 
 ## 5. HiveBridge 浏览器扩展详细指南
 
-架构与协议全文见 [`user-web/bridge/bridge.md`](../../user-web/bridge/bridge.md)（HTTP 三通道 + 统一消息）。
+架构与协议全文见 [`user-web/bridge/bridge.md`](../../user-web/bridge/bridge.md)（gateway / outbox / outbox ack 三通道）。
 
 ### 5.1 它解决什么问题
 
@@ -791,7 +791,7 @@ npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 **识别码从哪来**：网页端 [系统设置 → 权限设置 → 渠道识别码]（`/channels/identify-codes`）→
 [生成/重置] → 复制明文 → 粘贴到扩展 popup「通道识别码」→ 保存并重连。请求以
 `X-Channel-Identify-Code` 头携带（同时附 `Authorization: Bearer` 以兼容既有反代，但闸门不读它）；服务端 fail-closed：识别码无效时
-上行/下发/ack 一律 401。**旧 `X-Bridge-Token` / Bridge Token 协议已退役，服务端不再接受**，
+上行/下发/ack 一律 401。**旧 `X-Channel-Identify-Code` / Bridge Token 协议已退役，服务端不再接受**，
 不再是鉴权来源（见 [菜单决策](../architecture/USERWEB_MENU_DECISIONS_2026-11-24.md)）。
 重置后旧码仅在短暂在途窗口有效，请同步更新所有扩展/上报端，否则请求被 401 拒绝。
 
@@ -803,7 +803,7 @@ npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 |------|------|
 | **加载目录路径绝不能变、不能删除重装** | 路径变 ⇒ 扩展 ID 变 ⇒ `chrome.storage` 全丢 ⇒ 服务器地址配置与已发送缓存丢失 ⇒ **可能重复发送历史消息** |
 | `CORS_ALLOWED_EXTENSIONS` 白名单**不要留空** | 扩展 ID 不在白名单 = fail-closed 拒绝；`.env` 里逐 ID 列 |
-| 渠道识别码闸门 fail-closed，不要试图绕过 | 服务端 `/api/bridge/*` 只读 `X-Channel-Identify-Code`（或 `identify_code`），无效一律 401；排障应核对当前生效识别码、租户短码与响应，不以关闭鉴权作为解决办法（旧 `X-Bridge-Token` 已退役） |
+| 渠道识别码闸门 fail-closed，不要试图绕过 | 服务端 `/api/channelbus/*` 只读 `X-Channel-Identify-Code`（或 `identify_code`），无效一律 401；排障应核对当前生效识别码、租户短码与响应，不以关闭鉴权作为解决办法 |
 
 ### 5.5 扩展侧行为速览
 
@@ -820,7 +820,7 @@ npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 
 ## 6. 客服 Widget 详细嵌入指南
 
-完整指南见 [`docs/operations/CHAT_WIDGET_EMBED.md`](../operations/CHAT_WIDGET_EMBED.md)（ADR-011）；字段权威以 `embed-sdk/README.md` 为准。
+完整指南见 [`docs/architecture/adr/ADR-011-chat-widget-embed.md`](../architecture/adr/ADR-011-chat-widget-embed.md)；字段权威以 `embed-sdk/README.md` 为准。
 
 ### 6.1 构建与服务
 
@@ -858,9 +858,9 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 
 ### 6.4 域名与行为要求
 
-- 浮标脚本 URL 域名**必须与 user-server 部署域名同源**；实时消息走 WebSocket `/api/ws/visitor`
+- 浮标脚本 URL 域名**必须与 user-server 部署域名同源**；实时消息走 `/api/chat/public/*` 轮询
   （本仓**没有**长轮询实现，`/api/v1/ai/chat/poll` 从未存在）；
-- 外部反代需透传 `/api/chat/public/*`，并对 `/api/ws/visitor` 放行 WebSocket Upgrade
+- 外部反代需透传 `/api/chat/public/*`
   （透传 `Upgrade`/`Connection` 头、放宽空闲超时）；
 - iframe 聊天窗由 `/chat/embed/:channel_ref` 提供（channel_ref 优先 channelId → appKey → default），
   父子页面 `postMessage` 通信（带 origin 校验），访客身份由 localStorage UUID 跟踪；
@@ -904,7 +904,7 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 | 回复慢 / 超时 | `/health` 的 LLM/Embedding 段；`make inference-host-ps` / `logs`；首请求超时多半是没 warmup |
 | 检索不到内容 | 导入、分块与索引任务是否完成或报错？分块质量？Embedding 服务活吗（降级开关 `EMBEDDING_ALLOW_FALLBACK` 是否在用 Hash 顶替） |
 | 渠道收不到报文 | 各平台后台的回调地址/验签配置是否与本系统一致；[AI 观测与渠道健康] 看板；能力闸（快手/小红书/闲鱼 webhook 恒拒收） |
-| Bridge 连不上 | popup 的 serverUrl / 通道识别码 / 租户短码是否与「渠道识别码」页当前生效值一致；服务端 `/api/bridge/capabilities` 探活；nginx CORS 域名配置 |
+| Bridge 连不上 | popup 的 serverUrl / 通道识别码 / 租户短码是否与「渠道识别码」页当前生效值一致；服务端 `/api/channelbus/capabilities` 探活；nginx CORS 域名配置 |
 | AI 不自动回复 | `smart_cs.enable_auto_reply` 配置（缺省开）；智能体-渠道绑定存在吗；置信度看板是不是全转人工了 |
 | 502 / 起不来 | `.env` 密钥（`JWT_SECRET`/`FIELD_ENCRYPTION_KEY` 缺失会启动失败）；`make db-ps`；后端日志 |
 | 某个菜单看不到 | 先核对角色菜单权限、模块启用和登录会话；正常后继续检查路由、接口与前端渲染 |
@@ -951,8 +951,8 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 | 部署详细指南（端口/环境变量/密钥轮换/生产模式） | [`../DEPLOYMENT_GUIDE.md`](../DEPLOYMENT_GUIDE.md) |
 | 94 个业务子模块明细（含 API 路由） | [`../../user-server/docs/dev/FEATURES.md`](../../user-server/docs/dev/FEATURES.md) |
 | GEO 模块使用指南 | [`../../user-server/docs/geo-module-guide.md`](../../user-server/docs/geo-module-guide.md) |
-| Bridge 架构 · 协议 · 风控 · 默认值 | [`../../user-web/bridge/bridge.md`](../../user-web/bridge/bridge.md) + [`../operations/Bridge_Runbook.md`](../operations/Bridge_Runbook.md) |
-| Widget 嵌入指南 | [`../operations/CHAT_WIDGET_EMBED.md`](../operations/CHAT_WIDGET_EMBED.md) |
+| 消息总线 · 四链路 · 协议 · 默认值 | [`../architecture/MESSAGE_BUS.md`](../architecture/MESSAGE_BUS.md) |
+| Widget 嵌入指南 | [`../architecture/adr/ADR-011-chat-widget-embed.md`](../architecture/adr/ADR-011-chat-widget-embed.md) |
 | 渠道能力权威矩阵 | [`../capabilities.md`](../capabilities.md)（自动生成，勿手改） |
 | 端口注册表 | [`../PORT_REGISTRY.md`](../PORT_REGISTRY.md) |
 | AI Agent 工具注册表 | [`../../user-server/docs/AGENT_TOOLS.md`](../../user-server/docs/AGENT_TOOLS.md) |

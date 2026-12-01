@@ -24,8 +24,6 @@ import (
 
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
-
-	"gorm.io/gorm"
 )
 
 const (
@@ -59,9 +57,6 @@ type OrderDraftSweepWorker struct {
 	svc       *OrderDraftService
 	interval  time.Duration
 	retention time.Duration
-	// db 只为 tenant.Fanout 服务（枚举活跃租户用）；Fanout 当前签名虽不用它做查询，
-	// 但把句柄留在 worker 上，装配层换回按 db 枚举的实现时无需再改调用点。
-	db *gorm.DB
 
 	startOnce sync.Once
 	stop      chan struct{}
@@ -84,9 +79,9 @@ type OrderDraftSweepWorker struct {
 // interval <= 0 走 DefaultOrderDraftSweepInterval；retention <= 0 交给
 // PurgeTerminal 自己回落到 defaultDraftRetention（90 天），两处不各写一份默认值。
 //
-// db 是可选变参：第一个非 nil 句柄交给 worker 做租户扇出，老调用方（内存底座、
-// 单测）不传时行为与以前完全一致。
-func NewOrderDraftSweepWorker(svc *OrderDraftService, interval, retention time.Duration, db ...*gorm.DB) *OrderDraftSweepWorker {
+// 可选参数仅兼容旧装配调用，不保存或使用其中的 DB 句柄。
+// 租户枚举由 tenant.Fanout 的已注入 loader 负责，所有调用方都必须经过扇出。
+func NewOrderDraftSweepWorker(svc *OrderDraftService, interval, retention time.Duration, _ ...any) *OrderDraftSweepWorker {
 	if interval <= 0 {
 		interval = DefaultOrderDraftSweepInterval
 	}
@@ -95,12 +90,6 @@ func NewOrderDraftSweepWorker(svc *OrderDraftService, interval, retention time.D
 		interval:  interval,
 		retention: retention,
 		stop:      make(chan struct{}),
-	}
-	for _, handle := range db {
-		if handle != nil {
-			w.db = handle
-			break
-		}
 	}
 	return w
 }
@@ -217,7 +206,7 @@ func (w *OrderDraftSweepWorker) loop(ctx context.Context) {
 
 // RunOnce 跑一轮"过期 → 清理"，返回本轮结果。
 //
-// 有 DB 句柄时按租户扇出：Start 拿到的是 context.Background，on 模式下没有租户绑定，
+// 始终按租户扇出：Start 拿到的是 context.Background，on 模式下没有租户绑定，
 // 隔离 callback 对 order_drafts 的访问会 fail-closed —— 直接跑等于清扫轮轮失败，
 // 到期草稿永远不退场。Fanout 给每个活跃租户注入 ctx，回调里才真正跑两段清扫。
 // 扇出结果在本层汇总成一份 report，rounds/counts 只加一次（不是每租户一轮）。
@@ -225,9 +214,9 @@ func (w *OrderDraftSweepWorker) RunOnce(ctx context.Context) *OrderDraftSweepRep
 	if w == nil {
 		return w.runOnceScoped(ctx)
 	}
-	if w.db != nil && w.svc != nil {
+	if w.svc != nil {
 		report := &OrderDraftSweepReport{At: time.Now()}
-		_, err := tenant.Fanout(ctx, w.db, func(scoped context.Context, _ uint) (int64, error) {
+		_, err := tenant.Fanout(ctx, nil, func(scoped context.Context, _ uint) (int64, error) {
 			sub := w.runOnceScoped(scoped)
 			report.Expired += sub.Expired
 			report.Purged += sub.Purged

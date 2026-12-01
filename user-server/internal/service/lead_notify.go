@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -114,14 +113,6 @@ func NewLeadNotifyServiceWithDeps(
 }
 
 var _ CustomerOwnerNotifier = (*LeadNotifyService)(nil)
-
-func marshalLeadNotifyDeliveryRecords(records []model.JSONPayload) (string, error) {
-	raw, err := json.Marshal(records)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
 
 func normalizeLeadNotifyChannel(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {

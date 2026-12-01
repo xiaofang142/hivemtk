@@ -89,7 +89,7 @@ describe('凭证探测 probeBridgeCredential / 请求形状', () => {
     const calls = [];
     const fetchMock = vi.fn(async (url, init = {}) => {
       calls.push({ url: String(url), init });
-      return jsonResponse({ poll_interval_ms: 1500, sse_enabled: true, sse_heartbeat_ms: 15000 });
+      return jsonResponse({ poll_interval_ms: 1500 });
     });
     const { exported } = await loadPopup(fetchMock);
     const r = await exported.probeBridgeCredential(SERVER, TOKEN);
@@ -99,7 +99,6 @@ describe('凭证探测 probeBridgeCredential / 请求形状', () => {
     // 凭证进 URL 就会落进访问日志与浏览器历史，这一条是硬约束
     expect(calls[0].url).not.toContain(TOKEN);
     expect(r.state).toBe('verified');
-    expect(r.sseEnabled).toBe(true);
     expect(r.pollIntervalMs).toBe(1500);
     // 返回值里也不许带出凭证（banner 直接用它拼文案）
     expect(JSON.stringify(r)).not.toContain(TOKEN);
@@ -238,10 +237,10 @@ describe('banner 判词合成 buildConnectionVerdict / 用户可见文案', () =
 
   it('可达 + 凭证可用 ⇒ 成功，并点名下行形态', async () => {
     const { exported } = await loadPopup();
-    const v = exported.buildConnectionVerdict(reachOk, { state: 'verified', sseEnabled: true });
+    const v = exported.buildConnectionVerdict(reachOk, { state: 'verified', pollIntervalMs: 1500 });
     expect(v.kind).toBe('success');
     expect(v.title).toBe('✓ 可达，凭证可用');
-    expect(v.body).toContain('SSE 长连接');
+    expect(v.body).toContain('轮询');
   });
 
   it('可达 + 凭证被拒 ⇒ 红字，且明说"连着却一条也不同步"', async () => {
@@ -281,7 +280,7 @@ describe('banner 判词合成 buildConnectionVerdict / 用户可见文案', () =
       healthStatus: 'degraded',
       degradedChecks: ['database: sql: conn closed'],
     };
-    const v = exported.buildConnectionVerdict(reach, { state: 'verified', sseEnabled: false, pollIntervalMs: 1500 });
+    const v = exported.buildConnectionVerdict(reach, { state: 'verified', pollIntervalMs: 1500 });
     expect(v.kind).toBe('warn');
     expect(v.title).toBe('⚠ 服务端可达但已降级');
     expect(v.body).toContain('database');
@@ -298,7 +297,7 @@ describe('banner 判词合成 buildConnectionVerdict / 用户可见文案', () =
       healthStatus: 'ok',
       degradedChecks: ['embedding: dial tcp 127.0.0.1:8208'],
     };
-    const v = exported.buildConnectionVerdict(reach, { state: 'verified', sseEnabled: true });
+    const v = exported.buildConnectionVerdict(reach, { state: 'verified', pollIntervalMs: 1500 });
     expect(v.kind).toBe('warn');
     expect(v.title).toBe('⚠ 可达，有一项依赖实测故障');
     expect(v.body).toContain('127.0.0.1:8208');

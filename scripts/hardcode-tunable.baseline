@@ -478,3 +478,24 @@ SageXMaxAckBytes
 # installation_id varchar(100) 列宽一致，按 Unicode 字符校验后才写入。
 # 改成运行时旋钮会允许请求越过数据库列宽；调整须同步 DDL 与上传协议，不能单边调参。
 SageXMaxInstallationIDLength
+
+# ── 2026-12-01 四仓审计：HEAD 已有的安全上界与接口契约，刻意**不入库** ──────────
+# 六项都在 HEAD 中已存在，此前漏登记；本轮未改值。
+#   FollowupRecordDefaultPageSize / FollowupRecordMaxPageSize（repository/followup_record.go）
+#       —— 跟进记录列表的分页契约（缺省 20、单页最多 100），调用方按 total 翻页，
+#          服务层导出也按单页上限分批拉取。上限开放调参＝允许单次请求拉全量。
+#   LeadNotifyDefaultMaxAttempts（model/lead_notify.go）—— 与 lead_notify_outbox.max_attempts
+#       列的 `gorm:"default:6"` 一致，入队时写入每行。单边调参会让代码默认与 DDL 默认分叉。
+#   MaxTrendDays（aiagent/knowledge/repository/knowledge_import_log.go）—— 趋势窗口的仓储层
+#       第二道闸（F-S066-05），防止超大 days 撑爆内存。
+#   MaxTopK（aiagent/rag/core/rag_engine.go）—— 单次检索最多返回的分片数（S073 P2），
+#       防止超大 top_k 把整库塞进提示词。日常调整走 RAG 配置自身的 top_k。
+#   MaxCrawlSuggestSeeds（geo/service/keyword_mining.go）—— 单次抓取种子词上限，防止种子数
+#       乘以引擎数放大成大量 goroutine 与出站请求；控制器入口超限直接 400。
+# 这些值是防滥用硬上限或与存储/接口绑定的契约，写成参数中心旋钮等于允许把闸开到无限。
+FollowupRecordDefaultPageSize
+FollowupRecordMaxPageSize
+LeadNotifyDefaultMaxAttempts
+MaxTrendDays
+MaxTopK
+MaxCrawlSuggestSeeds

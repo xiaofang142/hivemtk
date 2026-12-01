@@ -15,10 +15,8 @@ AI_DEBOUNCE_SECONDS	待补文档（第三十五轮登记为债）；读取点 us
 ALLOWED_WS_ORIGINS	待补文档（第三十五轮登记为债）；读取点 user-server/internal/config/ws_origin.go
 AUTO_LOGIN_ENABLED	待补文档（第三十五轮登记为债）；读取点 user-server/internal/config/admin.go
 BROWSER_AUDIT_RETENTION_DAYS	待补文档（第三十五轮登记为债）；读取点 user-server/internal/browser_automation/service/retention.go
-CHANNEL_WS_ALLOWED_ORIGINS	待补文档（第三十五轮登记为债）；读取点 user-server/internal/channelgw/ws.go
 CONTRIBUTOR_DEV	待补文档（第三十五轮登记为债）；读取点 user-server/internal/platform/contributor_client.go
 DEFAULT_CREDENTIALS_HINT	待补文档（第三十五轮登记为债）；读取点 user-server/internal/config/admin.go
-EMAIL_WEBHOOK_SECRET	待补文档（第三十五轮登记为债）；读取点 user-server/internal/controller/email_open_tracker.go
 EMBED_SDK_DIST	待补文档（第三十五轮登记为债）；读取点 user-server/internal/router/embed_static_routes.go
 ENABLE_DEBUG_ROUTES	待补文档（第三十五轮登记为债）；读取点 user-server/internal/router/router.go
 ENABLE_SWAGGER	待补文档（第三十五轮登记为债）；读取点 user-server/internal/router/swagger.go

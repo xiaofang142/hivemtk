@@ -36,24 +36,12 @@ vi.mock('../src/core/sanitize.js', () => ({
     stripMarkdownForDM: (t) => t,
   }));
 
-// 与 batch3-sse-stop 同款：connectSSE 悬挂并把 opts 交出来，测试即可主动投喂 onMessage。
-let live = null;
-vi.mock('../src/core/sse-fetch-client.js', () => ({
-  connectSSE: (channel, accountId, opts) => new Promise((resolve) => { live = { resolve, opts }; }),
-  getLastEventID: () => '',
-  setLastEventID: () => {},
-  stopSSE: vi.fn(() => {
-    if (live) { const { resolve } = live; live = null; resolve(async () => {}); return true; }
-    return false;
-  }),
-}));
 
 import {
   pollDownlink,
   initDownlink,
   claimDuePendingAck,
   dmAwareConvId,
-  startSSEDelivery,
 } from '../src/core/downlink.js';
 import { getOutbox, ackOutbox } from '../src/core/http-ingest.js';
 import { contentHash } from '../src/core/types.js';
@@ -159,75 +147,5 @@ describe('H3 轮询：SentCache 命中的欠投递行补确认', () => {
     ackOutbox.mockResolvedValue({ status: 'ok' });
     await pollDownlink('b11e', 'acc1', cfg(), { sendOutbound: async () => ({ ok: true }) });
     expect(ackOutbox).not.toHaveBeenCalled();
-  });
-});
-
-describe('H4 SSE：与轮询同源的会话定位 + 重复补确认', () => {
-  let chrome;
-  beforeEach(() => {
-    chrome = makeChromeStorage();
-    chrome._data.bridgeConfig = { serverUrl: 'http://localhost:8204', token: 't' };
-    globalThis.chrome = chrome;
-    vi.clearAllMocks();
-    live = null;
-  });
-  afterEach(async () => { delete globalThis.chrome; live = null; });
-
-  async function openSSE(channel, handlers) {
-    const stop = await startSSEDelivery(channel, 'acc1', handlers);
-    for (let i = 0; i < 50 && !live; i++) await tick(5);
-    expect(live).toBeTruthy();
-    return stop;
-  }
-
-  it('主动私信事件：sendOutbound 收 receiver_id，ack 收行原始 conversation_id', async () => {
-    ackOutbox.mockResolvedValue({ status: 'ok' });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const stop = await openSSE('b11s1', { sendOutbound });
-    live.opts.onMessage({
-      msg_id: 'dm1', content: 'hi', conversation_id: 'group9', receiver_id: 'member7',
-      extra: { dm_target: 'member' },
-    });
-    // onMessage 未被 connectSSE await（单条处理不能阻塞读流），改为轮询等待落定
-    for (let i = 0; i < 50 && sendOutbound.mock.calls.length === 0; i++) await tick(5);
-    await tick(20);
-    expect(sendOutbound).toHaveBeenCalledTimes(1);
-    expect(sendOutbound.mock.calls[0][1]).toBe('member7');
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    expect(ackOutbox.mock.calls[0][1]).toEqual(['dm1']);
-    expect(ackOutbox.mock.calls[0][2].conversationId).toBe('group9');
-    await stop();
-  });
-
-  it('SentCache 命中的事件：跳过下发但补一次 delivered 确认（打破 30s 重推循环）', async () => {
-    chrome._data.bridge_sent_b11s2 = ['ms1|cs1'];
-    ackOutbox.mockResolvedValue({ status: 'ok' });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const onDuplicate = vi.fn();
-    const stop = await openSSE('b11s2', { sendOutbound, onDuplicate });
-    live.opts.onMessage({ msg_id: 'ms1', content: '再来一次', conversation_id: 'cs1' });
-    for (let i = 0; i < 50 && onDuplicate.mock.calls.length === 0; i++) await tick(5);
-    expect(sendOutbound).not.toHaveBeenCalled();
-    expect(onDuplicate).toHaveBeenCalledWith('ms1');
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    expect(ackOutbox.mock.calls[0][2].items).toEqual([{ msg_id: 'ms1', conversation_id: 'cs1' }]);
-    await stop();
-  });
-
-  it('msg_id 缺失（本地 contentHash 回退键）→ 不拿合成 id 去 ack，只回调 onDuplicate', async () => {
-    // 服务端 Data 契约异常时 msgId = contentHash(channel, conv, content)：它不是 DB 行 id，
-    // 拿去 ack 只会命中 not_found 噪声，所以补确认必须以 data.msg_id 真实存在为前提。
-    const synth = contentHash('b11s3', 'c9', 'dup');
-    chrome._data.bridge_sent_b11s3 = [`${synth}|c9`];
-    ackOutbox.mockResolvedValue({ status: 'ok' });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const onDuplicate = vi.fn();
-    const stop = await openSSE('b11s3', { sendOutbound, onDuplicate });
-    live.opts.onMessage({ content: 'dup', conversation_id: 'c9' });
-    for (let i = 0; i < 50 && onDuplicate.mock.calls.length === 0; i++) await tick(5);
-    expect(onDuplicate).toHaveBeenCalledWith(synth);
-    expect(sendOutbound).not.toHaveBeenCalled();
-    expect(ackOutbox).not.toHaveBeenCalled();
-    await stop();
   });
 });

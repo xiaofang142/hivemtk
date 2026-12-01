@@ -11,7 +11,6 @@ import (
 
 // inbox_ingress_route.go 路由决策接线（specs/024 T304）。
 //
-// 只做三件事：调引擎、记录命中的规则 id、把 discard 的处置写进审计。
 // 引擎本身是纯逻辑（channel_route_engine.go），读规则走仓储的租户条件。
 
 // resolveRoute 返回命中规则（nil = 无规则/未装配，调用方按原路径处理）。
@@ -26,7 +25,6 @@ func (s *InboxIngressService) resolveRoute(ctx context.Context, event *model.Mes
 	// 或请求 ctx 上绑定的租户（管理端/内部调用）。两者都不存在时不读任何规则。
 	// 这里补齐而不是让引擎自己去猜：规则表的 tenant_id 是字符串，而 ctx 是 uint。
 	//
-	// 2026-11-28 审计 F-04：网页客服 SendMessage 构造的 MessageEvent 不带 Extra，
 	// 直接写 map 会 panic（assignment to entry in nil map），公开发消息接口 500。
 	// Extra 是可选载荷，缺失时按空 map 处理，不能假定调用方一定初始化。
 	if event.Extra == nil {
@@ -52,8 +50,6 @@ func (s *InboxIngressService) resolveRoute(ctx context.Context, event *model.Mes
 	return decision
 }
 
-// recordRouteDiscard 把「被规则丢弃」写成一行平台事件审计。
-//
 // 为什么不写 operation_logs：那张表语义是「后台人操作」，而这是系统决策；
 // 租户键统一走 tenantEventKey（uint / bigint 列），与其余业务表同口径。
 func (s *InboxIngressService) recordRouteDiscard(ctx context.Context, event *model.MessageEvent, decision *RouteDecision) {

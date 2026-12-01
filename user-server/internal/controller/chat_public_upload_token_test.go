@@ -19,6 +19,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const uploadTokenChannelID = "upload-token-test-channel"
+
 // chat_public 上传凭证发放的 file_type 白名单 fail-closed 用例。
 //
 // 【改前行为（fail-open，本刀钉死）】GetUploadToken 里
@@ -45,6 +47,8 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 		&model.AgentStatus{},
 		&model.AISuggestion{},
 		&model.ChatChannel{},
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.QuickReply{},
 		&model.SessionTag{},
 		// OpenSession 有黑名单前置校验，缺这张表会直接报 relation 不存在
@@ -55,6 +59,17 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 	)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
+	channel := &model.Channel{TenantID: 1, Name: "上传凭证测试渠道", Code: "web_embed", Enabled: true}
+	if err := database.Create(channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := &model.ChannelAccount{TenantID: 1, ChannelID: channel.ID, Name: "上传凭证测试账号", IdentifyCode: "cid_synthetic_upload_token", DataScope: "{}", Status: 1}
+	if err := database.Create(account).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&model.ChatChannel{TenantID: 1, ChannelID: uploadTokenChannelID, ChannelName: "上传凭证测试", LinkedAccountID: &account.ID, Status: model.ChatChannelStatusActive}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	// 默认七牛存储行：AK/SK 明文落库（dbencrypt 无 MASTER_KEY 时降级明文，读取口原样返回），
 	// 凭据内容会被签进 token，正例断言 token 前缀即可验证读取链路真的走通了。
@@ -78,6 +93,10 @@ func setupUploadTokenRouter(t *testing.T) (*gin.Engine, *service.VisitorChatServ
 	ctrl := NewChatPublicController(visitorSvc, channelSvc)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("chat_channel_id", uploadTokenChannelID)
+		c.Next()
+	})
 	r.GET("/api/chat/public/upload-token", ctrl.GetUploadToken)
 	return r, visitorSvc
 }
@@ -89,7 +108,7 @@ func openUploadTokenSession(t *testing.T, svc *service.VisitorChatService) (sess
 	stamp := time.Now().Format("150405.000000")
 	visitorID = "v_upload_" + stamp
 	res, err := svc.OpenSession(context.Background(), &service.VisitorOpenSessionRequest{
-		ChannelID:   "default",
+		ChannelID:   uploadTokenChannelID,
 		VisitorID:   visitorID,
 		VisitorName: "上传凭证用例访客",
 		Resume:      false,
@@ -106,7 +125,7 @@ func openUploadTokenSession(t *testing.T, svc *service.VisitorChatService) (sess
 func getUploadTokenHTTP(t *testing.T, r *gin.Engine, sessionID, visitorID, token, fileType, ext string) *httptest.ResponseRecorder {
 	t.Helper()
 	q := "?session_id=" + sessionID + "&visitor_id=" + visitorID +
-		"&channel_id=default&visitor_token=" + token + "&size=102400"
+		"&channel_id=" + uploadTokenChannelID + "&visitor_token=" + token + "&size=102400"
 	if fileType != "" {
 		q += "&file_type=" + fileType
 	}

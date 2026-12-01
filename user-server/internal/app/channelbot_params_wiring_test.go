@@ -190,7 +190,7 @@ func TestChannelBotSeedsStayWithinPlatformCaps(t *testing.T) {
 // TestConstructionTimeReadsAreMarkedRestart 钉住三个构造期读取点必须标 Restart=true。
 // 漏标会让运维改完看不到任何生效提示，还以为是参数没保存。
 func TestConstructionTimeReadsAreMarkedRestart(t *testing.T) {
-	want := []string{"channelbot.http_timeout", "sse.client_buffer_size", "bridge.sse_bus_buffer_size"}
+	want := []string{"channelbot.http_timeout", "sse.client_buffer_size"}
 	index := make(map[string]service.ParamDef)
 	for _, d := range service.DefaultParamDefs() {
 		index[d.Group+"."+d.Key] = d

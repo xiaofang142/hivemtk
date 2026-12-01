@@ -8,7 +8,6 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/app"
-	channelgw "hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/controller"
 	georepo "hivemtk-user/internal/geo/repository"
 	geoservice "hivemtk-user/internal/geo/service"
@@ -32,8 +31,6 @@ import (
 
 var allowedCORSOrigins = parseCORSOrigins(os.Getenv("CORS_ALLOW_ORIGINS_USER"))
 
-var sseAllowedCORSOrigins = parseCORSOrigins(os.Getenv("SSE_CORS_ALLOW_ORIGINS"))
-
 // isLocalEnv 判定是否本地/开发环境（控制 /__debug__/routes 等调试面的注册）。
 //
 // A-15 收口（2026-11-09）：空值一律视为**非本地**（安全默认值）——原实现空值=本地，
@@ -51,26 +48,6 @@ func isLocalEnv() bool {
 		}
 	}
 	return false
-}
-
-func requestScheme(r *http.Request) string {
-	if r == nil {
-		return "https"
-	}
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		return proto
-	}
-	if r.TLS != nil {
-		return "https"
-	}
-	return "http"
-}
-
-func isSameOrigin(origin string, r *http.Request) bool {
-	if origin == "" || r == nil || r.Host == "" {
-		return false
-	}
-	return origin == requestScheme(r)+"://"+r.Host
 }
 
 func parseCORSOrigins(s string) []string {
@@ -127,8 +104,8 @@ func corsMiddleware(c *gin.Context) {
 		c.Header("Access-Control-Allow-Credentials", "true")
 	}
 	c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-	// X-Channel-Identify-Code 必须在允许头里（T058 一次性替换旧 X-Bridge-Token）：
-	// 整组 /api/bridge/* 只认这一枚渠道识别码头（不认 Authorization），
+	// X-Channel-Identify-Code 必须在允许头里：
+	// 渠道总线只认这一枚识别码头（不认 Authorization），
 	// 而浏览器对自定义头要先过预检——这里没列出它，跨源网页调用方就会在预检阶段被拦，
 	// 拿到的报错与「凭证不对」长得完全不同，很容易被当成服务端故障。
 	//
@@ -181,8 +158,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	var dingtalkAppSvc *service.DingTalkAppService
 	// T015：三路消息入口共享的归一化投递器（bridge HTTP / channelgw WS / webhook）。
 	// T060：装配 ChannelResolver，归一化信封按识别码补全租户/账号归属。
-	inboundDispatcher := service.NewInboundMessageService()
-	service.AttachInboundResolver(inboundDispatcher, service.NewChannelResolver())
 
 	RegisterFilesRoute(r)
 
@@ -260,8 +235,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		Enabled:    true,
 		ExemptPaths: []string{
 			// 只保留 canonical 总线端点：批量上报不能被全局桶 429。
-			// WS 端点已随总线 WS 传输下线，不再需要豁免。
-			"/api/channelbus/ingest",
+			"/api/channelbus/gateway",
 		},
 	}))
 
@@ -409,7 +383,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			repository.NewConversationContextRepositoryWithDB(gormDB),
 			repository.NewLeadMiningJudgementRepositoryWithDB(gormDB),
 		)
-		builder := service.NewConversationContextBuilder(app.NewUnifiedMessageReader(gormDB))
+		builder := service.NewConversationContextBuilder(app.NewMessageHistoryReader(gormDB))
 		miningSvc.SetContextViewProvider(service.NewLeadContextViewProvider(builder, factProvider))
 	}
 	if err := installLeadMiningReAct(gormDB); err != nil {
@@ -453,8 +427,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// 凭证是渲染时按卡片 ID 签发的 HMAC token，handler 内校验后才写库。
 		setupXianyuCardTrackRoutes(public, gormDB)
 	}
-
-	setupChatPublicWebSocket(r, langResolver)
 
 	setupCardShareRoutes(r, gormDB)
 
@@ -710,7 +682,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// 不回落默认租户）。显式注入保证所有 webhook 租户解析共用一个收口。
 		webhookSvc.SetChannelResolver(service.NewChannelResolver())
 		// T015：webhook 入口归一化投递收口。
-		webhookSvc.SetInboundDispatcher(inboundDispatcher)
 		webhookSvc.SetAgentBindingService(context.Background(), channelBindingSvcGlobal)
 		webhookSvc.SetSmartOrchestrator(context.Background(), orchestrator)
 		dingtalkAppSvc = service.NewDingTalkAppService(webhookSvc)
@@ -758,44 +729,28 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		bridgeHandler := app.WireBridgeGlobals(gormDB, bridgeIngressSvc)
 		// T015：bridge HTTP 入口归一化投递收口。
-		bridgeHandler.SetInboundDispatcher(inboundDispatcher)
 
 		bridgeIngressSvc.SetBridgeLeadProcessor(bridgeIngressSvc.ProcessBridgeLead)
 
-		// 统一渠道消息总线：**唯一**桥接线路端点组 /api/channelbus/*。
-		// 旧 /api/bridge/* 与 /api/ws/channel 已删除，不再保留兼容别名；
+		// 统一渠道消息总线：唯一桥接线路端点组 /api/channelbus/*。
 		// 鉴权：InitGuard + BridgeIngressGuard（识别码只走头/query）。
-		busWS := r.Group("/api/channelbus")
-		busWS.Use(middleware.InitGuard())
-		busWS.Use(middleware.BridgeIngressGuard())
-		busWS.POST("/ingest", bridgeHandler.HandleHTTPIngest)
-		busWS.GET("/outbox", bridgeHandler.GetBridgeOutbox)
-		busWS.POST("/outbox/ack", bridgeHandler.AckBridgeOutbox)
-		// 统一网关（identify_code only）：同一地址上报/下发/ack
-		busWS.POST("/gateway", bridgeHandler.HandleGateway)
-		busWS.GET("/gateway", bridgeHandler.GetBridgeOutbox)
+		bus := r.Group("/api/channelbus")
+		bus.Use(middleware.InitGuard())
+		bus.Use(middleware.BridgeIngressGuard())
+		// 入站口：POST /gateway（action=report/ack/heartbeat 三合一）。
+		bus.GET("/outbox", bridgeHandler.GetBridgeOutbox)
+		bus.POST("/outbox/ack", bridgeHandler.AckBridgeOutbox)
+		bus.POST("/gateway", bridgeHandler.HandleGateway)
+		bus.GET("/gateway", bridgeHandler.GetBridgeOutbox)
 
 		// B1-a：选择器健康上报。挂在桥接组里（只认实例级桥接凭证），与读判定结果
 		// 的 GET 分开——见 controller.BridgeSelectorHealthController 文件头。
 		selectorHealthCtrl := controller.NewBridgeSelectorHealthController(
 			service.NewSelectorHealthService(repository.NewBridgeSelectorHealthRepository(gormDB)))
-		busWS.POST("/selector-health", selectorHealthCtrl.Ingest)
+		bus.POST("/selector-health", selectorHealthCtrl.Ingest)
 
-		// SSE 出站通道已移除：出站统一走 GET /outbox 轮询。SSE 与轮询功能重叠，
-		// 且需要维护独立的长连接与心跳，对本项目属额外复杂度。
-		// /outbox/wake（长轮询唤醒流）与 SSE 同属旁路推送，一并移除。
-		busWS.GET("/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
-
-		// SageX 旧上报端点（/api/integrations/sagex/upload 与 /bootstrap）已删除。
-		//
-		// 理由：客户端两个 App 的默认端点都已是 /api/channelbus/gateway（见
-		// sagex/*/UploadStore.kt 的 DEFAULT_UPLOAD_ENDPOINT），代码里还有把旧地址
-		// 自动改写成 gateway 的迁移逻辑（UploadStore.kt:62）。线上实测 24 小时
-		// 内旧端点调用 0 次、gateway 328 次。
-		//
-		// 保留它意味着维护第二套鉴权（controller 内自己解 identify_code + 自己
-		// 返 401）与第二套请求体（batch_id/installation_id/events）。统一网关已经
-		// 覆盖同样能力，多一套就是多一处会漂移的地方。
+		// 出站统一走 GET /outbox 轮询。
+		bus.GET("/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
 
 		// MCP 工具调用入口单独一条门：它挂在桥接组里时，BRIDGE_INGEST_AUTH=off 这条
 		// 「内网扩展可不带凭证上报」的逃生阀会把**服务端工具调用**一起放开，
@@ -808,23 +763,14 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		mcpGroup.Use(middleware.MCPGuard(tenantCodeResolver))
 		mcpGroup.POST("/mcp", controller.NewMCPController().Handle)
 
-		channelPipeline := channelgw.NewPipeline(bridgeIngressSvc)
-		// T015：channelgw 入口归一化投递收口（不改 IngressPipeline 接口）。
-		channelgw.AttachInboundDispatcher(channelPipeline, inboundDispatcher)
-		// 总线 WS 传输已移除：四条入站链路统一走 HTTP，出站统一走 GET /outbox 轮询。
-		// 删除的是 channelgw/ws.go（约 700 行）与 /api/channelbus/ws 端点——
-		// WS 只影响出站实时性，与入站统一无关；新项目不需要秒级推送。
-
 		tracing.Init(gormDB)
 		tooluse.ToolTraceSink = tracing.ReportToolCall
 
 		bridgeAccountCtrl := controller.NewBridgeAccountController()
 		bridgeAccountCtrl.RegisterRoutes(auth)
 
-		// B1-a 读侧：运营面看判定结果（登录态）。与上面 busWS 里的 POST 上报口
+		// B1-a 读侧：运营面看判定结果（登录态）。与上面 bus 里的 POST 上报口
 		// 刻意挂在不同组：扩展凭证不该读得到「全渠道健康度」这张运营表。
-		// 路径归一化到 channelbus（2026-11-28 审计 AC-22）：控制器注解、桥接注册
-		// 测试与 /api/bridge/* 退役清单三处都要求 canonical 路径；旧路径不得保留别名。
 		auth.GET("/channelbus/selector-health", selectorHealthCtrl.List)
 
 		// 桥接扩展安装包下载口：浏览器扩展不上架商店，平台运营上传、租户在此下载。

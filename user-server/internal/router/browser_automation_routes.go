@@ -162,12 +162,6 @@ func SetupBrowserAutomationRoutes(auth *gin.RouterGroup, engine *gin.Engine, gor
 	// 一条绑定别人身份的令牌。这条路由必须与 systemAdmin 同档：PlatformOperatorMiddleware。
 	baPlatform := ba.Group("")
 	baPlatform.Use(middleware.PlatformOperatorMiddleware())
-	// 控制器需要区分「平台运营方」与「租户管理员」来自证归属（两个角色都是 admin）。
-	// 标记只在这条守卫**通过之后**写入；守卫失败时请求已被 abort，标记不会出现。
-	baPlatform.Use(func(c *gin.Context) {
-		c.Set("platform_operator", true)
-		c.Next()
-	})
 	baPlatform.POST("/host/token/reset", hostCtrl.ResetToken)
 
 	// --- Host WebSocket（双层防护：token + 本地回环 IP；fail-closed）---

@@ -138,25 +138,20 @@ func TestAggregateSessionsByDim(t *testing.T) {
 // AggregateMessagesByDim：msg_type/content_type 分支按 COALESCE(content_type,'unknown')
 // 分组；platform 分支按平台分组。
 func TestAggregateMessagesByDim(t *testing.T) {
-	db := testutil.NewTestDB(t, &sysmodel.UnifiedMessage{})
+	db := testutil.NewTestDB(t, &sysmodel.MessageHub{})
 	ctx := context.Background()
 	repo := NewCustomReportRepositoryWithDB(db)
 
-	seeds := []*sysmodel.UnifiedMessage{
-		{MessageID: "agg-m1", ContentType: "text"},
-		{MessageID: "agg-m2", ContentType: "text"},
-		{MessageID: "agg-m3", ContentType: "image"},
-		{MessageID: "agg-m4", Platform: sysmodel.PlatformDouyin},
+	seeds := []*sysmodel.MessageHub{
+		{Platform: "", MsgID: "agg-m1", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{Platform: "", MsgID: "agg-m2", MsgType: "text", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{Platform: "", MsgID: "agg-m3", MsgType: "image", Direction: "inbound", AccountID: "a1", ConversationID: "c1"},
+		{Platform: "douyin", MsgID: "agg-m4", MsgType: "", Direction: "inbound", AccountID: "a2", ConversationID: "c2"},
 	}
 	for _, m := range seeds {
 		if err := db.WithContext(ctx).Create(m).Error; err != nil {
 			t.Fatalf("seed: %v", err)
 		}
-	}
-	// NULL content_type 的行走 COALESCE 兜底（struct Create 会把零值写成 ''，
-	// 覆盖不到 NULL 分支，须显式造 NULL 行）。
-	if err := db.WithContext(ctx).Model(&sysmodel.UnifiedMessage{}).Create(map[string]any{"message_id": "agg-m5", "content_type": nil, "platform": sysmodel.PlatformWeChat}).Error; err != nil {
-		t.Fatalf("seed null content_type: %v", err)
 	}
 
 	rows, err := repo.AggregateMessagesByDim(ctx, "msg_type", nil, nil)
@@ -167,8 +162,8 @@ func TestAggregateMessagesByDim(t *testing.T) {
 	for _, r := range rows {
 		got[r.DimValue] = r.Count
 	}
-	if got["text"] != 2 || got["image"] != 1 || got["unknown"] != 1 {
-		t.Fatalf("content_type 分组期望 text×2/image×1/unknown(NULL 兜底)×1，got %+v", got)
+	if got["text"] != 2 || got["image"] != 1 {
+		t.Fatalf("msg_type 分组期望 text×2/image×1，got %+v", got)
 	}
 
 	rows, err = repo.AggregateMessagesByDim(ctx, "platform", nil, nil)
@@ -179,9 +174,8 @@ func TestAggregateMessagesByDim(t *testing.T) {
 	for _, r := range rows {
 		got[r.DimValue] += r.Count
 	}
-	// struct Create 把零值 platform 写成 ''（列 NOT NULL），只有显式 NULL 才落 unknown。
-	if got[""] != 3 || got["douyin"] != 1 || got["wechat"] != 1 {
-		t.Fatalf("platform 分组期望 \"\u00d73/douyin\u00d71/wechat\u00d71，got %+v", got)
+	if got[""] != 3 || got["douyin"] != 1 {
+		t.Fatalf("platform 分组期望 \"\"×3/douyin×1，got %+v", got)
 	}
 }
 

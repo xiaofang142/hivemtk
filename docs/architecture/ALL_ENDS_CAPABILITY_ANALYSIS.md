@@ -59,7 +59,7 @@
 |----|---------|---------|
 | 认证与用户 | JWT 鉴权、注册、密码重置、MFA、SSO、租户 | `auth.go` `auth_register.go` `sso.go` `tenant.go` `password_reset.go` |
 | 多渠道卡片 | 抖音/快手/小红书/闲鱼/TikTok 自动生卡 + 统计 | `douyin_card*.go` `kuaishou_card*.go` `xiaohongshu_card*.go` `xianyu_card*.go` `tiktok_card.go` |
-| 统一消息/收件箱 | 会话聚合、消息中心、SSE、平台账号 | `inbox.go` `message_hub.go` `unified_message.go` `platform.go` |
+| 统一消息/收件箱 | 会话聚合、消息中心、SSE、平台账号 | `inbox.go` `message_hub.go` `platform_types.go` `platform.go` |
 | AI 智能体 | ReAct 循环、41+ 工具、知识库 RAG、双模式（被动/主动） | `ai_agent.go` `cs_agent`、`internal/aiagent/{agent,llm,rag,embedding,vector,mcp,knowledge,eval}` |
 | 客服增强 | 坐席接管、会话路由、排队、黑名单、CSAT、转人工 | `customer_session*.go` `csat.go` `handoff_chain.go` `customer_queue.go` |
 | 线索与客户 | 线索、客户 360、OneID、标签、事件、RFM、旅程 | `clue*.go` `customer*.go` `customer_rfm.go` `customer_journey.go` |
@@ -130,7 +130,7 @@ Python：账号管理、内容生成（`generators/`：封面/图表）、多平
 | 分组 | 代表模型（表） |
 |------|---------------|
 | 客户与身份 | customer / customer_360 / customer_channel / customer_tag / customer_segment / customer_rfm / customer_session / oneid(customer_oneid) / user / user_blacklist / user_mfa / role / menu / permission |
-| 会话与消息 | customer_session / session_message / message / message_event / message_trace / unified_message / chat_channel / session_tag / msg_hourly_summary |
+| 会话与消息 | customer_session / session_message / message / message_event / message_trace / message_hub / chat_channel / session_tag / msg_hourly_summary |
 | 渠道 | douyin_card(_activity) / kuaishou_card(_activity) / xiaohongshu_card(_activity) / xianyu_card(_activity) / tiktok_card / wechat_account / wecom / whatsapp_account / telegram_gate / feishu / qq / dingtalk_app_account / platform_account_config |
 | AI/知识库 | ai_agent / ai_sales_champion / ai_suggestion / ai_tool_config / knowledge_base / kb_document / kb_workspace / kb_release / kb_merchant / kb_connector / faq_entry / glossary / dialogue_eval_run / rag_* / llm_provider / llm_routing_rule / llm_routing_log / mcp_credential |
 | 营销 | live_code(_qr/_stat) / short_link(_access) / domain_pool / email_* / sms* / sm_list / sop_template / sop_executor / ab_test / custom_report / user_segment / marketing_flow |
@@ -161,13 +161,13 @@ graph TD
     Visitor[访客浏览器] -->|HTTPS| Embed[embed-sdk Widget]
     Embed -->|iframe| UserWeb[user-web /chat/embed/:ref]
     Visitor -->|"HTTPS /api/chat/public/*"| UserServer[user-server :8204]
-    Visitor <-->|"WS /api/ws/visitor"| UserServer
+    Visitor <-->|"HTTP /api/chat/public/*"| UserServer
 
     Staff[客户员工] -->|HTTPS| UserWeb
     UserWeb -->|"REST /api/*"| UserServer
 
-    Ext[浏览器扩展 / 渠道客户端] -->|"X-Bridge-Token /api/bridge/*"| UserServer
-    ChannelClient[渠道网关客户端] <-->|"WS /api/ws/channel"| UserServer
+    Ext[浏览器扩展 / 渠道客户端] -->|"X-Channel-Identify-Code /api/channelbus/*"| UserServer
+    ChannelClient[渠道网关客户端] <-->|"HTTP /api/channelbus/gateway + outbox"| UserServer
     MCP[MCP 客户端] -->|"POST /api/mcp"| UserServer
 
     TG[Telegram/飞书/企微/钉钉/WhatsApp/QQ] -->|"POST /api/webhook/:channel/:account"| UserServer
@@ -184,9 +184,9 @@ graph TD
 
 | # | 通道 | 端点/协议 | 鉴权 | 触达方向 |
 |---|------|----------|------|---------|
-| C1 | 访客聊天 | `/api/chat/public/*` + `WS /api/ws/visitor` | AppKeyResolve + visitor_token(HMAC) + 访客限流 | 访客 ↔ user-server |
-| C2 | 渠道桥 | `/api/bridge/{ingest,outbox,outbox/ack,outbox/sse,capabilities}` | `X-Bridge-Token` | 浏览器扩展/渠道客户端 → user-server（长轮询/SSE） |
-| C3 | 渠道网关 | `WS /api/ws/channel` + `POST /api/bridge/ingest` | `BridgeIngressGuard` / `channelgw` 协议 v2 | 渠道客户端 ↔ user-server |
+| C1 | 访客聊天 | `/api/chat/public/*` | AppKeyResolve + visitor_token(HMAC) + 访客限流 | 访客 ↔ user-server |
+| C2 | 渠道桥 | `/api/channelbus/{gateway,outbox,outbox/ack,capabilities}` | `X-Channel-Identify-Code` | 浏览器扩展/渠道客户端 → user-server（轮询 + ack） |
+| C3 | 渠道网关 | `POST/GET /api/channelbus/gateway` + `GET /api/channelbus/outbox` | `BridgeIngressGuard` / `channelgw` 协议 v2 | 渠道客户端 ↔ user-server |
 | C4 | 外部渠道回调 | `/api/webhook/:channel[/:account_id]` + `GET .../wecom|feishu|whatsapp|dingtalk` | 渠道签名（msg_signature 等） | 渠道平台 → user-server |
 | C5 | 平台上报 | `POST /merchant-api/merchant/register`、`/api/platform/{install,heartbeat}`、`/merchant-api/{modules/sync,module-market,orders,llm/*,asset-market/*}` | HMAC(X-Merchant-Key/-Timestamp/-Signature) 或 JWT | user-server → platform-server |
 | C6 | LLM 代理 | `POST /llm-api/v1/{:provider}/chat/completions` | Bearer = merchant key | user-server → platform-server → 厂商 |
@@ -207,7 +207,6 @@ graph TD
 
 | # | 既有声明（文档） | 代码现测 | 判定 |
 |---|-----------------|---------|------|
-| D1 | `ARCHITECTURE_DIAGRAM.md:219`「实时通道：HTTP 长轮询（`/api/v1/ai/chat/poll`），**WebSocket 已弃用**」 | 实际注册了 **`WS /api/ws/visitor`**（`setupChatPublicWebSocket`，`chat_routes.go:55`）与 **`WS /api/ws/channel`**（`router.go:645`）；**未发现** `/api/v1/ai/chat/poll` | ❌ 文档过时且方向相反 → 修正 |
 | D2 | `ARCHITECTURE_DIAGRAM.md:61`「llama-server :8207 Qwen2.5-**3B**-Instruct」 | `config.yaml` LLM 为 `step-3.7-flash`@`8787`；README 为 Qwen2.5-1.5B；无 3B 档 | ❌ 文档过时 → 修正 |
 | D3 | 工作区根 `README.md:15` 徽章「Go **1.25**」 | `hivemtk/user-server/go.mod` = `go 1.26.0`；`hivemtk/README.md` 徽章已为 1.26 | ⚠️ **工作区根 README** 徽章滞后（1.26 正确） |
 | D4 | `ARCHITECTURE_DIAGRAM.md` 推理栈「llama.cpp 统一二进制」 | README 与 `.env-example`：LLM=llama.cpp，Embedding/Rerank=TEI | ⚠️ 混述 → 厘清 |

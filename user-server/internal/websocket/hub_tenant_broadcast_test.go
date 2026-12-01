@@ -5,7 +5,7 @@ package websocket
 // 缺陷形状：Hub.BroadcastToMerchant 遍历**全部**连接广播，注释写着"私域部署：单租户
 // 全广播"。TENANT_MODE=on 之后这条形状就是跨租户泄漏 —— 租户 A 的 SOP 节点载荷
 // （session_id / customer_id / content）会推进租户 B 的工作台；而 Client.tenantID
-// 在握手时确实被记下来了（handler.go / visitor_handler.go），**整个仓库没有任何一处
+// 在握手时确实被记下来了（handler.go），**整个仓库没有任何一处
 // 用它过滤**，只有注释在守。同包 SSE（service/sse_hub.go Publish）早就按租户过滤，
 // 两条推送通道口径不一致 —— 这就是"同一需求两套实现"的典型。
 //

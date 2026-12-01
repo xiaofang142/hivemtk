@@ -103,14 +103,14 @@ func (RagProduct) TableName() string {
 	return "rag_products"
 }
 
-// SanitizeForResponse 出参脱敏：三组 provider 的 api_key 本体一律不出网，
+// SanitizeRagProductForResponse 出参脱敏：三组 provider 的 api_key 本体一律不出网，
 // 只回 api_key_set 布尔（2026-11-17 审计 P1-4 的形状）。
 //
 // 收在 model 层是因为有两个控制器同时暴露 RagProduct（controller/rag_product.go
 // 与 aiagent/knowledge/controller/rag_config.go）；只在一个控制器里脱敏会让
 // 另一个成为旁路（S011-01）。返回副本，不改调用方持有的原对象。
 // 入参侧（Create/Update 的 JSON 绑定）不受影响，仍接收明文 key。
-func (p *RagProduct) SanitizeForResponse() *RagProduct {
+func SanitizeRagProductForResponse(p *RagProduct) *RagProduct {
 	if p == nil {
 		return nil
 	}

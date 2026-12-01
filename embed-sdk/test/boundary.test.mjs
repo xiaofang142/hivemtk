@@ -381,10 +381,11 @@ console.log('\n== 8. config.js 源码 SSR 守卫完整性 ==')
 // ---- 9. query 参数非法值 ----
 console.log('\n== 9. query 参数非法值 ==')
 {
-  const env = buildSandbox({ origin: 'http://localhost:8204', search: '?app_key=&channel_id=&lang=' })
+  const env = buildSandbox({ origin: 'http://localhost:8204', search: '?identify_code=&app_key=legacy-key&channel_id=legacy-channel&lang=' })
   try {
     const widget = loadIIFE(env.windowMock, env.documentMock)
-    eq(widget.config.appKey, '', '9.1 空字符串 app_key 被忽略(保持默认空字符串)')
+    eq(widget.config.identifyCode, '', '9.1 空识别码不会回落到旧 app_key/channel_id')
+    eq(widget.panel.getChannelRef(), '', '9.1 缺少识别码时不会生成默认渠道')
     eq(widget.config.lang, 'zh-CN', '9.2 空字符串 lang 被忽略(保持默认 zh-CN)')
     ok('9.3 空字符串 query 参数不抛错')
   } catch (e) { bad('9.x 空字符串 query 参数', e.message) }

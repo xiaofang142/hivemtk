@@ -677,7 +677,6 @@ func (s *WebhookService) dispatchCustom(ctx context.Context, accountID string, p
 
 // ingressPlatformInbound 将归一后的入站消息交给消息中台，并返回供 AI 触发的内存 hub 视图。
 //
-// 非 message.received 的平台事件由中台分流（只审计/总线），本函数返回 nil，避免被当成
 // 一条客户消息去触发 AI。与 dispatchQQ 的既有口径一致。
 func (s *WebhookService) ingressPlatformInbound(ctx context.Context, in *core.InboundMessage) (*model.MessageHub, error) {
 	if in == nil {

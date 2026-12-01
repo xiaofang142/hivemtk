@@ -47,7 +47,6 @@ const (
 	WebhookWorkerCountParam      = "worker_count"
 	WebhookQueueSizeParam        = "queue_size"
 	WebhookReplyConcurrencyParam = "reply_concurrency"
-	// 恢复扫描器与 AI 超时（SaaS 配置面改造 B8/B9，2026-11-17）：
 	// WEBHOOK_RECOVERY_ENABLED/INTERVAL/COOLDOWN/BATCH 与 WEBHOOK_AI_TIMEOUT_SECONDS
 	// 环境变量退役，旋钮统一入参数中心 webhook 组。
 	WebhookRecoveryEnabledParam  = "recovery_enabled"

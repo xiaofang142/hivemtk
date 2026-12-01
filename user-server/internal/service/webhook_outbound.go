@@ -68,7 +68,6 @@ func aiReplyQuietHoursEnd(ctx context.Context) int {
 	return v
 }
 
-// WhatsApp 回退模板（B7，2026-11-17）：WHATSAPP_FALLBACK_TEMPLATE(_LANG) 环境变量退役，
 // 入参数中心 channelbot 组（24h 客服窗口外的降级模板名与语言）。
 func whatsappFallbackTemplate(ctx context.Context) string {
 	return GlobalConfigParam().GetString(ctx, "channelbot", "whatsapp_fallback_template", "")
@@ -79,7 +78,6 @@ func whatsappFallbackTemplateLang(ctx context.Context) string {
 }
 
 // AIAQuietHoursDisabledParam 是「AI 回复勿扰总开关」的参数键（agent_llm 组）。
-// SaaS 配置面改造（B8，2026-11-17）：DISABLE_AI_QUIET_HOURS 环境变量退役。
 const AIAQuietHoursDisabledParam = "ai_quiet_hours_disabled"
 
 func aiQuietHoursDisabled(ctx context.Context) bool {
@@ -96,12 +94,9 @@ func aiQuietHoursDisabled(ctx context.Context) bool {
 // 实现走 aiReplyQuietHoursFn 替换缝而非全局配置桩：配置桩按「无租户前缀」塞缓存键，
 // 而测试（channelgw CS-06 等）跑在 tenant.ModeOn + 租户 ctx 下，getString 查的是
 // `tenant:<id>:agent_llm.…`，桩键必然 miss——勿扰窗照样激活，测试在 23:00–07:00
-// 窗口内必红（2026-11-17 024 B1 收口实测）。判定缝是全租户无关的单点，替换它
 // 对两种租户形态都成立。
 //
 // 体内一律经 storeAIReplyQuietHoursFn / loadAIReplyQuietHoursFn——本函数不得直摸
-// 全局（check-seam-guard.py 判据 3：accessor 之外 0 处直引）。2026-11-19 二次审核收口：
-// 此前直摸 4 处，是并行会话"把函数搬进 _test.go"未遂方案的根因（方向对、落点错——
 // 正解是写侧 accessor 随调用链进产码，见 storeAIReplyQuietHoursFn 注释）。
 func DisableAIQuietHoursForTest(disabled bool) func() {
 	orig := loadAIReplyQuietHoursFn()
@@ -176,7 +171,6 @@ func init() { _db.RegisterExtraModels(&DelayedOutboundReply{}) }
 // B5 单一 sender 能力位（CH-37b刀3 批准决议）：AI 出站桥接分支的渠道集合 =
 // channelgw registry OutboundPath=bridge_outbox 能力位的运行时投影。
 //
-// sendOutbound 的桥接分支此前在 case 里硬编码九个渠道常量，与 channelgw registry
 // 各维护一份清单，新增渠道要改两处。现在集合由注册表 init 装配
 // （channelgw/registry.go：service.SetBridgeOutboxChannels(Default.OutboundChannels(...))），
 // 分支只做能力查询（bridgeOutboxCapable）：新渠道只登记 registry 即自动获得出站路径。
@@ -631,7 +625,6 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 	}
 	// EventID 必须带认领令牌：delayed-<id> 会跨测试/跨租户复用同一个全局
 	// ClaimReply 键，前一次认领未释放时重放会被误判为重复而静默丢弃
-	//（2026-11-29 全量 service 实测 calls=0）。令牌每次认领唯一，重放本身幂等仍由
 	// canonical correlation 与延迟行状态收口。
 	eventID := fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken)
 	if strings.TrimSpace(rec.ClaimToken) == "" {
@@ -735,7 +728,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		if ctxTenantID != 0 && hubMsg.TenantID != ctxTenantID {
 			if isBridgeOutboundChannel(channel) {
 				// 桥接族把跨租户归为能力拒绝 tenant_binding_mismatch：调用方据此
-				// 区分「配置错」与「普通参数错」，也避免能力审计日志断链。
 				if authErr := authorizeBridgeReplySubmit(ctx, channel, accountID, hubMsg); authErr != nil {
 					sendErr = authErr
 				}
@@ -755,7 +747,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		tenantID = tenant.DefaultTenantID
 	}
 	// 出站解析出的租户必须回到 ctx：能力证据仓储/授权器按 ctx 租户做隔离，
-	// 少了这步会报 capability_submit_denied: tenant_scope_invalid（2026-11-28 实测）。
 	ctx = bindOutboundTenantContext(ctx, tenantID)
 	resolvedAccountID, resolveErr := resolveOutboundAccount(ctx, tenantID, channel, accountID)
 	if resolveErr != nil {
@@ -833,7 +824,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		recordOutboundSendFailed(channel, err)
 		// canonical 是本次出站的权威行；失败时必须就地改它的状态，不能再拿
 		// 入站副本另造一条 send_failed 轨迹，否则一次失败会在库里留下两条
-		// outbound（2026-11-29 全量 service 实测 CS01/02/04 均按 2 条报警）。
 		target := hubMsg
 		if canonical != nil {
 			target = canonical
@@ -967,7 +957,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		ctx = outboundCanonicalToContext(ctx, canonical)
 		canRetryPersist = true
 		// AI/触达出站也要刷新统一收件箱预览。人工代发路径已有同语义同步，
-		// 但 AI 回复此前只落 message_hub，收件箱仍停在客户最后一条（2026-11-28 实测）。
 		s.syncOutboundToInbox(ctx, canonical)
 		if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
 			return true, nil
@@ -1025,7 +1014,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 }
 
 // findDuplicateBridgeOutbound 找到同会话近期已存在的同文案出站行（不含本条关联的
-// canonical 行、也不含重复审计行）。桥接族 AI 对重复问题会确定性输出同一话术，
 // 重复投递对客户是骚扰，对坐席是「已经回过却看不见」的假未答。
 func (s *WebhookService) findDuplicateBridgeOutbound(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub, content string) *model.MessageHub {
 	if s.messageHubRepo == nil || hubMsg == nil || hubMsg.ConversationID == "" || content == "" {
@@ -1051,7 +1039,6 @@ func (s *WebhookService) findDuplicateBridgeOutbound(ctx context.Context, channe
 	return nil
 }
 
-// recordDuplicateBridgeOutbound 落一条坐席可见的重复审计行。审计行的 msg_id 固定为
 // 内容哈希 + ":dup"，多轮重复只留一行；状态 failed、未认领，不会被扩展取走。
 func (s *WebhookService) recordDuplicateBridgeOutbound(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub, content string, dup *model.MessageHub) {
 	if s.delayedRepo == nil || hubMsg == nil {

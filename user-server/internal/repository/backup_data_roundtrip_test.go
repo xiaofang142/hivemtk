@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/bcrypt"
 )
 
 // TestBackupDataClueRoundTripPreservesAllColumnsAndDeleted 线索全列往返 + 软删不复活。
@@ -208,7 +209,7 @@ func TestBackupDataShortLinkRoundTripPreservesSecurityFields(t *testing.T) {
 		restored.Title != "gated link" || restored.Description != "needs password" {
 		t.Errorf("恢复后字段丢失: %+v", restored)
 	}
-	if ok, _ := restored.VerifyAccessPassword("wrong"); ok {
+	if err := bcrypt.CheckPassword(restored.Password, "wrong"); err == nil {
 		t.Error("恢复后的短链密码校验被绕过")
 	}
 }

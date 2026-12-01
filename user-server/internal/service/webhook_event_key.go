@@ -25,9 +25,7 @@ import (
 //
 // 该函数只在 Receive 入口对明文生效：飞书/企微开启加解密后事件体在密文里，
 // 官方键要到 dispatch 阶段解密后才可见，那两层各自依赖 message_hub 的
-// (platform,msg_id) 唯一索引兜底（见审计文档 §5 S-04）。
 func officialEventID(channel WebhookChannel, accountID string, raw []byte) string {
-	// 企微的外壳可能是官方 <xml>（审计 N-08）：这里如果用 JSON-only 的解法，
 	// 明文 XML 回调会在「Receive 层第一道去重」丢掉 MsgId，只剩整包哈希兜底。
 	// 其余渠道维持原 JSON 口径不变。
 	var doc map[string]any

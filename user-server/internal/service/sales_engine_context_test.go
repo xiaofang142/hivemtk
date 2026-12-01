@@ -47,7 +47,7 @@ func TestSalesGenerateDispatchCallContext(t *testing.T) {
 	}
 }
 
-func TestSalesGenerateHistoryUsesVisibleUnifiedMessages(t *testing.T) {
+func TestSalesGenerateHistoryUsesVisibleMessages(t *testing.T) {
 	msgs := salesGenerateHistoryMessages(salesContextTestRequest().ContextView)
 	if len(msgs) != 2 {
 		t.Fatalf("仅保留可证明可见的历史, got %d: %+v", len(msgs), msgs)

@@ -23,25 +23,11 @@ const (
 	CurrentProtocolVersion = channelbus.CurrentProtocolVersion
 )
 
-// 帧类型常量（渠道客户端 <-> 服务器 双向，HTTP 与 WS 传输共用同一套语义）。
-const (
-	FrameRegister       = channelbus.FrameRegister
-	FrameRegisterReject = channelbus.FrameRegisterReject
-	FrameInbound        = channelbus.FrameInbound
-	FrameHistory        = channelbus.FrameHistory
-	FramePong           = channelbus.FramePong
-	FrameAck            = channelbus.FrameAck
-	FramePing           = channelbus.FramePing
-	FrameOutboundReply  = channelbus.FrameOutboundReply
-	FrameConfigPush     = channelbus.FrameConfigPush
-)
-
 // 传输类型标识（渠道注册表声明每渠道支持的传输）。
 type Transport string
 
 const (
-	TransportHTTP      Transport = channelbus.TransportHTTP
-	TransportWebSocket Transport = channelbus.TransportWebSocket
+	TransportHTTP Transport = channelbus.TransportHTTP
 )
 
 // HistoryItem 会话级 history 中的单轮消息（一个会话 = 一条消息，内含多轮历史）。
@@ -62,18 +48,16 @@ type HistoryItem struct {
 	GroupName    string `json:"group_name,omitempty"`
 }
 
-// IngestMessage 渠道 -> 服务器 上行统一消息（唯一线路协议）。
+// IngestMessage 渠道 -> 服务器 上行消息（唯一线路协议）。
 //
-// 合并了历史三套结构（bridge.UnifiedMessage / bridge.HTTPIngestMessage /
-// channelbot core.InboundMessage 的服务端侧对应物），字段名与 JSON tag
-// 与既有前端（user-web/bridge types.js）严格兼容。
+// 字段名与 JSON tag 与 bridge 扩展（user-web/bridge types.js）严格兼容。
 //
 // 语义说明：
-//   - inbound_message 与 history 两种上行帧复用本结构（通过 Frame.Type 区分语义）
+//   - 实时入站与 history 两种上报复用本结构，由 gateway 请求的 action 区分
 //   - Direction / SenderType 仅在 history 场景使用（实时入站由服务端固定为 inbound）
 //   - SenderType 仅供前端参考；服务端在入库环节按「内容是否命中本会话平台下发
 //     (outbound)」权威重判自/他（见 InboxIngressService.isPlatformOutboundEcho）
-//   - History 非空时为「会话级」帧：一个会话 = 一条消息，History 内含全部多轮
+//   - History 非空时为会话级上报：一个会话 = 一条消息，History 内含全部多轮
 //   - ContentHash 前端按与服务端 ContentHashMsgID 同源算法生成（mh: 前缀 FNV-1a），
 //     用作回环去重钩子2 的兜底依据
 type IngestMessage struct {
@@ -93,6 +77,9 @@ type IngestMessage struct {
 	Content         string `json:"content"`
 	MediaURL        string `json:"media_url,omitempty"`
 	Timestamp       int64  `json:"timestamp"`
+	// 来源声明只用于网关完成身份绑定后的通知限制，不是鉴权或安装证明。
+	ClientSource  string `json:"client_source,omitempty"`
+	SourcePackage string `json:"source_package,omitempty"`
 	// 以下四字段为自然顺序链（客户端在消息发生当下冻结，重试不重算）：
 	//   occurred_at     unix ms，消息发生时间；优先于 timestamp
 	//   client_seq      (installation, conversation_key) 内单调递增
@@ -150,7 +137,6 @@ const (
 const IngestExtraAllowPrefix = "ctx."
 
 // IngestExtraAllowKeys ctx. 前缀之外的显式透传白名单。
-// M-6（2026-11-11）登记两个键：扩展端 parseMessageItem 命中「关注关系」系统文案
 // （互相关注/你还不是对方好友/followed you 等）或 bilibili「未关注人消息」tab 归属时，
 // 给消息 extra 打 new_user_unfollowed=true + new_user_signal=<来源>。服务端据此登记
 // 新用户（非关注好友）首触事件并按策略触发自动回关（bridge/follow_user_enabled，默认关）。
@@ -159,6 +145,10 @@ const IngestExtraAllowPrefix = "ctx."
 var IngestExtraAllowKeys = map[string]struct{}{
 	"new_user_unfollowed": {},
 	"new_user_signal":     {},
+	// diagnostic：扩展/伴生客户端的诊断元信息（版本、选择器命中、失败原因）。
+	// 它不参与任何业务判定，也不覆盖固定键，放行它是为了让现场排查能在库里看到
+	// "这条消息是哪个客户端版本、用哪套选择器抓到的"。
+	"diagnostic": {},
 }
 
 // ingestExtraServerKeys 服务端固定键：转换层权威写入，线路侧 Extra 不得覆盖。
@@ -175,6 +165,11 @@ var ingestExtraServerKeys = map[string]struct{}{
 	"group_name":     {},
 	"history":        {},
 	"llm_session_id": {},
+	// 入口标记与租户：由 gateway/ingest 入口按识别码解析结果权威写入，
+	// 线路侧不得伪造（伪造 ingress_entry 可绕过群 AI 闸门，伪造 tenant_id 可污染统计）。
+	"ingress_entry":     {},
+	"account_namespace": {},
+	"tenant_id":         {},
 }
 
 // IngestExtraDroppedKeys 因未通过白名单（或试图覆盖固定键）而被丢弃的线路侧 Extra 键
@@ -253,6 +248,9 @@ type IngestResult struct {
 type IngestAck struct {
 	EventID string `json:"event_id"`
 	Status  string `json:"status"`
+	// Code 是稳定机器码（INGRESS_FAILED / INGRESS_RESULT_MISSING / INGRESS_NOT_ACCEPTED）；
+	// 成功与重复不带。客户端按 code 分支，不解析文案。
+	Code string `json:"code,omitempty"`
 }
 
 type IngestResponse struct {
@@ -318,65 +316,6 @@ type OutboxMessage struct {
 	PushAttempts int        `json:"push_attempts,omitempty"`
 }
 
-// Frame 通用帧（WS 传输线路格式；HTTP 传输使用 IngestRequest/Response）。
-//
-// 字段说明：
-//   - V: 协议版本；缺省按 v1 处理，老客户端无需升级即可兼容
-//   - Message: 单条上行消息（inbound_message / history / register 帧）
-//   - Messages: 批量上行消息（inbound_message 帧可选，与 Message 合并处理）
-//   - Reply: 下行回复（outbound_reply 帧载荷），MsgID 为下发队列关联键（ack 回写用）
-//   - MsgIDs/Status: ack 帧（客户端确认下发结果；Status 空=delivered（legacy），
-//     "failed"=发送失败终态，未知值按协议错误打点拒翻转——CH-37b 刀2 起 WS 消费）
-//   - Results: ack 帧（服务端回执上行处理结果）
-type Frame struct {
-	V         int              `json:"v,omitempty"`
-	Type      string           `json:"type"`
-	Channel   string           `json:"channel,omitempty"`
-	AccountID string           `json:"account_id,omitempty"`
-	Seq       int64            `json:"seq,omitempty"`
-	EventID   string           `json:"event_id,omitempty"`
-	TraceID   string           `json:"trace_id,omitempty"`
-	MsgID     string           `json:"msg_id,omitempty"`
-	Message   *IngestMessage   `json:"message,omitempty"`
-	Messages  []*IngestMessage `json:"messages,omitempty"`
-	Reply     *OutboundReply   `json:"reply,omitempty"`
-	MsgIDs    []string         `json:"msg_ids,omitempty"`
-	Status    string           `json:"status,omitempty"`
-	Results   []*IngestResult  `json:"results,omitempty"`
-	Reason    string           `json:"reason,omitempty"`
-}
-
-// ack 帧 Status 字段的合法取值（CH-37b 刀2 起 WS 开始消费；刀4 R2/R6 起三值）：
-//   - 空 / "delivered"：确认送达（legacy 仅-delivered 帧继续可用，行为不变）
-//   - "failed"：确认发送失败，走详细 ack 的 failed 终态路径（停止重推）
-//   - "unknown"：「已提交但结果不明」真终态（刀2 时拒翻转，刀4 起真翻转入 unknown 态，
-//     永不自动重发，对账走 /api/inbox/outbound-unknown/reconcile 显式迁移）
-//   - 其余值：协议错误——拒翻转 + Warn + FrameAckUnknownStatusCount 打点。
-//
-// 值复用 model.BridgeAckStatusDelivered / model.BridgeAckStatusFailed /
-// model.BridgeAckStatusUnknown（model.IsBridgeAckTerminalStatus 判定），不再另立词表。
-
-// FrameAckUnknownStatusCount ack 帧 Status 为未知值（既非 delivered/failed/unknown 也
-// 非空）的累计计数。进程级原子计数（与 IngestExtraDroppedKeys 同款），同时暴露在
-// metrics.GetBridge().FrameAckUnknownStatus（刀5 接线）。
-var FrameAckUnknownStatusCount atomic.Int64
-
-// MessageEventID 透传帧内单条上行消息的 EventID（便于日志/去重）。
-func (f *Frame) MessageEventID() string {
-	if f == nil || f.Message == nil {
-		return ""
-	}
-	return f.Message.EventID
-}
-
-// ProtocolVersion 透传 Frame.V（缺省按 v1 处理，向后兼容）。
-func (f *Frame) ProtocolVersion() int {
-	if f == nil || f.V == 0 {
-		return ProtocolVersionV1
-	}
-	return f.V
-}
-
 // bridgeSessionKey 组装桥接会话键 channel:account_id:conversation_id。
 //
 // 群聊始终以 group_id 为根，conversation/thread 只是群内子维度，不能拆散群上下文。
@@ -417,10 +356,10 @@ func SessionIDForInbound(m *IngestMessage) string {
 
 // ToEvent 将上行消息转换为消息中台的 model.MessageEvent（不含 History 拷贝）。
 //
-// transport 标记来源传输（"http" / "websocket"），写入 Extra["transport"] 供可观测。
+// transport 标记来源传输（当前固定为 "http"），写入 Extra["transport"] 供可观测。
 // 线路侧 Extra 仅按白名单透传（applyIngestExtra）：ctx.* 前缀键透传进 event.Extra，
 // 固定键不被线路值覆盖，非白名单键丢弃并计数。
-// History 字段不在此拷贝：HTTP/WS 传输均由传输层先逐条 PersistHistory 落库，
+// History 字段不在此拷贝：gateway 传输层会先逐条 PersistHistory 落库，
 // 实时消息事件再入批处理管道，避免双重落库（与历史 handler 行为严格一致）。
 func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m == nil {

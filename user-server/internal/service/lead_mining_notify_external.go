@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -13,17 +12,7 @@ import (
 )
 
 const (
-	leadMiningExternalDedupWindow = 10 * time.Minute
-	leadMiningExternalMaxContent  = 280
-)
-
-type leadMiningExternalDedupEntry struct {
-	at time.Time
-}
-
-var (
-	leadMiningExternalDedupMu sync.Mutex
-	leadMiningExternalDedup   = map[string]leadMiningExternalDedupEntry{}
+	leadMiningExternalMaxContent = 280
 )
 
 func init() {
@@ -266,30 +255,6 @@ func truncateLeadMiningRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
-}
-
-func leadMiningExternalDedupKey(tenantID uint, clueID, channel, target string) string {
-	return fmt.Sprintf("%d|%s|%s|%s", tenantID, clueID, channel, target)
-}
-
-func claimLeadMiningExternalDedup(key string) bool {
-	now := time.Now()
-	leadMiningExternalDedupMu.Lock()
-	defer leadMiningExternalDedupMu.Unlock()
-	if e, ok := leadMiningExternalDedup[key]; ok && now.Sub(e.at) < leadMiningExternalDedupWindow {
-		return false
-	}
-	// lazy cleanup
-	if len(leadMiningExternalDedup) > 4096 {
-		cutoff := now.Add(-leadMiningExternalDedupWindow)
-		for k, v := range leadMiningExternalDedup {
-			if v.at.Before(cutoff) {
-				delete(leadMiningExternalDedup, k)
-			}
-		}
-	}
-	leadMiningExternalDedup[key] = leadMiningExternalDedupEntry{at: now}
-	return true
 }
 
 func maskLeadMiningTarget(t string) string {

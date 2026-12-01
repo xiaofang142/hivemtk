@@ -703,11 +703,20 @@ func jwkToEC(k JWK) (*ecdsa.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ecdsa.PublicKey{
-		Curve: curve,
-		X:     new(big.Int).SetBytes(xb),
-		Y:     new(big.Int).SetBytes(yb),
-	}, nil
+	// JWK 坐标必须是曲线规定的定长无符号编码；不补齐或截断畸形输入。
+	size := (curve.Params().BitSize + 7) / 8
+	if len(xb) != size || len(yb) != size {
+		return nil, fmt.Errorf("invalid %s coordinate length: x=%d y=%d, want %d", k.Crv, len(xb), len(yb), size)
+	}
+	encoded := make([]byte, 1+2*size)
+	encoded[0] = 4 // SEC 1 未压缩点编码。
+	copy(encoded[1:1+size], xb)
+	copy(encoded[1+size:], yb)
+	key, err := ecdsa.ParseUncompressedPublicKey(curve, encoded)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s public key: %w", k.Crv, err)
+	}
+	return key, nil
 }
 
 func randString(n int) string {

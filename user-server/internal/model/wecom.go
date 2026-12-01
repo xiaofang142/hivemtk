@@ -122,8 +122,8 @@ func (WeComGroupMember) TableName() string {
 type WeComMessage struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID        uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	AccountID uint       `gorm:"index" json:"account_id"`
+	ID        uint `gorm:"primaryKey;autoIncrement" json:"id"`
+	AccountID uint `gorm:"index" json:"account_id"`
 	// 企微 message/send 返回的 msgid 实测 128 字符，原 varchar(100) 会截断报错
 	// （SQLSTATE 22001），导致发送记录静默落库失败。见 migrations/104。
 	MsgID     string     `gorm:"type:varchar(255);unique" json:"msg_id"`

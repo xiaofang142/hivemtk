@@ -3,7 +3,7 @@
 //   · 识别信号可上报（system 文案命中/tab 归属 → extra.new_user_unfollowed）；
 //   · 无误伤（非命中文案不打标；打标只发生在已判 system 的分支）；
 //   · system 归类现状不变（msg_type/sender_type 语义不受打标影响）；
-//   · extra 经 makeUnifiedMessage 透传上行帧，且不覆盖调用方显式键（只加字段）。
+//   · extra 经 makeIngestMessage 透传上行帧，且不覆盖调用方显式键（只加字段）。
 import { describe, it, expect, beforeEach } from 'vitest';
 
 import {
@@ -180,7 +180,7 @@ describe('follow-signal / bilibili 未关注人消息 tab 归属', () => {
   });
 });
 
-describe('follow-signal / adapter extra 透传（makeUnifiedMessage 帧形状）', () => {
+describe('follow-signal / adapter extra 透传（makeIngestMessage 帧形状）', () => {
   beforeEach(() => {
     installComputedStyle();
     document.body.innerHTML = '';

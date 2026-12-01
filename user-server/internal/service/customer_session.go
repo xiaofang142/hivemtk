@@ -342,13 +342,6 @@ func (s *CustomerSessionService) pushToVisitor(ctx context.Context, sessionID st
 			payload["card"] = card
 		}
 	}
-	if websocket.IsVisitorOnline(sessionID) {
-		_ = websocket.SendToVisitor(websocket.TypeMessage, payload, sessionID)
-		now := time.Now()
-		// AV-04c 批次5 刀1：送达回写下沉 messageRepo.MarkMessageDelivered
-		// （仅 delivered_at 单字段白名单，错误路径不变：best-effort 丢弃）。
-		_ = s.messageRepo.MarkMessageDelivered(ctx, message.ID, now)
-	}
 }
 
 // GetMessages 获取会话消息列表

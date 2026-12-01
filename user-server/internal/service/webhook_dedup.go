@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/model"
 
 	"hivemtk-user/internal/pkg/protocolhash"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -27,13 +28,22 @@ import (
 )
 
 type webhookJob struct {
-	event   *model.WebhookEvent
-	raw     []byte
-	header  map[string]string
-	source  string
-	channel WebhookChannel
-	account string
-	payload *ParsedPayload
+	event    *model.WebhookEvent
+	raw      []byte
+	header   map[string]string
+	source   string
+	channel  WebhookChannel
+	account  string
+	payload  *ParsedPayload
+	tenantID uint
+}
+
+// tenantContext 把任务所属租户重新绑定到 worker/恢复扫描的后台上下文。
+func (j *webhookJob) tenantContext(ctx context.Context) context.Context {
+	if j == nil || j.tenantID == 0 {
+		return ctx
+	}
+	return tenant.OnlyTenant(ctx, j.tenantID)
 }
 
 type tokenBucket struct {
@@ -205,7 +215,6 @@ func AppendMediaContextToContent(content, msgType, mediaURL string) string {
 	if u == "" {
 		return content
 	}
-	// 幂等防御：正文里已带同一 URL 时不再追加（防双重拼接，对抗性复核 2026-10-24）。
 	if u != "" && strings.Contains(content, u) {
 		return content
 	}
@@ -222,7 +231,6 @@ const mediaAwareDedupSeparator = "\x1f"
 
 // MediaAwareDedupInput 内容窗口去重键（Redis）与 message_hub.dedup_hash 列共用的哈希输入。
 //
-// 002-multi-type-messages 收口（2026-11-10 审计 F1）：非文本消息的 content 常是「[图片]」
 // 占位符，media_url 才是这条消息的身份。只按 content 判重时，同一客户在同一会话 5 分钟
 // 窗口内连发的两张不同图 dupKey 完全相同 —— 第二张被判 duplicate 落库留痕但 AI 永远
 // 看不到（「发了图不回」）。非文本消息把 msg_type 与 media_url 并入输入段；
@@ -307,7 +315,7 @@ func (s *WebhookService) isDuplicate(ctx context.Context, eventID string) bool {
 		return webhookDedupLocalHit(eventID, webhookDedupTTL(ctx))
 	}
 	if !set {
- 
+
 		logger.Ctx(ctx).Debug().Str("event_id", eventID).Msg("[webhook] dedup hit")
 		return true
 	}
@@ -367,36 +375,6 @@ func (s *WebhookService) generateEventID(ctx context.Context, channel WebhookCha
 	return fmt.Sprintf("evt_%s", hex.EncodeToString(h[:8]))
 }
 
-func (s *WebhookService) genMessageID(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload) string {
-	h := sha256.Sum256([]byte(string(channel) + ":" + accountID + ":" + p.Sender + ":" + p.Content + ":" + p.EventID))
-
-	return fmt.Sprintf("msg_%s", hex.EncodeToString(h[:])[:22])
-}
-
-// TruncateForStore 截断防止 raw_data 过大
-func (s *WebhookService) TruncateForStore(ctx context.Context, body []byte) string {
-	const max = 64 * 1024
-	if len(body) <= max {
-		return string(body)
-	}
-	return string(body[:max]) + "...[truncated]"
-}
-
-func (s *WebhookService) getAccountSecret(ctx context.Context, platform, accountID string) (string, error) {
-	if s.accountRepo == nil {
-		return "", nil
-	}
-
-	if acc, err := s.accountRepo.GetByPlatformAndAccount(ctx, platform, accountID); err == nil && acc != nil {
-		return acc.APISecret, nil
-	}
-	acc, err := s.accountRepo.GetByPlatform(ctx, platform)
-	if err != nil || acc == nil {
-		return "", nil
-	}
-	return acc.APISecret, nil
-}
-
 // PendingCount 待处理事件数
 func (s *WebhookService) PendingCount(ctx context.Context) int64 {
 	if s.eventRepo == nil {
@@ -411,7 +389,6 @@ func (s *WebhookService) QueueLen(ctx context.Context) int { return len(s.queue)
 
 // MaxWebhookBody 渠道回调请求体硬上限。
 // /api/webhook/* 是**公网未认证入口**（验签必须先拿到完整 body 计算 HMAC，
-// 读体必然发生在任何鉴权之前），此前 io.ReadAll 不设限 ⇒ 任意匿名者
 // 持续 stream 大 body 即可打爆进程内存。各渠道官方事件 payload 远小于
 // 64KB（媒体走 URL 不走 base64），2MB 给合法流量留一个数量级余量；
 // 超限体被截断后 JSON 解析/验签必失败，走既有 400 分支——fail-closed。

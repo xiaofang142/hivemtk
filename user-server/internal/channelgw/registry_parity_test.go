@@ -140,14 +140,14 @@ func TestSyntheticRegistrationDegradedNotPromoted(t *testing.T) {
 	r := NewRegistry()
 	r.Register(ChannelSpec{
 		Name:         "synthetic_demo",
-		Transports:   []Transport{TransportHTTP, TransportWebSocket},
+		Transports:   []Transport{TransportHTTP},
 		Label:        "合成渠道",
 		Experimental: true,
 	})
 	if !r.IsChannel("synthetic_demo") {
 		t.Fatal("合成渠道应已注册")
 	}
-	if !r.Supports("synthetic_demo", TransportHTTP) || !r.Supports("synthetic_demo", TransportWebSocket) {
+	if !r.Supports("synthetic_demo", TransportHTTP) {
 		t.Error("合成渠道应支持声明的传输")
 	}
 	if !r.IsExperimental("synthetic_demo") {

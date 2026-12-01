@@ -124,7 +124,7 @@ func (m Manifest) canonical(name string) string {
 }
 
 func (m Manifest) walk(t reflect.Type, name string) {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -152,7 +152,7 @@ func (m Manifest) fieldsOf(t reflect.Type) []Field {
 			continue
 		}
 		ft := f.Type
-		for ft.Kind() == reflect.Ptr {
+		for ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
 		if f.Anonymous && ft.Kind() == reflect.Struct && f.Tag.Get("json") == "" {
@@ -170,7 +170,7 @@ func (m Manifest) fieldsOf(t reflect.Type) []Field {
 		}
 		fld := Field{JSON: jsonName, OmitEmpty: omitEmpty, Required: strings.Contains(f.Tag.Get("binding"), "required")}
 		ft = f.Type
-		for ft.Kind() == reflect.Ptr {
+		for ft.Kind() == reflect.Pointer {
 			fld.Nullable = true
 			ft = ft.Elem()
 		}

@@ -21,8 +21,8 @@ describe('B4 humanSendTimeoutMs（长度感知超时预算）', () => {
     // 批25：rawSendText 多传一格 opts（{ expectConv, assertConv }），超时包装不得因此被绕过
     expect(ca).toMatch(/withTimeout\(this\.rawSendText\(sendText, \{ expectConv: conv, assertConv \}\), humanSendTimeoutMs\(sendText\)/);
     const dl = readSrc('core/downlink.js');
-    expect(dl).toContain('sendOutbound-SSE'); // SSE 路径对称超时
-    expect(dl.match(/(?:humanSendTimeoutMs|outboundStepTimeoutMs)\(/g).length).toBeGreaterThanOrEqual(3); // poll + retry + SSE
+    // SSE 路径已删除（2026-12-01），只剩 poll + retry 两处外层超时预算。
+    expect(dl.match(/(?:humanSendTimeoutMs|outboundStepTimeoutMs)\(/g).length).toBeGreaterThanOrEqual(2);
     // 批24：外层三处一律走「含回查切片」的那条。downlink 里再出现裸 humanSendTimeoutMs
     // 就意味着某一处外层会在回查还睡着的时候判失败 ⇒ 不 ack ⇒ 服务端重推 ⇒ 双发。
     expect(dl).not.toContain('humanSendTimeoutMs');
@@ -49,15 +49,10 @@ describe('B5 stop() 全清 timer（行为）', () => {
     expect(flushed).toBe(0);
     a.stop(); // 幂等：二次 stop 不抛
   });
-  it('静态契约：activate 监听器自我摘除；SSE stop 走 key 级 abort + 唤醒退避', () => {
+  it('静态契约：activate 监听器自我摘除（SSE 已删，不再断言 stopSSE）', () => {
     const common = readSrc('content/common.js');
     expect(common).toContain("window.removeEventListener('beforeunload', cleanup)");
     expect(common).toContain("window.removeEventListener('pagehide', cleanup)");
-    const dl = readSrc('core/downlink.js');
-    expect(dl).toContain('stopSSE(channel, accountId)');
-    expect(dl).toContain('wakeWait()');
-    const sc = readSrc('core/sse-fetch-client.js');
-    expect(sc).toContain('export function stopSSE');
   });
 });
 

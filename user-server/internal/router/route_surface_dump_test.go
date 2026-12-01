@@ -108,7 +108,7 @@ func routeGuardTier(method, path string, chain []string) string {
 	switch {
 	case hasIdentity && (hardAdmin || policyAdmin):
 		return tierSuperAdmin
-	case chainHasGuard(chain, guardMCP) || isSageXExternalIdentityRoute(method, path):
+	case chainHasGuard(chain, guardMCP):
 		return tierExternalCredential
 	case hasIdentity && len(middleware.CapabilityOwnerKeysFor(path)) > 0:
 		return tierCapability
@@ -116,20 +116,6 @@ func routeGuardTier(method, path string, chain []string) string {
 		return tierIdentity
 	default:
 		return tierAnonymous
-	}
-}
-
-// isSageXExternalIdentityRoute covers the two routes whose identity is established by identify_code
-// in the controller/service chain rather than by a Gin identity middleware.
-func isSageXExternalIdentityRoute(method, path string) bool {
-	if method != "POST" {
-		return false
-	}
-	switch path {
-	case "/api/integrations/sagex/upload", "/api/integrations/sagex/bootstrap":
-		return true
-	default:
-		return false
 	}
 }
 
@@ -208,15 +194,15 @@ func TestDumpLiveRouteGuardChains(t *testing.T) {
 		tierOf[p[0]+" "+p[1]] = p[2]
 	}
 	for key, want := range map[string]string{
-		"GET /health":                            "anonymous",
-		"GET /api/system/info":                   "anonymous",
-		"GET /api/menus":                         "identity",
-		"GET /api/llm/providers/policy":          "super-admin",
-		"POST /api/customer-sessions":            "identity",
-		"GET /api/feature-flags":                 "capability",
-		"POST /api/integrations/sagex/upload":    "external-credential",
-		"POST /api/integrations/sagex/bootstrap": "external-credential",
-		"POST /api/mcp":                          "external-credential",
+		"GET /health":                   "anonymous",
+		"GET /api/system/info":          "anonymous",
+		"GET /api/menus":                "identity",
+		"GET /api/llm/providers/policy": "super-admin",
+		"POST /api/customer-sessions":   "identity",
+		"GET /api/feature-flags":        "capability",
+		"POST /api/channelbus/gateway":  "identity",
+		"GET /api/channelbus/outbox":    "identity",
+		"POST /api/mcp":                 "external-credential",
 	} {
 		if got := tierOf[key]; got != want {
 			t.Fatalf("正控制失效：%s 档位应为 %q，实得 %q（分档口径或路由表变了）", key, want, got)

@@ -7,7 +7,6 @@ import {
   postSelectorHealth,
   subtractSelectorHealthItems,
 } from '../core/selector-health.js';
-import './sse-client.js';
 import { cancelHttpRelay, relayHttpRequest } from './http-relay.js';
 
 const log = createLogger('bg', 'bg');

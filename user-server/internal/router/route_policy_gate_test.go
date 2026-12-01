@@ -151,8 +151,6 @@ var anonymousAllowedRoutes = map[string]string{
 	"GET /api/sso/callback/:provider":                            "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",
 	"GET /api/sso/login/:provider":                               "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",
 	"GET /api/sso/providers":                                     "第三方 SSO 跳转与回调：身份由 provider 侧令牌带回",
-	"POST /api/integrations/sagex/upload":                        "SageX 上报：控制器校验 identify_code 并解析租户/账号，不使用用户 JWT",
-	"POST /api/integrations/sagex/bootstrap":                     "SageX bootstrap：服务校验 identify_code 并绑定安装记录租户/账号，不使用用户 JWT",
 	// 这一条是"字段裁剪型"公开口：链上只有 OptionalAuthMiddleware（认身份、不拦人），
 	// 匿名必须拿到 200，泄露面靠 handler 按 role 裁字段收口，判据在
 	// system_info_platform_test.go（匿名无机器画像 + 超管有）。
@@ -166,8 +164,6 @@ var anonymousAllowedRoutes = map[string]string{
 	"GET /api/webhook/whatsapp/:account_id":               "渠道/邮件/短信回调：签名或一次性 token 自证身份（订单回调另有 VerifyWebhookKey 复核）",
 	"GET /api/webhook/wecomcs/:account_id":                "企微客服 URL 校验握手：按 account_id 取账号并用该账号回调 token 验 msg_signature，不匹配 401",
 	"GET /ws/onebot/:account_id":                          "OneBot 反向 WS 握手：按 account_id 取账号并校验 access_token（Bearer/query），不匹配不升级",
-	"GET /api/ws/visitor":                                 "访客 WebSocket：握手内校验 visitor_token",
-	"POST /api/chat/public/ws-ticket":                     "访客 WS 换票口：匿名但 handler 内强制校验 visitor_token（缺 token 403），签发一次性 ticket（与 /api/ws/visitor 同型）",
 	"GET /assets/*filepath":                               "前端静态产物与分享页：只有模板与图片，无商户数据",
 	"HEAD /assets/*filepath":                              "前端静态产物 HEAD 探测面（r.Static 原行为，F-4-3）：middleware.StaticGuard 防篡改扩展名",
 	"GET /embed/*filepath":                                "embed SDK 构建产物：匿名公开引用面（第三方站点 <script src>），middleware.StaticGuard 防篡改扩展名",
@@ -320,25 +316,31 @@ func TestRouteGuardChain_AnonymousSurfaceIsExactlyTheAllowlist(t *testing.T) {
 func TestRouteGuardChain_ExternalCredentialRoutesKeepTheirOwnGuards(t *testing.T) {
 	chains := liveRouteGuardChains(t)
 	for _, key := range []string{
-		"POST /api/integrations/sagex/upload",
-		"POST /api/integrations/sagex/bootstrap",
+		"POST /api/channelbus/gateway",
+		"GET /api/channelbus/gateway",
+		"GET /api/channelbus/outbox",
+		"POST /api/channelbus/outbox/ack",
 	} {
 		chain, ok := chains[key]
 		if !ok {
-			t.Errorf("SageX 外部身份路由不在 live 路由表里：%s", key)
+			t.Errorf("渠道识别码路由不在 live 路由表里：%s", key)
 			continue
 		}
-		if middleware.IsAdminOnlyRoute(strings.SplitN(key, " ", 2)[0], strings.SplitN(key, " ", 2)[1]) {
-			t.Errorf("%s 不应命中用户超管策略；身份由 SageX identify_code 自证", key)
+		parts := strings.SplitN(key, " ", 2)
+		if middleware.IsAdminOnlyRoute(parts[0], parts[1]) {
+			t.Errorf("%s 不应命中用户超管策略；身份由渠道账号识别码自证", key)
 		}
-		if chainHasAny(chain, identityGuards) {
-			t.Errorf("%s 不应依赖用户/JWT 或桥接中间件身份：%v", key, chain)
+		if !chainHasGuard(chain, "InitGuard") || !chainHasAny(chain, []string{guardBridge, guardBridgeLower}) {
+			t.Errorf("%s 必须保留初始化守卫与渠道识别码守卫：%v", key, chain)
 		}
-		if _, listed := anonymousAllowedRoutes[key]; !listed {
-			t.Errorf("%s 缺少控制器 identify_code 身份校验的路由契约说明", key)
+		if chainHasGuard(chain, guardJWT) || chainHasAny(chain, []string{guardRequireAdm, guardAdminAuth, guardPolicy}) {
+			t.Errorf("%s 不应依赖用户 JWT 或管理端策略：%v", key, chain)
 		}
-		if got := routeGuardTier("POST", strings.SplitN(key, " ", 2)[1], chain); got != "external-credential" {
-			t.Errorf("%s 档位应为 external-credential，实得 %q", key, got)
+		if _, listed := anonymousAllowedRoutes[key]; listed {
+			t.Errorf("%s 有渠道身份门，不能归入匿名清单", key)
+		}
+		if got := routeGuardTier(parts[0], parts[1], chain); got != tierIdentity {
+			t.Errorf("%s 档位应为 identity（渠道身份守卫），实得 %q", key, got)
 		}
 	}
 
@@ -361,7 +363,31 @@ func TestRouteGuardChain_ExternalCredentialRoutesKeepTheirOwnGuards(t *testing.T
 	}
 
 	if !middleware.IsAdminOnlyRoute(http.MethodPost, "/api/integrations/1/test") {
-		t.Error("SageX carve-out 不应削弱集成账号管理的超管策略")
+		t.Error("渠道外部身份通道不应削弱集成账号管理的超管策略")
+	}
+}
+
+// 退役端点必须从真实路由表消失，不能通过重新开放匿名口来满足旧清单。
+func TestRouteGuardChain_RetiredRoutesStayUnregistered(t *testing.T) {
+	chains := liveRouteGuardChains(t)
+	for _, key := range []string{
+		"GET /api/ws/visitor",
+		"POST /api/chat/public/ws-ticket",
+		"POST /api/integrations/sagex/upload",
+		"POST /api/integrations/sagex/bootstrap",
+		"POST /api/channelbus/ingest",
+		"GET /api/channelbus/ws",
+		"GET /api/channelbus/outbox/sse",
+		"GET /api/channelbus/outbox/wake",
+		"GET /api/messages",
+		"GET /api/messages/:id",
+	} {
+		if chain, ok := chains[key]; ok {
+			t.Errorf("已退役路由被重新注册：%s，chain=%v", key, chain)
+		}
+		if _, listed := anonymousAllowedRoutes[key]; listed {
+			t.Errorf("已退役路由仍在匿名清单：%s", key)
+		}
 	}
 }
 

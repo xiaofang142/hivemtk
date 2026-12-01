@@ -98,9 +98,8 @@ func (s *AfterSaleService) Create(ctx context.Context, req *portcontract.AfterSa
 	}
 	client := s.resolveClient(ctx)
 	if client != nil && client.Configured() {
-		if err := authorizeAfterSaleSubmit(ctx, req); err != nil {
-			return nil, err
-		}
+		// 旧客户端没有绑定执行目标，授权闸始终拒绝，不能继续本地建单。
+		return nil, authorizeAfterSaleSubmit(ctx, req)
 	}
 	as := &model.AfterSale{
 		Platform:      req.Platform,

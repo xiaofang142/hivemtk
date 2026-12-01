@@ -77,7 +77,7 @@ func (s *WebhookService) dispatchQQ(ctx context.Context, accountID string, p *Pa
 		return nil, nil
 	}
 
-	// 回填 ParsedPayload 通用字段（供 ToUnifiedMessage / 触发 AI 使用）
+	// 回填 ParsedPayload 通用字段（供 ToHistoryMessage / 触发 AI 使用）
 	inbound := e.ToInbound(accountID)
 	if inbound != nil {
 		p.Content = inbound.Content
@@ -93,7 +93,6 @@ func (s *WebhookService) dispatchQQ(ctx context.Context, accountID string, p *Pa
 	if inbound == nil {
 		return nil, nil
 	}
-	// 机器人入群/退群不是消息（specs/024 T205）：中台已按事件类型分流（只审计/总线），
 	// 这里不能再返回 hub —— 返回了会被 handleJob 当成一条客户消息去触发 AI。
 	if inbound.EventType != "" && inbound.EventType != model.EventTypeMessageReceived {
 		return nil, nil
@@ -128,22 +127,6 @@ func (s *WebhookService) dispatchQQ(ctx context.Context, accountID string, p *Pa
 	// 富媒体（图片/视频/语音/文件）当场转存：附件 url 是 CDN 临时链接且官方未公布有效期。
 	s.persistQQMediaAsync(ctx, accountID, hub.MsgID, e.Attachments())
 	return hub, nil
-}
-
-// getQQWebhookSecret 取 QQ 账号验签 secret
-func (s *WebhookService) getQQWebhookSecret(ctx context.Context, accountID string) string {
-	if s.qqRepo == nil {
-		return ""
-	}
-	id, err := strconv.ParseUint(accountID, 10, 64)
-	if err != nil || id == 0 {
-		return ""
-	}
-	acc, err := s.qqRepo.GetByID(ctx, uint(id))
-	if err != nil || acc == nil {
-		return ""
-	}
-	return acc.WebhookSecret
 }
 
 // QQOutboundMsgID 出站回复关联的原消息 ID（从 hub Extra 取 channel_msg_id）

@@ -16,7 +16,6 @@ import (
 
 // 抖音/TikTok 入站回调（dop webhooks）。
 //
-// 官方契约取证（A 档原文与字节数登记在审计文档 §16.1）：
 //   - developer.open-douyin.com/docs/resource/zh-CN/dop/develop/webhooks/summarize
 //     签名 = hex(sha1(client_secret ‖ 原始 body))，放在 X-Douyin-Signature 头；
 //     重投口径「连接超过 5s 会自动断开，共重试 3 次」「可通过请求头中的 Msg-Id 去重」。
@@ -232,7 +231,6 @@ func (s *WebhookService) HandleDouyinURLVerification(ctx context.Context, accoun
 //
 // 两家的报文结构同源（字节跳动 IM 事件），解析可以共用，但**平台标记必须按
 // 渠道分开**：原先写死 "douyin"，TikTok 的客户消息在 message_hub、线索表里全被
-// 记成抖音，且两平台的同一 message_id 会共用幂等键、互相吞消息（审计 D-01）。
 func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, raw []byte) (*model.MessageHub, *tgDispatchExtra, error) {
 	if !s.connected() {
 		return nil, nil, nil
@@ -256,7 +254,6 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 	inbound, isMessage := douyinMessageEvent(env.Event)
 	if !isMessage {
 		// verify_webhook 由控制器同步回显；进入会话、加群审核、授权等事件同样不是消息，
-		// 它们带 from_user_id 却没有会话正文（审计 D-04）。
 		return nil, nil, nil
 	}
 
@@ -349,31 +346,49 @@ func (s *WebhookService) dispatchDouyin(ctx context.Context, channel WebhookChan
 		}
 	}
 
-	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
-	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
-	// 这里是它们唯一的收敛点。
-	normalizeHubBeforePersist(hub)
-	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
-		if !strings.Contains(err.Error(), "UNIQUE") && !strings.Contains(err.Error(), "duplicate") {
-			logger.Warnf("[DouyinWebhook] 写入 MessageHub 失败: %v", err)
-		}
+	// route 规则 / AI 触发决策 / 线索发掘 / 收件箱 upsert 全部由 InboxIngressService 完成。
+	//
+	// 改造前这里直写 message_hub，再手动 upsertInboxFromHub + notifyLeadMined：
+	// 字段能靠 normalizeHubBeforePersist 补丁兜住，但上面那 6 项业务能力一条都没有。
+	// 幂等由 ingress 钩子2 保证（msg_id 已存在即幂等跳过），不再吞 UNIQUE 冲突。
+	//
+	// 方向：ingress 按 SenderType 判方向（self/agent ⇒ outbound），
+	// 所以接口发出的那条必须标 agent，否则会被当成客户发言触发 AI 自问自答。
+	senderType := "customer"
+	if !inbound {
+		senderType = "agent"
+	}
+	event := &model.MessageEvent{
+		EventID:        msgID,
+		Channel:        platform,
+		SenderID:       sender,
+		SenderName:     senderName,
+		SenderType:     senderType,
+		ReceiverID:     env.ToUserID,
+		ConversationID: convID,
+		MsgType:        msgType,
+		Content:        p.Content,
+		IsGroup:        isGroup,
+		GroupID:        groupID,
+		Timestamp:      douyinEventTime(content.CreateTime, time.Now()),
+		Extra:          map[string]any{},
+	}
+	for k, v := range hub.Extra {
+		event.Extra[k] = v
+	}
+	event.Extra["account_id"] = accountID
+	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+		return nil, &tgDispatchExtra{NewOpportunity: false}, err
 	}
 
-	s.upsertInboxFromHub(ctx, hub, senderName)
-
 	// 官方对这两类只给 ID、不给正文也不给直链：占位符之上必须当场换一次资源链接并转存，
-	// 否则工作台看到的就是一个永远点不开的图片。
+	// 否则工作台看到的就是一个永远点不开的图片。必须在 ingress 之后（回填按 msg_id 找行）。
 	if inbound && douyinNeedsMedia(content.MessageType) {
 		s.persistDouyinMediaAsync(ctx, channel, accountID, hub.MsgID, douyinMediaRef{
 			OpenID:         sender,
 			ConversationID: content.ConversationShortID,
 			MessageID:      content.ServerMessageID,
 		})
-	}
-
-	// P0-c：落 hub 成功后统一走发掘出口（LeadDiscoveryService.Process → Service.Enqueue）。
-	if inbound && !strings.HasPrefix(sender, "bot_") {
-		s.notifyLeadMined(ctx, hub)
 	}
 
 	return hub, &tgDispatchExtra{NewOpportunity: false}, nil
@@ -418,19 +433,23 @@ func (s *WebhookService) dispatchDouyinGeneric(ctx context.Context, channel Webh
 		hub.Content = "[" + platform + " generic event]"
 	}
 
-	// 落库前补齐通用契约（visibility/msg_type/direction/Extra）。
-	// 抖音与飞书没有 channelbot 适配器，走不了 persistMessage 的收敛，
-	// 这里是它们唯一的收敛点。
-	normalizeHubBeforePersist(hub)
-	if err := s.messageHubRepo.Create(ctx, hub); err != nil {
-		if !strings.Contains(err.Error(), "UNIQUE") && !strings.Contains(err.Error(), "duplicate") {
-			logger.Warnf("[DouyinWebhook] 通用解析写入失败: %v", err)
-		}
+	event := &model.MessageEvent{
+		EventID:        hub.MsgID,
+		Channel:        platform,
+		SenderID:       p.Sender,
+		SenderName:     p.Sender,
+		SenderType:     "customer",
+		ConversationID: p.ChatID,
+		MsgType:        "text",
+		Content:        content,
+		IsGroup:        isGroup,
+		GroupID:        groupID,
+		Timestamp:      time.Now(),
+		Extra:          map[string]any{"account_id": accountID},
 	}
-	s.upsertInboxFromHub(ctx, hub, p.Sender)
-
-	// P0-c：落 hub 成功后统一走发掘出口（LeadDiscoveryService.Process → Service.Enqueue）。
-	s.notifyLeadMined(ctx, hub)
+	if err := s.ingressHandler(ctx).HandleIngressMessage(ctx, event); err != nil {
+		return nil, &tgDispatchExtra{NewOpportunity: false}, err
+	}
 
 	return hub, &tgDispatchExtra{NewOpportunity: false}, nil
 }

@@ -40,7 +40,7 @@ describe('uplink flush 失败回插', () => {
     expect(up.buffers.get('acc-1|conv-1')?.items.length || 0).toBe(0);
   });
 
-  it('回插封顶 maxBatch*5（离线期有界降级，不无界堆积）', async () => {
+  it('离线期保留全部未确认事件（持久 outbox 负责恢复，不能静默截断）', async () => {
     const up = new Uplink({ channel: 'douyin', getConfig: async () => ({}) });
     postIngest.mockRejectedValue(new Error('offline'));
     for (let round = 0; round < 8; round++) {
@@ -49,7 +49,7 @@ describe('uplink flush 失败回插', () => {
     }
     await new Promise((r) => setTimeout(r, 30));
     const buf = up.buffers.get('acc-1|conv-1');
-    expect(buf.items.length).toBeLessThanOrEqual(up.maxBatch * 5);
+    expect(buf.items.length).toBe(8 * up.maxBatch);
   });
 
   it('flush 成功路径不回插、不重复发送（幂等由 _confirmed 承担）', async () => {

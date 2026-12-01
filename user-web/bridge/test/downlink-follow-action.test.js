@@ -25,7 +25,6 @@ function makeChromeStorage() {
   };
 }
 
-let live = null;
 
 vi.mock('../src/core/http-ingest.js', () => ({
   getOutbox: vi.fn(),
@@ -37,14 +36,8 @@ vi.mock('../src/core/sanitize.js', () => ({
   stripMarkdownForDM: (t) => t,
 }));
 
-vi.mock('../src/core/sse-fetch-client.js', () => ({
-  connectSSE: (channel, accountId, opts) => new Promise(() => { live = { opts }; }),
-  getLastEventID: () => '',
-  setLastEventID: () => {},
-  stopSSE: () => false,
-}));
 
-import { pollDownlink, startSSEDelivery, FOLLOW_ACTION_MSG_TYPE } from '../src/core/downlink.js';
+import { pollDownlink, FOLLOW_ACTION_MSG_TYPE } from '../src/core/downlink.js';
 import { getOutbox, ackOutbox } from '../src/core/http-ingest.js';
 
 const cfg = () => async () => ({ serverUrl: 'http://localhost:8204', token: 't' });
@@ -147,63 +140,5 @@ describe('downlink / follow_user 动作行（HTTP 轮询）', () => {
     expect(sendOutbound).toHaveBeenCalledWith('AI 回复正文', 'c7', expect.anything());
     expect(followAction).toHaveBeenCalledTimes(1);
     expect(followAction).toHaveBeenCalledWith('c6');
-  });
-});
-
-describe('downlink / follow_user 动作行（SSE）', () => {
-  let st;
-  beforeEach(() => {
-    st = makeChromeStorage();
-    globalThis.chrome = st;
-    vi.clearAllMocks();
-    ackOutbox.mockResolvedValue({ status: 'ok', items: [{ msg_id: 'x', status: 'acked' }] });
-    live = null;
-  });
-  afterEach(() => {
-    delete globalThis.chrome;
-  });
-
-  it('SSE 帧 msg_type=follow_user → followAction 执行 + ack delivered', async () => {
-    const stop = await startSSEDelivery('fa_sse', 'acc1', {
-      followAction: async (convId) => ({ ok: true, convId }),
-    });
-    for (let i = 0; i < 20 && !live; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(live).toBeTruthy();
-
-    await live.opts.onMessage({ msg_id: 'm-s1', conversation_id: 'cs1', msg_type: FOLLOW_ACTION_MSG_TYPE, content: '' });
-    await stop();
-
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-s1']);
-  });
-
-  it('SSE 帧 follow_action 失败 → ack failed 终态', async () => {
-    const stop = await startSSEDelivery('fa_sse2', 'acc1', {
-      followAction: async () => ({ ok: false, notFound: true }),
-    });
-    for (let i = 0; i < 20 && !live; i++) await new Promise((r) => setTimeout(r, 5));
-
-    await live.opts.onMessage({ msg_id: 'm-s2', conversation_id: 'cs2', msg_type: FOLLOW_ACTION_MSG_TYPE, content: '' });
-    await stop();
-
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids, opts] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-s2']);
-    expect(opts.status).toBe('failed');
-  });
-
-  it('SSE 文本帧不受影响（动作分型只拦 follow_user）', async () => {
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const stop = await startSSEDelivery('fa_sse3', 'acc1', {
-      sendOutbound,
-      followAction: async () => ({ ok: true }),
-    });
-    for (let i = 0; i < 20 && !live; i++) await new Promise((r) => setTimeout(r, 5));
-
-    await live.opts.onMessage({ msg_id: 'm-s3', conversation_id: 'cs3', msg_type: 'text', content: '普通回复' });
-    await stop();
-
-    expect(sendOutbound).toHaveBeenCalledTimes(1);
   });
 });

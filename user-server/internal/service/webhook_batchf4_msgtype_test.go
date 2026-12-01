@@ -737,8 +737,7 @@ func TestN17_WeComVoiceReachesHubInsteadOfBeingRejected(t *testing.T) {
 // 是在工作台"按类型筛选"里凭空消失（document 落了一行，但筛 file 筛不到）。
 func TestN17_WhatsAppTypesMapIntoVocabulary(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{},
-		&model.UnifiedMessage{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	const waAccountID = "90119"
 	if err := db.Create(&model.WhatsAppCloudAccount{

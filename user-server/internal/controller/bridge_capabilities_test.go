@@ -13,14 +13,14 @@ import (
 
 // M-5（2026-11-11）：capabilities 必须把「巡检未读优先渠道清单」下发给扩展。
 // 全局参数未装配时 GlobalConfigParam 为 nil-safe stub → 字段回落默认清单；
-// 既有三字段（sse_enabled/poll_interval_ms/sse_heartbeat_ms）形状不变（向后兼容只增不改）。
+// 下行现只支持 outbox 轮询，SSE/wake 退役字段不得重新出现。
 func TestBridgeCapabilitiesController_IncludesPatrolUnreadFirstChannels(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctrl := NewBridgeCapabilitiesController()
 	router := gin.New()
-	router.GET("/api/bridge/capabilities", ctrl.GetCapabilities)
+	router.GET("/api/channelbus/capabilities", ctrl.GetCapabilities)
 
-	req, _ := http.NewRequest("GET", "/api/bridge/capabilities", nil)
+	req, _ := http.NewRequest("GET", "/api/channelbus/capabilities", nil)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -28,9 +28,7 @@ func TestBridgeCapabilitiesController_IncludesPatrolUnreadFirstChannels(t *testi
 		t.Fatalf("Expected status OK, got %d, body: %s", w.Code, w.Body.String())
 	}
 	var body struct {
-		SseEnabled         bool     `json:"sse_enabled"`
 		PollIntervalMs     int      `json:"poll_interval_ms"`
-		SseHeartbeatMs     int      `json:"sse_heartbeat_ms"`
 		UnreadFirstList    []string `json:"patrol_unread_first_channels"`
 		FollowUserEnabled  bool     `json:"follow_user_enabled"`
 		FollowUserChannels []string `json:"follow_user_channels"`
@@ -38,9 +36,18 @@ func TestBridgeCapabilitiesController_IncludesPatrolUnreadFirstChannels(t *testi
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("响应体不是合法 JSON：%v body=%s", err, w.Body.String())
 	}
-	// 既有字段形状不回归（Envelope 直写顶层 payload，无 code/data 包装）
-	if body.PollIntervalMs != 1500 || body.SseHeartbeatMs != 15000 {
-		t.Errorf("既有字段形状漂移：poll_interval_ms=%d sse_heartbeat_ms=%d", body.PollIntervalMs, body.SseHeartbeatMs)
+	// Envelope 直写顶层 payload，轮询字段保留，退役字段连 false/0 也不能下发。
+	if body.PollIntervalMs != 1500 {
+		t.Errorf("轮询间隔漂移：poll_interval_ms=%d", body.PollIntervalMs)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, retired := range []string{"sse_enabled", "sse_heartbeat_ms", "outbox_wake_enabled"} {
+		if _, exists := fields[retired]; exists {
+			t.Errorf("退役字段 %s 不得重新下发：%s", retired, w.Body.String())
+		}
 	}
 	// 未装配 → 默认清单（douyin/tiktok/xianyu/kuaishou）；非 nil 才说明字段真的下发了
 	if body.UnreadFirstList == nil {

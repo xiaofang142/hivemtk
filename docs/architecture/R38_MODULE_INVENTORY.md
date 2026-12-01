@@ -1,6 +1,5 @@
 # R38 模块清单：全仓最高标准合规 + 全链路质量
 
-> 审计基线：`user-server/docs/architecture/AUDIT_HIGHEST_STANDARD.md`（R37 后置，2026-08-26）
 > 本轮（R38）聚焦**非 AI 核心链**的工程化合规与可观测性，对应"代码健康 + 系统可维护性"赛道。
 > AI 核心链（19 模块）已在 R31/R37 完成，本轮不重复。
 
@@ -88,7 +87,7 @@ R38 解决"代码维度"的最高标准合规：
 ### M10. SSE CORS 通配收敛（P1-1 落地）
 
 - **现状**：SSE 端点对任意 Origin 反射 ACAO + `Access-Control-Allow-Credentials: true`
-- **现状依赖**：当前鉴权靠 X-Bridge-Token 头故可利用性低
+- **现状依赖**：当前鉴权靠 X-Channel-Identify-Code 头故可利用性低
 - **目标**：SSE 白名单化 Origin，去掉 credentials 头
 - **风险**：若 SSE 链路有第三方嵌入需求 → 通过 `cors.AllowedOrigins` 配置项开关
 

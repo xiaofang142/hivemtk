@@ -121,11 +121,25 @@ func TestDispatcherPersistenceTenant_CrossTenantWriteAndDelete(t *testing.T) {
 		t.Fatalf("跨租户删除误删 tenant 7 行，实际剩 %d 行", afterDelete)
 	}
 
-	// 正向对照：本租户可以写入并删除自己的同名行。
+	// 正向对照：本租户可以写入并删除自己的独占名称。
+	pc.Name = "tenant8-owned-provider"
 	if err := d.UpsertProviderToDBForTenant(pc, 8); err != nil {
-		t.Fatalf("tenant 8 写自己的同名行应成功: %v", err)
+		t.Fatalf("tenant 8 写自己的行应成功: %v", err)
 	}
-	if err := d.DeleteProviderFromDBForTenant(name, 8); err != nil {
+	var own model.LLMProvider
+	if err := database.WithContext(sysCtx).Where("tenant_id = ? AND name = ?", 8, pc.Name).First(&own).Error; err != nil {
+		t.Fatalf("tenant 8 自有行应存在: %v", err)
+	}
+	if own.Model != pc.Model {
+		t.Fatalf("tenant 8 自有行模型=%q，期望 %q", own.Model, pc.Model)
+	}
+	if err := d.DeleteProviderFromDBForTenant(pc.Name, 8); err != nil {
 		t.Fatalf("tenant 8 删自己的行应成功: %v", err)
+	}
+	if err := database.WithContext(sysCtx).Model(&model.LLMProvider{}).Where("tenant_id = ? AND name = ?", 8, pc.Name).Count(&tenant8Count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tenant8Count != 0 {
+		t.Fatalf("tenant 8 自有行删除后仍剩 %d 行", tenant8Count)
 	}
 }

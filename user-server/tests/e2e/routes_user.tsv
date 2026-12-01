@@ -251,8 +251,6 @@ user	GET	/api/customer/session/:id/messages
 user	POST	/api/customer/session/:id/close
 user	POST	/api/customer/session/:id/transfer
 user	GET	/api/app-config/health
-user	GET	/api/messages
-user	GET	/api/messages/:id
 user	POST	/api/message-hub/push
 user	POST	/api/message-hub/push-batch
 user	POST	/api/message-hub/push-from-channel
@@ -712,7 +710,6 @@ user	POST	/api/chat/public/sessions/:session_id/close
 user	POST	/api/chat/public/sessions/:session_id/rate
 user	GET	/api/chat/public/agents/available
 user	GET	/api/chat/public/upload-token
-user	GET	/api/ws/visitor
 user	GET	/api/chat-channels/:channel_id
 user	PUT	/api/chat-channels/:channel_id
 user	DELETE	/api/chat-channels/:channel_id
@@ -739,10 +736,13 @@ user	GET	/share/xianyu/:id
 user	GET	/health
 user	GET	/healthz
 user	GET	/readyz
-user	POST	/api/channelbus/ingest
+user	POST	/api/channelbus/gateway
 user	GET	/api/channelbus/outbox
 user	POST	/api/channelbus/outbox/ack
-user	GET	/api/channelbus/ws
+user	GET	/api/channelbus/gateway
+user	GET	/api/channelbus/capabilities
+user	GET	/api/channelbus/selector-health
+user	POST	/api/channelbus/selector-health
 user	POST	/api/monitor/trace-eval/trigger
 user	GET	/api/monitor/trace-eval/logs
 user	GET	/api/monitor/knowledge-weights

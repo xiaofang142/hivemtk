@@ -10,8 +10,6 @@ export interface WidgetConfig {
   apiBaseURL: string
   /** 嵌入位置 selector（可选），默认 'body' */
   position?: 'body' | string
-  /** WebSocket 路径（可选），默认 '/api/ws/visitor' */
-  wsPath?: string
   /** 跨域白名单（postMessage 接收端 origin） */
   allowedOrigins?: string[]
   /** 界面语言 */

@@ -121,14 +121,6 @@ func (d *Dispatcher) fallbackCandidates(route *ScenarioRoute) []string {
 	return out
 }
 
-// pickEnabledFallback 保留既有签名（同包测试按它断言质量排序）。
-func (d *Dispatcher) pickEnabledFallback(route *ScenarioRoute) string {
-	if names := d.fallbackCandidates(route); len(names) > 0 {
-		return names[0]
-	}
-	return ""
-}
-
 // pickGatedFallback 在 fallbackCandidates 之上继续过与主循环同一套闸门：
 // 租户归属、平台代理是否配置、熔断、RPM 限流（F-S069-03）。全部不过则返回空，
 // 由调用方走降级回复——绝不因为「没有主候选」就绕过保护去打一个不可用通道。

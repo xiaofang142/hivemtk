@@ -20,6 +20,7 @@ import (
 type ChannelAccountView struct {
 	AccountID      uint
 	ChannelID      uint
+	ChatChannelID  string
 	ChannelCode    string
 	ChannelName    string
 	IdentifyCode   string
@@ -109,7 +110,12 @@ func IdentifyCodeResolve() gin.HandlerFunc {
 		//
 		// 曾经还写过 channel_account / channel_account_id，但全仓零读取——
 		// 只写不读的键会让人误以为有消费方，徒增困惑，故不写。
-		c.Set("chat_channel_id", acc.ChannelID)
+		if strings.TrimSpace(acc.ChatChannelID) == "" {
+			c.JSON(http.StatusForbidden, gin.H{"code": 403, "message": "账号未关联有效展示配置"})
+			c.Abort()
+			return
+		}
+		c.Set("chat_channel_id", acc.ChatChannelID)
 		c.Set("identify_code", code)
 		if acc.TenantID != 0 {
 			c.Request = c.Request.WithContext(tenant.WithTenantID(c.Request.Context(), acc.TenantID))

@@ -39,7 +39,7 @@ TERMINAL_PUNCT = set("。！？.!?…）)】”’\"'~～")
 # 降级/兜底特征串（链路通但非真实应答）
 # 仅保留「明确表明 AI 栈不可用」的兜底串；客服正常的「暂时无法确定/需要补充信息」
 # 是澄清话术而非兜底，不纳入（避免把反问误判为降级）。
-# 逐条都有真实产出方（改文案要同步这里，也同步 bridge-e2e-sim.sh 的 case 判据）：
+# 逐条都有真实产出方（改文案要同步这里）：
 #   AI 服务暂时不可用     -> internal/service/sales_engine_agentloop.go
 #   暂时无法处理您的请求   -> 同上 emptyReplyFallback
 #   当前服务暂时繁忙      -> internal/aiagent/llm/provider_failover.go

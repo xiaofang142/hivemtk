@@ -3,7 +3,6 @@ import { getServerCapabilities } from '../src/core/polling-loop.js';
 
 const cfg = { serverUrl: 'http://localhost:8204', token: ' bridge-test ', tenantCode: 'tenant-test' };
 const payload = {
-  sse_enabled: true,
   poll_interval_ms: 1200,
   patrol_unread_first_channels: ['douyin', 'xianyu'],
   follow_user_enabled: false,
@@ -31,7 +30,7 @@ describe('页面能力查询 / 后台中转与资源回收', () => {
   it('页面直连不可用仍通过后台获得服务端策略，租户和凭证不丢失', async () => {
     const caps = await getServerCapabilities(cfg);
     expect(caps.patrol_unread_first_channels).toEqual(['douyin', 'xianyu']);
-    expect(caps.sse_enabled).toBe(true);
+    expect(caps.poll_interval_ms).toBeGreaterThan(0);
     expect(caps.follow_user_enabled).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
     const request = chrome.runtime.sendMessage.mock.calls[0][0];
@@ -46,7 +45,7 @@ describe('页面能力查询 / 后台中转与资源回收', () => {
   it('网络失败后保守降级且立即回收 timer，不留下五秒悬挂', async () => {
     chrome.runtime.sendMessage.mockRejectedValue(new Error('relay unavailable'));
     const caps = await getServerCapabilities(cfg);
-    expect(caps.sse_enabled).toBe(false);
+    expect(caps.patrol_unread_first_channels).toEqual([]);
     expect(caps.follow_user_enabled).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -65,7 +64,7 @@ describe('页面能力查询 / 后台中转与资源回收', () => {
     const query = getServerCapabilities(cfg);
     await vi.advanceTimersByTimeAsync(5000);
     const caps = await query;
-    expect(caps.sse_enabled).toBe(false);
+    expect(caps.patrol_unread_first_channels).toEqual([]);
     expect(chrome.runtime.sendMessage.mock.calls.some(([request]) => request.type === 'bridgeFetchCancel')).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });

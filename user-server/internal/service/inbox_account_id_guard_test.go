@@ -45,18 +45,16 @@ func TestSourceGuard_NoDefaultAccountFallback(t *testing.T) {
 	}
 }
 
-// 源码守卫：走 MessageEvent 的三条链路必须显式提供 account_id。
-//
-// **Webhook 不在其中**：它不构造 MessageEvent，而是直接 `hubRepo.Create(hub)`
-// 把 model.MessageHub 落库（AccountID 来自回调 URL 的路径参数）。
-// 把它列进来是误判——它压根不经过 persistMessage 的 account_id 取值逻辑。
+// 源码守卫：当前 gateway（包括 SageX 上报）、Bridge 与 WebEmbed 显式提供 account_id。
+// gateway 的运行时转换契约另由 inbox_gateway_account_contract_test.go 验证，
+// 不再把已退役的 sagex_upload.go 当成消息转换入口。
 //
 // 这条守卫防止「移除回落」之后某条链路变成永远落不了库：
 // 只要有链路不写 Extra["account_id"]，改成报错后它就会静默丢消息。
 func TestSourceGuard_MessageEventChannelsProvideAccountID(t *testing.T) {
 	targets := map[string]string{
 		"bridge/handler_http.go":  "Bridge",
-		"service/sagex_upload.go": "SageX",
+		"channelgw/protocol.go":   "Gateway/SageX",
 		"service/chat_visitor.go": "WebEmbed",
 	}
 	for path, name := range targets {
@@ -70,12 +68,12 @@ func TestSourceGuard_MessageEventChannelsProvideAccountID(t *testing.T) {
 		}
 	}
 
-	// 反向守卫：Webhook 确实走直落路径（说明它不依赖 MessageEvent 的 account_id 契约）
+	// Webhook 已迁入统一 ingress，TG 适配器必须继续把账号传入 MessageEvent 转换。
 	wh, err := readAnySource(t, "service/webhook_channel_telegram.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(wh, "messageHubRepo.Create(") {
-		t.Error("Webhook 渠道未直接落 message_hub：若改走 MessageEvent 则必须补写 Extra[account_id]")
+	if !strings.Contains(wh, "tgPayload.Ingress(WithChannelOwnedAITrigger(ctx), s.ingressHandler(ctx), accountID)") {
+		t.Error("Telegram webhook 必须经统一 ingress 并显式传入 accountID")
 	}
 }

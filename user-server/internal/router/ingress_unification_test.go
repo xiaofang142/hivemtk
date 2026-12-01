@@ -10,7 +10,7 @@ import (
 //
 // 背景（2026-12-01 审计）：改造前有三个上报入口、三套请求体、两套鉴权中间件：
 //
-//	Bridge   → POST /api/channelbus/ingest 或 /gateway   BridgeIngressGuard
+//	Bridge   → POST/GET /api/channelbus/gateway   BridgeIngressGuard
 //	SageX    → POST /api/integrations/sagex/upload       controller 内自己解码 + 自己返 401
 //	WebEmbed → POST /api/chat/public/sessions            IdentifyCodeResolve
 //
@@ -34,13 +34,13 @@ func TestSourceGuard_SingleIngressEndpoint(t *testing.T) {
 	}
 
 	// 2) 统一网关必须存在
-	if !strings.Contains(body, `busWS.POST("/gateway"`) {
+	if !strings.Contains(body, `bus.POST("/gateway"`) {
 		t.Error("缺少统一网关 POST /api/channelbus/gateway")
 	}
 
 	// 3) 统一网关注册在带 BridgeIngressGuard 的组里
-	gatewayIdx := strings.Index(body, `busWS.Use(middleware.BridgeIngressGuard())`)
-	gatewayRoute := strings.Index(body, `busWS.POST("/gateway"`)
+	gatewayIdx := strings.Index(body, `bus.Use(middleware.BridgeIngressGuard())`)
+	gatewayRoute := strings.Index(body, `bus.POST("/gateway"`)
 	if gatewayIdx < 0 || gatewayRoute < 0 || gatewayIdx > gatewayRoute {
 		t.Error("统一网关未挂在 BridgeIngressGuard 之后：识别码鉴权是唯一凭证闸门")
 	}
@@ -84,7 +84,7 @@ func TestSourceGuard_FrontendNoDefaultFallback(t *testing.T) {
 	files := []string{
 		"../../../user-web/src/views/chat/embed/Index.vue",
 		"../../../user-web/src/views/chat/embed/ChatWindow.vue",
-		"../../../user-web/src/utils/chatSocket.js",
+		"../../../user-web/src/api/chatPublic.js",
 	}
 	for _, f := range files {
 		src, err := os.ReadFile(f)

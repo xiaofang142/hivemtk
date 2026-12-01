@@ -24,7 +24,7 @@ import (
 //  1. 家账号开关为真 ⇒ 总线计数恰好 1（触发归属在 handleJob；0 ＝ 整段触发被删/条件写反，客户收不到回复）
 //  2. 中台 aiTrigger 计数必须 0（同一条消息的第二归属人；QQ 踩过的正是这一格——
 //     dispatch 里补了中台触发、又忘了给 webhook.go 的守卫加例外 ⇒ 同一条消息两份回复）
-//  3. unified_messages 有行 ⇒ handleJob 真走到了触发判定那一行
+//  3. message_hub 有行 ⇒ handleJob 真走到了触发判定那一行
 //  4. hub 行有行 ⇒ 证明 triggerAI 的前置 hubMsg != nil 成立。缺这一格，"0 次触发"
 //     既可能是守卫被删，也可能只是 dispatch 没产出 hub 行（非消息事件 / 幂等收敛），
 //     两种红因完全不同，判据必须能分辨。
@@ -190,16 +190,16 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				event: evt, raw: raw, channel: c.channel, account: accountID, payload: payload,
 			})
 
-			// 第 3 格：unified_messages 写在 AI 触发判定之前。缺它，"0 次"也可能只是
+			// 第 3 格：message_hub 写在 AI 触发判定之前。缺它，"0 次"也可能只是
 			// handleJob 中途 return（dispatch 报错走重试、或非消息事件被跳过）。
 			var unified int64
-			if err := db.Model(&model.UnifiedMessage{}).
+			if err := db.Model(&model.MessageHub{}).
 				Where("platform = ? AND account_id = ?", model.Platform(c.platform), accountID).
 				Count(&unified).Error; err != nil {
 				t.Fatalf("count unified: %v", err)
 			}
 			if unified == 0 {
-				t.Fatalf("handleJob 没走到触发判定那一行（platform=%s 的 unified_messages 零行）——后面的计数无效", c.platform)
+				t.Fatalf("handleJob 没走到触发判定那一行（platform=%s 的 message_hub 零行）——后面的计数无效", c.platform)
 			}
 			// 第 4 格：hub 行 = triggerAI 的前置 hubMsg != nil。单独钉住它，才能把
 			// "守卫被删 ⇒ 不触发" 与 "dispatch 没产出 hub ⇒ 本就不该触发" 分成两种红。

@@ -22,8 +22,8 @@
 | 构建 | Vite 5（库模式：IIFE + ESM 双产物） |
 | 样式 | 原生 CSS（`src/styles.css` 为源码侧样式文档）；**运行时样式内联**（floating-button / iframe-panel / consent 同一 `style.cssText` 模式，IIFE 构建不携带 CSS 文件） |
 | 聊天窗加载 | iframe（同源或 `data-api-base-url` 跨源） |
-| 协议 | WebSocket（无鉴权，私域部署模式） |
-| 自动重连 | 内建断线重连 + 离线消息补发 |
+| 协议 | HTTP 轮询（无长连接，私域部署模式） |
+| 消息同步 | 按消息 id 增量轮询 |
 
 ## 📁 目录结构
 
@@ -199,7 +199,7 @@ ${apiBaseURL}/chat/embed/{channel_ref}#/chat/embed/{channel_ref}
 | `POST /api/chat/public/sessions` | 创建会话（AppKey 鉴权） |
 | `POST /api/chat/public/sessions/{id}/messages` | 发送消息 |
 | `GET /api/chat/public/sessions/{id}/messages` | 拉取历史消息 |
-| `WS /api/ws/visitor` | 实时消息推送（私域部署无鉴权） |
+| `GET /api/chat/public/sessions/{id}/messages` | 增量轮询新消息 |
 
 ## 🛡 宿主页 CSP 建议（P3-5 配套）
 

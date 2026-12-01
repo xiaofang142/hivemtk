@@ -1054,10 +1054,3 @@ func generateDraftID() string {
 	n := atomic.AddInt64(&draftCounter, 1)
 	return fmt.Sprintf("draft_%d_%d", time.Now().UnixNano(), n)
 }
-
-var orderCounter int64
-
-func generateTempOrderID() string {
-	n := atomic.AddInt64(&orderCounter, 1)
-	return fmt.Sprintf("ord_%d_%d", time.Now().UnixNano(), n)
-}

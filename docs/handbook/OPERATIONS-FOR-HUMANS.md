@@ -237,7 +237,7 @@ make dev-down
 
 | 渠道 | 操作 |
 |------|------|
-| 抖音 / 小红书 / 快手 / 闲鱼 / TikTok | 装 Chrome 扩展 → 在对应菜单绑定账号 → 确认 Bridge `X-Bridge-Token` 已配 + 扩展 ID 在 `CORS_ALLOWED_EXTENSIONS` → 验证 `GET /api/bridge/capabilities` |
+| 抖音 / 小红书 / 快手 / 闲鱼 / TikTok | 装 Chrome 扩展 → 在对应菜单绑定账号 → 确认 Bridge `X-Channel-Identify-Code` 已配 + 扩展 ID 在 `CORS_ALLOWED_EXTENSIONS` → 验证 `GET /api/channelbus/capabilities` |
 | 企业微信 / 飞书 / 钉钉 / 微信 | 按各平台开放平台口径配 AppID/Secret → [平台账号] 绑定 → 确认 webhook 验签通过 |
 | Telegram | 建 Bot Token → [电报社群] 绑定 |
 | 短信 | [短信] → 配阿里云凭证 → 建列表 → 建草稿 → 发任务 |
@@ -245,7 +245,7 @@ make dev-down
 
 ⚠️ **快手/小红书/闲鱼的 webhook 通配路由固定返回 400**——这是能力闸在拒收，不是故障。这三个平台的私信只能走 Bridge。
 
-Bridge 详细运维见 [`docs/operations/Bridge_Runbook.md`](../operations/Bridge_Runbook.md)；Widget 嵌入见 [`docs/operations/CHAT_WIDGET_EMBED.md`](../operations/CHAT_WIDGET_EMBED.md)。
+Bridge 与 Widget 的链路、协议与运维口径见 [`docs/architecture/MESSAGE_BUS.md`](../architecture/MESSAGE_BUS.md)。
 
 ### 7.2 知识库建设（**决定回复质量，优先做**）
 

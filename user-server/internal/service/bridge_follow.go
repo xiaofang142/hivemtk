@@ -44,8 +44,8 @@ const (
 const FollowActionMsgType = "follow_user"
 
 // deliverFollowActionFn 关注动作行入队出口。生产恒为 DeliverBridgeOutboundMedia
-// （既有 outbox 通路：message_hub pending 行 + SSE 推送，HTTP 轮询/SSE 双传输可取）；
-// 独立成包级变量只为测试注入（策略闸门测试不需要真库）。
+// （message_hub pending 行，经 outbox 轮询下发）；独立成包级变量只为测试注入
+// （策略闸门测试不需要真库）。
 var deliverFollowActionFn = DeliverBridgeOutboundMedia
 
 // FollowUserEnabled 读自动关注总开关（默认 false）。GlobalConfigParam nil-safe。

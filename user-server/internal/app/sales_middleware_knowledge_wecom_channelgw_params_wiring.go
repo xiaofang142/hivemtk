@@ -60,10 +60,9 @@ func WireSalesMiddlewareKnowledgeWecomChannelGWConfigParams() []string {
 	})
 	wired = append(wired, "knowledge.merchant_knowledge_max_len")
 
-	// channelgw.ws_push_interval 与 wecom.quota_degrade 不在这里：
-	// 它们走的是「读取函数自己调 GlobalConfigParam()」的直连范式（见 channelgw/ws.go、
-	// wecom_account_health.go），不需要注入 provider。ws_push_interval 原先的读取点用了
-	// 一个种子表里根本不存在的 key（ws_push_interval_default），本轮已改正。
+	// wecom.quota_degrade 不在这里：它走的是「读取函数自己调 GlobalConfigParam()」的
+	// 直连范式（见 wecom_account_health.go），不需要注入 provider。
+	// channelgw.ws_push_interval 已随 channelgw/ws.go 删除而下架。
 
 	return wired
 }

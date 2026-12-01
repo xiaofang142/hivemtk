@@ -288,7 +288,6 @@ graph LR
     subgraph WS[websocket 包]
         Hub[hub.go · Hub]
         Handler[handler.go · WSHandler]
-        VHandler[visitor_handler.go<br/>VisitorWSHandler]
         Seq[seq.go · 序号生成]
         Ack[ack_tracker.go · ACK 跟踪]
         Notify[notify.go · 通知封装]

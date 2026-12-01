@@ -80,7 +80,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 菜单节点 | `customer`(顶级) · `clueList` `clueStatistics` `leadMining` `customer360` `customerEvent` `tagSegmentation` `userSegment` `unifiedMessage` · `customerIdentity` `oneidList` `oneidConflicts` `oneidMergeRules` |
-| 关键表 | `customers` `customer_channels` `customer_events` `customer_tags` `customer_tag_assignments` `customer_segments` `customer_rfm` `customer_rfms` `rfm_rules` `customer_do_not_contact` `clues` `clue_scores` `clue_engagement_events` `customer_long_term_memory` `churn_scores` `unified_messages` `unified_replies` `user_tags` `user_blacklist` `sms_number_portability_logs` `sms_unsubscribes` `email_unsubscribes` |
+| 关键表 | `customers` `customer_channels` `customer_events` `customer_tags` `customer_tag_assignments` `customer_segments` `customer_rfm` `customer_rfms` `rfm_rules` `customer_do_not_contact` `clues` `clue_scores` `clue_engagement_events` `customer_long_term_memory` `churn_scores` `user_tags` `user_blacklist` `sms_number_portability_logs` `sms_unsubscribes` `email_unsubscribes` |
 | 依赖 | `core` |
 | 为何基础 | **所有收费模块的承载对象**：AI 智能体读客户、触达发客户、分析算客户。客户是"资产"，模块是"产能"，先给资产再谈产能 |
 | 定价 | 免费常开，不可关闭 |

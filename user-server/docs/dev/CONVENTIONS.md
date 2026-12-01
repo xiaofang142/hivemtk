@@ -343,7 +343,6 @@ err := s.db.Transaction(func(tx *gorm.DB) error {
 
 - `websocket/hub.go` · Hub 管理所有客户端连接
 - `websocket/handler.go` · WSHandler 管理坐席连接
-- `websocket/visitor_handler.go` · VisitorWSHandler 管理访客连接
 - `websocket/seq.go` · 序号生成（单连接内单调递增）
 - `websocket/ack_tracker.go` · ACK 跟踪（离线消息重发队列）
 - `websocket/notify.go` · 通知封装（生产方调用）

@@ -13,11 +13,11 @@ import (
 // FA-CHANNEL-03：统一 webhook 分发持久化失败不得降级后标处理成功。
 //
 // 原缺陷：handleJob 在 dispatchToChannel 返回错误（适配器/入站仓储失败）时只记日志，
-// 仍写一条 legacy unified_message 留痕，随后照常 markProcessed —— 事件进入"已处理"，
+// 仍写一条 message_hub 留痕，随后照常 markProcessed —— 事件进入"已处理"，
 // message_hub/AI 链却没完成，恢复扫描器不再重投，客户消息永久丢失。
 //
 // 关闭判据：分发失败保持可恢复（processed=false）；恢复重投后权威消息/会话/AI 派工
-// 各恰好一次，不能仅检查 legacy 行。本用例用 dispatchChannelFn 假分发 + newD03DispatchDB
+// 各恰好一次，不能仅检查旧留痕行。本用例用 dispatchChannelFn 假分发 + newD03DispatchDB
 // 隔离库注入失败，不连任何真实渠道。
 func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	db := newD03DispatchDB(t)
@@ -97,7 +97,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	// legacy 留痕允许存在，但它不是完成凭据（上面已断言 processed=false）。
 	// 留痕按 sender_id 归属；它存在也不改变"未处理"结论。
 	var legacy int64
-	if err := db.Model(&model.UnifiedMessage{}).Where("sender_id = ?", payload.Sender).Count(&legacy).Error; err != nil {
+	if err := db.Model(&model.MessageHub{}).Where("sender_id = ?", payload.Sender).Count(&legacy).Error; err != nil {
 		t.Fatalf("count legacy: %v", err)
 	}
 

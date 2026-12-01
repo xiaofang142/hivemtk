@@ -29,12 +29,12 @@ type InboundMessage struct {
 	// 能判定「自己」，名称/识别码/数据库账号 ID 一律不作为 self 证据。
 	SelfPlatformID string
 	// MemberRoles 群成员稳定 userID→角色证据；同 ID 多角色冲突时解析器拒绝（不猜）。
-	MemberRoles    []InboundMemberRole
-	MsgType        string
-	Content        string
-	IsGroup        bool
-	GroupID        string
-	Timestamp      int64
-	Raw            []byte
-	Extra          map[string]any
+	MemberRoles []InboundMemberRole
+	MsgType     string
+	Content     string
+	IsGroup     bool
+	GroupID     string
+	Timestamp   int64
+	Raw         []byte
+	Extra       map[string]any
 }

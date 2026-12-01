@@ -34,11 +34,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// wecomCallbackWindow 回调 timestamp 的可接受偏差。
-// 本地策略：官方只声明 nonce 在两小时内唯一，未直接给出时间戳校验规则，
-// 这里按同一口径收口，避免旧回调被无限期重放（审计 S-05）。
-const wecomCallbackWindow = 2 * time.Hour
-
 // wecomXMLMaxDepth 是 <xml> → map 的递归上限。
 // 必须有上限的理由不是"整洁"：外壳解析发生在**验签之前**（要先取出 encrypt 才算得出
 // 签名第四段），输入完全由请求方控制；body 有 2 MiB 硬上限（MaxWebhookBody），
@@ -52,7 +47,6 @@ const wecomXMLMaxDepth = 16
 // wecomFlatXMLMap 把官方 <xml> 回调壳/解密明文解成与 JSON 同构的 map，
 // 键取官方 tag 名（ToUserName / Encrypt / MsgId / Content …），CDATA 自动展开。
 //
-// 存在这个函数的理由（审计 N-08）：企微入站此前在**四处独立环节**各自写死 JSON
 // （验签取 encrypt、Receive 的 ParsePayload、officialEventID 取 MsgId、解密后取明文），
 // 带 <Encrypt/> 外壳的回调形态在第一步就 400。企微页原文未取到可引用出处（文档站是
 // SPA，只有同族的微信开放平台《消息加解密》给出该外壳，见 §6），所以修复不声明
@@ -133,7 +127,6 @@ var wecomMediaContainers = []string{"Image", "image", "Voice", "voice", "Video",
 var wecomLinkContainers = []string{"Link", "link"}
 
 // wecomSubString 在「顶层 + 指定子对象」里找第一个非空键。
-// 必须查两层的理由（审计 N-09）：深度上限修好之后 <Image> 确实解成了子 map，
 // 但取值仍写在顶层 —— 嵌套形态的 media_id 解得出来却没人去取，
 // 结果和丢掉一样（图片/语音/文件消息永远拿不到媒体，M-01 的企微那条）。
 func wecomSubString(plain map[string]any, containers []string, keys ...string) string {
@@ -158,73 +151,6 @@ func wecomEnvelopeMap(body []byte) map[string]any {
 		return j
 	}
 	return wecomFlatXMLMap(body)
-}
-
-func verifyWeCom(token, aesKey string, body []byte, query map[string]string) (bool, error) {
-	if token == "" {
-		return false, errors.New("missing token")
-	}
-
-	// N-08：外壳不再限定 JSON —— 官方回调是 <xml>，本仓历史用例是 JSON，两种都取得出四段。
-	env := wecomEnvelopeMap(body)
-	msgSignature := getString(env, "msg_signature", "MsgSignature")
-	timestamp := getString(env, "timestamp", "TimeStamp")
-	nonce := getString(env, "nonce", "Nonce")
-	if query != nil {
-		if msgSignature == "" {
-			msgSignature = query["msg_signature"]
-			timestamp = query["timestamp"]
-			nonce = query["nonce"]
-		}
-		if timestamp == "" {
-			timestamp = query["timestamp"]
-		}
-		if nonce == "" {
-			nonce = query["nonce"]
-		}
-	}
-	if msgSignature == "" || timestamp == "" || nonce == "" {
-		return false, errors.New("missing msg_signature/timestamp/nonce")
-	}
-	secs, err := strconv.ParseInt(timestamp, 10, 64)
-	if err != nil {
-		return false, fmt.Errorf("invalid timestamp %q", timestamp)
-	}
-	if drift := time.Since(time.Unix(secs, 0)); drift > wecomCallbackWindow || drift < -wecomCallbackWindow {
-		return false, fmt.Errorf("timestamp %q outside %s window", timestamp, wecomCallbackWindow)
-	}
-
-	fourth := getString(env, "encrypt", "Encrypt")
-	if fourth == "" && query != nil {
-		fourth = query["echostr"]
-	}
-	parts := []string{token, timestamp, nonce, fourth}
-	sortStrings(parts)
-	h := sha1Hex([]byte(strings.Join(parts, "")))
-	if subtle.ConstantTimeCompare([]byte(h), []byte(msgSignature)) != 1 {
-		return false, errors.New("signature mismatch")
-	}
-	return true, nil
-}
-
-func verifyWechat(token string, body []byte, headers map[string]string) bool {
-	if token == "" {
-		return false
-	}
-	ts := headers["X-Wechat-Timestamp"]
-	nonce := headers["X-Wechat-Nonce"]
-	sig := headers["X-Wechat-Signature"]
-	if sig == "" {
-		sig = headers["signature"]
-	}
-	if ts == "" || nonce == "" || sig == "" {
-		return false
-	}
-
-	parts := []string{token, ts, nonce}
-	sortStrings(parts)
-	h := sha1Hex([]byte(strings.Join(parts, "")))
-	return subtle.ConstantTimeCompare([]byte(h), []byte(sig)) == 1
 }
 
 func DecryptWeComMessage(aesKey, encrypted string) ([]byte, error) {
@@ -279,7 +205,6 @@ func VerifyURL(token, aesKey, msgSignature, timestamp, nonce, echostr string) (s
 	// 官方「回调配置 / 3.1 支持Http Get请求验证URL有效性」明确：
 	// 签名用**请求里收到的 echostr 原值（密文）**参与 sha1(sort(token,timestamp,nonce,echostr))，
 	// 先验签、再解密；解密出的明文只作为 GET 响应体返回。
-	// 曾经此处误用解密后的明文参与签名，导致企业微信后台保存回调必然
 	// 「openapi回调地址请求不通过」——真机验证过的回归，勿再改回。
 	parts := []string{token, timestamp, nonce, echostr}
 	sortStrings(parts)
@@ -365,46 +290,68 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 		accID = uint64(acc[0].ID)
 	}
 
-	hubMsg, _, err := s.integration.ReceiveCallback(ctx, &ReceiveCallbackRequest{
-		AccountID: uint(accID),
-		FromUser:  fromUser,
-		FromName:  fromName,
-		// 这条路径经 hub.Push → Normalize 硬校验词表：官方类型 voice 不在词表里
-		// （中台叫 audio），传原值等于让整条语音消息被 ErrMessageHubInvalidMsgType 拒掉、
-		// dispatch 上抛 —— 客户的话不是类型标错，是整条蒸发。媒体判断仍用官方 msgType。
-		MsgType:  InboundHubMsgType(msgType),
-		Content:  content,
-		MsgID:    msgID,
-		MediaID:  mediaID,
-		ChatID:   chatID,
-		ChatType: chatType,
-	})
-
+	// 用自己的 Normalize 落库 + 手动 upsertInboxFromHub，绕过了 ingress 的门禁 / 去重钩子2 /
+	// 人肉锁 / route 规则 / ai_trigger_decision / 总线 session 映射。
+	//
+	// 词表归一仍必须做：官方类型 voice 不在中台词表（叫 audio），传原值会被
+	// ErrMessageHubInvalidMsgType 拒掉、整条语音消息蒸发。媒体判断仍用官方 msgType。
+	convID := chatID
+	if convID == "" {
+		convID = fmt.Sprintf("wecom-%d-%s", accID, fromUser)
+	}
+	ingestEvent := &model.MessageEvent{
+		EventID:        msgID,
+		Channel:        model.ChannelWeCom,
+		SenderID:       fromUser,
+		SenderName:     fromName,
+		SenderType:     "customer",
+		ReceiverID:     strconv.FormatUint(accID, 10),
+		ConversationID: convID,
+		MsgType:        InboundHubMsgType(msgType),
+		Content:        content,
+		MediaURL:       mediaID,
+		IsGroup:        strings.EqualFold(chatType, "group"),
+		GroupID:        chatID,
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id":     strconv.FormatUint(accID, 10),
+			"channel_msg_id": msgID,
+		},
+	}
+	result, err := s.ingressHandler(ctx).handleIngressMessageWithResult(ctx, ingestEvent)
 	if err != nil {
-		// 审计 N-08 全路径用例实测到的：同一官方 MsgId 的重投在 hub 层收敛时，
-		// Push 返回的是 ErrMessageHubIdempotent **错误**而不是已存在的那一行。
-		// 这里必须就地吞掉并返回 (nil, nil)：handleJob 只有在
-		// hubMsg==nil && dispatchErr==nil 时才走 markProcessed；错误继续上抛会
-		// 落到下面那条 unified_message —— 而密文外壳里取不到 Content，
-		// 等于写一条空内容消息进收件箱，正是 D-03 定性的「看得到、永远没人回复」。
-		// 与飞书/抖音/Telegram 的 dispatch 同一口径（那三处也按 duplicate 不报错处理）。
-		if errors.Is(err, ErrMessageHubIdempotent) {
-			logger.Infof("[Webhook] wecom 重投已在 hub 层收敛 msg_id=%s account=%s", msgID, accountID)
-			return nil, nil
-		}
 		return nil, err
+	}
+	if result != nil && (!result.Accepted || result.Duplicate) {
+		return nil, nil
 	}
 
 	p.Content = content
 	p.Sender = fromUser
-	p.ChatID = chatID
+	p.ChatID = convID
 
-	if hubMsg != nil && content != "" && fromUser != "" && msgType != "event" {
-		// P0-c：落 hub 成功后统一走发掘出口（LeadDiscoveryService.Process → Service.Enqueue）。
-		s.notifyLeadMined(ctx, hubMsg)
+	// 内存 hub 视图：handleJob 用它判定"本次是否产出了一条真实消息"并触发 AI/媒体转存，
+	// 不再充当落库载体（落库已由 ingress 完成）。
+	hubMsg := &model.MessageHub{
+		Platform:       string(model.ChannelWeCom),
+		AccountID:      strconv.FormatUint(accID, 10),
+		MsgID:          msgID,
+		Direction:      "inbound",
+		SenderID:       fromUser,
+		SenderName:     fromName,
+		ReceiverID:     strconv.FormatUint(accID, 10),
+		ConversationID: convID,
+		MsgType:        InboundHubMsgType(msgType),
+		Content:        content,
+		MediaURL:       mediaID,
+		IsGroup:        strings.EqualFold(chatType, "group"),
+		GroupID:        chatID,
+		SentAt:         time.Now(),
 	}
-	// 媒体消息转存（best-effort）：企微 media_id 仅 3 天有效，异步下载回填长期 URL
-	if mediaID != "" && hubMsg != nil && isWeComMediaMsgType(msgType) {
+
+	// 媒体消息转存（best-effort）：企微 media_id 仅 3 天有效，异步下载回填长期 URL。
+	// 必须在 ingress 之后（回填按 msg_id 找行）。
+	if mediaID != "" && isWeComMediaMsgType(msgType) {
 		s.persistWeComMediaAsync(ctx, accountID, hubMsg.MsgID, mediaID, msgType)
 	}
 	return hubMsg, nil
@@ -591,30 +538,6 @@ func validateWeComAgentID(payload map[string]any, expected int) bool {
 		return true
 	}
 	return got == expected
-}
-
-func (s *WebhookService) getWechatSecrets(ctx context.Context, accountID string) (string, string) {
-	if s.wechatIntegration == nil {
-		if !s.connected() {
-			return "", ""
-		}
-		s.wechatIntegration = s.integrations.wechat()
-	}
-	var acc *model.WechatAccount
-	if id, err := strconv.ParseUint(accountID, 10, 64); err == nil && id > 0 {
-		if a, gerr := s.wechatIntegration.GetAccount(ctx, uint(id)); gerr == nil {
-			acc = a
-		}
-	}
-	if acc == nil || acc.Token == "" {
-		if a, gerr := s.wechatIntegration.GetFirstActiveAccount(ctx); gerr == nil {
-			acc = a
-		}
-	}
-	if acc == nil {
-		return "", ""
-	}
-	return acc.Token, acc.EncodingAESKey
 }
 
 // GetWeComSecrets 公开方法：供 controller 层 URL 验证使用

@@ -192,8 +192,11 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	}
 	ambiguous := *hub
 	ambiguous.AccountID = sibling.IdentifyCode
-	if scope, err := s.historyScope(ctx, &ambiguous); err == nil || scope != nil {
-		t.Fatalf("同渠道他账号的识别码不得读出本账号历史：%+v err=%v", scope, err)
+	if scope, err := s.historyScope(ctx, &ambiguous); err != nil || scope == nil || scope.accountID != sibling.ID {
+		t.Fatalf("同渠道独立账号码应只解析到自身：%+v err=%v", scope, err)
+	}
+	if rows := s.fetchHistoryDB(ctx, &ambiguous); len(rows) != 0 {
+		t.Fatalf("同渠道他账号的识别码不得读出本账号历史：%+v", rows)
 	}
 	// B 的外部名称若恰好等于 A 的数值 ID，历史原始引用无法证明属于谁。
 	if err := database.WithContext(ctx).Model(&b).Update("name", refs[0]).Error; err != nil {

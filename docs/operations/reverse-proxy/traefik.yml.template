@@ -36,7 +36,7 @@ entryPoints:
 
 http:
   routers:
-    # ---- SSE：任何 ^/api/…/sse（现测三条：/api/bridge/outbox/sse、
+    # ---- SSE：任何 ^/api/…/sse（/api/dashboard/sse、
     #      /api/dashboard/sse、/api/chat/typing-predict/sse）----
     hivemtk-sse:
       rule: PathRegexp(`^/api/.+/sse$`)

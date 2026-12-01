@@ -24,9 +24,9 @@ export { RESCAN_DEFAULTS };
 // AI 侧得到该会话最近 N 轮作为上下文。服务端也可自取已存历史，窗口仅作即时上下文与冗余。
 export const HISTORY_CONTEXT_WINDOW = 20;
 
-// 构造上行消息（统一模型，字段名与服务端 UnifiedMessage 完全一致）
+// 构造上行消息（统一模型，字段名与服务端 IngestMessage 完全一致）
 // sender_id 规则：客户消息 = conversation_id（对方）；自己/AI 消息 = account_id。
-export function makeUnifiedMessage({
+export function makeIngestMessage({
   channel,
   account_id,
   conversation_id,
@@ -51,7 +51,7 @@ export function makeUnifiedMessage({
   extra: callerExtra = null,
 }) {
   const resolvedSenderId = sender_id || (sender_type === SENDER.CUSTOMER ? conversation_id : account_id);
-  // 群聊 / 非文字消息等扩展字段：顶层输出（服务端 UnifiedMessage 已加 is_group/group_id/group_name）
+  // 群聊 / 非文字消息等扩展字段：顶层输出（服务端 IngestMessage 已加 is_group/group_id/group_name）
   // 同时保留 Extra 冗余，确保老版本后端仍能读到。
   // callerExtra 先摊开：调用方自己声明的结论位（如批24 的 send_verified）必须能进来，
   // 而下面这几条由帧字段推导出的键优先级更高——它们与本帧的顶层字段同源，不会互相矛盾。
@@ -199,10 +199,10 @@ function utf8EncodeFallback(s) {
   return out;
 }
 
-// 解析下行回复（统一模型，字段名与服务端 UnifiedReply 完全一致）
+// 解析下行回复（统一模型，字段名与服务端 OutboundReply 完全一致）
 // truncated 字段（2026-08-05 审计 P0 修复）：服务端截断 4KB 后置 true，
 // 扩展可据此在 UI 显示"消息被截断"提示，避免用户看到半截消息不知情。
-export function parseUnifiedReply(reply) {
+export function parseOutboundReply(reply) {
   return {
     channel: reply.channel,
     account_id: reply.account_id,

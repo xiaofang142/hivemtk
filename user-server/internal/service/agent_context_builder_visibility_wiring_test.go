@@ -16,7 +16,7 @@ func TestConversationContextBuilderUsesGroupVisibilityFilter(t *testing.T) {
 		TenantID: 7, Platform: "telegram", ChannelAccountID: 3,
 		IsGroup: true, GroupID: "group-1", ConversationID: "thread-9",
 	}
-	rows := []UnifiedMessage{
+	rows := []HistoryMessage{
 		builderTestMessage("hub:1", "u2", "公开群消息", base.Add(-4*time.Minute), agentcontext.VisibilityPublic),
 		builderTestMessage("hub:2", "u2", "成员可见但无显式 audience", base.Add(-3*time.Minute), agentcontext.VisibilityMember),
 		builderTestMessage("hub:3", "u2", "仅对另一成员可见", base.Add(-2*time.Minute), agentcontext.VisibilityMember),

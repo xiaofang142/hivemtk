@@ -135,7 +135,7 @@ user-web/bridge/
 │   │   ├── common.js                 PollingLoop / dispatchOutbound / 解析
 │   │   ├── douyin.js · xhs.js · tiktok.js · xianyu.js · kuaishou.js
 │   ├── core/                         核心模块（与 platform 无关）
-│   │   ├── types.js                  UnifiedMessage / UnifiedReply 数据模型
+│   │   ├── types.js                  IngestMessage / OutboundReply 数据模型
 │   │   ├── channel-adapter.js        BaseAdapter + ChannelAdapter 接口
 │   │   ├── base-adapter.js           MutationObserver / 去重 / 上下行封装
 │   │   ├── http-ingest.js            postIngest / getOutbox / ackOutbox
@@ -203,7 +203,7 @@ user-web/bridge/
 | 文件 | 作用 |
 | --- | --- |
 | `src/core/constants.js` | **单一源**：端口 / URL / 限速 / 协议 / 安全护栏。**所有模块从这里 import，禁止就地写数字** |
-| `src/core/types.js` | `UnifiedMessage` / `UnifiedReply` 数据模型 + `contentHash` + `parseUnifiedReply` |
+| `src/core/types.js` | `IngestMessage` / `OutboundReply` 数据模型 + `contentHash` + `parseOutboundReply` |
 | `src/core/http-ingest.js` | `postIngest` / `getOutbox` / `ackOutbox` 三个端点客户端 + Token Header 构造 |
 | `src/core/uplink.js` | 上行队列：合并窗口 + 持久化 `_confirmed` + 失败重试 |
 | `src/core/downlink.js` | 下行轮询 + `_pendingAck` 重试（10 次 / 1s→60s 退避 / 24h TTL）+ SentCache |
@@ -303,7 +303,7 @@ npm run test:watch  # 监听模式
 | `polling-loop.test.js` | 轮询调度器生命周期 |
 | `p3d-contract.test.js` | 前后端契约 |
 | `p3h-e2e.test.js` | 端到端（需 server 可达） |
-| `adapter.test.js` / `adapter-history.test.js` | 渠道适配器（DOM → UnifiedMessage） |
+| `adapter.test.js` / `adapter-history.test.js` | 渠道适配器（DOM → IngestMessage） |
 | `douyin-*.test.js` / `xhs-*.test.js` / `xianyu.test.js` | 各渠道 DOM 解析与发送 |
 | `chat-page-convid.test.js` | /chat 路由 + 会话 ID 提取 |
 | `rate-limiter.test.js` / `rate-limiter-lru.test.js` | 三层风控 + LRU |

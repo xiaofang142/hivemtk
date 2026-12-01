@@ -23,7 +23,7 @@ package service
 //     MsgId，退化成整包哈希兜底。
 //   - hub 层按 MsgId 收敛重投时返回的是 `ErrMessageHubIdempotent` **错误**，
 //     `dispatchWeCom` 原样上抛会让 handleJob 继续往下走、用取不到正文的外壳
-//     落一条空内容 unified_message。修法：幂等就地转成 (nil, nil)，
+//     落一条空内容 message_hub 行。修法：幂等就地转成 (nil, nil)，
 //     与飞书/抖音/Telegram 的 dispatch 同一口径。
 
 import (
@@ -181,9 +181,9 @@ func TestN08_DispatchWeCom_XMLFullPathLandsInHub(t *testing.T) {
 		}
 		// 重投：hub 层按官方 MsgId 收敛成 (nil, nil)。返回 error 不行 ——
 		// handleJob 见 err!=nil 会继续往下走，用**外壳**落一条空内容的
-		// unified_message（密文里取不到 Content），就是 D-03 那个缺陷的形状。
+		// message_hub 行（密文里取不到 Content），就是 D-03 那个缺陷的形状。
 		if err != nil {
-			t.Fatalf("重投不得把 hub 层幂等上抛为错误（会漏出空内容 unified_message）：%v", err)
+			t.Fatalf("重投不得把 hub 层幂等上抛为错误（会漏出空内容 message_hub 行）：%v", err)
 		}
 		if hub != nil {
 			t.Fatalf("重投不该再产出第二行，got %+v", hub)

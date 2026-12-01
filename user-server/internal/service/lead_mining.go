@@ -472,8 +472,7 @@ func (s *Service) flushDueTails(ctx context.Context) {
 		if !ok || cand.hub == nil {
 			return true
 		}
-		forced := context.WithValue(ctx, leadTailForceKey{}, true)
-		forced = context.WithValue(forced, leadTailSeqKey{}, cand.seq)
+		// 队列只传消息；process 按最新候选及水位恢复 forced/seq。
 		select {
 		case s.queue <- cand.hub:
 			logger.Infof("[lead-mining] 尾判重放 key=%s msgID=%s", k, cand.hub.MsgID)

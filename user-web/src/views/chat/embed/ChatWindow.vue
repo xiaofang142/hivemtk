@@ -186,7 +186,6 @@ import ChatMessages from './components/ChatMessages.vue'
 import ChatInput from './components/ChatInput.vue'
 import { ElMessage } from 'element-plus'
 import chatApi from '@/api/chatPublic'
-import { ChatSocket } from '@/utils/chatSocket'
 
 const props = defineProps({
   appKey: { type: String, default: '' },
@@ -278,7 +277,8 @@ const ratingComment = ref('')
 
 const messagesRef = ref(null);
 const inputRef = ref(null)
-let socket = null
+let pollTimer = null
+let lastSeenId = 0
 
 const initVisitorId = () => {
   let id = localStorage.getItem('chat_visitor_id')
@@ -356,7 +356,7 @@ const openSession = async (resume = true) => {
     if (data.is_new_session === false || data.session?.is_new_session === false) {
       await loadHistory()
     }
-    connectWebSocket();
+    startPolling();
   } catch (err) {
     // 渠道未配置 / 已停用等业务拒绝（HTTP 401/403）会带回可读原因，直接展示，
     // 不要一律说"请检查网络"——那是误导，重试也不会成功。
@@ -383,81 +383,57 @@ const loadHistory = async () => {
     const real = list.filter(m => m.sender_type !== 'system')
     if (real.length > 0) {
       messages.value.push(...real.map(buildUiMessage))
+      for (const m of real) lastSeenId = Math.max(lastSeenId, Number(m.id) || 0)
     }
   } catch (err) {
     console.warn('加载历史消息失败：', err)
   }
 }
 
-const connectWebSocket = () => {
-  if (!sessionId.value) return
-  // 先关闭旧实例：resumeSession/重试会再次进入本函数，
-  // 直接覆盖 socket 变量会泄漏旧 ws、心跳与重连定时器（并继续推送旧会话消息）
-  if (socket) { try { socket.close() } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ } socket = null }
-  socket = new ChatSocket({
-    sessionId: sessionId.value,
-    visitorId: visitorId.value,
-    visitorToken: visitorToken.value,
-    channelId: effectiveChannelId.value,
-    baseURL: window.location.origin,
-    onMessage: (payload) => {
-      typing.value = false
-      if (payload.reply || payload.content) {
-        const uiMsg = buildUiMessage(payload)
-        // T2：WS new_message 尾帧携带的引用
-        if (payload.citations?.length) uiMsg.citations = payload.citations
-        messages.value.push(uiMsg)
-      } else if (payload.system_msg) {
-        messages.value.push({
-          sender_type: 'system',
-          content: payload.system_msg,
-          created_at: new Date().toISOString()
-        })
+// 2026-12-01：WebEmbed 下行统一走 HTTP 轮询（与 Bridge outbox 同一形态），
+// 按消息 id 增量轮询，避免重复追加。
+const stopPolling = () => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+const pollNewMessages = async () => {
+  if (!sessionId.value || !visitorToken.value) return
+  try {
+    const res = await chatApi.getMessages(
+      sessionId.value, 1, 50,
+      effectiveChannelId.value, visitorId.value, visitorToken.value
+    )
+    const list = res?.data?.list || res?.list || []
+    if (!Array.isArray(list) || list.length === 0) return
+    const fresh = list
+      .filter(m => m && m.sender_type !== 'system' && Number(m.id) > lastSeenId)
+      .sort((a, b) => Number(a.id) - Number(b.id))
+    for (const m of fresh) {
+      const uiMsg = buildUiMessage(m)
+      if (m.citations?.length) uiMsg.citations = m.citations
+      messages.value.push(uiMsg)
+      lastSeenId = Math.max(lastSeenId, Number(m.id) || 0)
+      if (m.sender_type === 'agent' || m.sender_type === 'ai') {
+        agentOnline.value = true
+        clearTransferTimer()
       }
-    },
-    onAgentJoined: (_payload) => {
-      agentOnline.value = true
-      clearTransferTimer()
-      messages.value.push({
-        sender_type: 'system',
-        content: i18n.global.t('客服已接入，正在为您服务'),
-        created_at: new Date().toISOString()
-      })
-    },
-    onSessionClosed: (__payload) => {
-      messages.value.push({
-        sender_type: 'system',
-        content: i18n.global.t('会话已结束，感谢您的咨询'),
-        created_at: new Date().toISOString()
-      })
-      showRating.value = true
-    },
-    onOfflineMessages: (payload) => {
-      const list = payload?.messages || [];
-      if (list.length > 0) {
-        messages.value.push(...list.map(buildUiMessage))
-        messages.value.push({
-          sender_type: 'system',
-          content: `您有 ${list.length} 条离线消息`,
-          created_at: new Date().toISOString()
-        })
-        offlineBannerCount.value = list.length
-        try { socket && socket.ackDelivered(list.map(m => m.id)) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-      }
-    },
-    onAITyping: (payload) => {
-      typing.value = !!payload?.typing;
-    },
-    onConnected: () => {
-      initFailed.value = false
-    },
-    onDisconnected: () => {},
-    onError: () => {
-      // 连接层失败（含重连耗尽）时亮出横幅，避免聊天窗口静默冻结
-      if (!socket || !socket.connected) initFailed.value = true
     }
-  })
-  socket.connect()
+    if (fresh.length > 0) typing.value = false
+    // 即便本轮没有新行，也推进水位，避免历史消息被反复扫描。
+    for (const m of list) lastSeenId = Math.max(lastSeenId, Number(m.id) || 0)
+  } catch {
+    // 轮询失败保持静默，下一轮自动重试；不把聊天窗打成错误态。
+  }
+}
+
+const startPolling = () => {
+  stopPolling()
+  if (!sessionId.value) return
+  pollNewMessages()
+  pollTimer = setInterval(pollNewMessages, 3000)
 }
 
 const onSend = async (payload) => {
@@ -585,13 +561,11 @@ const resumeSession = async (s) => {
   }
   sessionId.value = s.session_id
   await loadHistory()
-  connectWebSocket()
+  startPolling()
 }
 
 const onClose = async () => {
-  if (socket) {
-    socket.close()
-  }
+  stopPolling()
   if (sessionId.value) {
     try {
       await chatApi.closeSession(sessionId.value, effectiveChannelId.value, visitorId.value, visitorToken.value)
@@ -639,7 +613,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (socket) socket.close()
+  stopPolling()
   clearTransferTimer()
   if (releaseOfflineTrap) releaseOfflineTrap()
   if (releaseRatingTrap) releaseRatingTrap()

@@ -22,14 +22,13 @@ import (
 )
 
 type Customer360Service struct {
-	sessionRepo    *repository.CustomerSessionRepository
-	messageRepo    *repository.SessionMessageRepository
-	clueRepo       repository.ClueRepository
-	orderRepo      repository.OrderRepository
-	unifiedMsgRepo repository.UnifiedMessageRepository
-	customerRepo   repository.CustomerRepository
-	eventRepo      repository.CustomerEventRepository
-	companyRepo    repository.CompanyRepository
+	sessionRepo  *repository.CustomerSessionRepository
+	messageRepo  *repository.SessionMessageRepository
+	clueRepo     repository.ClueRepository
+	orderRepo    repository.OrderRepository
+	customerRepo repository.CustomerRepository
+	eventRepo    repository.CustomerEventRepository
+	companyRepo  repository.CompanyRepository
 
 	tagRepo     repository.CustomerTagAssignmentRepository
 	insightRepo repository.CustomerProfileInsightRepository
@@ -48,18 +47,17 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 		cr = repository.NewCompanyRepository()
 	}
 	return &Customer360Service{
-		sessionRepo:    repository.NewCustomerSessionRepository(),
-		messageRepo:    repository.NewSessionMessageRepository(),
-		clueRepo:       clueRepo,
-		orderRepo:      repository.NewOrderRepository(),
-		unifiedMsgRepo: repository.NewUnifiedMessageRepository(),
-		customerRepo:   repository.NewCustomerRepository(),
-		eventRepo:      repository.NewCustomerEventRepository(),
-		companyRepo:    cr,
-		tagRepo:        repository.NewCustomerTagAssignmentRepository(),
-		insightRepo:    repository.NewCustomerProfileInsightRepository(),
-		rfmRepo:        repository.NewCustomerRFMRepository(),
-		aiTagger:       NewAITagger(),
+		sessionRepo:  repository.NewCustomerSessionRepository(),
+		messageRepo:  repository.NewSessionMessageRepository(),
+		clueRepo:     clueRepo,
+		orderRepo:    repository.NewOrderRepository(),
+		customerRepo: repository.NewCustomerRepository(),
+		eventRepo:    repository.NewCustomerEventRepository(),
+		companyRepo:  cr,
+		tagRepo:      repository.NewCustomerTagAssignmentRepository(),
+		insightRepo:  repository.NewCustomerProfileInsightRepository(),
+		rfmRepo:      repository.NewCustomerRFMRepository(),
+		aiTagger:     NewAITagger(),
 	}
 }
 
@@ -1537,21 +1535,19 @@ func (s *Customer360Service) buildOrderInfoFromMap(userSessions []*model.Custome
 
 // Customer360ServiceForTest 用于测试的 Customer360Service（公开字段）
 type Customer360ServiceForTest struct {
-	SessionRepo    *repository.CustomerSessionRepository
-	MessageRepo    *repository.SessionMessageRepository
-	ClueRepo       repository.ClueRepository
-	OrderRepo      repository.OrderRepository
-	UnifiedMsgRepo repository.UnifiedMessageRepository
+	SessionRepo *repository.CustomerSessionRepository
+	MessageRepo *repository.SessionMessageRepository
+	ClueRepo    repository.ClueRepository
+	OrderRepo   repository.OrderRepository
 }
 
 // GetCustomer360 获取客户 360 视图（测试版本）
 func (s *Customer360ServiceForTest) GetCustomer360(ctx context.Context, userID string, scope SessionScope) (*Customer360DTO, error) {
 	realService := &Customer360Service{
-		sessionRepo:    s.SessionRepo,
-		messageRepo:    s.MessageRepo,
-		clueRepo:       s.ClueRepo,
-		orderRepo:      s.OrderRepo,
-		unifiedMsgRepo: s.UnifiedMsgRepo,
+		sessionRepo: s.SessionRepo,
+		messageRepo: s.MessageRepo,
+		clueRepo:    s.ClueRepo,
+		orderRepo:   s.OrderRepo,
 	}
 	return realService.GetCustomer360(ctx, userID, scope)
 }
@@ -1559,11 +1555,10 @@ func (s *Customer360ServiceForTest) GetCustomer360(ctx context.Context, userID s
 // GetCustomerList 获取客户列表（测试版本）
 func (s *Customer360ServiceForTest) GetCustomerList(ctx context.Context, page, pageSize int, filters map[string]string, scope SessionScope) (map[string]*Customer360DTO, int64, error) {
 	realService := &Customer360Service{
-		sessionRepo:    s.SessionRepo,
-		messageRepo:    s.MessageRepo,
-		clueRepo:       s.ClueRepo,
-		orderRepo:      s.OrderRepo,
-		unifiedMsgRepo: s.UnifiedMsgRepo,
+		sessionRepo: s.SessionRepo,
+		messageRepo: s.MessageRepo,
+		clueRepo:    s.ClueRepo,
+		orderRepo:   s.OrderRepo,
 	}
 	return realService.GetCustomerList(ctx, page, pageSize, filters, scope)
 }

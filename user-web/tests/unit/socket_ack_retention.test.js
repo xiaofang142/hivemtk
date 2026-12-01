@@ -10,7 +10,6 @@ vi.mock('@/utils/runtimeConfig', () => ({
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ token: '' }) }))
 
 import AgentSocket from '@/utils/agentSocket'
-import { ChatSocket } from '@/utils/chatSocket'
 
 let sockets, connections
 
@@ -49,7 +48,6 @@ const ackFrames = boundary => boundary.send.mock.calls
 
 for (const [name, create] of [
   ['坐席', () => new AgentSocket('synthetic-agent', 'synthetic-agent')],
-  ['访客', () => new ChatSocket({ sessionId: 'synthetic-session', visitorId: 'synthetic-visitor' })],
 ]) {
   describe(`${name} ACK 批次保留`, () => {
     async function open() {

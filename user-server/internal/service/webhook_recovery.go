@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -21,7 +22,6 @@ const (
 	webhookRecoveryBatchDefault    = 100
 	webhookRecoveryMaxRetry        = 5
 	webhookRecoveryGateTTL         = 5 * time.Minute
-	webhookRecoveryRetryTTL        = 24 * time.Hour
 
 	webhookRawTruncatedSuffix = "...[truncated]"
 )
@@ -63,7 +63,6 @@ func newWebhookRecoveryScanner(svc *WebhookService) *webhookRecoveryScanner {
 		svc:       svc,
 		eventRepo: eventRepo,
 		handleFn:  svc.handleJob,
-		// SaaS 配置面改造（B8，2026-11-17）：WEBHOOK_RECOVERY_* 环境变量退役，
 		// 旋钮入参数中心 webhook 组（recovery_enabled/interval/cooldown/batch）。
 		// 构造期读，与 worker_count/queue_size 同批：改参数对下次启动的扫描器生效。
 		interval:       webhookRecoveryInterval(context.Background()),
@@ -72,15 +71,6 @@ func newWebhookRecoveryScanner(svc *WebhookService) *webhookRecoveryScanner {
 		enabled:        webhookRecoveryEnabledRaw(context.Background()),
 		stopCh:         make(chan struct{}),
 		lastIDByTenant: map[uint]uint64{},
-	}
-}
-
-func (sc *webhookRecoveryScanner) markProcessed(ctx context.Context, evt *model.WebhookEvent) {
-	now := time.Now()
-	evt.Processed = true
-	evt.ProcessedAt = &now
-	if sc.eventRepo != nil {
-		_ = sc.eventRepo.Update(ctx, evt)
 	}
 }
 
@@ -122,7 +112,7 @@ func (s *WebhookService) startRecoveryScanner() {
 // "[WebhookRecovery] scan query failed: [tenant] 表 webhook_events 需要租户上下文但 ctx
 // 未绑定（query）"）—— 症状是积压事件一轮都不重放。
 //
-// 扫描放行只是半件事：往下 replay → handleJob 是**跨模块执行路径**（落 unified_messages、
+// 扫描放行只是半件事：往下 replay → handleJob 是**跨模块执行路径**（落 message_hub、
 // 触发 AI、回写事件行），全靠 ctx 注入租户。走 system scope 虽能取到全量行，但执行链的
 // Create 会被 fillCreateForTenant 放行到列默认租户 1（串写默认租户），Query 也会摊成跨租户
 // 全量 —— 与 sop_scheduler.tick 同一结论：执行链吃 ctx 租户 ⇒ 逐租户注入（Fanout）。
@@ -199,62 +189,77 @@ func (sc *webhookRecoveryScanner) claim(ctx context.Context, evt *model.WebhookE
 	return token, true
 }
 
+// replay 重放一条积压事件。失败一律保持 processed=false：可重试失败累加持久计数，
+// 永久失败（载荷缺失/截断、旧行无账号、重试耗尽）转入死信，不再冒充"已处理"。
 func (sc *webhookRecoveryScanner) replay(ctx context.Context, evt *model.WebhookEvent) bool {
-
-	if n := sc.incrRetry(ctx, evt.EventID); n > webhookRecoveryMaxRetry {
-		logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Str("event", evt.EventID).Int64("attempts", n).Msg("[WebhookRecovery] poison event, giving up")
-		sc.markProcessed(ctx, evt)
+	if evt.RecoveryAttempts >= webhookRecoveryMaxRetry {
+		sc.recordFailure(ctx, evt, evt.RecoveryAttempts, "recovery attempts exhausted", true)
 		return false
 	}
 
 	if evt.RawData == "" || strings.HasSuffix(evt.RawData, webhookRawTruncatedSuffix) {
-		logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Msg("[WebhookRecovery] raw payload missing/truncated, cannot replay")
-		sc.markProcessed(ctx, evt)
+		sc.recordFailure(ctx, evt, evt.RecoveryAttempts, "raw payload missing or truncated", true)
 		return false
 	}
 
 	if evt.AccountID == "" {
-		logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Str("platform", evt.Platform).Msg("[WebhookRecovery] legacy row without account_id, cannot replay")
-		sc.markProcessed(ctx, evt)
+		sc.recordFailure(ctx, evt, evt.RecoveryAttempts, "legacy row without account_id", true)
 		return false
 	}
 
-	job := &webhookJob{
-		event:   evt,
-		raw:     []byte(evt.RawData),
-		header:  nil,
-		channel: WebhookChannel(evt.Platform),
-		account: evt.AccountID,
-		payload: nil,
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			logger.Errorf("[WebhookRecovery] replay panic event=%s: %v\n%s", evt.EventID, r, debug.Stack())
-			sc.markProcessed(ctx, evt)
-		}
-	}()
 	latest, err := sc.eventRepo.GetByID(ctx, evt.ID)
 	if err == nil && latest != nil && latest.Processed {
 		return false
 	}
-	sc.handleFn(ctx, job)
-	if fresh, _ := sc.eventRepo.GetByID(ctx, evt.ID); fresh != nil && !fresh.Processed {
 
+	job := &webhookJob{
+		event:    evt,
+		raw:      []byte(evt.RawData),
+		header:   nil,
+		channel:  WebhookChannel(evt.Platform),
+		account:  evt.AccountID,
+		payload:  nil,
+		tenantID: evt.TenantID,
+	}
+	if failure := sc.runHandle(ctx, job); failure != "" {
+		sc.recordAttemptFailure(ctx, evt, failure)
+		return false
+	}
+	if fresh, _ := sc.eventRepo.GetByID(ctx, evt.ID); fresh != nil && !fresh.Processed {
+		sc.recordAttemptFailure(ctx, evt, "event still unprocessed after replay")
 		return false
 	}
 	return true
 }
 
-func (sc *webhookRecoveryScanner) incrRetry(ctx context.Context, eventID string) int64 {
-	if eventID == "" {
-		return 0
-	}
-	key := "mtk:webhook:retry:" + eventID
-	n, err := cache.GetGlobalCache().Incr(ctx, key, webhookRecoveryRetryTTL)
-	if err != nil {
+func (sc *webhookRecoveryScanner) runHandle(ctx context.Context, job *webhookJob) (failure string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Errorf("[WebhookRecovery] replay panic event=%s: %v\n%s", job.event.EventID, r, debug.Stack())
+			failure = fmt.Sprintf("replay panic: %v", r)
+		}
+	}()
+	sc.handleFn(ctx, job)
+	return ""
+}
 
-		return 0
+func (sc *webhookRecoveryScanner) recordAttemptFailure(ctx context.Context, evt *model.WebhookEvent, reason string) {
+	attempts := evt.RecoveryAttempts + 1
+	sc.recordFailure(ctx, evt, attempts, reason, attempts >= webhookRecoveryMaxRetry)
+}
+
+func (sc *webhookRecoveryScanner) recordFailure(ctx context.Context, evt *model.WebhookEvent, attempts int, reason string, deadLetter bool) {
+	logger.Ctx(ctx).Warn().Uint("event_id", evt.ID).Str("event", evt.EventID).Str("platform", evt.Platform).
+		Int("attempts", attempts).Bool("dead_letter", deadLetter).Str("reason", reason).
+		Msg("[WebhookRecovery] replay failed, event stays unprocessed")
+	if err := sc.eventRepo.RecordRecoveryFailure(ctx, evt.ID, attempts, reason, deadLetter); err != nil {
+		logger.Ctx(ctx).Error().Err(err).Uint("event_id", evt.ID).Msg("[WebhookRecovery] persist replay failure")
+		return
 	}
-	return n
+	evt.RecoveryAttempts = attempts
+	evt.LastError = reason
+	if deadLetter {
+		now := time.Now()
+		evt.DeadLetteredAt = &now
+	}
 }

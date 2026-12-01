@@ -47,11 +47,6 @@ func (s *CustomerSessionService) AssignSession(ctx context.Context, req *AssignS
 		if err := websocket.NotifyNewSession(ctx, strconv.FormatUint(uint64(req.AgentID), 10), session); err != nil {
 			logger.Warnf("[CustomerSession] 通知客服新会话失败 agentID=%d: %v", req.AgentID, err)
 		}
-		_ = websocket.SendToVisitor(websocket.TypeAgentJoined, map[string]any{
-			"session_id": session.SessionID,
-			"handler":    "human",
-			"reason":     "客服已接入，正在为您服务",
-		}, session.SessionID)
 	}
 
 	return nil
@@ -111,11 +106,6 @@ func (s *CustomerSessionService) TransferSession(ctx context.Context, sessionID 
 		if err := websocket.NotifyNewSession(ctx, strconv.FormatUint(uint64(newAgentID), 10), session); err != nil {
 			logger.Warnf("[CustomerSession] 转接后通知客服失败 agentID=%d: %v", newAgentID, err)
 		}
-		_ = websocket.SendToVisitor(websocket.TypeAgentJoined, map[string]any{
-			"session_id": session.SessionID,
-			"handler":    "human",
-			"reason":     "已为您转接客服，请稍候",
-		}, session.SessionID)
 	}
 
 	return nil

@@ -95,19 +95,11 @@ func (c *WebhookController) RegisterRoutes(r *gin.Engine) {
 	r.GET("/ws/onebot/:account_id", c.OneBotWS)
 }
 
-// bindCallbackTenant 渠道回调的租户绑定（specs/001-saas-multi-tenant T022）。
-//
-// on 模式下由 URL 的 (channel, account_id) 自证归属：解析不出（账号不存在，或
-// 同一个键在两个租户各有一行）就回 404 并报安全告警，返回 ok=false。
-// 绝不回落默认租户 —— 那会把 A 的客户消息落进 B 的收件箱并驱动 B 的 AI 回复。
-// off 模式原样透传 reqCtx（写入走列默认值 1，与既有行为等价）。
-//
-// 组级 WebhookTenantBinding 已经对同一条链做过一次；这里再调一次是因为回绝
-// 必须发生在控制器（它才知道该回 404 而不是 500），而解析函数命中已绑定时
-// 直接复用，不会多跑一趟 SQL。
-func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.Context, channel service.WebhookChannel, accountID string) (context.Context, bool) {
-	if !tenant.IsMultiTenant() || c.svc == nil {
-		return reqCtx, true
+// bindCallbackTenant 在所有部署模式下按识别码验证渠道账号，并返回权威账号 ID。
+func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.Context, channel service.WebhookChannel, accountID string) (context.Context, string, bool) {
+	if c.svc == nil {
+		response.Envelope(ctx, http.StatusServiceUnavailable, gin.H{"accepted": false, "reason": "webhook service unavailable"})
+		return reqCtx, "", false
 	}
 	// T059：TG hook / 三方上报可在 query（或 X-Channel-Identify-Code 头）携带渠道识别码，
 	// 由 ChannelResolver 全局唯一反查租户/账号；歧义/未命中 fail-closed，不回落默认租户。
@@ -116,28 +108,26 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 		code = strings.TrimSpace(ctx.GetHeader("X-Channel-Identify-Code"))
 	}
 	if code != "" {
-		resolved, rerr := c.svc.ResolveByIdentifyCode(ctx.Request.Context(), code)
-		if rerr != nil || resolved == nil || resolved.TenantID == 0 {
-			if rerr == nil {
-				rerr = service.ErrChannelIdentityUnresolved
-			}
-			logger.Errorf("[SECURITY] webhook 识别码解析失败 code=%s channel=%s ip=%s: %v",
-				code, channel, ctx.ClientIP(), rerr)
+		resolved, rerr := c.svc.ResolveByIdentifyCode(reqCtx, code)
+		if rerr != nil || resolved == nil || resolved.TenantID == 0 || resolved.AccountID == 0 {
+			logger.Errorf("[SECURITY] webhook 识别码解析失败 channel=%s ip=%s", channel, ctx.ClientIP())
 			response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "unknown identify code"})
-			return reqCtx, false
+			return reqCtx, "", false
+		}
+		if !strings.EqualFold(strings.TrimSpace(resolved.ChannelCode), strings.TrimSpace(string(channel))) {
+			logger.Errorf("[SECURITY] webhook 识别码与渠道冲突 channel=%s ip=%s", channel, ctx.ClientIP())
+			response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/channel mismatch"})
+			return reqCtx, "", false
 		}
 		// CH-07：显式账号引用必须与识别码解析出的账号一致，冲突拒绝，不换号。
 		if strings.TrimSpace(accountID) != "" {
-			if n, perr := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64); perr == nil && n > 0 {
-				if uint(n) != resolved.AccountID {
-					logger.Errorf("[SECURITY] webhook 识别码与路径账号冲突 code=%s account=%s resolved=%d channel=%s ip=%s",
-						code, accountID, resolved.AccountID, channel, ctx.ClientIP())
-					response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/account mismatch"})
-					return reqCtx, false
-				}
+			if n, perr := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64); perr != nil || n == 0 || n != uint64(resolved.AccountID) {
+				logger.Errorf("[SECURITY] webhook 识别码与路径账号冲突 channel=%s ip=%s", channel, ctx.ClientIP())
+				response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/account mismatch"})
+				return reqCtx, "", false
 			}
 		}
-		return tenant.WithTenantID(reqCtx, resolved.TenantID), true
+		return tenant.WithTenantID(reqCtx, resolved.TenantID), strconv.FormatUint(uint64(resolved.AccountID), 10), true
 	}
 	// 无识别码即拒绝：四条链路统一只用渠道识别码识别账号，
 	// 表主键自证 / integration_accounts 反查 / 全表单租户 这三条 legacy 回落全部下线。
@@ -150,7 +140,7 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 		"accepted": false,
 		"reason":   "缺少渠道识别码（?identify_code= 或 X-Channel-Identify-Code）",
 	})
-	return reqCtx, false
+	return reqCtx, "", false
 }
 
 // Receive godoc
@@ -180,10 +170,8 @@ func (c *WebhookController) Receive(ctx *gin.Context) {
 
 	reqCtx := middleware.InjectLangToCtx(ctx.Request.Context(), c.langResolver, "", 0)
 
-	// 租户解析链（specs/001-saas-multi-tenant T022）：on 模式下按 (channel, account_id)
-	// 解析归属租户并绑定 ctx；解析失败 fail-closed（404 + 安全告警），绝不落默认租户。
-	// off 模式：数据写入走列默认值 1，等价现状。
-	reqCtx, bound := c.bindCallbackTenant(ctx, reqCtx, channel, accountID)
+	// 识别码同时证明租户、渠道和账号，校验成功后使用权威账号 ID。
+	reqCtx, accountID, bound := c.bindCallbackTenant(ctx, reqCtx, channel, accountID)
 	if !bound {
 		return
 	}
@@ -291,9 +279,8 @@ func (c *WebhookController) ReceiveWithoutAccount(ctx *gin.Context) {
 
 	reqCtx := middleware.InjectLangToCtx(ctx.Request.Context(), c.langResolver, "", 0)
 
-	// 这条口没有 account_id 路径段，归属只能由载荷里的 account_id 与渠道名自证；
-	// 与通用入口同一套判据、同一个 fail-closed 后果。
-	reqCtx, bound := c.bindCallbackTenant(ctx, reqCtx, channel, accountID)
+	// 无路径账号时由识别码补齐；载荷显式指定账号仍须匹配。
+	reqCtx, accountID, bound := c.bindCallbackTenant(ctx, reqCtx, channel, accountID)
 	if !bound {
 		return
 	}

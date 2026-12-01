@@ -18,7 +18,6 @@ import (
 // visibility 推导、msg_type 归一、Extra 复制）。B 路径经 hub.Push 也有自己的 Normalize。
 // **只有 C 路径什么都没有**——直接写 MessageHub 就入库。
 //
-// 后果（2026-12-01 线上实测）：
 //   - 抖音 55 条里 35 条 visibility='unknown'（63%），群聊上下文授权因此全部 fail-closed
 //   - 飞书 2 条 visibility 全 unknown
 //   - occurred_at / client_seq / conversation_key 全空，跨链路按发生时间排序失效

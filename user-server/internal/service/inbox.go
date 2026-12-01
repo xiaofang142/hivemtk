@@ -377,29 +377,21 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	now := time.Now()
 	if existing, err := s.customerRepo.GetByUnifiedID(ctx, unifiedID); err == nil && existing != nil {
-		changed := false
 		if existing.Name == "" && msg.SenderName != "" {
 			existing.Name = msg.SenderName
-			changed = true
 		}
 		if existing.SourceChannel == "" {
 			existing.SourceChannel = platform
-			changed = true
 		}
 		if existing.SourceAccountID == "" {
 			existing.SourceAccountID = msg.AccountID
-			changed = true
 		}
 		if existing.SourceConversationID == "" && msg.ConversationID != "" {
 			existing.SourceConversationID = msg.ConversationID
-			changed = true
 		}
 		existing.LastTouchAt = &now
-		changed = true
-		if changed {
-			if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
-				logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
-			}
+		if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
+			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
 		}
 		return
 	}

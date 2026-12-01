@@ -197,7 +197,7 @@ OneID 客户体系：身份合并→360 画像→旅程→会话→流失预测�
 | order_draft.go | 订单草稿 |
 | order_draft_helpers.go | 订单草稿工具 |
 | sm_list.go | 短信列表 |
-| unified_message.go | 统一消息 |
+| message_history_reader.go | 消息历史读取 |
 | knowledge_merchant.go | 知识库业务适配（跨 rag/system） |
 
 ## 历史：物理移动 Deferred 计划（2026-07-17 蓝本，非当前待办）

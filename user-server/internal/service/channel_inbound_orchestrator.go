@@ -13,10 +13,12 @@ import (
 
 // CH-09 统一入站编排：从旁挂日志接入实际归档与业务触发。
 //
-// 刻意不修改 inbound_message.go（既有 InboundMessageService.Deliver 只归一化）。
 // 本编排复用既有 MessageHub/Inbox 与双 Agent 调度，所有协议只做归一/确认；
 // 由本服务统一去重、持久化、上下文更新与业务触发，防新旧链双写双触发。
 var (
+	// ErrInboundMessageInvalid 归一化消息缺少必要字段（事件 ID / 来源）。
+	// 原定义在 inbound_message.go（该文件因只是空壳投递器已删除），移到这里。
+	ErrInboundMessageInvalid = errors.New("入站消息缺少事件 ID 或来源")
 	// ErrInboundDuplicate 重放：同一 (tenant,event_id) 已归档，显式拒绝而不是静默成功。
 	ErrInboundDuplicate = errors.New("入站事件重放，已归档")
 	// ErrInboundOutOfOrder 乱序：早于最后归档事件的时间戳，显式标记可查。

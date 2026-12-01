@@ -74,75 +74,48 @@ func gDySetup(t *testing.T) (*WebhookService, context.Context, string) {
 
 // ─── G-1 验签算法 ───────────────────────────────────────────────
 
-// TestBatchG_DouyinVerify_OfficialSha1Contract 官方 sha1(client_secret+body) 必须验过；
-// 修复前的 HMAC-SHA256(body) 口径必须验不过（它是「永不相等」的那一侧，真实回调 100% 被拒）。
-func TestBatchG_DouyinVerify_OfficialSha1Contract(t *testing.T) {
-	svc, ctx, _ := gDySetup(t)
-
+// 独立签名 helper 的算法判据不依赖已退役的 Verify provider 验签分支。
+func TestBatchG_DouyinSignature_OfficialSha1Contract(t *testing.T) {
 	body := []byte(`{"event":"im_receive_msg","client_key":"aaa","from_user_id":"u1","to_user_id":"u2","content":{"message_type":"text","text":"你好，抖音"}}`)
-
-	if ok, err := svc.Verify(ctx, ChannelDouyin, "1", body,
-		map[string]string{"X-Douyin-Signature": gDyOfficialSign(gDySecret, body)}, nil); err != nil || !ok {
-		t.Errorf("官方 sha1 签名必须验签通过，got ok=%v err=%v", ok, err)
+	got := douyinSignature(gDySecret, body)
+	if got != gDyOfficialSign(gDySecret, body) {
+		t.Fatalf("helper 未遵守 sha1(secret+body): %s", got)
 	}
-
-	if ok, _ := svc.Verify(ctx, ChannelDouyin, "1", body,
-		map[string]string{"X-Douyin-Signature": gDyLegacySign(gDySecret, body)}, nil); ok {
-		t.Error("修复前的 HMAC-SHA256(body) 口径不得再被接受（那是永远对不上官方的算法）")
+	if got == gDyLegacySign(gDySecret, body) {
+		t.Fatal("helper 不得回到 HMAC-SHA256(body)")
 	}
-
-	// 摘要与 body/密钥绑定：改一字节、换密钥都必须失效。
 	tampered := append(append([]byte{}, body...), '!')
-	if ok, _ := svc.Verify(ctx, ChannelDouyin, "1", tampered,
-		map[string]string{"X-Douyin-Signature": gDyOfficialSign(gDySecret, body)}, nil); ok {
-		t.Error("body 被改一个字节后不得验签通过")
-	}
-	if ok, _ := svc.Verify(ctx, ChannelDouyin, "1", body,
-		map[string]string{"X-Douyin-Signature": gDyOfficialSign("other_secret", body)}, nil); ok {
-		t.Error("换密钥后不得验签通过")
-	}
-
-	// 缺头必须报错并点名官方头：否则渠道侧只看到一个无法归因的 401（与 tiktok 同一口径）。
-	if ok, err := svc.Verify(ctx, ChannelDouyin, "1", body, map[string]string{}, nil); ok ||
-		err == nil || !strings.Contains(err.Error(), "X-Douyin-Signature") {
-		t.Errorf("缺签名头要报出缺的是 X-Douyin-Signature，got ok=%v err=%v", ok, err)
-	}
-
-	// 非官方的裸 Signature 头兜底必须去掉：它是 verifyHMAC 的遗留参数，
-	// 抖音契约里没有这个头，留着只会让「带任意 Signature 的请求」多一条被误判的路径。
-	if ok, _ := svc.Verify(ctx, ChannelDouyin, "1", body,
-		map[string]string{"Signature": gDyOfficialSign(gDySecret, body)}, nil); ok {
-		t.Error("官方只认 X-Douyin-Signature，裸 Signature 兜底不得再放行")
+	if got == douyinSignature(gDySecret, tampered) || got == douyinSignature("other_secret", body) {
+		t.Fatal("helper 的摘要必须同时绑定密钥与原始 body")
 	}
 }
 
 // TestBatchG_DouyinVerify_HeaderSpelling HTTP 层会把头名规范化，按字面量直取会让
 // 「单测全绿、真实回调全挂」。与 tiktok 那条同一口径。
-func TestBatchG_DouyinVerify_HeaderSpelling(t *testing.T) {
-	svc, ctx, _ := gDySetup(t)
+func TestBatchG_DouyinSignature_HeaderSpelling(t *testing.T) {
 	body := []byte(`{"event":"im_receive_msg","from_user_id":"u1","content":{"text":"拼写"}}`)
 	sig := gDyOfficialSign(gDySecret, body)
 
 	for _, spelling := range []string{"X-Douyin-Signature", "X-douyin-signature", "x-douyin-signature", "X-DOUYIN-SIGNATURE"} {
-		if ok, err := svc.Verify(ctx, ChannelDouyin, "1", body, map[string]string{spelling: sig}, nil); err != nil || !ok {
-			t.Errorf("头名 %s 也要认（HTTP 层会规范化大小写），got ok=%v err=%v", spelling, ok, err)
+		if got := headerFold(map[string]string{spelling: sig}, douyinSignatureHeader); got != sig {
+			t.Errorf("头名 %s 未按大小写无关读取: %q", spelling, got)
 		}
 	}
 }
 
-// TestBatchG_DouyinVerify_NotSharedWithTiktokBranch 两家签名算法不同，分支必须分开：
-// tiktok 走官方 t=/s= HMAC，抖音走 sha1 拼接。互相喂对方的签名都要被拒。
-func TestBatchG_DouyinVerify_NotSharedWithTiktokBranch(t *testing.T) {
-	svc, ctx, _ := gDySetup(t)
+// 通用 Verify 不再按两家 provider 签名头分支；账号身份闸在 controller。
+func TestBatchG_DouyinVerify_ProviderHeadersIgnored(t *testing.T) {
+	svc := &WebhookService{}
+	ctx := context.Background()
 	body := []byte(`{"event":"im_receive_msg","from_user_id":"u1","content":{"text":"分家"}}`)
 
 	if ok, _ := svc.Verify(ctx, ChannelDouyin, "1", body,
-		map[string]string{"TikTok-Signature": "t=1633174587,s=" + gDyOfficialSign(gDySecret, body)}, nil); ok {
-		t.Error("抖音分支不得吃 TikTok-Signature 头")
+		map[string]string{"TikTok-Signature": "t=1633174587,s=" + gDyOfficialSign(gDySecret, body)}, nil); !ok {
+		t.Error("抖音 Verify 不应消费 provider 签名头")
 	}
 	if ok, _ := svc.Verify(ctx, ChannelTiktok, "1", body,
-		map[string]string{"X-Douyin-Signature": gDyOfficialSign(gDySecret+"_tt", body)}, nil); ok {
-		t.Error("tiktok 分支不得吃抖音的 sha1 拼接签名")
+		map[string]string{"X-Douyin-Signature": gDyOfficialSign(gDySecret+"_tt", body)}, nil); !ok {
+		t.Error("tiktok Verify 不应消费 provider 签名头")
 	}
 }
 

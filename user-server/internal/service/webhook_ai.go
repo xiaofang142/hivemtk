@@ -32,29 +32,6 @@ func (s *WebhookService) SetSmartOrchestrator(ctx context.Context, o *SmartCSOrc
 	s.smartOrchestrator = o
 }
 
-func (s *WebhookService) retryWithBackoff(ctx context.Context, job *webhookJob, payload *ParsedPayload, origErr error) {
-
-	delays := retryDelaysFor(AsChannelError(origErr))
-	if delays == nil {
-		logger.Ctx(ctx).Error().Str("event", job.event.EventID).Msg("[Webhook] non-retryable channel error, giving up immediately")
-		return
-	}
-	retries := webhookMaxRetries(ctx)
-	for i := 0; i < retries; i++ {
-
-		if i >= len(delays) {
-			i = len(delays) - 1
-		}
-		time.Sleep(delays[i])
-		um := s.ToUnifiedMessage(ctx, job.channel, job.account, payload)
-		if err := s.dispatchToUnified(ctx, um); err == nil {
-			s.markProcessed(ctx, job.event)
-			return
-		}
-	}
-	logger.Errorf("[Webhook] 多次重试失败 event=%s err=%v", job.event.EventID, origErr)
-}
-
 func (s *WebhookService) markProcessed(ctx context.Context, evt *model.WebhookEvent) {
 	now := time.Now()
 	evt.Processed = true
@@ -74,7 +51,6 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 // 统一入站（channelbus ingest/gateway、SageX 上报）传入的 accountID 是本系统
 // channel_accounts.id；而 wecom/feishu/telegram/whatsapp/qq 直连账号表的主键是
 // 另一套命名空间。用平台账号仓储查不到 ≠ 账号级 AI 被关闭。
-// 2026-11-29 本地 E2E 实证：QQ（SageX 上报）触发决策全部 ok，却 0 次 AI 调度，
 // 原因就是 qq_accounts 里没有同名 ID，被判成「channel AI agent disabled」。
 //
 // 平台账号行存在时仍以它的 AIAgentEnabled 为准（兼容直连 webhook 与统一入站共用
@@ -413,7 +389,6 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 	// 正常路径由 runAIGeneration 的 defer 释放。任何提前 return（系统公告/重复/渠道 AI
 	// 关闭/绑定门/限流/门控/编排器缺失）不会进 runAIGeneration，必须在这里主动释放；
 	// 否则会话被锁满 TTL，后续消息全部 ai_processing_locked。
-	// 2026-11-29 二轮复核实证：生产 QQ 5,556 条 lock skip = 命名空间误判提前 return 后
 	// 锁未释放的连锁效应。
 	handedOff := false
 	if conversationID != "" {
@@ -432,7 +407,6 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}
 
-	// 输入卫生（2026-11-15）：平台系统公告不是客户发言——不触发 AI（各渠道通用）。
 	// 回复策略（是否应答/答什么）由 LLM 基于上下文判断，此处只拦非客户发言。
 	if IsPlatformSystemNotice(content) {
 		logger.Ctx(ctx).Info().
@@ -464,10 +438,8 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 	}
 	// 桥接渠道 AI 触发绑定门（bridge/ai_trigger_binding_required，默认 false=现行为）：
 	// 开启后桥接渠道必须有 enabled 渠道绑定才触发 AI——租户的绑定面板即其 AI 开关面板，
-	// 无绑定的渠道静默。动机见 2026-11-14 生产实证：微博无绑定仍回退默认引擎对官方
 	// 系统推送刷屏（6 条/5min）。绑定判定与实际回复路径同参：**不传 chatID**——
 	// 桥接 DM 是 account 级绑定（chat_id NULL），传了会话 id 会走 ResolveBinding 的
-	// chat 精确匹配而漏掉 account 级行，把有绑定的渠道也拦死（2026-11-14 18:05 生产
 	// 回归实证：douyin 有绑定被 skip，AI 触发全断）。
 	if channel != "" && BridgeAITriggerBindingRequired(ctx) {
 		if _, ok := bridgeChannels[channel]; ok {

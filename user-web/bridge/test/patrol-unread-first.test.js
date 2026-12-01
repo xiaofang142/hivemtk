@@ -362,22 +362,22 @@ describe('M-5 capabilities 下发字段解析（getServerCapabilities）', () =>
   }
 
   it('服务端下发 JSON 数组 → 原样解析出渠道清单', async () => {
-    stubCapabilities({ sse_enabled: true, poll_interval_ms: 1500, patrol_unread_first_channels: '["douyin","xhs"]' });
+    stubCapabilities({ poll_interval_ms: 1500, patrol_unread_first_channels: '["douyin","xhs"]' });
     const caps = await getServerCapabilities({ serverUrl: 'http://127.0.0.1:9', token: '' });
     expect(caps.patrol_unread_first_channels).toEqual(['douyin', 'xhs']);
-    expect(caps.sse_enabled).toBe(true);
+    expect(caps.poll_interval_ms).toBe(1500);
   });
 
   it('字段缺失（旧服务端）/非法 JSON/非数组 → 空清单 = 开关关（现行行为）', async () => {
-    stubCapabilities({ sse_enabled: false, poll_interval_ms: 1500 });
+    stubCapabilities({ poll_interval_ms: 1500 });
     let caps = await getServerCapabilities({ serverUrl: 'http://127.0.0.1:9', token: '' });
     expect(caps.patrol_unread_first_channels).toEqual([]);
 
-    stubCapabilities({ sse_enabled: false, poll_interval_ms: 1500, patrol_unread_first_channels: '{bad' });
+    stubCapabilities({ poll_interval_ms: 1500, patrol_unread_first_channels: '{bad' });
     caps = await getServerCapabilities({ serverUrl: 'http://127.0.0.1:9', token: '' });
     expect(caps.patrol_unread_first_channels).toEqual([]);
 
-    stubCapabilities({ sse_enabled: false, poll_interval_ms: 1500, patrol_unread_first_channels: 42 });
+    stubCapabilities({ poll_interval_ms: 1500, patrol_unread_first_channels: 42 });
     caps = await getServerCapabilities({ serverUrl: 'http://127.0.0.1:9', token: '' });
     expect(caps.patrol_unread_first_channels).toEqual([]);
   });
@@ -385,7 +385,7 @@ describe('M-5 capabilities 下发字段解析（getServerCapabilities）', () =>
   it('请求失败 → 空清单兜底（不阻塞下行决策）', async () => {
     globalThis.fetch = vi.fn(async () => { throw new Error('net down'); });
     const caps = await getServerCapabilities({ serverUrl: 'http://127.0.0.1:9', token: '' });
-    expect(caps.sse_enabled).toBe(false);
+    expect(caps.patrol_unread_first_channels).toEqual([]);
     expect(caps.patrol_unread_first_channels).toEqual([]);
   });
 });

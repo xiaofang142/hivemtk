@@ -142,10 +142,3 @@ func (g *shortLinkPasswordAttempts) pruneLocked(now time.Time) {
 		}
 	}
 }
-
-// resetForTest 清空计数（仅测试使用，避免用例间共享进程内状态）。
-func (g *shortLinkPasswordAttempts) resetForTest() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.entries = make(map[string]*shortLinkPasswordAttempt)
-}

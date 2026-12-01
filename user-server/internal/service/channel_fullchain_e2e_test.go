@@ -39,7 +39,6 @@ func setupChannelFullDB(t *testing.T) *gorm.DB {
 		&model.WhatsAppCloudAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.UnifiedMessage{},
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
 	)
@@ -876,9 +875,9 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			body: []byte(`{"ToUserName":"wx","FromUserName":"user1","CreateTime":1700000000,"MsgType":"text","Content":"hi","MsgId":"m_w_1"}`),
 			verify: func(t *testing.T, db *gorm.DB, accountID string) {
 				var c int64
-				db.Model(&model.UnifiedMessage{}).Where("platform = ?", "wecom").Count(&c)
+				db.Model(&model.MessageHub{}).Where("platform = ?", "wecom").Count(&c)
 				if c == 0 {
-					t.Error("expected wecom unified_message")
+					t.Error("expected wecom message_hub row")
 				}
 			},
 		},
@@ -971,42 +970,5 @@ func TestE2E_HandleJob_FourChannels_AIDisabled(t *testing.T) {
 			svc.handleJob(context.Background(), job)
 			c.verify(t, db, accountID)
 		})
-	}
-}
-
-func TestE2E_WebhookService_ToUnifiedMessage_4Channels(t *testing.T) {
-	setupChannelFullDB(t)
-	svc := NewWebhookService()
-	defer svc.Stop(context.Background())
-
-	cases := []struct {
-		ch       WebhookChannel
-		platform model.Platform
-	}{
-		{ChannelWeCom, "wecom"},
-		{ChannelWhatsapp, "whatsapp"},
-		{ChannelTelegram, "telegram"},
-		{ChannelFeishu, "feishu"},
-	}
-	for _, c := range cases {
-		p := &ParsedPayload{
-			EventID: "evt_" + string(c.ch),
-			Sender:  "u_" + string(c.ch),
-			Content: "hello " + string(c.ch),
-			ChatID:  "chat_" + string(c.ch),
-		}
-		um := svc.ToUnifiedMessage(context.Background(), c.ch, "1", p)
-		if um.Platform != c.platform {
-			t.Errorf("[%s] platform mismatch: %s", c.ch, um.Platform)
-		}
-		if um.Content != "hello "+string(c.ch) {
-			t.Errorf("[%s] content: %s", c.ch, um.Content)
-		}
-		if um.Status != model.MessageStatusPending {
-			t.Errorf("[%s] status: %s", c.ch, um.Status)
-		}
-		if um.MessageID == "" {
-			t.Errorf("[%s] message_id empty", c.ch)
-		}
 	}
 }

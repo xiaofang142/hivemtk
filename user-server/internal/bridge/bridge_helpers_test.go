@@ -176,7 +176,7 @@ func TestMaskTokenBridge_LogFormatAlignment(t *testing.T) {
 //   - 群聊元数据从 item 回退到顶层 message（或Default）
 //   - 出站轮次的 receiver_id = 会话对方（统一收信中心聚合键）
 func TestHistoryItemToEvent(t *testing.T) {
-	frameMsg := &UnifiedMessage{
+	frameMsg := &HTTPIngestMessage{
 		Channel:        "xiaohongshu",
 		AccountID:      "acc1",
 		ConversationID: "group-1",
@@ -274,7 +274,7 @@ func TestHistoryItemToEvent(t *testing.T) {
 // TestHistoryItemToEvent_ToChannelConversion 验证渠道常量保持 web 变体（事件落库用桥接渠道）
 func TestHistoryItemToEvent_ToChannelConversion(t *testing.T) {
 	ev := historyItemToEvent(
-		&UnifiedMessage{Channel: "douyin", AccountID: "a", ConversationID: "c"},
+		&HTTPIngestMessage{Channel: "douyin", AccountID: "a", ConversationID: "c"},
 		&HistoryItem{EventID: "x", Content: "hi", Timestamp: time.Now().UnixMilli(), Direction: "inbound"},
 	)
 	if ev.Channel != "douyin" {

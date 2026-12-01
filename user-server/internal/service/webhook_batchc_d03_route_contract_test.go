@@ -111,16 +111,15 @@ func newD03DispatchDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
 		&model.WebhookEvent{},
-		&model.UnifiedMessage{},
 		&model.IntegrationAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
 	)
 }
 
-func TestHandleJob_UnwiredChannelLeavesNoUnifiedMessage(t *testing.T) {
+func TestHandleJob_UnwiredChannelLeavesNoMessageHubRow(t *testing.T) {
 	// 唯一还能走到 default 的路径是恢复扫描器重放改造前入库的旧事件行。
-	// 这时既不能写一条 unified_message 冒充"已收到"，也不能留着 processed=false 让扫描器反复重投。
+	// 这时既不能写一条 message_hub 行 冒充"已收到"，也不能留着 processed=false 让扫描器反复重投。
 	db := newD03DispatchDB(t)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -140,12 +139,12 @@ func TestHandleJob_UnwiredChannelLeavesNoUnifiedMessage(t *testing.T) {
 		payload: &ParsedPayload{EventID: eventID, EventType: "message", Content: "客户消息", Sender: "d03-sender"},
 	})
 
-	var unified int64
-	if err := db.Model(&model.UnifiedMessage{}).Where("account_id = ?", "d03-acc").Count(&unified).Error; err != nil {
+	var hubRows int64
+	if err := db.Model(&model.MessageHub{}).Where("account_id = ?", "d03-acc").Count(&hubRows).Error; err != nil {
 		t.Fatalf("count unified: %v", err)
 	}
-	if unified != 0 {
-		t.Errorf("漏配渠道不得写 unified_messages（写进去就是告诉运营「收到了」，却永远不会有人回复），实际 %d 条", unified)
+	if hubRows != 0 {
+		t.Errorf("漏配渠道不得写 message_hub（写进去就是告诉运营「收到了」，却永远不会有人回复），实际 %d 条", hubRows)
 	}
 
 	fresh := model.WebhookEvent{}
@@ -157,9 +156,9 @@ func TestHandleJob_UnwiredChannelLeavesNoUnifiedMessage(t *testing.T) {
 	}
 }
 
-func TestHandleJob_DouyinNonMessageEventWritesNoUnifiedMessage(t *testing.T) {
+func TestHandleJob_DouyinNonMessageEventWritesNoMessageHubRow(t *testing.T) {
 	// handleJob 的"非消息事件"白名单原先写死 5 个渠道，抖系加了解析器却没进清单：
-	// 无 sender 的抖系事件不产 hub 行，却继续往下落一条空内容 unified_message。
+	// 无 sender 的抖系事件不产 hub 行，却继续往下落一条空内容 message_hub 行。
 	db := newD03DispatchDB(t)
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
@@ -186,11 +185,11 @@ func TestHandleJob_DouyinNonMessageEventWritesNoUnifiedMessage(t *testing.T) {
 	if hub != 0 {
 		t.Errorf("无 sender 的抖系事件不应产出 hub 行，实际 %d 条", hub)
 	}
-	var unified int64
-	if err := db.Model(&model.UnifiedMessage{}).Where("account_id = ?", "d03-dy-acc").Count(&unified).Error; err != nil {
+	var hubRows int64
+	if err := db.Model(&model.MessageHub{}).Where("account_id = ?", "d03-dy-acc").Count(&hubRows).Error; err != nil {
 		t.Fatalf("count unified: %v", err)
 	}
-	if unified != 0 {
-		t.Errorf("抖系非消息事件不得写 unified_messages，实际 %d 条", unified)
+	if hubRows != 0 {
+		t.Errorf("抖系非消息事件不得写 message_hub，实际 %d 条", hubRows)
 	}
 }

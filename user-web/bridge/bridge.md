@@ -77,7 +77,7 @@
 │                                                                          │
 │  ┌─────────────── Chrome 扩展 user-web/bridge ───────────────────────┐   │
 │  │  content script（每渠道一个）                                       │   │
-│  │   ├─ 监听 DOM 新私信 → 解析为 UnifiedMessage                        │   │
+│  │   ├─ 监听 DOM 新私信 → 解析为 IngestMessage                        │   │
 │  │   ├─ 监听"待发送回复" → 填输入框 + 点发送                          │   │
 │  │   └─ background 路由消息（chrome.runtime.connect 长连接 port）       │   │
 │  │  background service worker                                         │   │
@@ -107,7 +107,7 @@
 │               （官方 API 渠道）   （网页渠道 → 入 HTTP outbox，扩展     │
 │                                       下次轮询 GET 时拉回）             │
 │                                                                          │
-│  channelgw：HTTP / WS 协议类型单源（IngestMessage / OutboxMessage /     │
+│  channelgw：HTTP / WS 协议类型单源（IngestMessage / OutboundReply /     │
 │             HistoryItem），与前端 `src/core/types.js` 严格对齐            │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -131,7 +131,7 @@ export type BridgeChannel =
   | 'xianyu'        // 闲鱼
   | 'kuaishou';     // 快手
 
-export interface UnifiedMessage {
+export interface IngestMessage {
   event_id: string;        // 平台内唯一消息 ID（用于幂等去重）
   channel: BridgeChannel;  // 渠道
   account_id: string;      // 本机登录的账号标识，路由到正确智能体
@@ -147,13 +147,13 @@ export interface UnifiedMessage {
   is_group?: boolean;
   group_id?: string;
   group_name?: string;
-  history?: UnifiedMessage[];          // 该会话多轮历史
+  history?: IngestMessage[];          // 该会话多轮历史
   extra?: Record<string, unknown>;     // 透传平台原始字段
 }
 ```
 
 > 字段命名严格对齐 `user-server/internal/channelgw`（HTTP / WS 共用的协议类型单源）。
-> 服务端 BridgeIngestHandler 把 `UnifiedMessage` 映射为 `model.MessageEvent`，无需理解平台语义。
+> 服务端 BridgeIngestHandler 把 `IngestMessage` 映射为 `model.MessageEvent`，无需理解平台语义。
 
 ---
 
@@ -179,7 +179,7 @@ Body:
     "channel": "douyin",
     "account_id": "acc-001",
     "conversation_id": "conv-abc",
-    "messages": [UnifiedMessage, ...]
+    "messages": [IngestMessage, ...]
   }
 
 Response 200:
@@ -372,7 +372,7 @@ internal/bridge/
   handler_http.go          四个 HTTP 入口：ingest / outbox / outbox-ack / SSE（委托 sse.go）
   sse.go                   SSEBus 广播 + SSEHandler（心跳、续传补拉、在线位维护、认领后推送）
   reach_adapter.go         BridgeReachAdapter：网页渠道 AI 回复写入 message_hub 出站行
-  frames.go                UnifiedMessage / UnifiedReply / Frame 数据模型
+  frames.go                IngestMessage / OutboundReply / Frame 数据模型
   channel.go               渠道常量与 NormalizeBridgeChannel / IsBridgeChannel
   account.go / account_repo.go  桥接账号 CRUD + TouchLastSync / SetOffline / IsOnline
   bridge_helpers.go        共享工具：token 脱敏 / body 解析 / HistoryToEvent
@@ -383,7 +383,7 @@ internal/bridge/
 > `FetchOutboundUndelivered` 三个查询）：包内不再有内存 reply 缓冲，
 > `reach_adapter.go` 顶部注释即"不再注入 httpReplyBuffer"的收口记录。
 
-> 协议类型单源：`internal/channelgw`（HTTP / WS 共用 IngestMessage / OutboxMessage / HistoryItem）。
+> 协议类型单源：`internal/channelgw`（HTTP / WS 共用 IngestMessage / OutboundReply / HistoryItem）。
 
 ### 5.2 HTTP 端点注册
 
@@ -433,7 +433,7 @@ type BridgeReachAdapter struct {
 
 func (a *BridgeReachAdapter) Send(ctx, req) (string, error) {
     if isBridgeChannel(req.Channel) {
-        payload := buildOutbound(req)   // *UnifiedReply
+        payload := buildOutbound(req)   // *OutboundReply
         a.outbox.Enqueue(payload)       // 入 outbox
         return "bridge:" + req.Channel + ":" + req.AccountID, nil
     }
@@ -482,7 +482,7 @@ user-web/bridge/
     mock-upstream-url.mjs    # 上行 URL / 参数 mock 验证
   src/
     core/                    # 核心模块（与平台无关）
-      types.js               # UnifiedMessage / UnifiedReply
+      types.js               # IngestMessage / OutboundReply
       channel-adapter.js     # BaseAdapter + ChannelAdapter 接口
       base-adapter.js        # MutationObserver / 去重 / 上下行封装
       http-ingest.js         # postIngest / getOutbox / ackOutbox
@@ -592,7 +592,7 @@ sendOutbound(text, targetConvId)
 
 **前端的"自/他消息"判定已完全移交后端**——content script 不再计算几何/类名判定。
 
-- 前端 `UnifiedMessage.sender_type = "customer"` 一律上报；
+- 前端 `IngestMessage.sender_type = "customer"` 一律上报；
 - 服务端 `InboxIngressService.isPlatformOutboundEcho` 按"内容回显"权威识别平台回显 → 视为 SELF 跳过；否则按 CUSTOMER 入库；
 - 前端仅识别系统/撤回消息并标记 `sender_type="system"`。
 

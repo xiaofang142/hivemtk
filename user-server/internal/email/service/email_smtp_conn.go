@@ -15,8 +15,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/mail"
-
-	"gopkg.in/gomail.v2"
 )
 
 const (
@@ -30,13 +28,20 @@ const (
 	emailSMTPIOTimeout = 30 * time.Second
 )
 
+// smtpSendCloser 与 gomail.SendCloser 方法集相同。email_send.go 把它直接交给
+// gomail.Send，本文件只依赖标准库，gomail 的引用面仍收敛在依赖策略登记的 seam 内。
+type smtpSendCloser interface {
+	Send(from string, to []string, msg io.WriterTo) error
+	Close() error
+}
+
 // dialSMTPWithDeadline 建立一条带截止时间、可被 ctx 打断的 SMTP 连接并完成
 // 认证，返回可直接交给 gomail.Send 的 SendCloser。
 //
 // 协议细节与 gomail 的 Dialer 保持一致：465 端口走隐式 TLS，其余端口在服务端
 // 通告 STARTTLS 时升级；认证按 CRAM-MD5 → LOGIN → PLAIN 的顺序选择。区别只在于
 // 每一次阻塞读/写都有 deadline，且调用方 ctx 取消会立刻打断当前 I/O。
-func dialSMTPWithDeadline(ctx context.Context, cfg *model.EmailSmtp) (gomail.SendCloser, error) {
+func dialSMTPWithDeadline(ctx context.Context, cfg *model.EmailSmtp) (smtpSendCloser, error) {
 	if cfg == nil {
 		return nil, errors.New("SMTP 配置为空")
 	}

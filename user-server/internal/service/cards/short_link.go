@@ -109,11 +109,13 @@ func (s *shortLinkService) Create(ctx context.Context, req *dto.CreateShortLinkR
 		Status:      1,
 	}
 	// S011-02：访问密码只落 bcrypt 摘要，明文不落库。
-	if err := shortLink.HashAccessPassword(req.Password); err != nil {
+	password, err := hashShortLinkAccessPassword(req.Password)
+	if err != nil {
 		return nil, errors.New("访问密码过长或无法处理")
 	}
+	shortLink.Password = password
 
-	err := s.shortLinkRepo.Create(ctx, shortLink)
+	err = s.shortLinkRepo.Create(ctx, shortLink)
 	if err != nil {
 		return nil, err
 	}
@@ -159,9 +161,11 @@ func (s *shortLinkService) Update(ctx context.Context, req *dto.UpdateShortLinkR
 	if req.ClearPassword {
 		shortLink.Password = ""
 	} else if req.Password != "" {
-		if err := shortLink.HashAccessPassword(req.Password); err != nil {
+		password, err := hashShortLinkAccessPassword(req.Password)
+		if err != nil {
 			return nil, errors.New("访问密码过长或无法处理")
 		}
+		shortLink.Password = password
 	}
 	shortLink.ExpireTime = req.ExpireTime
 	shortLink.Status = req.Status
@@ -260,7 +264,7 @@ func (s *shortLinkService) AccessShortLink(ctx context.Context, req *dto.AccessS
 	// S011-02 + F-S107-01/F-S107-15：访问密码闸门。
 	// 失败必须返回可判定的错误让调用方拒绝访问（不能只记日志后继续跳转），
 	// 并按「短码+IP」计数做防爆破；锁定期内连正确密码也先拒绝，避免计数被绕过。
-	if shortLink.HasAccessPassword() {
+	if hasShortLinkAccessPassword(shortLink) {
 		guardKey := shortLinkPasswordGuardKey(req.ShortCode, req.IP)
 		if retryAfter, locked := shortLinkPasswordGuard.locked(guardKey); locked {
 			return nil, &ShortLinkRateLimitError{RetryAfter: retryAfter}
@@ -268,9 +272,9 @@ func (s *shortLinkService) AccessShortLink(ctx context.Context, req *dto.AccessS
 		if req.Password == "" {
 			return nil, ErrShortLinkPasswordRequired
 		}
-		// VerifyAccessPassword 对 bcrypt 走 bcrypt.CompareHashAndPassword，
+		// verifyShortLinkAccessPassword 对 bcrypt 走 bcrypt.CompareHashAndPassword，
 		// 对存量明文行走 subtle.ConstantTimeCompare（先 sha256 定长再比较）。
-		ok, legacy := shortLink.VerifyAccessPassword(req.Password)
+		ok, legacy := verifyShortLinkAccessPassword(shortLink, req.Password)
 		if !ok {
 			shortLinkPasswordGuard.recordFailure(guardKey)
 			return nil, ErrShortLinkPasswordWrong
@@ -278,7 +282,8 @@ func (s *shortLinkService) AccessShortLink(ctx context.Context, req *dto.AccessS
 		shortLinkPasswordGuard.clear(guardKey)
 		// 存量明文：校验通过后立即改写成 bcrypt 摘要。
 		if legacy {
-			if err := shortLink.HashAccessPassword(req.Password); err == nil {
+			if password, err := hashShortLinkAccessPassword(req.Password); err == nil {
+				shortLink.Password = password
 				if updErr := s.shortLinkRepo.Update(ctx, shortLink); updErr != nil {
 					logger.Errorf("短链 %d 访问密码重哈希失败: %v", shortLink.ID, updErr)
 				}
@@ -363,7 +368,7 @@ func (s *shortLinkService) modelToResponse(ctx context.Context, shortLink *model
 		Title:       shortLink.Title,
 		Description: shortLink.Description,
 		DomainID:    shortLink.DomainID,
-		HasPassword: shortLink.HasAccessPassword(),
+		HasPassword: hasShortLinkAccessPassword(shortLink),
 		ExpireTime:  shortLink.ExpireTime,
 		ClickCount:  shortLink.ClickCount,
 		Status:      shortLink.Status,

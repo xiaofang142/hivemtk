@@ -284,11 +284,7 @@ func TestSignal_WebhookInboundCapabilityMatchesHints(t *testing.T) {
 			t.Errorf("%s 缺少拒绝理由，运维无法判断该用哪个入口", ch)
 			continue
 		}
-		if strings.Contains(reason, "/api/bridge/") {
-			t.Errorf("%s 的拒绝提示指向已删除的 %q 端点，应为 /api/channelbus/ingest\n实际: %s",
-				ch, "/api/bridge/ingest", reason)
-		}
-		if !strings.Contains(reason, "/api/channelbus/ingest") {
+		if !strings.Contains(reason, "/api/channelbus/gateway") {
 			t.Errorf("%s 的拒绝提示未给出 canonical 入站端点: %s", ch, reason)
 		}
 	}

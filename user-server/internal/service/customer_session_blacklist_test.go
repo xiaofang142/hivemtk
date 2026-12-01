@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,10 +17,9 @@ func setupBlacklistServiceTestDB(t *testing.T) {
 		&model.CustomerSession{},
 		&model.UserBlacklist{},
 		&model.AgentStatus{},
-		// TestVisitorOpenSession_BlacklistRejected 走 OpenSession→resolveChannel→
-		// GetOrCreateDefaultChannel，需要 chat_channels 表。此前该表只靠同包内
-		// 其它用例顺带迁移，单独 -run 该用例时必报 "relation does not exist"，
-		// 属隐藏的用例间顺序耦合，这里显式补齐。
+		// 访客夹具必须显式配置渠道与关联账号，不依赖 default 自动创建。
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.ChatChannel{},
 	)
 	db.SetTestDB(database)
@@ -466,11 +466,31 @@ func contains(s, sub string) bool {
 // 否则被拉黑访客可通过 embed 端绕过黑名单重新取得 visitor_token。
 func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 	setupBlacklistServiceTestDB(t)
+	database := db.GetDB()
+	channel := &model.Channel{Name: "网页黑名单测试", Code: "web_embed", Type: "dm", Enabled: true}
+	if err := database.Create(channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	account := &model.ChannelAccount{
+		ChannelID: channel.ID, Name: "黑名单访客账号", Type: "dm", Status: 1,
+		IdentifyCode: "blacklist-visitor-account",
+		OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
+	}
+	if err := database.Create(account).Error; err != nil {
+		t.Fatal(err)
+	}
+	const channelID = "blacklist-visitor-channel"
+	if err := database.Create(&model.ChatChannel{
+		ChannelID: channelID, ChannelName: "黑名单访客渠道", AppKey: "blacklist-visitor-key",
+		Status: model.ChatChannelStatusActive, LinkedAccountID: &account.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	svc := NewCustomerSessionService()
 
 	sess, err := svc.CreateSession(context.Background(), &CreateSessionRequest{
 		Platform:  model.PlatformWebEmbed,
-		AccountID: "default",
+		AccountID: strconv.FormatUint(uint64(account.ID), 10),
 		UserID:    "u_blocked_visitor",
 		UserName:  "待拉黑访客",
 	})
@@ -492,7 +512,7 @@ func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 
 	// 路径1：全新建会话
 	_, err = visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: channelID,
 		VisitorID: "u_blocked_visitor",
 		Resume:    false,
 	})
@@ -505,12 +525,15 @@ func TestVisitorOpenSession_BlacklistRejected(t *testing.T) {
 
 	// 路径2：resume 复活旧会话
 	_, err = visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: channelID,
 		VisitorID: "u_blocked_visitor",
 		Resume:    true,
 	})
 	if err == nil {
 		t.Fatal("❌ 被拉黑访客仍可通过 resume 复活会话（黑名单被绕过）")
+	}
+	if !strings.Contains(err.Error(), "黑名单") {
+		t.Fatalf("resume 应命中黑名单守卫，不能以渠道错误冒充拒绝: %v", err)
 	}
 	t.Logf("✅ 黑名单 embed 端拦截通过: %v", err)
 }

@@ -6,9 +6,7 @@ import (
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
-	"hivemtk-user/internal/websocket"
 
 	"gorm.io/gorm"
 )
@@ -56,47 +54,8 @@ func tenantCodeResolver(ctx context.Context, code string) (uint, error) {
 	return service.NewTenantService().ResolvePublicTenantID(ctx, code)
 }
 
-func toChatChannelView(c *model.ChatChannel) *middleware.ChatChannelView {
-	return &middleware.ChatChannelView{
-		ChannelID:      c.ChannelID,
-		ChannelName:    c.ChannelName,
-		Status:         string(c.Status),
-		Active:         service.ChatChannelIsActive(c),
-		AllowedOrigins: service.ChatChannelAllowedOriginsList(c),
-		TenantID:       c.TenantID,
-	}
-}
-
-// visitorChannelResolverAdapter service.ChatChannelService → websocket 窄接口适配
-type visitorChannelResolverAdapter struct {
-	svc *service.ChatChannelService
-}
-
-func (a visitorChannelResolverAdapter) ResolveByChannelID(ctx context.Context, channelID string) (*websocket.VisitorChannelView, error) {
-	ch, err := a.svc.GetByChannelID(resolveChannelCtx(ctx), channelID)
-	if err != nil {
-		// ref 槽位可能放的是 app_key（SDK/安装引导以 appKey 作 channel_ref）：
-		// 与中间件 AppKeyResolve、service.resolveChannel 同一语义——先按
-		// channel_id 列解析，失败再按 app_key 列回退。
-		if ch2, err2 := a.svc.GetByAppKey(resolveChannelCtx(ctx), channelID); err2 == nil {
-			ch = ch2
-		} else {
-			return nil, err
-		}
-	}
-	if ch == nil {
-		return nil, nil
-	}
-	return &websocket.VisitorChannelView{ChannelID: ch.ChannelID, TenantID: ch.TenantID}, nil
-}
-
-// injectMiddlewarePorts 装配中间件/WebSocket 侧的窄接口。
-//
-// 渠道解析器必须用 Setup 传进来的那个 DB 句柄：全局句柄版构造函数已删除
-// （隐式回落会让"装配点拿错了 db"变成运行期才显形的跨库读写）。
+// injectMiddlewarePorts 装配中间件侧的窄接口。
 func injectMiddlewarePorts(gormDB *gorm.DB) {
-	websocket.SetVisitorChannelResolver(visitorChannelResolverAdapter{svc: service.MustNewChatChannelService(repository.NewChatChannelRepositoryWithDB(gormDB))})
-
 	middleware.SetPermChecker(service.NewPermissionService())
 	middleware.SetAuditSink(operationLogSink{svc: service.NewOperationLogService()})
 }
@@ -108,12 +67,13 @@ func injectMiddlewarePorts(gormDB *gorm.DB) {
 // 同一函数；本适配器只做「service 类型 → middleware 视图」的字段搬运，
 // 不引入任何第二套识别逻辑。
 type channelAccountIdentifyResolver struct {
-	svc *service.ChannelResolver
+	svc     *service.ChannelResolver
+	chatSvc *service.ChatChannelService
 }
 
 // ResolveChannelAccountByIdentifyCode 按识别码解析渠道账号。
 func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx context.Context, code string) (*middleware.ChannelAccountView, error) {
-	if r.svc == nil {
+	if r.svc == nil || r.chatSvc == nil {
 		return nil, service.ErrChannelIdentityUnresolved
 	}
 	// 识别码解析不依赖登录态：渠道行本身就是租户线索，公开入口此刻还没有上下文。
@@ -124,12 +84,23 @@ func (r channelAccountIdentifyResolver) ResolveChannelAccountByIdentifyCode(ctx 
 	if resolved == nil {
 		return nil, service.ErrChannelIdentityUnresolved
 	}
+	channelCtx := tenant.OnlyTenant(ctx, resolved.TenantID)
+	ch, err := r.chatSvc.GetByLinkedAccountID(channelCtx, resolved.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if ch == nil || ch.TenantID != resolved.TenantID || ch.LinkedAccountID == nil || *ch.LinkedAccountID != resolved.AccountID {
+		return nil, service.ErrChannelIdentityInvalid
+	}
 	return &middleware.ChannelAccountView{
-		AccountID:    resolved.AccountID,
-		ChannelID:    resolved.ChannelID,
-		ChannelCode:  resolved.ChannelCode,
-		IdentifyCode: resolved.IdentifyCode,
-		TenantID:     resolved.TenantID,
-		Active:       resolved.AccountID != 0 && resolved.TenantID != 0,
+		AccountID:      resolved.AccountID,
+		ChannelID:      resolved.ChannelID,
+		ChatChannelID:  ch.ChannelID,
+		ChannelCode:    resolved.ChannelCode,
+		ChannelName:    ch.ChannelName,
+		IdentifyCode:   resolved.IdentifyCode,
+		TenantID:       resolved.TenantID,
+		Active:         resolved.AccountID != 0 && resolved.TenantID != 0 && service.ChatChannelIsActive(ch),
+		AllowedOrigins: service.ChatChannelAllowedOriginsList(ch),
 	}, nil
 }

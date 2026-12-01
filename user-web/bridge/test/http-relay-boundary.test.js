@@ -98,7 +98,7 @@ describe('HTTP 中转只允许已配置的桥接边界', () => {
   });
 
   it.each([
-    ['/api/channelbus/ingest', 'POST', { channel: 'douyin', account_id: 'account-a', messages: [] }],
+    ['/api/channelbus/gateway', 'POST', { channel: 'douyin', account_id: 'account-a', messages: [] }],
     ['/api/channelbus/outbox', 'GET', undefined],
     ['/api/channelbus/outbox/ack', 'POST', { v: 2, items: [{ msg_id: 'message-a', conversation_id: 'conversation-a' }], status: 'delivered' }],
     ['/api/channelbus/capabilities', 'GET', undefined],
@@ -152,7 +152,7 @@ describe('HTTP 中转只允许已配置的桥接边界', () => {
     ['请求体跨账号', { account_id: 'account-b', messages: [] }],
     ['非对象请求体', []],
   ])('%s 不透传网络', async (_label, payload) => {
-    const request = { ...message, url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/ingest'),
+    const request = { ...message, url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/gateway'),
       options: { ...message.options, method: 'POST', body: JSON.stringify(payload) } };
     expect(await relay(request, sender)).toHaveProperty('__err');
     expect(fetcher).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('HTTP 中转只允许已配置的桥接边界', () => {
     const payload = { channel: 'douyin', account_id: 'account-a', conversation_id: 'conversation-a',
       messages: [{ content: '合成合法消息', conversation_id: 'conversation-a' }, { ...invalid, content: '合成冲突消息' }] };
     const request = { ...message,
-      url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/ingest') + '&conversation_id=conversation-a',
+      url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/gateway') + '&conversation_id=conversation-a',
       options: { ...message.options, method: 'POST', body: JSON.stringify(payload) } };
     expect(await relay(request, sender)).toHaveProperty('__err');
     expect(fetcher).not.toHaveBeenCalled();
@@ -200,7 +200,7 @@ describe('HTTP 中转只允许已配置的桥接边界', () => {
       { channel: 'douyin', account_id: 'account-a', conversation_id: 'conversation-b', content: '合成第二会话' },
     ] };
     const body = JSON.stringify(payload);
-    const request = { ...message, url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/ingest'),
+    const request = { ...message, url: message.url.replace('/api/channelbus/outbox', '/api/channelbus/gateway'),
       options: { ...message.options, method: 'POST', body } };
     expect((await relay(request, sender)).status).toBe(200);
     expect(fetcher.mock.calls[0][1].body).toBe(body);

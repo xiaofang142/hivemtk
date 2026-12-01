@@ -214,12 +214,10 @@ docker compose exec -T mtk-postgres psql \
 ### 7.4 被动应答 P95（适用 CS-61 3s，C6/C10）
 
 - 定义：自动回复链路 P95 ≤ 3s。**审批卡点明确不含在内**（审批走 §7.5 独立指标）。
-- 分子（延迟样本）：`unified_replies.sent_at - unified_messages.received_at`，
-  `JOIN ON unified_replies.message_id = unified_messages.message_id`，
-  仅 `unified_replies.status='sent'` 行；P95 取该样本集的 95 分位。
+- 分子（延迟样本）：按 `message_hub` 同会话（`conversation_id`）内入站行与首条出站行
+  的 `occurred_at` 差值计算，仅取 `direction='outbound'` 且晚于入站的行；P95 取样本集 95 分位。
 - 分母：同上过滤的行数（P95 的样本集即分母）。
-- 代码现状：`UnifiedMessage.ReceivedAt` + `UnifiedReply.SentAt/MessageID/Status`
-  字段齐备；`reply_type` 无代码常量，自动/人工拆分待建（未闭环，当前口径按 sent 全集）。
+- 代码现状：`message_hub` 已承载全渠道入站/出站与 `occurred_at`；自动/人工拆分待报表侧实现。
 
 ### 7.5 审批卡点：待审批 24h 达标率（不适用 P95）
 
@@ -243,10 +241,10 @@ docker compose exec -T mtk-postgres psql \
 
 ### 7.6 外联触达与硬预算（C10）
 
-- 送达率：分子 `status='sent'` 行数，分母 `sent + failed` 行数（`unified_replies`；
-  pending 未尝试、discarded 发送前丢弃，均不计入）。
+- 送达率：分子 `message_hub` 出站 `status='delivered'` 行数，分母 `delivered + failed` 行数；
+  `pending` 未尝试不计入。
 - 骚扰投诉率：分子 `feedback_events.signal_key='complaint'` 事件数，
-  分母同期 `unified_replies` sent 行数；红线 0。
+  分母同期 `message_hub` 出站 `delivered` 行数；红线 0。
 - 硬预算：7 日外发 ≤ N（N 为运营配置，非代码常量，手工核）；
-  DNC 名单命中发送数 = 0（数据源 `customer_do_not_contacts` + `unified_replies`）；
+  DNC 名单命中发送数 = 0（数据源 `customer_do_not_contacts` + `message_hub`）；
   投诉红线见上。

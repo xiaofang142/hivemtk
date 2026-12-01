@@ -1,7 +1,6 @@
 package sso
 
 import (
-	"bytes"
 	"fmt"
 	"net"
 	"net/http"
@@ -119,7 +118,7 @@ func nat64EmbeddedIPv4(ip net.IP) (net.IP, bool) {
 		return nil, false
 	}
 	pre := nat64Prefix.To16()
-	if !bytes.Equal(p[:12], pre[:12]) {
+	if [12]byte(p[:12]) != [12]byte(pre[:12]) {
 		return nil, false
 	}
 	return net.IPv4(p[12], p[13], p[14], p[15]), true

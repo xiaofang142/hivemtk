@@ -99,11 +99,11 @@ func (AIAgent) TableName() string {
 	return "ai_agents"
 }
 
-// SanitizeForResponse 出参脱敏（2026-11-29 S026-03）：llm_provider_config.api_key
+// SanitizeAIAgentForResponse 出参脱敏（2026-11-29 S026-03）：llm_provider_config.api_key
 // 是可计费的凭据，任何读取/回显路径都不得把原文送出网。返回副本并改成
-// api_key_set 布尔，形状与 RAG 产品（RagProduct.SanitizeForResponse）一致。
-// 不修改接收者：同一结构体仍要被运行时/仓储消费。
-func (a *AIAgent) SanitizeForResponse() *AIAgent {
+// api_key_set 布尔，形状与 SanitizeRagProductForResponse 一致。
+// 不修改入参：同一结构体仍要被运行时/仓储消费。
+func SanitizeAIAgentForResponse(a *AIAgent) *AIAgent {
 	if a == nil {
 		return nil
 	}
@@ -117,7 +117,7 @@ func (a *AIAgent) SanitizeForResponse() *AIAgent {
 func SanitizeAIAgentsForResponse(list []*AIAgent) []*AIAgent {
 	out := make([]*AIAgent, len(list))
 	for i, a := range list {
-		out[i] = a.SanitizeForResponse()
+		out[i] = SanitizeAIAgentForResponse(a)
 	}
 	return out
 }

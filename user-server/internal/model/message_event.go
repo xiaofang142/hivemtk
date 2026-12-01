@@ -88,7 +88,7 @@ func IsKnownEventType(t string) bool {
 	return false
 }
 
-// MessageEvent 渠道接入消息中台统一消息标准
+// MessageEvent 渠道接入消息中台标准
 //
 // 设计要点：
 //  1. 作为 InboxService.HandleIngressMessage 的入参，是渠道适配器与中台之间的协议

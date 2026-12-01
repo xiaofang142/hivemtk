@@ -13,7 +13,7 @@ import (
 
 func TestBuildIncomingContextViewUsesAuthoritativeMetadata(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	reader := &wiringContextReader{rows: []UnifiedMessage{{
+	reader := &wiringContextReader{rows: []HistoryMessage{{
 		ContextMessage: agentcontext.ContextMessage{
 			MessageID: "hub:11", Role: "assistant", Direction: "outbound",
 			SenderID: "bot", Content: "上次说的是报价方案", SentAt: time.Unix(100, 0),
@@ -88,11 +88,11 @@ func TestBuildIncomingContextViewNilBuilderIsNoop(t *testing.T) {
 }
 
 type wiringContextReader struct {
-	rows      []UnifiedMessage
-	lastQuery UnifiedMessageQuery
+	rows      []HistoryMessage
+	lastQuery MessageHistoryQuery
 }
 
-func (r *wiringContextReader) List(_ context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error) {
+func (r *wiringContextReader) List(_ context.Context, query MessageHistoryQuery) ([]HistoryMessage, error) {
 	r.lastQuery = query
 	return r.rows, nil
 }

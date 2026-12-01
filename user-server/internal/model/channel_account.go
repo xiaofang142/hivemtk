@@ -8,8 +8,6 @@ import "time"
 // （auto_reply_agent_id / lead_mining_agent_id），不再走「智能体管理里绑账号」。
 // identify_code 是**每个渠道账号一枚**的唯一识别码（全局唯一，按码反查租户/账号），
 // 是本语义下唯一的权威列，故用 global_uniq_ 前缀防被租户索引规范化。
-// channel_identify_codes 只保留存量渠道级码作历史兼容（老上报端仍可凭老码解析），
-// 管理面不再为渠道生成新码。
 // prev_code / prev_valid_until 承载重置后的短暂在途窗口：窗口内的旧码仍被
 // 凭证闸门与解析器接受，窗口过后立即失效（非长期兼容期）。
 type ChannelAccount struct {

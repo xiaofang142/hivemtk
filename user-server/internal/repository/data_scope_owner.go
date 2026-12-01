@@ -35,7 +35,7 @@ func LookupRowOwner(ctx context.Context, table, idColumn, ownerColumn, idValue s
 	// 两道口径不一致时"删掉的会话永远拦着别人"。
 	err := GetDB().WithContext(ctx).
 		Table(table).
-		Select(ownerColumn + " AS owner_value").
+		Select(ownerColumn+" AS owner_value").
 		Where(idColumn+" = ?", idValue).
 		Where("deleted_at IS NULL").
 		Limit(1).

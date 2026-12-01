@@ -78,15 +78,12 @@ func DefaultParamDefs() []ParamDef {
 			Description: "【已下架：改了不生效，改动期间请勿依赖】同上，长轮询未实现。bridge/handler_http.go 的 HTTPPollingDefaultTimeout 全树只有 defaults_test.go 引用",
 			ValueType:   "duration", Deprecated: true, DeprecatedReason: "同上，长轮询未实现，两个兜底常量已删除。要重新提供这个旋钮，先实现长轮询分支，再登记回本条", DefaultValue: "30", Min: strPtr("5"), Max: strPtr("120"), Step: strPtr("1")},
 
-		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "Ingest 请求体上限",
-			Description: "bridge/ingest 单次请求体最大字节数",
+		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "上报请求体上限",
+			Description: "单次 gateway 上报请求体最大字节数",
 			ValueType:   "int", Unit: "字节", Risk: "danger", DefaultValue: "4194304", Min: strPtr("1048576"), Max: strPtr("67108864")},
 		{Group: "bridge", Key: "ingest_max_messages", Name: "Ingest 单次消息数上限",
 			Description: "单次上报最多携带的消息条数",
 			ValueType:   "int", Unit: "条", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("2000"), Step: strPtr("10")},
-		{Group: "bridge", Key: "sse_heartbeat_interval", Name: "SSE 心跳间隔",
-			Description: "SSE 空闲时服务端向客户端发送心跳包的间隔（秒）",
-			ValueType:   "duration", DefaultValue: "15", Min: strPtr("5"), Max: strPtr("60"), Step: strPtr("1")},
 		{Group: "bridge", Key: "max_reply_content_bytes", Name: "回复内容截断上限（已下架）",
 			Description: "【已下架：改了不生效，改动期间请勿依赖】internal/bridge/bridge_helpers.go 的 maxReplyContentBytes 标注了 nolint:unused——生产路径没有任何回复内容截断逻辑。要启用请在出网前对该字段做截断，并把它接到本参数",
 			ValueType:   "int", Unit: "字节", Risk: "danger", Deprecated: true, DeprecatedReason: "internal/bridge/bridge_helpers.go 的 maxReplyContentBytes 常量已随本次清理删除——它带 //nolint:unused，生产路径从未做过任何回复内容截断，留下一个只被测试引用的常量与一个改了不生效的旋钮是双份糊涂账。要重新提供这个旋钮，先在出网路径上对该字段做真实截断，再登记回本条", DefaultValue: "4096", Min: strPtr("1024"), Max: strPtr("65536"), Step: strPtr("256")},
@@ -399,21 +396,26 @@ func DefaultParamDefs() []ParamDef {
 			Description: "SOP 定时器的最大等待时间（超过视为异常）",
 			ValueType:   "duration", DefaultValue: "86400", Min: strPtr("3600"), Max: strPtr("2592000"), Step: strPtr("3600")},
 
-		{Group: "channelgw", Key: "ws_register_timeout", Name: "WS 注册超时",
-			Description: "Channel Gateway WebSocket 注册握手超时（秒）",
-			ValueType:   "duration", DefaultValue: "15", Min: strPtr("5"), Max: strPtr("60"), Step: strPtr("1")},
-		{Group: "channelgw", Key: "ws_read_idle_timeout", Name: "WS 读空闲超时",
-			Description: "WebSocket 读取空闲超时（秒），超过触发重连",
-			ValueType:   "duration", DefaultValue: "90", Min: strPtr("10"), Max: strPtr("600"), Step: strPtr("5")},
-		{Group: "channelgw", Key: "ws_write_timeout", Name: "WS 写超时",
-			Description: "WebSocket 单次写超时（秒）",
-			ValueType:   "duration", DefaultValue: "10", Min: strPtr("1"), Max: strPtr("60"), Step: strPtr("1")},
-		{Group: "channelgw", Key: "ws_push_interval", Name: "WS 推送间隔",
-			Description: "心跳空闲时 WS 推送消息的最小间隔（秒）",
-			ValueType:   "duration", DefaultValue: "2", Min: strPtr("1"), Max: strPtr("10"), Step: strPtr("1")},
-		{Group: "channelgw", Key: "ws_pipeline_timeout", Name: "WS Pipeline 超时",
-			Description: "WS pipeline 单次批量处理超时（秒）",
-			ValueType:   "duration", DefaultValue: "30", Min: strPtr("5"), Max: strPtr("300"), Step: strPtr("5")},
+		{Group: "channelgw", Key: "ws_register_timeout", Name: "WS 注册超时（已下架）",
+			Description: "已删除的 Channel Gateway WebSocket 传输的注册握手超时（秒）。",
+			ValueType:   "duration", DefaultValue: "15", Min: strPtr("5"), Max: strPtr("60"), Step: strPtr("1"),
+			Deprecated: true, DeprecatedReason: "channelgw/ws.go 已删除，渠道上报统一走 HTTP gateway；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
+		{Group: "channelgw", Key: "ws_read_idle_timeout", Name: "WS 读空闲超时（已下架）",
+			Description: "已删除的 Channel Gateway WebSocket 传输的读取空闲超时（秒）。",
+			ValueType:   "duration", DefaultValue: "90", Min: strPtr("10"), Max: strPtr("600"), Step: strPtr("5"),
+			Deprecated: true, DeprecatedReason: "channelgw/ws.go 已删除，渠道上报统一走 HTTP gateway；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
+		{Group: "channelgw", Key: "ws_write_timeout", Name: "WS 写超时（已下架）",
+			Description: "已删除的 Channel Gateway WebSocket 传输的单次写超时（秒）。",
+			ValueType:   "duration", DefaultValue: "10", Min: strPtr("1"), Max: strPtr("60"), Step: strPtr("1"),
+			Deprecated: true, DeprecatedReason: "channelgw/ws.go 已删除，渠道上报统一走 HTTP gateway；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
+		{Group: "channelgw", Key: "ws_push_interval", Name: "WS 推送间隔（已下架）",
+			Description: "已删除的 Channel Gateway WebSocket 传输在心跳空闲时的最小推送间隔（秒）。",
+			ValueType:   "duration", DefaultValue: "2", Min: strPtr("1"), Max: strPtr("10"), Step: strPtr("1"),
+			Deprecated: true, DeprecatedReason: "channelgw/ws.go 已删除，渠道上报统一走 HTTP gateway；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
+		{Group: "channelgw", Key: "ws_pipeline_timeout", Name: "WS Pipeline 超时（已下架）",
+			Description: "已删除的 Channel Gateway WebSocket 传输的单次 pipeline 批量处理超时（秒）。",
+			ValueType:   "duration", DefaultValue: "30", Min: strPtr("5"), Max: strPtr("300"), Step: strPtr("5"),
+			Deprecated: true, DeprecatedReason: "channelgw/ws.go 已删除，渠道上报统一走 HTTP gateway；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 
 		{Group: "agent_tool", Key: "max_concurrent", Name: "工具最大并发",
 			Description: "Agent 工具执行器同时运行的最大并发数",
@@ -580,12 +582,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "外部知识库导入单条内容的最大字符数",
 			ValueType:   "int", Unit: "字符", DefaultValue: "2000", Min: strPtr("100"), Max: strPtr("10000"), Step: strPtr("100")},
 
-		// D-7（2026-10-23）：chat_ws_ping_period / chat_ws_pong_wait / chat_ws_write_wait
-		// 三条已下架种子随死代码一起移除——承载它们的 ChatWS 控制器与 /ws/chat 路由
-		// 从未接线，整体删除（决策：两周内无 /ws/chat 产品计划 ⇒ 删除而非接线）。
-		// 将来若上真坐席 WS，需先补 JWT 鉴权 + Origin 白名单 + 租户绑定
-		//（参照 /api/ws/visitor 的五层防护），再把旋钮登记回来。
-
 		{Group: "inbox_sales", Key: "tg_lead_opportunity_threshold", Name: "Telegram 线索机会阈值",
 			Description: "Telegram 线索识别判定为有机会的最低分数",
 			ValueType:   "int", Unit: "分", DefaultValue: "40", Min: strPtr("5"), Max: strPtr("200"), Step: strPtr("1")},
@@ -679,7 +675,6 @@ func DefaultParamDefs() []ParamDef {
 			ValueType:   "string", Risk: "danger", DefaultValue: "", Restart: false},
 
 		// ── sse 组：业务侧 SSE 连接参数 ───────────────────────────────────
-		// 注意与 bridge.sse_* 区分：那两条管 bridge 长连接，这一组管业务 SSE Hub。
 		{Group: "sse", Key: "heartbeat_interval", Name: "SSE 心跳间隔",
 			Description: "业务 SSE 连接发送心跳注释帧的间隔（秒）。写大＝反代/CDN 的 proxy_read_timeout（通常 60s）会切断长连接，写小＝空连接也持续占用带宽。0 值会让 time.NewTicker(0) 直接 panic，故非法值一律回落兜底",
 			ValueType:   "duration", DefaultValue: "15", Min: strPtr("1"), Max: strPtr("60"), Step: strPtr("1"), Restart: false},
@@ -690,15 +685,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "每个 SSE 连接本地事件队列的容量（条）。写大＝每个连接按上限常驻内存，写小＝事件突发时更早触发丢弃/断链。0 会让缓冲退化为同步信道，一个慢客户端就能堵死整个广播。构造期读一次，改完需重启",
 			ValueType:   "int", Risk: "danger", DefaultValue: "100", Min: strPtr("1"), Max: strPtr("10000"), Step: strPtr("1"), Restart: true},
 
-		// ── bridge 组补充：回放 backlog 与总线缓冲 ────────────────────────
-		// bridge.sse_heartbeat_interval / sse_max_stream_duration 更早就已 DB 驱动，
-		// 这里补的是同文件里另外两个此前写死的。
-		{Group: "bridge", Key: "sse_max_backlog_events", Name: "bridge SSE 回放 backlog 上限",
-			Description: "每个 bridge SSE 连接为断线重连保留的回放事件数（条）。写大＝每个长连接按上限常驻内存，写小＝客户端重连后更早开始丢事件（表现为「中间几条消息没收到」）",
-			ValueType:   "int", Risk: "danger", DefaultValue: "1000", Min: strPtr("1"), Max: strPtr("100000"), Step: strPtr("1"), Restart: false},
-		{Group: "bridge", Key: "sse_bus_buffer_size", Name: "bridge SSE 总线缓冲",
-			Description: "bridge SSE 事件总线的 channel 容量（条）。写大＝一次事件洪峰更不容易阻塞发布方，代价是常驻内存；写小＝洪峰时发布方被阻塞。0 会让总线退化为同步信道，一个慢消费者就能堵死所有出站投递。构造期读一次，改完需重启",
-			ValueType:   "int", Risk: "danger", DefaultValue: "100", Min: strPtr("1"), Max: strPtr("100000"), Step: strPtr("1"), Restart: true},
 		// B1-a：桥接选择器健康度的降级阈值。
 		// 读点：internal/service/selector_health.go 的 SelectorHealthService.Threshold
 		// （每请求热读，改完即时生效；兜底常量 SelectorHealthDegradedBelow 与 DefaultValue 一致）。
@@ -912,37 +898,41 @@ func DefaultParamDefs() []ParamDef {
 			Description: "一轮自动优化 AB 实验的持续时间（秒）。写大＝样本充足、结论可信，但劣化方案在线时间也长；写小＝ 快速换方案，但可能测不出真实差异。默认 7 天。0 值回落默认 604800s",
 			ValueType:   "duration", DefaultValue: "604800", Min: strPtr("3600"), Max: strPtr("2592000"), Step: strPtr("3600"), Restart: true},
 		// ── frontend_ws 组：前端 WS 客户端的重连/心跳/ACK 旋钮 ─────────────
-		// 后端没有读取点：这些常量活在 user-web/src/utils/{agentSocket,chatSocket}.js
-		// 里，前端经 GET /api/config/runtime 拉取值。
+		// 后端没有读取点：这些常量活在 user-web/src/utils/agentSocket.js 里，前端经
+		// GET /api/config/runtime 拉取值。chat_* 四条随访客 chatSocket.js 删除而下架。
 		// 它们登记进 runtimePublicGroups（controller/config_param_runtime.go），
 		// 由 scripts/check-config-param-readpoints.py 按 group.key 粒度核对该份清单。
 		{Group: "frontend_ws", Key: "agent_max_reconnect_attempts", Name: "坐席 WS 最大重连次数",
 			Description: "坐席工作台 WebSocket 断线后的最大重连尝试次数。写大＝后端长时间不可用时前端持续重试（用户以为还在线，实际消息收发早已中断）；写小＝后端一次抖动就被判死刑，需要手动刷新页面才恢复。默认 10 次配合约 4 分钟的退避窗口",
 			ValueType:   "int", Unit: "次", DefaultValue: "10", Min: strPtr("1"), Max: strPtr("200"), Step: strPtr("1"), Restart: false},
-		{Group: "frontend_ws", Key: "chat_max_reconnect_attempts", Name: "聊天 WS 最大重连次数",
-			Description: "客服聊天窗口 WebSocket 断线后的最大重连尝试次数。默认 50 远高于坐席那条：这个窗口是客户对着看的，断线后多试一会儿比直接显示「已断开体验好。写小＝客户视角频繁出现连接中断提示」",
-			ValueType:   "int", Unit: "次", DefaultValue: "50", Min: strPtr("1"), Max: strPtr("500"), Step: strPtr("1"), Restart: false},
+		{Group: "frontend_ws", Key: "chat_max_reconnect_attempts", Name: "聊天 WS 最大重连次数（已下架）",
+			Description: "已删除的访客聊天 WebSocket 客户端的最大重连尝试次数。",
+			ValueType:   "int", Unit: "次", DefaultValue: "50", Min: strPtr("1"), Max: strPtr("500"), Step: strPtr("1"), Restart: false,
+			Deprecated: true, DeprecatedReason: "utils/chatSocket.js 无生产消费者，访客聊天已统一为 HTTP 轮询，该客户端已删除；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 		{Group: "frontend_ws", Key: "agent_initial_reconnect_delay_ms", Name: "坐席 WS 首次重连延迟",
 			Description: "坐席 WebSocket 第一次重连前等待的毫秒数（之后按指数退避，上限见 agent_max_reconnect_delay_ms）。写大＝断线后恢复更慢；写小＝后端还没起来就反复撞门，退避序列被拉长",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "2000", Min: strPtr("100"), Max: strPtr("60000"), Step: strPtr("100"), Restart: false},
-		{Group: "frontend_ws", Key: "chat_initial_reconnect_delay_ms", Name: "聊天 WS 首次重连延迟",
-			Description: "客服聊天窗口 WebSocket 第一次重连前等待的毫秒数。默认 1000 比坐席那条短：客户在等回复，早半秒连上就少一分「卡住了的观感」",
-			ValueType:   "int", Unit: "毫秒", DefaultValue: "1000", Min: strPtr("100"), Max: strPtr("60000"), Step: strPtr("100"), Restart: false},
+		{Group: "frontend_ws", Key: "chat_initial_reconnect_delay_ms", Name: "聊天 WS 首次重连延迟（已下架）",
+			Description: "已删除的访客聊天 WebSocket 客户端第一次重连前等待的毫秒数。",
+			ValueType:   "int", Unit: "毫秒", DefaultValue: "1000", Min: strPtr("100"), Max: strPtr("60000"), Step: strPtr("100"), Restart: false,
+			Deprecated: true, DeprecatedReason: "utils/chatSocket.js 无生产消费者，访客聊天已统一为 HTTP 轮询，该客户端已删除；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 		{Group: "frontend_ws", Key: "max_reconnect_delay_ms", Name: "WS 重连退避上限",
-			Description: "两个 WS 客户端共用的重连退避上限（毫秒）。默认 30s：再往上等，用户早就关页面了；再往下则退避序列很快触顶、变成固定频率重试，起不到给后端喘息的作用",
+			Description: "坐席 WS 客户端的重连退避上限（毫秒）。默认 30s：再往上等，用户早就关页面了；再往下则退避序列很快触顶、变成固定频率重试，起不到给后端喘息的作用",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "30000", Min: strPtr("1000"), Max: strPtr("300000"), Step: strPtr("1000"), Restart: false},
 		{Group: "frontend_ws", Key: "agent_ping_interval_ms", Name: "坐席 WS 心跳间隔",
 			Description: "坐席 WebSocket 发送应用层 ping 的间隔（毫秒）。写大＝反代/CDN 的 proxy_read_timeout（通常 60s）会切断长连接；写小＝空连接也持续占用带宽与上行配额。默认 25s 与常见 60s 网关超时留足余量",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "25000", Min: strPtr("1000"), Max: strPtr("120000"), Step: strPtr("1000"), Restart: false},
-		{Group: "frontend_ws", Key: "chat_ping_interval_ms", Name: "聊天 WS 心跳间隔",
-			Description: "客服聊天窗口 WebSocket 的应用层 ping 间隔（毫秒）。同上：必须显著小于反代读超时，否则客户看到的是「聊到一半不刷新了」",
-			ValueType:   "int", Unit: "毫秒", DefaultValue: "25000", Min: strPtr("1000"), Max: strPtr("120000"), Step: strPtr("1000"), Restart: false},
+		{Group: "frontend_ws", Key: "chat_ping_interval_ms", Name: "聊天 WS 心跳间隔（已下架）",
+			Description: "已删除的访客聊天 WebSocket 客户端的应用层 ping 间隔（毫秒）。",
+			ValueType:   "int", Unit: "毫秒", DefaultValue: "25000", Min: strPtr("1000"), Max: strPtr("120000"), Step: strPtr("1000"), Restart: false,
+			Deprecated: true, DeprecatedReason: "utils/chatSocket.js 无生产消费者，访客聊天已统一为 HTTP 轮询，该客户端已删除；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 		{Group: "frontend_ws", Key: "agent_ack_batch_interval_ms", Name: "坐席 WS ACK 合批间隔",
 			Description: "坐席 WebSocket 把待确认的消息批量上报的间隔（毫秒）。写大＝上行包少但端到端确认延迟高（服务端要更久才知道前端收到了）；写小＝几乎逐条确认，上行放大。默认 200ms 在人眼不可感知的量级",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("5000"), Step: strPtr("10"), Restart: false},
-		{Group: "frontend_ws", Key: "chat_ack_batch_interval_ms", Name: "聊天 WS ACK 合批间隔",
-			Description: "客服聊天窗口 WebSocket 的 ACK 合批间隔（毫秒）。同坐席那条：这是「消息到底显示出来了没有的确认延迟，调太大会让重复投递窗口变长」",
-			ValueType:   "int", Unit: "毫秒", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("5000"), Step: strPtr("10"), Restart: false},
+		{Group: "frontend_ws", Key: "chat_ack_batch_interval_ms", Name: "聊天 WS ACK 合批间隔（已下架）",
+			Description: "已删除的访客聊天 WebSocket 客户端的 ACK 合批间隔（毫秒）。",
+			ValueType:   "int", Unit: "毫秒", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("5000"), Step: strPtr("10"), Restart: false,
+			Deprecated: true, DeprecatedReason: "utils/chatSocket.js 无生产消费者，访客聊天已统一为 HTTP 轮询，该客户端已删除；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 		{Group: "frontend_ws", Key: "journey_history_max", Name: "访客轨迹本地保留条数（已下架）",
 			Description: "已删除的未接入访客轨迹模块的本地历史条数。",
 			ValueType:   "int", Unit: "条", DefaultValue: "50", Min: strPtr("10"), Max: strPtr("2000"), Step: strPtr("10"), Restart: false,
@@ -979,7 +969,7 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "frontend_ui", Key: "websocket_reconnect_max_wait_ms", Name: "WS 重连最大等待（已下架）",
 			Description: "【已下架：改了不生效，改动期间请勿依赖】前端 WebSocket 重连退避的上限（毫秒）。默认 30s：等更久用户通常已离开页面，等更短则失去给后端的喘息时间。与 frontend_ws.max_reconnect_delay_ms 同源，保留两条是历史形态",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "30000", Min: strPtr("1000"), Max: strPtr("300000"), Step: strPtr("1000"), Restart: false,
-			Deprecated: true, DeprecatedReason: "同义重复：坐席/聊天两个 WS 客户端的退避上限都由 frontend_ws.max_reconnect_delay_ms 提供（utils/agentSocket.js、utils/chatSocket.js 各一处 rtDur 读取），本条在前端全树零读取点，页面上改了不生效。要恢复这个旋钮，先让某一类 socket 真的读它，再把另一条合并过来——不要留着两条都能改、只有一条生效的形态"},
+			Deprecated: true, DeprecatedReason: "同义重复：坐席 WS 客户端的退避上限由 frontend_ws.max_reconnect_delay_ms 提供（utils/agentSocket.js 一处 rtDur 读取；访客 utils/chatSocket.js 已删除），本条在前端全树零读取点，页面上改了不生效。要恢复这个旋钮，先让某一类 socket 真的读它，再把另一条合并过来——不要留着两条都能改、只有一条生效的形态"},
 		{Group: "frontend_ui", Key: "toast_duration_ms", Name: "全局提示停留时长（已下架）",
 			Description: "【已下架：改了不生效，改动期间请勿依赖】全局 toast/消息提示的停留时长（毫秒）。默认 3000：短了用户来不及读完（尤其是较长的错误文案），长了会挡住下面的操作区",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "3000", Min: strPtr("1000"), Max: strPtr("30000"), Step: strPtr("500"), Restart: false,
@@ -991,9 +981,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "agent_llm", Key: "geo_pipeline_batch_per_run", Name: "Geo SEO 管线每轮词数",
 			Description: "Geo 关键词管线每轮送 LLM 做 SEO（生成→评分→验证→探针）的词数上限。写大＝单轮更快清零积压但单轮超时风险高（20 词约消耗 60 分钟预算的一半）；写小＝单轮更快返回但积压清得慢。0 或负值关闭该批次（表现为「SEO批次已关闭」）",
 			ValueType:   "int", Unit: "词", DefaultValue: "20", Min: strPtr("0"), Max: strPtr("500"), Step: strPtr("1"), Restart: false},
-		{Group: "bridge", Key: "sse_max_stream_duration", Name: "bridge SSE 单流最长时长",
-			Description: "单个 bridge SSE 连接从建立到被强制关闭的最长时长（秒）。写大＝长连接存活更久（重连少），代价是服务端持有连接的句柄与缓冲占用更久；写小＝客户端需要更频繁地重连重放 backlog。默认 300＝代码兜底 5 分钟（bridge/sse.go 的 SSEDefaultMaxStreamDuration），与 15s 心跳配套：到期由客户端重连并重放 backlog。0 或负值回落兜底",
-			ValueType:   "duration", DefaultValue: "300", Min: strPtr("60"), Max: strPtr("86400"), Step: strPtr("60"), Restart: false},
 
 		// ── ratelimit 组：全局限流 + 访客双维限流（R2 用户端第一批）──────
 		// 读取点在 internal/router（router.go / chat_routes.go），两处都 import service，

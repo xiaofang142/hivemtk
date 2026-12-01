@@ -39,12 +39,19 @@ func TestBrowserHostTokenResetIsPlatformOperatorTier(t *testing.T) {
 		t.Fatal(`host/token/reset 未注册在 baPlatform 上`)
 	}
 	if reg < guard {
-		t.Error("host/token/reset 在守卫安装之前就注册了：gin 按注册顺序执行中间件，注册前行等于无守卫")
+		t.Fatal("host/token/reset 在守卫安装之前就注册了：gin 按注册顺序执行中间件，注册前行等于无守卫")
 	}
 
-	// 控制器的归属判定依赖这个上下文标记；标记必须由该 group 在守卫通过后写入。
-	marker := strings.Index(src, `c.Set("platform_operator", true)`)
-	if marker < guard || marker > reg {
-		t.Error(`platform_operator 标记不在 PlatformOperatorMiddleware 与 reset 注册之间：控制器无法区分平台运营方与租户 admin`)
+	// 标记由授权中间件统一写入；放行/拒绝时的实际标记由 middleware 的正反例钉住。
+	// Router 只安装守卫，不再用内联闭包承担身份传播。
+	mw, err := os.ReadFile("../middleware/platform_operator.go")
+	if err != nil {
+		t.Fatalf("平台运营方中间件源码不可读: %v", err)
+	}
+	if !strings.Contains(string(mw), `c.Set("platform_operator", true)`) {
+		t.Error("平台运营方中间件必须向控制器传递已授权标记")
+	}
+	if strings.Contains(src[guard:reg], "baPlatform.Use(func(") {
+		t.Error("平台运营方标记应由专用中间件传递，router 不应新增内联闭包")
 	}
 }

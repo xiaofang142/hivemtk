@@ -69,8 +69,8 @@
 | 编号 | 主题 | 合并目标 | 状态 |
 |------|------|----------|------|
 | [ADR-005](ADR-005-database-design.md) | 数据库设计 | `../../migrations/` SQL 文件 | ✅ Merged |
-| [ADR-006](ADR-006-llm-selection.md) | LLM 选型 | `../../operations/AI_AGENT_PERF_API.md` | ✅ Merged |
-| [ADR-007](ADR-007-rag-retrieval.md) | RAG 检索 | `../../operations/AI_AGENT_PERF_API.md` | ✅ Merged |
+| [ADR-006](ADR-006-llm-selection.md) | LLM 选型 | 本 ADR | ✅ Merged |
+| [ADR-007](ADR-007-rag-retrieval.md) | RAG 检索 | 本 ADR | ✅ Merged |
 | [ADR-008](ADR-008-reach-rate-limit.md) | 触达限流 | `../../operations/SLA_SLO.md` | ✅ Merged |
 | [ADR-009](ADR-009-error-handling.md) | 错误处理 | `../../standards/MASTER_RULES.md` | ✅ Merged |
 | [ADR-010](ADR-010-log-masking.md) | 日志脱敏 | `../../standards/MASTER_RULES.md` | ✅ Merged |

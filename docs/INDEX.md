@@ -69,8 +69,6 @@
 | 文档 | 描述 |
 |------|------|
 | [marketing-features/README.md](marketing-features/README.md) | 核心功能总览（同快速开始） |
-| [operations/AI_AGENT_PERF_DEPLOY.md](operations/AI_AGENT_PERF_DEPLOY.md) | AI 销冠部署 |
-| [operations/AI_AGENT_PERF_API.md](operations/AI_AGENT_PERF_API.md) | AI 销冠 API |
 | [operations/KNOWLEDGE_GROUP_DEPLOY.md](operations/KNOWLEDGE_GROUP_DEPLOY.md) | 知识库部署 |
 | [operations/PERFORMANCE_BENCHMARK.md](operations/PERFORMANCE_BENCHMARK.md) | 性能基准测试 |
 

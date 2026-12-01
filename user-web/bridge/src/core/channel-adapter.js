@@ -1,6 +1,6 @@
 import { createLogger } from './logger.js';
 import { RateLimiter, globalSendWaitMs, stampGlobalSendAt } from './rate-limiter.js';
-import { makeUnifiedMessage, SENDER, DIRECTION, HISTORY_CONTEXT_WINDOW, PATROL_DEFAULTS, contentHash, typedContentHash, mediaPlaceholder, isMediaMsgType } from './types.js';
+import { makeIngestMessage, SENDER, DIRECTION, HISTORY_CONTEXT_WINDOW, PATROL_DEFAULTS, contentHash, typedContentHash, mediaPlaceholder, isMediaMsgType } from './types.js';
 import { mergeSelectors as _mergeSelectors } from './selector-ai.js';
 import { createSelectorHealthTracker } from './selector-health.js';
 import { simulateRealClick } from './dom.js';
@@ -33,7 +33,7 @@ const WARN_THROTTLE_MS = 15000;
 
 // M-6（2026-11-11）：parsed.extra（渠道打标：new_user_unfollowed 等）与调用方显式
 // extra（如 send_verified 结论位）的合并。只加字段不改语义：两键冲突时调用方
-// （既有调用点）优先；两侧皆空返回 undefined（makeUnifiedMessage 对空 extra 无键输出，
+// （既有调用点）优先；两侧皆空返回 undefined（makeIngestMessage 对空 extra 无键输出，
 // 与既有帧形状逐字节一致）。
 function mergeParsedExtra(parsed, callerExtra) {
   const base = parsed && parsed.extra && typeof parsed.extra === 'object' ? { ...parsed.extra } : null;
@@ -477,7 +477,7 @@ export class BaseAdapter {
   // M-6（2026-11-11）：followUser 自动关注/回关动作
   // ═══════════════════════════════════════════════════════════════════════════
   // 触发面：服务端策略（参数中心 bridge/follow_user_enabled，默认 false）经 outbox
-  // msg_type=follow_user 动作行下发（HTTP 轮询与 SSE 双传输同形），downlink 分派到此。
+  // msg_type=follow_user 动作行下发（轮询下行），downlink 分派到此。
   // 硬性边界：
   //   - 默认关：caps 未拉到/字段缺失/服务端开关关/渠道不在清单 → 一律拒绝执行；
   //   - 不阻塞 AI 回复主链路：本方法由 downlink 独立分派，且入口处让路
@@ -1534,7 +1534,7 @@ export class BaseAdapter {
     const senderAvatar = last.sender_avatar || batch.find((p) => p.sender_avatar)?.sender_avatar || '';
     // sender_type 取最后一条消息的 sender_type（可能为 system）；event_id 取其 message_id（稳定）。
     const lastSenderType = last.sender_type || SENDER.CUSTOMER;
-    const msg = makeUnifiedMessage({
+    const msg = makeIngestMessage({
       channel: this.channel,
       account_id: this.getAccountId(),
       conversation_id: cid,
@@ -1672,7 +1672,7 @@ export class BaseAdapter {
   _historyItem(parsed, direction) {
     const cid = this.getConversationId() || this.conversationId || '';
     const st = parsed.sender_type || SENDER.CUSTOMER;
-    // 与 makeUnifiedMessage 一致的 sender_id 解析：群聊→群 id；客户→会话 id；自己/AI→账号 id。
+    // 与 makeIngestMessage 一致的 sender_id 解析：群聊→群 id；客户→会话 id；自己/AI→账号 id。
     // 缺失会落成 channel:unknown，破坏统一收信中心按「对方」聚合。
     const senderId =
       parsed.sender_id ||
@@ -1712,7 +1712,7 @@ export class BaseAdapter {
     const summaryDirection = batch.some((b) => b.direction === DIRECTION.INBOUND) ? DIRECTION.INBOUND : DIRECTION.OUTBOUND;
     // 摘要方向：sender_type 取最后一条历史项的 sender_type（可能为 system）；event_id 用其 message_id（稳定）。
     const lastSenderType = last.parsed.sender_type || SENDER.CUSTOMER;
-    const msg = makeUnifiedMessage({
+    const msg = makeIngestMessage({
       channel: this.channel,
       account_id: this.getAccountId(),
       conversation_id: cid,
@@ -1738,7 +1738,7 @@ export class BaseAdapter {
   _emitMessage(parsed, extra) {
     const cid = this.getConversationId();
     const windowMsgs = this._windowFor(cid);
-    const msg = makeUnifiedMessage({
+    const msg = makeIngestMessage({
       channel: this.channel,
       account_id: this.getAccountId(),
       conversation_id: cid,
@@ -1779,8 +1779,8 @@ export class BaseAdapter {
       return { ok: false, rateLimited: false, notFound: false };
     }
     // 出站互斥队列（2026-11-14 二次论证修复）：批25 的 _outboundInFlight 是**计数器**，
-    // sendOutbound 入口不检查就 begin —— SSE 推送与轮询（或 SSE 事件连发）的两条
-    // sendOutbound 可并发进入临界区：A 拟人键入到一半（30 字≈2.7s），B 并发切入另一个
+    // sendOutbound 入口不检查就 begin —— 轮询连续下发两条 sendOutbound 可并发进入临界区：
+    // A 拟人键入到一半（30 字≈2.7s），B 并发切入另一个
     // 会话，A 的后半段打进 B 的输入框 → assertConv 弃用时留下半截文字、两段键入交错
     // ⇒ 串台/多段/不全（生产实证 2026-11-14 用户截图）。这里把同 tab 的 sendOutbound
     // 串行化成严格队列：每条独占整个临界区（切换+键入+发送+回查），前一条完整落盘

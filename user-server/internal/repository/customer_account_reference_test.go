@@ -64,13 +64,14 @@ func TestCRMAccountSourceReferences_CrossTenantSameCodeRejected(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	ctx := edition.WithContext(tenant.WithSystemScope(context.Background()), edition.TypeCustom)
 
+	future := time.Now().Add(time.Hour)
 	rows := []model.ChannelAccount{
 		{ID: 63001, TenantID: 63, ChannelID: 631, IdentifyCode: "shared-code", DataScope: "{}"},
-		{ID: 64001, TenantID: 64, ChannelID: 641, IdentifyCode: "shared-code", DataScope: "{}"},
+		{ID: 64001, TenantID: 64, ChannelID: 641, IdentifyCode: "other-current-code", PrevCode: "shared-code", PrevValidUntil: &future, DataScope: "{}"},
 	}
-	for _, id := range []uint{631, 641} {
+	for _, account := range rows {
 		if err := db.WithContext(ctx).Create(&model.Channel{
-			ID: id, TenantID: 63, Code: "xt-" + strconv.FormatUint(uint64(id), 10), Name: "CRM", Type: "web",
+			ID: account.ChannelID, TenantID: account.TenantID, Code: "xt-" + strconv.FormatUint(uint64(account.ChannelID), 10), Name: "CRM", Type: "web",
 		}).Error; err != nil {
 			t.Fatal(err)
 		}

@@ -20,9 +20,6 @@ func TestRegistry_RegisterAndQuery(t *testing.T) {
 	if !r.Supports("demo", TransportHTTP) {
 		t.Error("demo 应支持 http")
 	}
-	if r.Supports("demo", TransportWebSocket) {
-		t.Error("demo 未声明 websocket，不应支持")
-	}
 	if r.Supports("unknown", TransportHTTP) {
 		t.Error("未注册渠道 Supports 应为 false")
 	}
@@ -35,9 +32,9 @@ func TestRegistry_RegisterAndQuery(t *testing.T) {
 		t.Errorf("Names = %v, want [demo]", names)
 	}
 
-	r.Register(ChannelSpec{Name: "demo", Transports: []Transport{TransportHTTP, TransportWebSocket}})
-	if !r.Supports("demo", TransportWebSocket) {
-		t.Error("同名覆盖后应支持 websocket")
+	r.Register(ChannelSpec{Name: "demo", Transports: []Transport{TransportHTTP}, Label: "覆盖"})
+	if spec, ok := r.Spec("demo"); !ok || spec.Label != "覆盖" {
+		t.Errorf("同名覆盖失败: %+v ok=%v", spec, ok)
 	}
 
 	r.Register(ChannelSpec{Name: ""})
@@ -71,8 +68,7 @@ func TestKuaishouExperimentalDeclared(t *testing.T) {
 	}
 }
 
-// TestDefaultRegistry 默认注册表覆盖十大渠道（九桥接 + CH-16 pdd，2026-11-09 首切片），
-// 且均支持 HTTP + WebSocket 双传输。
+// TestDefaultRegistry 默认桥接渠道使用现行 HTTP 传输，不能重新声明已退役的 WS。
 func TestDefaultRegistry(t *testing.T) {
 	want := []string{
 		model.ChannelDouyin,
@@ -98,9 +94,6 @@ func TestDefaultRegistry(t *testing.T) {
 		}
 		if !Default.Supports(ch, TransportHTTP) {
 			t.Errorf("渠道 %s 应支持 http", ch)
-		}
-		if !Default.Supports(ch, TransportWebSocket) {
-			t.Errorf("渠道 %s 应支持 websocket", ch)
 		}
 	}
 	if len(Default.Names()) != len(want) {

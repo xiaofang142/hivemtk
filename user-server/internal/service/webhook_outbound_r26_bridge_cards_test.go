@@ -47,7 +47,7 @@ func TestSendOutbound_Bridge_CardsFallbackRecordedOnRow(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -97,7 +97,7 @@ func TestSendOutbound_Bridge_NoCardsNoDroppedKey(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -139,7 +139,7 @@ func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	db := testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{},
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -212,7 +212,7 @@ func TestSendOutbound_Bridge_CardsFallbackLogsOnce(t *testing.T) {
 func TestSendOutbound_CardlessChannelFallbackLogsOnce(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)() // DISABLE_AI_QUIET_HOURS env 已退役（B8），测试装配口顶掉勿扰窗
 	testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 	)
 	svc := NewWebhookService()
@@ -283,7 +283,7 @@ func TestSendOutbound_CardCapableChannelStaysQuiet(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			testutil.NewTestDB(t,
-				&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+				&model.MessageHub{}, &model.InboxConversation{},
 				&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
 			)
 			svc := NewWebhookService()

@@ -84,7 +84,7 @@ func f4DtSetup(t *testing.T) (*DingTalkAppService, uint, *gorm.DB) {
 	}
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
 	db := testutil.NewTestDB(t, &model.DingTalkAppAccount{}, &model.MessageHub{},
-		&model.InboxConversation{}, &model.UnifiedMessage{})
+		&model.InboxConversation{},)
 	acc := &model.DingTalkAppAccount{
 		AppKey: fmt.Sprintf("ak-f4-%d", time.Now().UnixNano()), AppSecret: f4DtSecret,
 		InboundEnabled: true, Status: 1,

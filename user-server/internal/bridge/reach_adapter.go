@@ -16,7 +16,6 @@ type BridgeReachAdapter struct {
 
 // NewBridgeReachAdapter 构造桥接触达适配器。
 //
-// ingress 可选：nil 时 EnqueueManualReply 返回 error。Send* 等旧方法已删除，构造时
 // 不再注入 httpReplyBuffer。
 func NewBridgeReachAdapter(inner tooluse.ReachAdapter, ingress ...*service.InboxIngressService) *BridgeReachAdapter {
 	a := &BridgeReachAdapter{inner: inner}

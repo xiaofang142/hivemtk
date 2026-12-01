@@ -28,6 +28,9 @@ func TestPlatformOperatorMiddlewareMarksAllowedContext(t *testing.T) {
 	if !authctx.IsPlatformOperator(c.Request.Context()) {
 		t.Fatal("放行后 request ctx 必须带平台运营方标记（service 层 fail-closed 判据）")
 	}
+	if !c.GetBool("platform_operator") {
+		t.Fatal("放行后控制器也必须能读取平台运营方标记")
+	}
 }
 
 func TestPlatformOperatorMiddlewareMarksOfflineModeContext(t *testing.T) {
@@ -43,6 +46,9 @@ func TestPlatformOperatorMiddlewareMarksOfflineModeContext(t *testing.T) {
 	if !authctx.IsPlatformOperator(c.Request.Context()) {
 		t.Fatal("off 模式放行后同样必须带标记（单机形态也要能写平台默认值）")
 	}
+	if !c.GetBool("platform_operator") {
+		t.Fatal("off 模式放行后控制器也必须能读取标记")
+	}
 }
 
 func TestPlatformOperatorMiddlewareDoesNotMarkRejectedContext(t *testing.T) {
@@ -56,5 +62,8 @@ func TestPlatformOperatorMiddlewareDoesNotMarkRejectedContext(t *testing.T) {
 	}
 	if authctx.IsPlatformOperator(c.Request.Context()) {
 		t.Fatal("被拒绝的请求不得留下平台运营方标记")
+	}
+	if _, exists := c.Get("platform_operator"); exists {
+		t.Fatal("被拒绝的请求不得留下控制器标记")
 	}
 }

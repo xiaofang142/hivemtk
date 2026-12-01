@@ -20,7 +20,7 @@ import (
 // ⚠️ 只有 middleware.max_json_body_mb 走注入：它落在 internal/middleware，不能反向依赖
 // service。misc.upload_max_size_mb 的读取点在 internal/controller.upload.go，
 // 那里的 resolveUploadParamMaxBytes **自己**调 service.GlobalConfigParam()（直连范式，
-// 与 channelgw.ws_push_interval / wecom.quota_degrade 同款），不需要这里注入；
+// 与 wecom.quota_degrade 同款），不需要这里注入；
 // 它的接线正确性由 internal/controller 下的真库行为测试盯住，不在本函数的返回值里声明。
 //
 // ⚠️ 生效时机两者不同：body 上限在 router.Setup 里**装配期读一次**，所以种子里标了

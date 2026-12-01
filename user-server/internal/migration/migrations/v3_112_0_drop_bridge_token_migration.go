@@ -49,8 +49,8 @@ func (m *DropBridgeTokenMigration) Up(ctx context.Context) error {
 	}
 	// T061 重置在途窗口字段（与 migrations/095 同契约，AutoMigrate 亦会补列）。
 	for _, stmt := range []string{
-		"ALTER TABLE channel_identify_codes ADD COLUMN IF NOT EXISTS prev_code VARCHAR(128) NOT NULL DEFAULT ''",
-		"ALTER TABLE channel_identify_codes ADD COLUMN IF NOT EXISTS prev_valid_until TIMESTAMPTZ",
+		"ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS prev_code VARCHAR(128) NOT NULL DEFAULT ''",
+		"ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS prev_valid_until TIMESTAMPTZ",
 	} {
 		if err := m.db.WithContext(ctx).Exec(stmt).Error; err != nil {
 			return fmt.Errorf("补识别码在途窗口字段失败: %w", err)

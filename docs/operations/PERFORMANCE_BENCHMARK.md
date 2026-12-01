@@ -5,8 +5,8 @@
 > ⚠️ **§2 的实测表是 2026-08-15 的历史快照**（单机：4C8G SSD / 无 GPU；3 副本：3×4C8G；hivemtk 仓 `master`，约 commit `7d8ed832` 前后）。本档只重写快照数字之外的可执行部分。2026-10-09 按现行代码逐条复核端点/命令/SQL，结论如下（均为现跑 grep + `information_schema` 取证）：
 >
 > - **user-server 监听 8204**（`docs/PORT_REGISTRY.md`），不是 8080；§4.4 的 curl/wrk 口已对，pprof 见下。
-> - **`POST /api/bridge/ack` 路径有误**：真实注册是 `POST /api/bridge/outbox/ack`（`internal/router/router.go:564`，handler `AckBridgeOutbox`）。
-> - **`GET /api/bridge/outbox` 不是长轮询**：`internal/bridge/handler_http.go:782 GetBridgeOutbox` 只做一次 `ClaimPendingOutbound` 快照查询后立即返回，无 `lp`/超时挂起参数；本仓**没有长轮询实现**（`grep -rn "LongPoll\|long_poll\|/poll" internal/router/ internal/controller/` 零命中）。表里那行 "lp=30 / P50 30s" 记的是长轮询时代的语义，现网复现不出，出站实时链路是 SSE（`GET /api/bridge/outbox/sse`，`router.go:566`）。
+> - **`POST /api/bridge/ack` 路径有误**：真实注册是 `POST /api/channelbus/outbox/ack`（`internal/router/router.go:564`，handler `AckBridgeOutbox`）。
+> - **`GET /api/channelbus/outbox` 不是长轮询**：`internal/bridge/handler_http.go:782 GetBridgeOutbox` 只做一次 `ClaimPendingOutbound` 快照查询后立即返回，无 `lp`/超时挂起参数；本仓**没有长轮询实现**（`grep -rn "LongPoll\|long_poll\|/poll" internal/router/ internal/controller/` 零命中）。表里那行 "lp=30 / P50 30s" 记的是长轮询时代的语义，现网复现不出；扩展按固定间隔轮询 `GET /api/channelbus/outbox`，每次只取一次认领快照。
 > - **`GET /api/team/users`、`POST /api/agent/dispatch` 在现行 `internal/router/` 里 0 注册**（`grep` 全树无 `/team`、无 `dispatch` HTTP 路由）；最接近的真实端点分别是 `GET /api/users`（`internal/router/auth_routes.go:56`）和 `POST /api/ai-agents/:id/test`（`internal/router/router.go:721` → `controller/ai_agent.go:39`）。这两行 P99 属历史口径，照抄无法命中。
 > - **`go tool pprof http://localhost:8204/debug/pprof/…` 打不通**：user-server 全仓未注册 `net/http/pprof`（`grep -rn pprof user-server --include=*.go` 非测试 0 命中）；要做 CPU/heap profile 需自行挂 pprof 或用调试构建，§4.4 第 6 步已据此改写。
 > - **附录 B 的 `bridge_ingest_duration_ms` / `bridge_ingest_logs` / `bridge_ingest_duration_ms_bucket` 三张表都不存在**（`information_schema.tables` 查无）；bridge 时延/错误只进进程内自研指标注册表（`internal/pkg/metrics`，`/metrics` 未挂路由）。可查的性能事实源是 `layer_decision_logs` / `llm_routing_logs` / `rag_query_logs`。附录 B SQL 已改用真实表。
@@ -36,9 +36,9 @@
 |------|----|----|-----|-----|-----|--------|
 | GET /healthz | 100 | 28,000 | 3ms | 8ms | 15ms | 0% |
 | GET /readyz | 100 | 1,200 | 80ms | 200ms | 350ms | 0% |
-| POST /api/bridge/ingest | 50 | 1,500 | 30ms | 80ms | 150ms | 0% |
-| GET /api/bridge/outbox † | 20 | 35 | 30s | 30s | 30s | 0% |
-| POST /api/bridge/outbox/ack | 30 | 800 | 35ms | 90ms | 180ms | 0% |
+| POST /api/channelbus/gateway | 50 | 1,500 | 30ms | 80ms | 150ms | 0% |
+| GET /api/channelbus/outbox † | 20 | 35 | 30s | 30s | 30s | 0% |
+| POST /api/channelbus/outbox/ack | 30 | 800 | 35ms | 90ms | 180ms | 0% |
 | GET /api/team/users † | 50 | 2,500 | 18ms | 45ms | 80ms | 0% |
 | POST /api/agent/dispatch (AI) † | 10 | 8 | 1.2s | 2.5s | 4s | 0% |
 
@@ -49,9 +49,9 @@
 | 端点 | VU | RPS | P50 | P95 | P99 |
 |------|----|----|-----|-----|-----|
 | GET /healthz | 300 | 80,000 | 3ms | 8ms | 15ms |
-| POST /api/bridge/ingest | 150 | 4,500 | 30ms | 80ms | 150ms |
-| GET /api/bridge/outbox † | 60 | 100 | 30s | 30s | 30s |
-| POST /api/bridge/outbox/ack | 90 | 2,400 | 35ms | 90ms | 180ms |
+| POST /api/channelbus/gateway | 150 | 4,500 | 30ms | 80ms | 150ms |
+| GET /api/channelbus/outbox † | 60 | 100 | 30s | 30s | 30s |
+| POST /api/channelbus/outbox/ack | 90 | 2,400 | 35ms | 90ms | 180ms |
 | POST /api/agent/dispatch † | 30 | 24 | 1.2s | 2.5s | 4s |
 
 > † 同 §2.1 勘误：outbox 非长轮询；`/api/agent/dispatch` 现行路由未注册。
@@ -199,7 +199,7 @@ k6 run --vus 100 --duration 24h scripts/perf/bridge-load.js
 | 优化 | 效果 |
 |------|------|
 | HTTP keep-alive | 减少 50% RTT |
-| SSE / WebSocket 长连接（本仓实况：出站 `/api/bridge/outbox/sse`、访客 `/api/ws/visitor`；未实现长轮询）| 减少 90% 轮询开销 |
+| 长连接（本仓实况：看板 SSE、座席 `/api/ws/agent`；渠道扩展与访客均为轮询）| 看板与座席减少重复拉取 |
 | 批量 API | 减少 N+1 调用 |
 | gzip / brotli | 减少 70% 流量 |
 

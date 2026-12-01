@@ -237,3 +237,37 @@ func TestBackupDataRepo_RestoreTableRejectsOutsideWhitelist(t *testing.T) {
 		t.Fatal("RestoreTable 接受了白名单外的表 user ⇒ 恢复端点可被用来覆写任意表")
 	}
 }
+
+func TestBackupDataRepo_RestoreShortLinkAdvancesPastAllTenantIDs(t *testing.T) {
+	db := bdSetupDB(t)
+	repo := NewBackupDataRepositoryWithDB(db)
+	sys := tenant.WithSystemScope(context.Background())
+	bdSeedMap(t, db, "short_links", map[string]any{
+		"tenant_id": bdTenantB, "id": 9001, "short_code": "other-tenant", "original_url": "https://example.com/b",
+	})
+	if err := repo.RestoreShortLink(sys, map[string]any{
+		"tenant_id": bdTenantA, "id": 4001, "short_code": "restored", "original_url": "https://example.com/a",
+	}); err != nil {
+		t.Fatalf("restore explicit primary key: %v", err)
+	}
+	next := &model.ShortLink{TenantID: bdTenantA, ShortCode: "new-link", OriginalURL: "https://example.com/new"}
+	bdSeed(t, db, next)
+	if next.ID != 9002 {
+		t.Fatalf("normal insert id=%d, want 9002 beyond all tenants", next.ID)
+	}
+	var other model.ShortLink
+	if err := db.WithContext(sys).Where("tenant_id = ? AND id = ?", bdTenantB, 9001).First(&other).Error; err != nil {
+		t.Fatalf("uncovered tenant lost: %v", err)
+	}
+}
+
+func TestBackupDataRepo_SequenceAdvanceSkipsTextPrimaryKey(t *testing.T) {
+	db := bdSetupDB(t)
+	sys := tenant.WithSystemScope(context.Background())
+	bdSeedMap(t, db, "clues", map[string]any{"tenant_id": bdTenantA, "id": "text-id", "name": "text primary key"})
+	if err := db.WithContext(sys).Transaction(func(tx *gorm.DB) error {
+		return advanceSequenceAfterRestore(tx, "clues")
+	}); err != nil {
+		t.Fatalf("text primary key must not enter numeric sequence path: %v", err)
+	}
+}

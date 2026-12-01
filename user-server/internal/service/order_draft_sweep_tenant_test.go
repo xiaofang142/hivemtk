@@ -16,12 +16,10 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
-
-	"gorm.io/gorm"
 )
 
-// TestOrderDraftSweepTenant_WiringPassesDB 装配点必须把 DB 句柄递给 worker。
-func TestOrderDraftSweepTenant_WiringPassesDB(t *testing.T) {
+// TestOrderDraftSweepTenant_WiringCreatesWorker 装配仍须创建 worker，扇出不再依赖 DB 参数。
+func TestOrderDraftSweepTenant_WiringCreatesWorker(t *testing.T) {
 	src, err := os.ReadFile("../app/order_draft_wiring.go")
 	if err != nil {
 		t.Fatalf("读装配文件失败: %v", err)
@@ -30,9 +28,6 @@ func TestOrderDraftSweepTenant_WiringPassesDB(t *testing.T) {
 	matches := re.FindAllString(string(src), -1)
 	if len(matches) != 1 {
 		t.Fatalf("装配点应恰有一处 NewOrderDraftSweepWorker，实际 %d 处", len(matches))
-	}
-	if !strings.Contains(matches[0], ", db)") {
-		t.Errorf("装配点必须把 db 递给 worker（否则 on 模式扇出拿不到句柄）: %s", matches[0])
 	}
 }
 
@@ -50,6 +45,9 @@ func TestOrderDraftSweepTenant_RunOnceFansOut(t *testing.T) {
 	}
 	if !strings.Contains(body, "tenant.Fanout(") {
 		t.Error("RunOnce 必须经 tenant.Fanout 按租户扇出")
+	}
+	if !strings.Contains(body, "tenant.Fanout(ctx, nil,") || strings.Contains(string(src), "gorm.io/gorm") {
+		t.Error("worker 必须通过已注入的租户 loader 扇出，不得持有 GORM 句柄")
 	}
 	if !strings.Contains(body, "runOnceScoped(") {
 		t.Error("RunOnce 应调用 runOnceScoped 执行单租户清扫")
@@ -114,9 +112,8 @@ func (s *fanoutSweepStore) snapshotSeen() ([]uint, []uint) {
 }
 
 func newFanoutSweepWorker(s *fanoutSweepStore) *OrderDraftSweepWorker {
-	// Fanout 当前实现不使用 db 参数；这里传零值句柄只用于打通"worker 持有句柄"
-	// 的真实调用路径，不需要（也不应该）为这个单测连库。
-	return NewOrderDraftSweepWorker(newOrderDraftService(nil, s), time.Hour, 0, &gorm.DB{})
+	// 不传 DB 也必须逐租户扇出；否则旧内存构造路径在 on 模式会绕过租户隔离。
+	return NewOrderDraftSweepWorker(newOrderDraftService(nil, s), time.Hour, 0)
 }
 
 func setTenantFanout(t *testing.T, ids []uint) {
@@ -140,10 +137,6 @@ func TestOrderDraftSweepFanout_OnModeRunsPerTenantAndAggregates(t *testing.T) {
 		purgeN:              1,
 	}
 	w := newFanoutSweepWorker(store)
-	if w.db == nil {
-		t.Fatal("worker 未持有 DB 句柄")
-	}
-
 	report := w.RunOnce(context.Background())
 	if report == nil {
 		t.Fatal("RunOnce 返回 nil")

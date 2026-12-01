@@ -49,10 +49,9 @@ const (
 var ErrMasterKeyMissing = errors.New("secrets: MASTER_KEY is missing or shorter than 32 bytes")
 
 var (
-	gcmOnce      sync.Once
-	gcmAEAD      cipher.AEAD
-	gcmAEADOld   cipher.AEAD // 兼容存量：MASTER_KEY 前 32 字节原样作 AES 密钥
-	gcmKeySource string      // 仅记录长度，便于启动日志（不落密钥内容）
+	gcmOnce    sync.Once
+	gcmAEAD    cipher.AEAD
+	gcmAEADOld cipher.AEAD // 兼容存量：MASTER_KEY 前 32 字节原样作 AES 密钥
 )
 
 // deriveMasterKey 用 HKDF-SHA256 从完整 MASTER_KEY 派生 32 字节 AES 密钥。
@@ -105,7 +104,6 @@ func InitFromEnv() error {
 		}
 		gcmAEAD = aead
 		gcmAEADOld = legacy
-		gcmKeySource = fmt.Sprintf("hkdf-sha256(len=%d)", len(raw))
 	})
 	return initErr
 }
@@ -119,7 +117,6 @@ func ResetForTest() {
 	gcmOnce = sync.Once{}
 	gcmAEAD = nil
 	gcmAEADOld = nil
-	gcmKeySource = ""
 }
 
 // Encrypt 加密任意明文。未初始化时返回 ErrMasterKeyMissing。

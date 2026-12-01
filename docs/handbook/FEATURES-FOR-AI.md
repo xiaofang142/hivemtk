@@ -154,7 +154,7 @@ sequenceDiagram
 |------|------|
 | `/api/auth/*` | 登录 / 刷新 / 改密（`auth_routes.go`） |
 | `/api/system/users` `/api/system/roles` `/api/system/config` `/api/system/menu-permissions` | 团队 / 角色 / 站点 / 菜单权限 |
-| `/api/ws/agent` `/api/ws/visitor` `/api/ws/channel` | WebSocket（`websocket/` 11 文件） |
+| `/api/ws/agent` | 座席工作台 WebSocket（`websocket/`） |
 | `/api/sso/*` | SSO |
 
 ### 5.2 平台卡片
@@ -191,7 +191,7 @@ sequenceDiagram
 `/api/memory/*`、`/api/intent/recognize`、`/api/sop/*`、`/api/sales-champions`、`/api/ai-agents`、`/api/channel-agent-bindings`、`/api/customer-service-agents`、`/api/dialogue-memory/*`、`/api/confidence/*`、`/api/humanize/*`
 
 ### 5.12 统一消息
-`/api/messages`、`/api/inbox`、`/api/message-hub`、`/api/platform-accounts`、`/api/unified-message`、`/api/sales-workbench`、`/api/sales-cockpit`
+`/api/inbox`、`/api/message-hub`、`/api/platform-accounts`、`/api/sales-workbench`、`/api/sales-cockpit`
 
 ### 5.13 Webhook 入站（通配 `:channel/:account_id`）
 - 支持收报：wecom / feishu / dingtalk / wechat / whatsapp / telegram / qq / douyin / tiktok
@@ -203,13 +203,12 @@ sequenceDiagram
 ### 5.14 Bridge
 | 端点 | 说明 |
 |------|------|
-| `POST /api/bridge/ingest` | 入站，body ≤4MB，批 ≤200 |
-| `GET /api/bridge/outbox` | 出站拉取 |
-| `POST /api/bridge/outbox/ack` | 回执 |
-| `GET /api/bridge/outbox/sse` | 长轮询，最长 500s |
-| `GET /api/bridge/capabilities` | 能力自描述 |
+| `POST /api/channelbus/gateway` | 入站，body ≤4MB，批 ≤200 |
+| `GET /api/channelbus/outbox` | 出站拉取 |
+| `POST /api/channelbus/outbox/ack` | 回执 |
+| `GET /api/channelbus/capabilities` | 能力自描述 |
 
-白名单渠道：douyin / kuaishou / xiaohongshu / xianyu / tiktok。凭证头 `X-Bridge-Token`。扩展 CORS fail-closed。
+白名单渠道：douyin / kuaishou / xiaohongshu / xianyu / tiktok。凭证头 `X-Channel-Identify-Code`。扩展 CORS fail-closed。
 
 ### 5.15 LTC 链
 | 端点 | 条数 | controller:行号 |

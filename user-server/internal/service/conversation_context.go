@@ -54,7 +54,7 @@ func (s *ConversationContextService) get(ctx context.Context, accountID uint, co
 }
 
 // agentContextLegacyMessagesDisabled 控制是否停止把原始历史写入 ConversationContext.Messages JSON。
-// 默认 false 保持存量消费者兼容；MessageHub + UnifiedMessageReader 全量接管后由部署显式开启。
+// 默认 false 保持存量消费者兼容；MessageHub + MessageHistoryReader 全量接管后由部署显式开启。
 func agentContextLegacyMessagesDisabled() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("AGENT_CONTEXT_STOP_LEGACY_HISTORY")), "true")
 }

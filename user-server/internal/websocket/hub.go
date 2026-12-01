@@ -41,17 +41,12 @@ type envelopeFrame struct {
 	bytes    []byte
 }
 
-// Client WebSocket客户端
-// 同时支持 agent（坐席）和 visitor（访客）两种类型
+// Client WebSocket 客户端（坐席）。
 type Client struct {
-	hub        *Hub
-	send       chan []byte
-	clientType ClientType
-	agentID    string
-	agentName  string
-	sessionID  string
-	visitorID  string
-	channelID  string
+	hub       *Hub
+	send      chan []byte
+	agentID   string
+	agentName string
 	// tenantID 连接归属租户：
 	// 握手时从 JWT 租户 claim 绑定，推送按租户过滤（0=off 模式/系统广播）
 	tenantID          uint
@@ -418,9 +413,6 @@ func (h *Hub) GetOnlineAgents(ctx context.Context) []string {
 
 	agents := make([]string, 0, len(pool))
 	for _, client := range pool {
-		if client.IsVisitor() {
-			continue
-		}
 		agents = append(agents, client.agentID)
 	}
 	return agents
@@ -449,31 +441,12 @@ func NewWSClient(hub *Hub, agentID, agentName string) *Client {
 // NewAgentClient 创建客服坐席客户端
 func NewAgentClient(hub *Hub, agentID, agentName string) *Client {
 	return &Client{
-		hub:        hub,
-		send:       make(chan []byte, 256),
-		clientType: ClientTypeAgent,
-		agentID:    agentID,
-		agentName:  agentName,
-		done:       make(chan struct{}),
+		hub:       hub,
+		send:      make(chan []byte, 256),
+		agentID:   agentID,
+		agentName: agentName,
+		done:      make(chan struct{}),
 	}
-}
-
-// NewVisitorClient 创建访客客户端
-func NewVisitorClient(hub *Hub, sessionID, visitorID, channelID string) *Client {
-	return &Client{
-		hub:        hub,
-		send:       make(chan []byte, 256),
-		clientType: ClientTypeVisitor,
-		sessionID:  sessionID,
-		visitorID:  visitorID,
-		channelID:  channelID,
-		done:       make(chan struct{}),
-	}
-}
-
-// IsVisitor 是否访客客户端
-func (c *Client) IsVisitor() bool {
-	return c.clientType == ClientTypeVisitor
 }
 
 // SendChan 返回客户端下行消息通道（导出，供跨包集成测试读取真实推送）

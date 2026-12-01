@@ -259,7 +259,6 @@ func allModels() []any {
 		&contentmodel.ScriptCategory{},
 		&contentmodel.AIGenerationRecord{},
 		&contentmodel.PromptTemplate{},
-		&model.UnifiedMessage{},
 		&model.PlatformAccount{},
 		&model.UpgradeTask{},
 		&model.MigrationRecord{},
@@ -697,9 +696,6 @@ func allModels() []any {
 		// service/report_service.go 的聚合任务 upsert；漏登记 ⇒ 全新部署聚合写不进、
 		// 报表 API 全部读空。表形状以 v3.83.0 迁移为准，此处登记供 AutoMigrate 兜底。
 		&model.LLMUsageDaily{},
-		// UnifiedReply（unified_replies）：统一回复行，与 UnifiedMessage 同域；写路径
-		// 在统一消息回复链路，漏登记 ⇒ 全新部署回复落不了库。
-		&model.UnifiedReply{},
 		// T1 未知问题回流三表（unknown_questions / unknown_question_clusters /
 		// unknown_question_review_logs）：低置信/未命中问题沉淀→聚类→审核→写回 FAQ 的
 		// 全链路事实源，写路径在 service/reflux；漏登记 ⇒ 沉淀与聚类静默失效。

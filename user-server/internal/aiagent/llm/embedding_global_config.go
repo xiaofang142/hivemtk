@@ -41,15 +41,15 @@ import (
 // 与 llm_providers 那套是同一把尺子）。
 // EmbeddingProviderAccount 单个 Embedding 账号（多账号高并发场景）。
 type EmbeddingProviderAccount struct {
-	BaseURL     string `json:"base_url"`
-	APIKey      string `json:"api_key"`
-	Model       string `json:"model"`
-	Protocol    string `json:"protocol,omitempty"`
-	Dimensions  int    `json:"dimensions,omitempty"`
-	QPS         int    `json:"qps,omitempty"`
-	Burst       int    `json:"burst,omitempty"`
-	MaxConcurrency int `json:"max_concurrency,omitempty"`
-	Weight      int    `json:"weight,omitempty"`
+	BaseURL        string `json:"base_url"`
+	APIKey         string `json:"api_key"`
+	Model          string `json:"model"`
+	Protocol       string `json:"protocol,omitempty"`
+	Dimensions     int    `json:"dimensions,omitempty"`
+	QPS            int    `json:"qps,omitempty"`
+	Burst          int    `json:"burst,omitempty"`
+	MaxConcurrency int    `json:"max_concurrency,omitempty"`
+	Weight         int    `json:"weight,omitempty"`
 }
 
 func (a EmbeddingProviderAccount) AccountID() string {
@@ -104,10 +104,10 @@ func (o *GlobalEmbeddingOverride) NormalizeAccounts() []EmbeddingProviderAccount
 		return nil
 	}
 	return []EmbeddingProviderAccount{{
-		BaseURL:     strings.TrimSpace(o.BaseURL),
-		APIKey:      o.APIKey,
-		Model:       strings.TrimSpace(o.Model),
-		Protocol:    func() string {
+		BaseURL: strings.TrimSpace(o.BaseURL),
+		APIKey:  o.APIKey,
+		Model:   strings.TrimSpace(o.Model),
+		Protocol: func() string {
 			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
 				return p
 			}

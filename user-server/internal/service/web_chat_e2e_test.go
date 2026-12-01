@@ -28,6 +28,8 @@ type fakeRAGSearcher struct {
 	chunks    []dto.RAGChunk
 }
 
+const webChatE2EChannelID = "web-chat-e2e-channel"
+
 func (f *fakeRAGSearcher) Search(ctx context.Context, query string, topK int) ([]dto.RAGChunk, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -125,12 +127,12 @@ func newFakeLLMDispatcher(t *testing.T) *llm.Dispatcher {
 
 	disp := llm.NewDispatcher(llm.NewLLMService())
 	fake := llm.ProviderConfig{
-		Name:    "fake",
-		APIKey:  "test",
-		BaseURL: srv.URL,
-		APIType: "openai",
-		Model:   "fake",
-		Enabled: true,
+		Name:                "fake",
+		APIKey:              "test",
+		BaseURL:             srv.URL,
+		APIType:             "openai",
+		Model:               "fake",
+		Enabled:             true,
 		AllowPrivateBaseURL: true,
 	}
 	disp.AddProvider(fake)
@@ -155,15 +157,46 @@ func setupWebChatE2E(t *testing.T) (*VisitorChatService, *SmartCSOrchestrator, *
 		&model.SessionMessage{},
 		&model.AgentStatus{},
 		&model.AISuggestion{},
+		&model.Channel{},
+		&model.ChannelAccount{},
 		&model.ChatChannel{},
 		&model.QuickReply{},
 		&model.SessionTag{},
 		&model.CSATSurvey{},
+		&model.Customer{},
+		&model.InboxConversation{},
+		&model.MessageHub{},
 		// VisitorChatService.OpenSession 会做黑名单校验，缺此表报
 		// relation "user_blacklist" does not exist
 		&model.UserBlacklist{},
 	)
 	db.SetTestDB(database)
+	t.Cleanup(func() { db.SetTestDB(nil) })
+	channel := &model.Channel{Name: "网页", Code: "web_embed", Type: "dm", Enabled: true}
+	if err := database.Create(channel).Error; err != nil {
+		t.Fatalf("seed web_embed channel: %v", err)
+	}
+	account := &model.ChannelAccount{
+		ChannelID:    channel.ID,
+		Name:         "默认网页账号",
+		Type:         "dm",
+		Status:       1,
+		IdentifyCode: "test-default-web-embed",
+		OwnerUserIDs: model.JSONStrings{},
+		DataScope:    "{}",
+	}
+	if err := database.Create(account).Error; err != nil {
+		t.Fatalf("seed channel account: %v", err)
+	}
+	if err := database.Create(&model.ChatChannel{
+		ChannelID:       webChatE2EChannelID,
+		ChannelName:     "网页客服 E2E 渠道",
+		AppKey:          "web-chat-e2e-key",
+		Status:          model.ChatChannelStatusActive,
+		LinkedAccountID: &account.ID,
+	}).Error; err != nil {
+		t.Fatalf("seed default chat channel: %v", err)
+	}
 
 	rag := newFakeRAG()
 	disp := newFakeLLMDispatcher(t)
@@ -186,7 +219,7 @@ func TestE2E_WebChat_VisitorAsk_AIReplyWithRAG(t *testing.T) {
 	visitorSvc, _, rag, _ := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID:   "default",
+		ChannelID:   webChatE2EChannelID,
 		VisitorID:   "v_e2e_001",
 		VisitorName: "测试访客",
 	})
@@ -201,7 +234,7 @@ func TestE2E_WebChat_VisitorAsk_AIReplyWithRAG(t *testing.T) {
 	}
 
 	send, err := visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_001",
 		SessionID: open.Session.SessionID,
 		Content:   "你们的产品怎么收费？",
@@ -244,7 +277,7 @@ func TestE2E_WebChat_KeywordTransferToHuman(t *testing.T) {
 	visitorSvc, _, _, _ := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_002",
 	})
 	if err != nil {
@@ -252,7 +285,7 @@ func TestE2E_WebChat_KeywordTransferToHuman(t *testing.T) {
 	}
 
 	send, err := visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_002",
 		SessionID: open.Session.SessionID,
 		Content:   "这个问题我要转人工处理",
@@ -274,14 +307,14 @@ func TestE2E_WebChat_AgentReplyAfterTransfer(t *testing.T) {
 	visitorSvc, orch, _, _ := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_003",
 	})
 	if err != nil {
 		t.Fatalf("OpenSession 失败: %v", err)
 	}
 	if _, err := visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_003",
 		SessionID: open.Session.SessionID,
 		Content:   "转人工",
@@ -294,7 +327,7 @@ func TestE2E_WebChat_AgentReplyAfterTransfer(t *testing.T) {
 		t.Fatalf("AgentReply 失败: %v", err)
 	}
 
-	msgs, _, err := visitorSvc.GetMessages(context.Background(), "default", "v_e2e_003", open.Session.SessionID, 1, 50)
+	msgs, _, err := visitorSvc.GetMessages(context.Background(), webChatE2EChannelID, "v_e2e_003", open.Session.SessionID, 1, 50)
 	if err != nil {
 		t.Fatalf("GetMessages 失败: %v", err)
 	}
@@ -317,7 +350,7 @@ func TestE2E_WebChat_FullBusinessLine(t *testing.T) {
 	visitorSvc, orch, rag, database := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_004",
 	})
 	if err != nil {
@@ -326,7 +359,7 @@ func TestE2E_WebChat_FullBusinessLine(t *testing.T) {
 	sid := open.Session.SessionID
 
 	s1, err := visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default", VisitorID: "v_e2e_004", SessionID: sid,
+		ChannelID: webChatE2EChannelID, VisitorID: "v_e2e_004", SessionID: sid,
 		Content: "请问你们的套餐价格？",
 	})
 	// 判空一律先于解引用：崩在这里会带走整个测试二进制，同包其余用例一条都不交卷。
@@ -344,7 +377,7 @@ func TestE2E_WebChat_FullBusinessLine(t *testing.T) {
 	}
 
 	s2, err := visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default", VisitorID: "v_e2e_004", SessionID: sid,
+		ChannelID: webChatE2EChannelID, VisitorID: "v_e2e_004", SessionID: sid,
 		Content: "我要转人工",
 	})
 	if err != nil {
@@ -376,19 +409,19 @@ func TestE2E_WebChat_ClosedSessionSendMessageRejected(t *testing.T) {
 	visitorSvc, _, _, _ := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_005",
 	})
 	if err != nil {
 		t.Fatalf("OpenSession 失败: %v", err)
 	}
 
-	if err := visitorSvc.CloseSession(context.Background(), "default", "v_e2e_005", open.Session.SessionID); err != nil {
+	if err := visitorSvc.CloseSession(context.Background(), webChatE2EChannelID, "v_e2e_005", open.Session.SessionID); err != nil {
 		t.Fatalf("CloseSession 失败: %v", err)
 	}
 
 	_, err = visitorSvc.SendMessage(context.Background(), &VisitorSendMessageRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_005",
 		SessionID: open.Session.SessionID,
 		Content:   "会话都关了还能发吗",
@@ -409,14 +442,14 @@ func TestE2E_WebChat_VisitorRatingReflowsToCSATSurvey(t *testing.T) {
 	visitorSvc, _, _, database := setupWebChatE2E(t)
 
 	open, err := visitorSvc.OpenSession(context.Background(), &VisitorOpenSessionRequest{
-		ChannelID: "default",
+		ChannelID: webChatE2EChannelID,
 		VisitorID: "v_e2e_006",
 	})
 	if err != nil {
 		t.Fatalf("OpenSession 失败: %v", err)
 	}
 	// 关闭会话 → TriggerCSATOnClose 异步创建调查单
-	if err := visitorSvc.CloseSession(context.Background(), "default", "v_e2e_006", open.Session.SessionID); err != nil {
+	if err := visitorSvc.CloseSession(context.Background(), webChatE2EChannelID, "v_e2e_006", open.Session.SessionID); err != nil {
 		t.Fatalf("CloseSession 失败: %v", err)
 	}
 
@@ -434,7 +467,7 @@ func TestE2E_WebChat_VisitorRatingReflowsToCSATSurvey(t *testing.T) {
 		t.Skip("异步 CSAT 调查单未在超时内创建（goroutine 调度），跳过回流断言")
 	}
 
-	if err := visitorSvc.RateSession(context.Background(), "default", "v_e2e_006", open.Session.SessionID, 5, "很满意"); err != nil {
+	if err := visitorSvc.RateSession(context.Background(), webChatE2EChannelID, "v_e2e_006", open.Session.SessionID, 5, "很满意"); err != nil {
 		t.Fatalf("RateSession 失败: %v", err)
 	}
 

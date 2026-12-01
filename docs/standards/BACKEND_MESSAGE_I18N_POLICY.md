@@ -117,9 +117,9 @@
 | 消息 | 建议 |
 |---|---|
 | 缺少 X-API-Key | 进词典 |
-| 缺少 X-Bridge-Token | 进词典 |
+| 缺少 X-Channel-Identify-Code | 进词典 |
 | 缺少 X-MCP-Token | 进词典 |
-| 缺少 X-MCP-Token（本入口未配置专用凭证时也可用 X-Bridge-Token） | 进词典 |
+| 缺少 X-MCP-Token（本入口未配置专用凭证时也可用 X-Channel-Identify-Code） | 进词典 |
 | 缺少 session_id 参数 | 进词典 |
 | 缺少 visitor_id 参数 | 进词典 |
 | 缺少 visitor_token，请先调用 OpenSession 获取 | 进词典 |

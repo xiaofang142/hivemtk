@@ -205,7 +205,7 @@ func TestLiveCodeRepositoryTenantIsolation(t *testing.T) {
 	}
 	qrUnchanged := func(why string) {
 		t.Helper()
-		if got := qrOf(t, db, sys, qr8.ID); !reflect.DeepEqual(got, *qrBefore) {
+		if got := qrOf(t, db, sys, qr8.ID); !reflect.DeepEqual(*got, *qrBefore) {
 			t.Fatalf("%s ⇒ 租户 8 的二维码被改写：before=%+v after=%+v", why, *qrBefore, got)
 		}
 	}

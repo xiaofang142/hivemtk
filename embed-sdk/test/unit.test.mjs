@@ -191,7 +191,7 @@ eq(widget.config && typeof widget.config, 'object', 'widget.config 已解析')
 
 console.log('\n== 2. 默认配置值 ==')
 eq(widget.config.apiBaseURL, 'http://localhost:8204', 'apiBaseURL 默认 = window.location.origin')
-eq(widget.config.appKey, '', 'appKey 默认 = ""')
+eq(widget.config.identifyCode, '', 'identifyCode 默认 = ""')
 eq(widget.config.position, 'bottom-right', 'position 默认 bottom-right')
 eq(widget.config.color, '#1989fa', 'color 默认 #1989fa')
 eq(widget.config.lang, 'zh-CN', 'lang 默认 zh-CN')
@@ -220,12 +220,12 @@ eq(btn.button, null, 'unmount 后 button 置空')
 console.log('\n== 4. Iframe 面板(IframePanel) ==')
 const panel = widget.panel
 eq(panel.apiBaseURL, 'http://localhost:8204', 'apiBaseURL 已透传')
-eq(panel.appKey, '', 'appKey 默认空')
+eq(panel.identifyCode, '', 'identifyCode 默认空')
 eq(panel.position, 'bottom-right', 'position 默认 bottom-right')
 eq(panel.title, '\u5728\u7ebf\u5ba2\u670d', 'title 默认 在线客服')
 eq(panel.welcome === '' || typeof panel.welcome === 'string', true, 'welcome 是字符串')
 eq(panel.allowedOrigins && panel.allowedOrigins.length > 0, true, 'allowedOrigins 白名单已配置')
-eq(panel.getChannelRef(), 'default', 'appKey/channelId 都缺省时 channelRef = "default"')
+eq(panel.getChannelRef(), '', '识别码缺省时 channelRef 为空，不回落默认渠道')
 
 console.log('\n== 5. 跨域 origin 校验(postMessage 白名单) ==')
 // 模拟一个非白名单 origin 的 message
@@ -246,7 +246,7 @@ console.log('\n== 6. MarketingChatWidget 事件回调 ==')
 let openCount = 0, closeCount = 0, readyCount = 0, unreadPayload = null
 const newWidget = new cls({
   apiBaseURL: 'http://localhost:8204',
-  appKey: 'test-key',
+  identifyCode: 'cid_synthetic_test',
   color: '#ff0000',
   welcome: 'hello',
   lang: 'en-US',
@@ -260,7 +260,8 @@ const newWidget = new cls({
 })
 newWidget.init()
 eq(readyCount, 1, 'init() 触发 onReady 一次')
-eq(newWidget.config.appKey, 'test-key', 'events 配置 appKey')
+eq(newWidget.config.identifyCode, 'cid_synthetic_test', 'events 配置 identifyCode')
+eq(newWidget.panel.getChannelRef(), 'cid_synthetic_test', '识别码透传至 iframe 渠道参数')
 eq(newWidget.config.color, '#ff0000', 'events 配置 color')
 eq(newWidget.config.welcome, 'hello', 'events 配置 welcome')
 eq(newWidget.config.lang, 'en-US', 'events 配置 lang')

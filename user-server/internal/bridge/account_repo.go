@@ -14,7 +14,6 @@ import (
 )
 
 // ErrAccountOwnedByOther 归属冲突：该渠道账号已归属于其他用户，
-// Upsert 仅刷新在线状态、不改动归属字段。供 handler 记录审计日志。
 var ErrAccountOwnedByOther = errors.New("bridge account owned by another user")
 
 // bridgeAccountListLimit 管理面单租户可见账号数的读取上限。
@@ -40,7 +39,6 @@ func NewBridgeAccountRepository(db *gorm.DB) *BridgeAccountRepository {
 //
 // 安全约束（防水平越权）：
 //   - 记录已存在且归属(user_id)与当前请求不同 → 不覆盖归属/昵称/智能体，仅刷新在线状态，
-//     并返回 ErrAccountOwnedByOther（handler 记审计日志，但 hub 收发不受影响）。
 //   - 并发首建存在竞争：Create 命中唯一冲突时重试一次（此时记录已存在，走"已存在"分支校验归属）。
 func (r *BridgeAccountRepository) Upsert(ctx context.Context, u BridgeAccountUpsert) error {
 	// 两次 First→Create 都撞唯一键时，第二次循环退出前什么都没写：
@@ -180,7 +178,6 @@ func (r *BridgeAccountRepository) upsertBinding(ctx context.Context, channel, ac
 }
 
 // SetOffline 连接断开：置离线 + 记录最后同步时间。
-// ctx 用于透传 trace_id（审计链不断）；用 context.WithoutCancel 解绑 WS 生命周期，
 // 防止 readPump defer 触发时 WS ctx 被取消导致 DB 写入失败。
 func (r *BridgeAccountRepository) SetOffline(ctx context.Context, channel, accountID string) error {
 	now := time.Now()
@@ -210,10 +207,7 @@ func (r *BridgeAccountRepository) TouchLastSync(ctx context.Context, channel, ac
 }
 
 // OnlineGraceWindow status 为 online 时，last_sync_at 距今多久内仍算在线。
-// 必须大于 SSE 心跳间隔——心跳是在线位的唯一续期来源，小于它会让活着的流按心跳周期闪烁成离线
-// （由 TestHeartbeatCadenceWithinOnlineGraceWindow 钉住默认值）。
-// 值取自 service 包的同名常量：那一层还有渠道总览与主动触达两个读侧要判在线，
-// 两处各写一份秒数就会量出两个不同的"在线数"。
+// 值取自 service 包同名常量，保证渠道总览、主动触达与桥接健康检查使用同一口径。
 const OnlineGraceWindow = service.BridgeOnlineGraceDefault
 
 func runtimeOnlineGraceWindow(ctx context.Context) time.Duration {

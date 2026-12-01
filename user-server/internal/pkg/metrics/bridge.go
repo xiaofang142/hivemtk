@@ -20,10 +20,6 @@ type BridgeMetrics struct {
 	EmergencyStop       *GaugeVec
 	IdempotencyHits     *CounterVec
 	PIIRedactions       *CounterVec
-	// FrameAckUnknownStatus CH-37b 刀5：WS ack 帧 Status 非法值的 metrics 暴露面。
-	// 数值与 channelgw.FrameAckUnknownStatusCount 同源（ws.go 接线处双写）——
-	// 原子计数留在 channelgw 是因为打点在帧处理热路径，metrics 包不反向依赖 channelgw。
-	FrameAckUnknownStatus *CounterVec
 	// IngestExtraDroppedKeys CH-37b：线路侧 Extra 因未通过白名单（或试图覆盖固定键）
 	// 而被丢弃的累计计数。数值与 channelgw.IngestExtraDroppedKeys 同源（applyIngestExtra 双写）。
 	IngestExtraDropped *CounterVec
@@ -40,7 +36,7 @@ func GetBridge() *BridgeMetrics {
 		bridge = &BridgeMetrics{
 			IngestTotal: NewCounter(
 				"bridge_ingest_total",
-				"Total bridge ingest requests (POST /api/bridge/ingest)",
+				"Total bridge ingest requests (POST /api/channelbus/gateway)",
 				[]string{"channel", "agent_id"},
 			),
 			IngestErrors: NewCounter(
@@ -56,7 +52,7 @@ func GetBridge() *BridgeMetrics {
 			),
 			OutboxFetched: NewCounter(
 				"bridge_outbox_fetched_total",
-				"Total outbox messages fetched (GET /api/bridge/outbox)",
+				"Total outbox messages fetched (GET /api/channelbus/outbox)",
 				[]string{"channel", "agent_id"},
 			),
 			OutboxDuration: NewHistogram(
@@ -110,11 +106,6 @@ func GetBridge() *BridgeMetrics {
 				"bridge_pii_redactions_total",
 				"Total PII redactions (sanitization)",
 				[]string{"field"},
-			),
-			FrameAckUnknownStatus: NewCounter(
-				"bridge_frame_ack_unknown_status_total",
-				"Total WS ack frames with invalid Status (neither delivered/failed/unknown nor empty)",
-				[]string{"channel"},
 			),
 			IngestExtraDropped: NewCounter(
 				"bridge_ingest_extra_dropped_total",

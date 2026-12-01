@@ -19,6 +19,7 @@ import { mount } from '@vue/test-utils'
 const VISITOR_ID = 'v_test_r67'
 const TOKEN_NEW = 'tk_for_newest_session'
 const TOKEN_OLD = 'tk_for_older_session'
+const CHANNEL = 'cid_synthetic_resume'
 const NOW = new Date('2026-10-08T09:00:00+08:00').toISOString()
 
 // 调用序列：每个 mock 顺手记一枚标签，用于断言"先换证、再拉历史"
@@ -38,31 +39,6 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/chatPublic', () => ({ default: api }))
-
-// ChatSocket 真连 WebSocket，jsdom 里没有；换成只记实例与构造参数的桩。
-// 桩保留 options，用例靠它手动推 onOfflineMessages —— 那条回调是把"历史会话"入口横幅点亮的那一步。
-// 桩类必须生在 vi.hoisted 里：vi.mock 的调用会被提到文件最前，
-// 放在下方 import 之后声明会撞 "Cannot access 'ChatSocketStub' before initialization"。
-const sockets = vi.hoisted(() => [])
-const ChatSocketStub = vi.hoisted(() => {
-  class Stub {
-    constructor(options) {
-      this.options = options
-      sockets.push(this)
-    }
-
-    connect() { this.connected = true }
-
-    close() { this.closed = true }
-
-    ackDelivered() {}
-
-    send() {}
-  }
-
-  return Stub
-})
-vi.mock('@/utils/chatSocket', () => ({ ChatSocket: ChatSocketStub, default: ChatSocketStub }))
 
 import i18n from '@/i18n'
 import ChatWindow from '@/views/chat/embed/ChatWindow.vue'
@@ -84,19 +60,18 @@ const newestRow = {
 // 挂载 = 访客打开挂件：initVisitorId + loadOfflineSessions + openSession(true)
 const mountWindow = async () => {
   const wrapper = mount(ChatWindow, {
-    props: { channelId: 'default', channelTitle: '在线客服' },
+    props: { channelId: CHANNEL, channelTitle: '在线客服' },
     global: { plugins: [i18n] }
   })
   await settle(wrapper)
+  // 初始会话会立即轮询；后面的断言只计量访客恢复历史会话后的调用。
+  seq.length = 0
+  api.getMessages.mockClear()
   return wrapper
 }
 
-// 访客点"查看"打开历史会话弹窗：横幅只在有离线消息时出现（走的是 socket 回调那条真实链路）
+// 历史入口由 recent-closed 的实际列表驱动，不依赖已退役的 socket 回调。
 const openOfflineModal = async (wrapper) => {
-  sockets[0].options.onOfflineMessages({
-    messages: [{ id: 5, sender_type: 'agent', content: '坐席留言', created_at: NOW }]
-  })
-  await settle(wrapper)
   const btn = wrapper.find('.offline-banner button')
   expect(btn.exists()).toBe(true)
   await btn.trigger('click')
@@ -125,7 +100,6 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     // 断言就跟着宿主机器变（文案本体由 scripts/check-i18n-coverage.cjs 门覆盖九语）。
     i18n.global.locale.value = 'zh'
     seq.length = 0
-    sockets.length = 0
 
     api.getAvailableAgents.mockImplementation(() => {
       seq.push('agents')
@@ -169,6 +143,7 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.clearAllMocks()
     document.body.replaceChildren()
   })
@@ -182,17 +157,17 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
 
     // 换证只发生一次，且打的是"这条会话 + 本访客 + 本渠道"
     expect(api.exchangeSessionToken).toHaveBeenCalledTimes(1)
-    expect(api.exchangeSessionToken.mock.calls[0]).toEqual(['sess_older', 'default', VISITOR_ID])
+    expect(api.exchangeSessionToken.mock.calls[0]).toEqual(['sess_older', CHANNEL, VISITOR_ID])
 
     // 顺序：换证在拉历史之前。只看"两个都被调过"是量不到顺序的 —— 而缺陷正是带着旧证去拉。
     expect(seq.indexOf('exchange')).toBeGreaterThanOrEqual(0)
     expect(seq.indexOf('messages')).toBeGreaterThan(seq.indexOf('exchange'))
 
     // 落点：拉历史带出去的证必须是刚换来的这条会话自己的
-    expect(api.getMessages).toHaveBeenCalledTimes(1)
+    expect(api.getMessages).toHaveBeenCalledTimes(2)
     const args = api.getMessages.mock.calls[0]
     expect(args[0]).toBe('sess_older')
-    expect(args[3]).toBe('default')
+    expect(args[3]).toBe(CHANNEL)
     expect(args[4]).toBe(VISITOR_ID)
     expect(args[5]).toBe(TOKEN_OLD)
     expect(args[5]).not.toBe(TOKEN_NEW)
@@ -200,10 +175,9 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     // 访客可见的结果：那条会话的历史真的出现在窗口里
     expect(wrapper.text()).toContain('发票已经开了')
 
-    // 续聊用的 socket 也得换到新会话/新证上，否则回复推不进这条会话
-    const latest = sockets[sockets.length - 1]
-    expect(latest.options.sessionId).toBe('sess_older')
-    expect(latest.options.visitorToken).toBe(TOKEN_OLD)
+    // 历史与续聊轮询必须都使用恢复会话自己的凭证。
+    expect(api.getMessages.mock.calls[1]).toEqual(['sess_older', 1, 50, CHANNEL, VISITOR_ID, TOKEN_OLD])
+    expect(wrapper.text().match(/发票已经开了/g)).toHaveLength(1)
 
     wrapper.unmount()
   })
@@ -263,7 +237,7 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     await settle(wrapper)
 
     expect(api.exchangeSessionToken).toHaveBeenCalledTimes(1)
-    expect(api.exchangeSessionToken.mock.calls[0]).toEqual(['sess_older', 'default', VISITOR_ID])
+    expect(api.exchangeSessionToken.mock.calls[0]).toEqual(['sess_older', CHANNEL, VISITOR_ID])
     expect(api.getMessages.mock.calls[0][5]).toBe(TOKEN_OLD)
 
     wrapper.unmount()
@@ -304,18 +278,28 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     wrapper.unmount()
   })
 
-  it('未读横幅亮着时不并排出第二个入口，且横幅文案走翻译', async () => {
+  it('HTTP 轮询续聊使用当前会话凭证，消息去重且历史入口保持唯一', async () => {
+    vi.useFakeTimers()
     const wrapper = await mountWindow()
     expect(wrapper.findAll('.offline-banner').length).toBe(1)
 
-    sockets[0].options.onOfflineMessages({
-      messages: [{ id: 5, sender_type: 'agent', content: '坐席留言', created_at: NOW }]
+    api.getMessages.mockResolvedValue({
+      code: 0,
+      data: { list: [{ id: 92, sender_type: 'agent', content: '轮询收到的新回复', created_at: NOW }] }
     })
+    await vi.advanceTimersByTimeAsync(3000)
+    await settle(wrapper)
+    await vi.advanceTimersByTimeAsync(3000)
     await settle(wrapper)
 
+    expect(api.getMessages).toHaveBeenCalledTimes(2)
+    for (const args of api.getMessages.mock.calls) {
+      expect(args).toEqual(['sess_newest', 1, 50, CHANNEL, VISITOR_ID, TOKEN_NEW])
+    }
+    expect(wrapper.text().match(/轮询收到的新回复/g)).toHaveLength(1)
     const banners = wrapper.findAll('.offline-banner')
     expect(banners.length).toBe(1)
-    expect(banners[0].text()).toContain('您有 1 条未读消息')
+    expect(banners[0].text()).toContain('历史会话')
 
     wrapper.unmount()
   })

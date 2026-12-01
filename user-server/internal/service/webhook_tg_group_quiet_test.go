@@ -43,7 +43,6 @@ func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm
 		&model.WebhookEvent{},
 		&model.Customer{},
 		&model.IntegrationAccount{},
-		&model.UnifiedMessage{},
 		&model.Clue{},
 		&model.ClueScore{},
 		&model.ClueEngagementEvent{},

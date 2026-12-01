@@ -256,8 +256,9 @@ psql -h 127.0.0.1 -p 8202 -U admin -d user_db \
 
 **排查**：
 
-1. 出站通道模式：feature flag `sse_bridge` 默认开启（SSE），若网络中间层（部分反代/CDN）缓冲 SSE 流会导致延迟堆积，可设 `FF_SSE_BRIDGE=0` 回退长轮询验证；
-2. flag 是热加载的（约 5 秒生效），改环境变量无需重启。
+1. 扩展出站只有一条通道：`GET /api/channelbus/outbox` 轮询取待发送消息，发送后 `POST /api/channelbus/outbox/ack` 回执；
+2. 先查扩展是否在轮询、ack 是否返回 200，再查服务端 `message_hub` 是否存在 pending 行；
+3. 重复消息按 `msg_id|conversation_id` 去重，掉线循环查扩展心跳与 `channel_accounts.last_sync_at`。
 
 ### 4.4 社群门控：入群提示反复播 / 有人进群后又被移出
 
@@ -408,7 +409,7 @@ curl http://127.0.0.1:8204/health     # 含依赖详情
 FF_DEBUG_LOG=1     # 打开；改回 0 或删除即关闭
 ```
 
-flag 家族一览（均为 `FF_<大写名>` 格式，默认关，`sse_bridge` 默认开）：`parallel` / `stream` / `layer1` / `fallback_chain` / `debug_log` / `sse_bridge`。
+flag 家族一览（均为 `FF_<大写名>` 格式，默认关）：`parallel` / `layer1` / `fallback_chain` / `debug_log`。
 
 ---
 

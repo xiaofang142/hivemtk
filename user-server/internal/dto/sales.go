@@ -261,11 +261,11 @@ type AgentContext struct {
 	Version int `json:"version"`
 }
 
-// SanitizeForResponse 出参脱敏（2026-11-29 S026-03）：AgentContext 会被
+// SanitizeAgentContextForResponse 出参脱敏（2026-11-29 S026-03）：AgentContext 会被
 // /ai-agents/:id/context 原样序列化，其 llm_provider_config.api_key 是凭据原文。
 // 返回副本（service 侧可能持有缓存指针，运行时还要用真实 key），清空 key 并回填
-// api_key_set。与 model.AIAgent.SanitizeForResponse 同一口径。
-func (a *AgentContext) SanitizeForResponse() *AgentContext {
+// api_key_set。与 model.SanitizeAIAgentForResponse 同一口径。
+func SanitizeAgentContextForResponse(a *AgentContext) *AgentContext {
 	if a == nil {
 		return nil
 	}

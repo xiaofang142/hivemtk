@@ -4,7 +4,7 @@
 # 长连接路径清单与判读口径见同目录 README.md（含实测对照）。
 #
 # 两条 path_regexp 的口径：
-#   @sse —— 任何 ^/api/…/sse 的流式端点（现测三条：/api/bridge/outbox/sse、
+#   @sse —— 任何 ^/api/…/sse 的流式端点（/api/dashboard/sse、
 #           /api/dashboard/sse、/api/chat/typing-predict/sse）
 #   @ws  —— /api/ws/ 前缀 + /api/browser/host-ws（后者不在 /api/ws/ 下，漏了它
 #           握手就落到兜底那条 reverse_proxy 上）
@@ -23,7 +23,7 @@
 # 所以 @sse 里的 flush_interval -1 不是"这条流今天能活"的理由，它的作用是把结论
 # 不押在 Content-Type 上（将来若有流式端点漏设 text/event-stream，仍然逐帧下发）。
 # WS 侧同理：Caddy 自带 Upgrade 透传，早先那两行 header_up Upgrade/Connection 是多余的，
-# 删掉后实测 /api/ws/channel、/api/ws/visitor、/api/browser/host-ws 三条都收到
+# 删掉后实测 /api/ws/agent、/api/browser/host-ws 两条都收到
 # Upgrade: websocket。
 # ============================================================================
 

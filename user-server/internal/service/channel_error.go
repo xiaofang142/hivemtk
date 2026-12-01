@@ -308,23 +308,6 @@ func classifyChannelError(raw string) *ChannelError {
 	return ce
 }
 
-func retryDelaysFor(ce *ChannelError) []time.Duration {
-	if ce == nil {
-		return []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
-	}
-	switch ce.Category {
-	case CategoryRateLimited:
-		if ce.RetryAfter > 0 {
-			return []time.Duration{ce.RetryAfter}
-		}
-		return []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
-	case CategoryNetwork, CategoryUnknown:
-		return []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}
-	default:
-		return nil
-	}
-}
-
 // eventTenantID 为跨协程事件载荷取租户归属：发布点必须显式带上，
 // 订阅者侧再按它恢复 ctx（on 模式下无租户会被隔离 callback fail-closed）。
 func eventTenantID(ctx context.Context) uint {

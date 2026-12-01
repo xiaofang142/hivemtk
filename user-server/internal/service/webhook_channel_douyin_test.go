@@ -12,7 +12,7 @@ import (
 func newDouyinGenericTestService(t *testing.T) (*WebhookService, context.Context) {
 	t.Helper()
 	testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
 	return NewWebhookService(), context.Background()

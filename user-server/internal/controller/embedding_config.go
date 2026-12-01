@@ -65,12 +65,12 @@ func GetEmbeddingConfig(ctx *gin.Context) {
 // @Router       /api/llm/embedding-config [put]
 func UpdateEmbeddingConfig(ctx *gin.Context) {
 	var req struct {
-		Enabled    bool                          `json:"enabled"`
-		BaseURL    string                        `json:"base_url"`
-		APIKey     string                        `json:"api_key"`
-		Model      string                        `json:"model"`
-		Protocol   string                        `json:"protocol"`
-		Dimensions int                           `json:"dimensions"`
+		Enabled    bool                           `json:"enabled"`
+		BaseURL    string                         `json:"base_url"`
+		APIKey     string                         `json:"api_key"`
+		Model      string                         `json:"model"`
+		Protocol   string                         `json:"protocol"`
+		Dimensions int                            `json:"dimensions"`
 		Accounts   []llm.EmbeddingProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {

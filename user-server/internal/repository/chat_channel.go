@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 
@@ -16,6 +17,9 @@ import (
 type ChatChannelRepository struct {
 	db *gorm.DB
 }
+
+// ErrChatChannelBindingAmbiguous 同一租户账号关联多份展示配置，不能任选一份。
+var ErrChatChannelBindingAmbiguous = errors.New("账号关联的展示配置不唯一")
 
 // NewChatChannelRepositoryWithDB 创建指定数据库连接的渠道仓库实例（用于 service 依赖注入 / 测试）
 //
@@ -108,6 +112,26 @@ func (r *ChatChannelRepository) GetByChannelID(ctx context.Context, channelID st
 		return nil, err
 	}
 	return &channel, nil
+}
+
+// GetByLinkedAccountID 仅按已证明的租户及账号查展示配置，不把渠道主键当展示主键。
+func (r *ChatChannelRepository) GetByLinkedAccountID(ctx context.Context, accountID uint) (*model.ChatChannel, error) {
+	tid, bound := tenant.FromContext(ctx)
+	if !bound || tid == 0 || accountID == 0 || tenant.IsSystemScope(ctx) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var channels []model.ChatChannel
+	if err := r.db.WithContext(ctx).Where("tenant_id = ? AND linked_account_id = ?", tid, accountID).
+		Limit(2).Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	if len(channels) == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if len(channels) != 1 {
+		return nil, ErrChatChannelBindingAmbiguous
+	}
+	return &channels[0], nil
 }
 
 // GetByAppKey 按 app_key 查询渠道

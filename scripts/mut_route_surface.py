@@ -25,14 +25,15 @@
 - G8 是"拆判据"格，期望**全绿**：它同时打上归属谎言并摘掉 `handlerNames` 的比对。
   绿才说明归属那条腿是这类谎言的唯一拦截面；若它反而红，说明另有腿在管、这格冗余，同样出声。
 - G9/G10/G11/G12 打的是第四条腿（服务端当场生成、由终端用户浏览器执行的落地页模板）：
-  G9 往活码页的点击上报之后**追加**一个没注册过的口，G10 把闲鱼卡片里**已登记豁免**的那条上报整行摘掉——
+  G9 在活码页同源脚本之后**追加**一个没注册过的口，G10 把活码页**已登记豁免**的那条点击上报 URL 摘掉——
   后者验的是豁免表的反向棘轮（口哪天注册上了或上报被删了，登记它的人必须回来删这行，否则门红）。
   G11 反过来打这条腿自己：把拼键正则的前导斜杠挪出捕获组，所有模板引用都会对不上路由表——
   这条腿有过一次真坏法（已注册的上报口被报成 404、豁免表整批失配，门一脸证据地判红了 4 条），
   所以它必须自曝"键的形状对不上、比对已经空转"，而不是留下一串假 404 让人去查接口。
-  G12 把四条 /api 上报整面改走 /local/，验"这一面离开了门的面"那支自检要自杀而不是报"零问题"。
-  G9 为什么是追加而不是顶掉：顶掉的话，模板里唯一命中路由表的那个正样本就没了，
-  空转自检会抢在幽灵判据之前开火（实测第一版就这样 BROKEN：红而不点名）——
+  G12 把模板里五处 /api 引用（活码页点击上报 URL 与同源脚本、闲鱼卡片三条上报）整面改走 /local/，
+  验"这一面离开了门的面"那支自检要自杀而不是报"零问题"。
+  G9 为什么是追加而不是顶掉：第一版顶掉了当时模板里唯一命中路由表的正样本，
+  空转自检抢在幽灵判据之前开火（实测 BROKEN：红而不点名）——
   注码必须走得到那句判据，而不是把它的前置一起拆掉。
 - 环境前提不满足（盘、库、克隆）退 ENV-BROKEN（rc=4）且**不**印"全杀"。
 
@@ -113,24 +114,23 @@ A_DIST_SEED = '\tt.Setenv("USER_WEB_DIST", t.TempDir())\n'
 A_HANDLER_NAMES = "\t\treturn strings.Contains(ginName, owner)\n"
 A_HANDLER_NAMES_BLIND = "\t\treturn true\n"
 
-# 落地页四刀的锚点：都是模板里那一行 fetch 串（在 html 里唯一）。
-A_PAGE_BEACON = "fetch('/api/livecode/{{.ID}}/click'"
-A_PAGE_BEACON_GHOST = "fetch('/api/route-surface-battery-beacon/{{.ID}}/click'"
-# G9 用"追加"而不是"顶掉"：活码页那条上报是这一面**唯一的正样本**（模板里 4 个引用中
-# 唯一命中路由表的那个），把它换成幽灵串会让"一条都没命中路由表"的空转自检先开火，
-# 幽灵判据反而永远轮不到——注码要走得到那句判据，不能把它的前置一起拆掉。
-# 因此在原 fetch 之后补一段完整、语法仍成立的第二个 fetch。
-A_PAGE_BEACON_APPEND = (A_PAGE_BEACON + ", {\n"
-                        "                method: 'POST',\n"
-                        "            });\n"
-                        "            " + A_PAGE_BEACON_GHOST)
+# 落地页四刀的锚点：都是模板里那一处 /api 引用串（在各自 html 里唯一）。
+# 活码页自 F-S008-02（严格 CSP）起不再内联 fetch：点击上报 URL 写在 <body data-click-url>，
+# 方法写在同源静态脚本的 fetch 里，守卫按 GET 键看它并登记了唯一一条豁免；
+# 同源脚本 /api/livecode/asset/live_code.js 本身是已注册的 GET 路由（正样本）。
+A_PAGE_CLICK_URL = 'data-click-url="/api/livecode/{{.ID}}/click"'
+A_PAGE_CLICK_URL_REMOVED = 'data-click-url="/livecode-click-report-removed"'
+A_PAGE_SCRIPT = '<script src="/api/livecode/asset/live_code.js"></script>'
+A_PAGE_SCRIPT_GHOST = '<script src="/api/route-surface-battery-beacon/{{.ID}}/click"></script>'
+# G9 用"追加"而不是"顶掉"：在同源脚本之后补一行语法仍成立的第二个脚本引用，
+# 保留模板原有的正样本，注码才走得到幽灵判据，而不是把它的前置一起拆掉。
+A_PAGE_SCRIPT_APPEND = A_PAGE_SCRIPT + "\n    " + A_PAGE_SCRIPT_GHOST
 A_CARD_BEACON = "fetch('/api/xianyu/{{.ID}}/click'"
 A_CARD_BEACON_SHARE = "fetch('/api/xianyu/{{.ID}}/share'"
 A_CARD_BEACON_VIEW = "fetch('/api/xianyu/{{.ID}}/view'"
-A_CARD_BEACON_REMOVED = "fetch('/xianyu-click-report-removed'"
-# G12 用的"整面消失"注码：把四条 /api 上报都改写到 /local/ 下，模板里再没有 /api 引用。
+# G12 用的"整面消失"注码：把模板里五处 /api 引用都改写到 /local/ 下，模板里再没有 /api 引用。
 NO_API = {a: a.replace("/api/", "/local/") for a in
-          (A_PAGE_BEACON, A_CARD_BEACON, A_CARD_BEACON_SHARE, A_CARD_BEACON_VIEW)}
+          (A_PAGE_CLICK_URL, A_PAGE_SCRIPT, A_CARD_BEACON, A_CARD_BEACON_SHARE, A_CARD_BEACON_VIEW)}
 # 第四腿拼键的那处正则：把前导斜杠从捕获组里挪出去，键就成了 "POST api/livecode/:x/click"。
 # 这不是假想的坏法，是本腿写出来时真踩过的一次——那时已注册的上报口被报成 404、
 # 豁免表整批失配，门一脸证据地判红，测的却是它自己拼键的那行代码。
@@ -168,13 +168,14 @@ CELLS = [
      [("ann", A_UPDATE_SIG, A_UPDATE_SIG_LIE), ("guard", A_HANDLER_NAMES, A_HANDLER_NAMES_BLIND)],
      (), None, True),
     ("G9", "落地页模板里引用一个没注册的口（终端用户点了只会拿到 404）",
-     [("page", A_PAGE_BEACON, A_PAGE_BEACON_APPEND)], (T_PAGE,), K_PAGEGHOST, False),
+     [("page", A_PAGE_SCRIPT, A_PAGE_SCRIPT_APPEND)], (T_PAGE,), K_PAGEGHOST, False),
     ("G10", "把已登记豁免的那条上报从模板里摘掉（豁免表里的条目随之失效，反向棘轮该开火）",
-     [("card", A_CARD_BEACON, A_CARD_BEACON_REMOVED)], (T_PAGE,), K_STALEEXEMPT, False),
+     [("page", A_PAGE_CLICK_URL, A_PAGE_CLICK_URL_REMOVED)], (T_PAGE,), K_STALEEXEMPT, False),
     ("G11", "把第四个面的键拼错（前导斜杠落到捕获组外）：门要自曝空转，而不是把已注册的口报成一串 404",
      [("guard", A_LINK_RE, A_LINK_RE_SLASHOUT)], (T_PAGE,), K_KEYSILT, False),
     ("G12", "模板里再没有任何 /api 引用（这一面整块离开门的面）：门要自杀，不能读成\"零问题\"",
-     [("page", A_PAGE_BEACON, NO_API[A_PAGE_BEACON]),
+     [("page", A_PAGE_CLICK_URL, NO_API[A_PAGE_CLICK_URL]),
+      ("page", A_PAGE_SCRIPT, NO_API[A_PAGE_SCRIPT]),
       ("card", A_CARD_BEACON, NO_API[A_CARD_BEACON]),
       ("card", A_CARD_BEACON_SHARE, NO_API[A_CARD_BEACON_SHARE]),
       ("card", A_CARD_BEACON_VIEW, NO_API[A_CARD_BEACON_VIEW])],

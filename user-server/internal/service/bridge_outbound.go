@@ -40,8 +40,7 @@ var errBridgeOutboundNotReady = errors.New("bridge outbound not ready: InboxIngr
 
 var globalInboxIngressService *InboxIngressService
 
-// GlobalSSEPublisher / SetGlobalSSEPublisher 已移除：出站 SSE 通道下线，
-// 出站统一走 GET /api/channelbus/outbox 轮询认领，不再需要推送回调。
+// 出站统一走 GET /api/channelbus/outbox 轮询认领。
 
 // SetGlobalInboxIngressService 由 router.Setup 在装配完成后调用一次。
 func SetGlobalInboxIngressService(s *InboxIngressService) { globalInboxIngressService = s }
@@ -55,7 +54,7 @@ func DeliverBridgeOutbound(ctx context.Context, channel, accountID, conversation
 	return err
 }
 
-// DeliverBridgeOutboundWithReceipt 出站入队 + 回执（D-9，2026-10-23）。
+// DeliverBridgeOutboundWithReceipt 出站入队 + 回执。
 // 返回：hubID = message_hub 行号；msgID = hub 行 MsgID（bridge 渠道的回执键，
 // 发送时是占位内容哈希，平台号回写后由 UpdateMsgID 覆盖）。调用方应把这对值
 // 透给上层响应（ProactiveReachResponse.HubID / MessageID），操作者才有可反查的凭据——
@@ -64,11 +63,10 @@ func DeliverBridgeOutboundWithReceipt(ctx context.Context, channel, accountID, c
 	return DeliverBridgeOutboundMedia(ctx, channel, accountID, conversationID, msgType, content, "", eventID)
 }
 
-// DeliverBridgeOutboundMedia 带媒体出站入队（002-multi-type-messages 下行通路的服务端生产者出口）。
+// DeliverBridgeOutboundMedia 带媒体出站入队。
 //
-// 2026-11-10 审计 F6：下行媒体协议三端早已就绪（OutboxMessage.MediaURL、SSE media_url、
-// 扩展 sendOutbound 的 msgType/mediaUrl 分派），但服务端所有 AI/触达/重放入口都是
-// text-only 入队——扩展端永远收不到带 media_url 的下行行。本函数补上生产者出口：
+// 下行媒体协议由 OutboxMessage.MediaURL 与扩展 sendOutbound 的 msgType/mediaUrl
+// 分派共同承载：
 //   - msgType 非 text 且 mediaURL 非空时，msg_id 用 typed 口径（ContentHashMsgIDTyped，
 //     与扩展 typedContentHash 同构）：outbound 行的 content 也可能是「[图片]」占位符，
 //     旧口径会让同会话两张图的 pending 行 msg_id 碰撞（ack 误翻、去重互吞）；
@@ -164,10 +162,6 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 			Msg("bridge outbound DeliverOutbound failed")
 		return 0, "", err
 	}
-
-	// SSE 推送已移除：出站 SSE 端点下线，出站统一走 GET /api/channelbus/outbox 轮询。
-	// 原这里会 GlobalSSEPublisher 起协程推送，但装配点已删、该变量恒为 nil，
-	// 保留只是一段永不执行的空判断。
 
 	return uint64(h.ID), h.MsgID, nil
 }

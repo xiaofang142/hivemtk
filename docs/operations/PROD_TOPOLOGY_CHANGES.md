@@ -99,7 +99,7 @@
 - 消息总线 `LLMSessionID` 作为 canonical continuation key；不同 `ExecutionScenarioID` 使用独立状态行，原 `DispatchScenario` 仅负责路由/计费。
 - 供应商 prompt cache 与最终答案缓存严格分离；cached tokens 单独计量。平台代理缓存折扣默认不透传，在计价契约完成前不宣称代理路径缓存成本收益。
 - 平台代理不持久化响应正文或用户会话数据；无法由 provider 原生幂等保证的重试返回 `outcome_unknown`，由 user-server 加密 ledger 对账。
-- `AGENT_CONTEXT_STOP_LEGACY_HISTORY=false`（默认）：保留 `conversation_contexts.messages` 双写兼容旧消费者；MessageHub/UnifiedMessageReader 全量接管并验证后再置 `true` 停写原始历史。
+- `AGENT_CONTEXT_STOP_LEGACY_HISTORY=false`（默认）：保留 `conversation_contexts.messages` 双写兼容旧消费者；MessageHub/MessageHistoryReader 全量接管并验证后再置 `true` 停写原始历史。
 - `LLM_PROXY_CONTEXT_V2_ENABLED=false`（默认）：平台代理保持 v1 签名/无上下文字段；只有平台侧确认部署 v2 契约后才显式开启，避免签名双方不一致导致平台调用失败。
 - 生产库已于 2026-11-27 备份后按序应用 `migrations/101/102/103`，并登记新模型到 GORM AutoMigrate；固定了 `conversation_message_dispositions` 等 6 张新表缺失问题。离线 SQL 的 CHECK/部分唯一索引已生效，GORM AutoMigrate 负责常规表结构兜底。
 ## 2026-11-27 · SageX 高可用链路修复与授权加固正式发布（链 A）
@@ -1125,7 +1125,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 ## 2026-11-26 17:24 链 A — 网页桥接第三方账号标识放行（HEAD `613d68a59`）
 
-**背景**：ego-browser 复验抖音/小红书时，HiveBridge 1.3.10 上报的 `account_id` 是第三方平台会话标识（如 `69c62722000000003203b0fe`），不是本系统 `channel_accounts` 行 ID（12/13）；`resolveBridgeIdentity` 把两者格式差异判为账号冲突，导致 `GET /api/bridge/outbox` 404 `tenant_unresolved`、`/outbox/wake` 400，抖音/小红书消息无法入租户 18。
+**背景**：ego-browser 复验抖音/小红书时，HiveBridge 1.3.10 上报的 `account_id` 是第三方平台会话标识（如 `69c62722000000003203b0fe`），不是本系统 `channel_accounts` 行 ID（12/13）；`resolveBridgeIdentity` 把两者格式差异判为账号冲突，导致 `GET /api/channelbus/outbox` 404 `tenant_unresolved`、`/outbox/wake` 400，抖音/小红书消息无法入租户 18。
 
 **修复**：`internal/bridge/tenant_binding.go` 仅在调用方显式传本系统行 ID（纯数字）且与识别码解析结果冲突时拒绝；非数字的第三方标识只作为客户端提示，不覆盖识别码解析出的内部账号。保留内部行 ID 冲突的 400 安全门（`bridge_outbox_wake_test.go` 改为用 `999999` 验证），新增 bridge 包测试验证第三方标识不会覆盖租户/账号。
 

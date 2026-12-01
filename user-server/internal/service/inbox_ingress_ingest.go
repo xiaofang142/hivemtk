@@ -198,7 +198,6 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 						remainder = strings.ReplaceAll(remainder, outNorm, "")
 						strippedAny = true
 					}
-					// 字符多重集比对（2026-11-14 生产实证 4836）：抖音 DOM 会把自家出站气泡
 					// 抓成**交错拼接**（4836 长度 204 ≈ 出站 107 的字符交错双写），与任何
 					// 「等值/包含」判据全部错位——等值不等、包含不连、剥后非空。字符频率
 					// 与顺序无关：
@@ -213,7 +212,6 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 						if inSorted == outSorted || inSorted == doubleSorted(outSorted) {
 							return &IngressDecision{Blocked: true, IsSelfEcho: true, Reason: "self-echo(recent outbound char-multiset match)"}, nil
 						}
-						// 频率相似度判据（2026-11-14 第三形态 4848 实证）+ 分级阈值（2026-11-14
 						// 第四形态 4867-4871 实证：xhs 自家气泡五连变形收录，覆盖率判据穿透）。
 						// 出站 <5 分钟（自己刚说的话）→ 宽松闸：覆盖率 ≥70% 且 stray=0——
 						// 自家气泡变体（双写/缺字）不含出站外字符；客户追问必有出站外新字
@@ -248,7 +246,6 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 						}
 					}
 				}
-				// 引用追问判定（架构师二审①，2026-11-14，剥离层终结；tail 判据之后）：
 				// 剥离循环证明入站 = 完整出站句（≥16 字）+ 剩余内容。剥不动的才是
 				// 回声形态（4836 交错拼接、xhs 变形收录——它们不含任何完整出站子串）；
 				// **剥得动且剩余 ≥4 字实质新话（且尾部非我方发言，tail 已判）= 真客户
@@ -269,7 +266,6 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 	}
 
 	// 错归去重闸（批：Bridge 重复消息根治）：裸 msg_id（内容哈希，无 #N 后缀）在错归
-	// 时间窗内已在任意会话入库，而本次事件却又报了不同会话——线上实证（tz3rmdj 2026-10-22
 	// 20:27:01/03）这是扩展多窗口采集把 A 会话消息错归到 B 会话的上报：同一批 4 条 2 秒内
 	// 二次入库、conversation_id 与 sender_name 整体错配，且因唯一索引含 conversation_id 而
 	// 双双落库，触发重复回复。这种「同 hash 跨会话」在错归窗内不是真实新消息，判重复拦截。
@@ -298,7 +294,6 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 	// 再按内容拦就等于把第二条真实消息吞在入库前。
 	claimedKey := ""
 	if s.cache != nil && chanMsgID == "" && !eventAssertsDistinctMessage(event.EventID) {
-		// F1（002-multi-type-messages，2026-11-10）：媒体消息的判重输入并入 msg_type 与
 		// media_url —— content 只到「[图片]」占位符粒度，两张不同图必须各自成键。
 		// 文本消息输入逐字节不变（见 MediaAwareDedupInput）。
 		dedupHash := ContentHashWithSender(event.Channel, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, content))
@@ -380,7 +375,6 @@ func normalizeEchoText(s string) string {
 }
 
 // sortedRunes 返回归一化文本的字符多重集签名（排序后拼接，与顺序无关）。
-// 供自回显的字符多重集比对用（2026-11-14 4836 交错双写实证）。
 func sortedRunes(s string) string {
 	rs := []rune(s)
 	sort.Slice(rs, func(i, j int) bool { return rs[i] < rs[j] })
@@ -407,7 +401,6 @@ func charCoverage(inSorted, outSorted string) (float64, int, bool) {
 	if len(out) == 0 || len(in) < len(out)*7/10 {
 		return 0, 0, false
 	}
-	// 频率差集算法（2026-11-14 引用追问误拦修复，实锤：排序双指针的
 	// `in[i] < out[j] → i++` 分支会把排序位置落在出站范围**内部**的入站新字符
 	// 全部静默跳过——「那半包呢？能便宜多少？」的 8 种新字符 unicode 大多
 	// 落在出站字符排序区间内，stray 被少计成 1，cover 虚高 1.0 → 宽松闸命中，

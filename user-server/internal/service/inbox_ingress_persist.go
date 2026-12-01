@@ -83,7 +83,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
 	}
-	// 平台公告输入卫生（2026-11-15 xapptool 会话实证）：公告不是客户发言——
 	// outbound 方向永不被认领推送（status=received），inbound 方向不触发 AI；
 	// IsAIReply 不再按 direction==outbound 误标（采集回推的公告会被当 AI 回复）。
 	notice := IsPlatformSystemNotice(event.Content)
@@ -484,7 +483,6 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		SentAt:    event.Timestamp,
 	}
 	if IsPlatformSystemNotice(event.Content) {
-		// 公告留痕即可：状态非 pending 永不被认领推送，extra 标 sender_type=system 供审计
 		if event.Extra == nil {
 			event.Extra = map[string]any{}
 		}

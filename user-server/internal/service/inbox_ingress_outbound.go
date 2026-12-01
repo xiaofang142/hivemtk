@@ -120,7 +120,6 @@ const InboxOutboundClaimTimeout = 30 * time.Second
 
 // deliverClaimThrottled 判定本轮认领是否被「服务端下发限速兜底」拦下（纯函数，可单测）。
 //
-// 权威架构文档 §4.2「限速（后端）：兜底 60/min（防 AI 失控）」的判定核——2026-11-14
 // 二次论证发现该承诺从未落地（全库无 DeliverRateLimitPerMin），本函数连同
 // ClaimPendingOutbound 的调用点补齐。limit<=0 = 参数侧停用（永不限）；
 // 窗口固定 60s（参数名 per_min 的语义），近窗认领数 ≥ limit 即拦。

@@ -155,7 +155,7 @@ func BuildSmartOrchestrator(engine *service.SalesEngine, kbRepo *repository.Know
 	// 装配后每轮入站在编排器入口构建一次不可变 ContextView，意图/情感/销售/
 	// 群聊硬门共享同一份视图，不再各自拼装有限窗口。
 	o.SetContextBuilder(service.NewConversationContextBuilder(
-		service.NewUnifiedMessageReader(
+		service.NewMessageHistoryReader(
 			repository.NewMessageHubRepositoryWithDB(gormDB),
 			repository.NewSessionMessageRepositoryWithDB(gormDB),
 		),

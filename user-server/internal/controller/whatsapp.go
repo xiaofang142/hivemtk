@@ -2,15 +2,14 @@ package controller
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
-	"net/http"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -107,22 +106,13 @@ func (c *WhatsappController) StartLogin(ctx *gin.Context) {
 		response.Error(ctx, 400, "账号ID错误", err.Error())
 		return
 	}
-	qr, err := c.svc.StartLogin(ctx.Request.Context(), accID, 20*time.Second)
-	if err != nil {
-		// 个人版扫码登录已下线（W-3）：410 让老前端拿到"搬家了"，而不是 500 服务故障。
-		if errors.Is(err, service.ErrWhatsAppProviderUnsupported) {
-			response.ErrorWithCode(ctx, utils.ErrorCodeWhatsappLoginRetired, http.StatusGone, err.Error())
-			return
-		}
-
-		if strings.Contains(err.Error(), "dial") || strings.Contains(err.Error(), "websocket") || strings.Contains(err.Error(), "handshake") {
-			response.Error(ctx, 503, "无法连接 WhatsApp 服务器（检查网络/代理后重试）", err.Error())
-			return
-		}
-		response.ErrorFromDB(ctx, err, "启动登录失败")
+	_, err = c.svc.StartLogin(ctx.Request.Context(), accID, 20*time.Second)
+	// 个人版扫码登录已下线，服务恒返回退役错误；不再保留不可达的扫码成功分支。
+	if errors.Is(err, service.ErrWhatsAppProviderUnsupported) {
+		response.ErrorWithCode(ctx, utils.ErrorCodeWhatsappLoginRetired, http.StatusGone, err.Error())
 		return
 	}
-	response.Success(ctx, gin.H{"qr": qr}, "登录二维码生成成功")
+	response.ErrorFromDB(ctx, err, "启动登录失败")
 }
 
 // @Summary GET /api/whatsapp/accounts/{id}/login/status

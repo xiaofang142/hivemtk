@@ -89,9 +89,3 @@ func TestIsOnlineByLastSync_StatusShortCircuits(t *testing.T) {
 // 两侧默认值（15s / 30s）都有运行时配置覆盖口（sse.heartbeat_interval、
 // bridge.online_grace_window），这里只能钉住默认值；配成违反关系时的现象是
 // 在线态按心跳周期闪烁，不是静默失效——改配置时按这条口径核对。
-func TestHeartbeatCadenceWithinOnlineGraceWindow(t *testing.T) {
-	if SSEDefaultHeartbeatInterval >= OnlineGraceWindow {
-		t.Errorf("心跳 %v ≥ 在线宽限窗 %v ⇒ 在线位会在两次心跳之间掉成离线",
-			SSEDefaultHeartbeatInterval, OnlineGraceWindow)
-	}
-}

@@ -279,7 +279,8 @@ func TestHandleFeishuURLVerification_PlainChallengeEcho(t *testing.T) {
 	}
 }
 
-func TestVerify_FeishuSignatureFallbackToEncryptKey(t *testing.T) {
+// Verify 的 provider 验签已退役；加密消息解密仍由后续独立用例覆盖。
+func TestVerify_FeishuProviderSignatureIgnored(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.FeishuAccount{})
 	repo := repository.NewFeishuAccountRepository()
 	repo.SetDB(context.Background(), db)
@@ -304,12 +305,15 @@ func TestVerify_FeishuSignatureFallbackToEncryptKey(t *testing.T) {
 		t.Fatalf("Verify error: %v", err)
 	}
 	if !ok {
-		t.Fatal("验签应回退 feishu_accounts.encrypt_key 并通过")
+		t.Fatal("识别码身份闸之后，provider 签名不应影响 Verify")
 	}
 
 	headers["X-Lark-Signature"] = "bogus-signature"
-	if ok, _ := svc.Verify(context.Background(), ChannelFeishu, "1", body, headers, nil); ok {
-		t.Fatal("错误签名不应通过")
+	if ok, err := svc.Verify(context.Background(), ChannelFeishu, "1", body, headers, nil); err != nil || !ok {
+		t.Fatalf("退役的 provider 签名不得拒绝回调: ok=%v err=%v", ok, err)
+	}
+	if ok, err := svc.Verify(context.Background(), ChannelFeishu, "1", body, nil, nil); err != nil || !ok {
+		t.Fatalf("缺少 provider 签名也应通过: ok=%v err=%v", ok, err)
 	}
 }
 

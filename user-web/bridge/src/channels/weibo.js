@@ -137,7 +137,7 @@ function getAccountId() {
   // 稳定占位（2026-11-12 口径收口）：与 douyin 的「兜底失败返回空串」是两种**有意不同**
   // 的取舍，此处保留占位。依据：服务端契约对 account_id 硬性非空——
   //   ① ingest：handler_http.go「account_id required」400（fix_2026_08_14_test 钉住）；
-  //   ② outbox/SSE 订阅：同样要求非空 account_id，且下行订阅身份=本函数返回值，
+  //   ② outbox 轮询：同样要求非空 account_id，且下行订阅身份=本函数返回值，
   //      空串会让 http-ingest 的 `accountId || 'default'` 回退轮询一个永不有行的账号；
   // 占位值保证「解析失败时传输链路仍活着」（历史/实时/AI 回复下发同键可达）。
   // 代价：多标签页解析失败会归并进 'weibo-unknown' 账号行（多账号归并失真）——

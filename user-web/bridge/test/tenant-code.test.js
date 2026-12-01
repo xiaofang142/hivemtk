@@ -6,7 +6,6 @@ import {
   getOutbox,
   ackOutbox,
 } from '../src/core/http-ingest.js';
-import { connectSSE } from '../src/core/sse-fetch-client.js';
 import { buildDefaultConfig, configStore } from '../src/core/config-store.js';
 import { serializeConfig, importConfig } from '../src/popup/config-io.js';
 
@@ -17,17 +16,17 @@ import { serializeConfig, importConfig } from '../src/popup/config-io.js';
 //   - 账号行不存在且无短码 ⇒ 404 ErrBridgeTenantUnresolved（首次上报死锁）
 //   - 账号行不存在且有短码 ⇒ 绑定该租户，正常 200
 //
-// 覆盖四条链路：ingest（上行）、outbox（下行轮询）、ack（回执）、sse（下行推送）。
+// 覆盖三条链路：gateway（上行）、outbox（下行轮询）、ack（回执）。
 
 describe('tenant_code / applyTenantCode', () => {
   it('带短码 ⇒ URL 上多出 tenant_code 参数', () => {
-    const url = applyTenantCode('http://localhost:8204/api/channelbus/ingest?channel=douyin', 't42xk');
+    const url = applyTenantCode('http://localhost:8204/api/channelbus/gateway?channel=douyin', 't42xk');
     expect(url).toContain('tenant_code=t42xk');
     expect(url).toContain('channel=douyin');
   });
 
   it('短码为空 ⇒ URL 不变（离线单机模式不带多余参数）', () => {
-    const base = 'http://localhost:8204/api/channelbus/ingest?channel=douyin';
+    const base = 'http://localhost:8204/api/channelbus/gateway?channel=douyin';
     expect(applyTenantCode(base, '')).toBe(base);
     expect(applyTenantCode(base, undefined)).toBe(base);
     expect(applyTenantCode(base, '   ')).toBe(base);
@@ -72,7 +71,7 @@ describe('tenant_code / 配置导入导出', () => {
   });
 });
 
-describe('tenant_code / 四条链路都带上短码', () => {
+describe('tenant_code / 三条链路都带上短码', () => {
   let fetchMock;
   const calls = [];
 
@@ -108,7 +107,7 @@ describe('tenant_code / 四条链路都带上短码', () => {
       { v: 2, messages: [] }
     );
     expect(calls[0].url).toContain('tenant_code=t42xk');
-    expect(calls[0].url).toContain('/api/channelbus/ingest');
+    expect(calls[0].url).toContain('/api/channelbus/gateway');
   });
 
   it('outbox 带上 tenant_code', async () => {
@@ -130,27 +129,7 @@ describe('tenant_code / 四条链路都带上短码', () => {
     expect(calls[0].url).toContain('tenant_code=t42xk');
   });
 
-  it('sse 带上 tenant_code', async () => {
-    // SSE 客户端建连后即读流；给一个空 body 让它立刻结束。
-    global.fetch = vi.fn(async (url) => {
-      calls.push({ url: String(url) });
-      return {
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        body: { getReader: () => ({ read: async () => ({ done: true }) }) },
-      };
-    });
-    await connectSSE('douyin', 'acc-1', {
-      serverUrl: 'http://localhost:8204',
-      token: 'tk',
-      tenantCode: 't42xk',
-    });
-    expect(calls[0].url).toContain('/api/channelbus/outbox/sse');
-    expect(calls[0].url).toContain('tenant_code=t42xk');
-  });
-
-  it('短码为空时四条链路都不带 tenant_code 参数', async () => {
+  it('短码为空时三条链路都不带 tenant_code 参数', async () => {
     await postIngest(
       { serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'a', conversationId: 'c', token: 'tk' },
       { v: 2, messages: [] }

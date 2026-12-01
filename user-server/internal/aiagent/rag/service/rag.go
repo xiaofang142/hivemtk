@@ -72,10 +72,6 @@ func (r *RAGService) HasThreeTier() bool {
 	return r.threeTier != nil
 }
 
-func (r *RAGService) retrieve(ctx context.Context, kbID, query string, topK int) ([]rag_core.Chunk, string, error) {
-	return r.retrieveWithConfig(ctx, kbID, query, topK, nil)
-}
-
 // retrieveWithConfig 按调用方提供的检索配置（可为 nil）执行检索。
 //
 // 三级检索失败时 **fail closed**：绝不回落到无 KB 作用域的全局引擎，

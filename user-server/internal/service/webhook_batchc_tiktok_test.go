@@ -6,12 +6,14 @@ package service
 
 import (
 	"context"
-	"hivemtk-user/internal/capregistry"
-	"hivemtk-user/internal/pkg/tenant"
+	"strconv"
 	"strings"
 	"testing"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -118,22 +120,40 @@ func tikTokGroupBody(msgID, userID, nick, text string) []byte {
 // 入站，落 hub 后必须分别触发发掘 Enqueue，且 hub.Platform 按渠道分开（D-01）。
 // 线索库写入已统一由主 Service.process 承担，故本门只钉「落 hub → 发掘接线」这一跳。
 func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
-	testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+	database := testutil.NewTestDB(t,
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.Clue{},
+		&model.Channel{}, &model.ChannelAccount{},
 	)
 	svc := NewWebhookService()
-	ctx := tenant.WithTenantID(context.Background(), uint(501))
+	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), uint(501)), edition.TypeCustom)
 	t.Cleanup(func() { svc.Stop(ctx) })
 
 	mining := &Service{queue: make(chan *model.MessageHub, 8)}
-	svc.SetLeadDiscovery(NewLeadDiscoveryService(mining))
+	svc.SetLeadDiscovery(NewLeadDiscoveryServiceWithCtx(mining, nil))
+	accounts := make(map[WebhookChannel]string)
+	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
+		channel := &model.Channel{TenantID: 501, Name: string(platform), Code: string(platform), Type: "dm", Enabled: true}
+		if err := database.WithContext(ctx).Create(channel).Error; err != nil {
+			t.Fatal(err)
+		}
+		agentID := uint(19)
+		account := &model.ChannelAccount{
+			TenantID: 501, ChannelID: channel.ID, Name: "lead-" + string(platform), Type: "dm", Status: 1,
+			IdentifyCode: "lead-platform-" + string(platform), LeadMiningAgentID: &agentID,
+			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
+		}
+		if err := database.WithContext(ctx).Create(account).Error; err != nil {
+			t.Fatal(err)
+		}
+		accounts[platform] = strconv.FormatUint(uint64(account.ID), 10)
+	}
 
-	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, "71001", &ParsedPayload{},
+	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
 		tikTokGroupBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
 		t.Fatalf("douyin dispatch: %v", err)
 	}
-	if _, _, err := svc.dispatchDouyin(ctx, ChannelTiktok, "71001", &ParsedPayload{},
+	if _, _, err := svc.dispatchDouyin(ctx, ChannelTiktok, accounts[ChannelTiktok], &ParsedPayload{},
 		tikTokGroupBody("m_lead_tt", "u_lead_tt", "客户同步", "这个产品多少钱")); err != nil {
 		t.Fatalf("tiktok dispatch: %v", err)
 	}
@@ -151,6 +171,15 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	}
 	if !got["douyin"] || !got["tiktok"] {
 		t.Errorf("发掘入口必须保持平台分离（douyin/tiktok），实际 %+v", got)
+	}
+	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
+		tikTokGroupBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
+		t.Fatalf("douyin duplicate: %v", err)
+	}
+	select {
+	case hub := <-mining.queue:
+		t.Fatalf("已持久化消息重投不得再次发掘: %+v", hub)
+	default:
 	}
 }
 
@@ -210,7 +239,7 @@ func TestTriggerBridgeDMOutreach_EnqueuesUnderOwnChannel(t *testing.T) {
 // TikTok 入站仍会被标成抖音，而上面的单元用例照样是绿的。
 func TestDispatchToChannel_DouyinFamilyKeepsChannel(t *testing.T) {
 	db := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.UnifiedMessage{},
+		&model.MessageHub{}, &model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.Clue{},
 	)
 	svc := NewWebhookService()

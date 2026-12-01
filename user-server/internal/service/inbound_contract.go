@@ -21,7 +21,6 @@ import (
 //   - 只补缺省、归一取值域、搬移语义等价字段；**不猜测**
 //   - 不查库：纯函数，可单测、可并发
 //   - 幂等：已规范的值不变，重复调用结果一致
-//   - 可审计：任何改动都写进 Extra["normalized"]，运维可对账
 const (
 	// AccountNamespaceChannel 表示 account_id 指向渠道账号目录
 	// （channel_accounts.id，经 channels.code 关联具体渠道）。

@@ -606,7 +606,7 @@ var gormGuardRatchet = map[string]gormGuardStat{
 	// KnowledgeOpenAPI/KnowledgeDocument 六仓新增 Default），webhook 构造器删
 	// GetDB+逐仓 SetDB 同值冗余（各仓无参构造已自取同一 dbstate 全局句柄）、
 	// 消息三仓改 DBReady() 探针保持「无库留 nil」；懒装配 ensureReposFromDB 改
-	// 仓储 Shared 构造（MessageHub/InboxConversation/UnifiedMessage/Clue 四仓
+	// 仓储 Shared 构造（MessageHub/InboxConversation/Clue 三仓
 	// 新增 Shared(evRepo)，与 eventRepo 同连接同源），句柄不再在 service 过手。
 	// 回归见 service/webhook_wiring_default_test.go。
 	// AV-04c 批次5（2026-11-07）：customer_session getdb 3、customer_session_scope

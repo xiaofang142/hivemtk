@@ -32,7 +32,7 @@
 // E. reach - 触达Pipeline、任务、邮件、短信、卡片、收件箱
 // F. clues - 线索、评分
 // G. assets - 资产包、活码、短链、域名池
-// H. messages - 统一消息、平台账号、消息中台
+// H. messages - 消息中台、平台账号
 // I. llm_logs - LLM 路由日志、审计
 // J. stats - 漏斗、销冠画像、账号健康度
 // K. faq_sop - FAQ 知识库与 SOP 模板（电商客服方向）
@@ -93,7 +93,6 @@ type SeedContext struct {
 	AssetBundleIDs []string
 
 	PlatformAccountIDs []uint
-	UnifiedMessageIDs  []uint64
 
 	LLMRoutingLogIDs []int64
 

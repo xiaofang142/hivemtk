@@ -9,7 +9,7 @@ import { buildPddAdapter } from '../src/channels/pdd.js';
 import { buildBilibiliAdapter } from '../src/channels/bilibili.js';
 import { buildWeiboAdapter } from '../src/channels/weibo.js';
 import { BaseAdapter } from '../src/core/channel-adapter.js';
-import { makeUnifiedMessage } from '../src/core/types.js';
+import { makeIngestMessage } from '../src/core/types.js';
 import { Uplink } from '../src/core/uplink.js';
 
 // M-2 客户头像链路（2026-11-11）：content script 提取 → 协议透传 → 上行白名单。
@@ -27,11 +27,11 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 
-// ── 协议层：makeUnifiedMessage / uplink 白名单 ──
+// ── 协议层：makeIngestMessage / uplink 白名单 ──
 
-describe('M-2 makeUnifiedMessage：sender_avatar 透传', () => {
+describe('M-2 makeIngestMessage：sender_avatar 透传', () => {
   it('显式 sender_avatar 原样输出', () => {
-    const msg = makeUnifiedMessage({
+    const msg = makeIngestMessage({
       channel: 'douyin',
       account_id: 'acc1',
       conversation_id: 'c1',
@@ -44,7 +44,7 @@ describe('M-2 makeUnifiedMessage：sender_avatar 透传', () => {
   });
 
   it('缺省 sender_avatar 输出空串（无头像渠道不报错）', () => {
-    const msg = makeUnifiedMessage({
+    const msg = makeIngestMessage({
       channel: 'jd',
       account_id: 'acc1',
       conversation_id: 'c1',

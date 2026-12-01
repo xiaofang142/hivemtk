@@ -122,7 +122,6 @@ func setupDingTalkFullchain(t *testing.T) *dtFullchainEnv {
 		&model.DingTalkAppAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
-		&model.UnifiedMessage{},
 		&model.WebhookEvent{},
 	)
 	dbutil.SetTestDB(database)

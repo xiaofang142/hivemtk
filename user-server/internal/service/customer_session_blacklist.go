@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-	"hivemtk-user/internal/websocket"
 	"reflect"
 	"time"
 )
@@ -84,14 +83,6 @@ func (s *CustomerSessionService) BlacklistUser(ctx context.Context, req *Blackli
 
 	if err := s.notifySessionUpdate(ctx, session, "blacklisted", "human"); err != nil {
 		logger.Errorf("blacklist: 会话通知失败 session=%d: %v", req.SessionID, err)
-	}
-	if err := websocket.SendToVisitor(websocket.TypeAgentJoined, map[string]any{
-		"session_id":  session.SessionID,
-		"handler":     "human",
-		"reason":      "因违反服务条款，该访客已被加入黑名单",
-		"blacklisted": true,
-	}, session.SessionID); err != nil {
-		logger.Errorf("blacklist: WS 通知访客失败 session=%d: %v", req.SessionID, err)
 	}
 
 	return nil

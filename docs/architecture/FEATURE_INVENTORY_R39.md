@@ -84,7 +84,7 @@ flowchart TB
 | A16 | 线索挖掘 | 群聊挖掘/评分/复活信号 | ✅ |
 | A17 | 资产市场 | 资产包CRUD/Weave/热插拔/平台对接HMAC | ✅ |
 | A18 | 系统管理 | 用户/角色/审计/备份/监控 | ✅ R39补security/flags/操作日志 |
-| A19 | 实时通信 | chat_ws/visitor WS fail-closed/坐席 | ✅ |
+| A19 | 实时通信 | 访客 HTTP 轮询 / 座席 WS | ✅ |
 | A20 | 嵌入SDK | origin白名单/postMessage协议 | ✅ |
 | A21 | 话术库 | 异议6类/status_quo/Acknowledge/归因闭环 | ✅ R39补版本+AB曝光 |
 

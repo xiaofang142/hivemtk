@@ -228,27 +228,26 @@ func (r *CustomReportRepository) AggregateSessionsByDim(ctx context.Context, dim
 	return aggs, nil
 }
 
-// AggregateMessagesByDim 按维度聚合 unified_messages。
-// msg_type 是历史报表模板（006_custom_reports.sql）使用的字段名，与 content_type
-// 同义；两者都映射到 content_type 列。未知维度返回 ErrReportDimUnsupported。
+// AggregateMessagesByDim 按维度聚合 message_hub。
+// msg_type 是报表模板使用的字段名，映射到 message_hub.msg_type 列。未知维度返回 ErrReportDimUnsupported。
 func (r *CustomReportRepository) AggregateMessagesByDim(ctx context.Context, dimField string, conds []string, args []any) ([]CustomReportAggRow, error) {
 	var dimValueExpr, groupExpr string
 	switch dimField {
 	case "date", "created_at":
-		groupExpr = "DATE(created_at)"
-		dimValueExpr = "TO_CHAR(DATE(created_at), 'YYYY-MM-DD')"
+		groupExpr = "DATE(COALESCE(occurred_at, sent_at, created_at))"
+		dimValueExpr = "TO_CHAR(DATE(COALESCE(occurred_at, sent_at, created_at)), 'YYYY-MM-DD')"
 	case "platform":
 		groupExpr = "COALESCE(platform, 'unknown')"
 		dimValueExpr = "COALESCE(platform, 'unknown')"
 	case "content_type", "msg_type":
-		groupExpr = "COALESCE(content_type, 'unknown')"
-		dimValueExpr = "COALESCE(content_type, 'unknown')"
+		groupExpr = "COALESCE(msg_type, 'unknown')"
+		dimValueExpr = "COALESCE(msg_type, 'unknown')"
 	default:
 		return nil, fmt.Errorf("%w: messages.%q", ErrReportDimUnsupported, dimField)
 	}
 
 	q := r.db.WithContext(ctx).
-		Table("unified_messages").
+		Table("message_hub").
 		Select(dimValueExpr + " AS dim_value, COUNT(*) AS count").
 		Group(groupExpr).
 		Order(groupExpr)

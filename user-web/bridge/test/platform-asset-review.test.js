@@ -64,6 +64,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import { uploadExtensionAsset } from '../scripts/lib/platform-asset.mjs';
 
+const API_BASE = 'https://manageapi.xapptool.cn';
+
 function runUpload(failAt = '') {
   const directory = mkdtempSync(join(tmpdir(), 'fa16-bridge-contract-'));
   const zipPath = join(directory, 'synthetic.zip');
@@ -87,10 +89,10 @@ describe('FA-16 release upload/publish contract', () => {
     expect(result.version).toBe('1.0.0');
     expect(result.sizeBytes).toBe(7);
     expect(requests.map(({ path, method }) => [path, method])).toEqual([
-      ['/platform/asset-market/file-assets', 'POST'],
-      ['/platform/asset-market/assets?status=pending&page=1&size=100', 'GET'],
-      ['/platform/asset-market/assets/46', 'GET'],
-      ['/platform/asset-market/assets/batch-publish', 'POST'],
+      [`${API_BASE}/platform/asset-market/file-assets`, 'POST'],
+      [`${API_BASE}/platform/asset-market/assets?status=pending&page=1&size=100`, 'GET'],
+      [`${API_BASE}/platform/asset-market/assets/46`, 'GET'],
+      [`${API_BASE}/platform/asset-market/assets/batch-publish`, 'POST'],
     ]);
     const publish = JSON.parse(requests.at(-1).body);
     expect(publish).toEqual({
@@ -132,6 +134,6 @@ describe('FA-16 release upload/publish contract', () => {
     expect(result.ok).toBe(true);
     expect(result.status).toBe('pending');
     expect(result.publish).toBe(null);
-    expect(requests.map(({ path }) => path)).toEqual(['/platform/asset-market/file-assets']);
+    expect(requests.map(({ path }) => path)).toEqual([`${API_BASE}/platform/asset-market/file-assets`]);
   });
 });

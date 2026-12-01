@@ -21,7 +21,6 @@ func resetGlobals() {
 	gcmOnce = syncOnceReset()
 	gcmAEAD = nil
 	gcmAEADOld = nil
-	gcmKeySource = ""
 }
 
 func TestRoundTrip(t *testing.T) {

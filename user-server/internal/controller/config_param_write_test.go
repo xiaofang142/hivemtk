@@ -138,8 +138,8 @@ func TestUpdateAcceptsEveryScalarJSONShape(t *testing.T) {
 		{"int 数字载荷（前端 el-input-number 的形状）", "bridge", "ingest_max_body_bytes", "8388608", "8388608"},
 		{"int 字符串载荷", "bridge", "ingest_max_messages", "500", "500"},
 		{"float 数字载荷", "agent_llm", "temperature", "0.7", "0.7"},
-		{"duration 数字载荷（裸数字按秒）", "bridge", "sse_heartbeat_interval", "30", "30"},
-		{"duration 带单位字符串载荷", "bridge", "sse_heartbeat_interval", `"30s"`, "30s"},
+		{"duration 数字载荷（裸数字按秒）", "bridge", "online_grace_window", "30", "30"},
+		{"duration 带单位字符串载荷", "bridge", "online_grace_window", `"30s"`, "30s"},
 		{"bool 布尔载荷（前端 el-switch 的形状）", "cache", "faq_answer_enabled", "false", "false"},
 		{"bool 字符串载荷", "cache", "faq_answer_enabled", `"true"`, "true"},
 		{"string 字符串载荷", "lead", "industry_profile", `"制造业咨询"`, "制造业咨询"},
@@ -291,7 +291,7 @@ func TestBulkResetGroup(t *testing.T) {
 	const group = "bridge"
 	// 先把两条改成各自 min（合法、但偏离默认），重置才有的可回。
 	// 顺带确认越界值进不去——否则下面「回到默认」可能是「压根没写进去」的假绿。
-	for key, v := range map[string]string{"ingest_max_messages": "10", "sse_heartbeat_interval": "5"} {
+	for key, v := range map[string]string{"ingest_max_messages": "10", "online_grace_window": "5"} {
 		if code, msg := putValue(t, r, group, key, v); code != 0 {
 			t.Fatalf("前置写入 %s=%s 失败 code=%d msg=%q", key, v, code, msg)
 		}
@@ -306,7 +306,7 @@ func TestBulkResetGroup(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("整组重置失败 code=%d msg=%q", code, msg)
 	}
-	for key, want := range map[string]string{"ingest_max_messages": "200", "sse_heartbeat_interval": "15"} {
+	for key, want := range map[string]string{"ingest_max_messages": "200", "online_grace_window": "15"} {
 		if got := storedValue(t, db, group, key); got != want {
 			t.Errorf("整组重置后 %s = %q，期望默认 %q", key, got, want)
 		}

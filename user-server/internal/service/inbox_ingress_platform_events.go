@@ -16,8 +16,6 @@ import (
 // 三类事件三种处置，唯一共同点是「都不产生一条新消息」：
 //   - edited   → 用平台内容覆盖原消息（只认 inbound：编辑的是客户发来的那条）；
 //   - deleted  → 标记平台撤回（专用方法，不复用只认 outbound 的 MarkRecalled）；
-//   - 其余（reaction / 成员 / 机器人 / 交互回调）→ 只写审计，不改消息表、不计未读。
-// 审计是同步写：总线可能丢，但「谁入群了、谁点了哪个按钮」必须留证据。
 
 func (s *InboxIngressService) handlePlatformEvent(ctx context.Context, event *model.MessageEvent, result *InboxIngressResult) (*InboxIngressResult, error) {
 	accountID := extraString(event, "account_id")
@@ -46,7 +44,6 @@ func (s *InboxIngressService) handlePlatformEvent(ctx context.Context, event *mo
 		result.Accepted = ok
 		result.Reason = "deleted"
 	case model.EventTypeInteractionCallback:
-		// 证据链事务（specs/024 三审 T209 契约）：交互登记 + 审计同提交/同回滚；
 		// 任一故障必须明确拒绝（平台重投由幂等键兜底，不会风暴）。
 		var evErr error
 		result.Accepted = true
@@ -61,8 +58,6 @@ func (s *InboxIngressService) handlePlatformEvent(ctx context.Context, event *mo
 		result.Reason = event.EventType
 	}
 
-	// 审计是证据链的一部分（specs/024 三审 T209）：写失败必须拒绝，不再静默放行
-	//（旧口径「审计失败不阻断」与证据完整性矛盾——审计写不进去 = 事件没留证）。
 	if err := s.recordChannelEventAudit(ctx, event, accountID, result.RouteRuleID); err != nil {
 		result.Accepted = false
 		return result, err
@@ -119,8 +114,6 @@ func (s *InboxIngressService) recordInteractionCallback(ctx context.Context, eve
 		}
 		row.Payload[k] = v
 	}
-	// 交互登记 + 审计**同事务**（specs/024 三审 T209 契约）：交互及其审计必须
-	// 同提交或同回滚，否则证据链出现「有点击没审计」的半证据。
 	created, err := s.interactionRepo.RecordCallbackWithAudit(ctx, row, buildChannelEventAuditRow(ctx, event, accountID, result.RouteRuleID))
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("channel", event.Channel).
@@ -152,8 +145,6 @@ func tenantEventKey(ctx context.Context, event *model.MessageEvent) uint {
 	return 0
 }
 
-// buildChannelEventAuditRow 平台事件审计行的单一构造点（recordChannelEventAudit 与
-// 交互事务共用，保证两处审计口径逐字段一致）。
 func buildChannelEventAuditRow(ctx context.Context, event *model.MessageEvent, accountID string, routeRuleID uint) *model.ChannelEventAudit {
 	return &model.ChannelEventAudit{
 		TenantID:       tenantEventKey(ctx, event),
@@ -185,12 +176,6 @@ func (s *InboxIngressService) MarkInteractionAnswered(ctx context.Context, chann
 	return ok
 }
 
-// recordChannelEventAudit 幂等写一条平台事件审计；失败只记日志——
-// 审计写不进去不能让平台回调整体失败（否则平台会无限重投）。
-// recordChannelEventAudit 幂等写一条平台事件审计。
-//
-// 口径升级（specs/024 三审 T209 契约）：审计是证据链的一部分，写失败必须拒绝
-// （返回 error，由 handlePlatformEvent 置 Accepted=false）——「审计失败静默放行」
 // 会让平台事件无证可查；平台重投由幂等键兜底，不会风暴。
 func (s *InboxIngressService) recordChannelEventAudit(ctx context.Context, event *model.MessageEvent, accountID string, routeRuleID uint) error {
 	if s == nil || s.auditRepo == nil || event == nil {

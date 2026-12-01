@@ -1,6 +1,6 @@
 # ADR-006: LLM 选型与多模型路由
 
-- **状态**：✅ Accepted（合并到 `docs/operations/AI_AGENT_PERF_DEPLOY.md`）
+- **状态**：✅ Accepted
 - **范围**：user-server 的所有 LLM 调用
 - **原始编号**：DOC-LLM-001
 

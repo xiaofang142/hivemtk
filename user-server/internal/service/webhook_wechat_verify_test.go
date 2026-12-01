@@ -31,48 +31,36 @@ func newWechatVerifyService(t *testing.T, accounts ...*model.WechatAccount) *Web
 	return NewWebhookService()
 }
 
-// TestVerify_Wechat_NoSecretConfiguredRejects 未配置 secret：fail-closed 拒绝验签。
-//
-// 历史沿革（勿回退）：本用例原名 ..._Skips，断言「未配置 secret 时跳过验签」（fail-open）。
-// 后生产代码（internal/service/webhook.go:479-489）改为 fail-closed，理由充分 ——
-// 公开 webhook 在无 secret 时放行，等于任何人都能伪造上行消息注入系统。
-// 因此本用例同步改为断言「拒绝」，仅在显式 ALLOW_INSECURE_WEBHOOK=true 时才允许放行。
-func TestVerify_Wechat_NoSecretConfiguredRejects(t *testing.T) {
-	svc := newWechatVerifyService(t)
-	defer svc.Stop(context.Background())
+// 通用 Verify 已退役 provider 验签；公开入口仍须先通过 controller 身份闸。
+func TestVerify_Wechat_ProviderSecretNotRequired(t *testing.T) {
+	t.Setenv("ALLOW_INSECURE_WEBHOOK", "false")
+	svc := &WebhookService{}
 
 	ok, err := svc.Verify(context.Background(), ChannelWechat, "9",
 		[]byte(`{}`), map[string]string{}, nil)
-	if err == nil {
-		t.Fatal("未配置 secret 时应拒绝验签（fail-closed），实际未返回错误")
-	}
-	if ok {
-		t.Fatal("未配置 secret 时不得放行 —— fail-open 属安全缺陷，可被任意伪造上行消息")
+	if err != nil || !ok {
+		t.Fatalf("Verify 不应依赖退役的 provider secret: ok=%v err=%v", ok, err)
 	}
 }
 
-// TestVerify_Wechat_InsecureEscapeHatch 仅当显式 ALLOW_INSECURE_WEBHOOK=true 时才放行。
-//
-// 这条逃生通道是给本地联调用的，必须有测试钉住「默认不生效」，
-// 否则一旦默认值被改，线上会在无验签状态下静默放行全部 webhook。
-func TestVerify_Wechat_InsecureEscapeHatch(t *testing.T) {
+// 旧开关不再影响通用 Verify；专用握手 helper 保留自己的算法契约。
+func TestVerify_Wechat_RetiredProviderFlagDoesNotAffectVerify(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
 
-	svc := newWechatVerifyService(t)
-	defer svc.Stop(context.Background())
+	svc := &WebhookService{}
 
 	ok, err := svc.Verify(context.Background(), ChannelWechat, "9",
 		[]byte(`{}`), map[string]string{}, nil)
 	if err != nil {
-		t.Fatalf("显式开启 ALLOW_INSECURE_WEBHOOK 后不应报错，实际 %v", err)
+		t.Fatalf("旧开关不得影响 provider Verify，实际 %v", err)
 	}
 	if !ok {
-		t.Fatal("显式开启 ALLOW_INSECURE_WEBHOOK 后应放行")
+		t.Fatal("provider Verify 已退役，不应受旧开关影响")
 	}
 }
 
-// TestVerify_Wechat_ConfiguredTokenPasses 已配置 token：合法签名通过
-func TestVerify_Wechat_ConfiguredTokenPasses(t *testing.T) {
+// 独立 verifyWechat helper 仍必须验证合法/伪造摘要，不能随 provider 入口退役而删掉。
+func TestVerifyWechatHelper_ConfiguredTokenPasses(t *testing.T) {
 	svc := newWechatVerifyService(t, &model.WechatAccount{
 		ID: 3, AppID: "wx1", AppSecret: "sec", Token: "my-t" + "oken", Status: "active",
 	})
@@ -80,15 +68,13 @@ func TestVerify_Wechat_ConfiguredTokenPasses(t *testing.T) {
 
 	ts, nonce := "1700000000", "nonce-abc"
 	sig := wechatSignature("my-token", ts, nonce)
-	ok, err := svc.Verify(context.Background(), ChannelWechat, "3",
+	token, _ := svc.getWechatSecrets(context.Background(), "3")
+	ok := verifyWechat(token,
 		[]byte(`{}`), map[string]string{
 			"X-Wechat-Timestamp": ts,
 			"X-Wechat-Nonce":     nonce,
 			"X-Wechat-Signature": sig,
-		}, nil)
-	if err != nil {
-		t.Fatalf("verify: %v", err)
-	}
+		})
 	if !ok {
 		t.Fatal("W-6 未达成：已配置 token 的合法签名未通过")
 	}
@@ -97,12 +83,12 @@ func TestVerify_Wechat_ConfiguredTokenPasses(t *testing.T) {
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(bad)) == 1 {
 		t.Fatal("test self-check failed: signatures should differ")
 	}
-	okBad, _ := svc.Verify(context.Background(), ChannelWechat, "3",
+	okBad := verifyWechat(token,
 		[]byte(`{}`), map[string]string{
 			"X-Wechat-Timestamp": ts,
 			"X-Wechat-Nonce":     nonce,
 			"X-Wechat-Signature": bad,
-		}, nil)
+		})
 	if okBad {
 		t.Error("伪造签名不应通过")
 	}

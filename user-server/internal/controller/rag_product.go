@@ -31,7 +31,7 @@ func (c *RagProductController) List(ctx *gin.Context) {
 	// knowledge 控制器同口径脱敏；路由已升 admin（frontend_aliases.go）。
 	sanitized := make([]*model.RagProduct, 0, len(products))
 	for _, p := range products {
-		sanitized = append(sanitized, p.SanitizeForResponse())
+		sanitized = append(sanitized, model.SanitizeRagProductForResponse(p))
 	}
 	response.Success(ctx, sanitized, "ok")
 }
@@ -62,7 +62,7 @@ func (c *RagProductController) Get(ctx *gin.Context) {
 		response.Error(ctx, http.StatusNotFound, err.Error())
 		return
 	}
-	response.Success(ctx, p.SanitizeForResponse(), "ok")
+	response.Success(ctx, model.SanitizeRagProductForResponse(p), "ok")
 }
 
 func (c *RagProductController) Create(ctx *gin.Context) {
@@ -79,7 +79,7 @@ func (c *RagProductController) Create(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, p.SanitizeForResponse(), "ok")
+	response.Success(ctx, model.SanitizeRagProductForResponse(&p), "ok")
 }
 
 func (c *RagProductController) Update(ctx *gin.Context) {
@@ -94,7 +94,7 @@ func (c *RagProductController) Update(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, p.SanitizeForResponse(), "ok")
+	response.Success(ctx, model.SanitizeRagProductForResponse(&p), "ok")
 }
 
 func (c *RagProductController) Delete(ctx *gin.Context) {

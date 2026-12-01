@@ -51,8 +51,6 @@ var fileURLTargets = []fileURLTarget{
 	{"materials", "url"},
 	{"message_hub", "media_url"},
 	{"session_messages", "media_url"},
-	{"unified_messages", "media_url"},
-	{"unified_replies", "media_url"},
 	{"knowledge_documents", "file_url"},
 	{"asset_bundles", "cover_image"},
 	{"browser_sessions", "final_screenshot_url"},

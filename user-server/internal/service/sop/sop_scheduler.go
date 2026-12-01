@@ -234,7 +234,9 @@ func (s *SOPScheduler) dispatchAutoSOPs(ctx context.Context) {
 		return
 	}
 	for _, agent := range list {
-		s.tryExecute(ctx, agent)
+		if _, err := s.tryExecute(ctx, agent); err != nil {
+			logger.Errorf("[SOPScheduler] 自动 SOP %d 本轮未完成派发，下轮重试: %v", agent.ID, err)
+		}
 	}
 }
 
