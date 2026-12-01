@@ -47,7 +47,10 @@ func startTenantScopedOutboundReclaim(gormDB *gorm.DB) {
 		return
 	}
 
-	task := service.NewOutboundReclaimTask(repository.NewMessageHubRepositoryWithDB(gormDB))
+	task := service.NewOutboundReclaimTask(
+		repository.NewMessageHubRepositoryWithDB(gormDB),
+		service.NewBridgeAccountOutboundAuthorizerForDB(gormDB),
+	)
 	utils.SafeGo(context.Background(), "outbound_reclaim.loop", func(ctx context.Context) {
 		ticker := time.NewTicker(outboundReclaimInterval)
 		defer ticker.Stop()

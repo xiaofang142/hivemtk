@@ -13,6 +13,7 @@ type OutboundReclaimTask struct {
 	repo         *repository.MessageHubRepository
 	claimTimeout time.Duration
 	staleAfter   time.Duration
+	authorizer   BridgeCapabilityAuthorizer
 }
 
 // OutboundStaleAfterDefault 陈旧非终态老化阈值：超过该年龄仍 pending/inflight 的出站行
@@ -20,12 +21,16 @@ type OutboundReclaimTask struct {
 // 七天口径：桥端会话列表的可见窗口（页面/登录态存续）远短于此，能送达的早就送达了。
 const OutboundStaleAfterDefault = 7 * 24 * time.Hour
 
-func NewOutboundReclaimTask(repo *repository.MessageHubRepository) *OutboundReclaimTask {
-	return &OutboundReclaimTask{
+func NewOutboundReclaimTask(repo *repository.MessageHubRepository, authorizers ...BridgeCapabilityAuthorizer) *OutboundReclaimTask {
+	t := &OutboundReclaimTask{
 		repo:         repo,
 		claimTimeout: InboxOutboundClaimTimeout,
 		staleAfter:   OutboundStaleAfterDefault,
 	}
+	if len(authorizers) == 1 {
+		t.authorizer = authorizers[0]
+	}
+	return t
 }
 
 // RunOnce 跑一轮三步回收，返回 (超时回收数, 到界升级数, 陈旧老化数)。
@@ -34,7 +39,7 @@ func (t *OutboundReclaimTask) RunOnce(ctx context.Context) (reclaimed, exhausted
 	if t == nil || t.repo == nil {
 		return 0, 0, 0, nil
 	}
-	return NewOutboundDeliveryService(t.repo).ReclaimOutbound(ctx, t.claimTimeout, t.staleAfter)
+	return NewOutboundDeliveryService(t.repo, t.authorizer).ReclaimOutbound(ctx, t.claimTimeout, t.staleAfter)
 }
 
 var outboundReclaimDisabledOnce sync.Once

@@ -10,6 +10,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 // bridgeAccountLookup / bridgeChannelLookup 只取授权所需的只读方法，便于单测注入。
@@ -30,6 +32,14 @@ func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
 	return newBridgeAccountOutboundAuthorizer(
 		repository.NewChannelAccountRepository(),
 		repository.NewChannelRepository(),
+	)
+}
+
+// NewBridgeAccountOutboundAuthorizerForDB 用显式句柄构造，供启动期后台任务使用。
+func NewBridgeAccountOutboundAuthorizerForDB(gormDB *gorm.DB) BridgeCapabilityAuthorizer {
+	return newBridgeAccountOutboundAuthorizer(
+		repository.NewChannelAccountRepositoryWithDB(gormDB),
+		repository.NewChannelRepositoryWithDB(gormDB),
 	)
 }
 
