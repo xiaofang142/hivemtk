@@ -90,6 +90,47 @@ func TestRecheck_LastInboundWithinWindow_TriggersAI(t *testing.T) {
 	}
 }
 
+// TestRecheck_LastInboundIsBridgeHistory_NoTrigger 验证扩展 history 行（bridge=true 且无
+// ingress_entry）即使方向可信、在窗口内，也不会被 recheck 回锅触发 AI；实时帧行照常补触发。
+func TestRecheck_LastInboundIsBridgeHistory_NoTrigger(t *testing.T) {
+	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	now := time.Now()
+	db.Create(&model.MessageHub{
+		MsgID: "mh:hist#1", Platform: "xiaohongshu", AccountID: "acc1",
+		Direction: "inbound", MsgType: "text", SenderID: "cust1",
+		SenderName: "客户A", Content: "能详细介绍吗",
+		ConversationID: "conv-recheck-hist", SentAt: now.Add(-1 * time.Second),
+		Extra: map[string]any{"bridge": true, "sender_type": "customer", "direction_observed": "customer"},
+	})
+	db.Create(&model.MessageHub{
+		MsgID: "mh:live", Platform: "xiaohongshu", AccountID: "acc1",
+		Direction: "inbound", MsgType: "text", SenderID: "cust1",
+		SenderName: "客户A", Content: "能详细介绍吗",
+		ConversationID: "conv-recheck-live", SentAt: now.Add(-1 * time.Second),
+		Extra: map[string]any{"bridge": true, "ingress_entry": "gateway", "sender_type": "customer", "direction_observed": "customer"},
+	})
+
+	mc := cache.NewMemoryCache()
+	defer mc.Close()
+	svc := NewInboxIngressService()
+	svc.cache = mc
+	tr := &fakeAITrigger{}
+	svc.SetAITrigger(tr)
+
+	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-recheck-hist", "")
+	if tr.called != 0 {
+		t.Fatalf("扩展 history 行不应被 recheck 补触发 AI，实际 %d 次", tr.called)
+	}
+
+	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-recheck-live", "")
+	if tr.called != 1 {
+		t.Fatalf("实时帧入站行应照常补触发 AI 1 次，实际 %d 次", tr.called)
+	}
+	if tr.lastConv != "conv-recheck-live" {
+		t.Fatalf("补触发 conversationID 应为 conv-recheck-live，实际 %q", tr.lastConv)
+	}
+}
+
 // TestRecheck_LastInboundOutsideWindow_NoTrigger 验证最后一条 inbound 超 5min 窗口时不补触发。
 func TestRecheck_LastInboundOutsideWindow_NoTrigger(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})

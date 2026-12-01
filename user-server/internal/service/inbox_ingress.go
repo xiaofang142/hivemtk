@@ -306,6 +306,21 @@ func hubDirectionUnverified(hub *model.MessageHub) bool {
 	return strings.EqualFold(strings.TrimSpace(s), "unknown")
 }
 
+// hubIsBridgeHistoryRow 判断已落库行是否来自扩展帧的 history 数组（channelgw.HistoryToEvent）。
+// 实时帧（ToEvent）同时带 bridge=true 与 ingress_entry=gateway；history 行只有 bridge=true。
+// history 只落库不触发 AI，recheck 也不能把它回锅成待回复消息：扩展重扫时会把旧气泡以
+// `#n` 重新上报，落库时间是扫描时间，看起来像刚到的客户消息。
+func hubIsBridgeHistoryRow(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	if b, _ := hub.Extra["bridge"].(bool); !b {
+		return false
+	}
+	_, live := hub.Extra["ingress_entry"]
+	return !live
+}
+
 // followSignalOfEvent 从事件 Extra 提取 M-6 关注信号（未标记返回空串）。
 // 键经 channelgw 显式白名单（IngestExtraAllowKeys）透传，键名与扩展端 follow-signal.js 一致。
 func followSignalOfEvent(event *model.MessageEvent) (marked bool, signal string) {
@@ -1229,6 +1244,13 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 			Str("conv_id", conversationID).
 			Str("msg_id", last.MsgID).
 			Msg("[Inbox][Recheck] 最后一条入站方向不可信，跳过补触发")
+		return
+	}
+	if hubIsBridgeHistoryRow(last) {
+		logger.Ctx(ctx).Info().
+			Str("conv_id", conversationID).
+			Str("msg_id", last.MsgID).
+			Msg("[Inbox][Recheck] 最后一条入站是扩展历史行（只落库不触发 AI），跳过补触发")
 		return
 	}
 
