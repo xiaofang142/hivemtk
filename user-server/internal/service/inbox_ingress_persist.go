@@ -400,6 +400,12 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
 	}
+	if (event.SenderType == "self" || event.SenderType == "agent") && looksDegenerateText(event.Content) {
+		logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
+			Int("content_runes", len([]rune(event.Content))).
+			Msg("[Inbox] 跳过退化的历史自发言文本：疑似模型重复拼接")
+		return nil
+	}
 
 	if s.hubRepo != nil && event.EventID != "" {
 		if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {

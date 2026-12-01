@@ -146,6 +146,9 @@ func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope 
 		if !historyRowDirectionVerified(row.SourceMetadata) {
 			continue
 		}
+		if looksDegenerateText(row.Content) {
+			continue
+		}
 		messages = append(messages, row.ContextMessage)
 	}
 	var out []agentcontext.ContextMessage

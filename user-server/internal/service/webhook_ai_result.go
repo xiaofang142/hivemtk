@@ -115,6 +115,17 @@ func (s *WebhookService) deliverAIResult(
 				Msg("[Webhook] LLM 判定本轮无需回复（NO_REPLY）——不发送不落库")
 			return
 		}
+		if looksDegenerateText(result.Reply) {
+			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
+				Status: model.ConversationDispositionSkipped, Reason: "degenerate_reply",
+			})
+			recordDecision("degenerate_reply", tracing.StatusSkipped, false, nil)
+			logger.Ctx(ctx).Warn().Int("answer_attempt", attempt+1).
+				Str("channel", string(req.channel)).Str("conv_id", req.hub.ConversationID).
+				Int("reply_runes", len([]rune(result.Reply))).
+				Msg("[Webhook] 检出重复拼接的退化回复——丢弃，不发送客户")
+			return
+		}
 		if !result.AIReplied || (strings.TrimSpace(result.Reply) == "" && len(result.Cards) == 0) {
 			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
 				Status: model.ConversationDispositionSkipped, Reason: "no_answer",
