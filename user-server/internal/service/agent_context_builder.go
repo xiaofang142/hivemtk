@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -142,6 +143,9 @@ func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, e
 func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope agentcontext.ConversationScope, memberships []model.ConversationMembership) []agentcontext.ContextMessage {
 	messages := make([]agentcontext.ContextMessage, 0, len(rows))
 	for _, row := range rows {
+		if !historyRowDirectionVerified(row.SourceMetadata) {
+			continue
+		}
 		messages = append(messages, row.ContextMessage)
 	}
 	var out []agentcontext.ContextMessage
@@ -165,6 +169,16 @@ func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope 
 		return out[i].SentAt.Before(out[j].SentAt)
 	})
 	return out
+}
+
+func historyRowDirectionVerified(metadata map[string]string) bool {
+	if len(metadata) == 0 {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(metadata["sender_type"]), "unknown") {
+		return false
+	}
+	return !strings.EqualFold(strings.TrimSpace(metadata["direction_observed"]), "unknown")
 }
 
 func builderCanSee(msg agentcontext.ContextMessage, currentSenderID string) bool {

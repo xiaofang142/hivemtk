@@ -222,6 +222,8 @@ func historyMessageFromHub(hub model.MessageHub) HistoryMessage {
 	copyHubStringExtra(hub.Extra, metadata, "channel_msg_id")
 	copyHubStringExtra(hub.Extra, metadata, "trace_id")
 	copyHubStringExtra(hub.Extra, metadata, "media_url")
+	copyHubStringExtra(hub.Extra, metadata, "sender_type")
+	copyHubStringExtra(hub.Extra, metadata, "direction_observed")
 
 	return HistoryMessage{
 		ContextMessage: agentcontext.ContextMessage{
