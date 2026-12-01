@@ -585,9 +585,9 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if parent == nil || it == nil {
 		return nil
 	}
-	ts := time.UnixMilli(it.Timestamp)
-	if it.Timestamp == 0 {
-		ts = time.Now()
+	var ts time.Time
+	if it.Timestamp != 0 {
+		ts = time.UnixMilli(it.Timestamp)
 	}
 	convKey := firstNonEmpty(parent.ConversationKey, parent.ConversationID)
 	isGroup := it.IsGroup || parent.IsGroup || isGroupConversationKey(convKey) || sagexConversationIsGroup(parent.ownExtra())
