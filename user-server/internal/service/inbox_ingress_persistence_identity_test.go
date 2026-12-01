@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
@@ -121,6 +122,40 @@ func TestIngressPersistenceDoesNotAcceptRollbackText(t *testing.T) {
 			t.Cleanup(func() { db.Callback().Create().Remove(callback) })
 			if err := persist(companionPersistenceEvent("first", "account", 17)); !errors.Is(err, failure) {
 				t.Fatalf("persist error = %v, want original rollback failure", err)
+			}
+		})
+	}
+}
+
+func TestIngressPersistenceKeepsBoundTenantIdentity(t *testing.T) {
+	for _, path := range []string{"direct", "inbox", "history"} {
+		t.Run(path, func(t *testing.T) {
+			svc, db, _ := companionPersistenceService(t, path)
+			ctx := tenant.WithTenantID(context.Background(), 501)
+			event := companionPersistenceEvent("bound-tenant-event", "account", 17)
+			persist := func() error { return svc.persistMessage(ctx, event) }
+			if path == "history" {
+				persist = func() error { return svc.persistHistoryMessage(ctx, event, "inbound") }
+			}
+			if err := persist(); err != nil {
+				t.Fatal(err)
+			}
+			var row model.MessageHub
+			if err := db.Where("msg_id = ?", event.EventID).First(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+			if row.TenantID != 501 {
+				t.Fatalf("persisted tenant = %d, want 501", row.TenantID)
+			}
+			if existing, err := svc.findIngressEvent(ctx, event, event.EventID); err != nil || existing == nil || existing.ID != row.ID {
+				t.Fatalf("identity lookup = %+v, error = %v", existing, err)
+			}
+			if err := persist(); err != nil {
+				t.Fatalf("replay failed: %v", err)
+			}
+			var count int64
+			if err := db.Model(&model.MessageHub{}).Count(&count).Error; err != nil || count != 1 {
+				t.Fatalf("persisted rows = %d, error = %v, want 1", count, err)
 			}
 		})
 	}

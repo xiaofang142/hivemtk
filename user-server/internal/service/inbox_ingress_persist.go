@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/websocket"
@@ -102,6 +103,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		MsgID:     firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
 		Platform:  event.Channel,
 		AccountID: accountID,
+		TenantID:  tenant.WriteTenantID(ctx),
 		Direction: direction,
 		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
 		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
@@ -528,6 +530,7 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		MsgID:     firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
 		Platform:  event.Channel,
 		AccountID: accountID,
+		TenantID:  tenant.WriteTenantID(ctx),
 		Direction: direction,
 		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
 		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
