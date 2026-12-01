@@ -40,3 +40,16 @@ func TestHandoffCheckRules_EscalationFailureLeavesNoDecisionMarker(t *testing.T)
 		t.Errorf("升级失败仍写了 %d 条决策记录 ⇒ 下一轮会把它当成已应用跳过（F-S017-04 回归）", decisions)
 	}
 }
+
+func TestHandoffDecisionIDFitsColumn(t *testing.T) {
+	id := handoffDecisionID("escalate_24h", "sess_really_long_identifier_that_exceeds_column_width_0123456789")
+	if len(id) > 64 || len(id) == 0 {
+		t.Fatalf("decision id length = %d, want 1..64", len(id))
+	}
+	if id != handoffDecisionID("escalate_24h", "sess_really_long_identifier_that_exceeds_column_width_0123456789") {
+		t.Fatal("decision id must be deterministic")
+	}
+	if got := truncateHandoffRunes("abcdef", 3); got != "abc" {
+		t.Fatalf("truncateRunes = %q", got)
+	}
+}

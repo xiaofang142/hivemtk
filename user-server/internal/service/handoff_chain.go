@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,11 +200,11 @@ func (s *HandoffChainService) matchRule(rule HandoffRule, sess struct {
 func (s *HandoffChainService) applyRule(ctx context.Context, rule HandoffRule, sessionID string) error {
 
 	record := model.HandoffDecisionRecord{
-		DecisionID:   rule.ID + "_" + sessionID,
+		DecisionID:   handoffDecisionID(rule.ID, sessionID),
 		SessionID:    sessionID,
-		Reason:       rule.Action + "_by_rule:" + rule.ID,
+		Reason:       truncateHandoffRunes(rule.Action+"_by_rule:"+rule.ID, 64),
 		ReasonDetail: rule.Description,
-		IntentType:   rule.TargetRole,
+		IntentType:   truncateHandoffRunes(rule.TargetRole, 64),
 	}
 
 	// 顺序：先落副作用（升级），再写决策记录。
@@ -281,4 +283,19 @@ func sortHandoffRules(rules []HandoffRule) {
 			rules[j-1], rules[j] = rules[j], rules[j-1]
 		}
 	}
+}
+
+// handoffDecisionID 生成固定 64 字符以内的幂等键；sessionID 可能长达 128，
+// 直接拼接会触发 handoff_decisions.decision_id varchar(64) 写入失败。
+func handoffDecisionID(ruleID, sessionID string) string {
+	sum := sha256.Sum256([]byte(ruleID + "|" + sessionID))
+	return "hd_" + hex.EncodeToString(sum[:20])
+}
+
+func truncateHandoffRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
