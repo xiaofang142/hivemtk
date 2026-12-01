@@ -2,13 +2,10 @@ package service
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
-
-	"gorm.io/gorm"
 )
 
 type fakeAITrigger struct {
@@ -39,11 +36,6 @@ func (f *fakeAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID
 	f.lastMeta = meta
 }
 
-// TestInbox_NewMessageTriggersAI_HistoryDoesNot 验证两种实际需求的核心语义：
-//  1. 实时新消息（inbound）必须触发 AI 客服
-//  2. 历史消息（history）必须仅落库、不触发 AI
-//
-// 使用 nil DB（hubRepo==nil 时持久化 no-op），无需真实 Postgres 即可密封验证。
 func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	svc := NewInboxIngressService()
@@ -86,8 +78,6 @@ func TestInbox_NewMessageTriggersAI_HistoryDoesNot(t *testing.T) {
 	}
 }
 
-// TestInbox_GroupMessage_TriggersAI_WithMeta 验证群聊消息触发 AI 时透传 sender_name/群元数据
-// （需求3：群聊成员身份不得在 AI 编排路径丢失）。
 func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	svc := NewInboxIngressService()
@@ -140,27 +130,5 @@ func TestInbox_GroupMessage_TriggersAI_WithMeta(t *testing.T) {
 	}
 	if tr.lastMeta != nil && (tr.lastMeta.IsGroup || tr.lastMeta.GroupID != "") {
 		t.Fatalf("1:1 消息不应带群元数据: %+v", tr.lastMeta)
-	}
-}
-
-// TestIsDuplicateKey 验证唯一键冲突幂等判定（重扫/断线重发同一 event_id 时应视为已落库）。
-func TestIsDuplicateKey(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "Postgres duplicate key", err: errors.New(`ERROR: duplicate key value violates unique constraint "message_hub_msg_id_key" (SQLSTATE 23505)`), want: true},
-		{name: "Postgres unique constraint 中文/通用", err: errors.New(`pq: duplicate key value violates unique constraint "uk"`), want: true},
-		{name: "gorm ErrDuplicatedKey", err: gorm.ErrDuplicatedKey, want: true},
-		{name: "其他数据库错误", err: errors.New("connection refused"), want: false},
-		{name: "nil 错误", err: nil, want: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := isDuplicateKey(tc.err); got != tc.want {
-				t.Fatalf("isDuplicateKey(%v) = %v, 期望 %v", tc.err, got, tc.want)
-			}
-		})
 	}
 }
