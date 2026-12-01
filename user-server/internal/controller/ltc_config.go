@@ -62,7 +62,7 @@ func ltcConfigView(cfg *service.LTCConfig, guarded map[service.LTCStage]int) gin
 		"threshold_bounds": service.LTCKnownThresholdBounds(),
 	}
 	if cfg.Degraded {
-		view["degrade_reason"] = cfg.DegradeReason
+		view["degrade_reason"] = "配置读取异常，当前按默认关闭策略处理，请联系管理员查看服务日志"
 	}
 	return view
 }
@@ -112,7 +112,7 @@ func (c *LTCConfigController) Put(ctx *gin.Context) {
 		"effective":     ltcConfigView(svc.Config(ctx.Request.Context()), middleware.LTCGuardedRoutes()),
 	}
 	if res.AuditError != "" {
-		out["audit_error"] = res.AuditError
+		out["audit_error"] = "配置已生效，但审计记录写入失败，请联系管理员查看服务日志"
 	}
 	response.Success(ctx, out, "ltc.config 已更新")
 }

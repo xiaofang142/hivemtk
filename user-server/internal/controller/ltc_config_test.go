@@ -100,8 +100,8 @@ func TestLTCConfigView_DegradedReadKeepsFaultVisible(t *testing.T) {
 	cfg.Degraded = true
 	cfg.DegradeReason = "读取 ltc.config 失败：connection reset"
 	view := ltcConfigView(cfg, nil)
-	if r, _ := view["degrade_reason"].(string); !strings.Contains(r, "connection reset") {
-		t.Errorf("degrade_reason=%v，只喊坏了不给原因，运维还得再来问一次", view["degrade_reason"])
+	if r, _ := view["degrade_reason"].(string); !strings.Contains(r, "服务日志") || strings.Contains(r, "connection reset") {
+		t.Errorf("degrade_reason=%v，应提示故障与排查位置并隐藏底层错误", view["degrade_reason"])
 	}
 	if on, _ := view["enabled"].(bool); on {
 		t.Error("降级读把 enabled 渲染成 true")
