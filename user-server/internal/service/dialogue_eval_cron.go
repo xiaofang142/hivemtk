@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -27,14 +28,36 @@ func NewDialogueEvalCron() *DialogueEvalCron {
 		svc:  NewDialogueEvalService(GlobalBadCaseService()),
 		stop: make(chan struct{}),
 	}
-	c.runFn = func(ctx context.Context) error {
-		_, err := tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
-			_, err := c.svc.RunGoldEvaluation(ctx, "dialogue_gold_"+time.Now().Format("20060102"), 20)
-			return 0, err
-		})
-		return err
-	}
+	c.runFn = c.runOnce
 	return c
+}
+
+// runOnce 一轮租户 Fanout。抽成方法是为了让测试能直接驱动「定时任务这一轮
+// 到底写了什么」——F-S065-02 的验收点之一是 cron 在无 candidate 时不得写 1.0。
+func (c *DialogueEvalCron) runOnce(ctx context.Context) error {
+	_, err := tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
+		runs, err := c.svc.RunGoldEvaluation(ctx, "dialogue_gold_"+time.Now().Format("20060102"), 20)
+		if err != nil {
+			return 0, err
+		}
+		persisted, selfcheck := 0, 0
+		for _, r := range runs {
+			if r == nil {
+				continue
+			}
+			if r.Ephemeral || r.Mode == model.DialogueEvalModeSelfCheck {
+				selfcheck++
+				continue
+			}
+			persisted++
+		}
+		logger.Ctx(ctx).Info().
+			Int("persisted_runs", persisted).
+			Int("selfcheck_markers", selfcheck).
+			Msg("[dialogue_eval_cron] 本轮完成（selfcheck 表示没有候选、未产生评测分）")
+		return int64(persisted), nil
+	})
+	return err
 }
 
 // Start 启动（每日 03:55 首跳——错开 rag_eval 的 03:40——过后每 24h 执行）。

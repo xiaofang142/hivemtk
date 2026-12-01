@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"hivemtk-user/internal/aiagent/eval"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 
@@ -46,7 +47,37 @@ func (c *DialogueEvalController) Run(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	response.Success(ctx, runs, "评测完成")
+	response.Success(ctx, runs, dialogueEvalRunMessage(runs))
+}
+
+// dialogueEvalRunMessage HTTP 响应文案按运行性质标注：没有候选时明确告诉调用方
+// 这是 fixture-selfcheck / 无模型读数，而不是「评测完成」——避免 1.0 假绿从
+// controller 文案再流出去一次。
+func dialogueEvalRunMessage(runs []*model.DialogueEvalRun) string {
+	selfcheck, persisted, control := false, 0, 0
+	for _, r := range runs {
+		if r == nil {
+			continue
+		}
+		if r.Ephemeral || r.Mode == model.DialogueEvalModeSelfCheck {
+			selfcheck = true
+			continue
+		}
+		persisted++
+		if r.Mode == model.DialogueEvalModeDegradedControl {
+			control++
+		}
+	}
+	switch {
+	case selfcheck && persisted == 0:
+		return "没有候选样本，仅完成 fixture 自检（未写入评测结果）"
+	case selfcheck:
+		return "没有候选样本，基线相已跳过；仅写入 fixture 退化对照（无模型读数）"
+	case persisted > 0 && control == persisted:
+		return "评测完成（仅 fixture 退化对照，无候选模型输出）"
+	default:
+		return "评测完成"
+	}
 }
 
 // @Summary      查询对话评测运行列表
