@@ -1472,3 +1472,20 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **2026-12-01 13:51:07Z 追加部署**：`73be24d89 fix(inbox): never overwrite group names with sender names`，二进制 `881e3a681430071a`，镜像 `71c98ca774c406995e8`，回滚点 `rollback-20261201-214955`；定向测试 `CustomerName|Inbox|SyncGap` 通过。
 
 **当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50。小红书 `hello → AI 回复 → delivered` 已验证；抖音待真实新消息验证单条正常回复。
+
+## 2026-12-01 22:00–22:26 链 A — LLM 配额止血与群聊线索隔离
+
+**部署**：
+- `77afd5e88 fix(lead): skip group noise before lead-mining LLM`，二进制 `9d897e9381a39b97`，镜像 `35c368a0b995f0609ff`，回滚点 `rollback-20261201-221848`。
+- `8fd425f6e fix(channelgw): infer sagex groups from raw conversation type`，二进制 `700e094859e7b09c`，镜像 `8ae8b12efbe79af2cbd`，容器启动 `2026-12-01T14:26:08Z`，回滚点 `rollback-20261201-222454`。
+
+**修复**：
+- SageX 群消息可从 `raw_event.conversation.type=group` 推断群身份（此前群键改为哈希后，群退化成私聊，进入线索尾判）。
+- 线索挖掘在 `Enqueue` 与 `process` 入口跳过 `hub.IsGroup`：群消息只入库/展示，不再对每条群消息调用 LLM 终判。
+- 禁用规则时清尾判水位，避免同一末消息每 5 秒重放。
+
+**处置与验证**：
+- `low_cost` 场景首选改为 `platform-dashscope`（独立 qwen-plus 配额）；`lead.llm_refine_enabled` 与 rules 13/14 已重新开启。
+- 修复前启用 3 分钟：尾判重放 483、429 617、all providers failed 142；修复后启用 150 秒：尾判重放 48（仅 2 个 `c:` 键），429=0、all providers failed=0。
+- 群类型修正后重启，两个 `c:` 键消失；近 4 分钟尾判/429/fallback 均为 0。
+- 生产数据：`117bd008…` 528 行、`42c42976…` 70 行补 `is_group=true, group_id=conversation_id`；收件箱名称稳定为“成都非正常人类精神研究院”与“QQ群 42c42976”，全库空名 0。
