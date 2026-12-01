@@ -155,8 +155,6 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "unsupported bridge channel"})
 		return
 	}
-	// F-S056-02：出站认领必须用识别码证明的账号行，不能拿客户端自报的 (channel, account)
-	// 直接当队列键——否则持有任一账号识别码就能读走同租户另一个账号的待发正文。
 	canonicalChannel, canonicalAccount, terr := BindBridgeRequestIdentity(c, channel, accountID)
 	if terr != nil {
 		bridgeOutboxError("identity_mismatch")
@@ -164,7 +162,6 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		return
 	}
 	channel, accountID = canonicalChannel, canonicalAccount
-	// off 模式身份解析不写回租户（保持入站/WS 既有语义），但出站认领必须带租户。
 	ctx := bindBridgeOutboundTenant(c.Request.Context())
 	c.Request = c.Request.WithContext(ctx)
 	if accountID == "" {
@@ -180,9 +177,11 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "channel required"})
 		return
 	}
-	// 轮询即“账号仍在同步”的证据，先刷新在线位再取消息：
-	// outbox 为空与有待投在这里语义相同，都表示客户端存活。
-	touchBridgeAccountOnline(ctx, channel, accountID)
+	if err := touchBridgeAccountOnline(ctx, channel, accountID); err != nil {
+		bridgeOutboxError("online_state_unavailable")
+		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "message": "online state unavailable"})
+		return
+	}
 	logger.Ctx(ctx).Info().
 		Str("module", "bridge").
 		Str("event", "http_outbox_request").
