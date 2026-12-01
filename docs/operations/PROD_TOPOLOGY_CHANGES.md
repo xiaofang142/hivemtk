@@ -1496,3 +1496,16 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - 线索终判新增 `leadMiningSkipHub`：群聊、非文本消息、纯媒体占位（`[图片]/[表情]/[动画表情]` 等）直接跳过，不再消耗共享 LLM 配额。
 - 部署后重新开启 `lead.llm_refine_enabled=true`，近 3 分钟 `尾判重放 / 429 / all providers failed` 计数为 **0**。
 - 近 10 分钟入站：微信 232、QQ 45，全部 `received`；收件箱 `2232=成都非正常人类精神研究院`、`2339=QQ群 42c42976`，全库空名 0。
+
+## 2026-12-01 15:29:26Z 链 A — 媒体占位不入库、非文本不触发 AI
+
+**部署**：`3b8356683 fix(inbox): drop media placeholders and skip AI for non-text`，二进制 `60331dcb4d83a7a1`，镜像 `e2cf95e679cd2e63967`，回滚点 `rollback-20261201-232812`。
+
+**修复**：
+- 纯媒体占位（`[图片]/[表情]/[动画表情]/[语音]/[视频]/[文件]/[撤回]` 等）在持久化前直接跳过，不写 `message_hub`、不占收件箱预览。
+- 有 `MediaURL` 的真实图片/文件仍入库；`[图片] 文字` 这类带正文的消息不误杀。
+- 非文本消息（image/video/voice/audio/file/emoji/sticker/media）正常入库，但不触发 AI。
+
+**验证**：
+- 部署后 90 秒：新增文本入站 7 条（personal_wx），媒体占位 0 条；部署窗口 `tenant_unresolved` 仅重启瞬时。
+- 近 6 分钟 `429 / all providers failed` 计数 0。
