@@ -3,6 +3,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -48,13 +49,11 @@ func TestTouchLastSync_MarksChannelOnline(t *testing.T) {
 	}
 }
 
-// TestTouchLastSync_UnknownAccountNoop 不存在的渠道不得报错：心跳写的是订阅者的状态，
-// 账号行尚未注册（首帧未到）时静默通过即可。
-func TestTouchLastSync_UnknownAccountNoop(t *testing.T) {
+func TestTouchLastSync_UnknownAccountNotFound(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.BridgeAccount{})
 	repo := NewBridgeAccountRepository(db)
-	if err := repo.TouchLastSync(context.Background(), "douyin", "acc-none"); err != nil {
-		t.Errorf("无对应账号行时 TouchLastSync 报错: %v", err)
+	if err := repo.TouchLastSync(context.Background(), "douyin", "acc-none"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("无对应账号行时 TouchLastSync 应返回不存在: %v", err)
 	}
 }
 

@@ -223,9 +223,10 @@ func (s *InboxIngressService) AckOutboundDelivered(ctx context.Context, channel,
 }
 
 type AckOutboundItem struct {
-	MsgID  string `json:"msg_id"`
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
+	MsgID          string `json:"msg_id"`
+	Status         string `json:"status"`
+	Error          string `json:"error,omitempty"`
+	TerminalStatus string `json:"terminal_status,omitempty"`
 }
 
 type AckOutboundResult struct {
@@ -333,16 +334,17 @@ func (s *InboxIngressService) ackOutboundDetailed(
 		h := rows[i]
 		hubByMsgID[h.MsgID] = &h
 	}
+	terminalEvidence := outboundAckTerminalEvidence(rows)
 
 	toAck := make([]string, 0, len(deduped))
 	for _, id := range deduped {
-		h, exists := hubByMsgID[id]
+		_, exists := hubByMsgID[id]
 		if !exists {
 			result.Items = append(result.Items, AckOutboundItem{MsgID: id, Status: model.BridgeAckStatusNotFound})
 			result.NotFoundCount++
 			continue
 		}
-		if h.Status == terminalStatus {
+		if terminalEvidence[id] == terminalStatus {
 			result.Items = append(result.Items, AckOutboundItem{MsgID: id, Status: model.BridgeAckStatusDuplicate})
 			result.DuplicateCount++
 			continue
@@ -367,6 +369,16 @@ func (s *InboxIngressService) ackOutboundDetailed(
 		result.AffectedCount = int(affected)
 		for _, id := range updatedIDs {
 			updatedIDSet[id] = struct{}{}
+		}
+		currentRows, readErr := s.hubRepo.GetByMsgIDsInScopeWithConv(ctx, channel, accountID, conversationID, toAck)
+		if readErr != nil {
+			return nil, readErr
+		}
+		for _, id := range toAck {
+			delete(terminalEvidence, id)
+		}
+		for id, status := range outboundAckTerminalEvidence(currentRows) {
+			terminalEvidence[id] = status
 		}
 
 		for _, id := range toAck {
@@ -429,6 +441,9 @@ func (s *InboxIngressService) ackOutboundDetailed(
 		default:
 			finalItems = append(finalItems, item)
 		}
+	}
+	for i := range finalItems {
+		finalItems[i].TerminalStatus = terminalEvidence[finalItems[i].MsgID]
 	}
 	result.Items = finalItems
 	result.AckedItemsCount = ackedItemsCount

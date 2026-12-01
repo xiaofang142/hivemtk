@@ -680,23 +680,7 @@ func (h *BridgeIngestHandler) HandleGateway(c *gin.Context) {
 		h.AckBridgeOutbox(c)
 		return
 	case "heartbeat":
-		ident, _ := BridgeIdentityFromContext(c)
-		channel := NormalizeBridgeChannel(req.Channel)
-		accountID := strings.TrimSpace(req.AccountID)
-		if ident != nil {
-			if channel == "" {
-				channel = ident.Channel
-			}
-			if accountID == "" {
-				accountID = ident.AccountID
-			}
-		}
-		if channel != "" && accountID != "" {
-			if _, err := bindBridgeTenant(c, channel, accountID); err == nil {
-				touchBridgeAccountOnline(c.Request.Context(), channel, accountID)
-			}
-		}
-		c.JSON(http.StatusOK, gin.H{"schema_version": channelbus.SchemaVersion, "status": "ok", "action": "heartbeat"})
+		h.handleGatewayHeartbeat(c, &req)
 		return
 	case "report":
 		h.handleGatewayReport(c, &req)

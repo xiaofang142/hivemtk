@@ -190,20 +190,21 @@ func (r *BridgeAccountRepository) SetOffline(ctx context.Context, channel, accou
 		Updates(map[string]any{"status": "offline", "last_sync_at": now}).Error
 }
 
-// TouchLastSync 心跳/活跃：刷新最后同步时间，并连带翻回在线位。
-//
-// 只写时间戳不够：status 停在 SetOffline 写下的 "offline" 后再无人改写，
-// 于是 isOnlineByLastSync 第一句就判离线，管理面与回扫的在线门读到的都是假值。
-// 心跳即在线是 SetOffline 的对偶。
 func (r *BridgeAccountRepository) TouchLastSync(ctx context.Context, channel, accountID string) error {
 	now := time.Now()
-	dbCtx := context.Background()
-	if ctx != nil {
-		dbCtx = context.WithoutCancel(ctx)
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return r.db.WithContext(dbCtx).Model(&model.BridgeAccount{}).
+	result := r.db.WithContext(ctx).Model(&model.BridgeAccount{}).
 		Where("channel = ? AND account_id = ?", channel, accountID).
-		Updates(map[string]any{"last_sync_at": now, "status": "online"}).Error
+		Updates(map[string]any{"last_sync_at": now, "status": "online"})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // OnlineGraceWindow status 为 online 时，last_sync_at 距今多久内仍算在线。

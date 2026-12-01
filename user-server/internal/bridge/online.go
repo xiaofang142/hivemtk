@@ -2,26 +2,34 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"gorm.io/gorm"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// bridgeAccountStateWriteTimeout 在线位落库的写超时：状态写不进去只报警，绝不断流。
 const bridgeAccountStateWriteTimeout = 2 * time.Second
 
-// touchBridgeAccountOnline 刷新账号在线位（status + last_sync_at）。
-func touchBridgeAccountOnline(ctx context.Context, channel, accountID string) {
+func touchBridgeAccountOnline(ctx context.Context, channel, accountID string) error {
 	if GlobalBridgeAccountRepo == nil || channel == "" || accountID == "" {
-		return
+		return errors.New("bridge account storage or identity unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeAccountStateWriteTimeout)
 	defer cancel()
-	if err := GlobalBridgeAccountRepo.TouchLastSync(wctx, channel, accountID); err != nil {
+	err := GlobalBridgeAccountRepo.TouchLastSync(wctx, channel, accountID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = GlobalBridgeAccountRepo.Upsert(wctx, BridgeAccountUpsert{Channel: channel, AccountID: accountID, Status: "online"})
+	}
+	if err != nil {
 		logger.Ctx(wctx).Warn().Err(err).
 			Str("channel", channel).Str("account_id", accountID).
 			Msg("[Bridge] 在线位刷新失败（status/last_sync_at 未落库）")
 	}
+	return err
 }
 
 // OutboundPushClaimer 是 service 侧出站认领能力的接口锚点。
