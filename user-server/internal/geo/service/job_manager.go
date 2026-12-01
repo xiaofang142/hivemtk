@@ -243,21 +243,10 @@ func SetGeoJobModuleGate(fn func(ctx context.Context, workerName string) bool) {
 	jobModuleGate = fn
 }
 
-// SetupGeoJobs 由 cron.InitCron 调用：清理僵尸 running 记录、
-// 读取持久化调度配置并注册全部 GEO 任务。
 func SetupGeoJobs(sched JobScheduler) {
 	m := GetGeoJobManager()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	// 平台级启动兜底：geo_job_runs 是租户表，进程重启后残留的 running 记录要跨
-	// 全租户清理；本函数由 cron.InitCron 启动期调用，context.Background() 无租户
-	// 绑定，TENANT_MODE=on 时 FailStaleRunning（update）被隔离 callback fail-closed
-	// （生产日志实证："[GEO Jobs] 清理僵尸运行记录失败"）。走 tenant.WithSystemScope
-	// 平台级豁免通道（与 migration/健康检查同类）。
-	if err := m.runRepo.FailStaleRunning(tenant.WithSystemScope(context.Background())); err != nil {
-		logger.Warn(fmt.Sprintf("[GEO Jobs] 清理僵尸运行记录失败: %v", err))
-	}
 
 	m.sched = sched
 	m.setup = true
@@ -420,6 +409,13 @@ func (m *JobManager) startJobForTenant(def geoJobDef, ctx context.Context, trigg
 				flag.Store(false)
 			}
 		}()
+		recoveryCtx, cancel := context.WithTimeout(tenant.WithTenantID(context.WithoutCancel(ctx), tid), geoJobTerminalWriteTimeout)
+		err := m.runRepo.FailInterrupted(recoveryCtx, def.Name, time.Now().Add(-def.Timeout-geoJobTerminalWriteTimeout))
+		cancel()
+		if err != nil {
+			logger.Error(err, fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）回收旧运行记录失败，跳过本次触发", def.Name, tid))
+			return false
+		}
 	}
 
 	run := &model.GeoJobRun{
@@ -531,7 +527,7 @@ func (m *JobManager) execute(def geoJobDef, runID uint, trigger string, ctx cont
 
 	if runID > 0 {
 		if err := m.runRepo.Finish(terminalCtx, runID, status, runeTruncate(summary, 2000), runeTruncate(errMsg, 2000), duration); err != nil {
-			logger.Error(err, fmt.Sprintf("[GEO Jobs] 任务 %s 回写运行记录失败", def.Name))
+			logger.Error(err, fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d run_id=%d）回写运行记录失败", def.Name, tid, runID))
 		}
 	}
 	logger.Info(fmt.Sprintf("[GEO Jobs] 任务 %s（租户 %d）完成（trigger=%s status=%s 用时=%dms）%s",

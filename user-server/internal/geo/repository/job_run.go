@@ -2,23 +2,22 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
 
-// GeoJobRunRepository 定时任务运行历史仓储
 type GeoJobRunRepository interface {
 	Create(ctx context.Context, run *model.GeoJobRun) error
 	Finish(ctx context.Context, id uint, status, summary, errMsg string, durationMs int64) error
 	List(ctx context.Context, jobName string, page, limit int) ([]*model.GeoJobRun, int64, error)
 	Latest(ctx context.Context, jobName string) (*model.GeoJobRun, error)
-	// FailStaleRunning 启动兜底：进程重启后残留的 running 记录置为 failed
-	FailStaleRunning(ctx context.Context) error
-	// DeleteBefore 清理历史（保留窗口控制）
+	FailInterrupted(ctx context.Context, jobName string, startedBefore time.Time) error
 	DeleteBefore(ctx context.Context, before time.Time) error
 }
 
@@ -30,7 +29,6 @@ func NewGeoJobRunRepository() GeoJobRunRepository {
 	return &geoJobRunRepo{db: _db.GetDB()}
 }
 
-// NewGeoJobRunRepositoryWithDB 创建指定数据库连接的实例（用于测试）
 func NewGeoJobRunRepositoryWithDB(db *gorm.DB) GeoJobRunRepository {
 	return &geoJobRunRepo{db: db}
 }
@@ -53,7 +51,6 @@ func (r *geoJobRunRepo) Finish(ctx context.Context, id uint, status, summary, er
 	if res.Error != nil {
 		return res.Error
 	}
-	// 0 行说明记录已被清理或不属于本租户：不能当作回写成功。
 	if res.RowsAffected == 0 {
 		return gorm.ErrRecordNotFound
 	}
@@ -93,13 +90,17 @@ func (r *geoJobRunRepo) Latest(ctx context.Context, jobName string) (*model.GeoJ
 	return &run, nil
 }
 
-func (r *geoJobRunRepo) FailStaleRunning(ctx context.Context) error {
+func (r *geoJobRunRepo) FailInterrupted(ctx context.Context, jobName string, startedBefore time.Time) error {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || jobName == "" || startedBefore.IsZero() {
+		return errors.New("回收运行记录必须指定租户、任务及超时边界")
+	}
 	now := time.Now()
 	return r.db.WithContext(ctx).Model(&model.GeoJobRun{}).
-		Where("status = ?", "running").
+		Where("tenant_id = ? AND job_name = ? AND status = ? AND started_at < ?", tid, jobName, "running", startedBefore).
 		Updates(map[string]any{
 			"status":      "failed",
-			"error":       "进程重启，运行中断",
+			"error":       "运行终态未完成回写，执行结果未知",
 			"finished_at": &now,
 		}).Error
 }
