@@ -1364,3 +1364,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **验证**：`go build ./...` / `go vet ./...` / `go test ./internal/controller/` 通过（DB 门禁类失败为环境缺 `POSTGRES_TEST_PASSWORD`，非代码问题）。
 
 **发布**：链 A 二进制 sha256 `89fd33f38c35631c…`，镜像 `a0bcfba29be8de33421`，回滚点镜像 `mtk-user-server:rollback-20261130-165351` / 二进制 `user-server.bak-20261130-165351`，容器内+公网 health 200，公开口令探针 GREEN。
+
+## 2026-12-01 15:39–15:55 链 A/B/C/D 发版 — 四链路消息旅程统一 + 扩展 1.3.14 + webhook 恢复列补齐
+
+**变更**：`8d76332a0`（含合并上游 `5ae40773f`）发布四链路统一、访客 WS 移除、Bridge Frame/SSE 残骸删除、`unified_messages` 物理删除（迁移 111）、`MessageHistoryReader` 改名、在线探针与访客 token 修复。Bridge 扩展 `1.3.14`（package/manifest/CHANGELOG 三处同步）。
+
+**链 A**：`./deploy/deploy-api.sh` rc=0；二进制 sha256 `1af62be661cca10a…`，运行镜像 `sha256:b8744d29f4014990e4befe0273d01ad01e2965877ea2ac7ebed449c6285eacd9`，容器启动 `2026-12-01T07:45:02.957…Z`；回滚点镜像 `mtk-user-server:rollback-20261201-153920` / 二进制 `user-server.bak-20261201-153920`；容器内 + 公网 health ok，默认口令探针 GREEN。
+
+**DB 修复**：上线后发现 `webhook_events` 缺 `recovery_attempts/last_error/dead_lettered_at`，恢复扫描持续报 42703。已幂等执行 `migrations/112_webhook_events_recovery_columns.sql` 并建 `dead_lettered_at` 索引，错误停止；该迁移随本次提交入库。
+
+**链 B/C**：扩展 `1.3.14` 构建并原地 reload，回读版本 1.3.14；平台上链成功（资产 ID `ast-general-d7724207f4d9dd3e38`，状态 approved，批量上架 200）。回验用户端页面时登录态失效，页面停在登录页，未能完成页面级确认。
+
+**链 D**：`user-web` 入口 `assets/index-YbqoOfqi.js`，公网/远端/本地一致；`embed-sdk` IIFE sha256 `991a148665b8c7f6b94ce6f5a3b8aae2d1d487baace3060d188e62f988f085e8`，公网 200 且与本地一致；快照 `user-web.snapshot-20261201-154628.tgz`、`user-server.embed-sdk-dist.snapshot-20261201-154628.tgz`；`.user.ini` unlink rc=23 为宝塔保护文件，无害。
+
+**SageX**：`wx-v20261130.1` / `qq-v20261130.1` 已用 `adb install -r` 覆盖安装成功。
+
