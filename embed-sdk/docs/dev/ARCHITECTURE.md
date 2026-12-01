@@ -3,7 +3,7 @@
 > **规则级别**: ⭐⭐ 项目级开发文档
 
 > 本文档描述 marketing-chat-widget(embed-sdk) 的整体架构、嵌入时序、与 user-server 的通信链路、跨域安全模型与浏览器兼容性矩阵。
-> 关联文档：[../../README.md](../../README.md)、[../../../docs/operations/CHAT_WIDGET_EMBED.md](../../../docs/operations/CHAT_WIDGET_EMBED.md)、[../../../docs/architecture/adr/ADR-011-chat-widget-embed.md](../../../docs/architecture/adr/ADR-011-chat-widget-embed.md)
+> 关联文档：[../../README.md](../../README.md)、[../../../docs/architecture/adr/ADR-011-chat-widget-embed.md](../../../docs/architecture/adr/ADR-011-chat-widget-embed.md)
 
 ---
 

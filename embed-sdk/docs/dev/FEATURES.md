@@ -3,7 +3,7 @@
 > **规则级别**: ⭐⭐ 项目级开发文档
 
 > 本清单枚举 embed-sdk 的全部功能特性、配置项、事件回调、安全特性与测试覆盖。
-> 关联文档：[../../README.md](../../README.md)、[./ARCHITECTURE.md](./ARCHITECTURE.md)、[./DEVELOPMENT.md](./DEVELOPMENT.md)、[./CONVENTIONS.md](./CONVENTIONS.md)、[../../../docs/operations/CHAT_WIDGET_EMBED.md](../../../docs/operations/CHAT_WIDGET_EMBED.md)
+> 关联文档：[../../README.md](../../README.md)、[./ARCHITECTURE.md](./ARCHITECTURE.md)、[./DEVELOPMENT.md](./DEVELOPMENT.md)、[./CONVENTIONS.md](./CONVENTIONS.md)
 
 ---
 

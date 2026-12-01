@@ -3,7 +3,7 @@
 > **规则级别**: ⭐⭐ 项目级开发文档
 
 > 本手册面向 embed-sdk 的二次开发者，覆盖环境准备、命令、目录导航、集成方式、新功能流程、测试、构建发布与调试技巧。
-> 关联文档：[../../README.md](../../README.md)、[./ARCHITECTURE.md](./ARCHITECTURE.md)、[./CONVENTIONS.md](./CONVENTIONS.md)、[./FEATURES.md](./FEATURES.md)、[../../../docs/operations/CHAT_WIDGET_EMBED.md](../../../docs/operations/CHAT_WIDGET_EMBED.md)
+> 关联文档：[../../README.md](../../README.md)、[./ARCHITECTURE.md](./ARCHITECTURE.md)、[./CONVENTIONS.md](./CONVENTIONS.md)、[./FEATURES.md](./FEATURES.md)
 
 ---
 

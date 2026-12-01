@@ -1,5 +1,7 @@
 # OneID 体系 — 反复论证与优化方案
 
+> **历史分析（`report`，2026-12-01 整理）**：本文保留早期源码审查与优化取舍，以下“现状”和缺陷描述仅对应原分析时点，不代表当前仍然成立。引用结论前请核对现行源码和验证证据；配套设计见 [oneid-architecture.md](./oneid-architecture.md)。
+
 > 配套 [oneid-architecture.md](./oneid-architecture.md)。本文基于源码逐点论证现状，指出风险，并给出可落地的优化方案（按优先级排序）。
 
 ---

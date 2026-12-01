@@ -54,13 +54,13 @@
 | 文档 | 描述 |
 |------|------|
 | [architecture/README.md](architecture/README.md) | 架构层导航（总览 / 深度解析 / 多租户与部署形态 / 模块专题 / ADR） |
-| [architecture/UNIFIED_CHANNEL_MESSAGE_BUS.md](architecture/UNIFIED_CHANNEL_MESSAGE_BUS.md) | 统一渠道消息总线协议：三层架构、数据流、协议 v2、合规矩阵（渠道账号/消息上报/下行/ack/收件箱/识别） |
+| [architecture/MESSAGE_BUS.md](architecture/MESSAGE_BUS.md) | 消息总线与四链路唯一权威文档 |
 | [integration/PILOT-CONTRACT.md](integration/PILOT-CONTRACT.md) | EC-00 试点启动基线、身份映射、PilotContract v1、00-A/B/C 模拟门与验证边界 |
 | [architecture/TENANT_MODE_REVIEW.md](architecture/TENANT_MODE_REVIEW.md) | 多租户文档口径与授权策略复核（009 · C4） |
 | [architecture/部署方案_用户端.md](architecture/部署方案_用户端.md) | 用户端部署架构 |
 | [architecture/HOST_INFERENCE_PLAN.md](architecture/HOST_INFERENCE_PLAN.md) | llama.cpp 推理方案 |
 | [architecture/adr/](architecture/adr/) | 架构决策记录 |
-| [channel-onboarding.md](channel-onboarding.md) | 渠道接入手册（六触点清单 + curl 冒烟；specs/024 T1203，配套机器门 `scripts/check_im_touchpoints.py`） |
+| [handbook/OPERATIONS-FOR-HUMANS.md](handbook/OPERATIONS-FOR-HUMANS.md) | 渠道接入与日常运营，渠道接入步骤见 §7.1 |
 
 ---
 
@@ -88,7 +88,7 @@
 
 | 文档 | 描述 |
 |------|------|
-| [operations/CHAT_WIDGET_EMBED.md](operations/CHAT_WIDGET_EMBED.md) | Chat Widget 嵌入 SDK 接入指南（`embed-sdk`，ADR-011） |
+| [embed-sdk/README.md](../embed-sdk/README.md) | Chat Widget 嵌入 SDK 接入指南（`embed-sdk`，ADR-011） |
 | [architecture/adr/ADR-011-chat-widget-embed.md](architecture/adr/ADR-011-chat-widget-embed.md) | ADR-011：Chat Widget 嵌入方案决策记录 |
 | [architecture/FRP私域部署指南.md](architecture/FRP私域部署指南.md) | FRP 内网穿透私域部署指南 |
 | [operations/reverse-proxy/frpc.toml.template](operations/reverse-proxy/frpc.toml.template) | frpc 客户端配置模板 |
@@ -98,7 +98,7 @@
 ## 八、相关资源
 
 - [ADR 决策记录](architecture/adr/) — 架构决策历史
-- [Bridge 运行手册](operations/Bridge_Runbook.md) — Bridge 桥接模块（内部设计稿 docs/bridge/ 按 .gitignore 只留本地，不入库）
+- [Bridge 开发手册](../user-web/bridge/docs/dev/DEVELOPMENT.md) — HiveBridge 蜂桥扩展的环境、构建、测试与调试入口
 - [AI 功能清单基线](architecture/AI_CORE_FEATURE_INVENTORY.md) — AI 核心链路功能点 F1-F15 / 短板 G1-G12 事实来源（源码实测）
 
 ---

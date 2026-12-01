@@ -270,7 +270,7 @@ npm run test:e2e:ui
 - 路由：`/chat/embed/default`（默认渠道）
 - 路由：`/chat/embed/:channel_ref`（指定渠道）
 - 嵌入 SDK 配套：[../embed-sdk](../embed-sdk/)
-- 嵌入接入文档：[../docs/operations/CHAT_WIDGET_EMBED.md](../docs/operations/CHAT_WIDGET_EMBED.md)
+- 嵌入接入文档：[embed-sdk 接入指南](../embed-sdk/README.md)
 
 ```html
 <iframe src="https://your-domain/#/chat/embed/default" style="width:0;height:0;border:0;"></iframe>
@@ -315,7 +315,7 @@ npm run test:e2e:ui
 - 仓库根 [README](../README.md)
 - 菜单 / 路由清单 [./MENU_SPEC.md](docs/ui-inventory/MENU_SPEC.md)
 - 架构图 [../docs/architecture/ARCHITECTURE_DIAGRAM.md](../docs/architecture/ARCHITECTURE_DIAGRAM.md)
-- 嵌入聊天窗接入 [../docs/operations/CHAT_WIDGET_EMBED.md](../docs/operations/CHAT_WIDGET_EMBED.md)
+- 嵌入聊天窗接入 [embed-sdk 接入指南](../embed-sdk/README.md)
 - 嵌入 SDK [../embed-sdk](../embed-sdk/)
 - 后端服务 [../user-server](../user-server/)
 

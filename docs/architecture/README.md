@@ -1,8 +1,8 @@
 # HiveMtk 架构层导航（docs/architecture/）
 
-> 本页是 `hivemtk/docs/architecture/` 的分层索引，补齐此前「架构文档散落、无层内导航」的缺口。
-> 权威入口仍是顶层 [`docs/INDEX.md`](../INDEX.md)；本页只做层内归类，不重复造数。
-> 基线：`hivemtk/` 仓库 main，复核 2026-10-24。ADR 决策记录见 [`adr/README.md`](adr/README.md)。
+> 本页是 `hivemtk-user/docs/architecture/` 的分层索引，按主题区分维护中的资料与历史报告。
+> 用户端总入口仍是 [`docs/INDEX.md`](../INDEX.md)；本页只做层内归类，不重复造数。
+> 最近整理：2026-12-01。历史报告中的计数、缺口和验证结论须按原记录时点阅读；ADR 决策记录见 [`adr/README.md`](adr/README.md)。
 
 ## 一、总览与基线
 
@@ -11,9 +11,8 @@
 | [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) | 系统级架构图（C4 Model）· 命名铁律 E6/E7 权威源 |
 | [GO_FIVE_LAYER_ARCHITECTURE.md](GO_FIVE_LAYER_ARCHITECTURE.md) | Go 五层架构编码规范（最高约束） |
 | [AI_CORE_FEATURE_INVENTORY.md](AI_CORE_FEATURE_INVENTORY.md) | AI 核心链路功能点清单（F1–F15 / 短板 G1–G12） |
-| [FEATURE_INVENTORY_R39.md](FEATURE_INVENTORY_R39.md) | 全功能清单与架构图（R39） |
+| [FULL_FEATURE_INVENTORY.md](FULL_FEATURE_INVENTORY.md) | 跨域功能与架构导航，计数按文内快照时间使用 |
 | [GEO_FEATURE_INVENTORY.md](GEO_FEATURE_INVENTORY.md) | GEO 模块全景清单 |
-| [ALL_ENDS_CAPABILITY_ANALYSIS.md](ALL_ENDS_CAPABILITY_ANALYSIS.md) | 全端点能力分析 |
 
 ## 二、深度解析
 
@@ -25,7 +24,6 @@
 | [intent_unify_plan.md](intent_unify_plan.md) | intent_records / intent_logs 整合方案 |
 | [pg_enum_strategy.md](pg_enum_strategy.md) | PostgreSQL ENUM 策略 |
 | [LLM_BILLING_FLOW.md](LLM_BILLING_FLOW.md) | LLM 计费流程 |
-| [ORDER_WEBHOOK_SIGNATURE.md](ORDER_WEBHOOK_SIGNATURE.md) | 订单回调签名 |
 | [PLATFORM_USER_COMMUNICATION.md](PLATFORM_USER_COMMUNICATION.md) | 平台用户通信 |
 | [CONTENT_MODERATION_RESEARCH.md](CONTENT_MODERATION_RESEARCH.md) | 内容审核调研 |
 | [MODULAR_MODULES.md](MODULAR_MODULES.md) | 模块化订阅模块 |
@@ -51,15 +49,24 @@
 | 文档 | 说明 |
 |---|---|
 | [BROWSER_AUTOMATION.md](BROWSER_AUTOMATION.md) | 浏览器自动化权威合并文档（Master） |
-| [BROWSER_AUTOMATION_R25_CHAIN_AUDIT.md](BROWSER_AUTOMATION_R25_CHAIN_AUDIT.md) | 浏览器自动化 R25 全链路审计 |
 | [MESSAGE_BUS.md](MESSAGE_BUS.md) | 消息总线与四链路唯一权威文档 |
-| [R38_MODULE_INVENTORY.md](R38_MODULE_INVENTORY.md) | R38 模块清单 |
-| [R38_COMPETITIVE_DECISIONS.md](R38_COMPETITIVE_DECISIONS.md) | R38 吸收/废弃决策表 |
-| [R38_RED_TEAM_REVIEW.md](R38_RED_TEAM_REVIEW.md) | R38 决策表二次论证 |
 
 ## 五、ADR 决策记录
 
-入口：[adr/README.md](adr/README.md)。现有 ADR-001、002、004~017（ADR-003 缺号不复用）；新增从 ADR-018 起。
+入口：[adr/README.md](adr/README.md)。已有 ADR-018；新增前核对 ADR 索引与实际文件，不复用缺号或现有编号。
+
+## 六、历史阶段报告
+
+下列文档保留独有论证、取舍或验收证据，状态为 `report`。它们不充当当前实现和未完成事项的总清单。
+
+| 文档 | 记录用途 |
+|---|---|
+| [ALL_ENDS_CAPABILITY_ANALYSIS.md](ALL_ENDS_CAPABILITY_ANALYSIS.md) | 2026-10-18 全端能力与计数快照 |
+| [BROWSER_AUTOMATION_R25_CHAIN_AUDIT.md](BROWSER_AUTOMATION_R25_CHAIN_AUDIT.md) | R25 浏览器自动化审计与后续 Master 的证据来源 |
+| [R38_MODULE_INVENTORY.md](R38_MODULE_INVENTORY.md) | R38 初始模块盘点 |
+| [R38_COMPETITIVE_DECISIONS.md](R38_COMPETITIVE_DECISIONS.md) | R38 吸收／废弃取舍 |
+| [R38_RED_TEAM_REVIEW.md](R38_RED_TEAM_REVIEW.md) | R38 红队论证与当轮留项 |
+| [FEATURE_INVENTORY_R39.md](FEATURE_INVENTORY_R39.md) | R39 功能快照与仍被引用的缺口编号 |
 
 ## 相关索引
 

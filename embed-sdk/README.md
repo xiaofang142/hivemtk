@@ -240,7 +240,7 @@ make sdk-build     # 等价于 cd embed-sdk && npm install && npm run build
 - 仓库根 [README](../README.md)
 - user-web 嵌入路由 [../user-web/src/views/chat/embed/Index.vue](../user-web/src/views/chat/embed/Index.vue)
 - 用户端后端 [../user-server](../user-server/)
-- 部署详细文档 [../docs/operations/CHAT_WIDGET_EMBED.md](../docs/operations/CHAT_WIDGET_EMBED.md)
+- 嵌入方案与部署示例 [ADR-011](../docs/architecture/adr/ADR-011-chat-widget-embed.md)
 - 部署方案 [../docs/architecture/部署方案_用户端.md](../docs/architecture/部署方案_用户端.md)
 
 ## 📄 许可证
