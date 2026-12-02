@@ -11,23 +11,23 @@ import (
 )
 
 type fakeAgentContextReader struct {
-	messages []UnifiedMessage
+	messages []HistoryMessage
 	err      error
 	calls    int
-	query    UnifiedMessageQuery
+	query    MessageHistoryQuery
 }
 
-func (f *fakeAgentContextReader) List(_ context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error) {
+func (f *fakeAgentContextReader) List(_ context.Context, query MessageHistoryQuery) ([]HistoryMessage, error) {
 	f.calls++
 	f.query = query
 	if f.err != nil {
 		return nil, f.err
 	}
-	return append([]UnifiedMessage{}, f.messages...), nil
+	return append([]HistoryMessage{}, f.messages...), nil
 }
 
-func builderTestMessage(id, sender, content string, at time.Time, visibility agentcontext.Visibility) UnifiedMessage {
-	return UnifiedMessage{ContextMessage: agentcontext.ContextMessage{
+func builderTestMessage(id, sender, content string, at time.Time, visibility agentcontext.Visibility) HistoryMessage {
+	return HistoryMessage{ContextMessage: agentcontext.ContextMessage{
 		MessageID: id, SenderID: sender, Content: content, SentAt: at,
 		Visibility: visibility, Origin: agentcontext.OriginMessageHub,
 		HistorySource: agentcontext.HistorySourceMessageHub,
@@ -36,7 +36,7 @@ func builderTestMessage(id, sender, content string, at time.Time, visibility age
 
 func TestConversationContextBuilderCrossSessionDM(t *testing.T) {
 	base := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
-	reader := &fakeAgentContextReader{messages: []UnifiedMessage{
+	reader := &fakeAgentContextReader{messages: []HistoryMessage{
 		builderTestMessage("hub:30", "cust", "上一会话的追问", base.Add(-time.Minute), agentcontext.VisibilityPublic),
 		builderTestMessage("hub:20", "bot", "更早的答复", base.Add(-2*time.Minute), agentcontext.VisibilityPublic),
 	}}
@@ -70,7 +70,7 @@ func TestConversationContextBuilderCrossSessionDM(t *testing.T) {
 
 func TestConversationContextBuilderGroupFiltersPrivateHistoryAndFacts(t *testing.T) {
 	base := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
-	reader := &fakeAgentContextReader{messages: []UnifiedMessage{
+	reader := &fakeAgentContextReader{messages: []HistoryMessage{
 		builderTestMessage("hub:11", "u2", "群里公开问题", base.Add(-time.Minute), agentcontext.VisibilityPublic),
 		builderTestMessage("hub:12", "u2", "私下报价秘密", base.Add(-30*time.Second), agentcontext.VisibilityMember),
 	}}

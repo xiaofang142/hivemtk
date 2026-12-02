@@ -5,15 +5,16 @@ import (
 	"errors"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// ConversationContextReader 只暴露构建器需要的历史读口。
 type ConversationContextReader interface {
-	List(ctx context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error)
+	List(ctx context.Context, query MessageHistoryQuery) ([]HistoryMessage, error)
 }
 
 type AgentContextBuilderInput struct {
@@ -24,6 +25,7 @@ type AgentContextBuilderInput struct {
 	SharedBusiness []agentcontext.BusinessFact
 	OlderSummary   *agentcontext.MemorySummary
 	Participants   []agentcontext.Participant
+	Memberships    []model.ConversationMembership
 	PromptVersion  string
 	PolicyKind     string
 	InputBudget    agentcontext.ContextBudget
@@ -56,7 +58,7 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 	if err != nil {
 		return nil, err
 	}
-	history := builderVisibleHistory(rows, input.Current.SenderID)
+	history := builderVisibleHistory(rows, input.Current.SenderID, input.Scope, input.Memberships)
 	customer := builderFilterCustomer(input.Customer, input.Current.SenderID)
 	lead := builderFilterLead(input.Lead, input.Current.SenderID)
 	shared := builderFilterFacts(input.SharedBusiness, input.Current.SenderID)
@@ -104,16 +106,16 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 	})
 }
 
-func builderMessageQuery(input AgentContextBuilderInput) (UnifiedMessageQuery, error) {
+func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, error) {
 	scope := input.Scope
 	if scope.Platform == "" || scope.ChannelAccountID == 0 {
-		return UnifiedMessageQuery{}, errors.New("渠道账号或平台缺失")
+		return MessageHistoryQuery{}, errors.New("渠道账号或平台缺失")
 	}
 	if scope.IsGroup && scope.GroupID == "" {
-		return UnifiedMessageQuery{}, errors.New("群聊缺 group_id 根标识")
+		return MessageHistoryQuery{}, errors.New("群聊缺 group_id 根标识")
 	}
 	if !scope.IsGroup && scope.ConversationID == "" && scope.StablePeerID == "" {
-		return UnifiedMessageQuery{}, errors.New("单聊缺稳定会话标识")
+		return MessageHistoryQuery{}, errors.New("单聊缺稳定会话标识")
 	}
 	limit := input.Limit
 	if limit <= 0 {
@@ -127,18 +129,33 @@ func builderMessageQuery(input AgentContextBuilderInput) (UnifiedMessageQuery, e
 	if scope.IsGroup {
 		conversationID = ""
 	}
-	return UnifiedMessageQuery{
+	return MessageHistoryQuery{
 		TenantID: scope.TenantID, Platform: scope.Platform, AccountIDs: accountIDs,
 		IsGroup: scope.IsGroup, ConversationID: conversationID,
 		GroupID: scope.GroupID, StablePeerID: scope.StablePeerID, Limit: limit,
 	}, nil
 }
 
-func builderVisibleHistory(rows []UnifiedMessage, currentSenderID string) []agentcontext.ContextMessage {
-	out := make([]agentcontext.ContextMessage, 0, len(rows))
+func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope agentcontext.ConversationScope, memberships []model.ConversationMembership) []agentcontext.ContextMessage {
+	messages := make([]agentcontext.ContextMessage, 0, len(rows))
 	for _, row := range rows {
-		if builderCanSee(row.ContextMessage, currentSenderID) {
-			out = append(out, row.ContextMessage)
+		if !historyRowDirectionVerified(row.SourceMetadata) {
+			continue
+		}
+		if looksDegenerateText(row.Content) {
+			continue
+		}
+		messages = append(messages, row.ContextMessage)
+	}
+	var out []agentcontext.ContextMessage
+	if scope.IsGroup {
+		out = FilterVisibleGroupMessages(messages, memberships, scope, currentSenderID).Visible
+	} else {
+		out = make([]agentcontext.ContextMessage, 0, len(rows))
+		for _, msg := range messages {
+			if builderCanSee(msg, currentSenderID) {
+				out = append(out, msg)
+			}
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -148,6 +165,16 @@ func builderVisibleHistory(rows []UnifiedMessage, currentSenderID string) []agen
 		return out[i].SentAt.Before(out[j].SentAt)
 	})
 	return out
+}
+
+func historyRowDirectionVerified(metadata map[string]string) bool {
+	if len(metadata) == 0 {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(metadata["sender_type"]), "unknown") {
+		return false
+	}
+	return !strings.EqualFold(strings.TrimSpace(metadata["direction_observed"]), "unknown")
 }
 
 func builderCanSee(msg agentcontext.ContextMessage, currentSenderID string) bool {

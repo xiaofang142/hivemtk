@@ -111,7 +111,11 @@ func AssembleAgentContext(input ContextAssemblerInput) (*AgentConversationContex
 	visibilityProof := "scope_verified"
 	switch input.Policy.Kind {
 	case SourcePolicyGroup:
-		visibilityProof = "group_audienceVerified"
+		if groupAudienceProven(input, kept) {
+			visibilityProof = "group_audienceVerified"
+		} else {
+			visibilityProof = "visibility_unproven"
+		}
 	case SourcePolicyUnproven:
 		visibilityProof = "visibility_unproven"
 	}
@@ -153,6 +157,35 @@ func AssembleAgentContext(input ContextAssemblerInput) (*AgentConversationContex
 			SnapshotAt:           snapshotAt,
 		},
 	}, nil
+}
+
+func groupAudienceProven(input ContextAssemblerInput, kept []ContextMessage) bool {
+	if strings.TrimSpace(input.Scope.GroupID) == "" {
+		return false
+	}
+	if !input.Current.Visibility.IsProven() || !messageVisibleToGroup(input.Current, input.Scope.GroupID) {
+		return false
+	}
+	for _, msg := range kept {
+		if !msg.Visibility.IsProven() || !messageVisibleToGroup(msg, input.Scope.GroupID) {
+			return false
+		}
+	}
+	return true
+}
+
+func messageVisibleToGroup(msg ContextMessage, groupID string) bool {
+	switch msg.Visibility {
+	case VisibilityPublic:
+		return true
+	case VisibilityMember, VisibilityPrivate:
+		for _, audience := range msg.Audience {
+			if strings.TrimSpace(audience) == groupID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func validateAssemblerInput(input ContextAssemblerInput) error {

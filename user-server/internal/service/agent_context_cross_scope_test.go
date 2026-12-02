@@ -13,11 +13,11 @@ import (
 type crossScopeReader struct {
 	wantAccount string
 	wantGroup   string
-	rows        []UnifiedMessage
-	queries     []UnifiedMessageQuery
+	rows        []HistoryMessage
+	queries     []MessageHistoryQuery
 }
 
-func (r *crossScopeReader) List(_ context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error) {
+func (r *crossScopeReader) List(_ context.Context, query MessageHistoryQuery) ([]HistoryMessage, error) {
 	r.queries = append(r.queries, query)
 	if len(query.AccountIDs) != 1 || query.AccountIDs[0] != r.wantAccount {
 		return nil, fmt.Errorf("读取器收到越权账号: %v", query.AccountIDs)
@@ -25,7 +25,7 @@ func (r *crossScopeReader) List(_ context.Context, query UnifiedMessageQuery) ([
 	if r.wantGroup != "" && query.GroupID != r.wantGroup {
 		return nil, fmt.Errorf("读取器收到越权群: %q", query.GroupID)
 	}
-	out := make([]UnifiedMessage, 0, len(r.rows))
+	out := make([]HistoryMessage, 0, len(r.rows))
 	for _, row := range r.rows {
 		if row.AccountID != r.wantAccount {
 			continue
@@ -38,8 +38,8 @@ func (r *crossScopeReader) List(_ context.Context, query UnifiedMessageQuery) ([
 	return out, nil
 }
 
-func crossScopeMessage(id, account, group, sender, content string) UnifiedMessage {
-	return UnifiedMessage{
+func crossScopeMessage(id, account, group, sender, content string) HistoryMessage {
+	return HistoryMessage{
 		ContextMessage: agentcontext.ContextMessage{
 			MessageID:  id,
 			SenderID:   sender,
@@ -91,7 +91,7 @@ func TestCrossAccountSameCustomerContextIsolation(t *testing.T) {
 		}},
 	}
 
-	rows := []UnifiedMessage{
+	rows := []HistoryMessage{
 		crossScopeMessage("hub:1", "11", "", "oneid-1", "账号A历史"),
 		crossScopeMessage("hub:2", "12", "", "oneid-1", "账号B历史"),
 	}
@@ -130,7 +130,7 @@ func TestCrossGroupContextIsolation(t *testing.T) {
 	scopeB := base
 	scopeB.GroupID = "group-2"
 
-	rows := []UnifiedMessage{
+	rows := []HistoryMessage{
 		crossScopeMessage("hub:g1", "21", "group-1", "u1", "群1消息"),
 		crossScopeMessage("hub:g2", "21", "group-2", "u1", "群2消息"),
 	}

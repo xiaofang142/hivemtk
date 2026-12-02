@@ -1,14 +1,13 @@
 package service
 
 import (
+	"fmt"
 	"strings"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// salesGenerateDispatchCallContext 返回销售生成场景的 canonical 续接键与幂等键。
-// 同一个总线 session 下 sales_generate 拥有独立状态行，不与其他执行场景串链。
 func salesGenerateDispatchCallContext(req *SalesRequest, step string) (sessionRef, idempotencyKey string) {
 	if req == nil {
 		return "", ""
@@ -16,7 +15,7 @@ func salesGenerateDispatchCallContext(req *SalesRequest, step string) (sessionRe
 	sessionRef = strings.TrimSpace(req.BusLLMSessionID)
 	messageID := strings.TrimSpace(req.MessageID)
 	if view := req.ContextView; view != nil {
-		if key := strings.TrimSpace(view.Scope.BusLLMSessionID); key != "" {
+		if key := validatedLLMSessionRef(view, view.Scope.BusLLMSessionID); key != "" {
 			sessionRef = key
 		}
 		if id := strings.TrimSpace(view.Current.MessageID); id != "" {
@@ -32,8 +31,6 @@ func salesGenerateDispatchCallContext(req *SalesRequest, step string) (sessionRe
 	return sessionRef, llm.BuildRequestIdempotencyKey(messageID, string(agentcontext.ExecutionScenarioSalesGenerate), step)
 }
 
-// salesGenerateHistoryMessages 把统一上下文中的可见历史渲染成模型消息。
-// 真实消息 ID 与发送者进入内容，供证据引用与群聊归属判断；不可证明可见的历史一律丢弃。
 func salesGenerateHistoryMessages(view *agentcontext.AgentConversationContext) []llm.ChatMessage {
 	if view == nil || len(view.Recent) == 0 {
 		return nil
@@ -74,8 +71,24 @@ func salesGenerateHistoryMessages(view *agentcontext.AgentConversationContext) [
 	return out
 }
 
-// salesGeneratePlainDispatchRequest 构造无工具销售回复请求。
-// 有个性化上下文/总线 session 时禁止走最终答案缓存，只复用输入前缀缓存能力。
+func allowRawSessionHistory(req *SalesRequest) bool {
+	return req != nil && req.ContextView == nil
+}
+
+func renderContextHistoryForPrompt(view *agentcontext.AgentConversationContext) string {
+	messages := salesGenerateHistoryMessages(view)
+	if len(messages) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("\n【对话历史（按时间顺序，共 %d 条）】\n", len(messages)))
+	for _, msg := range messages {
+		sb.WriteString(msg.Content)
+		sb.WriteString("\n")
+	}
+	return sb.String()
+}
+
 func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchScenario, prompt, systemPrompt string) llm.DispatchRequest {
 	result := llm.DispatchRequest{
 		Scenario:     scenario,
@@ -99,8 +112,6 @@ func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchS
 	return result
 }
 
-// salesGenerateRetryBudgetOnTruncation 只在 finish_reason=length 且输出被截断时
-// 加倍输出预算重试一次，避免把半截回复当最终答案。
 func salesGenerateRetryMaxTokens(current int, finishReason, content string, retried bool) (int, bool) {
 	if retried || finishReason != "length" || strings.TrimSpace(content) == "" {
 		return current, true

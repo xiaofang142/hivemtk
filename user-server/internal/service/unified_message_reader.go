@@ -167,23 +167,6 @@ func validateUnifiedMessageQuery(ctx context.Context, query UnifiedMessageQuery)
 	return nil
 }
 
-func normalizedAccountIDs(accountIDs []string) []string {
-	result := []string{}
-	seen := map[string]struct{}{}
-	for _, accountID := range accountIDs {
-		accountID = strings.TrimSpace(accountID)
-		if accountID == "" {
-			continue
-		}
-		if _, ok := seen[accountID]; ok {
-			continue
-		}
-		seen[accountID] = struct{}{}
-		result = append(result, accountID)
-	}
-	return result
-}
-
 func hubMatchesUnifiedQuery(hub model.MessageHub, query UnifiedMessageQuery) bool {
 	if hub.TenantID != query.TenantID ||
 		hub.Platform != strings.TrimSpace(query.Platform) ||
@@ -199,15 +182,6 @@ func hubMatchesUnifiedQuery(hub model.MessageHub, query UnifiedMessageQuery) boo
 	}
 	peerID := strings.TrimSpace(query.StablePeerID)
 	return peerID != "" && hub.ConversationID == "" && (hub.SenderID == peerID || hub.ReceiverID == peerID)
-}
-
-func accountIDInScope(accountID string, accountIDs []string) bool {
-	for _, candidate := range accountIDs {
-		if accountID == candidate {
-			return true
-		}
-	}
-	return false
 }
 
 func unifiedMessageFromHub(hub model.MessageHub) UnifiedMessage {
@@ -290,88 +264,12 @@ func unifiedMessageFromSession(
 	}
 }
 
-func hubCorrelationID(extra model.JSONMap) string {
-	for _, key := range []string{"correlation_id", "llm_correlation_id"} {
-		if value := hubStringExtra(extra, key); value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func hubStringExtra(extra model.JSONMap, key string) string {
-	if extra == nil {
-		return ""
-	}
-	value, _ := extra[key].(string)
-	return strings.TrimSpace(value)
-}
-
-func copyHubStringExtra(extra model.JSONMap, target map[string]string, key string) {
-	if value := hubStringExtra(extra, key); value != "" {
-		target[key] = value
-	}
-}
-
-func hubStringSliceExtra(extra model.JSONMap, key string) []string {
-	result := []string{}
-	if extra == nil {
-		return result
-	}
-	switch values := extra[key].(type) {
-	case []string:
-		for _, value := range values {
-			if value = strings.TrimSpace(value); value != "" {
-				result = append(result, value)
-			}
-		}
-	case []any:
-		for _, value := range values {
-			if text, ok := value.(string); ok {
-				if text = strings.TrimSpace(text); text != "" {
-					result = append(result, text)
-				}
-			}
-		}
-	}
-	return result
-}
-
 func unifiedVisibility(visibility string) agentcontext.Visibility {
 	switch agentcontext.Visibility(visibility) {
 	case agentcontext.VisibilityPublic, agentcontext.VisibilityMember, agentcontext.VisibilityPrivate:
 		return agentcontext.Visibility(visibility)
 	default:
 		return agentcontext.VisibilityUnknown
-	}
-}
-
-func hubRole(direction string) string {
-	if direction == "outbound" {
-		return "assistant"
-	}
-	return "user"
-}
-
-func sessionMessageDirection(senderType string) string {
-	switch strings.ToLower(strings.TrimSpace(senderType)) {
-	case "customer", "visitor", "user":
-		return "inbound"
-	case "system":
-		return "system"
-	default:
-		return "outbound"
-	}
-}
-
-func sessionMessageRole(senderType string) string {
-	switch strings.ToLower(strings.TrimSpace(senderType)) {
-	case "customer", "visitor", "user":
-		return "user"
-	case "system":
-		return "system"
-	default:
-		return "assistant"
 	}
 }
 

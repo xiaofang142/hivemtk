@@ -176,6 +176,29 @@ func (r *SessionMessageRepository) GetBySessionID(ctx context.Context, sessionID
 //   - perSessionLimit: 每个 session 最多取多少条（<=0 时默认 100）；为防止单 session 拉爆整体
 //
 // 返回值：map[sessionID][]*SessionMessage，key 一定是入参中的 sessionID 之一。
+func (r *SessionMessageRepository) GetBySessionIDAfterID(ctx context.Context, sessionID string, afterID uint, limit int) ([]*model.SessionMessage, int64, error) {
+	if r == nil || r.db == nil {
+		return nil, 0, errSessionMessageUnavailable
+	}
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Model(&model.SessionMessage{}).
+			Where("session_id = ? AND id > ?", sessionID, afterID)
+	}
+	var total int64
+	if err := base().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var messages []*model.SessionMessage
+	err := base().Order("id ASC").Limit(limit).Find(&messages).Error
+	return messages, total, err
+}
+
 func (r *SessionMessageRepository) ListBySessionIDsBatch(ctx context.Context, sessionIDs []string, perSessionLimit int) (map[string][]*model.SessionMessage, error) {
 	result := make(map[string][]*model.SessionMessage, len(sessionIDs))
 	if len(sessionIDs) == 0 {

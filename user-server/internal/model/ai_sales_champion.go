@@ -14,13 +14,13 @@ type MessageHub struct {
 
 	ID       uint   `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform string `gorm:"type:varchar(30);not null;index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:1" json:"platform"`
-	MsgID    string `gorm:"type:varchar(100);uniqueIndex:uni_message_hub_platform_msg_conv,priority:2" json:"msg_id"`
+	MsgID    string `gorm:"type:varchar(100);uniqueIndex:uni_message_hub_platform_msg_conv,priority:3" json:"msg_id"`
 	// Direction 参与唯一索引（D-2 方案③，2026-10-23）：ContentHashMsgID 不含方向，
 	// 同会话内"客户发 X（inbound）+ AI 回复恰好也是 X（outbound）"两行三元组相同会撞
 	// 唯一索引（d2_msg_id_cross_direction_test.go 实测 23505 证实）。加 direction 后
 	// 跨方向可共存；同方向重复仍被索引兜底去重（入站重复去重语义不变）。
-	Direction  string `gorm:"type:varchar(10);not null;uniqueIndex:uni_message_hub_platform_msg_conv,priority:4" json:"direction"`
-	AccountID  string `gorm:"type:varchar(100);not null;index" json:"account_id"`
+	Direction  string `gorm:"type:varchar(10);not null;uniqueIndex:uni_message_hub_platform_msg_conv,priority:5" json:"direction"`
+	AccountID  string `gorm:"type:varchar(100);not null;index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:2" json:"account_id"`
 	Status     string `gorm:"type:varchar(20);default:'pending';index" json:"status"`
 	MsgType    string `gorm:"type:varchar(20);not null" json:"msg_type"`
 	SenderID   string `gorm:"type:varchar(100);index" json:"sender_id"`
@@ -32,7 +32,7 @@ type MessageHub struct {
 	ReceiverName   string `gorm:"type:varchar(200)" json:"receiver_name"`
 	Content        string `gorm:"type:text" json:"content"`
 	MediaURL       string `gorm:"type:varchar(500)" json:"media_url"`
-	ConversationID string `gorm:"type:varchar(100);index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:3" json:"conversation_id"`
+	ConversationID string `gorm:"type:varchar(100);index;uniqueIndex:uni_message_hub_platform_msg_conv,priority:4" json:"conversation_id"`
 	IsGroup        bool   `gorm:"default:false" json:"is_group"`
 	GroupID        string `gorm:"type:varchar(100)" json:"group_id"`
 	// Visibility/AudienceJSON/VisibilityEvidence 是群聊上下文授权的输入证据。
@@ -48,12 +48,19 @@ type MessageHub struct {
 	// PushAttempts/PushError（批20d-A3）只给出站行记账：服务端每把一行交给桥端一次计一次，
 	// 到 MaxOutboundPushAttempts 即落终态 failed，PushError 写明「为什么不再是 pending」。
 	// 计数留在行上而不是内存里：SW 回收/进程重启都要能接着算，否则预算每次重启都白送一轮。
-	PushAttempts int        `gorm:"not null;default:0" json:"push_attempts"`
-	PushError    string     `gorm:"type:varchar(200);not null;default:''" json:"push_error"`
-	IsRead       bool       `gorm:"default:false" json:"is_read"`
-	ReadAt       *time.Time `json:"read_at"`
-	SentAt       time.Time  `gorm:"index" json:"sent_at"`
-	Extra        JSONMap    `gorm:"type:text" json:"extra"`
+	PushAttempts    int        `gorm:"not null;default:0" json:"push_attempts"`
+	PushError       string     `gorm:"type:varchar(200);not null;default:''" json:"push_error"`
+	IsRead          bool       `gorm:"default:false" json:"is_read"`
+	ReadAt          *time.Time `json:"read_at"`
+	SentAt          time.Time  `gorm:"index" json:"sent_at"`
+	OccurredAt      *time.Time `json:"occurred_at,omitempty"`
+	ClientSeq       *int64     `json:"client_seq,omitempty"`
+	ConversationKey string     `json:"conversation_key,omitempty"`
+	InstallationID  string     `gorm:"type:varchar(100)" json:"installation_id,omitempty"`
+	ReplyToEventID  string     `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq      *int64     `json:"reply_to_seq,omitempty"`
+	SeqDerived      bool       `json:"seq_derived,omitempty"`
+	Extra           JSONMap    `gorm:"type:text" json:"extra"`
 	// BridgeLeadEligible 只由服务端实时入站判据写入；旧消息默认不参与后置触达。
 	BridgeLeadEligible bool `gorm:"not null;default:false;index:idx_hub_bridge_lead,priority:1" json:"-"`
 	// PlatformMsgID D-9（2026-10-24）：平台侧消息号（发送成功后由平台返回；
@@ -218,7 +225,9 @@ type SOPExecution struct {
 
 	// ExecutedNodes 已完成节点轨迹（SAGA 补偿依据，元素结构同 service.CompensationRecord）
 	// NULL/空 视为无补偿历史（向后兼容存量数据）
-	ExecutedNodes JSONArray `gorm:"type:text" json:"executed_nodes"`
+	DispatchLeaseToken string     `gorm:"type:varchar(64);index" json:"-"`
+	DispatchLeaseUntil *time.Time `gorm:"index" json:"-"`
+	ExecutedNodes      JSONArray  `gorm:"type:text" json:"executed_nodes"`
 
 	CreatedAt time.Time      `gorm:"autoCreateTime" json:"created_at"`
 	UpdatedAt time.Time      `gorm:"autoUpdateTime" json:"updated_at"`
@@ -490,6 +499,7 @@ type InboxConversation struct {
 	UnreadCount        int        `gorm:"default:0" json:"unread_count"`
 	TotalCount         int        `gorm:"default:0" json:"total_count"`
 	LastMessageID      uint       `json:"last_message_id"`
+	LastMessageSeq     *int64     `json:"last_message_seq,omitempty"`
 	LastMessagePreview string     `gorm:"type:varchar(500)" json:"last_message_preview"`
 	LastMessageAt      *time.Time `gorm:"index" json:"last_message_at"`
 	LastMessageFrom    string     `gorm:"type:varchar(20)" json:"last_message_from"`

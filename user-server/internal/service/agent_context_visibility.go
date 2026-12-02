@@ -8,20 +8,16 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// VisibilityOmission 记录一条消息未被纳入群聊上下文的原因。
 type VisibilityOmission struct {
 	MessageID string
 	Reason    string
 }
 
-// VisibilityFilterResult 保持原始消息顺序，只返回对当前成员可证明可见的消息。
 type VisibilityFilterResult struct {
 	Visible []agentcontext.ContextMessage
 	Omitted []VisibilityOmission
 }
 
-// FilterVisibleGroupMessages 按消息可见性和成员入退群区间执行 fail-closed 过滤。
-// 当前消息由调用方单独保留；本函数只处理历史消息，未知可见性永远不会授权。
 func FilterVisibleGroupMessages(
 	messages []agentcontext.ContextMessage,
 	memberships []model.ConversationMembership,
@@ -74,13 +70,16 @@ func groupMessageVisible(
 	case agentcontext.VisibilityPublic:
 		return "", true
 	case agentcontext.VisibilityPrivate:
-		if audienceContains(message.Audience, memberID) {
+		if audienceContains(message.Audience, memberID) || audienceContains(message.Audience, scope.GroupID) {
 			return "", true
 		}
 		return "audience_denied", false
 	case agentcontext.VisibilityMember:
-		if audienceContains(message.Audience, memberID) {
+		if audienceContains(message.Audience, memberID) || audienceContains(message.Audience, scope.GroupID) {
 			return "", true
+		}
+		if audienceDenies(message.Audience, memberID, scope.GroupID) {
+			return "audience_denied", false
 		}
 		start, end, ok := messageVisibilityInterval(message)
 		if !ok {
@@ -155,4 +154,19 @@ func omitAllMessages(result *VisibilityFilterResult, messages []agentcontext.Con
 			Reason:    reason,
 		})
 	}
+}
+
+func audienceDenies(audience []string, memberID, groupID string) bool {
+	restricted := false
+	for _, candidate := range audience {
+		principal := strings.TrimSpace(candidate)
+		if principal == "" {
+			continue
+		}
+		restricted = true
+		if principal == memberID || principal == groupID {
+			return false
+		}
+	}
+	return restricted
 }

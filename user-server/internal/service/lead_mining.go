@@ -10,53 +10,50 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
 )
 
-// IsRecordNotFound reports whether err represents a "record not found" condition.
-// Controller 层通过此函数判断，避免直接引用 gorm 包（分层约束）。
 func IsRecordNotFound(err error) bool {
 	return errors.Is(err, gorm.ErrRecordNotFound)
+}
+
+func IsLeadScopeDenied(err error) bool {
+	return errors.Is(err, repository.ErrLeadScopeDenied)
 }
 
 const (
 	leadMiningQueueSize       = 8192
 	leadMiningWorkers         = 4
-	leadMiningDebounce        = 60 * time.Second
 	leadMiningHistorySize     = 20
 	leadMiningConfigTTL       = 30 * time.Second
 	leadMiningHighOpportunity = 70
 )
 
-// LeadJudgement LLM 结构化判定结果
 type LeadJudgement struct {
 	IsLead             bool     `json:"is_lead"`
 	IntentScore        int      `json:"intent_score"`
-	ClueType           string   `json:"clue_type"` // 需求/供货/资源/中介线索（T039 角色分类）
+	ClueType           string   `json:"clue_type"`
 	MatchedKeywords    []string `json:"matched_keywords"`
 	MatchedTags        []string `json:"matched_tags"`
 	Summary            string   `json:"summary"`
 	Confidence         float64  `json:"confidence"`
 	Reason             string   `json:"reason"`
-	LeadRole           string   `json:"lead_role"`           // demand/supply/resource/broker/unknown
-	FollowupSuggestion string   `json:"followup_suggestion"` // 给维护人的跟进建议
-	// Degraded 表示二次 LLM 不可用，结论由关键词/语义命中确定性兜底得出。
+	LeadRole           string   `json:"lead_role"`
+	FollowupSuggestion string   `json:"followup_suggestion"`
 	Degraded bool `json:"degraded,omitempty"`
-	// ReactOutcome 是文本 ReAct 取证机器状态；只含工具观察与固定原因，不含模型思考。
 	ReactOutcome *LeadReactOutcome `json:"react_outcome,omitempty"`
 }
 
-// LLMJudge 判定接口（便于测试注入 fake）
 type LLMJudge interface {
 	Judge(ctx context.Context, cfg *model.LeadMiningConfig, history []llm.ChatMessage) (*LeadJudgement, error)
 }
@@ -68,12 +65,12 @@ type leadMiningConfigCacheEntry struct {
 	tenantGeneration  uint64
 }
 
-// Service 线索发掘服务（非侵入异步）
 type Service struct {
+	cycleRepo          repository.LeadAnalysisCycleRepository
+	messageGate        *AccountMessageGate
 	queue              chan *model.MessageHub
 	workers            int
 	judge              LLMJudge
-	historyFetcher     func(ctx context.Context, hub *model.MessageHub) []llm.ChatMessage
 	custRepo           repository.CustomerRepository
 	clueRepo           repository.ClueRepository
 	cfgRepo            repository.LeadMiningConfigRepository
@@ -81,79 +78,28 @@ type Service struct {
 	channelResolver    *ChannelResolver
 	mu                 sync.Mutex
 	lastJudge          map[string]time.Time
-	persistLocks       sync.Map
 	cfgCache           map[uint]leadMiningConfigCacheEntry
 	cfgGeneration      map[uint]uint64
 	cfgCacheGeneration uint64
-	// notifier 由 Router 装配点注入；单测构造 Service 时可不注入，此时
-	// notifyLeadDiscovery 只记日志跳过，不再在 Service 内部隐式造带 DB 的服务。
 	notifier CustomerOwnerNotifier
-	// ruleService 账号/渠道两级规则解析（T01：发掘开关与关键词的唯一来源）。
-	// 不注入时按全局 DB 构造；单测可注入替身。
 	ruleService *LeadRuleService
-	// ruleTargetFor 把消息解析为规则目标（account > channel，无 global 兜底）。
-	// 不注入时走 ChannelResolver.ResolveByAccountRef；单测可注入替身避免依赖 DB。
 	ruleTargetFor func(context.Context, *model.MessageHub) LeadRuleTarget
-	// hitsProvider 仅供纯单测注入三路证据；生产为 nil，走真实 LeadDetectionService。
-	// 副作用闸依赖 EvidenceComplete，租户隔离等不涉及证据完整性的测试用它声明
-	// “本场景证据完整”，避免用空 Hits 误判为降级。
 	hitsProvider func(context.Context, DetectionInput) ([]model.LeadMiningHit, error)
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
 
-	// LM-09：按账号/会话的尾判水位；内存只做唤醒，耐久所有权仍归 BridgeLeadTask/MessageHub。
-	// 「仅入队」不算完成，只有判定耐久落库后才 NoteJudged 移除待处理。
-	tail        *LeadTailWatermark
-	tailSeq     atomic.Uint64
-	tailHubs    sync.Map // key -> leadTailCandidate，每个水位保留最新一条用于尾判重放
-	pending     chan *model.MessageHub
-	tailMaxWait time.Duration
-
-	// LM-03：判定记录仓储注入口。生产构造时装配并开启严格模式（落库失败即挡副作用）；
-	// 未装配的单测保留旧的 fail-visible 兼容行为，不因此改变既有断言。
-	judgementRepo   repository.LeadMiningJudgementRepository
-	strictJudgement bool
-
-	// LM-07：一次分析冻结一份有效配置快照。nil 时保持 legacy 判据（单测兼容）。
 	configResolver *LeadMiningConfigResolver
-}
-
-// leadTailCandidate 水位对应的最新待判消息与序号；迟到旧任务不得覆盖新水位。
-type leadTailCandidate struct {
-	hub *model.MessageHub
-	seq uint64
-}
-
-// 尾判重放时经 context 传递，避免为 force 改坏 s.process 的既有调用面。
-type leadTailForceKey struct{}
-type leadTailSeqKey struct{}
-
-// leadTailKeyFor 与 process 的防抖键同账号边界，确保跨账号同发送人不互相抑制。
-func leadTailKeyFor(hub *model.MessageHub) string {
-	if hub == nil {
-		return ""
-	}
-	key := fmt.Sprintf("%d|%s|%s|", hub.TenantID, strings.TrimSpace(hub.Platform), strings.TrimSpace(hub.AccountID))
-	if hub.IsGroup {
-		key += "g:" + strings.TrimSpace(hub.GroupID)
-	} else {
-		key += "c:" + strings.TrimSpace(hub.ConversationID)
-	}
-	return key
+	contextViewProviderMu sync.RWMutex
+	contextViewProvider LeadContextViewProvider
 }
 
 var singleton *Service
 
-// 线索发掘渠道资格集（P0-c）：由 channelgw.Default 注册表在 init() 经
-// SetLeadMiningChannels 一次性投影。只有 MineMode != none 的渠道才在默认准入集合内；
-// 这是发掘资格的唯一真值源，service.ValidPlatform 只做 MessageHub 落库兜底校验。
 var (
 	leadMiningMu              sync.RWMutex
 	leadMiningCapableChannels = map[string]struct{}{}
 )
 
-// SetLeadMiningChannels 由 channelgw.init() 注入发掘资格集合（仿 SetBridgeOutboxChannels）。
-// 空注入忽略（防误清空：装配时序异常时宁可维持上一份集合，也不悄悄断掉全渠道发掘）。
 func SetLeadMiningChannels(names []string) {
 	if len(names) == 0 {
 		logger.Errorf("[lead-mining] SetLeadMiningChannels called with empty names; keep previous set")
@@ -173,7 +119,6 @@ func SetLeadMiningChannels(names []string) {
 	leadMiningCapableChannels = m
 }
 
-// LeadMiningChannels 返回当前发掘资格集合（排序副本；parity/诊断用）。
 func LeadMiningChannels() []string {
 	leadMiningMu.RLock()
 	defer leadMiningMu.RUnlock()
@@ -185,7 +130,6 @@ func LeadMiningChannels() []string {
 	return names
 }
 
-// leadMiningChannelCapable 渠道是否在注册表投影的发掘资格集合内。
 func leadMiningChannelCapable(platform string) bool {
 	leadMiningMu.RLock()
 	defer leadMiningMu.RUnlock()
@@ -193,8 +137,6 @@ func leadMiningChannelCapable(platform string) bool {
 	return ok
 }
 
-// NewLeadMiningService 构造并启动线索发掘服务（后台 worker，非阻塞）。
-// db 用于线索仓储的显式注入（不摸全局句柄）。
 func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
@@ -205,36 +147,32 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 		clueRepo:      clueRepo,
 		cfgRepo:       repository.NewLeadMiningConfigRepository(),
 		hubRepo:       repository.NewMessageHubRepository(),
+		cycleRepo:     repository.NewLeadAnalysisCycleRepository(),
+		messageGate:   NewAccountMessageGate(),
 		ruleService:   NewLeadRuleService(),
 		lastJudge:     make(map[string]time.Time),
 		cfgCache:      make(map[uint]leadMiningConfigCacheEntry),
 		cfgGeneration: make(map[uint]uint64),
-		tail:          NewLeadTailWatermark(),
-		pending:       make(chan *model.MessageHub, 1024),
-		tailMaxWait:   leadMiningDebounce,
-		judgementRepo: repository.NewLeadMiningJudgementRepository(),
-		// 生产 fail-closed：判定记录落库失败时不得进入标签/通知/商机等确定性副作用。
-		strictJudgement: true,
 		configResolver:  NewLeadMiningConfigResolver(),
 		cancel:          cancel,
 	}
 	singleton = s
 	for i := 0; i < s.workers; i++ {
 		s.wg.Add(1)
-		go s.worker(ctx)
+		utils.SafeGo(ctx, "lead-mining.worker", s.worker)
 	}
+	s.wg.Add(1)
+	utils.SafeGo(ctx, "lead-mining.recovery", s.recoverLeadLoop)
 	logger.Infof("[lead-mining] 服务已启动，worker=%d queue=%d", s.workers, leadMiningQueueSize)
 	return s
 }
 
-// SetNotifier 注入线索负责人推送出口（Router 装配点调用，无内联闭包）。
 func (s *Service) SetNotifier(n CustomerOwnerNotifier) {
 	if s != nil && n != nil {
 		s.notifier = n
 	}
 }
 
-// ReloadConfigCache 热更新配置缓存（控制器保存配置后调用）
 func ReloadConfigCache() {
 	if singleton == nil {
 		return
@@ -244,7 +182,6 @@ func ReloadConfigCache() {
 	singleton.mu.Unlock()
 }
 
-// ReloadConfigCacheForTenant 热更新指定租户的配置缓存。
 func ReloadConfigCacheForTenant(tenantID uint) {
 	if singleton == nil || tenantID == 0 {
 		return
@@ -270,7 +207,6 @@ func (s *Service) invalidateConfigCacheLocked(tenantID *uint) {
 	s.cfgGeneration[*tenantID]++
 }
 
-// GetStatus 返回线索挖掘服务运行时状态
 func GetStatus() map[string]any {
 	s := singleton
 	if s == nil {
@@ -289,13 +225,10 @@ func GetStatus() map[string]any {
 	}
 }
 
-// ListLeadMiningJudgements 返回判定记录列表（最小只读 API，LM-PR5）。
 func ListLeadMiningJudgements(ctx context.Context, page, limit int, platform, accountID, leadRole string, matched *bool) ([]model.LeadMiningJudgement, int64, error) {
 	return repository.NewLeadMiningJudgementRepository().List(ctx, page, limit, platform, accountID, leadRole, matched)
 }
 
-// ListLeadMiningJudgementsScoped 按员工可见账号集合过滤判定记录（LM-13）。
-// accounts=nil 表示管理员全量；受限员工传入可见账号集合，空集合拒绝/空列表由仓储处理。
 func ListLeadMiningJudgementsScoped(ctx context.Context, accounts []string, page, limit int, platform, accountID, leadRole string, matched *bool) ([]model.LeadMiningJudgement, int64, error) {
 	repo := repository.NewLeadMiningJudgementRepository()
 	if accounts == nil {
@@ -317,7 +250,6 @@ func ListLeadMiningJudgementsScoped(ctx context.Context, accounts []string, page
 	return repo.ListScoped(ctx, accounts, page, limit, platform, leadRole, matched)
 }
 
-// GetLeadMiningJudgementDetailScoped 按员工可见账号集合读取判定详情（LM-13）。
 func GetLeadMiningJudgementDetailScoped(ctx context.Context, judgementID string, accounts []string) (*model.LeadMiningJudgement, error) {
 	if strings.TrimSpace(judgementID) == "" {
 		return nil, fmt.Errorf("judgement_id 不能为空")
@@ -329,7 +261,6 @@ func GetLeadMiningJudgementDetailScoped(ctx context.Context, judgementID string,
 	return repo.GetByIDScoped(ctx, judgementID, accounts)
 }
 
-// Stop 停止服务（进程退出时）
 func (s *Service) Stop() {
 	if s.cancel != nil {
 		s.cancel()
@@ -337,146 +268,69 @@ func (s *Service) Stop() {
 	s.wg.Wait()
 }
 
-// SetConfigResolver 注入一次分析冻结的有效配置快照解析器（装配点/测试用）。
 func (s *Service) SetConfigResolver(r *LeadMiningConfigResolver) {
 	if s != nil && r != nil {
 		s.configResolver = r
 	}
 }
 
-// Enqueue 非阻塞入队：核心业务只在消息落库后调用一次，绝不阻塞/入侵。
-// LM-09：队列满不再静默丢弃——保留水位并转待处理缓冲，由 worker 补扫；
-// 缓冲也满时记显式错误而非无声丢消息，水位保留供按 MessageHub 补扫恢复。
-func (s *Service) Enqueue(hub *model.MessageHub) {
-	if s == nil || hub == nil {
-		return
+func leadMiningSkipHub(hub *model.MessageHub) bool {
+	if hub == nil {
+		return true
 	}
-	if s.tail == nil {
-		select {
-		case s.queue <- hub:
-		default:
-			logger.Warnf("[lead-mining] 队列已满，丢弃消息 msgID=%s", hub.MsgID)
-		}
-		return
+	if hub.MsgType != "" && hub.MsgType != model.MsgTypeText {
+		return true
 	}
-	seq := s.tailSeq.Add(1)
-	key := leadTailKeyFor(hub)
-	at := time.Now()
-	s.tailHubs.Store(key, leadTailCandidate{hub: hub, seq: seq})
-	select {
-	case s.queue <- hub:
-		s.tail.NoteEnqueued(key, seq, at)
-	default:
-		s.tail.NoteQueueFull(key, seq, at)
-		select {
-		case s.pending <- hub:
-			logger.Warnf("[lead-mining] 主队列已满，消息转入待处理缓冲 msgID=%s", hub.MsgID)
-		default:
-			logger.Errorf("[lead-mining] 待处理缓冲已满，水位保留待补扫 key=%s msgID=%s", key, hub.MsgID)
-		}
-	}
+	content := strings.TrimSpace(hub.Content)
+	return strings.HasPrefix(content, "[") && strings.HasSuffix(content, "]")
 }
 
-// tailFlushInterval 尾判扫描周期：不超过最大等待的一半，最低 200ms，避免忙轮询。
-func (s *Service) tailFlushInterval() time.Duration {
-	wait := s.tailMaxWait
-	if wait <= 0 {
-		wait = leadMiningDebounce
+func (s *Service) Enqueue(hub *model.MessageHub) {
+	if s == nil || hub == nil || hub.ID == 0 || hub.TenantID == 0 {
+		return
 	}
-	interval := wait / 2
-	if interval < 200*time.Millisecond {
-		interval = 200 * time.Millisecond
+	if hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) || strings.TrimSpace(hub.Content) == "" {
+		return
 	}
-	if interval > 5*time.Second {
-		interval = 5 * time.Second
+	select {
+	case s.queue <- &model.MessageHub{ID: hub.ID}:
+	default:
 	}
-	return interval
 }
 
 func (s *Service) worker(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.tailFlushInterval())
-	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			s.drainPending()
-			s.flushDueTails(ctx)
-		case hub := <-s.pending:
-			select {
-			case s.queue <- hub:
-			default:
-				// 主队列仍满：水位未清，下个周期继续补扫，不丢消息。
+		case queued, open := <-s.queue:
+			if !open {
+				return
 			}
-		case hub := <-s.queue:
+			if queued == nil || queued.ID == 0 || s.hubRepo == nil || ctx.Err() != nil {
+				continue
+			}
 			func() {
 				defer func() {
 					if r := recover(); r != nil {
 						logger.Errorf("[lead-mining] worker panic recovered: %v\n%s", r, debug.Stack())
 					}
 				}()
-				s.process(ctx, hub)
+				hub, err := s.hubRepo.GetByID(tenant.WithSystemScope(ctx), queued.ID)
+				if err != nil {
+					logger.Warnf("[lead-mining] 读取持久消息失败 hub_id=%d: %v", queued.ID, err)
+					return
+				}
+				if hub == nil || hub.TenantID == 0 {
+					return
+				}
+				s.process(tenant.OnlyTenant(ctx, hub.TenantID), hub)
 			}()
 		}
 	}
 }
 
-// drainPending 把待处理缓冲里的消息重新投入主队列；投不进去的保持水位待下轮。
-func (s *Service) drainPending() {
-	if s.tail == nil {
-		return
-	}
-	for {
-		select {
-		case hub := <-s.pending:
-			select {
-			case s.queue <- hub:
-			default:
-				s.pending <- hub
-				return
-			}
-		default:
-			return
-		}
-	}
-}
-
-// flushDueTails 最后一条入队后超过最大等待仍无判定结果时，强制重放最新消息做尾判。
-// 尾判只在仍有 unfinished 水位时触发；判定落库成功后水位已被 NoteJudged 清除。
-func (s *Service) flushDueTails(ctx context.Context) {
-	if s.tail == nil {
-		return
-	}
-	now := time.Now()
-	s.tailHubs.Range(func(key, value any) bool {
-		k, ok := key.(string)
-		if !ok || !s.tail.ShouldFlush(k, now, s.tailMaxWait) {
-			return true
-		}
-		cand, ok := value.(leadTailCandidate)
-		if !ok || cand.hub == nil {
-			return true
-		}
-		forced := context.WithValue(ctx, leadTailForceKey{}, true)
-		forced = context.WithValue(forced, leadTailSeqKey{}, cand.seq)
-		select {
-		case s.queue <- cand.hub:
-			logger.Infof("[lead-mining] 尾判重放 key=%s msgID=%s", k, cand.hub.MsgID)
-		default:
-			select {
-			case s.pending <- cand.hub:
-			default:
-			}
-		}
-		return true
-	})
-}
-
-// leadSideEffectsEligible 是业务副作用的统一准入闸：
-// 标签、线索、通知、自动商机必须共用同一判定。降级或必需证据不全的高分结论
-// 只能作为判定记录/候选保留，不得触发任何确定性业务副作用。
 func leadSideEffectsEligible(jd *LeadJudgement, evidenceComplete bool, minScore int) bool {
 	if jd == nil || !jd.IsLead || jd.IntentScore < minScore {
 		return false
@@ -491,163 +345,9 @@ func leadSideEffectsEligible(jd *LeadJudgement, evidenceComplete bool, minScore 
 }
 
 func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...bool) {
-	if hub == nil || hub.Direction != "inbound" {
-		return
+	if err := s.processCycle(ctx, hub); err != nil {
+		logger.Warnf("[lead-mining] 持久分析周期未完成: %v", err)
 	}
-	// LM-09：尾判重放通过 variadic / context 传入，跳过 60 秒防抖直接分析末条。
-	forced := len(force) > 0 && force[0]
-	if v, ok := ctx.Value(leadTailForceKey{}).(bool); ok && v {
-		forced = true
-	}
-	seq, _ := ctx.Value(leadTailSeqKey{}).(uint64)
-	tailKey := leadTailKeyFor(hub)
-	if hub.TenantID == 0 && tenant.IsMultiTenant() {
-		logger.Warnf("[lead-mining] 拒绝无租户归属的消息 msgID=%s", hub.MsgID)
-		return
-	}
-	if tid, ok := tenant.FromContext(ctx); ok && hub.TenantID != 0 && tid != hub.TenantID {
-		logger.Warnf("[lead-mining] 拒绝上下文与消息租户不一致 msgID=%s", hub.MsgID)
-		return
-	}
-	if hub.TenantID != 0 {
-		ctx = tenant.OnlyTenant(ctx, hub.TenantID)
-	} else {
-		ctx = tenant.OnlyTenant(ctx, tenant.DefaultTenantID)
-	}
-	content := strings.TrimSpace(hub.Content)
-	if content == "" {
-		return
-	}
-	scope, scopeErr := s.historyScope(ctx, hub)
-	if scopeErr != nil {
-		logger.Warnf("[lead-mining] 拒绝不明确的历史作用域 msgID=%s: %v", hub.MsgID, scopeErr)
-		return
-	}
-	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, scope)
-	debounceKey := leadMiningDebounceKey(scope.tenantID, scope.Platform, scope.accountKey, hub.ConversationID, hub.GroupID, hub.SenderID, hub.IsGroup)
-	if debounceKey == "" {
-		return
-	}
-
-	// T040：复用 ai_debounce.go 的窗口配置做线索去重；无 dedup_hash 的测试/历史
-	// 消息不参与，避免把不同来源的消息误合并。
-	if hub.DedupHash != "" {
-		evt := &model.MessageEvent{Content: content, SessionID: hub.ConversationID}
-		if !LeadDebounce().TryClaim(ctx, evt, debounceKey, hub.DedupHash) {
-			logger.Infof("[lead-mining] 防抖命中，跳过重复消息 msgID=%s hash=%s", hub.MsgID, hub.DedupHash)
-			return
-		}
-	}
-
-	cfg := s.loadConfig(ctx)
-	// 账号/渠道级规则是发掘开关的唯一权威源；legacy 单例配置只保留阈值/模型等参数默认值。
-	// 规则缺失或查询失败一律 fail-closed：不发掘、不回退全局默认（T01）。
-	rule, ruleErr := s.resolveProcessRule(ctx, hub)
-	if ruleErr != nil {
-		logger.Debugf("[lead-mining] 账号/渠道规则缺失或解析失败，不发掘 account=%s: %v", hub.AccountID, ruleErr)
-		return
-	}
-	gate := leadMiningGateFor(cfg, rule, hub.Platform)
-	if !gate.enabled {
-		return
-	}
-
-	// LM-07：同一分析冻结一份有效配置快照，gate/判定/持久化共用；
-	// 解析/查询故障 fail-closed，不再静默放大到全局启用或混用新旧版本。
-	// FR-026：把本账号绑定的线索发现智能体传给解析器，让智能体的
-	// model/persona/system_prompt 真正进入本次快照与判定提示。
-	var agentSnapshot *LeadMiningConfigSnapshot
-	if s.configResolver != nil {
-		target := s.processRuleTarget(ctx, hub)
-		snap, snapErr := s.configResolver.Resolve(ctx, target, s.processLeadAgentID(ctx, hub))
-		if snapErr != nil || snap == nil {
-			logger.Warnf("[lead-mining] 有效配置解析失败，fail-closed 不发掘 account=%s: %v", hub.AccountID, snapErr)
-			return
-		}
-		// 上面已保证规则存在；快照是本次分析的唯一权威，规则关闭或智能体失效立即生效。
-		if !snap.Enabled {
-			return
-		}
-		if snap.MinIntentScore > gate.minIntentScore {
-			gate.minIntentScore = snap.MinIntentScore
-		}
-		agentSnapshot = snap
-		cfg = applyLeadMiningSnapshotToConfig(cfg, snap)
-	}
-
-	// 日志用粗粒度 account；LM-10 需求分桶键依赖 jd，在 persistLead 内计算。
-	account := fmt.Sprintf("%s:%s", hub.Platform, hub.SenderID)
-	if hub.IsGroup && strings.TrimSpace(hub.GroupID) != "" {
-		account = fmt.Sprintf("%s:%s:%s", hub.Platform, hub.AccountID, hub.GroupID)
-	}
-	s.mu.Lock()
-	if last, ok := s.lastJudge[debounceKey]; ok && time.Since(last) < leadMiningDebounce && !forced {
-		s.mu.Unlock()
-		// 防抖命中不等于已完成：水位由 Enqueue 记录，超时后尾判重放末条。
-		return
-	}
-	s.mu.Unlock()
-
-	history := s.fetchHistory(ctx, hub)
-	if len(history) == 0 {
-		return
-	}
-	historyDetection := s.fetchHistoryDetectionMessages(ctx, hub)
-
-	// T039：组装多轮/历史 + 三路证据富上下文；fake judge（未实现可选方法）
-	// 仍走原 Judge 路径，不改变既有测试契约。
-	judgementID := fmt.Sprintf("lmj_%d", time.Now().UnixNano())
-	jctx := s.buildLeadJudgeContext(ctx, hub, historyDetection, judgementID)
-	// FR-026：冻结的线索智能体快照与判定共用同一版本，防止配置切换时
-	// 网关走了新智能体、判定提示却还是旧智能体的 system_prompt。
-	jctx.AgentSnapshot = agentSnapshot
-	// LM-12：真实消息级快照与提示词共用同一批 hub 行；伪造/合成 ID 不在快照内。
-	jctx.Evidence = NewLeadEvidenceSnapshot(s.fetchHistoryEvidence(ctx, hub))
-	ctx = withLeadReactTask(ctx, buildLeadReactTask(ctx, hub, jctx, scope))
-	var jd *LeadJudgement
-	var err error
-	if rich, ok := s.judge.(interface {
-		JudgeWithContext(context.Context, *LeadJudgeContext) (*LeadJudgement, error)
-	}); ok {
-		jd, err = rich.JudgeWithContext(ctx, jctx)
-	} else {
-		jd, err = s.judge.Judge(ctx, cfg, history)
-	}
-	if err != nil {
-		logger.Warnf("[lead-mining] 二次 LLM 判定失败 account=%s: %v", account, err)
-		// FR-012/Edge Case：二次 LLM 不可用时不得静默丢弃。
-		// 用关键词/语义三路证据做确定性降级判定；无本地命中则确无信号，正常返回。
-		jd = buildDegradedJudgement(jctx, cfg, err)
-		if jd == nil {
-			return
-		}
-		logger.Warnf("[lead-mining] 已降级判定 account=%s score=%d（证据不完整，前端需显示 degraded）",
-			account, jd.IntentScore)
-	}
-	// 仅在判定成功后占用防抖窗口，避免失败消息阻塞后续判定（D-03）。
-	s.mu.Lock()
-	s.lastJudge[debounceKey] = time.Now()
-	s.mu.Unlock()
-	// LM-03：判定记录落库是副作用的前置检查点。失败时保留本次计算结果与失败原因，
-	// 但不把它当作完整证据放行标签/通知/商机；水位保留，尾判可重试。
-	if !s.recordLeadMiningJudgement(ctx, hub, jd, jctx) {
-		logger.Warnf("[lead-mining] 判定落库失败，仅保留计算结果不进入副作用 msgID=%s", hub.MsgID)
-		return
-	}
-	// LM-09：判定耐久保存后才清除待处理水位；迟到旧任务不会回退新水位。
-	if s.tail != nil && tailKey != "" {
-		s.tail.NoteJudged(tailKey, seq, time.Now())
-	}
-	// D8：判定成功后把结论写成会话历史摘要（compaction），供多轮/长会话复用。
-	saveCompactSummary(ctx, hub, jctx.ChannelAccountID, jd)
-	// 统一业务副作用准入：判定记录/候选已落库，判定自身降级（含 React 降级）不得触发标签/通知/商机。
-	// 证据完整性统一取 jctx.EvidenceComplete()，与判定记录同一口径；三路全降级、
-	// 群聚合失败或无完整命中时只保留候选/回放，不写线索标签、通知或商机。
-	if !leadSideEffectsEligible(jd, jctx.EvidenceComplete(), gate.minIntentScore) {
-		return
-	}
-
-	s.persistLead(ctx, cfg, hub, account, jd, jctx)
 }
 
 // applyLeadMiningSnapshotToConfig 把冻结快照的执行字段并入本次分析使用的配置副本，

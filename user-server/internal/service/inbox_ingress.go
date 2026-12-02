@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -25,15 +27,6 @@ const (
 
 	InboxPendingKey = "hivemtk:pending:"
 
-	// InboxLockTTL 人工接管锁的兜底 TTL（可被参数中心覆盖，见 lock_idempotency_params.go）。
-	//
-	// 跨进程/重启语义（CS-04 显式声明）：锁是**带 TTL 的缓存键**（Redis/进程内存），
-	// 不是库行——进程重启不销毁它，重启后该会话依旧人工持有，AI 在 TTL 内不会抢答，
-	// 这是有意为之（接管是坐席的明确意图，重启不该替坐席放手）。锁随两条路径消失：
-	// ① 坐席显式释放/再回复完成（unlockHumanSession）② TTL 到期自然蒸发（兜底 24h，
-	// 防坐席离职/进程故障后永久哑火）。到期后 AI 恢复托管，会话行 handler_type 仍是
-	// human——库态与锁态可能短暂不一致，入站判锁（IsSessionHumanLocked）与发送前
-	// 复核（webhook_ai.go）都只认缓存键，这是既有口径：库态给工作台看，锁态管 AI 放行。
 	InboxLockTTL = 24 * time.Hour
 
 	InboxAILockTTL = 15 * time.Second
@@ -48,15 +41,6 @@ const (
 
 	InboxSenderContentDedupKey = "hivemtk:dedup:sender-content:"
 
-	// InboxOutboundEchoWindow 出站回声的回看窗口：一条出站消息 only 在这个窗口内才有
-	// 「平台把它回显回来 / DOM 抖动重报」的可能，超出之后同内容命中就不再是回声，而是客户
-	// 把同一句话又说了一遍——此时按内容吞掉＝「说了没回」。入口与 hub 两层共用这一个界。
-	// 2026-11-14 由 2h 扩到 7d（仅桥接 DOM 巡检渠道）：xhs/douyin 历史回扫
-	//（rescan 每 10-30 分钟）会把数天前投递的出站气泡变形重采为假入站
-	//（第五形态 5033/5034：FAQ 原文逐字收录），2h 窗罩不住。非桥接渠道
-	//（官网浮标/API 直连，消息为真实 HTTP 发送、无 DOM 重采）维持 2h 旧契约
-	//（web_embed 客户重复发同一段话=真实提问，50h 后也应回应）。
-	// 使用点：inbox_ingress_ingest.go 的 echo 检查按 event.Channel 分层取窗。
 	InboxOutboundEchoWindow      = 7 * 24 * time.Hour
 	InboxOutboundEchoWindowShort = 2 * time.Hour
 
@@ -70,12 +54,6 @@ const (
 
 	RecheckDelayAfterRelease = 800 * time.Millisecond
 
-	// InboxRecheckBudgetKey 补触发预算键（按最后一条入站消息 ID 计数）。
-	// 背景：出站发送以 retryable 错误失败时 message_hub 不落任何出站痕迹，
-	// sendOutbound 尾部又会无条件 release+recheck，导致 recheck 把「投递失败」
-	// 误判为「从未回复」，以全新 uuid event 反复重触发 AI（2026-09 实测单条消息 11 次 LLM 调用）。
-	// 语义：recheck 只负责补「AI 推理期间遗漏的新消息」，同一条消息至多补触发 Max 次；
-	// 投递重试不是它的职责。
 	InboxRecheckBudgetKey = "hivemtk:recheck:budget:"
 
 	InboxRecheckBudgetMax int64 = 1
@@ -86,58 +64,43 @@ type AITrigger interface {
 }
 
 type InboxIngressResult struct {
-	Accepted    bool   `json:"accepted"`
-	HumanLocked bool   `json:"human_locked"`
-	QueuedForAI bool   `json:"queued_for_ai"`
-	SessionID   string `json:"session_id"`
-	Reason      string `json:"reason,omitempty"`
-	// RouteRuleID 命中的路由规则（specs/024 D3）；0 表示未命中、走默认行为。
-	RouteRuleID uint `json:"route_rule_id,omitempty"`
-	// InteractionID 交互回调命中的平台交互 id（specs/024 D8）。
+	Accepted      bool   `json:"accepted"`
+	Duplicate     bool   `json:"duplicate,omitempty"`
+	HumanLocked   bool   `json:"human_locked"`
+	QueuedForAI   bool   `json:"queued_for_ai"`
+	SessionID     string `json:"session_id"`
+	Reason        string `json:"reason,omitempty"`
+	RouteRuleID   uint   `json:"route_rule_id,omitempty"`
 	InteractionID string `json:"interaction_id,omitempty"`
 }
 
 type InboxIngressService struct {
-	hubRepo       *repository.MessageHubRepository
-	feedbackRepo  *repository.FeedbackRecordRepository
-	cache         cache.Cache
-	triggerCh     chan string
-	aiTrigger     AITrigger
-	inboxSvc      *InboxService
-	leadMiningSvc *Service
-	// US3 解耦闸门（T048/T049）：为 nil 时（未装配/单测）保持既有行为。
-	autoReplySvc        *AutoReplyService
-	leadDiscoverySvc    *LeadDiscoveryService
-	bridgeLeadProcessor BridgeLeadProcessor
-	outboundAuthorizer  BridgeCapabilityAuthorizer
-	// sharedBusinessForEvent LEAD-04：按事件所属账号/会话读取对方共享业务信息。
-	// 由 SetSharedBusinessProvider 注入；nil 时保持既有行为（单测/未装配）。
+	hubRepo                *repository.MessageHubRepository
+	feedbackRepo           *repository.FeedbackRecordRepository
+	cache                  cache.Cache
+	triggerCh              chan string
+	aiTrigger              AITrigger
+	inboxSvc               *InboxService
+	leadMiningSvc          *Service
+	autoReplySvc           *AutoReplyService
+	leadDiscoverySvc       *LeadDiscoveryService
+	bridgeLeadProcessor    BridgeLeadProcessor
+	outboundAuthorizer     BridgeCapabilityAuthorizer
 	sharedBusinessForEvent func(context.Context, *model.MessageEvent) SharedBusinessInput
 
-	// bridgeFollow 新用户（非关注好友）事件登记与自动关注策略（M-6）。
-	// 为 nil 时（未装配/单测）识别信号不打扰任何既有路径，行为与接入前一致。
 	bridgeFollow *BridgeFollowService
 
-	// pendingOutbound 延迟出站队列探针：查「该会话是否还有一条排队待投的回复」。
-	// 为 nil 时（未接库/单测）视为无排队，行为与接入前一致。
 	pendingOutbound *repository.DelayedOutboundRepository
 
-	// auditRepo 平台事件审计出口（specs/024 D2/R3）：编辑/撤回/入群/机器人事件不落消息表，
-	// 但必须有证据落库——总线是 best-effort（队列满即丢），不能当证据。
 	auditRepo *repository.ChannelEventAuditRepository
 
-	// interactionRepo 交互上下文（specs/024 D8）：卡片点击 ↔ 答复状态。
 	interactionRepo *repository.ChannelInteractionRepository
 
-	// routeEngine 入站事件路由（specs/024 T304）。nil = 未装配（单测/无 DB），行为与今天一致。
 	routeEngine *ChannelRouteEngine
 
-	// contentDedupTTL 是入口那把「渠道+发送者+内容」窗口键的存活时间，零值取 InboxContentDedupTTL。
-	// 做成字段而非常量，只为了让"窗口真的有界"这一句能被断言：常量下那条腿要睡满 5 分钟。
 	contentDedupTTL time.Duration
 }
 
-// contentDedupWindow 返回内容窗口的实际存活时间（未显式注入时用包级默认值）。
 func (s *InboxIngressService) contentDedupWindow() time.Duration {
 	if s.contentDedupTTL > 0 {
 		return s.contentDedupTTL
@@ -145,7 +108,6 @@ func (s *InboxIngressService) contentDedupWindow() time.Duration {
 	return inboxContentDedupTTL()
 }
 
-// SetPendingOutboundProbe 注入延迟出站队列仓储，让 recheck 在「回复已排队待投」时让位。
 func (s *InboxIngressService) SetPendingOutboundProbe(repo *repository.DelayedOutboundRepository) {
 	if s == nil {
 		return
@@ -154,9 +116,6 @@ func (s *InboxIngressService) SetPendingOutboundProbe(repo *repository.DelayedOu
 }
 
 func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIngressService {
-	// 与原 WithDB 语义一致：全局无 DB 时 repo 留 nil，落库路径 no-op（单测密封验证依赖此行为）。
-	// AV-04c 批次6：句柄判断收回 repository.DBReady() 探针，仓储走包内捕获全局句柄
-	// 的 Default/无参构造——连接与原「取一次句柄传三个构造」完全一致。
 	var hubRepo *repository.MessageHubRepository
 	var feedbackRepo *repository.FeedbackRecordRepository
 	var pendingOutbound *repository.DelayedOutboundRepository
@@ -200,29 +159,24 @@ func (s *InboxIngressService) SetLeadMining(svc *Service) {
 	s.leadMiningSvc = svc
 }
 
-// SetAutoReplyGate 注入自动回复独立启停闸门（T048）。nil 等价于不设闸门（保持既有行为）。
 func (s *InboxIngressService) SetAutoReplyGate(svc *AutoReplyService) {
 	if s != nil {
 		s.autoReplySvc = svc
 	}
 }
 
-// SetLeadDiscoveryGate 注入线索发现独立启停闸门（T049）。nil 时回落到 legacy Enqueue。
 func (s *InboxIngressService) SetLeadDiscoveryGate(svc *LeadDiscoveryService) {
 	if s != nil {
 		s.leadDiscoverySvc = svc
 	}
 }
 
-// SetSharedBusinessProvider 注入 LEAD-04 共享业务信息提供方（通常为线索侧读共享上下文）。
-// 提供方须自行按授权/长度预算过滤；nil 表示不注入（单测/未装配保持既有行为）。
 func (s *InboxIngressService) SetSharedBusinessProvider(provider func(context.Context, *model.MessageEvent) SharedBusinessInput) {
 	if s != nil {
 		s.sharedBusinessForEvent = provider
 	}
 }
 
-// SetBridgeLeadProcessor 仅装配后台执行依赖，不在入站请求里调用。
 func (s *InboxIngressService) SetBridgeLeadProcessor(process BridgeLeadProcessor) {
 	if s != nil {
 		s.bridgeLeadProcessor = process
@@ -236,9 +190,6 @@ func (s *InboxIngressService) BridgeLeadProcessor() BridgeLeadProcessor {
 	return s.bridgeLeadProcessor
 }
 
-// ProcessBridgeLead 统一发掘出口的后台处理器（P0-c）：只接受已持久化、服务端
-// 确认资格的入站引用，经 LeadDiscoveryService → Service.Enqueue 进入主引擎。
-// 取代原先 douyin_lead_miner.go 中写线索库的 ProcessBridgeLead 双轨实现。
 func (s *InboxIngressService) ProcessBridgeLead(ctx context.Context, hub *model.MessageHub) error {
 	id, ok := tenant.FromContext(ctx)
 	if s == nil || !ok || id == 0 || tenant.IsSystemScope(ctx) || hub == nil || hub.ID == 0 ||
@@ -258,7 +209,6 @@ func (s *InboxIngressService) ProcessBridgeLead(ctx context.Context, hub *model.
 	return nil
 }
 
-// SetBridgeFollowService 注入新用户（非关注好友）登记与自动关注策略（M-6）。
 func (s *InboxIngressService) SetBridgeFollowService(svc *BridgeFollowService) {
 	if s == nil {
 		return
@@ -266,8 +216,50 @@ func (s *InboxIngressService) SetBridgeFollowService(svc *BridgeFollowService) {
 	s.bridgeFollow = svc
 }
 
-// followSignalOfEvent 从事件 Extra 提取 M-6 关注信号（未标记返回空串）。
-// 键经 channelgw 显式白名单（IngestExtraAllowKeys）透传，键名与扩展端 follow-signal.js 一致。
+func inboundDirectionUnverified(event *model.MessageEvent) bool {
+	if event == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(event.SenderType), "unknown") {
+		return true
+	}
+	if event.Extra == nil {
+		return false
+	}
+	v, ok := event.Extra["direction_observed"]
+	if !ok {
+		return false
+	}
+	s, _ := v.(string)
+	return strings.EqualFold(strings.TrimSpace(s), "unknown")
+}
+
+func hubDirectionUnverified(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	if v, ok := hub.Extra["sender_type"].(string); ok && strings.EqualFold(strings.TrimSpace(v), "unknown") {
+		return true
+	}
+	v, ok := hub.Extra["direction_observed"]
+	if !ok {
+		return false
+	}
+	s, _ := v.(string)
+	return strings.EqualFold(strings.TrimSpace(s), "unknown")
+}
+
+func hubIsBridgeHistoryRow(hub *model.MessageHub) bool {
+	if hub == nil || hub.Extra == nil {
+		return false
+	}
+	if b, _ := hub.Extra["bridge"].(bool); !b {
+		return false
+	}
+	_, live := hub.Extra["ingress_entry"]
+	return !live
+}
+
 func followSignalOfEvent(event *model.MessageEvent) (marked bool, signal string) {
 	if event == nil || event.Extra == nil {
 		return false, ""
@@ -289,21 +281,30 @@ func followSignalOfEvent(event *model.MessageEvent) (marked bool, signal string)
 	return marked, signal
 }
 
-// maybeRegisterNewUserUnfollowed M-6 钩子：识别信号登记 + 策略触发自动关注。
-//
-// 调用点：HandleIngressMessage / handleIngressSingleForBatch 两路 persistMessage
-// 成功之后（含 system 消息——信号主要由系统文案承载，system 归类与「不触发 AI」
-// 现状不变，本钩子只登记/触发，不影响消息流向）。
-//
-// 硬性边界：
-//   - 未装配 bridgeFollow / 未标记 → no-op；
-//   - 登记/触发任何一步失败只留日志（fail-open），绝不影响入库结果与 AI 触发；
-//   - 关注动作经 utils.SafeGo 异步旁路（panic-safe），默认开关关时连 goroutine 都不起。
 func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context, event *model.MessageEvent) {
 	if s == nil || s.bridgeFollow == nil || event == nil {
 		return
 	}
 	marked, signal := followSignalOfEvent(event)
+	if !marked && s.hubRepo != nil && event.SenderType == "customer" && !event.IsGroup &&
+		!inboundDirectionUnverified(event) && !eventTimeUntrusted(event) {
+		now := time.Now()
+		occurredAt := event.OccurredAt
+		if occurredAt.IsZero() {
+			occurredAt = event.Timestamp
+		}
+		if occurredAt.IsZero() || occurredAt.Before(now.Add(-10*time.Minute)) ||
+			occurredAt.After(now.Add(InboxBackfillFutureTolerance)) {
+			return
+		}
+		accountID := resolveAccountID(event)
+		excludeMsgIDs := []string{event.EventID}
+		excludeMsgIDs = append(excludeMsgIDs, event.BridgeHistoryPersistedIDs...)
+		prior, err := s.hubRepo.CountPriorInboundExcluding(ctx, event.Channel, accountID, event.ConversationID, excludeMsgIDs)
+		if err == nil && prior == 0 {
+			marked, signal = true, model.FollowSignalNotMutual
+		}
+	}
 	if !marked {
 		return
 	}
@@ -315,7 +316,6 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 			Err(err).
 			Msg("[BridgeFollow] 首触事件登记失败（不影响消息链路）")
 	}
-	// 策略预检（默认关）：开关关 / 渠道不在清单 / 信号不可动作（互关已建立）→ 不触发。
 	if !FollowUserEnabled(ctx) {
 		return
 	}
@@ -331,8 +331,6 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 	channel := event.Channel
 	senderName := event.SenderName
 	sourceEventID := event.EventID
-	// 异步旁路（panic-safe）：DeliverBridgeOutboundMedia 落库 + SSE 推送都在这里做，
-	// 不阻塞 ingest 主链路。ctx 派生保留租户、丢请求取消（动作行必须落库成功）。
 	utils.SafeGo(ctx, "bridge_follow.trigger", func(_ context.Context) {
 		triggerCtx := tenant.BackgroundWithTenant(ctx)
 		if err := s.bridgeFollow.TriggerFollowUser(triggerCtx, channel, accountID, convID, senderName, signal, sourceEventID, "first_touch"); err != nil {
@@ -343,18 +341,10 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 				Err(err).
 				Msg("[BridgeFollow] 关注动作触发失败（留痕于日志，不影响消息链路）")
 		}
-		// 关注成立（动作行已入队或幂等命中）→ 限额解除，补发该会话积压待发。
-		// 幂等：重复关注事件只会把已到期行再标一次，无副作用。
 		s.FlushConversationBacklog(triggerCtx, channel, accountID, convID)
 	})
 }
 
-// FlushConversationBacklog 关注事件驱动的积压补发（2026-11-15，用户裁决「检测到
-// 对方关注我们后补发积压待发」）：客户关注我们后平台限额解除，该会话两类积压立即
-// 可投——① reach_delayed_outbound quiet_hours/send_retry 行到期（send_at=now，常规
-// 认领消费）；② message_hub 该会话 send_failed 行复活为 pending（预算清零重投）。
-// 参数 bridge/follow_flush_backlog_enabled（默认 true）一键关回。全部幂等，失败仅
-// 日志，不影响关注动作与消息主链路。
 func (s *InboxIngressService) FlushConversationBacklog(ctx context.Context, channel, accountID, conversationID string) {
 	if s == nil || channel == "" || accountID == "" || conversationID == "" {
 		return
@@ -388,7 +378,14 @@ func (s *InboxIngressService) FlushConversationBacklog(ctx context.Context, chan
 	}
 }
 
-// containsChannelName 渠道清单包含判定（空清单 = 全关）。
+func eventTimeUntrusted(event *model.MessageEvent) bool {
+	if event == nil || event.Extra == nil {
+		return false
+	}
+	marked, _ := event.Extra["time_untrusted"].(bool)
+	return marked
+}
+
 func containsChannelName(list []string, name string) bool {
 	if len(list) == 0 || name == "" {
 		return false
@@ -405,13 +402,11 @@ func (s *InboxIngressService) IsSessionHumanLocked(ctx context.Context, sessionI
 	if s.cache == nil || sessionID == "" {
 		return false, nil
 	}
-	key := InboxHumanLockKey + sessionID
+	key := tenant.RedisKey(ctx, InboxHumanLockKey+sessionID)
 	v, err := s.cache.Get(ctx, key)
 	switch {
 	case err == nil:
 		return v == "true", nil
-	// 未命中（RedisCache 返 redis.Nil、MemoryCache 返 cache.ErrCacheMiss）＝该会话没有人工锁，
-	// 不是故障：缺 redis.Nil 这一支会让每条正常入站都打成「Redis 故障」Error 日志。
 	case errors.Is(err, redis.Nil), errors.Is(err, cache.ErrCacheMiss):
 		return false, nil
 	default:
@@ -435,12 +430,12 @@ func (s *InboxIngressService) LockSessionForHuman(ctx context.Context, sessionID
 	if s.cache == nil || sessionID == "" {
 		return errors.New("cache unavailable")
 	}
-	key := InboxHumanLockKey + sessionID
+	key := tenant.RedisKey(ctx, InboxHumanLockKey+sessionID)
 	if err := s.cache.Set(ctx, key, "true", inboxHumanLockTTL()); err != nil {
 		return err
 	}
 	if reason != "" {
-		_ = s.cache.Set(ctx, InboxHumanLockKey+"reason:"+sessionID, reason, inboxHumanLockTTL())
+		_ = s.cache.Set(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+"reason:"+sessionID), reason, inboxHumanLockTTL())
 	}
 	logger.Infof("[Inbox] 会话 %s 已被人工接管: %s", sessionID, reason)
 	return nil
@@ -450,8 +445,8 @@ func (s *InboxIngressService) UnlockSessionForHuman(ctx context.Context, session
 	if s.cache == nil || sessionID == "" {
 		return nil
 	}
-	_ = s.cache.Delete(ctx, InboxHumanLockKey+sessionID)
-	_ = s.cache.Delete(ctx, InboxHumanLockKey+"reason:"+sessionID)
+	_ = s.cache.Delete(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+sessionID))
+	_ = s.cache.Delete(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+"reason:"+sessionID))
 	return nil
 }
 
@@ -462,14 +457,14 @@ func (s *InboxIngressService) RenewSessionHumanLock(ctx context.Context, session
 	if ttl <= 0 {
 		ttl = inboxHumanLockTTL()
 	}
-	if err := s.cache.Set(ctx, InboxHumanLockKey+sessionID, "true", ttl); err != nil {
+	if err := s.cache.Set(ctx, tenant.RedisKey(ctx, InboxHumanLockKey+sessionID), "true", ttl); err != nil {
 		return err
 	}
 	logger.Infof("[Inbox] session=%s 人工锁已续期 ttl=%s", sessionID, ttl)
 	return nil
 }
 
-func (s *InboxIngressService) tryAcquireAILock(ctx context.Context, sessionID string) (bool, error) { //nolint:unused //// 仅被 *_test.go 引用，生产路径未用
+func (s *InboxIngressService) tryAcquireAILock(ctx context.Context, sessionID string) (bool, error) { //nolint:unused
 	if s.cache == nil || sessionID == "" {
 		return true, nil
 	}
@@ -499,14 +494,14 @@ func (s *InboxIngressService) AppendPendingMessage(ctx context.Context, sessionI
 	if s.cache == nil || sessionID == "" {
 		return nil
 	}
-	return s.cache.LPush(ctx, InboxPendingKey+sessionID, content, inboxPendingTTL())
+	return s.cache.LPush(ctx, aiDebounceScopedKey(ctx, InboxPendingKey, sessionID), content, inboxPendingTTL())
 }
 
 func (s *InboxIngressService) PopPendingMessages(ctx context.Context, sessionID string) ([]string, error) {
 	if s.cache == nil || sessionID == "" {
 		return nil, nil
 	}
-	key := InboxPendingKey + sessionID
+	key := aiDebounceScopedKey(ctx, InboxPendingKey, sessionID)
 
 	items, err := s.cache.PopAll(ctx, key)
 	if err != nil {
@@ -519,7 +514,9 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	if event == nil {
 		return errors.New("event is nil")
 	}
+	NormalizeInboundContract(event)
 	if event.EventID == "" {
+		event.Extra["event_id_untrusted"] = true
 		event.EventID = uuid.NewString()
 	}
 	if event.SessionID == "" {
@@ -554,31 +551,33 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 			event.ConversationID = event.Channel + ":" + accountID
 		}
 	}
+	if event.MsgType == "" || event.MsgType == model.MsgTypeText {
+		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
+			event.MsgType = normalized
+			if event.Extra == nil {
+				event.Extra = make(map[string]any)
+			}
+			event.Extra["placeholder_normalized"] = normalized
+			event.Extra["source_placeholder"] = strings.TrimSpace(event.Content)
+		}
+	}
 	if event.MsgType == "" {
 		event.MsgType = model.MsgTypeText
 	}
-	// 事件类型归一（specs/024 D2）：这里是唯一收口点——channelbot 客户端与各渠道解析器
-	// 两条构建路径都会经过此函数，默认值加在这里，存量调用零改动。
-	// 未知类型不在这里改写：交给 dispatch 的 default 分支按 message.received 处理，
-	// 避免把渠道新事件静默吞掉（审计里仍能看到原始类型）。
 	if event.EventType == "" {
 		event.EventType = model.EventTypeMessageReceived
 	}
 	if event.Timestamp.IsZero() {
+		if event.OccurredAt.IsZero() {
+			event.Extra["time_untrusted"] = true
+		}
 		event.Timestamp = time.Now()
 	}
 	return nil
 }
 
-// channelOwnedAITriggerKey 标记「本次入站的 AI 触发由渠道 dispatch 自己负责」。
 type channelOwnedAITriggerKey struct{}
 
-// WithChannelOwnedAITrigger 让这条入站只落库、不在中台触发 AI。
-//
-// 用于 webhook 原生 dispatch（如 Telegram）：它们在调 Ingress 之后还会按渠道门控
-// （群聊 @mention / 商机 / /start 网关 / 账号 AI 开关）自行 triggerSalesEngine，
-// 两条路径都触发就会对同一条消息生成多份回复并各自真实投递。
-// 标记走 ctx，不影响 bridge/其他渠道照常触发 AI。
 func WithChannelOwnedAITrigger(ctx context.Context) context.Context {
 	return context.WithValue(ctx, channelOwnedAITriggerKey{}, true)
 }
@@ -597,34 +596,39 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	}
 	result.SessionID = event.SessionID
 
-	// 路由决策（specs/024 T304）：归一之后、任何落库/触发之前。
-	// 无命中即放行——这是「没有规则时行为与今天完全一致」的唯一保证点。
 	if decision := s.resolveRoute(ctx, event, result); decision != nil {
 		if decision.Target == model.ChannelRouteTargetDiscard {
-			// discard 必须留证据：不落库不回复，但「这条事件来过、被哪条规则丢了」要查得到。
 			s.recordRouteDiscard(ctx, event, decision)
 			result.Accepted = false
 			result.QueuedForAI = false
 			result.Reason = fmt.Sprintf("discarded by route rule %d", decision.RuleID)
+			s.recordAITriggerDecision(ctx, event, "skipped", "route_discard")
 			return result, nil
 		}
 	}
 
-	// 事件类型分流（specs/024 D2/T203）：非 message.received 的平台事件不进消息链路——
-	// 它们没有「一条新消息」的语义，进落库/去重/触发 AI 会制造幽灵回复与未读数。
-	// 未知类型仍按 message.received 处理（渠道新事件不能被静默吞掉）。
 	if event.EventType != model.EventTypeMessageReceived && model.IsKnownEventType(event.EventType) {
 		return s.handlePlatformEvent(ctx, event, result)
 	}
 
 	isSystemMsg := event.SenderType == "system"
 
-	// 幂等判定必须排在人工锁定之前：运营正在回话的会话恰恰是「出站内容被渠道回灌」最常发生的
-	// 状态，锁定判定抢在前面会让同一条 msg_id 每次都再落一行，回声保护在该状态下彻底失效。
+	if isPlaceholderOnlyMessage(event) {
+		result.Accepted = true
+		result.QueuedForAI = false
+		result.Reason = "non-text placeholder; skipped before persistence"
+		s.recordAITriggerDecision(ctx, event, "skipped", "placeholder_message")
+		return result, nil
+	}
+
 	if s.hubRepo != nil {
-		existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID)
-		if err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+		existing, err := s.findIngressEvent(ctx, event, event.EventID)
+		if err != nil {
+			return result, fmt.Errorf("查询入站消息身份失败: %w", err)
+		}
+		if existing != nil {
 			result.Accepted = true
+			result.Duplicate = true
 			result.QueuedForAI = false
 
 			incomingDir := "inbound"
@@ -647,14 +651,8 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 				Str("conv_id", event.ConversationID).
 				Str("event_id", event.EventID).
 				Msg("[Inbox] 钩子2：msg_id 已存在，幂等跳过")
+			s.recordAITriggerDecision(ctx, event, "skipped", "duplicate_msg_id")
 			return result, nil
-		}
-		if err == nil && existing != nil && existing.ConversationID != event.ConversationID {
-			logger.Ctx(ctx).Info().
-				Str("event_id", event.EventID).
-				Str("conv_id", event.ConversationID).
-				Str("existing_conv_id", existing.ConversationID).
-				Msg("[Inbox] 钩子2：msg_id 跨会话命中（algo2 同 channel+content），不跳过，各自入库")
 		}
 	}
 
@@ -663,10 +661,10 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		result.HumanLocked = true
 		result.Accepted = true
 		result.Reason = "session is human-locked; bypass AI routing"
+		s.recordAITriggerDecision(ctx, event, "skipped", "human_locked")
 		if err := s.persistMessage(ctx, event); err != nil {
 			return result, fmt.Errorf("持久化消息失败: %w", err)
 		}
-		// M-6：识别信号登记（人工接管中的会话同样登记首触，供运营观测）
 		s.maybeRegisterNewUserUnfollowed(ctx, event)
 		return result, nil
 	}
@@ -680,41 +678,34 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		result.Accepted = true
 		result.QueuedForAI = false
 		result.Reason = fmt.Sprintf("intercepted by middleware: %s (self_echo=%v dup=%v)", decision.Reason, decision.IsSelfEcho, decision.IsDup)
+		s.recordAITriggerDecision(ctx, event, "skipped", "middleware_intercepted")
 		logger.Ctx(ctx).Info().
 			Str("event_id", event.EventID).
 			Bool("self_echo", decision.IsSelfEcho).
 			Bool("dup", decision.IsDup).
 			Str("reason", decision.Reason).
 			Msg("[Inbox] 中间件拦截：消息被去重/回环拦截，不穿透业务层")
-		// 拦截只抑制「穿透业务层」，不销毁记录：按内容判的重复是客户真说过的一句话，
-		// 不落库就是工作台上一条也查不到的「说了没回」（§8.3-18）。唯一什么都不落的是
-		// 自己的出站回声——那条在库里已经有本体，再落一行就是把自己的话存两遍。
 		if !decision.IsSelfEcho {
 			if err := s.persistMessage(ctx, event); err != nil {
 				return result, fmt.Errorf("持久化消息失败: %w", err)
 			}
-			// M-6：重复消息的信号登记是幂等的（dedup_key 唯一索引）——
-			// 仍走一遍，防「首触消息被前序拦截判定吃掉」的极端时序漏登记。
 			s.maybeRegisterNewUserUnfollowed(ctx, event)
 		}
 		return result, nil
 	}
 
 	if err := s.persistMessageWithLeadEligibility(ctx, event, true); err != nil {
-		// §8.3-9(c)：入口那把内容窗口键是「先占后写」的，写失败就得把坑退回去 ——
-		// 否则扩展按重投队列原样再发一次时，会被自己留下的键判成 duplicate，只剩留痕不回 AI。
 		s.releaseInboundDedup(ctx, decision)
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
 	result.Accepted = true
 
-	// M-6：识别信号登记 + 策略触发自动关注（异步旁路；system 消息同样登记，
-	// 但 system 归类与「不触发 AI」现状不变——见下方 isSystemMsg 早退分支）。
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
 
 	if isSystemMsg {
 		result.QueuedForAI = false
 		result.Reason = "sender_type=system; persisted only (系统消息不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "system_message")
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
@@ -726,9 +717,8 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	if channelOwnsAITrigger(ctx) {
 		result.QueuedForAI = false
 		result.Reason = "AI 由渠道 webhook dispatch 按门控触发；中台仅落库，避免同一消息双路径重复回复"
-		// 仍要打「AI 处理中」标记：渠道 dispatch 紧接着就会开始推理，
-		// 否则并发到达的消息会被 sendOutbound 尾部的 recheck 误判为孤儿并补触发重复回复。
-		s.markAIProcessing(ctx, event.ConversationID)
+		s.recordAITriggerDecision(ctx, event, "skipped", "channel_owned_trigger")
+		s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event))
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
@@ -737,8 +727,26 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		return result, nil
 	}
 
+	if isNonTextMessage(event) {
+		result.QueuedForAI = false
+		result.Reason = "non-text message; persisted only (非文本不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "non_text_message")
+		return result, nil
+	}
+	if inboundDirectionUnverified(event) {
+		result.QueuedForAI = false
+		result.Reason = "sender direction unverified; persisted only (方向不可信不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "direction_unverified")
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Msg("[Inbox] 方向不可信：仅落库不触发 AI")
+		return result, nil
+	}
+
 	if s.hubRepo != nil {
-		unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, event.ConversationID, InboxReplyWindow)
+		unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, event.ConversationID, InboxReplyWindow, inboxScopeForEvent(event))
 		if err != nil {
 
 			logger.Ctx(ctx).Warn().Err(err).
@@ -747,6 +755,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		} else if !unreplied {
 			result.QueuedForAI = false
 			result.Reason = "last message is outbound (平台自己发的); not triggering AI"
+			s.recordAITriggerDecision(ctx, event, "skipped", "last_message_outbound")
 			logger.Ctx(ctx).Info().
 				Str("channel", event.Channel).
 				Str("conv_id", event.ConversationID).
@@ -756,6 +765,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		} else if !withinWindow {
 			result.QueuedForAI = false
 			result.Reason = "last inbound outside 5min window; not triggering AI (历史消息)"
+			s.recordAITriggerDecision(ctx, event, "skipped", "outside_reply_window")
 			logger.Ctx(ctx).Info().
 				Str("channel", event.Channel).
 				Str("conv_id", event.ConversationID).
@@ -771,37 +781,79 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	return result, nil
 }
 
+func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event *model.MessageEvent, outcome, reason string) {
+	if s == nil || event == nil {
+		return
+	}
+	accountID := ""
+	if event.Extra != nil {
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
+		}
+	}
+	now := time.Now()
+	status := tracing.StatusOk
+	abnormal := ""
+	if outcome == "skipped" {
+		status = tracing.StatusSkipped
+		abnormal = reason
+	}
+	traceID := tracing.NodeTraceID(event.ConversationID, "")
+	turnID := tracing.BusinessTurnID(tenant.WriteTenantID(ctx), event.Channel, accountID, event.ConversationID, event.EventID)
+	_ = tracing.RecordNodeContext(ctx, tracing.NodeSpan{
+		TraceID: traceID, TurnID: turnID, ConversationID: event.ConversationID,
+		AccountID: accountID, Channel: event.Channel,
+		Node: tracing.NodeAITriggerDecision, NodeOrder: tracing.NodeOrder(tracing.NodeAITriggerDecision),
+		Direction: "inbound", MsgID: event.EventID,
+		Input:  map[string]any{"event_id": event.EventID, "session_id": event.SessionID},
+		Output: map[string]any{"outcome": outcome, "reason": reason},
+		Status: status, Abnormal: abnormal, StartedAt: &now, CompletedAt: &now, DurationMeasured: true,
+	})
+}
+
 func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) {
-	// SageX 通知上报默认不触发 AI 自动回复：通知来源是个人 QQ/微信，
-	// 群聊/私聊自动回复风险高，且个人微信出站没有可靠投递通道。
-	// 如需开启，应由显式配置/绑定控制，而不是默认放行。
 	if event.Extra != nil {
 		if _, ok := event.Extra["sagex"]; ok {
 			logger.Ctx(ctx).Info().
 				Str("channel", event.Channel).
 				Str("event_id", event.EventID).
 				Msg("[Inbox] SageX notification event: AI auto-reply disabled by default")
+			s.recordAITriggerDecision(ctx, event, "skipped", "sagex_notification")
 			return
 		}
 	}
-	accountID := "default"
+	accountID := ""
 	if event.Extra != nil {
-		if v, ok := event.Extra["account_id"].(string); ok && v != "" {
-			accountID = v
+		if v, ok := event.Extra["account_id"].(string); ok {
+			accountID = strings.TrimSpace(v)
 		}
 	}
-	// T048：自动回复模块独立启停闸门。按 channel_account.auto_reply_agent_id 判定；
-	// 关闭时只跳过自动回复触发，不影响落库与线索发现腿。
-	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID) {
+	if accountID == "" {
+		logger.Ctx(ctx).Warn().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Msg("[Inbox] 缺 account_id：跳过自动回复触发（禁止回落 default）")
+		s.recordAITriggerDecision(ctx, event, "skipped", "missing_account_id")
+		return
+	}
+	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("account_id", accountID).
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] auto reply module disabled for channel account — skip AI trigger")
+		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
 		return
 	}
-	// T051：自动回复侧写/读交叉引用备注（共享 ConversationContext，不直调线索发现）。
-	// best-effort，失败只记 warn，不影响自动回复主链。
+	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra) {
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("group_id", event.GroupID).
+			Msg("[Inbox] gateway group message without mention/opt-in — skip AI trigger")
+		s.recordAITriggerDecision(ctx, event, "skipped", "gateway_group_requires_mention")
+		return
+	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
 		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID}
 		if account, err := (&Service{}).historyScope(ctx, sharedHub); err == nil && account.accountID > 0 {
@@ -822,6 +874,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("account_id", accountID).
 			Str("session_id", event.SessionID).
 			Msg("[Inbox] aiTrigger 未配置 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 bridgeIngressSvc.SetAITrigger(webhookSvc) 是否在 bridge WS 注册前调用。")
+		s.recordAITriggerDecision(ctx, event, "skipped", "ai_trigger_unconfigured")
 		return
 	}
 	opts := make([]TriggerInboundOption, 0, 9)
@@ -831,14 +884,22 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	if event.IsGroup {
 		opts = append(opts, WithGroup(event.GroupID, groupNameOf(event)))
 	}
+	originalAt := event.Timestamp
+	if !event.OccurredAt.IsZero() {
+		originalAt = event.OccurredAt
+	}
 	opts = append(opts,
 		WithConversationID(event.ConversationID),
 		WithMessageID(event.EventID),
 		WithDirection("inbound"),
 		WithBusLLMSessionID(event.BusLLMSessionID),
-		WithOriginalSentAt(event.Timestamp),
+		WithOriginalSentAt(originalAt),
+		WithNaturalOrder(event.ClientSeq, event.ConversationKey, event.ReplyToEventID, event.ReplyToSeq),
 	)
 	if event.Extra != nil {
+		if v, ok := event.Extra["account_namespace"].(string); ok && v != "" {
+			opts = append(opts, WithAccountNamespace(v))
+		}
 		if v, ok := event.Extra["session_webhook"].(string); ok && v != "" {
 			var exp int64
 			switch t := event.Extra["session_webhook_expired_at"].(type) {
@@ -872,16 +933,19 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 					Msg("[Inbox] aiTrigger.TriggerInboundAI panic recovered — AI 链路已断开，请查 root cause")
 			}
 		}()
-		// FR5.3（002-multi-type-messages）：非文本消息的 AI 上下文必须携带媒体 URL。
-		// event.MsgType 已被上游（InboundHubMsgType/桥端词表）归一为中台词表类型；
-		// 文本消息此调用逐字节等价于旧口径 event.Content。
 		aiContent := AppendMediaContextToContent(event.Content, event.MsgType, event.MediaURL)
-		// LEAD-04：把共享上下文里对方刚写的标签/备注/摘要送入真实回复模型请求（用户消息输入）。
-		// 提供方由装配点注入；缺失时保持既有行为。建议属性在 PromptBlock 中显式标注，
-		// 不得被当作已发生事实。
 		if s.sharedBusinessForEvent != nil {
 			if shared := s.sharedBusinessForEvent(ctx, event); !shared.empty() {
-				aiContent = aiContent + "\n" + shared.PromptBlock()
+				noteCount := len(shared.Notes) + len(shared.Tags)
+				if strings.TrimSpace(shared.Summary) != "" {
+					noteCount++
+				}
+				logger.Ctx(ctx).Debug().
+					Str("channel", event.Channel).
+					Str("conv_id", event.ConversationID).
+					Int("shared_business_count", noteCount).
+					Str("shared_business_digest", fmt.Sprintf("%x", sha256.Sum256([]byte(shared.PromptBlock())))[:12]).
+					Msg("[Inbox] 共享业务信息仅作结构化事实出口，不进入用户当前消息")
 			}
 		}
 		logger.Ctx(ctx).Info().
@@ -893,21 +957,36 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Int("content_len", len(aiContent)).
 			Msg("[Inbox] aiTrigger.TriggerInboundAI start")
 
-		if !s.markAIProcessing(ctx, event.ConversationID) {
+		if !s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event)) {
+			s.recordAITriggerDecision(ctx, event, "skipped", "ai_processing_locked")
 			return
 		}
 		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, event.EventID, opts...)
+		s.recordAITriggerDecision(ctx, event, "queued", "ok")
 	}()
 }
 
-// markAIProcessing 给会话打「AI 正在处理」排他标记（TTL 内自动过期），返回是否新获取成功。
-// 读该标记的一方是 RecheckUnrepliedAndTrigger 与 triggerAIForEvent 自身的排他检查：
-// 推理期间到达的消息不该被补触发第二次。
-func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string) bool {
+func inboxScopeForEvent(event *model.MessageEvent) repository.MessageHubConversationScope {
+	return repository.MessageHubConversationScope{Platform: event.Channel, AccountID: strings.TrimSpace(resolveAccountID(event))}
+}
+
+func inboxConversationKey(ctx context.Context, prefix, conversationID string, scopes ...repository.MessageHubConversationScope) string {
+	if len(scopes) == 0 {
+		return tenant.RedisKey(ctx, prefix+conversationID)
+	}
+	scope := scopes[0]
+	identity := fmt.Sprintf("%d:%d:%s%d:%s%s", tenant.WriteTenantID(ctx), len(scope.Platform), scope.Platform, len(scope.AccountID), scope.AccountID, conversationID)
+	return tenant.RedisKey(ctx, fmt.Sprintf("%s%x", prefix, sha256.Sum256([]byte(identity))))
+}
+
+func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) bool {
+	if len(scopes) > 0 && (scopes[0].Platform == "" || scopes[0].AccountID == "") {
+		return false
+	}
 	if s.cache == nil || conversationID == "" {
 		return true
 	}
-	aiKey := InboxAIProcessingKey + conversationID
+	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 	acquired, lerr := s.cache.SetNX(ctx, aiKey, "1", aiProcessingTTL())
 	if lerr != nil {
 		logger.Ctx(ctx).Warn().Err(lerr).
@@ -923,11 +1002,11 @@ func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversation
 	return acquired
 }
 
-func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conversationID string) {
+func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) {
 	if s == nil || s.cache == nil || conversationID == "" {
 		return
 	}
-	aiKey := InboxAIProcessingKey + conversationID
+	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 	if err := s.cache.Delete(ctx, aiKey); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -935,11 +1014,11 @@ func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conve
 	}
 }
 
-func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID string, fn func() error) (bool, error) {
+func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID string, fn func() error, scopes ...repository.MessageHubConversationScope) (bool, error) {
 	if s.cache == nil || conversationID == "" {
 		return true, fn()
 	}
-	key := IngestLockKey + conversationID
+	key := inboxConversationKey(ctx, IngestLockKey, conversationID, scopes...)
 	token := uuid.NewString()
 	const retries = 4
 	for i := 0; i < retries; i++ {
@@ -961,11 +1040,11 @@ func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID
 	}
 	logger.Ctx(ctx).Warn().
 		Str("conv_id", conversationID).
-		Msg("[Ingest] 入库锁被占用（重试耗尽），跳过本次（前端将重新上报，DB 唯一约束保证幂等）")
-	return false, nil
+		Msg("[Ingest] 入库锁被占用（重试耗尽），拒绝确认未落库事件")
+	return false, fmt.Errorf("ingestion lock retries exhausted for conversation %s", conversationID)
 }
 
-func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, conversationID, sessionID string) {
+func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, conversationID, sessionID string, scopes ...repository.MessageHubConversationScope) {
 	if s == nil || conversationID == "" {
 		return
 	}
@@ -990,10 +1069,14 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		return
 	}
 
-	// 队列里已有一条待投的回复（免打扰首发或投递重试）＝这条回复本身正在路上，
-	// 再生成一份会让客户在恢复后收到两条。放在预算计数之前：压制不该消耗配额。
 	if s.pendingOutbound != nil {
-		pending, perr := s.pendingOutbound.HasPendingByConversation(ctx, conversationID)
+		var pending bool
+		var perr error
+		if len(scopes) > 0 {
+			pending, perr = s.pendingOutbound.HasPendingInConversation(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+		} else {
+			pending, perr = s.pendingOutbound.HasPendingByConversation(ctx, conversationID)
+		}
 		if perr != nil {
 			logger.Ctx(ctx).Warn().Err(perr).
 				Str("conv_id", conversationID).
@@ -1006,7 +1089,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
-	unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, conversationID, InboxReplyWindow)
+	unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, conversationID, InboxReplyWindow, scopes...)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -1023,7 +1106,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil {
-		aiKey := InboxAIProcessingKey + conversationID
+		aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 		if exists, _ := s.cache.Exists(ctx, aiKey); exists {
 			logger.Ctx(ctx).Info().
 				Str("conv_id", conversationID).
@@ -1032,19 +1115,33 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
-	last, err := s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
+	var last *model.MessageHub
+	if len(scopes) > 0 {
+		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+	} else {
+		last, err = s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
+	}
 	if err != nil || last == nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
 			Msg("[Inbox][Recheck] 获取最后一条客户消息失败，跳过补触发")
 		return
 	}
+	if hubDirectionUnverified(last) {
+		logger.Ctx(ctx).Info().
+			Str("conv_id", conversationID).
+			Str("msg_id", last.MsgID).
+			Msg("[Inbox][Recheck] 最后一条入站方向不可信，跳过补触发")
+		return
+	}
+	if hubIsBridgeHistoryRow(last) {
+		logger.Ctx(ctx).Info().
+			Str("conv_id", conversationID).
+			Str("msg_id", last.MsgID).
+			Msg("[Inbox][Recheck] 最后一条入站是扩展历史行（只落库不触发 AI），跳过补触发")
+		return
+	}
 
-	// TG 群里的「没回」通常是主路径的判定结果，不是遗漏：这条漏斗把「会话里最后一条
-	// 非系统入站行」直接灌给 AI，于是主路径判为闲聊/图片/表情的行会在下一次出站收尾时
-	// 被回锅，内容闸等于白装（真商机与 @机器人 都在这条漏斗之前就已经判过了）。
-	// 只挡 TG 群：私聊客户的未回复补触发不受影响。@机器人 但出站失败的情形走
-	// enqueueSendRetry 重投同一份内容，不依赖这里。
 	if last.Platform == string(ChannelTelegram) && last.IsGroup &&
 		!tgVerifiedSpeechWorthReply(last.MsgType, last.Content) {
 		logger.Ctx(ctx).Info().
@@ -1055,7 +1152,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil && last.ID != 0 {
-		budgetKey := InboxRecheckBudgetKey + strconv.FormatUint(uint64(last.ID), 10)
+		budgetKey := inboxConversationKey(ctx, InboxRecheckBudgetKey, conversationID, repository.MessageHubConversationScope{Platform: last.Platform, AccountID: last.AccountID}) + ":" + strconv.FormatUint(uint64(last.ID), 10)
 		n, berr := s.cache.Incr(ctx, budgetKey, InboxReplyWindow)
 		if berr != nil {
 			logger.Ctx(ctx).Warn().Err(berr).
@@ -1078,14 +1175,11 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		SenderName:     last.SenderName,
 		Content:        last.Content,
 		MsgType:        last.MsgType,
-		// 002-multi-type-messages（FR5.3 对抗性复核补）：GetLastInboundByConversation
-		// 取的是整行（含 media_url），重建 ev 时必须带上——否则补触发路径的媒体消息
-		// 丢失 URL，AI 上下文退回一行占位符（与主路径口径分叉）。
-		MediaURL:  last.MediaURL,
-		IsGroup:   last.IsGroup,
-		GroupID:   last.GroupID,
-		Timestamp: last.SentAt,
-		Extra:     map[string]any{"account_id": last.AccountID},
+		MediaURL:       last.MediaURL,
+		IsGroup:        last.IsGroup,
+		GroupID:        last.GroupID,
+		Timestamp:      last.SentAt,
+		Extra:          map[string]any{"account_id": last.AccountID},
 	}
 	logger.Ctx(ctx).Info().
 		Str("conv_id", conversationID).
@@ -1118,15 +1212,13 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 
 		if ev != nil {
 			_ = s.NormalizeEvent(ctx, ev)
-			convID := ev.ConversationID
-			if convID == "" {
-				convID = "_no_conv_"
-			}
-			groups[convID] = append(groups[convID], indexedEvent{idx: i, event: ev})
+			identity := inboxConversationKey(ctx, "", ev.ConversationID, inboxScopeForEvent(ev))
+			groups[identity] = append(groups[identity], indexedEvent{idx: i, event: ev})
 		}
 	}
 
-	for convID, groupEvents := range groups {
+	for _, groupEvents := range groups {
+		convID := groupEvents[0].event.ConversationID
 		var newInboundContents []string
 		var firstInboundEvent *model.MessageEvent
 		for _, ie := range groupEvents {
@@ -1148,17 +1240,20 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 		}
 
 		if len(newInboundContents) == 0 || firstInboundEvent == nil {
+			s.recordAITriggerDecision(ctx, groupEvents[0].event, "skipped", "no_new_inbound")
 			continue
 		}
 
 		humanLocked, _ := s.IsSessionHumanLocked(ctx, firstInboundEvent.SessionID, firstInboundEvent.Content)
 		if humanLocked {
+			s.recordAITriggerDecision(ctx, firstInboundEvent, "skipped", "batch_human_locked")
 			continue
 		}
 
 		if s.cache != nil {
-			aiKey := InboxAIProcessingKey + convID
+			aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, convID, inboxScopeForEvent(firstInboundEvent))
 			if exists, _ := s.cache.Exists(ctx, aiKey); exists {
+				s.recordAITriggerDecision(ctx, firstInboundEvent, "skipped", "batch_ai_processing_locked")
 				logger.Ctx(ctx).Info().
 					Str("conv_id", convID).
 					Msg("[Inbox][Batch] AI 处理中（标记存在），跳过本次触发避免重复回复")
@@ -1194,30 +1289,36 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 	if s.hubRepo != nil {
 
 		if event.EventID != "" {
-			if existing, err := s.hubRepo.GetByMsgID(ctx, event.EventID); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
+				return result, fmt.Errorf("查询入站消息身份失败: %w", err)
+			} else if existing != nil {
 				result.Accepted = true
+				result.Duplicate = true
 				result.QueuedForAI = false
 				result.Reason = "msg_id already exists in DB; idempotent skip"
 				return result, nil
 			}
-			// 剥离 #N 发生次数后缀后比对 base hash：bridge 采集把 AI 出站回复从 DOM 抓回时，
-			// 若同内容已在可见列表出现过，_canonicalMsgId 会追加 #N 后缀（channel-adapter.js L191-194），
-			// 导致 event_id 与出站 msg_id 字节不等。剥离后命中则判定为出站回声，幂等跳过。
 			if base := stripOccurrenceSuffix(event.EventID); base != event.EventID {
-				if existing, err := s.hubRepo.GetByMsgID(ctx, base); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+				if existing, err := s.findIngressEvent(ctx, event, base); err != nil {
+					return result, fmt.Errorf("查询出站回声身份失败: %w", err)
+				} else if existing != nil {
 					result.Accepted = true
 					result.QueuedForAI = false
 					result.Reason = "msg_id base hash already exists in DB (outbound echo with #N suffix); idempotent skip"
+					s.recordAITriggerDecision(ctx, event, "skipped", "outbound_echo_msg_id")
 					return result, nil
 				}
 			}
 		}
 
 		if ch, ok := event.Extra["content_hash"].(string); ok && ch != "" {
-			if existing, err := s.hubRepo.GetByMsgID(ctx, ch); err == nil && existing != nil && existing.ConversationID == event.ConversationID {
+			if existing, err := s.findIngressEvent(ctx, event, ch); err != nil {
+				return result, fmt.Errorf("查询出站回声身份失败: %w", err)
+			} else if existing != nil {
 				result.Accepted = true
 				result.QueuedForAI = false
 				result.Reason = "content_hash already exists in DB (platform outbound echo); idempotent skip"
+				s.recordAITriggerDecision(ctx, event, "skipped", "outbound_echo_content_hash")
 				return result, nil
 			}
 		}
@@ -1228,10 +1329,10 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		result.HumanLocked = true
 		result.Accepted = true
 		result.Reason = "session is human-locked; bypass AI routing"
+		s.recordAITriggerDecision(ctx, event, "skipped", "human_locked")
 		if err := s.persistMessage(ctx, event); err != nil {
 			return result, fmt.Errorf("持久化消息失败: %w", err)
 		}
-		// M-6：批次路径同钩子（幂等，见单条路径注释）
 		s.maybeRegisterNewUserUnfollowed(ctx, event)
 		return result, nil
 	}
@@ -1245,43 +1346,41 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		result.Accepted = true
 		result.QueuedForAI = false
 		result.Reason = fmt.Sprintf("intercepted by middleware: %s (self_echo=%v dup=%v)", decision.Reason, decision.IsSelfEcho, decision.IsDup)
+		s.recordAITriggerDecision(ctx, event, "skipped", "middleware_intercepted")
 		logger.Ctx(ctx).Info().
 			Str("event_id", event.EventID).
 			Bool("self_echo", decision.IsSelfEcho).
 			Bool("dup", decision.IsDup).
 			Str("reason", decision.Reason).
 			Msg("[Inbox] 中间件拦截（批次）：消息被去重/回环拦截，不穿透业务层")
-		// 与单条路径同一条规则：dup 判定要落库留痕、只压 AI；什么都不落的只有自己的出站回声。
 		if !decision.IsSelfEcho {
 			if err := s.persistMessage(ctx, event); err != nil {
 				return result, fmt.Errorf("持久化消息失败: %w", err)
 			}
-			// M-6：批次路径同钩子（幂等）
 			s.maybeRegisterNewUserUnfollowed(ctx, event)
 		}
 		return result, nil
 	}
 
 	if err := s.persistMessageWithLeadEligibility(ctx, event, true); err != nil {
-		// 与单条路径同一条补偿（§8.3-9(c)）：批次里失败的那一条如果不退坑，
-		// 同一会话后面每一条同内容重投都会被它毒掉。
 		s.releaseInboundDedup(ctx, decision)
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
 	result.Accepted = true
 
-	// M-6：批次主落库后同钩子（幂等；system 消息同样登记，AI 触发现状不变）
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
 
 	if isSystemMsg {
 		result.QueuedForAI = false
 		result.Reason = "sender_type=system; persisted only"
+		s.recordAITriggerDecision(ctx, event, "skipped", "system_message")
 		return result, nil
 	}
 
 	if event.SenderType == "self" || event.SenderType == "agent" {
 		result.QueuedForAI = false
 		result.Reason = "sender_type=self/agent; persisted only (平台自己发的不触发 AI)"
+		s.recordAITriggerDecision(ctx, event, "skipped", "sender_self_or_agent")
 		return result, nil
 	}
 

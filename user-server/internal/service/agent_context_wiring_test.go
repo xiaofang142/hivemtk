@@ -13,7 +13,7 @@ import (
 
 func TestBuildIncomingContextViewUsesAuthoritativeMetadata(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
-	reader := &wiringContextReader{rows: []UnifiedMessage{{
+	reader := &wiringContextReader{rows: []HistoryMessage{{
 		ContextMessage: agentcontext.ContextMessage{
 			MessageID: "hub:11", Role: "assistant", Direction: "outbound",
 			SenderID: "bot", Content: "上次说的是报价方案", SentAt: time.Unix(100, 0),
@@ -56,6 +56,7 @@ func TestBuildIncomingContextViewGroupUsesGroupRootAndAudienceProof(t *testing.T
 		Platform: model.Platform("telegram"), AccountID: "42", SenderID: "member-1",
 		Content: "在群里问一下", MessageID: "hub:21", IsGroup: true, GroupID: "group-1",
 		ConversationID: "thread-9", OriginalSentAt: time.Unix(200, 0),
+		Visibility: agentcontext.VisibilityMember, Audience: []string{"group-1"},
 	}
 	view, err := buildIncomingContextView(ctx, in, "session-2", builder, time.Unix(300, 0))
 	if err != nil {
@@ -87,11 +88,31 @@ func TestBuildIncomingContextViewNilBuilderIsNoop(t *testing.T) {
 }
 
 type wiringContextReader struct {
-	rows      []UnifiedMessage
-	lastQuery UnifiedMessageQuery
+	rows      []HistoryMessage
+	lastQuery MessageHistoryQuery
 }
 
-func (r *wiringContextReader) List(_ context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error) {
+func (r *wiringContextReader) List(_ context.Context, query MessageHistoryQuery) ([]HistoryMessage, error) {
 	r.lastQuery = query
 	return r.rows, nil
+}
+
+func TestBuildIncomingContextViewOffModeDefaultsTenant(t *testing.T) {
+	previous := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(previous) })
+
+	builder := NewConversationContextBuilder(&wiringContextReader{})
+	in := &IncomingContext{
+		Platform: model.Platform("tiktok"), AccountID: "1", SenderID: "buyer-off",
+		Content: "off mode context", MessageID: "hub:off:1", ConversationID: "conv-off",
+		OriginalSentAt: time.Unix(200, 0),
+	}
+	view, err := buildIncomingContextView(context.Background(), in, "session-off", builder, time.Unix(300, 0))
+	if err != nil {
+		t.Fatalf("off 模式未绑定租户不应降级: %v", err)
+	}
+	if view == nil || view.Scope.TenantID != tenant.DefaultTenantID {
+		t.Fatalf("off 模式应使用默认租户构建上下文: %+v", view)
+	}
 }
