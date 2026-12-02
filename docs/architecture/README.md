@@ -2,6 +2,8 @@
 
 实现以当前源码和测试为准。结构从 [服务装配](../../user-server/internal/app/)、[路由](../../user-server/internal/router/)、[模型](../../user-server/internal/model/) 和 [迁移](../../migrations/) 读取，不维护第二份功能或数据库结构盘点。
 
+| 仓库代码地图 | [当前代码架构图](CODE_ARCHITECTURE.md) |
+
 | 修改范围 | 必要约束 |
 |---|---|
 | 后端分层 | [Go 五层架构](GO_FIVE_LAYER_ARCHITECTURE.md) |
