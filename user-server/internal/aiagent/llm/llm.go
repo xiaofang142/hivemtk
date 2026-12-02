@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -51,27 +51,11 @@ type LLMConfig struct {
 	UserID   string
 	TraceID  string
 
-	// RouteMode 由 ResolveRouteMode 按 provider 能力解析：direct 直连厂商，
-	// proxy 瞬时经平台代理；Source=platform 无论本字段如何都强制 proxy。
-	RouteMode string
-
-	// ProviderContinuationRef 是 provider adapter 从真实响应归一出的续接引用；
-	// 默认 store=false 时只用于本地关联，不向厂商声明原生会话。
-	ProviderContinuationRef string
-
 	// ExecutionScenarioID 隔离执行链；DispatchScenario 仅路由/计费。
 	ExecutionScenarioID   string
 	LLMSessionRef         string
 	RequestIdempotencyKey string
 	PromptPrefixHash      string
-
-	// AllowPrivateBaseURL 允许私网/环回基址（平台自有 provider 专用）。
-	// 租户经管理接口创建的 provider 永远为 false——那条路径必须过
-	// ValidateProviderBaseURL + 拨号期 GuardedTransport（F-S090-02）。
-	AllowPrivateBaseURL bool
-	// MaxRequestBytes 请求体上限（provider 声明的协议上限，0=不额外限制；
-	// 响应体另有全局 32MB 封顶，见 maxLLMResponseBytes）。
-	MaxRequestBytes int64
 }
 
 // ToolDefinition OpenAI 兼容的工具定义
@@ -122,9 +106,6 @@ type LLMServiceInterface interface {
 // 支持 OpenAI 兼容协议（OpenAI/Azure OpenAI/DeepSeek/通义千问/Moonshot 等）
 type LLMService struct {
 	httpClient *http.Client
-	// guardedClient 直连租户 provider 的出站客户端（禁止私网/重定向/代理）。
-	// 平台自有 provider（AllowPrivateBaseURL=true）仍走 httpClient。
-	guardedClient *http.Client
 }
 
 // DefaultLLMHTTPTimeout LLM 客户端 HTTP 请求默认超时的代码兜底。
@@ -165,7 +146,6 @@ func NewLLMService() *LLMService {
 		httpClient: &http.Client{
 			Timeout: DefaultHTTPTimeout(),
 		},
-		guardedClient: guardedLLMHTTPClient(),
 	}
 }
 
@@ -421,9 +401,6 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 		ProviderRequestID:    resp.ID,
 		ProviderContinuation: resp.ID,
 	}
-	if continuation := strings.TrimSpace(config.ProviderContinuationRef); continuation != "" {
-		result.ProviderContinuation = continuation
-	}
 	if len(choice.Message.ToolCalls) > 0 {
 		result.ToolCalls = make([]ToolCall, 0, len(choice.Message.ToolCalls))
 		for _, tc := range choice.Message.ToolCalls {
@@ -497,34 +474,10 @@ func (s *LLMService) GenerateStructured(ctx context.Context, config *LLMConfig, 
 	return result, nil
 }
 
-// shouldUsePlatformProxy 决定单笔调用是否走平台代理：
-// Source=platform 无本地 Key 时强制代理；显式 RouteMode=proxy 是部署主动放行。
-func shouldUsePlatformProxy(config *LLMConfig) bool {
-	return config != nil && (config.Source == LLMProviderSourcePlatform || strings.TrimSpace(config.RouteMode) == RouteModeProxy)
-}
-
-// chatCompletionsEndpoint 按 provider 协议与 base_url 形态解析聊天补全端点。
-// OpenAI 兼容 base_url 可能已带 /v1 或 /v1beta/openai，不能重复拼 /v1。
-func chatCompletionsEndpoint(baseURL, apiType, model string) string {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if apiType == "azure" {
-		base = strings.TrimSuffix(base, "/v1")
-		return fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=2024-02-01", base, model)
-	}
-	if apiType == "anthropic" {
-		base = strings.TrimSuffix(base, "/v1")
-		return base + "/v1/messages"
-	}
-	if strings.HasSuffix(base, "/v1") || strings.HasSuffix(base, "/v1beta/openai") {
-		return base + "/chat/completions"
-	}
-	return base + "/v1/chat/completions"
-}
-
 func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body []byte) (*chatResponse, error) {
 	// 平台垫资 provider：不直连厂商，改走平台代理（Key 只在平台侧，扣费在平台侧）。
 	// 这一层是整条链路的唯一分叉点，见 llm_platform_proxy.go 的文件头。
-	if shouldUsePlatformProxy(config) {
+	if config.Source == LLMProviderSourcePlatform {
 		return s.callPlatformProxy(ctx, config, body)
 	}
 
@@ -539,22 +492,15 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 			baseURL = "https://api.openai.com"
 		}
 	}
-	// F-S090-02：配置期已经校验过租户 provider 的 base_url，这里再复校一次
-	// （数据库存量行、config 装配行、参数中心全局覆盖都可能绕过创建校验）。
-	// 平台自有 provider（AllowPrivateBaseURL）豁免——本地推理/内网网关是合法形态。
-	if !config.AllowPrivateBaseURL {
-		if err := ValidateProviderBaseURL(baseURL); err != nil {
-			return nil, err
-		}
+	baseURL = strings.TrimRight(baseURL, "/")
+	baseURL = strings.TrimSuffix(baseURL, "/v1")
+
+	endpoint := baseURL + "/v1/chat/completions"
+	if config.APIType == "azure" {
+		endpoint = fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=2024-02-01", baseURL, config.Model)
+	} else if config.APIType == "anthropic" {
+		endpoint = baseURL + "/v1/messages"
 	}
-	if config.MaxRequestBytes > 0 && int64(len(body)) > config.MaxRequestBytes {
-		return nil, fmt.Errorf("请求体 %d 字节超过 provider 声明的上限 %d", len(body), config.MaxRequestBytes)
-	}
-	client := s.httpClient
-	if !config.AllowPrivateBaseURL && s.guardedClient != nil {
-		client = s.guardedClient
-	}
-	endpoint := chatCompletionsEndpoint(baseURL, config.APIType, config.Model)
 
 	maxRetries := config.MaxRetries
 	if maxRetries <= 0 {
@@ -583,14 +529,11 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		case "anthropic":
 			req.Header.Set("x-api-key", config.APIKey)
 			req.Header.Set("anthropic-version", "2023-06-01")
-		case "azure":
-			// Azure OpenAI 用 api-key 头，Bearer 会被 401（F-S069-04）。
-			req.Header.Set("api-key", config.APIKey)
 		default:
 			req.Header.Set("Authorization", "Bearer "+config.APIKey)
 		}
 
-		resp, err := client.Do(req)
+		resp, err := s.httpClient.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("HTTP request failed: %w", err)
 			logger.Errorf("[LLM] request error (attempt %d/%d): %v", attempt+1, maxRetries, err)
@@ -601,9 +544,7 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 			continue
 		}
 
-		// F-S090-02：响应体封顶；错误文本只带截断后的 body，避免把内网页面/
-		// 元数据文档原样回给调用方。
-		respBody, err := readBoundedLLMBody(resp.Body)
+		respBody, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("read response: %w", err)
@@ -611,8 +552,8 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 
 		if resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
-			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, truncateLLMBody(respBody))
+			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, string(respBody))
+			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, string(respBody))
 			continue
 		}
 
@@ -622,57 +563,25 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 				return nil, &RateLimitError{
 					StatusCode: resp.StatusCode,
 					RetryAfter: parseRetryAfterSeconds(resp.Header.Get("Retry-After")),
-					Body:       truncateLLMBody(respBody),
+					Body:       string(respBody),
 				}
 			}
-			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, string(respBody))
 		}
 
 		var chatResp chatResponse
 		if err := json.Unmarshal(respBody, &chatResp); err != nil {
-			return nil, fmt.Errorf("decode response: %w (body=%s)", err, truncateLLMBody(respBody))
+			return nil, fmt.Errorf("decode response: %w (body=%s)", err, string(respBody))
 		}
 
 		if chatResp.Error != nil {
-			// 上游 error.message 同样是不可信文本（可能回显请求体/内网信息），截断。
-			return nil, fmt.Errorf("LLM API error: %s", truncateBody([]byte(chatResp.Error.Message), 500))
+			return nil, fmt.Errorf("LLM API error: %s", chatResp.Error.Message)
 		}
-		applyNormalizedProviderUsage(&chatResp, respBody, config)
 
 		return &chatResp, nil
 	}
 
 	return nil, fmt.Errorf("LLM request failed after %d attempts: %w", maxRetries, lastErr)
-}
-
-// applyNormalizedProviderUsage 用统一 provider adapter 解析真实响应里的
-// cached/create tokens、request ID 与 continuation ref；不替换 chatResp 的正文与工具调用，
-// 避免把 OpenAI 兼容结构误改成 provider 特有结构。解析失败不影响原有兼容路径。
-func applyNormalizedProviderUsage(resp *chatResponse, raw []byte, config *LLMConfig) {
-	if resp == nil || len(raw) == 0 {
-		return
-	}
-	parsed, err := ParseProviderResponse(raw)
-	if err != nil {
-		return
-	}
-	if parsed.Usage.PromptTokens > 0 || parsed.Usage.CompletionTokens > 0 || parsed.Usage.TotalTokens > 0 {
-		resp.Usage.PromptTokens = parsed.Usage.PromptTokens
-		resp.Usage.CompletionTokens = parsed.Usage.CompletionTokens
-		resp.Usage.TotalTokens = parsed.Usage.TotalTokens
-	}
-	if parsed.Usage.CachedInputTokens > 0 {
-		resp.Usage.CachedInputTokens = parsed.Usage.CachedInputTokens
-	}
-	if parsed.Usage.CacheCreationTokens > 0 {
-		resp.Usage.CacheCreationTokens = parsed.Usage.CacheCreationTokens
-	}
-	if parsed.RequestID != "" {
-		resp.ID = parsed.RequestID
-	}
-	if config != nil && parsed.ContinuationRef != "" {
-		config.ProviderContinuationRef = parsed.ContinuationRef
-	}
 }
 
 // ValidateConfig 验证配置
@@ -718,21 +627,14 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 	// 全局 LLM 手动配置（参数中心 llm.global_override）：优先级在 config.yaml 之后、
 	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉线上指向时
 	// 保持 enabled=false，走原有回落链。
-	if o := GetGlobalLLMOverride(); o != nil && o.Enabled {
-		accounts := o.NormalizeAccounts()
-		if len(accounts) > 0 {
-			limiter := providerpool.NewGlobalLimiter()
-			pool := providerpool.New(accounts, limiter, "llm")
-			if acc, _, err := pool.Acquire(context.Background()); err == nil {
-				baseURL = strings.TrimSpace(acc.BaseURL)
-				model = strings.TrimSpace(acc.Model)
-				apiKey = acc.APIKey
-				if p := strings.ToLower(strings.TrimSpace(acc.APIType)); p != "" {
-					apiType = p
-				}
-				logger.Infof("[llm] 使用全局手动配置(账号池) base_url=%s model=%s api_type=%s", baseURL, model, apiType)
-			}
+	if o := GetGlobalLLMOverride(); o != nil && o.Enabled && strings.TrimSpace(o.BaseURL) != "" {
+		baseURL = strings.TrimSpace(o.BaseURL)
+		model = strings.TrimSpace(o.Model)
+		apiKey = o.APIKey
+		if p := strings.ToLower(strings.TrimSpace(o.APIType)); p != "" {
+			apiType = p
 		}
+		logger.Infof("[llm] 使用全局手动配置 base_url=%s model=%s api_type=%s", baseURL, model, apiType)
 	}
 
 	if baseURL == "" {
@@ -742,19 +644,17 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 		model = config.DefaultLLMModel()
 	}
 	return &LLMConfig{
-		Model:          model,
-		APIType:        apiType,
-		BaseURL:        baseURL,
-		APIKey:         apiKey,
-		MaxRetries:     3,
-		RequestTimeout: 60,
-		Temperature:    0.7,
-		MaxTokens:      2048,
-		TopP:           0.9,
-		// SenseNova deepseek-flash 在思考模式下不支持 frequency_penalty/presence_penalty，
-		// 且 DeepSeek 官方已标记为 deprecated；默认置 0 以 omitempty 不发送，提升兼容性。
-		FrequencyPenalty: 0,
-		PresencePenalty:  0,
+		Model:            model,
+		APIType:          apiType,
+		BaseURL:          baseURL,
+		APIKey:           apiKey,
+		MaxRetries:       3,
+		RequestTimeout:   60,
+		Temperature:      0.7,
+		MaxTokens:        2048,
+		TopP:             0.9,
+		FrequencyPenalty: 0.5,
+		PresencePenalty:  0.5,
 		ResponseFormat:   "json_object",
 	}
 }

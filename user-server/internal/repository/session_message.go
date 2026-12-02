@@ -69,7 +69,7 @@ func (r *SessionMessageRepository) Create(ctx context.Context, message *model.Se
 }
 
 // ListByCorrelationIDs 按跨来源 correlation 查询会话消息。
-// MessageHistoryReader 用它补全未落 MessageHub 的 AI/人工出站，并据此与 hub 行去重。
+// UnifiedMessageReader 用它补全未落 MessageHub 的 AI/人工出站，并据此与 hub 行去重。
 func (r *SessionMessageRepository) ListByCorrelationIDs(ctx context.Context, tenantID uint, correlationIDs []string, limit int) ([]model.SessionMessage, error) {
 	rows := []model.SessionMessage{}
 	if tenantID == 0 {
@@ -165,31 +165,6 @@ func (r *SessionMessageRepository) GetBySessionID(ctx context.Context, sessionID
 	}
 	offset := (page - 1) * pageSize
 	err := base().Order("created_at ASC").Offset(offset).Limit(pageSize).Find(&messages).Error
-	return messages, total, err
-}
-
-// GetBySessionIDAfterID 获取游标之后的消息，按主键递增，供访客增量轮询使用。
-func (r *SessionMessageRepository) GetBySessionIDAfterID(ctx context.Context, sessionID string, afterID uint, limit int) ([]*model.SessionMessage, int64, error) {
-	if r == nil || r.db == nil {
-		return nil, 0, errSessionMessageUnavailable
-	}
-	if limit < 1 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
-
-	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.SessionMessage{}).
-			Where("session_id = ? AND id > ?", sessionID, afterID)
-	}
-	var total int64
-	if err := base().Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	var messages []*model.SessionMessage
-	err := base().Order("id ASC").Limit(limit).Find(&messages).Error
 	return messages, total, err
 }
 

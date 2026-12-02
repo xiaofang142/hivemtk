@@ -247,6 +247,12 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	if err := applyProviderCapabilitiesToConfig(config, provider); err != nil {
 		return nil, err
 	}
+	if err := applyDispatchCallContext(config, req); err != nil {
+		return nil, err
+	}
+	if err := applyProviderCapabilitiesToConfig(config, provider); err != nil {
+		return nil, err
+	}
 	if req.JSONMode {
 		config.ResponseFormat = "json_object"
 	}

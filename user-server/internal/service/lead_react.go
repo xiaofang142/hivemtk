@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 )
@@ -24,12 +23,7 @@ const (
 
 const (
 	leadReactMaxRounds = 3
-	// leadReactTimeout 覆盖“模型先调工具、再给结论”两轮往返。8s 只适合本地
-	// GPU 小模型；慢速代理/云端 provider 单次就需 40s+，会在证据已足够时被
-	// 误判 degraded 并丢弃高分判定（2026-11-28 深审计：98 分 demand 被判降级）。
-	// 线索发掘是异步链路，放长超时只影响单任务耗时，不阻塞用户请求；上限 2m
-	// 仍保证单任务有界（见 lead_react_test 的边界断言）。
-	leadReactTimeout = 120 * time.Second
+	leadReactTimeout   = 8 * time.Second
 )
 
 const (
@@ -301,8 +295,7 @@ func runLeadReactLoop(ctx context.Context, task LeadReactTask, tools []LeadReact
 				return outcome
 			}
 		}
-		toolCtx := tooluse.WithToolExecutionControl(loopCtx, AgentToolExecutionControl(&entry))
-		observation, err := tool.Run(toolCtx, task, query)
+		observation, err := tool.Run(loopCtx, task, query)
 		if err != nil {
 			if task.Ledger != nil {
 				_ = task.Ledger.Settle(loopCtx, &entry, model.ToolInvocationUnknown, "")

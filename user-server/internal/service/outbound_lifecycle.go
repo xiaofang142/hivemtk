@@ -66,9 +66,6 @@ type outboundLifecycleRequest struct {
 	Source    *model.MessageHub
 	Origin    OutboundOrigin
 	SessionID string
-	// Extra 是本次出站的可观测标记（scenario/handler_type/degraded 等）。canonical
-	// 行是唯一出站行，这些标记必须在 Begin 时随行落库，不能等 sender 事后再补写。
-	Extra model.JSONMap
 }
 
 type outboundCorrelationCtxKey struct{}
@@ -189,13 +186,8 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	}
 	ctx = OutboundCorrelationToContext(ctx, correlationID)
 
-	extra := make(model.JSONMap, len(req.Source.Extra)+len(req.Extra)+8)
+	extra := make(model.JSONMap, len(req.Source.Extra)+8)
 	for key, value := range req.Source.Extra {
-		extra[key] = value
-	}
-	// 本次出站标记覆盖入站行携带的同名键：canonical 行的 scenario/handler_type
-	// 描述的是这条出站回复，不是触发它的入站消息。
-	for key, value := range req.Extra {
 		extra[key] = value
 	}
 	if sourceCorrelation := hubCorrelationID(req.Source.Extra); sourceCorrelation != "" && sourceCorrelation != correlationID {
@@ -265,13 +257,8 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	if persisted == nil || persisted.ID == 0 {
 		return nil, errors.New("prepare canonical outbound: row identity missing")
 	}
-	// 只有拿到会话补充行身份时才做正文对齐：没有 session_id 就没有可对齐的对象，
-	// 强行按 correlation 全表更新既无收益，也会把「库没装 session_messages」变成
-	// 出站硬失败（历史直连渠道/最小部署并无该表）。
-	if req.SessionID != "" {
-		if err := l.store.AlignOutboundSession(ctx, persisted, nil); err != nil {
-			return nil, fmt.Errorf("align canonical outbound session: %w", err)
-		}
+	if err := l.store.AlignOutboundSession(ctx, persisted, nil); err != nil {
+		return nil, fmt.Errorf("align canonical outbound session: %w", err)
 	}
 	return persisted, nil
 }
@@ -300,9 +287,7 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 		platformMsgID = strings.TrimSpace(result.PlatformMsgID)
 		partial = result.Partial
 		unknown = result.Unknown
-		if result.Queued && !result.Sent {
-			status = OutboundStatusPending
-		} else if result.Sent {
+		if result.Sent {
 			status = OutboundStatusSent
 		} else if result.Unknown {
 			status = OutboundStatusUnknown

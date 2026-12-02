@@ -23,12 +23,9 @@ import (
 
 func newOutboundParityService(t *testing.T, db *gorm.DB) *WebhookService {
 	t.Helper()
-	onebotRepo := repository.NewOneBotAccountRepository()
-	onebotRepo.SetDB(context.Background(), db)
 	return &WebhookService{
 		messageHubRepo: repository.NewMessageHubRepositoryWithDB(db),
 		delayedRepo:    repository.NewDelayedOutboundRepositoryWithDB(db),
-		onebotRepo:     onebotRepo,
 		ingressSvc:     NewInboxIngressService(),
 		senders:        map[WebhookChannel]channelSender{},
 	}
@@ -38,7 +35,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
-		&model.InboxConversation{}, &model.WebhookEvent{},
+		&model.InboxConversation{}, &model.UnifiedMessage{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 	)
 }
@@ -201,8 +198,8 @@ func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 	if !sent || sendErr != nil {
 		t.Fatalf("发送失败: sent=%v err=%v", sent, sendErr)
 	}
-	reader := NewMessageHistoryReader(repository.NewMessageHubRepositoryWithDB(db), repository.NewSessionMessageRepositoryWithDB(db))
-	messages, err := reader.List(ctx, MessageHistoryQuery{
+	reader := NewUnifiedMessageReader(repository.NewMessageHubRepositoryWithDB(db), repository.NewSessionMessageRepositoryWithDB(db))
+	messages, err := reader.List(ctx, UnifiedMessageQuery{
 		TenantID: 501, Platform: "custom", AccountIDs: []string{accountID},
 		ConversationID: source.ConversationID, SessionID: sessionID, SessionAccountID: accountID, Limit: 10,
 	})

@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"fmt"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/model"
 )
 
 // filterLeadJudgeMessages 按 ContextView 的 audience/visibility 过滤判定消息。
@@ -23,6 +25,49 @@ func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentCo
 		out = append(out, msg)
 	}
 	return out
+}
+
+// messageHubsToDetectionMessages 把真实 MessageHub 行转成带真实证据 ID 的判定消息。
+func messageHubsToDetectionMessages(rows []model.MessageHub, isGroup bool) []DetectionMessage {
+	out := make([]DetectionMessage, 0, len(rows))
+	for _, h := range rows {
+		content := h.Content
+		if content == "" {
+			continue
+		}
+		role := "user"
+		if h.Direction == "outbound" {
+			role = "assistant"
+		}
+		if isGroup {
+			speaker := h.SenderName
+			if speaker == "" {
+				speaker = h.SenderID
+			}
+			if speaker != "" {
+				content = fmt.Sprintf("[%s] %s", speaker, content)
+			}
+			role = "user"
+		}
+		visibility := agentcontext.Visibility(h.Visibility)
+		if !visibility.IsProven() {
+			visibility = agentcontext.VisibilityUnknown
+		}
+		out = append(out, DetectionMessage{
+			MessageID:  fmt.Sprintf("hub:%d", h.ID),
+			Content:    content,
+			Role:       role,
+			SenderID:   h.SenderID,
+			SenderName: h.SenderName,
+			Visibility: visibility,
+		})
+	}
+	return out
+}
+
+// fetchHistoryDetectionMessages 从授权范围内的 MessageHub 行生成真实证据锚点。
+func (s *Service) fetchHistoryDetectionMessages(ctx context.Context, hub *model.MessageHub) []DetectionMessage {
+	return messageHubsToDetectionMessages(s.loadHistoryHubs(ctx, hub), hub.IsGroup)
 }
 
 // leadJudgeMessagesWithEvidence 为判定请求保留真实 MessageID/发送者。
@@ -47,7 +92,7 @@ func leadJudgeDispatchRequest(jctx *LeadJudgeContext, messages []llm.ChatMessage
 		Scenario:              llm.ScenarioLowCost,
 		SystemPrompt:          buildLeadJudgeSystemPrompt(jctx),
 		Messages:              messages,
-		MaxTokens:             4096,
+		MaxTokens:             1024,
 		Temperature:           0.2,
 		JSONMode:              true,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadJudge),

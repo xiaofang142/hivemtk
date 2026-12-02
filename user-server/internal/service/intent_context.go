@@ -242,7 +242,7 @@ func intentDispatchCallContext(view *agentcontext.AgentConversationContext, exec
 	if view == nil {
 		return "", ""
 	}
-	sessionRef = validatedLLMSessionRef(view, view.Scope.BusLLMSessionID)
+	sessionRef = strings.TrimSpace(view.Scope.BusLLMSessionID)
 	messageID := view.Current.MessageID
 	if messageID == "" {
 		messageID = view.SnapshotID

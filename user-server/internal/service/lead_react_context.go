@@ -23,7 +23,7 @@ const (
 func leadReactDispatchRequest(task LeadReactTask, system string, messages []llm.ChatMessage, step string) llm.DispatchRequest {
 	sessionRef, idempotencyKey := intentDispatchCallContext(task.ContextView, string(agentcontext.ExecutionScenarioLeadReact), step)
 	if sessionRef == "" && task.ContextView == nil && task.Scope != nil {
-		sessionRef = validatedLLMSessionRef(task.ContextView, task.Scope.BusLLMSessionID)
+		sessionRef = strings.TrimSpace(task.Scope.BusLLMSessionID)
 	}
 	if idempotencyKey == "" && task.CurrentMessage != "" {
 		idempotencyKey = llm.BuildRequestIdempotencyKey(task.CurrentMessage, string(agentcontext.ExecutionScenarioLeadReact), step)
@@ -35,7 +35,7 @@ func leadReactDispatchRequest(task LeadReactTask, system string, messages []llm.
 		Scenario:              llm.ScenarioLowCost,
 		SystemPrompt:          system,
 		Messages:              messages,
-		MaxTokens:             4096,
+		MaxTokens:             512,
 		Temperature:           0.2,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadReact),
 		LLMSessionRef:         sessionRef,

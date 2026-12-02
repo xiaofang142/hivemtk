@@ -155,7 +155,7 @@ func BuildSmartOrchestrator(engine *service.SalesEngine, kbRepo *repository.Know
 	// 装配后每轮入站在编排器入口构建一次不可变 ContextView，意图/情感/销售/
 	// 群聊硬门共享同一份视图，不再各自拼装有限窗口。
 	o.SetContextBuilder(service.NewConversationContextBuilder(
-		service.NewMessageHistoryReader(
+		service.NewUnifiedMessageReader(
 			repository.NewMessageHubRepositoryWithDB(gormDB),
 			repository.NewSessionMessageRepositoryWithDB(gormDB),
 		),
@@ -163,18 +163,6 @@ func BuildSmartOrchestrator(engine *service.SalesEngine, kbRepo *repository.Know
 	o.SetConversationDispositionService(service.NewConversationDispositionService(
 		repository.NewConversationDispositionRepositoryWithDB(gormDB),
 	))
-
-	// 生产事实注入：画像/线索/共享备注/长期摘要/群成员均来自带租户范围的仓储；
-	// 任意读取失败由 provider 分级降级，绝不把模型建议升级为既成事实。
-	if gormDB != nil {
-		o.SetContextFactProvider(service.NewAgentContextFactsProvider(
-			service.NewCustomerLookupAdapter(repository.NewCustomerRepository()),
-			repository.NewDialogueMemoryRepositoryWithDB(gormDB),
-			repository.NewConversationContextRepositoryWithDB(gormDB),
-			repository.NewLeadMiningJudgementRepositoryWithDB(gormDB),
-		))
-		logger.Info("[agent] ✅ 统一上下文事实 provider 已注入（客户/线索/共享备注/摘要/群成员）")
-	}
 
 	o.SetConfidenceAggregator(engine.ConfidenceAggregator())
 

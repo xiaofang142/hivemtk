@@ -5,17 +5,15 @@ import (
 	"errors"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
 // ConversationContextReader 只暴露构建器需要的历史读口。
 type ConversationContextReader interface {
-	List(ctx context.Context, query MessageHistoryQuery) ([]HistoryMessage, error)
+	List(ctx context.Context, query UnifiedMessageQuery) ([]UnifiedMessage, error)
 }
 
 type AgentContextBuilderInput struct {
@@ -26,16 +24,12 @@ type AgentContextBuilderInput struct {
 	SharedBusiness []agentcontext.BusinessFact
 	OlderSummary   *agentcontext.MemorySummary
 	Participants   []agentcontext.Participant
-	// Memberships 是当前发言者在群内的成员关系证据；群聊历史过滤时交给
-	// FilterVisibleGroupMessages 做 fail-closed 判定。缺省时 member 可见性
-	// 只能靠消息显式 audience 证明。
-	Memberships   []model.ConversationMembership
-	PromptVersion string
-	PolicyKind    string
-	InputBudget   agentcontext.ContextBudget
-	OutputBudget  agentcontext.OutputBudget
-	Limit         int
-	Now           time.Time
+	PromptVersion  string
+	PolicyKind     string
+	InputBudget    agentcontext.ContextBudget
+	OutputBudget   agentcontext.OutputBudget
+	Limit          int
+	Now            time.Time
 }
 
 type ConversationContextBuilder struct {
@@ -62,7 +56,7 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 	if err != nil {
 		return nil, err
 	}
-	history := builderVisibleHistory(rows, input.Current.SenderID, input.Scope, input.Memberships)
+	history := builderVisibleHistory(rows, input.Current.SenderID)
 	customer := builderFilterCustomer(input.Customer, input.Current.SenderID)
 	lead := builderFilterLead(input.Lead, input.Current.SenderID)
 	shared := builderFilterFacts(input.SharedBusiness, input.Current.SenderID)
@@ -110,16 +104,16 @@ func (b *ConversationContextBuilder) Build(ctx context.Context, input AgentConte
 	})
 }
 
-func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, error) {
+func builderMessageQuery(input AgentContextBuilderInput) (UnifiedMessageQuery, error) {
 	scope := input.Scope
 	if scope.Platform == "" || scope.ChannelAccountID == 0 {
-		return MessageHistoryQuery{}, errors.New("渠道账号或平台缺失")
+		return UnifiedMessageQuery{}, errors.New("渠道账号或平台缺失")
 	}
 	if scope.IsGroup && scope.GroupID == "" {
-		return MessageHistoryQuery{}, errors.New("群聊缺 group_id 根标识")
+		return UnifiedMessageQuery{}, errors.New("群聊缺 group_id 根标识")
 	}
 	if !scope.IsGroup && scope.ConversationID == "" && scope.StablePeerID == "" {
-		return MessageHistoryQuery{}, errors.New("单聊缺稳定会话标识")
+		return UnifiedMessageQuery{}, errors.New("单聊缺稳定会话标识")
 	}
 	limit := input.Limit
 	if limit <= 0 {
@@ -133,36 +127,18 @@ func builderMessageQuery(input AgentContextBuilderInput) (MessageHistoryQuery, e
 	if scope.IsGroup {
 		conversationID = ""
 	}
-	return MessageHistoryQuery{
+	return UnifiedMessageQuery{
 		TenantID: scope.TenantID, Platform: scope.Platform, AccountIDs: accountIDs,
 		IsGroup: scope.IsGroup, ConversationID: conversationID,
 		GroupID: scope.GroupID, StablePeerID: scope.StablePeerID, Limit: limit,
 	}, nil
 }
 
-func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope agentcontext.ConversationScope, memberships []model.ConversationMembership) []agentcontext.ContextMessage {
-	messages := make([]agentcontext.ContextMessage, 0, len(rows))
+func builderVisibleHistory(rows []UnifiedMessage, currentSenderID string) []agentcontext.ContextMessage {
+	out := make([]agentcontext.ContextMessage, 0, len(rows))
 	for _, row := range rows {
-		if !historyRowDirectionVerified(row.SourceMetadata) {
-			continue
-		}
-		if looksDegenerateText(row.Content) {
-			continue
-		}
-		messages = append(messages, row.ContextMessage)
-	}
-	var out []agentcontext.ContextMessage
-	if scope.IsGroup {
-		// 群聊历史统一走 fail-closed 过滤器：public 放行；member 必须有显式
-		// audience 或可证明的成员区间；private 必须显式 audience；未知可见性
-		// 永不授权。单聊仍沿用原有 audience/发言者口径。
-		out = FilterVisibleGroupMessages(messages, memberships, scope, currentSenderID).Visible
-	} else {
-		out = make([]agentcontext.ContextMessage, 0, len(rows))
-		for _, msg := range messages {
-			if builderCanSee(msg, currentSenderID) {
-				out = append(out, msg)
-			}
+		if builderCanSee(row.ContextMessage, currentSenderID) {
+			out = append(out, row.ContextMessage)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -172,16 +148,6 @@ func builderVisibleHistory(rows []HistoryMessage, currentSenderID string, scope 
 		return out[i].SentAt.Before(out[j].SentAt)
 	})
 	return out
-}
-
-func historyRowDirectionVerified(metadata map[string]string) bool {
-	if len(metadata) == 0 {
-		return true
-	}
-	if strings.EqualFold(strings.TrimSpace(metadata["sender_type"]), "unknown") {
-		return false
-	}
-	return !strings.EqualFold(strings.TrimSpace(metadata["direction_observed"]), "unknown")
 }
 
 func builderCanSee(msg agentcontext.ContextMessage, currentSenderID string) bool {

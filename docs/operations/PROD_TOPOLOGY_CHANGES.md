@@ -4,133 +4,14 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
-## 2026-12-02 · 消息证据与部署测试入口修复（链 A 已发布）
+## 2026-11-27 · 智能体会话、长上下文与缓存（待实施/验证）
 
-- **候选与范围**：从隔离干净副本正常发布 `fd7a8989f91e81015699dfaf42af8aaf9da4cfdd`，已通过正常凭证钩子推送并核对 `gitee-upstream/master`、`upstream/master`。包含历史发生时间与媒体保留、发送方身份及出站保护、线索命中显式完整性，以及本轮发布门禁修复；共享工作区未提交账号策略功能未纳入。
-- **完整门禁**：该精确候选 11:16:00–11:17:26 的 `make audit`、`make lint`、`make vet`、`go build ./...` 均通过。正常部署内另行执行真实 PostgreSQL 认证预检和 `go test ./... -count=1 -p 1 -timeout 1800s`；166 条成功记录对应 165 个不同通过包，认证预检所在包重复出现一次，失败与 panic 标记均为 0。
-- **失败首轮与入口修复**：旧候选 `2bfe3ea9362207380477654c3383632c51fc027d` 于 10:44:31–11:02:42 在本地 service 包默认十分钟预算处失败，未上传或修改生产。修复让部署复用仓根既有 `make test-go`，保留失败分类及真实退出码，不增加 Makefile 预算、不跳过测试；执行器三项、分类器七项回归通过。旧失败证据独立保留。
-- **正常链 A**：2026-12-02 11:21:11–12:10:20+08:00 执行 `./deploy/deploy-api.sh`，无附加参数，退出 0；执行前后候选未变、工作树干净。容器实际启动为 `2026-12-02T04:10:05.158381015Z`，即北京时间 12:10:05。
-- **运行身份**：独立核验 revision 为上述候选；宿主机文件、容器文件与运行进程映像 SHA-256 一致，均为 `2b8f6dbcc0a44b190c868b581ebb601cda52a652250357d208697bf5349127b2`；运行镜像 `sha256:24066ce828029126094d03c2774b8e3fae6d91a52ad1c93250c80f03544367de`，重启次数 0，state 无降级读数说明。
-- **回滚点**：`mtk-user-server:rollback-20261202-112111`、`/www/wwwroot/hivemtk/user-server/user-server.bak-20261202-112111` 均实际存在；镜像 ID `sha256:e2cf95e679cd2e63967527fe1d5fe9217ae541401df045942df633e40e2494a5`，二进制 SHA-256 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，与发布前实测一致。名称时间来自执行器启动，不能当作容器切换时间。
-- **健康与历史证据**：12:10:30 的十三项独立核验通过；内外网各 `/api/health`、`/health`、`/readyz` 六次 HTTP 200，详细依赖与默认口令探针通过。只读确认 `lead_mining_hits.complete DEFAULT false`；固定 5,000 条发布前记录按 ID 与租户比对，complete、degraded 无变化、无缺失，没有重写旧证据。
-- **自然消息覆盖**：窗口从新容器实际启动起算；12:10:30 首次采样为空，12:13:26 扩展只读采样为 hub 16、trace 45、judgement 0，均未触达查询上限，16 条 hub 全部纳入样本。全部为 SageX 群入站文本（QQ 15、个人微信 1），完整身份、逐消息 ingest=ok 与 inbox_sync=ok 各 16；15 条发生于上线后，1 条保留早于启动的发生时间。13 条 AI 跳过 trace 中，只有 11 条消息具有完整身份精确关联的 `sagex_notification` 跳过证据，另 5 条没有逐消息 AI 决策证据，不按同轮 trace 外推。
-- **未覆盖分支**：该窗口无 LLM 调用、线索判定、出站或精确 ACK。账号 10、11 均启用并绑定线索智能体，但未绑定自动回复智能体；尚无非 SageX、私聊或媒体正向样本。链 A 与接入、Inbox 同步已取得本轮证据，线索命中、AI 回复、出站和精确 ACK 正向验收仍未覆盖。历史 ACK 不计入本轮；没有模拟消息、启用回复绑定或为填补验收修改生产配置。
-- **检查限制**：audit 中缺少覆盖率文件的可选项、缺少本地服务的默认口令探针仍为跳过，另有五项跨仓端口对比警告；生产探针有独立通过证据。graphify 刷新因本地缺少 Python 模块未完成，未记为成功。
-- **证据与后续**：仓外 `production-journey-20261202/release-repair-20261202-090743/` 保留 `entrypoint-normal-deployment-result.json`、完整 Go 日志、`entrypoint-postdeploy-runtime.json`、固定历史标记、首次自然窗口、`entrypoint-postdeploy-natural-closeout.json` 与 `entrypoint-natural-closeout-interpretation.json`。业务覆盖与旧观察边界详见[当日消息旅程观察](2026-12-02-MESSAGE-JOURNEY-OBSERVATION.md)。本条只登记链 A，不代表扩展或客户端视觉验收。
-
-## 2026-12-01 · 四链路发布后的生产修复与 QQ/SageX 收口
-
-- **webhook_events 缺列**：生产表来自 007，缺 `recovery_attempts/last_error/dead_lettered_at`，恢复扫描持续 42703。新增并执行 `migrations/112_webhook_events_recovery_columns.sql` 幂等补列 + 索引；复核三列存在，日志报错归零。
-- **QQ 出站阻塞**：直连出站要求 `qq_accounts` 记录，生产该表为空，234 条 AI 出站持续 pending（`push_error=get qq account: record not found`）。已将 `channel_accounts.id=11`（蜜语-QQ）的 `auto_reply_agent_id` 置 0，避免继续生成无法发送的回复；234 条 pending 统一置 `failed`，原因写明“QQ 出站凭证未配置，停止重试”。不批量补发旧消息。
-- **SageX QQ 群身份**：旧 APK 把通知 groupKey `g:ranker_group` 当作会话键，导致不同 QQ 群塌缩到同一 `conversation_id`。SageX 提交 `845f021` 已改为按群名归一化后哈希生成会话键；`2f8a925` 为 release workflow 增加 Robolectric runtime 预取。tag `qq-v20261201.1` 首次 CI 因测试依赖下载失败，`qq-v20261201.2` 全链路通过并发布，APK 已 `adb install -r` 覆盖安装。
-- **平台重复资产**：链 C 误执行 `--help` 触发第二次上传，产生重复 1.3.14 资产。已将后建的 numeric id `169`（`ast-general-6af8ee15481878b11b`）通过 `POST /platform/asset-market/assets/169/offline` 下架；保留 `168`（`ast-general-d7724207f4d9dd3e38`）。
-- **线上数据快照**：近 24h `personal_wx` inbound 54134、`qq` inbound 31004；douyin/xiaohongshu 最后消息仍为 2026-11-26。`inbox_conversations`：personal_wx 194、qq 287、douyin 7、xiaohongshu 1。抖音/小红书需确认对应浏览器与扩展是否在站点运行。
-- **SageX 授权码**：平台重新签发两枚 v2 授权码并更新 GitHub secrets `LICENSE_CODE_QQ` / `LICENSE_CODE_WECHAT`；授权码不入库、不记台账。
-
-## 2026-11-30 · 线上旅程复核后的自然顺序展示归一化（待发布）
-
-- **根因 A（派生序号盖过真实序号）**：v3.121.0 为存量 hub 派生的 `client_seq` 最高到 20800，写入 `inbox_conversations.last_message_seq`。SQL 排序发生在 `attachLatestMessages` 把 seq 改成最新 hub 真值之前，导致仍带 20800 的旧卡排在真实客户端序号（线上约 500+）的新卡之前；线上表现为首页代表卡显示旧时间/seq=0，而最新群消息在别的行。`AttachT10ConversationMeta` 还按 `extra.group_name` 派生 `GroupKey`，同一稳定 `conversation_key` 因通知标题变化被折成不同卡。
-- **根因 B（下游运营阻塞）**：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失的安全门禁；`get qq account: record not found` 是 channel_accounts（id 10/11）与直连 qq_accounts 两套命名空间未绑定；SenseNova/DashScope 402/429 是供应商额度/限流；长期 pending disposition 与 send_failed 需要账号/映射核对后重放。本轮不伪造映射证据、不绕过门禁、不代充外部额度。
-- **修复 A1**：`message_hub_inbox_conversation_query.go` 的 `attachLatestMessages` 读取 `seq_derived`，派生序号或 `client_seq<=0` 一律置 nil；grouped 分支在折叠前用有效 seq 重新稳定排序（`waiting_since`/`id`/`unread`/`time+seq` 各自口径不变）。
-- **修复 A2**：`message_hub_group_thread.go` 以 hub 的 `conversation_key` 为稳定键，legacy `group_id` 通过两遍映射归并到同一稳定键，`group_name` 退化为显示名；`GroupKey=platform|account|stable`，`MemberCount` 按稳定键聚合。前端 `groupKeyFor` 优先用服务端显式 `group_key`，无值时才回退名称，兼容旧数据。
-- **修复 A3（数据归一化）**：新增 `v3_122_0_inbox_order_normalize.go` + `migrations/107_inbox_order_normalize.sql`，幂等重算 `inbox_conversations.last_message_seq`（派生值清空、真实客户端序号回填），并按迁移 105 同口径把超过 10 分钟仍 pending 的逐消息处置收敛为 `skipped/stale_pending_reconciled`；Down 只记日志不恢复错误派生值。
-- **测试**：新增 `TestInboxGroupedPagination_EffectiveSeqBeatsDerived`（旧 20800 派生 + 真值 573 → 折叠后代表卡应为稳定会话、seq=573、显示名为最新标题），更新 `inbox_t10_test.go` 的 GroupKey 预期为稳定 `gid-flag`，前端 `inbox_t10_view.test.js` 增加显式 `group_key` 优先断言。`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（证据 `/tmp/gotest-auto-fix-final2.log`）；前端 `npm run lint:check` 0 errors / 6 既有 warnings（`/tmp/npm-lint-auto-fix.log`），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-auto-fix.log`）。
-- **提交/推送**：`b0aaae228 fix(inbox): normalize effective natural order for grouped cards`（10 个文件，+454/-26）已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 两道密钥闸 GREEN。
-- **链 A（user-server）**：从 `b0aaae228` 发布（日志 `/tmp/deploy-api-auto-fix.log`），`go test 全绿（rc=0）`，容器/公网 health + 默认口令探针 GREEN。二进制 SHA-256 `68774e08cd91d73d…`，运行镜像 `c0467fadc47e008d779`，回滚 `mtk-user-server:rollback-20261130-203543` + `user-server.bak-20261130-203543`，`deploy/.api-deploy-state.json` 已更新。
-- **链 D（SPA）**：`npm run build` buildId `b0aaae228-1796042240781`；生产机备份 `user-web.snapshot-20261130-203728.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（排除 `.user.ini`，退出 0）；本机与公网 `https://work.xapptool.cn/` 均验证 `assets/index-CeeJgsGk.js`。
-- **线上复核（只读）**：tenant 18 的 `inbox_conversations` 共 378 行，`max(last_message_seq)=2173`，`>10000` 的派生噪声 0 行；`conversation_message_dispositions` 中超过 10 分钟仍 pending 的记录 0 条；最近 30 分钟 `message_hub` 新格式 1586 行（真实 `client_seq`、`seq_derived=false`、稳定 `conversation_key`），最大序号 2173 ⇒ v3.122.0 已应用。ego-browser `hivemtk-online`（space 47）精确点击「刷新」后，`GET /api/inbox/conversations?page=1&page_size=50&grouped=true` 返回 `total=33`，三页无重复 `group_key`；首页代表卡为真实序号 2207/1498、时间 20:38 的群卡，旧名称卡（seq 为空、17:42）排在后面。TaskSpace 已 `finish({keep:[]})` 关闭。
-- **边界**：本轮仍不绕过 `capability_mapping_missing`，不代充 SenseNova/DashScope 额度，不把 channel_accounts ID 伪装成 qq_accounts ID；这些下游阻塞继续按运营侧可信映射/账号绑定/额度处理。
-
-## 2026-11-30 · 统一收件箱群卡片分页修复（已发布）
-
-- **根因**：`GET /api/inbox/conversations` 按原始 `inbox_conversations` 行分页，前端 `partitionInboxConversations` 只对当前页做群折叠；同一群的多个会话行跨页时会重复显示成多张卡片（线上 tenant 18 的「成都非正常人类精神研究院」58 行、「来碗红苕稀饭」47 行等）。
-- **修复**：Controller/Service/Repository 增加 `grouped=true`（或 `1`）；grouped 分支先取全部命中行（上限 20000，超限告警）并补最新消息/T10 群元数据，再按 `platform|account|groupName` 折叠为群卡片，`total` 取折叠后卡片数，最后按卡片分页；单聊行原样保留。非 grouped 路径不变。前端请求带 `grouped=true`，`partitionInboxConversations(list, keepOrder=true)` 不再按时间重选代表卡/重排分组，保留服务端自然顺序。
-- **验证**：`go build ./... && go vet ./...` PASS；完整 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`、161 包 ok（`/tmp/gotest-grouped-final.log`）；新增 `TestInboxGroupedPagination_FoldsBeforePage` 验证先折叠再分页。前端 `npm run lint:check` 0 errors（6 个既有 warnings），`npm test` 153 文件 / 1376 用例 PASS（`/tmp/npmtest-grouped-final2.log`）。
-- **合并**：本轮 `git fetch --all --prune` 后 hivemtk-user 与双远端均 0/0；sagex/assetdpo 同步；hivemtk-platform 快进 3 个远端提交（`36763bb → 31c290e`，仅 regress 脚本，未触碰其他会话的 payment_callback 修改）。
-- **提交/推送**：`5de637a62 fix(inbox): paginate folded group cards server-side`（9 个文件：controller/inbox.go、repository/message_hub_inbox_conversation.go、repository/message_hub_inbox_conversation_query.go、service/inbox.go、新增 inbox_grouped_pagination_test.go、user-web/src/utils/inboxView.js、user-web/src/views/inbox/List.vue、user-web/tests/unit/inbox_t10_view.test.js、本台账），已推 `gitee-upstream/master` 与 `upstream/master`，pre-push 密钥门禁 GREEN。
-- **链 A（user-server）**：首次部署因环境变量路径写错（`../.env`）导致 go test 门禁记为环境失败但仍从 `5de637a62` 发布成功；随后用正确 `.env` 与 `--force` 重跑（`/tmp/deploy-api-grouped-forced.log`）`DEPLOY_EXIT=0`、`go test 全绿（rc=0）`、公网 health + 默认口令探针 GREEN。二进制 SHA-256 `4f3721d505508620…`，镜像 `d5053642d1d1da95141`，回滚 `mtk-user-server:rollback-20261130-191812` + `user-server.bak-20261130-191812`。
-- **链 D（SPA）**：`npm run build` buildId `5de637a62-1796037864192`；生产机备份 `user-web.snapshot-20261130-192429.tgz`；rsync dist → `/www/wwwroot/hivemtk/user-web/`（退出码 23 仅 `.user.ini` 删除受限，既有口径无害）；本地与公网 `https://work.xapptool.cn/` 均验证 `assets/index-C5b_XFvd.js`。
-- **线上验收（只读）**：tenant 18 在 19:18:12+08 部署后 `message_hub` 新增 191 行，其中 190 行为真实新格式（`client_seq>0 AND seq_derived=false AND conversation_key<>''`），最新 19:25:35+08。`GET /api/inbox/conversations?page=1&page_size=5&grouped=true` 返回 `total=141`，5 张不同群卡片；第 2 页同样 `total=141`，两页 `group_key` 交集为空；对照未分组请求 `total=378` 且首页 5 行全是「相侵相碍一家人」，证明旧跨页重复已消除。ego-browser `hivemtk-online` TaskSpace 精确点击「知道了」「刷新」后快照确认首页 5 张不同群卡片与接口一致。
-
-## 2026-11-30 · 消息自然顺序（client_seq/occurred_at）全链路改造（已发布：API + SPA；APK 见发布条目）
-
-- **背景与根因**：旧链路只有 `message_hub.sent_at`（落库/到达时间），补报、重试、合并窗口都会改变展示顺序；`inbox_conversations.last_message_id` 长期为 0，默认按 `pinned DESC, id DESC` 排序，和消息真实发生顺序不一致。SageX QQ 群 `0|com.tencent.mobileqq|g:ranker_group` 因通知标题未归一化产生 1595 个 `conversation_id`，会话身份不稳定；客户端没有序号，重试会重算 envelope `sent_at`；AI 去抖窗口按到达顺序反转内容，goroutine+信号量不保证按会话 FIFO；`OutboundReply.ReplyToEventID` 协议字段存在但 WS 从未写入，回复无法锚定入站消息。
-- **P0 稳定会话键**：SageX 客户端用 `group_key`/稳定 peer 生成 `conversation_key`，上报时同时带 `conversation_key` 与原始 `conversation_id`；服务端 `gatewayMessageToEvent`/`IngestMessage.ToEvent` 优先用 `conversation_key` 作为 `ConversationID`/`SessionID`，旧值仍保留在 Extra 供追踪。
-- **P1 客户端冻结时间/序号**：Room outbox 升到 v4（`MIGRATION_3_4`），`client_seq`（按 installation+会话键原子递增）与 `occurred_at`（捕获时冻结）随事件持久化；重试原样上报，不再用当前时间重算。协议 JSON 增字段保持 additive，ACK 契约不变。
-- **P2 服务端 FIFO 与回复锚点**：`MessageEvent`/`MessageHub`/`TriggerInboundMeta` 增加 `ClientSeq/ConversationKey/OccurredAt/ReplyToEventID/ReplyToSeq`；`occurred_at` 为 0 时明确标记 `time_untrusted` 并留痕，禁止把发生时间静默改成处理时间。AI 去抖结构化暂存并按 `(seq,event_id,content)` 排序，回复锚点取最大序号对应的 event；同会话 AI 生成改为按 `(tenant_id,platform,account_id,会话键)` 排队、按 `client_seq` 升序串行执行（无序号旧消息保持原并发语义）；WS `OutboundReply` 回填 `reply_to_event_id/reply_to_seq`。
-- **P3 收件箱展示**：`message_hub` 增加 `occurred_at/client_seq/conversation_key/reply_to_event_id/reply_to_seq/seq_derived`，`inbox_conversations` 增加 `last_message_seq`；`v3.121.0`（脚本 `migrations/106_message_order_columns.sql`）派生存量序号并标记 `seq_derived=true`，建部分唯一索引与排序索引。默认排序改为 `pinned DESC, COALESCE(last_message_seq,0) DESC, last_message_at DESC, id DESC`（序号优先，时间只做兜底），并新增 `order_by=seq_desc`。前端展示 `#client_seq` 与时间 `occurred_at||sent_at`；「待首次回复」筛选仍保留 `waiting_since ASC`，不被序号排序覆盖。
-- **P4/P5 下游**：`ReplyToEventID/ReplyToSeq` 进入 outbox/WS 回包，供客户端核对回复顺序。下游仍有三类运营侧阻塞，未以削弱安全门禁的方式「修绿」：`capability_submit_denied: capability_mapping_missing` 是可信店铺能力映射缺失，必须补经核验的映射证据后才能放行；SenseNova/DashScope 402/429 是供应商额度/限流，需要充值或换模型；`send_failed`/`get qq account: record not found` 与 479 条长期 pending 需要账号与能力映射核对后重放。历史只有 receipt 无 hub 的 SageX 消息不回填，存量 hub 的派生序号已标记 `seq_derived`。
-- **验证**：`go build ./... && go vet ./...` PASS；最终 `go test ./internal/... ./cmd/...` `GOTEST_EXIT=0`（161 ok，无 FAIL，证据 `/tmp/gotest-ordering-final4.log`）；`npm run lint:check` 0 errors/6 pre-existing warnings，`npm test` 153 files/1375 tests PASS；SageX QQ/WeChat 各自 `testDebugUnitTest assembleDebug --no-daemon` BUILD SUCCESSFUL（JDK 21 `/usr/libexec/java_home -v 21`），Room v4 schema 已导出。
-- **提交与发布**：用户端 `ecbdc8b8e feat(inbox): preserve client natural order across reporting and AI replies`（30 文件，+949/-109）已推 `gitee-upstream/master` 与 `upstream/master`。链 A 于 17:34:44 从该提交发布（日志 `/tmp/deploy-api-ordering.log`）：二进制 SHA-256 `dc8b7f2c43c40a2e…`，镜像 `39689e3f81d35d0bc64…`，回滚 `mtk-user-server:rollback-20261130-173444` + `user-server.bak-20261130-173444`，容器/公网健康与默认口令探针 GREEN。链 D SPA 同步：buildId `ecbdc8b8e-1796031793657`，备份 `user-web.snapshot-20261130-174328.tgz`，本机与公网 `https://work.xapptool.cn/` 均为 `assets/index-LTcBuYMe.js`。线上库只读核对：`message_hub` 六个新列、`inbox_conversations.last_message_seq` 与三个索引均存在，v3.121.0 已应用。
-- **SageX APK 发布**：`74c40ca feat(sagex): freeze client sequence and occurred_at in upload outbox` 已推 `origin/main`；标签 `qq-v20261130.1` / `wx-v20261130.1` 已推。首轮 Release workflow 在 `Link license code to release artifact` 步失败：`check_license_artifact.py` 报 `HTTP 409 sagex_license_not_issued`——CI secrets 中的旧 v2 授权码在平台已非 issued 状态。按 runbook 通过 `https://manageapi.xapptool.cn/platform/sagex/licenses/issue` 重新签发两枚 v2 授权码（page 上下文 + cookie，管理页 `/platform/sagex/licenses/issue` 相对路径实测 401），更新仓库 secrets `LICENSE_CODE_QQ` / `LICENSE_CODE_WECHAT` 后 rerun failed jobs：QQ run `46393272251`、WeChat run `46393284539` 均 `completed/success`。GitHub Release 资产：`qq-listener-qq-v20261130.1.apk`（sha256 `0e694db6c49cd92f4ae4ef0d4c2ada143df844c6c8e0c72a23995d23e4108326`，2.2 MB）、`wechat-listener-wx-v20261130.1.apk`（sha256 `c7a65ddba243f8af10bd6962f4d3b435518458018f6407739b76e5e07ac54149`，2.2 MB）。旧授权码值不入库、不记台账。
-
-## 2026-11-30 · 用户端全量发布（链 A/B/C）与 go test 门禁修复（已发布）
-
-- **发布范围**：按「全量发布用户端+平台端」执行。平台端 `platform-server` / `platform-web` 已于当轮 14:06–14:07 发布并验证（见下一条）；本条补齐用户端三条链。合并只取 master/产品分支，`dependabot/*` 与 `feat/agent-context-session-028`（内容已在 master，76 behind/1 ahead）未合并。
-- **go test 门禁修复**：首个 `deploy-api.sh` 被 13 个既存/漂移用例拦住；按用户决定「停止发布，先修失败用例」逐项定位后修复：`urlguard.CheckHost` 先剥离 `[]` 并用 `net.ParseIP` 识别 IP 字面量（SSRF `[::1]` 真漏洞）；OIDC 测试显式 `AllowInsecureHTTP:true`；`ExecuteUpgrade` 空版本号测试对齐启动调用；`RfmRule` 15 个金额字段补 `gorm:"column:..."` 显式标签；LLM 迁移测试补 `model.LLMRoutingLog` 表；SOP 清理测试把 `started_at` 拉到 8 天前并显式回写 `updated_at/last_event_at`；`GuardSanction.Active` 去掉 `default:true`；路由白名单补 `POST /api/s/:code`，`@Router` 注解归位；feedback/crm_cross_search/sop 子查询补租户范围；`migrate.go` 只丢弃「同名且非租户列的旧 UNIQUE 索引」并保留非唯一占位索引；obs_config 测试加清理；custom_report 维度改为 `churn_risk`；outbound golden 夹具劫持 `qqAPIHTTPClient.Transport`。全量 `go test ./internal/... ./cmd/...` 最终 `GOTEST_EXIT=0`（160 ok，无 FAIL，证据 `/tmp/gotest-final2.log`）。
-- **提交**：`e8b893c71 fix(tests): align regression suite and close SSRF/tenant-scope gaps` → rebase 到他人新提交后 `f37a0de09` → 再修 QQ golden 夹具得 `d8ee9a9fd fix(tests): hijack QQ client in outbound golden transport fixture`，均已推 `gitee-upstream/master` 与 `upstream/master`。
-- **链 A（user-server）**：`./deploy/deploy-api.sh`（未用 `--skip-tests`）从 `d8ee9a9fd` 发布 53 个待发布提交成功（15:25–15:27）；回滚点 `mtk-user-server:rollback-20261130-152558` + `user-server.bak-20261130-152558`；本地二进制 SHA-256 `236a30a0b86bdcca…`，镜像 `5fa99bdb56a7183836d`；容器内与公网 `/api/health`、默认口令探针 GREEN；`deploy/.api-deploy-state.json` 已更新 `deployed_sha`。
-- **链 B（桥接扩展）**：版本 1.3.13（`package.json`/`manifest.json`/`CHANGELOGS` 同版本），`BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload` 成功；产物 `release/hivebridge-1.3.13.zip`，加载目录 `/Users/xiaofang/Documents/tool/hivebridge-1.0.2` 原机 rsync，回滚备份 `hivebridge-rollback-v1.3.12-2026-11-30_07-27-43`；`chrome://extensions` 快照回验显示 v1.3.13。
-- **链 C（平台上链）**：首次 401「未登录」，根因是 `scripts/lib/platform-asset.mjs` 用相对路径 `/platform/asset-market/...` 从 `manage.xapptool.cn` 页面发请求，而登录 cookie 只在 `manageapi.xapptool.cn` 域；同时自定义头 `X-Contract-Version:1` 会触发 CORS 预检。改为全部使用绝对 `https://manageapi.xapptool.cn/platform/asset-market/...` + `credentials:'include'` 且去掉自定义头后成功：资产 ID `ast-general-c79ebcc623ac3bfc31`，文件 `/files/extensions/2026/11/9e2963b2-5c6a-4f96-a750-ae86b5d546e3.zip`，`batch-publish` 200 `approved:1`，用户端「桥接扩展安装包」页回验显示 v1.3.13。诊断期误上传的探针资产 `ast-general-dbaa043f987fa29226`（numeric id 166）已通过审核接口拒绝清理。
-- **TaskSpace 口径**：链 C 脚本内的 ego-browser TaskSpace 统一改为仓库允许的 `hivemtk-online`；无自动枚举/循环点击，仅精确页面操作与 page 上下文 API 校验。
-
-## 2026-11-30 · 商户/租户上报信息失真修复（已发布：平台链 + 线上 .env 变更）
-
-- **根因 1（商户名被租户覆盖）**：平台 `platform-server/internal/repository/merchant.go` 的 `UpsertFromRegistration` 在 `ON CONFLICT(merchant_key)` 时用租户登记的 `name/contact_email/contact_phone/install_id/updated_at` 刷新已有商户行，调用链为 `internal/service/tenant_registration_service.go:172-177` 的 `syncMerchant`（每次租户登记都会触发）。结果商户列表展示的是**最近注册的租户公司名**，而非部署方身份（线上从「萧天少」变为「武汉立吉美医疗美容诊所有限公司」）。镜像失败只记日志、不回滚。
-- **修复 1**：`UpsertFromRegistration` 冲突时仅在新 `deploy_mode` 非空时刷新部署模式，否则 `DoNothing`；`name/contact_email/contact_phone/install_id/updated_at` 一律不再被租户登记覆盖（仅 INSERT 时取登记值）。TDD 覆盖「新建带登记身份」「已存在身份不被覆盖且 updated_at 不变」，`go test ./internal/repository -run TestUpsertFromRegistration` GREEN。
-- **根因 2（租户注册 IP 变成网关 IP）**：线上 user-server `.env` 设 `TRUSTED_PROXIES=127.0.0.1,::1`，但 user-server 跑在 Docker `hivemtk-cloud` 网络内，宿主机 nginx `workapi.xapptool.cn` 反代到 `127.0.0.1:8204` 后，容器内看到的对端是网桥网关 `172.21.0.1`，不在可信名单 → gin 忽略 `X-Forwarded-For`，`ctx.ClientIP()` 返回 `172.21.0.1`，经 `tenant.go:57 → service/tenant.go:158` 写入 `tenants.init_ip`，并经 `service/tenant.go:504` 上报平台 `tenant_registrations.init_ip`。自 2026-11-17 09:43 起 23 条平台登记 / 24 条用户端租户 IP 被污染为网关 IP（更早记录为真实公网 IP）；关联审计记录见本文件 2026-11-17 条目（当时误判「反代对端=127.0.0.1」）。商户 IP `101.35.252.112` 是部署出口 IP，属正常。
-- **生产变更 2**：线上 `/www/wwwroot/hivemtk/user-server/.env` 第 41 行改为 `TRUSTED_PROXIES=127.0.0.1,::1,172.21.0.1`；备份 `.env.bak-trusted-proxies-20261130-140255`。`docker compose up -d --force-recreate user-server` 重载 env_file（仅 `docker restart` 不会重载）。日志确认 `[proxy] 可信反代名单来自 env TRUSTED_PROXIES：127.0.0.1,::1,172.21.0.1（3 条）`，真实请求日志出现 `client_ip":"171.213.186.250"`（XFF 已生效），容器 Up。
-- **根因 3（活跃商户数恒为 0）**：带签名的心跳只刷新平台 `platform_installs`（`last_seen` 正常），不刷新 `merchants.last_seen_at`；`merchantRepo.UpdateLastSeen` 仅由 `POST /merchant-api/logs/report` 调用，该路径现需 HMAC 且 user-server 不再调用（`api_logs` 0 行）；`cache.AddMerchantInfo → async_process.go:202 UpdateContactInfo` 无调用方（死代码）。于是 `merchants.last_seen_at` 一直为 NULL，统计 `active_merchants=0`。
-- **修复 3**：`platform-server/internal/service/heartbeat_service.go` 中带 merchant_key 的签名心跳同步调用 `UpdateMerchantFields`，写入 `last_seen_at=now`、`ip=req.ClientIP`（非空时）及合法非空的 `deploy_mode`；失败仅告警。TDD `TestReceiveHeartbeat_MirrorsLastSeenAndIPToMerchantWhenSigned`，未签名心跳不镜像字段。
-- **前端**：平台 Web 租户管理列表在「联系方式」后新增「注册 IP / Registration IP」列（`src/views/platform/tenant/List.vue`，zh-CN/en-US i18n）。客户清单在**租户管理**（线上 89 条），不是商户管理（2 个部署实例）。
-- **发布与验证**：`deploy.sh platform-server` / `deploy.sh platform-web` 均成功，公网 `/health` 与 `https://manage.xapptool.cn/` 200；`go build/vet ./...`、目标 Go 测试、`make web-lint && make web-test`（8 files / 35 tests）全绿。**存量 IP 不回填**：被污染的 `172.21.0.1` 无法从登记链路忠实还原，`login_events.ip` 是登录 IP 而非注册 IP，不得伪造回填。
-- **代码仓提示**：平台侧代码改动在 `hivemtk-platform`（master → origin）；本条登记在 `hivemtk-user` 的生产拓扑台账。
-
-## 2026-11-28 · 全局 LLM/Vectors 覆盖写入平台默认行（待发布）
-
-- **根因**：`llm.global_override` / `embedding.global_override` 的 writer 误用 `ConfigParamService.UpdateValue`，管理端 JWT 带租户上下文时写 `tenant_config_params`，而全局覆盖读取按平台默认解析；线上 `PUT /api/llm/llm-config` 返回 400 `INVALID_PARAM_1001 保存失败`，配置即使提交也不生效。
-- **修复**：两个 key 登记为 `platformScopedParams`，wiring writer 改为 `UpdatePlatformDefault`，并用 narrow interface + fake 做 TDD（写坐标/审计操作者/错误透传/写完读回），`check-config-param-readpoints.py` 通过。
-- **Embedding dimensions 支持**：全局覆盖新增可选 `dimensions` 字段，OpenAI 兼容 embeddings 请求体在原生长度上透传；0 表示不发送，1024 用于 Gemini 等默认高维模型；存储维度仍强制 1024（pgvector 兼容），非法值在管理端拒绝。TDD 覆盖请求体/读完回读/非 1024 存储夹取。
-- **Dispatcher 热更新与端点修正**：发现全局覆盖只作用于 `LLMService.GetDefaultConfig`，Dispatcher 仍按原 provider 表走平台代理，导致配置 Gemini 后真实流量继续 SenseNova 400 / DashScope 欠费。现在每次候选取 provider 的不可变副本，命中全局覆盖时改 self+direct 并覆盖 base_url/model/api_key；同时修正 OpenAI 兼容端点解析，`/v1beta/openai` 不再重复拼 `/v1`。TDD 覆盖真实 HTTP 请求路径/模型名与注册表不被污染。
-- **真实流量复核发现**：生产 `POST /api/intent/recognize` 触发 embedding 调用时落到 `.../v1beta/openai/v1/embeddings`（错误路径），重试后 60s 超时。根因是 `resolveEmbeddingEndpoint` 同样重复拼 `/v1`；已修正为带 `/v1` 或 `/v1beta/openai` 的 base 直接拼 `/embeddings`，并补端点表驱动测试。
-- **验证**：`GOTOOLCHAIN=local go build ./...`、`go vet ./...` 通过；app/service/llm 目标测试 GREEN；`git diff --check`、env coverage、layer-boundary、config readpoints 门全通过。
-- **配置口径**：本修复解决“写平台默认行”通道并放开 1024 维请求参数；换用哪个免费 provider / 是否切 embedding 仍由运营决定，测试密钥不入库、不写文档。
-
-## 2026-11-27 · 真实流量监督修复（第二轮：hub 权威可见性 / 处置台账 / i18n）
-
-- **发布版本**：代码 `55e738752` 修复可见性/台账残留、`744222bd5` 补齐总线 session 派生；并入上游 `59dd4c082` 后 HEAD `744222bd5`，已推 `gitee-upstream/master` 与 `upstream/master`。
-- **链 A**：两次 `./deploy/deploy-api.sh --skip-tests` 均成功；最终代码 `744222bd5`，线上二进制 SHA-256 `986c333fe45091a5…`，运行镜像 `53ce0ca895ae8ae33e1`；回滚点 `mtk-user-server:rollback-20261127-211929` / `user-server.bak-20261127-211929`；内网/公网 `/api/health` 均 `ok`，默认口令探针 GREEN。
-- **链 D（SPA）**：buildId `a0725250e-1795785173858`，主 JS `assets/index-CDGJKxB3.js`；备份 `/tmp/user-web-backup-20261127-211315.tar.gz`（SHA-256 `0289aca1cef3de11bbd3fc2870024e2b0f55410018ea10740c30835743b70e7a`）；`rsync --exclude=.user.ini` 成功，远端与本地主 JS SHA-256 `9fa72ff17bcc5e0f98d73904a9e7c20445a7ee759abb64baefcb5c74aa1e781b` 一致，公网资源 200。
-- **监督证据**：生产 `message_hub` 共 20453 行，其中 `visibility=unknown` 20452、群聊 unknown 12815、`extra->>'llm_session_id'` 命中 0、群 audience 命中 0；说明 H1 只修了内存入站 hub，权威持久化路径 `inbox_ingress.persistMessage` 仍未写可见性/audience/总线 session，导致群聊跨消息上下文仍会被 fail-closed 丢光。
-- **代码修复**：`inbox_ingress_persist.go` 落库前统一写权威可见性（群=`member`+`audience=[group_id]`+evidence；DM=`public`+稳定 SenderID/ConversationID，禁昵称），并写 `llm_session_id`/`correlation_id`/`llm_correlation_id` 到 hub.Extra；TDD 测试 `inbox_ingress_persist_visibility_test.go` RED→GREEN。
-- **总线 key 兜底**：发布后监督发现真实 bridge 入站 `BusLLMSessionID` 为空（`new_hub_llm_session=0`），服务端现按权威 scope 确定性派生一次（同群跨线程/成员稳定，跨群不复用），并写入 hub.Extra；新增 `TestHubIngressBusLLMSessionIDDerivationIsStable` RED→GREEN。
-- **存量回填**：新增 `migrations/104_backfill_message_hub_visibility.sql`；备份 `/tmp/user_db-pre-visibility-backfill-20261127.dump`（178M）后 `ON_ERROR_STOP=1` 执行 `UPDATE 20691`；回填后 `member=12975`、`public=7716`、`unknown=65`（仅不可证明稳定根身份或出站行，保持 fail-closed），群 audience 12975，inbound correlation 20691，回填证据 20691。
-- **处置台账**：生产 47 条 disposition 全为 `pending`，无 `replied`；根因是 AI 生成失败/转人工/人工锁/投递失败均未落终止状态。`runAIGeneration` 加统一 fallback deferred 兜底（失败→`skipped/ai_failed|ai_nil_result`），`deliverAIResult` 对转人工、人工锁、投递失败补 `skipped`；TDD 测试 `webhook_ai_disposition_fallback_test.go` RED→GREEN。新增 `migrations/105_reconcile_pending_dispositions.sql`，备份 `/tmp/user_db-pre-disposition-reconcile-20261127.dump`（178M）后执行 `UPDATE 83`，历史 pending 全部收敛为 `skipped/stale_pending_reconciled`；复核 `pending_older_than_10m=0`，当前 `pending=3`（均为 10 分钟内新入站）、`skipped=110`。
-- **i18n**：补齐 9 语种 `回复未送达` key，重新构建已无该 warning。
-- **外部供应商阻塞（非代码回归，需运营处理）**：`platform-sensenova`/`default` 走 `https://token.sensenova.cn/v1 model=deepseek-v4-flash` 返回 400 `matched user group has no available model instance`；`platform-dashscope` 与 embedding 全局覆盖返回 `Arrearage` 欠费。生产平台仅 2 条 binding（platform-sensenova、platform-dashscope），用户端 `default`/`deepseek-flash-b` 也指向同一 SenseNova 端点。代码侧已把这些失败逐消息标 `skipped`，不再留下永久 pending；恢复 AI 回复需运营为 SenseNova 用户组开通模型实例或为 DashScope 账户充值/换可用 provider。
-
-## 2026-11-27 · 智能体会话、长上下文与缓存（已实施并发布：链 A + 链 D）
-
-- **发布版本**：源码 `a9bfbb9ca` 修复线上审核发现的会话上下文/隐私缺口，并入上游 `b3ef6a29d` 得合并提交 `24cdbd337`，已推 `gitee-upstream/master` 与 `upstream/master`。
-- **链 A**：`./deploy/deploy-api.sh --skip-tests` 成功；本地/线上二进制 SHA-256 `ebc06dbe308dbaa42747e547bc61ba5e7b5e545568b73d6cd05e25a0f4190f8e`；回滚点 `mtk-user-server:rollback-20261127-202319` / `user-server.bak-20261127-202319`；`deployed_at=2026-11-27T20:27:11+08:00`；内网 `127.0.0.1:8204/api/health` 与公网 `https://workapi.xapptool.cn/api/health` 均 `ok`，默认口令探针 GREEN。
-- **链 D（SPA）**：buildId `24cdbd337-1795782649935`，主 JS `assets/index-DNF6M3wj.js`；备份 `/tmp/user-web-backup-20261127-203143.tar.gz`（SHA-256 `e48f5b2871764bea2b7a2f1c4d0f46a5022d9601f7d8d208efcea00ddf1119ec`）；rsync 因 root 持有 `.user.ini` 报 unlink 失败（退出 23），文件已同步，公网新资源 200 且与本地 SHA-256 `6a4766813550449fdd61280152ed1d64afdf3a67fd6ae08a4c30a38c3a8d9142` 一致；后续链 D 应加 `--exclude=.user.ini`。
-- **生产库**：备份 `/tmp/user_db-pre-agent-context-20261127.dump`（175M）后按序应用 `migrations/101/102/103`，`ON_ERROR_STOP=1` 无错误；6 张新表与 `uni_agent_conv_disposition`/`uni_llm_session_state`/`uni_delayed_outbound_correlation` 索引已核验存在。
-- **真实流量复核**：personal_wx 群聊/单聊 channelbus ingest 持续 200；`conversation_message_dispositions` 查询正常，不再出现 `relation does not exist`；`duplicate(channel+sender+content)` 与 `AI 处理中（标记存在）` 是既有入站去重/并发保护。`platform-sensenova` 空响应/400 `matched user group has no available model instance`、dashscope `Arrearage`、TG 超时与 QQ `tenant_unresolved` 为供应商配置/计费及既有渠道环境问题，非本功能代码回归。
-- **验证缺口**：真实 PostgreSQL 业务回归、真实 provider cached tokens/冷热 TTFT、真实渠道单聊/群聊端到端验收均 not-run；i18n `回复未送达` 缺失已在本轮第二轮修复中补齐并重新构建通过。
 - 会话与长上下文默认由 user-server 直连已配置 provider；`Source=platform` 且无本地 Key 时仍强制走显式代理。
 - 默认 `store=false`/无状态重放；native session 仅对显式白名单的 provider/model/protocol/region 开启，并受 TTL、删除与租户开关约束。
 - 消息总线 `LLMSessionID` 作为 canonical continuation key；不同 `ExecutionScenarioID` 使用独立状态行，原 `DispatchScenario` 仅负责路由/计费。
 - 供应商 prompt cache 与最终答案缓存严格分离；cached tokens 单独计量。平台代理缓存折扣默认不透传，在计价契约完成前不宣称代理路径缓存成本收益。
 - 平台代理不持久化响应正文或用户会话数据；无法由 provider 原生幂等保证的重试返回 `outcome_unknown`，由 user-server 加密 ledger 对账。
-- `AGENT_CONTEXT_STOP_LEGACY_HISTORY=false`（默认）：保留 `conversation_contexts.messages` 双写兼容旧消费者；MessageHub/MessageHistoryReader 全量接管并验证后再置 `true` 停写原始历史。
-- `LLM_PROXY_CONTEXT_V2_ENABLED=false`（默认）：平台代理保持 v1 签名/无上下文字段；只有平台侧确认部署 v2 契约后才显式开启，避免签名双方不一致导致平台调用失败。
-- 生产库已于 2026-11-27 备份后按序应用 `migrations/101/102/103`，并登记新模型到 GORM AutoMigrate；固定了 `conversation_message_dispositions` 等 6 张新表缺失问题。离线 SQL 的 CHECK/部分唯一索引已生效，GORM AutoMigrate 负责常规表结构兜底。
-## 2026-11-27 · SageX 高可用链路修复与授权加固正式发布（链 A）
-
-- **范围/源码**：本轮 HEAD `9da5bab23`（用户端仓），自上次发布基线 `ba0a99e1e` 起共 8 个 `user-server/` 提交上线，含本轮 `03d0d8a97 fix(sagex): set channel_msg_id to avoid content-window dedup loss`（SageX 上报事件写顶层 `channel_msg_id`，跳过 ingress 同发送者同内容窗口去重，仅靠带安装维度的 `msg_id` 幂等）与 `9da5bab23 chore(user-server): sanitize tenant names in fixtures and docs`（其余 6 个为并行会话已推送提交）。两端远端 `gitee-upstream/master` + `upstream/master` 均已包含 HEAD。
-- **链 A 前置**：`git status --porcelain -- user-server/` 为空；`./deploy/deploy-api.sh --dry-run` 预检通过；发布脚本内 `go vet` 通过，`go test` 仅因本机缺 `POSTGRES_TEST_PASSWORD` 命中 DB 环境门禁（脚本判定为非阻断的环境问题，不宣称该批测试通过）；交叉编译 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 产物 75M。
-- **链 A 结果**：`deployed_at` 回滚点后缀 `20261127-111608`；线上二进制 SHA-256 `cbed79dcdf6c81b5…`（双端一致）；镜像 `sha256:8552bf40631ee5826707ca84c3f71e8d483e92044a6c9b4e1c3d10523b262427`；容器启动 `2026-11-27T03:17:40.399937473Z`；回滚点 `mtk-user-server:rollback-20261127-111608` 与二进制 `user-server.bak-20261127-111608`；容器内 `/health` 与公网 `https://workapi.xapptool.cn` 均 ok，默认口令探针 GREEN（公开口令 401）。
-- **关联证据**：SageX 客户端改造提交 `80a3fd6`（GitHub `xiaofang142/sagex` main）与无线真机压测（REDMI `M2101K9C`，两端 journal→Room→outbox 计数一致、`TELEMETRY dropped=0 journal_failures=0 parse_failures=0`）在 `sagex/docs/design/sagex-high-availability-design-2026-11-27.md` 留证；服务端修复上线后，相同内容合法消息不再被 ingress 内容窗口吞掉。
+- `AGENT_CONTEXT_STOP_LEGACY_HISTORY=false`（默认）：保留 `conversation_contexts.messages` 双写兼容旧消费者；MessageHub/UnifiedMessageReader 全量接管并验证后再置 `true` 停写原始历史。
 
 ## 2026-11-26 · T05 线索通知配置员工语义收口正式发布
 
@@ -138,7 +19,7 @@
 - **源码**：用户端 `hivemtk-user@190556761`（13 files，+312/-18，短 SHA `190556761` / 全 `19055676165bd83df388faa5e0158bbdc196c517`）已推 `gitee-upstream/master` + `upstream/master`。后端模型补语义注释 + 写入前契约校验（收件人须正整数系统用户 ID、`notify_types` 白名单，违者 `utils.ErrInvalidInput`→400）+ 新增契约测试 2 组 6 子用例；前端「通知人ID」自由文本改系统用户员工多选下拉（`/api/system/users`，值=员工 ID 字符串，历史值原样回显），文案明确非智能体，9 语种同步 `leadNotifyConfig` 词条。
 - **API 链 A**：`./deploy/deploy-api.sh --skip-tests`（存量债 `TestFullMigrationChainUpThenRollback` / v3.116.0 xhs_web enum 在 T01 前基线即失败，非本任务范围）退出码 0；`deployed_at=2026-11-26T23:40:37+08:00`；镜像 `sha256:ea37c07b6b28263687ee92647561b05e7f238a20e3854ac34d19d20d07f28461`；二进制 SHA-256 `7fc046a994adfc5e998eed4e327383481d17b1558b266c53cd98239cc2e3aa61`；容器启动 `2026-11-26T15:40:27.009120698Z`；回滚点 `mtk-user-server:rollback-20261126-233949`，二进制备份 `user-server.bak-20261126-233949`；容器内 + 公网 `/health` 200/ok，默认口令探针 ok。
 - **SPA 链 D**：buildId `190556761-1795707647831`，主资源 `assets/index-C42Ggjql.js`；备份 `user-web.snapshot-20261126-234053.tgz`；本地 dist 与公网入口 hash 一致。首屏缓存命中旧 `index-C35CJ0JQ.js`，禁缓存刷新后确认加载 `index-C42Ggjql.js`。
-- **线上验证**：`GET` 路由/系统用户/线索智能体注册表均 200（`t18_default` 收件人 `["18"]`=员工 admin；线索智能体 id=54 独立注册表）；`POST` 携 `notify_user_ids:["agent_54"]` → 400 `INVALID_PARAM_1001`（证明智能体 ID 被拒）。UI 逐元素操作：新副标题、`接收员工` / `投递目标（TG/飞书）` 表头；员工下拉仅 `示例科技有限公司（#18）` 无智能体项；选中后取消，未写库，列表仍 1 行。ego space `hivemtk-online`(90) 以 `keep:[]` 收尾。
+- **线上验证**：`GET` 路由/系统用户/线索智能体注册表均 200（`t18_default` 收件人 `["18"]`=员工 admin；线索智能体 id=54 独立注册表）；`POST` 携 `notify_user_ids:["agent_54"]` → 400 `INVALID_PARAM_1001`（证明智能体 ID 被拒）。UI 逐元素操作：新副标题、`接收员工` / `投递目标（TG/飞书）` 表头；员工下拉仅 `四川同咨科技有限公司（#18）` 无智能体项；选中后取消，未写库，列表仍 1 行。ego space `hivemtk-online`(90) 以 `keep:[]` 收尾。
 
 ## 2026-11-26 · T02 线索智能体族菜单去重与统一布局正式发布
 
@@ -179,7 +60,7 @@
 - **API 交付**：链 A `--skip-tests` 仅跳过已完成的全量测试，保留 vet 等发布门；`2026-11-26T10:20:47+08:00` 写入部署 state。产物 SHA-256 `07a38057c9316470049f9ae7df49ce18beae329c9f64d1d49a901424a61f88d4`，宿主、容器及 `/proc/1/exe` 三处独立读回一致。运行镜像 `sha256:3d13f536ccd68be906f7e394f71319e304e7337c5e94c4750bf25ee9883d6c9e`，启动 `2026-11-26T02:20:36.20078595Z`；内外健康检查均 HTTP 200 / ok，公开 seed 默认口令 HTTP 401。
 - **API 回滚点**：镜像 `mtk-user-server:rollback-20261126-100858`，二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261126-100858`；独立读回为发布前镜像 `sha256:0630703c75ad8763b0b563662dbf25093c920ca47db311e08282cfdb6ed7f96f` 和二进制 `8e5c52c053559c6cf4261f6f47b6da7d06fa4bc37f6de8648e132c12a414ecf3`。
 - **SPA 交付与回滚点**：链 D 快照 `/www/wwwroot/hivemtk/user-web.snapshot-navigation-20261126-100505.tgz`（SHA-256 `34b8bdfbeb268e3fa3c906fbd533f1f8352b3f6b13081b21384d9f62db61f352`）后增量同步，保留旧 hash 资源。远端 709 文件摘要全部匹配，公网 12 项资源均 HTTP 200 且摘要一致。buildId `1bb9ead90-1795658076649`，入口 `assets/index-C8-bN_lV.js`；index SHA-256 `1e5928abda2c7d5ebf06728b0daf053e94488872baf7cfc3879545e4975dc02f`。
-- **数据库与页面**：生产 GEO source 列非空、默认 `unknown`，`(tenant_id, source, created_at)` 索引存在；1,150,460 条历史无来源记录仍为 unknown。现有登录态逐个切换八组，CRM／线索入口、驾驶舱、模块导览、GEO 两类预览和来源刷新、大屏示例及公开／私有确认取消验收通过，证据与范围见发布验收本地附件（未随仓发布）：`../../.specify/bugs/user-web-navigation-content-20261126/production-verification.md`。生产接口当前为 8 条 UA、8 分组、30 天窗口，来源明确 active_ua_probe；未触发主动探测、客户消息、购买或大屏实际保存。平台目录同步见本文件下方独立记录。
+- **数据库与页面**：生产 GEO source 列非空、默认 `unknown`，`(tenant_id, source, created_at)` 索引存在；1,150,460 条历史无来源记录仍为 unknown。现有登录态逐个切换八组，CRM／线索入口、驾驶舱、模块导览、GEO 两类预览和来源刷新、大屏示例及公开／私有确认取消验收通过，证据与范围见 [发布验收](../../.specify/bugs/user-web-navigation-content-20261126/production-verification.md)。生产接口当前为 8 条 UA、8 分组、30 天窗口，来源明确 active_ua_probe；未触发主动探测、客户消息、购买或大屏实际保存。平台目录同步见本文件下方独立记录。
 - **状态回写**：确认主仓 ignored 部署 state 仍是发布前状态且读取期间不变后，备份原始字节并原子同步本轮 state，回读一致；主仓与原修复工作树的其他改动和暂存区未动。重启续作只补页面证据与验收文档，未重复构建、全测或发布。
 
 ## 2026-11-26 · 深入审计：可信身份与消费回执发布（链 A 7b4839e6d）
@@ -495,12 +376,12 @@
 - 换机注意：新增 migrations/078（离线 SQL 路径幂等）+ v3.98.0（AutoMigrate 路径）——
   两枚举（platform_type_enum/channel_type_enum）同值域，缺一即拒写。
 
-## 2026-11-19 · TG 配置迁移线上：hivemtk 社群上 SaaS 租户 18（示例公司）（任务七）
+## 2026-11-19 · TG 配置迁移线上：hivemtk 社群上 SaaS 租户 18（四川同咨）（任务七）
 
 - **迁移内容（用户令「只迁移 hivemtk 那个社群」）**：本机 user_db `telegram_accounts` id=5
   （bot @hivemtk_bot）+ `telegram_group_gates` id=3「HiveMtk 开源智能客服社群」
   （chat -1003625877154，mode=mute_unlock，verify_ttl 10min，欢迎/验证文案原样）→
-  线上租户 18（tz3rmdj 示例科技）。线上表原为空（0 账号/0 门禁）。
+  线上租户 18（tz3rmdj 四川同咨科技）。线上表原为空（0 账号/0 门禁）。
 - **落库**：线上 `telegram_accounts` 新行 id=2（bot_token 经 ssh 管道直传不落终端、
   webhook_secret=服务端 md5 随机 32 位、webhook_enabled=true、ai_agent_enabled=true）；
   `telegram_group_gates` 新行 id=3（配置照抄）。**成员表不迁**：本机该群唯一成员行是
@@ -932,7 +813,7 @@ rec.TenantID=1 不再盲信。扩展 1.3.3（链 B 重载回验）+ Go 修复（
 ## 2026-11-14 18:55 一揽子收口：漏接补回复 delivered + 发布链根治页签失效（`aafb4941`）
 
 **决策执行**（调研后一揽子定夺，不分轮）：gate 窗口漏接的 7 条客户消息按会话补回复
-——3 条 AI 文案（辰辰项目介绍/做点吃的整理版致歉+介绍/示例会话兼容性确认）经正式出站
+——3 条 AI 文案（辰辰项目介绍/做点吃的整理版致歉+介绍/说缘兼容性确认）经正式出站
 队列落库，**1.3.4 串行队列一次认领零重试全部 delivered**（含 1.3.2/1.3.4 修复的实战
 验证）；bilibili/xhs 存量过期回复已自然走完 20 次预算落 failed 终态（无需人工干预）。
 
@@ -1097,7 +978,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 过滤（downlink 删 recordSentText/recentSentTexts 模块）——若其发布将削弱回声防线，
 已向用户报告。
 
-## 2026-11-26 00:05 租户 18（示例公司）定制版与线索智能体入口恢复（链 D）
+## 2026-11-26 00:05 租户 18（四川同咨）定制版与线索智能体入口恢复（链 D）
 
 **现象**：线上租户 18 反馈「独立线索发现智能体、渠道、渠道账号管理、渠道账号统一配置」看不到菜单/功能，且看不到国内渠道。逐项核对生产后确认两个独立根因：
 
@@ -1148,7 +1029,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 ## 2026-11-26 17:24 链 A — 网页桥接第三方账号标识放行（HEAD `613d68a59`）
 
-**背景**：ego-browser 复验抖音/小红书时，HiveBridge 1.3.10 上报的 `account_id` 是第三方平台会话标识（如 `69c62722000000003203b0fe`），不是本系统 `channel_accounts` 行 ID（12/13）；`resolveBridgeIdentity` 把两者格式差异判为账号冲突，导致 `GET /api/channelbus/outbox` 404 `tenant_unresolved`、`/outbox/wake` 400，抖音/小红书消息无法入租户 18。
+**背景**：ego-browser 复验抖音/小红书时，HiveBridge 1.3.10 上报的 `account_id` 是第三方平台会话标识（如 `69c62722000000003203b0fe`），不是本系统 `channel_accounts` 行 ID（12/13）；`resolveBridgeIdentity` 把两者格式差异判为账号冲突，导致 `GET /api/bridge/outbox` 404 `tenant_unresolved`、`/outbox/wake` 400，抖音/小红书消息无法入租户 18。
 
 **修复**：`internal/bridge/tenant_binding.go` 仅在调用方显式传本系统行 ID（纯数字）且与识别码解析结果冲突时拒绝；非数字的第三方标识只作为客户端提示，不覆盖识别码解析出的内部账号。保留内部行 ID 冲突的 400 安全门（`bridge_outbox_wake_test.go` 改为用 `999999` 验证），新增 bridge 包测试验证第三方标识不会覆盖租户/账号。
 
@@ -1309,7 +1190,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 **发布（链 D 两次同步，最终指纹）**：首次快照 `user-web.snapshot-20261127-001836.tgz`（主体验证用），修正后快照 `user-web.snapshot-20261127-002647.tgz`；rsync `--delete` 的 `.user.ini` Operation not permitted 为宝塔保护文件告警（rc=23），无害。最终 buildId `fa946e7a8-1795710401769`、入口 `assets/index-B6kdk7Z9.js`；index.html SHA-256 `6588e33649c451897e7ea7bbc3b37ceaf19e9b0e88d29e191f951dc25265f7c0`，本地/远端/公网三处一致，入口资源与 version.json 均一致，`?t=` 穿透缓存核验。
 
-**线上核验（ego-browser space 93，逐元素显式操作）**：`#/crm/list` 列表「来源账号」显示「示例公司微信账号」、「来源渠道」显示「微信」；首行「编辑」弹窗中来源账号显示关联名称（修正前为裸 `10`）、负责人显示「请选择负责人」（修正前为裸 `0`）、账号下拉仅一项「示例公司微信账号」；`#/businessAccountAuth/list`「新增授权」弹窗用户下拉显示「示例科技有限公司（#18）」；两次弹窗均以「取消」关闭、未写库。
+**线上核验（ego-browser space 93，逐元素显式操作）**：`#/crm/list` 列表「来源账号」显示「四川同咨微信账号」、「来源渠道」显示「微信」；首行「编辑」弹窗中来源账号显示关联名称（修正前为裸 `10`）、负责人显示「请选择负责人」（修正前为裸 `0`）、账号下拉仅一项「四川同咨微信账号」；`#/businessAccountAuth/list`「新增授权」弹窗用户下拉显示「四川同咨科技有限公司（#18）」；两次弹窗均以「取消」关闭、未写库。
 
 ## 2026-11-27 00:5x–01:0x 链 A + 链 D — T07 删除试点契约草稿、识别码改为账号级唯一（HEAD `9182c0a74`）
 
@@ -1372,193 +1253,3 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **发布（链 D）**：`npm run build` 成功，buildId `878eda81b-1795742589433`，入口 `assets/index-CsZdBERL.js`；先快照 `user-web.snapshot-20261127-092320.tgz` 再 rsync 到 `/www/wwwroot/hivemtk/user-web/`，`.user.ini` unlink rc=23 为宝塔保护文件、无害忽略；线上 index.html 入口与本地 dist 一致、`version.json` buildId 一致。
 
 **线上核验（ego-browser space `hivemtk-online` id=105 / 本地 space `hivemtk-local` id=106，显式 hash 导航 + snapshot）**：三页均有 `.app-aside`（w=240、含「渠道」项），内层 `el-tabs--left` 与 `[渠道, 账号, 识别码]` 三 tab 完好，`/channels/manage` 行为不变。截图 `channels-online-fixed-channels-{accounts,identify-codes,manage}.png`、`channels-fixed-channels-{accounts,identify-codes}.png`。收口 `task.finish({ keep: [] })`。
-
-## 2026-11-30 · 多账号 Provider 池 + Redis 限流（已发布，链 A）
-
-- **提交**：`0191fbca1 feat: multi-account provider pool with Redis rate limiting for llm/embedding/rerank`（push 到 gitee-upstream + upstream）。
-- **范围**：新增 `internal/aiagent/providerpool`（Redis GCRA + 内存 fallback、round-robin 账号池）；`llm/embedding/rerank global_override` 支持 `accounts` 多账号并保持单账号兼容；控制器支持 `accounts` 数组；三链路 DefaultConfig 改为账号池选路。已写入凭证文档 `docs/operations/MODEL_API_CREDENTIALS_2026-11-30.md`（含真实 key，勿公开）。
-- **链 A**：`./deploy/deploy-api.sh` 成功；回滚点 `mtk-user-server:rollback-20261130-162055` + `user-server.bak-20261130-162055`；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
-- **DB**：无新迁移；`config_params` 结构不变，多账号字段仅扩展 JSON。
-
-## 2026-11-30 16:53 链 A — 多账号 provider pool UI/保存兼容 + embedding/rerank/llm global override（HEAD `6fab60569`）
-
-**变更**：控制器 `embedding_config.go` / `rerank_config.go` / `llm_config.go` 的 `Get*Config` 返回 `accounts` 数组（密钥脱敏），`Update*Config` 在未传 `accounts` 或账号缺 key 时沿用已存值，避免 UI 保存误删多账号配置；DB 已写入 embedding 2 账号、rerank 1 账号、llm 2 账号（Base URL 归一化为代码约定）。提交 `2f4830700`（含合并提交 `6fab60569`）。
-
-**验证**：`go build ./...` / `go vet ./...` / `go test ./internal/controller/` 通过（DB 门禁类失败为环境缺 `POSTGRES_TEST_PASSWORD`，非代码问题）。
-
-**发布**：链 A 二进制 sha256 `89fd33f38c35631c…`，镜像 `a0bcfba29be8de33421`，回滚点镜像 `mtk-user-server:rollback-20261130-165351` / 二进制 `user-server.bak-20261130-165351`，容器内+公网 health 200，公开口令探针 GREEN。
-
-## 2026-12-01 15:39–15:55 链 A/B/C/D 发版 — 四链路消息旅程统一 + 扩展 1.3.14 + webhook 恢复列补齐
-
-**变更**：`8d76332a0`（含合并上游 `5ae40773f`）发布四链路统一、访客 WS 移除、Bridge Frame/SSE 残骸删除、`unified_messages` 物理删除（迁移 111）、`MessageHistoryReader` 改名、在线探针与访客 token 修复。Bridge 扩展 `1.3.14`（package/manifest/CHANGELOG 三处同步）。
-
-**链 A**：`./deploy/deploy-api.sh` rc=0；二进制 sha256 `1af62be661cca10a…`，运行镜像 `sha256:b8744d29f4014990e4befe0273d01ad01e2965877ea2ac7ebed449c6285eacd9`，容器启动 `2026-12-01T07:45:02.957…Z`；回滚点镜像 `mtk-user-server:rollback-20261201-153920` / 二进制 `user-server.bak-20261201-153920`；容器内 + 公网 health ok，默认口令探针 GREEN。
-
-**DB 修复**：上线后发现 `webhook_events` 缺 `recovery_attempts/last_error/dead_lettered_at`，恢复扫描持续报 42703。已幂等执行 `migrations/112_webhook_events_recovery_columns.sql` 并建 `dead_lettered_at` 索引，错误停止；该迁移随本次提交入库。
-
-**链 B/C**：扩展 `1.3.14` 构建并原地 reload，回读版本 1.3.14；平台上链成功（资产 ID `ast-general-d7724207f4d9dd3e38`，状态 approved，批量上架 200）。回验用户端页面时登录态失效，页面停在登录页，未能完成页面级确认。
-
-**链 D**：`user-web` 入口 `assets/index-YbqoOfqi.js`，公网/远端/本地一致；`embed-sdk` IIFE sha256 `991a148665b8c7f6b94ce6f5a3b8aae2d1d487baace3060d188e62f988f085e8`，公网 200 且与本地一致；快照 `user-web.snapshot-20261201-154628.tgz`、`user-server.embed-sdk-dist.snapshot-20261201-154628.tgz`；`.user.ini` unlink rc=23 为宝塔保护文件，无害。
-
-**SageX**：`wx-v20261130.1` / `qq-v20261130.1` 已用 `adb install -r` 覆盖安装成功。
-
-## 2026-12-01 17:48–18:31 链 A/B — 抖音/小红书闭环恢复、回复风暴止血与 SageX 群会话键修复
-
-**链 A（4 次干净克隆部署，均 `--skip-tests`）**：主干含并发会话未提交改动，部署一律从 `master` 干净克隆执行，避免误带他人改动。
-
-| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
-|---|---|---|---|---|
-| `66289b02a` AI debounce 按入库时间 | `2026-12-01T09:50:26Z` | `ae0ed2c431e603f4` | `ef939785fe040ba51c0` | `rollback-20261201-174836` |
-| `b5bc21701` 方向不可信闸门 + 抖音 isFromMe | `2026-12-01T10:16:12Z` | `79a8e5de847e3efc` | `c5378262a8203526d67` | `rollback-20261201-181128` |
-| `4c67105cc` AI 上下文方向过滤 | `2026-12-01T10:25:17Z` | — | `60d4d5c6a97896e624b` | `rollback-20261201-182316` |
-| `2e6b17659` 群聊必须 @ + gateway 群键推断 | `2026-12-01T10:31:24Z` | `ce7cc4d94497cd05` | `b351155db9b44bf61de` | `rollback-20261201-182954` |
-
-四次部署容器内与公网健康检查均通过，默认口令探针 GREEN。
-
-**根因与修复**：
-- 抖音 DOM 自身的 AI 气泡容器类名 `MessageItemTextcontainer MessageItemTextisFromMe`；原方向识别只读 React fiber / item 自身 class，大量 `unknown` 被默认成 customer，把 AI 输出碎片当客户入站回灌上下文。扩展 1.3.17 改为识别祖先 `[class*="isFromMe"]`，未知方向不再默认 customer；服务端 `inboundDirectionUnverified` / `hubDirectionUnverified` 对 `sender_type=unknown` 或 `direction_observed=unknown` 只落库、不触发 AI，AI 上下文也跳过这些行。
-- 抖音关注信号只存在于系统文案，原 `getMessageItems` 全量过滤 system 消息导致 `bridge_follow_events` 长期为 0；1.3.18 放行命中关注词表的系统消息。
-- 10 分钟内桥接/SageX 补报旧 `occurred_at` 导致每条都被判“静默后首条”立即触发 AI；debounce 改用服务端接收时刻，新增回归用例。
-- 群聊无 @ 仍回复：`channelHasAIAgentSwitch` 未覆盖 personal_wx/douyin/xiaohongshu，且 `IngestMessage.ToEvent` 从不设置 `Extra.ingress_entry`，群门控实为死代码；已补齐渠道并从未带前缀的 `conversation_key` 推断 `IsGroup`。
-
-**数据止血**：删除 16 条 11-26 抖音污染入站（删前 `COPY` 到容器 `/tmp/douyin_bad_inbound_20261201.csv`）；抖音 90 条、微信 21 条异常 outbound 置 `failed`，不补发。
-
-**链 B**：扩展 `1.3.17`、`1.3.18` 均三处版本同步并发布 reload；1.3.18 回读版本 1.3.18，`npx vitest run` 102 files / 1287 passed / 7 skipped。
-
-**SageX**：微信 listener 的 `ConversationKey` 改为按群名归一化哈希（与 QQ 同修），tag `wx-v20261201.1` CI 成功；因新装实例授权码冲突（`sagex_license_already_activated`），重新签发授权码写入 `LICENSE_CODE_WECHAT`，并触发 `wx-v20261201.2`。
-
-**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=0、小红书 13=50；自动关注仅开 douyin/xiaohongshu。
-
-## 2026-12-01 19:26–19:53 链 A/B/C — 历史回放不进出站队列、抖音方向收窄与 SageX 双端接入
-
-**链 A（干净克隆，`--skip-tests`）**：
-
-| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
-|---|---|---|---|---|
-| `a26942090` 历史帧按方向落事实状态 | `2026-12-01T11:26:14Z` | `4fc381e343c6e37f` | `22b711fa366be1189a5` | `rollback-20261201-192352` |
-| `f7d539900` 网关 outbound 不待发 + 陌生人首触回关 | `2026-12-01T11:49:50Z` | `e6da1bdaa53eb86a` | `4754357a7274c02ff29` | `rollback-20261201-194739` |
-
-两次部署容器内与公网 health 均通过；19:26 重启窗口出现 24 秒 `tenant_unresolved`，19:27 起归零。
-
-**修复**：
-- Bridge history 帧原先不写 `status`，数据库默认把历史出站落成 `pending`，扩展开机回放会把旧 AI 回复和客户消息当成待发队列重发；现 history 出站落 `delivered`、入站落 `received`。
-- 网关上报的出站一律 `delivered`，不再进入待发队列。
-- 抖音方向只认气泡自身 `MessageItemTextisFromMe`，祖先容器命中不再算 self；宁可 `unknown` 也不把客户消息当自己发送。
-- 陌生人首触：`CountPriorInbound==0` 的私聊 customer 消息登记 `not_mutual` 关注信号并触发回关动作。
-- `inbox_conversations` 历史回放未读清理 427 行（微信/QQ），未读从 4 万级降到 80。
-
-**数据止血**：抖音 51 条历史回放产生的 pending 置 `failed`；微信 7 条无发送能力的 pending 置 `failed`。
-
-**链 B/C**：扩展 `1.3.19` 发布并 reload；平台上链成功（资产 ID `ast-general-2954af794222bc1227`，approved），用户端页面已回验显示 v1.3.19。
-
-**SageX**：微信 `wx-v20261201.2`、QQ `qq-v20261201.3` 均重新签发授权码并重装成功；两端接收端均指向 `/api/channelbus/gateway`，微信 Bearer `cid_t18_wx_maagex`、QQ `cid_t18_qq_magex`。QQ/微信群键均已按群名哈希分开。
-
-**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50；自动关注仅开 douyin/xiaohongshu。微信/QQ 仍为单向监听（SageX 无发送能力），抖音/小红书待真实新消息验证方向修复后的单条回复。
-
-## 2026-12-01 19:56–21:31 链 A/B/C — 方向自洽、退化文本闸门与小红书真实 DOM 方向
-
-**链 A（干净克隆，`--skip-tests`）**：
-
-| 代码 | 部署时间 | 二进制 sha256 前缀 | 镜像 ID 前缀 | 回滚点 |
-|---|---|---|---|---|
-| `1792e3367` 退化文本不进上下文/不发送 | `2026-12-01T12:38:21Z` | `a1457f4986a22810` | `fed6a89ff0ed9b92ed9` | `rollback-20261201-203701` |
-| `e40207062` 未知方向历史可纠正 | `2026-12-01T12:45:22Z` | `9a22aa097799d773` | `08168163759d7d8932d` | `rollback-20261201-204354` |
-| `3a53cd1b1` trust self 历史纠正为出站 | `2026-12-01T13:00:55Z` | `69dbc348fd0bb05e` | `878c3654e565d115729` | `rollback-20261201-205915` |
-| `76807105e` SageX 群标题/发送者补全 | `2026-12-01T13:31:02Z` | `8916af4f9c133cbc` | `031b59a0b335db8b8ff` | `rollback-20261201-212949` |
-
-**修复**：
-- 历史回放方向与发送者身份自洽：`customer→inbound`、`self/agent→outbound`、其余 `unknown`；服务端历史帧方向冲突直接跳过，网关 outbound 一律 `delivered`。
-- 对既有 `sender_type=unknown` 的行，可信重报可纠正方向（客户消息纠正为 inbound，AI 自回声纠正为 outbound），并同步 `extra.sender_type`。
-- 退化文本闸门：重复拼接/超长历史不进 AI 上下文；AI 生成同类退化回复时记 `degenerate_reply` 并丢弃，不发送。
-- 小红书方向改为真实 DOM：`.chat-item__bubble-row--right/left`（旧 `.bubble--me/other` 不存在），未知方向不再默认 customer。
-- SageX 群消息从 `raw_event.conversation.title` 补群标题、从 `message.sender`/`ticker_text` 补发送者；收件箱群聊优先使用 `ctx.peer_name`。
-
-**字段审计与数据修正**：
-- 四渠道 24h `direction` 与 `sender_type` 错配均为 0。
-- 微信/QQ 空 `sender_name` 绝大多数是 `[图片]/[表情]/[动画表情]/[语音]/[撤回]` 等通知占位（微信 2293/2310、QQ 1388/1423），通知本身无发送者。
-- 小红书 31 条历史 inbound `occurred_at` 回填为 `sent_at`；抖音 2 条 `is_group=true` 且 `group_id` 空的出站改为私聊。
-- 修正小红书自回环 9 条为 outbound/self；修正抖音“内容太多了，简短一点”为客户入站；收件箱名称修正 xhs 2233/2539、douyin 2230。
-- 微信/QQ 各 1 个群收件箱仅含占位消息、无群标题可用，先用稳定标签占位，待后续真实群消息由 `ctx.peer_name` 自动补全。
-- 收件箱群名保护：群聊名称只接受 `ctx.peer_name` 或可读会话标题，禁止用发送者覆盖；微信 2232 恢复为“成都非正常人类精神研究院”，飞书 2419/2420、QQ 2339 使用稳定标签。
-
-**链 B/C**：扩展 `1.3.20`（历史方向只认发送者、携带 peer name）与 `1.3.21`（小红书真实气泡方向）发布并 reload；平台资产 `ast-general-f5bf0c0fd19928ba4c`、`ast-general-924b63180d50c972f6` 均 approved，用户端已显示 v1.3.20/v1.3.21。
-
-**2026-12-01 13:51:07Z 追加部署**：`73be24d89 fix(inbox): never overwrite group names with sender names`，二进制 `881e3a681430071a`，镜像 `71c98ca774c406995e8`，回滚点 `rollback-20261201-214955`；定向测试 `CustomerName|Inbox|SyncGap` 通过。
-
-**当前 auto_reply**：微信 10=0、QQ 11=0、抖音 12=50、小红书 13=50。小红书 `hello → AI 回复 → delivered` 已验证；抖音待真实新消息验证单条正常回复。
-
-## 2026-12-01 22:00–22:26 链 A — LLM 配额止血与群聊线索隔离
-
-**部署**：
-- `77afd5e88 fix(lead): skip group noise before lead-mining LLM`，二进制 `9d897e9381a39b97`，镜像 `35c368a0b995f0609ff`，回滚点 `rollback-20261201-221848`。
-- `8fd425f6e fix(channelgw): infer sagex groups from raw conversation type`，二进制 `700e094859e7b09c`，镜像 `8ae8b12efbe79af2cbd`，容器启动 `2026-12-01T14:26:08Z`，回滚点 `rollback-20261201-222454`。
-
-**修复**：
-- SageX 群消息可从 `raw_event.conversation.type=group` 推断群身份（此前群键改为哈希后，群退化成私聊，进入线索尾判）。
-- 线索挖掘在 `Enqueue` 与 `process` 入口跳过 `hub.IsGroup`：群消息只入库/展示，不再对每条群消息调用 LLM 终判。
-- 禁用规则时清尾判水位，避免同一末消息每 5 秒重放。
-
-**处置与验证**：
-- `low_cost` 场景首选改为 `platform-dashscope`（独立 qwen-plus 配额）；`lead.llm_refine_enabled` 与 rules 13/14 已重新开启。
-- 修复前启用 3 分钟：尾判重放 483、429 617、all providers failed 142；修复后启用 150 秒：尾判重放 48（仅 2 个 `c:` 键），429=0、all providers failed=0。
-- 群类型修正后重启，两个 `c:` 键消失；近 4 分钟尾判/429/fallback 均为 0。
-- 生产数据：`117bd008…` 528 行、`42c42976…` 70 行补 `is_group=true, group_id=conversation_id`；收件箱名称稳定为“成都非正常人类精神研究院”与“QQ群 42c42976”，全库空名 0。
-
-**2026-12-01 15:07:43Z 追加部署**：`ed6456b0d fix(lead): skip media placeholders and infer history groups`，二进制 `0bc0e75be40f13a2`，镜像 `0c373255c0eadddf5d9`，回滚点 `rollback-20261201-230615`。
-
-- `HistoryToEvent` 复用群推断（会话键 / 父消息 / `raw_event.conversation.type`），历史回放的群媒体消息不再退化成私聊。
-- 线索终判新增 `leadMiningSkipHub`：群聊、非文本消息、纯媒体占位（`[图片]/[表情]/[动画表情]` 等）直接跳过，不再消耗共享 LLM 配额。
-- 部署后重新开启 `lead.llm_refine_enabled=true`，近 3 分钟 `尾判重放 / 429 / all providers failed` 计数为 **0**。
-- 近 10 分钟入站：微信 232、QQ 45，全部 `received`；收件箱 `2232=成都非正常人类精神研究院`、`2339=QQ群 42c42976`，全库空名 0。
-
-## 2026-12-01 15:29:26Z 链 A — 媒体占位不入库、非文本不触发 AI
-
-**部署**：`3b8356683 fix(inbox): drop media placeholders and skip AI for non-text`，二进制 `60331dcb4d83a7a1`，镜像 `e2cf95e679cd2e63967`，回滚点 `rollback-20261201-232812`。
-
-**修复**：
-- 纯媒体占位（`[图片]/[表情]/[动画表情]/[语音]/[视频]/[文件]/[撤回]` 等）在持久化前直接跳过，不写 `message_hub`、不占收件箱预览。
-- 有 `MediaURL` 的真实图片/文件仍入库；`[图片] 文字` 这类带正文的消息不误杀。
-- 非文本消息（image/video/voice/audio/file/emoji/sticker/media）正常入库，但不触发 AI。
-
-**验证**：
-- 部署后 90 秒：新增文本入站 7 条（personal_wx），媒体占位 0 条；部署窗口 `tenant_unresolved` 仅重启瞬时。
-- 近 6 分钟 `429 / all providers failed` 计数 0。
-
-## 2026-12-02 00:23+08:00 补记 — 历史消息身份、AI 重检隔离与字段保留
-
-本条补记此前已上线的消息链路修复，不代表本时刻新增部署。
-
-- `5a36b6b92` 随 `76807105e` 上线：`HistoryToEvent` 保留逐条历史消息的发送者身份，只透传允许的方向证据，不把父帧的逐气泡方向证据套到历史项。已用 Git 祖先关系核对两个提交的包含关系。
-- `2651d1466` 随 `77afd5e88` 上线：`RecheckUnrepliedAndTrigger` 排除 `bridge=true` 且没有 `ingress_entry` 键的纯历史记录，避免周期重检把仅供持久化的历史重新送入 AI。已用 Git 祖先关系核对两个提交的包含关系。
-- 历史排序与回复关联字段映射已进入 `3b8356683`：保留规范化后的 `OccurredAt` 以及上游提供的 `ClientSeq`、`ConversationKey`、`ReplyToEventID`、`ReplyToSeq`；未知时间和序号保持缺省。`f2259cc80` 补齐该映射的回归覆盖，并修复收件箱投影丢失布尔 `bridge` 标记的问题；截至本条核验时，该提交已推送双远端，尚未部署。
-
-**生产证据与边界**：
-
-- 2026-12-01 22:34:30+08:00 创建的小红书历史行 `163191`，`sender_type=customer`、`direction_observed=customer`、`direction_source=xhs-bubble-class`，验证逐条发送者与方向证据已保留；该行当时 `occurred_at=NULL`，是后续历史字段修复的生产依据。
-- 对 21:31 后 2,467 条有效消息完成 45 列审计：核心租户、账号、消息与会话标识齐全，未观察到方向冲突或群消息缺少群 ID；缺少发送者名称 19 条、接收者 ID 1 条、trace ID 1 条。平台原生 ID、媒体地址和部分名称、头像仍需上游提供，不能据此推造。
-- 2026-12-02 00:23:26+08:00 独立 SSH 回读仍为 `vcs.revision=3b8356683b272abadf25c3522c2c04ce70d8818c`、`vcs.modified=false`；二进制 SHA-256 为 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，容器启动时间 `2026-12-01T15:29:26.066972879Z`，内网与公网健康均返回 `code=0, data.status=ok`。
-- 本轮只读查询在 `3b8356683` 部署后的窗口尚未发现新的纯桥接历史行；同期微信 140 条、QQ 63 条实时消息均有 `occurred_at`、`client_seq` 和非空 `conversation_key`，这些实时行不能替代历史消息自然流量验收。已有记录未回写，本轮未执行生产 SQL 修改或发送外部消息。
-
-## 2026-12-02 验证补记 — 历史字段候选发布被完整测试阻断
-
-本条为验证结果，不是部署记录。候选 `f2259cc806429f8fe52776d2966ff955369fd99c` 已推送双远端，尚未部署；后续共享分支提交不在本次候选的验证范围内。
-
-- 干净克隆上的历史转换、排序与回复字段、方向修正、去重/回声保护、头像、布尔 `bridge` 投影及两项线索测试通过，最终定向命令退出 0。
-- 同一提交的 `make test-go` 于 2026-12-02 00:42:18+08:00 完整结束，退出 2：58 个顶层失败测试，分布于 `internal/channelgw`、`internal/controller`、`internal/repository`、`internal/service`。抽取方向、媒体、配置、会话隔离和架构守卫的 8 项代表性失败，在父提交 `14298a557610dde460a3b68041f0303f0ef0efe5` 的独立干净克隆上全部复现；未据此跳过发布门，也未宣称全部失败均为过时断言。
-- 构建、分层、架构脚本、GORM-only、裸 goroutine 和 vet 通过；候选 `make audit` 因 17 个文档链接失败，`make lint` 因 `chat_visitor.go` / `websocket/hub.go` 的 3 项问题失败，后者在父提交精确复现。相关并行在途文件保持原状。
-- 00:46:18+08:00 生产仍为 `3b8356683b272abadf25c3522c2c04ce70d8818c`、`vcs.modified=false`，二进制 SHA-256 仍为 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，容器运行且启动时间仍为 `2026-12-01T15:29:26.066972879Z`。内网健康正常；本机访问公网健康 HTTP 200、TLS 校验结果为 0，但生产机访问同一公网地址出现 curl 60（证书 key usage 不满足用途），跨环境 TLS 核验未全部通过，未使用不校验证书的重试。
-- 00:46:56+08:00 只读查询：自 23:29:26+08:00 起微信 146 条、QQ 95 条实时消息的发生时间、客户端序号、非空会话键齐全；纯桥接历史新增仍为 0，不能用实时消息代替历史自然流量验收。
-- 完整报告见 `.specify/bugs/inbox-history-field-loss-20261201/test.md`。本轮未执行链 A 部署、生产 SQL 修改或外部发送；未创建新的生产回滚点。发布需等待干净提交的正常门禁通过，并在执行前重新核对生产版本与提交包含关系。
-
-## 2026-12-02 01:52+08:00 二审优化验证 — 官方媒体留存与历史缺时语义
-
-本条记录修复与验收，**不是生产部署**。两轴独立审核、方向比较及官方协议调研见 `docs/assessments/message-journey-second-review-20261202.md`。
-
-- `1997b3dba` 修复 HistoryToEvent 缺时使用当前时间的问题，未知 Timestamp 保留零值，真实转换到 PG 的 OccurredAt 保持 NULL；显式毫秒时间不变。
-- `587011a89` 区分官方待下载媒体和桥接空占位，保留下载前记录与原始资源引用，复用统一类型映射覆盖 document 等别名；未知身份和非文本 AI 门禁保持。
-- `6cd4c4b57` 修正原新增测试的中文断言及命名；`59f75f4bc`、`0d83d271e` 对齐两个旧“历史缺时填现在”的兼容断言。后两提交仅改测试，未放宽生产逻辑。
-- 最终干净候选 `0d83d271e773acfc45771c0947556df32b4237fd`：真实 PG 串行定向 **143 项通过、零失败、零跳过**，01:51:51 结束；go build ./... 于 01:52:56 通过。
-- 干净 `6cd4c4b57` 的完整 make test-go 于 01:49:59 结束，exit 2，五个包共 35 个顶层失败；相较 f2259，25 项媒体失败不再出现、33 项共同失败，另有后续已定向修正的两项时间断言。最终候选未重跑完整套件，不将推算数字当作验收结果。
-- 构建、分层、架构脚本、GORM、goroutine 和 vet 通过；audit 17 个既有断链、lint 三项既有问题仍失败。其他会话的身份、AI、会话及架构在途修改保留，不代为提交，不绕过正常发布门。
-- 01:38:43 只读 SSH 回读：生产仍为 `3b8356683b272abadf25c3522c2c04ce70d8818c`、vcs.modified=false；二进制 SHA-256 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，容器运行、启动时间 `2026-12-01T15:29:26.066972879Z`。内网和本机公网健康正常，本机公网 TLS 校验 0；生产机公网请求仍为 curl 60 证书 key usage 失败，未不安全重试。
-- 两份测试报告分别位于 `.specify/bugs/official-media-placeholder-loss-20261202/test.md` 和 `.specify/bugs/history-zero-time-fabrication-20261202/test.md`。本轮没有部署、生产 SQL 修改、外部消息或新生产回滚点；新逻辑自然流量验收待正常发布后完成。

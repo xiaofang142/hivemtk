@@ -514,3 +514,7 @@ func (s *ObjectionHandlerService) categoryName(cat ObjectionCategory) string {
 	}
 	return "其他异议"
 }
+
+func (s *ObjectionHandlerService) classifyByLLM(ctx context.Context, text string) (ObjectionCategory, float64, bool, bool) {
+	return s.classifyByLLMWithContext(ctx, text, nil)
+}

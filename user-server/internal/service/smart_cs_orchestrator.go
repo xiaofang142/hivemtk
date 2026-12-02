@@ -28,21 +28,6 @@ import (
 
 const faqPromptVersion = "v1"
 
-// inboundCountedByCallerKey 标记「调用方已负责会话 message_count/最后消息」。
-// 访客链路（VisitorChatService）先落 session_messages 再调编排器，两条腿各
-// UpdateLastMessage 一次会让 1 条用户消息计成 2 条（2026-11-28 深审计实测）。
-type inboundCountedByCallerKey struct{}
-
-// WithInboundCountedByCaller 告知编排器：入站/出站计数由调用方维护，不要重复 +1。
-func WithInboundCountedByCaller(ctx context.Context) context.Context {
-	return context.WithValue(ctx, inboundCountedByCallerKey{}, true)
-}
-
-func inboundCountedByCaller(ctx context.Context) bool {
-	v, _ := ctx.Value(inboundCountedByCallerKey{}).(bool)
-	return v
-}
-
 // SmartCSOrchestrator 智能体编排器
 type SmartCSOrchestrator struct {
 	engine         *SalesEngine
@@ -57,10 +42,6 @@ type SmartCSOrchestrator struct {
 	// contextBuilder 装配后，每轮入站在编排器入口生成一次不可变上下文快照；
 	// nil 时保持原有有限历史路径（单测/未启用新链路的部署）。
 	contextBuilder *ConversationContextBuilder
-
-	// contextFactProvider 装配后为统一上下文提供客户/线索/共享备注/长期摘要/群成员；
-	// nil 时仍可构造只含权威历史与可见性的视图，但不注入业务事实。
-	contextFactProvider ContextFactProvider
 
 	// dispositionSvc 装配后逐条入站消息登记处置台账，供迟到消息与回复水位判定。
 	dispositionSvc *ConversationDispositionService
@@ -130,13 +111,6 @@ func (o *SmartCSOrchestrator) SetSuggestionRepo(repo *repository.AISuggestionRep
 func (o *SmartCSOrchestrator) SetContextBuilder(builder *ConversationContextBuilder) {
 	if o != nil {
 		o.contextBuilder = builder
-	}
-}
-
-// SetContextFactProvider 注入统一上下文事实 provider；未注入时视图不含业务事实。
-func (o *SmartCSOrchestrator) SetContextFactProvider(p ContextFactProvider) {
-	if o != nil {
-		o.contextFactProvider = p
 	}
 }
 
@@ -294,11 +268,6 @@ type IncomingContext struct {
 	// 下游必须能安全降级到原有的有限历史路径。
 	ContextView *agentcontext.AgentConversationContext
 
-	// Visibility/Audience 来自权威 MessageHub 行（由 webhook 入站写入），
-	// 供统一上下文证明群聊 audience；未知来源不得自行声明可见性。
-	Visibility agentcontext.Visibility
-	Audience   []string
-
 	// NoFastpath 禁用 FAQ fastpath 直答（2026-11-14 生产实证）：同会话已投递过相同
 	// 标准答案时编排器置位重跑，走完整 LLM 结合对话历史生成针对追问的新回答。
 	NoFastpath bool
@@ -422,7 +391,7 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	// 统一上下文快照在编排器入口构建一次；下游意图/情感/销售/群聊硬门共享同一份
 	// 不可变视图，避免各自拼装导致的范围漂移。构建失败时只记日志并保留 nil，
 	// 由各消费方降级到原有有限历史路径；群聊硬门会因缺证明而 fail-closed。
-	view, viewErr := buildIncomingContextView(ctx, in, session.SessionID, o.contextBuilder, time.Now(), o.contextFactProvider)
+	view, viewErr := buildIncomingContextView(ctx, in, session.SessionID, o.contextBuilder, time.Now())
 	if viewErr != nil {
 		logger.Ctx(ctx).Warn().Err(viewErr).
 			Str("session_id", session.SessionID).
@@ -448,12 +417,10 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 	}
 
-	if !inboundCountedByCaller(ctx) {
-		if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, in.Content, "user"); err != nil {
-			logger.Ctx(ctx).Warn().Err(err).
-				Str("session_id", session.SessionID).
-				Msg("[Orchestrator] UpdateLastMessage(user) failed — message_count 可能不准")
-		}
+	if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, in.Content, "user"); err != nil {
+		logger.Ctx(ctx).Warn().Err(err).
+			Str("session_id", session.SessionID).
+			Msg("[Orchestrator] UpdateLastMessage(user) failed — message_count 可能不准")
 	}
 
 	if session.HandlerType == model.HandlerTypeHuman && session.AgentID > 0 {
@@ -679,12 +646,10 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		utils.WarnErrKV("smartcs.markSuggestionUsed", o.markSuggestionUsed(ctx, suggestionID), "session_id", session.SessionID, "suggestion_id", strconv.FormatUint(uint64(suggestionID), 10))
 		utils.WarnErrKV("smartcs.incrementAIReplyCount", o.incrementAIReplyCount(ctx, session), "session_id", session.SessionID, "ai_reply_count", strconv.Itoa(session.AIReplyCount+1))
 
-		if !inboundCountedByCaller(ctx) {
-			if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, salesResp.Reply, "ai"); err != nil {
-				logger.Ctx(ctx).Warn().Err(err).
-					Str("session_id", session.SessionID).
-					Msg("[Orchestrator] UpdateLastMessage(ai) failed — message_count 可能不准")
-			}
+		if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, salesResp.Reply, "ai"); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).
+				Str("session_id", session.SessionID).
+				Msg("[Orchestrator] UpdateLastMessage(ai) failed — message_count 可能不准")
 		}
 		sla.Record(sla.SLOAIAutoReplyCoverage, true)
 	}
@@ -1397,7 +1362,6 @@ func (o *SmartCSOrchestrator) extractConfidenceWithTopK(ctx context.Context, res
 			// T1 低置信回流：handoff/fallback 带沉淀为 unknown_question（异步非阻塞，nil 关闭）
 			if o.refluxCollector != nil && (dec.DecisionBand == "handoff" || dec.DecisionBand == "fallback") {
 				o.refluxCollector.Emit(reflux.Event{
-					TenantID:     tenant.WriteTenantID(ctx),
 					Question:     in.Text,
 					Source:       model.UQSourceLowConfidence,
 					SessionID:    in.SessionID,

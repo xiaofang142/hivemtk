@@ -6,28 +6,37 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/channelbus"
-	"hivemtk-user/internal/pkg/metrics"
 )
 
 // 协议版本：
 //   - v1: 初始版本（无 v 字段，默认按 v1 处理）
 //   - v2: 加 protocol_version 字段、frame 增加 v 字段；保留 v1 向后兼容
 //   - 后续破坏性变更必须 bump v+1，并写清迁移路径
-//
-// 线路协议常量单一权威在 internal/pkg/channelbus；此处保留别名导出，既有
-// 调用方零改动，且不可能再出现"又一个协议版本常量"。
 const (
-	ProtocolVersionV1      = channelbus.ProtocolVersionV1
-	ProtocolVersionV2      = channelbus.ProtocolVersionV2
-	CurrentProtocolVersion = channelbus.CurrentProtocolVersion
+	ProtocolVersionV1      = 1
+	ProtocolVersionV2      = 2
+	CurrentProtocolVersion = ProtocolVersionV2
+)
+
+// 帧类型常量（渠道客户端 <-> 服务器 双向，HTTP 与 WS 传输共用同一套语义）。
+const (
+	FrameRegister       = "register"
+	FrameRegisterReject = "register_rejected"
+	FrameInbound        = "inbound_message"
+	FrameHistory        = "history"
+	FramePong           = "pong"
+	FrameAck            = "ack"
+	FramePing           = "ping"
+	FrameOutboundReply  = "outbound_reply"
+	FrameConfigPush     = "config_push"
 )
 
 // 传输类型标识（渠道注册表声明每渠道支持的传输）。
 type Transport string
 
 const (
-	TransportHTTP Transport = channelbus.TransportHTTP
+	TransportHTTP      Transport = "http"
+	TransportWebSocket Transport = "websocket"
 )
 
 // HistoryItem 会话级 history 中的单轮消息（一个会话 = 一条消息，内含多轮历史）。
@@ -46,51 +55,39 @@ type HistoryItem struct {
 	IsGroup      bool   `json:"is_group,omitempty"`
 	GroupID      string `json:"group_id,omitempty"`
 	GroupName    string `json:"group_name,omitempty"`
-	// Extra 本轮消息自己的扩展键（方向证据、ctx.* 等），透传规则与 IngestMessage.Extra 相同。
-	Extra map[string]any `json:"extra,omitempty"`
 }
 
-// IngestMessage 渠道 -> 服务器 上行消息（唯一线路协议）。
+// IngestMessage 渠道 -> 服务器 上行统一消息（唯一线路协议）。
 //
-// 字段名与 JSON tag 与 bridge 扩展（user-web/bridge types.js）严格兼容。
+// 合并了历史三套结构（bridge.UnifiedMessage / bridge.HTTPIngestMessage /
+// channelbot core.InboundMessage 的服务端侧对应物），字段名与 JSON tag
+// 与既有前端（user-web/bridge types.js）严格兼容。
 //
 // 语义说明：
-//   - 实时入站与 history 两种上报复用本结构，由 gateway 请求的 action 区分
+//   - inbound_message 与 history 两种上行帧复用本结构（通过 Frame.Type 区分语义）
 //   - Direction / SenderType 仅在 history 场景使用（实时入站由服务端固定为 inbound）
 //   - SenderType 仅供前端参考；服务端在入库环节按「内容是否命中本会话平台下发
 //     (outbound)」权威重判自/他（见 InboxIngressService.isPlatformOutboundEcho）
-//   - History 非空时为会话级上报：一个会话 = 一条消息，History 内含全部多轮
+//   - History 非空时为「会话级」帧：一个会话 = 一条消息，History 内含全部多轮
 //   - ContentHash 前端按与服务端 ContentHashMsgID 同源算法生成（mh: 前缀 FNV-1a），
 //     用作回环去重钩子2 的兜底依据
 type IngestMessage struct {
-	EventID         string `json:"event_id,omitempty"`
-	Channel         string `json:"channel,omitempty"`
-	AccountID       string `json:"account_id,omitempty"`
-	AgentID         uint   `json:"agent_id,omitempty"`
-	AccountName     string `json:"account_name,omitempty"`
-	ConversationID  string `json:"conversation_id"`
-	BusLLMSessionID string `json:"llm_session_id,omitempty"`
-	SenderID        string `json:"sender_id"`
-	SenderName      string `json:"sender_name,omitempty"`
-	SenderAvatar    string `json:"sender_avatar,omitempty"`
-	ReceiverID      string `json:"receiver_id,omitempty"`
-	SenderType      string `json:"sender_type,omitempty"`
-	MsgType         string `json:"msg_type"`
-	Content         string `json:"content"`
-	MediaURL        string `json:"media_url,omitempty"`
-	Timestamp       int64  `json:"timestamp"`
-	// 来源声明只用于网关完成身份绑定后的通知限制，不是鉴权或安装证明。
-	ClientSource  string `json:"client_source,omitempty"`
-	SourcePackage string `json:"source_package,omitempty"`
-	// 以下四字段为自然顺序链（客户端在消息发生当下冻结，重试不重算）：
-	//   occurred_at     unix ms，消息发生时间；优先于 timestamp
-	//   client_seq      (installation, conversation_key) 内单调递增
-	//   conversation_key 稳定会话键（group_key / 稳定对端），不再被群标题污染
-	//   reply_to_event_id 本条回复针对的入站 event_id
-	OccurredAt      int64          `json:"occurred_at,omitempty"`
-	ClientSeq       int64          `json:"client_seq,omitempty"`
-	ConversationKey string         `json:"conversation_key,omitempty"`
-	ReplyToEventID  string         `json:"reply_to_event_id,omitempty"`
+	EventID         string         `json:"event_id,omitempty"`
+	Channel         string         `json:"channel,omitempty"`
+	AccountID       string         `json:"account_id,omitempty"`
+	AgentID         uint           `json:"agent_id,omitempty"`
+	AccountName     string         `json:"account_name,omitempty"`
+	ConversationID  string         `json:"conversation_id"`
+	BusLLMSessionID string         `json:"llm_session_id,omitempty"`
+	SenderID        string         `json:"sender_id"`
+	SenderName      string         `json:"sender_name,omitempty"`
+	SenderAvatar    string         `json:"sender_avatar,omitempty"`
+	ReceiverID      string         `json:"receiver_id,omitempty"`
+	SenderType      string         `json:"sender_type,omitempty"`
+	MsgType         string         `json:"msg_type"`
+	Content         string         `json:"content"`
+	MediaURL        string         `json:"media_url,omitempty"`
+	Timestamp       int64          `json:"timestamp"`
 	Direction       string         `json:"direction,omitempty"`
 	IsGroup         bool           `json:"is_group,omitempty"`
 	GroupID         string         `json:"group_id,omitempty"`
@@ -139,6 +136,7 @@ const (
 const IngestExtraAllowPrefix = "ctx."
 
 // IngestExtraAllowKeys ctx. 前缀之外的显式透传白名单。
+// M-6（2026-11-11）登记两个键：扩展端 parseMessageItem 命中「关注关系」系统文案
 // （互相关注/你还不是对方好友/followed you 等）或 bilibili「未关注人消息」tab 归属时，
 // 给消息 extra 打 new_user_unfollowed=true + new_user_signal=<来源>。服务端据此登记
 // 新用户（非关注好友）首触事件并按策略触发自动回关（bridge/follow_user_enabled，默认关）。
@@ -147,23 +145,6 @@ const IngestExtraAllowPrefix = "ctx."
 var IngestExtraAllowKeys = map[string]struct{}{
 	"new_user_unfollowed": {},
 	"new_user_signal":     {},
-	// diagnostic：扩展/伴生客户端的诊断元信息（版本、选择器命中、失败原因）。
-	// 它不参与任何业务判定，也不覆盖固定键，放行它是为了让现场排查能在库里看到
-	// "这条消息是哪个客户端版本、用哪套选择器抓到的"。
-	"diagnostic": {},
-	// 扩展端对单个气泡的方向判定（self/customer/unknown）及其依据。服务端的
-	// inboundDirectionUnverified / historyRowDirectionVerified 靠 direction_observed
-	// 拦住「方向没认出来」的气泡触发 AI 或进入上下文。
-	"direction_observed": {},
-	"direction_source":   {},
-}
-
-// ingestMessageLevelExtraKeys 只描述某一个气泡的键，不能从帧顶层 Extra 继承。
-// 扩展端巡检/回填帧的顶层 Extra 是整批消息首见键的合并（collectBatchExtra），
-// 这些键在顶层上属于批内第一条，而帧顶层消息是批内最后一条。
-var ingestMessageLevelExtraKeys = map[string]struct{}{
-	"direction_observed": {},
-	"direction_source":   {},
 }
 
 // ingestExtraServerKeys 服务端固定键：转换层权威写入，线路侧 Extra 不得覆盖。
@@ -180,11 +161,6 @@ var ingestExtraServerKeys = map[string]struct{}{
 	"group_name":     {},
 	"history":        {},
 	"llm_session_id": {},
-	// 入口标记与租户：由 gateway/ingest 入口按识别码解析结果权威写入，
-	// 线路侧不得伪造（伪造 ingress_entry 可绕过群 AI 闸门，伪造 tenant_id 可污染统计）。
-	"ingress_entry":     {},
-	"account_namespace": {},
-	"tenant_id":         {},
 }
 
 // IngestExtraDroppedKeys 因未通过白名单（或试图覆盖固定键）而被丢弃的线路侧 Extra 键
@@ -213,66 +189,20 @@ func applyIngestExtra(ev *model.MessageEvent, extra map[string]any) {
 	for k, v := range extra {
 		if !allowIngestExtraKey(k) {
 			IngestExtraDroppedKeys.Add(1)
-			metrics.GetBridge().IngestExtraDropped.WithLabel().Inc()
 			continue
 		}
 		if _, exists := ev.Extra[k]; exists {
 			IngestExtraDroppedKeys.Add(1)
-			metrics.GetBridge().IngestExtraDropped.WithLabel().Inc()
 			continue
 		}
 		ev.Extra[k] = v
 	}
 }
 
-// frameExtraFor 返回帧顶层 Extra 中可以合并给某条消息的部分：去掉单气泡键，
-// 去掉该消息自己已经写入的放行键（消息自身的值优先，不计入丢弃计数）。
-func frameExtraFor(ev *model.MessageEvent, frame map[string]any) map[string]any {
-	if len(frame) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(frame))
-	for k, v := range frame {
-		if _, ok := ingestMessageLevelExtraKeys[k]; ok {
-			continue
-		}
-		if _, exists := ev.Extra[k]; exists && allowIngestExtraKey(k) {
-			continue
-		}
-		out[k] = v
-	}
-	return out
-}
-
-// messageLevelExtra 只取 extra 中的单气泡键。
-func messageLevelExtra(extra map[string]any) map[string]any {
-	out := make(map[string]any, len(ingestMessageLevelExtraKeys))
-	for k := range ingestMessageLevelExtraKeys {
-		if v, ok := extra[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
-}
-
-// ownHistoryItem 找出帧 history 里代表帧顶层消息自己的那一轮（扩展端实时帧会把
-// 当前消息也放进 history 窗口；巡检帧的顶层消息就是批内最后一条）。
-func (m *IngestMessage) ownHistoryItem() *HistoryItem {
-	if m == nil || m.EventID == "" {
-		return nil
-	}
-	for _, it := range m.History {
-		if it != nil && it.EventID == m.EventID {
-			return it
-		}
-	}
-	return nil
-}
-
 // IngestRequest HTTP 上报请求体（与扩展端 http-ingest.js 严格对齐）。
 //
 // ExpectReply / TimeoutMs 目前**服务端不消费**：ingest 恒立即返回，回复由扩展经
-// SSE 推送或 `/api/channelbus/outbox` 轮询取回。扩展仍会带 timeout_ms（uplink.js），
+// SSE 推送或 `/api/bridge/outbox` 轮询取回。扩展仍会带 timeout_ms（uplink.js），
 // 它只是一个被忽略的字段 —— 别把它当成"这次请求会阻塞到回复或超时"。
 type IngestRequest struct {
 	V              int              `json:"v,omitempty"`
@@ -307,9 +237,6 @@ type IngestResult struct {
 type IngestAck struct {
 	EventID string `json:"event_id"`
 	Status  string `json:"status"`
-	// Code 是稳定机器码（INGRESS_FAILED / INGRESS_RESULT_MISSING / INGRESS_NOT_ACCEPTED）；
-	// 成功与重复不带。客户端按 code 分支，不解析文案。
-	Code string `json:"code,omitempty"`
 }
 
 type IngestResponse struct {
@@ -322,15 +249,8 @@ type IngestResponse struct {
 	// SessionID 是总线会话键（SessionIDForInbound 的映射结果），供客户端缓存；
 	// 不是 AI checkpoint 线程 ID，详见 SessionIDForInbound 注释（G-05）。7 天 TTL
 	// 由 chat_history_redis 承载，客户端过期后重新上报即可重建。
-	SessionID string `json:"session_id,omitempty"`
-	// Truncated / DroppedEventIDs 截断信号（additive）：批次超过 ingest_max_messages
-	// 时被丢弃的条数与 event_id 列表。以前只落一行 Warn，客户端完全不知道哪些消息
-	// 没进库；现在可据此让下一轮巡检补齐，而不是等客户发现回复丢了。
-	Truncated       int      `json:"truncated,omitempty"`
-	DroppedEventIDs []string `json:"dropped_event_ids,omitempty"`
-	Reason          string   `json:"reason,omitempty"`
-	// Code 是稳定机器码（如 account_mismatch / tenant_unresolved），additive 字段。
-	Code       string `json:"code,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 	ServerTime int64  `json:"server_time"`
 }
 
@@ -345,7 +265,6 @@ type OutboundReply struct {
 	MsgType        string `json:"msg_type"`
 	MediaURL       string `json:"media_url,omitempty"`
 	ReplyToEventID string `json:"reply_to_event_id,omitempty"`
-	ReplyToSeq     int64  `json:"reply_to_seq,omitempty"`
 	Truncated      bool   `json:"truncated,omitempty"`
 
 	// CH-37b 刀2：认领租约透出（claim 时服务端写下的乐观并发锚点，均为 message_hub 既有列）。
@@ -366,13 +285,66 @@ type OutboxMessage struct {
 	ReceiverID     string         `json:"receiver_id"`
 	IsAIReply      bool           `json:"is_ai_reply"`
 	CreatedAt      time.Time      `json:"created_at"`
-	ReplyToEventID string         `json:"reply_to_event_id,omitempty"`
-	ReplyToSeq     int64          `json:"reply_to_seq,omitempty"`
 	Extra          map[string]any `json:"extra,omitempty"`
+}
 
-	// 认领栅栏锚点：客户端 ack 时原样回传 claimed_at，服务端据此拒绝陈旧认领的翻转。
-	ClaimedAt    *time.Time `json:"claimed_at,omitempty"`
-	PushAttempts int        `json:"push_attempts,omitempty"`
+// Frame 通用帧（WS 传输线路格式；HTTP 传输使用 IngestRequest/Response）。
+//
+// 字段说明：
+//   - V: 协议版本；缺省按 v1 处理，老客户端无需升级即可兼容
+//   - Message: 单条上行消息（inbound_message / history / register 帧）
+//   - Messages: 批量上行消息（inbound_message 帧可选，与 Message 合并处理）
+//   - Reply: 下行回复（outbound_reply 帧载荷），MsgID 为下发队列关联键（ack 回写用）
+//   - MsgIDs/Status: ack 帧（客户端确认下发结果；Status 空=delivered（legacy），
+//     "failed"=发送失败终态，未知值按协议错误打点拒翻转——CH-37b 刀2 起 WS 消费）
+//   - Results: ack 帧（服务端回执上行处理结果）
+type Frame struct {
+	V         int              `json:"v,omitempty"`
+	Type      string           `json:"type"`
+	Channel   string           `json:"channel,omitempty"`
+	AccountID string           `json:"account_id,omitempty"`
+	Seq       int64            `json:"seq,omitempty"`
+	EventID   string           `json:"event_id,omitempty"`
+	TraceID   string           `json:"trace_id,omitempty"`
+	MsgID     string           `json:"msg_id,omitempty"`
+	Message   *IngestMessage   `json:"message,omitempty"`
+	Messages  []*IngestMessage `json:"messages,omitempty"`
+	Reply     *OutboundReply   `json:"reply,omitempty"`
+	MsgIDs    []string         `json:"msg_ids,omitempty"`
+	Status    string           `json:"status,omitempty"`
+	Results   []*IngestResult  `json:"results,omitempty"`
+	Reason    string           `json:"reason,omitempty"`
+}
+
+// ack 帧 Status 字段的合法取值（CH-37b 刀2 起 WS 开始消费；刀4 R2/R6 起三值）：
+//   - 空 / "delivered"：确认送达（legacy 仅-delivered 帧继续可用，行为不变）
+//   - "failed"：确认发送失败，走详细 ack 的 failed 终态路径（停止重推）
+//   - "unknown"：「已提交但结果不明」真终态（刀2 时拒翻转，刀4 起真翻转入 unknown 态，
+//     永不自动重发，对账走 /api/inbox/outbound-unknown/reconcile 显式迁移）
+//   - 其余值：协议错误——拒翻转 + Warn + FrameAckUnknownStatusCount 打点。
+//
+// 值复用 model.BridgeAckStatusDelivered / model.BridgeAckStatusFailed /
+// model.BridgeAckStatusUnknown（model.IsBridgeAckTerminalStatus 判定），不再另立词表。
+
+// FrameAckUnknownStatusCount ack 帧 Status 为未知值（既非 delivered/failed/unknown 也
+// 非空）的累计计数。进程级原子计数（与 IngestExtraDroppedKeys 同款），同时暴露在
+// metrics.GetBridge().FrameAckUnknownStatus（刀5 接线）。
+var FrameAckUnknownStatusCount atomic.Int64
+
+// MessageEventID 透传帧内单条上行消息的 EventID（便于日志/去重）。
+func (f *Frame) MessageEventID() string {
+	if f == nil || f.Message == nil {
+		return ""
+	}
+	return f.Message.EventID
+}
+
+// ProtocolVersion 透传 Frame.V（缺省按 v1 处理，向后兼容）。
+func (f *Frame) ProtocolVersion() int {
+	if f == nil || f.V == 0 {
+		return ProtocolVersionV1
+	}
+	return f.V
 }
 
 // bridgeSessionKey 组装桥接会话键 channel:account_id:conversation_id。
@@ -391,18 +363,6 @@ func bridgeSessionKey(channel, accountID, conversationID, groupID, senderID, _ s
 		return ""
 	}
 	return channel + ":" + accountID + ":" + conv
-}
-
-// isGroupConversationKey 识别 SageX/桥接共同使用的群会话键形态：
-// `…|g:<id>`、`g:<id>`、`…|group:<id>`、`group:<id>`。只匹配显式前缀，
-// 避免把包含 "group" 字样的普通用户名误判成群。
-func isGroupConversationKey(conv string) bool {
-	conv = strings.TrimSpace(strings.ToLower(conv))
-	if conv == "" {
-		return false
-	}
-	return strings.HasPrefix(conv, "g:") || strings.HasPrefix(conv, "group:") ||
-		strings.Contains(conv, "|g:") || strings.Contains(conv, "|group:")
 }
 
 // SessionIDForInbound 返回总线在 IngestResponse.session_id 中告知客户端的会话键（G-05）。
@@ -427,79 +387,40 @@ func SessionIDForInbound(m *IngestMessage) string {
 
 // ToEvent 将上行消息转换为消息中台的 model.MessageEvent（不含 History 拷贝）。
 //
-// transport 标记来源传输（当前固定为 "http"），写入 Extra["transport"] 供可观测。
+// transport 标记来源传输（"http" / "websocket"），写入 Extra["transport"] 供可观测。
 // 线路侧 Extra 仅按白名单透传（applyIngestExtra）：ctx.* 前缀键透传进 event.Extra，
 // 固定键不被线路值覆盖，非白名单键丢弃并计数。
-// History 字段不在此拷贝：gateway 传输层会先逐条 PersistHistory 落库，
+// History 字段不在此拷贝：HTTP/WS 传输均由传输层先逐条 PersistHistory 落库，
 // 实时消息事件再入批处理管道，避免双重落库（与历史 handler 行为严格一致）。
 func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m == nil {
 		return nil
 	}
-	// 发生时间优先取客户端冻结的 occurred_at；缺失再退回历史 timestamp。
-	// 两者都缺时保留零值——落库层会把 time_untrusted 写进 extra，
-	// 不再用 now() 把「不知道何时发生」伪装成「现在发生」。
-	tsMillis := m.OccurredAt
-	if tsMillis == 0 {
-		tsMillis = m.Timestamp
-	}
-	// UnixMilli(0) 是 1970-01-01，不是消息事件里的「时间未知」零值；
-	// 必须显式保留 time.Time{}，否则落库层会把 1970 年当成可信发生时间。
-	var ts time.Time
-	if tsMillis != 0 {
-		ts = time.UnixMilli(tsMillis)
-	}
-	var occurredAt time.Time
-	if m.OccurredAt != 0 {
-		occurredAt = time.UnixMilli(m.OccurredAt)
-	}
-	convKey := m.ConversationKey
-	if convKey == "" {
-		convKey = m.ConversationID
-	}
-	ownExtra := m.ownExtra()
-	// 上游可能只给群会话键或 raw_event.conversation.type=group 而未带 is_group；
-	// 群语义必须补全，否则群消息会被当成私聊触发 AI 与线索终判。
-	isGroup := m.IsGroup || isGroupConversationKey(convKey) || sagexConversationIsGroup(ownExtra)
-	groupID := m.GroupID
-	if isGroup && groupID == "" {
-		groupID = convKey
-	}
-	senderName := m.SenderName
-	peerName := ""
-	if isGroup {
-		peerName = cleanSagexTitle(sagexConversationTitle(ownExtra))
-	}
-	if senderName == "" {
-		senderName = sagexSenderName(ownExtra)
+	ts := time.UnixMilli(m.Timestamp)
+	if m.Timestamp == 0 {
+		ts = time.Now()
 	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
-		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, convKey, groupID, m.SenderID, senderName, isGroup),
+		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, m.ConversationID, m.GroupID, m.SenderID, m.SenderName, m.IsGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
 		Channel:         m.Channel,
 		SenderID:        m.SenderID,
-		SenderName:      senderName,
+		SenderName:      m.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(m.SenderAvatar),
 		SenderType:      m.SenderType,
 		ReceiverID:      m.ReceiverID,
 		MsgType:         m.MsgType,
 		Content:         m.Content,
 		MediaURL:        model.TruncateMediaURL(m.MediaURL),
-		ConversationID:  convKey,
-		ConversationKey: convKey,
-		ClientSeq:       m.ClientSeq,
-		OccurredAt:      occurredAt,
-		ReplyToEventID:  m.ReplyToEventID,
-		IsGroup:         isGroup,
-		GroupID:         groupID,
+		ConversationID:  m.ConversationID,
+		IsGroup:         m.IsGroup,
+		GroupID:         m.GroupID,
 		Timestamp:       ts,
 		Extra: map[string]any{
-			"account_id":        m.AccountID,
-			"bridge":            true,
-			"sender_type":       m.SenderType,
-			"account_namespace": "channel",
-			"ingress_entry":     "gateway",
+			"account_id":  m.AccountID,
+			"bridge":      true,
+			"sender_type": m.SenderType,
 		},
 	}
 	if transport != "" {
@@ -511,38 +432,17 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m.BusLLMSessionID != "" {
 		ev.Extra["llm_session_id"] = m.BusLLMSessionID
 	}
-	if isGroup {
+	if m.IsGroup {
 		ev.Extra["is_group"] = true
 	}
-	if groupID != "" {
-		ev.Extra["group_id"] = groupID
+	if m.GroupID != "" {
+		ev.Extra["group_id"] = m.GroupID
 	}
 	if m.GroupName != "" {
 		ev.Extra["group_name"] = m.GroupName
 	}
-	if peerName != "" {
-		ev.Extra["ctx.peer_name"] = peerName
-	}
-	applyIngestExtra(ev, ownExtra)
+	applyIngestExtra(ev, m.Extra)
 	return ev
-}
-
-// ownExtra 返回帧顶层消息自己的 Extra。顶层 Extra 里的单气泡键可能来自批内别的消息，
-// 所以当 history 里有代表本消息的那一轮且它带了 Extra 时，单气泡键只取那一轮的；
-// 旧客户端（history 轮次无 Extra）维持原样。
-func (m *IngestMessage) ownExtra() map[string]any {
-	own := m.ownHistoryItem()
-	if own == nil || own.Extra == nil {
-		return m.Extra
-	}
-	out := messageLevelExtra(own.Extra)
-	for k, v := range m.Extra {
-		if _, ok := ingestMessageLevelExtraKeys[k]; ok {
-			continue
-		}
-		out[k] = v
-	}
-	return out
 }
 
 // ToEventFull 与 ToEvent 相同，但额外把 History 拷贝到 MessageEvent.History
@@ -585,39 +485,30 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if parent == nil || it == nil {
 		return nil
 	}
-	var ts time.Time
-	if it.Timestamp != 0 {
-		ts = time.UnixMilli(it.Timestamp)
-	}
-	convKey := firstNonEmpty(parent.ConversationKey, parent.ConversationID)
-	isGroup := it.IsGroup || parent.IsGroup || isGroupConversationKey(convKey) || sagexConversationIsGroup(parent.ownExtra())
-	groupID := firstNonEmpty(it.GroupID, parent.GroupID)
-	if isGroup && groupID == "" {
-		groupID = convKey
+	ts := time.UnixMilli(it.Timestamp)
+	if it.Timestamp == 0 {
+		ts = time.Now()
 	}
 	ev := &model.MessageEvent{
 		EventID:         it.EventID,
-		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, parent.ConversationID, groupID, parent.SenderID, parent.SenderName, isGroup),
+		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, parent.ConversationID, parent.GroupID, parent.SenderID, parent.SenderName, parent.IsGroup),
 		BusLLMSessionID: parent.BusLLMSessionID,
 		Channel:         parent.Channel,
 		SenderID:        it.SenderID,
 		SenderName:      it.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(it.SenderAvatar),
-		// 发送者身份只认本轮自己的 sender_type。parent 是批内最后一条，
-		// 拿它兜底会把别人的身份安到这一轮上；缺失就留空，由入库契约归一为 unknown。
-		SenderType:     it.SenderType,
-		ReceiverID:     firstNonEmpty(it.ReceiverID, parent.ReceiverID),
-		MsgType:        it.MsgType,
-		Content:        it.Content,
-		MediaURL:       model.TruncateMediaURL(it.MediaURL),
-		ConversationID: parent.ConversationID,
-		IsGroup:        isGroup,
-		GroupID:        groupID,
-		Timestamp:      ts,
+		ReceiverID:      firstNonEmpty(it.ReceiverID, parent.ReceiverID),
+		MsgType:         it.MsgType,
+		Content:         it.Content,
+		MediaURL:        model.TruncateMediaURL(it.MediaURL),
+		ConversationID:  parent.ConversationID,
+		IsGroup:         it.IsGroup || parent.IsGroup,
+		GroupID:         firstNonEmpty(it.GroupID, parent.GroupID),
+		Timestamp:       ts,
 		Extra: map[string]any{
 			"account_id":  parent.AccountID,
 			"bridge":      true,
-			"sender_type": it.SenderType,
+			"sender_type": firstNonEmpty(it.SenderType, parent.SenderType),
 		},
 	}
 	if ev.ReceiverID == "" && it.Direction == "outbound" {
@@ -635,106 +526,10 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if groupName := firstNonEmpty(it.GroupName, parent.GroupName); groupName != "" {
 		ev.Extra["group_name"] = groupName
 	}
-	// 本轮自己的 Extra 先合并；帧顶层 Extra 只补本轮没有的会话级键，单气泡键不继承。
+	// 会话级 history 帧的 Extra 取自帧顶层消息 parent（HistoryItem 无独立 Extra 字段），
 	// 透传规则与 ToEvent 完全一致（applyIngestExtra 统一处理）。
-	applyIngestExtra(ev, it.Extra)
-	applyIngestExtra(ev, frameExtraFor(ev, parent.Extra))
+	applyIngestExtra(ev, parent.Extra)
 	return ev
-}
-
-// sagexConversationTitle 从 SageX raw_event 取会话标题。
-// 群聊标题是群名，私聊标题是联系人名；网关脱离 raw_event 后无法再恢复。
-// sagexConversationIsGroup 判断 SageX raw_event 的会话类型是否为群聊。
-func sagexConversationIsGroup(extra map[string]any) bool {
-	if extra == nil {
-		return false
-	}
-	raw, _ := extra["raw_event"].(map[string]any)
-	if raw == nil {
-		return false
-	}
-	conv, _ := raw["conversation"].(map[string]any)
-	if conv == nil {
-		return false
-	}
-	typ, _ := conv["type"].(string)
-	switch strings.ToLower(strings.TrimSpace(typ)) {
-	case "group", "groupchat", "group_chat":
-		return true
-	default:
-		return false
-	}
-}
-
-func sagexConversationTitle(extra map[string]any) string {
-	if extra == nil {
-		return ""
-	}
-	raw, _ := extra["raw_event"].(map[string]any)
-	if raw == nil {
-		return ""
-	}
-	conv, _ := raw["conversation"].(map[string]any)
-	if conv == nil {
-		return ""
-	}
-	title, _ := conv["title"].(string)
-	return strings.TrimSpace(title)
-}
-
-// sagexSenderName 从 SageX raw_event 补发送者名称。
-//
-// 通知聚合后 message.sender 可能为空，但 ticker_text 仍保留「发送者: 内容」；
-// 取最后一段冒号前的发送者，避免整条消息因为通知体缺字段就丢掉发送者。
-func sagexSenderName(extra map[string]any) string {
-	if extra == nil {
-		return ""
-	}
-	raw, _ := extra["raw_event"].(map[string]any)
-	if raw == nil {
-		return ""
-	}
-	if msg, _ := raw["message"].(map[string]any); msg != nil {
-		if s, _ := msg["sender"].(string); strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
-		}
-	}
-	notif, _ := raw["raw_notification"].(map[string]any)
-	if notif == nil {
-		return ""
-	}
-	ticker, _ := notif["ticker_text"].(string)
-	return sagexTickerSender(ticker)
-}
-
-func sagexTickerSender(ticker string) string {
-	ticker = strings.TrimSpace(ticker)
-	if ticker == "" {
-		return ""
-	}
-	if strings.HasPrefix(ticker, "[") {
-		if i := strings.Index(ticker, "]"); i >= 0 {
-			ticker = strings.TrimSpace(ticker[i+1:])
-		}
-	}
-	parts := strings.Split(ticker, ": ")
-	switch {
-	case len(parts) >= 3:
-		return strings.TrimSpace(parts[len(parts)-2])
-	case len(parts) == 2:
-		return strings.TrimSpace(parts[0])
-	default:
-		return ""
-	}
-}
-
-// cleanSagexTitle 去掉微信/QQ 群通知标题里的「(100条以上新消息)」后缀。
-func cleanSagexTitle(title string) string {
-	title = strings.TrimSpace(title)
-	if i := strings.LastIndex(title, "("); i > 0 && strings.HasSuffix(title, "消息)") {
-		return strings.TrimSpace(title[:i])
-	}
-	return title
 }
 
 // duplicateOutcomePrefixes 服务端「这条已处理过」的**结论短语**，按前缀认。

@@ -264,6 +264,13 @@ func (s *WebhookService) SetConversationDispositionService(svc *ConversationDisp
 	}
 }
 
+// SetConversationDispositionService 注入逐消息处置台账；nil 视为不注入。
+func (s *WebhookService) SetConversationDispositionService(svc *ConversationDispositionService) {
+	if s != nil && svc != nil {
+		s.dispositionSvc = svc
+	}
+}
+
 // SetLeadDiscovery 注入线索发掘出口（P0-c 装配点用；nil 视为不注入）。
 // 与 InboxIngressService.SetLeadDiscoveryGate 同一个实例：渠道经 ingress 落 hub 后
 // 由持久化出口统一触发 Process，不再从渠道内存 hub 重复 Enqueue。

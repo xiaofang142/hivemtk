@@ -100,9 +100,6 @@ func (s *WebhookService) deliverAIResult(
 			} else {
 				recordDecision("handoff", tracing.StatusSkipped, false, nil)
 			}
-			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
-				Status: model.ConversationDispositionSkipped, Reason: "transferred_to_human",
-			})
 			return
 		}
 		if strings.EqualFold(strings.TrimSpace(result.Reply), "NO_REPLY") {
@@ -113,17 +110,6 @@ func (s *WebhookService) deliverAIResult(
 			logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
 				Str("channel", string(req.channel)).Str("conv_id", req.hub.ConversationID).
 				Msg("[Webhook] LLM 判定本轮无需回复（NO_REPLY）——不发送不落库")
-			return
-		}
-		if looksDegenerateText(result.Reply) {
-			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
-				Status: model.ConversationDispositionSkipped, Reason: "degenerate_reply",
-			})
-			recordDecision("degenerate_reply", tracing.StatusSkipped, false, nil)
-			logger.Ctx(ctx).Warn().Int("answer_attempt", attempt+1).
-				Str("channel", string(req.channel)).Str("conv_id", req.hub.ConversationID).
-				Int("reply_runes", len([]rune(result.Reply))).
-				Msg("[Webhook] 检出重复拼接的退化回复——丢弃，不发送客户")
 			return
 		}
 		if !result.AIReplied || (strings.TrimSpace(result.Reply) == "" && len(result.Cards) == 0) {
@@ -146,9 +132,6 @@ func (s *WebhookService) deliverAIResult(
 			logger.Ctx(ctx).Warn().Err(lockErr).Int("answer_attempt", attempt+1).
 				Str("session_id", result.SessionID).Str("event_id", req.payload.EventID).
 				Msg("发送前复核：会话已被人工接管或锁不可确认，AI 回复静默放弃（防抢答）")
-			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
-				Status: model.ConversationDispositionSkipped, Reason: outcome,
-			})
 			return
 		}
 		sent, sendErr := s.sendOutbound(outCtx, req.channel, req.accountID, req.payload, result.Reply, req.hub, result.Cards)
@@ -161,11 +144,6 @@ func (s *WebhookService) deliverAIResult(
 			outcome = "duplicate_reply"
 		}
 		recordDecision(outcome, status, sent, sendErr)
-		if !sent || sendErr != nil {
-			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
-				Status: model.ConversationDispositionSkipped, Reason: outcome,
-			})
-		}
 		if sent && sendErr == nil {
 			// sendOutbound 的 accepted 只代表已交给投递层；没有平台回执前不得标 replied，
 			// 因此这里只推进到 processing，真实送达回执到达后才由对账任务推进水位。

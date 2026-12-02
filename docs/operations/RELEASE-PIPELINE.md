@@ -118,21 +118,11 @@ deploy/deploy-api.sh --force      # 跳过变更门（首次/台账失效时）
 deploy/deploy-api.sh --skip-tests # 跳过 go test
 ```
 
-流程：预检（master / 无未提交 / 已 push / 变更门）→ `go vet` + 仓根 `make test-go`
-（真实 PostgreSQL 认证预检后，执行 `go test ./... -count=1 -p 1 -timeout 1800s`；
-业务失败、进程异常和零用例仍阻断，DB 环境缺失单独标为未验证，不算完整发布验收通过）→
-`CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 →
+流程：预检（master / 无未提交 / 已 push / 变更门）→ `go vet` + `go test`
+（DB 门禁失败单独识别）→ `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 →
 scp + **双端 sha256 校验** → 镜像打 `rollback-<时间戳>` 标签 + 二进制 `.bak` 备份 →
 `docker compose up -d --build user-server` → 容器内与公网双健康检查 →
 失败**自动回滚**（二进制 → 镜像标签两级）→ 写台账。
-
-测试入口由 Makefile 统一维护，部署不另设默认并行度或测试预算。部署入口回归运行
-`bash deploy/deploy_api_test.sh`，分类器回归运行 `bash deploy/test_gate_test.sh`。
-测试失败时保留本次私有完整日志，退出码由流水线首进程的 `PIPESTATUS` 取得。
-
-部署后读数最多重试三次；镜像 ID 和容器启动时间读不到时记为 unknown，
-二进制 SHA 只可回退到本轮上传后已双端校验的值，所有回退均在 state 的 `verify_note` 留痕。
-验收仍须独立回读运行进程、镜像、健康与回滚点，不能把回退值当作新读数。
 
 前置：本机 `~/.ssh/config` 有 `mtk-prod` 且 BatchMode 免密可用（已具备）。
 
@@ -346,7 +336,7 @@ rsync -a --delete embed-sdk/dist/ mtk-prod:/www/wwwroot/hivemtk/user-server/embe
 ```
 
 **换机注意**：两目录是宿主 nginx 直伺服（非容器卷），迁移=整目录 rsync；
-备份快照（.snapshot-*.tgz）每次操作后只保留最新 1 份，其余立即删除。
+备份快照（.snapshot-*.tgz）按日期堆积，定期清理保留最近 5 份。
 
 ---
 

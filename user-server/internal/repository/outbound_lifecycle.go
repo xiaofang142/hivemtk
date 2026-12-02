@@ -58,8 +58,8 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-			msg.TenantID, msg.Platform, msg.AccountID, msg.MsgID, msg.ConversationID, "outbound").
+		Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+			msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
 		First(&existing).Error
 	if err == nil {
 		if hubOutboundCorrelationID(existing.Extra) != hubOutboundCorrelationID(msg.Extra) {
@@ -76,7 +76,7 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 
 	conflict := clause.OnConflict{
 		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"},
+			{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"},
 			{Name: "conversation_id"}, {Name: "direction"},
 		},
 		DoNothing: true,
@@ -86,8 +86,8 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 	}
 	if msg.ID == 0 {
 		if err := r.db.WithContext(ctx).
-			Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-				msg.TenantID, msg.Platform, msg.AccountID, msg.MsgID, msg.ConversationID, "outbound").
+			Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+				msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
 			First(&existing).Error; err != nil {
 			return nil, fmt.Errorf("reload canonical outbound: %w", err)
 		}
@@ -169,7 +169,7 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 }
 
 // AlignOutboundSession 把同 correlation 的 SessionMessage 对齐到 canonical 渲染正文，
-// 避免 raw Markdown 与 Hub 渲染正文被 MessageHistoryReader 判为 ambiguous duplicate。
+// 避免 raw Markdown 与 Hub 渲染正文被 UnifiedMessageReader 判为 ambiguous duplicate。
 func (r *MessageHubRepository) AlignOutboundSession(ctx context.Context, row *model.MessageHub, deliveredAt *time.Time) error {
 	if r == nil || r.db == nil {
 		return errors.New("outbound lifecycle repository not initialized")
@@ -180,11 +180,6 @@ func (r *MessageHubRepository) AlignOutboundSession(ctx context.Context, row *mo
 	correlationID := hubOutboundCorrelationID(row.Extra)
 	if correlationID == "" {
 		return errors.New("outbound lifecycle: session alignment correlation missing")
-	}
-	// 会话补充行是投影，不是 canonical 出站行本身。库没装 session_messages 的最小
-	// 部署/transport 夹具里没有可对齐对象，不能让附属投影的缺表把主投递打成硬失败。
-	if !r.db.Migrator().HasTable(&model.SessionMessage{}) {
-		return nil
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return alignOutboundSessionTx(tx, row.TenantID, correlationID, row.Content, row.IsAIReply, row.SenderID, deliveredAt)
