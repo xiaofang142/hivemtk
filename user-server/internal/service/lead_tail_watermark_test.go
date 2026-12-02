@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestLeadTailWatermark_AdvanceAndLateArrival(t *testing.T) {
@@ -57,22 +59,29 @@ func TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending(t *testing.T) {
 	}
 }
 
-func TestLeadMining_CompleteTailClearsWatermarkAndCandidate(t *testing.T) {
-	s := &Service{tail: NewLeadTailWatermark()}
-	s.tail.NoteEnqueued("k", 1, time.Unix(100, 0))
-	s.tail.NoteEnqueued("k", 2, time.Unix(101, 0))
-	s.tailHubs.Store("k", leadTailCandidate{seq: 2})
-
-	s.completeTail("k", 2)
-
-	if s.tail.Pending("k") != 0 {
-		t.Fatalf("尾判水位应清空到 seq=2，实际 pending=%d", s.tail.Pending("k"))
-	}
-	if s.tail.ShouldFlush("k", time.Unix(999, 0), time.Second) {
-		t.Fatal("completeTail 后不得再触发尾判")
-	}
-	if _, ok := s.tailHubs.Load("k"); ok {
-		t.Fatal("completeTail 后必须删除重放候选")
+func TestLeadMining_CompletedCycleIsNotReplayed(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t)
+	first := cycleServiceMessage(t, database, ctx, 1, true)
+	second := cycleServiceMessage(t, database, ctx, 2, true)
+	require.NoError(t, svc.processCycle(ctx, first))
+	require.Empty(t, judge.contexts)
+	require.NoError(t, svc.processCycle(ctx, second))
+	require.NoError(t, svc.processCycle(ctx, first))
+	require.NoError(t, svc.processCycle(ctx, second))
+	require.Len(t, judge.contexts, 1)
+	var cycles []model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Find(&cycles).Error)
+	require.Len(t, cycles, 1)
+	require.Equal(t, "completed", cycles[0].Status)
+	var scope model.LeadAnalysisScope
+	require.NoError(t, database.WithContext(ctx).First(&scope).Error)
+	require.Empty(t, scope.ActiveCycleID)
+	var receipts []model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Find(&receipts).Error)
+	require.Len(t, receipts, 2)
+	for _, receipt := range receipts {
+		require.Equal(t, "consumed", receipt.State)
+		require.Equal(t, cycles[0].CycleID, receipt.CycleID)
 	}
 }
 

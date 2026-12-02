@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,6 +11,8 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestLeadReactDispatcherJudge_InvokesReActBeforeStructuredJudge(t *testing.T) {
@@ -80,35 +83,31 @@ func TestLeadReactDispatcherJudge_DegradedOutcomePersisted(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	database := testutil.NewTestDB(t, &model.LeadMiningJudgement{})
-	if database == nil {
-		t.Fatal("真实 PostgreSQL 测试库不可达")
-	}
-	ctx := tenant.WithTenantID(context.Background(), 7301)
-	jctx := &LeadJudgeContext{JudgementID: "lmj_react_degraded"}
+	ctx, identity, policy, snapshot := leadAnalysisContextFixture(8, false)
+	jctx, hub, err := buildLeadAnalysisContext(ctx, "lmj_react_degraded", identity, policy, snapshot)
+	require.NoError(t, err)
+	jctx.Hits = []model.LeadMiningHit{{Type: "keyword", Complete: true}}
+	jctx.ReactDegraded = true
 	jd := &LeadJudgement{IsLead: true, IntentScore: 60, Degraded: true, ReactOutcome: &LeadReactOutcome{
 		Status: leadReactStatusDegraded, Reason: leadReactReasonToolFailed, Degraded: true,
 		Evidence: []string{"[工具失败] query_historical_leads"},
 	}}
-	hub := &model.MessageHub{MsgID: "m1", Platform: "telegram", AccountID: "acct-a", SenderID: "u1", ConversationID: "conv-a"}
-	(&Service{}).recordLeadMiningJudgement(ctx, hub, jd, jctx)
-	got, err := repository.NewLeadMiningJudgementRepositoryWithDB(database).GetByID(ctx, jctx.JudgementID)
-	if err != nil {
-		t.Fatalf("读取判定记录失败: %v", err)
-	}
-	if !got.Degraded || got.EvidenceComplete || !strings.Contains(got.ResultJSON, "react_outcome") {
-		t.Fatalf("ReAct 降级未持久化机器状态: %+v", got)
-	}
+	repo := repository.NewLeadMiningJudgementRepositoryWithDB(database)
+	record, err := leadCycleJudgementRecord(7, hub, jd, jctx)
+	require.NoError(t, err)
+	require.NoError(t, repo.Create(ctx, record))
+	got, err := repo.GetByID(ctx, jctx.JudgementID)
+	require.NoError(t, err)
+	require.True(t, got.Degraded)
+	require.False(t, got.EvidenceComplete)
+	require.Contains(t, got.ResultJSON, "react_outcome")
+	require.EqualValues(t, 91, got.ChannelAccountID)
+	require.ElementsMatch(t, jctx.Evidence.RealMessageIDs(), []string(got.ContextMessageIDs))
 }
 
-func TestLeadReactDispatcherJudge_StructuredFailurePreservesOutcomeInFallback(t *testing.T) {
-	previous := tenant.CurrentMode()
-	tenant.SetMode(tenant.ModeOn)
-	t.Cleanup(func() { tenant.SetMode(previous) })
-	database := testutil.NewTestDB(t, &model.LeadMiningJudgement{})
-	if database == nil {
-		t.Fatal("真实 PostgreSQL 测试库不可达")
-	}
-	dispatcher, _ := newLeadReactTestDispatcher(t, false,
+func TestLeadReactDispatcherJudge_StructuredFailurePreservesOutcomeAndFrozenReceipts(t *testing.T) {
+	svc, _, database, ctx := cycleServiceFixture(t)
+	dispatcher, capture := newLeadReactTestDispatcher(t, false,
 		`Action: query_historical_leads
 Action Input: {"query":"u1"}`,
 		"Final Answer: done",
@@ -124,36 +123,33 @@ Action Input: {"query":"u1"}`,
 	}, newLeadReactDispatch(dispatcher))
 	t.Cleanup(func() { SetLeadReactHook(LeadReactResolver{}, nil) })
 
-	jctx := &LeadJudgeContext{
-		JudgementID: "lmj_react_structured_failure",
-		Messages:    []DetectionMessage{{Content: "这个能买吗", Role: "user", SenderID: "u1"}},
-		Hits: []model.LeadMiningHit{{
-			Type: "keyword", Complete: true,
-			Payload: map[string]any{"match_count": 1, "matched": []map[string]any{{"keyword": "购买"}}},
-		}},
+	svc.judge = &leadReactDispatcherJudge{dispatcher: dispatcher}
+	first := cycleServiceMessage(t, database, ctx, 1, false)
+	second := cycleServiceMessage(t, database, ctx, 2, false)
+	require.NoError(t, svc.processCycle(ctx, first))
+	err := svc.processCycle(ctx, second)
+	var judgeErr *leadReactJudgeError
+	require.ErrorAs(t, err, &judgeErr)
+	require.NotNil(t, judgeErr.react)
+	require.Equal(t, leadReactStatusOK, judgeErr.react.Status)
+	require.False(t, judgeErr.react.Degraded)
+	require.Len(t, judgeErr.react.Evidence, 1)
+	require.Len(t, capture.requests, 3)
+	require.Contains(t, renderLeadReactRequestText(capture.requests[2]), "历史采购意向")
+	var cycle model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).First(&cycle).Error)
+	require.Equal(t, "running", cycle.Status)
+	require.JSONEq(t, "{}", cycle.ResultJSON)
+	var receipts []model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Find(&receipts).Error)
+	require.Len(t, receipts, 2)
+	for _, receipt := range receipts {
+		require.Equal(t, "frozen", receipt.State)
+		require.Equal(t, cycle.CycleID, receipt.CycleID)
 	}
-	_, err := (&leadReactDispatcherJudge{dispatcher: dispatcher}).JudgeWithContext(
-		withLeadReactTask(leadReactTestContext(), leadReactTestTask()), jctx,
-	)
-	if err == nil {
-		t.Fatal("structured judge 应返回错误")
-	}
-	fallback := buildDegradedJudgement(jctx, &model.LeadMiningConfig{MinIntentScore: 50}, err)
-	if fallback == nil || !fallback.Degraded {
-		t.Fatalf("本地命中应生成 degraded fallback: %+v", fallback)
-	}
-	if fallback.ReactOutcome == nil || fallback.ReactOutcome.Status != leadReactStatusOK || fallback.ReactOutcome.Degraded || len(fallback.ReactOutcome.Evidence) != 1 {
-		t.Fatalf("structured judge 失败不得丢失成功 ReAct outcome: %+v", fallback.ReactOutcome)
-	}
-	hub := &model.MessageHub{TenantID: 7401, MsgID: "m1", Platform: "telegram", AccountID: "acct-1", SenderID: "u1", ConversationID: "conv-1"}
-	(&Service{}).recordLeadMiningJudgement(leadReactTestContext(), hub, fallback, jctx)
-	got, getErr := repository.NewLeadMiningJudgementRepositoryWithDB(database).GetByID(leadReactTestContext(), jctx.JudgementID)
-	if getErr != nil {
-		t.Fatalf("读取 fallback 判定记录失败: %v", getErr)
-	}
-	if !got.Degraded || got.EvidenceComplete || !strings.Contains(got.ResultJSON, "react_outcome") {
-		t.Fatalf("fallback 未持久化 ReAct outcome/degraded/incomplete: %+v", got)
-	}
+	var count int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadMiningJudgement{}).Count(&count).Error)
+	require.Zero(t, count)
 }
 
 func TestLeadReactDispatcherJudge_MissingFrozenTaskDegrades(t *testing.T) {
@@ -181,13 +177,7 @@ func TestLeadReactDispatcherJudge_MissingFrozenTaskDegrades(t *testing.T) {
 }
 
 func TestLeadReactDispatcherJudge_RawFallbackOutcomePersisted(t *testing.T) {
-	previous := tenant.CurrentMode()
-	tenant.SetMode(tenant.ModeOn)
-	t.Cleanup(func() { tenant.SetMode(previous) })
-	database := testutil.NewTestDB(t, &model.LeadMiningJudgement{})
-	if database == nil {
-		t.Fatal("真实 PostgreSQL 测试库不可达")
-	}
+	svc, judge, database, ctx := cycleServiceFixture(t)
 	dispatcher, _ := newLeadReactTestDispatcher(t, false,
 		"Final Answer: done",
 		`{"is_lead":true,"intent_score":60,"lead_role":"demand","reason":"候选"}`,
@@ -208,15 +198,45 @@ func TestLeadReactDispatcherJudge_RawFallbackOutcomePersisted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("structured judge 失败: %v", err)
 	}
-	hub := &model.MessageHub{TenantID: 7401, MsgID: "m1", Platform: "telegram", AccountID: "raw-ref", SenderID: "u1", ConversationID: "conv-1"}
-	(&Service{}).recordLeadMiningJudgement(leadReactTestContext(), hub, jd, jctx)
-	got, err := repository.NewLeadMiningJudgementRepositoryWithDB(database).GetByID(leadReactTestContext(), jctx.JudgementID)
-	if err != nil {
-		t.Fatalf("读取判定记录失败: %v", err)
+	require.True(t, jd.Degraded)
+	require.NotNil(t, jd.ReactOutcome)
+	judge.result = jd
+	first := cycleServiceMessage(t, database, ctx, 1, false)
+	second := cycleServiceMessage(t, database, ctx, 2, false)
+	require.NoError(t, svc.processCycle(ctx, first))
+	require.Error(t, svc.processCycle(ctx, second))
+	var count int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadMiningJudgement{}).Count(&count).Error)
+	require.Zero(t, count)
+	var receipts []model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Find(&receipts).Error)
+	require.Len(t, receipts, 2)
+	for _, receipt := range receipts {
+		require.Equal(t, "frozen", receipt.State)
 	}
-	if !got.Degraded || got.EvidenceComplete || !strings.Contains(got.ResultJSON, "raw_account_fallback") {
-		t.Fatalf("raw fallback 未持久化 degraded/incomplete: %+v", got)
-	}
+	require.Len(t, judge.contexts, 1)
+	var cycle model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).First(&cycle).Error)
+	var policy leadCyclePolicy
+	require.NoError(t, json.Unmarshal([]byte(cycle.PolicyJSON), &policy))
+	var snapshot model.LeadAnalysisSnapshot
+	require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: second.Platform,
+		Namespace: AccountNamespacePlatform, AccountID: second.AccountID, ConversationID: second.ConversationID, Module: "lead"}
+	frozen, current, err := buildLeadAnalysisContext(ctx, cycle.CycleID, identity, policy, snapshot)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(judge.contexts[0].JudgementID, cycle.CycleID+":source:0:"))
+	require.Equal(t, cycle.CycleID, frozen.JudgementID)
+	frozen.ReactDegraded = true
+	repo := repository.NewLeadMiningJudgementRepositoryWithDB(database)
+	record, err := leadCycleJudgementRecord(7, current, jd, frozen)
+	require.NoError(t, err)
+	require.NoError(t, repo.Create(ctx, record))
+	got, err := repo.GetByID(ctx, frozen.JudgementID)
+	require.NoError(t, err)
+	require.True(t, got.Degraded)
+	require.False(t, got.EvidenceComplete)
+	require.Contains(t, got.ResultJSON, "raw_account_fallback")
 }
 
 func TestLeadReactDispatcherJudge_NoHookKeepsLegacyStructuredPath(t *testing.T) {

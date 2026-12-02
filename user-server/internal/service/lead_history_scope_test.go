@@ -13,6 +13,8 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"github.com/stretchr/testify/require"
 )
 
 type leadScopeJudge struct{ histories [][]llm.ChatMessage }
@@ -91,19 +93,11 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	}
 	hub := &model.MessageHub{TenantID: 51, Platform: "telegram", AccountID: a.Name, ConversationID: "same",
 		SenderID: "peer", Direction: "inbound", Content: "A本轮消息", MsgID: "current-a"}
-	history := s.fetchHistoryDB(ctx, hub)
-	if len(history) != 3 {
-		t.Fatalf("A的三种合法引用应合并，实际 %+v", history)
-	}
-	for i, message := range history {
-		if message.Content != fmt.Sprintf("消息%d", i) {
-			t.Fatalf("历史应按时间升序，实际 %+v", history)
-		}
-	}
 	scope, err := s.historyScope(ctx, hub)
 	if err != nil || scope.accountID != a.ID {
 		t.Fatalf("真实账号解析失败：%+v err=%v", scope, err)
 	}
+	require.ElementsMatch(t, refs[:3], scope.AccountIDs)
 	for _, ref := range refs[:3] {
 		copy := *hub
 		copy.AccountID = ref
@@ -113,10 +107,10 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 		}
 	}
 	ctxRepo := repository.NewConversationContextRepositoryWithDB(database)
+	contexts := NewConversationContextServiceWithRepo(ctxRepo)
+	privateScope := ConversationContextScope{Platform: hub.Platform}
 	for _, acc := range []model.ChannelAccount{a, b} {
-		h := *hub
-		h.AccountID = acc.Name
-		saveCompactSummary(ctx, &h, acc.ID, &LeadJudgement{Summary: acc.Name})
+		require.NoError(t, contexts.SetSummary(ctx, acc.ID, hub.ConversationID, acc.Name, privateScope))
 	}
 	for _, ref := range refs[:3] {
 		h := *hub
@@ -126,24 +120,26 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 		conv, err := leadScopedConversation(ctx, ctxRepo, scope.accountID, leadHistoryConversationID(&h))
-		if err != nil || conv.Summary != "诉求:"+a.Name {
+		if err != nil || conv.Summary != a.Name {
 			t.Fatalf("账号别名应只读同账号摘要：%+v err=%v", conv, err)
 		}
 	}
 	other := *hub
 	other.AccountID = b.Name
 	other.Content, other.MsgID = "B本轮消息", "current-b"
-	alias := *hub
-	alias.AccountID = refs[0]
-	if aHistory, bHistory, aliasHistory := s.fetchHistoryDB(ctx, hub), s.fetchHistoryDB(ctx, &other), s.fetchHistoryDB(ctx, &alias); len(aHistory) != 3 || len(bHistory) != 1 || len(aliasHistory) != 3 || bHistory[0].Content != "消息3" {
-		t.Fatalf("真实账号 A/B 应独立取证且合法别名共享 A 历史：A=%+v B=%+v alias=%+v", aHistory, bHistory, aliasHistory)
-	}
+	otherScope, err := s.historyScope(ctx, &other)
+	require.NoError(t, err)
+	require.Equal(t, b.ID, otherScope.accountID)
+	require.NotEqual(t, scope.accountKey, otherScope.accountKey)
+	otherContext, err := contexts.Snapshot(ctx, b.ID, hub.ConversationID, privateScope)
+	require.NoError(t, err)
+	require.Equal(t, b.Name, otherContext.Summary)
 	for _, ref := range []string{"", foreign.IdentifyCode} {
 		copy := *hub
 		copy.AccountID = ref
-		if rows := s.fetchHistoryDB(ctx, &copy); len(rows) != 0 {
-			t.Fatalf("无效归属 %q 不得取证，实际 %+v", ref, rows)
-		}
+		invalid, err := s.historyScope(ctx, &copy)
+		require.Error(t, err, "无效归属 %q 不得解析规范账号", ref)
+		require.Nil(t, invalid)
 	}
 	wrongPlatform := *hub
 	wrongPlatform.AccountID, wrongPlatform.Platform = a.IdentifyCode, "qq"
@@ -163,9 +159,9 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	if scope, err := s.historyScope(ctx, &ambiguous); err != nil || scope == nil || scope.accountID != sibling.ID {
 		t.Fatalf("同渠道独立账号码应只解析到自身：%+v err=%v", scope, err)
 	}
-	if rows := s.fetchHistoryDB(ctx, &ambiguous); len(rows) != 0 {
-		t.Fatalf("同渠道他账号的识别码不得读出本账号历史：%+v", rows)
-	}
+	siblingContext, err := contexts.Snapshot(ctx, sibling.ID, hub.ConversationID, privateScope)
+	require.NoError(t, err)
+	require.Empty(t, siblingContext.Summary)
 	if err := database.WithContext(ctx).Model(&b).Update("name", refs[0]).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -173,20 +169,21 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	if scope, err := s.historyScope(ctx, &ambiguous); err == nil || scope != nil {
 		t.Fatalf("数值ID与他账号名称冲突必须拒绝：%+v err=%v", scope, err)
 	}
-	if history := s.fetchHistoryDB(ctx, hub); len(history) != 2 {
-		t.Fatalf("合法名称读取不能合并歧义数值别名：%+v", history)
-	}
+	remaining, err := s.historyScope(ctx, hub)
+	require.NoError(t, err)
+	require.ElementsMatch(t, refs[1:3], remaining.AccountIDs)
 	for _, groupID := range []string{"group-a", "group-b", hub.ConversationID} {
 		group := *hub
 		group.IsGroup, group.GroupID = true, groupID
-		saveCompactSummary(ctx, &group, a.ID, &LeadJudgement{Summary: groupID})
+		require.NoError(t, contexts.SetSummary(ctx, a.ID, group.ConversationID, groupID,
+			ConversationContextScope{Platform: group.Platform, IsGroup: true, GroupID: group.GroupID}))
 		conv, err := ctxRepo.Get(ctx, a.ID, leadHistoryConversationID(&group))
-		if err != nil || conv.Summary != "诉求:"+groupID {
+		if err != nil || conv.Summary != groupID {
 			t.Fatalf("群摘要必须按群ID独立：%+v err=%v", conv, err)
 		}
 	}
 	private, err := ctxRepo.Get(ctx, a.ID, leadHistoryConversationID(hub))
-	if err != nil || private.Summary != "诉求:"+a.Name {
+	if err != nil || private.Summary != a.Name {
 		t.Fatalf("群摘要不能覆盖私聊摘要：%+v err=%v", private, err)
 	}
 	if err := ctxRepo.Upsert(ctx, &model.ConversationContext{ChannelAccountID: a.ID,
@@ -196,15 +193,13 @@ func TestLeadHistory_CanonicalAccountAliases(t *testing.T) {
 	for _, conversationID := range []string{"legacy", strings.Repeat("长", 128)} {
 		h := *hub
 		h.ConversationID = conversationID
-		conv, err := ctxRepo.Get(ctx, a.ID, leadHistoryConversationID(&h))
-		if err != nil || conv.Summary != "" {
-			t.Fatalf("新作用域不得回读旧键摘要：%+v err=%v", conv, err)
-		}
-		saveCompactSummary(ctx, &h, a.ID, &LeadJudgement{Summary: "新摘要"})
-		conv, err = ctxRepo.Get(ctx, a.ID, leadHistoryConversationID(&h))
-		if err != nil || conv.Summary != "诉求:新摘要" {
-			t.Fatalf("长外部会话ID也应可持久化摘要：%+v err=%v", conv, err)
-		}
+		before, err := contexts.Snapshot(ctx, a.ID, h.ConversationID, privateScope)
+		require.NoError(t, err)
+		require.Empty(t, before.Summary)
+		require.NoError(t, contexts.SetSummary(ctx, a.ID, h.ConversationID, "新摘要", privateScope))
+		after, err := contexts.Snapshot(ctx, a.ID, h.ConversationID, privateScope)
+		require.NoError(t, err)
+		require.Equal(t, "新摘要", after.Summary)
 	}
 }
 
@@ -347,15 +342,11 @@ func TestLeadHistory_DBAccountScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Service{hubRepo: repository.NewMessageHubRepositoryWithDB(database)}
-	history := s.fetchHistoryDB(ctx, a)
-	if len(history) != 1 || history[0].Content != "A消息" {
-		t.Fatalf("A历史不得包含B，实际 %+v", history)
-	}
 	empty := *a
 	empty.AccountID = ""
-	if rows := s.fetchHistoryDB(ctx, &empty); len(rows) != 0 {
-		t.Fatalf("空账号必须拒绝取证，实际 %+v", rows)
-	}
+	invalid, err := s.historyScope(ctx, &empty)
+	require.Error(t, err)
+	require.Nil(t, invalid)
 	scope, err := s.historyScope(ctx, a)
 	if err != nil || scope.accountID != 0 || len(scope.AccountIDs) != 1 || scope.AccountIDs[0] != a.AccountID {
 		t.Fatalf("解析失败只能显式降级到精确原始账号，实际 %+v err=%v", scope, err)
@@ -363,56 +354,60 @@ func TestLeadHistory_DBAccountScope(t *testing.T) {
 	if conv, err := leadScopedConversation(ctx, nil, scope.accountID, a.ConversationID); err == nil || conv != nil {
 		t.Fatalf("解析失败不得读取账号0的共享上下文：%+v err=%v", conv, err)
 	}
-	if rows := s.fetchHistoryDB(context.Background(), a); len(rows) != 0 {
-		t.Fatalf("缺租户上下文不能读取历史：%+v", rows)
-	}
-	outbound := *a
-	outbound.ID, outbound.MsgID = 0, "a-out"
-	outbound.Direction, outbound.SenderID, outbound.ReceiverID, outbound.Content = "outbound", "self", "peer", "人工发出"
-	if err := database.WithContext(ctx).Create(&outbound).Error; err != nil {
-		t.Fatal(err)
-	}
-	if history := s.fetchHistoryDB(ctx, a); len(history) != 2 || history[0].Content != a.Content || history[1].Content != outbound.Content || history[1].Role != "assistant" {
-		t.Fatalf("私聊应按稳定正序包含客户与人工双方：%+v", history)
-	}
-	for _, account := range []string{a.AccountID, b.AccountID} {
-		for i, sender := range []string{"member-a", "member-b", "self"} {
-			row := *a
-			row.ID, row.AccountID, row.SenderID, row.SenderName = 0, account, sender, sender
-			row.IsGroup, row.GroupID = true, "shared-group"
-			row.MsgID, row.Content = fmt.Sprintf("%s-group-%d", account, i), fmt.Sprintf("%s-%d", account, i)
-			if i == 2 {
-				row.Direction = "outbound"
-			}
-			if err := database.WithContext(ctx).Create(&row).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	group := *a
-	group.IsGroup, group.GroupID = true, "shared-group"
-	history = s.fetchHistoryDB(ctx, &group)
-	if len(history) != 3 {
-		t.Fatalf("群应只含来源账号的全部已采集成员：%+v", history)
-	}
-	for i, sender := range []string{"member-a", "member-b", "self"} {
-		if history[i].Content != fmt.Sprintf("[%s] %s-%d", sender, a.AccountID, i) {
-			t.Fatalf("群成员及人工消息应保持稳定正序：%+v", history)
-		}
-	}
-	customers := newFakeCustRepo()
-	svc := &Service{custRepo: customers, channelResolver: NewChannelResolverWithRepos(nil, nil)}
-	first, err := svc.resolveCustomerForHub(ctx, a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := svc.resolveCustomerForHub(ctx, &b)
-	if err != nil || first.UnifiedID != second.UnifiedID || len(customers.byID) != 1 {
-		t.Fatalf("历史取证边界不应改变既有客户身份解析：A=%+v B=%+v customers=%+v err=%v", first, second, customers.byID, err)
-	}
+	invalid, err = s.historyScope(context.Background(), a)
+	require.Error(t, err)
+	require.Nil(t, invalid)
+	other, err := s.historyScope(ctx, &b)
+	require.NoError(t, err)
+	require.Zero(t, other.accountID)
+	require.Equal(t, []string{b.AccountID}, other.AccountIDs)
+	require.NotEqual(t, scope.accountKey, other.accountKey)
 	var shared int64
 	if err := database.Model(&model.ConversationContext{}).Count(&shared).Error; err != nil || shared != 0 {
 		t.Fatalf("raw-source-only 账号不得读写共享摘要：rows=%d err=%v", shared, err)
+	}
+}
+
+func TestLeadHistory_FrozenCycleKeepsBidirectionalAccountHistory(t *testing.T) {
+	for _, group := range []bool{false, true} {
+		t.Run(fmt.Sprintf("group_%t", group), func(t *testing.T) {
+			svc, judge, database, ctx := cycleServiceFixture(t)
+			first := cycleServiceMessage(t, database, ctx, 1, group)
+			second := cycleServiceMessage(t, database, ctx, 2, group)
+			outbound := *first
+			outbound.ID, outbound.MsgID = 3, "account-a-outbound"
+			outbound.Direction, outbound.SenderID, outbound.Content = "outbound", "self", "人工发出"
+			outbound.SentAt = first.SentAt.Add(-time.Minute)
+			outbound.CreatedAt = first.CreatedAt.Add(-time.Minute)
+			require.NoError(t, svc.hubRepo.Create(ctx, &outbound))
+			sibling := *first
+			sibling.ID, sibling.AccountID, sibling.MsgID, sibling.Content = 4, "42", "account-b-inbound", "其他账号消息"
+			sibling.Extra = model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_eligible": true, "analysis_account_id": "92"}
+			require.NoError(t, svc.hubRepo.Create(ctx, &sibling))
+			require.NoError(t, svc.processCycle(ctx, first))
+			require.Empty(t, judge.contexts)
+			require.NoError(t, svc.processCycle(ctx, second))
+			require.Len(t, judge.contexts, 1)
+			frozen := judge.contexts[0]
+			require.Len(t, frozen.Evidence.Messages, 3)
+			require.Equal(t, []string{outbound.MsgID, first.MsgID, second.MsgID}, frozen.Evidence.RealMessageIDs())
+			require.Equal(t, "assistant", frozen.Messages[0].Role)
+			require.Equal(t, "self", frozen.Messages[0].SenderID)
+			require.Equal(t, first.SenderID, frozen.Messages[1].SenderID)
+			require.Equal(t, second.SenderID, frozen.Messages[2].SenderID)
+			for _, row := range frozen.Evidence.Messages {
+				require.Equal(t, first.AccountID, row.AccountID)
+				require.NotEqual(t, sibling.ID, row.ID)
+			}
+			var receipts []model.LeadAnalysisReceipt
+			require.NoError(t, database.WithContext(ctx).Find(&receipts).Error)
+			require.Len(t, receipts, 2)
+			for _, receipt := range receipts {
+				require.Equal(t, "consumed", receipt.State)
+				require.NotEqual(t, outbound.ID, receipt.HubID)
+				require.NotEqual(t, sibling.ID, receipt.HubID)
+			}
+		})
 	}
 }
 

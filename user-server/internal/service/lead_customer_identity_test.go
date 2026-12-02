@@ -8,9 +8,10 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"github.com/stretchr/testify/require"
 )
 
-// 未知渠道也必须生成稳定且带作用域的身份键，同账号同联系人重复命中归一到同一 ID。
 func TestLeadIdentity_UnknownChannelStable(t *testing.T) {
 	a := leadMiningUnifiedIDFor("sms", "acct-1", "+8613800000000")
 	b := leadMiningUnifiedIDFor("sms", "acct-1", "+8613800000000")
@@ -23,15 +24,12 @@ func TestLeadIdentity_UnknownChannelStable(t *testing.T) {
 	}
 }
 
-// 个微/QQ 保持专用身份前缀，不受作用域键影响。
 func TestLeadIdentity_DedicatedChannelsUnchanged(t *testing.T) {
 	if got := leadMiningUnifiedIDFor("personal_wx", "acct-1", "wxid-1"); got == "" {
 		t.Fatal("个微身份键不能为空")
 	}
-	_ = context.Background()
 }
 
-// 真实 PG：未知渠道同联系人重复命中归一到一个稳定客户，且 SourceAccountID 为真实来源账号而非联系人 ID。
 func TestLeadIdentity_ResolveCustomerStableAndSourceAccount(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
@@ -44,26 +42,26 @@ func TestLeadIdentity_ResolveCustomerStableAndSourceAccount(t *testing.T) {
 	repo := repository.NewCustomerRepository()
 	svc := &Service{custRepo: repo}
 	ctx := tenant.WithTenantID(context.Background(), 6601)
-	c1, err := svc.resolveCustomer(ctx, "sms", "acct-1", "+8613800000000", "张三")
-	if err != nil {
-		t.Fatalf("首次解析失败: %v", err)
-	}
-	c2, err := svc.resolveCustomer(ctx, "sms", "acct-1", "+8613800000000", "张三")
-	if err != nil {
-		t.Fatalf("二次解析失败: %v", err)
-	}
-	if c1.ID != c2.ID {
-		t.Fatalf("同账号同联系人应归一到同一客户，实际 %s vs %s", c1.ID, c2.ID)
-	}
-	if c1.SourceAccountID != "acct-1" {
-		t.Fatalf("来源账号应为真实接入账号 acct-1，实际 %q", c1.SourceAccountID)
-	}
-	// 同联系人在不同账号下应为不同客户（作用域隔离）。
-	c3, err := svc.resolveCustomer(ctx, "sms", "acct-2", "+8613800000000", "张三")
-	if err != nil {
-		t.Fatalf("异账号解析失败: %v", err)
-	}
-	if c3.ID == c1.ID {
-		t.Fatalf("不同账号的同联系人不应合并，实际均为 %s", c1.ID)
-	}
+	hub := &model.MessageHub{TenantID: 6601, Platform: "sms", AccountID: "acct-1", SenderID: "+8613800000000", SenderName: "张三", ConversationID: "conv-1", MsgID: "msg-1"}
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
+	c1, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	c2, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.Equal(t, c1.ID, c2.ID)
+	require.Equal(t, "acct-1", c1.SourceAccountID)
+	require.Equal(t, "conv-1", c1.SourceConversationID)
+	require.Equal(t, "msg-1", c1.SourceMessageID)
+	hub.AccountID = "acct-1-renamed"
+	alias, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.Equal(t, c1.ID, alias.ID)
+	require.Equal(t, "acct-1", alias.SourceAccountID)
+	hub.AccountID = "acct-2"
+	identity.CanonicalAccountID = 92
+	c3, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.NotEqual(t, c1.ID, c3.ID)
+	require.NotEqual(t, c1.UnifiedID, c3.UnifiedID)
+	require.Equal(t, "acct-2", c3.SourceAccountID)
 }
