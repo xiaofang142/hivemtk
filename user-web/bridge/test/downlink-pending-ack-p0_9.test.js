@@ -1,202 +1,77 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+vi.mock('../src/core/http-ingest.js', () => ({ getOutbox: vi.fn(), ackOutbox: vi.fn(), commitOutbox: vi.fn() }));
+import { ackOutbox, commitOutbox, getOutbox } from '../src/core/http-ingest.js';
+import { ackRetryBackoffMs, drainPendingAcks } from '../src/core/downlink.js';
+import { OutboundDeliveryStore } from '../src/core/outbound-delivery-store.js';
+import { deliveryClaim, deliveryScope, installDeliveryStorage, terminalAck } from './helpers/outbound-delivery.js';
 
-globalThis.chrome = {
-  storage: {
-    local: {
-      _data: {},
-      async get(keys) {
-        const out = {};
-        const list = Array.isArray(keys) ? keys : [keys];
-        for (const k of list) if (k in this._data) out[k] = this._data[k];
-        return out;
-      },
-      async set(obj) {
-        Object.assign(this._data, obj);
-      },
-      async remove(keys) {
-        const list = Array.isArray(keys) ? keys : [keys];
-        for (const k of list) delete this._data[k];
-      },
-    },
-  },
-};
-
-import {
-  ackRetryBackoffMs,
-  addPendingAck,
-  claimDuePendingAck,
-  markPendingAckTried,
-  getPendingAckStats,
-} from '../src/core/downlink.js';
-
-let _uniq = 0;
-const newChannel = () => `test_p0_9_${++_uniq}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+let store;
+const drain = () => drainPendingAcks(deliveryScope.channel, deliveryScope);
 
 beforeEach(() => {
-  globalThis.chrome.storage.local._data = {};
+  vi.clearAllMocks();
+  installDeliveryStorage();
+  store = new OutboundDeliveryStore(deliveryScope);
+  ackOutbox.mockImplementation(terminalAck);
 });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-describe('P0-9 ackRetryBackoffMs 指数退避', () => {
-  it('attempt 序列：1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000, 60000', () => {
-    expect(ackRetryBackoffMs(1)).toBe(1000);
-    expect(ackRetryBackoffMs(2)).toBe(2000);
-    expect(ackRetryBackoffMs(3)).toBe(4000);
-    expect(ackRetryBackoffMs(4)).toBe(8000);
-    expect(ackRetryBackoffMs(5)).toBe(16000);
-    expect(ackRetryBackoffMs(6)).toBe(32000);
-    expect(ackRetryBackoffMs(7)).toBe(60000); 
-    expect(ackRetryBackoffMs(8)).toBe(60000);
-    expect(ackRetryBackoffMs(10)).toBe(60000);
-    expect(ackRetryBackoffMs(100)).toBe(60000);
+describe('耐久待确认记录恢复', () => {
+  it('退避预算保持指数增长并在60秒封顶', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 100].map(ackRetryBackoffMs)).toEqual([1000, 1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000]);
   });
 
-  it('边界：attempt<1 退化为 baseMs=1000', () => {
-    expect(ackRetryBackoffMs(0)).toBe(1000);
-    expect(ackRetryBackoffMs(-1)).toBe(1000);
-  });
-});
-
-describe('P0-9 addPendingAck 基础入队', () => {
-  it('首次入队：size=1', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_first', 'first_error');
-    const stats = getPendingAckStats(ch);
-    expect(stats.size).toBe(1);
+  it.each(['delivered', 'failed', 'unknown'])('%s终态在空outbox下也可恢复原ACK', async status => {
+    const claim = deliveryClaim();
+    await store.save(claim, { phase: 'terminal', status, error: 'original-error' });
+    expect(await drain()).toEqual({ retried: 1, success: 1, fail: 0 });
+    expect(ackOutbox.mock.calls[0][2].items).toEqual([{ ...claim, status, error: 'original-error' }]);
+    expect(await store.get(claim)).toMatchObject({ settled: true });
+    expect(commitOutbox).not.toHaveBeenCalled();
+    expect(getOutbox).not.toHaveBeenCalled();
   });
 
-  it('重复入队：size 不变，attempts 不重置', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_repeat');
-    markPendingAckTried(ch, 'm_repeat', false, 'e1');
-    markPendingAckTried(ch, 'm_repeat', false, 'e2');
-    addPendingAck(ch, 'm_repeat', 'e3');
-    const stats = getPendingAckStats(ch);
-    expect(stats.size).toBe(1);
-    expect(stats.maxAttempts).toBe(2);
-  });
-});
-
-describe('P0-9 markPendingAckTried 成功/失败', () => {
-  it('success=true：删除条目', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_succ');
-    expect(getPendingAckStats(ch).size).toBe(1);
-    markPendingAckTried(ch, 'm_succ', true);
-    expect(getPendingAckStats(ch).size).toBe(0);
+  it('ACK失败保留原信封，重新构造store后可结清', async () => {
+    await store.save(deliveryClaim(), { phase: 'terminal', status: 'failed', error: 'target-missing' });
+    ackOutbox.mockResolvedValue({ status: 'error' });
+    expect(await drain()).toEqual({ retried: 1, success: 0, fail: 1 });
+    store = new OutboundDeliveryStore(deliveryScope);
+    expect(await store.get(deliveryClaim())).toMatchObject({ settled: false });
+    ackOutbox.mockImplementation(terminalAck);
+    expect(await drain()).toEqual({ retried: 1, success: 1, fail: 0 });
+    expect(ackOutbox.mock.calls[0][2].items).toEqual(ackOutbox.mock.calls[1][2].items);
   });
 
-  it('success=false：attempts++', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_fail');
-    markPendingAckTried(ch, 'm_fail', false, 'boom');
-    markPendingAckTried(ch, 'm_fail', false, 'boom2');
-    markPendingAckTried(ch, 'm_fail', false, 'boom3');
-    const stats = getPendingAckStats(ch);
-    expect(stats.size).toBe(1);
-    expect(stats.maxAttempts).toBe(3);
-  });
-});
-
-describe('P0-9 claimDuePendingAck 退避过滤', () => {
-  it('首次：lastTryAt=0 → 立即可重试', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_immediate');
-    const due = claimDuePendingAck(ch);
-    expect(due.length).toBe(1);
-    expect(due[0].msgId).toBe('m_immediate');
+  it('结清后保留耐久墓碑，空轮询不继续发送ACK', async () => {
+    await store.save(deliveryClaim(), { phase: 'terminal', status: 'unknown' });
+    await drain();
+    expect(await drain()).toEqual({ retried: 0, success: 0, fail: 0 });
+    expect(await store.list()).toHaveLength(1);
+    expect(ackOutbox).toHaveBeenCalledTimes(1);
   });
 
-  it('刚 markPendingAckTried 一次：attempts=1 → backoff=1s 未到 → 不可重试', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_just_tried');
-    markPendingAckTried(ch, 'm_just_tried', false);
-    const due = claimDuePendingAck(ch);
-    expect(due.length).toBe(0);
+  it('超过旧十次重试上限仍不丢失不可重发记录', async () => {
+    await store.save(deliveryClaim(), { phase: 'terminal', status: 'unknown' });
+    ackOutbox.mockResolvedValue({ status: 'error' });
+    for (let attempt = 0; attempt < 12; attempt++) await drain();
+    expect(await store.get(deliveryClaim())).toMatchObject({ phase: 'terminal', settled: false, ack: { status: 'unknown' } });
+    expect(ackOutbox).toHaveBeenCalledTimes(12);
+    expect(commitOutbox).not.toHaveBeenCalled();
   });
 
-  it('退避时长到期（vi.setSystemTime 推进 2.5s）：可重试', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_old');
-    markPendingAckTried(ch, 'm_old', false);
-    vi.setSystemTime(Date.now() + 2500);
-    try {
-      const due = claimDuePendingAck(ch);
-      expect(due.length).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('跨越旧24小时TTL仍恢复原failed，不改写成delivered', async () => {
+    vi.useFakeTimers();
+    await store.save(deliveryClaim(), { phase: 'terminal', status: 'failed', error: 'cancelled-before-commit' });
+    vi.setSystemTime(Date.now() + 25 * 3600_000);
+    await drain();
+    expect(ackOutbox.mock.calls[0][2].items[0]).toEqual({ ...deliveryClaim(), status: 'failed', error: 'cancelled-before-commit' });
+  });
+
+  it.each(['prepared', 'permit-requested', 'commit-attempted'])('中断%s按原claim恢复保守终态', async phase => {
+    await store.save(deliveryClaim(), { phase });
+    await drain();
+    expect(await store.get(deliveryClaim())).toMatchObject({ phase: 'terminal', settled: true,
+      ack: { ...deliveryClaim(), status: phase === 'prepared' ? 'failed' : 'unknown', error: `interrupted-${phase}` } });
   });
 });
-
-describe('P0-9 claimDuePendingAck 超限丢弃', () => {
-  it('attempts=10 → claimDuePendingAck 触发丢弃', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_exhausted');
-    for (let i = 0; i < 10; i++) {
-      markPendingAckTried(ch, 'm_exhausted', false);
-    }
-    expect(getPendingAckStats(ch).size).toBe(1);
-    expect(getPendingAckStats(ch).maxAttempts).toBe(10);
-    // claimDuePendingAck 触发丢弃
-    const due = claimDuePendingAck(ch);
-    expect(due.length).toBe(0);
-    expect(getPendingAckStats(ch).size).toBe(0);
-  });
-});
-
-describe('P0-9 claimDuePendingAck TTL 过期清理', () => {
-  it('firstSeenAt > 24h → 直接丢弃', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_old_ttl');
-    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
-    try {
-      const due = claimDuePendingAck(ch);
-      expect(due.length).toBe(0);
-      expect(getPendingAckStats(ch).size).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe('P0-9 容量保护', () => {
-  it('超过 MAX_PENDING_ACK_PER_CHANNEL 时按 firstSeenAt 升序淘汰最早', async () => {
-    // 重新 import 拿到 MAX 常量
-    const ch = newChannel();
-    for (let i = 0; i < 1001; i++) {
-      addPendingAck(ch, `m_cap_${i}`);
-    }
-    expect(getPendingAckStats(ch).size).toBe(1000);
-  });
-});
-
-describe('P0-9 集成：addPendingAck + markPendingAckTried 闭环', () => {
-  it('失败 → 入队 → 退避后取出 → 标记成功 → 清除', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_loop', 'send_succeeded_ack_failed');
-    expect(getPendingAckStats(ch).size).toBe(1);
-    // 模拟下次轮询时 claim 取出
-    const due = claimDuePendingAck(ch);
-    expect(due.length).toBe(1);
-    markPendingAckTried(ch, 'm_loop', true);
-    expect(getPendingAckStats(ch).size).toBe(0);
-  });
-
-  it('失败 → 入队 → 退避未到 → 不被 claim', () => {
-    const ch = newChannel();
-    addPendingAck(ch, 'm_retry');
-    markPendingAckTried(ch, 'm_retry', false, 'boom');
-    // 立即 claim：attempts=1, backoff=2s 未到
-    const due = claimDuePendingAck(ch);
-    expect(due.length).toBe(0);
-    vi.setSystemTime(Date.now() + 2500);
-    try {
-      const due2 = claimDuePendingAck(ch);
-      expect(due2.length).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
