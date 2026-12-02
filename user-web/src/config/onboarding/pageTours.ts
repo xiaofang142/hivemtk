@@ -485,7 +485,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       steps: [
         { element: '[data-testid="channels-tabs"]', title: t('setup.onboarding.page.channels.title'), description: t('setup.onboarding.page.channels.description'), side: 'bottom', align: 'center' },
         { element: '.channel-account-manage .el-card', title: t('setup.onboarding.page.channels.accounts'), description: t('setup.onboarding.page.channels.accountsGuide'), side: 'bottom', align: 'center' },
-        { element: '.account-message-policy-guide', title: t('channels.messagePolicyTitle'), description: t('channels.messagePolicyHint'), side: 'bottom', align: 'center' }
+        { element: '.account-message-policy-guide', title: t('navigationGuide.pages.channelAccount.messagePolicyTitle'), description: t('navigationGuide.pages.channelAccount.messagePolicyHint'), side: 'bottom', align: 'center' }
       ]
     },
     // T062：旧 /bridge/token 深链保留，页面入口合并进渠道模块。

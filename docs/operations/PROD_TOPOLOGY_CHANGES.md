@@ -4,6 +4,20 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-02 · 消息证据与部署测试入口修复（链 A 已发布）
+
+- **候选与范围**：从隔离干净副本正常发布 `fd7a8989f91e81015699dfaf42af8aaf9da4cfdd`，已通过正常凭证钩子推送并核对 `gitee-upstream/master`、`upstream/master`。包含历史发生时间与媒体保留、发送方身份及出站保护、线索命中显式完整性，以及本轮发布门禁修复；共享工作区未提交账号策略功能未纳入。
+- **完整门禁**：该精确候选 11:16:00–11:17:26 的 `make audit`、`make lint`、`make vet`、`go build ./...` 均通过。正常部署内另行执行真实 PostgreSQL 认证预检和 `go test ./... -count=1 -p 1 -timeout 1800s`；166 条成功记录对应 165 个不同通过包，认证预检所在包重复出现一次，失败与 panic 标记均为 0。
+- **失败首轮与入口修复**：旧候选 `2bfe3ea9362207380477654c3383632c51fc027d` 于 10:44:31–11:02:42 在本地 service 包默认十分钟预算处失败，未上传或修改生产。修复让部署复用仓根既有 `make test-go`，保留失败分类及真实退出码，不增加 Makefile 预算、不跳过测试；执行器三项、分类器七项回归通过。旧失败证据独立保留。
+- **正常链 A**：2026-12-02 11:21:11–12:10:20+08:00 执行 `./deploy/deploy-api.sh`，无附加参数，退出 0；执行前后候选未变、工作树干净。容器实际启动为 `2026-12-02T04:10:05.158381015Z`，即北京时间 12:10:05。
+- **运行身份**：独立核验 revision 为上述候选；宿主机文件、容器文件与运行进程映像 SHA-256 一致，均为 `2b8f6dbcc0a44b190c868b581ebb601cda52a652250357d208697bf5349127b2`；运行镜像 `sha256:24066ce828029126094d03c2774b8e3fae6d91a52ad1c93250c80f03544367de`，重启次数 0，state 无降级读数说明。
+- **回滚点**：`mtk-user-server:rollback-20261202-112111`、`/www/wwwroot/hivemtk/user-server/user-server.bak-20261202-112111` 均实际存在；镜像 ID `sha256:e2cf95e679cd2e63967527fe1d5fe9217ae541401df045942df633e40e2494a5`，二进制 SHA-256 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`，与发布前实测一致。名称时间来自执行器启动，不能当作容器切换时间。
+- **健康与历史证据**：12:10:30 的十三项独立核验通过；内外网各 `/api/health`、`/health`、`/readyz` 六次 HTTP 200，详细依赖与默认口令探针通过。只读确认 `lead_mining_hits.complete DEFAULT false`；固定 5,000 条发布前记录按 ID 与租户比对，complete、degraded 无变化、无缺失，没有重写旧证据。
+- **自然消息覆盖**：窗口从新容器实际启动起算；12:10:30 首次采样为空，12:13:26 扩展只读采样为 hub 16、trace 45、judgement 0，均未触达查询上限，16 条 hub 全部纳入样本。全部为 SageX 群入站文本（QQ 15、个人微信 1），完整身份、逐消息 ingest=ok 与 inbox_sync=ok 各 16；15 条发生于上线后，1 条保留早于启动的发生时间。13 条 AI 跳过 trace 中，只有 11 条消息具有完整身份精确关联的 `sagex_notification` 跳过证据，另 5 条没有逐消息 AI 决策证据，不按同轮 trace 外推。
+- **未覆盖分支**：该窗口无 LLM 调用、线索判定、出站或精确 ACK。账号 10、11 均启用并绑定线索智能体，但未绑定自动回复智能体；尚无非 SageX、私聊或媒体正向样本。链 A 与接入、Inbox 同步已取得本轮证据，线索命中、AI 回复、出站和精确 ACK 正向验收仍未覆盖。历史 ACK 不计入本轮；没有模拟消息、启用回复绑定或为填补验收修改生产配置。
+- **检查限制**：audit 中缺少覆盖率文件的可选项、缺少本地服务的默认口令探针仍为跳过，另有五项跨仓端口对比警告；生产探针有独立通过证据。graphify 刷新因本地缺少 Python 模块未完成，未记为成功。
+- **证据与后续**：仓外 `production-journey-20261202/release-repair-20261202-090743/` 保留 `entrypoint-normal-deployment-result.json`、完整 Go 日志、`entrypoint-postdeploy-runtime.json`、固定历史标记、首次自然窗口、`entrypoint-postdeploy-natural-closeout.json` 与 `entrypoint-natural-closeout-interpretation.json`。业务覆盖与旧观察边界详见[当日消息旅程观察](2026-12-02-MESSAGE-JOURNEY-OBSERVATION.md)。本条只登记链 A，不代表扩展或客户端视觉验收。
+
 ## 2026-12-01 · 四链路发布后的生产修复与 QQ/SageX 收口
 
 - **webhook_events 缺列**：生产表来自 007，缺 `recovery_attempts/last_error/dead_lettered_at`，恢复扫描持续 42703。新增并执行 `migrations/112_webhook_events_recovery_columns.sql` 幂等补列 + 索引；复核三列存在，日志报错归零。

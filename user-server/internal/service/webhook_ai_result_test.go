@@ -241,6 +241,7 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 				t.Fatalf("准备已经送达的标准答案失败：%v", err)
 			}
 			enabled, agentID := true, uint(99)
+			seedCanonicalAccountReplyPolicy(t, database, fixtureTenant, accountID, agentID)
 			orch.engine.SetFAQService(newFAQServiceForFastPath([]model.FAQEntry{{
 				ID: 99, AgentID: &agentID, Enabled: &enabled, Question: question, Answer: firstReply,
 				Keywords: []string{"标准版", "部署", "配置"}, Confidence: 0.99, Intent: IntentGreeting,

@@ -14,23 +14,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// outboundReclaimInterval 出站回收巡检周期。卡住消息的判定阈值由
-// OutboundReclaimTask（claimTimeout / staleAfter）决定，这里只控制扫描频率。
 const outboundReclaimInterval = 2 * time.Minute
 
-// startTenantScopedOutboundReclaim 在 DB 就绪后接上此前只打 disabled 信号的出站回收。
-//
-// 为什么按租户扫：OutboundDeliveryService.ReclaimOutbound 强制要求普通租户上下文，
-// 且明确拒绝 system scope（tenant_scope_invalid）；因此不能用一条系统级全表扫描。
-// 租户清单取自 channel_accounts 中已有识别码的行——只有这些租户才可能有桥接出站，
-// 既避免无租户上下文误扫，也避免在从未配置渠道的租户上空跑。
 func startTenantScopedOutboundReclaim(gormDB *gorm.DB) {
 	if gormDB == nil {
 		service.ReportOutboundReclaimDisabled()
 		return
 	}
 
-	// 列租户是平台级只读查询，与 migration/备份同类，走 system scope 豁免。
 	scanCtx := tenant.WithSystemScope(context.Background())
 	var tenantIDs []uint
 	if err := gormDB.WithContext(scanCtx).
@@ -49,7 +40,10 @@ func startTenantScopedOutboundReclaim(gormDB *gorm.DB) {
 
 	task := service.NewOutboundReclaimTask(
 		repository.NewMessageHubRepositoryWithDB(gormDB),
-		service.NewBridgeAccountOutboundAuthorizerForDB(gormDB),
+		service.NewBridgeAccountOutboundAuthorizerWithRepositories(
+			repository.NewChannelAccountRepositoryWithDB(gormDB),
+			repository.NewChannelRepositoryWithDB(gormDB),
+		),
 	)
 	utils.SafeGo(context.Background(), "outbound_reclaim.loop", func(ctx context.Context) {
 		ticker := time.NewTicker(outboundReclaimInterval)

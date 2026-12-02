@@ -74,7 +74,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 		ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p, hubMsg, &IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: sender1, OneID: sender1, Content: c01Question, MessageID: evt1,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 	}()
 	cs04WaitFor(t, "AI 腿进入引擎（生成窗口开启）", entered)
 
@@ -144,7 +144,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 	ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p2, hubMsg2, &IncomingContext{
 		Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 		SenderID: sender2, Content: c01Question, MessageID: evt2,
-	}, nil)
+	}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	var out2 []*model.MessageHub
 	if err := db.Where("conversation_id = ? AND direction = ?", conv2, "outbound").Find(&out2).Error; err != nil {

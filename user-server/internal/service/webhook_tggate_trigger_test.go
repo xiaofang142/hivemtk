@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -59,6 +60,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			db := setupChannelFullDB(t)
 			tag := fmt.Sprintf("tggate-%d", time.Now().UnixNano())
 			accountID := tgGateTestAccount(t, db, tag)
+			ctx := seedCanonicalPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", accountID, c01ReplyAgentID)
 			salesEntry := batchKSalesEngineEntryCounter(t)
 
 			ws := NewWebhookService()
@@ -73,18 +75,19 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			// 私聊正文非空 ⇒ 一定走到 e.polisher.Polish（唯一无条件解引用的注入位），要给真的。
 			ws.SetSalesEngine(context.Background(), &SalesEngine{polisher: NewHumanizePolisher()})
 			// 前置 2：这一家的账号级开关必须真放行，否则「0 次」的红因落在开关而不是守卫。
-			if !ws.shouldTriggerAI(context.Background(), ChannelTelegram, accountID) {
+			if !ws.shouldTriggerAI(ctx, ChannelTelegram, accountID) {
 				t.Fatalf("前置不成立：Telegram 账号 %s 的 AIAgentEnabled 没让 shouldTriggerAI 放行", accountID)
 			}
 
 			raw := []byte(`{"update_id":1,"message":{"message_id":100,"from":{"id":67890,` +
 				`"first_name":"Gate"},"chat":{"id":12345,"type":"private","title":""},` +
 				`"date":1700000000,"text":"` + c.text + `"}}`)
-			payload, err := ws.ParsePayload(context.Background(), ChannelTelegram, raw)
+			payload, err := ws.ParsePayload(ctx, ChannelTelegram, raw)
 			if err != nil {
 				t.Fatalf("telegram ParsePayload: %v", err)
 			}
 			evt := &model.WebhookEvent{
+				TenantID: tenant.DefaultTenantID,
 				Platform: string(ChannelTelegram), EventID: payload.EventID, EventType: "message",
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}
@@ -93,7 +96,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			}
 
 			base := salesEntry()
-			ws.handleJob(context.Background(), &webhookJob{
+			ws.handleJob(ctx, &webhookJob{
 				event: evt, raw: raw, channel: ChannelTelegram, account: accountID, payload: payload,
 			})
 

@@ -146,6 +146,7 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		account := &model.ChannelAccount{
 			TenantID: 501, ChannelID: channel.ID, Name: "lead-" + string(platform), Type: "dm", Status: 1,
 			IdentifyCode: "lead-platform-" + string(platform), LeadMiningAgentID: &agentID,
+			PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 1, GroupLeadEnabled: false,
 			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 		}
 		if err := database.WithContext(ctx).Create(account).Error; err != nil {

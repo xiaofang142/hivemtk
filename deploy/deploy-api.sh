@@ -1,27 +1,4 @@
 #!/usr/bin/env bash
-# 链 A：API 发布线上（user-server → mtk-prod）
-#
-# 权威口径见 docs/operations/RELEASE-PIPELINE.md §1。本脚本把该链从「人工 SSH 敲命令」
-# 固化为可重复、带回滚的执行器。**只动 user-server**，不碰 platform-server / user-web。
-#
-# 用法：
-#   deploy/deploy-api.sh                 # 变更驱动：检测到 user-server 有未发布提交才部署
-#   deploy/deploy-api.sh --force         # 跳过变更门（例如线上二进制与台账不一致需对齐）
-#   deploy/deploy-api.sh --dry-run       # 只打印计划与预检结果，不改动任何线上状态（含一次只读 SSH 探测收敛基线）
-#   deploy/deploy-api.sh --skip-tests    # 跳过 go test（默认跑，DB 门禁失败会单独列出）
-#
-# 前置条件：
-#   - 本机 ~/.ssh/config 有 Host mtk-prod 且 BatchMode 免密可用
-#   - 本机 go 工具链；交叉编译产物 CGO_ENABLED=0 GOOS=linux GOARCH=amd64（线上 x86_64）
-#
-# 安全设计（按重要性排序）：
-#   1. 上传前 sha256 双端校验，防半截文件进生产
-#   2. 重建前先把线上镜像打 mtk-user-server:rollback-<时间戳> 标签（沿用线上既有约定）
-#   3. 二进制整份备份为 user-server.bak-<时间戳>
-#   4. 健康检查失败自动回滚（恢复 .bak 二进制 → 重建 → 重启），仍失败则回滚镜像标签
-#   5. 部署成功后写 deploy/.api-deploy-state.json 作为下次变更门的基线
-#   6. 验收段跑默认口令探针（2026-11-16 审计 P1-2）：公开 seed 口令仍能登录 ⇒ 台账记 fail，
-#      下一轮部署变更门阻断（--force 显式放行；探针红灯不回滚——要修的是口令不是本次发布）
 
 set -Eeuo pipefail
 
@@ -29,7 +6,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SERVER_DIR="${REPO_ROOT}/user-server"
 
-# ---- 线上拓扑（2026-11-13 实测，勿臆测；变更须同步 PROD_TOPOLOGY_CHANGES.md）----
 SSH_HOST="${HIVE_SSH_HOST:-mtk-prod}"
 REMOTE_DIR="${HIVE_REMOTE_DIR:-/www/wwwroot/hivemtk/user-server}"
 COMPOSE_SERVICE="${HIVE_COMPOSE_SERVICE:-user-server}"
@@ -47,25 +23,33 @@ for arg in "$@"; do
     --force) FORCE=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --skip-tests) SKIP_TESTS=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help)
+      cat <<'EOF'
+链 A：API 发布线上（user-server → mtk-prod）
+用法：deploy/deploy-api.sh [--force] [--dry-run] [--skip-tests]
+  默认            变更驱动，执行 go vet 和完整 make test-go 后发布
+  --force         跳过变更门
+  --dry-run       执行预检与构建，不上传或重建生产容器
+  --skip-tests    跳过测试，不用于正常完整发布验收
+前置：mtk-prod SSH 免密、本机 Go 与 make、真实 PostgreSQL 测试凭证。
+发布流程与回滚说明：docs/operations/RELEASE-PIPELINE.md
+EOF
+      exit 0
+      ;;
     *) echo "未知参数：$arg" >&2; exit 2 ;;
   esac
 done
 
 log()  { printf '\033[36m[deploy]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[32m[  ok  ]\033[0m %s\n' "$*"; }
-# warn 走 stderr：remote_read 等函数的 stdout 会被 $(...) 捕获并写进 state JSON，
-# 任何 warn 混入都会产生非法 JSON（2026-11-26 二次审核故障注入实测复现）。
 warn() { printf '\033[33m[ warn ]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31m[ FAIL ]\033[0m %s\n' "$*" >&2; exit 1; }
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOCAL_BIN="/tmp/hivemtk-user-${STAMP}"
 
-# 远端执行统一入口：过滤 SSH 的 post-quantum 警告噪音
 rsh() { ssh -o BatchMode=yes -o ConnectTimeout=15 "${SSH_HOST}" "$@" 2>/dev/null; }
 
-# ---------------------------------------------------------------- 预检 1：git 状态
 cd "${REPO_ROOT}"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ "${BRANCH}" = "master" ] || die "当前分支 ${BRANCH}，线上只从 master 发布（先合并再发布）"
@@ -75,7 +59,6 @@ HEAD_SHORT="$(git rev-parse --short HEAD)"
 UNCOMMITTED="$(git status --porcelain -- user-server/ | wc -l | tr -d ' ')"
 [ "${UNCOMMITTED}" = "0" ] || die "user-server/ 有 ${UNCOMMITTED} 个未提交改动——未提交的代码不许发布线上"
 
-# 双远端（gitee-upstream + upstream）下 @{u} 有歧义，改用「HEAD 是否已被任一远端包含」
 PUSHED_TO_REMOTE="$(git branch -r --contains HEAD 2>/dev/null | grep -c . || true)"
 if [ "${PUSHED_TO_REMOTE}" = "0" ]; then
   warn "HEAD 尚未 push 到任何远端；先 push 再发布（保证线上代码=仓库代码）"
@@ -84,15 +67,11 @@ else
   ok "HEAD 已被远端包含（$(git branch -r --contains HEAD 2>/dev/null | tr -d ' ' | paste -sd, -)）"
 fi
 
-# ---------------------------------------------------------------- 预检 2：变更门
 LAST_SHA=""
 if [ -f "${STATE_FILE}" ]; then
   LAST_SHA="$(sed -n 's/.*"deployed_sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "${STATE_FILE}" | head -1)"
 fi
 
-# 默认口令红灯阻断（2026-11-16 审计 P1-2）：上一轮部署验收段探出「仓库公开口令仍能登录」
-# 却没有先修掉，就不再放行新部署——防止"一边发新功能、一边 admin 用公开口令裸奔"。
-# --force 可跳过（与既有门同一语义：显式确认后由人工负责）。
 if [ -f "${STATE_FILE}" ] && [ "${FORCE}" = "0" ] && [ "${DRY_RUN}" = "0" ]; then
   PREV_PROBE="$(sed -n 's/.*"default_credential_probe"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "${STATE_FILE}" | head -1)"
   if [ "${PREV_PROBE}" = "fail" ]; then
@@ -108,8 +87,6 @@ if [ -n "${LAST_SHA}" ]; then
 fi
 
 if [ -z "${LAST_SHA}" ]; then
-  # 无台账基线：不允许盲发。--force 意味着"我确认要发"，此时以服务器二进制时间为基线
-  # 重新收敛（保守：宁可多发一次，不可漏发）。
   warn "无部署台账基线（deploy/.api-deploy-state.json 缺失）"
   { [ "${FORCE}" = "1" ] || [ "${DRY_RUN}" = "1" ]; } || die "首次部署必须显式 --force（确认线上现状后由人工放行）"
   LAST_SHA="$(git rev-list -1 --before="$(rsh "stat -c %y ${REMOTE_DIR}/user-server 2>/dev/null | cut -d. -f1" || echo '2026-11-12 17:07')" HEAD)"
@@ -130,18 +107,14 @@ else
   printf '%s\n' "${CHANGED_COMMITS}" | sed 's/^/    /'
 fi
 
-# ---------------------------------------------------------------- 预检 3：构建与测试
 log "本地预检：go vet"
 ( cd "${SERVER_DIR}" && go vet ./... ) || die "go vet 不过，不发布"
 
 if [ "${SKIP_TESTS}" = "0" ]; then
-  log "本地预检：go test（DB 门禁类失败单独列出，不算阻断）"
-  # FA-RELEASE-01：每次运行私有日志（并发预检不串证据），退出码用 PIPESTATUS 保留。
+  log "本地预检：make test-go（真实 DB 预检，全包、禁缓存、串行、既定 30 分钟预算）"
   TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/gotest-deploy.XXXXXX")"
-  # 不要用 trap ... RETURN：随后 source test_gate.sh 会在 sourced 脚本返回时触发
-  # RETURN trap，提前删掉 TEST_LOG，导致 gate_verdict 读不到日志而误判 BLOCK。
   set +e
-  ( cd "${SERVER_DIR}" && go test ./internal/... ./cmd/... 2>&1 ) | tee "${TEST_LOG}" | tail -3
+  ( cd "${REPO_ROOT}" && make test-go 2>&1 ) | tee "${TEST_LOG}" | tail -3
   TEST_RC="${PIPESTATUS[0]}"
   set -e
 
@@ -176,21 +149,18 @@ if [ "${DRY_RUN}" = "1" ]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- 步骤 1：线上现状快照
 log "读取线上现状"
 REMOTE_BIN_SHA="$(rsh "sha256sum ${REMOTE_DIR}/user-server | cut -d' ' -f1" || true)"
 REMOTE_IMAGE_ID="$(rsh "docker inspect --format '{{.Id}}' ${IMAGE_NAME}:latest" || true)"
 RUNNING_IMAGE="$(rsh "docker inspect --format '{{.Image}}' ${CONTAINER_NAME}" || true)"
 log "线上二进制 sha256=${REMOTE_BIN_SHA:0:16}… 运行镜像=${RUNNING_IMAGE:7:19}"
 
-# ---------------------------------------------------------------- 步骤 2：上传（sha256 双端校验）
 log "上传二进制到 ${SSH_HOST}:${REMOTE_DIR}/user-server.new"
 scp -q -o BatchMode=yes "${LOCAL_BIN}" "${SSH_HOST}:${REMOTE_DIR}/user-server.new" || die "scp 失败"
 REMOTE_NEW_SHA="$(rsh "sha256sum ${REMOTE_DIR}/user-server.new | cut -d' ' -f1")"
 [ "${REMOTE_NEW_SHA}" = "${LOCAL_SHA}" ] || { rsh "rm -f ${REMOTE_DIR}/user-server.new"; die "上传后 sha256 不一致（${REMOTE_NEW_SHA}≠${LOCAL_SHA}），已删除半截文件"; }
 ok "双端 sha256 一致"
 
-# ---------------------------------------------------------------- 步骤 3：备份（镜像标签 + 二进制）
 log "备份线上现状（rollback-${STAMP}）"
 rsh "docker tag ${IMAGE_NAME}:latest ${IMAGE_NAME}:rollback-${STAMP}" || warn "打镜像 rollback 标签失败（不影响继续，二进制 .bak 仍可回滚）"
 rsh "cp -p ${REMOTE_DIR}/user-server ${REMOTE_DIR}/user-server.bak-${STAMP}" || die "二进制备份失败，中止（不覆盖生产）"
@@ -211,12 +181,10 @@ rollback() {
   die "部署失败已回滚：${1:-未知原因}"
 }
 
-# ---------------------------------------------------------------- 步骤 4：就位 + 重建
 log "二进制就位并重建容器"
 rsh "cd ${REMOTE_DIR} && mv user-server.new user-server && chmod +x user-server" || rollback "二进制就位失败"
 rsh "cd ${REMOTE_DIR} && docker compose up -d --build ${COMPOSE_SERVICE}" || rollback "compose up -d --build 失败"
 
-# ---------------------------------------------------------------- 步骤 5：健康检查
 log "健康检查（最多 60s）"
 HEALTHY=0
 for i in $(seq 1 30); do
@@ -227,16 +195,10 @@ done
 [ "${HEALTHY}" = "1" ] || rollback "健康检查 60s 未过：${BODY:-空响应}"
 ok "容器内健康检查通过"
 
-# 公开域名侧确认（nginx → 8204）
 PUBLIC_BODY="$(curl -sf --max-time 10 "${HEALTH_URL_PUBLIC}" || true)"
 echo "${PUBLIC_BODY}" | grep -q '"status":"ok"' || warn "公网 ${HEALTH_URL_PUBLIC} 未取到 ok（可能 CDN/缓存，稍后复验）"
 ok "公网健康检查：${PUBLIC_BODY:-（见 warn）}"
 
-# ---------------------------------------------------------------- 步骤 5.5：默认口令探针
-# 「仓库公开的口令还能不能登进这套实例」（2026-11-16 审计 P1-2）。探针默认只发 1 次尝试
-# （seed 公开值，脚本自带防爆破锁预算），对公网域名打——公网侧绿才代表外部攻击面也绿。
-# rc 口径：0=公开口令不认（绿）/ 1=仍能登录（红，记台账，下一轮变更门阻断）/ 2=未得出结论
-# （服务不可达或触锁，不猜绿也不假红）。红灯不回滚：换口令修的不是这次部署引入的问题。
 PROBE_SCRIPT="${SCRIPT_DIR}/../scripts/check-admin-default-credential.sh"
 PROBE_URL="${HEALTH_URL_PUBLIC%/api/health}"
 PROBE_STATUS="inconclusive"
@@ -254,13 +216,6 @@ else
   printf '%s\n' "${PROBE_OUT}" | tail -3
 fi
 
-# ---------------------------------------------------------------- 步骤 6：证据 + 台账
-# 容器刚重建后 ssh/docker inspect 偶发抖动（实测一次部署在此处 rc=255 提前退出，
-# 二进制/健康检查都已成功但 state 未写，导致下次重复发布）。这里改为带重试的读数，
-# 且失败不阻断：用已校验的上传值兜底，保证 state 一定落盘、脚本返回 0。
-# fallback 来源须可追溯——REMOTE_NEW_SHA 是步骤 2 双端校验过的上传产物，不是猜测值。
-# 命令替换 $(remote_read ...) 在子 shell 执行，局部变量改动传不回父 shell，
-# 因此 fallback 标签写入临时文件供写 state 时读取。
 READ_FALLBACKS_FILE="$(mktemp "${TMPDIR:-/tmp}/deploy-fallback.XXXXXX")"
 : > "${READ_FALLBACKS_FILE}"
 remote_read() {
@@ -274,10 +229,8 @@ remote_read() {
   printf '%s\n' "${label}" >> "${READ_FALLBACKS_FILE}"
   printf '%s' "${fallback}"
 }
-# 镜像 id 无可靠兜底（tag 不是 id），用空串让 state 明确记 unknown，不伪装成 sha256。
 NEW_IMAGE="$(remote_read "运行镜像" "docker inspect --format '{{.Image}}' ${CONTAINER_NAME}" "")"
 STARTED_AT="$(remote_read "容器启动时间" "docker inspect --format '{{.State.StartedAt}}' ${CONTAINER_NAME}" "")"
-# 二进制 sha 用步骤 2 已双端校验过的上传值兜底（等价于部署后回读，且来源可追溯）。
 REMOTE_SHA_AFTER="$(remote_read "远端二进制 sha256" "sha256sum ${REMOTE_DIR}/user-server | cut -d' ' -f1" "${REMOTE_NEW_SHA}")"
 
 cat > "${STATE_FILE}" <<EOF
@@ -287,7 +240,7 @@ cat > "${STATE_FILE}" <<EOF
   "remote_binary_sha256": "${REMOTE_SHA_AFTER}",
   "image_id": "${NEW_IMAGE:-unknown}",
   "container_started_at": "${STARTED_AT:-unknown}",
-  "verify_note": "$({ [ -s "${READ_FALLBACKS_FILE}" ] && printf 'fallback: %s（ssh 读数失败，值来源见脚本注释）' "$(paste -sd, "${READ_FALLBACKS_FILE}")"; } || true)",
+  "verify_note": "$({ [ -s "${READ_FALLBACKS_FILE}" ] && printf 'fallback: %s（ssh 读数失败，值来源见 RELEASE-PIPELINE.md）' "$(paste -sd, "${READ_FALLBACKS_FILE}")"; } || true)",
   "rollback_image_tag": "${IMAGE_NAME}:rollback-${STAMP}",
   "rollback_binary": "${REMOTE_DIR}/user-server.bak-${STAMP}",
   "default_credential_probe": "${PROBE_STATUS}",
@@ -297,7 +250,6 @@ $(printf '%s\n' "${CHANGED_COMMITS}" | sed 's/[\\"]/\\&/g; s/^/    "/; s/$/",/' 
 }
 EOF
 
-# state 是下次变更门的唯一事实来源，必须可解析；非法 JSON 立即暴露而不是留到下次发布。
 python3 -m json.tool "${STATE_FILE}" >/dev/null 2>&1 || die "部署 state JSON 非法（${STATE_FILE}），发布已完成但台账写入失败，请人工核对"
 rm -f "${READ_FALLBACKS_FILE}"
 ok "部署 state JSON 校验通过"

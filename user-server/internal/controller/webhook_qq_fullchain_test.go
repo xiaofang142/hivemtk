@@ -24,6 +24,7 @@ import (
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/featureflag"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
@@ -242,6 +243,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.QQAccount{},
 		&model.MessageHub{},
 		&model.DelayedOutboundReply{},
@@ -281,6 +283,12 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	identity := seedWebhookIdentifyAccount(t, database, "qq", acc.ID)
 	platform.IdentifyCode = identity.IdentifyCode
+	mapping := model.PlatformChannelAccount{
+		TenantID: identity.TenantID, Platform: "qq", PlatformAccountID: acc.ID, ChannelAccountID: identity.ID,
+	}
+	if err := database.Create(&mapping).Error; err != nil {
+		t.Fatalf("seed platform account mapping: %v", err)
+	}
 
 	// SOP 模板模拟 AI：LayerRouter SOP 分支 SkipLLM（无需 LLM 的官方零依赖旁路）。
 	// 触发条件：AgentID>0 + Intent(价格咨询) + 高置信 SOP 模板 → 模板渲染即回复。
@@ -292,6 +300,20 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	if err := database.Create(&agent).Error; err != nil {
 		t.Fatalf("seed ai agent: %v", err)
+	}
+	policy := database.Model(&model.ChannelAccount{}).Where("tenant_id = ? AND id = ?", identity.TenantID, identity.ID).Updates(map[string]any{
+		"auto_reply_agent_id": agent.ID, "group_reply_enabled": true, "private_reply_enabled": true,
+	})
+	if policy.Error != nil || policy.RowsAffected != 1 {
+		t.Fatalf("seed canonical reply policy: rows=%d err=%v", policy.RowsAffected, policy.Error)
+	}
+	for _, isGroup := range []bool{false, true} {
+		decision, err := service.NewAccountMessageGate().Decide(tenant.WithTenantID(context.Background(), identity.TenantID), service.AccountMessageScope{
+			Namespace: service.AccountNamespacePlatform, Platform: "qq", AccountID: fmt.Sprint(acc.ID), CanonicalAccountID: identity.ID, IsGroup: isGroup,
+		}, service.AccountMessageReply)
+		if err != nil || !decision.Enabled || decision.AgentID != agent.ID {
+			t.Fatalf("QQ reply policy fixture: group=%t decision=%+v err=%v", isGroup, decision, err)
+		}
 	}
 	binding := model.ChannelAgentBinding{
 		ChannelType: "qq", AccountID: fmt.Sprintf("%d", acc.ID), AgentID: agent.ID,

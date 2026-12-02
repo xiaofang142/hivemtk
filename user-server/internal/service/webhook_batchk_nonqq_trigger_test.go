@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -112,7 +113,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			body: func(tag string) []byte {
 				return []byte(`{"schema":"2.0","header":{"event_type":"im.message.receive_v1",` +
 					`"app_id":"a","event_id":"e-k-` + tag + `","token":"v"},"event":{` +
-					`"sender":{"sender_id":{"open_id":"ou-k-` + tag + `"}},` +
+					`"sender":{"sender_type":"user","sender_id":{"open_id":"ou-k-` + tag + `"}},` +
 					`"message":{"message_id":"om-k-` + tag + `","chat_id":"oc-k-` + tag +
 					`","chat_type":"p2p","message_type":"text","content":"{\"text\":\"飞书正文\"}"}}}`)
 			},
@@ -142,6 +143,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			db := setupChannelFullDB(t)
 			tag := fmt.Sprintf("k-nonqq-%d", time.Now().UnixNano())
 			accountID := batchKNonQQAccount(t, db, c.channel, tag)
+			ctx := seedCanonicalPlatformReplyPolicy(t, db, tenant.DefaultTenantID, c.platform, accountID, c01ReplyAgentID)
 
 			salesEntry := batchKSalesEngineEntryCounter(t)
 
@@ -163,17 +165,18 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			// （去 AI 痕迹/符号/截断/个性化），不碰 LLM、不碰网络。
 			ws.SetSalesEngine(context.Background(), &SalesEngine{polisher: NewHumanizePolisher()})
 			// 前置 2：这一家的账号级开关必须真放行，否则红因落在开关而不是触发归属。
-			if !ws.shouldTriggerAI(context.Background(), c.channel, accountID) {
+			if !ws.shouldTriggerAI(ctx, c.channel, accountID) {
 				t.Fatalf("前置不成立：%s 账号 %s 的 AIAgentEnabled 没让 shouldTriggerAI 放行，"+
 					"后面的\"恰好 1 次\"没有意义（这一格测的是开关接线，不是触发归属）", c.channel, accountID)
 			}
 
 			raw := c.body(tag)
-			payload, err := ws.ParsePayload(context.Background(), c.channel, raw)
+			payload, err := ws.ParsePayload(ctx, c.channel, raw)
 			if err != nil {
 				t.Fatalf("%s ParsePayload: %v", c.channel, err)
 			}
 			evt := &model.WebhookEvent{
+				TenantID: tenant.DefaultTenantID,
 				Platform: string(c.channel), EventID: payload.EventID, EventType: c.eventType,
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}
@@ -186,7 +189,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			base := salesEntry()
 
 			// 生产入口是 Receive → 队列 → handleJob；这里直调 handleJob，被测判据就在该函数体内。
-			ws.handleJob(context.Background(), &webhookJob{
+			ws.handleJob(ctx, &webhookJob{
 				event: evt, raw: raw, channel: c.channel, account: accountID, payload: payload,
 			})
 

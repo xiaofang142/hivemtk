@@ -119,18 +119,19 @@ func newC01EmptyReplyDispatcher(t *testing.T) *llm.Dispatcher {
 // 渠道名冻结为规范名 douyin；douyin_web 是桥端别名，bridge.NormalizeBridgeChannel
 // 在 HTTP 入口归一为 douyin（bridge/channel.go），本样本按归一后的名字进管道。
 const (
-	c01Channel   = "douyin"
-	c01MsgType   = "text"
-	c01TenantA   = uint(501)
-	c01TenantB   = uint(502)
-	c01AccountA1 = "1" // 租户 A 的 canonical 抖音账号 ID
-	c01AccountB1 = "2" // 租户 B 的对照入站账号 ID（同内容不串）
-	c01ConvA     = "cs01-conv-a1-001"
-	c01ConvB     = "cs01-conv-b1-001"
-	c01CustA     = "cs01-openid-a-001" // douyin open_id（客户身份来源）
-	c01CustB     = "cs01-openid-b-001"
-	c01EventA    = "cs01-evt-a-0001"
-	c01EventB    = "cs01-evt-b-0001"
+	c01ReplyAgentID = uint(91)
+	c01Channel      = "douyin"
+	c01MsgType      = "text"
+	c01TenantA      = uint(501)
+	c01TenantB      = uint(502)
+	c01AccountA1    = "1" // 租户 A 的 canonical 抖音账号 ID
+	c01AccountB1    = "2" // 租户 B 的对照入站账号 ID（同内容不串）
+	c01ConvA        = "cs01-conv-a1-001"
+	c01ConvB        = "cs01-conv-b1-001"
+	c01CustA        = "cs01-openid-a-001" // douyin open_id（客户身份来源）
+	c01CustB        = "cs01-openid-b-001"
+	c01EventA       = "cs01-evt-a-0001"
+	c01EventB       = "cs01-evt-b-0001"
 
 	c01FAQMarker = "CS01-FAQ-5199"
 	c01FAQAnswer = "【知识库#" + c01FAQMarker + "】我们的标准版套餐价格是 1999 元/年，含全部基础功能。"
@@ -164,7 +165,7 @@ func c01DouyinSampleEvent(eventID, conv, sender, accountID, content string) *mod
 		MsgType:        c01MsgType,
 		Content:        content,
 		ConversationID: conv,
-		Extra:          map[string]any{"account_id": accountID},
+		Extra:          map[string]any{"account_id": accountID, "account_namespace": AccountNamespaceChannel},
 		Timestamp:      c01EventTime(),
 	}
 }
@@ -183,6 +184,7 @@ func c01InboundHub(eventID, conv, sender, accountID, content string) *model.Mess
 		MsgType:        c01MsgType,
 		IsRead:         true,
 		SentAt:         c01EventTime(),
+		Extra:          map[string]any{"account_namespace": AccountNamespaceChannel},
 	}
 }
 
@@ -237,6 +239,7 @@ func c01SetupAIForTenant(t *testing.T, fixtureTenant uint, rag *fakeRAGSearcher,
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, fixtureTenant, c01Channel, "cs01-a1"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}
+	seedCanonicalAccountReplyPolicy(t, database, fixtureTenant, c01AccountA1, c01ReplyAgentID)
 
 	engine := NewSalesEngine(
 		newC01LLMDispatcher(t),
@@ -314,7 +317,7 @@ func TestSmartCS01_SampleA_KnowledgeHit_AIReplyApprovedOutbound(t *testing.T) {
 	ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p, hubMsg, &IncomingContext{
 		Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 		SenderID: c01CustA, Content: c01Question, MessageID: c01EventA,
-	}, nil)
+	}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	// 契约②：检索可计数、可追溯。
 	if rag.calls < 1 {
@@ -414,7 +417,7 @@ func TestSmartCS01_SampleB_LowConfidence_TransferToHuman_NoAIOutbound(t *testing
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: qLow, MessageID: evt,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	// 契约①：检索发生过且无命中；决策为转人工（原因可查）。
 	if rag.calls < 1 {
@@ -498,6 +501,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs01-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 empty canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}
+	seedCanonicalAccountReplyPolicy(t, database, c01TenantA, c01AccountA1, c01ReplyAgentID)
 
 	rag := &fakeRAGSearcher{} // 有检索无命中：空输出不得被算作知识命中
 	engine := NewSalesEngine(newC01EmptyReplyDispatcher(t), fakeIntentRecognizer{}, fakeMemory{}, fakeSOP{}, rag, fakeScript{}, fakeCustomerLookup{})
@@ -524,7 +528,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: c01Question, MessageID: evt,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	// 契约①：恰 1 条降级出站行（pending；本腿不认领 ⇒ delivered=0）。
 	out := c01OutboundRows(t, database, conv)

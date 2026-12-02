@@ -60,6 +60,7 @@ func cs02SetupEmptyEngine(t *testing.T, rag *fakeRAGSearcher) (*WebhookService, 
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs02-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS02 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}
+	seedCanonicalAccountReplyPolicy(t, database, c01TenantA, c01AccountA1, c01ReplyAgentID)
 	engine := NewSalesEngine(newC01EmptyReplyDispatcher(t), fakeIntentRecognizer{}, fakeMemory{}, fakeSOP{}, rag, fakeScript{}, fakeCustomerLookup{})
 	orch := NewSmartCSOrchestrator(engine, DefaultOrchestratorConfig(), nil)
 	ws := NewWebhookService()
@@ -86,7 +87,7 @@ func TestCS02_ModelEmptyReply_DegradedRowCaliber(t *testing.T) {
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustEmpty, Content: c01Question, MessageID: evt,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	out := c01OutboundRows(t, database, cs02ConvEmpty)
 	if len(out) != 1 {
@@ -141,7 +142,7 @@ func TestCS02_Douyin_EngineFault_L3FallbackTransferToHuman(t *testing.T) {
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustFault, Content: c01Question, MessageID: evt,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	// 降级不是靠模型兜出来的：故障注入在引擎入口，检索一次都没发生。
 	if rag.calls != 0 {
@@ -207,7 +208,7 @@ func TestCS02_Douyin_EngineFault_L1BackupHandleRecovers(t *testing.T) {
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cs02CustFaultL1, Content: c01Question, MessageID: evt,
-		}, nil)
+		}, &AgentContext{AgentID: c01ReplyAgentID, EnableRAG: true})
 
 	// L1 兜回：备用 Handle 真跑了一轮（检索发生），回复照常出站。
 	if rag.calls < 1 {

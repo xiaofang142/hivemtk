@@ -10,8 +10,12 @@ import (
 )
 
 func TestAccountMessageGate_LegacyHelpersFailClosed(t *testing.T) {
-	if ModuleGateUnmigrated.Enabled() {
-		t.Fatal("unmapped account must not trigger a module")
+	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+		return nil, ErrChannelIdentityLegacyUnmatched
+	}}
+	decision, err := gate.Decide(tenant.WithTenantID(context.Background(), 7), AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "missing"}, AccountMessageReply)
+	if !errors.Is(err, ErrChannelIdentityLegacyUnmatched) || decision.Enabled {
+		t.Fatalf("unmapped account must fail closed: %+v %v", decision, err)
 	}
 	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9)}
 	repo := &moduleGateAccountRepoStub{available: true, account: account}
