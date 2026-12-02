@@ -57,15 +57,18 @@ export class OutboundDeliveryStore {
       .map(([key, record]) => this.validate(record, key));
   }
 
-  async save(row, { phase, status, error, settled = false }) {
+  async save(row, { phase, status, error, settled = false, target, digest }) {
     const claim = outboundClaim(row, this.scope);
     if (!phases.has(phase) || (phase === 'terminal' && !terminalStatuses.has(status))) throw new Error('outbound-state-invalid');
     const previous = await this.get(claim);
     if (previous && !sameOutboundClaim(previous.claim, claim)) throw new Error('outbound-claim-conflict');
+    if (previous && [...phases].indexOf(phase) < [...phases].indexOf(previous.phase)) throw new Error('outbound-phase-regression');
     if (previous?.phase === 'terminal' && (phase !== 'terminal' || previous.ack.status !== status || (previous.ack.error || '') !== (error || ''))) {
       throw new Error('outbound-terminal-conflict');
     }
     const record = { v: OUTBOUND_PROTOCOL, claim, phase, settled, updatedAt: Date.now() };
+    if (target || previous?.target) record.target = target || previous.target;
+    if (digest || previous?.digest) record.digest = digest || previous.digest;
     if (phase === 'terminal') record.ack = { ...claim, status, ...(error ? { error: String(error) } : {}) };
     await chrome.storage.local.set({ [this.key(claim)]: record });
     return record;

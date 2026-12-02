@@ -63,6 +63,19 @@ describe('耐久下行记录', () => {
     expect(JSON.stringify(values)).not.toContain('secret');
   });
 
+  it('阶段推进保留投递目标与摘要', async () => {
+    const store = new OutboundDeliveryStore(scope);
+    await store.save(claim, { phase: 'prepared', target: 'member', digest: 'hash-only' });
+    const record = await store.save(claim, { phase: 'permit-requested' });
+    expect(record).toMatchObject({ target: 'member', digest: 'hash-only' });
+  });
+
+  it('已申请许可的记录不能退回可发送阶段', async () => {
+    const store = new OutboundDeliveryStore(scope);
+    await store.save(claim, { phase: 'commit-attempted' });
+    await expect(store.save(claim, { phase: 'prepared' })).rejects.toThrow();
+  });
+
   it.each([
     { tenant_id: 0 }, { platform: '' }, { account_id: '' }, { conversation_id: '' },
     { claimed_at: '' }, { push_attempts: 0 }, { push_attempts: 1.5 }, { platform: 'weibo' },
