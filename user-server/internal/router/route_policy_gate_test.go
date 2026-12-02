@@ -319,6 +319,7 @@ func TestRouteGuardChain_ExternalCredentialRoutesKeepTheirOwnGuards(t *testing.T
 		"POST /api/channelbus/gateway",
 		"GET /api/channelbus/gateway",
 		"GET /api/channelbus/outbox",
+		"POST /api/channelbus/outbox/commit",
 		"POST /api/channelbus/outbox/ack",
 	} {
 		chain, ok := chains[key]
@@ -379,6 +380,14 @@ func TestRouteGuardChain_RetiredRoutesStayUnregistered(t *testing.T) {
 		"GET /api/channelbus/ws",
 		"GET /api/channelbus/outbox/sse",
 		"GET /api/channelbus/outbox/wake",
+		"POST /api/bridge/ingest",
+		"POST /api/bridge/gateway",
+		"GET /api/bridge/gateway",
+		"GET /api/bridge/outbox",
+		"POST /api/bridge/outbox/ack",
+		"GET /api/bridge/outbox/sse",
+		"GET /api/bridge/outbox/wake",
+		"GET /api/ws/channel",
 		"GET /api/messages",
 		"GET /api/messages/:id",
 	} {
