@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
 
@@ -35,17 +36,11 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 	return h
 }
 
-// TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate 并发边界：
-// 多 goroutine 并发认领同一批 pending（模拟多标签页/多扩展并发轮询）。
-// 修复前（无 FOR UPDATE SKIP LOCKED）同一行会被多个轮询同时认领 → 重复转发；
-// 修复后同一条只能被一个轮询认领 → 并集恰好覆盖全部 pending 且零重复。
 func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
-	// 本用例验证并发认领的去重性，不是下发限速；100 条一次性认领会撞默认
-	// 60/min 兜底（限速本身由 deliver_rate_limit_test 覆盖）。测试内显式关闭限速。
 	prevConfig := GlobalConfigParam()
 	SetGlobalForTest(&ConfigParamService{
 		cache: map[string]paramEntry{
@@ -111,28 +106,26 @@ func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 		}
 	}
 
-	var msgIDs []string
+	var rows []*model.MessageHub
 	for _, id := range order {
 		var h model.MessageHub
 		if err := db.First(&h, id).Error; err != nil {
 			t.Fatalf("取回已认领行失败: %v", err)
 		}
-		msgIDs = append(msgIDs, h.MsgID)
+		rows = append(rows, &h)
 	}
-	n, err := svc.AckOutboundDelivered(ctx, channel, accountID, msgIDs)
+	result, err := svc.AckOutboundClaims(ctx, channel, accountID, commitOutboundAckItems(t, svc, ctx, rows...))
 	if err != nil {
-		t.Fatalf("AckOutboundDelivered 失败: %v", err)
+		t.Fatalf("完整租约ACK失败: %v", err)
 	}
-	if int(n) != total {
-		t.Fatalf("期望确认 %d 条，实际 %d", total, n)
+	if result.AffectedCount != total {
+		t.Fatalf("期望确认%d条，实际 %+v", total, result)
 	}
 	if again, err := svc.ClaimPendingOutbound(ctx, channel, accountID, 10); err != nil || len(again) != 0 {
 		t.Fatalf("已 delivered 不应再认领，again=%d err=%v", len(again), err)
 	}
 }
 
-// TestInboxIngress_ClaimPendingOutbound_RespectsLimit 验证 limit 精确截断且按 id ASC 顺序、
-// 跨多轮耗尽全部 pending、空转返回 0。
 func TestInboxIngress_ClaimPendingOutbound_RespectsLimit(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -179,8 +172,6 @@ func TestInboxIngress_ClaimPendingOutbound_RespectsLimit(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_AckOutboundDelivered_CrossSession 跨会话同 msg_id：
-// 同一内容出现在多个会话（复合唯一索引允许），ack 一次应翻转该 (channel,account) 下所有匹配行。
 func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -251,8 +242,6 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_AckOutboundDelivered_OwnershipIsolation 归属隔离：
-// 账号 A 的 pending 行，账号 B 发起的 ack 不应触碰。
 func TestInboxIngress_AckOutboundDelivered_OwnershipIsolation(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -289,8 +278,6 @@ func TestInboxIngress_AckOutboundDelivered_OwnershipIsolation(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_AckOutboundDelivered_Idempotent 幂等与异常入参：
-// 已 delivered 再 ack 返回 0；空 msgIDs 返回 (0,nil)；不存在的 msg_id 返回 0。
 func TestInboxIngress_AckOutboundDelivered_Idempotent(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -323,8 +310,7 @@ func TestInboxIngress_AckOutboundDelivered_Idempotent(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_ClaimPendingOutbound_InflightThenAck 认领(inflight)后 ack 仍能翻转 inflight→delivered。
-func TestInboxIngress_ClaimPendingOutbound_InflightThenAck(t *testing.T) {
+func TestInboxIngress_ClaimPendingOutbound_CommitThenAck(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
@@ -347,15 +333,14 @@ func TestInboxIngress_ClaimPendingOutbound_InflightThenAck(t *testing.T) {
 	}
 	assertStatus(t, db, channel, accountID, conv, h.MsgID, "inflight")
 
-	n, err := svc.AckOutboundDelivered(ctx, channel, accountID, []string{h.MsgID})
-	if err != nil || int(n) != 1 {
-		t.Fatalf("ack inflight 应翻转 1 条，实际 (%d,%v)", n, err)
+	items := commitOutboundAckItems(t, svc, ctx, claimed...)
+	result, err := svc.AckOutboundClaims(ctx, channel, accountID, items)
+	if err != nil || result.AffectedCount != 1 {
+		t.Fatalf("提交许可后应确认1条，实际 (%+v,%v)", result, err)
 	}
 	assertStatus(t, db, channel, accountID, conv, h.MsgID, "delivered")
 }
 
-// TestInboxIngress_ClaimPendingOutbound_AckReclaimRace 模拟「认领→ack 丢失→超时回收→重认领→ack」：
-// 验证 at-least-once 重下发不丢消息，且迟到 ack 在回收重认领后仍能命中翻转。
 func TestInboxIngress_ClaimPendingOutbound_AckReclaimRace(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -389,9 +374,17 @@ func TestInboxIngress_ClaimPendingOutbound_AckReclaimRace(t *testing.T) {
 		t.Fatalf("回收重认领应返回同一行 id=%d，实际 %d", first[0].ID, again[0].ID)
 	}
 	assertStatus(t, db, channel, accountID, conv, h.MsgID, "inflight")
-	n, err := svc.AckOutboundDelivered(ctx, channel, accountID, []string{h.MsgID})
-	if err != nil || int(n) != 1 {
-		t.Fatalf("迟到 ack 应翻转 1 条，实际 (%d,%v)", n, err)
+	oldClaim := outboundAckClaim(t, first[0])
+	if err := svc.CommitOutboundClaim(ctx, channel, accountID, oldClaim); err == nil {
+		t.Fatal("被回收旧租约不得获得提交许可")
+	}
+	staleResult, err := svc.AckOutboundClaims(ctx, channel, accountID, []dto.BridgeOutboundAckItem{{BridgeOutboundClaim: oldClaim, Status: "unknown"}})
+	if err != nil || staleResult.AffectedCount != 0 || staleResult.Items[0].Status != "stale_claim" {
+		t.Fatalf("迟到旧租约不得确认接管后的行：result=%+v err=%v", staleResult, err)
+	}
+	result, err := svc.AckOutboundClaims(ctx, channel, accountID, commitOutboundAckItems(t, svc, ctx, again...))
+	if err != nil || result.AffectedCount != 1 {
+		t.Fatalf("当前接管租约应确认1条，实际 (%+v,%v)", result, err)
 	}
 	assertStatus(t, db, channel, accountID, conv, h.MsgID, "delivered")
 	if extra, err := svc.ClaimPendingOutbound(ctx, channel, accountID, 10); err != nil || len(extra) != 0 {
@@ -399,23 +392,8 @@ func TestInboxIngress_ClaimPendingOutbound_AckReclaimRace(t *testing.T) {
 	}
 }
 
-// TestInboxOutboundClaimTimeoutCoversBridgeSendBudget 认领超时下界必须 ≥ 桥端一次发送的最大预算。
-//
-// 杀掉的变异：把 InboxOutboundClaimTimeout 从 30s 砍到 5s（inbox_ingress_outbound.go:164）。
-// 今天这一列没有任何一条腿真钉着它：
-//   - sse_outbound_claim_b11_test.go:81/:280 两处写的是 `!= service.InboxOutboundClaimTimeout`，
-//     比的是常量自己 ⇒ 恒真，改任何数值都照样绿（它们锁的是「两条路径同源」，不是「这个值合理」）；
-//   - 唯一的数字腿 TestInboxIngress_ClaimPendingOutbound_AckReclaimRace 把 claimed_at 往回拨 60s
-//     再要求回收成功 ⇒ 只能抓到「变大」（>60s），往下改多少都不红。
-//
-// 为什么下界取 20s：桥端一次出站发送的预算是 sendOutboundTimeoutMs = 20000
-// （user-web/bridge/src/core/constants.js §9），扩展是**发完才 ack**；超时窗比它短 ⇒
-// 一条还在真实发送的行被回收成 pending 并被另一条路径重新认领 ⇒ 同一句话打给真实客户两遍
-// （§3 定性：双发是这条链路上唯一不可撤销的那一侧）。
-// 本腿只钉这一条地板：批3/B4 之后按文案长度上浮的动态预算（humanSendTimeoutMs，封顶 120s）
-// 是 §8.3 行 7「靠心跳续期」那条被拒绝的取舍的范围，不在这里假装已经覆盖。
 func TestInboxOutboundClaimTimeoutCoversBridgeSendBudget(t *testing.T) {
-	const bridgeSendBudgetMs = 20000 // 单一来源：constants.js BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs
+	const bridgeSendBudgetMs = 20000
 	bridgeSendBudget := time.Duration(bridgeSendBudgetMs) * time.Millisecond
 	if InboxOutboundClaimTimeout < bridgeSendBudget {
 		t.Fatalf("InboxOutboundClaimTimeout=%v < 桥端单次发送预算 %v：发送还没结束、ack 还没回来，"+
@@ -423,7 +401,6 @@ func TestInboxOutboundClaimTimeoutCoversBridgeSendBudget(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_ClaimPendingOutbound_GuardZeroNegative 入参守卫：limit<=0 返回 (nil,nil) 不panic。
 func TestInboxIngress_ClaimPendingOutbound_GuardZeroNegative(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {

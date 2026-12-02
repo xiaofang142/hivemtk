@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -69,7 +70,7 @@ func TestCompanionReclaim_PreservesFreshLeaseOnOldMessage(t *testing.T) {
 	if err := database.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	reclaimed, exhausted, aged, err := repo.ReclaimOutboundSweep(context.Background(), 30*time.Second, 7*24*time.Hour)
+	reclaimed, exhausted, aged, err := repo.ReclaimOutboundSweep(tenant.WithTenantID(context.Background(), row.TenantID), 30*time.Second, 7*24*time.Hour)
 	if err != nil || reclaimed != 0 || exhausted != 0 || aged != 0 {
 		t.Fatalf("活跃租约不得被年龄过期：reclaimed=%d exhausted=%d aged=%d err=%v", reclaimed, exhausted, aged, err)
 	}

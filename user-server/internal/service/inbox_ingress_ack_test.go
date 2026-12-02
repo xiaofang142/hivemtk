@@ -11,8 +11,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward 验证下发通道的服务端权威认领：
-// 同一条 pending 不会被两轮轮询重复拉取（根除重复转发）。
 func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -72,16 +70,13 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 		t.Fatalf("二次认领应取回 0 条（不能重复转发），实际 %d", len(claimed2))
 	}
 
-	var msgIDs []string
-	for _, m := range claimed1 {
-		msgIDs = append(msgIDs, m.MsgID)
-	}
-	n, err := svc.AckOutboundDelivered(ctx, channel, accountID, msgIDs)
+	items := commitOutboundAckItems(t, svc, ctx, claimed1...)
+	result, err := svc.AckOutboundClaims(ctx, channel, accountID, items)
 	if err != nil {
-		t.Fatalf("AckOutboundDelivered 失败: %v", err)
+		t.Fatalf("完整租约ACK失败: %v", err)
 	}
-	if n != 2 {
-		t.Fatalf("期望确认 2 条，实际 %d", n)
+	if result.AffectedCount != 2 {
+		t.Fatalf("期望确认2条，实际 %+v", result)
 	}
 
 	claimed3, err := svc.ClaimPendingOutbound(ctx, channel, accountID, 10)
@@ -93,8 +88,6 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_ClaimPendingOutbound_StaleReset 验证前端崩溃/ack 丢失导致 inflight 卡死时，
-// 超过认领超时后被惰性回收为 pending 并重下发（at-least-once 安全）。
 func TestInboxIngress_ClaimPendingOutbound_StaleReset(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
@@ -151,9 +144,6 @@ func TestInboxIngress_ClaimPendingOutbound_StaleReset(t *testing.T) {
 	}
 }
 
-// TestInboxIngress_InterceptEcho_DistinguishesSelfAndCustomer 验证统一收件中间件：
-// AI 自己的出站回写（self）被判为回显拦截；客户复述 AI 原话（other，不同发送者）放行不误删。
-// 这是「渠道+发送者+内容」哈希去重相对旧「仅 platform+content」的核心修复。
 func TestInboxIngress_InterceptEcho_DistinguishesSelfAndCustomer(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {

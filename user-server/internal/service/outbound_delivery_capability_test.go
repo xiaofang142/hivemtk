@@ -18,7 +18,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// 历史队列直接写库，刻意不经过新生产者 gate；消费拒绝不得回收/耗尽/认领这些事实。
 func TestOutboundDelivery_PollDenialPreservesHistoricalRows(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		for _, denial := range submitDenialCases() {
@@ -74,14 +73,13 @@ func TestOutboundDelivery_PollDenialPreservesHistoricalRows(t *testing.T) {
 	}
 }
 
-// 混合队列不能以文本授权消费图片；正确的单动作队列保留认领与 ACK 机制。
 func TestOutboundDelivery_PollUsesStoredMessageTypeAndCurrentEvidence(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		t.Run(msgType, func(t *testing.T) {
 			db := testutil.NewTestDB(t, &model.MessageHub{})
 			svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 			ctx := tenant.WithTenantID(context.Background(), 501)
-			h := &model.MessageHub{TenantID: 501, MsgID: "exact-history", Platform: "douyin_shop", AccountID: "exact-account", Direction: "outbound", Status: "pending", MsgType: msgType, Content: "history"}
+			h := &model.MessageHub{TenantID: 501, MsgID: "exact-history", Platform: "douyin_shop", AccountID: "exact-account", ConversationID: "exact-conversation", Direction: "outbound", Status: "pending", MsgType: msgType, Content: "history"}
 			if err := db.WithContext(ctx).Create(h).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -121,19 +119,18 @@ func TestOutboundDelivery_PollUsesStoredMessageTypeAndCurrentEvidence(t *testing
 			if err != nil || len(rows) != 1 || rows[0].PushAttempts != 2 {
 				t.Fatalf("恢复显式本地证据后仍须沿用重领预算，rows=%+v err=%v", rows, err)
 			}
-			if n, err := svc.AckOutboundDelivered(valid, h.Platform, h.AccountID, []string{h.MsgID}); err != nil || n != 1 {
-				t.Fatalf("原ACK机制应保留，n=%d err=%v", n, err)
+			result, err := svc.AckOutboundClaims(valid, h.Platform, h.AccountID, commitOutboundAckItems(t, svc, valid, rows...))
+			if err != nil || result.AffectedCount != 1 {
+				t.Fatalf("精确授权与当前租约应完成ACK，result=%+v err=%v", result, err)
 			}
 		})
 	}
 }
 
-// 原始公开方法的 outbound/default 分支也须在改输入或创建行之前裁决，inbound 分支不受影响。
 func TestOutboundDelivery_RawProducerGateDoesNotAffectInbound(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 	ctx := tenant.WithTenantID(context.Background(), 501)
-	// SSE 推送已彻底移除，无需再临时置 nil 屏蔽回调。
 	for _, direction := range []string{"", "outbound"} {
 		h := &model.MessageHub{TenantID: 501, MsgID: "raw-" + direction, Platform: "douyin_shop", AccountID: "raw-account", Direction: direction, MsgType: "image", Content: "raw"}
 		before := *h
@@ -162,7 +159,6 @@ func TestOutboundDelivery_RawProducerGateDoesNotAffectInbound(t *testing.T) {
 	}
 }
 
-// 审核锁定集合后并发入队的图片不能借文本许可混入本次认领；下一轮须重新裁决。
 func TestOutboundDelivery_ApprovedSnapshotExcludesNewRows(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
@@ -207,7 +203,6 @@ func TestOutboundDelivery_ApprovedSnapshotExcludesNewRows(t *testing.T) {
 	}
 }
 
-// 普通租户以外的范围不能访问消费事实；另一个租户的同名账号行不能被认领。
 func TestOutboundDelivery_ScopeAndTenantIsolation(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
@@ -240,7 +235,6 @@ func TestOutboundDelivery_ScopeAndTenantIsolation(t *testing.T) {
 	}
 }
 
-// 后台巡检不能把被拒绝的待发事实改成 pending/failed/expired，系统范围也不能替代店铺授权。
 func TestOutboundDelivery_ReclaimPreservesDeniedHistoricalRows(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		for _, denial := range submitDenialCases() {
@@ -285,7 +279,6 @@ func TestOutboundDelivery_ReclaimPreservesDeniedHistoricalRows(t *testing.T) {
 	}
 }
 
-// 显式本地精确许可下保留原有三步巡检语义；后台空范围/系统范围不能访问队列。
 func TestOutboundDelivery_ReclaimRequiresTenantAndPreservesAuthorizedMechanics(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
 	task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)

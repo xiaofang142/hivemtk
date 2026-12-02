@@ -83,7 +83,7 @@ func requestOutboxWithIdentity(t *testing.T, handler *BridgeIngestHandler, fixtu
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/outbox?"+url.Values{"channel": {"personal_wx"}, "account_id": {fixture.AccountID}}.Encode(), nil)
+	c.Request = httptest.NewRequest(http.MethodGet, "/outbox?"+url.Values{"channel": {"personal_wx"}, "account_id": {fixture.AccountID}, "v": {"4"}}.Encode(), nil)
 	c.Request.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	handler.GetBridgeOutbox(c)
 	return w

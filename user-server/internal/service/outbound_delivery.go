@@ -133,6 +133,11 @@ func (s *OutboundDeliveryService) walkPages(ctx context.Context, page repository
 			resolver := capregistry.PersistentCapabilityResolver{Reader: reader, Verifier: s.verifier}
 			ids := make([]uint, 0, len(rows))
 			for i := range rows {
+				if page.Reclaim && rows[i].Status == model.OutboundStatusCommitting {
+					ids = append(ids, rows[i].ID)
+					approved = append(approved, rows[i])
+					continue
+				}
 				if err := s.authorizeRow(ctx, resolver, &rows[i]); err != nil {
 					// A failed SQL read can abort the page transaction. Return before applying any claims.
 					if isCapabilityStorageUnavailable(err) {

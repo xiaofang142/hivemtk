@@ -1,17 +1,3 @@
-// cs01_douyin_samples_test.go CS-01 固定主链路样本（douyin 蜂桥网页桥）——channelgw 管道边界层。
-//
-// 服务层样本在 internal/service/cs01_douyin_samples_test.go；本文件钉的是**传输/管道边界**
-// 的同一样本契约（真实 PG 8217 受控变量）：
-//
-//	① 入站批次 per_event 回读契约：accepted / human_locked / queued_for_ai / reason 与
-//	   triggered_ai 按实际协议回读（IngestBatch 的委托体真实执行，fake 只换 AITrigger）
-//	② 样本①外发腿：获准路径一次有效外发 = outbox 恰 1 条 pending → 认领恰 1 次
-//	   （pending→inflight、租约 claimed_at 落行）→ ack 翻 delivered → 重发/重 ack 幂等
-//	③ 重放负例（管道判定语义）：同 event_id 原帧重放，per_event.reason 必须落在
-//	   IsDuplicateReason 的"服务端明确重复结论"词表里——扩展侧据此不再重报
-//
-// 样本字段冻结口径与服务层同源（cs01- 前缀、douyin 规范渠道名、wire 帧带
-// account_id/session_id/type/timestamp/conversation 全量真实字段）。
 package channelgw
 
 import (
@@ -21,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
@@ -28,7 +15,6 @@ import (
 	"hivemtk-user/internal/service"
 )
 
-// —— 冻结样本字段（与服务层 cs01_* 同源；wire 帧层字段名以 IngestMessage json tag 为准）——
 const (
 	cg01Channel   = "douyin"
 	cg01AccountA1 = "cs01-acc-a1"
@@ -36,13 +22,9 @@ const (
 	cg01CustA     = "cs01-openid-a-001"
 	cg01EventA    = "cs01-evt-a-0001"
 
-	// cg01Reply 样本①获准路径的有效外发内容（服务层断言知识标记；此处只对账状态增量）。
 	cg01Reply = "CS01-FAQ-5199 标准版 1999 元/年。"
 )
 
-// cg01CountingTrigger 可计数 AI 触发 fake：钉住"管道入站 → 恰一次 AI 触发"这一格。
-// （生产接线是 bridgeIngressSvc.SetAITrigger(webhookSvc)；fake 只占触发器的位，
-// IngestBatch 的其余部分全部真实执行。）
 type cg01CountingTrigger struct {
 	mu    sync.Mutex
 	calls int
@@ -75,8 +57,6 @@ func (f *cg01CountingTrigger) snapshot() map[string]string {
 	return out
 }
 
-// cg01SampleFrame 样本①的 wire 帧（douyin 传输真实字段冻结；account_id 在帧顶层，
-// 经 ToEvent 落入 Extra["account_id"]——与 persistMessage/triggerAIForEvent 的读法同源）。
 func cg01SampleFrame(eventID, content string) *IngestMessage {
 	return &IngestMessage{
 		EventID:        eventID,
@@ -92,8 +72,6 @@ func cg01SampleFrame(eventID, content string) *IngestMessage {
 	}
 }
 
-// cg01Pipeline 真实管道 + 真库 + 可计数触发器。注册全局 ingress 句柄
-// （DeliverBridgeOutbound 的出库入口按全局句柄取服务，同 bridge_outbound_test 惯例）。
 func cg01Pipeline(t *testing.T) (IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
 	t.Helper()
 	database := testutil.NewTestDB(t, &model.MessageHub{})
@@ -102,7 +80,6 @@ func cg01Pipeline(t *testing.T) (IngressPipeline, *cg01CountingTrigger, *service
 	ingress := service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	tr := &cg01CountingTrigger{}
 	ingress.SetAITrigger(tr)
-	// 桥接渠道白名单按注册表同源装配（生产由 app 装配层执行；样本只认 douyin）。
 	service.SetBridgeChannels([]string{cg01Channel})
 	t.Cleanup(func() { service.SetBridgeChannels(nil) })
 	service.SetGlobalInboxIngressService(ingress)
@@ -110,13 +87,6 @@ func cg01Pipeline(t *testing.T) (IngressPipeline, *cg01CountingTrigger, *service
 	return NewPipeline(ingress), tr, ingress
 }
 
-// TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract 契约①：
-// 管道入站样本①帧 → per_event 回读 + triggered_ai + AI 触发恰一次（身份元组可核对）。
-//
-// 协议口径：批次入站的 per_event 与单条路径不同——批次路径把「每帧 accepted+queued」
-// 逐帧回读、AI 触发按会话组合并在批尾一次执行（HandleIngressBatch 的合并语义），
-// 因此 reason 的实际协议值是 "batched; will be merged and triggered at batch end"，
-// triggered_ai 才是触发事实的权威回读位。
 func TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract(t *testing.T) {
 	p, tr, _ := cg01Pipeline(t)
 	ctx := context.Background()
@@ -153,14 +123,10 @@ func TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract(t *testing.T) {
 	}
 }
 
-// TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation 契约②（样本①外发腿）：
-// 获准路径一次有效外发 = outbox 恰 1 条 pending → 管道认领恰 1 次（inflight + 租约）→
-// ack 翻 delivered → 重复 ack 归 duplicate（审计可对账、重复送达=0）。
 func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) {
 	p, _, ingress := cg01Pipeline(t)
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenant.DefaultTenantID), cg01Channel, cg01AccountA1)
 
-	// 获准路径外发：bridge 出库唯一入口（人工/AI 回复同库同口径）。
 	if err := service.DeliverBridgeOutbound(ctx, cg01Channel, cg01AccountA1, cg01ConvA, "text", cg01Reply, "cs01-evt-a-0009"); err != nil {
 		t.Fatalf("获准外发失败: %v", err)
 	}
@@ -170,7 +136,6 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 	}
 	msgID := pending[0].MsgID
 
-	// 认领：pending→inflight，租约列落行（桥端 ack 栅栏的凭据）。
 	claimed, err := p.ClaimOutbound(ctx, cg01Channel, cg01AccountA1, 10)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("认领应恰 1 条，实际 %d (err=%v)", len(claimed), err)
@@ -185,17 +150,19 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 	if row.SenderID != cg01AccountA1 {
 		t.Errorf("bridge 单一 sender：SenderID=%q 期望 ≡ accountID", row.SenderID)
 	}
-	// 入站/出站消息 ID 不要求相等：出站 msg_id 是内容哈希口径，与原平台 event_id 各记各的。
 	if row.MsgID == cg01EventA {
 		t.Error("出站 msg_id 不应复用入站 event_id（两套 ID 各记原平台 ID 与内部 msg_id）")
 	}
 
-	// ack：inflight→delivered；重复 ack 幂等归 duplicate。
-	acked, err := p.AckOutbound(ctx, cg01Channel, cg01AccountA1, []string{msgID})
-	if err != nil || acked != 1 {
-		t.Fatalf("首次 ack 应翻转 1 行，实际 affected=%d err=%v", acked, err)
+	item := deliveredOutboundClaim(t, row)
+	if err := ingress.CommitOutboundClaim(ctx, cg01Channel, cg01AccountA1, item.BridgeOutboundClaim); err != nil {
+		t.Fatalf("当前租约须获得唯一提交许可：%v", err)
 	}
-	res, err := p.AckOutboundDetailed(ctx, cg01Channel, cg01AccountA1, []string{msgID}, cg01ConvA, model.BridgeAckStatusDelivered, nil, nil)
+	acked, err := ingress.AckOutboundClaims(ctx, cg01Channel, cg01AccountA1, []dto.BridgeOutboundAckItem{item})
+	if err != nil || acked.AffectedCount != 1 {
+		t.Fatalf("首次ACK应确认1行，实际 result=%+v err=%v", acked, err)
+	}
+	res, err := ingress.AckOutboundClaims(ctx, cg01Channel, cg01AccountA1, []dto.BridgeOutboundAckItem{item})
 	if err != nil {
 		t.Fatalf("详细 ack 失败: %v", err)
 	}
@@ -203,25 +170,16 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 		t.Errorf("重复 ack 应归 duplicate，实际 %s（重复送达=0 的对账依据）", res.Items[0].Status)
 	}
 
-	// 发送次数对账：delivered 后 outbox 再认领为空 ⇒ 恰好外发 1 次。
 	again, err := p.ClaimOutbound(ctx, cg01Channel, cg01AccountA1, 10)
 	if err != nil || len(again) != 0 {
 		t.Errorf("delivered 后不得再被认领（重复送达=0），实际 %d 条 err=%v", len(again), err)
 	}
 }
 
-// TestIngressCS01_ReplayNegative_DuplicateReasonWordlist 契约③（重放负例，管道判定语义）：
-// 同 event_id 原帧重放 → 不增有效入站（queued_for_ai=false）、不重复触 AI，
-// 且 reason 必须落在 IsDuplicateReason 的"服务端明确重复结论"词表——
-// 扩展侧 _markConfirmedFromResponse 只认 accepted||duplicate，一次误判=永久不重报，
-// 所以判定只能认结论短语（dup_outcome_b17_test.go 的同一条红线，落到样本上）。
 func TestIngressCS01_ReplayNegative_DuplicateReasonWordlist(t *testing.T) {
 	p, tr, ingress := cg01Pipeline(t)
 	ctx := context.Background()
 
-	// 本例用专用 conv/sender/content：内容窗口去重键与「AI 处理中」标记都在
-	// 进程级缓存里（与真库无关），与样本①合同用例共享任何一个键都会让"首帧"
-	// 提前撞窗口/撞排他标记——样本独立性由此保证。
 	const (
 		replayConv    = "cs01-conv-a1-009"
 		replayCust    = "cs01-openid-a-replay"
@@ -239,7 +197,6 @@ func TestIngressCS01_ReplayNegative_DuplicateReasonWordlist(t *testing.T) {
 		t.Fatalf("首帧应触发 AI 1 次: %+v called=%d", first.PerEvent[0], tr.count())
 	}
 
-	// 原帧重放（同 event_id 字节级同帧）。
 	replay, err := p.IngestBatch(ctx, []*model.MessageEvent{frame.ToEvent("ws")})
 	if err != nil {
 		t.Fatalf("重放帧失败: %v", err)

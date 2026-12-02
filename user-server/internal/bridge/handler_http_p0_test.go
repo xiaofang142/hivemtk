@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/service"
@@ -211,25 +212,28 @@ func TestAckOutboundDeliveredDetailed_ErrorField_P0_2(t *testing.T) {
 	}
 }
 
-func TestAckBridgeOutbox_V2Protocol_P0_1(t *testing.T) {
+func TestAckBridgeOutbox_ScopedProtocol_P0_1(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, h, fixture := newCanonicalAckHandler(t, "douyin_web", "acc-v2")
 	const channel = "douyin_web"
 	accountID := fixture.AccountID
+	claimed := time.Now().UTC().Truncate(time.Microsecond)
 	hub := &model.MessageHub{
-		Platform:       channel,
+		Platform:       "douyin",
 		AccountID:      accountID,
 		ConversationID: "conv_v2",
 		MsgID:          "mh:v2_test",
 		MsgType:        "text",
 		Content:        "v2 content",
 		Direction:      "outbound",
-		Status:         "pending",
+		Status:         "committing",
+		ClaimedAt:      &claimed,
+		PushAttempts:   1,
 	}
 	if err := db.Create(hub).Error; err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	body := `{"v":2,"items":[{"msg_id":"mh:v2_test"}],"status":"delivered"}`
+	body := protocol4AckBody(t, fixture, "douyin", claimed, BridgeOutboxAckItem{MsgID: "mh:v2_test", Status: "delivered"})
 	req := httptest.NewRequest("POST", "/api/bridge/outbox/ack?channel="+channel+"&account_id="+accountID, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
@@ -238,12 +242,12 @@ func TestAckBridgeOutbox_V2Protocol_P0_1(t *testing.T) {
 	c.Request = req
 	h.AckBridgeOutbox(c)
 	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("期望 400（v2 items[].conversation_id 必填），实际 %d: %s", rr.Code, rr.Body.String())
+		t.Fatalf("期望400（items[].conversation_id必填），实际 %d: %s", rr.Code, rr.Body.String())
 	}
-	if !strings.Contains(rr.Body.String(), "conversation_id required") {
-		t.Errorf("响应缺 'conversation_id required' 提示: %s", rr.Body.String())
+	if !strings.Contains(rr.Body.String(), "invalid outbound scope") {
+		t.Errorf("响应缺scope校验错误: %s", rr.Body.String())
 	}
-	body2 := `{"v":2,"items":[{"msg_id":"mh:v2_test","conversation_id":"conv_v2","status":"delivered"}]}`
+	body2 := protocol4AckBody(t, fixture, "douyin", claimed, BridgeOutboxAckItem{MsgID: hub.MsgID, ConversationID: hub.ConversationID, Status: "delivered"})
 	req2 := httptest.NewRequest("POST", "/api/bridge/outbox/ack?channel="+channel+"&account_id="+accountID, strings.NewReader(body2))
 	req2.Header.Set("Content-Type", "application/json")
 	req2.Header.Set("X-Channel-Identify-Code", fixture.Code)
@@ -252,7 +256,7 @@ func TestAckBridgeOutbox_V2Protocol_P0_1(t *testing.T) {
 	c2.Request = req2
 	h.AckBridgeOutbox(c2)
 	if rr2.Code != http.StatusOK {
-		t.Fatalf("v2 完整请求期望 200，实际 %d: %s", rr2.Code, rr2.Body.String())
+		t.Fatalf("v4完整请求期望200，实际 %d: %s", rr2.Code, rr2.Body.String())
 	}
 	var resp map[string]any
 	if err := json.Unmarshal(rr2.Body.Bytes(), &resp); err != nil {
@@ -277,6 +281,7 @@ func TestAckBridgeOutbox_FailedStatus_P0_3(t *testing.T) {
 	db, h, fixture := newCanonicalAckHandler(t, "douyin_web", "acc-h-failed")
 	const channel = "douyin_web"
 	accountID := fixture.AccountID
+	claimed := time.Now().UTC().Truncate(time.Microsecond)
 	hub := &model.MessageHub{
 		// 库里只可能是规范名（ingest 入口归一后才落 message_hub）；下面的 HTTP 请求仍带
 		// 别名 douyin_web ⇒ 这一格同时锁住"ack 入口必须把别名归一后才能匹配上行"。
@@ -287,12 +292,14 @@ func TestAckBridgeOutbox_FailedStatus_P0_3(t *testing.T) {
 		MsgType:        "text",
 		Content:        "h failed content",
 		Direction:      "outbound",
-		Status:         "pending",
+		Status:         "inflight",
+		ClaimedAt:      &claimed,
+		PushAttempts:   1,
 	}
 	if err := db.Create(hub).Error; err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	body := `{"msg_ids":["mh:h_failed"],"status":"failed"}`
+	body := protocol4AckBody(t, fixture, "douyin", claimed, BridgeOutboxAckItem{MsgID: hub.MsgID, ConversationID: hub.ConversationID, Status: "failed"})
 	req := httptest.NewRequest("POST", "/api/bridge/outbox/ack?channel="+channel+"&account_id="+accountID, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
@@ -319,7 +326,7 @@ func TestAckBridgeOutbox_FailedStatus_P0_3(t *testing.T) {
 func TestAckBridgeOutbox_InvalidStatus_P0_3(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_, h, fixture := newCanonicalAckHandler(t, "douyin_web", "acc-invalid-status")
-	body := `{"msg_ids":["m1"],"status":"weird"}`
+	body := protocol4AckBody(t, fixture, "douyin", time.Now(), BridgeOutboxAckItem{MsgID: "m1", ConversationID: "conversation", Status: "weird"})
 	req := httptest.NewRequest("POST", "/api/bridge/outbox/ack?channel=douyin_web&account_id="+fixture.AccountID, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
@@ -431,7 +438,7 @@ func TestAckBridgeOutbox_CrossAccountProbe_NotInScope_P0_6(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	body := `{"msg_ids":["m_probe_http"],"status":"delivered"}`
+	body := protocol4AckBody(t, fixture, "douyin", time.Now(), BridgeOutboxAckItem{MsgID: "m_probe_http", ConversationID: "conv_B", Status: "delivered"})
 	req := httptest.NewRequest("POST", "/api/bridge/outbox/ack?channel=douyin_web&account_id="+accountID, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Channel-Identify-Code", fixture.Code)

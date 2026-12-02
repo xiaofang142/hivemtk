@@ -225,6 +225,7 @@ func (s *InboxIngressService) AckOutboundDelivered(ctx context.Context, channel,
 type AckOutboundItem struct {
 	MsgID          string `json:"msg_id"`
 	Status         string `json:"status"`
+	ConversationID string `json:"conversation_id,omitempty"`
 	Error          string `json:"error,omitempty"`
 	TerminalStatus string `json:"terminal_status,omitempty"`
 }

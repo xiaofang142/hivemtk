@@ -3,7 +3,6 @@ package bridge
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,6 +39,7 @@ func TestCompanionOutboxLogsExcludeCredentialsAndPayload(t *testing.T) {
 	t.Cleanup(func() { *globalLogger = previous })
 	query := url.Values{
 		"channel": {"personal_wx"}, "account_id": {fixture.AccountID},
+		"v":             {"4"},
 		"identify_code": {fixture.Code}, "token": {"private-query-token-sentinel"},
 		"unknown_secret": {"private-query-extra-sentinel"},
 	}.Encode()
@@ -51,19 +51,16 @@ func TestCompanionOutboxLogsExcludeCredentialsAndPayload(t *testing.T) {
 	if poll.Code != http.StatusOK || !strings.Contains(poll.Body.String(), hub.Content) {
 		t.Fatalf("poll response=%d %s", poll.Code, poll.Body.String())
 	}
-	body, err := json.Marshal(map[string]any{
-		"channel": "personal_wx", "account_id": fixture.AccountID,
-		"items": []map[string]string{{
-			"msg_id": hub.MsgID, "conversation_id": hub.ConversationID,
-			"status": "failed", "error": "private-ack-error-sentinel",
-		}},
-	})
-	if err != nil {
+	if err := database.First(&hub, hub.ID).Error; err != nil {
 		t.Fatal(err)
 	}
+	if hub.ClaimedAt == nil {
+		t.Fatal("轮询必须返回可核对的租约")
+	}
+	body := protocol4AckBody(t, fixture, hub.Platform, *hub.ClaimedAt, BridgeOutboxAckItem{MsgID: hub.MsgID, ConversationID: hub.ConversationID, Status: "failed", Error: "private-ack-error-sentinel"})
 	ack := httptest.NewRecorder()
 	ackContext, _ := gin.CreateTestContext(ack)
-	ackContext.Request = httptest.NewRequest(http.MethodPost, "/outbox/ack?"+query, bytes.NewReader(body))
+	ackContext.Request = httptest.NewRequest(http.MethodPost, "/outbox/ack?"+query, strings.NewReader(body))
 	ackContext.Request.Header.Set("Content-Type", "application/json")
 	ackContext.Request.Header.Set("X-Channel-Identify-Code", fixture.Code)
 	handler.AckBridgeOutbox(ackContext)

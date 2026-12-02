@@ -43,7 +43,11 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 	}
 	var next uint64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("tenant_id = ? AND direction = 'outbound' AND status IN ('pending', 'inflight')", tenantID).
+		statuses := []string{"pending", "inflight"}
+		if page.Reclaim {
+			statuses = append(statuses, model.OutboundStatusCommitting)
+		}
+		q := tx.Where("tenant_id = ? AND direction = 'outbound' AND status IN ?", tenantID, statuses).
 			Where(outboundDeliveryPredicate(""))
 		if page.ID != 0 {
 			q = q.Where("id = ?", page.ID)
@@ -55,8 +59,8 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 			q = q.Where("id > ?", page.AfterID)
 		}
 		if page.Reclaim {
-			due := "(status = 'pending' AND push_attempts >= ?) OR (status = 'inflight' AND claimed_at < ?)"
-			args := []any{MaxOutboundPushAttempts, page.DueBefore}
+			due := "(status = 'pending' AND push_attempts >= ?) OR (status = 'inflight' AND claimed_at < ?) OR (status = 'committing' AND updated_at < ?)"
+			args := []any{MaxOutboundPushAttempts, page.DueBefore, page.DueBefore}
 			if !page.AgeBefore.IsZero() {
 				due += " OR (created_at < ? AND push_attempts < ?)"
 				args = append(args, page.AgeBefore, MaxOutboundPushAttempts)

@@ -740,6 +740,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// 入站口：POST /gateway（action=report/ack/heartbeat 三合一）。
 		bus.GET("/outbox", bridgeHandler.GetBridgeOutbox)
 		bus.POST("/outbox/ack", bridgeHandler.AckBridgeOutbox)
+		bus.POST("/outbox/commit", controller.NewBridgeOutboundController(bridgeIngressSvc).Commit)
 		bus.POST("/gateway", bridgeHandler.HandleGateway)
 		bus.GET("/gateway", bridgeHandler.GetBridgeOutbox)
 

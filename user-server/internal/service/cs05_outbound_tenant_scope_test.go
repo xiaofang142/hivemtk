@@ -1,31 +1,14 @@
-// cs05_outbound_tenant_scope_test.go CS-05 刀B：出站认领/确认链的租户越界矩阵。
-//
-// 审计（2026-11-08）结论：message_hub 出站的账号越界有既有格（AckOutboundScopeIsolation，
-// (platform, account_id) 谓词），unknown 对账有租户作用域格（ReconcileUnknownOutbound_TenantScope），
-// 但**认领与确认**两条链只有账号维度、没有租户维度格——多租户自建渠道账号撞同一
-// account_id 字符串是真实场景（各租户独立授权自己的账号，ID 由各自桥端自报），
-// 隔离 callback（on 模式 ctx 未绑租户 fail-closed、绑了只放本租户行）是唯一防线，
-// 没有格守着它就等于没有保障。
-//
-// 本文件钉住三接口 × 跨租户同 account_id：
-//
-//	① 认领（ClaimPendingOutbound）：ctx=A 只认领 A 的 pending，B 同 account 同 msg 语义的行不可见；
-//	② 三值确认（AckOutboundDeliveredDetailed）：ctx=A 的 ack 谓词对 B 行 0 命中（不翻 B 的终态）；
-//	③ fenced 确认：同上且 claimed_at 栅栏不因越界而意外匹配。
-//
-// 预置/回读走 system scope（隔离 callback 对无租户 ctx fail-closed，见 unknown 套件同一惯例）。
 package service
 
 import (
 	"context"
 	"hivemtk-user/internal/capregistry"
 	"testing"
-	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -66,7 +49,6 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	ctxA := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenantA), cs05Platform, "acc-shared", "text")
 	ctxB := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenantB), cs05Platform, "acc-shared", "text")
 
-	// —— ① 认领租户作用域：A/B 各一条 pending，同 platform/account ——
 	cs05SeedOutbound(t, db, "cs05-claim-a", "conv-a", "pending", tenantA)
 	cs05SeedOutbound(t, db, "cs05-claim-b", "conv-b", "pending", tenantB)
 
@@ -77,7 +59,6 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	if len(claimedA) != 1 || claimedA[0].MsgID != "cs05-claim-a" {
 		t.Fatalf("A 应恰认领本租户 1 条(cs05-claim-a)，实际 %+v", claimedA)
 	}
-	// B 同参认领：A 已翻 inflight 的行对 B 不可见（inflight 且非本租户），B 只见自己那条。
 	claimedB, err := svc.ClaimPendingOutbound(ctxB, cs05Platform, "acc-shared", 10)
 	if err != nil {
 		t.Fatalf("B 认领失败: %v", err)
@@ -86,39 +67,29 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 		t.Fatalf("B 应恰认领本租户 1 条(cs05-claim-b)，实际 %+v", claimedB)
 	}
 
-	// —— ② 三值确认租户作用域：ctx=A 的 ack 谓词对 B 行 0 命中 ——
-	repo := repository.NewMessageHubRepositoryWithDB(db)
-	// A 确认自己的 inflight 行 → delivered；同批夹一个 B 的 msg_id：B 行必须 0 翻转。
-	gotA, _, err := repo.AckOutboundDeliveredBatchReturningWithStatus(ctxA, cs05Platform, "acc-shared", "",
-		model.BridgeAckStatusDelivered, []string{"cs05-claim-a", "cs05-claim-b"})
-	if err != nil {
-		t.Fatalf("A 三值确认失败: %v", err)
-	}
-	if len(gotA) != 1 || gotA[0] != "cs05-claim-a" {
-		t.Fatalf("A 确认应恰翻本租户 1 行(cs05-claim-a)，实际 %v", gotA)
+	itemsA := commitOutboundAckItems(t, svc, ctxA, claimedA...)
+	itemsB := commitOutboundAckItems(t, svc, ctxB, claimedB...)
+	spoofedB := itemsB[0]
+	spoofedB.TenantID = tenantA
+	gotA, err := svc.AckOutboundClaims(ctxA, cs05Platform, "acc-shared", append(itemsA, spoofedB))
+	if err != nil || gotA.AffectedCount != 1 || gotA.Items[0].Status != "acked" || gotA.Items[1].Status != "stale_claim" {
+		t.Fatalf("A必须仅确认本租户行，实际 %+v err=%v", gotA, err)
 	}
 	cs05AssertStatus(t, db, "cs05-claim-a", model.BridgeAckStatusDelivered)
-	cs05AssertStatus(t, db, "cs05-claim-b", "inflight")
+	cs05AssertStatus(t, db, "cs05-claim-b", model.OutboundStatusCommitting)
 
-	// —— ③ fenced 确认租户作用域：B 拿自己的 fence 值，批里夹 A 的 msg_id 不许翻 A ——
-	// B 行的 claimed_at 取认领返回值（fence 语义：值必须来自 Claim 返回行）。
-	if claimedB[0].ClaimedAt == nil {
-		t.Fatal("认领返回行应带 claimed_at（fence 输入）")
+	if _, err := svc.AckOutboundClaims(ctxB, cs05Platform, "acc-shared", []dto.BridgeOutboundAckItem{itemsA[0]}); err == nil {
+		t.Fatal("客户端显式跨租户scope必须整批拒绝")
 	}
-	gotB, _, err := repo.AckOutboundDeliveredBatchReturningWithStatusFenced(ctxB, cs05Platform, "acc-shared", "",
-		model.BridgeAckStatusDelivered,
-		[]string{"cs05-claim-b", "cs05-claim-a"},
-		map[string]time.Time{"cs05-claim-b": *claimedB[0].ClaimedAt, "cs05-claim-a": *claimedB[0].ClaimedAt})
-	if err != nil {
-		t.Fatalf("B fenced 确认失败: %v", err)
+	spoofedA := itemsA[0]
+	spoofedA.TenantID = tenantB
+	gotB, err := svc.AckOutboundClaims(ctxB, cs05Platform, "acc-shared", append(itemsB, spoofedA))
+	if err != nil || gotB.AffectedCount != 1 || gotB.Items[0].Status != "acked" || gotB.Items[1].Status != "stale_claim" {
+		t.Fatalf("B必须仅确认本租户行，实际 %+v err=%v", gotB, err)
 	}
-	if len(gotB) != 1 || gotB[0] != "cs05-claim-b" {
-		t.Fatalf("B fenced 确认应恰翻本租户 1 行，实际 %v", gotB)
-	}
-	cs05AssertStatus(t, db, "cs05-claim-a", model.BridgeAckStatusDelivered) // A 行不被 B 触碰
+	cs05AssertStatus(t, db, "cs05-claim-a", model.BridgeAckStatusDelivered)
 	cs05AssertStatus(t, db, "cs05-claim-b", model.BridgeAckStatusDelivered)
 
-	// —— ④ legacy ack 租户作用域：ctx=A 确认批里夹 B 的 msg_id，B 行 0 翻转 ——
 	cs05SeedOutbound(t, db, "cs05-legacy-b", "conv-b2", "pending", tenantB)
 	n, err := svc.AckOutboundDelivered(ctxA, cs05Platform, "acc-shared", []string{"cs05-legacy-b"})
 	if err != nil {
@@ -130,7 +101,6 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	cs05AssertStatus(t, db, "cs05-legacy-b", "pending")
 }
 
-// cs05AssertStatus system scope 直读终态（预置/回读同 scope，被测方法才带租户 ctx）。
 func cs05AssertStatus(t *testing.T, db *gorm.DB, msgID, want string) {
 	t.Helper()
 	var got string

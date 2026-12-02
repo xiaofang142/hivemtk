@@ -1,10 +1,5 @@
 package bridge
 
-// CH-37b 刀4（R2/R6）：HTTP outbox ack 入口三值（delivered/failed/unknown）——
-// v1 body status 与 v2 items[] status 均接受 unknown（「已提交但结果不明」真终态），
-// 行级落 status='unknown'+push_error='ack_unknown'；三值之外仍 400 拒绝；
-// legacy delivered 行为零变化（回归钉）。
-
 import (
 	"context"
 	"hivemtk-user/internal/capregistry"
@@ -12,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -81,34 +77,30 @@ func readAckRow(t *testing.T, db *gorm.DB, msgID string) (status, pushError stri
 	return row.Status, row.PushError
 }
 
-// TestAckBridgeOutbox_UnknownStatus_V1Body HTTP v1：body status="unknown" → 200，
-// unknown_items_count 计数 + 行落 unknown 终态 + push_error='ack_unknown'。
 func TestAckBridgeOutbox_UnknownStatus_V1Body(t *testing.T) {
 	db, h, identifyCode := newUnknownAckHandler(t)
 	seedAckPendingRow(t, h, "mh:unk4-v1")
 
 	rr := doAckRequest(t, h, identifyCode, `{"msg_ids":["mh:unk4-v1"],"status":"unknown"}`)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("期望 200，实际 %d: %s", rr.Code, rr.Body.String())
-	}
-	for _, e := range []string{`"affected_count":1`, `"unknown_items_count":1`, `"msg_id":"mh:unk4-v1","status":"unknown"`} {
-		if !strings.Contains(rr.Body.String(), e) {
-			t.Errorf("响应缺少 %q\n实际: %s", e, rr.Body.String())
-		}
+	if rr.Code != http.StatusUpgradeRequired {
+		t.Fatalf("无scope旧ACK必须426，实际 %d: %s", rr.Code, rr.Body.String())
 	}
 	status, pushError := readAckRow(t, db, "mh:unk4-v1")
-	if status != model.BridgeAckStatusUnknown || pushError != "ack_unknown" {
-		t.Errorf("行未落 unknown 终态: status=%q push_error=%q", status, pushError)
+	if status != "pending" || pushError != "" {
+		t.Errorf("旧ACK不得改写行: status=%q push_error=%q", status, pushError)
 	}
 }
 
-// TestAckBridgeOutbox_UnknownStatus_V2Items HTTP v2：items[] 逐项 status="unknown" → 200，
-// 行落 unknown 终态（含 conversation 维作用域）。
-func TestAckBridgeOutbox_UnknownStatus_V2Items(t *testing.T) {
+func TestAckBridgeOutbox_UnknownStatus_ScopedItems(t *testing.T) {
 	db, h, identifyCode := newUnknownAckHandler(t)
 	seedAckPendingRow(t, h, "mh:unk4-v2")
+	claimed := time.Now().UTC().Truncate(time.Microsecond)
+	if err := db.Model(&model.MessageHub{}).Where("msg_id = ?", "mh:unk4-v2").Updates(map[string]any{"status": "committing", "claimed_at": claimed, "push_attempts": 1}).Error; err != nil {
+		t.Fatal(err)
+	}
 
-	rr := doAckRequest(t, h, identifyCode, `{"items":[{"msg_id":"mh:unk4-v2","conversation_id":"`+unk4Conv+`","status":"unknown"}]}`)
+	body := protocol4AckBody(t, bridgeIdentifyFixture{TenantID: 1, AccountID: unk4Account}, unk4Platform, claimed, BridgeOutboxAckItem{MsgID: "mh:unk4-v2", ConversationID: unk4Conv, Status: "unknown"})
+	rr := doAckRequest(t, h, identifyCode, body)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("期望 200，实际 %d: %s", rr.Code, rr.Body.String())
 	}
@@ -121,23 +113,19 @@ func TestAckBridgeOutbox_UnknownStatus_V2Items(t *testing.T) {
 	}
 }
 
-// TestAckBridgeOutbox_BogusStatus_Still400 三值之外仍 400：v1 与 v2 两条路都验，
-// 错误文案同步为三值词表，且行不得翻转。
 func TestAckBridgeOutbox_BogusStatus_Still400(t *testing.T) {
 	db, h, identifyCode := newUnknownAckHandler(t)
 	seedAckPendingRow(t, h, "mh:unk4-bad")
 
 	rr := doAckRequest(t, h, identifyCode, `{"msg_ids":["mh:unk4-bad"],"status":"sent"}`)
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("v1 body status=sent 期望 400，实际 %d: %s", rr.Code, rr.Body.String())
-	}
-	if !strings.Contains(rr.Body.String(), "must be delivered, failed or unknown") {
-		t.Errorf("错误文案未同步三值词表: %s", rr.Body.String())
+	if rr.Code != http.StatusUpgradeRequired {
+		t.Fatalf("v1必须先拒绝协议，实际 %d: %s", rr.Code, rr.Body.String())
 	}
 
-	rr = doAckRequest(t, h, identifyCode, `{"items":[{"msg_id":"mh:unk4-bad","conversation_id":"`+unk4Conv+`","status":"sent"}]}`)
+	body := protocol4AckBody(t, bridgeIdentifyFixture{TenantID: 1, AccountID: unk4Account}, unk4Platform, time.Now(), BridgeOutboxAckItem{MsgID: "mh:unk4-bad", ConversationID: unk4Conv, Status: "sent"})
+	rr = doAckRequest(t, h, identifyCode, body)
 	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("v2 items status=sent 期望 400，实际 %d: %s", rr.Code, rr.Body.String())
+		t.Fatalf("v4 items status=sent期望400，实际 %d: %s", rr.Code, rr.Body.String())
 	}
 
 	if status, _ := readAckRow(t, db, "mh:unk4-bad"); status != "pending" {
@@ -145,20 +133,15 @@ func TestAckBridgeOutbox_BogusStatus_Still400(t *testing.T) {
 	}
 }
 
-// TestAckBridgeOutbox_LegacyDelivered_Unchanged legacy 回归钉：status=delivered 走原路径，
-// 行落 delivered 且不写 push_error（刀4 对 legacy 二值零变化）。
-func TestAckBridgeOutbox_LegacyDelivered_Unchanged(t *testing.T) {
+func TestAckBridgeOutbox_LegacyDelivered_Rejected(t *testing.T) {
 	db, h, identifyCode := newUnknownAckHandler(t)
 	seedAckPendingRow(t, h, "mh:unk4-leg")
 
 	rr := doAckRequest(t, h, identifyCode, `{"msg_ids":["mh:unk4-leg"],"status":"delivered"}`)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("期望 200，实际 %d: %s", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusUpgradeRequired {
+		t.Fatalf("旧delivered ACK必须426，实际 %d: %s", rr.Code, rr.Body.String())
 	}
-	if !strings.Contains(rr.Body.String(), `"acked_items_count":1`) || !strings.Contains(rr.Body.String(), `"unknown_items_count":0`) {
-		t.Errorf("legacy delivered 读数异常\n实际: %s", rr.Body.String())
-	}
-	if status, pushError := readAckRow(t, db, "mh:unk4-leg"); status != model.BridgeAckStatusDelivered || pushError != "" {
-		t.Errorf("legacy delivered 行为变化: status=%q push_error=%q", status, pushError)
+	if status, pushError := readAckRow(t, db, "mh:unk4-leg"); status != "pending" || pushError != "" {
+		t.Errorf("旧ACK不得翻转状态: status=%q push_error=%q", status, pushError)
 	}
 }

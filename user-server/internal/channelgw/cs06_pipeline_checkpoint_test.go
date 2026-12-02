@@ -288,6 +288,12 @@ func cg06SeedAgentAndBinding(t *testing.T, db *gorm.DB, ctx context.Context, age
 	if err := db.WithContext(ctx).Create(binding).Error; err != nil {
 		t.Fatalf("灌渠道绑定失败: %v", err)
 	}
+	updated := db.WithContext(ctx).Model(&model.ChannelAccount{}).
+		Where("id = ? AND status = ?", accountID, 1).
+		Updates(map[string]any{"auto_reply_agent_id": agentID, "private_reply_enabled": true})
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("配置账号回复策略应更新1行，实际 rows=%d err=%v", updated.RowsAffected, updated.Error)
+	}
 }
 
 func cg06BoolPtr(b bool) *bool { return &b }
@@ -414,7 +420,7 @@ func cg06OutboundRows(t *testing.T, d *gorm.DB, conv string) []*model.MessageHub
 //	→ trace 对账：ingest/ai_dispatch/outbound_enqueue 三节点同 conv，
 //	  inbound 与 outbound 行 trace_id 相等（LinkInbound/LinkOutbound 同源派生）。
 func TestCS06_PipelineSampleA_KnowledgeHit_FullChainWithTraceReconciliation(t *testing.T) {
-	p, _, _, d, drain := cg06Setup(t, cg06Intent{})
+	p, _, ingress, d, drain := cg06Setup(t, cg06Intent{})
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), cg06FixtureTenant), cg06Channel, cg06AccountA1)
 	cg06SeedCanonicalAccounts(t, d, cg06FixtureTenant, cg06AccountA1)
 
@@ -552,11 +558,15 @@ func TestCS06_PipelineSampleA_KnowledgeHit_FullChainWithTraceReconciliation(t *t
 	if claimed[0].Status != "inflight" || claimed[0].ClaimedAt == nil {
 		t.Errorf("认领行应 inflight 且带 claimed_at 租约: %+v", claimed[0])
 	}
-	acked, err := p.AckOutbound(ctx, cg06Channel, cg06AccountA1, []string{claimed[0].MsgID})
-	if err != nil || acked != 1 {
-		t.Fatalf("首次 ack 应翻转 1 行，实际 affected=%d err=%v", acked, err)
+	item := deliveredOutboundClaim(t, claimed[0])
+	if err := ingress.CommitOutboundClaim(ctx, cg06Channel, cg06AccountA1, item.BridgeOutboundClaim); err != nil {
+		t.Fatalf("当前租约须获得唯一提交许可: %v", err)
 	}
-	re, err := p.AckOutboundDetailed(ctx, cg06Channel, cg06AccountA1, []string{claimed[0].MsgID}, cg06ConvA, model.BridgeAckStatusDelivered, nil, nil)
+	acked, err := ingress.AckOutboundClaims(ctx, cg06Channel, cg06AccountA1, []dto.BridgeOutboundAckItem{item})
+	if err != nil || acked.AffectedCount != 1 {
+		t.Fatalf("首次 ack 应翻转 1 行，实际 result=%+v err=%v", acked, err)
+	}
+	re, err := ingress.AckOutboundClaims(ctx, cg06Channel, cg06AccountA1, []dto.BridgeOutboundAckItem{item})
 	if err != nil {
 		t.Fatalf("重复 ack 失败: %v", err)
 	}
@@ -743,8 +753,10 @@ func TestCS06_PipelineSampleB_LowConfidence_HandoffNoticeNotModelReply(t *testin
 	if nA != 1 {
 		t.Errorf("A 会话入站行应仍恰 1（B 同内容不得并入 A 会话），实际 %d", nA)
 	}
-	cg06WaitForAIResult(t, d, convB)
 	drain.Wait(t)
+	if outB := cg06OutboundRows(t, d, convB); len(outB) != 0 {
+		t.Fatalf("未配置回复智能体的B账号不得产生出站行，实际 %d", len(outB))
+	}
 }
 
 // TestCS06_PipelineSampleC_QuoteApprovalRejected_ZeroSenderCalls 样本③全链贯通：
@@ -923,7 +935,6 @@ func TestCS06_PipelineReplayAndSendFailure_Negatives(t *testing.T) {
 	if _, err := p.IngestBatch(failCtx, []*model.MessageEvent{cg06Frame(evtF, convF, custF, failAccount, "物流多久到").ToEvent("ws")}); err != nil {
 		t.Fatalf("失败负例入站失败: %v", err)
 	}
-	cg06WaitForAIResult(t, d, convF)
 	drain.Wait(t)
 	d.Model(&model.MessageHub{}).Where("conversation_id = ? AND direction = ?", convF, "outbound").Count(&n)
 	if n != 0 {
@@ -976,9 +987,15 @@ func TestCS06_PipelineCrossTenantNegative_TenantBIsolated(t *testing.T) {
 	if rowA.TenantID != cg06TenantA || rowB.TenantID != cg06TenantB {
 		t.Errorf("入站行 tenant_id 应各归其主: A=%d B=%d", rowA.TenantID, rowB.TenantID)
 	}
-	cg06WaitForAIResult(t, d.WithContext(ctxA), cg06ConvA)
-	cg06WaitForAIResult(t, d.WithContext(ctxB), cg06ConvB)
 	drain.Wait(t)
+	for _, scope := range []struct {
+		ctx  context.Context
+		conv string
+	}{{ctxA, cg06ConvA}, {ctxB, cg06ConvB}} {
+		if rows := cg06OutboundRows(t, d.WithContext(scope.ctx), scope.conv); len(rows) != 0 {
+			t.Fatalf("未配置回复策略的跨租户会话不得自动外发: conv=%s rows=%d", scope.conv, len(rows))
+		}
+	}
 
 	// A 获准外发后，B 的桥认领 0 条（越租户不可见）⇒ B 0 外发。
 	ctxA = localBridgeSubmitContext(t, ctxA, cg06Channel, cg06AccountA1)

@@ -1,20 +1,5 @@
 package channelgw
 
-// MD-03 兼容契约测试：一组共享契约用例分别运行真实传输接缝 adapter（PG 8217
-// 受控变量）与 fake adapter（contractFakePipeline，只用本地契约类型实现，
-// 编译期即证明「测试 adapter 不 import 根 Service 也能实现 IngressPipeline」）。
-//
-// 不变量（与 service 侧既有语义逐条对齐）：
-//   ① 空批次 → 非 nil 结果 + 空 per_event + triggered_ai=false
-//   ② 逐事件混合结果 → len(per_event)==len(events)，accepted 与重复结论逐事件可分辨
-//   ③ 错误路径 → err 非 nil 且不伪造成功回执（fake 注入错误；真实走已取消 ctx）
-//   ④⑤ pending 认领 + ack 重放：认领行带 claimed_at 租约/inflight；首次 ack 翻转
-//      1 行、重放 0 影响/duplicate 分类（重复送达=0 的对账依据）
-//
-// JSON 语义对照：本地契约类型与 service DTO 逐字段 marshal 后按值相等
-// （保留缺省/空数组/null 的现协议区别，不靠整串字段顺序相等）。
-// 真实持久化/租约仍用 PG；不拿 fake 证明行锁。
-
 import (
 	"context"
 	"encoding/json"
@@ -23,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
@@ -30,7 +16,6 @@ import (
 	"hivemtk-user/internal/service"
 )
 
-// contractFakePipeline 契约 fake：实现同一 IngressPipeline 接口，签名零根 Service 类型。
 type contractFakePipeline struct {
 	ingestErr    error
 	ingestResult *IngestBatchResult
@@ -108,13 +93,12 @@ func (f *contractFakePipeline) AckOutboundDetailed(_ context.Context, _, _ strin
 	return res, nil
 }
 
-// contractHooks 把 adapter 差异（真实=PG 播种+已取消 ctx，fake=预编结果/错误）
-// 收敛成钩子，契约用例本体对两者一视同仁。
 type contractHooks struct {
 	seedMixedEvents  func(t *testing.T) []*model.MessageEvent
 	programMixed     func(t *testing.T, p IngressPipeline)
 	invokeErr        func(t *testing.T, p IngressPipeline) (any, error)
 	seedPendingEvent func(t *testing.T, p IngressPipeline) string
+	commitAndAck     func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error)
 }
 
 const contractAccountID = "acc-contract"
@@ -123,7 +107,6 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 	t.Helper()
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), model.ChannelDouyin, contractAccountID)
 
-	// ① 空批次：非 nil 结果 + 空 per_event + triggered_ai=false。
 	res, err := p.IngestBatch(ctx, nil)
 	if err != nil {
 		t.Fatalf("空批次 IngestBatch 不应失败: %v", err)
@@ -135,9 +118,6 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 		t.Errorf("空批次契约不符: len(PerEvent)=%d TriggeredAI=%v", len(res.PerEvent), res.TriggeredAI)
 	}
 
-	// ② 逐事件混合结果：per_event 与 events 等长；新帧 accepted+queued_for_ai，
-	// 重放帧 accepted 但 queued_for_ai=false 且 reason 落重复结论词表
-	// （与 cs01 重放负例同口径：accepted=true 是幂等回执，不等于再次触发 AI）。
 	evs := h.seedMixedEvents(t)
 	h.programMixed(t, p)
 	mixRes, err := p.IngestBatch(ctx, evs)
@@ -169,7 +149,6 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 		t.Errorf("混合结果应含 新帧(accepted+queued) 与 重放帧(accepted+dup reason) 各至少 1 条: fresh=%d replay=%d other=%d", freshAI, replayDup, unexpected)
 	}
 
-	// ③ 错误路径：err 非 nil 且不伪造成功回执。
 	errRes, err := h.invokeErr(t, p)
 	if err == nil {
 		t.Error("错误路径应返回非 nil err（不静默裸发成功回执）")
@@ -178,8 +157,6 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 		t.Errorf("错误路径不应返回结果: %+v", errRes)
 	}
 
-	// ④⑤ pending 认领 + ack 重放：认领行带 claimed_at 租约/inflight；首次 ack
-	// 翻转 1 行、重放 0 影响；详细 ack 重放归 duplicate（重复送达=0 的对账依据）。
 	msgID := h.seedPendingEvent(t, p)
 	hubs, err := p.ClaimOutbound(ctx, model.ChannelDouyin, contractAccountID, 10)
 	if err != nil || len(hubs) == 0 {
@@ -201,7 +178,7 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 	if got.Status != "inflight" {
 		t.Errorf("认领行 status=%q，期望 inflight", got.Status)
 	}
-	n1, err := p.AckOutbound(ctx, model.ChannelDouyin, contractAccountID, []string{msgID})
+	n1, err := h.commitAndAck(t, ctx, got)
 	if err != nil || n1 != 1 {
 		t.Fatalf("首次 ack 应翻转 1 行: n=%d err=%v", n1, err)
 	}
@@ -218,7 +195,6 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 	}
 }
 
-// TestIngressPipeline_Contract_RealAdapter 真实接缝 adapter（PG 8217）。
 func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{})
 	db.SetTestDB(database)
@@ -229,10 +205,20 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 	const conv = "conv-contract-real"
 
 	runIngressPipelineContract(t, p, contractHooks{
+		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
+			t.Helper()
+			item := deliveredOutboundClaim(t, row)
+			if err := ingress.CommitOutboundClaim(ctx, row.Platform, row.AccountID, item.BridgeOutboundClaim); err != nil {
+				return 0, err
+			}
+			result, err := ingress.AckOutboundClaims(ctx, row.Platform, row.AccountID, []dto.BridgeOutboundAckItem{item})
+			if err != nil {
+				return 0, err
+			}
+			return result.AffectedCount, nil
+		},
 		seedMixedEvents: func(t *testing.T) []*model.MessageEvent {
 			t.Helper()
-			// 先单独入站一帧建立去重锚点（跨批去重由进程缓存+库内约束双证），
-			// 再让混合批含「新帧 + 该锚点帧重放」→ 逐事件 accepted/duplicate 混合。
 			pre := &model.MessageEvent{
 				Extra:          map[string]any{"account_id": contractAccountID, "bridge": true},
 				EventID:        "contract-pre-" + t.Name(),
@@ -264,8 +250,6 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 		programMixed: func(t *testing.T, _ IngressPipeline) {},
 		invokeErr: func(t *testing.T, p IngressPipeline) (any, error) {
 			t.Helper()
-			// 真实侧错误路径用已取消 ctx 走认领（DB 往返 ctx 敏感）；批入站路径
-			// 的 ctx 沿出属 service 既有语义，本契约不拿它当错误注入点。
 			cctx, cancel := context.WithCancel(tenant.WithTenantID(context.Background(), 1))
 			cancel()
 			rows, err := p.ClaimOutbound(cctx, model.ChannelDouyin, contractAccountID, 10)
@@ -286,10 +270,13 @@ func evDupOf(ev *model.MessageEvent) *model.MessageEvent {
 	return &cp
 }
 
-// TestIngressPipeline_Contract_FakeAdapter fake 同形运行同一组契约用例。
 func TestIngressPipeline_Contract_FakeAdapter(t *testing.T) {
 	f := newContractFakePipeline()
 	runIngressPipelineContract(t, f, contractHooks{
+		commitAndAck: func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error) {
+			t.Helper()
+			return f.AckOutbound(ctx, row.Platform, row.AccountID, []string{row.MsgID})
+		},
 		seedMixedEvents: func(t *testing.T) []*model.MessageEvent {
 			t.Helper()
 			return []*model.MessageEvent{{EventID: "contract-mix-f1"}, {EventID: "contract-mix-f2"}}
@@ -321,9 +308,6 @@ func TestIngressPipeline_Contract_FakeAdapter(t *testing.T) {
 	})
 }
 
-// TestIngressPipeline_Contract_JSONSemanticParity 本地契约类型与 service DTO 的
-// JSON 语义对照：按解析后的值比较（不靠整串字段顺序相等），保留缺省/空数组/null
-// 的现协议区别。
 func TestIngressPipeline_Contract_JSONSemanticParity(t *testing.T) {
 	assertSemanticEqual := func(name string, svc, local any) {
 		t.Helper()
@@ -347,7 +331,6 @@ func TestIngressPipeline_Contract_JSONSemanticParity(t *testing.T) {
 		}
 	}
 
-	// 入站结果：nil PerEvent / 空数组 / 有值（含 nil 元素）三种协议区别都对照。
 	assertSemanticEqual("ingress nil per_event",
 		&service.InboxIngressBatchResult{},
 		&IngestBatchResult{})
@@ -366,7 +349,6 @@ func TestIngressPipeline_Contract_JSONSemanticParity(t *testing.T) {
 			Reason:      "batch reason",
 		})
 
-	// 详细 ack 结果：nil Items / 空数组 / 有值（含 error 缺省）三种协议区别都对照。
 	assertSemanticEqual("ack nil items",
 		&service.AckOutboundResult{},
 		&AckOutboundResult{})
@@ -385,7 +367,6 @@ func TestIngressPipeline_Contract_JSONSemanticParity(t *testing.T) {
 			Items: []OutboundAckItem{{MsgID: "m1", Status: "acked"}, {MsgID: "m2", Status: "duplicate", Error: "late"}},
 		})
 
-	// 栅栏入参同型：map[string]time.Time 语义在类型转换下不变（序列化同构）。
 	fence := AckOutboundClaimFence{"m1": time.Now().UTC().Truncate(time.Microsecond)}
 	svcFence := service.AckOutboundClaimFence(fence)
 	sb, err := json.Marshal(svcFence)

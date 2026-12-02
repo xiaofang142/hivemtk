@@ -25,6 +25,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatch(ctx context.Context, ch
 	res := r.db.WithContext(ctx).
 		Model(&model.MessageHub{}).
 		Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", channel, accountID, msgIDs).
+		Where(legacyOutboundAckPredicate).
 		Update("status", model.BridgeAckStatusDelivered)
 	return res.RowsAffected, res.Error
 }
@@ -38,6 +39,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturning(ctx context.Co
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if e := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')", channel, accountID, msgIDs).
+			Where(legacyOutboundAckPredicate).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
 			Pluck("msg_id", &updatedIDs).Error; e != nil {
 			return e
@@ -48,6 +50,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturning(ctx context.Co
 		}
 		res := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')", channel, accountID, updatedIDs).
+			Where(legacyOutboundAckPredicate).
 			Updates(map[string]any{"status": model.BridgeAckStatusDelivered, "sent_at": time.Now()})
 		if res.Error != nil {
 			return res.Error
@@ -110,6 +113,10 @@ func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTi
 	}
 	now := time.Now()
 	claimCutoff := now.Add(-claimTimeout)
+	aged, err = r.ReclaimCommittingOutbound(ctx, claimCutoff)
+	if err != nil {
+		return 0, 0, 0, err
+	}
 
 	// a. 到界行升级终态（全表；unclaimed 的 pending 也在界内——预算耗尽就是耗尽）
 	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
@@ -151,7 +158,7 @@ func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTi
 		if res.Error != nil {
 			return reclaimed, exhausted, 0, res.Error
 		}
-		aged = res.RowsAffected
+		aged += res.RowsAffected
 	}
 	return reclaimed, exhausted, aged, nil
 }
@@ -246,11 +253,7 @@ func (r *MessageHubRepository) ClaimPendingOutbound(ctx context.Context, channel
 		}
 		return tx.Model(&model.MessageHub{}).
 			Where("id IN ?", ids).
-			Updates(map[string]any{
-				"status":        "inflight",
-				"claimed_at":    time.Now(),
-				"push_attempts": gorm.Expr("push_attempts + 1"),
-			}).Error
+			Updates(reliableOutboundClaimUpdates()).Error
 	})
 	if err != nil {
 		return nil, err
@@ -282,11 +285,7 @@ func (r *MessageHubRepository) ClaimOutboundForPush(ctx context.Context, id uint
 			"AND (status = 'pending' OR (status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?))",
 			id, MaxOutboundPushAttempts, cutoff).
 		Where(outboundDeliveryPredicate("")).
-		Updates(map[string]any{
-			"status":        "inflight",
-			"claimed_at":    time.Now(),
-			"push_attempts": gorm.Expr("push_attempts + 1"),
-		})
+		Updates(reliableOutboundClaimUpdates())
 	if res.Error != nil {
 		return false, res.Error
 	}
@@ -486,7 +485,8 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatus(
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sel := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status IN ('pending','inflight')",
-				channel, accountID, msgIDs)
+				channel, accountID, msgIDs).
+			Where(legacyOutboundAckPredicate)
 		if conversationID != "" {
 			sel = sel.Where("conversation_id = ?", conversationID)
 		}
@@ -499,7 +499,8 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatus(
 		}
 		upd := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND msg_id IN ? AND status IN ('pending','inflight')",
-				channel, accountID, updatedIDs)
+				channel, accountID, updatedIDs).
+			Where(legacyOutboundAckPredicate)
 		if conversationID != "" {
 			upd = upd.Where("conversation_id = ?", conversationID)
 		}
@@ -549,6 +550,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sel := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND status = 'inflight'", channel, accountID).
+			Where(legacyOutboundAckPredicate).
 			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
 			sel = sel.Where("conversation_id = ?", conversationID)
@@ -562,6 +564,7 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturningWithStatusFence
 		}
 		upd := tx.Model(&model.MessageHub{}).
 			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND msg_id IN ? AND status = 'inflight'", channel, accountID, updatedIDs).
+			Where(legacyOutboundAckPredicate).
 			Where(clause.Or(leasePairs...))
 		if conversationID != "" {
 			upd = upd.Where("conversation_id = ?", conversationID)
