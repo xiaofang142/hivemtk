@@ -169,6 +169,10 @@ export class BaseAdapter {
   // P1-P6：账号级启停 —— 暂停即停巡检（kill switch 立即生效，不等下轮轮询）。
   isAccountEnabled() { return this._accountEnabled !== false; }
 
+  cancelPendingOutbound() {
+    for (const controller of this._outboundControllers) controller.abort();
+  }
+
   setAccountEnabled(enabled) {
     this._accountEnabled = !!enabled;
     if (this._accountEnabled) {
@@ -178,7 +182,7 @@ export class BaseAdapter {
         this.startPatrol({ intervalMs });
       }
     } else {
-      for (const controller of this._outboundControllers) controller.abort();
+      this.cancelPendingOutbound();
       this._stopPatrol();
     }
     return this._accountEnabled;
@@ -504,7 +508,7 @@ export class BaseAdapter {
     this.log.info('followUser 开关更新', { enabled: this._followUserEnabled, channels: this._followUserChannels.length });
   }
 
-  async followUser({ conversationId } = {}) {
+  async followUser({ conversationId, ...opts } = {}) {
     // 闸1：默认关——caps 缺字段/拉取失败/服务端开关未开，永不执行。
     if (this._followUserEnabled !== true) {
       return { ok: false, skipped: 'disabled', via: 'follow_user' };
@@ -523,12 +527,22 @@ export class BaseAdapter {
     if (!conv) return { ok: false, notFound: true, via: 'follow_user' };
     // 闸4：让路下发——AI 回复主链路优先。sendOutbound 临界区在途/linger 内短等，
     // 仍忙则跳过（动作行按 delivered 收口，warn 留痕；不重试不阻塞下行轮询）。
-    const yieldBlocker = await this._waitForSwitchWindow(FOLLOW_ACTION_YIELD_WAIT_MS, PATROL_DEFAULTS.switchBlockPollMs);
+    const accountId = opts.accountId || this.getAccountId();
+    const yieldBlocker = await this._waitForSwitchWindow(FOLLOW_ACTION_YIELD_WAIT_MS, PATROL_DEFAULTS.switchBlockPollMs, opts.signal);
     if (yieldBlocker) {
       this.log.warn('followUser 让路：下发在途，跳过本次关注动作', { conv_id: conv, blocker: yieldBlocker });
       return { ok: false, skipped: 'busy', via: 'follow_user' };
     }
-    // 闸5：会话级关注冷却——重复动作行/ack 丢包重推不重复点击（跳过按 delivered 收口）。
+    return this._queueOutbound(task => this._followUserLocked(conv, task), { ...opts, accountId });
+  }
+
+  async _followUserLocked(conv, opts) {
+    const { signal, assertAccount, accountId: account } = opts;
+    const assertConv = () => {
+      try { return assertAccount() && this.getConversationId() === conv && this._followUserEnabled === true
+        && this._followUserChannels.includes(this.channel); }
+      catch (_) { return false; }
+    };
     const lastAt = (this._followUserAt && this._followUserAt.get(conv)) || 0;
     if (Date.now() - lastAt < FOLLOW_ACTION_DEFAULTS.sessionCooldownMs) {
       this.log.info('followUser 会话冷却中，跳过', { conv_id: conv });
@@ -536,14 +550,15 @@ export class BaseAdapter {
     }
     // 定位会话：与 sendOutbound 同一原语；目标非当前会话时切换（preemptible:false，
     // 已过闸4 = 此刻无下发在途，切换不可再让路给巡检，否则点错会话的关注按钮）。
-    const account = this.getAccountId();
     const current = this.getConversationId();
     if (current !== conv) {
-      const opened = await this.openConversation(conv, { backfill: false, exact: true, preemptible: false });
+      const opened = await this.openConversation(conv, { backfill: false, exact: true, preemptible: false, signal, assertAccount });
       if (!opened) {
         return { ok: false, notFound: true, via: 'follow_user' };
       }
     }
+    throwIfAborted(signal);
+    if (!assertConv()) return { ok: false, drifted: true, via: 'follow_user' };
     // 闸6：复用既有拟人限速（与文本发送同一条 rateLimiter）。
     // 'follow_user' 占位作为同文案去重键；拒绝时不重试——rateLimited 交由动作行
     // 留 pending 重推（与文本 rateLimited 行为一致），其余失败 ack failed 终态。
@@ -552,14 +567,26 @@ export class BaseAdapter {
       this.log.warn('followUser 被风控拦截', { conv_id: conv, reason: decision.reason });
       return { ok: false, rateLimited: true, reason: decision.reason, via: 'follow_user' };
     }
-    const gateWaitMs = await globalSendWaitMs(this.rateLimiter.cfg.minIntervalMs);
+    const gateWaitMs = await untilAborted(globalSendWaitMs(this.rateLimiter.cfg.minIntervalMs), signal);
     const waitMs = Math.max(gateWaitMs, decision.waitHintMs || 0);
-    if (waitMs > 0) await sleep(Math.min(waitMs, 5000));
+    if (waitMs > 0) await abortableSleep(Math.min(waitMs, 5000), signal);
     let result;
+    let commitStarted = false;
+    const beforeCommit = async () => {
+      throwIfAborted(signal);
+      if (commitStarted || !assertConv()) throw new Error('outbound-commit-denied');
+      commitStarted = true;
+      if (opts.beforeCommit) await opts.beforeCommit({ signal, assertConv });
+      throwIfAborted(signal);
+      if (!assertConv()) throw new Error('outbound-identity-changed');
+    };
     try {
-      result = await this.hooks.followUser({ conversationId: conv });
+      throwIfAborted(signal);
+      if (!assertConv()) return { ok: false, drifted: true, via: 'follow_user' };
+      result = await untilAborted(this.hooks.followUser({ conversationId: conv, signal, assertConv, beforeCommit }), signal);
+      if (opts.beforeCommit && result?.ok && !result?.skipped && !commitStarted) result = { ok: false, error: 'commit-not-invoked' };
     } catch (e) {
-      result = { ok: false, error: 'hook_error:' + String((e && e.message) || e) };
+      result = { ok: false, unknown: commitStarted, error: 'hook_error:' + String((e && e.message) || e) };
     }
     if (result && result.ok) {
       this._followUserAt.set(conv, Date.now());
@@ -692,7 +719,7 @@ export class BaseAdapter {
   }
 
   stop() {
-    for (const controller of this._outboundControllers) controller.abort();
+    this.cancelPendingOutbound();
     // B5（批3）泄漏族收口：全部 timer 清除并置 null（幂等——重复 stop 不误清新实例），
     // 补漏原实现未清的 _mutationTimer（stop 后 100ms 窗口内仍会触发一次 _flushMutations）。
     if (this.observer) this.observer.disconnect();

@@ -3,9 +3,10 @@ import { CHANNELS, SENDER, mediaPlaceholder } from '../core/types.js';
 import {
   qs, qsa, cleanText, setValue, fillContentEditableHumanized,
   createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName,
-  assertConvOrAbort, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc,
+  absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc,
   enhancedClick} from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { applyFollowSignal, followSignalFromSystemText } from '../core/follow-signal.js';
 import { createFollowUserHook } from '../core/follow-action.js';
 import { mergeSelectors } from '../core/selector-ai.js';
@@ -500,15 +501,16 @@ const hooks = {
   async sendText(text, opts = {}) {
     const input = findInputEl();
     if (!input) throw new Error('weibo input not found');
+    assertSubmissionActive(input, opts);
     const isEditable = input.isContentEditable || input.getAttribute('contenteditable') === 'true';
     if (isEditable) {
-      await fillContentEditableHumanized(input, text, { clearBefore: true });
+      await fillContentEditableHumanized(input, text, { clearBefore: true, signal: opts.signal, assertConv: opts.assertConv });
     } else {
       setValue(input, '');
       setValue(input, text);
     }
-    await humanDelay('click', { channel: CHANNELS.WEIBO, account: getAccountId() });
-    assertConvOrAbort(input, opts.assertConv);
+    await humanDelay('click', { channel: CHANNELS.WEIBO, account: getAccountId(), signal: opts.signal });
+    await prepareSubmission(input, opts);
 
     // 微博聊天页以 Enter 发送（页面提示：Enter 发送 / Ctrl+Enter 换行）。
     // 先找按钮（部分版本有），找不到再派发原生键盘事件。
@@ -518,7 +520,7 @@ const hooks = {
       try { btn = qs(sel); if (btn) break; } catch (_) {  }
     }
     if (btn) {
-      try { btn.click(); } catch (_) {  }
+      btn.click();
     } else {
       for (const type of ['keydown', 'keyup']) {
         input.dispatchEvent(new KeyboardEvent(type, {

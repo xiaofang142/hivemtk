@@ -105,7 +105,7 @@ describe('M-3 sendOutbound：sendMedia 分派契约与 via 标记', () => {
     expect(sendText.mock.calls[0][0]).toContain('[视频]');
   });
 
-  it('sendMedia 抛错：via=text-fallback:sendmedia-error，降级文本成功（不丢行）', async () => {
+  it('sendMedia 抛错保留未知结果，不再降级文本重发', async () => {
     const sendText = vi.fn().mockResolvedValue(undefined);
     const sendMedia = vi.fn().mockRejectedValue(new Error('媒体下载失败(direct: HTTP 404)'));
     const adapter = makeAdapter({ sendText, sendMedia });
@@ -113,12 +113,12 @@ describe('M-3 sendOutbound：sendMedia 分派契约与 via 标记', () => {
     const p = adapter.sendOutbound('', 'conv1', { sendVerifyMs: 0, msgType: 'file', mediaUrl: 'https://f/doc.pdf' });
     await vi.advanceTimersByTimeAsync(4000);
     const ok = await p;
-    expect(ok.ok).toBe(true);
-    expect(ok.via).toBe('text-fallback:sendmedia-error');
-    expect(sendText.mock.calls[0][0]).toContain('https://f/doc.pdf');
+    expect(ok.ok).toBe(false);
+    expect(ok.unknown).toBe(true);
+    expect(sendText).not.toHaveBeenCalled();
   });
 
-  it('sendMedia 超时被放弃：abortToken 弃用令牌置位，在途 hook 自检退出，降级文本成功（防双发）', async () => {
+  it('sendMedia 超时中止在途 hook 并保留未知结果，不降级重发', async () => {
     const sendText = vi.fn().mockResolvedValue(undefined);
     // 在途 hook：每 500ms 轮询 abortToken，命中即自检退出（模拟被 withTimeout 放弃后仍在跑）
     const sendMedia = vi.fn((_type, _url, _conv, opts) => new Promise((resolve) => {
@@ -134,13 +134,11 @@ describe('M-3 sendOutbound：sendMedia 分派契约与 via 标记', () => {
     const p = adapter.sendOutbound('', 'conv1', { sendVerifyMs: 0, msgType: 'image', mediaUrl: 'https://f/i.png' });
     await vi.advanceTimersByTimeAsync(26000); // 越过 20s sendMedia 预算
     const ok = await p;
-    expect(ok.ok).toBe(true);
-    // 超时按异常口径降级（mediaErr = withTimeout reject）
-    expect(ok.via).toBe('text-fallback:sendmedia-error');
+    expect(ok.ok).toBe(false);
+    expect(ok.unknown).toBe(true);
     // 关键：弃用令牌已置位，hook 自检退出返回 ok:false（不会再点发送 → 无双发）
     expect(sendMedia).toHaveBeenCalledTimes(1);
-    expect(sendText).toHaveBeenCalledTimes(1);
-    expect(sendText.mock.calls[0][0]).toContain('[图片]');
+    expect(sendText).not.toHaveBeenCalled();
   });
 
   it('纯文本出站结果不带 via（既有形状回归）', async () => {
@@ -532,7 +530,7 @@ describe('M-3 makeSendMediaHook：发送编排 / 清场 / 弃用语义', () => {
     expect(stubs.clearEditor).toHaveBeenCalledTimes(1);
     expect(stubs.fetchFile).toHaveBeenCalledWith('https://f/i.png', expect.anything());
     expect(stubs.injectToEditor).toHaveBeenCalledTimes(1);
-    expect(stubs.typeCaption).toHaveBeenCalledWith(expect.anything(), '这是图片');
+    expect(stubs.typeCaption).toHaveBeenCalledWith(expect.anything(), '这是图片', expect.objectContaining({ signal: undefined, assertConv: expect.any(Function) }));
     expect(stubs.clickFn).toHaveBeenCalledWith({ id: 'btn' });
   });
 
@@ -571,7 +569,9 @@ describe('M-3 makeSendMediaHook：发送编排 / 清场 / 弃用语义', () => {
     const { stubs, hook } = makeHookStubs();
     await expect(hook('image', 'https://f/i.png', 'conv1', { assertConv: () => false })).rejects.toMatchObject({ code: 'conv-drift' });
     expect(stubs.clickFn).not.toHaveBeenCalled();
-    expect(stubs.clearEditor).toHaveBeenCalledTimes(2); // 注入前 + conv-drift 清场
+    expect(stubs.clearEditor).toHaveBeenCalledTimes(1);
+    expect(stubs.fetchFile).not.toHaveBeenCalled();
+    expect(stubs.injectToEditor).not.toHaveBeenCalled();
   });
 
   it('无发送按钮：回车兜底（keydown/keyup Enter）', async () => {

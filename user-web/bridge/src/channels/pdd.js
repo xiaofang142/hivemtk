@@ -3,10 +3,11 @@ import { CHANNELS, SENDER } from '../core/types.js';
 import {
   qs, qsa, cleanText, setValue, fillContentEditableHumanized,
   createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName,
-  assertConvOrAbort, absoluteMediaUrl, avatarImgUrl,
+  absoluteMediaUrl, avatarImgUrl,
   enhancedClick,
 } from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { applyFollowSignal, followSignalFromSystemText } from '../core/follow-signal.js';
 import { createFollowUserHook } from '../core/follow-action.js';
 import { mergeSelectors } from '../core/selector-ai.js';
@@ -338,15 +339,16 @@ const hooks = {
   async sendText(text, opts = {}) {
     const input = findInputEl();
     if (!input) throw new Error('pdd input not found');
+    assertSubmissionActive(input, opts);
     const isEditable = input.isContentEditable || input.getAttribute('contenteditable') === 'true';
     if (isEditable) {
-      await fillContentEditableHumanized(input, text, { clearBefore: true });
+      await fillContentEditableHumanized(input, text, { clearBefore: true, signal: opts.signal, assertConv: opts.assertConv });
     } else {
       setValue(input, '');
       setValue(input, text);
     }
-    await humanDelay('click', { channel: CHANNELS.PDD, account: getAccountId() });
-    assertConvOrAbort(input, opts.assertConv);
+    await humanDelay('click', { channel: CHANNELS.PDD, account: getAccountId(), signal: opts.signal });
+    await prepareSubmission(input, opts);
 
     let btn = null;
     const m = mergedSelectors();
@@ -355,7 +357,7 @@ const hooks = {
     }
     if (!btn) btn = qs(SEL.SEND);
     if (btn) {
-      try { btn.click(); } catch (_) {  }
+      btn.click();
     } else {
       log.warn('未找到拼多多发送按钮，改用回车发送（A 源即回车兜底）');
       for (const type of ['keydown', 'keyup']) {

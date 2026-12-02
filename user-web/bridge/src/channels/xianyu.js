@@ -5,9 +5,10 @@ import { SelectorEngine } from '../core/selector-engine.js';
 import {
   qs, qsa, cleanText, setValue, fillContentEditableHumanized, enhancedClick,
   simulateRealClick as _simulateRealClick, createLogger, findAnyMessageInput, looksLikeMessagePage,
-  sanitizePeerName, assertConvOrAbort, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc,
+  sanitizePeerName, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc,
 } from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { makeSendMediaHook } from '../core/media-inject.js';
 import { FRONTEND_DEFAULT_SENDER_TYPE } from '../core/fallback.js';
 // M-6 新用户（非关注好友）识别：系统文案（你还不是对方好友/互相关注后/请勿向陌生人…）
@@ -737,14 +738,14 @@ const hooks = {
       log.error('未找到闲鱼输入框（merged + strict + fallback 均失败）');
       throw new Error('xianyu input not found');
     }
+    assertSubmissionActive(input, opts);
     if (input.isContentEditable || input.getAttribute('contenteditable') === 'true' || input.tagName !== 'TEXTAREA') {
-      await fillContentEditableHumanized(input, text);
+      await fillContentEditableHumanized(input, text, { signal: opts.signal, assertConv: opts.assertConv });
     } else {
       setValue(input, text);
     }
-    await humanDelay('click', { channel: CHANNELS.XIANYU, account: getAccountId() });
-    // 批25：点发送前复核会话归属（漂移 ⇒ 清空输入框并抛 conv-drift，绝不把 A 的文案发给下一个用户）
-    assertConvOrAbort(input, opts.assertConv);
+    await humanDelay('click', { channel: CHANNELS.XIANYU, account: getAccountId(), signal: opts.signal });
+    await prepareSubmission(input, opts);
     const sendBtn = findSendButton();
     if (sendBtn) {
       enhancedClick(sendBtn);

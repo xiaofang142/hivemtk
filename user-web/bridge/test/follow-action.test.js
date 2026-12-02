@@ -15,7 +15,7 @@ function makeAdapter({ hooks = {}, rateLimiter } = {}) {
     name: 'test',
     channel: 'douyin',
     SEL: {},
-    hooks,
+    hooks: { getAccountId: () => 'acc1', ...hooks },
     rateLimiter: rateLimiter || null,
   });
 }
@@ -114,8 +114,8 @@ describe('follow-action / adapter.followUser 闸门', () => {
     const a = makeAdapter({ hooks: { followUser: hook, getConversationId: () => 'c1' }, rateLimiter: rl });
     a.setFollowUserEnabled(true, ['douyin']);
     await a.followUser({ conversationId: 'c1' });
-    expect(rl.tryAcquire).toHaveBeenCalledWith('douyin', '', 'c1', 'follow_user');
-    expect(rl.markSent).toHaveBeenCalledWith('douyin', '', 'c1', 'follow_user');
+    expect(rl.tryAcquire).toHaveBeenCalledWith('douyin', 'acc1', 'c1', 'follow_user');
+    expect(rl.markSent).toHaveBeenCalledWith('douyin', 'acc1', 'c1', 'follow_user');
   });
 
   it('hook 失败/抛错 → ok:false + error 留痕，不抛异常（不阻塞 downlink 主流程）', async () => {

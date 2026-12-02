@@ -1,5 +1,6 @@
 
 import { createLogger } from './logger.js';
+import { abortableSleep } from './abort.js';
 // B7（批2）：分布采样 / sleep / 场景延迟参数表迁入 @hivemtk/browser-core
 // ——与 A 链路 CDP 输入共读同一参数源（数值逐字保持，双份漂移即缺陷源）。
 // 滑动窗口_density 自适应与 DOM 键入节奏是 bridge 特有能力，留在本地。
@@ -82,7 +83,7 @@ async function humanDelay(profile = 'think', options = {}) {
       ? sendWindow : clickWindow;
     w.hit(options.channel, options.account);
   }
-  await sleep(Math.round(ms));
+  await abortableSleep(Math.round(ms), options.signal);
   return Math.round(ms);
 }
 
@@ -185,4 +186,3 @@ export const _internal = {
 };
 
 export { humanDelay, humanType, humanMousePath, humanScroll, sendWindow, clickWindow };
-

@@ -1,7 +1,8 @@
 import { BaseAdapter } from '../core/channel-adapter.js';
 import { CHANNELS, SENDER } from '../core/types.js';
-import { qs, qsa, cleanText, simulateRealClick, fillContentEditableHumanized, createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName, assertConvOrAbort, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc } from '../core/dom.js';
+import { qs, qsa, cleanText, enhancedClick, fillContentEditableHumanized, createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc } from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { makeSendMediaHook } from '../core/media-inject.js';
 import { SelectorEngine } from '../core/selector-engine.js';
 import { mergeSelectors, customConversationListSelectors } from '../core/selector-ai.js';
@@ -811,16 +812,16 @@ const hooks = {
       log.error('未找到抖音输入框（strict + fallback 均失败）');
       throw new Error('douyin input not found');
     }
-    await fillContentEditableHumanized(editor, text);
-    await humanDelay('click', { channel: CHANNELS.DOUYIN, account: getAccountId() });
-    // 批25：点发送前复核会话归属（漂移 ⇒ 清空输入框并抛 conv-drift，绝不把 A 的文案发给下一个用户）
-    assertConvOrAbort(editor, opts.assertConv);
+    assertSubmissionActive(editor, opts);
+    await fillContentEditableHumanized(editor, text, { signal: opts.signal, assertConv: opts.assertConv });
+    await humanDelay('click', { channel: CHANNELS.DOUYIN, account: getAccountId(), signal: opts.signal });
     const btn = getRealSendButton();
     if (!btn) {
       log.error('未找到抖音发送按钮');
       throw new Error('douyin send button not found');
     }
-    simulateRealClick(btn);
+    await prepareSubmission(editor, opts);
+    enhancedClick(btn);
   },
   // M-3 下行媒体原生发送（2026-11-11）：媒体 URL 下载（content 直取 → background
   // bridge:fetchMedia 代理兜底）→ 编辑器注入（会话面板内 input[type=file] DataTransfer
@@ -836,7 +837,7 @@ const hooks = {
     findSend: getRealSendButton,
     getAccount: getAccountId,
     log,
-    clickFn: simulateRealClick,
+    clickFn: enhancedClick,
   }),
   // M-6 followUser（模拟点击关注/回关）：服务端策略（bridge/follow_user_enabled，默认关）
   // 经 outbox msg_type=follow_user 动作行触发，adapter.followUser 统一做开关/限速/
@@ -850,7 +851,7 @@ const hooks = {
       const root = scope || document;
       return qsa('button, [role="button"], [class*="follow" i], [class*="Follow" i], [data-e2e*="follow" i]', root);
     },
-    clickFn: simulateRealClick,
+    clickFn: enhancedClick,
     log,
   }),
 };

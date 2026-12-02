@@ -1,8 +1,9 @@
 import { BaseAdapter } from '../core/channel-adapter.js';
 import { CHANNELS, SENDER } from '../core/types.js';
-import { qs, qsa, cleanText, fillContentEditableHumanized, simulateRealClick, createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName, assertConvOrAbort, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc,
+import { qs, qsa, cleanText, fillContentEditableHumanized, createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc,
   enhancedClick} from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { applyFollowSignal, followSignalFromSystemText } from '../core/follow-signal.js';
 import { createFollowUserHook } from '../core/follow-action.js';
 import { SelectorEngine } from '../core/selector-engine.js';
@@ -397,16 +398,16 @@ const hooks = {
       log.error('未找到快手输入框');
       throw new Error('kuaishou input not found');
     }
-    await fillContentEditableHumanized(editor, text);
-    await humanDelay('click', { channel: CHANNELS.KUAISHOU, account: getAccountId() });
-    // 批25：点发送前复核会话归属（漂移 ⇒ 清空输入框并抛 conv-drift，绝不把 A 的文案发给下一个用户）
-    assertConvOrAbort(editor, opts.assertConv);
+    assertSubmissionActive(editor, opts);
+    await fillContentEditableHumanized(editor, text, { signal: opts.signal, assertConv: opts.assertConv });
+    await humanDelay('click', { channel: CHANNELS.KUAISHOU, account: getAccountId(), signal: opts.signal });
     const btn = getRealSendButton();
     if (!btn) {
       log.error('未找到快手发送按钮');
       throw new Error('kuaishou send button not found');
     }
-    simulateRealClick(btn);
+    await prepareSubmission(editor, opts);
+    enhancedClick(btn);
   },
   // M-6 全平台主动关注（2026-11-15）：服务端策略（bridge/follow_user_enabled，
   // 默认关）经 outbox msg_type=follow_user 动作行触发，adapter.followUser 统一做

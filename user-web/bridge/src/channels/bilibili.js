@@ -3,9 +3,10 @@ import { CHANNELS, SENDER, mediaPlaceholder } from '../core/types.js';
 import {
   qs, qsa, cleanText, setValue, fillContentEditableHumanized,
   createLogger, findAnyMessageInput, looksLikeMessagePage, sanitizePeerName,
-  assertConvOrAbort, absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc,
+  absoluteMediaUrl, avatarImgUrl, extractVoiceSrc, extractEmojiSrc, enhancedClick,
 } from '../core/dom.js';
 import { humanDelay } from '../core/humanize.js';
+import { assertSubmissionActive, prepareSubmission } from '../core/submission.js';
 import { mergeSelectors } from '../core/selector-ai.js';
 import { FRONTEND_DEFAULT_SENDER_TYPE } from '../core/fallback.js';
 // M-6 新用户（非关注好友）识别：tab 归属（未关注人消息）打标 + followUser hook。
@@ -546,6 +547,7 @@ const hooks = {
   async sendText(text, opts = {}) {
     const input = findInputEl();
     if (!input) throw new Error('bilibili input not found');
+    assertSubmissionActive(input, opts);
     const isEditable = input.isContentEditable || input.getAttribute('contenteditable') === 'true';
     const isField = input.tagName === 'TEXTAREA' || input.tagName === 'INPUT';
     // 2026-11-13：.msb-textarea 等 DIV 容器在未开会话时是占位壳（contenteditable=false），
@@ -553,13 +555,13 @@ const hooks = {
     // 非编辑态一律视为输入框不可用，明确失败交下行重投，不冒用占位壳。
     if (!isEditable && !isField) throw new Error('bilibili input not editable');
     if (isEditable) {
-      await fillContentEditableHumanized(input, text, { clearBefore: true });
+      await fillContentEditableHumanized(input, text, { clearBefore: true, signal: opts.signal, assertConv: opts.assertConv });
     } else {
       setValue(input, '');
       setValue(input, text);
     }
-    await humanDelay('click', { channel: CHANNELS.BILIBILI, account: getAccountId() });
-    assertConvOrAbort(input, opts.assertConv);
+    await humanDelay('click', { channel: CHANNELS.BILIBILI, account: getAccountId(), signal: opts.signal });
+    await prepareSubmission(input, opts);
 
     const m = mergedSelectors();
     let btn = null;
@@ -568,7 +570,7 @@ const hooks = {
     }
     if (!btn) btn = qs(SEL.SEND);
     if (btn) {
-      try { btn.click(); } catch (_) {  }
+      btn.click();
     } else {
       log.warn('未找到 B站发送按钮，改用回车发送');
       for (const type of ['keydown', 'keyup']) {
@@ -599,7 +601,7 @@ const hooks = {
       const root = scope || document;
       return qsa('button, [role="button"], [class*="follow" i], [class*="Follow" i]', root);
     },
-    clickFn: (el) => { try { el.click(); } catch (_) {  } },
+    clickFn: enhancedClick,
     log,
   }),
 };

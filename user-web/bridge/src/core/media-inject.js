@@ -36,6 +36,8 @@
 
 import { clearMessageInput, fillContentEditableHumanized, assertConvOrAbort, enhancedClick } from './dom.js';
 import { humanDelay } from './humanize.js';
+import { abortableSleep, runAbortable, throwIfAborted, untilAborted } from './abort.js';
+import { prepareSubmission } from './submission.js';
 
 // 媒体大小上限（base64 后 ~34MB，chrome.runtime 消息通道 64MB 上限内）
 export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -63,7 +65,7 @@ const MIME_BY_EXT = {
   pdf: 'application/pdf',
 };
 
-const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const defaultSleep = abortableSleep;
 
 // URL 扩展名 → MIME（Content-Type 缺失时的兜底推断）
 export function mediaMimeFromUrl(url) {
@@ -114,11 +116,9 @@ export function mediaBytesToFile(bytes, mime = '', url = '') {
 
 // content script 直取：同源或 CORS 放行的 CDN 命中；no-cors 的 opaque 响应读不到体，
 // 不尝试（读不到字节就等于失败，交给代理）。
-async function directFetch(fetchFn, url, maxBytes, timeoutMs) {
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-  try {
-    const resp = await fetchFn(url, ctrl ? { signal: ctrl.signal } : undefined);
+async function directFetch(fetchFn, url, maxBytes, timeoutMs, signal) {
+  return runAbortable(async requestSignal => {
+    const resp = await fetchFn(url, { signal: requestSignal });
     if (!resp || !resp.ok) throw new Error(`HTTP ${(resp && resp.status) || 'no-response'}`);
     const lenHeader = resp.headers && typeof resp.headers.get === 'function'
       ? Number(resp.headers.get('content-length') || 0)
@@ -130,22 +130,24 @@ async function directFetch(fetchFn, url, maxBytes, timeoutMs) {
       ? (resp.headers.get('content-type') || '')
       : '';
     return { bytes: new Uint8Array(buf), mime };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  }, { signal, timeoutMs, label: 'media-download' });
 }
 
 // background 代理消息（callback / promise 双形态兼容；超时自兜）
-function sendRuntimeMessage(runtime, payload, timeoutMs) {
+function sendRuntimeMessage(runtime, payload, timeoutMs, signal) {
+  throwIfAborted(signal);
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (fn, arg) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       fn(arg);
     };
+    const onAbort = () => finish(reject, new DOMException('Operation aborted', 'AbortError'));
     const timer = setTimeout(() => finish(reject, new Error('bridge:fetchMedia 响应超时')), timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
       const maybe = runtime.sendMessage(payload, (res) => {
         let err = null;
@@ -173,7 +175,9 @@ export async function fetchMediaFile(mediaUrl, {
   timeoutMs = MEDIA_FETCH_TIMEOUT_MS,
   fetchFn,
   runtime,
+  signal,
 } = {}) {
+  throwIfAborted(signal);
   if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) {
     throw new Error(`media url 非法: ${String(mediaUrl || '').slice(0, 120)}`);
   }
@@ -182,16 +186,19 @@ export async function fetchMediaFile(mediaUrl, {
   const f = fetchFn || (typeof fetch === 'function' ? fetch : null);
   if (f) {
     try {
-      const { bytes, mime } = await directFetch(f, mediaUrl, cap, timeoutMs);
+      const { bytes, mime } = await directFetch(f, mediaUrl, cap, timeoutMs, signal);
+      throwIfAborted(signal);
       return { file: mediaBytesToFile(bytes, mime, mediaUrl), bytes: bytes.byteLength, mime, source: 'direct' };
     } catch (e) {
+      throwIfAborted(signal);
       errors.push(`direct: ${(e && e.message) || e}`);
     }
   }
   const rt = runtime || (typeof chrome !== 'undefined' && chrome.runtime ? chrome.runtime : null);
   if (rt && typeof rt.sendMessage === 'function') {
     try {
-      const res = await sendRuntimeMessage(rt, { type: 'bridge:fetchMedia', url: mediaUrl, maxBytes: cap }, timeoutMs);
+      const res = await sendRuntimeMessage(rt, { type: 'bridge:fetchMedia', url: mediaUrl, maxBytes: cap }, timeoutMs, signal);
+      throwIfAborted(signal);
       if (res && res.ok && res.base64) {
         const bytes = base64ToBytes(res.base64);
         if (bytes.byteLength > cap) throw new Error(`too_large(${bytes.byteLength} > ${cap})`);
@@ -200,6 +207,7 @@ export async function fetchMediaFile(mediaUrl, {
       }
       errors.push(`proxy: ${(res && res.error) || 'no_response'}`);
     } catch (e) {
+      throwIfAborted(signal);
       errors.push(`proxy: ${(e && e.message) || e}`);
     }
   }
@@ -319,11 +327,14 @@ export async function waitForMediaInEditor(editor, {
   timeoutMs = MEDIA_VERIFY_TIMEOUT_MS,
   pollMs = MEDIA_VERIFY_POLL_MS,
   sleepFn = defaultSleep,
+  signal,
 } = {}) {
+  throwIfAborted(signal);
   const deadline = Date.now() + Math.max(0, timeoutMs);
   while (Date.now() < deadline) {
     if (countMediaNodes(editor) > baselineCount) return true;
-    await sleepFn(Math.max(1, pollMs));
+    await untilAborted(sleepFn(Math.max(1, pollMs), signal), signal);
+    throwIfAborted(signal);
   }
   return countMediaNodes(editor) > baselineCount;
 }
@@ -336,22 +347,26 @@ export async function injectMediaToEditor(editor, file, {
   pollMs = MEDIA_VERIFY_POLL_MS,
   DataTransferCtor,
   sleepFn,
+  signal,
+  assertConv,
 } = {}) {
+  throwIfAborted(signal);
+  assertConvOrAbort(editor, assertConv);
   const baseline = countMediaNodes(editor);
   const input = findUploadInput(editor, file.type, file.name, { doc });
   if (input && injectViaFileInput(input, file, { DataTransferCtor })) {
-    const landed = await waitForMediaInEditor(editor, { baselineCount: baseline, timeoutMs: verifyTimeoutMs, pollMs, sleepFn });
+    const landed = await waitForMediaInEditor(editor, { baselineCount: baseline, timeoutMs: verifyTimeoutMs, pollMs, sleepFn, signal });
     return landed ? { ok: true, method: 'file-input' } : { ok: false, method: 'file-input' };
   }
   if (injectViaPaste(editor, file, { DataTransferCtor })) {
-    const landed = await waitForMediaInEditor(editor, { baselineCount: baseline, timeoutMs: verifyTimeoutMs, pollMs, sleepFn });
+    const landed = await waitForMediaInEditor(editor, { baselineCount: baseline, timeoutMs: verifyTimeoutMs, pollMs, sleepFn, signal });
     return landed ? { ok: true, method: 'paste' } : { ok: false, method: 'paste' };
   }
   return { ok: false, method: '' };
 }
 
 // 文案拟人键入（不清空 —— 保留已注入媒体；与 sendText 的 clearBefore 语义相反）
-const defaultTypeCaption = (editor, text) => fillContentEditableHumanized(editor, text);
+const defaultTypeCaption = (editor, text, opts) => fillContentEditableHumanized(editor, text, opts);
 
 function abortError() {
   const e = new Error('sendMedia aborted（下发已被降级路径接管，hook 弃用退出）');
@@ -381,27 +396,33 @@ export function makeSendMediaHook({
   }
   return async function sendMedia(msgType, mediaUrl, _convId, opts = {}) {
     const abortToken = opts.abortToken || null;
-    const aborted = () => !!(abortToken && abortToken.aborted);
+    const aborted = () => !!opts.signal?.aborted || !!abortToken?.aborted;
+    const assertActive = () => {
+      throwIfAborted(opts.signal);
+      if (aborted()) throw abortError();
+      assertConvOrAbort(editor, opts.assertConv);
+    };
     const editor = findInput();
     if (!editor) throw new Error(`${channelLabel} input not found (sendMedia)`);
     try {
-      if (aborted()) throw abortError();
+      assertActive();
       // 注入前清空：防与用户半截草稿 / 上一条残留拼接（media 是本条下发的唯一载荷）
       clearEditor(editor);
-      const { file } = await fetchFile(mediaUrl, { timeoutMs: fetchTimeoutMs });
-      if (aborted()) throw abortError();
+      const { file } = await untilAborted(fetchFile(mediaUrl, { timeoutMs: fetchTimeoutMs, signal: opts.signal }), opts.signal);
+      assertActive();
       const res = await injectToEditor(editor, file, {
         doc: editor.ownerDocument || document,
         verifyTimeoutMs,
+        signal: opts.signal, assertConv: opts.assertConv,
       });
       if (!res || !res.ok) throw new Error(`媒体注入未落地(method=${(res && res.method) || 'none'})`);
-      if (aborted()) throw abortError();
-      if (opts.text) await typeCaption(editor, String(opts.text));
-      await humanDelay('click', { channel: channelKey, account: getAccount ? getAccount() : '' });
+      assertActive();
+      if (opts.text) await untilAborted(typeCaption(editor, String(opts.text), { signal: opts.signal, assertConv: opts.assertConv }), opts.signal);
+      await humanDelay('click', { channel: channelKey, account: getAccount ? getAccount() : '', signal: opts.signal });
       // 批25 同款：点发送前复核会话归属（漂移 ⇒ 清空输入框并抛 conv-drift，不 ack 留 pending 重投）
-      assertConvOrAbort(editor, opts.assertConv);
+      await prepareSubmission(editor, opts);
       // 最后一个不可逆动作（点发送）前的弃用自检：降级路径已接管即退出
-      if (aborted()) throw abortError();
+      assertActive();
       const btn = findSend ? findSend() : null;
       if (btn) {
         clickFn(btn);
