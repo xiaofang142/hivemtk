@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { runInNewContext } from 'node:vm'
 
 const websiteRoot = fileURLToPath(new URL('../', import.meta.url))
 const postbuild = readFileSync(join(websiteRoot, 'scripts/postbuild.mjs'), 'utf8')
@@ -39,6 +40,27 @@ test('website source loads the customer widget with its channel identify code', 
   assert.match(html, /<script\b[^>]*\bsrc=["']\/widget-init\.js["'][^>]*>/)
   assert.match(widget, /identifyCode:\s*['"]cid_[A-Za-z0-9_-]+['"]/)
   assert.doesNotMatch(widget, /\bappKey\s*:/)
+})
+
+test('widget lifecycle events synchronize the floating button expansion state', () => {
+  const attributes = new Map()
+  const document = {
+    createElement: () => ({}),
+    head: { appendChild() {} },
+    querySelector(selector) {
+      assert.equal(selector, '.mcw-floating-btn')
+      return { setAttribute: (name, value) => attributes.set(name, value) }
+    }
+  }
+  const window = {}
+  runInNewContext(readFileSync(join(websiteRoot, 'public/widget-init.js'), 'utf8'), { window, document })
+  const events = window.MarketingChatWidgetConfig.events
+  assert.equal(typeof events?.onOpen, 'function')
+  assert.equal(typeof events?.onClose, 'function')
+  events.onOpen()
+  assert.equal(attributes.get('aria-expanded'), 'true')
+  events.onClose()
+  assert.equal(attributes.get('aria-expanded'), 'false')
 })
 
 test('postbuild preserves a working widget in deep route shells', () => {
