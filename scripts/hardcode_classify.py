@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""把 hardcode-sweep.json 的 CONFIG 原始命中做「真/假阳性」切分 + 三分归类。
-
-上一轮扫描器只认 `Ident = 数字` 形态，会把结构体字面量字段（Confidence=0.95、
-Enabled=true）、map 键、JSON 字段（"timeout": 30 之外的赋值）一并算进 CONFIG。
-本脚本用轻量词法把命中分成：
-
-  CONST_DECL —— 真·声明型常量（const(...) 块 / const X= / var X= / 小写带类型）
-                → 才可能进参数中心
-  FIELD_LIT  —— 结构体字面量字段（Confidence= / Enabled= / Score= / Limit= ...）
-                → 业务数据，不是阈值
-  ELSE       —— 其他（map 键、比较右值、函数实参等）
-
-再对 CONST_DECL 做四分归类：
-  TUNABLE   阈值/上限/超时/批量/TTL/权重/开关 —— 应入库（config_params）
-  PROTOCOL  错误码、状态枚举、协议版本、十六进制长度 —— 不迁
-  DEPLOY    端口、连接池、DB 主机 —— 部署配置（env/yaml），不进参数中心
-  INFRA     算法参数（HNSW 维度、embedding 维度）—— 需重建索引，单独通道
-"""
 
 from __future__ import annotations
 
@@ -29,13 +11,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SERVER = REPO_ROOT / "user-server"
 
-# `Type` / `Status` 前缀后面接的是**枚举成员名**（`ClueTypeQQ`、`UserStatusValid`），
-# 不是阈值：sweep 补上锚定声明形态（CONST_DECL）之后，带类型标注的枚举块
-# （`ClueTypeQQ int64 = 1`）第一次以**成员名**进入 CONFIG 面——此前它们只以
-# **类型名**（`SmlistType = 1`、`CrisisLevel = 0`）被裸形态捞到，而那几个类型名
-# 在 FIELD_REGEX 里，于是被丢弃。成员名一个都不在那些词表里 ⇒ 18 条 `ClueType*`
-# 之类会整批算成「应入参数中心的旋钮」。判成 PROTOCOL（状态/类型枚举，不迁）
-# 与既有台账对枚举的处理一致。
 PROTOCOL_HINT = re.compile(
     r"^(Code|ProtocolVersion|Status|Type|SpanIDHexLen|TraceIDHexLen|RDays|Version|MFAEnabled$"
     r"|Crisis(None|Low|Medium|High)|UserStatus|OrderStatus|AccountStatus|SmlistType"
@@ -47,7 +22,6 @@ DEPLOY_HINT = re.compile(
 )
 INFRA_HINT = re.compile(r"(HNSW|Dimension|TopLogprobs|SPLICE|SourceDim|BGEM3|Vector)")
 
-# 结构体字面量字段的典型名字（跨项目共性）
 FIELD_NAMES = {
     "Enabled", "Confidence", "Score", "Limit", "Size", "Status", "Priority", "Quantity",
     "AttemptCount", "SuccessCount", "ConsecutiveFailures", "UnreadCount", "Page", "PageSize",
@@ -70,7 +44,6 @@ FIELD_NAMES = {
     "Skills", "QualityScore", "StepRate", "Rate", "OverallScore", "Circle", "Semantic",
 }
 
-# 明显是业务数据/条件字段的一律归 FIELD_LIT
 FIELD_REGEX = re.compile(
     r"^(Enabled|Confidence|Score|Limit|Size|Status|Priority|Quantity|AttemptCount|SuccessCount|"
     r"UnreadCount|Page|PageSize|Depth|Remaining|DailyRemain|Accepted|Active|Allowed|Authorized|"
