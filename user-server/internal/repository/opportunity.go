@@ -120,6 +120,13 @@ func (r *opportunityRepo) require() error {
 	return nil
 }
 
+func withTx(ctx context.Context, database *gorm.DB) *gorm.DB {
+	if tx, ok := ctx.Value(txContextKey{}).(*gorm.DB); ok && tx != nil {
+		return tx.WithContext(ctx)
+	}
+	return database.WithContext(ctx)
+}
+
 func (r *opportunityRepo) Insert(ctx context.Context, o *model.Opportunity) error {
 	if err := r.require(); err != nil {
 		return err
@@ -130,7 +137,7 @@ func (r *opportunityRepo) Insert(ctx context.Context, o *model.Opportunity) erro
 	if o.Version != 0 {
 		return errors.New("opportunity repository: 新行 version 必须为 0")
 	}
-	if err := r.db.WithContext(ctx).Create(o).Error; err != nil {
+	if err := withTx(ctx, r.db).Create(o).Error; err != nil {
 		if isOpportunityCodeConflict(err) {
 			return ErrOpportunityCodeConflict
 		}
@@ -182,7 +189,7 @@ func (r *opportunityRepo) GetByClueID(ctx context.Context, clueID string) (*mode
 		return nil, errors.New("opportunity repository: 空 clueID 不是查询条件（本表允许无线索的商机）")
 	}
 	var o model.Opportunity
-	err := r.db.WithContext(ctx).Where("clue_id = ?", clueID).First(&o).Error
+	err := withTx(ctx, r.db).Where("clue_id = ?", clueID).First(&o).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -202,7 +209,7 @@ func (r *opportunityRepo) OpenCountByOwner(ctx context.Context) (map[string]int,
 		N           int
 	}
 	var rows []ownerCount
-	err := r.db.WithContext(ctx).Model(&model.Opportunity{}).
+	err := withTx(ctx, r.db).Model(&model.Opportunity{}).
 		Select("owner_user_id, COUNT(*) AS n").
 		Where("status = ?", model.OpportunityStatusOpen).
 		Where("owner_user_id <> ''").
@@ -313,7 +320,11 @@ func (r *opportunityRepo) ListByCustomer(ctx context.Context, customerID string,
 	if strings.TrimSpace(customerID) == "" {
 		return nil, errors.New("opportunity repository: 空 customerID 不是查询条件")
 	}
-	return r.list(ctx, "customer_id = ?", []any{customerID}, statuses, limit, offset)
+	if err := r.require(); err != nil {
+		return nil, err
+	}
+	repo := &opportunityRepo{db: withTx(ctx, r.db)}
+	return repo.list(ctx, "customer_id = ?", []any{customerID}, statuses, limit, offset)
 }
 
 func (r *opportunityRepo) ListByStage(ctx context.Context, stage string, statuses []string, limit, offset int) ([]*model.Opportunity, error) {

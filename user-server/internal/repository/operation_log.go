@@ -45,7 +45,7 @@ func (r *operationLogRepo) Create(ctx context.Context, log *model.OperationLog) 
 	// MASTER_KEY 缺失时降级明文，存量明文行读取时原样透传。
 	log.IP = dbencrypt.Encrypt(log.IP)
 	log.UserAgent = dbencrypt.Encrypt(log.UserAgent)
-	return r.db.WithContext(ctx).Create(log).Error
+	return withTx(ctx, r.db).Create(log).Error
 }
 
 func (r *operationLogRepo) GetByID(ctx context.Context, id uint) (*model.OperationLog, error) {
