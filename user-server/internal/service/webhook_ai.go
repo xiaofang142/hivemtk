@@ -28,29 +28,6 @@ func (s *WebhookService) SetSmartOrchestrator(ctx context.Context, o *SmartCSOrc
 	s.smartOrchestrator = o
 }
 
-func (s *WebhookService) retryWithBackoff(ctx context.Context, job *webhookJob, payload *ParsedPayload, origErr error) {
-
-	delays := retryDelaysFor(AsChannelError(origErr))
-	if delays == nil {
-		logger.Ctx(ctx).Error().Str("event", job.event.EventID).Msg("[Webhook] non-retryable channel error, giving up immediately")
-		return
-	}
-	retries := webhookMaxRetries(ctx)
-	for i := 0; i < retries; i++ {
-
-		if i >= len(delays) {
-			i = len(delays) - 1
-		}
-		time.Sleep(delays[i])
-		um := s.ToUnifiedMessage(ctx, job.channel, job.account, payload)
-		if err := s.dispatchToUnified(ctx, um); err == nil {
-			s.markProcessed(ctx, job.event)
-			return
-		}
-	}
-	logger.Errorf("[Webhook] 多次重试失败 event=%s err=%v", job.event.EventID, origErr)
-}
-
 func (s *WebhookService) markProcessed(ctx context.Context, evt *model.WebhookEvent) {
 	now := time.Now()
 	evt.Processed = true

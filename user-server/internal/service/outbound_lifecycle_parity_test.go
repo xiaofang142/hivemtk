@@ -35,7 +35,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t,
 		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
-		&model.InboxConversation{}, &model.UnifiedMessage{}, &model.WebhookEvent{},
+		&model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
 	)
 }
