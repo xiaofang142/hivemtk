@@ -403,4 +403,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// 按 message_hub 最新消息重算，派生值清空、真实值回填（幂等可重入）。
 	register(NewInboxOrderNormalizeMigration(db))
 	register(NewMessageHubInstallationScopeMigration(db))
+	register(NewChannelAccountPolicyMigration(db))
 }

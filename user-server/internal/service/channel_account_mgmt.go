@@ -28,11 +28,17 @@ type ChannelAccountManageService interface {
 // ChannelAccountManagedSave 管理面编辑入参：指针 nil 表示本次未改（保留库内原值），
 // 非 nil 表示明确写入（含空串=明确清空）。这样「未提交」与「明确清空」可区分。
 type ChannelAccountManagedSave struct {
-	ChannelID        *uint
-	Name             *string
-	Remark           *string
-	SelfIdentifyName *string
-	Type             *string
+	ChannelID                   *uint
+	Name                        *string
+	Remark                      *string
+	SelfIdentifyName            *string
+	Type                        *string
+	GroupReplyEnabled           *bool
+	GroupLeadEnabled            *bool
+	GroupLeadMessageThreshold   *int
+	PrivateReplyEnabled         *bool
+	PrivateLeadEnabled          *bool
+	PrivateLeadMessageThreshold *int
 }
 
 type channelAccountManageService struct {
@@ -104,6 +110,9 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	if tenantID == 0 || id == 0 || in == nil {
 		return ErrChannelAccountInvalid
 	}
+	if err := validateAccountMessageThresholds(in.GroupLeadMessageThreshold, in.PrivateLeadMessageThreshold); err != nil {
+		return err
+	}
 	if s == nil || s.repo == nil || !s.repo.Available() {
 		return repository.ErrChannelStoreUnavailable
 	}
@@ -137,6 +146,14 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 			return ErrChannelAccountInvalid
 		}
 		updates["type"] = typ
+	}
+	for key, value := range accountMessagePolicyUpdates(&dto.ChannelAccountSave{
+		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
+		GroupLeadMessageThreshold: in.GroupLeadMessageThreshold,
+		PrivateReplyEnabled:       in.PrivateReplyEnabled, PrivateLeadEnabled: in.PrivateLeadEnabled,
+		PrivateLeadMessageThreshold: in.PrivateLeadMessageThreshold,
+	}) {
+		updates[key] = value
 	}
 	if len(updates) == 0 {
 		return nil // 详情失败/未提交：不写任何字段

@@ -20,8 +20,14 @@ type ChannelAccount struct {
 	SelfIdentifyName string `gorm:"type:varchar(100)" json:"self_identify_name"`
 	Type             string `gorm:"type:varchar(32);default:'dm';index" json:"type"`
 
-	AutoReplyAgentID  *uint `gorm:"index" json:"auto_reply_agent_id,omitempty"`
-	LeadMiningAgentID *uint `gorm:"index" json:"lead_mining_agent_id,omitempty"`
+	AutoReplyAgentID            *uint `gorm:"index" json:"auto_reply_agent_id,omitempty"`
+	LeadMiningAgentID           *uint `gorm:"index" json:"lead_mining_agent_id,omitempty"`
+	GroupReplyEnabled           bool  `gorm:"not null;default:false" json:"group_reply_enabled"`
+	GroupLeadEnabled            bool  `gorm:"not null;default:false" json:"group_lead_enabled"`
+	GroupLeadMessageThreshold   int   `gorm:"not null;default:20" json:"group_lead_message_threshold"`
+	PrivateReplyEnabled         bool  `gorm:"not null;default:false" json:"private_reply_enabled"`
+	PrivateLeadEnabled          bool  `gorm:"not null;default:false" json:"private_lead_enabled"`
+	PrivateLeadMessageThreshold int   `gorm:"not null;default:2" json:"private_lead_message_threshold"`
 
 	// OwnerUserIDs 负责人/多通知人（JSON 数组字符串，元素为用户 ID 字符串）。
 	OwnerUserIDs JSONStrings `gorm:"type:jsonb" json:"owner_user_ids"`

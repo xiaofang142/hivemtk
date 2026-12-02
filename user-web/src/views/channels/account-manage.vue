@@ -14,6 +14,12 @@
         </div>
       </template>
 
+      <p
+        class="hint account-message-policy-guide"
+        data-testid="account-message-policy-guide"
+      >
+        {{ $t('channels.messagePolicyHint') }}
+      </p>
       <el-form
         :inline="true"
         :model="filter"
@@ -56,6 +62,9 @@
         size="small"
         border
       >
+        <template #empty>
+          <span data-testid="accounts-empty">{{ $t('channels.accountsEmptyHint') }}</span>
+        </template>
         <el-table-column
           prop="id"
           label="ID"
@@ -102,10 +111,10 @@
         >
           <template #default="{ row }">
             <el-tag
-              :type="row.auto_reply_agent_id ? 'success' : 'info'"
+              :type="accountModuleEnabled(row, 'reply') ? 'success' : 'info'"
               size="small"
             >
-              {{ row.auto_reply_agent_id ? '启用' : '关闭' }}
+              {{ accountModuleEnabled(row, 'reply') ? '启用' : '关闭' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -116,10 +125,10 @@
         >
           <template #default="{ row }">
             <el-tag
-              :type="row.lead_mining_agent_id ? 'success' : 'info'"
+              :type="accountModuleEnabled(row, 'lead') ? 'success' : 'info'"
               size="small"
             >
-              {{ row.lead_mining_agent_id ? '启用' : '关闭' }}
+              {{ accountModuleEnabled(row, 'lead') ? '启用' : '关闭' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -189,7 +198,6 @@
       </el-table>
     </el-card>
 
-    <!-- 账号编辑：两类智能体绑定统一在此配置（FR-024/025） -->
     <el-dialog
       v-model="dialogVisible"
       :title="editingId ? '编辑渠道账号' : '新增渠道账号'"
@@ -317,6 +325,62 @@
             />
           </el-select>
         </el-form-item>
+        <el-divider content-position="left">
+          {{ $t('channels.messagePolicyTitle') }}
+        </el-divider>
+        <p class="hint">
+          {{ $t('channels.messagePolicyHint') }}
+        </p>
+        <el-form-item :label="$t('channels.groupReplyEnabled')">
+          <el-switch
+            v-model="form.group_reply_enabled"
+            data-testid="group-reply-enabled"
+          />
+        </el-form-item>
+        <el-form-item :label="$t('channels.groupLeadEnabled')">
+          <el-switch
+            v-model="form.group_lead_enabled"
+            data-testid="group-lead-enabled"
+          />
+        </el-form-item>
+        <el-form-item
+          v-if="form.group_lead_enabled"
+          :label="$t('channels.groupLeadThreshold')"
+        >
+          <el-input-number
+            v-model="form.group_lead_message_threshold"
+            data-testid="group-lead-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
+        </el-form-item>
+        <el-form-item :label="$t('channels.privateReplyEnabled')">
+          <el-switch
+            v-model="form.private_reply_enabled"
+            data-testid="private-reply-enabled"
+          />
+        </el-form-item>
+        <el-form-item :label="$t('channels.privateLeadEnabled')">
+          <el-switch
+            v-model="form.private_lead_enabled"
+            data-testid="private-lead-enabled"
+          />
+        </el-form-item>
+        <el-form-item
+          v-if="form.private_lead_enabled"
+          :label="$t('channels.privateLeadThreshold')"
+        >
+          <el-input-number
+            v-model="form.private_lead_message_threshold"
+            data-testid="private-lead-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
@@ -325,6 +389,7 @@
         <el-button
           type="primary"
           :loading="saving"
+          :disabled="!detailReady"
           @click="onSave"
         >
           保存
@@ -461,7 +526,18 @@ const filter = reactive({ channel_id: null, keyword: '' })
 
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const detailReady = ref(true)
+let editRevision = 0
+const defaultMessagePolicy = {
+  group_reply_enabled: false,
+  group_lead_enabled: false,
+  group_lead_message_threshold: 20,
+  private_reply_enabled: false,
+  private_lead_enabled: false,
+  private_lead_message_threshold: 2
+}
 const form = reactive({
+  ...defaultMessagePolicy,
   channel_id: null,
   name: '',
   remark: '',
@@ -483,7 +559,6 @@ const crossRef = ref(null)
 async function loadList() {
   loading.value = true
   try {
-    // 管理面必须能看见停用账号；普通 /channel-accounts 列表只给启用账号（FR-029）。
     const res = await channelCatalogApi.managedAccounts({
       channel_id: filter.channel_id || undefined,
       keyword: filter.keyword
@@ -504,6 +579,7 @@ function resetFilter() {
 
 function resetForm() {
   Object.assign(form, {
+    ...defaultMessagePolicy,
     channel_id: null, name: '', remark: '', self_identify_name: '',
     statusOn: true, autoReplyOn: false, leadMiningOn: false,
     auto_reply_agent_id: null, lead_mining_agent_id: null,
@@ -512,14 +588,19 @@ function resetForm() {
 }
 
 function openCreate() {
+  editRevision += 1
+  detailReady.value = true
   editingId.value = null
   resetForm()
   dialogVisible.value = true
 }
 
 async function openEdit(row) {
+  const revision = ++editRevision
+  detailReady.value = false
   editingId.value = row.id
   Object.assign(form, {
+    ...messagePolicyFrom(row),
     channel_id: row.channel_id,
     name: row.name,
     remark: row.remark || '',
@@ -532,17 +613,29 @@ async function openEdit(row) {
     ownerUserText: '', dataScope: ''
   })
   dialogVisible.value = true
-  // 列表来自 ListOptions，不含负责人/数据授权；用 GetDetail 回填全字段（T056）。
   try {
     const detail = await channelAccountApi.getAccount(row.id)
+    if (revision !== editRevision || editingId.value !== row.id) return
     if (detail) {
+      Object.assign(form, messagePolicyFrom({ ...row, ...detail }))
       form.remark = detail.remark || ''
       form.ownerUserText = (detail.owner_user_ids || []).join(',')
       form.dataScope = detail.data_scope || ''
+      detailReady.value = true
     }
   } catch (e) {
+    if (revision !== editRevision) return
     ElMessage.warning('加载账号完整信息失败：' + (e.message || '未知错误'))
   }
+}
+
+function messagePolicyFrom(account) {
+  return Object.fromEntries(Object.entries(defaultMessagePolicy).map(([key, fallback]) => [key, account[key] ?? fallback]))
+}
+
+function accountModuleEnabled(account, kind) {
+  const binding = kind === 'reply' ? account.auto_reply_agent_id : account.lead_mining_agent_id
+  return account.status === 1 && !!binding && !!(account[`group_${kind}_enabled`] || account[`private_${kind}_enabled`])
 }
 
 function onAutoReplyToggle(on) {
@@ -554,6 +647,7 @@ function onLeadMiningToggle(on) {
 }
 
 async function onSave() {
+  if (!detailReady.value || saving.value) return
   if (!form.channel_id || !form.name) {
     ElMessage.warning('渠道与账号名称必填')
     return
@@ -564,6 +658,7 @@ async function onSave() {
   }
   saving.value = true
   const payload = {
+    ...messagePolicyFrom(form),
     channel_id: form.channel_id,
     name: form.name,
     remark: form.remark,

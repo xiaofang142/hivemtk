@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import { createPinia } from 'pinia'
+import i18n from '@/i18n'
+import AccountManage from '@/views/channels/account-manage.vue'
+import channelAccountApi from '@/api/channelAccount'
+import channelCatalogApi from '@/api/channelCatalog'
+import { settle } from './settle-helper'
+
+vi.mock('@/api/channelAccount', () => ({ default: {
+  listChannels: vi.fn(), getAccount: vi.fn(), listLeadMiningAgents: vi.fn(),
+  updateAccount: vi.fn(), createAccount: vi.fn()
+} }))
+vi.mock('@/api/channelCatalog', () => ({ default: {
+  catalog: vi.fn(), managedAccounts: vi.fn()
+} }))
+vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
+
+const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服' }
+const defaults = {
+  group_reply_enabled: false,
+  group_lead_enabled: false,
+  group_lead_message_threshold: 20,
+  private_reply_enabled: false,
+  private_lead_enabled: false,
+  private_lead_message_threshold: 2
+}
+const mountPage = () => mount(AccountManage, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+const clickButton = async (wrapper, text) => {
+  await wrapper.findAll('button').find(button => button.text() === text).trigger('click')
+  await settle(wrapper)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  i18n.global.locale.value = 'zh'
+  channelAccountApi.listChannels.mockResolvedValue({ list: [{ id: 2, code: 'qq', name: 'QQ', enabled: true }] })
+  channelCatalogApi.catalog.mockResolvedValue({ channels: [{ id: 2, code: 'qq', name: 'QQ', label: 'QQ', enabled: true }], accounts: [] })
+  channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, ...defaults }] })
+  channelAccountApi.getAccount.mockResolvedValue({ ...account, ...defaults, owner_user_ids: [], data_scope: '{}' })
+  channelAccountApi.listLeadMiningAgents.mockResolvedValue([])
+  channelAccountApi.updateAccount.mockResolvedValue({})
+})
+
+describe('渠道账号消息策略', () => {
+  it('四个开关默认关闭，阈值隐藏且保存20和2', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.get('[data-testid="group-reply-enabled"] [role="switch"]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.get('[data-testid="private-reply-enabled"] [role="switch"]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.find('[data-testid="group-lead-threshold"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="private-lead-threshold"]').exists()).toBe(false)
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining(defaults))
+    } finally { wrapper.unmount() }
+  })
+
+  it('群聊和单聊独立，关闭线索后保留已编辑阈值', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="group-lead-enabled"]').trigger('click')
+      await settle(wrapper)
+      await wrapper.get('[data-testid="group-lead-threshold"] input').setValue('37')
+      await wrapper.get('[data-testid="group-lead-threshold"] input').trigger('change')
+      await wrapper.get('[data-testid="private-reply-enabled"]').trigger('click')
+      await wrapper.get('[data-testid="group-lead-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="group-lead-threshold"]').exists()).toBe(false)
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
+        ...defaults, private_reply_enabled: true, group_lead_message_threshold: 37
+      }))
+    } finally { wrapper.unmount() }
+  })
+
+  it('详情覆盖列表中的旧策略，加载失败不能覆盖账号信息', async () => {
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, ...defaults, group_reply_enabled: true, private_lead_enabled: true, private_lead_message_threshold: 7 })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.get('[data-testid="group-reply-enabled"] [role="switch"]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('[data-testid="private-lead-threshold"] input').element.value).toBe('7')
+      await clickButton(wrapper, '取消')
+      channelAccountApi.getAccount.mockRejectedValueOnce(new Error('offline'))
+      await clickButton(wrapper, '编辑')
+      const save = wrapper.findAll('button').find(button => button.text() === '保存')
+      expect(save.attributes('disabled')).toBeDefined()
+      await save.trigger('click')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it('空账号列表提供配置起点和消息策略说明', async () => {
+    channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [] })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="account-message-policy-guide"]').text()).toContain('群聊')
+      expect(wrapper.get('[data-testid="accounts-empty"]').text()).toContain('新增账号')
+    } finally { wrapper.unmount() }
+  })
+
+  it.each(['zh', 'en', 'ja', 'de', 'ru', 'pt', 'fr', 'es', 'ar'])('%s 包含全部策略文案', language => {
+    const channels = i18n.global.getLocaleMessage(language).channels
+    for (const key of ['messagePolicyTitle', 'messagePolicyHint', 'groupReplyEnabled', 'groupLeadEnabled',
+      'groupLeadThreshold', 'privateReplyEnabled', 'privateLeadEnabled', 'privateLeadThreshold',
+      'messageThresholdHint', 'accountsEmptyHint']) {
+      expect(channels, `${language}.${key}`).toHaveProperty(key)
+      expect(i18n.global.t(`channels.${key}`, {}, { locale: language })).not.toBe(`channels.${key}`)
+    }
+  })
+})

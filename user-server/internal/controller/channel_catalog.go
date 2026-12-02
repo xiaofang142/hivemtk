@@ -147,6 +147,10 @@ func (c *ChannelOperationsController) ManagedUpdate(ctx *gin.Context) {
 	err = c.manageSvc.UpdateManaged(ctx.Request.Context(), tid, uint(id), &service.ChannelAccountManagedSave{
 		ChannelID: in.ChannelID, Name: in.Name, Remark: in.Remark,
 		SelfIdentifyName: in.SelfIdentifyName, Type: in.Type,
+		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
+		GroupLeadMessageThreshold: in.GroupLeadMessageThreshold,
+		PrivateReplyEnabled:       in.PrivateReplyEnabled, PrivateLeadEnabled: in.PrivateLeadEnabled,
+		PrivateLeadMessageThreshold: in.PrivateLeadMessageThreshold,
 	})
 	if err != nil {
 		channelAccountSaveError(ctx, err, "更新账号失败")

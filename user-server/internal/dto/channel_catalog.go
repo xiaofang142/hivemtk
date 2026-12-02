@@ -36,11 +36,17 @@ type ChannelToggleSave struct {
 
 // ChannelAccountManagedSaveDTO 管理面账号编辑入参（nil=不改，非 nil=明确写入）。
 type ChannelAccountManagedSaveDTO struct {
-	ChannelID        *uint   `json:"channel_id"`
-	Name             *string `json:"name"`
-	Remark           *string `json:"remark"`
-	SelfIdentifyName *string `json:"self_identify_name"`
-	Type             *string `json:"type"`
+	ChannelID                   *uint   `json:"channel_id"`
+	Name                        *string `json:"name"`
+	Remark                      *string `json:"remark"`
+	SelfIdentifyName            *string `json:"self_identify_name"`
+	Type                        *string `json:"type"`
+	GroupReplyEnabled           *bool   `json:"group_reply_enabled"`
+	GroupLeadEnabled            *bool   `json:"group_lead_enabled"`
+	GroupLeadMessageThreshold   *int    `json:"group_lead_message_threshold"`
+	PrivateReplyEnabled         *bool   `json:"private_reply_enabled"`
+	PrivateLeadEnabled          *bool   `json:"private_lead_enabled"`
+	PrivateLeadMessageThreshold *int    `json:"private_lead_message_threshold"`
 }
 
 // ChannelAccountStatusSave 账号启停入参。
