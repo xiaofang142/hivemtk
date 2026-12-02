@@ -26,6 +26,9 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc", ns) {
 			t.Fatalf("非法账号 ID 不得放行 (ns=%s)", ns)
 		}
+		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "0", ns) {
+			t.Fatalf("零账号 ID 不得放行 (ns=%s)", ns)
+		}
 	}
 
 	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12", AccountNamespaceChannel) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"strconv"
+	"strings"
 
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/pkg/trace"
@@ -92,18 +94,33 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 		}
 		return acc.AIAgentEnabled && acc.Status == 1
 	default:
-		// 无账号级 AI 开关的渠道（wechat/dingtalk/桥接五端等）不在此拦截：
-		// 经 TriggerInboundAI 路径的 AI 触发放行，避免误杀既有渠道。
 		return true
 	}
 }
 
-// channelHasAIAgentSwitch 渠道是否有账号级 AI 开关字段。
-// TriggerInboundAI 的开关守卫只对该集合内的渠道生效；
-// 不在集合内的渠道（无开关概念）一律放行。
+func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, channel WebhookChannel, accountID, namespace string) bool {
+	if s.salesEngine == nil {
+		return false
+	}
+	accountID = strings.TrimSpace(accountID)
+	accountNumber, err := strconv.ParseUint(accountID, 10, 64)
+	if err != nil || accountNumber == 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(namespace)) {
+	case AccountNamespaceChannel:
+		return true
+	case AccountNamespacePlatform:
+		return s.shouldTriggerAI(ctx, channel, accountID)
+	default:
+		return false
+	}
+}
+
 func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 	switch ch {
-	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ:
+	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
+		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
 		return true
 	default:
 		return false
@@ -111,6 +128,11 @@ func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 }
 
 func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
+	var policyErr error
+	ctx, policyErr = s.accountReplyContext(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
+	if policyErr != nil {
+		return
+	}
 
 	{
 		customerID := ""
@@ -133,8 +155,6 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		return
 	}
 
-	// 关键：用 ctx 作为 base（保留 TelegramReplyMeta / AgentID 等 values）
-	// 但要避免上游 cancel 提前终止 → 用 context.WithoutCancel
 	parentCtx := context.WithoutCancel(ctx)
 	if c := tracing.CarrierFromContext(ctx); c != nil {
 		parentCtx = tracing.WithCarrier(parentCtx, c)
@@ -142,7 +162,7 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		parentCtx = trace.NewContextWithTraceID(parentCtx, parentTraceID)
 	}
 
-	aiTimeout := webhookAITimeoutSeconds(ctx) // B8/B9：WEBHOOK_AI_TIMEOUT_SECONDS env 退役，入参数中心 webhook.ai_timeout_seconds
+	aiTimeout := webhookAITimeoutSeconds(ctx)
 	if aiTimeout < 60 {
 		aiTimeout = 60
 	}
@@ -150,7 +170,10 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 	defer cancel()
 	ctx = logger.WithModule(ctx, "webhook")
 
-	agentCtx, _ := s.loadAgentForChannel(ctx, channel, accountID, p.ChatID)
+	agentCtx, agentErr := s.loadAgentForChannel(ctx, channel, accountID, p.ChatID)
+	if agentErr != nil || agentCtx == nil {
+		return
+	}
 
 	req := &SalesRequest{
 		SessionID:   p.ChatID,
@@ -178,12 +201,17 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		return
 	}
 
-	// 实时路径的失败在 sendOutbound 内部已收口：outboundSendFailed 落失败轨迹，
-	// 可重试错误由 defer 的 enqueueSendRetry 入队改投，调用方再记一次只会重复告警。
 	_, _ = s.sendOutbound(ctx, channel, accountID, p, resp.Reply, hubMsg, RichCardsFromDTO(resp.Cards))
 }
 
 func (s *WebhookService) loadAgentForChannel(ctx context.Context, channel WebhookChannel, accountID string, chatID ...string) (*AgentContext, error) {
+	if policy, ok := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy); ok {
+		if policy.scope.Platform != string(channel) || policy.scope.AccountID != accountID ||
+			s.agentBindingSvc == nil || s.agentBindingSvc.agentSvc == nil || !policy.decision.Enabled {
+			return nil, ErrChannelIdentityInvalid
+		}
+		return s.agentBindingSvc.agentSvc.LoadContext(ctx, policy.decision.AgentID)
+	}
 	if s.agentBindingSvc == nil {
 		return nil, nil
 	}
@@ -194,7 +222,7 @@ func (s *WebhookService) loadAgentForChannel(ctx context.Context, channel Webhoo
 	return s.agentBindingSvc.LoadAgentForChannel(ctx, channelType, accountID)
 }
 
-func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
+func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) bool {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Ctx(ctx).Error().
@@ -205,6 +233,11 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 				Msg("[Webhook] triggerSmartOrchestrator panic recovered — AI 链路已断开，请查 root cause")
 		}
 	}()
+	var policyErr error
+	ctx, policyErr = s.accountReplyContext(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
+	if policyErr != nil {
+		return false
+	}
 	if s.smartOrchestrator == nil {
 		logger.Ctx(ctx).Error().
 			Str("channel", string(channel)).
@@ -212,7 +245,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 			Str("event_id", p.EventID).
 			Str("conv_id", hubMsg.ConversationID).
 			Msg("[Webhook] smartOrchestrator 未注入 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 webhookCtrl.SetSmartOrchestrator(orchestrator) 是否先于 bridgeIngressSvc.SetAITrigger(webhookSvc) 执行。")
-		return
+		return false
 	}
 	logger.Ctx(ctx).Info().
 		Str("channel", string(channel)).
@@ -225,7 +258,10 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 		routeCtx = trace.NewContextWithTraceID(routeCtx, parentTraceID)
 	}
 	routeCtx = logger.WithModule(routeCtx, "webhook")
-	agentCtx, _ := s.loadAgentForChannel(routeCtx, channel, accountID, p.ChatID)
+	agentCtx, agentErr := s.loadAgentForChannel(routeCtx, channel, accountID, p.ChatID)
+	if agentErr != nil || agentCtx == nil {
+		return false
+	}
 
 	in := newIncomingContext(channel, accountID, p, hubMsg)
 
@@ -242,9 +278,6 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 		}
 	}
 
-	// FR5.3（002-multi-type-messages）：非文本消息的 AI 上下文统一携带媒体 URL。
-	// 与桥接路径（inbox_ingress.go triggerAIForEvent）共用 AppendMediaContextToContent，
-	// 保证两条漏斗给 AI/坐席的正文同一口径；文本消息逐字节不变。
 	if hubMsg != nil {
 		in.Content = AppendMediaContextToContent(in.Content, hubMsg.MsgType, in.MediaURL)
 	}
@@ -252,7 +285,11 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	if OutboundCorrelationFromContext(ctx) == "" {
 		ctx = OutboundCorrelationToContext(ctx, newOutboundCorrelation(channel, accountID, convIDOrEmpty(hubMsg), p.EventID))
 	}
-	go s.runAIGeneration(ctx, channel, accountID, p, hubMsg, in, agentCtx)
+	generationContext := context.WithoutCancel(ctx)
+	dispatchAIGenerationInOrder(generationContext, hubMsg, func() {
+		s.runAIGeneration(generationContext, channel, accountID, p, hubMsg, in, agentCtx)
+	})
+	return true
 }
 
 func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
@@ -269,8 +306,21 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}()
 
-	// 输入卫生（2026-11-15）：平台系统公告不是客户发言——不触发 AI（各渠道通用）。
-	// 回复策略（是否应答/答什么）由 LLM 基于上下文判断，此处只拦非客户发言。
+	handedOff := false
+	if conversationID != "" {
+		ingress := s.ingressSvc
+		if ingress == nil {
+			ingress = GlobalInboxIngressService()
+		}
+		if ingress != nil {
+			defer func() {
+				if !handedOff {
+					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
+				}
+			}()
+		}
+	}
+
 	if IsPlatformSystemNotice(content) {
 		logger.Ctx(ctx).Info().
 			Str("channel", channel).
@@ -292,20 +342,16 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}
 
-	// 渠道账号 AI 开关守卫：仅对有账号级 AI 开关字段的渠道生效
-	// （wechat/dingtalk/桥接五端等无开关渠道直接放行，避免误杀既有 AI 链路）
-	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAI(ctx, WebhookChannel(channel), accountID) {
+	var policyErr error
+	ctx, policyErr = s.accountReplyContext(ctx, AccountMessageScope{Namespace: meta.AccountNamespace, Platform: channel, AccountID: accountID, IsGroup: meta.IsGroup})
+	if policyErr != nil {
+		return
+	}
+	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAIForUnifiedIngress(ctx, WebhookChannel(channel), accountID, meta.AccountNamespace) {
 		logger.Ctx(ctx).Info().Str("channel", channel).Str("account_id", accountID).
 			Msg("[Webhook] TriggerInboundAI skipped: channel AI agent disabled")
 		return
 	}
-	// 桥接渠道 AI 触发绑定门（bridge/ai_trigger_binding_required，默认 false=现行为）：
-	// 开启后桥接渠道必须有 enabled 渠道绑定才触发 AI——租户的绑定面板即其 AI 开关面板，
-	// 无绑定的渠道静默。动机见 2026-11-14 生产实证：微博无绑定仍回退默认引擎对官方
-	// 系统推送刷屏（6 条/5min）。绑定判定与实际回复路径同参：**不传 chatID**——
-	// 桥接 DM 是 account 级绑定（chat_id NULL），传了会话 id 会走 ResolveBinding 的
-	// chat 精确匹配而漏掉 account 级行，把有绑定的渠道也拦死（2026-11-14 18:05 生产
-	// 回归实证：douyin 有绑定被 skip，AI 触发全断）。
 	if channel != "" && BridgeAITriggerBindingRequired(ctx) {
 		if _, ok := bridgeChannels[channel]; ok {
 			bound, berr := s.loadAgentForChannel(ctx, WebhookChannel(channel), accountID)
@@ -325,10 +371,6 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	// 门控互锁在本漏斗上再兜一道：入站主路径（handleJob）按 @mention/商机/已验证成员
-	// 决定要不要回，但 recheck 补触发会把"主路径判定不该回"的行照样灌进来 ⇒
-	// 门控群里刚被禁言的未验证成员能拿到 AI 回复，网关等于白装。
-	// 判据用正面口径 MemberUnverified（无门控群/未装配门控一律放行，不影响其他渠道）。
 	if channel == string(ChannelTelegram) && meta.IsGroup {
 		if accID, cerr := strconv.ParseUint(accountID, 10, 64); cerr == nil && accID > 0 &&
 			s.tgGate.MemberUnverified(ctx, uint(accID), conversationID, customerID) {
@@ -351,11 +393,9 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		p.Extra = map[string]any{"sender_name": meta.SenderName}
 	}
 	hubMsg := newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID, meta)
-	s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
+	handedOff = s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
 }
 
-// newInboundHubMessage 构造入站 hub 行时只采用服务端/消息总线的权威元数据；
-// 缺少权威时间才允许兜底为处理时刻，禁止用 time.Now() 覆盖原始 sent_at。
 func newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID string, meta *TriggerInboundMeta) *model.MessageHub {
 	if meta == nil {
 		meta = &TriggerInboundMeta{}
@@ -372,12 +412,24 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 	if direction == "" {
 		direction = "inbound"
 	}
-	extra := model.JSONMap{"sender_name": meta.SenderName}
+	extra := model.JSONMap{"sender_name": meta.SenderName, "account_namespace": meta.AccountNamespace}
 	if meta.BusLLMSessionID != "" {
 		extra["llm_session_id"] = meta.BusLLMSessionID
 	}
 	if meta.CorrelationID != "" {
 		extra["correlation_id"] = meta.CorrelationID
+	}
+	if meta.ClientSeq > 0 {
+		extra["client_seq"] = meta.ClientSeq
+	}
+	if meta.ConversationKey != "" {
+		extra["conversation_key"] = meta.ConversationKey
+	}
+	if meta.ReplyToEventID != "" {
+		extra["reply_to_event_id"] = meta.ReplyToEventID
+	}
+	if meta.ReplyToSeq > 0 {
+		extra["reply_to_seq"] = meta.ReplyToSeq
 	}
 	if meta.SessionWebhook != "" {
 		extra["session_webhook"] = meta.SessionWebhook
@@ -397,26 +449,35 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 			extra["group_name"] = meta.GroupName
 		}
 	}
+	var clientSeq, replyToSeq *int64
+	if meta.ClientSeq > 0 {
+		clientSeq = &meta.ClientSeq
+	}
+	if meta.ReplyToSeq > 0 {
+		replyToSeq = &meta.ReplyToSeq
+	}
 	return &model.MessageHub{
-		MsgID:          msgID,
-		Platform:       channel,
-		AccountID:      accountID,
-		ConversationID: convID,
-		SenderID:       customerID,
-		SenderName:     meta.SenderName,
-		Content:        content,
-		Direction:      direction,
-		IsGroup:        meta.IsGroup,
-		GroupID:        meta.GroupID,
-		PlatformMsgID:  meta.PlatformMsgID,
-		IsRead:         true,
-		SentAt:         meta.EffectiveSentAt(time.Now()),
-		Extra:          extra,
+		MsgID:           msgID,
+		Platform:        channel,
+		AccountID:       accountID,
+		ConversationID:  convID,
+		SenderID:        customerID,
+		SenderName:      meta.SenderName,
+		Content:         content,
+		Direction:       direction,
+		IsGroup:         meta.IsGroup,
+		GroupID:         meta.GroupID,
+		PlatformMsgID:   meta.PlatformMsgID,
+		IsRead:          true,
+		SentAt:          meta.EffectiveSentAt(time.Now()),
+		ClientSeq:       clientSeq,
+		ConversationKey: meta.ConversationKey,
+		ReplyToEventID:  meta.ReplyToEventID,
+		ReplyToSeq:      replyToSeq,
+		Extra:           extra,
 	}
 }
 
-// newIncomingContext 把权威 hub 入站行映射为编排器上下文；
-// 非白名单 Extra 键不能改写来源、时间或总线会话键。
 func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) *IncomingContext {
 	if p == nil {
 		p = &ParsedPayload{}
@@ -455,6 +516,7 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 }
 
 func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub, in *IncomingContext, agentCtx *AgentContext) {
+	var policyErr error
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -474,12 +536,19 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		ingress := s.ingressSvc
 		defer func() {
 			if ingress != nil {
-				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID)
+				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
 			}
 		}()
 	}
 
-	// replySem 并发限流：正常取 reply_sem_timeout（默认 5s）；商机触发放宽到 30s（高意向不能丢）
+	ctx, policyErr = s.accountReplyContext(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
+	if policyErr != nil {
+		return
+	}
+	policy := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy)
+	if agentCtx == nil || agentCtx.AgentID != policy.decision.AgentID {
+		return
+	}
 	timeout := replySemTimeout()
 	replyReason := "normal"
 	if meta := extractTelegramReplyMetaFromCtx(ctx); meta != nil && meta.TriggerReason == "opportunity" {
@@ -503,6 +572,11 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		logger.Ctx(ctx).Warn().Str("channel", string(channel)).Str("event_id", p.EventID).Msg("[Webhook] runAIGeneration ctx 取消，跳过")
 		return
 	}
+	policy.scope.CanonicalAccountID = policy.decision.Account.ID
+	ctx, policyErr = s.accountReplyContext(ctx, policy.scope)
+	if policyErr != nil || ctx.Value(accountReplyContextKey{}).(accountReplyPolicy).decision.AgentID != agentCtx.AgentID {
+		return
+	}
 
 	parentCtx := context.WithoutCancel(ctx)
 	if c := tracing.CarrierFromContext(ctx); c != nil {
@@ -511,7 +585,7 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		parentCtx = trace.NewContextWithTraceID(parentCtx, parentTraceID)
 	}
 
-	aiTimeout := webhookAITimeoutSeconds(ctx) // B8/B9：WEBHOOK_AI_TIMEOUT_SECONDS env 退役，入参数中心 webhook.ai_timeout_seconds
+	aiTimeout := webhookAITimeoutSeconds(ctx)
 	if aiTimeout < 60 {
 		aiTimeout = 60
 	}
@@ -603,30 +677,28 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 			Msg("orchestrator handle failed after retries")
 		return
 	}
+	ctx, policyErr = s.accountReplyContext(ctx, policy.scope)
+	if policyErr != nil || ctx.Value(accountReplyContextKey{}).(accountReplyPolicy).decision.AgentID != agentCtx.AgentID {
+		return
+	}
 	s.deliverAIResult(ctx, webhookReplyRequest{
 		channel: channel, accountID: accountID, payload: p, hub: hubMsg,
 		incoming: in, agent: agentCtx,
 	}, result, s.smartOrchestrator.HandleIncomingWithAgent)
 }
 
-// defaultReplySemTimeout replySem 等待超时的代码兜底值，与参数中心
-// `misc.reply_sem_timeout` 的 DefaultValue（5 秒）一致。
 const defaultReplySemTimeout = 5 * time.Second
 
-// opportunityReplySemTimeout 商机触发时的放宽值：宁可多等 30s 也不能把高意向线索丢掉。
 const opportunityReplySemTimeout = 30 * time.Second
 
-// replySemTimeoutProvider 由装配层注入；未注入时回落默认值。
 var replySemTimeoutProvider = func() time.Duration { return defaultReplySemTimeout }
 
-// SetReplySemTimeoutProvider 注入读取函数（装配层调用；测试可注入桩）。nil 视为不注入。
 func SetReplySemTimeoutProvider(fn func() time.Duration) {
 	if fn != nil {
 		replySemTimeoutProvider = fn
 	}
 }
 
-// replySemTimeout 取当前超时（非正数一律回落默认值）。
 func replySemTimeout() time.Duration {
 	if d := replySemTimeoutProvider(); d > 0 {
 		return d
