@@ -14,10 +14,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from path_guard import safe_resolve  # noqa: E402  路径闸：台账读写不得越出仓库
+from path_guard import safe_resolve
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# 路径固定为仓库内台账：realpath+commonpath 闸拒绝 ../ / 符号链接逃逸。
 LIST = safe_resolve("docs/verification/api-list.md", ROOT)
 ROW = re.compile(r"^(\|\s*)(\d+)(\s*\|\s*)\[([ xX~!-])\](\s*\|.*)$", re.M)
 

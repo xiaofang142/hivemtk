@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """由「页面 + 选择器」清单生成页面导览注册表片段（TS）与批次 JSON。
 
 只做**机械拼装**：文案是人写的，这里负责把
@@ -17,11 +16,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from path_guard import safe_resolve  # noqa: E402  路径闸：src/dst 不得越出仓库
+from path_guard import safe_resolve
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# route -> (pageKey, step1 选择器, step2 选择器)
 GEO = {
     '/geo-tools/brand-config':        ('geoBrandConfig',      '.geo-brand-config .card-header',        '.geo-brand-config .code-block'),
     '/geo-tools/seo-infra':           ('geoSeoInfra',         '.seo-infra .el-tabs__header',          '.seo-infra .code'),
@@ -83,8 +81,6 @@ def main():
         print(build_registry_entries())
         return
     if mode == 'strip-titles':
-        # 把批次 JSON 里的 step2.title 去掉（第 2 步标题改用共享的 common.action）
-        # src/dst 来自命令行：realpath+commonpath 必须留在仓库根内。
         src = safe_resolve(sys.argv[2], ROOT)
         dst = safe_resolve(sys.argv[3], ROOT)
         d = json.load(open(src, encoding='utf-8'))
