@@ -9,9 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LEAD-04：业务备注带来源/时间/事实或建议属性；双方模型输入必须真的带上对方刚写的信息，
-// 且建议不得被当成已发生事实。日志不算消费证据。
-
 func TestBusinessNoteEncodingRoundTrip(t *testing.T) {
 	note := BusinessNote{Source: ContextNoteNamespaceAutoReply, At: 1700000000, Attribute: BusinessNoteSuggestion, Text: "建议转人工"}
 	tag := EncodeBusinessNote(note)
@@ -22,12 +19,10 @@ func TestBusinessNoteEncodingRoundTrip(t *testing.T) {
 	if got.Source != note.Source || got.At != note.At || got.Attribute != note.Attribute || got.Text != note.Text {
 		t.Fatalf("备注属性丢失: got=%+v want=%+v", got, note)
 	}
-	// 存量裸备注没有来源时间/确认状态，只能作为待核实历史信息。
 	legacy, ok := DecodeBusinessNote("note:lead_mining:线索已介入")
 	if !ok || legacy.Attribute != BusinessNoteLegacyUnverified || legacy.Text != "线索已介入" {
 		t.Fatalf("存量备注必须降级为待核实信息: got=%+v ok=%t", legacy, ok)
 	}
-	// 对方刚写的信息必须进入提示，且建议标注为建议。
 	input := SharedBusinessInput{Notes: []BusinessNote{
 		{Source: ContextNoteNamespaceAutoReply, At: 2, Attribute: BusinessNoteSuggestion, Text: "建议转人工"},
 		{Source: ContextNoteNamespaceLeadMining, At: 3, Attribute: BusinessNoteFact, Text: "判定为需求线索"},
@@ -63,7 +58,6 @@ func TestSharedBusinessInput_BudgetAndOwnNamespace(t *testing.T) {
 	if strings.Contains(got.PromptBlock(), "自己写的备注") {
 		t.Fatal("自己的备注不应被当作对方信息消费")
 	}
-	// 预算必须截断长文本，不能无限放大模型输入。
 	long := &model.ConversationContext{Tags: model.JSONStrings{"note:auto_reply:fact|1|" + strings.Repeat("长", 1000)}}
 	short := SharedBusinessInputFromContext(long, ContextNoteNamespaceLeadMining, 40)
 	if len(short.PromptBlock()) > 200 {
@@ -71,8 +65,6 @@ func TestSharedBusinessInput_BudgetAndOwnNamespace(t *testing.T) {
 	}
 }
 
-// 线索侧：JudgeWithContext 构造 DispatchRequest.SystemPrompt 时消费共享备注，
-// 因此这里直接断言提示文本（真实模型请求内容），不是日志。
 func TestLeadJudgePrompt_ConsumesOtherSideNote(t *testing.T) {
 	jctx := &LeadJudgeContext{
 		SharedBusiness: SharedBusinessInput{
@@ -100,10 +92,6 @@ func (r *sharedContextRepoStub) List(_ context.Context, _ uint, _ int) ([]model.
 	return nil, nil
 }
 
-// 回复侧（H4）：另一智能体写入的备注/标签/摘要只能作为结构化事实进入统一
-// ContextView，绝不能拼进 TriggerInboundAI 的 content——那是"用户当前消息"，
-// 把别人的备注塞进去等于让模型把另一智能体的判断当成客户刚说的话。
-// 用假 trigger 捕获真实模型请求入参作为证据。
 func TestInboxTrigger_DoesNotAppendOtherSideNoteIntoAIContent(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	svc := NewInboxIngressService()
@@ -124,7 +112,7 @@ func TestInboxTrigger_DoesNotAppendOtherSideNoteIntoAIContent(t *testing.T) {
 	})
 	ev := &model.MessageEvent{
 		EventID: "e-shared", Channel: "douyin", ConversationID: "conv-shared", SenderID: "c1",
-		Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
+		SenderType: "customer", Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
 	}
 	if _, err := svc.HandleIngressMessage(context.Background(), ev); err != nil {
 		t.Fatalf("入站处理失败: %v", err)
@@ -132,7 +120,6 @@ func TestInboxTrigger_DoesNotAppendOtherSideNoteIntoAIContent(t *testing.T) {
 	if tr.called != 1 {
 		t.Fatalf("期望触发 AI 一次，实际 %d", tr.called)
 	}
-	// 当前用户消息只能是客户原文（媒体上下文如有则是正文的一部分），不含任何共享备注。
 	if tr.lastContent != "你好" {
 		t.Fatalf("用户当前消息不得拼接共享业务提示: %q", tr.lastContent)
 	}
@@ -141,7 +128,6 @@ func TestInboxTrigger_DoesNotAppendOtherSideNoteIntoAIContent(t *testing.T) {
 			t.Fatalf("共享备注不得进入用户当前消息 %q: %s", forbidden, tr.lastContent)
 		}
 	}
-	// 提供方保留：供统一 ContextFactProvider / 结构化出口消费，只记数量/摘要，不进用户消息。
 	if providerCalls == 0 {
 		t.Fatal("共享业务提供方应保留可调用（结构化事实出口），不得直接删除")
 	}
