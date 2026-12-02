@@ -1,0 +1,227 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/utils"
+
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func leadCycleFixture(t *testing.T) (*gorm.DB, context.Context, LeadAnalysisIdentity, LeadAnalysisCycleRepository) {
+	t.Helper()
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadMiningJudgement{})
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	identity := LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", AccountID: "41", Namespace: "platform", ConversationID: "group", IsGroup: true, Module: "lead"}
+	return database, ctx, identity, NewLeadAnalysisCycleRepositoryWithDB(database)
+}
+
+func leadCycleMessage(t *testing.T, database *gorm.DB, ctx context.Context, id int64) {
+	t.Helper()
+	hub := &model.MessageHub{ID: uint(id), TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("message-%d", id),
+		Direction: "inbound", MsgType: "text", Content: "same content", IsGroup: true, GroupID: "group", ConversationID: "group",
+		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true}}
+	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLeadAnalysisCycle_ExactFrozenReceiptsAndStableRetry(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{100, 200} {
+		leadCycleMessage(t, database, ctx, id)
+		if err := repo.Register(ctx, identity, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.Register(ctx, identity, 100); err != nil {
+		t.Fatal(err)
+	}
+	first, err := repo.Claim(ctx, identity, 3, time.Second, `{"agent_id":8}`)
+	if err != nil || first != nil {
+		t.Fatalf("未达阈值却领取: %+v %v", first, err)
+	}
+	first, err = repo.Claim(ctx, identity, 2, time.Second, `{"agent_id":8}`)
+	if err != nil || first == nil || len(first.MessageIDs) != 2 {
+		t.Fatalf("领取失败: %+v %v", first, err)
+	}
+	if other, err := repo.Claim(ctx, identity, 2, time.Second, "{}"); err != nil || other != nil {
+		t.Fatalf("租约重复领取: %+v %v", other, err)
+	}
+	leadCycleMessage(t, database, ctx, 50)
+	if err := repo.Register(ctx, identity, 50); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Release(ctx, identity, first.CycleID, first.LeaseToken, 0); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := NewLeadAnalysisCycleRepositoryWithDB(database).Claim(ctx, identity, 999, time.Second, `{"agent_id":99}`)
+	if err != nil || retry == nil || retry.CycleID != first.CycleID || retry.LeaseToken == first.LeaseToken || len(retry.MessageIDs) != 2 {
+		t.Fatalf("重试改变冻结周期: %+v %v", retry, err)
+	}
+	require.JSONEq(t, first.PolicyJSON, retry.PolicyJSON)
+	if err := repo.Complete(ctx, identity, first.CycleID, first.LeaseToken, &model.LeadMiningJudgement{EvidenceComplete: true}, "{}"); !errors.Is(err, ErrLeadAnalysisLeaseLost) {
+		t.Fatalf("旧租约发布结果: %v", err)
+	}
+	judgement := &model.LeadMiningJudgement{JudgementID: retry.CycleID, TenantID: 7, ContextJSON: "{}", ResultJSON: "{}", EvidenceComplete: true}
+	if err := repo.Complete(ctx, identity, retry.CycleID, retry.LeaseToken, judgement, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	var receipts []model.LeadAnalysisReceipt
+	if err := database.WithContext(ctx).Order("hub_id").Find(&receipts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(receipts) != 3 || receipts[0].State != "pending" || receipts[1].State != "consumed" || receipts[2].State != "consumed" {
+		t.Fatalf("消费了在途晚提交消息: %+v", receipts)
+	}
+	next, err := repo.Claim(ctx, identity, 1, time.Second, "{}")
+	if err != nil || next == nil || next.CycleID == retry.CycleID || len(next.MessageIDs) != 1 || next.MessageIDs[0] != "50" {
+		t.Fatalf("新周期遗漏低ID: %+v %v", next, err)
+	}
+}
+
+func TestLeadAnalysisCycle_ConcurrentClaimAndIdentity(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for id := int64(1); id <= 20; id++ {
+		leadCycleMessage(t, database, ctx, id)
+		if err := repo.Register(ctx, identity, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var claimed []*model.LeadAnalysisCycle
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		utils.SafeGo(ctx, "lead-cycle-claim-test", func(context.Context) {
+			defer wg.Done()
+			cycle, err := repo.Claim(ctx, identity, 20, time.Minute, "{}")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if cycle != nil {
+				mu.Lock()
+				claimed = append(claimed, cycle)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(claimed) != 1 {
+		t.Fatalf("并发领取数量=%d", len(claimed))
+	}
+	if err := repo.Renew(tenant.WithTenantID(ctx, 8), identity, claimed[0].CycleID, claimed[0].LeaseToken, time.Minute); err == nil {
+		t.Fatal("跨租户续租成功")
+	}
+	wrong := identity
+	wrong.CanonicalAccountID++
+	if err := repo.Renew(ctx, wrong, claimed[0].CycleID, claimed[0].LeaseToken, time.Minute); err == nil {
+		t.Fatal("跨账号续租成功")
+	}
+	if err := repo.Register(ctx, wrong, 1); err == nil {
+		t.Fatal("同消息绑定到不同账号")
+	}
+	if err := repo.Register(context.Background(), identity, 1); err == nil {
+		t.Fatal("无租户登记成功")
+	}
+}
+
+func TestLeadAnalysisCycle_FailedJudgementDoesNotConsume(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 1)
+	if err := repo.Register(ctx, identity, 1); err != nil {
+		t.Fatal(err)
+	}
+	cycle, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	if err != nil || cycle == nil {
+		t.Fatalf("领取失败 %v", err)
+	}
+	degraded := &model.LeadMiningJudgement{TenantID: 7, JudgementID: cycle.CycleID, Degraded: true, EvidenceComplete: false, ContextJSON: "{}", ResultJSON: "{}"}
+	if err := repo.Complete(ctx, identity, cycle.CycleID, cycle.LeaseToken, degraded, "{}"); err == nil {
+		t.Fatal("降级判定消费了周期")
+	}
+	var count int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Where("state = ?", "frozen").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("冻结消息丢失: %d %v", count, err)
+	}
+}
+
+func TestLeadAnalysisCycle_FrozenSnapshotCoversLongCycle(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for id := int64(1); id <= 145; id++ {
+		leadCycleMessage(t, database, ctx, id)
+		if id > 20 {
+			require.NoError(t, repo.Register(ctx, identity, id))
+		}
+	}
+	cycle, err := repo.Claim(ctx, identity, 125, time.Minute, "{}")
+	require.NoError(t, err)
+	require.NotNil(t, cycle)
+	var snapshot model.LeadAnalysisSnapshot
+	require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
+	require.Len(t, snapshot.Messages, 145)
+	require.Len(t, snapshot.CycleMessageIDs, 125)
+	require.EqualValues(t, 1, snapshot.Messages[0].ID)
+	require.EqualValues(t, 145, snapshot.Messages[144].ID)
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 21).Update("content", "changed after freeze").Error)
+	require.NoError(t, repo.Release(ctx, identity, cycle.CycleID, cycle.LeaseToken, 0))
+	retry, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	require.NoError(t, err)
+	require.JSONEq(t, cycle.SnapshotJSON, retry.SnapshotJSON)
+	require.NotContains(t, retry.SnapshotJSON, "changed after freeze")
+}
+
+func TestLeadAnalysisCycle_RecoveryFindsUnregisteredLowID(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{100, 200} {
+		leadCycleMessage(t, database, ctx, id)
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	cycle, err := repo.Claim(ctx, identity, 2, time.Minute, "{}")
+	require.NoError(t, err)
+	require.NoError(t, repo.Complete(ctx, identity, cycle.CycleID, cycle.LeaseToken, &model.LeadMiningJudgement{EvidenceComplete: true, ContextJSON: "{}", ResultJSON: "{}"}, "{}"))
+	leadCycleMessage(t, database, ctx, 50)
+	rows, err := repo.Recoverable(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 50, rows[0].ID)
+	require.NoError(t, repo.Register(ctx, identity, 50))
+	rows, err = repo.Recoverable(tenant.WithTenantID(ctx, 8), 10)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	_, err = repo.Recoverable(context.Background(), 10)
+	require.Error(t, err)
+}
+
+func TestLeadAnalysisCycle_EffectsCheckpointRetriesWithoutRepeating(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 1)
+	require.NoError(t, repo.Register(ctx, identity, 1))
+	cycle, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	require.NoError(t, err)
+	require.NoError(t, repo.Complete(ctx, identity, cycle.CycleID, cycle.LeaseToken, &model.LeadMiningJudgement{Matched: true, EvidenceComplete: true, ContextJSON: "{}", ResultJSON: "{}"}, "{}"))
+	failure := errors.New("business write unavailable")
+	require.ErrorIs(t, repo.ApplyEffect(ctx, identity, cycle.CycleID, "archive", func(context.Context) error { return failure }), failure)
+	calls := 0
+	require.NoError(t, repo.ApplyEffect(ctx, identity, cycle.CycleID, "archive", func(effectCtx context.Context) error {
+		calls++
+		return dbFromCtx(effectCtx).Model(&model.MessageHub{}).Where("tenant_id = ? AND id = ?", 7, 1).Update("content", "archived").Error
+	}))
+	require.NoError(t, repo.ApplyEffect(ctx, identity, cycle.CycleID, "archive", func(context.Context) error { calls++; return nil }))
+	require.Equal(t, 1, calls)
+	require.NoError(t, repo.FinishEffects(ctx, identity, cycle.CycleID, []string{"archive"}))
+	var stored model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).First(&stored, "cycle_id = ?", cycle.CycleID).Error)
+	require.Equal(t, "completed", stored.Status)
+}

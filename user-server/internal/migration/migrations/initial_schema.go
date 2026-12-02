@@ -405,4 +405,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewMessageHubInstallationScopeMigration(db))
 	register(NewChannelAccountPolicyMigration(db))
 	register(NewPlatformChannelAccountsMigration(db))
+	register(NewLeadAnalysisCyclesMigration(db))
 }
