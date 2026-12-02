@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""L-13 跨仓契约闸前缀对账：实现清单 vs vendor 快照。
-
-背景：用户侧 contract_header.go contractGuardedPrefixes 与平台侧
-check-merchant-scope.py CONTRACT_GUARDED 语义一一对应但需手工同步，漂移均静默。
-本脚本双仓同文（cp 同步规程，同 check-md-links-offline.py）：按仓型自动选提取器
-（找到 user-server/internal/platform/contract_header.go → Go 提取器；否则找
-platform-server/scripts/check-merchant-scope.py → Python 提取器），归一化（strip
-尾斜杠）后与 scripts/contract_guarded_prefixes.vendor.txt 集合比对，不等即红。
-
---self-test：注入假 vendor 红绿用例自证有牙。退出码：0 绿 / 1 漂移 / 2 环境错。
-"""
 import os
 import re
 import sys
@@ -79,12 +67,10 @@ def self_test():
     saved = VENDOR
     try:
         impl_set = set(extract_impl())
-        # 绿用例：vendor=实现
         VENDOR = _write_tmp(sorted(impl_set))
         if check() != 0:
             print("self-test FAIL: 一致 vendor 误报红")
             return False
-        # 红用例：vendor 少一项
         VENDOR = _write_tmp(sorted(impl_set - {sorted(impl_set)[0]}))
         if check() != 1:
             print("self-test FAIL: 缺项 vendor 误报绿")

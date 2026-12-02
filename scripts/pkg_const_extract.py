@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""临时精确抽取器：列出 user-server 下所有「包级 const/var 命名常量」候选。
-
-用途：区分真·配置常量（应迁移 config_params）与函数内局部变量/字段赋值（噪声）。
-仅打印，不修改源码。作为 hardcode_sweep.py 的 precise 增强原型。
-"""
 from __future__ import annotations
 
 import re
@@ -41,7 +36,6 @@ def main() -> None:
         for i, raw in enumerate(lines, 1):
             code = re.sub(r"//.*$", "", raw)
             s = code.lstrip()
-            # func detection: package-level 'func ' starts a body
             if not in_func and depth == 0 and s.startswith("func "):
                 in_func = True
 
@@ -52,7 +46,6 @@ def main() -> None:
             if depth < 0:
                 depth = 0
 
-            # block tracking at package level
             if depth == 0:
                 if re.match(r'const\s*\(', s):
                     in_const_block = True
@@ -76,7 +69,6 @@ def main() -> None:
                     in_const_block = False
                     in_var_block = False
             else:
-                # inside a const/var block at package level (depth may be 0 for ')' only when block closes)
                 if (in_const_block or in_var_block) and s and s[0].isupper():
                     m = NUM_ASSIGN.match(s)
                     if m:
