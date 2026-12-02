@@ -1,14 +1,3 @@
-// lead_mining_tenant_scope_test.go 钉住线索发掘 worker 的租户注入通道。
-//
-// 回归背景（2026-10-22 线上，SaaS 部署 TENANT_MODE=on）：每条桥接入站消息稳定打出
-//
-//	[lead-mining] 读取配置失败: [tenant] 表 lead_mining_configs 需要租户上下文但 ctx 未绑定（query）
-//
-// 业务后果是整条线索发掘链路静默不跑（读配置读不到 ⇒ 直接 return，无异常、无产出）。
-// 根因：worker 的 ctx 来自 context.Background()（无租户），而 lead_mining_configs /
-// message_hub / clues 都是租户表，on 模式下未绑定租户即被隔离守卫 fail-closed 拒绝。
-// 修法：按行自证 —— MessageHub 是租户表、落库时已由隔离 callback 填好 tenant_id，
-// worker 用它重新绑定 ctx（tenant.OnlyTenant）。
 package service
 
 import (
@@ -18,9 +7,9 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
 )
 
-// tenantScopeCfgRepo 记录 GetSingleton 收到的 ctx 里带的是哪个租户。
 type tenantScopeCfgRepo struct {
 	seenTenant uint
 	seenBound  bool
@@ -35,28 +24,42 @@ func (f *tenantScopeCfgRepo) GetSingleton(ctx context.Context) (*model.LeadMinin
 
 func (f *tenantScopeCfgRepo) Save(context.Context, *model.LeadMiningConfig) error { return nil }
 
-// TestLeadMiningProcess_BindsTenantFromMessage 线索发掘读配置时，ctx 必须已绑定
-// 该条消息所属的租户 —— 回归前恒为"未绑定"，被隔离守卫拒绝。
-func TestLeadMiningProcess_BindsTenantFromMessage(t *testing.T) {
+func TestLeadMiningWorker_BindsTenantFromPersistedMessage(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(prev) })
 
 	cfgRepo := &tenantScopeCfgRepo{}
-	svc := &Service{
-		judge:          &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}},
-		historyFetcher: cannedHistory(),
-		custRepo:       newFakeCustRepo(),
-		clueRepo:       newFakeClueRepo(),
-		cfgRepo:        cfgRepo,
-		lastJudge:      map[string]time.Time{},
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
+	svc, database, ctx := newLeadProcessFixture(t, nil, judge)
+	svc.cfgRepo = cfgRepo
+	first := persistLeadProcessMessage(t, svc, ctx, "sender-scope-1", "我想了解一下报价", 1)
+	second := persistLeadProcessMessage(t, svc, ctx, "sender-scope-1", "请提供资料", 2)
+	workerCtx, cancel := context.WithCancel(context.Background())
+	svc.cancel = cancel
+	svc.queue = make(chan *model.MessageHub, 2)
+	svc.wg.Add(1)
+	utils.SafeGo(workerCtx, "lead-tenant-scope-worker", svc.worker)
+	defer svc.Stop()
+	forged := *first
+	forged.TenantID, forged.AccountID, forged.Content = 42, "forged-account", "伪造队列内容"
+	svc.queue <- &forged
+	svc.queue <- second
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var completed int64
+		if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil {
+			t.Fatal(err)
+		}
+		if completed == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker 未根据持久化消息建立租户并完成周期")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-
-	hub := sampleHub("douyin", "sender-scope-1", "我想了解一下报价")
-	hub.TenantID = 42
-
-	// worker 起的 ctx 没有任何租户（这正是回归前的形态）。
-	svc.process(context.Background(), hub)
+	svc.Stop()
 
 	if cfgRepo.calls == 0 {
 		t.Fatal("配置仓储未被调用：线索发掘在读配置前就返回了")
@@ -64,37 +67,34 @@ func TestLeadMiningProcess_BindsTenantFromMessage(t *testing.T) {
 	if !cfgRepo.seenBound {
 		t.Fatalf("读配置时 ctx 未绑定租户（隔离守卫会 fail-closed 拒绝，线索发掘整条链路静默不跑）")
 	}
-	if cfgRepo.seenTenant != 42 {
-		t.Fatalf("读配置时的租户=%d want 42（须按消息行的 tenant_id 自证，不能回落默认租户）", cfgRepo.seenTenant)
+	if cfgRepo.seenTenant != 7 || judge.calls != 1 {
+		t.Fatalf("worker 必须按数据库归属建立租户并执行一次判定：tenant=%d judge=%d", cfgRepo.seenTenant, judge.calls)
 	}
 }
 
-// TestLeadMiningProcess_NoTenantKeepsFailClosed 消息行没有 tenant_id 时必须在配置读取前拒绝，
-// 不把缺失归属交给仓储或隔离守卫兜底，也不得回落默认租户。
 func TestLeadMiningProcess_NoTenantKeepsFailClosed(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(prev) })
 
 	cfgRepo := &tenantScopeCfgRepo{}
-	svc := &Service{
-		judge:          &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}},
-		historyFetcher: cannedHistory(),
-		custRepo:       newFakeCustRepo(),
-		clueRepo:       newFakeClueRepo(),
-		cfgRepo:        cfgRepo,
-		lastJudge:      map[string]time.Time{},
-	}
-
-	hub := sampleHub("douyin", "sender-scope-2", "我想了解一下报价")
-	hub.TenantID = 0
-
-	svc.process(context.Background(), hub)
+	svc, database, ctx := newLeadProcessFixture(t, nil, &fakeJudge{resp: &LeadJudgement{IntentScore: 10}})
+	svc.cfgRepo = cfgRepo
+	hub := persistLeadProcessMessage(t, svc, ctx, "sender-scope-2", "我想了解一下报价", 1)
+	svc.process(context.Background(), hub, true)
+	missingTenant := *hub
+	missingTenant.TenantID = 0
+	svc.process(ctx, &missingTenant, true)
+	svc.process(tenant.OnlyTenant(context.Background(), 42), hub, true)
 
 	if cfgRepo.calls != 0 {
 		t.Fatalf("缺少 tenant_id 的消息必须在配置读取前拒绝，实际调用 %d 次", cfgRepo.calls)
 	}
 	if cfgRepo.seenBound {
 		t.Fatalf("无 tenant_id 的消息不得被绑到任何租户，实际绑到 %d", cfgRepo.seenTenant)
+	}
+	var receipts int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Count(&receipts).Error; err != nil || receipts != 0 {
+		t.Fatalf("无租户或跨租户消息不得建立持久化回执：count=%d err=%v", receipts, err)
 	}
 }

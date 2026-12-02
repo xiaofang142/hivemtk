@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
@@ -30,25 +32,28 @@ func seedHub(platform, sender, name, content string, idx int) model.MessageHub {
 		Content:        content,
 		ConversationID: "conv-" + sender,
 		SentAt:         time.Now().Add(-time.Duration(10-idx) * time.Minute),
+		Visibility:     "public",
+		Extra:          model.JSONMap{"account_namespace": AccountNamespaceChannel, "analysis_eligible": true, "analysis_account_id": "91"},
 	}
 }
 
-// 集成夹具必须具备真实渠道账号归属；禁云与能力表恢复仅限本用例。
 func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	t.Helper()
 	setupLeadHistoryTest(t)
 	database := testutil.NewTestDB(t, &model.LeadMiningConfig{}, &model.MessageHub{},
 		&model.Customer{}, &model.Clue{}, &model.LeadMiningJudgement{}, &model.LeadMiningHit{},
-		&model.LeadMiningRule{}, &model.Channel{}, &model.ChannelAccount{}, &model.ConversationContext{})
+		&model.LeadMiningRule{}, &model.Channel{}, &model.ChannelAccount{}, &model.ConversationContext{},
+		&model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{}, &model.LeadNotifyOutbox{})
 	if err := database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_conv_ctx_tenant_account_conv ON conversation_contexts (tenant_id, channel_account_id, external_conversation_id)").Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-	channel := model.Channel{TenantID: tenant.DefaultTenantID, Code: platform, Type: platform, Name: platform}
+	channel := model.Channel{TenantID: tenant.DefaultTenantID, Code: platform, Type: platform, Name: platform, Enabled: true}
 	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	account := model.ChannelAccount{TenantID: tenant.DefaultTenantID, ChannelID: channel.ID, Name: "integration-account", Status: 1, DataScope: "{}"}
+	account := model.ChannelAccount{ID: 91, TenantID: tenant.DefaultTenantID, ChannelID: channel.ID, Name: "integration-account", Status: 1, DataScope: "{}",
+		PrivateLeadEnabled: true, GroupLeadEnabled: true, PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}
 	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +69,6 @@ func leadIntegrationResolver(database *gorm.DB) *ChannelResolver {
 	return NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))
 }
 
-// T01：规则是发掘开关的唯一权威源。集成夹具不依赖真实规则表，注入内存
-// account/channel 两级启用规则；关键词按 legacy 配置原样提供，不引入全局兜底。
 func integrationRuleService(keywords model.JSONStrings) *LeadRuleService {
 	return NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
 		"account": {Scope: "account", Enabled: true, Keywords: keywords},
@@ -73,7 +76,15 @@ func integrationRuleService(keywords model.JSONStrings) *LeadRuleService {
 	}})
 }
 
-// 真实管道构造：配置落库 + 多轮消息落库 + 真实 fetchHistoryDB + 真实写库
+func configureLeadIntegrationCycle(svc *Service, database *gorm.DB) {
+	svc.cycleRepo = repository.NewLeadAnalysisCycleRepositoryWithDB(database)
+	svc.messageGate = NewAccountMessageGate()
+	svc.notifier = &leadProcessNotifier{repo: repository.NewLeadNotifyRepository(database)}
+	svc.hitsProvider = func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
+		return []model.LeadMiningHit{{Type: "keyword", Complete: true}}, nil
+	}
+}
+
 func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 	database := newLeadIntegrationDB(t, "telegram")
 	db.SetTestDB(database)
@@ -82,10 +93,9 @@ func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 	cfgRepo := repository.NewLeadMiningConfigRepository()
 
 	cfg := &model.LeadMiningConfig{
-		Enabled:  true,
-		Keywords: model.JSONStrings{"购买", "代理", "报价", "合作"},
-		Tags:     model.JSONStrings{"高意向", "待跟进"},
-		// P0-c：Channels 现在是显式关闭名单；留空 = 全纳入（telegram 也参与）。
+		Enabled:        true,
+		Keywords:       model.JSONStrings{"购买", "代理", "报价", "合作"},
+		Tags:           model.JSONStrings{"高意向", "待跟进"},
 		Channels:       model.JSONStrings{},
 		Requirement:    "客户明确表达购买意向或咨询代理/报价，即视为线索",
 		MinIntentScore: 50,
@@ -138,15 +148,16 @@ func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 		cfgRepo:         cfgRepo,
 		hubRepo:         hubRepo,
 		ruleService:     integrationRuleService(cfg.Keywords),
-		lastJudge:       map[string]time.Time{},
 	}
+	configureLeadIntegrationCycle(s, database)
 
 	last := msgs[len(msgs)-1]
-	s.process(ctx, &last)
+	for i := range msgs {
+		s.process(ctx, &msgs[i])
+	}
 
-	account := "telegram:" + sender
 	var clue model.Clue
-	if err := database.Where("type = ? AND account = ?", ClueTypeLeadMining, account).First(&clue).Error; err != nil {
+	if err := database.WithContext(ctx).Where("type = ? AND source_account_id = ?", ClueTypeLeadMining, "integration-account").First(&clue).Error; err != nil {
 		t.Fatalf("未写入线索库存: %v", err)
 	}
 	if clue.IntentScore != 85 {
@@ -175,16 +186,22 @@ func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 		t.Fatalf("客户标签缺失，实际: %v", tags)
 	}
 
-	s.lastJudge = map[string]time.Time{}
 	s.process(ctx, &last)
 	var cnt int64
-	database.Model(&model.Clue{}).Where("type = ? AND account = ?", ClueTypeLeadMining, account).Count(&cnt)
+	if err := database.WithContext(ctx).Model(&model.Clue{}).Where("type = ? AND source_account_id = ?", ClueTypeLeadMining, "integration-account").Count(&cnt).Error; err != nil {
+		t.Fatal(err)
+	}
 	if cnt != 1 {
 		t.Fatalf("去重失败：同账号线索应只有 1 条，实际 %d", cnt)
 	}
+	if judge.calls != 2 {
+		t.Fatalf("四条消息应完成两个周期且重复回执不得重判，实际 %d", judge.calls)
+	}
+	if err := database.WithContext(ctx).Model(&model.LeadNotifyOutbox{}).Count(&cnt).Error; err != nil || cnt != 1 {
+		t.Fatalf("跨周期同一线索应只入队一次通知：count=%d err=%v", cnt, err)
+	}
 }
 
-// 非线索场景：构造闲聊消息，判定为 false，不应写库
 func TestLeadMining_Integration_NotLead(t *testing.T) {
 	database := newLeadIntegrationDB(t, "telegram")
 	db.SetTestDB(database)
@@ -198,8 +215,8 @@ func TestLeadMining_Integration_NotLead(t *testing.T) {
 
 	sender := "integration_chat_002"
 	cleanupLeadMiningData(t, database, sender)
-	msg := seedHub("telegram", sender, "小李", "今天天气真不错", 1)
-	if err := database.Create(&msg).Error; err != nil {
+	messages := []model.MessageHub{seedHub("telegram", sender, "小李", "早上好", 1), seedHub("telegram", sender, "小李", "今天天气真不错", 2)}
+	if err := database.WithContext(ctx).Create(&messages).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,21 +229,24 @@ func TestLeadMining_Integration_NotLead(t *testing.T) {
 		cfgRepo:         cfgRepo,
 		hubRepo:         repository.NewMessageHubRepositoryWithDB(database),
 		ruleService:     integrationRuleService(nil),
-		lastJudge:       map[string]time.Time{},
 	}
-	s.process(ctx, &msg)
+	configureLeadIntegrationCycle(s, database)
+	for i := range messages {
+		s.process(ctx, &messages[i])
+	}
 	if judge.calls != 1 {
 		t.Fatalf("非线索分支必须真实执行判定，实际 %d 次", judge.calls)
 	}
 
 	var cnt int64
-	database.Model(&model.Clue{}).Where("type = ?", ClueTypeLeadMining).Count(&cnt)
+	if err := database.WithContext(ctx).Model(&model.Clue{}).Where("type = ?", ClueTypeLeadMining).Count(&cnt).Error; err != nil {
+		t.Fatal(err)
+	}
 	if cnt != 0 {
 		t.Fatalf("非线索不应写库，实际 %d 条", cnt)
 	}
 }
 
-// 异步非阻塞路径：Enqueue 后由 worker 在真实 DB 中落地线索
 func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
 	database := newLeadIntegrationDB(t, "telegram")
 	db.SetTestDB(database)
@@ -240,13 +260,13 @@ func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
 
 	sender := "integration_async_003"
 	cleanupLeadMiningData(t, database, sender)
-	msg := seedHub("telegram", sender, "赵总", "我想购买你们的企业版", 1)
-	if err := database.Create(&msg).Error; err != nil {
+	messages := []model.MessageHub{seedHub("telegram", sender, "赵总", "咨询产品", 1), seedHub("telegram", sender, "赵总", "我想购买你们的企业版", 2)}
+	if err := database.WithContext(ctx).Create(&messages).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 75, MatchedTags: []string{"AI兴趣"}}}
-	ctxCancel, cancel := context.WithCancel(ctx)
+	ctxCancel, cancel := context.WithCancel(context.Background())
 	hubRepo := repository.NewMessageHubRepository()
 	repository.SetMessageHubRepoDB(hubRepo, database)
 	s := &Service{
@@ -260,19 +280,22 @@ func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
 		hubRepo:         hubRepo,
 		ruleService:     integrationRuleService(nil),
 		cancel:          cancel,
-		lastJudge:       map[string]time.Time{},
 	}
+	configureLeadIntegrationCycle(s, database)
 	s.wg.Add(1)
-	go s.worker(ctxCancel)
+	utils.SafeGo(ctxCancel, "lead-integration-worker", s.worker)
 	defer s.Stop()
 
-	s.Enqueue(&msg)
+	for i := range messages {
+		s.Enqueue(&messages[i])
+	}
 
-	account := "telegram:" + sender
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		var cnt int64
-		database.Model(&model.Clue{}).Where("type = ? AND account = ?", ClueTypeLeadMining, account).Count(&cnt)
+		if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&cnt).Error; err != nil {
+			t.Fatal(err)
+		}
 		if cnt >= 1 {
 			break
 		}
@@ -281,13 +304,13 @@ func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	s.Stop()
 	if judge.calls != 1 {
 		t.Fatalf("异步路径应判定 1 次，实际 %d", judge.calls)
 	}
 }
 
-// 去抖：同客户窗口内多条消息只判定一次（真实管道）
-func TestLeadMining_Integration_Debounce(t *testing.T) {
+func TestLeadMining_Integration_FailedModelRetainsFrozenCycle(t *testing.T) {
 	database := newLeadIntegrationDB(t, "telegram")
 	db.SetTestDB(database)
 
@@ -300,14 +323,16 @@ func TestLeadMining_Integration_Debounce(t *testing.T) {
 
 	sender := "integration_deb_004"
 	cleanupLeadMiningData(t, database, sender)
+	messages := make([]model.MessageHub, 3)
 	for i := 1; i <= 3; i++ {
 		m := seedHub("telegram", sender, "钱总", fmt.Sprintf("消息%d：我想咨询代理", i), i)
-		if err := database.Create(&m).Error; err != nil {
+		if err := database.WithContext(ctx).Create(&m).Error; err != nil {
 			t.Fatal(err)
 		}
+		messages[i-1] = m
 	}
 
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}, err: errors.New("模型暂不可用")}
 	hubRepo := repository.NewMessageHubRepository()
 	repository.SetMessageHubRepoDB(hubRepo, database)
 	s := &Service{
@@ -318,20 +343,33 @@ func TestLeadMining_Integration_Debounce(t *testing.T) {
 		cfgRepo:         cfgRepo,
 		hubRepo:         hubRepo,
 		ruleService:     integrationRuleService(nil),
-		lastJudge:       map[string]time.Time{},
 	}
-	for i := 1; i <= 3; i++ {
-		var m model.MessageHub
-		database.Where("msg_id = ?", fmt.Sprintf("seed-%s-%d", sender, i)).First(&m)
-		s.process(ctx, &m)
-	}
+	configureLeadIntegrationCycle(s, database)
+	s.process(ctx, &messages[0])
+	s.process(ctx, &messages[1])
 	if judge.calls != 1 {
-		t.Fatalf("同客户窗口内应只判定 1 次，实际 %d", judge.calls)
+		t.Fatalf("达到阈值必须真实调用模型，实际 %d", judge.calls)
 	}
-	var cnt int64
-	database.Model(&model.Clue{}).Where("type = ?", ClueTypeLeadMining).Count(&cnt)
-	if cnt != 1 {
-		t.Fatalf("去抖后应只写 1 条线索，实际 %d", cnt)
+	var frozen model.LeadAnalysisCycle
+	if err := database.WithContext(ctx).First(&frozen).Error; err != nil || frozen.Status != "running" || len(frozen.MessageIDs) != 2 {
+		t.Fatalf("模型失败必须保留原始冻结周期：%+v err=%v", frozen, err)
+	}
+	judge.err = nil
+	if err := database.WithContext(ctx).Model(&frozen).Update("due_at", time.Now().Add(-time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	restarted := restartLeadProcessFixture(s, database)
+	restarted.process(ctx, &messages[2])
+	var recovered model.LeadAnalysisCycle
+	if err := database.WithContext(ctx).First(&recovered, "cycle_id = ?", frozen.CycleID).Error; err != nil || recovered.Status != "completed" || recovered.SnapshotJSON != frozen.SnapshotJSON {
+		t.Fatalf("重启后必须完成同一冻结快照：%+v err=%v", recovered, err)
+	}
+	var receipt model.LeadAnalysisReceipt
+	if err := database.WithContext(ctx).First(&receipt, "hub_id = ?", messages[2].ID).Error; err != nil || receipt.State != "pending" {
+		t.Fatalf("重试期间新消息必须留待下个周期：%+v err=%v", receipt, err)
+	}
+	if judge.calls != 2 {
+		t.Fatalf("失败周期应只重试一次，实际 %d", judge.calls)
 	}
 }
 

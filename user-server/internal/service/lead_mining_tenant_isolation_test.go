@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"testing"
-	"time"
 
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
@@ -122,31 +121,25 @@ func newTenantScopedLeadMiningService(repo *leadMiningTenantConfigRepo, judge LL
 
 func newTenantScopedLeadMiningServiceWithRepos(repo *leadMiningTenantConfigRepo, judge LLMJudge, customerRepo repository.CustomerRepository, clueRepo repository.ClueRepository) *Service {
 	return &Service{
-		judge:          judge,
-		historyFetcher: cannedHistory(),
-		custRepo:       customerRepo,
-		clueRepo:       clueRepo,
-		cfgRepo:        repo,
-		lastJudge:      make(map[string]time.Time),
-		cfgCache:       make(map[uint]leadMiningConfigCacheEntry),
-		cfgGeneration:  make(map[uint]uint64),
-		// T01：规则是唯一真实入口；显式注入内存 account 规则，不依赖真实 dbstate。
+		judge:         judge,
+		custRepo:      customerRepo,
+		clueRepo:      clueRepo,
+		cfgRepo:       repo,
+		cfgCache:      make(map[uint]leadMiningConfigCacheEntry),
+		cfgGeneration: make(map[uint]uint64),
 		ruleTargetFor: func(context.Context, *model.MessageHub) LeadRuleTarget {
 			return LeadRuleTarget{ChannelAccountID: 1, ChannelID: 1}
 		},
 		ruleService: NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
 			"account": {Scope: "account", Enabled: true, Keywords: model.JSONStrings{"A", "B"}},
 		}}),
-		// 本测试只验证租户隔离，不涉及证据完整性；注入一条完整命中，
-		// 避免副作用闸按新口径把空证据场景挡在仓储之外。
 		hitsProvider: func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
 			return []model.LeadMiningHit{{Type: "keyword", Complete: true}}, nil
 		},
 	}
 }
 
-func TestLeadMiningTenant_ConfigCacheAndDebounceAreIsolated(t *testing.T) {
-	setupLeadHistoryTest(t)
+func TestLeadMiningTenant_ConfigCacheAndDurableCyclesAreIsolated(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
@@ -162,28 +155,46 @@ func TestLeadMiningTenant_ConfigCacheAndDebounceAreIsolated(t *testing.T) {
 	customerRepo := &leadMiningTenantCustomerRepo{byTenant: make(map[uint]*fakeCustRepo)}
 	clueRepo := &leadMiningTenantClueRepo{byTenant: make(map[uint]*fakeClueRepo)}
 	svc := newTenantScopedLeadMiningServiceWithRepos(repo, judge, customerRepo, clueRepo)
-
-	hubA := sampleHub("douyin", "shared-sender", "A 消息")
-	hubA.TenantID = 41
-	hubB := sampleHub("douyin", "shared-sender", "B 消息")
-	hubB.TenantID = 42
-
-	svc.process(context.Background(), hubA)
-	svc.process(context.Background(), hubB)
-	svc.process(context.Background(), hubA)
-	svc.process(context.Background(), hubB)
+	fixture, database, _ := newLeadProcessFixture(t, nil, judge)
+	svc.cycleRepo, svc.hubRepo, svc.notifier = fixture.cycleRepo, fixture.hubRepo, fixture.notifier
+	svc.messageGate = &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
+		tenantID, _ := tenant.FromContext(ctx)
+		if (tenantID != 41 && tenantID != 42) || scope.AccountID != "41" || scope.Namespace != AccountNamespacePlatform {
+			return nil, ErrChannelIdentityInvalid
+		}
+		return &model.ChannelAccount{ID: 91, TenantID: tenantID, ChannelID: 3, Status: 1,
+			PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
+	}}
+	for _, tenantID := range []uint{41, 42} {
+		ctx := tenant.OnlyTenant(context.Background(), tenantID)
+		first := persistLeadProcessMessage(t, svc, ctx, "shared-sender", "咨询报价", 1)
+		second := persistLeadProcessMessage(t, svc, ctx, "shared-sender", "确认购买", 2)
+		svc.process(ctx, first)
+		svc.process(ctx, second)
+		svc.process(ctx, first, true)
+		svc.process(ctx, second, true)
+		var receipts []model.LeadAnalysisReceipt
+		if err := database.WithContext(ctx).Where("tenant_id = ?", tenantID).Find(&receipts).Error; err != nil || len(receipts) != 2 {
+			t.Fatalf("每个租户应独立接收两条回执：tenant=%d receipts=%+v err=%v", tenantID, receipts, err)
+		}
+		for _, receipt := range receipts {
+			if receipt.TenantID != tenantID || receipt.State != "consumed" {
+				t.Fatalf("回执必须仅由所属租户消费：%+v", receipt)
+			}
+		}
+	}
 
 	if repo.calls[41] != 1 || repo.calls[42] != 1 {
 		t.Fatalf("配置应按租户各读取一次并命中各自缓存，实际 A=%d B=%d", repo.calls[41], repo.calls[42])
 	}
 	if judge.calls != 2 {
-		t.Fatalf("相同外部身份的不同租户都应各判定一次、同租户窗口内抑制重复，实际 %d 次", judge.calls)
+		t.Fatalf("相同外部身份的不同租户应各完成一个周期且重复回执不得重判，实际 %d 次", judge.calls)
 	}
 	if len(judge.configs) != 2 || judge.configs[0].MinIntentScore != 31 || judge.configs[1].MinIntentScore != 82 {
 		t.Fatalf("Judge 未收到各租户自己的配置，实际 %+v", judge.configs)
 	}
 	if len(customerRepo.seen) < 4 || len(clueRepo.seen) < 4 {
-		t.Fatalf("A/B 消息各执行两次时应触达客户/线索仓储，客户=%v 线索=%v", customerRepo.seen, clueRepo.seen)
+		t.Fatalf("A/B 周期都应触达客户/线索仓储，客户=%v 线索=%v", customerRepo.seen, clueRepo.seen)
 	}
 	for _, scopedReads := range [][]uint{customerRepo.seen, clueRepo.seen} {
 		counts := make(map[uint]int)
@@ -270,13 +281,23 @@ func TestLeadMiningTenant_MissingTenantRejectedBeforeConfigRead(t *testing.T) {
 	}
 }
 
-func TestLeadMiningTenant_DebounceKeyIncludesTenant(t *testing.T) {
-	keyA := leadMiningDebounceKey(101, "douyin", "account", "", "", "same-sender", false)
-	keyB := leadMiningDebounceKey(202, "douyin", "account", "", "", "same-sender", false)
-	if keyA == keyB {
-		t.Fatalf("不同租户的相同平台/发送者必须得到不同去抖键: %q", keyA)
+func TestLeadMiningTenant_CrossTenantContextCannotRegisterReceipts(t *testing.T) {
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
+	svc, database, ctx := newLeadProcessFixture(t, &model.LeadMiningConfig{MinIntentScore: 50}, judge)
+	first := persistLeadProcessMessage(t, svc, ctx, "same-sender", "咨询报价", 1)
+	second := persistLeadProcessMessage(t, svc, ctx, "same-sender", "确认采购", 2)
+	wrongContext := tenant.OnlyTenant(context.Background(), 8)
+	for _, hub := range []*model.MessageHub{first, second} {
+		svc.process(wrongContext, hub, true)
+		svc.process(context.Background(), hub, true)
 	}
-	if got := leadMiningDebounceKey(tenant.DefaultTenantID, "douyin", "account", "", "", "same-sender", false); got == "douyin:same-sender" || got == "" {
-		t.Fatalf("默认租户也必须包含账号和租户边界，实际 %q", got)
+	var receipts int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Count(&receipts).Error; err != nil || receipts != 0 || judge.calls != 0 {
+		t.Fatalf("缺失或跨租户上下文不得登记回执或判定：receipts=%d judge=%d err=%v", receipts, judge.calls, err)
+	}
+	svc.process(ctx, first)
+	svc.process(ctx, second)
+	if judge.calls != 1 {
+		t.Fatalf("同一持久化消息在正确租户下应正常完成周期，实际 %d", judge.calls)
 	}
 }

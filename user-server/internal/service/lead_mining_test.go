@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -11,7 +12,10 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 type fakeCustRepo struct {
@@ -96,7 +100,6 @@ func (f *fakeCustRepo) WithTransaction(_ context.Context, fn func(ctx context.Co
 	return fn(context.Background())
 }
 
-// 线索测试替身不模拟客户合并事务；合并契约由真实 PostgreSQL 回归覆盖。
 func (f *fakeCustRepo) LockMergeCustomers(context.Context, string, string) (*model.Customer, *model.Customer, error) {
 	return nil, nil, lmErrNotFound
 }
@@ -132,7 +135,6 @@ func (f *fakeClueRepo) Create(_ context.Context, c *model.Clue) error {
 	return nil
 }
 
-// GetByIDs 按 ID 批量取（群发按 ID 精确取人，见 bulkMessaging 修复）
 func (f *fakeClueRepo) GetByIDs(_ context.Context, ids []string) ([]*model.Clue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -235,11 +237,12 @@ func (f *fakeCfgRepo) Save(context.Context, *model.LeadMiningConfig) error { ret
 type fakeJudge struct {
 	calls int
 	resp  *LeadJudgement
+	err   error
 }
 
 func (f *fakeJudge) Judge(context.Context, *model.LeadMiningConfig, []llm.ChatMessage) (*LeadJudgement, error) {
 	f.calls++
-	return f.resp, nil
+	return f.resp, f.err
 }
 
 func lmItoa(n int) string {
@@ -284,31 +287,89 @@ func cannedHistory() func(context.Context, *model.MessageHub) []llm.ChatMessage 
 
 func newTestService(t *testing.T, cfg *model.LeadMiningConfig, j *fakeJudge) *Service {
 	t.Helper()
+	svc, _, _ := newLeadProcessFixture(t, cfg, j)
+	return svc
+}
+
+type leadProcessNotifier struct {
+	repo *repository.LeadNotifyRepository
+}
+
+func (n *leadProcessNotifier) NotifyOwner(context.Context, ArchiveClueInput, string) error {
+	return fmt.Errorf("不应内联发送线索通知")
+}
+
+func (n *leadProcessNotifier) EnqueueOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
+	tenantID, _ := tenant.FromContext(ctx)
+	_, err := n.repo.Enqueue(ctx, &model.LeadNotifyOutbox{TenantID: tenantID, ClueID: in.ClueID,
+		EventID: in.ClueID, CustomerID: customerID, Channel: model.LeadNotifyChannelInApp,
+		Recipient: "42", AccountID: 91, IdempotencyKey: "test-cycle:" + in.ClueID})
+	return err
+}
+
+func newLeadProcessFixture(t *testing.T, cfg *model.LeadMiningConfig, judge LLMJudge) (*Service, *gorm.DB, context.Context) {
+	t.Helper()
 	setupLeadHistoryTest(t)
-	previous := tenant.CurrentMode()
-	tenant.SetMode(tenant.ModeOff)
-	t.Cleanup(func() { tenant.SetMode(previous) })
-	return &Service{
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.LeadAnalysisScope{},
+		&model.LeadAnalysisReceipt{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisEffect{},
+		&model.LeadMiningJudgement{}, &model.LeadNotifyOutbox{})
+	svc := &Service{
 		channelResolver: NewChannelResolverWithRepos(nil, nil),
-		judge:           j,
-		historyFetcher:  cannedHistory(),
-		// LM-03：纯单测无真实三路检测仓储，显式声明一条完整命中，
-		// 避免证据闸把缺少 DB 的夹具误判为“证据不完整、禁止副作用”。
+		judge:           judge,
+		cycleRepo:       repository.NewLeadAnalysisCycleRepositoryWithDB(database),
+		hubRepo:         repository.NewMessageHubRepositoryWithDB(database),
 		hitsProvider: func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
 			return []model.LeadMiningHit{{ID: 1, Type: "keyword", Complete: true}}, nil
 		},
 		custRepo: newFakeCustRepo(),
 		clueRepo: newFakeClueRepo(),
 		cfgRepo:  &fakeCfgRepo{cfg: cfg},
-		// T01：规则是唯一真实入口。单测无真实渠道账号仓储，显式注入规则目标与启用规则，
-		// 不走任何全局默认兜底。
-		ruleTargetFor: func(context.Context, *model.MessageHub) LeadRuleTarget {
-			return LeadRuleTarget{ChannelAccountID: 1, ChannelID: 1}
-		},
+		notifier: &leadProcessNotifier{repo: repository.NewLeadNotifyRepository(database)},
+		messageGate: &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
+			tenantID, _ := tenant.FromContext(ctx)
+			if tenantID != 7 || scope.Namespace != AccountNamespacePlatform || scope.AccountID != "41" {
+				return nil, ErrChannelIdentityInvalid
+			}
+			return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
+				PrivateLeadEnabled: true, GroupLeadEnabled: true,
+				PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2, LeadMiningAgentID: uintPtr(9)}, nil
+		}},
 		ruleService: NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
-			"account": {Scope: "account", Enabled: true, Keywords: model.JSONStrings{"购买", "报价"}},
+			"account": {Scope: "account", ScopeID: 91, Enabled: true, Keywords: model.JSONStrings{"购买", "报价"}},
 		}}),
-		lastJudge: map[string]time.Time{},
+	}
+	return svc, database, tenant.OnlyTenant(context.Background(), 7)
+}
+
+func persistLeadProcessMessage(t *testing.T, svc *Service, ctx context.Context, sender, content string, sequence int) *model.MessageHub {
+	t.Helper()
+	hub := sampleHub("qq", sender, content)
+	hub.ID = 0
+	hub.TenantID, _ = tenant.FromContext(ctx)
+	hub.AccountID, hub.MsgID = "41", fmt.Sprintf("process-%d-%s-%d", hub.TenantID, sender, sequence)
+	hub.MsgType, hub.Visibility, hub.SentAt = "text", "public", time.Now()
+	hub.Extra = model.JSONMap{"account_namespace": AccountNamespacePlatform, "analysis_eligible": true, "analysis_account_id": "91"}
+	if err := svc.hubRepo.Create(ctx, hub); err != nil {
+		t.Fatalf("持久化规范账号消息失败：%v", err)
+	}
+	return hub
+}
+
+func restartLeadProcessFixture(svc *Service, database *gorm.DB) *Service {
+	return &Service{
+		judge:           svc.judge,
+		custRepo:        svc.custRepo,
+		clueRepo:        svc.clueRepo,
+		cfgRepo:         svc.cfgRepo,
+		hubRepo:         repository.NewMessageHubRepositoryWithDB(database),
+		cycleRepo:       repository.NewLeadAnalysisCycleRepositoryWithDB(database),
+		channelResolver: svc.channelResolver,
+		messageGate:     svc.messageGate,
+		ruleService:     svc.ruleService,
+		ruleTargetFor:   svc.ruleTargetFor,
+		configResolver:  svc.configResolver,
+		hitsProvider:    svc.hitsProvider,
+		notifier:        svc.notifier,
 	}
 }
 
@@ -360,20 +421,19 @@ func TestProcess_LeadDetected(t *testing.T) {
 		MinIntentScore: 50,
 	}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"AI兴趣"}}}
-	s := newTestService(t, cfg, j)
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fcr := s.custRepo.(*fakeCustRepo)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
-	s.process(context.Background(), sampleHub("telegram", "u1", "我想购买"))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u1", "我想了解产品", 1))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u1", "我想购买", 2))
 
 	if j.calls != 1 {
 		t.Fatalf("期望判定 1 次，实际 %d", j.calls)
 	}
-	// 身份归一口径已演进：telegram 非数字 sender 走规范化 UnifiedID；
-	// LM-04 起 SourceAccountID 写真实接入账号（hub.AccountID），不是联系人 sender。
 	var c *model.Customer
 	for _, candidate := range fcr.byUID {
-		if candidate.SourceChannel == "telegram" && candidate.SourceAccountID == "test-account" {
+		if candidate.SourceChannel == "qq" && candidate.SourceAccountID == "41" {
 			c = candidate
 			break
 		}
@@ -386,7 +446,10 @@ func TestProcess_LeadDetected(t *testing.T) {
 	if !lmContains(tags, "高意向") || !lmContains(tags, "AI兴趣") {
 		t.Fatalf("客户标签不正确: %v", tags)
 	}
-	clue := fkr.byTypeAcct[lmItoa(int(ClueTypeLeadMining))+":telegram:u1"]
+	var clue *model.Clue
+	for _, candidate := range fkr.byTypeAcct {
+		clue = candidate
+	}
 	if clue == nil {
 		t.Fatal("未写入线索库存")
 	}
@@ -399,17 +462,22 @@ func TestProcess_LeadDetected(t *testing.T) {
 	if fkr.createCnt != 1 {
 		t.Fatalf("期望 Create 1 次，实际 %d", fkr.createCnt)
 	}
+	var notifications int64
+	if err := database.WithContext(ctx).Model(&model.LeadNotifyOutbox{}).Count(&notifications).Error; err != nil || notifications != 1 {
+		t.Fatalf("线索必须产生一条持久化通知：count=%d err=%v", notifications, err)
+	}
 }
 
 func TestProcess_BelowThreshold(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 90}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 50}}
-	s := newTestService(t, cfg, j)
+	s, _, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
-	s.process(context.Background(), sampleHub("telegram", "u2", "随便聊聊"))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "了解产品", 1))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "随便聊聊", 2))
 
-	if fkr.createCnt != 0 {
+	if j.calls != 1 || fkr.createCnt != 0 {
 		t.Fatalf("低于阈值不应写线索，实际 Create %d", fkr.createCnt)
 	}
 }
@@ -417,81 +485,108 @@ func TestProcess_BelowThreshold(t *testing.T) {
 func TestProcess_NotLead(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
-	s := newTestService(t, cfg, j)
+	s, _, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
-	s.process(context.Background(), sampleHub("telegram", "u3", "你好"))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u3", "早上好", 1))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u3", "你好", 2))
 
-	if fkr.createCnt != 0 {
+	if j.calls != 1 || fkr.createCnt != 0 {
 		t.Fatalf("非线索不应写线索，实际 Create %d", fkr.createCnt)
 	}
 }
 
 func TestProcess_NoAccountOrChannelRuleFailsClosed(t *testing.T) {
-	// T01：账号/渠道都没有规则时不再回退全局默认或 legacy 配置，直接不发掘。
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
-	s := newTestService(t, cfg, j)
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	s.ruleService = NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{}})
 
-	s.process(context.Background(), sampleHub("douyin", "u4", "我想购买"))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u4", "我想购买", 1))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u4", "请报价", 2))
 
 	if j.calls != 0 {
 		t.Fatalf("缺失账号/渠道规则不应触发判定，实际判定 %d 次", j.calls)
 	}
+	var receipts int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Count(&receipts).Error; err != nil || receipts != 0 {
+		t.Fatalf("无规则不得接收分析回执：count=%d err=%v", receipts, err)
+	}
 }
 
 func TestProcess_DisabledRuleFailsClosed(t *testing.T) {
-	// 规则自身关闭即 fail-closed；legacy cfg.Enabled=true 不得反向开启。
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
-	s := newTestService(t, cfg, j)
+	s, _, ctx := newLeadProcessFixture(t, cfg, j)
 	s.ruleService = NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
 		"account": {Scope: "account", Enabled: false},
 	}})
 
-	s.process(context.Background(), sampleHub("telegram", "u5", "我想购买"))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u5", "我想购买", 1))
+	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u5", "请报价", 2))
 
 	if j.calls != 0 {
 		t.Fatalf("规则关闭不应触发判定，实际 %d", j.calls)
 	}
 }
 
-func TestProcess_Debounce(t *testing.T) {
+func TestProcess_DuplicateReceiptSurvivesServiceRestart(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}}
-	s := newTestService(t, cfg, j)
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
-	s.process(context.Background(), sampleHub("telegram", "u6", "在吗"))
-	s.process(context.Background(), sampleHub("telegram", "u6", "我想购买"))
+	first := persistLeadProcessMessage(t, s, ctx, "u6", "在吗", 1)
+	second := persistLeadProcessMessage(t, s, ctx, "u6", "我想购买", 2)
+	s.process(ctx, first)
+	s.process(ctx, first, true)
+	if j.calls != 0 {
+		t.Fatalf("重复消息和 force 均不得绕过两条消息阈值，实际 %d", j.calls)
+	}
+	s.process(ctx, second)
+	restarted := restartLeadProcessFixture(s, database)
+	restarted.process(ctx, first, true)
+	restarted.process(ctx, second, true)
 
 	if j.calls != 1 {
-		t.Fatalf("去抖后应只判定 1 次，实际 %d", j.calls)
+		t.Fatalf("重启后重复回执应只判定 1 次，实际 %d", j.calls)
 	}
 	if fkr.createCnt != 1 {
-		t.Fatalf("去抖后应只写 1 条线索，实际 %d", fkr.createCnt)
+		t.Fatalf("重复回执应只写 1 条线索，实际 %d", fkr.createCnt)
+	}
+	var receipts []model.LeadAnalysisReceipt
+	if err := database.WithContext(ctx).Order("hub_id").Find(&receipts).Error; err != nil || len(receipts) != 2 {
+		t.Fatalf("两条持久化消息应恰好产生两条回执：%+v err=%v", receipts, err)
+	}
+	for _, receipt := range receipts {
+		if receipt.State != "consumed" {
+			t.Fatalf("完成周期的回执应精确消费：%+v", receipt)
+		}
 	}
 }
 
-func TestProcess_DedupAcrossTime(t *testing.T) {
+func TestProcess_DedupAcrossDurableCycles(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
 	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}}
-	s := newTestService(t, cfg, j)
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
-	s.process(context.Background(), sampleHub("telegram", "u7", "第一次咨询"))
-	s.lastJudge = map[string]time.Time{}
-	s.process(context.Background(), sampleHub("telegram", "u7", "第二次咨询"))
+	for i, content := range []string{"第一次咨询", "请报价", "第二次咨询", "确认采购"} {
+		s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u7", content, i+1))
+	}
 
 	if j.calls != 2 {
-		t.Fatalf("跨窗口应判定 2 次，实际 %d", j.calls)
+		t.Fatalf("连续两个持久化周期应判定 2 次，实际 %d", j.calls)
 	}
 	if fkr.createCnt != 1 {
 		t.Fatalf("同账号线索应只 Create 1 次（其余 Update），实际 %d", fkr.createCnt)
 	}
 	if fkr.updateCnt != 1 {
 		t.Fatalf("第二次应走 UpdateByID，实际 %d", fkr.updateCnt)
+	}
+	var cycles int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&cycles).Error; err != nil || cycles != 2 {
+		t.Fatalf("两次判定均应完成持久化周期：count=%d err=%v", cycles, err)
 	}
 }
 
@@ -509,15 +604,25 @@ func TestProcess_IncompleteEvidenceBlocksLeadSideEffects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50, Tags: []string{"高意向"}}
 			judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
-			svc := newTestService(t, cfg, judge)
+			svc, database, ctx := newLeadProcessFixture(t, cfg, judge)
 			svc.hitsProvider = func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
 				return tc.hits, tc.err
 			}
-			svc.process(context.Background(), sampleHub("telegram", "evidence-user", "我想购买"))
+			svc.process(ctx, persistLeadProcessMessage(t, svc, ctx, "evidence-user", "请报价", 1))
+			svc.process(ctx, persistLeadProcessMessage(t, svc, ctx, "evidence-user", "我想购买", 2))
 			customers := svc.custRepo.(*fakeCustRepo)
 			clues := svc.clueRepo.(*fakeClueRepo)
-			if judge.calls != 1 || len(customers.byID) != 0 || clues.createCnt != 0 || clues.updateCnt != 0 {
-				t.Fatalf("高分但证据不全时只能判定，不得写客户/标签/线索：judge=%d customers=%d create=%d update=%d", judge.calls, len(customers.byID), clues.createCnt, clues.updateCnt)
+			if judge.calls != 0 || len(customers.byID) != 0 || clues.createCnt != 0 || clues.updateCnt != 0 {
+				t.Fatalf("证据不全必须在模型和业务副作用前拒绝：judge=%d customers=%d create=%d update=%d", judge.calls, len(customers.byID), clues.createCnt, clues.updateCnt)
+			}
+			var receipts []model.LeadAnalysisReceipt
+			if err := database.WithContext(ctx).Find(&receipts).Error; err != nil || len(receipts) != 2 {
+				t.Fatalf("证据失败必须保留两条冻结回执：%+v err=%v", receipts, err)
+			}
+			for _, receipt := range receipts {
+				if receipt.State != "frozen" {
+					t.Fatalf("证据失败不得消费回执：%+v", receipt)
+				}
 			}
 		})
 	}

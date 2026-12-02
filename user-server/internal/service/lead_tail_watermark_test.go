@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-09 正例：尾触发保留最新水位，最大等待有确定结果；旧水位后到不覆盖新水位。
 func TestLeadTailWatermark_AdvanceAndLateArrival(t *testing.T) {
 	st := NewLeadTailWatermark()
 	st.NoteEnqueued("a", 1, time.Unix(100, 0))
@@ -20,13 +19,12 @@ func TestLeadTailWatermark_AdvanceAndLateArrival(t *testing.T) {
 	}
 	st.NoteJudged("a", 1, time.Unix(120, 0))
 	st.NoteJudged("a", 2, time.Unix(121, 0))
-	st.NoteJudged("a", 1, time.Unix(122, 0)) // 迟到旧任务
+	st.NoteJudged("a", 1, time.Unix(122, 0))
 	if st.Pending("a") != 0 || st.Watermark("a") != 2 {
 		t.Fatalf("重复/迟到判定不得改变新水位: %+v", st)
 	}
 }
 
-// LM-09 反例：仅入队不算完成；未入队不生成待处理；队列满时仍保留水位请求。
 func TestLeadTailWatermark_EnqueueIsNotCompletion(t *testing.T) {
 	st := NewLeadTailWatermark()
 	if st.Pending("x") != 0 || st.Watermark("x") != 0 {
@@ -42,9 +40,6 @@ func TestLeadTailWatermark_EnqueueIsNotCompletion(t *testing.T) {
 	}
 }
 
-// TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending 回归尾判死循环：
-// 同一会话重复 Enqueue 会留下多个 pending seq；尾判只清最新 seq 时，旧 seq 永远
-// 留在 pending，ShouldFlush 每 5s 再触发一次，形成空转。尾判成功应清到该水位。
 func TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending(t *testing.T) {
 	st := NewLeadTailWatermark()
 	st.NoteEnqueued("k", 1, time.Unix(100, 0))
@@ -62,7 +57,6 @@ func TestLeadTailWatermark_NoteJudgedThroughClearsEarlierPending(t *testing.T) {
 	}
 }
 
-// 关闭规则后仍反复尾判重放：completeTail 必须同时清水位并丢掉重放候选。
 func TestLeadMining_CompleteTailClearsWatermarkAndCandidate(t *testing.T) {
 	s := &Service{tail: NewLeadTailWatermark()}
 	s.tail.NoteEnqueued("k", 1, time.Unix(100, 0))
@@ -82,11 +76,11 @@ func TestLeadMining_CompleteTailClearsWatermarkAndCandidate(t *testing.T) {
 	}
 }
 
-func TestLeadMining_EnqueueSkipsGroupConversations(t *testing.T) {
+func TestLeadMining_EnqueueRejectsUnpersistedGroupMessage(t *testing.T) {
 	s := &Service{queue: make(chan *model.MessageHub, 1)}
 	s.Enqueue(&model.MessageHub{MsgID: "hub:group:1", IsGroup: true, GroupID: "g1", Direction: "inbound"})
 	if got := len(s.queue); got != 0 {
-		t.Fatalf("group message must not enter lead-mining queue, got %d", got)
+		t.Fatalf("缺少持久化ID、租户和正文的群消息不得入队，实际 %d", got)
 	}
 }
 
@@ -97,14 +91,16 @@ func TestLeadMining_SkipHub(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, true},
-		{"group", &model.MessageHub{IsGroup: true, MsgType: model.MsgTypeText, Content: "多少钱"}, true},
+		{"group", &model.MessageHub{IsGroup: true, MsgType: model.MsgTypeText, Content: "多少钱"}, false},
 		{"image", &model.MessageHub{MsgType: "image", Content: "x"}, true},
 		{"placeholder", &model.MessageHub{MsgType: model.MsgTypeText, Content: "[表情]"}, true},
 		{"text", &model.MessageHub{MsgType: model.MsgTypeText, Content: "多少钱"}, false},
 	}
 	for _, tc := range cases {
-		if got := leadMiningSkipHub(tc.hub); got != tc.want {
-			t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if got := leadMiningSkipHub(tc.hub); got != tc.want {
+				t.Fatalf("过滤结果错误：got=%v want=%v", got, tc.want)
+			}
+		})
 	}
 }
