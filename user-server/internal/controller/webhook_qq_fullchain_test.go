@@ -303,12 +303,6 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 		t.Fatalf("seed ai agent: %v", err)
 	}
 	policyContext := edition.WithContext(tenant.WithTenantID(context.Background(), acc.TenantID), edition.TypeCustom)
-	mapping := model.PlatformChannelAccount{
-		TenantID: acc.TenantID, Platform: "qq", PlatformAccountID: acc.ID, ChannelAccountID: identity.ID,
-	}
-	if err := database.WithContext(policyContext).Create(&mapping).Error; err != nil {
-		t.Fatalf("seed verified qq account mapping: %v", err)
-	}
 	canonicalAccount, err := repository.NewPlatformChannelAccountRepositoryWithDB(database).
 		Resolve(policyContext, "qq", fmt.Sprintf("%d", acc.ID))
 	if err != nil || canonicalAccount == nil {

@@ -5,6 +5,7 @@ package router
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,7 +79,10 @@ func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 	tenant.SetMode(tenant.ModeOff)
 	edition.ResetForTest(edition.TypeCustom)
 	middleware.IsTestMode = false
-	database := testutil.NewTestDB(t)
+	database := testutil.NewTestDB(t,
+		&model.Tenant{}, &model.SystemUser{}, &model.TenantSubscriptionMirror{}, &model.TenantModule{},
+		&model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.MessageHub{}, &model.InboxConversation{},
+	)
 	var databaseName string
 	if err := database.Raw("SELECT current_database()").Scan(&databaseName).Error; err != nil {
 		t.Fatalf("读取隔离数据库名称失败：%v", err)
@@ -103,7 +107,7 @@ func newRouterInboxAcceptance(t *testing.T) *routerInboxAcceptance {
 			t.Fatalf("生产迁移缺少029持久表：%T", table)
 		}
 	}
-	f := &routerInboxAcceptance{database: systemDB, tokens: make(map[uint]string), password: "029-isolated-router-password"}
+	f := &routerInboxAcceptance{database: systemDB, tokens: make(map[uint]string), password: rand.Text()}
 	var channel model.Channel
 	if err := systemDB.Where("code = ? AND tenant_id = ?", "douyin", 0).First(&channel).Error; err != nil {
 		t.Fatalf("生产版本迁移未创建规范渠道：%v", err)

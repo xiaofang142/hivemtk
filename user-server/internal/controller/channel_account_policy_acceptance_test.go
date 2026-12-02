@@ -5,6 +5,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -106,7 +107,7 @@ func newAccountPolicyAcceptance(t *testing.T) *accountPolicyAcceptance {
 	}
 	fixture.tokens["missing-tenant"] = missingTenant
 	wrongConfig := utils.DefaultJWTConfig
-	wrongConfig.SecretKey = "029-isolated-signature-negative-key-never-used-by-server"
+	wrongConfig.SecretKey = rand.Text() + rand.Text()
 	wrongSignature, err := utils.NewJWTUtils(wrongConfig).GenerateTokenForTenant(users[0].ID, users[0].Username, "admin", "all", 0, 0, 1)
 	if err != nil {
 		t.Fatalf("签发错误签名负例失败：%v", err)
