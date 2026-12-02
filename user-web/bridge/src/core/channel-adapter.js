@@ -5,7 +5,7 @@ import { mergeSelectors as _mergeSelectors } from './selector-ai.js';
 import { createSelectorHealthTracker } from './selector-health.js';
 import { simulateRealClick } from './dom.js';
 import { humanSendTimeoutMs, BRIDGE_THREE_CHANNEL, RESCAN_DEFAULTS, FOLLOW_ACTION_DEFAULTS } from './constants.js';
-import { withTimeout } from './downlink.js';
+import { abortableSleep, runAbortable, throwIfAborted, untilAborted } from './abort.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -146,6 +146,7 @@ export class BaseAdapter {
     this._outboundInFlight = 0;
     // 2026-11-14：出站互斥队列（sendOutbound 串行化）——见 sendOutbound 处的论证。
     this._outboundQueue = Promise.resolve();
+    this._outboundControllers = new Set();
     this._outboundStartedAt = 0;
     this._outboundLingerUntil = 0;
     this._patrolYield = { sendInFlight: 0 };
@@ -177,6 +178,7 @@ export class BaseAdapter {
         this.startPatrol({ intervalMs });
       }
     } else {
+      for (const controller of this._outboundControllers) controller.abort();
       this._stopPatrol();
     }
     return this._accountEnabled;
@@ -245,13 +247,14 @@ export class BaseAdapter {
 
   // 等一个可切会话的窗口：下发是"发完就有间隙"的，所以让路的粒度是「每次切换」而不是「整轮」，
   // 巡检照样能在发送间隙里推进，不会因为下行密集而整轮饿死。
-  async _waitForSwitchWindow(maxWaitMs = PATROL_DEFAULTS.switchBlockWaitMs, pollMs = PATROL_DEFAULTS.switchBlockPollMs) {
+  async _waitForSwitchWindow(maxWaitMs = PATROL_DEFAULTS.switchBlockWaitMs, pollMs = PATROL_DEFAULTS.switchBlockPollMs, signal) {
     const deadline = Date.now() + Math.max(0, maxWaitMs);
     for (;;) {
+      throwIfAborted(signal);
       const blocker = this.convSwitchBlocker();
       if (!blocker) return null;
       if (Date.now() >= deadline) return blocker;
-      await sleep(Math.max(10, pollMs));
+      await abortableSleep(Math.max(10, pollMs), signal);
     }
   }
 
@@ -646,13 +649,15 @@ export class BaseAdapter {
 
   // 复核判据是「计数增加」而不是「文本命中」：客户先说过同一句话时，后者会把一次
   // 失败的发送判成已送达 —— 那比不判更糟。返回 false 只意味「没见着」，绝不意味「没发出去」。
-  async _verifySendLanded(text, baseline, waitMs) {
+  async _verifySendLanded(text, baseline, waitMs, signal, assertConv) {
     const deadline = Date.now() + Math.max(0, waitMs);
     for (;;) {
+      throwIfAborted(signal);
+      if (assertConv && !assertConv()) return false;
       if (this._countVisibleText(text) > baseline) return true;
       const left = deadline - Date.now();
       if (left <= 0) return false;
-      await sleep(Math.min(BRIDGE_THREE_CHANNEL.sendVerifyPollMs, left));
+      await abortableSleep(Math.min(BRIDGE_THREE_CHANNEL.sendVerifyPollMs, left), signal);
     }
   }
 
@@ -687,6 +692,7 @@ export class BaseAdapter {
   }
 
   stop() {
+    for (const controller of this._outboundControllers) controller.abort();
     // B5（批3）泄漏族收口：全部 timer 清除并置 null（幂等——重复 stop 不误清新实例），
     // 补漏原实现未清的 _mutationTimer（stop 后 100ms 窗口内仍会触发一次 _flushMutations）。
     if (this.observer) this.observer.disconnect();
@@ -938,18 +944,21 @@ export class BaseAdapter {
     return this._unreadFirstChannels instanceof Set && this._unreadFirstChannels.has(this.channel);
   }
 
-  async _waitForActiveConversation(targetId, prevCid, timeout = 5000, exact = false) {
+  async _waitForActiveConversation(targetId, prevCid, timeout = 5000, exact = false, signal) {
     const start = Date.now();
     while (Date.now() - start < timeout) {
+      throwIfAborted(signal);
       const cur = this.getConversationId();
       if (cur === targetId) return cur; 
       if (!exact && cur && cur !== prevCid) return cur; 
-      await sleep(200);
+      await abortableSleep(200, signal);
     }
     return null;
   }
 
-  async openConversation(cid, { waitActiveMs = 5000, backfill = false, exact = false, preemptible = true } = {}) {
+  async openConversation(cid, { waitActiveMs = 5000, backfill = false, exact = false, preemptible = true, signal, assertAccount } = {}) {
+    throwIfAborted(signal);
+    if (assertAccount && !assertAccount()) return null;
     if (!cid) return null;
     // 批25：可抢占的换会话（巡检 / 巡检收尾回切 / 全量同步）在"下发在途（含 linger）"时
     //   一律不切，返回 null 由调用方下一轮/下个窗口再来。下发走 preemptible:false
@@ -1014,7 +1023,7 @@ export class BaseAdapter {
     }
     if (!target || !target.el) {
       // 真实 id 屏外：URL 导航兜底（SPA 路由或整页导航）。conv:<名> 与占位账号 URL 导航无意义，返回 null。
-      const navOpened = await this._openConversationByNavigation(cid);
+      const navOpened = await this._openConversationByNavigation(cid, signal, assertAccount);
       if (navOpened) return navOpened;
       throttledWarn(this.log, `openConv:${cid}`, WARN_THROTTLE_MS, `左侧列表未找到目标会话 ${cid}`);
       return null;
@@ -1040,11 +1049,13 @@ export class BaseAdapter {
     } catch (_) {  }
     let opened = null;
     for (const el of clickTargets) {
+      throwIfAborted(signal);
+      if (assertAccount && !assertAccount()) return null;
       try {
         if (el.tagName === 'A' || el.tagName === 'BUTTON') el.click();
         else simulateRealClick(el);
       } catch (_) {  }
-      opened = await this._waitForActiveConversation(cid, prevCid, Math.min(waitActiveMs, 800), useExact);
+      opened = await this._waitForActiveConversation(cid, prevCid, Math.min(waitActiveMs, 800), useExact, signal);
       if (opened) break;
     }
     if (!opened) {
@@ -1058,7 +1069,9 @@ export class BaseAdapter {
     return opened;
   }
 
-  async _openConversationByNavigation(cid) {
+  async _openConversationByNavigation(cid, signal, assertAccount) {
+    throwIfAborted(signal);
+    if (assertAccount && !assertAccount()) return null;
     if (this.channel !== 'xiaohongshu') return null;
     if (!cid || cid.startsWith('conv:') || cid.endsWith('-unknown')) return null;
     if (_navIsFailed(cid)) return null;
@@ -1071,8 +1084,10 @@ export class BaseAdapter {
         }
       }
     } catch (_) {  }
-    const opened = await this._waitForActiveConversation(cid, prev, 5000, true);
+    const opened = await this._waitForActiveConversation(cid, prev, 5000, true, signal);
     if (opened) return opened;
+    throwIfAborted(signal);
+    if (assertAccount && !assertAccount()) return null;
     try {
       if (typeof location !== 'undefined' && location.href) {
         _navMarkPendingReload(cid);
@@ -1795,23 +1810,56 @@ export class BaseAdapter {
     // ⇒ 串台/多段/不全（生产实证 2026-11-14 用户截图）。这里把同 tab 的 sendOutbound
     // 串行化成严格队列：每条独占整个临界区（切换+键入+发送+回查），前一条完整落盘
     // （endOutbound 计数归零）后一条才开始；错误不入链（队列只串行时序，不传染结果）。
-    const run = (this._outboundQueue || Promise.resolve())
-      .then(() => {
-        this.beginOutbound();
-        return this._sendOutboundLocked(text, targetConvId, opts);
-      })
-      .finally(() => this.endOutbound());
+    return this._queueOutbound(task => this._sendOutboundLocked(text, targetConvId, task), opts);
+  }
+
+  async _queueOutbound(operation, opts = {}) {
+    const controller = new AbortController();
+    const account = opts.accountId || this.getAccountId();
+    const onAbort = () => controller.abort();
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    if (opts.signal?.aborted) controller.abort();
+    this._outboundControllers.add(controller);
+    const assertAccount = () => {
+      try {
+        return !controller.signal.aborted && this.isAccountEnabled() && !!account
+          && this.getAccountId() === account && (!opts.assertIdentity || opts.assertIdentity() === true);
+      } catch (_) { return false; }
+    };
+    const run = (this._outboundQueue || Promise.resolve()).then(async () => {
+      throwIfAborted(controller.signal);
+      if (!assertAccount()) return { ok: false, drifted: true };
+      this.beginOutbound();
+      try {
+        return await operation({ ...opts, accountId: account, signal: controller.signal, assertAccount });
+      } finally {
+        this.endOutbound();
+      }
+    });
     this._outboundQueue = run.catch(() => {});
-    return run;
+    try {
+      return await untilAborted(run, controller.signal);
+    } catch (error) {
+      if (error?.name === 'AbortError') return { ok: false, cancelled: true };
+      throw error;
+    } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
+      this._outboundControllers.delete(controller);
+      controller.abort();
+    }
   }
 
   async _sendOutboundLocked(text, targetConvId, opts = {}) {
-    const account = this.getAccountId();
+    const account = opts.accountId || this.getAccountId();
+    const { signal } = opts;
+    const assertAccount = opts.assertAccount || (() => this.isAccountEnabled() && !!account && this.getAccountId() === account);
+    throwIfAborted(signal);
+    if (!assertAccount()) return { ok: false, drifted: true };
     let conv = this.getConversationId();
     if (targetConvId && conv !== targetConvId) {
       // exact=true：只接受精确切到目标会话，杜绝"切到别处也当成功"→ 误发到其他会话
       // preemptible:false：这次切换是下发的一部分，绝不因巡检让路（让路＝这条永远发不出去）
-      const opened = await this.openConversation(targetConvId, { backfill: false, exact: true, preemptible: false });
+      const opened = await this.openConversation(targetConvId, { backfill: false, exact: true, preemptible: false, signal, assertAccount });
       if (!opened) {
         throttledWarn(this.log, `sendNotOpen:${targetConvId}`, WARN_THROTTLE_MS, `下行目标会话 ${targetConvId} 未打开，放弃发送`, { current: conv });
         return { ok: false, rateLimited: false, notFound: true };
@@ -1824,6 +1872,8 @@ export class BaseAdapter {
       let lastCid = null;
       const stableDeadline = Date.now() + 2000;
       while (Date.now() < stableDeadline) {
+        throwIfAborted(signal);
+        if (!assertAccount()) return { ok: false, drifted: true };
         const c = this.getConversationId();
         if (c === lastCid) {
           if (++stableCount >= 3) break;
@@ -1831,26 +1881,27 @@ export class BaseAdapter {
           stableCount = 0;
           lastCid = c;
         }
-        await sleep(200);
+        await abortableSleep(200, signal);
       }
       // 二次校验（防 DOM 竞争导致会话漂移）：确认仍在 openConversation 打开的会话，否则拒绝发送
       const after = this.getConversationId();
-      if (after && after !== conv) {
+      if (!after || after !== conv || !assertAccount()) {
         throttledWarn(this.log, `sendConvDrift:${targetConvId}`, WARN_THROTTLE_MS,
           `下行会话漂移: 期望 ${conv} 实际 ${after}，放弃发送防误发`, { targetConvId, conv, after });
         return { ok: false, rateLimited: false, notFound: true };
       }
     }
+    if (!conv || !assertAccount()) return { ok: false, drifted: true };
     const decision = this.rateLimiter.tryAcquire(this.channel, account, conv, text);
     if (!decision.allowed) {
       throttledWarn(this.log, `ratelimit:${decision.reason}`, WARN_THROTTLE_MS, `下行被风控拦截: ${decision.reason}`);
       if (this.callbacks.onRateLimited) this.callbacks.onRateLimited(decision);
       return { ok: false, rateLimited: true, notFound: false };
     }
-    if (decision.waitHintMs > 0) await sleep(decision.waitHintMs);
+    if (decision.waitHintMs > 0) await abortableSleep(decision.waitHintMs, signal);
     // B6（批3）：跨 tab/跨渠道全局最小间隔闸（storage 共享时钟；不可用时 0ms 降级）
-    const gateWaitMs = await globalSendWaitMs(this.rateLimiter.cfg.minIntervalMs);
-    if (gateWaitMs > 0) await sleep(gateWaitMs);
+    const gateWaitMs = await untilAborted(globalSendWaitMs(this.rateLimiter.cfg.minIntervalMs), signal);
+    if (gateWaitMs > 0) await abortableSleep(gateWaitMs, signal);
     // 批24（§8.3-8）：回查基线必须在**点击前一刻**取。放在这里而不是方法开头，是因为上面
     // 两段等待（风控提示 + 全局最小间隔）能睡到秒级，其间客户自己也可能说过同一句话——
     // 用睡前的基线会把别人的那条气泡算成我们发出去的。
@@ -1862,8 +1913,20 @@ export class BaseAdapter {
     //   漂移 ⇒ 清空输入框 + 抛 conv-drift ⇒ 本条不 ack、留 pending 由下一轮重投。
     //   （M-3：定义提前到媒体分派之前 —— sendMedia 原生发送同样要过这道闸。）
     const assertConv = () => {
-      const now = this.getConversationId();
-      return !now || now === conv;
+      try { return !signal?.aborted && assertAccount() && !!conv && this.getConversationId() === conv; }
+      catch (_) { return false; }
+    };
+    if (!assertConv()) return { ok: false, drifted: true };
+    let commitStarted = false;
+    const beforeCommit = async (context = {}) => {
+      throwIfAborted(signal);
+      throwIfAborted(context.signal);
+      if (!assertConv() || commitStarted) throw new Error('outbound-commit-denied');
+      commitStarted = true;
+      if (opts.beforeCommit) await opts.beforeCommit({ signal: context.signal || signal, assertConv });
+      throwIfAborted(signal);
+      throwIfAborted(context.signal);
+      if (!assertConv()) throw new Error('outbound-identity-changed');
     };
     // 002-multi-type-messages：媒体出站分派。
     //   - opts.msgType 非 text 且有 mediaUrl：优先渠道原生 hooks.sendMedia（若实现）；
@@ -1889,17 +1952,21 @@ export class BaseAdapter {
         let mres = null;
         let mediaErr = null;
         try {
-          mres = await withTimeout(
-            this.hooks.sendMedia(outType, opts.mediaUrl, conv, { text, assertConv, abortToken: mediaAbort }),
-            BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs,
-            `sendMedia(${this.channel})`
-          );
+          mres = await runAbortable(hookSignal => this.hooks.sendMedia(outType, opts.mediaUrl, conv,
+            { text, assertConv, beforeCommit, signal: hookSignal, abortToken: mediaAbort }),
+          { signal, timeoutMs: BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs, label: `sendMedia(${this.channel})` });
         } catch (e) {
           mediaErr = e;
         } finally {
+          mediaAbort.aborted = true;
           this._activeMediaAbort = prevMediaAbort;
         }
+        if (mediaErr || (commitStarted && !mres?.ok)) {
+          return { ok: false, unknown: true, via: 'sendMedia', error: String(mediaErr?.message || mres?.reason || 'media-outcome-unknown') };
+        }
         if (mres && mres.ok) {
+          if (opts.beforeCommit && !commitStarted) return { ok: false, error: 'commit-not-invoked' };
+          if (!assertConv()) return { ok: false, unknown: true };
           this.rateLimiter.markSent(this.channel, account, conv, opts.mediaUrl);
           stampGlobalSendAt();
           this._emitMessage(
@@ -1934,7 +2001,11 @@ export class BaseAdapter {
     try {
       // B4（批3）：rawSendText 裸 await——sendText 卡死（DOM 阻塞/框架吞事件）会永久挂起
       // 整条按会话串行的下行队列。统一 withTimeout，预算随文案长度伸缩（B7 拟人键入时长）。
-      await withTimeout(this.rawSendText(sendText, { expectConv: conv, assertConv }), humanSendTimeoutMs(sendText), `rawSendText(${this.channel})`);
+      const sent = await runAbortable(hookSignal => this.rawSendText(sendText,
+        { expectConv: conv, assertConv, beforeCommit, signal: hookSignal }),
+      { signal, timeoutMs: humanSendTimeoutMs(sendText), label: `rawSendText(${this.channel})` });
+      if (sent === false || (sent && sent.ok === false)) return { ok: false, unknown: commitStarted };
+      if (opts.beforeCommit && !commitStarted) return { ok: false, error: 'commit-not-invoked' };
       ok = true;
     } catch (e) {
       const drifted = !!(e && e.code === 'conv-drift');
@@ -1945,13 +2016,15 @@ export class BaseAdapter {
       } else {
         this.log.error('回写失败', String(e?.message || e));
       }
-      return { ok: false, rateLimited: false, notFound: false, drifted };
+      return { ok: false, rateLimited: false, notFound: false, drifted, unknown: commitStarted || e?.code === 'operation-timeout' };
     }
     let sendVerified = false;
     if (ok) {
       // 回查只产结论位：未见**不碰** ok、不碰 markSent、不碰 ack。让"没见着"变成重投，
       // 就是把一次不可撤销的双发交回给一段渲染滞后（与批20b 在 A 链路的取舍同一条）。
-      sendVerified = await this._verifySendLanded(sendText, textBaseline, verifyMs);
+      if (!assertConv()) return { ok: false, unknown: true };
+      sendVerified = await this._verifySendLanded(sendText, textBaseline, verifyMs, signal, assertConv);
+      if (!assertConv()) return { ok: false, unknown: true };
       this.rateLimiter.markSent(this.channel, account, conv, sendText);
       stampGlobalSendAt(); // B6：不 await——storage 写失败已在内部吞掉，仅 best-effort 更新共享时钟
       // 自报出站：媒体降级路径按真实类型与 URL 自报，服务端回声去重按 typed 口径对齐。
