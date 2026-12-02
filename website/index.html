@@ -9,7 +9,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="theme-color" content="#FAF7F2" />
     <meta name="format-detection" content="telephone=no" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-B5ZC5MnSB2DQG7G8pVd22pzfXqEy4/nX03cbDcy8mEI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://work.xapptool.cn 'sha256-B5ZC5MnSB2DQG7G8pVd22pzfXqEy4/nX03cbDcy8mEI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src https://work.xapptool.cn; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
 
     <meta property="og:type" content="website" />
@@ -51,5 +51,6 @@
   <body>
     <div id="app"></div>
     <script type="module" src="./src/main.js"></script>
+    <script src="/widget-init.js" defer></script>
   </body>
 </html>
