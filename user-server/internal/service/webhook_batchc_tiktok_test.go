@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
@@ -131,11 +132,20 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		&model.Channel{}, &model.ChannelAccount{},
 	)
 	svc := NewWebhookService()
-	ctx := edition.WithContext(tenant.WithTenantID(context.Background(), uint(501)), edition.TypeCustom)
+	ctx := WithChannelOwnedAITrigger(edition.WithContext(tenant.WithTenantID(context.Background(), uint(501)), edition.TypeCustom))
 	t.Cleanup(func() { svc.Stop(ctx) })
 
 	mining := &Service{queue: make(chan *model.MessageHub, 8)}
-	svc.SetLeadDiscovery(NewLeadDiscoveryServiceWithCtx(mining, nil))
+	resolvedAccounts := make(map[WebhookChannel]*model.ChannelAccount)
+	discovery := NewLeadDiscoveryServiceWithCtx(mining, nil)
+	discovery.gate = &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
+		account := resolvedAccounts[WebhookChannel(scope.Platform)]
+		if scope.Namespace != AccountNamespaceChannel || account == nil || scope.AccountID != strconv.FormatUint(uint64(account.ID), 10) {
+			return nil, ErrChannelIdentityInvalid
+		}
+		return account, nil
+	}}
+	svc.SetLeadDiscovery(discovery)
 	accounts := make(map[WebhookChannel]string)
 	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
 		channel := &model.Channel{TenantID: 501, Name: string(platform), Code: string(platform), Type: "dm", Enabled: true}
@@ -146,20 +156,27 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		account := &model.ChannelAccount{
 			TenantID: 501, ChannelID: channel.ID, Name: "lead-" + string(platform), Type: "dm", Status: 1,
 			IdentifyCode: "lead-platform-" + string(platform), LeadMiningAgentID: &agentID,
+			PrivateLeadEnabled: true, GroupLeadEnabled: false,
+			PrivateLeadMessageThreshold: 2, GroupLeadMessageThreshold: 2,
 			OwnerUserIDs: model.JSONStrings{}, DataScope: "{}",
 		}
 		if err := database.WithContext(ctx).Create(account).Error; err != nil {
 			t.Fatal(err)
 		}
 		accounts[platform] = strconv.FormatUint(uint64(account.ID), 10)
+		resolvedAccounts[platform] = account
+	}
+	liveBody := func(body []byte) []byte {
+		return []byte(strings.Replace(string(body), `"create_time":1681303285997`,
+			`"create_time":`+strconv.FormatInt(time.Now().UnixMilli(), 10), 1))
 	}
 
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
-		tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
+		liveBody(tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱"))); err != nil {
 		t.Fatalf("douyin dispatch: %v", err)
 	}
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelTiktok, accounts[ChannelTiktok], &ParsedPayload{},
-		tikTokDirectBody("m_lead_tt", "u_lead_tt", "客户同步", "这个产品多少钱")); err != nil {
+		liveBody(tikTokDirectBody("m_lead_tt", "u_lead_tt", "客户同步", "这个产品多少钱"))); err != nil {
 		t.Fatalf("tiktok dispatch: %v", err)
 	}
 
@@ -167,9 +184,17 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		select {
 		case hub := <-mining.queue:
-			if hub != nil {
-				got[hub.Platform] = true
+			if hub == nil || hub.ID == 0 {
+				t.Fatalf("发掘队列必须引用真实持久化消息，实际 %+v", hub)
 			}
+			var stored model.MessageHub
+			if err := database.WithContext(ctx).First(&stored, hub.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if stored.Extra["analysis_eligible"] != true || stored.Extra["analysis_account_id"] != accounts[WebhookChannel(stored.Platform)] {
+				t.Fatalf("来源平台必须绑定已核实账号的实时资格，实际 %+v", stored)
+			}
+			got[stored.Platform] = true
 		default:
 			t.Fatal("两平台入站各应触发一次发掘 Enqueue")
 		}
@@ -178,7 +203,7 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 		t.Errorf("发掘入口必须保持平台分离（douyin/tiktok），实际 %+v", got)
 	}
 	if _, _, err := svc.dispatchDouyin(ctx, ChannelDouyin, accounts[ChannelDouyin], &ParsedPayload{},
-		tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱")); err != nil {
+		liveBody(tikTokDirectBody("m_lead_dy", "u_lead_dy", "客户同步", "这个产品多少钱"))); err != nil {
 		t.Fatalf("douyin duplicate: %v", err)
 	}
 	select {
@@ -188,9 +213,18 @@ func TestDispatchDouyin_LeadRowKeepsPlatform(t *testing.T) {
 	}
 	for _, platform := range []WebhookChannel{ChannelDouyin, ChannelTiktok} {
 		hub, _, err := svc.dispatchDouyin(ctx, platform, accounts[platform], &ParsedPayload{},
-			tikTokGroupBody("m_lead_group", "u_lead_group", "群客户", "这个产品多少钱"))
+			liveBody(tikTokGroupBody("m_lead_group", "u_lead_group", "群客户", "这个产品多少钱")))
 		if err != nil || hub == nil || !hub.IsGroup || hub.Platform != string(platform) {
 			t.Fatalf("群消息必须按来源平台入库: platform=%s hub=%+v err=%v", platform, hub, err)
+		}
+		var stored model.MessageHub
+		if err := database.WithContext(ctx).Where("platform = ? AND account_id = ? AND msg_id = ?", string(platform), accounts[platform], hub.MsgID).First(&stored).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"analysis_eligible", "analysis_account_id"} {
+			if _, ok := stored.Extra[key]; ok {
+				t.Fatalf("群聊策略关闭时不得取得%s，实际 %+v", key, stored.Extra)
+			}
 		}
 	}
 	select {
