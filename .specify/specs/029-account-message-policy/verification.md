@@ -48,6 +48,16 @@
 - 并发结束Go heap-in-use约25.47MiB、Sys约62.86MiB、8个goroutine；Node结束RSS约218.28MiB。测试进程树采样峰值约780.48MiB，包含Go编译和Node客户端，不等于生产服务常驻占用。连接池最大32，累计等待15320次、86.646s；这是并发请求累计等待，不能作为单请求延迟。
 - 原始证据目录：`029-http-acceptance-run-20261202-140100/`，含 `manifest.json`、`summary.json`、`test.jsonl`、`resources.json`、`clients/concurrent/load-report.json`、各故障报告及恢复日志。报告目录位于上述临时证据根目录。
 
+## 账号策略真实HTTP与权限验收
+
+- 测试文件：`user-server/internal/controller/channel_account_policy_acceptance_test.go`。独立真实TCP、专用PostgreSQL测试库、生产Controller/Service/Repository及JWT、TenantMiddleware、RoutePolicyGuard、DataScopeGuard；`middleware.IsTestMode=false`，多租户模式开启，菜单和归属查询使用生产provider。
+- 命令：`GOMAXPROCS=2 GOFLAGS=-p=1 go test -tags=integration -p 1 ./internal/controller -run '^TestChannelAccountPolicyAcceptance_' -count=1 -timeout=10m -json`。
+- 最终exit 0，14.105s；3个顶层测试通过，含子例18项通过，0失败、0跳过。运行前后Go及Bridge源码指纹一致，新增账号测试SHA-256与manifest一致。
+- 53次真实HTTP请求：200共33次、400共10次、401共6次、403共2次、404共2次。默认四开关关闭、群/单聊阈值20/2；回复与线索开关独立保存；显式false、关闭保留37/7以及省略字段保持原值均经GET和数据库重新读取核验。
+- 服务端接受阈值1与10000，拒绝0、10001、负数、小数和字符串，拒绝后数据库不变。缺令牌、错误签名及缺租户claim均401；即使数据库手动授予staff账号菜单，角色上限仍拒绝GET/PUT为403；其他租户admin的GET/PUT均404，即使请求体指定目标tenant_id也不改变原记录。
+- 首轮负例因新夹具把错误响应code误设为int而失败，生产HTTP拒绝状态符合预期。修正夹具以核对既有字符串错误码及数值403后复测通过，未修改或放宽生产认证授权。首轮证据目录 `029-account-http-acceptance-run-20261202-140835/`；最终证据目录 `029-account-http-acceptance-run-20261202-140927/`，含manifest、完整JSONL、summary与资源采样。
+- 此验收不覆盖完整router装配、订阅/模块守卫、登录流程、浏览器实际保存或收件箱。账号菜单及其父菜单均仅允许admin，不能将GET/PUT内部权限检查形式不同直接判定为越权漏洞。
+
 ## 账号组件浏览器证据
 
 环境为当前 `user-web/src/views/channels/account-manage.vue`，本机 `127.0.0.1:8239`，ego-browser固定空间 `hivemtk-local` 的 `p1`。夹具使用合成规范账号91、渠道3、回复智能体9、线索智能体10和内存接口；未连接真实后端、生产认证或客户数据。浏览器逐元素点击、填值、失焦并记录快照，无枚举批量点击。
@@ -94,6 +104,6 @@
 ## 尚需闭环
 
 - 补齐真实平台执行、真实网络中断与服务进程重启边界；上述跨进程验收只覆盖Node客户端SIGKILL及恢复。旧随机ACK脚本不作为证据。
-- 真实后端账号接口与权限、统一收件箱及时性及恢复、实际路由引导、SageX设备和账号身份边界。
+- 完整管理端路由与真实后端联验、统一收件箱及时性及恢复、实际路由引导、SageX设备和账号身份边界。上述账号HTTP验收不能替代这些运行时验证。
 - 汇总最终Go全包、SPA、Bridge、SageX、迁移和静态门禁；审查共享工作树及已记录跳过项。定向通过不等于全量通过。
 - 完成上述验收后，再取得推送或发布等不可逆操作的明确批准。
