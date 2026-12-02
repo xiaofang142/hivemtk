@@ -27,7 +27,7 @@
       <el-col :span="6">
         <el-card class="stat-card primary">
           <div class="stat-label">
-            活跃
+            {{ $t('活跃') }}
           </div>
           <div class="stat-value">
             {{ stats.active }}

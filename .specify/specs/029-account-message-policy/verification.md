@@ -230,6 +230,12 @@
 - `029-durable-path-cleanup-regression-20261202-181554/` exit 0、43.839s，211顶层/393含子例通过，零失败/跳过、源码指纹无漂移。命令覆盖service及repository的 `TestLead*`、`TestConversationContext*`、`TestAccountMessageGate*`。补充报告 `029-durable-path-cleanup-mining-20261202-181833/` exit 0、11.053s，六项 `TestMining*` 与两项商机恢复共8项通过，零失败/跳过、源码无漂移；两组有重叠，不合并为独立测试总数。
 - gofmt及差异检查通过；层边界检查1871个非测试Go文件、零命中、零新增。`029-durable-path-cleanup-lint-20261202-181708/` exit 0、61.269s，固定golangci-lint 2.14.0/go1.27.4，输出 `0 issues`，源码指纹无漂移；未禁用unused、减少检查范围或修改测试配置。build、vet和完整Go尚待复验；知识图谱刷新仍因缺少 `graphify` 模块失败。
 
+## 清理后构建与静态门禁复验
+
+- 清理提交 `f38305fc3` 后，`go build ./...` 报告 `029-pruned-go-build-20261202-181935/` exit 0、63.612s；`go vet ./...` 报告 `029-pruned-go-vet-20261202-182147/` exit 0、40.114s。两次源码指纹均无漂移；完整 `make test-go` 已串行启动，尚待结果，不能沿用清理前166包通过的记录。
+- i18n根因为 `RfmMatrix.vue` 的“活跃”标签未消费九语言中已有的同名键；仅将该标签接入 `$t`，未修改其他会话在途的语言包、i18n基线或检查规则。`check-i18n-coverage.py` exit 0，`locale_orphans=0`、基线0，点分键未解析数0；raw键由1156增至1157，仍低于既有1167棘轮。
+- `029-rfm-i18n-web-20261202-182712/` 中SPA的 `lint:check`、完整Vitest和构建均exit 0，源码无漂移；161文件/1405项测试通过。ESLint实际输出0错误、6警告，不沿用此前5警告的计数。本段未新增浏览器交互验收，也不将单独i18n通过记为整个 `make audit` 通过。
+
 ## 尚需闭环
 
 - 补齐真实平台执行、真实链路网络中断及完整应用启动恢复；现有跨进程验收分别覆盖Node交付客户端和隔离路由Go服务的SIGKILL，不能替代真实客户端或完整应用启动验收。旧随机ACK脚本不作为证据。
