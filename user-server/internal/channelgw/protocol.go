@@ -88,6 +88,8 @@ type IngestMessage struct {
 	Content         string         `json:"content"`
 	MediaURL        string         `json:"media_url,omitempty"`
 	Timestamp       int64          `json:"timestamp"`
+	ClientSource    string         `json:"client_source,omitempty"`
+	SourcePackage   string         `json:"source_package,omitempty"`
 	Direction       string         `json:"direction,omitempty"`
 	IsGroup         bool           `json:"is_group,omitempty"`
 	GroupID         string         `json:"group_id,omitempty"`
@@ -237,6 +239,7 @@ type IngestResult struct {
 type IngestAck struct {
 	EventID string `json:"event_id"`
 	Status  string `json:"status"`
+	Code    string `json:"code,omitempty"`
 }
 
 type IngestResponse struct {

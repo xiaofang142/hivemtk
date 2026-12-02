@@ -219,6 +219,7 @@ func TestIngestMessage_JSONCompat(t *testing.T) {
 		"conversation_id": "conv-1", "sender_id": "u-9", "sender_type": "customer",
 		"msg_type": "text", "content": "hi", "timestamp": 1700000000000,
 		"is_group": true, "group_id": "g-1", "content_hash": "mh:x",
+		"client_source": "sagex", "source_package": "com.example.sagex",
 		"history": [{"event_id": "h-1", "content": "old", "timestamp": 1700000000000}]
 	}`
 	var m IngestMessage
@@ -236,10 +237,24 @@ func TestIngestMessage_JSONCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)
 	}
-	for _, key := range []string{`"event_id"`, `"conversation_id"`, `"content_hash"`, `"is_group"`} {
+	for _, key := range []string{`"event_id"`, `"conversation_id"`, `"content_hash"`, `"is_group"`, `"client_source":"sagex"`, `"source_package":"com.example.sagex"`} {
 		if !jsonContains(string(out), key) {
 			t.Errorf("序列化结果缺 %s: %s", key, out)
 		}
+	}
+}
+
+func TestIngestAck_JSONCompat(t *testing.T) {
+	var ack IngestAck
+	if err := json.Unmarshal([]byte(`{"event_id":"ev-1","status":"retry","code":"INGRESS_FAILED"}`), &ack); err != nil {
+		t.Fatalf("反序列化失败: %v", err)
+	}
+	out, err := json.Marshal(&ack)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if !jsonContains(string(out), `"code":"INGRESS_FAILED"`) {
+		t.Errorf("序列化结果缺 ACK code: %s", out)
 	}
 }
 
