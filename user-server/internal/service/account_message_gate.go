@@ -1,0 +1,183 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
+)
+
+type AccountMessageModule string
+
+const (
+	AccountMessageReply AccountMessageModule = "reply"
+	AccountMessageLead  AccountMessageModule = "lead"
+)
+
+type AccountMessageScope struct {
+	Namespace          string
+	Platform           string
+	AccountID          string
+	CanonicalAccountID uint
+	IsGroup            bool
+}
+
+type AccountMessageDecision struct {
+	Enabled   bool
+	Threshold int
+	AgentID   uint
+	Account   *model.ChannelAccount
+}
+
+type AccountMessageGate struct {
+	resolve func(context.Context, AccountMessageScope) (*model.ChannelAccount, error)
+}
+
+func NewAccountMessageGate() *AccountMessageGate {
+	return &AccountMessageGate{resolve: resolveMessagePolicyAccount}
+}
+
+func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageScope, module AccountMessageModule) (AccountMessageDecision, error) {
+	var out AccountMessageDecision
+	tid, ok := tenant.FromContext(ctx)
+	scope.Namespace = strings.ToLower(strings.TrimSpace(scope.Namespace))
+	scope.Platform = strings.ToLower(strings.TrimSpace(scope.Platform))
+	scope.AccountID = strings.TrimSpace(scope.AccountID)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || g == nil || g.resolve == nil ||
+		(scope.Namespace != AccountNamespaceChannel && scope.Namespace != AccountNamespacePlatform) ||
+		scope.Platform == "" || scope.AccountID == "" {
+		return out, ErrChannelIdentityUnresolved
+	}
+	account, err := g.resolve(ctx, scope)
+	if err != nil {
+		return out, err
+	}
+	if account == nil || account.ID == 0 || account.TenantID != tid ||
+		(scope.CanonicalAccountID != 0 && scope.CanonicalAccountID != account.ID) {
+		return out, ErrChannelIdentityInvalid
+	}
+	out.Account = account
+	switch module {
+	case AccountMessageReply:
+		out.Threshold = 1
+		if account.AutoReplyAgentID != nil {
+			out.AgentID = *account.AutoReplyAgentID
+		}
+		out.Enabled = account.PrivateReplyEnabled
+		if scope.IsGroup {
+			out.Enabled = account.GroupReplyEnabled
+		}
+	case AccountMessageLead:
+		out.Threshold = account.PrivateLeadMessageThreshold
+		out.Enabled = account.PrivateLeadEnabled
+		if scope.IsGroup {
+			out.Threshold, out.Enabled = account.GroupLeadMessageThreshold, account.GroupLeadEnabled
+		}
+		if account.LeadMiningAgentID != nil {
+			out.AgentID = *account.LeadMiningAgentID
+		}
+		if out.Threshold < 1 || out.Threshold > 10000 {
+			return AccountMessageDecision{}, fmt.Errorf("invalid message threshold")
+		}
+	default:
+		return out, fmt.Errorf("unknown account message module %q", module)
+	}
+	out.Enabled = out.Enabled && account.Status == 1 && out.AgentID > 0
+	return out, nil
+}
+
+func resolveMessagePolicyAccount(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
+	tid, _ := tenant.FromContext(ctx)
+	if scope.Namespace == AccountNamespacePlatform {
+		return repository.NewPlatformChannelAccountRepository().Resolve(ctx, scope.Platform, scope.AccountID)
+	}
+	resolver := NewChannelResolver()
+	resolved, err := resolver.ResolveByAccountRef(ctx, scope.Platform, scope.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil || resolved.TenantID != tid {
+		return nil, ErrChannelIdentityInvalid
+	}
+	ch, err := resolver.ChannelForAccount(ctx, tid, resolved.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	if ch == nil || !ch.Enabled || (ch.Code != scope.Platform && ch.Type != scope.Platform) {
+		return nil, ErrChannelIdentityInvalid
+	}
+	return repository.NewChannelAccountRepository().GetByID(ctx, tid, resolved.AccountID)
+}
+
+func messagePolicyScope(platform, accountID string, isGroup bool, extra map[string]any) AccountMessageScope {
+	namespace, _ := extra["account_namespace"].(string)
+	return AccountMessageScope{Namespace: namespace, Platform: platform, AccountID: accountID, IsGroup: isGroup}
+}
+
+type accountReplyContextKey struct{}
+
+type accountReplyPolicy struct {
+	scope    AccountMessageScope
+	decision AccountMessageDecision
+}
+
+func (s *WebhookService) accountReplyContext(ctx context.Context, scope AccountMessageScope) (context.Context, error) {
+	gate := s.messageGate
+	if gate == nil {
+		gate = NewAccountMessageGate()
+	}
+	decision, err := gate.Decide(ctx, scope, AccountMessageReply)
+	if err != nil {
+		return ctx, err
+	}
+	if !decision.Enabled {
+		return ctx, fmt.Errorf("account reply policy is disabled")
+	}
+	return context.WithValue(ctx, accountReplyContextKey{}, accountReplyPolicy{scope: scope, decision: decision}), nil
+}
+
+func webhookMessagePolicyScope(channel WebhookChannel, accountID string, p *ParsedPayload, hub *model.MessageHub) AccountMessageScope {
+	var extra map[string]any
+	if p != nil {
+		extra = p.Extra
+	}
+	scope := messagePolicyScope(string(channel), accountID, false, extra)
+	if hub != nil {
+		scope.IsGroup = hub.IsGroup
+		hubNamespace, _ := hub.Extra["account_namespace"].(string)
+		if hubNamespace != "" {
+			if scope.Namespace != "" && scope.Namespace != hubNamespace {
+				scope.Namespace = ""
+				return scope
+			}
+			scope.Namespace = hubNamespace
+		}
+		if (hub.Platform != "" && hub.Platform != string(channel)) || (hub.AccountID != "" && hub.AccountID != accountID) {
+			scope.Namespace = ""
+		}
+	}
+	return scope
+}
+
+func establishWebhookAccountNamespace(channel WebhookChannel, p *ParsedPayload, hub *model.MessageHub) bool {
+	if p == nil || hub == nil {
+		return false
+	}
+	namespace := defaultAccountNamespace(string(channel))
+	for _, extra := range []map[string]any{p.Extra, hub.Extra} {
+		if raw, present := extra["account_namespace"]; present && raw != namespace {
+			return false
+		}
+	}
+	if p.Extra == nil {
+		p.Extra = map[string]any{}
+	}
+	if hub.Extra == nil {
+		hub.Extra = model.JSONMap{}
+	}
+	p.Extra["account_namespace"], hub.Extra["account_namespace"] = namespace, namespace
+	return true
+}

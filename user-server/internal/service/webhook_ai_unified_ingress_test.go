@@ -31,9 +31,8 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 		t.Fatal("platform 命名空间不得回落到通道账号（qq_accounts 无行应拒绝）")
 	}
 
-	// legacy 空命名空间：保留混合回落。
-	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "") {
-		t.Fatal("legacy 空命名空间应保留通道匹配回落")
+	if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "") {
+		t.Fatal("空命名空间不得推断账号归属")
 	}
 
 	// 非法账号 ID 在任何命名空间都拒绝。
@@ -46,7 +45,7 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 
 	// 无账号级 AI 开关的渠道（桥接五端等）继续按默认语义放行。
 	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return false }
-	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12", "") {
+	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12", AccountNamespaceChannel) {
 		t.Fatal("无账号级 AI 开关的渠道不应被拦截")
 	}
 

@@ -12,3 +12,11 @@
 - 错误记录：方案首次patch因末段匹配文字与文件不同失败；重读确认未修改后按实际段落修订。
 - T006/T007：默认/独立开关/阈值保留/详情失败禁止保存三个行为测试已通过；新增九语言完整性与空态检查，首次检查误以为编译后的locale仍为字符串，已改为检查键与真实翻译结果。locale大patch首次因ru/pt原文不匹配失败，核对未应用后修正。
 - T006/T007 验证：`npx vitest run tests/unit/channel_account_policy.test.js tests/unit/channel_semantics.test.js`通过18/18；账号页面与测试ESLint零警告；`npm run build`通过（8.44s）。页面导览增加稳定可见的策略说明锚点，空表提示及字段提示齐全，九语言均通过真实翻译检查。真实浏览器验收仍在T022。
+- US1已定向提交dd774bcb1，尚未推送或发布。
+- Ruling: 平台账号通过真实平台表校验后建立独立持久映射及默认关闭的规范账号，不以同数字ID或昵称关联旧账号 — 现库不存在可自证的关联 — 成本为管理员需为映射后的平台账号明确配置绑定和开关；管理列表同步使其在首条消息前可配置。
+- T008：新增策略矩阵与身份边界测试已观察缺实现失败。平台映射集成测试已观察缺模型和仓储失败；正在实现，尚未通过。测试文件首次patch因单行goroutine与预期多行不符未应用，重读后修正并使用SafeGo。
+- 2026-12-02 T008/T009 阶段验证：平台持久映射、默认关闭、同数字跨平台及命名空间隔离、并发读取和 v3.125.0 重复迁移与数据保留通过。管理列表只同步未映射项。统一门禁覆盖四项开关的16种组合、显式租户与命名空间、账号启用和智能体绑定；未迁移账号不再放行。
+- Webhook 直连、统一入站、编排及排队执行入口已接回复门禁；自动路径按规范账号决策加载智能体，保留外部账号作为交付目标。可信适配器建立命名空间，冲突拒绝；空命名空间不再回落猜测。
+- 门禁阶段命令 `go test ./internal/service ./internal/repository ./internal/migration/migrations -run '^Test(AccountMessageGate_|ModuleGate|ExplicitAccountGate|ChannelAccountPolicy_|PlatformChannelAccount|ShouldTriggerAIForUnifiedIngress)' -count=1` 已通过；此前全 service 回归超过120秒被终止，无全量通过结论。
+- T010/T011 仓储阶段已有精确收据冻结、稳定周期与轮换租约、判定原子消费、冻结上下文、反连接恢复及事务副作用检查点；125条累计与20条背景、低ID晚提交、旧租约、并发领取和迁移测试通过。`go test ./internal/repository ./internal/migration/migrations -run '^TestLeadAnalysisCycle' -count=1` 通过（10.327s/3.565s）。尚未接入生产分析入口，不标记周期、上下文或恢复任务完成。
+- T008–T023 仍须完成生产线索入口与恢复、回复周期、上下文预算处理、出站提交许可与ACK、Bridge/SageX、有界调度、故障承载和真实浏览器验收；以上阶段结果不代表全链路交付。

@@ -15,6 +15,7 @@ import (
 type LeadDiscoveryService struct {
 	mining *Service
 	ctxSvc *ConversationContextService
+	gate   *AccountMessageGate
 }
 
 func NewLeadDiscoveryService(mining *Service) *LeadDiscoveryService {
@@ -26,14 +27,16 @@ func NewLeadDiscoveryServiceWithCtx(mining *Service, ctxSvc *ConversationContext
 }
 
 // Enabled 判断该渠道账号是否启用线索发现模块。
-func (s *LeadDiscoveryService) Enabled(ctx context.Context, platform, accountID string) bool {
-	decision := resolveModuleGateDecision(ctx, accountID, func(acc *model.ChannelAccount) uint {
-		if acc.LeadMiningAgentID == nil {
-			return 0
-		}
-		return *acc.LeadMiningAgentID
-	})
-	return decision.Enabled()
+func (s *LeadDiscoveryService) Enabled(ctx context.Context, platform, accountID string, scopes ...AccountMessageScope) bool {
+	if s == nil || len(scopes) != 1 || scopes[0].Platform != platform || scopes[0].AccountID != accountID {
+		return false
+	}
+	gate := s.gate
+	if gate == nil {
+		gate = NewAccountMessageGate()
+	}
+	decision, err := gate.Decide(ctx, scopes[0], AccountMessageLead)
+	return err == nil && decision.Enabled
 }
 
 // Process ingest 后的线索发现入口：仅在模块启用时委托异步线索发掘。
@@ -43,7 +46,7 @@ func (s *LeadDiscoveryService) Process(ctx context.Context, hub *model.MessageHu
 	if s == nil || hub == nil {
 		return
 	}
-	if !s.Enabled(ctx, hub.Platform, hub.AccountID) {
+	if !s.Enabled(ctx, hub.Platform, hub.AccountID, messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)) {
 		return
 	}
 

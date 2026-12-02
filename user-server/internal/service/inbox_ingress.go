@@ -972,7 +972,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	}
 	// T048：自动回复模块独立启停闸门。按 channel_account.auto_reply_agent_id 判定；
 	// 关闭时只跳过自动回复触发，不影响落库与线索发现腿。
-	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID) {
+	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("account_id", accountID).

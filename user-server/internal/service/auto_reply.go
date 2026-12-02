@@ -18,6 +18,7 @@ import (
 // 不直接调线索发现模块；实际回复仍由既有 AITrigger/SmartCSOrchestrator 链路完成。
 type AutoReplyService struct {
 	ctxSvc *ConversationContextService
+	gate   *AccountMessageGate
 }
 
 func NewAutoReplyService() *AutoReplyService {
@@ -29,14 +30,16 @@ func NewAutoReplyServiceWithCtx(ctxSvc *ConversationContextService) *AutoReplySe
 }
 
 // Enabled 判断该渠道账号是否启用自动回复模块。
-func (s *AutoReplyService) Enabled(ctx context.Context, platform, accountID string) bool {
-	decision := resolveModuleGateDecision(ctx, accountID, func(acc *model.ChannelAccount) uint {
-		if acc.AutoReplyAgentID == nil {
-			return 0
-		}
-		return *acc.AutoReplyAgentID
-	})
-	return decision.Enabled()
+func (s *AutoReplyService) Enabled(ctx context.Context, platform, accountID string, scopes ...AccountMessageScope) bool {
+	if s == nil || len(scopes) != 1 || scopes[0].Platform != platform || scopes[0].AccountID != accountID {
+		return false
+	}
+	gate := s.gate
+	if gate == nil {
+		gate = NewAccountMessageGate()
+	}
+	decision, err := gate.Decide(ctx, scopes[0], AccountMessageReply)
+	return err == nil && decision.Enabled
 }
 
 // EnabledForAccount 按数字账号 ID 判断（管理端/装配点用）；无租户上下文时 fail-closed 返回 false。
@@ -49,11 +52,8 @@ func enabledForAccount(ctx context.Context, accountID uint, repo repository.Chan
 		return false
 	}
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 {
-		if tenant.IsMultiTenant() {
-			return false
-		}
-		tid = tenant.DefaultTenantID
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
+		return false
 	}
 	if repo == nil || !repo.Available() {
 		return false
@@ -62,7 +62,7 @@ func enabledForAccount(ctx context.Context, accountID uint, repo repository.Chan
 	if err != nil || acc == nil || acc.ID == 0 || acc.ID != accountID || acc.TenantID != tid {
 		return false
 	}
-	return acc.Status == 1 && acc.AutoReplyAgentID != nil && *acc.AutoReplyAgentID > 0
+	return acc.Status == 1 && acc.PrivateReplyEnabled && acc.AutoReplyAgentID != nil && *acc.AutoReplyAgentID > 0
 }
 
 // RecordNote 写一条自动回复侧备注到共享上下文（T051：转人工/情感等事件）。
@@ -105,9 +105,8 @@ type ModuleGateInput struct {
 	AgentID   uint  // 对应模块的 Agent ID
 }
 
-// Enabled 返回该判定是否应触发模块；仅明确启用或未迁移放行，故障/关闭一律不触发。
 func (d ModuleGateDecision) Enabled() bool {
-	return d == ModuleGateEnabled || d == ModuleGateUnmigrated
+	return d == ModuleGateEnabled
 }
 
 // decideModuleGate 把解析结果归一为显式决策。

@@ -112,6 +112,7 @@ type WebhookService struct {
 	smartOrchestrator *SmartCSOrchestrator
 
 	agentBindingSvc *ChannelAgentBindingService
+	messageGate     *AccountMessageGate
 
 	mu        sync.Mutex
 	rlMu      sync.Mutex
@@ -918,9 +919,8 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		return
 	}
 
-	_ = payload
-
-	triggerAI := hubMsg != nil && s.shouldTriggerAI(ctx, channel, job.account)
+	identityVerified := establishWebhookAccountNamespace(channel, payload, hubMsg)
+	triggerAI := identityVerified && s.shouldTriggerAI(ctx, channel, job.account)
 	// QQ 渠道 AI 触发已由 dispatchQQ → Ingress（aiTrigger=webhookSvc.TriggerInboundAI）
 	// 完成，这里不再走 triggerSalesEngine，避免同一事件双触发 AI（双重回复）。
 	if channel == ChannelTelegram && tgExtra != nil && tgExtra.GateHandled {

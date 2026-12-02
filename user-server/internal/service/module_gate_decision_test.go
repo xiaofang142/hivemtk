@@ -161,7 +161,7 @@ func TestAutoReplyEnabledForAccountFailsClosedOnRepositoryFailure(t *testing.T) 
 			t.Fatalf("仓储不可用/查询失败/账号缺失时必须关闭，实际 enabled=true，repo=%+v", repo)
 		}
 	}
-	account := &model.ChannelAccount{ID: 10, TenantID: 1, Status: 1, AutoReplyAgentID: uintPtr(9)}
+	account := &model.ChannelAccount{ID: 10, TenantID: 1, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: true}
 	if !enabledForAccount(ctx, 10, &moduleGateAccountRepoStub{available: true, account: account}) {
 		t.Fatalf("明确启用的账号应通过数字账号入口")
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/dto"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -42,15 +43,17 @@ type ChannelAccountManagedSave struct {
 }
 
 type channelAccountManageService struct {
-	repo repository.ChannelAccountRepository
-	mgmt repository.ChannelAccountManageRepository
+	repo             repository.ChannelAccountRepository
+	mgmt             repository.ChannelAccountManageRepository
+	platformMappings repository.PlatformChannelAccountRepository
 }
 
 // NewChannelAccountManageService 创建管理面账号服务（全局 DB 装配）。
 func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
-		repo: repository.NewChannelAccountRepository(),
-		mgmt: repository.NewChannelAccountManageRepository(),
+		repo:             repository.NewChannelAccountRepository(),
+		mgmt:             repository.NewChannelAccountManageRepository(),
+		platformMappings: repository.NewPlatformChannelAccountRepository(),
 	}
 }
 
@@ -66,6 +69,14 @@ func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID 
 	}
 	if s == nil || s.mgmt == nil || !s.mgmt.Available() {
 		return nil, 0, repository.ErrChannelStoreUnavailable
+	}
+	if s.platformMappings != nil {
+		if tid, ok := tenant.FromContext(ctx); !ok || tid != tenantID || tenant.IsSystemScope(ctx) {
+			return nil, 0, ErrChannelAccountInvalid
+		}
+		if err := s.platformMappings.Synchronize(ctx); err != nil {
+			return nil, 0, err
+		}
 	}
 	opts := repository.ChannelAccountListOptions{
 		TenantID: tenantID, ChannelID: q.ChannelID, Status: q.Status,
