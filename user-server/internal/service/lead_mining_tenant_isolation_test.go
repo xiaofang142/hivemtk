@@ -139,7 +139,7 @@ func newTenantScopedLeadMiningServiceWithRepos(repo *leadMiningTenantConfigRepo,
 	}
 }
 
-func TestLeadMiningTenant_ConfigCacheAndDurableCyclesAreIsolated(t *testing.T) {
+func TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
@@ -157,6 +157,8 @@ func TestLeadMiningTenant_ConfigCacheAndDurableCyclesAreIsolated(t *testing.T) {
 	svc := newTenantScopedLeadMiningServiceWithRepos(repo, judge, customerRepo, clueRepo)
 	fixture, database, _ := newLeadProcessFixture(t, nil, judge)
 	svc.cycleRepo, svc.hubRepo, svc.notifier = fixture.cycleRepo, fixture.hubRepo, fixture.notifier
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(svc.ruleService.repo,
+		&explicitLeadAgentReader{agent: &model.AIAgent{ID: 9, Status: 1, AgentType: "lead_mining"}})
 	svc.messageGate = &AccountMessageGate{resolve: func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 		tenantID, _ := tenant.FromContext(ctx)
 		if (tenantID != 41 && tenantID != 42) || scope.AccountID != "41" || scope.Namespace != AccountNamespacePlatform {
@@ -184,14 +186,14 @@ func TestLeadMiningTenant_ConfigCacheAndDurableCyclesAreIsolated(t *testing.T) {
 		}
 	}
 
-	if repo.calls[41] != 1 || repo.calls[42] != 1 {
-		t.Fatalf("配置应按租户各读取一次并命中各自缓存，实际 A=%d B=%d", repo.calls[41], repo.calls[42])
+	if len(repo.calls) != 0 {
+		t.Fatalf("新周期不得读取旧单例，实际 %v", repo.calls)
 	}
 	if judge.calls != 2 {
 		t.Fatalf("相同外部身份的不同租户应各完成一个周期且重复回执不得重判，实际 %d 次", judge.calls)
 	}
-	if len(judge.configs) != 2 || judge.configs[0].MinIntentScore != 31 || judge.configs[1].MinIntentScore != 82 {
-		t.Fatalf("Judge 未收到各租户自己的配置，实际 %+v", judge.configs)
+	if len(judge.configs) != 2 || judge.configs[0].MinIntentScore != 50 || judge.configs[1].MinIntentScore != 50 {
+		t.Fatalf("两个租户均应只消费固定执行阈值，实际 %+v", judge.configs)
 	}
 	if len(customerRepo.seen) < 4 || len(clueRepo.seen) < 4 {
 		t.Fatalf("A/B 周期都应触达客户/线索仓储，客户=%v 线索=%v", customerRepo.seen, clueRepo.seen)

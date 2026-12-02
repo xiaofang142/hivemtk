@@ -338,6 +338,8 @@ func newLeadProcessFixture(t *testing.T, cfg *model.LeadMiningConfig, judge LLMJ
 			"account": {Scope: "account", ScopeID: 91, Enabled: true, Keywords: model.JSONStrings{"购买", "报价"}},
 		}}),
 	}
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(svc.ruleService.repo,
+		&explicitLeadAgentReader{agent: &model.AIAgent{ID: 9, Status: 1, AgentType: "lead_mining"}})
 	return svc, database, tenant.OnlyTenant(context.Background(), 7)
 }
 
@@ -443,7 +445,7 @@ func TestProcess_LeadDetected(t *testing.T) {
 	}
 	var tags []string
 	_ = json.Unmarshal([]byte(c.Tags), &tags)
-	if !lmContains(tags, "高意向") || !lmContains(tags, "AI兴趣") {
+	if lmContains(tags, "高意向") || !lmContains(tags, "AI兴趣") {
 		t.Fatalf("客户标签不正确: %v", tags)
 	}
 	var clue *model.Clue
@@ -470,7 +472,7 @@ func TestProcess_LeadDetected(t *testing.T) {
 
 func TestProcess_BelowThreshold(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 90}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 50, Confidence: 0.9, Reason: "仅了解产品，购买意向尚未达到高分标准"}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 49, Confidence: 0.9, Reason: "仅了解产品，购买意向尚未达到高分标准"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 

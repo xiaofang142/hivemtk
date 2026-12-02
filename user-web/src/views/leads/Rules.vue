@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2 class="page-title">
-          线索三粒度规则
+          {{ t('leadWorkbench.rulesTitle') }}
         </h2>
         <span class="page-sub">按 account → channel 优先级匹配；列表按当前租户隔离</span>
       </div>
@@ -109,9 +109,9 @@
           <template #default="{ row }">
             <el-tag
               size="small"
-              :type="row.enabled ? 'success' : 'info'"
+              :type="row.scope !== 'global' && row.enabled ? 'success' : 'info'"
             >
-              {{ row.enabled ? '是' : '否' }}
+              {{ row.scope === 'global' ? t('leadWorkbench.historicalRule') : (row.enabled ? '是' : '否') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -221,6 +221,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useI18n } from 'vue-i18n'
 import { leadsApi } from '@/api/leads'
 import WorkflowNavigation from '@/components/WorkflowNavigation.vue'
 import ChannelSelect from '@/components/ChannelSelect.vue'
@@ -228,6 +229,7 @@ import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
+const { t } = useI18n()
 
 const workflowLinks = [
   { key: 'notifyRoutes', path: '/leads/notify-routes' },
@@ -247,7 +249,6 @@ const form = reactive({
 })
 
 function scopeLabel(scope) {
-  // global 仅作历史数据展示，不参与解析，也不允许新建/编辑写入。
   return { global: '全局（历史）', channel: '渠道', account: '账号' }[scope] || scope
 }
 

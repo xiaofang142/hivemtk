@@ -114,11 +114,11 @@ func TestP1DurableArchiveRetainsAssociations(t *testing.T) {
 
 func TestP1ConfigSnapshotAppliedToConfig(t *testing.T) {
 	snap := &LeadMiningConfigSnapshot{Version: "lm-v1", Enabled: true, MinIntentScore: 77, Model: "m2", Requirement: "req", Keywords: []string{"采购"}}
-	got := applyLeadMiningSnapshotToConfig(nil, snap)
-	if got.MinIntentScore != 77 || got.Model != "m2" || got.Requirement != "req" || len(got.Keywords) != 1 {
+	got := leadMiningConfigFromSnapshot(snap)
+	if got.MinIntentScore != 50 || got.Model != "m2" || got.Requirement != "" || len(got.Keywords) != 1 {
 		t.Fatalf("快照未并入配置: %+v", got)
 	}
-	if got = applyLeadMiningSnapshotToConfig(nil, nil); got == nil {
+	if got = leadMiningConfigFromSnapshot(nil); got == nil || got.Enabled {
 		t.Fatal("nil 快照也必须返回可用配置副本")
 	}
 }

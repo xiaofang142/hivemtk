@@ -1,0 +1,12 @@
+{
+  "ruleOrder": "规则匹配顺序：账号 > 渠道（取第一条启用规则；都无启用规则则不发掘）",
+  "missingAgent": "未绑定（不发掘），点击编辑选择线索发现智能体",
+  "unavailableAgent": "{name}（不可用，不发掘），点击编辑选择已启用的线索发现智能体",
+  "missingRule": "无规则（不发掘）",
+  "configureRule": "点击编辑配置账号规则，或前往线索规则配置渠道规则",
+  "accountScope": "账号级",
+  "channelScope": "渠道级",
+  "selectEnabledAgent": "请选择已启用的线索发现智能体",
+  "rulesTitle": "线索账号与渠道规则",
+  "historicalRule": "历史配置，不参与发掘"
+}

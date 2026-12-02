@@ -350,29 +350,6 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	}
 }
 
-func applyLeadMiningSnapshotToConfig(cfg *model.LeadMiningConfig, snap *LeadMiningConfigSnapshot) *model.LeadMiningConfig {
-	out := cloneLeadMiningConfig(cfg)
-	if out == nil {
-		out = &model.LeadMiningConfig{}
-	}
-	if snap == nil {
-		return out
-	}
-	if snap.MinIntentScore > 0 {
-		out.MinIntentScore = snap.MinIntentScore
-	}
-	if strings.TrimSpace(snap.Model) != "" {
-		out.Model = snap.Model
-	}
-	if strings.TrimSpace(snap.Requirement) != "" {
-		out.Requirement = snap.Requirement
-	}
-	if len(snap.Keywords) > 0 {
-		out.Keywords = append(model.JSONStrings(nil), snap.Keywords...)
-	}
-	return out
-}
-
 type leadMiningGate struct {
 	enabled        bool
 	minIntentScore int
