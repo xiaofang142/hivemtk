@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 
 	"time"
 
@@ -27,14 +28,34 @@ func (r *MessageHubRepository) GetLastByPlatformAccount(ctx context.Context, pla
 
 // CountPriorInbound 统计同一会话在指定消息之前是否已有入站（用于判断陌生人首触）。
 func (r *MessageHubRepository) CountPriorInbound(ctx context.Context, channel, accountID, conversationID, excludeMsgID string) (int64, error) {
+	return r.CountPriorInboundExcluding(ctx, channel, accountID, conversationID, []string{excludeMsgID})
+}
+
+func (r *MessageHubRepository) CountPriorInboundExcluding(ctx context.Context, channel, accountID, conversationID string, excludeMsgIDs []string) (int64, error) {
 	if r == nil || r.db == nil || conversationID == "" {
 		return 0, nil
 	}
 	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND conversation_id = ? AND direction = ? AND msg_id <> ?",
-			channel, conversationID, "inbound", excludeMsgID)
+		Where("platform = ? AND conversation_id = ? AND direction = ?",
+			channel, conversationID, "inbound")
 	if accountID != "" {
 		q = q.Where("account_id = ?", accountID)
+	}
+	ids := make([]string, 0, len(excludeMsgIDs))
+	seen := make(map[string]struct{}, len(excludeMsgIDs))
+	for _, msgID := range excludeMsgIDs {
+		msgID = strings.TrimSpace(msgID)
+		if msgID == "" {
+			continue
+		}
+		if _, ok := seen[msgID]; ok {
+			continue
+		}
+		seen[msgID] = struct{}{}
+		ids = append(ids, msgID)
+	}
+	if len(ids) > 0 {
+		q = q.Where("msg_id NOT IN ?", ids)
 	}
 	var n int64
 	err := q.Count(&n).Error

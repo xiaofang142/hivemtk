@@ -362,9 +362,22 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 	// 陌生人私信不一定带平台「非好友」系统文案。首次入站（同会话此前无入站）
 	// 且发生在近 10 分钟内，视为陌生人首触，按 not_mutual 处理以便回关。
 	if !marked && s.hubRepo != nil && event.SenderType == "customer" && !event.IsGroup &&
-		!event.Timestamp.IsZero() && time.Since(event.Timestamp) < 10*time.Minute {
+		!inboundDirectionUnverified(event) && !eventTimeUntrusted(event) {
+		now := time.Now()
+		occurredAt := event.OccurredAt
+		if occurredAt.IsZero() {
+			occurredAt = event.Timestamp
+		}
+		if occurredAt.IsZero() || occurredAt.Before(now.Add(-10*time.Minute)) ||
+			occurredAt.After(now.Add(InboxBackfillFutureTolerance)) {
+			return
+		}
 		accountID := resolveAccountID(event)
-		prior, err := s.hubRepo.CountPriorInbound(ctx, event.Channel, accountID, event.ConversationID, event.EventID)
+		excludeMsgIDs := []string{event.EventID}
+		for _, item := range event.History {
+			excludeMsgIDs = append(excludeMsgIDs, item.EventID)
+		}
+		prior, err := s.hubRepo.CountPriorInboundExcluding(ctx, event.Channel, accountID, event.ConversationID, excludeMsgIDs)
 		if err == nil && prior == 0 {
 			marked, signal = true, model.FollowSignalNotMutual
 		}
@@ -450,6 +463,14 @@ func (s *InboxIngressService) FlushConversationBacklog(ctx context.Context, chan
 				Msg("[BridgeFollow] 积压补发：限额阻塞行已复活为 pending")
 		}
 	}
+}
+
+func eventTimeUntrusted(event *model.MessageEvent) bool {
+	if event == nil || event.Extra == nil {
+		return false
+	}
+	marked, _ := event.Extra["time_untrusted"].(bool)
+	return marked
 }
 
 // containsChannelName 渠道清单包含判定（空清单 = 全关）。
