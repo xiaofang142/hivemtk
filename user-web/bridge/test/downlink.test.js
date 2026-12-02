@@ -51,6 +51,17 @@ describe('downlink 耐久交付与会话分派', () => {
     expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'failed', error: 'input-missing' }, settled: true });
   });
 
+  it.each([false, true])('执行器返回unknown时原样保存且不因rateLimited=%s重试', async rateLimited => {
+    sendOutbound.mockResolvedValue({ ok: false, unknown: true, rateLimited, error: 'media-outcome-unknown' });
+    await run();
+    await run();
+    expect(sendOutbound).toHaveBeenCalledTimes(1);
+    expect(commitOutbox).not.toHaveBeenCalled();
+    expect(await store.get(deliveryClaim())).toMatchObject({ settled: true,
+      ack: { ...deliveryClaim(), status: 'unknown', error: 'media-outcome-unknown' } });
+    expect(ackOutbox.mock.calls.every(call => call[2].items[0].status === 'unknown')).toBe(true);
+  });
+
   it('发送成功而ACK丢失，下一轮只恢复相同的终态信封', async () => {
     ackOutbox.mockResolvedValue({ status: 'error' });
     await run();

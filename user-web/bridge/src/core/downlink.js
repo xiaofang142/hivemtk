@@ -136,12 +136,13 @@ async function deliverRow({ cred, row, store, execute, assertScope, options, isF
             assertIdentity: () => !signal.aborted && !finished && (!options.assertIdentity || options.assertIdentity() === true),
             ...(media ? { msgType: row.msg_type, mediaUrl: row.media_url } : {}),
           });
-          if (!result?.rateLimited || permitRequested || attempt >= 3) return result;
+          if (result?.unknown || !result?.rateLimited || permitRequested || attempt >= 3) return result;
           await abortableSleep(options.rateRetryWaitMs ?? retryWaitMs(), signal);
         }
       }, { signal: options.signal, timeoutMs: isFollow ? options.followActionTimeoutMs || BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs
         : outboundStepTimeoutMs(text, options.sendOutboundTimeoutMs || BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs), label: `outbound(${cred.channel}:${target})` });
-      if (permitRequested) status = result?.ok && record.phase === 'commit-attempted' ? 'delivered' : 'unknown';
+      if (result?.unknown) { status = 'unknown'; error = result.error || 'outbound-outcome-unknown'; }
+      else if (permitRequested) status = result?.ok && record.phase === 'commit-attempted' ? 'delivered' : 'unknown';
       else if (result?.ok || result?.skipped === 'already_followed') { status = 'unknown'; error = 'commit-not-invoked'; }
       else { status = 'failed'; error = result?.notFound ? 'target-missing' : result?.error || result?.skipped || 'outbound-not-submitted'; }
     } catch (cause) {
