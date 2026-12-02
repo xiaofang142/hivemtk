@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -36,5 +37,13 @@ func (h *BridgeIngestHandler) handleGatewayHeartbeat(c *gin.Context, req *Unifie
 		c.JSON(http.StatusServiceUnavailable, gin.H{"schema_version": channelbus.SchemaVersion, "status": "error", "message": "online state unavailable"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"schema_version": channelbus.SchemaVersion, "status": "ok", "action": "heartbeat", "online": true})
+	result := gin.H{"schema_version": channelbus.SchemaVersion, "status": "ok", "action": "heartbeat", "online": true}
+	if identity, verified := BridgeIdentityFromContext(c); verified && identity.TenantID != 0 {
+		result["identity"] = gin.H{
+			"tenant_id":  strconv.FormatUint(uint64(identity.TenantID), 10),
+			"channel":    channel,
+			"account_id": accountID,
+		}
+	}
+	c.JSON(http.StatusOK, result)
 }
