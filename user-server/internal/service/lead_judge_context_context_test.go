@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
-	"hivemtk-user/internal/model"
 )
 
 func testLeadJudgeView() *agentcontext.AgentConversationContext {
@@ -88,14 +87,17 @@ func TestLeadJudgePromptDowngradesLegacySharedNotes(t *testing.T) {
 	}
 }
 
-func TestFetchHistoryDetectionMessagesUsesRealIDs(t *testing.T) {
-	// 使用纯函数验证转换契约；真实 DB 查询在 T013/T016 已标 not-run。
-	rows := []model.MessageHub{
-		{ID: 12, MsgID: "real-12", Content: "我有工厂现货", SenderID: "u2", Direction: "inbound"},
-		{ID: 13, MsgID: "real-13", Content: "报价 100", SenderID: "bot", Direction: "outbound"},
+func TestLeadJudgeFrozenMessagesUseRealIDsAndDirection(t *testing.T) {
+	ctx, identity, policy, snapshot := leadAnalysisContextFixture(5, false)
+	jctx, _, err := buildLeadAnalysisContext(ctx, "cycle-real-ids", identity, policy, snapshot)
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := messageHubsToDetectionMessages(rows, false)
-	if len(got) != 2 || got[0].MessageID != "hub:12" || got[1].MessageID != "hub:13" {
-		t.Fatalf("must use real DB IDs: %+v", got)
+	got := leadJudgeMessagesWithEvidence(jctx)
+	if len(got) != 5 || !strings.Contains(got[1].Content, "hub:2") || !strings.Contains(got[2].Content, "hub:3") {
+		t.Fatalf("必须从冻结原文保留真实数据库证据锚点：%+v", got)
+	}
+	if got[1].Role != "user" || got[2].Role != "assistant" || jctx.Messages[2].SenderID != snapshot.Messages[2].SenderID {
+		t.Fatalf("双向消息必须保留发送方及方向：%+v", got)
 	}
 }

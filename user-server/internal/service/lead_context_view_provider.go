@@ -29,8 +29,6 @@ type LeadContextViewProvider func(
 	isGroup bool,
 ) (*agentcontext.AgentConversationContext, *agentcontext.ConversationScope, error)
 
-// SetContextViewProvider 注入线索链统一上下文提供方；nil 时保持既有降级行为
-// （判定仍走有限历史路径），单测/未装配不需要任何 DB 依赖。
 func (s *Service) SetContextViewProvider(provider LeadContextViewProvider) {
 	if s == nil {
 		return
@@ -38,15 +36,6 @@ func (s *Service) SetContextViewProvider(provider LeadContextViewProvider) {
 	s.contextViewProviderMu.Lock()
 	s.contextViewProvider = provider
 	s.contextViewProviderMu.Unlock()
-}
-
-func (s *Service) leadContextViewProvider() LeadContextViewProvider {
-	if s == nil {
-		return nil
-	}
-	s.contextViewProviderMu.RLock()
-	defer s.contextViewProviderMu.RUnlock()
-	return s.contextViewProvider
 }
 
 // NewLeadContextViewProvider 由装配点用统一上下文构建器构造线索链 provider。
