@@ -134,6 +134,13 @@ func (h *BridgeIngestHandler) callPersistHistory(ctx context.Context, ev *model.
 	return h.ingress.PersistBridgeHistory(ctx, ev, direction)
 }
 
+func (h *BridgeIngestHandler) callPersistHistoryWithStatus(ctx context.Context, ev *model.MessageEvent, direction string) (string, error) {
+	if h.mockPersist != nil {
+		return "", h.mockPersist(ctx, ev, direction)
+	}
+	return h.ingress.PersistBridgeHistoryWithStatus(ctx, ev, direction)
+}
+
 func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 	channel := NormalizeBridgeChannel(c.Query("channel"))
 	accountID := c.Query("account_id")
@@ -718,6 +725,7 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 			continue
 		}
 		// history 只落库、不触发 AI：历史上下文不是新消息。
+		var persistedInboundHistoryIDs []string
 		if len(m.History) > 0 {
 			liveEventID := m.EventID
 			for _, it := range m.History {
@@ -739,10 +747,13 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 				if histDir == "" {
 					histDir = "inbound"
 				}
-				if perr := h.callPersistHistory(ctx, histEvent, histDir); perr != nil {
+				persistedID, perr := h.callPersistHistoryWithStatus(ctx, histEvent, histDir)
+				if perr != nil {
 					logger.Ctx(ctx).Warn().Err(perr).Str("module", "bridge").
 						Str("event_id", it.EventID).Str("conv_id", m.ConversationID).
 						Msg("[Gateway] history 上下文落库失败")
+				} else if histDir == "inbound" && persistedID != "" {
+					persistedInboundHistoryIDs = append(persistedInboundHistoryIDs, persistedID)
 				}
 			}
 		}
@@ -755,6 +766,7 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 			ev.Extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
 		}
 		ev.InstallationID = installationID
+		ev.BridgeHistoryPersistedIDs = persistedInboundHistoryIDs
 		applyGatewaySageXSource(ev, m, identity)
 
 		// internal_only：只落库、不进总线（伴生工具回填本地历史，不产生 AI 回复）。

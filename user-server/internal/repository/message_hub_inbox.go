@@ -50,10 +50,16 @@ func SetMessageHubRepoDB(r *MessageHubRepository, db *gorm.DB) {
 }
 
 func (r *MessageHubRepository) Create(ctx context.Context, hub *model.MessageHub) error {
+	_, err := r.CreateWithStatus(ctx, hub)
+	return err
+}
+
+func (r *MessageHubRepository) CreateWithStatus(ctx context.Context, hub *model.MessageHub) (bool, error) {
 	if r == nil || r.db == nil {
-		return nil
+		return false, nil
 	}
-	return r.db.WithContext(ctx).Create(hub).Error
+	err := r.db.WithContext(ctx).Create(hub).Error
+	return err == nil, err
 }
 
 func (r *MessageHubRepository) GetByID(ctx context.Context, id uint) (*model.MessageHub, error) {

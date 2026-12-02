@@ -16,25 +16,35 @@ func TestMaybeRegisterNewUserUnfollowed_ExcludesCurrentBatchHistory(t *testing.T
 	repo := repository.NewMessageHubRepositoryWithDB(db)
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	occurredAt := time.Now().Add(-time.Second)
-
-	if err := db.WithContext(ctx).Create(&model.MessageHub{
-		TenantID:       tenant.DefaultTenantID,
-		Platform:       "douyin",
-		AccountID:      "account-batch",
-		MsgID:          "history-event",
-		Direction:      "inbound",
-		MsgType:        model.MsgTypeText,
-		SenderID:       "customer-batch",
-		ConversationID: "conversation-batch",
-		Content:        "第一条消息",
-		SentAt:         occurredAt,
-	}).Error; err != nil {
-		t.Fatalf("create history row: %v", err)
-	}
-
 	followRepo := &fakeFollowRepo{}
 	svc := &InboxIngressService{hubRepo: repo}
 	svc.SetBridgeFollowService(NewBridgeFollowService(followRepo))
+	history := &model.MessageEvent{
+		EventID:        "history-event",
+		Channel:        "douyin",
+		ConversationID: "conversation-batch",
+		SenderID:       "customer-batch",
+		SenderType:     "customer",
+		MsgType:        model.MsgTypeText,
+		Content:        "第一条消息",
+		Timestamp:      occurredAt,
+		OccurredAt:     occurredAt,
+		Extra:          map[string]any{"account_id": "account-batch"},
+	}
+	persistedID, err := svc.PersistBridgeHistoryWithStatus(ctx, history, "inbound")
+	if err != nil {
+		t.Fatalf("persist current batch history: %v", err)
+	}
+	if persistedID != "history-event" {
+		t.Fatalf("new history persisted ID = %q, want %q", persistedID, "history-event")
+	}
+	duplicateID, err := svc.PersistBridgeHistoryWithStatus(ctx, history, "inbound")
+	if err != nil {
+		t.Fatalf("persist duplicate history: %v", err)
+	}
+	if duplicateID != "" {
+		t.Fatalf("duplicate history persisted ID = %q, want empty", duplicateID)
+	}
 	event := &model.MessageEvent{
 		EventID:        "live-event",
 		Channel:        "douyin",
@@ -46,6 +56,7 @@ func TestMaybeRegisterNewUserUnfollowed_ExcludesCurrentBatchHistory(t *testing.T
 		Extra: map[string]any{
 			"account_id": "account-batch",
 		},
+		BridgeHistoryPersistedIDs: []string{persistedID},
 		History: []model.MessageEventHistoryItem{{
 			EventID:    "history-event",
 			SenderType: "customer",
@@ -165,6 +176,11 @@ func TestMaybeRegisterNewUserUnfollowed_PreservesPriorInboundGuard(t *testing.T)
 		Timestamp:      occurredAt,
 		OccurredAt:     occurredAt,
 		Extra:          map[string]any{"account_id": "account-prior"},
+		History: []model.MessageEventHistoryItem{{
+			EventID:    "prior-event",
+			SenderType: "customer",
+			Direction:  "inbound",
+		}},
 	})
 	if rows := followRepo.byType(model.BridgeFollowEventFirstTouch); len(rows) != 0 {
 		t.Fatalf("pre-existing inbound should block first touch, got %d rows", len(rows))

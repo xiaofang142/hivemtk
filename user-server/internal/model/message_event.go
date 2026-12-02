@@ -125,12 +125,13 @@ type MessageEvent struct {
 	// 落库层必须显式标记 time_untrusted，不得静默用 now() 冒充。
 	OccurredAt time.Time `json:"occurred_at,omitempty"`
 	// ClientSeq / ConversationKey / ReplyTo* 为自然顺序链路的附加字段。
-	ClientSeq       int64                     `json:"client_seq,omitempty"`
-	ConversationKey string                    `json:"conversation_key,omitempty"`
-	InstallationID  string                    `json:"installation_id,omitempty"`
-	ReplyToEventID  string                    `json:"reply_to_event_id,omitempty"`
-	ReplyToSeq      int64                     `json:"reply_to_seq,omitempty"`
-	History         []MessageEventHistoryItem `json:"history,omitempty"`
+	ClientSeq                 int64                     `json:"client_seq,omitempty"`
+	ConversationKey           string                    `json:"conversation_key,omitempty"`
+	InstallationID            string                    `json:"installation_id,omitempty"`
+	ReplyToEventID            string                    `json:"reply_to_event_id,omitempty"`
+	ReplyToSeq                int64                     `json:"reply_to_seq,omitempty"`
+	History                   []MessageEventHistoryItem `json:"history,omitempty"`
+	BridgeHistoryPersistedIDs []string                  `json:"-"`
 }
 
 // MessageEventHistoryItem 多轮历史中的单轮（与扩展 HistoryItem 对齐的轻量镜像）

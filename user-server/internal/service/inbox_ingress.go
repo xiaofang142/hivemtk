@@ -374,9 +374,7 @@ func (s *InboxIngressService) maybeRegisterNewUserUnfollowed(ctx context.Context
 		}
 		accountID := resolveAccountID(event)
 		excludeMsgIDs := []string{event.EventID}
-		for _, item := range event.History {
-			excludeMsgIDs = append(excludeMsgIDs, item.EventID)
-		}
+		excludeMsgIDs = append(excludeMsgIDs, event.BridgeHistoryPersistedIDs...)
 		prior, err := s.hubRepo.CountPriorInboundExcluding(ctx, event.Channel, accountID, event.ConversationID, excludeMsgIDs)
 		if err == nil && prior == 0 {
 			marked, signal = true, model.FollowSignalNotMutual

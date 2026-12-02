@@ -386,30 +386,35 @@ func bridgeHistorySenderUnknown(hub *model.MessageHub) bool {
 }
 
 func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *model.MessageEvent, direction string) error {
+	_, err := s.PersistBridgeHistoryWithStatus(ctx, event, direction)
+	return err
+}
+
+func (s *InboxIngressService) PersistBridgeHistoryWithStatus(ctx context.Context, event *model.MessageEvent, direction string) (string, error) {
 	if isPlaceholderOnlyMessage(event) {
-		return nil
+		return "", nil
 	}
 	if err := s.NormalizeEvent(ctx, event); err != nil {
-		return err
+		return "", err
 	}
 	switch direction {
 	case "inbound":
 		if event.SenderType == "self" || event.SenderType == "agent" {
 			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
 				Msg("[Inbox] 跳过方向冲突的历史行：customer 方向但发送者是自己")
-			return nil
+			return "", nil
 		}
 	case "outbound":
 		if event.SenderType != "self" && event.SenderType != "agent" {
 			logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
 				Str("sender_type", event.SenderType).
 				Msg("[Inbox] 跳过方向冲突的历史行：outbound 方向但发送者不是自己")
-			return nil
+			return "", nil
 		}
 	default:
 		logger.Ctx(ctx).Info().Str("channel", event.Channel).Str("event_id", event.EventID).
 			Str("direction", direction).Msg("[Inbox] 跳过方向未知的历史行")
-		return nil
+		return "", nil
 	}
 
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
@@ -419,12 +424,12 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 		logger.Ctx(ctx).Warn().Str("channel", event.Channel).Str("event_id", event.EventID).
 			Int("content_runes", len([]rune(event.Content))).
 			Msg("[Inbox] 跳过退化的历史自发言文本：疑似模型重复拼接")
-		return nil
+		return "", nil
 	}
 
 	if s.hubRepo != nil && event.EventID != "" {
 		if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
-			return fmt.Errorf("查询历史消息身份失败: %w", err)
+			return "", fmt.Errorf("查询历史消息身份失败: %w", err)
 		} else if existing != nil {
 			trustedShip := !inboundDirectionUnverified(event)
 			correctInbound := direction == "inbound" && event.SenderType == "customer" && trustedShip
@@ -455,7 +460,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 				Str("channel", event.Channel).
 				Str("sender_id", event.SenderID).
 				Msg("[Inbox] PersistBridgeHistory 钩子2 命中：msg_id 已存在，幂等跳过（防回环）")
-			return nil
+			return "", nil
 		}
 	}
 
@@ -474,7 +479,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 					Str("channel", event.Channel).
 					Str("sender_id", event.SenderID).
 					Msg("[Inbox] PersistBridgeHistory 钩子2.5 命中：canonical contentHash 已存在，幂等跳过（防回环）")
-				return nil
+				return "", nil
 			}
 		}
 		if existing, err := s.hubRepo.GetByContentInAccount(ctx, event.Channel, resolveAccountID(event), event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
@@ -486,7 +491,7 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 				Str("channel", event.Channel).
 				Str("sender_id", event.SenderID).
 				Msg("[Inbox] PersistBridgeHistory 钩子2.5 命中：platform+content 已存在，幂等跳过（防回环）")
-			return nil
+			return "", nil
 		}
 
 		if existing, err := s.hubRepo.GetByNormalizedContentInAccount(ctx, event.Channel, resolveAccountID(event), event.Content, event.ConversationID, echoSince); err == nil && existing != nil {
@@ -499,15 +504,20 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 				Str("channel", event.Channel).
 				Str("sender_id", event.SenderID).
 				Msg("[Inbox] PersistBridgeHistory 钩子2.5 命中：normalized platform+content 已存在，幂等跳过（防回环）")
-			return nil
+			return "", nil
 		}
 	}
-	return s.persistHistoryMessage(ctx, event, direction)
+	return s.persistHistoryMessageWithStatus(ctx, event, direction)
 }
 
 func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *model.MessageEvent, direction string) error {
+	_, err := s.persistHistoryMessageWithStatus(ctx, event, direction)
+	return err
+}
+
+func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Context, event *model.MessageEvent, direction string) (string, error) {
 	if s.hubRepo == nil {
-		return nil
+		return "", nil
 	}
 	accountID := ""
 	if event.Extra != nil {
@@ -520,7 +530,7 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] 跳过历史落库：未提供 account_id（禁止回落 default）")
-		return nil
+		return "", nil
 	}
 	hub := &model.MessageHub{
 		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
@@ -582,8 +592,11 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 			delete(hub.Extra, key)
 		}
 	}
-	if err := s.hubRepo.Create(ctx, hub); err != nil {
-		return s.hubRepo.ResolveMessageCreateError(ctx, hub, err)
+	persisted, err := s.hubRepo.CreateWithStatus(ctx, hub)
+	if err != nil {
+		if err := s.hubRepo.ResolveMessageCreateError(ctx, hub, err); err != nil {
+			return "", err
+		}
 	}
 
 	if s.inboxSvc != nil {
@@ -592,5 +605,8 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 			logger.Warnf("[Inbox] 桥接历史消息同步统一收件箱失败(conv=%s): %v", event.ConversationID, err)
 		}
 	}
-	return nil
+	if persisted {
+		return hub.MsgID, nil
+	}
+	return "", nil
 }
