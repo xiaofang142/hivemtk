@@ -38,4 +38,6 @@
 
 ## 集成状态
 
-隔离工作树已同步上述主干修订，保留主仓他人的 `webhook_wechat_fix_test.go` 改动。主分支合并、对应回归与双远端同步在实际执行后补记。未执行线上部署。
+功能提交 `31965f54b7cb7391b889ae8b04d3563ed87c1891` 已快进合入 master。合并后在主仓重新执行官网 6 项契约测试、四语检查、生产构建、Markdown 离线链接检查及差异空白检查，全部通过；Markdown 扫描 274 个文件，断链 0。
+
+`gitee-upstream/master` 与 `upstream/master` 已同步该功能提交，并通过 `git ls-remote` 确认。主仓他人的 `user-server/internal/service/webhook_wechat_fix_test.go` 改动始终保留，合并前后 SHA-256 均为 `b8ab4b6cd528feb778a8a64e6836a482bb967ad598035616dc657fd9af2e32f4`。本次未修改后端业务源码，未执行线上部署。
