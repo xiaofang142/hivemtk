@@ -1,20 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { settle } from './settle-helper'
 import { createPinia } from 'pinia'
 
-// 注册页租户代码用例：SaaS 多租户下「加入已有商户」与「新商户开户」两条路径分流。
-//
-// 为什么要有这一份：注册页原先只有开户一条路（POST /api/tenant/register），
-// 后端其实早就支持「带租户代码加入已有商户」（POST /api/auth/register，
-// on 模式必填 tenant_code），但前端 0 处调用 —— 商户给员工开通账号只能走后台。
-//
-// 断言的是**打到了哪个接口、带了什么字段**：
-//   1) 填了租户代码 → 打 /api/auth/register 且带 tenant_code，不打 /api/tenant/register；
-//   2) 留空         → 仍走 /api/tenant/register（原有开户路径不能被带偏）；
-//   3) off 形态     → 租户代码框不渲染（私域部署没有租户概念）；
-//   4) off 形态提交 → 打 /api/auth/register 且不带 tenant_code（不触发 4104）。
+const { ElForm, ElFormItem } = createRequire(import.meta.url)('element-plus')
 
 const httpMock = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
 vi.mock('@/utils/request', () => ({
@@ -53,16 +44,15 @@ vi.mock('vue-router', () => ({
 
 const mountRegister = async () => {
   const wrapper = mount(Register, {
-    global: { plugins: [ElementPlus, createPinia(), i18n] }
+    global: {
+      plugins: [ElementPlus, createPinia(), i18n],
+      stubs: { ElForm, ElFormItem }
+    }
   })
-  await settle()
+  await settle(wrapper)
   return wrapper
 }
 
-// 填第 1 步（账户信息）+ 第 2 步（开户登记）两组表单字段。
-// 第 2 步的 el-form 没有 ref，validateGroup 实际校验的是第 1 步那张表
-// ⇒ 开户登记四项在客户端并不真的拦人，所以这里逐个填上，保证打出去的
-// 载荷是「用户认真填完」的形状。
 const fillAccount = async (wrapper, { username, email, password }) => {
   await wrapper.find('input[placeholder*="3-32"]').setValue(username)
   await wrapper.find('input[placeholder*="至少 8 位"]').setValue(password)
@@ -75,22 +65,27 @@ const fillRegistration = async (wrapper) => {
   await wrapper.find('input[placeholder*="负责人/法人姓名"]').setValue('张负责人')
   await wrapper.find('input[placeholder*="手机号或固定电话"]').setValue('13800138000')
   await wrapper.find('input[placeholder*="监管问询联系"]').setValue('四川省成都市高新区天府大道 1 号')
-  await settle()
+  await settle(wrapper)
+}
+
+const clickNext = async (wrapper) => {
+  const nextBtn = wrapper.findAll('button').find((b) => b.text().includes('下一步'))
+  await nextBtn.trigger('click')
+  await settle(wrapper)
 }
 
 const goToLastStep = async (wrapper) => {
-  for (let i = 0; i < 2; i++) {
-    const nextBtn = wrapper.findAll('button').find((b) => b.text().includes('下一步'))
-    await nextBtn.trigger('click')
-    await settle()
-  }
+  await clickNext(wrapper)
+  await fillRegistration(wrapper)
+  await clickNext(wrapper)
   await wrapper.find('input[type="checkbox"]').setValue(true)
+  await settle(wrapper)
 }
 
 const clickSubmit = async (wrapper) => {
   const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('完成注册'))
   await submitBtn.trigger('click')
-  await settle()
+  await settle(wrapper)
 }
 
 describe('register/Register.vue 租户代码', () => {
@@ -115,6 +110,77 @@ describe('register/Register.vue 租户代码', () => {
     expect(wrapper.find('input[placeholder*="加入已有商户"]').exists()).toBe(false)
   })
 
+  it('开户登记留空时停留在第二步并显示必填错误', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
+    await clickNext(wrapper)
+    await clickNext(wrapper)
+
+    expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(true)
+    expect(wrapper.find('input[type="checkbox"]').isVisible()).toBe(false)
+    await vi.waitFor(() => {
+      const errors = wrapper.findAll('.el-form-item__error').map((error) => error.text())
+      expect(errors).toEqual(expect.arrayContaining([
+        '请输入公司名称', '请输入负责人/法人姓名', '请输入手机号', '请输入通信地址'
+      ]))
+    })
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it('开户登记格式不合法时阻止前进，纠正后可继续', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
+    await clickNext(wrapper)
+    await fillRegistration(wrapper)
+    await wrapper.find('input[placeholder*="营业执照"]').setValue('甲')
+    await wrapper.find('input[placeholder*="负责人/法人姓名"]').setValue('张')
+    await wrapper.find('input[placeholder*="手机号或固定电话"]').setValue('123')
+    await clickNext(wrapper)
+
+    expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(true)
+    await vi.waitFor(() => {
+      const errors = wrapper.findAll('.el-form-item__error').map((error) => error.text())
+      expect(errors).toEqual(expect.arrayContaining([
+        '名称长度需为 2-100 个字符', '姓名长度需为 2-32 个字符',
+        '手机号格式不正确（中国大陆手机号，兼容 +86）'
+      ]))
+    })
+    expect(httpMock.post).not.toHaveBeenCalled()
+
+    await fillRegistration(wrapper)
+    await clickNext(wrapper)
+    expect(wrapper.find('input[type="checkbox"]').isVisible()).toBe(true)
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it('确认页提交时开户登记失效会返回第二步且不发请求', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
+    await goToLastStep(wrapper)
+    await wrapper.find('input[placeholder*="营业执照"]').setValue('')
+    await clickSubmit(wrapper)
+
+    expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('.el-form-item__error').text()).toBe('请输入公司名称'))
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it('确认页提交时账户信息失效会返回第一步且不发请求', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
+    await goToLastStep(wrapper)
+    await wrapper.find('input[placeholder*="用于登录"]').setValue('invalid-email')
+    await clickSubmit(wrapper)
+
+    expect(wrapper.find('input[placeholder*="用于登录"]').isVisible()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('.el-form-item__error').text()).toBe('邮箱格式不正确'))
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
   it('填了租户代码 → 走 /api/auth/register 且带上 tenant_code', async () => {
     tenantApi.isMultiTenant.mockResolvedValue(true)
     httpMock.post.mockResolvedValue({
@@ -127,9 +193,8 @@ describe('register/Register.vue 租户代码', () => {
     const wrapper = await mountRegister()
     await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
     await wrapper.find('input[placeholder*="加入已有商户"]').setValue('tz3rmdj')
-    await settle()
+    await settle(wrapper)
     await goToLastStep(wrapper)
-    await fillRegistration(wrapper)
     await clickSubmit(wrapper)
 
     const calls = httpMock.post.mock.calls
@@ -140,7 +205,6 @@ describe('register/Register.vue 租户代码', () => {
     expect(joinCall[1].tenant_code).toBe('tz3rmdj')
     expect(joinCall[1].username).toBe('staff')
     expect(joinCall[1].real_name).toBe('张负责人')
-    // 登录落库时把租户代码记进去
     expect(userStoreMock.login).toHaveBeenCalled()
     expect(userStoreMock.login.mock.calls[0][0].tenant_code).toBe('tz3rmdj')
   })
@@ -153,9 +217,8 @@ describe('register/Register.vue 租户代码', () => {
 
     const wrapper = await mountRegister()
     await fillAccount(wrapper, { username: 'boss', email: 'boss@x.com', password: 'Hive@Test123' })
-    await settle()
+    await settle(wrapper)
     await goToLastStep(wrapper)
-    await fillRegistration(wrapper)
     await clickSubmit(wrapper)
 
     const calls = httpMock.post.mock.calls
@@ -178,7 +241,6 @@ describe('register/Register.vue 租户代码', () => {
     const wrapper = await mountRegister()
     await fillAccount(wrapper, { username: 'siteuser', email: 'site@x.com', password: 'Hive@Test123' })
     await goToLastStep(wrapper)
-    await fillRegistration(wrapper)
     await clickSubmit(wrapper)
 
     const calls = httpMock.post.mock.calls
