@@ -78,9 +78,9 @@ func DefaultParamDefs() []ParamDef {
 			Description: "【已下架：改了不生效，改动期间请勿依赖】同上，长轮询未实现。bridge/handler_http.go 的 HTTPPollingDefaultTimeout 全树只有 defaults_test.go 引用",
 			ValueType:   "duration", Deprecated: true, DeprecatedReason: "同上，长轮询未实现，两个兜底常量已删除。要重新提供这个旋钮，先实现长轮询分支，再登记回本条", DefaultValue: "30", Min: strPtr("5"), Max: strPtr("120"), Step: strPtr("1")},
 
-		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "上报请求体上限",
-			Description: "单次 gateway 上报请求体最大字节数",
-			ValueType:   "int", Unit: "字节", Risk: "danger", DefaultValue: "4194304", Min: strPtr("1048576"), Max: strPtr("67108864")},
+		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "上报请求体上限（已下架）",
+			Description: "【已下架：改了不生效】旧 HTTP ingest 入口及其动态读取已删除，现行 gateway 请求体固定限制为 4 MiB；保留本参数供查询历史值与审计",
+			ValueType:   "int", Unit: "字节", Risk: "danger", Deprecated: true, DeprecatedReason: "旧 HandleHTTPIngest 与 runtimeIngestMaxBodySize 已一同删除，现行 gateway 与鉴权请求体扫描均采用固定 4 MiB 边界。重新提供动态上限前，必须先统一全局 body、鉴权扫描和 gateway 三层限制并补齐边界测试；不能仅恢复一个读取点", DefaultValue: "4194304", Min: strPtr("1048576"), Max: strPtr("67108864")},
 		{Group: "bridge", Key: "ingest_max_messages", Name: "Ingest 单次消息数上限",
 			Description: "单次上报最多携带的消息条数",
 			ValueType:   "int", Unit: "条", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("2000"), Step: strPtr("10")},

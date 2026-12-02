@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +76,7 @@ func (r *channelAccountRepo) GetCRMSourceReferences(ctx context.Context, tenantI
 			codes = append(codes, code)
 		}
 	}
+	sort.Strings(codes)
 	if len(codes) == 0 {
 		return out, nil
 	}

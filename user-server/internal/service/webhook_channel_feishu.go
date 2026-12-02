@@ -205,6 +205,18 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 			senderID = fsPayload.Event.Sender.SenderID.UnionID
 		}
 	}
+	// 飞书官方 sender_type 是可信的方向信号：user 是客户，app 是应用自身。
+	// 缺失或未知值不猜测，交给 NormalizeInboundContract 归一为 unknown，继续
+	// 走入站方向的 fail-closed 保护。
+	senderType := ""
+	if fsPayload.Event.Sender != nil {
+		switch strings.ToLower(strings.TrimSpace(fsPayload.Event.Sender.SenderType)) {
+		case "user":
+			senderType = "customer"
+		case "app":
+			senderType = "agent"
+		}
+	}
 	hub := &model.MessageHub{
 		Platform:       "feishu",
 		AccountID:      accountID,
@@ -233,6 +245,7 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 		EventID:        m.MessageID,
 		Channel:        model.ChannelFeishu,
 		SenderID:       senderID,
+		SenderType:     senderType,
 		ConversationID: m.ChatID,
 		MsgType:        hubType,
 		Content:        content,
@@ -242,6 +255,7 @@ func (s *WebhookService) dispatchFeishu(ctx context.Context, accountID string, p
 		Extra: map[string]any{
 			"account_id":     accountID,
 			"channel_msg_id": m.MessageID,
+			"sender_type":    senderType,
 		},
 	}
 	if mediaKey != "" {

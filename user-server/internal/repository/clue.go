@@ -74,7 +74,14 @@ func NewClueRepositoryShared(evRepo *WebhookEventRepository) ClueRepository {
 
 // Create 纯写入。去重判据属业务规则，由 service 层先查 ExistsByTypeAndAccount 再决定。
 func (r *clueRepo) Create(ctx context.Context, clue *model.Clue) error {
-	return r.db.WithContext(ctx).Create(clue).Error
+	return r.dbFor(ctx).Create(clue).Error
+}
+
+func (r *clueRepo) dbFor(ctx context.Context) *gorm.DB {
+	if tx, ok := ctx.Value(txContextKey{}).(*gorm.DB); ok && tx != nil {
+		return tx.WithContext(ctx)
+	}
+	return r.db.WithContext(ctx)
 }
 
 func (r *clueRepo) BatchCreateWithDedup(ctx context.Context, clues []*model.Clue) (successCount, skipCount int64, err error) {
@@ -184,7 +191,7 @@ func (r *clueRepo) BatchCreateWithDedup(ctx context.Context, clues []*model.Clue
 
 func (r *clueRepo) GetByID(ctx context.Context, id string) (*model.Clue, error) {
 	var clue model.Clue
-	err := r.db.WithContext(ctx).Where("id = ?", id).First(&clue).Error
+	err := r.dbFor(ctx).Where("id = ?", id).First(&clue).Error
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +431,7 @@ func (r *clueRepo) ExistsByTypeAndAccount(ctx context.Context, clueType int64, a
 
 func (r *clueRepo) FindByTypeAndAccount(ctx context.Context, clueType int64, account string) (*model.Clue, error) {
 	var clue model.Clue
-	err := r.db.WithContext(ctx).Model(&model.Clue{}).Where("type = ? and account = ?", clueType, account).First(&clue).Error
+	err := r.dbFor(ctx).Model(&model.Clue{}).Where("type = ? and account = ?", clueType, account).First(&clue).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -441,7 +448,7 @@ func (r *clueRepo) UpdateByID(ctx context.Context, id string, updates map[string
 	if len(updates) == 0 {
 		return nil
 	}
-	result := r.db.WithContext(ctx).Model(&model.Clue{}).Where("id = ?", id).Updates(updates)
+	result := r.dbFor(ctx).Model(&model.Clue{}).Where("id = ?", id).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}

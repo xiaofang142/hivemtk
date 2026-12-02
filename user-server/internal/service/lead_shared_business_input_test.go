@@ -124,7 +124,8 @@ func TestInboxTrigger_DoesNotAppendOtherSideNoteIntoAIContent(t *testing.T) {
 	})
 	ev := &model.MessageEvent{
 		EventID: "e-shared", Channel: "douyin", ConversationID: "conv-shared", SenderID: "c1",
-		Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
+		SenderType: "customer",
+		Content:    "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
 	}
 	if _, err := svc.HandleIngressMessage(context.Background(), ev); err != nil {
 		t.Fatalf("入站处理失败: %v", err)

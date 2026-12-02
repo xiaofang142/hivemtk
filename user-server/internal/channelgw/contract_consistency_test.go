@@ -93,6 +93,8 @@ func TestContract_FieldSetConsistency(t *testing.T) {
 		"bridge": true, "transport": true, "content_hash": true,
 		"llm_session_id": true, "is_group": true, "group_id": true,
 		"group_name": true, "history": true,
+		// 服务端写入的统一网关路由标记，供群聊 AI 门控区分桥接流量与 QQ 官方事件。
+		"ingress_entry": true,
 	}
 	for k := range ev.Extra {
 		switch k {

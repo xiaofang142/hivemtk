@@ -279,6 +279,7 @@ const messagesRef = ref(null);
 const inputRef = ref(null)
 let pollTimer = null
 let lastSeenId = 0
+let sessionGeneration = 0
 
 const initVisitorId = () => {
   let id = localStorage.getItem('chat_visitor_id')
@@ -377,8 +378,16 @@ const openSession = async (resume = true) => {
 
 const loadHistory = async () => {
   if (!sessionId.value) return
+  const requestedSessionId = sessionId.value
+  const requestedToken = visitorToken.value
+  const requestedGeneration = sessionGeneration
   try {
-    const res = await chatApi.getMessages(sessionId.value, 1, 50, effectiveChannelId.value, visitorId.value, visitorToken.value)
+    const res = await chatApi.getMessages(requestedSessionId, 1, 50, effectiveChannelId.value, visitorId.value, requestedToken)
+    if (
+      requestedGeneration !== sessionGeneration ||
+      requestedSessionId !== sessionId.value ||
+      requestedToken !== visitorToken.value
+    ) return
     const list = res?.data?.list || res?.list || []
     const real = list.filter(m => m.sender_type !== 'system')
     if (real.length > 0) {
@@ -401,11 +410,20 @@ const stopPolling = () => {
 
 const pollNewMessages = async () => {
   if (!sessionId.value || !visitorToken.value) return
+  const requestedSessionId = sessionId.value
+  const requestedToken = visitorToken.value
+  const requestedGeneration = sessionGeneration
+  const requestedAfterId = lastSeenId
   try {
     const res = await chatApi.getMessages(
-      sessionId.value, 1, 50,
-      effectiveChannelId.value, visitorId.value, visitorToken.value
+      requestedSessionId, 1, 50,
+      effectiveChannelId.value, visitorId.value, requestedToken, requestedAfterId
     )
+    if (
+      requestedGeneration !== sessionGeneration ||
+      requestedSessionId !== sessionId.value ||
+      requestedToken !== visitorToken.value
+    ) return
     const list = res?.data?.list || res?.list || []
     if (!Array.isArray(list) || list.length === 0) return
     const fresh = list
@@ -429,10 +447,10 @@ const pollNewMessages = async () => {
   }
 }
 
-const startPolling = () => {
+const startPolling = (immediate = true) => {
   stopPolling()
   if (!sessionId.value) return
-  pollNewMessages()
+  if (immediate) pollNewMessages()
   pollTimer = setInterval(pollNewMessages, 3000)
 }
 
@@ -537,6 +555,13 @@ const loadOfflineSessions = async () => {
 
 const resumeSession = async (s) => {
   showOfflineList.value = false
+  const previousSessionId = sessionId.value
+  const previousVisitorToken = visitorToken.value
+  const previousMessages = messages.value
+  const previousLastSeenId = lastSeenId
+  stopPolling()
+  sessionGeneration += 1
+  lastSeenId = 0
   messages.value = []
   // 先换回**这条会话自己的** visitor_token，再切 sessionId。
   // token 是签在 (channel, visitor, session) 三元组上的无状态 HMAC，而 openSession 只
@@ -552,11 +577,17 @@ const resumeSession = async (s) => {
     visitorToken.value = token
   } catch (err) {
     console.warn('获取历史会话凭证失败：', err)
+    sessionId.value = previousSessionId
+    visitorToken.value = previousVisitorToken
+    messages.value = previousMessages
+    lastSeenId = previousLastSeenId
     messages.value.push({
       sender_type: 'system',
       content: i18n.global.t('历史会话加载失败，请稍后重试'),
       created_at: new Date().toISOString()
     })
+    // 保持原会话可用；不在失败分支立即发起额外请求。
+    startPolling(false)
     return
   }
   sessionId.value = s.session_id

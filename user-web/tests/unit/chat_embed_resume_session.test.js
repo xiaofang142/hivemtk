@@ -176,13 +176,14 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     expect(wrapper.text()).toContain('发票已经开了')
 
     // 历史与续聊轮询必须都使用恢复会话自己的凭证。
-    expect(api.getMessages.mock.calls[1]).toEqual(['sess_older', 1, 50, CHANNEL, VISITOR_ID, TOKEN_OLD])
+    expect(api.getMessages.mock.calls[1]).toEqual(['sess_older', 1, 50, CHANNEL, VISITOR_ID, TOKEN_OLD, 91])
     expect(wrapper.text().match(/发票已经开了/g)).toHaveLength(1)
 
     wrapper.unmount()
   })
 
   it('换证失败：不切会话（点× 时 close 仍打在原来那条），并给出看得见的提示', async () => {
+    vi.useFakeTimers()
     const wrapper = await mountWindow()
     await openOfflineModal(wrapper)
 
@@ -197,6 +198,11 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     // 没换到证就不该去拉历史
     expect(api.getMessages).not.toHaveBeenCalled()
     expect(lastSystemBubble(wrapper)).toBe('历史会话加载失败，请稍后重试')
+    expect(wrapper.text()).toContain('发票已经开了')
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await settle(wrapper)
+    expect(api.getMessages.mock.calls[0]).toEqual(['sess_newest', 1, 50, CHANNEL, VISITOR_ID, TOKEN_NEW, 91])
 
     // sessionId 没动的证据：右上角 × 关的是原来那条
     await wrapper.find('.close-btn').trigger('click')
@@ -240,6 +246,35 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     expect(api.exchangeSessionToken.mock.calls[0]).toEqual(['sess_older', CHANNEL, VISITOR_ID])
     expect(api.getMessages.mock.calls[0][5]).toBe(TOKEN_OLD)
 
+    wrapper.unmount()
+  })
+
+  it('切换会话时重置消息游标，并忽略旧会话迟到的轮询结果', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountWindow()
+    await openOfflineModal(wrapper)
+    let resolveStalePoll
+    const stalePoll = new Promise(resolve => {
+      resolveStalePoll = resolve
+    })
+    api.getMessages.mockImplementationOnce(() => stalePoll).mockImplementation(() => Promise.resolve({
+      code: 0,
+      data: { list: [{ id: 10, sender_type: 'agent', content: '新会话历史', created_at: NOW }] }
+    }))
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await itemByPreview(wrapper, '发票').trigger('click')
+    await settle(wrapper)
+
+    expect(api.getMessages.mock.calls[2]).toEqual(['sess_older', 1, 50, CHANNEL, VISITOR_ID, TOKEN_OLD, 10])
+
+    resolveStalePoll({
+      code: 0,
+      data: { list: [{ id: 500, sender_type: 'agent', content: '旧会话迟到回复', created_at: NOW }] }
+    })
+    await settle(wrapper)
+
+    expect(wrapper.text()).not.toContain('旧会话迟到回复')
     wrapper.unmount()
   })
 
@@ -293,9 +328,8 @@ describe('embed 访客恢复历史会话时的 visitor_token 归属', () => {
     await settle(wrapper)
 
     expect(api.getMessages).toHaveBeenCalledTimes(2)
-    for (const args of api.getMessages.mock.calls) {
-      expect(args).toEqual(['sess_newest', 1, 50, CHANNEL, VISITOR_ID, TOKEN_NEW])
-    }
+    expect(api.getMessages.mock.calls[0]).toEqual(['sess_newest', 1, 50, CHANNEL, VISITOR_ID, TOKEN_NEW, 91])
+    expect(api.getMessages.mock.calls[1]).toEqual(['sess_newest', 1, 50, CHANNEL, VISITOR_ID, TOKEN_NEW, 92])
     expect(wrapper.text().match(/轮询收到的新回复/g)).toHaveLength(1)
     const banners = wrapper.findAll('.offline-banner')
     expect(banners.length).toBe(1)

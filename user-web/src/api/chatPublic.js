@@ -56,8 +56,10 @@ export const getRecentClosedSessions = (channelId, visitorId, limit = 10) => {
 }
 
 // 获取历史消息
-export const getMessages = (sessionId, page, pageSize, channelId, visitorId, visitorToken) => {
-  return publicGet(`/api/chat/public/sessions/${sessionId}/messages`, { page, page_size: pageSize }, channelId, visitorId, visitorToken)
+export const getMessages = (sessionId, page, pageSize, channelId, visitorId, visitorToken, afterId) => {
+  const params = { page, page_size: pageSize }
+  if (afterId !== undefined && afterId !== null) params.after_id = afterId
+  return publicGet(`/api/chat/public/sessions/${sessionId}/messages`, params, channelId, visitorId, visitorToken)
 }
 
 // 拉取离线消息

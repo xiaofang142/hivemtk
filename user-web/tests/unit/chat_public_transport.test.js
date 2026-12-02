@@ -41,4 +41,11 @@ describe('访客 HTTP 下行契约', () => {
     expect(options.headers).not.toHaveProperty('X-Chat-Visitor-Token')
     expect(options.params).toEqual({ page: 1, page_size: 50 })
   })
+
+  it('有消息游标时只追加 after_id 参数', async () => {
+    await getMessages('synthetic-session', 1, 50, 'cid_synthetic_channel', 'synthetic-visitor', 'synthetic-private-token', 91)
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/api/chat/public/sessions/synthetic-session/messages', expect.objectContaining({
+      params: { page: 1, page_size: 50, after_id: 91 }
+    }))
+  })
 })

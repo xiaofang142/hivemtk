@@ -143,11 +143,12 @@ describe.skipIf(!config).sequential('029 Bridge HTTP：隔离生产路由与v4�
     expect(invalid.status).toBe(401);
   });
 
-  it('识别码不能越过同租户账号或跨租户作用域，未知渠道被拒绝', async () => {
+  it('识别码固定账号作用域，跨租户提示不泄露消息，未知渠道被拒绝', async () => {
     const otherAccount = await requestJSON(scopedPath('/api/channelbus/outbox', config.otherAccountId));
     expect(otherAccount.status).toBe(403);
     const otherTenant = await requestJSON(scopedPath('/api/channelbus/outbox', config.otherTenantAccountId));
-    expect(otherTenant.status).toBe(403);
+    expect(otherTenant.status).toBe(200);
+    expect(otherTenant.body).toMatchObject({ status: 'ok', messages: [] });
     const unsupported = await requestJSON(scopedPath('/api/channelbus/outbox', config.accountId, 'evil_unknown'));
     expect(unsupported.status).toBe(400);
   });

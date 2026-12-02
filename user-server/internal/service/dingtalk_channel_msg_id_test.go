@@ -41,6 +41,9 @@ func TestDingTalkInboundChannelMsgIDIsOfficialMsgID(t *testing.T) {
 	}
 
 	row := f4DtLoadHubByMsgID(t, db, "dt-"+fmt.Sprint(id)+"-"+officialMsgID, false)
+	if row.Extra["sender_type"] != "customer" {
+		t.Fatalf("已验签的客户消息应保留客户方向，实际 Extra=%v", row.Extra)
+	}
 	got, ok := f4DtExtraString(row.Extra, "channel_msg_id")
 	if !ok {
 		t.Fatalf("承诺 10 未达成：钉钉入站落库行的 Extra 里没有 channel_msg_id（Extra=%v）"+

@@ -29,11 +29,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// HTTP 端点参数（DB 驱动，以下为 fallback 默认值）
-// 实际运行时通过 service.GlobalConfigParam() 按 group=bridge 读取 DB 参数：
+// HTTP 端点边界：请求体固定为 4 MiB；消息条数由 DB 驱动，以下为 fallback。
+// 实际运行时通过 service.GlobalConfigParam() 读取：
 //
-//	bridge.ingest_max_body_bytes → HTTPIngestMaxBodySize (fallback)
 //	bridge.ingest_max_messages → HTTPIngestMaxMessages (fallback)
+//
+// 旧 ingest_max_body_bytes 读取点已随旧 HTTP ingest 入口删除，参数已下架。
+// 如需动态请求体上限，须先统一全局 body、鉴权扫描及 gateway 三层限制。
 //
 // 长轮询超时两个旋钮（bridge.polling_max_timeout / polling_default_timeout）
 // 已下架，对应的 HTTPPollingMaxTimeout / HTTPPollingDefaultTimeout
@@ -577,7 +579,7 @@ type UnifiedChannelGatewayResponse struct {
 // HandleGateway 统一渠道入口：identify_code 鉴权（BridgeIngressGuard）+ 租户自证。
 // action=report 上报入收件箱；action=ack 确认下发；action=heartbeat 在线心跳。
 func (h *BridgeIngestHandler) HandleGateway(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, HTTPIngestMaxBodySize)
 	// F-S056-01：action=ack 会复用 AckBridgeOutbox，而 ShouldBindJSON 是一次性消费
 	// body 的。先把 body 读成字节并重新挂回，ack 分支才能再解析一次——否则它读到
 	// EOF，msg_ids/items 全丢，所有 gateway ack 恒 400 invalid body。

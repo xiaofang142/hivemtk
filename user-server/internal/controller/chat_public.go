@@ -192,6 +192,23 @@ func (ctrl *ChatPublicController) GetMessages(c *gin.Context) {
 		return
 	}
 
+	if afterIDRaw, ok := c.GetQuery("after_id"); ok {
+		afterID, err := strconv.ParseUint(afterIDRaw, 10, 64)
+		if err != nil {
+			response.Error(c, http.StatusBadRequest, response.ErrInvalidParams)
+			return
+		}
+		messages, total, err := ctrl.visitorSvc.GetMessagesAfterID(
+			c.Request.Context(), channelID, visitorID, sessionID, uint(afterID), 50,
+		)
+		if err != nil {
+			response.Error(c, http.StatusBadRequest, safeError(c, err, "获取消息失败，请稍后重试"))
+			return
+		}
+		response.SuccessWithList(c, messages, total)
+		return
+	}
+
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "50"))
 	if page < 1 {

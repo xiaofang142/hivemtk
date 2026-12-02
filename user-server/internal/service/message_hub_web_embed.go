@@ -27,8 +27,8 @@ import (
 
 // DeliverWebEmbedOutbound 把一条 web_embed 出站 hub 行投递到访客会话。
 //
-// 会话定位两级：ConversationID 非空按 chat session_id 精确找；找不到（或为空）
-// 回退到该渠道最近一条未结束会话（与访客离线续接同一套排序口径）。
+// 会话定位要求 ConversationID 和 AccountID 精确匹配；缺少任一方都不投递，
+// 避免错误消息回退到另一个访客的会话。
 func (s *MessageHubService) DeliverWebEmbedOutbound(ctx context.Context, msg *model.MessageHub) error {
 	if msg == nil {
 		return errors.New("nil hub message")

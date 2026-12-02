@@ -790,11 +790,6 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		_ = s.sessionRepo.UpdateLastMessage(ctx, session.ID, handleResult.Reply, "ai")
 		// 收件箱首行跟随出站回复；未读数不变、总数 +1。
 		s.syncOutboundToInbox(ctx, session, handleResult.Reply, "ai")
-
-		// T2：引用随回复完整落定后的尾帧下发（RAGFlow 式 reference 范式，
-		// 复用 message 帧不新增 type，旧前端忽略未知字段）。
-		if len(handleResult.Citations) > 0 {
-		}
 	}
 
 	if len(handleResult.Cards) > 0 {
@@ -880,17 +875,29 @@ func (s *VisitorChatService) GetMessages(ctx context.Context, channelID, visitor
 	return s.messageRepo.GetBySessionID(ctx, sessionID, page, pageSize)
 }
 
+// GetMessagesAfterID 访客获取指定消息 ID 之后的新消息。
+func (s *VisitorChatService) GetMessagesAfterID(ctx context.Context, channelID, visitorID, sessionID string, afterID uint, limit int) ([]*model.SessionMessage, int64, error) {
+	if _, err := s.GetSessionByVisitorSessionID(ctx, channelID, visitorID, sessionID); err != nil {
+		return nil, 0, err
+	}
+	return s.messageRepo.GetBySessionIDAfterID(ctx, sessionID, afterID, limit)
+}
+
 // GetLatestActiveSession 获取访客最近一次未结束会话（用于离线消息续接）
 //
-// channelID 入参既可能是 channel_id 也可能是 app_key，
-// 这里统一通过 resolveChannel 归一化为 channel_id 后再查询。
+// channelID 入参既可能是 channel_id 也可能是 app_key；查询键统一使用
+// 渠道绑定的 channel_accounts.id，与 OpenSession 创建会话时保持一致。
 func (s *VisitorChatService) GetLatestActiveSession(ctx context.Context, channelID, visitorID string) (*model.CustomerSession, error) {
 	channel, err := s.resolveChannel(ctx, channelID)
 	if err != nil {
 		return nil, nil
 	}
+	accountID, err := s.visitorAccountKey(ctx, channel)
+	if err != nil {
+		return nil, err
+	}
 	session, err := s.sessionRepo.GetLatestActiveByPlatformAccountUser(ctx,
-		model.PlatformWebEmbed, channel.ChannelID, visitorID,
+		model.PlatformWebEmbed, accountID, visitorID,
 		[]model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed},
 	)
 	if err != nil {

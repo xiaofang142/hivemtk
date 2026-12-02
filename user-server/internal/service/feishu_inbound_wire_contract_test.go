@@ -8,6 +8,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"hivemtk-user/internal/model"
@@ -19,6 +20,38 @@ func feishuTextEventBody(msgID, createTime string) []byte {
 		`"event":{"sender":{"sender_id":{"open_id":"ou_1"},"sender_type":"user"},` +
 		`"message":{"message_id":"` + msgID + `","chat_id":"oc_shape","chat_type":"p2p",` +
 		`"message_type":"text","create_time":` + createTime + `,"content":"{\"text\":\"官方形状\"}"}}}`)
+}
+
+// 只信任官方发送者类型；应用消息和缺失类型不得伪装成客户消息。
+func TestFeishuInbound_SenderDirection(t *testing.T) {
+	db := setupChannelFullDB(t)
+	svc := NewWebhookService()
+	t.Cleanup(func() { svc.Stop(context.Background()) })
+	cases := []struct {
+		name, senderType, want string
+	}{
+		{"user", "user", "customer"},
+		{"app", "app", "agent"},
+		{"missing", "", "unknown"},
+		{"invalid", "unrecognized", "unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msgID := "om_direction_" + tc.name
+			raw := strings.Replace(string(feishuTextEventBody(msgID, `"1609073151345"`)), `"sender_type":"user"`, `"sender_type":"`+tc.senderType+`"`, 1)
+			raw = strings.Replace(raw, `"oc_shape"`, `"oc_shape_`+tc.name+`"`, 1)
+			if _, err := svc.dispatchFeishu(context.Background(), "1", &ParsedPayload{}, []byte(raw)); err != nil {
+				t.Fatal(err)
+			}
+			var row model.MessageHub
+			if err := db.Where("msg_id = ?", msgID).First(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+			if row.Extra["sender_type"] != tc.want {
+				t.Fatalf("发送者类型应为 %q，实际 Extra=%v", tc.want, row.Extra)
+			}
+		})
+	}
 }
 
 func TestFeishuInbound_OfficialPayloadShape(t *testing.T) {

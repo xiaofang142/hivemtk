@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
@@ -49,8 +48,7 @@ type Client struct {
 	agentName string
 	// tenantID 连接归属租户：
 	// 握手时从 JWT 租户 claim 绑定，推送按租户过滤（0=off 模式/系统广播）
-	tenantID          uint
-	onConnectInflight atomic.Bool
+	tenantID uint
 	// done 连接关闭信号：Close 只关它，绝不 close(send)。
 	// send 会被多个 goroutine 并发投递（广播/单播/心跳），close(send) 与并发发送
 	// 竞争就是 "send on closed channel" panic；写泵改为监听 done 退出。
@@ -92,24 +90,6 @@ func (c *Client) trySend(payload []byte) bool {
 	case <-c.done:
 		return false
 	default:
-		return false
-	}
-}
-
-// sendWithTimeout 缓冲满时最多等 d；连接关闭/超时返回 false。
-// 用于离线补发等地需要知道"这帧到底进没进发送队列"的场景。
-func (c *Client) sendWithTimeout(payload []byte, d time.Duration) bool {
-	if c.isClosed() {
-		return false
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case c.send <- payload:
-		return true
-	case <-c.done:
-		return false
-	case <-timer.C:
 		return false
 	}
 }

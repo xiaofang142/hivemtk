@@ -80,23 +80,19 @@ func (r *SessionMessageRepository) MarkDeliveredAt(ctx context.Context, messageI
 		Where("id = ?", messageID).Update("delivered_at", &at).Error
 }
 
-// FindDeliverableWebEmbedSession 定位可直投的网页客服会话：
-// ConversationID 非空先按 chat session_id 精确找；未命中（或为空）回退到该渠道
-// 最近一条未结束会话（与访客离线续接同一套排序口径）。
+// FindDeliverableWebEmbedSession 定位可直投的网页客服会话。
+// 出站消息必须同时匹配 chat session_id 与渠道账号，避免投递到其他访客的会话。
 func (r *MessageHubRepository) FindDeliverableWebEmbedSession(ctx context.Context, conversationID, accountID string) (*model.CustomerSession, error) {
 	if r == nil || r.db == nil {
 		return nil, errWebEmbedRepoUnavailable
 	}
-	var session model.CustomerSession
-	db := r.db.WithContext(ctx)
-	err := db.Where("platform = ? AND session_id = ?", model.PlatformWebEmbed, conversationID).
-		First(&session).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = db.Where("platform = ? AND account_id = ?", model.PlatformWebEmbed, accountID).
-			Where("status NOT IN ?", []model.SessionStatus{model.SessionStatusResolved, model.SessionStatusClosed}).
-			Order("last_message_at DESC NULLS LAST, created_at DESC").
-			First(&session).Error
+	if conversationID == "" || accountID == "" {
+		return nil, gorm.ErrRecordNotFound
 	}
+	var session model.CustomerSession
+	err := r.db.WithContext(ctx).
+		Where("platform = ? AND session_id = ? AND account_id = ?", model.PlatformWebEmbed, conversationID, accountID).
+		First(&session).Error
 	if err != nil {
 		return nil, err
 	}

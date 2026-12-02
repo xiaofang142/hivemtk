@@ -116,6 +116,101 @@ describe('uplink durable outbox', () => {
     expect(up.buffers.has('account-a|conversation-a')).toBe(false);
   });
 
+  it.each(['missing ack', 'retry ack', 'HTTP 400', 'network failure'])(
+    'automatically retries after %s without another enqueue or manual flush', async (failure) => {
+      installStorage();
+      const up = new Uplink({
+        channel: 'douyin',
+        getConfig: async () => config(),
+        retryOpts: { maxRetries: 0, retryBaseMs: 10 },
+      });
+      const pending = message('retry-without-new-traffic');
+      up.enqueue(pending);
+      if (failure === 'HTTP 400' || failure === 'network failure') {
+        postIngest.mockRejectedValueOnce(Object.assign(new Error(failure), {
+          nonRetryable: failure === 'HTTP 400',
+        }));
+      } else {
+        postIngest.mockResolvedValueOnce({
+          acks: failure === 'retry ack' ? [{ event_id: pending.event_id, status: 'retry' }] : [],
+        });
+      }
+      postIngest.mockResolvedValueOnce({ acks: [{ event_id: pending.event_id, status: 'accepted' }] });
+
+      await up.flushAll();
+      await vi.advanceTimersByTimeAsync(9);
+      expect(postIngest).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(postIngest).toHaveBeenCalledTimes(2);
+      expect(postIngest.mock.calls[1][1].messages[0].event_id).toBe(pending.event_id);
+      expect(up.buffers.has('account-a|conversation-a')).toBe(false);
+    },
+  );
+
+  it('delivers messages queued during an in-flight request without another manual flush', async () => {
+    installStorage();
+    let resolvePost;
+    postIngest.mockImplementationOnce(() => new Promise((resolve) => { resolvePost = resolve; }));
+    const up = new Uplink({
+      channel: 'douyin',
+      getConfig: async () => config(),
+      retryOpts: { maxRetries: 0, retryBaseMs: 10 },
+    });
+    const first = message('already-sending');
+    const second = message('arrived-while-sending');
+    up.enqueue(first);
+    const flush = up.flushAll();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(postIngest).toHaveBeenCalledTimes(1);
+    up.enqueue(second);
+    postIngest.mockResolvedValueOnce({ acks: [{ event_id: second.event_id, status: 'accepted' }] });
+    resolvePost({ acks: [{ event_id: first.event_id, status: 'accepted' }] });
+    await flush;
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(postIngest).toHaveBeenCalledTimes(2);
+    expect(postIngest.mock.calls[1][1].messages.map((item) => item.event_id)).toEqual([second.event_id]);
+    expect(up.buffers.has('account-a|conversation-a')).toBe(false);
+  });
+
+  it('backs off consecutive retries instead of repeatedly using the first delay', async () => {
+    installStorage();
+    const up = new Uplink({
+      channel: 'douyin',
+      getConfig: async () => config(),
+      retryOpts: { maxRetries: 0, retryBaseMs: 10 },
+    });
+    const pending = message('retry-twice');
+    up.enqueue(pending);
+    postIngest.mockResolvedValueOnce({ acks: [] }).mockResolvedValueOnce({ acks: [] })
+      .mockResolvedValueOnce({ acks: [{ event_id: pending.event_id, status: 'accepted' }] });
+
+    await up.flushAll();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(postIngest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(19);
+    expect(postIngest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(postIngest).toHaveBeenCalledTimes(3);
+    expect(up.buffers.has('account-a|conversation-a')).toBe(false);
+  });
+
+  it('pauses pending messages after an account switch without scheduling repeated attempts', async () => {
+    installStorage();
+    const getConfig = vi.fn(async () => config('account-new'));
+    const up = new Uplink({ channel: 'douyin', getConfig, retryOpts: { retryBaseMs: 10 } });
+    up.enqueue(message('keep-for-original-account'));
+    await up.flushAll();
+    const configReads = getConfig.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(60000);
+
+    expect(postIngest).not.toHaveBeenCalled();
+    expect(getConfig).toHaveBeenCalledTimes(configReads);
+    expect(up.buffers.get('account-a|conversation-a').items).toHaveLength(1);
+  });
+
   it('restores the original event_id from storage after an instance restart', async () => {
     const values = installStorage();
     const first = message('restart-me');

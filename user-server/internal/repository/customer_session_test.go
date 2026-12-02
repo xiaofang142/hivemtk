@@ -790,6 +790,36 @@ func TestSessionMessageRepository_GetBySessionID(t *testing.T) {
 	}
 }
 
+// TestSessionMessageRepository_GetBySessionIDAfterID 轮询只返回游标之后的新消息，避免固定取第一页漏掉第 50 条之后的回复。
+func TestSessionMessageRepository_GetBySessionIDAfterID(t *testing.T) {
+	_, messageRepo, _, _, _, _ := setupCustomerSessionRepositories(t)
+	ctx := context.Background()
+
+	ids := make([]uint, 0, 3)
+	for i := 1; i <= 3; i++ {
+		message := &model.SessionMessage{
+			SessionID:  "session-cursor",
+			Content:    string(rune('A' + i - 1)),
+			SenderType: "agent",
+		}
+		if err := messageRepo.Create(ctx, message); err != nil {
+			t.Fatalf("创建游标测试消息失败: %v", err)
+		}
+		ids = append(ids, message.ID)
+	}
+
+	messages, total, err := messageRepo.GetBySessionIDAfterID(ctx, "session-cursor", ids[0], 50)
+	if err != nil {
+		t.Fatalf("按游标获取消息失败: %v", err)
+	}
+	if total != 2 || len(messages) != 2 {
+		t.Fatalf("应只返回游标之后的两条消息: total=%d len=%d", total, len(messages))
+	}
+	if messages[0].ID != ids[1] || messages[1].ID != ids[2] {
+		t.Fatalf("消息必须按主键递增返回: got=%d,%d", messages[0].ID, messages[1].ID)
+	}
+}
+
 // TestSessionMessageRepository_MarkAsRead 测试标记消息已读
 func TestSessionMessageRepository_MarkAsRead(t *testing.T) {
 	_, messageRepo, _, _, _, _ := setupCustomerSessionRepositories(t)

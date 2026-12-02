@@ -452,17 +452,19 @@ export class Uplink {
       }
       if (result.retryItems.length) {
         this.metrics.requeued += result.retryItems.length;
-        this._scheduleRetry(key, buf);
       } else {
         buf.retryAttempt = 0;
       }
       if (!buf.items.length) this.buffers.delete(key);
+      // 请求期间新入队的消息也需继续投递；不同身份的记录仍留待身份恢复。
+      return buf.items.some((item) => !this._isSettled(item)
+        && (!item.__uplinkScope || isSameScope(item.__uplinkScope, identity)));
     } catch (error) {
       // 4xx 也没有逐条终态 ACK，不能把整批当作安全丢弃；统一保留并退避。
       const restored = buf.items.filter((item) => !this._isSettled(item));
       this.metrics.requeued += restored.length;
-      this._scheduleRetry(key, buf);
       log.warn(`uplink flush 失败，${restored.length} 条保留待重传`, String(error?.message || error));
+      return restored.length > 0;
     }
   }
 
@@ -473,6 +475,8 @@ export class Uplink {
     const run = this._flushOnce(key, buf);
     buf.inFlight = run.finally(() => {
       if (this.buffers.get(key) === buf) buf.inFlight = null;
+    }).then((shouldRetry) => {
+      if (shouldRetry && this.buffers.get(key) === buf) this._scheduleRetry(key, buf);
     });
     return buf.inFlight;
   }

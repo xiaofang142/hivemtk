@@ -168,6 +168,31 @@ func (r *SessionMessageRepository) GetBySessionID(ctx context.Context, sessionID
 	return messages, total, err
 }
 
+// GetBySessionIDAfterID 获取游标之后的消息，按主键递增，供访客增量轮询使用。
+func (r *SessionMessageRepository) GetBySessionIDAfterID(ctx context.Context, sessionID string, afterID uint, limit int) ([]*model.SessionMessage, int64, error) {
+	if r == nil || r.db == nil {
+		return nil, 0, errSessionMessageUnavailable
+	}
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Model(&model.SessionMessage{}).
+			Where("session_id = ? AND id > ?", sessionID, afterID)
+	}
+	var total int64
+	if err := base().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var messages []*model.SessionMessage
+	err := base().Order("id ASC").Limit(limit).Find(&messages).Error
+	return messages, total, err
+}
+
 // ListBySessionIDsBatch 批量按多个 session_id 取消息，返回按 session_id 分组的 map（CC- N+1 优化）
 //
 // 单次 SQL 拉取所有 session 的消息，service 层按 session_id 分桶，

@@ -304,6 +304,34 @@ func TestIngress_EventIDAndChannel(t *testing.T) {
 	}
 }
 
+// 消息回调声明客户方向；机器人入退群事件不得被当成客户发言。
+func TestIngress_SenderDirection(t *testing.T) {
+	cases := []struct {
+		name, raw, want string
+	}{
+		{"group at", groupEventJSON, "customer"},
+		{"group", `{"op":0,"t":"GROUP_MESSAGE_CREATE","d":{"id":"m1","group_openid":"g1","author":{"member_openid":"u1"},"content":"hi"}}`, "customer"},
+		{"c2c", `{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m2","user_openid":"u1","content":"hi"}}`, "customer"},
+		{"bot invited", `{"id":"e1","op":0,"t":"GROUP_ADD_ROBOT","d":{"group_openid":"g1","op_member_openid":"u1"}}`, "system"},
+		{"bot removed", `{"id":"e2","op":0,"t":"GROUP_DEL_ROBOT","d":{"group_openid":"g1","op_member_openid":"u1"}}`, "system"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, err := ParseEvent([]byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &fakeIngressHandler{}
+			if err := e.Ingress(context.Background(), h, "9"); err != nil {
+				t.Fatal(err)
+			}
+			if h.event == nil || h.event.SenderType != tc.want {
+				t.Fatalf("发送者类型应为 %q，实际事件 %+v", tc.want, h.event)
+			}
+		})
+	}
+}
+
 func TestIngress_NilHandlerOrNonMessage(t *testing.T) {
 	e, _ := ParseEvent([]byte(`{"id":"x","op":0,"t":"FRIEND_ADD","d":{}}`))
 	if err := e.Ingress(context.Background(), nil, "1"); err != nil {

@@ -135,7 +135,7 @@ func TestUpdateAcceptsEveryScalarJSONShape(t *testing.T) {
 		raw   string // 请求体里 value 的 JSON 字面量
 		want  string // 期望落库的字符串
 	}{
-		{"int 数字载荷（前端 el-input-number 的形状）", "bridge", "ingest_max_body_bytes", "8388608", "8388608"},
+		{"int 数字载荷（前端 el-input-number 的形状）", "knowledge", "max_upload_file_size", "8388608", "8388608"},
 		{"int 字符串载荷", "bridge", "ingest_max_messages", "500", "500"},
 		{"float 数字载荷", "agent_llm", "temperature", "0.7", "0.7"},
 		{"duration 数字载荷（裸数字按秒）", "bridge", "online_grace_window", "30", "30"},
@@ -143,7 +143,7 @@ func TestUpdateAcceptsEveryScalarJSONShape(t *testing.T) {
 		{"bool 布尔载荷（前端 el-switch 的形状）", "cache", "faq_answer_enabled", "false", "false"},
 		{"bool 字符串载荷", "cache", "faq_answer_enabled", `"true"`, "true"},
 		{"string 字符串载荷", "lead", "industry_profile", `"制造业咨询"`, "制造业咨询"},
-		{"大整数不许变成指数记法", "bridge", "ingest_max_body_bytes", "67108864", "67108864"},
+		{"大整数不许变成指数记法", "knowledge", "max_upload_file_size", "67108864", "67108864"},
 	}
 	for _, tc := range cases {
 		code, msg := putValue(t, r, tc.group, tc.key, tc.raw)
@@ -161,7 +161,7 @@ func TestUpdateAcceptsEveryScalarJSONShape(t *testing.T) {
 // 「什么都收下」和「只收标量」在这份用例里长得一样。
 func TestUpdateRejectsNonScalarAndUnparsablePayloads(t *testing.T) {
 	r, db, _ := newConfigParamWriteFixture(t)
-	const group, key = "bridge", "ingest_max_body_bytes"
+	const group, key = "bridge", "ingest_max_messages"
 	before := storedValue(t, db, group, key)
 
 	cases := []struct {
@@ -185,6 +185,30 @@ func TestUpdateRejectsNonScalarAndUnparsablePayloads(t *testing.T) {
 		if got := storedValue(t, db, group, key); got != before {
 			t.Errorf("%s：被拒之后库里值却变了：%q → %q", tc.name, before, got)
 		}
+	}
+}
+
+func TestUpdateRejectsRetiredIngestBodyLimit(t *testing.T) {
+	r, db, _ := newConfigParamWriteFixture(t)
+	const group, key = "bridge", "ingest_max_body_bytes"
+	before := storedValue(t, db, group, key)
+	code, msg := putValue(t, r, group, key, "8388608")
+	if code == 0 {
+		t.Fatal("已下架的请求体上限仍可编辑")
+	}
+	if !strings.Contains(msg, "下架") {
+		t.Errorf("拒绝理由应说明已下架，实际 %q", msg)
+	}
+	if got := storedValue(t, db, group, key); got != before {
+		t.Errorf("被拒后历史值改变：%q → %q", before, got)
+	}
+	var n int64
+	if err := db.Model(&model.ConfigParamAuditLog{}).
+		Where("param_group = ? AND param_key = ?", group, key).Count(&n).Error; err != nil {
+		t.Fatalf("查审计失败：%v", err)
+	}
+	if n != 0 {
+		t.Errorf("被拒的下架参数产生了 %d 条写入审计", n)
 	}
 }
 
@@ -291,7 +315,7 @@ func TestBulkResetGroup(t *testing.T) {
 	const group = "bridge"
 	// 先把两条改成各自 min（合法、但偏离默认），重置才有的可回。
 	// 顺带确认越界值进不去——否则下面「回到默认」可能是「压根没写进去」的假绿。
-	for key, v := range map[string]string{"ingest_max_messages": "10", "online_grace_window": "5"} {
+	for key, v := range map[string]string{"ingest_max_messages": "10", "online_grace_window": "10"} {
 		if code, msg := putValue(t, r, group, key, v); code != 0 {
 			t.Fatalf("前置写入 %s=%s 失败 code=%d msg=%q", key, v, code, msg)
 		}
@@ -306,7 +330,7 @@ func TestBulkResetGroup(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("整组重置失败 code=%d msg=%q", code, msg)
 	}
-	for key, want := range map[string]string{"ingest_max_messages": "200", "online_grace_window": "15"} {
+	for key, want := range map[string]string{"ingest_max_messages": "200", "online_grace_window": "30"} {
 		if got := storedValue(t, db, group, key); got != want {
 			t.Errorf("整组重置后 %s = %q，期望默认 %q", key, got, want)
 		}

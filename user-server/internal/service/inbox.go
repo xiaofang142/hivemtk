@@ -121,6 +121,9 @@ func inboxCustomerName(msg *model.MessageHub) string {
 		if peer := inboxPeerName(msg); peer != "" {
 			return peer
 		}
+		if group := inboxGroupName(msg); group != "" {
+			return group
+		}
 		return humanConversationTitle(msg.ConversationID)
 	}
 	name := msg.SenderName
@@ -139,6 +142,14 @@ func inboxPeerName(msg *model.MessageHub) string {
 	}
 	peer, _ := msg.Extra["ctx.peer_name"].(string)
 	return strings.TrimSpace(peer)
+}
+
+func inboxGroupName(msg *model.MessageHub) string {
+	if msg == nil || msg.Extra == nil {
+		return ""
+	}
+	group, _ := msg.Extra["group_name"].(string)
+	return strings.TrimSpace(group)
 }
 
 // inboxCustomerAvatar 会话列表客户头像（M-2 客户头像链路，2026-11-11）：
@@ -978,7 +989,7 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 			Platform:       platform,
 			AccountID:      accountID,
 			CustomerID:     customerID,
-			CustomerName:   cleanConversationTitle(conversationID),
+			CustomerName:   humanConversationTitle(conversationID),
 			ConversationID: conversationID,
 			LastMessageAt:  time.Now(),
 		})
@@ -995,6 +1006,9 @@ func (s *InboxService) reconcileSyncGapConversation(ctx context.Context, platfor
 	customerName := ""
 	if latest.IsGroup {
 		customerName = inboxPeerName(latest)
+		if customerName == "" {
+			customerName = inboxGroupName(latest)
+		}
 		if customerName == "" {
 			customerName = humanConversationTitle(conversationID)
 		}

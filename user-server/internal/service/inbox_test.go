@@ -56,6 +56,76 @@ func mkMsg(suffix string) *model.MessageHub {
 	}
 }
 
+func TestInboxCustomerName(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  *model.MessageHub
+		want string
+	}{
+		{
+			name: "group peer name takes precedence",
+			msg: &model.MessageHub{
+				IsGroup:        true,
+				ConversationID: "group-key",
+				SenderName:     "成员昵称",
+				Extra:          model.JSONMap{"ctx.peer_name": "群上下文名", "group_name": "群来源名"},
+			},
+			want: "群上下文名",
+		},
+		{
+			name: "group name precedes sender name",
+			msg: &model.MessageHub{
+				IsGroup:        true,
+				ConversationID: "group-key",
+				SenderName:     "成员昵称",
+				Extra:          model.JSONMap{"group_name": " 群来源名 "},
+			},
+			want: "群来源名",
+		},
+		{
+			name: "platform group key is not a display name",
+			msg: &model.MessageHub{
+				IsGroup:        true,
+				ConversationID: "0|com.tencent.mm|thread|10291",
+				SenderName:     "成员昵称",
+			},
+			want: "",
+		},
+		{
+			name: "direct message uses sender name",
+			msg: &model.MessageHub{
+				ConversationID: "direct-key",
+				SenderName:     "联系人昵称",
+			},
+			want: "联系人昵称",
+		},
+		{
+			name: "platform direct key is not a display name",
+			msg: &model.MessageHub{
+				ConversationID: "0|com.tencent.mm|thread|10291",
+				SenderID:       "0|com.tencent.mm|thread|10291",
+			},
+			want: "",
+		},
+		{
+			name: "human-readable title remains available",
+			msg: &model.MessageHub{
+				ConversationID: "Alice's chat",
+				SenderID:       "Alice's chat",
+			},
+			want: "Alice's chat",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inboxCustomerName(tc.msg); got != tc.want {
+				t.Errorf("inboxCustomerName() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // 1. 创建新会话
 func TestUpsertFromMessage_NewConversation(t *testing.T) {
 	svc, db := newInboxService(t)

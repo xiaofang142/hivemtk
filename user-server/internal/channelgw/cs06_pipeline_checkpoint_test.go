@@ -231,7 +231,7 @@ func cg06NewLLM(t *testing.T) *llm.Dispatcher {
 	disp := llm.NewDispatcher(llm.NewLLMService())
 	disp.AddProvider(llm.ProviderConfig{
 		Name: "fake-cs06", APIKey: "test", BaseURL: srv.URL,
-		APIType: "openai", Model: "fake", Enabled: true,
+		APIType: "openai", Model: "fake", Enabled: true, AllowPrivateBaseURL: true,
 	})
 	for _, sc := range []llm.DispatchScenario{
 		llm.ScenarioSOPReply, llm.ScenarioObjection, llm.ScenarioFriendlyChat,
@@ -376,6 +376,7 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 	ws := service.NewWebhookService()
 	t.Cleanup(func() { ws.Stop(context.Background()) })
 	ws.SetSmartOrchestrator(context.Background(), orch)
+	ws.SetSalesEngine(context.Background(), engine)
 	// 生产 AITrigger 接线（router.go:780 同款）：AI 触发不再走 fake，走真 TriggerInboundAI。
 	drain := newCG06AIDrain(ws)
 	ingress.SetAITrigger(drain)
@@ -930,7 +931,7 @@ func TestCS06_PipelineReplayAndSendFailure_Negatives(t *testing.T) {
 		convF = "cs06-conv-fail"
 		custF = "cs06-openid-fail"
 	)
-	failAccount := cg06AccountA1 + "-unknown"
+	failAccount := "999999999"
 	failCtx := localBridgeSubmitContext(t, ctx, cg06Channel, failAccount)
 	if _, err := p.IngestBatch(failCtx, []*model.MessageEvent{cg06Frame(evtF, convF, custF, failAccount, "物流多久到").ToEvent("ws")}); err != nil {
 		t.Fatalf("失败负例入站失败: %v", err)

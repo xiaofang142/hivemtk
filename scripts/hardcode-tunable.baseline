@@ -499,3 +499,11 @@ LeadNotifyDefaultMaxAttempts
 MaxTrendDays
 MaxTopK
 MaxCrawlSuggestSeeds
+
+# ── 2026-12-01 四仓续审：gateway 固定请求体安全边界，刻意**不入库** ────────────
+# HTTPIngestMaxBodySize 是 gateway 真实请求流的固定 4 MiB 上限，与鉴权识别码扫描
+# 边界一致；旧 ingest_max_body_bytes 的唯一读取口已随旧 HTTP ingest 入口删除。
+# 单边调大只会造成鉴权扫描与处理器边界分叉。变更须统一全局 body、鉴权扫描和
+# gateway 三层限制，并验证恰好上限/超限与未知或谎报 Content-Length 的实际流。
+# 本次只用同值常量替换现行字面量，不恢复死参数，不扩大扫描器豁免或刷新基线。
+HTTPIngestMaxBodySize

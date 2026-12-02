@@ -10,11 +10,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
-
-	"gorm.io/gorm"
 )
 
-// bridgeAccountLookup / bridgeChannelLookup 只取授权所需的只读方法，便于单测注入。
 type bridgeAccountLookup interface {
 	GetByID(ctx context.Context, tenantID, id uint) (*model.ChannelAccount, error)
 }
@@ -23,23 +20,20 @@ type bridgeChannelLookup interface {
 	GetByID(ctx context.Context, tenantID, id uint) (*model.Channel, error)
 }
 
-// NewBridgeAccountOutboundAuthorizer 校验桥接渠道发消息的租户与账号归属。
-//
-// 桥接私信发送只要求「本租户的启用账号 + 渠道匹配」，不依赖电商能力矩阵里的
-// merchant_connections / capability_evidences；退款、售后、直接调用平台 API 等
-// 外部写操作仍走 capregistry 的严格证据门禁。
 func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
-	return newBridgeAccountOutboundAuthorizer(
+	return NewBridgeAccountOutboundAuthorizerWithRepositories(
 		repository.NewChannelAccountRepository(),
 		repository.NewChannelRepository(),
 	)
 }
 
-// NewBridgeAccountOutboundAuthorizerForDB 用显式句柄构造，供启动期后台任务使用。
-func NewBridgeAccountOutboundAuthorizerForDB(gormDB *gorm.DB) BridgeCapabilityAuthorizer {
+func NewBridgeAccountOutboundAuthorizerWithRepositories(
+	accounts repository.ChannelAccountRepository,
+	channels repository.ChannelRepository,
+) BridgeCapabilityAuthorizer {
 	return newBridgeAccountOutboundAuthorizer(
-		repository.NewChannelAccountRepositoryWithDB(gormDB),
-		repository.NewChannelRepositoryWithDB(gormDB),
+		accounts,
+		channels,
 	)
 }
 
@@ -70,6 +64,19 @@ func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, channels b
 		ch, err := channels.GetByID(ctx, tenantID, acc.ChannelID)
 		if err != nil {
 			return bridgeAuthDenied("capability_storage_unavailable")
+		}
+		if ch == nil {
+			if globals, ok := channels.(interface {
+				GetGlobalByID(context.Context, uint) (*model.Channel, error)
+			}); ok {
+				ch, err = globals.GetGlobalByID(ctx, acc.ChannelID)
+				if err != nil {
+					return bridgeAuthDenied("capability_storage_unavailable")
+				}
+				if ch != nil && (ch.TenantID != repository.ChannelGlobalTenantID || ch.ID != acc.ChannelID) {
+					return bridgeAuthDenied("account_channel_mismatch")
+				}
+			}
 		}
 		if ch == nil || NormalizeChannelType(ch.Code) != normalized {
 			return bridgeAuthDenied("account_channel_mismatch")

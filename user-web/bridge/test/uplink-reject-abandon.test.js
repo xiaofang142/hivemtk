@@ -1,8 +1,8 @@
 // M-1（2026-11-11）上报 ack 收口：服务端明确拒绝的消息不得无限重传。
 // 三类响应结果分账：accepted / duplicate → confirmed（终态）；
 // rejected（accepted=false 且非 duplicate）→ abandoned 放弃集合（不回插、不再上行）；
-// HTTP 4xx（fetchWithRetry 标 nonRetryable）→ 整批放弃不回插；
-// 仅瞬态故障（网络失败/5xx/429/408/超时）保留 B4 回插重传。
+// HTTP 4xx 没有逐条终态 ACK，整批保留并退避重试；
+// 缺失 ACK、retry ACK 和网络故障同样保留待重传。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Uplink } from '../src/core/uplink.js';
 

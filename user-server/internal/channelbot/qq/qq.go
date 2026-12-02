@@ -728,9 +728,19 @@ func (e *Event) Ingress(ctx context.Context, h core.IngressHandler, accountID st
 		return nil
 	}
 	event := inbound.ToMessageEvent(accountID)
+	// Ingress 只在 webhook 验签通过且 ToInbound 识别出官方消息事件后调用。
+	// 消息事件的发送方因此是客户；机器人入群/退群是平台事件，不能伪装成客户
+	// 消息进入 AI。未知的未来事件继续保持空值并由中台归一为 unknown，fail-closed。
+	switch event.EventType {
+	case "", model.EventTypeMessageReceived:
+		event.SenderType = "customer"
+	case model.EventTypeBotInvited, model.EventTypeBotRemoved:
+		event.SenderType = "system"
+	}
 	if event.Extra == nil {
 		event.Extra = map[string]any{}
 	}
+	event.Extra["sender_type"] = event.SenderType
 	// 官方 QQ webhook 传的是 qq_accounts.id，显式声明平台命名空间；
 	// 统一 gateway/桥接/SageX 传 channel_accounts.id，声明 channel。
 	event.Extra["account_namespace"] = "platform"

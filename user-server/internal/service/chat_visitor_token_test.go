@@ -143,6 +143,46 @@ func TestVisitorChatService_OpenSessionTokenUsesResolvedRequestReference(t *test
 	}
 }
 
+func TestVisitorChatService_GetLatestActiveSessionUsesLinkedAccountKey(t *testing.T) {
+	svc, _ := newVisitorTokenTestService(t)
+	const channelID = "visitor-token-channel"
+	const visitorID = "latest-active-account-key"
+
+	sessionID, _ := openFreshSession(t, svc, channelID, visitorID)
+	got, err := svc.GetLatestActiveSession(context.Background(), channelID, visitorID)
+	if err != nil {
+		t.Fatalf("GetLatestActiveSession 失败: %v", err)
+	}
+	if got == nil || got.SessionID != sessionID {
+		t.Fatalf("必须按创建会话时的 linked_account_id 找到会话: got=%+v want=%s", got, sessionID)
+	}
+}
+
+// TestVisitorChatService_GetMessagesAfterID 访客增量查询必须先校验会话归属，再只返回游标之后的消息。
+func TestVisitorChatService_GetMessagesAfterID(t *testing.T) {
+	svc, _ := newVisitorTokenTestService(t)
+	const channelID = "visitor-token-channel"
+	const visitorID = "messages-after-id"
+	sessionID, _ := openFreshSession(t, svc, channelID, visitorID)
+
+	ids := make([]uint, 0, 3)
+	for _, content := range []string{"第一条", "第二条", "第三条"} {
+		message := &model.SessionMessage{SessionID: sessionID, Content: content, SenderType: "agent"}
+		if err := svc.messageRepo.Create(context.Background(), message); err != nil {
+			t.Fatalf("创建会话消息失败: %v", err)
+		}
+		ids = append(ids, message.ID)
+	}
+
+	messages, total, err := svc.GetMessagesAfterID(context.Background(), channelID, visitorID, sessionID, ids[0], 50)
+	if err != nil {
+		t.Fatalf("增量获取会话消息失败: %v", err)
+	}
+	if total != 2 || len(messages) != 2 || messages[0].ID != ids[1] || messages[1].ID != ids[2] {
+		t.Fatalf("增量查询必须只返回游标之后的消息: total=%d len=%d messages=%+v", total, len(messages), messages)
+	}
+}
+
 func TestVisitorChatService_ExchangeVisitorToken(t *testing.T) {
 	svc, database := newVisitorTokenTestService(t)
 	ctx := context.Background()

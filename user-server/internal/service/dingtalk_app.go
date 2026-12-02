@@ -161,6 +161,7 @@ func (s *DingTalkAppService) ReceiveMessage(ctx context.Context, accountID uint,
 		Channel:        model.ChannelDingTalk,
 		SenderID:       sender,
 		SenderName:     msg.SenderNick,
+		SenderType:     "customer",
 		MsgType:        msgType,
 		Content:        content,
 		ConversationID: msg.ConversationID,
@@ -168,7 +169,8 @@ func (s *DingTalkAppService) ReceiveMessage(ctx context.Context, accountID uint,
 		Timestamp:      dingTalkMessageTime(msg.CreateAt),
 		AIAgent:        agent,
 		Extra: map[string]any{
-			"account_id": fmt.Sprintf("%d", accountID),
+			"account_id":  fmt.Sprintf("%d", accountID),
+			"sender_type": "customer",
 			// 官方 msgId 是这条消息的稳定主键：中台据此跳过内容窗口去重（否则同一客户
 			// 五分钟内连发的第二条相同文本会被判重复丢掉，N-14），并参与出站回环识别。
 			"channel_msg_id":             msg.MsgID,

@@ -108,8 +108,11 @@ NOT_A_BATTERY = {
                 "重定向落盘；`mut_ingest_dedup_r23.py` 的代码里没有仓库内落点（只在 docstring 里"
                 "引用这一族），故它不进成员名单——这条登记同时是本门的一处口径盲区：argv 指进树内"
                 "的一次性读数不会有驱动归属",
+    "MenuRouteAudit": "`menu-route-role-audit.py` 经 `make audit-rbac-surface` 生成的菜单、路由守卫与"
+                      "前端调用图对账报告，不执行变异注码，不是常驻变异电池；默认落点在本族，"
+                      "每轮 `00-provenance.log` 自带 HEAD、事实源摘要和复现命令",
 }
-# P903／RouteTriage／MenuRouteAudit 三条旧豁免于 2026-11-10 归档清剿后删除。
+# P903／RouteTriage 旧登记于 2026-11-10 归档清剿后删除；MenuRouteAudit 因后续新报告重新登记。
 
 # 合并带进来的**他人泳道**常驻电池：它们确实把逐格产物写进仓库树，但驱动里没有身份发射点
 # （有的连族目录都还没在树里长出来）。补齐要改别人的驱动＋重跑别人的电池（每枚一趟 Go/vitest
