@@ -161,8 +161,6 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, tenant.DefaultTenantID, "douyin", "batchk-douyin")
 	seedCanonicalAccountReplyPolicy(t, db, tenant.DefaultTenantID, dyAccountID, c01ReplyAgentID)
 	dyBase := salesEntry()
-	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "batch-k-douyin")
-	seedCanonicalReplyPolicy(t, db, 1, dyAccountID, true, false)
 	dyEvt := &model.WebhookEvent{
 		TenantID: tenant.DefaultTenantID,
 		Platform: string(ChannelDouyin), EventID: dyEvtID, EventType: "message",
