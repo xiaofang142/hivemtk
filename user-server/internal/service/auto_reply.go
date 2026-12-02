@@ -2,10 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
-	"strings"
-
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -84,92 +80,4 @@ func (s *AutoReplyService) ReferLeadNotes(ctx context.Context, accountID uint, c
 		return nil
 	}
 	return notes
-}
-
-// ModuleGateDecision 双模块执行闸门的显式判定。
-// 未迁移与故障必须分开：故障不能因为「未绑定」而放行开启模块。
-type ModuleGateDecision int
-
-const (
-	ModuleGateUnmigrated ModuleGateDecision = iota // 仓储可用且查询确认未命中，维持 legacy 行为
-	ModuleGateEnabled                              // 明确启用
-	ModuleGateDisabled                             // 明确关闭（含账号停用/未绑定 Agent）
-	ModuleGateError                                // 解析或仓储故障，fail-closed
-)
-
-// ModuleGateInput 闸门判定的可注入输入，便于纯函数反例测试。
-type ModuleGateInput struct {
-	Bound     bool  // 是否解析到真实渠道账号主数据
-	LookupErr error // 解析/仓储查询错误
-	Status    int   // 账号状态，1 启用
-	AgentID   uint  // 对应模块的 Agent ID
-}
-
-func (d ModuleGateDecision) Enabled() bool {
-	return d == ModuleGateEnabled
-}
-
-// decideModuleGate 把解析结果归一为显式决策。
-func decideModuleGate(in ModuleGateInput) ModuleGateDecision {
-	if in.LookupErr != nil {
-		return ModuleGateError
-	}
-	if !in.Bound {
-		return ModuleGateUnmigrated
-	}
-	if in.Status != 1 || in.AgentID == 0 {
-		return ModuleGateDisabled
-	}
-	return ModuleGateEnabled
-}
-
-// resolveModuleGateDecision 统一解析账号并给出模块闸门决策。
-// 只有查询成功确认未命中的账号保留 legacy 兼容放行；解析/仓储故障一律 fail-closed。
-func resolveModuleGateDecision(ctx context.Context, accountID string, agentOf func(*model.ChannelAccount) uint) ModuleGateDecision {
-	repo := repository.NewChannelAccountRepository()
-	resolver := NewChannelResolver()
-	return resolveModuleGateDecisionWith(ctx, accountID, agentOf, repo, func(ctx context.Context, ref string) (*ResolvedChannelAccount, error) {
-		return resolver.ResolveByAccountRef(ctx, "", ref)
-	})
-}
-
-func resolveModuleGateDecisionWith(
-	ctx context.Context,
-	accountID string,
-	agentOf func(*model.ChannelAccount) uint,
-	repo repository.ChannelAccountRepository,
-	resolve func(context.Context, string) (*ResolvedChannelAccount, error),
-) ModuleGateDecision {
-	code := strings.TrimSpace(accountID)
-	if code == "" || repo == nil || !repo.Available() || resolve == nil {
-		return ModuleGateError
-	}
-	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 {
-		if tenant.IsMultiTenant() {
-			return ModuleGateError
-		}
-		tid = tenant.DefaultTenantID
-	}
-	resolved, err := resolve(ctx, code)
-	if err != nil {
-		if errors.Is(err, ErrChannelIdentityLegacyUnmatched) {
-			// 只有仓储可用且解析成功确认无匹配时，才保留 R8.4 的 legacy 放行。
-			return ModuleGateUnmigrated
-		}
-		return ModuleGateError
-	}
-	if resolved == nil || resolved.AccountID == 0 {
-		return ModuleGateError
-	}
-	if resolved.TenantID == 0 || resolved.TenantID != tid {
-		return ModuleGateError
-	}
-	acc, err := repo.GetByID(ctx, resolved.TenantID, resolved.AccountID)
-	if err != nil || acc == nil || acc.ID == 0 || acc.ID != resolved.AccountID || acc.TenantID != resolved.TenantID {
-		return ModuleGateError
-	}
-	return decideModuleGate(ModuleGateInput{
-		Bound: true, Status: acc.Status, AgentID: agentOf(acc),
-	})
 }

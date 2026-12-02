@@ -185,14 +185,16 @@
 - 出站账号维度修复提交 `8a3fd6ab9` 后，`go build -p 1 ./...` exit 0、35.651s，报告 `029-current-go-build-20261202-165108/`；`make vet` exit 0、57.680s，报告 `029-current-go-vet-20261202-165300/`。两次运行期间源码指纹未变化，复核时5527个指纹文件与当前工作树一致。
 - `make lint` exit 2、25.477s，报告 `029-current-go-lint-20261202-165411/`，运行期间源码指纹未变化。golangci-lint 2.14.0 / Go 1.27.4报告45项 `unused`，与此前 `f136a0fcc` 阶段记录的45项相同；这不是构建失败，也不能据此将lint记为通过。
 - `run.tests=false` 是当前生产代码门禁的既定配置。正在按真实调用链核对旧模块门禁、旧线索历史/尾判/归档及测试引用；没有关闭unused、添加nolint或改为扫描测试来绕过问题。
-- 修复后的完整 `make test-go` 已由同一监督脚本启动，限制 `GOMAXPROCS=2`、`GOFLAGS=-p=1`，使用本机8217专用PostgreSQL。当前等待自动完成结果，不以build、vet或定向通过替代该结果；此前76个顶层失败的全量记录仍保留。
+- 修复后的完整 `make test-go` exit 0、1175.892s，报告 `029-current-test-go-20261202-165618/`。限制 `GOMAXPROCS=2`、`GOFLAGS=-p=1`，使用本机8217专用PostgreSQL，运行期间源码指纹未变化。普通日志逐行复核166个包通过、35个包没有测试文件、零失败包；没有列出跳过明细，不能将监督summary的0计数解释为零跳过或没有测试。解析记录为同目录 `plain-output-summary.json`。此前76个顶层失败的记录保留；本次全量通过对应旧实现清理前的源码。
+- 首段移除旧 `ModuleGate*` 及渠道账号推断实现，将缺失、故障、身份漂移、独立绑定等有效场景迁移到当前 `AccountMessageGate.Decide`。`029-current-gate-cleanup-20261202-171918/` exit 0、27.950s，17顶层/44含子例通过、零失败/跳过、源码无漂移。
+- 首段后的 `make lint` 报告 `029-gate-cleanup-lint-20261202-172009/`，exit 2、36.119s、源码无漂移，unused从45项降至40项，剩余均为旧线索路径；lint仍未通过。后续源码修改须重新验证，不能沿用清理前build、vet和完整Go的通过结果。
 - 知识图谱刷新再次exit 1，`029-current-graphify-refresh.log` 为 `ModuleNotFoundError: No module named 'graphify'`；未安装依赖，未宣称图谱已更新。
 
 ## 任务与证据对应
 
 | 任务 | 已核对实现与证据 | 验收边界 |
 | --- | --- | --- |
-| T008、T009 | `TestAccountMessageGate_*` 的十个入口/身份/独立门禁场景，以及已有完整service回归；生产入口由规范账号策略决策 | 当前完整Go结果仍待复核，任务暂不勾选 |
+| T008、T009 | 当前 `AccountMessageGate.Decide`、回复/线索独立策略、规范账号、入口命名空间及绑定测试；首段回归17顶层/44含子例通过，清理前完整Go166包通过 | 已完成门禁实现及入口测试；全量最终门禁仍归T021，不能以清理前全量通过替代后续复验 |
 | T010、T011 | `lead_analysis_cycle_test.go` 的冻结收据、并发领取、失败重试、长周期、恢复分页和上界测试；提交 `a72a45c97`、`c7e15afdc` | 持久周期及服务端恢复契约，不替代实际客户端启动 |
 | T012 | `TestLeadAnalysisContext_*`、`TestLeadAnalysisBudget_*`、`TestLeadAnalysisProcess_*`；完整service回归及提交 `0f08b0fcb`、`ebaf71855`、`d8a566c65` | 完整冻结上下文、低信任昵称/群名及分块合并；模型/证据不完整不消费 |
 | T013—T016 | Bridge完整113文件、1476通过/7跳过；v4交付、取消等待、适配器隔离、队列与Unicode用例；提交 `4ab42002f`、`f136a0fcc` | 七项跳过不算通过；真实平台UI执行未验收 |

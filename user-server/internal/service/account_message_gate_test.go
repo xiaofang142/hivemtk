@@ -10,9 +10,6 @@ import (
 )
 
 func TestAccountMessageGate_LegacyHelpersFailClosed(t *testing.T) {
-	if ModuleGateUnmigrated.Enabled() {
-		t.Fatal("unmapped account must not trigger a module")
-	}
 	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9)}
 	repo := &moduleGateAccountRepoStub{available: true, account: account}
 	ctx := tenant.WithTenantID(context.Background(), 7)

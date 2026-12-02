@@ -15,8 +15,8 @@
 
 ## Phase 3：US2 门禁与完整周期
 
-- [ ] T008 [US2] 在`user-server/internal/service/`补回复/线索独立门禁、群单聊、跨账号与所有入口测试。
-- [ ] T009 [US2] 在`internal/service/auto_reply.go`、`lead_discovery.go`及webhook入口统一执行账号策略。
+- [X] T008 [US2] 在`user-server/internal/service/`补回复/线索独立门禁、群单聊、跨账号与所有入口测试。
+- [X] T009 [US2] 在`internal/service/auto_reply.go`、`lead_discovery.go`及webhook入口统一执行账号策略。
 - [X] T010 [US2] 在`internal/repository/`补持久周期阈值、重复、晚提交、并发、失败、重启与在途消息集成测试。
 - [X] T011 [US2] 在model/repository/migration实现周期和收据、fenced领取与恢复，接入`lead_mining.go`并移除无条件群跳过。
 - [X] T012 [US2] 在`internal/service/`补大于20条周期与昵称群名证据测试，统一历史快照、预算压缩和完成语义，验证并定向提交。
@@ -41,4 +41,4 @@
 - [X] T022 使用ego-browser逐元素验收账号表单、引导和收件箱，记录快照与截图路径到`verification.md`。
 - [ ] T023 对照`spec.md`、`plan.md`、`tasks.md`运行converge，闭环剩余问题并定向提交推送，按发布规范交付。
 
-任务证据和边界见 `verification.md` 的“任务与证据对应”及各分项原始报告。T017仅完成Room/ACK/安装作用域/乱序契约和Gradle验证；T019的浏览器恢复证据是恢复网络后手动刷新HTTP补读；T020限于记录的本机隔离负载。三者均不代表SageX实际上传器、真实平台执行或生产规模验收完成。T008、T009待当前完整Go结果复核，T021、T023保持未完成。
+任务证据和边界见 `verification.md` 的“任务与证据对应”及各分项原始报告。T017仅完成Room/ACK/安装作用域/乱序契约和Gradle验证；T019的浏览器恢复证据是恢复网络后手动刷新HTTP补读；T020限于记录的本机隔离负载。三者均不代表SageX实际上传器、真实平台执行或生产规模验收完成。T008、T009已有当前门禁17顶层/44含子例回归及清理前完整Go结果；旧实现清理后的最终全量门禁仍待执行，T021、T023保持未完成。

@@ -5,28 +5,15 @@ import (
 	"testing"
 )
 
-// 2026-11-29 回归：统一入站（channelbus gateway / SageX）传的 accountID 是
-// channel_accounts.id，不能先拿去 wecom/feishu/telegram/whatsapp/qq 的平台账号表里查。
-// A2 进一步收紧：通道账号必须存在且渠道匹配时才按通道命名空间放行；否则回落平台账号开关，
-// 避免两套自增 ID 碰撞时取错开关。
 func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	svc.SetSalesEngine(context.Background(), &SalesEngine{})
 
-	orig := channelAccountMatchesChannelFn
-	t.Cleanup(func() { channelAccountMatchesChannelFn = orig })
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool {
-		return false // 显式 namespace 路径不得再查库推断
-	}
-
-	// channel 命名空间：入口已由识别码证明账号，不再查库/平台表。
 	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "channel") {
 		t.Fatal("channel 命名空间应直接放行")
 	}
 
-	// platform 命名空间：只认平台账号开关，不得回落到通道账号推断。
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return true }
 	if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "11", "platform") {
 		t.Fatal("platform 命名空间不得回落到通道账号（qq_accounts 无行应拒绝）")
 	}
@@ -35,21 +22,16 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 		t.Fatal("空命名空间不得推断账号归属")
 	}
 
-	// 非法账号 ID 在任何命名空间都拒绝。
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return true }
 	for _, ns := range []string{"channel", "platform", ""} {
 		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc", ns) {
 			t.Fatalf("非法账号 ID 不得放行 (ns=%s)", ns)
 		}
 	}
 
-	// 无账号级 AI 开关的渠道（桥接五端等）继续按默认语义放行。
-	channelAccountMatchesChannelFn = func(context.Context, string, string) bool { return false }
 	if !svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelDouyin, "12", AccountNamespaceChannel) {
 		t.Fatal("无账号级 AI 开关的渠道不应被拦截")
 	}
 
-	// 直连 webhook 路径语义不变：平台账号表查不到仍返回 false。
 	if svc.shouldTriggerAI(context.Background(), ChannelQQ, "11") {
 		t.Fatal("shouldTriggerAI 直连语义被放宽：平台账号缺失应返回 false")
 	}

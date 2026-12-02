@@ -64,9 +64,6 @@ func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, c
 	}
 }
 
-// channelAccountMatchesChannelFn 是可替换的「通道账号存在且属于该渠道」判定（测试注入）。
-var channelAccountMatchesChannelFn = channelAccountMatchesChannel
-
 // platformAccountAISwitch 返回 (是否允许 AI, 平台账号行是否存在)。
 // found=false 表示该 ID 在对应平台账号表里没有行（通常是统一入站的通道账号命名空间）。
 func (s *WebhookService) platformAccountAISwitch(ctx context.Context, channel WebhookChannel, accountID string) (bool, bool) {
@@ -159,33 +156,6 @@ func gatewayGroupAIAllowed(channel string, isGroup bool, extra map[string]any) b
 		}
 	}
 	return false
-}
-
-// channelAccountMatchesChannel 判断 accountID 是否是**当前租户**的 channel_accounts 行 ID，
-// 且该账号所属渠道与入站 channel 一致。只做存在性判断会把「同 ID 的另一渠道账号」
-// 误当成本渠道账号；渠道匹配能在命名空间碰撞时 fail-closed 回落到平台账号判定。
-func channelAccountMatchesChannel(ctx context.Context, channel, accountID string) bool {
-	id, err := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64)
-	if err != nil || id == 0 {
-		return false
-	}
-	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
-		return false
-	}
-	repo := repository.NewChannelAccountRepository()
-	if !repo.Available() {
-		return false
-	}
-	acc, err := repo.GetByID(ctx, tid, uint(id))
-	if err != nil || acc == nil {
-		return false
-	}
-	ch, err := NewChannelResolver().ChannelForAccount(ctx, tid, acc.ChannelID)
-	if err != nil || ch == nil {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(ch.Code), strings.TrimSpace(channel))
 }
 
 // channelHasAIAgentSwitch 渠道是否有账号级 AI 开关字段。
