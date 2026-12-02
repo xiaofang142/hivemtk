@@ -25,10 +25,10 @@ export class OutboundDeliveryStore {
   constructor(scope) {
     const server = new URL(scope.serverUrl.replace(/^ws/, 'http'));
     if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password
-      || !scope.tenantCode || !scope.channel || !scope.accountId) throw new Error('outbound-scope-invalid');
+      || !scope.channel || !scope.accountId || scope.accountId === 'default') throw new Error('outbound-scope-invalid');
     server.search = '';
     server.hash = '';
-    this.scope = { serverUrl: server.href.replace(/\/$/, ''), tenantCode: scope.tenantCode, channel: scope.channel, accountId: scope.accountId };
+    this.scope = { serverUrl: server.href.replace(/\/$/, ''), tenantCode: scope.tenantCode || '', channel: scope.channel, accountId: scope.accountId };
     this.prefix = `bridge_delivery_v4:${encodeURIComponent(JSON.stringify(this.scope))}:`;
   }
 

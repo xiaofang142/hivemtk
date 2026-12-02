@@ -6,9 +6,9 @@ const MAX_PENDING = 128;
 const MAX_DOCUMENT_PENDING = 16;
 const METHODS = new Map([
   ['/api/channelbus/gateway', 'POST'], ['/api/channelbus/outbox', 'GET'],
-  ['/api/channelbus/outbox/ack', 'POST'], ['/api/channelbus/capabilities', 'GET'],
+  ['/api/channelbus/outbox/ack', 'POST'], ['/api/channelbus/outbox/commit', 'POST'], ['/api/channelbus/capabilities', 'GET'],
 ]);
-const QUERY_KEYS = new Set(['channel', 'account_id', 'conversation_id', 'tenant_code', 'limit']);
+const QUERY_KEYS = new Set(['channel', 'account_id', 'conversation_id', 'tenant_code', 'limit', 'v']);
 
 function sourceChannel(sender) {
   if (!chrome.runtime?.id || sender?.id !== chrome.runtime.id || sender.frameId !== 0

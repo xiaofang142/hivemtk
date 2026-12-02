@@ -70,6 +70,16 @@ describe('background HTTP 中转生命周期', () => {
     await promise;
   });
 
+  it('v4许可请求贯穿已认证中转且保留原始scope与栅栏', async () => {
+    fetchMock.mockResolvedValue(new Response('{"code":0,"data":{"granted":true}}', { status: 200 }));
+    const claim = { v: 4, tenant_id: 1, platform: 'douyin', account_id: 'test-account', msg_id: 'm', conversation_id: 'c', claimed_at: '2026-12-02T01:00:00.123456789Z', push_attempts: 2 };
+    const result = await dispatch({ ...message, url: message.url.replace('/outbox?', '/outbox/commit?'), options: { ...message.options, method: 'POST', body: JSON.stringify(claim) } });
+    expect(result.status).toBe(200);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(claim);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(bootstrapTimers);
+  });
+
   it('其他 tab 的同 ID 取消不能中止本请求', async () => {
     pendingFetch();
     const promise = dispatch(message);

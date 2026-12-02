@@ -1,5 +1,7 @@
-import { DEFAULT_USER_SERVER as _DEFAULT_USER_SERVER, BRIDGE_PROTOCOL_V2, TENANT_CODE } from './constants.js';
+import { DEFAULT_USER_SERVER as _DEFAULT_USER_SERVER, TENANT_CODE } from './constants.js';
 import { createLogger } from './logger.js';
+import { runAbortable } from './abort.js';
+import { OUTBOUND_PROTOCOL, outboundClaim } from './outbound-delivery-store.js';
 
 const log = createLogger('http', 'bridge');
 
@@ -372,104 +374,68 @@ async function postIngest({ serverUrl, channel, accountId, conversationId, token
 const OUTBOX_PATH = '/api/channelbus/outbox';
 
 async function getOutbox({ serverUrl, channel, accountId, token, tenantCode }, opts = {}) {
-  const acct = accountId || 'default';
+  if (!channel || !accountId || accountId === 'default') return { status: 'error', messages: [] };
   const u = new URL(`${toHttpUrl(serverUrl)}${OUTBOX_PATH}`);
-  u.searchParams.set('channel', channel || '');
-  u.searchParams.set('account_id', acct);
-  // 拉取条数：默认 50，可由配置覆盖（与后端 GetBridgeOutbox limit query 对齐）
+  u.searchParams.set('channel', channel);
+  u.searchParams.set('account_id', accountId);
+  u.searchParams.set('v', String(OUTBOUND_PROTOCOL));
   const batchSize = opts.batchSize && opts.batchSize > 0 ? opts.batchSize : 50;
   u.searchParams.set('limit', String(batchSize));
   const url = applyTenantCode(u.toString(), tenantCode);
   const label = opts.label || '[HTTP outbox]';
   const timeoutMs = opts.timeoutMs ?? HTTP_INGEST_DEFAULTS.requestTimeoutMs;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
   try {
-    const res = await fetchWithRetry(url, {
-      method: 'GET',
-      headers: buildAuthHeaders(token),
-      signal: controller.signal,
-    }, {
-      maxRetries: opts.maxRetries ?? HTTP_INGEST_DEFAULTS.maxRetries,
-      retryBaseMs: opts.retryBaseMs ?? HTTP_INGEST_DEFAULTS.retryBaseMs,
-    });
-    const text = await res.text();
-    const json = text ? JSON.parse(text) : null;
-    return json || { status: 'ok', messages: [] };
+    return await runAbortable(async signal => {
+      const res = await fetchWithRetry(url, {
+        method: 'GET', headers: buildAuthHeaders(token), signal,
+      }, { maxRetries: opts.maxRetries ?? HTTP_INGEST_DEFAULTS.maxRetries, retryBaseMs: opts.retryBaseMs });
+      return await res.json() || { status: 'error', messages: [] };
+    }, { signal: opts.signal, timeoutMs, label });
   } catch (e) {
     log.warn(`${label} 拉取下发队列失败`, { error: String(e && e.message || e), elapsed_ms: Date.now() - startedAt });
     return { status: 'error', messages: [] };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
-// ackOutbox 确认下发终态。
-//
-// B2（2026-09-19）：AI 回复 msg_id = contentHash(channel|content)，跨会话同文本 msg_id 相同。
-// 旧版只发 msg_ids → 服务端按 (channel, account, msg_id) 翻转，会话 A 的 ack 会误翻会话 B
-// 的同 msg_id 行（后端语义见 handler_http.go v2 分支）。
-// 新协议：opts.items（[{msg_id, conversation_id}]）或 opts.conversationId 存在且合法时
-// 发 v2 items[]，服务端按会话精确翻转；否则回退 legacy msg_ids（老服务端 / 无会话归属场景）。
-async function ackOutbox({ serverUrl, channel, accountId, token, tenantCode }, msgIds, opts = {}) {
-  const acct = accountId || 'default';
-  const u = new URL(`${toHttpUrl(serverUrl)}${OUTBOX_PATH}/ack`);
-  u.searchParams.set('channel', channel || '');
-  u.searchParams.set('account_id', acct);
-  const url = applyTenantCode(u.toString(), tenantCode);
-  const label = opts.label || '[HTTP outbox-ack]';
-  const V2 = BRIDGE_PROTOCOL_V2;
-  // 终态：默认 delivered；确认不存在传 failed；已提交但结果不明传 unknown（服务端真终态，走对账）。
-  const terminalStatus = Object.values(V2.TERMINAL).includes(opts.status)
-    ? opts.status
-    : V2.TERMINAL.DELIVERED;
-  let items = null;
-  if (Array.isArray(opts.items) && opts.items.length
-      && opts.items.every((it) => it && it[V2.FIELD.MSG_ID] && it[V2.FIELD.CONVERSATION_ID])) {
-    // 服务端对 items[] 逐条校验 msg_id+conversation_id 非空，缺失会整单 400——前置自检。
-    // claimed_at 原样回传认领锚点；服务端据此做栅栏校验，拒绝陈旧认领的翻转。
-    items = opts.items.map((it) => {
-      const row = {
-        [V2.FIELD.MSG_ID]: it[V2.FIELD.MSG_ID],
-        [V2.FIELD.CONVERSATION_ID]: it[V2.FIELD.CONVERSATION_ID],
-      };
-      if (it[V2.FIELD.CLAIMED_AT]) row[V2.FIELD.CLAIMED_AT] = it[V2.FIELD.CLAIMED_AT];
-      if (Number.isInteger(it[V2.FIELD.PUSH_ATTEMPTS])) row[V2.FIELD.PUSH_ATTEMPTS] = it[V2.FIELD.PUSH_ATTEMPTS];
-      return row;
+function outboundUrl(scope, suffix) {
+  const u = new URL(`${toHttpUrl(scope.serverUrl)}${OUTBOX_PATH}${suffix}`);
+  if (!scope.channel || !scope.accountId || scope.accountId === 'default') throw new Error('outbound-scope-invalid');
+  u.searchParams.set('channel', scope.channel);
+  u.searchParams.set('account_id', scope.accountId);
+  return applyTenantCode(u.toString(), scope.tenantCode);
+}
+
+async function commitOutbox(scope, row, opts = {}) {
+  const claim = outboundClaim(row, scope);
+  return runAbortable(async signal => {
+    const response = await bridgeFetch(outboundUrl(scope, '/commit'), {
+      method: 'POST', headers: buildAuthHeaders(scope.token), body: JSON.stringify({ v: OUTBOUND_PROTOCOL, ...claim }), signal,
     });
-  } else if (opts.conversationId && opts.conversationId !== '_unknown_'
-      && Array.isArray(msgIds) && msgIds.length && msgIds.every((id) => !!id)) {
-    items = msgIds.map((id) => ({ [V2.FIELD.MSG_ID]: id, [V2.FIELD.CONVERSATION_ID]: opts.conversationId }));
-  }
-  const body = items
-    ? { v: V2.VERSION, [V2.FIELD.ITEMS]: items, [V2.FIELD.STATUS]: terminalStatus }
-    : {
-        [V2.FIELD.MSG_IDS]: msgIds,
-        [V2.FIELD.STATUS]: terminalStatus,
-        ...(opts.fence && typeof opts.fence === 'object' ? { [V2.FIELD.FENCE]: opts.fence } : {}),
-      };
-  const timeoutMs = opts.timeoutMs ?? HTTP_INGEST_DEFAULTS.requestTimeoutMs;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (!response.ok) throw new Error(`outbound-permit-http-${response.status}`);
+    const result = await response.json();
+    if (result?.code !== 0 || result?.data?.granted !== true) throw new Error('outbound-permit-denied');
+    return true;
+  }, { signal: opts.signal, timeoutMs: opts.timeoutMs ?? HTTP_INGEST_DEFAULTS.requestTimeoutMs, label: 'outbound-permit' });
+}
+
+async function ackOutbox(scope, msgIds, opts = {}) {
   try {
-    const res = await fetchWithRetry(url, {
-      method: 'POST',
-      headers: buildAuthHeaders(token),
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    }, {
-      maxRetries: opts.maxRetries ?? HTTP_INGEST_DEFAULTS.maxRetries,
-      retryBaseMs: opts.retryBaseMs ?? HTTP_INGEST_DEFAULTS.retryBaseMs,
+    if (!Array.isArray(opts.items) || !opts.items.length) throw new Error('outbound-ack-items-required');
+    const items = opts.items.map(item => {
+      const claim = outboundClaim(item, scope);
+      if (!['delivered', 'failed', 'unknown'].includes(item.status)) throw new Error('outbound-ack-status-invalid');
+      return { ...claim, status: item.status, ...(item.error ? { error: String(item.error) } : {}) };
     });
-    const text = await res.text();
-    const json = text ? JSON.parse(text) : null;
-    return json || { status: 'ok' };
+    return await runAbortable(async signal => {
+      const response = await fetchWithRetry(outboundUrl(scope, '/ack'), {
+        method: 'POST', headers: buildAuthHeaders(scope.token), body: JSON.stringify({ v: OUTBOUND_PROTOCOL, items }), signal,
+      }, { maxRetries: opts.maxRetries ?? HTTP_INGEST_DEFAULTS.maxRetries, retryBaseMs: opts.retryBaseMs });
+      return await response.json() || { status: 'error' };
+    }, { signal: opts.signal, timeoutMs: opts.timeoutMs ?? HTTP_INGEST_DEFAULTS.requestTimeoutMs, label: opts.label || 'outbound-ack' });
   } catch (e) {
-    log.warn(`${label} 确认下发状态失败`, { error: String(e && e.message || e), msg_ids: msgIds });
+    log.warn('确认下发状态失败', { error: String(e && e.message || e), msg_ids: msgIds });
     return { status: 'error' };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -485,5 +451,6 @@ export {
   postIngest,
   getOutbox,
   ackOutbox,
+  commitOutbox,
   bridgeFetch,
 };

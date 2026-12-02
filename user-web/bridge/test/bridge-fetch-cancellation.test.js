@@ -85,7 +85,7 @@ describe('页面 HTTP 中转取消与请求预算', () => {
 
   it.each([
     ['outbox', () => getOutbox(CRED, { timeoutMs: 50 })],
-    ['ack', () => ackOutbox(CRED, ['m1'], { conversationId: 'c1', timeoutMs: 50 })],
+    ['ack', () => ackOutbox(CRED, ['m1'], { items: [{ tenant_id: 1, platform: CRED.channel, account_id: CRED.accountId, msg_id: 'm1', conversation_id: 'c1', claimed_at: '2026-12-02T01:00:00Z', push_attempts: 1, status: 'delivered' }], timeoutMs: 50 })],
     ['ingest', () => postIngest(CRED, { messages: [] }, { timeoutMs: 50 })],
   ])('%s 请求预算到期后结算，不再重试', async (_label, request) => {
     let settled = false;
