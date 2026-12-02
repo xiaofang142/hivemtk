@@ -20,3 +20,10 @@
 - 门禁阶段命令 `go test ./internal/service ./internal/repository ./internal/migration/migrations -run '^Test(AccountMessageGate_|ModuleGate|ExplicitAccountGate|ChannelAccountPolicy_|PlatformChannelAccount|ShouldTriggerAIForUnifiedIngress)' -count=1` 已通过；此前全 service 回归超过120秒被终止，无全量通过结论。
 - T010/T011 仓储阶段已有精确收据冻结、稳定周期与轮换租约、判定原子消费、冻结上下文、反连接恢复及事务副作用检查点；125条累计与20条背景、低ID晚提交、旧租约、并发领取和迁移测试通过。`go test ./internal/repository ./internal/migration/migrations -run '^TestLeadAnalysisCycle' -count=1` 通过（10.327s/3.565s）。尚未接入生产分析入口，不标记周期、上下文或恢复任务完成。
 - T008–T023 仍须完成生产线索入口与恢复、回复周期、上下文预算处理、出站提交许可与ACK、Bridge/SageX、有界调度、故障承载和真实浏览器验收；以上阶段结果不代表全链路交付。
+
+## 2026-12-02 汇合与组件浏览器验证
+
+- 生产周期、恢复调度及副作用检查点已提交 `c7e15afdc`；完整冻结判定身份与预算提交 `ebaf71855`，历史作用域与ReAct隔离提交 `d8a566c65`。父会话仍须独立复核后两笔生产差异及出站最终提交。
+- 已独立读取协调后的完整service日志与汇总：5571个顶层通过、0失败、10跳过，含子例8398通过，377.768s，exit 0。运行期间service/repository源码未变化，结束HEAD为 `c7e15afdc`；此前7项ACK/lease和2项历史作用域失败未再出现。回复夹具验收报告提交 `0004541c1`。
+- 当前源码账号组件的真实浏览器操作已覆盖新建四开关默认关闭、阈值显隐及关闭保留、群聊20/单聊2默认值、1..10000输入边界、回复与线索阈值独立、六字段保存含显式false、重新读取回显，以及029新增中英文文案。使用本机内存合成接口，不覆盖真实后端持久化、认证、实际引导或收件箱链路。
+- 证据及剩余缺口汇总见 [verification.md](verification.md)。T008–T023未因局部绿色结果整体勾选；当前协议故障/承载、真实后端与设备边界、最终全量门禁仍须完成。未推送、未发布。
