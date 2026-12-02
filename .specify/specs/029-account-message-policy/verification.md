@@ -224,6 +224,12 @@
 - 中间复验 `029-remaining-coverage-migration-fixed-20261202-180401/` exit 1、40.548s，21顶层/32含子例通过；双向历史均通过，新增分块断言遗漏内容哈希后缀，按实际格式修正。最终相同四组定向命令 `029-remaining-coverage-migration-green-20261202-180645/` exit 0、32.411s，22顶层/33含子例通过，零失败/跳过、源码无漂移。
 - 本段完成四个测试文件迁移；旧生产路径尚未删除，后续清理须复验。知识图谱刷新仍因缺少 `graphify` 模块失败。
 
+## 旧尾判、历史及归档路径清理
+
+- 删除已被当前持久周期替代的内存尾判、旧历史读取、降级兜底、归档、客户解析和审计实现，以及旧 `lead_compaction.go`。保留当前恢复worker、账号与规则解析、公共上下文装配、当前归档辅助和状态接口；已迁移覆盖不再引用被删入口。
+- `029-durable-path-cleanup-regression-20261202-181554/` exit 0、43.839s，211顶层/393含子例通过，零失败/跳过、源码指纹无漂移。命令覆盖service及repository的 `TestLead*`、`TestConversationContext*`、`TestAccountMessageGate*`。补充报告 `029-durable-path-cleanup-mining-20261202-181833/` exit 0、11.053s，六项 `TestMining*` 与两项商机恢复共8项通过，零失败/跳过、源码无漂移；两组有重叠，不合并为独立测试总数。
+- gofmt及差异检查通过；层边界检查1871个非测试Go文件、零命中、零新增。`029-durable-path-cleanup-lint-20261202-181708/` exit 0、61.269s，固定golangci-lint 2.14.0/go1.27.4，输出 `0 issues`，源码指纹无漂移；未禁用unused、减少检查范围或修改测试配置。build、vet和完整Go尚待复验；知识图谱刷新仍因缺少 `graphify` 模块失败。
+
 ## 尚需闭环
 
 - 补齐真实平台执行、真实链路网络中断及完整应用启动恢复；现有跨进程验收分别覆盖Node交付客户端和隔离路由Go服务的SIGKILL，不能替代真实客户端或完整应用启动验收。旧随机ACK脚本不作为证据。
