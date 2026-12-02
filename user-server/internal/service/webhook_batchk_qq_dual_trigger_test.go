@@ -74,13 +74,15 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	db := setupQQDB(t)
 	testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
 	ctx := customEditionContext(tenant.WithTenantID(context.Background(), 1))
-	if err := db.Create(&model.QQAccount{
+	account := &model.QQAccount{
 		AccountName: "批K双触发号", AppID: "app-k-dup", AppSecret: "sec-k-dup",
 		WebhookSecret: "wh-k-dup", Status: 1, WebhookEnabled: true, AIAgentEnabled: true,
-	}).Error; err != nil {
+	}
+	if err := db.Create(account).Error; err != nil {
 		t.Fatalf("seed qq account: %v", err)
 	}
-	seedPlatformReplyPolicy(t, db, 1, "qq", "1", true, true)
+	accountID := fmt.Sprintf("%d", account.ID)
+	seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "qq", accountID, true, true)
 	ws := NewWebhookService()
 	ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 	t.Cleanup(func() { ws.Stop(context.Background()) })
@@ -94,15 +96,16 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 
 	// 前提 1：守卫只有在 triggerAI 本应为 true 时才有牙齿，所以必须先把它成立的条件钉住。
 	ws.SetSalesEngine(context.Background(), &SalesEngine{})
-	if !ws.shouldTriggerAI(ctx, ChannelQQ, "1") {
+	if !ws.shouldTriggerAI(ctx, ChannelQQ, accountID) {
 		t.Fatal("前置不成立：QQ 账号的 AI 开关没生效，守卫这一格无从判定（后面的 0 次断言没有意义）")
 	}
 
 	// 正例腿（先跑）：证明总线接缝是活的，否则下面的 0 次分不清是守卫挡下了还是根本没接上。
 	// 空正文 ⇒ 引擎在 `user_message is empty` 处返回，不碰 LLM。
-	ws.triggerSalesEngine(ctx, ChannelQQ, "1",
+	ws.triggerSalesEngine(ctx, ChannelQQ, accountID,
 		&ParsedPayload{EventID: "k-control", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-		&model.MessageHub{Platform: "qq", AccountID: "1", ConversationID: "k-control-conv"})
+		&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "qq", AccountID: accountID,
+			ConversationID: "k-control-conv", Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform}})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && salesEntry() == 0 {
 		time.Sleep(20 * time.Millisecond)
@@ -115,15 +118,16 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	evtID := fmt.Sprintf("k-qq-dup-%d", time.Now().UnixNano())
 	raw := batchKQQGroupEvent(evtID, "")
 	evt := &model.WebhookEvent{
+		TenantID: tenant.DefaultTenantID,
 		Platform: string(ChannelQQ), EventID: evtID, EventType: "message",
-		AccountID: "1", RawData: string(raw), Processed: false,
+		AccountID: accountID, RawData: string(raw), Processed: false,
 	}
 	if err := db.Create(evt).Error; err != nil {
 		t.Fatalf("seed event: %v", err)
 	}
 
 	// 生产入口是 Receive → 队列 → handleJob；这里直调 handleJob，被测判据就在该函数体内。
-	ws.handleJob(ctx, &webhookJob{event: evt, raw: raw, channel: ChannelQQ, account: "1"})
+	ws.handleJob(ctx, &webhookJob{event: evt, raw: raw, channel: ChannelQQ, account: accountID})
 
 	// 到达见证：message_hub 落在 dispatch 之后、AI 触发判定之前。缺了这一步，
 	// 「0 次触发」也可能只是 handleJob 中途 return（非消息事件 / dispatch 失败）。
@@ -154,10 +158,13 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	// 抖音/企微/飞书却一条都收不到（§17.7 处置② 要求的"其余渠道恰好一次"就是这一格）。
 	// 抖音走 default 分支（无账号级 AI 开关，shouldTriggerAI 直接放行），不碰任何家账号表。
 	dyEvtID := fmt.Sprintf("k-dy-%d", time.Now().UnixNano())
+	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, tenant.DefaultTenantID, "douyin", "batchk-douyin")
+	seedCanonicalAccountReplyPolicy(t, db, tenant.DefaultTenantID, dyAccountID, c01ReplyAgentID)
 	dyBase := salesEntry()
 	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "batch-k-douyin")
 	seedCanonicalReplyPolicy(t, db, 1, dyAccountID, true, false)
 	dyEvt := &model.WebhookEvent{
+		TenantID: tenant.DefaultTenantID,
 		Platform: string(ChannelDouyin), EventID: dyEvtID, EventType: "message",
 		AccountID: dyAccountID, RawData: `{"event_id":"` + dyEvtID + `"}`, Processed: false,
 	}

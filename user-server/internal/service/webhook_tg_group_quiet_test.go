@@ -49,6 +49,9 @@ func r49TGSetup(t *testing.T, token, botUsername string) (*WebhookService, *gorm
 		&model.ClueEngagementEvent{},
 		&model.TelegramGroupGate{},
 		&model.TelegramGroupMember{},
+		&model.Channel{},
+		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 	)
 	acc := &model.TelegramAccount{AccountName: "门控号", BotToken: token, BotUsername: botUsername, Status: 1}
 	if err := db.Create(acc).Error; err != nil {
@@ -634,8 +637,8 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			// 控制腿：先证明计数器活着，否则"0 次"分不清是被判据挡下还是根本没接上
 			ws.triggerSalesEngine(ctx, ChannelTelegram, "1",
 				&ParsedPayload{EventID: "ctl-" + uid, Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-				&model.MessageHub{Platform: "telegram", AccountID: "1", ConversationID: "ctl-conv-" + uid,
-					IsGroup: true, GroupID: "ctl-conv-" + uid})
+				&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "1", ConversationID: "ctl-conv-" + uid,
+					IsGroup: true, GroupID: "ctl-conv-" + uid, Extra: map[string]any{"account_namespace": AccountNamespacePlatform}})
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) && salesEntry() == 0 {
 				time.Sleep(20 * time.Millisecond)
@@ -648,6 +651,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 			evtID := "hjob-" + uid + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 			raw := r49GroupUpdate(int64(len(evtID))+9300, 41, c.userID, c.content)
 			evt := &model.WebhookEvent{
+				TenantID: tenant.DefaultTenantID,
 				Platform: string(ChannelTelegram), EventID: evtID, EventType: "message",
 				AccountID: "1", RawData: string(raw), Processed: false,
 			}
@@ -718,8 +722,8 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		salesEntry := batchKSalesEngineEntryCounter(t)
 		ws.triggerSalesEngine(ctx, ChannelTelegram, "1",
 			&ParsedPayload{EventID: "ctl-nogate", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
-			&model.MessageHub{Platform: "telegram", AccountID: "1", ConversationID: "ctl-nogate-conv",
-				IsGroup: true, GroupID: "ctl-nogate-conv"})
+			&model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "1", ConversationID: "ctl-nogate-conv",
+				IsGroup: true, GroupID: "ctl-nogate-conv", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}})
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) && salesEntry() == 0 {
 			time.Sleep(20 * time.Millisecond)
@@ -732,6 +736,7 @@ func TestTGGroupSpeakerVerifiedTransportAtHandleJob(t *testing.T) {
 		evtID := "hjob-nogate-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 		raw := r49GroupUpdate(9400, 42, 1777, "")
 		evt := &model.WebhookEvent{
+			TenantID: tenant.DefaultTenantID,
 			Platform: string(ChannelTelegram), EventID: evtID, EventType: "message",
 			AccountID: "1", RawData: string(raw), Processed: false,
 		}

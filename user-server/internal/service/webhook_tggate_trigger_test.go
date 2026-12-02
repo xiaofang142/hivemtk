@@ -91,6 +91,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 				t.Fatalf("telegram ParsePayload: %v", err)
 			}
 			evt := &model.WebhookEvent{
+				TenantID: tenant.DefaultTenantID,
 				Platform: string(ChannelTelegram), EventID: payload.EventID, EventType: "message",
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}

@@ -1,8 +1,47 @@
-# 2026-12-02 生产消息旅程观察与发布阻断
+# 2026-12-02 生产消息旅程观察与发布验收
 
-记录截止：2026-12-02 08:52:55+08:00；消息采样截止 08:46:11。本文记录发布前的真实观察、已验证修复和未覆盖分支，不是上线完成报告。
+本轮正常链 A 已于 2026-12-02 12:10:20+08:00 成功完成。运行核验截止 12:10:30；部署后自然消息采样截止 12:13:26。下文区分本次发布结果、部署后真实覆盖与 08:52:55 以前的历史观察。
 
-## 发布状态与证据边界
+## 当前发布结果与证据边界
+
+- 部署精确候选为 `fd7a8989f91e81015699dfaf42af8aaf9da4cfdd`。隔离副本在执行前后均干净，候选已通过正常凭证钩子推送并核对双远端；没有将共享工作区的未提交账号策略功能带入候选。
+- 该精确候选的完整 `make audit`、`make lint`、`make vet`、`go build ./...` 于 11:16:00–11:17:26 依次通过。正常 `./deploy/deploy-api.sh` 于 11:21:11–12:10:20 执行，未带 `--skip-tests`、`--force` 或其他参数，退出码为 0。
+- 部署内执行仓库既有 `make test-go`：真实 PostgreSQL 认证预检后，运行 `go test ./... -count=1 -p 1 -timeout 1800s`。完整日志有 166 条成功记录，包含认证预检与随后全量测试中的重复包，共 165 个不同的通过包；失败或 panic 标记为 0。不能把成功记录条数写成 166 个不同包。
+- 12:10:30 的独立运行核验共 13 项通过。运行进程内嵌 revision 与候选一致；宿主机文件、容器文件与运行进程映像的 SHA-256 均为 `2b8f6dbcc0a44b190c868b581ebb601cda52a652250357d208697bf5349127b2`。
+- 新容器启动于 `2026-12-02T04:10:05.158381015Z`，即北京时间 12:10:05，镜像为 `sha256:24066ce828029126094d03c2774b8e3fae6d91a52ad1c93250c80f03544367de`，重启次数为 0；state 使用直接读数，`verify_note` 为空。
+- 内网和公网分别核验 `/api/health`、`/health`、`/readyz`，共六次 HTTP 200，业务状态符合预期；数据库、迁移、Redis 正常，embedding 与 inference 均为 up，默认口令探针通过。发布前曾短暂观察到的 embedding 异常保留为历史情况，不能覆盖本次读数。
+- 新回滚点为 `mtk-user-server:rollback-20261202-112111` 和 `user-server.bak-20261202-112111`。回滚镜像仍为发布前 `sha256:e2cf95e679cd2e63967527fe1d5fe9217ae541401df045942df633e40e2494a5`，回滚二进制 SHA-256 为 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`。名称时间取自执行器启动时刻，不等于实际容器切换时间。
+- 生产只读核验确认 `lead_mining_hits.complete DEFAULT false` 已生效；按发布前固定 ID 与租户逐条比较的 5,000 条历史记录均存在，complete 与 degraded 均未变化。没有用批量改写旧记录消除历史问题。
+- 10:44:31–11:02:42 的首轮正常部署在本地测试阶段失败，候选为 `2bfe3ea9362207380477654c3383632c51fc027d`；service 包触及旧入口的默认十分钟预算，尚未上传或修改生产。入口修复统一复用 Makefile 的既定完整测试参数，没有增加其预算或削弱失败分类；三项执行器回归、七项分类器回归均通过。两轮结果分别保留，不将失败记录覆盖为成功。
+- audit 的可选覆盖率、缺少本地服务的默认口令探针及五项跨仓端口对比警告，仍按实际跳过或警告记录；不能由整体退出 0 推断这些可选项已验证。生产默认口令探针另有本轮通过证据。graphify 刷新因本地 Python 缺少模块未完成，已单独记录。
+
+生产采证始终使用只读 PostgreSQL 会话与语句超时。本轮没有模拟客户消息、启用自动回复绑定、手工改写历史证据或为制造验收而修改生产配置；正常发布中的迁移结果与只读取证分开记录。
+
+## 部署后自然消息覆盖
+
+自然窗口严格从新容器的实际启动时刻 12:10:05.158381 开始。12:10:30.892698 的首次只读采样返回 hub 0、trace 0、judgement 0，三项查询限额均未达到。约 25 秒的空窗口只能证明当时没有可供关联的样本，不能证明入库、线索、AI、出站或送达已通过。
+
+12:13:26.751133 的扩展只读采样仍从同一实际启动时刻起算，返回 hub 16、trace 45、judgement 0，查询限额均未达到。16 条 hub 均纳入逐事件样本，观察如下：
+
+| 分支 | 本轮直接证据 | 结论与限制 |
+| --- | --- | --- |
+| 接入与 Inbox 同步 | 16 条均为完整身份、入站、received；按完整消息身份关联的 ingest=ok、inbox_sync=ok 各 16 条 | 本窗口接入及 Inbox 同步已观察到成功 |
+| 渠道与类型 | QQ 15 条、个人微信 1 条；全部为 SageX 群文本 | 没有非 SageX、私聊、媒体样本，不能外推这些分支 |
+| 发生时间 | 15 条发生于启动后，1 条发生时间早于启动 | 早于启动的消息仅作为上线后入库记录，不算上线后新发生事件 |
+| AI 跳过 | 聚合为 13 条 skipped trace；11 条消息具有精确关联的 `sagex_notification` 跳过证据 | 这 11 条为预期跳过；不能把同轮 trace 外推为每条消息的决策 |
+| AI 决策缺口 | hub 168271、168270、168264、168263、168261 没有精确关联的逐消息 AI 决策 | 未据此认定防抖或失败，缺少直接决策证据 |
+| 线索与模型 | judgement 0，无 LLM 调用记录 | 本窗口没有线索命中或模型判定正向证据 |
+| 出站与送达 | 出站 0、精确 ACK 0 | AI 回复、出站和精确 ACK 正向闭环未覆盖；历史 ACK 不计入 |
+
+该窗口未观察到精确消息关联的 failed/error 节点；这不补足缺失的决策证据。账号 10（个人微信）、11（QQ）均启用且绑定线索智能体，均未绑定自动回复智能体。本轮保持这些绑定状态，不为取得正向回复样本而启用回复。
+
+采样限定 hub 5,000、trace 20,000、judgement 5,000，事件样本取最新 100 条、最新 50 条私聊入站及最新 50 条出站的并集；发生时间、入库时间、回填历史与未知方向分别标记。本次 16 条样本覆盖该有界窗口全部 hub，不能外推到其他窗口或全部历史。
+
+精确 ACK 必须来自规范出站，按租户、渠道、账号、会话及消息完整身份关联 `delivered_ack`，要求 status=ok、`transition_applied=true`、`legacy_batch=false`，且会话一致。两项标记必须是显式 JSON 布尔值；缺失、null 或字符串均不算成功。该采证判定已通过本地只读 PostgreSQL 九种输入与十五项边界检查，没有借用历史 ACK 充当本轮通过证据。
+
+## 发布前状态（截至 08:52:55，历史）
+
+本节及随后发布前画像、逐事件记录保留其原始时点。以下“尚未发布”和旧候选失败均为当时状态，不代表 12:10:20 之后的当前发布结果。
 
 - 本轮尚未执行链 A，没有生产部署、生产 SQL 写入、客户消息发送或生产配置变更，也没有生成新的生产回滚点。
 - 08:52:55 重新核验运行基线：二进制内嵌 revision 仍为 `3b8356683b272abadf25c3522c2c04ce70d8818c`，SHA-256 仍为 `60331dcb4d83a7a19fbbdd1f8b2e2b2efef44620a1651fafe7d3fd90cb6ab7a6`；容器运行中、未处于重启或 OOM 状态，内网与本机公网健康检查均通过，数据库、Redis、迁移及推理检查正常。
@@ -114,7 +153,7 @@
 
 两条均为非占位私聊文本，但账号 auto_reply_agent_id=0，SageX 门禁也明确跳过 AI。观察到判断入库，不等于线索判断质量或自动回复端到端验收通过。
 
-## 完整发布门禁与剩余覆盖
+## 发布前候选门禁失败与当时剩余覆盖（历史）
 
 精确候选 38dbe0e98 的完整 Go 测试在 08:01:18–08:35:40 执行，33 项顶层失败，涉及 channelgw、controller、repository、service 四个包。该结果属于此精确候选，不外推为后续提交的结果。
 
@@ -133,9 +172,9 @@
 | i18n 覆盖 | 退出 1 | 三条孤词，高于零基线；此前旧候选为两条，不能沿用旧数 |
 | 电池清单身份 | 退出 1 | b-phase 豁免条目已无对应轮次目录 |
 
-以上对应文件在主工作区有其他会话在途修改，本轮没有代为暂存、提交或削弱门禁。当前阻断来自已提交候选的真实失败；需要归属会话完成修改和提交，再以新的干净候选执行全部门禁。
+以上为 08:52:55 以前的候选失败和并行工作边界。本轮随后在隔离副本形成已提交候选，修复并通过了本文开头所列完整门禁与正常发布；未将共享工作区未提交改动直接打包，也未削弱门禁。
 
-下一步依次为：形成已提交且双远端确认的干净候选；完整门禁通过；按正常 deploy/deploy-api.sh 执行链 A；核对二进制 SHA、容器、双健康和回滚点；再以部署后的合格自然事件逐字段验收。若没有合格自然事件，明确记录未覆盖，不模拟客户流量填补验收。
+当时计划中的干净候选、双远端确认、完整门禁、正常链 A、运行版本及回滚点核验现已完成。剩余工作是以部署后的合格自然事件确认业务分支；没有合格事件的分支继续标为未覆盖，不模拟客户流量填补验收，不用旧 ACK 或跳过决策代替新版本正向闭环。
 
 ## 证据索引
 
@@ -152,4 +191,16 @@
 - production-baseline-refresh-20261202-085255.json：生产二进制 revision、SHA、容器与双健康刷新。
 - outbox-online-write-failure/、unused-bridge-log-helpers/、lead-hit-completeness/：各项 RED、GREEN、提交与双远端确认。
 
-相关缺陷记录：[线索完整性评估](../../.specify/bugs/20261202-lead-hit-completeness/assessment.md)、[修复](../../.specify/bugs/20261202-lead-hit-completeness/fix.md)、[验证](../../.specify/bugs/20261202-lead-hit-completeness/test.md)。生产拓扑仅在实际发布后更新[生产台账](PROD_TOPOLOGY_CHANGES.md)。
+本轮隔离修复与成功部署证据另位于该目录下的 `release-repair-20261202-090743/`：
+
+- `entrypoint-fix-commit.json`、`entrypoint-candidate-validation.json`、`entrypoint-candidate-dual-push.json`：精确候选、四项完整静态与构建门禁、双远端确认。
+- `chain-a-normal-deployment-result.json`、`normal-deploy-failure-index.json`：保留的首轮失败及超时诊断；未修改生产。
+- `deploy-entrypoint-regression-red.json`、`deploy-entrypoint-regression-green-verified.json`：部署入口 RED、GREEN 与原分类器回归。
+- `entrypoint-normal-deployment-start.json`、`entrypoint-normal-deployment-result.json`、`entrypoint-normal-deployment.log`、`entrypoint-normal-full-go-tests.log`：成功的无参数正常部署及完整真实数据库 Go 测试。
+- `entrypoint-postdeploy-runtime.json`、`entrypoint-postdeploy-runtime-lead-flags.json`：十三项独立线上核验、六个健康端点结果及固定 5,000 条历史标记比对。
+- `entrypoint-postdeploy-natural-initial.json`：从实际新容器启动时间起算的首次自然流量空窗口，不能据此声明业务正向验收。
+- `entrypoint-postdeploy-natural-closeout.json`、`entrypoint-postdeploy-natural-closeout.sql`、`entrypoint-natural-closeout-interpretation.json`：截至 12:13:26 的 16 条自然消息、45 条 trace、完整身份逐消息关联，以及已覆盖与未覆盖分支。
+- `entrypoint-exact-ack-guard-checks.json`、`entrypoint-runtime-verifier-guard-checks.json`：本地只读 ACK 判定边界与部署前置条件负向验证。
+- `entrypoint-automatic-followup-v2-result.json`：由原部署进程退出事件自动衔接的运行核验与采样执行结果；其中 passed 仅表示这些步骤成功执行，不等于自然消息到 ACK 已覆盖。
+
+相关缺陷记录：[线索完整性评估](../../.specify/bugs/20261202-lead-hit-completeness/assessment.md)、[修复](../../.specify/bugs/20261202-lead-hit-completeness/fix.md)、[验证](../../.specify/bugs/20261202-lead-hit-completeness/test.md)、[部署入口修复](../../.specify/bugs/20261202-release-gates/deployment-entrypoint-fix.md)。本轮实际发布结果同步登记于[生产台账](PROD_TOPOLOGY_CHANGES.md)。

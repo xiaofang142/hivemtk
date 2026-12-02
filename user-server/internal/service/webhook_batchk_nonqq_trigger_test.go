@@ -114,7 +114,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 			body: func(tag string) []byte {
 				return []byte(`{"schema":"2.0","header":{"event_type":"im.message.receive_v1",` +
 					`"app_id":"a","event_id":"e-k-` + tag + `","token":"v"},"event":{` +
-					`"sender":{"sender_id":{"open_id":"ou-k-` + tag + `"}},` +
+					`"sender":{"sender_type":"user","sender_id":{"open_id":"ou-k-` + tag + `"}},` +
 					`"message":{"message_id":"om-k-` + tag + `","chat_id":"oc-k-` + tag +
 					`","chat_type":"p2p","message_type":"text","content":"{\"text\":\"飞书正文\"}"}}}`)
 			},
@@ -180,6 +180,7 @@ func TestBatchK_NonQQHomeChannelsTriggerAIExactlyOnce(t *testing.T) {
 				t.Fatalf("%s ParsePayload: %v", c.channel, err)
 			}
 			evt := &model.WebhookEvent{
+				TenantID: tenant.DefaultTenantID,
 				Platform: string(c.channel), EventID: payload.EventID, EventType: c.eventType,
 				AccountID: accountID, RawData: string(raw), Processed: false,
 			}

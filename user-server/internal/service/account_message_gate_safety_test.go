@@ -78,7 +78,7 @@ func TestAccountMessageGate_BindingsRemainIndependent(t *testing.T) {
 		gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) { return account, nil }}
 		for i, module := range []AccountMessageModule{AccountMessageReply, AccountMessageLead} {
 			decision, err := gate.Decide(ctx, scope, module)
-			if err != nil || decision.Enabled != (ids[i] != 0) {
+			if err != nil || decision.Enabled != (ids[i] != 0) || decision.AgentID != ids[i] {
 				t.Fatalf("两模块绑定必须独立生效，绑定=%v，模块=%s，决策=%+v，错误=%v", ids, module, decision, err)
 			}
 			account.Status = 0

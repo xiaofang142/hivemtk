@@ -10,6 +10,13 @@ import (
 )
 
 func TestAccountMessageGate_LegacyHelpersFailClosed(t *testing.T) {
+	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+		return nil, ErrChannelIdentityLegacyUnmatched
+	}}
+	decision, err := gate.Decide(tenant.WithTenantID(context.Background(), 7), AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "missing"}, AccountMessageReply)
+	if !errors.Is(err, ErrChannelIdentityLegacyUnmatched) || decision.Enabled {
+		t.Fatalf("unmapped account must fail closed: %+v %v", decision, err)
+	}
 	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9)}
 	repo := &moduleGateAccountRepoStub{available: true, account: account}
 	ctx := tenant.WithTenantID(context.Background(), 7)
@@ -89,6 +96,7 @@ func TestAccountMessageGate_RequiresExplicitVerifiedIdentity(t *testing.T) {
 	for _, mutate := range []func(*model.ChannelAccount){
 		func(a *model.ChannelAccount) { a.Status = 0 },
 		func(a *model.ChannelAccount) { a.AutoReplyAgentID = nil },
+		func(a *model.ChannelAccount) { a.AutoReplyAgentID = uintPtr(0) },
 		func(a *model.ChannelAccount) { a.PrivateReplyEnabled = false },
 	} {
 		copy := *account

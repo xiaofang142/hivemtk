@@ -1,10 +1,5 @@
 package repository
 
-// web_embed 出站直投的事务写侧（2026-11-04，BUG-3 配套）。
-//
-// service 层的架构守卫（arch_gorm_guard_test）要求事务走 Repository 接缝，
-// 这里把「落访客消息 + 刷会话尾帧 + hub 行置 delivered」三步收进一个事务方法。
-
 import (
 	"context"
 	"encoding/json"
@@ -16,14 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// errWebEmbedRepoUnavailable 句柄缺失＝装配漏线，不是「没有这条会话」。
 var errWebEmbedRepoUnavailable = errors.New("message hub repository not ready")
 
-// WebEmbedDeliveryInput 直投事务的全部写参。
 type WebEmbedDeliveryInput struct {
 	MsgID       uint
 	Extra       model.JSONMap
-	SessionID   uint // customer_sessions.id
+	SessionID   uint
 	ChatSession string
 	Content     string
 	ContentType model.MessageType
@@ -32,8 +25,6 @@ type WebEmbedDeliveryInput struct {
 	SenderName  string
 }
 
-// DeliverWebEmbedOutboundTx 事务落库：session_messages → customer_sessions → message_hub。
-// 返回落库的访客侧消息（调用方据此做 WebSocket 实时推送与 delivered_at 标记）。
 func (r *MessageHubRepository) DeliverWebEmbedOutboundTx(ctx context.Context, in WebEmbedDeliveryInput) (*model.SessionMessage, error) {
 	message := &model.SessionMessage{
 		SessionID:   in.ChatSession,
@@ -74,14 +65,11 @@ func (r *MessageHubRepository) DeliverWebEmbedOutboundTx(ctx context.Context, in
 	return message, nil
 }
 
-// MarkDeliveredAt 幂等补写访客侧消息的 delivered_at（WS 推送成功后调用）。
 func (r *SessionMessageRepository) MarkDeliveredAt(ctx context.Context, messageID uint, at time.Time) error {
 	return r.db.WithContext(ctx).Model(&model.SessionMessage{}).
 		Where("id = ?", messageID).Update("delivered_at", &at).Error
 }
 
-// FindDeliverableWebEmbedSession 定位可直投的网页客服会话。
-// 出站消息必须同时匹配 chat session_id 与渠道账号，避免投递到其他访客的会话。
 func (r *MessageHubRepository) FindDeliverableWebEmbedSession(ctx context.Context, conversationID, accountID string) (*model.CustomerSession, error) {
 	if r == nil || r.db == nil {
 		return nil, errWebEmbedRepoUnavailable
@@ -99,8 +87,6 @@ func (r *MessageHubRepository) FindDeliverableWebEmbedSession(ctx context.Contex
 	return &session, nil
 }
 
-// UpdateHubExtra 只写回 hub 行的 extra（web_embed 直投失败轨迹；不动 status，
-// 待办集合仍能把 pending 行捞起）。
 func (r *MessageHubRepository) UpdateHubExtra(ctx context.Context, msgID uint, extra model.JSONMap) error {
 	if r == nil || r.db == nil {
 		return errWebEmbedRepoUnavailable
@@ -113,8 +99,6 @@ func (r *MessageHubRepository) UpdateHubExtra(ctx context.Context, msgID uint, e
 		Where("id = ?", msgID).Update("extra", string(extraJSON)).Error
 }
 
-// MarkSessionMessageDeliveredAt 幂等补写访客侧消息的 delivered_at（WS 推送成功后调用）。
-// 收在 hub 仓储上供直投链路复用，service 无需自行构造 SessionMessageRepository。
 func (r *MessageHubRepository) MarkSessionMessageDeliveredAt(ctx context.Context, messageID uint, at time.Time) error {
 	if r == nil || r.db == nil {
 		return errWebEmbedRepoUnavailable

@@ -56,6 +56,10 @@
     }
   },
   "pages": {
+    "channelAccount": {
+      "messagePolicyTitle": "Set group and direct message policies per account",
+      "messagePolicyHint": "Enable automatic replies and lead discovery separately for group and direct messages, and review the discovery message thresholds. Confirm the account and agent bindings before saving."
+    },
     "crmList": {
       "title": "Customer master data and governance tools",
       "summary": "Maintain unified customer records filtered by account, industry and owner permissions. Tools on this page appear when your account can use them.",

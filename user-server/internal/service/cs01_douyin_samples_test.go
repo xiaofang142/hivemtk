@@ -119,18 +119,19 @@ func newC01EmptyReplyDispatcher(t *testing.T) *llm.Dispatcher {
 // 渠道名冻结为规范名 douyin；douyin_web 是桥端别名，bridge.NormalizeBridgeChannel
 // 在 HTTP 入口归一为 douyin（bridge/channel.go），本样本按归一后的名字进管道。
 const (
-	c01Channel   = "douyin"
-	c01MsgType   = "text"
-	c01TenantA   = uint(501)
-	c01TenantB   = uint(502)
-	c01AccountA1 = "1" // 租户 A 的 canonical 抖音账号 ID
-	c01AccountB1 = "2" // 租户 B 的对照入站账号 ID（同内容不串）
-	c01ConvA     = "cs01-conv-a1-001"
-	c01ConvB     = "cs01-conv-b1-001"
-	c01CustA     = "cs01-openid-a-001" // douyin open_id（客户身份来源）
-	c01CustB     = "cs01-openid-b-001"
-	c01EventA    = "cs01-evt-a-0001"
-	c01EventB    = "cs01-evt-b-0001"
+	c01ReplyAgentID = uint(91)
+	c01Channel      = "douyin"
+	c01MsgType      = "text"
+	c01TenantA      = uint(501)
+	c01TenantB      = uint(502)
+	c01AccountA1    = "1" // 租户 A 的 canonical 抖音账号 ID
+	c01AccountB1    = "2" // 租户 B 的对照入站账号 ID（同内容不串）
+	c01ConvA        = "cs01-conv-a1-001"
+	c01ConvB        = "cs01-conv-b1-001"
+	c01CustA        = "cs01-openid-a-001" // douyin open_id（客户身份来源）
+	c01CustB        = "cs01-openid-b-001"
+	c01EventA       = "cs01-evt-a-0001"
+	c01EventB       = "cs01-evt-b-0001"
 
 	c01FAQMarker = "CS01-FAQ-5199"
 	c01FAQAnswer = "【知识库#" + c01FAQMarker + "】我们的标准版套餐价格是 1999 元/年，含全部基础功能。"
@@ -164,7 +165,7 @@ func c01DouyinSampleEvent(eventID, conv, sender, accountID, content string) *mod
 		MsgType:        c01MsgType,
 		Content:        content,
 		ConversationID: conv,
-		Extra:          map[string]any{"account_id": accountID},
+		Extra:          map[string]any{"account_id": accountID, "account_namespace": AccountNamespaceChannel},
 		Timestamp:      c01EventTime(),
 	}
 }

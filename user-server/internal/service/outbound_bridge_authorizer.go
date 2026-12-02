@@ -27,14 +27,8 @@ func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
 	)
 }
 
-func NewBridgeAccountOutboundAuthorizerWithRepositories(
-	accounts repository.ChannelAccountRepository,
-	channels repository.ChannelRepository,
-) BridgeCapabilityAuthorizer {
-	return newBridgeAccountOutboundAuthorizer(
-		accounts,
-		channels,
-	)
+func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {
+	return newBridgeAccountOutboundAuthorizer(accounts, channels)
 }
 
 func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {

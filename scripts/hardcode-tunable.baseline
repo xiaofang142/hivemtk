@@ -1,66 +1,5 @@
-# 存量「可调旋钮」常量名基线（scripts/check-hardcode-tunable.py 读取）。
-# 一行一个 Go 常量名。它代表的是「存量已经数过、判定为存量待收口」，
-# 不是「这样写是对的」——本表只挡新增，不发合格证。
-# 来源：hardcode-sweep/hardcode-sweep-classified.json 的 TUNABLE 归类；刷新命令：
-#   python3 scripts/check-hardcode-tunable.py --refresh-baseline
-# 刷新前先确认这次是「把该收口的收口了」而不是「想把这笔从门里摘出去」。
-# ── B1-a（2026-10-24）：桥接选择器健康度的四个常量，刻意**不入库** ────────────
-# 判据：参数中心的语义是「运维改了就应改变系统行为」，而这四个是**两端协议形状**
-# 与**请求边界**，单边可调只会让扩展与服务端的判定互相打架：
-#   SelectorHealthMinAttempts      —— 与扩展侧 SELECTOR_HEALTH_DEFAULTS.minAttempts 同值。
-#                                     单边调高 ⇒ 服务端判 warming、扩展自检页判 broken，
-#                                     同一现象两个结论；要调必须同时发扩展版本。
-#   SelectorHealthMaxItemsPerReport / SelectorHealthMaxDeltaPerReport
-#                                  —— 上报请求的形状上限（字段数/单次增量）。它们是
-#                                     防脏数据与防撑爆写入的闸，不是运维旋钮；写成参数
-#                                     等于允许把闸开到无限。
-#   BridgeSelectorHealthListLimit  —— 运营面单次读取行数上限，与 bridgeAccountListLimit
-#                                     同一类（表规模由「渠道×字段」收敛，正常十几行）。
-# 真要调整判定敏感度，调的是 `bridge.selector_health_degraded_below`（**已入库**，
-# 每请求热读、改完即时生效），那是唯一该由运维动的阈值。
-# ── 2026-10-24 geo：分析口径与请求护栏常量（「不用入库」的理由）──────────────
-#   ContentFormatAttributionSampleFloor —— 「内容形态归因」报表的**样本量下限**：
-#     低于它的分组读数在报告里标 SampleSizeHint、结论不予采信。它定义的是
-#     「什么算能下结论」，是统计口径的一部分——按环境调它等于同一份报表对不同人
-#     给出不同结论，而报表是给人做决策用的。改口径走需求变更 + 回归
-#     （decision_analytics_a12_test.go 断言它 ≥1），不是运维调参。
-#   BatchGenerateMaxKeywords —— 批量生成的**单批上限**，即同步接口的契约护栏：
-#     超限截断并在 truncated_to 回传（前端据此提示「只生成了 N 条」），
-#     是 dto / BFF / 前端三处共识的请求形状。调高＝把 HTTP 连接当任务队列用
-#     （无进度持久化、无取消）；真要大批量走 keyword_pipeline cron。契约常量不参数化。
-# ── 2026-10-24 T3 观测看板（007）：DashboardDefaultWindow 刻意不入库 ──────────
-# 它是 GET /api/observability/dashboard 的 window 查询参数在非法值时的**回落默认**
-# （24h/7d/30d 三档取值之外的兜底 7d），与 windowDuration/normalizeWindow 共同构成
-# 对外 API 的取值契约：调它等于对同一批调用方改协议默认，不是运维调参。要调默认
-# 档位走需求变更 + 契约回归（route 面与看板快照测试），与「参数中心热读阈值」不同域。
-# ── 2026-10-24 T4 知识库冷启动：爬取配额 4 旋钮暂登记为债 ─────────────────────
-# 均出自 docs/architecture/design/T4-kb-coldstart.md §8.2 的固定配额/护栏，随
-# feature T4（一）（二）首次落地，当前写死在 kb_crawler.go 的 const 块里。
-# 「为什么暂不入库」：T4 爬取管道仍在特性交付中（服务 seam 与装配面持续演进），
-# 参数中心 knowledge 组的接线属特性收口项，由特性提交继续完成；本表先按设计文档
-# §8.2 口径登记默认值，防止新增旋钮门误挡在途特性。接线时应改走
-# knowledge/service/constants.go 的 Default*() accessor + GetInt 兜底范式。
-# ── 2026-10-24 T2 答案引用溯源（da7bb38d）：引用契约常量刻意不入库 ─────────────
-# 三者定义的是「答案引用面板」这条对外响应契约的形状，不是运维阈值：
-#   CitationCountMax —— 引用透传条数上限（FAQ top3）。调大＝把引用面板变成
-#     检索 dump（design §6.3 泛化防护的配对护栏）；调小＝同一前端卡片少一个来源。
-#     它是 dto / service / 前端三处共识的响应形状，改它走需求变更，不是调参。
-#   CitationSnippetMax —— chunk 摘要截断长度（阶段二 chunk 引用 snippet 字段）。
-#     ChunkCitation.Snippet 按它截断，前端渲染引用原文时按「固定 500 字」排版。
-#   FAQAnswerSummaryMax —— FAQ 卡片答案摘要长度（Answer 字段前 200 字），
-#     与前端「标准答案摘要」卡片的展示契约一致。
-# AssetStoreSubmitLimit —— 资产市场 7 天提审限额（44be691d T5 批）。
-# 对齐 Chrome Web Store 新账号审核配额（10 件/7 天），属对外平台契约值而非调优旋钮：
-# 调大等于替贡献者向平台超限提交，必然被平台侧拒绝。豁免入库，留基线说明。
-# 2026-11-20 SignatureWindow：Slack 入站签名的固定时间容差，属于防重放信任边界。
-# 不开放参数中心热调，防止运维扩大可接受重放范围；调整须走协议安全变更与验签回归。
 SignatureWindow
-# OutboundDeliveryPageSize —— 每个事务最多锁定 64 条候选记录，属于固定并发护栏。
-# 变更锁上限须经过分页与并发回归，不开放参数中心热调。
 OutboundDeliveryPageSize
-# 2026-11-21 EC-02 MerchantCallbackBodyLimit is a fixed pre-verification resource boundary,
-# not an operator knob: widening it independently of provider contract and verifier budget
-# increases untrusted memory/CPU exposure. Change it only with protocol and resource review.
 MerchantCallbackBodyLimit
 ABTestDuration
 AIAgentEnabled
@@ -223,6 +162,7 @@ FlushInterval
 FromCache
 GroupSilenceDeadAfter
 GroupSilenceReviveAfter
+HTTPIngestMaxBodySize
 HTTPOk
 HTTPTimeout
 HandleMethodNotAllowed
@@ -246,9 +186,6 @@ InboxDefaultStaffLoadLimit
 InboxLockTTL
 InboxOutboundClaimTimeout
 InboxOutboundEchoWindow
-#   InboxOutboundEchoWindowShort —— 与 InboxOutboundEchoWindow 同族（出站回声回看窗），
-#      非桥接渠道维持 2h 旧契约（inbox_ingress.go:48 注释）；改窗须与渠道 DOM 巡检
-#      节奏联判，不是运维旋钮。2026-11-17 缺陷猎捕轮随渠道分层化补登记。
 InboxOutboundEchoWindowShort
 InboxOverdueThreshold
 InboxPendingTTL
@@ -409,90 +346,27 @@ WindowSize
 WorkerCount
 XianyuReportTokenTTL
 
-# ── B1-b（2026-10-31）：坐席接待上限两个常量，刻意**不入库** ────────────
-# 判据：参数中心的语义是「运维改了就应改变系统行为」，而这两个是**两端协议形状**：
-#   AgentMaxSessionsLimit —— 校验上界，与前端坐席表单 input-number 的 max 必须
-#                            同值；单边调高服务端虽收、前端却拦不住同理反推，
-#                            契约改值要连前端一起发。
-#   AgentMaxSessionsDefault —— 新建坐席未指定接待上限的 API 缺省档，文档口径，
-#                            不是缺配置时的运行时兜底。
 AgentMaxSessionsDefault
 AgentMaxSessionsLimit
 
-# ── B1-c（2026-10-31）：资产包解压防爆闸三个常量，刻意**不入库** ────────────
-# 判据：同 B1-a 的「防撑爆的闸，不是运维旋钮」——AssetPackageMaxEntryBytes /
-# AssetPackageMaxTotalBytes 是 zip 解压炸弹防线（单条目 4MB / 整包 32MB），
-# AssetPackageMaxEntries 是包形状上限。放进参数中心等于给运维一个
-# 「调大就能灌爆内存」的合法入口，与这组常量的存在目的（防线）相反。
 AssetPackageMaxEntries
 AssetPackageMaxEntryBytes
 AssetPackageMaxTotalBytes
 
-# ── B1-d（2026-10-31）：用户标签 API 校验边界两个常量，刻意**不入库** ───────
-# 判据：MaxUserTagRunes / MaxUserTags 是用户标签接口的**入参契约边界**
-# （单标签 50 字符 / 一组 100 个），错误文案直接引用（「超过 50 个字符」
-# 「一次最多设置 100 个标签」）。前端表单 maxLength 与文档口径同源；
-# 运维单边调大只会让 API 文档、前端校验、服务端判定三者互相打架。
 MaxUserTagRunes
 MaxUserTags
-# ── B1-e（2026-11-10）/ MA 轮 TB-08：规划链单链步数上限，刻意**不入参数中心** ──
-# 判据（我方 G-10-9）：同 B1-b/B1-d 的「防线不是运维旋钮」——ChainMaxSteps 是 planner 链的
-#   校验上界（防御 UI 误配超长链把执行拖死），错误路径断言「超界拒链回落」
-#   （planner_chain_test.go）直接引用该值；运维单边调大等于给「灌爆执行器」
-#   开合法入口，与参数中心「运维改了就改变系统行为」的语义相反。
-# 判据（上游 MA 轮 TB-08 0283e485）：ChainMaxSteps 是「单链步数上限（防御 UI 误配超长链）」的硬闸，与
-#   B1-a 的 SelectorHealth* 同型——闸不是旋钮；入库成参数等于允许把闸开到
-#   无限。超限由写侧 ValidateChainArgs 拒配，运行期不再读参数中心。
 ChainMaxSteps
-# ── F2（2026-11-10 审计）/ 2026-11-13 收口：media_url 列宽镜像，刻意**不入参数中心** ──
-# 判据：MaxMediaURLLen 是 message_hub / session_messages / unified_messages /
-#   unified_replies 四表 varchar(500) 列宽的 Go 侧镜像——真正的界是 PG 列本身
-#   （调大须走 DDL 迁移，不是改常量；调小则截断已有签名 URL）。入库成参数会让
-#   「参数中心改了、列宽没改」的半态成为可能，与列宽这一硬约束的语义相反。
-#   截断副作用（签名参数破坏→链接失效可观测）见 TruncateMediaURL 注释。
 MaxMediaURLLen
 
-# ── B2（2026-11-18 清单整理收口轮）：观测数据协议版本 ──────────────────────────
-# TimingVersion（tracing/observation.go）——观测事件「形状版本」协议号：消费端按版本
-# 解读字段布局，单边升版＝对端解读错位，与 B1-a 同族（协议形状，非运维旋钮）。
-# 要调必须与全部消费方（落库 schema/巡检 SQL/看板）同步发版。
 TimingVersion
-# ── 2026-11-16 蜂桥契约审阅：精确名字登记，不扩大扫描器豁免 ──────────────
-# InboxOutboundEchoWindowShort 是 HEAD 已有的非桥接回声回看防线（2小时）；
-# 本轮未改值。与7天桥接窗口配套，不能作为运行时旋钮静默缩短以放过自回显。
-# 如业务需要变更，必须重新论证回声/客户同文边界并带回归整体发布。
 InboxOutboundEchoWindowShort
 
-# ── SageX 上传协议安全上界（2026-11-23 审计 T-07）──────────────────────────────
-# 三者是 SageX 协议的容量/安全上界，不是运营可调旋钮：
-#   SageXMaxEvents        —— 单批最多事件数（防滥用/内存）
-#   SageXMaxRequestBytes   —— 请求体上限 1MB
-#   SageXMaxAckBytes       —— 回执上限 256KB
-# 写成参数中心旋钮等于允许把闸开到无限，故登记基线而非入库。
 SageXMaxEvents
 SageXMaxRequestBytes
 SageXMaxAckBytes
 
-# ── SageX 安装标识列宽契约（2026-11-25）─────────────────────────────────────
-# SageXMaxInstallationIDLength 与 sagex_installations / sagex_event_receipts 的
-# installation_id varchar(100) 列宽一致，按 Unicode 字符校验后才写入。
-# 改成运行时旋钮会允许请求越过数据库列宽；调整须同步 DDL 与上传协议，不能单边调参。
 SageXMaxInstallationIDLength
 
-# ── 2026-12-01 四仓审计：HEAD 已有的安全上界与接口契约，刻意**不入库** ──────────
-# 六项都在 HEAD 中已存在，此前漏登记；本轮未改值。
-#   FollowupRecordDefaultPageSize / FollowupRecordMaxPageSize（repository/followup_record.go）
-#       —— 跟进记录列表的分页契约（缺省 20、单页最多 100），调用方按 total 翻页，
-#          服务层导出也按单页上限分批拉取。上限开放调参＝允许单次请求拉全量。
-#   LeadNotifyDefaultMaxAttempts（model/lead_notify.go）—— 与 lead_notify_outbox.max_attempts
-#       列的 `gorm:"default:6"` 一致，入队时写入每行。单边调参会让代码默认与 DDL 默认分叉。
-#   MaxTrendDays（aiagent/knowledge/repository/knowledge_import_log.go）—— 趋势窗口的仓储层
-#       第二道闸（F-S066-05），防止超大 days 撑爆内存。
-#   MaxTopK（aiagent/rag/core/rag_engine.go）—— 单次检索最多返回的分片数（S073 P2），
-#       防止超大 top_k 把整库塞进提示词。日常调整走 RAG 配置自身的 top_k。
-#   MaxCrawlSuggestSeeds（geo/service/keyword_mining.go）—— 单次抓取种子词上限，防止种子数
-#       乘以引擎数放大成大量 goroutine 与出站请求；控制器入口超限直接 400。
-# 这些值是防滥用硬上限或与存储/接口绑定的契约，写成参数中心旋钮等于允许把闸开到无限。
 FollowupRecordDefaultPageSize
 FollowupRecordMaxPageSize
 LeadNotifyDefaultMaxAttempts

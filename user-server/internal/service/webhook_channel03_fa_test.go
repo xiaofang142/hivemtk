@@ -25,11 +25,15 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.WebhookEvent{}, &model.IntegrationAccount{}, &model.MessageHub{},
 		&model.InboxConversation{}, &model.CustomAccount{}, &model.Channel{}, &model.ChannelAccount{},
 		&model.PlatformChannelAccount{}, &model.AIAgent{})
-	ctx := tenant.WithTenantID(context.Background(), 1)
-	if err := db.WithContext(ctx).Create(&model.CustomAccount{TenantID: 1, AccountName: "fa-c03", Status: 1, AIAgentEnabled: true}).Error; err != nil {
-		t.Fatalf("seed custom account: %v", err)
+	ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
+	account := &model.CustomAccount{
+		TenantID: tenant.DefaultTenantID, AccountName: "fa-c03-recovery", AIAgentEnabled: true, Status: 1,
 	}
-	seedPlatformReplyPolicy(t, db, 1, "custom", "1", true, false)
+	if err := db.Create(account).Error; err != nil {
+		t.Fatalf("seed custom recovery account: %v", err)
+	}
+	accountID := fmt.Sprintf("%d", account.ID)
+	seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, string(ChannelCustom), accountID, true, false)
 	svc := NewWebhookService()
 	svc.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 	t.Cleanup(func() { svc.Stop(context.Background()) })
@@ -50,6 +54,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 			return nil, nil, errors.New("injected inbound repo failure")
 		}
 		hub := &model.MessageHub{
+			TenantID:       tenant.DefaultTenantID,
 			Platform:       string(channel),
 			MsgID:          eventID + ":hub",
 			Direction:      "inbound",
@@ -59,6 +64,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 			Content:        p.Content,
 			ConversationID: eventID + ":conv",
 			SentAt:         time.Now(),
+			Extra:          model.JSONMap{"account_namespace": AccountNamespacePlatform},
 		}
 		if err := db.Create(hub).Error; err != nil {
 			return nil, nil, err
@@ -67,8 +73,9 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	}
 
 	evt := &model.WebhookEvent{
+		TenantID: tenant.DefaultTenantID,
 		Platform: string(ChannelCustom), EventID: eventID, EventType: "message",
-		AccountID: "1", RawData: "{}", Processed: false,
+		AccountID: accountID, RawData: "{}", Processed: false,
 	}
 	if err := db.Create(evt).Error; err != nil {
 		t.Fatalf("seed event: %v", err)
@@ -77,7 +84,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 		event:   evt,
 		raw:     []byte("{}"),
 		channel: ChannelCustom,
-		account: "1",
+		account: accountID,
 		payload: payload,
 	}
 
@@ -117,7 +124,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 		event:   &fresh,
 		raw:     []byte("{}"),
 		channel: ChannelCustom,
-		account: "1",
+		account: accountID,
 		payload: payload,
 	})
 
