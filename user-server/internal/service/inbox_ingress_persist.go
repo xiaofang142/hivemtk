@@ -355,7 +355,7 @@ func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event
 		hub.Visibility == model.VisibilityUnknown || hubIsBridgeHistoryRow(hub) {
 		return
 	}
-	for _, key := range []string{"time_untrusted", "history_only", "backfill", "is_backfill"} {
+	for _, key := range []string{"event_id_untrusted", "time_untrusted", "history_only", "backfill", "is_backfill"} {
 		if marked, _ := event.Extra[key].(bool); marked {
 			return
 		}

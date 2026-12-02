@@ -590,6 +590,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	NormalizeInboundContract(event)
 
 	if event.EventID == "" {
+		event.Extra["event_id_untrusted"] = true
 		event.EventID = uuid.NewString()
 	}
 	if event.SessionID == "" {
@@ -646,6 +647,9 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 		event.EventType = model.EventTypeMessageReceived
 	}
 	if event.Timestamp.IsZero() {
+		if event.OccurredAt.IsZero() {
+			event.Extra["time_untrusted"] = true
+		}
 		event.Timestamp = time.Now()
 	}
 	return nil

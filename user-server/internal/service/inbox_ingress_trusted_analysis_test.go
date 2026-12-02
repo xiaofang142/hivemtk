@@ -10,6 +10,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
@@ -255,15 +256,104 @@ func TestIngressTrustedAnalysis_PersistedRoutesAndReplay(t *testing.T) {
 			timestampOnly.OccurredAt = time.Time{}
 			ingest(timestampOnly)
 			read("timestamp-only-event", true)
+			missingIdentity := trustedAnalysisEvent("")
+			missingIdentity.Extra["event_id_untrusted"] = false
+			if err := svc.NormalizeEvent(ctx, missingIdentity); err != nil {
+				t.Fatal(err)
+			}
+			ingest(missingIdentity)
+			read(missingIdentity.EventID, false)
+			renormalizedTime := trustedAnalysisEvent("renormalized-time-event")
+			renormalizedTime.OccurredAt, renormalizedTime.Timestamp = time.Time{}, time.Time{}
+			renormalizedTime.Extra["time_untrusted"] = false
+			if err := svc.NormalizeEvent(ctx, renormalizedTime); err != nil {
+				t.Fatal(err)
+			}
+			ingest(renormalizedTime)
+			read("renormalized-time-event", false)
 		})
 	}
 }
 
-func TestIngressTrustedAnalysis_GroupReceiptsUseCanonicalGroupIdentity(t *testing.T) {
-	database := setupInboxTestDB(t)
-	if err := database.AutoMigrate(&model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{}); err != nil {
+func TestIngressTrustedAnalysis_PolicyReopenReceiptsOnlyNewArrivals(t *testing.T) {
+	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{},
+		&model.InboxAssignment{}, &model.SystemUser{}, &model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{})
+	ctx := WithChannelOwnedAITrigger(tenant.OnlyTenant(context.Background(), 701))
+	enabled, calls := false, 0
+	gate := trustedAnalysisGate(true, &calls)
+	resolve := gate.resolve
+	gate.resolve = func(ctx context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
+		account, err := resolve(ctx, scope)
+		if account != nil {
+			account.PrivateLeadEnabled = enabled
+		}
+		return account, err
+	}
+	svc := &InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(database),
+		leadDiscoverySvc: &LeadDiscoveryService{gate: gate}}
+	receipts := repository.NewLeadAnalysisCycleRepositoryWithDB(database)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform,
+		AccountID: "41", ConversationID: "peer-7", Module: "lead"}
+	read := func(id string) model.MessageHub {
+		t.Helper()
+		var stored model.MessageHub
+		if err := database.WithContext(ctx).Where("msg_id = ?", id).First(&stored).Error; err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	ingest := func(id string) {
+		t.Helper()
+		if result, err := svc.HandleIngressMessage(ctx, trustedAnalysisEvent(id)); err != nil || result == nil || !result.Accepted {
+			t.Fatalf("真实入站应成功持久化，实际 %+v err=%v", result, err)
+		}
+	}
+	ingest("off-period")
+	if err := svc.PersistBridgeHistory(ctx, trustedAnalysisEvent("history-period"), "inbound"); err != nil {
 		t.Fatal(err)
 	}
+	enabled = true
+	for _, id := range []string{"off-period", "history-period"} {
+		ingest(id)
+		stored := read(id)
+		requireTrustedAnalysisMarker(t, stored, false)
+		if err := receipts.Register(ctx, identity, int64(stored.ID)); !errors.Is(err, repository.ErrLeadAnalysisIdentity) {
+			t.Fatalf("开启后旧消息仍不得登记分析收据，实际 id=%s err=%v", id, err)
+		}
+	}
+	liveIDs := make(map[int64]bool)
+	for _, id := range []string{"new-live-1", "new-live-2"} {
+		ingest(id)
+		stored := read(id)
+		requireTrustedAnalysisMarker(t, stored, true)
+		if err := receipts.Register(ctx, identity, int64(stored.ID)); err != nil {
+			t.Fatal(err)
+		}
+		liveIDs[int64(stored.ID)] = true
+	}
+	ingest("new-live-1")
+	if err := svc.PersistBridgeHistory(ctx, trustedAnalysisEvent("new-live-1"), "inbound"); err != nil {
+		t.Fatal(err)
+	}
+	stored := read("new-live-1")
+	requireTrustedAnalysisMarker(t, stored, true)
+	if err := receipts.Register(ctx, identity, int64(stored.ID)); err != nil {
+		t.Fatal(err)
+	}
+	var rows []model.LeadAnalysisReceipt
+	if err := database.WithContext(ctx).Find(&rows).Error; err != nil || len(rows) != 2 {
+		t.Fatalf("重开后仅两条新消息累计收据，实际 %+v err=%v", rows, err)
+	}
+	for _, row := range rows {
+		if !liveIDs[row.HubID] {
+			t.Fatalf("分析收据混入了历史或关闭期消息，实际 %+v", row)
+		}
+	}
+}
+
+func TestIngressTrustedAnalysis_GroupReceiptsUseCanonicalGroupIdentity(t *testing.T) {
+	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.InboxConversation{},
+		&model.InboxAssignment{}, &model.SystemUser{}, &model.LeadAnalysisScope{}, &model.LeadAnalysisReceipt{})
 	ctx := tenant.OnlyTenant(context.Background(), 701)
 	calls := 0
 	svc := &InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(database),
