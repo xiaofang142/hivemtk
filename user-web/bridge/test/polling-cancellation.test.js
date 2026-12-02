@@ -43,11 +43,13 @@ describe('下行调度取消边界', () => {
     expect(boundary.pollDownlink).toHaveBeenCalledTimes(1);
   });
 
-  it('页面隐藏时中止，恢复可见后允许新批次', async () => {
+  it('后台隐藏不取消当前批次，恢复可见后补偿新批次', async () => {
     const { pending } = await begin();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(context.signal.aborted).toBe(true);
+    expect(context.signal.aborted).toBe(false);
+    expect(context.assertIdentity()).toBe(true);
+    loop.cancelPendingOutbound();
     await pending;
     boundary.pollDownlink.mockResolvedValue(undefined);
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });

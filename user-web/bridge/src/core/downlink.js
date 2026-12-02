@@ -3,7 +3,7 @@ import { sanitizeForDisplay, stripMarkdownForDM } from './sanitize.js';
 import { contentHash } from './types.js';
 import { BRIDGE_THREE_CHANNEL, RATE_LIMIT_DEFAULTS, outboundStepTimeoutMs } from './constants.js';
 import { createLogger } from './logger.js';
-import { abortableSleep, runAbortable, throwIfAborted } from './abort.js';
+import { abortableSleep, runAbortable, throwIfAborted, untilAborted } from './abort.js';
 import { OutboundDeliveryStore, outboundClaim } from './outbound-delivery-store.js';
 
 const log = createLogger('downlink');
@@ -17,8 +17,9 @@ export async function withOutboundLock(key, operation, signal) {
   const previous = localLocks.get(key) || Promise.resolve();
   const current = previous.catch(() => {}).then(() => { throwIfAborted(signal); return operation(); });
   localLocks.set(key, current);
-  try { return await current; }
-  finally { if (localLocks.get(key) === current) localLocks.delete(key); }
+  const release = () => { if (localLocks.get(key) === current) localLocks.delete(key); };
+  current.then(release, release);
+  return untilAborted(current, signal);
 }
 
 export function dmAwareConvId(row, fallbackConvId) {
@@ -59,15 +60,16 @@ async function recoverRecord(store, record, cred, signal) {
 }
 
 export async function drainPendingAcks(channel, cred, options = {}) {
+  throwIfAborted(options.signal);
   const scope = { ...cred, channel };
   const store = new OutboundDeliveryStore(scope);
-  const records = await store.list();
+  const records = await untilAborted(store.list(), options.signal);
   const result = { retried: 0, success: 0, fail: 0 };
   for (const record of records) {
     if (record.settled) continue;
     throwIfAborted(options.signal);
     await withOutboundLock(store.key(record.claim), async () => {
-      const current = await store.get(record.claim);
+      const current = await untilAborted(store.get(record.claim), options.signal);
       if (!current || current.settled) return;
       result.retried++;
       try {
@@ -153,14 +155,18 @@ async function deliverRow({ cred, row, store, execute, assertScope, options, isF
 }
 
 export async function pollDownlink(channel, accountId, getConfig, options = {}) {
+  throwIfAborted(options.signal);
   if (!channel || !accountId || accountId === 'default') return;
-  const cfg = await getConfig();
+  const cfg = await untilAborted(getConfig(), options.signal);
   if (!cfg?.serverUrl) return;
   const cred = { serverUrl: cfg.serverUrl, token: cfg.token || '', tenantCode: cfg.tenantCode || '', channel, accountId };
   const identity = configIdentity(cfg);
   const assertScope = async () => {
     throwIfAborted(options.signal);
-    if ((options.assertIdentity && options.assertIdentity() !== true) || configIdentity(await getConfig()) !== identity) throw new Error('outbound-identity-changed');
+    if (options.assertIdentity && options.assertIdentity() !== true) throw new Error('outbound-identity-changed');
+    const current = await untilAborted(getConfig(), options.signal);
+    throwIfAborted(options.signal);
+    if (configIdentity(current) !== identity) throw new Error('outbound-identity-changed');
   };
   const store = new OutboundDeliveryStore(cred);
   await assertScope();

@@ -69,4 +69,19 @@ describe('content 生命周期取消', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(adapter.setFollowUserEnabled).not.toHaveBeenCalled();
   });
+
+  it('配置变更立即关闭旧关注权限，迟到的旧响应不能重新开启', async () => {
+    let resolveOld;
+    boundary.getCaps.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+    boundary.getCaps.mockResolvedValue({ follow_user_enabled: false, follow_user_channels: [] });
+    startBridge('douyin', () => adapter);
+    await vi.advanceTimersByTimeAsync(0);
+    changed({ bridgeConfig: { newValue: { token: 'new-token' } } }, 'local');
+    expect(adapter.setFollowUserEnabled).toHaveBeenLastCalledWith(false, []);
+    await vi.advanceTimersByTimeAsync(0);
+    resolveOld({ follow_user_enabled: true, follow_user_channels: ['douyin'] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(adapter.setFollowUserEnabled.mock.calls.some(([enabled]) => enabled === true)).toBe(false);
+    expect(boundary.getCaps).toHaveBeenCalledTimes(2);
+  });
 });
