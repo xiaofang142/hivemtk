@@ -6,10 +6,10 @@ import WorkflowSection from '../components/WorkflowSection.vue'
 <template>
   <div>
     <PageHeader
-      :kicker="'全链路自动化'"
-      :title="['从线索接入，', '到复购激活全链路']"
+      kicker="业务流程"
+      :title="['消息从入站到回执', '的处理链路']"
       :gradient-index="1"
-      :subtitle="'七端社媒消息统一接入 → AI 自动承接 → ReAct 智能体谈单 → 销冠 SOP 执行 → 客户 CDP 沉淀 → 全渠道触达复购。每一步都可观测、可审计、可优化。'"
+      subtitle="展示 HiveMTK 当前消息总线的典型处理路径：接入校验、协议归一、消息落库、路由处理、出站投递与 ack 回执。"
       :breadcrumbs="[{ label: '首页', href: '/' }, { label: '业务流程' }]"
     />
     <WorkflowSection />

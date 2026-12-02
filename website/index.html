@@ -3,135 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="HiveMTK · 私域 AI 营销操作系统。七端打透(抖音/快手/小红书/闲鱼/TikTok/企微/邮件)、ReAct 自主智能体(42 工具)、94 业务模块、GEO 智能优化、零出域数据安全。基于 AGPL-3.0 开源,4 步私有化部署,让 AI 真正替销售卖货。" />
-    <meta name="keywords" content="HiveMTK,私域AI营销操作系统,七端打透,ReAct智能体,GEO,生成式引擎优化,AI搜索优化,私有化部署,AGPL-3.0开源,数据不出域,AI自动谈单,销冠SOP,客户CDP,LLM路由,RAG知识库,开源营销系统,SCRM替代,多账号聚合" />
+    <meta name="description" content="HiveMTK 用户端技术文档：架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API。基于当前 user-server 代码与文档整理。" />
+    <meta name="keywords" content="HiveMTK,技术文档,架构模块,功能清单,业务逻辑,数据流向,消息总线,消息总线API,Go,Vue,私有化部署" />
     <meta name="author" content="HiveMTK" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="theme-color" content="#FAF7F2" />
     <meta name="format-detection" content="telephone=no" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-B5ZC5MnSB2DQG7G8pVd22pzfXqEy4/nX03cbDcy8mEI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
 
-    <!-- P3-5 内容安全策略（静态站无服务端响应头，meta 是 GitHub Pages 上唯一注入点）。
-         放行面依据实测资源清单：
-           - script-src https://work.xapptool.cn：网页客服浮标 SDK（body 尾部动态注入 marketing-chat-widget.iife.js）
-           - frame-src  https://work.xapptool.cn：SDK 聊天窗 iframe（/chat/embed/:channel）
-           - 字体经 @fontsource 打入 dist（'self'），微信二维码在 public/（'self'），站内无其他外域资源
-           - connect-src 收死 'self'：SDK 宿主侧脚本不发网络请求，WS/API 都发生在 iframe 文档内，
-             由 iframe 自身的文档源管辖，宿主 CSP 不约束
-           - frame-ancestors 不写：该指令经 <meta> 交付会被浏览器忽略（仅 HTTP 响应头有效），
-             GitHub Pages 也无法自定义响应头，写进 meta 只会每屏刷一条控制台告警
-           - script-src 必须放行 'unsafe-eval'（2026-11-28 事故复盘）：vue-i18n 9 的 JIT 消息编译器
-             在运行时用 new Function 编译文案；禁 eval 会让所有使用 $t() 的组件抛 EvalError，
-             整站只剩 skip-link。根治需引入 @intlify/unplugin-vue-i18n 预编译文案（后续项）；
-             当前为纯静态站、无用户输入，在保留其余收口指令的前提下放行 eval 风险可控 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' https://work.xapptool.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-src https://work.xapptool.cn" />
-
-    <!-- Open Graph / 社交分享 -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HiveMTK" />
-    <meta property="og:title" content="HiveMTK · 私域 AI 营销操作系统" />
-    <meta property="og:description" content="七端打透 · AI 真自主 · 数据封死在域内。94 业务模块 + 42 智能体工具 + GEO 优化引擎,AGPL-3.0 开源,4 步私有化部署。" />
     <meta property="og:locale" content="zh_CN" />
-    <meta property="og:locale:alternate" content="en_US" />
-    <meta property="og:locale:alternate" content="ja_JP" />
-    <meta property="og:locale:alternate" content="ar_AR" />
+    <meta property="og:url" content="https://www.hivemtk.com/" />
+    <meta property="og:title" content="HiveMTK - 技术说明与消息总线文档" />
+    <meta property="og:description" content="面向企业技术评估者的 HiveMTK 文档：架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API。" />
+    <meta property="og:image" content="https://www.hivemtk.com/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="HiveMTK 技术说明" />
 
-    <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HiveMTK · 私域 AI 营销操作系统" />
-    <meta name="twitter:description" content="七端打透 · AI 真自主 · 数据封死在域内。基于 AGPL-3.0 开源,让 AI 替销售从接待到逼单。" />
+    <meta name="twitter:title" content="HiveMTK - 技术说明与消息总线文档" />
+    <meta name="twitter:description" content="架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API。" />
+    <meta name="twitter:image" content="https://www.hivemtk.com/og-cover.png" />
 
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="canonical" href="https://www.hivemtk.com/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://www.hivemtk.com/" />
+    <link rel="alternate" hreflang="en" href="https://www.hivemtk.com/?lang=en" />
+    <link rel="alternate" hreflang="x-default" href="https://www.hivemtk.com/" />
 
-    <!-- canonical + hreflang alternate（canonical 由 router/index.js 的 afterEach 按路由覆盖）
-         这里的站点前缀必须与 vite.config.js 的 SITE_BASE（'/hivemtk/'）一致：
-         站点托管在 GitHub Pages 的项目子路径下，写成域名根会让规范链接指向 404。
-         ?lang= 由 src/i18n/locale.js 在首屏读取，与 hreflang 声明的语言版本对应。 -->
-    <link rel="canonical" href="https://xapptool.cn/" />
-    <link rel="alternate" hreflang="zh" href="https://xapptool.cn/?lang=zh" />
-    <link rel="alternate" hreflang="en" href="https://xapptool.cn/?lang=en" />
-    <link rel="alternate" hreflang="ja" href="https://xapptool.cn/?lang=ja" />
-    <link rel="alternate" hreflang="ar" href="https://xapptool.cn/?lang=ar" />
-    <link rel="alternate" hreflang="x-default" href="https://xapptool.cn/" />
-
-    <!-- 字体本地化:通过 @fontsource 包打入 dist,零三方 CDN 依赖 -->
-    <!-- 中文字体走系统 fallback:PingFang SC / Songti SC / Source Han 系列 -->
-
-    <!-- 结构化数据 1:开源软件项目 -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "HiveMTK",
-      "alternateName": "HiveMTK · 私域 AI 营销操作系统",
-      "applicationCategory": "BusinessApplication",
-      "operatingSystem": "Linux, Docker",
-      "description": "HiveMTK · 私域 AI 营销操作系统。七端打透、ReAct 自主智能体(42 工具)、94 业务模块、GEO 智能优化、零出域数据安全。基于 AGPL-3.0 开源。",
-      "url": "https://xapptool.cn/",
-      "downloadUrl": "https://gitee.com/xhpmayun/hivemtk",
-      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-      "codeRepository": "https://gitee.com/xhpmayun/hivemtk",
-      "programmingLanguage": ["Go", "JavaScript", "Vue"],
-      "author": {
-        "@type": "Organization",
-        "name": "HiveMTK",
-        "url": "https://xapptool.cn/"
-      },
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "CNY"
-      },
-      "aggregateRating": {
-        "@type": "AggregateRating",
-        "ratingValue": "5",
-        "reviewCount": "1"
-      }
-    }
+    <title>HiveMTK - 技术说明与消息总线文档</title>
+    <script>
+      (function(l) {
+        if (l.search[1] === '/') {
+          var decoded = l.search.slice(1).split('&').map(function(s) {
+            return s.replace(/~and~/g, '&')
+          }).join('?');
+          window.history.replaceState(null, null,
+            l.pathname.slice(0, -1) + decoded + l.hash
+          );
+        }
+      }(window.location))
     </script>
-
-    <!-- 结构化数据 2:组织信息(官网引流入口) -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "Organization",
-      "name": "HiveMTK",
-      "url": "https://xapptool.cn/",
-      "logo": "https://xapptool.cn/favicon.svg",
-      "description": "私域 AI 营销操作系统。七端打透 · AI 真自主 · 数据封死在域内。",
-      "sameAs": [
-        "https://github.com/xiaofang142/hivemtk",
-        "https://gitee.com/xhpmayun/hivemtk"
-      ],
-      "contactPoint": {
-        "@type": "ContactPoint",
-        "contactType": "customer support",
-        "availableLanguage": ["Chinese", "English", "Japanese", "Arabic"]
-      }
-    }
-    </script>
-
-    <!-- 结构化数据 3:网站导航(面包屑基础) -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "WebSite",
-      "name": "HiveMTK",
-      "url": "https://xapptool.cn/",
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": "https://xapptool.cn/?q={search_term_string}",
-        "query-input": "required name=search_term_string"
-      }
-    }
-    </script>
-
-    <title>HiveMTK · 私域 AI 营销操作系统 | AGPL-3.0 开源</title>
   </head>
   <body>
     <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-    <!-- HiveMTK 网页客服浮标（右下角）— 接 work.xapptool.cn 的 web 渠道智能体
-         CSP 未放行 'unsafe-inline'，引导逻辑必须外置到 public/widget-init.js（同源脚本才被放行） -->
-    <script src="/widget-init.js"></script>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

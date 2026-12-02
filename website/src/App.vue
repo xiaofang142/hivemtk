@@ -6,7 +6,7 @@ import BackToTop from './components/BackToTop.vue'
 </script>
 
 <template>
-  <a href="#main" class="skip-link">跳到主内容</a>
+  <a href="#main" class="skip-link">{{ $t('跳到主内容') }}</a>
   <Navbar />
   <main id="main" tabindex="-1">
     <router-view />
