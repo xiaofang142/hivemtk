@@ -171,3 +171,22 @@ func TestFrozenDispatcherJudge_TruncatedOutputCannotBecomeJudgement(t *testing.T
 		t.Fatalf("finish_reason=length 不得产出可消费判定，判定=%+v 错误=%v", judgement, err)
 	}
 }
+
+func TestFrozenDispatcherJudge_ReActIsolationFailureStopsBeforeJudge(t *testing.T) {
+	dispatcher, capture := newFrozenJudgeDispatcher(t, nil, "stop")
+	ctx, task, jctx := frozenResolverFixture(t, true)
+	SetLeadReactHook(LeadReactResolver{
+		HistoricalLeads: func(context.Context, LeadReactTask, string) (string, error) {
+			return "", errLeadReactToolUnavailable
+		},
+	}, func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error) {
+		return &llm.DispatchResult{Content: "Action: query_historical_leads\nAction Input: {\"query\":\"采购\"}"}, nil
+	})
+	judgement, err := (&leadReactDispatcherJudge{dispatcher: dispatcher}).JudgeWithContext(withLeadReactTask(ctx, task), jctx)
+	if err == nil || judgement != nil {
+		t.Fatalf("冻结 ReAct 隔离失败不得产出判定，判定=%+v 错误=%v", judgement, err)
+	}
+	if len(capture.snapshot()) != 0 {
+		t.Fatalf("冻结 ReAct 失败后不得继续请求判定模型，实际请求=%d", len(capture.snapshot()))
+	}
+}

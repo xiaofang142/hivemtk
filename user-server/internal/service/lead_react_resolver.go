@@ -6,7 +6,10 @@ import (
 	"errors"
 	"strings"
 
+	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 type leadReactJudgementStore interface {
@@ -20,8 +23,73 @@ type leadReactSessionStore interface {
 	CountByStatusForReAct(ctx context.Context, platform model.Platform, accountIDs []string, userID string) (map[model.SessionStatus]int64, error)
 }
 
-// NewLeadReactResolver 装配生产只读取证器。依赖缺失时 fail-visible，不返回
-// 会伪造证据的空实现。
+type leadReactFrozenJudgementStore interface {
+	ListRecentFrozenForReAct(context.Context, repository.LeadReactHistoryScope, string, int) ([]model.LeadMiningJudgement, error)
+}
+
+type leadReactFrozenSessionStore interface {
+	ReadFrozenForReAct(context.Context, repository.LeadReactHistoryScope, int) ([]*model.CustomerSession, int64, map[model.SessionStatus]int64, error)
+}
+
+type leadReactFrozenHistoryKey struct{}
+
+type leadReactFrozenHistory struct {
+	scope        repository.LeadReactHistoryScope
+	conversation agentcontext.ConversationScope
+}
+
+func bindLeadReactFrozenHistory(ctx context.Context, jctx *LeadJudgeContext) (context.Context, error) {
+	if jctx.ContextView == nil || jctx.ContextView.Provenance.SourcePolicyVersion != "lead-frozen-v1" {
+		return ctx, nil
+	}
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || jctx.Scope == nil || *jctx.Scope != jctx.ContextView.Scope ||
+		jctx.Evidence == nil || len(jctx.Evidence.Messages) == 0 || jctx.Scope.TenantID != tid ||
+		jctx.Scope.ChannelAccountID != jctx.ChannelAccountID || jctx.Scope.Platform != jctx.Platform || jctx.Scope.IsGroup != jctx.IsGroup ||
+		jctx.Scope.GroupID != jctx.GroupID || !leadAnalysisIdentifier(jctx.ContextView.Current.SenderID) {
+		return ctx, repository.ErrLeadAnalysisIdentity
+	}
+	derived, err := agentcontext.DeriveScopeIdentity(*jctx.Scope)
+	if err != nil || derived.BusLLMSessionID != jctx.Scope.BusLLMSessionID ||
+		derived.ScopeHash != jctx.ContextView.LLMConversation.ScopeHash || derived.LLMConversationID != jctx.ContextView.LLMConversation.ID {
+		return ctx, repository.ErrLeadAnalysisIdentity
+	}
+	namespace, _ := jctx.Evidence.Messages[0].Extra["account_namespace"].(string)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: jctx.ChannelAccountID, Platform: jctx.Platform,
+		Namespace: namespace, AccountID: jctx.AccountID, IsGroup: jctx.IsGroup, ConversationID: jctx.Scope.ConversationID, Module: "lead"}
+	if identity.IsGroup {
+		identity.ConversationID = jctx.Scope.GroupID
+	}
+	if (namespace != AccountNamespacePlatform && namespace != AccountNamespaceChannel) || !leadAnalysisIdentifier(identity.AccountID) ||
+		!leadAnalysisIdentifier(identity.ConversationID) || (identity.IsGroup && jctx.Scope.ConversationID != jctx.Scope.GroupID) {
+		return ctx, repository.ErrLeadAnalysisIdentity
+	}
+	for _, row := range jctx.Evidence.Messages {
+		if err := validateLeadAnalysisRow(row, tid, identity, false); err != nil {
+			return ctx, err
+		}
+	}
+	bound := leadReactFrozenHistory{scope: repository.LeadReactHistoryScope{Identity: identity, SenderID: jctx.ContextView.Current.SenderID}, conversation: *jctx.Scope}
+	return context.WithValue(ctx, leadReactFrozenHistoryKey{}, bound), nil
+}
+
+func leadReactFrozenScope(ctx context.Context, task LeadReactTask) (repository.LeadReactHistoryScope, bool, error) {
+	bound, ok := ctx.Value(leadReactFrozenHistoryKey{}).(leadReactFrozenHistory)
+	frozen := task.ContextView != nil && task.ContextView.Provenance.SourcePolicyVersion == "lead-frozen-v1"
+	if !ok && !frozen {
+		return repository.LeadReactHistoryScope{}, false, nil
+	}
+	tid, _ := tenant.FromContext(ctx)
+	identity := bound.scope.Identity
+	if !ok || !frozen || task.RawFallback || task.Scope == nil || *task.Scope != bound.conversation || task.ContextView.Scope != bound.conversation ||
+		task.TenantID != tid || tid != bound.conversation.TenantID || task.CanonicalAccountID != identity.CanonicalAccountID ||
+		task.Platform != identity.Platform || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
+		task.ConversationID != bound.conversation.ConversationID || task.GroupID != bound.conversation.GroupID || task.SenderID != bound.scope.SenderID {
+		return repository.LeadReactHistoryScope{}, true, errLeadReactToolUnavailable
+	}
+	return bound.scope, true, ctx.Err()
+}
+
 func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReactSessionStore) (LeadReactResolver, error) {
 	if judgements == nil || sessions == nil || !judgements.Available() || !sessions.Available() {
 		return LeadReactResolver{}, errors.New("ReAct resolver 依赖不完整")
@@ -31,7 +99,20 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 			if !validLeadReactTaskContext(ctx, task) {
 				return "", errLeadReactToolUnavailable
 			}
-			rows, err := judgements.ListRecentForReAct(ctx, task.Platform, task.AccountIDs, task.ConversationID, task.GroupID, task.SenderID, task.IsGroup, query, 20)
+			scope, frozen, err := leadReactFrozenScope(ctx, task)
+			if err != nil {
+				return "", err
+			}
+			var rows []model.LeadMiningJudgement
+			if frozen {
+				store, ok := judgements.(leadReactFrozenJudgementStore)
+				if !ok {
+					return "", errLeadReactToolUnavailable
+				}
+				rows, err = store.ListRecentFrozenForReAct(ctx, scope, query, 20)
+			} else {
+				rows, err = judgements.ListRecentForReAct(ctx, task.Platform, task.AccountIDs, task.ConversationID, task.GroupID, task.SenderID, task.IsGroup, query, 20)
+			}
 			if err != nil {
 				return "", err
 			}
@@ -64,7 +145,6 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 			return string(raw), nil
 		},
 		Customer360: func(ctx context.Context, task LeadReactTask, query string) (string, error) {
-			// query 只可作为展示提示，不能改变可信 user_id；账号/租户/平台均来自 task/ctx。
 			if !validLeadReactTaskContext(ctx, task) || task.RawFallback {
 				return "", errLeadReactToolUnavailable
 			}
@@ -72,11 +152,25 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 			if userID == "" {
 				return "", errLeadReactToolUnavailable
 			}
-			recentSessions, total, err := sessions.ListRecentForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID, 10)
+			scope, frozen, err := leadReactFrozenScope(ctx, task)
 			if err != nil {
 				return "", err
 			}
-			statusCounts, err := sessions.CountByStatusForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID)
+			var recentSessions []*model.CustomerSession
+			var total int64
+			var statusCounts map[model.SessionStatus]int64
+			if frozen {
+				store, ok := sessions.(leadReactFrozenSessionStore)
+				if !ok {
+					return "", errLeadReactToolUnavailable
+				}
+				recentSessions, total, statusCounts, err = store.ReadFrozenForReAct(ctx, scope, 10)
+			} else {
+				recentSessions, total, err = sessions.ListRecentForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID, 10)
+				if err == nil {
+					statusCounts, err = sessions.CountByStatusForReAct(ctx, model.Platform(task.Platform), task.AccountIDs, userID)
+				}
+			}
 			if err != nil {
 				return "", err
 			}

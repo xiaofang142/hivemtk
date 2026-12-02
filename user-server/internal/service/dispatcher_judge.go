@@ -36,6 +36,11 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	ctx, err := bindLeadReactFrozenHistory(ctx, jctx)
+	if err != nil {
+		return nil, err
+	}
+	frozen := jctx.ContextView != nil && jctx.ContextView.Provenance.SourcePolicyVersion == "lead-frozen-v1"
 	var capture *LeadReactOutcome
 	if hook := getLeadReactHook(); hook != nil {
 		capture = &LeadReactOutcome{}
@@ -43,6 +48,9 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 		evidence, degraded := hook(ctx, jctx)
 		jctx.ReactEvidence = evidence
 		jctx.ReactDegraded = degraded
+		if frozen && (degraded || capture.Degraded || (capture.Status != "" && capture.Status != leadReactStatusOK)) {
+			return nil, &leadReactJudgeError{err: errors.New("frozen lead ReAct evidence is incomplete or unavailable"), react: capture}
+		}
 	}
 
 	dispatcher := j.dispatcher
@@ -54,7 +62,6 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 	}
 	messages := leadJudgeMessagesWithEvidence(jctx)
 	req := leadJudgeDispatchRequest(jctx, messages)
-	frozen := jctx.ContextView != nil && jctx.ContextView.Provenance.SourcePolicyVersion == "lead-frozen-v1"
 	if frozen {
 		if len(messages) != len(jctx.Messages) || req.LLMSessionRef == "" || req.RequestIdempotencyKey == "" {
 			return nil, errors.New("frozen lead judge context or canonical request identity is incomplete")
