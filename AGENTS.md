@@ -180,6 +180,10 @@ cd user-web && npx eslint src --max-warnings 80   # 全量 warning 基线 63、�
   `CHANGELOGS` 补当前版本条目，否则 `npm run release` 直接 exit 1。
 - **保留扩展加载目录路径是硬约束**：路径变 ⇒ 扩展 ID 变 ⇒ `chrome.storage` 全丢
   ⇒ user-server 地址配置与已发送缓存丢失 ⇒ 可能重复发送历史消息。绝不能移除重装。
+- **线上 HiveMtk 备份只保留最新 1 份**：每次发布/运维产生的 rollback 镜像标签、
+  `user-server.bak-*`、`user-web`/`embed-sdk` 的 `.snapshot-*.tgz`、`user-web.bak-*`/
+  `.prev-*`、`/var/backups/hivemtk/*`、`platform-db` dump 及 `backups/` 下同类副本，
+  验证完成后立即删除更早副本，不得按天或按份堆积。
 
 ## 5. 禁止事项（踩过的坑，勿重犯）
 

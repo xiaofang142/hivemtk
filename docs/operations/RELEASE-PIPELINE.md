@@ -336,7 +336,7 @@ rsync -a --delete embed-sdk/dist/ mtk-prod:/www/wwwroot/hivemtk/user-server/embe
 ```
 
 **换机注意**：两目录是宿主 nginx 直伺服（非容器卷），迁移=整目录 rsync；
-备份快照（.snapshot-*.tgz）按日期堆积，定期清理保留最近 5 份。
+备份快照（.snapshot-*.tgz）每次操作后只保留最新 1 份，其余立即删除。
 
 ---
 

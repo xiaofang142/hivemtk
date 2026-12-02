@@ -174,7 +174,9 @@ echo "[$(date)] Backup size: $(du -sh "$BACKUP_DIR" | cut -f1)"
 
 §1.3 的 backup.sh 只落本机磁盘——宿主机盘损/被勒索时备份与源库一起消失。
 新增 `scripts/ops/backup_offsite.sh`：同一条 pg_dump（-Fc，可被 §3 verify_restore
-直接消费）后追加七牛上传 + 双端校验提示 + 分层保留（本地 7 天 / 对象存储 30 天）。
+直接消费）后追加七牛上传 + 双端校验提示 + 分层保留（本地仅保留最新 1 份 /
+对象存储 30 天）。每次备份或运维操作后立即删除本地更早副本；脚本自动保留参数
+不得大于 1，未收紧前由操作者手工兜底。
 
 ```cron
 # /etc/cron.d/hivemtk-backup-offsite（与 §1.4 并存：本条含上传，二选一即可）
