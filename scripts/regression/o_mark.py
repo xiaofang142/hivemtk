@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""o_mark.py — O轮线上只读探针落证：读 /tmp/o-probe.json，把「11-13 O轮线上」证据
-追加进 router-list.md。口径同 mark_batch.py；contentOK 由 rn(路由已解析)+mainLen 判定
-（登录/404/chat embed 页无 .el-main 主区，按 body 挂载判定）。
-"""
 import json
 import os
 import re
@@ -49,8 +44,6 @@ def main():
         note = f"11-13 O轮线上：只读点验，console.error={cerr}，非2xx：{badtxt}，主区渲染正常{cflag}{extra}"
         last = len(cells) - 2
         tail = cells[last].rstrip()
-        # 幂等：同一 JSON 重跑时跳过，避免重复追加（不同内容的证据仍正常叠加，
-        # 如邮件模块 83-86 行的「显式点击」+「只读点验」两层证据）
         if note in tail:
             print(f"行 {n} 已有相同注记，跳过")
             continue

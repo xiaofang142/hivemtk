@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""mark_batch.py — N2+ 轮批量落证：读 /tmp/nr-batch.json（nr-batch.mjs 的批次结果），
-把「11-13 N2轮<形态>」证据按行追加进 router-list.md。与 mark.py 同口径（清单维护，
-不开浏览器、不发请求）。
-
-用法：
-  ego-browser 跑完一批（nr-batch.mjs 会写 /tmp/nr-batch.json）后：
-    python3 scripts/regression/mark_batch.py <形态标签>     # 如 N2轮独立 / N2轮SaaS
-  形态标签会原样进注记前缀；contentOK=false 的行自动追加「主区空挂载!」哨兵。
-
-注意：nr-batch.json 是临时文件（/tmp），本脚本即读即弃；清单才是持久证据。
-"""
 import json
 import re
 import sys
