@@ -10,11 +10,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
-
-	"gorm.io/gorm"
 )
 
-// bridgeAccountLookup / bridgeChannelLookup 只取授权所需的只读方法，便于单测注入。
 type bridgeAccountLookup interface {
 	GetByID(ctx context.Context, tenantID, id uint) (*model.ChannelAccount, error)
 }
@@ -23,11 +20,6 @@ type bridgeChannelLookup interface {
 	GetByID(ctx context.Context, tenantID, id uint) (*model.Channel, error)
 }
 
-// NewBridgeAccountOutboundAuthorizer 校验桥接渠道发消息的租户与账号归属。
-//
-// 桥接私信发送只要求「本租户的启用账号 + 渠道匹配」，不依赖电商能力矩阵里的
-// merchant_connections / capability_evidences；退款、售后、直接调用平台 API 等
-// 外部写操作仍走 capregistry 的严格证据门禁。
 func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
 	return newBridgeAccountOutboundAuthorizer(
 		repository.NewChannelAccountRepository(),
@@ -35,12 +27,8 @@ func NewBridgeAccountOutboundAuthorizer() BridgeCapabilityAuthorizer {
 	)
 }
 
-// NewBridgeAccountOutboundAuthorizerForDB 用显式句柄构造，供启动期后台任务使用。
-func NewBridgeAccountOutboundAuthorizerForDB(gormDB *gorm.DB) BridgeCapabilityAuthorizer {
-	return newBridgeAccountOutboundAuthorizer(
-		repository.NewChannelAccountRepositoryWithDB(gormDB),
-		repository.NewChannelRepositoryWithDB(gormDB),
-	)
+func NewBridgeAccountOutboundAuthorizerWithRepositories(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {
+	return newBridgeAccountOutboundAuthorizer(accounts, channels)
 }
 
 func newBridgeAccountOutboundAuthorizer(accounts bridgeAccountLookup, channels bridgeChannelLookup) BridgeCapabilityAuthorizer {
