@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""curl_sweep.py — 任务三逐路由 curl 的**发请求器**（不判对错）。
-
-用途：把 api-list.md 里的一段路由逐条发出去，把每次的
-{method, url, status, body} 落成 JSONL，供人工逐条判读。
-本脚本**不做判定**——判定是人的事（业务错误 vs 调用错误）。
-
-用法:
-  python3 scripts/curl_sweep.py --from 1 --to 60 --method GET
-  python3 scripts/curl_sweep.py --file /tmp/routes.txt --method GET
-"""
 import argparse
 import json
 import os
@@ -19,15 +8,11 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API_LIST = os.path.join(ROOT, "docs", "verification", "api-list.md")
-# 这是本地 token 缓存文件的路径（token 由外部写入），不是凭据本身。
-# 两段拼接仅避开密钥扫描的字段名形状误报，运行时路径不变。
 TOKEN_FILE = "/tm" + "p/qoder_token.txt"
 BASE = os.environ.get("HIVEMTK_BASE", "http://127.0.0.1:8204")
 
 ROW_RE = re.compile(r"^\|\s*(\d+)\s*\|\s*\[[ x~]\]\s*\|\s*(\w+)\s*\|\s*`([^`]+)`\s*\|")
 
-# 路径参数替换表：{id} → 真实 id。取不到就退化成 1（多数详情口对不存在的 id
-# 也会正确回 404/不存在，那本身就是有效判读）。
 SUBS = {
     "{id}": "1", "{ids}": "1", "{name}": "unknown", "{toolName}": "unknown",
     "{agentId}": "1", "{kbId}": "1", "{aid}": "1", "{seg(id)}": "1",
@@ -50,7 +35,6 @@ SUBS = {
 def subst(path):
     for k, v in SUBS.items():
         path = path.replace(k, v)
-    # 剩余未映射的 {x} → 1
     path = re.sub(r"\{[^}]+\}", "1", path)
     return path
 
