@@ -26,6 +26,8 @@ func TestGatewayGroupAIAllowed(t *testing.T) {
 		{"gateway douyin group denied", "douyin", true, map[string]any{"ingress_entry": "gateway"}, false},
 		{"gateway xiaohongshu group denied", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway"}, false},
 		{"unknown channel unaffected", "unknown", true, map[string]any{"ingress_entry": "gateway"}, true},
+		{"unlisted channel gateway group allowed", "unlisted", true, map[string]any{"ingress_entry": "gateway"}, true},
+		{"noncanonical gateway marker is unaffected", "qq", true, map[string]any{"ingress_entry": "Gateway"}, true},
 		{"nil extra unaffected", "qq", true, nil, true},
 	}
 	for _, testCase := range cases {

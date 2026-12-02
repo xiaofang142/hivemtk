@@ -16,8 +16,6 @@ const (
 )
 
 func init() {
-	// Hook into NotifyBusiness (clean file) so LM-PR4 external dispatch works
-	// even when notifyLeadDiscovery in dirty lead_mining.go cannot be modified.
 	RegisterLeadMiningExternalDispatchHook(dispatchLeadMiningExternalFromNotification)
 }
 

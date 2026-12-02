@@ -523,7 +523,6 @@ func (s *Service) buildLeadJudgeContext(ctx context.Context, hub *model.MessageH
 }
 
 // EvidenceComplete 判定快照的必需证据是否齐全：三路命中完整、群聚合成功且 ReAct 未降级。
-// 与 recordLeadMiningJudgement 的 EvidenceComplete 口径一致，供副作用准入闸复用。
 func (c *LeadJudgeContext) EvidenceComplete() bool {
 	if c == nil || len(c.Hits) == 0 || c.GroupAggregateFailed || c.ReactDegraded || c.DetectionFailed {
 		return false

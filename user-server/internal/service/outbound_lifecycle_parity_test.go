@@ -92,7 +92,6 @@ func readOutboundParityReceipts(t *testing.T, row *model.MessageHub) []OutboundA
 	return receipts
 }
 
-// 每个已登记渠道的 AI/human 成功路径都必须在真实库中留下一条 canonical correlated 行。
 func TestOutboundLifecycleParity_EveryChannelAIAndHuman(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	useLegacyBridgeFixture(t)
@@ -174,7 +173,6 @@ func TestOutboundLifecycleParity_EveryChannelAIAndHuman(t *testing.T) {
 	}
 }
 
-// raw/rendered 同 correlation 必须被对齐，统一读者只能返回一条且不能 ambiguous。
 func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
@@ -211,7 +209,6 @@ func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 	}
 }
 
-// 可重试失败与延迟重放必须复用 correlation、scope、Extra 和同一 canonical 行。
 func TestOutboundLifecycleParity_RetryAndReplayKeepIdentity(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
@@ -272,7 +269,6 @@ func TestOutboundLifecycleParity_RetryAndReplayKeepIdentity(t *testing.T) {
 	}
 }
 
-// quiet-hours 只入队不发送；到期重放保持同一逻辑身份。
 func TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity(t *testing.T) {
 	orig := loadAIReplyQuietHoursFn()
 	storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
@@ -311,7 +307,6 @@ func TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity(t *testing.T) {
 	if err != nil || claimed == nil {
 		t.Fatalf("认领 quiet-hours 重放行失败: rec=%+v err=%v", claimed, err)
 	}
-	// 重放路径必须绕过 quiet-hours 判定。
 	replayCtx := DelayedReplayToContext(ctx)
 	svc.replayDelayedOutbound(replayCtx, claimed)
 	after := readOutboundParityRow(t, db, ChannelCustom, correlationID)
@@ -320,7 +315,6 @@ func TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity(t *testing.T) {
 	}
 }
 
-// unknown 独立落库，不得自动重试或伪报 sent。
 func TestOutboundLifecycleParity_UnknownIsTerminalWithoutRetry(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
@@ -350,7 +344,6 @@ func TestOutboundLifecycleParity_UnknownIsTerminalWithoutRetry(t *testing.T) {
 	}
 }
 
-// 跨租户 source/ctx 必须 fail-closed，sender 不能被调用。
 func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
@@ -367,7 +360,6 @@ func TestOutboundLifecycleParity_CrossTenantBlocksTransport(t *testing.T) {
 	}
 }
 
-// OneBot 分块必须逐块返回平台 message_id，同时只保留一条逻辑回复行。
 func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := testutil.NewTestDB(t,
@@ -422,14 +414,13 @@ func TestOutboundSenderReceipts_OneBotChunks(t *testing.T) {
 	}
 }
 
-// 真实写库失败时 sender 调用次数必须为零。
 func TestOutboundLifecycleParity_PersistenceFailureBlocksTransport(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	db := outboundParityDB(t)
 	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-write-failure")
 	if err := db.Callback().Create().Before("gorm:create").Register("test:outbound_prepare_failure", func(tx *gorm.DB) {
 		if tx.Statement.Table == (model.MessageHub{}).TableName() {
-			tx.AddError(errors.New("injected outbound persistence failure"))
+			tx.AddError(errors.New("注入的出站持久化失败"))
 		}
 	}); err != nil {
 		t.Fatal(err)

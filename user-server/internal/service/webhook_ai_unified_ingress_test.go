@@ -22,9 +22,9 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 		t.Fatal("空命名空间不得推断账号归属")
 	}
 
-	for _, ns := range []string{"channel", "platform", ""} {
-		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc", ns) {
-			t.Fatalf("非法账号 ID 不得放行 (ns=%s)", ns)
+	for _, namespace := range []string{"channel", "platform", ""} {
+		if svc.shouldTriggerAIForUnifiedIngress(context.Background(), ChannelQQ, "abc", namespace) {
+			t.Fatalf("非法账号 ID 不得放行 (namespace=%s)", namespace)
 		}
 	}
 

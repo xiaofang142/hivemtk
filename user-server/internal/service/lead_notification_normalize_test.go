@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// LM-05 正例：messages + historic_messages 转规范消息，重叠按源消息 ID 去重，
-// 历史/实时分别标记，未知方向保持 unknown，不凭昵称补成 customer/self。
 func TestNormalizeSageXNotificationMessages_DedupeAndProvenance(t *testing.T) {
 	in := SageXNotificationUpload{
 		EventID: "ev1",
@@ -23,6 +21,25 @@ func TestNormalizeSageXNotificationMessages_DedupeAndProvenance(t *testing.T) {
 	out := NormalizeSageXNotificationMessages(in)
 	if len(out.Messages) != 3 {
 		t.Fatalf("期望 3 条去重后消息，实际 %d", len(out.Messages))
+	}
+	sourceMessageIDs := make(map[string]struct{}, len(out.Messages))
+	for _, message := range out.Messages {
+		if message.SourceMessageID == "" {
+			t.Fatal("规范消息必须保留稳定源消息 ID")
+		}
+		if _, exists := sourceMessageIDs[message.SourceMessageID]; exists {
+			t.Fatalf("不同规范消息共享源消息 ID %q", message.SourceMessageID)
+		}
+		sourceMessageIDs[message.SourceMessageID] = struct{}{}
+	}
+	replayed := NormalizeSageXNotificationMessages(in)
+	if len(replayed.Messages) != len(out.Messages) {
+		t.Fatalf("重放后消息数量变化: %d != %d", len(replayed.Messages), len(out.Messages))
+	}
+	for index, message := range out.Messages {
+		if replayed.Messages[index].SourceMessageID != message.SourceMessageID {
+			t.Fatalf("重放后源消息 ID 变化: %q != %q", replayed.Messages[index].SourceMessageID, message.SourceMessageID)
+		}
 	}
 	byContent := map[string]NormalizedSageXMessage{}
 	for _, m := range out.Messages {
@@ -42,7 +59,6 @@ func TestNormalizeSageXNotificationMessages_DedupeAndProvenance(t *testing.T) {
 	}
 }
 
-// LM-05 反例：空 sender、空文本不得伪造成员/内容；解析失败与无载荷需显式标记。
 func TestNormalizeSageXNotificationMessages_EmptyAndFailed(t *testing.T) {
 	out := NormalizeSageXNotificationMessages(SageXNotificationUpload{
 		ParseStatus: "failed",
