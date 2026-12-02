@@ -2,23 +2,21 @@ package service
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/testutil"
 )
 
-// 002-multi-type-messages FR5.3：非文本入站消息触发 AI 时，content 必须携带媒体 URL。
-//
-// 修复前 triggerAIForEvent 只传 event.Content —— 桥接渠道客户发图，AI 收到的全部上下文
-// 就是一行「[图片]」占位符，图在哪、能不能点开全靠猜。此处锁三件事：
-//  1. 图片入站 → fake aiTrigger.lastContent 含类型词与 media_url（换行拼接形态）；
-//  2. 文本消息 → content 逐字节不变（存量文本链路零破坏）；
-//  3. 非文本但 media_url 为空 → content 不动（无从拼接，不留悬空尾巴）。
-func TestInboundMediaMessageTriggersAIWithMediaURL(t *testing.T) {
+func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
+	memory := cache.NewMemoryCache()
+	t.Cleanup(func() { memory.Close() })
+	svc.cache = memory
 	tr := &fakeAITrigger{}
 	svc.SetAITrigger(tr)
 
@@ -27,61 +25,76 @@ func TestInboundMediaMessageTriggersAIWithMediaURL(t *testing.T) {
 		Channel:        "douyin",
 		ConversationID: "conv-mt",
 		SenderID:       "cust-mt",
+		SenderType:     "customer",
 		MsgType:        "image",
 		Content:        "[图片]",
 		MediaURL:       "https://cdn.example.com/img-1.png",
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), imgEv); err != nil {
-		t.Fatalf("HandleIngressMessage(image) error: %v", err)
+	result, err := svc.HandleIngressMessage(context.Background(), imgEv)
+	if err != nil || !result.Accepted || result.QueuedForAI {
+		t.Fatalf("图片应接收落库且不触发 AI: result=%+v error=%v", result, err)
 	}
-	if tr.called != 1 {
-		t.Fatalf("图片消息应触发 AI 1 次，实际 %d", tr.called)
+	if tr.called != 0 {
+		t.Fatalf("图片消息不得触发 AI，实际 %d 次", tr.called)
 	}
-	wantSuffix := "\n[图片] https://cdn.example.com/img-1.png"
-	if !strings.HasSuffix(tr.lastContent, wantSuffix) {
-		t.Fatalf("AI content 应以 %q 结尾，实际 %q", wantSuffix, tr.lastContent)
-	}
-	if !strings.HasPrefix(tr.lastContent, "[图片]") {
-		t.Fatalf("AI content 应保留原占位正文，实际 %q", tr.lastContent)
+	var stored model.MessageHub
+	if err := db.Where("msg_id = ?", imgEv.EventID).First(&stored).Error; err != nil || stored.MediaURL != imgEv.MediaURL || stored.MsgType != "image" {
+		t.Fatalf("图片类型与媒体地址必须落库: stored=%+v error=%v", stored, err)
 	}
 
-	// 文本消息：逐字节不变（换会话，避开 AI 处理中排他标记的 TTL）
 	tr.called = 0
 	txtEv := &model.MessageEvent{
 		EventID:        "mt-ai-2",
 		Channel:        "douyin",
 		ConversationID: "conv-mt-txt",
 		SenderID:       "cust-mt",
+		SenderType:     "customer",
 		Content:        "在吗，看下这个",
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), txtEv); err != nil {
-		t.Fatalf("HandleIngressMessage(text) error: %v", err)
+	result, err = svc.HandleIngressMessage(context.Background(), txtEv)
+	if err != nil || !result.Accepted || !result.QueuedForAI || tr.called != 1 {
+		t.Fatalf("文本消息仍须触发一次 AI: result=%+v calls=%d error=%v", result, tr.called, err)
 	}
 	if tr.lastContent != "在吗，看下这个" {
 		t.Fatalf("文本消息 content 必须逐字节不变: %q", tr.lastContent)
 	}
 
-	// 非文本但 URL 为空：不动
 	tr.called = 0
 	noURLEv := &model.MessageEvent{
 		EventID:        "mt-ai-3",
 		Channel:        "douyin",
 		ConversationID: "conv-mt-nourl",
 		SenderID:       "cust-mt",
+		SenderType:     "customer",
 		MsgType:        "audio",
 		Content:        "[语音]",
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), noURLEv); err != nil {
-		t.Fatalf("HandleIngressMessage(audio, no url) error: %v", err)
+	result, err = svc.HandleIngressMessage(context.Background(), noURLEv)
+	if err != nil || !result.Accepted || result.QueuedForAI || tr.called != 0 {
+		t.Fatalf("无媒体地址的占位消息不得触发 AI: result=%+v calls=%d error=%v", result, tr.called, err)
 	}
-	if tr.lastContent != "[语音]" {
-		t.Fatalf("无 URL 的非文本消息 content 不应被改动: %q", tr.lastContent)
+	var officialMedia model.MessageHub
+	if err := db.Where("msg_id = ?", noURLEv.EventID).First(&officialMedia).Error; err != nil || officialMedia.MsgType != "audio" || officialMedia.MediaURL != "" {
+		t.Fatalf("官方渠道待下载媒体必须保留: stored=%+v error=%v", officialMedia, err)
+	}
+	bridgePlaceholder := *noURLEv
+	bridgePlaceholder.EventID = "mt-ai-4"
+	bridgePlaceholder.ConversationID = "conv-mt-bridge-placeholder"
+	bridgePlaceholder.SessionID = ""
+	bridgePlaceholder.Extra = map[string]any{"account_id": "acc1", "bridge": true}
+	result, err = svc.HandleIngressMessage(context.Background(), &bridgePlaceholder)
+	if err != nil || !result.Accepted || result.QueuedForAI || tr.called != 0 {
+		t.Fatalf("桥接占位消息不得触发 AI: result=%+v calls=%d error=%v", result, tr.called, err)
+	}
+	var count int64
+	if err := db.Model(&model.MessageHub{}).Where("msg_id = ?", bridgePlaceholder.EventID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("无媒体地址的桥接占位消息不得落库: count=%d error=%v", count, err)
 	}
 }
 

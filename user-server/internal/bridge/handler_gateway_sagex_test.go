@@ -40,7 +40,7 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 				got = ev
 				return &service.InboxIngressResult{Accepted: true}, nil
 			}}
-			body := fmt.Sprintf(`{"schema_version":"hivemtk.channel.v1","action":"report","channel":%q,"messages":[{"event_id":"source-test","conversation_id":"chat","sender_id":"peer","msg_type":"text","content":"hello"%s}]}`, tc.platform, tc.declaration)
+			body := fmt.Sprintf(`{"schema_version":"hivemtk.channel.v1","action":"report","channel":%q,"installation_id":"untrusted-device","messages":[{"event_id":"source-test","conversation_id":"chat","sender_id":"peer","msg_type":"text","content":"hello"%s}]}`, tc.platform, tc.declaration)
 			req := httptest.NewRequest(http.MethodPost, "/api/channelbus/gateway", strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-Channel-Identify-Code", fixture.Code)
@@ -62,7 +62,38 @@ func TestGatewaySageXSource_AuthenticatedAccountBoundary(t *testing.T) {
 			if tc.name == "qq_notification" && got.Extra["ctx.source_package"] != "com.tencent.mobileqq" {
 				t.Errorf("source package lost: %v", got.Extra)
 			}
+			if tc.accountChannel == "qq" {
+				if got.InstallationID != "" {
+					t.Errorf("unbound QQ installation_id must not be propagated: %q", got.InstallationID)
+				}
+				if _, present := got.Extra["installation_id"]; present {
+					t.Errorf("unbound QQ installation_id must not be propagated: %v", got.Extra["installation_id"])
+				}
+			}
 		})
+	}
+}
+
+func TestGatewaySageXInstallation_RejectsOverlongID(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	modeOn(t)
+	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-too-long")
+	called := false
+	h := &BridgeIngestHandler{mockHandle: func(context.Context, *model.MessageEvent) (*service.InboxIngressResult, error) {
+		called = true
+		return &service.InboxIngressResult{Accepted: true}, nil
+	}}
+	body := fmt.Sprintf(`{"schema_version":"hivemtk.channel.v1","action":"report","channel":"qq","installation_id":%q,"messages":[{"event_id":"too-long","conversation_id":"chat","sender_id":"peer","msg_type":"text","content":"hello"}]}`,
+		strings.Repeat("x", service.SageXMaxInstallationIDLength+1))
+	req := httptest.NewRequest(http.MethodPost, "/api/channelbus/gateway", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
+	rr := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rr)
+	c.Request = req
+	h.HandleGateway(c)
+	if rr.Code != http.StatusBadRequest || called {
+		t.Fatalf("overlong trusted installation_id was accepted: status=%d called=%v body=%s", rr.Code, called, rr.Body.String())
 	}
 }
 
@@ -82,5 +113,34 @@ func TestGatewaySageXSource_InvalidCredentialNeverReachesIngress(t *testing.T) {
 	h.HandleGateway(c)
 	if rr.Code < 400 || called {
 		t.Fatalf("source declaration bypassed identity: status=%d called=%v", rr.Code, called)
+	}
+}
+
+func TestGatewaySageXInstallation_PropagatesOnlyAfterServiceBinding(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	modeOn(t)
+	fixture := seedCanonicalBridgeFixture(t, db, 18, "sagex-t18", "installation-bound")
+	var got *model.MessageEvent
+	h := &BridgeIngestHandler{mockHandle: func(ctx context.Context, ev *model.MessageEvent) (*service.InboxIngressResult, error) {
+		got = ev
+		return &service.InboxIngressResult{Accepted: true}, nil
+	}}
+	body := `{"schema_version":"hivemtk.channel.v1","action":"report","channel":"qq","installation_id":"body-install-1","messages":[{"event_id":"installation-test","conversation_id":"chat","sender_id":"peer","msg_type":"text","content":"hello"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/channelbus/gateway", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Channel-Identify-Code", fixture.Code)
+	req.Header.Set("X-Installation-Id", "header-install-ignored")
+	rr := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rr)
+	c.Request = req
+	h.HandleGateway(c)
+	if rr.Code != http.StatusOK || got == nil {
+		t.Fatalf("gateway did not accept authorized event: %d %s", rr.Code, rr.Body.String())
+	}
+	if got.InstallationID != "body-install-1" {
+		t.Fatalf("trusted SageX installation_id = %q, want body-install-1; extra=%v", got.InstallationID, got.Extra)
+	}
+	if _, present := got.Extra["installation_id"]; present {
+		t.Fatalf("installation_id must remain a dedicated field, not extra: %v", got.Extra["installation_id"])
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
 )
 
 // 2026-11-29 二轮复核回归：triggerAIForEvent 在调用 TriggerInboundAI 前已设置
@@ -25,7 +26,7 @@ func TestTriggerInboundAI_ReleasesProcessingLockOnEarlyReturn(t *testing.T) {
 
 	ctx := tenant.WithTenantID(context.Background(), 18)
 	conv := fmt.Sprintf("lock-early-%d", time.Now().UnixNano())
-	key := tenant.RedisKey(ctx, InboxAIProcessingKey+conv)
+	key := inboxConversationKey(ctx, InboxAIProcessingKey, conv, repository.MessageHubConversationScope{Platform: "personal_wx", AccountID: "10"})
 	if err := ing.cache.Set(ctx, key, "1", time.Minute); err != nil {
 		t.Fatalf("seed lock: %v", err)
 	}

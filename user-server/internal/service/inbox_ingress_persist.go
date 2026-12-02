@@ -100,11 +100,12 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		// 非文本消息的 msg_id 用带类型口径（002-multi-type-messages）：event_id 为空时
 		// 兜底生成的哈希并入 msg_type+media_url，否则同会话两张图（content 同为「[图片]」
 		// 占位符）哈希碰撞，第二条被钩子2 判重吞掉。文本消息与旧口径逐字节一致。
-		MsgID:     firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
-		Platform:  event.Channel,
-		AccountID: accountID,
-		TenantID:  tenant.WriteTenantID(ctx),
-		Direction: direction,
+		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
+		Platform:       event.Channel,
+		AccountID:      accountID,
+		InstallationID: event.InstallationID,
+		TenantID:       tenant.WriteTenantID(ctx),
+		Direction:      direction,
 		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
 		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
 		// 工作台「按类型筛选」（msg_type = ?）与 by_msg_type 统计永远筛不到的记录。
@@ -258,7 +259,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	_, err := s.withIngestLock(ctx, event.ConversationID, func() error {
 
 		if s.hubRepo != nil && event.ConversationID != "" {
-			if anchor, aerr := s.hubRepo.GetLastByConversation(ctx, event.ConversationID); aerr == nil && anchor != nil {
+			if anchor, aerr := s.hubRepo.GetLastByConversationInScope(ctx, event.Channel, accountID, event.ConversationID); aerr == nil && anchor != nil {
 				if sentAt.Before(anchor.SentAt) {
 					logger.Ctx(ctx).Info().
 						Str("channel", event.Channel).
@@ -361,7 +362,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			Status:           tracing.StatusOk,
 		})
 		return nil
-	})
+	}, inboxScopeForEvent(event))
 	return err
 }
 
@@ -527,11 +528,12 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 	}
 	hub := &model.MessageHub{
 		// 同 persistMessage：非文本空 event_id 兜底哈希并入类型与媒体（002-multi-type-messages）。
-		MsgID:     firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
-		Platform:  event.Channel,
-		AccountID: accountID,
-		TenantID:  tenant.WriteTenantID(ctx),
-		Direction: direction,
+		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
+		Platform:       event.Channel,
+		AccountID:      accountID,
+		InstallationID: event.InstallationID,
+		TenantID:       tenant.WriteTenantID(ctx),
+		Direction:      direction,
 		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
 		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
 		// 工作台「按类型筛选」（msg_type = ?）与 by_msg_type 统计永远筛不到的记录。

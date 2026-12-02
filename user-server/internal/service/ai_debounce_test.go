@@ -191,7 +191,7 @@ func TestAIDebounce_DisabledByEnv(t *testing.T) {
 	if stub.count() != 1 {
 		t.Fatalf("禁用防抖应立即触发第 1 次, got %d", stub.count())
 	}
-	svc.ReleaseAIProcessingFlag(ctx, session+"-conv")
+	svc.ReleaseAIProcessingFlag(ctx, session+"-conv", inboxScopeForEvent(debounceEvent(session, "", 0)))
 	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第二条", 0))
 	if stub.count() != 2 {
 		t.Fatalf("释放锁后第二条应立即触发, got %d", stub.count())
@@ -225,7 +225,7 @@ func TestAIDebounce_NewWindowAfterClose(t *testing.T) {
 		t.Fatalf("第一窗口应触发, got %d", stub.count())
 	}
 
-	svc.ReleaseAIProcessingFlag(context.Background(), session+"-conv")
+	svc.ReleaseAIProcessingFlag(ctx, session+"-conv", inboxScopeForEvent(debounceEvent(session, "", 1)))
 
 	svc.triggerAIWithDebounce(ctx, debounceEvent(session, "第二窗口", 1))
 	deadline = time.Now().Add(4 * time.Second)

@@ -24,6 +24,7 @@ import (
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 
@@ -512,7 +513,7 @@ func (s *WebhookService) recoverStuckDelayedOutbound(ctx context.Context, now ti
 	for i := range expired {
 		rec := &expired[i]
 		if s.messageHubRepo != nil && rec.ConversationID != "" {
-			unreplied, _, err := s.messageHubRepo.HasUnrepliedCustomerMessage(ctx, rec.ConversationID, InboxReplyWindow)
+			unreplied, _, err := s.messageHubRepo.HasUnrepliedCustomerMessage(tenant.OnlyTenant(ctx, rec.TenantID), rec.ConversationID, InboxReplyWindow, repository.MessageHubConversationScope{Platform: rec.Platform, AccountID: rec.AccountID})
 			if err == nil && !unreplied {
 				// 会话已被回复：这条内容无论如何都不该再投（superseded 是安全终态，
 				// 即便外部其实发成功过，也只是"已收到且已被回复"，无双发风险）。
@@ -691,7 +692,7 @@ func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutbound
 	if s.ingressSvc == nil || rec.ConversationID == "" {
 		return
 	}
-	s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), rec.ConversationID, "")
+	s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), rec.ConversationID, "", repository.MessageHubConversationScope{Platform: rec.Platform, AccountID: rec.AccountID})
 }
 
 // sendOutbound 投递一条 AI 回复。
@@ -857,13 +858,13 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		if s.ingressSvc == nil || hubMsg == nil || hubMsg.ConversationID == "" {
 			return
 		}
-		s.ingressSvc.ReleaseAIProcessingFlag(ctx, hubMsg.ConversationID)
+		s.ingressSvc.ReleaseAIProcessingFlag(ctx, hubMsg.ConversationID, repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
 		if isDelayedReplay(ctx) {
 			return
 		}
 		// SafeGo：出站消息链上的补触发 panic 不能击穿进程
 		utils.SafeGo(ctx, "outbound.recheck_unreplied", func(_ context.Context) {
-			s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), hubMsg.ConversationID, "")
+			s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), hubMsg.ConversationID, "", repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
 		})
 	}()
 	// sender 只负责 transport；先确认渠道实现，再建立 canonical pending 行。

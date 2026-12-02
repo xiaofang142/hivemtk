@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 )
 
 func TestIngressContentionRequiresPersistenceBeforeAcceptance(t *testing.T) {
@@ -23,7 +22,7 @@ func TestIngressContentionRequiresPersistenceBeforeAcceptance(t *testing.T) {
 			if err := svc.NormalizeEvent(ctx, event); err != nil {
 				t.Fatal(err)
 			}
-			key := tenant.RedisKey(ctx, IngestLockKey+event.ConversationID)
+			key := inboxConversationKey(ctx, IngestLockKey, event.ConversationID, inboxScopeForEvent(event))
 			if ok, err := memory.SetNX(ctx, key, "another-consumer", time.Minute); err != nil || !ok {
 				t.Fatalf("hold ingestion lock: acquired=%v, error=%v", ok, err)
 			}

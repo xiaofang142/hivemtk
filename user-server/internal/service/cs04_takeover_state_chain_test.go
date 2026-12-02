@@ -27,6 +27,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 )
 
 // releaseAfterAITrigger 在 fake 腿返回后释放 AI 处理中排他标记——生产里该标记由
@@ -40,7 +41,7 @@ type releaseAfterAITrigger struct {
 
 func (r *releaseAfterAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
 	r.inner.TriggerInboundAI(ctx, channel, accountID, conversationID, customerID, content, eventID, opts...)
-	r.ingress.ReleaseAIProcessingFlag(ctx, r.conv)
+	r.ingress.ReleaseAIProcessingFlag(ctx, conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
 }
 
 func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
@@ -72,7 +73,9 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 
 	tr := &releaseAfterAITrigger{inner: inner, ingress: ingress, conv: conv}
 	ingress.SetAITrigger(tr)
-	t.Cleanup(func() { ingress.ReleaseAIProcessingFlag(context.Background(), conv) })
+	t.Cleanup(func() {
+		ingress.ReleaseAIProcessingFlag(ctx, conv, repository.MessageHubConversationScope{Platform: c01Channel, AccountID: c01AccountA1})
+	})
 
 	// —— 拍1 无锁入站：AI 触发恰 1 次 ——
 	ev1 := c01DouyinSampleEvent("cs04-evt-chain-1", conv, sender, c01AccountA1, c01Question)

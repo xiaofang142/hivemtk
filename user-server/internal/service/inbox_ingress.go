@@ -820,7 +820,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		s.recordAITriggerDecision(ctx, event, "skipped", "channel_owned_trigger")
 		// 仍要打「AI 处理中」标记：渠道 dispatch 紧接着就会开始推理，
 		// 否则并发到达的消息会被 sendOutbound 尾部的 recheck 误判为孤儿并补触发重复回复。
-		s.markAIProcessing(ctx, event.ConversationID)
+		s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event))
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
@@ -849,7 +849,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	}
 
 	if s.hubRepo != nil {
-		unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, event.ConversationID, InboxReplyWindow)
+		unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, event.ConversationID, InboxReplyWindow, inboxScopeForEvent(event))
 		if err != nil {
 
 			logger.Ctx(ctx).Warn().Err(err).
@@ -1102,7 +1102,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Int("content_len", len(aiContent)).
 			Msg("[Inbox] aiTrigger.TriggerInboundAI start")
 
-		if !s.markAIProcessing(ctx, event.ConversationID) {
+		if !s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event)) {
 			s.recordAITriggerDecision(ctx, event, "skipped", "ai_processing_locked")
 			return
 		}
@@ -1114,11 +1114,27 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 // markAIProcessing 给会话打「AI 正在处理」排他标记（TTL 内自动过期），返回是否新获取成功。
 // 读该标记的一方是 RecheckUnrepliedAndTrigger 与 triggerAIForEvent 自身的排他检查：
 // 推理期间到达的消息不该被补触发第二次。
-func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string) bool {
+func inboxScopeForEvent(event *model.MessageEvent) repository.MessageHubConversationScope {
+	return repository.MessageHubConversationScope{Platform: event.Channel, AccountID: strings.TrimSpace(resolveAccountID(event))}
+}
+
+func inboxConversationKey(ctx context.Context, prefix, conversationID string, scopes ...repository.MessageHubConversationScope) string {
+	if len(scopes) == 0 {
+		return tenant.RedisKey(ctx, prefix+conversationID)
+	}
+	scope := scopes[0]
+	identity := fmt.Sprintf("%d:%d:%s%d:%s%s", tenant.WriteTenantID(ctx), len(scope.Platform), scope.Platform, len(scope.AccountID), scope.AccountID, conversationID)
+	return tenant.RedisKey(ctx, fmt.Sprintf("%s%x", prefix, sha256.Sum256([]byte(identity))))
+}
+
+func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) bool {
+	if len(scopes) > 0 && (scopes[0].Platform == "" || scopes[0].AccountID == "") {
+		return false
+	}
 	if s.cache == nil || conversationID == "" {
 		return true
 	}
-	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
+	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 	acquired, lerr := s.cache.SetNX(ctx, aiKey, "1", aiProcessingTTL())
 	if lerr != nil {
 		logger.Ctx(ctx).Warn().Err(lerr).
@@ -1134,11 +1150,11 @@ func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversation
 	return acquired
 }
 
-func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conversationID string) {
+func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) {
 	if s == nil || s.cache == nil || conversationID == "" {
 		return
 	}
-	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
+	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 	if err := s.cache.Delete(ctx, aiKey); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -1146,11 +1162,11 @@ func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conve
 	}
 }
 
-func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID string, fn func() error) (bool, error) {
+func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID string, fn func() error, scopes ...repository.MessageHubConversationScope) (bool, error) {
 	if s.cache == nil || conversationID == "" {
 		return true, fn()
 	}
-	key := tenant.RedisKey(ctx, IngestLockKey+conversationID)
+	key := inboxConversationKey(ctx, IngestLockKey, conversationID, scopes...)
 	token := uuid.NewString()
 	const retries = 4
 	for i := 0; i < retries; i++ {
@@ -1176,7 +1192,7 @@ func (s *InboxIngressService) withIngestLock(ctx context.Context, conversationID
 	return false, fmt.Errorf("ingestion lock retries exhausted for conversation %s", conversationID)
 }
 
-func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, conversationID, sessionID string) {
+func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, conversationID, sessionID string, scopes ...repository.MessageHubConversationScope) {
 	if s == nil || conversationID == "" {
 		return
 	}
@@ -1204,7 +1220,13 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	// 队列里已有一条待投的回复（免打扰首发或投递重试）＝这条回复本身正在路上，
 	// 再生成一份会让客户在恢复后收到两条。放在预算计数之前：压制不该消耗配额。
 	if s.pendingOutbound != nil {
-		pending, perr := s.pendingOutbound.HasPendingByConversation(ctx, conversationID)
+		var pending bool
+		var perr error
+		if len(scopes) > 0 {
+			pending, perr = s.pendingOutbound.HasPendingInConversation(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+		} else {
+			pending, perr = s.pendingOutbound.HasPendingByConversation(ctx, conversationID)
+		}
 		if perr != nil {
 			logger.Ctx(ctx).Warn().Err(perr).
 				Str("conv_id", conversationID).
@@ -1217,7 +1239,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
-	unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, conversationID, InboxReplyWindow)
+	unreplied, withinWindow, err := s.hubRepo.HasUnrepliedCustomerMessage(ctx, conversationID, InboxReplyWindow, scopes...)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -1234,7 +1256,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil {
-		aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+conversationID)
+		aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 		if exists, _ := s.cache.Exists(ctx, aiKey); exists {
 			logger.Ctx(ctx).Info().
 				Str("conv_id", conversationID).
@@ -1243,7 +1265,12 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
-	last, err := s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
+	var last *model.MessageHub
+	if len(scopes) > 0 {
+		last, err = s.hubRepo.GetLastInboundInScope(ctx, scopes[0].Platform, scopes[0].AccountID, conversationID)
+	} else {
+		last, err = s.hubRepo.GetLastInboundByConversation(ctx, conversationID)
+	}
 	if err != nil || last == nil {
 		logger.Ctx(ctx).Warn().Err(err).
 			Str("conv_id", conversationID).
@@ -1280,7 +1307,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 	}
 
 	if s.cache != nil && last.ID != 0 {
-		budgetKey := InboxRecheckBudgetKey + strconv.FormatUint(uint64(last.ID), 10)
+		budgetKey := inboxConversationKey(ctx, InboxRecheckBudgetKey, conversationID, repository.MessageHubConversationScope{Platform: last.Platform, AccountID: last.AccountID}) + ":" + strconv.FormatUint(uint64(last.ID), 10)
 		n, berr := s.cache.Incr(ctx, budgetKey, InboxReplyWindow)
 		if berr != nil {
 			logger.Ctx(ctx).Warn().Err(berr).
@@ -1343,15 +1370,13 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 
 		if ev != nil {
 			_ = s.NormalizeEvent(ctx, ev)
-			convID := ev.ConversationID
-			if convID == "" {
-				convID = "_no_conv_"
-			}
-			groups[convID] = append(groups[convID], indexedEvent{idx: i, event: ev})
+			identity := inboxConversationKey(ctx, "", ev.ConversationID, inboxScopeForEvent(ev))
+			groups[identity] = append(groups[identity], indexedEvent{idx: i, event: ev})
 		}
 	}
 
-	for convID, groupEvents := range groups {
+	for _, groupEvents := range groups {
+		convID := groupEvents[0].event.ConversationID
 		var newInboundContents []string
 		var firstInboundEvent *model.MessageEvent
 		for _, ie := range groupEvents {
@@ -1384,7 +1409,7 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 		}
 
 		if s.cache != nil {
-			aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+convID)
+			aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, convID, inboxScopeForEvent(firstInboundEvent))
 			if exists, _ := s.cache.Exists(ctx, aiKey); exists {
 				s.recordAITriggerDecision(ctx, firstInboundEvent, "skipped", "batch_ai_processing_locked")
 				logger.Ctx(ctx).Info().

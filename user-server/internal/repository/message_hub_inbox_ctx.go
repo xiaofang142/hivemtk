@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -57,7 +58,12 @@ var notSystemEventArgs = []any{"event"}
 // 所有"最新一条/最近 N 条"的读取必须共用它，否则 AI 判定与收件箱展示会错位。
 const hubNaturalOrder = "COALESCE(occurred_at, sent_at) DESC, COALESCE(client_seq,0) DESC, id DESC"
 
-func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, conversationID string, replyWindow time.Duration) (unreplied bool, withinWindow bool, err error) {
+type MessageHubConversationScope struct {
+	Platform  string
+	AccountID string
+}
+
+func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, conversationID string, replyWindow time.Duration, scopes ...MessageHubConversationScope) (unreplied bool, withinWindow bool, err error) {
 	if r == nil || r.db == nil {
 		return false, false, nil
 	}
@@ -65,8 +71,12 @@ func (r *MessageHubRepository) HasUnrepliedCustomerMessage(ctx context.Context, 
 		return false, false, nil
 	}
 	var last model.MessageHub
+	q := r.db.WithContext(ctx)
+	if len(scopes) > 0 {
+		q = r.inMessageAccount(ctx, scopes[0].Platform, scopes[0].AccountID).db
+	}
 
-	if err := r.db.WithContext(ctx).
+	if err := q.
 		Where("conversation_id = ?", conversationID).
 		Where(undeliveredOutboundCond, undeliveredOutboundArgs...).
 		Where(notSystemEventCond, notSystemEventArgs...).
@@ -129,6 +139,32 @@ func (r *MessageHubRepository) GetLastInboundByConversation(ctx context.Context,
 		return nil, err
 	}
 	return &msg, nil
+}
+
+func (r *MessageHubRepository) GetLastInboundInScope(ctx context.Context, platform, accountID, conversationID string) (*model.MessageHub, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return r.inMessageAccount(ctx, platform, accountID).GetLastInboundByConversation(ctx, conversationID)
+}
+
+func (r *MessageHubRepository) GetLastByConversationInScope(ctx context.Context, platform, accountID, conversationID string) (*model.MessageHub, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return r.inMessageAccount(ctx, platform, accountID).GetLastByConversation(ctx, conversationID)
+}
+
+func (r *DelayedOutboundRepository) HasPendingInConversation(ctx context.Context, platform, accountID, conversationID string) (bool, error) {
+	if r == nil || r.db == nil || conversationID == "" {
+		return false, nil
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND status = ?",
+			tenant.WriteTenantID(ctx), platform, accountID, conversationID, model.DelayedStatusPending).
+		Count(&count).Error
+	return count > 0, err
 }
 
 // conversationContextLimit 会话上下文读取上限：取最近 N 条，防止长会话无界读。
