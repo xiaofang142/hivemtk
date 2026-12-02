@@ -40,6 +40,7 @@ var coreOwnedTables = []string{
 	"tenant_config_params", "tenant_config_param_audit_logs", "platform_config_kv",
 	// 存储 / 素材 / 集成 / 平台账号
 	"obs_config", "platform_accounts", "platform_account_configs",
+	"platform_channel_accounts",
 	"integration_accounts", "integration_templates", "webhook_events",
 	"webhook_subscriptions", "webhook_deliveries", "bridge_accounts", "api_logs",
 	// 商户授权与可信事件收件箱属于跨模块连接基座，停用业务模块后仍需修复和核验。
@@ -123,6 +124,7 @@ var customerOwnedTables = []string{
 	"ai_insight_drafts", "business_account_authorizations", "companies",
 	"customer_company_relations", "customer_import_jobs",
 	"lead_mining_judgements", "lead_mining_notify_routes", "lead_notify_deliveries", "lead_notify_outbox",
+	"lead_analysis_scopes", "lead_analysis_receipts", "lead_analysis_cycles", "lead_analysis_effects",
 }
 
 // inbox 模块独占

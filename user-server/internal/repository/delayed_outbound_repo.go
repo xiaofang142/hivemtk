@@ -513,8 +513,6 @@ func truncateForColumn(s string, max int) string {
 // ctx 也没有则**拒绝落库**而非放行——隔离 callback 对无租户 ctx 不填列，gorm
 // default:1 会把行写进 tenant 1，成为"认领查不到、管理台看不见、AI 侧却记已回复"
 // 的三重静默孤儿（2026-11-14 douyin 4610 行实证；10-22/11-04 另有 3 条同型孤儿）。
-// 唯一索引 (tenant_id,platform,msg_id,conversation_id,direction) 含 tenant_id：
-// 缺租户还会绕过与真实租户行的幂等冲突判定，造成跨租户重复回复。
 func (r *DelayedOutboundRepository) CreateMessageHubIdempotent(ctx context.Context, msg *model.MessageHub) (persisted *model.MessageHub, firstErr error) {
 	if r.db == nil {
 		return msg, nil
@@ -522,14 +520,10 @@ func (r *DelayedOutboundRepository) CreateMessageHubIdempotent(ctx context.Conte
 	if err := prepareMessageHubTenant(ctx, msg); err != nil {
 		return nil, err
 	}
-	// D-2（2026-10-23）：唯一索引 uni_message_hub_platform_msg_conv 已加 direction
-	//（priority:4），ON CONFLICT 的列清单必须与索引形状一致，否则 PG 报
-	// "no unique or exclusion constraint matching the ON CONFLICT specification"。
-	//
 	// 未尝试/未认领的真实失败仍可恢复，避免唯一键静默吞回复；审计、已尝试失败、
 	// 已交付/未知/对账终态不得因同文案或软删自动复活。恢复不是新预算。
 	conflict := clause.OnConflict{
-		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"status":      "pending",
 			"deleted_at":  nil,
@@ -577,7 +571,7 @@ func (r *DelayedOutboundRepository) CreateMessageHubAudit(ctx context.Context, m
 		return msg, nil
 	}
 	conflict := clause.OnConflict{
-		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"}, {Name: "conversation_id"}, {Name: "direction"}},
 		DoNothing: true,
 	}
 	if err := r.db.WithContext(ctx).Clauses(conflict).Create(msg).Error; err != nil {

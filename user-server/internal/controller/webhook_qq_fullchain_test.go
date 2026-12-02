@@ -23,7 +23,9 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/featureflag"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
@@ -242,6 +244,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.QQAccount{},
 		&model.MessageHub{},
 		&model.DelayedOutboundReply{},
@@ -292,6 +295,24 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	if err := database.Create(&agent).Error; err != nil {
 		t.Fatalf("seed ai agent: %v", err)
+	}
+	policyContext := edition.WithContext(tenant.WithTenantID(context.Background(), acc.TenantID), edition.TypeCustom)
+	mapping := model.PlatformChannelAccount{
+		TenantID: acc.TenantID, Platform: "qq", PlatformAccountID: acc.ID, ChannelAccountID: identity.ID,
+	}
+	if err := database.WithContext(policyContext).Create(&mapping).Error; err != nil {
+		t.Fatalf("seed verified qq account mapping: %v", err)
+	}
+	canonicalAccount, err := repository.NewPlatformChannelAccountRepositoryWithDB(database).
+		Resolve(policyContext, "qq", fmt.Sprintf("%d", acc.ID))
+	if err != nil || canonicalAccount == nil {
+		t.Fatalf("resolve canonical qq account: account=%v err=%v", canonicalAccount, err)
+	}
+	policyUpdate := database.WithContext(policyContext).Model(&model.ChannelAccount{}).
+		Where("tenant_id = ? AND id = ? AND status = ?", acc.TenantID, canonicalAccount.ID, 1).
+		Updates(map[string]any{"auto_reply_agent_id": agent.ID, "group_reply_enabled": true, "private_reply_enabled": true})
+	if policyUpdate.Error != nil || policyUpdate.RowsAffected != 1 {
+		t.Fatalf("enable canonical qq replies: rows=%d err=%v", policyUpdate.RowsAffected, policyUpdate.Error)
 	}
 	binding := model.ChannelAgentBinding{
 		ChannelType: "qq", AccountID: fmt.Sprintf("%d", acc.ID), AgentID: agent.ID,

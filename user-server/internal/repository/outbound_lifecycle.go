@@ -58,8 +58,8 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 
 	var existing model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-			msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+			msg.TenantID, msg.Platform, msg.AccountID, msg.MsgID, msg.ConversationID, "outbound").
 		First(&existing).Error
 	if err == nil {
 		if hubOutboundCorrelationID(existing.Extra) != hubOutboundCorrelationID(msg.Extra) {
@@ -76,7 +76,7 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 
 	conflict := clause.OnConflict{
 		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"},
+			{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"},
 			{Name: "conversation_id"}, {Name: "direction"},
 		},
 		DoNothing: true,
@@ -86,8 +86,8 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 	}
 	if msg.ID == 0 {
 		if err := r.db.WithContext(ctx).
-			Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-				msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
+			Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+				msg.TenantID, msg.Platform, msg.AccountID, msg.MsgID, msg.ConversationID, "outbound").
 			First(&existing).Error; err != nil {
 			return nil, fmt.Errorf("reload canonical outbound: %w", err)
 		}
