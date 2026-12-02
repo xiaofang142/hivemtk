@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Exercise the legacy shell entrypoint against real CC-01 fixture files."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Exercise Makefile fast targets without Docker, Go, or database side effects."""
 import os
 from pathlib import Path
 import subprocess

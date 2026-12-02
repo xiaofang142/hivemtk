@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Verify lint installation and build-toolchain guards without network or Go builds."""
 import os
 from pathlib import Path
 import re
