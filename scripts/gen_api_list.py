@@ -1,45 +1,28 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""gen_api_list.py — 由 user-web/src/api/* 生成 api-list.md 索引（任务三 第一步）。
-
-只做「索引生成」：把前端 API 出口逐条抽成清单，供后续逐路由 curl 验证使用。
-本脚本**不做任何请求**，也不批量改代码。
-
-抽取口径：
-  - 扫描 user-web/src/api/*.js 的 `http.<method>(<url>[, ...])` 调用
-  - 解析同一文件内的 `const base = '...'` 常量并做替换
-  - 模板串 `${...}` 段一律归一为 `{param}` 占位符（保留参数名）
-  - 记录调用点行号、导出名、http 方法、URL 形态、参数来源
-"""
 import os
 import re
 import sys
 from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from path_guard import safe_resolve  # noqa: E402  路径闸：输出文件不得越出仓库
+from path_guard import safe_resolve  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API_DIR = os.path.join(ROOT, "user-web", "src", "api")
 OUT = os.path.join(ROOT, "docs", "verification", "api-list.md")
 
-# http.<method>( "url"  或  `url`  或  ${base}/x  或  base（裸标识符）
 CALL_RE = re.compile(
     r"http\.(get|post|put|patch|delete|upload)\s*\(\s*(?:(['\"`])([^'\"`]*)\2|([A-Za-z_$][\w$]*))",
     re.M,
 )
-# 本仓 api 层有 postForm('/api/batch/export', {...}) 这类薄封装：真正的 URL 在封装
-# 实参里，http.post 那一行拿到的是形参 `url`（解析不出地址）。单独扫一层，
-# 否则清单里会出现一条路径为空的假行。
 POST_FORM_RE = re.compile(r"postForm\(\s*(['\"`])([^'\"`]+)\1", re.M)
 BASE_CONST_RE = re.compile(r"^\s*(?:export\s+)?const\s+(\w+)\s*=\s*['\"]([^'\"]+)['\"]", re.M)
 
-# 反引号里的 ${expr} → {expr}（expr 里的 . 换成 _，去掉 encodeURIComponent 包裹）
 def norm_template(u):
     def rep(m):
         expr = m.group(1)
         expr = re.sub(r"encodeURIComponent\(([^)]*)\)", r"\1", expr)
-        expr = re.sub(r"\bseg\(([^)]*)\)", r"\1", expr)   # seg(id) → id
+        expr = re.sub(r"\bseg\(([^)]*)\)", r"\1", expr)
         expr = expr.replace(".", "_")
         expr = expr.replace(" ", "")
         return "{" + expr + "}"
@@ -50,7 +33,6 @@ FUNC_RE = re.compile(r"\n  (?:async\s+)?(\w+)\s*\(([^)]*)\)\s*\{")
 
 
 def parse_call_args(src, open_paren):
-    """返回 http.xxx(...) 的实参原文列表（按顶层逗号切分）。"""
     depth = 0
     quote = None
     cur = []
@@ -87,7 +69,6 @@ def parse_call_args(src, open_paren):
 
 
 def inline_keys(expr):
-    """从 `{ a, b: 1, params: { c } }` 里抽出一层键名。"""
     m = re.match(r"^\{\s*([^{}]*)\}\s*$", expr.strip())
     if not m:
         return None
@@ -103,7 +84,6 @@ def inline_keys(expr):
 
 
 def describe_params(method, url, args, sig):
-    """把实参归类成 path/query/body 三段，供 curl 构造。"""
     path = re.findall(r"\{([^{}]+)\}", url)
     query = []
     body = []
@@ -115,7 +95,6 @@ def describe_params(method, url, args, sig):
             break
     for idx, a in enumerate(rest):
         if idx == 0 and a.strip().startswith("{") and "params" in a:
-            # get/delete 的 { params: {...} } / { params }
             m = re.search(r"params\s*:\s*(\{[^{}]*\}|[A-Za-z_$][\w$]*)", a)
             if m:
                 node = m.group(1)
@@ -159,13 +138,11 @@ def describe_params(method, url, args, sig):
         parts.append("body: " + "; ".join(body))
     if not parts:
         return "-"
-    # 单元格必须是单行：前端实参里带换行/竖线（多字段对象）会把 markdown 表格拆散。
     out = " ".join(" / ".join(parts).split())
     return out.replace("|", "\\|")
 
 
 def classify_auth(path):
-    """按 URL 前缀判档位（前端出口档位，后端实际鉴权以路由装配为准）。"""
     pub = (
         "/api/auth/login", "/api/auth/mfa", "/api/auth/refresh-token",
         "/api/module-market/", "/api/tenant/regulatory-notice",
@@ -179,18 +156,6 @@ def classify_auth(path):
 
 
 def load_prior_status():
-    """读既有 api-list.md 的勾选状态，建索引。
-
-    为什么要有这一步：清单是「逐条 curl 验证」的进度台账，重新生成时若把状态
-    一律写成 [ ]，几百条已验证的结论会被静默清零——而且没人会发现（表还在，
-    只是全是未勾选）。所以生成器必须**认得**自己上一版的勾选。
-
-    索引键用（方法, 路径, 源文件）——**不含行号**：行号会随前端文件改动整体
-    平移，拿它当键等于「改一行前端就丢一批勾选」。同一个文件里同一对
-    （方法, 路径）重复出现时（确有这种：chatChannel 的 create/get 各一次等），
-    再按出现次序配对（同一键的第 k 次出现 ↔ 上一版的第 k 次出现），
-    这样重复项也不会互相错位。
-    """
     if not os.path.exists(OUT):
         return {}
     pat = re.compile(
@@ -213,11 +178,6 @@ def load_prior_status():
 
 
 def load_prior_responses():
-    """读既有 api-list.md 的「响应」列（键口径与状态列一致）。
-
-    响应列是逐条 curl 的取证结论，重新生成索引时不能丢——否则重跑一次生成器
-    就要重打几百条路由。空列（`-`）表示尚未验证。
-    """
     if not os.path.exists(OUT):
         return {}
     pat = re.compile(
@@ -241,7 +201,6 @@ def load_prior_responses():
 
 
 def main():
-    # --reset：显式清零旧勾选（本轮要求全量重验时使用）；默认沿用既有结论。
     reset = "--reset" in sys.argv
     prior_status = {} if reset else load_prior_status()
     prior_resp = {} if reset else load_prior_responses()
@@ -256,10 +215,8 @@ def main():
             method = m.group(1).upper()
             raw = m.group(3)
             if raw is None:
-                # 裸标识符（http.get(base, params)）→ 取同文件常量
                 raw = consts.get(m.group(4), "")
                 if not raw:
-                    # 形参/运行时变量：解析不出地址，不能生成一条路径为空的假行
                     continue
             line = src[: m.start()].count("\n") + 1
             url = raw
@@ -281,7 +238,6 @@ def main():
                     auth=classify_auth(url),
                 )
             )
-        # postForm(...) 薄封装：补上真实 URL（form-urlencoded 的实操口径）
         for m in POST_FORM_RE.finditer(src):
             url = norm_template(m.group(2))
             if not url.startswith("/"):
@@ -294,13 +250,11 @@ def main():
                     fn="postForm", auth=classify_auth(url),
                 )
             )
-        # 同一文件内按行号还原调用顺序（postForm 行是后补的）
         file_rows = [r for r in rows if r["file"] == fname]
         other = [r for r in rows if r["file"] != fname]
         file_rows.sort(key=lambda r: r["line"])
         rows = other + file_rows
 
-    # 输出
     by_method = {}
     for r in rows:
         by_method.setdefault(r["method"], []).append(r)
@@ -341,9 +295,6 @@ def main():
     lines.append("|---|---|---|---|---|---|---|---|---|")
     seq = {}
     for i, r in enumerate(rows, 1):
-        # 状态沿用既有清单里同一条路由的标记（键 = 方法+路径+源文件，同键按出现次序配对）：
-        # 重新生成本文件**不得**把已逐条 curl 验证过的 [x] 抹回 [ ] ——
-        # 那会把上一轮几百条路由的验证结论静默清零。
         key = (r["method"], r["url"], r["file"])
         k = seq.get(key, 0)
         seq[key] = k + 1
@@ -355,7 +306,6 @@ def main():
         )
     lines.append("")
 
-    # 输出路径过闸：realpath+commonpath 必须留在仓库根内。
     with open(safe_resolve(OUT, ROOT), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
     print(f"写入 {OUT}：{len(rows)} 条（{len(files)} 个文件）")
