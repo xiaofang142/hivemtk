@@ -1,144 +1,98 @@
-// M-6（2026-11-11）：follow_user 动作行的 outbox 处理（HTTP 轮询 + SSE 双传输）。
-// 验收锚点：
-//   · 动作行不进文本下发队列（sendOutbound 不被调用 = 不阻塞 AI 回复主链路）；
-//   · 执行结果 ack 收口：delivered / failed 终态；rateLimited 留 pending 重推；
-//   · 无执行器（旧扩展）= 旧行为（留 pending）；
-//   · 文本行与动作行同批时文本仍正常下发。
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-function makeChromeStorage() {
-  const data = {};
-  return {
-    storage: {
-      local: {
-        get: vi.fn((keys) => {
-          const out = {};
-          const arr = Array.isArray(keys) ? keys : [keys];
-          for (const k of arr) if (k in data) out[k] = data[k];
-          return Promise.resolve(out);
-        }),
-        set: vi.fn((obj) => { Object.assign(data, obj); return Promise.resolve(); }),
-      },
-    },
-    runtime: { sendMessage: vi.fn(async () => {}) },
-    _data: data,
-  };
-}
+vi.mock('../src/core/http-ingest.js', () => ({ getOutbox: vi.fn(), ackOutbox: vi.fn(), commitOutbox: vi.fn() }));
+import { getOutbox, ackOutbox, commitOutbox } from '../src/core/http-ingest.js';
+import { FOLLOW_ACTION_MSG_TYPE, pollDownlink } from '../src/core/downlink.js';
+import { OutboundDeliveryStore } from '../src/core/outbound-delivery-store.js';
+import { deliveryClaim, deliveryRow, deliveryScope, installDeliveryStorage, permittedSend, terminalAck } from './helpers/outbound-delivery.js';
 
+let follow;
+let send;
+let store;
+const run = options => pollDownlink('douyin', 'acc1', async () => deliveryScope,
+  { followAction: follow, sendOutbound: send, rateRetryWaitMs: 1, ...options });
 
-vi.mock('../src/core/http-ingest.js', () => ({
-  getOutbox: vi.fn(),
-  ackOutbox: vi.fn(),
-}));
-
-vi.mock('../src/core/sanitize.js', () => ({
-  sanitizeForDisplay: (t) => t,
-  stripMarkdownForDM: (t) => t,
-}));
-
-
-import { pollDownlink, FOLLOW_ACTION_MSG_TYPE } from '../src/core/downlink.js';
-import { getOutbox, ackOutbox } from '../src/core/http-ingest.js';
-
-const cfg = () => async () => ({ serverUrl: 'http://localhost:8204', token: 't' });
-const followRow = (msgId, convId) => ({
-  msg_id: msgId,
-  conversation_id: convId,
-  msg_type: FOLLOW_ACTION_MSG_TYPE,
-  content: '',
+beforeEach(() => {
+  vi.clearAllMocks();
+  installDeliveryStorage();
+  store = new OutboundDeliveryStore(deliveryScope);
+  getOutbox.mockResolvedValue({ status: 'ok', messages: [deliveryRow({ msg_type: FOLLOW_ACTION_MSG_TYPE, content: '' })] });
+  ackOutbox.mockImplementation(terminalAck);
+  commitOutbox.mockResolvedValue(true);
+  send = vi.fn(permittedSend);
+  follow = vi.fn(async (_target, options) => { await options.beforeCommit(); return { ok: true }; });
 });
+afterEach(() => vi.unstubAllGlobals());
 
-describe('downlink / follow_user 动作行（HTTP 轮询）', () => {
-  let st;
-  beforeEach(() => {
-    st = makeChromeStorage();
-    globalThis.chrome = st;
-    vi.clearAllMocks();
-    ackOutbox.mockResolvedValue({ status: 'ok', items: [{ msg_id: 'x', status: 'acked' }] });
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-  });
-  afterEach(() => {
-    delete globalThis.chrome;
-  });
-
-  it('成功：followAction 执行一次，sendOutbound 不被调用，ack delivered', async () => {
-    getOutbox.mockResolvedValue({ status: 'ok', messages: [followRow('m-f1', 'c1')] });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const followAction = vi.fn(async () => ({ ok: true, via: 'follow_user' }));
-
-    await pollDownlink('fa_poll', 'acc1', cfg(), { sendOutbound, followAction });
-
-    expect(followAction).toHaveBeenCalledTimes(1);
-    expect(followAction).toHaveBeenCalledWith('c1');
-    expect(sendOutbound).not.toHaveBeenCalled(); // 动作行不进文本下发队列
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids, opts] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-f1']);
-    expect(opts.status).toBeUndefined(); // delivered 默认
-    const keys = (st._data.bridge_sent_fa_poll || []).map((e) => (Array.isArray(e) ? e[0] : e));
-    expect(keys).toContain('m-f1|c1'); // 写已发缓存防重推
+describe('follow_user耐久交付', () => {
+  it('关注取得一次许可，完整传递账号与取消上下文，重复行不再点击', async () => {
+    await run();
+    await run();
+    expect(follow).toHaveBeenCalledExactlyOnceWith('c1', expect.objectContaining({ accountId: 'acc1',
+      signal: expect.any(AbortSignal), beforeCommit: expect.any(Function), assertIdentity: expect.any(Function) }));
+    expect(send).not.toHaveBeenCalled();
+    expect(commitOutbox).toHaveBeenCalledTimes(1);
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'delivered' }, settled: true });
   });
 
-  it('失败：followAction ok:false → ack failed 终态（不再重推，留痕）', async () => {
-    getOutbox.mockResolvedValue({ status: 'ok', messages: [followRow('m-f2', 'c2')] });
-    const followAction = vi.fn(async () => ({ ok: false, error: 'follow_button_not_found' }));
-
-    await pollDownlink('fa_fail', 'acc1', cfg(), { followAction });
-
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids, opts] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-f2']);
-    expect(opts.status).toBe('failed');
-    expect(opts.items).toEqual([{ msg_id: 'm-f2', conversation_id: 'c2' }]);
+  it('许可前找不到关注按钮记录failed并保留原因', async () => {
+    follow.mockResolvedValue({ ok: false, error: 'follow_button_not_found' });
+    await run();
+    expect(ackOutbox.mock.calls[0][2].items).toEqual([{ ...deliveryClaim(), status: 'failed', error: 'follow_button_not_found' }]);
+    expect(commitOutbox).not.toHaveBeenCalled();
   });
 
-  it('限速：rateLimited → 不 ack（留 pending 重推，与文本行同形）', async () => {
-    getOutbox.mockResolvedValue({ status: 'ok', messages: [followRow('m-f3', 'c3')] });
-    const followAction = vi.fn(async () => ({ ok: false, rateLimited: true }));
+  it('持续限速只在许可前重试四次，随后failed而非无限重推', async () => {
+    follow.mockResolvedValue({ ok: false, rateLimited: true });
+    await run();
+    await run();
+    expect(follow).toHaveBeenCalledTimes(4);
+    expect(commitOutbox).not.toHaveBeenCalled();
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'failed' } });
+  });
 
-    await pollDownlink('fa_rl', 'acc1', cfg(), { followAction });
+  it.each(['disabled', 'busy', 'cooldown'])('%s跳过按failed收口，不能冒认delivered', async skipped => {
+    follow.mockResolvedValue({ ok: false, skipped });
+    await run();
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'failed', error: skipped } });
+    expect(commitOutbox).not.toHaveBeenCalled();
+  });
 
+  it('已经关注也必须完成当前claim许可才能确认delivered', async () => {
+    follow.mockImplementation(async (_target, options) => { await options.beforeCommit(); return { ok: true, skipped: 'already_followed' }; });
+    await run();
+    expect(commitOutbox).toHaveBeenCalledTimes(1);
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'delivered' } });
+  });
+
+  it('绕过许可直接返回already_followed不能伪造delivered', async () => {
+    follow.mockResolvedValue({ ok: true, skipped: 'already_followed' });
+    await run();
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'unknown', error: 'commit-not-invoked' } });
+  });
+
+  it('没有执行器时不记录已完成、不申请许可、不ACK', async () => {
+    await run({ followAction: undefined });
+    expect(commitOutbox).not.toHaveBeenCalled();
     expect(ackOutbox).not.toHaveBeenCalled();
-    const keys = (st._data.bridge_sent_fa_rl || []).map((e) => (Array.isArray(e) ? e[0] : e));
-    expect(keys).not.toContain('m-f3|c3');
+    expect(await store.list()).toEqual([]);
   });
 
-  it('明确跳过（disabled/busy/cooldown 等 adapter 决策）→ ack delivered 收口（防重推死循环）', async () => {
-    getOutbox.mockResolvedValue({ status: 'ok', messages: [followRow('m-f4', 'c4')] });
-    const followAction = vi.fn(async () => ({ ok: false, skipped: 'disabled' }));
-
-    await pollDownlink('fa_skip', 'acc1', cfg(), { followAction });
-
-    expect(ackOutbox).toHaveBeenCalledTimes(1);
-    const [, ids, opts] = ackOutbox.mock.calls[0];
-    expect(ids).toEqual(['m-f4']);
-    expect(opts.status).toBeUndefined();
+  it('混合批次先处理文本再处理关注，两者分别申请许可', async () => {
+    getOutbox.mockResolvedValue({ status: 'ok', messages: [deliveryRow({ msg_type: FOLLOW_ACTION_MSG_TYPE, content: '' }),
+      deliveryRow({ msg_id: 'm2', conversation_id: 'c2', content: 'AI回复' })] });
+    await run();
+    expect(send).toHaveBeenCalledExactlyOnceWith('AI回复', 'c2', expect.any(Object));
+    expect(send.mock.invocationCallOrder[0]).toBeLessThan(follow.mock.invocationCallOrder[0]);
+    expect(commitOutbox).toHaveBeenCalledTimes(2);
+    expect(ackOutbox.mock.calls.map(call => call[2].items[0].msg_id)).toEqual(['m2', 'm1']);
   });
 
-  it('未提供 followAction（旧调用方）→ 不执行不 ack，留 pending（与未知行同形）', async () => {
-    getOutbox.mockResolvedValue({ status: 'ok', messages: [followRow('m-f5', 'c5')] });
-
-    await pollDownlink('fa_nohandler', 'acc1', cfg(), {});
-
-    expect(ackOutbox).not.toHaveBeenCalled();
-  });
-
-  it('文本行与动作行同批：文本照常下发（动作不阻塞主链路），动作随后执行', async () => {
-    getOutbox.mockResolvedValue({
-      status: 'ok',
-      messages: [
-        followRow('m-f6', 'c6'),
-        { msg_id: 'm-t1', conversation_id: 'c7', msg_type: 'text', content: 'AI 回复正文' },
-      ],
-    });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
-    const followAction = vi.fn(async () => ({ ok: true }));
-
-    await pollDownlink('fa_mixed', 'acc1', cfg(), { sendOutbound, followAction });
-
-    expect(sendOutbound).toHaveBeenCalledTimes(1);
-    expect(sendOutbound).toHaveBeenCalledWith('AI 回复正文', 'c7', expect.anything());
-    expect(followAction).toHaveBeenCalledTimes(1);
-    expect(followAction).toHaveBeenCalledWith('c6');
+  it('申请许可后返回限速也不能再次执行关注', async () => {
+    follow.mockImplementation(async (_target, options) => { await options.beforeCommit(); return { ok: false, rateLimited: true }; });
+    await run();
+    await run();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(await store.get(deliveryClaim())).toMatchObject({ ack: { status: 'unknown' } });
   });
 });

@@ -140,8 +140,7 @@ async function deliverRow({ cred, row, store, execute, assertScope, options, isF
       }, { signal: options.signal, timeoutMs: isFollow ? options.followActionTimeoutMs || BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs
         : outboundStepTimeoutMs(text, options.sendOutboundTimeoutMs || BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs), label: `outbound(${cred.channel}:${target})` });
       if (permitRequested) status = result?.ok && record.phase === 'commit-attempted' ? 'delivered' : 'unknown';
-      else if (result?.ok && !result?.skipped) { status = 'unknown'; error = 'commit-not-invoked'; }
-      else if (result?.skipped === 'already_followed') status = 'delivered';
+      else if (result?.ok || result?.skipped === 'already_followed') { status = 'unknown'; error = 'commit-not-invoked'; }
       else { status = 'failed'; error = result?.notFound ? 'target-missing' : result?.error || result?.skipped || 'outbound-not-submitted'; }
     } catch (cause) {
       status = permitRequested ? 'unknown' : 'failed';
