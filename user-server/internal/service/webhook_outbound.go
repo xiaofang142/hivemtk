@@ -730,6 +730,12 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 		tenantID = hubMsg.TenantID
 	}
+	if tenantID == 0 {
+		sendErr = preSendFailure(channel, CategoryBadRequest, "出站消息缺少租户上下文")
+		recordOutboundSendFailed(channel, sendErr)
+		return false, sendErr
+	}
+	ctx = tenant.WithTenantID(ctx, tenantID)
 	resolvedAccountID, resolveErr := resolveOutboundAccount(ctx, tenantID, channel, accountID)
 	if resolveErr != nil {
 		sendErr = preSendFailure(channel, CategoryBadRequest, resolveErr.Error())
