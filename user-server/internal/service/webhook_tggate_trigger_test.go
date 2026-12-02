@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 
 	"gorm.io/gorm"
 )
@@ -57,11 +59,15 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			defer restoreHTTP()
 
 			db := setupChannelFullDB(t)
+			testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+			ctx := customEditionContext(tenant.WithTenantID(context.Background(), tenant.DefaultTenantID))
 			tag := fmt.Sprintf("tggate-%d", time.Now().UnixNano())
 			accountID := tgGateTestAccount(t, db, tag)
+			seedPlatformReplyPolicy(t, db, tenant.DefaultTenantID, "telegram", accountID, true, false)
 			salesEntry := batchKSalesEngineEntryCounter(t)
 
 			ws := NewWebhookService()
+			ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 			t.Cleanup(func() { ws.Stop(context.Background()) })
 
 			tr := &fakeAITrigger{}
@@ -71,16 +77,16 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 
 			// 前置 1：不注入引擎，triggerSalesEngine 第一句就 return false，两格都会读成 0。
 			// 私聊正文非空 ⇒ 一定走到 e.polisher.Polish（唯一无条件解引用的注入位），要给真的。
-			ws.SetSalesEngine(context.Background(), &SalesEngine{polisher: NewHumanizePolisher()})
+			ws.SetSalesEngine(ctx, &SalesEngine{polisher: NewHumanizePolisher()})
 			// 前置 2：这一家的账号级开关必须真放行，否则「0 次」的红因落在开关而不是守卫。
-			if !ws.shouldTriggerAI(context.Background(), ChannelTelegram, accountID) {
+			if !ws.shouldTriggerAI(ctx, ChannelTelegram, accountID) {
 				t.Fatalf("前置不成立：Telegram 账号 %s 的 AIAgentEnabled 没让 shouldTriggerAI 放行", accountID)
 			}
 
 			raw := []byte(`{"update_id":1,"message":{"message_id":100,"from":{"id":67890,` +
 				`"first_name":"Gate"},"chat":{"id":12345,"type":"private","title":""},` +
 				`"date":1700000000,"text":"` + c.text + `"}}`)
-			payload, err := ws.ParsePayload(context.Background(), ChannelTelegram, raw)
+			payload, err := ws.ParsePayload(ctx, ChannelTelegram, raw)
 			if err != nil {
 				t.Fatalf("telegram ParsePayload: %v", err)
 			}
@@ -93,7 +99,7 @@ func TestTGGateHandledSuppressesSalesTrigger(t *testing.T) {
 			}
 
 			base := salesEntry()
-			ws.handleJob(context.Background(), &webhookJob{
+			ws.handleJob(ctx, &webhookJob{
 				event: evt, raw: raw, channel: ChannelTelegram, account: accountID, payload: payload,
 			})
 

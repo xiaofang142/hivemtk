@@ -228,6 +228,7 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 			// 每个子用例重建专用测试库；账号区分以免共享确认缓存影响其他用例。
 			accountName := []string{"result-exit-handoff", "result-exit-no-reply", "result-exit-lock", "result-exit-normal"}[index]
 			accountID := seedCanonicalOutboundAccount(t, database, fixtureTenant, "douyin", accountName)
+			agent := seedCanonicalReplyPolicy(t, database, fixtureTenant, accountID, true, false)
 			ctx = localBridgeSubmitContext(t, ctx, "douyin", accountID, "text")
 			hub := c01InboundHub(eventID, conv, sender, accountID, question)
 			hub.TenantID = fixtureTenant
@@ -240,7 +241,7 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 			if err := database.Create(original).Error; err != nil {
 				t.Fatalf("准备已经送达的标准答案失败：%v", err)
 			}
-			enabled, agentID := true, uint(99)
+			enabled, agentID := true, agent.AgentID
 			orch.engine.SetFAQService(newFAQServiceForFastPath([]model.FAQEntry{{
 				ID: 99, AgentID: &agentID, Enabled: &enabled, Question: question, Answer: firstReply,
 				Keywords: []string{"标准版", "部署", "配置"}, Confidence: 0.99, Intent: IntentGreeting,
@@ -272,7 +273,6 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 					}
 				}
 			})
-			agent := &AgentContext{AgentID: agentID, MaxTokens: 512, ConfidenceThreshold: 0.7}
 			incoming := &IncomingContext{
 				Platform: "douyin", AccountID: accountID, SenderID: sender, OneID: sender,
 				Content: question, MessageID: eventID,
