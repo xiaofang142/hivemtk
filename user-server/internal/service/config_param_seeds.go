@@ -1,30 +1,17 @@
 package service
 
-// ParamDef 单个参数定义（用于 Seed 初始化）
 type ParamDef struct {
-	Group        string
-	Key          string
-	Name         string
-	Description  string
-	ValueType    string
-	DefaultValue string
-	Min          *string
-	Max          *string
-	Step         *string
-	// Unit 数字的单位（秒/条/MB/%/倍…），只用于 UI 展示。见 model.ConfigParam.Unit。
-	Unit string
-	// Risk 危险等级 ""/"warning"/"danger"，驱动 UI 的二次确认。见 model.ConfigParam.Risk。
-	Risk string
-	// Deprecated 下架标记。
-	//
-	// 「登记了但没人读」有两种截然不同的成因：一种是接线漏了（债），一种是那个功能
-	// 压根没上线（不是债，比如整条路由从未注册、死代码被 //nolint:unused 标着）。
-	// 这两种混在同一张表里、只靠 Description 里一句「未接线」区分，结果是页面给用户
-	// 挂着一个改了不生效的旋钮——用户改完排查半天，问题却出在代码里而不是配置里。
-	//
-	// 下架才是正确处置：值与审计留痕可查，但默认不再出现在管理端列表。
-	// DeprecatedReason 必须写清「为什么接不上」与「要接上得先做什么」，
-	// 否则它就是一笔新的糊涂账。
+	Group            string
+	Key              string
+	Name             string
+	Description      string
+	ValueType        string
+	DefaultValue     string
+	Min              *string
+	Max              *string
+	Step             *string
+	Unit             string
+	Risk             string
 	Deprecated       bool
 	DeprecatedReason string
 	ReadOnly         bool
@@ -34,24 +21,6 @@ type ParamDef struct {
 
 func strPtr(s string) *string { return &s }
 
-// DefaultParamDefs 返回全部默认参数定义
-//
-// 来源：项目内 ~60 处硬编码 const（bridge/handler_http.go、
-// knowledge/service/constants.go、smart_cs_orchestrator.go、
-// customer_session.go、cache/memory.go 等）。
-//
-// 设计原则：
-//  1. 每一条对应一个现存的硬编码 const
-//  2. Group 按业务域划分：bridge / knowledge / agent_llm / smart_cs /
-//     session / cache / pagination / wecom / telemetry / sales / misc
-//  3. Min/Max/Step 基于参数语义的合理范围（用于 UI slider/number input）
-//
-// 「登记」不等于「接通」：本清单会被参数中心整份渲染成可编辑控件，而只有被生产代码
-// 读走的那些改了才真生效。没读取点的条目一律在 Name 上挂「（未接线）」、Description 上挂
-// 「【当前不生效，改了也没人读】」，让页面自己说清这条能不能用；将来把它接线之后，
-// 必须把这两句撤掉，否则门会报 STALE。
-// 判据与当前读数（有读取点／已声明未接线 各多少条）由 scripts/check-config-param-readpoints.py
-// 现测打印，本注释不复述数字（复述的那个数在代码一改之后就会漂）。
 func DefaultParamDefs() []ParamDef {
 	return []ParamDef{
 
@@ -78,9 +47,11 @@ func DefaultParamDefs() []ParamDef {
 			Description: "【已下架：改了不生效，改动期间请勿依赖】同上，长轮询未实现。bridge/handler_http.go 的 HTTPPollingDefaultTimeout 全树只有 defaults_test.go 引用",
 			ValueType:   "duration", Deprecated: true, DeprecatedReason: "同上，长轮询未实现，两个兜底常量已删除。要重新提供这个旋钮，先实现长轮询分支，再登记回本条", DefaultValue: "30", Min: strPtr("5"), Max: strPtr("120"), Step: strPtr("1")},
 
-		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "上报请求体上限",
-			Description: "单次 gateway 上报请求体最大字节数",
-			ValueType:   "int", Unit: "字节", Risk: "danger", DefaultValue: "4194304", Min: strPtr("1048576"), Max: strPtr("67108864")},
+		{Group: "bridge", Key: "ingest_max_body_bytes", Name: "上报请求体上限（已下架）",
+			Description: "已下架：历史配置不改变 gateway 请求体上限。HTTPIngestMaxBodySize 固定为 4 MiB，限制解析前的请求体资源消耗。",
+			ValueType:   "int", Unit: "字节", Risk: "danger", Deprecated: true,
+			DeprecatedReason: "HTTPIngestMaxBodySize 是解析与租户识别前执行的固定安全上限，历史参数没有读取点。若要重新开放配置，须先实现不依赖请求体或租户的受约束读取路径及超限测试，再恢复本参数。",
+			DefaultValue:     "4194304", Min: strPtr("1048576"), Max: strPtr("67108864")},
 		{Group: "bridge", Key: "ingest_max_messages", Name: "Ingest 单次消息数上限",
 			Description: "单次上报最多携带的消息条数",
 			ValueType:   "int", Unit: "条", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("2000"), Step: strPtr("10")},
@@ -125,8 +96,6 @@ func DefaultParamDefs() []ParamDef {
 				"默认仅含徽章检测结构可靠的 douyin/tiktok/xianyu/kuaishou；xiaohongshu 徽章 DOM 不稳定默认关闭，jd/bilibili/weibo/pdd 未真机校准默认关闭。" +
 				"渠道未接线或 detectUnread 异常时扩展侧自动 fail-open 回顺序遍历。",
 			ValueType: "json", Risk: "warning", DefaultValue: `["douyin","tiktok","xianyu","kuaishou"]`, Category: "桥接"},
-		// M-6（2026-11-11）：新用户（非关注好友）识别已随消息 extra 上报并登记观测（恒开，无开关）；
-		// 「自动关注/回关」动作默认关——关注是不可逆对外写动作且各渠道关注按钮词表未经真机校准。
 		{Group: "bridge", Key: "follow_user_enabled", Name: "自动关注/回关动作总开关",
 			Description: "true ＝ 命中「新用户（非关注好友）」信号且信号可动作时，服务端经 outbox 下发 follow_user 动作行，扩展模拟点击关注/回关。" +
 				"false（默认）＝ 只登记观测（bridge_follow_events 首触事件），永不触发关注动作。" +
@@ -139,7 +108,6 @@ func DefaultParamDefs() []ParamDef {
 				"2026-11-15 起含全部八个有关注模型的渠道（douyin/tiktok/xiaohongshu/weibo/bilibili/kuaishou/jd/pdd；xianyu 好友制无关注模型除外）；五渠道 hook 为 fixture 口径最佳猜测，开启前务必真机校准关注按钮词表。",
 			ValueType: "json", Risk: "warning", DefaultValue: `["douyin","tiktok","xiaohongshu","weibo","bilibili","kuaishou","jd","pdd"]`, Category: "桥接"},
 
-		// ── SaaS 配置面改造（B16，2026-11-17）：RAG_CONTEXTUAL_ENHANCE 环境变量退役。
 		{Group: "knowledge", Key: "contextual_enhance_enabled", Name: "RAG 上下文增强开关",
 			Description: "文档入库时是否做上下文增强（R-3：用 LLM 为分片补语境再向量化，提升检索召回）。false = 跳过增强直接向量化。装配期读，改完需重启（对增量入库生效）",
 			ValueType:   "bool", DefaultValue: "true", Restart: true},
@@ -176,12 +144,9 @@ func DefaultParamDefs() []ParamDef {
 			Description: "单次 embedding 向量化调用的最大文本批数",
 			ValueType:   "int", Unit: "条", DefaultValue: "64", Min: strPtr("1"), Max: strPtr("1024"), Step: strPtr("8")},
 
-		// ── SaaS 配置面改造（B8/B17，2026-11-17）：DISABLE_AI_QUIET_HOURS /
-		//    MTK_HUMANIZE_EVAL_DISABLED / MTK_HUMANIZE_EVAL_THRESHOLD 环境变量退役。
 		{Group: "agent_llm", Key: "ai_quiet_hours_disabled", Name: "AI 回复勿扰时段停用",
 			Description: "true = 停用 AI 回复免打扰窗（webhook.ai_quiet_hours_start/end 不再生效，全天可回）。与 reach.quiet_hours_disabled（触达管线）是两条不同管道，禁止混用",
 			ValueType:   "bool", DefaultValue: "false", Restart: false},
-		// ── SaaS 配置面改造（B10，2026-11-17）：REACH_DISABLE_QUIET_HOURS 环境变量退役。
 		{Group: "reach", Key: "quiet_hours_disabled", Name: "触达免打扰停用",
 			Description: "true = 整条触达管线的免打扰静默窗停用（reach.quiet_hours_start/end 不再生效，营销消息全天可发，慎开——合规红线由 reach.compliance_policy_json 与 DNC 另管）。装配期读，改完需重启",
 			ValueType:   "bool", Risk: "danger", DefaultValue: "false", Restart: true},
@@ -226,10 +191,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "同一会话内 AI 连续回复超过此次数后强制转人工",
 			ValueType:   "int", Unit: "次", DefaultValue: "10", Min: strPtr("2"), Max: strPtr("50"), Step: strPtr("1")},
 
-		// human_task.handoff_first_response_minutes：键名这里是一串字面量、
-		// 服务侧读的是 service.HumanTaskConfigGroup / HumanTaskHandoffSlaKey 两个常量，
-		// 两边打错任意一处都**不会报错**，只会让运维改参数永远不生效（GetInt 安静回退默认值）。
-		// 所以一致性由 TestHumanTaskSeedKeyMatchesServiceConstants 逐字锁住。
 		{Group: "human_task", Key: "handoff_first_response_minutes", Name: "转人工首响时限（分钟）",
 			Description: "会话转人工后坐席首次响应的时限，超时即计入人工待办逾期读数；1~1440 之外一律回退默认 5 分钟",
 			ValueType:   "int", Unit: "分钟", Risk: "warning", DefaultValue: "5", Min: strPtr("1"), Max: strPtr("1440"), Step: strPtr("1")},
@@ -294,9 +255,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "telemetry", Key: "trace_sink_buffer", Name: "Trace Sink 缓冲",
 			Description: "追踪采集缓冲队列容量（超过丢弃低优先级事件）",
 			ValueType:   "int", Unit: "条", DefaultValue: "2048", Min: strPtr("256"), Max: strPtr("524288"), Step: strPtr("256")},
-		// D6（specs/007 §3.6）：看板窗口默认值与渠道在线率降级阈值接参数中心。
-		// 读点：internal/service/observability_dashboard.go 的 defaultWindow / onlineDegradedBelow
-		// （每次快照热读；兜底常量 DashboardDefaultWindowHours / ChannelOnlineDegradedBelow 与 DefaultValue 一致）。
 		{Group: "telemetry", Key: "dashboard_default_window_hours",
 			Name:        "看板默认统计窗口（小时）",
 			Description: "运营看板在调用方没给 window（或给了非法值）时用的统计窗口，单位小时。写大＝样本更多、曲线更平滑，但「刚出问题」会被历史稀释；写小＝灵敏，代价是样本少时读数抖动。必须能被 24 整除才显示成「N 天」形态，否则显示成「N 小时」；0 或 >8760 一律回落兜底 168（7 天）——填 0 的直觉是「只看此刻」，而那样的看板会把空读数显示成绿色",
@@ -331,8 +289,6 @@ func DefaultParamDefs() []ParamDef {
 				"（`internal/content/controller/material.go`），它读 frontend_ui.material_max_size_mb 且前后端同源，改本参数**不影响**它——" +
 				"当初没把素材口接进本链，是因为这条链的兼容列默认 50MB，接过去等于给一个一直按 10MB 拦的端点静默放宽 5 倍",
 			ValueType: "int", Unit: "MB", Risk: "danger", DefaultValue: "0", Min: strPtr("0"), Max: strPtr("512"), Step: strPtr("1")},
-		// ── SaaS 配置面改造（B5/B11/B12，2026-11-17）：UPLOAD_VIRUS_SCAN / VIRUS_SCAN_URL /
-		//    BRAIN_TOKEN_BUDGET / FILE_URL_TTL 环境变量退役。
 		{Group: "misc", Key: "upload_virus_scan_enabled", Name: "上传病毒扫描开关",
 			Description: "true = 上传链路对文件做病毒扫描（须同时配 upload_virus_scan_url）。每请求读，改完即生效",
 			ValueType:   "bool", DefaultValue: "false", Restart: false},
@@ -434,12 +390,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "连续失败多少次后触发熔断",
 			ValueType:   "int", Unit: "次", DefaultValue: "5", Min: strPtr("1"), Max: strPtr("50"), Step: strPtr("1")},
 
-		// 下面五条是 **executor 装饰链上按工具熔断**（tooluse.CircuitBreakerRegistry）的参数，
-		// 与同组 `fail_threshold`（ToolRouter 内部「失败即换同类工具」的短路）不是同一个熔断：
-		// 两者独立计量、互不共享状态，改错对象不会动到想改的那条。
-		// 五条的 DefaultValue 与 tooluse.DefaultCircuitBreakerConfig() 逐项相等，
-		// 所以「接上但没人改过」必须是无行为变更的——这条不变量由
-		// internal/app/tool_circuit_breaker_wiring_test.go 断言。
 		{Group: "agent_tool", Key: "circuit_failure_threshold", Name: "工具执行链熔断阈值",
 			Description: "executor 装饰链按工具熔断的连续失败次数阈值：同一工具连败到此数即转 open 态、进入退避冷却。写大＝坏工具持续被调用、把上游 LLM 的上下文塞满失败噪声；写小＝一次瞬时抖动就把工具摘掉一段时间。仅在环境变量 FF_TOOL_CIRCUIT_BREAKER=shadow|enforce 时才有意义，默认 off 时熔断器根本不构造，本条改了不生效。env TOOL_CIRCUIT_FAILURE_THRESHOLD 优先级高于本条。装配期读一次，改完需重启才生效；装配点 app/tool_circuit_breaker_wiring.go",
 			ValueType:   "int", Unit: "次", Risk: "danger", DefaultValue: "5", Min: strPtr("1"), Max: strPtr("1000"), Step: strPtr("1"), Restart: true},
@@ -617,10 +567,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "AgentLoop 召回的历史对话最大候选数",
 			ValueType:   "int", Unit: "条", DefaultValue: "200", Min: strPtr("10"), Max: strPtr("10000"), Step: strPtr("10")},
 
-		// ---- lock 组：锁与幂等 TTL（阶段 2c）----
-		// 这一组与其它组性质不同：这些 TTL 是正确性参数而不是调优项，写错的
-		// 结果是死锁、并发重复落库或重复回复，所以每条 Description 都写清
-		// 「改小/改大会出什么事」，而不是只写「是什么」。
 		{Group: "lock", Key: "inbox_human_ttl", Name: "人工接管锁 TTL",
 			Description: "收件箱人工接管锁的存活时间（秒）。锁到期后该会话的入站消息会被 AI 继续处理——写小＝人工还没说完就被交回给 AI，写大＝人工忘记点「结束接管」后长时间无法自动恢复",
 			ValueType:   "duration", Risk: "danger", DefaultValue: "86400", Min: strPtr("60"), Max: strPtr("604800"), Step: strPtr("60"), Restart: false},
@@ -643,10 +589,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "【已下架：改了不生效，改动期间请勿依赖】InboxAILockKey 那把锁的兜底 TTL（秒）。tryAcquireAILock / ReleaseAILock / IsSessionAIBusy 三个函数整条生产链路都没人调用（源文件自带 //nolint:unused 标注），真正在跑的并发闸是上面 ai_processing_ttl 那条；要启用这套锁得先接 callers，再接本参数",
 			ValueType:   "duration", Risk: "danger", Deprecated: true, DeprecatedReason: "InboxAILockKey 那把锁的兜底 TTL。tryAcquireAILock / ReleaseAILock / IsSessionAIBusy 三个函数整条生产链路都没人调用（源文件自带 //nolint:unused 标注），真正在跑的并发闸是同组的 ai_processing_ttl。要重新提供这个旋钮，先给这三个函数接上生产调用方，再把 TTL 接到本条", DefaultValue: "15", Min: strPtr("5"), Max: strPtr("300"), Step: strPtr("5"), Restart: false},
 
-		// ── channelbot 组：渠道侧的长度/条数上限与外部依赖超时 ──────────────
-		// 平台自身也有硬上限（QQ 2000 / TG 4096 / inline keyboard 100 行 8 钮），
-		// 调大超过平台限制只会让平台侧报错，调小则提前分批发送。
-
 		{Group: "channelbot", Key: "qq_message_max_len", Name: "QQ 单条消息长度上限",
 			Description: "QQ 渠道单条文本消息的最大长度（字符）。超出即自动分段发送，返回首段 msg_id。写大超过平台 2000 上限会被平台直接拒收而本地毫不知情，写小则一条回复被拆成很多条、观感碎",
 			ValueType:   "int", Unit: "字符", DefaultValue: "2000", Min: strPtr("1"), Max: strPtr("2000"), Step: strPtr("1"), Restart: false},
@@ -662,8 +604,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "channelbot", Key: "http_timeout", Name: "渠道外部依赖 HTTP 超时",
 			Description: "channelbot 各子包（QQ/TG/WhatsApp）访问平台 API 的默认 HTTP 超时（秒）。构造期读一次，改完需重启。写大＝外部依赖挂起时请求 goroutine 长时间占着不放，写小＝平台侧慢一点就误判超时（Telegram 的长轮询 getUpdates 天然需要几十秒，别把它调小）",
 			ValueType:   "duration", DefaultValue: "30", Min: strPtr("1"), Max: strPtr("120"), Step: strPtr("1"), Restart: true},
-		// ── SaaS 配置面改造（B7/B13，2026-11-17）：WHATSAPP_FALLBACK_TEMPLATE(_LANG) /
-		//    QQ_API_BASE_URL 环境变量退役。
 		{Group: "channelbot", Key: "whatsapp_fallback_template", Name: "WhatsApp 24h 窗口回退模板名",
 			Description: "超出 24h 客服窗口后 AI 文本回复降级使用的预审批模板名；空 = 不降级、标记发送失败（原语义）。每请求读，改完即生效",
 			ValueType:   "string", DefaultValue: "", Restart: false},
@@ -674,7 +614,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "QQ 机器人出站 API 的基址覆盖；空 = 官方 https://api.bot.qq.com。一般只在中转代理部署时填写。每请求读",
 			ValueType:   "string", Risk: "danger", DefaultValue: "", Restart: false},
 
-		// ── sse 组：业务侧 SSE 连接参数 ───────────────────────────────────
 		{Group: "sse", Key: "heartbeat_interval", Name: "SSE 心跳间隔",
 			Description: "业务 SSE 连接发送心跳注释帧的间隔（秒）。写大＝反代/CDN 的 proxy_read_timeout（通常 60s）会切断长连接，写小＝空连接也持续占用带宽。0 值会让 time.NewTicker(0) 直接 panic，故非法值一律回落兜底",
 			ValueType:   "duration", DefaultValue: "15", Min: strPtr("1"), Max: strPtr("60"), Step: strPtr("1"), Restart: false},
@@ -685,9 +624,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "每个 SSE 连接本地事件队列的容量（条）。写大＝每个连接按上限常驻内存，写小＝事件突发时更早触发丢弃/断链。0 会让缓冲退化为同步信道，一个慢客户端就能堵死整个广播。构造期读一次，改完需重启",
 			ValueType:   "int", Risk: "danger", DefaultValue: "100", Min: strPtr("1"), Max: strPtr("10000"), Step: strPtr("1"), Restart: true},
 
-		// B1-a：桥接选择器健康度的降级阈值。
-		// 读点：internal/service/selector_health.go 的 SelectorHealthService.Threshold
-		// （每请求热读，改完即时生效；兜底常量 SelectorHealthDegradedBelow 与 DefaultValue 一致）。
 		{Group: "bridge", Key: "selector_health_degraded_below",
 			Name:        "桥接选择器命中率降级阈值",
 			Description: "选择器命中率低于该百分比即判 degraded（0–100，样本不足 20 次的先归 warming 不算降级）。平台改版后桥接扩展仍在跑、但读不到消息，此前的表现是「这个账号今天没客户」；有了它，运营面会直接看到哪个渠道的哪个字段命中了率掉了。写高＝更容易报警（改版刚发生时就能看到，代价是页面加载慢的正常页面也可能短暂飘红），写低＝更稳但可能漏掉真实失效。非正数或 >100 一律回落兜底 60",
@@ -716,12 +652,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "reporting", Key: "default_window_days", Name: "报表默认窗口天数",
 			Description: "报表/列表类接口在调用方没给 days（或给了非法值）时的默认统计窗口（天）。收口原先散在 CSAT 趋势、i18n 质量趋势、邮件可达性、销售工作台、AI 产能、知识库统计等十几处各自写死的 30。每请求热读，改完立即生效；不是各接口的上限（>365 或 >90 的夹取上限仍按各点位自己的口径）。非正数一律回落代码兜底 30",
 			ValueType:   "int", Unit: "天", DefaultValue: "30", Min: strPtr("1"), Max: strPtr("365"), Step: strPtr("1")},
-		// ── webhook 组：回调处理的并发、限流与重试 ────────────────────────
-		// 七个常量原先散在 webhook_dedup.go / webhook.go / webhook_ai.go 三处。
-		// 优先级链：env > 本组 > 常量兜底；env 保留为部署层应急开关。
-		// 生效时机分两类：dedup_ttl / rate_limit / rate_burst / max_retries 是每请求读，
-		// 改完立即生效；worker_count / queue_size / reply_concurrency 在
-		// NewWebhookService 里构造，标 Restart=true 只对下次启动生效。
 		{Group: "webhook", Key: "dedup_ttl", Name: "webhook 事件去重窗口",
 			Description: "同一 event_id 的 webhook 回调在多长时间内视为重复事件并直接丢弃（秒）。平台重试/客户端重发都靠它兜住，写小会出现「同一条消息进来两次」的重复处理，写大＝一次内容相同的重复回放被压掉的时间更长（配错时的症状是消息莫名丢失，且只在重试时复现）",
 			ValueType:   "duration", DefaultValue: "300", Min: strPtr("10"), Max: strPtr("86400"), Step: strPtr("10"), Restart: false},
@@ -743,8 +673,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "webhook", Key: "max_retries", Name: "webhook 失败重试次数",
 			Description: "渠道投递失败后的重试轮数（不含首投）。写大＝下游长时间不可用时会一直重试，占用 worker 与令牌；写小＝一次瞬时失败就放弃（客户收不到回复）。只对「可重试」错误生效，不可重试错误立即放弃。注意与 agent_llm.max_retries 区分：那一条管 LLM 调用本身的重试，本条目管渠道出网投递",
 			ValueType:   "int", Unit: "次", DefaultValue: "3", Min: strPtr("0"), Max: strPtr("20"), Step: strPtr("1"), Restart: false},
-		// ── SaaS 配置面改造（B8/B9，2026-11-17）：WEBHOOK_RECOVERY_* / WEBHOOK_AI_TIMEOUT_SECONDS
-		//    环境变量退役。恢复扫描器四条是构造期读（Restart=true），ai_timeout 每请求读。
 		{Group: "webhook", Key: "recovery_enabled", Name: "webhook 恢复扫描器开关",
 			Description: "失败事件恢复重放扫描器总开关。关闭后 webhook_events 里的失败事件不再被自动重放（只能人工处理）。构造期读一次，改完需重启",
 			ValueType:   "bool", DefaultValue: "true", Restart: true},
@@ -760,10 +688,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "webhook", Key: "ai_timeout_seconds", Name: "webhook AI 处理超时（秒）",
 			Description: "单条消息 AI 生成回复的超时上限（下限 60s）。每请求读，改完下一条消息即生效。写小＝慢 LLM 场景回复被截断，写大＝客户等待时间上限变长",
 			ValueType:   "int", Unit: "秒", DefaultValue: "180", Min: strPtr("60"), Max: strPtr("900"), Step: strPtr("10"), Restart: false},
-		// ── sop 组：SOP 调度器并发 与 Saga 补偿参数 ───────────────────────
-		// 六条全部是构造期读一次，故全标 Restart=true：调度器的 worker 数/队列容量/
-		// LLM 信号量在 NewSOPExecutionDispatcher 里 make(chan,N) 时定型，补偿的
-		// 计划表大小决定内存占用。改完只对下次启动的进程生效。
 		{Group: "sop", Key: "dispatcher_worker_count", Name: "SOP 调度 worker 数",
 			Description: "SOP 执行调度器并发处理节点的 goroutine 数。写大＝下游依赖被打满（表现为节点执行超时成串）；写小＝节点排队、整条 SOP 流程变慢。构造期读一次，改完需重启才生效",
 			ValueType:   "int", DefaultValue: "16", Min: strPtr("1"), Max: strPtr("512"), Step: strPtr("1"), Restart: true},
@@ -782,8 +706,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "sop", Key: "compensation_max_plans_kept", Name: "Saga 补偿计划保留条数",
 			Description: "内存中保留的补偿计划条数上界，超出即淘汰最旧者。这是防无界增长的内存闸：写大＝常驻内存上升；写小＝仍在执行中的旧补偿计划可能被提前淘汰（若在读取时被淘汰，返回那一刻的内容仍有效，但后续状态机会丢失依据）。仅在 FF_LTC_SAGA_COMPENSATION 开关开启时才有意义。构造期读一次，改完需重启才生效",
 			ValueType:   "int", Unit: "条", DefaultValue: "512", Min: strPtr("1"), Max: strPtr("100000"), Step: strPtr("1"), Restart: true},
-		// ── domain_health 组：域名健康度阈值 ──────────────────────────────
-		// 四条全是"看一眼分数就做决定"的类型：改错的结果不是性能问题，而是"该切的没切"。
 		{Group: "domain_health", Key: "score_healthy", Name: "域名健康分达标线",
 			Description: "域名健康分达到该值即视为健康、可参与选优与自动启用（0-100）。写大＝很多域名被判不健康、可用池缩小甚至无域名可选；写小＝带病的域名被当成健康继续承载流量。这是整条健康度判定的主刻度，score_switch_threshold 应低于它",
 			ValueType:   "int", Unit: "分", DefaultValue: "80", Min: strPtr("1"), Max: strPtr("100"), Step: strPtr("1"), Restart: false},
@@ -797,10 +719,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "每次域名探测的 HTTP 超时（秒）。写大＝挂起的域名拖长整轮巡检（批量巡检会串行等满超时）；写小＝慢一点的正常域名被误判不可达、健康分下滑。构造期读一次，改完需重启才生效",
 			ValueType:   "duration", DefaultValue: "5", Min: strPtr("1"), Max: strPtr("60"), Step: strPtr("1"), Restart: true},
 
-		// ── rag_health 组：RAG 健康度窗口与六维权重 ───────────────────────
-		// 六个权重按总和归一化后使用（report.Score 是六个 WeightedScore 直接相加），
-		// 所以每个旋钮的语义是干净的"相对比重"，调哪一项都不会把总分推出 0-100。
-		// ── SaaS 配置面改造（B14，2026-11-17）：HEALTH_EMBEDDING_CRITICAL 环境变量退役。
 		{Group: "rag_health", Key: "embedding_critical", Name: "embedding 探活算整体健康",
 			Description: "true = /healthz 的 embedding 探活失败计入整体不健康（503）；false（默认）= 只报告不拦截。装配期读，改完需重启",
 			ValueType:   "bool", DefaultValue: "false", Restart: true},
@@ -825,12 +743,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "rag_health", Key: "weight_alerts", Name: "RAG 健康度·告警状态权重",
 			Description: "六个维度里「告警状态」的相对比重（未处理告警数）。默认 0.15。写大＝堆积一批未读告警就让总分跌到 C/D；写小＝告警无人处理时总分仍是 A，看板失去预警意义",
 			ValueType:   "float", DefaultValue: "0.15", Min: strPtr("0.01"), Max: strPtr("10"), Step: strPtr("0.01"), Restart: false},
-		// ── feedback 组：反馈学习闭环（bandit / 采集器 / 销冠分析 / Prompt 迭代 / 自动优化）
-		// 22 条全部构造期读一次，故全标 Restart=true：五个组件的配置在
-		// InitFeedbackLoopComponents / InitFeedbackCollector 里组装完就固化在各组件的
-		// config 字段里，改完只对下次启动的进程生效。
-		// 信号权重表（DefaultSignalWeights，12 键）刻意不入库：那是一张双射表，
-		// 拆成 12 条参数后运维要看全貌反而更难，要动它应走字典表（阶段四）。
 		{Group: "feedback", Key: "bandit_min_samples_for_exploit", Name: "bandit 转入利用的最小样本量（已下架）",
 			Description: "【已下架：改了不生效，改动期间请勿依赖】BanditAllocator.SelectArm 随 self_learning 模块（b36025e3）失去唯一调用方，2026-10 审计删除整条臂选择路径，BanditConfig 已无对应字段；当前 SOP 变体分流走 SOPAgent.ABTestConfig",
 			ValueType:   "int", Unit: "条", Deprecated: true, DeprecatedReason: "SelectArm/SelectPrompt 全树已无生产调用方（git 历史中唯一消费者 self_learning 于 2026-08-08 b36025e3 删除），且 SelectArm 持 b.mu 再调 betaSample 会自锁死。要重新提供这个旋钮，先在生产链路接入臂选择、恢复 BanditConfig.MinSamplesForExploit 并登记回本条", DefaultValue: "30", Min: strPtr("1"), Max: strPtr("100000"), Step: strPtr("1"), Restart: true},
@@ -897,11 +809,6 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "feedback", Key: "optimizer_ab_test_duration", Name: "自动优化 AB 实验时长",
 			Description: "一轮自动优化 AB 实验的持续时间（秒）。写大＝样本充足、结论可信，但劣化方案在线时间也长；写小＝ 快速换方案，但可能测不出真实差异。默认 7 天。0 值回落默认 604800s",
 			ValueType:   "duration", DefaultValue: "604800", Min: strPtr("3600"), Max: strPtr("2592000"), Step: strPtr("3600"), Restart: true},
-		// ── frontend_ws 组：前端 WS 客户端的重连/心跳/ACK 旋钮 ─────────────
-		// 后端没有读取点：这些常量活在 user-web/src/utils/agentSocket.js 里，前端经
-		// GET /api/config/runtime 拉取值。chat_* 四条随访客 chatSocket.js 删除而下架。
-		// 它们登记进 runtimePublicGroups（controller/config_param_runtime.go），
-		// 由 scripts/check-config-param-readpoints.py 按 group.key 粒度核对该份清单。
 		{Group: "frontend_ws", Key: "agent_max_reconnect_attempts", Name: "坐席 WS 最大重连次数",
 			Description: "坐席工作台 WebSocket 断线后的最大重连尝试次数。写大＝后端长时间不可用时前端持续重试（用户以为还在线，实际消息收发早已中断）；写小＝后端一次抖动就被判死刑，需要手动刷新页面才恢复。默认 10 次配合约 4 分钟的退避窗口",
 			ValueType:   "int", Unit: "次", DefaultValue: "10", Min: strPtr("1"), Max: strPtr("200"), Step: strPtr("1"), Restart: false},
@@ -946,7 +853,6 @@ func DefaultParamDefs() []ParamDef {
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "30000", Min: strPtr("1000"), Max: strPtr("300000"), Step: strPtr("1000"), Restart: false,
 			Deprecated: true, DeprecatedReason: "journeyTracker.js 无导入、启动或动态加载入口，已删除；本参数无生产读取点。保留定义用于已有参数行下架，不再向管理端和 runtime 暴露。"},
 
-		// ── frontend_ui 组：前端视图里的阈值常量 ──────────────────────────
 		{Group: "frontend_ui", Key: "approval_counts_poll_ms", Name: "审批待办轮询间隔",
 			Description: "审批任务列表未读数轮询的间隔（毫秒）。默认 30s 是「值班换班时看得见新账的量级。写小＝审批接口被打频（列表页常开）；写大＝别人已经办完的事，这边还显示待处理」",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "30000", Min: strPtr("3000"), Max: strPtr("600000"), Step: strPtr("1000"), Restart: false},
@@ -974,22 +880,10 @@ func DefaultParamDefs() []ParamDef {
 			Description: "【已下架：改了不生效，改动期间请勿依赖】全局 toast/消息提示的停留时长（毫秒）。默认 3000：短了用户来不及读完（尤其是较长的错误文案），长了会挡住下面的操作区",
 			ValueType:   "int", Unit: "毫秒", DefaultValue: "3000", Min: strPtr("1000"), Max: strPtr("30000"), Step: strPtr("500"), Restart: false,
 			Deprecated: true, DeprecatedReason: "前端没有统一的提示出口：全树 196 个文件各自调 ElMessage，只有 3 处显式传 duration，Element Plus 也没有「消息默认时长」的全局配置项可挂。本条零读取点，页面上改了不生效。要接上得先在 utils/ 里收敛一个提示封装（含 ElMessage.success/error/warning 三形）并把 196 处调用改走它，再登记回本条——这是一次前端改造，不属于参数中心能单独完成的范围"},
-		// ── G1 补登记：硬闸反向核对抓出的两条孤儿读取点 ──────────────────
-		// 两条都在注释里写着「可经 X 调整」，但种子里没有这一条 ⇒ 代码每次读都 miss、
-		// 每次都回落 fallback，运维在页面上看不到这个旋钮。这正是 1.8 在
-		// channelgw/ws.go 上栽过的形状，只是那次的 key 写错、这次是压根没登记。
 		{Group: "agent_llm", Key: "geo_pipeline_batch_per_run", Name: "Geo SEO 管线每轮词数",
 			Description: "Geo 关键词管线每轮送 LLM 做 SEO（生成→评分→验证→探针）的词数上限。写大＝单轮更快清零积压但单轮超时风险高（20 词约消耗 60 分钟预算的一半）；写小＝单轮更快返回但积压清得慢。0 或负值关闭该批次（表现为「SEO批次已关闭」）",
 			ValueType:   "int", Unit: "词", DefaultValue: "20", Min: strPtr("0"), Max: strPtr("500"), Step: strPtr("1"), Restart: false},
 
-		// ── ratelimit 组：全局限流 + 访客双维限流（R2 用户端第一批）──────
-		// 读取点在 internal/router（router.go / chat_routes.go），两处都 import service，
-		// 走直连范式。都是**装配期读一次**（router.Setup 跑一次把值塞进限流器构造），
-		// 故全标 Restart=true。
-		// 注意：全局两条的默认值取的是 router.go:215 生产实际传入的 1000/20000，
-		// 而不是 ratelimit.go DefaultRateLimitConfig 里的 10/100 —— 后者只是「无参调用
-		// RateLimitMiddleware()」时的兜底（仅测试走这条路），生产恒被 router 显式覆盖。
-		// 参数化锚在生产读取点上，故默认值必须等于生产值 1000/20000 才是行为零变更。
 		{Group: "ratelimit", Key: "global_rps", Name: "全局限流 RPS",
 			Description: "全局限流器每秒放行的请求数（按 IP/APIKey 令牌桶速率，Redis 模式换算成每分钟上限）。装配点 router.go 装配期读一次，改完需重启。写小会把正常流量挡在门外，写大等于放开。注意默认 1000 取自 router 生产值；ratelimit.go 的 DefaultRateLimitConfig(10) 仅测试无参调用时兜底，生产不走它",
 			ValueType:   "int", Unit: "次/秒", Risk: "danger", DefaultValue: "1000", Min: strPtr("1"), Max: strPtr("1000000"), Step: strPtr("10"), Restart: true},
@@ -1008,21 +902,10 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "ratelimit", Key: "visitor_per_channel_bucket", Name: "访客单渠道桶容量",
 			Description: "访客单渠道令牌桶容量（允许的瞬时突发量）。装配期读一次，改完需重启。默认 200（2×RPS）",
 			ValueType:   "int", Risk: "warning", DefaultValue: "200", Min: strPtr("1"), Max: strPtr("1000000"), Step: strPtr("10"), Restart: true},
-		// 路径级配额：每请求热读（参数中心 60s 内存缓存），改完不重启即生效——
-		// 与上面六条装配期定型的键不同，故不标 Restart。
-		// JSON 形状 {path: {rps, bucket_size}}，解析失败/结构非法回落代码默认表
-		// （middleware.DefaultPathQuota），默认值与那张表逐字节同源。
 		{Group: "ratelimit", Key: "path_quotas", Name: "路径级限流配额（整份 JSON）",
 			Description: "按路径覆写限流配额的整份 JSON：{\"/api/path\": {\"rps\": 每秒请求数, \"bucket_size\": 令牌桶容量}}。每客户端（IP）×路径独立计数——一个客户端打满不影响其他客户端；路径必须以 / 开头且 rps/bucket_size 为正，非法条目单条丢弃并打 Warn；整份为空或解析失败回落内置默认四条（external-orders-by-customer / ai-suggestions / trace-eval/trigger / reach）。每请求热读（参数中心 60s 缓存），改表 60s 内生效（已有桶在参数变化时按新值重建），未列入配额表的路径不受此限流影响",
 			ValueType:   "json", Risk: "danger", DefaultValue: `{"/api/integrations/external-orders-by-customer":{"rps":5,"bucket_size":20},"/api/ai-suggestions":{"rps":3,"bucket_size":10},"/api/monitor/trace-eval/trigger":{"rps":1,"bucket_size":5},"/api/reach":{"rps":50,"bucket_size":500}}`, Category: "限流"},
 
-		// ── 免打扰窗口：两条独立管道、四条键，禁止合并──────────────
-		// reach 组管「全渠道触达管线」的静默时段（原 reach_send_pipeline_quiethours.go
-		// 硬编码 22-8）；webhook 组管「AI 回复」的免打扰（原 webhook_outbound.go 硬编码 23-7）。
-		// 两处是不同管道、允许不同值，故拆成两组键，Description 写明分工。
-		// 形态取分键 int + 跨键校验：每键 0-23 范围校验，越界回落代码默认；每请求读
-		// （参数中心 60s TTL 缓存），改完下一条消息生效，故 Restart=false。
-		// nextDayFirstSend 恒等于 end（同一参数），不单独设键。
 		{Group: "reach", Key: "quiet_hours_start", Name: "触达免打扰开始小时",
 			Description: "全渠道触达管线（R-4 静默时段）每天进入免打扰的起始小时（CST，0-23）。scope=全局（config_params 无租户维）。默认 22 与接线前硬编码一致。越界（<0 或 >23）回落代码默认 22。与 webhook.ai_quiet_hours_* 是两条不同管道，禁止合并",
 			ValueType:   "int", Unit: "点", Risk: "warning", DefaultValue: "22", Min: strPtr("0"), Max: strPtr("23"), Restart: false},
@@ -1036,14 +919,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "AI 回复出站免打扰窗口的结束小时（CST，0-23），即重投/首发顺延到的小时。scope=全局。默认 7 与接线前硬编码一致。start>end 表示跨午夜窗口（如 23-7）。越界回落代码默认 7",
 			ValueType:   "int", Unit: "点", Risk: "warning", DefaultValue: "7", Min: strPtr("0"), Max: strPtr("23"), Restart: false},
 
-		// ── urls 组：对外链接四件（R2 / R5-3）────────────────────────
-		// 都是 env > 参数 > 代码常量 的三级读取（env 保留为应急）。读取口走参数中心
-		// 60s TTL 缓存（GetString 经 getString），不会每请求打库。
-		// R5-3 起读取口透传请求 ctx：SaaS 模式绑定租户后读到本租户覆盖值，
-		// 未绑定租户（启动期 / 平台级调用）回落平台默认值。
-		// frontend_url 读取点在 service/password_reset.go（直连）；cloud_url /
-		// geo_site_base_url / public_base_url 读取点在 internal/config（config 不能
-		// 反向 import service，走 provider 注入，装配点 app/url_params_wiring.go）。
 		{Group: "urls", Key: "frontend_url", Name: "前端站点基址",
 			Description: "密码重置邮件里拼接 reset 链接用的前端站点基址。优先级 本参数（按租户）> env FRONTEND_URL > 代码兜底 http://localhost:3000；默认空串=未设（B19 翻转后 env/兜底仍生效）。SaaS 模式按租户覆盖（读取点透传重置用户所属租户 ctx；未绑定读平台默认）。读取点 service/password_reset.go 的 getFrontendBaseURL（发信时读，非高频）。默认与接线前代码兜底一致",
 			ValueType:   "string", DefaultValue: "", Restart: false},
@@ -1056,42 +931,12 @@ func DefaultParamDefs() []ParamDef {
 		{Group: "urls", Key: "public_base_url", Name: "公网回调基址",
 			Description: "渠道 webhook 回调与短链拼绝对地址用的公网基址。优先级 env PUBLIC_BASE_URL > config.yaml external.public_base_url > 本参数 > 空（调用方回退请求 Host）。SaaS 模式按租户覆盖（读取点透传请求 ctx；未绑定读平台默认）。平台默认留空＝沿用部署配置，行为零变更。读取点 internal/config/server.go 的 GetPublicBaseURLFor（provider 注入，60s TTL 缓存）",
 			ValueType:   "string", DefaultValue: "", Restart: false},
-		// —— platform 组：平台端通信地址（部署级，不按租户分叉）
-		//
-		// 与 urls.* 组的方向差异是刻意的：urls.* 是 env 优先（env 是部署契约），
-		// 本参数是**参数中心优先** —— 它的存在意义就是"应对平台端迁移"，
-		// 用户端改地址必须能压住部署时留在 .env 里的旧值，否则这条参数改了不生效。
-		//
-		// PLATFORM_ENABLED 仍是 env 总开关，不进参数中心：那是"要不要出网"，
-		// 本参数是"出网去哪"，两件事混在一起会让"关闭平台"变成一个需要改库的动作。
-		//
-		// 默认值留空是刻意的：空 = "没有平台可连"，与关态语义一致；
-		// 回落一个具体域名只会让请求打向黑洞、把日志刷成 Error，换不来任何功能。
 		{Group: "platform", Key: "api_host", Name: "平台端 API 地址",
 			Description: "平台端（platform-server）的对外 API 地址，用户端所有平台能力（商户注册/心跳/资产市场/模块订阅/订单/LLM 钱包/站内信）的出站目标。优先级 本参数 > config/platform.yaml 的 api_url > env PLATFORM_API_HOST/PLATFORM_API_URL > 空串。**参数中心优先于 env 是刻意的**：本参数的存在意义就是应对平台端迁移，改完必须在管理端生效，不能被 .env 里的旧值压住。平台级参数（不按租户分叉，见 config_param_tenant_scope.go 的 platformScopedParams）。读取点 internal/config/platform.go 的 PlatformURLFor（provider 注入，60s TTL 缓存），改完约 60 秒内生效、无需重启。PLATFORM_ENABLED 未开启时本参数不生效（关态地址恒为空串）。",
 			ValueType:   "string", DefaultValue: "", Restart: false, Risk: "danger"},
-		// —— content_guard 组：内容安全闸（异步审查流水线）
-		//
-		// 只收"运营真的可能按内容规模调"的那一把：审查长度上限。流水线的并发/批量/
-		// 轮询/重试次数留在 env（装配期读一次），因为它们是部署规模参数而非内容口径，
-		// 与 worker 数量一起随机器规格走，放进按租户可覆盖的参数中心只会让
-		// "同一台进程里不同租户用不同批大小"变成可能，而批大小是进程级资源。
 		{Group: "content_guard", Key: "max_scan_runes", Name: "单条内容审查长度上限",
 			Description: "单条内容送审时的截断上限（rune）。超过它的部分不参与词库匹配，记录里 Truncated=true，默认按「内容超长」转人工（不判 pass）。兜底常量 internal/contentguard/service/engine.go 的 MaxScanRunes=20000，可用区间是它的 [1/20, ×10]。调大＝长文（商户长文案/KB 文档）被完整审，代价是单条扫描更久（匹配随长度线性增长，且它是防 DoS 的上界，不是越大越好）。读取点 internal/app/content_guard_wiring.go 的 contentGuardMaxScanRunes，**装配期读一次 ⇒ 改完要重启 user-server**；越界一律回落到兜底值并打 warn",
 			ValueType:   "int", Unit: "字符", DefaultValue: "20000", Min: strPtr("1000"), Max: strPtr("200000"), Step: strPtr("1000"), Restart: true},
-		// —— retention 组：高写入自观测/审计表保留窗口（CC-04 刀2）。
-		//
-		// 九张表此前全部零清理路径（写入频率从「每 HTTP 请求」到「每 LLM 调用」
-		// 不等，仓内 geo job_run/message trace/password_reset/egolite 四先例都定了
-		// 窗口，这批新表未跟进=先例漂移）。后台保留清理
-		// （internal/service/retention_cleanup_cron.go，24h 一轮）逐表热读本组天数，
-		// 删除时间列早于「现在-天数」的行：逐租户 Fanout 扇出（他租户行结构上够不到），
-		// 单条 DELETE 每批最多 1000 行（id IN 子查询圈批，PG 无 DELETE LIMIT，防长事务锁），
-		// 循环删完为止、重复执行幂等（窗外删空后重跑 0 行）。
-		// 生效时机：无需重启——每轮清理重读（受参数缓存 TTL 60s 约束）。
-		// 共同后果口径：调大保留更久但表体积线性上涨；调小省空间但对应读侧只能
-		// 回看到本窗口（见各条）。非正数一律回落代码兜底（0 不是「永不清理」，
-		// 要停清理请摘调度而不是配 0）。
 		{Group: "retention", Key: "api_logs_days", Name: "API 访问日志保留天数",
 			Description: "api_logs（引擎级每 HTTP 请求落一行，请求/响应体可达 16KB）保留多少天：后台保留清理删除 created_at 早于「现在-本参数天」的行。这张表全仓零读端（纯引擎自观测），是八表里写入频率最高、单行最重的；窗口 30 天对齐 message_trace 掩码窗量级，调小省磁盘代价是排障可回看变短。读取点 internal/service/retention_cleanup_tables.go 的 api_logs Days 闭包，每轮清理热读（缓存 TTL 60s）",
 			ValueType:   "int", Unit: "天", DefaultValue: "30", Min: strPtr("1"), Max: strPtr("3650"), Step: strPtr("1"), Category: "日志清理"},
@@ -1120,9 +965,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "operation_logs（每管理操作落一行）保留多少天：后台保留清理删除 created_at 早于「现在-本参数天」的行。这是自动调度口径；人工清理端点 POST /api/operation-logs/clean（before_date/days，缺省 90 天）原样保留，两者幂等叠加不冲突。90 天对齐人工端点缺省。读取点 internal/service/retention_cleanup_tables.go 的 operation_logs Days 闭包，每轮清理热读（缓存 TTL 60s）",
 			ValueType:   "int", Unit: "天", DefaultValue: "90", Min: strPtr("1"), Max: strPtr("3650"), Step: strPtr("1"), Category: "日志清理"},
 
-		// —— etl 组：文档解析/图片理解的外部推理服务（SaaS 配置面改造 B6，2026-11-17）。
-		// PARSER_SIDECAR_URL / IMAGE_DESCRIBE_URL / IMAGE_DESCRIBE_MODEL 环境变量退役。
-		// 三条都是进程级推理端点（对应本机/内网推理服务），不是租户业务口径 ⇒ scope=platform。
 		{Group: "etl", Key: "parser_sidecar_url", Name: "外挂文档解析服务地址",
 			Description: "复杂版式（扫描件 PDF 等）文档解析的外挂服务地址（RAGFlow/MinerU 形态：HTTP POST multipart 返回纯文本）；空 = 只用内置解析器。装配期快照读，改完需重启（解析引擎切换影响索引一致性，不热切）",
 			ValueType:   "string", DefaultValue: "", Restart: true},
@@ -1133,9 +975,6 @@ func DefaultParamDefs() []ParamDef {
 			Description: "描述请求里 model 字段填什么（服务侧路由用），如 vl / qwen-vl。装配期读，改完需重启",
 			ValueType:   "string", DefaultValue: "vl", Restart: true},
 
-		// —— alerting 组：告警通道（SaaS 配置面改造 B15，2026-11-17）。
-		// ALERT_EMAIL_ENABLED / ALERT_EMAIL_RECIPIENTS / ALERT_WEBHOOK_URL 环境变量退役。
-		// 告警是实例级运维面（告发给谁跟租户无关）⇒ scope=platform。
 		{Group: "alerting", Key: "email_enabled", Name: "告警邮件通知开关",
 			Description: "true = 系统告警（AlertChecker）追加邮件通知通道。装配期读，改完需重启",
 			ValueType:   "bool", DefaultValue: "false", Restart: true},
