@@ -56,7 +56,7 @@ const (
 	// 同文本可共存（d2_msg_id_cross_direction_test.go 实测 23505 证实冲突）。本腿断言同步升级。
 	// 逐字镜像 migrate.go 里那句 Info：租户前缀进索引后库里真实形状就是五列，
 	// 日志跟着改成五列，否则"钩子跑到了 ready 分支"这条证据会静默失联。
-	batchM5LogHubReady   = "post-migrate: message_hub (tenant_id, platform, msg_id, conversation_id, direction) 唯一索引已就绪（D-2 方案③：跨方向同文本可共存）"
+	batchM5LogHubReady   = "post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪"
 	batchM5LogDropFailed = "DROP 旧 uni_message_hub_msg_id"
 	batchM5LogCreateFail = "CREATE uni_message_hub_platform_msg_conv 失败"
 	batchM5HubIndexName  = "uni_message_hub_platform_msg_conv"
@@ -310,8 +310,8 @@ func TestBatchM_StartupMessageHubIndexShapeAndSecondRunSilent(t *testing.T) {
 	// 键已按 specs/001-saas-multi-tenant 升级为租户维度：(tenant_id, platform, msg_id,
 	// conversation_id)。名字不变是有意为之（原位重建，基线名稳定）；键内容升级时
 	// 本断言同步升级——读日志的人从本注释获得对账依据。
-	if cols != "tenant_id,platform,msg_id,conversation_id,direction" {
-		t.Errorf("唯一索引的列 = %q，期望 tenant_id,platform,msg_id,conversation_id,direction（租户维度去重键 + D-2 方案③的方向维度）", cols)
+	if cols != "tenant_id,platform,account_id,msg_id,conversation_id,direction" {
+		t.Errorf("唯一索引的列 = %q，期望 tenant_id,platform,account_id,msg_id,conversation_id,direction", cols)
 	}
 
 	log2, p2 := batchM4CaptureStartup(t)

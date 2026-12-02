@@ -101,9 +101,40 @@
 | `029-account-private-retained.snapshot.txt` | `951e5d6c8d163e23cdb8dc88c2b11fd04d7323140110f75c62d51352e3473c81` |
 | `029-account-english-edit.snapshot.txt` | `2b0b656209fed4401e3a94f59300c400745a8addd79276c49d3714b1db9f6f40` |
 
+## 入站真实HTTP、收件箱承载与Go进程恢复
+
+- 测试文件：`user-server/internal/controller/inbox_inbound_acceptance_test.go`。专用PostgreSQL、真实TCP/HTTP/WebSocket、生产入站服务和JWT/租户/菜单/归属中间件；只终止验收启动的Go子进程，不连接真实客户平台。
+- 命令：`GOMAXPROCS=2 GOFLAGS=-p=1 go test -tags=integration -p 1 ./internal/controller -run '^TestInboxInboundAcceptance_' -count=1 -timeout=10m -json`。最终exit 0、29.496s，3个顶层测试全部通过，无失败或跳过，运行前后Go及Bridge源码指纹一致。证据目录 `029-inbound-http-acceptance-retry-20261202-144347/`。
+- 2租户、32账号、64并发批次、2048条唯一消息；不同账号刻意复用事件号和群会话键。实际2048次accepted，246次retry经有界逐事件重放收敛；146次交付请求后再发64次全量重复请求，2048次duplicate，数据库及各账号收件箱计数不增加。其他租户读取对应线程全部404。
+- 每个成功ACK子集都立即通过真实HTTP列表和线程读取核对，145次检查均无需轮询或等待；最终32个账号各自完整保留64条消息，群成员消息合入同一群线程，Unicode正文、账号和来源状态正确。
+
+| 指标 | p50 / p95 / p99 |
+| --- | --- |
+| 交付HTTP完整响应体（ms，146次） | 2503.18 / 8643.08 / 9469.90 |
+| 成功ACK至首次完整列表及线程读完（ms，145次） | 215.28 / 619.81 / 803.81 |
+| 每批全部消息确认且可读（s，64批） | 9.156 / 10.311 / 10.426 |
+
+- 并发阶段10.606s，约193.10条唯一消息/秒；该耗时包含背压重试、成功ACK后的立即查询及全量重复验证，不能当作纯写入吞吐。最终32账号补读耗时0.782s。延迟为本机隔离环境实测，尚不能推导生产规模下的及时性承诺。
+- PostgreSQL触发器注入收件箱写入失败时，入站ACK为retry，消息表和会话表共同回滚为0；解除故障后重试accepted，再次重报duplicate且计数为1。
+- 两租户连接真实WebSocket；一方断线期间继续入库，随后专用Go子进程被SIGKILL，测试核对真实终止信号。原数据库上重启后HTTP补读完整、旧事件仍duplicate；重连后的新消息通知及补读正确，另一租户未收到该通知。WebSocket事件本身仍不具备持久重放语义。
+- 首轮真实验收 `029-inbound-http-acceptance-run-20261202-142426/` 复现跨账号唯一索引冲突及群线程空列表。修复将唯一性扩为租户/渠道/账号/事件/会话/方向，旧三列及四列索引在事务内升级，升级失败保留旧约束；线程查询按群会话聚合，并排除成员私聊与其他群、账号、渠道、租户数据。
+- 索引定向回归：`029-account-index-red-20261202-143000/` 为修复前失败证据；`029-account-index-green-20261202-143724/` 为3个顶层、含子例7项通过；真实启动迁移与同名非唯一索引守卫 `029-account-index-startup-20261202-143738/` 为3项通过。
+- 线程定向回归：`029-inbox-thread-red-20261202-143403/` 复现群线程0条及私聊混入群消息；`029-inbox-thread-green-20261202-143617/` 为6个顶层、含子例10项通过，覆盖现代群、历史无标记群、仅group_id群和跨会话私聊。
+- 更严格的首轮承载 `029-inbound-http-acceptance-green-20261202-144019/` 中，事务及重启项通过，但并发项因会话锁背压返回retry而失败。生产约束要求未落库事件不能ACK成功；最终夹具按协议仅重放retry项并要求全部持久化，未修改锁或放宽生产成功判据。这里运行的是遵循ACK协议的Go合成客户端，不能替代Bridge/SageX实际上传器运行时验收。
+- 本项仍采用隔离路由夹具，未覆盖完整router装配、实际登录、订阅/模块守卫、管理端页面或SageX设备。
+
+## 入站修复定向回归
+
+- 仓储：`go test -tags=integration -p 1 ./internal/repository -run '^(TestMessageHub|TestInbox|TestSetInboundMediaURLs)' -count=1 -timeout=10m -json`，exit 0、14.075s，107个顶层测试、含子例122项通过，零失败、零跳过。证据目录 `029-inbox-repository-regression-20261202-144500/`。
+- 服务：`go test -tags=integration -p 1 ./internal/service -run '^(TestInbox|TestIngress|TestIngest|TestGetMessagesByConversation)' -count=1 -timeout=10m -json`，最终exit 0、35.205s，135个顶层测试、含子例258项通过，零失败、零跳过。证据目录 `029-inbox-service-final-20261202-144900/`。
+- 上述两次成功回归均使用 `GOMAXPROCS=2`、`GOFLAGS=-p=1` 及专用PostgreSQL，运行前后纳入检查的源码指纹一致。先前服务回归 `029-inbox-service-regression-20261202-144522/` 的两个失败用例仍假设跨账号同号消息应被旧索引拒绝，且期间其他会话修改了共享源码；该结果未计为通过。更新精确断言后，跨账号必须分别入库、同账号重报必须幂等，客户端序号身份冲突仍必须拒绝。
+- 五层边界检查 `python3 scripts/check-layer-boundary.py` 扫描1872个非测试Go文件，零违规、零基线豁免；`git diff --check` 无输出。
+- 全量构建：`GOMAXPROCS=2 GOFLAGS=-p=1 go build -p 1 ./...`，exit 0、65.147s，证据目录 `029-inbound-go-build-20261202-144958/`。全量静态分析：`GOMAXPROCS=2 GOFLAGS=-p=1 go vet -p 1 ./...`，exit 0、52.705s，证据目录 `029-inbound-go-vet-20261202-145125/`。两次运行期间纳入检查的源码指纹均未变化。
+- 离线Markdown链接检查扫描242个文件，零断链。知识图谱刷新因本机缺少 `graphify` 模块失败，未安装依赖，不能宣称图谱已更新。
+
 ## 尚需闭环
 
-- 补齐真实平台执行、真实网络中断与服务进程重启边界；上述跨进程验收只覆盖Node客户端SIGKILL及恢复。旧随机ACK脚本不作为证据。
+- 补齐真实平台执行、真实链路网络中断及完整应用启动恢复；现有跨进程验收分别覆盖Node交付客户端和隔离路由Go服务的SIGKILL，不能替代真实客户端或完整应用启动验收。旧随机ACK脚本不作为证据。
 - 完整管理端路由与真实后端联验、统一收件箱及时性及恢复、实际路由引导、SageX设备和账号身份边界。上述账号HTTP验收不能替代这些运行时验证。
 - 汇总最终Go全包、SPA、Bridge、SageX、迁移和静态门禁；审查共享工作树及已记录跳过项。定向通过不等于全量通过。
 - 完成上述验收后，再取得推送或发布等不可逆操作的明确批准。

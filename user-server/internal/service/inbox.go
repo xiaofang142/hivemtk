@@ -1088,7 +1088,7 @@ func (s *InboxService) GetMessagesByConversation(ctx context.Context, conversati
 	var hubs []*model.MessageHub
 	hubQueryErr := error(nil)
 	if s.hubRepo != nil {
-		hubs, hubQueryErr = s.hubRepo.ListByConversationContext(ctx, conv.Platform, conv.AccountID, conv.CustomerID)
+		hubs, hubQueryErr = s.hubRepo.ListByInboxConversation(ctx, conv)
 	}
 
 	var sms []*model.SessionMessage

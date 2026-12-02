@@ -53,14 +53,15 @@ func companionPersistenceEvent(id, account string, seq int64) *model.MessageEven
 func TestIngressPersistenceRequiresMatchingEventIdentity(t *testing.T) {
 	for _, path := range []string{"direct", "inbox", "history"} {
 		for _, scenario := range []struct {
-			name    string
-			id      string
-			account string
-			wantErr bool
+			name     string
+			id       string
+			account  string
+			wantErr  bool
+			wantRows int64
 		}{
-			{name: "sequence_conflict", id: "second", account: "account", wantErr: true},
-			{name: "same_event", id: "first", account: "account"},
-			{name: "other_account", id: "first", account: "other-account", wantErr: true},
+			{name: "sequence_conflict", id: "second", account: "account", wantErr: true, wantRows: 1},
+			{name: "same_event", id: "first", account: "account", wantRows: 1},
+			{name: "other_account", id: "first", account: "other-account", wantRows: 2},
 		} {
 			t.Run(path+"/"+scenario.name, func(t *testing.T) {
 				_, db, persist := companionPersistenceService(t, path)
@@ -71,9 +72,19 @@ func TestIngressPersistenceRequiresMatchingEventIdentity(t *testing.T) {
 				if (err != nil) != scenario.wantErr {
 					t.Errorf("persist error = %v, want error %v", err, scenario.wantErr)
 				}
+				if !scenario.wantErr {
+					if err := persist(companionPersistenceEvent(scenario.id, scenario.account, 17)); err != nil {
+						t.Fatalf("same account replay failed: %v", err)
+					}
+					var scopedRows int64
+					if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ? AND msg_id = ?",
+						"personalwx", scenario.account, scenario.id).Count(&scopedRows).Error; err != nil || scopedRows != 1 {
+						t.Fatalf("account-scoped event rows = %d, error = %v; want one", scopedRows, err)
+					}
+				}
 				var rows int64
-				if err := db.Model(&model.MessageHub{}).Count(&rows).Error; err != nil || rows != 1 {
-					t.Fatalf("message rows = %d, error = %v; want one persisted event", rows, err)
+				if err := db.Model(&model.MessageHub{}).Count(&rows).Error; err != nil || rows != scenario.wantRows {
+					t.Fatalf("message rows = %d, error = %v; want %d persisted events", rows, err, scenario.wantRows)
 				}
 			})
 		}

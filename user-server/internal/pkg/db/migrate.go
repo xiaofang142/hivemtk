@@ -1139,51 +1139,46 @@ func postMigrateMessageHubUniqueIndex() {
 	if DB == nil {
 		return
 	}
-	if err := DB.Exec(`ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS uni_message_hub_msg_id`).Error; err != nil {
-		logger.Warn(fmt.Sprintf("post-migrate: DROP 旧 uni_message_hub_msg_id 失败(可忽略若已不存在): %v", err))
-	}
-
-	if err := DB.Exec(`DROP INDEX IF EXISTS uni_message_hub_msg_id_conv`).Error; err != nil {
-		logger.Warn(fmt.Sprintf("post-migrate: DROP 旧 uni_message_hub_msg_id_conv 失败: %v", err))
-	}
-	// D-2（2026-10-23）：索引形状改为 (platform, msg_id, conversation_id, direction)。
-	// 迁移路径：库里还是旧三列形状（历史部署的真实状态）⇒ DROP 后按新形状重建——
-	// 这是 D-2 的升级路径，不是"只报不改"要守的对象；但若同名索引已是**新四列形状**
-	// 而非唯一（有人为读路径特意建的同形索引），仍走 verifyUniqueIndex 的"只报不改"
-	// 旧口径（形状读数见 indexShapeMatches）。AutoMigrate 按 model tag 建的索引成功时
-	// 此处幂等重入无害。
-	switch indexShapeMatches(DB, "message_hub", "uni_message_hub_platform_msg_conv",
-		[]string{"platform", "msg_id", "conversation_id", "direction"}) {
-	case "exact": // 新形状已就绪，不动（幂等）
-		logger.Info("post-migrate: message_hub (tenant_id, platform, msg_id, conversation_id, direction) 唯一索引已就绪（D-2 方案③：跨方向同文本可共存）")
-	case "old_shape": // 旧三列形状 ⇒ D-2 升级：换形状
-		if err := DB.Exec(`DROP INDEX IF EXISTS uni_message_hub_platform_msg_conv`).Error; err != nil {
-			logger.Warn(fmt.Sprintf("post-migrate: DROP 旧三列版 uni_message_hub_platform_msg_conv 失败: %v", err))
+	ready := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS uni_message_hub_msg_id`).Error; err != nil {
+			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id 失败: %w", err)
 		}
-		if err := DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, msg_id, conversation_id, direction)`).Error; err != nil {
-			logger.Warn(fmt.Sprintf("post-migrate: CREATE uni_message_hub_platform_msg_conv 失败: %v", err))
-		} else if why := verifyUniqueIndex(DB, "uni_message_hub_platform_msg_conv"); why != "" {
+		if err := tx.Exec(`DROP INDEX IF EXISTS uni_message_hub_msg_id_conv`).Error; err != nil {
+			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id_conv 失败: %w", err)
+		}
+		shape := indexShapeMatches(tx, "message_hub", "uni_message_hub_platform_msg_conv",
+			[]string{"platform", "account_id", "msg_id", "conversation_id", "direction"})
+		if shape == "old_shape" {
+			if err := tx.Exec(`DROP INDEX uni_message_hub_platform_msg_conv`).Error; err != nil {
+				return err
+			}
+		}
+		if shape == "old_shape" || shape == "missing" {
+			if err := tx.Exec(`CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)`).Error; err != nil {
+				return err
+			}
+		}
+		if why := verifyUniqueIndex(tx, "uni_message_hub_platform_msg_conv"); why != "" {
 			logger.Warn("post-migrate: " + why)
-		} else {
-			logger.Info("post-migrate: message_hub 唯一索引已按 D-2 升级为 (tenant_id, platform, msg_id, conversation_id, direction)")
+			return nil
 		}
-	default: // 名字被别的形状占住（既非旧三列也非新四列）⇒ 只报不改（同族守卫既有口径）
-		if err := DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, msg_id, conversation_id, direction)`).Error; err != nil {
-			logger.Warn(fmt.Sprintf("post-migrate: CREATE uni_message_hub_platform_msg_conv 失败: %v", err))
+		if shape != "exact" && shape != "old_shape" && shape != "missing" {
+			logger.Warn("post-migrate: uni_message_hub_platform_msg_conv 形状不匹配，账号级去重索引未就绪")
+			return nil
 		}
-		if why := verifyUniqueIndex(DB, "uni_message_hub_platform_msg_conv"); why != "" {
-			logger.Warn("post-migrate: " + why + " ⇒ 三元组去重的库级兜底并未生效，需人工 DROP 那枚同名非唯一索引后重启")
-		}
+		ready = true
+		return nil
+	})
+	if err != nil {
+		logger.Warn(fmt.Sprintf("post-migrate: CREATE uni_message_hub_platform_msg_conv 失败，旧约束已保留: %v", err))
+		return
+	}
+	if ready {
+		logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
 	}
 }
 
-// indexShapeMatches 读库里同名索引的列清单：exact=与 want 完全一致、old_shape=与
-// legacy（D-2 前的三列形状）一致、其他=名字被别的形状占用或不存在。
-//
-// 比较前先剥掉租户前缀：SaaS 归一化（`tenancyidx.Normalize`）会把租户表上的唯一索引
-// 原位复合为 `(tenant_id, …)`，所以库里的列清单永远比 want 多一列。不剥的话
-// `exact` 永不命中、`old_shape` 也永不命中 ⇒ 升级分支变成空转，而钩子只在"其他"
-// 分支里 CREATE IF NOT EXISTS（名字已在场 ⇒ 空转）——"库里还是旧形状"这件事就没人管了。
 func indexShapeMatches(db *gorm.DB, table, indexName string, want []string) string {
 	type col struct {
 		Attname string
@@ -1226,7 +1221,8 @@ func indexShapeMatches(db *gorm.DB, table, indexName string, want []string) stri
 	if eq(got, want) {
 		return "exact"
 	}
-	if eq(got, []string{"platform", "msg_id", "conversation_id"}) {
+	if eq(got, []string{"platform", "msg_id", "conversation_id"}) ||
+		eq(got, []string{"platform", "msg_id", "conversation_id", "direction"}) {
 		return "old_shape"
 	}
 	return "other"

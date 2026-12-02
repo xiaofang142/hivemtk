@@ -27,7 +27,6 @@ func TestIngressEntryDoesNotAcceptOtherAccountAsDuplicate(t *testing.T) {
 			event := companionPersistenceEvent(existing.MsgID, "different", 0)
 			event.SenderType = "system"
 			event.Content = existing.Content
-			wantError := path == "direct" || path == "batch" || path == "history"
 			switch path {
 			case "batch_base":
 				event.EventID += "#1"
@@ -37,31 +36,45 @@ func TestIngressEntryDoesNotAcceptOtherAccountAsDuplicate(t *testing.T) {
 			case "history_content":
 				event.EventID = "another-history-id"
 			}
-			var err error
 			ctx := context.Background()
-			switch path {
-			case "direct":
-				_, err = svc.HandleIngressMessage(ctx, event)
-			case "batch", "batch_base", "batch_hash":
-				if err = svc.NormalizeEvent(ctx, event); err == nil {
-					_, err = svc.handleIngressSingleForBatch(ctx, event)
+			ingest := func() (*InboxIngressResult, error) {
+				switch path {
+				case "direct":
+					return svc.HandleIngressMessage(ctx, event)
+				case "batch", "batch_base", "batch_hash":
+					if err := svc.NormalizeEvent(ctx, event); err != nil {
+						return nil, err
+					}
+					return svc.handleIngressSingleForBatch(ctx, event)
+				default:
+					return nil, svc.PersistBridgeHistory(ctx, event, "inbound")
 				}
-			default:
-				err = svc.PersistBridgeHistory(ctx, event, "inbound")
 			}
-			if (err != nil) != wantError {
-				t.Fatalf("ingress error = %v, want error %v", err, wantError)
+			result, err := ingest()
+			if err != nil || result != nil && (!result.Accepted || result.Duplicate) {
+				t.Fatalf("different account event must be accepted independently: result=%+v error=%v", result, err)
 			}
 			var count int64
 			if err := db.Model(&model.MessageHub{}).Count(&count).Error; err != nil {
 				t.Fatal(err)
 			}
-			wantCount := int64(2)
-			if wantError {
-				wantCount = 1
+			if count != 2 {
+				t.Fatalf("persisted rows = %d, want two independent account events", count)
 			}
-			if count != wantCount {
-				t.Fatalf("persisted rows = %d, want %d", count, wantCount)
+			var incoming model.MessageHub
+			if err := db.Where("platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
+				event.Channel, "different", event.ConversationID, event.EventID).First(&incoming).Error; err != nil {
+				t.Fatalf("different account event missing from its own scope: %v", err)
+			}
+			if incoming.Content != event.Content || incoming.Direction != "inbound" || incoming.ID == existing.ID {
+				t.Fatalf("different account event identity mismatch: %+v", incoming)
+			}
+			result, err = ingest()
+			if err != nil || result != nil && (!result.Accepted || !result.Duplicate) {
+				t.Fatalf("same account replay must be duplicate: result=%+v error=%v", result, err)
+			}
+			if err := db.Model(&model.MessageHub{}).Count(&count).Error; err != nil || count != 2 {
+				t.Fatalf("same account replay changed row count: rows=%d error=%v", count, err)
 			}
 			var stored model.MessageHub
 			if err := db.First(&stored, existing.ID).Error; err != nil {
