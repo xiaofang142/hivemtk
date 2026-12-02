@@ -9,16 +9,14 @@ import (
 
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	textutil "hivemtk-user/internal/pkg/utils/text"
 )
 
-// leadReactDispatcherJudge 是生产判定入口：先执行服务自有文本 ReAct，再把 typed
-// outcome 与证据交给 structured judge。dispatcher 可注入用于本地 fake HTTP 测试。
 type leadReactDispatcherJudge struct {
 	dispatcher *llm.Dispatcher
 }
 
-// leadReactJudgeError 在 structured judge 失败时保留已完成的 typed ReAct outcome，
-// 供确定性 fallback 持久化；对外错误文本只暴露底层原因，不泄露机器状态。
 type leadReactJudgeError struct {
 	err   error
 	react *LeadReactOutcome
@@ -34,6 +32,9 @@ func (j *leadReactDispatcherJudge) Judge(ctx context.Context, cfg *model.LeadMin
 func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *LeadJudgeContext) (*LeadJudgement, error) {
 	if jctx == nil {
 		return nil, errors.New("二次判断上下文为空")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	var capture *LeadReactOutcome
 	if hook := getLeadReactHook(); hook != nil {
@@ -51,26 +52,33 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 	if dispatcher == nil {
 		return nil, fmt.Errorf("llm dispatcher 未初始化")
 	}
-	messages := make([]llm.ChatMessage, 0, len(jctx.Messages)+1)
-	messages = append(messages, llm.ChatMessage{Role: "system", Content: buildLeadJudgeSystemPrompt(jctx)})
-	for _, message := range jctx.Messages {
-		role := "user"
-		if message.Role == "assistant" || message.Role == "self" {
-			role = "assistant"
+	messages := leadJudgeMessagesWithEvidence(jctx)
+	req := leadJudgeDispatchRequest(jctx, messages)
+	frozen := jctx.ContextView != nil && jctx.ContextView.Provenance.SourcePolicyVersion == "lead-frozen-v1"
+	if frozen {
+		if len(messages) != len(jctx.Messages) || req.LLMSessionRef == "" || req.RequestIdempotencyKey == "" {
+			return nil, errors.New("frozen lead judge context or canonical request identity is incomplete")
 		}
-		messages = append(messages, llm.ChatMessage{Role: role, Content: message.Content})
+		for i := range messages {
+			messages[i].Content = jctx.Messages[i].Content
+		}
 	}
-	req := llm.DispatchRequest{
-		Scenario: llm.ScenarioLowCost, SystemPrompt: buildLeadJudgeSystemPrompt(jctx),
-		Messages: messages, MaxTokens: 1024, Temperature: 0.2, JSONMode: true,
-	}
-	// FR-026：线索发现智能体 ID 进入用量归因，平台垫资模型能看清哪个账号的
-	// 哪个线索智能体消耗了 token（自带 Key 路径不读该字段，存量零影响）。
+	req.StrictOutput = frozen
+	system := req.SystemPrompt + "\nReturn only a valid json object."
+	req.SystemPrompt = ""
+	req.Messages = append([]llm.ChatMessage{{Role: "system", Content: system}}, messages...)
 	if jctx.AgentSnapshot != nil && jctx.AgentSnapshot.LeadAgentID > 0 {
 		req.AgentID = strconv.FormatUint(uint64(jctx.AgentSnapshot.LeadAgentID), 10)
 	}
+	if err := validateLeadJudgeInputBudget(ctx, dispatcher, req); err != nil {
+		return nil, err
+	}
 	var jd LeadJudgement
-	if _, err := dispatcher.DispatchStructured(ctx, req, &jd); err != nil {
+	result, err := dispatcher.DispatchStructured(ctx, req, &jd)
+	if err == nil && result != nil {
+		_, err = llm.CheckGenerateResult(llm.GenerateResult{Content: result.Content, FinishReason: result.FinishReason}, llm.ValidateJSONOutput)
+	}
+	if err != nil {
 		if capture != nil && capture.Status != "" {
 			return nil, &leadReactJudgeError{err: err, react: capture}
 		}
@@ -87,4 +95,29 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 		jd.ClueType = inferLeadClueType(jd.LeadRole, jd.IntentScore)
 	}
 	return &jd, nil
+}
+
+func validateLeadJudgeInputBudget(ctx context.Context, dispatcher *llm.Dispatcher, req llm.DispatchRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	tokens := 0
+	for _, message := range req.Messages {
+		tokens += textutil.EstimateTokens(message.Content) + 4
+	}
+	tid, _ := tenant.FromContext(ctx)
+	for _, provider := range dispatcher.GetProviderList() {
+		if !provider.Enabled || !llm.ProviderVisibleToTenant(provider.TenantID, tid) ||
+			(provider.IsPlatformProvider() && !llm.IsPlatformProxyConfigured()) {
+			continue
+		}
+		budget, err := llm.NewContextBudget(provider, req.MaxTokens)
+		if err != nil {
+			return fmt.Errorf("lead judge input budget for provider %s: %w", provider.Name, err)
+		}
+		if tokens > budget.TotalInputBudget() {
+			return fmt.Errorf("lead judge input budget exceeded for provider %s: input=%d limit=%d", provider.Name, tokens, budget.TotalInputBudget())
+		}
+	}
+	return nil
 }
