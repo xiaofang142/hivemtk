@@ -108,22 +108,28 @@ func inboxHubIsSelf(h *model.MessageHub, senderType string) bool {
 	return false
 }
 
-// InboxGroupThreadQuery 群合并线程查询条件（群名 + 渠道 + 账号 + 分页）。
 type InboxGroupThreadQuery struct {
 	Platform  string
 	AccountID string
+	GroupKey  string
 	GroupName string
 	Page      int
 	PageSize  int
 }
 
-// GetGroupThread 按「渠道+账号+群名称」把同一群的所有会话键下的消息合并成一个时间流。
-//
-// 这是 T10 的核心读口：旧 APK 把群按人拆成多个 conversation（线上实测最多 46 人），
-// 若让前端逐会话拉消息就是 46 次请求；这里一次查询完成，并按 sender_id 去重出成员列表。
-// 租户/渠道/账号三重限定，缺一 fail-closed 返回空。
 func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQuery, sc InboxScope) ([]map[string]any, int64, []repository.InboxGroupMember, error) {
-	if s == nil || s.hubRepo == nil || q.Platform == "" || q.AccountID == "" || strings.TrimSpace(q.GroupName) == "" {
+	if s == nil || s.hubRepo == nil || q.Platform == "" || q.AccountID == "" {
+		return []map[string]any{}, 0, []repository.InboxGroupMember{}, nil
+	}
+	groupIdentity := strings.TrimSpace(q.GroupName)
+	if q.GroupKey != "" {
+		var valid bool
+		groupIdentity, valid = strings.CutPrefix(q.GroupKey, q.Platform+"|"+q.AccountID+"|")
+		if !valid || strings.TrimSpace(groupIdentity) == "" {
+			return []map[string]any{}, 0, []repository.InboxGroupMember{}, ErrInboxForbidden
+		}
+	}
+	if groupIdentity == "" {
 		return []map[string]any{}, 0, []repository.InboxGroupMember{}, nil
 	}
 	tenantID := currentTenantID(ctx)
@@ -132,7 +138,7 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 		visible := s.inboxRepo != nil
 		if visible {
 			var err error
-			visible, err = s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, q.Platform, q.AccountID, q.GroupName, sc.Username)
+			visible, err = s.inboxRepo.HasVisibleConversationInGroup(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, sc.Username)
 			if err != nil {
 				visible = false
 			}
@@ -141,7 +147,7 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 			return []map[string]any{}, 0, []repository.InboxGroupMember{}, ErrInboxForbidden
 		}
 	}
-	convIDs, err := s.hubRepo.ResolveGroupConversationIDs(ctx, tenantID, q.Platform, q.AccountID, q.GroupName)
+	convIDs, err := s.hubRepo.ResolveGroupConversationIDs(ctx, tenantID, q.Platform, q.AccountID, groupIdentity)
 	if err != nil || len(convIDs) == 0 {
 		return []map[string]any{}, 0, []repository.InboxGroupMember{}, err
 	}
@@ -152,11 +158,11 @@ func (s *InboxService) GetGroupThread(ctx context.Context, q InboxGroupThreadQue
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 50
 	}
-	hubs, total, err := s.hubRepo.ListByConversationIDs(ctx, tenantID, q.Platform, q.AccountID, convIDs, page, pageSize)
+	hubs, total, err := s.hubRepo.ListByConversationIDs(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, convIDs, page, pageSize)
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	members, err := s.hubRepo.ListGroupMembers(ctx, tenantID, q.Platform, q.AccountID, convIDs)
+	members, err := s.hubRepo.ListGroupMembers(ctx, tenantID, q.Platform, q.AccountID, groupIdentity, convIDs)
 	if err != nil {
 		return nil, 0, nil, err
 	}

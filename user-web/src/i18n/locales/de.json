@@ -1992,6 +1992,8 @@
           "catalogGuide": "Verwalten Sie QQ, WeChat und weitere Quellen. SageX stellt die Verbindung bereit; Firmen- und Teamnamen bezeichnen Konten.",
           "accounts": "Kanalkonten",
           "accountsGuide": "Fügen Sie Geschäftskonten hinzu und konfigurieren Sie automatische Antworten und Lead-Erkennung getrennt.",
+          "messagePolicyTitle": "Gruppen- und Einzelchat-Regeln",
+          "messagePolicyHint": "Antworten und Kundensuche werden für Gruppen und Einzelchats jedes Kontos getrennt gesteuert. Alle vier Optionen sind anfangs aus. Bei aktiver Kundensuche lässt sich die Nachrichtenanzahl einstellen: standardmäßig 20 für Gruppen und 2 für Einzelchats. Jede Funktion benötigt einen zugeordneten Agenten.",
           "codesGuide": "Codes bestätigen die Zuordnung. Aktualisieren Sie den Sender nach einem Codewechsel, um Unterbrechungen zu vermeiden."
         },
         "merchantConnection": {

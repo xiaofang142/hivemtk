@@ -1992,6 +1992,8 @@
           "catalogGuide": "Gestione QQ, WeChat y otras fuentes. SageX proporciona la conexión; los nombres de empresas o equipos identifican cuentas.",
           "accounts": "Cuentas de canal",
           "accountsGuide": "Añada cuentas y configure por separado las respuestas automáticas y la detección de clientes potenciales.",
+          "messagePolicyTitle": "Políticas de grupos y chats directos",
+          "messagePolicyHint": "Controle por separado las respuestas y la detección de clientes potenciales en grupos y chats directos de cada cuenta. Los cuatro interruptores empiezan desactivados. Al activar la detección puede fijar el número de mensajes: 20 en grupos y 2 en chats directos de forma predeterminada. Cada función requiere su propio agente vinculado.",
           "codesGuide": "Los códigos acreditan la vinculación. Actualice el emisor al renovar un código para evitar interrupciones."
         },
         "merchantConnection": {

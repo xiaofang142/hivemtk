@@ -1992,6 +1992,8 @@
           "catalogGuide": "Gerencie QQ, WeChat e outras fontes. O SageX fornece a conexão; nomes de empresas ou equipes identificam contas.",
           "accounts": "Contas de canal",
           "accountsGuide": "Adicione contas e configure respostas automáticas e descoberta de leads separadamente.",
+          "messagePolicyTitle": "Políticas de grupos e conversas diretas",
+          "messagePolicyHint": "Controle respostas e descoberta de leads separadamente para grupos e conversas diretas de cada conta. Os quatro interruptores começam desligados. Ao ativar a descoberta, defina a contagem de mensagens: 20 para grupos e 2 para conversas diretas por padrão. Cada função exige seu próprio agente vinculado.",
           "codesGuide": "Os códigos comprovam o vínculo. Atualize o emissor após renovar um código para evitar interrupções."
         },
         "merchantConnection": {

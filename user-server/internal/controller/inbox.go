@@ -428,6 +428,7 @@ func (c *InboxController) GetGroupThread(ctx *gin.Context) {
 	list, total, members, err := c.svc.GetGroupThread(ctx.Request.Context(), service.InboxGroupThreadQuery{
 		Platform:  ctx.Query("platform"),
 		AccountID: ctx.Query("account_id"),
+		GroupKey:  ctx.Query("group_key"),
 		GroupName: ctx.Query("group_name"),
 		Page:      page,
 		PageSize:  pageSize,

@@ -20,6 +20,10 @@ package middleware
 // 否则三个月后没人分得清它为什么不生成。
 
 var ModuleRouteSupplement = []ModuleRouteRule{
+	{Pattern: "/api/channel-accounts", ModuleKey: "core"},
+	{Pattern: "/api/channel-accounts/**", ModuleKey: "core"},
+	{Pattern: "/api/inbox", ModuleKey: "inbox"},
+	{Pattern: "/api/inbox/**", ModuleKey: "inbox"},
 	// CRM / 线索治理 / 电商的菜单能力面在手写补充件中，生成的模块路径表未收录。
 	// 与业务叶子 ModuleMenuBindings 保持一致，目录移动不能让接口变成未标注放行。
 	{Pattern: "/api/manage/crm/**", ModuleKey: "customer"},

@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // T10 统一收件箱群聊展示的只读查询。
@@ -23,43 +26,28 @@ type InboxGroupMember struct {
 	MessageCount int    `json:"message_count"`
 }
 
-// ResolveGroupConversationIDs 按 (tenant, platform, account, 群名) 找出参与该群的全部会话键。
-//
-// 两条互补来源：
-//   - inbox_conversations.conversation_id == groupName：旧 APK 把群名当会话键；
-//   - message_hub.group_id == groupName：新协议群帧把 group_id 当会话键。
-//
-// 两者都显式带 tenant/platform/account，绝不跨账号/渠道归并。
-func (r *MessageHubRepository) ResolveGroupConversationIDs(ctx context.Context, tenantID uint, platform, accountID, groupName string) ([]string, error) {
-	groupName = strings.TrimSpace(groupName)
-	if r == nil || r.db == nil || platform == "" || accountID == "" || groupName == "" {
+func inboxGroupThreadScope(q *gorm.DB, tenantID uint, platform, accountID, groupIdentity string) *gorm.DB {
+	return q.Where("mh.tenant_id = ? AND mh.platform = ? AND mh.account_id = ?", tenantID, platform, accountID).
+		Where(`(COALESCE(NULLIF(mh.conversation_key, ''), NULLIF(mh.group_id, ''), mh.conversation_id) = ?
+			OR (COALESCE(mh.conversation_key, '') = '' AND mh.group_id <> '' AND mh.group_id IN (
+				SELECT group_id FROM message_hub WHERE tenant_id = ? AND platform = ? AND account_id = ? AND conversation_key <> '' AND group_id <> ''
+				GROUP BY group_id HAVING COUNT(DISTINCT conversation_key) = 1 AND MIN(conversation_key) = ?
+			)))`, groupIdentity, tenantID, platform, accountID, groupIdentity)
+}
+
+func (r *MessageHubRepository) ResolveGroupConversationIDs(ctx context.Context, tenantID uint, platform, accountID, groupIdentity string) ([]string, error) {
+	if r == nil || r.db == nil || platform == "" || accountID == "" || groupIdentity == "" {
 		return nil, nil
 	}
-	seen := map[string]bool{}
-	var convIDs []string
 	var rows []struct{ ConversationID string }
-	if err := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Select("DISTINCT conversation_id").
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?", tenantID, platform, accountID, groupName).
+	if err := inboxGroupThreadScope(r.db.WithContext(ctx).Table("message_hub AS mh"), tenantID, platform, accountID, groupIdentity).
+		Select("DISTINCT mh.conversation_id").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	var convIDs []string
 	for _, row := range rows {
-		if row.ConversationID != "" && !seen[row.ConversationID] {
-			seen[row.ConversationID] = true
-			convIDs = append(convIDs, row.ConversationID)
-		}
-	}
-	rows = nil
-	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("DISTINCT conversation_id").
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND group_id = ?", tenantID, platform, accountID, groupName).
-		Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if row.ConversationID != "" && !seen[row.ConversationID] {
-			seen[row.ConversationID] = true
+		if row.ConversationID != "" {
 			convIDs = append(convIDs, row.ConversationID)
 		}
 	}
@@ -67,31 +55,19 @@ func (r *MessageHubRepository) ResolveGroupConversationIDs(ctx context.Context, 
 	return convIDs, nil
 }
 
-// HasVisibleConversationInGroup 非超管的数据权限守卫：该群下是否至少有一个会话分配给该坐席。
-// 与 ResolveGroupConversationIDs 同一作用域口径，缺分配即拒绝（fail-closed）。
-func (r *InboxConversationRepository) HasVisibleConversationInGroup(ctx context.Context, tenantID uint, platform, accountID, groupName, username string) (bool, error) {
-	if r == nil || r.db == nil || platform == "" || accountID == "" || groupName == "" || username == "" {
+func (r *InboxConversationRepository) HasVisibleConversationInGroup(ctx context.Context, tenantID uint, platform, accountID, groupIdentity, username string) (bool, error) {
+	if r == nil || r.db == nil || platform == "" || accountID == "" || groupIdentity == "" || username == "" {
 		return false, nil
 	}
 	var n int64
-	if err := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND assigned_to = ?", tenantID, platform, accountID, groupName, username).
-		Count(&n).Error; err != nil {
-		return false, err
-	}
-	if n > 0 {
-		return true, nil
-	}
-	n = 0
-	err := r.db.WithContext(ctx).Table("message_hub AS mh").
+	err := inboxGroupThreadScope(r.db.WithContext(ctx).Table("message_hub AS mh"), tenantID, platform, accountID, groupIdentity).
 		Joins("JOIN inbox_conversations AS c ON c.conversation_id = mh.conversation_id AND c.platform = mh.platform AND c.account_id = mh.account_id AND c.tenant_id = mh.tenant_id").
-		Where("mh.tenant_id = ? AND mh.platform = ? AND mh.account_id = ? AND mh.group_id = ? AND c.assigned_to = ?", tenantID, platform, accountID, groupName, username).
+		Where("c.assigned_to = ?", username).
 		Count(&n).Error
 	return n > 0, err
 }
 
-// ListByConversationIDs 跨同一群的多个会话键拉消息，按时间倒序分页（一次查询，避免 46 人群 46 次请求）。
-func (r *MessageHubRepository) ListByConversationIDs(ctx context.Context, tenantID uint, platform, accountID string, convIDs []string, page, pageSize int) ([]*model.MessageHub, int64, error) {
+func (r *MessageHubRepository) ListByConversationIDs(ctx context.Context, tenantID uint, platform, accountID, groupIdentity string, convIDs []string, page, pageSize int) ([]*model.MessageHub, int64, error) {
 	if r == nil || r.db == nil || len(convIDs) == 0 {
 		return []*model.MessageHub{}, 0, nil
 	}
@@ -101,21 +77,20 @@ func (r *MessageHubRepository) ListByConversationIDs(ctx context.Context, tenant
 	if pageSize <= 0 || pageSize > 200 {
 		pageSize = 20
 	}
-	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id IN ?", tenantID, platform, accountID, convIDs)
+	q := inboxGroupThreadScope(r.db.WithContext(ctx).Table("message_hub AS mh"), tenantID, platform, accountID, groupIdentity).
+		Where("mh.conversation_id IN ?", convIDs)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var list []*model.MessageHub
-	if err := q.Order("sent_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error; err != nil {
+	if err := q.Order("mh.sent_at DESC, mh.id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil
 }
 
-// ListGroupMembers 去重列出群内发言人（按 sender_id），供「高亮成员」下拉。
-func (r *MessageHubRepository) ListGroupMembers(ctx context.Context, tenantID uint, platform, accountID string, convIDs []string) ([]InboxGroupMember, error) {
+func (r *MessageHubRepository) ListGroupMembers(ctx context.Context, tenantID uint, platform, accountID, groupIdentity string, convIDs []string) ([]InboxGroupMember, error) {
 	if r == nil || r.db == nil || len(convIDs) == 0 {
 		return []InboxGroupMember{}, nil
 	}
@@ -126,10 +101,10 @@ func (r *MessageHubRepository) ListGroupMembers(ctx context.Context, tenantID ui
 		C            int64
 	}
 	var rows []row
-	if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Select("sender_id, MAX(sender_name) AS sender_name, MAX(sender_avatar) AS sender_avatar, COUNT(*) AS c").
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id IN ? AND sender_id <> ''", tenantID, platform, accountID, convIDs).
-		Group("sender_id").Order("c DESC, sender_id ASC").Limit(200).
+	if err := inboxGroupThreadScope(r.db.WithContext(ctx).Table("message_hub AS mh"), tenantID, platform, accountID, groupIdentity).
+		Select("mh.sender_id, MAX(mh.sender_name) AS sender_name, MAX(mh.sender_avatar) AS sender_avatar, COUNT(*) AS c").
+		Where("mh.conversation_id IN ? AND mh.sender_id <> ''", convIDs).
+		Group("mh.sender_id").Order("c DESC, mh.sender_id ASC").Limit(200).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -237,13 +212,44 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 	nameToStable := map[string]string{}
 	displayNameByStable := map[string]string{}
 	nameRankByStable := map[string]hubRank{}
-	// 同一群可能同时有旧 APK 的 group_id 会话和新 APK 的 conversation_key 会话；
-	// 先把 group_id 映射到客户端冻结键，避免同一个群折成两张卡。
 	stableConvKeyByGroupID := map[string]string{}
+	ambiguousGroupIDs := map[string]bool{}
+	groupScopes := []clause.Expression{}
+	seenGroupScopes := map[string]bool{}
 	for _, h := range hubs {
-		gid, ck := strings.TrimSpace(h.GroupID), strings.TrimSpace(h.ConversationKey)
-		if gid != "" && ck != "" {
-			stableConvKeyByGroupID[gid] = ck
+		gid := strings.TrimSpace(h.GroupID)
+		if gid != "" {
+			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.Platform, h.AccountID), gid)
+			if !seenGroupScopes[key] {
+				seenGroupScopes[key] = true
+				groupScopes = append(groupScopes, clause.And(
+					clause.Eq{Column: "tenant_id", Value: h.TenantID},
+					clause.Eq{Column: "platform", Value: h.Platform},
+					clause.Eq{Column: "account_id", Value: h.AccountID},
+					clause.Eq{Column: "group_id", Value: gid},
+				))
+			}
+		}
+	}
+	if len(groupScopes) > 0 {
+		var groupKeys []struct {
+			TenantID        uint
+			Platform        string
+			AccountID       string
+			GroupID         string
+			ConversationKey string
+			KeyCount        int64
+		}
+		if err := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+			Select("tenant_id, platform, account_id, group_id, MIN(conversation_key) AS conversation_key, COUNT(DISTINCT conversation_key) AS key_count").
+			Where("conversation_key <> ''").Where(clause.Or(groupScopes...)).
+			Group("tenant_id, platform, account_id, group_id").Scan(&groupKeys).Error; err != nil {
+			return err
+		}
+		for _, group := range groupKeys {
+			key := stableScopeKey(t10ScopePrefix(group.TenantID, group.Platform, group.AccountID), group.GroupID)
+			stableConvKeyByGroupID[key] = group.ConversationKey
+			ambiguousGroupIDs[key] = group.KeyCount > 1
 		}
 	}
 	rowRank := func(h *hubRow) hubRank {
@@ -284,7 +290,11 @@ func (r *InboxConversationRepository) AttachT10ConversationMeta(ctx context.Cont
 		}
 		stable := strings.TrimSpace(h.ConversationKey)
 		if stable == "" && m.groupID != "" {
-			stable = t10FirstNonEmpty(stableConvKeyByGroupID[m.groupID], m.groupID)
+			key := stableScopeKey(t10ScopePrefix(h.TenantID, h.Platform, h.AccountID), m.groupID)
+			if !ambiguousGroupIDs[key] {
+				stable = stableConvKeyByGroupID[key]
+			}
+			stable = t10FirstNonEmpty(stable, m.groupID)
 		}
 		stable = t10FirstNonEmpty(stable, m.groupName)
 		if stable == "" {

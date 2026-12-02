@@ -1992,6 +1992,8 @@
           "catalogGuide": "Gérez QQ, WeChat et les autres sources. SageX fournit la connexion ; les noms de sociétés ou d’équipes désignent les comptes.",
           "accounts": "Comptes de canal",
           "accountsGuide": "Ajoutez des comptes et configurez séparément les réponses automatiques et la détection de prospects.",
+          "messagePolicyTitle": "Règles des groupes et conversations privées",
+          "messagePolicyHint": "Réglez séparément les réponses et la détection de prospects pour les groupes et conversations privées de chaque compte. Les quatre options sont désactivées au départ. La détection permet de choisir le nombre de messages : 20 en groupe et 2 en privé par défaut. Chaque fonction nécessite son propre agent associé.",
           "codesGuide": "Les codes attestent le rattachement. Mettez l’émetteur à jour après un renouvellement pour éviter les interruptions."
         },
         "merchantConnection": {

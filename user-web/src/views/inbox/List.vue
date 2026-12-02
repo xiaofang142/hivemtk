@@ -1208,6 +1208,7 @@ const fetchThread = async () => {
       const res = await inboxApi.getGroupThread({
         platform: currentGroup.value.platform,
         account_id: currentGroup.value.account_id,
+        group_key: currentGroup.value.group_key,
         group_name: currentGroup.value.group_name,
         page: threadPagination.page,
         page_size: threadPagination.pageSize

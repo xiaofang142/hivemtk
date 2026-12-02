@@ -17,26 +17,28 @@
 
 - [ ] T008 [US2] 在`user-server/internal/service/`补回复/线索独立门禁、群单聊、跨账号与所有入口测试。
 - [ ] T009 [US2] 在`internal/service/auto_reply.go`、`lead_discovery.go`及webhook入口统一执行账号策略。
-- [ ] T010 [US2] 在`internal/repository/`补持久周期阈值、重复、晚提交、并发、失败、重启与在途消息集成测试。
-- [ ] T011 [US2] 在model/repository/migration实现周期和收据、fenced领取与恢复，接入`lead_mining.go`并移除无条件群跳过。
-- [ ] T012 [US2] 在`internal/service/`补大于20条周期与昵称群名证据测试，统一历史快照、预算压缩和完成语义，验证并定向提交。
+- [X] T010 [US2] 在`internal/repository/`补持久周期阈值、重复、晚提交、并发、失败、重启与在途消息集成测试。
+- [X] T011 [US2] 在model/repository/migration实现周期和收据、fenced领取与恢复，接入`lead_mining.go`并移除无条件群跳过。
+- [X] T012 [US2] 在`internal/service/`补大于20条周期与昵称群名证据测试，统一历史快照、预算压缩和完成语义，验证并定向提交。
 
 ## Phase 4：US3 客户端可靠交付
 
-- [ ] T013 [US3] 在`user-web/bridge/test/`补ACK状态/完整scope/栅栏、存储失败恢复与账号切换测试。
-- [ ] T014 [US3] 在`user-web/bridge/src/core/downlink.js`实现耐久提交记录与完整ACK信封，修复全部终态路径。
-- [ ] T015 [US3] 在`user-web/bridge/test/`补超时迟到、队列隔离、单次click与Unicode边界测试。
-- [ ] T016 [US3] 在`core/channel-adapter.js`、`downlink.js`、`dom.js`、`sanitize.js`贯穿取消及身份检查，验证并定向提交。
-- [ ] T017 [US3] 在`../sagex/wechat-listener`与`../sagex/qq-listener`核验Room/ACK/安装作用域/乱序契约，补缺失用例并运行Gradle测试。
+- [X] T013 [US3] 在`user-web/bridge/test/`补ACK状态/完整scope/栅栏、存储失败恢复与账号切换测试。
+- [X] T014 [US3] 在`user-web/bridge/src/core/downlink.js`实现耐久提交记录与完整ACK信封，修复全部终态路径。
+- [X] T015 [US3] 在`user-web/bridge/test/`补超时迟到、队列隔离、单次click与Unicode边界测试。
+- [X] T016 [US3] 在`core/channel-adapter.js`、`downlink.js`、`dom.js`、`sanitize.js`贯穿取消及身份检查，验证并定向提交。
+- [X] T017 [US3] 在`../sagex/wechat-listener`与`../sagex/qq-listener`核验Room/ACK/安装作用域/乱序契约，补缺失用例并运行Gradle测试。
 
 ## Phase 5：US4 服务端与收件箱
 
-- [ ] T018 [US4] 在`user-server/internal/`验证ACK归属/租约、上报去重/背压和入站耐久确认，修复实证缺口并补故障测试。
-- [ ] T019 [US4] 在`internal/service/inbox_ingress_persist.go`及`user-web/src/`核验事件完整scope、去重和断线恢复并补测试。
-- [ ] T020 [US4] 在隔离环境执行并发承载与故障注入，将实际环境、吞吐、延迟和错误记录到本feature验证报告。
+- [X] T018 [US4] 在`user-server/internal/`验证ACK归属/租约、上报去重/背压和入站耐久确认，修复实证缺口并补故障测试。
+- [X] T019 [US4] 在`internal/service/inbox_ingress_persist.go`及`user-web/src/`核验事件完整scope、去重和断线恢复并补测试。
+- [X] T020 [US4] 在隔离环境执行并发承载与故障注入，将实际环境、吞吐、延迟和错误记录到本feature验证报告。
 
 ## Phase 6：最终验收与交付
 
 - [ ] T021 运行对应Go/SPA/Bridge/SageX构建、静态门、全量测试与API验证，在`verification.md`记录真实证据。
-- [ ] T022 使用ego-browser逐元素验收账号表单、引导和收件箱，记录快照与截图路径到`verification.md`。
+- [X] T022 使用ego-browser逐元素验收账号表单、引导和收件箱，记录快照与截图路径到`verification.md`。
 - [ ] T023 对照`spec.md`、`plan.md`、`tasks.md`运行converge，闭环剩余问题并定向提交推送，按发布规范交付。
+
+任务证据和边界见 `verification.md` 的“任务与证据对应”及各分项原始报告。T017仅完成Room/ACK/安装作用域/乱序契约和Gradle验证；T019的浏览器恢复证据是恢复网络后手动刷新HTTP补读；T020限于记录的本机隔离负载。三者均不代表SageX实际上传器、真实平台执行或生产规模验收完成。T008、T009待当前完整Go结果复核，T021、T023保持未完成。

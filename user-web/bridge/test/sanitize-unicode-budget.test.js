@@ -24,7 +24,7 @@ describe('出站 UTF-8 预算', () => {
   });
 
   it('将孤立代理码元规范为完整替换字符', () => {
-    expect(sanitizeForDisplay('A\ud83dB', 4)).toBe('A�');
+    expect(sanitizeForDisplay('A\ud83dB', 4)).toBe('A\ufffd');
     expect(sanitizeForDisplay('\udc00', 2)).toBe('');
   });
 

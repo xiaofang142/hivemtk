@@ -1992,6 +1992,8 @@
           "catalogGuide": "Manage sources such as QQ and WeChat. SageX is a connection service; company and team names identify accounts.",
           "accounts": "Channel accounts",
           "accountsGuide": "Add business accounts and configure automatic replies and lead discovery independently.",
+          "messagePolicyTitle": "Group and direct chat policies",
+          "messagePolicyHint": "Control replies and lead discovery separately for group and direct chats on each account. All four switches start off. Enable lead discovery to set its message count: 20 for groups and 2 for direct chats by default. Each function requires its own agent binding.",
           "codesGuide": "Identification codes establish connection ownership. Update the sender after rotating a code to avoid interruptions."
         },
         "merchantConnection": {

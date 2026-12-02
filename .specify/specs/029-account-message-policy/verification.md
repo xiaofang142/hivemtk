@@ -132,9 +132,79 @@
 - 全量构建：`GOMAXPROCS=2 GOFLAGS=-p=1 go build -p 1 ./...`，exit 0、65.147s，证据目录 `029-inbound-go-build-20261202-144958/`。全量静态分析：`GOMAXPROCS=2 GOFLAGS=-p=1 go vet -p 1 ./...`，exit 0、52.705s，证据目录 `029-inbound-go-vet-20261202-145125/`。两次运行期间纳入检查的源码指纹均未变化。
 - 离线Markdown链接检查扫描242个文件，零断链。知识图谱刷新因本机缺少 `graphify` 模块失败，未安装依赖，不能宣称图谱已更新。
 
+## 完整生产路由、稳定群身份与分页回归
+
+- 测试文件：`user-server/internal/router/inbox_policy_acceptance_test.go`。隔离PostgreSQL仅允许本机8217及专用测试库；先执行生产基础 `db.AutoMigrate()`，再执行全部已注册版本迁移，最后调用生产 `router.Setup`。加密迁移使用隔离测试密钥，未跳过迁移或放宽生产校验。
+- 实际用户名、密码和租户码登录取得JWT及HttpOnly认证cookie；验证匿名和错误密码拒绝、账号默认值及独立策略持久化、跨租户404、管理页真实账号列表、订阅过期4305、模块禁用4301，以及恢复模块后的读取。账号管理归 `core`、收件箱归 `inbox`，四条补充映射及相似前缀负例有独立回归。
+- 实际 `/api/channelbus/gateway` 验证错误识别码拒绝、原生accepted/duplicate ACK与立即收件箱读取；实际 `/api/inbox/group-thread` 使用列表稳定 `group_key`。页面、Controller、Service、Repository贯通该键，校验租户、渠道、账号及坐席可见性。稳定键内部的竖线保留，无效作用域拒绝，不回退到展示群名。
+- 旧群号仅在同一租户、渠道、账号内唯一对应一个稳定会话键时归并；歧义旧消息保留旧群键。群卡映射按完整数据库作用域聚合，不能受当前分页影响；消息、成员与坐席可见性使用相同身份范围。
+- 分页修复前 `029-group-pagination-red-20261202-160554/` 的两个负例均复现错误：冲突稳定键在另一页时错误归并，唯一稳定键在另一页时未归并。最小修复后组合命令为 `go test -tags=integration -p 1 ./internal/service ./internal/repository ./internal/middleware ./internal/router -run '^(TestInboxGroupKey|TestInboxT10|TestInboxAccountPolicyRoutesHaveModuleOwners|TestInboxPolicyRouterAcceptance_ProductionAssembly$)' -count=1 -timeout=10m -json`。
+- 最终组合exit 0，118.667s，9个顶层、含子例48项通过，0失败、0跳过，运行期间纳入检查的源码指纹无变化；覆盖同名群、同原生会话号、带竖线稳定键、跨账号/租户/渠道、伪造键、坐席权限、歧义旧群号和跨分页身份。证据目录 `029-group-pagination-green-20261202-160821/`。
+
+## 真实后端管理页与浏览器断网补读
+
+- ego-browser固定空间 `hivemtk-local`，真实Vue管理页连接上述完整迁移及生产路由后端；逐元素操作，未向真实平台或客户发消息。证据目录 `029-fullrouter-browser-v2/`、`029-fullrouter-browser-v3/`。
+- v2验证回复开关独立于线索开关；群/单聊阈值37/7保存、关闭、重新打开均保留；四项全部关闭后再次读取仍为37/7。保存结果及真实后端读取见 `reply-only-saved.json`、`lead-thresholds-saved.json`、`all-policy-disabled-retained.json`，各次操作均保留对应snapshot。
+- v2曾发现群卡有2条消息而群线程为空，该失败促成稳定键贯通修复；不能将该首轮空线程作为通过证据。修复后v3实际群线程显示2条Unicode消息和2名成员，实际单聊显示1条消息。
+- v3通过目标页面CDP真实关闭浏览器网络，并核对浏览器fetch失败。断网期间由Node直接请求隔离后端写入新消息，同事件重报ACK为duplicate；浏览器恢复网络后逐元素点击“刷新”，实际群线程补读到3条唯一消息、2名成员。
+- `029-fullrouter-browser-v3/group-recovered-http.json` 核对实际群线程HTTP 200、业务code 0、total 3、3个唯一消息ID、断网事件仅1条、2名成员且账号作用域正确。本项证明手动刷新后的HTTP补读；WebSocket是临时通知，既有30秒轮询仅更新列表与统计，不能表述为持久事件重放或自动线程恢复。
+- v3结束已执行浏览器 `finish({keep:[]})`，隔离后端控制接口204正常停止，自己的Vite已停止。后端监督报告 `029-group-browser-backend-20261202-155743/` exit 0、232.785s，源码指纹无变化。
+
+## 当前SPA、Bridge与静态门禁
+
+- 首轮SPA全量161文件、1405测试中仅029新增导览键命名空间失败。导览改用 `setup.onboarding.page.channels.messagePolicyTitle/Hint`，九语言复制各自既有策略译文，未放宽测试。导览、策略、收件箱定向34项通过；修正后全量 `npm run test -- --maxWorkers=2` 为161文件、1405项通过，0失败，121.66s，日志 `029-final-spa-vitest-after-guide.log`。
+- SPA `npm run build` exit 0，Vite构建4.11s；`npx eslint src --max-warnings 80` exit 0，0错误、5项既有警告。日志分别为 `029-final-spa-build.log`、`029-final-spa-eslint.log`。导览TypeScript文件被现有ESLint配置跳过，不将该文件记为ESLint已检查。
+- Bridge `npm test` exit 0，113文件通过、1476项通过、7项跳过，17.16s；`npm run lint` exit 0，0错误、5项既有警告；`npm run build` exit 0。证据为 `029-final-bridge-vitest.log`、`029-final-bridge-eslint.log`、`029-final-bridge-build.log`、`029-final-bridge-build-lint.json`。跳过的服务端E2E仍不计为通过，构建不代表扩展已安装或实际平台已执行。
+- 严格API契约检查1299个前端调用全部匹配，后端2140条路由零未解析；五层检查1872个非测试Go文件零违规。后续静态检查批次23项中21项exit 0，原始命令与各项日志见 `029-final-static-continuation/summary.json`；该批次不能替代整个 `make audit`。
+- 批次中编码检查先发现029 Unicode边界测试的预期值含直接书写的替换字符。仅将该字符改为等值 `\ufffd` 转义，未修改测试语义、生产代码或基线；Bridge全量测试通过，重新执行编码门禁exit 0，见 `029-final-text-encoding-green.log`。
+- 未闭环静态项：`make audit` 在i18n `locale_orphans=1`、基线0处exit 2；独立枚举检查因 `message_status_enum` 未匹配到对应模型常量而exit 1。二者均保留真实失败，未修改无关词条、枚举或门禁判据。后续门禁的独立通过不将整个audit改记为通过。
+- 完整Go `make test-go` 已结束，exit 2、1286.261s，运行期间源码指纹未变化；实际输出为161个包通过、5个包失败、76个唯一顶层失败用例。证据目录 `029-final-test-go-20261202-161044/`，失败名单另存 `029-final-test-go-failed-names.txt`。命令输出不是Go JSON事件，监督summary的0计数不代表实际没有测试。失败包为channelgw、controller、model、repository、service；本轮结果保持失败，不继承此前build、vet、lint或定向通过结果。各次结果适用于共享工作树当时源码，不能当作干净检出验证。
+
+## 出站账号维度回归修复
+
+- 新增真实PostgreSQL回归，覆盖普通出站和审计两条写入路径：相同租户、渠道、事件、会话及方向下，不同账号分别持久化，同账号重报不能覆盖原文，审计行仍不可投递；另精确校验五张029新表的模块归属。修复前 `029-outbound-account-regression-red-20261202-163419/` exit 1、11.436s，两条写入均报SQLSTATE 42P10，五张表归属为空，源码指纹未变化。
+- 两条延迟出站写入的冲突列补齐 `account_id`，规范平台账号映射表归core、四张线索分析表归customer。组合复验 `029-outbound-account-regression-green-20261202-163521/` 中这些仓储及模型用例通过，但整个命令仍exit 1：CS06暴露另一条规范出站入口的旧冲突列，QQ夹具暴露显式ID种子与新建规范账号的序列冲突。没有把部分通过记成命令成功。
+- 针对规范出站入口另增回归，分别覆盖新建及已有其他账号行：不同账号允许同事件和同关联ID独立持久化，同账号重报保持原行，关联ID与群作用域漂移仍拒绝。`029-canonical-account-red-20261202-164016/` exit 1、10.728s：新建报42P10，已有其他账号行被错误判为scope mismatch，源码指纹未变化。
+- 规范出站的首次读取、冲突列及冲突后重读均补齐账号维度。QQ局部夹具补迁移映射表、显式持久映射及智能体/回复开关配置，再通过生产Resolver核验；生产默认值和公共身份夹具未放宽。组合复验 `029-canonical-account-green-20261202-164101/` exit 0、78.892s，25个顶层、含子例51项通过，零失败、零跳过，源码指纹未变化；包括CS06、QQ全链路、三条账号维度写入、原有复活/租户/审计终态保护及模块归属检查。本项不替代最新全量Go门禁。
+
+## 真实路由三步引导
+
+- ego-browser固定空间 `hivemtk-local`，真实Vue页面连接完整迁移、生产 `router.Setup` 的隔离后端；页面使用实际认证会话和账号数据，逐元素点击用户菜单、“重看本页引导”、两次“下一步”及“完成”。没有改写认证状态或向真实平台发送消息。
+- 三步分别为“渠道”“渠道账号”“群聊与单聊策略”，进度依次为1/3、2/3、3/3；实际高亮目标依次匹配渠道标签、账号卡片和策略说明。第三步完整显示四项默认关闭、群聊20条/单聊2条、回复与线索独立执行及绑定智能体的中文说明，无未解析翻译键。
+- 完成后浮层消失、策略说明仍可见，`hivemtk_onboarding_page_seen` 包含 `/channels/accounts`；本项仅证明本页引导完成，不推导全局引导已完成。证据为 `029-router-guide-step1.json`、`029-router-guide-step2.json`、`029-router-guide-step3.json`、`029-router-guide-step3.png`、`029-router-guide-completed.json`。
+- 本轮浏览器空间已关闭；隔离后端控制接口返回204，自己的Vite已停止。后端监督报告 `029-router-guide-backend-20261202-164535/` exit 0、249.164s，1项通过、零失败零跳过，源码指纹未变化。
+
+## SageX设备只读核验
+
+- 本机ADB可见一台Xiaomi M2101K9C，两个mDNS连接指向同一设备。仅查询安装包路径、包元数据及设备端APK散列，未安装、卸载、启动、清数据或切换账号。
+- 设备微信监听包和QQ监听包均已安装，但其APK SHA-256与本轮已有debug构建分别不同，且安装包不是debuggable。不能把“设备已有应用”当作当前029构建的运行时证据。
+- 具体包名、安装时间、设备端与本地APK散列及比较结果见 `029-sagex-device-installed-artifacts.json`。本次只读核验不覆盖真实采集、上传器断网恢复、来源账号验证或下行执行。
+
+## 最新Go门禁复核
+
+- 出站账号维度修复提交 `8a3fd6ab9` 后，`go build -p 1 ./...` exit 0、35.651s，报告 `029-current-go-build-20261202-165108/`；`make vet` exit 0、57.680s，报告 `029-current-go-vet-20261202-165300/`。两次运行期间源码指纹未变化，复核时5527个指纹文件与当前工作树一致。
+- `make lint` exit 2、25.477s，报告 `029-current-go-lint-20261202-165411/`，运行期间源码指纹未变化。golangci-lint 2.14.0 / Go 1.27.4报告45项 `unused`，与此前 `f136a0fcc` 阶段记录的45项相同；这不是构建失败，也不能据此将lint记为通过。
+- `run.tests=false` 是当前生产代码门禁的既定配置。正在按真实调用链核对旧模块门禁、旧线索历史/尾判/归档及测试引用；没有关闭unused、添加nolint或改为扫描测试来绕过问题。
+- 修复后的完整 `make test-go` 已由同一监督脚本启动，限制 `GOMAXPROCS=2`、`GOFLAGS=-p=1`，使用本机8217专用PostgreSQL。当前等待自动完成结果，不以build、vet或定向通过替代该结果；此前76个顶层失败的全量记录仍保留。
+- 知识图谱刷新再次exit 1，`029-current-graphify-refresh.log` 为 `ModuleNotFoundError: No module named 'graphify'`；未安装依赖，未宣称图谱已更新。
+
+## 任务与证据对应
+
+| 任务 | 已核对实现与证据 | 验收边界 |
+| --- | --- | --- |
+| T008、T009 | `TestAccountMessageGate_*` 的十个入口/身份/独立门禁场景，以及已有完整service回归；生产入口由规范账号策略决策 | 当前完整Go结果仍待复核，任务暂不勾选 |
+| T010、T011 | `lead_analysis_cycle_test.go` 的冻结收据、并发领取、失败重试、长周期、恢复分页和上界测试；提交 `a72a45c97`、`c7e15afdc` | 持久周期及服务端恢复契约，不替代实际客户端启动 |
+| T012 | `TestLeadAnalysisContext_*`、`TestLeadAnalysisBudget_*`、`TestLeadAnalysisProcess_*`；完整service回归及提交 `0f08b0fcb`、`ebaf71855`、`d8a566c65` | 完整冻结上下文、低信任昵称/群名及分块合并；模型/证据不完整不消费 |
+| T013—T016 | Bridge完整113文件、1476通过/7跳过；v4交付、取消等待、适配器隔离、队列与Unicode用例；提交 `4ab42002f`、`f136a0fcc` | 七项跳过不算通过；真实平台UI执行未验收 |
+| T017 | `../sagex/docs/029-inbox-reliability-evidence-2026-12-02.md`；微信239项、QQ224项，Gradle测试及debug构建通过 | Room/ACK/安装作用域/乱序契约；未安装本轮APK，不代表实际上传器或设备通过 |
+| T018 | v4出站真实HTTP/PostgreSQL/Bridge core、账号权限HTTP及入站故障验收；提交 `4ff552062`、`aa9eb2512`、`e04c84329`、`8a3fd6ab9` | 合成客户端及隔离路由，不替代真实平台或设备执行 |
+| T019 | 入站去重、稳定群键及分页回归，完整生产路由、真实Vue收件箱与断网证据 | 恢复网络后手动刷新HTTP补读；不声称自动线程恢复或WebSocket持久重放 |
+| T020 | 32账号、64并发、2048唯一消息，重报、事务回滚、ACK/许可丢失、SIGKILL及重启报告 | 仅本机隔离环境；吞吐、延迟及错误见对应实测表，不推导生产承诺 |
+| T022 | `029-fullrouter-browser-v2/`、`029-fullrouter-browser-v3/`、`029-router-guide-*` | 逐元素实际表单、收件箱与本页三步导览；隔离服务均已关闭 |
+
 ## 尚需闭环
 
 - 补齐真实平台执行、真实链路网络中断及完整应用启动恢复；现有跨进程验收分别覆盖Node交付客户端和隔离路由Go服务的SIGKILL，不能替代真实客户端或完整应用启动验收。旧随机ACK脚本不作为证据。
-- 完整管理端路由与真实后端联验、统一收件箱及时性及恢复、实际路由引导、SageX设备和账号身份边界。上述账号HTTP验收不能替代这些运行时验证。
+- SageX设备和可信来源账号身份边界；现有微信/QQ模块仅有采集上传端，没有下行执行器，安装UUID不能作为已验证来源账号。完整路由、上述真实后端页面及本页引导证据不能替代实际设备、上传器或平台执行验收。
 - 汇总最终Go全包、SPA、Bridge、SageX、迁移和静态门禁；审查共享工作树及已记录跳过项。定向通过不等于全量通过。
 - 完成上述验收后，再取得推送或发布等不可逆操作的明确批准。
