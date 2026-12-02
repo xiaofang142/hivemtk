@@ -1,5 +1,6 @@
 <script setup>
 import HeroSection from '../components/HeroSection.vue'
+import TechnicalReferenceOverview from '../components/TechnicalReferenceOverview.vue'
 import WhyHiveMTKSection from '../components/WhyHiveMTKSection.vue'
 import FeaturesSection from '../components/FeaturesSection.vue'
 import ArchitectureDiagram from '../components/ArchitectureDiagram.vue'
@@ -9,6 +10,7 @@ import WorkflowSection from '../components/WorkflowSection.vue'
 
 <template>
   <HeroSection />
+  <TechnicalReferenceOverview />
   <WhyHiveMTKSection />
   <FeaturesSection />
   <ArchitectureDiagram />

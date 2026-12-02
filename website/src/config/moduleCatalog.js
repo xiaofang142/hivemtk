@@ -1,0 +1,28 @@
+export const moduleCatalog = [
+  { key: 'core', name: '系统基座', category: 'base', summary: '账号权限、站点配置、审计与备份等系统运行基础能力。', depends: [] },
+  { key: 'customer', name: '客户中心', category: 'base', summary: '线索、客户档案、标签分层与身份归一。', depends: ['core'] },
+  { key: 'inbox', name: '会话工作台', category: 'base', summary: '统一收件箱、客服会话、坐席状态与快捷回复。', depends: ['core', 'customer'] },
+  { key: 'knowledge', name: '知识库', category: 'base', summary: '文档入库、分段检索、RAG 评测与对外知识 API。', depends: ['core'] },
+  { key: 'asset', name: '资产与话术', category: 'base', summary: '资产市场、资产包与话术能力。', depends: ['core', 'knowledge'] },
+  { key: 'llm-self', name: '自有模型接入', category: 'base', summary: '使用自有 API Key 接入模型并观测用量与成本。', depends: ['core'] },
+  { key: 'platform-link', name: '平台对接', category: 'base', summary: '平台心跳、模块下发与开通状态同步。', depends: ['core'] },
+  { key: 'ai-agent', name: 'AI 智能体', category: 'paid', summary: '智能体编排、工具调用、记忆与评测。', depends: ['core', 'customer', 'inbox', 'knowledge', 'llm-self'] },
+  { key: 'ai-sales', name: 'AI 销冠', category: 'paid', summary: '基于智能体的销售会话与业务策略能力。', depends: ['core', 'customer', 'inbox', 'llm-self', 'ai-agent'] },
+  { key: 'llm-cloud', name: '平台模型算力', category: 'paid', summary: '接入云端模型服务，由客户配置决定外部调用。', depends: ['core', 'llm-self'] },
+  { key: 'reach-auto', name: '营销自动化', category: 'paid', summary: '按规则执行触达任务与计划。', depends: ['core', 'customer'] },
+  { key: 'reach-sms', name: '短信触达', category: 'paid', summary: '短信渠道触达能力。', depends: ['core', 'customer', 'reach-auto'] },
+  { key: 'reach-email', name: '邮件触达', category: 'paid', summary: '邮件渠道触达能力。', depends: ['core', 'customer', 'reach-auto'] },
+  { key: 'reach-social', name: '社媒引流卡片', category: 'paid', summary: '社媒渠道触达能力。', depends: ['core', 'customer', 'reach-auto'] },
+  { key: 'reach-link', name: '短链活码', category: 'paid', summary: '链接与落地页触达能力。', depends: ['core'] },
+  { key: 'im-wecom', name: '企业微信', category: 'paid', summary: '企业微信相关接入与运营能力。', depends: ['core', 'customer', 'inbox'] },
+  { key: 'im-intl', name: '海外与协作 IM', category: 'paid', summary: '国际即时通讯渠道接入能力。', depends: ['core', 'customer', 'inbox'] },
+  { key: 'analytics', name: '数据分析', category: 'paid', summary: '运营数据统计、看板与分析。', depends: ['core', 'customer', 'inbox'] },
+  { key: 'experiment', name: '实验与预测', category: 'paid', summary: 'A/B 实验与流失预警等分析能力。', depends: ['core', 'customer', 'analytics'] },
+  { key: 'browser-automation', name: '浏览器自动化', category: 'paid', summary: '通过浏览器自动化执行私信或评论等动作。', depends: ['core', 'customer'] },
+  { key: 'geo', name: 'GEO 智能优化', category: 'paid', summary: '面向 AI 搜索可见性的内容与监控能力。', depends: ['core', 'knowledge'] },
+  { key: 'sales-crm', name: '销售工作台', category: 'paid', summary: '销售跟进、商机、报价与回款闭环。', depends: ['core', 'customer', 'ai-sales'] },
+  { key: 'approval', name: '审批与待办', category: 'paid', summary: '待办中心、审批流与人工任务分派。', depends: ['core'] },
+  { key: 'i18n', name: '多语言管理', category: 'paid', summary: '术语表与多语言监控能力。', depends: ['core'] },
+]
+
+export const moduleNames = Object.fromEntries(moduleCatalog.map(({ key, name }) => [key, name]))

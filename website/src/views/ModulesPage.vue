@@ -1,6 +1,7 @@
 <script setup>
 import PageHeader from '../components/PageHeader.vue'
 import { modulesPage as page, moduleCatalog } from '../config/content.js'
+import { moduleNames } from '../config/moduleCatalog.js'
 
 const baseModules = moduleCatalog.filter((m) => m.category === 'base')
 const paidModules = moduleCatalog.filter((m) => m.category === 'paid')
@@ -54,7 +55,7 @@ const paidModules = moduleCatalog.filter((m) => m.category === 'paid')
             <p>{{ $t(m.summary) }}</p>
             <div class="module-deps">
               <span class="deps-label">{{ $t('依赖') }}</span>
-              <span>{{ m.depends.length ? m.depends.map(d => $t(d)).join(' / ') : '-' }}</span>
+              <span>{{ m.depends.length ? m.depends.map(d => $t(moduleNames[d])).join(' / ') : '-' }}</span>
             </div>
           </article>
         </div>
@@ -73,7 +74,7 @@ const paidModules = moduleCatalog.filter((m) => m.category === 'paid')
             <p>{{ $t(m.summary) }}</p>
             <div class="module-deps">
               <span class="deps-label">{{ $t('依赖') }}</span>
-              <span>{{ m.depends.map(d => $t(d)).join(' / ') }}</span>
+              <span>{{ m.depends.map(d => $t(moduleNames[d])).join(' / ') }}</span>
             </div>
           </article>
         </div>

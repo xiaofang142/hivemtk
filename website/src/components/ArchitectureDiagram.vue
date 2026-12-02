@@ -2,10 +2,10 @@
 const layers = [
   {
     id: 'L1',
-    name: '接入层',
-    desc: '多渠道入口与协议适配',
+    name: '路由层',
+    desc: 'Router / 入口装配',
     items: [
-      { t: 'SageX / Bridge Gateway', s: 'POST /api/channelbus/gateway' },
+      { t: 'SageX / Bridge Gateway', s: 'POST /api/bridge/gateway' },
       { t: 'Webhook 回调', s: 'POST /api/webhook/:channel/:account_id' },
       { t: 'WebEmbed 访客消息', s: 'POST /api/chat/public/sessions/:session_id/messages' },
       { t: '管理端与业务 API', s: 'Vue user-web + /api/*' },
@@ -14,14 +14,14 @@ const layers = [
   },
   {
     id: 'L2',
-    name: '路由与控制层',
-    desc: 'Router / Controller',
+    name: '控制层',
+    desc: 'Controller / Bridge HTTP',
     items: [
       { t: '路由装配', s: 'internal/router' },
       { t: '参数解析与响应', s: 'internal/controller' },
       { t: '身份与租户校验', s: 'IdentifyCode / visitor_token / middleware' },
     ],
-    note: '缺少身份或租户上下文时 fail-closed',
+    note: '业务 Controller 位于 internal/controller；Bridge HTTP 入口位于 internal/bridge。',
   },
   {
     id: 'L3',
@@ -32,7 +32,7 @@ const layers = [
       { t: '入站归一', s: 'NormalizeInboundContract' },
       { t: '统一入口', s: 'InboxIngressService.HandleIngressMessage/Batch' },
       { t: '路由决策', s: '规则路由 / 人工 / 可选 AI 处理' },
-      { t: '出站编排', s: 'Outbox claim / commit / ack' },
+      { t: '出站编排', s: 'Outbox claim / ACK; commit: no HTTP route' },
     ],
     note: 'message_hub 是统一消息落点，inbox_conversations 是收件箱视图',
   },

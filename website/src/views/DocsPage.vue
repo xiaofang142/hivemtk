@@ -2,6 +2,9 @@
 import i18n from '@/i18n'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
+import { moduleCatalog } from '../config/moduleCatalog.js'
+import { technicalReference, reviewedAt, sourceRevision } from '../config/technicalReference.js'
+import ReferenceDetails from '../components/ReferenceDetails.vue'
 
 const route = useRoute()
 const activeSection = ref('architecture')
@@ -66,44 +69,17 @@ watch(
   }
 )
 
-const moduleBase = [
-  { key: 'core', name: i18n.global.t('系统基座'), summary: i18n.global.t('账号权限、站点配置、审计与备份等系统运行基础能力。'), deps: [] },
-  { key: 'customer', name: i18n.global.t('客户中心'), summary: i18n.global.t('线索、客户档案、标签分层与身份归一。'), deps: ['core'] },
-  { key: 'inbox', name: i18n.global.t('会话工作台'), summary: i18n.global.t('统一收件箱、客服会话、坐席状态与快捷回复。'), deps: ['core', 'customer'] },
-  { key: 'knowledge', name: i18n.global.t('知识库'), summary: i18n.global.t('文档入库、分段检索、RAG 评测与对外知识 API。'), deps: ['core'] },
-  { key: 'asset', name: i18n.global.t('资产与话术'), summary: i18n.global.t('资产市场、资产包与话术能力。'), deps: ['core', 'knowledge'] },
-  { key: 'llm-self', name: i18n.global.t('自有模型接入'), summary: i18n.global.t('使用自有 API Key 接入模型并观测用量与成本。'), deps: ['core'] },
-  { key: 'platform-link', name: i18n.global.t('平台对接'), summary: i18n.global.t('平台心跳、模块下发与开通状态同步；离线部署可保留基础能力。'), deps: ['core'] },
-]
-
-const moduleOptional = [
-  { key: 'ai-agent', name: i18n.global.t('AI 智能体'), summary: i18n.global.t('智能体编排、工具调用、记忆与评测。'), deps: ['core', 'knowledge', 'llm-self'] },
-  { key: 'ai-sales', name: i18n.global.t('AI 销冠'), summary: i18n.global.t('基于智能体的销售会话与业务策略能力。'), deps: ['core', 'customer', 'ai-agent'] },
-  { key: 'llm-cloud', name: i18n.global.t('云模型接入'), summary: i18n.global.t('接入云端模型服务，由客户配置决定外部调用。'), deps: ['core'] },
-  { key: 'reach-auto', name: i18n.global.t('自动触达'), summary: i18n.global.t('按规则执行触达任务与计划。'), deps: ['core', 'customer'] },
-  { key: 'reach-sms', name: i18n.global.t('短信触达'), summary: i18n.global.t('短信渠道触达能力。'), deps: ['core', 'customer', 'reach-auto'] },
-  { key: 'reach-email', name: i18n.global.t('邮件触达'), summary: i18n.global.t('邮件渠道触达能力。'), deps: ['core', 'customer', 'reach-auto'] },
-  { key: 'reach-social', name: i18n.global.t('社媒触达'), summary: i18n.global.t('社媒渠道触达能力。'), deps: ['core', 'customer', 'reach-auto'] },
-  { key: 'reach-link', name: i18n.global.t('链接触达'), summary: i18n.global.t('链接与落地页触达能力。'), deps: ['core', 'customer', 'reach-auto'] },
-  { key: 'im-wecom', name: i18n.global.t('企微接入'), summary: i18n.global.t('企业微信相关接入与运营能力。'), deps: ['core', 'customer', 'inbox'] },
-  { key: 'im-intl', name: i18n.global.t('国际 IM 接入'), summary: i18n.global.t('国际即时通讯渠道接入能力。'), deps: ['core', 'customer', 'inbox'] },
-  { key: 'analytics', name: i18n.global.t('数据分析'), summary: i18n.global.t('运营数据统计、看板与分析。'), deps: ['core', 'customer'] },
-  { key: 'experiment', name: i18n.global.t('实验与预测'), summary: i18n.global.t('A/B 实验与流失预警等分析能力。'), deps: ['core', 'customer', 'analytics'] },
-  { key: 'browser-automation', name: i18n.global.t('浏览器自动化'), summary: i18n.global.t('通过浏览器自动化执行私信或评论等动作。'), deps: ['core', 'customer'] },
-  { key: 'geo', name: i18n.global.t('GEO 智能优化'), summary: i18n.global.t('面向 AI 搜索可见性的内容与监控能力。'), deps: ['core', 'knowledge'] },
-  { key: 'sales-crm', name: i18n.global.t('销售工作台'), summary: i18n.global.t('销售跟进、商机、报价与回款闭环。'), deps: ['core', 'customer', 'ai-sales'] },
-  { key: 'approval', name: i18n.global.t('审批与待办'), summary: i18n.global.t('待办中心、审批流与人工任务分派。'), deps: ['core'] },
-  { key: 'i18n', name: i18n.global.t('多语言管理'), summary: i18n.global.t('术语表与多语言监控能力。'), deps: ['core'] },
-]
+const moduleBase = moduleCatalog.filter((module) => module.category === 'base')
+const moduleOptional = moduleCatalog.filter((module) => module.category === 'paid')
 </script>
 
 <template>
   <div class="docs-layout">
-    <button class="mobile-nav-toggle" @click="mobileNavOpen = !mobileNavOpen">
+    <button class="mobile-nav-toggle" :aria-expanded="mobileNavOpen" aria-controls="docs-navigation" @click="mobileNavOpen = !mobileNavOpen">
       <span>{{ mobileNavOpen ? $t('关闭目录') : $t('查看目录') }}</span>
     </button>
 
-    <aside class="docs-sidebar" :class="{ open: mobileNavOpen }">
+    <aside id="docs-navigation" class="docs-sidebar" :class="{ open: mobileNavOpen }" :aria-label="$t('技术说明')" @keydown.esc="mobileNavOpen = false">
       <div class="sidebar-inner">
         <div v-for="g in groups" :key="g.name" class="sidebar-group">
           <div class="sidebar-group-title">{{ g.name }}</div>
@@ -112,6 +88,7 @@ const moduleOptional = [
             :key="s.id"
             class="sidebar-link"
             :class="{ active: activeSection === s.id }"
+            :aria-current="activeSection === s.id ? 'location' : undefined"
             :href="'#' + s.id"
             @click.prevent="scrollTo(s.id)"
           >{{ s.title }}</a>
@@ -125,7 +102,14 @@ const moduleOptional = [
           <p class="docs-kicker">{{ $t('HiveMTK 技术文档') }}</p>
           <h1>{{ $t('架构、功能、业务逻辑、数据流与消息总线') }}</h1>
           <p class="docs-lead">{{ $t('本文面向企业技术评估者，基于当前 HiveMTK 用户端代码与消息总线文档整理。仅描述仓库中可核对的实现事实，不包含未经证实的性能承诺、价格信息或平台控制面能力。') }}</p>
+          <p>{{ $t('源码核对日期') }} <time :datetime="reviewedAt">{{ reviewedAt }}</time> · <code>{{ sourceRevision.slice(0, 9) }}</code></p>
         </header>
+
+        <aside class="note" aria-labelledby="route-status-title">
+          <h2 id="route-status-title">{{ $t('当前路由与契约缺口') }}</h2>
+          <p>{{ $t('本页按所列修订核对源码声明，不代表已通过部署环境联调。当前注册的是 /api/bridge/*；/api/channelbus/* 未注册。commit 控制器已实现，但尚未注册 HTTP 路由，因此不能把领取、许可、发送、确认描述为已经可用的完整闭环。') }}</p>
+          <p>{{ $t('router.go 仍保留 SSE 与 wake 路由引用；不能据旧文档宣称相关下行已完全退役。接入前须核对实际构建、路由与端到端行为。') }}</p>
+        </aside>
 
         <section id="architecture" class="doc-section">
           <h2>{{ $t('1. 架构模块') }}</h2>
@@ -150,6 +134,7 @@ const moduleOptional = [
             <div class="arch-card"><div class="arch-card-title">Repository</div><p>{{ $t('数据访问与 SQL/GORM 操作，不承载业务规则。') }}</p></div>
             <div class="arch-card"><div class="arch-card-title">Model</div><p>{{ $t('数据结构、表映射、模块注册与领域常量。') }}</p></div>
           </div>
+          <ReferenceDetails :blocks="technicalReference.architecture" />
         </section>
 
         <section id="modules" class="doc-section">
@@ -162,9 +147,9 @@ const moduleOptional = [
               <tbody>
                 <tr v-for="m in moduleBase" :key="m.key">
                   <td><code>{{ m.key }}</code></td>
-                  <td>{{ m.name }}</td>
-                  <td>{{ m.summary }}</td>
-                  <td>{{ m.deps.length ? m.deps.join(', ') : '-' }}</td>
+                  <td>{{ $t(m.name) }}</td>
+                  <td>{{ $t(m.summary) }}</td>
+                  <td>{{ m.depends.length ? m.depends.join(', ') : '-' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -176,14 +161,15 @@ const moduleOptional = [
               <tbody>
                 <tr v-for="m in moduleOptional" :key="m.key">
                   <td><code>{{ m.key }}</code></td>
-                  <td>{{ m.name }}</td>
-                  <td>{{ m.summary }}</td>
-                  <td>{{ m.deps.join(', ') }}</td>
+                  <td>{{ $t(m.name) }}</td>
+                  <td>{{ $t(m.summary) }}</td>
+                  <td>{{ m.depends.join(', ') }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p class="note">{{ $t('模块是否启用由租户模块状态和后端权限控制决定；前端菜单、接口、任务与工具应以模块绑定和后端校验为准。') }}</p>
+          <ReferenceDetails :blocks="technicalReference.modules" />
         </section>
 
         <section id="business-logic" class="doc-section">
@@ -200,13 +186,14 @@ const moduleOptional = [
           <h3>{{ $t('出站投递') }}</h3>
           <ol class="doc-list">
             <li>{{ $t('人工回复、AI 回复或系统动作生成出站消息，进入出站 outbox/消息投影。') }}</li>
-            <li>{{ $t('Bridge/SageX 等 HTTP 客户端轮询 GET /api/channelbus/outbox 获取待投递消息。') }}</li>
-            <li>{{ $t('客户端在执行平台发送前调用 POST /api/channelbus/outbox/commit 获取提交许可。') }}</li>
-            <li>{{ $t('平台发送完成后调用 POST /api/channelbus/outbox/ack 或 gateway action=ack 回执 delivered/failed/unknown。') }}</li>
+            <li>{{ $t('当前源码声明 GET /api/bridge/outbox 供 HTTP 客户端领取待投递消息。') }}</li>
+            <li>{{ $t('commit 控制器规定发送前校验许可，但当前路由未装配；此处说明契约，不能作为可直接调用的接入步骤。') }}</li>
+            <li>{{ $t('源码声明 POST /api/bridge/outbox/ack 或 gateway action=ack 接收 delivered/failed/unknown；确认应反映实际平台结果。') }}</li>
             <li>{{ $t('服务端根据 fence（tenant/platform/account/msg/conversation/claimed_at/push_attempts）校验 ack，避免过期或越权确认。') }}</li>
           </ol>
           <h3>{{ $t('WebEmbed 特殊逻辑') }}</h3>
           <p>{{ $t('WebEmbed 先创建/续接访客会话并签发 visitor_token。访客发送消息时写入 session_messages 作为聊天窗视图，同时报告到统一消息总线。聊天窗通过 GET messages?after_id=N 增量轮询消息；服务端对会话级操作校验 visitor_token 绑定的 channel、visitor、session。') }}</p>
+          <ReferenceDetails :blocks="technicalReference.businessLogic" />
         </section>
 
         <section id="data-flow" class="doc-section">
@@ -227,10 +214,10 @@ const moduleOptional = [
               <h3>{{ $t('出站数据流') }}</h3>
               <pre><code>{{ $t('人工/AI/系统生成回复') }}
   -> {{ $t('出站消息与投影记录') }}
-  -> GET /api/channelbus/outbox (claim)
-  -> POST /api/channelbus/outbox/commit (permit)
+  -> GET /api/bridge/outbox (claim)
+  -> {{ $t('commit 许可契约：当前无 HTTP 路由') }}
   -> {{ $t('客户端执行平台发送') }}
-  -> POST /api/channelbus/outbox/ack (delivered/failed/unknown)
+  -> POST /api/bridge/outbox/ack (delivered/failed/unknown)
   -> {{ $t('服务端校验 fence 并更新投递状态') }}</code></pre>
             </div>
           </div>
@@ -246,32 +233,34 @@ const moduleOptional = [
               </tbody>
             </table>
           </div>
+          <ReferenceDetails :blocks="technicalReference.dataFlow" />
         </section>
 
         <section id="message-bus" class="doc-section">
           <h2>{{ $t('5. 消息总线机制') }}</h2>
-          <p>{{ $t('消息总线的目标是把不同客户端协议收敛为统一入站语义。权威文档为 docs/architecture/MESSAGE_BUS.md；接口细节以当前 user-server 代码为准。') }}</p>
+          <p>{{ $t('消息总线把不同客户端协议收敛为统一入站语义。架构文档提供背景；与当前路由声明冲突的部分，以本页标注的源码差异为准。') }}</p>
           <div class="table-wrap">
             <table>
               <thead><tr><th>{{ $t('链路') }}</th><th>{{ $t('入口') }}</th><th>{{ $t('认证/身份') }}</th><th>{{ $t('处理特点') }}</th></tr></thead>
               <tbody>
-                <tr><td>SageX</td><td><code>POST /api/channelbus/gateway</code></td><td><code>X-Channel-Identify-Code</code></td><td>{{ $t('Android 端上报，action=report；按 event_id 返回 ack。') }}</td></tr>
-                <tr><td>Bridge</td><td><code>POST /api/channelbus/gateway</code></td><td><code>X-Channel-Identify-Code</code></td><td>{{ $t('浏览器扩展上报入站，轮询 outbox，commit 后发送，最后 ack。') }}</td></tr>
+                <tr><td>SageX</td><td><code>POST /api/bridge/gateway</code></td><td><code>X-Channel-Identify-Code</code></td><td>{{ $t('Android 端上报，action=report；按 event_id 返回 ack。') }}</td></tr>
+                <tr><td>Bridge</td><td><code>POST /api/bridge/gateway</code></td><td><code>X-Channel-Identify-Code</code></td><td>{{ $t('浏览器扩展对应上报、轮询和确认处理器；commit 路由尚未装配，客户端互通需单独验证。') }}</td></tr>
                 <tr><td>Webhook</td><td><code>POST /api/webhook/:channel/:account_id</code></td><td>{{ $t('渠道回调签名/账号绑定') }}</td><td>{{ $t('先写 webhook_events 可恢复队列，再异步适配为统一 ingress。') }}</td></tr>
                 <tr><td>WebEmbed</td><td><code>POST /api/chat/public/sessions/:session_id/messages</code></td><td><code>X-Channel-Identify-Code</code> + <code>X-Chat-Visitor-Id</code> + <code>X-Chat-Visitor-Token</code></td><td>{{ $t('访客会话消息写入 session_messages，同时报告到 message_hub；聊天窗增量轮询。') }}</td></tr>
               </tbody>
             </table>
           </div>
           <h3>{{ $t('统一契约') }}</h3>
-          <p>{{ $t('统一入站对象核心字段包括：event_id、channel、account_id、conversation_id、conversation_key、client_seq、occurred_at、sender_id、sender_name、sender_type、sender_avatar、content、msg_type、media_url、timestamp、is_group、group_id、group_name、content_hash、direction、history、extra。服务端会补齐缺失字段并执行归一化。') }}</p>
+          <p>{{ $t('Gateway 的 messages 使用 IngestMessage 线路字段：event_id、conversation_id、sender_id、sender_name、sender_type、msg_type、content、media_url、timestamp、history、extra 等；服务端绑定 channel 与 account_id，再完成归一化。内部会话键不应直接当作线路字段。') }}</p>
           <h3>{{ $t('可靠性与边界') }}</h3>
           <ul class="doc-list">
-            <li>{{ $t('出站传输使用 HTTP 轮询 + ack，不使用 WebSocket/SSE 作为渠道下行。') }}</li>
+            <li>{{ $t('本页详述 HTTP 轮询与 ACK 契约；SSE/wake 的遗留路由引用不作为已经退役或可用的证据。') }}</li>
             <li>{{ $t('Gateway report 按单条事件返回 accepted/duplicate/retry/rejected；客户端应按 event_id 处理。') }}</li>
             <li>{{ $t('Bridge outbox ack 支持 delivered/failed/unknown；unknown 不等同 delivered。') }}</li>
             <li>{{ $t('身份解析失败、租户不匹配、账号歧义或 fence 不匹配应被拒绝。') }}</li>
             <li>{{ $t('外部模型、Webhook 平台、浏览器站点等数据流向取决于客户配置，官网不应宣称所有部署形态都零外发。') }}</li>
           </ul>
+          <ReferenceDetails :blocks="technicalReference.messageBus" />
         </section>
 
         <section id="message-api" class="doc-section">
@@ -279,8 +268,8 @@ const moduleOptional = [
           <p>{{ $t('以下示例使用占位值，仅用于说明字段形状。生产环境请使用真实账号绑定的识别码，并通过 HTTPS 传输。不要在 URL、日志或前端示例中暴露真实凭据。') }}</p>
 
           <h3>{{ $t('6.1 Gateway 上报') }}</h3>
-          <p><code>POST /api/channelbus/gateway</code></p>
-          <pre><code>POST /api/channelbus/gateway
+          <p><code>POST /api/bridge/gateway</code></p>
+          <pre><code>POST /api/bridge/gateway
 X-Channel-Identify-Code: &lt;identify_code&gt;
 Content-Type: application/json
 
@@ -294,10 +283,10 @@ Content-Type: application/json
       "event_id": "evt_001",
       "conversation_id": "conv_001",
       "sender_id": "cust_001",
-      "sender_name": "张三",
+      "sender_name": "Visitor",
       "sender_type": "customer",
       "msg_type": "text",
-      "content": "你好",
+      "content": "Hello",
       "timestamp": 1760000000000
     }
   ]
@@ -312,7 +301,7 @@ Content-Type: application/json
 }</code></pre>
 
           <h3>{{ $t('6.2 Bridge Outbox 轮询') }}</h3>
-          <p><code>GET /api/channelbus/outbox?channel=wxwork&amp;account_id=acc_123&amp;delivery_protocol=4&amp;limit=50</code></p>
+          <p><code>GET /api/bridge/outbox?channel=wxwork&amp;account_id=acc_123&amp;delivery_protocol=4&amp;limit=50</code></p>
           <pre><code>{
   "status": "ok",
   "messages": [
@@ -323,8 +312,9 @@ Content-Type: application/json
       "msg_id": "msg_001",
       "conversation_id": "conv_001",
       "msg_type": "text",
-      "content": "已收到您的消息",
+      "content": "Message received",
       "is_ai_reply": false,
+      "created_at": "2026-12-02T11:59:59Z",
       "claimed_at": "2026-12-02T12:00:00Z",
       "push_attempts": 1
     }
@@ -332,7 +322,7 @@ Content-Type: application/json
 }</code></pre>
 
           <h3>{{ $t('6.3 Bridge Outbox Commit Permit') }}</h3>
-          <p><code>POST /api/channelbus/outbox/commit?channel=wxwork&amp;account_id=acc_123</code></p>
+          <p class="note">{{ $t('尚未注册 HTTP 路由：以下仅展示 BridgeOutboundController.Commit 的请求与响应契约，不提供可调用 URL。') }}</p>
           <pre><code>{
   "v": 4,
   "tenant_id": 1,
@@ -350,7 +340,7 @@ Content-Type: application/json
 }</code></pre>
 
           <h3>{{ $t('6.4 Bridge Outbox Ack') }}</h3>
-          <p><code>POST /api/channelbus/outbox/ack?channel=wxwork&amp;account_id=acc_123</code></p>
+          <p><code>POST /api/bridge/outbox/ack?channel=wxwork&amp;account_id=acc_123</code></p>
           <pre><code>{
   "v": 4,
   "items": [
@@ -375,7 +365,14 @@ Content-Type: application/json
   "duplicate_count": 0,
   "not_found_count": 0,
   "not_in_scope_count": 0,
-  "items": []
+  "items": [
+    {
+      "msg_id": "msg_001",
+      "conversation_id": "conv_001",
+      "status": "acked",
+      "terminal_status": "delivered"
+    }
+  ]
 }</code></pre>
 
           <h3>{{ $t('6.5 WebEmbed 访客消息') }}</h3>
@@ -387,7 +384,7 @@ X-Chat-Visitor-Token: &lt;visitor_token&gt;
 Content-Type: application/json
 
 {
-  "content": "请介绍一下产品部署方式",
+  "content": "How can I deploy HiveMTK?",
   "content_type": "text"
 }</code></pre>
           <p><code>GET /api/chat/public/sessions/:session_id/messages?after_id=123</code></p>
@@ -400,6 +397,7 @@ Content-Type: application/json
   }
 }</code></pre>
           <p class="note">{{ $t('WebEmbed 增量轮询单次最多返回 50 条；分页读取 page_size 最大 200。访客 token 由开会话接口签发，并绑定 channel、visitor、session。') }}</p>
+          <ReferenceDetails :blocks="technicalReference.messageApi" />
         </section>
       </div>
     </main>
@@ -443,7 +441,11 @@ code { font-family: var(--font-mono); font-size: 0.84em; background: rgba(255,25
 .arch-card { padding: 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .arch-card-title { font-weight: 700; color: var(--text); margin-bottom: 6px; font-family: var(--font-mono); font-size: 0.88rem; }
 .arch-card p { margin: 0; font-size: 0.84rem; line-height: 1.6; }
-.flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 12px 0 18px; }
+.flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; margin: 12px 0 18px; }
+.flow-card { min-width: 0; }
+.doc-section { overflow-wrap: anywhere; }
+.table-wrap:focus-visible, pre:focus-visible, .sidebar-link:focus-visible, .mobile-nav-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+pre { direction: ltr; text-align: left; }
 .flow-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 16px; }
 .flow-card h3 { margin-top: 0; }
 .flow-card pre { margin: 0; }
