@@ -60,11 +60,10 @@ curl http://localhost:8204/health
 
 主干分支是 **`master`**（本仓不存在 `main`）。
 
-- **内部成员**：直推 `master`（项目约定不走 PR 评审合并，见 CLAUDE.md 规则0），推
-  `gitee-upstream`（Gitee）与 `upstream`（GitHub）双远端。
-- **外部贡献者**：从 `master` 创建特性分支 `git checkout -b feature/<name>`，提交后开 PR。
+- 从最新 `master` 创建独立模块分支；每个细分功能模块单独开发、验证并定向提交，随即本地合并到 `master`，再运行主分支回归。失败时留在当前模块修复并重复集成验证，通过后才选择下一模块。
+- 不走 PR；分支与合并方式遵循 [Git 协作规则](docs/contribute/GIT_RULES.md)。整体验收后推送 `gitee-upstream`（Gitee）与 `upstream`（GitHub）双远端。
 
-两条路径的提交都要遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)
+所有提交都要遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)
 与下面的签名要求；推送前自测 `make inference-host-test`。
 
 ### 2.6 提交签名（DCO）与 commit 校验

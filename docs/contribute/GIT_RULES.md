@@ -3,15 +3,16 @@
 > 本文件为仓库 git 规则的唯一说明。配套 `.githooks/commit-msg` 钩子会自动校验提交信息，
 > `.gitattributes` 统一换行符，`.gitignore` 已覆盖依赖 / 密钥 / 构建产物 / IDE。
 
-最高规则（2026-12-01）：每完成一段可验证修改立即定向提交，提交前复核暂存差异，只提交本轮自己的文件或补丁；
-提交正文记录逐文件审核范围与真实验证结果。该规则覆盖旧的整任务一次提交约定，整体验收后再按本文件推送。
+最高规则（2026-12-02）：每完成一段可验证修改立即定向提交，提交前复核暂存差异，只提交本轮自己的文件或补丁；
+提交正文记录逐文件审核范围与真实验证结果。每个细分功能模块独立开发、验证并提交，随即合并到 `master`，在主分支完成回归验证后才开始下一模块；推送按本文件执行。
 
 ## 1. 分支模型
 
 - `master` 为主干（可直接部署），**禁止**未经评审直接推送破坏性提交。
 - 功能开发：`feature/<名称>`，如 `feature/system-user-unify`。
+- 每个可独立验收的细分功能模块使用独立工作分支；模块验证通过后立即合并到 `master`，再在主分支运行对应回归。回归失败时回到当前模块分支修复、重新合并和回归，通过后才开始下一模块。
 - 缺陷修复：`fix/<名称>`。
-- 合并采用 **Squash Merge** 或 **Rebase**，保持主干线性、提交信息规范。
+- 无分叉时使用 fast-forward 合并，保留已验证的分段提交；有分叉时先同步主分支、逐处解决冲突并重新验证，再合并。不得改写他人或已共享的提交。
 
 ## 2. 提交信息规范（Conventional Commits）
 
@@ -55,11 +56,11 @@ git config core.hooksPath .githooks
 
 > 例外：`scripts/inference-host/models.env` 为非敏感模型定义，已在 `.gitignore` 显式保留。
 
-## 5. 协作模式（最高指示：禁用 PR，成员直推）
+## 5. 协作模式（最高指示：模块级合并，禁用 PR）
 
 - **只使用两个仓库**：`gitee.com/xhpmayun/hivemtk` 与 `github.com/xiaofang142/hivemtk`，其他 forks 一律不用。
 - **禁止 PR 流程**：不发起 PR、不走评审合并。
-- 每次开发完成后将 `master` 直推上述两个 remote；推送前 `git fetch` 确认 fast-forward，分叉先 merge 再推。
+- 所有模块合并到 `master` 且主分支通过整体验收后，将 `master` 推送到上述两个 remote；推送前 `git fetch` 确认 fast-forward，分叉先 merge、复测再推。
 - 早期版本的 PR 条款已废止，仅保留 `.github/PULL_REQUEST_TEMPLATE.md` 文件本身以兼容历史。
 
 ## 6. 换行与编码
