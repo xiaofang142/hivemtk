@@ -22,6 +22,31 @@
 - 复核时五个相关Go文件的SHA-256均与上述完整service回归manifest一致，JSONL中八个相关顶层测试及其子例通过。本项为代码及既有运行证据复核，未重复启动重测试。
 - Bridge当前源码使用独立的 `OUTBOUND_PROTOCOL=4`，claim保留原始RFC3339Nano字符串；提交许可只发起一次请求，ACK可重试。持久恢复将prepared转failed，其他未决阶段转unknown，只补ACK。此项静态复核不能代替跨进程及真实HTTP验收。
 - 后续出站最终定向回归曾以exit 1结束，114.854s，运行期间Go源码未变化。repository、service、bridge、controller包通过，channelgw的四个CS06用例超时且均观察到模型调用为0；原负责会话继续定位。该次失败后build、vet、lint未执行，不能记录为通过。证据为临时目录的 `029-outbound-owned-final-summary.json`、同前缀regression manifest及JSONL。
+- 后续修复已提交 `f136a0fcc`。交接的最终回归506个顶层测试通过、1跳过，包含CS06与10项HTTP ACK栅栏；build、vet及8项静态检查退出0，lint退出2的45项均为既存unused问题。父会话已核对提交范围、报告与源码指纹。CS06通过依赖共享工作区中保留的其他会话夹具修改，不能表述为该提交的干净检出验证。证据为 `029-outbound-final-verified-summary.json`、对应manifest及 `029-outbound-final-commit.json`。
+
+## v4隔离HTTP、故障与并发验收
+
+- 命令：`GOMAXPROCS=2 go test -tags=integration -p 1 ./internal/controller -run '^TestBridgeOutboundAcceptance_' -count=1 -timeout=10m -json`。
+- 真实TCP连接生产Gin入口，使用独立PostgreSQL测试库和当前Bridge核心源码；执行器记录合成发送，未操作真实平台、DOM或客户会话。本项不覆盖管理端JWT、菜单授权、真实入站收件箱或SageX设备。
+- 结果：exit 0，23.110s，3个顶层测试、含子例6项通过，0失败、0跳过；运行期间所有纳入检查的Go及Bridge源码指纹无变化。
+- 32账号、64个并发轮询、2048条Unicode消息全部一次领取、一次许可、一次合成执行并持久为delivered；无重复、丢失或跨账号执行，4160个请求均200，非注入异常为0。客户端处理3.890s，约526.44条/秒、1069.32请求/秒。
+
+| 入口 | 请求数 | 完整响应体p50 / p95 / p99（ms） |
+| --- | --- | --- |
+| poll | 64 | 654.56 / 887.37 / 1135.52 |
+| commit | 2048 | 39.83 / 103.23 / 249.25 |
+| ACK | 2048 | 33.31 / 78.97 / 242.52 |
+
+| 故障 | 核验结果 |
+| --- | --- |
+| 服务端许可成功后丢弃响应 | commit仅1次、执行0次，最终unknown；再次轮询不执行 |
+| 服务端ACK成功后丢弃响应 | 执行1次、commit 1次、ACK 2次，最终delivered且本地settled |
+| 许可前执行器失败 | commit 0次、执行0次，最终failed，不再次交付 |
+| 许可后执行并SIGKILL | Go确认子进程被SIGKILL，数据库停在committing；新Node进程仅补unknown ACK，commit与执行均0次，磁盘累计执行仍为1次 |
+
+- 响应丢失在应用边界消费真实成功响应后抛错，不能表述为真实网络链路丢包。并发日志保存在内存，进程恢复用例同步落盘。
+- 并发结束Go heap-in-use约25.47MiB、Sys约62.86MiB、8个goroutine；Node结束RSS约218.28MiB。测试进程树采样峰值约780.48MiB，包含Go编译和Node客户端，不等于生产服务常驻占用。连接池最大32，累计等待15320次、86.646s；这是并发请求累计等待，不能作为单请求延迟。
+- 原始证据目录：`029-http-acceptance-run-20261202-140100/`，含 `manifest.json`、`summary.json`、`test.jsonl`、`resources.json`、`clients/concurrent/load-report.json`、各故障报告及恢复日志。报告目录位于上述临时证据根目录。
 
 ## 账号组件浏览器证据
 
@@ -68,8 +93,7 @@
 
 ## 尚需闭环
 
-- 闭环CS06定向回归失败及服务端出站最终生产差异，核验Bridge v4与 `committing → unknown` 的跨进程不重发契约。
-- 当前协议下隔离真实后端故障与承载验证，记录吞吐、延迟、错误、去重和资源数据；旧随机ACK脚本不作为证据。
+- 补齐真实平台执行、真实网络中断与服务进程重启边界；上述跨进程验收只覆盖Node客户端SIGKILL及恢复。旧随机ACK脚本不作为证据。
 - 真实后端账号接口与权限、统一收件箱及时性及恢复、实际路由引导、SageX设备和账号身份边界。
 - 汇总最终Go全包、SPA、Bridge、SageX、迁移和静态门禁；审查共享工作树及已记录跳过项。定向通过不等于全量通过。
 - 完成上述验收后，再取得推送或发布等不可逆操作的明确批准。
