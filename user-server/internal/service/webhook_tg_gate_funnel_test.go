@@ -19,6 +19,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -142,6 +143,9 @@ func TestRecheck_SystemEventRowDoesNotTriggerAI(t *testing.T) {
 func TestTriggerInboundAIGateGuardForTelegramGroups(t *testing.T) {
 	const token = "560:AAA-funnel-token"
 	ws, db := r49TGSetup(t, token, "gatebot")
+	testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+	seedPlatformReplyPolicy(t, db, 1, "telegram", "1", true, true)
+	ctx := tenant.WithTenantID(context.Background(), 1)
 	r49SeverTGAPI(t, ws)
 	r55SeedGate(t, db)
 	r55SeedMember(t, db, "701", false) // 待验证：进来了也该被挡
@@ -153,7 +157,7 @@ func TestTriggerInboundAIGateGuardForTelegramGroups(t *testing.T) {
 		Update("ai_agent_enabled", true).Error; err != nil {
 		t.Fatalf("开 AI 开关: %v", err)
 	}
-	if !ws.shouldTriggerAI(context.Background(), ChannelTelegram, "1") {
+	if !ws.shouldTriggerAI(ctx, ChannelTelegram, "1") {
 		t.Fatal("前置不成立：账号 AI 开关没生效，本用例的 0 次读数分不清被谁挡下")
 	}
 
@@ -177,20 +181,19 @@ func TestTriggerInboundAIGateGuardForTelegramGroups(t *testing.T) {
 		<-drainDone
 	})
 
-	ctx := context.Background()
 	// ① 门控群 + 未验证发言人
 	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "-100", "701", "有人吗", "r55-f-unverified",
-		WithGroup("-100", "三人行 — 泛技术交流"))
+		WithAccountNamespace(AccountNamespacePlatform), WithGroup("-100", "三人行 — 泛技术交流"))
 	// ② 门控群 + 已放行发言人（正对照：漏斗是活的）
 	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "-100", "702", "群主在吗", "r55-f-verified",
-		WithGroup("-100", "三人行 — 泛技术交流"))
+		WithAccountNamespace(AccountNamespacePlatform), WithGroup("-100", "三人行 — 泛技术交流"))
 	// ③ 同一个未验证的人改在私聊说话：互锁只管群，不该把私聊一起封掉
-	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "701", "701", "验证码呢", "r55-f-private")
+	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "701", "701", "验证码呢", "r55-f-private", WithAccountNamespace(AccountNamespacePlatform))
 	// ④ 私聊会话 id 上"恰好也有门控+待验证台账"的形状：守卫的覆盖面按 IsGroup 划，
 	//    不看会话 id 长得像什么。删掉 IsGroup 判定只会在这条腿上露馅（③ 的会话 id 是
 	//    正数用户 id， MemberUnverified 查不到门控照样放行 ⇒ ③ 单独不足以钉住这个条件）。
 	r55SeedPrivateShapedGate(t, db, "7031")
-	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "7031", "7031", "在吗", "r55-f-private-gated")
+	ws.TriggerInboundAI(ctx, string(ChannelTelegram), "1", "7031", "7031", "在吗", "r55-f-private-gated", WithAccountNamespace(AccountNamespacePlatform))
 
 	if closeErr := w.Close(); closeErr != nil {
 		t.Fatalf("关闭写端失败：%v", closeErr)

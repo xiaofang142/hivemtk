@@ -715,6 +715,15 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		return
 	}
 
+	policy.scope.CanonicalAccountID = policy.decision.Account.ID
+	ctx, err = s.accountReplyContext(ctx, policy.scope)
+	if err != nil {
+		return
+	}
+	if ctx.Value(accountReplyContextKey{}).(accountReplyPolicy).decision.AgentID != agentCtx.AgentID {
+		return
+	}
+
 	parentCtx := context.WithoutCancel(ctx)
 	if c := tracing.CarrierFromContext(ctx); c != nil {
 		parentCtx = tracing.WithCarrier(parentCtx, c)
@@ -810,6 +819,13 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 			Err(err).
 			Str("event_id", p.EventID).
 			Msg("orchestrator handle failed after retries")
+		return
+	}
+	ctx, err = s.accountReplyContext(ctx, policy.scope)
+	if err != nil {
+		return
+	}
+	if ctx.Value(accountReplyContextKey{}).(accountReplyPolicy).decision.AgentID != agentCtx.AgentID {
 		return
 	}
 	dispositionClosed = true

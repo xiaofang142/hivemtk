@@ -63,7 +63,7 @@ func md05DriveIngressAndAI(t *testing.T, ws *WebhookService, evt, conv, cust, co
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: content, MessageID: evt,
-		}, nil)
+		}, boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false))
 }
 
 // TestMD05_ConsumerContract_KnowledgeHit_ApprovedOutputs 命中：调用者从出站行
@@ -311,6 +311,7 @@ func TestMD05_ConsumerContract_CtxCancelled_NoWrites(t *testing.T) {
 		ws.replySem <- struct{}{}
 	}
 	canceledCtx, cancel := context.WithCancel(ctx)
+	replyAgent := boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false)
 	cancel()
 	ws.runAIGeneration(canceledCtx, ChannelDouyin, c01AccountA1,
 		&ParsedPayload{EventID: evt, Sender: cust, Content: c01Question},
@@ -318,7 +319,7 @@ func TestMD05_ConsumerContract_CtxCancelled_NoWrites(t *testing.T) {
 		&IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: cust, Content: c01Question, MessageID: evt,
-		}, nil)
+		}, replyAgent)
 
 	out := c01OutboundRows(t, database, conv)
 	if len(out) != 0 {

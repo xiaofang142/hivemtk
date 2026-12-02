@@ -67,6 +67,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 	conv1, sender1, evt1 := "cs04-conv-race-1", "cs04-openid-race-1", "cs04-evt-race-1"
 	hubMsg := c01InboundHub(evt1, conv1, sender1, c01AccountA1, c01Question)
 	p := &ParsedPayload{EventID: evt1, Sender: sender1, Content: c01Question}
+	replyAgent := boundReplyAgentForTest(t, ws, ctx, ChannelDouyin, c01AccountA1, false)
 	releaseReplyClaimForTest(t, evt1)
 	done := make(chan struct{})
 	go func() {
@@ -74,7 +75,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 		ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p, hubMsg, &IncomingContext{
 			Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 			SenderID: sender1, OneID: sender1, Content: c01Question, MessageID: evt1,
-		}, nil)
+		}, replyAgent)
 	}()
 	cs04WaitFor(t, "AI 腿进入引擎（生成窗口开启）", entered)
 
@@ -144,7 +145,7 @@ func TestCS04_TakeoverDuringAIGeneration_PreSendLockCheck(t *testing.T) {
 	ws.runAIGeneration(ctx, ChannelDouyin, c01AccountA1, p2, hubMsg2, &IncomingContext{
 		Platform: model.Platform(c01Channel), AccountID: c01AccountA1,
 		SenderID: sender2, Content: c01Question, MessageID: evt2,
-	}, nil)
+	}, replyAgent)
 
 	var out2 []*model.MessageHub
 	if err := db.Where("conversation_id = ? AND direction = ?", conv2, "outbound").Find(&out2).Error; err != nil {

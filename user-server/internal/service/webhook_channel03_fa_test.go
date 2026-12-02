@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 )
 
 // FA-CHANNEL-03：统一 webhook 分发持久化失败不得降级后标处理成功。
@@ -20,8 +22,16 @@ import (
 // 各恰好一次，不能仅检查旧留痕行。本用例用 dispatchChannelFn 假分发 + newD03DispatchDB
 // 隔离库注入失败，不连任何真实渠道。
 func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
-	db := newD03DispatchDB(t)
+	db := testutil.NewTestDB(t, &model.WebhookEvent{}, &model.IntegrationAccount{}, &model.MessageHub{},
+		&model.InboxConversation{}, &model.CustomAccount{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.PlatformChannelAccount{}, &model.AIAgent{})
+	ctx := tenant.WithTenantID(context.Background(), 1)
+	if err := db.WithContext(ctx).Create(&model.CustomAccount{TenantID: 1, AccountName: "fa-c03", Status: 1, AIAgentEnabled: true}).Error; err != nil {
+		t.Fatalf("seed custom account: %v", err)
+	}
+	seedPlatformReplyPolicy(t, db, 1, "custom", "1", true, false)
 	svc := NewWebhookService()
+	svc.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
 	// AI 派工计数钉在全局总线上：triggerSalesEngine 第一句就是 PublishCustomerMessage，
@@ -72,7 +82,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 	}
 
 	// ---- 阶段 1：分发失败 ----
-	svc.handleJob(context.Background(), job)
+	svc.handleJob(ctx, job)
 
 	// 必须保持未处理（可恢复），留给恢复扫描器重投。
 	fresh := model.WebhookEvent{}
@@ -103,7 +113,7 @@ func TestFAChannel03_DispatchFailureStaysRecoverableThenRecovers(t *testing.T) {
 
 	// ---- 阶段 2：恢复重投，分发成功 ----
 	fail = false
-	svc.handleJob(context.Background(), &webhookJob{
+	svc.handleJob(ctx, &webhookJob{
 		event:   &fresh,
 		raw:     []byte("{}"),
 		channel: ChannelCustom,

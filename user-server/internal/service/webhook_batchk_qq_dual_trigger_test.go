@@ -9,6 +9,8 @@ import (
 
 	"hivemtk-user/internal/event"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
 )
 
 // 批K：QQ 入站的 AI 触发归属只有一处——dispatchQQ → 中台 Ingress（aiTrigger=TriggerInboundAI），
@@ -70,13 +72,17 @@ func batchKQQGroupEvent(evtID, content string) []byte {
 
 func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	db := setupQQDB(t)
+	testutil.ResetSchema(t, db, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{}, &model.AIAgent{})
+	ctx := customEditionContext(tenant.WithTenantID(context.Background(), 1))
 	if err := db.Create(&model.QQAccount{
 		AccountName: "批K双触发号", AppID: "app-k-dup", AppSecret: "sec-k-dup",
 		WebhookSecret: "wh-k-dup", Status: 1, WebhookEnabled: true, AIAgentEnabled: true,
 	}).Error; err != nil {
 		t.Fatalf("seed qq account: %v", err)
 	}
+	seedPlatformReplyPolicy(t, db, 1, "qq", "1", true, true)
 	ws := NewWebhookService()
+	ws.SetAgentBindingService(ctx, NewChannelAgentBindingService())
 	t.Cleanup(func() { ws.Stop(context.Background()) })
 
 	tr := &fakeAITrigger{}
@@ -88,15 +94,15 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 
 	// 前提 1：守卫只有在 triggerAI 本应为 true 时才有牙齿，所以必须先把它成立的条件钉住。
 	ws.SetSalesEngine(context.Background(), &SalesEngine{})
-	if !ws.shouldTriggerAI(context.Background(), ChannelQQ, "1") {
+	if !ws.shouldTriggerAI(ctx, ChannelQQ, "1") {
 		t.Fatal("前置不成立：QQ 账号的 AI 开关没生效，守卫这一格无从判定（后面的 0 次断言没有意义）")
 	}
 
 	// 正例腿（先跑）：证明总线接缝是活的，否则下面的 0 次分不清是守卫挡下了还是根本没接上。
 	// 空正文 ⇒ 引擎在 `user_message is empty` 处返回，不碰 LLM。
-	ws.triggerSalesEngine(context.Background(), ChannelQQ, "1",
-		&ParsedPayload{EventID: "k-control"},
-		&model.MessageHub{Platform: "qq", ConversationID: "k-control-conv"})
+	ws.triggerSalesEngine(ctx, ChannelQQ, "1",
+		&ParsedPayload{EventID: "k-control", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}},
+		&model.MessageHub{Platform: "qq", AccountID: "1", ConversationID: "k-control-conv"})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && salesEntry() == 0 {
 		time.Sleep(20 * time.Millisecond)
@@ -117,7 +123,7 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	}
 
 	// 生产入口是 Receive → 队列 → handleJob；这里直调 handleJob，被测判据就在该函数体内。
-	ws.handleJob(context.Background(), &webhookJob{event: evt, raw: raw, channel: ChannelQQ, account: "1"})
+	ws.handleJob(ctx, &webhookJob{event: evt, raw: raw, channel: ChannelQQ, account: "1"})
 
 	// 到达见证：message_hub 落在 dispatch 之后、AI 触发判定之前。缺了这一步，
 	// 「0 次触发」也可能只是 handleJob 中途 return（非消息事件 / dispatch 失败）。
@@ -149,19 +155,21 @@ func TestBatchK_QQHandleJobDoesNotDoubleTriggerAI(t *testing.T) {
 	// 抖音走 default 分支（无账号级 AI 开关，shouldTriggerAI 直接放行），不碰任何家账号表。
 	dyEvtID := fmt.Sprintf("k-dy-%d", time.Now().UnixNano())
 	dyBase := salesEntry()
+	dyAccountID := seedCanonicalBridgeOutboundAccount(t, db, 1, "douyin", "batch-k-douyin")
+	seedCanonicalReplyPolicy(t, db, 1, dyAccountID, true, false)
 	dyEvt := &model.WebhookEvent{
 		Platform: string(ChannelDouyin), EventID: dyEvtID, EventType: "message",
-		AccountID: "1", RawData: `{"event_id":"` + dyEvtID + `"}`, Processed: false,
+		AccountID: dyAccountID, RawData: `{"event_id":"` + dyEvtID + `"}`, Processed: false,
 	}
 	if err := db.Create(dyEvt).Error; err != nil {
 		t.Fatalf("seed douyin event: %v", err)
 	}
-	ws.handleJob(context.Background(), &webhookJob{
-		event: dyEvt, raw: []byte(`{"event_id":"` + dyEvtID + `"}`), channel: ChannelDouyin, account: "1",
+	ws.handleJob(ctx, &webhookJob{
+		event: dyEvt, raw: []byte(`{"event_id":"` + dyEvtID + `"}`), channel: ChannelDouyin, account: dyAccountID,
 		payload: &ParsedPayload{EventID: dyEvtID, EventType: "message", Sender: "u-k-dy", ChatID: "c-k-dy"},
 	})
 	var dyHub int64
-	if err := db.Model(&model.MessageHub{}).Where("account_id = ? AND sender_id = ?", "1", "u-k-dy").Count(&dyHub).Error; err != nil {
+	if err := db.Model(&model.MessageHub{}).Where("account_id = ? AND sender_id = ?", dyAccountID, "u-k-dy").Count(&dyHub).Error; err != nil {
 		t.Fatalf("count douyin hub: %v", err)
 	}
 	if dyHub == 0 {
