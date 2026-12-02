@@ -256,12 +256,26 @@
 
 - `029-uploader-final-review-20261202-192219/` 中层边界检查1871个非测试Go文件、零命中；裸goroutine检查2715个文件、零命中；新增Go测试gofmt及两仓差异检查均通过。两仓知识图谱刷新仍为 `ModuleNotFoundError: No module named 'graphify'`，未安装依赖或宣称刷新成功。
 - 该轮独立架构检查exit 1，仅报029早先提交 `5eb1a6e98` 中 `account_message_gate_repository_test.go` 的冗余后缀。仅改名为 `account_message_gate_safety_test.go`，内容逐字节不变，SHA-256均为 `16e1b0ffb121041f1d9f9014a756237e28d5ca771d50e55cb795ef84cd4c2113`，未修改门禁或测试断言。复验 `029-policy-naming-architecture-20261202-192605/` exit 0、34.944s，保留四项既有Service接口启发式警告，不记为零警告。
-- 改名后的五项顶层回归 `029-policy-naming-regression-20261202-193122/` exit 0、29.923s，5顶层/12含子例通过、零失败/跳过、源码指纹无漂移；覆盖仓储不可用、身份解析失败或漂移、回复与线索绑定独立、回复仓储故障及多租户缺租户时默认关闭。改名归一化后，当前Go/Bridge源码与完整Go回归的唯一差异为随后新增、另行通过实际运行及vet的SageX integration测试文件。
+- 改名后的五项顶层回归 `029-policy-naming-regression-20261202-193122/` exit 0、29.923s，5顶层/12含子例通过、零失败/跳过、源码指纹无漂移；覆盖仓储不可用、身份解析失败或漂移、回复与线索绑定独立、回复仓储故障及多租户缺租户时默认关闭。该轮复核时，改名归一化后的Go/Bridge源码与完整Go回归仅差随后新增、另行通过实际运行及vet的SageX integration测试；后续Bridge验收新增文件及结果见下节，不沿用旧指纹覆盖新文件。
 - SageX两项新测试及更新后的证据文档已定向本地提交 `cce951e`；提交前核对与完整Gradle验证的源码及构建配置指纹一致，提交后三文件均入库、SageX工作树干净。未推送或发布。
+
+## Bridge七项E2E修复与实际后端验收
+
+- 既有 `p3h-e2e.test.js` 在模块收集时以初始false计算 `it.skipIf`，稍后 `beforeAll` 的健康检查无法撤销跳过。`029-bridge-e2e-skip-reproduction-20261202-193704/` 中临时健康服务实际返回200，但七项仍跳过、两个本地测试通过，仅一条GET `/healthz`，没有业务请求。按九项实际执行、零跳过的断言检查该结果明确失败；该复现不能解释为后端不可达。
+- 已将这七个过时场景对齐当前认证和v4契约，保留目标白名单及两个本地协议测试：显式配置才启用；有配置时健康失败即失败，不再静默跳过。实际使用Bridge的 `getOutbox`、`commitOutbox` 和 `ackOutbox`，要求领取非空消息及完整七字段claim，校验上报重报、提交许可、正常/重复/不存在/过期ACK、识别码、账号/租户边界和旧协议拒绝。旧X-Request-Id场景没有有效回显断言，本段不宣称溯源透传通过。
+- 新增 `TestInboxPolicyBridgeHTTPAcceptance`，复用完整迁移、实际JWT登录、账号API和生产路由，创建两个租户的三个隔离账号及同ID出站行。仅在 `BRIDGE_HTTP_ACCEPTANCE=1` 时执行，要求Vitest九项全部通过、零跳过，同时核验持久状态、其他作用域未消费及收件箱HTTP补读。子进程失败使用非致命断言，独立检查继续执行，整个用例仍保持失败；不会把部分结果折算为整体验收通过。临时配置含测试识别码，使用0600权限并随测试清理；报告另存本次JS源码散列，补足Go监督器不覆盖Bridge测试目录的边界。
+- 首轮 `029-bridge-http-red-20261202-194502/` 因新夹具误用模型字段而编译失败，已修正，不作为预期断言失败的RED证据。等待其他会话Go任务正常结束后的 `029-bridge-http-red-20261202-195425/` 实际运行的是修复后的JS，9项中4通过、5失败、零跳过，不将目录名当作旧跳过实现的RED证据；其中夹具正文相同触发业务去重，现改为两条不同正文。MessageHub应为 `received`，收件箱来源状态才是 `complete`，两者分别断言。
+- 最新实际后端报告 `029-bridge-http-final-blocked-20261202-200043/` exit 1、20.242s，Go一项顶层失败、零跳过，源码无漂移；子进程9项全部实际进入、5通过/4失败/零跳过。认证上报两条 `accepted`、相同事件重报两条 `duplicate` 通过；缺失或错误识别码401、跨账号/租户请求403及未知渠道400通过。出站领取失败后，许可与ACK相关场景缺少claim而继续失败，不能记为许可、交付或ACK通过。
+- 阻断原因已定位：账号API成功创建绑定 `tenant_id=0` 全局 `douyin` 预设渠道的租户账号，但 `NewBridgeAccountOutboundAuthorizerWithRepositories` 对该渠道调用仅按租户查询的 `ChannelRepository.GetByID`，未命中全局渠道而返回403 `account_channel_mismatch`。该账号的出站行保持 `pending`、领取次数0；本轮未执行平台发送。授权器文件有其他会话在途修改，未改写该文件，也未改用租户私有渠道夹具绕开问题；须汇合全局渠道可见性修复并重跑这项验收。
+- 同一失败用例中独立继续的数据库与实际收件箱HTTP断言通过：仅两条唯一入站、正文及emoji完整、MessageHub为 `received`；对正确租户和账号的会话列表及消息补读均200，两条不同消息的来源状态均 `complete`；另一租户读取同一会话404。其他账号与租户的同ID出站行未领取、未确认。这些局部结果不改变该用例整体失败状态。
+- 最新完整Bridge复验 `029-bridge-http-web-final-20261202-195839/` 中测试、lint、构建均exit 0，分别27.705s、2.199s、0.557s：1483项中1476通过、7项显式集成跳过、零失败；lint为0错误、5项既有unused警告。源码、测试、脚本及构建配置指纹无漂移。普通全量未配置隔离端点，不能记为零跳过或实际后端验收通过。
+- 新增用例后 `go vet -tags=integration ./...` 报告 `029-bridge-http-go-vet-20261202-195816/` exit 0、19.207s；`go build ./...` 报告 `029-bridge-http-go-build-20261202-195835/` exit 0、50.245s，两次源码无漂移。随后只调整新测试失败时继续独立检查的控制流，最终 `go vet -tags=integration ./internal/router` 报告 `029-bridge-http-final-router-vet-20261202-200104/` exit 0、2.804s、源码无漂移；不将此前165包全量结果当作新验收已经通过。
+- 最终静态复核 `029-bridge-http-final-static-20261202-200313/` 的层边界、裸goroutine、架构、gofmt、JS语法和差异检查均exit 0，架构检查42.056s，两个本轮测试文件散列不变。graphify仍exit 1、缺少模块，不记为通过；静态绿色不抵消上述实际后端失败。
+- 提交前再次比对实际后端报告的Go/Bridge源码指纹，本轮两个测试文件仍完全相同；共享树中的 `internal/repository/message_hub_inbox_ctx.go` 与 `internal/service/inbox_ingress.go` 已由并行工作继续修改。本轮保留这些变化，以上运行结果均对应各自记录的源码快照，不据此宣称当前共享工作树全量通过；全局渠道授权修复汇合后须在届时快照重跑实际后端验收。
 
 ## 尚需闭环
 
 - 补齐真实平台执行、设备真实链路网络中断及完整应用启动恢复；现有跨进程验收覆盖Node交付客户端和隔离路由Go服务的SIGKILL，新增SageX验收覆盖实际TLS断连和Room关闭重开，均不能替代完整应用冷启动或实际平台执行。旧随机ACK脚本不作为证据。
 - SageX设备、生产DI/Keystore和可信来源账号身份边界；微信/QQ模块仅有采集上传端，没有下行执行器，安装UUID不能作为已验证来源账号。实际上传器到隔离生产后端已通过，设备采集和真实平台执行仍未验收。
-- Go全包、SPA、Bridge、SageX、迁移及静态证据已分段记录，继续审查共享工作树、Bridge七项服务端E2E等跳过项；浏览器证据仍仅证明断网后手动HTTP补读，不证明自动线程恢复或持久WebSocket重放。T021、T023保持未完成。
+- Go全包、SPA、Bridge、SageX、迁移及静态证据已分段记录；Bridge九项实际执行已暴露全局渠道绑定账号出站403，必须修复并重新完成许可、交付和ACK验收。浏览器证据仍仅证明断网后手动HTTP补读，不证明自动线程恢复或持久WebSocket重放。T021、T023保持未完成。
 - 完成上述验收后，再取得推送或发布等不可逆操作的明确批准。
