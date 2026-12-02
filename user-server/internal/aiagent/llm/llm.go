@@ -5,18 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/aiagent/providerpool"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// LLMConfig LLM配置
 type LLMConfig struct {
 	APIKey           string
 	BaseURL          string
@@ -37,41 +36,35 @@ type LLMConfig struct {
 	ToolChoice       string
 	Messages         []ChatMessage
 
-	// Source provider 来源："" / "self" = 商户自带 Key（直连厂商）；
-	// "platform" = 平台垫资（**不直连**，改走平台代理）。
-	//
-	// 为什么在这里分而不是在 dispatcher 分：真正发 HTTP 的是 LLMService.callProvider，
-	// 分在 dispatcher 就得把整条报文的构造逻辑复制一份到代理路径上，两份很快会漂移。
-	Source string
-	// ProviderName provider 标识。代理路径用它寻址平台侧的真实 provider
+	Source       string
 	ProviderName string
-	// Scenario / AgentID / UserID / TraceIDID 计量归因上下文，代理路径会带上
-	Scenario string
-	AgentID  string
-	UserID   string
-	TraceID  string
+	Scenario     string
+	AgentID      string
+	UserID       string
+	TraceID      string
 
-	// ExecutionScenarioID 隔离执行链；DispatchScenario 仅路由/计费。
+	RouteMode               string
+	ProviderContinuationRef string
+	AllowPrivateBaseURL     bool
+	MaxRequestBytes         int64
+
 	ExecutionScenarioID   string
 	LLMSessionRef         string
 	RequestIdempotencyKey string
 	PromptPrefixHash      string
 }
 
-// ToolDefinition OpenAI 兼容的工具定义
 type ToolDefinition struct {
 	Type     string             `json:"type"`
 	Function ToolFunctionSchema `json:"function"`
 }
 
-// ToolFunctionSchema 工具函数 schema
 type ToolFunctionSchema struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Parameters  map[string]any `json:"parameters"`
 }
 
-// ChatMessage 通用对话消息（支持 user/assistant/tool/system 角色）
 type ChatMessage struct {
 	Role       string     `json:"role"`
 	Content    string     `json:"content,omitempty"`
@@ -80,20 +73,17 @@ type ChatMessage struct {
 	Name       string     `json:"name,omitempty"`
 }
 
-// ToolCall OpenAI 兼容的工具调用结构
 type ToolCall struct {
 	ID       string           `json:"id"`
 	Type     string           `json:"type"`
 	Function ToolCallFunction `json:"function"`
 }
 
-// ToolCallFunction 工具调用 function 部分
 type ToolCallFunction struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
 
-// LLMServiceInterface LLM服务接口
 type LLMServiceInterface interface {
 	Generate(ctx context.Context, config *LLMConfig, prompt string) (string, error)
 	GenerateWithTools(ctx context.Context, config *LLMConfig, prompt string) (*GenerateResult, error)
@@ -102,28 +92,21 @@ type LLMServiceInterface interface {
 	GetDefaultConfig() *LLMConfig
 }
 
-// LLMService LLM服务实现
-// 支持 OpenAI 兼容协议（OpenAI/Azure OpenAI/DeepSeek/通义千问/Moonshot 等）
 type LLMService struct {
-	httpClient *http.Client
+	httpClient    *http.Client
+	guardedClient *http.Client
 }
 
-// DefaultLLMHTTPTimeout LLM 客户端 HTTP 请求默认超时的代码兜底。
 const DefaultLLMHTTPTimeout = 180 * time.Second
 
 var defaultHTTPTimeout = DefaultLLMHTTPTimeout
 
 var defaultHTTPTimeoutProvider func() time.Duration
 
-// SetDefaultHTTPTimeoutProvider 注入 LLM 客户端 HTTP 默认超时；传 nil 视为不注入。
-// 与下面的包级变量并存：变量供历史调用点与测试直接改，provider 供参数中心注入；
-// DefaultHTTPTimeout() 会优先走 provider。
 func SetDefaultHTTPTimeoutProvider(fn func() time.Duration) {
 	defaultHTTPTimeoutProvider = fn
 }
 
-// DefaultHTTPTimeout 生效的 LLM 客户端 HTTP 请求超时。非正值一律回落兜底——
-// 0 表示不超时，一个卡住的上游会把 worker 永久占住。
 func DefaultHTTPTimeout() time.Duration {
 	if p := defaultHTTPTimeoutProvider; p != nil {
 		if d := p(); d > 0 {
@@ -140,12 +123,12 @@ func setDefaultHTTPTimeout(d time.Duration) {
 	defaultHTTPTimeout = d
 }
 
-// NewLLMService 创建新的LLM服务
 func NewLLMService() *LLMService {
 	return &LLMService{
 		httpClient: &http.Client{
 			Timeout: DefaultHTTPTimeout(),
 		},
+		guardedClient: guardedLLMHTTPClient(),
 	}
 }
 
@@ -218,14 +201,6 @@ type chatResponse struct {
 	} `json:"error,omitempty"`
 }
 
-// GenerateResult LLM 调用结果（智能体支持）
-//
-// 字段含义：
-//   - Content：文本内容（finish_reason=stop/length 时为最终回复；
-//     finish_reason=tool_calls 时可能为空或仅是 LLM 的中间说明）
-//   - ToolCalls：LLM 决定调用的工具列表（finish_reason=tool_calls 时非空）
-//   - FinishReason：stop / length / tool_calls / content_filter
-//   - Usage：token 用量统计
 type GenerateResult struct {
 	Content              string
 	ToolCalls            []ToolCall
@@ -235,11 +210,6 @@ type GenerateResult struct {
 	ProviderContinuation string
 }
 
-// Generate 生成文本回复（向后兼容）。
-//
-// 注意：当 config.Tools 非空时，LLM 可能返回 tool_calls 而非文本内容；
-// 此时本方法只返回 content（可能为空字符串）。需要获取 tool_calls 的调用方
-// 请使用 GenerateWithTools。
 func (s *LLMService) Generate(ctx context.Context, config *LLMConfig, prompt string) (string, error) {
 	result, err := s.GenerateWithTools(ctx, config, prompt)
 	if err != nil {
@@ -375,8 +345,6 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 	choice := resp.Choices[0]
 	content := choice.Message.Content
 	if content == "" {
-		// 绝不回退取 reasoning/reasoning_content：那是模型思考过程，不是给客户看的回复。
-		// 回退会导致推理文本经 polish 后原样投递给真实客户。保持为空，由上游空回复兜底处理。
 		if r := choice.Message.ReasoningContent + choice.Message.ReasoningContent2; r != "" {
 			runes := []rune(r)
 			head := runes
@@ -400,6 +368,9 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 		},
 		ProviderRequestID:    resp.ID,
 		ProviderContinuation: resp.ID,
+	}
+	if continuation := strings.TrimSpace(config.ProviderContinuationRef); continuation != "" {
+		result.ProviderContinuation = continuation
 	}
 	if len(choice.Message.ToolCalls) > 0 {
 		result.ToolCalls = make([]ToolCall, 0, len(choice.Message.ToolCalls))
@@ -440,7 +411,6 @@ func toChatToolCalls(tcs []ToolCall) []chatToolCall {
 	return out
 }
 
-// GenerateStructured 生成结构化回复
 func (s *LLMService) GenerateStructured(ctx context.Context, config *LLMConfig, prompt string, responseSchema any) (any, error) {
 	schemaJSON, _ := json.Marshal(responseSchema)
 	structuredPrompt := fmt.Sprintf("%s\n\n请严格按照以下 JSON Schema 输出响应（仅输出合法 JSON，不要其他说明文字）：\n%s", prompt, string(schemaJSON))
@@ -474,10 +444,28 @@ func (s *LLMService) GenerateStructured(ctx context.Context, config *LLMConfig, 
 	return result, nil
 }
 
+func shouldUsePlatformProxy(config *LLMConfig) bool {
+	return config != nil && (config.Source == LLMProviderSourcePlatform || strings.TrimSpace(config.RouteMode) == RouteModeProxy)
+}
+
+func chatCompletionsEndpoint(baseURL, apiType, model string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if apiType == "azure" {
+		base = strings.TrimSuffix(base, "/v1")
+		return fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=2024-02-01", base, model)
+	}
+	if apiType == "anthropic" {
+		base = strings.TrimSuffix(base, "/v1")
+		return base + "/v1/messages"
+	}
+	if strings.HasSuffix(base, "/v1") || strings.HasSuffix(base, "/v1beta/openai") {
+		return base + "/chat/completions"
+	}
+	return base + "/v1/chat/completions"
+}
+
 func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body []byte) (*chatResponse, error) {
-	// 平台垫资 provider：不直连厂商，改走平台代理（Key 只在平台侧，扣费在平台侧）。
-	// 这一层是整条链路的唯一分叉点，见 llm_platform_proxy.go 的文件头。
-	if config.Source == LLMProviderSourcePlatform {
+	if shouldUsePlatformProxy(config) {
 		return s.callPlatformProxy(ctx, config, body)
 	}
 
@@ -492,15 +480,19 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 			baseURL = "https://api.openai.com"
 		}
 	}
-	baseURL = strings.TrimRight(baseURL, "/")
-	baseURL = strings.TrimSuffix(baseURL, "/v1")
-
-	endpoint := baseURL + "/v1/chat/completions"
-	if config.APIType == "azure" {
-		endpoint = fmt.Sprintf("%s/openai/deployments/%s/chat/completions?api-version=2024-02-01", baseURL, config.Model)
-	} else if config.APIType == "anthropic" {
-		endpoint = baseURL + "/v1/messages"
+	if !config.AllowPrivateBaseURL {
+		if err := ValidateProviderBaseURL(baseURL); err != nil {
+			return nil, err
+		}
 	}
+	if config.MaxRequestBytes > 0 && int64(len(body)) > config.MaxRequestBytes {
+		return nil, fmt.Errorf("请求体 %d 字节超过 provider 声明的上限 %d", len(body), config.MaxRequestBytes)
+	}
+	client := s.httpClient
+	if !config.AllowPrivateBaseURL && s.guardedClient != nil {
+		client = s.guardedClient
+	}
+	endpoint := chatCompletionsEndpoint(baseURL, config.APIType, config.Model)
 
 	maxRetries := config.MaxRetries
 	if maxRetries <= 0 {
@@ -529,22 +521,23 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		case "anthropic":
 			req.Header.Set("x-api-key", config.APIKey)
 			req.Header.Set("anthropic-version", "2023-06-01")
+		case "azure":
+			req.Header.Set("api-key", config.APIKey)
 		default:
 			req.Header.Set("Authorization", "Bearer "+config.APIKey)
 		}
 
-		resp, err := s.httpClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("HTTP request failed: %w", err)
 			logger.Errorf("[LLM] request error (attempt %d/%d): %v", attempt+1, maxRetries, err)
 			if isUnreachable(err) {
-				// 端口没人监听/域名解析不出来，退避到下一次也不会自愈 ⇒ 立刻返回
 				return nil, lastErr
 			}
 			continue
 		}
 
-		respBody, err := io.ReadAll(resp.Body)
+		respBody, err := readBoundedLLMBody(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("read response: %w", err)
@@ -552,8 +545,8 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 
 		if resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, string(respBody))
-			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, string(respBody))
+			lastErr = fmt.Errorf("server error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+			logger.Errorf("[LLM] server error (attempt %d/%d): %s", attempt+1, maxRetries, truncateLLMBody(respBody))
 			continue
 		}
 
@@ -563,20 +556,21 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 				return nil, &RateLimitError{
 					StatusCode: resp.StatusCode,
 					RetryAfter: parseRetryAfterSeconds(resp.Header.Get("Retry-After")),
-					Body:       string(respBody),
+					Body:       truncateLLMBody(respBody),
 				}
 			}
-			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, string(respBody))
+			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 		}
 
 		var chatResp chatResponse
 		if err := json.Unmarshal(respBody, &chatResp); err != nil {
-			return nil, fmt.Errorf("decode response: %w (body=%s)", err, string(respBody))
+			return nil, fmt.Errorf("decode response: %w (body=%s)", err, truncateLLMBody(respBody))
 		}
 
 		if chatResp.Error != nil {
-			return nil, fmt.Errorf("LLM API error: %s", chatResp.Error.Message)
+			return nil, fmt.Errorf("LLM API error: %s", truncateBody([]byte(chatResp.Error.Message), 500))
 		}
+		applyNormalizedProviderUsage(&chatResp, respBody, config)
 
 		return &chatResp, nil
 	}
@@ -584,7 +578,33 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 	return nil, fmt.Errorf("LLM request failed after %d attempts: %w", maxRetries, lastErr)
 }
 
-// ValidateConfig 验证配置
+func applyNormalizedProviderUsage(resp *chatResponse, raw []byte, config *LLMConfig) {
+	if resp == nil || len(raw) == 0 {
+		return
+	}
+	parsed, err := ParseProviderResponse(raw)
+	if err != nil {
+		return
+	}
+	if parsed.Usage.PromptTokens > 0 || parsed.Usage.CompletionTokens > 0 || parsed.Usage.TotalTokens > 0 {
+		resp.Usage.PromptTokens = parsed.Usage.PromptTokens
+		resp.Usage.CompletionTokens = parsed.Usage.CompletionTokens
+		resp.Usage.TotalTokens = parsed.Usage.TotalTokens
+	}
+	if parsed.Usage.CachedInputTokens > 0 {
+		resp.Usage.CachedInputTokens = parsed.Usage.CachedInputTokens
+	}
+	if parsed.Usage.CacheCreationTokens > 0 {
+		resp.Usage.CacheCreationTokens = parsed.Usage.CacheCreationTokens
+	}
+	if parsed.RequestID != "" {
+		resp.ID = parsed.RequestID
+	}
+	if config != nil && parsed.ContinuationRef != "" {
+		config.ProviderContinuationRef = parsed.ContinuationRef
+	}
+}
+
 func (s *LLMService) ValidateConfig(config *LLMConfig) error {
 	if config == nil {
 		return fmt.Errorf("config is required")
@@ -611,12 +631,6 @@ func (s *LLMService) ValidateConfig(config *LLMConfig) error {
 	return nil
 }
 
-// GetDefaultConfig 获取默认配置（本地优先）
-//
-// 优先级：config.yaml inference.llm > 参数中心 llm.global_override（DB 驱动，
-// SaaS 多租户在线改）> 内置本地默认（127.0.0.1:8207）。
-// 默认即本地 mtk-llm（llama.cpp，OpenAI 兼容）；用户配置线上 base_url+api_key 即切线上。
-// LLM API 连接信息禁止走环境变量：env 层已移除（2026-11-12 SaaS 兼容改造）。
 func (s *LLMService) GetDefaultConfig() *LLMConfig {
 	inf := config.GetAppConfig().Inference.LLM
 	baseURL := inf.BaseURL
@@ -624,17 +638,21 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 	apiKey := inf.APIKey
 	apiType := "openai"
 
-	// 全局 LLM 手动配置（参数中心 llm.global_override）：优先级在 config.yaml 之后、
-	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉线上指向时
-	// 保持 enabled=false，走原有回落链。
-	if o := GetGlobalLLMOverride(); o != nil && o.Enabled && strings.TrimSpace(o.BaseURL) != "" {
-		baseURL = strings.TrimSpace(o.BaseURL)
-		model = strings.TrimSpace(o.Model)
-		apiKey = o.APIKey
-		if p := strings.ToLower(strings.TrimSpace(o.APIType)); p != "" {
-			apiType = p
+	if o := GetGlobalLLMOverride(); o != nil && o.Enabled {
+		accounts := o.NormalizeAccounts()
+		if len(accounts) > 0 {
+			limiter := providerpool.NewGlobalLimiter()
+			pool := providerpool.New(accounts, limiter, "llm")
+			if acc, _, err := pool.Acquire(context.Background()); err == nil {
+				baseURL = strings.TrimSpace(acc.BaseURL)
+				model = strings.TrimSpace(acc.Model)
+				apiKey = acc.APIKey
+				if p := strings.ToLower(strings.TrimSpace(acc.APIType)); p != "" {
+					apiType = p
+				}
+				logger.Infof("[llm] 使用全局手动配置(账号池) base_url=%s model=%s api_type=%s", baseURL, model, apiType)
+			}
 		}
-		logger.Infof("[llm] 使用全局手动配置 base_url=%s model=%s api_type=%s", baseURL, model, apiType)
 	}
 
 	if baseURL == "" {
@@ -653,8 +671,8 @@ func (s *LLMService) GetDefaultConfig() *LLMConfig {
 		Temperature:      0.7,
 		MaxTokens:        2048,
 		TopP:             0.9,
-		FrequencyPenalty: 0.5,
-		PresencePenalty:  0.5,
+		FrequencyPenalty: 0,
+		PresencePenalty:  0,
 		ResponseFormat:   "json_object",
 	}
 }
