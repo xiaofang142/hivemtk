@@ -1,69 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""常驻电池的门：每一族的产物里必须写着"这轮读数测的是哪一笔字节"。
-
-为什么立这道门（本轮修前现数，修后由 A5 的末行自己印）：取证落点迁进仓库树之后，
-`docs/superpowers/specs/ledger/logs/` 下 15 个族共 562 份常驻日志、66 个轮次目录，按短语
-`基线字节` 命中只有 P701 的 12 份、R30 的 1 份
-⇒ 其余族的读数**在树里查不到它测于哪一笔提交**。两种失效各有形状，都得拦：
-  ① 顺序失效——AiTrigger／DBPool 的驱动里本来就有这一行，却打印在 `tee_to()` **之前**：
-     终端看得见、产物里没有（13/14 份产物零命中就是这么来的），改代码的人以为已经记了；
-  ② 根本没有——其余驱动压根没这行，产物目录名只带墙钟戳。
-
-两道轴，缺一不可：
-  轴一（源码形状，便宜、放刀前就能判）：见 `check()` 的 A1/A2/A3。只看**代码行**——
-      docstring 与行尾注释里的 `identity()`／`基线字节` 是散文，不是调用点，拿原文判会把
-      已改对的驱动判成红（DBPool 的模块 docstring 第 22 行就是这句话）。
-  轴二（产物实测，A4）：直接读树里该族**最近一轮**的产物，要求其中至少一份印着 `基线字节`。
-      形状轴量不到的两件事由它兜住：跨代码路径的先后（`--check-tree` 那一支本就不落产物，
-      身份行天然在 tee 之前）、以及"改了写路径却没跑过"（p703 族：证据写进树的能力是本轮新加的，
-      没跑就没有产物）。只锁形状＝交付一份没验过的常驻件，所以 A4 才算闭合。
-
-判据（逐枚驱动，一枚都不许跳过）：
-  A1 证据打开点：`tee_to(` 或 `.write_text(` 在代码行里存在（本件的 `--check` 分流不许在 tee 之前 return）。
-  A2 身份发射点：代码行里有 `identity(` 调用**或**字面 `基线字节`（P701/R30 用带自有上下文的 print，
-      不强行换成助手函数——判据要能区分"没做"与"用别的方式做了"）；且产物打开之后还有一行发射：
-      tee 型要求存在 `发射行号 > 首个 tee_to(`，write_text 型要求存在 `发射行号 < 某次 write_text(`。
-  A3 取证落点：`.gitignore` 里有该族的**成对**例外行（目录行 + `**/*.log` 行）——只有一行等于
-      "目录能建、文件不入库"，读数照样蒸发。
-  A4 产物实测：该族在树里的最近一轮目录存在，且其中 ≥1 份文件印着 `基线字节`。
-  A5 族归属对账：`logs/` 下每一族目录必须有归属——要么由某枚驱动反推出来（进 A4），要么在
-      `NOT_A_BATTERY` 里写明"这族不是电池读数"的理由（空理由、过期条目、双身份都判红）。
-      没有这一格，A4 的判据对象只来自驱动正文：树里长出一族没有驱动的目录时产物轴从来不看它，
-      "两轴全绿"就成了对那假族的绿（本轮实测：磁盘 16 族、门只判 14 族，差的两族即由此登记补足）。
-  A6 口径与机制对账（两半，缺一半都留假绿）：
-    A6a 声明与机制相反——驱动把来树文件 `shutil.copy2()` 盖进克隆，却仍声明
-        『来树未入库字节不进本轮读数』（`CLAIM_HEAD_ONLY`）。2026-09-28 复查抓到 B17action／P503／R22
-        三枚正是这一形——那句话是**假身份行**，而 A4 只认"产物里有没有这句"，认不出这句是假的。
-    A6b 机制无份数——同一形（`copy2` ＋ 落点从 `clone` 派生）却**一处现测份数都没有**：不传 `overlay=`，
-        也没有手写的"已在 HEAD n/N"／"覆盖 N 个"。这一支比 A6a 更安静：它不撒谎，只是让身份行说不出
-        本轮读了来树几份，读数从此无法复算（修 A6a 时现测：R30／P701／P703 三支全靠手写份数过关）。
-        两支的正解同一条：让份数成为**读数**而不是声明（`identity(..., overlay=[...])` 或手写现测行）。
-
-两份台账（判据对象之外的两批"确实没达标、但不该由本泳道代改"的常驻件，各带上界与过期判据）：
-  D0–D4 债务台账（`DEFERRED`）：有代码内树内落点、但驱动里没有身份发射点的**他人泳道电池**——
-      族照样实测，实测值只用来判条目是否过期（D4），不计入本门的合格／不合格。
-  O1–O5 树外落点台账（`OFFTREE`）：**连落点都不在仓库树**的常驻电池（判读只印 stdout，或树内路径
-      只在 docstring 里引用别人族的那份）。它们进不了 `drivers()`，于是两轴都看不见它们——
-      O1 拦"盘上有、名单外"的静默排除，O2 上界，O3／O4 过期（改名／已补代码内落点），O5 空理由。
-      末行把两个数一起印（进门 N 枚＋登记 M 枚＝候选现数），不许只报进门的那批冒充全量。
-  A7 名字轴（对象集＝候选全量，不是只进门的那批）：**调用了本文件里根本没定义的名字**。
-      它与前六类都不同轴——前面量"产物与口径"，这一轴量"这份脚本能不能跑到它那行判据"。
-      `python3 -m py_compile` 只判语法，故这一族**编译绿**、跑到那行才 `NameError`；本机
-      `pyflakes` 能抓，但它没注册进任何门＝全靠手动（注册面的数怎么读见下面那段"命中行类型"）。
-      立项读数（2026-09-28 二次合并）：对方在 `mut_db_poolcfg.py` 的 tee 之前加了一行
-      ``print(f"基线字节：克隆 HEAD `{tip(clone)}`…")``，而 `def tip` 只在那棵树里（本树该文件
-      现数 0 处）⇒ 照抄即把 4 刀电池变成一开跑就炸的死件。合并把它丢了，并按同一形状反向注码
-      验证本轴有牙（把 `print(f"探针：{tip_absent()}")` 注到 `mut_hub_media_backfill.py` 里
-      `def prepare` 的下一行 ⇒ 门 rc=1 点名那一行；还原后 md5 逐字相同）。
-      上面"没注册进任何门"要按**命中行类型**读，不许读成"grep 零命中"：`Makefile`／workflows
-      里 `pyflakes|flake8|ruff` 现在能命中 1 行，而那一行是本注释自己——去掉注释行才是 0。
-
-反向自测（`--selftest`）：形状轴的每一格都绑定"哪条判据分支该开火"，A4 用真临时目录做正反两格，
-A5 用假集合做正反格（含"过期豁免"与"空理由"两支），A6 做两红七正控（含"该声明只在注释里 ⇒
-抹散文后不许判红"与"就地注码的 copy2 ⇒ 不开火"，防止把改对了的驱动判坏），豁免那一族另配
-"同形但产物没带着 ⇒ 照旧红"——否则这道门和它拦的那批驱动犯的是同一个错（恒报没问题）。
-"""
 from __future__ import annotations
 
 import argparse
@@ -79,44 +14,21 @@ from tokenize import COMMENT, generate_tokens
 ROOT = Path(__file__).resolve().parents[1]
 LOGROOT = "docs/superpowers/specs/ledger/logs/"
 PHRASE = "基线字节"
-# mut_dispose.py 是"挡危险 --clone"的公共闸，本身不产证据，不在成员名单里。
 EXCLUDE = {"mut_dispose.py"}
 
 EMIT = re.compile(r"\bidentity\(|" + PHRASE)
 
-# 身份行里那句"本轮只读克隆 HEAD"的口径短语。它是一句**声明**，而声明可以假：
-# 只要同一枚驱动又把工作树文件 `copy2` 进克隆，这句话就与机制相反（A6a 判红）。
 CLAIM_HEAD_ONLY = "不进本轮读数"
-# "把来树字节盖进克隆"的机制形状：落点从 `clone` 派生 ＋ 一次 `shutil.copy2(`。
-# 只认这两个形状的组合，不认 `clone` 这个词——b16 那三枚就地注码的驱动也有 `clone`
-# 字样（0 处克隆内落点赋值），它们的 `copy2` 是把文件备份进 `bak/`，不是覆盖进克隆。
 CLONE_DST = re.compile(r"=\s*clone\s*/")
-# 覆盖一旦发生，份数必须**现测**进产物（否则读数无法复算）。三种已存在的写法都算合格：
-# 走 `identity(..., overlay=[...])`、手写"本卡文件已在 HEAD n/N"、打印"覆盖 {len(...)} 个…"。
 QUANTIFY = ("overlay=", "已在 HEAD", "覆盖 {")
 
-# 树里确实有轮次目录、但**不是常驻电池**的族：它们的产物由人工执行的命令重定向而来，
-# 没有一枚驱动可以挂身份行。A5（族归属对账）靠这份名单放行它们，理由必须写实——
-# 空字符串等于"用一行代码关掉一格判据"。
 NOT_A_BATTERY = {
-    "b-phase": "R22 复审泳道 b 阶段的**分车道 findings**（`lane-2-d7-gate-findings.md` 等），"
-               "手写结论文件、由人工执行重定向落盘；提到它的三枚刀具（`mut_d7gate_r22lane.py`／"
-               "`mut_outbound_claim_r22lane.py`／`mut_sentcache_r22lane.py`）都只在散文里引用它，"
-               "前两者代码内没有仓库落点、第三枚的落点是 `R22-lanes`",
     "R23retention": "R23 保留策略一次性核查读数，人工重定向，无驱动可挂",
     "R23dedup": "R23 入站去重首轮九格的逐格日志（`CONTROL.log`／`K1…K9-*.log`），由人工命令行"
                 "重定向落盘；`mut_ingest_dedup_r23.py` 的代码里没有仓库内落点（只在 docstring 里"
                 "引用这一族），故它不进成员名单——这条登记同时是本门的一处口径盲区：argv 指进树内"
                 "的一次性读数不会有驱动归属",
 }
-# P903／RouteTriage／MenuRouteAudit 三条旧豁免于 2026-11-10 归档清剿后删除。
-
-# 合并带进来的**他人泳道**常驻电池：它们确实把逐格产物写进仓库树，但驱动里没有身份发射点
-# （有的连族目录都还没在树里长出来）。补齐要改别人的驱动＋重跑别人的电池（每枚一趟 Go/vitest
-# 全族），不属于本轮范围；这份登记是**债务台账**而不是放行开关：
-#   · 条目必须写实（族名要与该驱动代码内落点对得上、理由不许空）；
-#   · 数量有上界（`DEFERRED_MAX`）⇒ 新增一枚无身份行的常驻电池照样红，只能减不能加；
-#   · 一旦驱动补了发射点、或该族最近一轮产物实测到 `基线字节`，条目即过期 ⇒ 判红，必须删。
 DEFERRED = {
     "mut_send_verify_b24.py": (
         "B24sendverify",
@@ -136,22 +48,9 @@ DEFERRED = {
         "无身份发射点；该族是**平铺落点**（驱动把逐格日志直接写进族目录、没有轮次子目录），"
         "31 份产物按短语命中 0 份"),
 }
-# 上界随条目一起收：`P803` 那枚在取证族目录＋`.gitignore` 成对例外入库后被 A4 直接实测
-# （最近一轮产物带 `基线字节`），条目按 D4 的过期判据删除 ⇒ 这里跟着减一，
-# 留原上界等于给"再加一枚新债而不补发射点"留一个静默的空位。
 DEFERRED_MAX = 5
-# 债务登记的族也算"有归属"（A5），但不进 A4 实测（实测必红，红的是别人的债）。
 TS_ROUND = re.compile(r"^\d{8}-\d{6}$")
 
-# **树外落点台账**：合并带进来的另 18 枚 `scripts/mut_*.py` 常驻电池，代码行里没有仓库内取证落点
-# （14 枚通篇不提 `LOGROOT`，判读只印到 stdout；4 枚只在 docstring 里引用**别人族**里人工重定向存的
-# 一份读数）。它们因此进不了 `drivers()`——两轴都没有判据对象。这**不等于它们合格**：
-# 从前这里是一个静默的 `return False`，末行只印"20 枚驱动"，读报告的人以为树里的常驻电池全被判过，
-# 实际是 37 枚里 18 枚从没进过门。补齐要改该泳道驱动＋重跑全族（每枚一趟 Go/vitest），不属本轮；
-# 这份登记是债务台账而不是放行开关：
-#   · 盘上冒出一枚既没进门、又没登记 ⇒ O1 开火（静默排除这一形本身被拦下）；
-#   · 数量有上界（`OFFTREE_MAX`）⇒ 只能减不能加；
-#   · 条目里的驱动一旦补了**代码内**落点（自动进门），或文件已不在盘上，条目即过期 ⇒ 判红必须删。
 OFFTREE = {
     "mut_brain_action_b19h.py": "判读只印 stdout、代码内无树内落点（B19h 扩展动作批）",
     "mut_command_log_ok_b20b.py": "判读只印 stdout、代码内无树内落点（B20b 指令日志批）",
@@ -179,11 +78,6 @@ OFFTREE_MAX = 18
 
 
 def offtree_accounting(candidates: list, admitted: set, registry: dict, cap: int) -> list:
-    """树外落点登记的四条要求（返回判红说明）：不许有残骸、不许变大、条目不许过期、理由不许空。
-
-    与 `debt_accounting` 同一套牙齿，但对象是**没进门的那批**：`admits()` 判 False 是"两轴无对象"，
-    不是一个绿读数。少了 O1，门可以把任意多枚常驻件安静地留在名单外；少了 O3／O4，登记就成了永久豁免。
-    """
     bad = []
     unlisted = sorted({p.name for p in candidates} - admitted - set(registry))
     for name in unlisted:
@@ -206,11 +100,6 @@ def offtree_accounting(candidates: list, admitted: set, registry: dict, cap: int
 
 
 def debt_accounting(deferred: dict, fam_by_driver: dict, verdicts: dict, cap: int) -> list:
-    """债务登记的三条要求：不许变大、理由不许空、补齐了就必须删（返回判红的说明）。
-
-    没有这一格，登记就成了"用一张表关掉一格判据"：上界管住新增，族名对账管住指错对象，
-    产物实测管住过期条目——该泳道一旦补了身份行并跑出一轮带戳产物，条目不删就判红。
-    """
     bad = []
     if len(deferred) > cap:
         bad.append(f"D0 债务登记 {len(deferred)} 枚 > 上界 {cap} ⇒ 登记面只许减不许增，"
@@ -231,15 +120,6 @@ def debt_accounting(deferred: dict, fam_by_driver: dict, verdicts: dict, cap: in
 
 
 def families_of(code) -> set:
-    """一枚驱动**代码行**里声明的仓库内取证落点族名（可以有多枚）。
-
-    只认代码行，与 A2 那条"散文不是发射点"同源：合并带进来的 `mut_sentcache_r22lane.py`
-    在 docstring 里引用了 `logs/b-phase/lane-5-outbound-ack-findings.md`（它复述的上一轮承诺），
-    旧规则取正文第一处命中 ⇒ 把**别人族**当自己的落点判 A3／A4，而它真正的
-    `LOGDIR = …/logs/R22-lanes` 从来没进过这道门。另四枚（`mut_d7gate_r22lane.py` 等）更极端：
-    全篇只有 prose 引用、代码里根本没有仓库内落点 ⇒ 两轴都没有判据对象，交给 `OFFTREE` 台账
-    （它们是常驻件，只是取证在 stdout／别人族里，**不是合格**）。
-    """
     out = set()
     for _, ln in code:
         for m in re.finditer(re.escape(LOGROOT) + r"([A-Za-z0-9_-]+)", ln):
@@ -249,7 +129,6 @@ def families_of(code) -> set:
 
 
 def tree_families() -> list:
-    """`logs/` 下现存的族目录名（轴二的地面集合，不来自任何名单）。"""
     base = ROOT / LOGROOT
     if not base.is_dir():
         return []
@@ -257,12 +136,6 @@ def tree_families() -> list:
 
 
 def accounting(covered: set, registered: dict, on_disk: list) -> list:
-    """A5：树里每一族必须有归属——要么是某枚驱动的取证落点，要么在 `NOT_A_BATTERY` 里写明理由。
-
-    这一格管的是**门的覆盖集合与磁盘集合之差**：A4 的族是从驱动正文反推出来的，
-    树里长出一族没有驱动登记的目录（比如有人把一次性读数 `tee` 进 `logs/`），
-    整条 A4 就从来不看它——"两轴全绿"于是成了对一族产物的假证。
-    """
     bad = []
     for fam in on_disk:
         if fam in covered:
@@ -281,11 +154,6 @@ def accounting(covered: set, registered: dict, on_disk: list) -> list:
 
 
 def candidates() -> list[Path]:
-    """盘上全部常驻电池候选（`mut_*.py` 去 `EXCLUDE` ＋ 探针件），**不做任何筛选**。
-
-    分成两数报（`drivers()` 那一份进两轴判、这一份用来查静默排除）：从前只有 `drivers()`，
-    "成员名单现取"听起来像全覆盖，实际是"覆盖到代码行里声明了树内落点的那些"。
-    """
     out = [p for p in sorted((ROOT / "scripts").glob("mut_*.py")) if p.name not in EXCLUDE]
     probe = ROOT / "scripts/cap-ab-53300-probe.py"
     if probe.exists():
@@ -294,13 +162,6 @@ def candidates() -> list[Path]:
 
 
 def drivers() -> list[Path]:
-    """进门的那批：自己**在代码行里**声明了仓库内取证落点的常驻电池。
-
-    判据来自"它自己声明了仓库内的取证落点"（`families_of` 在代码行里找）——只有散文引用不算，
-    否则会把**别人族**里的读数当自己的落点判 A3／A4（合并带入的 `mut_sentcache_r22lane.py` 正是这一形）。
-    **解析失败的照旧进门**：读不懂代码行就判不了落点，向红偏置。
-    落点不在树的那些**不是合格**，它们进 `OFFTREE` 台账，由 `offtree_accounting` 的 O1–O5 说话。
-    """
     return [p for p in candidates() if admits(p)]
 
 
@@ -313,10 +174,6 @@ def admits(p: Path) -> bool:
 
 
 def code_lines(text: str):
-    """把 docstring 与行尾注释抹成空行，返回 `[(行号, 代码文本)]`（行号不变，便于点名）。
-
-    抹不掉或解析不了 ⇒ 返回 `None`：这道门对"读不懂的驱动"向红偏置，绝不静默放行。
-    """
     lines = text.splitlines()
     blanked = [False] * (len(lines) + 2)
     try:
@@ -325,7 +182,6 @@ def code_lines(text: str):
         return None
     for node in ast.walk(tree):
         body = getattr(node, "body", None)
-        # `Lambda.body` 是表达式不是语句列表 ⇒ 只认 list 型 body，否则 `body[0]` 直接 TypeError
         if not isinstance(body, list) or not body:
             continue
         first = body[0]
@@ -345,11 +201,6 @@ def code_lines(text: str):
 
 
 def gitignore_pairs() -> set:
-    """`.gitignore` 里已开例外的族名集合，且必须是**成对**（目录行与 `**/*.log` 行都在）。
-
-    只出现一次的族不算数：`!…/logs/X/` 放行目录、`!…/logs/X/**/*.log` 才放行文件，
-    缺后者等于"每轮建了目录、里面一份不入库"。
-    """
     text = (ROOT / ".gitignore").read_text(encoding="utf-8")
     dirs, logs = set(), set()
     for line in text.splitlines():
@@ -363,20 +214,7 @@ def gitignore_pairs() -> set:
 
 
 def check(code, pairs: set, family, order_cleared: bool = False) -> list:
-    """一枚驱动的轴一判据：返回"为什么这一枚不合格"的行列表（空＝合格）。
-
-    `code` 必须是 `code_lines()` 的输出（散文已抹）；`None` 由调用方先挡掉。
-    两种"产物打开"的形状各自要求相反的先后：
-      · tee 型（`tee_to()` 之后 `print` 才进得了日志）⇒ 发射行必须**晚于**首个 tee；
-      · write_text 型（探针件把行收集进 `lines` 再整体落盘）⇒ 发射行必须**早于**某次写盘。
-    拿同一把尺量两种形状，就会把对的判成红、把错的判成绿。
-
-    `order_cleared`：该族最近一轮**产物**实测已带着身份行。行号先后量不到"发射语句在某个函数里、
-    而那函数在 tee 之后才被调用"（P701 就是这一形：打印在 `prepare()` 内，`main()` 先 tee 再调它）。
-    这时由轴二作证据豁免——只豁免先后这一支；缺发射点、缺打开点、缺成对例外都不豁免。
-    """
     bad = []
-    # `family` 可以是一枚族名（预检自测里的单形输入）也可以是 `families_of()` 的集合。
     fams = {family} if isinstance(family, str) else set(family)
     tee = [i for i, ln in code if "tee_to(" in ln]
     wr = [i for i, ln in code if ".write_text(" in ln]
@@ -394,13 +232,9 @@ def check(code, pairs: set, family, order_cleared: bool = False) -> list:
                        "⇒ 身份行没赶上那份产物")
     else:
         bad.append("A1 代码行里既不 `tee_to(` 也不 `.write_text(`：产物打开点找不到，身份行无处可落")
-    # A3 对**每一枚**代码内落点族都判（一枚驱动写两族时，第二族不许因为"第一族有成对例外"就过关）。
     for fam in (sorted(fams) if fams else [family]):
         if fam and fam not in pairs:
             bad.append(f"A3 族 `{fam}` 在 `.gitignore` 里没有成对例外行（目录行 + `**/*.log` 行）")
-    # A6：身份行的**口径**不许与装架机制相反。2026-09-28 复查抓到三枚驱动（B17action／P503／R22）
-    # 一边把 `ROOT/rel` 用 `shutil.copy2()` 盖进克隆、一边在 `extra` 里写"来树未入库字节不进本轮
-    # 读数"——A4 量"有没有这句"，量不到"这句是不是假的"，所以这句话必须靠形状对账才守得住。
     text = "\n".join(ln for _, ln in code)
     overlaid = "shutil.copy2(" in text and CLONE_DST.search(text) is not None
     if overlaid and CLAIM_HEAD_ONLY in text:
@@ -419,20 +253,6 @@ BUILTIN_NAMES = set(dir(builtins))
 
 
 def undefined_calls(text: str) -> list:
-    """A7：调用了本文件里**根本没定义**的名字（AST 名表并集，返回不合格行；空＝合格）。
-
-    为什么补这一轴：`python3 -m py_compile` 只判语法——2026-09-28 二次合并带进 `mut_db_poolcfg.py`
-    的一行 `print(f"基线字节：克隆 HEAD `{tip(clone)}`…")` 编译**绿**（实测注入副本 py_compile rc=0），
-    跑到那一行才 NameError；而 `def tip` 只存在于对方那棵树（本树该文件现数 0 处、`git show
-    2c765be1:scripts/mut_db_poolcfg.py` 那份 1 处）。本机 `pyflakes` CLI 能抓这一族（实测报
-    `undefined name 'tip'`），但它没注册进任何门（`grep -rn 'pyflakes|flake8|ruff' Makefile
-    .github/workflows/*.yml` 现数 0 命中）⇒ 全靠人手动跑＝等于没有。AST 只用标准库，CI 与本地同一条判据。
-
-    名表取**全树并集**（任何 `def`/`class`、`import`、`Store` 位置的 `Name`、函数与 lambda 形参、
-    `except … as`、`global`/`nonlocal`）：这样"局部变量当函数调"那类真缺陷会**漏判**，而"名字在文件
-    别处定义"绝不**误伤**——向漏判偏置、不向假红偏置（共享树上判据宁窄勿宽）。属性调用
-    （`p.read_text(`、`re.compile(`）不在判据内：名字归谁要看接收者，不是本文件的事。
-    """
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
@@ -463,14 +283,11 @@ def undefined_calls(text: str) -> list:
 
 
 def artifact_verdict(family: str):
-    """轴二：该族最近一轮产物里到底有没有那句身份行。返回 `(判定, 说明)`。"""
     fam = ROOT / LOGROOT / family
     if not fam.is_dir():
         return "无轮次目录", f"{LOGROOT}{family}/ 不存在 ⇒ 本族的常驻产物从未落进仓库树"
     rounds = sorted((p for p in fam.iterdir() if p.is_dir()), key=lambda p: p.name)
     if not rounds:
-        # 平铺落点（`R22-lanes` 那一形：驱动把逐格日志直接写进族目录，没有轮次子目录）：
-        # 产物**在树里**，量不到"最近一轮"不等于没证据 ⇒ 直接量族目录里的文件。
         flat = [p for p in fam.iterdir() if p.is_file()]
         if flat:
             hit = [p.name for p in flat if PHRASE in p.read_text(encoding="utf-8", errors="replace")]
@@ -481,10 +298,6 @@ def artifact_verdict(family: str):
                                 f"{len(hit)} 份带 `{PHRASE}`（{', '.join(sorted(hit)[:3])}"
                                 f"{' 等' if len(hit) > 3 else ''}）")
         return "无轮次目录", f"{LOGROOT}{family}/ 下没有任何轮次目录"
-    # "最近一轮"必须优先认**带时间戳**的目录：`20260928-141245` 这类按名字序＝按时间序，
-    # 而合并带进来的手工命名轮次（`closeout`／`first-run`／`run2-16cells`）字母序排在数字之后，
-    # 旧规则取末尾 ⇒ 把本族真读数遮掉（本轮实测：R22 族带着身份行的 `20260928-141245`
-    # 被判成"最近一轮 `closeout` 命中 0 份"）。全族都没有带戳轮次时才回退名字序。
     dated = [p for p in rounds if TS_ROUND.match(p.name)]
     last = dated[-1] if dated else rounds[-1]
     undated = len(rounds) - len(dated)
@@ -500,7 +313,6 @@ def artifact_verdict(family: str):
 
 
 def selftest() -> int:
-    """反向格各自绑定"哪条判据分支该开火"，只判关键字会在拧错地方的时候假绿。"""
     cases = [
         ("T1 缺身份行 ⇒ A2 开火（不许因为 tee 在就放行）",
          "tee_to(LOGDIR / '00-run.log')\nprint('判定')\n", {"X"}, "X", "A2 代码行里没有身份发射点"),
@@ -521,7 +333,6 @@ def selftest() -> int:
         ("T9 tee 与 write_text 都有、身份在 tee 之前 ⇒ 顺序分支开火（混形不许放行）",
          "identity(ROOT)\ntee_to(LOGDIR / '00-run.log')\nsummary.write_text(x)\n", {"X"}, "X",
          "顺序失效"),
-        # —— 散文不许当调用点（本轮实测踩到的两类假阳）——
         ("T10 `identity(` 只出现在行尾注释里 ⇒ A2 开火（注释不是调用点）",
          "tee_to(LOGDIR / '00-run.log')\nprint(x)  # 这里补一行 identity(ROOT) 的说明\n",
          {"X"}, "X", "A2 代码行里没有身份发射点"),
@@ -535,17 +346,11 @@ def selftest() -> int:
         ("T13 另一条代码路径上的身份行不许替 tee 路径作证 ⇒ 顺序分支仍开火",
          "if args.check_tree:\n    identity(ROOT)\n    return do_check()\n"
          "tee_to(LOGDIR / '00-run.log')\nprint('判定')\n", {"X"}, "X", "顺序失效"),
-        # 本轮实测的门自身缺陷：`Lambda.body` 是表达式不是语句列表，`body[0]` 直接 TypeError。
-        # 门崩了不等于门红了——这一格要求带 lambda 的驱动照样判得动。
         ("T14 驱动里有 `lambda: …` ⇒ 门不崩且照常判（正控制）",
          "HANDLERS = {'a': lambda: run()}\ntee_to(LOGDIR / '00-run.log')\nprint('基线字节')\n",
          {"X"}, "X", ""),
     ]
     failed = 0
-    # `ran` 是**跑过一格记一格**的现数。汇总行从前是 `len(cases) + 3 + len(ex) + …`：那个写死的
-    # `3` 对应轴二内联块，而那块本轮实测已经有 **6** 格（T15–T17＋T35–T37）⇒ 2026-09-28 现跑
-    # 实际印 55 行 ✓、末行却说 52 格。自报格数比真跑的少＝"自测覆盖面"这个读数在说谎，
-    # 与本节第 17 段抓到的收尾闸"九格"同一族，改成由格子自己计数。
     ran = 0
 
     def say(cond_ok: bool, msg: str) -> None:
@@ -571,8 +376,6 @@ def selftest() -> int:
         else:
             print(f"  ✓ {name}")
 
-    # 轴二的六格（原先在汇总行里写死成 `+ 3`，那是立项时的格数）：A4 用真临时目录证明
-    # "没目录／有目录无身份行／有身份行／无戳目录遮蔽／全族无戳回退／平铺落点"各有不同判定。
     global ROOT
     real_root = ROOT
     with tempfile.TemporaryDirectory() as td:
@@ -593,8 +396,6 @@ def selftest() -> int:
             got = artifact_verdict("X")
             say("有身份行" in got[0],
                 f"T17 正控制：最近一轮带身份行 ⇒ A4 放行，实测 {got[0]}")
-            # 本轮合并实测到的门自身缺陷：无时间戳目录（`closeout`）按名字序排在 `2026…` 之后，
-            # 旧规则取末尾 ⇒ 把带着身份行的真读数遮掉。
             (fam / "closeout").mkdir()
             (fam / "closeout" / "00-run.log").write_text("判定：全杀\n", encoding="utf-8")
             got = artifact_verdict("X")
@@ -618,8 +419,6 @@ def selftest() -> int:
         finally:
             ROOT = real_root
 
-    # 轴一"先后"那一支的豁免（order_cleared）：轴二实测到该族最近一轮产物已带着身份行。
-    # 三格合起来证明豁免是**有界的**——只撤"先后"，缺发射点/缺成对例外照样红。
     ex_src = "def prepare(tmp):\n    print('基线字节：克隆 HEAD ' + head)\n" \
              "def main():\n    tee_to(LOGDIR / '00-run.log')\n    prepare(tmp)\n"
     ex = [
@@ -642,8 +441,6 @@ def selftest() -> int:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
 
-    # A5（族归属对账）：判据对象是"门看到的族集合"与"磁盘上的族集合"之差。
-    # 这四格各自绑定一支：未登记的新族／登记了但树里已没有（过期豁免）／理由为空／双身份。
     ac = [
         ("T22 树里长出无驱动、无登记的族 ⇒ A5 开火（A4 从来不看它）",
          accounting({"X"}, {"Y": "非电池的理由"}, ["X", "Y", "Z"]), ["A5 族 `Z`"]),
@@ -664,8 +461,6 @@ def selftest() -> int:
         else:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
-    # A6（口径与机制对账）：本轮复查抓到 b17/p503/R22 三枚驱动**把来树字节 copy2 进克隆**，
-    # 身份行却写"来树未入库字节不进本轮读数"。A4 只认"有没有这句"，认不出这句是假的。
     ov_src = ("def prepare(clone):\n    tgt = clone / rel\n    shutil.copy2(src, tgt)\n"
               "tee_to(LOGDIR / '00-run.log')\n"
               "identity(ROOT, extra='｜本轮读私有克隆的 HEAD（来树未入库字节不进本轮读数）')\n")
@@ -684,9 +479,6 @@ def selftest() -> int:
                                          "identity(ROOT, overlay=files)  # 旧口径说不进本轮读数")),
                {"X"}, "X"), []),
     ]
-    # A6b：A6a 的反面那一半——覆盖来树字节、身份行里却**一个可复算的份数都没有**。
-    # 这一格不是假想：本轮修 A6a 时现测，`r30`／`p701`／`p703` 三支的手写身份行之所以过关，
-    # 全靠它们各有一处现测份数；把那一处删掉，产物就只剩"读克隆 HEAD"这句无法核对的话。
     ovq_src = ("def prepare(clone):\n    tgt = clone / rel\n    shutil.copy2(src, tgt)\n"
                "tee_to(LOGDIR / '00-run.log')\nidentity(ROOT)\n")
     oc += [
@@ -715,7 +507,6 @@ def selftest() -> int:
         else:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
-    # 族归属（`families_of`）与债务台账（`debt_accounting`）：本轮合并带进来的两类失效。
     prose_src = ('"""上一轮的承诺见 docs/superpowers/specs/ledger/logs/b-phase/lane-5.md。\n'
                  '第二行"""\nLOGDIR = REPO / "docs/superpowers/specs/ledger/logs/R22-lanes"\n'
                  "tee_to(LOGDIR / '00-run.log')\n")
@@ -755,7 +546,6 @@ def selftest() -> int:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
 
-    # 债务台账：登记面上界／指错对象／过期条目三格，加一格"正控制＝如实登记且未补齐"。
     fbd = {"mut_x.py": {"Fam"}}
     ok_debt = {"mut_x.py": ("Fam", "无身份发射点；该族产物按短语命中 0 份")}
     db = [
@@ -781,8 +571,6 @@ def selftest() -> int:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
 
-    # 树外落点台账：拦的是"没进门也没登记"这一形——`admits()` 判 False 只是"两轴无对象"，
-    # 从前它等于安静放行，末行报的"20 枚驱动"读起来像全量。五格四红一正控。
     cand = [Path("scripts/mut_in.py"), Path("scripts/mut_out.py")]
     ok_off = {"mut_out.py": "判读只印 stdout、代码内无树内落点"}
     ot = [
@@ -807,7 +595,6 @@ def selftest() -> int:
         else:
             print(f"  ✗ {name}：期望 {want}，实际 {joined or '（判为合格）'}")
             failed += 1
-    # 名字轴 A7：一格红（本轮合并实测到的那一形）＋三格"不许误伤"的正控。
     nm = [
         ("T58 调用只存在于对方树里的函数（`tip(clone)`，def 缺席）⇒ A7 开火",
          undefined_calls("def prepare(dst):\n"
@@ -870,9 +657,6 @@ def main() -> int:
         fam_by_driver[p.name] = fams
         seen_families.extend(sorted(fams))
     deferred_families = {f for f, _ in DEFERRED.values()}
-    # 轴二先算：它是"产物里到底有没有"的地面事实，轴一的先后疑点由它作证据豁免（见 check 的 order_cleared）。
-    # 债务登记的族**照样实测**，但实测值只用来判"条目是否过期"（`debt_accounting` 的 D4），
-    # 不进 A4 的合格／不合格账（红的债记在别人名下，不该由本门的红代替它说话）。
     verdicts = {f: artifact_verdict(f) for f in sorted(set(seen_families))}
     if args.no_artifact_axis:
         verdicts = {}
@@ -908,8 +692,6 @@ def main() -> int:
                       + ("｜顺序疑点已由最近一轮产物实测豁免（发射在函数体内、调用点在 tee 之后）"
                          if waived else ""))
 
-    # 名字轴 A7：对象集是**候选全量**（38 枚），不是只进门的 20 枚——悬空引用与"落点在树外"
-    # 是两件不相干的事，树外落点那批同样会在真跑时 NameError。
     name_hits = 0
     for p in cands:
         for w in undefined_calls(p.read_text(encoding="utf-8")):
@@ -923,8 +705,6 @@ def main() -> int:
         bad += 1
         print(f"  ✗ 债务台账 {w}")
 
-    # 树外落点台账：盘上的常驻件必须**要么进门、要么在 `OFFTREE` 里写明为什么没进门**，
-    # 两个都不在就是静默排除（本门上一版的形状：末行只印进门的那批，剩下的没人知道有多少）。
     offtree_bad = offtree_accounting(cands, {p.name for p in ds}, OFFTREE, OFFTREE_MAX)
     for w in offtree_bad:
         bad += 1
@@ -933,8 +713,6 @@ def main() -> int:
         print(f"  ✓ 树外落点台账：{len(OFFTREE)} 枚（上界 {OFFTREE_MAX}）"
               f"｜候选 {len(cands)} 枚＝进门 {len(ds)} 枚＋登记 {len(OFFTREE)} 枚")
 
-    # 轴二：按族实测最近一轮产物（一枚族只判一次，多枚驱动共用同族时不重复计红）。
-    # 债务登记的族由台账那一格说话（D4 判过期），这里只印实测读数、不计入合格／不合格。
     on_disk = []
     if not args.no_artifact_axis:
         for family in sorted(set(seen_families)):
@@ -949,9 +727,6 @@ def main() -> int:
             else:
                 bad += 1
                 print(f"  ✗ 产物 A4〔{family}〕{note}")
-        # A5：族归属对账——门的判据对象必须等于磁盘上的族集合，
-        # 差额只由 `NOT_A_BATTERY` 里带理由的登记补足（A4 的族是从驱动正文反推的，
-        # 树里长出一族没有驱动的目录时，整条产物轴从来不看它）。
         on_disk = tree_families()
         for w in accounting(set(seen_families), NOT_A_BATTERY, on_disk):
             bad += 1
