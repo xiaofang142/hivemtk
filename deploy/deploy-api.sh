@@ -45,8 +45,11 @@ ok()   { printf '\033[32m[  ok  ]\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m[ warn ]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[31m[ FAIL ]\033[0m %s\n' "$*" >&2; exit 1; }
 
+# shellcheck source=message_hub_schema.sh
+source "${SCRIPT_DIR}/message_hub_schema.sh"
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
-LOCAL_BIN="/tmp/hivemtk-user-${STAMP}"
+LOCAL_BIN="${TMPDIR:-/tmp}/hivemtk-user-${STAMP}"
 
 rsh() { ssh -o BatchMode=yes -o ConnectTimeout=15 "${SSH_HOST}" "$@" 2>/dev/null; }
 
@@ -145,15 +148,18 @@ LOCAL_SHA="$(shasum -a 256 "${LOCAL_BIN}" | cut -d' ' -f1)"
 ok "本地产物 $(du -h "${LOCAL_BIN}" | cut -f1) sha256=${LOCAL_SHA:0:16}…"
 
 if [ "${DRY_RUN}" = "1" ]; then
-  log "DRY-RUN：以下步骤被跳过——scp 上传 / 镜像打 rollback 标签 / compose up -d --build / 健康检查"
+  log "DRY-RUN：以下步骤被跳过——scp 上传 / 二进制备份 / compose up -d --build / 健康检查"
   exit 0
 fi
 
 log "读取线上现状"
 REMOTE_BIN_SHA="$(rsh "sha256sum ${REMOTE_DIR}/user-server | cut -d' ' -f1" || true)"
-REMOTE_IMAGE_ID="$(rsh "docker inspect --format '{{.Id}}' ${IMAGE_NAME}:latest" || true)"
-RUNNING_IMAGE="$(rsh "docker inspect --format '{{.Image}}' ${CONTAINER_NAME}" || true)"
-log "线上二进制 sha256=${REMOTE_BIN_SHA:0:16}… 运行镜像=${RUNNING_IMAGE:7:19}"
+[[ "${REMOTE_BIN_SHA}" =~ ^[0-9a-f]{64}$ ]] || die "无法记录部署前线上二进制 SHA256"
+ROLLBACK_SCHEMA_IDENTITY="$(message_hub_schema_read "${SSH_HOST}" "${SCRIPT_DIR}/message_hub_schema.sql" 2>/dev/null)" || die "无法读取部署前 message_hub schema，拒绝部署"
+message_hub_schema_is_known "${ROLLBACK_SCHEMA_IDENTITY}" || die "部署前 message_hub schema 缺失或形状未知，拒绝部署"
+ROLLBACK_SCHEMA_FINGERPRINT="$(message_hub_schema_fingerprint "${ROLLBACK_SCHEMA_IDENTITY}")"
+ROLLBACK_SCHEMA_IDENTITY_JSON="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "${ROLLBACK_SCHEMA_IDENTITY}")"
+log "部署前 schema 身份已记录 sha256=${ROLLBACK_SCHEMA_FINGERPRINT:0:16}…，二进制 sha256=${REMOTE_BIN_SHA:0:16}…"
 
 log "上传二进制到 ${SSH_HOST}:${REMOTE_DIR}/user-server.new"
 scp -q -o BatchMode=yes "${LOCAL_BIN}" "${SSH_HOST}:${REMOTE_DIR}/user-server.new" || die "scp 失败"
@@ -161,23 +167,48 @@ REMOTE_NEW_SHA="$(rsh "sha256sum ${REMOTE_DIR}/user-server.new | cut -d' ' -f1")
 [ "${REMOTE_NEW_SHA}" = "${LOCAL_SHA}" ] || { rsh "rm -f ${REMOTE_DIR}/user-server.new"; die "上传后 sha256 不一致（${REMOTE_NEW_SHA}≠${LOCAL_SHA}），已删除半截文件"; }
 ok "双端 sha256 一致"
 
-log "备份线上现状（rollback-${STAMP}）"
-rsh "docker tag ${IMAGE_NAME}:latest ${IMAGE_NAME}:rollback-${STAMP}" || warn "打镜像 rollback 标签失败（不影响继续，二进制 .bak 仍可回滚）"
+log "备份线上二进制与 schema 身份（rollback-${STAMP}）"
 rsh "cp -p ${REMOTE_DIR}/user-server ${REMOTE_DIR}/user-server.bak-${STAMP}" || die "二进制备份失败，中止（不覆盖生产）"
-ok "镜像标签 ${IMAGE_NAME}:rollback-${STAMP} + 二进制 user-server.bak-${STAMP}"
+BACKUP_BINARY_SHA="$(rsh "sha256sum ${REMOTE_DIR}/user-server.bak-${STAMP} | cut -d' ' -f1" || true)"
+[ "${BACKUP_BINARY_SHA}" = "${REMOTE_BIN_SHA}" ] || die "部署前二进制备份 hash 不匹配，拒绝继续"
+ok "二进制 user-server.bak-${STAMP} 与部署前 schema 身份均已留证"
 
 rollback() {
   warn "触发回滚（${1:-未知原因}）"
-  rsh "cd ${REMOTE_DIR} && cp -p user-server.bak-${STAMP} user-server && docker compose up -d --build ${COMPOSE_SERVICE}" || true
+  rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || die "回滚拒绝：无法停止目标服务；未恢复或启动旧二进制"
   sleep 5
-  if rsh "curl -sf --max-time 5 ${HEALTH_URL_LOCAL}" >/dev/null 2>&1; then
-    ok "回滚成功：线上已恢复到部署前二进制"
-  else
-    warn "二进制回滚后仍不健康，改按镜像标签回滚"
-    rsh "docker tag ${IMAGE_NAME}:rollback-${STAMP} ${IMAGE_NAME}:latest && cd ${REMOTE_DIR} && docker compose up -d --build ${COMPOSE_SERVICE}" || true
-    sleep 5
-    rsh "curl -sf --max-time 5 ${HEALTH_URL_LOCAL}" >/dev/null 2>&1 && ok "镜像回滚成功" || die "回滚也失败，必须人工介入（docker logs ${CONTAINER_NAME}）"
+  local current_schema_identity current_schema_fingerprint current_binary_sha rollback_health rollback_schema_identity
+  current_schema_identity="$(message_hub_schema_read "${SSH_HOST}" "${SCRIPT_DIR}/message_hub_schema.sql" 2>/dev/null)" || die "回滚拒绝：无法读取当前 message_hub schema；目标服务保持停止且数据不变"
+  message_hub_schema_is_compatible "${ROLLBACK_SCHEMA_IDENTITY}" "${current_schema_identity}" || die "回滚拒绝：当前 message_hub schema 与部署前记录不兼容/不一致；目标服务保持停止且未恢复旧二进制"
+  current_schema_fingerprint="$(message_hub_schema_fingerprint "${current_schema_identity}")"
+  [ "${current_schema_fingerprint}" = "${ROLLBACK_SCHEMA_FINGERPRINT}" ] || die "回滚拒绝：schema 指纹变化；目标服务保持停止且未恢复旧二进制"
+  current_binary_sha="$(rsh "sha256sum ${REMOTE_DIR}/user-server.bak-${STAMP} | cut -d' ' -f1" || true)"
+  [ "${current_binary_sha}" = "${BACKUP_BINARY_SHA}" ] || die "回滚拒绝：部署前二进制备份不可读或 hash 变化；目标服务保持停止"
+  rsh "cp -p ${REMOTE_DIR}/user-server.bak-${STAMP} ${REMOTE_DIR}/user-server" || die "回滚失败：恢复部署前二进制失败；目标服务保持停止"
+  if ! rsh "cd ${REMOTE_DIR} && docker compose up -d --build ${COMPOSE_SERVICE}"; then
+    rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || true
+    die "回滚失败：旧二进制容器启动失败；目标服务已停止，无镜像回退"
   fi
+  sleep 5
+  rollback_health="$(rsh "curl -sf --max-time 5 ${HEALTH_URL_LOCAL}" || true)"
+  if ! echo "${rollback_health}" | grep -q '"status":"ok"'; then
+    rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || true
+    die "回滚失败：旧二进制健康检查未通过；目标服务已停止，无镜像回退"
+  fi
+  rollback_schema_identity="$(message_hub_schema_read "${SSH_HOST}" "${SCRIPT_DIR}/message_hub_schema.sql" 2>/dev/null)" || {
+    rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || true
+    die "回滚失败：启动后无法读取 message_hub schema；目标服务已停止"
+  }
+  if ! message_hub_schema_is_compatible "${ROLLBACK_SCHEMA_IDENTITY}" "${rollback_schema_identity}"; then
+    rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || true
+    die "回滚失败：旧二进制启动后改变了 message_hub schema；目标服务已停止且数据保留"
+  fi
+  current_binary_sha="$(rsh "sha256sum ${REMOTE_DIR}/user-server | cut -d' ' -f1" || true)"
+  if [ "${current_binary_sha}" != "${BACKUP_BINARY_SHA}" ]; then
+    rsh "cd ${REMOTE_DIR} && docker compose stop ${COMPOSE_SERVICE}" || true
+    die "回滚失败：运行二进制 hash 与部署前记录不一致；目标服务已停止"
+  fi
+  ok "回滚成功：schema 身份未变化且线上二进制与部署前 hash 一致"
   die "部署失败已回滚：${1:-未知原因}"
 }
 
@@ -229,9 +260,9 @@ remote_read() {
   printf '%s\n' "${label}" >> "${READ_FALLBACKS_FILE}"
   printf '%s' "${fallback}"
 }
-NEW_IMAGE="$(remote_read "运行镜像" "docker inspect --format '{{.Image}}' ${CONTAINER_NAME}" "")"
 STARTED_AT="$(remote_read "容器启动时间" "docker inspect --format '{{.State.StartedAt}}' ${CONTAINER_NAME}" "")"
 REMOTE_SHA_AFTER="$(remote_read "远端二进制 sha256" "sha256sum ${REMOTE_DIR}/user-server | cut -d' ' -f1" "${REMOTE_NEW_SHA}")"
+NEW_IMAGE="$(remote_read "运行镜像" "docker inspect --format '{{.Image}}' ${CONTAINER_NAME}" "")"
 
 cat > "${STATE_FILE}" <<EOF
 {
@@ -241,8 +272,9 @@ cat > "${STATE_FILE}" <<EOF
   "image_id": "${NEW_IMAGE:-unknown}",
   "container_started_at": "${STARTED_AT:-unknown}",
   "verify_note": "$({ [ -s "${READ_FALLBACKS_FILE}" ] && printf 'fallback: %s（ssh 读数失败，值来源见 RELEASE-PIPELINE.md）' "$(paste -sd, "${READ_FALLBACKS_FILE}")"; } || true)",
-  "rollback_image_tag": "${IMAGE_NAME}:rollback-${STAMP}",
   "rollback_binary": "${REMOTE_DIR}/user-server.bak-${STAMP}",
+  "message_hub_schema_identity": ${ROLLBACK_SCHEMA_IDENTITY_JSON},
+  "message_hub_schema_sha256": "${ROLLBACK_SCHEMA_FINGERPRINT}",
   "default_credential_probe": "${PROBE_STATUS}",
   "commits": [
 $(printf '%s\n' "${CHANGED_COMMITS}" | sed 's/[\\"]/\\&/g; s/^/    "/; s/$/",/' | sed '$ s/,$//')
@@ -258,8 +290,8 @@ echo
 ok "================ 发布完成 ================"
 log "代码：${HEAD_SHORT}（${CHANGED_COUNT} 个 user-server 提交）"
 log "线上二进制 sha256=${REMOTE_SHA_AFTER:0:16}…"
-log "运行镜像=${NEW_IMAGE:7:19} 容器启动=${STARTED_AT}"
-log "回滚点：镜像 ${IMAGE_NAME}:rollback-${STAMP} / 二进制 ${REMOTE_DIR}/user-server.bak-${STAMP}"
+log "容器启动=${STARTED_AT}"
+log "回滚点：二进制 ${REMOTE_DIR}/user-server.bak-${STAMP} / schema sha256=${ROLLBACK_SCHEMA_FINGERPRINT:0:16}…（自动回滚只允许 schema 精确匹配）"
 log "台账：${STATE_FILE}"
 echo
 log "待办：把本次发布登记进 docs/operations/PROD_TOPOLOGY_CHANGES.md（版本/buildId/时间/回滚点）"

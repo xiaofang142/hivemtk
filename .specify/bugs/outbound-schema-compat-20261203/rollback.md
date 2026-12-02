@@ -2,6 +2,8 @@
 
 状态：操作稿及 SQL 已写，数据库执行、旧 fd7 二进制启动、实际回退均 **not-run**。这里只处理 F1 消息身份合约，不能据此宣称整个 master 到 fd7 的数据库/任务兼容性已验收。以下命令没有在本轮执行；不得直接对生产试跑 DDL。
 
+以上为首检查点的操作计划历史；资源移交后的隔离 PostgreSQL SQL 用例和部署器 stub 验证结果追加在本文件末尾。生产步骤仍未执行。
+
 ## 新版正常路径
 
 目标唯一键保持六列 `(tenant_id,platform,account_id,msg_id,conversation_id,direction)`。已有 `postMigrateMessageHubUniqueIndex` 将旧三/四/五列替换为六列，事务失败保留旧索引。此次不改变迁移行为。
@@ -76,3 +78,11 @@ fd7 真二进制尚未在新 schema 上启动；SQL 合约测试不能替代该�
 ## 发布器交回主评估
 
 现 `deploy/deploy-api.sh:169` 不执行上述停写/检查/索引切换，自动回退 fd7 仍不安全；本补丁不能直接由这个发布路径宣称可发布。所需最小评估范围是 rollback 分支及其定向测试：恢复旧二进制前执行 schema 合约判断、可回退时走受控步骤、不可回退时保持停写并明确失败，成功标准包含索引与 canonical 写入证据。此次不改发布器、不扩部署架构、不修 F2/F3。
+
+## F1 Continuation Verification
+
+- 新启动迁移只在真实专用测试 PostgreSQL 租赁槽位运行；覆盖旧形状升级、非法/非唯一/partial/expression/include/deferrable/未知列拒启、事务取消错误链、AutoMigrate 真启动拒启，并对迁移前后合成消息行做完整比较。证据见 `../outbound-f1-evidence-20261203/startup-green3.log`，exit 0。
+- 条件回退 SQL 由 `TestMessageHubAccountIndex_LegacyRollback` 从本目录原文件读取并在专用测试槽位执行，exit 0；覆盖无冲突成功可重入、合法跨账号重复拒绝、未知形状拒绝和消息行保全。它不触及 production PG。
+- 部署器 stub 矩阵真实调用 `deploy-api.sh`，但将 git/go/ssh/scp/docker/psql/curl/sleep 隔离替身注入 PATH；覆盖 21 种成功或拒绝路径，全部通过。没有实际 SSH、Docker、服务、生产 schema、fd7 二进制、消息数据读写或发布。
+- 自动 rollback 只接受部署前 schema identity 与当前 identity **逐字一致**的五列或六列有效唯一索引，并校验备份二进制 SHA256；不做自动 schema DDL。schema 发生五转六或任何读取失败/未知/无效形状时，停止目标 API、拒绝恢复旧二进制；重建/健康检查失败时再次停止。
+- 上述测试只验证实现的判据与脚本接线，不替代真实 fd7 启动演练、全部 writer 停写证明、生产操作批准或整体版本兼容评估。F1 当前仍 partial。

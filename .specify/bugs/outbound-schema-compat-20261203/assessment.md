@@ -2,7 +2,7 @@
 
 - **Slug**: outbound-schema-compat-20261203（采用本轮分支用途，原目录不存在）
 - **Created**: 2026-12-03
-- **Source**: 用户确认的 F1；原只读报告 eleven-release-migration-review-20261203.md 保持不变
+- **Source**: 用户原 11 项任务授权；主代码审查确认 F1 技术结论并指定先施工 F1；原只读报告 eleven-release-migration-review-20261203.md 保持不变
 - **Verdict**: valid（静态证据确定，运行复现 not-run）
 - **Severity**: high / P1
 - **Baseline**: master `8ea74ef0ddfab1f9a15344e500d2a4d5d9c6122a`
@@ -11,7 +11,7 @@
 
 ## Report
 
-用户确认 F1/F2 成立，仅授权 F1 先形成可审查模块；F2/F3 不施工。保持跨账号同 msg_id 的独立性，前查、冲突与重读范围必须一致；旧二进制自动回滚不恢复六列索引，必须提供具体、无丢数据的条件回退操作与验证。禁止生产 DDL/DML、重 Go、测试 DB、npm、浏览器及继续派 agent。
+用户原 11 项授权是任务来源；F1/F2 成立及先形成 F1 可审查模块是主代码审查的技术判断，不记作用户另行确认。F2/F3 不施工。保持跨账号同 msg_id 的独立性，前查、冲突与重读范围必须一致；旧二进制自动回滚不恢复六列索引，必须提供具体、无丢数据的条件回退操作与验证。第一检查点禁止生产 DDL/DML、重 Go、测试 DB、npm、浏览器及继续派 agent；后续资源移交见下方追加评估。
 
 ## Symptom
 
@@ -79,3 +79,49 @@
 ## Assessment Checks
 
 已读取 assess/fix/test 命令体；`.specify/extensions.yml` 不存在，无阶段 hooks。已 git fetch --all --prune；两远端 master 均为 fea3b8ddb，本地 master 包含它们并为上述基线。主仓仅他人 webhook_wechat_fix_test.go 修改，未带入工作树。
+
+## F1 追加评估：启动拒绝与自动回退边界（2026-12-03）
+
+主已全文审查固定提交 b60016cbc 的九个文件，允许继续仓储方案，明确当前不能合入或发布。本追加仍是同一个 F1 的 assess 阶段，保留上述首检查点评估记录；不是 F2 或整个发布框架重写。主已授权下列最小扩展，无需再次审批。
+
+### 根因与调用链
+
+- `cmd/api/main.go` 在启动任务和 HTTP 服务之前同步调用 `db.AutoMigrate()`，没有吞掉该调用的 panic。现有 AutoMigrate 的不可容忍失败、租户索引规范化与登记表失败均 panic；F1 可沿用这个出口，不必改 main。
+- `postMigrateMessageHubUniqueIndex` 将事务错误记 warning；verifyUniqueIndex/未知形状分支甚至返回 nil，允许提交已经删除旧约束的事务。现 `indexShapeMatches` 去掉 tenant_id 后比较列，不能严格证明六列，也不核验 valid/ready/表达式/include。
+- `deploy-api.sh` 没有记录部署前消息索引身份，失败后直接 cp 旧二进制并启动。镜像 fallback 又执行 `compose --build`，实际重建自磁盘二进制，不能证明恢复了旧镜像。
+
+静态置信度 high；尚无运行复现。迁移任一事务/目录读取错误必须沿错误链返回并 panic；任何最终缺失、不唯一、无效、不就绪、非立即、partial、表达式、include 或未知列集必须拒启。已知旧三至五列允许事务升级，初始缺失允许创建，但最终重新读取必须严格为含 tenant_id/account_id 的六列，不能把未创建成功的缺失状态当成功。
+
+### 最小方案与取舍
+
+1. 新增 message_hub 专用迁移函数，锁内检查目录、只接受已知有效旧形状或准确六列，事务内清除两把已知窄旧键、必要时换六列，并重新校验。所有错误返回；启动钩子统一 panic，成功才记 ready。失败事务保旧、保行，无数据清重。不改其他域迁移、main、模型或传输。
+2. 选择“拒绝自动跨 schema 回退 + 既有人工条件回退”，不实现自动生产 DDL。发布前从既有 mtk-postgres/user_db 路径只读取得实际身份及唯一索引定义指纹，与备份二进制 SHA256 一起留存。rollback 先停目标服务，再只读核对当前身份；只允许已知五列/六列且与部署前记录完全一致时恢复同一备份。未知、缺失、读取失败或身份变化时保持目标服务停止并明确失败，绝不复制/启动旧二进制。
+3. 旧镜像 fallback 无独立有效恢复语义，删除该分支；备份恢复、重建或健康失败均再次停止目标服务并失败。脚本不执行 message_hub DDL/DML、不清历史数据。外部写入者及全版本兼容性继续由既有条件回退文档约束。
+
+自动切回五列需要全 writer 停写、数据碰撞判断、旧二进制演练等，扩大自动化边界且不能总是无损；本轮选择保数据、拒绝跨 schema 的方案。精确相等是保守兼容条件，可能拒绝实际兼容的变化，但不会以猜测放行。
+
+### 追加 Files likely to change
+
+- `user-server/internal/pkg/db/migrate.go`：仅 message_hub 钩子与专用旧形状函数。
+- `user-server/internal/pkg/db/message_hub_identity.go`（新增）：事务迁移与严格目录校验。
+- `user-server/internal/pkg/db/message_hub_account_index_test.go`：升级及失败保旧用例改为断言拒启。
+- `user-server/internal/pkg/db/message_hub_startup_gate_test.go`（新增）：成功、错误链、非法形状及真实启动接线回归；真实执行部署只读 SQL。
+- `user-server/internal/pkg/db/index_shape_batchm7_test.go`：只更新与新启动拒绝契约冲突的同名非唯一索引断言及清理路径。
+- `deploy/deploy-api.sh`：部署前 schema 留证、rollback 接线及无效 fallback 收口。
+- `deploy/message_hub_schema.sh`、`deploy/message_hub_schema.sql`（新增）：只读身份采样与精确比较。
+- `deploy/deploy_api_rollback_test.sh`（新增）：在隔离目录通过 stub 执行完整原部署入口，验证先后顺序及拒绝/停止分支。
+- 本目录 `assessment.md`、`fix.md`、`test.md`、`rollback.md`：追加过程与真实证据，不覆盖首检查点历史。
+
+### 验证与资源
+
+先写回归再实现。shell 用受控 PATH stub，真实入口走到 rollback，不调用真实 Go、SSH、Docker、网络或发布；覆盖相同五列/六列可回退、五转六拒绝、前后读取失败、未知形状、停服务/备份/恢复/重建/健康失败，证明旧复制及启动始终在 guard 之后。
+
+Go/PG 已收到主明确独占移交；实际运行前仍检查进程，并按 Makefile 模式安全加载主仓 .env 或现有测试容器密码到子进程、运行既有认证预检。仅 127.0.0.1:8217、testutil 租赁槽位；GOMAXPROCS=2、-p 1、命令串行、共享 GOCACHE，不手动重建共享库。先 test.md 的真实 red/green、升级、条件回退与新启动用例，再标准 repository/db 包相应范围。编译若被在途基线阻断，保留精确日志交主协调，不能改他人文件或用文件白名单冒充全包。未执行项仍 not-run，整体 partial，禁止生产操作、npm、ego、merge/push/deploy。
+
+## F1 Continuation Result — 2026-12-03
+
+已按授权实现 message_hub 启动迁移 fail-closed 与部署器 schema compatibility guard。真实专用 PG 认证预检 exit 0；旧仓储 overlay red 为 PostgreSQL `42P10`，当前仓储定向 green exit 0；message_hub 启动门聚焦集最终 exit 0；条件回退 SQL exit 0；标准 repository 包串行重跑 exit 0（92.74s）；标准 db 包修正后串行重跑 exit 0（325.34s）；部署器隔离全入口 stub 21/21 通过。所有上述数据库操作限定 `127.0.0.1:8217` 租赁槽位，未连接业务/生产实例。
+
+完整 `go build -p 1 ./...` exit 1（18.86s）与正确 `go vet -p 1 ./...` exit 1（26.99s），诊断均来自本轮未触碰的在途 `internal/service/lead_mining.go` Service 字段缺失；vet 还报告未触碰的 `sagex_upload_test.go`、`account_message_gate_entry_test.go`、`lead_mining_p1_closure_test.go` 基线错误。此前两次 wrapper 参数误传实际执行 `go test ./...`，均保留原始日志，不作为 build/vet 证据；第一次耗时 987.65s，第二次 9.63s。首次 db 包重跑的唯一失败是新增测试错误期待，修正为已知旧五列升级后完整 db 包通过；过程详见 `test.md`。
+
+当前 F1 代码与授权范围的专用验证已收口，但因完整 build/vet 被他人未提交基线阻断、fd7 真二进制/生产回退未执行、且没有合并/推送/发布，判定仍为 **partial**。保留所有未执行项为 not-run，不把局部绿测表述为整仓可合并或可发布。

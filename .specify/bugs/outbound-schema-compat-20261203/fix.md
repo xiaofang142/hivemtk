@@ -5,6 +5,8 @@
 - **Assessment**: ./assessment.md
 - **Status**: partial
 
+以下原始条目保留 b600 首检查点记录；本轮 F1 继续施工与验证结果追加在文末，不覆盖首检查点历史。
+
 ## Summary
 
 PrepareOutbound 的前查、冲突目标、冲突后重读统一为六列账号身份，读取到的 canonical 行均复核 correlation 与群聊范围。实现、回归测试代码和无损条件回退操作稿已写；原始故障复现、编译、真实 PostgreSQL 验证及旧二进制演练全部 not-run，F1 尚未验收。
@@ -55,3 +57,22 @@ PrepareOutbound 的前查、冲突目标、冲突后重读统一为六列账号�
 ## Follow-ups
 
 本轮按用户要求在静态可审查点移交；不继续其他模块，不合并、不推送、不发布。主智能体接收资源后按 test.md 的命令进行真实红绿、迁移和回退验证，并就上述启动阻断及最小 rollback 分支作主评估；在这些验收项收口前保留 partial。
+
+## F1 Continuation — 2026-12-03
+
+### Implemented
+
+- `user-server/internal/pkg/db/message_hub_identity.go`：message_hub 专用事务迁移；锁内读取 PostgreSQL 索引目录，只接受已知有效旧形状或目标六列，删除窄旧键、升级/创建唯一索引并严格复核最终 flags、列序及索引形状。错误原样包裹返回。
+- `user-server/internal/pkg/db/migrate.go`：启动钩子将迁移错误 panic，`DB == nil` 也拒启；其他域迁移不变。
+- `user-server/internal/pkg/db/message_hub_account_index_test.go`、`message_hub_startup_gate_test.go`、`index_shape_batchm7_test.go`：失败保旧改为拒启断言；新增索引形状、事务失败、真实 AutoMigrate 接线及部署 SQL 快照测试。
+- `deploy/message_hub_schema.sql`、`message_hub_schema.sh`：只读返回数据库、目标唯一索引列/flags/定义指纹及全部 message_hub 唯一索引定义摘要；只允许已知五列/六列的完整身份。
+- `deploy/deploy-api.sh`：部署前读取并留存 schema 身份与 SHA256、校验备份二进制 hash；回滚先停服务，只在身份完全相同时恢复，恢复/构建/健康失败均再次停服务并失败；移除无效镜像 fallback，不执行生产 DDL/DML。
+- `deploy/deploy_api_rollback_test.sh`：隔离目录及 PATH stub 执行完整部署脚本入口，覆盖成功接线和回退失败分支，不连接真实 SSH、Docker、PG 或生产环境。
+
+### Scope and boundary
+
+仅实施授权的 message_hub 启动迁移拒启与部署脚本自动回退兼容门。没有自动生成生产 DDL、没有清理/改写消息数据、没有执行真实部署或生产数据库操作；没有改 F2/F3、service/channelgw、浏览器或 npm 范围。准确旧二进制 fd7 的实际启动演练仍未执行。
+
+### Continuation evidence
+
+真实命令、退出码、运行时长和完整输出记录见 `../outbound-f1-evidence-20261203/`（工作树外，不纳入提交）。截至目前，聚焦 message_hub 迁移/启动用例、仓储定向红绿、条件回退 SQL、标准 repository 包和部署器 stub 矩阵均取得实际输出；标准 db 包运行结果及编译/vet 门状态见 `test.md` 最新追加记录。F1 仍为 partial，禁止据此合并、推送或发布。

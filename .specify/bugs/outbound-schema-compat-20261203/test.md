@@ -6,6 +6,8 @@
 - **Fix**: ./fix.md
 - **Result**: partial
 
+以下 Checks/输出摘录是 b600 首检查点的历史记录。后续 F1 资源移交后的真实命令、退出码与当前边界追加在文末；整体结果仍 partial。
+
 ## Summary
 
 静态实现、测试代码及条件回退稿可供审查；本轮遵守 Go/DB/ego 资源占用限制，没有复现原始错误，也没有运行新增测试。不能判断修复生效、编译通过、数据库迁移成功、回退安全或可发布。
@@ -106,3 +108,52 @@ GOMAXPROCS=2 go test -p 1 -parallel 1 -count=1 -timeout 15m \
 ## Recommendation
 
 保持 partial，移交可审查静态补丁及本报告。先完成代码审查与启动/最小回退范围主评估，再由资源持有者安排上述真实验证；本轮不宣称 F1 已修复、可合并或可发布。
+
+## F1 Continuation — 资源移交后的真实验证
+
+记录目录：`/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/outbound-f1-evidence-20261203/`。`run_go.py` 将秘密从子进程环境传入但不打印，写出每条 Go 命令的参数、工作目录、exit code、耗时和日志；专用测试实例为 `127.0.0.1:8217`，`GOMAXPROCS=2`、`-p 1`、`-parallel 1`。
+
+| Check | Command / output | Result | Boundary |
+| --- | --- | --- | --- |
+| 专用 PG 认证预检 | `auth-preflight.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 5m -v -run '^TestTestDBAuthenticationPreflight$' ./internal/pkg/testutil` | pass, exit 0, 3.9s | 通过既有认证安全门；只连接 loopback 8217。 |
+| 旧仓储 red | `repository-red-correct.log/json`；旧基线 `outbound_lifecycle.go` 经 Go overlay 执行 `TestPrepareOutbound_AccountScopedIdentity/create` | expected red, exit 1, 19.29s | 输出为 PostgreSQL SQLSTATE `42P10`；overlay 不改工作树源码。第一次错误 overlay 路径的命令 `repository-red.log` exit 1，因 overlay 文件路径不存在、测试未启动，不计作 red。 |
+| 当前仓储 green | `repository-green.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 20m -v -run '^Test(PrepareOutbound_|DelayedOutboundMessageHub_AccountScopedWrites$)' ./internal/repository` | pass, exit 0, 16.54s | 当前 canonical 六列实现的定向回归。 |
+| 启动迁移聚焦集 | `startup-green3.log/json`；升级、失败保旧并拒启、形状矩阵、取消事务错误链、真实 AutoMigrate 拒启、真实执行部署只读 SQL | pass, exit 0, 7.77s | 全部在租赁测试槽位；合成数据。 |
+| 条件回退 SQL | `rollback-green.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 20m -v -run '^TestMessageHubAccountIndex_LegacyRollback$' ./internal/pkg/db` | pass, exit 0, 3.59s | 执行 spec 原始 SQL 于 NewTestDB 租赁槽位；未连接业务/生产 DB。 |
+| 标准 repository 包 | `repository-package.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 30m ./internal/repository` | pass, exit 0, 130.34s | 命令与 db 包存在并发重叠，见“资源纪律偏差”；虽 exit 0，不作为串行资源约束完全满足的证据。 |
+| 部署脚本全入口 stub 矩阵 | `bash deploy/deploy_api_rollback_test.sh` | pass, 21/21 cases | 含五/六列精确相等成功、跨 schema/指纹拒绝、schema 读取/形状错误、停止/备份/恢复/重建/健康失败、无效镜像 fallback 缺席及成功部署留存身份。全程隔离目录和 stub，无真实 SSH/Docker/PG/发布。 |
+| 标准 db 包 | `db-package.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 30m ./internal/pkg/db` | **待记录** | 启动后仍有 `db.test` 进程；不重复执行，不提前判定。 |
+| `go build ./...`、`go vet ./...` | 未执行 | not-run | 尚未运行完整构建与 vet。 |
+| fd7 真二进制/线上 schema 回退 | 未执行 | not-run | 无真实生产连接、DDL/DML、部署、发布或旧二进制启动。 |
+
+### Red/green 调试记录
+
+- `startup-red.log/json` exit 1：旧启动钩子只 warning 返回，修改后的拒启断言红，符合预期根因。
+- `startup-red2.log/json` exit 1：实施后发现 PostgreSQL catalog 查询字段别名与 GORM 结构映射不一致，目标索引读取成全零；修正显式列别名后再测。
+- `startup-green1.log/json` exit 1：同一 catalog 映射问题，未记绿。
+- `startup-green2.log/json` exit 1：修复映射后，快照用例把“非唯一索引仍有一行描述”错误当成 `sql.ErrNoRows`；改为断言 `indisunique=false` 后复测。
+- 最终 `startup-green3.log/json` exit 0，聚焦迁移用例全绿。
+- `startup-red2`、`startup-green1/2` 的真实日志均保存在证据目录，供审阅，未删除或改写。
+
+### 资源纪律偏差
+
+仓储包命令启动后尚未收到退出通知时，我异步启动了 db 包命令；因此两条 Go 命令有重叠，违反本任务要求的严格串行约束。进程检查确认当时仍有唯一 `db.test` 进程；未终止它，也未再启动 Go 任务。保留两条原始日志和退出码；若 db 包通过，需在资源空闲后按串行方式重跑标准 repository/db 包验证，才能关闭该偏差。
+
+### 当前结果
+
+局部真实 PG 迁移、启动拒绝、条件回退及仓储红绿有成功证据；部署器隔离 stub 矩阵也通过。由于标准 db 包未确认、repository/db 包命令曾重叠、构建/vet 和 fd7 演练未运行，整体继续标记 **partial**，不得宣称 F1 完整验收、可合并或可发布。
+
+## Latest Verification Update — 2026-12-03
+
+| Check | Command / output | Result | Notes |
+| --- | --- | --- | --- |
+| 启动门修正聚焦集 | `startup-green4.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 20m -v -run '^TestMessageHubAccountIndex_StartupGate$' ./internal/pkg/db` | pass, exit 0, 6.34s | 确认无 tenant 的已知旧五列形状应升级而非拒启。 |
+| 标准 repository 包串行重跑 | `repository-package-serial.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 30m ./internal/repository` | pass, exit 0, 92.74s | 已在 db 包之前单独完成，无并发重叠。 |
+| 标准 db 包第一次完整重跑 | `db-package-serial.log/json` | fail, exit 1, 331.13s | 唯一失败是新增测试错误把已知旧五列夹具当成不兼容；日志第 28–30 行。 |
+| 标准 db 包修正后串行重跑 | `db-package-serial2.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 30m ./internal/pkg/db` | pass, exit 0, 325.34s | 修正后的完整 db 包全绿；未与其他 Go 命令重叠。 |
+| 正确完整 build | `build-all-correct.log/json`；`go build -p 1 ./...` | fail, exit 1, 18.86s | 未触碰的在途 `internal/service/lead_mining.go` 引用当前 `Service` 不存在的 `historyFetcher`、`persistLocks`、`resolveCustomerForHub`、`judgementRepo`、`strictJudgement`；未修改该文件。 |
+| 误传参数的完整测试 | `build-all.log/json`；实际为 `go test -p 1 -timeout 30m ./...` | fail, exit 1, 987.65s | 非预期命令，不能替代 build/vet；`internal/repository`、`internal/pkg/db` 仍通过，其他失败由同一 lead_mining 编译错误传播。 |
+| 误传参数的第二次完整测试 | `vet-all.log/json`；实际为 `go test -p 1 -timeout 30m ./...` | fail, exit 1, 9.63s | 非预期命令，不能替代 vet；保留日志，不修改他人代码。 |
+| 正确完整 vet | `vet-all-correct.log/json`；`go vet -p 1 ./...` | fail, exit 1, 26.99s | 同一未触碰的 `lead_mining.go` Service 字段错误；另有未触碰 service 测试的 SageX/返回值/结构字段错误，详见日志。 |
+
+标准 repository/db 包已按串行要求重新验证，早先重叠运行仅保留为历史偏差，不再作为当前包级结论。完整 build/vet 的阻断属于他人未提交/在途 service 代码，F1 文件未涉及；fd7 真二进制与生产回退仍未运行，因此继续保持 partial。
