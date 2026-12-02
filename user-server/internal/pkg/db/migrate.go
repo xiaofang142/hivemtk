@@ -1137,95 +1137,12 @@ func postMigrateDropLegacyExternalOrderKey(db *gorm.DB) {
 
 func postMigrateMessageHubUniqueIndex() {
 	if DB == nil {
-		return
+		panic("message_hub identity migration failed: database is nil")
 	}
-	ready := false
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS uni_message_hub_msg_id`).Error; err != nil {
-			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id 失败: %w", err)
-		}
-		if err := tx.Exec(`DROP INDEX IF EXISTS uni_message_hub_msg_id_conv`).Error; err != nil {
-			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id_conv 失败: %w", err)
-		}
-		shape := indexShapeMatches(tx, "message_hub", "uni_message_hub_platform_msg_conv",
-			[]string{"platform", "account_id", "msg_id", "conversation_id", "direction"})
-		if shape == "old_shape" {
-			if err := tx.Exec(`DROP INDEX uni_message_hub_platform_msg_conv`).Error; err != nil {
-				return err
-			}
-		}
-		if shape == "old_shape" || shape == "missing" {
-			if err := tx.Exec(`CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)`).Error; err != nil {
-				return err
-			}
-		}
-		if why := verifyUniqueIndex(tx, "uni_message_hub_platform_msg_conv"); why != "" {
-			logger.Warn("post-migrate: " + why)
-			return nil
-		}
-		if shape != "exact" && shape != "old_shape" && shape != "missing" {
-			logger.Warn("post-migrate: uni_message_hub_platform_msg_conv 形状不匹配，账号级去重索引未就绪")
-			return nil
-		}
-		ready = true
-		return nil
-	})
-	if err != nil {
-		logger.Warn(fmt.Sprintf("post-migrate: CREATE uni_message_hub_platform_msg_conv 失败，旧约束已保留: %v", err))
-		return
+	if err := migrateMessageHubIdentity(DB); err != nil {
+		panic(fmt.Errorf("message_hub identity migration failed: %w", err))
 	}
-	if ready {
-		logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
-	}
-}
-
-func indexShapeMatches(db *gorm.DB, table, indexName string, want []string) string {
-	type col struct {
-		Attname string
-		N       int
-	}
-	var cols []col
-	if err := db.Raw(`
-		SELECT a.attname, k.n
-		FROM pg_index i
-		JOIN pg_class ic ON ic.oid = i.indexrelid
-		JOIN pg_class tc ON tc.oid = i.indrelid
-		JOIN pg_namespace n ON n.oid = ic.relnamespace
-		CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, n)
-		JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = k.attnum
-		WHERE ic.relname = ? AND tc.relname = ? AND n.nspname = current_schema()
-		ORDER BY k.n`, indexName, table).Scan(&cols).Error; err != nil {
-		return "unknown"
-	}
-	if len(cols) == 0 {
-		return "missing"
-	}
-	got := make([]string, 0, len(cols))
-	for _, c := range cols {
-		got = append(got, c.Attname)
-	}
-	if len(got) > 1 && got[0] == "tenant_id" {
-		got = got[1:]
-	}
-	eq := func(a, b []string) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if a[i] != b[i] {
-				return false
-			}
-		}
-		return true
-	}
-	if eq(got, want) {
-		return "exact"
-	}
-	if eq(got, []string{"platform", "msg_id", "conversation_id"}) ||
-		eq(got, []string{"platform", "msg_id", "conversation_id", "direction"}) {
-		return "old_shape"
-	}
-	return "other"
+	logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
 }
 
 func isTolerableMigrateError(err error) bool {
