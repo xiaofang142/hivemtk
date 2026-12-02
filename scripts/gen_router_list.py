@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""gen_router_list.py — 由 user-web/src/router/* 生成 router-list.md 索引（任务四 第一步）。
-
-只做「索引生成」：把前端页面路由逐条列成清单，供后续浏览器逐页点击验证使用。
-本脚本**不开浏览器**、不发请求、不改代码。
-
-抽取口径：
-  - src/router/index.js 里的 initRoutes（固定路由：setup / login / 帮助中心 / 聊天挂件）
-  - src/router/modules/*.js 里的模块路由（业务页面）
-  - 记录 path / name / 组件文件 / 是否需登录 / 标题
-"""
 import argparse
 import os
 import re
@@ -18,18 +7,15 @@ from collections import OrderedDict
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from path_guard import safe_resolve  # noqa: E402  路径闸：--out 不得越出仓库
+from path_guard import safe_resolve  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROUTER_DIR = os.path.join(ROOT, "user-web", "src", "router")
 MOD_DIR = os.path.join(ROUTER_DIR, "modules")
 OUT = os.path.join(ROOT, "router-list.md")
 
-# 路由对象字段之间常夹注释行（`// ...`），先剥掉再匹配，否则 path/name 之间的
-# 注释会把正则打断、整条路由静默漏掉。
 COMMENT_RE = re.compile(r"^\s*//.*$", re.M)
 
-# 一个路由对象：{ path: '...', name: '...', component: () => import('@/views/X.vue'), meta: {...} }
 ROUTE_RE = re.compile(
     r"\{\s*path:\s*'(?P<path>[^']*)'\s*,\s*name:\s*'(?P<name>[^']*)'\s*,\s*"
     r"components?:\s*"
@@ -40,11 +26,6 @@ ROUTE_RE = re.compile(
 
 
 def _comp_desc(m):
-    """统一取组件描述：inline import / loader 变量 / 具名 components 对象。
-
-    旧正则只认 `component: () => import(...)`，把 `component: loadList`、
-    `components: { default, list }` 这两种写法整条漏掉——导致清单里缺路由。
-    """
     if m.group("imp"):
         return m.group("imp").replace("@/", "")
     if m.group("ident"):
@@ -52,28 +33,21 @@ def _comp_desc(m):
     if m.group("obj"):
         return "(named-components)"
     return "-"
-# 重定向路由：{ path: '...', name: '...', redirect: '...', meta: {...} }
-# 与页面路由一样可能跨行，且 name/meta 顺序不固定。
 REDIRECT_RE = re.compile(
     r"path:\s*'([^']*)'\s*,\s*name:\s*'([^']*)'\s*,\s*redirect:\s*'([^']*)'"
     r"(?:\s*,\s*meta:\s*\{([^}]*)\})?",
     re.S,
 )
-# 具名 layout 根路由：{ path: '/', name: 'Layout', component: Layout, redirect: '...' }
 LAYOUT_RE = re.compile(
     r"path:\s*'([^']*)'\s*,\s*name:\s*'([^']*)'\s*,\s*component:\s*Layout"
     r"(?:\s*,\s*redirect:\s*'([^']*)')?",
     re.S,
 )
-# 匿名重定向：{ path: '...', redirect: '...' }（无 name）
 ANON_REDIRECT_RE = re.compile(
     r"path:\s*'([^']*)'\s*,\s*redirect:\s*'([^']*)'", re.S
 )
 TITLE_RE = re.compile(r"title:\s*'([^']*)'")
 AUTH_RE = re.compile(r"requiresAuth:\s*(true|false)")
-# 父路由的 children 段：{ path: '/browser-automation', ..., children: [ ... ] }
-# 子路由的 path 是**相对**的（'tasks'），实际路径 = 父 path + '/' + 子 path。
-# 不解析就会把 'tasks' 当成根级路径记进清单 ⇒ 访问时 404「页面不存在」。
 CHILDREN_RE = re.compile(
     r"path:\s*'(/[^']*)'\s*,\s*name:\s*'[^']*'\s*,\s*"
     r"(?:component:\s*\(\)\s*=>\s*import\('([^']*)'\)\s*,\s*)?"
@@ -86,16 +60,7 @@ CHILDREN_RE = re.compile(
 def parse_routes(src):
     out = []
     seen = set()
-    # 剥注释：字段之间夹的 `// ...` 会打断 path/name 的相邻匹配
     clean = COMMENT_RE.sub("", src)
-    # 子路由（父路由带 children）：把相对 path 拼成绝对路径再记，
-    # 否则清单里留下的是 'tasks' 这种相对片段，访问时必然 404。
-    #
-    # 先扫子路由：父路由的 children 段里的 path 是**相对**的（'tasks'），
-    # ROUTE_RE 那轮会把它们当成根级路径记下来，于是清单里同时出现
-    # 'tasks' 和 '/browser-automation/tasks' 两条 —— 前者根本不是一条真实路由
-    # （按它访问必然落到 NotFound）。所以这里先收集相对子路径，
-    # 主循环里遇到这些 path 时直接跳过。
     child_rel = set()
     for m in CHILDREN_RE.finditer(clean):
         parent, parent_comp, parent_redirect, parent_meta = m.groups()
@@ -116,7 +81,6 @@ def parse_routes(src):
         name = m.group("name")
         comp = _comp_desc(m)
         meta = m.group("meta")
-        # 相对子路径不是独立路由：真实路径由父路由拼出（下面 children 那轮处理）
         if path in child_rel:
             continue
         title = ""
@@ -173,8 +137,6 @@ def parse_routes(src):
                 kind="重定向→" + target,
             )
         )
-    # 子路由（父路由带 children）：把相对 path 拼成绝对路径再记，
-    # 否则清单里留下的是 'tasks' 这种相对片段，访问时必然 404。
     for m in CHILDREN_RE.finditer(clean):
         parent, parent_comp, parent_redirect, parent_meta = m.groups()
         start = m.end()
@@ -213,13 +175,6 @@ def parse_routes(src):
 
 
 def load_existing_status(out=None):
-    """读取既有 router-list.md 的勾选状态，按 path 记住。
-
-    重新生成清单**不能**把已验证的路由打回未验证——那样每跑一次脚本
-    就等于把全部人工点击结论清零。键只用 path：路由改名（如
-    FaqList→FAQList）不应把已点验状态清零；同一 path 在路由表里是唯一的，
-    name 只是展示名。
-    """
     if out is None:
         out = OUT
     status = {}
@@ -236,19 +191,12 @@ def load_existing_status(out=None):
             if not idx_cell.isdigit():
                 continue
             st = cells[1]
-            # 用 path 做键：路由改名（如 FaqList→FAQList）不应把已点验状态清零。
             path = cells[2].strip("`")
             status[path] = st
     return status
 
 
 def load_existing_guide(out=None):
-    """读取既有 router-list.md 的「引导」列状态，按 path 记住。
-
-    任务六：这一列记的是「这一页的新手导航写没写」。跟点验状态一样，
-    重跑脚本不能把已经写好的导览打回未写——否则每次重新生成清单就等于
-    把全部人工结论清零。键与 load_existing_status 一致，用稳定的 path。
-    """
     if out is None:
         out = OUT
     guide = {}
@@ -264,26 +212,22 @@ def load_existing_guide(out=None):
             idx_cell = cells[0]
             if not idx_cell.isdigit():
                 continue
-            # 同 status：path 是稳定键，name 可能随命名规范调整。
             path = cells[2].strip("`")
             guide[path] = cells[8]
     return guide
 
 
 def generate_router_list(out=None):
-    """Build the ledger lines without writing; return lines and row counters."""
     if out is None:
         out = OUT
     rows = []
 
-    # 固定路由
     with open(os.path.join(ROUTER_DIR, "index.js"), encoding="utf-8") as fh:
         idx = fh.read()
     for r in parse_routes(idx):
         r["src"] = "src/router/index.js"
         rows.append(r)
 
-    # 模块路由
     mod_files = sorted(f for f in os.listdir(MOD_DIR) if f.endswith(".js"))
     n_mod = len(mod_files)
     for fname in mod_files:
@@ -293,10 +237,6 @@ def generate_router_list(out=None):
             r["src"] = f"src/router/modules/{fname}"
             rows.append(r)
 
-    # 头部保全（2026-11-13）：既有文件的头部（标题～任务六图例，即「## 清单」之前的
-    # 全部内容）是人工维护区——测试环境表（后端端口/账号随部署形态漂移，M轮曾把
-    # 8315→8204 的校准写进头部又被本脚本模板静默回滚）与各轮口径说明都在那里。
-    # 既有文件存在 ⇒ 原样沿用其头部；仅全新生成时才用下面的内置模板。
     header = None
     if os.path.exists(out):
         with open(out, encoding="utf-8") as fh:
@@ -395,7 +335,6 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    # --out 是外部输入：realpath+commonpath 必须留在仓库根内，拒绝对路径/../符号链接逃逸。
     safe_out = safe_resolve(args.out, ROOT)
     lines, n_rows, done, partial, todo, bug = generate_router_list(safe_out)
     with open(safe_out, "w", encoding="utf-8") as fh:

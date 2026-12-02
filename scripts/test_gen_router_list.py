@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Regression tests for the router-list generator CLI."""
 
 import contextlib
 import hashlib
