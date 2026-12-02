@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,9 +25,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if s.hubRepo == nil {
 		return nil
 	}
-	// account_id 必须由链路显式给出（四条链路都写 Extra["account_id"]）。
-	// **不再回落 "default"**：回落会让「链路漏填」变成「消息静默落进一个叫 default
-	// 的假账号」，既查不出是谁发的，也无法用识别码解析回真实账号。
 	accountID := ""
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_id"].(string); ok {
@@ -43,9 +41,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	}
 
 	now := time.Now()
-	// 自然顺序口径：occurred_at 是客户端在消息发生当下冻结的时间，优先于通用
-	// timestamp；两者都缺时只能标记为不可信并用 now 兜底落库，但要在 extra 留痕，
-	// 绝不把「不知道发生时间」伪装成「现在发生」。
 	messageTime := event.OccurredAt
 	if messageTime.IsZero() {
 		messageTime = event.Timestamp
@@ -84,8 +79,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
 	}
-	// outbound 方向永不被认领推送（status=received），inbound 方向不触发 AI；
-	// IsAIReply 不再按 direction==outbound 误标（采集回推的公告会被当 AI 回复）。
 	notice := IsPlatformSystemNotice(event.Content)
 	if notice {
 		if event.Extra == nil {
@@ -97,19 +90,12 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 	visibility := hubIngressVisibilityFromEvent(event)
 	hub := &model.MessageHub{
-		// 非文本消息的 msg_id 用带类型口径（002-multi-type-messages）：event_id 为空时
-		// 兜底生成的哈希并入 msg_type+media_url，否则同会话两张图（content 同为「[图片]」
-		// 占位符）哈希碰撞，第二条被钩子2 判重吞掉。文本消息与旧口径逐字节一致。
-		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
-		Platform:       event.Channel,
-		AccountID:      accountID,
-		InstallationID: event.InstallationID,
-		TenantID:       tenant.WriteTenantID(ctx),
-		Direction:      direction,
-		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
-		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
-		// 工作台「按类型筛选」（msg_type = ?）与 by_msg_type 统计永远筛不到的记录。
-		// 这里只归一不校验：校验会把整条消息丢掉。
+		MsgID:              firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
+		Platform:           event.Channel,
+		AccountID:          accountID,
+		InstallationID:     event.InstallationID,
+		TenantID:           tenant.WriteTenantID(ctx),
+		Direction:          direction,
 		MsgType:            InboundHubMsgType(event.MsgType),
 		SenderID:           event.SenderID,
 		SenderName:         event.SenderName,
@@ -138,20 +124,16 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		hub.ClientSeq = &clientSeq
 	}
 
-	// dedup_hash 列与 interceptInbound 的 Redis 窗口键共用 MediaAwareDedupInput（F1 收口）：
-	// 媒体消息并入 msg_type+media_url，键与列可互相对账；文本消息逐字节与旧口径一致。
 	hub.DedupHash = ContentHashWithSender(event.Channel, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, event.Content))
 
 	if hub.Direction == "inbound" {
 		hub.Status = "received"
 	}
-	// 网关上报的 outbound 是平台上已发生的事实（自己/账号此前发出的气泡），
-	// 不是待发送队列；必须落 delivered，否则历史回放与方向回声会被再次推送。
 	if hub.Direction == "outbound" {
 		hub.Status = "delivered"
 	}
 	if notice && hub.Direction == "outbound" {
-		hub.Status = "received" // 公告留痕即可，永不进下行队列（不浪费平台额度）
+		hub.Status = "received"
 	}
 
 	if hub.TraceID == "" {
@@ -174,8 +156,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	for k, v := range hubIngressAuthorityExtraFromEvent(ctx, accountID, event) {
 		hub.Extra[k] = v
 	}
-	// 时序/顺序证据留痕：发生时间是冻结事实，落库时间是到达事实，两者都可能被
-	// 修正；把原始值和修正原因写进 extra，运维可对账而不需要猜。
 	if untrustedTime {
 		hub.Extra["time_untrusted"] = true
 	}
@@ -190,6 +170,8 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	}
 	if hub.Extra != nil {
 		delete(hub.Extra, "bridge_lead_eligible")
+		delete(hub.Extra, "analysis_eligible")
+		delete(hub.Extra, "analysis_account_id")
 	}
 	hub.BridgeLeadEligible = trustedLive && bridgeLeadEventEligible(event, accountID, notice, now)
 	if len(event.History) > 0 {
@@ -198,7 +180,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 		}
 		hub.Extra["history"] = event.History
 	}
-	// 关联由服务端完整作用域派生，不接受客户端自称的turn。
 	if hub.Extra != nil {
 		delete(hub.Extra, "turn_id")
 		delete(hub.Extra, "answer_attempt")
@@ -223,9 +204,6 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 					logger.Errorf("[panic-recover] %T: %v\n%s", r, r, string(debug.Stack()))
 				}
 			}()
-			// T049：线索发现模块独立启停闸门。按 channel_account.lead_mining_agent_id 判定；
-			// 关闭时只跳过线索发现，绝不触碰自动回复触发（两条腿互不调用）。
-			// 闸门未装配时回落到 legacy Enqueue，保持既有行为。
 			if s.leadDiscoverySvc != nil {
 				s.leadDiscoverySvc.Process(ctx, hub)
 			} else if s.leadMiningSvc != nil {
@@ -257,10 +235,11 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 	ingestStarted := time.Now()
 	_, err := s.withIngestLock(ctx, event.ConversationID, func() error {
-
+		backfill := false
 		if s.hubRepo != nil && event.ConversationID != "" {
 			if anchor, aerr := s.hubRepo.GetLastByConversationInScope(ctx, event.Channel, accountID, event.ConversationID); aerr == nil && anchor != nil {
 				if sentAt.Before(anchor.SentAt) {
+					backfill = true
 					logger.Ctx(ctx).Info().
 						Str("channel", event.Channel).
 						Str("conv_id", event.ConversationID).
@@ -271,6 +250,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 				}
 			}
 		}
+		s.markTrustedLeadAnalysis(ctx, event, hub, trustedLive && !backfill, notice, now)
 
 		if s.inboxSvc != nil && hub.Direction == "inbound" {
 			if _, uerr := s.inboxSvc.UpsertFromHubMessageTx(ctx, hub, s.hubRepo); uerr != nil {
@@ -366,8 +346,37 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	return err
 }
 
-// bridgeHistorySenderUnknown 旧客户端历史回放会把客户气泡标成 outbound，且只写 sender_type=unknown。
-// 只有这种无身份行才允许用后续客户方向证据纠正；明确的 self/agent 行不在此列。
+func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event *model.MessageEvent, hub *model.MessageHub, trustedLive, notice bool, now time.Time) {
+	if !trustedLive || notice || hub.Direction != "inbound" || event.IsAIReply ||
+		(event.SenderType != "customer" && event.SenderType != "user") ||
+		inboundDirectionUnverified(event) || leadMiningSkipHub(hub) || strings.TrimSpace(hub.Content) == "" ||
+		strings.TrimSpace(event.EventID) == "" || strings.TrimSpace(event.SenderID) == "" ||
+		strings.TrimSpace(event.ConversationID) == "" || hub.AccountID == "default" ||
+		hub.Visibility == model.VisibilityUnknown || hubIsBridgeHistoryRow(hub) {
+		return
+	}
+	for _, key := range []string{"time_untrusted", "history_only", "backfill", "is_backfill"} {
+		if marked, _ := event.Extra[key].(bool); marked {
+			return
+		}
+	}
+	occurredAt := event.OccurredAt
+	if occurredAt.IsZero() || occurredAt.Before(now.Add(-InboxReplyWindow)) || occurredAt.After(now.Add(InboxBackfillFutureTolerance)) {
+		return
+	}
+	decision, err := s.leadDiscoverySvc.messageGate().Decide(ctx,
+		messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra), AccountMessageLead)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("event_id", hub.MsgID).Msg("[Inbox] 账号线索策略未核实，仅持久化消息")
+		return
+	}
+	if !decision.Enabled || decision.Account == nil {
+		return
+	}
+	hub.Extra["analysis_eligible"] = true
+	hub.Extra["analysis_account_id"] = strconv.FormatUint(uint64(decision.Account.ID), 10)
+}
+
 func bridgeHistorySenderUnknown(hub *model.MessageHub) bool {
 	if hub == nil || hub.Extra == nil {
 		return false
@@ -383,9 +392,6 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return err
 	}
-	// 历史行只接受方向自洽的两类：客户=inbound、自己/坐席=outbound。
-	// 旧客户端会把方向未知的历史一律标为 outbound，进库后就成了待发队列；
-	// 这类行无法证明归属，直接丢弃比污染收件箱安全。
 	switch direction {
 	case "inbound":
 		if event.SenderType == "self" || event.SenderType == "agent" {
@@ -420,8 +426,6 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 		if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
 			return fmt.Errorf("查询历史消息身份失败: %w", err)
 		} else if existing != nil {
-			// 旧客户端把认不出方向的气泡按 customer/outbound 兜底，这类证据不能拿来翻转方向。
-			// 只有新客户端给出与发送者身份自洽、且方向观测不是 unknown 的证据才允许纠正。
 			trustedShip := !inboundDirectionUnverified(event)
 			correctInbound := direction == "inbound" && event.SenderType == "customer" && trustedShip
 			correctOutbound := direction == "outbound" && (event.SenderType == "self" || event.SenderType == "agent") && trustedShip
@@ -455,15 +459,9 @@ func (s *InboxIngressService) PersistBridgeHistory(ctx context.Context, event *m
 		}
 	}
 
-	// 钩子2.5 全部按内容判等，是「内容即身份」时代的产物。上报方一旦用 `mh:<hash>#<n>` 这种
-	// 发生次数身份显式声明「这是同一句话的第二条」（§8.3-17），内容维度就没有权判它重复；
-	// 上面的钩子2（msg_id 精确判等）不受影响，所以同一帧重发依旧只有一行。
-	// 例外是入站行撞上本会话的出站原文：发生次数只能区分同方向的两句话，页面上我们自己的
-	// 回复被认成客户气泡时同样带 `#n`，这时仍要按出站回显挡掉（与实时入站的回显判定一致）。
 	distinct := eventAssertsDistinctMessage(event.EventID)
 	if s.hubRepo != nil && event.Content != "" && event.Channel != "" && (!distinct || direction == "inbound") {
 		echoSince := time.Now().Add(-InboxOutboundEchoWindow)
-		// canonical contentHash 不区分方向，只对非 `#n` 行判等；下面两个查找只看出站行。
 		if !distinct {
 			canonicalHash := ContentHashMsgID(event.Channel, event.ConversationID, event.Content)
 			if existing, err := s.hubRepo.GetByContentHashInAccount(ctx, event.Channel, resolveAccountID(event), canonicalHash, event.ConversationID, echoSince); err == nil && existing != nil {
@@ -511,8 +509,6 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 	if s.hubRepo == nil {
 		return nil
 	}
-	// 同 persistMessage：不回落 default。历史补拉若缺 account_id，跳过并留痕，
-	// 不中断主流程（历史不是实时路径，丢一条比写错归属好）。
 	accountID := ""
 	if event.Extra != nil {
 		if v, ok := event.Extra["account_id"].(string); ok {
@@ -527,17 +523,12 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		return nil
 	}
 	hub := &model.MessageHub{
-		// 同 persistMessage：非文本空 event_id 兜底哈希并入类型与媒体（002-multi-type-messages）。
 		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),
 		Platform:       event.Channel,
 		AccountID:      accountID,
 		InstallationID: event.InstallationID,
 		TenantID:       tenant.WriteTenantID(ctx),
 		Direction:      direction,
-		// WA / TG / QQ 三渠道共同的落库点，且不经 hub.Push → Normalize 的词表校验：
-		// event.MsgType 是渠道官方名（WA 的 document/sticker…），原样写进去就是写一行
-		// 工作台「按类型筛选」（msg_type = ?）与 by_msg_type 统计永远筛不到的记录。
-		// 这里只归一不校验：校验会把整条消息丢掉。
 		MsgType:        InboundHubMsgType(event.MsgType),
 		SenderID:       event.SenderID,
 		SenderName:     event.SenderName,
@@ -568,9 +559,6 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 		replyToSeq := event.ReplyToSeq
 		hub.ReplyToSeq = &replyToSeq
 	}
-	// 历史帧是已在平台上发生的事实：入站已收到、出站已由账号发出。
-	// 若留空，数据库默认把出站行写成 pending，扩展开机回放历史时会把
-	// 客户消息/自己此前的回复当成待发送队列重新发出去。
 	switch direction {
 	case "outbound":
 		hub.Status = "delivered"
@@ -590,17 +578,13 @@ func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *
 			extra[k] = v
 		}
 		hub.Extra = extra
-
-		if v, ok := event.Extra["status"].(string); ok && v != "" && hub.Status != "received" {
-			hub.Status = v
+		for _, key := range []string{"analysis_eligible", "analysis_account_id", "bridge_lead_eligible", "turn_id", "answer_attempt"} {
+			delete(hub.Extra, key)
 		}
 	}
 	if err := s.hubRepo.Create(ctx, hub); err != nil {
 		return s.hubRepo.ResolveMessageCreateError(ctx, hub, err)
 	}
-
-	// 历史帧是回放事实，不是待下发队列：这里绝不发布 SSE。发布会让扩展把同一条文案
-	// 重新打进页面，下一轮窗口历史再把它带回来，形成自我放大的重复发送回环。
 
 	if s.inboxSvc != nil {
 
