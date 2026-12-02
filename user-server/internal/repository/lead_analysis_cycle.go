@@ -41,6 +41,11 @@ type LeadAnalysisCycleRepository interface {
 	Release(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, retryAfter time.Duration) error
 	Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error
 	Recoverable(ctx context.Context, limit int) ([]model.MessageHub, error)
+	RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error)
+	RecoverableAfter(ctx context.Context, afterHubID uint, limit int) ([]model.MessageHub, error)
+	RecoveryCeiling(ctx context.Context) (uint, error)
+	RecoveryPage(ctx context.Context, afterHubID, throughHubID uint, limit int) ([]model.MessageHub, error)
+	PendingEffects(ctx context.Context, identity LeadAnalysisIdentity) ([]model.LeadAnalysisCycle, error)
 	ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error
 	FinishEffects(ctx context.Context, identity LeadAnalysisIdentity, cycleID string, names []string) error
 }
@@ -85,11 +90,12 @@ func (r *leadAnalysisCycleRepo) Register(ctx context.Context, identity LeadAnaly
 		}
 		namespace, _ := hub.Extra["account_namespace"].(string)
 		eligible, _ := hub.Extra["analysis_eligible"].(bool)
+		canonicalAccountID, _ := hub.Extra["analysis_account_id"].(string)
 		conversation := hub.ConversationID
 		if hub.IsGroup {
 			conversation = hub.GroupID
 		}
-		if !eligible || namespace != identity.Namespace || conversation != identity.ConversationID || hub.Direction != "inbound" || hub.IsAIReply ||
+		if !eligible || canonicalAccountID != strconv.FormatUint(uint64(identity.CanonicalAccountID), 10) || namespace != identity.Namespace || conversation != identity.ConversationID || hub.Direction != "inbound" || hub.IsAIReply ||
 			(hub.MsgType != "" && hub.MsgType != "text") || strings.TrimSpace(hub.Content) == "" {
 			return ErrLeadAnalysisIdentity
 		}
@@ -202,13 +208,19 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 	if len(frozen) != len(ids) || len(frozen) == 0 {
 		return nil, ErrLeadAnalysisIdentity
 	}
-	first := frozen[0]
+	first, last := frozen[0], frozen[len(frozen)-1]
+	var period []model.MessageHub
+	if err := query().Where("(created_at > ? OR (created_at = ? AND id >= ?))", first.CreatedAt, first.CreatedAt, first.ID).
+		Where("(created_at < ? OR (created_at = ? AND id <= ?))", last.CreatedAt, last.CreatedAt, last.ID).
+		Order("created_at ASC, id ASC").Find(&period).Error; err != nil {
+		return nil, err
+	}
 	var background []model.MessageHub
 	if err := query().Where("(created_at < ? OR (created_at = ? AND id < ?))", first.CreatedAt, first.CreatedAt, first.ID).
 		Order("created_at DESC, id DESC").Limit(20).Find(&background).Error; err != nil {
 		return nil, err
 	}
-	rows := append(background, frozen...)
+	rows := append(background, period...)
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].SentAt.Equal(rows[j].SentAt) {
 			return rows[i].ID < rows[j].ID
@@ -219,22 +231,61 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 }
 
 func (r *leadAnalysisCycleRepo) Recoverable(ctx context.Context, limit int) ([]model.MessageHub, error) {
+	return r.RecoverableAfter(ctx, 0, limit)
+}
+
+func (r *leadAnalysisCycleRepo) recoveryQuery(ctx context.Context) *gorm.DB {
+	now := time.Now()
+	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Joins("LEFT JOIN lead_analysis_receipts AS receipt ON receipt.tenant_id = message_hub.tenant_id AND receipt.hub_id = message_hub.id AND receipt.module = ?", "lead").
+		Joins("LEFT JOIN lead_analysis_cycles AS cycle ON cycle.tenant_id = receipt.tenant_id AND cycle.cycle_id = receipt.cycle_id").
+		Where("message_hub.direction = ? AND message_hub.is_ai_reply = ?", "inbound", false).
+		Where("message_hub.extra::jsonb ->> 'analysis_eligible' = ?", "true").
+		Where("receipt.hub_id IS NULL OR receipt.state = ? OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", now, now, "effects_pending")
+}
+
+func (r *leadAnalysisCycleRepo) RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error) {
+	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	var ids []uint
+	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ?", afterTenantID).
+		Distinct("message_hub.tenant_id").Order("message_hub.tenant_id ASC").Limit(limit).Pluck("message_hub.tenant_id", &ids).Error
+	return ids, err
+}
+
+func (r *leadAnalysisCycleRepo) RecoverableAfter(ctx context.Context, afterHubID uint, limit int) ([]model.MessageHub, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity
 	}
 	var rows []model.MessageHub
-	query := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Joins("LEFT JOIN lead_analysis_receipts AS receipt ON receipt.tenant_id = message_hub.tenant_id AND receipt.hub_id = message_hub.id AND receipt.module = ?", "lead").
-		Joins("LEFT JOIN lead_analysis_cycles AS cycle ON cycle.tenant_id = receipt.tenant_id AND cycle.cycle_id = receipt.cycle_id").
-		Where("message_hub.tenant_id = ? AND message_hub.direction = ? AND message_hub.is_ai_reply = ?", tid, "inbound", false).
-		Where("message_hub.extra::jsonb ->> 'analysis_eligible' = ?", "true").
-		Where("receipt.hub_id IS NULL OR receipt.state = ? OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", time.Now(), time.Now(), "effects_pending").
-		Select("message_hub.*").Order("message_hub.created_at ASC, message_hub.id ASC").Limit(limit)
+	query := r.recoveryQuery(ctx).Where("message_hub.tenant_id = ? AND message_hub.id > ?", tid, afterHubID).
+		Select("message_hub.*").Order("message_hub.id ASC").Limit(limit)
 	if err := query.Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (r *leadAnalysisCycleRepo) RecoveryCeiling(ctx context.Context) (uint, error) {
+	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil {
+		return 0, ErrLeadAnalysisIdentity
+	}
+	var ceiling uint
+	err := r.db.WithContext(ctx).Model(&model.MessageHub{}).Where("tenant_id > ?", 0).
+		Where("extra::jsonb ->> 'analysis_eligible' = ?", "true").Select("COALESCE(MAX(id), 0)").Scan(&ceiling).Error
+	return ceiling, err
+}
+
+func (r *leadAnalysisCycleRepo) RecoveryPage(ctx context.Context, afterHubID, throughHubID uint, limit int) ([]model.MessageHub, error) {
+	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	var rows []model.MessageHub
+	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ? AND message_hub.id > ? AND message_hub.id <= ?", 0, afterHubID, throughHubID).
+		Select("message_hub.*").Order("message_hub.id ASC").Limit(limit).Find(&rows).Error
+	return rows, err
 }
 
 func (r *leadAnalysisCycleRepo) ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error {
@@ -269,6 +320,20 @@ func (r *leadAnalysisCycleRepo) ApplyEffect(ctx context.Context, identity LeadAn
 		}
 		return tx.Create(&model.LeadAnalysisEffect{TenantID: scope.TenantID, CycleID: cycleID, Name: name, CompletedAt: time.Now()}).Error
 	})
+}
+
+func (r *leadAnalysisCycleRepo) PendingEffects(ctx context.Context, identity LeadAnalysisIdentity) ([]model.LeadAnalysisCycle, error) {
+	scope, err := leadAnalysisScope(ctx, identity)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil || r.db == nil {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	var cycles []model.LeadAnalysisCycle
+	err = r.db.WithContext(ctx).Where("tenant_id = ? AND scope_id = ? AND status = ?", scope.TenantID, scope.ScopeID, "effects_pending").
+		Order("created_at ASC, cycle_id ASC").Limit(100).Find(&cycles).Error
+	return cycles, err
 }
 
 func (r *leadAnalysisCycleRepo) FinishEffects(ctx context.Context, identity LeadAnalysisIdentity, cycleID string, names []string) error {

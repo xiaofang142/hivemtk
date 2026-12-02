@@ -144,9 +144,16 @@ func uniqueLeadNotifyStrings(values []string) []string {
 	return out
 }
 
-// NotifyOwner 实现 CustomerOwnerNotifier：路由解析 → 幂等入队 → 即时尝试；失败意图留给 worker 重试。
 func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
-	if s == nil || s.routes == nil || s.outbox == nil || s.sender == nil {
+	return s.notifyOwner(ctx, in, customerID, true)
+}
+
+func (s *LeadNotifyService) EnqueueOwner(ctx context.Context, in ArchiveClueInput, customerID string) error {
+	return s.notifyOwner(ctx, in, customerID, false)
+}
+
+func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput, customerID string, attempt bool) error {
+	if s == nil || s.routes == nil || s.outbox == nil || (attempt && s.sender == nil) {
 		return errors.New("通知服务未完整装配")
 	}
 	tid, ok := tenant.FromContext(ctx)
@@ -225,7 +232,7 @@ func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput
 					AccountID: accountID, Title: title, Content: content, Link: "/lead-mining",
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 				}
-				ok, err := s.enqueueAndAttempt(ctx, item)
+				ok, err := s.enqueueNotification(ctx, item, attempt)
 				if ok {
 					succeeded++
 				}
@@ -249,7 +256,7 @@ func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput
 				AccountID: targetAccountID, Title: title, Content: externalContent, Link: "/lead-mining", MaskPolicy: maskPolicy,
 				IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, target, notifyType),
 			}
-			ok, err := s.enqueueAndAttempt(ctx, item)
+			ok, err := s.enqueueNotification(ctx, item, attempt)
 			if ok {
 				succeeded++
 			}
@@ -263,6 +270,9 @@ func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput
 			lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
 		}
 	}
+	if !attempt && lastErr != nil {
+		return lastErr
+	}
 	if succeeded == 0 {
 		if lastErr != nil {
 			return lastErr
@@ -270,6 +280,14 @@ func (s *LeadNotifyService) NotifyOwner(ctx context.Context, in ArchiveClueInput
 		return errors.New("全部通知通道送达失败")
 	}
 	return nil
+}
+
+func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model.LeadNotifyOutbox, attempt bool) (bool, error) {
+	if attempt {
+		return s.enqueueAndAttempt(ctx, item)
+	}
+	_, err := s.outbox.Enqueue(ctx, item)
+	return err == nil, err
 }
 
 // EnqueueExternalForClue 将另一条 lead-mining 发现通知路径收口到同一耐久 outbox/发送出口，只投外部通道。
@@ -540,6 +558,12 @@ func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accou
 }
 
 func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) uint {
+	if scope, ok := ctx.Value(leadHistoryScopeKey{}).(*leadHistoryScope); ok && scope != nil {
+		tid, present := tenant.FromContext(ctx)
+		if present && tid == scope.tenantID && scope.accountID > 0 && scope.Platform == channel && scope.sourceRef == external {
+			return scope.accountID
+		}
+	}
 	if strings.TrimSpace(external) == "" {
 		return 0
 	}

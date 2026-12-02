@@ -1,0 +1,248 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/repository"
+)
+
+const leadCycleLease = 2 * time.Minute
+
+type leadCyclePolicy struct {
+	AgentID   uint                      `json:"agent_id"`
+	Threshold int                       `json:"threshold"`
+	Config    *model.LeadMiningConfig   `json:"config"`
+	Rule      *model.LeadMiningRule     `json:"rule"`
+	Agent     *LeadMiningConfigSnapshot `json:"agent"`
+}
+
+type leadCycleResult struct {
+	Judgement      *LeadJudgement          `json:"judgement"`
+	Context        *LeadJudgeContext       `json:"context"`
+	Hub            model.MessageHub        `json:"hub"`
+	Config         *model.LeadMiningConfig `json:"config"`
+	MinIntentScore int                     `json:"min_intent_score"`
+}
+
+func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decision AccountMessageDecision) context.Context {
+	account := decision.Account
+	scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{
+		Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup,
+	}, tenantID: account.TenantID, accountID: account.ID, channelID: account.ChannelID,
+		accountKey: fmt.Sprintf("id:%d", account.ID), sourceRef: hub.AccountID, leadMiningAgentID: decision.AgentID}
+	return context.WithValue(ctx, leadHistoryScopeKey{}, scope)
+}
+
+func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resultErr error) {
+	tid, ok := tenant.FromContext(ctx)
+	if s == nil || hub == nil || !ok || tid == 0 || tenant.IsSystemScope(ctx) || hub.TenantID != tid || hub.ID == 0 {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	if hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) || strings.TrimSpace(hub.Content) == "" {
+		return nil
+	}
+	if s.cycleRepo == nil || s.judge == nil || s.cfgRepo == nil {
+		return fmt.Errorf("lead analysis dependencies unavailable")
+	}
+	gate := s.messageGate
+	if gate == nil {
+		gate = NewAccountMessageGate()
+	}
+	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	decision, err := gate.Decide(ctx, scope, AccountMessageLead)
+	if err != nil {
+		return err
+	}
+	if !decision.Enabled {
+		return nil
+	}
+	if decision.Account == nil {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	ctx = withLeadAccountDecision(ctx, hub, decision)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: decision.Account.ID, Platform: hub.Platform,
+		Namespace: scope.Namespace, AccountID: hub.AccountID, IsGroup: hub.IsGroup, ConversationID: hub.ConversationID, Module: "lead"}
+	if hub.IsGroup {
+		identity.ConversationID = hub.GroupID
+	}
+	pending, err := s.cycleRepo.PendingEffects(ctx, identity)
+	if err != nil {
+		return err
+	}
+	for _, cycle := range pending {
+		var result leadCycleResult
+		if err := json.Unmarshal([]byte(cycle.ResultJSON), &result); err != nil {
+			return err
+		}
+		if err := s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result); err != nil {
+			return err
+		}
+	}
+	config := s.loadConfig(ctx)
+	if config == nil {
+		return fmt.Errorf("lead analysis configuration unavailable")
+	}
+	rule, err := s.resolveProcessRule(ctx, hub)
+	if err != nil {
+		return err
+	}
+	if !leadMiningGateFor(config, rule, hub.Platform).enabled {
+		return nil
+	}
+	policy := leadCyclePolicy{AgentID: decision.AgentID, Threshold: decision.Threshold, Config: config, Rule: rule}
+	if s.configResolver != nil {
+		policy.Agent, err = s.configResolver.Resolve(ctx, s.processRuleTarget(ctx, hub), decision.AgentID)
+		if err != nil {
+			return err
+		}
+		if policy.Agent == nil || !policy.Agent.Enabled {
+			return nil
+		}
+		policy.Config = applyLeadMiningSnapshotToConfig(config, policy.Agent)
+	}
+	encodedPolicy, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	if err := s.cycleRepo.Register(ctx, identity, int64(hub.ID)); err != nil {
+		return err
+	}
+	cycle, err := s.cycleRepo.Claim(ctx, identity, decision.Threshold, leadCycleLease, string(encodedPolicy))
+	if err != nil || cycle == nil {
+		return err
+	}
+	completed := false
+	defer func() {
+		if !completed {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if releaseErr := s.cycleRepo.Release(releaseCtx, identity, cycle.CycleID, cycle.LeaseToken, 5*time.Second); releaseErr != nil {
+				resultErr = errors.Join(resultErr, releaseErr)
+			}
+		}
+	}()
+	if err := json.Unmarshal([]byte(cycle.PolicyJSON), &policy); err != nil {
+		return err
+	}
+	if policy.AgentID != decision.AgentID || policy.Config == nil || policy.Rule == nil {
+		return fmt.Errorf("frozen lead analysis policy no longer matches account binding")
+	}
+	var snapshot model.LeadAnalysisSnapshot
+	if err := json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot); err != nil {
+		return err
+	}
+	jctx, current, err := buildLeadAnalysisContext(ctx, cycle.CycleID, identity, policy, snapshot)
+	if err != nil {
+		return err
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	heartbeatErr := make(chan error, 1)
+	utils.SafeGo(runCtx, "lead-analysis-lease", func(leaseCtx context.Context) {
+		defer close(done)
+		ticker := time.NewTicker(leadCycleLease / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-leaseCtx.Done():
+				return
+			case <-ticker.C:
+				if err := s.cycleRepo.Renew(leaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleLease); err != nil {
+					heartbeatErr <- err
+					cancel()
+					return
+				}
+			}
+		}
+	})
+	defer func() { cancel(); <-done }()
+	judgement, err := s.judgeLeadAnalysisContext(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+	if err != nil {
+		return err
+	}
+	if judgement == nil || judgement.Degraded || !jctx.EvidenceComplete() || (judgement.ReactOutcome != nil && judgement.ReactOutcome.Degraded) || judgement.IntentScore < 0 || judgement.IntentScore > 100 {
+		return fmt.Errorf("lead judgement is incomplete or invalid")
+	}
+	select {
+	case err := <-heartbeatErr:
+		return err
+	default:
+	}
+	if err := runCtx.Err(); err != nil {
+		return err
+	}
+	latest, err := gate.Decide(runCtx, scope, AccountMessageLead)
+	if err != nil {
+		return err
+	}
+	if !latest.Enabled || latest.AgentID != policy.AgentID || latest.Account == nil || latest.Account.ID != identity.CanonicalAccountID {
+		return fmt.Errorf("lead account policy changed before completion")
+	}
+	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config,
+		MinIntentScore: leadMiningGateFor(policy.Config, policy.Rule, hub.Platform).minIntentScore}
+	encodedResult, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	record, err := leadCycleJudgementRecord(tid, current, judgement, jctx)
+	if err != nil {
+		return err
+	}
+	if err := s.cycleRepo.Complete(runCtx, identity, cycle.CycleID, cycle.LeaseToken, record, string(encodedResult)); err != nil {
+		return err
+	}
+	completed = true
+	return s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result)
+}
+
+func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJudgement, jctx *LeadJudgeContext) (*model.LeadMiningJudgement, error) {
+	contextJSON, err := json.Marshal(jctx)
+	if err != nil {
+		return nil, err
+	}
+	resultJSON, err := json.Marshal(judgement)
+	if err != nil {
+		return nil, err
+	}
+	return &model.LeadMiningJudgement{TenantID: tid, JudgementID: jctx.JudgementID, MessageID: hub.MsgID,
+		ConversationID: hub.ConversationID, Platform: hub.Platform, AccountID: hub.AccountID, ChannelAccountID: jctx.ChannelAccountID,
+		IsGroup: hub.IsGroup, GroupID: hub.GroupID, SenderID: hub.SenderID, ContentHash: fmt.Sprint(hub.ID),
+		ContextJSON: string(contextJSON), ResultJSON: string(resultJSON), Matched: judgement.IsLead, IsClue: judgement.IsLead,
+		LeadRole: normalizeLeadRole(judgement.LeadRole), IntentScore: judgement.IntentScore, Reason: judgement.Reason,
+		ClueType: judgement.ClueType, Summary: judgement.Summary, ContextMessageIDs: jctx.Evidence.RealMessageIDs(),
+		SourceHitIDs: leadMiningSourceHitIDs(jctx), EvidenceComplete: jctx.EvidenceComplete(), Degraded: judgement.Degraded}, nil
+}
+
+func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.LeadAnalysisIdentity, cycleID string, result leadCycleResult) error {
+	if err := validateLeadCycleResult(ctx, identity, cycleID, result); err != nil {
+		return err
+	}
+	if !result.Judgement.IsLead {
+		return nil
+	}
+	if !leadSideEffectsEligible(result.Judgement, result.Context.EvidenceComplete(), result.MinIntentScore) {
+		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "below_threshold", func(context.Context) error { return nil }); err != nil {
+			return err
+		}
+		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"below_threshold"})
+	}
+	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive", func(effectCtx context.Context) error {
+		return s.archiveLeadCycle(effectCtx, identity, result)
+	}); err != nil {
+		return err
+	}
+	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "opportunity", func(effectCtx context.Context) error {
+		return s.convertLeadCycleOpportunity(effectCtx, identity, result)
+	}); err != nil {
+		return err
+	}
+	return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive", "opportunity"})
+}

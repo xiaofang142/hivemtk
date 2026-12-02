@@ -1,0 +1,128 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
+)
+
+func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.LeadAnalysisIdentity, result leadCycleResult) error {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || result.Hub.TenantID != tid || result.Context.ChannelAccountID != identity.CanonicalAccountID {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	if s.custRepo == nil || s.clueRepo == nil {
+		return fmt.Errorf("lead archive repositories unavailable")
+	}
+	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, &leadHistoryScope{
+		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: identity.Platform, AccountIDs: []string{identity.AccountID}, IsGroup: identity.IsGroup},
+		tenantID:               tid, accountID: identity.CanonicalAccountID, sourceRef: identity.AccountID,
+	})
+	hub, judgement := &result.Hub, result.Judgement
+	customer, err := s.resolveLeadCycleCustomer(ctx, identity, hub)
+	if err != nil {
+		return err
+	}
+	if tags := mergeTags(result.Config.Tags, judgement.MatchedTags); len(tags) > 0 {
+		if err := s.tagCustomer(ctx, customer, tags); err != nil {
+			return err
+		}
+	}
+	account := leadCycleArchiveAccount(identity, hub, judgement)
+	existing, err := s.clueRepo.FindByTypeAndAccount(ctx, ClueTypeLeadMining, account)
+	if err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	status := classifyLeadStatus(judgement, result.Config)
+	conversationType := "private"
+	if hub.IsGroup {
+		conversationType = "group"
+	}
+	groupName, _ := hub.Extra["group_name"].(string)
+	evidenceJSON := leadMiningEvidenceJSON(hub, judgement, result.Context)
+	clue := &model.Clue{TenantID: tid, Type: ClueTypeLeadMining, Account: account, Name: displayName(customer, hub),
+		Desc: judgement.Summary, IntentScore: int64(judgement.IntentScore), IsOpportunity: boolToInt(judgement.IntentScore >= leadMiningHighOpportunity),
+		ConversationID: hub.ConversationID, OneID: customer.UnifiedID, SourceID: "lead_mining", MessageID: strconv.FormatUint(uint64(hub.ID), 10),
+		OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
+		LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
+		FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
+		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfo(customer, hub),
+		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now}
+	notify := existing == nil
+	if existing == nil {
+		if err := s.clueRepo.Create(ctx, clue); err != nil {
+			return err
+		}
+	} else {
+		clue.ID = existing.ID
+		clue.Status = promoteStatus(existing.Status, judgement, result.Config)
+		notify = existing.Status == "candidate" && clue.Status != "candidate"
+		updates := map[string]any{"status": clue.Status, "intent_score": clue.IntentScore, "desc": clue.Desc,
+			"is_opportunity": clue.IsOpportunity, "conversation_id": clue.ConversationID, "message_id": clue.MessageID,
+			"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
+			"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
+			"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
+			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "user_info": clue.UserInfo,
+			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
+		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
+			return err
+		}
+	}
+	if !notify {
+		return nil
+	}
+	notifier, ok := s.notifier.(interface {
+		EnqueueOwner(context.Context, ArchiveClueInput, string) error
+	})
+	if !ok {
+		return fmt.Errorf("durable lead notification enqueue unavailable")
+	}
+	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name,
+		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.Platform}, customer.ID)
+}
+
+func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *model.MessageHub, judgement *LeadJudgement) string {
+	return fmt.Sprintf("lead:%d:%s", identity.CanonicalAccountID,
+		leadDemandKeyFor(*hub, hub.SenderID, leadDemandProject(judgement.Summary), leadRoleOf(judgement)))
+}
+
+func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
+	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
+	unifiedID := leadMiningUnifiedIDFor(hub.Platform, source, hub.SenderID)
+	name := strings.TrimSpace(hub.SenderName)
+	if hub.IsGroup {
+		tid, _ := tenant.FromContext(ctx)
+		unifiedID = groupCustomerUnifiedID(tid, hub.Platform, source, hub.GroupID)
+		name, _ = hub.Extra["group_name"].(string)
+		if strings.TrimSpace(name) == "" {
+			name = hub.GroupID
+		}
+	}
+	if unifiedID == "" {
+		return nil, repository.ErrLeadAnalysisIdentity
+	}
+	customer, err := s.custRepo.GetByUnifiedID(ctx, unifiedID)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		return customer, nil
+	}
+	tid, _ := tenant.FromContext(ctx)
+	customer = &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: hub.Platform,
+		SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+	if !hub.IsGroup {
+		applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
+	}
+	if err := s.custRepo.Create(ctx, customer); err != nil {
+		return nil, err
+	}
+	return customer, nil
+}

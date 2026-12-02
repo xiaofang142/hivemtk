@@ -80,6 +80,13 @@ func ensureLeadNotifyTenantScope(ctx context.Context, tenantID uint) error {
 }
 
 // Enqueue 幂等写入一条投递意图；重复键返回 existing + created=false。
+func (r *LeadNotifyRepository) dbFor(ctx context.Context) *gorm.DB {
+	if tx, ok := ctx.Value(txContextKey{}).(*gorm.DB); ok && tx != nil {
+		return tx.WithContext(ctx)
+	}
+	return r.db.WithContext(ctx)
+}
+
 func (r *LeadNotifyRepository) Enqueue(ctx context.Context, item *model.LeadNotifyOutbox) (bool, error) {
 	if err := r.ready(); err != nil {
 		return false, err
@@ -105,7 +112,7 @@ func (r *LeadNotifyRepository) Enqueue(ctx context.Context, item *model.LeadNoti
 	if item.NextAttemptAt.IsZero() {
 		item.NextAttemptAt = time.Now().UTC()
 	}
-	res := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+	res := r.dbFor(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "idempotency_key"}},
 		DoNothing: true,
 	}).Create(item)
@@ -115,7 +122,7 @@ func (r *LeadNotifyRepository) Enqueue(ctx context.Context, item *model.LeadNoti
 	if res.RowsAffected == 1 {
 		return true, nil
 	}
-	q, err := leadNotifyTenantQuery(ctx, r.db)
+	q, err := leadNotifyTenantQuery(ctx, r.dbFor(ctx))
 	if err != nil {
 		return false, err
 	}
@@ -327,7 +334,7 @@ func (r *LeadNotifyRepository) RecordDelivery(ctx context.Context, record *model
 			return errors.New("lead notify delivery: tenant mismatch")
 		}
 	}
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+	return r.dbFor(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "delivery_key"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"outbox_id", "clue_id", "event_id", "customer_id", "recipient", "channel", "route_id",

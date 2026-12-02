@@ -30,7 +30,7 @@ func leadCycleMessage(t *testing.T, database *gorm.DB, ctx context.Context, id i
 	t.Helper()
 	hub := &model.MessageHub{ID: uint(id), TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("message-%d", id),
 		Direction: "inbound", MsgType: "text", Content: "same content", IsGroup: true, GroupID: "group", ConversationID: "group",
-		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true}}
+		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true, "analysis_account_id": "91"}}
 	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -224,4 +224,109 @@ func TestLeadAnalysisCycle_EffectsCheckpointRetriesWithoutRepeating(t *testing.T
 	var stored model.LeadAnalysisCycle
 	require.NoError(t, database.WithContext(ctx).First(&stored, "cycle_id = ?", cycle.CycleID).Error)
 	require.Equal(t, "completed", stored.Status)
+}
+
+func TestLeadAnalysisCycle_SnapshotIncludesInterveningConversation(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{10, 20, 30, 40, 50} {
+		leadCycleMessage(t, database, ctx, id)
+	}
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 20).Updates(map[string]any{"direction": "outbound", "content": "previous answer"}).Error)
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 30).Updates(map[string]any{"conversation_id": "other-member", "content": "another group member"}).Error)
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 40).Update("extra", model.JSONMap{"account_namespace": "channel"}).Error)
+	for _, id := range []int64{10, 50} {
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	cycle, err := repo.Claim(ctx, identity, 2, time.Minute, "{}")
+	require.NoError(t, err)
+	var snapshot model.LeadAnalysisSnapshot
+	require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
+	var ids []uint
+	for _, message := range snapshot.Messages {
+		ids = append(ids, message.ID)
+	}
+	require.Equal(t, []uint{10, 20, 30, 50}, ids)
+	require.Equal(t, model.JSONStrings{"10", "50"}, snapshot.CycleMessageIDs)
+}
+
+func TestLeadAnalysisCycle_RegisterRequiresCanonicalAccountMarker(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 1)
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 1).Update("extra", model.JSONMap{"account_namespace": "platform", "analysis_eligible": true, "analysis_account_id": "92"}).Error)
+	require.ErrorIs(t, repo.Register(ctx, identity, 1), ErrLeadAnalysisIdentity)
+}
+
+func TestLeadAnalysisCycle_RecoveryPaginationDoesNotStarveLaterScopes(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	paged, ok := repo.(interface {
+		RecoveryTenants(context.Context, uint, int) ([]uint, error)
+		RecoverableAfter(context.Context, uint, int) ([]model.MessageHub, error)
+	})
+	require.True(t, ok, "recovery must paginate both tenants and messages")
+	for _, id := range []int64{10, 20, 30} {
+		leadCycleMessage(t, database, ctx, id)
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	rows, err := paged.RecoverableAfter(ctx, 0, 2)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	rows, err = paged.RecoverableAfter(ctx, rows[1].ID, 2)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 30, rows[0].ID)
+	leadCycleMessage(t, database, ctx, 5)
+	rows, err = paged.RecoverableAfter(ctx, 30, 2)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	rows, err = paged.RecoverableAfter(ctx, 0, 2)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, rows[0].ID)
+	tenant8 := tenant.WithTenantID(ctx, 8)
+	require.NoError(t, database.WithContext(tenant8).Create(&model.MessageHub{TenantID: 8, Platform: "qq", AccountID: "41", MsgID: "tenant8", Direction: "inbound", Content: "pending", Extra: model.JSONMap{"analysis_eligible": true}}).Error)
+	system := tenant.WithSystemScope(context.Background())
+	ids, err := paged.RecoveryTenants(system, 0, 1)
+	require.NoError(t, err)
+	require.Equal(t, []uint{7}, ids)
+	ids, err = paged.RecoveryTenants(system, 7, 1)
+	require.NoError(t, err)
+	require.Equal(t, []uint{8}, ids)
+	_, err = paged.RecoveryTenants(ctx, 0, 10)
+	require.Error(t, err)
+	_, err = paged.RecoverableAfter(system, 0, 10)
+	require.Error(t, err)
+}
+
+func TestLeadAnalysisCycle_RecoveryPassFreezesUpperBound(t *testing.T) {
+	database, ctx, _, repo := leadCycleFixture(t)
+	paged, ok := repo.(interface {
+		RecoveryCeiling(context.Context) (uint, error)
+		RecoveryPage(context.Context, uint, uint, int) ([]model.MessageHub, error)
+	})
+	require.True(t, ok, "recovery must bound each pass across tenants")
+	for _, id := range []int64{10, 20, 30} {
+		leadCycleMessage(t, database, ctx, id)
+	}
+	system := tenant.WithSystemScope(context.Background())
+	ceiling, err := paged.RecoveryCeiling(system)
+	require.NoError(t, err)
+	require.EqualValues(t, 30, ceiling)
+	leadCycleMessage(t, database, ctx, 40)
+	rows, err := paged.RecoveryPage(system, 0, ceiling, 2)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	rows, err = paged.RecoveryPage(system, rows[1].ID, ceiling, 2)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 30, rows[0].ID)
+	leadCycleMessage(t, database, ctx, 5)
+	rows, err = paged.RecoveryPage(system, 30, ceiling, 2)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	rows, err = paged.RecoveryPage(system, 0, 40, 2)
+	require.NoError(t, err)
+	require.EqualValues(t, 5, rows[0].ID)
+	_, err = paged.RecoveryCeiling(ctx)
+	require.ErrorIs(t, err, ErrLeadAnalysisIdentity)
+	_, err = paged.RecoveryPage(ctx, 0, 40, 2)
+	require.ErrorIs(t, err, ErrLeadAnalysisIdentity)
 }

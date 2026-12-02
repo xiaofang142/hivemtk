@@ -30,7 +30,7 @@ func TestLeadMiningWorker_BindsTenantFromPersistedMessage(t *testing.T) {
 	t.Cleanup(func() { tenant.SetMode(prev) })
 
 	cfgRepo := &tenantScopeCfgRepo{}
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10, Reason: "no demand"}}
 	svc, database, ctx := newLeadProcessFixture(t, nil, judge)
 	svc.cfgRepo = cfgRepo
 	first := persistLeadProcessMessage(t, svc, ctx, "sender-scope-1", "我想了解一下报价", 1)

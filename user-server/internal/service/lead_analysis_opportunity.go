@@ -1,0 +1,47 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
+)
+
+func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repository.LeadAnalysisIdentity, result leadCycleResult) error {
+	converter := GlobalOpportunityConverter()
+	if !converter.Available() {
+		return nil
+	}
+	if s.clueRepo == nil {
+		return fmt.Errorf("lead opportunity repository unavailable")
+	}
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	account := leadCycleArchiveAccount(identity, &result.Hub, result.Judgement)
+	clue, err := s.clueRepo.FindByTypeAndAccount(ctx, ClueTypeLeadMining, account)
+	if err != nil {
+		return err
+	}
+	if clue == nil {
+		return fmt.Errorf("archived lead unavailable for opportunity conversion")
+	}
+	if clue.TenantID != tid || clue.Account != account || clue.SourceID != "lead_mining" ||
+		clue.SourceChannel != identity.Platform || clue.SourceAccountID != identity.AccountID ||
+		clue.IsGroup != identity.IsGroup || clue.GroupID != result.Hub.GroupID || clue.CustomerID == "" {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	converted, err := converter.ConvertFromClue(ctx, OpportunityConversion{
+		ClueID: clue.ID, CustomerID: clue.CustomerID, OneID: clue.OneID,
+		LeadScore: result.Judgement.IntentScore, Confidence: result.Judgement.Confidence,
+	})
+	if err != nil {
+		return err
+	}
+	if converted.AuditError != "" {
+		return fmt.Errorf("lead opportunity audit: %s", converted.AuditError)
+	}
+	return nil
+}
