@@ -489,6 +489,7 @@ export function startBridge(channel, buildAdapter) {
     try {
       getConfig().then((cfg) => getServerCapabilities(cfg))
         .then((caps) => {
+          if (_closed) return;
           try { adapter.setPatrolUnreadFirstChannels(caps.patrol_unread_first_channels || []); } catch (_) {  }
           try { adapter.setFollowUserEnabled(caps.follow_user_enabled === true, caps.follow_user_channels || []); } catch (_) {  }
         })
@@ -531,6 +532,11 @@ export function startBridge(channel, buildAdapter) {
     });
     pollingLoop.start();
 
+    const onConfigChanged = (changes, area) => {
+      if (area === 'local' && changes?.bridgeConfig && !_closed) pollingLoop.cancelPendingOutbound?.();
+    };
+    chrome.storage?.onChanged?.addListener(onConfigChanged);
+
     // 页面卸载 / SPA 路由切换时清理
     // B5（批3）：原实现每次 activate 都 addEventListener 且从不移除——面板反复开关使
     // 监听器随激活次数累积（每层闭包持有旧 pollingLoop/adapter 引用=内存泄漏）。
@@ -539,6 +545,7 @@ export function startBridge(channel, buildAdapter) {
       _closed = true;
       try { pollingLoop.stop(); } catch (_) {  }
       try { adapter.stop(); } catch (_) {  }
+      chrome.storage?.onChanged?.removeListener(onConfigChanged);
       window.removeEventListener('beforeunload', cleanup);
       window.removeEventListener('pagehide', cleanup);
     };

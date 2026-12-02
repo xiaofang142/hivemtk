@@ -12,6 +12,7 @@ import { createLogger } from './logger.js';
 import { BRIDGE_THREE_CHANNEL, DEFAULT_USER_SERVER } from './constants.js';
 import { pollDownlink, initDownlink } from './downlink.js';
 import { applyTenantCode, bridgeFetch, buildAuthHeaders } from './http-ingest.js';
+import { throwIfAborted, untilAborted } from './abort.js';
 
 const log = createLogger('bridge', 'bg');
 
@@ -125,13 +126,15 @@ export class PollingLoop {
     this._downlinkTimer = null;
     this._downlinkInFlight = false;
     this._downlinkPending = null;
+    this._downlinkController = null;
+    this._activeAccountId = null;
   }
 
   // M-6：follow_user 动作行执行器（adapter.followUser 统一开关/风控/冷却）。
   // adapter 缺方法（老渠道/测试桩）= 无执行器，动作行留 pending（与未知行同形）。
   _followActionFor(adapter) {
     if (adapter && typeof adapter.followUser === 'function') {
-      return (convId) => adapter.followUser({ conversationId: convId });
+      return (convId, options) => adapter.followUser({ ...options, conversationId: convId });
     }
     return undefined;
   }
@@ -145,6 +148,7 @@ export class PollingLoop {
     if (typeof document !== 'undefined' && document.addEventListener) {
       this._visibilityHandler = () => {
         if (document.visibilityState === 'visible') this._downlinkSafe();
+        else this.cancelPendingOutbound();
       };
       document.addEventListener('visibilitychange', this._visibilityHandler);
     }
@@ -161,6 +165,7 @@ export class PollingLoop {
 
   stop() {
     this._running = false;
+    this.cancelPendingOutbound();
     this._downlinkPending = null;
     if (this._visibilityHandler && typeof document !== 'undefined' && document.removeEventListener) {
       document.removeEventListener('visibilitychange', this._visibilityHandler);
@@ -174,17 +179,35 @@ export class PollingLoop {
     log.info('下发调度已停止');
   }
 
+  cancelPendingOutbound() {
+    this._downlinkController?.abort();
+    for (const channel of this.channels) this.getAdapter?.(channel)?.cancelPendingOutbound?.();
+  }
+
+  _accountId() {
+    try { return this.getMeta?.()?.accountId || ''; }
+    catch (_) { return ''; }
+  }
+
   async _downlinkSafe() {
-    if (!this._running || this._downlinkInFlight) {
-      if (this._downlinkInFlight) this._downlinkPending = true;
+    if (!this._running || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+    if (this._downlinkInFlight) {
+      if (this._accountId() !== this._activeAccountId) this.cancelPendingOutbound();
+      this._downlinkPending = true;
       return;
     }
     this._downlinkInFlight = true;
+    const controller = new AbortController();
+    this._downlinkController = controller;
+    this._activeAccountId = this._accountId();
     try {
-      await this._downlink();
+      await this._downlink(controller.signal);
     } catch (e) {
-      log.error('下发轮询失败', e);
+      if (!controller.signal.aborted) log.error('下发轮询失败', e);
     } finally {
+      controller.abort();
+      this._downlinkController = null;
+      this._activeAccountId = null;
       this._downlinkInFlight = false;
       const pending = this._downlinkPending;
       this._downlinkPending = null;
@@ -192,24 +215,31 @@ export class PollingLoop {
     }
   }
 
-  async _downlink() {
-    const cfg = await this.getConfig();
+  async _downlink(signal) {
+    const cfg = await untilAborted(this.getConfig(), signal);
     if (!cfg) return;
-    const meta = this.getMeta ? this.getMeta() : {};
-    const accountId = (meta && meta.accountId) || (cfg && cfg.active && cfg.active.accountId) || 'default';
+    throwIfAborted(signal);
+    const accountId = this._activeAccountId || this._accountId();
+    const assertIdentity = () => this._running && !signal?.aborted && this._accountId() === accountId
+      && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
     for (const ch of this.channels) {
+      throwIfAborted(signal);
+      if (!assertIdentity()) return;
       try {
         const adapter = this.getAdapter ? this.getAdapter(ch) : null;
         const sendOutbound = adapter && typeof adapter.sendOutbound === 'function'
           ? (text, convId, opts) => adapter.sendOutbound(text, convId, opts)
           : undefined;
         await pollDownlink(ch, accountId, () => this.getConfig(), {
+          signal,
+          assertIdentity,
           sendOutbound,
           followAction: this._followActionFor(adapter),
           sendOutboundTimeoutMs: BRIDGE_THREE_CHANNEL.sendOutboundTimeoutMs,
           outboxBatchSize: BRIDGE_THREE_CHANNEL.outboxBatchSize,
         });
       } catch (e) {
+        throwIfAborted(signal);
         log.error(`下发轮询 [${ch}] 异常`, e);
       }
     }

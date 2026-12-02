@@ -34,7 +34,8 @@ function responseAcknowledges(response, ack) {
   const item = matches[0];
   if (['tenant_id', 'platform', 'account_id', 'claimed_at', 'push_attempts'].some(field => item[field] != null && item[field] !== ack[field])) return false;
   if (item.terminal_status && item.terminal_status !== ack.status) return false;
-  return ['acked', 'duplicate'].includes(item.status);
+  if (item.status === 'duplicate') return true;
+  return item.status === (ack.status === 'delivered' ? 'acked' : ack.status);
 }
 
 async function acknowledge(store, record, cred, signal) {

@@ -164,4 +164,31 @@ describe('v4下行耐久交付', () => {
     await run();
     expect(records()[0].settled).toBe(false);
   });
+
+  it.each(['failed', 'unknown'])('服务端首次%s终态回执能结清原始信封', async status => {
+    await new OutboundDeliveryStore(scope()).save(claim, { phase: 'terminal', status });
+    getOutbox.mockResolvedValue({ status: 'ok', messages: [] });
+    ackOutbox.mockResolvedValue({ status: 'ok', items: [{ msg_id: claim.msg_id,
+      conversation_id: claim.conversation_id, status, terminal_status: status }] });
+    await run();
+    expect(records()[0].settled).toBe(true);
+  });
+
+  it('服务端返回不同终态不能结清原始信封', async () => {
+    await new OutboundDeliveryStore(scope()).save(claim, { phase: 'terminal', status: 'failed' });
+    getOutbox.mockResolvedValue({ status: 'ok', messages: [] });
+    ackOutbox.mockResolvedValue({ status: 'ok', items: [{ msg_id: claim.msg_id,
+      conversation_id: claim.conversation_id, status: 'unknown', terminal_status: 'unknown' }] });
+    await run();
+    expect(records()[0].settled).toBe(false);
+  });
+
+  it.each(['failed', 'unknown'])('缺少终态字段的acked不能结清%s记录', async status => {
+    await new OutboundDeliveryStore(scope()).save(claim, { phase: 'terminal', status });
+    getOutbox.mockResolvedValue({ status: 'ok', messages: [] });
+    ackOutbox.mockResolvedValue({ status: 'ok', items: [{ msg_id: claim.msg_id,
+      conversation_id: claim.conversation_id, status: 'acked' }] });
+    await run();
+    expect(records()[0].settled).toBe(false);
+  });
 });
