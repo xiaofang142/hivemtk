@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const boundary = vi.hoisted(() => ({ enqueue: vi.fn(), getOutbox: vi.fn(), ackOutbox: vi.fn() }));
+import { deliveryRow, permittedSend, terminalAck } from './helpers/outbound-delivery.js';
+
+const boundary = vi.hoisted(() => ({ enqueue: vi.fn(), getOutbox: vi.fn(), ackOutbox: vi.fn(), commitOutbox: vi.fn() }));
 
 // 仅替换网络/轮询边界；实际执行 downlink 成功记账和 content 上报回调。
 vi.mock('../src/core/http-ingest.js', () => ({
   getOutbox: boundary.getOutbox,
   ackOutbox: boundary.ackOutbox,
+  commitOutbox: boundary.commitOutbox,
 }));
 vi.mock('../src/core/uplink.js', () => ({
   Uplink: class { enqueue(message) { boundary.enqueue(message); } },
@@ -36,7 +39,7 @@ describe('content 客户同文消息上报边界', () => {
       runtime: { onMessage: { addListener: vi.fn() } },
       storage: { local: {
         get: (keys, callback) => {
-          const result = Object.fromEntries((Array.isArray(keys) ? keys : [keys])
+          const result = Object.fromEntries((keys == null ? Object.keys(storage) : Array.isArray(keys) ? keys : [keys])
             .filter((key) => key in storage).map((key) => [key, storage[key]]));
           if (callback) callback(result);
           return Promise.resolve(result);
@@ -44,7 +47,8 @@ describe('content 客户同文消息上报边界', () => {
         set: async (value) => { Object.assign(storage, value); },
       } },
     });
-    boundary.ackOutbox.mockResolvedValue({ status: 'ok' });
+    boundary.ackOutbox.mockImplementation(terminalAck);
+    boundary.commitOutbox.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -59,12 +63,13 @@ describe('content 客户同文消息上报边界', () => {
   async function sendThenCollect({ channel = 'douyin', account = 'account-a', conversation = 'conv-a', content = '你好' } = {}) {
     const { pollDownlink } = await import('../src/core/downlink.js');
     const { startBridge } = await import('../src/content/common.js');
-    boundary.getOutbox.mockResolvedValue({ status: 'ok', messages: [{
-      msg_id: 'outbound-1', conversation_id: 'conv-a', content: '你好',
-    }] });
-    const sendOutbound = vi.fn(async () => ({ ok: true }));
+    boundary.getOutbox.mockResolvedValue({ status: 'ok', messages: [deliveryRow({
+      account_id: 'account-a', msg_id: 'outbound-1', conversation_id: 'conv-a', content: '你好',
+    })] });
+    const sendOutbound = vi.fn(permittedSend);
     await pollDownlink('douyin', 'account-a', async () => storage.bridgeConfig, { sendOutbound });
     expect(sendOutbound).toHaveBeenCalledTimes(1);
+    expect(boundary.commitOutbox).toHaveBeenCalledTimes(1);
     expect(boundary.ackOutbox).toHaveBeenCalledTimes(1);
 
     let onMessage;

@@ -7,8 +7,9 @@
 // 本文件把"每个 bridge 请求都带上服务端真正读取的凭证"钉成断言，防止再次回归。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { postIngest, getOutbox, ackOutbox, buildAuthHeaders } from '../src/core/http-ingest.js';
+import { postIngest, getOutbox, ackOutbox, commitOutbox, buildAuthHeaders } from '../src/core/http-ingest.js';
 import { getServerCapabilities } from '../src/core/polling-loop.js';
+import { deliveryClaim } from './helpers/outbound-delivery.js';
 
 const TOKEN = 'bridge-secret-xyz';
 const SERVER = 'http://localhost:8204';
@@ -81,12 +82,22 @@ describe('通道A/B/C 的 HTTP 请求带服务端可读凭证', () => {
     await ackOutbox(
       { serverUrl: SERVER, channel: 'douyin', accountId: 'acc-1', token: TOKEN },
       ['mh:00550fed'],
-      { conversationId: 'conv-1' }
+      { items: [{ ...deliveryClaim({ account_id: 'acc-1', msg_id: 'mh:00550fed', conversation_id: 'conv-1' }), status: 'delivered' }] }
     );
     expect(captured[0].url).toContain('/api/channelbus/outbox/ack');
     expect(captured[0].init.headers['X-Channel-Identify-Code']).toBe(TOKEN);
     expect(captured[0].url).not.toContain(TOKEN);
     expect(JSON.parse(captured[0].init.body).items[0].conversation_id).toBe('conv-1');
+  });
+
+  it('POST /api/channelbus/outbox/commit', async () => {
+    stubFetch(() => new Response('{"code":0,"data":{"granted":true}}', { status: 200 }));
+    await commitOutbox({ serverUrl: SERVER, channel: 'douyin', accountId: 'acc-1', token: TOKEN },
+      deliveryClaim({ account_id: 'acc-1' }));
+    expect(captured).toHaveLength(1);
+    expect(captured[0].url).toContain('/api/channelbus/outbox/commit');
+    expect(captured[0].init.headers['X-Channel-Identify-Code']).toBe(TOKEN);
+    expect(captured[0].url).not.toContain(TOKEN);
   });
 
   it('未配置 token 时不伪造空头（服务端 fail-closed 的报错才有意义）', async () => {

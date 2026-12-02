@@ -19,10 +19,11 @@ describe('B4 humanSendTimeoutMs（长度感知超时预算）', () => {
   it('静态契约：发送全链三处均走长度感知超时，无裸 await', () => {
     const ca = readSrc('core/channel-adapter.js');
     // 批25：rawSendText 多传一格 opts（{ expectConv, assertConv }），超时包装不得因此被绕过
-    expect(ca).toMatch(/withTimeout\(this\.rawSendText\(sendText, \{ expectConv: conv, assertConv \}\), humanSendTimeoutMs\(sendText\)/);
+    expect(ca).toMatch(/runAbortable\(hookSignal => this\.rawSendText\(sendText,/);
+    expect(ca).toContain('timeoutMs: humanSendTimeoutMs(sendText)');
     const dl = readSrc('core/downlink.js');
     // SSE 路径已删除（2026-12-01），只剩 poll + retry 两处外层超时预算。
-    expect(dl.match(/(?:humanSendTimeoutMs|outboundStepTimeoutMs)\(/g).length).toBeGreaterThanOrEqual(2);
+    expect(dl.match(/outboundStepTimeoutMs\(/g)).toHaveLength(1);
     // 批24：外层三处一律走「含回查切片」的那条。downlink 里再出现裸 humanSendTimeoutMs
     // 就意味着某一处外层会在回查还睡着的时候判失败 ⇒ 不 ack ⇒ 服务端重推 ⇒ 双发。
     expect(dl).not.toContain('humanSendTimeoutMs');

@@ -5,9 +5,11 @@ import {
   postIngest,
   getOutbox,
   ackOutbox,
+  commitOutbox,
 } from '../src/core/http-ingest.js';
 import { buildDefaultConfig, configStore } from '../src/core/config-store.js';
 import { serializeConfig, importConfig } from '../src/popup/config-io.js';
+import { deliveryClaim } from './helpers/outbound-delivery.js';
 
 // tenant_code（SaaS 租户短码）贯通测试。
 //
@@ -123,10 +125,19 @@ describe('tenant_code / 三条链路都带上短码', () => {
     await ackOutbox(
       { serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'acc-1', token: 'tk', tenantCode: 't42xk' },
       ['mh:abc'],
-      { conversationId: 'conv-1' }
+      { items: [{ ...deliveryClaim({ account_id: 'acc-1', msg_id: 'mh:abc', conversation_id: 'conv-1' }), status: 'delivered' }] }
     );
     expect(calls[0].url).toContain('/api/channelbus/outbox/ack');
     expect(calls[0].url).toContain('tenant_code=t42xk');
+  });
+
+  it('commit 带上 tenant_code', async () => {
+    fetchMock.mockResolvedValue(new Response('{"code":0,"data":{"granted":true}}', { status: 200 }));
+    await commitOutbox({ serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'acc-1', token: 'tk', tenantCode: 't42xk' },
+      deliveryClaim({ account_id: 'acc-1' }));
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe('/api/channelbus/outbox/commit');
+    expect(url.searchParams.get('tenant_code')).toBe('t42xk');
   });
 
   it('短码为空时三条链路都不带 tenant_code 参数', async () => {
@@ -135,7 +146,9 @@ describe('tenant_code / 三条链路都带上短码', () => {
       { v: 2, messages: [] }
     );
     await getOutbox({ serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'a', token: 'tk' });
-    await ackOutbox({ serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'a', token: 'tk' }, ['m']);
+    await ackOutbox({ serverUrl: 'http://localhost:8204', channel: 'douyin', accountId: 'a', token: 'tk' }, ['m'],
+      { items: [{ ...deliveryClaim({ account_id: 'a', msg_id: 'm' }), status: 'delivered' }] });
+    expect(calls).toHaveLength(3);
     for (const c of calls) {
       expect(c.url).not.toContain('tenant_code');
     }

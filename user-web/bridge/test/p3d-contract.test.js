@@ -79,11 +79,11 @@ describe('P3-D contract（前后端 ack 协议 2026-08-15）', () => {
     expect(r).toEqual({ acked: 0, duplicate: 0, not_found: 2, not_in_scope: 0, retriable: 0 });
   });
 
-  it('响应 ok 但无 items 字段（兼容老版本服务端）→ 全量视为 acked', () => {
+  it('响应 ok 但无 items 字段 → 全量保持待确认', () => {
     const ackIds = ['m1', 'm2', 'm3'];
     const ackRes = { status: 'ok', acked: 3 };
     const r = processAckDetailedResult(ackRes, ackIds, 'douyin');
-    expect(r).toEqual({ acked: 3, duplicate: 0, not_found: 0, not_in_scope: 0, retriable: 0 });
+    expect(r).toEqual({ acked: 0, duplicate: 0, not_found: 0, not_in_scope: 0, retriable: 3 });
   });
 
   it('响应 status=error 整体失败 → 全部 retriable', () => {
@@ -134,7 +134,7 @@ describe('P3-D contract（前后端 ack 协议 2026-08-15）', () => {
     expect(r).toEqual({ acked: 0, duplicate: 0, not_found: 0, not_in_scope: 0, retriable: 0 });
   });
 
-  it('空字符串 msg_id 跳过不计', () => {
+  it('空字符串 msg_id 不能被认作已确认', () => {
     const ackIds = ['m1', '', 'm3'];
     const ackRes = {
       status: 'ok',
@@ -146,7 +146,7 @@ describe('P3-D contract（前后端 ack 协议 2026-08-15）', () => {
     const r = processAckDetailedResult(ackRes, ackIds);
     expect(r.acked).toBe(1);
     expect(r.not_found).toBe(1);
-    expect(r.retriable).toBe(0);
+    expect(r.retriable).toBe(1);
   });
 });
 
@@ -183,4 +183,3 @@ describe('P3-D contract invariants（业务不变量）', () => {
     expect(r.acked).toBe(ackRes.acked);
   });
 });
-
