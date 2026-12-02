@@ -79,7 +79,6 @@
     </el-card>
 
     <div class="workbench">
-      <!-- 左：会话列表 -->
       <el-card
         class="conv-panel"
         shadow="never"
@@ -128,6 +127,7 @@
             :placeholder="$t('inboxT10.nicknamePlaceholder')"
             clearable
             style="width: 150px"
+            @clear="handleSearch"
             @keyup.enter="handleSearch"
           />
           <el-select
@@ -191,6 +191,7 @@
             :placeholder="$t('客户名/ID')"
             clearable
             style="flex: 1; min-width: 130px"
+            @clear="handleSearch"
             @keyup.enter="handleSearch"
           >
             <template #append>
@@ -225,7 +226,6 @@
           >
             <div class="conv-item-top">
               <span class="conv-name">
-                <!-- M-2 客户头像链路：会话列表展示客户头像，空头像降级为默认人像图标 -->
                 <el-avatar
                   :size="22"
                   :src="conv.sender_avatar || ''"
@@ -282,7 +282,6 @@
               >
                 {{ statusLabel(conv.status) }}
               </el-tag>
-              <!-- 「待首响」等待徽标（specs/024 T606）：只对客户在等、尚未首响的会话展示。 -->
               <el-tag
                 v-if="waitingBadge(conv)"
                 size="small"
@@ -412,7 +411,6 @@
         </div>
       </el-card>
 
-      <!-- 右：对话线程 -->
       <el-card
         class="thread-panel"
         shadow="never"
@@ -423,7 +421,6 @@
             class="thread-header"
           >
             <div class="thread-title">
-              <!-- M-2 客户头像链路：线程头部展示客户头像，空头像降级为默认人像图标 -->
               <el-avatar
                 :size="32"
                 :src="currentConv.sender_avatar || ''"
@@ -586,7 +583,6 @@
             class="msg-row"
             :class="{ mine: isPlatformMessage(msg), highlight: isHighlightedMember(msg, activeHighlight) }"
           >
-            <!-- M-2 客户头像链路：入站消息展示发送者头像，空头像降级为默认人像图标 -->
             <el-avatar
               v-if="!isPlatformMessage(msg)"
               :size="28"
@@ -657,7 +653,7 @@
                     </div>
                   </template>
                 </el-image>
-                <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- 客户上传的 UGC 音视频没有字幕轨，平台侧无法替上传者补 -->
+                <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
                 <video
                   v-else-if="isVideo(msg)"
                   :src="msg.media_url"
@@ -665,7 +661,7 @@
                   preload="metadata"
                   class="msg-video"
                 />
-                <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- 同上：UGC 语音消息无字幕源 -->
+                <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
                 <audio
                   v-else-if="isAudio(msg)"
                   :src="msg.media_url"
@@ -727,8 +723,6 @@
           :description="$t('选择左侧会话查看对话')"
         />
 
-        <!-- 人工回复（BUG-1，2026-11-04）：坐席在收件箱直接回复访客，
-             走 POST /api/inbox/conversations/:id/reply（AI 会话自动接管为人工）。 -->
         <div
           v-if="currentConv"
           class="thread-reply"
@@ -778,7 +772,6 @@
       </el-card>
     </div>
 
-    <!-- 分配给坐席对话框 -->
     <el-dialog
       v-model="assignDialogVisible"
       :title="$t('分配会话给坐席')"
@@ -822,7 +815,6 @@
       </template>
     </el-dialog>
 
-    <!-- 标签管理对话框 -->
     <el-dialog
       v-model="tagDialogVisible"
       :title="$t('会话标签')"
@@ -867,7 +859,6 @@
       </template>
     </el-dialog>
 
-    <!-- 分配历史对话框 -->
     <el-dialog
       v-model="historyDialogVisible"
       :title="$t('分配历史')"
@@ -996,8 +987,6 @@ const assignSubmitting = ref(false)
 const assignForm = reactive({ to_user_id: '', remark: '' })
 const staffOptions = ref([])
 
-// 人工回复（BUG-1，2026-11-04）：落 POST /api/inbox/conversations/:id/reply。
-// 成功后把返回的 message 追加进当前线程底部，不等下一次轮询。
 const replyDraft = ref('')
 const replySending = ref(false)
 const sendAgentReply = async () => {
@@ -1016,7 +1005,6 @@ const sendAgentReply = async () => {
       threadMessages.value = [...threadMessages.value, msg]
       threadPagination.total += 1
     }
-    // 后端按真实投递状态返回文案：失败/无路由不显示"已发送"，保留草稿供重试。
     const status = delivery?.delivery_status || ''
     const serverText = res?.data?.message || res?.message || ''
     if (status === 'failed' || status === 'no_route') {
@@ -1030,7 +1018,7 @@ const sendAgentReply = async () => {
     }
     replyDraft.value = ''
   } catch {
-    // request.js 已统一弹错，这里不再重复提示
+    return
   } finally {
     replySending.value = false
   }
@@ -1047,7 +1035,6 @@ const userStore = useUserStore()
 const catalog = useChannelCatalogStore()
 let refreshTimer = null
 
-// ---- T10 展示态：单聊/群聊分区、群成员高亮（均为只读投影）----
 const accountOptions = computed(() => catalog.accountOptions(searchForm.platform))
 const singleConversations = computed(() => conversations.value.filter((c) => !isGroupConversation(c)))
 const groupConversations = computed(() => groupCards.value)
@@ -1057,10 +1044,8 @@ const activeHighlight = computed(() => {
   const member = groupMembers.value.find((m) => String(m.sender_id || '') === id)
   return member ? { sender_id: member.sender_id, sender_name: member.sender_name } : { sender_id: id, sender_name: '' }
 })
-// 渠道切换后账号选项变化，清掉不再可选的账号，避免筛出空结果。
 watch(() => searchForm.platform, () => { searchForm.account_id = '' })
 
-// ---- 字典 ----
 const STATUS_MAP = {
   unread: { label: '未读', type: 'danger' },
   open: { label: '待处理', type: 'warning' },
@@ -1068,7 +1053,6 @@ const STATUS_MAP = {
   closed: { label: '已关闭', type: 'success' },
   snoozed: { label: '稍后处理', type: 'info' }
 }
-// 非字典值（历史脏数据）归一到未读/待处理显示，避免出现原始英文状态
 const statusLabel = (v) => {
   if (STATUS_MAP[v]) return t(STATUS_MAP[v].label)
   if (!v) return '-'
@@ -1087,9 +1071,6 @@ const toTypeLabel = (v) => (TOTYPE_MAP[v] ? t(TOTYPE_MAP[v]) : (v || '-'))
 const isImage = (msg) =>
   (msg.content_type === 'image' || /\.(png|jpe?g|gif|webp)(\?|$)/i.test(msg.media_url || '')) && !!msg.media_url
 
-// ---- 多类型消息渲染判定（002-multi-type-messages）----
-// content_type 为中台词表（text/image/video/audio/file/link/card/location）；
-// 兜底用 media_url 扩展名嗅探（直连渠道转存后的 URL 带扩展名）。
 const extOf = (url) => {
   const m = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|amr|pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv)(\?|$)/i.exec(url || '')
   return m ? m[1].toLowerCase() : ''
@@ -1118,14 +1099,9 @@ const isFile = (msg) => {
     !/\.(png|jpe?g|gif|webp)(\?|$)/i.test(msg.media_url)
 }
 const isLink = (msg) => msg.content_type === 'link' && !!msg.media_url
-// 非文本且无可用 media_url：显示占位标签（如「[语音]」）而不是一行空文本。
-// 值是词条键（中文整键，语言包 4a60d3af 风格），模板 $t(typeLabel(msg)) 消费；
-// collect_literal_key_refs 的整键扫描认这一形态（QUOTED 字面量 == 词条 leaf）。
 const MSG_TYPE_LABELS = { image: '图片', video: '视频', audio: '语音', file: '文件', link: '链接', card: '卡片', location: '位置' }
 const typeLabel = (msg) => MSG_TYPE_LABELS[msg.content_type] || msg.content_type || '消息'
 const hasMediaBody = (msg) => !!msg.media_url && (isImage(msg) || isVideo(msg) || isAudio(msg) || isFile(msg) || isLink(msg))
-// 媒体/链接 href 协议白名单（2026-11-15 审计 M-2）：media_url 上游含外部人可控数据，
-// javascript:/data: 伪协议直进 el-link href 是注入点；与 RichCard.vue 的 safeUrl 同口径
 const safeMediaUrl = (url) => {
   if (!url || typeof url !== 'string') return undefined
   try {
@@ -1139,7 +1115,6 @@ const mediaFileName = (url) => {
   try { return decodeURIComponent((url || '').split('?')[0].split('/').pop() || '文件') } catch { return '文件' }
 }
 
-// T10：自他/群类型以服务端投影为准；本地只做保守回退（见 utils/inboxView）。
 const isGroupConv = (conv) => isGroupConversation(conv)
 
 const formatTime = (v) => {
@@ -1152,7 +1127,6 @@ const formatTime = (v) => {
   return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`
 }
 
-// 等待时长（specs/024 T606）：分钟/小时/天三档足够，列表里不需要秒级精度。
 const formatDuration = (v) => {
   const ms = Date.now() - new Date(v).getTime()
   if (!isFinite(ms) || ms < 0) return '0m'
@@ -1163,15 +1137,12 @@ const formatDuration = (v) => {
   return `${Math.floor(hours / 24)}d`
 }
 
-// 待首响徽标：客户在等（waiting_since 有值）、我们还没回（first_reply_at 为空），
-// 且会话不在 closed/snoozed——snoozed 是「我稍后再看」，不是「客户在等」。
 const waitingBadge = (conv) => {
   if (!conv || !conv.waiting_since || conv.first_reply_at) return ''
   if (conv.status === 'closed' || conv.status === 'snoozed') return ''
   return `${t('等待')} ${formatDuration(conv.waiting_since)}`
 }
 
-// ---- 数据加载 ----
 const fetchConversations = async () => {
   loading.value = true
   try {
@@ -1179,7 +1150,6 @@ const fetchConversations = async () => {
     const res = await inboxApi.listConversations(params)
     const data = res?.data || res || {}
     conversations.value = data.list || []
-    // grouped=true 时服务端已按群卡片分页；这里只做只读折叠展示，不再按时间重排。
     groupCards.value = partitionInboxConversations(conversations.value, true).groups
     pagination.total = data.total || 0
   } catch (e) {
@@ -1204,7 +1174,6 @@ const fetchThread = async () => {
   try {
     let data
     if (currentGroup.value) {
-      // 群聊：一次拉全群合并线程，成员下拉来自同一响应，避免逐会话 N+1。
       const res = await inboxApi.getGroupThread({
         platform: currentGroup.value.platform,
         account_id: currentGroup.value.account_id,
@@ -1226,7 +1195,6 @@ const fetchThread = async () => {
       })
       data = res?.data || res || {}
     }
-    // 后端按时间倒序返回，前端展示为正序对话
     threadMessages.value = (data.list || []).slice().reverse()
     threadPagination.total = data.total || 0
     await nextTick()
@@ -1253,7 +1221,6 @@ const selectConversation = async (conv) => {
   threadPagination.total = 0
   threadMessages.value = []
   fetchThread()
-  // 有未读则顺带标记已读（历史脏状态如 'active' 一并按有未读处理）
   const isUnreadLike = conv.status === 'unread' || !['open', 'assigned', 'closed'].includes(conv.status)
   if (conv.unread_count > 0 || isUnreadLike) {
     try {
@@ -1264,8 +1231,6 @@ const selectConversation = async (conv) => {
   }
 }
 
-// 群卡是「同一群所有成员发言」的入口；默认高亮当前卡绑定的 CRM 人（customer_id），
-// 群成员下拉可改选其他人。群卡仍用代表会话 id 做已读/回复，客户绑定不变。
 const selectGroupCard = async (card) => {
   currentConv.value = card
   currentGroup.value = card
@@ -1306,7 +1271,6 @@ const handleThreadPageChange = (p) => {
   fetchThread()
 }
 
-// ---- 会话操作 ----
 const refreshCurrentInPlace = async () => {
   if (!currentConv.value) return
   try {
@@ -1367,7 +1331,6 @@ const handleDeleteMessage = async (msg) => {
   } catch (e) { console.error('[inbox] deleteMessage', e) }
 }
 
-// ---- 分配 ----
 const loadStaffOptions = async () => {
   if (staffOptions.value.length) return
   try {
@@ -1423,7 +1386,6 @@ const handleAssignCommand = async (cmd) => {
     }
     return
   }
-  // release / close / reopen
   try {
     await inboxApi.assign({
       conversation_id: conv.id,
@@ -1458,7 +1420,6 @@ const submitAssign = async () => {
   }
 }
 
-// ---- 对账 ----
 const handleReconcile = async (mode) => {
   try {
     const res = await inboxApi.reconcile(mode)
@@ -1468,7 +1429,6 @@ const handleReconcile = async (mode) => {
   } catch (e) { console.error('[inbox] reconcile', e) }
 }
 
-// ---- 轮询刷新（30s，保持未读/新会话感知） ----
 const startPolling = () => {
   stopPolling()
   refreshTimer = setInterval(() => {
@@ -1543,7 +1503,6 @@ onUnmounted(stopPolling)
   max-height: calc(100vh - 340px);
   overflow-y: auto;
 }
-/* T10 单聊/群聊分区标题：只读组织，不改任何会话绑定 */
 .conv-section-title {
   padding: 6px 10px;
   margin: 4px 0 6px;
@@ -1583,7 +1542,6 @@ onUnmounted(stopPolling)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* M-2 客户头像链路：会话列表头像（空 src 时 el-avatar 显示默认人像插槽） */
 .conv-avatar {
   flex-shrink: 0;
   background: var(--el-fill-color);
@@ -1641,7 +1599,6 @@ onUnmounted(stopPolling)
   align-items: center;
   gap: 8px;
 }
-/* M-2 客户头像链路：线程头部头像（空 src 时 el-avatar 显示默认人像插槽） */
 .thread-avatar {
   flex-shrink: 0;
   background: var(--el-fill-color);
@@ -1673,7 +1630,6 @@ onUnmounted(stopPolling)
   gap: 8px;
   margin-bottom: 12px;
 }
-/* M-2 客户头像链路：入站消息头像（空 src 时 el-avatar 显示默认人像插槽） */
 .msg-avatar {
   flex-shrink: 0;
   background: var(--el-fill-color);
@@ -1694,7 +1650,6 @@ onUnmounted(stopPolling)
 .msg-row.mine .msg-bubble {
   background: var(--el-color-primary-light-9);
 }
-/* T10 群聊当前成员高亮：仅视觉标记，不影响左右分布（平台发言仍在右） */
 .msg-row.highlight .msg-bubble {
   border-left: 3px solid var(--el-color-warning);
   background: var(--el-color-warning-light-9);
@@ -1726,7 +1681,6 @@ onUnmounted(stopPolling)
   max-height: 180px;
   border-radius: 4px;
 }
-/* 002-multi-type-messages：视频/音频/文件卡片 */
 .msg-video {
   max-width: 280px;
   max-height: 200px;
