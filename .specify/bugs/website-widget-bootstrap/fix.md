@@ -35,3 +35,7 @@
 ## Follow-ups
 
 重新上传完整产物，验证浮标与面板实际打开、关闭，再继续四语、窄屏和全量公网产物核验。
+
+## Browser Verification Addendum
+
+线上面板能打开并显示 1 位在线客服，关闭后 iframe 隐藏。浏览器检查另发现 SDK 的 `setOpen(false)` 未更新浮标 `aria-expanded`；已先添加失败回归，再在官网引导的既有生命周期配置中同步展开属性，不修改 SDK。最终测试数及生产复验结果记录在 `test.md`。

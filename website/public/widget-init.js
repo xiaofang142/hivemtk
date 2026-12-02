@@ -4,7 +4,17 @@ window.MarketingChatWidgetConfig = {
   title: 'HiveMTK 在线客服',
   welcome: '您好！我是 HiveMTK 智能客服，请问有什么可以帮您？',
   color: '#1989fa',
-  position: 'bottom-right'
+  position: 'bottom-right',
+  events: {
+    onOpen: function () {
+      var widgetButton = document.querySelector('.mcw-floating-btn');
+      if (widgetButton) widgetButton.setAttribute('aria-expanded', 'true');
+    },
+    onClose: function () {
+      var widgetButton = document.querySelector('.mcw-floating-btn');
+      if (widgetButton) widgetButton.setAttribute('aria-expanded', 'false');
+    }
+  }
 };
 (function () {
   var widgetScript = document.createElement('script');

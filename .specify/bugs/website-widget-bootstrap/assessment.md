@@ -59,3 +59,7 @@
 ## Open Questions
 
 - 无阻塞项。客服实际面板和四语窄屏表现需在重新发布后验证。
+
+## Browser Verification Addendum
+
+2026-12-03 重新发布后，浮标可见，iframe 显示在线客服和消息输入框；点击面板关闭按钮后 iframe 已隐藏，但浮标的 `aria-expanded` 仍为 `true`。线上 SDK 的按钮点击会更新该属性，`setOpen(false)` 则只更新 class 和图标。通过既有官网引导配置的 `onOpen`、`onClose` 生命周期回调同步属性，保持改动在上述文件范围内，不修改共享 SDK。新增回归覆盖回调状态，再复测真实面板关闭。
