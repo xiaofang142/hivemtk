@@ -67,15 +67,13 @@ import subprocess
 import sys
 from collections import defaultdict
 
-try:  # 守卫分类要读工作流 yml；读不了就一律按"守卫未知"计红（见 job_guards），不许静默放行
+try:
     import yaml
-except ImportError:  # pragma: no cover - 取决于本机 Python
+except ImportError:  # pragma: no cover
     yaml = None
 
-# `git remote -v` 的行尾还挂着 " (fetch)" / " (push)"，所以不能拿 $ 收尾锚定。
 GITHUB_SSH = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?(?=\s|\()")
 
-# GitHub 自己注入的 housekeeping 步，不是 authored 门禁（见 docstring 局限 2）。
 HOUSEKEEPING_EXACT = {"Set up job", "Initialize containers", "Stop containers", "Complete job"}
 
 
@@ -84,33 +82,11 @@ def housekeeping(step: str) -> bool:
 
 
 def cadence_expr(expr: object) -> bool:
-    """这个 `if:` 是"什么时候才跑"（节奏），还是"跑不跑得好"（条件续跑）？
-
-    只有前者能豁免判红：`github.event_name` / `github.ref` 决定的是**这次 run 有没有资格跑它**
-    （月度 cron、只在 tag 上跑），窗口里没有那种事件时它恒 skipped，那是设计而非缺陷。
-    `always()` / `success()` / `needs.*.outputs` 不算 —— 那几个说的是"上游红了要不要继续"，
-    一个只被这类条件挡着的步骤从没执行，恰恰是我们要抓的"被上游掩盖"形状。
-    """
     text = str(expr or "")
     return "github.event_name" in text or "github.ref" in text
 
 
 def job_guards(repo: str) -> tuple[dict, dict, str]:
-    """读仓内工作流，给出 (作业级守卫, 步骤级守卫, 备注)。
-
-    为什么要读文件而不是只看 API 结论：作业级"全被跳过"有两种完全不同的成因 ——
-      ① 门坏了（needs 指向不存在的作业、路径写错、trigger 不匹配）；
-      ② 节奏门本来就不在 push 上跑（月度 cron、只在 tag 上跑）。
-    ②在 yml 里写着 `if:`，API 的 conclusion 里看不出来。不区分就把 lint.yml 的
-    `LICENSE Compliance Scan`（月度）和 release.yml 的 tag 作业一起判成缺陷，
-    那道门立刻变成"常亮红灯"—— 而常亮的门与坏掉的门在人的眼里是同一个东西。
-    `needs:` 一个被守卫的作业，自己也永远跑不到，所以守卫沿 needs 传一遍闭包。
-    步骤级同一回事（第四十六轮补）：`sbom.yml` 的 `Attach SBOM to release (only on tag)`
-    在窗口里恒 skipped，是这道门自己产出过、并被文档承认的假阳。
-
-    返回的映射里**没有的键**＝"守卫未知"（缺 PyYAML、工作流文件不在
-    本地、或该作业是别处定义的），调用方按红处理 —— 宁可多问一句，不把"读不到"说成"没问题"。
-    """
     wf_dir = os.path.join(repo, ".github", "workflows")
     if yaml is None:
         return {}, {}, "PyYAML 不可用，无法区分节奏门与坏门"
@@ -148,7 +124,7 @@ def job_guards(repo: str) -> tuple[dict, dict, str]:
             if isinstance(need, str):
                 need = [need]
             deps[str(jid)] = [str(x) for x in need] if isinstance(need, list) else []
-        for _ in range(len(local) + 1):  # needs 链是有限长的，多传一轮即收敛
+        for _ in range(len(local) + 1):
             changed = False
             for jid, need in deps.items():
                 if local[jid]:
@@ -163,8 +139,6 @@ def job_guards(repo: str) -> tuple[dict, dict, str]:
             if jid != labels[jid]:
                 guarded[(wf_name, jid)] = flag
             for sname, expr in steps_of.get(jid, []):
-                # 作业本身是节奏门时，里面每一步都跟着跑不到 —— 步骤轴也得豁免，
-                # 否则同一件事在两根轴上各红一次。
                 sflag = flag or cadence_expr(expr)
                 step_guarded[(wf_name, labels[jid], sname)] = sflag
                 if jid != labels[jid]:
@@ -173,7 +147,6 @@ def job_guards(repo: str) -> tuple[dict, dict, str]:
 
 
 def gh(*args: str) -> object:
-    """跑 gh api，失败返回 None（由调用方按零覆盖处理）。"""
     try:
         out = subprocess.run(("gh", "api", *args), capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -192,8 +165,6 @@ def gh(*args: str) -> object:
 def guess_slug(repo: str) -> str | None:
     out = subprocess.run(("git", "-C", repo, "remote", "-v"), capture_output=True, text=True)
     for line in out.stdout.splitlines():
-        # `git remote -v` 每行形如 "upstream  git@github.com:owner/repo.git (fetch)"，
-        # 所以按整行匹配，别去取最后一个 token（那是 fetch/push）。
         m = GITHUB_SSH.search(line)
         if m:
             return f"{m.group(1)}/{m.group(2)}"
@@ -223,7 +194,6 @@ def main() -> int:
         return 2
 
     runs = sorted(runs, key=lambda r: r.get("created_at") or "", reverse=True)[: args.runs]
-    # 只统计默认分支的 push，避免 PR/特性分支的偶发 run 干扰「master 门禁是否跑过」的判断
     branch = subprocess.run(("git", "-C", args.repo, "rev-parse", "--abbrev-ref", "HEAD"),
                             capture_output=True, text=True).stdout.strip() or "master"
     runs = [r for r in runs if r.get("head_branch") == branch] or runs
@@ -242,8 +212,6 @@ def main() -> int:
         for j in jobs:
             jn = j.get("name") or "?"
             job_stats[(r.get("name") or "?", jn)][j.get("conclusion") or "none"] += 1
-            # 整个作业被跳过时 API 给的 steps 是空表 —— 只数步骤就永远看不见这类死门，
-            # 所以作业级结论必须在进这个循环之前先记一笔。
             for s in j.get("steps") or []:
                 sn = s.get("name") or "?"
                 stats[(r.get("name") or "?", jn, sn)][s.get("conclusion") or "none"] += 1
@@ -264,10 +232,6 @@ def main() -> int:
         fail = sum(v for k, v in cnt.items() if k in ("failure", "timed_out", "cancelled"))
         present = executed + cnt.get("skipped", 0)
         by_job[f"{wf} / {jn}"].append((sn, executed, ok, fail, cnt.get("skipped", 0), cnt.get("none", 0)))
-        # 阈值分开：NEVER_RUN 要的是"这个步骤确实存在于配置里"的把握（出现几次），
-        # ALWAYS_RED 要的是"跑起来就红"的把握（执行几次）——窗口按 run 截，
-        # 14 个工作流的仓在 30 个 run 里每个作业只出现 2 次，共用一个阈值会让
-        # 一条次次失败的步骤从名单里静默消失（第四十六轮实测就是 Lint 的 ESLint 步）。
         if executed == 0 and present >= args.min_presence and not housekeeping(sn):
             if step_guards.get((wf, jn, sn)) is True:
                 cadence_steps.append((wf, jn, sn, present))
@@ -294,9 +258,6 @@ def main() -> int:
         for sn, executed, ok, fail, skipped, pending in sorted(by_job[job]):
             line = f"  {sn[:52]:<52} 执行 {executed:>3}  成 {ok:>3}  败 {fail:>3}  跳 {skipped:>3}"
             if executed == 0 and skipped == 0 and pending:
-                # 窗口里只读到 null 结论 = 取样时那个 run 还在跑（或那个作业根本没触发过）。
-                # 判据靠 present >= --min-presence 已经把它排除在红之外，但文案不能再写
-                # "从未执行"——那会让读者去修一道好门。
                 line += f"   ← 无结论（窗口内 {pending} 次取样该步骤都还是 pending，不判死门）"
             elif executed == 0:
                 line += "   ← 从未执行" if not housekeeping(sn) else "   ← 未执行（housekeeping，不计门禁）"

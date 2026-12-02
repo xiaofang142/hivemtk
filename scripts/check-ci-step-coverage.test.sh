@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# check-ci-step-coverage.test.sh — 给 scripts/check-ci-step-coverage.py 做正反两向用例
-#
-# 为什么这道门要有用例：它是本仓唯一会回答"哪道门从来没跑过"的工具，而它自己
-# 原先只数 **步骤**（`job.steps`），于是"整个作业被跳过"这类死门在它的输出里
-# **一个字符都不存在** —— 实测形状就是 lint.yml 的 `LICENSE Compliance Scan`
-# （2026-09-15 起挂月度 cron，窗口内 0 次 schedule run，作业级 skipped、steps 为空）。
-# 判据本身有洞时，"没报"与"没有"看起来一模一样，所以这里把两向都钉成可跑的断言。
-#
-# 口径：全程用假 `gh`（$TMP/bin/gh）喂夹具 JSON，**不联网、不需要 gh 登录**；
-#      每条断言失败都打红因，收尾打印 PASS/FAIL 计数，有 FAIL 则 rc=1。
 set -uo pipefail
 
 DOOR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/check-ci-step-coverage.py"
@@ -64,7 +54,6 @@ cat > "${TMP}/fx/jobs.json" <<'JSON'
 ]}
 JSON
 
-# 控制版：Dead door 真的执行并成功 ⇒ 作业级红必须消失（证明红不是无条件打出来的）
 cat > "${TMP}/fx/jobs_alive.json" <<'JSON'
 {"jobs":[
  {"name":"Guarded door","conclusion":"skipped","steps":[]},
@@ -80,7 +69,7 @@ cat > "${TMP}/fx/jobs_alive.json" <<'JSON'
 ]}
 JSON
 
-write_yml() {  # $1 = 目标文件，$2 = guarded 作业是否带 if: 守卫，$3 = Report 步骤是否带 if:（节奏步骤）
+write_yml() {
   local out="${1}" with_if="${2}" step_if="${3:-no}" guard_line="" step_guard=""
   [[ "${with_if}" == "yes" ]] && guard_line="    if: github.event_name == 'schedule'"
   [[ "${step_if}" == "yes" ]] && step_guard="        if: startsWith(github.ref, 'refs/tags/')"
@@ -137,7 +126,7 @@ bad() {
   printf '  ✗ %s\n      红因：%s\n' "${1}" "${2}"
 }
 
-expect_eq() { # $1 用例名 $2 期望 $3 实得 $4 说明
+expect_eq() {
   if [[ "${2}" == "${3}" ]]; then
     ok "${1}"
   else
@@ -145,7 +134,7 @@ expect_eq() { # $1 用例名 $2 期望 $3 实得 $4 说明
   fi
 }
 
-expect_has() { # $1 用例名 $2 关键字 $3 文件
+expect_has() {
   if grep -qF -- "${2}" "${3}"; then
     ok "${1}"
   else
@@ -153,7 +142,7 @@ expect_has() { # $1 用例名 $2 关键字 $3 文件
   fi
 }
 
-expect_absent() { # $1 用例名 $2 关键字 $3 文件
+expect_absent() {
   if grep -qF -- "${2}" "${3}"; then
     bad "${1}" "输出里出现了「${2}」"
     grep -nF -- "${2}" "${3}" | sed 's/^/      /'
@@ -162,7 +151,7 @@ expect_absent() { # $1 用例名 $2 关键字 $3 文件
   fi
 }
 
-run_door() { # $1 输出文件 $2 jobs 夹具 $3.. 传给被检脚本的额外参数
+run_door() {
   PATH="${TMP}/bin:${PATH}" GH_FIXTURE_RUNS="${TMP}/fx/runs.json" GH_FIXTURE_DIR="${TMP}/fx" \
     GH_FIXTURE_JOBS="${2}" python3 "${DOOR}" --slug o/r --repo "${TMP}" \
     --runs 3 --min-presence 3 "${@:3}" > "${1}" 2>&1
@@ -229,10 +218,6 @@ expect_absent "格4 作业级红消失" "· NEVER_RUN_JOB" "${TMP}/g4.log"
 expect_has "格4 节奏门仍豁免两条" "Depends on guarded" "${TMP}/g4.log"
 
 echo "──── 格 5：作业**还在跑**时读到的 null 结论，不许印成「从未执行」────"
-# 实测形状（2026-09-23 第四十六轮）：对 in_progress 的 run 取 job，未跑完的步骤
-# conclusion 是 null ⇒ 这一行印成 `执行 0 … 跳 0  ← 从未执行`，和"出现了 3 次全被跳过"
-# 的死门在表里长得一样。判据本身没被骗（present=0 < --min-presence ⇒ 不计红），
-# 但人是读表的：把"没数据"说成"没跑过"，下一轮就会有人去修一道好门。
 cat > "${TMP}/fx/jobs_inflight.json" <<'JSON'
 {"jobs":[
  {"name":"Guarded door","conclusion":"skipped","steps":[]},
@@ -267,9 +252,6 @@ expect_absent "格5 null 步骤不进 NEVER_RUN 名单" "NEVER_RUN  Demo / Healt
 expect_has "格5 步骤轴对 Report 的判红不退化" "NEVER_RUN  Demo / Healthy door / Report" "${TMP}/g5.log"
 
 echo "──── 格 6：步骤级 if: 的「节奏步骤」不许算 NEVER_RUN────"
-# 真实假阳：sbom.yml 的 `Attach SBOM to release (only on tag)`（`if: startsWith(github.ref,
-# 'refs/tags/')`）在只统计 push 的窗口里恒被跳过。作业轴早就按 if: 豁免了，步骤轴没有，
-# 于是这道门自己产出过一条被文档承认是假阳的红。假阳的门会被人的手关掉，比不判还糟。
 write_yml "${TMP}/.github/workflows/demo.yml" yes yes
 rc6="$(run_door "${TMP}/g6.log" "${TMP}/fx/jobs.json")"
 expect_eq "格6 rc=1（作业级 Dead door 仍该红）" "1" "${rc6}" "run_door 退出码"
@@ -279,10 +261,6 @@ expect_has "格6 节奏步骤点名 Report" "节奏步骤     Demo / Healthy doo
 expect_eq "格6 作业级红不受影响（仍 1 条）" "1" "$(count_lines '^  · NEVER_RUN_JOB ' "${TMP}/g6.log")" "NEVER_RUN_JOB 行数"
 
 echo "──── 格 7：只出现 2 次、次次失败的步骤，就是常亮红灯────"
-# 判红阈值原来与"至少出现 3 次"共用一个参数，而窗口是按 **run** 截的：本仓 14 个工作流，
-# 30 个 run 只有约 2 次 push ⇒ 每个作业出现 2 次 ⇒ 一条 100% 失败的步骤（实测＝Lint 的
-# `Run ESLint (errors block...)`，败 2 成 0）从 ALWAYS_RED 名单里静默消失，脚本退 0 说
-# "每个步骤都至少成功过一次"。而同一份输出里那一行明明标着「← 从未通过」。
 cat > "${TMP}/fx/jobs_run1.json" <<'JSON'
 {"jobs":[
  {"name":"Failing door","conclusion":"failure","steps":[
@@ -295,11 +273,8 @@ write_yml "${TMP}/.github/workflows/demo.yml" yes no
 rc7="$(run_door "${TMP}/g7.log" "${TMP}/fx/jobs.json")"
 expect_eq "格7 rc=1" "1" "${rc7}" "run_door 退出码"
 expect_has "格7 两次全败即判 ALWAYS_RED" "ALWAYS_RED Demo / Failing door / Check（执行 2 次，次次失败）" "${TMP}/g7.log"
-# 反向：把阈值抬回 3 ⇒ 这条必须消失，证明红是新阈值打出来的，不是无条件打的
 rc7b="$(run_door "${TMP}/g7b.log" "${TMP}/fx/jobs.json" --min-red 3)"
 expect_absent "格7 反向：--min-red 3 时这条不红" "ALWAYS_RED Demo / Failing door / Check" "${TMP}/g7b.log"
-# 上那条豁免断言只在"这条步骤确实进了反向档"时才有意义（表格里的行只有步骤名，
-# 作业名在上一行的 [Demo / Failing door] 表头里，别拿组合串去 grep 表体）
 expect_has "格7 反向取证有效（反向档的表里有 Failing door 这个作业）" "[Demo / Failing door]" "${TMP}/g7b.log"
 
 echo "════════════════════════════════════"
