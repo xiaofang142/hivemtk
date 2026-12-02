@@ -1,8 +1,3 @@
-// B7（批2）bridge 侧拟人键入契约测试：
-//  1) fillContentEditableHumanized 内容正确性优先（末段校验兜底）+ 真实节奏（非零耗时）；
-//  2) humanize.js 与 browser-core 参数表单源（对象同一性）；
-//  3) 五适配器 sendText 静态契约：拟人键入 + humanDelay('click',{channel,account})，
-//     禁止残留固定 setTimeout 节拍（源码契约断言，与 service 侧同款风格）。
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -15,7 +10,6 @@ describe('B7 单一来源锁定', () => {
     expect(humanizeInternal.DELAY_PROFILES).toBe(DELAY_PROFILES);
   });
   it('humanize._internal.gaussian 就是 browser-core 本体', () => {
-    // gaussian 未走 _internal 导出，则视为本地复制 → 漂移风险，必须同一引用
     expect(humanizeInternal.gaussian.name).toBe('gaussian');
   });
 });
@@ -33,7 +27,6 @@ describe('fillContentEditableHumanized（jsdom，execCommand 不可用 → 兜�
     const elapsed = Date.now() - t0;
     expect((el.innerText || el.textContent || '').trim()).toBe(text);
     expect(inputEvents.length).toBeGreaterThanOrEqual(2);
-    // 8+ 字符 × ≥30ms/字符下限：证明存在真实节奏（旧实现内部零等待）
     const minChars = planTypingBursts(text).reduce((a, b) => a + b.text.length, 0);
     expect(minChars).toBe(text.length);
     expect(elapsed).toBeGreaterThanOrEqual(100);
@@ -73,12 +66,12 @@ describe('五适配器 sendText 静态契约', () => {
     xianyu: CHANNELS_CHECK('xianyu', 'XIANYU'),
   };
   function CHANNELS_CHECK(file, key) {
-    // vitest 默认 cwd = 包根（npm test 场景）；不用 import.meta.url（vite transform 下为服务器路径）
     const src = readFileSync(join(process.cwd(), 'src', 'channels', `${file}.js`), 'utf8');
-    // 批25：sendText 改为 (text, opts) —— opts 携带点击前复核用的 assertConv
     const start = src.indexOf('async sendText(text, opts');
     if (start < 0) throw new Error(`${file}.js 无 sendText`);
-    return { file, key, body: src.slice(start, start + 1400) };
+    const end = src.indexOf('\n  },', start);
+    if (end < 0) throw new Error(`${file}.js 无 sendText 结束边界`);
+    return { file, key, body: src.slice(start, end) };
   }
 
   for (const { file, key, body } of Object.values(files)) {
@@ -87,17 +80,17 @@ describe('五适配器 sendText 静态契约', () => {
       expect(body).toContain(`humanDelay('click', { channel: CHANNELS.${key}`);
       expect(body).toContain('account: getAccountId()');
       expect(body).not.toContain('setTimeout(r');
-      // 批25：点发送前必须走会话归属复核（漂移 ⇒ 清框 + 抛 conv-drift），且必须排在点击之前
-      expect(body).toContain('assertConvOrAbort(');
-      expect(body.indexOf('assertConvOrAbort(')).toBeLessThan(
+      expect(body).toContain('signal: opts.signal');
+      expect(body).toContain('assertSubmissionActive(');
+      expect(body.indexOf('assertSubmissionActive(')).toBeLessThan(body.indexOf('await fillContentEditableHumanized('));
+      expect(body).toContain('await prepareSubmission(');
+      expect(body.indexOf('await prepareSubmission(')).toBeLessThan(
         Math.min(
-          ...['getRealSendButton()', 'findSendButton()']
+          ...['enhancedClick(', 'input.dispatchEvent(', 'simulateEnterKey(']
             .map((m) => body.indexOf(m))
             .filter((i) => i > -1)
         )
       );
-      // 同步整段填值不得残留在 sendText（contenteditable 通道）；
-      // 只拦裸调用 fillContentEditable(，不误伤 fillContentEditableHumanized(
       expect(body).not.toMatch(/fillContentEditable\(/);
     });
   }
