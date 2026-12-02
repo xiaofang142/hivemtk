@@ -107,7 +107,7 @@ type leadMiningTenantJudge struct {
 func (j *leadMiningTenantJudge) Judge(_ context.Context, cfg *model.LeadMiningConfig, _ []llm.ChatMessage) (*LeadJudgement, error) {
 	j.calls++
 	j.configs = append(j.configs, cloneLeadMiningConfig(cfg))
-	return &LeadJudgement{IsLead: j.isLead, IntentScore: cfg.MinIntentScore, Summary: "tenant scoped"}, nil
+	return &LeadJudgement{IsLead: j.isLead, IntentScore: cfg.MinIntentScore, Summary: "tenant scoped", Confidence: 0.9, Reason: "按当前租户配置评估客户的报价采购需求"}, nil
 }
 
 func newTenantScopedLeadMiningService(repo *leadMiningTenantConfigRepo, judge LLMJudge) *Service {
@@ -282,7 +282,7 @@ func TestLeadMiningTenant_MissingTenantRejectedBeforeConfigRead(t *testing.T) {
 }
 
 func TestLeadMiningTenant_CrossTenantContextCannotRegisterReceipts(t *testing.T) {
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10, Confidence: 0.9, Reason: "本次咨询尚未达到有效线索标准"}}
 	svc, database, ctx := newLeadProcessFixture(t, &model.LeadMiningConfig{MinIntentScore: 50}, judge)
 	first := persistLeadProcessMessage(t, svc, ctx, "same-sender", "咨询报价", 1)
 	second := persistLeadProcessMessage(t, svc, ctx, "same-sender", "确认采购", 2)
@@ -299,5 +299,9 @@ func TestLeadMiningTenant_CrossTenantContextCannotRegisterReceipts(t *testing.T)
 	svc.process(ctx, second)
 	if judge.calls != 1 {
 		t.Fatalf("同一持久化消息在正确租户下应正常完成周期，实际 %d", judge.calls)
+	}
+	var completed int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != 1 {
+		t.Fatalf("正确租户的有效判定必须完成持久化周期：completed=%d err=%v", completed, err)
 	}
 }

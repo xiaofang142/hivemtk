@@ -420,7 +420,7 @@ func TestProcess_LeadDetected(t *testing.T) {
 		Tags:           []string{"高意向"},
 		MinIntentScore: 50,
 	}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"AI兴趣"}}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, MatchedTags: []string{"AI兴趣"}, Confidence: 0.9, Reason: "客户了解产品并明确表达购买意向"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fcr := s.custRepo.(*fakeCustRepo)
 	fkr := s.clueRepo.(*fakeClueRepo)
@@ -470,8 +470,8 @@ func TestProcess_LeadDetected(t *testing.T) {
 
 func TestProcess_BelowThreshold(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 90}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 50}}
-	s, _, ctx := newLeadProcessFixture(t, cfg, j)
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 50, Confidence: 0.9, Reason: "仅了解产品，购买意向尚未达到高分标准"}}
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
 	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "了解产品", 1))
@@ -480,12 +480,16 @@ func TestProcess_BelowThreshold(t *testing.T) {
 	if j.calls != 1 || fkr.createCnt != 0 {
 		t.Fatalf("低于阈值不应写线索，实际 Create %d", fkr.createCnt)
 	}
+	var completed int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != 1 {
+		t.Fatalf("低分判定必须成功完成周期而非因格式无效中止：completed=%d err=%v", completed, err)
+	}
 }
 
 func TestProcess_NotLead(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
-	s, _, ctx := newLeadProcessFixture(t, cfg, j)
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10, Confidence: 0.95, Reason: "会话仅有问候，没有采购需求"}}
+	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
 	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u3", "早上好", 1))
@@ -494,11 +498,15 @@ func TestProcess_NotLead(t *testing.T) {
 	if j.calls != 1 || fkr.createCnt != 0 {
 		t.Fatalf("非线索不应写线索，实际 Create %d", fkr.createCnt)
 	}
+	var completed int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != 1 {
+		t.Fatalf("非线索判定必须成功完成周期而非因格式无效中止：completed=%d err=%v", completed, err)
+	}
 }
 
 func TestProcess_NoAccountOrChannelRuleFailsClosed(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90, Confidence: 0.95, Reason: "客户明确要求购买并询价"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	s.ruleService = NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{}})
 
@@ -516,7 +524,7 @@ func TestProcess_NoAccountOrChannelRuleFailsClosed(t *testing.T) {
 
 func TestProcess_DisabledRuleFailsClosed(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90, Confidence: 0.95, Reason: "客户明确要求购买并询价"}}
 	s, _, ctx := newLeadProcessFixture(t, cfg, j)
 	s.ruleService = NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
 		"account": {Scope: "account", Enabled: false},
@@ -532,7 +540,7 @@ func TestProcess_DisabledRuleFailsClosed(t *testing.T) {
 
 func TestProcess_DuplicateReceiptSurvivesServiceRestart(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, Confidence: 0.9, Reason: "客户明确表达购买意向"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
@@ -567,7 +575,7 @@ func TestProcess_DuplicateReceiptSurvivesServiceRestart(t *testing.T) {
 
 func TestProcess_DedupAcrossDurableCycles(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, Confidence: 0.9, Reason: "客户持续询价并确认采购"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
@@ -603,7 +611,7 @@ func TestProcess_IncompleteEvidenceBlocksLeadSideEffects(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 50, Tags: []string{"高意向"}}
-			judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90}}
+			judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 90, Confidence: 0.95, Reason: "客户明确表达报价采购需求"}}
 			svc, database, ctx := newLeadProcessFixture(t, cfg, judge)
 			svc.hitsProvider = func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
 				return tc.hits, tc.err

@@ -19,7 +19,7 @@ type leadScopeJudge struct{ histories [][]llm.ChatMessage }
 
 func (j *leadScopeJudge) Judge(_ context.Context, _ *model.LeadMiningConfig, history []llm.ChatMessage) (*LeadJudgement, error) {
 	j.histories = append(j.histories, history)
-	return &LeadJudgement{IsLead: false}, nil
+	return &LeadJudgement{IsLead: false, IntentScore: 10, Confidence: 0.9, Reason: "会话没有明确采购需求"}, nil
 }
 
 func disableLeadScopeCloud(t *testing.T) {
@@ -269,6 +269,10 @@ func TestLeadHistory_ProcessDurableAccountAndConversationScopes(t *testing.T) {
 	if err := database.WithContext(ctx).Find(&scopes).Error; err != nil || len(scopes) != 5 {
 		t.Fatalf("五个独立会话必须持久化五个作用域：%+v err=%v", scopes, err)
 	}
+	var completed int64
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != 5 {
+		t.Fatalf("五个独立会话均应完成有效判定周期：completed=%d err=%v", completed, err)
+	}
 }
 
 func TestLeadHistory_ProcessLeadPoliciesAreIndependent(t *testing.T) {
@@ -284,7 +288,7 @@ func TestLeadHistory_ProcessLeadPoliciesAreIndependent(t *testing.T) {
 		{name: "group_only", groupLead: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			judge := &fakeJudge{resp: &LeadJudgement{IntentScore: 10}}
+			judge := &fakeJudge{resp: &LeadJudgement{IntentScore: 10, Confidence: 0.9, Reason: "本次咨询尚未达到有效线索标准"}}
 			svc, database, ctx := newLeadProcessFixture(t, nil, judge)
 			svc.messageGate = &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
 				return &model.ChannelAccount{ID: 91, TenantID: 7, ChannelID: 3, Status: 1,
@@ -318,6 +322,10 @@ func TestLeadHistory_ProcessLeadPoliciesAreIndependent(t *testing.T) {
 			var receipts int64
 			if err := database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Count(&receipts).Error; err != nil || receipts != int64(want*2) || judge.calls != want {
 				t.Fatalf("私聊、群聊及回复开关必须各自独立：calls=%d want=%d receipts=%d err=%v", judge.calls, want, receipts, err)
+			}
+			var completed int64
+			if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != int64(want) {
+				t.Fatalf("已启用的线索场景必须完成有效判定周期：completed=%d want=%d err=%v", completed, want, err)
 			}
 		})
 	}

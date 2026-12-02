@@ -59,7 +59,7 @@ func newLeadIntegrationDB(t *testing.T, platform string) *gorm.DB {
 	}
 	svc := &Service{channelResolver: NewChannelResolverWithRepos(repository.NewChannelAccountRepositoryWithDB(database), repository.NewChannelRepositoryWithDB(database))}
 	hub := seedHub(platform, "fixture-peer", "夹具", "消息", 1)
-	if scope, err := svc.historyScope(ctx, &hub); err != nil || scope.accountID != account.ID {
+	if scope, err := svc.historyScope(ctx, &hub); err != nil || scope == nil || scope.accountID != account.ID || scope.channelID != channel.ID || scope.channelID == 0 {
 		t.Fatalf("集成账号必须自证到真实账号：%+v err=%v", scope, err)
 	}
 	return database
@@ -137,6 +137,7 @@ func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 		MatchedTags:     []string{"AI兴趣"},
 		Summary:         "王经理咨询产品报价并表达区域代理意向，预算约5万",
 		Confidence:      0.95,
+		Reason:          "客户询价、表达区域代理意向并提供预算，采购需求明确",
 	}}
 	hubRepo := repository.NewMessageHubRepository()
 	repository.SetMessageHubRepoDB(hubRepo, database)
@@ -220,7 +221,7 @@ func TestLeadMining_Integration_NotLead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10}}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10, Confidence: 0.95, Reason: "会话仅有问候和天气闲聊，没有采购需求"}}
 	s := &Service{
 		judge:           judge,
 		channelResolver: leadIntegrationResolver(database),
@@ -245,6 +246,9 @@ func TestLeadMining_Integration_NotLead(t *testing.T) {
 	if cnt != 0 {
 		t.Fatalf("非线索不应写库，实际 %d 条", cnt)
 	}
+	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&cnt).Error; err != nil || cnt != 1 {
+		t.Fatalf("非线索也必须完成真实持久化周期：completed=%d err=%v", cnt, err)
+	}
 }
 
 func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
@@ -265,7 +269,7 @@ func TestLeadMining_Integration_AsyncEnqueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 75, MatchedTags: []string{"AI兴趣"}}}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 75, MatchedTags: []string{"AI兴趣"}, Confidence: 0.9, Reason: "客户咨询产品后明确要求购买企业版"}}
 	ctxCancel, cancel := context.WithCancel(context.Background())
 	hubRepo := repository.NewMessageHubRepository()
 	repository.SetMessageHubRepoDB(hubRepo, database)
@@ -332,7 +336,7 @@ func TestLeadMining_Integration_FailedModelRetainsFrozenCycle(t *testing.T) {
 		messages[i-1] = m
 	}
 
-	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80}, err: errors.New("模型暂不可用")}
+	judge := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 80, Confidence: 0.9, Reason: "客户明确咨询代理合作"}, err: errors.New("模型暂不可用")}
 	hubRepo := repository.NewMessageHubRepository()
 	repository.SetMessageHubRepoDB(hubRepo, database)
 	s := &Service{
