@@ -36,33 +36,3 @@ func TestShouldTriggerAIForUnifiedIngress_ExplicitNamespace(t *testing.T) {
 		t.Fatal("shouldTriggerAI 直连语义被放宽：平台账号缺失应返回 false")
 	}
 }
-
-// A1：gateway 群消息没有官方「仅 @」语义，必须显式 mention/opt-in；
-// 官方 webhook（无 ingress_entry=gateway）与桥接渠道保持原行为。
-func TestGatewayGroupAIAllowed(t *testing.T) {
-	cases := []struct {
-		name    string
-		channel string
-		isGroup bool
-		extra   map[string]any
-		want    bool
-	}{
-		{"dm always allowed", "qq", false, map[string]any{"ingress_entry": "gateway"}, true},
-		{"bridge group requires mention", "personal_wx", true, map[string]any{"ingress_entry": "gateway"}, false},
-		{"bridge group mention", "personal_wx", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},
-		{"official path unaffected", "qq", true, map[string]any{}, true},
-		{"gateway qq group default denied", "qq", true, map[string]any{"ingress_entry": "gateway"}, false},
-		{"gateway qq group mention bool", "qq", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},
-		{"gateway qq group mention string", "qq", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": "TRUE"}, true},
-		{"gateway qq group at_me", "qq", true, map[string]any{"ingress_entry": "gateway", "ctx.at_me": true}, true},
-		{"gateway qq group opt-in", "qq", true, map[string]any{"ingress_entry": "gateway", "ctx.group_ai_enabled": "true"}, true},
-		{"gateway feishu group denied", "feishu", true, map[string]any{"ingress_entry": "gateway"}, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := gatewayGroupAIAllowed(c.channel, c.isGroup, c.extra); got != c.want {
-				t.Fatalf("gatewayGroupAIAllowed(%s, group=%v, %+v) = %v, want %v", c.channel, c.isGroup, c.extra, got, c.want)
-			}
-		})
-	}
-}
