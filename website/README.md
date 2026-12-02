@@ -10,11 +10,11 @@ HiveMTK · 私域 AI 营销操作系统的官方网站。基于 Vue 3 + Vite + v
 - **国际化**: vue-i18n 9（中 / 英 / 日 / 阿语）
 - **部署**: 线上 `https://xapptool.cn`——本地 `npm run build` 后把 `dist/` 整目录上传到服务器站点根（见「发布」章节，无发布脚本）
 
-本站是**纯静态站**：不连数据库、不发后端 API、无登录态。**但有一个运行期外部依赖**——右下角网页客服浮标：`index.html` 末尾内联注入 `https://work.xapptool.cn/embed/marketing-chat-widget.iife.js`（连接云端 `work.xapptool.cn` 的 web 渠道智能体，`appKey ak_79Zw7HWzR5wNUnNn6QMnkw8B`）。
+本站正文是**纯静态站**，无登录态。**运行期外部依赖**为右下角网页客服浮标：`index.html` 引用同源 `/widget-init.js`，由该脚本配置 `identifyCode` 并加载 `https://work.xapptool.cn/embed/marketing-chat-widget.iife.js`。现接入既有“官网体验客服”渠道；聊天 API 与 WebSocket 在 `work.xapptool.cn` 的 iframe 内运行，官网正文不直接调用后端或数据库。
 
 > 它是在服能力，**不是死代码**：2026-10-23 曾被误判「指向已下线域名」删除，线上客服整块消失。判死规约、在服依赖清单、发布后自查命令见 `../../deploy/README.md` §9（`deploy/` 在工作区根、本仓之外，绝对路径 `~/Documents/www/go/hivemtk/deploy/README.md`，不入 git）。
 >
-> **构建门**：`scripts/postbuild.mjs` 的 2.5 节会断言产物壳里还有 `window.MarketingChatWidgetConfig` 与 SDK 地址，缺一条就 `exit 1`——所以删掉浮标 `npm run build` 直接失败。门只保证「壳里挂着」，SDK 是否真活着仍要跑发布后自查（`deploy/README.md` §9.4）。
+> **构建门**：`scripts/postbuild.mjs` 校验页面实际引用 `/widget-init.js`、文件存在、全局配置和 `cid_` 识别码、SDK 地址，以及 CSP 对同源脚本、客服 SDK 与 iframe 的允许源。缺项即构建失败。构建门不替代发布后的 SDK 内容检查和浏览器打开面板验证；`npm test` 包含真实运行 postbuild 的缺失配置回归用例。
 
 ## 目录结构
 
@@ -96,12 +96,16 @@ npm run build            # vite build + postbuild（按路由铺 <route>/index.h
 #    --exclude=.user.ini：宝塔站点根那个文件带 immutable 属性，--delete 删它必报 EPERM
 rsync -az --delete --exclude='.user.ini' -e 'ssh -p 57122' dist/ mtk-prod:/www/wwwroot/hivemtk/website/
 
-# 3) 冒烟（状态码 + 客服浮标是否还在页里）
+# 3) 冒烟（状态码、引导引用与 SDK 内容）
 curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/
 curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/pricing/
-# 浮标自查：每个路由壳应命中 2 次（配置块 URL + 注入脚本 URL），详情见 deploy/README.md §9.4
-curl -s https://xapptool.cn/ | grep -c 'marketing-chat-widget'   # 期望 2
+curl -fsS https://xapptool.cn/ | grep 'src="/widget-init.js"'
+curl -fsS https://xapptool.cn/widget-init.js | grep 'identifyCode:'
+curl -fsS https://work.xapptool.cn/embed/marketing-chat-widget.iife.js | grep -q 'MarketingChatWidget'
+curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/does-not-exist-release-check
 ```
+
+首页和有效子路由应返回 200，不存在路径应返回 404。SDK 必须返回 JavaScript 内容而非 SPA fallback。随后使用真实浏览器确认浮标可见、打开后 iframe 加载、关闭后面板隐藏；如未发送消息，应明确未覆盖消息发送与 AI 回复链路。
 
 **服务器侧（一次性配置，与日常发布无关）**
 
@@ -110,7 +114,7 @@ curl -s https://xapptool.cn/ | grep -c 'marketing-chat-widget'   # 期望 2
 | 站点根目录 | `/www/wwwroot/hivemtk/website`（`dist/` 内容平铺在此，无子目录） |
 | Web 服务器 | 宝塔 nginx，站点配置 `/www/server/panel/vhost/nginx/xapptool.cn.conf` |
 | HTTPS / SSL | 宝塔证书 `/www/server/panel/vhost/cert/xapptool.cn/fullchain.pem` + `privkey.pem`，443 已启用，HTTP 自动跳 HTTPS（证书在宝塔续期，不随发布变动） |
-| SPA 兜底 | nginx `error_page 404 /404.html`；未知深链由 `postbuild` 生成的 `404.html` 渲染 |
+| 路由与 404 | rewrite 文件 `/www/server/panel/vhost/rewrite/xapptool.cn.conf` 使用 `try_files $uri $uri/ =404;`；配合 `error_page 404 /404.html`，有效路由实体目录返回 200，未知路径保留 404 |
 | 数据库 | 同机 docker 容器 `mtk-postgres`（127.0.0.1:8202）、`mtk-redis`（127.0.0.1:8203）——**官网是纯静态站，运行期不连数据库**，这些容器服务于用户端 / 平台端后端 |
 
 构建期没有任何环境变量与域名替换：`base` 固定为根路径 `/`（`vite.config.js` 的 `SITE_BASE`），
