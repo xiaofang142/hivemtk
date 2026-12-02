@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -29,6 +28,7 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 		Channel:        "telegram",
 		ConversationID: "8608488936",
 		SenderID:       "8608488936",
+		SenderType:     "customer",
 		Content:        "渠道门控自管触发的消息",
 		Extra:          map[string]any{"account_id": "5"},
 		Timestamp:      time.Now(),
@@ -55,7 +55,7 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 	// 抑制 AI 的同时必须保留「AI 处理中」排他标记：渠道 dispatch 随即开始推理，
 	// 标记缺失会让并发消息被 recheck 当成孤儿补触发。
 	ctx := context.Background()
-	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+ev.ConversationID)
+	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, ev.ConversationID, inboxScopeForEvent(ev))
 	if exists, _ := mc.Exists(ctx, aiKey); !exists {
 		t.Fatal("渠道自管触发分支应设置 ai_processing 标记，实际未设置")
 	}
@@ -73,6 +73,7 @@ func TestIngress_WithoutMarker_StillTriggersAI(t *testing.T) {
 		Channel:        "telegram",
 		ConversationID: "conv-no-marker",
 		SenderID:       "cust1",
+		SenderType:     "customer",
 		Content:        "桥接消息应照常触发 AI",
 		Extra:          map[string]any{"account_id": "5"},
 		Timestamp:      time.Now(),

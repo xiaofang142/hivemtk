@@ -402,4 +402,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// v3.122.0：v3.121.0 派生的 last_message_seq 会盖过真实客户端序号；
 	// 按 message_hub 最新消息重算，派生值清空、真实值回填（幂等可重入）。
 	register(NewInboxOrderNormalizeMigration(db))
+	register(NewMessageHubInstallationScopeMigration(db))
 }

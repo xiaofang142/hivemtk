@@ -100,6 +100,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		s.triggerAIForEvent(ctx, event)
 		return
 	}
+	sessionID = inboxConversationKey(ctx, "", event.ConversationID, inboxScopeForEvent(event))
 
 	// 自适应合并（2026-11-15 首响时延优化）：合并窗只对「爆发中」的后续消息生效——
 	// 上一条同会话 inbound 距本条 < 合并窗（客户正在连发）→ 进窗合并；否则（静默后

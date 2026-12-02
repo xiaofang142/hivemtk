@@ -402,7 +402,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		if ingress != nil {
 			defer func() {
 				if !handedOff {
-					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID)
+					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
 				}
 			}()
 		}
@@ -666,7 +666,7 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		ingress := s.ingressSvc
 		defer func() {
 			if ingress != nil {
-				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID)
+				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
 			}
 		}()
 	}

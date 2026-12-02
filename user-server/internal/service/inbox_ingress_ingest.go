@@ -9,7 +9,6 @@ import (
 	"unicode"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -218,7 +217,7 @@ func (s *InboxIngressService) interceptInbound(ctx context.Context, event *model
 	claimedKey := ""
 	if s.cache != nil && chanMsgID == "" && !eventAssertsDistinctMessage(event.EventID) {
 		dedupHash := ContentHashWithSender(event.Channel, s.senderKeyForDedup(event), MediaAwareDedupInput(event.MsgType, event.MediaURL, content))
-		dupKey := tenant.RedisKey(ctx, InboxSenderContentDedupKey+dedupHash+":"+event.ConversationID)
+		dupKey := inboxConversationKey(ctx, InboxSenderContentDedupKey+dedupHash+":", event.ConversationID, inboxScopeForEvent(event))
 		ok, derr := s.cache.SetNX(ctx, dupKey, "1", s.contentDedupWindow())
 		if derr == nil {
 			if !ok {

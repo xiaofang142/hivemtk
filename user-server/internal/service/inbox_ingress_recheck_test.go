@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 )
 
 // TestRecheck_NoHubRepo_SafelySkips 验证 hubRepo==nil 时 RecheckUnrepliedAndTrigger 安全跳过不 panic。
@@ -343,7 +344,7 @@ func TestRecheck_PersistentSendFailure_BudgetCapped(t *testing.T) {
 		svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-stuck", "")
 		// 模拟真实链路：runAIGeneration 结束后 defer 释放 ai_processing 标记，
 		// 使下一轮 recheck 能通过「处理中」守卫、抵达预算判定。
-		svc.ReleaseAIProcessingFlag(context.Background(), "conv-stuck")
+		svc.ReleaseAIProcessingFlag(context.Background(), "conv-stuck", repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
 	}
 
 	if tr.called > 1 {
@@ -373,9 +374,9 @@ func TestRecheck_NewMessageGetsFreshBudget(t *testing.T) {
 
 	// 两轮 recheck（中间释放标记模拟真实链路）：第一轮触发（消耗旧消息预算），第二轮被封顶
 	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
-	svc.ReleaseAIProcessingFlag(context.Background(), convID)
+	svc.ReleaseAIProcessingFlag(context.Background(), convID, repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
 	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
-	svc.ReleaseAIProcessingFlag(context.Background(), convID)
+	svc.ReleaseAIProcessingFlag(context.Background(), convID, repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
 	first := tr.called
 	if first != 1 {
 		t.Fatalf("旧消息应只补触发 1 次，实际 %d 次", first)

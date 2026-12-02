@@ -81,10 +81,13 @@ func hasSuffix(s, suf string) bool {
 	return len(s) >= len(suf) && s[len(s)-len(suf):] == suf
 }
 
-// 桥端 voice 上报的完整链路：入站 → triggerAIForEvent → [语音] 标签（非 [voice]）。
-func TestInboundVoiceMessageTriggersAIWithNormalizedTag(t *testing.T) {
+func TestInboundVoiceMessagePersistsWithoutAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	db := testutil.NewTestDB(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
+	memory := cache.NewMemoryCache()
+	t.Cleanup(func() { memory.Close() })
+	svc.cache = memory
 	tr := &fakeAITrigger{}
 	svc.SetAITrigger(tr)
 
@@ -93,20 +96,22 @@ func TestInboundVoiceMessageTriggersAIWithNormalizedTag(t *testing.T) {
 		Channel:        "douyin",
 		ConversationID: "conv-voice",
 		SenderID:       "cust-voice",
-		MsgType:        "voice", // 桥端解析器原样上报，未经 InboundHubMsgType 归一
+		SenderType:     "customer",
+		MsgType:        "voice",
 		Content:        "[语音]",
 		MediaURL:       "https://cdn.example.com/v.amr",
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	if _, err := svc.HandleIngressMessage(context.Background(), voiceEv); err != nil {
-		t.Fatalf("HandleIngressMessage(voice) error: %v", err)
+	result, err := svc.HandleIngressMessage(context.Background(), voiceEv)
+	if err != nil || !result.Accepted || result.QueuedForAI {
+		t.Fatalf("语音应接收落库且不触发 AI: result=%+v error=%v", result, err)
 	}
-	if tr.called != 1 {
-		t.Fatalf("语音消息应触发 AI 1 次，实际 %d", tr.called)
+	if tr.called != 0 {
+		t.Fatalf("语音消息不得触发 AI，实际 %d 次", tr.called)
 	}
-	want := "[语音]\n[语音] https://cdn.example.com/v.amr"
-	if tr.lastContent != want {
-		t.Fatalf("voice 未归一类型必须按 [语音] 出词: got %q want %q", tr.lastContent, want)
+	var stored model.MessageHub
+	if err := db.Where("msg_id = ?", voiceEv.EventID).First(&stored).Error; err != nil || stored.MediaURL != voiceEv.MediaURL || stored.MsgType != "audio" {
+		t.Fatalf("语音必须以 audio 类型保留媒体地址: stored=%+v error=%v", stored, err)
 	}
 }

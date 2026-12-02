@@ -20,6 +20,7 @@ func TestReproduce_XhsWeb_NoAITrigger(t *testing.T) {
 		ConversationID: "69c62722000000003203b0fe",
 		SenderID:       "69c62722000000003203b0fe",
 		SenderName:     "小红薯69C69EDE",
+		SenderType:     "customer",
 		Content:        "你好",
 		MsgType:        "text",
 		Timestamp:      time.Now(),

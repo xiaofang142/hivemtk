@@ -89,7 +89,7 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 		t.Logf("✅ 2 个不同会话各自触发 AI: 调用次数=%d", trigger.called)
 	})
 
-	t.Run("场景3_不同渠道相同会话_合并触发", func(t *testing.T) {
+	t.Run("场景3_不同渠道相同会话_各自触发", func(t *testing.T) {
 		trigger.called = 0
 		convID := "conv-cross-channel"
 
@@ -102,14 +102,12 @@ func TestInboxIngress_BatchMerge_Scenarios(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HandleIngressBatch: %v", err)
 		}
-		if trigger.called != 1 {
-			t.Fatalf("相同会话不同渠道应合并触发 1 次 AI，实际: %d", trigger.called)
+		if trigger.called != 2 {
+			t.Fatalf("相同会话不同渠道应各自触发 AI，实际: %d", trigger.called)
 		}
-		expectedMerged := "小红书消息\n抖音消息"
-		if trigger.lastContent != expectedMerged {
-			t.Fatalf("合并内容应为 %q，实际: %q", expectedMerged, trigger.lastContent)
+		if trigger.lastContent != "小红书消息" && trigger.lastContent != "抖音消息" {
+			t.Fatalf("各渠道内容不得混合，实际: %q", trigger.lastContent)
 		}
-		t.Logf("✅ 不同渠道相同会话合并触发: merged=%q", trigger.lastContent)
 	})
 
 	t.Run("场景4_不同账号不同会话_各自触发AI", func(t *testing.T) {

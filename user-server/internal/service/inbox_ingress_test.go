@@ -203,11 +203,12 @@ func TestInboxIngress_HandleIngressMessage_TriggersAITrigger(t *testing.T) {
 	svc.SetAITrigger(trigger)
 
 	event := &model.MessageEvent{
-		Channel:  model.ChannelWhatsApp,
-		SenderID: "wa-1",
-		Content:  "hi",
-		EventID:  "evt-test-1",
-		Extra:    map[string]interface{}{"account_id": "wa-acct-1"},
+		Channel:    model.ChannelWhatsApp,
+		SenderID:   "wa-1",
+		SenderType: "customer",
+		Content:    "hi",
+		EventID:    "evt-test-1",
+		Extra:      map[string]interface{}{"account_id": "wa-acct-1"},
 	}
 	result, err := svc.HandleIngressMessage(ctx, event)
 	if err != nil {
@@ -244,9 +245,10 @@ func TestInboxIngress_HandleIngressMessage_QueuesWhileAIBusy(t *testing.T) {
 	svc.cache = c
 
 	first := &model.MessageEvent{
-		Channel:  model.ChannelWeb,
-		SenderID: "user-x",
-		Content:  "first",
+		Channel:    model.ChannelWeb,
+		SenderID:   "user-x",
+		SenderType: "customer",
+		Content:    "first",
 	}
 	r1, err := svc.HandleIngressMessage(ctx, first)
 	if err != nil {
@@ -255,9 +257,10 @@ func TestInboxIngress_HandleIngressMessage_QueuesWhileAIBusy(t *testing.T) {
 	_ = r1.SessionID
 
 	second := &model.MessageEvent{
-		Channel:  model.ChannelWeb,
-		SenderID: "user-x",
-		Content:  "second",
+		Channel:    model.ChannelWeb,
+		SenderID:   "user-x",
+		SenderType: "customer",
+		Content:    "second",
 	}
 	r2, err := svc.HandleIngressMessage(ctx, second)
 	if err != nil {
@@ -304,9 +307,10 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	svc.cache = c
 
 	r1, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:  model.ChannelTelegram,
-		SenderID: "tg-customer-1",
-		Content:  "你好",
+		Channel:    model.ChannelTelegram,
+		SenderID:   "tg-customer-1",
+		SenderType: "customer",
+		Content:    "你好",
 	})
 	if err != nil {
 		t.Fatalf("scenario step1: %v", err)
@@ -316,9 +320,10 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 
 	r2, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:  model.ChannelTelegram,
-		SenderID: "tg-customer-1",
-		Content:  "在线吗",
+		Channel:    model.ChannelTelegram,
+		SenderID:   "tg-customer-1",
+		SenderType: "customer",
+		Content:    "在线吗",
 	})
 	if err != nil {
 		t.Fatalf("scenario step2: %v", err)
@@ -332,9 +337,10 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 
 	r4, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:  model.ChannelTelegram,
-		SenderID: "tg-customer-1",
-		Content:  "我要找活人",
+		Channel:    model.ChannelTelegram,
+		SenderID:   "tg-customer-1",
+		SenderType: "customer",
+		Content:    "我要找活人",
 	})
 	if err != nil {
 		t.Fatalf("scenario step4: %v", err)
@@ -348,9 +354,10 @@ func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	}
 	svc.ReleaseAILock(ctx, r1.SessionID)
 	r5, err := svc.HandleIngressMessage(ctx, &model.MessageEvent{
-		Channel:  model.ChannelTelegram,
-		SenderID: "tg-customer-1",
-		Content:  "我又来了",
+		Channel:    model.ChannelTelegram,
+		SenderID:   "tg-customer-1",
+		SenderType: "customer",
+		Content:    "我又来了",
 	})
 	if err != nil {
 		t.Fatalf("scenario step5: %v", err)

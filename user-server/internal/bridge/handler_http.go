@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/model"
@@ -603,6 +604,7 @@ type UnifiedChannelGatewayRequest struct {
 	Channel        string `json:"channel"`
 	AccountID      string `json:"account_id"`
 	ConversationID string `json:"conversation_id"`
+	InstallationID string `json:"installation_id,omitempty"`
 	// Messages 用总线权威结构 channelgw.IngestMessage：它与旧 UnifiedGatewayMessage
 	// 字段完全兼容（并多出 history/content_hash/direction/llm_session_id/agent_id/
 	// account_name），因此合并后 ingest 的 history 落库、回环去重、会话续接全部可用。
@@ -716,6 +718,15 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 	tenantID, _ := tenant.FromContext(ctx)
 	identityTenantID := tenantID
 	identity, _ := BridgeIdentityFromContext(c)
+	installationID, installErr := trustedGatewayInstallationID(channel, req.InstallationID, identity)
+	if installErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"schema_version": channelbus.SchemaVersion,
+			"status":         "error",
+			"message":        installErr.Error(),
+		})
+		return
+	}
 
 	// 身份已由识别码证明：线路自报的 channel/account_id 只是提示，统一收敛为规范值，
 	// 否则落库与出站认领会各用一套键（F-S055-02 的老问题）。
@@ -785,6 +796,7 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 				if identityTenantID != 0 {
 					histEvent.Extra["tenant_id"] = strconv.FormatUint(uint64(identityTenantID), 10)
 				}
+				histEvent.InstallationID = installationID
 				histDir := it.Direction
 				if histDir == "" {
 					histDir = "inbound"
@@ -804,6 +816,7 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 		if tenantID != 0 {
 			ev.Extra["tenant_id"] = strconv.FormatUint(uint64(tenantID), 10)
 		}
+		ev.InstallationID = installationID
 		applyGatewaySageXSource(ev, m, identity)
 
 		// internal_only：只落库、不进总线（伴生工具回填本地历史，不产生 AI 回复）。
@@ -826,6 +839,21 @@ func (h *BridgeIngestHandler) handleGatewayReport(c *gin.Context, req *UnifiedCh
 		resp.Acks = append(resp.Acks, gatewayAckFor(ev.EventID, result, ierr))
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+func trustedGatewayInstallationID(channel, raw string, identity *BridgeResolvedIdentity) (string, error) {
+	if identity == nil || identity.ClientSource != "sagex" ||
+		(channel != model.ChannelQQ && channel != model.ChannelPersonalWX) {
+		return "", nil
+	}
+	installationID := strings.TrimSpace(raw)
+	if installationID == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(installationID) > service.SageXMaxInstallationIDLength {
+		return "", fmt.Errorf("installation_id exceeds %d characters", service.SageXMaxInstallationIDLength)
+	}
+	return installationID, nil
 }
 
 // applyGatewaySageXSource 仅在统一入口完成身份绑定后收紧通知消息的 AI 行为。

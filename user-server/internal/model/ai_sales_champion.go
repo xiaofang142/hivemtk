@@ -57,13 +57,11 @@ type MessageHub struct {
 	// 不随重试/补报变化；SentAt 记的是服务端落库时间，两者用途不同：
 	// 排序/展示以 OccurredAt 为准，SentAt 只做可观测的对账锚点。
 	OccurredAt *time.Time `json:"occurred_at,omitempty"`
-	// ClientSeq 是客户端按 (installation, conversation_key) 单调递增的自然序号，
-	// 与发生时间共同决定消息顺序；列级唯一索引由迁移 v3.121.0 建立（这里有意
-	// 不加 gorm index/uniqueIndex 标签，避免 AutoMigrate Down 删掉在用索引）。
-	ClientSeq *int64 `json:"client_seq,omitempty"`
+	ClientSeq  *int64     `json:"client_seq,omitempty"`
 	// ConversationKey 是稳定会话键（由客户端 group_key/稳定对端 ID 生成），
 	// 修复历史上同一群因标题带「(N条新消息)」被拆成上千个 conversation_id 的问题。
 	ConversationKey string `json:"conversation_key,omitempty"`
+	InstallationID  string `gorm:"type:varchar(100)" json:"installation_id,omitempty"`
 	// ReplyToEventID / ReplyToSeq 把 AI 回复钉回它正在回答的那条入站消息，
 	// 保证「回复顺序 = 上报前自然顺序」可核对。
 	ReplyToEventID string `json:"reply_to_event_id,omitempty"`

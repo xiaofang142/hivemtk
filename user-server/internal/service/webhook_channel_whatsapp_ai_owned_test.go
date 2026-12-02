@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 )
 
 // TestDispatchWhatsApp_IngressDoesNotTriggerAI 锁住 WhatsApp 入站的单一 AI 触发归属。
@@ -61,7 +61,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	}
 	// 不触发 AI 的同时必须留下「AI 处理中」标记，否则并发入站会被 recheck 当孤儿补触发。
 	ctx := context.Background()
-	if exists, _ := mc.Exists(ctx, tenant.RedisKey(ctx, InboxAIProcessingKey+hub.ConversationID)); !exists {
+	if exists, _ := mc.Exists(ctx, inboxConversationKey(ctx, InboxAIProcessingKey, hub.ConversationID, repository.MessageHubConversationScope{Platform: hub.Platform, AccountID: hub.AccountID})); !exists {
 		t.Fatal("渠道自管分支应设置 ai_processing 标记，实际未设置")
 	}
 
@@ -73,6 +73,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		Channel:        "whatsapp",
 		ConversationID: "+8613800000010",
 		SenderID:       "+8613800000010",
+		SenderType:     "customer",
 		Content:        "无标记时应照常触发",
 		Timestamp:      time.Now(),
 		Extra:          map[string]any{"account_id": "1"},

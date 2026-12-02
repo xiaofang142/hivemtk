@@ -178,8 +178,8 @@ func TestInboxLock_ProductionSourcesUseTenantRedisKey(t *testing.T) {
 					continue
 				}
 				seen++
-				if !strings.Contains(line, "tenant.RedisKey(") {
-					t.Errorf("%s:%d 锁键未走 tenant.RedisKey：%s", name, i+1, trimmed)
+				if !strings.Contains(line, "tenant.RedisKey(") && !strings.Contains(line, "inboxConversationKey(") {
+					t.Errorf("%s:%d 锁键未走租户范围键构造：%s", name, i+1, trimmed)
 				}
 			}
 			if seen == 0 {

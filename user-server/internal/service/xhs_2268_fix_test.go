@@ -98,6 +98,7 @@ func TestInboxIngress_TriggerLogStart(t *testing.T) {
 		Channel:        "xiaohongshu",
 		ConversationID: "conv-1",
 		SenderID:       "sender-1",
+		SenderType:     "customer",
 		Content:        "你好",
 		Extra:          map[string]any{"account_id": "acc-1"},
 	}
