@@ -22,6 +22,13 @@ export const inboxApi = {
     return http.get('/api/inbox/group-thread', params)
   },
 
+  generateConversationSummary(conversationId, language, signal) {
+    return http.post('/api/inbox/conversation-summary', {
+      conversation_id: conversationId,
+      language
+    }, { signal, timeout: 65000, _silent: true })
+  },
+
   // 标记已读
   markRead(id) {
     return http.post(`/api/inbox/conversations/${id}/read`)

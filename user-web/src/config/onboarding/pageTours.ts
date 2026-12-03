@@ -54,6 +54,13 @@ export interface PageTour {
  */
 export function createPageTours(t: (key: string) => string): Record<string, PageTour> {
   return {
+    '/inbox/list': {
+      route: '/inbox/list',
+      pageKey: 'inboxList',
+      steps: [
+        { element: '.inbox-page .thread-panel', title: t('inboxT10.summary.title'), description: t('inboxT10.summary.guide'), side: 'left' }
+      ]
+    },
     '/crm/list': {
       route: '/crm/list',
       pageKey: 'crmList',

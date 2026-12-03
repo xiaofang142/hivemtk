@@ -19,10 +19,12 @@ import (
 //
 // 实现 portcontract.LLMChatPort 接口
 type LocalLLMClient struct {
-	baseURL string
-	apiKey  string
-	model   string
-	httpCli *http.Client
+	baseURL          string
+	apiKey           string
+	model            string
+	httpCli          *http.Client
+	maxResponseBytes int64
+	maxOutputTokens  int
 }
 
 // LocalLLMConfig 本地 LLM 客户端配置
@@ -95,6 +97,7 @@ func (c *LocalLLMClient) ChatWithContext(ctx context.Context, messages []model.A
 		Messages:    openaiMsgs,
 		Temperature: temperature,
 		Stream:      false,
+		MaxTokens:   c.maxOutputTokens,
 	}
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
@@ -127,9 +130,19 @@ func (c *LocalLLMClient) ChatWithContext(ctx context.Context, messages []model.A
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	if c.maxResponseBytes > 0 && resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("llm api status=%d", resp.StatusCode)
+	}
+	var responseBody io.Reader = resp.Body
+	if c.maxResponseBytes > 0 {
+		responseBody = io.LimitReader(responseBody, c.maxResponseBytes+1)
+	}
+	respBytes, err := io.ReadAll(responseBody)
 	if err != nil {
 		return "", fmt.Errorf("read body: %w", err)
+	}
+	if c.maxResponseBytes > 0 && int64(len(respBytes)) > c.maxResponseBytes {
+		return "", errors.New("local llm response exceeds size limit")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("llm api status=%d body=%s", resp.StatusCode, string(respBytes))
@@ -159,6 +172,7 @@ type openaiChatRequest struct {
 	Messages    []openaiChatMessage `json:"messages"`
 	Temperature float64             `json:"temperature"`
 	Stream      bool                `json:"stream"`
+	MaxTokens   int                 `json:"max_tokens,omitempty"`
 }
 
 type openaiChatResponse struct {

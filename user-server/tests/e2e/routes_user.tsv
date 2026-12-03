@@ -260,6 +260,7 @@ user	GET	/api/message-hub/platforms
 user	GET	/api/message-hub/:id
 user	POST	/api/message-hub/:id/read
 user	GET	/api/inbox/conversations
+user	POST	/api/inbox/conversation-summary
 user	GET	/api/inbox/stats
 user	POST	/api/inbox/reconcile
 user	GET	/api/inbox/delayed-outbound-unknown

@@ -457,6 +457,14 @@
               </el-tag>
             </div>
             <div class="thread-actions">
+              <el-button
+                v-if="currentConv.id"
+                size="small"
+                :icon="Document"
+                @click="summaryOpen = true"
+              >
+                {{ $t('inboxT10.summary.title') }}
+              </el-button>
               <el-select
                 v-if="isGroupConv(currentConv)"
                 v-model="highlightSenderId"
@@ -931,6 +939,10 @@
         </el-table-column>
       </el-table>
     </el-dialog>
+    <ConversationSummaryDialog
+      v-model="summaryOpen"
+      :conversation-id="currentConv?.id"
+    />
   </div>
 </template>
 
@@ -947,6 +959,7 @@ import { useUserStore } from '@/stores/user'
 import { getChannelTagType } from '@/constants/channel'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
+import ConversationSummaryDialog from './ConversationSummaryDialog.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import {
   isPlatformMessage, isGroupConversation, partitionInboxConversations,
@@ -961,6 +974,7 @@ const threadLoading = ref(false)
 const conversations = ref([])
 const groupCards = ref([])
 const currentConv = ref(null)
+const summaryOpen = ref(false)
 const currentGroup = ref(null)
 const groupMembers = ref([])
 const highlightSenderId = ref('')
@@ -1610,6 +1624,7 @@ onUnmounted(stopPolling)
 }
 .thread-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }

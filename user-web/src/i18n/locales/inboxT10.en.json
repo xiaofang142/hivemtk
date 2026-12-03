@@ -13,5 +13,30 @@
   "highlightMember": "Highlight member",
   "me": "Me",
   "channelAccount": "Channel account",
-  "naturalSeq": "Sequence"
+  "naturalSeq": "Sequence",
+  "summary": {
+    "title": "Conversation summary",
+    "guide": "Open a direct or group chat and select Conversation summary in the header to generate a poster.",
+    "loading": "Reading messages and generating the summary poster…",
+    "empty": "There are no messages in this conversation yet.",
+    "noText": "The recent messages have no text to summarize.",
+    "unavailable": "The local summary service is unavailable. Try again in a moment.",
+    "failed": "Could not generate the summary. Try again.",
+    "forbidden": "You don’t have access to these messages.",
+    "retry": "Retry",
+    "group": "Group chat recap",
+    "direct": "Direct chat recap",
+    "range": "Period: {range}",
+    "coverage": "Latest {count} of {total} messages · {texts} text messages analyzed · {participants} speakers",
+    "overview": "Conversation overview",
+    "topics": "Topics and viewpoints",
+    "speakers": "Most active speakers",
+    "quotes": "From the conversation",
+    "mood": "Tone and highlights",
+    "watch": "Items to watch",
+    "decisions": "Actions and decisions",
+    "headline": "In one sentence",
+    "noHighlights": "Nothing to highlight",
+    "messageCount": "{count} messages"
+  }
 }

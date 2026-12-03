@@ -13,5 +13,30 @@
   "highlightMember": "高亮成员",
   "me": "本人",
   "channelAccount": "渠道账号",
-  "naturalSeq": "自然序号"
+  "naturalSeq": "自然序号",
+  "summary": {
+    "title": "对话总结",
+    "guide": "打开一对一或群聊会话，点击会话顶部的「对话总结」生成海报。",
+    "loading": "正在整理聊天记录，生成总结海报…",
+    "empty": "此会话暂无聊天记录。",
+    "noText": "最近的记录没有可总结的文字消息。",
+    "unavailable": "本地总结服务暂不可用，请稍后重试。",
+    "failed": "生成总结失败，请重试。",
+    "forbidden": "无法访问此会话的聊天记录。",
+    "retry": "重试",
+    "group": "群聊总结",
+    "direct": "一对一总结",
+    "range": "统计时段：{range}",
+    "coverage": "统计最近 {count} 条／共 {total} 条 · 分析 {texts} 条文字 · {participants} 人发言",
+    "overview": "对话概要",
+    "topics": "热议话题与观点",
+    "speakers": "活跃发言",
+    "quotes": "对话摘录",
+    "mood": "气氛与亮点",
+    "watch": "值得关注",
+    "decisions": "待办与决议",
+    "headline": "一句话总结",
+    "noHighlights": "暂无可提取内容",
+    "messageCount": "{count} 条"
+  }
 }
