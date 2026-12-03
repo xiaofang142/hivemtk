@@ -1,59 +1,67 @@
-# 渠道 AI 自动回复策略：SageX / 个人微信仅入库
+# 渠道 AI 自动回复策略：服务端统一配置
 
-本文件记录 `2026-12-03` 审计确认的现网行为，避免把“消息入库但不回复”误判为故障。
+本文件记录 `2026-12-03` 审计确认的现网行为与 `2026-12-03` 起生效的统一拦截实现，避免把“消息入库但不回复”误判为故障。
 
 ## 结论
 
-SageX 客户端上报的入站消息**不会**触发 AI 自动回复。这是 `triggerAIForEvent` 的首个硬性分支，不是账号开关、阈值或环境变量造成的结果。
+是否允许某条入站消息触发 AI 自动回复，由**服务端统一策略**判定，不再有渠道专属的硬编码分支。默认策略拒绝 SageX 标记事件（个人微信入站为“仅入库不回复”），可通过后端环境变量调整。
 
-## 代码位置与判定
+## 统一判定入口
 
-`user-server/internal/service/inbox_ingress.go` 的 `triggerAIForEvent` 开头：
+`user-server/internal/service/channel_auto_reply_policy.go`
 
 ```go
-if event.Extra != nil {
-    if _, ok := event.Extra["sagex"]; ok {
-        logger.Ctx(ctx).Info().
-            Str("channel", event.Channel).
-            Str("event_id", event.EventID).
-            Msg("[Inbox] SageX notification event: AI auto-reply disabled by default")
-        s.recordAITriggerDecision(ctx, event, "skipped", "sagex_notification")
-        return
-    }
+if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
+    s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason)
+    return
 }
 ```
 
-SageX Android 客户端以 `ctx.sagex` 字段上报，网关按 `ctx.*` 白名单透传为 `event.Extra["sagex"]`。该键存在即命中分支，与取值无关。
+判定顺序固定，所有渠道共用：
 
-## 与其它闸门的顺序
+1. 事件 `Extra` 命中拒绝标记列表 → 拒绝，reason `<marker>_notification`（默认 `sagex_notification`）；
+2. 事件渠道命中拒绝渠道列表 → 拒绝，reason `channel_policy_disabled`；
+3. 其余放行，继续走账号级策略。
 
-1. `event.Extra["sagex"]` 存在 → 跳过（reason `sagex_notification`）。
-2. 缺少 `account_id` → 跳过（reason `missing_account_id`）。
-3. `AutoReplyService.Enabled` 为假 → 跳过（账号级私信/群聊开关、状态、绑定智能体）。
-4. 回复消息批次阈值未达到 → 跳过（reason `reply_message_threshold_not_reached`）。
-5. 以上通过后才进入 `TriggerInboundAI`，再按会话与 AI 并发上限处理。
+## 后端配置
 
-因此 SageX 消息在第 1 步即返回，账号级开关与阈值对它们不生效。
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔；事件 Extra 出现同名键即拒绝，reason 为 `<marker>_notification` |
+| `AI_AUTO_REPLY_DENIED_CHANNELS` | 空 | 逗号分隔；按 `event.Channel` 匹配，命中即拒绝，reason 为 `channel_policy_disabled` |
+
+显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。
+
+## 与账号级策略的顺序
+
+1. 统一渠道策略（本节）→ 拒绝即返回；
+2. 缺少 `account_id` → 跳过（reason `missing_account_id`）；
+3. 群聊未 @ 或未开启 → 跳过（reason `gateway_group_requires_mention`）；
+4. `AutoReplyService.Enabled` 为假 → 跳过（reason `auto_reply_disabled`，按私信/群聊开关、状态、绑定智能体判定）；
+5. 回复消息批次阈值未达到 → 跳过（reason `reply_message_threshold_not_reached`）；
+6. 以上通过后进入 `TriggerInboundAI`，再按会话与 AI 并发上限处理。
+
+账号级 6 个字段（群聊回复开关/条数、群聊线索介入开关/条数、单聊回复开关/条数、单聊线索介入开关/条数）位于渠道账号页，由 `AccountMessageGate.Decide` 按 `AccountMessageReply` / `AccountMessageLead` 两个模块分别执行。
 
 ## 生产证据（2026-12-03）
 
 - 客户端上报 `schema_version: "hivemtk.channel.v1"`，网关返回 HTTP 200，消息正常入库。
-- 个人微信群消息合并后日志出现 `[Inbox][Debounce] window active → window closed, triggering AI with merged messages`，紧接着 `[Inbox] SageX notification event: AI auto-reply disabled by default`，没有任何模型调用。
+- 个人微信群消息合并后日志出现 `[Inbox][Debounce] window active → window closed, triggering AI with merged messages`，紧接着渠道策略拒绝日志，没有任何模型调用。
 - 浏览器桥接（douyin）走 `v=4` outbox 轮询，与本策略无关，不受影响。
 
 ## 影响范围
 
-- 仅影响带 `sagex` 标记的入站链路（个人微信/SageX 通知）。
+- 默认配置下仅影响带 `sagex` 标记的入站链路（个人微信/SageX 通知）。
 - 抖音、企业微信等非 SageX 渠道仍按账号开关与阈值正常触发 AI。
 - 入站消息、会话、线索分析照常进行，只是不产生 AI 回复。
 
 ## 若未来需要开启
 
-移除或参数化该硬禁用分支前，必须重新验证：
+修改配置放开 SageX 前，必须重新验证：
 
 1. SageX 侧是否具备可用的出站发送通道（该客户端当前以入站上报为主）。
 2. 账号级开关、私信/群聊阈值在 personal_wx 场景的实际取值与预期是否一致。
 3. 回复落库、去重、失败重试队列在 SageX 通道的端到端行为。
 4. 在真实微信客户端上完成收件与展示验收，不以桥接 ACK 或本地气泡代替。
 
-在完成上述验收前，保持“仅入库不回复”的现状。
+在完成上述验收前，保持默认 `AI_AUTO_REPLY_DENIED_MARKERS=sagex`。
