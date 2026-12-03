@@ -19,8 +19,6 @@ func (s *inboxStaffStub) GetByUsername(_ context.Context, name string) (*model.S
 	return s.byName[name], nil
 }
 
-// TestNormalizeAssignToUser 回归人工分配：assigned_to 存 username，API 传数字 user_id 时必须归一；
-// 跨租户/停用/未知用户必须拒绝，避免“分配给 2”后 cs01 看不到（2026-11-29 实测 403）。
 func TestNormalizeAssignToUser(t *testing.T) {
 	user := &model.SystemUser{ID: 2, TenantID: 1, Username: "cs01", Role: "customer_service", Status: 1, Enabled: true}
 	svc := &InboxService{staffRepo: &inboxStaffStub{

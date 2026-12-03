@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// 跨模块回归（S003 备注）：SMTP DATA 头值不得保留 CR/LF，否则 Subject/FromName
-// 可注入额外头（Bcc/Content-Type…）。net/smtp 只校验信封地址。
 func TestSanitizeMailHeaderValueBlocksHeaderInjection(t *testing.T) {
 	cases := []struct {
 		in   string
