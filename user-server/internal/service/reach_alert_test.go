@@ -31,7 +31,6 @@ func TestReachAlertHook_InvokedOnFire(t *testing.T) {
 	assert.Equal(t, "boom", gotReason)
 }
 
-// TestReachAlertHook_NilNoPanic 验证未注入告警钩子时 fireAlert 不 panic（向后兼容）。
 func TestReachAlertHook_NilNoPanic(t *testing.T) {
 	svc := &ReachPipelineService{}
 	assert.NotPanics(t, func() {
