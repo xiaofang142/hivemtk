@@ -1253,3 +1253,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 **发布（链 D）**：`npm run build` 成功，buildId `878eda81b-1795742589433`，入口 `assets/index-CsZdBERL.js`；先快照 `user-web.snapshot-20261127-092320.tgz` 再 rsync 到 `/www/wwwroot/hivemtk/user-web/`，`.user.ini` unlink rc=23 为宝塔保护文件、无害忽略；线上 index.html 入口与本地 dist 一致、`version.json` buildId 一致。
 
 **线上核验（ego-browser space `hivemtk-online` id=105 / 本地 space `hivemtk-local` id=106，显式 hash 导航 + snapshot）**：三页均有 `.app-aside`（w=240、含「渠道」项），内层 `el-tabs--left` 与 `[渠道, 账号, 识别码]` 三 tab 完好，`/channels/manage` 行为不变。截图 `channels-online-fixed-channels-{accounts,identify-codes,manage}.png`、`channels-fixed-channels-{accounts,identify-codes}.png`。收口 `task.finish({ keep: [] })`。
+
+## 2026-11-30 · 多账号 Provider 池 + Redis 限流（已发布，链 A）
+
+- **提交**：`0191fbca1 feat: multi-account provider pool with Redis rate limiting for llm/embedding/rerank`（push 到 gitee-upstream + upstream）。
+- **范围**：新增 `internal/aiagent/providerpool`（Redis GCRA + 内存 fallback、round-robin 账号池）；`llm/embedding/rerank global_override` 支持 `accounts` 多账号并保持单账号兼容；控制器支持 `accounts` 数组；三链路 DefaultConfig 改为账号池选路。已写入凭证文档 `docs/operations/MODEL_API_CREDENTIALS_2026-11-30.md`（含真实 key，勿公开）。
+- **链 A**：`./deploy/deploy-api.sh` 成功；回滚点 `mtk-user-server:rollback-20261130-162055` + `user-server.bak-20261130-162055`；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
+- **DB**：无新迁移；`config_params` 结构不变，多账号字段仅扩展 JSON。
