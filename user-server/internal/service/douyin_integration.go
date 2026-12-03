@@ -15,12 +15,10 @@ const (
 	dyDMOutreachMinScore = 60
 )
 
-// dmOutreachAllowed 私信触达冷却闸：同一 key 在 dyDMOutreachCooldown 内只放行一次。
 func dmOutreachAllowed(ctx context.Context, key string) bool {
 	return dmOutreachAllowedWithCache(ctx, key, cache.GetGlobalCache())
 }
 
-// dmOutreachAllowedWithCache 在原共享缓存上确认许可；失败不换缓存、不释放已占预算。
 func dmOutreachAllowedWithCache(ctx context.Context, key string, c cache.Cache) bool {
 	if ctx == nil || c == nil || strings.TrimSpace(key) == "" || ctx.Err() != nil {
 		return false

@@ -2,8 +2,6 @@ package service
 
 import "testing"
 
-// 帮助中心正文来自知识库 chunk，行业演示种子含 {hours} 这类模板占位符。
-// 展示层必须把模板语法变成可读文本，否则终端用户会看到 "{hours}小时"。
 func TestSanitizeDemoPlaceholders(t *testing.T) {
 	cases := []struct {
 		name string

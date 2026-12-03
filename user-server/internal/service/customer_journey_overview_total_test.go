@@ -10,8 +10,6 @@ type fakeCustomerCounter struct{ total int64 }
 
 func (f fakeCustomerCounter) CountAll(context.Context) (int64, error) { return f.total, nil }
 
-// D-13 回归：客户 360 有档案但从未触发旅程的客户，总览必须计入“陌生客户”，
-// 不能出现“客户总数 1、客户 360 37 行”的误导读数。
 func TestCustomerJourneyOverview_CountsUnindexedCustomersAsStranger(t *testing.T) {
 	svc := &CustomerJourneyService{
 		states:      make(map[string]*JourneyState),
