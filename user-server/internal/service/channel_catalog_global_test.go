@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// D-18 回归：管理面用全局预设渠道 ID 调 tenant-enabled 必须成功，
-// 且关闭后 EnabledOptions 移除、重新打开后恢复。
 func TestSetChannelEnabledForTenant_GlobalPreset(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.SystemConfigKV{})
 	var channelID uint

@@ -244,7 +244,7 @@ func TestCustomerQueryService_ListCustomers_ScopedDenied(t *testing.T) {
 	svc := &CustomerQueryService{
 		custRepo: repo,
 		scopeSvc: NewBusinessScopeServiceWithReaders(
-			fakeBusinessScopeAuthReader{}, // no auths
+			fakeBusinessScopeAuthReader{},
 			fakeBusinessScopeUserReader{user: &model.SystemUser{ID: 8, Role: "staff", DataScope: model.DataScopeSelf}},
 		),
 	}

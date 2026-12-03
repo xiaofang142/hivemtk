@@ -122,7 +122,7 @@ func TestCapabilityCollection_IdentityAndFailures(t *testing.T) {
 				key.TenantID++
 			}
 			svc := NewCapabilityCollectionService(repo, collectors)
-			delete(collectors, key.Product) // 构造器必须保留独立注册表。
+			delete(collectors, key.Product)
 			err := svc.Collect(ctx, key, source)
 			if name == "有效观测" || name == "模拟证据" {
 				if err != nil || repo.stores != 1 || repo.evidence.Simulated != (name == "模拟证据") {
