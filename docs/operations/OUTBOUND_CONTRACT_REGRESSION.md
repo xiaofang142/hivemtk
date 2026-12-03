@@ -129,6 +129,26 @@ time.AfterFunc → ai_debounce.go:245 triggerAIWithDebounce.func1
 
 **未闭环的底层项**：`dbFromCtx` 在 DB 不可用时仍返回 nil `*gorm.DB`，调用方 `.Model()` 仍会 panic（现被 recover 兜住）。根本修法是 repository 层在 DB 不可用时返回显式 error，或在测试 `t.Cleanup` 里等待 debounce goroutine 收尾；两者都触及跨包生命周期，需单独排期。
 
+## 最终主分支回归结论（`832227c44` 之后）
+
+命令：`make test-go`（经门禁 `GOMAXPROCS=2 go test ./...`），带 DB 凭证。输出 `${TMPDIR:-/tmp}/master-regress-full2.out`。
+
+- `FULL_TEST_GO_RC2=2`；**37 个 `--- FAIL`**；`FAIL internal/controller 162.447s`、`FAIL internal/service 306.813s`；`internal/channelgw` 全绿。
+- `internal/service` 跑满 306.813s（首轮 83.289s 即崩溃），**无进程级 panic** → `832227c44` 的 recover 修复生效，结果有效。日志中残留的 `panic` 字样均为已被 recover 的告警（`AutoTagger.ProcessEvent recovered from panic`、`[Orchestrator] repo panic`）。
+- 修复保持绿的证据：`sender reported neither success nor failure` = 0、`出站消息缺少租户上下文` = 0、`handler_type = <nil>` = 0、`sent want true got false` = 0。此前修好的 52 个 FAIL 未回退。
+
+37 个 FAIL 的构成：
+
+| 来源 | 数量 | 说明 |
+| --- | --- | --- |
+| 既有契约欠账 | 32 | 上文 6 簇，与模块 A/B/C 改动无关，`regress-3pkg-round2.out` 已逐项归因 |
+| golden 冻结 negative | 1 | `TestOutboundBehaviorFreezeGolden` 的 `qq/missing_conv` 与 `bridge/duplicate_occupied` 2 个子用例；**主动恢复冻结数据**所致，非新回归 |
+| 其它会话合并 | 4 | `TestWeCom_Dispatch_Ingest`、`TestWeComIntegration_IngestMessage`、`IngestAccumulate`、`ReceiveCallback` |
+
+WeCom 4 个的定位：`8f3b0e346`（`Merge ... fix/wecom-ingest-idempotent-20261203`）把 `WeComIntegrationService.IngestMessage` 从 `s.hub.Push` 改为走 `InboxIngressService.HandleIngressMessage`，旧 fixture 用无租户 `context.Background()` → `渠道身份无法自证`、`conv nil`（`webhook_service_e2e_test.go:183`）、`expected 3 total, got 0`（`wecom_account_health_test.go:937/940`）、`expected hub and conv`（`:1226`）。该文件与本次 23 个改动文件**零重叠**，属并行会话刚合入的改动；按红线「不覆盖他人工作、不丢用户未确认改动」不擅自修改，交由该会话认领。
+
+结论：主分支全仓回归 **rc=2 未通过**，但 37 个失败全部可归因、无一项由模块 A/B/C 或本次主线修复引入。模块 A/B/C 已定向提交并合并 master、工作区干净、未 push 双远端。
+
 ## 后续触发条件
 
 当产品确认以下任一项后，可继续把回归推到 rc=0：
