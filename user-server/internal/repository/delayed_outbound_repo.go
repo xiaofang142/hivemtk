@@ -472,25 +472,29 @@ func (r *DelayedOutboundRepository) ResolveUnknown(ctx context.Context, id uint,
 	if id == 0 {
 		return errors.New("delayed outbound: 空 ID 不是核对对象")
 	}
-	updates := map[string]any{"lease_until": nil}
+	affected, err := resolveDelayedUnknown(r.db.WithContext(ctx), id, target, sendAt, note)
+	if err == nil && affected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return err
+}
+
+func resolveDelayedUnknown(query *gorm.DB, id uint, target string, resolvedAt time.Time, note string) (int64, error) {
+	updates := map[string]any{"lease_until": nil, "status": target}
 	switch target {
 	case model.DelayedStatusPending:
-		updates["status"] = model.DelayedStatusPending
-		updates["send_at"] = sendAt
-	case model.DelayedStatusSent:
-		updates["status"] = model.DelayedStatusSent
-		updates["sent_at"] = &sendAt
-	case model.DelayedStatusSuperseded:
-		updates["status"] = model.DelayedStatusSuperseded
-		updates["sent_at"] = &sendAt
+		updates["send_at"] = resolvedAt
+	case model.DelayedStatusSent, model.DelayedStatusSuperseded:
+		updates["sent_at"] = &resolvedAt
 	default:
-		return fmt.Errorf("delayed outbound: 不支持的 unknown 核对出口 %q（允许 pending/sent/superseded）", target)
+		return 0, fmt.Errorf("delayed outbound: 不支持的 unknown 核对出口 %q（允许 pending/sent/superseded）", target)
 	}
 	if note != "" {
 		updates["last_error"] = truncateForColumn("人工核对: "+note, 1024)
 	}
-	return _db.EnsureAffected(r.db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).
-		Where("id = ? AND status = ?", id, model.DelayedStatusUnknown).Updates(updates))
+	result := query.Model(&model.DelayedOutboundReply{}).
+		Where("id = ? AND status = ?", id, model.DelayedStatusUnknown).Updates(updates)
+	return result.RowsAffected, result.Error
 }
 
 // truncateForColumn 按 rune 上限截断入库文本（varchar 超长会整条 UPDATE 失败，

@@ -262,6 +262,8 @@ user	POST	/api/message-hub/:id/read
 user	GET	/api/inbox/conversations
 user	GET	/api/inbox/stats
 user	POST	/api/inbox/reconcile
+user	GET	/api/inbox/delayed-outbound-unknown
+user	POST	/api/inbox/delayed-outbound-unknown/reconcile
 user	GET	/api/inbox/assignments
 user	POST	/api/inbox/assign
 user	POST	/api/inbox/assign/auto

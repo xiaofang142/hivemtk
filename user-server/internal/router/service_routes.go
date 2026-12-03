@@ -221,6 +221,8 @@ func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.
 	inboxAdmin.GET("/inbox/outbound-unknown", inboxIngressCtrl.ListOutboundUnknown)
 	inboxAdmin.GET("/inbox/outbound-unknown/count", inboxIngressCtrl.CountOutboundUnknown)
 	inboxAdmin.POST("/inbox/outbound-unknown/reconcile", inboxIngressCtrl.ReconcileOutboundUnknown)
+	inboxAdmin.GET("/inbox/delayed-outbound-unknown", inboxIngressCtrl.ListDelayedOutboundUnknown)
+	inboxAdmin.POST("/inbox/delayed-outbound-unknown/reconcile", inboxIngressCtrl.ReconcileDelayedOutboundUnknown)
 
 	// 上报链路已删除，本服务现在只管 installation 绑定，构造不再需要 receipt 仓与 ingress 句柄。
 	sagexSvc := service.NewSageXUploadService(repository.NewSageXInstallationRepository())
