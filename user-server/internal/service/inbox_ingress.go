@@ -76,6 +76,7 @@ type InboxIngressResult struct {
 
 type InboxIngressService struct {
 	hubRepo                *repository.MessageHubRepository
+	replyMessageBatches    repository.ReplyMessageBatchRepository
 	feedbackRepo           *repository.FeedbackRecordRepository
 	cache                  cache.Cache
 	triggerCh              chan string
@@ -117,6 +118,7 @@ func (s *InboxIngressService) SetPendingOutboundProbe(repo *repository.DelayedOu
 
 func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIngressService {
 	var hubRepo *repository.MessageHubRepository
+	var replyMessageBatches repository.ReplyMessageBatchRepository
 	var feedbackRepo *repository.FeedbackRecordRepository
 	var pendingOutbound *repository.DelayedOutboundRepository
 	var auditRepo *repository.ChannelEventAuditRepository
@@ -124,6 +126,7 @@ func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIng
 	var routeEngine *ChannelRouteEngine
 	if repository.DBReady() {
 		hubRepo = repository.NewMessageHubRepository()
+		replyMessageBatches = repository.NewReplyMessageBatchRepository()
 		auditRepo = repository.NewChannelEventAuditRepositoryDefault()
 		interactionRepo = repository.NewChannelInteractionRepositoryDefault()
 		routeEngine = NewChannelRouteEngine(repository.NewChannelRouteRuleRepositoryDefault())
@@ -135,15 +138,16 @@ func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIng
 		authorizer = authorizers[0]
 	}
 	return &InboxIngressService{
-		outboundAuthorizer: authorizer,
-		hubRepo:            hubRepo,
-		auditRepo:          auditRepo,
-		interactionRepo:    interactionRepo,
-		routeEngine:        routeEngine,
-		feedbackRepo:       feedbackRepo,
-		pendingOutbound:    pendingOutbound,
-		cache:              cache.GetGlobalCache(),
-		triggerCh:          make(chan string, 1024),
+		outboundAuthorizer:  authorizer,
+		hubRepo:             hubRepo,
+		replyMessageBatches: replyMessageBatches,
+		auditRepo:           auditRepo,
+		interactionRepo:     interactionRepo,
+		routeEngine:         routeEngine,
+		feedbackRepo:        feedbackRepo,
+		pendingOutbound:     pendingOutbound,
+		cache:               cache.GetGlobalCache(),
+		triggerCh:           make(chan string, 1024),
 	}
 }
 
@@ -627,6 +631,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 			return result, fmt.Errorf("查询入站消息身份失败: %w", err)
 		}
 		if existing != nil {
+			s.registerReplyMessage(ctx, event, int64(existing.ID))
 			result.Accepted = true
 			result.Duplicate = true
 			result.QueuedForAI = false
@@ -665,6 +670,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		if err := s.persistMessage(ctx, event); err != nil {
 			return result, fmt.Errorf("持久化消息失败: %w", err)
 		}
+		s.registerReplyMessage(ctx, event, 0)
 		s.maybeRegisterNewUserUnfollowed(ctx, event)
 		return result, nil
 	}
@@ -689,6 +695,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 			if err := s.persistMessage(ctx, event); err != nil {
 				return result, fmt.Errorf("持久化消息失败: %w", err)
 			}
+			s.registerReplyMessage(ctx, event, 0)
 			s.maybeRegisterNewUserUnfollowed(ctx, event)
 		}
 		return result, nil
@@ -698,6 +705,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 		s.releaseInboundDedup(ctx, decision)
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
+	s.registerReplyMessage(ctx, event, 0)
 	result.Accepted = true
 
 	s.maybeRegisterNewUserUnfollowed(ctx, event)
@@ -877,6 +885,19 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 		s.recordAITriggerDecision(ctx, event, "skipped", "ai_trigger_unconfigured")
 		return
 	}
+	replyBatch, err := s.claimReplyMessageBatch(ctx, event)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Msg("claim reply message batch failed; AI trigger skipped")
+		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_batch_claim_failed")
+		return
+	}
+	if s.replyMessageBatches != nil && replyBatch == nil {
+		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_threshold_not_reached")
+		return
+	}
+	if replyBatch != nil {
+		ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, replyBatch)
+	}
 	opts := make([]TriggerInboundOption, 0, 9)
 	if event.SenderName != "" {
 		opts = append(opts, WithSenderName(event.SenderName))
@@ -959,6 +980,11 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 
 		proceed, processingLockClaimed := s.markAIProcessingWithOwnership(ctx, event.ConversationID, inboxScopeForEvent(event))
 		if !proceed {
+			if replyBatch != nil {
+				if err := replyBatch.release(context.WithoutCancel(ctx)); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).Msg("release reply batch after AI processing lock")
+				}
+			}
 			s.recordAITriggerDecision(ctx, event, "skipped", "ai_processing_locked")
 			return
 		}
@@ -1305,6 +1331,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 			if existing, err := s.findIngressEvent(ctx, event, event.EventID); err != nil {
 				return result, fmt.Errorf("查询入站消息身份失败: %w", err)
 			} else if existing != nil {
+				s.registerReplyMessage(ctx, event, int64(existing.ID))
 				result.Accepted = true
 				result.Duplicate = true
 				result.QueuedForAI = false
@@ -1346,6 +1373,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		if err := s.persistMessage(ctx, event); err != nil {
 			return result, fmt.Errorf("持久化消息失败: %w", err)
 		}
+		s.registerReplyMessage(ctx, event, 0)
 		s.maybeRegisterNewUserUnfollowed(ctx, event)
 		return result, nil
 	}
@@ -1370,6 +1398,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 			if err := s.persistMessage(ctx, event); err != nil {
 				return result, fmt.Errorf("持久化消息失败: %w", err)
 			}
+			s.registerReplyMessage(ctx, event, 0)
 			s.maybeRegisterNewUserUnfollowed(ctx, event)
 		}
 		return result, nil
@@ -1379,6 +1408,7 @@ func (s *InboxIngressService) handleIngressSingleForBatch(ctx context.Context, e
 		s.releaseInboundDedup(ctx, decision)
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
+	s.registerReplyMessage(ctx, event, 0)
 	result.Accepted = true
 
 	s.maybeRegisterNewUserUnfollowed(ctx, event)

@@ -744,6 +744,16 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		return false, sendErr
 	}
 	accountID = resolvedAccountID
+	replyBatch := replyMessageBatchClaimFromContext(ctx)
+	if replyBatch != nil && replyBatch.batch != nil && hubMsg != nil {
+		source := *hubMsg
+		source.Extra = model.JSONMap{}
+		for key, value := range hubMsg.Extra {
+			source.Extra[key] = value
+		}
+		source.Extra["reply_message_batch_id"] = replyBatch.batch.BatchID
+		hubMsg = &source
+	}
 	correlationID := OutboundCorrelationFromContext(ctx)
 	if correlationID == "" {
 		correlationID = newOutboundCorrelation(channel, accountID, convIDOrEmpty(hubMsg), payloadEventID(p))
@@ -868,6 +878,13 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	if err != nil {
 		markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
 		return
+	}
+	if replyBatch != nil {
+		if err := replyBatch.consume(ctx); err != nil {
+			sendErr = fmt.Errorf("reply batch consumption failed after outbound persistence: %w", err)
+			recordOutboundSendFailed(channel, sendErr)
+			return false, sendErr
+		}
 	}
 	ctx = outboundCanonicalToContext(ctx, canonical)
 	canRetryPersist = true
