@@ -34,7 +34,6 @@ func seedDeliveryPage(t *testing.T, db *gorm.DB, ctx context.Context, account st
 	if err := db.WithContext(ctx).Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Read back PostgreSQL timestamps and defaults for full-row comparisons.
 	if err := db.WithContext(ctx).Where("tenant_id = ? AND account_id = ? AND msg_type = ?", tenantID, account, msgType).Order("id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +57,6 @@ func TestOutboundDelivery_PagesPastDeniedRowsAndHonorsLimit(t *testing.T) {
 			db := testutil.NewTestDB(t, &model.MessageHub{})
 			repo := repository.NewMessageHubRepositoryWithDB(db)
 			ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "page", "text")
-			// More than a full 64-row page, with the first text at the end of the next page.
 			denied := seedDeliveryPage(t, db, ctx, "page", 127, "image")
 			allowed := seedDeliveryPage(t, db, ctx, "page", 3, "text")
 			other := tenant.WithTenantID(context.Background(), 502)
