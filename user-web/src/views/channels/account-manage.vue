@@ -555,11 +555,11 @@ const detailReady = ref(true)
 let editRevision = 0
 const defaultMessagePolicy = {
   group_reply_enabled: false,
-  group_reply_message_threshold: 1,
+  group_reply_message_threshold: 20,
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
   private_reply_enabled: false,
-  private_reply_message_threshold: 1,
+  private_reply_message_threshold: 2,
   private_lead_enabled: false,
   private_lead_message_threshold: 2
 }
