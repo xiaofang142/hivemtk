@@ -31,6 +31,8 @@ type WeComIntegrationService struct {
 	inbox     *InboxService
 	healthSvc *WeComAccountHealthService
 	wecom     *WeComService
+	ingress   *InboxIngressService
+	hubRepo   *repository.MessageHubRepository
 }
 
 // NewWeComIntegrationService 创建集成服务。
@@ -44,6 +46,8 @@ func NewWeComIntegrationService() *WeComIntegrationService {
 		inbox:     NewInboxService(),
 		healthSvc: NewWeComAccountHealthService(),
 		wecom:     NewWeComService(),
+		ingress:   NewInboxIngressService(),
+		hubRepo:   repository.NewMessageHubRepository(),
 	}
 }
 
@@ -83,37 +87,58 @@ func (s *WeComIntegrationService) IngestMessage(ctx context.Context, req *Ingest
 		req.ConversationID = fmt.Sprintf("wecom-%d-%s", req.AccountID, req.ExternalUserID)
 	}
 
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-
-		Platform:       "wecom",
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          req.MsgID,
-		Direction:      "inbound",
-		MsgType:        req.MsgType,
+	accountID := fmt.Sprintf("%d", req.AccountID)
+	event := &model.MessageEvent{
+		EventID:        req.MsgID,
+		Channel:        model.ChannelWeCom,
 		SenderID:       req.ExternalUserID,
 		SenderName:     req.Name,
-		ReceiverID:     fmt.Sprintf("%d", req.AccountID),
+		SenderType:     "customer",
+		ReceiverID:     accountID,
+		ConversationID: req.ConversationID,
+		MsgType:        InboundHubMsgType(req.MsgType),
 		Content:        req.Content,
 		MediaURL:       req.MediaURL,
-		ConversationID: req.ConversationID,
 		IsGroup:        req.IsGroup,
 		GroupID:        req.GroupID,
-		SentAt:         &req.ReceivedAt,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("hub push: %w", err)
+		Timestamp:      req.ReceivedAt,
+		Extra: map[string]any{
+			"account_id": accountID,
+		},
 	}
-
-	var conv *model.InboxConversation
-	if hubMsg != nil {
-		conv, err = s.inbox.UpsertFromHubMessage(ctx, hubMsg)
-		if err != nil {
-			return hubMsg, nil, fmt.Errorf("inbox upsert: %w", err)
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
+	if err != nil {
+		return nil, nil, fmt.Errorf("wecom ingress: %w", err)
+	}
+	if result == nil || !result.Accepted || result.Duplicate {
+		var hubMsg *model.MessageHub
+		if s.hubRepo != nil {
+			if msg, findErr := s.hubRepo.GetByPlatformAccountMsgID(ctx, "wecom", accountID, req.MsgID); findErr == nil {
+				hubMsg = msg
+			}
 		}
+		var conv *model.InboxConversation
+		if hubMsg != nil && hubMsg.ConversationID != "" && s.inbox != nil && s.inbox.inboxRepo != nil {
+			conv, _ = s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, "wecom", accountID, req.ExternalUserID)
+		}
+		return hubMsg, conv, nil
 	}
 
 	_ = s.healthSvc.ConsumeQuota(ctx, req.AccountID, 0)
 
+	var hubMsg *model.MessageHub
+	if s.hubRepo != nil {
+		if msg, findErr := s.hubRepo.GetByPlatformAccountMsgID(ctx, "wecom", accountID, req.MsgID); findErr == nil {
+			hubMsg = msg
+		}
+	}
+	var conv *model.InboxConversation
+	if s.inbox != nil && s.inbox.inboxRepo != nil {
+		conv, _ = s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, "wecom", accountID, req.ExternalUserID)
+	}
 	return hubMsg, conv, nil
 }
 
