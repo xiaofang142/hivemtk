@@ -12,7 +12,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 实际采证回调中轮换连接，随后真实仓储必须拒绝旧快照且不留下部分记录。
 func TestCapabilityCollection_PersistentLateRevocation(t *testing.T) {
 	for _, revoked := range []bool{false, true} {
 		name := "保存后仍需独立验证源"
