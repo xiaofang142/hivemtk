@@ -14,11 +14,10 @@ type fakeCustomerImportJobRepo struct {
 	job                *model.CustomerImportJob
 	failUpdate         error
 	failUpdateStatus   error
-	failUpdateStatusAt int // 第 N 次 UpdateStatus 调用失败（1-based，0=不注入）
+	failUpdateStatusAt int
 	updateStatusCalls  int
 }
 
-// 状态写失败按「第 nth 次调用」注入；调用方用独立指针断言 DB 侧状态未被改写。
 func (f *fakeCustomerImportJobRepo) failUpdateStatusOn(nth int, err error) {
 	f.failUpdateStatus = err
 	f.failUpdateStatusAt = nth
@@ -171,7 +170,6 @@ func TestErrorReportCSV(t *testing.T) {
 	}
 }
 
-// Execute 权威状态写失败必须显式中止/报错，不静默吞错。
 func TestImportJobExecute_RunningStatusWriteFailureAborts(t *testing.T) {
 	dbErr := errors.New("db down")
 	repo := &fakeCustomerImportJobRepo{
@@ -213,9 +211,9 @@ func TestImportJobExecute_FinalStatusWriteFailureReturnsError(t *testing.T) {
 	repo := &fakeCustomerImportJobRepo{
 		job: &model.CustomerImportJob{JobID: "imp_final_fail", Status: "pending", FilePath: "in-memory", DedupStrategy: "skip"},
 	}
-	repo.failUpdateStatusOn(1, errors.New("final status db down")) // 唯一 UpdateStatus 调用 = 终态写
+	repo.failUpdateStatusOn(1, errors.New("final status db down"))
 	svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) {
-		return [][]string{{"phone"}}, nil // 仅表头：不触发客户查询，无需注入 custRepo
+		return [][]string{{"phone"}}, nil
 	}}
 	report, err := svc.Execute(context.Background(), "imp_final_fail")
 	if err == nil || !strings.Contains(err.Error(), "写入导入结果失败") {
@@ -231,7 +229,7 @@ func TestImportJobExecute_HappyPathStatusTransitions(t *testing.T) {
 		job: &model.CustomerImportJob{JobID: "imp_ok", Status: "pending", FilePath: "in-memory", DedupStrategy: "skip"},
 	}
 	svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) {
-		return [][]string{{"phone"}}, nil // 仅表头：无数据行，不触发客户查询
+		return [][]string{{"phone"}}, nil
 	}}
 	report, err := svc.Execute(context.Background(), "imp_ok")
 	if err != nil {

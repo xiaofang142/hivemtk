@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// CRM-20：360 子列表的全量/当前页分开、截断标识、依赖失败显式不可用。
 func TestCRM360SubState_PaginationAndFailure(t *testing.T) {
 	st := crm360SubState(2, 50, 120, nil)
 	if st.Total != 120 || st.Page != 2 || st.PageSize != 50 || !st.Truncated || !st.Available {
@@ -23,7 +22,6 @@ func TestCRM360SubState_PaginationAndFailure(t *testing.T) {
 	}
 }
 
-// CRM-20：来源引用必须带账号作用域，缺失/越权有明确状态，不能伪装成"有来源"。
 func TestCRM360SourceState_ScopeAndMissing(t *testing.T) {
 	allow := func(CustomerDataScope, *model.Customer) bool { return true }
 	deny := func(CustomerDataScope, *model.Customer) bool { return false }

@@ -6,8 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-12 正/反例：共享消息按真实源消息 ID 幂等追加，有界保留；
-// 伪造/合成 ID 不得进入共享上下文，重复消息不放大证据。
 func TestConversationMessageAppend_DedupeAndBound(t *testing.T) {
 	msgs := model.ConversationMessages{}
 	appendAtomic := func(id, content string, bound int) {
