@@ -133,6 +133,7 @@ var inboxOwnedTables = []string{
 	"agent_statuses", "customer_service_agents", "csat_surveys", "ai_suggestions",
 	"sla_policies", "sla_first_response_at", "sla_escalate_at", "sla_decide_at",
 	"sla_violations", "chat_channels",
+	"reply_message_scopes", "reply_message_receipts", "reply_message_batches",
 }
 
 // knowledge 模块独占

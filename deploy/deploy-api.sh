@@ -13,7 +13,7 @@ CONTAINER_NAME="mtk-user-server"
 IMAGE_NAME="mtk-user-server"
 HEALTH_URL_LOCAL="http://127.0.0.1:8204/api/health"
 HEALTH_URL_PUBLIC="https://workapi.xapptool.cn/api/health"
-STATE_FILE="${SCRIPT_DIR}/.api-deploy-state.json"
+STATE_FILE="${HIVE_DEPLOY_STATE_FILE:-${SCRIPT_DIR}/.api-deploy-state.json}"
 
 FORCE=0
 DRY_RUN=0
@@ -147,6 +147,30 @@ file "${LOCAL_BIN}" | grep -q "x86-64" || die "编译产物不是 x86-64（线�
 LOCAL_SHA="$(shasum -a 256 "${LOCAL_BIN}" | cut -d' ' -f1)"
 ok "本地产物 $(du -h "${LOCAL_BIN}" | cut -f1) sha256=${LOCAL_SHA:0:16}…"
 
+BUILDINFO="$(go version -m "${LOCAL_BIN}" 2>/dev/null || true)"
+BUILD_VCS_REVISION="$(printf '%s\n' "${BUILDINFO}" | sed -n 's/.*vcs.revision=\([0-9a-f]*\).*/\1/p' | head -1)"
+BUILD_VCS_MODIFIED="$(printf '%s\n' "${BUILDINFO}" | sed -n 's/.*vcs.modified=\([a-z]*\).*/\1/p' | head -1)"
+BUILD_VCS_REVISION="${BUILD_VCS_REVISION:-unknown}"
+BUILD_VCS_MODIFIED="${BUILD_VCS_MODIFIED:-unknown}"
+GIT_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+BUILD_SOURCE_DIR="${GIT_TOPLEVEL:-${REPO_ROOT}}"
+if [ "${BUILD_VCS_REVISION}" = "unknown" ]; then
+  warn "二进制无 vcs.revision（构建环境缺 git 或 buildvcs 关闭）：台账记 unknown，事后无法用二进制自证来源"
+elif [ "${BUILD_VCS_REVISION}" != "${HEAD_SHA}" ]; then
+  die "二进制内嵌 revision=${BUILD_VCS_REVISION:0:12}… 与 HEAD=${HEAD_SHORT} 不一致（拿到的是别的树的产物），拒绝发布"
+else
+  ok "二进制内嵌 revision 与 HEAD 一致（${HEAD_SHORT}）"
+fi
+if [ "${BUILD_VCS_MODIFIED}" = "true" ]; then
+  warn "二进制 buildinfo 标记 vcs.modified=true：构建树有未提交改动，线上代码不等于 HEAD"
+fi
+case "${BUILD_SOURCE_DIR}" in
+  "${TMPDIR:-/tmp}"*|/tmp/*|/private/var/folders/*)
+    warn "构建源位于临时目录 ${BUILD_SOURCE_DIR}，台账默认写在该目录内（随目录消失）。"
+    warn "需要回写权威台账时设 HIVE_DEPLOY_STATE_FILE=<仓库>/deploy/.api-deploy-state.json"
+    ;;
+esac
+
 if [ "${DRY_RUN}" = "1" ]; then
   log "DRY-RUN：以下步骤被跳过——scp 上传 / 二进制备份 / compose up -d --build / 健康检查"
   exit 0
@@ -268,6 +292,10 @@ cat > "${STATE_FILE}" <<EOF
 {
   "deployed_sha": "${HEAD_SHA}",
   "deployed_at": "$(date -Iseconds)",
+  "build_source_dir": "${BUILD_SOURCE_DIR}",
+  "build_vcs_revision": "${BUILD_VCS_REVISION}",
+  "build_vcs_modified": "${BUILD_VCS_MODIFIED}",
+  "local_binary_sha256": "${LOCAL_SHA}",
   "remote_binary_sha256": "${REMOTE_SHA_AFTER}",
   "image_id": "${NEW_IMAGE:-unknown}",
   "container_started_at": "${STARTED_AT:-unknown}",

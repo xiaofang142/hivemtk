@@ -60,6 +60,8 @@ run_case() {
   mkdir -p "${case_repo}/deploy" "${case_repo}/user-server" "${case_root}/temp"
   cp "${SCRIPT_DIR}/deploy-api.sh" "${case_repo}/deploy/deploy-api.sh"
   cp "${SCRIPT_DIR}/test_gate.sh" "${case_repo}/deploy/test_gate.sh"
+  cp "${SCRIPT_DIR}/message_hub_schema.sh" "${case_repo}/deploy/message_hub_schema.sh"
+  cp "${SCRIPT_DIR}/message_hub_schema.sql" "${case_repo}/deploy/message_hub_schema.sql"
   printf '%s\n' '{"deployed_sha":"1111111111111111111111111111111111111111","default_credential_probe":"ok"}' > "${case_repo}/deploy/.api-deploy-state.json"
   : > "${command_log}"
 

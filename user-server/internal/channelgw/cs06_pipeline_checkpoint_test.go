@@ -302,6 +302,7 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},
 		&model.MessageTrace{}, &model.Channel{}, &model.ChannelAccount{},
 		&model.AIAgent{}, &model.ChannelAgentBinding{}, &model.FAQEntry{},
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
@@ -823,6 +824,9 @@ func TestCS06_PipelineReplayAndSendFailure_Negatives(t *testing.T) {
 	if _, err := p.IngestBatch(failCtx, []*model.MessageEvent{cg06Frame(evtF, convF, custF, failAccount, "物流多久到").ToEvent("ws")}); err != nil {
 		t.Fatalf("失败负例入站失败: %v", err)
 	}
+	cg06WaitFor(t, "出站授权负例仍应触达模型", func() bool {
+		return atomic.LoadInt32(&cg06LLMCalls) > llmCallsBeforeFailure
+	})
 	drain.Wait(t)
 	if atomic.LoadInt32(&cg06LLMCalls) <= llmCallsBeforeFailure {
 		t.Fatal("出站授权负例必须经过模型生成，不能在 AI 入口提前跳过")

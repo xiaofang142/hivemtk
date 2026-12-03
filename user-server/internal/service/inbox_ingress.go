@@ -887,11 +887,10 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	}
 	replyBatch, err := s.claimReplyMessageBatch(ctx, event)
 	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Msg("claim reply message batch failed; AI trigger skipped")
-		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_batch_claim_failed")
-		return
+		logger.Ctx(ctx).Warn().Err(err).Msg("claim reply message batch failed; continue without threshold gating")
+		s.recordAITriggerDecision(ctx, event, "proceed", "reply_message_batch_claim_failed")
 	}
-	if s.replyMessageBatches != nil && replyBatch == nil {
+	if err == nil && s.replyMessageBatches != nil && replyBatch == nil {
 		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_threshold_not_reached")
 		return
 	}
