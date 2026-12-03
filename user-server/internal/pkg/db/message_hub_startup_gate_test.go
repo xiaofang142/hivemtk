@@ -10,16 +10,19 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenancyidx"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 	for _, scenario := range []struct {
-		name       string
-		definition string
-		concurrent bool
-		wantPanic  bool
+		name             string
+		definition       string
+		concurrent       bool
+		targetConstraint bool
+		wantPanic        bool
+		wantFailureText  string
 	}{
 		{name: "ready"},
 		{name: "missing_is_created", definition: "missing"},
@@ -31,6 +34,7 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 		{name: "legacy_without_tenant_is_upgraded", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (platform,account_id,msg_id,conversation_id,direction)"},
 		{name: "unknown_columns", definition: "CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,id)", wantPanic: true},
 		{name: "deferred", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,account_id,msg_id,conversation_id,direction) DEFERRABLE", wantPanic: true},
+		{name: "non_deferrable_constraint_backed_legacy", definition: "ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,msg_id,conversation_id,direction)", targetConstraint: true, wantPanic: true, wantFailureText: "constraint-backed"},
 		{name: "invalid_concurrent_index", concurrent: true, definition: "CREATE UNIQUE INDEX CONCURRENTLY uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,account_id,msg_id,conversation_id,direction)", wantPanic: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -89,8 +93,14 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 				if startupFailure == nil || !strings.Contains(fmt.Sprint(startupFailure), "message_hub") {
 					t.Fatalf("incompatible index allowed startup: %v", startupFailure)
 				}
+				if scenario.wantFailureText != "" && !strings.Contains(fmt.Sprint(startupFailure), scenario.wantFailureText) {
+					t.Fatalf("migration failed for an unexpected reason, want %q: %v", scenario.wantFailureText, startupFailure)
+				}
 				if !scenario.concurrent && !batchM5ConstraintPresent(t, database, batchM5LegacyConst) {
 					t.Fatal("failed migration committed removal of the legacy constraint")
+				}
+				if scenario.targetConstraint && !batchM5ConstraintPresent(t, database, batchM5HubIndexName) {
+					t.Fatal("rejected constraint-backed index was removed")
 				}
 			} else {
 				if startupFailure != nil {
@@ -112,6 +122,45 @@ func TestMessageHubAccountIndex_StartupGate(t *testing.T) {
 				t.Fatal("startup gate changed synthetic message rows")
 			}
 		})
+	}
+}
+
+func TestMessageHubAccountIndex_TenantModeMigrationUsesSystemScope(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.MessageHub{})
+	testutil.ResetSchema(t, database, &model.MessageHub{})
+	t.Cleanup(func() { testutil.ResetSchema(t, database, &model.MessageHub{}) })
+	if err := tenancyidx.InitTenantRegistry(database); err != nil {
+		t.Fatalf("initialize tenant registry: %v", err)
+	}
+	tenancyidx.RegisterTenantCallbacks(database)
+	if !tenancyidx.IsTenantTable("message_hub") {
+		t.Fatal("test fixture did not register message_hub as a tenant table")
+	}
+	if tenant.IsSystemScope(database.Statement.Context) {
+		t.Fatal("migration fixture must start with a plain database context")
+	}
+	previousMode := tenant.CurrentMode()
+	t.Setenv(tenant.EnvMode, string(tenant.ModeOn))
+	if mode, err := tenant.InitFromEnv(); err != nil || mode != tenant.ModeOn {
+		t.Fatalf("initialize tenant mode from environment: mode=%s err=%v", mode, err)
+	}
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
+	previousDatabase := DB
+	DB = database
+	t.Cleanup(func() { DB = previousDatabase })
+
+	startupFailure := func() (failure any) {
+		defer func() { failure = recover() }()
+		postMigrateMessageHubUniqueIndex()
+		return nil
+	}()
+	if startupFailure != nil {
+		t.Fatalf("tenant mode startup migration rejected plain database: %v", startupFailure)
+	}
+	systemDatabase := database.WithContext(tenant.WithSystemScope(context.Background()))
+	unique, partial, columns, exists := batchM5IndexShape(t, systemDatabase, batchM5HubIndexName)
+	if !exists || !unique || partial || columns != "tenant_id,platform,account_id,msg_id,conversation_id,direction" {
+		t.Fatalf("tenant mode migration did not preserve canonical identity: exists=%v unique=%v partial=%v columns=%s", exists, unique, partial, columns)
 	}
 }
 
@@ -174,6 +223,10 @@ func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
 	if !strings.Contains(accountIdentity, "|tenant_id,platform,account_id,msg_id,conversation_id,direction|") {
 		t.Fatalf("snapshot did not recognize six-column identity: %s", accountIdentity)
 	}
+	accountFields := strings.Split(accountIdentity, "|")
+	if len(accountFields) != 18 || accountFields[0] != "message-hub-v2" || accountFields[12] != "false" {
+		t.Fatalf("snapshot did not record ordinary-index state: %v", accountFields)
+	}
 	for _, statement := range []string{
 		"DROP INDEX uni_message_hub_platform_msg_conv",
 		"CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,msg_id,conversation_id,direction)",
@@ -185,6 +238,23 @@ func TestMessageHubAccountIndex_DeploymentSchemaSnapshot(t *testing.T) {
 	legacyIdentity := readSnapshot()
 	if legacyIdentity == accountIdentity || !strings.Contains(legacyIdentity, "|tenant_id,platform,msg_id,conversation_id,direction|") {
 		t.Fatalf("snapshot did not distinguish legacy schema: %s", legacyIdentity)
+	}
+	if err := database.Exec("DROP INDEX uni_message_hub_platform_msg_conv").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec("ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv UNIQUE (tenant_id,platform,msg_id,conversation_id,direction)").Error; err != nil {
+		t.Fatal(err)
+	}
+	constraintIdentity := readSnapshot()
+	constraintFields := strings.Split(constraintIdentity, "|")
+	if len(constraintFields) != 18 || constraintFields[0] != "message-hub-v2" || constraintFields[12] != "true" {
+		t.Fatalf("snapshot did not distinguish a constraint-backed index: %v", constraintFields)
+	}
+	if err := database.Exec("ALTER TABLE message_hub DROP CONSTRAINT uni_message_hub_platform_msg_conv").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id,platform,msg_id,conversation_id,direction)").Error; err != nil {
+		t.Fatal(err)
 	}
 	for _, statement := range []string{
 		"DROP INDEX uni_message_hub_platform_msg_conv",

@@ -76,3 +76,19 @@ PrepareOutbound 的前查、冲突目标、冲突后重读统一为六列账号�
 ### Continuation evidence
 
 真实命令、退出码、运行时长和完整输出记录见 `../outbound-f1-evidence-20261203/`（工作树外，不纳入提交）。截至目前，聚焦 message_hub 迁移/启动用例、仓储定向红绿、条件回退 SQL、标准 repository 包和部署器 stub 矩阵均取得实际输出；标准 db 包运行结果及编译/vet 门状态见 `test.md` 最新追加记录。F1 仍为 partial，禁止据此合并、推送或发布。
+
+## Independent Review Follow-up — C1/I1/I2
+
+本段只处理独立审查报告 C1/I1/I2，保留前述记录，不变更 F2/F3 或其它审查项。
+
+### Implemented
+
+- `user-server/internal/pkg/db/migrate.go`：将 message_hub DDL/catalog 迁移实现放在既有启动迁移文件的 GORM-only 豁免范围内；专用入口保留现有 DB context 并添加 `tenant.WithSystemScope`，使启动期迁移在租户 callback 已注册、`TENANT_MODE=on` 时可以合法执行，同时保留取消/截止信号。目录状态独立读取 `pg_constraint` backing 关系；任何 constraint-backed 的目标索引（延迟或非延迟）在任何 DDL 前明确拒绝，事务回滚并由既有启动钩子 fail-closed。
+- `user-server/internal/pkg/db/message_hub_identity.go`：保留 message_hub identity shape 常量、状态结构及纯索引判定函数，不在新文件引入额外裸 SQL。
+- `user-server/internal/pkg/db/message_hub_startup_gate_test.go`：新增真实租赁 PG 的 tenant-mode-on/plain-DB/租户登记/callback 接线用例；新增非延迟 UNIQUE constraint-backed 旧五列拒绝用例并断言约束保留；部署 SQL snapshot 用真实普通索引和 constraint-backed 索引分别断言目录身份属性。
+- `deploy/message_hub_schema.sql` / `deploy/message_hub_schema.sh`：身份格式升级到 v2，记录 constraint-backed 布尔字段；allowlist 与 Go 的五个旧列序完全一致并继续包括 canonical 六列，且拒绝约束支撑索引。
+- `deploy/deploy_api_rollback_test.sh`：覆盖每个已知旧三/四/五列形状可进入部署，以及部署前/回退时 constraint-backed 状态被拒绝；未知 shape 仍拒绝。
+
+### Deviations from Review Assessment
+
+I2 选择审查报告允许的“明确拒绝该形状”，不尝试自动 DROP constraint 或重建 constraint。旧目标索引若由 constraint 支撑，应用启动拒绝；部署前及回退的 schema compatibility gate 也拒绝此状态，契约两侧一致。没有增加清理数据或其它数据库变更路径。

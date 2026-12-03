@@ -157,3 +157,18 @@ GOMAXPROCS=2 go test -p 1 -parallel 1 -count=1 -timeout 15m \
 | 正确完整 vet | `vet-all-correct.log/json`；`go vet -p 1 ./...` | fail, exit 1, 26.99s | 同一未触碰的 `lead_mining.go` Service 字段错误；另有未触碰 service 测试的 SageX/返回值/结构字段错误，详见日志。 |
 
 标准 repository/db 包已按串行要求重新验证，早先重叠运行仅保留为历史偏差，不再作为当前包级结论。完整 build/vet 的阻断属于他人未提交/在途 service 代码，F1 文件未涉及；fd7 真二进制与生产回退仍未运行，因此继续保持 partial。
+
+## Independent Review Follow-up — C1/I1/I2
+
+| Check | Command / output | Result | Evidence |
+| --- | --- | --- | --- |
+| C1 + I2 首轮 red | `review-c1-i2-red.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 15m -v -run '^(TestMessageHubAccountIndex_StartupGate|TestMessageHubAccountIndex_TenantModeMigrationUsesSystemScope)$' ./internal/pkg/db` | expected fail, exit 1, 6.75s | C1 失败由 `[tenant] ...预构建 SQL 引用租户表 message_hub 被拒绝` 导致；I2 旧通用 panic 用例先通过。仅租赁 PG `127.0.0.1:8217`。 |
+| I2 根因断言 red | `review-i2-cause-red.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 15m -v -run '^TestMessageHubAccountIndex_StartupGate/non_deferrable_constraint_backed_legacy$' ./internal/pkg/db` | expected fail, exit 1, 4.31s | PostgreSQL 明确返回 `SQLSTATE 2BP01`: cannot drop index because constraint requires it；因此断言“constraint-backed”未满足。 |
+| C1/I2/schema snapshot green | `review-c1-i2-green2.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 15m -v -run '^(TestMessageHubAccountIndex_StartupGate|TestMessageHubAccountIndex_TenantModeMigrationUsesSystemScope|TestMessageHubAccountIndex_DeploymentSchemaSnapshot)$' ./internal/pkg/db` | pass, exit 0, 15.94s | 包含实际 `TENANT_MODE=on` 初始化、plain DB、已注册租户 callback 与登记表；非延迟约束形状显式拒绝且保留；部署 SQL 查询真实普通/约束 backing 索引状态。 |
+| I1 known old shapes + I2 deploy gate | `bash deploy/deploy_api_rollback_test.sh` | pass, 27/27 | 隔离完整入口 stub；分别覆盖代码 allowlist 的五种旧三/四/五列、canonical 六列、未知 shape 与部署前/回退 constraint-backed 拒绝；无真实 SSH、Docker、PG 或生产写入。 |
+| F1 message_hub 专项回归 | `review-message-hub-suite.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 15m -v -run '^TestMessageHubAccountIndex_' ./internal/pkg/db` | pass, exit 0, 32.22s | 全部 `TestMessageHubAccountIndex_` 通过，包括 tenant-mode 系统 scope、constraint-backed 拒绝、部署 snapshot 与 AutoMigrate 接线；实际用例结果见日志。 |
+| GORM-only 文件边界复核 | 初次 strict 检查发现 `message_hub_identity.go` 中迁移 DDL 不在现有豁免表；迁移实现归入 `migrate.go` 后重跑 `bash user-server/scripts/check-gorm-only.sh` | pass | 没有扩展门禁 allowlist；现有迁移生命周期豁免涵盖迁移 DDL。 |
+| 移动迁移实现后的 F1 PG 专项复测 | `review-message-hub-suite-final.log/json`；`go test -p 1 -parallel 1 -count=1 -timeout 15m -v -run '^TestMessageHubAccountIndex_' ./internal/pkg/db` | pass, exit 0, 56.44s | 对最终 Go 源文件布局重新验证全部 `TestMessageHubAccountIndex_`；runner 注入 `GOMAXPROCS=2`，只连接 loopback `127.0.0.1:8217`。 |
+| 架构边界检查 | `python3 scripts/check-layer-boundary.py` | pass | 扫描 1873 个非测试 Go 文件，跨层违规 0、新增 0。 |
+
+所有 Go 验证由 runner 注入 `GOMAXPROCS=2`，限制 `-p 1 -parallel 1`，只连接专用 loopback 测试实例。未运行生产 DDL/DML、fd7 回退、merge/push/deploy/browser。专项回归已结束并通过；整体仍标记 partial，因为完整 build/vet 有未触碰文件的既有基线错误，且 fd7 真二进制/生产回退未执行。

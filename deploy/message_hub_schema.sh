@@ -1,14 +1,18 @@
 message_hub_schema_is_known() {
-  local identity="$1" version database schema index columns unique valid ready live partial expression deferrable access_method key_columns index_columns definition_hash unique_definitions_hash extra
-  IFS='|' read -r version database schema index columns unique valid ready live partial expression deferrable access_method key_columns index_columns definition_hash unique_definitions_hash extra <<< "${identity}"
+  local identity="$1" version database schema index columns unique valid ready live partial expression deferrable constraint_backed access_method key_columns index_columns definition_hash unique_definitions_hash extra
+  IFS='|' read -r version database schema index columns unique valid ready live partial expression deferrable constraint_backed access_method key_columns index_columns definition_hash unique_definitions_hash extra <<< "${identity}"
   [ -z "${extra:-}" ] || return 1
-  [ "${version}" = message-hub-v1 ] && [ -n "${database}" ] && [ "${schema}" = public ] &&
+  [ "${version}" = message-hub-v2 ] && [ -n "${database}" ] && [ "${schema}" = public ] &&
     [ "${index}" = uni_message_hub_platform_msg_conv ] &&
-    { [ "${columns}" = tenant_id,platform,msg_id,conversation_id,direction ] ||
-      [ "${columns}" = tenant_id,platform,account_id,msg_id,conversation_id,direction ]; } &&
+     { [ "${columns}" = platform,msg_id,conversation_id ] ||
+       [ "${columns}" = platform,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = platform,account_id,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = tenant_id,platform,msg_id,conversation_id ] ||
+       [ "${columns}" = tenant_id,platform,msg_id,conversation_id,direction ] ||
+       [ "${columns}" = tenant_id,platform,account_id,msg_id,conversation_id,direction ]; } &&
     [ "${unique}" = true ] && [ "${valid}" = true ] && [ "${ready}" = true ] &&
     [ "${live}" = true ] && [ "${partial}" = false ] && [ "${expression}" = false ] &&
-    [ "${deferrable}" = false ] && [ "${access_method}" = btree ] &&
+     [ "${deferrable}" = false ] && [ "${constraint_backed}" = false ] && [ "${access_method}" = btree ] &&
     [ "${key_columns}" = "${index_columns}" ] &&
     [[ "${definition_hash}" =~ ^[0-9a-f]{32}$ ]] &&
     [[ "${unique_definitions_hash}" =~ ^[0-9a-f]{32}$ ]]

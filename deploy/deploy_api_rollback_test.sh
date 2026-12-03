@@ -108,8 +108,19 @@ phase=before
 [ ! -f "${CASE_ROOT}/after" ] || phase=after
 printf 'schema-%s\n' "${phase}" >> "${CASE_ROOT}/events.log"
 cat > "${CASE_ROOT}/query-${phase}.sql"
-columns='tenant_id,platform,msg_id,conversation_id,direction'
-[ "${SCENARIO}" != compatible_six ] || columns='tenant_id,platform,account_id,msg_id,conversation_id,direction'
+case "${SCENARIO}" in
+  compatible_legacy_platform_three) columns='platform,msg_id,conversation_id'; key_count=3 ;;
+  compatible_legacy_platform_four) columns='platform,msg_id,conversation_id,direction'; key_count=4 ;;
+  compatible_legacy_account_five) columns='platform,account_id,msg_id,conversation_id,direction'; key_count=5 ;;
+  compatible_legacy_tenant_four) columns='tenant_id,platform,msg_id,conversation_id'; key_count=4 ;;
+  compatible_five) columns='tenant_id,platform,msg_id,conversation_id,direction'; key_count=5 ;;
+  compatible_six) columns='tenant_id,platform,account_id,msg_id,conversation_id,direction'; key_count=6 ;;
+  *) columns='tenant_id,platform,msg_id,conversation_id,direction'; key_count=5 ;;
+esac
+constraint_backed=false
+if [ "${SCENARIO}" = before_constraint_backed ] || { [ "${SCENARIO}" = after_constraint_backed ] && [ "${phase}" = after ]; }; then
+  constraint_backed=true
+fi
 if [ "${phase}" = before ]; then
   case "${SCENARIO}" in
     before_read_failure) exit 76 ;;
@@ -122,26 +133,27 @@ else
     after_unknown) printf 'unknown\n'; exit 0 ;;
     after_empty) exit 0 ;;
     after_non_unique)
-      printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|false|true|true|true|false|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
+      printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|false|true|true|true|false|false|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
       exit 0 ;;
     after_invalid)
-      printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|false|false|true|false|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
+      printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|false|false|true|false|false|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
       exit 0 ;;
     after_partial)
-      printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|true|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
+      printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|true|false|false|false|btree|5|5|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}"
       exit 0 ;;
     changed_fingerprint)
-      if [ "${columns}" = 'tenant_id,platform,msg_id,conversation_id,direction' ]; then key_count=5; else key_count=6; fi
-      printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|btree|%s|%s|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|cccccccccccccccccccccccccccccccc\n' "${columns}" "${key_count}" "${key_count}"
+      printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|%s|btree|%s|%s|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|cccccccccccccccccccccccccccccccc\n' "${columns}" "${constraint_backed}" "${key_count}" "${key_count}"
       exit 0 ;;
     unique_schema_changed)
-      if [ "${columns}" = 'tenant_id,platform,msg_id,conversation_id,direction' ]; then key_count=5; else key_count=6; fi
-      printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|btree|%s|%s|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|dddddddddddddddddddddddddddddddd\n' "${columns}" "${key_count}" "${key_count}"
+      printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|%s|btree|%s|%s|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|dddddddddddddddddddddddddddddddd\n' "${columns}" "${constraint_backed}" "${key_count}" "${key_count}"
       exit 0 ;;
   esac
 fi
-if [ "${columns}" = 'tenant_id,platform,msg_id,conversation_id,direction' ]; then key_count=5; else key_count=6; fi
-printf 'message-hub-v1|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|btree|%s|%s|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}" "${key_count}" "${key_count}"
+if [ "${SCENARIO}" = after_non_unique ] && [ "${phase}" = after ]; then
+  printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|false|true|true|true|false|false|false|%s|btree|%s|%s|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}" "${constraint_backed}" "${key_count}" "${key_count}"
+  exit 0
+fi
+printf 'message-hub-v2|fixturedb|public|uni_message_hub_platform_msg_conv|%s|true|true|true|true|false|false|false|%s|btree|%s|%s|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cccccccccccccccccccccccccccccccc\n' "${columns}" "${constraint_backed}" "${key_count}" "${key_count}"
 STUB
 cat > "${TEST_ROOT}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -185,7 +197,7 @@ if scenario == 'successful_deploy':
     assert events.index('schema-before') < events.index('upload') < events.index('new-start')
     state = (root / 'repo/deploy/.api-deploy-state.json').read_text()
     assert 'message_hub_schema_identity' in state and 'message_hub_schema_sha256' in state
-    assert 'message-hub-v1|' in state
+    assert 'message-hub-v2|' in state
     assert not any(event.startswith('tag|docker tag mtk-user-server:rollback-') for event in events)
     raise SystemExit(0)
 assert exit_code != 0, 'a failed deployment must return nonzero'
@@ -194,13 +206,15 @@ if scenario.startswith('before_'):
     assert 'upload' not in events and 'new-start' not in events, 'failed precheck modified the deployment'
     assert (root / 'remote/user-server').read_text() == 'synthetic-old-binary\n'
 else:
+    if scenario.startswith('compatible_legacy_'):
+        assert 'upload' in events and 'new-start' in events, f'known legacy shape was rejected before upload: {scenario}'
     assert events.index('schema-before') < events.index('upload') < events.index('new-start')
     assert 'stop' in events, 'rollback did not stop the target service'
     if scenario == 'stop_failure':
         assert 'restore' not in events and 'old-start' not in events
     else:
         assert events.index('stop') < events.index('schema-after'), 'schema comparison ran before stopping the failed writer'
-        if scenario in ('schema_changed', 'after_read_failure', 'after_unknown', 'after_empty', 'after_non_unique', 'after_invalid', 'after_partial', 'changed_fingerprint', 'unique_schema_changed', 'missing_backup', 'altered_backup'):
+        if scenario in ('schema_changed', 'after_read_failure', 'after_unknown', 'after_empty', 'after_non_unique', 'after_invalid', 'after_partial', 'after_constraint_backed', 'changed_fingerprint', 'unique_schema_changed', 'missing_backup', 'altered_backup'):
             assert 'restore' not in events and 'old-start' not in events, 'unsafe rollback restored or started the old binary'
             assert (root / 'stopped').exists(), 'refused rollback left the service running'
             assert (root / 'remote/user-server').read_text() == 'synthetic-new-binary\n'
@@ -227,15 +241,21 @@ PY
 
 run_case compatible_five
 run_case compatible_six
+run_case compatible_legacy_platform_three
+run_case compatible_legacy_platform_four
+run_case compatible_legacy_account_five
+run_case compatible_legacy_tenant_four
 run_case schema_changed
 run_case before_read_failure
 run_case before_unknown
+run_case before_constraint_backed
 run_case after_read_failure
 run_case after_unknown
 run_case after_empty
 run_case after_non_unique
 run_case after_invalid
 run_case after_partial
+run_case after_constraint_backed
 run_case changed_fingerprint
 run_case unique_schema_changed
 run_case stop_failure

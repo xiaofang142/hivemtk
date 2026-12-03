@@ -4,6 +4,7 @@ WITH named_index AS (
            access_method.amname AS access_method,
            COALESCE(string_agg(COALESCE(attribute.attname::text, '<expression>'), ',' ORDER BY key.ordinality), '') AS columns,
            COALESCE(bool_or(constraint_row.condeferrable), false) AS is_deferrable,
+           COALESCE(bool_or(constraint_row.oid IS NOT NULL), false) AS is_constraint_backed,
            md5(pg_get_indexdef(index_catalog.indexrelid)) AS definition_hash
     FROM pg_index AS index_catalog
     JOIN pg_class AS table_relation ON table_relation.oid = index_catalog.indrelid
@@ -31,7 +32,7 @@ WITH named_index AS (
       AND index_catalog.indisunique
 )
 SELECT concat_ws('|',
-    'message-hub-v1',
+    'message-hub-v2',
     current_database(),
     'public',
     index_name,
@@ -43,6 +44,7 @@ SELECT concat_ws('|',
     (indpred IS NOT NULL)::text,
     (indexprs IS NOT NULL)::text,
     is_deferrable::text,
+    is_constraint_backed::text,
     access_method,
     indnkeyatts::text,
     indnatts::text,

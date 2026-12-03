@@ -125,3 +125,27 @@ Go/PG 已收到主明确独占移交；实际运行前仍检查进程，并按 M
 完整 `go build -p 1 ./...` exit 1（18.86s）与正确 `go vet -p 1 ./...` exit 1（26.99s），诊断均来自本轮未触碰的在途 `internal/service/lead_mining.go` Service 字段缺失；vet 还报告未触碰的 `sagex_upload_test.go`、`account_message_gate_entry_test.go`、`lead_mining_p1_closure_test.go` 基线错误。此前两次 wrapper 参数误传实际执行 `go test ./...`，均保留原始日志，不作为 build/vet 证据；第一次耗时 987.65s，第二次 9.63s。首次 db 包重跑的唯一失败是新增测试错误期待，修正为已知旧五列升级后完整 db 包通过；过程详见 `test.md`。
 
 当前 F1 代码与授权范围的专用验证已收口，但因完整 build/vet 被他人未提交基线阻断、fd7 真二进制/生产回退未执行、且没有合并/推送/发布，判定仍为 **partial**。保留所有未执行项为 not-run，不把局部绿测表述为整仓可合并或可发布。
+
+## F1 Review Continuation Assessment — C1/I1/I2 — 2026-12-03
+
+本次续作仅复核和处理独立只读审查报告中的 C1、I1、I2；不扩展到报告中的其它事项。原报告结论经当前分支代码核对成立：
+
+- **C1**：`AutoMigrate` 注册租户 callback 后，将未标记 system scope 的包级 `DB` 传给 message_hub 迁移。隔离 callback 对引用租户表的 Raw/Exec 拒绝非 system scope；现有启动门测试预先给测试 DB 加了 system scope，不能复现该接线问题。修复应在迁移入口加 system scope，同时保留原 DB context 的取消/错误语义；新增租户模式 on、普通 DB 句柄、callbacks 已注册且 message_hub 在租户登记表中的真实专用 PG 测试。
+- **I1**：部署器 allowlist 只承认 tenant 前缀的五列旧形状和 canonical 六列；与 Go 迁移列出的五种旧三/四/五列形状不一致。部署隔离矩阵应分别覆盖每个允许旧形状，并保持未知形状拒绝。
+- **I2**：Go 目录状态仅记录 `condeferrable`，非延迟 UNIQUE constraint backing index 与普通唯一索引无法区分。迁移会将已知列形状判为可升级后执行 `DROP INDEX`，但 PostgreSQL 禁止直接删除 constraint-owned index。采用最小 fail-closed 方案：目录状态增加 constraint-backed 判据，应用迁移拒绝该索引形状并保留事务原状；部署 schema identity 同步记录该属性，deployer known allowlist 排除 constraint-backed index。新增真实租赁 PG 非延迟约束形状测试，断言启动拒绝且约束/index 保留。
+
+### Continuation Files in Scope
+
+- `user-server/internal/pkg/db/message_hub_identity.go`
+- `user-server/internal/pkg/db/migrate.go`
+- `user-server/internal/pkg/db/message_hub_startup_gate_test.go`
+- `deploy/message_hub_schema.sh`
+- `deploy/message_hub_schema.sql`
+- `deploy/deploy_api_rollback_test.sh`
+- 本目录 `assessment.md`、`fix.md`、`test.md`
+
+当前检查发现主仓另有 Go compile 进程，且它正在使用不同的主仓路径；不终止、不干扰它，也不并发执行 Go。先完成 F1 范围内的评估/测试编辑及非 Go 隔离验证；真实 PG red/green 与本地 Go 包测试需在再次确认没有其它 Go compile/test/vet 进程后串行运行。仅允许使用既有专用测试实例 `127.0.0.1:8217`；禁止生产数据库、fd7 回退、merge、push、deploy、browser。整体状态仍为 partial，直至实际验证日志证实结果。
+
+### Continuation Verification Result
+
+Go red/green 与 `TestMessageHubAccountIndex_` 专项真实租赁 PG 回归均已按串行纪律完成；迁移代码归位后的专项回归 exit 0（56.44s）。部署脚本隔离矩阵 27/27 通过，架构边界、GORM-only、格式与 shell 语法检查均通过，证据见 `test.md`。没有执行生产 DDL/DML、fd7 回退、merge、push 或 deploy。C1/I1/I2 实现已验证；F1 整体仍为 partial，完整 build/vet 的既有未触碰错误及 fd7 真实回退演练仍未解决/未运行。

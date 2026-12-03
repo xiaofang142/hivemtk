@@ -1135,6 +1135,100 @@ func postMigrateDropLegacyExternalOrderKey(db *gorm.DB) {
 		model.ExternalOrderLegacyOrderIDIndex))
 }
 
+func migrateMessageHubIdentity(database *gorm.DB) error {
+	systemContext := context.Background()
+	if database != nil && database.Statement != nil && database.Statement.Context != nil {
+		systemContext = database.Statement.Context
+	}
+	database = database.WithContext(tenant.WithSystemScope(systemContext))
+	return database.Transaction(func(transaction *gorm.DB) error {
+		if err := transaction.Exec("LOCK TABLE message_hub IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+			return fmt.Errorf("lock message_hub: %w", err)
+		}
+		if !transaction.Migrator().HasTable("message_hub") {
+			return fmt.Errorf("message_hub table is missing")
+		}
+		index, exists, err := readMessageHubIndexState(transaction, messageHubIdentityIndex)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", messageHubIdentityIndex, err)
+		}
+		if exists && index.ConstraintBacked {
+			return fmt.Errorf("%s is constraint-backed; refusing to replace its backing index", messageHubIdentityIndex)
+		}
+		if exists && !isUsableMessageHubUniqueIndex(index) {
+			return fmt.Errorf("%s has an unusable index definition: %+v", messageHubIdentityIndex, index)
+		}
+		if exists && !isKnownMessageHubIndexShape(index.Columns) {
+			return fmt.Errorf("%s has an unknown index shape: %s", messageHubIdentityIndex, index.Columns)
+		}
+		if exists && index.Columns != formatMessageHubColumns(messageHubAccountColumns) {
+			if err := transaction.Exec("DROP INDEX " + messageHubIdentityIndex).Error; err != nil {
+				return fmt.Errorf("drop legacy %s: %w", messageHubIdentityIndex, err)
+			}
+			exists = false
+		}
+		if err := transaction.Exec("ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS " + messageHubLegacyKey).Error; err != nil {
+			return fmt.Errorf("drop legacy %s constraint: %w", messageHubLegacyKey, err)
+		}
+		if err := transaction.Exec("DROP INDEX IF EXISTS " + messageHubLegacyIndex).Error; err != nil {
+			return fmt.Errorf("drop legacy %s: %w", messageHubLegacyIndex, err)
+		}
+		if !exists {
+			if err := transaction.Exec("CREATE UNIQUE INDEX " + messageHubIdentityIndex + " ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)").Error; err != nil {
+				return fmt.Errorf("create account-scoped %s: %w", messageHubIdentityIndex, err)
+			}
+		}
+		index, exists, err = readMessageHubIndexState(transaction, messageHubIdentityIndex)
+		if err != nil {
+			return fmt.Errorf("verify %s: %w", messageHubIdentityIndex, err)
+		}
+		if !exists || !isUsableMessageHubUniqueIndex(index) || index.Columns != formatMessageHubColumns(messageHubAccountColumns) {
+			return fmt.Errorf("%s did not reach the required account-scoped shape: exists=%t index=%+v", messageHubIdentityIndex, exists, index)
+		}
+		return nil
+	})
+}
+
+func readMessageHubIndexState(database *gorm.DB, indexName string) (messageHubIndexState, bool, error) {
+	var states []messageHubIndexState
+	err := database.Raw(`
+		SELECT catalog_index.indisunique AS is_unique,
+		       catalog_index.indisvalid AS is_valid,
+		       catalog_index.indisready AS is_ready,
+		       catalog_index.indislive AS is_live,
+		       catalog_index.indpred IS NOT NULL AS is_partial,
+		       catalog_index.indexprs IS NOT NULL AS has_expression,
+		       COALESCE(bool_or(constraint_row.condeferrable), false) AS is_deferrable,
+		       COALESCE(bool_or(constraint_row.oid IS NOT NULL), false) AS is_constraint_backed,
+		       catalog_index.indnkeyatts AS key_columns,
+		       catalog_index.indnatts AS index_columns,
+		       access_method.amname AS access_method,
+		       COALESCE(string_agg(COALESCE(attribute.attname::text, '<expression>'), ',' ORDER BY key.ordinality), '') AS indexed_columns
+		FROM pg_index AS catalog_index
+		JOIN pg_class AS table_row ON table_row.oid = catalog_index.indrelid
+		JOIN pg_namespace AS namespace ON namespace.oid = table_row.relnamespace
+		JOIN pg_class AS index_row ON index_row.oid = catalog_index.indexrelid
+		JOIN pg_am AS access_method ON access_method.oid = index_row.relam
+		CROSS JOIN LATERAL unnest(catalog_index.indkey) WITH ORDINALITY AS key(attnum, ordinality)
+		LEFT JOIN pg_attribute AS attribute ON attribute.attrelid = table_row.oid AND attribute.attnum = key.attnum
+		LEFT JOIN pg_constraint AS constraint_row ON constraint_row.conindid = catalog_index.indexrelid
+		WHERE namespace.nspname = current_schema() AND table_row.relname = 'message_hub' AND index_row.relname = ?
+		GROUP BY catalog_index.indexrelid, catalog_index.indisunique, catalog_index.indisvalid,
+		         catalog_index.indisready, catalog_index.indislive, catalog_index.indpred IS NOT NULL,
+		         catalog_index.indexprs IS NOT NULL, catalog_index.indnkeyatts,
+		         catalog_index.indnatts, access_method.amname`, indexName).Scan(&states).Error
+	if err != nil {
+		return messageHubIndexState{}, false, err
+	}
+	if len(states) > 1 {
+		return messageHubIndexState{}, false, fmt.Errorf("index name resolves to %d entries", len(states))
+	}
+	if len(states) == 0 {
+		return messageHubIndexState{}, false, nil
+	}
+	return states[0], true, nil
+}
+
 func postMigrateMessageHubUniqueIndex() {
 	if DB == nil {
 		panic("message_hub identity migration failed: database is nil")
