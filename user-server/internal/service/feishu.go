@@ -96,6 +96,8 @@ type FeishuIntegrationService struct {
 	feishu        *FeishuService
 	hub           *MessageHubService
 	inbox         *InboxService
+	ingress       *InboxIngressService
+	hubRepo       *repository.MessageHubRepository
 	feishuMsgRepo *repository.FeishuMessageRepository
 }
 
@@ -105,6 +107,8 @@ func NewFeishuIntegrationService(accountRepo *repository.FeishuAccountRepository
 		feishu:        NewFeishuService(accountRepo),
 		hub:           NewMessageHubService(),
 		inbox:         NewInboxService(),
+		ingress:       NewInboxIngressService(),
+		hubRepo:       repository.NewMessageHubRepository(),
 		feishuMsgRepo: msgRepo,
 	}
 }
@@ -139,28 +143,56 @@ func (s *FeishuIntegrationService) IngestMessage(ctx context.Context, req *Feish
 	if convID == "" {
 		convID = fmt.Sprintf("feishu-%d-%s", req.AccountID, req.OpenID)
 	}
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "feishu",
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          req.MsgID,
-		Direction:      "inbound",
-		MsgType:        req.MsgType,
+	accountID := fmt.Sprintf("%d", req.AccountID)
+	event := &model.MessageEvent{
+		EventID:        req.MsgID,
+		EventType:      model.EventTypeMessageReceived,
+		Channel:        model.ChannelFeishu,
 		SenderID:       req.OpenID,
 		SenderName:     req.Name,
-		Content:        req.Content,
+		SenderType:     "customer",
+		ReceiverID:     accountID,
 		ConversationID: convID,
+		MsgType:        InboundHubMsgType(req.MsgType),
+		Content:        req.Content,
 		IsGroup:        req.ChatType == "group",
 		GroupID:        req.ChatID,
-		SentAt:         timePtr(time.Now()),
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("hub push: %w", err)
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id": accountID,
+		},
 	}
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
+	if err != nil {
+		return nil, nil, fmt.Errorf("feishu ingress: %w", err)
+	}
+	if result == nil || !result.Accepted || result.Duplicate {
+		var hubMsg *model.MessageHub
+		if s.hubRepo == nil {
+			s.hubRepo = repository.NewMessageHubRepository()
+		}
+		if msg, lookupErr := s.hubRepo.GetByPlatformAccountMsgID(ctx, model.ChannelFeishu, accountID, req.MsgID); lookupErr == nil {
+			hubMsg = msg
+		}
+		var conv *model.InboxConversation
+		if hubMsg != nil && hubMsg.ConversationID != "" && s.inbox != nil && s.inbox.inboxRepo != nil {
+			if c, cerr := s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, model.ChannelFeishu, accountID, req.OpenID); cerr == nil {
+				conv = c
+			}
+		}
+		return hubMsg, conv, nil
+	}
+	if s.hubRepo == nil {
+		s.hubRepo = repository.NewMessageHubRepository()
+	}
+	hubMsg, _ := s.hubRepo.GetByPlatformAccountMsgID(ctx, model.ChannelFeishu, accountID, req.MsgID)
 	var conv *model.InboxConversation
-	if hubMsg != nil {
-		conv, err = s.inbox.UpsertFromHubMessage(ctx, hubMsg)
-		if err != nil {
-			return hubMsg, nil, fmt.Errorf("inbox upsert: %w", err)
+	if hubMsg != nil && s.inbox != nil && s.inbox.inboxRepo != nil {
+		if c, cerr := s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, model.ChannelFeishu, accountID, req.OpenID); cerr == nil {
+			conv = c
 		}
 	}
 	return hubMsg, conv, nil
@@ -557,16 +589,20 @@ func (s *TelegramService) GetSecretsByAccountID(ctx context.Context, accountID s
 }
 
 type TelegramIntegrationService struct {
-	tg    *TelegramService
-	hub   *MessageHubService
-	inbox *InboxService
+	tg      *TelegramService
+	hub     *MessageHubService
+	inbox   *InboxService
+	ingress *InboxIngressService
+	hubRepo *repository.MessageHubRepository
 }
 
 func NewTelegramIntegrationService(accRepo *repository.TelegramAccountRepository) *TelegramIntegrationService {
 	return &TelegramIntegrationService{
-		tg:    NewTelegramService(accRepo),
-		hub:   NewMessageHubService(),
-		inbox: NewInboxService(),
+		tg:      NewTelegramService(accRepo),
+		hub:     NewMessageHubService(),
+		inbox:   NewInboxService(),
+		ingress: NewInboxIngressService(),
+		hubRepo: repository.NewMessageHubRepository(),
 	}
 }
 
@@ -594,29 +630,42 @@ func (s *TelegramIntegrationService) IngestMessage(ctx context.Context, req *Tel
 	fromIDStr := fmt.Sprintf("%d", req.FromID)
 	msgIDStr := fmt.Sprintf("tg_%d", req.MsgID)
 	convID := chatIDStr
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "telegram",
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          msgIDStr,
-		Direction:      "inbound",
-		MsgType:        req.MsgType,
+	accountID := fmt.Sprintf("%d", req.AccountID)
+	event := &model.MessageEvent{
+		EventID:        msgIDStr,
+		EventType:      model.EventTypeMessageReceived,
+		Channel:        model.ChannelTelegram,
 		SenderID:       fromIDStr,
 		SenderName:     req.FromName,
-		Content:        req.Content,
+		SenderType:     "customer",
+		ReceiverID:     accountID,
 		ConversationID: convID,
+		MsgType:        InboundHubMsgType(req.MsgType),
+		Content:        req.Content,
 		IsGroup:        req.IsGroup,
 		GroupID:        chatIDStr,
-		SentAt:         timePtr(time.Now()),
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("hub push: %w", err)
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id": accountID,
+		},
 	}
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
+	if err != nil {
+		return nil, nil, fmt.Errorf("telegram ingress: %w", err)
+	}
+	var hubMsg *model.MessageHub
 	var conv *model.InboxConversation
-	if hubMsg != nil {
-		conv, err = s.inbox.UpsertFromHubMessage(ctx, hubMsg)
-		if err != nil {
-			return hubMsg, nil, fmt.Errorf("inbox upsert: %w", err)
-		}
+	if s.hubRepo != nil {
+		hubMsg, _ = s.hubRepo.GetByPlatformAccountMsgID(ctx, "telegram", accountID, msgIDStr)
+	}
+	if s.inbox != nil && s.inbox.inboxRepo != nil {
+		conv, _ = s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, "telegram", accountID, fromIDStr)
+	}
+	if result == nil || !result.Accepted || result.Duplicate {
+		return hubMsg, conv, nil
 	}
 	return hubMsg, conv, nil
 }
@@ -948,16 +997,20 @@ func VerifyWhatsAppSignature(appSecret string, body []byte, signature string) bo
 }
 
 type WhatsAppCloudIntegrationService struct {
-	wa    *WhatsAppCloudService
-	hub   *MessageHubService
-	inbox *InboxService
+	wa      *WhatsAppCloudService
+	hub     *MessageHubService
+	inbox   *InboxService
+	ingress *InboxIngressService
+	hubRepo *repository.MessageHubRepository
 }
 
 func NewWhatsAppCloudIntegrationService(accRepo *repository.WhatsAppCloudAccountRepository) *WhatsAppCloudIntegrationService {
 	return &WhatsAppCloudIntegrationService{
-		wa:    NewWhatsAppCloudService(accRepo),
-		hub:   NewMessageHubService(),
-		inbox: NewInboxService(),
+		wa:      NewWhatsAppCloudService(accRepo),
+		hub:     NewMessageHubService(),
+		inbox:   NewInboxService(),
+		ingress: NewInboxIngressService(),
+		hubRepo: repository.NewMessageHubRepository(),
 	}
 }
 
@@ -981,27 +1034,43 @@ func (s *WhatsAppCloudIntegrationService) IngestMessage(ctx context.Context, req
 	if req.ChatID == "" {
 		req.ChatID = req.PhoneFrom
 	}
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "whatsapp",
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          req.MsgID,
-		Direction:      "inbound",
-		MsgType:        req.MsgType,
+	if req.MsgID == "" {
+		req.MsgID = fmt.Sprintf("whatsapp-%d", time.Now().UnixNano())
+	}
+	accountID := fmt.Sprintf("%d", req.AccountID)
+	event := &model.MessageEvent{
+		EventID:        req.MsgID,
+		EventType:      model.EventTypeMessageReceived,
+		Channel:        model.ChannelWhatsApp,
 		SenderID:       req.PhoneFrom,
 		SenderName:     req.CustomerName,
-		Content:        req.Content,
+		SenderType:     "customer",
+		ReceiverID:     accountID,
 		ConversationID: req.ChatID,
-		SentAt:         timePtr(time.Now()),
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("hub push: %w", err)
+		MsgType:        InboundHubMsgType(req.MsgType),
+		Content:        req.Content,
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id": accountID,
+		},
 	}
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
+	if err != nil {
+		return nil, nil, fmt.Errorf("whatsapp ingress: %w", err)
+	}
+	var hubMsg *model.MessageHub
 	var conv *model.InboxConversation
-	if hubMsg != nil {
-		conv, err = s.inbox.UpsertFromHubMessage(ctx, hubMsg)
-		if err != nil {
-			return hubMsg, nil, fmt.Errorf("inbox upsert: %w", err)
-		}
+	if s.hubRepo != nil {
+		hubMsg, _ = s.hubRepo.GetByPlatformAccountMsgID(ctx, "whatsapp", accountID, req.MsgID)
+	}
+	if s.inbox != nil && s.inbox.inboxRepo != nil {
+		conv, _ = s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, "whatsapp", accountID, req.PhoneFrom)
+	}
+	if result == nil || !result.Accepted || result.Duplicate {
+		return hubMsg, conv, nil
 	}
 	return hubMsg, conv, nil
 }
