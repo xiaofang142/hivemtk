@@ -232,7 +232,7 @@ laya-logs:
 user-build:
 	@echo "🔨 编译 user-server 二进制..."
 	@mkdir -p user-server/bin
-	cd user-server && CGO_ENABLED=0 go build -o bin/user-server ./cmd/api
+	cd user-server && CGO_ENABLED=0 $(GO_BUDGET_RUNNER) build -o bin/user-server ./cmd/api
 	@echo "✅ user-server 二进制已构建到 user-server/bin/user-server"
 	@echo "运行：cd user-server && ./bin/user-server"
 
@@ -504,6 +504,8 @@ fmt-check:
 # 配置缺失时是 Fatal 而不是 Skip）。预检失败（缺配置/坏口令/不可达）直接失败不进
 # 全量 —— 坏密码快速退出且不回退空口令/业务端口，由 testutil 配置门 + 本门共同保证。
 TESTDB_AUTH_GATE := go test ./internal/pkg/testutil -count=1 -run '^TestTestDBAuthenticationPreflight$$'
+MAKEFILE_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+GO_BUDGET_RUNNER := bash $(MAKEFILE_DIR)/scripts/check-build-budget.sh go
 
 # A-13 DX：本地跑测试前自动从 hivemtk/.env 导出 POSTGRES_TEST_PASSWORD
 # （已在环境里的不覆盖；不写死密钥，仅转发）。test-go-fast/test-service-fast
@@ -520,7 +522,7 @@ test-env:
 
 test-go:
 	cd user-server && EMBEDDING_ALLOW_FALLBACK=true $(TESTDB_AUTH_GATE) && \
-	EMBEDDING_ALLOW_FALLBACK=true go test ./... -count=1 -p 1 -timeout 1800s
+	EMBEDDING_ALLOW_FALLBACK=true $(GO_BUDGET_RUNNER) test ./... -count=1 -p 1 -timeout 1800s
 
 # 单跑 `internal/service` 一包。
 #
@@ -533,7 +535,7 @@ test-go:
 # 业务库 mtk-postgres 不动）。
 test-service:
 	cd user-server && EMBEDDING_ALLOW_FALLBACK=true $(TESTDB_AUTH_GATE) && \
-	EMBEDDING_ALLOW_FALLBACK=true go test ./internal/service -count=1 -p 1 -timeout 30m
+	EMBEDDING_ALLOW_FALLBACK=true $(GO_BUDGET_RUNNER) test ./internal/service -count=1 -p 1 -timeout 30m
 
 # 专用 fsync=off 测试库（见 docker-compose.test.yml）。
 # 只给 go test 用，数据可丢；与业务库 mtk-postgres 完全隔离。
@@ -573,7 +575,7 @@ test-go-fast:
 	    POSTGRES_TEST_USER="$$user" POSTGRES_TEST_PASSWORD="$$password" \
 	    POSTGRES_TEST_DBNAME=user_db_test EMBEDDING_ALLOW_FALLBACK=true; \
 	  $(TESTDB_AUTH_GATE); \
-	  go test ./... -count=1 -p 3 -timeout 1800s
+	  $(GO_BUDGET_RUNNER) test ./... -count=1 -p 3 -timeout 1800s
 
 test-service-fast:
 	@set -eu; \
@@ -586,7 +588,7 @@ test-service-fast:
 	    POSTGRES_TEST_USER="$$user" POSTGRES_TEST_PASSWORD="$$password" \
 	    POSTGRES_TEST_DBNAME=user_db_test EMBEDDING_ALLOW_FALLBACK=true; \
 	  $(TESTDB_AUTH_GATE); \
-	  go test ./internal/service -count=1 -p 1 -timeout 30m
+	  $(GO_BUDGET_RUNNER) test ./internal/service -count=1 -p 1 -timeout 30m
 
 # 跨端线上契约清单（SaaS 审计 A10）
 #
