@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/channelbus"
 )
 
 // 协议版本：
@@ -13,9 +14,9 @@ import (
 //   - v2: 加 protocol_version 字段、frame 增加 v 字段；保留 v1 向后兼容
 //   - 后续破坏性变更必须 bump v+1，并写清迁移路径
 const (
-	ProtocolVersionV1      = 1
-	ProtocolVersionV2      = 2
-	CurrentProtocolVersion = ProtocolVersionV2
+	ProtocolVersionV1      = channelbus.ProtocolVersionV1
+	ProtocolVersionV2      = channelbus.ProtocolVersionV2
+	CurrentProtocolVersion = channelbus.CurrentProtocolVersion
 )
 
 // 帧类型常量（渠道客户端 <-> 服务器 双向，HTTP 与 WS 传输共用同一套语义）。
@@ -35,26 +36,27 @@ const (
 type Transport string
 
 const (
-	TransportHTTP      Transport = "http"
+	TransportHTTP      Transport = channelbus.TransportHTTP
 	TransportWebSocket Transport = "websocket"
 )
 
 // HistoryItem 会话级 history 中的单轮消息（一个会话 = 一条消息，内含多轮历史）。
 type HistoryItem struct {
-	EventID      string `json:"event_id,omitempty"`
-	SenderType   string `json:"sender_type,omitempty"`
-	SenderID     string `json:"sender_id,omitempty"`
-	SenderName   string `json:"sender_name,omitempty"`
-	SenderAvatar string `json:"sender_avatar,omitempty"`
-	ReceiverID   string `json:"receiver_id,omitempty"`
-	MsgType      string `json:"msg_type"`
-	Content      string `json:"content"`
-	MediaURL     string `json:"media_url,omitempty"`
-	Timestamp    int64  `json:"timestamp"`
-	Direction    string `json:"direction,omitempty"`
-	IsGroup      bool   `json:"is_group,omitempty"`
-	GroupID      string `json:"group_id,omitempty"`
-	GroupName    string `json:"group_name,omitempty"`
+	EventID      string         `json:"event_id,omitempty"`
+	SenderType   string         `json:"sender_type,omitempty"`
+	SenderID     string         `json:"sender_id,omitempty"`
+	SenderName   string         `json:"sender_name,omitempty"`
+	SenderAvatar string         `json:"sender_avatar,omitempty"`
+	ReceiverID   string         `json:"receiver_id,omitempty"`
+	MsgType      string         `json:"msg_type"`
+	Content      string         `json:"content"`
+	MediaURL     string         `json:"media_url,omitempty"`
+	Timestamp    int64          `json:"timestamp"`
+	Direction    string         `json:"direction,omitempty"`
+	IsGroup      bool           `json:"is_group,omitempty"`
+	GroupID      string         `json:"group_id,omitempty"`
+	GroupName    string         `json:"group_name,omitempty"`
+	Extra        map[string]any `json:"extra,omitempty"`
 }
 
 // IngestMessage 渠道 -> 服务器 上行统一消息（唯一线路协议）。
@@ -90,6 +92,10 @@ type IngestMessage struct {
 	Timestamp       int64          `json:"timestamp"`
 	ClientSource    string         `json:"client_source,omitempty"`
 	SourcePackage   string         `json:"source_package,omitempty"`
+	OccurredAt      int64          `json:"occurred_at,omitempty"`
+	ClientSeq       int64          `json:"client_seq,omitempty"`
+	ConversationKey string         `json:"conversation_key,omitempty"`
+	ReplyToEventID  string         `json:"reply_to_event_id,omitempty"`
 	Direction       string         `json:"direction,omitempty"`
 	IsGroup         bool           `json:"is_group,omitempty"`
 	GroupID         string         `json:"group_id,omitempty"`
@@ -147,22 +153,27 @@ const IngestExtraAllowPrefix = "ctx."
 var IngestExtraAllowKeys = map[string]struct{}{
 	"new_user_unfollowed": {},
 	"new_user_signal":     {},
+	"direction_observed":  {},
+	"direction_source":    {},
 }
 
 // ingestExtraServerKeys 服务端固定键：转换层权威写入，线路侧 Extra 不得覆盖。
 // 与 ToEvent/HistoryToEvent 的写入键位逐一对应（account_id/bridge/sender_type/transport/
 // content_hash/is_group/group_id/group_name，另 ToEventFull 追加 history）。
 var ingestExtraServerKeys = map[string]struct{}{
-	"account_id":     {},
-	"bridge":         {},
-	"sender_type":    {},
-	"transport":      {},
-	"content_hash":   {},
-	"is_group":       {},
-	"group_id":       {},
-	"group_name":     {},
-	"history":        {},
-	"llm_session_id": {},
+	"account_id":        {},
+	"bridge":            {},
+	"sender_type":       {},
+	"transport":         {},
+	"content_hash":      {},
+	"is_group":          {},
+	"group_id":          {},
+	"group_name":        {},
+	"history":           {},
+	"llm_session_id":    {},
+	"ingress_entry":     {},
+	"account_namespace": {},
+	"tenant_id":         {},
 }
 
 // IngestExtraDroppedKeys 因未通过白名单（或试图覆盖固定键）而被丢弃的线路侧 Extra 键
@@ -399,31 +410,56 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m == nil {
 		return nil
 	}
-	ts := time.UnixMilli(m.Timestamp)
-	if m.Timestamp == 0 {
-		ts = time.Now()
+	timestampMillis := m.OccurredAt
+	if timestampMillis == 0 {
+		timestampMillis = m.Timestamp
+	}
+	var timestamp time.Time
+	if timestampMillis != 0 {
+		timestamp = time.UnixMilli(timestampMillis)
+	}
+	var occurredAt time.Time
+	if m.OccurredAt != 0 {
+		occurredAt = time.UnixMilli(m.OccurredAt)
+	}
+	conversationKey := firstNonEmpty(m.ConversationKey, m.ConversationID)
+	messageExtra := m.currentMessageExtra()
+	isGroup := m.IsGroup || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(messageExtra)
+	groupID := m.GroupID
+	if isGroup && groupID == "" {
+		groupID = conversationKey
+	}
+	senderName := m.SenderName
+	if senderName == "" {
+		senderName = sagexSenderName(messageExtra)
 	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
-		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, m.ConversationID, m.GroupID, m.SenderID, m.SenderName, m.IsGroup),
+		SessionID:       bridgeSessionKey(m.Channel, m.AccountID, conversationKey, groupID, m.SenderID, senderName, isGroup),
 		BusLLMSessionID: m.BusLLMSessionID,
 		Channel:         m.Channel,
 		SenderID:        m.SenderID,
-		SenderName:      m.SenderName,
+		SenderName:      senderName,
 		SenderAvatar:    model.TruncateMediaURL(m.SenderAvatar),
 		SenderType:      m.SenderType,
 		ReceiverID:      m.ReceiverID,
 		MsgType:         m.MsgType,
 		Content:         m.Content,
 		MediaURL:        model.TruncateMediaURL(m.MediaURL),
-		ConversationID:  m.ConversationID,
-		IsGroup:         m.IsGroup,
-		GroupID:         m.GroupID,
-		Timestamp:       ts,
+		ConversationID:  conversationKey,
+		ConversationKey: conversationKey,
+		ClientSeq:       m.ClientSeq,
+		OccurredAt:      occurredAt,
+		ReplyToEventID:  m.ReplyToEventID,
+		IsGroup:         isGroup,
+		GroupID:         groupID,
+		Timestamp:       timestamp,
 		Extra: map[string]any{
-			"account_id":  m.AccountID,
-			"bridge":      true,
-			"sender_type": m.SenderType,
+			"account_id":        m.AccountID,
+			"bridge":            true,
+			"sender_type":       m.SenderType,
+			"account_namespace": "channel",
+			"ingress_entry":     "gateway",
 		},
 	}
 	if transport != "" {
@@ -435,17 +471,52 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if m.BusLLMSessionID != "" {
 		ev.Extra["llm_session_id"] = m.BusLLMSessionID
 	}
-	if m.IsGroup {
+	if isGroup {
 		ev.Extra["is_group"] = true
 	}
-	if m.GroupID != "" {
-		ev.Extra["group_id"] = m.GroupID
+	if groupID != "" {
+		ev.Extra["group_id"] = groupID
 	}
 	if m.GroupName != "" {
 		ev.Extra["group_name"] = m.GroupName
 	}
-	applyIngestExtra(ev, m.Extra)
+	if isGroup {
+		if peerName := cleanSagexTitle(sagexConversationTitle(messageExtra)); peerName != "" {
+			ev.Extra["ctx.peer_name"] = peerName
+		}
+	}
+	applyIngestExtra(ev, messageExtra)
 	return ev
+}
+
+func (m *IngestMessage) currentMessageExtra() map[string]any {
+	if m.EventID == "" {
+		return m.Extra
+	}
+	for _, historyItem := range m.History {
+		if historyItem == nil || historyItem.EventID != m.EventID || historyItem.Extra == nil {
+			continue
+		}
+		messageExtra := make(map[string]any, len(m.Extra)+2)
+		for key, value := range m.Extra {
+			if key != "direction_observed" && key != "direction_source" {
+				messageExtra[key] = value
+			}
+		}
+		for _, key := range []string{"direction_observed", "direction_source"} {
+			if value, exists := historyItem.Extra[key]; exists {
+				messageExtra[key] = value
+			}
+		}
+		return messageExtra
+	}
+	return m.Extra
+}
+
+func isGroupConversationKey(conversationKey string) bool {
+	conversationKey = strings.ToLower(strings.TrimSpace(conversationKey))
+	return strings.HasPrefix(conversationKey, "g:") || strings.HasPrefix(conversationKey, "group:") ||
+		strings.Contains(conversationKey, "|g:") || strings.Contains(conversationKey, "|group:")
 }
 
 // ToEventFull 与 ToEvent 相同，但额外把 History 拷贝到 MessageEvent.History
@@ -488,34 +559,44 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if parent == nil || it == nil {
 		return nil
 	}
-	ts := time.UnixMilli(it.Timestamp)
-	if it.Timestamp == 0 {
-		ts = time.Now()
+	var timestamp time.Time
+	if it.Timestamp != 0 {
+		timestamp = time.UnixMilli(it.Timestamp)
+	}
+	conversationKey := firstNonEmpty(parent.ConversationKey, parent.ConversationID)
+	isGroup := it.IsGroup || parent.IsGroup || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(parent.currentMessageExtra())
+	groupID := firstNonEmpty(it.GroupID, parent.GroupID)
+	if isGroup && groupID == "" {
+		groupID = conversationKey
 	}
 	ev := &model.MessageEvent{
 		EventID:         it.EventID,
-		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, parent.ConversationID, parent.GroupID, parent.SenderID, parent.SenderName, parent.IsGroup),
+		SessionID:       bridgeSessionKey(parent.Channel, parent.AccountID, conversationKey, groupID, parent.SenderID, parent.SenderName, isGroup),
 		BusLLMSessionID: parent.BusLLMSessionID,
 		Channel:         parent.Channel,
 		SenderID:        it.SenderID,
 		SenderName:      it.SenderName,
 		SenderAvatar:    model.TruncateMediaURL(it.SenderAvatar),
+		SenderType:      it.SenderType,
 		ReceiverID:      firstNonEmpty(it.ReceiverID, parent.ReceiverID),
 		MsgType:         it.MsgType,
 		Content:         it.Content,
 		MediaURL:        model.TruncateMediaURL(it.MediaURL),
-		ConversationID:  parent.ConversationID,
-		IsGroup:         it.IsGroup || parent.IsGroup,
-		GroupID:         firstNonEmpty(it.GroupID, parent.GroupID),
-		Timestamp:       ts,
+		ConversationID:  conversationKey,
+		ConversationKey: conversationKey,
+		IsGroup:         isGroup,
+		GroupID:         groupID,
+		Timestamp:       timestamp,
 		Extra: map[string]any{
-			"account_id":  parent.AccountID,
-			"bridge":      true,
-			"sender_type": firstNonEmpty(it.SenderType, parent.SenderType),
+			"account_id":        parent.AccountID,
+			"bridge":            true,
+			"sender_type":       it.SenderType,
+			"account_namespace": "channel",
+			"ingress_entry":     "gateway",
 		},
 	}
 	if ev.ReceiverID == "" && it.Direction == "outbound" {
-		ev.ReceiverID = parent.ConversationID
+		ev.ReceiverID = conversationKey
 	}
 	if parent.BusLLMSessionID != "" {
 		ev.Extra["llm_session_id"] = parent.BusLLMSessionID
@@ -529,10 +610,76 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if groupName := firstNonEmpty(it.GroupName, parent.GroupName); groupName != "" {
 		ev.Extra["group_name"] = groupName
 	}
-	// 会话级 history 帧的 Extra 取自帧顶层消息 parent（HistoryItem 无独立 Extra 字段），
-	// 透传规则与 ToEvent 完全一致（applyIngestExtra 统一处理）。
-	applyIngestExtra(ev, parent.Extra)
+	applyIngestExtra(ev, it.Extra)
+	frameExtra := make(map[string]any, len(parent.Extra))
+	for key, value := range parent.Extra {
+		if key == "direction_observed" || key == "direction_source" {
+			continue
+		}
+		if _, exists := ev.Extra[key]; exists && allowIngestExtraKey(key) {
+			continue
+		}
+		frameExtra[key] = value
+	}
+	applyIngestExtra(ev, frameExtra)
 	return ev
+}
+
+func sagexConversationIsGroup(extra map[string]any) bool {
+	rawEvent, _ := extra["raw_event"].(map[string]any)
+	conversation, _ := rawEvent["conversation"].(map[string]any)
+	conversationType, _ := conversation["type"].(string)
+	switch strings.ToLower(strings.TrimSpace(conversationType)) {
+	case "group", "groupchat", "group_chat":
+		return true
+	default:
+		return false
+	}
+}
+
+func sagexConversationTitle(extra map[string]any) string {
+	rawEvent, _ := extra["raw_event"].(map[string]any)
+	conversation, _ := rawEvent["conversation"].(map[string]any)
+	title, _ := conversation["title"].(string)
+	return strings.TrimSpace(title)
+}
+
+func sagexSenderName(extra map[string]any) string {
+	rawEvent, _ := extra["raw_event"].(map[string]any)
+	message, _ := rawEvent["message"].(map[string]any)
+	sender, _ := message["sender"].(string)
+	if sender = strings.TrimSpace(sender); sender != "" {
+		return sender
+	}
+	notification, _ := rawEvent["raw_notification"].(map[string]any)
+	ticker, _ := notification["ticker_text"].(string)
+	return sagexTickerSender(ticker)
+}
+
+func sagexTickerSender(ticker string) string {
+	ticker = strings.TrimSpace(ticker)
+	if strings.HasPrefix(ticker, "[") {
+		if bracketIndex := strings.Index(ticker, "]"); bracketIndex >= 0 {
+			ticker = strings.TrimSpace(ticker[bracketIndex+1:])
+		}
+	}
+	segments := strings.Split(ticker, ": ")
+	switch {
+	case len(segments) >= 3:
+		return strings.TrimSpace(segments[len(segments)-2])
+	case len(segments) == 2:
+		return strings.TrimSpace(segments[0])
+	default:
+		return ""
+	}
+}
+
+func cleanSagexTitle(title string) string {
+	title = strings.TrimSpace(title)
+	if suffixIndex := strings.LastIndex(title, "("); suffixIndex > 0 && strings.HasSuffix(title, "消息)") {
+		return strings.TrimSpace(title[:suffixIndex])
+	}
+	return title
 }
 
 // duplicateOutcomePrefixes 服务端「这条已处理过」的**结论短语**，按前缀认。
