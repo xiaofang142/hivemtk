@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 生命周期测试显式提供已确认许可；真实模块隔离由 bridge_lead_module_test 覆盖。
 func bridgeLeadFixturePermission(context.Context) (bool, error) { return true, nil }
 
 func TestBridgeLeadWorker_PersistsTerminalOutcomes(t *testing.T) {
@@ -105,7 +104,6 @@ func TestBridgeLeadWorker_IsBoundedAndStops(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("worker未释放执行槽位")
 	}
-	// 已经进入running的取消不恢复pending；后台服务自身另有唯一关闭生命周期。
 	lifecycle := NewBridgeLeadWorker(repository.NewBridgeLeadTaskRepository(database), func(ctx context.Context, _ *model.MessageHub) error { <-ctx.Done(); return ctx.Err() }, bridgeLeadFixturePermission)
 	if err := lifecycle.Start(ctx); err != nil {
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// XianyuCardStatsService 闲鱼卡片统计服务接口
 type XianyuCardStatsService interface {
 	GetCardStats(ctx context.Context, cardID uint, startDate, endDate string) (*dto.XianyuCardStatsResponse, error)
 	GetOverallStats(ctx context.Context, startDate, endDate string) (*dto.XianyuCardOverallStatsResponse, error)
@@ -23,7 +22,6 @@ type xianyuCardStatsService struct {
 	repo repository.XianyuCardStatsRepository
 }
 
-// NewXianyuCardStatsService 创建闲鱼卡片统计服务
 func NewXianyuCardStatsService(db any) XianyuCardStatsService {
 	gormDB := repository.AsGormDB(db)
 	return &xianyuCardStatsService{

@@ -15,7 +15,6 @@ import (
 var ErrCapabilityCollectionUnavailable = errors.New("capability collection unavailable")
 var ErrCapabilityCollectionInvalid = errors.New("capability observation identity invalid")
 
-// CapabilityCollector 仅由可信服务端适配器实现，不能由请求正文注册或替换。
 type CapabilityCollector interface {
 	CurrentCapabilityContract(context.Context, capregistry.CellKey) (string, error)
 	CollectCapability(context.Context, capregistry.CellKey, capregistry.CapabilitySource, model.MerchantConnection) (CapabilityObservation, error)
@@ -54,7 +53,6 @@ func validCapabilityCollectionSource(carrier, source string) bool {
 		carrier == capregistry.ModeAPIAdapter && source == capregistry.SubmissionSourceAfterSale
 }
 
-// Collect 在事务外采证，持久化时仓储重新核对连接，避免慢响应恢复过期授权。
 func (s *capabilityCollectionService) Collect(ctx context.Context, key capregistry.CellKey, source capregistry.CapabilitySource) error {
 	id, ok := tenant.FromContext(ctx)
 	definition, found := capregistry.FindCellDefinition(key.Product, key.Region, key.Action, key.Carrier)
