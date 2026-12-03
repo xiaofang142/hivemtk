@@ -1,8 +1,3 @@
-// collection_job_tenant_test.go 催收任务的租户扇出契约（T-P7-03 / 实体审查 #44）。
-//
-// 改前 loop 拿装配点的 context.Background() 直接跑 RunOnce：bills 是租户表，
-// on 模式下 ScanOverdue 每轮都撞「需要租户上下文」——单机（off）全绿，SaaS 里
-// 催收整条腿静默空转。这条用例钉住「一轮必须逐租户执行、每个租户拿到自己的 ctx」。
 package service
 
 import (

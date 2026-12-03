@@ -1,9 +1,3 @@
-// community_tenant_test.go 社群 service 层的租户契约与新增业务规则（实体 #62 审计补充）。
-//
-// 判重与「群组必须存在」是业务规则，已从仓储搬到 service。本文件锁住：
-//  1. 加成员前必须能在**调用方租户内**看到该群组，否则拒绝（不产生孤儿成员）；
-//  2. 列表与统计只反映本租户的数据；
-//  3. 统计结果直接来自仓储的类型化结构，不再有 map 类型断言。
 package service
 
 import (
@@ -52,7 +46,6 @@ func TestCommunityService_AddMemberRequiresVisibleGroup(t *testing.T) {
 		t.Fatalf("A 建群失败: %v", err)
 	}
 
-	// B 看不到 A 的群：不能往里面加人。
 	_, err = svc.AddMember(ctxB, &dto.AddCommunityMemberRequest{
 		GroupID: group.ID, Name: "越界成员", Username: "intruder", Role: "member",
 	})
@@ -60,7 +53,6 @@ func TestCommunityService_AddMemberRequiresVisibleGroup(t *testing.T) {
 		t.Fatalf("跨租户加成员应报「社群不存在」，err=%v", err)
 	}
 
-	// 群组完全不存在时同样拒绝。
 	_, err = svc.AddMember(ctxA, &dto.AddCommunityMemberRequest{
 		GroupID: "missing-group", Name: "孤儿", Username: "orphan", Role: "member",
 	})
@@ -116,7 +108,6 @@ func TestCommunityService_ListsAndStatsAreTenantScoped(t *testing.T) {
 		t.Errorf("A 的统计不正确: %+v", statsA)
 	}
 
-	// 同租户内同名用户名仍被 service 判重。
 	if _, err := svc.AddMember(ctxA, &dto.AddCommunityMemberRequest{
 		GroupID: group.ID, Name: "重复", Username: "user-a", Role: "member",
 	}); err == nil || !strings.Contains(err.Error(), "该用户名已在群组中") {

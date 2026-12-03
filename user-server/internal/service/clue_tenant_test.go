@@ -1,8 +1,3 @@
-// clue_tenant_test.go Register 的 (type, account) 去重必须在租户内生效（实体 #60 审计补充）。
-//
-// 去重从仓储搬到 service 层之后，「重复数据」的判据变成一次显式查询。这条用例钉住：
-// 同租户重复被拒、另一租户同名账号照常入库 —— 判据漏掉租户谓词时，B 租户的
-// 同一联系人会被 A 租户的行判成重复而整批丢失。
 package service
 
 import (
@@ -57,8 +52,6 @@ func TestClueService_RegisterDedupIsTenantScoped(t *testing.T) {
 	}
 }
 
-// TestClueService_RegisterAllowsEmptyAccount 空 account 不参与去重：
-// 否则同类型下第二条起的所有空账号线索都会被判成「重复数据」丢掉。
 func TestClueService_RegisterAllowsEmptyAccount(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() {
