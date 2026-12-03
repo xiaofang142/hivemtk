@@ -2,7 +2,6 @@ package service
 
 import "testing"
 
-// 多 scope 回写必须使用预占时确定的最小 scope token，不依赖数据库返回顺序。
 func TestReachQuotaVerifyTokenUsesDeterministicFirstScope(t *testing.T) {
 	m := &ReachQuotaManager{}
 	rows := []quotaIntentRef{

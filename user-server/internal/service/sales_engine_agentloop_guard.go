@@ -38,7 +38,6 @@ func agentLoopDriftFactor() float64 {
 
 var agentLoopMaxTotalCostUSD = 0.50
 
-// SetAgentLoopMaxTotalCostUSD 注入美元成本预算；≤0 时保持默认
 func SetAgentLoopMaxTotalCostUSD(usd float64) {
 	if usd <= 0 {
 		return

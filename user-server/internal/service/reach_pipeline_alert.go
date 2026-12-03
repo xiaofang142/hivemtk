@@ -1,7 +1,5 @@
 package service
 
-// reach_pipeline_alert.go 任务终态告警回调：hook 注入、panic 安全触发与 HTTP webhook 实现。
-
 import (
 	"bytes"
 	"context"
