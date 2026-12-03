@@ -412,89 +412,6 @@ func (s *Service) processRuleTarget(ctx context.Context, hub *model.MessageHub) 
 	return target
 }
 
-func (s *Service) processLeadAgentID(ctx context.Context, hub *model.MessageHub) uint {
-	if s == nil || hub == nil {
-		return 0
-	}
-	scope, err := s.historyScope(ctx, hub)
-	if err != nil || scope == nil {
-		return 0
-	}
-	return scope.leadMiningAgentID
-}
-
-func buildDegradedJudgement(jctx *LeadJudgeContext, cfg *model.LeadMiningConfig, judgeErr error) *LeadJudgement {
-	if jctx == nil || cfg == nil {
-		return nil
-	}
-	signals := 0
-	keywords := make([]string, 0)
-	for _, h := range jctx.Hits {
-		if h.Type != "keyword" && h.Type != "semantic" {
-			continue
-		}
-		if !h.Complete || h.Degraded {
-			continue
-		}
-		if n, _ := h.Payload["match_count"].(int); n > 0 {
-			signals += n
-			if matched, ok := h.Payload["matched"].([]map[string]any); ok {
-				for _, m := range matched {
-					if kw, _ := m["keyword"].(string); kw != "" {
-						keywords = append(keywords, kw)
-					}
-				}
-			}
-		}
-	}
-	if signals == 0 {
-		return nil
-	}
-	var reactOutcome *LeadReactOutcome
-	var reactErr *leadReactJudgeError
-	if errors.As(judgeErr, &reactErr) && reactErr.react != nil {
-		reactOutcome = reactErr.react
-	}
-	score := 60
-	if cfg.MinIntentScore > score {
-		score = cfg.MinIntentScore
-	}
-	if score > leadMiningHighOpportunity-1 {
-		score = leadMiningHighOpportunity - 1
-	}
-	reason := "二次 LLM 不可用，基于关键词/语义命中降级判定；证据不完整，需人工复核"
-	if judgeErr != nil {
-		reason += fmt.Sprintf("（%v）", judgeErr)
-	}
-	return &LeadJudgement{
-		IsLead:          true,
-		IntentScore:     score,
-		ClueType:        "待分类",
-		MatchedKeywords: dedupeLeadStrings(keywords),
-		MatchedTags:     []string{"LLM降级判定"},
-		Summary:         "LLM 不可用时由本地命中生成的降级线索",
-		Confidence:      0.4,
-		Reason:          reason,
-		LeadRole:        "unknown",
-		Degraded:        true,
-		ReactOutcome:    reactOutcome,
-	}
-}
-
-func dedupeLeadStrings(in []string) []string {
-	seen := make(map[string]bool, len(in))
-	out := make([]string, 0, len(in))
-	for _, v := range in {
-		v = strings.TrimSpace(v)
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
-	}
-	return out
-}
-
 func (s *Service) loadConfig(ctx context.Context) *model.LeadMiningConfig {
 	tenantID, ok := tenant.FromContext(ctx)
 	if !ok {
@@ -586,38 +503,6 @@ func (s *Service) loadHistoryHubs(ctx context.Context, hub *model.MessageHub) []
 	return hubs
 }
 
-func (s *Service) fetchHistoryEvidence(ctx context.Context, hub *model.MessageHub) []model.MessageHub {
-	hubs := s.loadHistoryHubs(ctx, hub)
-	return append(hubs, *hub)
-}
-
-func (s *Service) fetchHistoryDB(ctx context.Context, hub *model.MessageHub) []llm.ChatMessage {
-	hubs := s.loadHistoryHubs(ctx, hub)
-	msgs := make([]llm.ChatMessage, 0, len(hubs))
-	for _, h := range hubs {
-		c := strings.TrimSpace(h.Content)
-		if c == "" {
-			continue
-		}
-		role := "user"
-		speaker := strings.TrimSpace(h.SenderName)
-		if speaker == "" {
-			speaker = strings.TrimSpace(h.SenderID)
-		}
-		if h.Direction == "outbound" {
-			role = "assistant"
-		}
-		if hub.IsGroup {
-			if speaker != "" {
-				c = fmt.Sprintf("[%s] %s", speaker, c)
-			}
-			role = "user"
-		}
-		msgs = append(msgs, llm.ChatMessage{Role: role, Content: c})
-	}
-	return msgs
-}
-
 func leadMiningEvidenceJSON(hub *model.MessageHub, jd *LeadJudgement, jctx *LeadJudgeContext) string {
 	rows := make([]map[string]any, 0, 4)
 	if jctx != nil && jctx.Evidence != nil {
@@ -659,49 +544,6 @@ func leadMiningUserInfo(c *model.Customer, hub *model.MessageHub) string {
 	return string(b)
 }
 
-func (s *Service) tryConvertToOpportunity(ctx context.Context, clueID string, customer *model.Customer, jd *LeadJudgement) {
-	conv := GlobalOpportunityConverter()
-	if !conv.Available() {
-		logger.Debugf("[lead-mining] 商机竖未装配，线索 %s 不转商机（检查 app.InitOpportunityRuntime）", clueID)
-		return
-	}
-	res, err := conv.ConvertFromClue(ctx, OpportunityConversion{
-		ClueID:     clueID,
-		CustomerID: customer.ID,
-		OneID:      customer.UnifiedID,
-		LeadScore:  jd.IntentScore,
-		Confidence: jd.Confidence,
-	})
-	if err != nil {
-		logger.Warnf("[lead-mining] 线索 %s 转商机未完成: %v", clueID, err)
-		return
-	}
-	if res.Created && res.AuditError != "" {
-		logger.Warnf("[lead-mining] 商机 %s 已建但审计缺失: %s", res.Opportunity.ID, res.AuditError)
-	}
-}
-
-func (s *Service) notifyLeadDiscovery(ctx context.Context, clue *model.Clue, jd *LeadJudgement) {
-	if clue == nil || jd == nil {
-		return
-	}
-	if clue.Status == "candidate" {
-		logger.Debugf("[lead-mining] 待审线索 %s 跳过负责人通知", clue.ID)
-		return
-	}
-	if s.notifier == nil {
-		logger.Debugf("[lead-mining] 通知出口未装配，线索 %s 跳过负责人推送", clue.ID)
-	} else if err := s.notifier.NotifyOwner(ctx, ArchiveClueInput{
-		ClueID:          clue.ID,
-		CustomerID:      clue.CustomerID,
-		SourceChannel:   clue.SourceChannel,
-		SourceAccountID: clue.SourceAccountID,
-		Summary:         clue.Summary,
-	}, clue.CustomerID); err != nil {
-		logger.Warnf("[lead-mining] 配置路由推送负责人失败 clue=%s: %v", clue.ID, err)
-	}
-}
-
 func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 	p := strings.ToLower(strings.TrimSpace(platform))
 	id := strings.TrimSpace(senderID)
@@ -725,51 +567,6 @@ func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 		scope = "unknown"
 	}
 	return fmt.Sprintf("lm:%s:%s:%s", p, scope, id)
-}
-
-func (s *Service) resolveCustomer(ctx context.Context, platform, sourceAccountID, senderID, name string) (*model.Customer, error) {
-	if platform == "" || senderID == "" {
-		return nil, fmt.Errorf("无客户身份标识")
-	}
-	legacyKey := "lm:" + platform + ":" + senderID
-	scoped := strings.TrimSpace(sourceAccountID) != ""
-	unifiedID := leadMiningUnifiedIDFor(platform, sourceAccountID, senderID)
-	if unifiedID == "" {
-		unifiedID = legacyKey
-	}
-	if c, gerr := s.custRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && c != nil {
-		if name != "" && c.Name == "" {
-			c.Name = name
-			_ = s.custRepo.Update(ctx, c)
-		}
-		return c, nil
-	}
-	if !scoped {
-		if c, gerr := s.custRepo.GetByUnifiedID(ctx, legacyKey); gerr == nil && c != nil {
-			if name != "" && (c.Name == "" || c.Name == legacyKey) {
-				c.Name = name
-				_ = s.custRepo.Update(ctx, c)
-			}
-			return c, nil
-		}
-	}
-	candidate := &model.Customer{Name: name}
-	applyLeadMiningIdentity(candidate, platform, senderID)
-	candidate.UnifiedID = unifiedID
-	candidate.SourceChannel = platform
-	candidate.SourceAccountID = sourceAccountID
-	if cerr := s.custRepo.Create(ctx, candidate); cerr != nil {
-		if c2, g2 := s.custRepo.GetByUnifiedID(ctx, unifiedID); g2 == nil && c2 != nil {
-			return c2, nil
-		}
-		if !scoped && unifiedID != legacyKey {
-			if c2, g2 := s.custRepo.GetByUnifiedID(ctx, legacyKey); g2 == nil && c2 != nil {
-				return c2, nil
-			}
-		}
-		return nil, cerr
-	}
-	return candidate, nil
 }
 
 func applyLeadMiningIdentity(c *model.Customer, platform, senderID string) {
