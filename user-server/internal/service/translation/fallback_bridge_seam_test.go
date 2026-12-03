@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// TestDeeplTimeoutSeam DeepL 超时的接线三格。
 func TestDeeplTimeoutSeam(t *testing.T) {
 	restore := deeplTimeoutProvider
 	t.Cleanup(func() { deeplTimeoutProvider = restore })

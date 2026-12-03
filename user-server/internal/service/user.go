@@ -259,7 +259,6 @@ func (s *userService) Login(ctx context.Context, req *dto.LoginRequest) (*dto.Lo
 	if v, err := strconv.ParseUint(user.ID, 10, 64); err == nil {
 		userIDUint = uint(v)
 	}
-	// 租户归属取用户行实际 tenant_id（T031）
 	tid := user.TenantID
 	if tid == 0 {
 		tid = tenant.DefaultTenantID

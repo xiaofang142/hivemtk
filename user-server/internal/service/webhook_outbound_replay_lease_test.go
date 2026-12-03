@@ -127,7 +127,6 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 					tx.AddError(errors.New("合成读取故障"))
 					return
 				}
-				// 模拟查询刚返回时租约已到期，不靠延长测试等待或放宽生产预算。
 				if current, ok := tx.Statement.Dest.(*model.DelayedOutboundReply); ok {
 					expired := time.Now().Add(-time.Nanosecond)
 					current.LeaseUntil = &expired
