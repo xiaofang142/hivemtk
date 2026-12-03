@@ -171,7 +171,6 @@ func TestSignalCollector_RAGQual_PartialCoverage(t *testing.T) {
 		{Score: 0.6},
 		{Score: 0.4},
 	}
-	// 期望 5 条、只召回 3 条 ⇒ 覆盖率 0.6，均值 0.6 ⇒ 0.36。
 	got, _ := c.computeRAGQual(&dto.SignalCollectionInput{RAGChunks: chunks, RAGTopK: 5})
 	if !approxEqual(got, 0.36) {
 		t.Errorf("部分覆盖 RAGQual 应为 0.36, got %v", got)
