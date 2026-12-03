@@ -42,7 +42,7 @@ test('public endpoint examples distinguish registered Bridge routes from the unm
   assert.ok(!/\.(?:POST|GET)\("[^"\n]*outbox\/commit"/.test(router))
   assert.ok(!router.includes('NewBridgeOutboundController('))
   assert.ok(!/Group\("\/channelbus"\)/.test(router))
-  assert.ok(docs.includes('当前路由与契约缺口'))
+  assert.ok(docs.includes('API 接入约束'))
   assert.ok(docs.includes('尚未注册 HTTP 路由'))
   assert.ok(docs.includes('POST /api/bridge/gateway'))
   assert.ok(!docs.includes('POST /api/channelbus/gateway'))

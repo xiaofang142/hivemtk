@@ -1,5 +1,6 @@
 <script setup>
 import { useSiteContact } from '../composables/useSiteContact.js'
+import { CLOUD_URL } from '../config/content.js'
 
 const { wechatId, wechatQrURL, email, phone, serviceHours } = useSiteContact()
 
@@ -16,6 +17,7 @@ const productLinks = [
 ]
 
 const resourceLinks = [
+  { label: '在线体验', href: CLOUD_URL },
   { label: '部署指南', href: '/deploy' },
   { label: '核心能力', href: '/features' },
   { label: '常见问题', href: '/faq' },
@@ -31,7 +33,7 @@ const legalLinks = [
     <div class="container footer-inner">
       <div class="footer-brand">
         <div class="brand-name">HiveMTK</div>
-        <p class="brand-desc">{{ $t('HiveMTK 用户端技术文档与产品说明以当前代码仓库可核对事实为准。') }}</p>
+        <p class="brand-desc">{{ $t('连接渠道、客户与会话，按需组合企业私域运营能力。') }}</p>
         <div class="repo-links">
           <a v-for="r in repoLinks" :key="r.label" :href="r.href" target="_blank" rel="noopener noreferrer" class="repo-link">
             <span class="repo-label">{{ r.label }}</span>
@@ -65,7 +67,6 @@ const legalLinks = [
     </div>
     <div class="container footer-bottom">
       <span>© 2026 HiveMTK. AGPL-3.0.</span>
-      <span>{{ $t('基于当前代码仓库可核对事实展示。') }}</span>
     </div>
   </footer>
 </template>

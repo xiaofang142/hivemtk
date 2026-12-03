@@ -120,7 +120,7 @@ function navigate(href) {
             >{{ l.label }}</button>
           </div>
         </div>
-        <a class="btn btn-primary nav-cta" :href="nav.cta.href" @click.prevent="navigate(nav.cta.href)">{{ nav.cta.label }}</a>
+        <a class="btn btn-primary nav-cta" :href="nav.cta.href">{{ nav.cta.label }}</a>
         <button class="mobile-toggle" type="button" :aria-expanded="mobileOpen ? 'true' : 'false'" :aria-controls="mobileMenuId" @click="mobileOpen = !mobileOpen">
           <span></span><span></span><span></span>
         </button>
@@ -136,7 +136,7 @@ function navigate(href) {
         :class="{ active: isActive(l.href) }"
         @click.prevent="navigate(l.href)"
       >{{ l.label }}</a>
-      <a class="btn btn-primary mobile-cta" :href="nav.cta.href" @click.prevent="navigate(nav.cta.href)">{{ nav.cta.label }}</a>
+      <a class="btn btn-primary mobile-cta" :href="nav.cta.href">{{ nav.cta.label }}</a>
     </div>
   </header>
 </template>
