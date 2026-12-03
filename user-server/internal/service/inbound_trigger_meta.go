@@ -5,11 +5,12 @@ import "time"
 type TriggerInboundOption func(*TriggerInboundMeta)
 
 type TriggerInboundMeta struct {
-	SenderName       string
-	IsGroup          bool
-	GroupID          string
-	GroupName        string
-	AccountNamespace string
+	SenderName            string
+	IsGroup               bool
+	GroupID               string
+	GroupName             string
+	AccountNamespace      string
+	processingLockClaimed bool
 
 	SessionWebhook          string
 	SessionWebhookExpiredAt int64
@@ -97,4 +98,8 @@ func (m *TriggerInboundMeta) EffectiveSentAt(fallback time.Time) time.Time {
 
 func WithAccountNamespace(ns string) TriggerInboundOption {
 	return func(m *TriggerInboundMeta) { m.AccountNamespace = ns }
+}
+
+func withProcessingLockClaimed() TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.processingLockClaimed = true }
 }

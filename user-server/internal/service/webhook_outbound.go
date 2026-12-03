@@ -700,6 +700,7 @@ func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutbound
 // 重放 worker 只能记一句"无渠道错误"，失败轨迹与类别就此丢失。
 // 调用方据 sendErr 决定是否进入持久化重试通道（只重试 Retryable 的那批）。
 func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard) (sent bool, sendErr error) {
+	conversationScope := inboxScopeForChannelAccount(string(channel), accountID)
 	ctxTenantID, _ := tenant.FromContext(ctx)
 	if hubMsg == nil && p != nil {
 		conversationID := strings.TrimSpace(p.ChatID)
@@ -835,13 +836,14 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		if s.ingressSvc == nil || hubMsg == nil || hubMsg.ConversationID == "" {
 			return
 		}
-		s.ingressSvc.ReleaseAIProcessingFlag(ctx, hubMsg.ConversationID)
+		cleanupCtx := context.WithoutCancel(ctx)
+		s.ingressSvc.ReleaseAIProcessingFlag(cleanupCtx, hubMsg.ConversationID, conversationScope)
 		if isDelayedReplay(ctx) {
 			return
 		}
 		// SafeGo：出站消息链上的补触发 panic 不能击穿进程
 		utils.SafeGo(ctx, "outbound.recheck_unreplied", func(_ context.Context) {
-			s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), hubMsg.ConversationID, "")
+			s.ingressSvc.RecheckUnrepliedAndTrigger(cleanupCtx, hubMsg.ConversationID, "", conversationScope)
 		})
 	}()
 	// sender 只负责 transport；先确认渠道实现，再建立 canonical pending 行。

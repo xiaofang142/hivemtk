@@ -328,16 +328,22 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}()
 
-	handedOff := false
-	if conversationID != "" {
+	meta := &TriggerInboundMeta{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(meta)
+		}
+	}
+	generationStarted := false
+	if meta.processingLockClaimed && conversationID != "" {
 		ingress := s.ingressSvc
 		if ingress == nil {
 			ingress = GlobalInboxIngressService()
 		}
 		if ingress != nil {
 			defer func() {
-				if !handedOff {
-					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
+				if !generationStarted {
+					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID, inboxScopeForChannelAccount(channel, accountID))
 				}
 			}()
 		}
@@ -355,13 +361,6 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 	if eventID != "" && s.isDuplicate(ctx, eventID) {
 		logger.Ctx(ctx).Debug().Str("event_id", eventID).Msg("[Webhook] TriggerInboundAI duplicate, skip")
 		return
-	}
-
-	meta := &TriggerInboundMeta{}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(meta)
-		}
 	}
 
 	ctx, err := s.accountReplyContext(ctx, AccountMessageScope{
@@ -425,7 +424,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}
 	hubMsg := newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID, meta)
-	handedOff = s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
+	generationStarted = s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
 }
 
 func newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID string, meta *TriggerInboundMeta) *model.MessageHub {

@@ -12,6 +12,7 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
@@ -215,6 +216,39 @@ func TestRunAIGeneration_ReleasesAILock_OnSemaphoreTimeout(t *testing.T) {
 	v, err := ingress.cache.Get(context.Background(), key)
 	if err == nil && v == "1" {
 		t.Fatal("修复目标未达成：sem 超时跳过后 AI 处理锁未释放")
+	}
+}
+
+func TestRunAIGenerationReleasesAccountScopedLockWhenContextIsCanceled(t *testing.T) {
+	memory := cache.NewMemoryCache()
+	t.Cleanup(memory.Close)
+	ingress := &InboxIngressService{cache: memory}
+	scope := repository.MessageHubConversationScope{Platform: string(ChannelWechat), AccountID: "account-scope-test"}
+	ctx, cancel := context.WithCancel(tenant.WithTenantID(context.Background(), 501))
+	cancel()
+	sem := make(chan struct{}, 1)
+	sem <- struct{}{}
+	const conversationID = "conversation-scoped-cancel"
+	lockKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
+	acquired, err := memory.SetNX(ctx, lockKey, "1", time.Minute)
+	if err != nil || !acquired {
+		t.Fatalf("seed scoped AI lock: acquired=%v err=%v", acquired, err)
+	}
+
+	webhook := &WebhookService{replySem: sem, ingressSvc: ingress}
+	webhook.runAIGeneration(
+		ctx,
+		ChannelWechat,
+		scope.AccountID,
+		&ParsedPayload{EventID: "event-scoped-cancel"},
+		&model.MessageHub{Platform: scope.Platform, AccountID: scope.AccountID, ConversationID: conversationID},
+		&IncomingContext{},
+		nil,
+	)
+
+	locked, err := memory.Exists(tenant.BackgroundWithTenant(ctx), lockKey)
+	if err != nil || locked {
+		t.Fatalf("canceled AI generation must release its scoped lock: locked=%v err=%v", locked, err)
 	}
 }
 

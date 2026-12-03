@@ -957,9 +957,13 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Int("content_len", len(aiContent)).
 			Msg("[Inbox] aiTrigger.TriggerInboundAI start")
 
-		if !s.markAIProcessing(ctx, event.ConversationID, inboxScopeForEvent(event)) {
+		proceed, processingLockClaimed := s.markAIProcessingWithOwnership(ctx, event.ConversationID, inboxScopeForEvent(event))
+		if !proceed {
 			s.recordAITriggerDecision(ctx, event, "skipped", "ai_processing_locked")
 			return
+		}
+		if processingLockClaimed {
+			opts = append(opts, withProcessingLockClaimed())
 		}
 		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, event.EventID, opts...)
 		s.recordAITriggerDecision(ctx, event, "queued", "ok")
@@ -967,7 +971,11 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 }
 
 func inboxScopeForEvent(event *model.MessageEvent) repository.MessageHubConversationScope {
-	return repository.MessageHubConversationScope{Platform: event.Channel, AccountID: strings.TrimSpace(resolveAccountID(event))}
+	return inboxScopeForChannelAccount(event.Channel, resolveAccountID(event))
+}
+
+func inboxScopeForChannelAccount(channel, accountID string) repository.MessageHubConversationScope {
+	return repository.MessageHubConversationScope{Platform: channel, AccountID: strings.TrimSpace(accountID)}
 }
 
 func inboxConversationKey(ctx context.Context, prefix, conversationID string, scopes ...repository.MessageHubConversationScope) string {
@@ -980,11 +988,16 @@ func inboxConversationKey(ctx context.Context, prefix, conversationID string, sc
 }
 
 func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) bool {
+	proceed, _ := s.markAIProcessingWithOwnership(ctx, conversationID, scopes...)
+	return proceed
+}
+
+func (s *InboxIngressService) markAIProcessingWithOwnership(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) (proceed, claimed bool) {
 	if len(scopes) > 0 && (scopes[0].Platform == "" || scopes[0].AccountID == "") {
-		return false
+		return false, false
 	}
 	if s.cache == nil || conversationID == "" {
-		return true
+		return true, false
 	}
 	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scopes...)
 	acquired, lerr := s.cache.SetNX(ctx, aiKey, "1", aiProcessingTTL())
@@ -992,14 +1005,14 @@ func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversation
 		logger.Ctx(ctx).Warn().Err(lerr).
 			Str("conv_id", conversationID).
 			Msg("[Inbox] 设置 AI 处理中标记失败（放行本次触发，但可能重复触发）")
-		return true
+		return true, false
 	}
 	if !acquired {
 		logger.Ctx(ctx).Info().
 			Str("conv_id", conversationID).
 			Msg("[Inbox] AI 已在进行中（分布式排他命中），跳过本次触发避免重复回复")
 	}
-	return acquired
+	return acquired, acquired
 }
 
 func (s *InboxIngressService) ReleaseAIProcessingFlag(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) {
