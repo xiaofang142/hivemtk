@@ -20,7 +20,7 @@ func TestPlaceholderMsgTypeRecognizesOnlyExactPlaceholders(t *testing.T) {
 		{"[链接]", model.MsgTypeLink},
 		{"[卡片]", model.MsgTypeCard},
 		{"[位置]", model.MsgTypeLocation},
-		{"[撤回]", ""}, // 系统事件不在中台词表，保持 text
+		{"[撤回]", ""},
 		{"我刚发了一张[图片]，请查收", ""},
 		{"", ""},
 	}
