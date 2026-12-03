@@ -20,7 +20,6 @@ func newDelayedReplayPermission(repo *repository.DelayedOutboundRepository, ingr
 	return delayedReplayPermission{sessions: sessions, messages: messages, ingress: ingress}
 }
 
-// confirm 返回真实会话及旧答案作废事实；未知状态不能被当作允许投递。
 func (p delayedReplayPermission) confirm(ctx context.Context, rec *model.DelayedOutboundReply) (*model.CustomerSession, bool, error) {
 	if ctx == nil || tenant.IsSystemScope(ctx) || rec == nil || p.ingress == nil {
 		return nil, false, errors.New("delayed replay permission unavailable")

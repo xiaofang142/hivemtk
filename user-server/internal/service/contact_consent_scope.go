@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// ScopedConsentChecker 防止一个品牌的同意扩大为另一个品牌或出口的许可。
 type ScopedConsentChecker interface {
 	CheckScopedSendConsent(ctx context.Context, oneID, purpose, channel, brand string) ConsentDecision
 }

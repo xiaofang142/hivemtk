@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// outboundDingTalk 是渠道 DingTalk 的出站实现（specs/024 D1：自 sendOutbound 原样搬迁，行为不变）。
 func (s *WebhookService) outboundDingTalk(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
 
 	webhookURL := ""
