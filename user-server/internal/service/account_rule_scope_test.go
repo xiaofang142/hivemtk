@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// 账号 A 只授权行业甲，账号 B 只授权行业乙：交叉组合必须拒绝。
 func TestAccountRulePairing_CrossAccountIndustryRejected(t *testing.T) {
 	scope := CustomerDataScope{
 		UserID: 7, RestrictedAccounts: true,
@@ -32,7 +31,6 @@ func TestAccountRulePairing_CrossAccountIndustryRejected(t *testing.T) {
 	}
 }
 
-// owner 与 viewer 混合授权：owner 规则只对它自己的账号生效，不能把 viewer 账号也变成 OnlyOwned。
 func TestAccountRulePairing_MixedRoleDoesNotWidenOrNarrow(t *testing.T) {
 	scope := CustomerDataScope{
 		UserID: 7, RestrictedAccounts: true,
@@ -56,7 +54,6 @@ func TestAccountRulePairing_MixedRoleDoesNotWidenOrNarrow(t *testing.T) {
 	}
 }
 
-// 管理员的全局范围不受逐账号配对影响。
 func TestAccountRulePairing_AdminUnaffected(t *testing.T) {
 	scope := CustomerDataScope{UserID: 9, AllAccounts: true}
 	svc := &CustomerPermissionService{}

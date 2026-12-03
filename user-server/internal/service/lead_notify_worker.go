@@ -21,7 +21,6 @@ type LeadNotifyWorkerReport struct {
 	Failed              int   `json:"failed"`
 }
 
-// LeadNotifyWorker 只消费耐久 outbox；即时尝试与后台重试共用 LeadNotifyService.processClaimed。
 type LeadNotifyWorker struct {
 	svc *LeadNotifyService
 }
@@ -71,7 +70,6 @@ func (w *LeadNotifyWorker) RunOnce(ctx context.Context) (LeadNotifyWorkerReport,
 	return report, nil
 }
 
-// ProcessDue 是 RunOnce 的语义别名，供装配与测试使用同一生产入口。
 func (w *LeadNotifyWorker) ProcessDue(ctx context.Context) (LeadNotifyWorkerReport, error) {
 	return w.RunOnce(ctx)
 }
