@@ -92,3 +92,7 @@ PrepareOutbound 的前查、冲突目标、冲突后重读统一为六列账号�
 ### Deviations from Review Assessment
 
 I2 选择审查报告允许的“明确拒绝该形状”，不尝试自动 DROP constraint 或重建 constraint。旧目标索引若由 constraint 支撑，应用启动拒绝；部署前及回退的 schema compatibility gate 也拒绝此状态，契约两侧一致。没有增加清理数据或其它数据库变更路径。
+
+### Verification
+
+本轮真实 PostgreSQL 的 C1/I2 聚焦回归和完整 `internal/pkg/db` 包均通过；旧实现 overlay 对 I2 的拒绝原因断言先失败，错误为 PostgreSQL SQLSTATE `2BP01`。I1 旧 allowlist 隔离 red 确认代码认可的旧三列形状曾被发布器拒绝；更新后部署器全入口 stub 矩阵 27/27 通过。所有数据库测试仅连接专用 `127.0.0.1:8217`，没有生产连接、合并、推送或发布；完整退出码与时长见 `test.md`。
