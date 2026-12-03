@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestDispatchAIGenerationInOrder 同一会话内乱序到达的生成任务必须按 client_seq 升序执行。
 func TestDispatchAIGenerationInOrder(t *testing.T) {
 	seq := int64(2)
 	hub := &model.MessageHub{
@@ -32,7 +31,6 @@ func TestDispatchAIGenerationInOrder(t *testing.T) {
 		}
 	}
 
-	// 故意按 2,1,3 入队，验证worker按序号升序执行。
 	dispatchAIGenerationInOrder(context.Background(), hub, makeRun(2))
 	one := int64(1)
 	hubOne := *hub

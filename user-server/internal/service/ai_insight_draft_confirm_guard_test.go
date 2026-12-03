@@ -1,8 +1,5 @@
 package service
 
-// F-S074-01：Confirm 必须校验确认人非 0，且客户类草稿的动作目标不能偏离草稿实体。
-// 这些用例用 fake repo + 不会触达 DB 的 action type，纯内存完成。
-
 import (
 	"context"
 	"encoding/json"
@@ -14,7 +11,7 @@ import (
 )
 
 type fakeInsightDraftRepoForGuard struct {
-	repository.AIInsightDraftRepository // 嵌入接口：只覆盖 Confirm 用到的两个方法
+	repository.AIInsightDraftRepository
 	draft                              *model.AIInsightDraft
 }
 
@@ -29,7 +26,7 @@ func (f *fakeInsightDraftRepoForGuard) UpdateReview(context.Context, string, str
 
 func s074ConfirmDraft(customerID string) *model.AIInsightDraft {
 	action, _ := json.Marshal(map[string]any{
-		"type":        "unsupported_probe", // 非写动作：守卫被删时 Confirm 会成功返回，便于 mutation 自检
+		"type":        "unsupported_probe",
 		"customer_id": customerID,
 	})
 	return &model.AIInsightDraft{
