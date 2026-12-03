@@ -1,0 +1,12 @@
+{
+  "ruleOrder": "Rule order: account > channel (first enabled rule; discovery stops when neither has an enabled rule)",
+  "missingAgent": "No agent bound; discovery paused. Edit this account to choose a lead discovery agent.",
+  "unavailableAgent": "{name} is unavailable; discovery paused. Edit this account to choose an enabled lead discovery agent.",
+  "missingRule": "No rule; discovery paused",
+  "configureRule": "Edit this account to configure its rule, or configure a channel rule in Lead rules.",
+  "accountScope": "Account",
+  "channelScope": "Channel",
+  "selectEnabledAgent": "Choose an enabled lead discovery agent",
+  "rulesTitle": "Account and channel lead rules",
+  "historicalRule": "Historical configuration; excluded from discovery"
+}

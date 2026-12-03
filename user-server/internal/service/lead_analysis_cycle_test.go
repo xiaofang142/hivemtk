@@ -59,6 +59,8 @@ func cycleServiceFixture(t *testing.T, extraModels ...any) (*Service, *cycleCapt
 			return []model.LeadMiningHit{{Type: "keyword", Complete: true}}, nil
 		},
 	}
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(svc.ruleService.repo,
+		&explicitLeadAgentReader{agent: &model.AIAgent{ID: 9, Status: 1, AgentType: "lead_mining"}})
 	return svc, judge, database, tenant.WithTenantID(context.Background(), 7)
 }
 
@@ -260,7 +262,8 @@ func TestLeadAnalysisProcess_ArchiveAndNotificationCheckpointRollback(t *testing
 		cycleRepo: repository.NewLeadAnalysisCycleRepositoryWithDB(database),
 		hubRepo:   repository.NewMessageHubRepositoryWithDB(database), judge: judge,
 		cfgRepo: svc.cfgRepo, ruleService: svc.ruleService, messageGate: svc.messageGate,
-		hitsProvider: svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier,
+		configResolver: svc.configResolver,
+		hitsProvider:   svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier,
 	}
 	require.NoError(t, restarted.processCycle(ctx, second))
 	require.NoError(t, restarted.processCycle(ctx, second))
@@ -280,4 +283,77 @@ func TestLeadAnalysisProcess_ArchiveAndNotificationCheckpointRollback(t *testing
 	require.Zero(t, notifier.inlineCalls)
 	require.NoError(t, database.WithContext(ctx).First(&cycle, "cycle_id = ?", cycle.CycleID).Error)
 	require.Equal(t, "completed", cycle.Status)
+}
+
+func TestLeadAnalysisProcess_MissingResolverCannotUseLegacyConfig(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t)
+	svc.configResolver = nil
+	svc.cfgRepo = &fakeCfgRepo{cfg: &model.LeadMiningConfig{Enabled: true, Keywords: model.JSONStrings{"采购"}}}
+	require.ErrorContains(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 1, true)), "dependencies unavailable")
+	require.Empty(t, judge.contexts)
+	var receipts int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadAnalysisReceipt{}).Count(&receipts).Error)
+	require.Zero(t, receipts)
+}
+
+type rejectingLegacyLeadConfigRepository struct {
+	fakeCfgRepo
+	reads int
+}
+
+func (r *rejectingLegacyLeadConfigRepository) GetSingleton(context.Context) (*model.LeadMiningConfig, error) {
+	r.reads++
+	return nil, errors.New("legacy configuration must not be read")
+}
+
+func TestLeadAnalysisProcess_NewCycleIgnoresLegacyExecutionFields(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t)
+	legacy := &rejectingLegacyLeadConfigRepository{}
+	svc.cfgRepo = legacy
+	rule := svc.ruleService.repo.(*lmRuleRepoStub).rows["account"]
+	rule.Keywords = nil
+	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 1, true)))
+	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 2, true)))
+	require.Len(t, judge.contexts, 1)
+	require.Zero(t, legacy.reads)
+	var cycle model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).First(&cycle).Error)
+	var policy leadCyclePolicy
+	require.NoError(t, json.Unmarshal([]byte(cycle.PolicyJSON), &policy))
+	require.Empty(t, policy.Config.Keywords)
+	require.Empty(t, policy.Config.Tags)
+	require.Empty(t, policy.Config.Channels)
+	require.Empty(t, policy.Config.Requirement)
+	require.Empty(t, policy.Config.Model)
+	require.Equal(t, 50, policy.Config.MinIntentScore)
+	require.EqualValues(t, 9, policy.Agent.LeadAgentID)
+}
+
+func TestLeadAnalysisProcess_ExistingCycleRetainsFrozenPolicy(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t)
+	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 1, true)))
+	judge.err = errors.New("model unavailable")
+	second := cycleServiceMessage(t, database, ctx, 2, true)
+	require.Error(t, svc.processCycle(ctx, second))
+	var cycle model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).First(&cycle).Error)
+	var frozen leadCyclePolicy
+	require.NoError(t, json.Unmarshal([]byte(cycle.PolicyJSON), &frozen))
+	frozen.Agent = nil
+	frozen.Config = &model.LeadMiningConfig{Enabled: true, Model: "already-frozen-model", MinIntentScore: 73}
+	encoded, err := json.Marshal(frozen)
+	require.NoError(t, err)
+	require.NoError(t, database.WithContext(ctx).Model(&cycle).Updates(map[string]any{
+		"policy_json": string(encoded), "due_at": time.Now().Add(-time.Second),
+	}).Error)
+	judge.err = nil
+	require.NoError(t, svc.processCycle(ctx, second))
+	require.Len(t, judge.contexts, 2)
+	require.NoError(t, database.WithContext(ctx).First(&cycle, "cycle_id = ?", cycle.CycleID).Error)
+	require.Equal(t, "completed", cycle.Status)
+	require.JSONEq(t, string(encoded), cycle.PolicyJSON)
+	var result leadCycleResult
+	require.NoError(t, json.Unmarshal([]byte(cycle.ResultJSON), &result))
+	require.Equal(t, "already-frozen-model", result.Config.Model)
+	require.Equal(t, 73, result.Config.MinIntentScore)
 }

@@ -49,7 +49,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) || strings.TrimSpace(hub.Content) == "" {
 		return nil
 	}
-	if s.cycleRepo == nil || s.judge == nil || s.cfgRepo == nil {
+	if s.cycleRepo == nil || s.judge == nil || s.configResolver == nil {
 		return fmt.Errorf("lead analysis dependencies unavailable")
 	}
 	gate := s.messageGate
@@ -86,28 +86,19 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 			return err
 		}
 	}
-	config := s.loadConfig(ctx)
-	if config == nil {
-		return fmt.Errorf("lead analysis configuration unavailable")
-	}
 	rule, err := s.resolveProcessRule(ctx, hub)
 	if err != nil {
 		return err
 	}
-	if !leadMiningGateFor(config, rule, hub.Platform).enabled {
+	policy := leadCyclePolicy{AgentID: decision.AgentID, Threshold: decision.Threshold, Rule: rule}
+	policy.Agent, err = s.configResolver.Resolve(ctx, s.processRuleTarget(ctx, hub), decision.AgentID)
+	if err != nil {
+		return err
+	}
+	if policy.Agent == nil || !policy.Agent.Enabled {
 		return nil
 	}
-	policy := leadCyclePolicy{AgentID: decision.AgentID, Threshold: decision.Threshold, Config: config, Rule: rule}
-	if s.configResolver != nil {
-		policy.Agent, err = s.configResolver.Resolve(ctx, s.processRuleTarget(ctx, hub), decision.AgentID)
-		if err != nil {
-			return err
-		}
-		if policy.Agent == nil || !policy.Agent.Enabled {
-			return nil
-		}
-		policy.Config = applyLeadMiningSnapshotToConfig(config, policy.Agent)
-	}
+	policy.Config = leadMiningConfigFromSnapshot(policy.Agent)
 	encodedPolicy, err := json.Marshal(policy)
 	if err != nil {
 		return err
@@ -129,6 +120,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 			}
 		}
 	}()
+	policy = leadCyclePolicy{}
 	if err := json.Unmarshal([]byte(cycle.PolicyJSON), &policy); err != nil {
 		return err
 	}

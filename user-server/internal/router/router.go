@@ -8,8 +8,6 @@ import (
 
 	"hivemtk-user/internal/aiagent/agent/tooluse"
 	"hivemtk-user/internal/app"
-	"hivemtk-user/internal/bridge"
-	channelgw "hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/controller"
 	georepo "hivemtk-user/internal/geo/repository"
 	geoservice "hivemtk-user/internal/geo/service"
@@ -33,8 +31,6 @@ import (
 
 var allowedCORSOrigins = parseCORSOrigins(os.Getenv("CORS_ALLOW_ORIGINS_USER"))
 
-var sseAllowedCORSOrigins = parseCORSOrigins(os.Getenv("SSE_CORS_ALLOW_ORIGINS"))
-
 // isLocalEnv 判定是否本地/开发环境（控制 /__debug__/routes 等调试面的注册）。
 //
 // A-15 收口（2026-11-09）：空值一律视为**非本地**（安全默认值）——原实现空值=本地，
@@ -49,43 +45,6 @@ func isLocalEnv() bool {
 		switch v {
 		case "dev", "development", "debug", "test", "local":
 			return true
-		}
-	}
-	return false
-}
-
-func requestScheme(r *http.Request) string {
-	if r == nil {
-		return "https"
-	}
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		return proto
-	}
-	if r.TLS != nil {
-		return "https"
-	}
-	return "http"
-}
-
-func isSameOrigin(origin string, r *http.Request) bool {
-	if origin == "" || r == nil || r.Host == "" {
-		return false
-	}
-	return origin == requestScheme(r)+"://"+r.Host
-}
-
-func sseOriginAllowed(origin string, r *http.Request) bool {
-	if isSameOrigin(origin, r) {
-		return true
-	}
-	if origin == "" {
-		return false
-	}
-	for _, list := range [][]string{sseAllowedCORSOrigins, allowedCORSOrigins} {
-		for _, a := range list {
-			if a == origin {
-				return true
-			}
 		}
 	}
 	return false
@@ -129,15 +88,10 @@ func corsMiddleware(c *gin.Context) {
 			}
 		default:
 
-			fullPath := c.Request.URL.Path
-			if strings.HasSuffix(fullPath, "/outbox/sse") || strings.Contains(fullPath, "outbox/sse") {
-				allow = sseOriginAllowed(origin, c.Request)
-			} else {
-				for _, a := range allowedCORSOrigins {
-					if a == origin {
-						allow = true
-						break
-					}
+			for _, a := range allowedCORSOrigins {
+				if a == origin {
+					allow = true
+					break
 				}
 			}
 		}
@@ -202,10 +156,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	var whatsappCloudSvc *service.WhatsAppCloudService
 	var webhookSvc *service.WebhookService
 	var dingtalkAppSvc *service.DingTalkAppService
-	// T015：三路消息入口共享的归一化投递器（bridge HTTP / channelgw WS / webhook）。
-	// T060：装配 ChannelResolver，归一化信封按识别码补全租户/账号归属。
-	inboundDispatcher := service.NewInboundMessageService()
-	service.AttachInboundResolver(inboundDispatcher, service.NewChannelResolver())
 
 	RegisterFilesRoute(r)
 
@@ -282,8 +232,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		BucketSize: service.GlobalConfigParam().GetInt(context.Background(), "ratelimit", "global_bucket", 20000),
 		Enabled:    true,
 		ExemptPaths: []string{
-			"/api/bridge/ingest",
-			"/api/ws/channel",
+			"/api/channelbus/gateway",
 		},
 	}))
 
@@ -461,8 +410,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// 凭证是渲染时按卡片 ID 签发的 HMAC token，handler 内校验后才写库。
 		setupXianyuCardTrackRoutes(public, gormDB)
 	}
-
-	setupChatPublicWebSocket(r, langResolver)
 
 	setupCardShareRoutes(r, gormDB)
 
@@ -717,8 +664,6 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// T011：租户解析统一走 ChannelResolver（识别码优先 + 旧自证链，歧义拒绝、
 		// 不回落默认租户）。显式注入保证所有 webhook 租户解析共用一个收口。
 		webhookSvc.SetChannelResolver(service.NewChannelResolver())
-		// T015：webhook 入口归一化投递收口。
-		webhookSvc.SetInboundDispatcher(inboundDispatcher)
 		webhookSvc.SetAgentBindingService(context.Background(), channelBindingSvcGlobal)
 		webhookSvc.SetSmartOrchestrator(context.Background(), orchestrator)
 		dingtalkAppSvc = service.NewDingTalkAppService(webhookSvc)
@@ -731,7 +676,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupFeishuRoutes(auth, gormDB)
 
-		bridgeIngressSvc = service.NewInboxIngressService()
+		bridgeIngressSvc = service.NewInboxIngressService(service.NewBridgeAccountOutboundAuthorizer())
 
 		setupWechatRoutes(auth, gormDB, bridgeIngressSvc)
 
@@ -765,46 +710,22 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		}
 
 		bridgeHandler := app.WireBridgeGlobals(gormDB, bridgeIngressSvc)
-		// T015：bridge HTTP 入口归一化投递收口。
-		bridgeHandler.SetInboundDispatcher(inboundDispatcher)
 
 		bridgeIngressSvc.SetBridgeLeadProcessor(bridgeIngressSvc.ProcessBridgeLead)
 
-		bridgeWS := r.Group("/api")
-		bridgeWS.Use(middleware.InitGuard())
+		bus := r.Group("/api/channelbus")
+		bus.Use(middleware.InitGuard())
+		bus.Use(middleware.BridgeIngressGuard())
+		bus.GET("/outbox", bridgeHandler.GetBridgeOutbox)
+		bus.POST("/outbox/ack", bridgeHandler.AckBridgeOutbox)
+		bus.POST("/outbox/commit", controller.NewBridgeOutboundController(bridgeIngressSvc).Commit)
+		bus.POST("/gateway", bridgeHandler.HandleGateway)
+		bus.GET("/gateway", bridgeHandler.GetBridgeOutbox)
 
-		bridgeWS.Use(middleware.BridgeIngressGuard())
-
-		bridgeWS.POST("/bridge/ingest", bridgeHandler.HandleHTTPIngest)
-		bridgeWS.GET("/bridge/outbox", bridgeHandler.GetBridgeOutbox)
-		bridgeWS.POST("/bridge/outbox/ack", bridgeHandler.AckBridgeOutbox)
-		// 统一渠道网关（identify_code only）：同一地址上报/下发/ack
-		bridgeWS.POST("/bridge/gateway", bridgeHandler.HandleGateway)
-		bridgeWS.GET("/bridge/gateway", bridgeHandler.GetBridgeOutbox)
-
-		// B1-a：选择器健康上报。挂在桥接组里（只认实例级桥接凭证），与读判定结果
-		// 的 GET 分开——见 controller.BridgeSelectorHealthController 文件头。
 		selectorHealthCtrl := controller.NewBridgeSelectorHealthController(
 			service.NewSelectorHealthService(repository.NewBridgeSelectorHealthRepository(gormDB)))
-		bridgeWS.POST("/bridge/selector-health", selectorHealthCtrl.Ingest)
-
-		bridgeWS.GET("/bridge/outbox/sse", bridgeHandler.HandleOutboxSSE)
-		bridgeWS.GET("/bridge/outbox/wake", controller.NewBridgeOutboxWakeController(service.GlobalBridgeOutboxWake).Stream)
-
-		bridgeWS.GET("/bridge/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
-
-		sagexUploadSvc := service.NewSageXUploadService(
-			repository.NewSageXInstallationRepository(),
-			repository.NewSageXEventReceiptRepository(),
-			bridgeIngressSvc,
-		)
-		// T059：SageX 上报可用渠道识别码反查租户/账号（与安装凭证交叉校验）。
-		sagexUploadSvc.SetChannelResolver(service.NewChannelResolver())
-		sagexCtrl := controller.NewSageXUploadController(sagexUploadSvc)
-		sagexGroup := r.Group("/api")
-		sagexGroup.Use(middleware.InitGuard())
-		sagexGroup.POST("/integrations/sagex/upload", sagexCtrl.Upload)
-		sagexGroup.POST("/integrations/sagex/bootstrap", sagexCtrl.Bootstrap)
+		bus.POST("/selector-health", selectorHealthCtrl.Ingest)
+		bus.GET("/capabilities", controller.NewBridgeCapabilitiesController().GetCapabilities)
 
 		// MCP 工具调用入口单独一条门：它挂在桥接组里时，BRIDGE_INGEST_AUTH=off 这条
 		// 「内网扩展可不带凭证上报」的逃生阀会把**服务端工具调用**一起放开，
@@ -817,24 +738,13 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		mcpGroup.Use(middleware.MCPGuard(tenantCodeResolver))
 		mcpGroup.POST("/mcp", controller.NewMCPController().Handle)
 
-		channelPipeline := channelgw.NewPipeline(bridgeIngressSvc)
-		// T015：channelgw 入口归一化投递收口（不改 IngressPipeline 接口）。
-		channelgw.AttachInboundDispatcher(channelPipeline, inboundDispatcher)
-		channelWSTransport := channelgw.NewWSTransport(channelPipeline, channelgw.Default)
-		// 渠道 WS 的归属只能由 register 帧的 (channel, account_id) 自证；解析函数住在
-		// bridge 包，而 bridge 已经 import channelgw——反向依赖会成环，所以在这里接线。
-		channelWSTransport.TenantBinder = bridge.BridgeTenantForRequest
-		bridgeWS.GET("/ws/channel", channelWSTransport.HandleWS)
-
 		tracing.Init(gormDB)
 		tooluse.ToolTraceSink = tracing.ReportToolCall
 
 		bridgeAccountCtrl := controller.NewBridgeAccountController()
 		bridgeAccountCtrl.RegisterRoutes(auth)
 
-		// B1-a 读侧：运营面看判定结果（登录态）。与上面 bridgeWS 里的 POST 上报口
-		// 刻意挂在不同组：扩展凭证不该读得到「全渠道健康度」这张运营表。
-		auth.GET("/bridge/selector-health", selectorHealthCtrl.List)
+		auth.GET("/channelbus/selector-health", selectorHealthCtrl.List)
 
 		// 桥接扩展安装包下载口：浏览器扩展不上架商店，平台运营上传、租户在此下载。
 		// 平台关闭时该服务返回"当前部署未接入平台"，不是 500。
@@ -842,13 +752,16 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			service.NewBridgeExtensionService(platform.NewPlatformAPIClient()),
 		).RegisterRoutes(auth)
 
+		conversationDispositionStore := repository.NewConversationDispositionRepositoryWithDB(gormDB)
+		conversationDispositionSvc := service.NewConversationDispositionService(conversationDispositionStore)
 		if bridgeIngressSvc != nil && webhookSvc != nil {
 			bridgeIngressSvc.SetAITrigger(webhookSvc)
 			webhookSvc.SetIngressSvc(bridgeIngressSvc)
-			webhookSvc.SetConversationDispositionService(service.NewConversationDispositionService(
-				repository.NewConversationDispositionRepositoryWithDB(gormDB),
-			))
+			webhookSvc.SetConversationDispositionService(conversationDispositionSvc)
 			logger.Infof("[Bridge] bridge AITrigger 已注入（抖音/小红书/TikTok 网页私信 AI 链路已连通）")
+		}
+		if bridgeHandler != nil {
+			bridgeHandler.SetOutboxAckDisposition(app.NewOutboxAckDispositionApplier(gormDB, conversationDispositionStore))
 		}
 		if bridgeIngressSvc != nil {
 			bridgeIngressSvc.SetInboxService(service.NewInboxService())
@@ -989,7 +902,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupBackupRoutes(systemAdmin, gormDB)
 
-		setupMigrationRoutes(auth, gormDB)
+		setupMigrationRoutes(tenantAdmin, systemAdmin, gormDB)
 
 		auth.POST("/upload", controller.UploadFile)
 

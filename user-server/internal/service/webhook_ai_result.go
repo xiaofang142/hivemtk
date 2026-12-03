@@ -48,6 +48,24 @@ func (s *WebhookService) deliverAIResult(
 				Str("event_id", req.payload.EventID).Msg("AI result exit: nil decision; no outbound")
 			return
 		}
+		if req.agent != nil {
+			policyCtx, policyErr := s.accountReplyContext(ctx, webhookMessagePolicyScope(req.channel, req.accountID, req.payload, req.hub))
+			if policyErr != nil {
+				recordDecision("reply_policy_blocked", tracing.StatusSkipped, false, policyErr)
+				logger.Ctx(ctx).Info().Err(policyErr).Int("answer_attempt", attempt+1).
+					Str("event_id", req.payload.EventID).Msg("AI result exit: reply policy no longer permits delivery")
+				return
+			}
+			policy, policyPresent := policyCtx.Value(accountReplyContextKey{}).(accountReplyPolicy)
+			if !policyPresent || !policy.decision.Enabled || policy.decision.AgentID != req.agent.AgentID {
+				recordDecision("reply_policy_changed", tracing.StatusSkipped, false, ErrChannelIdentityInvalid)
+				logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
+					Uint("expected_agent_id", req.agent.AgentID).Uint("current_agent_id", policy.decision.AgentID).
+					Str("event_id", req.payload.EventID).Msg("AI result exit: canonical reply agent changed")
+				return
+			}
+			ctx = policyCtx
+		}
 		// 群聊发送前硬门：编排器已拦截的结果不得重生成绕过；直接 SalesEngine
 		// 路径产生的群回复也在这里按同一 audience/隐私契约拦截。无来源快照即放弃。
 		groupReply := (req.incoming != nil && req.incoming.IsGroup) || (req.hub != nil && req.hub.IsGroup)

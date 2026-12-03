@@ -15,6 +15,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/pkg/trace"
@@ -116,6 +117,16 @@ func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, c
 	}
 }
 
+func channelHasAIAgentSwitch(ch WebhookChannel) bool {
+	switch ch {
+	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
+		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
 	policyScope := webhookMessagePolicyScope(channel, accountID, p, hubMsg)
 	ctx, err := s.accountReplyContext(ctx, policyScope)
@@ -158,7 +169,6 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 	ctx, cancel := context.WithTimeout(parentCtx, time.Duration(aiTimeout)*time.Second)
 	defer cancel()
 	ctx = logger.WithModule(ctx, "webhook")
-
 	agentCtx, err := s.loadAgentForChannel(ctx, channel, accountID, p.ChatID)
 	if err != nil || agentCtx == nil {
 		return
@@ -277,7 +287,10 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	if OutboundCorrelationFromContext(ctx) == "" {
 		ctx = OutboundCorrelationToContext(ctx, newOutboundCorrelation(channel, accountID, convIDOrEmpty(hubMsg), p.EventID))
 	}
-	go s.runAIGeneration(ctx, channel, accountID, p, hubMsg, in, agentCtx)
+	generationContext := context.WithoutCancel(ctx)
+	dispatchAIGenerationInOrder(generationContext, hubMsg, func() {
+		s.runAIGeneration(generationContext, channel, accountID, p, hubMsg, in, agentCtx)
+	})
 	return true
 }
 
@@ -295,7 +308,7 @@ func (s *WebhookService) verifyReplyAgent(ctx context.Context, channel WebhookCh
 		return ctx, nil, false
 	}
 	agent, err := s.loadAgentForChannel(ctx, channel, accountID, p.ChatID)
-	if err != nil || agent == nil || (expectedAgentID != 0 && agent.AgentID != expectedAgentID) {
+	if err != nil || agent == nil || agent.AgentID != expectedAgentID {
 		return ctx, nil, false
 	}
 	return ctx, agent, true
@@ -314,6 +327,21 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 				Msg("[Webhook] TriggerInboundAI panic recovered — AI 链路已断开，请查 root cause")
 		}
 	}()
+
+	handedOff := false
+	if conversationID != "" {
+		ingress := s.ingressSvc
+		if ingress == nil {
+			ingress = GlobalInboxIngressService()
+		}
+		if ingress != nil {
+			defer func() {
+				if !handedOff {
+					ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
+				}
+			}()
+		}
+	}
 
 	if IsPlatformSystemNotice(content) {
 		logger.Ctx(ctx).Info().
@@ -343,6 +371,11 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		IsGroup:   meta.IsGroup,
 	})
 	if err != nil {
+		return
+	}
+	if channel != "" && channelHasAIAgentSwitch(WebhookChannel(channel)) && !s.shouldTriggerAIForUnifiedIngress(ctx, WebhookChannel(channel), accountID, meta.AccountNamespace) {
+		logger.Ctx(ctx).Info().Str("channel", channel).Str("account_id", accountID).
+			Msg("[Webhook] TriggerInboundAI skipped: channel AI agent disabled")
 		return
 	}
 	if channel != "" && BridgeAITriggerBindingRequired(ctx) {
@@ -392,7 +425,7 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		}
 	}
 	hubMsg := newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID, meta)
-	s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
+	handedOff = s.triggerSmartOrchestrator(ctx, WebhookChannel(channel), accountID, p, hubMsg)
 }
 
 func newInboundHubMessage(channel, accountID, conversationID, customerID, content, eventID string, meta *TriggerInboundMeta) *model.MessageHub {
@@ -421,6 +454,18 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 	if meta.CorrelationID != "" {
 		extra["correlation_id"] = meta.CorrelationID
 	}
+	if meta.ClientSeq > 0 {
+		extra["client_seq"] = meta.ClientSeq
+	}
+	if meta.ConversationKey != "" {
+		extra["conversation_key"] = meta.ConversationKey
+	}
+	if meta.ReplyToEventID != "" {
+		extra["reply_to_event_id"] = meta.ReplyToEventID
+	}
+	if meta.ReplyToSeq > 0 {
+		extra["reply_to_seq"] = meta.ReplyToSeq
+	}
 	if meta.SessionWebhook != "" {
 		extra["session_webhook"] = meta.SessionWebhook
 		if meta.SessionWebhookExpiredAt > 0 {
@@ -439,21 +484,32 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 			extra["group_name"] = meta.GroupName
 		}
 	}
+	var clientSeq, replyToSeq *int64
+	if meta.ClientSeq > 0 {
+		clientSeq = &meta.ClientSeq
+	}
+	if meta.ReplyToSeq > 0 {
+		replyToSeq = &meta.ReplyToSeq
+	}
 	return &model.MessageHub{
-		MsgID:          msgID,
-		Platform:       channel,
-		AccountID:      accountID,
-		ConversationID: convID,
-		SenderID:       customerID,
-		SenderName:     meta.SenderName,
-		Content:        content,
-		Direction:      direction,
-		IsGroup:        meta.IsGroup,
-		GroupID:        meta.GroupID,
-		PlatformMsgID:  meta.PlatformMsgID,
-		IsRead:         true,
-		SentAt:         meta.EffectiveSentAt(time.Now()),
-		Extra:          extra,
+		MsgID:           msgID,
+		Platform:        channel,
+		AccountID:       accountID,
+		ConversationID:  convID,
+		SenderID:        customerID,
+		SenderName:      meta.SenderName,
+		Content:         content,
+		Direction:       direction,
+		IsGroup:         meta.IsGroup,
+		GroupID:         meta.GroupID,
+		PlatformMsgID:   meta.PlatformMsgID,
+		IsRead:          true,
+		SentAt:          meta.EffectiveSentAt(time.Now()),
+		ClientSeq:       clientSeq,
+		ConversationKey: meta.ConversationKey,
+		ReplyToEventID:  meta.ReplyToEventID,
+		ReplyToSeq:      replyToSeq,
+		Extra:           extra,
 	}
 }
 
@@ -495,7 +551,6 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 }
 
 func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub, in *IncomingContext, agentCtx *AgentContext) {
-
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Ctx(ctx).Error().
@@ -514,7 +569,7 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		ingress := s.ingressSvc
 		defer func() {
 			if ingress != nil {
-				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID)
+				ingress.ReleaseAIProcessingFlag(tenant.BackgroundWithTenant(ctx), convID, repository.MessageHubConversationScope{Platform: string(channel), AccountID: accountID})
 			}
 		}()
 	}

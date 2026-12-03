@@ -12,7 +12,7 @@
     </el-alert>
 
     <div class="matrix-head">
-      <span class="hint">规则匹配顺序：账号 &gt; 渠道（命中第一条即停止；都无规则则不发掘）</span>
+      <span class="hint">{{ t('leadWorkbench.ruleOrder') }}</span>
       <el-button
         size="small"
         :loading="loading"
@@ -43,7 +43,9 @@
       >
         <template #default="{ row }">
           <div>{{ row.name || `#${row.id}` }}</div>
-          <div class="muted">{{ row.identify_code || '-' }}</div>
+          <div class="muted">
+            {{ row.identify_code || '-' }}
+          </div>
         </template>
       </el-table-column>
       <el-table-column
@@ -70,7 +72,9 @@
       >
         <template #default="{ row }">
           <div>{{ join(activeRuleFor(row)?.keywords) || '—' }}</div>
-          <div class="muted">语义：{{ join(activeRuleFor(row)?.semantic_keywords) || '—' }}</div>
+          <div class="muted">
+            语义：{{ join(activeRuleFor(row)?.semantic_keywords) || '—' }}
+          </div>
           <el-tag
             size="small"
             :type="ruleTagType(row)"
@@ -78,6 +82,12 @@
           >
             {{ ruleScopeLabel(row) }}
           </el-tag>
+          <div
+            v-if="!activeRuleFor(row)"
+            class="muted mt4"
+          >
+            {{ t('leadWorkbench.configureRule') }}
+          </div>
         </template>
       </el-table-column>
       <el-table-column
@@ -147,6 +157,7 @@
               :key="a.id"
               :label="a.name"
               :value="a.id"
+              :disabled="Number(a.status) !== 1"
             />
           </el-select>
         </el-form-item>
@@ -213,12 +224,14 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useI18n } from 'vue-i18n'
 import { channelAccountApi } from '@/api/channelAccount'
 import { leadsApi } from '@/api/leads'
 import { listAgents } from '@/api/aiAgent'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
+const { t } = useI18n()
 
 const loading = ref(false)
 const saving = ref(false)
@@ -260,33 +273,32 @@ function replyLabel(id) {
 }
 
 function leadLabel(id) {
-  if (!id) return '未绑定'
-  return leadAgents.value.find((a) => Number(a.id) === Number(id))?.name || `#${id}`
+  if (!id) return t('leadWorkbench.missingAgent')
+  const agent = leadAgents.value.find((a) => Number(a.id) === Number(id))
+  if (Number(agent?.status) !== 1) {
+    return t('leadWorkbench.unavailableAgent', { name: agent?.name || `#${id}` })
+  }
+  return agent.name
 }
 
 function accountRule(accountID) {
   return rules.value.find((r) => r.scope === 'account' && Number(r.scope_id) === Number(accountID))
 }
 
-function channelRule(channelID) {
-  return rules.value.find((r) => r.scope === 'channel' && Number(r.scope_id) === Number(channelID))
-}
-
 function activeRuleFor(row) {
-  // 只认账号/渠道两级规则；缺失即不命中，不再回退全局兜底。
-  return accountRule(row.id) || channelRule(row.channel_id)
+  return rules.value.find((rule) => rule.enabled && rule.scope === 'account' && Number(rule.scope_id) === Number(row.id)) ||
+    rules.value.find((rule) => rule.enabled && rule.scope === 'channel' && Number(rule.scope_id) === Number(row.channel_id))
 }
 
 function ruleScopeLabel(row) {
   const rule = activeRuleFor(row)
-  if (!rule) return '无规则（不发掘）'
-  const name = { account: '账号级', channel: '渠道级' }[rule.scope] || rule.scope
-  return rule.enabled ? name : `${name}（已停用）`
+  if (!rule) return t('leadWorkbench.missingRule')
+  return t(rule.scope === 'account' ? 'leadWorkbench.accountScope' : 'leadWorkbench.channelScope')
 }
 
 function ruleTagType(row) {
   const rule = activeRuleFor(row)
-  if (!rule || !rule.enabled) return 'info'
+  if (!rule) return 'info'
   return { account: 'success', channel: 'warning' }[rule.scope] || ''
 }
 
@@ -329,14 +341,13 @@ async function openEdit(row) {
 }
 
 async function save() {
-  if (!form.lead_mining_agent_id) {
-    ElMessage.warning('请选择线索发现智能体')
+  const agent = leadAgents.value.find((candidate) => Number(candidate.id) === Number(form.lead_mining_agent_id))
+  if (!agent || Number(agent.status) !== 1) {
+    ElMessage.warning(t('leadWorkbench.selectEnabledAgent'))
     return
   }
   saving.value = true
   try {
-    // 详情接口带出 owner_user_ids / data_scope / remark 等全字段，
-    // 否则 PUT 会把这些字段清空（Update 会覆盖 owner_user_ids）。
     const detail = await channelAccountApi.getAccount(current.value.id)
     await channelAccountApi.updateAccount(current.value.id, {
       channel_id: detail.channel_id,
