@@ -20,7 +20,6 @@ func (s *linkedAccountChatChannelStore) GetByLinkedAccountID(ctx context.Context
 	return s.lookup(ctx, accountID)
 }
 
-// 身份主键、展示主键与渠道 UUID 分离，状态和 origins 必须来自实际展示行。
 func TestChatChannelGetByLinkedAccountID_AuthenticatedTenantOnly(t *testing.T) {
 	accountID := uint(201)
 	want := &model.ChatChannel{
@@ -58,7 +57,6 @@ func TestChatChannelGetByLinkedAccountID_AuthenticatedTenantOnly(t *testing.T) {
 	}
 }
 
-// 仓储的 not-found/歧义错误直接传播；错误账号或租户不能被包装成有效身份。
 func TestChatChannelGetByLinkedAccountID_RejectsInvalidOrAmbiguousResult(t *testing.T) {
 	accountID, otherAccountID := uint(201), uint(202)
 	ambiguous := errors.New("linked_account_id 匹配多个展示渠道")

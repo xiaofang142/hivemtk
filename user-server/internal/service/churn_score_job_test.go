@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// TestD22b_ChurnWeeklyJob 真实 PG：ComputeAll 全链路（mock 订单统计 → 拟合 → upsert → 回读）
 func TestD22b_ChurnWeeklyJob(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChurnScore{})
 	svc := NewChurnScoreService(repository.NewChurnScoreRepository(db))
@@ -66,7 +65,6 @@ func TestD22b_ChurnWeeklyJob(t *testing.T) {
 	}
 }
 
-// TestD22b_ChurnEmptyRun 无订单数据时空跑幂等（生产当前状态：订单表为空）
 func TestD22b_ChurnEmptyRun(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ChurnScore{})
 	svc := NewChurnScoreService(repository.NewChurnScoreRepository(db))
