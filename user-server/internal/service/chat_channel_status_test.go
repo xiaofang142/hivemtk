@@ -1,8 +1,3 @@
-// chat_channel_status_test.go 渠道状态值域的回归（实体 #58 审计补充）。
-//
-// chat_channels.status 没有 CHECK 约束，服务层是唯一的值域落点：写进一格拼错的状态后，
-// ChatChannelIsActive 判否、而任何读侧都不会报错 —— 访客 widget 静默失效。
-// 本用例钉住"非法状态拒绝且不落库，合法状态照常生效"。
 package service
 
 import (
@@ -49,7 +44,6 @@ func TestChatChannelUpdate_StatusDomainEnforced(t *testing.T) {
 		t.Errorf("status=%q want %q", got.Status, model.ChatChannelStatusDisabled)
 	}
 
-	// 首尾空白是表单常态：清洗后落在值域内应放行，而不是当成另一个状态。
 	padded := "  active  "
 	got, err = svc.Update(ctx, channelID, &UpdateChannelRequest{Status: &padded})
 	if err != nil {

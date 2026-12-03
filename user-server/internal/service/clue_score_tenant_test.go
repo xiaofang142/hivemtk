@@ -1,10 +1,3 @@
-// clue_score_tenant_test.go 线索评分链路的租户契约（实体 #61 审计补充）。
-//
-// 评分与互动事件都挂在 clue_id 上，而 clue_id 的唯一性在 SaaS 模式下只在租户内成立。
-// 本文件锁住 service 层的三件事：
-//  1. 不同租户的线索各自评分，互不覆盖；
-//  2. 读侧查不到别家的评分（返回 ErrClueScoreNotFound，而不是串租户数据）；
-//  3. 温度回写只落在本租户的线索上。
 package service
 
 import (
@@ -79,7 +72,6 @@ func TestClueScoreService_ScoringIsTenantScoped(t *testing.T) {
 		t.Fatalf("B 读取自己的评分失败: %v", err)
 	}
 
-	// 温度回写只应改本租户的线索：重评 A 之后，B 的评分与温度都不应变化。
 	if _, err := svc.ScoreClue(ctxA, clueA); err != nil {
 		t.Fatalf("A 重评失败: %v", err)
 	}
