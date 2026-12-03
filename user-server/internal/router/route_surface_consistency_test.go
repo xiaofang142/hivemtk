@@ -511,6 +511,15 @@ func TestE2EInventoryMatchesLiveRoutes(t *testing.T) {
 	if len(dup) > 0 {
 		t.Errorf("清单有重复行：%s", strings.Join(dup, ", "))
 	}
+	for _, outboxRoute := range []string{
+		"GET /api/channelbus/outbox",
+		"POST /api/channelbus/outbox/commit",
+		"POST /api/channelbus/outbox/ack",
+	} {
+		if !seen[outboxRoute] {
+			t.Errorf("清单缺少 ChannelBus 出站路由：%s", outboxRoute)
+		}
+	}
 	if covered < minE2EInventoryCoverage {
 		t.Errorf("清单覆盖的 /api/ 路由只剩 %d 条，低于下界 %d：要么删了真实接口的探测行，要么路由表口径变了",
 			covered, minE2EInventoryCoverage)

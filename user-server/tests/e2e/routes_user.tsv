@@ -738,6 +738,7 @@ user	GET	/healthz
 user	GET	/readyz
 user	POST	/api/channelbus/gateway
 user	GET	/api/channelbus/outbox
+user	POST	/api/channelbus/outbox/commit
 user	POST	/api/channelbus/outbox/ack
 user	GET	/api/channelbus/gateway
 user	GET	/api/channelbus/capabilities
