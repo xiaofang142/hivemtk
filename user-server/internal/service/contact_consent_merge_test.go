@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 真实客户合并后，原身份的撤回/暂停必须同时出现在客户360查询与发送闸口。
 func TestContactConsentMerge_RetainsFactsAndBlocksSend(t *testing.T) {
 	for _, kind := range []string{"secondary_revoke", "primary_revoke", "secondary_pause", "primary_pause"} {
 		t.Run(kind, func(t *testing.T) {
@@ -90,7 +89,6 @@ func TestContactConsentMerge_RetainsFactsAndBlocksSend(t *testing.T) {
 }
 
 func reverseConsentEvents(rows []model.ContactConsentEvent) []model.ContactConsentEvent {
-	// 此用例的 grant 较新、revoke 较旧，ID顺序并非时间顺序。
 	result := append([]model.ContactConsentEvent{}, rows...)
 	for i := 0; i < len(result); i++ {
 		for j := i + 1; j < len(result); j++ {

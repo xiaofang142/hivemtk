@@ -82,7 +82,6 @@ func TestCustomerJourney_AutoDetectSleeping(t *testing.T) {
 	state := s.states["old_cust"]
 	state.LastTouchAt = time.Now().Add(-200 * 24 * time.Hour)
 	s.mu.Unlock()
-	// AutoDetectSleeping 以 L2 为权威；只改 L1 会让检测读到旧互动时间。
 	if err := s.persistState(context.Background(), state); err != nil {
 		t.Fatalf("同步测试状态到权威层失败: %v", err)
 	}
@@ -167,7 +166,6 @@ func TestFollowUp_DailyCalendar(t *testing.T) {
 	}
 }
 
-// TestFollowUp_WeeklyCalendar 验证 7 天日历分组
 func TestFollowUp_WeeklyCalendar(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	svc := NewFollowUpService(journey)
