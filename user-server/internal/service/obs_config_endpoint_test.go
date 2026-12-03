@@ -7,8 +7,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// AUD-01：local Endpoint 必须是本地目录路径，URL 形态在创建入口即被拒，
-// 不得落库后由 storage Factory 兜底拦截。
 func TestObsConfigCreateEndpointRejectsURLShape(t *testing.T) {
 	s := &obsConfigService{}
 	req := &dto.CreateObsConfigRequest{

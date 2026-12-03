@@ -29,7 +29,6 @@ func (r *callbackCompensationRepository) AcknowledgeCompensationPage(ctx context
 	return r.err
 }
 
-// 补偿读取和确认必须经过服务边界，拒绝无租户及跨租户快照。
 func TestMerchantCallbackInbox_ServiceCompensationBoundary(t *testing.T) {
 	ctx := tenant.WithTenantID(t.Context(), 31)
 	page := repository.MerchantCallbackCompensationPage{TenantID: 31, SubscriptionID: 7, Events: []model.MerchantCallbackEvent{{ID: 9, TenantID: 31}}}
@@ -57,7 +56,6 @@ func TestMerchantCallbackInbox_ServiceCompensationBoundary(t *testing.T) {
 	require.ErrorIs(t, svc.AcknowledgeCompensationPage(ctx, page, []uint{9}), want)
 }
 
-// 缺失仓储配置不能在恢复路径触发 panic 或返回成功。
 func TestMerchantCallbackInbox_ServiceCompensationUnconfigured(t *testing.T) {
 	svc := NewMerchantCallbackConsumer(nil)
 	ctx := tenant.WithTenantID(t.Context(), 31)

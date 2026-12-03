@@ -48,7 +48,6 @@ func (m *mockScriptLibraryRepo) lastCall() (uint, bool) {
 	return c.templateID, c.success
 }
 
-// TestObjection_Handle_AutoRecordUsage Handle 推荐模板后应自动异步记录 usage（T-2 归因闭环）
 func TestObjection_Handle_AutoRecordUsage(t *testing.T) {
 	repo := &mockScriptLibraryRepo{
 		templates: []model.ScriptLibrary{
@@ -91,7 +90,6 @@ func TestObjection_Handle_AutoRecordUsage(t *testing.T) {
 	}
 }
 
-// TestObjection_RecordUsage_Manual 手动 RecordUsage 端点链路仍走仓储
 func TestObjection_RecordUsage_Manual(t *testing.T) {
 	repo := &mockScriptLibraryRepo{}
 	s := &ObjectionHandlerService{scriptRepo: repo}
