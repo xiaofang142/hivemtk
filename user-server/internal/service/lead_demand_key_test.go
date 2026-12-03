@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-10 正例：同群甲乙各买同商品默认两条；甲买乙卖为两条可关联记录；同项目补条件只演进一条。
 func TestLeadDemandKey_MultiSubjectAndDirection(t *testing.T) {
 	base := model.MessageHub{Platform: "personal_wx", AccountID: "acc", ConversationID: "conv", IsGroup: true, GroupID: "g1"}
 	a := leadDemandKeyFor(base, "甲", "原料A", "demand")
@@ -20,7 +19,6 @@ func TestLeadDemandKey_MultiSubjectAndDirection(t *testing.T) {
 	}
 }
 
-// LM-10 反例：未知主体不按昵称合并；证据版本比较防并发覆盖，迟到旧版本不更新。
 func TestLeadDemandKey_UnknownSubjectAndEvidenceVersion(t *testing.T) {
 	base := model.MessageHub{Platform: "telegram", AccountID: "acc", IsGroup: true, GroupID: "g"}
 	u1 := leadDemandKeyFor(base, "", "货", "demand")

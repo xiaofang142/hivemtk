@@ -2,8 +2,6 @@ package service
 
 import "testing"
 
-// 归档字段一致性：候选/降级线索不得靠手工归档越有效性闸；
-// ArchivedAt 只在真正完成后填，失败/未完成不得伪填。
 func TestLeadArchiveConsistency_GateAndTimestamp(t *testing.T) {
 	cases := []struct {
 		name      string

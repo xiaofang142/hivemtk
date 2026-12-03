@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-12 正例：快照携带真实 message_id/成员/方向/时间，引用必须属于授权快照。
 func TestLeadEvidenceSnapshot_ReferenceValidation(t *testing.T) {
 	snap := NewLeadEvidenceSnapshot([]model.MessageHub{
 		{ID: 1, MsgID: "real-1", SenderID: "甲", SenderName: "甲", Direction: "inbound", Content: "我有货", AccountID: "acc", Platform: "telegram", SentAt: timeZero()},
@@ -24,7 +23,6 @@ func TestLeadEvidenceSnapshot_ReferenceValidation(t *testing.T) {
 	}
 }
 
-// LM-12 反例：按源消息去重、不放大证据；空引用不冒充精确证据。
 func TestLeadEvidenceSnapshot_DedupAndEmpty(t *testing.T) {
 	snap := NewLeadEvidenceSnapshot([]model.MessageHub{
 		{MsgID: "m1", Content: "甲", SenderID: "甲", Direction: "inbound"},
