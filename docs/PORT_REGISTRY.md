@@ -35,6 +35,19 @@
 
 > 平台端前端（另一仓库 `hivemtk-platform`）：platform-web=**8212**、platform-contributor=**8215**，均宿主机 vite。contributor 挨着 embed-sdk（8214/8215 相邻 82 段，见 platform 仓对应 DEVELOPMENT.md）。
 
+#### worktree 槽位端口（多会话并行开发）
+
+每个工作树的前端 vite 使用独立端口，避免两棵树同时 `npm run dev` 抢同一端口或互相覆盖 `dist/`。这些端口是开发临时值，不写入 `ports.go`（该文件只列生产与本地服务端口），由各工作树自己的 `user-web/.env.local` 以 `VITE_PORT` 配合 `--strictPort` 固定。
+
+| 工作树 | user-web vite | website vite | embed-sdk 预览 |
+| --- | --- | --- | --- |
+| 主目录（默认） | 8211 | 8213 | 8214 |
+| 槽位 1 | 8301 | 8303 | 8304 |
+| 槽位 2 | 8311 | 8313 | 8314 |
+| 槽位 N | 8301 + (N-1)×10 | 8303 + (N-1)×10 | 8304 + (N-1)×10 |
+
+分配纪律：工作树索引与端口写入该树 `.env.local`，启动即带 `--strictPort`，冲突时直接失败而不是让 vite 静默自增端口；8211/8213/8214/8212/8215 定死不变，8204 仍只允许容器 `mtk-user-server-dev` 的 air 热重载；`dist/` 产物留在各自工作树内，不跨树共用。槽位端口不触发 `ports.go` 审计流程（§3.2），因为它不属于生产或本地服务端口。
+
 ***
 
 ## 二、两种部署模式的端口取值
@@ -82,6 +95,7 @@
 ✗ 不要改完不跑审计脚本就提交
 ✗ 不要在宿主机起后端（make dev / air / go run）——后端只跑 docker dev 容器，与 docker-proxy 双绑 8204 必冲突
 ✗ 不要挪前端 vite 端口（8211/8213/8214/8212/8215 已定死，contributor 与 embed-sdk 必须相邻 82 段）
+✗ 不要让两个工作树的 vite 共用同一端口或同一 dist/ 目录（按 §一 worktree 槽位端口表分配，各树 .env.local 带 --strictPort）
 
 √ 改之前先读本文件 §2 确认当前运行模式
 √ 改 ports.go → 跑 bash scripts/audit-cross-package-ports.sh → 同步本文件注释
