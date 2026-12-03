@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
@@ -33,16 +34,25 @@ test('module names, categories and dependency keys match the Go registry', () =>
   for (const module of moduleCatalog) for (const dependency of module.depends) assert.ok(moduleCatalog.some(({ key }) => key === dependency))
 })
 
-test('public endpoint examples distinguish registered Bridge routes from the unmounted commit contract', () => {
-  const router = source('user-server/internal/router/router.go')
+test('public endpoint examples match routes at the pinned source revision', () => {
+  const router = execFileSync('git', ['show', `${sourceRevision}:user-server/internal/router/router.go`], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+  })
   const docs = source('website/src/views/DocsPage.vue')
-  for (const [method, route] of [['POST', '/gateway'], ['GET', '/gateway'], ['GET', '/outbox'], ['POST', '/outbox/ack']]) {
-    assert.ok(router.includes(`bridgeWS.${method}("/bridge${route}"`), `${method} ${route} must be registered`)
+  for (const [method, route] of [
+    ['POST', '/bridge/gateway'],
+    ['GET', '/bridge/gateway'],
+    ['GET', '/bridge/outbox'],
+    ['POST', '/bridge/outbox/ack'],
+  ]) {
+    assert.ok(router.includes(`bridgeWS.${method}("${route}"`), `${method} /api${route} must be registered at ${sourceRevision}`)
   }
+  assert.ok(router.includes('bridgeWS := r.Group("/api")'))
   assert.ok(!/\.(?:POST|GET)\("[^"\n]*outbox\/commit"/.test(router))
   assert.ok(!router.includes('NewBridgeOutboundController('))
   assert.ok(!/Group\("\/channelbus"\)/.test(router))
-  assert.ok(docs.includes('当前路由与契约缺口'))
+  assert.ok(docs.includes('API 接入约束'))
   assert.ok(docs.includes('尚未注册 HTTP 路由'))
   assert.ok(docs.includes('POST /api/bridge/gateway'))
   assert.ok(!docs.includes('POST /api/channelbus/gateway'))

@@ -3,7 +3,7 @@ import i18n from '@/i18n'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { moduleCatalog } from '../config/moduleCatalog.js'
-import { technicalReference, reviewedAt, sourceRevision } from '../config/technicalReference.js'
+import { technicalReference } from '../config/technicalReference.js'
 import ReferenceDetails from '../components/ReferenceDetails.vue'
 import ArchitectureMap from '../components/ArchitectureMap.vue'
 import MessageBusDiagram from '../components/MessageBusDiagram.vue'
@@ -103,14 +103,13 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
         <header class="docs-hero">
           <p class="docs-kicker">{{ $t('HiveMTK 技术文档') }}</p>
           <h1>{{ $t('架构、功能、业务逻辑、数据流与消息总线') }}</h1>
-          <p class="docs-lead">{{ $t('本文面向企业技术评估者，基于当前 HiveMTK 用户端代码与消息总线文档整理。仅描述仓库中可核对的实现事实，不包含未经证实的性能承诺、价格信息或平台控制面能力。') }}</p>
-          <p>{{ $t('源码核对日期') }} <time :datetime="reviewedAt">{{ reviewedAt }}</time> · <code>{{ sourceRevision.slice(0, 9) }}</code></p>
+          <p class="docs-lead">{{ $t('了解系统分层、功能模块、消息处理与数据流向，查阅渠道接入和消息总线 API。') }}</p>
         </header>
 
         <aside class="note" aria-labelledby="route-status-title">
-          <h2 id="route-status-title">{{ $t('当前路由与契约缺口') }}</h2>
-          <p>{{ $t('本页按所列修订核对源码声明，不代表已通过部署环境联调。当前注册的是 /api/bridge/*；/api/channelbus/* 未注册。commit 控制器已实现，但尚未注册 HTTP 路由，因此不能把领取、许可、发送、确认描述为已经可用的完整闭环。') }}</p>
-          <p>{{ $t('router.go 仍保留 SSE 与 wake 路由引用；不能据旧文档宣称相关下行已完全退役。接入前须核对实际构建、路由与端到端行为。') }}</p>
+          <h2 id="route-status-title">{{ $t('API 接入约束') }}</h2>
+          <p>{{ $t('渠道接入使用 /api/bridge/*；/api/channelbus/* 未注册。commit 发送许可尚未注册 HTTP 路由，暂不可调用。') }}</p>
+          <p>{{ $t('SSE 与 wake 兼容路由的支持情况取决于部署版本；接入时请确认客户端与服务端版本兼容。') }}</p>
         </aside>
 
         <section id="architecture" class="doc-section">
@@ -142,7 +141,7 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
 
         <section id="modules" class="doc-section">
           <h2>{{ $t('2. 功能清单') }}</h2>
-          <p>{{ $t('功能模块以 user-server/internal/model/module_bindings.go 的 ModuleCatalogMeta 为事实源。当前注册 24 个模块：7 个基础模块 + 17 个可选模块。下表描述能力域与依赖关系，不展示价格、菜单数量或未经核实的商业承诺。') }}</p>
+          <p>{{ $t('24 个功能模块由 7 个基础模块与 17 个可选模块组成，可按业务需要组合，并满足相应依赖。') }}</p>
           <h3>{{ $t('基础模块（7）') }}</h3>
           <div class="table-wrap">
             <table>
@@ -189,9 +188,9 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
           <h3>{{ $t('出站投递') }}</h3>
           <ol class="doc-list">
             <li>{{ $t('人工回复、AI 回复或系统动作生成出站消息，进入出站 outbox/消息投影。') }}</li>
-            <li>{{ $t('当前源码声明 GET /api/bridge/outbox 供 HTTP 客户端领取待投递消息。') }}</li>
-            <li>{{ $t('commit 控制器规定发送前校验许可，但当前路由未装配；此处说明契约，不能作为可直接调用的接入步骤。') }}</li>
-            <li>{{ $t('源码声明 POST /api/bridge/outbox/ack 或 gateway action=ack 接收 delivered/failed/unknown；确认应反映实际平台结果。') }}</li>
+            <li>{{ $t('HTTP 客户端通过 GET /api/bridge/outbox 领取待投递消息。') }}</li>
+            <li>{{ $t('commit 用于发送前许可校验，尚未注册 HTTP 路由，暂不可调用。') }}</li>
+            <li>{{ $t('POST /api/bridge/outbox/ack 或 gateway action=ack 接收 delivered/failed/unknown，回执须反映实际平台结果。') }}</li>
             <li>{{ $t('服务端根据 fence（tenant/platform/account/msg/conversation/claimed_at/push_attempts）校验 ack，避免过期或越权确认。') }}</li>
           </ol>
           <h3>{{ $t('WebEmbed 特殊逻辑') }}</h3>
@@ -219,7 +218,7 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
 
         <section id="message-bus" class="doc-section">
           <h2>{{ $t('5. 消息总线机制') }}</h2>
-          <p>{{ $t('消息总线把不同客户端协议收敛为统一入站语义。架构文档提供背景；与当前路由声明冲突的部分，以本页标注的源码差异为准。') }}</p>
+          <p>{{ $t('消息总线将不同客户端协议归一为统一消息结构，连接身份校验、消息存储、会话投影与业务路由。') }}</p>
           <div class="table-wrap">
             <table>
               <thead><tr><th>{{ $t('链路') }}</th><th>{{ $t('入口') }}</th><th>{{ $t('认证/身份') }}</th><th>{{ $t('处理特点') }}</th></tr></thead>
@@ -235,18 +234,18 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
           <p>{{ $t('Gateway 的 messages 使用 IngestMessage 线路字段：event_id、conversation_id、sender_id、sender_name、sender_type、msg_type、content、media_url、timestamp、history、extra 等；服务端绑定 channel 与 account_id，再完成归一化。内部会话键不应直接当作线路字段。') }}</p>
           <h3>{{ $t('可靠性与边界') }}</h3>
           <ul class="doc-list">
-            <li>{{ $t('本页详述 HTTP 轮询与 ACK 契约；SSE/wake 的遗留路由引用不作为已经退役或可用的证据。') }}</li>
+            <li>{{ $t('Bridge 使用 HTTP 轮询与逐项 ACK；SSE/wake 的兼容性需与部署版本确认。') }}</li>
             <li>{{ $t('Gateway report 按单条事件返回 accepted/duplicate/retry/rejected；客户端应按 event_id 处理。') }}</li>
             <li>{{ $t('Bridge outbox ack 支持 delivered/failed/unknown；unknown 不等同 delivered。') }}</li>
             <li>{{ $t('身份解析失败、租户不匹配、账号歧义或 fence 不匹配应被拒绝。') }}</li>
-            <li>{{ $t('外部模型、Webhook 平台、浏览器站点等数据流向取决于客户配置，官网不应宣称所有部署形态都零外发。') }}</li>
+            <li>{{ $t('启用外部模型、Webhook 平台或浏览器渠道时，相关数据按配置发送至对应服务。') }}</li>
           </ul>
           <ReferenceDetails :blocks="technicalReference.messageBus" />
         </section>
 
         <section id="message-api" class="doc-section">
           <h2>{{ $t('6. 消息总线 API') }}</h2>
-          <p>{{ $t('以下示例使用占位值，仅用于说明字段形状。生产环境请使用真实账号绑定的识别码，并通过 HTTPS 传输。不要在 URL、日志或前端示例中暴露真实凭据。') }}</p>
+          <p>{{ $t('接入时使用账号绑定的识别码并通过 HTTPS 传输；凭据不得写入 URL 或日志，出站 claim 字段须原样带回。') }}</p>
 
           <h3>{{ $t('6.1 Gateway 上报') }}</h3>
           <p><code>POST /api/bridge/gateway</code></p>

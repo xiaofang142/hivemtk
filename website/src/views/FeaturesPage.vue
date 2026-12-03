@@ -8,7 +8,7 @@ import { featuresBand } from '../config/content.js'
   <div>
     <PageHeader
       kicker="核心能力"
-      :title="['模块化能力', '按事实展示']"
+      :title="['模块化能力', '按业务组合']"
       :gradient-index="1"
       subtitle="HiveMTK 用户端按模块组织能力，覆盖消息接入、统一收件箱、知识库、可选 AI、触达与运营模块。具体启用情况以部署配置和模块状态为准。"
       :breadcrumbs="[{ label: '首页', href: '/' }, { label: '核心能力' }]"

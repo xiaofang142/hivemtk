@@ -4,7 +4,7 @@ export const reviewedAt = '2026-12-03'
 
 export const referenceTopics = [
   { id: 'architecture', title: '架构模块', description: '部署单元、五层后端与组件调用边界。' },
-  { id: 'modules', title: '功能清单', description: '24 个注册模块的能力域、名称与真实依赖。' },
+  { id: 'modules', title: '功能清单', description: '24 个功能模块的能力域与依赖关系。' },
   { id: 'business-logic', title: '业务逻辑', description: '实时、历史、人工、AI 与出站许可的处理分支。' },
   { id: 'data-flow', title: '数据流向', description: '消息落点、派生视图与外部模型和渠道的数据边界。' },
   { id: 'message-bus', title: '消息总线机制', description: '统一入站、逐事件确认、投递状态与内存事件边界。' },
@@ -52,7 +52,7 @@ export const technicalReference = {
         ['重复事件', '服务端识别重复事件并返回 duplicate。', '保留稳定 event_id，重试时不要生成一个新事件。'],
         ['history', '历史条目独立补录，避免把历史上下文作为新消息触发 AI。', '历史补录与本批实时消息的 ACK 不能混为一谈。'],
         ['internal_only=true', '走历史持久化分支，不触发正常实时 AI 处理。', '仅用于相应的内部历史入库场景。'],
-        ['投递许可与结果', 'commit 控制器定义领取校验与发送许可，当前未注册 HTTP 路由；ACK 按实际发送结果更新状态。', '未装配许可步骤不能假定闭环成立；领取、许可和平台送达是不同状态。'],
+        ['投递许可与结果', 'commit 控制器定义领取校验与发送许可，当前未注册 HTTP 路由；ACK 按实际发送结果更新状态。', '领取、发送许可和平台送达是不同状态；commit 许可接口尚未开放。'],
       ],
       sources: ['user-server/internal/bridge/handler_http.go', 'user-server/internal/service/inbox_ingress.go', 'user-server/internal/service/gateway_group_ai_policy.go', 'user-server/internal/service/inbox_outbound_commit.go'],
     },
@@ -66,7 +66,7 @@ export const technicalReference = {
         ['message_hub → inbox_conversations', '统一入站消息形成消息记录，再更新面向工作台的会话投影。', '会话列表是派生视图，不能替代原始消息记录。'],
         ['webhook_events → ingress', '第三方回调先进入可恢复队列，再由渠道适配器转为统一事件。', '收到 HTTP 回调不等于异步业务处理已经完成。'],
         ['session_messages ↔ WebEmbed', '访客消息与回复供聊天窗读取，访客消息同时报告到总线。', '聊天窗读取使用会话令牌，不复用管理端权限。'],
-        ['outbox → claim → commit → ACK', '契约意图是领取、许可、平台发送与回执；当前 commit 未装配，不能视为已贯通。', '数据库状态与外部平台副作用之间仍可能存在结果不确定窗口。'],
+        ['outbox → claim → commit → ACK', '客户端领取任务，获取发送许可后执行平台发送并上报回执；commit 许可接口尚未开放。', '数据库状态与外部平台副作用之间仍可能存在结果不确定窗口。'],
       ],
       sources: ['docs/architecture/MESSAGE_BUS.md', 'user-server/internal/service/chat_visitor.go', 'user-server/internal/bridge/handler_http.go'],
     },
@@ -109,23 +109,23 @@ export const technicalReference = {
   ],
   messageApi: [
     {
-      title: '源码中的路由登记',
-      paragraphs: ['下表只核对当前源码的路由声明，不构成服务启动、客户端兼容或生产联调验收。'],
-      columns: ['方法与路径', '源码状态'],
+      title: '接口路由与接入状态',
+      paragraphs: ['使用账号绑定的识别码接入，并遵循各接口的协议版本。commit 发送许可尚未注册 HTTP 路由，暂不可调用。'],
+      columns: ['方法与路径', '接入状态'],
       codeColumns: [0],
       rows: [
-        ['POST /api/bridge/gateway', '已声明：report、ack、heartbeat 分派。'],
-        ['GET /api/bridge/gateway', '已声明：复用 outbox 领取处理器。'],
-        ['GET /api/bridge/outbox', '已声明：领取处理器，要求出站协议 4。'],
-        ['POST /api/bridge/outbox/ack', '已声明：完整 claim 的逐项确认。'],
+        ['POST /api/bridge/gateway', '按 action 分派 report、ack、heartbeat。'],
+        ['GET /api/bridge/gateway', '通过 outbox 领取处理器获取任务。'],
+        ['GET /api/bridge/outbox', '领取出站任务，要求 delivery_protocol=4。'],
+        ['POST /api/bridge/outbox/ack', '携带完整 claim 逐项确认投递结果。'],
         ['BridgeOutboundController.Commit', '控制器已实现，但没有 HTTP 路由注册。'],
-        ['/api/channelbus/*', '旧文档使用的路径，当前 router.go 未注册。'],
+        ['/api/channelbus/*', '未注册，请使用 /api/bridge/* 接口。'],
       ],
       sources: ['user-server/internal/router/router.go', 'user-server/internal/controller/bridge_outbound.go'],
     },
     {
       title: '6.6 Gateway 信封与消息字段',
-      paragraphs: ['所有示例中的账号、租户和时间均为说明性占位值。outbox 返回的 claim 字段必须原样带入 commit 与 ACK；不要用示例时间生成真实 claim。'],
+      paragraphs: ['使用已绑定的账号与租户身份。outbox 返回的 claim 字段必须原样带入 ACK；claimed_at 和 push_attempts 使用服务端返回值。'],
       columns: ['字段', '位置 / 类型', '契约'],
       codeColumns: [0, 1],
       rows: [
@@ -156,7 +156,7 @@ export const technicalReference = {
         ['failed / unknown', '失败与结果不确定分开报告；unknown 不能当作成功，也不能据此盲目重复平台发送。'],
         ['duplicate / stale_claim', '逐项核对响应；duplicate 是重复终态，stale_claim 表示旧领取已失效并计入 not_in_scope_count。'],
       ],
-      paragraphs: ['Gateway、outbox 与 ACK 成功响应使用原生 status 信封；公开 chat API 与尚未挂载的 commit 控制器使用 code/message/data。commit 的 409/426 仅为控制器契约，不能据此推定已有可调用路由。'],
+      paragraphs: ['Gateway、outbox 与 ACK 成功响应使用原生 status 信封；公开 chat API 与 commit 控制器使用 code/message/data。commit 尚未开放 HTTP 接口，409/426 为其许可校验状态。'],
       sources: ['user-server/internal/dto/bridge_outbound.go', 'user-server/internal/controller/bridge_outbound.go', 'user-server/internal/service/inbox_outbound_commit.go', 'user-server/internal/bridge/handler_http.go'],
     },
     {

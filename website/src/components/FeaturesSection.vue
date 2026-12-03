@@ -1,5 +1,7 @@
 <script setup>
-import { featuresSection } from '../config/content.js'
+import { useSite } from '../composables/useSite.js'
+
+const { featuresSection } = useSite()
 
 defineProps({
   hideHeader: { type: Boolean, default: false },

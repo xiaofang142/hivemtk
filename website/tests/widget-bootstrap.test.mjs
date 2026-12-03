@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { runInNewContext } from 'node:vm'
+import { createHash } from 'node:crypto'
 
 const websiteRoot = fileURLToPath(new URL('../', import.meta.url))
 const postbuild = readFileSync(join(websiteRoot, 'scripts/postbuild.mjs'), 'utf8')
@@ -27,6 +28,8 @@ function runPostbuild({ html = shell, widget = widgetSource } = {}) {
     return {
       status: result.status,
       output: result.stdout + result.stderr,
+      indexShell: result.status === 0 ? readFileSync(join(fixtureRoot, 'dist/index.html'), 'utf8') : null,
+      notFoundShell: result.status === 0 ? readFileSync(join(fixtureRoot, 'dist/404.html'), 'utf8') : null,
       docsShell: result.status === 0 ? readFileSync(join(fixtureRoot, 'dist/docs/index.html'), 'utf8') : null
     }
   } finally {
@@ -66,7 +69,19 @@ test('widget lifecycle events synchronize the floating button expansion state', 
 test('postbuild preserves a working widget in deep route shells', () => {
   const result = runPostbuild()
   assert.equal(result.status, 0, result.output)
-  assert.equal(result.docsShell, shell)
+  const digest = createHash('sha256').update(widgetSource).digest('hex').slice(0, 12)
+  assert.equal(result.docsShell, shell.replace('/widget-init.js', `/widget-init.js?v=${digest}`))
+  assert.equal(result.indexShell, result.docsShell)
+  assert.equal(result.notFoundShell, result.docsShell)
+})
+
+test('postbuild changes the widget URL when its contents change', () => {
+  const original = runPostbuild()
+  const changed = runPostbuild({ widget: widgetSource.replace('cid_websitefixture', 'cid_updatedfixture') })
+  assert.equal(original.status, 0, original.output)
+  assert.equal(changed.status, 0, changed.output)
+  assert.notEqual(original.indexShell, changed.indexShell)
+  assert.equal(runPostbuild({ html: original.indexShell }).indexShell, original.indexShell)
 })
 
 test('postbuild rejects a widget file that the page never loads', () => {

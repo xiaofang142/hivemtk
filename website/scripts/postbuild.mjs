@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { createHash } from 'node:crypto'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const distDir = resolve(__dirname, '../dist')
@@ -49,7 +50,7 @@ const cspDirectives = Object.fromEntries(cspContent.split(';').map((directive) =
   return [name, sources]
 }))
 const widgetChecks = [
-  ['页面加载 /widget-init.js', /<script\b[^>]*\bsrc\s*=\s*(["'])\/widget-init\.js\1[^>]*>/i.test(shellText)],
+  ['页面加载 /widget-init.js', /<script\b[^>]*\bsrc\s*=\s*(["'])\/widget-init\.js(?:\?v=[a-f0-9]{12})?\1[^>]*>/i.test(shellText)],
   ['引导文件存在', existsSync(widgetInitPath)],
   ['配置全局 window.MarketingChatWidgetConfig', widgetText.includes('window.MarketingChatWidgetConfig')],
   ['有效 identifyCode', /\bidentifyCode\s*:\s*(["'])cid_[A-Za-z0-9_-]+\1/.test(widgetText)],
@@ -74,7 +75,12 @@ if (routes.length < 5) {
   console.error(`✗ 从 src/router/index.js 只解析到 ${routes.length} 条静态路由（<5），疑似解析失效`)
   process.exit(1)
 }
-const shell = shellText
+const widgetVersion = createHash('sha256').update(widgetText).digest('hex').slice(0, 12)
+const shell = shellText.replace(
+  /(<script\b[^>]*\bsrc\s*=\s*)(["'])\/widget-init\.js(?:\?v=[a-f0-9]{12})?\2/gi,
+  `$1$2/widget-init.js?v=${widgetVersion}$2`
+)
+writeFileSync(distIndex, shell)
 for (const route of routes) {
   const dir = resolve(distDir, route)
   mkdirSync(dir, { recursive: true })

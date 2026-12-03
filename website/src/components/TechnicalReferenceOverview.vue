@@ -1,12 +1,12 @@
 <script setup>
-import { referenceTopics, reviewedAt } from '../config/technicalReference.js'
+import { referenceTopics } from '../config/technicalReference.js'
 </script>
 
 <template>
   <section class="reference-overview" aria-labelledby="reference-overview-title">
     <div class="container">
-      <h2 id="reference-overview-title">{{ $t('六个入口，核对系统如何工作') }}</h2>
-      <p>{{ $t('从组件与模块到消息字段和失败恢复，按当前源码展开技术细节。') }}</p>
+      <h2 id="reference-overview-title">{{ $t('六个入口，了解系统如何工作') }}</h2>
+      <p>{{ $t('从系统架构与功能模块，到消息流向、接口字段与失败恢复。') }}</p>
       <ol>
         <li v-for="topic in referenceTopics" :key="topic.id">
           <router-link :to="'/docs#' + topic.id">
@@ -16,7 +16,6 @@ import { referenceTopics, reviewedAt } from '../config/technicalReference.js'
           </router-link>
         </li>
       </ol>
-      <p class="reviewed-at">{{ $t('源码核对日期') }} <time :datetime="reviewedAt">{{ reviewedAt }}</time></p>
     </div>
   </section>
 </template>
@@ -33,7 +32,6 @@ a:hover .topic-title { color: var(--primary); text-decoration: underline; text-u
 a:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 .topic-title { font-size: 1.1rem; font-weight: 600; }
 .topic-description { color: var(--text-secondary); line-height: 1.75; }
-.reviewed-at { font-size: 0.85rem; color: var(--muted); }
 @media (max-width: 640px) {
   .reference-overview { padding-block: 48px; }
   a { grid-template-columns: 1fr auto; gap: 8px; }

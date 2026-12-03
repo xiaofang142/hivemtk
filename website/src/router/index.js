@@ -19,7 +19,7 @@ const routes = [
     component: () => import('../views/DocsPage.vue'),
     meta: {
       title: '技术说明',
-      description: 'HiveMTK 技术说明：架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API，基于当前 user-server 代码整理。',
+      description: 'HiveMTK 技术说明：多层级架构、功能模块、业务逻辑、消息数据流向与 API 接入。',
       keywords: 'HiveMTK技术文档,架构模块,功能清单,业务逻辑,数据流向,消息总线,消息总线API',
     },
   },
@@ -29,7 +29,7 @@ const routes = [
     component: () => import('../views/DeployPage.vue'),
     meta: {
       title: '部署指南',
-      description: 'HiveMTK 用户端部署指南。请以仓库部署文档和实际环境配置为准。',
+      description: 'HiveMTK 私有化部署指南：准备运行环境，配置数据库、渠道与业务模块。',
       keywords: 'HiveMTK部署,私有化部署,Docker,源码部署',
     },
   },
@@ -39,7 +39,7 @@ const routes = [
     component: () => import('../views/FeaturesPage.vue'),
     meta: {
       title: '核心能力',
-      description: 'HiveMTK 核心能力：模块化功能、统一消息接入、收件箱、知识库、可选 AI 与触达能力，按当前代码事实展示。',
+      description: 'HiveMTK 核心能力：统一消息接入、会话工作台、知识库、AI 与营销触达，按业务组合模块。',
       keywords: 'HiveMTK功能,模块化,消息接入,收件箱,知识库,AI模块',
     },
   },
@@ -49,7 +49,7 @@ const routes = [
     component: () => import('../views/ModulesPage.vue'),
     meta: {
       title: '功能架构',
-      description: 'HiveMTK 功能架构：7 个基础模块与 17 个可选模块，基于 module_bindings.go 事实源展示能力域与依赖关系。',
+      description: 'HiveMTK 功能架构：7 个基础模块与 17 个可选模块，了解能力域、组合方式与依赖关系。',
       keywords: 'HiveMTK功能模块,module_bindings,基础模块,可选模块,模块依赖',
     },
   },
@@ -59,7 +59,7 @@ const routes = [
     component: () => import('../views/PricingPage.vue'),
     meta: {
       title: '功能模块',
-      description: 'HiveMTK 功能模块与能力边界说明。具体商业方案以实际合同和仓库发布信息为准。',
+      description: 'HiveMTK 功能模块：按业务场景选择基础与可选能力，了解部署与交付方案。',
       keywords: 'HiveMTK模块,功能模块,能力边界',
     },
   },

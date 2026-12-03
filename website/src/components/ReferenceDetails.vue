@@ -1,6 +1,5 @@
 <script setup>
 import { useI18n } from 'vue-i18n'
-import { sourceBase } from '../config/technicalReference.js'
 
 defineProps({ blocks: { type: Array, required: true } })
 const { t } = useI18n()
@@ -26,12 +25,6 @@ const translate = (text) => /[\u3400-\u9fff]/u.test(text) ? t(text) : text
       </table>
     </div>
     <pre v-if="block.code" tabindex="0" :aria-label="$t(block.title)"><code>{{ block.code }}</code></pre>
-    <details v-if="block.sources?.length" class="reference-sources">
-      <summary>{{ $t('核对源码') }}</summary>
-      <ul>
-        <li v-for="path in block.sources" :key="path"><a :href="sourceBase + path" target="_blank" rel="noopener noreferrer"><code>{{ path }}</code></a></li>
-      </ul>
-    </details>
   </div>
 </template>
 
@@ -48,10 +41,5 @@ td { color: var(--text-secondary); line-height: 1.75; }
 tr:last-child td { border-bottom: 0; }
 code { font-family: var(--font-mono); font-size: 0.84em; overflow-wrap: anywhere; }
 pre { direction: ltr; text-align: left; background: #0d1117; color: #c9d1d9; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; line-height: 1.7; }
-.reference-sources { color: var(--text-secondary); font-size: 0.85rem; }
-summary { cursor: pointer; width: fit-content; padding-block: 6px; color: var(--primary); }
-ul { padding-inline-start: 20px; }
-li { margin-block: 8px; }
-a { color: var(--primary); text-underline-offset: 3px; }
-summary:focus-visible, a:focus-visible, .reference-table:focus-visible, pre:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.reference-table:focus-visible, pre:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 </style>

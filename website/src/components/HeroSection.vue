@@ -36,10 +36,9 @@ const { hero } = useSite()
         <div class="panel-card">
           <div class="panel-head">
             <span class="panel-kicker">{{ $t('技术焦点') }}</span>
-            <span class="panel-status">{{ $t('基于当前代码') }}</span>
           </div>
-          <h2 class="panel-title">{{ $t('统一消息总线与可核对接口') }}</h2>
-          <p class="panel-desc">{{ $t('从接入鉴权、协议归一、消息落库到 outbox 投递回执，关键链路均可在 user-server 源码中核对。') }}</p>
+          <h2 class="panel-title">{{ $t('统一消息总线与渠道接入') }}</h2>
+          <p class="panel-desc">{{ $t('归一多渠道消息，集中管理会话，连接人工处理与按需启用的 AI 能力。') }}</p>
           <div class="panel-items">
             <div v-for="d in hero.differentiators" :key="d.title" class="panel-item">
               <div class="panel-item-icon">{{ d.icon }}</div>
@@ -73,7 +72,6 @@ const { hero } = useSite()
 .panel-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px; padding: 24px; box-shadow: var(--shadow); }
 .panel-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
 .panel-kicker { font-size: 0.74rem; font-weight: 700; color: var(--primary); letter-spacing: 0.08em; text-transform: uppercase; }
-.panel-status { font-size: 0.74rem; color: var(--muted); font-family: var(--font-mono); }
 .panel-title { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.3; margin: 0 0 10px; }
 .panel-desc { color: var(--text-secondary); line-height: 1.8; margin: 0 0 18px; font-size: 0.92rem; }
 .panel-items { display: flex; flex-direction: column; gap: 10px; }
