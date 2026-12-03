@@ -11,8 +11,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// RecognizeIntentWithContext 在精细意图入口消费轻量上下文视图；
-// 旧 RecognizeIntent 走 view=nil 的兼容路径。
 func (s *IntentRecognizer) RecognizeIntentWithContext(ctx context.Context, message, customerID, sessionID string, view *agentcontext.AgentConversationContext) (*IntentResult, error) {
 	start := time.Now()
 	if message == "" {

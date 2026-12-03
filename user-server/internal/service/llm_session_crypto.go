@@ -22,13 +22,11 @@ var (
 	ErrLLMSessionCryptoNoKeys = errors.New("LLM session blind index 密钥集合为空")
 )
 
-// ProtectedLLMSessionKey 只包含可持久化材料；BlindIndexes 按当前→历史密钥顺序返回，供轮换期双写/双查。
 type ProtectedLLMSessionKey struct {
 	Encrypted    []byte
 	BlindIndexes []string
 }
 
-// LLMSessionCrypto 将 canonical key 加密为 AEAD 密文，并用独立密钥派生产生稳定的 HMAC blind index。
 type LLMSessionCrypto struct {
 	blindKeys [][]byte
 }
