@@ -233,9 +233,6 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 				// 又给控制器一个可判定的哨兵（D-42：上游失败回 502 而非 400）。
 				return hubMsg, fmt.Errorf("%w: wecom outbound api: %w", ErrWeComUpstreamSend, serr)
 			} else if msgID != "" {
-				// 把企微平台 msgid 写入 hub 行 Extra，供 recallWeCom 撤回时读取。
-				// 旧消息无此字段 → 撤回会返回 "wecom hub extra missing msgid"（预期行为）。
-				// D-9（2026-10-24）：同步写 platform_msg_id 一等列（v3.82.0 回执合同）。
 				if err := s.hub.UpdatePlatformMsgID(ctx, hubMsg.ID, msgID); err != nil {
 					logger.Warnf("[WeCom] 回填 platform_msg_id 到 hub 行失败 hub_id=%d msgid=%s: %v", hubMsg.ID, msgID, err)
 				}
@@ -251,7 +248,6 @@ func (s *WeComIntegrationService) SendMessage(ctx context.Context, req *WeComSen
 	return hubMsg, nil
 }
 
-// UpdateAccountStatus 更新账号状态（如：登录/掉线/封禁）
 func (s *WeComIntegrationService) UpdateAccountStatus(ctx context.Context, accountID uint, loginState, risk string) error {
 	if s.repo == nil {
 		return nil
@@ -272,13 +268,11 @@ func (s *WeComIntegrationService) UpdateAccountStatus(ctx context.Context, accou
 	return s.repo.UpdateFields(ctx, accountID, updates)
 }
 
-// AccountWithHealth 账号+健康度组合返回
 type AccountWithHealth struct {
 	Account *model.WeComAccount       `json:"account"`
 	Health  *model.WeComAccountHealth `json:"health,omitempty"`
 }
 
-// ListAccountsWithHealth 列出账号并附带最新健康度
 func (s *WeComIntegrationService) ListAccountsWithHealth(ctx context.Context) ([]AccountWithHealth, error) {
 	if s.repo == nil {
 		return nil, nil
@@ -298,7 +292,6 @@ func (s *WeComIntegrationService) ListAccountsWithHealth(ctx context.Context) ([
 	return out, nil
 }
 
-// ReceiveCallbackRequest 企微回调请求（webhook 入口）
 type ReceiveCallbackRequest struct {
 	AccountID uint   `json:"account_id"`
 	FromUser  string `json:"from_user"`
@@ -311,7 +304,6 @@ type ReceiveCallbackRequest struct {
 	ChatType  string `json:"chat_type"`
 }
 
-// ReceiveCallback 处理企微回调
 func (s *WeComIntegrationService) ReceiveCallback(ctx context.Context, req *ReceiveCallbackRequest) (*model.MessageHub, *model.InboxConversation, error) {
 	convID := req.ChatID
 	if convID == "" {
