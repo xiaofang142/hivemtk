@@ -58,14 +58,15 @@ type outboundLifecycle struct {
 }
 
 type outboundLifecycleRequest struct {
-	Channel   WebhookChannel
-	AccountID string
-	Payload   *ParsedPayload
-	Content   string
-	Cards     []model.RichCard
-	Source    *model.MessageHub
-	Origin    OutboundOrigin
-	SessionID string
+	Channel            WebhookChannel
+	AccountID          string
+	Payload            *ParsedPayload
+	Content            string
+	Cards              []model.RichCard
+	Source             *model.MessageHub
+	Origin             OutboundOrigin
+	SessionID          string
+	CardsFallbackCount int
 }
 
 type outboundCorrelationCtxKey struct{}
@@ -157,6 +158,12 @@ func newOutboundCorrelation(channel WebhookChannel, accountID, conversationID, e
 	return fmt.Sprintf("out-%x", sum[:16])
 }
 
+var (
+	errOutboundLifecycleStoreUnavailable  = errors.New("outbound lifecycle store unavailable")
+	errOutboundLifecycleSourceUnavailable = errors.New("outbound lifecycle source scope unavailable")
+	errOutboundLifecycleTargetUnavailable = errors.New("outbound lifecycle target scope unavailable")
+)
+
 func outboundHubMsgID(channel WebhookChannel, correlationID string) string {
 	return string(channel) + "-out-" + correlationID
 }
@@ -165,13 +172,13 @@ func outboundHubMsgID(channel WebhookChannel, correlationID string) string {
 // 对齐到最终渲染正文。任何写失败都返回错误，调用方不得继续网络投递。
 func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequest) (*model.MessageHub, error) {
 	if l == nil || l.store == nil {
-		return nil, errors.New("outbound lifecycle store unavailable")
+		return nil, errOutboundLifecycleStoreUnavailable
 	}
 	if req.Source == nil {
-		return nil, errors.New("outbound lifecycle source scope unavailable")
+		return nil, errOutboundLifecycleSourceUnavailable
 	}
 	if req.Channel == "" || req.AccountID == "" || req.Source.ConversationID == "" {
-		return nil, errors.New("outbound lifecycle target scope unavailable")
+		return nil, errOutboundLifecycleTargetUnavailable
 	}
 	origin := req.Origin
 	if origin == "" {
@@ -186,9 +193,15 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	}
 	ctx = OutboundCorrelationToContext(ctx, correlationID)
 
-	extra := make(model.JSONMap, len(req.Source.Extra)+8)
+	extra := make(model.JSONMap, len(req.Source.Extra)+16)
 	for key, value := range req.Source.Extra {
 		extra[key] = value
+	}
+	for key, value := range bridgeOutboundExtra(ctx, req.Source, req.CardsFallbackCount) {
+		extra[key] = value
+	}
+	if _, exists := extra["handler_type"]; !exists {
+		extra["handler_type"] = "unknown"
 	}
 	if sourceCorrelation := hubCorrelationID(req.Source.Extra); sourceCorrelation != "" && sourceCorrelation != correlationID {
 		extra["source_correlation_id"] = sourceCorrelation
@@ -250,16 +263,39 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 		SentAt:             now,
 		Extra:              extra,
 	}
+	enqueueSpan := tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+		Input(map[string]any{
+			"channel":     string(req.Channel),
+			"account_id":  req.AccountID,
+			"conv_id":     req.Source.ConversationID,
+			"content_len": len(req.Content),
+			"direction":   "outbound",
+			"is_ai_reply": origin == OutboundOriginAI,
+		}).
+		Expected("canonical 出站行落库 outbox(status=pending)，待下行出库").
+		MsgID(row.MsgID).
+		Direction("outbound").
+		TraceID(traceID)
 	persisted, err := l.store.PrepareOutbound(ctx, row)
 	if err != nil {
+		enqueueSpan.End(map[string]any{"msg_id": row.MsgID, "status": "prepare_failed"}, err)
 		return nil, fmt.Errorf("prepare canonical outbound: %w", err)
 	}
 	if persisted == nil || persisted.ID == 0 {
-		return nil, errors.New("prepare canonical outbound: row identity missing")
+		err = errors.New("prepare canonical outbound: row identity missing")
+		enqueueSpan.End(map[string]any{"msg_id": row.MsgID, "status": "identity_missing"}, err)
+		return nil, err
 	}
 	if err := l.store.AlignOutboundSession(ctx, persisted, nil); err != nil {
+		enqueueSpan.End(map[string]any{"msg_id": persisted.MsgID, "status": "session_align_failed"}, err)
 		return nil, fmt.Errorf("align canonical outbound session: %w", err)
 	}
+	enqueueSpan.MsgID(persisted.MsgID).Output(map[string]any{
+		"msg_id":   persisted.MsgID,
+		"status":   persisted.Status,
+		"id":       persisted.ID,
+		"enqueued": persisted.Status == OutboundStatusPending || persisted.Status == "inflight",
+	}).End(nil, nil)
 	return persisted, nil
 }
 
@@ -291,6 +327,8 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 			status = OutboundStatusSent
 		} else if result.Unknown {
 			status = OutboundStatusUnknown
+		} else if result.Queued {
+			status = OutboundStatusPending
 		} else if ce := AsChannelError(sendErr); ce != nil && ce.Retryable {
 			status = OutboundStatusPending
 		}

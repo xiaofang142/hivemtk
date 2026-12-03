@@ -225,7 +225,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 			svc := NewWebhookService()
 			t.Cleanup(func() { svc.Stop(context.Background()) })
 			calls := newCalls()
-			ctx := context.Background()
+			ctx := outboundTestContext()
 
 			// ── 各渠道假平台按样例装配 ──────────────────────────────
 			switch tc.Channel {
@@ -393,12 +393,14 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 					MsgID: "qq-in-golden-" + tc.Sample,
 					Extra: model.JSONMap{"channel_msg_id": "qq-in-golden-" + tc.Sample},
 				}
+				payload := &ParsedPayload{EventID: "evt-golden-qq-" + tc.Sample, Sender: "cust-golden-qq", Content: "在吗"}
 				if tc.Sample == "missing_conv" {
 					hub = nil
+					payload.ChatID = ""
+					payload.Sender = ""
 				}
 				releaseReplyClaimForTest(t, "evt-golden-qq-"+tc.Sample)
-				sent, sendErr = svc.sendOutbound(ctx, ChannelQQ, "105",
-					&ParsedPayload{EventID: "evt-golden-qq-" + tc.Sample, Sender: "cust-golden-qq", Content: "在吗"},
+				sent, sendErr = svc.sendOutbound(ctx, ChannelQQ, "105", payload,
 					"golden QQ 回复正文", hub, nil)
 			case "wechat":
 				var cards []model.RichCard

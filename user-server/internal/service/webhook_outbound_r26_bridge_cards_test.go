@@ -241,7 +241,7 @@ func TestSendOutbound_CardlessChannelFallbackLogsOnce(t *testing.T) {
 	})
 
 	// 出站成功与否不在本用例的判据里（企微没有可用账号必然失败），只判"丢弃有没有出声"。
-	_, _ = svc.sendOutbound(context.Background(), ChannelWeCom, "acct-r26-wecom", p, "看下这款", nil, bridgeCardsForTest(2))
+	_, _ = svc.sendOutbound(outboundTestContext(), ChannelWeCom, "acct-r26-wecom", p, "看下这款", nil, bridgeCardsForTest(2))
 
 	if closeErr := w.Close(); closeErr != nil {
 		t.Fatalf("关闭写端失败：%v", closeErr)
@@ -315,7 +315,7 @@ func TestSendOutbound_CardCapableChannelStaysQuiet(t *testing.T) {
 			})
 
 			// 下发成败不在本用例判据里（没有可用账号必然失败），只判"有没有把这批卡报成丢弃"。
-			_, _ = svc.sendOutbound(context.Background(), tc.channel, "acct-r26-quiet", p, "看下这款", nil, bridgeCardsForTest(2))
+			_, _ = svc.sendOutbound(outboundTestContext(), tc.channel, "acct-r26-quiet", p, "看下这款", nil, bridgeCardsForTest(2))
 
 			if closeErr := w.Close(); closeErr != nil {
 				t.Fatalf("关闭写端失败：%v", closeErr)

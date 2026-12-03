@@ -64,7 +64,7 @@ func TestSendOutbound_DingTalk_PlatformRejectionEntersRetryLane(t *testing.T) {
 	}
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "被平台拒绝的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "被平台拒绝的回复", hub, nil)
 	if sent {
 		t.Fatal("errcode!=0 不得判为已送达")
 	}
@@ -104,7 +104,7 @@ func TestSendOutbound_DingTalk_TransportFailureEntersRetryLane(t *testing.T) {
 	}
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "断网时的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "断网时的回复", hub, nil)
 	if sent || sendErr == nil {
 		t.Fatalf("连接失败应回传错误，got sent=%v err=%v", sent, sendErr)
 	}
@@ -139,7 +139,7 @@ func TestSendOutbound_DingTalk_MissingSessionWebhookStaysNonRetryable(t *testing
 	hub := seedInboundHub(t, db, "dingtalk", "7", conv, eventID)
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "无处可投的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "无处可投的回复", hub, nil)
 	if sent {
 		t.Fatal("缺 sessionWebhook 不得判为已投递")
 	}
@@ -181,7 +181,7 @@ func TestSendOutbound_Wechat_FailureEntersRetryLane(t *testing.T) {
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 
 	// 账号 990001 不存在 → 取 token 即失败（不触网），正是「真实投递接口报错」的最小场景。
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWechat, "990001", p, "公众号发不出的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWechat, "990001", p, "公众号发不出的回复", hub, nil)
 	if sent {
 		t.Fatal("取不到 access_token 的公众号投递不得判成功")
 	}

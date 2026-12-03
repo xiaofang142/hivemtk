@@ -106,7 +106,7 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 
 	releaseReplyClaimForTest(t, "evt-cs-sim")
 	p, hub := replyFor(model.ChannelWeComCS, "evt-cs-sim", "conv-cs", "ext-user-1")
-	sentOK, err := svc.sendOutbound(context.Background(), ChannelWeComCS, fmt.Sprint(acc.ID), p, "客服答复", hub, nil)
+	sentOK, err := svc.sendOutbound(outboundTestContext(), ChannelWeComCS, fmt.Sprint(acc.ID), p, "客服答复", hub, nil)
 	if !sentOK || err != nil {
 		t.Fatalf("sendOutbound = %v, %v", sentOK, err)
 	}
@@ -232,7 +232,7 @@ func TestOneBotAcceptanceSim(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-ob-group")
 	pGroup, hubGroup := replyFor(model.ChannelOneBot, "evt-ob-group", "777", "42")
 	hubGroup.GroupID = "777"
-	if ok, err := svc.sendOutbound(context.Background(), ChannelOneBot, fmt.Sprint(acc.ID), pGroup, "群答复", hubGroup, nil); !ok || err != nil {
+	if ok, err := svc.sendOutbound(outboundTestContext(), ChannelOneBot, fmt.Sprint(acc.ID), pGroup, "群答复", hubGroup, nil); !ok || err != nil {
 		t.Fatalf("群聊 sendOutbound = %v, %v", ok, err)
 	}
 	got := readFrame(frames, "群聊")
@@ -246,7 +246,7 @@ func TestOneBotAcceptanceSim(t *testing.T) {
 	// 私聊：无 group_id 时用 user_id，动作是 send_private_msg。
 	releaseReplyClaimForTest(t, "evt-ob-private")
 	pPrivate, hubPrivate := replyFor(model.ChannelOneBot, "evt-ob-private", "42", "42")
-	if ok, err := svc.sendOutbound(context.Background(), ChannelOneBot, fmt.Sprint(acc.ID), pPrivate, "私聊答复", hubPrivate, nil); !ok || err != nil {
+	if ok, err := svc.sendOutbound(outboundTestContext(), ChannelOneBot, fmt.Sprint(acc.ID), pPrivate, "私聊答复", hubPrivate, nil); !ok || err != nil {
 		t.Fatalf("私聊 sendOutbound = %v, %v", ok, err)
 	}
 	got = readFrame(frames, "私聊")
@@ -265,7 +265,7 @@ func TestOneBotAcceptanceSim(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-ob-fallback")
 	pFb, hubFb := replyFor(model.ChannelOneBot, "evt-ob-fallback", "777", "42")
 	hubFb.GroupID = "777"
-	if ok, err := svc.sendOutbound(context.Background(), ChannelOneBot, fmt.Sprint(acc.ID), pFb, "断线回落", hubFb, nil); !ok || err != nil {
+	if ok, err := svc.sendOutbound(outboundTestContext(), ChannelOneBot, fmt.Sprint(acc.ID), pFb, "断线回落", hubFb, nil); !ok || err != nil {
 		t.Fatalf("断线回落 sendOutbound = %v, %v", ok, err)
 	}
 	if calls := snapshotCalls(&httpCallsMu, &httpCalls); len(calls) != 1 || calls[0] != "/send_group_msg" {
@@ -285,7 +285,7 @@ func TestOneBotAcceptanceSim(t *testing.T) {
 
 	releaseReplyClaimForTest(t, "evt-ob-reconnect")
 	pRe, hubRe := replyFor(model.ChannelOneBot, "evt-ob-reconnect", "42", "42")
-	if ok, err := svc.sendOutbound(context.Background(), ChannelOneBot, fmt.Sprint(acc.ID), pRe, "重连后答复", hubRe, nil); !ok || err != nil {
+	if ok, err := svc.sendOutbound(outboundTestContext(), ChannelOneBot, fmt.Sprint(acc.ID), pRe, "重连后答复", hubRe, nil); !ok || err != nil {
 		t.Fatalf("重连后 sendOutbound = %v, %v", ok, err)
 	}
 	got = readFrame(frames2, "重连后")
@@ -333,7 +333,7 @@ func TestSlackAcceptanceSim(t *testing.T) {
 	releaseReplyClaimForTest(t, "Ev-sim-reply")
 	p, hub := replyFor(model.ChannelSlack, "Ev-sim-reply", "C-sim", "U-sim")
 	hub.Extra = map[string]any{"thread_ts": "1700000000.0001"}
-	if ok, err := svc.sendOutbound(context.Background(), ChannelSlack, fmt.Sprint(acc.ID), p, "Slack 答复", hub, nil); !ok || err != nil {
+	if ok, err := svc.sendOutbound(outboundTestContext(), ChannelSlack, fmt.Sprint(acc.ID), p, "Slack 答复", hub, nil); !ok || err != nil {
 		t.Fatalf("sendOutbound = %v, %v", ok, err)
 	}
 

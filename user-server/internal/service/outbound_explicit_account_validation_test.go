@@ -28,7 +28,7 @@ func newExplicitOutboundFixture(t *testing.T, tenantID uint, channelCode string)
 	t.Helper()
 	t.Cleanup(DisableAIQuietHoursForTest(true))
 	db := testutil.NewTestDB(t,
-		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.SessionMessage{},
 	)
 	channel := &model.Channel{TenantID: tenantID, Name: channelCode, Code: channelCode, Type: "dm", Enabled: true}
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(channel).Error; err != nil {

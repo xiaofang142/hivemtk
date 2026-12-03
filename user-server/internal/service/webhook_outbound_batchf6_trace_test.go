@@ -96,7 +96,7 @@ func TestSendOutbound_BF6_DingTalkMissingWebhookLeavesTrace(t *testing.T) {
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
 	const reply = "这条回复压根没发出去"
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, reply, hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, reply, hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryWindowExpired {
 		t.Errorf("缺 sessionWebhook = 被动回复窗口不存在，期望 %s，实得 %s", CategoryWindowExpired, ce.Category)
@@ -166,7 +166,7 @@ func TestSendOutbound_BF6_DingTalkExpiredWebhookReasonCarriesDeadline(t *testing
 	}
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "过期后的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "过期后的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryWindowExpired {
 		t.Errorf("期望 %s，实得 %s", CategoryWindowExpired, ce.Category)
@@ -202,7 +202,7 @@ func TestSendOutbound_BF6_DingTalkIllegalHostNeverTouchesNetwork(t *testing.T) {
 	hub.Extra = model.JSONMap{"session_webhook": srv.URL + "/sendBySession"}
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "往非法域名投的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "往非法域名投的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryBadRequest {
 		t.Errorf("域名非法是请求本身不合法，期望 %s，实得 %s", CategoryBadRequest, ce.Category)
@@ -228,7 +228,7 @@ func TestSendOutbound_BF6_TelegramNonNumericChatIDLeavesTrace(t *testing.T) {
 	bf6Preconditions(t, svc, hub)
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelTelegram, "12", p, "chat_id 解析不出的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelTelegram, "12", p, "chat_id 解析不出的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryBadRequest {
 		t.Errorf("会话键形态不合法属 %s，实得 %s", CategoryBadRequest, ce.Category)
@@ -260,7 +260,7 @@ func TestSendOutbound_BF6_WhatsAppWindowClosedWithoutTemplateLeavesTrace(t *test
 	}
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWhatsapp, "13", p, "窗口关闭后的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelWhatsapp, "13", p, "窗口关闭后的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryWindowExpired {
 		t.Errorf("24h 窗口关闭属 window_expired，实得 %s", ce.Category)
@@ -287,7 +287,7 @@ func TestSendOutbound_BF6_UnsupportedChannelErrorsWithoutTraceRow(t *testing.T) 
 	bf6Preconditions(t, svc, hub)
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), WebhookChannel("carrier_pigeon"), "12", p, "无处投递的回复", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), WebhookChannel("carrier_pigeon"), "12", p, "无处投递的回复", hub, nil)
 	ce := bf6ChannelErr(t, conv, sent, sendErr)
 	if ce.Category != CategoryBadRequest {
 		t.Errorf("分支表漂移属中台自身不合法，期望 %s，实得 %s", CategoryBadRequest, ce.Category)
@@ -327,7 +327,7 @@ func TestSendOutbound_BF6_RetryableFailureWritesNoTraceButKeepsRetryLane(t *test
 	}
 
 	p := &ParsedPayload{EventID: eventID, Sender: conv, Content: "在吗", ChatID: conv}
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "平台拒绝但有重投机会", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7", p, "平台拒绝但有重投机会", hub, nil)
 	if sent || sendErr == nil {
 		t.Fatalf("平台拒绝必须回传错误，实得 sent=%v err=%v", sent, sendErr)
 	}
