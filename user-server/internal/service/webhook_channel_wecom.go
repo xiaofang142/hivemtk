@@ -34,25 +34,8 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// wecomXMLMaxDepth 是 <xml> → map 的递归上限。
-// 必须有上限的理由不是"整洁"：外壳解析发生在**验签之前**（要先取出 encrypt 才算得出
-// 签名第四段），输入完全由请求方控制；body 有 2 MiB 硬上限（MaxWebhookBody），
-// 但 encoding/xml 自身不设深度限制 —— 全用 `<a>` 嵌套就是几十万层递归，
-// 一个未验签的请求即可把进程栈打爆（预认证 DoS）。
-// 取值只要远小于"2 MiB 能塞下的层数"就起到防护作用，所以这里不贴着已知最浅形状取值：
-// 外壳只用得到一层子元素（<xml><Encrypt/>），解密明文的已知形状是两层
-// （<xml><Image><MediaId/>），16 层是给更深的业务结构留余量，多深的构造都不必递归到底。
 const wecomXMLMaxDepth = 16
 
-// wecomFlatXMLMap 把官方 <xml> 回调壳/解密明文解成与 JSON 同构的 map，
-// 键取官方 tag 名（ToUserName / Encrypt / MsgId / Content …），CDATA 自动展开。
-//
-// （验签取 encrypt、Receive 的 ParsePayload、officialEventID 取 MsgId、解密后取明文），
-// 带 <Encrypt/> 外壳的回调形态在第一步就 400。企微页原文未取到可引用出处（文档站是
-// SPA，只有同族的微信开放平台《消息加解密》给出该外壳，见 §6），所以修复不声明
-// "哪一种才是官方形态"，而是两种都收 —— 任一边判断错都不会失联。
-//
-// 解析失败、或超过深度上限，一律返回 nil（调用方按"不是 XML"处理），绝不 panic。
 func wecomFlatXMLMap(raw []byte) map[string]any {
 	if !bytes.Contains(raw, []byte("<xml")) {
 		return nil
@@ -73,16 +56,11 @@ func wecomFlatXMLMap(raw []byte) map[string]any {
 	}
 }
 
-// wecomXMLParser 是一个带深度上限的递归下降。
 type wecomXMLParser struct {
 	dec     *xml.Decoder
 	tooDeep bool
 }
 
-// element 从当前游标读到所属元素的闭合标签为止（调用方已经消费掉开标签）。
-// 纯文本元素 → string；含子元素的 → 子 map（企微图片消息就是
-// <Img><MediaId>…</MediaId><PicUrl>…</PicUrl></Img> 这种两层结构，
-// 子元素的**文本**必须一起解出来，否则 MediaId 会解成空 map 而丢掉）。
 func (p *wecomXMLParser) element(depth int) any {
 	if depth > wecomXMLMaxDepth {
 		p.tooDeep = true
@@ -118,17 +96,10 @@ func (p *wecomXMLParser) element(depth int) any {
 	}
 }
 
-// wecomMediaContainers 是携带 media_id 的消息在 XML 形态下的子对象名。
-// 官方回调页原文未取到（§6），所以这里和 N-08 同口径：不声明哪一种是官方形态，
-// 顶层摊平（本仓历史 JSON 形态）与子对象嵌套（同族公众号/企微媒体消息的 XML 形态）都读。
 var wecomMediaContainers = []string{"Image", "image", "Voice", "voice", "Video", "video", "File", "file", "ShortVideo", "shortvideo"}
 
-// wecomLinkContainers 是链接消息的子对象名（同上一条的理由：官方页未取到，两种形态都读）。
 var wecomLinkContainers = []string{"Link", "link"}
 
-// wecomSubString 在「顶层 + 指定子对象」里找第一个非空键。
-// 但取值仍写在顶层 —— 嵌套形态的 media_id 解得出来却没人去取，
-// 结果和丢掉一样（图片/语音/文件消息永远拿不到媒体，M-01 的企微那条）。
 func wecomSubString(plain map[string]any, containers []string, keys ...string) string {
 	if v := getString(plain, keys...); v != "" {
 		return v
@@ -143,8 +114,6 @@ func wecomSubString(plain map[string]any, containers []string, keys ...string) s
 	return ""
 }
 
-// wecomEnvelopeMap 统一两种回调外壳：JSON 直接用，XML 解一层。
-// 返回 nil 表示两种都不成，调用方按解析失败处理。
 func wecomEnvelopeMap(body []byte) map[string]any {
 	var j map[string]any
 	if err := json.Unmarshal(body, &j); err == nil {
@@ -174,8 +143,6 @@ func DecryptWeComMessage(aesKey, encrypted string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 官方方案：IV 取 AESKey 前 16 字节，密文整体解密（密文首块不是 IV，
-	// 而是 random(16) 那段明文的密文，跳过它会连带把长度域读偏 16 字节）。
 	iv := keyB[:16]
 	mode := cipher.NewCBCDecrypter(block, iv)
 	plain := make([]byte, len(cipherB))
@@ -202,10 +169,6 @@ func VerifyURL(token, aesKey, msgSignature, timestamp, nonce, echostr string) (s
 		return "", errors.New("invalid EncodingAESKey")
 	}
 
-	// 官方「回调配置 / 3.1 支持Http Get请求验证URL有效性」明确：
-	// 签名用**请求里收到的 echostr 原值（密文）**参与 sha1(sort(token,timestamp,nonce,echostr))，
-	// 先验签、再解密；解密出的明文只作为 GET 响应体返回。
-	// 「openapi回调地址请求不通过」——真机验证过的回归，勿再改回。
 	parts := []string{token, timestamp, nonce, echostr}
 	sortStrings(parts)
 	h := sha1Hex([]byte(strings.Join(parts, "")))
@@ -217,8 +180,6 @@ func VerifyURL(token, aesKey, msgSignature, timestamp, nonce, echostr string) (s
 	if err != nil {
 		return "", fmt.Errorf("decrypt echostr: %w", err)
 	}
-	// DecryptWeComMessage 已按官方布局剥掉 random(16)+msg_len(4)+receiveid 尾，
-	// 这里拿到的就是 echostr 明文，不能再剥一次偏移。
 	return strings.TrimRight(string(plain), "\x00"), nil
 }
 
@@ -262,8 +223,6 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 			content = getString(plain, "Content", "content", "Text", "text")
 		}
 		if content == "" {
-			// 落到这里说明正文在**嵌套子对象**里而顶层没有（或该类型本就没正文）。
-			// 不能留空串：D-03/N-07 定性过，空正文照样会落一条"看得见、永远没人回复"的收件箱消息。
 			content = "[" + msgType + "]"
 		}
 	}
@@ -290,11 +249,6 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 		accID = uint64(acc[0].ID)
 	}
 
-	// 用自己的 Normalize 落库 + 手动 upsertInboxFromHub，绕过了 ingress 的门禁 / 去重钩子2 /
-	// 人肉锁 / route 规则 / ai_trigger_decision / 总线 session 映射。
-	//
-	// 词表归一仍必须做：官方类型 voice 不在中台词表（叫 audio），传原值会被
-	// ErrMessageHubInvalidMsgType 拒掉、整条语音消息蒸发。媒体判断仍用官方 msgType。
 	convID := chatID
 	if convID == "" {
 		convID = fmt.Sprintf("wecom-%d-%s", accID, fromUser)
@@ -330,8 +284,6 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 	p.Sender = fromUser
 	p.ChatID = convID
 
-	// 内存 hub 视图：handleJob 用它判定"本次是否产出了一条真实消息"并触发 AI/媒体转存，
-	// 不再充当落库载体（落库已由 ingress 完成）。
 	hubMsg := &model.MessageHub{
 		Platform:       string(model.ChannelWeCom),
 		AccountID:      strconv.FormatUint(accID, 10),
@@ -349,15 +301,12 @@ func (s *WebhookService) dispatchWeCom(ctx context.Context, accountID string, p 
 		SentAt:         time.Now(),
 	}
 
-	// 媒体消息转存（best-effort）：企微 media_id 仅 3 天有效，异步下载回填长期 URL。
-	// 必须在 ingress 之后（回填按 msg_id 找行）。
 	if mediaID != "" && isWeComMediaMsgType(msgType) {
 		s.persistWeComMediaAsync(ctx, accountID, hubMsg.MsgID, mediaID, msgType)
 	}
 	return hubMsg, nil
 }
 
-// isWeComMediaMsgType 企微携带 MediaId 的消息类型。
 func isWeComMediaMsgType(msgType string) bool {
 	switch msgType {
 	case "image", "voice", "video", "shortvideo", "file":
@@ -366,10 +315,6 @@ func isWeComMediaMsgType(msgType string) bool {
 	return false
 }
 
-// wecomMediaFetchFn / wecomMediaStoreFn / wecomTokenFn 是企微媒体链路的三条外部 IO 腿，
-// 以函数变量注入（与飞书 /  WhatsApp / QQ 同一手法）：取 access_token 与下载素材都要访问
-// qyapi.weixin.qq.com，转存要经存储驱动，测试环境三者全不可达 ⇒ 没有替身就只能测到"类型标对了"
-// 这一半，测不到"客户发的语音真的落库并带上原件"这一半。
 var (
 	wecomTokenFn = func(ctx context.Context, s *WebhookService, accID uint) (string, error) {
 		return s.wecomAccessToken(ctx, accID)
@@ -378,12 +323,10 @@ var (
 	wecomMediaStoreFn = channelMediaPersist
 )
 
-// persistWeComMediaAsync 异步下载企微媒体并转存，按 msg_id 回填 message_hub.media_url。
 func (s *WebhookService) persistWeComMediaAsync(ctx context.Context, accountID, msgID, mediaID, msgType string) {
 	if s.wecomRepo == nil {
 		return
 	}
-	// 包级注入点进协程前先快照成本地值：上一条用例残留的协程若直读包级变量，会和下一条用例装替身的写撞成 DATA RACE。
 	tokenFn, mediaFetchFn, mediaStoreFn := wecomTokenFn, wecomMediaFetchFn, wecomMediaStoreFn
 	utils.SafeGo(ctx, "wecom.media_persist", func(gctx context.Context) {
 		accID, _ := strconv.ParseUint(accountID, 10, 64)
@@ -427,7 +370,6 @@ func (s *WebhookService) persistWeComMediaAsync(ctx context.Context, accountID, 
 	})
 }
 
-// wecomDefaultContentType 企微 media/get 不回 Content-Type 时按 MsgType 推断。
 func wecomDefaultContentType(msgType string) string {
 	switch msgType {
 	case "image":
@@ -441,7 +383,6 @@ func wecomDefaultContentType(msgType string) string {
 	}
 }
 
-// wecomAccessToken 取企微 access_token（复用 WeComService 缓存逻辑）。
 func (s *WebhookService) wecomAccessToken(ctx context.Context, accountID uint) (string, error) {
 	acc, err := s.wecomRepo.GetByID(ctx, accountID)
 	if err != nil || acc == nil {
@@ -452,7 +393,6 @@ func (s *WebhookService) wecomAccessToken(ctx context.Context, accountID uint) (
 }
 
 func (s *WebhookService) parseWeComPlain(ctx context.Context, accountID string, raw []byte) map[string]any {
-	// N-08：外壳 JSON / <xml> 都认，只取外层 encrypt；两种都没有 encrypt 时按明文外壳直接用。
 	p := wecomEnvelopeMap(raw)
 	if p == nil {
 		return nil
@@ -508,7 +448,6 @@ func decryptWeComPayload(aesKey, enc string) map[string]any {
 	if err != nil {
 		return nil
 	}
-	// N-08：解密后的明文消息体官方形态是 <xml>，本仓历史形态是 JSON，两种都收。
 	var out map[string]any
 	if err := json.Unmarshal(plain, &out); err == nil {
 		return out
@@ -540,7 +479,6 @@ func validateWeComAgentID(payload map[string]any, expected int) bool {
 	return got == expected
 }
 
-// GetWeComSecrets 公开方法：供 controller 层 URL 验证使用
 func (s *WebhookService) GetWeComSecrets(ctx context.Context, accountID string) (string, string, error) {
 	return s.getWeComSecrets(ctx, accountID)
 }
