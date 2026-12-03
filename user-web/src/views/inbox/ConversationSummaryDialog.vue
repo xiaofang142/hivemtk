@@ -145,12 +145,25 @@
         </footer>
       </article>
     </div>
+    <template #footer>
+      <el-button
+        v-if="poster"
+        type="primary"
+        :icon="Download"
+        @click="downloadSummary"
+      >
+        {{ t('inboxT10.summary.download') }}
+      </el-button>
+      <el-button @click="emit('update:modelValue', false)">
+        {{ t('inboxT10.summary.close') }}
+      </el-button>
+    </template>
   </el-dialog>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ChatDotRound, ChatLineRound, Loading, RefreshRight } from '@element-plus/icons-vue'
+import { ChatDotRound, ChatLineRound, Download, Loading, RefreshRight } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { inboxApi } from '@/api/inbox'
 
@@ -205,6 +218,73 @@ const columns = computed(() => {
     ]
   ]
 })
+
+function summaryBulletLines(items) {
+  if (!items?.length) return [t('inboxT10.summary.noHighlights')]
+  return items.map((item) => `- ${item}`)
+}
+
+function summaryMarkdown() {
+  const summary = poster.value
+  if (!summary) return ''
+  const lines = [`# ${summary.title || t('inboxT10.summary.title')}`, '']
+  lines.push(`> ${summary.is_group ? t('inboxT10.summary.group') : t('inboxT10.summary.direct')}`)
+  if (summary.model) lines.push(`> ${summary.model}`)
+  if (dateRange.value) lines.push(`> ${t('inboxT10.summary.range', { range: dateRange.value })}`)
+  lines.push(`> ${t('inboxT10.summary.coverage', {
+    count: summary.message_count,
+    total: summary.total_messages,
+    texts: summary.text_count,
+    participants: summary.participant_count
+  })}`)
+  lines.push('')
+
+  const quoteLines = []
+  for (const quote of summary.quotes ?? []) {
+    quoteLines.push(`> ${quote.text.replace(/\n/g, '\n> ')}`)
+    if (quote.speaker) quoteLines.push('>', `> — ${quote.speaker}`)
+    quoteLines.push('')
+  }
+
+  const sections = [
+    [t('inboxT10.summary.overview'), [summary.overview || t('inboxT10.summary.noHighlights')]],
+    [t('inboxT10.summary.topics'), summaryBulletLines(summary.topics)],
+    [t('inboxT10.summary.speakers'), summaryBulletLines((summary.active_speakers ?? []).map((speaker) => `${speaker.name} (${t('inboxT10.summary.messageCount', { count: speaker.count })})`))],
+    [t('inboxT10.summary.quotes'), quoteLines.length ? quoteLines : [t('inboxT10.summary.noHighlights')]],
+    [t('inboxT10.summary.mood'), [summary.mood || t('inboxT10.summary.noHighlights')]],
+    [t('inboxT10.summary.watch'), summaryBulletLines(summary.watch_items)],
+    [t('inboxT10.summary.decisions'), summaryBulletLines(summary.decisions)]
+  ]
+  for (const [heading, body] of sections) {
+    lines.push(`## ${heading}`, '', ...body, '')
+  }
+  lines.push(`## ${t('inboxT10.summary.headline')}`, '', `**${summary.headline}**`, '')
+  return lines.join('\n')
+}
+
+function summaryFileName() {
+  const now = new Date()
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+  const baseName = (poster.value?.title || t('inboxT10.summary.title'))
+    .replace(/[\\/:*?"<>|\s]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  return `${baseName || 'conversation-summary'}-${stamp}.md`
+}
+
+function downloadSummary() {
+  const markdown = summaryMarkdown()
+  if (!markdown) return
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = summaryFileName()
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
 
 async function generateSummary() {
   summaryRequest?.abort()

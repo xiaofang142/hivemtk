@@ -15,8 +15,8 @@
   "channelAccount": "Channel account",
   "naturalSeq": "Sequence",
   "summary": {
-    "title": "Conversation summary",
-    "guide": "Open a direct or group chat and select Conversation summary in the header to generate a poster.",
+    "title": "Comprehensive chat summary",
+    "guide": "Open a direct or group chat and select Comprehensive chat summary in the header to generate and download a summary.",
     "loading": "Reading messages and generating the summary poster…",
     "empty": "There are no messages in this conversation yet.",
     "noText": "The recent messages have no text to summarize.",
@@ -37,6 +37,8 @@
     "decisions": "Actions and decisions",
     "headline": "In one sentence",
     "noHighlights": "Nothing to highlight",
-    "messageCount": "{count} messages"
+    "messageCount": "{count} messages",
+    "download": "Download summary",
+    "close": "Close"
   }
 }
