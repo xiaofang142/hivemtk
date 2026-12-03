@@ -580,7 +580,6 @@ func (s *commerceService) Evidence(ctx context.Context, actor uint, id string, r
 			a.UpdateEvidence = chosen
 			o.EvidenceLevel = "manual_reviewed"
 			o.FundsState = chosen.FundsState
-			// A human statement remains review evidence; it cannot release an uncertain financial resource.
 			if chosen.Outcome == "rejected" {
 				o.FailureReason = "manual_reported_rejection"
 			}
