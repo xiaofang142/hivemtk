@@ -228,9 +228,9 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 		OwnerUserIDs:                 model.JSONStrings(in.OwnerUserIDs),
 		DataScope:                    "{}",
 		Status:                       status,
-		GroupReplyMessageThreshold:   1,
+		GroupReplyMessageThreshold:   20,
 		GroupLeadMessageThreshold:    20,
-		PrivateReplyMessageThreshold: 1,
+		PrivateReplyMessageThreshold: 2,
 		PrivateLeadMessageThreshold:  2,
 	}
 	if in.GroupReplyEnabled != nil {

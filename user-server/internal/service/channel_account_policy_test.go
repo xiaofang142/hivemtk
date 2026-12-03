@@ -61,8 +61,8 @@ func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 			require.Contains(t, fields, key)
 			require.Equal(t, false, fields[key], key)
 		}
-		require.Equal(t, float64(1), fields["group_reply_message_threshold"])
-		require.Equal(t, float64(1), fields["private_reply_message_threshold"])
+		require.Equal(t, float64(20), fields["group_reply_message_threshold"])
+		require.Equal(t, float64(2), fields["private_reply_message_threshold"])
 		require.Equal(t, float64(20), fields["group_lead_message_threshold"])
 		require.Equal(t, float64(2), fields["private_lead_message_threshold"])
 	}

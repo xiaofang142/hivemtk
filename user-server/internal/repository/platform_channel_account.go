@@ -117,7 +117,7 @@ func (r *platformChannelAccountRepo) Resolve(ctx context.Context, platform, acco
 			account = model.ChannelAccount{
 				TenantID: tid, ChannelID: ch.ID, Name: name, Status: 1, Type: "dm",
 				IdentifyCode: "cid_" + strings.ReplaceAll(uuid.NewString(), "-", ""), DataScope: "{}",
-				GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1,
+				GroupReplyMessageThreshold: 20, PrivateReplyMessageThreshold: 2,
 				GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,
 			}
 			if err := tx.Create(&account).Error; err != nil {
