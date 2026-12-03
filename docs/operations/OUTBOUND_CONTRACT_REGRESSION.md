@@ -103,6 +103,32 @@ fixture 依赖注入/DB 表脱节：`cycleRepo` / `judge` / `configResolver` 未
 - `TestOutboundSenderReceipts_OneBotChunks`：`OneBot 账号不存在`，独立账号 fixture。
 - `TestSendOutbound_CardlessChannelFallbackLogsOnce`（`webhook_outbound_r26_bridge_cards_test.go:265`）：hubMsg 为 nil 时该行不得带 conversation_id，与 canonical 临时 hub 构造冲突。
 
+## 补充：全仓回归的包级 panic（已修 `832227c44`）
+
+`make test-go`（经门禁 `GOMAXPROCS=2 go test ./...`）首轮返回 5 个 `--- FAIL`，曾一度被误读为「几乎全绿」。读输出后确认是**假象**：`internal/service` 在 83s 因 `panic: runtime error: invalid memory address or nil pointer dereference` 崩溃，进程终止，后续测试根本没跑（三包回归为 314s、32 FAIL）。
+
+堆栈链：
+
+```
+time.AfterFunc → ai_debounce.go:245 triggerAIWithDebounce.func1
+  → inbox_ingress.go:888 triggerAIForEvent / claimReplyMessageBatch
+  → inbox_reply_message_batch.go:33 replyMessageBatchIdentity
+  → account_message_gate.go:54 AccountMessageGate.Decide
+  → account_message_gate.go:104 resolveMessagePolicyAccount
+  → channel_resolver.go:213 ResolveByAccountRef
+  → channel_account.go:226 GetByIdentifyCode
+  → repository/customer.go:26 dbFromCtx → _db.GetDB().WithContext(ctx)
+  → gorm.(*DB).Session(0x0)  ← nil receiver
+```
+
+根因：debounce 的延迟触发是 `time.AfterFunc` 后台 goroutine；测试结束时 `t.Cleanup` 清空 `dbstate`（`db.go:118-135` 的 `GetDB()` 只认 `dbstate.Get()`），该 goroutine 仍在跑并访问 DB → `dbFromCtx` 拿到 nil `*gorm.DB` → `Session` panic。`triggerAIForEvent` 自带的 `defer recover`（`:943-955`）只包住下游 `s.aiTrigger.TriggerInboundAI` 调用，包不住更早的 `claimReplyMessageBatch`，因此 panic 击穿整个测试进程。
+
+三包回归（裸 `go test`，默认 `GOMAXPROCS`）未复现是调度时序侥幸；门禁强制 `GOMAXPROCS=2` 改变了异步触发时机，使其在 DB 关闭后落到已释放的池上。这也解释了全仓输出里 900 余次 `sql: database is closed` 告警——同一现象的警告版。
+
+修复 `832227c44`：给 `ai_debounce.go:176` 的 `time.AfterFunc` 闭包整体加 `defer recover` + Warn 日志，与代码库既有的 `defer recover` 先例一致。它只阻止后台 goroutine 击穿进程，不改变任何测试断言结果。
+
+**未闭环的底层项**：`dbFromCtx` 在 DB 不可用时仍返回 nil `*gorm.DB`，调用方 `.Model()` 仍会 panic（现被 recover 兜住）。根本修法是 repository 层在 DB 不可用时返回显式 error，或在测试 `t.Cleanup` 里等待 debounce goroutine 收尾；两者都触及跨包生命周期，需单独排期。
+
 ## 后续触发条件
 
 当产品确认以下任一项后，可继续把回归推到 rc=0：
