@@ -36,8 +36,6 @@ type FeishuService struct {
 	accountRepo *repository.FeishuAccountRepository
 }
 
-// NewFeishuService 构造：账号仓储由装配点注入（service 不再握 DB 句柄，见五层架构 §3.2）。
-// 传 nil 表示"没有账号仓储"：读写口会以明确错误拒绝，而不是 panic 在某个空指针上。
 func NewFeishuService(accountRepo *repository.FeishuAccountRepository) *FeishuService {
 	return &FeishuService{accountRepo: accountRepo}
 }
@@ -101,7 +99,6 @@ type FeishuIntegrationService struct {
 	feishuMsgRepo *repository.FeishuMessageRepository
 }
 
-// NewFeishuIntegrationService 构造：账号仓储 + 消息仓储都由装配点注入（不握 DB 句柄）。
 func NewFeishuIntegrationService(accountRepo *repository.FeishuAccountRepository, msgRepo *repository.FeishuMessageRepository) *FeishuIntegrationService {
 	return &FeishuIntegrationService{
 		feishu:        NewFeishuService(accountRepo),
@@ -198,17 +195,11 @@ func (s *FeishuIntegrationService) IngestMessage(ctx context.Context, req *Feish
 	return hubMsg, conv, nil
 }
 
-// SendInteractiveCard 发送飞书 interactive 卡片消息（msg_type=interactive）。
-// cardJSON 为卡片 JSON 字符串（元素层，不含外层 msg_type/receive_id 包装）；
-// 卡片 JSON 2.0 需在卡内声明 "schema":"2.0"，≤30KB。
-// conversationID 语义与 SendMessage 一致：非空时出站记录落同一会话。
 func (s *FeishuIntegrationService) SendInteractiveCard(ctx context.Context, accountID uint, openID, cardJSON, receiveIDType, conversationID string) error {
 	_, err := s.SendInteractiveCardWithReceipt(ctx, accountID, openID, cardJSON, receiveIDType, conversationID)
 	return err
 }
 
-// SendInteractiveCardWithReceipt 同 SendInteractiveCard，成功时返回平台回执 id
-// （飞书 message_id；specs/024 T211 用它登记卡片交互上下文）。
 func (s *FeishuIntegrationService) SendInteractiveCardWithReceipt(ctx context.Context, accountID uint, openID, cardJSON, receiveIDType, conversationID string) (string, error) {
 	if strings.TrimSpace(cardJSON) == "" {
 		return "", errors.New("feishu card content empty")
@@ -216,20 +207,12 @@ func (s *FeishuIntegrationService) SendInteractiveCardWithReceipt(ctx context.Co
 	return s.sendMessageTypedEx(ctx, accountID, openID, "interactive", cardJSON, receiveIDType, conversationID)
 }
 
-// SendMessage 发送飞书文本消息。
-// conversationID：入站会话 ID（chat_id，oc_ 开头）。非空时出站记录落同一会话，
-// 保证钩子3 方向判定/去重/Recheck 与入站一致；为空时回退旧格式 feishu-{account}-{openID}。
 func (s *FeishuIntegrationService) SendMessage(ctx context.Context, accountID uint, openID, content, receiveIDType, conversationID string) error {
 	return s.sendMessageTyped(ctx, accountID, openID, "text", content, receiveIDType, conversationID)
 }
 
-// feishuRateLimitResetHeader 官方限流口径："失败的响应头中包含 x-ogw-ratelimit-reset，
-// 使用该响应头延迟请求是解除限频的最好方法" ⇒ 等待值在 HTTP 头里，
-// 只看状态码与响应体文案的判据结构上取不到它。
 const feishuRateLimitResetHeader = "x-ogw-ratelimit-reset"
 
-// feishuCallError 飞书出站失败的构造点：HTTP 状态码、业务码（99991400 一类）、
-// 限流响应头一次取全。错误串与引入本函数之前的两种形态保持一致。
 func feishuCallError(status int, body []byte, rateLimitReset string) error {
 	ce := &ChannelError{
 		Channel:    string(ChannelFeishu),
@@ -252,21 +235,15 @@ func feishuCallError(status int, body []byte, rateLimitReset string) error {
 	return ce
 }
 
-// sendMessageTyped 按 msg_type 发送飞书消息（text/interactive 等）并统一落库。
-// 委托 sendMessageTypedEx 并丢弃回执 id，老调用方签名零影响。
 func (s *FeishuIntegrationService) sendMessageTyped(ctx context.Context, accountID uint, openID, msgType, content, receiveIDType, conversationID string) error {
 	_, err := s.sendMessageTypedEx(ctx, accountID, openID, msgType, content, receiveIDType, conversationID)
 	return err
 }
 
-// SendMessageWithReceipt 同 SendMessage，成功时返回出站回执 id（message_hub 键
-// `feishu-out-{account}-{平台message_id}`：可与 message_hub 行 join，运营台
-// _tracking.message_id 不再是查无此行的占位假号；失败返回空串）。
 func (s *FeishuIntegrationService) SendMessageWithReceipt(ctx context.Context, accountID uint, openID, content, receiveIDType, conversationID string) (string, error) {
 	return s.sendMessageTypedEx(ctx, accountID, openID, "text", content, receiveIDType, conversationID)
 }
 
-// sendMessageTypedEx 按 msg_type 发送飞书消息并统一落库，返回出站回执 id。
 func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accountID uint, openID, msgType, content, receiveIDType, conversationID string) (string, error) {
 	if s.feishuMsgRepo == nil {
 		return "", errors.New("db nil")
@@ -278,8 +255,6 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 	tk, err := s.getAccessToken(ctx, acc)
 	if err != nil {
 		logger.Errorf("[feishu] 拉 token 失败（accountID=%d）: %v", accountID, err)
-		// 真实原因必须跟着返回：只给一句常量会让授权类失败在归一层落进 unknown+retryable，
-		// 于是该 fail-fast 的失败被无限重试（N-11③）。
 		return "", &ChannelError{
 			Channel:   string(ChannelFeishu),
 			Category:  CategoryAuth,
@@ -295,8 +270,6 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 	if idType == "open_chat_id" {
 		chatType = "group"
 	}
-	// 上线前的两处契约归一（open_chat_id 是服务内部的群聊标记，官方取值只有
-	// open_id|union_id|user_id|email|chat_id；content 必须是序列化后的 JSON 字符串）：
 	wireIDType := idType
 	if wireIDType == "open_chat_id" {
 		wireIDType = "chat_id"
@@ -335,8 +308,6 @@ func (s *FeishuIntegrationService) sendMessageTypedEx(ctx context.Context, accou
 		recordAccountError(string(respB))
 		return "", feishuCallError(resp.StatusCode, respB, resp.Header.Get(feishuRateLimitResetHeader))
 	}
-	// 飞书业务错误走 HTTP 200 + 非零 code（如 230013 出联系人范围），
-	// 只看状态码会把「没送达」记成「已送达」，持久化重试通道也就永不触发。
 	var apiResult struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
@@ -426,9 +397,6 @@ func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *mode
 		logger.Errorf("[feishu] 拉 token 失败 code=%d msg=%s（已清空旧 token）", out.Code, out.Msg)
 		return "", bizerr.New(bizerr.CodePlatformUnavail, fmt.Sprintf("刷新飞书 Token 失败：code=%d msg=%s", out.Code, out.Msg))
 	}
-	// 仓内五处同类腿（TG/企微/公众号/WhatsApp/钉钉）都是「err != nil 或 token 为空」双保险，飞书是漏判的第六处：
-	// 少了这一句会把 ""连同未来过期时间写回账号行，调用方再拿空 token 真发一次请求，
-	// 现场只剩平台侧的鉴权错误码，根因（上一跳就没给凭证）丢掉。守卫必须在写缓存之前。
 	if out.TenantAccessToken == "" {
 		return "", bizerr.New(bizerr.CodePlatformUnavail, fmt.Sprintf("刷新飞书 Token 失败：飞书未返回 token（code=%d msg=%s）", out.Code, out.Msg))
 	}
@@ -438,7 +406,6 @@ func (s *FeishuIntegrationService) getAccessToken(ctx context.Context, acc *mode
 	acc.AccessToken = out.TenantAccessToken
 	acc.TokenExpires = &expires
 	if uErr := s.feishu.UpdateAccount(ctx, acc); uErr != nil {
-		// 持久化失败只影响下次重启前的自愈，记日志留痕
 		logger.Warnf("[feishu] 新 token 持久化失败 account=%d: %v", acc.ID, uErr)
 	}
 	return out.TenantAccessToken, nil
@@ -458,11 +425,6 @@ type TelegramService struct {
 	accRepo *repository.TelegramAccountRepository
 }
 
-// NewTelegramService 构造：账号仓储由装配点注入。
-//
-// nil 的语义保留历史行为——退到进程全局句柄（控制器/用例里 `NewTelegramService(nil)`
-// 表达的是"没注入，用默认那一份"）。要复用同一个连接请显式传
-// repository.NewTelegramAccountRepositoryWithDB(db)。
 func NewTelegramService(accRepo *repository.TelegramAccountRepository) *TelegramService {
 	if accRepo == nil {
 		accRepo = repository.NewTelegramAccountRepository()
@@ -470,10 +432,6 @@ func NewTelegramService(accRepo *repository.TelegramAccountRepository) *Telegram
 	return &TelegramService{accRepo: accRepo}
 }
 
-// TelegramService.CreateAccount 的两条外部 IO 腿以函数变量注入（与飞书媒体三条腿同一手法，
-// 见 webhook_channel_feishu.go 的 feishuTenantTokenFn）：getMe 与 setWebhook 都要访问
-// api.telegram.org，而建号用例断言的是落库与取回，把红权利交给官方站点的可用性没有意义。
-// 生产指向实现本身；测试装"只会报错"的替身，替身被走到的次数就是这两条分支的覆盖证据。
 var (
 	tgGetBotUsernameFn = tgbot.GetBotUsername
 	tgSetWebhookFn     = tgbot.SetWebhook
@@ -487,24 +445,20 @@ func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.Telegram
 		acc.Status = 1
 	}
 
-	// 1. 先落库，拿到自增 ID（后续推导 webhook_url 需要 acc.ID）
 	if err := s.accRepo.Create(ctx, acc); err != nil {
 		return nil, err
 	}
 
-	// 2. 自动获取 bot_username（异步尝试，失败不阻断创建）
 	if acc.BotUsername == "" {
 		if uname, gerr := tgGetBotUsernameFn(acc.BotToken); gerr == nil && uname != "" {
 			acc.BotUsername = uname
 		}
 	}
 
-	// 3. 自动生成 webhook_secret（无需用户填写）
 	if acc.WebhookSecret == "" {
 		acc.WebhookSecret = GenTGWebhookSecret()
 	}
 
-	// 4. 推导 webhook_url：优先用户显式填写，其次 public_base_url（按本租户解析）
 	resolvedURL, hasPublic := ResolveTelegramWebhookURLFor(ctx, acc)
 	if resolvedURL != "" {
 		acc.WebhookURL = resolvedURL
@@ -512,14 +466,11 @@ func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.Telegram
 		acc.AIAgentEnabled = true
 	}
 
-	// 5. 回写自动填充的字段（bot_username / webhook_secret / webhook_url / webhook_enabled / ai_agent_enabled）
 	if err := s.accRepo.Update(ctx, acc); err != nil {
 		logger.Warnf("[TG] 账号 %d(%s) 回写自动填充字段失败: %v", acc.ID, acc.AccountName, err)
 	}
 
-	// 6. 异步注册 webhook 或降级 polling（goroutine 不阻断 HTTP 响应）
 	if resolvedURL != "" && hasPublic {
-		// 包级注入点进协程前先快照成本地值：上一条用例残留的协程若直读包级变量，会和下一条用例装替身的写撞成 DATA RACE。
 		setWebhookFn := tgSetWebhookFn
 		utils.SafeGo(context.Background(), "telegram.async_set_webhook", func(ctx context.Context) {
 			if err := setWebhookFn(acc.BotToken, acc.WebhookURL, acc.WebhookSecret); err != nil {
@@ -527,10 +478,6 @@ func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.Telegram
 				now := time.Now()
 				acc.LastErrorAt = &now
 				acc.LastErrorMsg = err.Error()
-				// 行自证（specs/001-saas-multi-tenant T027）：本协程是 HTTP 建号请求的收尾，
-				// 脱离了请求 ctx，但账号行刚创建、acc.TenantID 已由 on 模式隔离 callback 填好
-				// （off 模式为 0 → WithTenantID 原样返回，行为与旧版本等价）。裸
-				// context.Background() 在 TENANT_MODE=on 下这次 Update 会被 fail-closed 拒绝。
 				_ = s.accRepo.Update(tenant.WithTenantID(context.Background(), acc.TenantID), acc)
 			} else {
 				logger.Infof("[TG] 账号 %d(%s) 异步 setWebhook 成功: %s", acc.ID, acc.AccountName, acc.WebhookURL)
@@ -542,7 +489,6 @@ func (s *TelegramService) CreateAccount(ctx context.Context, acc *model.Telegram
 			}
 		})
 	} else {
-		// 无公网域名 → 自动降级 polling（StartTelegramPolling 内部会抢占分布式锁，幂等）
 		utils.SafeGo(context.Background(), "telegram.async_polling_fallback", func(ctx context.Context) {
 			StartTelegramPolling(acc)
 			logger.Infof("[TG] 账号 %d(%s) 无 public_base_url / 显式 webhook_url，自动降级为 polling 模式", acc.ID, acc.AccountName)
@@ -674,12 +620,6 @@ func (s *TelegramIntegrationService) SendMessage(ctx context.Context, accountID 
 	return s.SendMessageEx(ctx, accountID, chatID, content, telegram.SendMessageOptions{})
 }
 
-// telegramOutboundHubMsgID 出站消息在 message_hub 的 msg_id。
-//
-// 必须含 accountID：message_hub 唯一键是 (platform,msg_id,conversation_id)，不含账号，
-// 而 TG 的 message_id 是「每个 bot 每个 chat 各自计数」——两个 bot 服务同一个客户时
-// 必然产生相同编号，只写 tg-<message_id> 会撞唯一键，导致发送已成功却落库失败，
-// 上层据「无出站记录」误判未回复并重复生成投递。
 func telegramOutboundHubMsgID(accountID uint, messageID int64) string {
 	if messageID > 0 {
 		return fmt.Sprintf("tg-out-%d-%d", accountID, messageID)
@@ -687,9 +627,6 @@ func telegramOutboundHubMsgID(accountID uint, messageID int64) string {
 	return fmt.Sprintf("tg-out-%d", time.Now().UnixNano())
 }
 
-// feishuOutboundHubMsgID 出站消息在 message_hub 的 msg_id（I29：键含平台真实
-// message_id，可与回执/撤回反查对齐；旧 feishu-out-{纳秒} 无平台号可寻址）。
-// 含 accountID 理由同 telegramOutboundHubMsgID（唯一键不含账号，防跨账号撞键）。
 func feishuOutboundHubMsgID(accountID uint, messageID string) string {
 	if messageID != "" {
 		return fmt.Sprintf("feishu-out-%d-%s", accountID, messageID)
@@ -697,17 +634,11 @@ func feishuOutboundHubMsgID(accountID uint, messageID string) string {
 	return fmt.Sprintf("feishu-out-%d", time.Now().UnixNano())
 }
 
-// SendMessageEx 带完整 SendMessageOptions（ParseMode / ReplyToMessageID / DisableWebPreview 等）
-//
-// 委托 SendMessageWithReceipt 并丢弃回执 id，老调用方签名零影响。
 func (s *TelegramIntegrationService) SendMessageEx(ctx context.Context, accountID uint, chatID int64, content string, opts telegram.SendMessageOptions) error {
 	_, err := s.SendMessageWithReceipt(ctx, accountID, chatID, content, opts)
 	return err
 }
 
-// SendMessageWithReceipt 同 SendMessageEx，成功时返回出站回执 id（message_hub 键
-// `tg-out-{account}-{平台消息号}`：可与 message_hub 行 join，运营台 _tracking.message_id
-// 不再是查无此行的占位假号；失败返回空串）。
 func (s *TelegramIntegrationService) SendMessageWithReceipt(ctx context.Context, accountID uint, chatID int64, content string, opts telegram.SendMessageOptions) (string, error) {
 	if s.tg == nil {
 		return "", errors.New("db nil")
@@ -718,8 +649,6 @@ func (s *TelegramIntegrationService) SendMessageWithReceipt(ctx context.Context,
 	}
 	cli := telegram.NewTelegramClient(acc.BotToken, core.WithHTTPClient(httpclient.Client))
 
-	// Client.SendMessage 内部已按分片做 3 次退避重试（传输错误/429/5xx，4xx 直接失败），
-	// 服务层不再叠第二层重试，否则一次抖动最多放大成 12 个 sendMessage 请求。
 	messageID, err := cli.SendMessage(ctx, chatID, content, opts)
 	if err != nil {
 		now := time.Now()
@@ -728,8 +657,6 @@ func (s *TelegramIntegrationService) SendMessageWithReceipt(ctx context.Context,
 		if uErr := s.tg.UpdateAccount(ctx, acc); uErr != nil {
 			logger.Warnf("[tg] 新 token 持久化失败 account=%d: %v", acc.ID, uErr)
 		}
-		// 失败也要留出站轨迹：否则会话里只剩客户入站行，事后既看不出 AI 生成过回复、
-		// 也看不出投递失败。
 		s.pushTelegramSendFailureTrace(ctx, accountID, chatID, content, err)
 		return "", fmt.Errorf("send tg msg: %w", err)
 	}
@@ -758,10 +685,6 @@ func (s *TelegramIntegrationService) SendMessageWithReceipt(ctx context.Context,
 	return msgID, nil
 }
 
-// pushTelegramSendFailureTrace 投递失败时补一条 send_failed 出站轨迹（只落库，不进 inbox 镜像）。
-//
-// 不落轨迹的后果不是"少一行数据"：会话最后一条永远是客户入站行，补触发链路只能靠日志
-// 猜"到底发没发过"，事后复盘也无法区分"没生成回复"与"生成了但没投出去"。
 func (s *TelegramIntegrationService) pushTelegramSendFailureTrace(ctx context.Context, accountID uint, chatID int64, content string, sendErr error) {
 	if s.hub == nil {
 		return
@@ -794,14 +717,6 @@ func (s *TelegramIntegrationService) SendCard(ctx context.Context, accountID uin
 	return err
 }
 
-// SendCardInteractive 发送富卡并返回平台回执 id（message_id）。
-//
-// interactionID 非空时，带 Action 的按钮写成 callback_data=interactionID（specs/024 T211）：
-// 客户点击后平台把该 id 回传，中台据 channel_interactions 反查「哪张卡、哪个动作」。
-// 按钮本身不逐颗分配 id —— 一张卡一行，动作集合在 Payload.actions 里，
-// 这样 callback_data 只有 19 字节，稳在 Telegram 64 字节上限内。
-//
-// SendCard 保持原签名（错误丢弃回执 id），老调用方零改动。
 func (s *TelegramIntegrationService) SendCardInteractive(ctx context.Context, accountID uint, chatID int64, card *model.RichCard, interactionID string) (string, error) {
 	if s.tg == nil {
 		return "", errors.New("db nil")
@@ -826,14 +741,11 @@ func (s *TelegramIntegrationService) SendCardInteractive(ctx context.Context, ac
 		acc.LastErrorAt = &now
 		acc.LastErrorMsg = err.Error()
 		if uErr := s.tg.UpdateAccount(ctx, acc); uErr != nil {
-			// 持久化失败只影响下次重启前的自愈，记日志留痕
 			logger.Warnf("[tg] 新 token 持久化失败 account=%d: %v", acc.ID, uErr)
 		}
 		return "", fmt.Errorf("send tg card: %w", err)
 	}
 	chatIDStr := fmt.Sprintf("%d", chatID)
-	// 回执键用真实 message_id（此前是 tg-card-out-<nano> 假号，无法与平台 join）；
-	// 平台没给 id（异常回包）才退回时间戳假号，保证 message_hub 主键非空。
 	receiptID := strconv.FormatInt(tgMsgID, 10)
 	if tgMsgID == 0 {
 		receiptID = fmt.Sprintf("tg-card-out-%d", time.Now().UnixNano())
@@ -896,8 +808,6 @@ func buildTelegramCardKeyboard(card *model.RichCard, interactionID string) [][]t
 			continue
 		}
 		ib := telegram.InlineButton{Text: btn.Text, URL: btn.URL}
-		// 有 Action 无 URL 的按钮本来是裸按钮（Telegram 会拒收无 url/callback 的内联按钮）；
-		// 有了交互上下文后统一写成 callback_data，客户点击才有回执可回。
 		if interactionID != "" && btn.URL == "" && btn.Action != "" {
 			ib.CallbackData = interactionID
 		}
@@ -1079,38 +989,26 @@ func (s *WhatsAppCloudIntegrationService) SendMessage(ctx context.Context, accou
 	return s.SendMessageWithTemplate(ctx, accountID, toPhone, content, "", nil)
 }
 
-// WhatsAppTemplatePayload 超出 24h 客服窗口时的模板兜底参数。
-// TemplateName/Language 必填；BodyParams 按序填充模板 {{1}} {{2}} 占位符。
 type WhatsAppTemplatePayload struct {
 	TemplateName string
 	Language     string
 	BodyParams   []string
 }
 
-// SendTemplateMessage 通过 Cloud API 发送模板消息（窗外合规触达路径）。
-// 成功后与 SendMessage 一致落 feishu_messages 之外的 hub/inbox 出站记录。
-// 委托 SendMessageWithReceipt 并丢弃回执 id，老调用方签名零影响。
 func (s *WhatsAppCloudIntegrationService) SendTemplateMessage(ctx context.Context, accountID uint, toPhone, content string, tpl *WhatsAppTemplatePayload) error {
 	_, err := s.SendMessageWithReceipt(ctx, accountID, toPhone, content, tpl.TemplateName, tpl)
 	return err
 }
 
-// SendMessageWithReceipt 发送 WA 消息并返回出站回执 id（message_hub 键=平台 wamid
-// `wamid.xxx`，与 Meta 状态回执、hub 行同一取值；I29：适配器不再自造 wa-{账号}-{纳秒}
-// 占位假号。模板名语义同 SendMessageWithTemplate）。
 func (s *WhatsAppCloudIntegrationService) SendMessageWithReceipt(ctx context.Context, accountID uint, toPhone, content, templateName string, tpl *WhatsAppTemplatePayload) (string, error) {
 	return s.sendMessageWithTemplate(ctx, accountID, toPhone, content, templateName, tpl)
 }
 
-// SendMessageWithTemplate 发送 WA 消息：模板名为空走自由文本（仅 24h 客服窗口内），
-// 非空走预审批模板（窗外唯一合规路径）。
-// 委托 sendMessageWithTemplate 并丢弃回执 id，老调用方签名零影响。
 func (s *WhatsAppCloudIntegrationService) SendMessageWithTemplate(ctx context.Context, accountID uint, toPhone, content, templateName string, tpl *WhatsAppTemplatePayload) error {
 	_, err := s.sendMessageWithTemplate(ctx, accountID, toPhone, content, templateName, tpl)
 	return err
 }
 
-// sendMessageWithTemplate 发送 WA 消息并返回出站回执 id（hub 键=平台 wamid）。
 func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Context, accountID uint, toPhone, content, templateName string, tpl *WhatsAppTemplatePayload) (string, error) {
 	if s.wa == nil {
 		return "", errors.New("db nil")
@@ -1144,7 +1042,6 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 		acc.LastErrorAt = &now
 		acc.LastErrorMsg = err.Error()
 		if uErr := s.wa.UpdateAccount(ctx, acc); uErr != nil {
-			// 持久化失败只影响下次重启前的自愈，记日志留痕
 			logger.Warnf("[wa] 新 token 持久化失败 account=%d: %v", acc.ID, uErr)
 		}
 		return "", fmt.Errorf("send wa msg: %w", err)
@@ -1180,9 +1077,6 @@ func (s *WhatsAppCloudIntegrationService) sendMessageWithTemplate(ctx context.Co
 	return msgID, nil
 }
 
-// DecryptFeishuEvent 按飞书/Lark 官方事件加密规范解密：AES-256-CBC，
-// 密钥 = sha256(EncryptKey)，IV 为 base64 解码后密文的前 16 字节，PKCS#7 填充。
-// 参考：飞书开放平台「事件订阅 Encrypt Key 加密配置案例」。
 func DecryptFeishuEvent(encryptKey, encrypted string) ([]byte, error) {
 	if encryptKey == "" {
 		return nil, errors.New("encrypt_key empty")
@@ -1191,7 +1085,6 @@ func DecryptFeishuEvent(encryptKey, encrypted string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("invalid encrypted payload")
 	}
-	// IV 占 16 字节，至少还需要一个完整密文块；16 字节的载荷会让后续索引空切片。
 	if len(enc) <= aes.BlockSize || len(enc)%aes.BlockSize != 0 {
 		return nil, errors.New("invalid encrypted length")
 	}
@@ -1209,7 +1102,6 @@ func DecryptFeishuEvent(encryptKey, encrypted string) ([]byte, error) {
 	if padLen < 1 || padLen > aes.BlockSize || padLen > len(plain) {
 		return nil, errors.New("invalid padding")
 	}
-	// 完整校验 PKCS#7 填充，避免只信末字节把截断/伪造载荷当成有效明文。
 	for _, b := range plain[len(plain)-padLen:] {
 		if int(b) != padLen {
 			return nil, errors.New("invalid padding")
@@ -1233,8 +1125,6 @@ func feishuTextContentJSON(text string) string {
 	return string(b)
 }
 
-// feishuCardToInteractiveJSON 把内部 RichCard 映射为飞书 interactive 卡片 content JSON。
-// 采用卡片 JSON 1.0 的 i18n_elements（兼容面最大）；按钮仅映射带 URL 的跳转项。
 func feishuCardToInteractiveJSON(card *model.RichCard) (string, error) {
 	if card == nil || strings.TrimSpace(card.Title) == "" {
 		return "", errors.New("feishu card: title required")
