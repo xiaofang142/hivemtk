@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// 出站账号解析必须经 service/repository seam；webhook 与 registry 文件都不能重新
-// 长出直接 DB/GORM 查询。constructor 只负责装配仓储，不属于数据访问。
 func TestOutboundAccountValidation_NoDirectDataAccess(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
