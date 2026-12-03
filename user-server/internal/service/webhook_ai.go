@@ -325,7 +325,17 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 			opt(meta)
 		}
 	}
+	replyBatch := replyMessageBatchClaimFromContext(ctx)
+	releaseCtx := tenant.BackgroundWithTenant(ctx)
 	generationStarted := false
+	defer func() {
+		if generationStarted || replyBatch == nil {
+			return
+		}
+		if err := replyBatch.release(releaseCtx); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Str("conv_id", conversationID).Msg("[Webhook] release reply message batch after AI generation did not start")
+		}
+	}()
 	if meta.processingLockClaimed && conversationID != "" {
 		ingress := s.ingressSvc
 		if ingress == nil {
@@ -553,6 +563,15 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 				Msg("[Webhook] runAIGeneration panic recovered — AI 链路已断开，请查 root cause")
 		}
 	}()
+
+	if replyBatch := replyMessageBatchClaimFromContext(ctx); replyBatch != nil {
+		releaseCtx := tenant.BackgroundWithTenant(ctx)
+		defer func() {
+			if err := replyBatch.release(releaseCtx); err != nil {
+				logger.Ctx(ctx).Warn().Err(err).Str("event_id", p.EventID).Msg("[Webhook] release reply message batch after AI generation without canonical persistence")
+			}
+		}()
+	}
 
 	if hubMsg != nil && hubMsg.ConversationID != "" {
 		convID := hubMsg.ConversationID

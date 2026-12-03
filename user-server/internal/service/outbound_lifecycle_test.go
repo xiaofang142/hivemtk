@@ -98,6 +98,32 @@ type lifecycleSenderStub struct {
 	onSend  func(*OutboundRequest)
 }
 
+type replyMessageBatchLifecycleStub struct {
+	store        *lifecycleStoreStub
+	consumeCalls int
+	consumeErr   error
+}
+
+func (r *replyMessageBatchLifecycleStub) Register(context.Context, repository.ReplyMessageBatchIdentity, int64) error {
+	return nil
+}
+
+func (r *replyMessageBatchLifecycleStub) Claim(context.Context, repository.ReplyMessageBatchIdentity, int, time.Duration) (*model.ReplyMessageBatch, error) {
+	return nil, nil
+}
+
+func (r *replyMessageBatchLifecycleStub) Release(context.Context, repository.ReplyMessageBatchIdentity, string, string) error {
+	return nil
+}
+
+func (r *replyMessageBatchLifecycleStub) Consume(_ context.Context, _ repository.ReplyMessageBatchIdentity, _, _ string, _ int64) error {
+	r.consumeCalls++
+	if len(r.store.rows) == 0 {
+		return errors.New("consume happened before canonical outbound persistence")
+	}
+	return r.consumeErr
+}
+
 func (s *lifecycleSenderStub) Channel() WebhookChannel { return ChannelDingTalk }
 
 func (s *lifecycleSenderStub) Send(_ context.Context, req *OutboundRequest) *OutboundResult {
@@ -204,6 +230,89 @@ func TestSendOutbound_LifecyclePrepareFailureBlocksTransport(t *testing.T) {
 	}
 	if sender.calls != 0 {
 		t.Fatalf("持久化失败后不得发起网络调用，got %d", sender.calls)
+	}
+}
+
+func TestSendOutbound_ConsumesReplyBatchAfterCanonicalBeginAndBeforeTransport(t *testing.T) {
+	defer DisableAIQuietHoursForTest(true)()
+	store := newLifecycleStoreStub()
+	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
+	replyBatches := &replyMessageBatchLifecycleStub{store: store}
+	svc := lifecycleTestService(store, sender)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
+		repository: replyBatches,
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
+	})
+	sender.onSend = func(*OutboundRequest) {
+		if replyBatches.consumeCalls != 1 {
+			t.Errorf("sender invoked before reply batch consume, got %d consume calls", replyBatches.consumeCalls)
+		}
+	}
+	source := lifecycleSourceHub()
+
+	sent, sendErr := svc.sendOutbound(ctx, ChannelDingTalk, "107", &ParsedPayload{EventID: "evt-reply-batch-lifecycle", Sender: "customer-71"}, "hello", source, nil)
+	if !sent || sendErr != nil {
+		t.Fatalf("durable outbox and transport should succeed, got sent=%v err=%v", sent, sendErr)
+	}
+	if replyBatches.consumeCalls != 1 {
+		t.Fatalf("reply batch must be consumed once after canonical Begin, got %d", replyBatches.consumeCalls)
+	}
+	for _, row := range store.rows {
+		if row.Extra["reply_message_batch_id"] != "batch-lifecycle" {
+			t.Fatalf("canonical outbox lost reply batch marker: %+v", row.Extra)
+		}
+	}
+}
+
+func TestSendOutbound_ReplyBatchConsumeFailureBlocksTransportAfterCanonicalBegin(t *testing.T) {
+	defer DisableAIQuietHoursForTest(true)()
+	store := newLifecycleStoreStub()
+	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
+	replyBatches := &replyMessageBatchLifecycleStub{store: store, consumeErr: errors.New("consume failed")}
+	svc := lifecycleTestService(store, sender)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
+		repository: replyBatches,
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
+	})
+	ctx = OutboundCorrelationToContext(ctx, "corr-batch-consume-failure")
+
+	sent, sendErr := svc.sendOutbound(ctx, ChannelDingTalk, "107", &ParsedPayload{EventID: "evt-batch-consume-failure", Sender: "customer-71"}, "hello", lifecycleSourceHub(), nil)
+	if sent || sendErr == nil {
+		t.Fatalf("consume failure must fail closed, got sent=%v err=%v", sent, sendErr)
+	}
+	if replyBatches.consumeCalls != 1 || sender.calls != 0 {
+		t.Fatalf("consume failure must not reach transport, consumes=%d sends=%d", replyBatches.consumeCalls, sender.calls)
+	}
+	row := store.rows["corr-batch-consume-failure"]
+	if row == nil || row.Status != OutboundStatusPending {
+		t.Fatalf("canonical outbox must remain pending after consume failure, got %+v", row)
+	}
+}
+
+func TestSendOutbound_DoesNotConsumeReplyBatchWhenCanonicalBeginFails(t *testing.T) {
+	defer DisableAIQuietHoursForTest(true)()
+	store := newLifecycleStoreStub()
+	store.prepareErr = errors.New("prepare failed")
+	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true}}
+	replyBatches := &replyMessageBatchLifecycleStub{store: store}
+	svc := lifecycleTestService(store, sender)
+	ctx := tenant.WithTenantID(context.Background(), 71)
+	ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{
+		repository: replyBatches,
+		identity:   repository.ReplyMessageBatchIdentity{CanonicalAccountID: 91, Platform: "dingtalk", Namespace: "channel", AccountID: "107", ConversationID: "group-lifecycle", IsGroup: true},
+		batch:      &model.ReplyMessageBatch{BatchID: "batch-lifecycle", LeaseToken: "lease-lifecycle"},
+	})
+
+	sent, sendErr := svc.sendOutbound(ctx, ChannelDingTalk, "107", &ParsedPayload{EventID: "evt-reply-batch-prepare-failed", Sender: "customer-71"}, "hello", lifecycleSourceHub(), nil)
+	if sent || sendErr == nil {
+		t.Fatalf("failed canonical Begin must fail closed, got sent=%v err=%v", sent, sendErr)
+	}
+	if replyBatches.consumeCalls != 0 || sender.calls != 0 {
+		t.Fatalf("failed canonical Begin must neither consume nor send, consumes=%d sends=%d", replyBatches.consumeCalls, sender.calls)
 	}
 }
 
