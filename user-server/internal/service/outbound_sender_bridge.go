@@ -1,6 +1,10 @@
 package service
 
-import "context"
+import (
+	"context"
+
+	"hivemtk-user/internal/pkg/tracing"
+)
 
 // bridgeOutboxSender 承接全部 bridge_outbox 渠道（channelgw registry 能力投影）。
 // 不按渠道常量逐个登记：registry 是唯一渠道清单，出站侧用能力位判定（specs/024 D1）。
@@ -13,6 +17,15 @@ func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *Ou
 	sent := x.svc.outboundBridge(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.CardsFallbackCount, req.Fail, req.FailUntracked)
 	if !sent {
 		return &OutboundResult{}
+	}
+	if req.Hub != nil {
+		tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+			Input(map[string]any{"channel": string(req.Channel), "account_id": req.AccountID, "conv_id": req.Hub.ConversationID}).
+			Expected("回复实际落库并进入可认领队列；不是平台送达").
+			TraceID(req.Hub.TraceID).
+			MsgID(req.Hub.MsgID).
+			Direction("outbound").
+			End(nil, nil)
 	}
 	// 桥接只完成“入队”：canonical 行保持 pending，等扩展 ack 后再 delivered。
 	return &OutboundResult{Queued: true}

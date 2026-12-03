@@ -58,14 +58,15 @@ type outboundLifecycle struct {
 }
 
 type outboundLifecycleRequest struct {
-	Channel   WebhookChannel
-	AccountID string
-	Payload   *ParsedPayload
-	Content   string
-	Cards     []model.RichCard
-	Source    *model.MessageHub
-	Origin    OutboundOrigin
-	SessionID string
+	Channel            WebhookChannel
+	AccountID          string
+	Payload            *ParsedPayload
+	Content            string
+	Cards              []model.RichCard
+	CardsFallbackCount int
+	Source             *model.MessageHub
+	Origin             OutboundOrigin
+	SessionID          string
 }
 
 type outboundCorrelationCtxKey struct{}
@@ -190,6 +191,9 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	for key, value := range req.Source.Extra {
 		extra[key] = value
 	}
+	for key, value := range bridgeOutboundExtra(ctx, req.Source, req.CardsFallbackCount) {
+		extra[key] = value
+	}
 	if sourceCorrelation := hubCorrelationID(req.Source.Extra); sourceCorrelation != "" && sourceCorrelation != correlationID {
 		extra["source_correlation_id"] = sourceCorrelation
 	}
@@ -289,6 +293,8 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 		unknown = result.Unknown
 		if result.Sent {
 			status = OutboundStatusSent
+		} else if result.Queued {
+			status = OutboundStatusPending
 		} else if result.Unknown {
 			status = OutboundStatusUnknown
 		} else if ce := AsChannelError(sendErr); ce != nil && ce.Retryable {

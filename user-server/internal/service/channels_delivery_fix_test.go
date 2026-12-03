@@ -74,7 +74,7 @@ func TestSendOutbound_DingTalk_UsesSessionWebhook(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	expiredAt := time.Now().Add(time.Hour).Unix()
 	hub := &model.MessageHub{
 		Platform:       "dingtalk",
@@ -87,7 +87,7 @@ func TestSendOutbound_DingTalk_UsesSessionWebhook(t *testing.T) {
 		},
 	}
 	p := &ParsedPayload{EventID: "evt-dt-a", Sender: "staff-1", Content: "在吗"}
-	svc.sendOutbound(context.Background(), ChannelDingTalk, "7", p, "您好，我是 AI 助手", hub, nil)
+	svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7", p, "您好，我是 AI 助手", hub, nil)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -118,13 +118,13 @@ func TestSendOutbound_DingTalk_MsExpiryTimestampSends(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "c-ms", SentAt: time.Now(),
 		Extra: model.JSONMap{
 			"session_webhook":            srv.URL,
 			"session_webhook_expired_at": time.Now().Add(time.Hour).UnixMilli(),
 		}}
-	svc.sendOutbound(context.Background(), ChannelDingTalk, "7",
+	svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e-ms", Sender: "s", Content: "hi"}, "reply", hub, nil)
 
 	mu.Lock()
@@ -145,10 +145,10 @@ func TestSendOutbound_DingTalk_ForeignHostRejected(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	hub := &model.MessageHub{Platform: "dingtalk", ConversationID: "c-ssrf",
 		Extra: model.JSONMap{"session_webhook": srv.URL}}
-	svc.sendOutbound(context.Background(), ChannelDingTalk, "7",
+	svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e-ssrf", Sender: "s", Content: "hi"}, "reply", hub, nil)
 
 	mu.Lock()
@@ -171,10 +171,10 @@ func TestSendOutbound_DingTalk_MissingOrExpiredWebhook_NoCall(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 
 	hub1 := &model.MessageHub{Platform: "dingtalk", ConversationID: "c1", SentAt: time.Now()}
-	svc.sendOutbound(context.Background(), ChannelDingTalk, "7",
+	svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e1", Sender: "s", Content: "hi"}, "reply", hub1, nil)
 
 	hub2 := &model.MessageHub{Platform: "dingtalk", ConversationID: "c2", SentAt: time.Now(),
@@ -182,7 +182,7 @@ func TestSendOutbound_DingTalk_MissingOrExpiredWebhook_NoCall(t *testing.T) {
 			"session_webhook":            srv.URL,
 			"session_webhook_expired_at": time.Now().Add(-time.Hour).Unix(),
 		}}
-	svc.sendOutbound(context.Background(), ChannelDingTalk, "7",
+	svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "e2", Sender: "s", Content: "hi"}, "reply", hub2, nil)
 
 	mu.Lock()

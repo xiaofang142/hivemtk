@@ -106,7 +106,7 @@ func TestSendOutbound_Bridge_UnknownChannelRejected(t *testing.T) {
 	releaseReplyClaimForTest(t, "evt-b5-unknown")
 	p := &ParsedPayload{EventID: "evt-b5-unknown", Sender: "cust-b5-unknown", Content: "在吗", ChatID: conv}
 
-	sent, sendErr := svc.sendOutbound(context.Background(), WebhookChannel(unknownCh), account, p, "AI 回复", nil, nil)
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), WebhookChannel(unknownCh), account, p, "AI 回复", nil, nil)
 	if sent {
 		t.Error("registry 无能力的渠道不得判出站成功")
 	}

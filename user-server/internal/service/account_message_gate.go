@@ -85,7 +85,10 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 	default:
 		return out, fmt.Errorf("unknown account message module %q", module)
 	}
-	if out.Threshold < 1 || out.Threshold > 10000 {
+	if out.Threshold < 1 {
+		out.Threshold = 1
+	}
+	if out.Threshold > 10000 {
 		return AccountMessageDecision{}, fmt.Errorf("invalid message threshold")
 	}
 	out.Enabled = out.Enabled && account.Status == 1 && out.AgentID > 0

@@ -20,8 +20,6 @@ var retiredSeedKeys = []struct{ group, key string }{
 	{"bridge", "ingest_max_body_bytes"},
 	{"bridge", "polling_max_timeout"},
 	{"bridge", "polling_default_timeout"},
-	// 2026-12-01：旧 ingest 入口删除后，gateway 固定 4 MiB，不再读取本参数。
-	{"bridge", "ingest_max_body_bytes"},
 	{"bridge", "max_reply_content_bytes"},
 	{"pagination", "page_max_size"},
 	{"pagination", "page_default_size"},

@@ -225,7 +225,7 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 			svc := NewWebhookService()
 			t.Cleanup(func() { svc.Stop(context.Background()) })
 			calls := newCalls()
-			ctx := context.Background()
+			ctx := outboundFixtureContext()
 
 			// ── 各渠道假平台按样例装配 ──────────────────────────────
 			switch tc.Channel {

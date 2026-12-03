@@ -725,7 +725,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	tenantID := ctxTenantID
 	if hubMsg != nil && hubMsg.TenantID != 0 {
 		if ctxTenantID != 0 && hubMsg.TenantID != ctxTenantID {
-			sendErr = preSendFailure(channel, CategoryBadRequest, "出站租户与入站消息租户不一致")
+			sendErr = outboundTenantBindingFailure(channel)
 			recordOutboundSendFailed(channel, sendErr)
 			return false, sendErr
 		}
@@ -737,6 +737,11 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		return false, sendErr
 	}
 	ctx = tenant.WithTenantID(ctx, tenantID)
+	if hubMsg != nil && hubMsg.TenantID == 0 {
+		source := *hubMsg
+		source.TenantID = tenantID
+		hubMsg = &source
+	}
 	resolvedAccountID, resolveErr := resolveOutboundAccount(ctx, tenantID, channel, accountID)
 	if resolveErr != nil {
 		sendErr = preSendFailure(channel, CategoryBadRequest, resolveErr.Error())
@@ -866,14 +871,15 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	}
 	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
-		Channel:   channel,
-		AccountID: accountID,
-		Payload:   p,
-		Content:   content,
-		Cards:     cards,
-		Source:    hubMsg,
-		Origin:    OutboundOriginFromContext(ctx),
-		SessionID: outboundSessionIDFromContext(ctx),
+		Channel:            channel,
+		AccountID:          accountID,
+		Payload:            p,
+		Content:            content,
+		Cards:              cards,
+		CardsFallbackCount: cardsFallbackCount,
+		Source:             hubMsg,
+		Origin:             OutboundOriginFromContext(ctx),
+		SessionID:          outboundSessionIDFromContext(ctx),
 	})
 	if err != nil {
 		markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
@@ -911,7 +917,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		FailUntracked:      markSendFailedLogged,
 	})
 	if res != nil {
-		sent = res.Sent
+		sent = res.Sent || res.Queued
 	}
 	if !sent && sendErr == nil {
 		if res != nil && res.Unknown {

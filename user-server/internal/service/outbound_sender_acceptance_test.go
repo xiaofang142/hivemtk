@@ -74,7 +74,7 @@ func TestWecomSender_DelegatesToIntegration(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWeCom, "104",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWeCom, "104",
 		&ParsedPayload{EventID: "evt-sa-wecom", Sender: "wo-golden", Content: "在吗"},
 		" delegation 正文", nil, nil)
 	if !sent || sendErr != nil {
@@ -149,7 +149,7 @@ func TestFeishuSender_RichCardPayload(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelFeishu, "101",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelFeishu, "101",
 		&ParsedPayload{EventID: "evt-sa-fs-card", Sender: "ou_sa", Content: "在吗"},
 		"卡片正文", nil, []model.RichCard{{
 			Title: "报价", Description: "acceptance 卡片",
@@ -187,7 +187,7 @@ func TestFeishuSender_TextFailStillSendsCards(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, _ := svc.sendOutbound(context.Background(), ChannelFeishu, "101",
+	sent, _ := svc.sendOutbound(outboundFixtureContext(), ChannelFeishu, "101",
 		&ParsedPayload{EventID: "evt-sa-fs-fail", Sender: "ou_sa", Content: "在吗"},
 		"正文（将失败）", nil, []model.RichCard{{Title: "仍要发", Buttons: []model.CardButton{{Text: "看", URL: "https://example.com/x"}}}})
 	got := senderReadCalls(&calls, &mu)
@@ -231,7 +231,7 @@ func TestTelegramSender_GroupMention(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	ctx := TelegramReplyMetaToContext(context.Background(), &TelegramReplyMeta{
+	ctx := TelegramReplyMetaToContext(outboundFixtureContext(), &TelegramReplyMeta{
 		FromUsername: "golden_user", FromName: "Golden", FromUserID: 555001,
 		ReplyToMsgID: 4242, TriggerReason: "mention",
 	})
@@ -271,7 +271,7 @@ func TestTelegramSender_Cards(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelTelegram, "102",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelTelegram, "102",
 		&ParsedPayload{EventID: "evt-sa-tg-card", Sender: "555001", Content: "在吗"},
 		"卡片正文", &model.MessageHub{Platform: "telegram", ConversationID: "555001", SenderID: "555001"},
 		[]model.RichCard{{Title: "工单", Buttons: []model.CardButton{{Text: "查看", URL: "https://example.com/tg-card"}}}})
@@ -315,7 +315,7 @@ func qqAcceptSend(t *testing.T, svc *WebhookService, evtID, msgID string) (bool,
 	releaseReplyClaimForTest(t, evtID)
 	hub := &model.MessageHub{Platform: "qq", ConversationID: "cs-sa-qq", MsgID: msgID,
 		SenderID: "cust-sa-qq", Extra: model.JSONMap{"channel_msg_id": msgID}}
-	return svc.sendOutbound(context.Background(), ChannelQQ, "105",
+	return svc.sendOutbound(outboundFixtureContext(), ChannelQQ, "105",
 		&ParsedPayload{EventID: evtID, Sender: "cust-sa-qq", Content: "在吗"},
 		"QQ 正文", hub, nil)
 }
@@ -418,7 +418,7 @@ func TestWhatsappSender_PayloadShape(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWhatsapp, "106",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa", Sender: "8613800000000", Content: "在吗"},
 		"wa 正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa"}, nil)
 	if !sent || sendErr != nil {
@@ -462,7 +462,7 @@ func TestWhatsappSender_WindowExpired(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWhatsapp, "106",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa-exp", Sender: "8613800000000", Content: "在吗"},
 		"超窗正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa-exp"}, nil)
 	got := senderReadCalls(&calls, &mu)
@@ -498,7 +498,7 @@ func TestWhatsappSender_WindowExpiredWithTemplate(t *testing.T) {
 	SetGlobalForTest(stub)
 	t.Cleanup(func() { SetGlobalForTest(prev) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWhatsapp, "106",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWhatsapp, "106",
 		&ParsedPayload{EventID: "evt-sa-wa-tpl", Sender: "8613800000000", Content: "在吗"},
 		"超窗模板正文", &model.MessageHub{Platform: "whatsapp", ConversationID: "cs-sa-wa-tpl"}, nil)
 	if !sent || sendErr != nil {
@@ -527,7 +527,7 @@ func dingtalkSend(t *testing.T, svc *WebhookService, evtID, webhookURL string, e
 	var mu sync.Mutex
 	calls := make([]goldenCall, 0, 2)
 	callsPtr := &calls
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelDingTalk, "107",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "107",
 		&ParsedPayload{EventID: evtID, Sender: "staff", Content: "在吗"},
 		"dingtalk 正文", hub, nil)
 	return sent, sendErr, callsPtr, &mu
@@ -544,7 +544,7 @@ func TestDingtalkSender_RejectsNonAllowlistedHost(t *testing.T) {
 		mu.Unlock()
 		t.Errorf("域外主机不得被请求（allowlist 失守）")
 	}))
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	sent, sendErr, ptr, _ := dingtalkSend(t, svc, "evt-sa-dt-host",
 		"https://evil.example.com/robot/send?access_token=x", time.Now().Add(time.Hour).Unix())
 	mu.Lock()
@@ -569,7 +569,7 @@ func TestDingtalkSender_ExpiredWebhook(t *testing.T) {
 		calls = append(calls, goldenCall{Method: r.Method, Path: r.URL.Path})
 		mu.Unlock()
 	}))
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	sent, sendErr, ptr, _ := dingtalkSend(t, svc, "evt-sa-dt-exp",
 		"https://goldendt.example.com/robot/send", time.Now().Add(-time.Hour).Unix())
 	mu.Lock()
@@ -597,7 +597,7 @@ func TestDingtalkSender_ErrcodeNonZero(t *testing.T) {
 			return 200, `{"errcode":310000,"errmsg":"session webhook has expired"}`
 		},
 	})
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	sent, sendErr, _, _ := dingtalkSend(t, svc, "evt-sa-dt-err",
 		"https://goldendt.example.com/goldendt", time.Now().Add(time.Hour).Unix())
 	got := senderReadCalls(&calls, &mu)
@@ -638,7 +638,7 @@ func TestWechatSender_CustomerServiceMessage(t *testing.T) {
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWechat, "103",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWechat, "103",
 		&ParsedPayload{EventID: "evt-sa-wx", Sender: "openid-sa", Content: "在吗"},
 		"客服正文", nil, nil)
 	if !sent || sendErr != nil {
@@ -669,7 +669,7 @@ func TestWechatSender_BadAccountIDDoesNotShortCircuit(t *testing.T) {
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
 	// accountID 非法（"abc"→0）不得短路失败：原实现回退 GetFirstActiveAccount 真发。
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelWechat, "abc",
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelWechat, "abc",
 		&ParsedPayload{EventID: "evt-sa-wx-bad", Sender: "openid-sa", Content: "在吗"},
 		"回退正文", nil, nil)
 	if !sent || sendErr != nil {

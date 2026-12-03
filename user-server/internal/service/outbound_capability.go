@@ -163,3 +163,10 @@ func bridgeCapabilityFailure(channel WebhookChannel, err error) error {
 		Code: reason, Raw: "capability_submit_denied: " + reason,
 	}}
 }
+
+func outboundTenantBindingFailure(channel WebhookChannel) error {
+	return &capabilityChannelError{channelError: &ChannelError{
+		Channel: string(channel), Category: CategoryBadRequest, Retryable: false,
+		Code: "tenant_binding_mismatch", Raw: "出站租户与入站消息租户不一致",
+	}}
+}

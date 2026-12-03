@@ -310,7 +310,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	policyUpdate := database.WithContext(policyContext).Model(&model.ChannelAccount{}).
 		Where("tenant_id = ? AND id = ? AND status = ?", acc.TenantID, canonicalAccount.ID, 1).
-		Updates(map[string]any{"auto_reply_agent_id": agent.ID, "group_reply_enabled": true, "private_reply_enabled": true})
+		Updates(map[string]any{"auto_reply_agent_id": agent.ID, "group_reply_enabled": true, "private_reply_enabled": true, "group_reply_message_threshold": 1, "private_reply_message_threshold": 1})
 	if policyUpdate.Error != nil || policyUpdate.RowsAffected != 1 {
 		t.Fatalf("enable canonical qq replies: rows=%d err=%v", policyUpdate.RowsAffected, policyUpdate.Error)
 	}

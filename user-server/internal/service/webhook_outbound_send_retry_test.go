@@ -121,7 +121,7 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 	p := &ParsedPayload{EventID: "evt-retry-live", Sender: "8608488941", Content: "在吗", ChatID: conv}
 
 	// 账号 5 在测试库里不存在 → SendMessageEx 失败（分类 unknown ⇒ 可重试）。
-	sent, sendErr := svc.sendOutbound(context.Background(), ChannelTelegram, "5", p, "AI 回复（投递失败）", hub, nil)
+	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelTelegram, "5", p, "AI 回复（投递失败）", hub, nil)
 	if sent {
 		t.Fatal("账号不存在的投递不该判成功")
 	}

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,8 +20,8 @@ import (
 
 func TestOutboundFailureMetricDimensions(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
-	svc := &WebhookService{}
-	ctx := context.Background()
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
+	ctx := outboundFixtureContext()
 
 	// 样本 A：缺 sessionWebhook → preSendFailure(window_expired)，无 HTTP。
 	hubNoWebhook := &model.MessageHub{Platform: "dingtalk", ConversationID: "cid-metric-a", Extra: model.JSONMap{}}
@@ -106,7 +105,7 @@ func TestRenderOverflowMetric(t *testing.T) {
 		},
 	}
 	before := outboundTextOverflowTotal.WithLabel("dingtalk").Value()
-	sent, sendErr := (&WebhookService{}).sendOutbound(context.Background(), ChannelDingTalk, "7",
+	sent, sendErr := (&WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}).sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "evt-metric-overflow", Sender: "staff", Content: "在吗"},
 		content, hub, nil)
 	after := outboundTextOverflowTotal.WithLabel("dingtalk").Value()

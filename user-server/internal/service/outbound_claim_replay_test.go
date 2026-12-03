@@ -62,7 +62,7 @@ func TestSendOutbound_DelayedReplayNoRetry(t *testing.T) {
 
 	hub := dingtalkRetryHub(t, srv.URL)
 	// 负对照：非重放路径的同一款可重试失败 → 入队 1 行（证明断言有牙）。
-	sent0, err0 := svc.sendOutbound(context.Background(), ChannelDingTalk, "107",
+	sent0, err0 := svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "107",
 		&ParsedPayload{EventID: "evt-t110-replay-neg", Sender: "staff", Content: "在吗"},
 		"首发正文", hub, nil)
 	if sent0 || err0 == nil {
@@ -113,7 +113,7 @@ func TestSendOutbound_ReleasesClaimOnFailure(t *testing.T) {
 	hub := dingtalkRetryHub(t, srv.URL)
 	p := &ParsedPayload{EventID: evtID, Sender: "staff", Content: "在吗"}
 
-	sent1, err1 := svc.sendOutbound(context.Background(), ChannelDingTalk, "107", p, "首发正文", hub, nil)
+	sent1, err1 := svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "107", p, "首发正文", hub, nil)
 	if sent1 || err1 == nil {
 		t.Fatalf("首次发送必须失败: sent=%v err=%v", sent1, err1)
 	}
@@ -121,7 +121,7 @@ func TestSendOutbound_ReleasesClaimOnFailure(t *testing.T) {
 	// 失败后 EventID 认领必须已释放（defer ReleaseReply 只在 !sent 时执行），
 	// 同一事件允许再次进入发送——否则钉钉机器人场景下用户重发言后 AI 回复被永久拦死。
 	p2 := &ParsedPayload{EventID: evtID, Sender: "staff", Content: "在吗"}
-	sent2, err2 := svc.sendOutbound(context.Background(), ChannelDingTalk, "107", p2, "二次正文", hub, nil)
+	sent2, err2 := svc.sendOutbound(outboundFixtureContext(), ChannelDingTalk, "107", p2, "二次正文", hub, nil)
 	mu.Lock()
 	defer mu.Unlock()
 	if calls != 2 {

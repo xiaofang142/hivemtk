@@ -248,7 +248,7 @@ func cg06SeedAgentAndBinding(t *testing.T, db *gorm.DB, ctx context.Context, age
 	}
 	updated := db.WithContext(ctx).Model(&model.ChannelAccount{}).
 		Where("id = ? AND status = ?", accountID, 1).
-		Updates(map[string]any{"auto_reply_agent_id": agentID, "group_reply_enabled": true, "private_reply_enabled": true})
+		Updates(map[string]any{"auto_reply_agent_id": agentID, "group_reply_enabled": true, "private_reply_enabled": true, "private_reply_message_threshold": 1})
 	if updated.Error != nil || updated.RowsAffected != 1 {
 		t.Fatalf("配置账号回复策略应更新1行，实际 rows=%d err=%v", updated.RowsAffected, updated.Error)
 	}
