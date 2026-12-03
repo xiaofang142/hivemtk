@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// LM-16 正例：稳定游标按时间+ID 排序，同时间不漂移。
 func TestInboxMessageCursor_Stable(t *testing.T) {
 	ts := time.Unix(100, 0)
 	a := inboxMessageCursor(ts, 2)
@@ -19,7 +18,6 @@ func TestInboxMessageCursor_Stable(t *testing.T) {
 	}
 }
 
-// LM-16 反例：来源失败显示 unavailable，与正常无消息分开；缺失通知不等于无消息。
 func TestInboxSourceState_FailureVsEmpty(t *testing.T) {
 	if got := inboxSourceState(nil); got != "complete" {
 		t.Fatalf("正常查询应为 complete，实际 %q", got)

@@ -294,8 +294,6 @@ func TestInboxIngress_IsSessionAIBusy(t *testing.T) {
 	}
 }
 
-// 保证在不依赖具体 Redis 客户端的情况下能正常完成
-// 整个消息中台的关键路径
 func TestInboxIngress_EndToEndScenario(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
