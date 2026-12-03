@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// 品牌许可不跨品牌扩权，历史自述和到期证据不能营销。
 func TestScopedConsent_BrandEvidenceExpiryAndWithdrawal(t *testing.T) {
 	svc, repo := setupConsentService(t)
 	ctx := tenant.WithTenantID(t.Context(), 881)
@@ -33,7 +32,6 @@ func TestScopedConsent_BrandEvidenceExpiryAndWithdrawal(t *testing.T) {
 	require.Equal(t, ConsentStatusRevoked, svc.CheckScopedSendConsent(ctx, "buyer", "marketing", "email", "brand-a").Status)
 }
 
-// 导入没有许可证据可以保留事实，但不得进入营销发送。
 func TestScopedConsent_UnprovenImportNeverSends(t *testing.T) {
 	svc, _ := setupConsentService(t)
 	ctx := tenant.WithTenantID(t.Context(), 882)

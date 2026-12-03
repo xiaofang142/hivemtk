@@ -15,7 +15,6 @@ const conversationContextCASMaxAttempts = 5
 
 type conversationContextMutation func(*model.ConversationContext) (bool, error)
 
-// mutateConversationContextCAS 在调用方提供的读口上重试版本冲突，避免 get→modify→save 丢并发更新。
 func mutateConversationContextCAS(
 	ctx context.Context,
 	load func() (*model.ConversationContext, error),
@@ -54,7 +53,6 @@ func mutateConversationContextCAS(
 	return repository.ErrConversationContextVersionConflict
 }
 
-// HashConversationSourceCursor 生成稳定来源游标指纹；空游标不产生伪证据。
 func HashConversationSourceCursor(cursor string) string {
 	cursor = strings.TrimSpace(cursor)
 	if cursor == "" {
