@@ -131,6 +131,27 @@ func TestAccountMessageGate_BoundAgentUsesCanonicalDecision(t *testing.T) {
 	require.Equal(t, AccountNamespacePlatform, hub.Extra["account_namespace"])
 }
 
+func TestAccountMessageGate_ContextReuseRequiresCurrentTenant(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	var resolveCalls int
+	svc := &WebhookService{messageGate: &AccountMessageGate{resolve: func(_ context.Context, _ AccountMessageScope) (*model.ChannelAccount, error) {
+		resolveCalls++
+		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), GroupReplyEnabled: true}, nil
+	}}}
+	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
+	verified, err := svc.accountReplyContext(ctx, scope)
+	require.NoError(t, err)
+	require.Equal(t, 1, resolveCalls)
+
+	_, err = svc.accountReplyContextForEntry(tenant.WithTenantID(verified, 8), scope)
+	require.Error(t, err)
+	require.Equal(t, 2, resolveCalls)
+
+	_, err = svc.accountReplyContextForEntry(tenant.WithSystemScope(verified), scope)
+	require.Error(t, err)
+	require.Equal(t, 2, resolveCalls)
+}
+
 func TestAccountMessageGate_DirectAdapterEstablishesNamespace(t *testing.T) {
 	for _, tc := range []struct {
 		channel   WebhookChannel

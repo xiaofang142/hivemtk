@@ -128,8 +128,7 @@ func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 }
 
 func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) {
-	policyScope := webhookMessagePolicyScope(channel, accountID, p, hubMsg)
-	ctx, err := s.accountReplyContext(ctx, policyScope)
+	ctx, err := s.accountReplyContextForEntry(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
 	if err != nil {
 		return
 	}
@@ -232,13 +231,10 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 				Msg("[Webhook] triggerSmartOrchestrator panic recovered — AI 链路已断开，请查 root cause")
 		}
 	}()
-	policyScope := webhookMessagePolicyScope(channel, accountID, p, hubMsg)
-	if !webhookAccountReplyPolicyMatches(ctx, policyScope) {
-		var policyErr error
-		ctx, policyErr = s.accountReplyContext(ctx, policyScope)
-		if policyErr != nil {
-			return false
-		}
+	var policyErr error
+	ctx, policyErr = s.accountReplyContextForEntry(ctx, webhookMessagePolicyScope(channel, accountID, p, hubMsg))
+	if policyErr != nil {
+		return false
 	}
 	if s.smartOrchestrator == nil {
 		logger.Ctx(ctx).Error().
@@ -292,11 +288,6 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 		s.runAIGeneration(generationContext, channel, accountID, p, hubMsg, in, agentCtx)
 	})
 	return true
-}
-
-func webhookAccountReplyPolicyMatches(ctx context.Context, scope AccountMessageScope) bool {
-	policy, ok := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy)
-	return ok && policy.scope == scope && policy.decision.Enabled
 }
 
 func (s *WebhookService) verifyReplyAgent(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub, expectedAgentID uint) (context.Context, *AgentContext, bool) {

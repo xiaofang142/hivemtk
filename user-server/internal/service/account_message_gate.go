@@ -129,6 +129,9 @@ func (s *WebhookService) accountReplyContext(ctx context.Context, scope AccountM
 	if gate == nil {
 		gate = NewAccountMessageGate()
 	}
+	scope.Namespace = strings.ToLower(strings.TrimSpace(scope.Namespace))
+	scope.Platform = strings.ToLower(strings.TrimSpace(scope.Platform))
+	scope.AccountID = strings.TrimSpace(scope.AccountID)
 	decision, err := gate.Decide(ctx, scope, AccountMessageReply)
 	if err != nil {
 		return ctx, err
@@ -136,7 +139,29 @@ func (s *WebhookService) accountReplyContext(ctx context.Context, scope AccountM
 	if !decision.Enabled {
 		return ctx, fmt.Errorf("account reply policy is disabled")
 	}
+	scope.CanonicalAccountID = decision.Account.ID
 	return context.WithValue(ctx, accountReplyContextKey{}, accountReplyPolicy{scope: scope, decision: decision}), nil
+}
+
+func (s *WebhookService) accountReplyContextForEntry(ctx context.Context, scope AccountMessageScope) (context.Context, error) {
+	tenantID, tenantBound := tenant.FromContext(ctx)
+	policy, policyPresent := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy)
+	if account := policy.decision.Account; tenantBound && !tenant.IsSystemScope(ctx) && policyPresent &&
+		policy.decision.Enabled && account != nil && account.ID != 0 && account.TenantID == tenantID &&
+		policy.scope.CanonicalAccountID == account.ID && account.AutoReplyAgentID != nil &&
+		*account.AutoReplyAgentID == policy.decision.AgentID && policy.decision.AgentID != 0 &&
+		accountReplyScopesMatch(scope, policy.scope) {
+		return ctx, nil
+	}
+	return s.accountReplyContext(ctx, scope)
+}
+
+func accountReplyScopesMatch(left, right AccountMessageScope) bool {
+	return strings.EqualFold(strings.TrimSpace(left.Namespace), strings.TrimSpace(right.Namespace)) &&
+		strings.EqualFold(strings.TrimSpace(left.Platform), strings.TrimSpace(right.Platform)) &&
+		strings.TrimSpace(left.AccountID) == strings.TrimSpace(right.AccountID) &&
+		left.IsGroup == right.IsGroup &&
+		(left.CanonicalAccountID == 0 || right.CanonicalAccountID == 0 || left.CanonicalAccountID == right.CanonicalAccountID)
 }
 
 func webhookMessagePolicyScope(channel WebhookChannel, accountID string, p *ParsedPayload, hub *model.MessageHub) AccountMessageScope {
