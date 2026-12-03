@@ -15,8 +15,8 @@
   "channelAccount": "渠道账号",
   "naturalSeq": "自然序号",
   "summary": {
-    "title": "对话总结",
-    "guide": "打开一对一或群聊会话，点击会话顶部的「对话总结」生成海报。",
+    "title": "综合聊天摘要",
+    "guide": "打开一对一或群聊会话，点击会话顶部的「综合聊天摘要」生成摘要，并可下载保存。",
     "loading": "正在整理聊天记录，生成总结海报…",
     "empty": "此会话暂无聊天记录。",
     "noText": "最近的记录没有可总结的文字消息。",
@@ -37,6 +37,8 @@
     "decisions": "待办与决议",
     "headline": "一句话总结",
     "noHighlights": "暂无可提取内容",
-    "messageCount": "{count} 条"
+    "messageCount": "{count} 条",
+    "download": "下载摘要",
+    "close": "关闭"
   }
 }
