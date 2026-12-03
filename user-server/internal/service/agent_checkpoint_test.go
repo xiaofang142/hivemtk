@@ -12,7 +12,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// D06: 阶段边界 checkpoint 落库 + 恢复游标
 func TestD06_CheckpointSaveResume(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ConfigParam{})
 	_ = db
@@ -51,7 +50,6 @@ func TestD06_CheckpointSaveResume(t *testing.T) {
 	}
 }
 
-// 未知 stage 回退第一阶段
 func TestD06_ResumeUnknownStage(t *testing.T) {
 	if stage := ResumeStage(&AgentCheckpoint{Stage: "unknown_stage"}); stage != "perception" {
 		t.Errorf("未知 stage 应回退 perception, got %s", stage)

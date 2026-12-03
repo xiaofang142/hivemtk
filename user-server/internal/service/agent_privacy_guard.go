@@ -19,7 +19,6 @@ var (
 	orderPattern = regexp.MustCompile(`ORD-[0-9]{4,}-[0-9]{2,}|订单号[:：]?[0-9]{6,}`)
 )
 
-// GroupOutputPolicy 保存经授权可在群内出现的公开事实；任何未授权的成员私有事实都不得出现。
 type GroupOutputPolicy struct {
 	AllowedFacts    []string
 	PrivateFacts    []string
@@ -37,7 +36,6 @@ func NewGroupOutputPrivacyGuard() *GroupOutputPrivacyGuard {
 	return &GroupOutputPrivacyGuard{}
 }
 
-// Check 在群回复真正发出前做确定性检查；只返回机器可读原因，绝不回显命中内容。
 func (g *GroupOutputPrivacyGuard) Check(text string, policy GroupOutputPolicy) PrivacyDecision {
 	reasons := make([]string, 0, 4)
 	sanitized := text

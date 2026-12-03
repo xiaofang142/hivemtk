@@ -1,5 +1,3 @@
-// 营销工具套件 - AI 智能体模块完整集成测试
-// 覆盖：List / Get / Create / Update / Delete / Toggle / Test / Bindings / Context
 package service
 
 import (
