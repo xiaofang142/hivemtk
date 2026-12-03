@@ -2,7 +2,6 @@ package service
 
 import "testing"
 
-// 分阶段计数必须各用各的分母：消息数≠分析任务数≠候选数≠有效需求数≠投递数。
 func TestLeadPipelineMetrics_StageDenominators(t *testing.T) {
 	m := LeadPipelineMetrics{
 		MessagesIngest:      100,
@@ -25,7 +24,6 @@ func TestLeadPipelineMetrics_StageDenominators(t *testing.T) {
 	}
 }
 
-// 零分母必须显式不可判断，不能写 0%。
 func TestLeadPipelineMetrics_ZeroDenominator(t *testing.T) {
 	m := LeadPipelineMetrics{}
 	if m.AnalysisRateBPS() != -1 || m.ValidRateBPS() != -1 || m.DeliveryPerEventBPS() != -1 {

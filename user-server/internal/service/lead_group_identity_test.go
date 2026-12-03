@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// D5/D16：群客户身份键按 tenant+platform+account+group_id 生成，
-// 跨账号同名群不串、群名变化不影响，且 grp: 前缀与个人身份隔离。
 func TestGroupCustomerUnifiedID_StableAndScoped(t *testing.T) {
 	a := groupCustomerUnifiedID(1, "qq", "acc-1", "g-100")
 	b := groupCustomerUnifiedID(1, "qq", "acc-1", "g-100")

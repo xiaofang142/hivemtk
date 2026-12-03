@@ -63,7 +63,6 @@ func stringsContains(s, sub string) bool {
 }
 
 func indexOf(s, sub string) int {
-	// small helper to avoid importing strings in test if not present; but strings is fine
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {
 			return i
@@ -74,7 +73,6 @@ func indexOf(s, sub string) int {
 
 func TestLeadMiningExternalDedup(t *testing.T) {
 	key := "1:clue:telegram:1:2"
-	// reset state for deterministic test
 	leadMiningExternalDedupMu.Lock()
 	delete(leadMiningExternalDedup, key)
 	leadMiningExternalDedupMu.Unlock()

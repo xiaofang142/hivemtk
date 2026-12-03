@@ -9,7 +9,6 @@ import (
 
 var errLeadNotifyServiceUnavailable = errors.New("lead notify service unavailable")
 
-// ListDeliveries 返回当前租户的独立送达历史；路由删除不影响这里的事实。
 func (s *LeadNotifyService) ListDeliveries(ctx context.Context, query model.LeadNotifyDeliveryQuery) ([]*model.LeadNotifyDelivery, error) {
 	if s == nil || s.outbox == nil {
 		return nil, errLeadNotifyServiceUnavailable
@@ -17,7 +16,6 @@ func (s *LeadNotifyService) ListDeliveries(ctx context.Context, query model.Lead
 	return s.outbox.ListDeliveries(ctx, query)
 }
 
-// SummarizeDeliveries 返回按状态聚合的部分成功汇总。
 func (s *LeadNotifyService) SummarizeDeliveries(ctx context.Context, query model.LeadNotifyDeliveryQuery) ([]model.LeadNotifyDeliverySummary, error) {
 	if s == nil || s.outbox == nil {
 		return nil, errLeadNotifyServiceUnavailable
