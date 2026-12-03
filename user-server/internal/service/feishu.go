@@ -589,16 +589,20 @@ func (s *TelegramService) GetSecretsByAccountID(ctx context.Context, accountID s
 }
 
 type TelegramIntegrationService struct {
-	tg    *TelegramService
-	hub   *MessageHubService
-	inbox *InboxService
+	tg      *TelegramService
+	hub     *MessageHubService
+	inbox   *InboxService
+	ingress *InboxIngressService
+	hubRepo *repository.MessageHubRepository
 }
 
 func NewTelegramIntegrationService(accRepo *repository.TelegramAccountRepository) *TelegramIntegrationService {
 	return &TelegramIntegrationService{
-		tg:    NewTelegramService(accRepo),
-		hub:   NewMessageHubService(),
-		inbox: NewInboxService(),
+		tg:      NewTelegramService(accRepo),
+		hub:     NewMessageHubService(),
+		inbox:   NewInboxService(),
+		ingress: NewInboxIngressService(),
+		hubRepo: repository.NewMessageHubRepository(),
 	}
 }
 
@@ -626,29 +630,42 @@ func (s *TelegramIntegrationService) IngestMessage(ctx context.Context, req *Tel
 	fromIDStr := fmt.Sprintf("%d", req.FromID)
 	msgIDStr := fmt.Sprintf("tg_%d", req.MsgID)
 	convID := chatIDStr
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       "telegram",
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          msgIDStr,
-		Direction:      "inbound",
-		MsgType:        req.MsgType,
+	accountID := fmt.Sprintf("%d", req.AccountID)
+	event := &model.MessageEvent{
+		EventID:        msgIDStr,
+		EventType:      model.EventTypeMessageReceived,
+		Channel:        model.ChannelTelegram,
 		SenderID:       fromIDStr,
 		SenderName:     req.FromName,
-		Content:        req.Content,
+		SenderType:     "customer",
+		ReceiverID:     accountID,
 		ConversationID: convID,
+		MsgType:        InboundHubMsgType(req.MsgType),
+		Content:        req.Content,
 		IsGroup:        req.IsGroup,
 		GroupID:        chatIDStr,
-		SentAt:         timePtr(time.Now()),
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("hub push: %w", err)
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id": accountID,
+		},
 	}
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
+	if err != nil {
+		return nil, nil, fmt.Errorf("telegram ingress: %w", err)
+	}
+	var hubMsg *model.MessageHub
 	var conv *model.InboxConversation
-	if hubMsg != nil {
-		conv, err = s.inbox.UpsertFromHubMessage(ctx, hubMsg)
-		if err != nil {
-			return hubMsg, nil, fmt.Errorf("inbox upsert: %w", err)
-		}
+	if s.hubRepo != nil {
+		hubMsg, _ = s.hubRepo.GetByPlatformAccountMsgID(ctx, "telegram", accountID, msgIDStr)
+	}
+	if s.inbox != nil && s.inbox.inboxRepo != nil {
+		conv, _ = s.inbox.inboxRepo.FindByPlatformAccountCustomer(ctx, "telegram", accountID, fromIDStr)
+	}
+	if result == nil || !result.Accepted || result.Duplicate {
+		return hubMsg, conv, nil
 	}
 	return hubMsg, conv, nil
 }
