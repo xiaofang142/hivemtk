@@ -41,7 +41,6 @@ type goldenGateResult struct {
 	GoldenCount int    `json:"golden_count"`
 }
 
-// SetGateLLM 注入验证门 LLM（main.go 装配时调用；nil 时黄金回归门 fail-closed）
 func (o *SOPAutoOptimizer) SetGateLLM(d gateLLM) { o.gateLLM = d }
 
 func (o *SOPAutoOptimizer) passGate(ctx context.Context, sug *model.OptimizationSuggestion) goldenGateResult {

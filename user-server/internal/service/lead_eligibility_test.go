@@ -2,7 +2,6 @@ package service
 
 import "testing"
 
-// 有效性闸必须阻断降级/证据不全的高分判定，同时不把来源局部覆盖当成必然无效。
 func TestLeadEligibility_Gate(t *testing.T) {
 	cases := []struct {
 		name string

@@ -86,7 +86,6 @@ func TestLeadJudgePromptDowngradesLegacySharedNotes(t *testing.T) {
 }
 
 func TestFetchHistoryDetectionMessagesUsesRealIDs(t *testing.T) {
-	// 使用纯函数验证转换契约；真实 DB 查询在 T013/T016 已标 not-run。
 	rows := []model.MessageHub{
 		{ID: 12, MsgID: "real-12", Content: "我有工厂现货", SenderID: "u2", Direction: "inbound"},
 		{ID: 13, MsgID: "real-13", Content: "报价 100", SenderID: "bot", Direction: "outbound"},

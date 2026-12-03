@@ -269,7 +269,6 @@ func TestEnsureIntentExamplesIndexed_Idempotent(t *testing.T) {
 	}
 }
 
-// TestLoadAnchorsFromDB pgvector 持久化锚点加载路径（I-1 核心价值：重启免重算）
 func TestLoadAnchorsFromDB(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.IntentExample{})
 	ctx := context.Background()
