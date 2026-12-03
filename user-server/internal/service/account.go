@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// AccountService 账号读取服务（依赖由装配层注入，不在服务内自建仓储）。
 type AccountService struct {
 	repo repository.AccountRepository
 }
