@@ -17,7 +17,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// OutboundOrigin 明确区分 AI 与人工回复；历史出站不能再默认硬编码为 AI。
 type OutboundOrigin string
 
 const (
@@ -39,14 +38,10 @@ const (
 	OutboundArtifactDeferred = "deferred"
 )
 
-// OutboundArtifactReceipt 是单个文本分块或卡片的投递事实。
 type OutboundArtifactReceipt = repository.OutboundArtifactReceipt
 
-// OutboundSettlement 是共享生命周期交给仓储的同一行结算事实。
 type OutboundSettlement = repository.OutboundSettlement
 
-// OutboundLifecycleStore 是出站生命周期端口：sender 不拥有 canonical 行，
-// prepare 必须发生在网络 I/O 之前，settle 只能更新同一 correlation 对应的一行。
 type OutboundLifecycleStore interface {
 	PrepareOutbound(context.Context, *model.MessageHub) (*model.MessageHub, error)
 	SettleOutbound(context.Context, OutboundSettlement) (*model.MessageHub, error)
@@ -74,7 +69,6 @@ type outboundOriginCtxKey struct{}
 type outboundSessionIDCtxKey struct{}
 type outboundCanonicalCtxKey struct{}
 
-// OutboundCorrelationToContext 把一次逻辑回复的不可变身份传给生成、延迟与重放链路。
 func OutboundCorrelationToContext(ctx context.Context, correlationID string) context.Context {
 	if ctx == nil || strings.TrimSpace(correlationID) == "" {
 		return ctx
@@ -82,7 +76,6 @@ func OutboundCorrelationToContext(ctx context.Context, correlationID string) con
 	return context.WithValue(ctx, outboundCorrelationCtxKey{}, strings.TrimSpace(correlationID))
 }
 
-// OutboundCorrelationFromContext 读取逻辑回复身份；空值表示调用方尚未建立身份。
 func OutboundCorrelationFromContext(ctx context.Context) string {
 	if ctx == nil {
 		return ""
@@ -91,7 +84,6 @@ func OutboundCorrelationFromContext(ctx context.Context) string {
 	return strings.TrimSpace(value)
 }
 
-// OutboundOriginToContext 显式标记人工/AI 来源。
 func OutboundOriginToContext(ctx context.Context, origin OutboundOrigin) context.Context {
 	if ctx == nil {
 		return ctx
@@ -99,7 +91,6 @@ func OutboundOriginToContext(ctx context.Context, origin OutboundOrigin) context
 	return context.WithValue(ctx, outboundOriginCtxKey{}, origin)
 }
 
-// OutboundOriginFromContext 未标记时沿用 AI 出站默认；人工入口必须显式覆盖。
 func OutboundOriginFromContext(ctx context.Context) OutboundOrigin {
 	if ctx != nil {
 		if origin, ok := ctx.Value(outboundOriginCtxKey{}).(OutboundOrigin); ok {
@@ -112,7 +103,6 @@ func OutboundOriginFromContext(ctx context.Context) OutboundOrigin {
 	return OutboundOriginAI
 }
 
-// OutboundSessionIDToContext 把会话补充行身份带入生命周期，便于延迟/重放对齐。
 func OutboundSessionIDToContext(ctx context.Context, sessionID string) context.Context {
 	if ctx == nil || strings.TrimSpace(sessionID) == "" {
 		return ctx
@@ -147,7 +137,6 @@ func newOutboundLifecycle(store OutboundLifecycleStore) *outboundLifecycle {
 	return &outboundLifecycle{store: store}
 }
 
-// newOutboundCorrelation 每个逻辑回复只生成一次稳定身份；同 event 的重试复用同值。
 func newOutboundCorrelation(channel WebhookChannel, accountID, conversationID, eventID string) string {
 	if strings.TrimSpace(eventID) == "" {
 		return "out-" + uuid.NewString()
@@ -168,8 +157,6 @@ func outboundHubMsgID(channel WebhookChannel, correlationID string) string {
 	return string(channel) + "-out-" + correlationID
 }
 
-// Begin 在 sender 前建立 canonical pending 行，并把 SessionMessage 的 raw 正文
-// 对齐到最终渲染正文。任何写失败都返回错误，调用方不得继续网络投递。
 func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequest) (*model.MessageHub, error) {
 	if l == nil || l.store == nil {
 		return nil, errOutboundLifecycleStoreUnavailable
@@ -325,8 +312,6 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	return persisted, nil
 }
 
-// Settle 根据 sender 的逐 artifact 回执与错误，把同一 canonical 行收敛到
-// sent/send_failed/retryable pending/unknown；不新建行。
 func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, result *OutboundResult, sendErr error) (*model.MessageHub, error) {
 	if l == nil || l.store == nil {
 		return nil, errors.New("outbound lifecycle store unavailable")
