@@ -95,7 +95,6 @@ func (s *QQService) VerifyQQCallbackChallenge(ctx context.Context, accountID str
 	return e.PlainToken, sig, true
 }
 
-
 type QQIntegrationService struct {
 	qqSvc   *QQService
 	hub     *MessageHubService
@@ -119,7 +118,7 @@ const (
 )
 
 func NewQQIntegrationService() *QQIntegrationService {
-	return &QQIntegrationService{
+	svc := &QQIntegrationService{
 		qqSvc:     NewQQService(),
 		hub:       NewMessageHubService(),
 		inbox:     NewInboxService(),
@@ -127,6 +126,8 @@ func NewQQIntegrationService() *QQIntegrationService {
 		hubRepo:   repository.NewMessageHubRepository(),
 		msgSeqMap: make(map[string]*qqSeqEntry),
 	}
+	svc.ingress.SetInboxService(svc.inbox)
+	return svc
 }
 
 type QQIngestRequest struct {
@@ -157,7 +158,7 @@ func (s *QQIntegrationService) IngestMessage(ctx context.Context, req *QQIngestR
 		GroupID:        req.ConvID,
 		Timestamp:      time.Now(),
 		Extra: map[string]any{
-			"account_id": req.AccountID,
+			"account_id": fmt.Sprintf("%d", req.AccountID),
 		},
 	}
 	if s.ingress == nil {

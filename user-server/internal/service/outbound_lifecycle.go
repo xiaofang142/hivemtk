@@ -263,6 +263,42 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 		SentAt:             now,
 		Extra:              extra,
 	}
+	persisted, err := l.store.PrepareOutbound(ctx, row)
+	if err != nil {
+		tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+			Input(map[string]any{
+				"channel":     string(req.Channel),
+				"account_id":  req.AccountID,
+				"conv_id":     req.Source.ConversationID,
+				"content_len": len(req.Content),
+				"direction":   "outbound",
+				"is_ai_reply": origin == OutboundOriginAI,
+			}).
+			Expected("canonical 出站行落库 outbox(status=pending)，待下行出库").
+			MsgID(row.MsgID).
+			Direction("outbound").
+			TraceID(traceID).
+			End(map[string]any{"msg_id": row.MsgID, "status": "prepare_failed"}, err)
+		return nil, fmt.Errorf("prepare canonical outbound: %w", err)
+	}
+	if persisted == nil || persisted.ID == 0 {
+		err = errors.New("prepare canonical outbound: row identity missing")
+		tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+			Input(map[string]any{
+				"channel":     string(req.Channel),
+				"account_id":  req.AccountID,
+				"conv_id":     req.Source.ConversationID,
+				"content_len": len(req.Content),
+				"direction":   "outbound",
+				"is_ai_reply": origin == OutboundOriginAI,
+			}).
+			Expected("canonical 出站行落库 outbox(status=pending)，待下行出库").
+			MsgID(row.MsgID).
+			Direction("outbound").
+			TraceID(traceID).
+			End(map[string]any{"msg_id": row.MsgID, "status": "identity_missing"}, err)
+		return nil, err
+	}
 	enqueueSpan := tracing.Start(ctx, tracing.NodeOutboundEnqueue).
 		Input(map[string]any{
 			"channel":     string(req.Channel),
@@ -273,24 +309,14 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 			"is_ai_reply": origin == OutboundOriginAI,
 		}).
 		Expected("canonical 出站行落库 outbox(status=pending)，待下行出库").
-		MsgID(row.MsgID).
+		MsgID(persisted.MsgID).
 		Direction("outbound").
 		TraceID(traceID)
-	persisted, err := l.store.PrepareOutbound(ctx, row)
-	if err != nil {
-		enqueueSpan.End(map[string]any{"msg_id": row.MsgID, "status": "prepare_failed"}, err)
-		return nil, fmt.Errorf("prepare canonical outbound: %w", err)
-	}
-	if persisted == nil || persisted.ID == 0 {
-		err = errors.New("prepare canonical outbound: row identity missing")
-		enqueueSpan.End(map[string]any{"msg_id": row.MsgID, "status": "identity_missing"}, err)
-		return nil, err
-	}
 	if err := l.store.AlignOutboundSession(ctx, persisted, nil); err != nil {
 		enqueueSpan.End(map[string]any{"msg_id": persisted.MsgID, "status": "session_align_failed"}, err)
 		return nil, fmt.Errorf("align canonical outbound session: %w", err)
 	}
-	enqueueSpan.MsgID(persisted.MsgID).Output(map[string]any{
+	enqueueSpan.Output(map[string]any{
 		"msg_id":   persisted.MsgID,
 		"status":   persisted.Status,
 		"id":       persisted.ID,

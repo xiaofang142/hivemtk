@@ -999,11 +999,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			}
 		}
 	}
-	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
-		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, hubMsg, cards) {
-			return false, nil
-		}
-	}
 	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
 		Channel:            channel,
@@ -1056,6 +1051,11 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	if canonical.Status == OutboundStatusUnknown {
 		return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
 	}
+	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
+		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
+			return false, nil
+		}
+	}
 	res := sender.Send(ctx, &OutboundRequest{
 		Channel:            channel,
 		AccountID:          accountID,
@@ -1072,10 +1072,9 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	}
 	if !sent && sendErr == nil {
 		if res != nil && res.Unknown {
-			sendErr = preSendFailure(channel, CategoryUnknown, "sender reported unknown delivery result")
+			sendErr = unknownDeliveryFailure(channel, "sender reported unknown delivery result")
 		} else {
-			// sender 既没报成功也没报失败：落 unknown，不能静默吞回复或盲重试。
-			sendErr = preSendFailure(channel, CategoryUnknown, "sender reported neither success nor failure")
+			sendErr = unknownDeliveryFailure(channel, "sender reported neither success nor failure")
 		}
 	}
 	settled, settleErr := lifecycle.Settle(ctx, canonical, res, sendErr)
@@ -1110,6 +1109,10 @@ func convIDOrEmpty(h *model.MessageHub) string {
 // 就会在这一点上被文案左右（文案换个说法，重试行为就变了）。
 func preSendFailure(channel WebhookChannel, category ChannelErrorCategory, reason string) *ChannelError {
 	return &ChannelError{Channel: string(channel), Category: category, Retryable: false, Raw: reason}
+}
+
+func unknownDeliveryFailure(channel WebhookChannel, reason string) *ChannelError {
+	return &ChannelError{Channel: string(channel), Category: CategoryUnknown, Retryable: true, Raw: reason}
 }
 
 // dingtalkWebhookHostAllowed sessionWebhook 域名白名单。读写只走下面那对 accessor

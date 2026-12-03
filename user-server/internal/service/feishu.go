@@ -100,7 +100,7 @@ type FeishuIntegrationService struct {
 }
 
 func NewFeishuIntegrationService(accountRepo *repository.FeishuAccountRepository, msgRepo *repository.FeishuMessageRepository) *FeishuIntegrationService {
-	return &FeishuIntegrationService{
+	svc := &FeishuIntegrationService{
 		feishu:        NewFeishuService(accountRepo),
 		hub:           NewMessageHubService(),
 		inbox:         NewInboxService(),
@@ -108,6 +108,8 @@ func NewFeishuIntegrationService(accountRepo *repository.FeishuAccountRepository
 		hubRepo:       repository.NewMessageHubRepository(),
 		feishuMsgRepo: msgRepo,
 	}
+	svc.ingress.SetInboxService(svc.inbox)
+	return svc
 }
 
 type FeishuIngestRequest struct {
@@ -543,13 +545,15 @@ type TelegramIntegrationService struct {
 }
 
 func NewTelegramIntegrationService(accRepo *repository.TelegramAccountRepository) *TelegramIntegrationService {
-	return &TelegramIntegrationService{
+	svc := &TelegramIntegrationService{
 		tg:      NewTelegramService(accRepo),
 		hub:     NewMessageHubService(),
 		inbox:   NewInboxService(),
 		ingress: NewInboxIngressService(),
 		hubRepo: repository.NewMessageHubRepository(),
 	}
+	svc.ingress.SetInboxService(svc.inbox)
+	return svc
 }
 
 type TelegramIngestRequest struct {
@@ -915,13 +919,15 @@ type WhatsAppCloudIntegrationService struct {
 }
 
 func NewWhatsAppCloudIntegrationService(accRepo *repository.WhatsAppCloudAccountRepository) *WhatsAppCloudIntegrationService {
-	return &WhatsAppCloudIntegrationService{
+	svc := &WhatsAppCloudIntegrationService{
 		wa:      NewWhatsAppCloudService(accRepo),
 		hub:     NewMessageHubService(),
 		inbox:   NewInboxService(),
 		ingress: NewInboxIngressService(),
 		hubRepo: repository.NewMessageHubRepository(),
 	}
+	svc.ingress.SetInboxService(svc.inbox)
+	return svc
 }
 
 type WhatsAppIngestRequest struct {

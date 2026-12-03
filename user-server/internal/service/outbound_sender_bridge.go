@@ -18,7 +18,8 @@ func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *Ou
 	if !sent {
 		return &OutboundResult{}
 	}
-	if req.Hub != nil {
+	beginRecordedEnqueue := outboundCanonicalFromContext(ctx) != nil
+	if req.Hub != nil && !beginRecordedEnqueue {
 		span := tracing.Start(ctx, tracing.NodeOutboundEnqueue).
 			Input(map[string]any{"channel": string(req.Channel), "account_id": req.AccountID, "conv_id": req.Hub.ConversationID}).
 			Expected("回复实际落库并进入可认领队列；不是平台送达").

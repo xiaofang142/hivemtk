@@ -3,6 +3,9 @@ package service
 import (
 	"context"
 	"testing"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // specs/024 T101 验收：出站发送器注册表。
@@ -123,11 +126,17 @@ func TestSenderOutcomeMustBeExplicit(t *testing.T) {
 
 	// 直接注入实例缓存：生产已登记 custom sender，注册表无注销口，
 	// 这里用缓存覆盖走同一 R5 判定路径，且不依赖登记时序。
-	svc := &WebhookService{senders: map[WebhookChannel]channelSender{
+	svc, baseCtx := newBridgeSentTestService(t)
+	t.Cleanup(func() { svc.Stop(baseCtx) })
+	if err := svc.eventRepo.GetDB().AutoMigrate(&model.MessageTrace{}); err != nil {
+		t.Fatal(err)
+	}
+	svc.senders = map[WebhookChannel]channelSender{
 		ChannelCustom: &stubOutcomeSender{},
-	}}
+	}
+	ctx := tenant.WithTenantID(baseCtx, tenant.DefaultTenantID)
 	p := &ParsedPayload{EventID: "evt-r5-explicit", Sender: "cust-r5", Content: "在吗"}
-	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelCustom, "acct-r5", p, "你好", nil, nil)
+	sent, sendErr := svc.sendOutbound(ctx, ChannelCustom, "acct-r5", p, "你好", nil, nil)
 	if sent {
 		t.Fatal("空实现 sender（既不成功也不报错）不得判 sent=true")
 	}
