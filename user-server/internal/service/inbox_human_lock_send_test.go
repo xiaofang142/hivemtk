@@ -82,7 +82,6 @@ func TestConfirmHumanLockBeforeSend_ContextScope(t *testing.T) {
 	if err != nil || locked {
 		t.Fatalf("另一租户不能串用锁：%v %v", locked, err)
 	}
-	// off模式也保留明确租户，不能把显式18改成默认1。
 	tenant.SetMode(tenant.ModeOff)
 	if _, err := svc.ConfirmHumanLockBeforeSend(context.Background(), "default-session"); err != nil {
 		t.Fatal(err)

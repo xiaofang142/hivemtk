@@ -55,7 +55,6 @@ func (c *rotatingCollection) CurrentCapabilityContract(context.Context, capregis
 	return "contract-A", nil
 }
 
-// 采集器只能提供与当前动作和连接完全一致的观测；错误证据不调用持久化。
 func TestCapabilityCollection_IdentityAndFailures(t *testing.T) {
 	for _, name := range []string{"有效观测", "未配置采集器", "跨租户请求", "跨店证据", "错动作", "凭证版本变化", "错误契约", "扩大scope", "缺少scope", "未来观测", "旧观测", "过期证据", "超过凭证有效期", "采集失败", "上下文取消", "撤权", "模拟证据", "篡改scope快照", "篡改到期快照", "来源载体错配", "当前契约变化", "采证期间契约变化"} {
 		t.Run(name, func(t *testing.T) {
