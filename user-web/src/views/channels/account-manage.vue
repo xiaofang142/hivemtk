@@ -337,6 +337,19 @@
             data-testid="group-reply-enabled"
           />
         </el-form-item>
+        <el-form-item
+          v-if="form.group_reply_enabled"
+          :label="$t('channels.groupReplyThreshold')"
+        >
+          <el-input-number
+            v-model="form.group_reply_message_threshold"
+            data-testid="group-reply-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
+        </el-form-item>
         <el-form-item :label="$t('channels.groupLeadEnabled')">
           <el-switch
             v-model="form.group_lead_enabled"
@@ -361,6 +374,19 @@
             v-model="form.private_reply_enabled"
             data-testid="private-reply-enabled"
           />
+        </el-form-item>
+        <el-form-item
+          v-if="form.private_reply_enabled"
+          :label="$t('channels.privateReplyThreshold')"
+        >
+          <el-input-number
+            v-model="form.private_reply_message_threshold"
+            data-testid="private-reply-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
         <el-form-item :label="$t('channels.privateLeadEnabled')">
           <el-switch
@@ -397,7 +423,6 @@
       </template>
     </el-dialog>
 
-    <!-- T054：两类智能体交叉引用展示 -->
     <el-dialog
       v-model="crossRefVisible"
       title="共享上下文与交叉引用"
@@ -530,9 +555,11 @@ const detailReady = ref(true)
 let editRevision = 0
 const defaultMessagePolicy = {
   group_reply_enabled: false,
+  group_reply_message_threshold: 1,
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
   private_reply_enabled: false,
+  private_reply_message_threshold: 1,
   private_lead_enabled: false,
   private_lead_message_threshold: 2
 }
@@ -563,7 +590,10 @@ async function loadList() {
       channel_id: filter.channel_id || undefined,
       keyword: filter.keyword
     })
-    accounts.value = res?.list || res || []
+    accounts.value = (res?.list || res || []).map((account) => ({
+      ...account,
+      ...messagePolicyFrom(account)
+    }))
   } catch (e) {
     ElMessage.error('加载渠道账号失败：' + (e.message || '未知错误'))
   } finally {
@@ -759,7 +789,7 @@ onMounted(async () => {
     const lm = await channelAccountApi.listLeadMiningAgents()
     leadMiningAgents.value = lm?.list || lm || []
   } catch {
-    // 配置下拉加载失败不阻断账号列表，逐项 warn 由具体接口处理。
+    return
   }
 })
 </script>

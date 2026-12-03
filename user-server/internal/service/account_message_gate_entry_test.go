@@ -20,7 +20,8 @@ func TestAccountMessageGate_ModuleEntriesKeepScope(t *testing.T) {
 	gate := &AccountMessageGate{resolve: func(_ context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 		seen = append(seen, scope)
 		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), LeadMiningAgentID: uintPtr(8),
-			GroupReplyEnabled: true, PrivateLeadEnabled: true, GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2}, nil
+			GroupReplyEnabled: true, PrivateLeadEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1,
+			GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2}, nil
 	}}
 	reply := &AutoReplyService{gate: gate}
 	lead := &LeadDiscoveryService{gate: gate}
@@ -42,7 +43,8 @@ func TestAccountMessageGate_IngressUsesConversationPolicy(t *testing.T) {
 	var seen AccountMessageScope
 	gate := &AccountMessageGate{resolve: func(_ context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 		seen = scope
-		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), GroupReplyEnabled: true}, nil
+		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9),
+			GroupReplyEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 	}}
 	trigger := &fakeAITrigger{}
 	svc := &InboxIngressService{aiTrigger: trigger, autoReplySvc: &AutoReplyService{gate: gate}}
@@ -88,7 +90,8 @@ func TestAccountMessageGate_WebhookEntriesRejectDisabledPolicy(t *testing.T) {
 			var seen []AccountMessageScope
 			svc := &WebhookService{messageGate: &AccountMessageGate{resolve: func(_ context.Context, scope AccountMessageScope) (*model.ChannelAccount, error) {
 				seen = append(seen, scope)
-				return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9)}, nil
+				return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9),
+					GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 			}}}
 			p := &ParsedPayload{Content: "hello", Extra: map[string]any{"account_namespace": AccountNamespacePlatform}}
 			hub := &model.MessageHub{Platform: "qq", AccountID: "41", IsGroup: true, Extra: model.JSONMap{"account_namespace": AccountNamespacePlatform}}
@@ -118,7 +121,8 @@ func TestAccountMessageGate_BoundAgentUsesCanonicalDecision(t *testing.T) {
 	}}
 	svc := &WebhookService{agentBindingSvc: &ChannelAgentBindingService{agentSvc: agents}, messageGate: &AccountMessageGate{
 		resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
-			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), GroupReplyEnabled: true}, nil
+			return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9),
+				GroupReplyEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 		},
 	}}
 	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
@@ -136,7 +140,8 @@ func TestAccountMessageGate_ContextReuseRequiresCurrentTenant(t *testing.T) {
 	var resolveCalls int
 	svc := &WebhookService{messageGate: &AccountMessageGate{resolve: func(_ context.Context, _ AccountMessageScope) (*model.ChannelAccount, error) {
 		resolveCalls++
-		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), GroupReplyEnabled: true}, nil
+		return &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9),
+			GroupReplyEnabled: true, GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 	}}}
 	scope := AccountMessageScope{Namespace: AccountNamespacePlatform, Platform: "qq", AccountID: "41", IsGroup: true}
 	verified, err := svc.accountReplyContext(ctx, scope)

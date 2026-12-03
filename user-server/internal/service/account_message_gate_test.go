@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -32,6 +33,34 @@ func TestAccountMessageGate_LegacyHelpersFailClosed(t *testing.T) {
 	}
 }
 
+func TestAccountMessageGate_UsesIndependentReplyThresholds(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	var account model.ChannelAccount
+	if err := json.Unmarshal([]byte(`{"id":41,"tenant_id":7,"status":1,"auto_reply_agent_id":9,"group_reply_enabled":true,"group_reply_message_threshold":4,"private_reply_enabled":true,"private_reply_message_threshold":7}`), &account); err != nil {
+		t.Fatal(err)
+	}
+	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+		return &account, nil
+	}}
+	for _, testCase := range []struct {
+		name      string
+		isGroup   bool
+		threshold int
+	}{
+		{name: "group", isGroup: true, threshold: 4},
+		{name: "private", threshold: 7},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			decision, err := gate.Decide(ctx, AccountMessageScope{
+				Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", IsGroup: testCase.isGroup,
+			}, AccountMessageReply)
+			if err != nil || !decision.Enabled || decision.Threshold != testCase.threshold {
+				t.Fatalf("decision=%+v err=%v want enabled threshold=%d", decision, err, testCase.threshold)
+			}
+		})
+	}
+}
+
 func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	for mask := 0; mask < 16; mask++ {
@@ -40,6 +69,7 @@ func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 			AutoReplyAgentID: uintPtr(9), LeadMiningAgentID: uintPtr(8),
 			GroupReplyEnabled: mask&1 != 0, GroupLeadEnabled: mask&2 != 0,
 			PrivateReplyEnabled: mask&4 != 0, PrivateLeadEnabled: mask&8 != 0,
+			GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1,
 			GroupLeadMessageThreshold: 20, PrivateLeadMessageThreshold: 2,
 		}
 		gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) { return account, nil }}
@@ -71,7 +101,8 @@ func TestAccountMessageGate_IndependentConversationPolicies(t *testing.T) {
 func TestAccountMessageGate_RequiresExplicitVerifiedIdentity(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	base := AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"}
-	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: true}
+	account := &model.ChannelAccount{ID: 41, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: true,
+		GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}
 	for _, tc := range []struct {
 		name    string
 		scope   AccountMessageScope
@@ -121,7 +152,8 @@ func TestAccountMessageGate_PreservesNamespaceAndPlatform(t *testing.T) {
 		if scope.Platform == "feishu" {
 			id = 92
 		}
-		return &model.ChannelAccount{ID: id, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: id == 41}, nil
+		return &model.ChannelAccount{ID: id, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(9), PrivateReplyEnabled: id == 41,
+			GroupReplyMessageThreshold: 1, PrivateReplyMessageThreshold: 1}, nil
 	}}
 	for _, scope := range []AccountMessageScope{
 		{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"},

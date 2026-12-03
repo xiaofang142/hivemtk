@@ -2,7 +2,7 @@
 
 ## ChannelAccount
 
-新增`group_reply_enabled`、`group_lead_enabled`、`group_lead_message_threshold`、`private_reply_enabled`、`private_lead_enabled`、`private_lead_message_threshold`。布尔默认false，阈值默认20/2，范围1至10000。无独立回复阈值字段。
+策略字段包括`group_reply_enabled`、`group_reply_message_threshold`、`group_lead_enabled`、`group_lead_message_threshold`、`private_reply_enabled`、`private_reply_message_threshold`、`private_lead_enabled`、`private_lead_message_threshold`。布尔默认false，回复阈值默认1，线索阈值默认20/2；所有阈值范围1至10000。群/单聊的回复与线索分别维护阈值，不能共用或相互消费。
 
 ## LeadAnalysisCycle / LeadAnalysisReceipt
 

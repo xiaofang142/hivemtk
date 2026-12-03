@@ -62,7 +62,10 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 	out.Account = account
 	switch module {
 	case AccountMessageReply:
-		out.Threshold = 1
+		out.Threshold = account.PrivateReplyMessageThreshold
+		if scope.IsGroup {
+			out.Threshold = account.GroupReplyMessageThreshold
+		}
 		if account.AutoReplyAgentID != nil {
 			out.AgentID = *account.AutoReplyAgentID
 		}
@@ -79,11 +82,11 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 		if account.LeadMiningAgentID != nil {
 			out.AgentID = *account.LeadMiningAgentID
 		}
-		if out.Threshold < 1 || out.Threshold > 10000 {
-			return AccountMessageDecision{}, fmt.Errorf("invalid message threshold")
-		}
 	default:
 		return out, fmt.Errorf("unknown account message module %q", module)
+	}
+	if out.Threshold < 1 || out.Threshold > 10000 {
+		return AccountMessageDecision{}, fmt.Errorf("invalid message threshold")
 	}
 	out.Enabled = out.Enabled && account.Status == 1 && out.AgentID > 0
 	return out, nil

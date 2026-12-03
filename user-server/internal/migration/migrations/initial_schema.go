@@ -406,4 +406,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewChannelAccountPolicyMigration(db))
 	register(NewPlatformChannelAccountsMigration(db))
 	register(NewLeadAnalysisCyclesMigration(db))
+	register(NewChannelAccountReplyThresholdMigration(db))
 }

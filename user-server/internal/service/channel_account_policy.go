@@ -2,8 +2,8 @@ package service
 
 import "hivemtk-user/internal/dto"
 
-func validateAccountMessageThresholds(group, private *int) error {
-	for _, value := range []*int{group, private} {
+func validateAccountMessageThresholds(groupReply, groupLead, privateReply, privateLead *int) error {
+	for _, value := range []*int{groupReply, groupLead, privateReply, privateLead} {
 		if value != nil && (*value < 1 || *value > 10000) {
 			return ErrChannelAccountInvalid
 		}
@@ -12,7 +12,7 @@ func validateAccountMessageThresholds(group, private *int) error {
 }
 
 func accountMessagePolicyUpdates(in *dto.ChannelAccountSave) map[string]any {
-	updates := make(map[string]any, 6)
+	updates := make(map[string]any, 8)
 	for key, value := range map[string]*bool{
 		"group_reply_enabled":   in.GroupReplyEnabled,
 		"group_lead_enabled":    in.GroupLeadEnabled,
@@ -26,8 +26,14 @@ func accountMessagePolicyUpdates(in *dto.ChannelAccountSave) map[string]any {
 	if in.GroupLeadMessageThreshold != nil {
 		updates["group_lead_message_threshold"] = *in.GroupLeadMessageThreshold
 	}
+	if in.GroupReplyMessageThreshold != nil {
+		updates["group_reply_message_threshold"] = *in.GroupReplyMessageThreshold
+	}
 	if in.PrivateLeadMessageThreshold != nil {
 		updates["private_lead_message_threshold"] = *in.PrivateLeadMessageThreshold
+	}
+	if in.PrivateReplyMessageThreshold != nil {
+		updates["private_reply_message_threshold"] = *in.PrivateReplyMessageThreshold
 	}
 	return updates
 }

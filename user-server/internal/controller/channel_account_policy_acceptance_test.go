@@ -36,13 +36,15 @@ type accountPolicyAcceptance struct {
 type accountPolicyAcceptanceResponse struct {
 	Code json.RawMessage `json:"code"`
 	Data struct {
-		ID                          uint `json:"id"`
-		GroupReplyEnabled           bool `json:"group_reply_enabled"`
-		GroupLeadEnabled            bool `json:"group_lead_enabled"`
-		GroupLeadMessageThreshold   int  `json:"group_lead_message_threshold"`
-		PrivateReplyEnabled         bool `json:"private_reply_enabled"`
-		PrivateLeadEnabled          bool `json:"private_lead_enabled"`
-		PrivateLeadMessageThreshold int  `json:"private_lead_message_threshold"`
+		ID                           uint `json:"id"`
+		GroupReplyEnabled            bool `json:"group_reply_enabled"`
+		GroupReplyMessageThreshold   int  `json:"group_reply_message_threshold"`
+		GroupLeadEnabled             bool `json:"group_lead_enabled"`
+		GroupLeadMessageThreshold    int  `json:"group_lead_message_threshold"`
+		PrivateReplyEnabled          bool `json:"private_reply_enabled"`
+		PrivateReplyMessageThreshold int  `json:"private_reply_message_threshold"`
+		PrivateLeadEnabled           bool `json:"private_lead_enabled"`
+		PrivateLeadMessageThreshold  int  `json:"private_lead_message_threshold"`
 	} `json:"data"`
 }
 
@@ -170,19 +172,19 @@ func (f *accountPolicyAcceptance) payload() map[string]any {
 	return map[string]any{"channel_id": f.channelID, "name": "029账号策略🙂", "type": "dm", "data_scope": "{}", "status": 1}
 }
 
-func (f *accountPolicyAcceptance) assertPolicy(t *testing.T, id uint, groupReply, groupLead, privateReply, privateLead bool, groupThreshold, privateThreshold int) {
+func (f *accountPolicyAcceptance) assertPolicy(t *testing.T, id uint, groupReply, groupLead, privateReply, privateLead bool, groupReplyThreshold, groupLeadThreshold, privateReplyThreshold, privateLeadThreshold int) {
 	t.Helper()
 	path := fmt.Sprintf("/api/channel-accounts/%d", id)
 	response := f.request(t, http.MethodGet, path, "admin1", nil, http.StatusOK)
 	policy := response.Data
-	if policy.ID != id || policy.GroupReplyEnabled != groupReply || policy.GroupLeadEnabled != groupLead || policy.PrivateReplyEnabled != privateReply || policy.PrivateLeadEnabled != privateLead || policy.GroupLeadMessageThreshold != groupThreshold || policy.PrivateLeadMessageThreshold != privateThreshold {
+	if policy.ID != id || policy.GroupReplyEnabled != groupReply || policy.GroupLeadEnabled != groupLead || policy.PrivateReplyEnabled != privateReply || policy.PrivateLeadEnabled != privateLead || policy.GroupReplyMessageThreshold != groupReplyThreshold || policy.GroupLeadMessageThreshold != groupLeadThreshold || policy.PrivateReplyMessageThreshold != privateReplyThreshold || policy.PrivateLeadMessageThreshold != privateLeadThreshold {
 		t.Fatalf("HTTP重新读取的账号策略不符：%+v", policy)
 	}
 	var row model.ChannelAccount
 	if err := f.database.WithContext(tenant.WithSystemScope(context.Background())).First(&row, id).Error; err != nil {
 		t.Fatalf("从真实PostgreSQL重新读取策略失败：%v", err)
 	}
-	if row.TenantID != 1 || row.GroupReplyEnabled != groupReply || row.GroupLeadEnabled != groupLead || row.PrivateReplyEnabled != privateReply || row.PrivateLeadEnabled != privateLead || row.GroupLeadMessageThreshold != groupThreshold || row.PrivateLeadMessageThreshold != privateThreshold {
+	if row.TenantID != 1 || row.GroupReplyEnabled != groupReply || row.GroupLeadEnabled != groupLead || row.PrivateReplyEnabled != privateReply || row.PrivateLeadEnabled != privateLead || row.GroupReplyMessageThreshold != groupReplyThreshold || row.GroupLeadMessageThreshold != groupLeadThreshold || row.PrivateReplyMessageThreshold != privateReplyThreshold || row.PrivateLeadMessageThreshold != privateLeadThreshold {
 		t.Fatalf("持久化账号策略不符：%+v", row)
 	}
 }
@@ -194,25 +196,26 @@ func TestChannelAccountPolicyAcceptance_PersistenceAndIndependentSwitches(t *tes
 	if id == 0 {
 		t.Fatal("创建账号未返回持久化ID")
 	}
-	f.assertPolicy(t, id, false, false, false, false, 20, 2)
+	f.assertPolicy(t, id, false, false, false, false, 1, 20, 1, 2)
 	path := fmt.Sprintf("/api/channel-accounts/%d", id)
 	payload := f.payload()
 	payload["group_reply_enabled"], payload["private_reply_enabled"] = true, true
+	payload["group_reply_message_threshold"], payload["private_reply_message_threshold"] = 4, 7
 	f.request(t, http.MethodPut, path, "admin1", payload, http.StatusOK)
-	f.assertPolicy(t, id, true, false, true, false, 20, 2)
+	f.assertPolicy(t, id, true, false, true, false, 4, 20, 7, 2)
 	payload["group_lead_enabled"], payload["private_lead_enabled"] = true, true
 	payload["group_lead_message_threshold"], payload["private_lead_message_threshold"] = 37, 7
 	f.request(t, http.MethodPut, path, "admin1", payload, http.StatusOK)
-	f.assertPolicy(t, id, true, true, true, true, 37, 7)
+	f.assertPolicy(t, id, true, true, true, true, 4, 37, 7, 7)
 	payload = f.payload()
 	payload["group_reply_enabled"], payload["private_reply_enabled"] = false, false
 	f.request(t, http.MethodPut, path, "admin1", payload, http.StatusOK)
-	f.assertPolicy(t, id, false, true, false, true, 37, 7)
+	f.assertPolicy(t, id, false, true, false, true, 4, 37, 7, 7)
 	payload["group_lead_enabled"], payload["private_lead_enabled"] = false, false
 	f.request(t, http.MethodPut, path, "admin1", payload, http.StatusOK)
-	f.assertPolicy(t, id, false, false, false, false, 37, 7)
+	f.assertPolicy(t, id, false, false, false, false, 4, 37, 7, 7)
 	f.request(t, http.MethodPut, path, "admin1", f.payload(), http.StatusOK)
-	f.assertPolicy(t, id, false, false, false, false, 37, 7)
+	f.assertPolicy(t, id, false, false, false, false, 4, 37, 7, 7)
 }
 
 func TestChannelAccountPolicyAcceptance_ThresholdValidation(t *testing.T) {
@@ -221,17 +224,17 @@ func TestChannelAccountPolicyAcceptance_ThresholdValidation(t *testing.T) {
 	path := fmt.Sprintf("/api/channel-accounts/%d", created.Data.ID)
 	for _, value := range []int{1, 10000} {
 		payload := f.payload()
-		payload["group_lead_message_threshold"], payload["private_lead_message_threshold"] = value, value
+		payload["group_reply_message_threshold"], payload["private_reply_message_threshold"] = value, value
 		f.request(t, http.MethodPut, path, "admin1", payload, http.StatusOK)
-		f.assertPolicy(t, created.Data.ID, false, false, false, false, value, value)
+		f.assertPolicy(t, created.Data.ID, false, false, false, false, value, 20, value, 2)
 	}
-	for _, field := range []string{"group_lead_message_threshold", "private_lead_message_threshold"} {
+	for _, field := range []string{"group_reply_message_threshold", "private_reply_message_threshold", "group_lead_message_threshold", "private_lead_message_threshold"} {
 		for _, value := range []any{0, 10001, -1, 1.5, "20"} {
 			t.Run(fmt.Sprintf("%s_%v", field, value), func(t *testing.T) {
 				payload := f.payload()
 				payload[field] = value
 				f.request(t, http.MethodPut, path, "admin1", payload, http.StatusBadRequest)
-				f.assertPolicy(t, created.Data.ID, false, false, false, false, 10000, 10000)
+				f.assertPolicy(t, created.Data.ID, false, false, false, false, 10000, 20, 10000, 2)
 			})
 		}
 	}
@@ -257,7 +260,7 @@ func TestChannelAccountPolicyAcceptance_AuthenticationAndTenantIsolation(t *test
 			payload["group_reply_enabled"], payload["private_lead_enabled"] = true, true
 			payload["tenant_id"] = 1
 			f.request(t, http.MethodPut, path, sample.token, payload, sample.status)
-			f.assertPolicy(t, created.Data.ID, false, false, false, false, 20, 2)
+			f.assertPolicy(t, created.Data.ID, false, false, false, false, 1, 20, 1, 2)
 		})
 	}
 }

@@ -22,39 +22,43 @@ type ChannelAccountOption struct {
 	Status           int    `json:"status"`
 	SelfIdentifyName string `json:"self_identify_name"`
 	// 两类智能体绑定（FR-024/025）：绑定关系收口在渠道账号，智能体管理里不再绑账号。
-	AutoReplyAgentID            *uint `json:"auto_reply_agent_id"`
-	LeadMiningAgentID           *uint `json:"lead_mining_agent_id"`
-	GroupReplyEnabled           bool  `json:"group_reply_enabled"`
-	GroupLeadEnabled            bool  `json:"group_lead_enabled"`
-	GroupLeadMessageThreshold   int   `json:"group_lead_message_threshold"`
-	PrivateReplyEnabled         bool  `json:"private_reply_enabled"`
-	PrivateLeadEnabled          bool  `json:"private_lead_enabled"`
-	PrivateLeadMessageThreshold int   `json:"private_lead_message_threshold"`
+	AutoReplyAgentID             *uint `json:"auto_reply_agent_id"`
+	LeadMiningAgentID            *uint `json:"lead_mining_agent_id"`
+	GroupReplyEnabled            bool  `json:"group_reply_enabled"`
+	GroupReplyMessageThreshold   int   `json:"group_reply_message_threshold"`
+	GroupLeadEnabled             bool  `json:"group_lead_enabled"`
+	GroupLeadMessageThreshold    int   `json:"group_lead_message_threshold"`
+	PrivateReplyEnabled          bool  `json:"private_reply_enabled"`
+	PrivateReplyMessageThreshold int   `json:"private_reply_message_threshold"`
+	PrivateLeadEnabled           bool  `json:"private_lead_enabled"`
+	PrivateLeadMessageThreshold  int   `json:"private_lead_message_threshold"`
 }
 
 // ChannelAccountDetail 渠道账号完整出参（管理面编辑回填用，FR-024/027）。
 // 比 ChannelAccountOption 多带 remark / owner_user_ids / data_scope / 时间戳。
 type ChannelAccountDetail struct {
-	ID                          uint     `json:"id"`
-	ChannelID                   uint     `json:"channel_id"`
-	Name                        string   `json:"name"`
-	Remark                      string   `json:"remark"`
-	SelfIdentifyName            string   `json:"self_identify_name"`
-	Type                        string   `json:"type"`
-	AutoReplyAgentID            *uint    `json:"auto_reply_agent_id"`
-	LeadMiningAgentID           *uint    `json:"lead_mining_agent_id"`
-	GroupReplyEnabled           bool     `json:"group_reply_enabled"`
-	GroupLeadEnabled            bool     `json:"group_lead_enabled"`
-	GroupLeadMessageThreshold   int      `json:"group_lead_message_threshold"`
-	PrivateReplyEnabled         bool     `json:"private_reply_enabled"`
-	PrivateLeadEnabled          bool     `json:"private_lead_enabled"`
-	PrivateLeadMessageThreshold int      `json:"private_lead_message_threshold"`
-	OwnerUserIDs                []string `json:"owner_user_ids"`
-	DataScope                   string   `json:"data_scope"`
-	IdentifyCode                string   `json:"identify_code"`
-	Status                      int      `json:"status"`
-	CreatedAt                   string   `json:"created_at,omitempty"`
-	UpdatedAt                   string   `json:"updated_at,omitempty"`
+	ID                           uint     `json:"id"`
+	ChannelID                    uint     `json:"channel_id"`
+	Name                         string   `json:"name"`
+	Remark                       string   `json:"remark"`
+	SelfIdentifyName             string   `json:"self_identify_name"`
+	Type                         string   `json:"type"`
+	AutoReplyAgentID             *uint    `json:"auto_reply_agent_id"`
+	LeadMiningAgentID            *uint    `json:"lead_mining_agent_id"`
+	GroupReplyEnabled            bool     `json:"group_reply_enabled"`
+	GroupReplyMessageThreshold   int      `json:"group_reply_message_threshold"`
+	GroupLeadEnabled             bool     `json:"group_lead_enabled"`
+	GroupLeadMessageThreshold    int      `json:"group_lead_message_threshold"`
+	PrivateReplyEnabled          bool     `json:"private_reply_enabled"`
+	PrivateReplyMessageThreshold int      `json:"private_reply_message_threshold"`
+	PrivateLeadEnabled           bool     `json:"private_lead_enabled"`
+	PrivateLeadMessageThreshold  int      `json:"private_lead_message_threshold"`
+	OwnerUserIDs                 []string `json:"owner_user_ids"`
+	DataScope                    string   `json:"data_scope"`
+	IdentifyCode                 string   `json:"identify_code"`
+	Status                       int      `json:"status"`
+	CreatedAt                    string   `json:"created_at,omitempty"`
+	UpdatedAt                    string   `json:"updated_at,omitempty"`
 }
 
 // ChannelIdentifyCodeView 识别码出参（明文仅管理面返回，解析侧只按 code 查）。
@@ -82,22 +86,24 @@ type ChannelSave struct {
 
 // ChannelAccountSave 渠道账号新增/编辑入参（两类智能体绑定收口在此）。
 type ChannelAccountSave struct {
-	ChannelID                   uint     `json:"channel_id" binding:"required"`
-	Name                        string   `json:"name" binding:"required"`
-	Remark                      string   `json:"remark"`
-	SelfIdentifyName            string   `json:"self_identify_name"`
-	Type                        string   `json:"type"`
-	AutoReplyAgentID            *uint    `json:"auto_reply_agent_id"`
-	LeadMiningAgentID           *uint    `json:"lead_mining_agent_id"`
-	OwnerUserIDs                []string `json:"owner_user_ids"`
-	DataScope                   string   `json:"data_scope"`
-	Status                      *int     `json:"status"`
-	GroupReplyEnabled           *bool    `json:"group_reply_enabled"`
-	GroupLeadEnabled            *bool    `json:"group_lead_enabled"`
-	GroupLeadMessageThreshold   *int     `json:"group_lead_message_threshold"`
-	PrivateReplyEnabled         *bool    `json:"private_reply_enabled"`
-	PrivateLeadEnabled          *bool    `json:"private_lead_enabled"`
-	PrivateLeadMessageThreshold *int     `json:"private_lead_message_threshold"`
+	ChannelID                    uint     `json:"channel_id" binding:"required"`
+	Name                         string   `json:"name" binding:"required"`
+	Remark                       string   `json:"remark"`
+	SelfIdentifyName             string   `json:"self_identify_name"`
+	Type                         string   `json:"type"`
+	AutoReplyAgentID             *uint    `json:"auto_reply_agent_id"`
+	LeadMiningAgentID            *uint    `json:"lead_mining_agent_id"`
+	OwnerUserIDs                 []string `json:"owner_user_ids"`
+	DataScope                    string   `json:"data_scope"`
+	Status                       *int     `json:"status"`
+	GroupReplyEnabled            *bool    `json:"group_reply_enabled"`
+	GroupReplyMessageThreshold   *int     `json:"group_reply_message_threshold"`
+	GroupLeadEnabled             *bool    `json:"group_lead_enabled"`
+	GroupLeadMessageThreshold    *int     `json:"group_lead_message_threshold"`
+	PrivateReplyEnabled          *bool    `json:"private_reply_enabled"`
+	PrivateReplyMessageThreshold *int     `json:"private_reply_message_threshold"`
+	PrivateLeadEnabled           *bool    `json:"private_lead_enabled"`
+	PrivateLeadMessageThreshold  *int     `json:"private_lead_message_threshold"`
 }
 
 // ChannelListQuery 渠道列表查询条件（Controller 入参，Service 负责映射为仓储选项）。

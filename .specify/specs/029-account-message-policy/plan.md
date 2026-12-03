@@ -9,7 +9,7 @@
 ## Technical Context
 
 - 语言与依赖：仓库锁定的Go/GORM/PostgreSQL、Vue3/Element Plus/Vitest、MV3原生JavaScript、SageX Kotlin/Room/WorkManager。
-- 存储：账号表六字段；线索周期与消息收据；Bridge chrome.storage耐久提交记录和ACK信封。
+- 存储：账号策略八字段；线索周期与消息收据；Bridge chrome.storage耐久提交记录和ACK信封。
 - 测试：Go单元与隔离PostgreSQL集成、Vitest、Gradle单测、ego-browser逐元素验收、隔离并发压测。
 - 性能边界：数据库事务只做领取/落库，不持锁调用LLM；创建任务前执行全局及租户admission，持久待办承接满载，不创建溢出goroutine，空闲会话worker回收。消息落库与ACK不等待模型槽位。交付报告写实测延迟、吞吐、错误及资源，不能臆定生产容量。
 
@@ -19,9 +19,9 @@
 
 ## Phase 1：账号策略
 
-`model/channel_account.go`、`dto/channel.go`、`dto/channel_catalog.go`增加六字段，保存请求用指针。`service/channel_account.go`及`channel_account_mgmt.go`共享校验与映射，避免两保存口漂移。新增版本迁移，按现有registry注册；存量布尔默认false、阈值默认20/2。
+`model/channel_account.go`、`dto/channel.go`、`dto/channel_catalog.go`提供八字段，保存请求用指针。`service/channel_account.go`及`channel_account_mgmt.go`共享校验与映射，避免两保存口漂移。新增版本迁移，按现有registry注册；存量布尔默认false、回复阈值默认1、线索阈值默认20/2。群聊与单聊的回复、线索阈值各自仅在对应开关开启时显示，关闭后保留值。
 
-`user-web/src/views/channels/account-manage.vue`展示四开关及条件阈值，表单重置与编辑填充保留false和自定义值。引导与全部现有locale同步；不重写整份locale，保留其他会话修改。
+`user-web/src/views/channels/account-manage.vue`展示四开关及条件阈值，表单重置与编辑填充保留false和自定义值。引导与全部现有locale同步；不重写整份locale，保留其他会话修改。既有六字段闭环已验证；2026-12-03 增补的两个独立回复阈值需另做红绿测试与往返验证。
 
 ## Phase 2：统一门禁与线索周期
 

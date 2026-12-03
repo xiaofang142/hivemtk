@@ -27,3 +27,18 @@
 - 已独立读取协调后的完整service日志与汇总：5571个顶层通过、0失败、10跳过，含子例8398通过，377.768s，exit 0。运行期间service/repository源码未变化，结束HEAD为 `c7e15afdc`；此前7项ACK/lease和2项历史作用域失败未再出现。回复夹具验收报告提交 `0004541c1`。
 - 当前源码账号组件的真实浏览器操作已覆盖新建四开关默认关闭、阈值显隐及关闭保留、群聊20/单聊2默认值、1..10000输入边界、回复与线索阈值独立、六字段保存含显式false、重新读取回显，以及029新增中英文文案。使用本机内存合成接口，不覆盖真实后端持久化、认证、实际引导或收件箱链路。
 - 证据及剩余缺口汇总见 [verification.md](verification.md)。T008–T023未因局部绿色结果整体勾选；当前协议故障/承载、真实后端与设备边界、最终全量门禁仍须完成。未推送、未发布。
+
+## 2026-12-03 回复阈值续接
+
+- 用户确认群聊/单聊回复阈值要独立于线索阈值配置；回复默认1（实现方保持既有频率的选择，已向用户说明），线索仍为群20/单聊2。按此补充T024，不覆盖此前六字段已验收记录。
+- 当前隔离分支已快进到本地master `e3a46310c`；该基线增量仅为另一功能设计文档。Go服务包编译及六个门禁纯单测已在 `d4f5d87d5` 基线上通过；快进提交只改文档，没有改动服务代码，因此需在T024验证时重跑。
+- T024进行中；尚未修改产品源码、运行本模块测试或提交。用户本轮要求未获明确批准不得执行不可逆操作，本轮计划在可验证修改后停于提交前，不合并或推送。
+
+## 2026-12-03 T024 本地验收续记
+
+- 回复阈值字段/默认值/保存与读取/管理DTO/迁移/UI显隐及保留/九语言和账号门禁已接通；当前工作树无提交。`git diff --check` 与本轮所有变更Go文件 `gofmt -d` 检查通过。
+- Go定向验证通过：`GOMAXPROCS=2 go test -p 1 ./internal/service -run '^(TestChannelAccountPolicy_|TestAccountMessageGate_UsesIndependentReplyThresholds|TestAccountMessageGate_IndependentConversationPolicies|TestAccountMessageGate_ModuleEntriesKeepScope|TestAccountMessageGate_IngressUsesConversationPolicy|TestAccountMessageGate_WebhookEntriesRejectDisabledPolicy|TestAccountMessageGate_BoundAgentUsesCanonicalDecision)$' -count=1`（0.066s）；迁移 `TestChannelAccountReplyThresholdMigration` 通过（2.168s）。本次controller验收单测限定为产品源文件及本验收文件后，带 `integration` 标签的持久化/独立开关、阈值边界、认证与租户隔离三项通过（1.046s）。常规整个controller integration测试包因未修改的 `inbox_inbound_acceptance_test.go:253` 使用 `channelgw.IngestMessage` 不存在的 `OccurredAt`、`ClientSeq` 字段而不能编译。
+- SPA全量验证：`npm run lint:check` 零错误、6条既有警告；`npm run test -- --maxWorkers=2` 为162个测试文件、1413项通过（316.78s）；`npm run build` 通过（6.93s）。
+- 全量 `./internal/service` 测试在600秒超时并失败，日志可见出站持久化 `ON CONFLICT` 缺唯一约束及 lifecycle store unavailable 等其他失败，不能作为全量通过证据。`GOMAXPROCS=2 go build -p 1 ./...` 与 `go vet -p 1 ./...` 均被当前仓库其他编译不一致阻塞：未改动的 `internal/router/router.go` 引用缺失符号/方法；vet另报 `internal/channelgw` 既有测试字段与类型不匹配。不得将其归因于本次阈值变更。层边界扫描此前通过（1872个非测试Go文件，0违规）。
+- 运行时核对未通过规格验收：门禁 `Decide` 会返回群/单聊回复阈值，但 `auto_reply.go`、`inbox_ingress.go` 与 `webhook_ai.go` 的实际回复触发路径未读取该阈值，也没有按会话累计并比较新消息条数。因此不能声称配置大于1后会等到第N条才触发。回复周期/累计实现超出本轮既定范围，未擅自复用线索周期或定义新语义；T024继续保持未勾选，待明确回复阈值的运行时计数/成功消费语义并纳入实现验收。
+- 本轮停在提交前：未提交、合并、推送、部署或清理工作树；保留 `user-web/node_modules` 既有软链接。

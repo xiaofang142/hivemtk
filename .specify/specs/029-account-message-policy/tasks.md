@@ -12,6 +12,7 @@
 - [X] T005 [US1] 在`user-server/internal/model/channel_account.go`、`internal/dto/channel*.go`、`internal/service/channel_account*.go`及迁移中实现六字段。
 - [X] T006 [US1] 在`user-web/tests/unit/channel_account_policy.test.js`补条件字段、默认与保存行为测试。
 - [X] T007 [US1] 在`user-web/src/views/channels/account-manage.vue`、locale和`config/onboarding/pageTours.ts`接通配置与引导，复用`useOnboarding.ts`，验证并定向提交。
+- [ ] T024 [US1] 按2026-12-03用户澄清，为群聊和单聊回复分别增加新消息阈值；后端默认1、范围1..10000、旧请求省略时保留，前端仅在对应回复开关开启时显示并保留关闭值。先增加model/DTO/服务/迁移/UI测试并观察失败，再完成两套保存与回读、九种locale、账号门禁阈值和目标测试；本模块验证后暂停在提交前，等待用户明确授权不可逆操作。
 
 ## Phase 3：US2 门禁与完整周期
 

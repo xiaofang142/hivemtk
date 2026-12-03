@@ -20,9 +20,11 @@ vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
 const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服' }
 const defaults = {
   group_reply_enabled: false,
+  group_reply_message_threshold: 1,
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
   private_reply_enabled: false,
+  private_reply_message_threshold: 1,
   private_lead_enabled: false,
   private_lead_message_threshold: 2
 }
@@ -51,10 +53,62 @@ describe('渠道账号消息策略', () => {
       await clickButton(wrapper, '编辑')
       expect(wrapper.get('[data-testid="group-reply-enabled"] [role="switch"]').attributes('aria-checked')).toBe('false')
       expect(wrapper.get('[data-testid="private-reply-enabled"] [role="switch"]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.find('[data-testid="group-reply-threshold"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="private-reply-threshold"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="group-lead-threshold"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="private-lead-threshold"]').exists()).toBe(false)
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining(defaults))
+    } finally { wrapper.unmount() }
+  })
+
+  it('群聊与单聊回复阈值独立，关闭回复后保留已编辑值', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').attributes('min')).toBe('1')
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').attributes('max')).toBe('10000')
+      await wrapper.get('[data-testid="group-reply-threshold"] input').setValue('4')
+      await wrapper.get('[data-testid="group-reply-threshold"] input').trigger('change')
+      await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
+      await wrapper.get('[data-testid="private-reply-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="group-reply-threshold"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="private-reply-threshold"] input').setValue('7')
+      await wrapper.get('[data-testid="private-reply-threshold"] input').trigger('change')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
+        ...defaults,
+        group_reply_message_threshold: 4,
+        private_reply_enabled: true,
+        private_reply_message_threshold: 7
+      }))
+    } finally { wrapper.unmount() }
+  })
+
+  it('旧列表和详情接口省略回复阈值时使用默认值', async () => {
+    channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [account] })
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, owner_user_ids: [], data_scope: '{}' })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
+      await wrapper.get('[data-testid="private-reply-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').element.value).toBe('1')
+      expect(wrapper.get('[data-testid="private-reply-threshold"] input').element.value).toBe('1')
+      expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('min')).toBe('1')
+      expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('max')).toBe('10000')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
+        ...defaults,
+        group_reply_enabled: true,
+        private_reply_enabled: true
+      }))
     } finally { wrapper.unmount() }
   })
 
@@ -108,9 +162,9 @@ describe('渠道账号消息策略', () => {
 
   it.each(['zh', 'en', 'ja', 'de', 'ru', 'pt', 'fr', 'es', 'ar'])('%s 包含全部策略文案', language => {
     const channels = i18n.global.getLocaleMessage(language).channels
-    for (const key of ['messagePolicyTitle', 'messagePolicyHint', 'groupReplyEnabled', 'groupLeadEnabled',
+    for (const key of ['messagePolicyTitle', 'messagePolicyHint', 'groupReplyEnabled', 'groupReplyThreshold', 'groupLeadEnabled',
       'groupLeadThreshold', 'privateReplyEnabled', 'privateLeadEnabled', 'privateLeadThreshold',
-      'messageThresholdHint', 'accountsEmptyHint']) {
+      'privateReplyThreshold', 'replyThresholdHint', 'messageThresholdHint', 'accountsEmptyHint']) {
       expect(channels, `${language}.${key}`).toHaveProperty(key)
       expect(i18n.global.t(`channels.${key}`, {}, { locale: language })).not.toBe(`channels.${key}`)
     }

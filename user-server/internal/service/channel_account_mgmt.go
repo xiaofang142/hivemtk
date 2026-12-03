@@ -29,17 +29,19 @@ type ChannelAccountManageService interface {
 // ChannelAccountManagedSave 管理面编辑入参：指针 nil 表示本次未改（保留库内原值），
 // 非 nil 表示明确写入（含空串=明确清空）。这样「未提交」与「明确清空」可区分。
 type ChannelAccountManagedSave struct {
-	ChannelID                   *uint
-	Name                        *string
-	Remark                      *string
-	SelfIdentifyName            *string
-	Type                        *string
-	GroupReplyEnabled           *bool
-	GroupLeadEnabled            *bool
-	GroupLeadMessageThreshold   *int
-	PrivateReplyEnabled         *bool
-	PrivateLeadEnabled          *bool
-	PrivateLeadMessageThreshold *int
+	ChannelID                    *uint
+	Name                         *string
+	Remark                       *string
+	SelfIdentifyName             *string
+	Type                         *string
+	GroupReplyEnabled            *bool
+	GroupReplyMessageThreshold   *int
+	GroupLeadEnabled             *bool
+	GroupLeadMessageThreshold    *int
+	PrivateReplyEnabled          *bool
+	PrivateReplyMessageThreshold *int
+	PrivateLeadEnabled           *bool
+	PrivateLeadMessageThreshold  *int
 }
 
 type channelAccountManageService struct {
@@ -121,7 +123,7 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	if tenantID == 0 || id == 0 || in == nil {
 		return ErrChannelAccountInvalid
 	}
-	if err := validateAccountMessageThresholds(in.GroupLeadMessageThreshold, in.PrivateLeadMessageThreshold); err != nil {
+	if err := validateAccountMessageThresholds(in.GroupReplyMessageThreshold, in.GroupLeadMessageThreshold, in.PrivateReplyMessageThreshold, in.PrivateLeadMessageThreshold); err != nil {
 		return err
 	}
 	if s == nil || s.repo == nil || !s.repo.Available() {
@@ -160,9 +162,11 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	}
 	for key, value := range accountMessagePolicyUpdates(&dto.ChannelAccountSave{
 		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
-		GroupLeadMessageThreshold: in.GroupLeadMessageThreshold,
-		PrivateReplyEnabled:       in.PrivateReplyEnabled, PrivateLeadEnabled: in.PrivateLeadEnabled,
-		PrivateLeadMessageThreshold: in.PrivateLeadMessageThreshold,
+		GroupReplyMessageThreshold: in.GroupReplyMessageThreshold,
+		GroupLeadMessageThreshold:  in.GroupLeadMessageThreshold,
+		PrivateReplyEnabled:        in.PrivateReplyEnabled, PrivateLeadEnabled: in.PrivateLeadEnabled,
+		PrivateReplyMessageThreshold: in.PrivateReplyMessageThreshold,
+		PrivateLeadMessageThreshold:  in.PrivateLeadMessageThreshold,
 	}) {
 		updates[key] = value
 	}

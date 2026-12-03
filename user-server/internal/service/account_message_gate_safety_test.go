@@ -73,7 +73,8 @@ func TestAccountMessageGate_BindingsRemainIndependent(t *testing.T) {
 		account := &model.ChannelAccount{
 			ID: 10, TenantID: 1, Status: 1,
 			AutoReplyAgentID: uintPtr(ids[0]), LeadMiningAgentID: uintPtr(ids[1]),
-			PrivateReplyEnabled: true, PrivateLeadEnabled: true, PrivateLeadMessageThreshold: 2,
+			PrivateReplyEnabled: true, PrivateLeadEnabled: true, PrivateReplyMessageThreshold: 1,
+			PrivateLeadMessageThreshold: 2,
 		}
 		gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) { return account, nil }}
 		for i, module := range []AccountMessageModule{AccountMessageReply, AccountMessageLead} {
