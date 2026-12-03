@@ -344,9 +344,14 @@ func TestSendOutbound_QuietHoursDefersToQueue(t *testing.T) {
 	if cnt != 1 {
 		t.Fatalf("quiet hours 内应入延迟队列 1 条，got %d", cnt)
 	}
-	var outCnt int64
-	db.Model(&model.MessageHub{}).Where("direction = ? AND conversation_id = ?", "outbound", conv).Count(&outCnt)
-	if outCnt != 0 {
-		t.Errorf("延迟期间不应产生出站消息，got %d", outCnt)
+	var deliveredCnt int64
+	db.Model(&model.MessageHub{}).Where("direction = ? AND conversation_id = ? AND status != ?", "outbound", conv, OutboundStatusPending).Count(&deliveredCnt)
+	if deliveredCnt != 0 {
+		t.Errorf("延迟期间不应产生已投递出站消息，got %d", deliveredCnt)
+	}
+	var pendingCnt int64
+	db.Model(&model.MessageHub{}).Where("direction = ? AND conversation_id = ? AND status = ?", "outbound", conv, OutboundStatusPending).Count(&pendingCnt)
+	if pendingCnt != 1 {
+		t.Errorf("延迟期间应只保留 1 条 canonical pending 行供重放，got %d", pendingCnt)
 	}
 }

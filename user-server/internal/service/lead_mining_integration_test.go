@@ -83,6 +83,8 @@ func configureLeadIntegrationCycle(svc *Service, database *gorm.DB) {
 	svc.hitsProvider = func(context.Context, DetectionInput) ([]model.LeadMiningHit, error) {
 		return []model.LeadMiningHit{{Type: "keyword", Complete: true}}, nil
 	}
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(svc.ruleService.repo,
+		&explicitLeadAgentReader{agent: &model.AIAgent{ID: 9, Status: 1, AgentType: "lead_mining"}})
 }
 
 func TestLeadMining_Integration_FullPipeline(t *testing.T) {
@@ -134,7 +136,7 @@ func TestLeadMining_Integration_FullPipeline(t *testing.T) {
 		IsLead:          true,
 		IntentScore:     85,
 		MatchedKeywords: []string{"报价", "代理"},
-		MatchedTags:     []string{"AI兴趣"},
+		MatchedTags:     []string{"高意向", "待跟进", "AI兴趣"},
 		Summary:         "王经理咨询产品报价并表达区域代理意向，预算约5万",
 		Confidence:      0.95,
 		Reason:          "客户询价、表达区域代理意向并提供预算，采购需求明确",

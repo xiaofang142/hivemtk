@@ -559,6 +559,42 @@ func (r *DelayedOutboundRepository) CreateMessageHubIdempotent(ctx context.Conte
 	return msg, nil
 }
 
+func (r *DelayedOutboundRepository) FindDeliveredReply(ctx context.Context, tenantID uint, platform, accountID, msgID, conversationID string) (*model.MessageHub, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	var row model.MessageHub
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ? AND status IN ?",
+			tenantID, platform, accountID, msgID, conversationID, "outbound", []string{"delivered", "sent"}).
+		First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (r *DelayedOutboundRepository) FindDuplicateBridgeOutbound(ctx context.Context, tenantID uint, platform, accountID, conversationID, content string, excludeID uint) (*model.MessageHub, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	var row model.MessageHub
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND content = ? AND direction = ? AND status IN ? AND id <> ?",
+			tenantID, platform, accountID, conversationID, content, "outbound", []string{"pending", "delivered", "sent"}, excludeID).
+		First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
 // CreateMessageHubAudit 持久化不可投递的失败审计；同键重入只保留原记录，不改状态或预算。
 func (r *DelayedOutboundRepository) CreateMessageHubAudit(ctx context.Context, msg *model.MessageHub) (*model.MessageHub, error) {
 	if err := prepareMessageHubTenant(ctx, msg); err != nil {

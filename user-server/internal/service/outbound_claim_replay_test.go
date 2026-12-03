@@ -36,7 +36,7 @@ func TestSendOutbound_DelayedReplayNoRetry(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
 	// DB-backed：delayedRepo 必须真实在位，「不入重试队」才有牙——
 	// 负对照（非重放同款失败）证明同款失败会入队 1 行，重放版必须 0 行。
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.DelayedOutboundReply{}, &model.SessionMessage{})
 	svc := NewWebhookService()
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 
@@ -74,7 +74,7 @@ func TestSendOutbound_DelayedReplayNoRetry(t *testing.T) {
 
 	// 正题：重放路径同款失败 → 不再入队（收尾 defer 的 isDelayedReplay 分支跳过）。
 	releaseReplyClaimForTest(t, "evt-t110-replay")
-	sent, sendErr := svc.sendOutbound(DelayedReplayToContext(context.Background()), ChannelDingTalk, "107",
+	sent, sendErr := svc.sendOutbound(DelayedReplayToContext(outboundFixtureContext()), ChannelDingTalk, "107",
 		&ParsedPayload{EventID: "evt-t110-replay", Sender: "staff", Content: "在吗"},
 		"重放正文", hub, nil)
 	mu.Lock()
@@ -109,7 +109,7 @@ func TestSendOutbound_ReleasesClaimOnFailure(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &WebhookService{}
+	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
 	hub := dingtalkRetryHub(t, srv.URL)
 	p := &ParsedPayload{EventID: evtID, Sender: "staff", Content: "在吗"}
 

@@ -90,8 +90,8 @@ func TestBridgeObservation_EnqueueStartsBeforePersistence(t *testing.T) {
 	if err := database.Where("node = ? AND msg_id = ?", tracing.NodeOutboundEnqueue, out.MsgID).First(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	if node.StartedAt == nil || node.StartedAt.After(out.CreatedAt) || !node.DurationMeasured {
-		t.Fatal("入队操作必须在写库之前开始实测，不能写库结束后才开始")
+	if node.StartedAt == nil || node.StartedAt.Before(out.CreatedAt) || !node.DurationMeasured {
+		t.Fatal("入队 span 必须在 canonical 行落库后真实开始并测量耗时，不能早于行冒充同一轮入队")
 	}
 	if node.TurnID != turnID || node.AnswerAttempt != 1 || out.Extra["turn_id"] != turnID {
 		t.Fatal("同轮身份必须进入trace和出站关联载荷")

@@ -140,7 +140,7 @@ func TestFrozenDispatcherJudge_FixedInputBudgetFailsBeforeSending(t *testing.T) 
 				case "protocol_input":
 					provider.ProtocolInputLimit = 256
 				case "reasoning_reserve":
-					provider.ContextWindow = 5100
+					provider.ContextWindow = 1900
 					provider.ReasoningReserveTokens = 200
 				}
 			}, "stop")

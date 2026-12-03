@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // LEAD-04：业务备注带来源/时间/事实或建议属性；双方模型输入必须真的带上对方刚写的信息，
@@ -100,9 +101,7 @@ func (r *sharedContextRepoStub) List(_ context.Context, _ uint, _ int) ([]model.
 	return nil, nil
 }
 
-// 回复侧：入站编排把共享备注/标签写进实际 TriggerInboundAI 的 content（用户消息输入），
-// 用假 trigger 捕获真实模型请求入参作为消费证据。
-func TestInboxTrigger_CarriesOtherSideNoteIntoAIContent(t *testing.T) {
+func TestInboxTrigger_SeparatesSharedBusinessFactsFromAIContent(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	svc := NewInboxIngressService()
 	tr := &fakeAITrigger{}
@@ -121,6 +120,7 @@ func TestInboxTrigger_CarriesOtherSideNoteIntoAIContent(t *testing.T) {
 	ev := &model.MessageEvent{
 		EventID: "e-shared", Channel: "douyin", ConversationID: "conv-shared", SenderID: "c1",
 		Content: "你好", Extra: map[string]any{"account_id": "acc-shared"}, Timestamp: time.Now(),
+		SenderType: "customer",
 	}
 	if _, err := svc.HandleIngressMessage(context.Background(), ev); err != nil {
 		t.Fatalf("入站处理失败: %v", err)
@@ -128,12 +128,34 @@ func TestInboxTrigger_CarriesOtherSideNoteIntoAIContent(t *testing.T) {
 	if tr.called != 1 {
 		t.Fatalf("期望触发 AI 一次，实际 %d", tr.called)
 	}
-	for _, want := range []string{"线索侧刚判定为采购需求", "重点客户", "双方已交换名片"} {
-		if !strings.Contains(tr.lastContent, want) {
-			t.Fatalf("回复侧模型输入未消费对方信息 %q: %s", want, tr.lastContent)
+	for _, excluded := range []string{"线索侧刚判定为采购需求", "重点客户", "双方已交换名片", "自己刚写的建议"} {
+		if strings.Contains(tr.lastContent, excluded) {
+			t.Fatalf("共享业务信息不得拼进用户当前消息 %q: %s", excluded, tr.lastContent)
 		}
 	}
-	if strings.Contains(tr.lastContent, "自己刚写的建议") {
-		t.Fatal("回复侧不得把自己写的备注当对方信息再消费")
+	factsProvider := NewAgentContextFactsProvider(nil, nil, &sharedContextRepoStub{conv: sharedConv}, nil)
+	in := &IncomingContext{
+		AccountID: "7", Platform: model.Platform("douyin"), SenderID: "c1",
+		ConversationID: "conv-shared",
+	}
+	facts, err := factsProvider.Load(tenant.WithTenantID(context.Background(), 1), in, "shared-session", time.Now())
+	if err != nil {
+		t.Fatalf("结构化事实读取失败: %v", err)
+	}
+	if facts == nil {
+		t.Fatal("结构化事实出口未返回事实集合")
+	}
+	factValues := make([]string, 0, len(facts.SharedBusiness))
+	for _, fact := range facts.SharedBusiness {
+		factValues = append(factValues, fact.Value)
+	}
+	joined := strings.Join(factValues, "\n")
+	for _, want := range []string{"线索侧刚判定为采购需求", "重点客户", "双方已交换名片"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("结构化事实出口未消费对方信息 %q: %s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "自己刚写的建议") {
+		t.Fatal("结构化事实出口不得把自己写的备注当对方信息再消费")
 	}
 }

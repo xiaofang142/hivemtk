@@ -22,6 +22,12 @@ func (f *tenantScopeCfgRepo) GetSingleton(ctx context.Context) (*model.LeadMinin
 	return &model.LeadMiningConfig{ID: 1, MinIntentScore: 50, Enabled: true}, nil
 }
 
+func (f *tenantScopeCfgRepo) GetByScope(ctx context.Context, scope string, scopeID uint) (*model.LeadMiningRule, error) {
+	f.calls++
+	f.seenTenant, f.seenBound = tenant.FromContext(ctx)
+	return &model.LeadMiningRule{Scope: scope, ScopeID: scopeID, Enabled: true}, nil
+}
+
 func (f *tenantScopeCfgRepo) Save(context.Context, *model.LeadMiningConfig) error { return nil }
 
 func TestLeadMiningWorker_BindsTenantFromPersistedMessage(t *testing.T) {
@@ -33,6 +39,7 @@ func TestLeadMiningWorker_BindsTenantFromPersistedMessage(t *testing.T) {
 	judge := &fakeJudge{resp: &LeadJudgement{IsLead: false, IntentScore: 10, Reason: "no demand"}}
 	svc, database, ctx := newLeadProcessFixture(t, nil, judge)
 	svc.cfgRepo = cfgRepo
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(cfgRepo, svc.configResolver.agent)
 	first := persistLeadProcessMessage(t, svc, ctx, "sender-scope-1", "我想了解一下报价", 1)
 	second := persistLeadProcessMessage(t, svc, ctx, "sender-scope-1", "请提供资料", 2)
 	workerCtx, cancel := context.WithCancel(context.Background())

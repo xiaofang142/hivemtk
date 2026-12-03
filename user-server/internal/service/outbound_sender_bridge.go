@@ -19,14 +19,36 @@ func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *Ou
 		return &OutboundResult{}
 	}
 	if req.Hub != nil {
-		tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+		span := tracing.Start(ctx, tracing.NodeOutboundEnqueue).
 			Input(map[string]any{"channel": string(req.Channel), "account_id": req.AccountID, "conv_id": req.Hub.ConversationID}).
 			Expected("回复实际落库并进入可认领队列；不是平台送达").
 			TraceID(req.Hub.TraceID).
 			MsgID(req.Hub.MsgID).
-			Direction("outbound").
-			End(nil, nil)
+			Direction("outbound")
+		if !isDelayedReplay(ctx) && x.replyAlreadyQueued(ctx, req) {
+			duplicateErr := &ChannelError{
+				Channel:   string(req.Channel),
+				Category:  CategoryBadRequest,
+				Retryable: false,
+				Raw:       "duplicate reply already delivered/pending (same conv+content); needs human follow-up",
+			}
+			span.Abnormal(duplicateErr.Raw)
+			span.End(nil, duplicateErr)
+			if req.FailUntracked != nil {
+				req.FailUntracked(duplicateErr)
+			}
+			return &OutboundResult{}
+		}
+		span.End(nil, nil)
 	}
 	// 桥接只完成“入队”：canonical 行保持 pending，等扩展 ack 后再 delivered。
 	return &OutboundResult{Queued: true}
+}
+
+func (x *bridgeOutboxSender) replyAlreadyQueued(ctx context.Context, req *OutboundRequest) bool {
+	if x.svc.delayedRepo == nil || req.Hub == nil || req.Hub.ID == 0 || req.Hub.ConversationID == "" || req.Content == "" {
+		return false
+	}
+	existing, err := x.svc.delayedRepo.FindDuplicateBridgeOutbound(ctx, req.Hub.TenantID, string(req.Channel), req.AccountID, req.Hub.ConversationID, req.Content, req.Hub.ID)
+	return err == nil && existing != nil
 }

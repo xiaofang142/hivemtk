@@ -40,13 +40,16 @@ type WeComIntegrationService struct {
 // 五层架构 §3.2：构造器不接 DB 句柄——账号仓储与健康度服务各自装配
 // （都走 repository 的全局构造器）。
 func NewWeComIntegrationService() *WeComIntegrationService {
+	inbox := NewInboxService()
+	ingress := NewInboxIngressService()
+	ingress.SetInboxService(inbox)
 	return &WeComIntegrationService{
 		repo:      repository.NewWeComAccountRepository(),
 		hub:       NewMessageHubService(),
-		inbox:     NewInboxService(),
+		inbox:     inbox,
 		healthSvc: NewWeComAccountHealthService(),
 		wecom:     NewWeComService(),
-		ingress:   NewInboxIngressService(),
+		ingress:   ingress,
 		hubRepo:   repository.NewMessageHubRepository(),
 	}
 }
@@ -108,6 +111,7 @@ func (s *WeComIntegrationService) IngestMessage(ctx context.Context, req *Ingest
 	}
 	if s.ingress == nil {
 		s.ingress = NewInboxIngressService()
+		s.ingress.SetInboxService(s.inbox)
 	}
 	result, err := s.ingress.HandleIngressMessage(ctx, event)
 	if err != nil {

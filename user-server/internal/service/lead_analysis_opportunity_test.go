@@ -69,7 +69,8 @@ func TestLeadAnalysisProcess_OpportunityFailureRecoversWithoutRearchive(t *testi
 	opportunities.err = nil
 	restarted := &Service{cycleRepo: repository.NewLeadAnalysisCycleRepositoryWithDB(database), judge: judge,
 		hubRepo: svc.hubRepo, cfgRepo: svc.cfgRepo, ruleService: svc.ruleService, messageGate: svc.messageGate,
-		hitsProvider: svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier}
+		hitsProvider: svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier,
+		configResolver: svc.configResolver}
 	require.NoError(t, restarted.processCycle(ctx, second))
 	require.NoError(t, restarted.processCycle(ctx, second))
 	for _, row := range []any{&model.Customer{}, &model.Clue{}, &model.LeadNotifyOutbox{}, &model.Opportunity{}, &model.OperationLog{}} {
@@ -115,7 +116,8 @@ func TestLeadAnalysisProcess_OpportunityAuditFailureRollsBackAndRecovers(t *test
 	audit.fail = false
 	restarted := &Service{cycleRepo: repository.NewLeadAnalysisCycleRepositoryWithDB(database), judge: judge,
 		hubRepo: svc.hubRepo, cfgRepo: svc.cfgRepo, ruleService: svc.ruleService, messageGate: svc.messageGate,
-		hitsProvider: svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier}
+		hitsProvider: svc.hitsProvider, custRepo: svc.custRepo, clueRepo: svc.clueRepo, notifier: notifier,
+		configResolver: svc.configResolver}
 	require.NoError(t, restarted.processCycle(ctx, second))
 	require.NoError(t, restarted.processCycle(ctx, second))
 	for _, row := range []any{&model.Customer{}, &model.Clue{}, &model.LeadNotifyOutbox{}, &model.Opportunity{}, &model.OperationLog{}} {

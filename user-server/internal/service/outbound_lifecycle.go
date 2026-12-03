@@ -332,6 +332,11 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 	if status == OutboundStatusSendFailed || status == OutboundStatusUnknown {
 		extra["delivery_state"] = status
 	}
+	if ce := AsChannelError(sendErr); ce != nil && status != OutboundStatusSent {
+		extra["send_failed_category"] = string(ce.Category)
+		extra["send_failed_reason"] = ce.Raw
+		extra["send_failed_at"] = time.Now().Unix()
+	}
 	var sentAt *time.Time
 	if status == OutboundStatusSent {
 		now := time.Now()

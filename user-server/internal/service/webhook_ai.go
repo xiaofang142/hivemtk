@@ -18,6 +18,7 @@ import (
 	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
+	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/pkg/trace"
 	"hivemtk-user/internal/pkg/tracing"
 )
@@ -484,6 +485,12 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 			extra["group_name"] = meta.GroupName
 		}
 	}
+	visibility := model.VisibilityUnknown
+	audience := model.JSONStrings{}
+	if meta.IsGroup && meta.GroupID != "" {
+		visibility = model.VisibilityMember
+		audience = model.JSONStrings{meta.GroupID}
+	}
 	var clientSeq, replyToSeq *int64
 	if meta.ClientSeq > 0 {
 		clientSeq = &meta.ClientSeq
@@ -505,6 +512,8 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		PlatformMsgID:   meta.PlatformMsgID,
 		IsRead:          true,
 		SentAt:          meta.EffectiveSentAt(time.Now()),
+		Visibility:      visibility,
+		AudienceJSON:    audience,
 		ClientSeq:       clientSeq,
 		ConversationKey: meta.ConversationKey,
 		ReplyToEventID:  meta.ReplyToEventID,
@@ -539,6 +548,10 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 	in.IsGroup = hubMsg.IsGroup
 	in.GroupID = hubMsg.GroupID
 	in.GroupName = groupNameFromHub(hubMsg)
+	if hubMsg.IsGroup {
+		in.Visibility = agentcontext.Visibility(hubMsg.Visibility)
+		in.Audience = append([]string{}, hubMsg.AudienceJSON...)
+	}
 	if hubMsg.Extra != nil {
 		if v, ok := hubMsg.Extra["llm_session_id"].(string); ok {
 			in.BusLLMSessionID = v

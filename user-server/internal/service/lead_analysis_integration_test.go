@@ -104,7 +104,8 @@ func TestLeadAnalysisProcess_FailedChunkRetainsEntireCycleForRestart(t *testing.
 	judge.failAt = 0
 	require.NoError(t, database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("cycle_id = ?", cycle.CycleID).Update("due_at", time.Now().Add(-time.Second)).Error)
 	restarted := &Service{cycleRepo: svc.cycleRepo, hubRepo: svc.hubRepo, judge: judge, cfgRepo: svc.cfgRepo,
-		ruleService: svc.ruleService, messageGate: svc.messageGate, hitsProvider: svc.hitsProvider}
+		ruleService: svc.ruleService, messageGate: svc.messageGate, hitsProvider: svc.hitsProvider,
+		configResolver: svc.configResolver}
 	require.NoError(t, restarted.processCycle(ctx, last))
 	require.NoError(t, database.WithContext(ctx).First(&cycle, "cycle_id = ?", cycle.CycleID).Error)
 	require.Equal(t, "completed", cycle.Status)

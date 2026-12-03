@@ -628,7 +628,7 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		Extra:              cloneJSONMap(rec.HubExtra),
 		SentAt:             rec.CreatedAt,
 	}
-	p := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d", rec.ID), Sender: rec.SenderID}
+	p := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
 
 	var cards []model.RichCard
 	if rec.Cards != nil {
@@ -692,6 +692,43 @@ func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutbound
 	s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), rec.ConversationID, "")
 }
 
+func (s *WebhookService) rejectDuplicateDeliveredReply(ctx context.Context, channel WebhookChannel, accountID string, tenantID uint, content string, hubMsg *model.MessageHub) error {
+	if s.delayedRepo == nil || hubMsg == nil || strings.TrimSpace(hubMsg.ConversationID) == "" {
+		return nil
+	}
+	legacyMsgID := ContentHashMsgID(string(channel), hubMsg.ConversationID, content)
+	existing, err := s.delayedRepo.FindDeliveredReply(ctx, tenantID, string(channel), accountID, legacyMsgID, hubMsg.ConversationID)
+	if err != nil || existing == nil {
+		return nil
+	}
+	auditRow := &model.MessageHub{
+		TenantID:       tenantID,
+		MsgID:          legacyMsgID + ":dup",
+		Platform:       string(channel),
+		AccountID:      accountID,
+		Direction:      "outbound",
+		MsgType:        "text",
+		SenderID:       accountID,
+		ReceiverID:     hubMsg.ReceiverID,
+		Content:        content,
+		ConversationID: hubMsg.ConversationID,
+		IsAIReply:      true,
+		AIAgent:        "sales_engine",
+		SentAt:         time.Now(),
+		TraceID:        hubMsg.TraceID,
+		Extra:          model.JSONMap{"duplicate_of": legacyMsgID, "duplicate_reason": "same reply already delivered/pending"},
+	}
+	if _, auditErr := s.delayedRepo.CreateMessageHubAudit(ctx, auditRow); auditErr != nil {
+		logger.Ctx(ctx).Warn().Err(auditErr).Str("conv_id", hubMsg.ConversationID).Msg("duplicate reply audit row persistence failed")
+	}
+	return &ChannelError{
+		Channel:   string(channel),
+		Category:  CategoryBadRequest,
+		Retryable: false,
+		Raw:       "duplicate reply already delivered/pending (same conv+content); needs human follow-up",
+	}
+}
+
 // sendOutbound 投递一条 AI 回复。
 //
 // 返回值是投递事实：sent 表示至少有一跳成功；sendErr 是"这一条回复没能交出去"的原因，
@@ -701,6 +738,7 @@ func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutbound
 // 调用方据 sendErr 决定是否进入持久化重试通道（只重试 Retryable 的那批）。
 func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard) (sent bool, sendErr error) {
 	conversationScope := inboxScopeForChannelAccount(string(channel), accountID)
+	sourceHubProvided := hubMsg != nil
 	ctxTenantID, _ := tenant.FromContext(ctx)
 	if hubMsg == nil && p != nil {
 		conversationID := strings.TrimSpace(p.ChatID)
@@ -741,6 +779,11 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		source := *hubMsg
 		source.TenantID = tenantID
 		hubMsg = &source
+	}
+	if err := s.rejectDuplicateDeliveredReply(ctx, channel, accountID, tenantID, content, hubMsg); err != nil {
+		sendErr = err
+		recordOutboundSendFailed(channel, sendErr)
+		return false, sendErr
 	}
 	resolvedAccountID, resolveErr := resolveOutboundAccount(ctx, tenantID, channel, accountID)
 	if resolveErr != nil {
@@ -790,7 +833,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			Str("channel", string(channel)).
 			Str("account_id", accountID).
 			Int("cards_fallback_count", cardsFallbackCount)
-		if hubMsg != nil {
+		if sourceHubProvided {
 			fallback = fallback.Str("conversation_id", hubMsg.ConversationID)
 		}
 		fallback.Msg("outbound rich cards rendered as complete text")
@@ -820,6 +863,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	}()
 
 	var canonical *model.MessageHub
+	retrySourceHub := hubMsg
 	canRetryPersist := false
 	// markSendFailed 统一记录真实错误；canonical 行的终态由 lifecycle 在 sender 返回后
 	// 结算一次，避免旧 outboundSendFailed 再另造一条 fail trace。
@@ -846,7 +890,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	//     重放路径不做补触发：这条记录本身就是待投回复，重投结果由 replayDelayedOutbound 收口。
 	defer func() {
 		if canRetryPersist && sendErr != nil && !sent && !isDelayedReplay(ctx) {
-			s.enqueueSendRetry(ctx, channel, accountID, p, content, canonical, cards, sendErr)
+			s.enqueueSendRetry(ctx, channel, accountID, p, content, retrySourceHub, cards, sendErr)
 		}
 		if s.ingressSvc == nil || hubMsg == nil || hubMsg.ConversationID == "" {
 			return
@@ -883,6 +927,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	})
 	if err != nil {
 		markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
+		canRetryPersist = true
 		return
 	}
 	if replyBatch != nil {
@@ -893,6 +938,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 	}
 	ctx = outboundCanonicalToContext(ctx, canonical)
+	retrySourceHub = canonical
 	canRetryPersist = true
 	if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
 		return true, nil

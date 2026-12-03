@@ -24,6 +24,10 @@ func (s *WebhookService) outboundQQ(ctx context.Context, channel WebhookChannel,
 		fail(preSendFailure(channel, CategoryBadRequest, "QQ 出站缺少会话 id，无被动回复目标"))
 		return
 	}
+	if QQOutboundMsgID(hubMsg) == "" {
+		fail(preSendFailure(channel, CategoryBadRequest, "QQ 出站缺少入站原消息 id，无被动回复目标"))
+		return
+	}
 	// 被动回复关联原消息 ID（QQ 平台 5 分钟窗口 5 条被动回复额度）。
 	// 惰性单例：msg_seq 计数与 access_token 缓存必须在多次出站间保持，
 	// 每次新建实例会导致 seq 恒为 1（平台按重复丢弃）+ token 重复获取。
