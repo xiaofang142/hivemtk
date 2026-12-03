@@ -10,10 +10,17 @@ DECLARE
 BEGIN
     SELECT array_agg(attribute.attname::text ORDER BY key.ordinality),
            bool_and(index.indisunique AND index.indisvalid AND index.indisready
+                    AND index.indislive AND index.indimmediate AND access_method.amname = 'btree'
+                    AND identity_constraint.oid IS NULL
                     AND index.indpred IS NULL AND index.indexprs IS NULL
                     AND index.indnkeyatts = index.indnatts)
     INTO current_columns, index_usable
     FROM pg_index AS index
+    JOIN pg_class AS index_relation ON index_relation.oid = index.indexrelid
+    JOIN pg_am AS access_method ON access_method.oid = index_relation.relam
+    LEFT JOIN pg_constraint AS identity_constraint
+      ON identity_constraint.conrelid = index.indrelid AND identity_constraint.conindid = index.indexrelid
+      AND identity_constraint.contype IN ('p', 'u', 'x')
     CROSS JOIN LATERAL unnest(index.indkey) WITH ORDINALITY AS key(attnum, ordinality)
     JOIN pg_attribute AS attribute
       ON attribute.attrelid = index.indrelid AND attribute.attnum = key.attnum

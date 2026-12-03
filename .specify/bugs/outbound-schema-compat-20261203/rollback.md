@@ -86,3 +86,12 @@ fd7 真二进制尚未在新 schema 上启动；SQL 合约测试不能替代该�
 - 部署器 stub 矩阵真实调用 `deploy-api.sh`，但将 git/go/ssh/scp/docker/psql/curl/sleep 隔离替身注入 PATH；覆盖 21 种成功或拒绝路径，全部通过。没有实际 SSH、Docker、服务、生产 schema、fd7 二进制、消息数据读写或发布。
 - 自动 rollback 只接受部署前 schema identity 与当前 identity **逐字一致**的五列或六列有效唯一索引，并校验备份二进制 SHA256；不做自动 schema DDL。schema 发生五转六或任何读取失败/未知/无效形状时，停止目标 API、拒绝恢复旧二进制；重建/健康检查失败时再次停止。
 - 上述测试只验证实现的判据与脚本接线，不替代真实 fd7 启动演练、全部 writer 停写证明、生产操作批准或整体版本兼容评估。F1 当前仍 partial。
+
+## X04 真实二进制隔离演练 — 2026-12-03
+
+- 旧版：从运行中的容器只读取得 `fd7a8989f91e81015699dfaf42af8aaf9da4cfdd`，本地 SHA256 与远端 `/proc/1/exe` 一致：`2b8f6dbcc0a44b190c868b581ebb601cda52a652250357d208697bf5349127b2`。新版：干净提交 `8ef1a89e6642028976bb0a44ce7dddf85dfa6d53` 编译 Linux amd64，SHA256 `58544f4cc0bde83c5cab8b57dde5aa7f2b81c4e2fd2ac1296792e33f19ed8f73`。
+- 环境：内部 Docker 网络、无主机映射端口，测试 PostgreSQL 15.18 与 Redis 7，合成租户、账号与消息，观测期间仅一个 API 实例写库。无生产数据库读写或外部渠道发送。
+- 无碰撞：旧版健康为 200，实际入站接受、重放去重；新版健康为 200，五列迁移为六列，保留消息可去重且新写入可去重。停止新版后运行回退 SQL，锁获取约 0.211ms、包含建索引的 `DO` 约 80.305ms、提交约 0.584ms。切回五列前后 3 条完整合成行摘要均为 `aebf7b449218c215f6ea88cb66646713`。再次启动原 fd7，健康为 200，保留行重放去重、新消息入站及重放正常；合成抖音出站领取一次、ACK 影响一行，持久状态为 `delivered`。这里只核对 API 和持久状态。
+- 有碰撞：重新升级后，两个合成 QQ 账号通过实际网关各写入一条旧键相同的消息，六列重复组为 0，五列重复组为 1。停止新版后执行回退，SQLSTATE 为 `P0001`，`psql` 退出 3；修订后的 SQL 复验同样拒绝。9 条完整合成行摘要 `77540872f1aaf2806fd743e4aff0153c` 和六列索引均保留，未启动旧版。
+- 人工门禁回归：`TestMessageHubAccountIndex_LegacyRollback/deferrable_legacy_identity` 先以 `unsafe rollback was not rejected: <nil>` 失败。人工回退与核验 SQL 加入存活、即时、B-tree 和索引无所属约束的判据后，真实 PostgreSQL 聚焦集 9 个顶层用例通过，部署器替身矩阵 27/27 通过。
+- 合成库锁耗时只适用于此次样本。尚需核对生产全部 writer、生产规模锁预算与发布候选全量门；人工回退只有在停写、数据与索引检查通过时才可用。碰撞分支保持新版索引，部署器不自动更改 schema。

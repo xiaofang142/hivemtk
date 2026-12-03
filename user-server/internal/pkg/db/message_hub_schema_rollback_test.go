@@ -29,11 +29,13 @@ func TestMessageHubAccountIndex_LegacyRollback(t *testing.T) {
 		name            string
 		legacyCollision bool
 		unexpectedIndex bool
+		deferrableIndex bool
 		wantError       string
 	}{
 		{name: "without_legacy_collisions"},
 		{name: "cross_account_collision", legacyCollision: true, wantError: "duplicate legacy message identities exist"},
 		{name: "unexpected_index", unexpectedIndex: true, wantError: "unexpected message identity index"},
+		{name: "deferrable_legacy_identity", deferrableIndex: true, wantError: "unexpected message identity index"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.MessageHub{})
@@ -58,6 +60,15 @@ func TestMessageHubAccountIndex_LegacyRollback(t *testing.T) {
 				}
 				if err := systemDatabase.Exec("CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, id)").Error; err != nil {
 					t.Fatalf("install unexpected index: %v", err)
+				}
+			}
+			if scenario.deferrableIndex {
+				if err := systemDatabase.Exec("DROP INDEX uni_message_hub_platform_msg_conv").Error; err != nil {
+					t.Fatalf("remove account index: %v", err)
+				}
+				if err := systemDatabase.Exec(`ALTER TABLE message_hub ADD CONSTRAINT uni_message_hub_platform_msg_conv
+					UNIQUE (tenant_id, platform, msg_id, conversation_id, direction) DEFERRABLE`).Error; err != nil {
+					t.Fatalf("install deferrable legacy identity: %v", err)
 				}
 			}
 			var before []model.MessageHub
