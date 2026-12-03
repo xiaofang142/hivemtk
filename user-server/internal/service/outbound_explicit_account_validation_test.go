@@ -106,7 +106,6 @@ func requireExplicitOutboundRejected(t *testing.T, sent bool, sendErr error, cou
 	}
 }
 
-// 有效显式账号必须精确使用，即使同渠道还有另一个活跃账号也不能 auto-pick。
 func TestSendOutbound_Bridge_ExplicitAccountValidUsesExactAccount(t *testing.T) {
 	fixture := newExplicitOutboundFixture(t, 41, "douyin")
 	other := fixture.addAccount(t, 41, fixture.channel.ID, "other-active", 1)
@@ -125,7 +124,6 @@ func TestSendOutbound_Bridge_ExplicitAccountValidUsesExactAccount(t *testing.T) 
 	}
 }
 
-// 只有空账号才允许自动分派。
 func TestSendOutbound_Bridge_EmptyAccountAutoPicks(t *testing.T) {
 	fixture := newExplicitOutboundFixture(t, 41, "douyin")
 	activeID := strconv.FormatUint(uint64(fixture.account.ID), 10)

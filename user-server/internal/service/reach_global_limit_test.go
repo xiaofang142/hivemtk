@@ -12,7 +12,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// D14: 全局频控跨管线共享计数（同客户不同 channel 计同一预算）
 func TestD14_GlobalLimitCrossPipeline(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ConfigParam{})
 	svc := NewReachPipelineService(repository.NewReachPipelineRepository(db))
@@ -47,7 +46,6 @@ func TestD14_GlobalLimitCrossPipeline(t *testing.T) {
 	}
 }
 
-// D14: limit=0 禁用该层
 func TestD14_GlobalLimitDisabled(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.ConfigParam{})
 	svc := NewReachPipelineService(repository.NewReachPipelineRepository(db))

@@ -1,7 +1,5 @@
 package service
 
-// compactReplyPolicy 减少无关内容，而非用长度限制删除条件或反转语义。
-// 这是生成约束，不是已验证的正确率或平台交付保证。
 const compactReplyPolicy = `
 
 # 回复质量与紧凑性

@@ -240,9 +240,6 @@ func TestReplayDeadWebhookDeliveries_TenantScoped(t *testing.T) {
 	}
 }
 
-// 注入式失败仓储用例已随 ReplayDeadWebhookDeliveries 改用全局 dbstate 而移除；
-// DB 错误可见性由 r48 死信重投的集成测试覆盖，此处不再保留失效的 seam 断言。
-
 func TestReplayDeadWebhookDeliveries_CrashRecoveryReusesDeliveryID(t *testing.T) {
 	var mu sync.Mutex
 	var ids []string
