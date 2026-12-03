@@ -174,6 +174,11 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		callbackCtx = tracing.WithCarrier(callbackCtx, carrier.Child())
 	}
 	time.AfterFunc(time.Duration(seconds)*time.Second, func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				logger.Ctx(callbackCtx).Warn().Interface("panic", recovered).Msg("[Inbox][Debounce] delayed AI trigger recovered")
+			}
+		}()
 
 		bctx := callbackCtx
 		var pending []string
