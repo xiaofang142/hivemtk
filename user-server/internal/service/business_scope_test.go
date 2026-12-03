@@ -141,8 +141,6 @@ func TestBusinessAccountScope_CustomerSourceAccountClause(t *testing.T) {
 	}
 }
 
-// ---- PR-5 补充：越权用例 & 查询链路接线 ----
-
 type fakeCustomerRepoScoped struct {
 	listByScopeCalled bool
 	allowedIDs        []string

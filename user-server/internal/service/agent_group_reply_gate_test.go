@@ -97,7 +97,6 @@ func TestDeliverAIResult_GroupPrivacyGateSkipsOutbound(t *testing.T) {
 		}),
 	}
 	result := &HandleResult{SessionID: "group-session", AIReplied: true, Reply: "请打 13800138000"}
-	// ingressSvc 故意为 nil：若门禁未拦截，发送前锁复核会 panic，测试即失败。
 	ws.deliverAIResult(ctx, webhookReplyRequest{
 		channel: ChannelDouyin, accountID: "acc", payload: &ParsedPayload{EventID: "group-privacy-1"},
 		hub: hub, incoming: in,
