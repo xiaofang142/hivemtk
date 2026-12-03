@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// ABTestPlan AB 测试方案
 type ABTestPlan struct {
 	ID             string                   `json:"id"`
 	Name           string                   `json:"name"`
@@ -23,7 +22,6 @@ type ABTestPlan struct {
 	MinSampleSize  int                      `json:"min_sample_size"`
 }
 
-// ABTestLoader AB 测试加载器
 type ABTestLoader struct {
 }
 
