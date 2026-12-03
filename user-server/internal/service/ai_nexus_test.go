@@ -8,7 +8,6 @@ import (
 	knowledgesvc "hivemtk-user/internal/aiagent/knowledge/service"
 )
 
-// TestHumanizePolisher_RemoveAITraces 测试去除 AI 痕迹
 func TestHumanizePolisher_RemoveAITraces(t *testing.T) {
 	p := NewHumanizePolisher()
 	p.randFn = func() float64 { return 0.99 }
@@ -53,7 +52,7 @@ func TestHumanizePolisher_RemoveExtraSymbols(t *testing.T) {
 func TestHumanizePolisher_TruncateByLength(t *testing.T) {
 	p := NewHumanizePolisher()
 	p.randFn = func() float64 { return 0.99 }
-	p.enableTruncation = true // 本用例验证显式截断工具，不改变自动回复保真默认值。
+	p.enableTruncation = true
 	p.maxLength = 10
 	got, _ := p.Polish(context.Background(), "这是一段非常长的测试文本，包含很多很多字符", nil)
 	if len([]rune(got)) > 12 {
@@ -104,7 +103,6 @@ func TestRAG_ScoreText(t *testing.T) {
 	}
 }
 
-// FeedbackLearner tests
 func TestFeedbackLearner_Record(t *testing.T) {
 	f := NewFeedbackLearner(nil)
 	_ = f.RecordFeedback(context.Background(), &FeedbackRecord{
