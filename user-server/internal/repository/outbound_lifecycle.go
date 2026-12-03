@@ -37,6 +37,28 @@ type OutboundSettlement struct {
 	Extra         model.JSONMap
 }
 
+// FindConflictingOutboundReply 返回同租户、同渠道账号会话下已投递或仍在投递的同文案出站行，
+// 供桥接出站拒绝重复话术；未命中返回 nil, nil。
+func (r *MessageHubRepository) FindConflictingOutboundReply(ctx context.Context, probe *model.MessageHub) (*model.MessageHub, error) {
+	if r == nil || r.db == nil || probe == nil {
+		return nil, nil
+	}
+	var found model.MessageHub
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND content = ? AND status IN ?",
+			probe.TenantID, probe.Platform, probe.AccountID, probe.ConversationID,
+			"outbound", probe.Content, []string{"pending", "inflight", "sent", "delivered"}).
+		Order("id DESC").
+		First(&found).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &found, nil
+}
+
 func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.MessageHub) (*model.MessageHub, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("outbound lifecycle repository not initialized")

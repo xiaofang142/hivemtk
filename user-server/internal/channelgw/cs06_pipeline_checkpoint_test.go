@@ -102,20 +102,26 @@ func cg06WaitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("等待超时: %s", what)
 }
 
+type cg06AIDrainScope struct {
+	ctx       context.Context
+	platform  string
+	accountID string
+}
+
 type cg06AIDrain struct {
 	mu     sync.Mutex
 	inner  service.AITrigger
-	active map[string]struct{}
+	active map[string]cg06AIDrainScope
 }
 
 func newCG06AIDrain(inner service.AITrigger) *cg06AIDrain {
-	return &cg06AIDrain{inner: inner, active: make(map[string]struct{})}
+	return &cg06AIDrain{inner: inner, active: make(map[string]cg06AIDrainScope)}
 }
 
 func (d *cg06AIDrain) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...service.TriggerInboundOption) {
 	if conversationID != "" {
 		d.mu.Lock()
-		d.active[conversationID] = struct{}{}
+		d.active[conversationID] = cg06AIDrainScope{ctx: ctx, platform: channel, accountID: accountID}
 		d.mu.Unlock()
 	}
 	d.inner.TriggerInboundAI(ctx, channel, accountID, conversationID, customerID, content, eventID, opts...)
@@ -126,14 +132,15 @@ func (d *cg06AIDrain) Wait(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		d.mu.Lock()
-		convs := make([]string, 0, len(d.active))
-		for conv := range d.active {
-			convs = append(convs, conv)
+		scopes := make(map[string]cg06AIDrainScope, len(d.active))
+		for conv, scope := range d.active {
+			scopes[conv] = scope
 		}
 		d.mu.Unlock()
 		allClear := true
-		for _, conv := range convs {
-			exists, err := cache.GetGlobalCache().Exists(context.Background(), service.InboxAIProcessingKey+conv)
+		for conv, scope := range scopes {
+			key := service.InboxAIProcessingKeyForConversation(scope.ctx, conv, repository.MessageHubConversationScope{Platform: scope.platform, AccountID: scope.accountID})
+			exists, err := cache.GetGlobalCache().Exists(scope.ctx, key)
 			if err != nil {
 				t.Fatalf("读取 AI 处理标记失败 conv=%s: %v", conv, err)
 			}

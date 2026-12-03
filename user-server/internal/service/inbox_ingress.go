@@ -1012,6 +1012,10 @@ func inboxConversationKey(ctx context.Context, prefix, conversationID string, sc
 	return tenant.RedisKey(ctx, fmt.Sprintf("%s%x", prefix, sha256.Sum256([]byte(identity))))
 }
 
+func InboxAIProcessingKeyForConversation(ctx context.Context, conversationID string, scope repository.MessageHubConversationScope) string {
+	return inboxConversationKey(ctx, InboxAIProcessingKey, conversationID, scope)
+}
+
 func (s *InboxIngressService) markAIProcessing(ctx context.Context, conversationID string, scopes ...repository.MessageHubConversationScope) bool {
 	proceed, _ := s.markAIProcessingWithOwnership(ctx, conversationID, scopes...)
 	return proceed

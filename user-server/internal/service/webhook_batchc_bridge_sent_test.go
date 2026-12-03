@@ -24,6 +24,7 @@ func newBridgeSentTestService(t *testing.T) (*WebhookService, context.Context) {
 		&model.Channel{}, &model.ChannelAccount{},
 		&model.MessageHub{}, &model.InboxConversation{}, &model.SessionMessage{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.SessionMessage{},
 	)
 	svc := NewWebhookService()
 	return svc, edition.WithContext(context.Background(), edition.TypeCustom)

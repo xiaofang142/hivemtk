@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/testutil"
 )
 
 // specs/024 T1205 验收：出站可观测打点。
@@ -20,8 +21,10 @@ import (
 
 func TestOutboundFailureMetricDimensions(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
-	svc := &WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}
-	ctx := outboundFixtureContext()
+	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{})
+	svc := NewWebhookService()
+	t.Cleanup(func() { svc.Stop(context.Background()) })
+	ctx := outboundTestContext()
 
 	// 样本 A：缺 sessionWebhook → preSendFailure(window_expired)，无 HTTP。
 	hubNoWebhook := &model.MessageHub{Platform: "dingtalk", ConversationID: "cid-metric-a", Extra: model.JSONMap{}}
@@ -81,6 +84,9 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 
 func TestRenderOverflowMetric(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
+	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{})
+	svc := NewWebhookService()
+	t.Cleanup(func() { svc.Stop(context.Background()) })
 	releaseReplyClaimForTest(t, "evt-metric-overflow")
 
 	var mu sync.Mutex
@@ -105,7 +111,7 @@ func TestRenderOverflowMetric(t *testing.T) {
 		},
 	}
 	before := outboundTextOverflowTotal.WithLabel("dingtalk").Value()
-	sent, sendErr := (&WebhookService{outboundLifecycleStore: newLifecycleStoreStub()}).sendOutbound(outboundFixtureContext(), ChannelDingTalk, "7",
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelDingTalk, "7",
 		&ParsedPayload{EventID: "evt-metric-overflow", Sender: "staff", Content: "在吗"},
 		content, hub, nil)
 	after := outboundTextOverflowTotal.WithLabel("dingtalk").Value()

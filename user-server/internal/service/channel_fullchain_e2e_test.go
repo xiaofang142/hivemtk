@@ -708,7 +708,7 @@ func TestE2E_SendOutbound_Feishu_RealPath(t *testing.T) {
 		Content: "原始消息",
 		ChatID:  "oc_chat_1",
 	}
-	svc.sendOutbound(outboundFixtureContext(), ChannelFeishu, fmt.Sprintf("%d", acc.ID), p, "智能体回复 Feishu", hub, nil)
+	svc.sendOutbound(outboundTestContext(), ChannelFeishu, fmt.Sprintf("%d", acc.ID), p, "智能体回复 Feishu", hub, nil)
 
 	if *counter < 1 {
 		t.Fatalf("expected at least 1 outbound http call, got %d", *counter)
@@ -769,7 +769,7 @@ func TestE2E_SendOutbound_Telegram_RealPath(t *testing.T) {
 	db.Create(hub)
 
 	p := &ParsedPayload{EventID: "tg1", Sender: "67890", Content: "原始", ChatID: "12345"}
-	svc.sendOutbound(outboundFixtureContext(), ChannelTelegram, fmt.Sprintf("%d", acc.ID), p, "智能体回复 TG", hub, nil)
+	svc.sendOutbound(outboundTestContext(), ChannelTelegram, fmt.Sprintf("%d", acc.ID), p, "智能体回复 TG", hub, nil)
 
 	if *counter < 1 {
 		t.Fatalf("expected at least 1 outbound, got %d", *counter)
@@ -828,7 +828,7 @@ func TestE2E_SendOutbound_WhatsApp_RealPath(t *testing.T) {
 	db.Create(hub)
 
 	p := &ParsedPayload{EventID: "w1", Sender: "+8613800000001", Content: "原始", ChatID: "+8613800000001"}
-	svc.sendOutbound(outboundFixtureContext(), ChannelWhatsapp, fmt.Sprintf("%d", acc.ID), p, "智能体回复 WA", hub, nil)
+	svc.sendOutbound(outboundTestContext(), ChannelWhatsapp, fmt.Sprintf("%d", acc.ID), p, "智能体回复 WA", hub, nil)
 
 	if *counter < 1 {
 		t.Fatalf("expected at least 1 outbound, got %d", *counter)

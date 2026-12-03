@@ -21,6 +21,7 @@ import (
 
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 
@@ -913,6 +914,96 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			fmt.Sprintf("出站不支持该渠道(%s)：webhookInboundCapable 与 sendOutbound 分支表已漂移", channel)))
 		return
 	}
+	if isBridgeOutboundChannel(channel) {
+		conversationID := convIDOrEmpty(hubMsg)
+		if undeliverable, reason := isBridgeChannelUndeliverableLocal(accountID, conversationID); undeliverable {
+			sendErr = preSendFailure(channel, CategoryBadRequest, "桥接目标不可达: "+reason)
+			recordOutboundSendFailed(channel, sendErr)
+			return false, sendErr
+		}
+		if finder, ok := s.ensureOutboundLifecycleStore().(interface {
+			FindConflictingOutboundReply(context.Context, *model.MessageHub) (*model.MessageHub, error)
+		}); ok {
+			duplicate, findErr := finder.FindConflictingOutboundReply(ctx, &model.MessageHub{
+				TenantID:       tenantID,
+				Platform:       string(channel),
+				AccountID:      accountID,
+				ConversationID: conversationID,
+				Direction:      "outbound",
+				Content:        content,
+			})
+			if findErr != nil {
+				retryErr := &ChannelError{
+					Channel:   string(channel),
+					Category:  CategoryUnknown,
+					Retryable: true,
+					Raw:       "查询重复出站失败: " + findErr.Error(),
+				}
+				sendErr = retryErr
+				recordOutboundSendFailed(channel, sendErr)
+				if !isDelayedReplay(ctx) {
+					s.enqueueSendRetry(ctx, channel, accountID, p, content, hubMsg, cards, retryErr)
+				}
+				return false, sendErr
+			}
+			if duplicate != nil {
+				dupMsgID := ContentHashMsgID(string(channel), conversationID, content) + ":dup"
+				if s.delayedRepo != nil {
+					receiverID := ""
+					if hubMsg != nil {
+						receiverID = hubMsg.SenderID
+					} else if p != nil {
+						receiverID = p.Sender
+					}
+					dupRow := &model.MessageHub{
+						TenantID:       tenantID,
+						Platform:       string(channel),
+						AccountID:      accountID,
+						MsgID:          dupMsgID,
+						Direction:      "outbound",
+						Status:         "duplicate",
+						MsgType:        model.MsgTypeText,
+						SenderID:       accountID,
+						ReceiverID:     receiverID,
+						Content:        content,
+						ConversationID: conversationID,
+						IsAIReply:      true,
+						IsRead:         true,
+						SentAt:         time.Now(),
+						TraceID:        duplicate.TraceID,
+						Extra: model.JSONMap{
+							"duplicate_of":     duplicate.MsgID,
+							"duplicate_reason": "same reply already delivered/pending",
+						},
+					}
+					if _, derr := s.delayedRepo.CreateMessageHubAudit(ctx, dupRow); derr != nil {
+						logger.Ctx(ctx).Warn().Err(derr).Str("module", "bridge").Str("channel", string(channel)).
+							Str("conv_id", conversationID).Msg("[Bridge] 重复话术占位行落库失败（坐席可见性降级）")
+					}
+				}
+				dupErr := errors.New("同一会话同文案已投递或待投，拒绝重复入队")
+				tracing.Start(ctx, tracing.NodeOutboundEnqueue).
+					Input(map[string]any{"channel": string(channel), "account_id": accountID, "conv_id": conversationID,
+						"content_len": len(content), "is_ai_reply": true}).
+					Expected("回复实际落库并进入可认领队列；不是平台送达").
+					MsgID(dupMsgID).
+					Direction("outbound").
+					End(map[string]any{"msg_id": dupMsgID, "status": "duplicate", "enqueued": false}, dupErr)
+				sendErr = &ChannelError{
+					Channel:   string(channel),
+					Category:  CategoryBadRequest,
+					Retryable: false,
+					Raw:       "duplicate reply already delivered/pending (same conv+content); needs human follow-up",
+				}
+				return false, sendErr
+			}
+		}
+	}
+	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
+		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, hubMsg, cards) {
+			return false, nil
+		}
+	}
 	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
 		Channel:            channel,
@@ -920,12 +1011,31 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		Payload:            p,
 		Content:            content,
 		Cards:              cards,
-		CardsFallbackCount: cardsFallbackCount,
 		Source:             hubMsg,
 		Origin:             OutboundOriginFromContext(ctx),
 		SessionID:          outboundSessionIDFromContext(ctx),
+		CardsFallbackCount: cardsFallbackCount,
 	})
 	if err != nil {
+		if errors.Is(err, errOutboundLifecycleStoreUnavailable) || errors.Is(err, errOutboundLifecycleSourceUnavailable) || errors.Is(err, errOutboundLifecycleTargetUnavailable) {
+			sendErr = preSendFailure(channel, CategoryBadRequest, "出站持久化失败，未发起网络投递: "+err.Error())
+			recordOutboundSendFailed(channel, sendErr)
+			return false, sendErr
+		}
+		if isBridgeOutboundChannel(channel) {
+			retryErr := &ChannelError{
+				Channel:   string(channel),
+				Category:  CategoryUnknown,
+				Retryable: true,
+				Raw:       "出站持久化失败，未发起网络投递: " + err.Error(),
+			}
+			sendErr = retryErr
+			recordOutboundSendFailed(channel, sendErr)
+			if !isDelayedReplay(ctx) {
+				s.enqueueSendRetry(ctx, channel, accountID, p, content, hubMsg, cards, retryErr)
+			}
+			return false, sendErr
+		}
 		markSendFailedLogged(fmt.Errorf("出站持久化失败，未发起网络投递: %w", err))
 		canRetryPersist = true
 		return
@@ -945,11 +1055,6 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	}
 	if canonical.Status == OutboundStatusUnknown {
 		return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
-	}
-	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
-		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
-			return false, nil
-		}
 	}
 	res := sender.Send(ctx, &OutboundRequest{
 		Channel:            channel,

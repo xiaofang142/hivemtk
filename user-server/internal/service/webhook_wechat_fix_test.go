@@ -99,7 +99,7 @@ func TestSendOutbound_WechatChannel_DeliversCustomerServiceMessage(t *testing.T)
 	p := &ParsedPayload{EventID: "evt-wx-fix-a", Sender: openID, Content: "你好"}
 	replyText := "您好，我是 AI 客服"
 
-	svc.sendOutbound(outboundFixtureContext(), ChannelWechat, accountID, p, replyText, hub, nil)
+	svc.sendOutbound(outboundTestContext(), ChannelWechat, accountID, p, replyText, hub, nil)
 
 	sentMsgs := getSent()
 	if len(sentMsgs) == 0 {

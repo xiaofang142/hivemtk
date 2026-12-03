@@ -127,7 +127,7 @@ func TestSenderOutcomeMustBeExplicit(t *testing.T) {
 		ChannelCustom: &stubOutcomeSender{},
 	}}
 	p := &ParsedPayload{EventID: "evt-r5-explicit", Sender: "cust-r5", Content: "在吗"}
-	sent, sendErr := svc.sendOutbound(outboundFixtureContext(), ChannelCustom, "acct-r5", p, "你好", nil, nil)
+	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelCustom, "acct-r5", p, "你好", nil, nil)
 	if sent {
 		t.Fatal("空实现 sender（既不成功也不报错）不得判 sent=true")
 	}
