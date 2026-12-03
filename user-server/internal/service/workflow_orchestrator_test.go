@@ -26,7 +26,6 @@ func setupWorkflowServiceTestDB(t *testing.T) *gorm.DB {
 	return database
 }
 
-// workflowTestDefinition 满足服务端校验闸（FA-02）的最小合法定义：trigger→action(log)。
 func workflowTestDefinition() map[string]any {
 	return map[string]any{
 		"nodes": []any{
