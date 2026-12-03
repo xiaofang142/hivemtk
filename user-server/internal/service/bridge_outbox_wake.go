@@ -21,7 +21,6 @@ type bridgeWakeKey struct {
 	accountID string
 }
 
-// BridgeOutboxWakeBroker 只保存容量为一的唤醒信号，不持有消息、数据库或认领器。
 type BridgeOutboxWakeBroker struct {
 	mu           sync.Mutex
 	subs         map[bridgeWakeKey]map[uint64]chan struct{}
@@ -114,7 +113,6 @@ func (b *BridgeOutboxWakeBroker) Publish(ctx context.Context, channel, accountID
 	return found
 }
 
-// Stream 的初次信号也不补拉或认领；断流后客户端继续使用原轮询。
 func (b *BridgeOutboxWakeBroker) Stream(ctx context.Context, channel, accountID string, writer http.ResponseWriter, heartbeat, lifetime time.Duration) error {
 	flusher, ok := writer.(http.Flusher)
 	if !ok {

@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// XiaohongshuCardStatsService 小红书卡片统计服务接口
 type XiaohongshuCardStatsService interface {
 	GetCardStats(ctx context.Context, req *dto.XiaohongshuCardStatsRequest) (*dto.XiaohongshuCardStatsResponse, error)
 	GetOverallStats(ctx context.Context, req *dto.XiaohongshuCardOverallStatsRequest) (*dto.XiaohongshuCardOverallStatsResponse, error)
@@ -21,7 +20,6 @@ type xiaohongshuCardStatsService struct {
 	repo repository.XiaohongshuCardStatsRepository
 }
 
-// NewXiaohongshuCardStatsService 创建小红书卡片统计服务实例
 func NewXiaohongshuCardStatsService(repo repository.XiaohongshuCardStatsRepository) XiaohongshuCardStatsService {
 	return &xiaohongshuCardStatsService{
 		repo: repo,
