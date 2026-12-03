@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// outboundWeCom 是渠道 WeCom 的出站实现（specs/024 D1：自 sendOutbound 原样搬迁，行为不变）。
 func (s *WebhookService) outboundWeCom(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
 
 	if s.integration == nil {
