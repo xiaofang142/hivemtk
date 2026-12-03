@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -33,10 +34,13 @@ func TestMessageHubAccountIndex_UpgradeExistingScope(t *testing.T) {
 		"platform,msg_id,conversation_id",
 		"tenant_id,platform,msg_id,conversation_id",
 		"platform,msg_id,conversation_id,direction",
+		"platform,account_id,msg_id,conversation_id,direction",
 		"tenant_id,platform,msg_id,conversation_id,direction",
 	} {
 		t.Run(columns, func(t *testing.T) {
 			database := testutil.NewTestDB(t, &model.MessageHub{})
+			testutil.ResetSchema(t, database, &model.MessageHub{})
+			t.Cleanup(func() { testutil.ResetSchema(t, database, &model.MessageHub{}) })
 			previous := DB
 			DB = database
 			t.Cleanup(func() { DB = previous })
@@ -72,6 +76,8 @@ func TestMessageHubAccountIndex_UpgradeExistingScope(t *testing.T) {
 
 func TestMessageHubAccountIndex_FailedUpgradePreservesLegacyGuard(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{})
+	testutil.ResetSchema(t, database, &model.MessageHub{})
+	t.Cleanup(func() { testutil.ResetSchema(t, database, &model.MessageHub{}) })
 	previous := DB
 	DB = database
 	t.Cleanup(func() { DB = previous })
@@ -89,7 +95,14 @@ func TestMessageHubAccountIndex_FailedUpgradePreservesLegacyGuard(t *testing.T) 
 			t.Errorf("恢复故障夹具字段失败：%v", err)
 		}
 	})
-	postMigrateMessageHubUniqueIndex()
+	var startupFailure any
+	func() {
+		defer func() { startupFailure = recover() }()
+		postMigrateMessageHubUniqueIndex()
+	}()
+	if startupFailure == nil || !strings.Contains(fmt.Sprint(startupFailure), "message_hub") {
+		t.Fatalf("索引迁移失败必须阻止启动：%v", startupFailure)
+	}
 	unique, partial, columns, exists := batchM5IndexShape(t, database, batchM5HubIndexName)
 	if !exists || !unique || partial || columns != "tenant_id,platform,msg_id,conversation_id" {
 		t.Fatalf("升级失败必须保留旧去重约束：存在=%v 唯一=%v 部分=%v 列=%s", exists, unique, partial, columns)

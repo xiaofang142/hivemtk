@@ -24,6 +24,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -290,15 +291,13 @@ func TestBatchM_MessageHubGuardDoesNotClaimReadyWhenNameIsNotUnique(t *testing.T
 	// 占位验证——同名、非唯一、且既非旧三列也非新四列 ⇒ 钩子不得替运维动它。
 	batchM7Squat(t, gdb, table, indexNA, "direction, platform, msg_id, conversation_id")
 
-	log := batchM7CaptureLogs(t, postMigrateMessageHubUniqueIndex)
-	if strings.Contains(log, batchM5LogHubReady) {
-		t.Errorf("名字被非唯一索引占住还报『已就绪』⇒ 三元组去重其实没铺上，而这条键管的是消息会不会被当重复吞掉:\n%s", log)
-	}
-	if !strings.Contains(log, batchM7LogNotUnique) {
-		t.Errorf("启动日志里没有『%s』那一句:\n%s", batchM7LogNotUnique, log)
-	}
-	if !strings.Contains(log, indexNA) {
-		t.Errorf("失败分支没点名是哪枚索引:\n%s", log)
+	var startupFailure any
+	func() {
+		defer func() { startupFailure = recover() }()
+		postMigrateMessageHubUniqueIndex()
+	}()
+	if startupFailure == nil || !strings.Contains(fmt.Sprint(startupFailure), indexNA) {
+		t.Fatalf("启动没有拒绝同名非唯一的消息身份索引：%v", startupFailure)
 	}
 	unique, _, ok := batchM7IndexShape(t, gdb, table, indexNA)
 	if !ok || unique {

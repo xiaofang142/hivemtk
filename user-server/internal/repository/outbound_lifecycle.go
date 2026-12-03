@@ -14,7 +14,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// OutboundArtifactReceipt 是一条逻辑回复中单个文本分块或卡片的平台回执。
 type OutboundArtifactReceipt struct {
 	ArtifactID     string `json:"artifact_id"`
 	PlatformMsgID  string `json:"platform_msg_id,omitempty"`
@@ -24,8 +23,6 @@ type OutboundArtifactReceipt struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
-// OutboundSettlement 是 service 已裁决出的同一 canonical 行结算事实。
-// repository 只负责按租户与行 ID 落库，不判断发送业务语义。
 type OutboundSettlement struct {
 	RowID         uint
 	TenantID      uint
@@ -40,8 +37,6 @@ type OutboundSettlement struct {
 	Extra         model.JSONMap
 }
 
-// PrepareOutbound 幂等创建或读取一条 canonical pending 出站行。
-// msg_id 由 service 按 correlation 生成；同 correlation 同 scope 永远返回同一行。
 func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.MessageHub) (*model.MessageHub, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("outbound lifecycle repository not initialized")
@@ -56,12 +51,14 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 		return nil, errors.New("outbound lifecycle: canonical identity incomplete")
 	}
 
-	var existing model.MessageHub
-	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-			msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
-		First(&existing).Error
-	if err == nil {
+	findCanonical := func() (*model.MessageHub, error) {
+		var existing model.MessageHub
+		if err := r.db.WithContext(ctx).
+			Where("tenant_id = ? AND platform = ? AND account_id = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
+				msg.TenantID, msg.Platform, msg.AccountID, msg.MsgID, msg.ConversationID, msg.Direction).
+			First(&existing).Error; err != nil {
+			return nil, err
+		}
 		if hubOutboundCorrelationID(existing.Extra) != hubOutboundCorrelationID(msg.Extra) {
 			return nil, errors.New("outbound lifecycle: canonical row correlation mismatch")
 		}
@@ -70,33 +67,35 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 		}
 		return &existing, nil
 	}
+	existing, err := findCanonical()
+	if err == nil {
+		return existing, nil
+	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("find canonical outbound: %w", err)
 	}
 
 	conflict := clause.OnConflict{
 		Columns: []clause.Column{
-			{Name: "tenant_id"}, {Name: "platform"}, {Name: "msg_id"},
+			{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "msg_id"},
 			{Name: "conversation_id"}, {Name: "direction"},
 		},
 		DoNothing: true,
 	}
-	if err := r.db.WithContext(ctx).Clauses(conflict).Create(msg).Error; err != nil {
-		return nil, fmt.Errorf("create canonical outbound: %w", err)
+	created := r.db.WithContext(ctx).Clauses(conflict).Create(msg)
+	if created.Error != nil {
+		return nil, fmt.Errorf("create canonical outbound: %w", created.Error)
 	}
-	if msg.ID == 0 {
-		if err := r.db.WithContext(ctx).
-			Where("tenant_id = ? AND platform = ? AND msg_id = ? AND conversation_id = ? AND direction = ?",
-				msg.TenantID, msg.Platform, msg.MsgID, msg.ConversationID, "outbound").
-			First(&existing).Error; err != nil {
+	if created.RowsAffected == 0 {
+		existing, err := findCanonical()
+		if err != nil {
 			return nil, fmt.Errorf("reload canonical outbound: %w", err)
 		}
-		return &existing, nil
+		return existing, nil
 	}
 	return msg, nil
 }
 
-// SettleOutbound 按 service 给出的状态、回执与原因结算同一行，并同步会话补充行。
 func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement OutboundSettlement) (*model.MessageHub, error) {
 	if r == nil || r.db == nil {
 		return nil, errors.New("outbound lifecycle repository not initialized")
@@ -168,8 +167,6 @@ func (r *MessageHubRepository) SettleOutbound(ctx context.Context, settlement Ou
 	return &row, nil
 }
 
-// AlignOutboundSession 把同 correlation 的 SessionMessage 对齐到 canonical 渲染正文，
-// 避免 raw Markdown 与 Hub 渲染正文被 UnifiedMessageReader 判为 ambiguous duplicate。
 func (r *MessageHubRepository) AlignOutboundSession(ctx context.Context, row *model.MessageHub, deliveredAt *time.Time) error {
 	if r == nil || r.db == nil {
 		return errors.New("outbound lifecycle repository not initialized")

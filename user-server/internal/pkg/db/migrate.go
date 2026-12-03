@@ -1135,97 +1135,108 @@ func postMigrateDropLegacyExternalOrderKey(db *gorm.DB) {
 		model.ExternalOrderLegacyOrderIDIndex))
 }
 
-func postMigrateMessageHubUniqueIndex() {
-	if DB == nil {
-		return
+func migrateMessageHubIdentity(database *gorm.DB) error {
+	systemContext := context.Background()
+	if database != nil && database.Statement != nil && database.Statement.Context != nil {
+		systemContext = database.Statement.Context
 	}
-	ready := false
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS uni_message_hub_msg_id`).Error; err != nil {
-			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id 失败: %w", err)
+	database = database.WithContext(tenant.WithSystemScope(systemContext))
+	return database.Transaction(func(transaction *gorm.DB) error {
+		if err := transaction.Exec("LOCK TABLE message_hub IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+			return fmt.Errorf("lock message_hub: %w", err)
 		}
-		if err := tx.Exec(`DROP INDEX IF EXISTS uni_message_hub_msg_id_conv`).Error; err != nil {
-			return fmt.Errorf("DROP 旧 uni_message_hub_msg_id_conv 失败: %w", err)
+		if !transaction.Migrator().HasTable("message_hub") {
+			return fmt.Errorf("message_hub table is missing")
 		}
-		shape := indexShapeMatches(tx, "message_hub", "uni_message_hub_platform_msg_conv",
-			[]string{"platform", "account_id", "msg_id", "conversation_id", "direction"})
-		if shape == "old_shape" {
-			if err := tx.Exec(`DROP INDEX uni_message_hub_platform_msg_conv`).Error; err != nil {
-				return err
+		index, exists, err := readMessageHubIndexState(transaction, messageHubIdentityIndex)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", messageHubIdentityIndex, err)
+		}
+		if exists && index.ConstraintBacked {
+			return fmt.Errorf("%s is constraint-backed; refusing to replace its backing index", messageHubIdentityIndex)
+		}
+		if exists && !isUsableMessageHubUniqueIndex(index) {
+			return fmt.Errorf("%s has an unusable index definition: %+v", messageHubIdentityIndex, index)
+		}
+		if exists && !isKnownMessageHubIndexShape(index.Columns) {
+			return fmt.Errorf("%s has an unknown index shape: %s", messageHubIdentityIndex, index.Columns)
+		}
+		if exists && index.Columns != formatMessageHubColumns(messageHubAccountColumns) {
+			if err := transaction.Exec("DROP INDEX " + messageHubIdentityIndex).Error; err != nil {
+				return fmt.Errorf("drop legacy %s: %w", messageHubIdentityIndex, err)
+			}
+			exists = false
+		}
+		if err := transaction.Exec("ALTER TABLE message_hub DROP CONSTRAINT IF EXISTS " + messageHubLegacyKey).Error; err != nil {
+			return fmt.Errorf("drop legacy %s constraint: %w", messageHubLegacyKey, err)
+		}
+		if err := transaction.Exec("DROP INDEX IF EXISTS " + messageHubLegacyIndex).Error; err != nil {
+			return fmt.Errorf("drop legacy %s: %w", messageHubLegacyIndex, err)
+		}
+		if !exists {
+			if err := transaction.Exec("CREATE UNIQUE INDEX " + messageHubIdentityIndex + " ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)").Error; err != nil {
+				return fmt.Errorf("create account-scoped %s: %w", messageHubIdentityIndex, err)
 			}
 		}
-		if shape == "old_shape" || shape == "missing" {
-			if err := tx.Exec(`CREATE UNIQUE INDEX uni_message_hub_platform_msg_conv ON message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction)`).Error; err != nil {
-				return err
-			}
+		index, exists, err = readMessageHubIndexState(transaction, messageHubIdentityIndex)
+		if err != nil {
+			return fmt.Errorf("verify %s: %w", messageHubIdentityIndex, err)
 		}
-		if why := verifyUniqueIndex(tx, "uni_message_hub_platform_msg_conv"); why != "" {
-			logger.Warn("post-migrate: " + why)
-			return nil
+		if !exists || !isUsableMessageHubUniqueIndex(index) || index.Columns != formatMessageHubColumns(messageHubAccountColumns) {
+			return fmt.Errorf("%s did not reach the required account-scoped shape: exists=%t index=%+v", messageHubIdentityIndex, exists, index)
 		}
-		if shape != "exact" && shape != "old_shape" && shape != "missing" {
-			logger.Warn("post-migrate: uni_message_hub_platform_msg_conv 形状不匹配，账号级去重索引未就绪")
-			return nil
-		}
-		ready = true
 		return nil
 	})
-	if err != nil {
-		logger.Warn(fmt.Sprintf("post-migrate: CREATE uni_message_hub_platform_msg_conv 失败，旧约束已保留: %v", err))
-		return
-	}
-	if ready {
-		logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
-	}
 }
 
-func indexShapeMatches(db *gorm.DB, table, indexName string, want []string) string {
-	type col struct {
-		Attname string
-		N       int
+func readMessageHubIndexState(database *gorm.DB, indexName string) (messageHubIndexState, bool, error) {
+	var states []messageHubIndexState
+	err := database.Raw(`
+		SELECT catalog_index.indisunique AS is_unique,
+		       catalog_index.indisvalid AS is_valid,
+		       catalog_index.indisready AS is_ready,
+		       catalog_index.indislive AS is_live,
+		       catalog_index.indpred IS NOT NULL AS is_partial,
+		       catalog_index.indexprs IS NOT NULL AS has_expression,
+		       COALESCE(bool_or(constraint_row.condeferrable), false) AS is_deferrable,
+		       COALESCE(bool_or(constraint_row.oid IS NOT NULL), false) AS is_constraint_backed,
+		       catalog_index.indnkeyatts AS key_columns,
+		       catalog_index.indnatts AS index_columns,
+		       access_method.amname AS access_method,
+		       COALESCE(string_agg(COALESCE(attribute.attname::text, '<expression>'), ',' ORDER BY key.ordinality), '') AS indexed_columns
+		FROM pg_index AS catalog_index
+		JOIN pg_class AS table_row ON table_row.oid = catalog_index.indrelid
+		JOIN pg_namespace AS namespace ON namespace.oid = table_row.relnamespace
+		JOIN pg_class AS index_row ON index_row.oid = catalog_index.indexrelid
+		JOIN pg_am AS access_method ON access_method.oid = index_row.relam
+		CROSS JOIN LATERAL unnest(catalog_index.indkey) WITH ORDINALITY AS key(attnum, ordinality)
+		LEFT JOIN pg_attribute AS attribute ON attribute.attrelid = table_row.oid AND attribute.attnum = key.attnum
+		LEFT JOIN pg_constraint AS constraint_row ON constraint_row.conindid = catalog_index.indexrelid
+		WHERE namespace.nspname = current_schema() AND table_row.relname = 'message_hub' AND index_row.relname = ?
+		GROUP BY catalog_index.indexrelid, catalog_index.indisunique, catalog_index.indisvalid,
+		         catalog_index.indisready, catalog_index.indislive, catalog_index.indpred IS NOT NULL,
+		         catalog_index.indexprs IS NOT NULL, catalog_index.indnkeyatts,
+		         catalog_index.indnatts, access_method.amname`, indexName).Scan(&states).Error
+	if err != nil {
+		return messageHubIndexState{}, false, err
 	}
-	var cols []col
-	if err := db.Raw(`
-		SELECT a.attname, k.n
-		FROM pg_index i
-		JOIN pg_class ic ON ic.oid = i.indexrelid
-		JOIN pg_class tc ON tc.oid = i.indrelid
-		JOIN pg_namespace n ON n.oid = ic.relnamespace
-		CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, n)
-		JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = k.attnum
-		WHERE ic.relname = ? AND tc.relname = ? AND n.nspname = current_schema()
-		ORDER BY k.n`, indexName, table).Scan(&cols).Error; err != nil {
-		return "unknown"
+	if len(states) > 1 {
+		return messageHubIndexState{}, false, fmt.Errorf("index name resolves to %d entries", len(states))
 	}
-	if len(cols) == 0 {
-		return "missing"
+	if len(states) == 0 {
+		return messageHubIndexState{}, false, nil
 	}
-	got := make([]string, 0, len(cols))
-	for _, c := range cols {
-		got = append(got, c.Attname)
+	return states[0], true, nil
+}
+
+func postMigrateMessageHubUniqueIndex() {
+	if DB == nil {
+		panic("message_hub identity migration failed: database is nil")
 	}
-	if len(got) > 1 && got[0] == "tenant_id" {
-		got = got[1:]
+	if err := migrateMessageHubIdentity(DB); err != nil {
+		panic(fmt.Errorf("message_hub identity migration failed: %w", err))
 	}
-	eq := func(a, b []string) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if a[i] != b[i] {
-				return false
-			}
-		}
-		return true
-	}
-	if eq(got, want) {
-		return "exact"
-	}
-	if eq(got, []string{"platform", "msg_id", "conversation_id"}) ||
-		eq(got, []string{"platform", "msg_id", "conversation_id", "direction"}) {
-		return "old_shape"
-	}
-	return "other"
+	logger.Info("post-migrate: message_hub (tenant_id, platform, account_id, msg_id, conversation_id, direction) 唯一索引已就绪")
 }
 
 func isTolerableMigrateError(err error) bool {
