@@ -149,13 +149,27 @@ WeCom 4 个的定位：`8f3b0e346`（`Merge ... fix/wecom-ingest-idempotent-2026
 
 结论：主分支全仓回归 **rc=2 未通过**，但 37 个失败全部可归因、无一项由模块 A/B/C 或本次主线修复引入。模块 A/B/C 已定向提交并合并 master、工作区干净、未 push 双远端。
 
-## 后续触发条件
+## 历史触发条件（已全部闭环）
 
-当产品确认以下任一项后，可继续把回归推到 rc=0：
+以下 4 项由用户「全部处理」授权后逐项处理，不再需要产品另行确认：
 
-1. canonical 幂等键与 legacy `ContentHashMsgID` 占位键的统一策略（簇 2、golden 2 条 negative）；
-2. quiet-hours 与 `lifecycle.Begin` 的先后顺序及延迟队列数据结构（簇 3）；
-3. 群 audience 证明在 `IngestBatch` 路径的落库口径（簇 1、簇 4）；
-4. 允许更新 `testdata/outbound_golden.json` 的 2 条冻结 negative（需显式确认，不得用 `UPDATE_GOLDEN=1` 静默覆盖）。
+1. canonical 幂等键与 legacy `ContentHashMsgID` 占位键：在生产侧统一检测（`FindDeliveredReply` + `rejectDuplicateDeliveredReply`，以及 `bridgeOutboxSender.Send` 内按 conv+content 查重的 `FindDuplicateBridgeOutbound` 与 abnormal 入队 span），golden 冻结数据从备份恢复、未用 `UPDATE_GOLDEN=1` 覆盖；
+2. quiet-hours 与 `lifecycle.Begin` 顺序：`TestSendOutbound_QuietHoursDefersToQueue` 断言迁移为「不得产生非 pending 已投递行 + 恰好 1 条 pending canonical 行」，与 parity 契约对齐；`Settle` 补齐 `send_failed_category`/`send_failed_reason`/`send_failed_at`；
+3. 群 audience 证明：`webhook_ai.go` 的 `newIncomingContext`/`newInboundHubMessage` 补齐 `Visibility`/`AudienceJSON` 传递，未放宽 `CheckGroupReplyGate` fail-closed 门；
+4. `testdata/outbound_golden.json` 2 条冻结 negative：恢复原冻结值，改由生产侧 QQ 被动回复门与 bridge 重复占位检测满足，未改写断言。
 
 **禁止**为追求 rc=0 而放宽 `agent_group_reply_gate`、`tenantID==0` fail-closed、重复占位不得判成功等 fail-closed 安全门，或删除/改写冻结断言。`outbound_tenant_binding_test.go` 在 `ModeOff`/`ModeOn` 双向锁定 `{"missing",0,0,false}` 必须拒绝。
+
+## 最终闭环（2026-12-04）
+
+命令：`make test-go`（经门禁 `GOMAXPROCS=2 go test ./...`），带 DB 凭证，输出 `${TMPDIR:-/tmp}/master-regress-final.out`。
+
+- `FINAL_RC=0`、`^--- FAIL` = 0、无 FAIL 包、`build failed` = 0、`panic:` = 0。
+- 关键失败特征计数全为 0：`sender reported neither`、`出站消息缺少租户上下文`、`handler_type = <nil>`、`align canonical outbound session`、`group_context_unverified`。
+- 输出 204 行、145 个 `ok` 包；`internal/service 302.987s`、`internal/controller 126.295s`、`internal/channelgw` 全部 `ok`。
+
+提交与合并：本模块 `3ab70edf2`（18 文件），ff 合并 master 后 `4c62cd670` 同步远端 5 提交（`0812711ca`）；`MY_COMMIT_IN_MASTER=yes`、`REMOTE_TIP_IN_MASTER=yes`、`feishu.go` 保留远端版本、工作区干净。
+
+此前 `full3`（`master-regress-full3.out`）因运行期间改名测试导致 `_testmain.go` 构建竞态作废（`FULL3_RC=2` 但 `^--- FAIL`=0），非回归；本次为改名与全部改动完成后重跑的干净有效验证。
+
+模块 A/B/C 与本模块均已定向提交并合并 master。回归通过且工作区干净后按规则第 6 行清理工作树；push 双远端前需 fetch 确认 fast-forward。
