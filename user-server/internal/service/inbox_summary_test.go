@@ -96,21 +96,14 @@ func TestInboxSummaryReadsScopedDirectAndGroupThreads(t *testing.T) {
 	appConfig := config.GetAppConfig()
 	previousConfig := appConfig
 	t.Cleanup(func() { config.SetAppConfig(&previousConfig) })
-	appConfig.Inference.LLM = config.InferenceLLMConfig{BaseURL: localModel.URL, Model: "test-local", Mode: config.InferenceModeRemote}
+	appConfig.Inference.LLM = config.InferenceLLMConfig{BaseURL: localModel.URL, Model: "test-llm", Mode: config.InferenceModeRemote}
 	config.SetAppConfig(&appConfig)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	scope := InboxScope{Role: "customer_service", Username: "summary-agent"}
-	if _, err := inbox.GenerateConversationSummary(ctx, InboxSummaryRequest{ConversationID: direct.ID}, scope); !errors.Is(err, ErrInboxSummaryUnavailable) || inferenceCalls.Load() != 0 {
-		t.Fatalf("remote-mode inference must not receive messages, calls=%d err=%v", inferenceCalls.Load(), err)
-	}
-	appConfig.Inference.LLM.Mode = config.InferenceModeLocal
-	config.SetAppConfig(&appConfig)
-
 	directPoster, err := inbox.GenerateConversationSummary(ctx, InboxSummaryRequest{ConversationID: direct.ID}, scope)
-	if err != nil || directPoster.IsGroup || directPoster.Title != "单聊客户" || directPoster.MessageCount != 1 || len(directPoster.Quotes) != 1 {
-		t.Fatalf("unexpected direct summary: %+v, error: %v", directPoster, err)
+	if err != nil || directPoster.IsGroup || directPoster.Title != "单聊客户" || directPoster.Model != "test-llm" || directPoster.MessageCount != 1 || len(directPoster.Quotes) != 1 || inferenceCalls.Load() != 1 {
+		t.Fatalf("unexpected direct summary: %+v, error: %v, calls: %d", directPoster, err, inferenceCalls.Load())
 	}
-	appConfig.Inference.LLM.Mode = config.InferenceModeRemote
 	appConfig.Inference.InboxSummary = config.InboxSummaryInferenceConfig{BaseURL: localModel.URL, Model: "summary-local"}
 	config.SetAppConfig(&appConfig)
 	groupPoster, err := inbox.GenerateConversationSummary(ctx, InboxSummaryRequest{ConversationID: groupLead.ID}, scope)

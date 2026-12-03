@@ -141,9 +141,6 @@ func inboxSummaryInference(inference config.InferenceConfig) config.InboxSummary
 	if inference.InboxSummary.BaseURL != "" || inference.InboxSummary.Model != "" || inference.InboxSummary.APIKey != "" {
 		return inference.InboxSummary
 	}
-	if inference.LLM.Mode != config.InferenceModeLocal {
-		return config.InboxSummaryInferenceConfig{}
-	}
 	return config.InboxSummaryInferenceConfig{BaseURL: inference.LLM.BaseURL, Model: inference.LLM.Model, APIKey: inference.LLM.APIKey}
 }
 
