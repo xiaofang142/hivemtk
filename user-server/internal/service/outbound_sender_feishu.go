@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// FeishuOutboundSender 是渠道 feishu 的出站 sender（specs/024 D1/FR002）。
 type FeishuOutboundSender struct{ svc *WebhookService }
 
 func (x *FeishuOutboundSender) Channel() WebhookChannel { return ChannelFeishu }

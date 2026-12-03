@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// TelegramOutboundSender 是渠道 telegram 的出站 sender（specs/024 D1/FR002）。
 type TelegramOutboundSender struct{ svc *WebhookService }
 
 func (x *TelegramOutboundSender) Channel() WebhookChannel { return ChannelTelegram }

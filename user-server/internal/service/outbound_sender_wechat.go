@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// WechatOutboundSender 是渠道 wechat 的出站 sender（specs/024 D1/FR002）。
 type WechatOutboundSender struct{ svc *WebhookService }
 
 func (x *WechatOutboundSender) Channel() WebhookChannel { return ChannelWechat }
