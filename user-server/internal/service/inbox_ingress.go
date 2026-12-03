@@ -820,15 +820,15 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 }
 
 func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) {
-	if event.Extra != nil {
-		if _, ok := event.Extra["sagex"]; ok {
-			logger.Ctx(ctx).Info().
-				Str("channel", event.Channel).
-				Str("event_id", event.EventID).
-				Msg("[Inbox] SageX notification event: AI auto-reply disabled by default")
-			s.recordAITriggerDecision(ctx, event, "skipped", "sagex_notification")
-			return
-		}
+	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("event_id", event.EventID).
+			Str("reason", decision.Reason).
+			Str("policy_source", decision.Source).
+			Msg("[Inbox] channel policy disabled AI auto-reply")
+		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason)
+		return
 	}
 	accountID := ""
 	if event.Extra != nil {
