@@ -85,7 +85,6 @@ func TestGroupQualityNoiseCompressionFixture(t *testing.T) {
 		SentAt: time.Unix(200, 0), Visibility: agentcontext.VisibilityPublic,
 	}
 	view := groupFixtureView(t, recent, current, "")
-	// 小窗口模式：只按 2048 token 预算保留最新噪声，验证压缩率与省略原因。
 	small, err := agentcontext.AssembleAgentContext(agentcontext.ContextAssemblerInput{
 		Scope:           groupFixtureScope(),
 		Current:         current,
