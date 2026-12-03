@@ -5,6 +5,8 @@ import { useRoute } from 'vue-router'
 import { moduleCatalog } from '../config/moduleCatalog.js'
 import { technicalReference, reviewedAt, sourceRevision } from '../config/technicalReference.js'
 import ReferenceDetails from '../components/ReferenceDetails.vue'
+import ArchitectureMap from '../components/ArchitectureMap.vue'
+import MessageBusDiagram from '../components/MessageBusDiagram.vue'
 
 const route = useRoute()
 const activeSection = ref('architecture')
@@ -113,6 +115,7 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
 
         <section id="architecture" class="doc-section">
           <h2>{{ $t('1. 架构模块') }}</h2>
+          <ArchitectureMap />
           <p>{{ $t('HiveMTK 用户端由 Go 后端 user-server、Vue 管理端 user-web、浏览器扩展 bridge、可选嵌入式聊天窗 WebEmbed 与官网 website 组成。后端遵循 Router → Controller → Service → Repository → Model 五层分层；多租户访问要求携带租户上下文，缺失时应 fail-closed。') }}</p>
           <div class="table-wrap">
             <table>
@@ -198,29 +201,7 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
 
         <section id="data-flow" class="doc-section">
           <h2>{{ $t('4. 数据流向') }}</h2>
-          <div class="flow-grid">
-            <div class="flow-card">
-              <h3>{{ $t('入站数据流') }}</h3>
-              <pre><code>{{ $t('SageX / Bridge / Webhook / WebEmbed') }}
-  -> {{ $t('接入鉴权与租户解析') }}
-  -> {{ $t('协议归一 channelgw.IngestMessage') }}
-  -> InboxIngressService.HandleIngressMessage/Batch
-  -> NormalizeInboundContract
-  -> message_hub
-  -> inbox_conversations
-  -> {{ $t('路由规则 / 人工收件箱 / 可选 AI 处理') }}</code></pre>
-            </div>
-            <div class="flow-card">
-              <h3>{{ $t('出站数据流') }}</h3>
-              <pre><code>{{ $t('人工/AI/系统生成回复') }}
-  -> {{ $t('出站消息与投影记录') }}
-  -> GET /api/bridge/outbox (claim)
-  -> {{ $t('commit 许可契约：当前无 HTTP 路由') }}
-  -> {{ $t('客户端执行平台发送') }}
-  -> POST /api/bridge/outbox/ack (delivered/failed/unknown)
-  -> {{ $t('服务端校验 fence 并更新投递状态') }}</code></pre>
-            </div>
-          </div>
+          <MessageBusDiagram />
           <h3>{{ $t('关键数据对象') }}</h3>
           <div class="table-wrap">
             <table>
