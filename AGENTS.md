@@ -113,6 +113,15 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 - 常规任务复用默认共享 `GOCACHE`；仅在确有隔离需求时使用独立缓存。不得通过清空缓存来缓解内存压力。
 - 排查负载时记录实际命令、并发 Go/编译器/测试进程及 CPU、RSS、系统内存压力；区分编译阶段与测试运行阶段。未经用户授权，不得终止其他会话进程或容器，也不得更改共享 Go/OrbStack 配置。
 
+### 规则 0d：Git worktree 生命周期（跨会话）
+
+- 一个细分模块独占一个工作树与一条分支，路径固定在 `~/worktrees/hivemtk-<模块>-wt`，不得放在 `/private/var/folders/.../T/opencode/` 等易失临时目录。
+- 建立工作树必须先更新远端引用并从远端主分支切出，禁止从本地 HEAD 或未推提交起步：`git fetch <remote> && git worktree add -b <分支> <路径> <remote>/master`。命令一律用 `&&` 串联，禁止 `;` 分隔；前半段失败时后续命令不得落回共享主目录。
+- 开工前核对 `git worktree list --porcelain` 与 `git status --short`，确认目标模块没有被其他会话认领；工作树只隔离文件，不隔离任务意图。
+- 提交时只暂存本模块自己的具名文件（`git add <file>...`），禁止 `git add -A`；提交前用 `git diff --cached --stat` 复核暂存清单。
+- 工作树销毁前先确认其提交已进入主分支：`git merge-base --is-ancestor <工作树 HEAD> master`；通过后执行 `git worktree remove <路径> && git worktree prune`。回归未通过或工作区不干净时不得销毁。
+- detached HEAD 的工作树必须查明归属会话，由该会话认领后再挂回分支或销毁，不得擅自删除其未提交改动。
+
 ### 规则 2：发现问题必须立即修复，禁止记录待办。
 
 ## 2. 代码规格（铁律）
