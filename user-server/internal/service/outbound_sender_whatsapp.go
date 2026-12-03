@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// WhatsappOutboundSender 是渠道 whatsapp 的出站 sender（specs/024 D1/FR002）。
 type WhatsappOutboundSender struct{ svc *WebhookService }
 
 func (x *WhatsappOutboundSender) Channel() WebhookChannel { return ChannelWhatsapp }

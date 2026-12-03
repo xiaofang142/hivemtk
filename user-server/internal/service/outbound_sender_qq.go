@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// QQOutboundSender 是渠道 qq 的出站 sender（specs/024 D1/FR002）。
 type QQOutboundSender struct{ svc *WebhookService }
 
 func (x *QQOutboundSender) Channel() WebhookChannel { return ChannelQQ }

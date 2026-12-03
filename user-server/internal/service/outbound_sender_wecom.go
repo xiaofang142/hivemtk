@@ -2,7 +2,6 @@ package service
 
 import "context"
 
-// WeComOutboundSender 是渠道 wecom 的出站 sender（specs/024 D1/FR002）。
 type WeComOutboundSender struct{ svc *WebhookService }
 
 func (x *WeComOutboundSender) Channel() WebhookChannel { return ChannelWeCom }
