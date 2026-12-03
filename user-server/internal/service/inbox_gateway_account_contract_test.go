@@ -6,8 +6,6 @@ import (
 	"hivemtk-user/internal/channelgw"
 )
 
-// 外部测试包避免 service ↔ channelgw 的 import cycle；不修改 gateway 产品代码。
-// SageX 与浏览器桥现在共用该转换契约，身份绑定仍由 gateway 的独立用例覆盖。
 func TestInboxGatewayContract_AccountIDReachesMessageEvent(t *testing.T) {
 	for _, channel := range []string{"qq", "personal_wx", "douyin"} {
 		for _, transport := range []string{"http", "websocket"} {

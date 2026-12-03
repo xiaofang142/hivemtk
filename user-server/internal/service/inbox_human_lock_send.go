@@ -11,8 +11,6 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// ConfirmHumanLockBeforeSend 不复用入站的关键词降级：生成可以继续，抢答不能发生。
-// 仅明确未命中或 false 允许外发；不可用与未知值不是“没有人工接管”。
 func (s *InboxIngressService) ConfirmHumanLockBeforeSend(ctx context.Context, sessionID string) (bool, error) {
 	if ctx == nil || tenant.IsSystemScope(ctx) {
 		return false, errors.New("人工锁状态不可确认：租户上下文缺失")
