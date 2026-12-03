@@ -63,3 +63,7 @@
 ## Browser Verification Addendum
 
 2026-12-03 重新发布后，浮标可见，iframe 显示在线客服和消息输入框；点击面板关闭按钮后 iframe 已隐藏，但浮标的 `aria-expanded` 仍为 `true`。线上 SDK 的按钮点击会更新该属性，`setOpen(false)` 则只更新 class 和图标。通过既有官网引导配置的 `onOpen`、`onClose` 生命周期回调同步属性，保持改动在上述文件范围内，不修改共享 SDK。新增回归覆盖回调状态，再复测真实面板关闭。
+
+## 最终核验补充
+
+后续复验中仍缺少回调的原因已定位为浏览器缓存旧的固定 URL 引导，SDK 关闭事件链正常。内容版本修复与保留原缓存的生产验证见 [缓存评估](../website-widget-cache-version/assessment.md) 和 [最终测试](test.md)。
