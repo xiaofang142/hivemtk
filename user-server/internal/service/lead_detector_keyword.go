@@ -6,8 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LeadKeywordDetector 字面关键词检测（FR-012）。
-// 大小写不敏感的子串匹配；命中消息 ID 作为证据，payload 保留命中的关键词与片段。
 type LeadKeywordDetector struct{}
 
 func NewLeadKeywordDetector() *LeadKeywordDetector { return &LeadKeywordDetector{} }

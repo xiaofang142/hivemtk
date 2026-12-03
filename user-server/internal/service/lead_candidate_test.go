@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// D11/D12：高分+完整证据自动入库(new)，低分或证据不完整进候选(candidate)。
 func TestClassifyLeadStatus(t *testing.T) {
 	cfg := &model.LeadMiningConfig{MinIntentScore: 50}
 	cases := []struct {
@@ -32,7 +31,6 @@ func TestClassifyLeadStatus(t *testing.T) {
 	}
 }
 
-// D14：已推进状态（含 notified/converted/ignored 终态）不得被后续低分判定降级。
 func TestPromoteStatus_NeverDowngrades(t *testing.T) {
 	cfg := &model.LeadMiningConfig{MinIntentScore: 50}
 	low := &LeadJudgement{IsLead: true, IntentScore: 10}
