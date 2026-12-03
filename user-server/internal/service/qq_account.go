@@ -114,9 +114,11 @@ func (s *QQService) VerifyQQCallbackChallenge(ctx context.Context, accountID str
 
 // QQIntegrationService QQ 消息集成服务（与 TelegramIntegrationService 同构）
 type QQIntegrationService struct {
-	qqSvc *QQService
-	hub   *MessageHubService
-	inbox *InboxService
+	qqSvc   *QQService
+	hub     *MessageHubService
+	inbox   *InboxService
+	ingress *InboxIngressService
+	hubRepo *repository.MessageHubRepository
 
 	// msgSeq 同一 msg_id 的被动回复 msg_seq 递增（QQ 被动回复 5 分钟限 5 条，
 	// 同一 msg_id 重发必须递增 msg_seq，否则平台静默丢弃）。
@@ -142,6 +144,8 @@ func NewQQIntegrationService() *QQIntegrationService {
 		qqSvc:     NewQQService(),
 		hub:       NewMessageHubService(),
 		inbox:     NewInboxService(),
+		ingress:   NewInboxIngressService(),
+		hubRepo:   repository.NewMessageHubRepository(),
 		msgSeqMap: make(map[string]*qqSeqEntry),
 	}
 }
@@ -161,27 +165,44 @@ func (s *QQIntegrationService) IngestMessage(ctx context.Context, req *QQIngestR
 	if req.MsgID == "" {
 		return nil, errors.New("qq ingest: empty msg id")
 	}
-	hubMsg, err := s.hub.Push(ctx, &PushMessageRequest{
-		Platform:       model.ChannelQQ,
-		AccountID:      fmt.Sprintf("%d", req.AccountID),
-		MsgID:          req.MsgID,
-		Direction:      "inbound",
-		MsgType:        model.MsgTypeText,
+	convID := req.ConvID
+	event := &model.MessageEvent{
+		EventID:        req.MsgID,
+		EventType:      model.EventTypeMessageReceived,
+		Channel:        model.ChannelQQ,
 		SenderID:       req.SenderID,
+		SenderType:     "customer",
+		ReceiverID:     fmt.Sprintf("%d", req.AccountID),
+		MsgType:        model.MsgTypeText,
 		Content:        req.Content,
-		ConversationID: req.ConvID,
+		ConversationID: convID,
 		IsGroup:        req.IsGroup,
 		GroupID:        req.ConvID,
-		SentAt:         timePtr(time.Now()),
-	})
+		Timestamp:      time.Now(),
+		Extra: map[string]any{
+			"account_id": req.AccountID,
+		},
+	}
+	if s.ingress == nil {
+		s.ingress = NewInboxIngressService()
+	}
+	result, err := s.ingress.HandleIngressMessage(ctx, event)
 	if err != nil {
-		return nil, fmt.Errorf("qq hub push: %w", err)
+		return nil, fmt.Errorf("qq ingress: %w", err)
 	}
-	if hubMsg != nil && s.inbox != nil {
-		if _, err := s.inbox.UpsertFromHubMessage(ctx, hubMsg); err != nil {
-			logger.Warnf("[QQ] upsert inbox failed conv=%s: %v", req.ConvID, err)
+	if result == nil || !result.Accepted || result.Duplicate {
+		if s.hubRepo == nil {
+			s.hubRepo = repository.NewMessageHubRepository()
 		}
+		if hubMsg, lookupErr := s.hubRepo.GetByPlatformAccountMsgID(ctx, model.ChannelQQ, fmt.Sprintf("%d", req.AccountID), req.MsgID); lookupErr == nil {
+			return hubMsg, nil
+		}
+		return nil, nil
 	}
+	if s.hubRepo == nil {
+		s.hubRepo = repository.NewMessageHubRepository()
+	}
+	hubMsg, _ := s.hubRepo.GetByPlatformAccountMsgID(ctx, model.ChannelQQ, fmt.Sprintf("%d", req.AccountID), req.MsgID)
 	return hubMsg, nil
 }
 
