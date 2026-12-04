@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// fakeAfterSaleRepo 持久化边界假实现，用于注入远端回写状态持久化失败。
 type fakeAfterSaleRepo struct {
 	createErr, updateErr error
 	created, updated     *model.AfterSale
@@ -39,7 +38,6 @@ func (r *fakeAfterSaleRepo) ListByCustomer(context.Context, string) ([]model.Aft
 	return nil, nil
 }
 
-// 远端已受理并返回资金成功态，但本地持久化失败：不得对外宣称资金成功，须回退本地 pending。
 func TestApplyRemoteWriteBack_WriteFails_KeepsLocalPending(t *testing.T) {
 	repo := &fakeAfterSaleRepo{updateErr: errors.New("db write failed")}
 	svc := &AfterSaleService{repo: repo}
@@ -59,7 +57,6 @@ func TestApplyRemoteWriteBack_WriteFails_KeepsLocalPending(t *testing.T) {
 	}
 }
 
-// 远端受理且本地持久化成功：对外显示远端资金成功态。
 func TestApplyRemoteWriteBack_WriteOK_ShowsRemoteStatus(t *testing.T) {
 	repo := &fakeAfterSaleRepo{}
 	svc := &AfterSaleService{repo: repo}
