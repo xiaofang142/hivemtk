@@ -21,7 +21,6 @@ func setupAITaggerTestDB(t *testing.T) *gorm.DB {
 	return database
 }
 
-// TestAITagger_PersistenceRoundTrip 标签持久化：重启（新实例）后可从 DB 读回
 func TestAITagger_PersistenceRoundTrip(t *testing.T) {
 	setupAITaggerTestDB(t)
 	ctx := context.Background()
@@ -71,7 +70,6 @@ func TestAITagger_PersistenceRoundTrip(t *testing.T) {
 	}
 }
 
-// TestAITagger_HighConfidenceOverwritesLow 高置信覆盖低置信语义保留
 func TestAITagger_HighConfidenceOverwritesLow(t *testing.T) {
 	setupAITaggerTestDB(t)
 	ctx := context.Background()
@@ -105,7 +103,6 @@ func TestAITagger_HighConfidenceOverwritesLow(t *testing.T) {
 	}
 }
 
-// TestAITagger_PersistenceFailureFallsBackToMemory DB 不可用时降级为纯内存行为
 func TestAITagger_PersistenceFailureFallsBackToMemory(t *testing.T) {
 	db.SetTestDB(nil)
 	ctx := context.Background()
