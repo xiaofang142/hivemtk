@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/event"
 )
 
-// TestDetectGroupSilence_Boundaries 三档判定边界：47/71/73/167/169 小时 × 最后发言人是否 bot
 func TestDetectGroupSilence_Boundaries(t *testing.T) {
 	base := time.Now()
 	at := func(hours float64) time.Time { return base.Add(-time.Duration(hours * float64(time.Hour))) }
@@ -37,7 +36,6 @@ func TestDetectGroupSilence_Boundaries(t *testing.T) {
 	}
 }
 
-// TestDetectGroupSilence_ThresholdEdge 恰好等于阈值时不算（严格大于）
 func TestDetectGroupSilence_ThresholdEdge(t *testing.T) {
 	now := time.Now()
 	if got := DetectGroupSilence(now.Add(-GroupSilenceReviveAfter), true, now); got != "" {
@@ -48,7 +46,6 @@ func TestDetectGroupSilence_ThresholdEdge(t *testing.T) {
 	}
 }
 
-// TestBuildReviveVerdict 建议字段为枚举而非营销话术；仅 revive_candidate 档给建议
 func TestBuildReviveVerdict(t *testing.T) {
 	now := time.Now()
 
@@ -79,7 +76,6 @@ func TestBuildReviveVerdict(t *testing.T) {
 	}
 }
 
-// TestEmitGroupRevive_NoBusNoPanic 总线未初始化时发布为 no-op 不 panic
 func TestEmitGroupRevive_NoBusNoPanic(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -89,7 +85,6 @@ func TestEmitGroupRevive_NoBusNoPanic(t *testing.T) {
 	EmitGroupRevive(context.Background(), "grp_test", BuildReviveVerdict("grp_test", GroupReviveCandidate, 73, time.Now()))
 }
 
-// TestEmitGroupRevive_PublishesToBus 挂接既有事件总线：注册订阅后可收到 group_revive 信号
 func TestEmitGroupRevive_PublishesToBus(t *testing.T) {
 	bus := event.New(1, 16)
 	received := make(chan GroupRevivePayload, 1)

@@ -7,10 +7,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// TestComputeReward_Collection 回款金额缩放（T-P8-02）：
-//
-//	reward = weight × log10(1+累计 settled)，封顶 collectionRewardCap。
-//	1 万给 ≈2.0（与 conversion 同量级），v<=0 给 0（冲销不倒扣）。
 func TestComputeReward_Collection(t *testing.T) {
 	c := &FeedbackCollector{config: DefaultFeedbackCollectorConfig()}
 	weight := c.lookupWeight(dto.FBSignalCollection)
@@ -35,7 +31,6 @@ func TestComputeReward_Collection(t *testing.T) {
 	}
 }
 
-// TestComputeReward_CollectionLost 丢单负样本（T-P8-02）：flat -1.0，走 default 分支。
 func TestComputeReward_CollectionLost(t *testing.T) {
 	c := &FeedbackCollector{config: DefaultFeedbackCollectorConfig()}
 	weight := c.lookupWeight(dto.FBSignalCollectionLost)
