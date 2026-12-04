@@ -92,8 +92,6 @@ func leadReactTestTask() LeadReactTask {
 	}
 }
 
-// TestLeadReactTextOnlyProductionDispatcher_NoFCAndNative 验证真实 Dispatcher 在两种
-// provider 配置下都走服务自有文本协议：请求不得带 Tools，Action 不得被适配器吞掉。
 func TestLeadReactTextOnlyProductionDispatcher_NoFCAndNative(t *testing.T) {
 	for _, noFC := range []bool{true, false} {
 		t.Run(map[bool]string{true: "NoFC", false: "NativeFC"}[noFC], func(t *testing.T) {
@@ -607,8 +605,6 @@ func TestBuildLeadReactTask_RejectsInvalidFrozenScope(t *testing.T) {
 }
 
 func TestLeadReactTask_TimeoutConstantBounded(t *testing.T) {
-	// 上限 2m：慢速代理单次 40s+，两轮 ReAct 需要 >80s（2026-11-28 实测）；
-	// 仍必须有界——无上限会让一次卡死的 provider 永久占用线索任务。
 	if leadReactTimeout <= 0 || leadReactTimeout > 2*time.Minute {
 		t.Fatalf("ReAct 超时必须有界（≤2m），实际 %v", leadReactTimeout)
 	}
