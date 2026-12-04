@@ -15,8 +15,6 @@ func nearGepa(t *testing.T, name string, got, want float64) {
 	}
 }
 
-// 聚合与排序手工验证：
-// B 3 次失败排第一；C/A 同为 2 次，C 的 AvgDelta(-0.8) < A(-0.2)，C 排前。
 func TestFailureLedgerTopLessons(t *testing.T) {
 	ledger := NewFailureLedger()
 	ledger.RecordFailure(FailureAttribution{LineageID: "A", SampleScore: 0.2, JudgeReason: "过度承诺", Decision: "gate_failed", Delta: -0.5})
@@ -65,7 +63,6 @@ func TestFailureLedgerTopLessons(t *testing.T) {
 	}
 }
 
-// 空台账返回空；零值结构体懒初始化后可直接记账
 func TestFailureLedgerEmptyAndZeroValue(t *testing.T) {
 	if got := NewFailureLedger().TopLessons(3); len(got) != 0 {
 		t.Fatalf("空台账应返回空: %+v", got)
@@ -78,7 +75,6 @@ func TestFailureLedgerEmptyAndZeroValue(t *testing.T) {
 	}
 }
 
-// 并发记账计数正确、无死锁
 func TestFailureLedgerConcurrentRecord(t *testing.T) {
 	ledger := NewFailureLedger()
 	var wg sync.WaitGroup
