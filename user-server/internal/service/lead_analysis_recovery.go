@@ -42,7 +42,7 @@ func (s *Service) recoverLeadLoop(ctx context.Context) {
 		return
 	}
 	system := tenant.WithSystemScope(ctx)
-	ticker := time.NewTicker(250 * time.Millisecond)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	var cursor, ceiling uint
 	for {
