@@ -11,16 +11,10 @@ import (
 	"hivemtk-user/internal/platform"
 )
 
-// 任务三：设备信标服务口径测试。
-// SaaS 形态收快照（心跳 client_machine 的数据源）；离线单机形态静默拒收
-// （部署机=服务器机，host_info 已是商户机器信息，两套口径不并存）。
-
 func TestClientDeviceServiceReportsInSaaSMode(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(prev); platform.ResetClientDeviceSnapshotForTest() })
-	// TA-06：归属按登录租户反查 tenant_code（需库）——夹具建 tenant 84=t84xxxx
-	// + 白名单含该码（新契约默认 fail-closed）。
 	testutil.NewTestDB(t, &model.Tenant{})
 	if err := db.GetDB().Create(&model.Tenant{Code: "t84xxxx", Name: "TA-06 夹具", ID: 84}).Error; err != nil {
 		t.Fatalf("建租户夹具失败: %v", err)

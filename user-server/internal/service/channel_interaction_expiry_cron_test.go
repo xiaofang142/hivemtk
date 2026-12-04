@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// TestCardSend_RegistersInteractionContext 发送成功必须登记 pending 行，
-// 且带 platform_msg_id / 动作集合 / 到期时间（否则点击永远定位不到卡片）。
 func TestCardSend_RegistersInteractionContext(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelInteraction{})
 	repo := repository.NewChannelInteractionRepository(db)
@@ -61,7 +59,6 @@ func TestCardSend_RegistersInteractionContext(t *testing.T) {
 	}
 }
 
-// TestCardSend_NoActionButtonsSkipsRegistration 纯链接卡片不产生交互行。
 func TestCardSend_NoActionButtonsSkipsRegistration(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelInteraction{})
 	repo := repository.NewChannelInteractionRepository(db)
@@ -82,7 +79,6 @@ func TestCardSend_NoActionButtonsSkipsRegistration(t *testing.T) {
 	}
 }
 
-// TestInteractionExpiryWorker_MarksExpired 只收口已过期且仍 pending 的行。
 func TestInteractionExpiryWorker_MarksExpired(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelInteraction{})
 	repo := repository.NewChannelInteractionRepository(db)
@@ -128,7 +124,6 @@ func TestInteractionExpiryWorker_MarksExpired(t *testing.T) {
 	}
 }
 
-// TestInteractionExpiryWorker_StopIsIdempotent 重复 Stop 不 panic、能等到循环退出。
 func TestInteractionExpiryWorker_StopIsIdempotent(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelInteraction{})
 	task := NewChannelInteractionExpiryTask(repository.NewChannelInteractionRepository(db))

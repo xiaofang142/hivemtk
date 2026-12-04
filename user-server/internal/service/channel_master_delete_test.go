@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// channelMasterDeleteCall 记录级联删除收到的租户/渠道实参，防止「删错渠道」回归。
 type channelMasterDeleteCall struct {
 	tenantID  uint
 	channelID uint
@@ -90,9 +89,6 @@ func assertChannelMasterDeleteCall(t *testing.T, name string, calls []channelMas
 	}
 }
 
-// 删除渠道必须级联清除该渠道下的账号行：识别码就存在账号行上，
-// 漏删会让已删渠道的旧码继续通过凭证闸门（fail-open）。
-// 渠道级码表（channel_identify_codes）已废弃，不再有独立级联。
 func TestChannelMasterDelete_CascadesAccount(t *testing.T) {
 	chRepo := &channelMasterFakeChannelRepo{}
 	accRepo := &channelMasterFakeAccountRepo{}
@@ -117,7 +113,6 @@ func TestChannelMasterDelete_AccountCascadeError(t *testing.T) {
 	assertChannelMasterDeleteCall(t, "accountRepo.DeleteByChannel", accRepo.calls, 42, 7)
 }
 
-// 渠道本身删除失败时不得继续级联，避免产生「码删了但渠道还在」的不一致状态。
 func TestChannelMasterDelete_ChannelDeleteErrorSkipsCascade(t *testing.T) {
 	wantErr := errors.New("渠道删除失败")
 	chRepo := &channelMasterFakeChannelRepo{deleteErr: wantErr}

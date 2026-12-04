@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 账号级语义：重置账号 A 的识别码只改 A 行，同渠道账号 B 不受影响，
-// 且不新建/覆写渠道级权威行；列表按账号聚合，账号归属字段非空。
 func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
@@ -44,8 +42,6 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	if gotB.IdentifyCode != "code-b" || gotB.PrevCode != "" {
 		t.Fatalf("同渠道账号 B 被误改: %+v", gotB)
 	}
-	// channel_identify_codes 已废弃：账号级写入只落 channel_accounts.identify_code，
-	// 不再有「渠道级权威行」这个对象可断言。
 
 	rows, err := svc.List(ctx, 1)
 	if err != nil || len(rows) != 2 {
@@ -58,7 +54,6 @@ func TestChannelIdentifyAccount_RotateIsAccountScoped(t *testing.T) {
 	}
 }
 
-// 跨渠道/不存在账号必须 fail-closed，不能退化为取首条账号。
 func TestChannelIdentifyAccount_RotateWrongChannelRejected(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	ctx := edition.WithContext(context.Background(), edition.TypeCustom)
