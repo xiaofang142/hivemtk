@@ -6,12 +6,10 @@ import (
 	"hivemtk-user/internal/aiagent/agent/portcontract"
 )
 
-// LogisticsPortAdapter 物流端口适配器实现 portcontract.LogisticsPort
 type LogisticsPortAdapter struct {
 	order portcontract.OrderPort
 }
 
-// NewLogisticsPortAdapter 构造物流适配器。order 允许为 nil（nil 时仅走实时轨迹兜底）。
 func NewLogisticsPortAdapter(order portcontract.OrderPort) *LogisticsPortAdapter {
 	return &LogisticsPortAdapter{order: order}
 }
@@ -24,7 +22,6 @@ func (a *LogisticsPortAdapter) resolveCourier(ctx context.Context) *CourierClien
 	return NewCourierClientFromConfig(cfg.Logistics)
 }
 
-// Track 查询物流轨迹：本地订单状态兜底 + 可选实时轨迹。
 func (a *LogisticsPortAdapter) Track(ctx context.Context, req *portcontract.LogisticsTrackRequest) (*portcontract.LogisticsTrackResult, error) {
 	res := &portcontract.LogisticsTrackResult{
 		TrackingNo: req.TrackingNo,
