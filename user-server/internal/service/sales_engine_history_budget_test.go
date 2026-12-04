@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestFetchHistoryWithinTokenBudget_AllKept_SmallHistory 短历史全保留
 func TestFetchHistoryWithinTokenBudget_AllKept_SmallHistory(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SessionMessage{})
 	e := &SalesEngine{sessionMsgRepo: repository.NewSessionMessageRepositoryWithDB(db)}
@@ -39,7 +38,6 @@ func TestFetchHistoryWithinTokenBudget_AllKept_SmallHistory(t *testing.T) {
 	}
 }
 
-// TestFetchHistoryWithinTokenBudget_CurrentMsgExcluded 最新一条为当前消息时剔除
 func TestFetchHistoryWithinTokenBudget_CurrentMsgExcluded(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SessionMessage{})
 	e := &SalesEngine{sessionMsgRepo: repository.NewSessionMessageRepositoryWithDB(db)}
@@ -59,7 +57,6 @@ func TestFetchHistoryWithinTokenBudget_CurrentMsgExcluded(t *testing.T) {
 	}
 }
 
-// TestFetchHistoryWithinTokenBudget_BudgetRespected 长历史按预算截断且不超上限
 func TestFetchHistoryWithinTokenBudget_BudgetRespected(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SessionMessage{})
 	e := &SalesEngine{sessionMsgRepo: repository.NewSessionMessageRepositoryWithDB(db)}
@@ -98,7 +95,6 @@ func TestFetchHistoryWithinTokenBudget_BudgetRespected(t *testing.T) {
 	}
 }
 
-// TestFetchHistoryWithinTokenBudget_PairIntegrity 截断边界的孤儿 AI 回复被丢弃
 func TestFetchHistoryWithinTokenBudget_PairIntegrity(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SessionMessage{})
 	e := &SalesEngine{sessionMsgRepo: repository.NewSessionMessageRepositoryWithDB(db)}

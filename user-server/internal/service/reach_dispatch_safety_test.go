@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 网络响应丢失不能证明未发送，不能重试或换渠道。
 func TestReachDispatch_UnknownNeverRetriesOrFallsBack(t *testing.T) {
 	for _, outcome := range []error{context.DeadlineExceeded, errors.New("connection reset by peer"), errors.New("provider response lost")} {
 		t.Run(outcome.Error(), func(t *testing.T) {
@@ -38,7 +37,6 @@ func (p *dispatchPermission) CheckSendPermission(ctx context.Context, req *Reach
 	return nil
 }
 
-// 首次许可不能永久授权后续重试，撤回后必须重新拒绝。
 func TestReachDispatch_RechecksBeforeRetry(t *testing.T) {
 	primary := NewAlwaysFailAdapter(&ChannelError{Category: CategoryRateLimited, Retryable: true, StatusCode: 429, Raw: "fixture rejection"})
 	permission := &dispatchPermission{}
@@ -51,7 +49,6 @@ func TestReachDispatch_RechecksBeforeRetry(t *testing.T) {
 	require.GreaterOrEqual(t, permission.calls, 2)
 }
 
-// DryRun 在最外层隔离生产适配器及费用；无消息 ID，不伪造平台受理。
 func TestReachDispatch_DryRunNeverInvokesProduction(t *testing.T) {
 	adapter := NewAlwaysFailAdapter(errors.New("production must be unreachable"))
 	resp := NewSendPipeline(DefaultSendPipelineConfig(adapter)).Send(t.Context(), &ReachSendRequest{Channel: "sms", RecipientID: "fixture", Content: "fixture", DryRun: true})
@@ -63,7 +60,6 @@ func TestReachDispatch_DryRunNeverInvokesProduction(t *testing.T) {
 	require.Zero(t, adapter.Count(t.Context()))
 }
 
-// 备用出口必须独立具有收件身份并通过许可，不能复用手机为邮箱。
 func TestReachDispatch_FallbackRequiresIndependentRecipient(t *testing.T) {
 	primary := NewAlwaysFailAdapter(&ChannelError{Category: CategoryBadRequest, StatusCode: 400, Raw: "rejected"})
 	backup := newSuccessAdapter("backup")
