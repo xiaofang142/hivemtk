@@ -16,7 +16,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// setupMultiEntityDedupeDB 覆盖三类实体 + 合并审计所需表。
 func setupMultiEntityDedupeDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	database := testutil.NewTestDB(t,
@@ -84,7 +83,6 @@ func hasEntityCandidate(rows []DuplicateCandidate, kind, leftID, rightID string)
 	return false
 }
 
-// CRM-06 正例：供应商实体相同手机号命中规则，返回实体类型与命中字段；负例：不同手机号的供应商不成对。
 func TestMultiEntityDedupe_SupplierPhoneHitAndNonDuplicate(t *testing.T) {
 	setupMultiEntityDedupeDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)
@@ -108,7 +106,6 @@ func TestMultiEntityDedupe_SupplierPhoneHitAndNonDuplicate(t *testing.T) {
 	}
 }
 
-// CRM-06 正例：联系人/服务商分别按邮箱、标识适配。
 func TestMultiEntityDedupe_ContactAndServiceProviderAdapters(t *testing.T) {
 	setupMultiEntityDedupeDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)
@@ -133,7 +130,6 @@ func TestMultiEntityDedupe_ContactAndServiceProviderAdapters(t *testing.T) {
 	}
 }
 
-// CRM-06 反例：同手机号但承担供应商/服务商不同业务角色，只给 review 且带角色冲突说明，不自动抹去角色。
 func TestMultiEntityDedupe_RoleCoexistenceNotAutoMerged(t *testing.T) {
 	setupMultiEntityDedupeDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)
@@ -162,7 +158,6 @@ func TestMultiEntityDedupe_RoleCoexistenceNotAutoMerged(t *testing.T) {
 	}
 }
 
-// CRM-06 反例：越权客户下的实体不得出现在候选；不支持实体类型显式标记。
 func TestMultiEntityDedupe_ScopeAndUnsupportedMarking(t *testing.T) {
 	setupMultiEntityDedupeDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)

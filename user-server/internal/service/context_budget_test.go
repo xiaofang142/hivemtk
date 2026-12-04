@@ -18,7 +18,6 @@ func TestNewContextBudget_Default8K(t *testing.T) {
 	if b.ReserveTokens != defaultReserveTokens {
 		t.Errorf("ReserveTokens=%d, want %d", b.ReserveTokens, defaultReserveTokens)
 	}
-	// 剩余 4692 token, RAG 70% = 3284
 	if b.BudgetRAG == 0 || b.BudgetPrompt == 0 {
 		t.Error("BudgetRAG/BudgetPrompt 不应为 0")
 	}
@@ -43,7 +42,6 @@ func TestNewContextBudget_ZeroFallback(t *testing.T) {
 func TestTruncateRAGChunks_SortedByScore(t *testing.T) {
 	b := NewContextBudget(8192)
 
-	// 造 5 个块: 每个 500 中字 = 250 token + 20 = 270 token
 	chunks := []dto.RAGChunk{}
 	for i := 0; i < 5; i++ {
 		content := ""
@@ -52,7 +50,7 @@ func TestTruncateRAGChunks_SortedByScore(t *testing.T) {
 		}
 		chunks = append(chunks, dto.RAGChunk{
 			Content: content,
-			Score:   0.5 + float64(i)*0.1, // 0.5, 0.6, 0.7, 0.8, 0.9
+			Score:   0.5 + float64(i)*0.1,
 		})
 	}
 
@@ -64,7 +62,6 @@ func TestTruncateRAGChunks_SortedByScore(t *testing.T) {
 		t.Fatal("裁剪后 chunks 为空!")
 	}
 
-	// 验证 score 降序
 	for i := 1; i < len(result); i++ {
 		if result[i].Score > result[i-1].Score {
 			t.Errorf("第 %d 个 score=%.2f > 第 %d 个 score=%.2f (应降序)",
@@ -72,7 +69,6 @@ func TestTruncateRAGChunks_SortedByScore(t *testing.T) {
 		}
 	}
 
-	// 验证总 token 在预算内
 	totalTokens := 0
 	for _, c := range result {
 		totalTokens += textutil.EstimateTokens(c.Content) + 20

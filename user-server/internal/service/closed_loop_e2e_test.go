@@ -19,7 +19,6 @@ func setupE2EStats(t *testing.T) *SalesEventStatsService {
 	return NewSalesEventStatsServiceWithRepo(repository.NewSalesEventRepositoryWithDB(database))
 }
 
-// TestE2E_MedicalBeauty_PriceInquiry 场景 1：医美客户从价格咨询到跟进闭环
 func TestE2E_MedicalBeauty_PriceInquiry(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	followup := NewFollowUpService(journey)
@@ -88,7 +87,6 @@ func TestE2E_MedicalBeauty_PriceInquiry(t *testing.T) {
 		len(rec.Actions), len(tags), state.CurrentStage, len(pending))
 }
 
-// TestE2E_Education_Reactivation 场景 2：教培客户沉睡 → 激活 → 成交
 func TestE2E_Education_Reactivation(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	followup := NewFollowUpService(journey)
@@ -168,7 +166,6 @@ func TestE2E_Education_Reactivation(t *testing.T) {
 		len(rec.Actions), state.CurrentStage, perf.Conversions, foundAfterSale)
 }
 
-// TestE2E_Ecommerce_HighFrequency 场景 3：电商高频 AI 自动成交
 func TestE2E_Ecommerce_HighFrequency(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	followup := NewFollowUpService(journey)
@@ -231,7 +228,6 @@ func TestE2E_Ecommerce_HighFrequency(t *testing.T) {
 		convertedCount, highPriorityCount, total)
 }
 
-// TestE2E_Complaint_LostFlow 边界场景：投诉/流失自动识别
 func TestE2E_Complaint_LostFlow(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	followup := NewFollowUpService(journey)
@@ -290,7 +286,6 @@ func TestE2E_Complaint_LostFlow(t *testing.T) {
 		len(rec.Actions), hasChurnRisk, state.CurrentStage)
 }
 
-// TestE2E_OrderIntent_AutoExtract 验证订单意向自动提取
 func TestE2E_OrderIntent_AutoExtract(t *testing.T) {
 	journey := newIsolatedJourneyService(t)
 	followup := NewFollowUpService(journey)
