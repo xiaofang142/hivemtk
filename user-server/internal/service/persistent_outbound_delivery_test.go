@@ -22,10 +22,8 @@ func (persistentQueueProof) VerifyCapabilityProof(_ context.Context, q capregist
 			ConnectionID: q.Evidence.ConnectionID, ConnectionVersion: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract"}}
 }
 
-// 能力表不可用时，生产轮询和推送认领应返回明确拒绝并保留历史队列状态。
 func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.CapabilitySourceBinding{})
-	// 测试库复用 schema。将这次能力查询定向到不存在的表，稳定触发 PG 事务中断。
 	if err := db.Callback().Query().Before("gorm:query").Register("test:missing_capability_source_table", func(tx *gorm.DB) {
 		if tx.Statement.Table == (model.CapabilitySourceBinding{}).TableName() {
 			tx.Statement.Table = "ec01_missing_capability_source_bindings"
@@ -52,7 +50,6 @@ func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.
 	assertDeliveryRowUnchanged(t, db, ctx, row)
 }
 
-// 在单连接池真实认领，验证同源不同动作独立读取和撤权后零认领。
 func TestPersistentOutboundDelivery_SingleConnectionAndRevocation(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.MerchantConnection{}, &model.CapabilitySourceBinding{}, &model.CapabilityEvidence{})
 	sqlDB, err := db.DB()
