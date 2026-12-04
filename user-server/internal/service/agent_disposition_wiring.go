@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// ensureIncomingDisposition 在入站落库后登记逐消息处置台账。
-// 群聊以 group_id 为会话根，单聊以 conversation_id / 稳定 SenderID 为根；
-// 缺任一身份均 fail-closed，不把猜测的消息塞进回复水位。
 func ensureIncomingDisposition(
 	ctx context.Context,
 	svc *ConversationDispositionService,
@@ -54,7 +51,6 @@ func ensureIncomingDisposition(
 	})
 }
 
-// incomingDispositionRef 从权威入站元数据还原逐消息台账定位键。
 func incomingDispositionRef(in *IncomingContext) (ConversationDispositionRef, error) {
 	if in == nil {
 		return ConversationDispositionRef{}, ErrConversationDispositionScope
@@ -82,7 +78,6 @@ func incomingDispositionRef(in *IncomingContext) (ConversationDispositionRef, er
 	}, nil
 }
 
-// markIncomingDisposition 在投递出口更新逐消息状态；台账缺失时只记日志，不改变投递决策。
 func markIncomingDisposition(
 	ctx context.Context,
 	svc *ConversationDispositionService,
@@ -100,8 +95,6 @@ func markIncomingDisposition(
 	return err
 }
 
-// incomingDispositionBlind 从已构建的上下文快照取 scope hash 作为逐消息台账的关联键。
-// 快照未装配时由调用方按 scope 确定性派生，避免使用可变昵称。
 func incomingDispositionBlind(in *IncomingContext, view *agentcontext.AgentConversationContext) string {
 	if view != nil && view.LLMConversation.ScopeHash != "" {
 		return view.LLMConversation.ScopeHash
