@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// hubIngressVisibility 是入站消息落 hub 时的权威可见性证明。
-// 群聊只使用 group_id 作为 audience 根；私聊只使用稳定 ID，绝不使用昵称。
 type hubIngressVisibility struct {
 	Visibility string
 	Audience   []string
@@ -56,8 +54,6 @@ func hubIngressVisibilityFromEvent(event *model.MessageEvent) hubIngressVisibili
 	return result
 }
 
-// hubIngressBusLLMSessionID 优先使用消息总线提供的 canonical key；总线缺失时
-// 由服务端按权威 scope 确定性派生一次，保证同群跨会话/跨成员仍复用同一条链。
 func hubIngressBusLLMSessionID(ctx context.Context, accountID string, event *model.MessageEvent) string {
 	if event != nil {
 		if v := strings.TrimSpace(event.BusLLMSessionID); v != "" {
@@ -90,8 +86,6 @@ func hubIngressBusLLMSessionID(ctx context.Context, accountID string, event *mod
 	return identity.BusLLMSessionID
 }
 
-// hubIngressAuthorityExtraFromEvent 返回只能由服务端写入 hub.Extra 的权威键。
-// 客户端自称值已在 channelgw 层拒绝，这里再次覆盖，避免旧调用方带入不可信值。
 func hubIngressAuthorityExtraFromEvent(ctx context.Context, accountID string, event *model.MessageEvent) model.JSONMap {
 	result := model.JSONMap{}
 	if event == nil {
