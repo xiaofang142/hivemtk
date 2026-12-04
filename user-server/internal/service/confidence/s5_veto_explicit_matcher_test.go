@@ -14,7 +14,6 @@ var testExplicitKeywords = []string{
 	"真人", "找人",
 }
 
-// TestMain 注入显式关键词匹配 fixture（替代历史包内清单）
 func TestMain(m *testing.M) {
 	SetExplicitKeywordMatcher(func(content string) bool {
 		lower := strings.ToLower(content)
@@ -28,7 +27,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestVetoExplicit_MatcherNotInjectedNilSafe 未注入时不应 panic（防御性）
 func TestVetoExplicit_MatcherNotInjectedNilSafe(t *testing.T) {
 	prev := explicitKeywordMatcher
 	explicitKeywordMatcher = nil
@@ -42,7 +40,6 @@ func TestVetoExplicit_MatcherNotInjectedNilSafe(t *testing.T) {
 	}
 }
 
-// TestSetExplicitKeywordMatcher_NilIgnored nil 注入必须被忽略（防止误清空）
 func TestSetExplicitKeywordMatcher_NilIgnored(t *testing.T) {
 	prev := explicitKeywordMatcher
 	defer func() { explicitKeywordMatcher = prev }()

@@ -40,7 +40,6 @@ func (r *rfmRuleCustomers) List(_ context.Context, page, size int, _ string) ([]
 	return r.items[start:end], int64(len(r.items)), nil
 }
 
-// 两个真实计算入口使用相同的零到一百分映射，保存值也必须一致。
 func TestRFMComposite_RealCalculationPaths(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -81,7 +80,6 @@ func TestRFMComposite_RealCalculationPaths(t *testing.T) {
 	}
 }
 
-// 原始指标应服从注入时钟，无消费不能伪装为当天消费。
 func TestRFMRawMetrics_FrozenClockAndNoOrders(t *testing.T) {
 	now := time.Date(2020, 1, 10, 12, 0, 0, 0, time.UTC)
 	svc := NewCustomerRFMServiceWithRepos(&stubRFMRepo{}, nil, newStubOrderRepo([]*model.Order{{ID: "order", Price: "100", CreateTime: now.Add(-48 * time.Hour).Unix()}}, nil), nil)
@@ -97,7 +95,6 @@ func TestRFMRawMetrics_FrozenClockAndNoOrders(t *testing.T) {
 	}
 }
 
-// 在真实规则仓储中读取当前租户规则，一轮计算固定快照，故障不得降级为默认值。
 func TestRFMComputeAll_ActiveTenantRuleAndReadFailure(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)

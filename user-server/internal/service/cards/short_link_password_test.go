@@ -12,7 +12,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/bcrypt"
 )
 
-// nil/空模型保持原有无密码语义；空密码 hash 不产生占位摘要。
 func TestShortLinkAccessPassword_NilAndEmpty(t *testing.T) {
 	for _, link := range []*model.ShortLink{nil, {}} {
 		if hasShortLinkAccessPassword(link) {
@@ -32,7 +31,6 @@ func TestShortLinkAccessPassword_NilAndEmpty(t *testing.T) {
 	}
 }
 
-// bcrypt 三种既有前缀及旧明文都须保留正反例，纯校验不能原地升级或改写。
 func TestShortLinkAccessPassword_BcryptAndLegacy(t *testing.T) {
 	const raw = "short-link-password-test"
 	hash, err := hashShortLinkAccessPassword(raw)
@@ -72,7 +70,6 @@ func TestShortLinkAccessPassword_BcryptAndLegacy(t *testing.T) {
 	}
 }
 
-// 复用现有短链服务 DB 夹具：失败不升级/不计点击，成功立即回写 bcrypt，后续不重复哈希。
 func TestShortLinkAccessPassword_LegacySuccessUpgradesStoredPassword(t *testing.T) {
 	database := setupShortLinkServiceTestDB(t)
 	svc := newTestShortLinkService(database)
