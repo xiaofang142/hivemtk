@@ -32,7 +32,7 @@ func (c *InboxController) GenerateConversationSummary(ctx *gin.Context) {
 	case errors.Is(err, service.ErrInboxSummaryNoText):
 		response.Error(ctx, http.StatusUnprocessableEntity, "没有可总结的文字消息")
 	case errors.Is(err, service.ErrInboxSummaryUnavailable):
-		response.Error(ctx, http.StatusServiceUnavailable, "本地总结服务暂不可用")
+		response.Error(ctx, http.StatusServiceUnavailable, "摘要服务暂不可用")
 	default:
 		writeScopedError(ctx, err)
 	}

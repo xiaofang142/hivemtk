@@ -35,7 +35,10 @@
       v-else
       class="summary-scroll"
     >
-      <article class="summary-poster">
+      <article
+        ref="posterElement"
+        class="summary-poster"
+      >
         <header class="poster-header">
           <div class="poster-copy">
             <p class="poster-kicker">
@@ -146,13 +149,27 @@
       </article>
     </div>
     <template #footer>
+      <p
+        v-if="exportFailed"
+        role="alert"
+      >
+        {{ t('inboxT10.summary.pngFailed') }}
+      </p>
+      <el-button
+        v-if="poster"
+        :icon="Download"
+        @click="downloadMarkdown"
+      >
+        {{ t('inboxT10.summary.downloadMarkdown') }}
+      </el-button>
       <el-button
         v-if="poster"
         type="primary"
         :icon="Download"
-        @click="downloadSummary"
+        :loading="exportingPng"
+        @click="downloadPng"
       >
-        {{ t('inboxT10.summary.download') }}
+        {{ t('inboxT10.summary.downloadPng') }}
       </el-button>
       <el-button @click="emit('update:modelValue', false)">
         {{ t('inboxT10.summary.close') }}
@@ -174,6 +191,9 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 const { t, locale } = useI18n()
 const poster = ref(null)
+const posterElement = ref(null)
+const exportingPng = ref(false)
+const exportFailed = ref(false)
 const loading = ref(false)
 const status = ref(0)
 let summaryRequest
@@ -262,24 +282,46 @@ function summaryMarkdown() {
   return lines.join('\n')
 }
 
-function summaryFileName() {
+function summaryFileName(extension) {
   const now = new Date()
   const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
   const baseName = (poster.value?.title || t('inboxT10.summary.title'))
     .replace(/[\\/:*?"<>|\s]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
-  return `${baseName || 'conversation-summary'}-${stamp}.md`
+  return `${baseName || 'conversation-summary'}-${stamp}.${extension}`
 }
 
-function downloadSummary() {
+function downloadMarkdown() {
   const markdown = summaryMarkdown()
   if (!markdown) return
   const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+  downloadBlob(blob, 'md')
+}
+
+async function downloadPng() {
+  const element = posterElement.value
+  if (!element || exportingPng.value) return
+  exportingPng.value = true
+  exportFailed.value = false
+  try {
+    const { toBlob } = await import('html-to-image')
+    const image = await toBlob(element, { pixelRatio: 2, skipFonts: true })
+    if (posterElement.value !== element) return
+    if (image) downloadBlob(image, 'png')
+    else exportFailed.value = true
+  } catch {
+    if (posterElement.value === element) exportFailed.value = true
+  } finally {
+    if (posterElement.value === element) exportingPng.value = false
+  }
+}
+
+function downloadBlob(blob, extension) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = summaryFileName()
+  link.download = summaryFileName(extension)
   document.body.appendChild(link)
   link.click()
   link.remove()
@@ -290,6 +332,8 @@ async function generateSummary() {
   summaryRequest?.abort()
   summaryRequest = undefined
   poster.value = null
+  exportingPng.value = false
+  exportFailed.value = false
   status.value = 0
   loading.value = props.modelValue && !!props.conversationId
   if (!loading.value) return

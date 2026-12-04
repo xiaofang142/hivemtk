@@ -179,18 +179,11 @@ const (
 //   - profile=dev 选最轻量模型；profile=prod 选效果/硬件平衡；但 embedding 维度必须 1024。
 //   - 三级回落：配置文件 inference.* > 环境变量 > 内置本地默认。
 type InferenceConfig struct {
-	Profile      string                      `yaml:"profile" json:"profile"`
-	Embedding    InferenceEmbeddingConfig    `yaml:"embedding" json:"embedding"`
-	Rerank       InferenceRerankConfig       `yaml:"rerank" json:"rerank"`
-	LLM          InferenceLLMConfig          `yaml:"llm" json:"llm"`
-	InboxSummary InboxSummaryInferenceConfig `yaml:"inbox_summary" json:"inbox_summary"`
-	Tier         InferenceTierConfig         `yaml:"tier" json:"tier"`
-}
-
-type InboxSummaryInferenceConfig struct {
-	BaseURL string `yaml:"base_url" json:"base_url"`
-	Model   string `yaml:"model" json:"model"`
-	APIKey  string `yaml:"api_key" json:"-"`
+	Profile   string                   `yaml:"profile" json:"profile"`
+	Embedding InferenceEmbeddingConfig `yaml:"embedding" json:"embedding"`
+	Rerank    InferenceRerankConfig    `yaml:"rerank" json:"rerank"`
+	LLM       InferenceLLMConfig       `yaml:"llm" json:"llm"`
+	Tier      InferenceTierConfig      `yaml:"tier" json:"tier"`
 }
 
 // InferenceTierConfig 推理降级档配置（C2）。

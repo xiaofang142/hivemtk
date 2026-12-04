@@ -16,11 +16,11 @@
   "naturalSeq": "自然序号",
   "summary": {
     "title": "综合聊天摘要",
-    "guide": "打开一对一或群聊会话，点击会话顶部的「综合聊天摘要」生成摘要，并可下载保存。",
+    "guide": "打开单聊或群聊，点击「综合聊天摘要」即可使用系统 AI 模型生成摘要，下载 PNG 海报或 Markdown 文本。",
     "loading": "正在整理聊天记录，生成总结海报…",
     "empty": "此会话暂无聊天记录。",
     "noText": "最近的记录没有可总结的文字消息。",
-    "unavailable": "本地总结服务暂不可用，请稍后重试。",
+    "unavailable": "摘要服务暂不可用，请稍后重试。",
     "failed": "生成总结失败，请重试。",
     "forbidden": "无法访问此会话的聊天记录。",
     "retry": "重试",
@@ -38,7 +38,9 @@
     "headline": "一句话总结",
     "noHighlights": "暂无可提取内容",
     "messageCount": "{count} 条",
-    "download": "下载摘要",
+    "downloadPng": "下载 PNG 海报",
+    "downloadMarkdown": "下载 Markdown",
+    "pngFailed": "PNG 导出失败，请重新下载。",
     "close": "关闭"
   }
 }
