@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// TestRagHealthCacheTenant 钉住 RAG 健康度缓存按租户 + 时间窗口分格。
-// 全程纯内存：预置两条 entry，靠“未预置的租户/窗口必然穿透到 nil repo 报错”证明不串格。
 func TestRagHealthCacheTenant(t *testing.T) {
 	ctx21 := tenant.WithTenantID(context.Background(), 21)
 	ctx22 := tenant.WithTenantID(context.Background(), 22)
@@ -54,7 +52,6 @@ func TestRagHealthCacheTenant(t *testing.T) {
 		t.Fatalf("tenant 22 got score %d, want its own cached 55", r22.Score)
 	}
 
-	// 未预置的租户 / 不同窗口必须穿透；repo 为 nil 时 GetHealth 报确定性错误。
 	if _, err := svc.GetHealthCached(ctx23, time.Hour); err == nil {
 		t.Error("tenant 23 must not hit tenant 21/22 cache entry")
 	}
@@ -62,7 +59,6 @@ func TestRagHealthCacheTenant(t *testing.T) {
 		t.Error("different window must not hit the 1h cache entry")
 	}
 
-	// 手工构造（cache 为 nil）的服务不做前置初始化时也必须可用。
 	bare := &RagHealthService{}
 	_, _ = bare.GetHealthCached(ctx21, time.Hour)
 	if bare.cache == nil {
@@ -70,7 +66,6 @@ func TestRagHealthCacheTenant(t *testing.T) {
 	}
 }
 
-// TestRagHealthCacheTenant_Static 静态钉住实现：键含租户与窗口，单一 s.cached 字段已消失。
 func TestRagHealthCacheTenant_Static(t *testing.T) {
 	src, err := os.ReadFile("rag_health.go")
 	if err != nil {

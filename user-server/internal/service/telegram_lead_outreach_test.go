@@ -21,8 +21,6 @@ func dmOutreachTestCleanup(t *testing.T, accountID string, userID int64, groupID
 	}
 }
 
-// TestDMOutreachCooldown_FirstAllowed_SecondBlocked
-// R-3b: DM 触达双层冷却之第二层——首次放行，冷却窗口内第二次被拦截
 func TestDMOutreachCooldown_FirstAllowed_SecondBlocked(t *testing.T) {
 	ctx := context.Background()
 	svc := &TelegramDMOutreachService{}
@@ -47,9 +45,6 @@ func TestDMOutreachCooldown_FirstAllowed_SecondBlocked(t *testing.T) {
 	}
 }
 
-// TestTriggerDMOutreach_DMKeySetOnFirstCall
-// R-3b: 完整调用链验证——首次 TriggerDMOutreach 落下 DM 冷却 key，
-// 第二次同 (账号,用户,群) 调用在冷却层被拦截
 func TestTriggerDMOutreach_DMKeySetOnFirstCall(t *testing.T) {
 	ctx := context.Background()
 	ws := &WebhookService{}

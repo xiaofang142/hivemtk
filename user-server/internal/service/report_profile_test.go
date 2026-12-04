@@ -23,7 +23,6 @@ func profileReportResult(t *testing.T, customerID, industry, evidenceRef string,
 	return &CustomerAIResult{CustomerID: customerID, PromptVersion: customerAIPromptVersion, Suggestions: []AISuggestion{sug}}
 }
 
-// TestProfileReportFiltersAndEvidence 报告按账号/行业/阶段筛选，且每条结论带可回查引用；无引用不伪装已证实。
 func TestProfileReportFiltersAndEvidence(t *testing.T) {
 	rows := []ProfileReportSource{
 		{Customer: &model.Customer{ID: "c-1", SourceAccountID: "acc-1", Industry: "电子", Name: "甲"}, Stage: "lead", Result: profileReportResult(t, "c-1", "电子", "industry", false)},
@@ -46,14 +45,12 @@ func TestProfileReportFiltersAndEvidence(t *testing.T) {
 	if report.Version != "v1" || report.GeneratedAt.IsZero() {
 		t.Fatalf("报告缺生成时间/版本：%+v", report)
 	}
-	// 撤权/空交集：账号不匹配时不返回任何行，也不泄露其他账号结论。
 	empty, err := BuildProfileReport(ProfileReportInput{Accounts: []string{"acc-x"}, Sources: rows})
 	if err != nil || empty.Count != 0 {
 		t.Fatalf("空交集应返回空报告：count=%d err=%v", empty.Count, err)
 	}
 }
 
-// TestProfileReportDegradedConclusion 无证据结论在报告里必须标 degraded，不得写成已证实画像。
 func TestProfileReportDegradedConclusion(t *testing.T) {
 	report, err := BuildProfileReport(ProfileReportInput{Sources: []ProfileReportSource{{
 		Customer: &model.Customer{ID: "c-9", Name: "丁"}, Stage: "lead",
@@ -71,7 +68,6 @@ func TestProfileReportDegradedConclusion(t *testing.T) {
 	}
 }
 
-// TestProfileReportRestrictedDownload 下载重验当前权限：创建者/范围/过期/跨租户均需拒绝。
 func TestProfileReportRestrictedDownload(t *testing.T) {
 	store := NewProfileReportStore()
 	report, _ := BuildProfileReport(ProfileReportInput{
@@ -114,7 +110,6 @@ func TestProfileReportRestrictedDownload(t *testing.T) {
 	}
 }
 
-// TestProfileReportFileFormats 复用 11/12 文件格式：真 xlsx 与 CSV，含证据列且敏感字段已脱敏。
 func TestProfileReportFileFormats(t *testing.T) {
 	report := &ProfileReport{
 		Version: "v1", GeneratedAt: time.Unix(1700000000, 0).UTC(), Count: 1,

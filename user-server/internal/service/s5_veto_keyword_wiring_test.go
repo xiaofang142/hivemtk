@@ -7,9 +7,6 @@ import (
 	confidencesvc "hivemtk-user/internal/service/confidence"
 )
 
-// TestVetoExplicit_SingleSourceWiring S-5 端到端接线回归：
-// confidence.VetoExplicit 经 init 注入消费 nlp_keywords 导出匹配函数
-// （Transfer ∪ Explicit 单一来源，含 N-2 否定窗口），包内不再有第二份清单。
 func TestVetoExplicit_SingleSourceWiring(t *testing.T) {
 	chain := confidencesvc.NewVetoChain()
 
@@ -38,8 +35,6 @@ func TestVetoExplicit_SingleSourceWiring(t *testing.T) {
 	}
 }
 
-// TestNLPKeywordsIsSingleSource 验证 nlp_keywords 词表覆盖历史两份清单的并集，
-// 确保单源化后无关键词遗漏。
 func TestNLPKeywordsIsSingleSource(t *testing.T) {
 	union := map[string]bool{}
 	for _, kw := range append(NLPKeywords.Transfer, NLPKeywords.Explicit...) {
