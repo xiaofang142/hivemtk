@@ -6,8 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LeadEvidenceSnapshot 真实消息证据快照（LM-12）。
-// 只收真实 hub 行的 MsgID，合成 history_N / 伪造 ID 不属于快照，不能作为结论引用。
 type LeadEvidenceSnapshot struct {
 	Messages  []model.MessageHub
 	byID      map[string]bool
@@ -33,7 +31,6 @@ func NewLeadEvidenceSnapshot(hubs []model.MessageHub) *LeadEvidenceSnapshot {
 	return s
 }
 
-// ReferencesValid 引用必须全部属于授权快照；空引用/合成 ID/伪造 ID 一律拒绝。
 func (s *LeadEvidenceSnapshot) ReferencesValid(ids []string) bool {
 	if s == nil || len(ids) == 0 {
 		return false
@@ -47,7 +44,6 @@ func (s *LeadEvidenceSnapshot) ReferencesValid(ids []string) bool {
 	return true
 }
 
-// RealMessageIDs 快照内全部真实消息 ID（排除合成 history_N），用于证据落库与引用校验。
 func (s *LeadEvidenceSnapshot) RealMessageIDs() []string {
 	if s == nil {
 		return nil
