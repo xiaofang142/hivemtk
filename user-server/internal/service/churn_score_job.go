@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/service/churn"
 )
 
-// ChurnScoreService 周批流失评分
 type ChurnScoreService struct {
 	repo *repository.ChurnScoreRepository
 
@@ -23,13 +22,11 @@ type ChurnScoreService struct {
 	horizonDays float64
 }
 
-// ChurnCustomerStats 单客户购买时间戳聚合（中间态，单位秒时间戳）
 type ChurnCustomerStats struct {
 	CustomerKey string
 	PurchaseAts []time.Time
 }
 
-// NewChurnScoreService 构造
 func NewChurnScoreService(repo *repository.ChurnScoreRepository) *ChurnScoreService {
 	return &ChurnScoreService{
 		repo:        repo,
@@ -38,7 +35,6 @@ func NewChurnScoreService(repo *repository.ChurnScoreRepository) *ChurnScoreServ
 	}
 }
 
-// ComputeAll 全量重算并 upsert。返回写入行数。
 func (s *ChurnScoreService) ComputeAll(ctx context.Context) (int, error) {
 	statsList, err := s.statsFn(ctx)
 	if err != nil {
@@ -115,7 +111,6 @@ func defaultChurnStatsQuery(ctx context.Context) ([]ChurnCustomerStats, error) {
 	return nil, nil
 }
 
-// ChurnScoreCron 周批调度（每周一 05:00 CST，避开 RFM 04:00 高峰）
 type ChurnScoreCron struct {
 	svc *ChurnScoreService
 

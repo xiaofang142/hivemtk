@@ -31,7 +31,6 @@ func newWechatVerifyService(t *testing.T, accounts ...*model.WechatAccount) *Web
 	return NewWebhookService()
 }
 
-// 通用 Verify 已退役 provider 验签；公开入口仍须先通过 controller 身份闸。
 func TestVerify_Wechat_ProviderSecretNotRequired(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "false")
 	svc := &WebhookService{}
@@ -43,7 +42,6 @@ func TestVerify_Wechat_ProviderSecretNotRequired(t *testing.T) {
 	}
 }
 
-// 旧开关不再影响通用 Verify；专用握手 helper 保留自己的算法契约。
 func TestVerify_Wechat_RetiredProviderFlagDoesNotAffectVerify(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
 
@@ -59,7 +57,6 @@ func TestVerify_Wechat_RetiredProviderFlagDoesNotAffectVerify(t *testing.T) {
 	}
 }
 
-// 独立 verifyWechat helper 仍必须验证合法/伪造摘要，不能随 provider 入口退役而删掉。
 func TestVerifyWechatHelper_ConfiguredTokenPasses(t *testing.T) {
 	svc := newWechatVerifyService(t, &model.WechatAccount{
 		ID: 3, AppID: "wx1", AppSecret: "sec", Token: "my-t" + "oken", Status: "active",
@@ -94,7 +91,6 @@ func TestVerifyWechatHelper_ConfiguredTokenPasses(t *testing.T) {
 	}
 }
 
-// TestGetWechatSecrets_FallbackFirstActive accountID 无法定位时回退第一个 active 账号
 func TestGetWechatSecrets_FallbackFirstActive(t *testing.T) {
 	svc := newWechatVerifyService(t, &model.WechatAccount{
 		ID: 5, AppID: "wx2", AppSecret: "sec", Token: "fal" + "lbac" + "k-token", Status: "active",

@@ -17,10 +17,6 @@ type WhatsAppTemplateService struct {
 	repo *repository.WhatsappTemplateRepository
 }
 
-// NewWhatsAppTemplateService 创建模板服务。
-//
-// 五层架构 §3.2：本构造器不接 DB 句柄——仓储自带全局构造器
-// （repository.NewWhatsappTemplateRepository），连接在 repository 层解析。
 func NewWhatsAppTemplateService() *WhatsAppTemplateService {
 	return &WhatsAppTemplateService{repo: repository.NewWhatsappTemplateRepository()}
 }
