@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// TestIngress_DiscardRuleStopsPipeline discard 规则：不落库、不触发 AI、必须留审计。
 func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
 	ctx := context.Background()
@@ -75,7 +74,6 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 	}
 }
 
-// TestIngress_RouteRuleIDRecorded 非 discard 规则命中时仍走原路径，但结果要带规则 id（可观测）。
 func TestIngress_RouteRuleIDRecorded(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
 	ctx := context.Background()
@@ -118,7 +116,6 @@ func TestIngress_RouteRuleIDRecorded(t *testing.T) {
 	}
 }
 
-// TestIngress_NoRuleKeepsLegacyBehavior 无规则租户的行为必须与接线前一致：正常接收。
 func TestIngress_NoRuleKeepsLegacyBehavior(t *testing.T) {
 	testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
 	svc := NewInboxIngressService()
@@ -143,7 +140,6 @@ func TestIngress_NoRuleKeepsLegacyBehavior(t *testing.T) {
 	}
 }
 
-// TestChannelRouteRule_TenantIsolation 仓储层租户隔离：A 租户读不到 B 租户规则。
 func TestChannelRouteRule_TenantIsolation(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.ChannelRouteRule{})
 	ctx := context.Background()
@@ -167,7 +163,6 @@ func TestChannelRouteRule_TenantIsolation(t *testing.T) {
 			t.Fatalf("A 租户列表出现越界行：%+v", r)
 		}
 	}
-	// 跨租户改/删必须命中 0 行
 	if err := repo.Upsert(ctx, 12, &model.ChannelRouteRule{ID: a.ID, Channel: "hacked"}); err == nil {
 		t.Fatal("B 租户不应能改 A 租户的规则")
 	}

@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 平台公告输入卫生（2026-11-15 xapptool 会话实证）：公告不是客户发言——
-// 不触发 AI、不进下行队列、IsAIReply 不误标。回复策略（是否应答）由 LLM 判断。
 func TestIsPlatformSystemNotice(t *testing.T) {
 	cases := []struct {
 		name string
@@ -35,15 +33,12 @@ func TestIsPlatformSystemNotice(t *testing.T) {
 	}
 }
 
-// 公告不触发 AI（TriggerInboundAI 早退，绑定门之前）。
 func TestTriggerInboundAI_PlatformNoticeSkipped(t *testing.T) {
 	svc := NewWebhookService()
-	// 无 orchestrator/fastpath 依赖：公告早退在一切下游之前，调用不 panic 即通过
 	svc.TriggerInboundAI(context.Background(), "xiaohongshu", "acct", "conv", "cust",
 		"evt-notice-1", "对方关注或回复你之前，24小时内最多只能发1条文字消息")
 }
 
-// 批次路径 interceptInbound 同样拦公告（留痕不触发）。
 func TestInterceptInbound_PlatformNoticeBlocked(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.MessageHub{})
 	db.SetTestDB(database)
