@@ -11,8 +11,6 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// TestOneBotWSManagerReconnectReplaces 同 self_id 重连必须顶掉旧连接，
-// 且 Unregister 只能移除表内当前连接（旧连接断开不能误删新连接）。
 func TestOneBotWSManagerReconnectReplaces(t *testing.T) {
 	mgr := newOneBotWSManager()
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -57,12 +55,10 @@ func TestOneBotWSManagerReconnectReplaces(t *testing.T) {
 	if !mgr.Connected(2) {
 		t.Fatal("新连接未登记")
 	}
-	// 旧连接应已被服务端关闭：读会很快出错。
 	_ = first.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, _, err := first.ReadMessage(); err == nil {
 		t.Fatal("旧连接未被关闭")
 	}
-	// 旧连接迟到注销不得删掉新连接。
 	mgr.Unregister(1, c1)
 	if !mgr.Connected(2) {
 		t.Fatal("旧连接注销误删了新连接")

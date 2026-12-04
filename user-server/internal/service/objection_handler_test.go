@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestClassify_ConfidenceGrading 置信度按规则命中证据分级：
-// 命中该类别关键词数 >= 2 → 0.90；恰好 1 个 → 0.70；兜底 other → 0.40
 func TestClassify_ConfidenceGrading(t *testing.T) {
 	s := &ObjectionHandlerService{}
 	ctx := context.Background()
@@ -36,7 +34,6 @@ func TestClassify_ConfidenceGrading(t *testing.T) {
 	}
 }
 
-// TestClassify_SignatureUnchanged 对外 Classify 签名保持二元返回（controller 依赖）
 func TestClassify_SignatureUnchanged(t *testing.T) {
 	s := &ObjectionHandlerService{}
 	cat, name := s.Classify(context.Background(), "太贵了，能便宜点吗")
@@ -48,7 +45,6 @@ func TestClassify_SignatureUnchanged(t *testing.T) {
 	}
 }
 
-// TestHandle_ConfidenceInResponse Handle 响应中 Confidence 不再硬编码 0.85
 func TestHandle_ConfidenceInResponse(t *testing.T) {
 	s := &ObjectionHandlerService{scriptRepo: nil}
 	resp, err := s.Handle(context.Background(), HandleRequest{Text: "太贵了，能不能便宜点、打个折扣"})

@@ -24,7 +24,6 @@ func (s *OrderService) CreateOrder(ctx context.Context, order model.Order) (*mod
 	return &order, nil
 }
 
-// CreateOrderFromRequest 接收 *model.Order,内部补全默认值后入库
 func (s *OrderService) CreateOrderFromRequest(ctx context.Context, order *model.Order) (*model.Order, error) {
 	if order == nil {
 		return nil, errors.New("订单不能为空")
@@ -38,7 +37,6 @@ func (s *OrderService) CreateOrderFromRequest(ctx context.Context, order *model.
 	return order, nil
 }
 
-// GetOrderByID 按字符串 UUID 查询订单
 func (s *OrderService) GetOrderByID(ctx context.Context, id string) (*model.Order, error) {
 	return s.repo.GetByStringID(ctx, id)
 }
@@ -47,7 +45,6 @@ func (s *OrderService) GetOrderList(ctx context.Context, page int, limit int) ([
 	return s.repo.GetOrderList(ctx, page, limit)
 }
 
-// CancelOrder 取消订单(仅 pending 状态可取消,其他返回错误)
 func (s *OrderService) CancelOrder(ctx context.Context, id string, reason string) error {
 	order, err := s.repo.GetByStringID(ctx, id)
 	if err != nil {
@@ -74,7 +71,6 @@ func (s *OrderService) UpdateOrderStatusById(ctx context.Context, id string, sta
 	return s.repo.UpdateOrderStatusById(ctx, id, status)
 }
 
-// UpdateOrder 更新订单信息
 func (s *OrderService) UpdateOrder(ctx context.Context, order *model.Order) error {
 	return s.repo.Update(ctx, order)
 }

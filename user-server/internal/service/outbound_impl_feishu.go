@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// outboundFeishu 是渠道 Feishu 的出站实现（specs/024 D1：自 sendOutbound 原样搬迁，行为不变）。
 func (s *WebhookService) outboundFeishu(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
 	if s.feishuIntegration == nil {
 		s.feishuIntegration = s.integrations.feishu()
@@ -36,7 +35,6 @@ func (s *WebhookService) outboundFeishu(ctx context.Context, channel WebhookChan
 	} else {
 		sent = true
 	}
-	// 富卡片随行下发（card.show 等工具产出），映射为飞书 interactive 卡片
 	for _, card := range cards {
 		cardJSON, merr := feishuCardToInteractiveJSON(&card)
 		if merr != nil {
@@ -50,8 +48,6 @@ func (s *WebhookService) outboundFeishu(ctx context.Context, channel WebhookChan
 			continue
 		}
 		sent = true
-		// 飞书卡片按钮的回调事件（card.action.trigger）尚未接线（025 平台批）；
-		// 这里先登记，保证回执 id / 动作集合可查，到期由 T211 worker 收口。
 		s.registerCardInteraction(ctx, ChannelFeishu, accountID, platformMsgID, interactionID, card, hubMsg)
 	}
 	return
