@@ -2,7 +2,6 @@ package service
 
 import "testing"
 
-// CRM-19：业务字典校验——停用项不可用于新写入，历史值保留展示并归一，不静默丢弃。
 func TestCRMExtension_DictionaryValidation(t *testing.T) {
 	d := CRMBusinessDictionary{{Code: "A", Enabled: true}, {Code: "B", Enabled: false}}
 	if !d.AllowsNew("A") || d.AllowsNew("B") {
@@ -13,7 +12,6 @@ func TestCRMExtension_DictionaryValidation(t *testing.T) {
 	}
 }
 
-// CRM-20/21：账号视图来源契约与跨账号检索——全量分页与当前页分开，来源带账号作用域。
 func TestCRMExtension_SourceAndPagination(t *testing.T) {
 	p := CRMSearchPage{Page: 2, PageSize: 50, Total: 120, Items: 50}
 	if p.TotalAll() != 120 || p.TotalOnPage() != 50 {
@@ -25,7 +23,6 @@ func TestCRMExtension_SourceAndPagination(t *testing.T) {
 	}
 }
 
-// CRM-22/23：员工助手受限只读工具 + 行动草稿——默认只读、外发走审批，不自动联系客户。
 func TestCRMExtension_AssistantToolGuard(t *testing.T) {
 	if (CRMAssistantToolGuard{Name: "query_customers", ReadOnly: true}).Allowed() != true {
 		t.Fatal("只读查询工具应允许")

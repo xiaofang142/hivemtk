@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// TestComplianceUsageTenant 钉住合规日上限计数键按租户隔离。
 func TestComplianceUsageTenant(t *testing.T) {
 	ctx21 := tenant.WithTenantID(context.Background(), 21)
 	ctx22 := tenant.WithTenantID(context.Background(), 22)
@@ -26,7 +25,6 @@ func TestComplianceUsageTenant(t *testing.T) {
 	if got := complianceUsageKey(ctx21, "cn", "edu", in); got != k21 {
 		t.Fatalf("usage key must be stable: got %q, want %q", got, k21)
 	}
-	// 原有维度仍参与键，避免不同渠道/客户被折叠。
 	other := in
 	other.Channel = "email"
 	if complianceUsageKey(ctx21, "cn", "edu", other) == k21 {
@@ -34,7 +32,6 @@ func TestComplianceUsageTenant(t *testing.T) {
 	}
 }
 
-// TestComplianceUsageTenant_Static 静态钉住：键函数吃 ctx，三个调用点都传 ctx。
 func TestComplianceUsageTenant_Static(t *testing.T) {
 	src, err := os.ReadFile("reach_compliance_policy.go")
 	if err != nil {
