@@ -13,9 +13,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// AgentContextFacts 是从权威业务源读取、经分级后注入统一 ContextView 的事实。
-// 这里只放最小必要信息：画像/线索/共享备注/长期摘要/群成员；任何未知来源或
-// 未确认建议都降级，不允许在模型输入中冒充既成事实。
 type AgentContextFacts struct {
 	Customer       *agentcontext.CustomerContext
 	Lead           *agentcontext.LeadContext
@@ -24,8 +21,6 @@ type AgentContextFacts struct {
 	Participants   []agentcontext.Participant
 }
 
-// ContextFactProvider 在编排器入口装配；返回 error 时本轮不得构造 ContextView，
-// 防止缺事实的上下文被当作已验证视图放行。
 type ContextFactProvider interface {
 	Load(ctx context.Context, in *IncomingContext, sessionID string, now time.Time) (*AgentContextFacts, error)
 }
@@ -54,7 +49,6 @@ type defaultAgentContextFactsProvider struct {
 	leads          contextFactLeadRepo
 }
 
-// NewAgentContextFactsProvider 用窄接口构造生产事实 provider；仓库实现由装配层注入。
 func NewAgentContextFactsProvider(
 	customerLookup contextFactCustomerLookup,
 	memoryRepo contextFactMemoryRepo,

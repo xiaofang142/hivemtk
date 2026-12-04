@@ -10,13 +10,8 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// D-01 回归：预设渠道是跨租户全局模板（tenant_id=0），账号属于具体租户。
-// ChannelForAccount 必须回退全局模板，否则线索发掘等调用方会把所有预设渠道
-// 判成“渠道身份无法自证”。
 func TestChannelForAccount_FallsBackToGlobalPreset(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
-	// channels.tenant_id 的 GORM 默认标签是 1；全局模板必须显式写 0，
-	// 与 migrations/100 的 INSERT 口径一致。
 	var chID uint
 	if err := database.Raw(`INSERT INTO channels (tenant_id, name, code, type, enabled)
 		VALUES (0, 'TikTok', 'tiktok', 'dm', true) RETURNING id`).Scan(&chID).Error; err != nil {
@@ -44,7 +39,6 @@ func TestChannelForAccount_FallsBackToGlobalPreset(t *testing.T) {
 	}
 }
 
-// 租户自己的渠道行优先于全局模板，回退不得覆盖租户定制。
 func TestChannelForAccount_PrefersTenantOwnedRow(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	if err := database.Exec(`INSERT INTO channels (tenant_id, name, code, type, enabled)
