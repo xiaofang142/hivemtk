@@ -8,8 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// 副作用准入必须复用快照的 EvidenceComplete：只有完整且未降级的命中才放行；
-// 三路全降级、群聚合失败或 ReAct 降级时只保留候选，不触发线索副作用。
 func TestLeadJudgeContext_EvidenceCompleteGate(t *testing.T) {
 	cases := []struct {
 		name string
@@ -88,7 +86,6 @@ func TestLeadJudgeContext_RolePrefixesRemainOriginalMessageData(t *testing.T) {
 	}
 }
 
-// P0-d / D8：历史摘要必须进入判定提示，且声明冲突时以逐条消息为准。
 func TestBuildLeadJudgeSystemPrompt_HistorySummaryIncluded(t *testing.T) {
 	jctx := &LeadJudgeContext{Conversation: &model.ConversationContext{Summary: "客户先问价格，后表示要样品"}}
 	prompt := buildLeadJudgeSystemPrompt(jctx)

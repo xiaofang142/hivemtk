@@ -7,9 +7,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// kb_mcp_admin.go 连接器/MCP 凭证管理服务（L3 controller → L4 service → L5 repository）
-
-// ExternalKBConnectorAdminService 第三方知识库连接器管理。
 type ExternalKBConnectorAdminService struct {
 	repo *repository.ExternalKBConnectorRepo
 }
@@ -40,7 +37,6 @@ func (s *ExternalKBConnectorAdminService) Delete(ctx context.Context, id uint) e
 	return s.repo.Delete(ctx, id)
 }
 
-// McpCredentialAdminService MCP 凭证对管理。
 type McpCredentialAdminService struct {
 	repo *repository.MCPCredentialRepo
 }
