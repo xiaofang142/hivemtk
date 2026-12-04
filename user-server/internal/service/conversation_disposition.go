@@ -21,14 +21,12 @@ var (
 	ErrConversationDispositionInvalidTransition = errors.New("逐消息处置状态转换无效")
 )
 
-// ConversationDispositionScope 限定单聊/群聊根会话；群聊必须使用 group_id 派生后的根 conversation_id。
 type ConversationDispositionScope struct {
 	Platform         string
 	ChannelAccountID uint
 	ConversationID   string
 }
 
-// ConversationDispositionRef 在会话范围内唯一定位一条入站消息。
 type ConversationDispositionRef struct {
 	Platform         string
 	ChannelAccountID uint
@@ -36,7 +34,6 @@ type ConversationDispositionRef struct {
 	MessageID        string
 }
 
-// DispositionTransition 描述一次用户可见状态迁移；replied 必须同时带真实出站 ID 与送达确认。
 type DispositionTransition struct {
 	Status         string
 	ReplyMessageID string
@@ -45,7 +42,6 @@ type DispositionTransition struct {
 	Late           bool
 }
 
-// ConversationDispositionStore 是服务层反向依赖的窄存储口；实现负责租户隔离与 version CAS。
 type ConversationDispositionStore interface {
 	Get(ctx context.Context, tenantID uint, platform string, accountID uint, conversationID, messageID string) (*model.ConversationMessageDisposition, error)
 	Save(ctx context.Context, item *model.ConversationMessageDisposition) error
@@ -145,7 +141,6 @@ func (s *ConversationDispositionService) Transition(ctx context.Context, ref Con
 	return current, nil
 }
 
-// TransitionCurrent 读取当前版本后执行 CAS 迁移，供投递出口在不跨层持有版本时使用。
 func (s *ConversationDispositionService) TransitionCurrent(
 	ctx context.Context,
 	ref ConversationDispositionRef,
@@ -252,7 +247,6 @@ func applyDispositionTransition(item *model.ConversationMessageDisposition, tran
 	}
 }
 
-// ComputeConversationReplyWatermark 仅推进连续且已确认送达的 replied 前缀；merged/skipped 不伪造回复。
 func ComputeConversationReplyWatermark(items []model.ConversationMessageDisposition) string {
 	ordered := append([]model.ConversationMessageDisposition{}, items...)
 	sort.SliceStable(ordered, func(i, j int) bool {
@@ -268,7 +262,6 @@ func ComputeConversationReplyWatermark(items []model.ConversationMessageDisposit
 	return watermark
 }
 
-// DecideLateConversationDisposition 实现“未回复则补、已回复则合并”；超窗未回复消息跳过并留原因。
 func DecideLateConversationDisposition(item model.ConversationMessageDisposition, watermark string, now time.Time, window time.Duration) (DispositionTransition, error) {
 	if window <= 0 {
 		return DispositionTransition{}, errors.New("迟到处置窗口必须大于 0")
