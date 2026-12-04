@@ -30,7 +30,6 @@ func setupLeadScopeStatsDB(t *testing.T) context.Context {
 	return tenant.WithTenantID(context.Background(), 1)
 }
 
-// 受限员工统计只能看到授权账号的判定，空账号历史与未授权账号不泄露。
 func TestLeadScopeStats_Restricted(t *testing.T) {
 	ctx := setupLeadScopeStatsDB(t)
 	repo := repository.NewLeadMiningJudgementRepository()
@@ -44,7 +43,6 @@ func TestLeadScopeStats_Restricted(t *testing.T) {
 	}
 }
 
-// 空授权必须拒绝统计。
 func TestLeadScopeStats_EmptyScopeRejected(t *testing.T) {
 	ctx := setupLeadScopeStatsDB(t)
 	repo := repository.NewLeadMiningJudgementRepository()
@@ -54,7 +52,6 @@ func TestLeadScopeStats_EmptyScopeRejected(t *testing.T) {
 	}
 }
 
-// 管理员正例：全量统计含所有账号。
 func TestLeadScopeStats_Admin(t *testing.T) {
 	ctx := setupLeadScopeStatsDB(t)
 	repo := repository.NewLeadMiningJudgementRepository()

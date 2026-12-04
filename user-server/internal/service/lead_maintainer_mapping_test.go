@@ -2,8 +2,6 @@ package service
 
 import "testing"
 
-// 维护人多账号映射：张三 WX1/WX2，李四 WX3/QQ4，王五 QQ5/TG6；
-// 按来源账号只路由到对应维护人，一人多账号、一账号多维护人均有确定语义。
 func TestLeadMaintainerMapping_BySourceAccount(t *testing.T) {
 	m := LeadMaintainerMap{
 		{Maintainer: "张三", Accounts: []string{"WX1", "WX2"}},
@@ -24,7 +22,6 @@ func TestLeadMaintainerMapping_BySourceAccount(t *testing.T) {
 	}
 }
 
-// 一账号多维护人：全部返回，不取第一个。
 func TestLeadMaintainerMapping_MultipleMaintainers(t *testing.T) {
 	m := LeadMaintainerMap{
 		{Maintainer: "张三", Accounts: []string{"WX1"}},
