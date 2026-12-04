@@ -251,8 +251,6 @@ func TestValidate_GlossaryThenProtection_OrderMatters(t *testing.T) {
 	assert.True(t, foundGlossary, "应记录术语校准")
 }
 
-// TestValidate_SensitiveRedacted 验证内部敏感信息被真正脱敏（[REDACTED]），
-// 而业务令牌（email/价格）仍保留原样。
 func TestValidate_SensitiveRedacted(t *testing.T) {
 	v := NewPostValidator()
 	text := "客户邮箱 support@brand.com 价格 $99.99 身份证 11010119900307123X 银行卡 6222021234567890123 成本价 ¥50"
@@ -277,8 +275,6 @@ func TestValidate_SensitiveRedacted(t *testing.T) {
 	assert.GreaterOrEqual(t, count, 3, "身份证/银行卡/成本价 至少 3 处脱敏")
 }
 
-// TestValidate_RedactExcludesProtectedURL 验证 URL 内的长数字不被误脱敏
-// （保护区间排除机制生效，避免误伤 URL 资源 ID）。
 func TestValidate_RedactExcludesProtectedURL(t *testing.T) {
 	v := NewPostValidator()
 	text := "详见 https://api.example.com/v1/order/6222021234567890123"

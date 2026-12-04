@@ -7,10 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestOrderWebhookAndCustomerLookup_FT 端到端功能测试：
-// 1) Webhook 推送订单 -> 入库(upsert)
-// 2) 再次推送同订单不同状态 -> 验证 upsert(不新增行, 只更新状态)
-// 3) 按客户手机/姓名查询 -> 验证 360 视图可读到且状态已更新、金额单位为分
 func TestOrderWebhookAndCustomerLookup_FT(t *testing.T) {
 	service := setupIntegrationService(t)
 	ctx := context.Background()
