@@ -61,11 +61,6 @@ func (t *MessageTraceCleanupTask) RunOnce(ctx context.Context) (masked int64, nu
 	return masked, nulled, err
 }
 
-// maskAgedBodies 按租户扇出打码。
-//
-// message_trace 是租户表：不带租户绑定的 ctx 在 on 模式会被隔离 callback 拒，
-// 于是这条清理过去在 saas 形态下必然每轮报错、一行都打不掉码（而 off 模式看不出来）。
-// 逐租户执行与 memory 衰减归档同一个口径。
 func (t *MessageTraceCleanupTask) maskAgedBodies(ctx context.Context) (int64, error) {
 	return tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
 		now := t.nowFn()
@@ -101,7 +96,6 @@ func (t *MessageTraceCleanupTask) maskAgedBodies(ctx context.Context) (int64, er
 	})
 }
 
-// nullExpiredBodies 同 maskAgedBodies：按租户扇出后再置 NULL。
 func (t *MessageTraceCleanupTask) nullExpiredBodies(ctx context.Context) (int64, error) {
 	return tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
 		cutoff := t.nowFn().Add(-traceTTLLimitAge)
@@ -153,7 +147,7 @@ func (t *MessageTraceCleanupTask) Stop(ctx context.Context) {
 	}
 	t.stopOnce.Do(func() { close(t.stopCh) })
 	done := make(chan struct{})
-	go func() { t.wg.Wait(); close(done) }() // gospawn-ok: 等待型 helper（wg.Wait→close done，CC-01 白名单），无业务 panic 面
+	go func() { t.wg.Wait(); close(done) }() // gospawn-ok
 	select {
 	case <-done:
 	case <-ctx.Done():

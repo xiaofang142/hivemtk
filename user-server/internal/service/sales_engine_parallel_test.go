@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/pkg/featureflag"
 )
 
-// TestSalesEngine_HandleParallel_NilRequest 测试 nil req 应返回 error
 func TestSalesEngine_HandleParallel_NilRequest(t *testing.T) {
 	e := &SalesEngine{}
 	_, err := e.HandleParallel(context.Background(), nil)
@@ -17,7 +16,6 @@ func TestSalesEngine_HandleParallel_NilRequest(t *testing.T) {
 	}
 }
 
-// TestSalesEngine_HandleParallel_EmptyMessage 测试空 UserMessage 应返回 error
 func TestSalesEngine_HandleParallel_EmptyMessage(t *testing.T) {
 	e := &SalesEngine{}
 	req := &dto.SalesRequest{
@@ -31,7 +29,6 @@ func TestSalesEngine_HandleParallel_EmptyMessage(t *testing.T) {
 	}
 }
 
-// TestSalesEngine_HandleParallel_Phase0 测试 Phase 0 并行不 panic
 func TestSalesEngine_HandleParallel_Phase0(t *testing.T) {
 	e := &SalesEngine{}
 
@@ -66,7 +63,6 @@ func TestSalesEngine_HandleParallel_Phase0(t *testing.T) {
 	}
 }
 
-// TestSalesEngine_HandleParallel_DefaultConfig 测试 Config=nil 时自动填充默认配置
 func TestSalesEngine_HandleParallel_DefaultConfig(t *testing.T) {
 	e := &SalesEngine{}
 	req := &dto.SalesRequest{
@@ -84,7 +80,6 @@ func TestSalesEngine_HandleParallel_DefaultConfig(t *testing.T) {
 	}
 }
 
-// TestSalesEngine_ShouldUseParallel 测试 FeatureFlag 控制
 func TestSalesEngine_ShouldUseParallel(t *testing.T) {
 	t.Run("FF_PARALLEL=1", func(t *testing.T) {
 		t.Setenv("FF_PARALLEL", "1")
@@ -114,7 +109,6 @@ func TestSalesEngine_ShouldUseParallel(t *testing.T) {
 	})
 }
 
-// TestSalesEngine_HandleParallel_PhaseConstants 验证阶段常量未变更
 func TestSalesEngine_HandleParallel_PhaseConstants(t *testing.T) {
 	if PhaseParallel != "0_phase_parallel" {
 		t.Errorf("PhaseParallel constant changed: %s", PhaseParallel)
