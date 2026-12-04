@@ -8,9 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestWebhookIngestAckMatrix 闸 10（G-03）：webhook 入站回执必须与 channelgw
-// IngestAck 的状态语义一致，且由单一收口生成；限流/队列满属于可重试，验签失败/
-// 解析失败属于明确拒绝，重复落库属于 duplicate。
 func TestWebhookIngestAckMatrix(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -48,8 +45,6 @@ func (p *stubIngressPipeline) HandleIngressMessage(_ context.Context, _ *model.M
 	return p.err
 }
 
-// TestWebhookIngressPipelineInjection 闸 11（G-03）：webhook 各渠道 handler 必须
-// 经可注入的 IngressPipeline，便于把 channelgw pipeline 适配器接到同一条入站链上。
 func TestWebhookIngressPipelineInjection(t *testing.T) {
 	s := &WebhookService{}
 	stub := &stubIngressPipeline{}

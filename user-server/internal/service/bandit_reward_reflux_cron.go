@@ -11,11 +11,6 @@ import (
 	feedbackloop "hivemtk-user/internal/service/feedback_loop"
 )
 
-// runBanditRewardReflux 每小时按租户回流一次奖励
-//
-// 游标按租户分别保存。早期实现把游标放在外层、在 Fanout 回调里再套一个永久
-// 循环，导致只有第一个租户被处理且 Fanout 永不返回；游标也全局共享，租户
-// 之间会互相推进时间窗。
 func (c *FeedbackLoopCron) runBanditRewardReflux(ctx context.Context) {
 	defer c.wg.Done()
 	cursors := make(map[uint]time.Time)
@@ -41,7 +36,6 @@ func (c *FeedbackLoopCron) runBanditRewardReflux(ctx context.Context) {
 				logger.Ctx(tctx).Error().Err(err).Msg("[cron] bandit reward reflux failed")
 				return
 			}
-			// 游标只在成功后推进：失败窗口留待下一轮重扫，重复入账由台账唯一键兜住。
 			cursors[tenantID] = now
 			logger.Ctx(tctx).Info().
 				Int("scanned", stats.Scanned).
