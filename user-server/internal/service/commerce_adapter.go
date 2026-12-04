@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// CommerceSnapshot is supplied only by an approved injected provider, never by an HTTP DTO.
 type CommerceSnapshot struct {
 	Version           string     `json:"version"`
 	NativeState       string     `json:"native_state"`
@@ -49,8 +48,6 @@ type CommerceAdapterResult struct {
 	RetryAfter                                                                                                time.Duration
 }
 
-// CommerceAdapter separates readonly preflight and observation from an approved business submit.
-// Providers must enforce current contract, business errors, identity, request timeout and no PII logging.
 type CommerceAdapter interface {
 	Read(context.Context, CommerceAdapterRequest) (CommerceSnapshot, error)
 	Preflight(context.Context, CommerceAdapterRequest) (CommerceQuote, error)
@@ -58,8 +55,6 @@ type CommerceAdapter interface {
 	Observe(context.Context, CommerceAdapterRequest) (CommerceAdapterResult, error)
 }
 
-// ApprovedCommerceTransport is a configured connector boundary with an already approved wire contract.
-// It deliberately accepts semantic requests instead of inventing vendor URLs or signature layouts.
 type ApprovedCommerceTransport interface {
 	CommerceAdapter
 	ContractVersion() string

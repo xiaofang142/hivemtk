@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// TestWechatService_GetFirstActiveAccount_NilDB nil DB 时安全返回错误
 func TestWechatService_GetFirstActiveAccount_NilDB(t *testing.T) {
 	svc := NewWechatService()
 	acc, err := svc.GetFirstActiveAccount(context.Background())
@@ -14,7 +13,6 @@ func TestWechatService_GetFirstActiveAccount_NilDB(t *testing.T) {
 	}
 }
 
-// TestWechatService_SendCustomMessage_NilDB 验证 SendCustomMessage 在 db=nil 时优雅降级
 func TestWechatService_SendCustomMessage_NilDB(t *testing.T) {
 	svc := NewWechatService()
 	_, err := svc.SendCustomMessage(context.Background(), 0, "openid", "text", "hello")
@@ -23,7 +21,6 @@ func TestWechatService_SendCustomMessage_NilDB(t *testing.T) {
 	}
 }
 
-// TestWechatService_GetAccount_NilDB 验证 GetAccount 在 db=nil 时优雅降级
 func TestWechatService_GetAccount_NilDB(t *testing.T) {
 	svc := NewWechatService()
 	_, err := svc.GetAccount(context.Background(), 1)
@@ -32,7 +29,6 @@ func TestWechatService_GetAccount_NilDB(t *testing.T) {
 	}
 }
 
-// TestWechatService_ListAccounts_NilDB 验证 ListAccounts 在 db=nil 时优雅降级
 func TestWechatService_ListAccounts_NilDB(t *testing.T) {
 	svc := NewWechatService()
 	accs, err := svc.ListAccounts(context.Background())
