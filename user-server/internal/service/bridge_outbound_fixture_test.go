@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// seedCanonicalBridgeOutboundAccount 为桥接出站用例播种权威渠道/账号主数据。
-// 显式账号校验只认数值 ChannelAccount.ID，不再接受历史测试里的外部字符串账号。
 func seedCanonicalBridgeOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, channelCode, name string) string {
 	t.Helper()
 	channel := &model.Channel{TenantID: tenantID, Name: channelCode, Code: channelCode, Type: "dm", Enabled: true}
@@ -73,8 +71,6 @@ func seedCanonicalPlatformReplyPolicy(t *testing.T, database *gorm.DB, tenantID 
 	return ctx
 }
 
-// localBridgeSubmitContextCustomEdition 在既有精确能力夹具上显式开放定制版渠道，
-// 让账号校验走真实 ChannelRepository edition 门，而不是绕过版本控制。
 func localBridgeSubmitContextCustomEdition(t *testing.T, ctx context.Context, product, account, msgType string) context.Context {
 	t.Helper()
 	return localBridgeSubmitContext(t, edition.WithContext(ctx, edition.TypeCustom), product, account, msgType)

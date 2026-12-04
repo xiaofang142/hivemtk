@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// TestChurnScore_Formula 公式逐项验证：40*RFM + 25*clamp(slope) + 20*Neg + 15*Delay
 func TestChurnScore_Formula(t *testing.T) {
 	cases := []struct {
 		name string
@@ -28,7 +27,6 @@ func TestChurnScore_Formula(t *testing.T) {
 	}
 }
 
-// TestChurnScore_Deterministic 纯函数：同输入恒同输出
 func TestChurnScore_Deterministic(t *testing.T) {
 	in := ChurnInput{RFMScore: 0.6, MsgSlope30d: 1.2, NegSentRatio: 0.4, ReplyDelayProlong: 0.3}
 	want := ChurnScore(in)
@@ -39,7 +37,6 @@ func TestChurnScore_Deterministic(t *testing.T) {
 	}
 }
 
-// TestChurnBand_ThreeBands 三档边界：<40 healthy / 40-70 watch / >70 high_risk
 func TestChurnBand_ThreeBands(t *testing.T) {
 	cases := []struct {
 		score float64
@@ -60,7 +57,6 @@ func TestChurnBand_ThreeBands(t *testing.T) {
 	}
 }
 
-// TestChurnScore_BandIntegration 评分与分档联动：典型画像落入预期档位
 func TestChurnScore_BandIntegration(t *testing.T) {
 	healthy := ChurnScore(ChurnInput{RFMScore: 0.1, MsgSlope30d: 0.2, NegSentRatio: 0.1, ReplyDelayProlong: 0.1})
 	if ChurnBand(healthy) != ChurnBandHealthy {

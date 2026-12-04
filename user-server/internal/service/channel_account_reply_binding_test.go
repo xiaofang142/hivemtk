@@ -11,9 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// LEAD-02 RED/GREEN：账号侧回复绑定是执行配置的唯一来源，校验错类型/失效/跨租户；
-// 旧绑定先预览映射再收口为从账号侧投影，不能产生两套权威。
-
 type replyAgentRepoStub struct {
 	agents map[uint]*model.AIAgent
 }
@@ -127,7 +124,6 @@ func TestLegacyReplyBinding_PreviewMapsAccountBindingAndConflicts(t *testing.T) 
 	if len(redirect) != 1 || !redirect[0].RedirectToAccountBinding || redirect[0].ConflictsWithAccountBinding {
 		t.Fatalf("账号侧绑定同 Agent 应转为转向而非冲突: %+v", redirect)
 	}
-	// 关闭/辅绑定不迁移；冲突需人工确认后才转向账号侧。
 	none := PreviewLegacyReplyBindings([]model.ChannelAgentBinding{
 		{ID: 12, ChannelType: "telegram", AccountID: "11", AgentID: 4, IsPrimary: replyBoolPtr(true), Enabled: replyBoolPtr(false)},
 	}, nil)
@@ -141,7 +137,6 @@ func TestLegacyReplyBinding_PreviewMapsAccountBindingAndConflicts(t *testing.T) 
 
 func replyBoolPtr(v bool) *bool { return &v }
 
-// ReplyBindingAgentContext 捕获一次真实执行所选 Agent/模型/提示词，供模型请求消费。
 func TestReplyBindingAgentContext_ExecutionProof(t *testing.T) {
 	ac := NewReplyAgentBindingService(nil, nil).ExecutionContext(&model.AIAgent{
 		ID: 9, AgentType: "sales", LLMModel: "proof-model", SystemPrompt: "proof-prompt",
