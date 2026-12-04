@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// TestAlertDispatcher_DedupeWindow 同 key 去抖窗口内丢弃，窗口过后放行
 func TestAlertDispatcher_DedupeWindow(t *testing.T) {
 	d := NewAsyncAlertDispatcher(8, 5*time.Minute)
 	base := time.Now()
@@ -29,7 +28,6 @@ func TestAlertDispatcher_DedupeWindow(t *testing.T) {
 	}
 }
 
-// TestAlertDispatcher_BufferFull 缓冲满非阻塞丢弃并计数
 func TestAlertDispatcher_BufferFull(t *testing.T) {
 	d := NewAsyncAlertDispatcher(1, 5*time.Minute)
 	base := time.Now()
@@ -43,7 +41,6 @@ func TestAlertDispatcher_BufferFull(t *testing.T) {
 	}
 }
 
-// TestAlertDispatcher_ConcurrentExec N=2 worker 并发执行 + panic recover + 执行计数
 func TestAlertDispatcher_ConcurrentExec(t *testing.T) {
 	d := NewAsyncAlertDispatcher(128, 5*time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -74,7 +71,6 @@ func TestAlertDispatcher_ConcurrentExec(t *testing.T) {
 	}
 }
 
-// TestAlertDispatcher_StopIdempotent Stop 幂等：未 Start、重复调用均安全
 func TestAlertDispatcher_StopIdempotent(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {

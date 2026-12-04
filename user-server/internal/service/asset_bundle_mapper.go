@@ -5,7 +5,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// AssetBundleMessagesFromDTO dto 消息切片 → model JSONB 消息数组
 func AssetBundleMessagesFromDTO(msgs []dto.AssetBundleMessage) model.AssetBundleMessages {
 	if msgs == nil {
 		return nil
@@ -22,7 +21,6 @@ func AssetBundleMessagesFromDTO(msgs []dto.AssetBundleMessage) model.AssetBundle
 	return out
 }
 
-// AssetBundleMessagesToDTO model JSONB 消息数组 → dto 消息切片
 func AssetBundleMessagesToDTO(msgs model.AssetBundleMessages) []dto.AssetBundleMessage {
 	if msgs == nil {
 		return nil
@@ -39,7 +37,6 @@ func AssetBundleMessagesToDTO(msgs model.AssetBundleMessages) []dto.AssetBundleM
 	return out
 }
 
-// FromAssetBundleModel 实体 → 响应视图
 func FromAssetBundleModel(b *model.AssetBundle) *dto.AssetBundleView {
 	if b == nil {
 		return nil
@@ -71,7 +68,6 @@ func FromAssetBundleModel(b *model.AssetBundle) *dto.AssetBundleView {
 	}
 }
 
-// FromAssetBundleModelList 批量转换 实体 → 响应视图
 func FromAssetBundleModelList(list []*model.AssetBundle) []*dto.AssetBundleView {
 	out := make([]*dto.AssetBundleView, 0, len(list))
 	for _, b := range list {
