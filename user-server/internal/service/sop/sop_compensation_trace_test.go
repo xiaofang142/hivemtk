@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// A10：executed_nodes 轨迹追加（SAGA 补偿数据源）
 func TestAppendExecutedNode(t *testing.T) {
 	exec := &model.SOPExecution{}
 	node := &dto.SOPNode{ID: "n1", Type: "greeting"}
@@ -52,7 +51,6 @@ func TestAppendExecutedNode_TruncatesOversizedTrace(t *testing.T) {
 	}
 }
 
-// 补偿计划反向序：最后执行的先补偿
 func TestCompensationPlan_ReversedOrder(t *testing.T) {
 	m := NewCompensationManager(DefaultCompensationConfig())
 	in := []CompensationRecord{

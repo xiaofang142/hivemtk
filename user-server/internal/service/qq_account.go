@@ -132,7 +132,7 @@ func NewQQIntegrationService() *QQIntegrationService {
 
 type QQIngestRequest struct {
 	AccountID uint
-	ConvID    string // 群 openid / 单聊 openid
+	ConvID    string
 	SenderID  string
 	MsgID     string
 	Content   string
@@ -186,7 +186,7 @@ func (s *QQIntegrationService) IngestMessage(ctx context.Context, req *QQIngestR
 
 func (s *QQIntegrationService) NextMsgSeq(msgID string) int {
 	if msgID == "" {
-		return 1 + int(time.Now().UnixNano()%1000) // 主动消息随机 seq
+		return 1 + int(time.Now().UnixNano() % 1000)
 	}
 	s.msgSeqMu.Lock()
 	defer s.msgSeqMu.Unlock()
