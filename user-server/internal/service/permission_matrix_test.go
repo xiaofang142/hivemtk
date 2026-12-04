@@ -37,7 +37,6 @@ func setupD13(t *testing.T, matrix string) (*ConfigParamService, *gorm.DB) {
 	return svc, db
 }
 
-// 配置生效：cs 通配命中 cards.edit、精确命中 clues.view
 func TestD13_MatrixOverridesBuiltin(t *testing.T) {
 	ps := &PermissionService{}
 	_, _ = setupD13(t, d13Matrix)
@@ -52,7 +51,6 @@ func TestD13_MatrixOverridesBuiltin(t *testing.T) {
 	}
 }
 
-// fail-closed：role 不在配置表 → 拒绝（不回退内置）
 func TestD13_MissingRoleFailClosed(t *testing.T) {
 	ps := &PermissionService{}
 	_, _ = setupD13(t, d13Matrix)
@@ -65,7 +63,6 @@ func TestD13_MissingRoleFailClosed(t *testing.T) {
 	}
 }
 
-// admin 短路不受配置影响（防自锁）
 func TestD13_AdminAlwaysAllowed(t *testing.T) {
 	_, _ = setupD13(t, d13Matrix)
 	ps := &PermissionService{}
@@ -74,7 +71,6 @@ func TestD13_AdminAlwaysAllowed(t *testing.T) {
 	}
 }
 
-// 坏 JSON → 回退内置（fail-safe）
 func TestD13_BadJSONFallsBack(t *testing.T) {
 	_, _ = setupD13(t, "{broken")
 	ps := &PermissionService{}
@@ -83,7 +79,6 @@ func TestD13_BadJSONFallsBack(t *testing.T) {
 	}
 }
 
-// 安全：非 admin 的 "*" 被 strip
 func TestD13_WildcardStripped(t *testing.T) {
 	_, _ = setupD13(t, `{"staff":["*"]}`)
 	ps := &PermissionService{}
@@ -92,7 +87,6 @@ func TestD13_WildcardStripped(t *testing.T) {
 	}
 }
 
-// TTL：改配置 60s 后生效（注入时钟模式验证组重拉）
 func TestD13_TTLReloadAfterUpdate(t *testing.T) {
 	startMatrix := `{"customer_service":["cards.*","shortlinks.*","clues.*","autoreply.*"],"staff":["cards.view"]}`
 	svc, db := setupD13(t, startMatrix)

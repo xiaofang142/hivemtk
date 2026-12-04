@@ -38,7 +38,6 @@ func gcraTestKey(t *testing.T, client *redis.Client, label string) string {
 	return key
 }
 
-// 与依赖同用Redis TIME及2017纪元；一次只读查询获取时间和本用例TAT。
 func gcraTestState(t *testing.T, client *redis.Client, ctx context.Context, key string) (float64, float64) {
 	t.Helper()
 	values, err := client.Eval(ctx, `local now = redis.call('TIME')
@@ -61,7 +60,6 @@ return {now[1], now[2], redis.call('GET', KEYS[1]) or ''}`, []string{"rate:" + k
 	return now, tat
 }
 
-// TestGCRABasicAllow 单 key 基本放行/拒绝：QPS=5 Burst=5，前 5 个放行、第 6 个拒绝
 func TestGCRABasicAllow(t *testing.T) {
 	client := gcraTestClient(t)
 	l := NewRedisGCRARateLimiter(client, nil)
@@ -108,8 +106,8 @@ func TestGCRASmoothOutput(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond)
 	refill := 0
-	const interval = .1      // 此用例QPS10，服务器每100ms补一个额度。
-	const precision = .00001 // Redis浮点序列化误差，不扩大发送额度。
+	const interval = .1
+	const precision = .00001
 	for i := 0; i < 10; i++ {
 		before, tat := gcraTestState(t, client, ctx, key)
 		allowed := l.Allow(ctx, key, spec)
@@ -166,7 +164,6 @@ func TestGCRAFallbackOnRedisDown(t *testing.T) {
 	}
 }
 
-// TestGCRAZeroLimit QPS/Burst 均为 0 时直接放行（与 Memory 语义一致）
 func TestGCRAZeroLimit(t *testing.T) {
 	client := gcraTestClient(t)
 	l := NewRedisGCRARateLimiter(client, nil)
@@ -175,7 +172,6 @@ func TestGCRAZeroLimit(t *testing.T) {
 	}
 }
 
-// TestGCRAReset 清 key 后重新放行
 func TestGCRAReset(t *testing.T) {
 	client := gcraTestClient(t)
 	l := NewRedisGCRARateLimiter(client, nil)
