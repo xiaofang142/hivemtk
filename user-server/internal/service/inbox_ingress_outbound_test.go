@@ -8,10 +8,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// 验证三通道架构的核心 DB 路径：下行队列查询（通道C·GET /api/bridge/outbox）
-// 与已下发确认（通道B·POST /api/bridge/outbox/ack）。
-// 这两个 handler 是 ListPendingOutbound / AckOutboundDelivered 的薄封装，
-// 本测试直接覆盖其底层 DB 逻辑（本地 PG 8232，连接失败时 t.Skip）。
 func TestInboxIngress_OutboundRoundTrip(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
@@ -52,7 +48,6 @@ func TestInboxIngress_OutboundRoundTrip(t *testing.T) {
 	}
 }
 
-// 越权 ack 归属校验：用其它 account 确认他人消息不生效（通道B 归属校验）。
 func TestInboxIngress_AckOutboundScopeIsolation(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
@@ -82,8 +77,6 @@ func TestInboxIngress_AckOutboundScopeIsolation(t *testing.T) {
 	}
 }
 
-// TestAckOutboundDeliveredDetailed_HubRepoNil 防御腿：hubRepo 未装配时必须报错，
-// 而不是拿 nil repo 往下走 panic。零值构造在包内可直接 new，覆盖该守护分支。
 func TestAckOutboundDeliveredDetailed_HubRepoNil(t *testing.T) {
 	svc := &InboxIngressService{}
 	r, err := svc.AckOutboundDeliveredDetailed(context.Background(), "douyin", "acc", []string{"m1"}, "", "delivered", nil)
