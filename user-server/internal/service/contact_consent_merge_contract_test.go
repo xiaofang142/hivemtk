@@ -48,12 +48,10 @@ func TestContactConsentMerge_ChannelPurposeAndOriginalIdentityRules(t *testing.T
 			require.Equal(t, tc.status, svc.CheckSendConsent(ctx, oneID, tc.purpose, tc.channel).Status, "%s/%s/%s", oneID, tc.purpose, tc.channel)
 		}
 	}
-	// 另一身份的晚 grant 和恢复不能覆盖原身份的否定。
 	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[0].UnifiedID, Purpose: model.ConsentPurposeMarketing, Decision: model.ConsentDecisionGrant}))
 	require.NoError(t, svc.SetPreference(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "sms", false, nil, ""))
 	require.Equal(t, ConsentStatusRevoked, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "wecom").Status)
 	require.Equal(t, ConsentStatusPaused, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "sms").Status)
-	// 原身份自己的晚 grant、精确渠道恢复和到期仍沿用原有规则。
 	require.NoError(t, svc.Record(ctx, ConsentRecordInput{OneID: customers[1].UnifiedID, Purpose: model.ConsentPurposeMarketing, ChannelScope: "wecom", Decision: model.ConsentDecisionGrant}))
 	require.Equal(t, ConsentStatusGranted, svc.CheckSendConsent(ctx, customers[0].UnifiedID, model.ConsentPurposeMarketing, "wecom").Status)
 	require.NoError(t, svc.SetPreference(ctx, customers[1].UnifiedID, model.ConsentPurposeMarketing, "", true, nil, ""))
@@ -75,7 +73,6 @@ func TestContactConsentMerge_ChainedAndRepeatedLinks(t *testing.T) {
 	for _, pair := range [][2]int{{0, 1}, {2, 3}, {0, 2}} {
 		require.NoError(t, merger.MergeCustomers(ctx, customers[pair[0]].ID, customers[pair[1]].ID))
 	}
-	// 已删除客户的重复合并保留明确错误，不重复生成任何事实或边。
 	require.Error(t, merger.MergeCustomers(ctx, customers[0].ID, customers[1].ID))
 	repo := repository.NewCustomerRepository()
 	require.NoError(t, repo.WithTransaction(ctx, func(txCtx context.Context) error {
@@ -95,7 +92,6 @@ func TestContactConsentMerge_ChainedAndRepeatedLinks(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, rows, 2)
 	}
-	// 关联组查询后的新偏好仍写原身份，只出现一次并对全部旧身份生效。
 	require.NoError(t, svc.SetPreference(ctx, customers[1].UnifiedID, model.ConsentPurposeSupport, "", true, nil, ""))
 	for _, customer := range customers {
 		require.Equal(t, ConsentStatusPaused, svc.CheckSendConsent(ctx, customer.UnifiedID, model.ConsentPurposeSupport, "wecom").Status)

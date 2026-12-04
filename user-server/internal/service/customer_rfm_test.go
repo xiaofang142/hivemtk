@@ -189,9 +189,6 @@ func (s *stubOrderRepo) GetRecentOrderList(ctx context.Context) ([]*model.Order,
 func (s *stubOrderRepo) Update(ctx context.Context, order *model.Order) error         { return nil }
 func (s *stubOrderRepo) CountByUnifiedID(ctx context.Context, unifiedID string) int64 { return 0 }
 
-// TestComputeRawMetrics_PhoneNotTreatedAsTgID 回归：手机号不得被 ParseInt 当 TgID 查订单。
-// 历史缺陷：accountID=cust.Phone → ParseInt("138...")>0 → GetByTgID(13800138000)
-// → 恒查不到订单 → recency=9999，全量手机客户被误判流失。
 func TestComputeRawMetrics_PhoneNotTreatedAsTgID(t *testing.T) {
 	orders := []*model.Order{
 		{AccountID: "cust-rfm-1", Price: "199", CreateTime: time.Now().Add(-24 * time.Hour).Unix()},
@@ -224,7 +221,6 @@ func TestComputeRawMetrics_PhoneNotTreatedAsTgID(t *testing.T) {
 	}
 }
 
-// TestComputeRawMetrics_UsesRealTelegramChatID 客户真实持有 TelegramChatID 时才走 TG 查询并合并去重
 func TestComputeRawMetrics_UsesRealTelegramChatID(t *testing.T) {
 	tgOrder := &model.Order{ID: "o-tg-1", AccountID: "cust-rfm-2", Price: "50", CreateTime: time.Now().Unix()}
 	acctOrder := &model.Order{ID: "o-acct-1", AccountID: "cust-rfm-2", Price: "100"}

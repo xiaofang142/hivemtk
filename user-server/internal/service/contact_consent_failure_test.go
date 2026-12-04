@@ -12,7 +12,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// 只在独立测试连接注入查询超时，验证真实仓储到发送闸的故障与恢复。
 func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.ContactConsentEvent{}, &model.ContactPreference{}, &model.ContactConsentIdentityLink{})
 	svc := NewContactConsentService(repository.NewContactConsentRepository(database))
@@ -94,7 +93,6 @@ func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 		}
 	}
 
-	// 恢复不改写客户事实；撤回、暂停与无历史策略仍按真实状态判定。
 	for _, tc := range []struct{ oneID, status string }{
 		{"consent-fault-revoke", ConsentStatusRevoked},
 		{"consent-fault-paused", ConsentStatusPaused},
@@ -117,7 +115,6 @@ func TestPipeline_ConsentQueryFailureAndRecovery(t *testing.T) {
 	}
 }
 
-// 未初始化依赖不能伪装无历史记录而绕过默认模式。
 func TestContactConsent_UninitializedFailsClosed(t *testing.T) {
 	for _, svc := range []*ContactConsentService{
 		NewContactConsentService(nil),
@@ -136,7 +133,6 @@ func (f fixedConsentDecision) CheckSendConsent(context.Context, string, string, 
 	return f.decision
 }
 
-// 未知判定和空权限检查器不能使已装配同意闸失效。
 func TestPipeline_ConsentUnknownDecisionFailsClosed(t *testing.T) {
 	for _, status := range []string{"", "unexpected", "unavailable"} {
 		for _, noPermissionChecker := range []bool{false, true} {
