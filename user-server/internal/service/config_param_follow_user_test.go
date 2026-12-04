@@ -10,10 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// M-6（2026-11-11）自动关注动作参数：解析、默认值与种子对账。
-// 默认值必须与 config_param_seeds.go 里 bridge/follow_user_enabled /
-// bridge/follow_user_channels 的 DefaultValue 同值（改动要一起改，这里做防漂移对账）。
-
 func TestParseFollowUserChannels_DefaultMatchesSeed(t *testing.T) {
 	var seededEnabled *string
 	var seededChannels *string
@@ -69,7 +65,6 @@ func TestParseFollowUserChannels(t *testing.T) {
 	}
 }
 
-// 参数未装配（全局单例为空，nil-safe stub）→ 开关默认关、清单回落默认。
 func TestFollowUserParams_NotWired_DefaultOff(t *testing.T) {
 	SetGlobalForTest(nil)
 	t.Cleanup(func() { SetGlobalForTest(nil) })
@@ -84,7 +79,6 @@ func TestFollowUserParams_NotWired_DefaultOff(t *testing.T) {
 	}
 }
 
-// 种子读回（需要测试库）：seed 后 GetBool/GetString 能取到定义值（默认关）。
 func TestFollowUserParams_Seeded_ReadsBack(t *testing.T) {
 	gdb := testutil.NewTestDBOrSkip(t, &model.ConfigParam{}, &model.ConfigParamAuditLog{})
 	if gdb == nil {
@@ -101,8 +95,6 @@ func TestFollowUserParams_Seeded_ReadsBack(t *testing.T) {
 	if len(channels) == 0 {
 		t.Fatalf("seed 后 follow_user_channels 为空，期望默认清单")
 	}
-	// 2026-11-15 全平台关注逻辑（用户裁决）：默认清单扩为八个有关注模型的渠道；
-	// xianyu 好友制无关注模型，仍排除。
 	allowed := map[string]bool{
 		"douyin": true, "tiktok": true, "xiaohongshu": true, "weibo": true,
 		"bilibili": true, "kuaishou": true, "jd": true, "pdd": true,
