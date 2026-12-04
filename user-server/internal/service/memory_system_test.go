@@ -394,7 +394,6 @@ func TestMemorySystem_L1Append_UpdatedAt(t *testing.T) {
 	}
 }
 
-// M2-a: 完全相同内容语义等价 → 跳过写入，返回旧记忆
 func TestMemorySystem_Remember_DedupSkip(t *testing.T) {
 	db := setupLongTermMemoryTestDB(t)
 	m := newLongTermMemorySystem(db)
@@ -419,7 +418,6 @@ func TestMemorySystem_Remember_DedupSkip(t *testing.T) {
 	}
 }
 
-// M2-b: cosine>=0.92 但内容更新 → UPDATE 替换文本并保留旧 ID
 func TestMemorySystem_Remember_DedupUpdateKeepID(t *testing.T) {
 	db := setupLongTermMemoryTestDB(t)
 	m := newLongTermMemorySystem(db)
@@ -456,7 +454,6 @@ func TestMemorySystem_Remember_DedupUpdateKeepID(t *testing.T) {
 	}
 }
 
-// M2-c: 不同内容不受去重影响，正常追加；跨 memType 不互相去重
 func TestMemorySystem_Remember_NoDedupAcrossTypes(t *testing.T) {
 	db := setupLongTermMemoryTestDB(t)
 	m := newLongTermMemorySystem(db)
@@ -492,7 +489,6 @@ func seedL4(t *testing.T, db *gorm.DB, customerID string, items []model.Business
 	}
 }
 
-// M4-a: 先删 importance<=3 中最旧的
 func TestMemorySystem_L4Evict_LowImportanceFirst(t *testing.T) {
 	db := setupMemoryTestDB(t)
 	m := &MemorySystem{memoryRepo: repository.NewMemoryRepositoryWithDB(db)}
@@ -518,7 +514,6 @@ func TestMemorySystem_L4Evict_LowImportanceFirst(t *testing.T) {
 	}
 }
 
-// M4-b: 低重要性清完后才轮到中等重要性；importance>=8 永不淘汰
 func TestMemorySystem_L4Evict_ProtectedHighImportance(t *testing.T) {
 	db := setupMemoryTestDB(t)
 	m := &MemorySystem{memoryRepo: repository.NewMemoryRepositoryWithDB(db)}
@@ -546,7 +541,6 @@ func TestMemorySystem_L4Evict_ProtectedHighImportance(t *testing.T) {
 	}
 }
 
-// M4-c: 全量走 L4Record 的 cap 流程时同样遵守 importance 感知淘汰
 func TestMemorySystem_L4Record_EvictionPrefersLowImportance(t *testing.T) {
 	db := setupMemoryTestDB(t)
 	m := &MemorySystem{memoryRepo: repository.NewMemoryRepositoryWithDB(db)}
