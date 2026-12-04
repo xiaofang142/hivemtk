@@ -13,10 +13,6 @@ const (
 	degenerateSentenceMinRunes = 500
 )
 
-// looksDegenerateText reports text that shows the signature of a model repeating
-// or splicing its own previous answer: long chat messages built from duplicated
-// sentences or repeated chunks. It is deliberately conservative: short messages
-// and long but varied answers pass through.
 func looksDegenerateText(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	runes := []rune(trimmed)

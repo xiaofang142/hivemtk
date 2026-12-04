@@ -22,8 +22,6 @@ const (
 	leadReactTaskMaxAccountIDs      = 20
 )
 
-// LeadReactTask 是单次 ReAct 取证的不可变可信视图。租户不进入该结构，始终只从
-// context.Context 解析；ACL 只来自冻结的 leadHistoryScope，模型参数不能改写范围。
 type LeadReactTask struct {
 	TenantID           uint
 	TranscriptID       uint
@@ -75,8 +73,6 @@ func leadReactTaskFromContext(ctx context.Context) (LeadReactTask, bool) {
 	return task, ok
 }
 
-// buildLeadReactTask 只从 frozen leadHistoryScope 取 ACL；hub/jctx 仅提供当前消息、
-// 历史、规则与检测证据。scope 缺失、租户不符、平台/账号/群类型不匹配时 ScopeValid=false。
 func buildLeadReactTask(ctx context.Context, hub *model.MessageHub, jctx *LeadJudgeContext, scope *leadHistoryScope) LeadReactTask {
 	task := LeadReactTask{}
 	if jctx != nil {

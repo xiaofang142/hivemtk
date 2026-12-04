@@ -12,14 +12,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// newIntentRecognizerForTest 构造未接库的识别器（本文件只喂 Embedding 腿，不碰表）。
 func newIntentRecognizerForTest(t *testing.T) (*IntentRecognizer, *gorm.DB) {
 	t.Helper()
 	return newIntentRecognizerNoDB(nil, nil), nil
 }
 
-// newIntentRecognizerNoDB 显式构造"未接库"的识别器：锁住 nil 防御腿，
-// 不受进程全局句柄残留影响（生产侧走 NewIntentRecognizer 自取全局库）。
 func newIntentRecognizerNoDB(dispatcher *llm.Dispatcher, cache *redis.Client) *IntentRecognizer {
 	return &IntentRecognizer{dispatcher: dispatcher, cache: cache}
 }
@@ -229,7 +226,6 @@ func TestLLMContract_LowConfidenceDowngradedToUnknown(t *testing.T) {
 	}
 }
 
-// F1 懒重试：冷却到期后锚点为空应触发重新预计算（TEI 启动慢场景恢复）
 func TestRecognizeEmbedding_LazyRetryAfterCooldown(t *testing.T) {
 	rec, _ := newIntentRecognizerForTest(t)
 	stub := &stubEmbedder{

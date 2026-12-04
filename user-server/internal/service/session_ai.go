@@ -10,17 +10,14 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// SessionAIService AI 会话服务
 type SessionAIService struct {
 	repo *repository.SessionAIRepo
 }
 
-// NewSessionAIService 构造
 func NewSessionAIService(repo *repository.SessionAIRepo) *SessionAIService {
 	return &SessionAIService{repo: repo}
 }
 
-// Generate 生成（或刷新）会话摘要：取会话消息→LLM LongSummary 场景→落库
 func (s *SessionAIService) Generate(ctx context.Context, sessionID string) (*model.SessionAISummary, error) {
 	msgs, err := s.repo.ListRecentMessages(ctx, sessionID, 60)
 	if err != nil {
@@ -81,7 +78,6 @@ func (s *SessionAIService) Generate(ctx context.Context, sessionID string) (*mod
 	return rec, nil
 }
 
-// GetLatest 读取已有摘要（无则 ok=false）
 func (s *SessionAIService) GetLatest(ctx context.Context, sessionID string) (*model.SessionAISummary, bool, error) {
 	return s.repo.GetLatestSummary(ctx, sessionID)
 }
