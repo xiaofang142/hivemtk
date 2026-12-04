@@ -120,7 +120,6 @@ func crmPermissionAccountsForTest() *crmPermissionAccountStub {
 	}
 }
 
-// 真实 Resolve 不能把 owner 条件/行业扩散到其他授权；稳定账号键中不得混入识别码。
 func TestCustomerPermission_ResolvePreservesGrantUnionAndRejectsOrphans(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	store := &authConfigStoreStub{rows: []model.ChannelAccountAuthorization{
@@ -147,7 +146,6 @@ func TestCustomerPermission_ResolvePreservesGrantUnionAndRejectsOrphans(t *testi
 	}
 }
 
-// 旧业务授权与 Phase2 授权仍取并集，不得被另一条授权错误收窄。
 func TestCustomerPermission_ResolveBusinessUnionAndInvalidGrant(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	svc := &CustomerPermissionService{
@@ -167,7 +165,6 @@ func TestCustomerPermission_ResolveBusinessUnionAndInvalidGrant(t *testing.T) {
 	}
 }
 
-// 无效限制不能被解释成不限行业；显式空数组仍保留既有不限语义。
 func TestCustomerPermission_IndustryRestrictionShape(t *testing.T) {
 	for _, raw := range []string{`null`, `{}`, `{"industries":null}`, `[null]`, `[""]`, `[" "]`, `["A",null]`, `{"industries":[null]}`, `42`, `"A"`, `[1]`} {
 		if _, valid := parseVisibleIndustries(raw); valid {
@@ -181,7 +178,6 @@ func TestCustomerPermission_IndustryRestrictionShape(t *testing.T) {
 	}
 }
 
-// 请求条件不能复活空授权，owner 的零身份在 SQL 与按行校验中必须同样拒绝。
 func TestCustomerPermission_EmptyGrantAndZeroOwnerFailClosed(t *testing.T) {
 	svc := &CustomerPermissionService{}
 	scope := CustomerDataScope{UserID: 3, RestrictedAccounts: true}
@@ -200,7 +196,6 @@ func TestCustomerPermission_EmptyGrantAndZeroOwnerFailClosed(t *testing.T) {
 	}
 }
 
-// 同一账号的旧业务授权与新授权取并集，撤销后重新解析立即收窄。
 func TestCustomerPermission_BusinessAndPhase2SameAccountUnion(t *testing.T) {
 	store := &authConfigStoreStub{rows: []model.ChannelAccountAuthorization{{UserID: 3, ChannelAccountID: 11, Role: "owner", VisibleIndustryScope: `["A"]`}}}
 	svc := &CustomerPermissionService{authRepo: store, accountRepo: crmPermissionAccountsForTest(), scopeSvc: NewBusinessScopeServiceWithReaders(fakeBusinessScopeAuthReader{auths: []model.BusinessAccountAuthorization{{AccountID: "11"}}}, nil)}
@@ -216,7 +211,6 @@ func TestCustomerPermission_BusinessAndPhase2SameAccountUnion(t *testing.T) {
 	}
 }
 
-// 多租户开启时，即使用户读仓返回管理员也不能绕过缺租户拒绝。
 func TestCustomerPermission_MissingTenantFailsClosed(t *testing.T) {
 	mode := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)

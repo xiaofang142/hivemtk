@@ -1,10 +1,5 @@
 package service
 
-// 飞书入站报文形状契约：官方 im.message.receive_v1 的 create_time 是**字符串**
-// （文档示例 "create_time":"1609073151345"），而本仓结构体一度写成 int64 ——
-// json.Unmarshal 直接失败，真实客户消息一条都进不了 message_hub。
-// 本用例锁住两种形态都必须能解析入库。
-
 import (
 	"context"
 	"fmt"
@@ -22,7 +17,6 @@ func feishuTextEventBody(msgID, createTime string) []byte {
 		`"message_type":"text","create_time":` + createTime + `,"content":"{\"text\":\"官方形状\"}"}}}`)
 }
 
-// 只信任官方发送者类型；应用消息和缺失类型不得伪装成客户消息。
 func TestFeishuInbound_SenderDirection(t *testing.T) {
 	db := setupChannelFullDB(t)
 	svc := NewWebhookService()
@@ -69,7 +63,7 @@ func TestFeishuInbound_OfficialPayloadShape(t *testing.T) {
 	cases := []struct {
 		name       string
 		msgID      string
-		createTime string // 原始 JSON 片段：带引号=官方形态，不带=数字形态
+		createTime string
 	}{
 		{"官方字符串毫秒", "om_str_ms", `"1609073151345"`},
 		{"官方字符串纳秒", "om_str_ns", `"1693637833687199921"`},

@@ -8,11 +8,9 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
-
 	"hivemtk-user/internal/repository"
 )
 
-// newDictionaryDBFixture 起一个带字典两表的真库。
 func newDictionaryDBFixture(t *testing.T) (*DictionaryService, *gorm.DB) {
 	t.Helper()
 	database := testutil.NewTestDBOrSkip(t, &model.Dictionary{}, &model.DictionaryTransition{})
@@ -22,8 +20,6 @@ func newDictionaryDBFixture(t *testing.T) (*DictionaryService, *gorm.DB) {
 	return NewDictionaryService(repository.NewDictionaryRepository(database)), database
 }
 
-// TestDictionaryDBSeedableAndReadBack 真库路径：建表 → Upsert 落库 → 读回 DB 版。
-// 这一条钉的是「种子可落库」这个管理端主流程（种子本身不可改，落地后由 DB 优先）。
 func TestDictionaryDBSeedableAndReadBack(t *testing.T) {
 	svc, _ := newDictionaryDBFixture(t)
 	ctx := context.Background()
@@ -57,13 +53,10 @@ func TestDictionaryDBSeedableAndReadBack(t *testing.T) {
 	}
 }
 
-// TestDictionaryDBRepoNilSafe 仓储没装 DB 时返回哨兵错而不是 panic
-// （与 0.4/0.5/3.2 三处 NilDB 修复同一口径）。
 func TestDictionaryDBRepoNilSafe(t *testing.T) {
 	svc := NewDictionaryService(nil)
 	ctx := context.Background()
 	if _, _, err := svc.GetDictionary(ctx, "approval_status"); err != nil {
-		// DB 不可用但种子可用时回落种子是允许的；这里只要求不 panic。
 		t.Logf("GetDictionary with nil db err=%v（种子回落）", err)
 	}
 	if _, err := svc.ListParents(ctx); err == nil {
