@@ -7,9 +7,6 @@ import (
 
 var refParams = Params{R: 0.24, Alpha: 4.41, A: 0.79, B: 2.43}
 
-// P(alive) 语义边界：
-//   - x=0（新客，tx=0）→ ratio=(a/(b-1))*((α+T)/α)^r，T 越大 P 越低
-//   - 频繁购买（x 大、tx≈T）→ P(alive)→高
 func TestD22_PAliveSemantics(t *testing.T) {
 	frequent := PAlive(refParams, 10, 38, 39)
 	churned := PAlive(refParams, 1, 1, 39)
@@ -21,7 +18,6 @@ func TestD22_PAliveSemantics(t *testing.T) {
 	}
 }
 
-// 2F1 收敛：z→1 边界外不使用；典型 z 值有限输出
 func TestD22_Hyp2F1Converges(t *testing.T) {
 	got := hyp2F1(2.5, 1.2, 3.3, 0.5)
 	if math.IsNaN(got) || math.IsInf(got, 0) {
@@ -33,7 +29,6 @@ func TestD22_Hyp2F1Converges(t *testing.T) {
 	}
 }
 
-// 条件期望随预测窗口 t 单调不减
 func TestD22_CondExpectationMonotonic(t *testing.T) {
 	e1 := ConditionalExpectedPurchases(refParams, 2, 20, 39, 10)
 	e2 := ConditionalExpectedPurchases(refParams, 2, 20, 39, 30)
@@ -42,7 +37,6 @@ func TestD22_CondExpectationMonotonic(t *testing.T) {
 	}
 }
 
-// MLE 拟合：合成数据（已知参数采样近似）应收敛至同量级
 func TestD22_FitConverges(t *testing.T) {
 	_ = Params{R: 0.5, Alpha: 5.0, A: 1.2, B: 2.0}
 
