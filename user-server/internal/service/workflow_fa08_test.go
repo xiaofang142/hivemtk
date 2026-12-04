@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 )
 
-// FA-WF-08：空草稿能存为 draft，但发布时严格校验拒绝；结构性错误在草稿创建时仍被拒。
 func TestFAWF08_EmptyDraftAllowedStrictPublishRejects(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil || database == nil {
@@ -29,18 +28,15 @@ func TestFAWF08_EmptyDraftAllowedStrictPublishRejects(t *testing.T) {
 	}
 }
 
-// FA-WF-08：未知节点类型/未知 action_type 的畸形定义，草稿创建时仍被拒（FA-02 结构性约束不废）。
 func TestFAWF08_MalformedDraftStillRejected(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil || database == nil {
 		t.Skip("测试库不可用")
 	}
-	// 节点类型注册校验只在 registry 非 nil 时执行；注入标准 registry 以验证未知类型被拒。
 	svc.nodeRegistry = newValidationRegistry()
 	ctx := context.Background()
 
-	// 未知节点类型
-	badType := workflowTestDefinition()
+	badType := workflowTestDefinition() {
 	nodes := badType["nodes"].([]any)
 	n0 := nodes[0].(map[string]any)
 	n0["type"] = "bogus"
@@ -50,8 +46,7 @@ func TestFAWF08_MalformedDraftStillRejected(t *testing.T) {
 		t.Fatalf("未知节点类型应在草稿创建时被拒 ErrInvalidInput, 实际 %v", err)
 	}
 
-	// 未知 action_type
-	badAction := workflowTestDefinition()
+	badAction := workflowTestDefinition() {
 	nodes = badAction["nodes"].([]any)
 	n1 := nodes[1].(map[string]any)
 	n1["config"] = map[string]any{"action_type": "bogus_action"}
@@ -62,7 +57,6 @@ func TestFAWF08_MalformedDraftStillRejected(t *testing.T) {
 	}
 }
 
-// FA-WF-08：正常定义路径仍绿。
 func TestFAWF08_NormalDefinitionStillWorks(t *testing.T) {
 	svc, database := setupWorkflowDeepService(t)
 	if svc == nil || database == nil {

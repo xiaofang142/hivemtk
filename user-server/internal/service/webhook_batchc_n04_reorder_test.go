@@ -1,11 +1,5 @@
 package service
 
-// 审计 N-04：WhatsApp 乱序缓冲的 delayed 分支不可达（reorder_buffer.go:Offer 只在
-// 缓冲区已有 >=2 条时才建定时器，而每条消息进来时缓冲区都是刚被上一次 flush 删空的
-// 新建空表 ⇒ 长度恒为 1 ⇒ 立即 flush）。本用例把"乱序到达"这件事钉成可观测事实：
-// 三条时间戳**倒序**的消息各自立刻入库、无一条被滞留、顺序即到达顺序。
-// 删除缓冲前后跑同一条用例，输出必须一致——这就是"删除是行为等价"的正证。
-
 import (
 	"context"
 	"testing"
@@ -26,7 +20,6 @@ func TestDispatchWhatsApp_OutOfOrderArrivalsAreNotHeld(t *testing.T) {
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
 
-	// 时间戳严格递减：后两条相对已投递的消息都是"迟到者"。
 	arrival := []struct {
 		id string
 		ts string
