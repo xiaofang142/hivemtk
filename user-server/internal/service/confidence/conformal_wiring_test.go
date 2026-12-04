@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-// D19: AddScore 回流 → Recalibrate → Quantile 生效（在线重校准闭环）
 func TestD19_CalibratorQuantileEvolves(t *testing.T) {
 	cc := NewConformalCalibrator(1000, 60)
 
@@ -29,8 +28,6 @@ func TestD19_CalibratorQuantileEvolves(t *testing.T) {
 	}
 }
 
-// Aggregate 回流接线：SetConformalCalibrator 后 Aggregate 触发 AddScore
-// （聚合链路需完整 collector——此处直测回流语义即可）
 func TestD19_AddScoreWindowCap(t *testing.T) {
 	cc := NewConformalCalibrator(10, 60)
 	for i := 0; i < 50; i++ {

@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// fakeShortLinkSyncService 是纯内存短链服务：未实现的方法由嵌入的 nil 接口兜底，
-// 一旦被测代码误调 Create/Delete 等就会 panic；Create/Delete 另记调用次数便于断言。
 type fakeShortLinkSyncService struct {
 	ShortLinkService
 	current    *dto.ShortLinkResponse
@@ -43,7 +41,6 @@ func (f *fakeShortLinkSyncService) Delete(_ context.Context, _ uint) error {
 	return nil
 }
 
-// fakeDouyinSyncRepo 只覆盖 douyin Update 用到的两个仓储方法。
 type fakeDouyinSyncRepo struct {
 	repository.DouyinCardRepository
 	card *model.DouyinCard
