@@ -1,10 +1,5 @@
 package service
 
-// subscription_renew_tenant_test.go F-S101-05 回归：
-// Renew 代理平台下单时必须携带当前租户 code；多租户 on 模式解析不到 code
-// 时 fail-closed（与 Refresh 同口径），否则平台按商户级默认租户行顺延订阅，
-// 把续费单打到错误租户。静态判据钉住守卫与 TenantCode 的取值来源。
-
 import (
 	"os"
 	"strings"

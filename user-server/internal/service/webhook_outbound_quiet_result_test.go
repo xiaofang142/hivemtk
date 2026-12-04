@@ -58,18 +58,14 @@ func TestQuietReplay_OnlyConfirmedHandoffIsSent(t *testing.T) {
 			}
 			seedReplayAISession(t, database, ctx, rec)
 			if tc.staleToken {
-				// 数据库仍由当前token持有，传给旧worker的是过时副本。
 				rec.ClaimToken = "obsolete-quiet-token"
 			}
-			// 默认值会把空kind补齐；明确复现历史空值行。
 			if tc.kind == "" {
 				if err := database.WithContext(ctx).Model(rec).Update("kind", "").Error; err != nil {
 					t.Fatal(err)
 				}
 				rec.Kind = ""
 			}
-			// 重放 EventID 已带本次认领令牌（防跨用例/跨租户撞全局 ClaimReply 键）；
-			// 重复认领前置必须用同一把逻辑键。
 			eventID := fmt.Sprintf("delayed-%d-%s", id, rec.ClaimToken)
 			releaseReplyClaimForTest(t, eventID)
 			if tc.duplicate && !agent_runtime.ClaimReply(eventID) {

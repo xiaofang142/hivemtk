@@ -12,10 +12,6 @@ import (
 	"gorm.io/gorm/schema"
 )
 
-// 外挂模型（各包 init 里的 RegisterExtraModels）不在 pkg/db 的 allModels 清单中，
-// db 包测试也无法 import 它们（会成 import 环）。这里做两件事：
-//  1. 每个外挂模型必须真的被注册进 ExtraModels（漏 init 会让全新部署缺表）；
-//  2. 每个外挂模型必须声明 tenant_id（漏声明会静默落列默认值 1 = 串租户）。
 func TestExtraModelsRegisteredAndTenantScoped(t *testing.T) {
 	want := map[string]any{
 		"ab_exposures":           &repository.AbExposure{},
