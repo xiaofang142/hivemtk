@@ -9,8 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// filterLeadJudgeMessages 按 ContextView 的 audience/visibility 过滤判定消息。
-// 无 view 时保持存量行为（调用方已做 scope 校验），有 view 时一律 fail-closed。
 func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentConversationContext) []DetectionMessage {
 	if view == nil {
 		out := make([]DetectionMessage, 0, len(msgs))
@@ -27,7 +25,6 @@ func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentCo
 	return out
 }
 
-// messageHubsToDetectionMessages 把真实 MessageHub 行转成带真实证据 ID 的判定消息。
 func messageHubsToDetectionMessages(rows []model.MessageHub, isGroup bool) []DetectionMessage {
 	out := make([]DetectionMessage, 0, len(rows))
 	for _, h := range rows {
@@ -65,12 +62,10 @@ func messageHubsToDetectionMessages(rows []model.MessageHub, isGroup bool) []Det
 	return out
 }
 
-// fetchHistoryDetectionMessages 从授权范围内的 MessageHub 行生成真实证据锚点。
 func (s *Service) fetchHistoryDetectionMessages(ctx context.Context, hub *model.MessageHub) []DetectionMessage {
 	return messageHubsToDetectionMessages(s.loadHistoryHubs(ctx, hub), hub.IsGroup)
 }
 
-// leadJudgeMessagesWithEvidence 为判定请求保留真实 MessageID/发送者。
 func leadJudgeMessagesWithEvidence(jctx *LeadJudgeContext) []llm.ChatMessage {
 	msgs := filterLeadJudgeMessages(jctx.Messages, jctx.ContextView)
 	out := make([]llm.ChatMessage, 0, len(msgs))
@@ -85,7 +80,6 @@ func leadJudgeMessagesWithEvidence(jctx *LeadJudgeContext) []llm.ChatMessage {
 	return out
 }
 
-// leadJudgeDispatchRequest 绑定 lead_judge 执行场景与 canonical session。
 func leadJudgeDispatchRequest(jctx *LeadJudgeContext, messages []llm.ChatMessage) llm.DispatchRequest {
 	sessionRef, idempotencyKey := intentDispatchCallContext(jctx.ContextView, string(agentcontext.ExecutionScenarioLeadJudge), "judge")
 	return llm.DispatchRequest{

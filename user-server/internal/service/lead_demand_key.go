@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-10：同群多需求按「实际主体 / 业务对象(项目) / 供需方向」独立分桶。
-// 群 OneID 仍作为归档身份，但需求身份不按平台:发送人/群账号整体回查覆盖。
 func leadRoleOf(jd *LeadJudgement) string {
 	if jd == nil {
 		return "unknown"
@@ -19,7 +17,6 @@ func leadRoleOf(jd *LeadJudgement) string {
 	return normalizeLeadRole(jd.LeadRole)
 }
 
-// leadDemandProject 用判定摘要作为业务对象/项目的有界表示；过长时截断，保持键稳定。
 func leadDemandProject(summary string) string {
 	p := strings.TrimSpace(summary)
 	if len([]rune(p)) > 32 {
@@ -37,7 +34,7 @@ func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) 
 	}
 	s := strings.TrimSpace(subject)
 	if s == "" {
-		s = "unknown" // 未知主体独立待核，不凭昵称合并
+		s = "unknown"
 	}
 	p := strings.TrimSpace(project)
 	if p == "" {
@@ -52,8 +49,6 @@ func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) 
 	return "demand:" + hex.EncodeToString(sum[:12])
 }
 
-// LeadEvidenceVersions 证据版本比较：同一线索只允许更高版本追加，
-// 同版本不同消息按消息 ID 幂等，迟到旧版本不覆盖新证据。
 type LeadEvidenceVersions struct {
 	mu   sync.Mutex
 	seen map[string]leadEvidenceState
@@ -79,7 +74,7 @@ func (v *LeadEvidenceVersions) ShouldAppend(clueID string, version uint64, messa
 		st.ids = make(map[string]bool)
 	}
 	if version <= st.version {
-		return false // 同版本不同消息也不得重复追加，只有新版本可推进
+		return false
 	}
 	st.version, st.ids = version, make(map[string]bool)
 	if st.ids[messageID] {
