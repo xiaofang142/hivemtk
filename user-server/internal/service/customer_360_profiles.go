@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// CustomerProfileItem 客户档案列表项
 type CustomerProfileItem struct {
 	ID           string   `json:"id"`
 	UnifiedID    string   `json:"unified_id"`
@@ -27,8 +26,6 @@ type CustomerProfileItem struct {
 	Status       string   `json:"status"`
 }
 
-// ListCustomerProfiles 分页查询客户档案列表。
-// keyword 在服务端匹配 phone / email / unified_id。
 func (s *Customer360Service) ListCustomerProfiles(ctx context.Context, page, pageSize int, keyword string) ([]*CustomerProfileItem, int64, error) {
 	if page <= 0 {
 		page = 1

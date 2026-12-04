@@ -66,13 +66,11 @@ func (w *BridgeLeadWorker) RunTenant(ctx context.Context) (int64, error) {
 	if _, err := w.repo.Reconcile(ctx, 100); err != nil {
 		return 0, err
 	}
-	// 一个实例只有一个执行槽位；不预先认领一批等待中的外发任务。
 	tasks, err := w.repo.Claim(ctx, time.Now(), time.Minute, 1)
 	if err != nil || len(tasks) == 0 {
 		return 0, err
 	}
 	task := &tasks[0]
-	// 认领后再次确认；尚未开始的任务保留租约，过期后可安全恢复 pending。
 	allowed, err = w.permission(ctx)
 	if err != nil || !allowed {
 		return 0, err
@@ -98,7 +96,6 @@ func (w *BridgeLeadWorker) RunTenant(ctx context.Context) (int64, error) {
 			status, reason = model.BridgeLeadUnknown, "execution_failed"
 		}
 	}
-	// 请求/关停取消不能吞掉终态记录；短预算仅用于记录，不继续外发。
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	finished, finishErr := w.repo.Finish(finishCtx, task, status, time.Now(), reason)

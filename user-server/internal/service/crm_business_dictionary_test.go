@@ -21,7 +21,6 @@ func (s *crmDictReaderStub) GetDictionary(_ context.Context, parent string) ([]m
 	return s.items[parent], nil, nil
 }
 
-// CRM-19：三类业务字典有真实种子（含明确停用项），不是只有纯函数契约。
 func TestCRMBusinessDictionary_SeedsRegistered(t *testing.T) {
 	for _, parent := range []string{CRMDictIndustry, CRMDictBusinessType, CRMDictRequirementCategory} {
 		items, _, ok := lookupDictionarySeed(parent)
@@ -59,7 +58,6 @@ func TestCRMBusinessDictionary_DisabledRejectedUnknownKept(t *testing.T) {
 	if err := CRMValidateDictValue("行业", "old", disabled); err == nil {
 		t.Fatal("停用码必须被拒绝")
 	}
-	// 历史自由文本不在字典里：兼容保留，不静默丢弃、也不误拒。
 	if err := CRMValidateDictValue("行业", "legacy-free-text", disabled); err != nil {
 		t.Fatalf("历史自由文本应保留: %v", err)
 	}
@@ -68,7 +66,6 @@ func TestCRMBusinessDictionary_DisabledRejectedUnknownKept(t *testing.T) {
 	}
 }
 
-// 字典读失败必须显式暴露，不能回退成「无停用项」放行。
 func TestCRMBusinessDictionary_ReadFailureFailsClosed(t *testing.T) {
 	reader := &crmDictReaderStub{err: errors.New("db down")}
 	if _, err := CRMDisabledDictCodes(context.Background(), reader, CRMDictIndustry); err == nil || !strings.Contains(err.Error(), "db down") {
