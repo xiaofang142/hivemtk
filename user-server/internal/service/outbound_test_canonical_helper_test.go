@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// seedCanonicalOutboundAccount 在测试库播种 canonical Channel/ChannelAccount，
-// 返回可直接传给 resolveOutboundAccount 的数值账号 ID 字符串。
-// E3 显式账号契约要求 bridge 出站账号必须是可解析的数值 ID，旧字符串账号夹具须迁移。
 func seedCanonicalOutboundAccount(t *testing.T, db *gorm.DB, tenantID uint, channelCode, name string) string {
 	t.Helper()
 	sys := tenant.WithSystemScope(context.Background())

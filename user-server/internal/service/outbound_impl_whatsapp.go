@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// outboundWhatsapp 是渠道 Whatsapp 的出站实现（specs/024 D1：自 sendOutbound 原样搬迁，行为不变）。
 func (s *WebhookService) outboundWhatsapp(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
 	if s.waIntegration == nil {
 		s.waIntegration = s.integrations.wa()
@@ -26,8 +25,6 @@ func (s *WebhookService) outboundWhatsapp(ctx context.Context, channel WebhookCh
 	if s.messageHubRepo != nil && hubMsg != nil && hubMsg.ConversationID != "" {
 		if last, qerr := s.messageHubRepo.GetLastInboundByConversation(ctx, hubMsg.ConversationID); qerr == nil && last != nil && !last.SentAt.IsZero() {
 			if time.Since(last.SentAt) > 24*time.Hour {
-				// 超 24h 客服窗口：自由文本会被 Meta 拒收，降级走预审批模板兜底
-				// （模板名入参数中心 channelbot 组；未配置模板时维持原失败语义）。
 				tplName := whatsappFallbackTemplate(ctx)
 				if tplName == "" {
 					logger.Ctx(ctx).Warn().

@@ -57,9 +57,6 @@ func TestOrderService_CreateOrder(t *testing.T) {
 	}
 }
 
-// TestOrderService_GetOrderList_ContainsCreated 建单后列表里能看到它（原名 TestOrderService_GetOrder，
-// 实际测的是列表口；OrderService.GetOrder(uint) 已按 4.4 删除——它拿 uint 形参去匹配 varchar(36)
-// uuid 主键，即使被调用也只会让 PG 报 operator does not exist）。
 func TestOrderService_GetOrderList_ContainsCreated(t *testing.T) {
 	setupOrderServiceTestDB(t)
 

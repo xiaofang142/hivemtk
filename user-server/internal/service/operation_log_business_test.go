@@ -22,7 +22,6 @@ func (r *crmAuditRepoStub) Create(_ context.Context, log *model.OperationLog) er
 	return nil
 }
 
-// TestCRMAuditRecordStoresFieldDiff 业务审计必须写真实对象/来源/actor 和字段前后差异，敏感值脱敏。
 func TestCRMAuditRecordStoresFieldDiff(t *testing.T) {
 	repo := &crmAuditRepoStub{}
 	svc := NewCRMBusinessAuditServiceWithRepo(repo)
@@ -53,7 +52,6 @@ func TestCRMAuditRecordStoresFieldDiff(t *testing.T) {
 	}
 }
 
-// TestCRMAuditRecordWriteFailureVisible 审计写失败必须显式返回（不再静默成功）。
 func TestCRMAuditRecordWriteFailureVisible(t *testing.T) {
 	svc := NewCRMBusinessAuditServiceWithRepo(&crmAuditRepoStub{createErr: errors.New("db down")})
 	_, err := svc.Record(context.Background(), CRMBusinessAuditInput{Action: "delete", Module: "crm", Resource: "customer", ResourceID: "c-2"})
@@ -62,7 +60,6 @@ func TestCRMAuditRecordWriteFailureVisible(t *testing.T) {
 	}
 }
 
-// TestCRMAuditRecordRejectAndNoop 拒绝/无变更不写业务，但仍有审计结论；敏感字段策略可注入。
 func TestCRMAuditRecordRejectAndNoop(t *testing.T) {
 	repo := &crmAuditRepoStub{}
 	svc := NewCRMBusinessAuditServiceWithRepo(repo)
