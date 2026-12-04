@@ -22,7 +22,6 @@ func setupDoNotContactServiceTestDB(t *testing.T) (*gorm.DB, *DoNotContactServic
 	return database, svc
 }
 
-// TestDoNotContact_IsBlocked_ThreeStates IsBlocked 三态：未命中 / 精确渠道 / 全局
 func TestDoNotContact_IsBlocked_ThreeStates(t *testing.T) {
 	db, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -56,7 +55,6 @@ func TestDoNotContact_IsBlocked_ThreeStates(t *testing.T) {
 	_ = db
 }
 
-// TestDoNotContact_Block_Idempotent Block 幂等：重复写入仅一行
 func TestDoNotContact_Block_Idempotent(t *testing.T) {
 	db, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -75,7 +73,6 @@ func TestDoNotContact_Block_Idempotent(t *testing.T) {
 	}
 }
 
-// TestDoNotContact_Unblock Unblock 后恢复放行
 func TestDoNotContact_Unblock(t *testing.T) {
 	_, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -95,7 +92,6 @@ func TestDoNotContact_Unblock(t *testing.T) {
 	}
 }
 
-// TestDoNotContact_BlockFromPhone_FallbackKey 无法反查 one_id 时用 "phone:"+phone 归一键
 func TestDoNotContact_BlockFromPhone_FallbackKey(t *testing.T) {
 	db, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -119,7 +115,6 @@ func TestDoNotContact_BlockFromPhone_FallbackKey(t *testing.T) {
 	}
 }
 
-// TestDoNotContact_BlockFromPhone_ResolveOneID 能反查时写真实 OneID
 func TestDoNotContact_BlockFromPhone_ResolveOneID(t *testing.T) {
 	db, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -137,7 +132,6 @@ func TestDoNotContact_BlockFromPhone_ResolveOneID(t *testing.T) {
 	}
 }
 
-// TestDoNotContact_BackfillFromSMSUnsubscribe 回填幂等 + phone→one_id 反查
 func TestDoNotContact_BackfillFromSMSUnsubscribe(t *testing.T) {
 	db, svc := setupDoNotContactServiceTestDB(t)
 	ctx := context.Background()
@@ -198,7 +192,6 @@ func TestDoNotContact_BackfillFromSMSUnsubscribe(t *testing.T) {
 	}
 }
 
-// TestDoNotContact_SmsUnsubscribe_Integration 短信退订成功后自动同步全局表
 func TestDoNotContact_SmsUnsubscribe_Integration(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.CustomerDoNotContact{},

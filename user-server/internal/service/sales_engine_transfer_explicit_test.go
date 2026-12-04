@@ -7,10 +7,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// TestShouldTransferToHuman_ExplicitRequestBeatsConfidentIntent 客户白纸黑字要人工时，
-// 转人工不能取决于分类器当天心情：降级兜底文案里那句"回复「转人工」"是给客户的一条出路，
-// 而旧序里 intent.Confidence>=0.7 的前置门会先 return false、连 veto 都不看
-// （分类器完全可能把「转人工」标成 product/chat 且很自信）⇒ 客户照做只是再等一轮 AI。
 func TestShouldTransferToHuman_ExplicitRequestBeatsConfidentIntent(t *testing.T) {
 	e := &SalesEngine{}
 	confident := &dto.RecognizeResult{IntentType: "product", Confidence: 0.9}
@@ -44,8 +40,6 @@ func TestShouldTransferToHuman_ExplicitRequestBeatsConfidentIntent(t *testing.T)
 	}
 }
 
-// TestShouldTransferToHuman_NilRequestAndNilIntent 新增的前置判据不得改变两个空值出口：
-// req 为 nil 时无暗号可读，intent 为 nil 时仍是"不转"。
 func TestShouldTransferToHuman_NilRequestAndNilIntent(t *testing.T) {
 	e := &SalesEngine{}
 	if got, reason := e.shouldTransferToHuman(context.Background(), nil, nil, nil); got {

@@ -8,12 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// visitorAccountKey 是 web_embed 身份统一的关键接线点。
-//
-// 断言三件事：
-//  1. 有 linked_account_id 时返回十进制串（channel_accounts.id）
-//  2. 缺失时**报错**，不回落 chat_channels.channel_id（UUID）
-//  3. 返回的键与 chat_channels.channel_id 不同——两者是不同 ID 空间
 func TestVisitorAccountKey(t *testing.T) {
 	svc := &VisitorChatService{}
 	linked := uint(42)
