@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// faOperationLogRepo 内存 fake，实现 OperationLogRepository 全部方法。
 type faOperationLogRepo struct {
 	logs            map[uint]*model.OperationLog
 	nextID          uint
@@ -24,8 +23,6 @@ func (r *faOperationLogRepo) Create(ctx context.Context, l *model.OperationLog) 
 		l.ID = r.nextID
 		r.nextID++
 	} else if l.ID >= r.nextID {
-		// FA-AUDITLOG-01：显式 ID 也要推进 nextID，否则后续 rollback 日志（ID=0）
-		// 会被分配同一个 ID 覆盖原始日志，制造 new_value 被篡改的假象。
 		r.nextID = l.ID + 1
 	}
 	cp := *l
@@ -64,7 +61,6 @@ func (r *faOperationLogRepo) UpdateNewValue(ctx context.Context, id uint, newVal
 
 func (r *faOperationLogRepo) count() int { return len(r.logs) }
 
-// FA-AUDITLOG-01：回滚不得覆盖原 new_value 证据，须追加诚实审计快照记录。
 func TestFAAuditlog_RollbackPreservesEvidence(t *testing.T) {
 	ctx := context.Background()
 	repo := newFAOperationLogRepo()
@@ -82,7 +78,6 @@ func TestFAAuditlog_RollbackPreservesEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Rollback: %v", err)
 	}
-	// 原 new_value 证据未被覆盖（UpdateNewValue 不应被调用）。
 	if repo.updateNewCalled != 0 {
 		t.Fatalf("UpdateNewValue 不应被调用，实际 %d 次（原证据被覆盖）", repo.updateNewCalled)
 	}
@@ -90,7 +85,6 @@ func TestFAAuditlog_RollbackPreservesEvidence(t *testing.T) {
 	if kept.NewValue != orig.NewValue {
 		t.Fatalf("原日志 new_value 被篡改: got %q want %q", kept.NewValue, orig.NewValue)
 	}
-	// 追加了一条 rollback 审计记录，值语义正确。
 	if repo.count() != 2 {
 		t.Fatalf("应有原日志+rollback 两条，实际 %d", repo.count())
 	}

@@ -1,12 +1,5 @@
 package service
 
-// T-P1-0197 / F-S093-02 回归：OneBot 反向 WS 的上线回调必须按账号归属绑定租户。
-//
-// 坑：回调只有 account_id、没有请求 ctx，此前直接把 context.Background()
-// 传给 repo 的读和写 —— on 模式下 tenant 回调 fail-closed 拒掉写，
-// last_online_at 永远不刷新；若改成全程 SystemScope 又会绕过隔离。
-// 修法：SystemScope 只用于按 id 反查归属，写回用 OnlyTenant 钉死该账号租户。
-
 import (
 	"context"
 	"errors"
