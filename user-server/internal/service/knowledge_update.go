@@ -11,22 +11,18 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// KBDocumentChunk 文档切片（域内只读别名，gorm 行模型在 repository.KBDocumentChunkRow）
 type KBDocumentChunk = repository.KBDocumentChunkRow
 
-// KBDocumentChunkRow 仓储层行模型别名（沿用旧名，减少 diff）
 type KBDocumentChunkRow = repository.KBDocumentChunkRow
 
 type KnowledgeUpdateService struct {
 	repo *repository.KBDocumentChunkRepository
 }
 
-// NewKnowledgeUpdateService 创建增量更新服务
 func NewKnowledgeUpdateService() *KnowledgeUpdateService {
 	return &KnowledgeUpdateService{repo: repository.NewKBDocumentChunkRepository()}
 }
 
-// UpdateDeltaResult 增量更新结果
 type UpdateDeltaResult struct {
 	DocumentID  uint      `json:"document_id"`
 	TotalChunks int       `json:"total_chunks"`
@@ -38,8 +34,6 @@ type UpdateDeltaResult struct {
 	FinishedAt  time.Time `json:"finished_at"`
 }
 
-// UpdateDocumentDelta 对指定文档执行增量切片更新
-// 如果 chunks 表不存在或旧 chunks 为空，退化为全量重建
 func (s *KnowledgeUpdateService) UpdateDocumentDelta(ctx context.Context, documentID uint, newContent string) (*UpdateDeltaResult, error) {
 	if s.repo == nil {
 		return nil, fmt.Errorf("db 未初始化")

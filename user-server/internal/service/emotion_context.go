@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// ClassifyEmotionWithContext 在当轮关键词之外检查近期情绪轨迹；
-// 当前消息明确撤回不满时以当前消息为准，避免把历史情绪强加给客户。
 func ClassifyEmotionWithContext(content string, view *agentcontext.AgentConversationContext) EmotionType {
 	current := ClassifyEmotion(content)
 	if current != EmotionNeutral {
@@ -45,8 +43,6 @@ func hasEmotionDeEscalation(content string) bool {
 	return false
 }
 
-// MatchTransferKeywordsWithContext 保留近期明确的转人工请求；
-// 当前消息撤销请求时立即失效。
 func MatchTransferKeywordsWithContext(content string, view *agentcontext.AgentConversationContext) bool {
 	if hasTransferCancellation(content) {
 		return false
@@ -74,7 +70,6 @@ func hasTransferCancellation(content string) bool {
 	return false
 }
 
-// objectionContextDispatchRequest 构造带上下文块与独立执行场景的异议分类请求。
 func objectionContextDispatchRequest(text string, view *agentcontext.AgentConversationContext) llm.DispatchRequest {
 	catList := make([]string, 0, len(objectionRules))
 	for _, r := range objectionRules {
@@ -106,7 +101,6 @@ is_genuine=false 表示"太贵了买不起"实为委婉拒绝等伪装场景。`
 	}
 }
 
-// classifyByLLMWithContext 保留旧返回值契约，仅替换请求构造。
 func (s *ObjectionHandlerService) classifyByLLMWithContext(ctx context.Context, text string, view *agentcontext.AgentConversationContext) (ObjectionCategory, float64, bool, bool) {
 	result, err := s.dispatcher.Dispatch(ctx, objectionContextDispatchRequest(text, view))
 	if err != nil {

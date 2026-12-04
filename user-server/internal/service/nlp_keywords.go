@@ -2,9 +2,6 @@ package service
 
 import "strings"
 
-// NLPKeywords 统一 NLP 关键词库
-// 整合 chat_visitor.transferKeywords / veto_rule.explicitKeywords / smart_cs_orchestrator.urgentKeywords
-// 避免三套独立关键词列表不一致的问题
 var NLPKeywords = struct {
 	Transfer []string
 	Explicit []string
@@ -74,17 +71,14 @@ func matchKeywords(content string, kws []string) bool {
 	return false
 }
 
-// MatchTransferKeywords 检查消息是否命中转人工关键词（含 N-2 否定窗口过滤）
 func MatchTransferKeywords(content string) bool {
 	return matchKeywords(content, NLPKeywords.Transfer)
 }
 
-// MatchExplicitKeywords 检查消息是否命中显式转人工关键词（veto 规则，含 N-2 否定窗口过滤）
 func MatchExplicitKeywords(content string) bool {
 	return matchKeywords(content, NLPKeywords.Explicit)
 }
 
-// MatchUrgentKeywords 检查消息是否命中紧急/投诉关键词（含 N-2 否定窗口过滤）
 func MatchUrgentKeywords(content string) bool {
 	return matchKeywords(content, NLPKeywords.Urgent)
 }
