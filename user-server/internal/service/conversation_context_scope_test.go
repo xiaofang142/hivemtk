@@ -9,9 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestResolveConversationContextID_GlobalChannelCatalog 回归：channels 是全局
-// 目录（tenant_id=0），resolveConversationContextID 只按租户 ID 查会拿到 nil，
-// 导致自动回复/线索发现的双向备注全部报「共享上下文会话归属不明确」。
 func TestResolveConversationContextID_GlobalChannelCatalog(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
 	if err := db.Create(&model.Channel{
@@ -19,7 +16,6 @@ func TestResolveConversationContextID_GlobalChannelCatalog(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("种全局渠道失败: %v", err)
 	}
-	// 模型 TenantID 有 default:1，Create 会把 0 覆盖成 1；显式改回全局目录行。
 	if err := db.Model(&model.Channel{}).Where("id = ?", 13).Update("tenant_id", 0).Error; err != nil {
 		t.Fatalf("置全局租户失败: %v", err)
 	}

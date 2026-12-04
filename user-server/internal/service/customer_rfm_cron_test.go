@@ -14,7 +14,6 @@ func newTestRFMCron(fn func(ctx context.Context) (int, error)) *CustomerRFMCron 
 	return c
 }
 
-// TestCustomerRFMCron_RunWithRetry_SuccessAfterRetries 前两次失败第三次成功：应重试而非告警
 func TestCustomerRFMCron_RunWithRetry_SuccessAfterRetries(t *testing.T) {
 	attempts := 0
 	c := newTestRFMCron(func(ctx context.Context) (int, error) {
@@ -37,7 +36,6 @@ func TestCustomerRFMCron_RunWithRetry_SuccessAfterRetries(t *testing.T) {
 	}
 }
 
-// TestCustomerRFMCron_RunWithRetry_ExhaustedAlerts 全部失败：首跑+3 次重试后触发一次最终告警
 func TestCustomerRFMCron_RunWithRetry_ExhaustedAlerts(t *testing.T) {
 	attempts := 0
 	c := newTestRFMCron(func(ctx context.Context) (int, error) {
@@ -69,7 +67,6 @@ func TestCustomerRFMCron_RunWithRetry_ExhaustedAlerts(t *testing.T) {
 	}
 }
 
-// TestCustomerRFMCron_ComputeOnce_PanicRecovered 计算 panic 应被转为错误而非崩溃进程
 func TestCustomerRFMCron_ComputeOnce_PanicRecovered(t *testing.T) {
 	c := newTestRFMCron(func(ctx context.Context) (int, error) {
 		panic("boom")
@@ -80,7 +77,6 @@ func TestCustomerRFMCron_ComputeOnce_PanicRecovered(t *testing.T) {
 	}
 }
 
-// TestCustomerRFMCron_SleepInterruptedByStop 退避等待必须能被 Stop 中断（不阻塞关闭）
 func TestCustomerRFMCron_SleepInterruptedByStop(t *testing.T) {
 	c := NewCustomerRFMCron(nil)
 	done := make(chan bool, 1)
