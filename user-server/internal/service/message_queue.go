@@ -20,7 +20,6 @@ type MessageQueueService struct {
 	mu     sync.RWMutex
 }
 
-// NewMessageQueueService 构造消息队列服务（句柄由 repository 自取全局库）
 func NewMessageQueueService() *MessageQueueService {
 	return &MessageQueueService{
 		repo:   repository.NewMessageQueueRepository(),
@@ -174,8 +173,6 @@ func (mq *MessageQueueService) ListAllStatuses(ctx context.Context) []model.Queu
 			Sent:    s.Sent,
 			Failed:  s.Failed,
 			Status:  s.Status,
-			// 时间戳必须透传：发送记录页直接渲染 createdAt/updatedAt，
-			// 丢掉会显示成 0001-01-01 00:00:00。
 			Created: s.CreatedAt,
 			Updated: s.UpdatedAt,
 		})

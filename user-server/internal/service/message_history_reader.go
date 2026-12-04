@@ -21,7 +21,6 @@ var (
 	ErrMessageHistoryUnavailable        = errors.New("消息历史读取仓储未装配")
 )
 
-// HistoryMessage 保留渠道事实源和会话补充来源的稳定身份、时间与可见性证据。
 type HistoryMessage struct {
 	agentcontext.ContextMessage
 	TenantID          uint
@@ -36,7 +35,6 @@ type HistoryMessage struct {
 	DeliveredAt       *time.Time
 }
 
-// MessageHistoryQuery 是 MessageHistoryReader 的 fail-closed 查询边界。
 type MessageHistoryQuery struct {
 	TenantID         uint
 	Platform         string
@@ -60,7 +58,6 @@ type messageHistorySessionRepository interface {
 	ListRecentDescBySessionID(context.Context, string, int) ([]model.SessionMessage, error)
 }
 
-// MessageHistoryReader 以 MessageHub 为权威来源，SessionMessage 只补未落 hub 的出站。
 type MessageHistoryReader struct {
 	hubRepo     messageHistoryHubRepository
 	sessionRepo messageHistorySessionRepository

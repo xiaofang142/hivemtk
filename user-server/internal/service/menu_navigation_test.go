@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// 存量授权按业务 key 生效：移动后新祖先自动构造，不补授目录或重新 seed 全表。
 func TestMenuNavigation_ExistingLeafGrantsSurviveMoves(t *testing.T) {
 	previous := model.GetModuleEnabledFilter()
 	model.SetModuleEnabledFilter(func(string) bool { return true })
@@ -28,7 +27,6 @@ func TestMenuNavigation_ExistingLeafGrantsSurviveMoves(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// 全表非空包括该角色零授权的情况；不能因该角色为空而重新 seed。
 			repo := newFakeMenuRepo(map[string][]string{tc.role: tc.keys}, int64(len(tc.keys)+1))
 			svc := NewMenuServiceWithRepo(repo)
 			tree, err := svc.GetUserMenuTree(context.Background(), tc.role)
@@ -70,7 +68,6 @@ func TestMenuNavigation_ExistingLeafGrantsSurviveMoves(t *testing.T) {
 	}
 }
 
-// 即使老库有祖先受限叶子的遗留行，换目录后也不能复活为普通角色权限。
 func TestMenuNavigation_MovedAdminLeavesStayDenied(t *testing.T) {
 	for _, role := range []string{model.SystemRoleCodeCustomerService, model.SystemRoleCodeStaff} {
 		repo := newFakeMenuRepo(map[string][]string{role: {"systemMaterialLibrary", "automationCenter", "messageHub", "businessAccountAuth", "wecomAccount"}}, 5)
