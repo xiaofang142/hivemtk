@@ -7,12 +7,8 @@ import (
 	"testing"
 )
 
-// M-5（2026-11-11）巡检未读优先渠道清单：解析与回落语义。
-// 默认值必须与 config_param_seeds.go 里 bridge/patrol_unread_first_channels 的
-// DefaultValue 同值（改动要一起改，这里做防漂移对账）。
 func TestParsePatrolUnreadFirstChannels_DefaultMatchesSeed(t *testing.T) {
 	var seeded []string
-	// 从种子清单里找这条的 DefaultValue，防止两处默认值漂移
 	found := false
 	for _, def := range DefaultParamDefs() {
 		if def.Group == "bridge" && def.Key == PatrolUnreadFirstChannelsParam {
@@ -54,7 +50,6 @@ func TestParsePatrolUnreadFirstChannels(t *testing.T) {
 	}
 }
 
-// 参数未装配（全局单例为空，nil-safe stub）→ 回落默认清单。
 func TestPatrolUnreadFirstChannels_NotWired_FallsBackToDefault(t *testing.T) {
 	SetGlobalForTest(nil)
 	t.Cleanup(func() { SetGlobalForTest(nil) })
