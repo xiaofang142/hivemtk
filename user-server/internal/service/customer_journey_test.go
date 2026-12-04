@@ -16,7 +16,6 @@ func newP5JourneyPair() (*CustomerJourneyService, *CustomerJourneyService, *cach
 	return svc1, svc2, l2
 }
 
-// TestJourneyP5_MultiInstanceRedisAuthority 实例 A 写入后，实例 B 必须能从权威源读到最新阶段
 func TestJourneyP5_MultiInstanceRedisAuthority(t *testing.T) {
 	ctx := context.Background()
 	svc1, svc2, _ := newP5JourneyPair()
@@ -31,7 +30,6 @@ func TestJourneyP5_MultiInstanceRedisAuthority(t *testing.T) {
 	}
 }
 
-// TestJourneyP5_L1ReadCacheTTL 内存读缓存 60s 内命中本地；过期后惰性淘汰并回源 Redis 权威
 func TestJourneyP5_L1ReadCacheTTL(t *testing.T) {
 	ctx := context.Background()
 	svc, _, l2 := newP5JourneyPair()
@@ -74,7 +72,6 @@ func TestJourneyP5_L1ReadCacheTTL(t *testing.T) {
 	}
 }
 
-// TestJourneyP5_WriteDualWrite 写路径必须双写：L1 与 L2(Redis) 同时可见
 func TestJourneyP5_WriteDualWrite(t *testing.T) {
 	ctx := context.Background()
 	svc, _, l2 := newP5JourneyPair()
@@ -104,7 +101,6 @@ func TestJourneyP5_WriteDualWrite(t *testing.T) {
 	}
 }
 
-// TestJourneySleepCron_RunOnce 调度执行应复用 AutoDetectSleeping：超阈值客户迁移至 sleeping
 func TestJourneySleepCron_RunOnce(t *testing.T) {
 	svc, _, l2 := newP5JourneyPair()
 	if _, err := svc.Transition(context.Background(), "cust_sleep_a", StageWon, "ai", "ai", "init", nil); err != nil {
@@ -141,7 +137,6 @@ func TestJourneySleepCron_RunOnce(t *testing.T) {
 	}
 }
 
-// TestJourneySleepCron_RunOnce_PanicRecovered 执行 panic 不应外溢崩溃调度协程
 func TestJourneySleepCron_RunOnce_PanicRecovered(t *testing.T) {
 	c := NewJourneySleepCron(nil)
 	c.svc = nil
@@ -151,7 +146,6 @@ func TestJourneySleepCron_RunOnce_PanicRecovered(t *testing.T) {
 	}
 }
 
-// TestJourneySleepCron_StartStopIdempotent 重复 Start/Stop 应安全（不重复起协程、不死锁）
 func TestJourneySleepCron_StartStopIdempotent(t *testing.T) {
 	_c := cache.NewMemoryCache()
 	defer _c.Close()

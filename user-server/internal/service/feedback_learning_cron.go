@@ -20,9 +20,6 @@ type FeedbackLearningCron struct {
 }
 
 func NewFeedbackLearningCron(repo *repository.FeedbackLearningRepository) *FeedbackLearningCron {
-	// AV-04c 批次5 刀2：句柄判断改仓储 DBReady() 就绪探针（原 repo.GetDB() == nil），
-	// SOP 仓储改包级 Shared 构造共享注入连接（批次4 先例），service 不再取句柄。
-	// 未装配时返回 nil 的语义不变。
 	if repo == nil || !repo.DBReady() {
 		return nil
 	}
@@ -36,14 +33,13 @@ func NewFeedbackLearningCron(repo *repository.FeedbackLearningRepository) *Feedb
 	return c
 }
 
-// Stop 优雅停止
 func (c *FeedbackLearningCron) Stop(ctx context.Context) {
 	if c == nil {
 		return
 	}
 	c.stopOnce.Do(func() { close(c.stopCh) })
 	done := make(chan struct{})
-	go func() { // gospawn-ok: 等待型 helper（wg.Wait→close done，CC-01 白名单），无业务 panic 面
+	go func() { // gospawn-ok
 		c.wg.Wait()
 		close(done)
 	}()
@@ -79,7 +75,6 @@ func (c *FeedbackLearningCron) trigger(ctx context.Context) {
 		return
 	}
 
-	// 多租户模式下，需以租户扇出方式逐租户执行
 	if tenant.IsMultiTenant() {
 		_, _ = tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
 			c.triggerTenant(ctx)
