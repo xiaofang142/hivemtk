@@ -241,7 +241,7 @@ func (r *leadAnalysisCycleRepo) recoveryQuery(ctx context.Context) *gorm.DB {
 		Joins("LEFT JOIN lead_analysis_cycles AS cycle ON cycle.tenant_id = receipt.tenant_id AND cycle.cycle_id = receipt.cycle_id").
 		Where("message_hub.direction = ? AND message_hub.is_ai_reply = ?", "inbound", false).
 		Where("message_hub.extra::jsonb ->> 'analysis_eligible' = ?", "true").
-		Where("receipt.hub_id IS NULL OR receipt.state = ? OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", now, now, "effects_pending")
+		Where("receipt.hub_id IS NULL OR (receipt.state = ? AND receipt.cycle_id = '') OR (cycle.status = ? AND cycle.lease_until <= ? AND cycle.due_at <= ?) OR cycle.status = ?", "pending", "running", now, now, "effects_pending")
 }
 
 func (r *leadAnalysisCycleRepo) RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error) {

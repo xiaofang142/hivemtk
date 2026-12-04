@@ -296,6 +296,33 @@ func TestLeadAnalysisCycle_RecoveryPaginationDoesNotStarveLaterScopes(t *testing
 	require.Error(t, err)
 }
 
+func TestLeadAnalysisCycle_RecoveryHonorsCycleBackoff(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	paged, ok := repo.(interface {
+		RecoveryCeiling(context.Context) (uint, error)
+		RecoveryPage(context.Context, uint, uint, int) ([]model.MessageHub, error)
+	})
+	require.True(t, ok)
+	leadCycleMessage(t, database, ctx, 10)
+	require.NoError(t, repo.Register(ctx, identity, 10))
+	cycle, err := repo.Claim(ctx, identity, 1, time.Minute, `{"agent_id":8}`)
+	require.NoError(t, err)
+	require.NotNil(t, cycle)
+	require.NoError(t, repo.Release(ctx, identity, cycle.CycleID, cycle.LeaseToken, time.Hour))
+	system := tenant.WithSystemScope(context.Background())
+	ceiling, err := paged.RecoveryCeiling(system)
+	require.NoError(t, err)
+	rows, err := paged.RecoveryPage(system, 0, ceiling, 10)
+	require.NoError(t, err)
+	require.Empty(t, rows, "退避中的待重试回执不得被恢复扫描再次入队")
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).
+		Where("cycle_id = ?", cycle.CycleID).Update("due_at", time.Now().Add(-time.Second)).Error)
+	rows, err = paged.RecoveryPage(system, 0, ceiling, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 10, rows[0].ID)
+}
+
 func TestLeadAnalysisCycle_RecoveryPassFreezesUpperBound(t *testing.T) {
 	database, ctx, _, repo := leadCycleFixture(t)
 	paged, ok := repo.(interface {
