@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// T-7 分桶确定性：同 (scriptID, oneID) 恒定同桶；分布覆盖两桶
 func TestScriptAB_AssignBucket_Deterministic(t *testing.T) {
 	svc := NewScriptABService(nil)
 	cfg := DefaultScriptABConfig()
@@ -27,7 +26,6 @@ func TestScriptAB_AssignBucket_Deterministic(t *testing.T) {
 	}
 }
 
-// T-7 配额边界：AssignBucket 确定性语义（SplitA=100 → 全 A）；越界钳制在 GetConfig/SaveConfig 层
 func TestScriptAB_AssignBucket_ConfigBounds(t *testing.T) {
 	svc := NewScriptABService(nil)
 	cfg := DefaultScriptABConfig()
@@ -41,7 +39,6 @@ func TestScriptAB_AssignBucket_ConfigBounds(t *testing.T) {
 	}
 }
 
-// T-6 配置持久化缺省：无 KV 注入时回退默认 50/50/48h
 func TestScriptAB_GetConfig_DefaultWithoutKV(t *testing.T) {
 	svc := NewScriptABService(nil)
 	cfg := svc.GetConfig(context.Background(), 42)
@@ -50,7 +47,6 @@ func TestScriptAB_GetConfig_DefaultWithoutKV(t *testing.T) {
 	}
 }
 
-// T-6 SaveConfig 边界：split_a 越界拒绝
 func TestScriptAB_SaveConfig_RejectsBadSplit(t *testing.T) {
 	svc := NewScriptABService(nil)
 	if err := svc.SaveConfig(context.Background(), 1, ScriptABConfig{Enabled: true, SplitA: 0}); err == nil {

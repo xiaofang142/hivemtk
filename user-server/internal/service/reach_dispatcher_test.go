@@ -23,7 +23,6 @@ func reachSeedPipeline(t *testing.T, svc *ReachPipelineService) uint {
 	return pipe.ID
 }
 
-// TestDeletePipelineCascadeJobs 验证删除 Pipeline 时级联清理其任务，避免孤儿任务
 func TestDeletePipelineCascadeJobs(t *testing.T) {
 	svc, db := newReachTestService(t)
 	if db == nil {
@@ -55,7 +54,6 @@ func TestDeletePipelineCascadeJobs(t *testing.T) {
 	}
 }
 
-// TestDispatcherExecutesDueJobs 验证调度器会消费 reach.batch / reach.schedule 入队的到期任务
 func TestDispatcherExecutesDueJobs(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	id := reachSeedPipeline(t, svc)
@@ -83,7 +81,6 @@ func TestDispatcherExecutesDueJobs(t *testing.T) {
 	}
 }
 
-// TestClaimJobAtomicity 验证任务抢占的原子性：同一任务只能被抢占一次
 func TestClaimJobAtomicity(t *testing.T) {
 	svc, _ := newReachTestService(t)
 	id := reachSeedPipeline(t, svc)
@@ -110,7 +107,6 @@ func TestClaimJobAtomicity(t *testing.T) {
 	}
 }
 
-// TestResetStuckJobs 验证卡在 running 的任务可被恢复为 pending
 func TestResetStuckJobs(t *testing.T) {
 	svc, db := newReachTestService(t)
 	if db == nil {
