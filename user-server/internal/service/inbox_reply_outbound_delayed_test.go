@@ -7,9 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestInboxReplyDelayedStatus 回归免打扰人工回复：消息已成功进入
-// reach_delayed_outbound（不是失败），旧接口却回 failed / “回复未送达”。
-// 投递状态必须区分 delayed，前端才能告诉坐席“已排队、免打扰结束后发”。
 func TestInboxReplyDelayedStatus(t *testing.T) {
 	svc := &InboxReplyOutboundService{
 		localSend: func(ctx context.Context, sessionID, content, senderID, senderName string) (*model.SessionMessage, error) {

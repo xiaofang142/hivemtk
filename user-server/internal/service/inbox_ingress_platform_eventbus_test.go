@@ -9,8 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestPublishPlatformEvent_TopicPerType 事件类型 → topic 的映射必须逐类正确：
-// 投错 topic 会让「新消息」订阅者去触发 AI（幽灵回复）。
 func TestPublishPlatformEvent_TopicPerType(t *testing.T) {
 	prev := event.GetGlobalBus()
 	bus := event.New(2, 128)
@@ -49,7 +47,6 @@ func TestPublishPlatformEvent_TopicPerType(t *testing.T) {
 	}
 }
 
-// TestPublishPlatformEvent_DoesNotUseReceivedTopic 平台事件绝不能混进「新消息」topic。
 func TestPublishPlatformEvent_DoesNotUseReceivedTopic(t *testing.T) {
 	prev := event.GetGlobalBus()
 	bus := event.New(2, 64)
