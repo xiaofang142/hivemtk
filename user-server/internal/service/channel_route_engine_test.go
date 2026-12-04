@@ -10,7 +10,6 @@ import (
 type fakeRouteSource struct {
 	rules []model.ChannelRouteRule
 	err   error
-	// 记录调用参数，钉「引擎确实把 channel/account 透传给仓储」
 	lastChannel   string
 	lastAccountID string
 }
@@ -91,8 +90,6 @@ func TestRouteEngine_PriorityOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	// 仓储已按 priority 升序返回；引擎「首个命中生效」，所以这里应命中 ID=1。
-	// 换序后命中应跟着换——钉的是「信仓储顺序」这条约定，而不是自己再排一遍。
 	if d == nil || d.RuleID != 1 {
 		t.Fatalf("应按来源顺序取首个命中，实际 %+v", d)
 	}
@@ -114,7 +111,6 @@ func TestRouteEngine_NoMatchReturnsNil(t *testing.T) {
 		t.Fatalf("无规则必须返回 nil（放行），实际 %+v", d)
 	}
 
-	// 无租户上下文：一条规则都不该读（fail-closed，不猜租户）。
 	src.rules = []model.ChannelRouteRule{{ID: 9, EventType: "*", Target: model.ChannelRouteTargetDiscard}}
 	noTenant := routeEvent(model.EventTypeMessageReceived, nil)
 	delete(noTenant.Extra, "tenant_id")
