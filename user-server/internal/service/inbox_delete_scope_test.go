@@ -1,11 +1,5 @@
 package service
 
-// 契约：收件箱删消息必须同时命中「会话 + 消息」两个键。
-//
-// 坑（2026-11-02 对抗性复核实测）：DELETE /api/inbox/conversations/{A}/messages/{B的消息}
-// 只要 A 可见就回 200「删除成功」——消息 id 全局自增，同租户内可以借一个可见会话
-// 删掉另一个会话的消息。前端把 conversation 与 message 一起传正是为了限定范围。
-
 import (
 	"testing"
 
@@ -31,7 +25,6 @@ func TestHubBelongsToConversation(t *testing.T) {
 		}
 	}
 
-	// 会话没有 conversation_id 时回落客户在收发双方之一
 	noConv := &model.InboxConversation{Platform: "wecom", AccountID: "9", CustomerID: "cust-A"}
 	if !hubBelongsToConversation(&model.MessageHub{Platform: "wecom", AccountID: "9", SenderID: "cust-A"}, noConv) {
 		t.Error("无会话键时应按客户回落判定（发送方）")

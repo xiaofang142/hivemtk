@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI 验证：
-// webhook 原生 dispatch 已自行负责 AI 触发（含群门控）时，中台入站只落库不再二次触发，
-// 否则同一条 TG 消息会被两条路径各生成一次回复（2026-09-19 实测：1 条消息发出 3 条回复）。
 func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	mc := cache.NewMemoryCache()
@@ -52,8 +49,6 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 		t.Fatalf("抑制 AI 触发不能影响落库，期望 message_hub 1 行，实际 %d", count)
 	}
 
-	// 抑制 AI 的同时必须保留「AI 处理中」排他标记：渠道 dispatch 随即开始推理，
-	// 标记缺失会让并发消息被 recheck 当成孤儿补触发。
 	ctx := context.Background()
 	aiKey := inboxConversationKey(ctx, InboxAIProcessingKey, ev.ConversationID, inboxScopeForEvent(ev))
 	if exists, _ := mc.Exists(ctx, aiKey); !exists {
@@ -61,7 +56,6 @@ func TestIngress_WithChannelOwnedAITrigger_PersistsButSkipsAI(t *testing.T) {
 	}
 }
 
-// TestIngress_WithoutMarker_StillTriggersAI 反向对照：未打标记的入站（桥接/其他渠道）行为不变。
 func TestIngress_WithoutMarker_StillTriggersAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	svc := NewInboxIngressService()

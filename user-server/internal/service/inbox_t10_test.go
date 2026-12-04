@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// T10 后端定向测试：自他判据、群聊只读归并、筛选、合并线程与数据权限。
-// 全部走真实 PG 测试库（testutil.NewTestDBOrSkip），不写生产数据。
-
 func TestInboxT10HubSelfJudgment(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -149,10 +146,8 @@ func TestInboxT10ConversationMetaAndFilters(t *testing.T) {
 	svc, db := newInboxService(t)
 	ctx := context.Background()
 
-	// 旧 APK 群聊：同 (platform,account,conversation_id) 下两个不同 customer_id。
 	g1 := t10Conv("wecom", "acc-t10", "u-A", "相侵相碍一家人", "我爱腾讯")
 	g2 := t10Conv("wecom", "acc-t10", "u-B", "相侵相碍一家人", "祎眠冬")
-	// 单聊：conversation_id 唯一。
 	s1 := t10Conv("wecom", "acc-t10", "u-C", "single-C", "张三")
 	for _, c := range []*model.InboxConversation{g1, g2, s1} {
 		if err := db.Create(c).Error; err != nil {
@@ -289,14 +284,12 @@ func TestInboxT10GetGroupThreadMergesAndGuards(t *testing.T) {
 		t.Fatalf("members=%d, want 2 user members (account excluded): %+v", len(members), members)
 	}
 
-	// 非超管未分配 → 拒绝；分配到群内任一会话 → 放行。
 	if _, _, _, err := svc.GetGroupThread(ctx, q, InboxScope{Role: "customer_service", Username: "nobody"}); !errors.Is(err, ErrInboxForbidden) {
 		t.Fatalf("unassigned scope err=%v, want ErrInboxForbidden", err)
 	}
 	if _, _, _, err := svc.GetGroupThread(ctx, q, InboxScope{Role: "customer_service", Username: "agent-1"}); err != nil {
 		t.Fatalf("assigned scope err=%v", err)
 	}
-	// 空群名 fail-closed。
 	empty, emptyTotal, emptyMembers, err := svc.GetGroupThread(ctx, InboxGroupThreadQuery{Platform: "wecom", AccountID: "acc-t10", GroupName: "  "}, InboxScope{})
 	if err != nil || emptyTotal != 0 || len(empty) != 0 || len(emptyMembers) != 0 {
 		t.Fatalf("empty group name should return empty, got %d/%d err=%v", emptyTotal, len(empty), err)

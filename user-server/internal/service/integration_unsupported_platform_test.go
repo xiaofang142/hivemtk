@@ -1,12 +1,5 @@
 package service
 
-// 契约：不支持的平台做同步，必须回「客户端可纠正」的错误（400 + 指名可用平台），
-// 不能是裸 errors.New 被上层压成 500「操作失败，请稍后重试」。
-//
-// 坑（2026-11-02 API 全量回归实测）：POST /api/integrations/{id}/sync-customers
-// 在 custom 平台下稳定 500 INTERNAL_ERROR_6002，调用方既不知道是平台选错、
-// 也不知道能选什么。
-
 import (
 	"context"
 	"testing"
