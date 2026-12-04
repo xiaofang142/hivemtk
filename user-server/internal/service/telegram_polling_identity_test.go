@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// 统一渠道消息总线：cron/polling 任务回投 webhook 时必须能在编排侧携带渠道识别信息。
-// 这里只钉住 URL 构造这一纯函数；租户/账号的 fail-closed 校验由
-// bindCallbackTenant + ChannelResolver 的既有测试覆盖。
 func TestBuildTelegramPollingWebhookURL(t *testing.T) {
 	cases := []struct {
 		name         string
