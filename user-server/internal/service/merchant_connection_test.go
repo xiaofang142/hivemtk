@@ -74,7 +74,6 @@ func startSyntheticMerchantConnection(t *testing.T, svc MerchantConnectionServic
 	return dto.MerchantConnectionCompleteRequest{MerchantConnectionTarget: syntheticMerchantTarget, State: u.Query().Get("state"), Code: "fixture-code"}, u.Query()
 }
 
-// 授权来自服务端交换，密文落库，状态跨服务实例可读且不授予动作权限。
 func TestMerchantConnection_VerifiedBindingAndPKCE(t *testing.T) {
 	db, svc, p, ctx := newSyntheticMerchantConnection(t)
 	other := NewMerchantConnectionService(repository.NewMerchantConnectionRepository(db), map[string]MerchantConnectionProvider{syntheticMerchantTarget.Provider: p})
@@ -129,7 +128,6 @@ func TestMerchantConnection_VerifiedBindingAndPKCE(t *testing.T) {
 	}
 }
 
-// 外租户、其他操作者、错店、缺失、过期或重放的状态均不得触发换码。
 func TestMerchantConnection_StateRejectedBeforeExchange(t *testing.T) {
 	db, svc, p, ctx := newSyntheticMerchantConnection(t)
 	input, _ := startSyntheticMerchantConnection(t, svc, ctx)
@@ -178,7 +176,6 @@ func TestMerchantConnection_StateRejectedBeforeExchange(t *testing.T) {
 	require.Equal(t, 1, calls)
 }
 
-// 交换错误、返回错店/错提供方、过度授权及无法解密的 verifier 均不保存凭证。
 func TestMerchantConnection_InvalidExchangeAndCiphertext(t *testing.T) {
 	db, svc, p, ctx := newSyntheticMerchantConnection(t)
 	for _, tc := range []struct {
@@ -225,7 +222,6 @@ func TestMerchantConnection_InvalidExchangeAndCiphertext(t *testing.T) {
 	require.Empty(t, row.CredentialCiphertext)
 }
 
-// 重放只能有一个请求交换，较新的连接尝试可抢占未落库的旧结果。
 func TestMerchantConnection_ConcurrentAndSuperseded(t *testing.T) {
 	_, svc, p, ctx := newSyntheticMerchantConnection(t)
 	old, _ := startSyntheticMerchantConnection(t, svc, ctx)
@@ -264,7 +260,6 @@ func completeSyntheticMerchantConnection(ctx context.Context, svc MerchantConnec
 	result <- err
 }
 
-// 声明不支持 PKCE 的适配器不会收到伪造 challenge 或 verifier；没有密钥不得连接。
 func TestMerchantConnection_NoPKCEAndMissingKey(t *testing.T) {
 	db, svc, p, ctx := newSyntheticMerchantConnection(t)
 	p.contract.PKCE = MerchantPKCENone

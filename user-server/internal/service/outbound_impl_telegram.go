@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// outboundTelegram 是渠道 Telegram 的出站实现（specs/024 D1：自 sendOutbound 原样搬迁，行为不变）。
 func (s *WebhookService) outboundTelegram(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, fail func(error)) (sent bool) {
 	if s.tgIntegration == nil {
 		s.tgIntegration = s.integrations.tg()
@@ -32,8 +31,6 @@ func (s *WebhookService) outboundTelegram(ctx context.Context, channel WebhookCh
 		return
 	}
 
-	// 群聊增强：@mention 原发言人 + reply-to 消息
-	// 私聊保持原样
 	sendContent := content
 	sendOpts := telegram.SendMessageOptions{DisableWebPreview: true}
 	if hubMsg != nil && hubMsg.IsGroup {
@@ -49,8 +46,6 @@ func (s *WebhookService) outboundTelegram(ctx context.Context, channel WebhookCh
 	}
 
 	for _, card := range cards {
-		// 交互 id 必须在发送前生成（要写进 callback_data），发送成功后再登记上下文；
-		// 发送失败不登记，避免留下永远等不到点击的 pending 行。
 		interactionID := planCardInteraction(card)
 		platformMsgID, err := s.tgIntegration.SendCardInteractive(ctx, uint(accID), chatID, &card, interactionID)
 		if err != nil {
