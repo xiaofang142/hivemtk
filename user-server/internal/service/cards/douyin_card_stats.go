@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// DouyinCardStatsService 抖音卡片统计服务接口
 type DouyinCardStatsService interface {
 	GetCardStats(ctx context.Context, req *dto.DouyinCardStatsRequest) (*dto.DouyinCardStatsResponse, error)
 	GetOverallStats(ctx context.Context, req *dto.DouyinCardOverallStatsRequest) (*dto.DouyinCardOverallStatsResponse, error)
@@ -21,7 +20,6 @@ type douyinCardStatsService struct {
 	repo repository.DouyinCardStatsRepository
 }
 
-// NewDouyinCardStatsService 创建抖音卡片统计服务实例
 func NewDouyinCardStatsService(repo repository.DouyinCardStatsRepository) DouyinCardStatsService {
 	return &douyinCardStatsService{
 		repo: repo,
@@ -46,9 +44,6 @@ func (s *douyinCardStatsService) GetCardStats(ctx context.Context, req *dto.Douy
 
 	dailyStats := convertDouyinTempStats(tempStats)
 
-	// 单卡响应必须带 recentActivity：douyinCard/CardStats.vue 的「最近活动」表格正是绑它，
-	// 字段缺失时前端只能兜成空数组 ⇒ 表格永远「暂无数据」，看着像"这张卡没人看过"。
-	// 仓储的 GetRecentActivitiesByCard 早就在，只是这条链路没调它（快手单卡同形问题已按此补齐）。
 	recentResults, err := s.repo.GetRecentActivitiesByCard(ctx, req.CardID, 10)
 	if err != nil {
 		return nil, err
