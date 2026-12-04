@@ -94,7 +94,6 @@ func TestRecoveryQueueService_Cancel(t *testing.T) {
 	}
 }
 
-// recoveryEnqueueArgs 把旧的 6 位置参数写法转成结构体入参（既有断言只关心其中几个字段）
 func recoveryEnqueueArgs(customerID, unifiedID, account, reason, strategy string, priority int) *RecoveryEnqueueInput {
 	return &RecoveryEnqueueInput{
 		CustomerID: customerID,
@@ -109,7 +108,6 @@ func recoveryEnqueueArgs(customerID, unifiedID, account, reason, strategy string
 type mockRecoveryRepo struct {
 	items map[uint64]*model.RecoveryQueue
 	next  uint64
-	// failMarkAttemptOn 让指定 id 的台账写入失败，用来验证"记账失败不拖垮整轮"
 	failMarkAttemptOn uint64
 	lastLimit         int
 }
@@ -225,7 +223,6 @@ func (m *mockRecoveryRepo) MarkAttempt(ctx context.Context, id uint64, channel, 
 
 func (m *mockRecoveryRepo) MarkAttemptAndStage(ctx context.Context, id uint64, channel, result string, nextAt *time.Time, stage string) error {
 	if id == m.failMarkAttemptOn {
-		// 先失败、后写：模拟单条 UPDATE 的原子性——attempts 与 stage 都不落。
 		return errNotFound{msg: "台账写入失败（测试注入）"}
 	}
 	if v, ok := m.items[id]; ok {

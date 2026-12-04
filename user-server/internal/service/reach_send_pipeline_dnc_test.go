@@ -13,7 +13,6 @@ func (s *dncStubChecker) IsBlocked(_ context.Context, oneID, channel string) boo
 	return s.blocked[oneID+"|"+channel] || s.blocked[oneID+"|*"]
 }
 
-// TestReachSendPipeline_Permission_DoNotContactBlocked 命中全局退订标志位时 permission 步骤拦截发送
 func TestReachSendPipeline_Permission_DoNotContactBlocked(t *testing.T) {
 	ctx := context.Background()
 	adapter := NewFuncChannelAdapter(nil)
@@ -54,7 +53,6 @@ func TestReachSendPipeline_Permission_DoNotContactBlocked(t *testing.T) {
 	}
 }
 
-// TestReachSendPipeline_Permission_DoNotContactAllowed 未命中标志位时正常放行
 func TestReachSendPipeline_Permission_DoNotContactAllowed(t *testing.T) {
 	ctx := context.Background()
 	pipeline := NewSendPipeline(SendPipelineConfig{
@@ -78,7 +76,6 @@ func TestReachSendPipeline_Permission_DoNotContactAllowed(t *testing.T) {
 	}
 }
 
-// TestCountedSendPipeline_DoNotContactSkipped 计数上报：DoNotContactSkipped 递增
 func TestCountedSendPipeline_DoNotContactSkipped(t *testing.T) {
 	ctx := context.Background()
 	inner := NewSendPipeline(SendPipelineConfig{
