@@ -17,7 +17,6 @@ func newD03Graph(nodeID, nodeType string) *dto.SOPGraph {
 	}
 }
 
-// LLM Compensate：清 ExecutionData._llm_* 键且落库；重复补偿幂等
 func TestD03_LLMCompensateClearsKeys(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SOPExecution{})
 	exec := &model.SOPExecution{
@@ -58,7 +57,6 @@ func TestD03_LLMCompensateClearsKeys(t *testing.T) {
 	}
 }
 
-// Wait Compensate：删 pending timer；已 fired 的不动；幂等
 func TestD03_WaitCompensateDeletesPendingTimers(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SOPExecution{}, &model.SOPTimer{})
 	exec := &model.SOPExecution{SOPID: 1, CustomerID: "c1", Status: "failed"}
@@ -110,7 +108,6 @@ func TestD03_WaitCompensateDeletesPendingTimers(t *testing.T) {
 	}
 }
 
-// 直构降级：deps nil 不 panic，Compensate 直接成功
 func TestD03_DegradedNilDeps(t *testing.T) {
 	llm := &LLMNodeExecutor{}
 	wait := &WaitExecutor{}

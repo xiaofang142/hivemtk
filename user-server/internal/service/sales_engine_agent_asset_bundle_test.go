@@ -18,8 +18,6 @@ func (s *stubAssetBundleResolver) ResolveSystemPrompt(ctx context.Context, asset
 	return s.prompt, nil
 }
 
-// TestResolveAssetBundlePersona 验证「智能体→资产包」绑定解析逻辑：
-// 绑定资产包时返回资产包 system prompt；未绑定 / 解析失败 / resolver 为空时安全降级为空（沿用原人设）。
 func TestResolveAssetBundlePersona(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -62,7 +60,6 @@ func TestResolveAssetBundlePersona(t *testing.T) {
 	}
 }
 
-// TestSetAssetBundleResolver 验证运行期解析器可被注入（渠道→智能体→资产包 接线点）
 func TestSetAssetBundleResolver(t *testing.T) {
 	defer func() { assetBundleResolverForSalesEngine = nil }()
 	r := &stubAssetBundleResolver{prompt: "p"}
