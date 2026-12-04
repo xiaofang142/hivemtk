@@ -1,9 +1,3 @@
-// kb_template_service_test.go R39-K7：知识库模板 CRUD / apply / rate。
-//
-// apply 的判据挂在副作用上：模板 apply 之后库里多一条真实 KnowledgeBase
-// （kb_code 派生规则、apply_count 回填），而不是"代码里有没有那个调用"。
-// 未发布模板拒绝 apply、评分越界拒绝，两条负路径都钉住——一键建 KB 的
-// 门槛松了，模板目录会变成绕过 KB 校验的后门。
 package service
 
 import (
@@ -53,7 +47,6 @@ func TestKbTemplate_Apply_CreatesRealKB(t *testing.T) {
 	if kb.Type != "faq" || kb.Name != "电商售后 FAQ" {
 		t.Fatalf("KB 字段未按模板派生：type=%s name=%s", kb.Type, kb.Name)
 	}
-	// kb_code 缺省时按模板派生，且可回查
 	if !strings.HasPrefix(kb.KBCode, "kb_tpl") {
 		t.Fatalf("kb_code 未按规则派生：%s", kb.KBCode)
 	}

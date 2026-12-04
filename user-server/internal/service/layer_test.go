@@ -97,7 +97,6 @@ func newMockFAQRepoWithEntry(question, answer, intent string, confidence float64
 	}
 }
 
-// TestLayerRouter_Route_Layer1Disabled 测试 FF_LAYER1=0 时直接走 Layer2
 func TestLayerRouter_Route_Layer1Disabled(t *testing.T) {
 	withLayer1Flag(t, "0")
 
@@ -125,7 +124,6 @@ func TestLayerRouter_Route_Layer1Disabled(t *testing.T) {
 	}
 }
 
-// TestLayerRouter_Route_NoRepoFallback 测试 FF 开 + 无 repo -> 兜底 Layer2
 func TestLayerRouter_Route_NoRepoFallback(t *testing.T) {
 	withLayer1Flag(t, "1")
 
@@ -151,7 +149,6 @@ func TestLayerRouter_Route_NoRepoFallback(t *testing.T) {
 	}
 }
 
-// TestLayerRouter_Route_EmptyMessage 测试空消息走 Layer2
 func TestLayerRouter_Route_EmptyMessage(t *testing.T) {
 	withLayer1Flag(t, "1")
 	router := &LayerRouter{faqRepo: nil, sopRepo: nil, logRepo: nil}
@@ -168,7 +165,6 @@ func TestLayerRouter_Route_EmptyMessage(t *testing.T) {
 	}
 }
 
-// TestLayerRouter_Route_FAQHit 测试 FAQ 高分命中 -> Layer1 SkipLLM (mock)
 func TestLayerRouter_Route_FAQHit(t *testing.T) {
 	withLayer1Flag(t, "1")
 
@@ -204,7 +200,6 @@ func TestLayerRouter_Route_FAQHit(t *testing.T) {
 	}
 }
 
-// TestLayerRouter_Route_FAQLowScore 测试 FAQ 低分命中 -> 不进 Layer1
 func TestLayerRouter_Route_FAQLowScore(t *testing.T) {
 	withLayer1Flag(t, "1")
 
@@ -230,7 +225,6 @@ func TestLayerRouter_Route_FAQLowScore(t *testing.T) {
 	}
 }
 
-// TestLayerRouter_Route_FFToggle 测试 FF 开关语义正确切换
 func TestLayerRouter_Route_FFToggle(t *testing.T) {
 	router := &LayerRouter{faqRepo: nil, sopRepo: nil, logRepo: nil}
 
@@ -256,7 +250,6 @@ func TestLayerRouter_Route_FFToggle(t *testing.T) {
 	}
 }
 
-// ScoreCandidatesScored T2 引用溯源接口的 mock 兜底。
 func (m *mockFAQRepo) ScoreCandidatesScored(ctx context.Context, entries []model.FAQEntry, msg string, topK int) ([]repository.FAQScoredEntry, error) {
 	ents, err := m.ScoreCandidates(ctx, entries, msg, topK)
 	if err != nil {
