@@ -7,8 +7,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// IdentityConflict 身份冲突记录
-// 表示同一身份标识(手机号/邮箱/各平台 OpenID)被多个客户记录持有
 type IdentityConflict struct {
 	IdentityType  string             `json:"identity_type"`
 	IdentityValue string             `json:"identity_value"`
@@ -17,7 +15,6 @@ type IdentityConflict struct {
 	MatchScore    float64            `json:"match_score"`
 }
 
-// ConflictCustomer 冲突中涉及的客户摘要
 type ConflictCustomer struct {
 	ID        string `json:"id"`
 	UnifiedID string `json:"unified_id"`
@@ -26,8 +23,6 @@ type ConflictCustomer struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// 通过对每种身份字段分组统计，找出被多个客户持有的身份标识。
-// 返回分页后的冲突列表与总数。
 func DetectIdentityConflicts(ctx context.Context, repo repository.CustomerRepository, page, pageSize int) ([]*IdentityConflict, int64) {
 	if page < 1 {
 		page = 1
@@ -151,7 +146,6 @@ type OneIDCustomer struct {
 	UpdatedAt     string  `json:"updated_at"`
 }
 
-// ListOneIDCustomers 列出 OneID 客户
 func ListOneIDCustomers(ctx context.Context, repo repository.CustomerRepository, page, pageSize int, keyword string) ([]*OneIDCustomer, int64) {
 	if page < 1 {
 		page = 1
