@@ -7,7 +7,6 @@ import (
 	"log/slog"
 )
 
-// SalesScript 销冠话术
 type SalesScript struct {
 	ID        string                   `json:"id"`
 	Name      string                   `json:"name"`
@@ -17,7 +16,6 @@ type SalesScript struct {
 	Variables []string                 `json:"variables"`
 }
 
-// ScriptLoader 话术加载器
 type ScriptLoader struct {
 }
 

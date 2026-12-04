@@ -1,8 +1,5 @@
 package service
 
-// reach_pipeline_steps.go 流水线步骤实现：runStep 步骤分发、内容准备、
-// 消息生成、发送结果跟踪上报（aggregateReport）与模板变量渲染。
-
 import (
 	"context"
 	"encoding/json"

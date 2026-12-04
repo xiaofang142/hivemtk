@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// TestRefluxEventTenantStatic 静态钉住：低置信回流入队时必须把请求 ctx 的租户
-// 抄进 Event（异步消费端拿不到请求 ctx）。
 func TestRefluxEventTenantStatic(t *testing.T) {
 	src, err := os.ReadFile("smart_cs_orchestrator.go")
 	if err != nil {

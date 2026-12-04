@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// IndustrySOP 行业 SOP
 type IndustrySOP struct {
 	ID       string                   `json:"id"`
 	Name     string                   `json:"name"`
@@ -21,7 +20,6 @@ type IndustrySOP struct {
 	ToolRefs []string                 `json:"tool_refs"`
 }
 
-// SOPLoader SOP 加载器
 type SOPLoader struct {
 }
 

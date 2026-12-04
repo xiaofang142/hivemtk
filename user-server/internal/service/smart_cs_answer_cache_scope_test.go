@@ -106,7 +106,6 @@ func TestAnswerCacheScope_BackgroundWritesAreBounded(t *testing.T) {
 			cs03WaitFor(t, "正常容量应真实开始写入", func() bool { return store.started.Load() >= int32(index+1) })
 		}
 	}
-	// 有限观察窗用于发现不允许启动的第五次写入；不增加生产或旧测试预算。
 	select {
 	case <-time.After(100 * time.Millisecond):
 	}
@@ -139,7 +138,6 @@ func TestAnswerCacheScope_StoreUsesActualThresholdAndStableGeneration(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			f := cs03NewCacheFixture(t, cs03DetEmbedder{}, .9)
 			f.rag.chunks = []dto.RAGChunk{{Content: "明确的纯知识事实。", Score: .9, DocID: "doc-scope", ChunkID: "chunk-scope"}}
-			// 正常回复出口不因低置信转人工而提前返回，才能测到写入门槛。
 			f.orch.engine.intent = answerScopeGreeting{}
 			cacheCreated := make(chan struct{}, 1)
 			callbackName := "test:answer-scope-cache-created"
