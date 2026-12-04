@@ -78,7 +78,6 @@ func newFeishuTestAccount(t *testing.T, database *gorm.DB) *model.FeishuAccount 
 	return acc
 }
 
-// TestFeishuIntegrationService_SendMessage 主动发消息（语法 + 行为测试）
 func TestFeishuIntegrationService_SendMessage(t *testing.T) {
 	database := setupFeishuTestDB(t)
 	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
@@ -109,7 +108,6 @@ func TestFeishuIntegrationService_SendMessage(t *testing.T) {
 	}
 }
 
-// TestFeishuIntegrationService_SendMessage_APIError 主动发消息 API 返回业务错误
 func TestFeishuIntegrationService_SendMessage_APIError(t *testing.T) {
 	database := setupFeishuTestDB(t)
 	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))
@@ -133,7 +131,6 @@ func TestFeishuIntegrationService_SendMessage_APIError(t *testing.T) {
 	}
 }
 
-// TestFeishuIntegrationService_IngestMessage 被动收消息（语法 + 行为测试）
 func TestFeishuIntegrationService_IngestMessage(t *testing.T) {
 	database := setupFeishuTestDB(t)
 	svc := NewFeishuIntegrationService(repository.NewFeishuAccountRepositoryWithDB(database), repository.NewFeishuMessageRepositoryWithDB(database))

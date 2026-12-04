@@ -6,9 +6,6 @@ import (
 	agentcontext "hivemtk-user/internal/aiagent/context"
 )
 
-// BuildHumanizeContextBlock 把统一上下文渲染成拟人评估/重生可消费的结构化块。
-// 只消费可证明可见的历史与 confirmed 事实；建议、摘要、待核实旧备注不得
-// 被复述为既成事实。
 func BuildHumanizeContextBlock(view *agentcontext.AgentConversationContext) string {
 	if view == nil {
 		return "【会话上下文】无可用结构化上下文。"
