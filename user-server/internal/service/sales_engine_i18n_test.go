@@ -18,7 +18,6 @@ func (s *stubCalibrator) Calibrate(ctx context.Context, text, targetLang string)
 	return s.out, nil
 }
 
-// TestSalesEngineResolveTargetLang 验证目标语种解析：配置优先 + 客户消息自动检测 + 拉丁保守回退。
 func TestSalesEngineResolveTargetLang(t *testing.T) {
 	e := &SalesEngine{}
 
@@ -41,7 +40,6 @@ func TestSalesEngineResolveTargetLang(t *testing.T) {
 	}
 }
 
-// TestSalesEnginePersonaWithLang 验证跨语言时追加语种指令 + 术语表块，同语种零开销。
 func TestSalesEnginePersonaWithLang(t *testing.T) {
 	e := &SalesEngine{glossary: &stubGlossary{block: "GLOSSARY"}}
 	ctx := i18npkg.WithInternalLang(context.Background(), "zh")
@@ -62,7 +60,6 @@ func TestSalesEnginePersonaWithLang(t *testing.T) {
 	}
 }
 
-// TestSalesEngineCalibrate 验证输出后置校准：注入校准器时生效，未注入时原样返回。
 func TestSalesEngineCalibrate(t *testing.T) {
 	e := &SalesEngine{calibrator: &stubCalibrator{out: "CALIBRATED"}}
 	if got := e.calibrate(context.Background(), "raw", "en"); got != "CALIBRATED" {

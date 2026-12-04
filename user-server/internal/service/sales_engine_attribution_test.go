@@ -17,8 +17,6 @@ func (s *stubScriptLookup) MatchScript(ctx context.Context, intent string, scena
 	return s.script, s.err
 }
 
-// TestSalesEngine_ScriptIDInTraceExtra T-2 归因闭环：
-// 销售回复生成使用销冠话术时，script_id 必须结构化落入 5.5_match_script trace span Extra
 func TestSalesEngine_ScriptIDInTraceExtra(t *testing.T) {
 	engine := &SalesEngine{
 		scriptLookup: &stubScriptLookup{
@@ -60,7 +58,6 @@ func TestSalesEngine_ScriptIDInTraceExtra(t *testing.T) {
 	}
 }
 
-// TestSalesEngine_ScriptIDAbsentWhenNoScript 无话术命中时不应产生 ok 的 5.5 span
 func TestSalesEngine_ScriptIDAbsentWhenNoScript(t *testing.T) {
 	engine := &SalesEngine{
 		scriptLookup: &stubScriptLookup{err: errors.New("no script")},
