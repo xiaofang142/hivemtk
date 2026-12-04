@@ -41,8 +41,6 @@ func TestIdentityMaxAttemptsSeam(t *testing.T) {
 	})
 }
 
-// failingIdentityRepo 复用同包 fakeCustRepo 已实现的整个 CustomerRepository 接口，
-// 只把 FindByIdentity 换成「永远报错 + 计数」，用来观察重试次数。
 type failingIdentityRepo struct {
 	*fakeCustRepo
 	calls int
@@ -57,9 +55,6 @@ func (f *failingIdentityRepo) FindByIdentity(context.Context, string, string, st
 	return nil, errors.New("模拟仓储冲突")
 }
 
-// TestFindExistingWithRetryHonorsAttemptLimit 行为级断言：
-// 仓储每次查找都报错时，重试次数由参数决定 —— 配 2 就只试 2 次，配 5 就试 5 次。
-// 这条钉的是「读取点真的走了 seam」，比只测 identityMaxAttempts() 本身强。
 func TestFindExistingWithRetryHonorsAttemptLimit(t *testing.T) {
 	resetIdentityMaxAttemptsProvider()
 	t.Cleanup(resetIdentityMaxAttemptsProvider)

@@ -19,7 +19,6 @@ type RagEvalCron struct {
 	startOnce sync.Once
 }
 
-// NewRagEvalCron 创建评测 cron
 func NewRagEvalCron() *RagEvalCron {
 	c := &RagEvalCron{
 		svc:  NewRagEvalAutoService(),
@@ -38,7 +37,6 @@ func NewRagEvalCron() *RagEvalCron {
 	return c
 }
 
-// Start 启动（每日 03:40 首跳过后每 24h 执行）
 func (c *RagEvalCron) Start(ctx context.Context) {
 	c.startOnce.Do(func() {
 		c.wg.Add(1)
@@ -46,7 +44,6 @@ func (c *RagEvalCron) Start(ctx context.Context) {
 	})
 }
 
-// Stop 优雅停止
 func (c *RagEvalCron) Stop(_ context.Context) {
 	select {
 	case <-c.stop:
@@ -65,8 +62,6 @@ func (c *RagEvalCron) loop(_ context.Context) {
 			return
 		case <-time.After(time.Until(next)):
 		}
-		// 模块闸（FR-5.6，派发时刻判定）：knowledge 模块无任何租户开通则
-		// 本轮评测跳过；未映射/DB 错误放行（fail-open）见 module_runtime_filter.go。
 		if !AllowWorker(context.Background(), "rag_eval") {
 			logger.Info("[rag_eval_cron] knowledge 模块无任何租户开通，跳过本轮每日评测")
 			continue

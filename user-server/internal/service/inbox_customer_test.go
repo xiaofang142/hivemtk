@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// D-06 回归：桥接渠道入站必须落 CDP 客户档案（此前只有三条国内渠道建档）。
 func TestEnsureCustomerFromHub_CreatesBridgeCustomer(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Customer{})
 	svc := &InboxService{customerRepo: repository.NewCustomerRepository()}
@@ -43,7 +42,6 @@ func TestEnsureCustomerFromHub_CreatesBridgeCustomer(t *testing.T) {
 	}
 }
 
-// 出站/群聊/系统事件不得凭空造客户。
 func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Customer{})
 	svc := &InboxService{customerRepo: repository.NewCustomerRepository()}
@@ -65,7 +63,6 @@ func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 	}
 }
 
-// Widget 访客与收件箱使用同一个 visitor: 键，避免 CDP 出现两条。
 func TestEnsureCustomerFromHub_WebEmbedUsesVisitorKey(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Customer{})
 	svc := &InboxService{customerRepo: repository.NewCustomerRepository()}
@@ -80,7 +77,6 @@ func TestEnsureCustomerFromHub_WebEmbedUsesVisitorKey(t *testing.T) {
 	}
 }
 
-// D-04 回归：出站写回收件箱首行，总数 +1、未读不变、来源标记为 ai。
 func TestInboxRecordOutbound(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.InboxConversation{})
 	repo := repository.NewInboxConversationRepositoryWithDB(database)
@@ -106,7 +102,6 @@ func TestInboxRecordOutbound(t *testing.T) {
 	}
 }
 
-// D-09 回归：同一会话同一规则重复应用必须幂等，不再刷 duplicate key。
 func TestHandoffApplyRuleIsIdempotent(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.HandoffDecisionRecord{}, &model.CustomerSession{})
 	if err := database.Create(&model.CustomerSession{
