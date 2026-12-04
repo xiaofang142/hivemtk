@@ -21,7 +21,6 @@ func setupConditionEvaluatorService(t *testing.T) *contentsvc.MarketingFlowServi
 		&model.UserTag{},
 	)
 	db.SetTestDB(database)
-	// AV-04c：service 生产层不再持 *gorm.DB 形参，测试侧直构 Deps。
 	return contentsvc.NewMarketingFlowService(contentsvc.MarketingFlowDeps{
 		FlowRepo:         contentrepo.NewMarketingFlowRepository(database),
 		ExecutionRepo:    contentrepo.NewFlowExecutionRepository(database),
@@ -414,8 +413,6 @@ func TestEvaluateCondition_ConditionBranches(t *testing.T) {
 	}
 }
 
-// TestEvaluateCondition_FullMatrix 100+ 用例全量覆盖（按运营商分桶）
-// 覆盖维度：eq/ne/gt/lt/gte/lte/contains/in × 类型（string/float64/int/其他）× 边界值 × 特殊字符
 func TestEvaluateCondition_FullMatrix(t *testing.T) {
 	service := setupConditionEvaluatorService(t)
 
@@ -576,7 +573,6 @@ func TestEvaluateCondition_FullMatrix(t *testing.T) {
 	}
 }
 
-// TestEvaluateCondition_NextNodeRouting 验证 next_nodes 路由选择（0/1/2+ 各种情况）
 func TestEvaluateCondition_NextNodeRouting(t *testing.T) {
 	service := setupConditionEvaluatorService(t)
 
@@ -645,7 +641,6 @@ func TestEvaluateCondition_NextNodeRouting(t *testing.T) {
 	}
 }
 
-// TestEvaluateCondition_ResultMapCopy 验证 result 不会污染原 data
 func TestEvaluateCondition_ResultMapCopy(t *testing.T) {
 	service := setupConditionEvaluatorService(t)
 	data := map[string]any{"x": float64(1), "y": "hello"}
@@ -664,7 +659,6 @@ func TestEvaluateCondition_ResultMapCopy(t *testing.T) {
 	}
 }
 
-// TestParseCondition_Unit 单测 parseCondition 函数
 func TestParseCondition_Unit(t *testing.T) {
 	cases := []struct {
 		name      string

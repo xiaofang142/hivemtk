@@ -73,7 +73,6 @@ func companyScopeB() CustomerDataScope {
 	return CustomerDataScope{UserID: 8, RestrictedAccounts: true, AccountIDs: []string{"acct-b"}, Industries: []string{"B"}}
 }
 
-// 受限员工只能列出其可见客户关联的公司，总数不能泄露另一员工的关系。
 func TestCompanyScope_ListRestricted(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	items, total, err := f.svc.ListScoped(f.ctx, companyScopeA(), "", 1, 20)
@@ -85,7 +84,6 @@ func TestCompanyScope_ListRestricted(t *testing.T) {
 	}
 }
 
-// 受限员工不能按 ID 读取未授权公司。
 func TestCompanyScope_GetForbidden(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	if _, err := f.svc.GetByIDScoped(f.ctx, companyScopeA(), 63002); !errors.Is(err, ErrCRMCustomerForbidden) {
@@ -93,7 +91,6 @@ func TestCompanyScope_GetForbidden(t *testing.T) {
 	}
 }
 
-// 受限员工不能把未授权客户挂到公司关系上。
 func TestCompanyScope_UpsertRelationForbiddenCustomer(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	err := f.svc.UpsertRelationScoped(f.ctx, companyScopeA(), &model.CustomerCompanyRelation{
@@ -104,7 +101,6 @@ func TestCompanyScope_UpsertRelationForbiddenCustomer(t *testing.T) {
 	}
 }
 
-// 受限员工不能把关系挂到未授权公司。
 func TestCompanyScope_UpsertRelationForbiddenCompany(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	err := f.svc.UpsertRelationScoped(f.ctx, companyScopeA(), &model.CustomerCompanyRelation{
@@ -115,7 +111,6 @@ func TestCompanyScope_UpsertRelationForbiddenCompany(t *testing.T) {
 	}
 }
 
-// 授权客户 + 授权公司的关系写入应成功。
 func TestCompanyScope_UpsertRelationAllowed(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	err := f.svc.UpsertRelationScoped(f.ctx, companyScopeA(), &model.CustomerCompanyRelation{
@@ -126,7 +121,6 @@ func TestCompanyScope_UpsertRelationAllowed(t *testing.T) {
 	}
 }
 
-// 关系列表只能返回可见客户/公司范围内的关系。
 func TestCompanyScope_ListRelationsRestricted(t *testing.T) {
 	f := setupCompanyScopeFixture(t)
 	rels, err := f.svc.ListRelationsByCustomerScoped(f.ctx, companyScopeA(), "co-cust-a")

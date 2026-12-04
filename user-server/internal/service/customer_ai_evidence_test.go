@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestResolveAISuggestionsEvidence_NoRefsNoFallback 无引用不得回退"全部事实"兜底：
-// 没有可核验证据时画像/分层结论必须降级为不输出，并把降级原因写在结果里。
 func TestResolveAISuggestionsEvidence_NoRefsNoFallback(t *testing.T) {
 	ev := map[string]AIEvidence{"name": {Type: "customer_field", Ref: "name", Snippet: "张三", Source: "customers", OccurredAt: "2026-01-01T00:00:00Z"}}
 	got := resolveAISuggestions("profile", "基于全部事实的画像", 0.9, nil, nil, ev, "prompt-v1", "m1")
@@ -18,7 +16,6 @@ func TestResolveAISuggestionsEvidence_NoRefsNoFallback(t *testing.T) {
 	}
 }
 
-// TestResolveAISuggestionsEvidence_ValidRefsHaveSourceTime 有效引用必须带来源与时间，模型分数与规则分数分开标记。
 func TestResolveAISuggestionsEvidence_ValidRefsHaveSourceTime(t *testing.T) {
 	ev := map[string]AIEvidence{
 		"tag": {Type: "customer_field", Ref: "tag", Snippet: "高意向", Source: "customers", OccurredAt: "2026-01-01T00:00:00Z"},
@@ -35,7 +32,6 @@ func TestResolveAISuggestionsEvidence_ValidRefsHaveSourceTime(t *testing.T) {
 	}
 }
 
-// TestResolveAISuggestionsEvidence_ForgedAndUnauthorizedRefs 伪造引用与越权引用一律降级，不得借其他 facts 兜底。
 func TestResolveAISuggestionsEvidence_ForgedAndUnauthorizedRefs(t *testing.T) {
 	ev := map[string]AIEvidence{"tag": {Type: "customer_field", Ref: "tag", Snippet: "高意向", Source: "customers", OccurredAt: "2026-01-01T00:00:00Z"}}
 	for _, refs := range [][]string{{"not_exists"}, {"secret_field"}} {
@@ -46,7 +42,6 @@ func TestResolveAISuggestionsEvidence_ForgedAndUnauthorizedRefs(t *testing.T) {
 	}
 }
 
-// TestResolveAISuggestionsEvidence_RuleScoreIsMeasured 规则分数只能来自证据覆盖度，不能复用模型 confidence 伪装实测准确率。
 func TestResolveAISuggestionsEvidence_RuleScoreIsMeasured(t *testing.T) {
 	ev := map[string]AIEvidence{
 		"tag":      {Type: "customer_field", Ref: "tag", Snippet: "高意向", Source: "customers", OccurredAt: "2026-01-01T00:00:00Z"},
@@ -64,7 +59,6 @@ func TestResolveAISuggestionsEvidence_RuleScoreIsMeasured(t *testing.T) {
 	}
 }
 
-// TestResolveAISuggestionsEvidence_StaleEvidenceRejected 失效证据（已过期引用）不得作为有效证据。
 func TestResolveAISuggestionsEvidence_StaleEvidenceRejected(t *testing.T) {
 	ev := map[string]AIEvidence{"tag": {Type: "customer_field", Ref: "tag", Snippet: "旧标签", Stale: true}}
 	got := resolveAISuggestions("profile", "旧画像", 0.8, []string{"tag"}, nil, ev, "prompt-v1", "m1")

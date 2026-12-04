@@ -12,8 +12,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// ConversationContextScope 是双模块和管理端共用的会话引用，不是新的权限系统。
-// 账号权限仍由租户上下文及渠道账号归属确定；群聊优先使用 GroupID。
 type ConversationContextScope struct {
 	Platform string
 	IsGroup  bool
@@ -37,8 +35,6 @@ func conversationContextID(conversationID string, scope ConversationContextScope
 	return fmt.Sprintf("lead-history:v1:%x", key)
 }
 
-// resolveConversationContextID 只接受本租户真实账号；旧无平台 API 仅在消息证据能
-// 唯一定位平台/单群时兼容。绝不读取或迁移可能已混合的无 scope 旧摘要。
 func resolveConversationContextID(ctx context.Context, accountID uint, convID string, scopes []ConversationContextScope) (string, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || accountID == 0 || len(scopes) > 1 {
@@ -57,8 +53,6 @@ func resolveConversationContextID(ctx context.Context, accountID uint, convID st
 		return "", err
 	}
 	if ch == nil {
-		// channels 是全局目录：预设行 tenant_id=0，租户作用域查不到时必须回落
-		// 全局模板行；否则自动回复/线索发现的双向备注全部被判「归属不明确」。
 		ch, err = r.channelRepo.GetByID(tenant.WithSystemScope(ctx), repository.ChannelGlobalTenantID, acc.ChannelID)
 		if err != nil {
 			return "", err
