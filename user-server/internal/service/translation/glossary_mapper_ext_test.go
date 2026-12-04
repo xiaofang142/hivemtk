@@ -20,10 +20,10 @@ func TestFromGlossaryModelList(t *testing.T) {
 	list := []*model.Glossary{
 		{
 			ID: 1, TermID: "vpn", Category: "tech", Preserve: true,
-			Translations: model.JSONMap{"en": "VPN", "ja": 42}, // ja 非字符串 → 空串
+			Translations: model.JSONMap{"en": "VPN", "ja": 42},
 			Status:       "active", CreatedAt: now, UpdatedAt: now,
 		},
-		nil, // 容错：nil 条目映射为 nil 响应
+		nil,
 	}
 	got := FromGlossaryModelList(list)
 	if len(got) != 2 {

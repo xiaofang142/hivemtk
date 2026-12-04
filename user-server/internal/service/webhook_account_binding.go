@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/channelbot/whatsapp"
 )
 
-// validateInboundAccountBinding 校验载荷目标，不校验 provider 签名。
-// 必须在 Receive 记录事件/排队前执行，避免跨账号消息先进入持久化恢复链。
 func (s *WebhookService) validateInboundAccountBinding(ctx context.Context, channel WebhookChannel, accountID string, body []byte) error {
 	switch channel {
 	case ChannelWhatsapp:
