@@ -14,7 +14,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// newCountingReceiver 本地计数接收器：记录每次请求的方法/路径/头/体并统计命中次数。
 type countingReceiver struct {
 	server *httptest.Server
 	hits   atomic.Int64
@@ -121,7 +120,6 @@ func TestActionHTTP_Server500RetryableAndReplayResends(t *testing.T) {
 	if sc, _ := res.Output["status_code"].(int); sc != 500 {
 		t.Errorf("失败输出应含 status_code=500，得到 %v", res.Output["status_code"])
 	}
-	// dispatcher 重试=节点重新执行：失败未落副作用键，重放必须真实再发。
 	res2 := e.executeHTTPAction(context.Background(), wctx, WorkflowSideEffectKey(wctx, "action_http"))
 	if res2.Status != NodeStatusFailed || !res2.Retryable {
 		t.Fatalf("重放期望 failed+retryable，得到 %s", res2.Status)

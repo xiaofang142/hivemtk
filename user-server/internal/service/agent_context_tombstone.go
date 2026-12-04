@@ -15,8 +15,6 @@ var (
 	ErrAgentContextTombstoneInput  = errors.New("消息 tombstone 输入无效")
 )
 
-// MessageTombstoneHooks 将 tombstone 持久化、摘要失效和 native generation 失效解耦。
-// 三个钩子都必须幂等；持久化先成功，后续失败可由调用方凭同一 tombstone 重试。
 type MessageTombstoneHooks struct {
 	Persist           func(context.Context, model.MessageTombstone) error
 	InvalidateSummary func(context.Context, model.MessageTombstone) error
@@ -54,7 +52,6 @@ func (s *AgentContextTombstoneService) Apply(ctx context.Context, item model.Mes
 	return nil
 }
 
-// TombstoneInvalidatesCursor 判断受影响消息是否包含在摘要/native generation 的游标范围内。
 func TombstoneInvalidatesCursor(targetCursor, tombstoneCursor string) bool {
 	targetCursor = strings.TrimSpace(targetCursor)
 	tombstoneCursor = strings.TrimSpace(tombstoneCursor)

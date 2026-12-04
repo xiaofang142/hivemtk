@@ -7,7 +7,6 @@ import (
 	"log/slog"
 )
 
-// MarketingWorkflow 自动化工作流
 type MarketingWorkflow struct {
 	ID       string                   `json:"id"`
 	Name     string                   `json:"name"`
@@ -17,7 +16,6 @@ type MarketingWorkflow struct {
 	KPI      map[string]interface{}   `json:"kpi"`
 }
 
-// WorkflowLoader 工作流加载器
 type WorkflowLoader struct {
 }
 
