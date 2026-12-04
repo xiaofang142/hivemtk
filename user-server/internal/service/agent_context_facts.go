@@ -2,11 +2,8 @@ package service
 
 import "strings"
 
-// BusinessNoteLegacyUnverified 表示缺少明确来源、时间或确认状态的存量备注。
-// 它只能作为待核实背景，绝不能升级为既成事实。
 const BusinessNoteLegacyUnverified = "legacy_unverified"
 
-// NormalizeBusinessNoteAttribute 对备注属性做 fail-closed 分类；未知属性按待核实处理。
 func NormalizeBusinessNoteAttribute(attribute string) string {
 	switch strings.TrimSpace(attribute) {
 	case BusinessNoteFact:
@@ -18,7 +15,6 @@ func NormalizeBusinessNoteAttribute(attribute string) string {
 	}
 }
 
-// CanStateBusinessNoteAsFact 只有显式 fact 备注可被陈述为既成事实。
 func CanStateBusinessNoteAsFact(note BusinessNote) bool {
 	return NormalizeBusinessNoteAttribute(note.Attribute) == BusinessNoteFact
 }

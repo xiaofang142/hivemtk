@@ -18,7 +18,6 @@ func s4Session() *model.CustomerSession {
 	return &model.CustomerSession{Platform: "email", OneID: "one_1"}
 }
 
-// TestAssignWithOwner_OwnerOnlineRouted owner 在线且有容量 → 直接定向，忽略 least_busy
 func TestAssignWithOwner_OwnerOnlineRouted(t *testing.T) {
 	svc := NewAssignmentService()
 	d, err := svc.AssignWithOwner(context.Background(), s4Session(), s4Agents(), 1)
@@ -33,7 +32,6 @@ func TestAssignWithOwner_OwnerOnlineRouted(t *testing.T) {
 	}
 }
 
-// TestAssignWithOwner_OfflineOwnerFallsBack owner 离线/满载 → 回退现有算法（least_busy 选 2）
 func TestAssignWithOwner_OfflineOwnerFallsBack(t *testing.T) {
 	svc := NewAssignmentService()
 
@@ -62,7 +60,6 @@ func TestAssignWithOwner_OfflineOwnerFallsBack(t *testing.T) {
 	}
 }
 
-// TestAssignWithOwner_NoOwnerUnchanged ownerID=0 → 行为与原算法完全一致（向后兼容）
 func TestAssignWithOwner_NoOwnerUnchanged(t *testing.T) {
 	svc := NewAssignmentService()
 	d, err := svc.AssignWithOwner(context.Background(), s4Session(), s4Agents(), 0)
@@ -77,7 +74,6 @@ func TestAssignWithOwner_NoOwnerUnchanged(t *testing.T) {
 	}
 }
 
-// TestAssignWithOwner_AllOfflineStillError 全员离线维持原错误语义
 func TestAssignWithOwner_AllOfflineStillError(t *testing.T) {
 	svc := NewAssignmentService()
 	candidates := []AgentInfo{{AgentID: 1, Online: false}}
