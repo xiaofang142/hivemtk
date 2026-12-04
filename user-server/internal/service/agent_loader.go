@@ -7,7 +7,6 @@ import (
 	"log/slog"
 )
 
-// AgentPersona 运行时人设
 type AgentPersona struct {
 	ID                string                 `json:"id"`
 	Name              string                 `json:"name"`
@@ -23,7 +22,6 @@ type AgentPersona struct {
 	QAPairs           []AssetQAPair          `json:"qa_pairs"`
 }
 
-// AssetQAPair 资产包 Q&A 样本
 type AssetQAPair struct {
 	ID       int    `json:"id"`
 	Category string `json:"category"`
@@ -31,7 +29,6 @@ type AssetQAPair struct {
 	Answer   string `json:"answer"`
 }
 
-// AgentLoader 智能体人设加载器
 type AgentLoader struct {
 }
 
@@ -39,7 +36,6 @@ func NewAgentLoader() *AgentLoader {
 	return &AgentLoader{}
 }
 
-// LoadPersona 优先 DB，失败回退代码默认
 func (l *AgentLoader) LoadPersona(ctx context.Context, personaID string) (*AgentPersona, error) {
 	if data, found := LoadAssetFromDB(ctx, "agent_persona", personaID); found {
 		var p AgentPersona
@@ -54,7 +50,6 @@ func (l *AgentLoader) LoadPersona(ctx context.Context, personaID string) (*Agent
 	return loadDefaultAgentPersona(personaID)
 }
 
-// ListAllPersonas DB ∪ 代码默认
 func (l *AgentLoader) ListAllPersonas(ctx context.Context) ([]*AgentPersona, error) {
 	var result []*AgentPersona
 	rows, _ := ListAssetsFromDB(ctx, "agent_persona")
