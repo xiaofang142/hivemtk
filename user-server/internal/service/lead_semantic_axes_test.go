@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LM-08 正例：三轴分离，保留多值与说话人证据；供需可同时存在。
 func TestClassifyLeadSemanticAxes_MultipleRolesWithEvidence(t *testing.T) {
 	msgs := []DetectionMessage{
 		{MessageID: "m1", SenderID: "甲", Content: "我这里有货，厂价直销", Role: "user"},
@@ -25,7 +24,6 @@ func TestClassifyLeadSemanticAxes_MultipleRolesWithEvidence(t *testing.T) {
 	}
 }
 
-// LM-08 反例：否定、引用、转发、跨行业同词不得误判为真实意图；无关键词真实需求仍可被召回为 unknown 候选。
 func TestClassifyLeadSemanticAxes_NegationReferenceAndUnknown(t *testing.T) {
 	msgs := []DetectionMessage{
 		{MessageID: "n1", SenderID: "甲", Content: "我不需要货，已经买到了", Role: "user"},
@@ -38,13 +36,11 @@ func TestClassifyLeadSemanticAxes_NegationReferenceAndUnknown(t *testing.T) {
 			t.Errorf("%s 是否定/转述/引用，不得当作真实意图证据: %+v", id, axes.Evidence[id])
 		}
 	}
-	// 明确否定/转述/引用属于无信号，不建候选；不得为此补造 unknown 意图证据。
 	if len(axes.Intent) != 0 {
 		t.Fatalf("明确否定/转述/引用不应产生意图轴值: %+v", axes.Intent)
 	}
 }
 
-// LM-08 与现有语义检测器共存：Payload 里追加三轴结论，不破坏 matched/count。
 func TestLeadSemanticDetector_AxesPayload(t *testing.T) {
 	d := NewLeadSemanticDetector()
 	hit := d.Detect(DetectionInput{

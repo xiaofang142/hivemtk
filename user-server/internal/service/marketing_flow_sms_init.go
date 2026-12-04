@@ -18,10 +18,6 @@ var (
 	smsSvcInitErr  error
 )
 
-// 注册职责已随 FA-20 移到 marketing_flow_reach_gate.go：营销流程短信发送器
-// 现在注册的是「闸门版」（DNC → W-1 审批 → E1 合规 → lazySendSms），
-// 本文件只保留真实短信通道（lazySendSms）与其依赖装配。
-
 func initSmsService() (smssvc.SmsService, error) {
 	smsSvcOnce.Do(func() {
 		smsSvcInstance = smssvc.NewSmsService(repository.NewSmsRepository())
@@ -45,7 +41,6 @@ func lazySendSms(parent context.Context, phone, content string) error {
 		return fmt.Errorf("初始化短信服务失败：%w", err)
 	}
 
-	// 发短信要读本租户的渠道配置并落 sms_records：解绑流程取消，但租户不能丢。
 	ctx := tenant.BackgroundWithTenant(parent)
 
 	req := &dto.SmsSendRequest{
