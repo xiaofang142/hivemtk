@@ -27,8 +27,6 @@ func ToGlossaryModel(r *dto.GlossaryRequest) *model.Glossary {
 	}
 }
 
-// ToGlossaryModelUpdate DTO → Model 转换（GlossaryUpdateRequest → model.Glossary）
-// term_id 来自 URL 路径，由调用方回填，故此处不处理。
 func ToGlossaryModelUpdate(r *dto.GlossaryUpdateRequest) *model.Glossary {
 	if r == nil {
 		return nil
@@ -50,7 +48,6 @@ func ToGlossaryModelUpdate(r *dto.GlossaryUpdateRequest) *model.Glossary {
 	}
 }
 
-// FromGlossaryModel Model → DTO 转换（model.Glossary → GlossaryResponse）
 func FromGlossaryModel(g *model.Glossary) *dto.GlossaryResponse {
 	if g == nil {
 		return nil
@@ -77,7 +74,6 @@ func FromGlossaryModel(g *model.Glossary) *dto.GlossaryResponse {
 	}
 }
 
-// FromGlossaryModelList 批量转换 Model → DTO
 func FromGlossaryModelList(list []*model.Glossary) []*dto.GlossaryResponse {
 	if len(list) == 0 {
 		return []*dto.GlossaryResponse{}
