@@ -72,7 +72,6 @@ func TestParseSlackAndOneBotPayload(t *testing.T) {
 
 func TestVerifySlackAndOneBot(t *testing.T) {
 	body := []byte(`{"type":"event_callback"}`)
-	// Slack 签名时窗依赖真实当前时间，签名算法本身在 channelbot 包钉死；这里只锁缺头拒绝。
 	if VerifySlack("s3cret", body, nil) {
 		t.Fatal("缺 header 必须拒绝")
 	}
@@ -88,7 +87,6 @@ func TestVerifySlackAndOneBot(t *testing.T) {
 func TestVerifyWeComCS(t *testing.T) {
 	token := "tok"
 	body := []byte(`<xml><Encrypt><![CDATA[cipher]]></Encrypt><MsgType><![CDATA[event]]></MsgType></xml>`)
-	// 验签含 ±5 分钟新鲜度窗口（防重放），时间戳必须取当前时间。
 	ts, nonce := fmt.Sprintf("%d", time.Now().Unix()), "42"
 	parts := []string{token, ts, nonce, "cipher"}
 	sort.Strings(parts)
@@ -117,7 +115,6 @@ func TestWeComCSPullerMapsMessages(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	// pullAccount 的游标落库在 repo 为 nil 时跳过；本用例只验证消息映射与分页终止。
 	svc := &WebhookService{}
 	w := &wecomCSService{svc: svc, clients: map[uint]*wecomcs.Client{}, pulling: map[uint]struct{}{}}
 	acc := &model.WeComCSAccount{ID: 7, CorpID: "corp", Secret: "sec", Token: "cb", OpenKfID: "kf"}

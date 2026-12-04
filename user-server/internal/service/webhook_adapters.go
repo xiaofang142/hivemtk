@@ -6,14 +6,11 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// webhookInboundAdapter 是 Webhook 入站渠道适配器的统一签名。
 type webhookInboundAdapter func(
 	s *WebhookService, ctx context.Context, channel WebhookChannel,
 	accountID string, p *ParsedPayload, raw []byte, headers map[string]string,
 ) (*model.MessageHub, *tgDispatchExtra, error)
 
-// webhookInboundAdapters 是渠道 → 适配器的唯一注册表。
-// 渠道特有业务（企微媒体转存、TG 门控/mention）仍留在各自 dispatchXxx 内。
 var webhookInboundAdapters = map[WebhookChannel]webhookInboundAdapter{
 	ChannelWeCom: func(s *WebhookService, ctx context.Context, _ WebhookChannel, accountID string, p *ParsedPayload, raw []byte, headers map[string]string) (*model.MessageHub, *tgDispatchExtra, error) {
 		hub, err := s.dispatchWeCom(ctx, accountID, p, raw, headers)

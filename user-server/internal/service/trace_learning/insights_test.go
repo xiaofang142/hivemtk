@@ -29,7 +29,6 @@ func (f *fakeInsightLLM) Dispatch(ctx context.Context, req llm.DispatchRequest) 
 	return &llm.DispatchResult{Content: f.content}, nil
 }
 
-// TestShouldDistillInsight_ThresholdBoundary Bad(<60) 边界
 func TestShouldDistillInsight_ThresholdBoundary(t *testing.T) {
 	cfg := DefaultConfig()
 	assert.False(t, shouldDistillInsight(cfg, &EvalResult{Score: 60}), "score==60 不算 Bad")
@@ -68,7 +67,6 @@ func TestExtractErrorPattern(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// TestSaveInsight_Idempotent 同 source_trace_id 重评覆盖不重复插入
 func TestSaveInsight_Idempotent(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.LearningInsight{})
 	ctx := context.Background()
@@ -84,7 +82,6 @@ func TestSaveInsight_Idempotent(t *testing.T) {
 	assert.Equal(t, "medical_beauty", rows[0].Industry)
 }
 
-// TestDistillInsightForTrace_SkipWithoutIndustry 未配置 Industry 时跳过沉淀（不写库）
 func TestDistillInsightForTrace_SkipWithoutIndustry(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.LearningInsight{})
 	svc := &Service{repo: repository.NewTraceLearningRepository(db), cfg: DefaultConfig()}

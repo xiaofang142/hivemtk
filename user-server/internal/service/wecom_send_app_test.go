@@ -5,11 +5,9 @@ import (
 	"testing"
 )
 
-// 内部成员发送必须拒绝空收件人（防止误群发全公司）。
 func TestWeComSendAppMessage_RequiresRecipient(t *testing.T) {
 	msgData := map[string]any{}
 	_ = msgData
-	// 直接校验 fillWeComMsgBody 的 msgtype 覆盖
 	req := &WeComSendMessageRequest{MsgType: "text", Content: "hi"}
 	m := map[string]any{}
 	if err := fillWeComMsgBody(m, req); err != nil {
@@ -40,7 +38,6 @@ func TestFillWeComMsgBody_RejectsUnknownType(t *testing.T) {
 }
 
 func TestWeComSendAppMessage_EmptyRecipientRejected(t *testing.T) {
-	// 通过导出方法校验：无 touser/toparty 时应拒绝，不发起网络请求
 	svc := &WeComService{}
 	_, err := svc.SendAppMessage(nil, nil, &WeComSendMessageRequest{MsgType: "text", Content: "x"})
 	if err == nil {
