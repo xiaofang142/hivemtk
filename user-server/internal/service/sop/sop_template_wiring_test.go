@@ -1,7 +1,3 @@
-// sop_template_wiring_test.go SOP 模板服务装配回归（AV-04c 批次6 刀2）。
-//
-// NewSOPTemplateService 收口为 repository.DBReady() 探针 + Default 构造后，
-// 「有库即接线、无库两仓储都留 nil」的双向语义不变；读路径的空值防御契约不变。
 package sop
 
 import (
@@ -13,7 +9,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 无库侧：两仓储留 nil，读路径回空不 panic（与原 `db := repository.GetDB(); if db != nil` 等价）。
 func TestNewSOPTemplateService_NilDB_LeavesReposNil(t *testing.T) {
 	if repository.DBReady() {
 		t.Skip("全局句柄被在途测试占用，无库语义由其余 NilDB 用例覆盖")
@@ -28,7 +23,6 @@ func TestNewSOPTemplateService_NilDB_LeavesReposNil(t *testing.T) {
 	}
 }
 
-// 有库侧：Default 构造把两仓储绑到测试库；匹配查询在真实表上执行。
 func TestNewSOPTemplateService_WithDB_WiresDefaultRepos(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SOPTemplate{}, &model.AgentKBBinding{})
 	enabledTrue := true
