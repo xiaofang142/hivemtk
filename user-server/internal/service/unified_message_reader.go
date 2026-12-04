@@ -21,7 +21,6 @@ var (
 	ErrUnifiedMessageUnavailable        = errors.New("统一消息读取仓储未装配")
 )
 
-// UnifiedMessage 保留渠道事实源和会话补充来源的稳定身份、时间与可见性证据。
 type UnifiedMessage struct {
 	agentcontext.ContextMessage
 	TenantID          uint
@@ -36,7 +35,6 @@ type UnifiedMessage struct {
 	DeliveredAt       *time.Time
 }
 
-// UnifiedMessageQuery 是 UnifiedMessageReader 的 fail-closed 查询边界。
 type UnifiedMessageQuery struct {
 	TenantID         uint
 	Platform         string
@@ -60,7 +58,6 @@ type unifiedSessionMessageRepository interface {
 	ListRecentDescBySessionID(context.Context, string, int) ([]model.SessionMessage, error)
 }
 
-// UnifiedMessageReader 以 MessageHub 为权威来源，SessionMessage 只补未落 hub 的出站。
 type UnifiedMessageReader struct {
 	hubRepo     unifiedMessageHubRepository
 	sessionRepo unifiedSessionMessageRepository

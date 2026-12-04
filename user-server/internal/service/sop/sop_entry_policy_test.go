@@ -135,7 +135,6 @@ func TestS1_1_EntryPolicy_Modes(t *testing.T) {
 	}
 }
 
-// TestS1_1_CooldownBoundary cooldown 边界：恰好 N 天放行（>= 窗口），N 天内拦截
 func TestS1_1_CooldownBoundary(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SOPAgent{}, &model.SOPExecution{})
 	svc := NewSOPService(nil)
@@ -236,7 +235,6 @@ func TestS1_2_MaxWaitExceeded_TimerSkipped(t *testing.T) {
 	}
 }
 
-// TestWaitExecutor_WritesExpiresAndMaxWait S1-2：timer 创建时写双字段快照
 func TestWaitExecutor_WritesExpiresAndMaxWait(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SOPTimer{})
 
@@ -318,7 +316,6 @@ func TestS1_5_DeadLetter_ClaimThreshold(t *testing.T) {
 	}
 }
 
-// TestS1_3_AppendExecutedNode_ErrorClass S1-3：失败节点轨迹携带 error_class
 func TestS1_3_AppendExecutedNode_ErrorClass(t *testing.T) {
 	exec := &model.SOPExecution{}
 	node := &dto.SOPNode{ID: "n1", Type: "llm"}

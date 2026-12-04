@@ -180,8 +180,6 @@ func TestNewSSOService_SkipsProvidersWithoutClientID(t *testing.T) {
 		},
 	}
 	svc := NewSSOServiceWithRepos(cfg, repository.NewSystemUserRepository(), repository.NewSSOIdentityRepository(database))
-	// 无 KV 的服务实例 + 未绑定租户的 ctx = 平台 config.yaml 那一档，
-	// 这三条断言量的就是"租户化之后平台档还在"。
 	bg := context.Background()
 	if _, ok := svc.AdapterFor(bg, "feishu"); ok {
 		t.Error("provider without client_id should not be enabled")
@@ -448,7 +446,6 @@ func TestSSOService_ListProviders(t *testing.T) {
 	}
 }
 
-// 确保 SSO 用户不能通过本地密码登录：随机密码经 BeforeCreate 加密后非明文
 func TestSSOService_ProvisionedUserPasswordHashed(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.SystemUser{},

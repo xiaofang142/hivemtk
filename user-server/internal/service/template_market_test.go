@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// stubMarketRepo 测试用仓储：可注入目录与错误。
 type stubMarketRepo struct {
 	entries []repository.TemplateMarketEntry
 	err     error
@@ -33,7 +32,6 @@ func (s *stubMarketRepo) Get(ctx context.Context, id string) (*repository.Templa
 	return nil, nil
 }
 
-// realMarketService 用真实进程内目录构造的服务（目录种子即演示数据源）。
 func realMarketService() *TemplateMarketService {
 	return NewTemplateMarketServiceWithRepo(repository.NewMemoryTemplateMarketRepository())
 }
@@ -193,7 +191,6 @@ func TestTemplateMarketService_Categories_DedupedSorted(t *testing.T) {
 			t.Fatalf("分类未升序或重复: %q >= %q", got[i-1], got[i])
 		}
 	}
-	// 目录里必然包含这两个分类。
 	seen := map[string]bool{}
 	for _, c := range got {
 		seen[c] = true
