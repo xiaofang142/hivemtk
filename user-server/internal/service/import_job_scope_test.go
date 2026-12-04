@@ -55,7 +55,6 @@ func importScopeCreateJob(t *testing.T, svc *CustomerImportJobService, ctx conte
 	return jobID
 }
 
-// 非创建者不能执行/读取/下载他人作业。
 func TestImportScope_OtherActorCannotAccess(t *testing.T) {
 	svc, ctx, dir := setupImportScopeFixture(t)
 	jobID := importScopeCreateJob(t, svc, ctx, dir, "name,source_account_id\nA,acct-a\n", 7)
@@ -71,7 +70,6 @@ func TestImportScope_OtherActorCannotAccess(t *testing.T) {
 	}
 }
 
-// 空授权不能执行作业，且不能创建客户（越权行记为失败）。
 func TestImportScope_EmptyScopeRejects(t *testing.T) {
 	svc, ctx, dir := setupImportScopeFixture(t)
 	jobID := importScopeCreateJob(t, svc, ctx, dir, "name,source_account_id\nB,acct-b\n", 7)
@@ -81,7 +79,6 @@ func TestImportScope_EmptyScopeRejects(t *testing.T) {
 	}
 }
 
-// 受限员工执行自己的作业：越权账号行被拒，合法账号行正常导入。
 func TestImportScope_RowAccountBoundary(t *testing.T) {
 	svc, ctx, dir := setupImportScopeFixture(t)
 	path := filepath.Join(dir, "mixed.csv")

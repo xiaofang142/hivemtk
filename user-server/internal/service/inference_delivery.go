@@ -107,7 +107,6 @@ func (s *inferenceDeliveryService) advance(ctx context.Context, row *model.Infer
 	storeFailure := func(cause error) (*delivery.Record, error) {
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
-		// 只返回数据库里实际可查的状态，不把内存中的回执当成已持久确认。
 		record, readErr := s.Get(readCtx, row.Key)
 		if readErr != nil {
 			return &delivery.Record{Key: row.Key, Kind: row.Kind, State: delivery.Unknown, ErrorCode: "delivery_store_unavailable"}, cause
@@ -115,7 +114,6 @@ func (s *inferenceDeliveryService) advance(ctx context.Context, row *model.Infer
 		return record, cause
 	}
 	finish := func(state delivery.State, code, receipt string) (*delivery.Record, error) {
-		// 请求取消不代表外部动作撤销；用独立短上下文保存未知/受理状态。
 		storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		if err := s.repo.Finish(storeCtx, row.Key, token, string(state), code, receipt, row.AcceptedAt, row.ConfirmedAt); err != nil {
@@ -140,7 +138,6 @@ func (s *inferenceDeliveryService) advance(ctx context.Context, row *model.Infer
 	if ctx.Err() != nil {
 		return finish(delivery.Unknown, "delivery_canceled", row.ReceiptID)
 	}
-	// 即使首次尝试也先查证；故障、重启和不明回执绝不能触发无条件重发。
 	receipt, err := s.sender.Lookup(ctx, row.Key, intent)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Msg("[delivery] 回执查询失败")

@@ -10,8 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// 历史消息哈希只在完整渠道/账号/会话范围内证明回声；不能跨范围吞客户消息。
-// 夹具时间超出内容回声与错归窗口，隔离验证身份闸，不借助其他判据假绿。
 func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -60,7 +58,6 @@ func TestInboxIngress_BaseHashEcho_RequiresMatchingScope(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 			svc := NewInboxIngressService()
-			// 只测试 DB 身份范围，不让跨子用例共享内容缓存抢占干扰判据。
 			svc.cache = nil
 			old := time.Now().Add(-30 * 24 * time.Hour)
 			if tt.shadowInbound {
