@@ -52,7 +52,8 @@ type DispatchRequest struct {
 	RequestIdempotencyKey string `json:"request_idempotency_key,omitempty"`
 	PromptPrefixHash      string `json:"prompt_prefix_hash,omitempty"`
 	// StrictOutput 为结构化/证据类调用启用 finish_reason 与 JSON 完整性门禁。
-	StrictOutput bool `json:"strict_output,omitempty"`
+	StrictOutput    bool `json:"strict_output,omitempty"`
+	DisableThinking bool `json:"-"`
 }
 
 type FanOutConfig struct {
@@ -225,9 +226,10 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 		MaxTokens:   maxTokens,
 		// 与同包 GetDefaultConfig 对齐取 3：取 1 时网关一次瞬时 5xx 就直接降级成
 		// "抱歉，AI 服务暂时不可用"落到客户脸上（route 无 fallbacks 时无人接手）。
-		MaxRetries:     3,
-		RequestTimeout: route.MaxLatency / 1000,
-		SystemPrompt:   req.SystemPrompt,
+		MaxRetries:      3,
+		RequestTimeout:  route.MaxLatency / 1000,
+		SystemPrompt:    req.SystemPrompt,
+		DisableThinking: req.DisableThinking,
 		// 平台垫资 provider 的分流信息：Source 决定 LLMService 走代理还是直连，
 		// ProviderName 决定代理侧寻址哪个真实 provider，其余是计量归因上下文。
 		Source:       provider.ProviderSource(),

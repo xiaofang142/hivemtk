@@ -29,6 +29,7 @@ type LLMConfig struct {
 	FrequencyPenalty float64
 	PresencePenalty  float64
 	ResponseFormat   string
+	DisableThinking  bool
 	SystemPrompt     string
 	Logprobs         bool
 	TopLogprobs      int
@@ -141,6 +142,7 @@ type chatRequest struct {
 	FrequencyPenalty float64          `json:"frequency_penalty,omitempty"`
 	PresencePenalty  float64          `json:"presence_penalty,omitempty"`
 	ResponseFormat   map[string]any   `json:"response_format,omitempty"`
+	Thinking         map[string]any   `json:"thinking,omitempty"`
 	Stream           bool             `json:"stream"`
 	Tools            []map[string]any `json:"tools,omitempty"`
 	ToolChoice       any              `json:"tool_choice,omitempty"`
@@ -273,6 +275,9 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 	}
 	if config.ResponseFormat == "json_object" {
 		reqBody.ResponseFormat = map[string]any{"type": "json_object"}
+	}
+	if config.DisableThinking && config.Model == "deepseek-flash" && (config.APIType == "openai" || config.APIType == "") {
+		reqBody.Thinking = map[string]any{"type": "disabled"}
 	}
 
 	toolNameMap := make(map[string]string)
