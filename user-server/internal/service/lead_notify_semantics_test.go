@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/utils"
 )
 
-// TestT05_LeadNotifyConfigIsSystemEmployeeConfig 固化 T05 裁决：
-// 线索通知配置属于系统配置，收件人只能是本系统员工（system_users.id），
-// 不是客服智能体 / 线索智能体 ID；投递通道仅站内 / TG / 飞书。
 func TestT05_LeadNotifyConfigIsSystemEmployeeConfig(t *testing.T) {
 	valid := &model.LeadMiningNotifyRoute{
 		NotifyUserIDs: model.JSONStrings{"18", " 7 "},
@@ -22,7 +19,6 @@ func TestT05_LeadNotifyConfigIsSystemEmployeeConfig(t *testing.T) {
 		t.Fatalf("系统员工数字 ID + 合法通道应通过，实得 %v", err)
 	}
 
-	// 空收件人允许：投递时回退账号维护人（service/lead_notify.go fallbackAccountRoute）。
 	empty := &model.LeadMiningNotifyRoute{NotifyUserIDs: model.JSONStrings{}, NotifyTypes: model.JSONStrings{}}
 	if err := validateNotifyRouteSemantics(empty); err != nil {
 		t.Fatalf("空收件人/空通道应允许回退，实得 %v", err)
@@ -72,8 +68,6 @@ func TestT05_LeadNotifyConfigIsSystemEmployeeConfig(t *testing.T) {
 	}
 }
 
-// TestT05_NotifyRouteHasNoAgentBinding 证明通知路由与客服/线索智能体注册表无关：
-// 通知路由模型无任何 agent 字段；两类智能体绑定只存在于渠道账号主数据表。
 func TestT05_NotifyRouteHasNoAgentBinding(t *testing.T) {
 	routeType := reflect.TypeOf(model.LeadMiningNotifyRoute{})
 	for i := 0; i < routeType.NumField(); i++ {
@@ -90,7 +84,6 @@ func TestT05_NotifyRouteHasNoAgentBinding(t *testing.T) {
 		}
 	}
 
-	// 收件人字段语义是系统用户 ID 数组，而不是智能体绑定。
 	field, ok := routeType.FieldByName("NotifyUserIDs")
 	if !ok {
 		t.Fatal("通知路由缺 NotifyUserIDs 字段")
