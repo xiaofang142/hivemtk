@@ -10,7 +10,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 预检三类入口均不得触达发送器、消耗发送额度或抢占客户冷却窗。
 func TestProactiveReachDryRun_NoSideEffects(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -68,7 +67,6 @@ func TestProactiveReachDryRun_NoSideEffects(t *testing.T) {
 				t.Errorf("预检不得消耗发送额度: %+v", dec)
 			}
 
-			// 同一请求随即正式发送成功，证明预检未抢占冷却窗或额度。
 			req.DryRun = false
 			sent, err := svc.ReachByCustomer(ctx, req)
 			if err != nil {
@@ -87,7 +85,6 @@ func TestProactiveReachDryRun_NoSideEffects(t *testing.T) {
 	}
 }
 
-// 修复预检不得放松正式发送：三种目标仍依次受退订、审批与合规约束。
 func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 	for _, target := range []string{"phone", "email", "customer"} {
 		for _, rejection := range []string{"dnc", "approval", "compliance"} {
@@ -101,8 +98,6 @@ func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 				svc, db := newSpyReachService(t, spy)
 				ctx := context.Background()
 				req := &ProactiveReachRequest{Content: "正式发送", Region: "US"}
-				// F-S096-01：生产写入的键是 phone:<hash>/phone:<normalized>，
-				// 裸号码行生产永远不会产生——种裸键等于测一条不可能存在的记录。
 				dncKey := "13900002108"
 				switch target {
 				case "phone":
@@ -126,7 +121,6 @@ func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 					dnc := NewDoNotContactService(repository.NewCustomerDoNotContactRepository(db))
 					var blockErr error
 					if target == "phone" {
-						// 与 SMS STOP 同一条写入口：陌生号码落 phone:<normalized> 降级键。
 						dnc.SetPhoneResolver(func(context.Context, string) string { return "" })
 						blockErr = dnc.BlockFromPhone(ctx, req.Phone, "manual")
 					} else {
@@ -151,7 +145,6 @@ func TestProactiveReachDryRun_RealSendKeepsGates(t *testing.T) {
 	}
 }
 
-// 需要渠道账号时，预检必须复用正式选路，拒绝虚构账号或跳过账号查询。
 func TestProactiveReachDryRun_UsesActualAccount(t *testing.T) {
 	for _, account := range []string{"42", ""} {
 		t.Run(fmt.Sprintf("account=%s", account), func(t *testing.T) {
