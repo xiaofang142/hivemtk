@@ -49,19 +49,30 @@ available_memory_bytes() {
 }
 
 active_go_process_lines() {
-  ps -axo pid=,comm= 2>/dev/null | awk -v self="$SELF_PID" -v parent="$PARENT_PID" '
-    $1 == self || $1 == parent { next }
+  ps -axo pid=,ppid=,comm=,args= 2>/dev/null | awk -v self="$SELF_PID" -v parent="$PARENT_PID" '
     {
-      command_name = $2
-      sub(/^.*\//, "", command_name)
-      if (command_name == "go" || command_name == "compile" || command_name == "link" ||
-          command_name == "vet" || command_name ~ /\.test$/) {
-        print $1 + 0
+      process_id = $1 + 0
+      executable = $4
+      command_name[process_id] = $3
+      sub(/^.*\//, "", command_name[process_id])
+      command_arguments[process_id] = $0
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", command_arguments[process_id])
+      if (executable ~ /\/go-build[^\/]*\/[^\/]+\/exe\// && executable !~ /\.test$/) {
+        running_child[$2 + 0] = 1
       }
     }
-  ' | while read -r go_process_id; do
-    ps -p "$go_process_id" -o pid=,command= 2>/dev/null || true
-  done
+    END {
+      for (process_id in command_name) {
+        if (process_id == self || process_id == parent) continue
+        name = command_name[process_id]
+        if (name == "go" && running_child[process_id] &&
+            command_arguments[process_id] ~ /^([^[:space:]]*\/)?go[[:space:]]+run([[:space:]]|$)/) continue
+        if (name == "go" || name == "compile" || name == "link" || name == "vet" || name ~ /\.test$/) {
+          print process_id, command_arguments[process_id]
+        }
+      }
+    }
+  '
 }
 
 is_heavy_go_command() {

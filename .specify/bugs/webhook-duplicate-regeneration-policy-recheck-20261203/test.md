@@ -24,7 +24,7 @@ Exit code: 1
 
 认证预检实际命令为 `GOMAXPROCS=2 go test -p 1 -parallel 1 -count=1 -run '^TestTestDBAuthenticationPreflight$' ./internal/pkg/testutil`，exit 0。回归第一手错误为：`there is no unique or exclusion constraint matching the ON CONFLICT specification (SQLSTATE 42P10)`，随后 `policy_disabled` 报实际重生成次数为 0；`canonical_agent_changed` 报 `idx_ai_agents_agent_code` 重复键。错误源于本测试夹具未建立与当前 repository `ON CONFLICT` 目标匹配的五列 canonical 出站唯一索引，且跨子测试使用了固定 agent code；未修改 repository、migration 或其他测试。
 
-第一次夹具修正后按相同安全凭据重跑仍为 exit 1；第一手错误改为 `align canonical outbound session: ERROR: relation "session_messages" does not exist (SQLSTATE 42P01)`，两个子用例均未进入 duplicate 重生成。该次日志见 [`evidence/duplicate-policy-go-test-rerun2.log`](evidence/duplicate-policy-go-test-rerun2.log)。补齐 session fixture 后，第二次重跑已进入 duplicate 重生成，暴露出 duplicate sender 并不返回正常入队回执的行为；该次日志见 [`evidence/duplicate-policy-go-test-rerun3.log`](evidence/duplicate-policy-go-test-rerun3.log)。此前测试尝试用 sender spy 合成 duplicate 错误，已改为预置同键 delivered 行并走真实 bridge duplicate 审计分支；不将前述失败轮计为 GREEN。
+第一次夹具修正后按相同安全凭据重跑仍为 exit 1；第一手错误改为 `align canonical outbound session: ERROR: relation "session_messages" does not exist (SQLSTATE 42P01)`，两个子用例均未进入 duplicate 重生成。原日志名为 `evidence/duplicate-policy-go-test-rerun2.log`，当前仓库未保存该文件。补齐 session fixture 后，第二次重跑已进入 duplicate 重生成，暴露出 duplicate sender 并不返回正常入队回执的行为；原日志名为 `evidence/duplicate-policy-go-test-rerun3.log`，当前仓库未保存该文件。此前测试尝试用 sender spy 合成 duplicate 错误，已改为预置同键 delivered 行并走真实 bridge duplicate 审计分支；不将前述失败轮计为 GREEN。
 
 ## Remaining Command
 
@@ -37,7 +37,7 @@ GOMAXPROCS=2 go test -p 1 -parallel 1 -count=1 -run '^TestDeliverAIResult_Duplic
 
 ## Final Run Evidence
 
-测试数据库认证预检和指定回归均使用 8217 专用快测库凭据；口令从 `mtk-postgres-test` 容器内读取，仅以环境变量传递，没有落盘或打印。预检命令 exit 0，完整日志见 [`evidence/testdb-auth-preflight-rerun5.log`](evidence/testdb-auth-preflight-rerun5.log)。
+测试数据库认证预检和指定回归均使用 8217 专用快测库凭据；口令从 `mtk-postgres-test` 容器内读取，仅以环境变量传递，没有落盘或打印。原报告记录预检命令 exit 0，日志名为 `evidence/testdb-auth-preflight-rerun5.log`，当前仓库未保存该文件。
 
 ```text
 Command: GOMAXPROCS=2 go test -p 1 -parallel 1 -count=1 -run '^TestDeliverAIResult_DuplicateRegenerationRechecksReplyPolicy$' ./internal/service
@@ -46,4 +46,4 @@ Exit code: 0
 Log: evidence/duplicate-policy-go-test-rerun5.log
 ```
 
-该命令完整执行两个子用例。日志中的第二轮 `reply policy no longer permits delivery` 证明关闭策略用例在第二轮出口被拦截；测试断言两个场景均仅有首轮授权与 sender 调用，且没有 regenerated pending 出站。此前四次 fixture/断言迭代失败保留在 evidence 日志中，不计作通过；最终 rerun5 为通过结果。未运行 RED（未暂时移除生产 gate），所以不能声称完成 RED/GREEN cycle。全仓 build/vet 也未在此项中执行；F1 报告的 lead_mining baseline 编译错误仍独立记录。
+原执行记录说明该命令完整执行两个子用例，第二轮出现 `reply policy no longer permits delivery`；测试断言两个场景均仅有首轮授权与 sender 调用，且没有 regenerated pending 出站。此前四次 fixture/断言迭代失败不计作通过；最终 rerun5 的通过结果按上述原报告保留，当前仓库未纳管原始日志，不作为 2026-12-04 的复跑证据。未运行 RED（未暂时移除生产 gate），所以不能声称完成 RED/GREEN cycle。全仓 build/vet 也未在此项中执行；F1 报告的 lead_mining baseline 编译错误仍独立记录。
