@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// C-5 总览聚合：四路数据源各喂一点，断言各段落数对得上；单路缺席不拖垮整块。
 func TestSecurityOverviewAggregates(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.LoginEvent{},
@@ -36,7 +35,6 @@ func TestSecurityOverviewAggregates(t *testing.T) {
 		t.Fatalf("seed alert: %v", err)
 	}
 
-	// 最近一次审计（带弱密码项）。
 	audit := &model.SecurityAudit{AuditName: "周检", Score: 80, TotalChecks: 8, Passed: 7, Failed: 1, RiskLevel: "medium", Status: "done", StartedAt: now}
 	if err := database.Create(audit).Error; err != nil {
 		t.Fatalf("seed audit: %v", err)
@@ -45,7 +43,6 @@ func TestSecurityOverviewAggregates(t *testing.T) {
 		t.Fatalf("seed audit item: %v", err)
 	}
 
-	// 401 遥测 kv 行。
 	payload := model.NewSecurityAccessFailurePayload()
 	securitytelemetry.Add(payload, now.Format("2006-01-02"), model.SecurityAccessKindTokenInvalid, "")
 	securitytelemetry.Add(payload, now.Format("2006-01-02"), model.SecurityAccessKindTokenMissing, "/api/system")
@@ -87,9 +84,6 @@ func TestSecurityOverviewAggregates(t *testing.T) {
 	}
 }
 
-// C-5 弱密码抽样探测：种一个用 "123456" 的活跃用户 ⇒ 审计检查必须点名 fail。
-// 明文创建是有意的：SystemUser.BeforeCreate 会对非空 Password 再哈希一次，
-// 预置哈希会被双重哈希成探测永远打不中的串——生产写路径传的也是明文。
 func TestSecurityAuditWeakPasswordProbe(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.SystemUser{})
 	if err := database.Create(&model.SystemUser{Username: "weakling", Password: "1234" + "56", Status: 1, Email: "w@example.com"}).Error; err != nil {

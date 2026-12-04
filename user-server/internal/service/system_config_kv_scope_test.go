@@ -1,9 +1,3 @@
-// system_config_kv_scope_test.go 钉住 backup.strategy 的键归属。
-//
-// v3.65.0 把 backup.strategy 从 system_config_kv 迁到 platform_config_kv，
-// 但 BackupGapService 曾继续用租户级仓储读写：迁移后读不到原值（回退默认），
-// 新保存又落回租户表，形成两份互不相干的策略。这里从真实构造入口出发，
-// 断言值只落在平台表。
 package service
 
 import (

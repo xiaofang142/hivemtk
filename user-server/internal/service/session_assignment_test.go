@@ -54,15 +54,10 @@ func TestIsUrgentOrComplaint_CaseInsensitive(t *testing.T) {
 	}
 }
 
-// setupSessionAssignmentTestDB 构造仅含 customer_sessions 的测试库
 func setupSessionAssignmentTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t, &model.CustomerSession{})
 }
 
-// TestFindActiveSession_EleventhSessionHit R55-T3 验收：
-// 用户已有 11 个会话（前 10 个已解决、按 created_at 升序排在前面，第 11 个活跃），
-// findActiveSession 必须跳过前 10 条命中第 11 个活跃会话
-// （旧实现 GetByMerchant 只取前 10 条内存匹配，必然 ErrSessionNotFound → 重复建会话）。
 func TestFindActiveSession_EleventhSessionHit(t *testing.T) {
 	db := setupSessionAssignmentTestDB(t)
 	if db == nil {
@@ -109,7 +104,6 @@ func TestFindActiveSession_EleventhSessionHit(t *testing.T) {
 	}
 }
 
-// TestFindActiveSession_ByChatID 验证 chatID 直查路径：GetBySessionID 命中活跃会话即返回
 func TestFindActiveSession_ByChatID(t *testing.T) {
 	db := setupSessionAssignmentTestDB(t)
 	if db == nil {
