@@ -24,7 +24,6 @@ func (f deliveryPolicyFunc) AuthorizeDelivery(ctx context.Context, i delivery.In
 	return f(ctx, i)
 }
 
-// 受控外部信号：模拟按键原子去重的对端，不代表第三方生产送达。
 type deliverySignal struct {
 	mu                sync.Mutex
 	receipts          map[string]delivery.Receipt
@@ -84,7 +83,6 @@ func TestInferenceDeliveryPostgresIdempotencyAndRestart(t *testing.T) {
 			if err != nil || first.State != delivery.Confirmed || first.AcceptedCount != 1 || first.ConfirmedCount != 1 || !first.NewConfirmed || first.SendAttempts != 1 {
 				t.Fatalf("无可靠确认：%+v %v", first, err)
 			}
-			// 新 service/repository 实例只依赖 PG 行恢复；不复用原进程内状态。
 			restarted := deliveryServiceFor(db, signal, policy)
 			for n := 0; n < 3; n++ {
 				r, err := restarted.Submit(ctx, i)
@@ -276,7 +274,6 @@ func TestInferenceDeliveryPostgresCrashAndStoreFailures(t *testing.T) {
 					t.Fatal("发送与持久预留顺序错误")
 				}
 			}
-			// 未过租约时不会抢占；用真实 PG 时间字段模拟进程退出后的租约到期。
 			pending, err := deliveryServiceFor(db, signal, policy).Retry(ctx, key)
 			if err != nil || pending.State != delivery.Sending {
 				t.Fatalf("在途状态丢失：%+v %v", pending, err)
@@ -295,7 +292,6 @@ func TestInferenceDeliveryPostgresCrashAndStoreFailures(t *testing.T) {
 func TestInferenceDeliveryPostgresConcurrentSubmit(t *testing.T) {
 	db, ctx, i, signal, policy := deliveryDBFixture(t)
 	svc := deliveryServiceFor(db, signal, policy)
-	// 显式并发请求只在测试内验证 PG 锁与键唯一性，不是子 agent 或 UI 自动点击。
 	const count = 12
 	var wg sync.WaitGroup
 	errs := make(chan error, count)

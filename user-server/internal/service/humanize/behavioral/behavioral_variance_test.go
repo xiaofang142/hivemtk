@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// A11：匀速=机器人特征；打字速度方差使总延迟在不同 seed 下产生差异
 func TestPlanSend_TypingSpeedVariance(t *testing.T) {
 	cfg := DefaultBehaviorConfig()
 	text := "这款产品现在有活动，价格非常实惠，而且支持七天无理由退货，您看什么时候方便详细了解一下呢？"
@@ -27,7 +26,6 @@ func TestPlanSend_TypingSpeedVariance(t *testing.T) {
 	}
 }
 
-// 犹豫停顿：概率触发时片段间隔显著大于基础间隔
 func TestPlanSend_HesitationPauseInjected(t *testing.T) {
 	base := DefaultBehaviorConfig()
 	base.HesitationProb = 0
@@ -55,7 +53,6 @@ func TestPlanSend_HesitationPauseInjected(t *testing.T) {
 	}
 }
 
-// 配置兼容：零值 jitter/hesitation 退化为原固定行为
 func TestPlanSend_ZeroVarianceBackwardCompatible(t *testing.T) {
 	cfg := BehaviorConfig{
 		EnableTypingDelay:   true,
@@ -77,7 +74,6 @@ func TestPlanSend_ZeroVarianceBackwardCompatible(t *testing.T) {
 	}
 }
 
-// 默认配置字段完整性守护
 func TestDefaultBehaviorConfig_VarianceFields(t *testing.T) {
 	c := DefaultBehaviorConfig()
 	if c.TypingSpeedJitter != 0.2 || c.HesitationProb != 0.15 {
