@@ -5,7 +5,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// LLMProviderConfigToDTO model 嵌入式配置 → dto 镜像
 func LLMProviderConfigToDTO(c model.LLMProviderConfig) dto.LLMProviderConfig {
 	return dto.LLMProviderConfig{
 		APIKey:         c.APIKey,
@@ -18,7 +17,6 @@ func LLMProviderConfigToDTO(c model.LLMProviderConfig) dto.LLMProviderConfig {
 	}
 }
 
-// DialogueMemoryToDTO 对话记忆实体 → dto 视图
 func DialogueMemoryToDTO(m *model.DialogueMemory) *dto.DialogueMemory {
 	if m == nil {
 		return nil
@@ -47,7 +45,6 @@ func DialogueMemoryToDTO(m *model.DialogueMemory) *dto.DialogueMemory {
 	}
 }
 
-// SOPAgentToDTO SOP 智能体实体 → dto 视图
 func SOPAgentToDTO(s *model.SOPAgent) *dto.SOPAgent {
 	if s == nil {
 		return nil
@@ -73,7 +70,6 @@ func SOPAgentToDTO(s *model.SOPAgent) *dto.SOPAgent {
 	}
 }
 
-// RichCardsToDTO model 富卡片切片 → dto 镜像
 func RichCardsToDTO(cards []model.RichCard) []dto.RichCard {
 	if cards == nil {
 		return nil
@@ -85,7 +81,6 @@ func RichCardsToDTO(cards []model.RichCard) []dto.RichCard {
 	return out
 }
 
-// RichCardsFromDTO dto 富卡片切片 → model（出站/落库链路使用）
 func RichCardsFromDTO(cards []dto.RichCard) []model.RichCard {
 	if cards == nil {
 		return nil

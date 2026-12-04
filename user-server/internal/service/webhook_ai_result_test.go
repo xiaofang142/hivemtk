@@ -82,7 +82,6 @@ func TestWebhookAIResult_PresendLockMustBeConfirmed(t *testing.T) {
 			ws, baseCtx := newBridgeSentTestService(t)
 			t.Cleanup(func() { ws.Stop(baseCtx) })
 			ctx := tenant.WithTenantID(baseCtx, c01TenantA)
-			// Get 是故障边界；其他真实缓存方法仍可用于发送收尾，避免 nil 内嵌接口造成假红。
 			if fixture, ok := tc.lockCache.(*resultExitLockValueCache); ok {
 				memory := cache.NewMemoryCache()
 				t.Cleanup(memory.Close)
@@ -138,7 +137,6 @@ func TestWebhookAIResult_SafeExitBoundaries(t *testing.T) {
 			t.Cleanup(func() { ws.Stop(baseCtx) })
 			ctx := tenant.WithTenantID(baseCtx, c01TenantA)
 			database := ws.eventRepo.GetDB()
-			// 正常结果边界具有明确会话；缺身份的拒发另有目标回归。
 			if tc.result != nil {
 				tc.result.SessionID = fmt.Sprintf("result-boundary-session-%d", index)
 			}
@@ -212,20 +210,17 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 	for index, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			intent := &resultExitIntent{}
-			// 单机夹具的会话/消息由默认租户写入；上下文与行身份必须一致。
 			fixtureTenant := tenant.DefaultTenantID
 			ws, orch, database := c01SetupAIForTenant(t, fixtureTenant, &fakeRAGSearcher{}, intent)
 			ctx := tenant.WithTenantID(context.Background(), fixtureTenant)
 			conv := "result-exit-conversation"
 			sender := "result-exit-customer"
-			// 模型缓存按 prompt 共享；合成问题区分场景，避免 NO_REPLY 缓存污染正常对照。
 			question := fmt.Sprintf("标准版部署配置场景%d是什么？", index)
 			if !faqFastQuestionSafe(question) {
 				t.Fatal("首次快答对照必须具有安全的完整标准问题")
 			}
 			firstReply := "已投递过的标准硬件介绍。"
 			eventID := "result-exit-event"
-			// 每个子用例重建专用测试库；账号区分以免共享确认缓存影响其他用例。
 			accountName := []string{"result-exit-handoff", "result-exit-no-reply", "result-exit-lock", "result-exit-normal"}[index]
 			accountID := seedCanonicalOutboundAccount(t, database, fixtureTenant, "douyin", accountName)
 			agent := seedCanonicalReplyPolicy(t, database, fixtureTenant, accountID, true, false)
