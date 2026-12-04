@@ -10,10 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/urlguard"
 )
 
-// outboundSupportsRichCards 是渲染层的兼容入口（specs/024 T403）。
-//
-// 事实源已迁到 channelcaps.FeatureRichCard：这里保留旧签名只为不惊动调用方与存量测试，
-// 新代码请直接用 channelcaps.SupportsRichCards。
 func outboundSupportsRichCards(channel WebhookChannel) bool {
 	return channelcaps.SupportsRichCards(string(channel))
 }
@@ -25,8 +21,6 @@ func channelCardPrompt(platform string) string {
 	return "\n\n# 当前渠道交付能力\n当前渠道仅支持文字。必须用完整文字直接回答问题；card.show 如有调用仅提供结构化事实，系统会转换为同一条文字。不得声称已经展示卡片、让客户点击卡片或声称按钮操作已执行。链接只使用可信来源，不得编造。"
 }
 
-// cardPublicHTTPSLink is a static presentation guard, not a trust/DNS guarantee.
-// Rendering a model-provided link must not itself trigger a network request.
 func cardPublicHTTPSLink(raw string) string {
 	if raw == "" || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return ""
@@ -53,7 +47,6 @@ func cardPublicHTTPSLink(raw string) string {
 				return ""
 			}
 		}
-		// Numeric/hex alternative IP encodings are not public domain names.
 		last := labels[len(labels)-1]
 		if !strings.ContainsAny(last, "abcdefghijklmnopqrstuvwxyz") || strings.HasPrefix(last, "0x") {
 			return ""
