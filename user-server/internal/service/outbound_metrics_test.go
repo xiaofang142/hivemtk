@@ -15,11 +15,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// specs/024 T1205 验收：出站可观测打点。
-// 用例全部走钉钉 sessionWebhook（DB-free）：缺 webhook=window_expired、
-// 平台 errcode≠0=裸错误归 unknown、超长正文=溢出计数。
-// 指标为进程级累计值，断言一律用「本用例前后差值」，与其他用例（含 golden）互不干扰。
-
 func TestOutboundFailureMetricDimensions(t *testing.T) {
 	allowAnyDingtalkHostForTest(t)
 	testutil.NewTestDB(t, &model.MessageHub{}, &model.SessionMessage{})
@@ -27,7 +22,6 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 	t.Cleanup(func() { svc.Stop(context.Background()) })
 	ctx := outboundTestContext()
 
-	// 样本 A：缺 sessionWebhook → preSendFailure(window_expired)，无 HTTP。
 	hubNoWebhook := &model.MessageHub{Platform: "dingtalk", ConversationID: "cid-metric-a", Extra: model.JSONMap{}}
 	releaseReplyClaimForTest(t, "evt-metric-a")
 	beforeExpired := outboundSendFailedTotal.WithLabel("dingtalk", "window_expired").Value()
@@ -45,7 +39,6 @@ func TestOutboundFailureMetricDimensions(t *testing.T) {
 		t.Errorf("outbound_send_failed_total{dingtalk,window_expired} 差值=%d，期望 1", afterExpired-beforeExpired)
 	}
 
-	// 样本 B：平台 errcode≠0 → 裸 fmt.Errorf → 归 unknown（与 A 同渠道不同类别分维）。
 	var mu sync.Mutex
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +94,6 @@ func TestRenderOverflowMetric(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// 钉钉 MaxTextLen=20000（channelcaps）：20010 字正文只计数不切分，仍整条投出。
 	content := strings.Repeat("好", 20010)
 	hub := &model.MessageHub{
 		Platform:       "dingtalk",

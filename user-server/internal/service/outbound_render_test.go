@@ -90,8 +90,6 @@ func TestRender_UnknownChannelErrors(t *testing.T) {
 	}
 }
 
-// TestRender_BridgeFamilyAllMarkdownStripped 九个桥接渠道全部按纯文本渲染：
-// 少登记一个，该渠道客户就会看到 **粗体** 原样漏出。
 func TestRender_BridgeFamilyAllMarkdownStripped(t *testing.T) {
 	for _, ch := range []string{"douyin", "xiaohongshu", "kuaishou", "tiktok", "xianyu", "jd", "bilibili", "weibo", "personal_wx", "pdd"} {
 		out, err := RenderForChannel(ch, model.MsgTypeText, "**限时**", nil)
@@ -104,7 +102,6 @@ func TestRender_BridgeFamilyAllMarkdownStripped(t *testing.T) {
 	}
 }
 
-// TestRender_NormalizesCommonMarkHardBreaks 行尾硬换行反斜杠不能漏进纯文本输入框。
 func TestRender_NormalizesCommonMarkHardBreaks(t *testing.T) {
 	in := "第一行\\\n第二行"
 	out, err := RenderForChannel("douyin", model.MsgTypeText, in, nil)
@@ -117,13 +114,11 @@ func TestRender_NormalizesCommonMarkHardBreaks(t *testing.T) {
 	if out.Text != "第一行\n第二行" {
 		t.Fatalf("换行结构应保留：%q", out.Text)
 	}
-	// 成对反斜杠是字面内容（Windows 路径），不能当成标记删半个。
 	if out2, _ := RenderForChannel("web", model.MsgTypeText, `C:\\tmp`, nil); out2.Text != `C:\\tmp` {
 		t.Fatalf("成对反斜杠应原样保留，实际 %q", out2.Text)
 	}
 }
 
-// TestRender_RestoresEscapedThematicBreak 模型为防止误渲染写的 \--- 在消息载体上应还原为 ---。
 func TestRender_RestoresEscapedThematicBreak(t *testing.T) {
 	out, err := RenderForChannel("web", model.MsgTypeText, "上文\n\\---\n下文", nil)
 	if err != nil {
@@ -134,7 +129,6 @@ func TestRender_RestoresEscapedThematicBreak(t *testing.T) {
 	}
 }
 
-// TestRender_KeepsCodeFenceVerbatim 代码围栏内的反斜杠是内容，逐字保留；围栏外照常清理。
 func TestRender_KeepsCodeFenceVerbatim(t *testing.T) {
 	in := "```bash\necho a \\\n\\---\n```\n结束\\"
 	out, err := RenderForChannel("web", model.MsgTypeText, in, nil)
@@ -149,7 +143,6 @@ func TestRender_KeepsCodeFenceVerbatim(t *testing.T) {
 	}
 }
 
-// TestRender_TrimsTrailingBlankLines 尾随空行不进入气泡。
 func TestRender_TrimsTrailingBlankLines(t *testing.T) {
 	out, err := RenderForChannel("web", model.MsgTypeText, "正文\n\n\n", nil)
 	if err != nil {

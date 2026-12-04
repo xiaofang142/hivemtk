@@ -10,13 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestNewWebhookService_ExpiresStaleDelayedOnBoot 锁住 TTL 的装配级接线：服务启动首轮
-// 派发必须先于抢占判期——超 TTL(24h) 仍 pending 的旧回复直接 expired，不得进入重放；
-// 未超期的到期行照常投递。仓储层 ExpireStale 单测只覆盖 SQL 语义，本测试看守的是
-// "dispatch 真的先判期后取件"这一顺序。
-//
-// 反向测试：删掉 dispatchDueDelayedOutbound 顶部的 ExpireStale 调用 ⇒ stale 行会被
-// 当作普通到期件重放并标 sent，本测试 status=expired 断言即红。
 func TestNewWebhookService_ExpiresStaleDelayedOnBoot(t *testing.T) {
 	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.InboxConversation{})
 
