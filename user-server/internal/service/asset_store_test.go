@@ -6,8 +6,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestAssetListingTransitionAllowed 全状态迁移表驱动（T5 §9.1）：
-// 合法链路放行；draft→published 等越级必须拒绝；驳回→重提→发布全链路成立。
 func TestAssetListingTransitionAllowed(t *testing.T) {
 	legal := []struct{ from, to string }{
 		{model.AssetListingDraft, model.AssetListingSubmitted},
@@ -46,7 +44,6 @@ func TestAssetListingTransitionAllowed(t *testing.T) {
 			t.Errorf("非法跃迁被放行: %s → %s", c.from, c.to)
 		}
 	}
-	// 驳回→重提→发布全链路
 	chain := []string{model.AssetListingDraft, model.AssetListingSubmitted, model.AssetListingRejected,
 		model.AssetListingSubmitted, model.AssetListingAutoCheck, model.AssetListingManualReview, model.AssetListingPublished}
 	for i := 0; i < len(chain)-1; i++ {

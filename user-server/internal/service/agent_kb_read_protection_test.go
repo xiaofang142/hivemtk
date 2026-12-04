@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// 页面普通更新不调用全量替换时，真实绑定及生产答案缓存的 KB/版本选择均保留。
-// 此处验证 resolveFAQKB 的绑定消费者，不把它描述为 FAQ 内容表的外键检索。
 func TestAgentKBBindingReadProtection(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.AIAgent{}, &model.KnowledgeBase{}, &model.AgentKBBinding{})
 	previousMode := tenant.CurrentMode()
@@ -79,7 +77,6 @@ func TestAgentKBBindingReadProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(original)
-	// 另一编辑者改绑后，未改选择的普通更新也不能覆盖它。
 	if err := bindings.ReplaceByAgent(ctx, agent.ID, []uint{replacement.ID}); err != nil {
 		t.Fatal(err)
 	}
