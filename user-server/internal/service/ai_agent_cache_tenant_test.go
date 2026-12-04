@@ -1,8 +1,3 @@
-// ai_agent_cache_tenant_test.go 智能体上下文缓存的跨租户回归。
-//
-// 缓存命中会绕过仓储层按租户过滤的 GetByID：若缓存键只有 agentID，
-// B 租户拿 A 的 agent ID 就能直接读到 A 的人设/系统提示词/LLM 配置。
-// 键必须带租户，且未命中时仍回到租户过滤的 DB 读。
 package service
 
 import (

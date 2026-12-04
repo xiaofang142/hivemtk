@@ -1,9 +1,5 @@
 package service
 
-// F-S074-04：售后查询必须绑定请求者身份，且逐行过滤，不能把按 phone/orderID
-// 查到的全部售后 PII 回传给任意调用方。这里用 fake repo 合成两行不同归属的记录，
-// 全程不连库。
-
 import (
 	"context"
 	"strings"
@@ -14,7 +10,7 @@ import (
 )
 
 type fakeAfterSaleRepoForRequester struct {
-	AfterSaleRepositoryOps // 嵌入接口：只覆盖 Query 用到的两个方法
+	AfterSaleRepositoryOps
 	rows                   []model.AfterSale
 }
 
@@ -49,7 +45,6 @@ func TestAfterSaleRequesterFiltersRowsByPhone(t *testing.T) {
 	svc := NewAfterSaleService(&fakeAfterSaleRepoForRequester{rows: s074AfterSaleRows()})
 	ctx := toolidentity.WithCallerID(context.Background(), "13800138000")
 
-	// 走 order_id 分支：orderID 本身不隐含归属，必须按 requester 逐行过滤。
 	views, err := svc.Query(ctx, "douyin", "A1", "")
 	if err != nil {
 		t.Fatalf("绑定身份后查询不应失败: %v", err)
