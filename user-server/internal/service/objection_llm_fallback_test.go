@@ -21,7 +21,6 @@ func (m *mockObjectionDispatcher) Dispatch(_ context.Context, _ llm.DispatchRequ
 	return &llm.DispatchResult{Content: m.content}, nil
 }
 
-// D10: 低置信单命中 → LLM 兜底覆盖类别；is_genuine=false 归 Other
 func TestD08_LLMFallbackOverridesLowConfidence(t *testing.T) {
 	s := NewObjectionHandlerService()
 	md := &mockObjectionDispatcher{content: `{"category":"timing","confidence":0.8,"is_genuine":false}`}
@@ -48,7 +47,6 @@ func TestD08_LLMFallbackOverridesLowConfidence(t *testing.T) {
 	}
 }
 
-// D10: 多词命中 0.90 首中即返语义不变——不调 LLM
 func TestD08_MultiHitSkipsLLM(t *testing.T) {
 	s := NewObjectionHandlerService()
 	md := &mockObjectionDispatcher{}
@@ -66,7 +64,6 @@ func TestD08_MultiHitSkipsLLM(t *testing.T) {
 	}
 }
 
-// D10: dispatcher=nil 完全回退纯规则（零行为变化）
 func TestD08_NilDispatcherRuleOnly(t *testing.T) {
 	s := NewObjectionHandlerService()
 	s.dispatcher = nil
@@ -79,7 +76,6 @@ func TestD08_NilDispatcherRuleOnly(t *testing.T) {
 	}
 }
 
-// D10: LLM 失败 → 规则结果兜底
 func TestD08_LLMErrorFallsBack(t *testing.T) {
 	s := NewObjectionHandlerService()
 	md := &mockObjectionDispatcher{err: context.DeadlineExceeded}
@@ -97,7 +93,6 @@ func TestD08_LLMErrorFallsBack(t *testing.T) {
 	}
 }
 
-// D10: LLM 正常真异议 → 覆盖
 func TestD08_LLMGenuineOverride(t *testing.T) {
 	s := NewObjectionHandlerService()
 	md := &mockObjectionDispatcher{content: `{"category":"trust","confidence":0.85,"is_genuine":true}`}
