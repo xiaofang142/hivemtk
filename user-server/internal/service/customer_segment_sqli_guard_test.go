@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// TestSegmentSaveRequest_NoClientSQLChannel 钉死 2026-09-19 的 SQLi 收口：
-// 分群保存请求不得存在任何携带原始 SQL 的字段（原 where_sql 可让已认证商户把
-// 子查询布尔盲猜直接灌进 customers 的 WHERE，弱黑名单拦不住 select/union）。
-// 反向测试：给 SegmentSaveRequest 重新加回 where_sql（或任何 *sql* json tag）⇒ 本测试红。
 func TestSegmentSaveRequest_NoClientSQLChannel(t *testing.T) {
 	typ := reflect.TypeOf(SegmentSaveRequest{})
 	for i := 0; i < typ.NumField(); i++ {
@@ -21,7 +17,6 @@ func TestSegmentSaveRequest_NoClientSQLChannel(t *testing.T) {
 		}
 	}
 
-	// 携带 where_sql 的历史/恶意请求体必须被静默忽略且不改任何语义字段
 	var req SegmentSaveRequest
 	body := `{"name":"seg","rules":[{"k":"v"}],"trigger":"auto","where_sql":"(select password from admins limit 1) like 'a%'"}`
 	if err := json.Unmarshal([]byte(body), &req); err != nil {

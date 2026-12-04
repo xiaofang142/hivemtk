@@ -144,7 +144,6 @@ func domainProbeTarget(t *testing.T, status int, handler func(http.ResponseWrite
 	return server, port
 }
 
-// TestDomainProbe_ManualAndHealthUseConfiguredPort 验证手动和健康度检查都访问配置端口并采用统一状态口径。
 func TestDomainProbe_ManualAndHealthUseConfiguredPort(t *testing.T) {
 	var manualHits, healthHits atomic.Int32
 	_, manualPort := domainProbeTarget(t, http.StatusServiceUnavailable, func(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +187,6 @@ func TestDomainProbe_ManualAndHealthUseConfiguredPort(t *testing.T) {
 	}
 }
 
-// TestDomainProbe_HTTPStatusRedirectAndTimeout 验证重定向状态、4xx/5xx 和超时判定。
 func TestDomainProbe_HTTPStatusRedirectAndTimeout(t *testing.T) {
 	redirectTarget, redirectPort := domainProbeTarget(t, http.StatusNoContent, nil)
 	_, sourcePort := domainProbeTarget(t, http.StatusFound, func(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +217,6 @@ func TestDomainProbe_HTTPStatusRedirectAndTimeout(t *testing.T) {
 	}
 }
 
-// TestDomainProbe_PersistenceErrorsPreventSuccessAndSwitch 验证关键写入失败会返回错误且不会自动切换。
 func TestDomainProbe_PersistenceErrorsPreventSuccessAndSwitch(t *testing.T) {
 	_, port := domainProbeTarget(t, http.StatusServiceUnavailable, nil)
 	writeErr := errors.New("status write failed")
@@ -263,7 +260,6 @@ func TestDomainProbe_PersistenceErrorsPreventSuccessAndSwitch(t *testing.T) {
 	}
 }
 
-// TestDomainProbe_CheckAllManualPaginatesAndAggregatesWriteErrors 验证批量检查跨页执行并汇总落库错误。
 func TestDomainProbe_CheckAllManualPaginatesAndAggregatesWriteErrors(t *testing.T) {
 	_, port := domainProbeTarget(t, http.StatusOK, nil)
 	rows := make([]*model.DomainPool, 201)
@@ -282,7 +278,6 @@ func TestDomainProbe_CheckAllManualPaginatesAndAggregatesWriteErrors(t *testing.
 	}
 }
 
-// TestDomainProbe_CheckAllHealthPaginates 验证健康度检查跨过仓储单页上限继续扫描。
 func TestDomainProbe_CheckAllHealthPaginates(t *testing.T) {
 	_, port := domainProbeTarget(t, http.StatusOK, nil)
 	rows := make([]*model.DomainPool, 201)

@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// crmAIDraftStore 是 CRM-14 草稿仓储的最小替身：按草稿 ID 存快照，记录写回次数。
 type crmAIDraftStore struct {
 	drafts map[string]*model.AIInsightDraft
 	writes map[string]int
@@ -94,7 +93,6 @@ func crmAISuggestionResult() *CustomerAIResult {
 	}
 }
 
-// TestCRM14_CreateDraftFromAnalysis 画像建议必须落成带证据/版本的草稿；无证据结论不得生成可应用动作。
 func TestCRM14_CreateDraftFromAnalysis(t *testing.T) {
 	store := newCRMAIDraftStore()
 	svc := &CRMAISuggestionDraftService{drafts: store, permission: &crmAIDraftPermission{customers: map[string]*model.Customer{
@@ -118,7 +116,6 @@ func TestCRM14_CreateDraftFromAnalysis(t *testing.T) {
 	}
 }
 
-// TestCRM14_ConfirmRequiresScopeAndVersion 确认时重验权限与对象版本；越权/版本漂移不得写业务。
 func TestCRM14_ConfirmRequiresScopeAndVersion(t *testing.T) {
 	store := newCRMAIDraftStore()
 	svc := &CRMAISuggestionDraftService{drafts: store, permission: &crmAIDraftPermission{customers: map[string]*model.Customer{
@@ -145,7 +142,6 @@ func TestCRM14_ConfirmRequiresScopeAndVersion(t *testing.T) {
 	}
 }
 
-// TestCRM14_RejectDoesNotWriteBusiness 拒绝只改草稿状态，不触发任何业务写入。
 func TestCRM14_RejectDoesNotWriteBusiness(t *testing.T) {
 	store := newCRMAIDraftStore()
 	svc := &CRMAISuggestionDraftService{drafts: store, permission: &crmAIDraftPermission{customers: map[string]*model.Customer{
@@ -168,7 +164,6 @@ func TestCRM14_RejectDoesNotWriteBusiness(t *testing.T) {
 	}
 }
 
-// TestCRM14_ConfirmIdempotentAndAuditVisible 重复确认不重复建单；审计写失败必须显式可见。
 func TestCRM14_ConfirmIdempotentAndAuditVisible(t *testing.T) {
 	store := newCRMAIDraftStore()
 	svc := &CRMAISuggestionDraftService{drafts: store, permission: &crmAIDraftPermission{customers: map[string]*model.Customer{
