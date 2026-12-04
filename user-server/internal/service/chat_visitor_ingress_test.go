@@ -8,9 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// TestVisitorReportToMessageBus 闸 9（G-02）：网页客服入站必须走统一总线，
-// 且要带 channel-owned AI 标记（防止访客链路与中台各回一次），
-// 并保证 handler 缺失/失败时不影响访客会话（总线是增强层不是单点故障）。
 func TestVisitorReportToMessageBus(t *testing.T) {
 	svc := &VisitorChatService{}
 	var got *model.MessageEvent
@@ -42,7 +39,6 @@ func TestVisitorReportToMessageBus(t *testing.T) {
 		t.Error("网页客服入站未带 channel-owned AI 标记：中台会二次回复访客")
 	}
 
-	// handler 缺失时不得 panic。
 	empty := &VisitorChatService{}
 	empty.reportToMessageBus(context.Background(), &VisitorSendMessageRequest{}, &model.CustomerSession{}, &model.SessionMessage{}, model.MessageTypeText)
 }
