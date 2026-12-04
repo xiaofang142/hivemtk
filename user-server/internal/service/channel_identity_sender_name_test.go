@@ -8,8 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// senderNameAccountRepo 只实现自他标记用例需要的两个仓储方法；其余方法由内嵌接口占位，
-// 一旦新用例意外触达未实现方法会直接 panic，避免静默走通。
 type senderNameAccountRepo struct {
 	repository.ChannelAccountRepository
 	rows []model.ChannelAccount
@@ -37,9 +35,6 @@ func (m *senderNameAccountRepo) List(_ context.Context, opts repository.ChannelA
 	return out, nil
 }
 
-// TestT03_SenderNameMark_Identity 账号标记（上报发送者名称）是自他判断的弱提示：
-// 仅在稳定身份缺失时把 unknown 提升为 self，绝不判 customer；空标记/不匹配/歧义一律
-// 保持 unknown（fail-closed），强证据优先不被名称覆盖。
 func TestT03_SenderNameMark_Identity(t *testing.T) {
 	ctx := context.Background()
 	const mark = "示例公司微信"
