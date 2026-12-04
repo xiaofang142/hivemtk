@@ -80,18 +80,13 @@ var intentExpectedLength = map[string][2]int{
 	"default":       {10, 150},
 }
 
-// RuleScorerImpl 规则评估器实现
-//
-// 全量执行 <1ms，无 LLM 调用
 type RuleScorerImpl struct {
 }
 
-// NewRuleScorer 构造规则评估器
 func NewRuleScorer() *RuleScorerImpl {
 	return &RuleScorerImpl{}
 }
 
-// Evaluate 单次规则评估
 func (s *RuleScorerImpl) Evaluate(ctx context.Context, input *dto.HumanizeEvalInput) (*dto.HumanizeEvalResult, error) {
 	if input == nil || input.AIReply == "" {
 		return nil, fmt.Errorf("%w: input or ai_reply empty", ErrInvalidInput)

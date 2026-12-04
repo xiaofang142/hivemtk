@@ -2,7 +2,6 @@ package service
 
 import "strings"
 
-// CRMBusinessDictionary 业务字典项（CRM-19）。
 type CRMBusinessDictionary []CRMDictionaryItem
 
 type CRMDictionaryItem struct {
@@ -28,7 +27,6 @@ func (d CRMBusinessDictionary) HasHistorical(code string) bool {
 	return false
 }
 
-// CRMSearchPage 全量与当前页分开（CRM-20/21）。
 type CRMSearchPage struct {
 	Page     int
 	PageSize int
@@ -39,7 +37,6 @@ type CRMSearchPage struct {
 func (p CRMSearchPage) TotalAll() int64  { return p.Total }
 func (p CRMSearchPage) TotalOnPage() int { return p.Items }
 
-// CRMSourceRef 带账号作用域的来源引用（CRM-20）。
 type CRMSourceRef struct {
 	AccountID string
 	MessageID string
@@ -50,7 +47,6 @@ func (r CRMSourceRef) ScopeKey() string {
 	return strings.TrimSpace(r.AccountID) + ":" + strings.TrimSpace(r.MessageID)
 }
 
-// CRMAssistantToolGuard 助手工具默认只读（CRM-22/23）。
 type CRMAssistantToolGuard struct {
 	Name     string
 	ReadOnly bool
@@ -58,7 +54,6 @@ type CRMAssistantToolGuard struct {
 
 func (g CRMAssistantToolGuard) Allowed() bool { return g.ReadOnly }
 
-// CRMActionDraft 行动草稿须审批后执行（CRM-23）。
 type CRMActionDraft struct {
 	Approved bool
 }

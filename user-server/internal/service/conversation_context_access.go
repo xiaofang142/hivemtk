@@ -13,8 +13,6 @@ import (
 
 var ErrConversationContextForbidden = errors.New("无权读取该账号的共享上下文")
 
-// SnapshotForUser 是员工只读入口；内部双模块继续使用 Snapshot，不借用员工身份。
-// 每次读取重新解析当前授权，不缓存角色或账号集合。
 func (s *ConversationContextService) SnapshotForUser(ctx context.Context, userID, accountID uint, convID string, scopes ...ConversationContextScope) (*ConversationContextSnapshot, error) {
 	if err := authorizeConversationContext(ctx, userID, accountID); err != nil {
 		return nil, err
@@ -56,7 +54,6 @@ func authorizeConversationContext(ctx context.Context, userID, accountID uint) e
 			return nil
 		}
 	}
-	// 保留旧新授权并集；旧授权必须匹配真实渠道和账号，识别码不能充当 ACL。
 	for _, grant := range business.Authorizations {
 		if grant.TenantID != tid || grant.UserID != userID || grant.DeletedAt != nil ||
 			(grant.Scope != "read" && grant.Scope != "write" && grant.Scope != "manage") {
@@ -77,14 +74,12 @@ func conversationGrantMatchesAccount(ctx context.Context, resolver *ChannelResol
 	if ref == strconv.FormatUint(uint64(account.ID), 10) {
 		return true
 	}
-	// 只兼容能唯一自证的旧账号名，不将旧授权中的识别码或任意引用映射成授权。
 	if ref == "" || ref == account.IdentifyCode || !strings.EqualFold(ref, strings.TrimSpace(account.Name)) {
 		return false
 	}
 	scope := &leadHistoryScope{tenantID: account.TenantID}
 	scope.Platform = strings.TrimSpace(grantChannel)
 	if scope.Platform == "" {
-		// 未指定渠道的旧名字授权只能在整个租户内唯一，不能按目标平台各自放行。
 		rows, err := listChannelAccounts(ctx, resolver.accountRepo, repository.ChannelAccountListOptions{TenantID: account.TenantID, Keyword: ref})
 		if err != nil {
 			return false
