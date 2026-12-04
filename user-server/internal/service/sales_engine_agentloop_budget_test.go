@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// TestSetAgentLoopMaxTotalTokens_NoOpOnZero 验证 ≤0 时保持默认 50000
 func TestSetAgentLoopMaxTotalTokens_NoOpOnZero(t *testing.T) {
 	orig := agentLoopMaxTotalTokens
 	t.Cleanup(func() { agentLoopMaxTotalTokens = orig })
@@ -20,7 +19,6 @@ func TestSetAgentLoopMaxTotalTokens_NoOpOnZero(t *testing.T) {
 	}
 }
 
-// TestSetAgentLoopMaxTotalTokens_Applies 验证正值生效
 func TestSetAgentLoopMaxTotalTokens_Applies(t *testing.T) {
 	orig := agentLoopMaxTotalTokens
 	t.Cleanup(func() { agentLoopMaxTotalTokens = orig })
@@ -31,7 +29,6 @@ func TestSetAgentLoopMaxTotalTokens_Applies(t *testing.T) {
 	}
 }
 
-// TestSetAgentLoopMaxPerIterTimeout_NoOpOnZero 验证 ≤0 保持默认 60s
 func TestSetAgentLoopMaxPerIterTimeout_NoOpOnZero(t *testing.T) {
 	orig := agentLoopMaxPerIterTimeout
 	t.Cleanup(func() { agentLoopMaxPerIterTimeout = orig })
@@ -46,7 +43,6 @@ func TestSetAgentLoopMaxPerIterTimeout_NoOpOnZero(t *testing.T) {
 	}
 }
 
-// TestSetAgentLoopMaxPerIterTimeout_Applies 验证正值生效
 func TestSetAgentLoopMaxPerIterTimeout_Applies(t *testing.T) {
 	orig := agentLoopMaxPerIterTimeout
 	t.Cleanup(func() { agentLoopMaxPerIterTimeout = orig })
@@ -57,7 +53,6 @@ func TestSetAgentLoopMaxPerIterTimeout_Applies(t *testing.T) {
 	}
 }
 
-// TestAgentLoopBudgetDefaults 验证默认值符合业界共识
 func TestAgentLoopBudgetDefaults(t *testing.T) {
 	if agentLoopMaxTotalTokens != 50000 {
 		t.Errorf("default agentLoopMaxTotalTokens = %d, want 50000", agentLoopMaxTotalTokens)
