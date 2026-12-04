@@ -14,8 +14,6 @@ type RAGSearcher interface {
 	Search(ctx context.Context, query string, topK int) ([]RAGChunk, error)
 }
 
-// RAGProductSearcher 分产品检索（可选能力）。
-// RagSearcher 已实现；fake/第三方实现未实现时自动回退全局 Search。
 type RAGProductSearcher interface {
 	SearchProducts(ctx context.Context, productIDs []string, query string, topK int) ([]RAGChunk, error)
 }
@@ -37,8 +35,6 @@ type IntentRecognizerInterface interface {
 	Recognize(ctx context.Context, sessionID, customerID, text string) (*dto.RecognizeResult, error)
 }
 
-// IntentPreviewer 可选的只读资格预判：不写业务记录，也不启动流程。
-// 未实现该能力的识别器仍可用于正常生成，但不能用于最终答案缓存检查。
 type IntentPreviewer interface {
 	PreviewIntent(ctx context.Context, text string) (*dto.RecognizeResult, error)
 }
@@ -103,7 +99,6 @@ func (e *SalesEngine) recallRAG(ctx context.Context, req *SalesRequest, intent *
 	if !req.Config.EnableRAG || e.ragSearcher == nil {
 		return nil, nil
 	}
-	// 优先按智能体绑定的 rag_product_ids 分产品召回（隔离），无命中再回退全局。
 	if pids := dto.SalesRequestRagProductIDs(req); len(pids) > 0 {
 		if ps, ok := e.ragSearcher.(RAGProductSearcher); ok {
 			if chunks, err := ps.SearchProducts(ctx, pids, req.UserMessage, req.Config.RAGTopK); err == nil && len(chunks) > 0 {
