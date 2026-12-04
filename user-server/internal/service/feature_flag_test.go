@@ -58,7 +58,6 @@ func (m *mockFlagRepo) ListAudit(ctx context.Context, flagID uint, limit int) ([
 	return nil, nil
 }
 func (m *mockFlagRepo) CreateEvalLog(ctx context.Context, e *model.FeatureFlagEvalLog) error {
-	// logEvalAsync 为异步 goroutine 写入,mock 必须并发安全(race detector 要求)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.logs = append(m.logs, *e)
@@ -71,7 +70,6 @@ func (m *mockFlagRepo) ListEvalLogs(ctx context.Context, flagKey string, limit i
 }
 func (m *mockFlagRepo) TouchEvaluated(ctx context.Context, id uint) error { return nil }
 
-// K2 评估语义：kill switch > rollout 分桶 > not_found
 func TestFeatureFlag_Evaluate_Semantics(t *testing.T) {
 	repo := newMockFlagRepo()
 	svc := NewFeatureFlagService(repo)
@@ -118,7 +116,6 @@ func TestFeatureFlag_Evaluate_Semantics(t *testing.T) {
 	}
 }
 
-// K2 批量评估 + 评估日志
 func TestFeatureFlag_EvaluateBatch_AndLogs(t *testing.T) {
 	repo := newMockFlagRepo()
 	svc := NewFeatureFlagService(repo)
@@ -135,7 +132,6 @@ func TestFeatureFlag_EvaluateBatch_AndLogs(t *testing.T) {
 	}
 }
 
-// K2 rollout 边界
 func TestFeatureFlag_RolloutBounds(t *testing.T) {
 	repo := newMockFlagRepo()
 	svc := NewFeatureFlagService(repo)

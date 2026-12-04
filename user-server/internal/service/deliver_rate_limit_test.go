@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// —— 服务端下发限速兜底（DeliverRateLimitPerMin，架构文档 §4.2 承诺的落地）——
-// 2026-11-14 二次论证发现该承诺从未实现（全库 grep 零命中），本文件锁判定核与默认值。
-// 全链路（种行→认领被拦→窗口恢复）见 bridge 包 handler_http_deliver_rate_limit_test.go。
-
 func TestDeliverClaimThrottled(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -33,7 +29,6 @@ func TestDeliverClaimThrottled(t *testing.T) {
 	}
 }
 
-// 参数未装配（全局单例空，nil-safe）→ 回落架构文档承诺值 60/min。
 func TestBridgeDeliverRateLimitPerMin_NotWired_FallsBackToDefault(t *testing.T) {
 	SetGlobalForTest(nil)
 	t.Cleanup(func() { SetGlobalForTest(nil) })
