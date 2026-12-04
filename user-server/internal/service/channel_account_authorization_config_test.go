@@ -11,9 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 本文件用授权仓储替身验证 LEAD-01 的配置闭环：租户归属、空授权拒绝、
-// 账号×行业/角色配对保留、保存回读与撤销立即影响权限解析。
-
 type authConfigStoreStub struct {
 	rows        []model.ChannelAccountAuthorization
 	replaceCall int
@@ -133,7 +130,6 @@ func TestAccountAuthorizationService_SaveAndReadbackPreservesPairs(t *testing.T)
 	if err != nil || len(readback) != 2 {
 		t.Fatalf("回读应为 2 条，实际 len=%d err=%v", len(readback), err)
 	}
-	// 配对不能被合并成全局行业集合。
 	if !reflect.DeepEqual(readback[0].VisibleIndustryScope, saved[0].VisibleIndustryScope) ||
 		!reflect.DeepEqual(readback[1].VisibleIndustryScope, saved[1].VisibleIndustryScope) {
 		t.Fatalf("回读配对与保存不一致: saved=%+v readback=%+v", saved, readback)
@@ -207,7 +203,6 @@ func TestCustomerPermissionService_TwoEmployeesTwoAccountsAreIsolated(t *testing
 	if perm.CanAccess(s4, c11) || !perm.CanAccess(s4, c12) {
 		t.Fatalf("员工4只能访问账号12，实际 c11=%t c12=%t", perm.CanAccess(s4, c11), perm.CanAccess(s4, c12))
 	}
-	// 不同账号的行业不能组成全局集合后交叉放行。
 	if perm.CanAccess(s3, &model.Customer{SourceAccountID: "12", Industry: "制造"}) {
 		t.Fatal("禁止把他人账号+本人行业拼成授权配对")
 	}

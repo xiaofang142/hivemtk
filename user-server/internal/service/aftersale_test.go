@@ -13,7 +13,6 @@ import (
 	"testing"
 )
 
-// 通用回写HTTP200中的业务失败及空引用必须拒绝，不把本地立案当退款。
 func TestCommerceAfterSale_HTTPBusinessFailure(t *testing.T) {
 	for _, body := range []string{`{"code":400,"external_id":"case","status":"succeeded"}`, `{"success":false,"external_id":"case"}`, `{"status":"succeeded"}`} {
 		t.Run(body, func(t *testing.T) {
@@ -31,7 +30,6 @@ func TestCommerceAfterSale_HTTPBusinessFailure(t *testing.T) {
 	}
 }
 
-// 本地售后已保存但外部失败，调用者必须收到非nil错误与原记录引用。
 func TestCommerceAfterSale_ExternalFailureNotSwallowed(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.AfterSale{})
 	old := tenant.CurrentMode()
@@ -42,8 +40,6 @@ func TestCommerceAfterSale_ExternalFailureNotSwallowed(t *testing.T) {
 	defer srv.Close()
 	c := NewAfterSaleExternalClientFromConfig(AfterSaleIntegration{BaseURL: srv.URL})
 	c.authorizer = func(context.Context, *portcontract.AfterSaleRequest) error { return nil }
-	// The legacy service performs its own capability guard first; exercise storage error contract by local-only create,
-	// then verify the configured HTTP transport cannot report successful external completion.
 	svc := NewAfterSaleService(repository.NewAfterSaleRepositoryWithDB(db))
 	v, e := svc.Create(ctx, &portcontract.AfterSaleRequest{Platform: "fixture", OrderID: "o", Type: "refund"})
 	if e != nil || v == nil || v.ExternalID != "" {
