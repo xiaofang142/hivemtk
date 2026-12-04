@@ -11,9 +11,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// 真实 outbox ACK 才能把逐入站消息处置从 processing 推进到 replied。
-// 这些用例先于实现写下（strict TDD）：Ack 反查 → 源消息定位 → CAS 迁移。
-
 func ackDispositionTestContext() context.Context {
 	return tenant.WithTenantID(context.Background(), 7)
 }
@@ -48,8 +45,6 @@ func ackDispositionTestProcessing() *model.ConversationMessageDisposition {
 	}
 }
 
-// ackDispositionStoreFake 模拟生产仓储的租户隔离与 version CAS；
-// Save 递增版本并计数，用来证明重复 ACK 一次都没写库。
 type ackDispositionStoreFake struct {
 	items map[string]*model.ConversationMessageDisposition
 	saves int

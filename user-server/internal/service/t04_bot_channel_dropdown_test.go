@@ -4,10 +4,6 @@ import (
 	"testing"
 )
 
-// T04（2026-11-26）：tg/qq/whatsapp/飞书/企微这类「机器人」不是独立事实源，
-// 而是渠道类型。判据落在统一目录的下拉源上：它们必须全部在 PresetChannelCodes
-// 里（启动期幂等播种 → GET /api/channels/catalog 下发给全系统 ChannelSelect），
-// 任何页面都不该再自建这几类的码表或自由输入框。
 func TestT04BotChannelsAreInUnifiedDropdownSource(t *testing.T) {
 	want := map[string]string{
 		"telegram": "Telegram",
