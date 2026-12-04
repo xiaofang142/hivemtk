@@ -75,8 +75,6 @@ func TestPersistBridgeHistory_HistoryEchoDedupHit_Skipped(t *testing.T) {
 	}
 }
 
-// 对照（防过度跳过）：history 中的全新消息（msg_id 不存在任何记录）必须正常入库为 inbound，
-// 证明修复仅对已存在 msg_id 生效，不会误拦真实历史消息。
 func TestPersistBridgeHistory_NewHistoryMessage_NotSkipped(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
@@ -112,8 +110,6 @@ func TestPersistBridgeHistory_NewHistoryMessage_NotSkipped(t *testing.T) {
 	}
 }
 
-// 回归测试：history 中存在与"已入库 outbound"同 MsgID 的项时，outbox 不应被新追加。
-// 这间接验证：修复后不会因 history 回填而触发新一轮 outbound（消息无新增）。
 func TestPersistBridgeHistory_HistoryEcho_NoNewOutboundAppended(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
 	svc := NewInboxIngressService()

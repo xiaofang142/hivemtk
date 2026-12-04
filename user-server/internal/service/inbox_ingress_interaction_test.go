@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestFeishuPlatformEventType 飞书事件类型映射（未知类型必须返回空串，不能瞎归类）。
 func TestFeishuPlatformEventType(t *testing.T) {
 	mk := func(et string) *struct {
 		EventType    string          `json:"event_type"`
@@ -46,7 +45,6 @@ func TestFeishuPlatformEventType(t *testing.T) {
 	}
 }
 
-// TestIngress_InteractionCallback_NoMessageRow 交互回调不得在 message_hub 留下任何行。
 func TestIngress_InteractionCallback_NoMessageRow(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelInteraction{}, &model.ChannelEventAudit{})
 	svc := NewInboxIngressService()
@@ -94,7 +92,6 @@ func TestIngress_InteractionCallback_NoMessageRow(t *testing.T) {
 	}
 }
 
-// TestIngress_InteractionCallback_DuplicateIsNoop 平台重投同一回调：不建第二行、不重复审计。
 func TestIngress_InteractionCallback_DuplicateIsNoop(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelInteraction{}, &model.ChannelEventAudit{})
 	svc := NewInboxIngressService()
@@ -143,7 +140,6 @@ func TestIngress_InteractionCallback_DuplicateIsNoop(t *testing.T) {
 	}
 }
 
-// TestIngress_InteractionCallback_MarkAnsweredOnlyOnce 答复状态只能从 pending 迁一次。
 func TestIngress_InteractionCallback_MarkAnsweredOnlyOnce(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelInteraction{}, &model.ChannelEventAudit{})
 	svc := NewInboxIngressService()
