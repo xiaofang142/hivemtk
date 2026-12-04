@@ -14,7 +14,10 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-const leadCycleLease = 2 * time.Minute
+const (
+	leadCycleLease      = 2 * time.Minute
+	leadCycleRetryDelay = 5 * time.Minute
+)
 
 type leadCyclePolicy struct {
 	AgentID   uint                      `json:"agent_id"`
@@ -115,7 +118,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		if !completed {
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			if releaseErr := s.cycleRepo.Release(releaseCtx, identity, cycle.CycleID, cycle.LeaseToken, 5*time.Second); releaseErr != nil {
+			if releaseErr := s.cycleRepo.Release(releaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleRetryDelay); releaseErr != nil {
 				resultErr = errors.Join(resultErr, releaseErr)
 			}
 		}
