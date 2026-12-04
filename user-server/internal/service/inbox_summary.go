@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
+	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -140,6 +141,9 @@ func (s *InboxService) inboxSummaryThread(ctx context.Context, conversation *mod
 func inboxSummaryInference(inference config.InferenceConfig) config.InboxSummaryInferenceConfig {
 	if inference.InboxSummary.BaseURL != "" || inference.InboxSummary.Model != "" || inference.InboxSummary.APIKey != "" {
 		return inference.InboxSummary
+	}
+	if override := llm.GetGlobalLLMOverride(); override != nil && override.Enabled && strings.TrimSpace(override.BaseURL) != "" {
+		return config.InboxSummaryInferenceConfig{BaseURL: override.BaseURL, Model: override.Model, APIKey: override.APIKey}
 	}
 	return config.InboxSummaryInferenceConfig{BaseURL: inference.LLM.BaseURL, Model: inference.LLM.Model, APIKey: inference.LLM.APIKey}
 }
