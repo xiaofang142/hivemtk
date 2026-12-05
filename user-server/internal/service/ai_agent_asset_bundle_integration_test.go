@@ -1,11 +1,3 @@
-// 营销工具套件 - 智能体→资产包 绑定端到端集成测试
-//
-// 真实链路：创建资产包 → 智能体绑定 asset_bundle_id → 加载上下文携带该 ID
-//
-//	→ 智能体测试端点经 SalesEngine.HandleWithAgent 用资产包 system prompt 覆盖人设
-//	→ 本地 LLM 回复应包含资产包话术标记（证明 智能体→资产包 织布已打通）。
-//
-// 依赖运行中的 user-server（:8204）与本地 LLM（:8207）：不可达时自动 Skip。
 package service
 
 import (
@@ -16,7 +8,6 @@ import (
 	"time"
 )
 
-// TestAIAgent_AssetBundleBinding 验证「智能体绑定资产包」端到端生效
 func TestAIAgent_AssetBundleBinding(t *testing.T) {
 	token := login(t)
 

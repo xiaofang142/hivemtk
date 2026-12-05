@@ -1,9 +1,3 @@
-// dashboard_template_service_test.go R39-K8：大屏模板 publish（快照）/ clone（还原）。
-//
-// 判据挂在副作用上：PublishFromScreen 之后模板行里必须有大屏+widgets 的发布时刻
-// 快照；clone 之后库里必须多一条真实 dashboard_screens 行和成套 dashboard_widgets
-// 行——不是"代码里有没有那个调用"。clone 出的屏走 ops 侧服务（code 生成、默认
-// theme 兜底都在那条路上），模板侧不复制任何一条业务规则。
 package service
 
 import (
@@ -28,7 +22,6 @@ func setupDashboardTemplateService(t *testing.T) (*DashboardTemplateService, *op
 	return svc, opssvc.NewDashboardScreenService(), context.Background()
 }
 
-// seedScreen 建一块带两条 widget 的真实大屏，供 publish 快照。
 func seedScreen(t *testing.T, screenSvc *opssvc.DashboardScreenService, ctx context.Context) *opsmodel.DashboardScreen {
 	t.Helper()
 	widgets := []opssvc.WidgetConfig{
@@ -124,7 +117,6 @@ func TestDashboardTemplate_Clone_DraftRejected_AndNameRequired(t *testing.T) {
 		t.Fatal("draft 模板 clone 未拒绝")
 	}
 
-	// 手工模板走 Publish 转正后可 clone；缺 name 拒绝
 	if err := svc.Publish(ctx, draft.ID); err != nil {
 		t.Fatalf("publish 失败：%v", err)
 	}
