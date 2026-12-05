@@ -901,8 +901,15 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		if isDelayedReplay(ctx) {
 			return
 		}
-		// SafeGo：出站消息链上的补触发 panic 不能击穿进程
+		s.mu.Lock()
+		if s.stopped {
+			s.mu.Unlock()
+			return
+		}
+		s.wg.Add(1)
+		s.mu.Unlock()
 		utils.SafeGo(ctx, "outbound.recheck_unreplied", func(_ context.Context) {
+			defer s.wg.Done()
 			s.ingressSvc.RecheckUnrepliedAndTrigger(cleanupCtx, hubMsg.ConversationID, "", conversationScope)
 		})
 	}()
