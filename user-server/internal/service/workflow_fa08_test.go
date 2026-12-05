@@ -36,7 +36,7 @@ func TestFAWF08_MalformedDraftStillRejected(t *testing.T) {
 	svc.nodeRegistry = newValidationRegistry()
 	ctx := context.Background()
 
-	badType := workflowTestDefinition() {
+	badType := workflowTestDefinition()
 	nodes := badType["nodes"].([]any)
 	n0 := nodes[0].(map[string]any)
 	n0["type"] = "bogus"
@@ -46,7 +46,7 @@ func TestFAWF08_MalformedDraftStillRejected(t *testing.T) {
 		t.Fatalf("未知节点类型应在草稿创建时被拒 ErrInvalidInput, 实际 %v", err)
 	}
 
-	badAction := workflowTestDefinition() {
+	badAction := workflowTestDefinition()
 	nodes = badAction["nodes"].([]any)
 	n1 := nodes[1].(map[string]any)
 	n1["config"] = map[string]any{"action_type": "bogus_action"}

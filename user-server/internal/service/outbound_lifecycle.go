@@ -340,8 +340,6 @@ func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, r
 			status = OutboundStatusPending
 		} else if result.Unknown {
 			status = OutboundStatusUnknown
-		} else if result.Queued {
-			status = OutboundStatusPending
 		} else if ce := AsChannelError(sendErr); ce != nil && ce.Retryable {
 			status = OutboundStatusPending
 		}
