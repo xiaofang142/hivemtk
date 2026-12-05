@@ -11,7 +11,7 @@ import (
 
 type fakeAfterSaleRepoForRequester struct {
 	AfterSaleRepositoryOps
-	rows                   []model.AfterSale
+	rows []model.AfterSale
 }
 
 func (f *fakeAfterSaleRepoForRequester) ListByOrder(context.Context, string, string) ([]model.AfterSale, error) {

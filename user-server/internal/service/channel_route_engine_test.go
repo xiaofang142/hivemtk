@@ -8,8 +8,8 @@ import (
 )
 
 type fakeRouteSource struct {
-	rules []model.ChannelRouteRule
-	err   error
+	rules         []model.ChannelRouteRule
+	err           error
 	lastChannel   string
 	lastAccountID string
 }

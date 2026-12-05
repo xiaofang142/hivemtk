@@ -68,7 +68,7 @@ func TestHandleIngress_CrossConv_SameInboundContent_NotSkipped(t *testing.T) {
 	const (
 		platform = "xiaohongshu"
 		account  = "acct-cross-conv"
-		content = "你们支持哪些渠道接入？"
+		content  = "你们支持哪些渠道接入？"
 	)
 
 	convA := "conv-cross-A"

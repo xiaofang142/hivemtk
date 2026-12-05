@@ -12,7 +12,7 @@ import (
 
 type fakeInsightDraftRepoForGuard struct {
 	repository.AIInsightDraftRepository
-	draft                              *model.AIInsightDraft
+	draft *model.AIInsightDraft
 }
 
 func (f *fakeInsightDraftRepoForGuard) GetByDraftID(context.Context, string) (*model.AIInsightDraft, error) {

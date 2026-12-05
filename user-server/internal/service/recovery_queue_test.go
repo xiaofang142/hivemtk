@@ -106,8 +106,8 @@ func recoveryEnqueueArgs(customerID, unifiedID, account, reason, strategy string
 }
 
 type mockRecoveryRepo struct {
-	items map[uint64]*model.RecoveryQueue
-	next  uint64
+	items             map[uint64]*model.RecoveryQueue
+	next              uint64
 	failMarkAttemptOn uint64
 	lastLimit         int
 }

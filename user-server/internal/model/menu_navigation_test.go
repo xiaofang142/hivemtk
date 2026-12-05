@@ -104,7 +104,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"leadEvidence": "leadEvidenceGroup", "clueList": "leadEvidenceGroup",
 		"clueStatistics": "leadEvidenceGroup", "leadArchive": "leadEvidenceGroup",
 		"leadScopedList": "leadEvidenceGroup",
-		"agentActive": "reach", "systemMaterialLibrary": "reach",
+		"agentActive":    "reach", "systemMaterialLibrary": "reach",
 		"faqKb": "knowledge", "knowledgeBase": "knowledge", "sopTemplate": "knowledge", "sopTemplateMarket": "knowledge",
 		"sopAgent": "agentSupport", "aiToolManagement": "agentSupport",
 		"confidencePanel": "agentPassive", "humanizePanel": "agentPassive", "feedbackLoopPanel": "agentPassive",
