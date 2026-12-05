@@ -1,8 +1,5 @@
 package service
 
-// FA-42 契约锁：员工画像必须使用本人真实样本、订单按员工归属、观察窗口显式、
-// 缺数据/查询故障独立标识，趋势由相邻窗口证据得出（不得固定 stable/up）。
-
 import (
 	"context"
 	"testing"
@@ -90,7 +87,6 @@ func fa42Item(report *PersonaReport, tag string) PersonaItem {
 	return PersonaItem{}
 }
 
-// 两名员工业绩相反 + 订单归属 + 真实响应样本 + 相邻窗口趋势。
 func TestFA42_PersonaAttributionAndTrend(t *testing.T) {
 	db := fa42DB(t)
 	now := time.Now()
@@ -98,8 +94,6 @@ func TestFA42_PersonaAttributionAndTrend(t *testing.T) {
 	curReply := curCust.Add(10 * time.Second)
 	prevCust := now.AddDate(0, 0, -40)
 	prevReply := prevCust.Add(200 * time.Second)
-
-	// 员工 42：当前窗口 2 会话、2 订单（仅 acc42a 归属），响应 10s；上一窗口响应 200s。
 	fa42Session(t, db, "s42a", "acc42a", 42, now.AddDate(0, 0, -3))
 	fa42Session(t, db, "s42b", "acc42b", 42, now.AddDate(0, 0, -3))
 	fa42Message(t, db, "s42a", "customer", "cust", curCust)
@@ -110,18 +104,15 @@ func TestFA42_PersonaAttributionAndTrend(t *testing.T) {
 	fa42Message(t, db, "s42prev", "customer", "cust", prevCust)
 	fa42Message(t, db, "s42prev", "agent", "42", prevReply)
 
-	// 员工 43：当前窗口 2 会话、0 自有订单（订单挂在 42 的账户上），响应 300s。
 	fa42Session(t, db, "s43a", "acc43a", 43, now.AddDate(0, 0, -3))
 	fa42Session(t, db, "s43b", "acc43b", 43, now.AddDate(0, 0, -3))
 	fa42Message(t, db, "s43a", "customer", "cust", curCust)
 	fa42Message(t, db, "s43a", "agent", "43", curCust.Add(300*time.Second))
 
-	// 员工 44：乱序写入——先插回复行（时间较晚），再插客户消息行（时间较早）。
 	fa42Session(t, db, "s44", "acc44", 44, now.AddDate(0, 0, -3))
 	fa42Message(t, db, "s44", "agent", "44", now.Add(-3*time.Hour).Add(5*time.Second))
 	fa42Message(t, db, "s44", "customer", "cust", now.Add(-3*time.Hour))
 
-	// 员工 45：无任何会话，所有依赖样本的指标应为 no_data。
 	svc := NewSalesPersonaService()
 	if svc.repo == nil {
 		t.Fatal("有库时仓储应装配")
@@ -183,7 +174,6 @@ func TestFA42_PersonaAttributionAndTrend(t *testing.T) {
 	}
 }
 
-// 查询失败：ctx 取消时各指标必须标记为 error 且汇总到 Errors，不得静默吞成满分。
 func TestFA42_QueryFailureIsExplicit(t *testing.T) {
 	fa42DB(t)
 	ctx, cancel := context.WithCancel(fa42Ctx())

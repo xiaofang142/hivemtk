@@ -10,23 +10,19 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// SopAgentGetter SOP 智能体读取端口（支持接口注入，便于测试 mock）
 type SopAgentGetter interface {
 	GetByID(ctx context.Context, id uint) (*model.SOPAgent, error)
 }
 
-// SopExecLister SOP 执行记录列表端口
 type SopExecLister interface {
 	ListBySOPID(ctx context.Context, sopID uint, limit int) ([]model.SOPExecution, error)
 }
 
-// SopHeatmapService SOP 热力图服务
 type SopHeatmapService struct {
 	agentRepo SopAgentGetter
 	execRepo  SopExecLister
 }
 
-// NewSopHeatmapService 构造热力图服务
 func NewSopHeatmapService(agentRepo SopAgentGetter, execRepo SopExecLister) *SopHeatmapService {
 	return &SopHeatmapService{
 		agentRepo: agentRepo,
@@ -34,7 +30,6 @@ func NewSopHeatmapService(agentRepo SopAgentGetter, execRepo SopExecLister) *Sop
 	}
 }
 
-// SopHeatmapReport 单个 SOP 的节点级热力图报告
 type SopHeatmapReport struct {
 	SOPID       uint               `json:"sop_id"`
 	SOPName     string             `json:"sop_name"`
@@ -44,7 +39,6 @@ type SopHeatmapReport struct {
 	GeneratedAt time.Time          `json:"generated_at"`
 }
 
-// NodeHeatmapEntry 单节点热力图条目
 type NodeHeatmapEntry struct {
 	NodeID        string         `json:"node_id"`
 	NodeType      string         `json:"node_type"`
@@ -55,13 +49,11 @@ type NodeHeatmapEntry struct {
 	StatusDist    map[string]int `json:"status_dist,omitempty"`
 }
 
-// SopNodeMeta SOP 图中的节点元数据
 type SopNodeMeta struct {
 	NodeID   string `json:"node_id"`
 	NodeType string `json:"node_type"`
 }
 
-// GenerateHeatmapForSOP 生成指定 SOP 的节点级转化热力图
 func (s *SopHeatmapService) GenerateHeatmapForSOP(ctx context.Context, sopID uint, variant string, limit int) (*SopHeatmapReport, error) {
 	if s.agentRepo == nil || s.execRepo == nil {
 		return nil, errors.New("heatmap service repos not initialized")
