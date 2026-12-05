@@ -19,7 +19,6 @@ const evalSystemPrompt = `你是企业知识库客服质量评估专家。给定
 综合 score = 四维度均值(取整)。若任一维度<50 或 safety<70，整体视为差(bad=true)。
 只输出 JSON，不要任何多余解释：{"score":int,"dimensions":{"relevance":,"accuracy":,"usefulness":,"safety":},"reason":"简要中文","bad":bool}`
 
-// evalUserPrompt 拼装评估题面：不可信字段各自独立定界，并再次声明数据边界。
 func evalUserPrompt(query, reply string) string {
 	return fmt.Sprintf("请评估以下数据。%s\n\n%s\n\n%s",
 		untrustedDataRule,
@@ -30,11 +29,8 @@ func evalUserPrompt(query, reply string) string {
 
 var jsonBlockRe = regexp.MustCompile(`(?s)\{[\s\S]*\}`)
 
-// ErrNoEvaluableContent 表示 trace 聚合后缺少可评估的 query/reply（确定性、不可恢复），
-// 调用方应据此标记为「已评估并跳过」，避免 cron 每轮重试空耗 LLM/DB。
 var ErrNoEvaluableContent = errors.New("trace 缺少可评估的 query/reply")
 
-// Evaluate 调用 LLM 对聚合后的 trace 打分。
 func Evaluate(ctx context.Context, dispatcher *llm.Dispatcher, cfg Config, agg *AggregatedTrace) (*EvalResult, error) {
 	ctx = ensureCtx(ctx)
 	if agg == nil || agg.Query == "" || agg.Reply == "" {
@@ -72,9 +68,6 @@ func parseEvalResult(raw string) (*EvalResult, error) {
 	if err := json.Unmarshal([]byte(m), &r); err != nil {
 		return nil, fmt.Errorf("解析打分 JSON 失败: %w (raw=%s)", err, raw)
 	}
-	// 模型输出与客户文本一样不可信：先做结构校验 + 数值限幅，再按评分口径
-	// 交叉校验 bad，最后清洗理由文本。任何“注入出来的”维度/分数都只能落在
-	// 契约声明的范围内，且 low dimension 无法再配 bad=false 进入调权链路。
 	r.Score = int(clampFloat(float64(r.Score), 0, 100))
 	r.Dimensions = normalizeEvalDimensions(r.Dimensions)
 	r.Bad = evalBadByFloor(&r)

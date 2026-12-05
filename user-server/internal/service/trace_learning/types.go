@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// Config 自学习模块配置
 type Config struct {
 	Scenario      llm.DispatchScenario
 	BadThreshold  int
@@ -19,11 +18,9 @@ type Config struct {
 	BatchSize     int
 	Concurrency   int
 	SinceHours    int
-	// Industry 本商户行业标签（L-2 经验沉淀用）；空则跳过洞察沉淀与注入
 	Industry string
 }
 
-// DefaultConfig 默认配置（可直接调参）
 func DefaultConfig() Config {
 	return Config{
 		Scenario:      llm.ScenarioHighQuality,
@@ -47,7 +44,6 @@ func (c Config) getMeanReversion() float64 {
 	return 0.1
 }
 
-// EvalResult LLM 打分结果
 type EvalResult struct {
 	Score      int                `json:"score"`
 	Dimensions map[string]float64 `json:"dimensions"`
@@ -56,7 +52,6 @@ type EvalResult struct {
 	Raw        string             `json:"-"`
 }
 
-// AggregatedTrace 聚合后的单条 trace 评估素材
 type AggregatedTrace struct {
 	TraceID          string
 	ConversationID   string
@@ -69,10 +64,8 @@ type AggregatedTrace struct {
 
 var global *Service
 
-// SetGlobal 设置包级单例
 func SetGlobal(s *Service) { global = s }
 
-// Global 获取包级单例（可能为 nil，调用方需判空）
 func Global() *Service { return global }
 
 func ensureCtx(ctx context.Context) context.Context {
