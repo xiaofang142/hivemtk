@@ -4,6 +4,15 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-05 · 群聊摘要失败兜底与真实海报导出正式验收
+
+- API 发布时间：`2026-12-05T18:15:31+08:00`；源码及构建 revision：`bee7b5d654dc4fc99396ab51b2d2be760e0626fa`，`vcs.modified=false`。独立干净源码正常执行链 A，完整 `go vet`、真实 PostgreSQL 全量测试及发布门禁通过，未使用 `--force` 或 `--skip-tests`；权威状态为主仓 `deploy/.api-deploy-state.json`。
+- 本地、远端、容器文件及运行进程二进制 SHA-256：`0f4d3b99d564488533fed29e50b0c932658aa1a6dbe7162e6570a1e82ef0dcd1`；运行镜像：`sha256:99fd35b72830870798ebe6af4ef94ac978cd6629d15242f1c341ae37aebd4263`；容器启动：`2026-12-05T10:15:20.305849552Z`。message_hub schema SHA-256 保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。独立核验容器身份、内外健康及默认凭据探针，结果均通过。
+- 管理端链 D 于 17:25:59 完成，buildId `bee7b5d65-1796462172794`，主资源 `assets/index-CvX6pk0Q.js`。远端 703 个文件与本地产物哈希一致，公网 23 个入口及依赖资源均 200 且哈希一致，`.user.ini` 未变；原生产浏览器已加载新构建。
+- 18:15:38 在原真实 QQ 群生成一次摘要，18:16:13 从同一结果原生下载 PNG 与 Markdown，未发送、修改或重放聊天消息。模型仍返回无效输出，本次正确进入明确标记的原文摘录模式：当日 463 条、统计最近 200 条、56 人、3 条真实摘录，统计范围 `2026/12/5 13:06–18:11`。生成前后分页源消息一致，统计、日期、活跃发言人与三条有界原文核对通过；不将此次兜底视作 AI 分析成功。
+- PNG 已实际打开，1464×1636，七个区块及降级说明完整可读；SHA-256 `864c61386e0dcef9b18b59aca44d23d5000f6ebab519f345d773b89e05a72cf8`。同一海报的 Markdown 内容一致；真实原文与导出仅存本地受限目录，不入库。详细回归、矩阵 23 项无关失败的边界及验收证据见[群聊摘要兜底与真实导出验收](inbox-group-summary-fallback-20261205.md)。
+- 唯一保留的 API 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261205-175048`，SHA-256 `597b68dc3efa6d4bb395aebc45b3adb3f5b7e697dc3f971712c212ae652ca3df`；SPA 归档为 `/www/wwwroot/hivemtk/user-web.snapshot-20261205-172541.tgz`。旧 API/SPA 备份已精确删除，当前备份哈希、归档可读性及清理后内外健康通过；其他类别备份与历史记录不变。
+
 ## 2026-12-05 · 免费 Cloudflare Embedding 与账号限流修复正式发布
 
 - 发布时间：`2026-12-05T15:05:33+08:00`；源码及二进制 revision：`b334d3b3e3d36efbe1789215b64701e8f58c8207`，`vcs.modified=false`。使用独立干净发布副本，正常链 A 完整执行 `go vet`、真实专用 PostgreSQL 全量 `make test-go`，测试门为 `GREEN`，未使用 `--force` 或 `--skip-tests`。权威状态为主仓 `deploy/.api-deploy-state.json`。
