@@ -9,13 +9,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// AggregateTrace 从 message_trace 聚合一条 trace 的评估素材。
-//
-// 取该 trace 下所有节点，提取：
-//   - Query：ingest 节点的 input.content（兜底从 message_hub 取最近 inbound content）
-//   - Reply：ai_dispatch 节点的 output.reply（由 webhook 埋点记录）
-//   - RecalledChunkIDs：ai_dispatch 节点的 output.recalled_chunk_ids（自学习关联）
-//   - HasAbnormal：是否存在异常节点
 func AggregateTrace(ctx context.Context, repo *repository.TraceLearningRepository, traceID string) (*AggregatedTrace, error) {
 	ctx = ensureCtx(ctx)
 	spans, err := repo.ListTraceSpans(ctx, traceID)
