@@ -5,13 +5,6 @@ import (
 	"testing"
 )
 
-// TestViaPortConstructor_WiresAllRepositories 钉住 ViaPort 构造器的装配完整性。
-//
-// 生产事故（2026-10-21）：NewCustomerServiceAgentServiceViaPort 只填了 agentSvc，
-// repo / agentRepo / agentStatusRepo 全为 nil，而 controller.NewAgentStatusController
-// 走的就是这条路径。GET /api/agents/me 调 GetOrCreateAgentStatusByUserID →
-// agentStatusRepo.GetByAgentID → r.db.WithContext（r.db 为 nil）⇒ nil pointer panic ⇒
-// 线上 500。既有测试都用无参构造器（全量装配），照不到这条腿。
 func TestViaPortConstructor_WiresAllRepositories(t *testing.T) {
 	setupAgentTestDB(t)
 	svc := NewCustomerServiceAgentServiceViaPort(NewAIAgentService())
@@ -30,8 +23,6 @@ func TestViaPortConstructor_WiresAllRepositories(t *testing.T) {
 	}
 }
 
-// TestViaPort_GetOrCreateAgentStatusByUserID_NoPanic 走真实调用路径，
-// 确认 ViaPort 构造出的服务不会 panic，并能落库 + 复用同一条座席状态。
 func TestViaPort_GetOrCreateAgentStatusByUserID_NoPanic(t *testing.T) {
 	setupAgentTestDB(t)
 	svc := NewCustomerServiceAgentServiceViaPort(NewAIAgentService())

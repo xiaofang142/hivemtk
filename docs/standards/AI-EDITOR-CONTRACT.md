@@ -3,8 +3,9 @@
 > 本文件是 `AGENTS.md` / `CLAUDE.md` 的**细化契约**：把"必须怎么做"落成可判定的条目。
 > 违反任意一条即视为本次工作不合格，需返工。
 > 上游入口：`AGENTS.md`（跨编辑器通用）→ 本文件 → `CLAUDE.md`（最详细，冲突时以其为准）。
+> 协作与集成流程以 [Git 规则](../contribute/GIT_RULES.md) 为准，验证分层以 [测试规范](TESTING-STANDARDS.md) §1 为准；其他入口引用这两处，不另设相反要求。
 
-## 最高规则：模块闭环后再继续，命名表达用途（2026-12-02）
+## 最高规则：多任务并行，统一集成，命名表达用途（2026-12-05）
 
 | # | 契约 | 自检方式 |
 |---|---|---|
@@ -13,7 +14,7 @@
 | S3 | 必要的编译、解释、构建指令逐项核实，第三方许可和权属保全 | 核实工具消费点，普通说明不得豁免 |
 | S4 | 全工作区第一阶段只清说明性注释、保持行为；全部验收后第二阶段才逐模块优化命名与可读性 | 未完成第一阶段不得混入重命名、职责或逻辑重构；依赖、生成物和备份不改写 |
 | S5 | 每完成一段可验证改动即定向提交，只提交自己的修改 | 提交前复核暂存差异；本节优先于旧注释要求与整任务一次提交约定 |
-| S6 | 每次只推进一个细分功能模块；从最新 `master` 隔离开发，模块验证并提交后立即合并到 `master`，再运行主分支回归。失败时留在当前模块修复并重复集成验证，通过后才开始下一模块 | 检查分支基线、定向提交范围、合并目标和主分支回归结果；保留其他已有改动，具体分支和合并方式遵守 Git 规则 |
+| S6 | 独立任务按文件、接口和共享资源分工并行，任务内复用短期分支与工作树；每仓单一集成入口按 Git 规则验证最新主干组合并集成已验收批次 | 核对归属、基线、暂存范围、候选树和分层验证证据；主干失败暂停集成发布，其他隔离任务可继续 |
 | S7 | 全权自主推进：方案、分支/工作树、配置、依赖、构建发布、服务重启与产物清理直接执行，仅不可逆且触及用户数据或生产环境的动作前说明一次；发现问题先界定影响范围与根因、给出可验证推断，再修复并验证；本轮触及的报错、失败用例、失效链接、待办与调试残留必须闭环，外部阻塞记录复现步骤与触发条件 | 检查是否存在请示停滞、未论证即下结论、以"已知问题"掩盖遗留；红线仍生效：不强推、不覆盖他人工作、未验证不宣称完成 |
 
 ## A. 开始工作前（3 条）
@@ -42,8 +43,8 @@
 | C1 | 五层架构 Router→Controller→Service→Repository→Model，**禁跨层**：Controller 不碰 DB / 不 import repository 或 gorm、Service 不写 SQL / 不碰 `gin.Context`（SSE 等流式场景用 `http.ResponseWriter` + `context.Context` 签名）、Repository 不写业务规则 / 不碰 HTTP。**本仓无 `handler` 包，新域一律 `XxxController`**。Router 层职责 = 路由映射 + 依赖装配（AV-04c 既成口径），禁业务逻辑/内联闭包。分层由静态门强制：`python3 scripts/check-layer-boundary.py`（CI `Layer Boundary` 作业；存量例外 2026-11-14 已清零，`scripts/layer-boundary.baseline` 目标恒空） |
 | C2 | API 路径 `/api/{domain}/{resource}`；响应格式与错误码双通道口径见 `CLAUDE.md` §API 规范 |
 | C3 | 多租户 fail-closed：所有表访问必须带租户上下文，缺上下文一律拒绝 |
-| C4 | 改 `user-server/` 必跑 `go build ./...` + `go vet ./...` + `go test`；DB 门禁失败（缺 `POSTGRES_TEST_PASSWORD`）单独识别，不当代码问题 |
-| C5 | 改完必走链 A 发布：`deploy/deploy-api.sh`（见 §E） |
+| C4 | Go 改动按测试规范 §1 执行相关包快速检查、依赖方组合检查与适用完整回归；DB 门禁失败单独识别，不记为通过 |
+| C5 | Go 可发布批次完成验收后按链 A 发布：`deploy/deploy-api.sh`（见 §E）；纯规则/文档不触发产品发布 |
 | C6 | 新增配置项必须同步 `.env.example` 与 `docs/operations/PROD_TOPOLOGY_CHANGES.md`（线上拓扑台账） |
 
 ## D. 前端代码规格
@@ -53,7 +54,7 @@
 | D1 | 管理端 Vue3 + ElementPlus；扩展端 Chrome MV3（`user-web/bridge/`），共享能力放 `src/core/`，渠道适配器放 `src/channels/` |
 | D2 | 源码**零厂商域名字面量**，线上地址经构建期 env 注入（`BRIDGE_ONLINE_SERVER`） |
 | D3 | 扩展发版：`package.json` 与 `manifest.json` **同时** bump + `scripts/release.mjs` 的 `CHANGELOGS` 补条目，否则 release 门必红 |
-| D4 | 改 `user-web/bridge/` 必跑 `npx vitest run` 全量无回归；改 `user-web/` 管理端必跑 `npx eslint src --max-warnings 80` |
+| D4 | 前端与扩展按测试规范 §1 分层检查；扩展最终验收完整 vitest 与 lint，管理端最终验收完整测试、lint 与构建；同一已测输入复用结果 |
 | D5 | 新功能必须纳入三层引导体系（`useOnboarding.ts`）+ 补 i18n 文案（见 `CLAUDE.md` §规则5） |
 | D6 | 用户端/平台端文案改动需同步检查是否影响既有 UI 回归台账 `router-list.md` |
 
@@ -68,7 +69,7 @@
 | E5 | **保留扩展加载目录路径**：路径变 ⇒ ID 变 ⇒ `chrome.storage` 全丢 ⇒ 可能重复发送历史消息；绝不能移除重装 |
 | E6 | 唯一允许的人工步：首次加载新扩展目录，地址 `/Users/xiaofang/Documents/tool/hivebridge-1.0.2` |
 | E7 | commit 只允许 Conventional Commits 白名单类型；`release` 被拒用 `build` |
-| E8 | 每段可验证改动立即定向 commit，每个模块完成即合并并运行主分支回归；任务整体验收后 push 双远端（`gitee-upstream` + `upstream`），保留其他会话工作 |
+| E8 | 每段验证后定向 commit，已验收批次经单一集成入口及时 push 双远端（`gitee-upstream` + `upstream`），无需等待其他任务结束；流程以 Git 规则为准 |
 
 ## F. 硬禁止（勿重犯清单）
 
@@ -87,8 +88,8 @@
 
 ## G. 交付前自检（逐条打勾）
 
-- [ ] A1~A3 完成（根目录定位 / 未踩并行文件 / 浏览器规则已加载）
-- [ ] 改动范围的测试与 lint 全绿，输出已贴
+- [ ] A1~A2 完成；涉及浏览器时完成 A3
+- [ ] 按测试规范 §1 完成适用检查，命令、输入与真实结果已记录
 - [ ] 文档同步：改了发布链→`RELEASE-PIPELINE.md`；改了线上拓扑→`PROD_TOPOLOGY_CHANGES.md`；改了规则→本文件 + `AGENTS.md`
-- [ ] 对应链路已执行（C5 / D3+D4 / E2~E4）
-- [ ] 自有修改已按验证范围分段 commit，整体验收后 push 双远端，commit-msg 类型在白名单内
+- [ ] 可发布产品批次已完成对应链路（C5 / D3+D4 / E2~E4）；纯规则/文档无需发布
+- [ ] 自有修改分段 commit，已验收批次按 Git 规则集成并 push 双远端，commit-msg 类型在白名单内

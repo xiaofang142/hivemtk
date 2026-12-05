@@ -8,8 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// FA-WF-12：关键字搜索必须走后端跨分页过滤（name/workflow_id LIKE），
-// 不能以"已加载当前页"的本地过滤替代。
 func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 	database := setupWorkflowServiceTestDB(t)
 	if database == nil {
@@ -21,8 +19,6 @@ func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 	nodeExecRepo := repository.NewWorkflowNodeExecutionRepository(database)
 	svc := NewWorkflowOrchestratorService(versionRepo, execRepo, nodeExecRepo)
 
-	// 造数据：Alpha 报表(wf-alpha)、Beta 订单(wf-beta)、Alpha 明细(wf-alpha-2)，
-	// 再造 12 条 Gamma 命中项用于跨页。
 	mk := func(name, wfID string) {
 		if _, err := svc.CreateVersion(ctx, &dto.WorkflowVersionCreateRequest{
 			WorkflowID: wfID, Name: name, Definition: workflowTestDefinition(),
@@ -37,7 +33,6 @@ func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 		mk("Gamma 任务", "wf-gamma")
 	}
 
-	// 按 name 关键字：只命中 2 条 Alpha，total 与返回数一致。
 	list, total, err := svc.ListAll(ctx, "", "", "Alpha", 1, 10)
 	if err != nil {
 		t.Fatalf("ListAll(Alpha): %v", err)
@@ -51,7 +46,6 @@ func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 		}
 	}
 
-	// 按 workflow_id 关键字：命中 wf-beta 1 条。
 	list, total, err = svc.ListAll(ctx, "", "", "wf-beta", 1, 10)
 	if err != nil {
 		t.Fatalf("ListAll(wf-beta): %v", err)
@@ -60,7 +54,6 @@ func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 		t.Fatalf("workflow_id=wf-beta 应命中 Beta 订单 1 条, total=%d list=%+v", total, list)
 	}
 
-	// 跨页：Gamma 关键字命中 12 条，page1=10 条、page2=2 条，total=12。
 	p1, total, err := svc.ListAll(ctx, "", "", "Gamma", 1, 10)
 	if err != nil {
 		t.Fatalf("ListAll(Gamma p1): %v", err)
@@ -76,7 +69,6 @@ func TestFAWF12_KeywordSearchServerSidePagination(t *testing.T) {
 		t.Fatalf("Gamma page2 应 2 条 total=12, 实际 len=%d total=%d", len(p2), total2)
 	}
 
-	// 空 keyword 返回全部（15 条）。
 	_, total, err = svc.ListAll(ctx, "", "", "", 1, 100)
 	if err != nil {
 		t.Fatalf("ListAll(empty): %v", err)

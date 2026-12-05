@@ -4,6 +4,18 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-05 · 免费 Cloudflare Embedding 与账号限流修复正式发布
+
+- 发布时间：`2026-12-05T15:05:33+08:00`；源码及二进制 revision：`b334d3b3e3d36efbe1789215b64701e8f58c8207`，`vcs.modified=false`。使用独立干净发布副本，正常链 A 完整执行 `go vet`、真实专用 PostgreSQL 全量 `make test-go`，测试门为 `GREEN`，未使用 `--force` 或 `--skip-tests`。权威状态为主仓 `deploy/.api-deploy-state.json`。
+- 本地、远端二进制 SHA-256：`597b68dc3efa6d4bb395aebc45b3adb3f5b7e697dc3f971712c212ae652ca3df`；运行镜像：`sha256:93204733e0d205c3fb452966c880312e2916c7169ead4a5ecf596b63caa9f09e`；容器启动：`2026-12-05T07:05:17.818706626Z`。message_hub schema SHA-256：`f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`；默认凭据探针 `ok`。
+- 使用用户已有 Cloudflare Workers Free 账号及 `@cf/baai/bge-m3`，向量保持 1024 维。正式 `GET/PUT /api/llm/embedding-config` 保存全局覆盖，QPS、burst、并发均为 1，密钥以 `enc:v1:` 加密；配置审计 16，短时运维管理员 140 已删除。换机须保留加密配置、解密所需部署环境及账号授权，不将明文凭据写入台账。
+- 修复 `2f8803104` 将账号额度申请移到实际 HTTP 请求阶段，复用限流器，遵守取消和共享超时预算；限流不得回落本地配置，同池拒绝混合模型。部署审核修正 `bdd5760f4`、lint 清理 `dfc20dcb9` 均已集成双远端。
+- 容器实际运行且内部 `/health` 通过；公网 `/health`、`/healthz`、`/readyz`、`/api/health` 均 HTTP 200、code 0，database、redis、migration 为 `ok`，embedding、inference 为 `up`。该容器没有 Docker `HEALTHCHECK`，不将缺失字段作为健康证据。
+- 发布后连续导入合成文档 547、548，均 `indexed`、100%、1 块；数据库各有 1 条有限、非零、1024 维、来源 `tei` 的向量。改述检索分别首命中，耗时 2874ms、2511ms，产品隔离正确，空产品零结果。正式 API 删除全部验收文档和产品并回验 404，数据库文档、子块、父块、产品剩余均为 0。
+- 管理端刷新、管理员认证和产品列表通过；Bridge 1.3.23 的测试连接确认健康 HTTP 200、凭据有效且无依赖降级，刷新状态取得新回执、在线数 1。未验证具名渠道，未发送第三方消息或重放历史消息。
+- 用户端 API 唯一回滚二进制：`/www/wwwroot/hivemtk/user-server/user-server.bak-20261205-143831`，SHA-256 `1ec633e68b62b22fc49eafcab0bdb7948728c2770b3155104ac546b53af5c91e`。链 A 仍仅在 schema 身份精确一致时恢复二进制，不走镜像回退。管理端、Widget、用户数据库归档及旧回滚镜像标签各保留最新一份；清理 9 项旧用户端备份和 1 个旧镜像标签后，生产来源及健康再次通过。平台侧和其他会话备份未动。
+- 详细测试、代码图精度边界、备份可读性及脱敏证据位置见[免费 Embedding 最终验收](2026-12-05-free-embedding-acceptance.md)。历史覆盖率及显式 opt-in GEO 外部模型调用不计作本轮新验收结果。
+
 ## 2026-12-04 · Discovery DeepSeek、旧渠道开关持久化与当日群摘要正式发布
 
 - 发布时间：`2026-12-04T18:44:45+08:00`；发布及二进制 revision：`b7a0b4213a9eeea0ec079cd075524efda3835133`，构建目录干净。默认链 A 完整执行 `go vet`、真实 PostgreSQL 全量 `make test-go`、构建与发布守卫。权威状态文件为本机 `deploy/.api-deploy-state.json`。
