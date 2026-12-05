@@ -1,10 +1,3 @@
-// threshold_policy_tenant_test.go 阈值策略引擎的租户缓存契约（实体 #63 审计补充）。
-//
-// 引擎是进程级单例，策略却按租户配置。本文件锁住：
-//  1. 每个租户懒加载到的都是自己的 active 策略，互不覆盖；
-//  2. 多租户模式下未绑定租户的调用回退内置默认，且不会污染 0 号缓存；
-//  3. 库中没有配置时沿用内置默认口径（行为与改前一致）；
-//  4. 运营后台写入后 Invalidate 能立即重载新值。
 package confidence
 
 import (
@@ -53,7 +46,6 @@ func TestThresholdPolicyEngine_LoadsPerTenantPolicies(t *testing.T) {
 		t.Fatalf("B 保存策略失败: %v", err)
 	}
 
-	// 先来一次无租户绑定的调用：只能拿内置默认，且不得写缓存。
 	if got := engine.GetPolicy(context.Background(), "purchase").BaseThreshold; !approxEqual(got, 0.65) {
 		t.Errorf("无租户绑定的调用应回退内置默认 0.65，实际 %v", got)
 	}
@@ -64,7 +56,6 @@ func TestThresholdPolicyEngine_LoadsPerTenantPolicies(t *testing.T) {
 		t.Errorf("B 应读到自己的 0.55，实际 %v", got)
 	}
 
-	// 运营后台发布新版本后失效缓存，下一次调用立即生效。
 	if err := repo.SaveActive(ctxA, &model.ThresholdPolicy{
 		PolicyID: "policy_purchase_a_v2", IntentType: "purchase", BaseThreshold: 0.95, IsActive: true, Version: 2,
 	}); err != nil {

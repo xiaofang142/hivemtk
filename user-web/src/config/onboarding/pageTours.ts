@@ -58,7 +58,10 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       route: '/inbox/list',
       pageKey: 'inboxList',
       steps: [
-        { element: '.inbox-page .thread-panel', title: t('inboxT10.summary.title'), description: t('inboxT10.summary.guide'), side: 'left' }
+        { element: '.inbox-page .conv-filters', title: t('navigationGuide.pages.inboxList.filtersTitle'), description: t('navigationGuide.pages.inboxList.filters'), side: 'bottom' },
+        { element: '.inbox-page .conv-list', title: t('navigationGuide.pages.inboxList.conversationsTitle'), description: t('navigationGuide.pages.inboxList.conversations'), side: 'right' },
+        { element: '.inbox-page .thread-panel', title: t('navigationGuide.pages.inboxList.threadTitle'), description: t('navigationGuide.pages.inboxList.thread'), side: 'left' },
+        { element: '.inbox-page .header-actions', title: t('navigationGuide.pages.inboxList.refreshTitle'), description: t('navigationGuide.pages.inboxList.refresh'), side: 'bottom' }
       ]
     },
     '/crm/list': {

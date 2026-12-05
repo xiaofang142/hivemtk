@@ -10,21 +10,16 @@ import (
 	"hivemtk-user/internal/websocket"
 )
 
-// WSAgentExecutor WebSocket 坐席会话操作执行器
-//
-// 通过 CustomerSessionService 实现 websocket.AgentSessionExecutor 接口。
 type WSAgentExecutor struct {
 	svc *CustomerSessionService
 }
 
-// NewWSAgentExecutor 创建执行器实例
 func NewWSAgentExecutor(svc *CustomerSessionService) *WSAgentExecutor {
 	return &WSAgentExecutor{svc: svc}
 }
 
 var _ websocket.AgentSessionExecutor = (*WSAgentExecutor)(nil)
 
-// MarkSessionRead 标记会话内消息已读
 func (e *WSAgentExecutor) MarkSessionRead(ctx context.Context, agentID uint, sessionID string) error {
 	if sessionID == "" {
 		return errors.New("session_id is empty")
@@ -35,9 +30,6 @@ func (e *WSAgentExecutor) MarkSessionRead(ctx context.Context, agentID uint, ses
 	return e.svc.messageRepo.MarkAsRead(ctx, sessionID, time.Now())
 }
 
-// TakeoverSession 坐席接管会话
-//
-// sessionID 可能是业务字符串（sess_xxx）或数字主键；适配器统一转换。
 func (e *WSAgentExecutor) TakeoverSession(ctx context.Context, agentID uint, sessionID string, reason string) error {
 	if sessionID == "" {
 		return errors.New("session_id is empty")
@@ -53,7 +45,6 @@ func (e *WSAgentExecutor) TakeoverSession(ctx context.Context, agentID uint, ses
 	})
 }
 
-// TransferSession 转接会话给目标坐席
 func (e *WSAgentExecutor) TransferSession(ctx context.Context, fromAgentID uint, sessionID string, toAgentID uint) error {
 	if sessionID == "" {
 		return errors.New("session_id is empty")
@@ -75,7 +66,6 @@ func (e *WSAgentExecutor) TransferSession(ctx context.Context, fromAgentID uint,
 	return e.svc.TransferSession(ctx, id, toAgentID)
 }
 
-// CloseSession 关闭会话
 func (e *WSAgentExecutor) CloseSession(ctx context.Context, agentID uint, sessionID string) error {
 	if sessionID == "" {
 		return errors.New("session_id is empty")

@@ -63,11 +63,14 @@ func TestInboxSummaryProviderCompletion(t *testing.T) {
 				return result, err
 			})
 			if tc.wantErr != nil {
-				if poster != nil || !errors.Is(err, ErrInboxSummaryUnavailable) {
-					t.Errorf("invalid completion returned a summary or unexpected error: %v", err)
+				if err != nil || poster == nil || len(poster.Quotes) != 1 || poster.Quotes[0].Text != "synthetic excerpt" {
+					t.Fatalf("invalid completion must return a marked source fallback: %v", err)
 				}
+				assertInboxSummaryMode(t, poster, "extractive", "invalid_output")
 			} else if err != nil || poster == nil || poster.Headline != "Fixture headline" {
 				t.Errorf("valid completion did not generate expected summary: %v", err)
+			} else {
+				assertInboxSummaryMode(t, poster, "ai", "")
 			}
 		})
 	}

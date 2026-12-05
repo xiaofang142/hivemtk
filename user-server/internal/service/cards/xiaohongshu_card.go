@@ -9,14 +9,11 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// XiaohongshuCardService 小红书卡片服务接口
 type XiaohongshuCardService interface {
 	Create(ctx context.Context, req *dto.XiaohongshuCardCreateRequest) (*dto.XiaohongshuCardResponse, error)
 	Update(ctx context.Context, req *dto.XiaohongshuCardUpdateRequest) (*dto.XiaohongshuCardResponse, error)
 	Delete(ctx context.Context, id uint) error
 	GetByID(ctx context.Context, id uint) (*dto.XiaohongshuCardResponse, error)
-	// GetCardModelByID 取模型实体：生成短链需要 redirect_url/domain_pool_id/title 等字段，
-	// 只传一个带 ID 的空壳会让生成逻辑永远走 early-return（D-45）。
 	GetCardModelByID(ctx context.Context, id uint) (*model.XiaohongshuCard, error)
 	GetList(ctx context.Context, req *dto.XiaohongshuCardListRequest) (*dto.XiaohongshuCardListResponse, error)
 	GenerateCardChatPage(ctx context.Context, id uint, baseURL string) (string, error)
@@ -30,7 +27,6 @@ type xiaohongshuCardService struct {
 	domainPoolService DomainPoolResolver
 }
 
-// NewXiaohongshuCardService 创建小红书卡片服务实例
 func NewXiaohongshuCardService(repo repository.XiaohongshuCardRepository, shortLinkService ShortLinkService, domainPoolService DomainPoolResolver) XiaohongshuCardService {
 	return &xiaohongshuCardService{
 		repo:              repo,
@@ -94,7 +90,6 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 
 	redirectURL := req.RedirectURL
 	if redirectURL == "" {
-		// 空串=保留原跳转地址，不重置为站点默认
 		redirectURL = card.RedirectURL
 		if redirectURL == "" {
 			redirectURL = "https://www.xiaohongshu.com"
@@ -128,8 +123,6 @@ func (s *xiaohongshuCardService) Update(ctx context.Context, req *dto.Xiaohongsh
 		}
 	}
 
-	// 已有短链时 GenerateShortLink 会幂等跳过；跳转地址改了就必须原地同步目标，
-	// 否则已分发的 /s/xxxxxx 仍跳旧地址。同步失败只记日志，不让已落库的卡片更新失败。
 	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
 		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
@@ -225,10 +218,9 @@ func (s *xiaohongshuCardService) GetCardModelByID(ctx context.Context, id uint) 
 
 func (s *xiaohongshuCardService) GenerateShortLink(ctx context.Context, card *model.XiaohongshuCard) error {
 	if card.ShortLinkID != nil {
-		return nil // 已绑定短链：幂等跳过，避免重复造短码留下孤儿
+		return nil
 	}
 
-	// 没有跳转地址就不该造短链：生成的短链是死链，且接口会 200 空 code（D-44）。
 	if card.RedirectURL == "" {
 		return ErrCardRedirectURLRequired
 	}

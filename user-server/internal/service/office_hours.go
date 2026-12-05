@@ -11,14 +11,12 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// OfficeHoursConfig 办公时间策略（KV: office.hours）
 type OfficeHoursConfig struct {
 	Enabled     bool        `json:"enabled"`
 	DailyRanges [][2]string `json:"daily_ranges"`
 	AwayMessage string      `json:"away_message"`
 }
 
-// DefaultOfficeHoursConfig 默认工作日 9-18
 func DefaultOfficeHoursConfig() OfficeHoursConfig {
 	return OfficeHoursConfig{
 		Enabled:     false,
@@ -29,17 +27,14 @@ func DefaultOfficeHoursConfig() OfficeHoursConfig {
 
 const officeHoursKVKey = "office.hours"
 
-// OfficeHoursService 办公时间服务
 type OfficeHoursService struct {
 	repo *repository.OfficeHoursRepo
 }
 
-// NewOfficeHoursService 构造
 func NewOfficeHoursService(repo *repository.OfficeHoursRepo) *OfficeHoursService {
 	return &OfficeHoursService{repo: repo}
 }
 
-// GetConfig 读策略（未配置回退默认）
 func (s *OfficeHoursService) GetConfig(ctx context.Context) OfficeHoursConfig {
 	cfg := DefaultOfficeHoursConfig()
 	raw, err := repository.NewSystemConfigKVRepository().Get(ctx, officeHoursKVKey)
@@ -59,7 +54,6 @@ func (s *OfficeHoursService) GetConfig(ctx context.Context) OfficeHoursConfig {
 	return cfg
 }
 
-// SaveConfig 保存策略（校验时间格式）
 func (s *OfficeHoursService) SaveConfig(ctx context.Context, cfg *OfficeHoursConfig) error {
 	for _, r := range cfg.DailyRanges {
 		for _, t := range r {
@@ -76,7 +70,6 @@ func (s *OfficeHoursService) SaveConfig(ctx context.Context, cfg *OfficeHoursCon
 	return err
 }
 
-// IsWithinOfficeHours 当前是否在办公时间内（未启用=恒 true）
 func (s *OfficeHoursService) IsWithinOfficeHours(ctx context.Context) bool {
 	cfg := s.GetConfig(ctx)
 	if !cfg.Enabled || len(cfg.DailyRanges) == 0 {
@@ -92,7 +85,6 @@ func (s *OfficeHoursService) IsWithinOfficeHours(ctx context.Context) bool {
 	return false
 }
 
-// AwayMessageFor 返回离开提示语（工作时间内返回空串）
 func (s *OfficeHoursService) AwayMessageFor(ctx context.Context) string {
 	if s.IsWithinOfficeHours(ctx) {
 		return ""
@@ -101,8 +93,6 @@ func (s *OfficeHoursService) AwayMessageFor(ctx context.Context) string {
 	return cfg.AwayMessage
 }
 
-// SendAwayReplyIfClosed 新会话离开时间自动回复（防循环：origin 标记 system_away 的消息不再触发）
-// 返回 true = 已入队 away 回复
 func (s *OfficeHoursService) SendAwayReplyIfClosed(ctx context.Context, sessionID, conversationID, platform, accountID string) bool {
 	msg := s.AwayMessageFor(ctx)
 	if msg == "" {
