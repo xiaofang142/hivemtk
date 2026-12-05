@@ -8,11 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// TestExcludeSystemHistoryNotices 系统通知不进模型上下文。
-//
-// transferToHuman 会往 session_messages 写「【系统】AI 连续回复已达上限 (10 次)，转人工跟进」
-// 这类坐席可见通知；历史注入把非 ai/agent 一律映射成 user 角色，模型于是把内部通知
-// 当客户话头接着推理，甚至把推理文本原样回给客户（message_hub id=432 实测外发）。
 func TestExcludeSystemHistoryNotices(t *testing.T) {
 	in := []model.SessionMessage{
 		{SenderType: "customer", Content: "多少钱"},
@@ -34,8 +29,6 @@ func TestExcludeSystemHistoryNotices(t *testing.T) {
 	}
 }
 
-// TestFetchHistoryWithinTokenBudget_ExcludesSystemNotice 预算注入路径同样过滤，
-// 且系统通知不再占用 token 预算。
 func TestFetchHistoryWithinTokenBudget_ExcludesSystemNotice(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.SessionMessage{})
 	e := &SalesEngine{sessionMsgRepo: repository.NewSessionMessageRepositoryWithDB(db)}

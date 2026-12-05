@@ -1,12 +1,5 @@
 package service
 
-// workflow_version_delete_ref_test.go FA-36：版本删除的执行引用保护。
-//
-// workflow_executions 只存 workflow_id+version（无外键），dispatcher 每次启动/
-// 重试都按这两个值重载定义——被引用版本的硬删会让在途恢复失败、历史失去可重放
-// 定义。钉住：在途（running/waiting）与历史（completed/failed）引用一律拒绝且
-// 零删除；确实未引用的版本可删。走真实测试库。
-
 import (
 	"context"
 	"errors"
@@ -43,7 +36,6 @@ func TestDeleteVersion_BlocksOnAnyExecutionReference(t *testing.T) {
 		status string
 	}{{"running", model.WorkflowExecRunning}, {"waiting", model.WorkflowExecWaiting}, {"completed", model.WorkflowExecCompleted}, {"failed", model.WorkflowExecFailed}} {
 		t.Run(tc.name, func(t *testing.T) {
-			// 每个子用例独立版本（上一轮的执行引用会永久残留，不清理以免混淆断言）。
 			ver := &model.WorkflowVersion{WorkflowID: "wf-fa36-" + tc.name, Version: 1,
 				Definition: model.JSONMap{"nodes": []any{}}, Status: model.WorkflowStatusPublished}
 			if err := db.GetDB().Create(ver).Error; err != nil {
