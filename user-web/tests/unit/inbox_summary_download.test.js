@@ -52,6 +52,52 @@ function downloadButton(format) {
 }
 
 describe('conversation summary downloads', () => {
+  it('labels source fallback in the poster and both downloads, and allows an AI retry', async () => {
+    inboxApi.generateConversationSummary.mockResolvedValueOnce({
+      title: 'Source fallback', generation_mode: 'extractive', fallback_reason: 'input_budget',
+      overview: 'Recent source excerpts', headline: 'Source only', message_count: 200,
+      total_messages: 205, text_count: 3, participant_count: 2,
+      quotes: [{ id: 1, text: 'Actual source text' }]
+    })
+    await wrapper.setProps({ conversationId: 2 })
+    await settle(wrapper)
+    const notice = wrapper.get('article [role="status"]')
+    expect(notice.text()).toContain('Source excerpts')
+    expect(notice.text()).toContain('input budget')
+    expect(wrapper.get('article').text()).toContain('3 text excerpts shown')
+    expect(wrapper.get('article').text()).not.toContain('text messages analyzed')
+    toBlob.mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+    await downloadButton('PNG').trigger('click')
+    await settle(wrapper)
+    expect(toBlob.mock.lastCall[0].querySelector('[role="status"]').textContent).toContain('Source excerpts')
+    await downloadButton('Markdown').trigger('click')
+    const markdown = await new Promise(resolve => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.readAsText(blobs[1])
+    })
+    expect(markdown).toContain('Source excerpts')
+    expect(markdown).toContain('input budget')
+    expect(markdown).toContain('3 text excerpts shown')
+    expect(markdown).toContain('Actual source text')
+    const retry = wrapper.findAll('button').find(button => button.text() === 'Retry AI summary')
+    expect(retry).toBeDefined()
+    await retry.trigger('click')
+    await settle(wrapper)
+    expect(inboxApi.generateConversationSummary).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('article [role="status"]').exists()).toBe(false)
+  })
+
+  it.each(['private-internal-detail', 'constructor', '__proto__'])('keeps unknown fallback reason %s readable without exposing an internal value', async (reason) => {
+    inboxApi.generateConversationSummary.mockResolvedValueOnce({
+      title: 'Source fallback', generation_mode: 'extractive', fallback_reason: reason
+    })
+    await wrapper.setProps({ conversationId: 2 })
+    await settle(wrapper)
+    expect(wrapper.get('article [role="status"]').text()).toContain('Source excerpts')
+    expect(wrapper.text()).not.toContain(reason)
+  })
+
   it('exports the entire poster, including its footer, as PNG and retains Markdown', async () => {
     const png = new Blob(['encoded fixture'], { type: 'image/png' })
     toBlob.mockResolvedValue(png)

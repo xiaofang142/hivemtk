@@ -126,13 +126,14 @@ func TestInboxSummaryFitsModelBudgetAndRetainsLatest(t *testing.T) {
 	}
 	provider.MaxInputTokens = 256
 	dispatcher.AddProvider(provider)
-	_, err := summarizeInboxMessages(t.Context(), []map[string]any{{"content": "最新消息"}}, 1, "zh", func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error) {
+	poster, err := summarizeInboxMessages(t.Context(), []map[string]any{{"content": "最新消息"}}, 1, "zh", func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error) {
 		t.Fatal("must not invoke a model when instructions do not fit")
 		return nil, nil
 	})
-	if !errors.Is(err, ErrInboxSummaryUnavailable) {
-		t.Fatalf("expected unavailable budget, got %v", err)
+	if err != nil || poster == nil || len(poster.Quotes) != 1 || poster.Quotes[0].Text != "最新消息" {
+		t.Fatalf("expected source fallback without invoking the model, got %v", err)
 	}
+	assertInboxSummaryMode(t, poster, "extractive", "input_budget")
 }
 
 func TestInboxSummaryInputBudgetBoundary(t *testing.T) {
@@ -152,4 +153,21 @@ func TestInboxSummaryInputBudgetBoundary(t *testing.T) {
 			t.Fatalf("boundary budget=%d excerpts=%v error=%v", test.budget, retained, err)
 		}
 	}
+}
+
+func TestInboxSummaryUnavailableBudgetReturnsModelFallback(t *testing.T) {
+	dispatcher := llm.GetGlobalDispatcher()
+	previous := dispatcher.GetRoute(llm.ScenarioLongSummary)
+	provider := llm.ProviderConfig{Name: "summary-unavailable-budget-fixture", Model: "summary-unavailable-budget-fixture", Enabled: true, ReasoningReserveTokens: -1}
+	dispatcher.AddProvider(provider)
+	dispatcher.SetRoute(llm.ScenarioRoute{Scenario: llm.ScenarioLongSummary, Provider: provider.Name})
+	t.Cleanup(func() { dispatcher.SetRoute(*previous); dispatcher.RemoveProvider(provider.Name) })
+	poster, err := summarizeInboxMessages(t.Context(), []map[string]any{{"content": "最新真实消息"}}, 1, "zh", func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error) {
+		t.Fatal("模型预算配置不可用时不应发起推理")
+		return nil, nil
+	})
+	if err != nil || poster == nil || len(poster.Quotes) != 1 || poster.Quotes[0].Text != "最新真实消息" {
+		t.Fatalf("预算配置不可用时应保留真实原文，结果=%v，错误=%v", poster, err)
+	}
+	assertInboxSummaryMode(t, poster, "extractive", "model_unavailable")
 }
