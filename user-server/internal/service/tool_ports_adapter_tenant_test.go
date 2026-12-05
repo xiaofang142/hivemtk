@@ -11,8 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// recordingCustomerRepo 只实现 Create/FindByIdentity，并记录收到的 ctx 租户。
-// 其余方法由嵌入的接口提供 nil 实现 —— 本测试不触达它们。
 type recordingCustomerRepo struct {
 	repository.CustomerRepository
 
@@ -30,8 +28,6 @@ func (r *recordingCustomerRepo) Create(ctx context.Context, _ *model.Customer) e
 	return nil
 }
 
-// TestCustomerPortAdapterThreadsRequestCtx 适配器必须把调用方 ctx 原样下传，
-// 租户随 ctx 到达仓储层（S062-01 修复前适配器用 context.Background()）。
 func TestCustomerPortAdapterThreadsRequestCtx(t *testing.T) {
 	prev := tenant.CurrentMode()
 	defer tenant.SetMode(prev)
@@ -49,8 +45,6 @@ func TestCustomerPortAdapterThreadsRequestCtx(t *testing.T) {
 	}
 }
 
-// TestCustomerPortAdapterFailsClosedWithoutTenant 多租户模式下无租户绑定必须拒绝，
-// 不得以无租户 ctx 触达仓储（S062-01）。
 func TestCustomerPortAdapterFailsClosedWithoutTenant(t *testing.T) {
 	prev := tenant.CurrentMode()
 	defer tenant.SetMode(prev)
@@ -68,7 +62,6 @@ func TestCustomerPortAdapterFailsClosedWithoutTenant(t *testing.T) {
 	}
 }
 
-// TestRequireTenantCtxModes 单租户模式放行，多租户模式要求绑定。
 func TestRequireTenantCtxModes(t *testing.T) {
 	prev := tenant.CurrentMode()
 	defer tenant.SetMode(prev)
