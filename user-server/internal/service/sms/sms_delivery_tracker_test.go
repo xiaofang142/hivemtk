@@ -13,7 +13,6 @@ func newDeliveryTracker() *SmsDeliveryTrackerService {
 	return NewSmsDeliveryTrackerService(nil, nil)
 }
 
-// 1) 构造
 func TestSmsDeliveryTracker_NewService(t *testing.T) {
 	s := newDeliveryTracker()
 	if s == nil {
@@ -30,7 +29,6 @@ func TestSmsDeliveryTracker_NewService(t *testing.T) {
 	}
 }
 
-// 2) DetectCarrierFromPhone
 func TestSmsDeliveryTracker_DetectCarrier(t *testing.T) {
 	cases := []struct {
 		phone string
@@ -54,7 +52,6 @@ func TestSmsDeliveryTracker_DetectCarrier(t *testing.T) {
 	}
 }
 
-// 3) hasPrefix
 func TestSmsDeliveryTracker_HasPrefix(t *testing.T) {
 	if !hasPrefix("1380000", []string{"138", "139"}) {
 		t.Error("Expected match")
@@ -67,7 +64,6 @@ func TestSmsDeliveryTracker_HasPrefix(t *testing.T) {
 	}
 }
 
-// 4) DetectAndRecordPortability
 func TestSmsDeliveryTracker_DetectAndRecordPortability_NilDB(t *testing.T) {
 	s := newDeliveryTracker()
 	err := s.DetectAndRecordPortability(context.Background(), "13800138000", "mobile")
@@ -98,7 +94,6 @@ func TestSmsDeliveryTracker_DetectAndRecordPortability_UnknownCarrier(t *testing
 	}
 }
 
-// 5) GetCurrentCarrier
 func TestSmsDeliveryTracker_GetCurrentCarrier_FromCache(t *testing.T) {
 	s := newDeliveryTracker()
 	s.carrierCache["13800138000"] = model.SmsCarrierMobile
@@ -115,7 +110,6 @@ func TestSmsDeliveryTracker_GetCurrentCarrier_Fallback(t *testing.T) {
 	}
 }
 
-// 6) GetDeliveryRateMetrics
 func TestSmsDeliveryTracker_GetDeliveryRateMetrics_NilDB(t *testing.T) {
 	s := newDeliveryTracker()
 	_, err := s.GetDeliveryRateMetrics(context.Background(), time.Now(), time.Now())
@@ -141,7 +135,6 @@ func TestSmsDeliveryTracker_GetDeliveryRateMetrics_EndBeforeStart(t *testing.T) 
 	}
 }
 
-// 7) RecordBlacklistEvent
 func TestSmsDeliveryTracker_RecordBlacklistEvent_Carrier(t *testing.T) {
 	s := newDeliveryTracker()
 	s.RecordBlacklistEvent(context.Background(), "13800138000", "ERR_4002", "用户拒收", "job-1", "msg-1")
@@ -157,7 +150,6 @@ func TestSmsDeliveryTracker_RecordBlacklistEvent_EmptyPhone(t *testing.T) {
 	s.RecordBlacklistEvent(context.Background(), "", "ERR_4002", "", "", "")
 }
 
-// 8) RecordFromProvider
 func TestSmsDeliveryTracker_RecordFromProvider_NilReport(t *testing.T) {
 	s := newDeliveryTracker()
 	err := s.RecordFromProvider(context.Background(), nil)
@@ -189,7 +181,6 @@ func TestSmsDeliveryTracker_RecordFromProvider_Full(t *testing.T) {
 	}
 }
 
-// 9) MarshalReport
 func TestSmsDeliveryTracker_MarshalReport(t *testing.T) {
 	out := MarshalReport(map[string]any{"a": 1})
 	if !strings.Contains(out, `"a"`) {

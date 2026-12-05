@@ -12,7 +12,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// IntentPrediction 意图预测结果
 type IntentPrediction struct {
 	InputHash        string    `json:"input_hash"`
 	IntentType       string    `json:"intent_type"`
@@ -34,7 +33,6 @@ var (
 	typingOnce          sync.Once
 )
 
-// GetTypingPredictService 获取全局单例
 func GetTypingPredictService() *TypingPredictService {
 	typingOnce.Do(func() {
 		globalTypingPredict = &TypingPredictService{
@@ -45,13 +43,6 @@ func GetTypingPredictService() *TypingPredictService {
 	return globalTypingPredict
 }
 
-// Predict 对输入文字进行意图预测
-//
-// 参数：
-//   - text: 用户正在输入的文字（可能是不完整的片段）
-//   - sessionID: 会话 ID（用于上下文增强）
-//
-// 返回：IntentPrediction 或 error
 func (s *TypingPredictService) Predict(ctx context.Context, text, sessionID string) (*IntentPrediction, error) {
 	if text == "" {
 		return nil, fmt.Errorf("输入不能为空")
@@ -167,7 +158,6 @@ func inputHash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// ToJSON 序列化为 JSON 字符串（用于 SSE data 字段）
 func (p *IntentPrediction) ToJSON() string {
 	b, _ := json.Marshal(p)
 	return string(b)

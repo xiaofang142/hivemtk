@@ -42,7 +42,7 @@ func (d *SOPExecutionDispatcher) DrainQueueForTest() []*DispatchTask {
 
 func (o *SOPOutboxDispatcher) ProcessDueTimersForTest(ctx context.Context) { o.processDueTimers(ctx) }
 
-func DispatchWorkerCount(ctx context.Context) int { return sopDispatcherWorkerCount(ctx) }
+func DispatchWorkerCount(ctx context.Context) int       { return sopDispatcherWorkerCount(ctx) }
 func DispatchQueueCapacity(ctx context.Context) int     { return sopDispatcherQueueCapacity(ctx) }
 func DispatchLLMConcurrency(ctx context.Context) int    { return sopDispatcherLLMConcurrency(ctx) }
 func CompensationMaxAttempts(ctx context.Context) int   { return sopCompensationMaxAttempts(ctx) }

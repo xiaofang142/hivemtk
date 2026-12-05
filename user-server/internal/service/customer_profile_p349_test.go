@@ -1,4 +1,3 @@
-// P-3 / P-4 / P-9 实施测试：RFM 双体系统一、画像四字段真实来源、Clue Level 动态化
 package service
 
 import (
@@ -24,7 +23,6 @@ func TestRFMConfigFromRule_NilFallsBackToBuckets(t *testing.T) {
 	}
 }
 
-// TestRFMConfigFromRule_ScoreEquivalence 验证 Rule 打分与原 rfm_calculator 语义逐点等价
 func TestRFMConfigFromRule_ScoreEquivalence(t *testing.T) {
 	rule := &model.RFMRule{
 		RDays1: 7, RDays2: 14, RDays3: 30, RDays4: 60, RDays5: 90,
@@ -71,7 +69,6 @@ func TestRFMConfigFromRule_ScoreEquivalence(t *testing.T) {
 	}
 }
 
-// TestRFMConfigFromRule_NilRuleUsesBuckets 无 Rule 时走默认分位桶（行为不变）
 func TestRFMConfigFromRule_NilRuleUsesBuckets(t *testing.T) {
 	cfg := RFMConfigFromRule(nil)
 	if got := rfmScoreRecencyCfg(8, cfg); got != rfmScoreRecency(8, cfg.RecencyBuckets) {
@@ -184,7 +181,6 @@ func TestRiskLevelFromChurn(t *testing.T) {
 	}
 }
 
-// TestBuildUserProfile_Enrichment 四字段端到端富化（真实 PG 测试库）
 func TestBuildUserProfile_Enrichment(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.CustomerSession{},
@@ -247,10 +243,6 @@ func TestBuildUserProfile_Enrichment(t *testing.T) {
 		t.Fatalf("seed session 失败: %v", err)
 	}
 	now := time.Now()
-	// 种子时刻必须写成**业务时的 20:00**，不能用 time.Local：PreferredTime 的小时
-	// 直方图是 SQL 侧 `EXTRACT(HOUR FROM created_at)`，而所有测试库连接串把会话时区
-	// 钉在 Asia/Shanghai ⇒ 分桶口径是业务时。写成 time.Local 的话，UTC 容器上
-	// 20:00Z 存成业务时 04:00，用例跟着宿主时区漂（第二十六轮 CI 实测红因）。
 	peakAt := timeutil.StartOfBusinessDay(now).Add(20 * time.Hour)
 	for i := 0; i < 3; i++ {
 		msg := &model.SessionMessage{
@@ -300,7 +292,6 @@ func TestBuildUserProfile_Enrichment(t *testing.T) {
 	}
 }
 
-// TestBuildUserProfile_NoCustomerID_KeepsDefaults 列表路径（customerID 空）不富化、不报错
 func TestBuildUserProfile_NoCustomerID_KeepsDefaults(t *testing.T) {
 	database := testutil.NewTestDB(t,
 		&model.CustomerSession{},
