@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// 阶段 0.5：ResolveUploadMaxBytes 的口径必须是"库里真实存在且 > 0 的值"，
-// 拿不到就报 0 让调用方兜底。绝不能跟着 GetConfig 的 defaultConfig 走——
-// 那条路在读不到行时会拿 50MB 顶上，等于把存量站点从 10MB 悄悄放宽 5 倍。
-
 type stubSystemConfigRepo struct {
 	cfg *model.SystemConfig
 	err error
@@ -40,8 +36,6 @@ func TestResolveUploadMaxBytesUsesPersistedValue(t *testing.T) {
 	}
 }
 
-// 反向钉死：GetConfig 在同样场景下会给 50MB，而 ResolveUploadMaxBytes 必须给 0。
-// 两者不一致是故意的——让任何"图省事改用 GetConfig"的改动在用例里立刻现形。
 func TestResolveUploadMaxBytesDoesNotInheritGetConfigDefault(t *testing.T) {
 	svc := svcWithRepo(&stubSystemConfigRepo{err: errors.New("no row")})
 
@@ -66,8 +60,6 @@ func TestResolveUploadMaxBytesTreatsNonPositiveAsUnset(t *testing.T) {
 	}
 }
 
-// 句柄没装配 / 服务体是 nil 时不许崩：上传是每个请求都会走一遍的链路，
-// 崩在这里等于把"读不到配置"伪装成"进程挂了"。
 func TestResolveUploadMaxBytesNilSafe(t *testing.T) {
 	var nilSvc *SystemConfigService
 	if got := nilSvc.ResolveUploadMaxBytes(context.Background()); got != 0 {

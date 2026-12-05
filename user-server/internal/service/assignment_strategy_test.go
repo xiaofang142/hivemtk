@@ -22,8 +22,6 @@ func m5Agents() []AgentInfo {
 	}
 }
 
-// TestAssignWithStrategy_RoundRobinRotation round_robin 按 LastAssign 最早优先轮转
-// （注意 A2 虽最忙，但 LastAssign 最早——round_robin 不看负载）
 func TestAssignWithStrategy_RoundRobinRotation(t *testing.T) {
 	svc := NewAssignmentService()
 	d, err := svc.AssignWithStrategy(context.Background(), m5Session(), m5Agents(), "round_robin")
@@ -38,7 +36,6 @@ func TestAssignWithStrategy_RoundRobinRotation(t *testing.T) {
 	}
 }
 
-// TestAssignWithStrategy_RoundRobinSkipsFull 轮转跳过满载/离线坐席
 func TestAssignWithStrategy_RoundRobinSkipsFull(t *testing.T) {
 	svc := NewAssignmentService()
 	candidates := []AgentInfo{
@@ -54,14 +51,12 @@ func TestAssignWithStrategy_RoundRobinSkipsFull(t *testing.T) {
 	}
 }
 
-// TestResolveAutoAssignMode_ManualExplicitError manual → 明确错误而非静默自动分配
 func TestResolveAutoAssignMode_ManualExplicitError(t *testing.T) {
 	if _, err := ResolveAutoAssignMode("manual"); !errors.Is(err, ErrManualAssignNotAllowed) {
 		t.Errorf("manual 应返回 ErrManualAssignNotAllowed, got %v", err)
 	}
 }
 
-// TestResolveAutoAssignMode_UnknownStrategyRejected 非法策略名 → 报错而非静默回退
 func TestResolveAutoAssignMode_UnknownStrategyRejected(t *testing.T) {
 	for _, bad := range []string{"random", "least-busy", "ROUND_ROBIN ", "auto_assign"} {
 		if _, err := ResolveAutoAssignMode(bad); !errors.Is(err, ErrUnknownAssignStrategy) {
@@ -70,7 +65,6 @@ func TestResolveAutoAssignMode_UnknownStrategyRejected(t *testing.T) {
 	}
 }
 
-// TestResolveAutoAssignMode_ValidModes 合法模式归一化：空串/auto 系列→默认算法，round_robin 原样
 func TestResolveAutoAssignMode_ValidModes(t *testing.T) {
 	cases := map[string]AssignmentStrategy{
 		"":            StrategyLeastBusy,
@@ -91,8 +85,6 @@ func TestResolveAutoAssignMode_ValidModes(t *testing.T) {
 	}
 }
 
-// TestAssignWithStrategy_DefaultUnchanged 默认策略行为不变（douyin 平台触发 social_media
-// 技能标签 → 策略标记为 skill_match；无坐席具备技能时仍按最闲优先选活跃会话最少者）
 func TestAssignWithStrategy_DefaultUnchanged(t *testing.T) {
 	svc := NewAssignmentService()
 	d, err := svc.AssignWithStrategy(context.Background(), m5Session(), m5Agents(), "")
