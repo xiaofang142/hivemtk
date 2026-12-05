@@ -6,14 +6,11 @@ import (
 	"gonum.org/v1/gonum/optimize"
 )
 
-// FitInput 批量拟合输入（客户级统计量集合）
 type FitInput struct {
 	Stats []CustomerStats
-	// 初始点（可零值=默认 (1,1,1,1)）
-	Init Params
+	Init  Params
 }
 
-// FitResult 拟合结果
 type FitResult struct {
 	Params    Params
 	LogLik    float64
@@ -46,12 +43,6 @@ func b2f(v bool) float64 {
 	return 0
 }
 
-// Fit MLE 拟合四参数。
-//
-// 实现：log-param 变换（四参数恒正，消除边界约束）+ Nelder-Mead 单纯形。
-// 与 lifetimes 官方一致（scipy minimize method='Nelder-Mead'，初始 log(1,1,1,1)=0）。
-// a 无下界约束（论文模型 a∈(0,∞)，CDNOW 全局最优 a≈0.79<1——旧版强加 a>1.001
-// 是错误约束，会把全局最优排除在可行域外）。
 func Fit(in FitInput) FitResult {
 	if len(in.Stats) == 0 {
 		return FitResult{}

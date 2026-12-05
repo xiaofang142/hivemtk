@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// webhookReplyRequest 固定一轮客户请求的投递目标；重生成不能改写账号、会话或入站身份。
 type webhookReplyRequest struct {
 	channel   WebhookChannel
 	accountID string
@@ -23,7 +22,6 @@ type webhookReplyRequest struct {
 
 type webhookResultGenerator func(context.Context, *IncomingContext, *AgentContext) (*HandleResult, error)
 
-// deliverAIResult 首次与一次有界重生成共用安全出口；生成结果不是交付成功。
 func (s *WebhookService) deliverAIResult(
 	ctx context.Context,
 	req webhookReplyRequest,
@@ -33,7 +31,6 @@ func (s *WebhookService) deliverAIResult(
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx = tracing.WithCarrier(ctx, tracing.CarrierFromContext(ctx).WithAnswerAttempt(attempt+1))
 		decisionStarted := time.Now()
-		// 只记录选择及投递交接，不存候选正文，也不把决策当平台已收到。
 		recordDecision := func(outcome, status string, accepted bool, decisionErr error) {
 			completed := time.Now()
 			tracing.RecordNode(ctx, tracing.NodeSpan{Node: tracing.NodeAIResult, Status: status,
@@ -66,8 +63,6 @@ func (s *WebhookService) deliverAIResult(
 			}
 			ctx = policyCtx
 		}
-		// 群聊发送前硬门：编排器已拦截的结果不得重生成绕过；直接 SalesEngine
-		// 路径产生的群回复也在这里按同一 audience/隐私契约拦截。无来源快照即放弃。
 		groupReply := (req.incoming != nil && req.incoming.IsGroup) || (req.hub != nil && req.hub.IsGroup)
 		var groupView *agentcontext.AgentConversationContext
 		currentSenderID := ""
@@ -102,7 +97,6 @@ func (s *WebhookService) deliverAIResult(
 		if req.agent != nil && req.agent.AgentCode != "" {
 			outCtx = AgentIDToContext(outCtx, req.agent.AgentCode)
 		}
-		// 公告不等于 AI 答案；已在人工手里的会话没有新 notice 时不得重复播报。
 		if result.Transferred || result.HandlerType == model.HandlerTypeHuman {
 			logger.Ctx(ctx).Info().Int("answer_attempt", attempt+1).
 				Str("session_id", result.SessionID).Str("reason", result.TransferReason).
@@ -139,7 +133,6 @@ func (s *WebhookService) deliverAIResult(
 				Str("session_id", result.SessionID).Str("handler", string(result.HandlerType)).Msg("no outbound")
 			return
 		}
-		// 两次生成都可能与坐席接管并发；出站只读锁、不释放或改写人工状态。
 		locked, lockErr := s.ingressSvc.ConfirmHumanLockBeforeSend(ctx, result.SessionID)
 		if locked || lockErr != nil {
 			outcome, status := "human_locked", tracing.StatusSkipped
@@ -163,8 +156,6 @@ func (s *WebhookService) deliverAIResult(
 		}
 		recordDecision(outcome, status, sent, sendErr)
 		if sent && sendErr == nil {
-			// sendOutbound 的 accepted 只代表已交给投递层；没有平台回执前不得标 replied，
-			// 因此这里只推进到 processing，真实送达回执到达后才由对账任务推进水位。
 			_ = markIncomingDisposition(ctx, s.dispositionSvc, req.incoming, DispositionTransition{
 				Status: model.ConversationDispositionProcessing, Reason: "delivery_accepted",
 			})
