@@ -12,12 +12,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// CRM-18：复用 OperationLog 记录业务变更的字段前后差异/来源/可信 actor/业务事件，
-// 写入失败显式返回，不让"审计故障"被报成完整成功。
-//
-// 不重建全局审计平台：middleware/audit.go 继续记请求元数据，这里只补业务语义层。
-
-// CRMBusinessAuditInput 一次业务变更的审计输入。
 type CRMBusinessAuditInput struct {
 	ActorID       uint
 	Actor         string
@@ -31,7 +25,6 @@ type CRMBusinessAuditInput struct {
 	After         map[string]any
 }
 
-// CRMBusinessAuditRecord 写入结果（审计 ID 显式返回，失败时 error 非空）。
 type CRMBusinessAuditRecord struct {
 	ID     uint   `json:"id"`
 	Status string `json:"status"`
@@ -39,7 +32,6 @@ type CRMBusinessAuditRecord struct {
 
 var crmAuditSensitiveRe = regexp.MustCompile(`(?i)(phone|mobile|email|身份证|id_card|微信|wechat|token|secret|password|银行)`)
 
-// CRMBusinessAuditService 业务审计写入口；Mask 可为 nil，默认按字段名+值形态脱敏。
 type CRMBusinessAuditService struct {
 	repo repositoryOperationLogWriter
 	Mask func(string) string
@@ -57,7 +49,6 @@ func NewCRMBusinessAuditService() *CRMBusinessAuditService {
 	return NewCRMBusinessAuditServiceWithRepo(NewOperationLogService())
 }
 
-// Record 写一条含字段差异的 OperationLog；业务事件/来源进 Detail，敏感值脱敏。
 func (s *CRMBusinessAuditService) Record(ctx context.Context, in CRMBusinessAuditInput) (*CRMBusinessAuditRecord, error) {
 	if s == nil || s.repo == nil {
 		return nil, errors.New("审计仓储未装配，拒绝宣称审计成功")

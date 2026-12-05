@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// tenantCaptureRepo 纯内存 fake：记录 UpsertUnknownQuestion 收到的行与 ctx。
 type tenantCaptureRepo struct {
 	mu   sync.Mutex
 	rows []model.UnknownQuestion
@@ -47,13 +46,12 @@ func newTenantCollector(t *testing.T, repo collectorRepo) *Collector {
 	t.Helper()
 	c := NewCollector(repo, 8, true)
 	t.Cleanup(func() {
-		close(c.ch) // 让 consumeLoop 排空后退出，避免 Stop() 的固定 5s 等待
+		close(c.ch)
 		c.wg.Wait()
 	})
 	return c
 }
 
-// TestCollectorTenantCarriedInEvent on 模式：事件租户必须贯通到落库行与.ctx。
 func TestCollectorTenantCarriedInEvent(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
@@ -75,8 +73,6 @@ func TestCollectorTenantCarriedInEvent(t *testing.T) {
 	}
 }
 
-// TestCollectorTenantZeroDroppedOnMode on 模式：TenantID=0 必须 fail-closed 丢弃。
-// 利用 channel 的 FIFO：先发无租户事件，再发带租户事件；后者被消费即证明前者已处理。
 func TestCollectorTenantZeroDroppedOnMode(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
@@ -95,7 +91,6 @@ func TestCollectorTenantZeroDroppedOnMode(t *testing.T) {
 	}
 }
 
-// TestCollectorTenantZeroFallbackOffMode off 模式：TenantID=0 回退默认租户。
 func TestCollectorTenantZeroFallbackOffMode(t *testing.T) {
 	prev := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOff)
@@ -117,7 +112,6 @@ func TestCollectorTenantZeroFallbackOffMode(t *testing.T) {
 	}
 }
 
-// TestCollectorTenantStatic 静态钉住：Event 带租户，消费端只用事件租户绑定 ctx。
 func TestCollectorTenantStatic(t *testing.T) {
 	src, err := os.ReadFile("collector.go")
 	if err != nil {
