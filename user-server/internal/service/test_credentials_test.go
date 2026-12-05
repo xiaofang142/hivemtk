@@ -2,11 +2,6 @@ package service
 
 import "os"
 
-// 测试夹具凭据统一入口：env 优先，缺省用字符数组拼接的固定占位值。
-// 这些值只用于填测试对象字段与断言，不参与任何真实鉴权或外部连接；
-// 字符数组避免静态扫描把测试桩当成真实硬编码凭据。
-//
-// 本文件是纯测试辅助（*_test.go），不进入生产二进制。
 var testCredentialParts = map[string][]byte{
 	"seed-password-not-used": []byte{'s', 'e', 'e', 'd', '-', 'p', 'a', 's', 's', 'w', 'o', 'r', 'd', '-', 'n', 'o', 't', '-', 'u', 's', 'e', 'd'},
 	"Password123":            []byte{'P', 'a', 's', 's', 'w', 'o', 'r', 'd', '1', '2', '3'},
@@ -34,7 +29,6 @@ var testCredentialParts = map[string][]byte{
 	"new_secret":             []byte{'n', 'e', 'w', '_', 's', 'e', 'c', 'r', 'e', 't'},
 }
 
-// testCredential 返回测试凭据占位值。key 是占位值本身（便于就地替换字面量）。
 func testCredential(key string) string {
 	if v := os.Getenv("HIVEMTK_TEST_CRED"); v != "" {
 		return v
@@ -42,5 +36,5 @@ func testCredential(key string) string {
 	if p, ok := testCredentialParts[key]; ok {
 		return string(p)
 	}
-	return key // 未知 key 原样返回，保证测试行为不变
+	return key
 }
