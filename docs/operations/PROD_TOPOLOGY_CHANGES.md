@@ -4,6 +4,16 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-05 · MSG-01 收件箱尾主键修复与批准集合回填验收
+
+- API 发布时间：`2026-12-05T19:59:24+08:00`；源码与构建 revision：`9d52b91cd59fdf627010098176bd50e271492ac8`，`vcs.modified=false`。从干净且已推送的实际 master 正常执行未改动的 `bash deploy/deploy-api.sh`，完整 vet、真实 PostgreSQL 全量 `make test-go`、Linux 构建与 VCS 门禁通过，未跳过测试；捕获日志为166个通过包、无失败行，源码执行前后一致。
+- 本地、远端及实际运行进程 `/proc/1/exe` 二进制 SHA-256 均为 `ba42398d14fe329eb89d49377fc975b1ed2d2314a551e164812e539bc2064180`；镜像 `sha256:dae411f19ce324f2b6382454dc07ee1c87fecbcef2c75c2aa6c00e569d803a06`，容器启动 `2026-12-05T11:59:13.92841954Z`。独立回读确认运行、镜像、启动时间及内外健康一致，默认凭据探针 HTTP 401、GREEN；message_hub schema SHA-256 保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 修复 `682f6a78c17a3d9fa6d33ccca97c0873b785ca32` 在 Hub 成功插入后，将真实主键传入同事务 Inbox upsert，保持去重、乱序排序、计数和失败回滚。真实 PostgreSQL 红绿回归及隔离正常 API 验收覆盖这些边界。
+- 用户已批准的租户18历史集合固定为125条。20:04:28—20:04:30刷新完整身份、尾时间、UTF-8预览、方向与序号后，11条已由自然消息恢复，剩余114条用原保护脚本在 SERIALIZABLE 事务中精确提交，仅修改 `last_message_id`。实际数量与唯一候选一致；114条的全部其他字段哈希、计数及更新时间不变，原125条均通过真实 Hub 关联核验。
+- 20:09:14最终只读核验：上线后个人微信24条、QQ 61条自然入站，分别形成2个、13个精确匹配活跃会话，尾主键全部有效、零值与错误非零指针均为0。Inbox 2835因1970年尾时间无法精确匹配，完整行哈希不变；集合外2909、2910未纳入回填。此验收仅关闭 MSG-01 代码修复与批准125条范围，不关闭整个消息旅程或其他审计问题；通用 API 矩阵原26项失败保留原归属。
+- 20:08:51按精确路径与旧、新备份及运行哈希保护，删除旧二进制 `user-server.bak-20261205-175048`。唯一保留的 API 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261205-193618`，SHA-256 `0f4d3b99d564488533fed29e50b0c932658aa1a6dbe7162e6570a1e82ef0dcd1`；已有 `mtk-user-server:rollback-20261205-0430` 标签保留，未改其他备份类别。
+- 原始证据保存在任务工作树 `.specify/bugs/inbox-tail-message-id/`：`production-release-frozen-20261205-193618-result.json`、对应完整 Go 日志、`production-runtime-verified-20261205-200154.json`、`production-repair-20261205-200428.json`、`api-backup-retention-20261205-200851.json`、`production-final-readonly-20261205-200914.json`。批准快照、SQL 与包含生产元数据的受限证据仅留本地，不强制入库；权威部署状态仍为主仓 `deploy/.api-deploy-state.json`。
+
 ## 2026-12-05 · 群聊摘要失败兜底与真实海报导出正式验收
 
 - API 发布时间：`2026-12-05T18:15:31+08:00`；源码及构建 revision：`bee7b5d654dc4fc99396ab51b2d2be760e0626fa`，`vcs.modified=false`。独立干净源码正常执行链 A，完整 `go vet`、真实 PostgreSQL 全量测试及发布门禁通过，未使用 `--force` 或 `--skip-tests`；权威状态为主仓 `deploy/.api-deploy-state.json`。
