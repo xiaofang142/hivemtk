@@ -323,26 +323,58 @@ func (s *CrawlerService) CreateBatch(ctx context.Context, sourceID uint, trigger
 	return batch, nil
 }
 
+type crawlBatchNotRunnableError struct {
+	status string
+}
+
+func (e *crawlBatchNotRunnableError) Error() string {
+	return fmt.Sprintf("批次状态为 %s，不可执行", e.status)
+}
+
+func (e *crawlBatchNotRunnableError) Unwrap() error {
+	return knowledgeRepo.ErrCrawlSourceBusy
+}
+
 // RunBatch 同步执行一个 pending 批次（cron worker / 手动触发后异步执行）。
 // 单源串行限速（间隔 ≥ max(Crawl-delay, 1s)），单批次并发 1。
 func (s *CrawlerService) RunBatch(ctx context.Context, batchID uint64) error {
+	_, err := s.runBatch(ctx, batchID)
+	return err
+}
+
+func (s *CrawlerService) runBatch(ctx context.Context, batchID uint64) (bool, error) {
 	batch, err := s.repo.GetBatchByID(ctx, batchID)
 	if err != nil {
-		return fmt.Errorf("批次不存在: %w", err)
+		return false, fmt.Errorf("批次不存在: %w", err)
 	}
-	expired := batch.Status == model.KBCrawlBatchStatusRunning && ((batch.LeaseUntil != nil && !batch.LeaseUntil.After(time.Now())) || (batch.LeaseUntil == nil && batch.StartedAt != nil && !batch.StartedAt.After(time.Now().Add(-35*time.Minute))))
+	now := time.Now()
+	started := batch.CreatedAt
+	if batch.StartedAt != nil {
+		started = *batch.StartedAt
+	}
+	expired := batch.Status == model.KBCrawlBatchStatusRunning && ((batch.LeaseUntil != nil && !batch.LeaseUntil.After(now)) || (batch.LeaseUntil == nil && !started.After(now.Add(-35*time.Minute))))
 	if batch.Status != model.KBCrawlBatchStatusPending && !expired {
-		return fmt.Errorf("批次状态为 %s，不可执行", batch.Status)
+		return false, &crawlBatchNotRunnableError{status: batch.Status}
 	}
 	src, err := s.repo.GetSourceByID(ctx, batch.SourceID)
-	if err != nil {
-		return errors.New("爬取源不存在")
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
 	}
 
-	now := time.Now()
 	token := uuid.NewString()
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := s.repo.ClaimOrphanBatch(ctx, batch.ID, token, now); err != nil {
+			return false, err
+		}
+		ctx = knowledgeRepo.WithCrawlLease(ctx, knowledgeRepo.CrawlLease{BatchID: batch.ID, Token: token})
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer finishCancel()
+		cause := errors.New("爬取源不存在")
+		finishErr := s.repo.FinishOrphanBatch(finishCtx, batch.ID, time.Now(), cause.Error())
+		return finishErr == nil, errors.Join(cause, finishErr)
+	}
 	if err := s.repo.ClaimBatch(ctx, batch.ID, token, now); err != nil {
-		return err
+		return false, err
 	}
 	ctx = knowledgeRepo.WithCrawlLease(ctx, knowledgeRepo.CrawlLease{BatchID: batch.ID, Token: token})
 
@@ -379,7 +411,7 @@ func (s *CrawlerService) RunBatch(ctx context.Context, batchID uint64) error {
 	if status == model.KBCrawlBatchStatusFailed {
 		consecFail, err := s.repo.CountFailedBatchesSince(finishCtx, src.ID, time.Now().AddDate(0, 0, -7))
 		if err != nil {
-			return errors.Join(runErr, err)
+			return false, errors.Join(runErr, err)
 		}
 		consecFail++
 		if consecFail >= MaxConsecutiveFailBatch && src.Status == model.KBCrawlerSourceStatusActive {
@@ -387,7 +419,8 @@ func (s *CrawlerService) RunBatch(ctx context.Context, batchID uint64) error {
 			srcUpdates["error_msg"] = fmt.Sprintf("连续 %d 批失败，已自动暂停；请排查后人工恢复", consecFail)
 		}
 	}
-	return errors.Join(runErr, s.repo.FinishBatch(finishCtx, batch.ID, updates, srcUpdates))
+	finishErr := s.repo.FinishBatch(finishCtx, batch.ID, updates, srcUpdates)
+	return finishErr == nil, errors.Join(runErr, finishErr)
 }
 
 // RecoverPending resumes persisted manual and scheduled work, including stale leases.
@@ -697,19 +730,23 @@ func (s *CrawlerService) ResumeBatches(ctx context.Context) (map[uint]bool, erro
 		return nil, errors.New("恢复爬取批次缺少租户")
 	}
 	ctx = crawlerTenantContext(ctx, tenant.WriteTenantID(ctx))
-	batches, err := s.repo.ListResumableBatches(ctx, time.Now().Add(-35*time.Minute))
+	batches, err := s.repo.RecoverableBatches(ctx, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	sources := make(map[uint]bool)
+	var failures []error
 	for _, batch := range batches {
 		if err := ctx.Err(); err != nil {
-			return sources, err
+			return sources, errors.Join(append(failures, err)...)
 		}
 		sources[batch.SourceID] = true
-		if err := s.RunBatch(ctx, batch.ID); err != nil {
+		if finished, err := s.runBatch(ctx, batch.ID); err != nil {
 			logger.Warnf("[KBCrawler] 恢复批次 %d 执行失败: %v", batch.ID, err)
+			if !finished && !errors.Is(err, knowledgeRepo.ErrCrawlSourceBusy) {
+				failures = append(failures, fmt.Errorf("恢复批次 %d: %w", batch.ID, err))
+			}
 		}
 	}
-	return sources, nil
+	return sources, errors.Join(failures...)
 }

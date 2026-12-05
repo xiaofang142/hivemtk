@@ -47,6 +47,14 @@ func changedOne(result *gorm.DB) error {
 
 // ClaimBatch serializes on the source row, including claims made by other processes.
 func (r *KBCrawlerRepository) ClaimBatch(ctx context.Context, id uint64, token string, now time.Time) error {
+	return r.claimBatch(ctx, id, token, now, false)
+}
+
+func (r *KBCrawlerRepository) ClaimOrphanBatch(ctx context.Context, id uint64, token string, now time.Time) error {
+	return r.claimBatch(ctx, id, token, now, true)
+}
+
+func (r *KBCrawlerRepository) claimBatch(ctx context.Context, id uint64, token string, now time.Time, orphanOnly bool) error {
 	tenantID, err := crawlerTenant(ctx)
 	if err != nil {
 		return err
@@ -60,25 +68,39 @@ func (r *KBCrawlerRepository) ClaimBatch(ctx context.Context, id uint64, token s
 			return err
 		}
 		var src model.KBCrawlerSource
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, batch.SourceID).First(&src).Error; err != nil {
-			return err
+		sourceQuery := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, batch.SourceID)
+		if orphanOnly {
+			sourceQuery = sourceQuery.Unscoped()
+		}
+		sourceErr := sourceQuery.First(&src).Error
+		if sourceErr != nil && (!orphanOnly || !errors.Is(sourceErr, gorm.ErrRecordNotFound)) {
+			return sourceErr
+		}
+		if orphanOnly && sourceErr == nil && !src.DeletedAt.Valid {
+			return ErrCrawlSourceBusy
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, id).First(&batch).Error; err != nil {
 			return err
 		}
-		expired := batch.Status == model.KBCrawlBatchStatusRunning && ((batch.LeaseUntil != nil && !batch.LeaseUntil.After(now)) || (batch.LeaseUntil == nil && batch.StartedAt != nil && !batch.StartedAt.After(now.Add(-35*time.Minute))))
+		started := batch.CreatedAt
+		if batch.StartedAt != nil {
+			started = *batch.StartedAt
+		}
+		expired := batch.Status == model.KBCrawlBatchStatusRunning && ((batch.LeaseUntil != nil && !batch.LeaseUntil.After(now)) || (batch.LeaseUntil == nil && !started.After(now.Add(-35*time.Minute))))
 		if batch.Status != model.KBCrawlBatchStatusPending && !expired {
 			return ErrCrawlSourceBusy
 		}
-		var active int64
-		if err := tx.Model(&model.KBCrawlBatch{}).Where("tenant_id = ? AND source_id = ? AND id <> ? AND status = ? AND (lease_until > ? OR (lease_until IS NULL AND (started_at IS NULL OR started_at > ?)))", tenantID, src.ID, id, model.KBCrawlBatchStatusRunning, now, now.Add(-35*time.Minute)).Count(&active).Error; err != nil {
-			return err
-		}
-		if active > 0 {
-			return ErrCrawlSourceBusy
-		}
-		if !src.SiteVerified || src.Status != model.KBCrawlerSourceStatusActive {
-			return errors.New("来源未验证或已停用")
+		if !orphanOnly {
+			var active int64
+			if err := tx.Model(&model.KBCrawlBatch{}).Where("tenant_id = ? AND source_id = ? AND id <> ? AND status = ? AND (lease_until > ? OR (lease_until IS NULL AND COALESCE(started_at, created_at) > ?))", tenantID, src.ID, id, model.KBCrawlBatchStatusRunning, now, now.Add(-35*time.Minute)).Count(&active).Error; err != nil {
+				return err
+			}
+			if active > 0 {
+				return ErrCrawlSourceBusy
+			}
+			if !src.SiteVerified || src.Status != model.KBCrawlerSourceStatusActive {
+				return errors.New("来源未验证或已停用")
+			}
 		}
 		return changedOne(tx.Model(&model.KBCrawlBatch{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(map[string]any{"status": model.KBCrawlBatchStatusRunning, "started_at": now, "finished_at": nil, "lease_token": token, "lease_until": now.Add(35 * time.Minute), "error_msg": ""}))
 	})
@@ -139,8 +161,45 @@ func (r *KBCrawlerRepository) RecoverableBatches(ctx context.Context, now time.T
 		return nil, err
 	}
 	var batches []model.KBCrawlBatch
-	err = r.db.WithContext(ctx).Where("tenant_id = ? AND (status = ? OR (status = ? AND (lease_until <= ? OR (lease_until IS NULL AND started_at <= ?))))", tenantID, model.KBCrawlBatchStatusPending, model.KBCrawlBatchStatusRunning, now, now.Add(-35*time.Minute)).Order("id").Limit(100).Find(&batches).Error
+	err = r.db.WithContext(ctx).Where("tenant_id = ? AND (status = ? OR (status = ? AND (lease_until <= ? OR (lease_until IS NULL AND COALESCE(started_at, created_at) <= ?))))", tenantID, model.KBCrawlBatchStatusPending, model.KBCrawlBatchStatusRunning, now, now.Add(-35*time.Minute)).Order("id").Limit(100).Find(&batches).Error
 	return batches, err
+}
+
+func (r *KBCrawlerRepository) FinishOrphanBatch(ctx context.Context, id uint64, finished time.Time, reason string) error {
+	tenantID, err := crawlerTenant(ctx)
+	if err != nil {
+		return err
+	}
+	lease, leased := ctx.Value(crawlLeaseKey{}).(CrawlLease)
+	if !leased || lease.BatchID != id || lease.Token == "" {
+		return ErrCrawlLeaseLost
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var batch model.KBCrawlBatch
+		if err := tx.Where("tenant_id = ? AND id = ?", tenantID, id).First(&batch).Error; err != nil {
+			return err
+		}
+		var source model.KBCrawlerSource
+		sourceErr := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id = ? AND id = ?", tenantID, batch.SourceID).First(&source).Error
+		if sourceErr != nil && !errors.Is(sourceErr, gorm.ErrRecordNotFound) {
+			return sourceErr
+		}
+		if sourceErr == nil && !source.DeletedAt.Valid {
+			return ErrCrawlLeaseLost
+		}
+		liveSource := tx.Model(&model.KBCrawlerSource{}).Select("1").Where("tenant_id = ? AND id = ?", tenantID, batch.SourceID)
+		result := tx.Model(&model.KBCrawlBatch{}).
+			Where("tenant_id = ? AND id = ? AND status = ? AND lease_token = ? AND lease_until > ?", tenantID, id, model.KBCrawlBatchStatusRunning, lease.Token, time.Now()).
+			Where("NOT EXISTS (?)", liveSource).
+			Updates(map[string]any{"status": model.KBCrawlBatchStatusFailed, "finished_at": finished, "error_msg": reason, "lease_token": "", "lease_until": nil})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrCrawlLeaseLost
+		}
+		return nil
+	})
 }
 
 // PrepareCrawlPage atomically binds the source, document and content version.

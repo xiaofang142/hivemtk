@@ -23,6 +23,7 @@ func (crawlBatchBeforeLease) TableName() string { return "kb_crawl_batches" }
 
 func TestCrawlerJobs_MigrationPreservesLegacyAndTenantUniqueness(t *testing.T) {
 	db := testutil.NewTestDB(t, &crawlBatchBeforeLease{})
+	testutil.ResetSchema(t, db, &crawlBatchBeforeLease{}, &model.KBCrawlPage{})
 	started := time.Now().Add(-time.Hour)
 	legacy := crawlBatchBeforeLease{TenantID: 31, SourceID: 9, BatchNo: "legacy-running", Trigger: "manual", Status: "running", StartedAt: &started}
 	if err := db.Create(&legacy).Error; err != nil {
