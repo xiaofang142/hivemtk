@@ -8,12 +8,10 @@ import (
 	"testing"
 )
 
-// faResp 构造一个假 HTTP 响应。
 func faResp(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-// faLeadPage 构造一页纷享销客 leads JSON（start..start+n-1），total 为总条数。
 func faLeadPage(start, n, total int) string {
 	var b strings.Builder
 	b.WriteString(`{"response":{"data":[`)
@@ -30,7 +28,6 @@ func faLeadPage(start, n, total int) string {
 	return b.String()
 }
 
-// TestFACRM_PaginationAcrossPages：101 条应分两页（100+1）全部取回。
 func TestFACRM_PaginationAcrossPages(t *testing.T) {
 	calls := 0
 	do := func(req *http.Request) (*http.Response, error) {
@@ -39,7 +36,6 @@ func TestFACRM_PaginationAcrossPages(t *testing.T) {
 		if req.URL != nil && req.URL.Query().Get("page") == "2" {
 			page = 2
 		}
-		// 从 body 里读 page（纷享用 POST body，非 query）——兼容两种。
 		body, _ := io.ReadAll(req.Body)
 		if strings.Contains(string(body), `"page":2`) {
 			page = 2
@@ -64,7 +60,6 @@ func TestFACRM_PaginationAcrossPages(t *testing.T) {
 	}
 }
 
-// TestFACRM_SecondPageFailure：第二页 HTTP500 应返回错误，不带部分成功假象。
 func TestFACRM_SecondPageFailure(t *testing.T) {
 	n := 0
 	do := func(req *http.Request) (*http.Response, error) {
@@ -83,7 +78,6 @@ func TestFACRM_SecondPageFailure(t *testing.T) {
 	}
 }
 
-// TestFACRM_HTTP500JSON：HTTP500 携带合法 JSON 也不能被当成成功解析。
 func TestFACRM_HTTP500JSON(t *testing.T) {
 	do := func(req *http.Request) (*http.Response, error) {
 		return faResp(500, faLeadPage(0, 3, 3)), nil
@@ -94,7 +88,6 @@ func TestFACRM_HTTP500JSON(t *testing.T) {
 	}
 }
 
-// TestFACRM_EmptyPage：空页应停止且不报错。
 func TestFACRM_EmptyPage(t *testing.T) {
 	do := func(req *http.Request) (*http.Response, error) {
 		return faResp(200, `{"response":{"data":[],"total_count":0},"errcode":0,"errmsg":""}`), nil
@@ -108,7 +101,6 @@ func TestFACRM_EmptyPage(t *testing.T) {
 	}
 }
 
-// TestFACRM_Errcode：业务错误码应返回错误。
 func TestFACRM_Errcode(t *testing.T) {
 	do := func(req *http.Request) (*http.Response, error) {
 		return faResp(200, `{"response":{"data":[],"total_count":0},"errcode":42,"errmsg":"bad token"}`), nil

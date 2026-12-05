@@ -58,7 +58,6 @@ func followupScopeA() CustomerDataScope {
 	return CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}, Industries: []string{"A"}}
 }
 
-// 列表必须按客户数据范围过滤：员工 A 不能通过 owner=0 拿到员工 B 的记录，总数不含隐藏行。
 func TestFollowupScope_ListRestricted(t *testing.T) {
 	svc, ctx := setupFollowupScopeFixture(t)
 	items, total, err := svc.ListScoped(ctx, followupScopeA(), "", "", 0, 1, 20)
@@ -70,7 +69,6 @@ func TestFollowupScope_ListRestricted(t *testing.T) {
 	}
 }
 
-// 创建时关联未授权客户必须拒绝。
 func TestFollowupScope_CreateForbiddenCustomer(t *testing.T) {
 	svc, ctx := setupFollowupScopeFixture(t)
 	err := svc.CreateScoped(ctx, followupScopeA(), &model.FollowupRecord{
@@ -81,7 +79,6 @@ func TestFollowupScope_CreateForbiddenCustomer(t *testing.T) {
 	}
 }
 
-// 改挂到未授权客户必须拒绝，旧记录不变。
 func TestFollowupScope_UpdateRebindForbidden(t *testing.T) {
 	svc, ctx := setupFollowupScopeFixture(t)
 	err := svc.UpdateScoped(ctx, followupScopeA(), &model.FollowupRecord{
@@ -96,7 +93,6 @@ func TestFollowupScope_UpdateRebindForbidden(t *testing.T) {
 	}
 }
 
-// 合法客户写入应成功。
 func TestFollowupScope_CreateAllowed(t *testing.T) {
 	svc, ctx := setupFollowupScopeFixture(t)
 	err := svc.CreateScoped(ctx, followupScopeA(), &model.FollowupRecord{
@@ -107,7 +103,6 @@ func TestFollowupScope_CreateAllowed(t *testing.T) {
 	}
 }
 
-// 指定负责人范围时，关联客户的跟进记录不能换成其他负责人（包括空负责人）。
 func TestFollowupScope_CreateOwnerScope(t *testing.T) {
 	for _, owner := range []uint{0, 7, 8} {
 		t.Run(fmt.Sprintf("owner-%d", owner), func(t *testing.T) {
@@ -127,8 +122,6 @@ func TestFollowupScope_CreateOwnerScope(t *testing.T) {
 	}
 }
 
-// 超过仓库单页上限的记录不能被静默截断：page=1 返回 100 条，后续页仍可取到剩余记录，
-// total 为数据范围内全量条数（回归 F-S084-07：旧实现固定只取 20 条）。
 func TestFollowupScope_ListPaginatesBeyondSinglePage(t *testing.T) {
 	svc, ctx, db := setupFollowupScopeFixtureWithDB(t)
 	const extra = 250
@@ -147,7 +140,7 @@ func TestFollowupScope_ListPaginatesBeyondSinglePage(t *testing.T) {
 	}
 
 	scope := CustomerDataScope{UserID: 7, AllAccounts: true}
-	wantTotal := int64(extra + 2) // 夹具 fr-a/fr-b 各 1 条 + 新增 250 条（AllAccounts 全可见）
+	wantTotal := int64(extra + 2)
 
 	page1, total1, err := svc.ListScoped(ctx, scope, "", "", 0, 1, 100)
 	if err != nil {
