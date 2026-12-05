@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
@@ -25,7 +26,7 @@ func TestRetentionCleaner_TenantPolicyUsesBoundTenant(t *testing.T) {
 	database := setupRetentionSvcTestDB(t)
 	retentionTenantMode(t, tenant.ModeOn, []uint{2001, 2002})
 	now := time.Now().Truncate(time.Microsecond)
-	rows := []svcProbeA{
+	rows := []model.APILog{
 		{ID: 1, TenantID: 2001, CreatedAt: now.AddDate(0, 0, -10)},
 		{ID: 2, TenantID: 2001, CreatedAt: now.AddDate(0, 0, -3)},
 		{ID: 3, TenantID: 2002, CreatedAt: now.AddDate(0, 0, -10)},
@@ -38,7 +39,7 @@ func TestRetentionCleaner_TenantPolicyUsesBoundTenant(t *testing.T) {
 	}
 	var reads []uint
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
-		Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", DefaultDays: 30,
+		Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
 		Days: func(ctx context.Context) int {
 			tenantID, _ := tenant.FromContext(ctx)
 			reads = append(reads, tenantID)
@@ -57,7 +58,7 @@ func TestRetentionCleaner_TenantPolicyUsesBoundTenant(t *testing.T) {
 		t.Fatalf("各租户清理结果错误: %+v", results)
 	}
 	var survivors []uint
-	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&svcProbeA{}).Order("id").Pluck("id", &survivors).Error; err != nil {
+	if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.APILog{}).Order("id").Pluck("id", &survivors).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(survivors, []uint{2, 3}) {
@@ -73,7 +74,7 @@ func TestRetentionCleaner_TenantPolicyDefaultTenantIsBound(t *testing.T) {
 	retentionTenantMode(t, tenant.ModeOff, nil)
 	var reads []uint
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
-		Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", DefaultDays: 30,
+		Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
 		Days: func(ctx context.Context) int {
 			id, _ := tenant.FromContext(ctx)
 			reads = append(reads, id)
@@ -91,7 +92,7 @@ func TestRetentionCleaner_TenantPolicyRejectsUnsafeContext(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			database := setupRetentionSvcTestDB(t)
 			retentionTenantMode(t, tenant.ModeOn, []uint{2001})
-			row := svcProbeA{CreatedAt: time.Now().AddDate(0, 0, -40)}
+			row := model.APILog{CreatedAt: time.Now().AddDate(0, 0, -40)}
 			if err := database.WithContext(tenant.WithTenantID(context.Background(), 2001)).Create(&row).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +115,7 @@ func TestRetentionCleaner_TenantPolicyRejectsUnsafeContext(t *testing.T) {
 			}
 			reads := 0
 			cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
-				Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", DefaultDays: 30,
+				Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
 				Days: func(context.Context) int { reads++; return 30 },
 			}})
 			results := cleaner.RunOnce(ctx)
@@ -122,7 +123,7 @@ func TestRetentionCleaner_TenantPolicyRejectsUnsafeContext(t *testing.T) {
 				t.Fatalf("不安全上下文未在读取策略前拒绝: reads=%d results=%+v", reads, results)
 			}
 			var remaining int64
-			if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&svcProbeA{}).Count(&remaining).Error; err != nil {
+			if err := database.WithContext(tenant.WithSystemScope(context.Background())).Model(&model.APILog{}).Count(&remaining).Error; err != nil {
 				t.Fatal(err)
 			}
 			if remaining != 1 {
@@ -136,11 +137,11 @@ func TestRetentionCleaner_TenantPolicyRejectsInvalidFallback(t *testing.T) {
 	for _, fallback := range []int{0, -1} {
 		database := setupRetentionSvcTestDB(t)
 		retentionTenantMode(t, tenant.ModeOff, nil)
-		if err := database.Create(&svcProbeA{CreatedAt: time.Now().Add(-time.Hour)}).Error; err != nil {
+		if err := database.Create(&model.APILog{CreatedAt: time.Now().Add(-time.Hour)}).Error; err != nil {
 			t.Fatal(err)
 		}
 		cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
-			Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", DefaultDays: fallback,
+			Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: fallback,
 			Days: func(context.Context) int { return 0 },
 		}})
 		results := cleaner.RunOnce(context.Background())
@@ -148,7 +149,7 @@ func TestRetentionCleaner_TenantPolicyRejectsInvalidFallback(t *testing.T) {
 			t.Fatalf("双重无效窗口未拒绝: fallback=%d results=%+v", fallback, results)
 		}
 		var remaining int64
-		if err := database.Model(&svcProbeA{}).Count(&remaining).Error; err != nil || remaining != 1 {
+		if err := database.Model(&model.APILog{}).Count(&remaining).Error; err != nil || remaining != 1 {
 			t.Fatalf("无效窗口删除了记录: remaining=%d err=%v", remaining, err)
 		}
 	}
