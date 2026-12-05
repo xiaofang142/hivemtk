@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// TestImportJobNoSharedAuthState 静态锁：导入授权状态必须按请求构造并随参数传递，
-// 不允许写回共享的 service receiver（控制器全进程共用一个 service 实例）。
 func TestImportJobNoSharedAuthState(t *testing.T) {
 	const file = "customer_import_job.go"
 	raw, err := os.ReadFile(file)
@@ -20,7 +18,6 @@ func TestImportJobNoSharedAuthState(t *testing.T) {
 	}
 	code := goCodeOnly(t, file, raw)
 
-	// 注释里会复盘旧实现的 bug，只扫代码本体；去掉空白以兼容不同的空格风格。
 	compactCode := strings.Join(strings.Fields(code), "")
 	for _, bad := range []string{
 		"s.executeScope=",
@@ -46,8 +43,6 @@ func TestImportJobNoSharedAuthState(t *testing.T) {
 	}
 }
 
-// importScopeFuncBody 返回 code 中 CustomerImportJobService.<name> 的源码体
-// （从 func 声明起，到下一个 func 声明前），用于把判据限定在具体方法里。
 func importScopeFuncBody(t *testing.T, code, name string) string {
 	t.Helper()
 	prefix := "func (s *CustomerImportJobService) " + name + "("
@@ -63,12 +58,9 @@ func importScopeFuncBody(t *testing.T, code, name string) string {
 	return code[start : start+len(prefix)+end]
 }
 
-// TestImportJobConcurrentScope 行为锁：两个不同 scope/actor 的 guard 交错执行，
-// 每行校验结果只能取决于该 guard 自己的参数，不能互相覆盖。checkRow 在不带
-// company_id 的行上只走纯函数权限判断（AllowsWrite/CanAccess），无需测试库。
 func TestImportJobConcurrentScope(t *testing.T) {
 	ctx := context.Background()
-	perm := NewCustomerPermissionService() // 只读共享，用来放大“串台”风险
+	perm := NewCustomerPermissionService()
 
 	scopeA := CustomerDataScope{UserID: 7, RestrictedAccounts: true, AccountIDs: []string{"acct-a"}}
 	scopeB := CustomerDataScope{UserID: 8, RestrictedAccounts: true, AccountIDs: []string{"acct-b"}}

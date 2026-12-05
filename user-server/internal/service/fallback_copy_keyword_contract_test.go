@@ -7,11 +7,6 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// 降级/兜底文案是发给客户看的，其中「…」形式的转人工暗号必须真的能被转人工关键词表识别：
-// 客户照文案回复一个匹配器不认的词（例如裸「人工」，表里只有「转人工」「人工客服」等），
-// veto 不会触发、会话不会锁给人工，兜底回复反而把客户关在死路里。
-// 文案（llm 包的两个池 + 本包 emptyReplyFallback）与关键词表（本包 NLPKeywords）分处两包，
-// llm 反向 import service 会成环，所以守护只能站在这里、跨包取文案。
 func TestFallbackCopy_HandoffKeywordIsMatchable(t *testing.T) {
 	copySamples := collectFallbackCopies(t)
 
@@ -38,8 +33,6 @@ func TestFallbackCopy_HandoffKeywordIsMatchable(t *testing.T) {
 	}
 }
 
-// TestFallbackCopy_ScenarioPoolsAreFullySampled 采样的自证：轮换池里每一条都得被取到，
-// 否则「所有文案都过判据」可能只测了池子第一格。
 func TestFallbackCopy_ScenarioPoolsAreFullySampled(t *testing.T) {
 	cases := []struct {
 		scenario llm.DispatchScenario
@@ -73,7 +66,6 @@ func collectFallbackCopies(t *testing.T) []string {
 		llm.ScenarioLongSummary,
 		llm.ScenarioHighQuality,
 		llm.ScenarioLowCost,
-		// 未知场景走通用池，是线上最常见的降级出口
 		llm.DispatchScenario("unknown_scenario"),
 	}
 	seen := map[string]struct{}{}
@@ -91,7 +83,6 @@ func collectFallbackCopies(t *testing.T) []string {
 	return out
 }
 
-// quotedTokens 取出文案里所有「…」内的片段（中文引号成对出现；未闭合的按到行尾截）。
 func quotedTokens(s string) []string {
 	var tokens []string
 	for {

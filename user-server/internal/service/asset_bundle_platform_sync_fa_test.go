@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/platform"
 )
 
-// faSyncPlatformClient 可编程平台客户端，携带审核意见用于验证「保留最新平台响应」。
 type faSyncPlatformClient struct {
 	status    string
 	note      string
@@ -31,7 +30,6 @@ func (f *faSyncPlatformClient) UploadVersion(int64, string, string, []byte) erro
 	return nil
 }
 
-// faSyncRepo 在第 failOnCall 次 UpdatePlatformRef 注入写失败，其余透传。
 type faSyncRepo struct {
 	*mockAssetBundleRepo
 	failOnCall int
@@ -73,12 +71,11 @@ func faAssertStale(t *testing.T, err error, wantStatus, wantNote, wantLocal stri
 	return stale
 }
 
-// ① approved 幂等分支：本地投影写失败 → typed error，DB 仍旧状态。
 func TestFAAssetSubmitApprovedWriteFailureStale(t *testing.T) {
 	repo := &faSyncRepo{mockAssetBundleRepo: newMockAssetBundleRepo(), failOnCall: 1}
 	bundle := submitGateBundle("fa_sync_approved")
 	bundle.PlatformAssetID = 9001
-	bundle.PlatformStatus = "pending" // 本地旧投影
+	bundle.PlatformStatus = "pending"
 	fake := &faSyncPlatformClient{status: "approved", note: "审核通过"}
 	svc := faNewSyncService(t, fake, bundle, repo)
 
@@ -91,7 +88,6 @@ func TestFAAssetSubmitApprovedWriteFailureStale(t *testing.T) {
 	}
 }
 
-// ② pending 幂等分支：写失败同样显式未同步。
 func TestFAAssetSubmitPendingWriteFailureStale(t *testing.T) {
 	repo := &faSyncRepo{mockAssetBundleRepo: newMockAssetBundleRepo(), failOnCall: 1}
 	bundle := submitGateBundle("fa_sync_pending")
@@ -104,7 +100,6 @@ func TestFAAssetSubmitPendingWriteFailureStale(t *testing.T) {
 	faAssertStale(t, err, "pending", "审核中", "draft")
 }
 
-// ③ 送审后回程落库失败（首次提交）：draft ID 落库成功，第 2 次写失败 → typed error。
 func TestFAAssetSubmitPostSubmitWriteFailureStale(t *testing.T) {
 	repo := &faSyncRepo{mockAssetBundleRepo: newMockAssetBundleRepo(), failOnCall: 2}
 	bundle := submitGateBundle("fa_sync_post_submit")
@@ -118,7 +113,6 @@ func TestFAAssetSubmitPostSubmitWriteFailureStale(t *testing.T) {
 	faAssertStale(t, err, "pending", "已受理", "")
 }
 
-// ④ 刷新落库失败：返回 stale 本地 bundle + typed error，DB 仍旧状态。
 func TestFAAssetSubmitRefreshWriteFailureStale(t *testing.T) {
 	repo := &faSyncRepo{mockAssetBundleRepo: newMockAssetBundleRepo(), failOnCall: 1}
 	bundle := submitGateBundle("fa_sync_refresh")
@@ -138,7 +132,6 @@ func TestFAAssetSubmitRefreshWriteFailureStale(t *testing.T) {
 	}
 }
 
-// ⑤ 重试成功：故障清除后刷新正常落库，平台实态与本地投影一致。
 func TestFAAssetSubmitRefreshRetrySucceeds(t *testing.T) {
 	repo := &faSyncRepo{mockAssetBundleRepo: newMockAssetBundleRepo(), failOnCall: 1}
 	bundle := submitGateBundle("fa_sync_retry")
@@ -150,7 +143,6 @@ func TestFAAssetSubmitRefreshRetrySucceeds(t *testing.T) {
 	if _, err := svc.RefreshPlatformStatus(context.Background(), bundle.ID); err == nil {
 		t.Fatal("首次刷新写失败应返回 typed error")
 	}
-	// 清除故障注入后重试。
 	repo.failOnCall = 0
 	got, err := svc.RefreshPlatformStatus(context.Background(), bundle.ID)
 	if err != nil {

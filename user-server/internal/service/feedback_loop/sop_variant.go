@@ -4,7 +4,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// SOPGraphMutatorForExperiment 返回实验标签对应的图变异器（纯函数，不可变入参）
 func SOPGraphMutatorForExperiment(experimentTag string) func(graph model.JSONMap) model.JSONMap {
 	return func(graph model.JSONMap) model.JSONMap {
 		return mutateSOPGraph(graph, experimentTag)
@@ -228,10 +227,6 @@ func mutateSOPGraph(graph model.JSONMap, experimentTag string) model.JSONMap {
 	return out
 }
 
-// SOPGraphMutatorForNodePrompt 返回将指定节点 prompt 替换为 newPrompt 的图变异器
-//
-// 用于 prompt_rewrite 建议：优先精确匹配 nodeID；找不到时回退首个 llm/message 节点。
-// 两者都不可得时返回 nil（降级原样克隆，由 gate 验证门兜底）。
 func SOPGraphMutatorForNodePrompt(nodeID, newPrompt string) func(graph model.JSONMap) model.JSONMap {
 	return func(graph model.JSONMap) model.JSONMap {
 		if graph == nil || newPrompt == "" {
@@ -299,10 +294,6 @@ func SOPGraphMutatorForNodePrompt(nodeID, newPrompt string) func(graph model.JSO
 	}
 }
 
-// ExtractNodePrompt 从 SOPGraph 中提取指定节点的当前 prompt
-//
-// 优先精确匹配 nodeID；找不到时回退首个 llm/message 节点。
-// 返回 ok=false 表示图中无可用 prompt（调用方应 fail-closed，不得用建议文本顶替）。
 func ExtractNodePrompt(graph model.JSONMap, nodeID string) (string, bool) {
 	if graph == nil {
 		return "", false
