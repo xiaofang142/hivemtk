@@ -27,7 +27,7 @@ func newFrontendURLParamFixture(t *testing.T) *ConfigParamService {
 
 func TestGetFrontendBaseURL_TieredPriority(t *testing.T) {
 	svc := newFrontendURLParamFixture(t)
-	ctx := context.Background() {
+	ctx := context.Background()
 	t.Setenv("FRONTEND_URL", "https://env.example.com")
 	if err := svc.UpdateValue(ctx, "urls", "frontend_url", "https://param.example.com", 1); err != nil {
 		t.Fatalf("改 urls.frontend_url 失败：%v", err)
