@@ -26,7 +26,6 @@ func setupBridgeWhitelistForTest(t *testing.T, channels ...string) {
 
 func TestDeliverBridgeOutbound_DirectToOutbox(t *testing.T) {
 	setupBridgeWhitelistForTest(t, "douyin")
-	// NewTestDB 自动 SetTestDB；无参构造经全局 GetDB 拿到本用例的库。
 	testutil.NewTestDB(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
 	SetGlobalInboxIngressService(svc)
@@ -87,8 +86,6 @@ func TestDeliverBridgeOutbound_DirectToOutbox(t *testing.T) {
 	}
 }
 
-// TestDeliverBridgeOutbound_RejectsPlaceholderAccount 验证 S2 修复：
-// 占位账号 `<channel>-unknown` 主动外联时直接拒绝，不污染 outbox 队列。
 func TestDeliverBridgeOutbound_RejectsPlaceholderAccount(t *testing.T) {
 	setupBridgeWhitelistForTest(t, "douyin")
 	testutil.NewTestDB(t, &model.MessageHub{})
@@ -113,7 +110,6 @@ func TestDeliverBridgeOutbound_RejectsPlaceholderAccount(t *testing.T) {
 	}
 }
 
-// TestDeliverBridgeOutbound_RejectsUnsupportedChannel 验证：非白名单渠道直接拒绝。
 func TestDeliverBridgeOutbound_RejectsUnsupportedChannel(t *testing.T) {
 	testutil.NewTestDB(t, &model.MessageHub{})
 	svc := NewInboxIngressService()
@@ -127,8 +123,6 @@ func TestDeliverBridgeOutbound_RejectsUnsupportedChannel(t *testing.T) {
 	}
 }
 
-// TestDeliverBridgeOutbound_NotReady 验证：未装配（globalInboxIngressService == nil）时
-// 即使携带旧上下文证据，也先因缺持久授权来源而拒绝。
 func TestDeliverBridgeOutbound_NotReady(t *testing.T) {
 	prev := GlobalInboxIngressService()
 	defer SetGlobalInboxIngressService(prev)
@@ -143,9 +137,6 @@ func TestDeliverBridgeOutbound_NotReady(t *testing.T) {
 	requireSubmitDenial(t, err, "capability_storage_unavailable")
 }
 
-// TestSetBridgeChannels_SingleSource B-5 白名单单源化回归：
-// service 包不再手工维护渠道清单，白名单完全由 SetBridgeChannels（bridge init 从
-// channelgw.Default 注入）决定；空注入必须被忽略以防误清空。
 func TestSetBridgeChannels_SingleSource(t *testing.T) {
 	setupBridgeWhitelistForTest(t, "douyin", "xianyu")
 
