@@ -42,9 +42,6 @@ const (
 	MerchantPKCES256 MerchantPKCE = "S256"
 )
 
-// MerchantOAuthContract comes from trusted connector configuration in the caller's tenant context.
-// Version must change when a security-relevant adapter setting changes, including client secrets.
-// Scopes are the exact grant this adapter may request and store.
 type MerchantOAuthContract struct {
 	Provider, Version                            string
 	AuthorizationEndpoint, RedirectURI, ClientID string
@@ -60,8 +57,6 @@ type MerchantOAuthExchange struct {
 	ContractVersion string `json:"-"`
 }
 
-// MerchantOAuthGrant must contain the shop and scopes verified through server-side provider calls.
-// OAuth request data or unverified callback parameters do not prove either field.
 type MerchantOAuthGrant struct {
 	Provider, ShopID string    `json:"-"`
 	Scopes           []string  `json:"-"`
@@ -169,7 +164,7 @@ func merchantContractKey(c MerchantOAuthContract) string {
 
 func merchantRandom() string {
 	var nonce [32]byte
-	_, _ = rand.Read(nonce[:]) // Go guarantees a complete fill or process termination.
+	_, _ = rand.Read(nonce[:])
 	return base64.RawURLEncoding.EncodeToString(nonce[:])
 }
 
@@ -255,8 +250,6 @@ func (s *merchantConnectionService) Complete(ctx context.Context, actor uint, in
 	}
 	grant, err := exchangeMerchantCredential(ctx, provider, contract, input.Code, claim)
 	if err != nil {
-		// Keep the one-time claim consumed. Attempt failure is best-effort on request cancellation;
-		// the persisted expiry still makes the attempt unusable and visible as expired.
 		_ = s.repo.Finish(ctx, claim, nil)
 		return out, err
 	}
