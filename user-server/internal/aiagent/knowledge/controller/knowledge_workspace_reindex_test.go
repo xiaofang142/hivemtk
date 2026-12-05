@@ -15,6 +15,7 @@ import (
 	knowledgemodel "hivemtk-user/internal/aiagent/knowledge/model"
 	"hivemtk-user/internal/aiagent/knowledge/repository"
 	knowledgesvc "hivemtk-user/internal/aiagent/knowledge/service"
+	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenancyidx"
 	"hivemtk-user/internal/pkg/tenant"
@@ -33,7 +34,7 @@ type reindexControllerFixture struct {
 	ctx       context.Context
 }
 
-func setupReindexControllerFixture(t *testing.T, withFailingDocument bool) *reindexControllerFixture {
+func setupReindexControllerFixture(t *testing.T, withFailingDocument bool, embeddingServices ...*llm.EmbeddingService) *reindexControllerFixture {
 	t.Helper()
 	dsn := os.Getenv("FA12_PG_DSN")
 	if dsn == "" {
@@ -99,10 +100,14 @@ func setupReindexControllerFixture(t *testing.T, withFailingDocument bool) *rein
 		}
 	}
 
-	svc := knowledgesvc.NewKnowledgeServiceWithDeps(knowledgesvc.KnowledgeServiceDeps{
+	dependencies := knowledgesvc.KnowledgeServiceDeps{
 		RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db),
 		ChunkRepo: repository.NewKnowledgeChunkRepository(db),
-	})
+	}
+	if len(embeddingServices) > 0 {
+		dependencies.EmbeddingService = embeddingServices[0]
+	}
+	svc := knowledgesvc.NewKnowledgeServiceWithDeps(dependencies)
 	ctrl := &KnowledgeWorkspaceController{kbService: svc}
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -110,7 +115,6 @@ func setupReindexControllerFixture(t *testing.T, withFailingDocument bool) *rein
 	return &reindexControllerFixture{router: router, db: db, productID: productID, ctx: ctx}
 }
 
-// 产品重建遇到单篇失败时 controller 必须返回错误，而非 task-started/success。
 func TestRebuildProductIndex_ReturnsFailureWhenDocumentReindexFails(t *testing.T) {
 	fixture := setupReindexControllerFixture(t, true)
 	req := httptest.NewRequest(http.MethodPost, "/products/"+fixture.productID+"/rebuild-index", nil).
@@ -139,7 +143,6 @@ func TestRebuildProductIndex_ReturnsFailureWhenDocumentReindexFails(t *testing.T
 	}
 }
 
-// 空产品全部处理完成后 controller 才能返回 200 和完成文案。
 func TestRebuildProductIndex_ReturnsSuccessAfterCompletion(t *testing.T) {
 	fixture := setupReindexControllerFixture(t, false)
 	req := httptest.NewRequest(http.MethodPost, "/products/"+fixture.productID+"/rebuild-index", nil).

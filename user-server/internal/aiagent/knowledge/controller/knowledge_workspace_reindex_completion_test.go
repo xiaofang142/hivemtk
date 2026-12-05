@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// 记录真正发送 200 时的数据库终态，避免只靠 goroutine 调度时机判断是否提前成功。
 type reindexCompletionWriter struct {
 	*httptest.ResponseRecorder
 	completed func() bool
@@ -26,9 +26,7 @@ func (w *reindexCompletionWriter) WriteHeader(code int) {
 	w.ResponseRecorder.WriteHeader(code)
 }
 
-// 非空产品受控 embedding 未完成前不得返回 success；发出 200 时必须已有可查询 indexed 终态。
 func TestRebuildProductIndex_NonemptyWaitsForEmbeddingCompletion(t *testing.T) {
-	f := setupReindexControllerFixture(t, false)
 	started, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,17 +37,17 @@ func TestRebuildProductIndex_NonemptyWaitsForEmbeddingCompletion(t *testing.T) {
 		})
 	}))
 	t.Cleanup(provider.Close)
+	embeddingService := llm.NewEmbeddingServiceWithConfig(&llm.EmbeddingConfig{
+		BaseURL: provider.URL, APIType: "openai", Model: "synthetic", Dimension: 1024,
+		AllowFallback: false, MaxRetries: 1, RequestTimeout: 10,
+	})
+	f := setupReindexControllerFixture(t, false, embeddingService)
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	// 此 fixture 的专属 schema 内补 text-backed vector；不安装扩展或修改业务库。
 	fixtureDDL := f.db.WithContext(tenant.WithSystemScope(f.ctx))
 	if err := fixtureDDL.Exec(`CREATE DOMAIN vector AS text`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := fixtureDDL.Exec(`ALTER TABLE knowledge_chunks ADD COLUMN embedding text, ADD COLUMN embed_status text`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.WithContext(f.ctx).Model(&model.RagProduct{}).Where("id = ?", f.productID).
-		Updates(map[string]any{"emb_base_url": provider.URL, "emb_model": "synthetic", "emb_dimension": 1024}).Error; err != nil {
 		t.Fatal(err)
 	}
 	doc := model.KnowledgeDocument{TenantID: 413, ProductID: f.productID, Title: "controlled completion", Metadata: "{}"}
