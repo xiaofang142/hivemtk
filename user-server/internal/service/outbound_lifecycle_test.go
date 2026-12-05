@@ -171,7 +171,6 @@ func lifecycleSourceHub() *model.MessageHub {
 	}
 }
 
-// canonical pending 行必须在 sender 网络调用前存在，并且发送成功后只结算同一行。
 func TestSendOutbound_LifecyclePersistsBeforeTransportAndSettlesSameRow(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -215,7 +214,6 @@ func TestSendOutbound_LifecyclePersistsBeforeTransportAndSettlesSameRow(t *testi
 	}
 }
 
-// 持久化准备失败必须 fail-closed，sender 一次都不能被调用。
 func TestSendOutbound_LifecyclePrepareFailureBlocksTransport(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -316,7 +314,6 @@ func TestSendOutbound_DoesNotConsumeReplyBatchWhenCanonicalBeginFails(t *testing
 	}
 }
 
-// 可重试失败只把同一 canonical 行改回 pending；再次投递复用 correlation 与行 ID。
 func TestSendOutbound_LifecycleRetryReusesIdentity(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -346,7 +343,6 @@ func TestSendOutbound_LifecycleRetryReusesIdentity(t *testing.T) {
 	}
 }
 
-// unknown 是独立终态，不能当成 sent，也不能自动进入重试。
 func TestSendOutbound_LifecycleUnknownDoesNotBecomeSuccess(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -369,7 +365,6 @@ func TestSendOutbound_LifecycleUnknownDoesNotBecomeSuccess(t *testing.T) {
 	}
 }
 
-// 分块/多 artifact 只产生一条逻辑回复行，回执逐项保留。
 func TestSendOutbound_LifecycleChunkReceiptsDoNotDuplicateRows(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -395,7 +390,6 @@ func TestSendOutbound_LifecycleChunkReceiptsDoNotDuplicateRows(t *testing.T) {
 	}
 }
 
-// 人工回复必须显式落 origin=human，不能沿用 AI 默认值。
 func TestSendOutbound_LifecycleHumanOrigin(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	store := newLifecycleStoreStub()
@@ -415,7 +409,6 @@ func TestSendOutbound_LifecycleHumanOrigin(t *testing.T) {
 	}
 }
 
-// claim 未取得的 false,nil 只能表示未投递，不能被调用方解释为成功。
 func TestSendOutbound_LifecycleClaimFalseNilIsNotSuccess(t *testing.T) {
 	defer DisableAIQuietHoursForTest(true)()
 	const eventID = "evt-lifecycle-claimed"

@@ -26,7 +26,6 @@ type CustomerRFMCron struct {
 	startOnce sync.Once
 }
 
-// NewCustomerRFMCron 构造（svc 为 nil 时使用全局默认构造）
 func NewCustomerRFMCron(svc *CustomerRFMService) *CustomerRFMCron {
 	if svc == nil {
 		svc = NewCustomerRFMService()
@@ -38,7 +37,6 @@ func NewCustomerRFMCron(svc *CustomerRFMService) *CustomerRFMCron {
 	}
 }
 
-// Start 启动每日调度（幂等：重复调用仅启动一次）
 func (c *CustomerRFMCron) Start(ctx context.Context) {
 	c.startOnce.Do(func() {
 		c.wg.Add(1)
@@ -47,7 +45,6 @@ func (c *CustomerRFMCron) Start(ctx context.Context) {
 	})
 }
 
-// Stop 停止（幂等：重复调用安全返回；会中断进行中的退避等待）
 func (c *CustomerRFMCron) Stop(_ context.Context) {
 	select {
 	case <-c.stop:
@@ -71,9 +68,6 @@ func (c *CustomerRFMCron) loop(ctx context.Context) {
 			timer.Stop()
 			return
 		case <-timer.C:
-			// 模块闸（FR-5.6，派发时刻判定）：customer 模块在本实例上
-			// 对任一租户可用才跑；""/未映射/DB 错误都会放行（fail-open），
-			// 见 module_runtime_filter.go 文件头。
 			if !AllowWorker(context.Background(), "customer_rfm") {
 				logger.Info("[CustomerRFMCron] customer 模块无任何租户开通，跳过本轮 RFM 调度")
 				continue
@@ -121,7 +115,6 @@ func (c *CustomerRFMCron) computeOnce(ctx context.Context) (count int, err error
 	fn := c.computeFn
 	if fn == nil {
 		fn = func(ctx context.Context) (int, error) {
-			// 租户扇出（specs/001-saas-multi-tenant T020）：RFM 全量重算按租户隔离执行
 			n, err := tenant.Fanout(ctx, nil, func(ctx context.Context, _ uint) (int64, error) {
 				nn, e := c.svc.ComputeAll(ctx, 0)
 				return int64(nn), e

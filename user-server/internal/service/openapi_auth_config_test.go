@@ -9,7 +9,6 @@ import (
 	"hivemtk-user/internal/secrets"
 )
 
-// F-S166-01 回归：常见凭据拼写与嵌套 headers/数组必须一并加密、解密、掩码。
 func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 	secrets.ResetForTest()
 	t.Cleanup(secrets.ResetForTest)
@@ -85,7 +84,6 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 	headerEntry, _ := headerList[0].(map[string]any)
 	assertCipher("headers_list[0].Authorization", nestedString(t, headerEntry, "Authorization"))
 
-	// 非凭据键不得误伤。
 	if got := nestedString(t, cfg, "url"); got != "https://example.com/export" {
 		t.Errorf("url 被误改: %q", got)
 	}
@@ -105,7 +103,6 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 		t.Errorf("headers.Accept 被误改: %q", got)
 	}
 
-	// 再加密一次必须幂等：已是密文的字段不得被二次加密。
 	if err := svc.encryptAuthConfig(context.Background(), src); err != nil {
 		t.Fatalf("二次加密失败: %v", err)
 	}
@@ -113,7 +110,6 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 		t.Errorf("二次加密改变了 access_token 密文: %q", got)
 	}
 
-	// 内部解密：所有疑似凭据字段都要还原成明文，否则请求会带密文发出去。
 	decrypted := decryptAuthConfig(src.AuthConfig)
 	for name, secret := range plain {
 		if !strings.Contains(decrypted, secret) {
@@ -121,7 +117,6 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 		}
 	}
 
-	// 出参掩码：解密后的明文不得回显。
 	masked := model.MaskAuthConfig(decrypted)
 	for name, secret := range plain {
 		if strings.Contains(masked, secret) {
@@ -133,7 +128,6 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 	}
 }
 
-// 前端把 GET 到的嵌套掩码串原样 PUT 回来时，必须从库中同一路径恢复密文。
 func TestOpenAPIMergeMaskedAuthConfigRestoresNestedCredentials(t *testing.T) {
 	existing := `{
 		"access_token": "enc:v1:old-access-cipher",
@@ -173,7 +167,6 @@ func TestOpenAPIMergeMaskedAuthConfigRestoresNestedCredentials(t *testing.T) {
 		t.Errorf("非凭据键应允许覆盖，实际 %q", got)
 	}
 
-	// 显式传入的新明文凭据不能被旧密文覆盖。
 	out = mergeMaskedAuthConfig(existing, `{"api_key": "brand-new-api-key-value"}`)
 	if got := nestedString(t, parseJSONField(out), "api_key"); got != "brand-new-api-key-value" {
 		t.Errorf("新凭据应覆盖旧值，实际 %q", got)
