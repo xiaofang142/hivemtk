@@ -8,12 +8,10 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// AssetBundleWeavePortAdapter 适配 AssetBundleService → portcontract.AssetBundleWeavePort
 type AssetBundleWeavePortAdapter struct {
 	svc *AssetBundleService
 }
 
-// NewAssetBundleWeavePortAdapter 构造
 func NewAssetBundleWeavePortAdapter(svc *AssetBundleService) *AssetBundleWeavePortAdapter {
 	if svc == nil {
 		return &AssetBundleWeavePortAdapter{svc: nil}
@@ -21,10 +19,6 @@ func NewAssetBundleWeavePortAdapter(svc *AssetBundleService) *AssetBundleWeavePo
 	return &AssetBundleWeavePortAdapter{svc: svc}
 }
 
-// WeaveForRequest 实现 portcontract.AssetBundleWeavePort
-//
-// 把 portcontract.WeaveRequestPort 转换为 service.WeaveInput，
-// 调用 svc.WeaveForRequest 完成织布
 func (a *AssetBundleWeavePortAdapter) WeaveForRequest(ctx context.Context, in portcontract.WeaveRequestPort) ([]model.AssetBundleMessage, error) {
 	if a == nil || a.svc == nil {
 		return nil, errors.New("asset bundle weave port adapter not configured")
@@ -63,22 +57,18 @@ func (a *AssetBundleWeavePortAdapter) WeaveForRequest(ctx context.Context, in po
 
 var _ portcontract.AssetBundleWeavePort = (*AssetBundleWeavePortAdapter)(nil)
 
-// KnowledgeSearchPortAdapter 适配 KnowledgeBaseService → portcontract.KnowledgeSearchPort
 type KnowledgeSearchPortAdapter struct {
 	svc KnowledgeSearcher
 }
 
-// KnowledgeSearcher 抽象 KnowledgeBaseService 的 Search 方法（避免硬依赖）
 type KnowledgeSearcher interface {
 	Search(ctx context.Context, query string, topK int) ([]portcontract.RAGDocumentPort, error)
 }
 
-// NewKnowledgeSearchPortAdapter 构造
 func NewKnowledgeSearchPortAdapter(svc KnowledgeSearcher) *KnowledgeSearchPortAdapter {
 	return &KnowledgeSearchPortAdapter{svc: svc}
 }
 
-// Search 实现 portcontract.KnowledgeSearchPort
 func (a *KnowledgeSearchPortAdapter) Search(ctx context.Context, query string, topK int) ([]portcontract.RAGDocumentPort, error) {
 	if a == nil || a.svc == nil {
 		return nil, errors.New("knowledge search port adapter not configured")
