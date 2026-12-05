@@ -2,12 +2,6 @@ package service
 
 import "testing"
 
-// TestContentHashMsgIDCrossLanguageContract 守护「跨语言哈希契约（最高优先级）」：
-// Go 端 ContentHashMsgID 必须与前端 types.js::contentHash 逐字节一致，否则所有
-// 桥接回环去重 / AI 自回显拦截 / 消息幂等去重都会对中文内容静默失效。
-//
-// 契约：FNV-1a 32 位，输入 = channel + "|" + trim(content)（UTF-8 字节），
-// 输出 = "mh:" + 8 位小写 hex。conversationID 严禁进入哈希输入。
 func TestContentHashMsgIDCrossLanguageContract(t *testing.T) {
 	const anchor = "mh:00550fed"
 
@@ -42,8 +36,6 @@ func TestContentHashMsgIDCrossLanguageContract(t *testing.T) {
 	}
 }
 
-// TestContentHashWithSenderDistinguishesSender 守护「客户复述 AI 原话」与「AI 自回显」的区分：
-// 同内容不同发送者必须产出不同指纹。
 func TestContentHashWithSenderDistinguishesSender(t *testing.T) {
 	base := ContentHashWithSender("douyin", "customer_123", "你好")
 	self := ContentHashWithSender("douyin", "account_abc", "你好")

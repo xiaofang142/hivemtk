@@ -12,11 +12,6 @@ import (
 
 func setupMergeTestDB(t *testing.T) repository.CustomerRepository {
 	t.Helper()
-	// 以下模型全部为 MergeCustomers 事务实际改写的表，缺一即整笔事务回滚：
-	//   customers / customer_sessions / customer_events（主档与事件）
-	//   customer_channels / customer_do_not_contact / csat_surveys / clues /
-	//   script_exposure_logs（ReassignOneID 家族，见 service/customer.go:346-383）
-	//   operation_logs（合并审计日志）
 	database := testutil.NewTestDB(t,
 		&model.Customer{},
 		&model.CustomerSession{},
@@ -32,7 +27,6 @@ func setupMergeTestDB(t *testing.T) repository.CustomerRepository {
 	return repo
 }
 
-// TestMergeCustomers_KeepsPrimaryUnifiedID 回归：合并严禁重算主档案 OneID（核心不变量）
 func TestMergeCustomers_KeepsPrimaryUnifiedID(t *testing.T) {
 	repo := setupMergeTestDB(t)
 	ctx := context.Background()
@@ -87,7 +81,6 @@ func TestMergeCustomers_KeepsPrimaryUnifiedID(t *testing.T) {
 	}
 }
 
-// TestMergeCustomers_SessionReassign 回归：合并后会话按 OneID 聚合到主档案
 func TestMergeCustomers_SessionReassign(t *testing.T) {
 	repo := setupMergeTestDB(t)
 	ctx := context.Background()
@@ -121,7 +114,6 @@ func TestMergeCustomers_SessionReassign(t *testing.T) {
 	}
 }
 
-// TestFindByIdentity_Xiaohongshu 回归：FindByIdentity 应能通过小红书 ID 识别客户
 func TestFindByIdentity_Xiaohongshu(t *testing.T) {
 	repo := setupMergeTestDB(t)
 	ctx := context.Background()

@@ -1,13 +1,5 @@
 package service
 
-// T-P1-0197 / F-S093-01 回归：OpenAPI 数据源更新必须绑定产品归属。
-//
-// 坑：UpdateSource 只按 id 取行，patch 里也没有产品归属校验。同租户任意用户
-// 只要拿到 id（列表/枚举很容易拿到），就能把别的产品的数据源端点与认证材料
-// 改成自己控制的地址，后续同步即把外部数据投进那个产品的知识库。
-// 修法：patch 增加可选 ProductID，由 controller 从 query 显式声明；service
-// 在写库前比对库中 product_id，不一致直接拒绝。
-
 import (
 	"context"
 	"strings"
@@ -17,7 +9,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// fakeOpenAPISourceRepo 嵌入真实仓储补齐其余方法，只替换本用例关心的读写入口。
 type fakeOpenAPISourceRepo struct {
 	knowledgerepo.KnowledgeOpenAPIRepository
 	existing *model.KnowledgeOpenAPISource
