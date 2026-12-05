@@ -1,38 +1,7 @@
 #!/usr/bin/env node
-// HiveBridge 安装链执行器（本机，无 CI 依赖）
-//
-// 覆盖「租户侧」的完整动作：拿到 zip -> 解压 -> 装进本机 Chrome 加载目录 ->
-// 重新加载。发布链（publish.mjs）是「构建 -> 安装」；本脚本是「下载/取包 ->
-// 安装」，两者共用 scripts/lib/ego-browser.mjs 的重载能力。
-//
-// 用法：
-//   node scripts/install-extension.mjs --zip release/hivebridge-1.3.0.zip
-//   node scripts/install-extension.mjs --dir /path/to/unpacked
-//   node scripts/install-extension.mjs --download          # 从用户端页面下载（需平台已上架）
-//   node scripts/install-extension.mjs --zip <zip> --dry-run
-//
-// 三种取包来源（互斥，必选其一）：
-//   --zip <path>   本地 zip（npm run release 产物，或从用户端页面下载回来的）
-//   --dir <path>   已解压目录（根目录直接是 manifest.json）
-//   --download     ego-browser 打开用户端「桥接扩展安装包」页，点下载按钮，
-//                  download.saveAs() 存成 zip 再走后续流程。
-//                  前提：平台运营已把 browser_extension 资产上架——当前线上
-//                  该页显示「当前部署未接入平台，或平台尚未上架桥接扩展包」，
-//                  没有下载按钮，脚本会明确报这个错并退出（不是脚本坏）。
-//
-// 安装策略（关键）：
-//   - 目标加载目录 = HIVEBRIDGE_LOAD_DIR > ~/.hivebridge-publish.json.loadDir
-//   - 该目录**已被 Chrome 登记**（路径不变 => 扩展 ID 不变 => chrome.storage 不丢）
-//     => 直接 rsync 覆盖 + ego-browser 重新加载，全自动，无任何人工步骤。
-//   - 该目录尚不存在（全新机器）=> 解压就位后调「加载未打包的扩展程序」。
-//     这一步**无法全自动**：Chrome 对 CDP 合成点击不弹文件选择器
-//     （实测 waitForFileChooser 8s 超时），macOS 原生目录面板也不受 CDP
-//     键盘控制。脚本会点开按钮并尝试接管 chooser，失败则打印一次性人工
-//     三步指引（点按钮 / 选目录 / 点打开），之后所有版本更新都回到全自动。
-
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, mkdirSync, rmSync, cpSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, cpSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reloadExtension, tryLoadUnpacked } from './lib/ego-browser.mjs';
@@ -61,77 +30,81 @@ const fail = (s) => {
 const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
 const extName = manifest.name;
 
-// ---------------------------------------------------------------------------
-// 加载目录解析（与 publish.mjs 同源，两边必须一致）
-// ---------------------------------------------------------------------------
-function resolveLoadDir() {
-  const env = process.env.HIVEBRIDGE_LOAD_DIR;
-  if (env) return env;
-  const cfgPath = resolve(homedir(), '.hivebridge-publish.json');
-  if (existsSync(cfgPath)) {
-    try {
-      const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
-      if (cfg && cfg.loadDir) return cfg.loadDir;
-    } catch {
-      /* 配置坏了就当没有，走下面的报错 */
-    }
-  }
-  fail(
-    '未配置 Chrome 加载目录。设置环境变量 HIVEBRIDGE_LOAD_DIR，或在 ' +
-      `${cfgPath} 写 { "loadDir": "/绝对/路径" }。\n` +
-      '   查看方法：chrome://extensions -> HiveBridge 卡片「详情」-> 加载来源路径',
-  );
+const cfgPath = resolve(homedir(), '.hivebridge-publish.json');
+let config = {};
+if (existsSync(cfgPath)) {
+  try { config = JSON.parse(readFileSync(cfgPath, 'utf8')); }
+  catch (error) { fail(`读取 ${cfgPath} 失败：${error.message}`); }
 }
-
-const loadDir = resolveLoadDir();
+const configuredLoadDir = process.env.HIVEBRIDGE_LOAD_DIR || config?.loadDir;
+if (typeof configuredLoadDir !== 'string' || !configuredLoadDir) fail(`未配置 Chrome 加载目录：设置 HIVEBRIDGE_LOAD_DIR 或 ${cfgPath} 的 loadDir`);
+const loadDir = resolve(configuredLoadDir.replace(/^~/, homedir()));
+const extensionId = process.env.HIVEBRIDGE_EXTENSION_ID || config?.extensionId || '';
 const alreadyLoaded = existsSync(resolve(loadDir, 'manifest.json'));
+if (alreadyLoaded) {
+  const installedManifest = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8'));
+  if (installedManifest.name !== extName) fail('目标目录的 manifest.name 不一致，拒绝覆盖其他扩展');
+  if (!opt.noReload && !/^[a-p]{32}$/.test(extensionId)) fail(`重载需要有效的 HIVEBRIDGE_EXTENSION_ID 或 ${cfgPath} 的 extensionId`);
+}
 log(`==> 目标加载目录：${loadDir}`);
-log(`==> 该目录${alreadyLoaded ? '已被 Chrome 登记（走覆盖更新，全自动）' : '尚不存在（首次安装，需一次人工点选目录）'}`);
+log(`==> 该目录${alreadyLoaded ? '包含扩展文件（覆盖更新后按明确 ID 重载）' : '没有扩展文件（首次加载需人工确认）'}`);
 
-// ---------------------------------------------------------------------------
-// 1) 取包
-// ---------------------------------------------------------------------------
-let source = null; // { kind: 'zip'|'dir', path }
+let source;
 const sources = [opt.zip && `--zip ${opt.zip}`, opt.dir && `--dir ${opt.dir}`, opt.download && '--download'].filter(Boolean);
 if (sources.length === 0) fail('必须指定取包来源之一：--zip <path> / --dir <path> / --download');
 if (sources.length > 1) fail(`取包来源只能选一个，收到了 ${sources.length} 个：${sources.join('、')}`);
 
-const tmpUnpack = resolve('/tmp', `hivebridge-unpack-${Date.now()}`);
+let tmpUnpack;
 
 if (opt.download) {
-  log(`\n==> [1/4] 从用户端页面下载安装包（ego-browser）`);
-  const resultPath = '/tmp/hivebridge-download-result.json';
-  if (existsSync(resultPath)) rmSync(resultPath);
-  const script = `
-const fs = require('node:fs');
-const RESULT = ${JSON.stringify(resultPath)};
-const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
-(async () => {
-  try {
-    const ts = await taskSpace('hivebridge-install');
-    const p = await ts.page('p1');
-    await p.goto('https://work.xapptool.cn/#/bridge/extension');
-    await p.waitForTimeout(3500);
-    const snap = await p.snapshot({ scope: 'full_page' });
-    const text = typeof snap === 'string' ? snap : JSON.stringify(snap);
-    if (/平台尚未上架桥接扩展包|未接入平台/.test(text)) {
-      await ts.finish({ keep: [] });
-      return write({ ok: false, reason: 'platform-no-asset', text: text.slice(0, 400) });
-    }
-    const m = /(?:button|link) \\[ref=(\\d+)[,\\]]\\s*\\n\\s*text "([^"]*(?:下载|安装包)[^"]*)"/.exec(text);
-    if (!m) { await ts.finish({ keep: [] }); return write({ ok: false, reason: 'download-button-not-found' }); }
-    const dl = p.waitForEvent('download', { timeout: 60000 }).catch((e) => ({ error: String((e && e.message) || e) }));
-    await p.click('ref=' + m[1], { label: m[2] });
-    const d = await dl;
-    if (d && d.error) { await ts.finish({ keep: [] }); return write({ ok: false, reason: 'download-timeout', detail: d.error }); }
-    const out = '/tmp/hivebridge-downloaded.zip';
-    await d.saveAs(out);
-    write({ ok: true, path: out, filename: d.suggestedFilename(), url: d.url() });
-    await ts.finish({ keep: [] });
-  } catch (e) {
-    write({ ok: false, reason: 'exception', detail: String((e && e.stack) || e) });
+  if (opt.dryRun) {
+    log('（dry-run）将从用户端下载、校验并安装扩展，未启动浏览器或修改文件');
+    process.exit(0);
   }
-})();
+  log(`\n==> [1/4] 从用户端页面下载安装包（ego-browser）`);
+  const downloadDirectory = mkdtempSync(resolve(tmpdir(), 'hivebridge-download-'));
+  const resultPath = resolve(downloadDirectory, 'result.json');
+  const downloadPath = resolve(downloadDirectory, 'extension.zip');
+  const script = String.raw`
+const fs = await import('node:fs');
+const RESULT = ${JSON.stringify(resultPath)};
+const OUTPUT = ${JSON.stringify(downloadPath)};
+let spaceId;
+const write = (value) => fs.writeFileSync(RESULT, JSON.stringify({ ...value, spaceId }), { flag: 'wx', mode: 0o600 });
+try {
+    const ts = await taskSpace('hivemtk-online');
+    spaceId = ts.spaceId;
+    const p = ts.page('p1');
+    await p.goto('https://work.xapptool.cn/#/bridge/extension');
+    await p.waitForFunction(() => Boolean(document.querySelector('.el-card:first-child button.el-button--primary')
+      || document.querySelector('.el-card:first-child .el-alert--warning')
+      || /登录|暂无安装包信息/.test(document.body?.innerText || '')), undefined, { timeout: 20000 });
+    const snapshot = await p.snapshot({ scope: 'full_page' });
+    const state = await p.evaluate(() => {
+      const text = document.body?.innerText || '';
+      return {
+        loginPage: /登录/.test(text.slice(0, 200)) && !/桥接扩展安装包/.test(text),
+        warning: document.querySelector('.el-card:first-child .el-alert--warning')?.textContent?.trim() || '',
+        hasDownload: Boolean(document.querySelector('.el-card:first-child button.el-button--primary')),
+      };
+    });
+    if (state.loginPage) write({ ok: false, reason: 'not-logged-in', snapshot });
+    else if (state.warning) write({ ok: false, reason: 'platform-no-asset', detail: state.warning, snapshot });
+    else if (!state.hasDownload) write({ ok: false, reason: 'download-button-not-found', snapshot });
+    else {
+      const pendingDownload = p.waitForEvent('download', { timeout: 60000 }).then(download => ({ download }), error => ({ error: String(error?.message || error) }));
+      await p.click('loc=role:button[name="下载安装包"]', { label: '下载桥接扩展安装包' });
+      const completed = await pendingDownload;
+      if (completed.error) write({ ok: false, reason: 'download-timeout', detail: completed.error, snapshot });
+      else {
+        await completed.download.saveAs(OUTPUT);
+        if (!fs.existsSync(OUTPUT) || fs.statSync(OUTPUT).size === 0) write({ ok: false, reason: 'download-empty', snapshot });
+        else write({ ok: true, path: OUTPUT, filename: completed.download.suggestedFilename(), url: completed.download.url(), snapshot });
+      }
+    }
+} catch (error) {
+  write({ ok: false, reason: 'exception', detail: String(error?.message || error) });
+}
 `;
   try {
     execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout: 180000 });
@@ -141,16 +114,12 @@ const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
   if (!existsSync(resultPath)) fail('ego-browser 未回写结果，下载状态未知');
   const r = JSON.parse(readFileSync(resultPath, 'utf8'));
   if (!r.ok) {
-    if (r.reason === 'platform-no-asset') {
-      fail(
-        '用户端页面显示「当前部署未接入平台，或平台尚未上架桥接扩展包」——租户下载源里没有包。\n' +
-          '   这一步只能平台运营在平台管理后台上传 release/hivebridge-<版本>.zip 为\n' +
-          '   browser_extension 资产（平台端无上传 API，见 docs/operations/RELEASE-PIPELINE.md 链 C）。\n' +
-          '   上传成功后重跑本命令即可自动下载安装。',
-      );
-    }
     fail(`下载失败（reason=${r.reason}${r.detail ? ` detail=${r.detail}` : ''}）`);
   }
+  if (!Number.isInteger(r.spaceId) || r.path !== downloadPath || !existsSync(downloadPath)) fail('下载结果的空间或文件身份校验失败');
+  try {
+    execFileSync('ego-browser', ['nodejs', '-e', `const task = await taskSpace(${r.spaceId}); await task.finish({ keep: [] });`], { stdio: 'inherit', timeout: 30000 });
+  } catch (error) { fail(`下载已保存，但浏览器收尾失败：${error.message}`); }
   source = { kind: 'zip', path: r.path };
   log(`    ✅ 已下载 ${r.filename} -> ${r.path}`);
 } else if (opt.zip) {
@@ -161,21 +130,18 @@ const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
 } else {
   const dp = resolve(opt.dir);
   if (!existsSync(resolve(dp, 'manifest.json'))) fail(`目录里没有 manifest.json：${dp}`);
+  if (JSON.parse(readFileSync(resolve(dp, 'manifest.json'), 'utf8')).name !== extName) fail('manifest.name 不一致，拒绝安装其他扩展');
   source = { kind: 'dir', path: dp };
   log(`\n==> [1/4] 使用已解压目录：${dp}`);
 }
 
-// ---------------------------------------------------------------------------
-// 2) 解压（zip 才需要）
-// ---------------------------------------------------------------------------
 let unpacked = source.path;
 if (source.kind === 'zip') {
-  log(`\n==> [2/4] 解压到 ${tmpUnpack}`);
   if (opt.dryRun) {
     log('    （dry-run）跳过解压');
   } else {
-    rmSync(tmpUnpack, { recursive: true, force: true });
-    mkdirSync(tmpUnpack, { recursive: true });
+    tmpUnpack = mkdtempSync(resolve(tmpdir(), 'hivebridge-unpack-'));
+    log(`\n==> [2/4] 解压到 ${tmpUnpack}`);
     try {
       execFileSync('unzip', ['-q', source.path, '-d', tmpUnpack], { stdio: 'inherit' });
     } catch (e) {
@@ -185,7 +151,6 @@ if (source.kind === 'zip') {
     if (existsSync(inner)) {
       unpacked = tmpUnpack;
     } else {
-      // 有些 zip 会多包一层目录，往里找一层
       const { readdirSync } = await import('node:fs');
       const sub = readdirSync(tmpUnpack).filter((f) => existsSync(resolve(tmpUnpack, f, 'manifest.json')));
       if (sub.length !== 1) fail('解压后找不到 manifest.json（根目录或唯一一层子目录内应直接是 manifest.json）');
@@ -199,14 +164,10 @@ if (source.kind === 'zip') {
   log(`\n==> [2/4] 跳过解压（已是目录）`);
 }
 
-// ---------------------------------------------------------------------------
-// 3) 装进加载目录
-// ---------------------------------------------------------------------------
 log(`\n==> [3/4] 安装到 ${loadDir}`);
 if (opt.dryRun) {
   log('    （dry-run）跳过文件安装');
 } else if (alreadyLoaded) {
-  // 已登记：保留路径，覆盖内容。先备份，和 publish.mjs 同口径。
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
   const oldVer = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8')).version;
   const backupDir = resolve(dirname(loadDir), `hivebridge-rollback-v${oldVer}-${stamp}`);
@@ -224,23 +185,13 @@ if (opt.dryRun) {
   cpSync(unpacked, loadDir, { recursive: true });
   const m = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8'));
   log(`    ✅ 已解压就位（v${m.version}）——目录路径此后不要改，改了扩展 ID 会变、chrome.storage 会丢`);
-  log(`\n==> [3.5/4] 首次加载：调「加载未打包的扩展程序」`);
+  log(`\n==> [3.5/4] 首次加载需要人工完成`);
   const r = await tryLoadUnpacked({ name: extName, loadDir });
-  if (r.ok) {
-    log('    ✅ ego-browser 已接管文件选择器并完成加载');
-  } else {
-    log(`    ⚠️  自动加载未完成（reason=${r.reason}${r.detail ? ` detail=${r.detail}` : ''}）`);
-    log('    原因：Chrome 对 CDP 合成点击不弹出文件选择器，macOS 原生目录面板也不受');
-    log('    CDP 键盘控制。请人工完成这一次（之后所有版本更新都全自动）：');
-    log(`      1. chrome://extensions 右上角开启「开发者模式」`);
-    log(`      2. 点「加载未打包的扩展程序」`);
-    log(`      3. 选择目录：${loadDir}  -> 点「打开」`);
-  }
+  if (tmpUnpack) rmSync(tmpUnpack, { recursive: true, force: true });
+  console.error(`manual-required：${r.detail || '请在 chrome://extensions/ 手动加载目录并确认扩展 ID'}`);
+  process.exit(2);
 }
 
-// ---------------------------------------------------------------------------
-// 4) 重新加载
-// ---------------------------------------------------------------------------
 const wantVer = opt.dryRun
   ? manifest.version
   : alreadyLoaded
@@ -250,16 +201,15 @@ if (opt.noReload) {
   log(`\n==> [4/4] 跳过重新加载（--no-reload）。手动收尾：chrome://extensions 搜 HiveBridge -> 点「重新加载」`);
 } else {
   log(`\n==> [4/4] 重新加载扩展（ego-browser）`);
-  const r = reloadExtension({ name: extName, expectVersion: wantVer, dryRun: opt.dryRun });
+  const r = reloadExtension({ name: extName, expectVersion: wantVer, extensionId, dryRun: opt.dryRun });
   if (opt.dryRun) {
     log('    （dry-run）跳过重载');
   } else if (!r.ok) {
-    log(`    ⚠️  重载未完成（step=${r.step}${r.error ? ` error=${r.error}` : ''}）`);
-    log('    请手动：chrome://extensions 搜 HiveBridge -> 点「重新加载」');
+    fail(`重载未完成（step=${r.step}${r.error ? ` error=${r.error}` : ''}），已保留安装目录与备份，请按扩展 ID 核查`);
   } else {
     log(`    ✅ 已重新加载，快照中版本=${r.version || '未读到'}`);
   }
 }
 
-if (existsSync(tmpUnpack)) rmSync(tmpUnpack, { recursive: true, force: true });
+if (tmpUnpack) rmSync(tmpUnpack, { recursive: true, force: true });
 log(`\n✅ 安装链完成。\n`);
