@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// KuaishouCardService 快手卡片服务接口
 type KuaishouCardService interface {
 	Create(ctx context.Context, req *dto.KuaishouCardCreateRequest) (*dto.KuaishouCardResponse, error)
 	Update(ctx context.Context, req *dto.KuaishouCardUpdateRequest) (*dto.KuaishouCardResponse, error)
@@ -35,7 +34,6 @@ type kuaishouCardService struct {
 	templateService   *template.TemplateService
 }
 
-// NewKuaishouCardService 创建快手卡片服务实例
 func NewKuaishouCardService(db any) KuaishouCardService {
 	gormDB := repository.AsGormDB(db)
 	return &kuaishouCardService{
@@ -92,14 +90,11 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 	if err != nil {
 		return nil, err
 	}
-	// D-33：短链只在绑定的域名池变化时才需要重建。原实现每次更新都重建，
-	// 等于用户改个标题/描述就让已分发出去的 /s/xxxxxx 推广链接全部失效。
 	originalDomainPoolID := card.DomainPoolID
 	originalRedirectURL := card.RedirectURL
 
 	redirectURL := req.RedirectURL
 	if redirectURL == "" {
-		// 空串=保留原跳转地址，不重置为站点默认
 		redirectURL = card.RedirectURL
 		if redirectURL == "" {
 			redirectURL = "https://www.kuaishou.com"
@@ -127,7 +122,6 @@ func (s *kuaishouCardService) Update(ctx context.Context, req *dto.KuaishouCardU
 		}
 	}
 
-	// 仅改跳转地址时不重建短链，原地同步旧短链的目标，保住已分发的 /s/xxxxxx。
 	if updatedCard.ShortLinkID != nil && *updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
 		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, *updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
@@ -157,7 +151,6 @@ func (s *kuaishouCardService) Delete(ctx context.Context, id uint) error {
 	}
 
 	if card.ShortLinkID != nil && *card.ShortLinkID != 0 {
-		// 悬空 ID（旧短链已被删）不该挡住重建，先确认存在再删。
 		if _, err := s.shortLinkService.GetByID(ctx, *card.ShortLinkID); err == nil {
 			_ = s.shortLinkService.Delete(ctx, *card.ShortLinkID)
 		}
@@ -317,7 +310,6 @@ func (s *kuaishouCardService) GenerateCardChatPage(ctx context.Context, id uint,
 }
 
 func (s *kuaishouCardService) GenerateShortLink(ctx context.Context, card *model.KuaishouCard) error {
-	// 跳转地址校验必须在删除旧短链之前（D-44）。
 	if card.RedirectURL == "" {
 		return ErrCardRedirectURLRequired
 	}

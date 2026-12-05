@@ -1,9 +1,3 @@
-// bandit_allocator_tenant_test.go 臂后验链路的租户契约。
-//
-// 覆盖三件事：
-//  1. arm_key 只在实验内唯一——两个实验可复用同一 key（模型复合唯一键）；
-//  2. 分配器缓存按租户隔离——同名实验不会串读他人臂后验；
-//  3. 跨租户 UpdateReward/PromoteArm 不得命中他人臂。
 package feedbackloop
 
 import (
@@ -85,8 +79,6 @@ func TestBanditAllocator_CheckConvergenceCacheIsTenantScoped(t *testing.T) {
 			t.Fatalf("预置租户 %d 的臂失败: %v", tenantID, err)
 		}
 	}
-	// 两个租户用同一个 experiment_id，但胜者相反：缓存键若不含租户，
-	// 后一次调用会直接命中前一个租户的臂列表。
 	seed(banditTenantA, 100, 10, 10, 100)
 	seed(banditTenantB, 10, 100, 100, 10)
 
