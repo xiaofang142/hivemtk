@@ -1,21 +1,30 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export function reloadExtension({ name, expectVersion, extensionId, resultPath, dryRun = false }) {
+export function reloadExtension({ name, expectVersion, extensionId, loadDir, verifyOnly = false, resultPath, dryRun = false }) {
   if (!name || !/^\d+\.\d+\.\d+$/.test(expectVersion || '') || !/^[a-p]{32}$/.test(extensionId || '')) {
     return { ok: false, step: 'arguments', error: '扩展名称、期望版本及明确的扩展 ID 必须有效' };
   }
+  if (verifyOnly && !loadDir) return { ok: false, step: 'arguments', reason: 'load-path-unavailable' };
+  if (loadDir) {
+    try { loadDir = realpathSync(loadDir); }
+    catch (error) { return { ok: false, step: 'arguments', reason: 'load-path-unavailable', error: error.message }; }
+  }
   if (dryRun) return { ok: true, dryRun: true };
   resultPath ||= join(mkdtempSync(join(tmpdir(), 'hivebridge-reload-')), 'result.json');
-  if (existsSync(resultPath)) return { ok: false, step: 'result-exists' };
+  if (existsSync(resultPath)) return { ok: false, step: 'result-exists', resultPath };
   const script = String.raw`
 const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const NAME = ${JSON.stringify(name)};
 const EXPECTED = ${JSON.stringify(expectVersion)};
 const ID = ${JSON.stringify(extensionId)};
+const LOAD_DIR = ${JSON.stringify(loadDir || '')};
+const VERIFY_ONLY = ${JSON.stringify(verifyOnly)};
+const path = await import('node:path');
+const os = await import('node:os');
 let spaceId;
 let beforeSnapshot;
 let afterSnapshot;
@@ -31,21 +40,51 @@ const readCard = ({ id, name }) => {
   return {
     ok: true,
     id: target.id,
+    metadataId: target.data?.id,
+    metadataName: target.data?.name,
+    location: target.data?.location,
+    loadPath: target.data?.path,
     hasReloadButton: Boolean(target.shadowRoot?.querySelector('#dev-reload-button')),
     version: target.shadowRoot?.querySelector('#extension-version')?.textContent?.trim()
       || target.shadowRoot?.querySelector('#version')?.textContent?.trim() || null,
   };
+};
+const bindingFailure = (card) => {
+  if (!LOAD_DIR) return null;
+  if (card.metadataId !== ID || card.metadataName !== NAME) return 'identity-mismatch';
+  if (card.location !== 'UNPACKED') return 'not-unpacked';
+  const loadedPath = typeof card.loadPath === 'string' && card.loadPath.startsWith('~/')
+    ? path.join(os.homedir(), card.loadPath.slice(2)) : card.loadPath;
+  if (typeof loadedPath !== 'string' || !path.isAbsolute(loadedPath)) return 'load-path-unavailable';
+  try { return fs.realpathSync(loadedPath) === LOAD_DIR ? null : 'load-directory-mismatch'; }
+  catch { return 'load-directory-mismatch'; }
 };
 try {
   const task = await taskSpace('hivemtk-local');
   spaceId = task.spaceId;
   const page = task.page('p1');
   await page.goto('chrome://extensions/');
-  await page.waitForFunction(() => Boolean(document.querySelector('extensions-manager')?.shadowRoot?.querySelector('extensions-item-list')), undefined, { timeout: 20000 });
+  try {
+    await page.waitForFunction(({ id }) => {
+      const manager = document.querySelector('extensions-manager');
+      const list = manager?.shadowRoot?.querySelector('extensions-item-list');
+      const target = list?.shadowRoot?.querySelector('extensions-item[id="' + id + '"]');
+      return Boolean(target && target.getClientRects().length);
+    }, { id: ID }, { timeout: 20000 });
+  } catch (error) {
+    if (error?.name !== 'TimeoutError' && !/waitForFunction.*(?:timed out|timeout \d+ms exceeded)/i.test(String(error?.message || error))) throw error;
+    waitError = String(error?.stack || error);
+  }
   beforeSnapshot = await page.snapshot({ scope: 'full_page' });
   const before = await page.evaluate(readCard, { id: ID, name: NAME });
   if (!before.ok) {
-    write({ ok: false, step: 'target-card', reason: before.reason, beforeSnapshot });
+    write({ ok: false, step: 'target-card', reason: before.reason, beforeSnapshot, waitError });
+  } else if (waitError) {
+    write({ ok: false, step: 'target-card', reason: 'target-timeout', beforeSnapshot, waitError });
+  } else if (bindingFailure(before)) {
+    write({ ok: false, step: 'target-binding', reason: bindingFailure(before), beforeSnapshot });
+  } else if (VERIFY_ONLY) {
+    write({ ok: true, version: before.version, extensionId: before.id, loadDir: LOAD_DIR, beforeSnapshot });
   } else if (!before.hasReloadButton) {
     write({ ok: false, step: 'target-card', reason: 'reload-button-missing', beforeSnapshot });
   } else {
@@ -66,37 +105,43 @@ try {
     const after = await page.evaluate(readCard, { id: ID, name: NAME });
     if (!after.ok) {
       write({ ok: false, step: 'identity-mismatch', reason: after.reason, beforeSnapshot, afterSnapshot, waitError });
+    } else if (bindingFailure(after)) {
+      write({ ok: false, step: 'identity-mismatch', reason: bindingFailure(after), beforeSnapshot, afterSnapshot, waitError });
     } else if (after.version !== EXPECTED) {
       write({ ok: false, step: 'version-mismatch', version: after.version, beforeSnapshot, afterSnapshot, waitError });
     } else if (waitError) {
       write({ ok: false, step: 'version-timeout', beforeSnapshot, afterSnapshot, waitError });
     } else {
-      write({ ok: true, version: after.version, extensionId: after.id, beforeSnapshot, afterSnapshot });
+      write({ ok: true, version: after.version, extensionId: after.id, loadDir: LOAD_DIR, beforeSnapshot, afterSnapshot });
     }
   }
 } catch (error) {
   write({ ok: false, step: waitError ? 'version-timeout' : 'exception', error: String(error?.message || error), waitError, beforeSnapshot, afterSnapshot });
 }
 `;
+  let executionError;
   try {
     execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout: 180000 });
   } catch (error) {
-    return { ok: false, step: 'ego-browser', error: error.message };
+    executionError = error.message;
   }
-  if (!existsSync(resultPath)) return { ok: false, step: 'no-result' };
+  if (!existsSync(resultPath)) return { ok: false, step: executionError ? 'ego-browser' : 'no-result', error: executionError, resultPath };
   let result;
   try { result = JSON.parse(readFileSync(resultPath, 'utf8')); }
-  catch { return { ok: false, step: 'invalid-result' }; }
+  catch { return { ok: false, step: 'invalid-result', error: executionError, resultPath }; }
+  result = { ...result, resultPath };
+  if (executionError) return { ...result, ok: false, step: 'ego-browser', executionError };
   if (!result.ok) return result;
   if (result.version !== expectVersion || result.extensionId !== extensionId || !Number.isInteger(result.spaceId)) {
     return { ...result, ok: false, step: 'identity-or-version-mismatch' };
   }
+  if (verifyOnly) return result;
   try {
     execFileSync('ego-browser', ['nodejs', '-e',
       `const task = await taskSpace(${result.spaceId}); await task.finish({ keep: [] });`],
     { stdio: 'inherit', timeout: 30000 });
-  } catch {
-    return { ...result, ok: false, step: 'cleanup' };
+  } catch (error) {
+    return { ...result, ok: false, step: 'cleanup', error: error.message };
   }
   return result;
 }
