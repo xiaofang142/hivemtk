@@ -357,3 +357,53 @@ func TestLeadAnalysisProcess_ExistingCycleRetainsFrozenPolicy(t *testing.T) {
 	require.Equal(t, "already-frozen-model", result.Config.Model)
 	require.Equal(t, 73, result.Config.MinIntentScore)
 }
+
+func TestLeadAnalysisProcess_FailedHistoryAllowsNewCycleWithoutReplay(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t)
+	first := cycleServiceMessage(t, database, ctx, 1, true)
+	require.NoError(t, svc.processCycle(ctx, first))
+	judge.err = errors.New("模拟历史模型失败")
+	require.Error(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 2, true)))
+	var failed model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ?", 7).First(&failed).Error)
+	require.NoError(t, database.WithContext(ctx).Model(&failed).Where("tenant_id = ?", 7).
+		Updates(map[string]any{"status": "failed", "lease_until": time.Now().Add(-time.Minute), "due_at": time.Now().Add(-time.Minute)}).Error)
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND cycle_id = ?", 7, failed.CycleID).Take(&failed).Error)
+	var frozen []model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND cycle_id = ?", 7, failed.CycleID).Order("hub_id").Find(&frozen).Error)
+	judge.err = nil
+	third := cycleServiceMessage(t, database, ctx, 3, true)
+	require.NoError(t, svc.processCycle(ctx, third))
+	require.NoError(t, database.WithContext(ctx).Unscoped().Where("tenant_id = ? AND id IN ?", 7, []uint{1, 2, 3}).Delete(&model.MessageHub{}).Error)
+	fourth := cycleServiceMessage(t, database, ctx, 4, true)
+	require.NoError(t, svc.processCycle(ctx, fourth))
+	require.Len(t, judge.contexts, 1)
+	fifth := cycleServiceMessage(t, database, ctx, 5, true)
+	require.NoError(t, svc.processCycle(ctx, fifth))
+	require.Len(t, judge.contexts, 2)
+	require.NotEqual(t, failed.CycleID, judge.contexts[1].JudgementID)
+	require.Len(t, judge.contexts[1].Messages, 2)
+	var next model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND cycle_id <> ?", 7, failed.CycleID).Take(&next).Error)
+	require.Equal(t, "completed", next.Status)
+	require.Equal(t, model.JSONStrings{"4", "5"}, next.MessageIDs)
+	var snapshot model.LeadAnalysisSnapshot
+	require.NoError(t, json.Unmarshal([]byte(next.SnapshotJSON), &snapshot))
+	require.Equal(t, failed.CycleID, snapshot.SupersededFailedCycleID)
+	require.NoError(t, svc.processCycle(ctx, fifth))
+	require.NoError(t, svc.processCycle(ctx, fourth))
+	require.Len(t, judge.contexts, 2, "重复消息重新执行了历史或新周期")
+	var preserved model.LeadAnalysisCycle
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND cycle_id = ?", 7, failed.CycleID).Take(&preserved).Error)
+	require.Equal(t, failed, preserved)
+	var receipts []model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND cycle_id = ?", 7, failed.CycleID).Order("hub_id").Find(&receipts).Error)
+	require.Equal(t, frozen, receipts)
+	var missing model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND hub_id = ?", 7, 3).Take(&missing).Error)
+	require.Equal(t, "pending", missing.State)
+	require.Empty(t, missing.CycleID)
+	var judgements int64
+	require.NoError(t, database.WithContext(ctx).Model(&model.LeadMiningJudgement{}).Where("tenant_id = ?", 7).Count(&judgements).Error)
+	require.EqualValues(t, 1, judgements)
+}
