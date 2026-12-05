@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -102,19 +103,19 @@ func TestObservabilityDashboardRepo_SQLAgainstRealPG(t *testing.T) {
 	if err := db.Create(&traces).Error; err != nil {
 		t.Fatalf("插 message_trace 夹具失败: %v", err)
 	}
-	funnelRows, err := repo.Funnel(ctx, since)
+	funnelRows, err := repo.Funnel(tenant.ContextWithDefault(ctx), since, time.Now())
 	if err != nil {
 		t.Fatalf("Funnel SQL 真库失败: %v", err)
 	}
 	byNode := map[string]int64{}
 	for _, r := range funnelRows {
-		byNode[r.Node] = r.Cnt
+		byNode[r.Node]++
 	}
 	if byNode["ingest"] != 2 {
-		t.Errorf("ingest 去重 trace 期望 2，实得 %d（全表 %+v）", byNode["ingest"], byNode)
+		t.Errorf("ingest 观测行期望 2，实得 %d（全表 %+v）", byNode["ingest"], byNode)
 	}
 	if byNode["ai_dispatch"] != 1 {
-		t.Errorf("ai_dispatch 去重 trace 期望 1，实得 %d", byNode["ai_dispatch"])
+		t.Errorf("ai_dispatch 观测行期望 1，实得 %d", byNode["ai_dispatch"])
 	}
 	if _, ok := byNode["agent_turn"]; ok {
 		t.Errorf("agent_turn 不属于六个生命周期节点，不得出现在漏斗聚合里：%+v", byNode)

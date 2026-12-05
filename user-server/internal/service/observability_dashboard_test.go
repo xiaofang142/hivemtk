@@ -25,7 +25,7 @@ import (
 type fakeDashRepo struct {
 	costRows     []repository.ObsDashLLMCostRow
 	deliveryRows []repository.ObsDashDeliveryRow
-	funnelRows   []repository.ObsDashFunnelStageRow
+	funnelRows   []model.MessageTrace
 	accountRows  []repository.ObsDashChannelAccountRow
 	selectorRows []model.BridgeSelectorHealth
 	domainBan    repository.ObsDashDomainBanSummaryRow
@@ -52,7 +52,7 @@ func (f *fakeDashRepo) Delivery(ctx context.Context, since time.Time) ([]reposit
 	return f.deliveryRows, nil
 }
 
-func (f *fakeDashRepo) Funnel(ctx context.Context, since time.Time) ([]repository.ObsDashFunnelStageRow, error) {
+func (f *fakeDashRepo) Funnel(ctx context.Context, since, until time.Time) ([]model.MessageTrace, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -146,12 +146,15 @@ func TestOnlineRate_ZeroAccountsIsZero(t *testing.T) {
 	}
 }
 
-func TestFunnelConversion_ZeroPrevIsZero(t *testing.T) {
-	if got := FunnelConversion(0, 10); got != 0 {
-		t.Fatalf("上一阶段为 0 时转化率应为 0，实际 %v", got)
+func TestFunnelConversion_RequiresQualifiedCohort(t *testing.T) {
+	if got := FunnelConversion(0, 10); got != nil {
+		t.Fatalf("没有合格入站分母应不可计算，实际 %v", got)
 	}
-	if got := FunnelConversion(200, 150); got != 75 {
+	if got := FunnelConversion(200, 150); got == nil || *got != 75 {
 		t.Fatalf("150/200 转化率应为 75，实际 %v", got)
+	}
+	if got := FunnelConversion(1, 109); got != nil {
+		t.Fatalf("分子不属于分母子集时应拒绝计算，实际 %v", got)
 	}
 }
 
@@ -260,10 +263,13 @@ func TestSnapshot_AggregatesAllSections(t *testing.T) {
 		{Channel: "douyin", Delivered: 80, Failed: 20, Inflight: 5},
 		{Channel: "xhs", Delivered: 0, Failed: 0, Inflight: 0},
 	}
-	repo.funnelRows = []repository.ObsDashFunnelStageRow{
-		{Node: "ingest", Cnt: 100},
-		{Node: "ai_dispatch", Cnt: 90},
-		{Node: "delivered_ack", Cnt: 60},
+	observedAt := svc.now().Add(-time.Hour)
+	for index := 0; index < 100; index++ {
+		messageID := time.Unix(int64(index), 0).Format(time.RFC3339)
+		repo.funnelRows = append(repo.funnelRows, dashboardFunnelSpan(messageID, "ingest", observedAt))
+		if index < 90 {
+			repo.funnelRows = append(repo.funnelRows, dashboardFunnelSpan(messageID, "ai_dispatch", observedAt))
+		}
 	}
 	repo.accountRows = []repository.ObsDashChannelAccountRow{
 		{Channel: "douyin", Accounts: 10, Online: 8},
@@ -318,15 +324,16 @@ func TestSnapshot_AggregatesAllSections(t *testing.T) {
 		t.Fatalf("无已了结行的渠道送达率应为 0，实际 %v", snap.Delivery.ByChannel[1].Rate)
 	}
 
-	// 漏斗：六阶段顺序固定，缺数据的阶段补 0，转化率按相邻阶段算。
 	if len(snap.Funnel.Stages) != 6 || snap.Funnel.Stages[0].Node != "ingest" {
 		t.Fatalf("漏斗阶段数/顺序错：%+v", snap.Funnel.Stages)
 	}
-	if snap.Funnel.Stages[1].Count != 90 || snap.Funnel.Stages[1].Conversion != 90 {
-		t.Fatalf("ai_dispatch 应为 90/90%%，实际 %+v", snap.Funnel.Stages[1])
+	ai := dashboardFunnelStage(t, snap.Funnel, "ai_dispatch")
+	if ai.Count != 90 || ai.Conversion == nil || *ai.Conversion != 90 {
+		t.Fatalf("ai_dispatch 应为 90/100=90%%，实际 %+v", ai)
 	}
-	if snap.Funnel.Stages[2].Conversion != 0 {
-		t.Fatalf("outbound_enqueue 无数据转化率应为 0，实际 %v", snap.Funnel.Stages[2].Conversion)
+	enqueue := dashboardFunnelStage(t, snap.Funnel, "outbound_enqueue")
+	if enqueue.Conversion == nil || *enqueue.Conversion != 0 {
+		t.Fatalf("完整 cohort 无入队观测时到达率应为 0，实际 %v", enqueue.Conversion)
 	}
 
 	// 渠道健康：douyin 选择器全失效 → banned；xhs 未接入 → empty。
