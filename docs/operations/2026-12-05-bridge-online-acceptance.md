@@ -23,6 +23,11 @@
 | 初次全包发现套件 API 不兼容 | `sh_243bb7353001KqHKu0Zrke4TNS.out` |
 | 全包、lint、build | `sh_243bcf0a7001svFS3ZbcleQold.out` |
 | 部署凭据的供应商实测 | `sh_243ba625a001HXk4BkO0m7ItrI.out` |
+| master 全包、lint、build | `sh_243bf6750001LpRJrMDwGGvLZJ.out` |
+| 双远端推送及链 B 发布 | `sh_243c1d174001ZdLfFLQ8MiNRUd.out` |
+| 链 C 上传、版本复核、上架及临时身份清理 | `sh_243c5ac97001qn24qcazPqzc5n.out` |
+| 公网下载字节及包内版本 | `sh_243c7dee6001vXVrVr1wNZfsDw.out` |
+| 收尾生产运行及原数据摘要复核 | `sh_243c88276001wPOH8q3K3wL7aE.out` |
 
 ## Embedding 外部阻塞
 
@@ -35,3 +40,31 @@
 ## 发布执行口径
 
 按 [发布链](RELEASE-PIPELINE.md)执行版本门、构建、备份、原路径同步及平台上传。现有自动重载 helper 使用随机空间和枚举后点击，上传 helper 使用旧 Node API；本轮保留执行器源码，使用 `npm run publish` 完成构建同步，随后在既有 `hivemtk-online` 空间对明确的 HiveBridge 卡片逐元素重载。平台上传沿用正式 API 和版本复核，不运行不兼容的浏览器封装。浏览器最终验收完成后统一 finish。
+
+## 主分支与生产结果
+
+修复提交 `a0d43f7d3` 已快进合并 master 并推送 `gitee-upstream`、`upstream`。主分支再次运行完整测试、lint、build，114 个文件通过，1485 项通过，7 项隔离 HTTP 夹具用例跳过；lint 0 错误、相同 5 条历史警告，构建退出 0。隔离分支安装 Vitest 5.0.3，主集成目录安装 4.1.11，两者得到相同用例结果。
+
+| 生产检查 | 真实结果 |
+|---|---|
+| 原路径更新 | `/Users/xiaofang/Documents/tool/hivebridge-1.0.2` 原地同步，旧版备份为 `hivebridge-rollback-v1.3.22-2026-12-05_01-12-39` |
+| 精确重载 | `chrome://extensions` 搜索 HiveBridge 后点击唯一“重新加载”；显示 1.3.23、“已重新加载”，扩展 ID 仍为 `ijjfoaghckkdimglbbgdhhagkhemhnam` |
+| 配置及发送缓存 | 重载前后对配置、渠道凭据和发送缓存共 7 个存储键排序取摘要，摘要一致；未输出原值 |
+| 抖音真实私信页 | 按原标签页 ID 精确恢复注入后 pong=true、matched=true、strict、bridgeActive=true，账号/会话存在、消息元素 16 个 |
+| 小红书真实私信页 | 按原标签页 ID 精确恢复注入后 pong=true、matched=true、strict、bridgeActive=true，账号/会话存在、消息元素 28 个 |
+| 周期报告 | 稍后读取后台存储，douyin、xiaohongshu 均 online=true，最后上报距读取分别 8522ms、14511ms，账号和会话存在 |
+| 弹窗逐元素刷新 | 明确点击“刷新连接状态”，显示“🟢 在线 抖音”“🟢 在线 小红书”，身份字段脱敏 |
+| 弹窗逐元素连接测试 | 明确点击“测试连接”：HTTP 200、凭证可用、下行轮询 1500ms；正确保留 embedding=down 警告 |
+| 平台上传及上架 | 正常管理员登录、上传均 HTTP 200；复核待审版本身份及文件摘要后上架 HTTP 200，approved=1，资产 `ast-general-a683fa43221360b580` |
+| 管理身份清理 | 随机临时管理员已定向删除，原管理员全行摘要与创建前一致，未重置原管理员口令 |
+| 租户安装包页面 | 显示 1.3.23、605.2KB 及正确 SHA-256；精确点击“下载安装包”，出现“已开始下载，下载后解压安装” |
+| 租户正常同源 API | `/api/bridge/extension/package` HTTP 200、code=0，返回 1.3.23、619696 字节及对应平台下载地址 |
+| 实际公网下载 | HTTP 200、619696 字节，SHA-256 与本地发布包一致；读取 zip 内唯一 manifest.json，version=1.3.23 |
+| 平台 API 收尾复核 | 容器零重启，宿主机、容器及运行进程产物一致，启动 SQLSTATE/迁移失败/panic 均为 0，alive/ready 均 HTTP 200 |
+| 原数据保护 | SageX 授权、钱包、管理员全行摘要以及环境摘要均与发布前一致 |
+
+发行包及公网下载 SHA-256：`14c0331270dfbf114bf20ed1074da499a84eda4a4651ffa28fc54787b46eb4d9`。下载地址：`https://manageapi.xapptool.cn/files/extensions/2026/12/f1150ab1-0fd2-4448-be87-9c1de5d1542e.zip`。
+
+本轮未发送第三方测试消息，未点击全量同步或紧急停止。Chrome 重载会使已打开页的旧扩展上下文失效；仅按两个已有标签页调用正式注入接口恢复，用户原页面没有导航或关闭。没有把 DOM/入站证据当成真实出站送达证据。
+
+Graphify 默认 Python 缺少包，改用已安装 Python 3.10；默认收集器未排除 node_modules 和 dist，导致扫描安装依赖。确认源码及本会话进程后停止本会话该次重建，改为 Git 跟踪源码清单调用原 `_rebuild_code`，不修改第三方包、依赖或产品行为。
