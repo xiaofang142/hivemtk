@@ -5,3 +5,5 @@
 版本 package、manifest、CHANGELOG 同步至 1.3.23。范围补充见 validation-scope.md：修正现有 Vitest 套件声明兼容性，保留条件跳过和顺序语义。未改消息接入、发送、推理、模型或业务数据库。
 
 先运行新增回归，7 失败、5 通过；实现后 12 项通过。全包 114 文件、1485 通过、7 按隔离夹具条件跳过；lint 0 错误，5 条历史渠道文件 unused log 警告；build 通过。原始证据与外部 embedding 阻塞在 docs/operations/2026-12-05-bridge-online-acceptance.md。
+
+修复提交 a0d43f7d3 已合并 master、完整回归并推送双远端；1.3.23 原路径重载及平台上架完成。抖音、小红书真实页面和弹窗显示在线，配置及发送缓存摘要保持，租户实际下载包摘要、字节数及 manifest 与发布包一致。临时管理员清理、原管理员摘要核对通过。
