@@ -317,9 +317,10 @@ export default {
         series: [
           {
             type: 'funnel',
+            sort: 'none',
             left: '10%',
-            width: '80%',
-            label: { show: true, position: 'inside', formatter: '{b}: {c}' },
+            width: '65%',
+            label: { show: true, position: 'right', formatter: '{b}: {c}' },
             data: this.stageTable.map((s) => ({ name: s.name, value: s.count }))
           }
         ]
