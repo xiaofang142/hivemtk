@@ -26,7 +26,7 @@ beforeEach(() => {
   changed = null;
   remove = vi.fn();
   vi.stubGlobal('chrome', {
-    runtime: { onMessage: { addListener: vi.fn() } },
+    runtime: { onMessage: { addListener: vi.fn() }, sendMessage: vi.fn((_message, callback) => callback?.({ ok: true })) },
     storage: {
       local: { get: (_key, callback) => callback({ bridgeConfig: { serverUrl: 'http://localhost' } }) },
       onChanged: { addListener: listener => { changed = listener; }, removeListener: remove },
@@ -45,6 +45,29 @@ afterEach(() => {
 });
 
 describe('content 生命周期取消', () => {
+  it('启动后上报实际身份，周期更新身份，卸载后只报告离线', async () => {
+    adapter.getConversationId = () => 'conversation-a';
+    startBridge('douyin', () => adapter);
+    const reports = () => chrome.runtime.sendMessage.mock.calls.map(([message]) => message)
+      .filter(message => message.type === 'bridge:runtimeStatus');
+    expect(reports().at(-1)).toMatchObject({ channel: 'douyin', online: true, accountId: 'a', conversationId: 'conversation-a' });
+    adapter.getAccountId = () => 'account-b';
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(reports().at(-1)).toMatchObject({ online: true, accountId: 'account-b' });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(reports().at(-1)).toMatchObject({ channel: 'douyin', online: false });
+    const count = reports().length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(reports()).toHaveLength(count);
+  });
+
+  it('离开私信面板立即报告离线', async () => {
+    startBridge('douyin', () => adapter);
+    adapter.match = () => false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(chrome.runtime.sendMessage.mock.calls.at(-1)[0]).toMatchObject({ type: 'bridge:runtimeStatus', online: false });
+  });
+
   it('仅本地桥接身份配置变更会取消当前批次，卸载后移除监听', () => {
     startBridge('douyin', () => adapter);
     const loop = boundary.loops[0];

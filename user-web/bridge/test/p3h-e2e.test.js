@@ -36,7 +36,7 @@ async function fetchAllowlisted(rawUrl, options = {}) {
   });
 }
 
-describe.skipIf(!config).sequential('029 Bridge HTTP：隔离生产路由与v4契约', () => {
+describe('029 Bridge HTTP：隔离生产路由与v4契约', { skip: !config, sequential: true }, () => {
   let scope;
   let claim;
   const requestOptions = { maxRetries: 0, timeoutMs: 3000 };

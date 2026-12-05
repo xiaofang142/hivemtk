@@ -388,6 +388,16 @@ export function startBridge(channel, buildAdapter) {
 
   const stats = diag.stats;
 
+  const reportRuntimeStatus = (online) => {
+    try {
+      chrome.runtime.sendMessage({
+        type: 'bridge:runtimeStatus', channel, online,
+        accountId: adapter.getAccountId?.() || '',
+        conversationId: adapter.getConversationId?.() || '',
+      }, () => { void chrome.runtime.lastError; });
+    } catch (_) {  }
+  };
+
   let active = false;
   let deactivateBridge = null;
   let pollTimer = null;
@@ -461,7 +471,10 @@ export function startBridge(channel, buildAdapter) {
     chrome.storage?.onChanged?.addListener(onConfigChanged);
 
     const cleanup = () => {
+      if (_closed) return;
       _closed = true;
+      diag.active = false;
+      reportRuntimeStatus(false);
       try { pollingLoop.stop(); } catch (_) {  }
       try { adapter.stop(); } catch (_) {  }
       chrome.storage?.onChanged?.removeListener(onConfigChanged);
@@ -490,6 +503,7 @@ export function startBridge(channel, buildAdapter) {
       deactivateBridge = activateBridge();
       active = true;
       diag.active = true;
+      reportRuntimeStatus(true);
     } else if (active && !matched) {
       log.info('私信面板已关闭', channel, '，停止桥接');
       if (deactivateBridge) { deactivateBridge(); deactivateBridge = null; }
@@ -505,6 +519,7 @@ export function startBridge(channel, buildAdapter) {
   pollTimer = setInterval(sync, 1500);
 
   let statsTimer = setInterval(() => {
+    if (diag.active) reportRuntimeStatus(true);
     log.info('桥接统计', {
       channel,
       active,

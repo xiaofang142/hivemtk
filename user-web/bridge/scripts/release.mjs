@@ -1,5 +1,3 @@
-// 本机构建发布脚本（无 CI 依赖，macOS / Linux 直接 `npm run release`）
-// 流程：1) 生产构建(esbuild) 2) 打包 dist -> release/hivebridge-<version>.zip 3) 生成发布说明
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -11,17 +9,6 @@ const version = pkg.version;
 
 console.log(`\n🐝 HiveBridge 蜂桥 发布构建 v${version}\n`);
 
-// 0) 版本一致性前置门（必须在构建/清目录之前）
-//
-// 两件事一起挡：
-//   a) package.json 与 manifest.json 版本不一致 —— 打包出来的 zip 名字取 package，
-//      扩展真实版本取 manifest，Chrome 里看到的永远是 manifest 的版本；
-//   b) 本版没有变更说明 —— 否则发布说明会把上一版的改动说成本版。
-//
-// 为什么放最前面：变更说明原先在校验在最后（step 3），而 step 2 已经
-// `rmSync(release/)` + 打包完成。校验失败时会留下一个「名字是新版本、manifest
-// 却是旧版本」的僵尸 zip（2026-11-04 实测：hivebridge-1.0.4.zip 内含 1.0.3）。
-// 门放在动文件之前，失败就什么都不动。
 const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'));
 if (manifest.version !== version) {
   console.error(`\n❌ 版本不一致：package.json=${version} / manifest.json=${manifest.version}`);
@@ -29,11 +16,9 @@ if (manifest.version !== version) {
   process.exit(1);
 }
 
-// 变更正文按版本号索引，**缺条目直接失败**（同属前置门，必须先于任何文件操作）。
-// 历史教训：这段正文原先是硬编码的，发 1.0.2 时标题还写着「v1.0.1 本版变更」，
-// 发 1.0.3 时又只改了标题、正文还是上一版内容 —— 两次都把变更说明说错。
-// 现在发版前必须为当前 package.json version 补一节，漏了 npm run release 直接红。
 const CHANGELOGS = {
+  '1.3.23': `- 修复私信页面运行时弹窗误报无已连接账号：启动及运行期间上报实际账号与会话状态。
+- 页面退出清理状态，超过一分钟未上报不再显示在线；多标签页并发及文档切换互不误删。`,
   '1.3.22': `- 上行失败消息保留待重试状态，连接恢复后继续投递，并隔离不同账号与会话的重试队列。
 - 配套服务端收紧历史消息方向与首触达证据，识别码跨租户读取返回空结果，避免泄露消息。`,
   '1.3.16': `- 同一浏览器多渠道分别使用各自识别码（bridgeChannelTokens），修复小红书复用抖音识别码导致 identity_mismatch。`,
@@ -196,7 +181,6 @@ if (!currentChangelog) {
   process.exit(1);
 }
 
-// 1) 生产构建
 const onlineInjected = process.env.BRIDGE_ONLINE_SERVER || '';
 console.log(`==> [1/3] 生产构建 (esbuild)｜线上地址注入：${onlineInjected || '（未注入 → 自部署产物，弹窗默认 localhost:8204）'}`);
 execSync('npm run build', { cwd: root, stdio: 'inherit' });
@@ -206,13 +190,11 @@ const releaseDir = resolve(root, 'release');
 rmSync(releaseDir, { recursive: true, force: true });
 mkdirSync(releaseDir, { recursive: true });
 
-// 2) 打包（zip 根目录即 manifest.json，满足 Chrome 加载要求）
 const zipName = `hivebridge-${version}.zip`;
 const zipPath = resolve(releaseDir, zipName);
 console.log(`==> [2/3] 打包 ${zipName}`);
 execSync(`cd "${dist}" && zip -r -X "${zipPath}" . >/dev/null`, { stdio: 'inherit' });
 
-// 3) 发布说明（变更条目已在顶部前置门校验过，这里只做拼装）
 const history = Object.keys(CHANGELOGS)
   .filter((v) => v !== version)
   .map((v) => `## 历史变更（v${v}）\n${CHANGELOGS[v]}`)
