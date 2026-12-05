@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// 纯函数级数据隔离判定测试（不依赖 DB）。
 func TestSessionVisible_Scope(t *testing.T) {
 	conv := func(agentID uint) *model.CustomerSession {
 		return &model.CustomerSession{AgentID: agentID}
@@ -34,7 +33,6 @@ func TestSessionVisible_Scope(t *testing.T) {
 	}
 }
 
-// Scoped 详情读口：他人名下 → ErrSessionForbidden。
 func TestCustomerSessionService_GetSessionByIDScoped_Forbidden(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
@@ -50,24 +48,20 @@ func TestCustomerSessionService_GetSessionByIDScoped_Forbidden(t *testing.T) {
 		t.Fatalf("AssignAgent failed: %v", err)
 	}
 
-	// 归属 9 的会话：身份 5 不可见
 	_, err = svc.GetSessionByIDScoped(context.Background(), created.ID, SessionScope{Role: "customer_service", UserID: 5})
 	if !errors.Is(err, ErrSessionForbidden) {
 		t.Fatalf("expected ErrSessionForbidden, got %v", err)
 	}
 
-	// 归属本人可见
 	if _, err := svc.GetSessionByIDScoped(context.Background(), created.ID, SessionScope{Role: "customer_service", UserID: 9}); err != nil {
 		t.Fatalf("self scope should see own session, got %v", err)
 	}
 
-	// admin 不受限
 	if _, err := svc.GetSessionByIDScoped(context.Background(), created.ID, SessionScope{Role: "admin", UserID: 1}); err != nil {
 		t.Fatalf("admin should see all, got %v", err)
 	}
 }
 
-// Scoped 列表：非 admin 只回「自己名下 + 未分配池」。
 func TestCustomerSessionService_GetSessionsScoped_Filter(t *testing.T) {
 	svc := setupCustomerSessionService(t)
 
@@ -95,7 +89,7 @@ func TestCustomerSessionService_GetSessionsScoped_Filter(t *testing.T) {
 	if err := svc.sessionRepo.AssignAgent(context.Background(), other.ID, 9, "other"); err != nil {
 		t.Fatalf("assign other: %v", err)
 	}
-	_ = unassigned // 保持未分配
+	_ = unassigned
 
 	sessions, total, err := svc.GetSessionsScoped(context.Background(), "", 1, 100, SessionScope{Role: "customer_service", UserID: 5})
 	if err != nil {
@@ -112,7 +106,6 @@ func TestCustomerSessionService_GetSessionsScoped_Filter(t *testing.T) {
 		t.Errorf("other's session must be hidden, got ids=%v", ids)
 	}
 
-	// admin 全量
 	_, totalAdmin, err := svc.GetSessionsScoped(context.Background(), "", 1, 100, SessionScope{Role: "admin", UserID: 1})
 	if err != nil {
 		t.Fatalf("admin scoped list: %v", err)

@@ -12,8 +12,6 @@ import (
 	"hivemtk-user/internal/dto"
 )
 
-// IntentContextSignals 是规则/embedding 快路径从不可变上下文快照中提取的最小信号。
-// 它只做指代补全与否定/冲突检测，不把模型建议升级为事实。
 type IntentContextSignals struct {
 	ResolvedText      string
 	RecentTopic       string
@@ -21,7 +19,6 @@ type IntentContextSignals struct {
 	Conflict          bool
 }
 
-// BuildIntentContextSignals 从近期原始窗口提取轻量信号；view 为 nil 时保持当轮原文。
 func BuildIntentContextSignals(text string, view *agentcontext.AgentConversationContext) IntentContextSignals {
 	signals := IntentContextSignals{ResolvedText: strings.TrimSpace(text)}
 	if view == nil {
@@ -121,8 +118,6 @@ func truncateIntentText(text string, maxRunes int) string {
 	return string(runes[:maxRunes])
 }
 
-// BuildIntentContextBlock 只渲染可证明可见的历史与 confirmed 事实；
-// suggestion / legacy_unverified / derived_summary 只可标注为待核实背景。
 func BuildIntentContextBlock(view *agentcontext.AgentConversationContext) string {
 	if view == nil {
 		return ""
@@ -192,7 +187,6 @@ func intentFactVisible(fact agentcontext.BusinessFact, speakerID string, isGroup
 	return fact.SubjectType != "group_member" || fact.SubjectID == speakerID
 }
 
-// RecognizeWithContext 在旧入口基础上消费轻量上下文视图；旧 Recognize 走 view=nil 兼容路径。
 func (s *IntentRecognizer) RecognizeWithContext(ctx context.Context, sessionID, customerID, text string, view *agentcontext.AgentConversationContext) (*dto.RecognizeResult, error) {
 	if text == "" {
 		return &dto.RecognizeResult{IntentType: IntentUnknown, Confidence: 0, Method: "rule"}, nil
@@ -253,8 +247,6 @@ func intentDispatchCallContext(view *agentcontext.AgentConversationContext, exec
 	return sessionRef, idempotencyKey
 }
 
-// recognizeByLLMWithContext 保留原有 JSON 输出契约，仅在 prompt 前追加结构化上下文块，
-// 并显式绑定 intent 执行场景，避免与其他场景共用 native session 状态行。
 func (s *IntentRecognizer) recognizeByLLMWithContext(ctx context.Context, text string, view *agentcontext.AgentConversationContext, executionScenario string) (*dto.RecognizeResult, error) {
 	var allDefs []IntentDef
 	if cat := GetIntentCatalogService(); cat != nil {
