@@ -14,8 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// profileFakeRepo 是 SystemUserRepository 的最小测试替身：只实现自助资料更新
-// 真正会碰到的三个方法，其余方法保持零值（一旦被测代码偷偷多调一次就会被发现）。
 type profileFakeRepo struct {
 	current  *model.SystemUser
 	getErr   error
@@ -102,9 +100,6 @@ func (f *profileFakeRepo) EmailExistsGlobal(context.Context, string) (bool, erro
 }
 func (f *profileFakeRepo) GetEmailByID(context.Context, uint) (string, error) { return "", nil }
 
-// TestAuthProfile_OnlyWhitelistedFields 钉住自助资料写口的核心安全语义：
-// 只改 real_name/email/phone 三列；role/status/enabled/tenant_id/password 等
-// 提权/越权字段即使出现在调用侧，也必须保留库内现值。
 func TestAuthProfile_OnlyWhitelistedFields(t *testing.T) {
 	current := &model.SystemUser{
 		ID:           42,
@@ -150,7 +145,6 @@ func TestAuthProfile_OnlyWhitelistedFields(t *testing.T) {
 	}
 }
 
-// TestAuthProfile_RejectsInvalidInput 验证空 ID / 用户不存在 / 邮箱重复三条拒绝路径。
 func TestAuthProfile_RejectsInvalidInput(t *testing.T) {
 	req := &UpdateProfileRequest{RealName: "新姓名", Email: "new@example.com", Phone: "13900139000"}
 
@@ -173,8 +167,6 @@ func TestAuthProfile_RejectsInvalidInput(t *testing.T) {
 	}
 }
 
-// TestAuthProfile_ServiceOwnsWrite 静态判据：自助写口必须由 service 调用
-// UpdateGuarded，不能让 controller 直接调 repo（分层 + 提权防线）。
 func TestAuthProfile_ServiceOwnsWrite(t *testing.T) {
 	b, err := os.ReadFile("auth.go")
 	if err != nil {
