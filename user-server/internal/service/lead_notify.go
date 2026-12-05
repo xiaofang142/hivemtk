@@ -15,8 +15,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// LeadNotifyService 线索归档通知路由（FR-015 / T042）。
-// 所有投递先进入耐久 outbox，再由同一发送/记账路径处理；路由 JSONB 不再是权威送达历史。
 type LeadNotifyService struct {
 	routes   leadNotifyRouteStore
 	accounts repository.ChannelAccountRepository
@@ -29,7 +27,6 @@ type leadNotifyUserStore interface {
 	GetByID(ctx context.Context, id uint) (*model.SystemUser, error)
 }
 
-// leadNotifyRouteStore 是通知服务实际使用的最小路由读写边界。
 type leadNotifyRouteStore interface {
 	ListByChannelAccount(ctx context.Context, channelAccountID uint, channel string) ([]model.LeadMiningNotifyRoute, error)
 	AppendDeliveryRecords(ctx context.Context, routeID, records string) error
@@ -56,7 +53,6 @@ type leadNotifyOutboxStore interface {
 	ListOutboxByEvent(ctx context.Context, tenantID uint, eventID string) ([]*model.LeadNotifyOutbox, error)
 }
 
-// LeadNotifyReceiptUnknownError 表示上游可能已接收但回执丢失；worker 不得自动重发。
 type LeadNotifyReceiptUnknownError struct {
 	Reason string
 }
@@ -290,7 +286,6 @@ func (s *LeadNotifyService) enqueueNotification(ctx context.Context, item *model
 	return err == nil, err
 }
 
-// EnqueueExternalForClue 将另一条 lead-mining 发现通知路径收口到同一耐久 outbox/发送出口，只投外部通道。
 func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *model.Clue) error {
 	if s == nil || clue == nil || s.routes == nil || s.outbox == nil || s.sender == nil {
 		return errors.New("通知服务未完整装配")
@@ -626,14 +621,12 @@ var (
 	leadNotifyGlobalSvc *LeadNotifyService
 )
 
-// SetGlobalLeadNotifyService 登记生产通知出口；归档、发掘与历史 API 共用同一实例。
 func SetGlobalLeadNotifyService(svc *LeadNotifyService) {
 	leadNotifyGlobalMu.Lock()
 	leadNotifyGlobalSvc = svc
 	leadNotifyGlobalMu.Unlock()
 }
 
-// GlobalLeadNotifyService 返回当前生产通知出口，未装配时为 nil。
 func GlobalLeadNotifyService() *LeadNotifyService {
 	leadNotifyGlobalMu.RLock()
 	defer leadNotifyGlobalMu.RUnlock()

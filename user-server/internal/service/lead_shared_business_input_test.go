@@ -10,9 +10,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// LEAD-04：业务备注带来源/时间/事实或建议属性；双方模型输入必须真的带上对方刚写的信息，
-// 且建议不得被当成已发生事实。日志不算消费证据。
-
 func TestBusinessNoteEncodingRoundTrip(t *testing.T) {
 	note := BusinessNote{Source: ContextNoteNamespaceAutoReply, At: 1700000000, Attribute: BusinessNoteSuggestion, Text: "建议转人工"}
 	tag := EncodeBusinessNote(note)
@@ -23,12 +20,10 @@ func TestBusinessNoteEncodingRoundTrip(t *testing.T) {
 	if got.Source != note.Source || got.At != note.At || got.Attribute != note.Attribute || got.Text != note.Text {
 		t.Fatalf("备注属性丢失: got=%+v want=%+v", got, note)
 	}
-	// 存量裸备注没有来源时间/确认状态，只能作为待核实历史信息。
 	legacy, ok := DecodeBusinessNote("note:lead_mining:线索已介入")
 	if !ok || legacy.Attribute != BusinessNoteLegacyUnverified || legacy.Text != "线索已介入" {
 		t.Fatalf("存量备注必须降级为待核实信息: got=%+v ok=%t", legacy, ok)
 	}
-	// 对方刚写的信息必须进入提示，且建议标注为建议。
 	input := SharedBusinessInput{Notes: []BusinessNote{
 		{Source: ContextNoteNamespaceAutoReply, At: 2, Attribute: BusinessNoteSuggestion, Text: "建议转人工"},
 		{Source: ContextNoteNamespaceLeadMining, At: 3, Attribute: BusinessNoteFact, Text: "判定为需求线索"},
@@ -64,7 +59,6 @@ func TestSharedBusinessInput_BudgetAndOwnNamespace(t *testing.T) {
 	if strings.Contains(got.PromptBlock(), "自己写的备注") {
 		t.Fatal("自己的备注不应被当作对方信息消费")
 	}
-	// 预算必须截断长文本，不能无限放大模型输入。
 	long := &model.ConversationContext{Tags: model.JSONStrings{"note:auto_reply:fact|1|" + strings.Repeat("长", 1000)}}
 	short := SharedBusinessInputFromContext(long, ContextNoteNamespaceLeadMining, 40)
 	if len(short.PromptBlock()) > 200 {
@@ -72,8 +66,6 @@ func TestSharedBusinessInput_BudgetAndOwnNamespace(t *testing.T) {
 	}
 }
 
-// 线索侧：JudgeWithContext 构造 DispatchRequest.SystemPrompt 时消费共享备注，
-// 因此这里直接断言提示文本（真实模型请求内容），不是日志。
 func TestLeadJudgePrompt_ConsumesOtherSideNote(t *testing.T) {
 	jctx := &LeadJudgeContext{
 		SharedBusiness: SharedBusinessInput{
