@@ -48,9 +48,10 @@ type LeadAnalysisCycle struct {
 func (LeadAnalysisCycle) TableName() string { return "lead_analysis_cycles" }
 
 type LeadAnalysisSnapshot struct {
-	Messages        []MessageHub `json:"messages"`
-	CycleMessageIDs JSONStrings  `json:"cycle_message_ids"`
-	FrozenAt        time.Time    `json:"frozen_at"`
+	Messages                []MessageHub `json:"messages"`
+	CycleMessageIDs         JSONStrings  `json:"cycle_message_ids"`
+	FrozenAt                time.Time    `json:"frozen_at"`
+	SupersededFailedCycleID string       `json:"superseded_failed_cycle_id,omitempty"`
 }
 
 type LeadAnalysisEffect struct {

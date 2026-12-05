@@ -137,24 +137,34 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 			return err
 		}
 		now := time.Now()
+		supersededFailedCycleID := ""
 		if scope.ActiveCycleID != "" {
 			var cycle model.LeadAnalysisCycle
 			if err := tx.Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, scope.ActiveCycleID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
 				return err
 			}
-			if cycle.Status != "running" || cycle.LeaseUntil.After(now) || cycle.DueAt.After(now) {
+			if cycle.LeaseUntil.After(now) || cycle.DueAt.After(now) {
 				return nil
 			}
-			cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
-			if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
-				Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
-				return err
+			switch cycle.Status {
+			case "running":
+				cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
+				if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+					Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
+					return err
+				}
+				out = &cycle
+				return nil
+			case "failed":
+				supersededFailedCycleID = cycle.CycleID
+			default:
+				return nil
 			}
-			out = &cycle
-			return nil
 		}
 		var ids []int64
-		if err := tx.Model(&model.LeadAnalysisReceipt{}).Where("tenant_id = ? AND scope_id = ? AND state = ?", scope.TenantID, scope.ScopeID, "pending").Order("created_at ASC, hub_id ASC").Pluck("hub_id", &ids).Error; err != nil {
+		liveHubIDs := tx.Model(&model.MessageHub{}).Select("id").Where("tenant_id = ?", scope.TenantID)
+		if err := tx.Model(&model.LeadAnalysisReceipt{}).Where("tenant_id = ? AND scope_id = ? AND state = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, "pending", "").
+			Where("hub_id IN (?)", liveHubIDs).Order("created_at ASC, hub_id ASC").Pluck("hub_id", &ids).Error; err != nil {
 			return err
 		}
 		if len(ids) < threshold {
@@ -170,6 +180,7 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 		if err != nil {
 			return err
 		}
+		snapshot.SupersededFailedCycleID = supersededFailedCycleID
 		encoded, err := json.Marshal(snapshot)
 		if err != nil {
 			return err
