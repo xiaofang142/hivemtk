@@ -1,18 +1,7 @@
 package controller
 
-// 契约：webhook 订阅**列表**不得把签名密钥（secret）明文吐给前端。
-//
-// 坑：WebhookSubscription.Secret 是"回调签名校验"用的密钥，直接序列化 ⇒
-// 任何能看列表的人都能拿走它去伪造 webhook 回调（让平台以为第三方系统
-// 真的上报了客户事件）。
-//
-// 为什么创建口不脱敏：那里是"secret 只给看一次"的契约
-//（CreateWebhookSub 的响应文案明写"请保存 secret，用于签名校验"），
-// 订阅方必须在那里拿到它才能配置对端。列表是"浏览"路径，不需要 secret。
-//
-// 本文件锁：列表脱敏、创建口仍把 secret 交出去（别把"只给看一次"也一起脱掉）。
-
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// newWebhookMaskRouter 装一个只挂两条 webhook 路由的 router。
 func newWebhookMaskRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -36,7 +24,6 @@ func newWebhookMaskRouter(t *testing.T) *gin.Engine {
 	return r
 }
 
-// TestListWebhookSubsMasksSecret 列表里的 secret 必须是掩码。
 func TestListWebhookSubsMasksSecret(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.WebhookSubscription{})
 	if database == nil {
@@ -64,7 +51,6 @@ func TestListWebhookSubsMasksSecret(t *testing.T) {
 	}
 }
 
-// TestCreateWebhookSubStillReturnsSecret 创建口必须仍把 secret 交出去（"只给看一次"的契约）。
 func TestCreateWebhookSubStillReturnsSecret(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.WebhookSubscription{})
 	if database == nil {
@@ -75,14 +61,29 @@ func TestCreateWebhookSubStillReturnsSecret(t *testing.T) {
 	router := newWebhookMaskRouter(t)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/webhook-subscriptions",
-		strings.NewReader(`{"url":"http://example.com/hook2","events":"customer.created"}`)))
+		strings.NewReader(`{"url":"http://8.8.8.8/hook2","events":"customer.created"}`)))
 
-	// 创建响应里应带 secret（订阅方要拿它去配置对端）——脱敏了这条链路就废了。
+	if w.Code != http.StatusOK {
+		t.Fatalf("创建订阅响应异常：status=%d body=%s", w.Code, w.Body.String())
+	}
+	var createdResponse struct {
+		Code int                       `json:"code"`
+		Data model.WebhookSubscription `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &createdResponse); err != nil {
+		t.Fatalf("解析创建订阅响应失败：%v", err)
+	}
+	if createdResponse.Code != 0 {
+		t.Fatalf("创建订阅业务响应异常：code=%d body=%s", createdResponse.Code, w.Body.String())
+	}
+	if !strings.HasPrefix(createdResponse.Data.Secret, "whsec_") || strings.Contains(createdResponse.Data.Secret, "****") {
+		t.Fatalf("创建订阅响应应含未脱敏 secret，实际：%q", createdResponse.Data.Secret)
+	}
 	var got model.WebhookSubscription
 	if err := database.First(&got).Error; err != nil {
 		t.Fatalf("读回订阅失败：%v", err)
 	}
-	if got.Secret == "" {
-		t.Errorf("创建后库里应有 secret，实际为空")
+	if got.Secret != createdResponse.Data.Secret {
+		t.Errorf("创建响应与落库 secret 不一致：响应=%q 落库=%q", createdResponse.Data.Secret, got.Secret)
 	}
 }

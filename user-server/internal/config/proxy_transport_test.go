@@ -16,8 +16,8 @@ func TestGetProxyTransport_ReusesSingletonAndKeepsProxyDecisions(t *testing.T) {
 
 	empty := AppConfig{}
 	SetAppConfig(&empty)
-	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
-		t.Setenv(k, "")
+	for _, proxyVariable := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(proxyVariable, "")
 	}
 
 	a := GetProxyTransport()
@@ -32,7 +32,6 @@ func TestGetProxyTransport_ReusesSingletonAndKeepsProxyDecisions(t *testing.T) {
 		t.Error("无代理配置却装了 Proxy 决策")
 	}
 
-	// 环境变量分支：换了分支必须换实例，且带上 ProxyFromEnvironment
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
 	e := GetProxyTransport()
 	if e == a {
@@ -53,7 +52,6 @@ func TestGetProxyTransport_ReusesSingletonAndKeepsProxyDecisions(t *testing.T) {
 		t.Error("代理配置变了却仍复用旧 Transport ⇒ 缓存把决策冻住了")
 	}
 
-	// config.yaml 分支：优先级高于环境变量，且按地址分键
 	cfgWithProxy := AppConfig{}
 	cfgWithProxy.Proxy = ProxyConfig{Enabled: true, HTTPSProxy: "http://127.0.0.1:7890", HTTPProxy: "http://127.0.0.1:7890"}
 	SetAppConfig(&cfgWithProxy)
