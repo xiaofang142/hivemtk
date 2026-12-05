@@ -1,0 +1,21 @@
+{
+  "title": "消息轮次累计到达",
+  "stage": "阶段 / 支线",
+  "count": "已证实轮次",
+  "rate": "累计到达率（入站分母）",
+  "basis": "同一观测窗口内合格入站 {count} 轮；各阶段均以该入站数为分母。",
+  "branches": "收件箱同步是入站支线，与 AI 回复支线并列，不逐阶段相除。",
+  "coverageNote": "覆盖状态仅说明已读取观测的归属情况，不代表采集完整。",
+  "denominator": "入站分母 {count}",
+  "unknown": "未知（—）",
+  "baseline": "入站基准",
+  "inboundBranch": "入站支线",
+  "aiReplyBranch": "AI 回复支线",
+  "unknownBranch": "支线未知",
+  "lowerBound": "已证实下界",
+  "unattributed": "未归属观测 {count}",
+  "coverageComplete": "观测可归属",
+  "coveragePartial": "覆盖不完整",
+  "coverageUnavailable": "无合格入站样本",
+  "coverageUnknown": "覆盖未知"
+}

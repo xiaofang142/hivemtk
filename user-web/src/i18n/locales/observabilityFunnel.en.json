@@ -1,0 +1,21 @@
+{
+  "title": "Cumulative message-turn reach",
+  "stage": "Stage / branch",
+  "count": "Confirmed turns",
+  "rate": "Cumulative reach (inbound cohort)",
+  "basis": "The same observation window contains {count} qualified inbound turns; every stage uses that inbound cohort as its denominator.",
+  "branches": "Inbox sync is an inbound branch parallel to the AI reply branch. Rates are not divided by the preceding stage.",
+  "coverageNote": "Coverage describes only whether the observations read can be attributed; it does not guarantee complete collection.",
+  "denominator": "Inbound denominator {count}",
+  "unknown": "Unknown (—)",
+  "baseline": "Inbound baseline",
+  "inboundBranch": "Inbound branch",
+  "aiReplyBranch": "AI reply branch",
+  "unknownBranch": "Unknown branch",
+  "lowerBound": "Confirmed lower bound",
+  "unattributed": "Unattributed observations {count}",
+  "coverageComplete": "Observed spans attributable",
+  "coveragePartial": "Partial coverage",
+  "coverageUnavailable": "No qualified inbound sample",
+  "coverageUnknown": "Unknown coverage"
+}

@@ -48,7 +48,8 @@
           <el-statistic
             :title="$t('conversionFunnelPage.overallRatio')"
             :value="summary.overallRate"
-            suffix="%"
+            :formatter="summary.overallRate === null ? () => '—' : undefined"
+            :suffix="summary.overallRate === null ? '' : '%'"
           />
         </el-col>
         <el-col :span="6">
@@ -161,7 +162,7 @@
             {{ loss.count }}
           </el-descriptions-item>
           <el-descriptions-item :label="$t('conversionFunnelPage.stageRatio')">
-            {{ (loss.rate || 0).toFixed(1) }}%
+            {{ Number.isFinite(loss.rate) ? loss.rate.toFixed(1) + '%' : '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="平均停留(秒)">
             {{ loss.avgDurationAvailable ? loss.avgDuration.toFixed(1) : '暂无数据' }}
@@ -206,6 +207,14 @@ function countByStage(stages, key) {
   return leg ? leg.count || 0 : 0
 }
 
+function hasKnownStageCount(report, key) {
+  const stages = Array.isArray(report?.stages) ? report.stages : []
+  const stage = stages.find(row => row.stage === key)
+  const errors = Array.isArray(report?.stage_errors) ? report.stage_errors : []
+  return Number.isFinite(stage?.count) && stage.count >= 0 &&
+    !errors.some(error => error.stage === key) && (!report?.degraded || errors.length > 0)
+}
+
 export default {
   name: 'ConversionFunnelList',
   setup() {
@@ -217,9 +226,11 @@ export default {
     return {
       report: null,
       stageTable: [],
-      summary: { totalEnter: 0, totalConvert: 0, overallRate: 0, avgLossRate: 0 },
+      summary: { totalEnter: 0, totalConvert: 0, overallRate: null, avgLossRate: 0 },
       selectedStage: 'clue',
       loss: null,
+      reportRequestVersion: 0,
+      lossRequestVersion: 0,
       funnelChart: null,
       chartInst: null
     }
@@ -245,8 +256,11 @@ export default {
   },
   methods: {
     async loadAll() {
+      const requestVersion = ++this.reportRequestVersion
+      this.lossRequestVersion++
+      this.loss = null
       const res = await ConversionFunnelApi.getFunnel({})
-      if (this._destroyed) return
+      if (this._destroyed || requestVersion !== this.reportRequestVersion) return
       this.report = res || {}
       const stages = Array.isArray(this.report.stages) ? this.report.stages : []
       this.stageTable = stages.map((s) => ({
@@ -261,21 +275,34 @@ export default {
       this.summary = {
         totalEnter: enterCount,
         totalConvert: convertCount,
-        overallRate: enterCount ? (convertCount / enterCount) * 100 : 0,
+        overallRate: enterCount > 0 && hasKnownStageCount(this.report, 'visit') && hasKnownStageCount(this.report, 'session')
+          ? (convertCount / enterCount) * 100 : null,
         avgLossRate: stages.length ? stages.reduce((a, s) => a + (s.drop_rate || 0), 0) / stages.length : 0
       }
       this.renderFunnel()
       this.loadLoss()
     },
     async loadLoss() {
-      if (!this.selectedStage) return
-      const res = await ConversionFunnelApi.getStageDetails(this.selectedStage, {})
-      if (this._destroyed) return
+      const requestedStage = this.selectedStage
+      const requestedReport = this.report
+      const requestVersion = ++this.lossRequestVersion
+      this.loss = null
+      if (!requestedStage) return
+      const window = requestedReport?.start_time && requestedReport?.end_time
+        ? { start_time: requestedReport.start_time, end_time: requestedReport.end_time } : {}
+      const res = await ConversionFunnelApi.getStageDetails(requestedStage, window)
+      if (this._destroyed || requestVersion !== this.lossRequestVersion ||
+        requestedStage !== this.selectedStage || requestedReport !== this.report) return
       const d = res || {}
+      const previousStage = { clue: 'visit', intent: 'clue', session: 'intent', opportunity: 'session' }[requestedStage]
+      const denominatorAvailable = requestedStage === 'visit' ||
+        (hasKnownStageCount(requestedReport, previousStage) && countByStage(requestedReport.stages, previousStage) > 0)
+      const rateAvailable = window.start_time && window.end_time && denominatorAvailable &&
+        hasKnownStageCount(requestedReport, requestedStage) && !d.degraded && d.stage === requestedStage
       this.loss = {
-        name: d.name || this.selectedStage,
+        name: d.name || requestedStage,
         count: d.count || 0,
-        rate: d.rate || 0,
+        rate: rateAvailable && Number.isFinite(d.rate) ? d.rate : null,
         avgDuration: d.avg_duration_seconds || 0,
         // 后端暂无「阶段停留时长」取数源，会显式回 avg_duration_available=false；
         // 别把 0.0 秒当成实测值展示给用户。
