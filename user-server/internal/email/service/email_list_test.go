@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -297,14 +298,11 @@ func TestEmailListService_UpdateEmailList(t *testing.T) {
 	}
 }
 
-// TestEmailListService_DeleteEmailList 测试删除邮件列表
 func TestEmailListService_DeleteEmailList(t *testing.T) {
 	database := setupEmailListServiceTestDB(t)
 	service := NewEmailListService(repository.NewClueRepositoryWithDB(db.GetDB()))
 
-	testID := uuid.New()
 	emailList := model.EmailList{
-		ID:          testID,
 		Subject:     "待删除主题",
 		Content:     "待删除内容",
 		Attachments: "[]",
@@ -315,23 +313,44 @@ func TestEmailListService_DeleteEmailList(t *testing.T) {
 		JobsID:      uuid.New(),
 		TraceID:     uuid.New(),
 	}
-	database.Create(&emailList)
-
-	// 夹具若未真正落库，DeleteEmailList 现在会如实返回 record not found（0 行语义收口）。
-	var seeded int64
-	database.Model(&model.EmailList{}).Where("id = ?", testID).Count(&seeded)
-	if seeded == 0 {
-		t.Skip("夹具未落库（模型必填字段约束），跳过删除断言")
+	created := database.Create(&emailList)
+	if created.Error != nil || created.RowsAffected != 1 {
+		t.Fatalf("创建删除夹具失败: rows=%d err=%v", created.RowsAffected, created.Error)
 	}
-	err := service.DeleteEmailList(context.Background(), testID)
+	if emailList.ID == uuid.Nil {
+		t.Fatal("创建删除夹具后未生成 ID")
+	}
+	var seeded int64
+	if err := database.Model(&model.EmailList{}).Where("id = ?", emailList.ID).Count(&seeded).Error; err != nil {
+		t.Fatalf("查询删除夹具失败: %v", err)
+	}
+	if seeded != 1 {
+		t.Fatalf("删除前应存在一条夹具: count=%d id=%s", seeded, emailList.ID)
+	}
+	err := service.DeleteEmailList(context.Background(), emailList.ID)
 	if err != nil {
-		t.Fatalf("DeleteEmailList failed: %v", err)
+		t.Fatalf("删除已保存邮件失败: %v", err)
 	}
 
 	var count int64
-	database.Model(&model.EmailList{}).Where("id = ?", testID).Count(&count)
+	if err := database.Model(&model.EmailList{}).Where("id = ?", emailList.ID).Count(&count).Error; err != nil {
+		t.Fatalf("查询删除结果失败: %v", err)
+	}
 	if count != 0 {
-		t.Errorf("Expected email list to be deleted, got count %d", count)
+		t.Fatalf("软删除后默认查询仍可见邮件: count=%d", count)
+	}
+	var deleted model.EmailList
+	if err := database.Unscoped().First(&deleted, "id = ?", emailList.ID).Error; err != nil {
+		t.Fatalf("查询软删除记录失败: %v", err)
+	}
+	if !deleted.DeletedAt.Valid {
+		t.Fatal("删除邮件未设置软删除时间")
+	}
+	if err := service.DeleteEmailList(context.Background(), emailList.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("重复删除应返回记录不存在: %v", err)
+	}
+	if err := service.DeleteEmailList(context.Background(), uuid.New()); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("删除不存在的邮件应返回记录不存在: %v", err)
 	}
 }
 

@@ -16,35 +16,28 @@ const (
 	SOPEntryModeAlways   = "always"
 )
 
-// S1-3 错误分类（executed_nodes JSONB 元素 error_class 字段）
 const (
 	SOPErrorClassTransient = "transient"
 	SOPErrorClassPermanent = "permanent"
 )
 
-// 事件类型：goal_exit 达成退出 / max_wait 兜底跳过
 const (
 	NodeEventGoalAchieved = "goal_achieved"
 	NodeEventSkipped      = "skipped"
 )
 
-// ErrSOPEntrySuppressed entry_policy 拦截重复进入
 var ErrSOPEntrySuppressed = errors.New("sop entry suppressed by entry_policy")
 
-// SOPEntryPolicy SOP 重入控制策略
 type SOPEntryPolicy struct {
 	Mode         string `json:"mode"`
 	CooldownDays int    `json:"cooldown_days,omitempty"`
 	GoalExit     string `json:"goal_exit,omitempty"`
 }
 
-// DefaultSOPEntryPolicy 缺省策略：once（与 RT-2 契约一致）
 func DefaultSOPEntryPolicy() SOPEntryPolicy {
 	return SOPEntryPolicy{Mode: SOPEntryModeOnce}
 }
 
-// ParseSOPEntryPolicy 从 trigger_config.entry_policy 解析策略。
-// 接受 map 或 JSON 字符串两种形态；缺省/非法 mode 回退 once。
 func ParseSOPEntryPolicy(cfg model.JSONMap) SOPEntryPolicy {
 	policy := DefaultSOPEntryPolicy()
 	if cfg == nil {
@@ -84,7 +77,6 @@ func ParseSOPEntryPolicy(cfg model.JSONMap) SOPEntryPolicy {
 	return policy
 }
 
-// ValidateSOPEntryPolicy 校验策略合法性（Create/Update 时调用）
 func ValidateSOPEntryPolicy(p SOPEntryPolicy) error {
 	switch p.Mode {
 	case SOPEntryModeOnce:
@@ -99,7 +91,6 @@ func ValidateSOPEntryPolicy(p SOPEntryPolicy) error {
 	return nil
 }
 
-// ValidateSOPTriggerConfigEntryPolicy 校验 trigger_config 中内嵌的 entry_policy
 func ValidateSOPTriggerConfigEntryPolicy(cfg model.JSONMap) error {
 	if cfg == nil {
 		return nil

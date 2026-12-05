@@ -241,7 +241,9 @@ func TestFA12Recovery_ScannerPersistentQueue(t *testing.T) {
 	pending := fa12RecoveryBatch(t, db, a, "pending", nil)
 	stale := fa12RecoveryBatch(t, db, a, "running", &old)
 	legacy := fa12RecoveryBatch(t, db, a, "running", nil)
-	active := fa12RecoveryBatch(t, db, a, "running", &fresh)
+	activeSource := fa12RecoverySource(t, db, 7)
+	active := fa12RecoveryBatch(t, db, activeSource, "running", &fresh)
+	blocked := fa12RecoveryBatch(t, db, activeSource, "pending", nil)
 	other := fa12RecoveryBatch(t, db, b, "pending", nil)
 	if err := KBSourceDueScanner(fa12RecoveryService(db))(tenant.WithTenantID(context.Background(), 7)); err != nil {
 		t.Fatal(err)
@@ -254,6 +256,9 @@ func TestFA12Recovery_ScannerPersistentQueue(t *testing.T) {
 	}
 	if got := fa12ReadBatch(t, db, active); got.Status != "running" || !got.StartedAt.Equal(fresh.Truncate(time.Microsecond)) {
 		t.Errorf("抢占活跃任务: %+v", got)
+	}
+	if got := fa12ReadBatch(t, db, blocked); got.Status != "pending" || got.LeaseToken != "" {
+		t.Errorf("同源活跃任务未阻止新认领: %+v", got)
 	}
 	if got := fa12ReadBatch(t, db, other); got.Status != "pending" {
 		t.Errorf("跨租户消费: %+v", got)
@@ -498,7 +503,7 @@ func TestFA12Recovery_OrphanFinishRecovery(t *testing.T) {
 			}
 			var injected atomic.Bool
 			var cleanupCtx context.Context
-			newToken := time.Now().Add(time.Second).Truncate(time.Microsecond)
+			newToken := "fa12-replacement-owner"
 			if err := db.Callback().Update().Before("gorm:update").Register("fa12:orphan_finish_fault", func(tx *gorm.DB) {
 				fields, ok := tx.Statement.Dest.(map[string]any)
 				if !ok || tx.Statement.Table != "kb_crawl_batches" || fields["status"] != "failed" || !injected.CompareAndSwap(false, true) {
@@ -508,8 +513,7 @@ func TestFA12Recovery_OrphanFinishRecovery(t *testing.T) {
 				if fault == "write_error" {
 					tx.AddError(db.WithContext(ctx).Exec("DO $$ BEGIN RAISE EXCEPTION 'fa12 transient finish write' USING ERRCODE = '40001'; END $$").Error)
 				} else {
-					// 在真实完成 UPDATE 前模拟另一认领令牌；原完成语句必须匹配0行。
-					tx.AddError(db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("started_at", newToken).Error)
+					tx.AddError(db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Updates(map[string]any{"lease_token": newToken, "lease_until": time.Now().Add(35 * time.Minute)}).Error)
 				}
 			}); err != nil {
 				t.Fatal(err)
@@ -524,7 +528,7 @@ func TestFA12Recovery_OrphanFinishRecovery(t *testing.T) {
 				if !errors.As(err, &pgErr) || pgErr.Code != "40001" {
 					t.Errorf("未保留终态持久化错误: %v", err)
 				}
-			} else if !strings.Contains(err.Error(), "认领已失效") {
+			} else if !errors.Is(err, kbrepo.ErrCrawlLeaseLost) {
 				t.Errorf("未报告完成栅栏拒绝: %v", err)
 			}
 			if cleanupCtx == nil {
@@ -537,12 +541,11 @@ func TestFA12Recovery_OrphanFinishRecovery(t *testing.T) {
 			if got.Status != "running" || got.FinishedAt != nil {
 				t.Fatalf("失败完成写误终结: %+v", got)
 			}
-			if fault == "new_claim" && !got.StartedAt.Equal(newToken) {
+			if fault == "new_claim" && got.LeaseToken != newToken {
 				t.Errorf("旧worker覆盖新令牌: %+v", got)
 			}
-			// 仅修改本测试合成行以模拟35min失效，不等待真实租约期。
 			old := time.Now().Add(-time.Hour)
-			if err := db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("started_at", old).Error; err != nil {
+			if err := db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("lease_until", old).Error; err != nil {
 				t.Fatal(err)
 			}
 			if _, err := svc.ResumeBatches(ctx); err != nil {
@@ -855,8 +858,8 @@ func TestFA12Recovery_ProcessRestart(t *testing.T) {
 	db := fa12RecoveryDB(t)
 	if mode != "" {
 		if mode == "claim" {
-			if err := db.Callback().Update().After("gorm:commit_or_rollback_transaction").Register("fa12:claimed", func(tx *gorm.DB) {
-				if f, ok := tx.Statement.Dest.(map[string]any); ok && tx.Statement.Table == "kb_crawl_batches" && f["status"] == "running" && tx.RowsAffected == 1 && tx.Error == nil {
+			if err := db.Callback().Update().Before("gorm:update").Register("fa12:claimed", func(tx *gorm.DB) {
+				if f, ok := tx.Statement.Dest.(map[string]any); ok && tx.Statement.Table == "kb_crawl_batches" && f["status"] == "failed" && tx.Error == nil {
 					if err := os.WriteFile(os.Getenv("FA12_RECOVERY_READY"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
 						panic(err)
 					}
@@ -908,7 +911,7 @@ func TestFA12Recovery_ProcessRestart(t *testing.T) {
 		}
 	}
 	got := fa12ReadBatch(t, db, batch)
-	if got.Status != "running" || got.StartedAt == nil {
+	if got.Status != "running" || got.StartedAt == nil || got.LeaseToken == "" || got.LeaseUntil == nil || !got.LeaseUntil.After(time.Now()) {
 		t.Fatalf("kill 前未持久 running: %+v", got)
 	}
 	if err := child.Process.Kill(); err != nil {
@@ -916,8 +919,7 @@ func TestFA12Recovery_ProcessRestart(t *testing.T) {
 	}
 	_ = child.Wait()
 	killed = true
-	// 不等待35分钟：只将自己合成行的认领时刻改为过期，明确测试过期恢复条件。
-	if err := db.WithContext(tenant.WithTenantID(context.Background(), 7)).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("started_at", time.Now().Add(-time.Hour)).Error; err != nil {
+	if err := db.WithContext(tenant.WithTenantID(context.Background(), 7)).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("lease_until", time.Now().Add(-time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
 	restart := exec.Command(exe, "-test.run=^TestFA12Recovery_ProcessRestart$", "-test.v")
@@ -930,5 +932,250 @@ func TestFA12Recovery_ProcessRestart(t *testing.T) {
 	got = fa12ReadBatch(t, db, batch)
 	if got.Status != "failed" || got.FinishedAt == nil {
 		t.Fatalf("新进程未通过 cron 恢复持久任务: %+v", got)
+	}
+}
+
+func TestFA12Recovery_LeaseRecoveryBoundaries(t *testing.T) {
+	for _, name := range []string{"active-lease-old-start", "expired-lease-fresh-start", "legacy-null-start", "legacy-fresh-start"} {
+		t.Run(name, func(t *testing.T) {
+			db := fa12RecoveryDB(t)
+			ctx := tenant.WithTenantID(context.Background(), 7)
+			src := fa12RecoverySource(t, db, 7)
+			old, fresh := time.Now().Add(-time.Hour), time.Now()
+			var started *time.Time
+			if name == "active-lease-old-start" {
+				started = &old
+			} else if name != "legacy-null-start" {
+				started = &fresh
+			}
+			batch := fa12RecoveryBatch(t, db, src, "running", started)
+			if strings.Contains(name, "lease-") {
+				until := time.Now().Add(time.Hour)
+				if name == "expired-lease-fresh-start" {
+					until = old
+				}
+				if err := db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Updates(map[string]any{"lease_token": "fa12-current-owner", "lease_until": until}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := fa12ReadBatch(t, db, batch)
+			wantRecoverable := name == "expired-lease-fresh-start" || name == "legacy-null-start"
+			repo := kbrepo.NewKBCrawlerRepository(db)
+			queued, err := repo.RecoverableBatches(ctx, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(queued) == 1) != wantRecoverable {
+				t.Errorf("持久队列与租约边界不一致: recoverable=%t queued=%+v", wantRecoverable, queued)
+			}
+			svc := fa12RecoveryService(db)
+			if !wantRecoverable {
+				if err := svc.RunBatch(ctx, batch.ID); err == nil {
+					t.Fatal("有效执行租约被重新运行")
+				}
+				if err := repo.ClaimBatch(ctx, batch.ID, "fa12-unwanted-owner", time.Now()); !errors.Is(err, kbrepo.ErrCrawlSourceBusy) {
+					t.Fatalf("有效执行租约允许重新认领: %v", err)
+				}
+			}
+			resumed, err := svc.ResumeBatches(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := fa12ReadBatch(t, db, batch)
+			if wantRecoverable {
+				if !resumed[src.ID] || got.Status != "failed" || got.FinishedAt == nil || got.LeaseToken != "" || got.LeaseUntil != nil {
+					t.Fatalf("失效租约未完整恢复终结: resumed=%v batch=%+v", resumed, got)
+				}
+			} else if resumed[src.ID] || got.Status != "running" || got.LeaseToken != before.LeaseToken || got.FinishedAt != nil {
+				t.Fatalf("扫描改变有效执行租约: resumed=%v batch=%+v", resumed, got)
+			}
+		})
+	}
+}
+
+func TestFA12Recovery_ResumePropagatesPersistenceFailure(t *testing.T) {
+	for _, phase := range []string{"source-read", "orphan-finish"} {
+		t.Run(phase, func(t *testing.T) {
+			db := fa12RecoveryDB(t)
+			ctx := tenant.WithTenantID(context.Background(), 7)
+			src := fa12RecoverySource(t, db, 7)
+			batch := fa12RecoveryBatch(t, db, src, "pending", nil)
+			injected := errors.New("fa12 synthetic persistence failure")
+			if phase == "source-read" {
+				if err := db.Callback().Query().Before("gorm:query").Register("fa12:resume_source_error", func(tx *gorm.DB) {
+					if tx.Statement.Table == "kb_crawler_sources" {
+						tx.AddError(injected)
+					}
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := kbrepo.NewKBCrawlerRepository(db).DeleteSource(ctx, src.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Callback().Update().Before("gorm:update").Register("fa12:resume_finish_error", func(tx *gorm.DB) {
+					if fields, ok := tx.Statement.Dest.(map[string]any); ok && tx.Statement.Table == "kb_crawl_batches" && fields["status"] == "failed" {
+						tx.AddError(injected)
+					}
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := fa12RecoveryService(db).ResumeBatches(ctx); !errors.Is(err, injected) {
+				t.Fatalf("持久恢复吞掉可重试错误: %v", err)
+			}
+			got := fa12ReadBatch(t, db, batch)
+			if got.FinishedAt != nil || got.Status == "failed" {
+				t.Fatalf("持久化失败被误记为完成: %+v", got)
+			}
+		})
+	}
+}
+
+func TestFA12Recovery_OrphanLeaseBoundaries(t *testing.T) {
+	for _, scenario := range []string{"hard-deleted", "restored-source", "foreign-tenant", "expired-owner"} {
+		t.Run(scenario, func(t *testing.T) {
+			db := fa12RecoveryDB(t)
+			ctx := tenant.WithTenantID(context.Background(), 7)
+			src := fa12RecoverySource(t, db, 7)
+			batch := fa12RecoveryBatch(t, db, src, "pending", nil)
+			repo := kbrepo.NewKBCrawlerRepository(db)
+			if scenario == "hard-deleted" {
+				if err := db.WithContext(ctx).Unscoped().Delete(src).Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := fa12RecoveryService(db).ResumeBatches(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if got := fa12ReadBatch(t, db, batch); got.Status != "failed" || got.FinishedAt == nil || got.LeaseToken != "" || got.LeaseUntil != nil || got.ErrorMsg != "爬取源不存在" {
+					t.Fatalf("硬删除来源遗留未终结批次: %+v", got)
+				}
+				return
+			}
+			if err := repo.DeleteSource(ctx, src.ID); err != nil {
+				t.Fatal(err)
+			}
+			const token = "fa12-orphan-owner"
+			if err := repo.ClaimOrphanBatch(ctx, batch.ID, token, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			finishCtx := kbrepo.WithCrawlLease(ctx, kbrepo.CrawlLease{BatchID: batch.ID, Token: token})
+			switch scenario {
+			case "restored-source":
+				if err := db.WithContext(ctx).Unscoped().Model(&model.KBCrawlerSource{}).Where("id = ?", src.ID).Update("deleted_at", nil).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := repo.ClaimOrphanBatch(ctx, batch.ID, "fa12-unwanted-owner", time.Now()); !errors.Is(err, kbrepo.ErrCrawlSourceBusy) {
+					t.Fatalf("恢复后的来源允许孤儿认领: %v", err)
+				}
+			case "foreign-tenant":
+				finishCtx = kbrepo.WithCrawlLease(tenant.WithTenantID(context.Background(), 8), kbrepo.CrawlLease{BatchID: batch.ID, Token: token})
+			case "expired-owner":
+				if err := db.WithContext(ctx).Model(&model.KBCrawlBatch{}).Where("id = ?", batch.ID).Update("lease_until", time.Now().Add(-time.Minute)).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := repo.FinishOrphanBatch(finishCtx, batch.ID, time.Now(), "爬取源不存在"); err == nil {
+				t.Fatal("孤儿终结越过来源、租户或租约围栏")
+			}
+			if got := fa12ReadBatch(t, db, batch); got.Status != "running" || got.FinishedAt != nil || got.LeaseToken != token {
+				t.Fatalf("失效的孤儿执行者改变批次: %+v", got)
+			}
+			var source model.KBCrawlerSource
+			if err := db.WithContext(ctx).Unscoped().First(&source, src.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if source.LastCrawlAt != nil || source.LastBatchID != "" {
+				t.Fatalf("孤儿终结改变来源摘要: %+v", source)
+			}
+		})
+	}
+}
+
+func TestFA12Recovery_ScannerConcurrentProgress(t *testing.T) {
+	for _, status := range []string{"running", "succeeded", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			db := fa12RecoveryDB(t)
+			ctx := tenant.WithTenantID(context.Background(), 7)
+			repo := kbrepo.NewKBCrawlerRepository(db)
+			source := fa12RecoverySource(t, db, 7)
+			batch := fa12RecoveryBatch(t, db, source, "pending", nil)
+			due := fa12RecoverySource(t, db, 7)
+			if err := repo.UpdateSourceFields(ctx, due.ID, map[string]any{"auto_resync": true}); err != nil {
+				t.Fatal(err)
+			}
+			var advanced atomic.Bool
+			if err := db.Callback().Query().After("gorm:query").Register("fa12:advance_selected_batch", func(tx *gorm.DB) {
+				if _, selected := tx.Statement.Dest.(*[]model.KBCrawlBatch); !selected || tx.Statement.Table != "kb_crawl_batches" || !advanced.CompareAndSwap(false, true) {
+					return
+				}
+				const token = "fa12-competing-worker"
+				if err := repo.ClaimBatch(ctx, batch.ID, token, time.Now()); err != nil {
+					tx.AddError(err)
+					return
+				}
+				if status != "running" {
+					owner := kbrepo.WithCrawlLease(ctx, kbrepo.CrawlLease{BatchID: batch.ID, Token: token})
+					tx.AddError(repo.FinishBatch(owner, batch.ID, map[string]any{"status": status, "finished_at": time.Now()}, map[string]any{"last_batch_id": batch.BatchNo}))
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := KBSourceDueScanner(fa12RecoveryService(db))(ctx); err != nil {
+				t.Fatalf("竞争执行者推进批次后扫描中断: %v", err)
+			}
+			if !advanced.Load() {
+				t.Fatal("未在恢复列表读取后推进批次")
+			}
+			if got := fa12ReadBatch(t, db, batch); got.Status != status {
+				t.Fatalf("扫描器改变竞争执行者的结果: %+v", got)
+			}
+			if count := fa12RecoverySourceBatchCount(t, db, ctx, due.ID); count != 1 {
+				t.Fatalf("竞争恢复阻塞其它到期来源: 批次数=%d", count)
+			}
+		})
+	}
+}
+
+func TestFA12Recovery_OrphanRecreatedBeforeFinish(t *testing.T) {
+	db := fa12RecoveryDB(t)
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	repo := kbrepo.NewKBCrawlerRepository(db)
+	source := fa12RecoverySource(t, db, 7)
+	batch := fa12RecoveryBatch(t, db, source, "pending", nil)
+	if err := db.WithContext(ctx).Unscoped().Delete(&source).Error; err != nil {
+		t.Fatal(err)
+	}
+	const token = "fa12-recreated-source-owner"
+	if err := repo.ClaimOrphanBatch(ctx, batch.ID, token, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var recreated atomic.Bool
+	if err := db.Callback().Update().Before("gorm:update").Register("fa12:recreate_before_orphan_finish", func(tx *gorm.DB) {
+		fields, updating := tx.Statement.Dest.(map[string]any)
+		if !updating || tx.Statement.Table != "kb_crawl_batches" || fields["status"] != "failed" || !recreated.CompareAndSwap(false, true) {
+			return
+		}
+		restored := source
+		tx.AddError(db.WithContext(ctx).Create(&restored).Error)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner := kbrepo.WithCrawlLease(ctx, kbrepo.CrawlLease{BatchID: batch.ID, Token: token})
+	if err := repo.FinishOrphanBatch(owner, batch.ID, time.Now(), "爬取源不存在"); !errors.Is(err, kbrepo.ErrCrawlLeaseLost) {
+		t.Fatalf("终结覆盖已重建来源: %v", err)
+	}
+	if !recreated.Load() {
+		t.Fatal("未在来源缺失检查后、终态写入前重建来源")
+	}
+	if got := fa12ReadBatch(t, db, batch); got.Status != "running" || got.FinishedAt != nil || got.LeaseToken != token {
+		t.Fatalf("已重建来源的批次被错误终结: %+v", got)
+	}
+	var restored model.KBCrawlerSource
+	if err := db.WithContext(ctx).First(&restored, source.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if restored.LastCrawlAt != nil || restored.LastBatchID != "" {
+		t.Fatalf("孤儿终结改变已重建来源摘要: %+v", restored)
 	}
 }
