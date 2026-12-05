@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// DouyinCardService 抖音卡片服务接口
 type DouyinCardService interface {
 	Create(ctx context.Context, req *dto.DouyinCardCreateRequest) (*dto.DouyinCardResponse, error)
 	Update(ctx context.Context, req *dto.DouyinCardUpdateRequest) (*dto.DouyinCardResponse, error)
@@ -34,7 +33,6 @@ type douyinCardService struct {
 	templateService   *template.TemplateService
 }
 
-// NewDouyinCardService 创建抖音卡片服务
 func NewDouyinCardService(db any) DouyinCardService {
 	gormDB := repository.AsGormDB(db)
 	return &douyinCardService{
@@ -95,7 +93,6 @@ func (s *douyinCardService) Update(ctx context.Context, req *dto.DouyinCardUpdat
 	redirectURL := req.RedirectURL
 
 	if redirectURL == "" {
-		// 空串=保留原跳转地址，而不是重置为站点默认；只有明确需要默认值时才用默认
 		if card.RedirectURL == "" {
 			redirectURL = "https://www.douyin.com"
 		} else {
@@ -119,15 +116,12 @@ func (s *douyinCardService) Update(ctx context.Context, req *dto.DouyinCardUpdat
 		return nil, err
 	}
 
-	// 短链重建失败不该让整次更新失败：卡片字段已经落库，返回错误会让客户端以为没改成而重试；
-	// 与 kuaishou/tiktok 保持同一口径（记日志继续），Create 里也是这么处理的。
 	if originalDomainPoolID != req.DomainPoolID || updatedCard.ShortLinkID == 0 {
 		if err := s.GenerateShortLink(ctx, updatedCard); err != nil {
 			logger.Errorf("警告：生成短链失败：%v", err)
 		}
 	}
 
-	// 仅改跳转地址时不重建短链，原地同步旧短链的目标，保住已分发的 /s/xxxxxx。
 	if updatedCard.ShortLinkID != 0 && updatedCard.RedirectURL != originalRedirectURL {
 		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updatedCard.ShortLinkID, updatedCard.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
@@ -280,14 +274,11 @@ func (s *douyinCardService) toResponseWithShortLink(ctx context.Context, card *m
 }
 
 func (s *douyinCardService) GenerateShortLink(ctx context.Context, card *model.DouyinCard) error {
-	// 跳转地址校验必须在删除旧短链之前（D-44）：否则刷新短链会先删掉已分发的链接，
-	// 再因为没目标地址提前返回，老链接直接 404。
 	if card.RedirectURL == "" {
 		return ErrCardRedirectURLRequired
 	}
 
 	if card.ShortLinkID != 0 {
-		// 悬空 ID（旧短链已被删）不该挡住重建，先确认存在再删。
 		if _, err := s.shortLinkService.GetByID(ctx, card.ShortLinkID); err == nil {
 			_ = s.shortLinkService.Delete(ctx, card.ShortLinkID)
 		}
