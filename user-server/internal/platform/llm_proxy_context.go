@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -95,9 +94,4 @@ func isLLMProxyOutcomeUnknown(resp *http.Response) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(resp.Header.Get(llmProxyOutcomeHeader)), "outcome_unknown")
-}
-
-func parseInt64HeaderValue(v string) int64 {
-	n, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-	return n
 }

@@ -13,6 +13,11 @@ import (
 	"gorm.io/gorm"
 )
 
+func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *model.MessageEvent, direction string) error {
+	_, err := s.persistHistoryMessageWithStatus(ctx, event, direction)
+	return err
+}
+
 func companionPersistenceService(t *testing.T, path string) (*InboxIngressService, *gorm.DB, func(*model.MessageEvent) error) {
 	t.Helper()
 	db := setupInboxTestDB(t)

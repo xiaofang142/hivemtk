@@ -510,11 +510,6 @@ func (s *InboxIngressService) PersistBridgeHistoryWithStatus(ctx context.Context
 	return s.persistHistoryMessageWithStatus(ctx, event, direction)
 }
 
-func (s *InboxIngressService) persistHistoryMessage(ctx context.Context, event *model.MessageEvent, direction string) error {
-	_, err := s.persistHistoryMessageWithStatus(ctx, event, direction)
-	return err
-}
-
 func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Context, event *model.MessageEvent, direction string) (string, error) {
 	if s.hubRepo == nil {
 		return "", nil

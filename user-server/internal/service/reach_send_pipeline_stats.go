@@ -6,15 +6,15 @@ import (
 )
 
 type SendPipelineStats struct {
-	TotalSends   int64
-	SuccessSends int64
-	FailedSends  int64
-	RateLimited  int64
+	TotalSends          int64
+	SuccessSends        int64
+	FailedSends         int64
+	RateLimited         int64
 	DoNotContactSkipped int64
-	QuietHoursDeferred int64
-	FallbackUsed       int64
-	TotalRetries       int64
-	TotalCost          float64
+	QuietHoursDeferred  int64
+	FallbackUsed        int64
+	TotalRetries        int64
+	TotalCost           float64
 }
 
 type countedSendPipeline struct {

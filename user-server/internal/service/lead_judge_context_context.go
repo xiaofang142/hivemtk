@@ -1,12 +1,10 @@
 package service
 
 import (
-	"context"
 	"fmt"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/aiagent/llm"
-	"hivemtk-user/internal/model"
 )
 
 func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentConversationContext) []DetectionMessage {
@@ -23,47 +21,6 @@ func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentCo
 		out = append(out, msg)
 	}
 	return out
-}
-
-func messageHubsToDetectionMessages(rows []model.MessageHub, isGroup bool) []DetectionMessage {
-	out := make([]DetectionMessage, 0, len(rows))
-	for _, h := range rows {
-		content := h.Content
-		if content == "" {
-			continue
-		}
-		role := "user"
-		if h.Direction == "outbound" {
-			role = "assistant"
-		}
-		if isGroup {
-			speaker := h.SenderName
-			if speaker == "" {
-				speaker = h.SenderID
-			}
-			if speaker != "" {
-				content = fmt.Sprintf("[%s] %s", speaker, content)
-			}
-			role = "user"
-		}
-		visibility := agentcontext.Visibility(h.Visibility)
-		if !visibility.IsProven() {
-			visibility = agentcontext.VisibilityUnknown
-		}
-		out = append(out, DetectionMessage{
-			MessageID:  fmt.Sprintf("hub:%d", h.ID),
-			Content:    content,
-			Role:       role,
-			SenderID:   h.SenderID,
-			SenderName: h.SenderName,
-			Visibility: visibility,
-		})
-	}
-	return out
-}
-
-func (s *Service) fetchHistoryDetectionMessages(ctx context.Context, hub *model.MessageHub) []DetectionMessage {
-	return messageHubsToDetectionMessages(s.loadHistoryHubs(ctx, hub), hub.IsGroup)
 }
 
 func leadJudgeMessagesWithEvidence(jctx *LeadJudgeContext) []llm.ChatMessage {

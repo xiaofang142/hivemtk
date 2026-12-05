@@ -1,7 +1,6 @@
 package service
 
 import (
-	"fmt"
 	"strings"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -69,24 +68,6 @@ func salesGenerateHistoryMessages(view *agentcontext.AgentConversationContext) [
 		out = out[len(out)-8:]
 	}
 	return out
-}
-
-func allowRawSessionHistory(req *SalesRequest) bool {
-	return req != nil && req.ContextView == nil
-}
-
-func renderContextHistoryForPrompt(view *agentcontext.AgentConversationContext) string {
-	messages := salesGenerateHistoryMessages(view)
-	if len(messages) == 0 {
-		return ""
-	}
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("\n【对话历史（按时间顺序，共 %d 条）】\n", len(messages)))
-	for _, msg := range messages {
-		sb.WriteString(msg.Content)
-		sb.WriteString("\n")
-	}
-	return sb.String()
 }
 
 func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchScenario, prompt, systemPrompt string) llm.DispatchRequest {

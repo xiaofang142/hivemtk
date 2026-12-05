@@ -34,8 +34,6 @@ func IsLeadScopeDenied(err error) bool {
 const (
 	leadMiningQueueSize       = 8192
 	leadMiningWorkers         = 4
-	leadMiningHistorySize     = 20
-	leadMiningConfigTTL       = 30 * time.Second
 	leadMiningHighOpportunity = 70
 )
 
@@ -58,35 +56,25 @@ type LLMJudge interface {
 	Judge(ctx context.Context, cfg *model.LeadMiningConfig, history []llm.ChatMessage) (*LeadJudgement, error)
 }
 
-type leadMiningConfigCacheEntry struct {
-	config            *model.LeadMiningConfig
-	loadedAt          time.Time
-	serviceGeneration uint64
-	tenantGeneration  uint64
-}
-
 type Service struct {
-	cycleRepo          repository.LeadAnalysisCycleRepository
-	messageGate        *AccountMessageGate
-	queue              chan *model.MessageHub
-	workers            int
-	judge              LLMJudge
-	custRepo           repository.CustomerRepository
-	clueRepo           repository.ClueRepository
-	cfgRepo            repository.LeadMiningConfigRepository
-	hubRepo            *repository.MessageHubRepository
-	channelResolver    *ChannelResolver
-	mu                 sync.Mutex
-	lastJudge          map[string]time.Time
-	cfgCache           map[uint]leadMiningConfigCacheEntry
-	cfgGeneration      map[uint]uint64
-	cfgCacheGeneration uint64
-	notifier           CustomerOwnerNotifier
-	ruleService        *LeadRuleService
-	ruleTargetFor      func(context.Context, *model.MessageHub) LeadRuleTarget
-	hitsProvider       func(context.Context, DetectionInput) ([]model.LeadMiningHit, error)
-	cancel             context.CancelFunc
-	wg                 sync.WaitGroup
+	cycleRepo       repository.LeadAnalysisCycleRepository
+	messageGate     *AccountMessageGate
+	queue           chan *model.MessageHub
+	workers         int
+	judge           LLMJudge
+	custRepo        repository.CustomerRepository
+	clueRepo        repository.ClueRepository
+	cfgRepo         repository.LeadMiningConfigRepository
+	hubRepo         *repository.MessageHubRepository
+	channelResolver *ChannelResolver
+	mu              sync.Mutex
+	lastJudge       map[string]time.Time
+	notifier        CustomerOwnerNotifier
+	ruleService     *LeadRuleService
+	ruleTargetFor   func(context.Context, *model.MessageHub) LeadRuleTarget
+	hitsProvider    func(context.Context, DetectionInput) ([]model.LeadMiningHit, error)
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
 
 	configResolver        *LeadMiningConfigResolver
 	contextViewProviderMu sync.RWMutex
@@ -151,8 +139,6 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 		messageGate:    NewAccountMessageGate(),
 		ruleService:    NewLeadRuleService(),
 		lastJudge:      make(map[string]time.Time),
-		cfgCache:       make(map[uint]leadMiningConfigCacheEntry),
-		cfgGeneration:  make(map[uint]uint64),
 		configResolver: NewLeadMiningConfigResolver(),
 		cancel:         cancel,
 	}
@@ -173,40 +159,6 @@ func (s *Service) SetNotifier(n CustomerOwnerNotifier) {
 	}
 }
 
-func ReloadConfigCache() {
-	if singleton == nil {
-		return
-	}
-	singleton.mu.Lock()
-	singleton.invalidateConfigCacheLocked(nil)
-	singleton.mu.Unlock()
-}
-
-func ReloadConfigCacheForTenant(tenantID uint) {
-	if singleton == nil || tenantID == 0 {
-		return
-	}
-	singleton.mu.Lock()
-	singleton.invalidateConfigCacheLocked(&tenantID)
-	singleton.mu.Unlock()
-}
-
-func (s *Service) invalidateConfigCacheLocked(tenantID *uint) {
-	if s.cfgCache == nil {
-		s.cfgCache = make(map[uint]leadMiningConfigCacheEntry)
-	}
-	if tenantID == nil {
-		s.cfgCacheGeneration++
-		s.cfgCache = make(map[uint]leadMiningConfigCacheEntry)
-		return
-	}
-	if s.cfgGeneration == nil {
-		s.cfgGeneration = make(map[uint]uint64)
-	}
-	delete(s.cfgCache, *tenantID)
-	s.cfgGeneration[*tenantID]++
-}
-
 func GetStatus() map[string]any {
 	s := singleton
 	if s == nil {
@@ -214,14 +166,13 @@ func GetStatus() map[string]any {
 	}
 	s.mu.Lock()
 	recent := len(s.lastJudge)
-	configLoaded := len(s.cfgCache) > 0
 	s.mu.Unlock()
 	return map[string]any{
 		"running":          true,
 		"workers":          s.workers,
 		"queue_depth":      len(s.queue),
 		"recent_processed": recent,
-		"cfg_loaded":       configLoaded,
+		"cfg_loaded":       false,
 	}
 }
 
@@ -350,29 +301,6 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	}
 }
 
-func applyLeadMiningSnapshotToConfig(cfg *model.LeadMiningConfig, snap *LeadMiningConfigSnapshot) *model.LeadMiningConfig {
-	out := cloneLeadMiningConfig(cfg)
-	if out == nil {
-		out = &model.LeadMiningConfig{}
-	}
-	if snap == nil {
-		return out
-	}
-	if snap.MinIntentScore > 0 {
-		out.MinIntentScore = snap.MinIntentScore
-	}
-	if strings.TrimSpace(snap.Model) != "" {
-		out.Model = snap.Model
-	}
-	if strings.TrimSpace(snap.Requirement) != "" {
-		out.Requirement = snap.Requirement
-	}
-	if len(snap.Keywords) > 0 {
-		out.Keywords = append(model.JSONStrings(nil), snap.Keywords...)
-	}
-	return out
-}
-
 type leadMiningGate struct {
 	enabled        bool
 	minIntentScore int
@@ -410,97 +338,6 @@ func (s *Service) processRuleTarget(ctx context.Context, hub *model.MessageHub) 
 		target.ChannelID = scope.channelID
 	}
 	return target
-}
-
-func (s *Service) loadConfig(ctx context.Context) *model.LeadMiningConfig {
-	tenantID, ok := tenant.FromContext(ctx)
-	if !ok {
-		if tenant.IsMultiTenant() || tenant.IsSystemScope(ctx) {
-			return nil
-		}
-		tenantID = tenant.DefaultTenantID
-		ctx = tenant.OnlyTenant(ctx, tenantID)
-	}
-
-	now := time.Now()
-	s.mu.Lock()
-	if s.cfgCache == nil {
-		s.cfgCache = make(map[uint]leadMiningConfigCacheEntry)
-	}
-	if s.cfgGeneration == nil {
-		s.cfgGeneration = make(map[uint]uint64)
-	}
-	if cached, found := s.cfgCache[tenantID]; found && cached.serviceGeneration == s.cfgCacheGeneration && cached.tenantGeneration == s.cfgGeneration[tenantID] && now.Sub(cached.loadedAt) < leadMiningConfigTTL {
-		cfg := cloneLeadMiningConfig(cached.config)
-		s.mu.Unlock()
-		return cfg
-	}
-	generation := s.cfgCacheGeneration
-	tenantGeneration := s.cfgGeneration[tenantID]
-	s.mu.Unlock()
-
-	cfg, err := s.cfgRepo.GetSingleton(ctx)
-	if err != nil {
-		logger.Warnf("[lead-mining] 读取配置失败: %v", err)
-		return nil
-	}
-	if cfg == nil {
-		return nil
-	}
-
-	cachedConfig := cloneLeadMiningConfig(cfg)
-	s.mu.Lock()
-	if generation == s.cfgCacheGeneration && tenantGeneration == s.cfgGeneration[tenantID] {
-		s.cfgCache[tenantID] = leadMiningConfigCacheEntry{
-			config:            cachedConfig,
-			loadedAt:          time.Now(),
-			serviceGeneration: generation,
-			tenantGeneration:  tenantGeneration,
-		}
-	}
-	s.mu.Unlock()
-	return cloneLeadMiningConfig(cachedConfig)
-}
-
-func cloneLeadMiningConfig(cfg *model.LeadMiningConfig) *model.LeadMiningConfig {
-	if cfg == nil {
-		return nil
-	}
-	cloned := *cfg
-	cloned.Keywords = append(model.JSONStrings(nil), cfg.Keywords...)
-	cloned.Tags = append(model.JSONStrings(nil), cfg.Tags...)
-	cloned.Channels = append(model.JSONStrings(nil), cfg.Channels...)
-	return &cloned
-}
-
-func (s *Service) loadHistoryHubs(ctx context.Context, hub *model.MessageHub) []model.MessageHub {
-	if s == nil || s.hubRepo == nil || hub == nil {
-		return nil
-	}
-	scope, scopeErr := s.historyScope(ctx, hub)
-	if scopeErr != nil {
-		logger.Warnf("[lead-mining] 拒绝不明确的历史作用域: %v", scopeErr)
-		return nil
-	}
-	var (
-		hubs []model.MessageHub
-		err  error
-	)
-	if hub.IsGroup && hub.GroupID != "" {
-		hubs, err = s.hubRepo.ListRecentByGroup(ctx, scope.MessageHubHistoryScope, hub.GroupID, leadMiningHistorySize)
-	} else if hub.ConversationID != "" {
-		hubs, err = s.hubRepo.ListRecentByConversation(ctx, scope.MessageHubHistoryScope, hub.ConversationID, leadMiningHistorySize)
-	} else {
-		hubs, err = s.hubRepo.ListRecentBySender(ctx, scope.MessageHubHistoryScope, hub.SenderID, leadMiningHistorySize)
-	}
-	if err != nil {
-		logger.Warnf("[lead-mining] 读取会话历史失败: %v", err)
-		return nil
-	}
-	for i, j := 0, len(hubs)-1; i < j; i, j = i+1, j-1 {
-		hubs[i], hubs[j] = hubs[j], hubs[i]
-	}
-	return hubs
 }
 
 func leadMiningEvidenceJSON(hub *model.MessageHub, jd *LeadJudgement, jctx *LeadJudgeContext) string {

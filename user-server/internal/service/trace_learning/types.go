@@ -18,7 +18,7 @@ type Config struct {
 	BatchSize     int
 	Concurrency   int
 	SinceHours    int
-	Industry string
+	Industry      string
 }
 
 func DefaultConfig() Config {

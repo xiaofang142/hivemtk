@@ -10,6 +10,17 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
+func cloneLeadMiningConfig(cfg *model.LeadMiningConfig) *model.LeadMiningConfig {
+	if cfg == nil {
+		return nil
+	}
+	cloned := *cfg
+	cloned.Keywords = append(model.JSONStrings(nil), cfg.Keywords...)
+	cloned.Tags = append(model.JSONStrings(nil), cfg.Tags...)
+	cloned.Channels = append(model.JSONStrings(nil), cfg.Channels...)
+	return &cloned
+}
+
 type leadMiningTenantConfigRepo struct {
 	configs map[uint]*model.LeadMiningConfig
 	calls   map[uint]int
@@ -121,12 +132,10 @@ func newTenantScopedLeadMiningService(repo *leadMiningTenantConfigRepo, judge LL
 
 func newTenantScopedLeadMiningServiceWithRepos(repo *leadMiningTenantConfigRepo, judge LLMJudge, customerRepo repository.CustomerRepository, clueRepo repository.ClueRepository) *Service {
 	return &Service{
-		judge:         judge,
-		custRepo:      customerRepo,
-		clueRepo:      clueRepo,
-		cfgRepo:       repo,
-		cfgCache:      make(map[uint]leadMiningConfigCacheEntry),
-		cfgGeneration: make(map[uint]uint64),
+		judge:    judge,
+		custRepo: customerRepo,
+		clueRepo: clueRepo,
+		cfgRepo:  repo,
 		ruleTargetFor: func(context.Context, *model.MessageHub) LeadRuleTarget {
 			return LeadRuleTarget{ChannelAccountID: 1, ChannelID: 1}
 		},
@@ -223,7 +232,7 @@ func TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated(t *te
 	}
 }
 
-func TestLeadMiningTenant_TargetedReloadOnlyInvalidatesSelectedTenant(t *testing.T) {
+func TestLeadMiningTenant_StatusKeepsLegacyConfigUnloaded(t *testing.T) {
 	previous := tenant.CurrentMode()
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(previous) })
@@ -235,32 +244,29 @@ func TestLeadMiningTenant_TargetedReloadOnlyInvalidatesSelectedTenant(t *testing
 		},
 		calls: make(map[uint]int),
 	}
-	svc := newTenantScopedLeadMiningService(repo, &leadMiningTenantJudge{})
+	judge := &leadMiningTenantJudge{}
+	svc := newTenantScopedLeadMiningService(repo, judge)
 	previousSingleton := singleton
 	singleton = svc
 	t.Cleanup(func() { singleton = previousSingleton })
-	ctxA := tenant.OnlyTenant(context.Background(), 51)
-	ctxB := tenant.OnlyTenant(context.Background(), 52)
-
-	cfgA := svc.loadConfig(ctxA)
-	cfgB := svc.loadConfig(ctxB)
-	cfgA.Keywords = append(cfgA.Keywords, "caller mutation")
-	cfgB.MinIntentScore = -1
-	if cfg := svc.loadConfig(ctxA); len(cfg.Keywords) != 0 || cfg.MinIntentScore != 30 {
-		t.Fatalf("调用方修改配置不应污染租户 A 缓存，实际 %+v", cfg)
+	status := GetStatus()
+	want := map[string]any{
+		"running":          true,
+		"workers":          svc.workers,
+		"queue_depth":      0,
+		"recent_processed": 0,
+		"cfg_loaded":       false,
 	}
-
-	repo.configs[51] = &model.LeadMiningConfig{TenantID: 51, Enabled: true, MinIntentScore: 45}
-	ReloadConfigCacheForTenant(51)
-
-	if cfg := svc.loadConfig(ctxB); cfg.MinIntentScore != 80 {
-		t.Fatalf("租户 A 失效不得改变租户 B 缓存，实际 %+v", cfg)
+	if len(status) != len(want) {
+		t.Fatalf("运行状态必须保留既有响应字段：%+v", status)
 	}
-	if cfg := svc.loadConfig(ctxA); cfg.MinIntentScore != 45 {
-		t.Fatalf("租户 A 定向失效后应读到新配置，实际 %+v", cfg)
+	for key, value := range want {
+		if got, ok := status[key]; !ok || got != value {
+			t.Fatalf("运行状态字段 %s：期望=%v，实际=%v", key, value, got)
+		}
 	}
-	if repo.calls[51] != 2 || repo.calls[52] != 1 {
-		t.Fatalf("定向失效读数不符，实际 A=%d B=%d", repo.calls[51], repo.calls[52])
+	if len(repo.calls) != 0 || judge.calls != 0 {
+		t.Fatalf("读取状态不得加载旧租户配置或触发判定：配置读取=%v，判定=%d", repo.calls, judge.calls)
 	}
 }
 

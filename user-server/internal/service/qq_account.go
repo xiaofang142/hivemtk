@@ -186,7 +186,7 @@ func (s *QQIntegrationService) IngestMessage(ctx context.Context, req *QQIngestR
 
 func (s *QQIntegrationService) NextMsgSeq(msgID string) int {
 	if msgID == "" {
-		return 1 + int(time.Now().UnixNano() % 1000)
+		return 1 + int(time.Now().UnixNano()%1000)
 	}
 	s.msgSeqMu.Lock()
 	defer s.msgSeqMu.Unlock()
