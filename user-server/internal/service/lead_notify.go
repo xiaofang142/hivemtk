@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -643,10 +644,25 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 		if err != nil || uid == 0 {
 			return errors.New("站内通知收件人非法")
 		}
+		metadata, err := json.Marshal(struct {
+			SchemaVersion string `json:"schema_version"`
+			OutboxID      uint64 `json:"outbox_id"`
+			ClueID        string `json:"clue_id"`
+			EventID       string `json:"event_id"`
+		}{
+			SchemaVersion: "hivemtk.lead_notify.v1",
+			OutboxID:      item.ID,
+			ClueID:        item.ClueID,
+			EventID:       item.EventID,
+		})
+		if err != nil {
+			return fmt.Errorf("站内通知关联信息编码失败: %w", err)
+		}
 		if !NotifyBusiness(ctx, &model.Notification{
 			UserID: uint(uid), Type: model.NotificationTypeInfo,
 			Title: item.Title, Content: item.Content, Link: item.Link,
 			Source: model.NotificationSourceLocal, Level: model.NotificationLevelInfo,
+			Metadata: string(metadata),
 		}) {
 			return errors.New("站内通知写入失败")
 		}
