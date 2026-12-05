@@ -17,7 +17,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// fixtureToken 测试夹具 token（字符数组，避免静态扫描误判为真实凭据）。
 func fixtureToken(kind string) string {
 	parts := map[string][]byte{
 		"rotated": []byte{'f', 'i', 'x', 't', 'u', 'r', 'e', '-', 'r', 'o', 't', 'a', 't', 'e', 'd', '-', 's', 'e', 'c', 'r', 'e', 't'},
@@ -56,7 +55,6 @@ func newMerchantLifecycle(t *testing.T, policy MerchantRefreshPolicy) (*gorm.DB,
 	return db, a, b, p, ctx, dto.MerchantConnectionRefreshRequest{MerchantConnectionTarget: syntheticMerchantTarget, CredentialVersion: ready.CredentialVersion}
 }
 
-// 过期 access token 仍可续期，只有当前租户的已认证管理员可领取绑定代次。
 func TestMerchantConnectionLifecycle_ExpiredRotation(t *testing.T) {
 	db, a, b, p, ctx, input := newMerchantLifecycle(t, MerchantRefreshRotate)
 	require.NoError(t, db.Model(&model.MerchantConnection{}).Where("provider = ?", input.Provider).Update("expires_at", time.Now().Add(-time.Minute)).Error)
@@ -122,7 +120,6 @@ func (r merchantRefreshClaimBarrier) ClaimRefresh(ctx context.Context, row model
 	}
 }
 
-// 两个实例均已读到相同代次时，PostgreSQL CAS 仍只放行一次提供方交换。
 func TestMerchantConnectionLifecycle_SimultaneousClaim(t *testing.T) {
 	db, _, _, p, ctx, input := newMerchantLifecycle(t, MerchantRefreshRotate)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -159,7 +156,6 @@ func TestMerchantConnectionLifecycle_SimultaneousClaim(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load())
 }
 
-// 多实例只领取一次，重连、吊销和错误响应均不能覆盖更新后的状态。
 func TestMerchantConnectionLifecycle_ConcurrentFences(t *testing.T) {
 	for _, tc := range []struct {
 		operation, state string
@@ -200,7 +196,6 @@ func TestMerchantConnectionLifecycle_ConcurrentFences(t *testing.T) {
 			visible, err := b.Status(ctx, input.MerchantConnectionTarget)
 			require.NoError(t, err)
 			require.Equal(t, "refreshing", visible.ConnectionState)
-			// A short deadline detects accidental provider calls or transactions held over the exchange.
 			competing, stop := context.WithTimeout(ctx, time.Second)
 			defer stop()
 			_, err = b.Refresh(competing, 18, input)
@@ -245,7 +240,6 @@ func TestMerchantConnectionLifecycle_ConcurrentFences(t *testing.T) {
 	}
 }
 
-// 丢失领取结果、提供方超时或提交回滚后，不允许再次发送不确定代次。
 func TestMerchantConnectionLifecycle_RollbackAndLostOutcome(t *testing.T) {
 	for _, scenario := range []string{"claim rollback", "finish rollback", "lost process", "timeout"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -326,7 +320,6 @@ func TestMerchantConnectionLifecycle_RollbackAndLostOutcome(t *testing.T) {
 	}
 }
 
-// 仅按合同保留缺省续期令牌，错店、错授权域及未轮换的令牌均进入重新认证。
 func TestMerchantConnectionLifecycle_ProviderContract(t *testing.T) {
 	for _, scenario := range []string{"retain omitted", "rotate optional", "optional unchanged", "required omitted", "required unchanged", "wrong shop", "wrong provider", "wrong scopes", "corrupt envelope", "changed contract"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -391,7 +384,6 @@ func TestMerchantConnectionLifecycle_ProviderContract(t *testing.T) {
 	}
 }
 
-// 吊销与已领取的授权码交换线性化，即使此实例没有提供方配置。
 func TestMerchantConnectionLifecycle_RevokeFencesClaimedCompletion(t *testing.T) {
 	db, a, _, p, ctx, input := newMerchantLifecycle(t, MerchantRefreshRotate)
 	b := NewMerchantConnectionService(repository.NewMerchantConnectionRepository(db), nil)
