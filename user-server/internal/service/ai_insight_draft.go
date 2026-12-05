@@ -24,8 +24,8 @@ func NewAIInsightDraftService() *AIInsightDraftService {
 }
 
 type aiInsightProposedAction struct {
-	Type       string   `json:"type,omitempty"`        // add_customer_tags | followup_suggestion
-	CustomerID string   `json:"customer_id,omitempty"` // target customer, defaults to entity_id
+	Type       string   `json:"type,omitempty"`
+	CustomerID string   `json:"customer_id,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	Title      string   `json:"title,omitempty"`
 	Content    string   `json:"content,omitempty"`
@@ -115,7 +115,6 @@ func (s *AIInsightDraftService) sanitizeForDisplay(d *model.AIInsightDraft) *mod
 	}
 	cp := *d
 	if !hasEvidence(cp.EvidenceJSON) {
-		// 验收：无证据不展示可应用动作。
 		cp.ProposedActionJSON = json.RawMessage("{}")
 	}
 	cp.EvidenceJSON = normalizeJSONArray(cp.EvidenceJSON)
@@ -202,9 +201,6 @@ func (s *AIInsightDraftService) Confirm(ctx context.Context, draftID string, con
 		return nil, errors.New("无证据不允许确认可应用动作")
 	}
 	action, hasAction := parseProposedAction(d.ProposedActionJSON)
-	// F-S074-01：确认人必须是从鉴权上下文解析出的可信主体；0 表示无法识别，拒绝确认。
-	// 客户类草稿的动作不得指向草稿实体以外的客户，避免客户端篡改 customer_id 后
-	// 借 applyAction 把标签/跟进写到他人客户上。
 	if confirmedBy == 0 {
 		return nil, errors.New("缺少确认人，拒绝确认可应用动作草稿")
 	}
@@ -307,8 +303,6 @@ func cleanStringSlice(in []string) []string {
 	return out
 }
 
-// GenerateStub 只读生成草稿结构（不接真实LLM），用于PR-7最小可用验收。
-// 只读来源：当前仅从客户主档提取可审计证据；无证据时不生成可应用动作。
 func (s *AIInsightDraftService) GenerateStub(ctx context.Context, req AIInsightGenerateRequest) (*model.AIInsightDraft, error) {
 	entityType := strings.TrimSpace(req.EntityType)
 	entityID := strings.TrimSpace(req.EntityID)

@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/storage"
 )
 
-// writeZip 按给定条目名造一个最小 zip 文件（内容固定），返回路径。
 func writeZip(t *testing.T, names ...string) string {
 	t.Helper()
 	zp := filepath.Join(t.TempDir(), "probe.zip")
@@ -44,8 +43,6 @@ func TestRestoreService_DecompressBackup_PathTraversalGuard(t *testing.T) {
 	svc := &RestoreService{}
 	ctx := context.Background()
 
-	// 反向/攻击用例：一切规范化后逃出当前目录的条目名必须整包拒绝，
-	// 且不得留下任何解出文件。
 	for _, evil := range []string{"../escape.txt", "/abs/escape.txt", "sub/../../escape.txt", "./../escape.txt"} {
 		t.Chdir(t.TempDir())
 		zp := writeZip(t, evil)
@@ -63,8 +60,6 @@ func TestRestoreService_DecompressBackup_LegitNamesAndPerms(t *testing.T) {
 	ctx := context.Background()
 	t.Chdir(t.TempDir())
 
-	// 合法集：嵌套、带连续点的文件名、目录条目；旧守卫(Contains(".."))会误杀 b..c.txt，
-	// IsLocal 规范化守卫应放行。
 	zp := writeZip(t, "data.json", "b..c.txt", "d/", "d/nested.txt")
 	taskDir := filepath.Join(t.TempDir(), "restore_task_legit")
 	if err := svc.decompressBackup(ctx, zp, taskDir); err != nil {
@@ -80,15 +75,12 @@ func TestRestoreService_DecompressBackup_LegitNamesAndPerms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("应解出 %s: %v", p, err)
 		}
-		// A-6 同款：NTFS 上 Go chmod 只能切只读位，600/666 语义不可表达，
-		// 权限档在 Windows 开发机上跳过（CI Linux 仍全量断言）。
 		if runtime.GOOS != "windows" {
 			if mode := st.Mode().Perm(); mode != 0o600 {
 				t.Errorf("%s 权限 = %o, want 600", p, mode)
 			}
 		}
 	}
-	// 目录条目须落在任务工作目录内（旧实现漏了前缀，会在 CWD 造出散目录）
 	if _, err := os.Stat(filepath.Join(taskDir, "d")); err != nil {
 		t.Errorf("目录条目未解到任务工作目录下: %v", err)
 	}
