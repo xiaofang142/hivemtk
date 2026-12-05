@@ -11,17 +11,11 @@ import (
 	"hivemtk-user/internal/websocket"
 )
 
-// AssignSessionRequest 分配会话请求
 type AssignSessionRequest struct {
 	SessionID uint `json:"session_id" binding:"required"`
 	AgentID   uint `json:"agent_id" binding:"required"`
 }
 
-// AssignSession 分配会话给客服
-//
-// F-S082-03：改派走仓储层的单事务 AssignSessionTx——旧坐席 active_sessions-1、
-// 新坐席 +1 与容量判定在同一事务/行锁内完成。旧的“检查→写会话→+1”三步
-// 既不会回退原坐席（active_sessions 只涨不跌），也挡不住并发超卖 MaxSessions。
 func (s *CustomerSessionService) AssignSession(ctx context.Context, req *AssignSessionRequest) error {
 	agent, err := s.agentRepo.GetByAgentID(ctx, req.AgentID)
 	if err != nil {
@@ -52,7 +46,6 @@ func (s *CustomerSessionService) AssignSession(ctx context.Context, req *AssignS
 	return nil
 }
 
-// AutoAssign 自动分配会话
 func (s *CustomerSessionService) AutoAssign(ctx context.Context, sessionID uint) error {
 	agents, err := s.agentRepo.GetOnlineAgents(ctx)
 	if err != nil || len(agents) == 0 {
@@ -72,7 +65,6 @@ func (s *CustomerSessionService) AutoAssign(ctx context.Context, sessionID uint)
 	})
 }
 
-// TransferSession 转接会话
 func (s *CustomerSessionService) TransferSession(ctx context.Context, sessionID uint, newAgentID uint) error {
 	session, err := s.sessionRepo.GetByID(ctx, sessionID)
 	if err != nil {
@@ -92,8 +84,6 @@ func (s *CustomerSessionService) TransferSession(ctx context.Context, sessionID 
 		return errors.New("目标客服不在线，无法转接")
 	}
 
-	// F-S082-18：原实现先扣旧坐席再改派，AssignAgent 失败时不回滚，旧坐席计数永久丢；
-	// 改派与两侧计数现在由 AssignSessionTx 原子完成。
 	if _, err := s.agentRepo.AssignSessionTx(ctx, sessionID, newAgentID, newAgent.AgentName); err != nil {
 		if errors.Is(err, repository.ErrAgentSessionCapacity) {
 			return errors.New("目标客服会话已满")

@@ -29,8 +29,6 @@ type AfterSaleIntegration struct {
 	Secret  string `json:"secret"`
 }
 
-// ToolIntegrationConfig 工具依赖的外部集成配置聚合体，整体作为 JSON 存入 system_config_kv。
-// 凭证字段（Logistics.Key/Secret, AfterSale.Key/Secret）读写时通过 secrets 包透明加解密。
 type ToolIntegrationConfig struct {
 	Logistics LogisticsIntegration `json:"logistics"`
 	AfterSale AfterSaleIntegration `json:"after_sale"`
@@ -61,13 +59,6 @@ func (c *ToolIntegrationConfig) hasPlaintextCredentials() bool {
 	return false
 }
 
-// LoadToolIntegrationConfig 从数据库读取工具集成配置，凭证字段透明解密。
-//
-// 密钥三态兼容（TL-1 决策）：
-//   - MASTER_KEY 可用：IsCiphertextFormat 判定为密文 → secrets.DecryptString 解密；
-//     判定为明文 → 原样返回并 WARN（透明升级重写）；
-//   - MASTER_KEY 缺失：secrets.Ready()=false，全部按明文处理并输出启动 WARN；
-//   - 解密失败：回退明文 + ERROR 日志（向后兼容存量明文，不阻塞读取）。
 func LoadToolIntegrationConfig(ctx context.Context) (*ToolIntegrationConfig, error) {
 	cfg := DefaultToolIntegrationConfig()
 	repo := repository.NewSystemConfigKVRepository()
@@ -110,7 +101,6 @@ func LoadToolIntegrationConfig(ctx context.Context) (*ToolIntegrationConfig, err
 	return cfg, nil
 }
 
-// SaveToolIntegrationConfig 写入工具集成配置。MASTER_KEY 可用时加密凭证字段，否则写明文 + WARN。
 func SaveToolIntegrationConfig(ctx context.Context, cfg *ToolIntegrationConfig) error {
 	repo := repository.NewSystemConfigKVRepository()
 	return saveEncryptedToolIntegrationConfig(ctx, repo, cfg)
