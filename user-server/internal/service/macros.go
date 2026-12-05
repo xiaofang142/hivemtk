@@ -11,7 +11,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// 宏动作类型
 const (
 	MacroActAddTag      = "add_tag"
 	MacroActAddNote     = "add_note"
@@ -21,20 +20,17 @@ const (
 	MacroActSetPriority = "set_priority"
 )
 
-// MacroAction 单动作
 type MacroAction struct {
 	Type  string `json:"type" binding:"required"`
 	Value string `json:"value"`
 }
 
-// MacroService 宏服务
 type MacroService struct {
 	macroRepo *repository.MacroRepository
 	sessOp    *repository.SessionActionRepository
 	csPlus    *CustomerServicePlusService
 }
 
-// NewMacroService 构造
 func NewMacroService() *MacroService {
 	return &MacroService{
 		macroRepo: repository.NewMacroRepository(),
@@ -43,10 +39,8 @@ func NewMacroService() *MacroService {
 	}
 }
 
-// NewMacroServiceFromGlobal 历史别名（装配语义已并入无参构造）
 func NewMacroServiceFromGlobal() *MacroService { return NewMacroService() }
 
-// Create 创建宏
 func (s *MacroService) Create(ctx context.Context, name string, actions []MacroAction) (*model.Macro, error) {
 	if strings.TrimSpace(name) == "" {
 		return nil, fmt.Errorf("宏名称不能为空")
@@ -72,23 +66,19 @@ func (s *MacroService) Create(ctx context.Context, name string, actions []MacroA
 	return m, nil
 }
 
-// List 宏列表
 func (s *MacroService) List(ctx context.Context) ([]*model.Macro, error) {
 	return s.macroRepo.List(ctx)
 }
 
-// Delete 删除宏
 func (s *MacroService) Delete(ctx context.Context, id uint) error {
 	return s.macroRepo.Delete(ctx, id)
 }
 
-// ApplyResult 应用结果
 type ApplyResult struct {
 	Executed []string `json:"executed"`
 	Failed   []string `json:"failed"`
 }
 
-// Apply 对会话执行宏动作序列
 func (s *MacroService) Apply(ctx context.Context, macroID uint, sessionID, operator string) (*ApplyResult, error) {
 	m, err := s.macroRepo.GetByID(ctx, macroID)
 	if err != nil {
