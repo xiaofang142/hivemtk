@@ -15,7 +15,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// ChampionDialogueAnalyzer 销冠对话分析器
 type ChampionDialogueAnalyzer struct {
 	repo       *repository.FeedbackLoopRepository
 	embedder   Embedder
@@ -23,9 +22,6 @@ type ChampionDialogueAnalyzer struct {
 	config     ChampionAnalyzerConfig
 }
 
-// NewChampionDialogueAnalyzer 构造分析器
-//
-// 参数 db 仅为构造签名兼容保留，内部用 db 构造 repository，不存到 struct
 func NewChampionDialogueAnalyzer(
 	repo *repository.FeedbackLoopRepository,
 	embedder Embedder,
@@ -55,9 +51,6 @@ func NewChampionDialogueAnalyzer(
 	}
 }
 
-// AnalyzePipeline 执行完整分析管道
-//
-// 返回 AnalysisReport（包含候选数/簇数/提取话术列表/错误）
 func (a *ChampionDialogueAnalyzer) AnalyzePipeline(ctx context.Context, since time.Time) (*dto.ChampionAnalysisReport, error) {
 	report := &dto.ChampionAnalysisReport{
 		RunAt:            time.Now(),
@@ -229,7 +222,6 @@ func (a *ChampionDialogueAnalyzer) extractScriptsWithLLM(ctx context.Context, di
 	}
 	jsonStr := extractJSON(content)
 	if jsonStr == "" {
-		// 原文随 err 进日志，LLM 散文回复可达数 KB ⇒ 截断后再进错误串
 		return nil, fmt.Errorf("no JSON content in LLM response: %s", textutil.Truncate(content, 200))
 	}
 	var scripts []dto.ExtractedScriptDTO
