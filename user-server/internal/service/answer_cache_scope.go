@@ -17,7 +17,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// answerCacheNamespace 确认最终答案能否作为稳定纯知识结果复用。
 func (o *SmartCSOrchestrator) answerCacheNamespace(
 	ctx context.Context,
 	in *IncomingContext,
@@ -38,7 +37,6 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 	if !o.engine.answerCacheExecutionStable(ctx, agent) || o.confidenceAgg != nil {
 		return ""
 	}
-	// 缓存只复用不含客户事实的知识答案，不能以缓存命中替代上下文读取。
 	req := &SalesRequest{SessionID: session.SessionID, CustomerID: session.UserID, OneID: in.OneID,
 		UserMessage: in.Content, Platform: string(in.Platform)}
 	memory, err := o.engine.recallMemory(ctx, req)
@@ -62,7 +60,6 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 	if dispatch == "" {
 		return ""
 	}
-	// 配置（包含凭证变化）只进入摘要计算，不输出原值或可读缓存键。
 	payload := struct {
 		Version      int
 		TenantID     uint
@@ -89,7 +86,6 @@ func (o *SmartCSOrchestrator) answerCacheNamespace(
 	return hex.EncodeToString(sum[:])
 }
 
-// 命中最终答案前仍执行只读意图与流程检查，不以缓存绕过否决或必要步骤。
 func (e *SalesEngine) answerCacheIntentStable(ctx context.Context, req *SalesRequest, memory *model.DialogueMemory) bool {
 	if e.intent == nil || GetAssetResolver() != nil {
 		return false
@@ -105,7 +101,6 @@ func (e *SalesEngine) answerCacheIntentStable(ctx context.Context, req *SalesReq
 	if transfer, _ := e.shouldTransferToHuman(ctx, intent, memory, req); transfer {
 		return false
 	}
-	// matchSOP 的兼容路径会吞仓储错误；资格确认直接核对只读接口。
 	if e.sop != nil {
 		sops, sopErr := e.sop.MatchByIntent(ctx, intent.IntentType)
 		if sopErr != nil || len(sops) != 0 {
@@ -131,7 +126,6 @@ func (e *SalesEngine) answerCacheExecutionStable(ctx context.Context, agent *Age
 	if dynamicAgent || dynamicEngine {
 		return false
 	}
-	// 空代理工具白名单代表默认工具集，不等于没有运行时工具。
 	return e.toolExecutor == nil || len(e.toolExecutor.ListTools(ctx)) == 0
 }
 
@@ -168,7 +162,6 @@ type answerCacheWriteCounters struct {
 	inFlight  atomic.Uint64
 }
 
-// AnswerCacheWriteStats.Completed 表示后台 Store 调用完成，不证明插入了新行或平台交付。
 type AnswerCacheWriteStats struct {
 	Completed uint64
 	Failed    uint64
@@ -229,7 +222,6 @@ func (o *SmartCSOrchestrator) queueAnswerCacheWrite(ctx context.Context, request
 		request.SourceKBUpdatedAt.IsZero() || !answerCacheResultReusable(request.Response, o.answerCacheThreshold(request.Agent)) {
 		return
 	}
-	// 同一次生成前后必须具备相同范围证明；未知和变化均不回填。
 	if o.answerCacheNamespace(ctx, request.Incoming, request.Session, request.Agent, request.KBVersion) != request.Namespace {
 		return
 	}
