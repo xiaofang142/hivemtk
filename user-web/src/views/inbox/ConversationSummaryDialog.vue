@@ -58,12 +58,14 @@
               {{ t('inboxT10.summary.range', { range: dateRange }) }}
             </p>
             <p class="poster-meta">
-              {{ t('inboxT10.summary.coverage', {
-                count: poster.message_count,
-                total: poster.total_messages,
-                texts: poster.text_count,
-                participants: poster.participant_count
-              }) }}
+              {{ coverage }}
+            </p>
+            <p
+              v-if="isExtractive"
+              class="poster-fallback"
+              role="status"
+            >
+              {{ fallbackNotice }}
             </p>
           </div>
           <div
@@ -156,6 +158,13 @@
         {{ t('inboxT10.summary.pngFailed') }}
       </p>
       <el-button
+        v-if="isExtractive"
+        :icon="RefreshRight"
+        @click="generateSummary"
+      >
+        {{ t('inboxT10.summary.retryAi') }}
+      </el-button>
+      <el-button
         v-if="poster"
         :icon="Download"
         @click="downloadMarkdown"
@@ -214,6 +223,28 @@ const statusMessage = computed(() => {
   }
 })
 const canRetry = computed(() => ![403, 404, 409, 422].includes(status.value))
+const isExtractive = computed(() => poster.value?.generation_mode === 'extractive')
+const coverage = computed(() => {
+  const summary = poster.value
+  if (!summary) return ''
+  return t(isExtractive.value ? 'inboxT10.summary.extractiveCoverage' : 'inboxT10.summary.coverage', {
+    count: summary.message_count,
+    total: summary.total_messages,
+    texts: summary.text_count,
+    participants: summary.participant_count
+  })
+})
+const fallbackNotice = computed(() => {
+  const reasons = {
+    input_budget: 'inboxT10.summary.reasonBudget',
+    busy: 'inboxT10.summary.reasonBusy',
+    timeout: 'inboxT10.summary.reasonTimeout',
+    invalid_output: 'inboxT10.summary.reasonOutput'
+  }
+  const key = poster.value?.fallback_reason
+  const reason = Object.hasOwn(reasons, key) ? reasons[key] : 'inboxT10.summary.reasonUnavailable'
+  return `${t('inboxT10.summary.extractive')} ${t(reason)}`
+})
 
 const dateRange = computed(() => {
   if (!poster.value?.started_at || !poster.value?.ended_at) return ''
@@ -251,12 +282,8 @@ function summaryMarkdown() {
   lines.push(`> ${summary.is_group ? t('inboxT10.summary.group') : t('inboxT10.summary.direct')}`)
   if (summary.model) lines.push(`> ${summary.model}`)
   if (dateRange.value) lines.push(`> ${t('inboxT10.summary.range', { range: dateRange.value })}`)
-  lines.push(`> ${t('inboxT10.summary.coverage', {
-    count: summary.message_count,
-    total: summary.total_messages,
-    texts: summary.text_count,
-    participants: summary.participant_count
-  })}`)
+  lines.push(`> ${coverage.value}`)
+  if (isExtractive.value) lines.push(`> ${fallbackNotice.value}`)
   lines.push('')
 
   const quoteLines = []
@@ -362,6 +389,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.poster-fallback {
+  padding: 10px 12px;
+  border-left: 3px solid #986500;
+  background: #fff7e5;
+  color: #674600;
+  font-size: 13px;
+  line-height: 1.6;
+}
 .summary-state {
   display: grid;
   justify-items: center;

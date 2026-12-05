@@ -56,6 +56,16 @@
     }
   },
   "pages": {
+    "inboxList": {
+      "filtersTitle": "Filter conversations across channels",
+      "filters": "Choose a platform, account and group or direct messages, then narrow by nickname, status or keyword to focus on conversations that need follow-up.",
+      "conversationsTitle": "Choose a group or direct conversation",
+      "conversations": "The list separates direct and group conversations. Check the customer or group name, unread messages and handling status before selecting one. Group conversations combine messages from different members of the same group.",
+      "threadTitle": "Handle messages and review summaries",
+      "thread": "Select a conversation to read messages or assign an agent. In group conversations you can highlight a member. @:inboxT10.summary.guide",
+      "refreshTitle": "Refresh conversations and statistics",
+      "refresh": "Use Refresh to reload conversations and the current thread, or Refresh statistics to update totals, unread counts and handling status. Check the active filters before acting."
+    },
     "channelAccount": {
       "messagePolicyTitle": "Set group and direct message policies per account",
       "messagePolicyHint": "Enable automatic replies and lead discovery separately for group and direct messages, and review the discovery message thresholds. Confirm the account and agent bindings before saving."

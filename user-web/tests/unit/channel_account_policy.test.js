@@ -46,7 +46,7 @@ beforeEach(() => {
 })
 
 describe('渠道账号消息策略', () => {
-  it('四个开关默认关闭，阈值隐藏且保存20和2', async () => {
+  it('四个开关关闭时阈值隐藏，显式回复阈值1保持不变', async () => {
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -89,7 +89,7 @@ describe('渠道账号消息策略', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('旧列表和详情接口省略回复阈值时使用默认值', async () => {
+  it('旧列表和详情接口省略回复阈值时使用群聊20条和单聊2条', async () => {
     channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [account] })
     channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, owner_user_ids: [], data_scope: '{}' })
     const wrapper = mountPage()
@@ -99,15 +99,19 @@ describe('渠道账号消息策略', () => {
       await wrapper.get('[data-testid="group-reply-enabled"]').trigger('click')
       await wrapper.get('[data-testid="private-reply-enabled"]').trigger('click')
       await settle(wrapper)
-      expect(wrapper.get('[data-testid="group-reply-threshold"] input').element.value).toBe('1')
-      expect(wrapper.get('[data-testid="private-reply-threshold"] input').element.value).toBe('1')
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').element.value).toBe('20')
+      expect(wrapper.get('[data-testid="private-reply-threshold"] input').element.value).toBe('2')
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').attributes('min')).toBe('1')
+      expect(wrapper.get('[data-testid="group-reply-threshold"] input').attributes('max')).toBe('10000')
       expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('min')).toBe('1')
       expect(wrapper.get('[data-testid="private-reply-threshold"] input').attributes('max')).toBe('10000')
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining({
         ...defaults,
         group_reply_enabled: true,
-        private_reply_enabled: true
+        group_reply_message_threshold: 20,
+        private_reply_enabled: true,
+        private_reply_message_threshold: 2
       }))
     } finally { wrapper.unmount() }
   })
