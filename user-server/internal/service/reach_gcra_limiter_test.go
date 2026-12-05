@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -14,12 +15,16 @@ import (
 
 func gcraTestClient(t *testing.T) *redis.Client {
 	t.Helper()
-	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", DB: 15})
+	addr := os.Getenv("REDIS_TEST_ADDR")
+	if addr == "" {
+		t.Skip("REDIS_TEST_ADDR 未设置，GCRA 真实用例需要专用 Redis")
+	}
+	client := redis.NewClient(&redis.Options{Addr: addr, Password: os.Getenv("REDIS_TEST_PASSWORD"), DB: 15})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
 		_ = client.Close()
-		t.Skipf("本地 Redis 不可达，跳过 GCRA 真实用例: %v", err)
+		t.Fatalf("专用 Redis 不可达: %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	return client
