@@ -1,15 +1,12 @@
-// retention_cleanup_test.go 通用保留清理器服务层判据（CC-04 刀1）。
-//
-// 覆盖：多表多窗口独立定档、跳过原因（规格非法）、days<=0 回落兜底（非「永不清理」）、
-// 空 specs no-op、on 模式逐租户扇出隔离负例（他租户窗外行本轮不删）、单轮上限
-// 触发后循环删完、单表错误不阻断他表。
 package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
@@ -17,33 +14,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// svcProbeA / svcProbeB 两张探针表，窗口各自独立（A 30 天 / B 90 天）。
-type svcProbeA struct {
-	TenantID  uint `gorm:"not null;default:1;index"`
-	ID        uint `gorm:"primarykey"`
-	CreatedAt time.Time
-}
-
-func (svcProbeA) TableName() string { return "retention_svc_probe_as" }
-
-type svcProbeB struct {
-	TenantID  uint `gorm:"not null;default:1;index"`
-	ID        uint `gorm:"primarykey"`
-	CreatedAt time.Time
-}
-
-func (svcProbeB) TableName() string { return "retention_svc_probe_bs" }
-
-// svcProbeGhost 指向不存在的表：注入单表错误，验证不阻断他表。
-type svcProbeGhost struct {
-	ID uint `gorm:"primarykey"`
-}
-
-func (svcProbeGhost) TableName() string { return "retention_svc_probe_ghost_not_exist" }
-
 func setupRetentionSvcTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db := testutil.NewTestDB(t, &svcProbeA{}, &svcProbeB{})
+	db := testutil.NewTestDB(t, &model.APILog{}, &model.LLMRoutingLog{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -53,18 +26,18 @@ func setupRetentionSvcTestDB(t *testing.T) *gorm.DB {
 func TestRetentionCleaner_RunOnce_MultiSpecWindows(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "probe_b", Model: svcProbeB{}, TimeCol: "created_at", Days: func(context.Context) int { return 90 }, DefaultDays: 90},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "llm_routing_logs", Model: model.LLMRoutingLog{}, TimeCol: "created_at", Days: func(context.Context) int { return 90 }, DefaultDays: 90},
 	})
 
 	now := time.Now()
-	seedA := []svcProbeA{
-		{CreatedAt: now.Add(-31 * 24 * time.Hour)}, // A 窗外
-		{CreatedAt: now.Add(-10 * 24 * time.Hour)}, // A 窗内
+	seedA := []model.APILog{
+		{CreatedAt: now.Add(-31 * 24 * time.Hour)},
+		{CreatedAt: now.Add(-10 * 24 * time.Hour)},
 	}
-	seedB := []svcProbeB{
-		{CreatedAt: now.Add(-31 * 24 * time.Hour)}, // B 窗内（A 窗外但 B 窗内）
-		{CreatedAt: now.Add(-91 * 24 * time.Hour)}, // B 窗外
+	seedB := []model.LLMRoutingLog{
+		{CreatedAt: now.Add(-31 * 24 * time.Hour)},
+		{CreatedAt: now.Add(-91 * 24 * time.Hour)},
 	}
 	if err := db.Create(&seedA).Error; err != nil {
 		t.Fatalf("seed rows A: %v", err)
@@ -81,18 +54,18 @@ func TestRetentionCleaner_RunOnce_MultiSpecWindows(t *testing.T) {
 	for _, r := range results {
 		byTable[r.Table] = r
 	}
-	if ra := byTable["probe_a"]; ra.Deleted != 1 || ra.Err != nil || ra.Skipped != "" {
-		t.Errorf("probe_a = %+v, want Deleted=1 Err=nil Skipped=\"\"", ra)
+	if ra := byTable["api_logs"]; ra.Deleted != 1 || ra.Err != nil || ra.Skipped != "" {
+		t.Errorf("api_logs = %+v, want Deleted=1 Err=nil Skipped=\"\"", ra)
 	}
-	if rb := byTable["probe_b"]; rb.Deleted != 1 || rb.Err != nil || rb.Skipped != "" {
-		t.Errorf("probe_b = %+v, want Deleted=1 Err=nil Skipped=\"\"", rb)
+	if rb := byTable["llm_routing_logs"]; rb.Deleted != 1 || rb.Err != nil || rb.Skipped != "" {
+		t.Errorf("llm_routing_logs = %+v, want Deleted=1 Err=nil Skipped=\"\"", rb)
 	}
 
 	var aKeep, bKeep int64
-	if err := db.Model(&svcProbeA{}).Count(&aKeep).Error; err != nil {
+	if err := db.Model(&model.APILog{}).Count(&aKeep).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&svcProbeB{}).Count(&bKeep).Error; err != nil {
+	if err := db.Model(&model.LLMRoutingLog{}).Count(&bKeep).Error; err != nil {
 		t.Fatal(err)
 	}
 	if aKeep != 1 || bKeep != 1 {
@@ -103,9 +76,9 @@ func TestRetentionCleaner_RunOnce_MultiSpecWindows(t *testing.T) {
 func TestRetentionCleaner_InvalidSpecsSkippedNotErrored(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "no_timecol", Model: svcProbeA{}, Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "no_timecol", Model: model.APILog{}, Days: func(context.Context) int { return 30 }, DefaultDays: 30},
 		{Table: "no_model", TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "no_days", Model: svcProbeA{}, TimeCol: "created_at", DefaultDays: 30},
+		{Table: "no_days", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30},
 	})
 
 	results := cleaner.RunOnce(context.Background())
@@ -127,14 +100,12 @@ func TestRetentionCleaner_InvalidSpecsSkippedNotErrored(t *testing.T) {
 
 func TestRetentionCleaner_DaysNonPositiveFallsBackToDefault(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
-	// Days 读到非法值 0：必须回落 DefaultDays=30 继续清理（对齐 platform
-	// heartbeat.retention_days 口径：0 不是「永不清理」，配置错误回落兜底）。
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", Days: func(context.Context) int { return 0 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 0 }, DefaultDays: 30},
 	})
 
 	now := time.Now()
-	if err := db.Create(&svcProbeA{CreatedAt: now.Add(-31 * 24 * time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.APILog{CreatedAt: now.Add(-31 * 24 * time.Hour)}).Error; err != nil {
 		t.Fatalf("seed row: %v", err)
 	}
 
@@ -158,7 +129,6 @@ func TestRetentionCleaner_EmptySpecsNoop(t *testing.T) {
 func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 
-	// on 模式 + 活跃租户仅 B：清理器逐租户扇出，本轮只够得到 B 的行。
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	tenant.SetActiveTenantLoader(func(ctx context.Context) ([]uint, error) {
@@ -166,23 +136,22 @@ func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 	})
 	t.Cleanup(func() { tenant.SetActiveTenantLoader(nil) })
 
-	// 插桩：on 模式 Create 经 callback 自动填 tenant_id，ctx 绑定即归属。
 	now := time.Now()
 	if err := db.WithContext(tenant.WithTenantID(context.Background(), 2001)).
-		Create(&svcProbeA{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil { // A 租户窗外行
+		Create(&model.APILog{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil {
 		t.Fatalf("seed tenant 2001 row: %v", err)
 	}
 	if err := db.WithContext(tenant.WithTenantID(context.Background(), 2002)).
-		Create(&svcProbeA{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil { // B 租户窗外行
+		Create(&model.APILog{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil {
 		t.Fatalf("seed tenant 2002 row: %v", err)
 	}
 	if err := db.WithContext(tenant.WithTenantID(context.Background(), 2002)).
-		Create(&svcProbeA{CreatedAt: now.Add(-1 * 24 * time.Hour)}).Error; err != nil { // B 租户窗内行
+		Create(&model.APILog{CreatedAt: now.Add(-1 * 24 * time.Hour)}).Error; err != nil {
 		t.Fatalf("seed tenant 2002 in-window row: %v", err)
 	}
 
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
 	})
 	results := cleaner.RunOnce(context.Background())
 	if len(results) != 1 || results[0].Err != nil {
@@ -191,13 +160,13 @@ func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 
 	sysCtx := tenant.WithSystemScope(context.Background())
 	var aRows, bOut, bIn int64
-	if err := db.WithContext(sysCtx).Model(&svcProbeA{}).Where("tenant_id = ?", 2001).Count(&aRows).Error; err != nil {
+	if err := db.WithContext(sysCtx).Model(&model.APILog{}).Where("tenant_id = ?", 2001).Count(&aRows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.WithContext(sysCtx).Model(&svcProbeA{}).Where("tenant_id = ? AND created_at < ?", 2002, now.Add(-30*24*time.Hour)).Count(&bOut).Error; err != nil {
+	if err := db.WithContext(sysCtx).Model(&model.APILog{}).Where("tenant_id = ? AND created_at < ?", 2002, now.Add(-30*24*time.Hour)).Count(&bOut).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.WithContext(sysCtx).Model(&svcProbeA{}).Where("tenant_id = ? AND created_at >= ?", 2002, now.Add(-30*24*time.Hour)).Count(&bIn).Error; err != nil {
+	if err := db.WithContext(sysCtx).Model(&model.APILog{}).Where("tenant_id = ? AND created_at >= ?", 2002, now.Add(-30*24*time.Hour)).Count(&bIn).Error; err != nil {
 		t.Fatal(err)
 	}
 	if aRows != 1 {
@@ -217,15 +186,15 @@ func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 func TestRetentionCleaner_BatchLimitDrainsInOneRun(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
 	})
-	cleaner.batchLimit = 4 // 注入小批上限，制造 N+M 触发格
+	cleaner.batchLimit = 4
 
 	now := time.Now()
-	const total = 11 // 4+4+3：三轮删完，末轮不足上限收敛
-	rows := make([]svcProbeA, 0, total)
+	const total = 11
+	rows := make([]model.APILog, 0, total)
 	for i := 0; i < total; i++ {
-		rows = append(rows, svcProbeA{CreatedAt: now.Add(-45 * 24 * time.Hour)})
+		rows = append(rows, model.APILog{CreatedAt: now.Add(-45 * 24 * time.Hour)})
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("seed rows: %v", err)
@@ -239,14 +208,13 @@ func TestRetentionCleaner_BatchLimitDrainsInOneRun(t *testing.T) {
 		t.Fatalf("单轮清理应循环批删至收敛 = %d, want %d", results[0].Deleted, total)
 	}
 	var left int64
-	if err := db.Model(&svcProbeA{}).Count(&left).Error; err != nil {
+	if err := db.Model(&model.APILog{}).Count(&left).Error; err != nil {
 		t.Fatal(err)
 	}
 	if left != 0 {
 		t.Fatalf("残留行数 = %d, want 0", left)
 	}
 
-	// 幂等：重跑 0 行。
 	results2 := cleaner.RunOnce(context.Background())
 	if results2[0].Deleted != 0 {
 		t.Fatalf("幂等重跑应删 0 行，实际 %d", results2[0].Deleted)
@@ -255,13 +223,29 @@ func TestRetentionCleaner_BatchLimitDrainsInOneRun(t *testing.T) {
 
 func TestRetentionCleaner_OneTableErrorDoesNotBlockOthers(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
+	injectedError := errors.New("模拟审计表清理失败")
+	injectedCount := 0
+	const callbackName = "retention_test:tool_audit_delete_failure"
+	if err := db.Callback().Delete().Before("gorm:delete").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "tool_call_audits" {
+			injectedCount++
+			tx.AddError(injectedError)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Callback().Delete().Remove(callbackName); err != nil {
+			t.Error(err)
+		}
+	})
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "ghost", Model: svcProbeGhost{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "probe_a", Model: svcProbeA{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "tool_call_audits", Model: model.ToolCallAudit{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
 	})
 
 	now := time.Now()
-	if err := db.Create(&svcProbeA{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.APILog{CreatedAt: now.Add(-40 * 24 * time.Hour)}).Error; err != nil {
 		t.Fatalf("seed row: %v", err)
 	}
 
@@ -273,14 +257,14 @@ func TestRetentionCleaner_OneTableErrorDoesNotBlockOthers(t *testing.T) {
 	for _, r := range results {
 		byTable[r.Table] = r
 	}
-	if byTable["ghost"].Err == nil {
-		t.Error("不存在的表应记 Err（单表错误入结果），实际 Err=nil")
+	if !errors.Is(byTable["tool_call_audits"].Err, injectedError) || injectedCount != 1 {
+		t.Errorf("单表错误未按预期注入并保留: err=%v 次数=%d", byTable["tool_call_audits"].Err, injectedCount)
 	}
-	if byTable["ghost"].Deleted != 0 {
-		t.Errorf("错误表删除数 = %d, want 0", byTable["ghost"].Deleted)
+	if byTable["tool_call_audits"].Deleted != 0 {
+		t.Errorf("错误表删除数 = %d, want 0", byTable["tool_call_audits"].Deleted)
 	}
-	if byTable["probe_a"].Err != nil || byTable["probe_a"].Deleted != 1 {
-		t.Errorf("他表不应被错误阻断: probe_a = %+v, want Deleted=1 Err=nil", byTable["probe_a"])
+	if byTable["api_logs"].Err != nil || byTable["api_logs"].Deleted != 1 {
+		t.Errorf("他表不应被错误阻断: api_logs = %+v, want Deleted=1 Err=nil", byTable["api_logs"])
 	}
 }
 
