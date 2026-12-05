@@ -22,7 +22,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// 合成服务仅连接现有授权夹具；embedding 由本测试 HTTP server 提供。
 func qualityReindexFixture(t *testing.T, barrier func()) (*gorm.DB, context.Context, *KnowledgeService, model.KnowledgeDocument) {
 	t.Helper()
 	db, ctx := reindexSyntheticDB(t)
@@ -46,7 +45,7 @@ func qualityReindexFixture(t *testing.T, barrier func()) (*gorm.DB, context.Cont
 	t.Cleanup(provider.Close)
 	product := model.RagProduct{
 		TenantID: 413, ID: "fa13-quality-product", Name: "FA13 quality synthetic", IsActive: true,
-		EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024},
+		EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024},
 	}
 	if err := db.WithContext(ctx).Create(&product).Error; err != nil {
 		t.Fatal(err)
@@ -65,14 +64,13 @@ func qualityReindexFixture(t *testing.T, barrier func()) (*gorm.DB, context.Cont
 	}
 	svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{
 		RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db),
-		ChunkRepo: repository.NewKnowledgeChunkRepository(db),
+		ChunkRepo:        repository.NewKnowledgeChunkRepository(db),
+		EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL),
 	})
-	// 这轮验证进度清理和元信息交错，不调用不相关的 contextual LLM。
 	svc.llmSvc = nil
 	return db, ctx, svc, doc
 }
 
-// 旧元信息对象在实际 Reindex 认领后保存，不能回滚 owner/lease/count/status/stats，原 worker 必须完成。
 func TestDocumentMetadataUpdatePreservesActiveReindex(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -145,7 +143,6 @@ func TestDocumentMetadataUpdatePreservesActiveReindex(t *testing.T) {
 	}
 }
 
-// 定向元信息更新不能写受保护业务字段，不能跨租户或让已删行复活。
 func TestDocumentMetadataUpdateScopeAndMissingRows(t *testing.T) {
 	db, ctx, svc, doc := qualityReindexFixture(t, nil)
 	original, err := svc.docRepo.GetByID(ctx, doc.ID)
@@ -192,7 +189,6 @@ func TestDocumentMetadataUpdateScopeAndMissingRows(t *testing.T) {
 	}
 }
 
-// 四个进度点的单次错误/写前取消都要落 failed，并可立即显式重试；同时覆盖 async 获取 owner 的入口。
 func TestPipelineProgressFailurePersistsAndRetries(t *testing.T) {
 	for _, entry := range []string{"reindex", "async"} {
 		for _, progress := range []int{10, 30, 60, 80} {
@@ -207,7 +203,6 @@ func TestPipelineProgressFailurePersistsAndRetries(t *testing.T) {
 					}
 					injected, cleanupSeen, cleanupValid := false, false, false
 					callback := "fa13_quality_progress"
-					// 在 GORM 开事务前取消，让真实 BeginTx 返回取消错误；避免测试制造已开事务回滚竞态。
 					if err := db.Callback().Update().Before("gorm:begin_transaction").Register(callback, func(tx *gorm.DB) {
 						updates, ok := tx.Statement.Dest.(map[string]any)
 						if tx.Statement.Table != "knowledge_documents" || !ok {
@@ -265,7 +260,6 @@ func TestPipelineProgressFailurePersistsAndRetries(t *testing.T) {
 	}
 }
 
-// 持续写故障必须暴露原错和 failed 回写错；owner 更换后旧清理只能失败，不能覆盖新状态。
 func TestPipelineProgressFailureCleanupErrorsAndOwnerFence(t *testing.T) {
 	for _, progress := range []int{10, 30, 60, 80} {
 		for _, mode := range []string{"persistent-error", "owner-replaced"} {
