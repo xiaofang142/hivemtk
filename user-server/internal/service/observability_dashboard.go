@@ -8,12 +8,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
 )
 
@@ -93,17 +95,27 @@ type ChannelDelivery struct {
 	Rate      float64 `json:"rate"`
 }
 
-// FunnelSection D2 · 转化漏斗。
 type FunnelSection struct {
-	Stages []ObsDashFunnelStage `json:"stages"`
+	Stages                  []ObsDashFunnelStage `json:"stages"`
+	CohortSize              int64                `json:"cohort_size"`
+	UnattributedIngestSpans int64                `json:"unattributed_ingest_spans"`
+	ConversionBasis         string               `json:"conversion_basis"`
+	Status                  string               `json:"status"`
+	WindowStart             time.Time            `json:"window_start"`
+	WindowEnd               time.Time            `json:"window_end"`
 }
 
-// FunnelStage 一个生命周期节点。
 type ObsDashFunnelStage struct {
-	Node       string  `json:"node"`
-	NodeLabel  string  `json:"node_label"`
-	Count      int64   `json:"count"`
-	Conversion float64 `json:"conversion"` // 对上一阶段的转化率；首节点为 0
+	Node              string   `json:"node"`
+	NodeLabel         string   `json:"node_label"`
+	Count             int64    `json:"count"`
+	Conversion        *float64 `json:"conversion"`
+	Denominator       int64    `json:"denominator"`
+	DenominatorNode   string   `json:"denominator_node"`
+	Branch            string   `json:"branch"`
+	ObservedSpans     int64    `json:"observed_spans"`
+	UnattributedSpans int64    `json:"unattributed_spans"`
+	Status            string   `json:"status"`
 }
 
 // ChannelHealthSection B2 · 渠道健康（在线率 + 封禁信号）。
@@ -200,7 +212,8 @@ func (s *ObservabilityDashboardService) Snapshot(ctx context.Context, window str
 		return nil, ErrDashboardRepoNotReady
 	}
 	defaultWindow := s.defaultWindow(ctx)
-	since := s.now().Add(-windowDuration(window, defaultWindow))
+	until := s.now()
+	since := until.Add(-windowDuration(window, defaultWindow))
 
 	costRows, err := s.repo.LLMCost(ctx, since)
 	if err != nil {
@@ -210,7 +223,7 @@ func (s *ObservabilityDashboardService) Snapshot(ctx context.Context, window str
 	if err != nil {
 		return nil, fmt.Errorf("聚合送达率失败: %w", err)
 	}
-	funnelRows, err := s.repo.Funnel(ctx, since)
+	funnelRows, err := s.repo.Funnel(ctx, since, until)
 	if err != nil {
 		return nil, fmt.Errorf("聚合转化漏斗失败: %w", err)
 	}
@@ -245,11 +258,11 @@ func (s *ObservabilityDashboardService) Snapshot(ctx context.Context, window str
 	}
 
 	return &ObsDashSnapshot{
-		GeneratedAt:   s.now(),
+		GeneratedAt:   until,
 		Window:        normalizeWindow(window, defaultWindow),
 		AICost:        buildAICostSection(costRows),
 		Delivery:      buildDeliverySection(deliveryRows),
-		Funnel:        buildFunnelSection(funnelRows),
+		Funnel:        buildFunnelSection(funnelRows, since, until),
 		ChannelHealth: buildChannelHealthSection(accountRows, selectorRows, domainBan, s.onlineDegradedBelow(ctx)),
 		Route:         buildRouteSection(routeIntentRows, routeChainRows, routeToolRows, routeNS),
 	}, nil
@@ -323,9 +336,12 @@ func OnlineRate(online, accounts int64) float64 {
 	return percent(online, accounts)
 }
 
-// FunnelConversion 本阶段 / 上一阶段 × 100。上一阶段 0 → 0。
-func FunnelConversion(prev, curr int64) float64 {
-	return percent(curr, prev)
+func FunnelConversion(cohort, reached int64) *float64 {
+	if cohort <= 0 || reached < 0 || reached > cohort {
+		return nil
+	}
+	rate := percent(reached, cohort)
+	return &rate
 }
 
 // RouteIntentAccuracy 意图准确率（纠错采样口径）= 1 − 窗口纠错数 / 窗口识别量。
@@ -428,37 +444,200 @@ func buildDeliverySection(rows []repository.ObsDashDeliveryRow) DeliverySection 
 	return sec
 }
 
-// funnelNodes 漏斗阶段顺序：与 tracing.nodeOrder 保持字面一致。
 var funnelNodes = []string{
-	"ingest", "ai_dispatch", "outbound_enqueue", "inbox_sync", "downlink_fetch", "delivered_ack",
+	"ingest", "inbox_sync", "ai_dispatch", "outbound_enqueue", "downlink_fetch", "delivered_ack",
 }
 
-func buildFunnelSection(rows []repository.ObsDashFunnelStageRow) FunnelSection {
-	counts := map[string]int64{}
-	for _, r := range rows {
-		counts[r.Node] = r.Cnt
+type dashboardFunnelTurnKey struct {
+	tenantID       uint
+	channel        string
+	accountID      string
+	conversationID string
+	turnID         string
+}
+
+type dashboardFunnelOutboundKey struct {
+	turn      dashboardFunnelTurnKey
+	messageID string
+}
+
+func dashboardFunnelIdentity(row model.MessageTrace) (dashboardFunnelTurnKey, bool) {
+	key := dashboardFunnelTurnKey{
+		tenantID: row.TenantID, channel: row.Channel, accountID: row.AccountID,
+		conversationID: row.ConversationID, turnID: row.TurnID,
 	}
-	sec := FunnelSection{Stages: make([]ObsDashFunnelStage, 0, len(funnelNodes))}
-	var prev int64
-	for i, node := range funnelNodes {
-		cnt := counts[node]
-		conv := 0.0
-		if i > 0 {
-			conv = FunnelConversion(prev, cnt)
+	return key, key.tenantID != 0 && key.channel != "" && key.accountID != "" && key.conversationID != "" && key.turnID != ""
+}
+
+func dashboardFunnelObserved(row model.MessageTrace, since, until time.Time) bool {
+	return (row.SpanKind == model.SpanKindLifecycle || row.SpanKind == "") &&
+		!row.CreatedAt.Before(since) && row.CreatedAt.Before(until)
+}
+
+func buildFunnelSection(rows []model.MessageTrace, since, until time.Time) FunnelSection {
+	section := FunnelSection{
+		Stages: make([]ObsDashFunnelStage, len(funnelNodes)), ConversionBasis: "cohort_reach",
+		Status: "complete", WindowStart: since, WindowEnd: until,
+	}
+	stages := make(map[string]*ObsDashFunnelStage, len(funnelNodes))
+	reached := make(map[string]map[dashboardFunnelTurnKey]struct{}, len(funnelNodes))
+	cohort := map[dashboardFunnelTurnKey]string{}
+	for index, node := range funnelNodes {
+		branch := "ai_reply"
+		if node == "ingest" || node == "inbox_sync" {
+			branch = "inbound"
 		}
-		sec.Stages = append(sec.Stages, ObsDashFunnelStage{
-			Node:       node,
-			NodeLabel:  dashboardNodeLabel(node),
-			Count:      cnt,
-			Conversion: conv,
-		})
-		prev = cnt
+		section.Stages[index] = ObsDashFunnelStage{
+			Node: node, NodeLabel: dashboardNodeLabel(node), Branch: branch, DenominatorNode: "ingest",
+		}
+		stages[node] = &section.Stages[index]
+		reached[node] = map[dashboardFunnelTurnKey]struct{}{}
 	}
-	return sec
+	for _, row := range rows {
+		stage := stages[row.Node]
+		if stage == nil || !dashboardFunnelObserved(row, since, until) {
+			continue
+		}
+		stage.ObservedSpans++
+		if row.Node != "ingest" || row.Direction == "outbound" || row.Status == tracing.StatusAbnormal || row.Status == tracing.StatusSkipped {
+			continue
+		}
+		key, identified := dashboardFunnelIdentity(row)
+		if !identified || row.Status != tracing.StatusOk || row.Direction != "inbound" || row.MsgID == "" ||
+			row.TurnID != tracing.BusinessTurnID(row.TenantID, row.Channel, row.AccountID, row.ConversationID, row.MsgID) {
+			stage.UnattributedSpans++
+			continue
+		}
+		cohort[key] = row.MsgID
+		reached["ingest"][key] = struct{}{}
+	}
+	section.CohortSize = int64(len(cohort))
+	section.UnattributedIngestSpans = stages["ingest"].UnattributedSpans
+	enqueued := map[dashboardFunnelOutboundKey]struct{}{}
+	manual := map[dashboardFunnelOutboundKey]struct{}{}
+	for _, row := range rows {
+		if row.Node != "outbound_enqueue" || !dashboardFunnelObserved(row, since, until) ||
+			row.Status == tracing.StatusAbnormal || row.Status == tracing.StatusSkipped {
+			continue
+		}
+		key, identified := dashboardFunnelIdentity(row)
+		if identified && cohort[key] == "" {
+			continue
+		}
+		var input struct {
+			AIReply *bool `json:"is_ai_reply"`
+		}
+		stage := stages[row.Node]
+		if json.Unmarshal([]byte(row.Input), &input) != nil || input.AIReply == nil {
+			stage.UnattributedSpans++
+			continue
+		}
+		outbound := dashboardFunnelOutboundKey{turn: key, messageID: row.MsgID}
+		if !*input.AIReply {
+			if identified && row.MsgID != "" {
+				manual[outbound] = struct{}{}
+			}
+			continue
+		}
+		var output struct {
+			Enqueued *bool `json:"enqueued"`
+		}
+		if !identified || row.Direction != "outbound" || row.MsgID == "" || row.Status != tracing.StatusOk ||
+			json.Unmarshal([]byte(row.Output), &output) != nil || output.Enqueued == nil {
+			stage.UnattributedSpans++
+			continue
+		}
+		if *output.Enqueued {
+			enqueued[outbound] = struct{}{}
+			reached[row.Node][key] = struct{}{}
+		}
+	}
+	for _, row := range rows {
+		stage := stages[row.Node]
+		var output struct {
+			Claimed     *bool  `json:"claimed"`
+			Status      string `json:"status"`
+			Applied     *bool  `json:"transition_applied"`
+			LegacyBatch bool   `json:"legacy_batch"`
+		}
+		skippedLegacyACK := row.Node == "delivered_ack" && row.Status == tracing.StatusSkipped &&
+			json.Unmarshal([]byte(row.Output), &output) == nil && output.LegacyBatch
+		if stage == nil || row.Node == "ingest" || row.Node == "outbound_enqueue" ||
+			!dashboardFunnelObserved(row, since, until) || row.Status == tracing.StatusAbnormal ||
+			(row.Status == tracing.StatusSkipped && !skippedLegacyACK) {
+			continue
+		}
+		key, identified := dashboardFunnelIdentity(row)
+		if identified && cohort[key] == "" {
+			continue
+		}
+		if !identified || (row.Status != tracing.StatusOk && !skippedLegacyACK) || row.MsgID == "" {
+			stage.UnattributedSpans++
+			continue
+		}
+		if row.Node == "inbox_sync" || row.Node == "ai_dispatch" {
+			if row.MsgID != cohort[key] || (row.Direction != "inbound" && (row.Node != "ai_dispatch" || row.Direction != "")) {
+				stage.UnattributedSpans++
+				continue
+			}
+			reached[row.Node][key] = struct{}{}
+			continue
+		}
+		outbound := dashboardFunnelOutboundKey{turn: key, messageID: row.MsgID}
+		if _, excluded := manual[outbound]; excluded {
+			continue
+		}
+		if row.Direction != "outbound" || json.Unmarshal([]byte(row.Output), &output) != nil {
+			stage.UnattributedSpans++
+			continue
+		}
+		if row.Node == "downlink_fetch" {
+			if output.Claimed == nil {
+				stage.UnattributedSpans++
+				continue
+			}
+			if !*output.Claimed {
+				continue
+			}
+		} else {
+			if output.Status == "failed" || output.Status == "unknown" {
+				continue
+			}
+			if output.Status != "delivered" || output.Applied == nil || output.LegacyBatch {
+				stage.UnattributedSpans++
+				continue
+			}
+			if !*output.Applied {
+				continue
+			}
+		}
+		if _, matched := enqueued[outbound]; !matched {
+			stage.UnattributedSpans++
+			continue
+		}
+		reached[row.Node][key] = struct{}{}
+	}
+	for index := range section.Stages {
+		stage := &section.Stages[index]
+		stage.Count = int64(len(reached[stage.Node]))
+		stage.Denominator = section.CohortSize
+		stage.Status = "complete"
+		switch {
+		case section.UnattributedIngestSpans > 0 || stage.UnattributedSpans > 0:
+			stage.Status = "partial"
+			section.Status = "partial"
+		case section.CohortSize == 0:
+			stage.Status = "unavailable"
+		default:
+			stage.Conversion = FunnelConversion(section.CohortSize, stage.Count)
+		}
+	}
+	if section.CohortSize == 0 && section.Status != "partial" {
+		section.Status = "unavailable"
+	}
+	return section
 }
 
-// dashboardNodeLabel 节点中文名。与 tracing.NodeLabel 同义，但本服务不 import tracing
-// （monitor 包已有 NodeLabel，这里独立一份避免把看板口径绑到 tracing 包的展示层）。
 func dashboardNodeLabel(node string) string {
 	labels := map[string]string{
 		"ingest":           "消息上报接入",

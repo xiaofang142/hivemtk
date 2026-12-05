@@ -212,34 +212,70 @@
         </el-card>
       </el-col>
       <el-col :span="12">
-        <el-card header="AI 全链路转化漏斗">
+        <el-card :header="t('observabilityFunnel.title')">
+          <p>
+            {{ t('observabilityFunnel.basis', { count: snapshot.funnel?.cohort_size ?? '—' }) }}
+            {{ t('observabilityFunnel.branches') }}
+          </p>
           <el-table
             :data="funnelStages"
             stripe
           >
             <el-table-column
               prop="node_label"
-              label="阶段"
+              :label="t('observabilityFunnel.stage')"
               min-width="110"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.node_label }}
+                <div class="dim">
+                  {{ funnelBranchText(row) }}
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column
               prop="count"
-              label="消息轮次"
+              :label="t('observabilityFunnel.count')"
               min-width="80"
-            />
+            >
+              <template #default="{ row }">
+                {{ row.count }}
+                <div
+                  v-if="row.status === 'partial'"
+                  class="dim"
+                >
+                  {{ t('observabilityFunnel.lowerBound') }}
+                </div>
+                <div
+                  v-if="row.unattributed_spans > 0"
+                  class="dim"
+                >
+                  {{ t('observabilityFunnel.unattributed', { count: row.unattributed_spans }) }}
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column
-              label="阶段转化率"
+              :label="t('observabilityFunnel.rate')"
               min-width="100"
             >
               <template #default="{ row }">
-                <span v-if="row.conversion > 0">{{ row.conversion }}%</span>
+                <span v-if="Number.isFinite(row.conversion)">{{ row.conversion }}%</span>
                 <span
                   v-else
                   class="dim"
-                >—</span>
+                >{{ t('observabilityFunnel.unknown') }}</span>
+                <div class="dim">
+                  {{ t('observabilityFunnel.denominator', { count: row.denominator ?? '—' }) }}
+                </div>
+                <div class="dim">
+                  {{ funnelCoverageText(row.status) }}
+                </div>
               </template>
             </el-table-column>
           </el-table>
+          <p class="dim">
+            {{ t('observabilityFunnel.coverageNote') }}
+          </p>
         </el-card>
       </el-col>
     </el-row>
@@ -342,6 +378,9 @@ import PageHeader from '@/components/PageHeader.vue'
 import { getObservabilityDashboard } from '@/api/observabilityDashboard'
 import { fmtTime } from '@/utils/time'
 import { safeInit, safeDispose } from '@/utils/echarts'
+import i18n from '@/i18n'
+
+const t = i18n.global.t
 
 const snapshot = ref({})
 const loading = ref(false)
@@ -350,6 +389,22 @@ const channels = computed(() => snapshot.value.channel_health?.channels || [])
 const deliveryChannels = computed(() => snapshot.value.delivery?.by_channel || [])
 const funnelStages = computed(() => snapshot.value.funnel?.stages || [])
 const providers = computed(() => snapshot.value.ai_cost?.by_provider || [])
+
+function funnelBranchText(row) {
+  if (row.branch === 'inbound') {
+    return t(row.node === 'ingest' ? 'observabilityFunnel.baseline' : 'observabilityFunnel.inboundBranch')
+  }
+  if (row.branch === 'ai_reply') return t('observabilityFunnel.aiReplyBranch')
+  return t('observabilityFunnel.unknownBranch')
+}
+
+function funnelCoverageText(status) {
+  return t({
+    complete: 'observabilityFunnel.coverageComplete',
+    partial: 'observabilityFunnel.coveragePartial',
+    unavailable: 'observabilityFunnel.coverageUnavailable'
+  }[status] || 'observabilityFunnel.coverageUnknown')
+}
 
 // TB-11 刀5：北极星三指标 + 三图（数据全部来自 snapshot.route，label 后端已出，
 // 前端不背 9 语种 i18n）。

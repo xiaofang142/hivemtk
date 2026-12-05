@@ -2,17 +2,17 @@
 //
 // 本文件只做「把既有表读出聚合行」，不做任何判定：送达率、在线率、渠道状态、
 // 转化率全部在 service 层算——这样判定口径只有 service 一处，用例可以不连库直接测。
-// 全仓库层统一 `db.WithContext(ctx)`：租户隔离由既有 tenant callback 盖章，
-// 本层不自己拼 tenant_id 条件（与 bridge_selector_health 仓储同口径）。
 package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // ObservabilityDashboardRepository 统一看板只读仓储。
@@ -21,8 +21,7 @@ type ObservabilityDashboardRepository interface {
 	LLMCost(ctx context.Context, since time.Time) ([]ObsDashLLMCostRow, error)
 	// Delivery 窗口内按渠道（message_hub.platform）聚合出站送达计数。
 	Delivery(ctx context.Context, since time.Time) ([]ObsDashDeliveryRow, error)
-	// Funnel 窗口内 message_trace 六个生命周期节点的去重 trace 计数。
-	Funnel(ctx context.Context, since time.Time) ([]ObsDashFunnelStageRow, error)
+	Funnel(ctx context.Context, since, until time.Time) ([]model.MessageTrace, error)
 	// ChannelAccounts 按渠道聚合 bridge_accounts 的账号总数与在线数。
 	// 在线数用 bridgeOnlineSQLPredicate（同一谓词，见 bridge_online_predicate.go），
 	// graceSeconds 由调用方从 service.BridgeOnlineGraceWindow 读好传入。
@@ -66,12 +65,6 @@ type ObsDashDeliveryRow struct {
 	Delivered int64  `gorm:"column:delivered"`
 	Failed    int64  `gorm:"column:failed"`
 	Inflight  int64  `gorm:"column:inflight"`
-}
-
-// ObsDashFunnelStageRow 一个生命周期节点的去重 trace 计数。
-type ObsDashFunnelStageRow struct {
-	Node string `gorm:"column:node"`
-	Cnt  int64  `gorm:"column:cnt"`
 }
 
 // ObsDashChannelAccountRow 一条渠道账号聚合。
@@ -170,16 +163,30 @@ func (r *observabilityDashboardRepo) Delivery(ctx context.Context, since time.Ti
 	return rows, nil
 }
 
-func (r *observabilityDashboardRepo) Funnel(ctx context.Context, since time.Time) ([]ObsDashFunnelStageRow, error) {
-	var rows []ObsDashFunnelStageRow
-	// 六个生命周期节点固定存在于 tracing.nodeOrder；agent_turn / tool_call 的 node 值
-	// 不同（挂在 ai_dispatch 之下），天然被 node IN(...) 排除，无需再滤 span_kind。
-	err := r.db.WithContext(ctx).Table("message_trace").
-		Select("node, COUNT(DISTINCT trace_id) AS cnt").
+func (r *observabilityDashboardRepo) Funnel(ctx context.Context, since, until time.Time) ([]model.MessageTrace, error) {
+	if ctx == nil || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("dashboard funnel requires tenant scope")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 {
+		return nil, errors.New("dashboard funnel requires a confirmed tenant")
+	}
+	if since.IsZero() || !until.After(since) {
+		return nil, errors.New("dashboard funnel requires a nonempty time window")
+	}
+	var rows []model.MessageTrace
+	err := r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Model(&model.MessageTrace{}).
+		Select("tenant_id, channel, account_id, conversation_id, turn_id, msg_id, node, direction, status, span_kind, created_at, "+
+			"CASE WHEN node = 'outbound_enqueue' THEN input ELSE '' END AS input, "+
+			"CASE WHEN node IN ('outbound_enqueue','downlink_fetch','delivered_ack') THEN output ELSE '' END AS output").
+		Where("tenant_id = ?", tenantID).
 		Where("node IN ('ingest','ai_dispatch','outbound_enqueue','inbox_sync','downlink_fetch','delivered_ack')").
-		Where("created_at >= ?", since).
-		Group("node").
-		Scan(&rows).Error
+		Where("span_kind = ? OR span_kind = '' OR span_kind IS NULL", model.SpanKindLifecycle).
+		Where("created_at >= ? AND created_at < ?", since, until).
+		Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
