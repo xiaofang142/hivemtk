@@ -7,6 +7,8 @@ import { join } from 'node:path';
 const calls = vi.hoisted(() => ({ runtime: null, scripts: [] }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
+  const { createRequire } = await import('node:module');
+  const jsdomPath = createRequire(import.meta.url).resolve('jsdom');
   return {
     ...actual,
     execFileSync: vi.fn((_command, args) => {
@@ -15,6 +17,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       calls.scripts.push(script);
       const wrapper = `
         import fs from 'node:fs';
+        const { JSDOM } = await import(${JSON.stringify(jsdomPath)});
         const RESULT = ${JSON.stringify(runtime.resultPath)};
         const REQUESTS = ${JSON.stringify(runtime.requestPath)};
         const FAILURE = ${JSON.stringify(runtime.failAt || '')};
@@ -27,17 +30,59 @@ vi.mock('node:child_process', async (importOriginal) => {
         globalThis.localStorage = { getItem: () => FAILURE === 'login' ? '' : 'synthetic-admin-token' };
         const pageStates = ${JSON.stringify(runtime.pageStates || [{ text: '资产市场' }])};
         let stateIndex = 0;
-        globalThis.document = {
-          body: { innerText: FAILURE === 'login' || FAILURE === 'stale-login' ? '登录' : ${JSON.stringify(runtime.pageText)} || pageStates[0].text },
-          querySelector: (selector) => {
-            const warning = selector === '.el-card:first-child .el-alert--warning'
-              ? pageStates[stateIndex].warning
-              : selector === '.el-alert--warning'
-              ? pageStates[stateIndex].warning || pageStates[stateIndex].unrelatedWarning
-              : '';
-            return warning ? { innerText: warning } : null;
-          },
+        const dom = new JSDOM('<!doctype html><html><body></body></html>');
+        globalThis.document = dom.window.document;
+        Object.defineProperty(dom.window.HTMLElement.prototype, 'innerText', {
+          get() { return this.textContent; },
+        });
+        Object.defineProperty(document.body, 'innerText', {
+          get: () => FAILURE === 'login' || FAILURE === 'stale-login' ? '登录' : pageStates[stateIndex].text,
+        });
+        const renderPage = () => {
+          const state = pageStates[stateIndex];
+          const root = document.createElement('div');
+          const packageCard = document.createElement('section');
+          packageCard.className = 'el-card';
+          const heading = document.createElement('header');
+          heading.textContent = '桥接扩展安装包';
+          packageCard.append(heading);
+          const table = document.createElement('table');
+          table.className = 'el-descriptions__table is-bordered';
+          const body = document.createElement('tbody');
+          for (const field of state.fields || []) {
+            const row = document.createElement('tr');
+            const label = document.createElement('td');
+            label.className = 'el-descriptions__cell el-descriptions__label is-bordered-label';
+            label.textContent = field.label;
+            const content = document.createElement('td');
+            content.className = 'el-descriptions__cell el-descriptions__content is-bordered-content';
+            content.textContent = field.value;
+            row.append(label, content);
+            body.append(row);
+          }
+          table.append(body);
+          const descriptions = document.createElement('div');
+          descriptions.className = 'el-descriptions';
+          descriptions.append(table);
+          packageCard.append(descriptions);
+          if (state.warning) {
+            const warning = document.createElement('div');
+            warning.className = 'el-alert el-alert--warning';
+            warning.textContent = state.warning;
+            packageCard.append(warning);
+          }
+          const installationCard = document.createElement('section');
+          installationCard.className = 'el-card mt-4';
+          if (state.unrelatedWarning) {
+            const warning = document.createElement('div');
+            warning.className = 'el-alert el-alert--warning';
+            warning.textContent = state.unrelatedWarning;
+            installationCard.append(warning);
+          }
+          root.append(packageCard, installationCard);
+          document.body.replaceChildren(root);
         };
+        renderPage();
         globalThis.fetch = async (url, init = {}) => {
           const path = String(url);
           const method = init.method || 'GET';
@@ -73,18 +118,28 @@ vi.mock('node:child_process', async (importOriginal) => {
           spaceId: 71,
           page: () => ({
             goto: async () => record({ type: 'goto' }),
-            waitForFunction: async (fn, arg) => {
+            waitForFunction: async (fn, arg, options) => {
+              if (${JSON.stringify(runtime.waitFailure || '')}) throw new Error(${JSON.stringify(runtime.waitFailure || '')});
               while (true) {
                 const ready = Boolean(fn(arg));
                 record({ type: 'wait', text: document.body.innerText, ready });
                 if (ready) return true;
-                if (stateIndex + 1 === pageStates.length) return false;
+                if (stateIndex + 1 === pageStates.length) {
+                  const error = new Error('page.waitForFunction: Timeout ' + options.timeout + 'ms exceeded');
+                  error.name = 'TimeoutError';
+                  record({ type: 'wait-rejected', name: error.name, message: error.message });
+                  throw error;
+                }
                 stateIndex++;
-                document.body.innerText = pageStates[stateIndex].text;
+                renderPage();
                 await Promise.resolve();
               }
             },
-            snapshot: async () => { record({ type: 'snapshot', text: document.body.innerText }); return document.body.innerText; },
+            snapshot: async () => {
+              if (${Boolean(runtime.snapshotFailure)}) throw new Error('synthetic snapshot unavailable');
+              record({ type: 'snapshot', text: document.body.innerText });
+              return document.body.innerText;
+            },
             evaluate: async (fn, arg) => { record({ type: 'evaluate' }); return fn(arg); },
           }),
           finish: async () => record({ type: 'finish' }),
@@ -119,12 +174,12 @@ function runUpload(failAt = '', options = {}) {
   };
 }
 
-function runTenantPage(pageStates) {
+function runTenantPage(pageStates, options = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bridge-tenant-states-'));
   const resultPath = join(directory, 'result.json');
   const requestPath = join(directory, 'requests.json');
   const eventPath = join(directory, 'events.json');
-  calls.runtime = { resultPath, requestPath, eventPath, pageStates };
+  calls.runtime = { resultPath, requestPath, eventPath, pageStates, ...options };
   const result = verifyTenantExtensionPage({ version: '1.0.0', resultPath });
   return {
     result,
@@ -238,21 +293,17 @@ describe('FA-16 release upload/publish contract', () => {
   });
 
   it('verifies tenant version in ESM with page evidence and no upload requests', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'bridge-tenant-version-'));
-    const resultPath = join(directory, 'result.json');
-    const requestPath = join(directory, 'requests.json');
-    calls.runtime = { resultPath, requestPath, eventPath: join(directory, 'events.json'), pageText: '桥接扩展 v1.0.0' };
-    const result = verifyTenantExtensionPage({ version: '1.0.0', resultPath });
+    const { result, requests } = runTenantPage([{ text: '桥接扩展 v1.0.0', fields: [{ label: '版本', value: '1.0.0' }] }]);
     expect(result.ok, JSON.stringify(result)).toBe(true);
     expect(result.snapshot).toContain('v1.0.0');
-    expect(existsSync(requestPath)).toBe(false);
+    expect(requests).toEqual([]);
   });
 
   it('waits for the tenant package version after the heading renders', () => {
     const { result, requests, events } = runTenantPage([
       { text: '桥接扩展安装包 安装步骤' },
       { text: '桥接扩展安装包 安装步骤' },
-      { text: '桥接扩展安装包 版本 1.0.0 下载安装包' },
+      { text: '桥接扩展安装包 版本 1.0.0 下载安装包', fields: [{ label: '版本', value: '1.0.0' }] },
     ]);
     expect(result.ok, JSON.stringify(result)).toBe(true);
     expect(result.hasVersion).toBe(true);
@@ -265,7 +316,7 @@ describe('FA-16 release upload/publish contract', () => {
   it('waits for tenant package data when the installation card has a warning', () => {
     const { result, events } = runTenantPage([
       { text: '桥接扩展安装包 安装步骤 租户短码必填', unrelatedWarning: '租户短码必填' },
-      { text: '桥接扩展安装包 版本 1.0.0 下载安装包 安装步骤 租户短码必填', unrelatedWarning: '租户短码必填' },
+      { text: '桥接扩展安装包 版本 1.0.0 下载安装包 安装步骤 租户短码必填', unrelatedWarning: '租户短码必填', fields: [{ label: '版本', value: '1.0.0' }] },
     ]);
     expect(result.ok, JSON.stringify(result)).toBe(true);
     expect(events.filter(({ type }) => type === 'wait').map(({ ready }) => ready)).toEqual([false, true]);
@@ -292,6 +343,53 @@ describe('FA-16 release upload/publish contract', () => {
     expect(result.step).toBe('version-timeout');
     expect(result.hasVersion).toBe(false);
     expect(result.snapshot).toBe(text);
+    expect(result.waitError).toContain('page.waitForFunction: Timeout 20000ms exceeded');
+    expect(events.some(({ type }) => type === 'wait-rejected')).toBe(true);
     expect(events.some(({ type }) => type === 'finish')).toBe(false);
+  });
+
+  it('preserves the timeout when snapshot evidence cannot be captured', () => {
+    const { result, events } = runTenantPage([{ text: '桥接扩展安装包' }], { snapshotFailure: true });
+    expect(result.ok).toBe(false);
+    expect(result.step).toBe('version-timeout');
+    expect(result.waitError).toContain('Timeout 20000ms exceeded');
+    expect(result.error).toContain('synthetic snapshot unavailable');
+    expect(events.some(({ type }) => type === 'finish')).toBe(false);
+  });
+
+  it('keeps a non-timeout wait error as an exception', () => {
+    const { result, events } = runTenantPage([{ text: '桥接扩展安装包' }], { waitFailure: 'synthetic browser transport disconnected' });
+    expect(result.ok).toBe(false);
+    expect(result.step).toBe('exception');
+    expect(result.error).toContain('synthetic browser transport disconnected');
+    expect(result.waitError).toBeUndefined();
+    expect(events.some(({ type }) => type === 'finish')).toBe(false);
+  });
+
+  it.each([
+    ['wrong version field', [{ label: '扩展名称', value: 'HiveBridge v1.0.0' }, { label: '版本', value: '1.0.01' }]],
+    ['missing version field', [{ label: '扩展名称', value: 'HiveBridge v1.0.0' }]],
+    ['similar label', [{ label: '扩展名称', value: 'HiveBridge v1.0.0' }, { label: '版本说明', value: '1.0.0' }]],
+    ['duplicate version fields', [{ label: '版本', value: '1.0.0' }, { label: '版本', value: '1.0.01' }]],
+  ])('does not use a package name as the package version (%s)', (_name, fields) => {
+    const text = '桥接扩展安装包 ' + fields.map(({ label, value }) => label + ' ' + value).join(' ') + ' 下载安装包';
+    const { result, requests, events } = runTenantPage([{ text, fields }]);
+    expect(result.ok, JSON.stringify(result)).toBe(false);
+    expect(result.hasVersion).toBe(false);
+    expect(result.snapshot).toBe(text);
+    expect(events.some(({ type }) => type === 'finish')).toBe(false);
+    expect(requests).toEqual([]);
+  });
+
+  it('accepts only the exact structured package version beside its label', () => {
+    const { result, requests, events } = runTenantPage([{
+      text: '桥接扩展安装包 扩展名称 HiveBridge v2.0.0 版本 1.0.0 下载安装包',
+      fields: [{ label: '扩展名称', value: 'HiveBridge v2.0.0' }, { label: '版本', value: ' 1.0.0 ' }],
+    }]);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.packageVersion).toBe('1.0.0');
+    expect(result.hasVersion).toBe(true);
+    expect(events.at(-1)).toEqual({ type: 'finish' });
+    expect(requests).toEqual([]);
   });
 });

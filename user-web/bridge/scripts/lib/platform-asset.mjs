@@ -165,6 +165,8 @@ const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const V = ${JSON.stringify(version)};
 let spaceId;
+let waitError;
+let snapshot;
 const write = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...o, spaceId }), { flag: 'wx', mode: 0o600 });
 (async () => {
   try {
@@ -174,19 +176,27 @@ const write = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...o, spaceId }),
     await p.goto(${JSON.stringify(TENANT_PAGE_URL)});
     const inspectPackage = ({ version, readyOnly = false }) => {
       const text = (document.body?.innerText || '').replace(/\s+/g, ' ');
-      const hasVersion = new RegExp('(?:^|[^0-9A-Za-z.+_-])v?' + version.replace(/\./g, '\\.') + '(?![0-9A-Za-z.+_-])').test(text);
+      const labels = Array.from(document.querySelectorAll('.el-card:first-child .el-descriptions__label')).filter((label) => label.textContent.trim() === '版本');
+      const content = labels.length === 1 ? labels[0].nextElementSibling : null;
+      const packageVersion = content?.matches('.el-descriptions__content') ? content.textContent.trim() : '';
+      const hasVersion = packageVersion === version;
       const offline = /未接入平台|尚未上架/.test(text);
       const loginPage = /登录/.test(text.slice(0, 200)) && !/桥接扩展安装包/.test(text);
       const error = document.querySelector('.el-card:first-child .el-alert--warning')?.innerText?.trim() || (/获取安装包信息失败/.test(text) ? '获取安装包信息失败' : '');
-      return readyOnly ? Boolean(hasVersion || offline || loginPage || error) : { hasVersion, offline, loginPage, error, text: text.slice(0, 1200) };
+      return readyOnly ? Boolean(hasVersion || offline || loginPage || error) : { hasVersion, packageVersion, offline, loginPage, error, text: text.slice(0, 1200) };
     };
-    await p.waitForFunction(inspectPackage, { version: V, readyOnly: true }, { timeout: 20000 });
-    const snapshot = await p.snapshot({ scope: 'full_page' });
+    try {
+      await p.waitForFunction(inspectPackage, { version: V, readyOnly: true }, { timeout: 20000 });
+    } catch (e) {
+      if (e?.name !== 'TimeoutError' && !/waitForFunction.*(?:timed out|timeout \d+ms exceeded)/i.test(String(e?.message || e))) throw e;
+      waitError = String((e && e.stack) || e);
+    }
+    snapshot = await p.snapshot({ scope: 'full_page' });
     const state = await p.evaluate(inspectPackage, { version: V });
-    const step = state.loginPage ? 'not-logged-in' : state.offline ? 'package-unavailable' : state.error ? 'package-request-failed' : !state.hasVersion ? 'version-timeout' : undefined;
-    write({ ok: !step, step, version: V, ...state, snapshot });
+    const step = waitError ? 'version-timeout' : state.loginPage ? 'not-logged-in' : state.offline ? 'package-unavailable' : state.error ? 'package-request-failed' : !state.hasVersion ? 'version-timeout' : undefined;
+    write({ ok: !step, step, version: V, ...state, snapshot, waitError });
   } catch (e) {
-    write({ ok: false, step: 'exception', error: String((e && e.stack) || e) });
+    write({ ok: false, step: waitError ? 'version-timeout' : 'exception', snapshot, waitError, error: String((e && e.stack) || e) });
   }
 })();
 `;
