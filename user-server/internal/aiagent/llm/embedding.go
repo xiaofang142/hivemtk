@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"hivemtk-user/internal/aiagent/providerpool"
@@ -48,6 +49,7 @@ type EmbeddingConfig struct {
 	// AllowPrivateBaseURL 平台运营方显式放行私网/环回基址（本地推理栈、内网网关）。
 	// 只应由平台装配设置；租户写口恒为 false。
 	AllowPrivateBaseURL bool
+	providerPool        *providerpool.Pool[EmbeddingProviderAccount]
 }
 
 // EmbeddingServiceInterface Embedding 服务接口
@@ -70,9 +72,11 @@ type EmbeddingServiceInterface interface {
 //  3. 当 EMBEDDING_ALLOW_FALLBACK=true 时（仅单测），
 //     允许降级到 hash 实现并打 ERROR 日志。
 type EmbeddingService struct {
-	httpClient    *http.Client
-	fallback      EmbeddingServiceInterface
-	defaultConfig *EmbeddingConfig
+	httpClient         *http.Client
+	fallback           EmbeddingServiceInterface
+	defaultConfig      *EmbeddingConfig
+	accountLimiterOnce sync.Once
+	accountLimiter     providerpool.Limiter
 }
 
 var sharedEmbeddingTransport = &http.Transport{
@@ -193,6 +197,7 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	allowFallback := fileCfg.AllowFallback
 	apiKey := fileCfg.APIKey
 	protocol := strings.ToLower(strings.TrimSpace(fileCfg.Protocol))
+	var pool *providerpool.Pool[EmbeddingProviderAccount]
 
 	// 全局手动配置（管理端在线改，存参数中心 embedding.global_override）：优先级在文件之后、
 	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉本地栈而不给
@@ -200,18 +205,19 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled {
 		accounts := o.NormalizeAccounts()
 		if len(accounts) > 0 {
-			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "embedding")
-			if acc, _, err := pool.Acquire(context.Background()); err == nil {
-				baseURL = strings.TrimSpace(acc.BaseURL)
-				model = strings.TrimSpace(acc.Model)
-				apiKey = acc.APIKey
-				requestDimensions = acc.Dimensions
-				if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
-					protocol = p
-				}
-				allowFallback = false // 手动指定云端提供商时禁止静默回落哈希伪向量
-				logger.Infof("[embedding] 使用全局手动配置(账号池) base_url=%s model=%s protocol=%s", baseURL, model, protocol)
+			s.accountLimiterOnce.Do(func() {
+				s.accountLimiter = providerpool.NewGlobalLimiter()
+			})
+			pool = providerpool.New(accounts, s.accountLimiter, "embedding")
+			acc := accounts[0]
+			baseURL = strings.TrimSpace(acc.BaseURL)
+			model = strings.TrimSpace(acc.Model)
+			apiKey = acc.APIKey
+			requestDimensions = acc.Dimensions
+			if p := strings.ToLower(strings.TrimSpace(acc.Protocol)); p != "" {
+				protocol = p
 			}
+			allowFallback = false
 		}
 	}
 
@@ -251,6 +257,7 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 		// 与 mtk-embedding:8208 是合法部署形态，显式放行私网。
 		// 租户 per-KB 覆盖走 NewEmbeddingServiceWithConfig + TenantControlled，不经过这里。
 		AllowPrivateBaseURL: true,
+		providerPool:        pool,
 	}
 }
 
@@ -335,6 +342,14 @@ func (s *EmbeddingService) callProviderWithRetry(ctx context.Context, cfg *Embed
 	}
 	slotCh := embeddingLanesSem.laneChannel(lane)
 	candidates := s.baseURLCandidates(cfg.BaseURL)
+	if cfg.providerPool != nil {
+		for _, account := range cfg.providerPool.Accounts() {
+			if strings.TrimSpace(account.Model) != strings.TrimSpace(cfg.Model) {
+				return nil, errors.New("embedding 账号池必须使用同一模型，以保持向量缓存与存储身份一致")
+			}
+		}
+		candidates = []string{cfg.BaseURL}
+	}
 	var lastErr error
 	for ci, baseURL := range candidates {
 		attemptCfg := *cfg
@@ -361,7 +376,7 @@ func (s *EmbeddingService) callProviderWithRetry(ctx context.Context, cfg *Embed
 			if err := acquireEmbeddingSlot(ctx, slotCh); err != nil {
 				return nil, err
 			}
-			vectors, err := s.callProvider(ctx, &attemptCfg, texts)
+			vectors, err := s.callProviderWithAccount(ctx, &attemptCfg, texts)
 			releaseEmbeddingSlot(slotCh)
 			if err == nil {
 				return vectors, nil
