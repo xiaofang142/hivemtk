@@ -14,6 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       calls.scripts.push(script);
       const wrapper = `
         import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
         const fixture = ${JSON.stringify(calls.runtime)};
         let current = fixture.delayedTarget ? [] : fixture.items;
         const record = (event) => {
@@ -21,6 +22,19 @@ vi.mock('node:child_process', async (importOriginal) => {
           entries.push(event);
           fs.writeFileSync(fixture.eventsPath, JSON.stringify(entries));
         };
+        const resolvePath = fs.realpathSync;
+        fs.realpathSync = (path, ...args) => {
+          if (path === fixture.trackedLoadedPath) {
+            record({ type: 'resolve-loaded-path', path });
+            if (fixture.pathFailure) {
+              const error = new Error(fixture.pathFailure + ': synthetic browser path resolution failed, realpath ' + path);
+              Object.assign(error, { code: fixture.pathFailure, syscall: 'realpath', path });
+              throw error;
+            }
+          }
+          return resolvePath(path, ...args);
+        };
+        syncBuiltinESMExports();
         const itemNode = (item) => ({
           id: item.id,
           data: { id: item.id, name: item.name, location: item.location || 'UNPACKED', path: item.path ?? fixture.loadDir },
@@ -97,18 +111,56 @@ const item = (version = '1.3.8', options = {}) => ({ name: NAME, version, id: ID
 
 beforeEach(() => { calls.scripts = []; calls.runtime = null; });
 
-function runBrowser({ items = [item()], afterItems = [item('1.3.9')], extensionId = ID, clickFails = false, finishFails = false, waitFailure = '', afterSnapshotFails = false, verifyOnly = false, delayedTarget = false, directoryAlias = false, runtimeFailsAfterResult = false } = {}) {
+function runBrowser({ items = [item()], afterItems = [item('1.3.9')], extensionId = ID, clickFails = false, finishFails = false, waitFailure = '', afterSnapshotFails = false, verifyOnly = false, delayedTarget = false, directoryAlias = false, runtimeFailsAfterResult = false, expectedVersion, trackedLoadedPath = '', pathFailure = '' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bridge-reload-test-'));
   const resultPath = join(directory, 'result.json');
   const eventsPath = join(directory, 'events.json');
   const loadDir = directoryAlias ? join(directory, 'alias') : directory;
   if (directoryAlias) symlinkSync(directory, loadDir, 'dir');
-  calls.runtime = { items, afterItems, extensionId, eventsPath, clickFails, finishFails, waitFailure, afterSnapshotFails, delayedTarget, runtimeFailsAfterResult, loadDir: directory };
-  const result = reloadExtension({ name: NAME, expectVersion: verifyOnly ? '1.3.8' : '1.3.9', extensionId, resultPath, verifyOnly, loadDir });
+  calls.runtime = { items, afterItems, extensionId, eventsPath, clickFails, finishFails, waitFailure, afterSnapshotFails, delayedTarget, runtimeFailsAfterResult, loadDir: directory, trackedLoadedPath, pathFailure };
+  const result = reloadExtension({ name: NAME, expectVersion: expectedVersion === undefined ? (verifyOnly ? '1.3.8' : '1.3.9') : expectedVersion, extensionId, resultPath, verifyOnly, loadDir });
   return { result, events: existsSync(eventsPath) ? JSON.parse(readFileSync(eventsPath, 'utf8')) : [] };
 }
 
 describe('reloadExtension explicit browser actions', () => {
+  it.each(['1.3.9', null])('preserves the observed version during identity-only preflight with disk expectation %s', (expectedVersion) => {
+    const { result, events } = runBrowser({ verifyOnly: true, expectedVersion });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.version).toBe('1.3.8');
+    expect(result.beforeSnapshot).toContain('1.3.8');
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
+  it.each(['ENOENT', 'EACCES'])('retains the original %s browser path resolution failure and both sides after one attempt', (pathFailure) => {
+    const browserLoadedPath = '/synthetic/browser-unresolvable-extension';
+    const { result, events } = runBrowser({ verifyOnly: true, items: [item('1.3.8', { path: browserLoadedPath })], trackedLoadedPath: browserLoadedPath, pathFailure });
+    expect(result).toMatchObject({ ok: false, reason: 'load-path-unresolvable', pathBinding: {
+      browserLoadedPath,
+      expandedBrowserPath: browserLoadedPath,
+      error: { code: pathFailure, syscall: 'realpath', path: browserLoadedPath },
+    } });
+    expect(result.pathBinding.requestedPath).toBe(calls.runtime.loadDir);
+    expect(result.pathBinding.requestedCanonicalPath).toBe(realpathSync(calls.runtime.loadDir));
+    expect(result.pathBinding.error.message).toContain('synthetic browser path resolution failed');
+    expect(result.pathBinding.error.stack).toContain(pathFailure);
+    expect(events.filter(event => event.type === 'resolve-loaded-path')).toEqual([{ type: 'resolve-loaded-path', path: browserLoadedPath }]);
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+    expect(JSON.parse(readFileSync(result.resultPath, 'utf8')).pathBinding).toEqual(result.pathBinding);
+  });
+
+  it('records both resolved directories once when the browser path resolves to a different target', () => {
+    const browserLoadedPath = mkdtempSync(join(tmpdir(), 'bridge-resolved-different-'));
+    const { result, events } = runBrowser({ verifyOnly: true, items: [item('1.3.8', { path: browserLoadedPath })], trackedLoadedPath: browserLoadedPath });
+    expect(result).toMatchObject({ ok: false, reason: 'load-directory-mismatch', pathBinding: {
+      browserLoadedPath,
+      resolvedBrowserPath: realpathSync(browserLoadedPath),
+    } });
+    expect(result.pathBinding.requestedCanonicalPath).toBe(realpathSync(calls.runtime.loadDir));
+    expect(result.pathBinding.error).toBeUndefined();
+    expect(events.filter(event => event.type === 'resolve-loaded-path')).toHaveLength(1);
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
   it('waits for the exact target card when the container arrives before the target', () => {
     const { result, events } = runBrowser({ delayedTarget: true });
     expect(result.ok, JSON.stringify(result)).toBe(true);
@@ -140,7 +192,7 @@ describe('reloadExtension explicit browser actions', () => {
   });
 
   it.each([
-    { path: '/synthetic/another-loaded-directory', reason: 'load-directory-mismatch' },
+    { path: '/synthetic/another-loaded-directory', reason: 'load-path-unresolvable' },
     { path: '', reason: 'load-path-unavailable' },
     { path: 'relative/directory', reason: 'load-path-unavailable' },
     { location: 'FROM_STORE', reason: 'not-unpacked' },

@@ -55,6 +55,16 @@ if (sources.length === 0) fail('必须指定取包来源之一：--zip <path> / 
 if (sources.length > 1) fail(`取包来源只能选一个，收到了 ${sources.length} 个：${sources.join('、')}`);
 
 let tmpUnpack;
+let verifiedLoadDir;
+
+function verifyInstalledTarget() {
+  const installedVersion = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8')).version;
+  const preflight = reloadExtension({ name: extName, expectVersion: installedVersion, extensionId, loadDir, verifyOnly: true });
+  if (!preflight.ok) fail(`安装前身份预检失败，未备份或覆盖加载目录：${JSON.stringify(preflight, null, 2)}`);
+  return preflight.loadDir;
+}
+
+if (opt.download && alreadyLoaded && !opt.dryRun) verifiedLoadDir = verifyInstalledTarget();
 
 if (opt.download) {
   if (opt.dryRun) {
@@ -70,6 +80,7 @@ const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const OUTPUT = ${JSON.stringify(downloadPath)};
 let spaceId;
+let snapshot;
 const write = (value) => fs.writeFileSync(RESULT, JSON.stringify({ ...value, spaceId }), { flag: 'wx', mode: 0o600 });
 try {
     const ts = await taskSpace('hivemtk-online');
@@ -79,7 +90,7 @@ try {
     await p.waitForFunction(() => Boolean(document.querySelector('.el-card:first-child button.el-button--primary')
       || document.querySelector('.el-card:first-child .el-alert--warning')
       || /登录|暂无安装包信息/.test(document.body?.innerText || '')), undefined, { timeout: 20000 });
-    const snapshot = await p.snapshot({ scope: 'full_page' });
+    snapshot = await p.snapshot({ scope: 'full_page' });
     const state = await p.evaluate(() => {
       const text = document.body?.innerText || '';
       return {
@@ -103,23 +114,33 @@ try {
       }
     }
 } catch (error) {
-  write({ ok: false, reason: 'exception', detail: String(error?.message || error) });
+  write({ ok: false, reason: 'exception', detail: String(error?.message || error), error: String(error?.stack || error), snapshot });
 }
 `;
+  let executionError;
   try {
     execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout: 180000 });
-  } catch (e) {
-    fail(`ego-browser 调用失败：${e.message}`);
+  } catch (error) {
+    executionError = String(error?.stack || error);
   }
-  if (!existsSync(resultPath)) fail('ego-browser 未回写结果，下载状态未知');
-  const r = JSON.parse(readFileSync(resultPath, 'utf8'));
+  let r;
+  if (!existsSync(resultPath)) r = { ok: false, reason: 'no-result' };
+  else {
+    try {
+      r = JSON.parse(readFileSync(resultPath, 'utf8'));
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error('下载结果必须是对象');
+    } catch (error) {
+      r = { ok: false, reason: 'invalid-result', resultReadError: { name: error.name, message: error.message, stack: error.stack } };
+    }
+  }
+  r = { ...r, resultPath, ...(executionError ? { ok: false, executionError } : {}) };
   if (!r.ok) {
-    fail(`下载失败（reason=${r.reason}${r.detail ? ` detail=${r.detail}` : ''}）`);
+    fail(`下载失败，已保留浏览器与结果证据：${JSON.stringify(r, null, 2)}`);
   }
-  if (!Number.isInteger(r.spaceId) || r.path !== downloadPath || !existsSync(downloadPath)) fail('下载结果的空间或文件身份校验失败');
+  if (!Number.isInteger(r.spaceId) || r.path !== downloadPath || !existsSync(downloadPath)) fail(`下载结果的空间或文件身份校验失败：${JSON.stringify(r, null, 2)}`);
   try {
     execFileSync('ego-browser', ['nodejs', '-e', `const task = await taskSpace(${r.spaceId}); await task.finish({ keep: [] });`], { stdio: 'inherit', timeout: 30000 });
-  } catch (error) { fail(`下载已保存，但浏览器收尾失败：${error.message}`); }
+  } catch (error) { fail(`下载已保存，但浏览器收尾失败：${JSON.stringify({ ...r, ok: false, cleanupError: String(error?.stack || error) }, null, 2)}`); }
   source = { kind: 'zip', path: r.path };
   log(`    ✅ 已下载 ${r.filename} -> ${r.path}`);
 } else if (opt.zip) {
@@ -164,11 +185,7 @@ if (source.kind === 'zip') {
   log(`\n==> [2/4] 跳过解压（已是目录）`);
 }
 
-if (alreadyLoaded && !opt.dryRun) {
-  const installedVersion = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8')).version;
-  const preflight = reloadExtension({ name: extName, expectVersion: installedVersion, extensionId, loadDir, verifyOnly: true });
-  if (!preflight.ok) fail(`安装前身份预检失败，未备份或覆盖加载目录：${JSON.stringify(preflight, null, 2)}`);
-}
+if (alreadyLoaded && !opt.dryRun && !verifiedLoadDir) verifiedLoadDir = verifyInstalledTarget();
 
 log(`\n==> [3/4] 安装到 ${loadDir}`);
 if (opt.dryRun) {
@@ -177,7 +194,7 @@ if (opt.dryRun) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
   const oldVer = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8')).version;
   const backupDir = resolve(dirname(loadDir), `hivebridge-rollback-v${oldVer}-${stamp}`);
-  cpSync(loadDir, backupDir, { recursive: true });
+  cpSync(verifiedLoadDir, backupDir, { recursive: true, verbatimSymlinks: true });
   log(`    ✅ 旧版备份到 ${basename(backupDir)}/`);
   try {
     execFileSync('rsync', ['-a', '--delete', `${unpacked}/`, `${loadDir}/`], { stdio: 'inherit' });

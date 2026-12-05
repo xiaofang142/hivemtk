@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,7 @@ const extensionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const otherExtensionId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const extensionName = '合成扩展安装入口';
 
-function fixture({ installed = true, configId, browserFailure = '', reloadFails = false, targetFailure = '', malformedConfig = false, fixedTime = false } = {}) {
+function fixture({ installed = true, configId, browserFailure = '', reloadFails = false, targetFailure = '', malformedConfig = false, fixedTime = false, rootSymlink = false, realHelper = false, saveFails = false, runtimeFailsAfterResult = false, corruptResultAfterWrite = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bridge-install-browser-'));
   const root = join(directory, 'bridge');
   const loadDir = join(directory, 'loaded');
@@ -25,7 +25,11 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
   for (const path of [join(root, 'manifest.json'), join(root, 'dist/manifest.json'), join(sourceDir, 'manifest.json')]) writeFileSync(path, JSON.stringify(manifest));
   writeFileSync(join(root, 'release/hivebridge-1.3.7.zip'), 'synthetic archive');
   if (installed) {
-    mkdirSync(loadDir);
+    if (rootSymlink) {
+      const installedDirectory = join(directory, 'installed-real');
+      mkdirSync(installedDirectory);
+      symlinkSync(installedDirectory, loadDir, 'dir');
+    } else mkdirSync(loadDir);
     writeFileSync(join(loadDir, 'manifest.json'), JSON.stringify(oldManifest));
   }
   writeFileSync(join(home, '.hivebridge-publish.json'), malformedConfig ? '{invalid' : JSON.stringify({ loadDir, ...(configId ? { extensionId: configId } : {}) }));
@@ -41,7 +45,8 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
         record({ type: 'preflight', options });
         const unchanged = JSON.parse(fs.readFileSync(${JSON.stringify(join(loadDir, 'manifest.json'))}, 'utf8')).version === '1.3.6';
         if (!unchanged) throw new Error('preflight ran after installation');
-        return ${JSON.stringify(targetFailure ? { ok: false, step: 'target-binding', reason: targetFailure, beforeSnapshot: 'synthetic preflight evidence' } : { ok: true })};
+        if (${JSON.stringify(targetFailure)}) return ${JSON.stringify({ ok: false, step: 'target-binding', reason: targetFailure, beforeSnapshot: 'synthetic preflight evidence' })};
+        return { ok: true, loadDir: fs.realpathSync(options.loadDir) };
       }
       record({ type: 'reload', options });
       return ${JSON.stringify(reloadFails ? {
@@ -55,12 +60,16 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
       return { ok: false, reason: 'manual-required', detail: 'synthetic manual boundary' };
     }
   `);
+  if (realHelper) copyFileSync(resolve('scripts/lib/ego-browser.mjs'), join(root, 'scripts/lib/ego-browser.mjs'));
   const executable = (name, body) => writeFileSync(join(bin, name), `#!${process.execPath}\n${body}`, { mode: 0o755 });
   executable('npm', 'throw new Error("unexpected build or dependency command");');
   executable('unzip', `
     const fs = require('node:fs');
     if (process.argv.includes('-p')) process.stdout.write(${JSON.stringify(JSON.stringify(manifest))});
     else {
+      const path = ${JSON.stringify(eventsPath)};
+      const events = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, 'utf8')) : [];
+      events.push({ type: 'unzip' }); fs.writeFileSync(path, JSON.stringify(events));
       const target = process.argv[process.argv.indexOf('-d') + 1];
       fs.mkdirSync(target, { recursive: true });
       fs.writeFileSync(target + '/manifest.json', ${JSON.stringify(JSON.stringify(manifest))});
@@ -82,9 +91,21 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
       events.push(event); fs.writeFileSync(path, JSON.stringify(events));
     };
     const failure = ${JSON.stringify(browserFailure)};
+    const observedVersion = '1.3.6';
+    const extensionItem = {
+      id: ${JSON.stringify(extensionId)},
+      data: { id: ${JSON.stringify(extensionId)}, name: ${JSON.stringify(extensionName)}, location: 'UNPACKED', path: ${JSON.stringify(loadDir)} },
+      getClientRects: () => [{}],
+      shadowRoot: { querySelector: (selector) => selector === '#name' ? { textContent: ${JSON.stringify(extensionName)} }
+        : selector === '#extension-version' || selector === '#version' ? { textContent: observedVersion }
+        : selector === '#dev-reload-button' ? {} : null },
+    };
+    const extensionList = { shadowRoot: { querySelector: (selector) => selector === 'extensions-item[id="${extensionId}"]' ? extensionItem : null } };
+    const extensionManager = { shadowRoot: { querySelector: (selector) => selector === 'extensions-item-list' ? extensionList : null } };
     globalThis.document = {
       body: { innerText: failure === 'login' ? '登录' : failure === 'offline' ? '桥接扩展安装包 未接入平台' : '桥接扩展安装包 版本 1.3.7 下载安装包' },
       querySelector: (selector) => {
+        if (${JSON.stringify(realHelper)} && selector === 'extensions-manager') return extensionManager;
         if (selector === '.el-card:first-child .el-alert--warning' && failure === 'offline') return { textContent: '未接入平台' };
         if (selector.includes('button') && !failure) return { textContent: '下载安装包', disabled: false };
         return null;
@@ -102,13 +123,17 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
             error.name = 'TimeoutError';
             throw error;
           },
-          snapshot: async () => { record({ type: 'snapshot' }); return document.body.innerText; },
+          snapshot: async () => { record({ type: 'snapshot' }); return ${JSON.stringify(realHelper)} ? 'synthetic extension observed version ' + observedVersion : document.body.innerText; },
           evaluate: async (fn, arg) => fn(arg),
           waitForEvent: async (event) => {
             if (event !== 'download') throw new Error('unexpected event');
             record({ type: 'arm-download' });
             return {
-              saveAs: async (path) => { record({ type: 'save-download', path }); fs.writeFileSync(path, 'synthetic archive'); },
+              saveAs: async (path) => {
+                record({ type: 'save-download', path });
+                if (${JSON.stringify(saveFails)}) throw new Error('synthetic saveAs failed');
+                fs.writeFileSync(path, 'synthetic archive');
+              },
               suggestedFilename: () => 'synthetic.zip', url: () => 'https://synthetic.invalid/extension.zip',
             };
           },
@@ -120,7 +145,16 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
         finish: async () => record({ type: 'finish' }),
       };
     };
-    import('data:text/javascript;base64,' + Buffer.from(process.argv.at(-1)).toString('base64')).catch(error => { console.error(error); process.exitCode = 1; });
+    const script = process.argv.at(-1);
+    import('data:text/javascript;base64,' + Buffer.from(script).toString('base64')).then(() => {
+      const match = /const RESULT = (".*");/.exec(script);
+      if (match) {
+        const resultPath = JSON.parse(match[1]);
+        record({ type: 'browser-result', resultPath });
+        if (${JSON.stringify(corruptResultAfterWrite)}) fs.writeFileSync(resultPath, '{synthetic-invalid');
+      }
+      if (${JSON.stringify(runtimeFailsAfterResult)}) throw new Error('synthetic runtime failed after result write');
+    }).catch(error => { console.error(error); process.exitCode = 1; });
   `);
   const clockPath = join(directory, 'clock.mjs');
   if (fixedTime) writeFileSync(clockPath, `
@@ -140,6 +174,102 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
 }
 
 describe('extension install and publish browser boundaries', () => {
+  it.each(['install-extension.mjs', 'publish.mjs'])('uses the real helper after a no-reload update with disk newer than browser in %s', (script) => {
+    const f = fixture({ configId: extensionId, realHelper: true });
+    writeFileSync(join(f.loadDir, 'manifest.json'), JSON.stringify({ name: extensionName, version: '1.3.7' }));
+    const args = script === 'publish.mjs' ? ['--skip-build'] : ['--dir', f.sourceDir, '--no-reload'];
+    const result = f.run(script, args);
+    expect(result.status, result.stderr).toBe(0);
+    const evidence = f.events().find(event => event.type === 'browser-result');
+    expect(evidence).toBeTruthy();
+    expect(JSON.parse(readFileSync(evidence.resultPath, 'utf8'))).toMatchObject({ ok: true, version: '1.3.6', extensionId });
+    expect(f.events().filter(event => event.type === 'rsync')).toHaveLength(1);
+    expect(f.events().some(event => ['download-click', 'finish'].includes(event.type))).toBe(false);
+  });
+
+  it('preserves download saveAs failure evidence and the private result path without cleanup or retry', () => {
+    const f = fixture({ configId: extensionId, saveFails: true });
+    const result = f.run('install-extension.mjs', ['--download']);
+    expect(result.status).not.toBe(0);
+    const evidence = f.events().find(event => event.type === 'browser-result');
+    const stored = JSON.parse(readFileSync(evidence.resultPath, 'utf8'));
+    expect(stored).toMatchObject({ ok: false, detail: 'synthetic saveAs failed', snapshot: '桥接扩展安装包 版本 1.3.7 下载安装包' });
+    expect(result.stderr).toContain(evidence.resultPath);
+    expect(result.stderr).toContain(stored.snapshot);
+    expect(f.events().filter(event => event.type === 'download-click')).toHaveLength(1);
+    expect(f.events().filter(event => event.type === 'save-download')).toHaveLength(1);
+    expect(f.events().some(event => ['finish', 'unzip', 'rsync', 'reload'].includes(event.type))).toBe(false);
+    expect(f.backups()).toEqual([]);
+  });
+
+  it.each([false, true])('reads written download evidence after a runtime failure with saveAs failure %s', (saveFails) => {
+    const f = fixture({ configId: extensionId, saveFails, runtimeFailsAfterResult: true });
+    const result = f.run('install-extension.mjs', ['--download']);
+    expect(result.status).not.toBe(0);
+    const evidence = f.events().find(event => event.type === 'browser-result');
+    const stored = JSON.parse(readFileSync(evidence.resultPath, 'utf8'));
+    expect(result.stderr).toContain('executionError');
+    expect(result.stderr).toContain('synthetic runtime failed after result write');
+    expect(result.stderr).toContain(evidence.resultPath);
+    expect(stored.snapshot).toBe('桥接扩展安装包 版本 1.3.7 下载安装包');
+    expect(result.stderr).toContain(stored.snapshot);
+    if (saveFails) expect(result.stderr).toContain('synthetic saveAs failed');
+    else expect(result.stderr).toContain(stored.path);
+    expect(f.events().filter(event => event.type === 'download-click')).toHaveLength(1);
+    expect(f.events().filter(event => event.type === 'save-download')).toHaveLength(1);
+    expect(f.events().some(event => ['finish', 'unzip', 'rsync', 'reload'].includes(event.type))).toBe(false);
+    expect(f.backups()).toEqual([]);
+  });
+
+  it('retains download evidence-read failure alongside the original runtime failure', () => {
+    const f = fixture({ configId: extensionId, runtimeFailsAfterResult: true, corruptResultAfterWrite: true });
+    const result = f.run('install-extension.mjs', ['--download']);
+    const evidence = f.events().find(event => event.type === 'browser-result');
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('executionError');
+    expect(result.stderr).toContain('synthetic runtime failed after result write');
+    expect(result.stderr).toContain('resultReadError');
+    expect(result.stderr).toContain(evidence.resultPath);
+    expect(readFileSync(evidence.resultPath, 'utf8')).toBe('{synthetic-invalid');
+    expect(f.events().some(event => ['finish', 'unzip', 'rsync', 'reload'].includes(event.type))).toBe(false);
+    expect(f.backups()).toEqual([]);
+  });
+
+  it('backs up the canonical root of a symlinked installer target and preserves internal relative links', () => {
+    const f = fixture({ configId: extensionId, rootSymlink: true });
+    symlinkSync('manifest.json', join(f.loadDir, 'manifest-link.json'));
+    const result = f.run('install-extension.mjs', ['--dir', f.sourceDir, '--no-reload']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(f.events().map(event => event.type)).toEqual(['preflight', 'rsync']);
+    expect(lstatSync(f.loadDir).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.7');
+    expect(f.backups()).toHaveLength(1);
+    const backup = join(f.directory, f.backups()[0]);
+    expect(lstatSync(backup).isSymbolicLink()).toBe(false);
+    expect(JSON.parse(readFileSync(join(backup, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+    expect(lstatSync(join(backup, 'manifest-link.json')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(backup, 'manifest-link.json'))).toBe('manifest.json');
+    expect(JSON.parse(readFileSync(join(backup, 'manifest-link.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it.each(['item-not-found', 'name-mismatch', 'load-directory-mismatch', 'load-path-unavailable'])('rejects download identity %s before click, save, finish or extraction', (targetFailure) => {
+    const f = fixture({ configId: extensionId, targetFailure });
+    const result = f.run('install-extension.mjs', ['--download']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(targetFailure);
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it('rejects a mismatched download identity before actions when reload is disabled', () => {
+    const f = fixture({ configId: extensionId, targetFailure: 'load-directory-mismatch' });
+    const result = f.run('install-extension.mjs', ['--download', '--no-reload']);
+    expect(result.status).not.toBe(0);
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+  });
+
   it('preserves every historical publisher backup after a bound preflight', () => {
     const f = fixture({ configId: extensionId });
     writeFileSync(join(f.loadDir, 'old-evidence.txt'), 'original installed evidence');
@@ -258,8 +388,8 @@ describe('extension install and publish browser boundaries', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.7');
     expect(f.backups()).toHaveLength(1);
-    expect(f.events().map(event => event.type)).toEqual(['preflight', 'rsync']);
-    expect(f.events()[0].options).toMatchObject({ extensionId, loadDir: f.loadDir, verifyOnly: true });
+    expect(f.events().map(event => event.type)).toEqual(kind === 'zip' ? ['unzip', 'preflight', 'rsync'] : ['preflight', 'rsync']);
+    expect(f.events().find(event => event.type === 'preflight').options).toMatchObject({ extensionId, loadDir: f.loadDir, verifyOnly: true });
   });
 
   it.each([
@@ -361,12 +491,26 @@ describe('extension install and publish browser boundaries', () => {
     const result = f.run('install-extension.mjs', ['--download', '--no-reload']);
     expect(result.status, result.stderr).toBe(0);
     const events = f.events();
+    expect(events[0].type).toBe('preflight');
+    expect(events.filter(event => event.type === 'preflight')).toHaveLength(1);
     expect(events.filter(event => event.type === 'space')).toEqual([{ type: 'space', name: 'hivemtk-online' }, { type: 'space', name: 81 }]);
     expect(events.filter(event => event.type === 'download-click')).toEqual([{ type: 'download-click', selector: 'loc=role:button[name="下载安装包"]' }]);
     expect(events.findIndex(event => event.type === 'snapshot')).toBeLessThan(events.findIndex(event => event.type === 'download-click'));
     expect(events.findIndex(event => event.type === 'arm-download')).toBeLessThan(events.findIndex(event => event.type === 'download-click'));
     expect(events.findIndex(event => event.type === 'save-download')).toBeLessThan(events.findIndex(event => event.type === 'finish'));
+    expect(events.findIndex(event => event.type === 'preflight')).toBeLessThan(events.findIndex(event => event.type === 'unzip'));
     expect(events.filter(event => event.type === 'save-download')[0].path).not.toBe('/tmp/hivebridge-downloaded.zip');
+  });
+
+  it('keeps a first downloaded installation at the manual loading boundary without preflight or reload', () => {
+    const f = fixture({ installed: false });
+    const result = f.run('install-extension.mjs', ['--download']);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('manual-required');
+    expect(result.stdout).not.toContain('安装链完成');
+    const types = f.events().map(event => event.type);
+    expect(types.filter(type => ['download-click', 'save-download', 'finish', 'unzip', 'manual'].includes(type))).toEqual(['download-click', 'save-download', 'finish', 'unzip', 'manual']);
+    expect(types.some(type => ['preflight', 'reload', 'rsync'].includes(type))).toBe(false);
   });
 
   it.each(['login', 'offline'])('keeps the %s page open without download or install actions', (browserFailure) => {
