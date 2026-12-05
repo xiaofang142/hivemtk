@@ -1,7 +1,5 @@
 package service
 
-// reach_pipeline_job.go 触达任务的入队、生命周期管理（查询/取消/重试）与统计查询。
-
 import (
 	"context"
 	"encoding/json"
@@ -139,11 +137,6 @@ func (s *ReachPipelineService) RetryJob(ctx context.Context, id uint) error {
 	return nil
 }
 
-// ListJobsByExperiment 按实验 ID 关联查询触达任务。
-//
-// 实验归属存放在 reach_jobs.payload.experiment_id（见编辑器 abtest 节点），
-// 由 repository 按 JSON 字段过滤；绝不能把 experimentID 当作 channel 传给
-// ListJobs——那会把真实的实验 ID 与 channel 列比较，且空值会退化为全量列表。
 func (s *ReachPipelineService) ListJobsByExperiment(ctx context.Context, experimentID string, page, pageSize int) ([]model.ReachJob, int64, error) {
 	experimentID = strings.TrimSpace(experimentID)
 	if experimentID == "" {
@@ -159,7 +152,6 @@ func (s *ReachPipelineService) ListJobsByExperiment(ctx context.Context, experim
 	return s.repo.ListJobsByExperiment(ctx, experimentID, page, pageSize)
 }
 
-// Stats 统计
 func (s *ReachPipelineService) Stats(ctx context.Context) (map[string]int64, error) {
 	stats := map[string]int64{
 		"total":        0,
