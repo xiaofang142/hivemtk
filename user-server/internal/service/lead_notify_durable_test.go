@@ -96,7 +96,6 @@ func (f *durableLeadNotifyFixture) histories(t *testing.T, clueID string) []*mod
 	return rows
 }
 
-// TestLeadNotifyDurableNoRouteAndNoRecipientArePersisted 无路由/空收件人必须留独立持久审计。
 func TestLeadNotifyDurableNoRouteAndNoRecipientArePersisted(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	if err := f.svc.NotifyOwner(f.ctx, ArchiveClueInput{ClueID: "clue-no-route"}, "customer-no-route"); err == nil {
@@ -117,7 +116,6 @@ func TestLeadNotifyDurableNoRouteAndNoRecipientArePersisted(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyDurableIdempotentImmediateAndWorkerSharePath 重复事件只入队/发送一次，worker 不得二次投递。
 func TestLeadNotifyDurableIdempotentImmediateAndWorkerSharePath(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 42, 11, true, 1)
@@ -145,7 +143,6 @@ func TestLeadNotifyDurableIdempotentImmediateAndWorkerSharePath(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyDurableRestartRecoversRetryFromPostgres 重建 service/worker 后从 PG 恢复重试并完成投递。
 func TestLeadNotifyDurableRestartRecoversRetryFromPostgres(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 42, 11, true, 1)
@@ -176,7 +173,6 @@ func TestLeadNotifyDurableRestartRecoversRetryFromPostgres(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyDurableReauthorizesRecipientBeforeRetry 撤权/禁用/跨租户收件人在重试前必须 fail-closed。
 func TestLeadNotifyDurableReauthorizesRecipientBeforeRetry(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 42, 11, true, 1)
@@ -226,7 +222,6 @@ func TestLeadNotifyDurableReauthorizesRecipientBeforeRetry(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClosed 跨租户员工与禁用渠道账号均不得外发。
 func TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClosed(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	f.addUser(t, 42, 22, true, 1)
@@ -257,7 +252,6 @@ func TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClos
 	}
 }
 
-// TestLeadNotifyDurableExternalCluePathUsesSameOutbox 另一条线索发现外发路径必须复用同一耐久 outbox/幂等出口。
 func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	f := newDurableLeadNotifyFixture(t)
 	channel := &model.Channel{TenantID: 11, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
@@ -290,7 +284,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 		t.Fatalf("外部历史应成功且目标脱敏：%+v", rows)
 	}
 }
-// TestLeadNotifyDurableExternalClueNoTargetIsPersisted 外部通知 target 缺失/非法时必须留失败历史，且租户只取冻结上下文。
+
 func TestLeadNotifyDurableExternalClueNoTargetIsPersisted(t *testing.T) {
 	cases := []struct {
 		name   string
