@@ -13,11 +13,6 @@ type scriptLookupAdapter struct {
 	scriptSvc *contentservice.ScriptTemplateService
 }
 
-// NewScriptLookupAdapter 创建话术库查询适配器。
-//
-// 不再在 scriptSvc 为 nil 时自己 new 一个：那条兜底会经无参仓储构造口
-// 摸全局 db.GetDB()，把调用方手里的句柄换成进程默认库（测试与多实例场景下
-// 就是另一个库）。MatchScript 本来就有 `a.scriptSvc == nil` 的空转分支。
 func NewScriptLookupAdapter(scriptSvc *contentservice.ScriptTemplateService) ScriptLookup {
 	return &scriptLookupAdapter{scriptSvc: scriptSvc}
 }
@@ -31,9 +26,6 @@ func (a *scriptLookupAdapter) MatchScript(ctx context.Context, intent string, sc
 	if category == "" {
 		category = intent
 	}
-	// 两条腿的错误一律上抛：改前 err 与「没匹配到」共用 nil,nil，
-	// 于是 on 模式下隔离闸拒绝读话术（上下文/配置坏了）在运行时表现为
-	// 「这条消息没话术可用」——SalesEngine 照常回话，没人知道话术库读不出来。
 	templates, _, err := a.scriptSvc.GetTemplateList(ctx, category, 1, 20)
 	if err != nil {
 		return nil, err
@@ -109,7 +101,6 @@ type customerLookupAdapter struct {
 	customerRepo repository.CustomerRepository
 }
 
-// NewCustomerLookupAdapter 创建客户信息查询适配器
 func NewCustomerLookupAdapter(repo repository.CustomerRepository) CustomerLookup {
 	if repo == nil {
 		repo = repository.NewCustomerRepository()
