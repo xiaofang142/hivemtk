@@ -1,6 +1,3 @@
-// F-S078-02：数字主键引用只在已绑定租户的上下文里成立。
-// 公开访客链在绑定租户之前以系统作用域解析 channel_ref，若接受自增主键，
-// 匿名调用方就能凭 id 认领任意租户的渠道，进而把会话/AI/KB 消耗写进别人租户。
 package service
 
 import (
@@ -15,9 +12,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// fakeChatChannelStore 只覆盖作用域判据会走到的两个读取方法。
-// 其余方法由嵌入的 nil 接口提供：一旦测试假设之外的路径被调用会立刻 panic，
-// 正好暴露"系统作用域仍然走到了主键读取"这类回归。
 type fakeChatChannelStore struct {
 	chatChannelStore
 	getByIDCalls     int
@@ -34,8 +28,6 @@ func (f *fakeChatChannelStore) GetByChannelID(ctx context.Context, channelID str
 	return f.getByChannelIDFn(ctx, channelID)
 }
 
-// isolateChannelKeyGuard 关掉 guardSystemScopeChannelKey 的全局 DB 句柄，
-// 让本文件完全不连库：命中歧义守卫时按"无库"分支直接放行到仓储读取。
 func isolateChannelKeyGuard(t *testing.T) {
 	t.Helper()
 	prev := dbstate.Get()
@@ -55,7 +47,6 @@ func TestGetByChannelIDRejectsNumericRefInSystemScope(t *testing.T) {
 	isolateChannelKeyGuard(t)
 
 	fake := &fakeChatChannelStore{
-		// 若数字分支被调用，它会"成功"命中别人的渠道——正是要挡住的形态。
 		getByIDFn: func(_ context.Context, id uint) (*model.ChatChannel, error) {
 			return &model.ChatChannel{ID: id, TenantID: 7, ChannelID: "5"}, nil
 		},
