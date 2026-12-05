@@ -36,6 +36,16 @@ const unreadValue = () => wrapper.find('.stat-unread .stat-value').text()
 const allReadButton = () => wrapper.find('.header-actions .el-button--primary')
 const unreadBadges = () => wrapper.findAll('.el-table__body-wrapper .el-badge')
 
+function deferredResponse() {
+  let resolve
+  let reject
+  const promise = new Promise((resolveResponse, rejectResponse) => {
+    resolve = resolveResponse
+    reject = rejectResponse
+  })
+  return { promise, resolve, reject }
+}
+
 async function viewNotification(title) {
   const row = wrapper.findAll('.el-table__body-wrapper tbody tr').find(row => row.text().includes(title))
   expect(row, title).toBeTruthy()
@@ -146,6 +156,134 @@ describe('通知中心统计口径', () => {
     await settle(wrapper)
     expect(unreadValue()).toBe('—')
     expect(statValues()[0]).toBe('9679')
+  })
+
+  it.each(['resolve', 'reject'])('旧统计请求 %s 不能覆盖新筛选的全局未读', async completion => {
+    await openNotifications()
+    const olderCount = deferredResponse()
+    notificationApi.unreadCount.mockImplementationOnce(() => olderCount.promise)
+    await selectReadStatus(0)
+    notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
+    notificationApi.unreadCount.mockResolvedValueOnce({ count: 9490 })
+    await selectReadStatus(1)
+    expect(statValues()).toEqual(['187', '9490', '0', '0'])
+
+    if (completion === 'resolve') olderCount.resolve({ count: 9491 })
+    else olderCount.reject(new Error('较早统计失败'))
+    await settle(wrapper)
+    expect(statValues()).toEqual(['187', '9490', '0', '0'])
+  })
+
+  it('旧列表返回不能覆盖较新筛选的列表和总数', async () => {
+    await openNotifications()
+    const olderList = deferredResponse()
+    notificationApi.list.mockImplementationOnce(() => olderList.promise)
+    await selectReadStatus(0)
+    notificationApi.list.mockResolvedValueOnce(listResponse([notifications()[2]], 187))
+    await selectReadStatus(1)
+    olderList.resolve(listResponse([notifications()[0]], 9491))
+    await settle(wrapper)
+
+    expect(statValues()).toEqual(['187', '9491', '0', '0'])
+    expect(wrapper.find('.el-table__body-wrapper').text()).toContain('已读平台通知')
+    expect(wrapper.find('.el-table__body-wrapper').text()).not.toContain('未读信息通知')
+    expect(notificationApi.unreadCount).toHaveBeenCalledTimes(2)
+  })
+
+  it('旧列表失败不结束新请求的加载或显示过期错误', async () => {
+    await openNotifications()
+    const olderList = deferredResponse()
+    const newerList = deferredResponse()
+    notificationApi.list.mockImplementationOnce(() => olderList.promise)
+    await selectReadStatus(0)
+    notificationApi.list.mockImplementationOnce(() => newerList.promise)
+    await selectReadStatus(1)
+    olderList.reject(new Error('较早列表失败'))
+    await settle(wrapper)
+
+    expect(wrapper.find('.header-actions button').classes()).toContain('is-loading')
+    expect(ElMessage.error).not.toHaveBeenCalled()
+    newerList.resolve(listResponse([notifications()[2]], 187))
+    await settle(wrapper)
+    expect(statValues()).toEqual(['187', '9491', '0', '0'])
+  })
+
+  it('刷新已包含在途已读提交时不再次扣减全局未读', async () => {
+    await openNotifications()
+    const pendingRead = deferredResponse()
+    notificationApi.markRead.mockImplementationOnce(() => pendingRead.promise)
+    await viewNotification('未读信息通知')
+    notificationApi.list.mockResolvedValueOnce(listResponse([
+      { ...notifications()[0], is_read: true }, notifications()[1], notifications()[2]
+    ]))
+    notificationApi.unreadCount.mockResolvedValue({ count: 9490 })
+    await selectReadStatus('')
+    expect(unreadValue()).toBe('9490')
+    pendingRead.resolve(null)
+    await settle(wrapper)
+
+    expect(unreadValue()).toBe('9490')
+    expect(unreadBadges()).toHaveLength(1)
+    expect(notificationApi.markRead).toHaveBeenCalledExactlyOnceWith(101)
+  })
+
+  it('刷新取得新行对象后查看同一在途通知只提交和扣减一次', async () => {
+    await openNotifications()
+    const pendingRead = deferredResponse()
+    notificationApi.markRead.mockImplementation(() => pendingRead.promise)
+    await viewNotification('未读信息通知')
+    await selectReadStatus('')
+    await viewNotification('未读信息通知')
+    notificationApi.unreadCount.mockResolvedValue({ count: 9490 })
+    pendingRead.resolve(null)
+    await settle(wrapper)
+
+    expect(notificationApi.markRead).toHaveBeenCalledExactlyOnceWith(101)
+    expect(unreadValue()).toBe('9490')
+    expect(unreadBadges()).toHaveLength(1)
+    await viewNotification('未读信息通知')
+    expect(notificationApi.markRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('单条已读完成后忽略尚未返回的旧全局统计', async () => {
+    await openNotifications()
+    const olderCount = deferredResponse()
+    notificationApi.unreadCount.mockImplementationOnce(() => olderCount.promise)
+    await selectReadStatus('')
+    notificationApi.unreadCount.mockResolvedValue({ count: 9490 })
+    await viewNotification('未读信息通知')
+    olderCount.resolve({ count: 9491 })
+    await settle(wrapper)
+
+    expect(unreadValue()).toBe('9490')
+    expect(unreadBadges()).toHaveLength(1)
+  })
+
+  it('全部已读完成后旧统计不能恢复未读数', async () => {
+    await openNotifications()
+    const olderCount = deferredResponse()
+    notificationApi.unreadCount.mockImplementationOnce(() => olderCount.promise)
+    await selectReadStatus('')
+    await allReadButton().trigger('click')
+    await settle(wrapper)
+    expect(unreadValue()).toBe('0')
+    olderCount.resolve({ count: 9491 })
+    await settle(wrapper)
+
+    expect(unreadValue()).toBe('0')
+    expect(unreadBadges()).toHaveLength(0)
+    expect(allReadButton().attributes('disabled')).toBeDefined()
+  })
+
+  it('单条标记失败后允许重新查看并重试', async () => {
+    await openNotifications()
+    notificationApi.markRead.mockRejectedValueOnce(new Error('首次标记失败'))
+    await viewNotification('未读信息通知')
+    await viewNotification('未读信息通知')
+
+    expect(notificationApi.markRead).toHaveBeenCalledTimes(2)
+    expect(unreadValue()).toBe('9490')
+    expect(unreadBadges()).toHaveLength(1)
   })
 
   it('全部已读在已读筛选下仍作用于全部通知，成功后全局未读为零', async () => {

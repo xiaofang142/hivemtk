@@ -377,14 +377,16 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const filter = reactive({ type: '', level: '', is_read: '', keyword: '' })
+let listRequestVersion = 0
+let unreadRequestVersion = 0
+let pendingUnreadRequestVersion = null
+let allReadVersion = 0
+const pendingReadIds = new Set()
+const readNotificationIds = new Set()
 
 const viewVisible = ref(false)
 const current = ref(null)
 
-// 通知里的 link 是业务路由（如 /badCase/list），而本应用用 hash 路由。
-// 直接把它塞进 href 会变成 http://host/badCase/list#/messageHub/list 的整页跳转：
-// 服务端回 index.html 后 hash 为空，守卫把人送回工作台，目标页永远到不了。
-// 内部路径补上 '#'，外部 URL 原样保留（仍新开标签页）。
 const isExternalLink = (link) => /^(https?:)?\/\//i.test(String(link || ''))
 const detailLinkHref = computed(() => {
   const link = String(current.value?.link || '')
@@ -435,7 +437,24 @@ const formatTime = (t) => {
   return new Date(t).toLocaleString('zh-CN')
 }
 
+const loadUnreadCount = async (requestVersion) => {
+  if (requestVersion !== unreadRequestVersion) return
+  pendingUnreadRequestVersion = requestVersion
+  try {
+    const unreadCount = await notificationApi.unreadCount()
+    if (requestVersion !== unreadRequestVersion) return
+    stats.value.unread = Number.isInteger(unreadCount?.count) && unreadCount.count >= 0 ? unreadCount.count : null
+  } catch {
+    if (requestVersion === unreadRequestVersion) stats.value.unread = null
+  } finally {
+    if (pendingUnreadRequestVersion === requestVersion) pendingUnreadRequestVersion = null
+  }
+}
+
 const loadList = async () => {
+  const requestVersion = ++listRequestVersion
+  const countVersion = ++unreadRequestVersion
+  const readAllVersionAtRequest = allReadVersion
   loading.value = true
   stats.value.unread = null
   try {
@@ -449,19 +468,18 @@ const loadList = async () => {
     if (filter.keyword) params.keyword = filter.keyword
 
     const res = await notificationApi.list(params)
+    if (requestVersion !== listRequestVersion) return
     list.value = res?.list || []
+    list.value.forEach(notification => {
+      if (readNotificationIds.has(notification.id) || readAllVersionAtRequest !== allReadVersion) notification.is_read = true
+    })
     total.value = res?.total || list.value.length
     computeStats();
-    try {
-      const uc = await notificationApi.unreadCount()
-      stats.value.unread = Number.isInteger(uc?.count) && uc.count >= 0 ? uc.count : null
-    } catch {
-      stats.value.unread = null
-    }
+    await loadUnreadCount(countVersion)
   } catch (err) {
-    ElMessage.error('加载通知失败：' + (err?.message || err))
+    if (requestVersion === listRequestVersion) ElMessage.error('加载通知失败：' + (err?.message || err))
   } finally {
-    loading.value = false
+    if (requestVersion === listRequestVersion) loading.value = false
   }
 }
 
@@ -478,14 +496,31 @@ const computeStats = () => {
 const onView = async (row) => {
   current.value = row
   viewVisible.value = true
-  if (!row.is_read) {
-    try {
-      await notificationApi.markRead(row.id)
-      if (!row.is_read) {
-        row.is_read = true
-        if (stats.value.unread !== null) stats.value.unread = Math.max(0, stats.value.unread - 1)
-      }
-    } catch { /* 忽略：标记已读失败不该挡住用户看详情 */ }
+  if (row.is_read || pendingReadIds.has(row.id) || readNotificationIds.has(row.id)) return
+  pendingReadIds.add(row.id)
+  const countVersionAtRequest = unreadRequestVersion
+  const readAllVersionAtRequest = allReadVersion
+  try {
+    await notificationApi.markRead(row.id)
+    readNotificationIds.add(row.id)
+    row.is_read = true
+    list.value.forEach(notification => {
+      if (notification.id === row.id) notification.is_read = true
+    })
+    if (current.value?.id === row.id) current.value.is_read = true
+    if (readAllVersionAtRequest !== allReadVersion) return
+    const requiresFreshCount = countVersionAtRequest !== unreadRequestVersion || loading.value || pendingUnreadRequestVersion === unreadRequestVersion
+    const requestVersion = ++unreadRequestVersion
+    if (requiresFreshCount) {
+      stats.value.unread = null
+      await loadUnreadCount(requestVersion)
+    } else if (stats.value.unread !== null) {
+      stats.value.unread = Math.max(0, stats.value.unread - 1)
+    }
+  } catch {
+    return
+  } finally {
+    pendingReadIds.delete(row.id)
   }
 }
 
@@ -493,7 +528,13 @@ const onMarkAllRead = async () => {
   marking.value = true
   try {
     await notificationApi.markAllRead()
-    list.value.forEach(m => { m.is_read = true })
+    allReadVersion += 1
+    unreadRequestVersion += 1
+    pendingUnreadRequestVersion = null
+    list.value.forEach(notification => {
+      notification.is_read = true
+      readNotificationIds.add(notification.id)
+    })
     computeStats()
     stats.value.unread = 0
     ElMessage.success(i18n.global.t('已全部标记为已读'))
