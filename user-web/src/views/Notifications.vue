@@ -45,7 +45,7 @@
             {{ stats.total || 0 }}
           </div>
           <div class="stat-label">
-            {{ $t('总消息') }}
+            {{ $t('notificationCounts.filteredTotal') }}
           </div>
         </el-card>
       </el-col>
@@ -54,11 +54,14 @@
           shadow="hover"
           class="stat-card stat-unread"
         >
-          <div class="stat-value">
-            {{ stats.unread || 0 }}
+          <div
+            class="stat-value"
+            :title="stats.unread === null ? $t('notificationCounts.unavailable') : undefined"
+          >
+            {{ stats.unread ?? '—' }}
           </div>
           <div class="stat-label">
-            {{ $t('未读') }}
+            {{ $t('notificationCounts.globalUnread') }}
           </div>
         </el-card>
       </el-col>
@@ -71,7 +74,7 @@
             {{ (stats.byType || {}).info || 0 }}
           </div>
           <div class="stat-label">
-            {{ $t('信息') }}
+            {{ $t('notificationCounts.pageInfo') }}
           </div>
         </el-card>
       </el-col>
@@ -84,7 +87,7 @@
             {{ (stats.byType || {}).warning || 0 }}
           </div>
           <div class="stat-label">
-            {{ $t('警告') }}
+            {{ $t('notificationCounts.pageWarnings') }}
           </div>
         </el-card>
       </el-col>
@@ -393,11 +396,11 @@ const detailLinkTarget = computed(() => (isExternalLink(current.value?.link) ? '
 
 const stats = ref({
   total: 0,
-  unread: 0,
+  unread: null,
   byType: { info: 0, warning: 0, error: 0, success: 0, announcement: 0 }
 })
 
-const hasUnread = computed(() => (stats.value.unread || 0) > 0)
+const hasUnread = computed(() => (stats.value.unread || 0) > 0 || list.value.some(m => !m.is_read))
 
 const typeLabel = (t) => {
   const map = {
@@ -434,6 +437,7 @@ const formatTime = (t) => {
 
 const loadList = async () => {
   loading.value = true
+  stats.value.unread = null
   try {
     const params = {
       page: page.value,
@@ -448,11 +452,12 @@ const loadList = async () => {
     list.value = res?.list || []
     total.value = res?.total || list.value.length
     computeStats();
-    // 未读数是全局口径，不能只数当前页（第 2 页可能 0 条未读，但全站还有）。
     try {
       const uc = await notificationApi.unreadCount()
-      stats.value.unread = uc?.count ?? stats.value.unread
-    } catch { /* 角标失败不阻断列表 */ }
+      stats.value.unread = Number.isInteger(uc?.count) && uc.count >= 0 ? uc.count : null
+    } catch {
+      stats.value.unread = null
+    }
   } catch (err) {
     ElMessage.error('加载通知失败：' + (err?.message || err))
   } finally {
@@ -461,9 +466,7 @@ const loadList = async () => {
 }
 
 const computeStats = () => {
-  // 总数用接口 total（服务端分页），不是当前页数组长度——否则 1163 条只显示 20。
   stats.value.total = total.value
-  stats.value.unread = list.value.filter(m => !m.is_read).length
   const byType = { info: 0, warning: 0, error: 0, success: 0, announcement: 0, platform_notice: 0 }
   list.value.forEach(m => {
     const t = m.type || 'info'
@@ -477,11 +480,11 @@ const onView = async (row) => {
   viewVisible.value = true
   if (!row.is_read) {
     try {
-      const wasUnread = !row.is_read
       await notificationApi.markRead(row.id)
-      row.is_read = true
-      computeStats()
-      if (wasUnread) stats.value.unread = Math.max(0, (stats.value.unread || 0) - 1)
+      if (!row.is_read) {
+        row.is_read = true
+        if (stats.value.unread !== null) stats.value.unread = Math.max(0, stats.value.unread - 1)
+      }
     } catch { /* 忽略：标记已读失败不该挡住用户看详情 */ }
   }
 }
