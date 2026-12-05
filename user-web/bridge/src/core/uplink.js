@@ -77,7 +77,7 @@ export class Uplink {
   }
 
   async _effectiveConfig() {
-    let provided = {};
+    let provided;
     try {
       provided = (await this.getConfig()) || {};
     } catch (_) {

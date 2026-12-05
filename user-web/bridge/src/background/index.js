@@ -282,7 +282,7 @@ function subtractSelectorHealthPending(channel, sent) {
 }
 
 async function flushSelectorHealthPending() {
-  let snapshot = {};
+  let snapshot;
   try {
     snapshot = await new Promise((resolve) => {
       chrome.storage.local.get(KEY_SELECTOR_HEALTH, (res) => resolve(res[KEY_SELECTOR_HEALTH] || {}));

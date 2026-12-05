@@ -1,6 +1,5 @@
 import { BaseAdapter } from '../core/channel-adapter.js';
 import { CHANNELS } from '../core/types.js';
-import { createLogger } from '../core/dom.js';
 
 // CH-19 快手小店(快语) 商家客服网页桥——fail-closed 骨架（2026-11-18 服务端全链注册批）。
 // 状态：入口域 P 级证据在案（快语客服工作台，登录壳已实证、DOM 未知，选择器零证据——19a 授权账号校准）。
@@ -8,7 +7,6 @@ import { createLogger } from '../core/dom.js';
 // getConversationId 恒 null、sendText/sendMedia 恒抛错）——不造选择器、不冒充
 // 收发可用；真机校准（授权账号现场取 DOM）前保持 Experimental。校准完成时
 // 按既有 pdd/京麦模式补候选选择器并放开 match()，先补 fixture 再开闸。
-const log = createLogger('kuaishou_shop', CHANNELS.KUAISHOU_SHOP);
 
 // 选择器：零证据。键保留与 pdd.js 同名结构，校准时逐键填入，防漂移。
 export const SEL = {
