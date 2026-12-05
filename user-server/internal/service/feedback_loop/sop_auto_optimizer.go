@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// SOPAutoOptimizer SOP 自动优化器
 type SOPAutoOptimizer struct {
 	repo    *repository.FeedbackLoopRepository
 	bandit  BanditAllocatorInterface
@@ -23,7 +22,6 @@ type SOPAutoOptimizer struct {
 	ledger *FailureLedger
 }
 
-// NewSOPAutoOptimizer 构造优化器
 func NewSOPAutoOptimizer(repo *repository.FeedbackLoopRepository, bandit BanditAllocatorInterface, cfg SOPAutoOptimizerConfig) *SOPAutoOptimizer {
 	if cfg.AutoApplyPriority == 0 {
 		cfg.AutoApplyPriority = 2
@@ -49,12 +47,6 @@ func (o *SOPAutoOptimizer) getRepo() *repository.FeedbackLoopRepository {
 	return o.repo
 }
 
-// ProcessPendingSuggestions 处理待审核建议
-//
-// 1. 高 priority 自动应用 + 创建 A/B 测试
-// 2. 中低 priority 留待人工审核
-// 3. 检查进行中的 A/B 测试是否需要回滚
-// 4. 检查进行中的 A/B 测试是否可以收敛选优
 func (o *SOPAutoOptimizer) ProcessPendingSuggestions(ctx context.Context) (*dto.OptimizationReport, error) {
 	report := &dto.OptimizationReport{
 		RunAt:  time.Now(),

@@ -25,15 +25,11 @@ type MerchantOAuthRefresh struct {
 	RefreshToken    string `json:"-"`
 }
 
-// MerchantConnectionRefreshProvider must verify the actual shop and effective scopes
-// server-side. It must honor ctx and make at most one refresh request per invocation.
-// Contract must be a local configuration lookup. Its version covers all security settings.
 type MerchantConnectionRefreshProvider interface {
 	MerchantConnectionProvider
 	Refresh(ctx context.Context, input MerchantOAuthRefresh) (MerchantOAuthGrant, error)
 }
 
-// Preserve the persisted field names from the original credential envelope.
 type merchantTokens struct{ AccessToken, RefreshToken string }
 
 func merchantTokenValid(token string) bool {
@@ -58,8 +54,6 @@ func openMerchantTokens(ciphertext string) (merchantTokens, error) {
 		(tokens.RefreshToken != "" && !merchantTokenValid(tokens.RefreshToken)) {
 		return merchantTokens{}, ErrMerchantConnectionStorage
 	}
-	// Only this service writes the envelope. A round trip rejects unknown and duplicate
-	// keys, null fields, or alternate shapes that the standard decoder accepts.
 	canonical, err := json.Marshal(tokens)
 	if err != nil || string(canonical) != plain {
 		return merchantTokens{}, ErrMerchantConnectionStorage
@@ -118,8 +112,6 @@ func (s *merchantConnectionService) Refresh(ctx context.Context, actor uint, inp
 	}
 	grant, err := exchangeMerchantRefresh(bounded, refresher, contract, row, tokens.RefreshToken)
 	if err != nil {
-		// A canceled client must not prevent recording the uncertain outcome. The
-		// persisted deadline still recovers status if this write fails or the process exits.
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), merchantExchangeTimeout)
 		defer stop()
 		if finishErr := s.repo.FinishRefresh(cleanup, row, nil); finishErr != nil {

@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// TelegramLeadAdapter Telegram 渠道线索适配器
 type TelegramLeadAdapter struct{}
 
 func (TelegramLeadAdapter) Channel() string       { return "telegram" }
@@ -43,7 +42,6 @@ func (a TelegramLeadAdapter) TriggerOutreach(ctx context.Context, s *WebhookServ
 	s.triggerTGDMOutreach(ctx, accountID, fromID, groupID, groupTitle, score, originalText)
 }
 
-// DouyinLeadAdapter 抖音渠道线索适配器
 type DouyinLeadAdapter struct{}
 
 func (DouyinLeadAdapter) Channel() string       { return "douyin" }
@@ -87,7 +85,6 @@ func (a DouyinLeadAdapter) TriggerOutreach(ctx context.Context, s *WebhookServic
 	s.triggerBridgeDMOutreach(ctx, string(ChannelDouyin), accountID, fromID, groupID, groupTitle, score, originalText)
 }
 
-// BridgeLeadAdapter Bridge 网页渠道通用适配器（小红书/TikTok/快手/闲鱼等）
 type BridgeLeadAdapter struct {
 	ChannelName string
 	Type        int64
@@ -151,7 +148,6 @@ func bridgeLeadAdapterForChannel(channel string) BridgeLeadAdapter {
 	}
 }
 
-// WhatsAppLeadAdapter WhatsApp 渠道线索适配器（无主动触达，24h 窗口限制）
 type WhatsAppLeadAdapter struct{}
 
 func (WhatsAppLeadAdapter) Channel() string       { return "whatsapp" }
@@ -190,7 +186,6 @@ func (WhatsAppLeadAdapter) TriggerOutreach(_ context.Context, _ *WebhookService,
 
 }
 
-// WeComLeadAdapter 企业微信渠道线索适配器
 type WeComLeadAdapter struct{}
 
 func (WeComLeadAdapter) Channel() string       { return "wecom" }
@@ -228,7 +223,6 @@ func (WeComLeadAdapter) ExtraKeywords() (high, medium []string) { return nil, ni
 func (WeComLeadAdapter) TriggerOutreach(_ context.Context, _ *WebhookService, _, _, _, _ string, _ int, _ string) {
 }
 
-// FeishuLeadAdapter 飞书渠道线索适配器
 type FeishuLeadAdapter struct{}
 
 func (FeishuLeadAdapter) Channel() string       { return "feishu" }
@@ -266,7 +260,6 @@ func (FeishuLeadAdapter) ExtraKeywords() (high, medium []string) { return nil, n
 func (FeishuLeadAdapter) TriggerOutreach(_ context.Context, _ *WebhookService, _, _, _, _ string, _ int, _ string) {
 }
 
-// GenericLeadAdapter 通用渠道适配器（用于未专门实现的渠道，如 Twitter/邮件/短信/QQ/微信/网页组件等）
 type GenericLeadAdapter struct {
 	ChannelName string
 	Type        int64
@@ -311,7 +304,6 @@ func (a GenericLeadAdapter) ExtraKeywords() (high, medium []string) { return nil
 func (a GenericLeadAdapter) TriggerOutreach(_ context.Context, _ *WebhookService, _, _, _, _ string, _ int, _ string) {
 }
 
-// LeadAdapterForPlatform 根据平台名返回对应的线索适配器（统一工厂入口）。
 func LeadAdapterForPlatform(platform string) ChannelLeadAdapter {
 	switch strings.ToLower(strings.TrimSpace(platform)) {
 	case "telegram", "tg":
