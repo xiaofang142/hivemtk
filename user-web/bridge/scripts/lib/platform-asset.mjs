@@ -47,7 +47,7 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
       const hasSession = t.length > 20 || (/资产市场/.test(body) && !/^登录/.test(body.trim()));
       return { hasToken: t.length > 20, hasSession, loginPage: /登录/.test(body.slice(0, 200)) && !/资产市场/.test(body), tokenLen: t.length, body: body.slice(0, 160) };
     });
-    if (!session.hasSession) return fail('not-logged-in', { session, snapshot });
+    if (session.loginPage || !session.hasSession) return fail('not-logged-in', { session, snapshot });
     if (DRY) return write({ ok: true, dryRun: true, session, snapshot });
 
     const upload = await p.evaluate(async (arg) => {
@@ -160,7 +160,7 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
 export function verifyTenantExtensionPage({ version, resultPath }) {
   resultPath ||= join(mkdtempSync(join(tmpdir(), 'hivebridge-tenant-page-')), 'result.json');
   if (existsSync(resultPath)) return { ok: false, step: 'result-exists' };
-  const script = `
+  const script = String.raw`
 const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const V = ${JSON.stringify(version)};
@@ -172,12 +172,19 @@ const write = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...o, spaceId }),
     spaceId = ts.spaceId;
     const p = ts.page('p1');
     await p.goto(${JSON.stringify(TENANT_PAGE_URL)});
-    await p.waitForFunction(() => /桥接|扩展|登录/.test(document.body?.innerText || ''), undefined, { timeout: 20000 });
+    const inspectPackage = ({ version, readyOnly = false }) => {
+      const text = (document.body?.innerText || '').replace(/\s+/g, ' ');
+      const hasVersion = new RegExp('(?:^|[^0-9A-Za-z.+_-])v?' + version.replace(/\./g, '\\.') + '(?![0-9A-Za-z.+_-])').test(text);
+      const offline = /未接入平台|尚未上架/.test(text);
+      const loginPage = /登录/.test(text.slice(0, 200)) && !/桥接扩展安装包/.test(text);
+      const error = document.querySelector('.el-card:first-child .el-alert--warning')?.innerText?.trim() || (/获取安装包信息失败/.test(text) ? '获取安装包信息失败' : '');
+      return readyOnly ? Boolean(hasVersion || offline || loginPage || error) : { hasVersion, offline, loginPage, error, text: text.slice(0, 1200) };
+    };
+    await p.waitForFunction(inspectPackage, { version: V, readyOnly: true }, { timeout: 20000 });
     const snapshot = await p.snapshot({ scope: 'full_page' });
-    const r = await p.evaluate(() => document.body.innerText.replace(/\\s+/g, ' ').slice(0, 1200));
-    const hasVersion = new RegExp('v?' + V.replace(/\\./g, '\\\\.')).test(r);
-    const offline = /未接入平台|尚未上架/.test(r);
-    write({ ok: hasVersion && !offline, version: V, hasVersion, offline, text: r, snapshot });
+    const state = await p.evaluate(inspectPackage, { version: V });
+    const step = state.loginPage ? 'not-logged-in' : state.offline ? 'package-unavailable' : state.error ? 'package-request-failed' : !state.hasVersion ? 'version-timeout' : undefined;
+    write({ ok: !step, step, version: V, ...state, snapshot });
   } catch (e) {
     write({ ok: false, step: 'exception', error: String((e && e.stack) || e) });
   }
