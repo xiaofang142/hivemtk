@@ -6,7 +6,6 @@ import (
 	"hivemtk-user/internal/service/humanize/behavioral"
 )
 
-// TestBehavioralPlanBuilder_DisabledByDefault 验证默认禁用
 func TestBehavioralPlanBuilder_DisabledByDefault(t *testing.T) {
 	b := NewBehavioralPlanBuilder()
 	if b.IsEnabled() {
@@ -14,7 +13,6 @@ func TestBehavioralPlanBuilder_DisabledByDefault(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_SetEnabled 验证启用开关
 func TestBehavioralPlanBuilder_SetEnabled(t *testing.T) {
 	b := NewBehavioralPlanBuilder()
 	b.SetEnabled(true)
@@ -27,7 +25,6 @@ func TestBehavioralPlanBuilder_SetEnabled(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_NilSafe 验证 nil 安全
 func TestBehavioralPlanBuilder_NilSafe(t *testing.T) {
 	var b *BehavioralPlanBuilder
 	b.SetEnabled(true)
@@ -36,7 +33,6 @@ func TestBehavioralPlanBuilder_NilSafe(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_DisabledReturnsTrivialPlan 验证禁用时返回单条消息
 func TestBehavioralPlanBuilder_DisabledReturnsTrivialPlan(t *testing.T) {
 	b := NewBehavioralPlanBuilder()
 
@@ -50,7 +46,6 @@ func TestBehavioralPlanBuilder_DisabledReturnsTrivialPlan(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_EnabledBuildsPlan 验证启用时分条
 func TestBehavioralPlanBuilder_EnabledBuildsPlan(t *testing.T) {
 	b := NewBehavioralPlanBuilder()
 	b.SetEnabled(true)
@@ -62,7 +57,6 @@ func TestBehavioralPlanBuilder_EnabledBuildsPlan(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_NilSafeBuild 验证 nil Build
 func TestBehavioralPlanBuilder_NilSafeBuild(t *testing.T) {
 	var b *BehavioralPlanBuilder
 	plan := b.Build("test", true)
@@ -71,7 +65,6 @@ func TestBehavioralPlanBuilder_NilSafeBuild(t *testing.T) {
 	}
 }
 
-// TestBehavioralPlanBuilder_SetConfig 验证配置
 func TestBehavioralPlanBuilder_SetConfig(t *testing.T) {
 	b := NewBehavioralPlanBuilder()
 	cfg := behavioral.BehaviorConfig{
@@ -93,7 +86,6 @@ func TestBehavioralPlanBuilder_SetConfig(t *testing.T) {
 	}
 }
 
-// TestIsFirstMessageOf 验证首条消息判定
 func TestIsFirstMessageOf(t *testing.T) {
 	tests := []struct {
 		name string
