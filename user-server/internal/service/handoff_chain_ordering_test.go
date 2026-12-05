@@ -1,9 +1,3 @@
-// handoff_chain_ordering_test.go 决策标记与升级副作用的提交顺序回归（F-S017-04）。
-//
-// 旧实现先提交 handoff_decisions（同时是去重键），再执行升级。升级一旦失败，
-// 决策行已经 durable：下一轮 cron 命中 ErrHandoffDecisionExists 就当成"已应用"
-// 永久跳过，审计表说有记录、会话实际没升级。
-// 现顺序为"先升级（幂等 CAS），后写决策行"：升级失败时不能留下任何决策标记。
 package service
 
 import (
@@ -22,8 +16,6 @@ func TestHandoffCheckRules_EscalationFailureLeavesNoDecisionMarker(t *testing.T)
 	db := testutil.NewTestDB(t, &model.CustomerSession{}, &model.SystemConfigKV{}, &model.HandoffDecisionRecord{})
 	svc := NewHandoffChainService().WithDB(db)
 
-	// 不存在的会话：escalate_24h 仍会匹配零值快照，但升级必须失败（ErrRecordNotFound），
-	// 此时决策行一条都不能落库，否则该 session 的规则会被永久标记为已应用。
 	triggered, err := svc.CheckRules(context.Background(), "sess_missing_for_ordering")
 	if err != nil {
 		t.Fatalf("CheckRules 返回错误: %v", err)
