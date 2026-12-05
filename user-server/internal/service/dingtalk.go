@@ -18,22 +18,14 @@ import (
 
 var dingtalkRobotBase = "https://oapi.dingtalk.com/robot/send"
 
-// DingTalkService 钉钉群机器人出站服务
 type DingTalkService struct {
 	client *http.Client
 }
 
-// NewDingTalkService 创建钉钉服务（client 带超时 + 连接池，复用全局 httpclient）
 func NewDingTalkService() *DingTalkService {
 	return &DingTalkService{client: httpclient.NewWithTimeout(15 * time.Second)}
 }
 
-// SendRobot 通过钉钉自定义机器人 webhook 发送消息。
-//
-//	webhookOrToken: 完整 webhook URL（含 access_token），或仅 access_token（自动拼接 base）
-//	secret:         机器人「加签」密钥（可选；为空不签名）。允许通过 `webhook|secret` 形式内联
-//	msgType:        text / markdown / link / action_card（默认 text）
-//	content:        消息内容（text/markdown/action_card 为文本；link 为 JSON 字符串）
 func (s *DingTalkService) SendRobot(ctx context.Context, webhookOrToken, secret, msgType, content string) (string, error) {
 	if webhookOrToken == "" {
 		return "", fmt.Errorf("dingtalk: webhook/access_token required")

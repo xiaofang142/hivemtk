@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// execute commits a bounded dispatch lease before any network call. Recovery always observes.
 func (s *commerceService) execute(ctx context.Context, actor uint, id string, observeOnly bool) (dto.CommerceOperationResponse, error) {
 	var out dto.CommerceOperationResponse
 	var req CommerceAdapterRequest
@@ -43,7 +42,6 @@ func (s *commerceService) execute(ctx context.Context, actor uint, id string, ob
 			return ErrCommerceProvider
 		}
 		submit = !observeOnly && o.State == "queued" && o.DispatchedAt == nil && o.Mode != commerceManaged
-		// Once dispatch was committed, missing acknowledgement never permits another submit.
 		if submit {
 			if e := commerceWriteGuard(a, s.now()); e != nil {
 				return e
@@ -75,7 +73,6 @@ func (s *commerceService) execute(ctx context.Context, actor uint, id string, ob
 		}
 		req = commerceRequest(a, p, commerceParams(*o))
 		dispatch = *o
-		// This attempt denotes a committed network dispatch permission; a crash here is unknown.
 		now := s.now()
 		if submit {
 			o.DispatchedAt = &now
@@ -98,7 +95,6 @@ func (s *commerceService) execute(ctx context.Context, actor uint, id string, ob
 	var result CommerceAdapterResult
 	var callErr error
 	if submit {
-		// The last remote read is pure and checks the authoritative version and refundable balance.
 		var current CommerceSnapshot
 		current, callErr = provider.Read(callctx, req)
 		frozen := commerceSnapshot(dispatch)
@@ -112,7 +108,6 @@ func (s *commerceService) execute(ctx context.Context, actor uint, id string, ob
 		if callErr != nil {
 			result = CommerceAdapterResult{DefinitelyNotDispatched: true, Reason: "pre_dispatch_read_conflict"}
 		} else {
-			// Revalidate every local guard after the external read and immediately before Submit.
 			callErr = s.repo.Transact(ctx, repository.CommerceKey{ID: id, ActorID: actor}, func(a *repository.CommerceAggregate) error {
 				if a.Operation.LeaseOwner != lease || a.Operation.Fence != dispatch.Fence {
 					return ErrCommerceConflict
@@ -131,7 +126,6 @@ func (s *commerceService) execute(ctx context.Context, actor uint, id string, ob
 	} else {
 		result, callErr = provider.Observe(callctx, req)
 	}
-	// Use a detached but tenant-preserving cleanup context so shutdown cancellation cannot silently lose results.
 	persistctx, persistcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer persistcancel()
 	e = s.repo.Transact(persistctx, repository.CommerceKey{ID: id, ActorID: actor}, func(a *repository.CommerceAggregate) error {
@@ -264,8 +258,6 @@ func (s *commerceService) applyResult(a *repository.CommerceAggregate, r Commerc
 	commerceRelease(a)
 }
 
-// RunDue is a bounded lifecycle entry. Caller supplies one tenant context; cancellation stops claims.
-// Each shop's short network lease is distinct from the order guard retained while waiting.
 func (s *commerceService) RunDue(ctx context.Context, limit int) (int, error) {
 	if limit < 1 || limit > 10 {
 		limit = 10

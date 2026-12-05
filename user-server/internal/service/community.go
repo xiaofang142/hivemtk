@@ -16,15 +16,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// 服务层哨兵：控制器据此回 404（带业务 ref），避免一律落成「记录不存在」。
 var (
-	// ErrCommunityGroupNotFound 社群不存在
-	ErrCommunityGroupNotFound = errors.New("社群不存在")
-	// ErrCommunityMemberNotFound 社群成员不存在
+	ErrCommunityGroupNotFound  = errors.New("社群不存在")
 	ErrCommunityMemberNotFound = errors.New("社群成员不存在")
 )
 
-// wrapCommunityNotFound 把仓储层哨兵翻成服务层哨兵并带上业务 ref（id）。
 func wrapCommunityNotFound(err error, ref string) error {
 	switch {
 	case err == nil:
@@ -41,7 +37,6 @@ type CommunityService struct {
 	repo repository.CommunityRepository
 }
 
-// NewCommunityService 用装配点注入的连接创建社群服务。
 func NewCommunityService(repo repository.CommunityRepository) *CommunityService {
 	return &CommunityService{repo: repo}
 }
@@ -89,7 +84,6 @@ func (s *CommunityService) GetGroupByID(ctx context.Context, id string) (*dto.Co
 }
 
 func (s *CommunityService) CreateGroup(ctx context.Context, req *dto.CreateCommunityGroupRequest) (*dto.CommunityGroupResponse, error) {
-	// 名称是页面的必填项，但导入/接口直调绕过了前端校验：空名会落成一排无法辨认的群。
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "请求参数错误：name（分组名称）不能为空")
@@ -283,8 +277,6 @@ func (s *CommunityService) GetMessages(ctx context.Context, groupID string, page
 	return responses, total, nil
 }
 
-// GetGroupStatistics 单个社群的口径（社群页统计弹窗）。
-// 群不存在回 ErrCommunityGroupNotFound —— 空统计与「群删了」必须区分。
 func (s *CommunityService) GetGroupStatistics(ctx context.Context, groupID string) (*dto.CommunityGroupStatsResponse, error) {
 	members, messages, activeToday, name, err := s.repo.GetGroupStats(ctx, groupID)
 	if err != nil {
