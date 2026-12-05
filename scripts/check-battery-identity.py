@@ -28,9 +28,6 @@ NOT_A_BATTERY = {
                 "重定向落盘；`mut_ingest_dedup_r23.py` 的代码里没有仓库内落点（只在 docstring 里"
                 "引用这一族），故它不进成员名单——这条登记同时是本门的一处口径盲区：argv 指进树内"
                 "的一次性读数不会有驱动归属",
-    "MenuRouteAudit": "`menu-route-role-audit.py` 经 `make audit-rbac-surface` 生成的菜单、路由守卫与"
-                      "前端调用图对账报告，不执行变异注码，不是常驻变异电池；默认落点在本族，"
-                      "每轮 `00-provenance.log` 自带 HEAD、事实源摘要和复现命令",
 }
 DEFERRED = {
     "mut_send_verify_b24.py": (

@@ -162,9 +162,17 @@ describe('页面导览注册表 · 不变量', () => {
     }
   })
 
+  it.each(['zh', 'en'])('%s 收件箱线程导览复用当前摘要操作说明', (lang) => {
+    const i18n = createI18n({ legacy: false, locale: lang, fallbackLocale: 'zh', messages, missingWarn: false, fallbackWarn: false })
+    const inboxTour = createPageTours(i18n.global.t)['/inbox/list']
+    const threadStep = inboxTour.steps.find(step => step.element === '.inbox-page .thread-panel')
+    expect(threadStep.description).toContain(i18n.global.t('inboxT10.summary.guide'))
+  })
+
   it('选择器不锚在条件渲染的元素上（否则气泡落到空气里）', () => {
     // 注册表里的选择器 -> 页面组件文件
     const ROUTE_TO_COMPONENT = {
+      '/inbox/list': 'views/inbox/List.vue',
       '/crm/list': 'views/crm/List.vue',
       '/leads/rules': 'views/leads/Rules.vue',
       '/geo-tools/brand-config': 'views/geo/BrandConfig.vue',

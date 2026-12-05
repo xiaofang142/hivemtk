@@ -1,10 +1,5 @@
 package service
 
-// 关注后补发积压（2026-11-15 全平台关注逻辑 Phase 4）回归钉：
-//   - send_failed（限额阻塞）行复活为 pending（保留已用预算/错误位清空）；
-//   - delayed quiet_hours/send_retry 行立即到期；
-//   - delivered 终态与无关会话不动；nil 仓储 no-op 不 panic。
-
 import (
 	"context"
 	"testing"
@@ -32,7 +27,6 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 		conv    = "conv-flush"
 	)
 
-	// ① 限额阻塞的 send_failed 行（复活目标）
 	if err := database.Create(&model.MessageHub{
 		TenantID: 18, Platform: channel, AccountID: account, ConversationID: conv,
 		MsgID: "mh:flush-sf", Direction: "outbound", Status: "send_failed", MsgType: "text",
@@ -41,7 +35,6 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("seed send_failed 失败: %v", err)
 	}
-	// ② delivered 终态（必须不动）
 	if err := database.Create(&model.MessageHub{
 		TenantID: 18, Platform: channel, AccountID: account, ConversationID: conv,
 		MsgID: "mh:flush-done", Direction: "outbound", Status: "delivered", MsgType: "text",
@@ -49,7 +42,6 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("seed delivered 失败: %v", err)
 	}
-	// ③ 无关会话 send_failed（必须不动）
 	if err := database.Create(&model.MessageHub{
 		TenantID: 18, Platform: channel, AccountID: account, ConversationID: "conv-other",
 		MsgID: "mh:flush-other", Direction: "outbound", Status: "send_failed", MsgType: "text",
@@ -57,7 +49,6 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("seed 无关会话失败: %v", err)
 	}
-	// ④ delayed 行（到期目标）
 	future := time.Now().Add(2 * time.Hour)
 	if err := database.Create(&model.DelayedOutboundReply{
 		TenantID: 18, Platform: channel, AccountID: account, ConversationID: conv,
@@ -100,5 +91,5 @@ func TestFlushConversationBacklog_RevivesAndMatures(t *testing.T) {
 
 func TestFlushConversationBacklog_NilReposNoPanic(t *testing.T) {
 	svc := NewInboxIngressService()
-	svc.FlushConversationBacklog(context.Background(), "douyin", "acc", "conv") // 不得 panic
+	svc.FlushConversationBacklog(context.Background(), "douyin", "acc", "conv")
 }
