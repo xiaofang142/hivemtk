@@ -56,6 +56,16 @@
     }
   },
   "pages": {
+    "inboxList": {
+      "filtersTitle": "筛选跨渠道会话",
+      "filters": "先选择平台、账号和群聊或单聊，再按昵称、状态或关键词缩小范围，集中处理需要跟进的会话。",
+      "conversationsTitle": "选择群聊或单聊",
+      "conversations": "会话列表分别展示单聊和群聊，核对客户或群名称、未读与处理状态后选择会话；群聊汇集同一群中不同成员的消息。",
+      "threadTitle": "处理消息与查看摘要",
+      "thread": "选中会话后在这里查看消息、分配坐席；群聊可高亮指定成员。@:inboxT10.summary.guide",
+      "refreshTitle": "刷新工作台与统计",
+      "refresh": "使用刷新重新加载会话和当前线程，使用刷新统计更新总量、未读和处理状态计数；处理前核对当前筛选范围。"
+    },
     "channelAccount": {
       "messagePolicyTitle": "按账号设置群聊与私聊消息策略",
       "messagePolicyHint": "分别启用群聊、私聊的自动回复和线索发现，并核对线索发现的消息阈值；保存前确认账号与智能体绑定。"
