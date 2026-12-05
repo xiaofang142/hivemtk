@@ -17,14 +17,20 @@ import (
 
 	"hivemtk-user/internal/aiagent/knowledge/model"
 	"hivemtk-user/internal/aiagent/knowledge/repository"
+	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 )
 
-// PostgreSQL 的 sequence 在事务提交前分配 ID。这里先预留低 ID，再提交高 ID；
-// 查询回调在重建已经读到其边界后提交低 ID，验证一次 RebuildIndex 的真实成员集合。
+func newLoopbackReindexEmbeddingService(providerURL string) *llm.EmbeddingService {
+	return llm.NewEmbeddingServiceWithConfig(&llm.EmbeddingConfig{
+		BaseURL: providerURL, APIType: "openai", Model: "synthetic", Dimension: 1024,
+		AllowFallback: false, MaxRetries: 1, RequestTimeout: 10,
+	})
+}
+
 func TestRebuildIndexUsesSnapshotVisibleMembership(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	product := model.RagProduct{ID: "fa13-snapshot-product", Name: "FA-13 snapshot synthetic", VectorTable: "fa13_snapshot_primary", IsActive: true}
@@ -149,7 +155,6 @@ func TestRebuildIndexUsesSnapshotVisibleMembership(t *testing.T) {
 	}
 }
 
-// processing 状态有新鲜租约时不可被抢占；过期后并发 worker 只能原子地重领一次。
 func TestReindexLeaseReclaimsExpiredProcessingExactlyOnce(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	repo := repository.NewKnowledgeDocumentRepository(db)
@@ -247,7 +252,6 @@ func TestReindexLeaseReclaimsExpiredProcessingExactlyOnce(t *testing.T) {
 	}
 }
 
-// 失败应保留可查询终态并可显式重试；取消父请求后使用保留租户/trace 的限时清理上下文。
 func TestReindexCancellationPersistsFailureAndAllowsRetry(t *testing.T) {
 	for _, withChunks := range []bool{true, false} {
 		name := "zero-chunk-pipeline"
@@ -287,7 +291,7 @@ func TestReindexCancellationPersistsFailureAndAllowsRetry(t *testing.T) {
 			defer close(release)
 			product := model.RagProduct{
 				ID: "fa13-cancel-product", Name: "FA-13 cancellation synthetic", IsActive: true,
-				EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024},
+				EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024},
 			}
 			if err := db.WithContext(baseCtx).Create(&product).Error; err != nil {
 				t.Fatalf("创建合成产品失败: %v", err)
@@ -344,8 +348,10 @@ func TestReindexCancellationPersistsFailureAndAllowsRetry(t *testing.T) {
 			ctx, cancel := context.WithCancel(logger.WithTraceID(baseCtx, traceID))
 			svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{
 				RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db),
-				ChunkRepo: repository.NewKnowledgeChunkRepository(db),
+				ChunkRepo:        repository.NewKnowledgeChunkRepository(db),
+				EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL),
 			})
+			svc.llmSvc = nil
 			reindexResult := make(chan error, 1)
 			go func() { reindexResult <- svc.Reindex(ctx, product.ID, doc.ID) }()
 			select {
@@ -395,7 +401,6 @@ func TestReindexCancellationPersistsFailureAndAllowsRetry(t *testing.T) {
 	}
 }
 
-// Reindex 先获得文档后，异步入口即使随后启动也不能覆盖 owner 或重复调用 embedding。
 func TestAsyncProcessingAndReindexShareAtomicOwnership(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	started := make(chan struct{}, 1)
@@ -423,7 +428,7 @@ func TestAsyncProcessingAndReindexShareAtomicOwnership(t *testing.T) {
 	defer releaseOnce.Do(func() { close(release) })
 	product := model.RagProduct{
 		ID: "fa13-shared-owner-product", Name: "FA-13 shared owner synthetic", IsActive: true,
-		EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024},
+		EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024},
 	}
 	if err := db.WithContext(ctx).Create(&product).Error; err != nil {
 		t.Fatalf("创建合成产品失败: %v", err)
@@ -439,8 +444,10 @@ func TestAsyncProcessingAndReindexShareAtomicOwnership(t *testing.T) {
 	}
 	svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{
 		RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db),
-		ChunkRepo: repository.NewKnowledgeChunkRepository(db),
+		ChunkRepo:        repository.NewKnowledgeChunkRepository(db),
+		EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL),
 	})
+	svc.llmSvc = nil
 	reindexDone := make(chan error, 1)
 	go func() { reindexDone <- svc.Reindex(ctx, product.ID, doc.ID) }()
 	select {
@@ -450,8 +457,6 @@ func TestAsyncProcessingAndReindexShareAtomicOwnership(t *testing.T) {
 	}
 	asyncDone := make(chan struct{})
 	go func() {
-		// An already-processing duplicate must stop at the ownership gate before
-		// attempting to parse even empty input or changing the winner's state.
 		svc.processDocumentAsync(ctx, doc.ID, product.ID, "", "", "", doc.MimeType, doc.Title, doc.SourceType, nil)
 		close(asyncDone)
 	}()
@@ -486,7 +491,6 @@ func TestAsyncProcessingAndReindexShareAtomicOwnership(t *testing.T) {
 	}
 }
 
-// 长配置超时下，live async worker 的租约必须覆盖实际处理上下文，而非固定 15 分钟。
 func TestAsyncProcessingLeaseCoversConfiguredTimeout(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	const configuredTimeout = 2 * time.Hour
@@ -513,7 +517,7 @@ func TestAsyncProcessingLeaseCoversConfiguredTimeout(t *testing.T) {
 	}))
 	defer provider.Close()
 	defer releaseOnce.Do(func() { close(release) })
-	product := model.RagProduct{ID: "fa13-long-lease-product", Name: "FA-13 long lease synthetic", IsActive: true, EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024}}
+	product := model.RagProduct{ID: "fa13-long-lease-product", Name: "FA-13 long lease synthetic", IsActive: true, EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024}}
 	if err := db.WithContext(ctx).Create(&product).Error; err != nil {
 		t.Fatalf("创建合成产品失败: %v", err)
 	}
@@ -526,7 +530,8 @@ func TestAsyncProcessingLeaseCoversConfiguredTimeout(t *testing.T) {
 	if err := db.WithContext(ctx).Create(&doc).Error; err != nil {
 		t.Fatalf("创建合成文档失败: %v", err)
 	}
-	svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db), ChunkRepo: repository.NewKnowledgeChunkRepository(db)})
+	svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db), ChunkRepo: repository.NewKnowledgeChunkRepository(db), EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL)})
+	svc.llmSvc = nil
 	done := make(chan struct{})
 	go func() {
 		svc.processDocumentAsync(ctx, doc.ID, product.ID, path, doc.FileName, content, doc.MimeType, doc.Title, doc.SourceType, nil)
@@ -558,7 +563,6 @@ func TestAsyncProcessingLeaseCoversConfiguredTimeout(t *testing.T) {
 	}
 }
 
-// 租约过期后新 owner 完成写入时，旧 embedding 请求恢复不得覆盖新向量或终态。
 func TestReindexExpiredOwnerCannotOverwriteNewOwner(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	firstEmbedStarted := make(chan struct{})
@@ -589,7 +593,7 @@ func TestReindexExpiredOwnerCannotOverwriteNewOwner(t *testing.T) {
 	}))
 	defer provider.Close()
 	defer releaseOnce.Do(func() { close(releaseFirstEmbed) })
-	product := model.RagProduct{ID: "fa13-stale-owner-product", Name: "FA-13 stale owner synthetic", IsActive: true, EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024}}
+	product := model.RagProduct{ID: "fa13-stale-owner-product", Name: "FA-13 stale owner synthetic", IsActive: true, EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024}}
 	if err := db.WithContext(ctx).Create(&product).Error; err != nil {
 		t.Fatalf("创建合成产品失败: %v", err)
 	}
@@ -602,7 +606,7 @@ func TestReindexExpiredOwnerCannotOverwriteNewOwner(t *testing.T) {
 		t.Fatalf("创建合成分片失败: %v", err)
 	}
 	service := func() *KnowledgeService {
-		return NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db), ChunkRepo: repository.NewKnowledgeChunkRepository(db)})
+		return NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db), ChunkRepo: repository.NewKnowledgeChunkRepository(db), EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL)})
 	}
 	oldDone := make(chan error, 1)
 	go func() { oldDone <- service().Reindex(ctx, product.ID, doc.ID) }()

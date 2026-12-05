@@ -7,7 +7,6 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// fakeIntentRouteDailyRepo 刀2 测试桩：记录 UpsertDiff 收到的增量行。
 type fakeIntentRouteDailyRepo struct {
 	rows []*model.IntentRouteDaily
 	err  error
@@ -26,15 +25,11 @@ func (f *fakeIntentRouteDailyRepo) GetRow(ctx context.Context, date, intentType,
 	return nil, nil
 }
 
-// TestWriteIntentRouteDiff_Counters 验证刀2 冻结口径：
-// 命中绑定工具计 chain_hits+tool_hits；未命中绑定工具的实际调用计 tool_skips；
-// tool_calls/tool_success/tool_fail 按调用序列分流；0 调用轮只写链级 miss。
 func TestWriteIntentRouteDiff_Counters(t *testing.T) {
 	fake := &fakeIntentRouteDailyRepo{}
 	se := &SalesEngine{}
 	se.SetIntentRouteDailyRepository(fake)
 
-	// 1) 混合调用：a 命中成功 / c 未命中失败 / b 命中成功
 	se.writeIntentRouteDiff(context.Background(), "order_status", "order_status",
 		[]string{"a", "b"},
 		[]agentLoopToolCallOutcome{
@@ -62,7 +57,6 @@ func TestWriteIntentRouteDiff_Counters(t *testing.T) {
 		t.Fatalf("tool_calls/success/fail 期望 3/2/1，实得 %d/%d/%d", got.ToolCalls, got.ToolSuccess, got.ToolFail)
 	}
 
-	// 2) 0 工具调用轮（slotGateNone）→ 链级 miss
 	fake2 := &fakeIntentRouteDailyRepo{}
 	se2 := &SalesEngine{}
 	se2.SetIntentRouteDailyRepository(fake2)
@@ -74,7 +68,6 @@ func TestWriteIntentRouteDiff_Counters(t *testing.T) {
 		t.Fatalf("链级 miss 行错误: %+v", fake2.rows[0])
 	}
 
-	// 3) 未命中绑定（chainName 空）/ 未装配（repo nil）→ 零写入
 	fake3 := &fakeIntentRouteDailyRepo{}
 	se3 := &SalesEngine{}
 	se3.SetIntentRouteDailyRepository(fake3)
@@ -89,7 +82,6 @@ func TestWriteIntentRouteDiff_Counters(t *testing.T) {
 	}
 }
 
-// TestWriteIntentRouteDiff_FailOpen DB 失败仅 logger，不 panic 不返回错误（调用方无返回）。
 func TestWriteIntentRouteDiff_FailOpen(t *testing.T) {
 	fake := &fakeIntentRouteDailyRepo{err: context.DeadlineExceeded}
 	se := &SalesEngine{}

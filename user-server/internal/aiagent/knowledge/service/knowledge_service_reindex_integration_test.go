@@ -39,6 +39,7 @@ func setupReindexServiceDB(t *testing.T) (*model.KnowledgeDocument, *KnowledgeSe
 		t.Fatalf("create service test document: %v", err)
 	}
 	svc := NewKnowledgeService()
+	svc.llmSvc = nil
 	svc.reindexEmbed = func(context.Context, *llm.EmbeddingService, *llm.EmbeddingConfig, []string) ([][]float32, error) {
 		return nil, errors.New("test seam not configured")
 	}
@@ -220,7 +221,6 @@ func installReindexFailureTrigger(t *testing.T, db *gorm.DB, table, condition st
 		" FOR EACH ROW WHEN (" + condition + ") EXECUTE FUNCTION fa13_reindex_failure()").Error; err != nil {
 		t.Fatal(err)
 	}
-	// The shared PostgreSQL test pool uses session_replication_role=replica.
 	if err := db.Exec("ALTER TABLE " + table + " ENABLE ALWAYS TRIGGER fa13_reindex_failure").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -305,8 +305,6 @@ func TestRebuildIndexProcessesAllDocumentsAndSurfacesMissingSources(t *testing.T
 	if err := db.Create(&docs).Error; err != nil {
 		t.Fatalf("create documents: %v", err)
 	}
-	// Updating the status also changes updated_at: cursor traversal must remain
-	// stable, and every initial row must be visited exactly once.
 	if err := db.Exec(`CREATE TABLE fa13_attempts(document_id bigint);
 		CREATE OR REPLACE FUNCTION fa13_count_attempt() RETURNS trigger AS $$
 		BEGIN INSERT INTO fa13_attempts VALUES (NEW.id); RETURN NEW; END;

@@ -26,7 +26,6 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 )
 
-// 合成 PostgreSQL 集成夹具：只建/清理本测试创建的 schema，不触碰 testutil 进程库。
 func reindexSyntheticDB(t *testing.T) (*gorm.DB, context.Context) {
 	t.Helper()
 	dsn := os.Getenv("FA12_PG_DSN")
@@ -67,8 +66,6 @@ func reindexSyntheticDB(t *testing.T) (*gorm.DB, context.Context) {
 	if err := db.AutoMigrate(&model.KnowledgeDocument{}, &model.KnowledgeChunk{}, &model.RagProduct{}); err != nil {
 		t.Fatal(err)
 	}
-	// TDD 前置兼容列：当前 model 尚无计数声明；行为测试预先提供目标列，
-	// 使 RED 来自缺页/缺任务与计数行为，而不是 DDL 编译或列缺失。
 	if err := db.Exec(`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS reindex_retry_count bigint NOT NULL DEFAULT 0`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +75,6 @@ func reindexSyntheticDB(t *testing.T) (*gorm.DB, context.Context) {
 	if err := db.Exec(`ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS reindex_owner_token varchar(64) NOT NULL DEFAULT ''`).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 本测试 schema 用 text-backed vector domain 代替未安装的 pgvector 扩展；
-	// 仅允许服务走通向量保存链路，不验证 pgvector 运算或性能。
 	if err := db.Exec(`CREATE DOMAIN vector AS text`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +94,6 @@ func reindexSyntheticDB(t *testing.T) (*gorm.DB, context.Context) {
 	return db, tenant.WithTenantID(context.Background(), 413)
 }
 
-// 产品重建必须在固定边界内遍历每篇文档一次，并把缺失源文件变成可查询失败。
 func TestRebuildIndex_VisitsAllDocumentsAndPersistsMissingSourceFailure(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	product := model.RagProduct{ID: "fa13-product", Name: "FA-13 synthetic", IsActive: true}
@@ -182,7 +176,6 @@ func TestRebuildIndex_VisitsAllDocumentsAndPersistsMissingSourceFailure(t *testi
 	}
 }
 
-// 固定水位排除之后新增的 ID，且并发 worker 对同一篇文档最多只有一个认领成功。
 func TestReindexCursorWatermarkAndAtomicClaim(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
 	repo := repository.NewKnowledgeDocumentRepository(db)
@@ -241,10 +234,11 @@ func TestReindexCursorWatermarkAndAtomicClaim(t *testing.T) {
 	}
 }
 
-// 向量提供方失败必须转为可查询失败并保留一次重建尝试。
 func TestReindex_EmbeddingFailureIsQueryableAndRetryable(t *testing.T) {
 	db, ctx := reindexSyntheticDB(t)
+	var providerCalls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		providerCalls.Add(1)
 		http.Error(w, "synthetic embedding failure", http.StatusServiceUnavailable)
 	}))
 	defer provider.Close()
@@ -253,7 +247,6 @@ func TestReindex_EmbeddingFailureIsQueryableAndRetryable(t *testing.T) {
 		Name:     "FA-13 embedding synthetic",
 		IsActive: true,
 		EmbeddingProviderConfig: model.EmbeddingProviderConfig{
-			BaseURL:   provider.URL,
 			Model:     "synthetic-embedding",
 			Dimension: 1024,
 		},
@@ -283,12 +276,16 @@ func TestReindex_EmbeddingFailureIsQueryableAndRetryable(t *testing.T) {
 		t.Fatalf("创建合成分片失败: %v", err)
 	}
 	svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{
-		RagRepo:   repository.NewRagConfigRepository(db),
-		DocRepo:   repository.NewKnowledgeDocumentRepository(db),
-		ChunkRepo: repository.NewKnowledgeChunkRepository(db),
+		RagRepo:          repository.NewRagConfigRepository(db),
+		DocRepo:          repository.NewKnowledgeDocumentRepository(db),
+		ChunkRepo:        repository.NewKnowledgeChunkRepository(db),
+		EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL),
 	})
 	if err := svc.Reindex(ctx, product.ID, doc.ID); err == nil {
 		t.Fatal("向量提供方返回 503 时重建必须返回失败")
+	}
+	if got := providerCalls.Load(); got != 1 {
+		t.Fatalf("必须实际调用合成向量提供方一次，实际=%d", got)
 	}
 	stored, err := repository.NewKnowledgeDocumentRepository(db).GetByProductAndID(ctx, product.ID, int64(doc.ID))
 	if err != nil {
@@ -302,7 +299,6 @@ func TestReindex_EmbeddingFailureIsQueryableAndRetryable(t *testing.T) {
 	}
 }
 
-// 索引完成状态首次写入失败时必须落失败状态；若失败状态也写不进去，必须传播两次错误。
 func TestReindex_FinalStatusWriteFailurePersistsOrPropagates(t *testing.T) {
 	for _, failFailedStatusWrite := range []bool{false, true} {
 		name := "failed-state-write-succeeds"
@@ -328,7 +324,7 @@ func TestReindex_FinalStatusWriteFailurePersistsOrPropagates(t *testing.T) {
 			defer provider.Close()
 			product := model.RagProduct{
 				ID: "fa13-final-status-product", Name: "FA-13 final status synthetic", IsActive: true,
-				EmbeddingProviderConfig: model.EmbeddingProviderConfig{BaseURL: provider.URL, Model: "synthetic", Dimension: 1024},
+				EmbeddingProviderConfig: model.EmbeddingProviderConfig{Model: "synthetic", Dimension: 1024},
 			}
 			if err := db.WithContext(ctx).Create(&product).Error; err != nil {
 				t.Fatalf("创建合成产品失败: %v", err)
@@ -369,7 +365,8 @@ func TestReindex_FinalStatusWriteFailurePersistsOrPropagates(t *testing.T) {
 
 			svc := NewKnowledgeServiceWithDeps(KnowledgeServiceDeps{
 				RagRepo: repository.NewRagConfigRepository(db), DocRepo: repository.NewKnowledgeDocumentRepository(db),
-				ChunkRepo: repository.NewKnowledgeChunkRepository(db),
+				ChunkRepo:        repository.NewKnowledgeChunkRepository(db),
+				EmbeddingService: newLoopbackReindexEmbeddingService(provider.URL),
 			})
 			reindexErr := svc.Reindex(ctx, product.ID, doc.ID)
 			if reindexErr == nil || !indexedWriteFailed.Load() {

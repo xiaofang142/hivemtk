@@ -15,14 +15,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// 飞书出站请求的官方契约夹具测试（无需真凭据）。
-// 契约出处：
-//   发消息 https://open.feishu.cn/document/server-docs/im-v1/message-content-description/create_json
-//     —— receive_id_type 取值只有 open_id|union_id|user_id|email|chat_id；
-//        content 必须是「JSON 结构体序列化后的字符串」，text 消息即 {"text":"..."}。
-//   错误码 https://open.feishu.cn/document/server-docs/im-v1/error-codes
-//     —— 业务错误走 HTTP 200 + 非零 code（230013 等），必须按 code 判失败。
-
 type feishuWireTransport struct {
 	lastReq      *http.Request
 	lastBody     []byte
@@ -109,7 +101,6 @@ func TestFeishuSendMessage_GroupReceiveIDTypeMustBeChatID(t *testing.T) {
 	if err := svc.SendMessage(context.Background(), acc.ID, "oc_group_1", "群回复", "open_chat_id", ""); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
-	// 服务内部沿用 open_chat_id 作群聊标记，但上线必须是官方取值 chat_id。
 	if got := tr.lastReq.URL.Query().Get("receive_id_type"); got != "chat_id" {
 		t.Errorf("上线 receive_id_type=%q，官方取值集合里没有这个值，群发必被拒", got)
 	}

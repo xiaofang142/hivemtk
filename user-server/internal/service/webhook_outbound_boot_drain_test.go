@@ -13,14 +13,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization 锁住 T-P0-07 的接线：免打扰到期回复的
-// 消费循环必须由**服务装配**起来，而不是等"下一次又命中免打扰入队"时才顺带启动 ——
-// 那种惰性启动在进程重启后等于没有消费者，已到期的 AI 回复会永久搁置。
-//
-// 被测路径刻意只调用 NewWebhookService（生产装配入口），不直接调 dispatchDueDelayedOutbound，
-// 否则测试就退化成对派发函数本身的覆盖，接线的洞依然无人看守。
-// 后台没有可信店铺映射加载源，消费到期行后须明确拒绝且零出站。
-// 反向测试：删掉 webhook.go 中的 s.startDelayedOutboundDispatch() ⇒ 行保持 pending，测试失败。
 func TestNewWebhookService_DrainsDueDelayedOnBootWithoutShopAuthorization(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.InboxConversation{}, &model.CustomerSession{}, &model.Channel{}, &model.ChannelAccount{}, &model.BridgeAccount{}, &model.CapabilitySourceBinding{})
 	priorEdition := edition.Current()
