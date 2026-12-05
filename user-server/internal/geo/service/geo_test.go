@@ -234,13 +234,21 @@ func TestMetricsService(t *testing.T) {
 
 func TestWorkflowService(t *testing.T) {
 	db := geoTestDB(t)
-	llmFactory := NewLLMAdapter()
 	svc := NewWorkflowService(
 		newGeoWFRepo(db), newGeoExecRepo(db), newGeoTplRepo(db),
 		repository.NewGeoQueryChainRepositoryWithDB(db),
 		repository.NewGeoContentTaskRepositoryWithDB(db),
-		llmFactory,
+		nil,
 	)
+	var executedSteps []string
+	svc.RegisterExecutor("content_generate", func(_ context.Context, step map[string]interface{}) (string, error) {
+		executedSteps = append(executedSteps, step["name"].(string))
+		return "synthetic GEO content", nil
+	})
+	svc.RegisterExecutor("content_score", func(_ context.Context, step map[string]interface{}) (string, error) {
+		executedSteps = append(executedSteps, step["name"].(string))
+		return `{"score":90}`, nil
+	})
 
 	ctx := context.Background()
 
@@ -248,6 +256,8 @@ func TestWorkflowService(t *testing.T) {
 		Name: "测试工作流",
 		Steps: []dto.WorkflowStep{
 			{Name: "step1", Type: "content_generate", Params: map[string]interface{}{"topic": "GEO", "brand": "test"}},
+			{Name: "score", Type: "content_score", Condition: "step1"},
+			{Name: "skipped", Type: "content_score", Condition: "missing"},
 		},
 		Enabled: true,
 	})
@@ -275,11 +285,17 @@ func TestWorkflowService(t *testing.T) {
 	}
 
 	result, err := svc.Run(ctx, wf.ID)
-	if err != nil && result == nil {
+	if err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
-	if result != nil && result.Status == "" {
-		t.Fatal("expected non-empty run status")
+	if result == nil || result.ID == "" || result.Status != "success" {
+		t.Fatalf("expected successful execution record, got %+v", result)
+	}
+	if strings.Join(executedSteps, ",") != "step1,score" {
+		t.Fatalf("executed steps = %v, want step1,score", executedSteps)
+	}
+	if len(result.Result) != 2 || result.Result[0].Result != "synthetic GEO content" || result.Result[1].Result != `{"score":90}` {
+		t.Fatalf("unexpected step results: %+v", result.Result)
 	}
 }
 

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/geo/controller"
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/geo/service"
 	"hivemtk-user/internal/middleware"
@@ -58,6 +60,9 @@ var (
 
 func requireLLM(t *testing.T) {
 	t.Helper()
+	if os.Getenv("REAL_LLM_GEO_TESTS") != "1" {
+		t.Skip("真实 GEO LLM 测试需要显式设置 REAL_LLM_GEO_TESTS=1")
+	}
 	llmProbeOnce.Do(func() {
 
 		done := make(chan bool, 1)
@@ -200,6 +205,7 @@ func TestGeoAPI_ScoreContent(t *testing.T) {
 }
 
 func TestGeoAPI_CheckUniqueness(t *testing.T) {
+	requireLLM(t)
 	r := setupGeoRouter(t)
 	body := map[string]any{
 		"content": "这是一段测试内容，用于检测独特性。GEO优化是一种新兴的营销策略。",
@@ -207,6 +213,52 @@ func TestGeoAPI_CheckUniqueness(t *testing.T) {
 	w := doRequest(t, r, "POST", "/geo/content/uniqueness", body)
 	assertStatus(t, w, http.StatusOK)
 	assertSuccess(t, w)
+}
+
+func TestGeoAPI_CheckUniquenessFallback(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	contentService := service.NewContentService(nil, nil, nil, nil, nil, &service.LLMAdapter{})
+	contentController := controller.NewContentController(contentService)
+	r := gin.New()
+	r.POST("/api/geo/content/uniqueness", contentController.CheckUniqueness)
+
+	for _, testCase := range []struct {
+		name     string
+		content  string
+		score    float64
+		risk     string
+		unique   bool
+		patterns int
+	}{
+		{name: "original", content: "本地合成内容包含三项具体实验结果。", score: 100, risk: "low", unique: true},
+		{name: "cliches", content: "在当今数字化时代，随着互联网的发展，众所周知，这是机遇与挑战。", score: 40, risk: "medium", patterns: 4},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			w := doRequest(t, r, http.MethodPost, "/geo/content/uniqueness", map[string]any{"content": testCase.content})
+			assertStatus(t, w, http.StatusOK)
+			assertSuccess(t, w)
+			var response struct {
+				Data struct {
+					Score    float64  `json:"originality_score"`
+					Risk     string   `json:"plagiarism_risk"`
+					Unique   bool     `json:"is_unique"`
+					Patterns []string `json:"duplicate_patterns"`
+					Provider string   `json:"provider"`
+					Model    string   `json:"model"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			result := response.Data
+			if result.Score != testCase.score || result.Risk != testCase.risk || result.Unique != testCase.unique || len(result.Patterns) != testCase.patterns {
+				t.Fatalf("unexpected uniqueness result: %+v", result)
+			}
+			if result.Provider != "heuristic_fallback" || result.Model != "regex_v1" {
+				t.Fatalf("expected local fallback, got provider=%q model=%q", result.Provider, result.Model)
+			}
+		})
+	}
 }
 
 func TestGeoAPI_GetArticleList(t *testing.T) {
@@ -315,7 +367,7 @@ func TestGeoAPI_WorkflowCRUD(t *testing.T) {
 	body := map[string]any{
 		"name": "测试工作流",
 		"steps": []map[string]any{
-			{"name": "step1", "type": "content_generate", "params": map[string]any{"topic": "GEO"}},
+			{"name": "step1", "type": "trigger"},
 		},
 		"enabled": true,
 	}
@@ -338,6 +390,14 @@ func TestGeoAPI_WorkflowCRUD(t *testing.T) {
 
 	w = doRequest(t, r, "POST", fmt.Sprintf("/geo/workflow/workflows/%s/run", id), nil)
 	assertStatus(t, w, http.StatusOK)
+	assertSuccess(t, w)
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode workflow run response: %v", err)
+	}
+	data, _ = resp["data"].(map[string]any)
+	if status := data["status"]; status != "success" {
+		t.Fatalf("workflow run status = %v, want success", status)
+	}
 
 	w = doRequest(t, r, "DELETE", fmt.Sprintf("/geo/workflow/workflows/%s", id), nil)
 	assertStatus(t, w, http.StatusOK)
