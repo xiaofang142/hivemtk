@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+
 message_hub_schema_is_known() {
   local identity="$1" version database schema index columns unique valid ready live partial expression deferrable constraint_backed access_method key_columns index_columns definition_hash unique_definitions_hash extra
   IFS='|' read -r version database schema index columns unique valid ready live partial expression deferrable constraint_backed access_method key_columns index_columns definition_hash unique_definitions_hash extra <<< "${identity}"

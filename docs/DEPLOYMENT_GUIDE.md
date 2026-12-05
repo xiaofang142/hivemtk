@@ -228,6 +228,8 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | ~~`QINIU_*`~~ | 已退役 | 2026-11-17 SaaS 配置面改造：七牛凭据唯一来源是租户级 `obs_config` 表（管理端「系统设置 → 对象存储」页），env 配了不生效 |
 | `LLM_*` / `EMBEDDING_*` / `RERANK_*` | 见 .env-example | 控制推理栈下载哪个模型、监听哪个端口 |
 | `MAX_JSON_BODY_MB` | `8` | 全局 JSON/表单请求体上限（MB），超限直接 413。只兜"没另设上界的内部口"，比各端点自己的封顶更宽时不参与；迁移期要灌大 payload 时**显式设 0 关闭**（负数同义），别改成改代码 |
+| `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔的入站事件 `Extra` 拒绝标记；命中后保留入库但不触发 AI 回复。未设置时拒绝 SageX 标记，显式空字符串会清空列表。启动时读取，修改后需重启；放开前按[渠道自动回复策略](operations/CHANNEL_AI_REPLY_POLICY.md)完成出站验收 |
+| `AI_AUTO_REPLY_DENIED_CHANNELS` | 空 | 逗号分隔的入站渠道拒绝列表，按 `event.Channel` 匹配；去除首尾空白并转小写。命中后不触发 AI 回复，未命中仍须通过账号级策略。启动时读取，修改后需重启 |
 | `SEED_PASSWORD` | `Seed@123456` | seed 写进 `system_users` 的 admin 与演示坐席统一口令，优先级 `SEED_PASSWORD` > `ADMIN_PASSWORD` > 该默认值（`cmd/seed/seed_users.go:32`）。**只有跑 `scripts/bootstrap.sh` 或 `go run ./cmd/seed` 才会写入它**——`make install` / `make dev` 不 seed（docker-compose 里的 `admin` 是数据库用户，不是后台账号）。这个默认值随开源仓库公开（文档与 FAQ 种子数据里都写着），**装到别人连得上的机器上就必须显式设**；bootstrap 用默认值启动时会打 warn（本文件下方那条"换掉已经装好的那台"注记解释了为什么**存量实例重跑无效**），直接 `go run ./cmd/seed` 则不会。取值走 `SEED_PASSWORD="…"` 注入，勿改成代码常量 |
 
 以下这些键此前**只存在于代码里**（`.env-example` 与本文都没提），列出来是因为每一个都会改变安全姿态或身份口径，运维不知道它们存在比知道更危险。默认值一律取最严/最窄的一侧。
