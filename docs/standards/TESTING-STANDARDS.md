@@ -1,7 +1,7 @@
 # HiveMtk 测试规范（Go 后端 / Vue 管理端 / 桥接扩展 / UI 真机）
 
-> **触发条件**：写任何测试、改测试基建（vitest.config / testutil / settle-helper）、
-> 判断「某个测试失败是不是我的锅」，**之前必读**。
+> **触发条件**：选择提交、集成或发布检查，写测试、改测试基建、判断测试失败归属之前必读。
+> 本文件 §1 是本仓验证分层的唯一事实源；协作与集成顺序见 [Git 规则](../contribute/GIT_RULES.md)。
 >
 > **权威源**（全部仓内实证）：
 > - `scripts/check-architecture.sh`（CI 架构门禁，测试也受 §6 文件命名约束）
@@ -10,18 +10,36 @@
 > - `user-web/bridge/test/*.test.js`（扩展侧 vitest 用例）
 > - AGENTS.md 规则-1（UI 测试逐元素显式操作）
 >
-> 版本：v1.0 · 2026-11-13
+> 版本：v1.1 · 2026-12-05
 
 ---
 
-## 1. 分层测试地图（改哪层跑哪个）
+## 1. 分层验证（提交、集成、最终验收）
 
-| 改动 | 必跑命令 | 门禁口径 |
-|---|---|---|
-| `user-server/**` | `go build ./... && go vet ./... && go test ./internal/...` | 失败即红 |
-| `user-web/src/**` | `cd user-web && npm run test && npm run lint:check` | 全量通过 + warning ≤ 80（基线 63） |
-| `user-web/bridge/**` | `cd user-web/bridge && npm run test && npm run lint` | 全量通过 + warning ≤ 80 |
-| 任意 UI 页面 | ego-browser 逐元素真机点验 | 见 §4 |
+按实际差异选择行；混合改动取涉及行的并集。每次提交保留快速反馈，集成验证最新主干与候选的组合，最终验收集中执行适用的完整检查。已有 CI 必需门禁继续执行。
+
+| 改动 | 编辑与提交 | 进入主干的候选组合 | 最终验收或发布前 |
+|---|---|---|---|
+| 纯规则、文档 | `git diff --check`、人工审查规则一致性；具名暂存后在仓根运行 `python3 scripts/check-md-links-offline.py .` | 核对最终差异、链接与规则引用；相同输入复用已有结果 | 文档门即可，不启动产品构建、数据库或发布 |
+| Go 源码、测试 | 在 `user-server/` 对改动文件查 `gofmt -l`，对受影响包运行 `go build`、`go vet`、相关 `go test` | 扩到依赖方与受影响集成链路；仓根运行 `python3 scripts/check-layer-boundary.py` 及适用架构检查 | 仓根 `make audit`、`make lint`、`make vet`、`make test-go`，并在 `user-server/` 运行 `go build ./...` |
+| 管理端 `user-web/src/**` | 在 `user-web/` 运行 `npm run test -- <相关测试路径>`，对改动源码运行 ESLint | 覆盖依赖组件、请求层、路由与共享能力；涉及页面按 §4 点验 | 在 `user-web/` 运行 `npm run test`、`npm run lint:check`、`npm run build`；ESLint 错误为零且 warning ≤ 80，不扩大基线 |
+| 扩展 `user-web/bridge/**` | 在扩展目录运行相关 vitest 用例及改动文件 lint | 覆盖受影响渠道、共享协议和 ack 链路；fixture 按 §5 核对 | 在扩展目录运行 `npm run test`、`npm run lint`；发布构建按发布链执行 |
+| `embed-sdk/**`、`packages/**` | 运行相应包已有脚本中的语法、lint、相关用例 | 覆盖管理端消费者与嵌入边界 | 运行受影响包完整测试和构建，以及消费者相关回归 |
+| 构建、测试配置、依赖、公共基础、迁移 | 检查语法与直接受影响用例 | 无法可靠界定影响时，在进入主干前执行受影响产品面的完整检查；迁移验证独立测试库的升级与兼容 | 针对最终组合完成适用集成、迁移与发布检查 |
+
+### 1.1 影响与失败判定
+
+- Go 包路径与测试选择以实际调用、导入和接口依赖为准；`-run` 只筛用例，不缩小包的编译范围。注释清理也要检查语法、非注释 token、必要机器指令和许可保留，再按影响执行测试。
+- API 入参、响应、鉴权或写入行为变化时，在仓根运行 `python3 scripts/api_verify_full.py` 核对入参、返回、预期与 DB；纯文档不触发。
+- 快速检查以数分钟反馈为目标，持续统计 P95；耗时长的完整回归集中排队。不得以追求速度为由缩小有证据表明会受影响的检查。
+- 本轮引入或影响验收的失败须修复并复验。无关基线、他人在途变更或环境阻塞记录复现、影响、归属和解除条件；候选仍被阻断时不集成。未执行、跳过和环境失败均不得写成通过。
+
+### 1.2 结果复用与资源预算
+
+- 证据关联提交/文件树、命令、工具版本、依赖、配置、环境与结果。相同文件树和相关输入的 fast-forward 可复用结果；只有提交 SHA 改变不要求重跑。主干变化后检查相关输入，变化的影响范围必须补测；无法判定则扩大检查。
+- 共享 `GOCACHE` 和已有依赖缓存。纯 Go 单测可使用工具的成功结果缓存；`-count=1` 禁用测试结果缓存，不会清编译缓存。数据库、网络和外部状态相关用例必须实跑，可用 `-count=1` 明确禁用结果缓存；使用独立测试实例，不连接业务库。
+- 全机重型构建/测试默认一个槽，按 `AGENTS.md` 规则 0c 先检查其他会话进程并使用既有预算包装器。高负载采用 `GOMAXPROCS=2`、`-p 1`；其他会话继续编辑与轻检查，不抢锁、清缓存或终止他人进程。
+- 同一最终候选已完成适用完整检查时，后续发布复用相同源码、依赖与构建配置的产物；环境 smoke、迁移及外部状态检查仍在目标环境执行。相关输入改变后重新验证或构建。
 
 ---
 
@@ -34,8 +52,7 @@
 - 函数名 `Test<Subject>_<Condition>`，如 `TestAbExperiment_AssignStable`、
   `TestAbExperiment_AssignBalance1000`。
 - 断言用 `t.Fatalf`，**错误消息写中文**，说清「期望什么、实际什么」。
-- 用例上方写**中文注释**说明这条测什么（如同输入恒同输出且输出∈{control,treatment}、
-  1000 样本均衡性落在 45%-55%）。
+- 用测试名称、场景输入和断言表达行为与边界，不新增说明性注释或文档字符串。
 - service 测试 import `hivemtk-user/internal/pkg/testutil` 基建 + repository stub 替身
   （Service 可 Mock Repo 正是五层架构可测试性的体现）。
 
@@ -48,8 +65,7 @@
 set POSTGRES_TEST_PASSWORD or POSTGRES_PASSWORD
 ```
 
-⇒ 这类失败**不是代码问题**，是环境没配密码。判读方式：
-`go test ./... 2>&1 | grep -c "test password is missing"` 与 `^--- FAIL` 计数相等 ⇒ 全部是门禁失败。
+出现该文案先按 `CLAUDE.md` §3.5 检查测试库配置，再运行受影响用例。逐项核对失败日志；门禁错误与其他失败可能同时存在，不能凭错误计数判定全部失败都来自环境。
 
 ### 2.3 与架构门禁的关系
 
@@ -132,7 +148,7 @@ playwright MCP（仅跨浏览器/mock/用户明确同意）。
 
 ## 6. 给 AI 编辑器的可判定约束
 
-1. 改后端 ⇒ `go build ./...` + `go vet ./...` + `go test ./internal/...` 三项都要过。
+1. 按 §1 选择提交、集成和最终验收检查，保留命令、被测输入与真实结果；不把最终全量门绑定每次小提交。
 2. Go 失败先 `grep "test password is missing"` 判是不是 DB 门禁，别把环境问题当代码 bug。
 3. **不许**为让测试过去而放大 `testTimeout` / `hookTimeout`。
 4. 组件测试必须用 `settle()` / `settleBody()`，**禁止**裸 `flushPromises` 与固定次数连刷。

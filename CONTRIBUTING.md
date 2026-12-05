@@ -9,7 +9,7 @@
 - 希望贡献代码的社区成员
 - 需要私有化部署或二次开发支持的团队
 
-欢迎提交 PR 与 Issue，请遵循本指南的开发流程。
+欢迎通过 Issue 反馈与讨论贡献；代码协作采用下述任务分支与统一集成流程，不走 PR。
 
 ## 2. 开发流程
 
@@ -52,19 +52,19 @@ curl http://localhost:8204/health
 
 ### 2.4 测试
 
-- 后端 API：`make test-go`（= `cd user-server && go test ./... -count=1`）+ `scripts/regression_test.sh`（端到端 smoke）
-- 前端 UI：使用 Playwright，配置 `user-web/playwright.config.js`，用例在 `user-web/tests/e2e/`
-- 推理栈连通性：`make inference-host-test`（宿主机推理栈端到端 smoke test）
+- 编辑/提交、候选集成和最终验收分别按 [测试规范](docs/standards/TESTING-STANDARDS.md) §1 执行，避免每段重复完整回归。
+- UI 点验使用 ego-browser 逐元素操作并留证据，先加载 `browser-debug-rule`，遵守本仓 AGENTS.md 规则 -1。
+- 推理栈变更运行 `make inference-host-test`，纯文档和无关改动不触发。
 
 ### 2.5 提交流程
 
 主干分支是 **`master`**（本仓不存在 `main`）。
 
-- 从最新 `master` 创建独立模块分支；每个细分功能模块单独开发、验证并定向提交，随即本地合并到 `master`，再运行主分支回归。失败时留在当前模块修复并重复集成验证，通过后才选择下一模块。
-- 不走 PR；分支与合并方式遵循 [Git 协作规则](docs/contribute/GIT_RULES.md)。整体验收后推送 `gitee-upstream`（Gitee）与 `upstream`（GitHub）双远端。
+- 文件范围明确的独立任务并行开发，每个任务复用一条短分支与一个工作树，验证后分段定向提交。
+- 统一集成负责人按 [Git 协作规则](docs/contribute/GIT_RULES.md) 验证候选组合、更新主干并及时推送已验收批次到双远端；不等待其他独立任务结束。
 
 所有提交都要遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)
-与下面的签名要求；推送前自测 `make inference-host-test`。
+与下面的签名要求；适用检查见测试规范。
 
 ### 2.6 提交签名（DCO）与 commit 校验
 

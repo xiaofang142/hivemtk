@@ -1,6 +1,6 @@
 ---
 name: hivemtk-coding
-description: HiveMtk 编码约束编排器——写代码前/中/后的统一动作序列，保证任何成员、任何智能体产出同一标准的代码。当用户要求写代码、编码、开发、新增功能、加接口、改 user-server/、改 user-web/、改 embed-sdk/、改 packages/、改 website/、修 bug、写 controller/service/repository/model、写 Vue 组件、加路由时使用——目录下三个代码区（user-server / user-web / embed-sdk+packages）全部覆盖。只编排顺序与自检命令，规则本体一律指向权威文档，禁止在此复述。
+description: Use when coding, fixing bugs, changing tests, or updating coding rules in HiveMtk user-server/, user-web/, embed-sdk/, packages/, website/, or skills/hivemtk-coding/. 用户要求开发接口、编写 Go 分层代码、Vue 组件、路由或调整本仓编码约束时使用。
 ---
 
 # 编码约束编排器（统一标准的动作序列）
@@ -21,6 +21,7 @@ description: HiveMtk 编码约束编排器——写代码前/中/后的统一动
    | 接口/toast/i18n/路由 | `docs/standards/INTERACTION-STANDARDS.md` |
    | 写测试/判读失败 | `docs/standards/TESTING-STANDARDS.md` |
 3. **读可判定契约**：`docs/standards/AI-EDITOR-CONTRACT.md` 逐条对照（C/D 系为编码契约）。
+   分支、文件归属、并行与集成读 `docs/contribute/GIT_RULES.md`；检查阶段与复用条件读 `docs/standards/TESTING-STANDARDS.md` §1。
    Bug/新功能走 spec-kit 车道的，按 `CLAUDE.md` 规则 3/4 + `docs/standards/SPEC-KIT-WORKFLOW.md` 执行。
 
 ## 2. 写码中红线（一行口径，细节在标准文档）
@@ -29,23 +30,17 @@ description: HiveMtk 编码约束编排器——写代码前/中/后的统一动
 - 响应 `{"code":0,"data":...,"message":"ok"}`；错误码两条通道不得混用（`CLAUDE.md` §API 规范）。
 - Router = 映射 + 依赖装配，禁业务逻辑/内联闭包；Service 不碰 `gin.Context`（流式用 `http.ResponseWriter`）。
 - 新功能必须同步三层引导 + i18n 双语（`FRONTEND-CODING-STANDARDS.md` §1.6）；数据零出域。
-- 发现问题当轮修（规则 2）；子 Agent 线性串行（规则 0b）；不踩并行会话在途文件（规则 0）。
+- 本轮引入或影响验收的问题按规则 2 闭环；任务分工与共享资源按 Git 规则执行，不踩其他会话在途文件。
 
 ## 3. 收工自检（宣称完成之前，全绿 + 贴证据）
 
-按 `CLAUDE.md` §3.5 验证口径表跑（改哪层跑哪条），另有本仓三道静态门：
-
-```bash
-python3 scripts/check-layer-boundary.py    # 五层 import 边界（基线已清零，新增即红）
-go build ./... && go vet ./...             # 在 user-server/ 下
-# Go 测试前先导出 POSTGRES_TEST_*（§3.5 有完整命令与 28P01 判据——环境失败不是 bug）
-```
+按 `docs/standards/TESTING-STANDARDS.md` §1 选择本段快速检查、集成组合检查和最终完整回归，记录命令、被测输入与真实结果。Go 测试库配置与环境失败判据见 `CLAUDE.md` §3.5，重型任务预算见 `AGENTS.md` 规则 0c。纯规则/文档执行文档门，不启动产品构建或数据库。
 
 宣称「已完成/已修复/已通过」必须附真实证据（测试输出/快照文本/接口状态码/截图路径），
 无证据不得声称——契约 E1。
 
 ## 4. 完成后
 
-改动范围对应发布链（`user-server/**`→链 A、`user-web/bridge/**`→链 B、上链→链 C）：
-**加载 skill `hivemtk-release`** 按场景执行；只改 `user-web/src/**`（SPA）不走发布链（见该 skill §7）。
-整体完成一次性 commit + push 双远端（规则 0/1；commit-msg 白名单见 `.githooks/`）。
+每段验证后定向提交；已验收批次由单一集成入口按 `docs/contribute/GIT_RULES.md` 集成并及时推送，不等待其他独立任务结束。
+
+可发布产品批次按触碰范围加载 skill `hivemtk-release` 执行对应链路；只改管理端 SPA 时遵循该 skill 的适用范围。纯规则/文档无需产品发布。相同被测输入和产物的复用条件以测试规范为准。
