@@ -1051,7 +1051,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	}
 	ctx = outboundCanonicalToContext(ctx, canonical)
 	retrySourceHub = canonical
-	canRetryPersist = true
+	canRetryPersist = canonical.Status == OutboundStatusPending
 	if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
 		return true, nil
 	}

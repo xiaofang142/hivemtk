@@ -152,15 +152,38 @@ func (t SendTarget) apiPath() string {
 }
 
 func (c *Client) SendMessage(ctx context.Context, target SendTarget, text string) (string, error) {
+	result, err := c.SendMessageWithReceipts(ctx, target, text)
+	return result.PlatformMsgID, err
+}
+
+type MessageReceipt struct {
+	ArtifactID    string
+	PlatformMsgID string
+	Status        string
+	Error         string
+}
+
+type MessageSendResult struct {
+	PlatformMsgID string
+	Receipts      []MessageReceipt
+	Partial       bool
+	Unknown       bool
+}
+
+func (c *Client) SendMessageWithReceipts(ctx context.Context, target SendTarget, text string) (MessageSendResult, error) {
+	result := MessageSendResult{}
 	if target.GroupOpenID == "" && target.UserOpenID == "" {
-		return "", errors.New("qq send: empty target")
+		return result, errors.New("qq send: empty target")
 	}
 	chunks := splitQQMessage(text, QQMessageMaxLenEffective())
 	if len(chunks) == 0 {
-		return "", errors.New("qq send: empty text")
+		return result, errors.New("qq send: empty text")
 	}
-	var firstID string
 	for i, chunk := range chunks {
+		artifactID := "text"
+		if len(chunks) > 1 {
+			artifactID = fmt.Sprintf("text:%d", i+1)
+		}
 		seq := target.MsgSeq
 		if target.MsgID == "" {
 			seq = 1 + int(time.Now().UnixNano()%1000)
@@ -168,14 +191,30 @@ func (c *Client) SendMessage(ctx context.Context, target SendTarget, text string
 			seq += i
 		}
 		msgID, err := c.sendSingle(ctx, target, chunk, seq)
+		msgID = strings.TrimSpace(msgID)
+		if err == nil && msgID == "" {
+			err = errors.New("qq send: response has no native message id")
+		}
 		if err != nil {
-			return firstID, fmt.Errorf("qq send chunk %d/%d failed: %w", i+1, len(chunks), err)
+			status := "unknown"
+			var apiErr *core.APIError
+			if errors.As(err, &apiErr) && ((apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 && apiErr.StatusCode != 408 && apiErr.StatusCode != 409) || (apiErr.StatusCode >= 200 && apiErr.StatusCode < 300 && apiErr.Code != "0")) {
+				status = "failed"
+			}
+			result.Receipts = append(result.Receipts, MessageReceipt{ArtifactID: artifactID, Status: status, Error: err.Error()})
+			result.Partial = result.PlatformMsgID != ""
+			result.Unknown = status == "unknown" || result.Partial
+			for remaining := i + 1; remaining < len(chunks); remaining++ {
+				result.Receipts = append(result.Receipts, MessageReceipt{ArtifactID: fmt.Sprintf("text:%d", remaining+1), Status: "deferred", Error: "not submitted after earlier chunk failure"})
+			}
+			return result, fmt.Errorf("qq send chunk %d/%d failed: %w", i+1, len(chunks), err)
 		}
-		if i == 0 {
-			firstID = msgID
+		if result.PlatformMsgID == "" {
+			result.PlatformMsgID = msgID
 		}
+		result.Receipts = append(result.Receipts, MessageReceipt{ArtifactID: artifactID, PlatformMsgID: msgID, Status: "sent"})
 	}
-	return firstID, nil
+	return result, nil
 }
 
 type sendResp struct {

@@ -260,9 +260,19 @@ func QQAPIBaseURLOverrideForTest(base string) func() {
 }
 
 func (s *QQIntegrationService) SendMessage(ctx context.Context, accountID uint, convID, msgID, content string, isGroup ...bool) error {
+	if _, err := s.SendMessageWithReceipts(ctx, accountID, convID, msgID, content, isGroup...); err != nil {
+		return err
+	}
+	if outboundCanonicalFromContext(ctx) != nil {
+		return nil
+	}
+	return s.recordDirectOutbound(ctx, accountID, convID, content)
+}
+
+func (s *QQIntegrationService) SendMessageWithReceipts(ctx context.Context, accountID uint, convID, msgID, content string, isGroup ...bool) (qq.MessageSendResult, error) {
 	acc, err := s.qqSvc.GetAccount(ctx, accountID)
 	if err != nil {
-		return fmt.Errorf("get qq account: %w", err)
+		return qq.MessageSendResult{}, fmt.Errorf("get qq account: %w", err)
 	}
 	opts := []core.ClientOption{core.WithHTTPClient(qqAPIHTTPClient)}
 	if base := qqAPIBaseOverride(ctx); base != "" {
@@ -279,10 +289,15 @@ func (s *QQIntegrationService) SendMessage(ctx context.Context, accountID uint, 
 	} else {
 		target.UserOpenID = convID
 	}
-	if _, err := cli.SendMessage(ctx, target, content); err != nil {
+	result, err := cli.SendMessageWithReceipts(ctx, target, content)
+	if err != nil {
 		_ = s.qqSvc.UpdateErrorOnly(ctx, accountID, time.Now(), err.Error())
-		return bizerr.Wrap(bizerr.CodePlatformUnavail, "发送 QQ 消息失败（渠道不可达或凭据无效）", err)
+		return result, bizerr.Wrap(bizerr.CodePlatformUnavail, "发送 QQ 消息失败（渠道不可达或凭据无效）", err)
 	}
+	return result, nil
+}
+
+func (s *QQIntegrationService) recordDirectOutbound(ctx context.Context, accountID uint, convID, content string) error {
 	outMsgID := "qq_out_" + fmt.Sprintf("%d_%d", accountID, time.Now().UnixNano())
 	hubMsg, _ := s.hub.Push(ctx, &PushMessageRequest{
 		Platform:       model.ChannelQQ,
