@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// TestClassifyTierOf_CategoryPriority 模板类别优先于意图
 func TestClassifyTierOf_CategoryPriority(t *testing.T) {
 	cases := []struct {
 		cat, intent string
@@ -24,7 +23,6 @@ func TestClassifyTierOf_CategoryPriority(t *testing.T) {
 	}
 }
 
-// TestClassifyTierOf_IntentMapping 无模板类别时按意图映射
 func TestClassifyTierOf_IntentMapping(t *testing.T) {
 	cases := []struct {
 		intent string
@@ -46,7 +44,6 @@ func TestClassifyTierOf_IntentMapping(t *testing.T) {
 	}
 }
 
-// TestClassifyTier_SpecSignature 规格单参签名：类别→tier，未知回落 utility
 func TestClassifyTier_SpecSignature(t *testing.T) {
 	cases := []struct {
 		cat  string
@@ -72,7 +69,6 @@ func newTestPacer(dayCap int) *TierPacer {
 	return p
 }
 
-// TestTierPacer_BucketRefill 令牌桶补币数学：12/min = 0.2/s，耗尽后 5s 恰补 1 枚
 func TestTierPacer_BucketRefill(t *testing.T) {
 	p := newTestPacer(TierDayCap)
 	base := time.Now()
@@ -101,7 +97,6 @@ func TestTierPacer_BucketRefill(t *testing.T) {
 	}
 }
 
-// TestTierPacer_QualityDowngrade 评级转黄速率减半：6/min = 0.1/s
 func TestTierPacer_QualityDowngrade(t *testing.T) {
 	p := newTestPacer(TierDayCap)
 	p.QualityDowngrade = true
@@ -125,7 +120,6 @@ func TestTierPacer_QualityDowngrade(t *testing.T) {
 	}
 }
 
-// TestTierPacer_DayCap 24h 窗上限：超限拒绝且 retryAfter 指向窗口重置
 func TestTierPacer_DayCap(t *testing.T) {
 	p := newTestPacer(3)
 	base := time.Now()
@@ -153,7 +147,6 @@ func TestTierPacer_DayCap(t *testing.T) {
 	}
 }
 
-// TestTierPacer_TierQuota 规格默认 per-tier 24h/peer 配额：marketing 1、utility 4、authentication 不限
 func TestTierPacer_TierQuota(t *testing.T) {
 	p := NewTierPacer()
 	p.MinRatePerMin = 1000
@@ -199,7 +192,6 @@ func TestTierPacer_TierQuota(t *testing.T) {
 	}
 }
 
-// TestTierPacer_Jitter 抖动因子注入生效（速率上浮 → 更快补币）
 func TestTierPacer_Jitter(t *testing.T) {
 	p := NewTierPacer()
 	p.MinRatePerMin = 12

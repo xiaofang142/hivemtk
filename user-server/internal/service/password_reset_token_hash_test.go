@@ -1,8 +1,3 @@
-// password_reset_token_hash_test.go 把"重置令牌的往返只在明文那一侧成立"钉成行为判据。
-//
-// 两条腿各管一头：
-//   - 库里那一列必须是明文的 SHA-256（备份/日志/只读副本泄露 ≠ 交出改密能力）；
-//   - 拿库内那个值去走校验必须失败（否则哈希化只是换了个写法，攻击者照旧能重放）。
 package service
 
 import (
@@ -65,9 +60,6 @@ func TestResetTokenRoundTripRejectsStoredHashAsCredential(t *testing.T) {
 	}
 }
 
-// 邮件链接那一头为什么只能静态锁：RequestPasswordReset 把明文拼进 URL 后交给
-// EmailService.Send，本包没有 SMTP 桩，行为腿看不到发出去的那串字符。
-// 这条锁只覆盖"用哪个字段"这一个决定；它绿着不代表链接可点（可点性由上面的往返腿管）。
 func TestResetEmailLinkUsesRawTokenNotStoredHash(t *testing.T) {
 	src, err := os.ReadFile("password_reset.go")
 	if err != nil {
