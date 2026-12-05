@@ -35,7 +35,6 @@ func loadCDNOW(t *testing.T) []CustomerStats {
 	return stats
 }
 
-// TestD22_CDNOW_FitParity 对拍 lifetimes 拟合参数（同极值盆 1e-3 内；官方只断言 decimal=2）
 func TestD22_CDNOW_FitParity(t *testing.T) {
 	stats := loadCDNOW(t)
 	res := Fit(FitInput{Stats: stats})
@@ -57,9 +56,6 @@ func TestD22_CDNOW_FitParity(t *testing.T) {
 	}
 }
 
-// TestD22_CDNOW_HardieExcelConditionalExpectation 对拍 Fader-Hardie 2005 论文 Excel 表
-// （lifetimes test_conditional_expectation_returns_same_value_as_Hardie_excel_sheet）：
-// 参数取论文校准值，公式实现误差门槛 1e-4（D22 契约的真正落点）。
 func TestD22_CDNOW_HardieExcelConditionalExpectation(t *testing.T) {
 	p := Params{R: 0.243, Alpha: 4.414, A: 0.793, B: 2.426}
 	got := ConditionalExpectedPurchases(p, 2, 30.43, 38.86, 39)
@@ -69,10 +65,6 @@ func TestD22_CDNOW_HardieExcelConditionalExpectation(t *testing.T) {
 	}
 }
 
-// TestD22_CDNOW_PAliveFormulaParity 对拍 lifetimes conditional_probability_alive 的
-// 解析公式（同参数、同输入下数值实现误差 <1e-4）：
-// lifetimes 文档示例（README CDNOW 段）：x=6, tx=30.43, T=38.86 → P(alive)≈0.59
-// 与论文示例一致；此处用公式交叉验证（1 - 1/(1+ratio) 与 PAlive 恒等）。
 func TestD22_CDNOW_PAliveFormulaParity(t *testing.T) {
 	p := Params{R: 0.243, Alpha: 4.414, A: 0.793, B: 2.426}
 

@@ -5,12 +5,6 @@ import (
 	"time"
 )
 
-// 这批用例钉的是 confidence 组 5 条接线的**边界行为**：
-// 参数被改成非法值时必须回落兜底，而不是把非法值灌进判定逻辑。
-// 装配层测试（app/confidence_params_wiring_test.go）证明的是「改了真生效」，
-// 证明不了「改坏了会怎样」——那是这两组用例的职责。
-
-// floatSeam 是 4 个 0-1 区间的阈值共用的表。
 func TestConfidenceFloatSeams(t *testing.T) {
 	t.Run("FewShotMinCos", func(t *testing.T) {
 		restore := SetFewShotMinCosProviderForTest(nil)
@@ -74,9 +68,6 @@ func TestConfidenceFloatSeams(t *testing.T) {
 	})
 }
 
-// SetXxxProviderForTest 只在本文件可见：测试与实现同包，不需要导出到公共 API。
-// 语义是「临时把 provider 换掉，返回还原函数」，传 nil 表示"回到未注入状态"
-// 而不是"把 provider 置空"——后者会让首次读取直接 panic。
 func SetFewShotMinCosProviderForTest(fn func() float64) func() {
 	old := fewShotMinCosProvider
 	SetFewShotMinCosProvider(fn)
