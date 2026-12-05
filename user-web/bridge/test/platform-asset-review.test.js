@@ -1,12 +1,10 @@
 // @vitest-environment node
-// Contract tests execute the generated upload script against mocked page APIs;
-// they never launch ego-browser or access a live website.
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const calls = vi.hoisted(() => ({ runtime: null }));
+const calls = vi.hoisted(() => ({ runtime: null, scripts: [] }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -14,13 +12,20 @@ vi.mock('node:child_process', async (importOriginal) => {
     execFileSync: vi.fn((_command, args) => {
       const script = args.at(-1);
       const runtime = calls.runtime;
+      calls.scripts.push(script);
       const wrapper = `
-        const fs = require('node:fs');
+        import fs from 'node:fs';
         const RESULT = ${JSON.stringify(runtime.resultPath)};
         const REQUESTS = ${JSON.stringify(runtime.requestPath)};
         const FAILURE = ${JSON.stringify(runtime.failAt || '')};
-        globalThis.localStorage = { getItem: () => 'synthetic-admin-token' };
-        globalThis.document = { body: { innerText: '资产市场' } };
+        const EVENTS = ${JSON.stringify(runtime.eventPath)};
+        const record = (event) => {
+          const entries = fs.existsSync(EVENTS) ? JSON.parse(fs.readFileSync(EVENTS, 'utf8')) : [];
+          entries.push(event);
+          fs.writeFileSync(EVENTS, JSON.stringify(entries));
+        };
+        globalThis.localStorage = { getItem: () => FAILURE === 'login' ? '' : 'synthetic-admin-token' };
+        globalThis.document = { body: { innerText: FAILURE === 'login' ? '登录' : ${JSON.stringify(runtime.pageText || '资产市场')} } };
         globalThis.fetch = async (url, init = {}) => {
           const path = String(url);
           const method = init.method || 'GET';
@@ -49,34 +54,46 @@ vi.mock('node:child_process', async (importOriginal) => {
           }
           return { status: response.code === 200 ? 200 : response.code, text: async () => JSON.stringify(response) };
         };
-        globalThis.taskSpace = async () => ({
-          page: async () => ({ goto: async () => {}, waitForTimeout: async () => {}, evaluate: async (fn, arg) => fn(arg) }),
-          finish: async () => {},
-        });
+        globalThis.listTaskSpaces = async () => [];
+        globalThis.taskSpace = async (name) => {
+          record({ type: 'space', name });
+          return {
+          spaceId: 71,
+          page: () => ({
+            goto: async () => record({ type: 'goto' }),
+            waitForFunction: async (fn, arg) => { if (!fn(arg)) throw new Error('fixture page condition was not met'); },
+            snapshot: async () => { record({ type: 'snapshot' }); return document.body.innerText; },
+            evaluate: async (fn, arg) => { record({ type: 'evaluate' }); return fn(arg); },
+          }),
+          finish: async () => record({ type: 'finish' }),
+          };
+        };
         (async () => { await import('data:text/javascript;base64,' + Buffer.from(${JSON.stringify(script)}, 'utf8').toString('base64')); })()
           .catch((error) => { fs.writeFileSync(RESULT, JSON.stringify({ ok: false, step: 'runtime', error: String(error) })); process.exitCode = 2; });
       `;
-      const run = actual.spawnSync(process.execPath, ['-e', wrapper], { encoding: 'utf8' });
+      const run = actual.spawnSync(process.execPath, ['--input-type=module', '-e', wrapper], { encoding: 'utf8' });
       if (run.status !== 0) throw new Error(run.stderr || `mocked browser script exited ${run.status}`);
     }),
   };
 });
 
-import { uploadExtensionAsset } from '../scripts/lib/platform-asset.mjs';
+import { uploadExtensionAsset, verifyTenantExtensionPage } from '../scripts/lib/platform-asset.mjs';
 
 const API_BASE = 'https://manageapi.xapptool.cn';
 
-function runUpload(failAt = '') {
+function runUpload(failAt = '', options = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'fa16-bridge-contract-'));
   const zipPath = join(directory, 'synthetic.zip');
   const resultPath = join(directory, 'result.json');
   const requestPath = join(directory, 'requests.json');
+  const eventPath = join(directory, 'events.json');
   writeFileSync(zipPath, 'synthetic zip bytes');
-  calls.runtime = { resultPath, requestPath, failAt };
-  const result = uploadExtensionAsset({ zipPath, name: 'synthetic', version: '1.0.0', resultPath });
+  calls.runtime = { resultPath, requestPath, eventPath, failAt };
+  const result = uploadExtensionAsset({ zipPath, name: 'synthetic', version: '1.0.0', resultPath, ...options });
   return {
     result,
     requests: existsSync(requestPath) ? JSON.parse(readFileSync(requestPath, 'utf8')) : [],
+    events: existsSync(eventPath) ? JSON.parse(readFileSync(eventPath, 'utf8')) : [],
   };
 }
 
@@ -128,12 +145,60 @@ describe('FA-16 release upload/publish contract', () => {
     const resultPath = join(directory, 'result.json');
     const requestPath = join(directory, 'requests.json');
     writeFileSync(zipPath, 'synthetic zip bytes');
-    calls.runtime = { resultPath, requestPath, failAt: '' };
+    calls.runtime = { resultPath, requestPath, eventPath: join(directory, 'events.json'), failAt: '' };
     const result = uploadExtensionAsset({ zipPath, name: 'synthetic', version: '1.0.0', resultPath, publish: false });
     const requests = JSON.parse(readFileSync(requestPath, 'utf8'));
     expect(result.ok).toBe(true);
     expect(result.status).toBe('pending');
     expect(result.publish).toBe(null);
     expect(requests.map(({ path }) => path)).toEqual([`${API_BASE}/platform/asset-market/file-assets`]);
+  });
+
+  it('uses the fixed online space, observes the page before requests and finishes separately', () => {
+    const { result, events } = runUpload();
+    expect(result.ok).toBe(true);
+    expect(events.filter(({ type }) => type === 'space')).toEqual([{ type: 'space', name: 'hivemtk-online' }, { type: 'space', name: 71 }]);
+    expect(events.map(({ type }) => type).slice(0, 4)).toEqual(['space', 'goto', 'snapshot', 'evaluate']);
+    expect(events.at(-1)).toEqual({ type: 'finish' });
+  });
+
+  it('dry run observes the login session without uploading or publishing', () => {
+    const { result, requests, events } = runUpload('', { dryRun: true });
+    expect(result.ok).toBe(true);
+    expect(result.dryRun).toBe(true);
+    expect(result.snapshot).toContain('资产市场');
+    expect(requests).toEqual([]);
+    expect(events.at(-1).type).toBe('finish');
+  });
+
+  it('refuses a login page without making upload requests or finishing the error page', () => {
+    const { result, requests, events } = runUpload('login');
+    expect(result.ok).toBe(false);
+    expect(result.step).toBe('not-logged-in');
+    expect(requests).toEqual([]);
+    expect(events.some(({ type }) => type === 'finish')).toBe(false);
+  });
+
+  it('preserves an existing result file and never starts the browser', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'bridge-existing-result-'));
+    const resultPath = join(directory, 'result.json');
+    const zipPath = join(directory, 'synthetic.zip');
+    writeFileSync(resultPath, 'prior result');
+    writeFileSync(zipPath, 'synthetic zip bytes');
+    const before = calls.scripts.length;
+    expect(uploadExtensionAsset({ zipPath, resultPath })).toEqual({ ok: false, step: 'result-exists' });
+    expect(readFileSync(resultPath, 'utf8')).toBe('prior result');
+    expect(calls.scripts).toHaveLength(before);
+  });
+
+  it('verifies tenant version in ESM with page evidence and no upload requests', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'bridge-tenant-version-'));
+    const resultPath = join(directory, 'result.json');
+    const requestPath = join(directory, 'requests.json');
+    calls.runtime = { resultPath, requestPath, eventPath: join(directory, 'events.json'), pageText: '桥接扩展 v1.0.0' };
+    const result = verifyTenantExtensionPage({ version: '1.0.0', resultPath });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.snapshot).toContain('v1.0.0');
+    expect(existsSync(requestPath)).toBe(false);
   });
 });

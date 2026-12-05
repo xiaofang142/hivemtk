@@ -1,77 +1,25 @@
-// 平台端「上传扩展包」链（链 C）的 ego-browser 全自动执行模块。
-//
-// 背景：扩展不上架 Chrome Web Store，租户从用户端「桥接扩展安装包」页下载 zip。
-// 那条下载链读的是平台 asset（类型 browser_extension），所以发行包必须先上到
-// 平台。
-//
-// ── 为什么走「页面内直调 API」而不是点平台 UI 表单（2026-11-13 实证）──
-// 平台后台「上传扩展包」按钮本身是坏的：点「上传并上架」后弹 toast
-// 「e.upload is not a function」，且零网络请求（fetch/XHR 拦截全空）。
-// 根因读自平台前端 bundle（platform-web/assets/assetMarket-uW5x-trg.js）：
-//   上传函数 f = t => e.upload('/platform/asset-market/file-assets', t)
-//   而 request-1P2MNUJn.js 里 multipart 能力在 l.upload（= axios post +
-//   Content-Type: multipart/form-data）上，e 是裸 axios 实例 c，没有 .upload。
-// ⇒ 平台前端版本错配，**换真人点也一样报错**，与自动化无关。
-// 因此本模块绕开 UI，在已登录的后台页面上下文里用 fetch 直调同一接口。
-//
-// 上传接口（权威）：
-//   POST /platform/asset-market/file-assets   multipart/form-data
-//   字段：file(blob, filename=zip名) / name / industry / version / changelog
-//   头：优先 Authorization: Bearer <localStorage.token>；2026-11-26 起平台后台
-//       改为 HttpOnly cookie 会话（localStorage.token 为空）。cookie 只在
-//       manageapi.xapptool.cn 域下，manage.xapptool.cn 页面里用相对路径会 401
-//       （实测 GET/POST 均回 {"code":401,"msg":"未登录"}）。因此所有接口必须
-//       用绝对 URL https://manageapi.xapptool.cn/platform/asset-market/... +
-//       credentials:'include'。不要加 X-Contract-Version 之类的自定义头：它触发
-//       CORS 预检，manageapi.xapptool.cn 不允许该头，请求会直接失败。
-//   成功返回 {code:200, msg:'安装包上传成功，请核对内容并审核上架',
-//            data:{asset_id, file_sha256, file_url, filename, name,
-//                  size_bytes, status:'pending', version}}
-//   注意：该接口对同名资产会**新建一条 asset**（不会给旧资产加版本）。
-//
-// 审核上架接口：先从 admin 列表按 asset_id 解析数据库 id，再读取 admin
-// detail 得到当前 review_identity，最后 POST batch-publish 的 asset_ids +
-// targets[{id,asset_id,review_identity}]。不得回退到 ID-only 请求。
-//
-// 关键约束（别改）：
-//   1. ego-browser 子进程 console.log 透传父终端、execFileSync stdout 捕获为空，
-//      状态必须写文件回传（见 lib/ego-browser.mjs 同款说明）。
-//   2. 平台后台必须已是登录态（ego-browser 复用用户登录态，见 AGENTS.md 浏览器规则）。
-//   3. token 在 localStorage 键 `token`（JWT），从页面里读，不要硬编码。
-//   4. manage.xapptool.cn 是 hash 路由 SPA，goto 后要等路由渲染。
 import { execFileSync } from 'node:child_process';
-import { existsSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const ASSET_LIST_URL = 'https://manage.xapptool.cn/#/platform/asset-market/list';
 const API_BASE = 'https://manageapi.xapptool.cn';
 const TENANT_PAGE_URL = 'https://work.xapptool.cn/#/bridge/extension';
 
-/**
- * 在平台后台上传扩展安装包（直调 API），并上架使其对租户可见。
- *
- * @param {object} o
- * @param {string} o.zipPath      要上传的 zip 绝对路径
- * @param {string} o.name         资产名称，如「HiveBridge 蜂桥」
- * @param {string} o.industry     行业，默认 general
- * @param {string} o.version      版本号
- * @param {string} o.notes        更新说明（changelog）
- * @param {boolean} [o.dryRun]    只做前置校验与页面登录态检查，不发请求
- * @param {boolean} [o.publish]   上传后是否调 batch-publish 上架（默认 true）
- * @param {string} [o.resultPath]
- * @returns {{ok: boolean, step?: string, error?: string, upload?: object, publish?: object}}
- */
 export function uploadExtensionAsset({
   zipPath, name, industry = 'general', version, notes = '', dryRun = false,
-  publish = true, resultPath = '/tmp/hivebridge-upload-result.json',
+  publish = true, resultPath,
 }) {
   if (!existsSync(zipPath)) {
     return { ok: false, step: 'zip-missing', error: `${zipPath} 不存在（先 npm run release）` };
   }
-  if (existsSync(resultPath)) rmSync(resultPath);
+  resultPath ||= join(mkdtempSync(join(tmpdir(), 'hivebridge-upload-')), 'result.json');
+  if (existsSync(resultPath)) return { ok: false, step: 'result-exists' };
   const zipB64 = readFileSync(zipPath).toString('base64');
   const zipName = zipPath.split('/').pop();
   const script = `
-const fs = require('node:fs');
+const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const B64 = ${JSON.stringify(zipB64)};
 const FNAME = ${JSON.stringify(zipName)};
@@ -81,29 +29,27 @@ const VERSION = ${JSON.stringify(version)};
 const NOTES = ${JSON.stringify(notes)};
 const DRY = ${dryRun ? 'true' : 'false'};
 const DO_PUBLISH = ${publish ? 'true' : 'false'};
-const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
+let spaceId;
+const write = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...o, spaceId }), { flag: 'wx', mode: 0o600 });
 const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); return Promise.resolve(); };
 (async () => {
   try {
     const ts = await taskSpace('hivemtk-online');
-    const p = await ts.page('p1');
+    spaceId = ts.spaceId;
+    const p = ts.page('p1');
     await p.goto(${JSON.stringify(ASSET_LIST_URL)});
-    await p.waitForTimeout(3000);
+    await p.waitForFunction(() => /资产市场|登录/.test(document.body?.innerText || ''), undefined, { timeout: 20000 });
+    const snapshot = await p.snapshot({ scope: 'full_page' });
 
-    // 登录态与 token 校验（不硬编码任何凭据）
     const session = await p.evaluate(() => {
       const t = localStorage.getItem('token') || '';
       const body = document.body ? document.body.innerText.replace(/\\s+/g, ' ') : '';
       const hasSession = t.length > 20 || (/资产市场/.test(body) && !/^登录/.test(body.trim()));
       return { hasToken: t.length > 20, hasSession, loginPage: /登录/.test(body.slice(0, 200)) && !/资产市场/.test(body), tokenLen: t.length, body: body.slice(0, 160) };
     });
-    if (!session.hasSession) { await ts.finish({ keep: [] }); return fail('not-logged-in', { session }); }
-    if (DRY) { await ts.finish({ keep: [] }); return write({ ok: true, dryRun: true, session }); }
+    if (!session.hasSession) return fail('not-logged-in', { session, snapshot });
+    if (DRY) return write({ ok: true, dryRun: true, session, snapshot });
 
-    // 读 zip → FormData → POST 上传（全部在已登录页面上下文里完成）
-    // ⚠️ zip 内容必须由父进程读成 base64 经 evaluate 的 argument 传进来：
-    // Chrome 禁止 fetch('file://…')（scheme/CORS 限制，实测 TypeError:
-    // Failed to fetch），不能在页面里直接读本地文件。
     const upload = await p.evaluate(async (arg) => {
       const [B64, FNAME, NAME, INDUSTRY, VERSION, NOTES] = arg;
       const token = localStorage.getItem('token') || '';
@@ -125,22 +71,18 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
       });
       const text = await r.text();
       let json = null;
-      try { json = JSON.parse(text); } catch { /* 保持原文 */ }
+      try { json = JSON.parse(text); } catch {}
       return { status: r.status, json, raw: text.slice(0, 800) };
     }, [B64, FNAME, NAME, INDUSTRY, VERSION, NOTES]);
     const u = upload.json || {};
     if (upload.status !== 200 || u.code !== 200 || !u.data) {
-      await ts.finish({ keep: [] });
       return fail('upload-failed', { upload: { status: upload.status, code: u.code, msg: u.msg, raw: upload.raw } });
     }
     const assetId = u.data.asset_id;
 
-    // 管理员上传现在进入 pending。读取后台审核列表与详情，确认详情仍
-    // 指向刚上传的版本，再携带该快照 identity 调 batch-publish。
     let publishRes = null;
     if (DO_PUBLISH) {
       if (!assetId) {
-        await ts.finish({ keep: [] });
         return fail('review-snapshot-failed', { error: 'upload response has no asset_id' });
       }
       const review = await p.evaluate(async (arg) => {
@@ -150,7 +92,7 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
         const listResponse = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/assets?status=pending&page=1&size=100')}, { headers, credentials: 'include' });
         const listText = await listResponse.text();
         let listEnvelope = null;
-        try { listEnvelope = JSON.parse(listText); } catch { /* 保持原文 */ }
+        try { listEnvelope = JSON.parse(listText); } catch {}
         const rows = listEnvelope && listEnvelope.data && listEnvelope.data.list;
         if (listResponse.status !== 200 || !listEnvelope || listEnvelope.code !== 200 || !Array.isArray(rows)) {
           return { ok: false, step: 'review-list-failed', status: listResponse.status, code: listEnvelope && listEnvelope.code, raw: listText.slice(0, 600) };
@@ -162,7 +104,7 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
         const detailResponse = await fetch(${JSON.stringify(API_BASE + '/platform/asset-market/assets/')} + encodeURIComponent(row.id), { headers, credentials: 'include' });
         const detailText = await detailResponse.text();
         let detailEnvelope = null;
-        try { detailEnvelope = JSON.parse(detailText); } catch { /* 保持原文 */ }
+        try { detailEnvelope = JSON.parse(detailText); } catch {}
         const detail = detailEnvelope && detailEnvelope.data;
         const identity = detail && detail.review_identity;
         if (detailResponse.status !== 200 || !detailEnvelope || detailEnvelope.code !== 200 ||
@@ -175,7 +117,6 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
         return { ok: true, target: { id: detail.id, asset_id: id, review_identity: identity } };
       }, [assetId, u.data.version, u.data.file_sha256]);
       if (!review.ok) {
-        await ts.finish({ keep: [] });
         return fail(review.step || 'review-snapshot-failed', { upload: { status: upload.status, code: u.code, msg: u.msg }, review });
       }
       const pub = await p.evaluate(async (target) => {
@@ -191,16 +132,14 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
         });
         const text = await r.text();
         let json = null;
-        try { json = JSON.parse(text); } catch { /* 保持原文 */ }
+        try { json = JSON.parse(text); } catch {}
         return { status: r.status, json, raw: text.slice(0, 600) };
       }, review.target);
       publishRes = pub;
       if (pub.status !== 200 || !pub.json || pub.json.code !== 200 || !pub.json.data || pub.json.data.approved !== 1) {
-        await ts.finish({ keep: [] });
         return fail('publish-failed', { publish: { status: pub.status, code: pub.json && pub.json.code, msg: pub.json && pub.json.msg, raw: pub.raw } });
       }
     }
-    await ts.finish({ keep: [] });
     write({
       ok: true,
       assetId,
@@ -215,50 +154,54 @@ const fail = (step, extra) => { write({ ok: false, step, ...(extra || {}) }); re
   }
 })();
 `;
-  try {
-    execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout: 300000 });
-  } catch (e) {
-    return { ok: false, step: 'ego-browser', error: e.message };
-  }
-  if (!existsSync(resultPath)) return { ok: false, step: 'no-result' };
-  return JSON.parse(readFileSync(resultPath, 'utf8'));
+  return executeBrowserScript(script, resultPath, 300000);
 }
 
-/**
- * 核对用户端「桥接扩展安装包」页是否已显示目标版本（链 C 生效验证）。
- *
- * @param {object} o
- * @param {string} o.version
- * @param {string} [o.resultPath]
- */
-export function verifyTenantExtensionPage({ version, resultPath = '/tmp/hivebridge-tenant-page.json' }) {
-  if (existsSync(resultPath)) rmSync(resultPath);
+export function verifyTenantExtensionPage({ version, resultPath }) {
+  resultPath ||= join(mkdtempSync(join(tmpdir(), 'hivebridge-tenant-page-')), 'result.json');
+  if (existsSync(resultPath)) return { ok: false, step: 'result-exists' };
   const script = `
-const fs = require('node:fs');
+const fs = await import('node:fs');
 const RESULT = ${JSON.stringify(resultPath)};
 const V = ${JSON.stringify(version)};
-const write = (o) => fs.writeFileSync(RESULT, JSON.stringify(o));
+let spaceId;
+const write = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...o, spaceId }), { flag: 'wx', mode: 0o600 });
 (async () => {
   try {
     const ts = await taskSpace('hivemtk-online');
-    const p = await ts.page('p1');
+    spaceId = ts.spaceId;
+    const p = ts.page('p1');
     await p.goto(${JSON.stringify(TENANT_PAGE_URL)});
-    await p.waitForTimeout(3200);
+    await p.waitForFunction(() => /桥接|扩展|登录/.test(document.body?.innerText || ''), undefined, { timeout: 20000 });
+    const snapshot = await p.snapshot({ scope: 'full_page' });
     const r = await p.evaluate(() => document.body.innerText.replace(/\\s+/g, ' ').slice(0, 1200));
     const hasVersion = new RegExp('v?' + V.replace(/\\./g, '\\\\.')).test(r);
     const offline = /未接入平台|尚未上架/.test(r);
-    write({ ok: hasVersion && !offline, version: V, hasVersion, offline, text: r });
-    await ts.finish({ keep: [] });
+    write({ ok: hasVersion && !offline, version: V, hasVersion, offline, text: r, snapshot });
   } catch (e) {
     write({ ok: false, step: 'exception', error: String((e && e.stack) || e) });
   }
 })();
 `;
+  return executeBrowserScript(script, resultPath, 180000);
+}
+
+function executeBrowserScript(script, resultPath, timeout) {
   try {
-    execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout: 180000 });
-  } catch (e) {
-    return { ok: false, step: 'ego-browser', error: e.message };
+    execFileSync('ego-browser', ['nodejs', '-e', script], { stdio: 'inherit', timeout });
+  } catch (error) {
+    return { ok: false, step: 'ego-browser', error: error.message };
   }
   if (!existsSync(resultPath)) return { ok: false, step: 'no-result' };
-  return JSON.parse(readFileSync(resultPath, 'utf8'));
+  let result;
+  try { result = JSON.parse(readFileSync(resultPath, 'utf8')); }
+  catch { return { ok: false, step: 'invalid-result' }; }
+  if (!result.ok) return result;
+  if (!Number.isInteger(result.spaceId)) return { ...result, ok: false, step: 'invalid-space' };
+  try {
+    execFileSync('ego-browser', ['nodejs', '-e', `const task = await taskSpace(${result.spaceId}); await task.finish({ keep: [] });`], { stdio: 'inherit', timeout: 30000 });
+  } catch (error) {
+    return { ...result, ok: false, step: 'cleanup', error: error.message };
+  }
+  return result;
 }
