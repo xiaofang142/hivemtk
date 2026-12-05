@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       const wrapper = `
         import fs from 'node:fs';
         const fixture = ${JSON.stringify(calls.runtime)};
-        let current = fixture.items;
+        let current = fixture.delayedTarget ? [] : fixture.items;
         const record = (event) => {
           const entries = fs.existsSync(fixture.eventsPath) ? JSON.parse(fs.readFileSync(fixture.eventsPath, 'utf8')) : [];
           entries.push(event);
@@ -23,6 +23,7 @@ vi.mock('node:child_process', async (importOriginal) => {
         };
         const itemNode = (item) => ({
           id: item.id,
+          data: { id: item.id, name: item.name, location: item.location || 'UNPACKED', path: item.path ?? fixture.loadDir },
           getClientRects: () => [{}],
           shadowRoot: { querySelector: (selector) => {
             if (selector === '#name') return { textContent: item.name };
@@ -51,6 +52,9 @@ vi.mock('node:child_process', async (importOriginal) => {
               goto: async (url) => record({ type: 'goto', url }),
               waitForFunction: async (fn, arg) => {
                 if (fixture.waitFailure && current === fixture.afterItems) throw new Error(fixture.waitFailure);
+                if (fixture.delayedTarget && current.length === 0 && !await fn(arg)) {
+                  record({ type: 'target-arrived' }); current = fixture.items;
+                }
                 if (await fn(arg)) return true;
                 const error = new Error('page.waitForFunction: Timeout 20000ms exceeded');
                 error.name = 'TimeoutError';
@@ -79,6 +83,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       `;
       const run = actual.spawnSync(process.execPath, ['--input-type=module', '-e', wrapper], { encoding: 'utf8' });
       if (run.status !== 0) throw new Error(run.stderr || `mocked browser script exited ${run.status}`);
+      if (calls.runtime?.runtimeFailsAfterResult) throw new Error('synthetic runtime failed after writing evidence');
     }),
   };
 });
@@ -92,16 +97,80 @@ const item = (version = '1.3.8', options = {}) => ({ name: NAME, version, id: ID
 
 beforeEach(() => { calls.scripts = []; calls.runtime = null; });
 
-function runBrowser({ items = [item()], afterItems = [item('1.3.9')], extensionId = ID, clickFails = false, finishFails = false, waitFailure = '', afterSnapshotFails = false } = {}) {
+function runBrowser({ items = [item()], afterItems = [item('1.3.9')], extensionId = ID, clickFails = false, finishFails = false, waitFailure = '', afterSnapshotFails = false, verifyOnly = false, delayedTarget = false, directoryAlias = false, runtimeFailsAfterResult = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bridge-reload-test-'));
   const resultPath = join(directory, 'result.json');
   const eventsPath = join(directory, 'events.json');
-  calls.runtime = { items, afterItems, extensionId, eventsPath, clickFails, finishFails, waitFailure, afterSnapshotFails };
-  const result = reloadExtension({ name: NAME, expectVersion: '1.3.9', extensionId, resultPath });
+  const loadDir = directoryAlias ? join(directory, 'alias') : directory;
+  if (directoryAlias) symlinkSync(directory, loadDir, 'dir');
+  calls.runtime = { items, afterItems, extensionId, eventsPath, clickFails, finishFails, waitFailure, afterSnapshotFails, delayedTarget, runtimeFailsAfterResult, loadDir: directory };
+  const result = reloadExtension({ name: NAME, expectVersion: verifyOnly ? '1.3.8' : '1.3.9', extensionId, resultPath, verifyOnly, loadDir });
   return { result, events: existsSync(eventsPath) ? JSON.parse(readFileSync(eventsPath, 'utf8')) : [] };
 }
 
 describe('reloadExtension explicit browser actions', () => {
+  it('waits for the exact target card when the container arrives before the target', () => {
+    const { result, events } = runBrowser({ delayedTarget: true });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(events.some(event => event.type === 'target-arrived')).toBe(true);
+    expect(events.filter(event => event.type === 'click')).toHaveLength(1);
+  });
+
+  it('binds the explicit target to its canonical unpacked directory without clicking during preflight', () => {
+    const { result, events } = runBrowser({ verifyOnly: true });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.extensionId).toBe(ID);
+    expect(result.loadDir).toBeTruthy();
+    expect(result.beforeSnapshot).toContain(ID);
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
+  it('compares canonical directories when the requested load path is a symlink', () => {
+    const { result, events } = runBrowser({ verifyOnly: true, directoryAlias: true });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.loadDir).toBe(realpathSync(calls.runtime.loadDir));
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
+  it('rejects the same name and version bound to another existing directory', () => {
+    const otherDirectory = mkdtempSync(join(tmpdir(), 'bridge-other-loaded-'));
+    const { result, events } = runBrowser({ verifyOnly: true, items: [item('1.3.8', { path: otherDirectory })] });
+    expect(result).toMatchObject({ ok: false, reason: 'load-directory-mismatch' });
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
+  it.each([
+    { path: '/synthetic/another-loaded-directory', reason: 'load-directory-mismatch' },
+    { path: '', reason: 'load-path-unavailable' },
+    { path: 'relative/directory', reason: 'load-path-unavailable' },
+    { location: 'FROM_STORE', reason: 'not-unpacked' },
+  ])('rejects an unbound target during read-only preflight: $reason', ({ reason, ...properties }) => {
+    const { result, events } = runBrowser({ verifyOnly: true, items: [item('1.3.8', properties)] });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe(reason);
+    expect(events.some(event => event.type === 'click' || event.type === 'finish')).toBe(false);
+  });
+
+  it('returns the private result evidence path with the original failure', () => {
+    const { result } = runBrowser({ afterItems: [item()], afterSnapshotFails: true });
+    expect(result.ok).toBe(false);
+    expect(result.resultPath).toBeTruthy();
+    const stored = JSON.parse(readFileSync(result.resultPath, 'utf8'));
+    expect(stored.waitError).toBe(result.waitError);
+    expect(stored.beforeSnapshot).toBe(result.beforeSnapshot);
+  });
+
+  it('preserves written evidence when the browser runtime subsequently fails', () => {
+    const { result, events } = runBrowser({ afterItems: [item()], afterSnapshotFails: true, runtimeFailsAfterResult: true });
+    expect(result).toMatchObject({ ok: false, step: 'ego-browser', error: 'synthetic after snapshot failed' });
+    expect(result.executionError).toContain('runtime failed after writing evidence');
+    expect(result.waitError).toContain('Timeout 20000ms exceeded');
+    expect(result.beforeSnapshot).toContain(ID);
+    expect(JSON.parse(readFileSync(result.resultPath, 'utf8')).waitError).toBe(result.waitError);
+    expect(events.filter(event => event.type === 'click')).toHaveLength(1);
+    expect(events.some(event => event.type === 'finish')).toBe(false);
+  });
+
   it('reads a snapshot, clicks one exact extension ID and verifies its version before finishing separately', () => {
     const { result, events } = runBrowser();
     expect(result.ok, JSON.stringify(result)).toBe(true);

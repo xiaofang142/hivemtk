@@ -9,7 +9,7 @@ const extensionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const otherExtensionId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const extensionName = '合成扩展安装入口';
 
-function fixture({ installed = true, configId, browserFailure = '', reloadFails = false } = {}) {
+function fixture({ installed = true, configId, browserFailure = '', reloadFails = false, targetFailure = '', malformedConfig = false, fixedTime = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bridge-install-browser-'));
   const root = join(directory, 'bridge');
   const loadDir = join(directory, 'loaded');
@@ -28,7 +28,7 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
     mkdirSync(loadDir);
     writeFileSync(join(loadDir, 'manifest.json'), JSON.stringify(oldManifest));
   }
-  writeFileSync(join(home, '.hivebridge-publish.json'), JSON.stringify({ loadDir, ...(configId ? { extensionId: configId } : {}) }));
+  writeFileSync(join(home, '.hivebridge-publish.json'), malformedConfig ? '{invalid' : JSON.stringify({ loadDir, ...(configId ? { extensionId: configId } : {}) }));
   writeFileSync(join(root, 'scripts/lib/ego-browser.mjs'), `
     import fs from 'node:fs';
     const record = (event) => {
@@ -37,8 +37,18 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
       events.push(event); fs.writeFileSync(path, JSON.stringify(events));
     };
     export function reloadExtension(options) {
+      if (options.verifyOnly) {
+        record({ type: 'preflight', options });
+        const unchanged = JSON.parse(fs.readFileSync(${JSON.stringify(join(loadDir, 'manifest.json'))}, 'utf8')).version === '1.3.6';
+        if (!unchanged) throw new Error('preflight ran after installation');
+        return ${JSON.stringify(targetFailure ? { ok: false, step: 'target-binding', reason: targetFailure, beforeSnapshot: 'synthetic preflight evidence' } : { ok: true })};
+      }
       record({ type: 'reload', options });
-      return ${JSON.stringify(reloadFails ? { ok: false, step: 'synthetic-reload-failure' } : { ok: true, version: manifest.version })};
+      return ${JSON.stringify(reloadFails ? {
+    ok: false, step: 'synthetic-reload-failure', error: 'synthetic snapshot failure',
+    waitError: 'original Timeout 20000ms exceeded', beforeSnapshot: 'before evidence preserved',
+    afterSnapshot: 'after evidence preserved', reason: 'synthetic-reason', resultPath: '/synthetic/private/result.json',
+  } : { ok: true, version: manifest.version })};
     }
     export async function tryLoadUnpacked(options) {
       record({ type: 'manual', options });
@@ -112,24 +122,144 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
     };
     import('data:text/javascript;base64,' + Buffer.from(process.argv.at(-1)).toString('base64')).catch(error => { console.error(error); process.exitCode = 1; });
   `);
-  const run = (script, args = [], env = {}) => spawnSync(process.execPath, [join(root, 'scripts', script), ...args], {
+  const clockPath = join(directory, 'clock.mjs');
+  if (fixedTime) writeFileSync(clockPath, `
+    const OriginalDate = Date;
+    globalThis.Date = class extends OriginalDate {
+      constructor(...args) { super(...(args.length ? args : ['2026-12-06T00:00:00.000Z'])); }
+      static now() { return OriginalDate.parse('2026-12-06T00:00:00.000Z'); }
+    };
+  `);
+  const run = (script, args = [], env = {}) => spawnSync(process.execPath, [...(fixedTime ? ['--import', clockPath] : []), join(root, 'scripts', script), ...args], {
     cwd: root, encoding: 'utf8', timeout: 15000,
     env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, HIVEBRIDGE_LOAD_DIR: loadDir, HIVEBRIDGE_EXTENSION_ID: '', BRIDGE_ONLINE_SERVER: '', ...env },
   });
   const events = () => existsSync(eventsPath) ? JSON.parse(readFileSync(eventsPath, 'utf8')) : [];
   const backups = () => readdirSync(directory).filter(path => path.startsWith('hivebridge-rollback-'));
-  return { root, loadDir, sourceDir, run, events, backups };
+  return { directory, root, loadDir, sourceDir, run, events, backups };
 }
 
 describe('extension install and publish browser boundaries', () => {
-  it.each(['zip', 'dir'])('installs the explicit local %s source without invoking a browser', (kind) => {
+  it('preserves every historical publisher backup after a bound preflight', () => {
+    const f = fixture({ configId: extensionId });
+    writeFileSync(join(f.loadDir, 'old-evidence.txt'), 'original installed evidence');
+    const historical = Array.from({ length: 7 }, (_, index) => `hivebridge-rollback-v1.0.${index}-old`);
+    for (const backup of historical) {
+      mkdirSync(join(f.directory, backup));
+      writeFileSync(join(f.directory, backup, 'evidence.txt'), backup);
+    }
+    const result = f.run('publish.mjs', ['--skip-build']);
+    expect(result.status, result.stderr).toBe(0);
+    for (const backup of historical) expect(readFileSync(join(f.directory, backup, 'evidence.txt'), 'utf8')).toBe(backup);
+    const created = f.backups().filter(backup => !historical.includes(backup));
+    expect(created).toHaveLength(1);
+    expect(readFileSync(join(f.directory, created[0], 'old-evidence.txt'), 'utf8')).toBe('original installed evidence');
+    expect(f.events().map(event => event.type)).toEqual(['preflight', 'rsync']);
+  });
+
+  it('refuses a colliding publisher backup without merging evidence or synchronizing', () => {
+    const f = fixture({ configId: extensionId, fixedTime: true });
+    const backup = join(f.directory, 'hivebridge-rollback-v1.3.6-2026-12-06_00-00-00');
+    mkdirSync(backup);
+    writeFileSync(join(backup, 'evidence.txt'), 'previous independent backup');
+    const result = f.run('publish.mjs', ['--skip-build']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('不能创建独立备份');
+    expect(readFileSync(join(backup, 'evidence.txt'), 'utf8')).toBe('previous independent backup');
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it('keeps publisher dry runs and invalid artifacts free of installation writes', () => {
+    const f = fixture({ configId: extensionId });
+    const dry = f.run('publish.mjs', ['--skip-build', '--dry-run']);
+    expect(dry.status, dry.stderr).toBe(0);
+    expect(f.events()).toEqual([]);
+    writeFileSync(join(f.root, 'dist/manifest.json'), JSON.stringify({ name: extensionName, version: '1.3.5' }));
+    const invalid = f.run('publish.mjs', ['--skip-build']);
+    expect(invalid.status).not.toBe(0);
+    expect(invalid.stderr).toContain('产物校验未通过');
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+  });
+
+  it.each(['install-extension.mjs', 'publish.mjs'])('requires a bound identity even when %s will not reload', (script) => {
+    const f = fixture();
+    const args = script === 'publish.mjs' ? ['--skip-build'] : ['--dir', f.sourceDir, '--no-reload'];
+    const result = f.run(script, args);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('HIVEBRIDGE_EXTENSION_ID');
+    expect(f.events()).toEqual([]);
+    expect(f.backups()).toEqual([]);
+  });
+
+  it('does not advise another reload after an unknown publisher result', () => {
+    const f = fixture({ configId: extensionId, reloadFails: true });
+    const result = f.run('publish.mjs', ['--skip-build', '--reload']);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).not.toMatch(/点「重新加载」/);
+    expect(f.events().filter(event => event.type === 'reload')).toHaveLength(1);
+  });
+
+  it.each(['install-extension.mjs', 'publish.mjs'])('preserves complete helper failure evidence at the %s entry', (script) => {
+    const f = fixture({ configId: extensionId, reloadFails: true });
+    const args = script === 'publish.mjs' ? ['--skip-build', '--reload'] : ['--dir', f.sourceDir];
+    const result = f.run(script, args);
+    expect(result.status).not.toBe(0);
+    for (const text of ['original Timeout 20000ms exceeded', 'before evidence preserved', 'after evidence preserved', 'synthetic-reason', '/synthetic/private/result.json']) {
+      expect(result.stderr).toContain(text);
+    }
+    expect(f.events().filter(event => event.type === 'reload')).toHaveLength(1);
+    expect(f.events().some(event => event.type === 'finish')).toBe(false);
+  });
+
+  it.each(['item-not-found', 'name-mismatch', 'load-directory-mismatch', 'load-path-unavailable'])('rejects %s in a read-only preflight before installer writes', (targetFailure) => {
+    const f = fixture({ configId: extensionId, targetFailure });
+    const result = f.run('install-extension.mjs', ['--dir', f.sourceDir]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(targetFailure);
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it.each(['item-not-found', 'name-mismatch', 'load-directory-mismatch', 'load-path-unavailable'])('rejects %s in a read-only preflight before publisher writes', (targetFailure) => {
+    const f = fixture({ configId: extensionId, targetFailure });
+    const result = f.run('publish.mjs', ['--skip-build', '--reload']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(targetFailure);
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it.each(['install-extension.mjs', 'publish.mjs'])('keeps read-only preflight mandatory when reload is disabled in %s', (script) => {
+    const f = fixture({ configId: extensionId, targetFailure: 'load-directory-mismatch' });
+    const args = script === 'publish.mjs' ? ['--skip-build'] : ['--dir', f.sourceDir, '--no-reload'];
+    const result = f.run(script, args);
+    expect(result.status).not.toBe(0);
+    expect(f.events().map(event => event.type)).toEqual(['preflight']);
+    expect(f.backups()).toEqual([]);
+    expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.6');
+  });
+
+  it.each(['install-extension.mjs', 'publish.mjs'])('ignores malformed unused fallback with complete environment in %s', (script) => {
+    const f = fixture({ malformedConfig: true });
+    const args = script === 'publish.mjs' ? ['--skip-build', '--reload'] : ['--dir', f.sourceDir];
+    const result = f.run(script, args, { HIVEBRIDGE_EXTENSION_ID: extensionId });
+    expect(result.status, result.stderr).toBe(0);
+    expect(f.events().find(event => event.type === 'reload')?.options.extensionId).toBe(extensionId);
+  });
+
+  it.each(['zip', 'dir'])('installs the explicit local %s source after read-only preflight without reloading', (kind) => {
     const f = fixture({ configId: extensionId });
     const path = kind === 'zip' ? join(f.root, 'release/hivebridge-1.3.7.zip') : f.sourceDir;
     const result = f.run('install-extension.mjs', [`--${kind}`, path, '--no-reload']);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(readFileSync(join(f.loadDir, 'manifest.json'), 'utf8')).version).toBe('1.3.7');
     expect(f.backups()).toHaveLength(1);
-    expect(f.events().map(event => event.type)).toEqual(['rsync']);
+    expect(f.events().map(event => event.type)).toEqual(['preflight', 'rsync']);
+    expect(f.events()[0].options).toMatchObject({ extensionId, loadDir: f.loadDir, verifyOnly: true });
   });
 
   it.each([

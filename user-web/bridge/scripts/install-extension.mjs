@@ -32,7 +32,7 @@ const extName = manifest.name;
 
 const cfgPath = resolve(homedir(), '.hivebridge-publish.json');
 let config = {};
-if (existsSync(cfgPath)) {
+if ((!process.env.HIVEBRIDGE_LOAD_DIR || !process.env.HIVEBRIDGE_EXTENSION_ID) && existsSync(cfgPath)) {
   try { config = JSON.parse(readFileSync(cfgPath, 'utf8')); }
   catch (error) { fail(`读取 ${cfgPath} 失败：${error.message}`); }
 }
@@ -44,7 +44,7 @@ const alreadyLoaded = existsSync(resolve(loadDir, 'manifest.json'));
 if (alreadyLoaded) {
   const installedManifest = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8'));
   if (installedManifest.name !== extName) fail('目标目录的 manifest.name 不一致，拒绝覆盖其他扩展');
-  if (!opt.noReload && !/^[a-p]{32}$/.test(extensionId)) fail(`重载需要有效的 HIVEBRIDGE_EXTENSION_ID 或 ${cfgPath} 的 extensionId`);
+  if (!opt.dryRun && !/^[a-p]{32}$/.test(extensionId)) fail(`更新需要有效的 HIVEBRIDGE_EXTENSION_ID 或 ${cfgPath} 的 extensionId`);
 }
 log(`==> 目标加载目录：${loadDir}`);
 log(`==> 该目录${alreadyLoaded ? '包含扩展文件（覆盖更新后按明确 ID 重载）' : '没有扩展文件（首次加载需人工确认）'}`);
@@ -164,6 +164,12 @@ if (source.kind === 'zip') {
   log(`\n==> [2/4] 跳过解压（已是目录）`);
 }
 
+if (alreadyLoaded && !opt.dryRun) {
+  const installedVersion = JSON.parse(readFileSync(resolve(loadDir, 'manifest.json'), 'utf8')).version;
+  const preflight = reloadExtension({ name: extName, expectVersion: installedVersion, extensionId, loadDir, verifyOnly: true });
+  if (!preflight.ok) fail(`安装前身份预检失败，未备份或覆盖加载目录：${JSON.stringify(preflight, null, 2)}`);
+}
+
 log(`\n==> [3/4] 安装到 ${loadDir}`);
 if (opt.dryRun) {
   log('    （dry-run）跳过文件安装');
@@ -201,11 +207,11 @@ if (opt.noReload) {
   log(`\n==> [4/4] 跳过重新加载（--no-reload）。手动收尾：chrome://extensions 搜 HiveBridge -> 点「重新加载」`);
 } else {
   log(`\n==> [4/4] 重新加载扩展（ego-browser）`);
-  const r = reloadExtension({ name: extName, expectVersion: wantVer, extensionId, dryRun: opt.dryRun });
+  const r = reloadExtension({ name: extName, expectVersion: wantVer, extensionId, loadDir, dryRun: opt.dryRun });
   if (opt.dryRun) {
     log('    （dry-run）跳过重载');
   } else if (!r.ok) {
-    fail(`重载未完成（step=${r.step}${r.error ? ` error=${r.error}` : ''}），已保留安装目录与备份，请按扩展 ID 核查`);
+    fail(`重载未完成，已保留安装目录与备份及浏览器证据：${JSON.stringify(r, null, 2)}`);
   } else {
     log(`    ✅ 已重新加载，快照中版本=${r.version || '未读到'}`);
   }

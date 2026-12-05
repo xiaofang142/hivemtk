@@ -47,7 +47,7 @@ if (opt.dryRun) log('   模式：--dry-run（只打印，不动文件）');
 
 let loadDir = process.env.HIVEBRIDGE_LOAD_DIR || '';
 let extensionId = process.env.HIVEBRIDGE_EXTENSION_ID || '';
-if (!loadDir || (opt.reload && !extensionId)) {
+if (!loadDir || !extensionId) {
   const cfgPath = resolve(homedir(), '.hivebridge-publish.json');
   if (existsSync(cfgPath)) {
     try {
@@ -67,7 +67,7 @@ if (!loadDir) {
   );
 }
 loadDir = resolve(loadDir.replace(/^~/, homedir()));
-if (opt.reload && !/^[a-p]{32}$/.test(extensionId)) fail('重载需要有效的 HIVEBRIDGE_EXTENSION_ID 或 ~/.hivebridge-publish.json 的 extensionId');
+if (!opt.dryRun && !/^[a-p]{32}$/.test(extensionId)) fail('更新需要有效的 HIVEBRIDGE_EXTENSION_ID 或 ~/.hivebridge-publish.json 的 extensionId');
 
 if (!existsSync(loadDir)) fail(`加载目录不存在：${loadDir}`);
 const installedManifestPath = resolve(loadDir, 'manifest.json');
@@ -86,6 +86,11 @@ try {
 }
 log(`\n==> 加载目录：${loadDir}`);
 log(`    当前已装版本 v${installedVersion} -> 将安装 v${version}`);
+
+if (!opt.dryRun) {
+  const preflight = reloadExtension({ name: manifest.name, expectVersion: installedVersion, extensionId, loadDir, verifyOnly: true });
+  if (!preflight.ok) fail(`安装前身份预检失败，未备份或覆盖加载目录：${JSON.stringify(preflight, null, 2)}`);
+}
 
 if (!opt.skipBuild) {
   log(`\n==> [1/4] 构建与打包（npm run release）`);
@@ -158,13 +163,10 @@ if (!opt.reload) {
   log(`\n✅ 完成。手动收尾：chrome://extensions 搜 HiveBridge -> 点「重新加载」\n`);
 } else {
   log(`\n==> [4/4] 重新加载扩展（ego-browser）`);
-  const r = reloadExtension({ name: manifest.name, expectVersion: version, extensionId, dryRun: opt.dryRun });
+  const r = reloadExtension({ name: manifest.name, expectVersion: version, extensionId, loadDir, dryRun: opt.dryRun });
   if (!opt.dryRun) {
     if (!r.ok) {
-      fail(
-        `重新加载未完成（step=${r.step}${r.count ? ` count=${r.count}` : ''}${r.error ? ` error=${r.error}` : ''}）。\n` +
-          '   请手动：chrome://extensions 搜 HiveBridge -> 点「重新加载」',
-      );
+      fail(`重新加载未完成，已保留安装目录与备份及浏览器证据：${JSON.stringify(r, null, 2)}`);
     }
     log(`    ✅ 已重新加载，快照中版本=${r.version || '未读到'}`);
   } else {
