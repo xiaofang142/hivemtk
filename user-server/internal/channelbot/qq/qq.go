@@ -27,6 +27,8 @@ const (
 
 var qqMessageMaxLenProvider func() int
 
+var errMessageNotSubmitted = errors.New("qq message not submitted")
+
 func SetQQMessageMaxLenProvider(fn func() int) {
 	if fn != nil {
 		qqMessageMaxLenProvider = fn
@@ -198,7 +200,7 @@ func (c *Client) SendMessageWithReceipts(ctx context.Context, target SendTarget,
 		if err != nil {
 			status := "unknown"
 			var apiErr *core.APIError
-			if errors.As(err, &apiErr) && ((apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 && apiErr.StatusCode != 408 && apiErr.StatusCode != 409) || (apiErr.StatusCode >= 200 && apiErr.StatusCode < 300 && apiErr.Code != "0")) {
+			if errors.Is(err, errMessageNotSubmitted) || (errors.As(err, &apiErr) && ((apiErr.StatusCode >= 400 && apiErr.StatusCode < 500 && apiErr.StatusCode != 408 && apiErr.StatusCode != 409) || (apiErr.StatusCode >= 200 && apiErr.StatusCode < 300 && apiErr.Code != "0"))) {
 				status = "failed"
 			}
 			result.Receipts = append(result.Receipts, MessageReceipt{ArtifactID: artifactID, Status: status, Error: err.Error()})
@@ -240,7 +242,7 @@ func (c *Client) sendSingle(ctx context.Context, target SendTarget, text string,
 	}
 	headers, err := c.authHeaders(ctx)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", errMessageNotSubmitted, err)
 	}
 	body, status, err := c.DoJSON(ctx, "POST", c.apiBase+target.apiPath(), bytes.NewReader(b), headers)
 	if err != nil {

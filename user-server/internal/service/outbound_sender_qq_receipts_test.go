@@ -37,6 +37,10 @@ type qqNativeReceiptHTTP struct {
 	chunkResponses []string
 	chunkStatuses  []int
 	sendCount      int
+	tokenResponses []string
+	tokenStatuses  []int
+	tokenCount     int
+	expectedOrder  []string
 	beforeSend     func() error
 	requests       []string
 	failures       []string
@@ -47,6 +51,12 @@ func (platform *qqNativeReceiptHTTP) RoundTrip(request *http.Request) (*http.Res
 	defer platform.mu.Unlock()
 
 	platform.requests = append(platform.requests, request.Method+" "+request.URL.String())
+	if len(platform.expectedOrder) > 0 {
+		requestIndex := len(platform.requests) - 1
+		if requestIndex >= len(platform.expectedOrder) || platform.requests[requestIndex] != platform.expectedOrder[requestIndex] {
+			platform.failures = append(platform.failures, fmt.Sprintf("认证与消息 HTTP 顺序不符，第 %d 个请求为 %s", requestIndex+1, platform.requests[requestIndex]))
+		}
+	}
 	var payload map[string]any
 	if request.Body != nil {
 		defer request.Body.Close()
@@ -61,10 +71,24 @@ func (platform *qqNativeReceiptHTTP) RoundTrip(request *http.Request) (*http.Res
 	if validRequest {
 		switch request.URL.Path {
 		case "/app/getAppAccessToken":
+			tokenIndex := platform.tokenCount
+			platform.tokenCount++
 			if payload["appId"] != platform.applicationID || payload["clientSecret"] != platform.secret {
 				platform.failures = append(platform.failures, "token 请求未使用当前隔离账号的合成凭据")
 			}
 			responseBody = `{"access_token":"qq-native-receipts-token","expires_in":7200}`
+			if len(platform.tokenResponses) > 0 {
+				if tokenIndex >= len(platform.tokenResponses) {
+					platform.failures = append(platform.failures, "发生未登记的额外 token 请求")
+					responseBody = `{"code":99002,"message":"unexpected isolated token request"}`
+					recorder.WriteHeader(http.StatusBadGateway)
+				} else {
+					responseBody = platform.tokenResponses[tokenIndex]
+					if tokenIndex < len(platform.tokenStatuses) && platform.tokenStatuses[tokenIndex] != 0 {
+						recorder.WriteHeader(platform.tokenStatuses[tokenIndex])
+					}
+				}
+			}
 		case "/v2/users/" + platform.conversationID + "/messages":
 			chunkIndex := platform.sendCount
 			platform.sendCount++
@@ -557,4 +581,150 @@ func TestQQOutboundReceipts_MultipartPreservesEveryReceiptWithoutReplay(t *testi
 			fixture.assertNoRetry(t)
 		})
 	}
+}
+
+func (fixture *qqNativeReceiptFixture) assertHTTPSequence(t *testing.T) {
+	t.Helper()
+	requests, failures := fixture.platform.snapshot()
+	if strings.Join(requests, "\n") != strings.Join(fixture.platform.expectedOrder, "\n") {
+		t.Errorf("认证与消息 HTTP 序列不符，期望 %v，实际 %v", fixture.platform.expectedOrder, requests)
+	}
+	if len(failures) != 0 {
+		t.Errorf("隔离 HTTP 脚本未成立，不能视为业务 RED: %v", failures)
+	}
+}
+
+func TestQQOutboundReceipts_InitialTokenRateLimitQueuesOneSafeRetry(t *testing.T) {
+	suppressedRetryPolling := false
+	dispatchOnce.Do(func() { suppressedRetryPolling = true })
+	if suppressedRetryPolling {
+		t.Cleanup(func() { dispatchOnce = sync.Once{} })
+	}
+	fixture := newQQNativeReceiptFixture(t, "")
+	fixture.platform.tokenResponses = []string{`{"code":100001,"message":"rate limit exceeded"}`}
+	fixture.platform.tokenStatuses = []int{http.StatusOK}
+	fixture.platform.expectedOrder = []string{
+		"POST https://qq-native-receipts.invalid/app/getAppAccessToken",
+	}
+	startedAt := time.Now()
+	sent, sendErr := fixture.send()
+	fixture.assertHTTPSequence(t)
+	if sent || sendErr == nil {
+		t.Errorf("首 token 限流必须在消息 POST 前失败，实际 sent=%v err=%v", sent, sendErr)
+	}
+	channelErr := AsChannelError(sendErr)
+	if channelErr == nil || channelErr.Category != "rate_limited" || !channelErr.Retryable {
+		t.Errorf("首 token 限流必须保留 rate_limited/Retryable=true，实际 %+v", channelErr)
+	}
+	canonical := fixture.canonical(t)
+	fixture.assertSingleCanonical(t, canonical)
+	if canonical.Status != OutboundStatusPending || canonical.Extra["retryable"] != true || canonical.Extra["send_failed_category"] != "rate_limited" {
+		t.Errorf("尚无消息 POST 的 token 限流应保留 pending/retryable，实际 status=%q extra=%+v", canonical.Status, canonical.Extra)
+	}
+	if canonical.PlatformMsgID != "" || canonical.Extra["partial"] == true || canonical.Extra["unknown"] == true {
+		t.Errorf("消息发送前认证失败不得产生原生 ID、partial 或 unknown: %+v", canonical)
+	}
+	for _, receipt := range readOutboundParityReceipts(t, canonical) {
+		if receipt.PlatformMsgID != "" || receipt.Status == OutboundArtifactSent || receipt.Status == OutboundArtifactUnknown {
+			t.Errorf("首 token 失败没有提交消息，不能记录已发或未知回执: %+v", receipt)
+		}
+	}
+	var retries []DelayedOutboundReply
+	if err := fixture.database.WithContext(fixture.ctx).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
+			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID).
+		Order("id").Find(&retries).Error; err != nil {
+		t.Fatalf("读取首 token 限流后的整个隔离会话重试队列失败: %v", err)
+	}
+	if len(retries) != 1 {
+		t.Errorf("首 token 限流应且仅应进入一次安全重试，实际 %d 条: %+v", len(retries), retries)
+	} else {
+		retry := retries[0]
+		if retry.Status != model.DelayedStatusPending || retry.Kind != model.DelayedKindSendRetry || retry.Attempts != 0 {
+			t.Errorf("首次安全重试必须为 pending/send_retry 且 Attempts=0: %+v", retry)
+		}
+		if retry.CorrelationID != fixture.correlationID || retry.Content != fixture.content || retry.SenderID != fixture.source.SenderID || retry.Origin != string(OutboundOriginAI) {
+			t.Errorf("安全重试必须保留原逻辑回复、正文与被动目标身份: %+v", retry)
+		}
+		if retry.HubExtra["correlation_id"] != fixture.correlationID || retry.HubExtra["source_message_id"] != fixture.source.MsgID || retry.HubExtra["channel_msg_id"] != fixture.platform.sourceID {
+			t.Errorf("安全重试不得丢失 correlation、内部来源或原生入站 ID: %+v", retry.HubExtra)
+		}
+		if !strings.Contains(retry.LastError, "100001") || retry.SendAt.Before(startedAt.Add(time.Minute)) {
+			t.Errorf("安全重试必须保留 token 限流原因并退避后调度: %+v", retry)
+		}
+		if retry.SentAt != nil || retry.ClaimToken != "" || retry.ClaimedAt != nil || retry.LeaseUntil != nil {
+			t.Errorf("本用例只检查首次入队，不得已认领或重投消息: %+v", retry)
+		}
+	}
+	fixture.assertHTTPSequence(t)
+}
+
+func TestQQOutboundReceipts_ConfirmedPrefixTokenRefreshFailureIsUnknownWithoutReplay(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	firstNativeID := fixture.nativeID + "-confirmed-prefix"
+	fixture.platform.chunkContents = []string{strings.Repeat("片", qq.QQMessageMaxLenEffective()), "尾"}
+	fixture.content = strings.Join(fixture.platform.chunkContents, "")
+	fixture.platform.tokenResponses = []string{
+		`{"access_token":"qq-native-receipts-token","expires_in":7200}`,
+		`{"code":100001,"message":"rate limit exceeded"}`,
+	}
+	fixture.platform.tokenStatuses = []int{http.StatusOK, http.StatusOK}
+	fixture.platform.chunkResponses = []string{
+		fmt.Sprintf(`{"code":0,"data":{"msg_id":%q}}`, firstNativeID),
+		`{"code":401,"message":"isolated token expired"}`,
+	}
+	fixture.platform.chunkStatuses = []int{http.StatusOK, http.StatusUnauthorized}
+	fixture.platform.expectedOrder = []string{
+		"POST https://qq-native-receipts.invalid/app/getAppAccessToken",
+		"POST https://qq-native-receipts.invalid/v2/users/" + fixture.source.ConversationID + "/messages",
+		"POST https://qq-native-receipts.invalid/v2/users/" + fixture.source.ConversationID + "/messages",
+		"POST https://qq-native-receipts.invalid/app/getAppAccessToken",
+	}
+	sent, sendErr := fixture.send()
+	fixture.assertHTTPSequence(t)
+	canonical := fixture.canonical(t)
+	fixture.assertSingleCanonical(t, canonical)
+	fixture.assertNoRetry(t)
+	if sent || sendErr == nil || canonical.Status != OutboundStatusUnknown || canonical.Extra["partial"] != true || canonical.Extra["unknown"] != true || canonical.Extra["retryable"] != false {
+		t.Errorf("已确认前缀后的 token 刷新失败必须保留 partial/unknown 且禁止整批重试: sent=%v err=%v canonical=%+v", sent, sendErr, canonical)
+	}
+	if canonical.PlatformMsgID != firstNativeID {
+		t.Errorf("后续认证失败不得丢失已确认前缀原生 ID %q: %+v", firstNativeID, canonical)
+	}
+	receipts := readOutboundParityReceipts(t, canonical)
+	if len(receipts) != 2 {
+		t.Errorf("确认首块和实际 POST 后收到 401 的第二块必须各有回执，实际 %+v", receipts)
+	} else {
+		if receipts[0].ArtifactID == "" || receipts[1].ArtifactID == "" || receipts[0].ArtifactID == receipts[1].ArtifactID {
+			t.Errorf("认证刷新失败不得混淆两个分块的稳定身份: %+v", receipts)
+		}
+		if receipts[0].PlatformMsgID != firstNativeID || receipts[0].Status != OutboundArtifactSent {
+			t.Errorf("已确认前缀的成功回执丢失: %+v", receipts[0])
+		}
+		if receipts[1].PlatformMsgID != "" || (receipts[1].Status != OutboundArtifactFailed && receipts[1].Status != OutboundArtifactUnknown) || !strings.Contains(receipts[1].Error, "100001") {
+			t.Errorf("第二块必须独立保留认证刷新失败，不得伪造成功或借用首块 ID: %+v", receipts[1])
+		}
+	}
+	beforeReceipts, err := json.Marshal(receipts)
+	if err != nil {
+		t.Fatalf("保存重入前分块回执快照失败: %v", err)
+	}
+	sent, sendErr = fixture.reenter(t)
+	fixture.assertHTTPSequence(t)
+	if sent || sendErr == nil || !strings.Contains(sendErr.Error(), "unknown") {
+		t.Errorf("新 EventID、同 correlation 的 partial/unknown 必须拒绝重放: sent=%v err=%v", sent, sendErr)
+	}
+	after := fixture.canonical(t)
+	if after.ID != canonical.ID || after.Status != OutboundStatusUnknown || after.PlatformMsgID != firstNativeID || after.Extra["partial"] != true || after.Extra["unknown"] != true || after.Extra["retryable"] != false {
+		t.Errorf("重入不得改变前缀确认事实或 unknown 终态: before=%+v after=%+v", canonical, after)
+	}
+	afterReceipts, err := json.Marshal(readOutboundParityReceipts(t, after))
+	if err != nil {
+		t.Fatalf("读取重入后分块回执快照失败: %v", err)
+	}
+	if string(afterReceipts) != string(beforeReceipts) {
+		t.Errorf("禁止重放时必须原样保留全部 artifact 身份和回执: before=%s after=%s", beforeReceipts, afterReceipts)
+	}
+	fixture.assertSingleCanonical(t, after)
+	fixture.assertNoRetry(t)
 }
