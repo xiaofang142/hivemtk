@@ -1,8 +1,5 @@
 package service
 
-// reach_pipeline_ratelimit.go 频控与配额：令牌桶（进程内）、每日配额（Redis 优先、
-// 进程内降级）、单用户频控、全局跨流水线单用户每日上限及配额运维接口。
-
 import (
 	"context"
 	"fmt"
@@ -88,7 +85,6 @@ func (s *ReachPipelineService) checkRateLimit(ctx context.Context, channel, acco
 	return true
 }
 
-// SetRateCache 注入跨实例共享的频控/配额缓存后端（R-5/R-6，通常为 Redis 实现）
 func (s *ReachPipelineService) SetRateCache(c cache.Cache) {
 	s.rateCache = c
 }
@@ -137,7 +133,6 @@ const (
 	perUserLimitCacheTTL = time.Minute
 )
 
-// perUserLimitEntry 是单个租户的配置缓存格。
 type perUserLimitEntry struct {
 	val int
 	at  time.Time
@@ -179,8 +174,6 @@ func (s *ReachPipelineService) resolvePerUserLimit(ctx context.Context, configur
 	return val
 }
 
-// dailyQuotaRedisKey 频控键带租户前缀：渠道名与日期在每个租户都相同，
-// 不分区就会让 A 租户消耗掉 B 租户的当日额度。
 func dailyQuotaRedisKey(ctx context.Context, channel, day string) string {
 	return fmt.Sprintf("reach:t%d:dailyquota:%s:%s", tenantScopeID(ctx), channel, day)
 }
@@ -191,7 +184,6 @@ func nextCSTMidnight(t time.Time) time.Duration {
 	return mid.Sub(local)
 }
 
-// ConsumeDailyQuota 手动消耗每日配额
 func (s *ReachPipelineService) ConsumeDailyQuota(ctx context.Context, channel string) bool {
 	return s.consumeDailyQuota(ctx, channel, 1)
 }
@@ -296,7 +288,6 @@ func (s *ReachPipelineService) checkPerUser(ctx context.Context, customerID stri
 	return true
 }
 
-// ResetRateLimit 重置限流状态（用于测试或运维）
 func (s *ReachPipelineService) ResetRateLimit(ctx context.Context, channel string) {
 	prefix := fmt.Sprintf("t%d|%s", tenantScopeID(ctx), channel)
 	s.rateMu.Lock()

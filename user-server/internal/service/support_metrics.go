@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// SupportMetricsService 客服支持度量服务（运营后台「指标看板」）。
 type SupportMetricsService interface {
 	Available() bool
 	Collect(ctx context.Context, days int) (*model.SupportMetrics, error)
@@ -18,17 +17,14 @@ type supportMetricsService struct {
 	repo repository.SupportMetricsRepository
 }
 
-// NewSupportMetricsService 构造客服支持度量服务。
 func NewSupportMetricsService(repo repository.SupportMetricsRepository) SupportMetricsService {
 	return &supportMetricsService{repo: repo}
 }
 
-// Available 数据层是否可用。
 func (s *supportMetricsService) Available() bool {
 	return s != nil && s.repo != nil && s.repo.Available()
 }
 
-// Collect 汇总最近 days 天的客服支持度量。
 func (s *supportMetricsService) Collect(ctx context.Context, days int) (*model.SupportMetrics, error) {
 	days = normalizeDays(days)
 	end := time.Now()
@@ -54,7 +50,6 @@ func (s *supportMetricsService) Collect(ctx context.Context, days int) (*model.S
 	}, nil
 }
 
-// normalizeDays 窗口天数钳到 [1,365]，非法值回落到 30。
 func normalizeDays(days int) int {
 	if days <= 0 {
 		return 30
@@ -65,8 +60,6 @@ func normalizeDays(days int) int {
 	return days
 }
 
-// supportRatio 分子/分母的百分比，分母为 0 归 0。
-// 注：包内 intent_metrics.go 已有同名 ratio(int)，此处加前缀避让（构建修复，无行为变更）。
 func supportRatio(num, den int64) float64 {
 	if den <= 0 {
 		return 0
@@ -74,7 +67,6 @@ func supportRatio(num, den int64) float64 {
 	return float64(num) / float64(den) * 100
 }
 
-// avgCount 均值，样本为 0 归 0。
 func avgCount(sum, count int64) float64 {
 	if count <= 0 {
 		return 0

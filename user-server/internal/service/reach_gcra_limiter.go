@@ -13,7 +13,6 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-// RedisGCRARateLimiter 基于 redis_rate 的 GCRA 实现。
 type RedisGCRARateLimiter struct {
 	client  *redis.Client
 	limiter *redis_rate.Limiter
@@ -25,8 +24,6 @@ type RedisGCRARateLimiter struct {
 	retryAfter time.Duration
 }
 
-// NewRedisGCRARateLimiter 构造。client 为 nil 时 panic（调用方保证）；
-// fallback 未传则使用 NewMemorySendRateLimiter。
 func NewRedisGCRARateLimiter(client *redis.Client, fallback SendRateLimiter) *RedisGCRARateLimiter {
 	if fallback == nil {
 		fallback = NewMemorySendRateLimiter()
@@ -40,9 +37,6 @@ func NewRedisGCRARateLimiter(client *redis.Client, fallback SendRateLimiter) *Re
 	}
 }
 
-// Allow 实现 SendRateLimiter。GCRA：突发 burst 一次性放行后按 1/qps 平滑补充。
-// redis_rate 不支持"多 key 混合 QPS+DailyQuota"，日配额层维持自研（D14 决策 ②），
-// 本层只处理 QPS/Burst。
 func (l *RedisGCRARateLimiter) Allow(ctx context.Context, key string, limit RateLimitSpec) bool {
 	if limit.QPS <= 0 && limit.Burst <= 0 {
 		return true
@@ -69,8 +63,6 @@ func (l *RedisGCRARateLimiter) Allow(ctx context.Context, key string, limit Rate
 	return res.Allowed > 0
 }
 
-// Reset 清除指定 key 的 GCRA 状态（对应 MemorySendRateLimiter.Reset）。
-// redis_rate 内部 key 前缀为 "rate:"（v10 redisPrefix）。
 func (l *RedisGCRARateLimiter) Reset(ctx context.Context, key string) {
 	_ = l.client.Del(ctx, "rate:"+key).Err()
 }
