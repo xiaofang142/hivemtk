@@ -1,6 +1,5 @@
 package service
 
-// EmotionType 客户情绪类型
 type EmotionType string
 
 const (
@@ -28,8 +27,6 @@ var emotionKeywords = struct {
 	},
 }
 
-// ClassifyEmotion 情感分类，优先级：愤怒 > 焦虑 > 满意 > 中性。
-// 复用 N-2 否定窗口匹配（如"不用退款了""不用着急"均不触发对应情绪层）。
 func ClassifyEmotion(content string) EmotionType {
 	if matchKeywords(content, emotionKeywords.Anger) {
 		return EmotionAnger
@@ -43,17 +40,12 @@ func ClassifyEmotion(content string) EmotionType {
 	return EmotionNeutral
 }
 
-// EmotionStrategy 情感对应的编排策略
 type EmotionStrategy struct {
-	// TransferToHuman 是否升级人工（仅愤怒层）
 	TransferToHuman bool
-	// TransferReason 转人工原因标签（TransferToHuman=true 时非空）
-	TransferReason string
-	// ReplyHint 注入销售引擎 prompt 的回复策略提示（焦虑=进度可视化 / 满意=裂变引导）
-	ReplyHint string
+	TransferReason  string
+	ReplyHint       string
 }
 
-// StrategyForEmotion 返回情感对应的编排策略
 func StrategyForEmotion(e EmotionType) EmotionStrategy {
 	switch e {
 	case EmotionAnger:
