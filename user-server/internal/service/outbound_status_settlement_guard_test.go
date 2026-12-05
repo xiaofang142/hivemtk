@@ -10,44 +10,25 @@ import (
 	"testing"
 )
 
-// 出站行的状态由「谁投的、投没投成」这一侧决定，而不是靠事后补写：
-//   - 直接投递渠道（telegram / feishu / whatsapp / qq / email）：调用平台发送 API 成功之后
-//     才写 message_hub，所以落库那一刻就是终态 delivered；留在 pending 会让任何按
-//     status='delivered' 统计的口径（如 monitor 的出站送达计数）永远看不见这批真发出去的消息。
-//   - 桥接渠道（douyin 等五家）：pending 是「等扩展来认领」的工作队列状态，行由 outbox ack 收口，
-//     写入时绝不能预置终态。
-//   - 先落库后发送的渠道：必须留 pending，否则发送被跳过/失败时行已被谎称送达。
-//
-// 本守卫按「函数」而不是按「行号」认站点，改行号不会让它误判；把某个站点的 Status 摘掉、
-// 或给先落库后发送的渠道预置终态，都会当场红。
-
 type pushSite struct {
 	file     string
 	recvType string
 	fn       string
 }
 
-// settledSites 发送已确认成功后才落库的出站站点，PushMessageRequest 必须声明 delivered。
 var settledSites = []pushSite{
 	{"feishu.go", "FeishuIntegrationService", "sendMessageTypedEx"},
 	{"feishu.go", "TelegramIntegrationService", "SendMessageWithReceipt"},
 
 	{"feishu.go", "WhatsAppCloudIntegrationService", "sendMessageWithTemplate"},
-	{"qq_account.go", "QQIntegrationService", "SendMessage"},
-	// email 域已拆入 internal/service/email（按域拆包第二刀）：EmailService.Send 经
-	// email.OutboundHubPusher 接缝回调本包适配器（email_compat.go 的 PushEmailOutbound），
-	// PushMessageRequest 字面量随之挪到适配器，站点身份同步改挂这里。
+	{"qq_account.go", "QQIntegrationService", "recordDirectOutbound"},
 	{"email_compat.go", "MessageHubService", "PushEmailOutbound"},
 }
 
-// pendingSites 先落库后发送（且可能被整段跳过）的出站站点，必须不声明状态。
 var pendingSites = []pushSite{
 	{"wecom_integration.go", "WeComIntegrationService", "SendMessage"},
 }
 
-// hubPushLiterals 取出某个函数体里所有 PushMessageRequest 字面量的键值形状。
-//
-// 只认键名与字面量值，不读整棵语法树之外的上下文——站点身份由「函数名 + 方向」确定。
 func hubPushLiterals(decl *ast.FuncDecl) []map[string]string {
 	var out []map[string]string
 	ast.Inspect(decl, func(n ast.Node) bool {
@@ -154,7 +135,6 @@ func TestOutboundStatusSettledAtSendSuccessSites(t *testing.T) {
 		}
 	}
 	for _, site := range pendingSites {
-		// 未声明：字面量里没有 Status 键，exprString 的缺键读回空串。
 		if err := check(site, ""); err != nil {
 			t.Error(err)
 		}
