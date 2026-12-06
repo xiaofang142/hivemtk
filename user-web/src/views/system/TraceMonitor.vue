@@ -179,7 +179,7 @@
                     {{ item.expected || '—' }}
                   </el-descriptions-item>
                   <el-descriptions-item
-                    v-if="item.abnormal || item.error"
+                    v-if="isAbnormal(item)"
                     label="异常"
                   >
                     <span class="err-text">{{ item.error || '异常' }}</span>
@@ -240,7 +240,7 @@
                     <pre class="code-block">{{ fmt(item.turn.output) }}</pre>
                   </el-descriptions-item>
                   <el-descriptions-item
-                    v-if="item.turn.abnormal || item.turn.error"
+                    v-if="isAbnormal(item.turn)"
                     label="异常"
                   >
                     <span class="err-text">{{ item.turn.error || '异常' }}</span>
@@ -280,7 +280,7 @@
                     <pre class="code-block">{{ fmt(item.tool.output) }}</pre>
                   </el-descriptions-item>
                   <el-descriptions-item
-                    v-if="item.tool.abnormal || item.tool.error"
+                    v-if="isAbnormal(item.tool)"
                     label="异常"
                   >
                     <span class="err-text">{{ item.tool.error || '异常' }}</span>
@@ -1062,18 +1062,21 @@ function fmt(v) {
 }
 
 function isAbnormal(sp) {
-  return !!(sp.abnormal || sp.status === 'abnormal' || sp.error)
+  if (sp.error || sp.status === 'abnormal') return true
+  if (!sp.abnormal) return false
+  const output = parseJSON(sp.output, null)
+  return !(sp.status === 'skipped' && typeof sp.abnormal === 'string' && output?.outcome === 'skipped' && output.reason === sp.abnormal)
 }
 
 function statusType(sp) {
-  if (sp.abnormal || sp.status === 'abnormal' || sp.error) return 'danger'
+  if (isAbnormal(sp)) return 'danger'
   if (sp.status === 'failed') return 'warning'
   if (sp.status === 'skipped') return 'info'
   return 'success'
 }
 
 function statusText(sp) {
-  if (sp.abnormal || sp.status === 'abnormal' || sp.error) return '异常'
+  if (isAbnormal(sp)) return '异常'
   if (sp.status === 'failed') return '失败'
   if (sp.status === 'skipped') return t('traceObservationSkipped')
   return '正常'
@@ -1164,23 +1167,23 @@ function openTrace(row) {
 }
 
 async function loadHealth() {
-  try { health.value = await monitorApi.health() } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { health.value = await monitorApi.health() } catch { return }
 }
 async function loadNodeHealth() {
   try {
     const res = await monitorApi.nodeHealth()
     nodeRows.value = res.nodes || []
     nodeWindow.value = res.window || ''
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch { return }
 }
 async function loadLatency() {
-  try { latencyRows.value = await monitorApi.latency() } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { latencyRows.value = await monitorApi.latency() } catch { return }
 }
 async function loadTraces() {
-  try { traceRows.value = await monitorApi.traces({ limit: 50 }) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { traceRows.value = await monitorApi.traces({ limit: 50 }) } catch { return }
 }
 async function loadAnomalies() {
-  try { anomaly.value = await monitorApi.anomalies() } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { anomaly.value = await monitorApi.anomalies() } catch { return }
 }
 
 function parseJSON(v, fallback) {
@@ -1208,10 +1211,10 @@ function scoreType(s) {
   return 'warning'
 }
 async function loadEvalLogs() {
-  try { evalLogs.value = await monitorApi.evalLogs({ limit: 50 }) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { evalLogs.value = await monitorApi.evalLogs({ limit: 50 }) } catch { return }
 }
 async function loadWeights() {
-  try { weights.value = await monitorApi.knowledgeWeights({ limit: 50 }) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { weights.value = await monitorApi.knowledgeWeights({ limit: 50 }) } catch { return }
 }
 async function refreshLearn() {
   await Promise.all([loadEvalLogs(), loadWeights()])
