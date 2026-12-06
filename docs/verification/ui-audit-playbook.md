@@ -165,3 +165,54 @@ C 轮只做"加载观察 + 只读点击"；D 轮追加**数据正确性**核对�
 - C 轮 280 行中 267 行是**批量导航基线证据**（"逐条显式导航 + 只读元素点击；0 cerr/0 非2xx"的模板文字），它证明整站无加载级错误，但**不能当作逐元素操作证据**；具体元素与数据的证据以 D 轮带 API 数值/具体交互对象的条目为准。
 - 表单页写操作一律不提交；深链 `:id` 用列表真实 id 复验，不存在的 id 返回 404 属 fail-closed 降级。
 - 当前本地 8204 实例 `TENANT_MODE=off / edition=opensource`（`.env` 被并行会话改过），渠道下拉为空是版本过滤设计内；线上是 SaaS 租户 18。
+
+## 7. E 轮全量复测（2026-12-06，280 条全覆盖）
+
+### 环境差异（本轮踩过的坑，复跑前先读）
+
+- 后端**不要**依赖主工作树的 `mtk-user-server-dev` 容器：该树被并行会话持续改写，air 反复编译失败会让整轮测试断在 502。改用独立工作树 + 独立端口：
+  ```bash
+  git worktree add ~/worktrees/hivemtk-uit-YYYYMMDD -b fix/uit-YYYYMMDD <已验证主干SHA>
+  cd ~/worktrees/hivemtk-uit-YYYYMMDD/user-server
+  GOPROXY=off go build -o /tmp/user-server-uit ./cmd/api
+  PORT=8205 DB_HOST=127.0.0.1 DB_PORT=8202 REDIS_HOST=127.0.0.1 REDIS_PORT=8203 \
+  HTTP_PROXY= HTTPS_PROXY= http_proxy= https_proxy= exec /tmp/user-server-uit
+  ```
+  前端用 `USER_SERVER_PORT=8205 npm run dev` 指向它（vite 代理 `localhost:8205`，后端必须双栈监听，故不要设 `SERVER_HOST`）。
+- 容器内的 `.env` 带宿主机代理 `HTTP_PROXY=127.0.0.1:7898`，容器/独立进程里不可达会让 `go mod` 与 LLM 出站全挂：启动前显式清空四个代理变量。
+- 模块闸：`tenant_modules` 里 `geo`/`analytics`/`browser-automation` 默认 `disabled`，其下 60+ 路由全被重定向到 `/module-market`。要真正点验这些页面须先置 `active`（**收尾记得还原**）。
+- 登录：`uit_admin` 口令可用 `test1234`（由本轮重置为 bcrypt(`test1234`)）；也可 `USER_JWT_SECRET=<.env 里的 JWT_SECRET> go run ./cmd/minttoken` 铸 JWT 后注入 `hmtk_token` cookie + `localStorage.user_info`。**只读 `JWT_SECRET` 铸不出可用令牌**，会拿到 401。
+
+### 单页判定脚本（本轮实际使用，可直接复用）
+
+`/tmp` 下的顺序点验脚本模型（每批 10 条、逐条独立导航与点击）：导航 → 关闭安全告警打断层 → 枚举 `.el-main` 内可见 `button/[role=button]/[role=tab]/.el-tabs__item/.el-radio-button__inner/.el-checkbox__input` → 逐个点击（危险词只开确认框后取消）→ 捕获 popup 自关 → 采集 `Runtime.exceptionThrown` / `console.error` / `Network.responseReceived>=400` → 每条输出一行 JSON。
+要点：`page.waitForEvent("popup")` 必须在点击**前**武装且**每个页面同时只允许一个**（并发武装两个等待器会报 `already has an active download wait` 并让后续点击全失败）。
+
+### 已定性的设计内非 2xx（E 轮新增，不要误判）
+
+| 路由 / 接口 | 非 2xx | 判定 |
+|---|---|---|
+| `/browser-automation/tasks` `POST …/:id/run` | 409 `BROWSER_HOST_OFFLINE_8001` | 本机 Chrome 未连接，页面弹四步指引，正确 |
+| `/asset-market/my-assets` `sync`/`report-usage` | 403 `FORBIDDEN_2002` | 平台集成未启用（`PLATFORM_ENABLED`） |
+| `/customerService/agentStatus` 下线 | 400「还有 N 个未完成会话」 | 业务拦截 |
+| `/integration/list` 测试 | 400「API Key 不能为空」 | 配置校验 |
+| `/kb/connectors` 同步 | 400「清单 URL 返回 HTML 而非 JSON」 | 配置校验 |
+| `/knowledge/crawler-sources` 校验 | 400「请放置 hivemtk-verify.txt」 | 站点验证 |
+| `/system/obs-config` 测试 | 400「local 存储目录不存在: https://…」 | 配置校验 |
+| `/xianyuCard` 短链 | 400「卡片未配置跳转地址」 | 配置校验 |
+| `/dingtalk-app` 测试 | 400「配置不完整」 | 配置校验 |
+| `/platformAccount/list`、`/bridge/token` | 302 → `/channels/accounts` | 已并入渠道账号管理 |
+
+### 本轮修复的四个页面（回归时重点看）
+
+| 页面 | 修复前 | 修复后验收口径 |
+|---|---|---|
+| `/geo-tools/site-publish` | 部署必失败：`git commit` 无身份 → 128；push 硬编码 `main` → refspec 不匹配 | 「仅部署」需 toast「部署成功」，远端裸仓库能拉到 25 篇文章 |
+| `/geo-tools/knowledge-base` | 660 行全量渲染，DOM 21234、首屏 5.2s、无分页 | 20 行/页，DOM < 800，首屏 < 1.5s，搜索后页码回 1 |
+| `/churnPrediction/list` | 预测 200 行 + 预警 100 行均无分页，DOM 5126 | 两表各 20 行/页，DOM < 1400 |
+| `/workflow-orchestrator/editor/:id` | 空草稿优先被选 → 画布清空 → 另存把空定义写成新版本 | 画布保留节点，另存 payload 含全部 nodes/edges；空画布另存被拒 |
+
+### 遗留观察项
+
+- `/geo-tools/entity-graph`：`POST /api/geo/content/schema` 后端超时 3 分钟且上游 429 时会一直转圈；已加前端 45s 超时兜底，但根因（schema 场景超时设置过长）未改，需后续单独评估。
+- `/geo-tools/config`「优化配置」同样受上游 LLM 429 影响，首轮实测 43s 才返回空响应。
