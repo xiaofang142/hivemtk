@@ -41,11 +41,16 @@ var featureEntitlements = map[string]map[string]bool{
 var (
 	mu      sync.RWMutex
 	current = TypeOpensource
+	// confirmed 表示 current 是否来自显式配置或平台心跳（而非启动占位值）。
+	// 见 Confirmed()：区分「还没问到」与「确定是开源版」。
+	confirmed bool
 )
 
 func init() {
 	if v := strings.TrimSpace(os.Getenv("EDITION")); v != "" {
 		current = normalize(v)
+		// 环境变量是运维显式声明，视为已确定。
+		confirmed = true
 	}
 	if v := strings.TrimSpace(os.Getenv("VERSION_TYPE")); v != "" {
 		current = normalize(v)
@@ -92,6 +97,23 @@ func SetCurrent(v string) {
 		logger.Infof("[edition] version type changed: %s -> %s", current, n)
 	}
 	current = n
+	confirmed = true
+}
+
+// Confirmed 报告版本类型是否已被外部来源（平台心跳）确认过。
+//
+// 进程启动时 current 默认 opensource，但那只是「还没问到平台」的占位值，
+// 不是「确定是开源版」。二者对渠道门禁的后果完全不同：
+// 定制版部署在首次心跳到达前（实测冷启动到心跳约 30-60 秒）会被当成开源版，
+// 国内渠道（qq/personal_wx/wecom…）的账号查询全部查不到，
+// 表现就是启动瞬间成批的「渠道账号未命中新主数据」。
+//
+// 调用方据此区分「暂时没问到」与「确定不允许」：前者适合延迟重试，
+// 后者才该拒绝。默认值仍是 opensource（安全侧），本标记不改变任何门禁结果。
+func Confirmed() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return confirmed
 }
 
 // contextKey 用于在请求上下文中携带版本类型覆盖值（多租户/测试场景）。
@@ -154,6 +176,19 @@ func ResetForTest(v string) {
 	mu.Lock()
 	defer mu.Unlock()
 	current = n
+	// 测试显式指定版本即视为已确定，避免用例间因 confirmed 状态互相污染。
+	confirmed = true
+}
+
+// ResetUnconfirmedForTest 仅测试使用：把状态还原成"进程刚启动、尚未被平台确认"。
+//
+// 导出是为了让跨包用例能复现冷启动窗口（本包外无法访问未导出状态）。
+// 生产代码不得调用：它会让门禁暂时按开源版过滤，仅用于验证待确认分支。
+func ResetUnconfirmedForTest() {
+	mu.Lock()
+	defer mu.Unlock()
+	current = TypeOpensource
+	confirmed = false
 }
 
 // IsCustom 当前是否为定制版。
