@@ -13,7 +13,7 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-const leadLLMDetectDefaultTimeout = 8 * time.Second
+const leadLLMDetectDefaultTimeout = 20 * time.Second
 
 // leadLLMDetectResult LLM 单路检测结果（结构化输出）。
 type leadLLMDetectResult struct {
@@ -159,6 +159,10 @@ func isRetryableUpstreamError(err error) bool {
 }
 
 // leadLLMDetectTimeout 超时可配置（env 仅作配置入口，不含密钥）。
+//
+// 默认 20s：推理型模型处理一批消息的单路检测常要十几秒，原 8s 默认值在线上
+// 直接表现为每路都超时。上限放到 60s 是为了给慢上游留空间，但仍远小于
+// 2 分钟的周期租约，避免单个周期在收尾前被恢复扫描抢走。
 func leadLLMDetectTimeout() time.Duration {
 	ms := leadLLMDetectDefaultTimeout.Milliseconds()
 	if v := os.Getenv("LEAD_LLM_DETECT_TIMEOUT_MS"); v != "" {
@@ -169,8 +173,8 @@ func leadLLMDetectTimeout() time.Duration {
 	if ms < 500 {
 		ms = 500
 	}
-	if ms > 30000 {
-		ms = 30000
+	if ms > 60000 {
+		ms = 60000
 	}
 	return time.Duration(ms) * time.Millisecond
 }

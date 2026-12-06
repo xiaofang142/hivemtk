@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,8 +24,36 @@ const (
 
 const (
 	leadReactMaxRounds = 3
-	leadReactTimeout   = 8 * time.Second
+	// leadReactTimeout 是整个 ReAct 循环的总预算（最多 3 轮共享，不是每轮）。
+	//
+	// 原值 8s 对推理型模型不成立：线上 deepseek-v4.1-flash-1017 单轮处理
+	// 21 条消息 / 约 10KB 上下文就常超过 8s，三轮共用一个 8s 预算更是必然超时。
+	// 表现为 step 直接返回 leadReactReasonTimeout，整周期判 ReAct 证据不可用，
+	// 而日志上只剩 context deadline exceeded，看不出真正卡在哪一步。
+	//
+	// 取 90s：3 轮 × 单轮 25s + 余量，与上游实际能力匹配，又不至于把租约
+	// （2 分钟）整个吃掉。可用 LEAD_REACT_TIMEOUT_MS 覆盖。
+	leadReactTimeout = 90 * time.Second
 )
+
+// leadReactTimeoutBudget 允许运维按上游实际能力调整 ReAct 总预算，
+// 夹取在 [5s, 110s]：低于 5s 对任何模型都不现实，高于 110s 会吃掉 2 分钟租约
+// 导致周期在收尾前就被恢复扫描抢走。
+func leadReactTimeoutBudget() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv("LEAD_REACT_TIMEOUT_MS")); raw != "" {
+		if ms, err := strconv.ParseInt(raw, 10, 64); err == nil && ms > 0 {
+			d := time.Duration(ms) * time.Millisecond
+			if d < 5*time.Second {
+				d = 5 * time.Second
+			}
+			if d > 110*time.Second {
+				d = 110 * time.Second
+			}
+			return d
+		}
+	}
+	return leadReactTimeout
+}
 
 const (
 	leadReactStatusOK          = "ok"
@@ -232,7 +261,7 @@ func runLeadReactLoop(ctx context.Context, task LeadReactTask, tools []LeadReact
 		return outcome
 	}
 
-	loopCtx, cancel := context.WithTimeout(ctx, leadReactTimeout)
+	loopCtx, cancel := context.WithTimeout(ctx, leadReactTimeoutBudget())
 	defer cancel()
 	byName := make(map[string]LeadReactTool, len(tools))
 	for _, tool := range tools {
