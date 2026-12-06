@@ -7,9 +7,14 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// leadJudgeMaxTokens 二次判定输出预算。判定 JSON 字段多于单路检测，
-// 且系统提示里带三路证据与群成员统计；同样要容下推理型模型的思考文本。
-const leadJudgeMaxTokens = 3072
+// leadJudgeMaxTokens 二次判定输出预算。
+//
+// 不能盲目调大：未知模型的能力表默认 ContextWindow=8192、MaxOutputTokens=2048，
+// 输出预留越大，能喂给模型的输入就越少（8192 - 输出 - 512 安全余量）。
+// 判定请求本身约 10KB 中文（≈5k token），输出预算取 2048 就只剩约 5.6k 输入，
+// 再大会直接把证据挤出上下文。真正的解法是关掉思考（DisableThinking），
+// 而不是用输出预算硬扛——后者反而让请求更容易失败。
+const leadJudgeMaxTokens = 2048
 
 func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentConversationContext) []DetectionMessage {
 	if view == nil {

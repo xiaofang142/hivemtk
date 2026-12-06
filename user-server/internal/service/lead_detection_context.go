@@ -8,10 +8,12 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
-// leadDetectMaxTokens 单路检测的输出预算。结构化 JSON 只有十几个字段，
-// 但推理型模型的思考文本会先占住这块预算（线上实测 reasoning_len=2323），
-// 512 不够思考完就 finish_reason=length。这里给足余量，配合 DisableThinking
-// 双保险：即便某模型不支持关闭思考，也不会被截断。
+// leadDetectMaxTokens 单路检测的输出预算。
+//
+// 检测输出只有十几个 JSON 字段，但上游若不支持关思考，思考文本会先占住预算
+// （线上实测 reasoning_len=2323）。取 2048 是上限而非下限：未知模型能力表默认
+// ContextWindow=8192，输出预留直接从窗口里扣，再大就会挤掉输入侧证据。
+// 主力手段仍是 DisableThinking；这里是"关不掉时也不至于截断"的兜底。
 const leadDetectMaxTokens = 2048
 
 func LeadDetectionContextSignals(in DetectionInput) IntentContextSignals {
