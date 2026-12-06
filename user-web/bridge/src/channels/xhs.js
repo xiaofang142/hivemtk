@@ -406,6 +406,46 @@ function detectGroup(item) {
   return { isGroup, groupId, groupName, senderName };
 }
 
+// 方向判据的落点只有一处：气泡自身、其后代、以及它到 .chat-item 之间的祖先。
+// 为什么必须查祖先：真机证据（audit-13-ui-20261204/xhs-selector-recheck-20261205.json）
+// 显示 SelectorEngine 会选中 P.xhs-im-bubble__text 这类正文叶子，而
+// .chat-item__bubble-row--left 与 .chat-item__bubble--other 在它祖先的第 2、3 层；
+// 只看自身/后代必然 unknown，客户的真实提问因此被当成方向不可信而丢弃。
+// 层级优先级：方向类名只认「气泡容器」这一族（row/bubble/content）。同一条消息里
+// bubble--other 与 bubble-row--left 总是同一方向，若两者互斥则说明取到了跨消息的
+// 混装容器（父项包含多条气泡），此时必须 unknown，不能任选一侧。
+// 边界：不越过 .chat-item，绝不借用上一条消息的方向类。
+const XHS_SELF_SELECTOR = '.chat-item__bubble-row--right, .chat-item__content--right, .chat-item__bubble--me';
+const XHS_OTHER_SELECTOR = '.chat-item__bubble-row--left, .chat-item__content--left, .chat-item__bubble--other';
+
+function matchXhsSide(element, selector) {
+  try {
+    return element.matches(selector) || !!element.querySelector(selector);
+  } catch (_) {
+    return false;
+  }
+}
+
+// 只认元素自身或后代里的气泡容器；命中多个互斥方向即视为混装，返回空。
+function decideXhsNodeSide(node) {
+  const self = matchXhsSide(node, XHS_SELF_SELECTOR);
+  const other = matchXhsSide(node, XHS_OTHER_SELECTOR);
+  if (self === other) return '';
+  return self ? 'self' : 'customer';
+}
+
+function readXhsDirection(item) {
+  if (!item) return 'unknown';
+  const own = decideXhsNodeSide(item);
+  if (own) return own;
+  for (let node = item.parentElement, depth = 0; node && depth <= 6; node = node.parentElement, depth += 1) {
+    const side = decideXhsNodeSide(node);
+    if (side) return side;
+    if (node.classList?.contains('chat-item')) return 'unknown';
+  }
+  return 'unknown';
+}
+
 // —— 噪音过滤 ——
 // 会话列表项（新版 .xhs-im-conv-item / 旧版 .sx-contact-item）及其内部节点、
 // 聊天侧栏卡片绝不应当作消息内容上行。
@@ -627,11 +667,7 @@ const hooks = {
 
     // 小红书当前 DOM 用 bubble-row--right/left 表示自己/对方；旧版用 bubble--me/other。
     // 两侧都不命中时必须判 unknown，不能默认 customer，否则自己的气泡会回灌成客户消息。
-    const self = item.matches('.chat-item__bubble-row--right, .chat-item__content--right, .chat-item__bubble--me')
-      || !!item.querySelector('.chat-item__bubble-row--right, .chat-item__content--right, .chat-item__bubble--me');
-    const other = item.matches('.chat-item__bubble-row--left, .chat-item__content--left, .chat-item__bubble--other')
-      || !!item.querySelector('.chat-item__bubble-row--left, .chat-item__content--left, .chat-item__bubble--other');
-    const direction = self === other ? 'unknown' : (self ? 'self' : 'customer');
+    const direction = readXhsDirection(item);
     const sender_type = direction === 'self'
       ? SENDER.SELF
       : (direction === 'customer' ? FRONTEND_DEFAULT_SENDER_TYPE : 'unknown');

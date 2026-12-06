@@ -145,4 +145,66 @@ describe('小红书方向：bubble-row--right/left 是真源', () => {
     expect(msg.sender_type).toBe('unknown');
     expect(msg.extra.direction_observed).toBe('unknown');
   });
+
+  it('正文叶子被选为 item 时，从祖先读到方向（真机 chat-item 嵌套）', () => {
+    document.body.innerHTML = `
+      <div class="xhs-im-msg-list">
+        <div class="chat-item">
+          <div class="chat-item__content chat-item__content--left">
+            <div class="chat-item__body chat-item__body--left">
+              <div class="chat-item__bubble-row chat-item__bubble-row--left">
+                <div class="chat-item__bubble chat-item__bubble--text chat-item__bubble--other">
+                  <div class="xhs-im-bubble__text-wrapper">
+                    <p class="xhs-im-bubble__text">你在成都吗，如何联系</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    const leaf = document.querySelector('.xhs-im-bubble__text');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(leaf, {});
+    expect(msg.sender_type).toBe('customer');
+    expect(msg.extra.direction_observed).toBe('customer');
+  });
+
+  it('祖先方向只取最近一条，不越过 chat-item 借用上一条消息的方向', () => {
+    document.body.innerHTML = `
+      <div class="xhs-im-msg-list">
+        <div class="chat-item">
+          <div class="chat-item__content chat-item__content--right">
+            <div class="chat-item__bubble-row chat-item__bubble-row--right">
+              <p class="xhs-im-bubble__text">我发的上一条</p>
+            </div>
+          </div>
+        </div>
+        <div class="chat-item">
+          <p class="xhs-im-bubble__text">无方向标记的正文</p>
+        </div>
+      </div>`;
+    const items = document.querySelectorAll('.xhs-im-bubble__text');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(items[1], {});
+    expect(msg.sender_type).toBe('unknown');
+  });
+
+  it('父项同时含左右气泡时保持 unknown，不任选一侧', () => {
+    document.body.innerHTML = `
+      <div class="xhs-im-msg-list">
+        <div class="chat-item">
+          <div class="chat-item__bubble-row chat-item__bubble-row--right">
+            <p class="xhs-im-bubble__text">我发的</p>
+          </div>
+          <div class="chat-item__bubble-row chat-item__bubble-row--left">
+            <p class="xhs-im-bubble__text">对方发的</p>
+          </div>
+        </div>
+      </div>`;
+    const container = document.querySelector('.chat-item');
+    const adapter = buildXhsAdapter();
+    const msg = adapter.parseMessageItem(container, {});
+    expect(msg?.sender_type).toBe('unknown');
+  });
 });
