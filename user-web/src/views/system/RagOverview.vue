@@ -283,6 +283,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
 import { knowledgeBaseAPI } from '@/api/knowledgeBase'
+import { fmtTime } from '@/utils/time'
 
 const router = useRouter()
 
@@ -309,8 +310,6 @@ const STATUS_ZH_LABEL = { '成功': '成功', '失败': '失败', '进行中': '
 const getStatusLabel = (status) => STATUS_ZH_LABEL[status] || (status === 'success' ? '成功' : status === 'failed' ? '失败' : status === 'running' ? '进行中' : status)
 
 const goToConfig = () => {
-  // 2026-11-10：RAG 主配置包装页下线后，两个按钮分别直达各自的独立页
-  //（此前都指向同一个 tabs 包装页，按钮语义早已名存实亡）。
   router.push('/system/rag-product')
 };
 
@@ -354,7 +353,7 @@ const loadStats = async () => {
 
     if (Array.isArray(products) && products.length > 0) {
       activities.value = products.slice(0, 5).map((p) => ({
-        time: p.updated_at || p.created_at || '未知时间',
+        time: fmtTime(p.updated_at, undefined, '') || fmtTime(p.created_at),
         action: `RAG产品: ${p.name || '未命名'}`,
         user: p.creator || 'system',
         status: p.is_active ? '成功' : '失败'
