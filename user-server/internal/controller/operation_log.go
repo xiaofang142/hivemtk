@@ -70,6 +70,9 @@ func (c *OperationLogController) GetList(ctx *gin.Context) {
 	}
 
 	filters := make(map[string]any)
+	if username := strings.TrimSpace(ctx.Query("user")); username != "" {
+		filters["username"] = username
+	}
 	if userID := ctx.Query("user_id"); userID != "" {
 		filters["user_id"] = userID
 	}
@@ -79,10 +82,19 @@ func (c *OperationLogController) GetList(ctx *gin.Context) {
 	if module := ctx.Query("module"); module != "" {
 		filters["module"] = module
 	}
-	if startTime := ctx.Query("start_time"); startTime != "" {
+	// start/end 是前端「增强日志」页使用的短参数名，与 start_time/end_time 同义。
+	startTime := strings.TrimSpace(ctx.Query("start_time"))
+	if startTime == "" {
+		startTime = strings.TrimSpace(ctx.Query("start"))
+	}
+	if startTime != "" {
 		filters["start_time"] = startTime
 	}
-	if endTime := ctx.Query("end_time"); endTime != "" {
+	endTime := strings.TrimSpace(ctx.Query("end_time"))
+	if endTime == "" {
+		endTime = strings.TrimSpace(ctx.Query("end"))
+	}
+	if endTime != "" {
 		filters["end_time"] = endTime
 	}
 

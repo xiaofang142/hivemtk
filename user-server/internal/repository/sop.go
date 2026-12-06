@@ -327,7 +327,7 @@ func (r *SopAgentRepository) UpdateActive(ctx context.Context, id uint, isActive
 }
 
 // List 列出 SOP 智能体（scenario 为空时不筛选），分页返回
-func (r *SopAgentRepository) List(ctx context.Context, scenario, status string, page, pageSize int) ([]model.SOPAgent, int64, error) {
+func (r *SopAgentRepository) List(ctx context.Context, scenario, status, keyword string, page, pageSize int) ([]model.SOPAgent, int64, error) {
 	if r == nil || r.db == nil {
 		return nil, 0, ErrSopAgentRepoNotInitialized
 	}
@@ -350,6 +350,10 @@ func (r *SopAgentRepository) List(ctx context.Context, scenario, status string, 
 			default:
 				q = q.Where("is_active = ?", false)
 			}
+		}
+		if keyword != "" {
+			like := "%" + keyword + "%"
+			q = q.Where("name ILIKE ? OR description ILIKE ?", like, like)
 		}
 		return q
 	}

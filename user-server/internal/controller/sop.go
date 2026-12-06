@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -120,12 +121,13 @@ func (c *SOPController) Get(ctx *gin.Context) {
 func (c *SOPController) List(ctx *gin.Context) {
 	scenario := ctx.Query("scenario")
 	status := ctx.Query("status")
+	keyword := strings.TrimSpace(ctx.Query("keyword"))
 	page, pageSize, err := pagination.Parse(ctx)
 	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, err.Error())
 		return
 	}
-	list, total, err := c.svc.List(ctx.Request.Context(), scenario, status, page, pageSize)
+	list, total, err := c.svc.List(ctx.Request.Context(), scenario, status, keyword, page, pageSize)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return

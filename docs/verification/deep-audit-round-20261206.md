@@ -26,6 +26,23 @@
 | `/email`、`/template-market` 批量扫描报 404 | 连续导航时旧文档残留，读到了上一个页面 | 导航后等 `location.hash` 真正切换 |
 | `/geo-tools/competitors` 等 40+ 页跳 `/module-market` | `tenant_modules` 里 `geo`/`analytics`/`browser-automation` 默认 `disabled`，改库后**必须重启后端**（进程内缓存） | 测试前置 active + 重启；收尾还原 |
 | 功能开关点一下就变、但库没变 | `onToggle` 有二次确认框，未点「确定」自然不会发请求 | 必须点确认；这是正确设计而非缺陷 |
+| 图表页（`/analytics/cohort-path`、`/reports/llm`、`/sales-cockpit`）`innerText` 极短 | ECharts 画在 `canvas` 里，正文只有标题与 Tab | 用 `canvas` 数量计入内容量，不能只按文本长度判空白 |
+| 页面上「共 0 条」但表格有上百行 | 该分页器属于**未激活的 Tab pane**（`/llmRouting/list` 的平台用量 Tab） | 只取 `getClientRects().length > 0` 的可见分页器 |
+| 多数据源页面 D1 比对失败 | 页面有多个统计卡，脚本挑到了下拉数据源接口（`/api/manage/leads/customers` 140 条 vs 触达 Pipeline 3 条） | D1 判定为「页面数字命中任一接口 total」，并人工确认主口径 |
+| `/geo-tools/knowledge-base` 文档总数 660 与 `geo_articles` 671 不符 | 该页读的是 `geo_knowledge_documents`（660），不是 `geo_articles`（671） | 先确认模型 `TableName()` 再核库 |
+| `/system/material-library`、`/whatsapp/lead-group-selection` 报「筛选无效」 | 批量脚本用 `data-audit-id` 选中了 `el-select` 内部输入框，输入没进真正的搜索框 | 优先用 `input[placeholder="..."]` 精确定位，并回读 `value` 确认已写入 |
+| 筛选后仍是 0 行、无空态 | 页面本来就无数据（`/asset-market` 积分接口 403 降级、`/customerImportJob/list`） | 先看 D1 初始态；0 起步的页面不能用于验证 D4 |
+
+## 二·补充、设计内空态（不是缺陷，勿改）
+
+| 页面 | 空态文案 | 结论 |
+|---|---|---|
+| `/scriptTemplate/ab-stats` | 「请先选择一个话术」 | 先选话术再出统计，正确 |
+| `/customerService/aiSuggestion` | 「请输入会话 ID 后加载建议」 | 先输入再加载，正确 |
+| `/geo-tools/content-creation` | 「尚未生成内容」 | 生成式页面初始态，正确 |
+| `/customerEvent/list` 统计卡全 0 而列表 126 条 | 126 条 `occurred_at` 全在 2026-08-31，统计卡默认窗口是「上月1日–今日」 | 默认窗口设计，数据不在窗口内 |
+| `/asset-market` 积分接口 403 | 平台集成未启用（`PLATFORM_ENABLED`），页面显示「积分余额：未知」 | 降级正确，`[~]` |
+| `/followups/today` 三个接口 503 | `FF_LTC_ORDER_DRAFT_DB` 未设置 → 草稿/旅程运行时 off，跟进服务未装配 | 页面已明示「跟进服务未装配…非『没有跟进』」，`[~]` |
 
 ## 三、已验证通过（数据级）
 

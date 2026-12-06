@@ -287,8 +287,8 @@ func (s *SOPService) Get(ctx context.Context, id uint) (*model.SOPAgent, error) 
 	return agent, nil
 }
 
-func (s *SOPService) List(ctx context.Context, scenario, status string, page, pageSize int) ([]model.SOPAgent, int64, error) {
-	list, total, err := s.agentRepo.List(ctx, scenario, status, page, pageSize)
+func (s *SOPService) List(ctx context.Context, scenario, status, keyword string, page, pageSize int) ([]model.SOPAgent, int64, error) {
+	list, total, err := s.agentRepo.List(ctx, scenario, status, keyword, page, pageSize)
 	if err != nil {
 		return nil, 0, err
 	}

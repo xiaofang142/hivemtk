@@ -57,29 +57,56 @@ func (r *operationLogRepo) GetByID(ctx context.Context, id uint) (*model.Operati
 	return &log, err
 }
 
+// applyOperationLogFilters 把调用方的过滤条件贴到 query 上。
+// 用户名走 ILIKE 模糊匹配：页面上的「操作人」输入框填的是 username，
+// 而 user_id 是数字外键，直接拿用户名比 user_id 永远命中 0 行。
+// start/end 是前端历史参数名，与仓库的 start_time/end_time 同义，两者都收。
+func applyOperationLogFilters(query *gorm.DB, filters map[string]any) *gorm.DB {
+	str := func(key string) string {
+		if v, ok := filters[key]; ok {
+			if s, ok := v.(string); ok {
+				return s
+			}
+		}
+		return ""
+	}
+
+	if username := str("username"); username != "" {
+		query = query.Where("username ILIKE ?", "%"+username+"%")
+	}
+	if userID := str("user_id"); userID != "" {
+		query = query.Where("user_id = ?", userID)
+	}
+	if action := str("action"); action != "" {
+		query = query.Where("action = ?", action)
+	}
+	if module := str("module"); module != "" {
+		query = query.Where("module = ?", module)
+	}
+	startTime := str("start_time")
+	if startTime == "" {
+		startTime = str("start")
+	}
+	if startTime != "" {
+		query = query.Where("created_at >= ?", startTime)
+	}
+	endTime := str("end_time")
+	if endTime == "" {
+		endTime = str("end")
+	}
+	if endTime != "" {
+		query = query.Where("created_at <= ?", endTime+" 23:59:59")
+	}
+	return query
+}
+
 func (r *operationLogRepo) GetAll(ctx context.Context, page, pageSize int, filters map[string]any) ([]*model.OperationLog, int64, error) {
 	// 夹取分页：page ≤ 0 时 offset 为负（PG 直接报错），pageSize 无上界时会整表拖进内存。
 	page, pageSize = clampOperationLogPage(page, pageSize)
 	var logs []*model.OperationLog
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.OperationLog{})
-
-	if userID, ok := filters["user_id"]; ok && userID != "" {
-		query = query.Where("user_id = ?", userID)
-	}
-	if action, ok := filters["action"]; ok && action != "" {
-		query = query.Where("action = ?", action)
-	}
-	if module, ok := filters["module"]; ok && module != "" {
-		query = query.Where("module = ?", module)
-	}
-	if startTime, ok := filters["start_time"]; ok && startTime != "" {
-		query = query.Where("created_at >= ?", startTime)
-	}
-	if endTime, ok := filters["end_time"]; ok && endTime != "" {
-		query = query.Where("created_at <= ?", endTime)
-	}
+	query := applyOperationLogFilters(r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
 
 	err := query.Count(&total).Error
 	if err != nil {
@@ -109,23 +136,7 @@ func (r *operationLogRepo) GetAllKeyset(ctx context.Context, cursor string, page
 		pageSize = 100
 	}
 
-	query := r.db.WithContext(ctx).Model(&model.OperationLog{})
-
-	if userID, ok := filters["user_id"]; ok && userID != "" {
-		query = query.Where("user_id = ?", userID)
-	}
-	if action, ok := filters["action"]; ok && action != "" {
-		query = query.Where("action = ?", action)
-	}
-	if module, ok := filters["module"]; ok && module != "" {
-		query = query.Where("module = ?", module)
-	}
-	if startTime, ok := filters["start_time"]; ok && startTime != "" {
-		query = query.Where("created_at >= ?", startTime)
-	}
-	if endTime, ok := filters["end_time"]; ok && endTime != "" {
-		query = query.Where("created_at <= ?", endTime)
-	}
+	query := applyOperationLogFilters(r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, "", err
