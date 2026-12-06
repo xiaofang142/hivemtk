@@ -25,6 +25,11 @@ func TestGatewayGroupAIAllowed(t *testing.T) {
 		{"gateway whatsapp group denied", "whatsapp", true, map[string]any{"ingress_entry": "gateway"}, false},
 		{"gateway douyin group denied", "douyin", true, map[string]any{"ingress_entry": "gateway"}, false},
 		{"gateway xiaohongshu group denied", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway"}, false},
+		// 扩展 core/mention-signal.js 上报的两种键：命中 @ 才放行。
+		{"gateway douyin group mentioned", "douyin", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},
+		{"gateway xiaohongshu group mentioned", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, true},
+		{"gateway douyin group mentioned false stays denied", "douyin", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": false}, false},
+		{"gateway xiaohongshu group opt-in", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway", "ctx.group_ai_enabled": true}, true},
 		{"unknown channel unaffected", "unknown", true, map[string]any{"ingress_entry": "gateway"}, true},
 		{"unlisted channel gateway group allowed", "unlisted", true, map[string]any{"ingress_entry": "gateway"}, true},
 		{"noncanonical gateway marker is unaffected", "qq", true, map[string]any{"ingress_entry": "Gateway"}, true},
