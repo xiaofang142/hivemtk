@@ -7,6 +7,10 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 )
 
+// leadJudgeMaxTokens 二次判定输出预算。判定 JSON 字段多于单路检测，
+// 且系统提示里带三路证据与群成员统计；同样要容下推理型模型的思考文本。
+const leadJudgeMaxTokens = 3072
+
 func filterLeadJudgeMessages(msgs []DetectionMessage, view *agentcontext.AgentConversationContext) []DetectionMessage {
 	if view == nil {
 		out := make([]DetectionMessage, 0, len(msgs))
@@ -43,12 +47,13 @@ func leadJudgeDispatchRequest(jctx *LeadJudgeContext, messages []llm.ChatMessage
 		Scenario:              llm.ScenarioLowCost,
 		SystemPrompt:          buildLeadJudgeSystemPrompt(jctx),
 		Messages:              messages,
-		MaxTokens:             1024,
+		MaxTokens:             leadJudgeMaxTokens,
 		Temperature:           0.2,
 		JSONMode:              true,
 		ExecutionScenarioID:   string(agentcontext.ExecutionScenarioLeadJudge),
 		LLMSessionRef:         sessionRef,
 		RequestIdempotencyKey: idempotencyKey,
 		StrictOutput:          true,
+		DisableThinking:       true,
 	}
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -15,6 +16,10 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
+
+// errLeadAnalysisUpstreamRetryable 标记"这次没问到"而非"证据不可用"：
+// 上游 LLM 限流/5xx/网络中断。周期层据此 release 并延迟重试，不把消息判死。
+var errLeadAnalysisUpstreamRetryable = errors.New("lead analysis upstream temporarily unavailable")
 
 type LeadAnalysisBudget struct {
 	MaxInputBytes int
@@ -382,6 +387,14 @@ func (s *Service) judgeLeadAnalysisChunk(ctx context.Context, config *model.Lead
 }
 
 func validateLeadAnalysisHits(jctx *LeadJudgeContext) error {
+	// 上游暂时不可用（限流/5xx/网络）在 hit.Payload 里带 retryable 标记：这时不是
+	// "证据不完整"，而是"这次没问到"。必须上抛可重试错误，让周期 release 后重来，
+	// 而不是把它折成判定失败——后者会让这条消息被判死，且周期立刻重入变成空转。
+	for _, hit := range jctx.Hits {
+		if retryable, _ := hit.Payload["retryable"].(bool); retryable {
+			return errLeadAnalysisUpstreamRetryable
+		}
+	}
 	if !jctx.EvidenceComplete() {
 		return fmt.Errorf("frozen lead analysis detection evidence incomplete")
 	}
@@ -389,6 +402,9 @@ func validateLeadAnalysisHits(jctx *LeadJudgeContext) error {
 	for _, message := range jctx.Messages {
 		allowed[message.MessageID] = true
 	}
+	// 任一路降级即拒绝产出可消费判定：降级意味着这一路没有真正拿到结论，
+	// 用其余路的命中「凑」出一份判定就是把不完整证据当完整证据用。
+	// 要让链路跑通应该修那一路上游（模型/超时），而不是放宽这道闸。
 	for _, hit := range jctx.Hits {
 		if !hit.Complete || hit.Degraded {
 			return fmt.Errorf("frozen lead analysis detection route %s incomplete or degraded", hit.Type)

@@ -22,6 +22,22 @@ type LeadNotifyService struct {
 	users    leadNotifyUserStore
 	outbox   leadNotifyOutboxStore
 	sender   leadNotifySender
+	// clues 只用于通知送达后推进线索状态；由装配点注入，service 层不自行取 DB 句柄
+	// （见 arch_gorm_guard_test.go：service 目录禁止直接持有 gorm 句柄/GetDB）。
+	clues clueStatusStore
+}
+
+// clueStatusStore 线索状态推进所需的最小读口。
+type clueStatusStore interface {
+	GetByID(ctx context.Context, id string) (*model.Clue, error)
+	UpdateByID(ctx context.Context, id string, updates map[string]any) error
+}
+
+// SetClueStore 由装配点注入线索仓储；未注入时状态推进整体跳过（不影响通知投递）。
+func (s *LeadNotifyService) SetClueStore(store clueStatusStore) {
+	if s != nil && store != nil {
+		s.clues = store
+	}
 }
 
 type leadNotifyUserStore interface {
@@ -106,7 +122,13 @@ func NewLeadNotifyServiceWithDeps(
 	outbox leadNotifyOutboxStore,
 	sender leadNotifySender,
 ) *LeadNotifyService {
-	return &LeadNotifyService{routes: routes, accounts: accounts, users: users, outbox: outbox, sender: sender}
+	svc := &LeadNotifyService{routes: routes, accounts: accounts, users: users, outbox: outbox, sender: sender}
+	// 生产装配（WithRepositories 系）带真实仓储，此时才接线索状态推进；
+	// 纯内存/测试装配拿不到仓储，状态推进自然跳过，不影响投递语义。
+	if clues := repository.NewClueRepositoryDefault(); clues != nil {
+		svc.clues = clues
+	}
+	return svc
 }
 
 var _ CustomerOwnerNotifier = (*LeadNotifyService)(nil)
@@ -396,6 +418,9 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 			_ = s.outbox.MarkReceiptUnknown(itemCtx, item.ID, item.ClaimToken, "delivered state write failed: "+err.Error())
 			return model.LeadNotifyStatusReceiptUnknown, err
 		}
+		// 通知真实送达后才推进线索状态。失败只记日志：通知已经发出去了，
+		// 因为状态位没写上就回滚投递结果会造成"收到通知但 outbox 显示未送达"。
+		s.markClueNotified(itemCtx, item.ClueID)
 		return model.LeadNotifyStatusDelivered, nil
 	}
 
@@ -423,6 +448,29 @@ func (s *LeadNotifyService) processClaimed(ctx context.Context, item *model.Lead
 		return status, err
 	}
 	return status, sendErr
+}
+
+// markClueNotified 把已送达通知的线索推进到 notified。
+//
+// 只会从 candidate/new 往前推，且严格只升不降：人工已经把线索推进到
+// following/qualified/converted 或打了 ignored/invalid 终态时，这里绝不覆盖。
+// 以数据库当前值为准（不是内存快照），避免与并发的状态推进互相覆盖。
+func (s *LeadNotifyService) markClueNotified(ctx context.Context, clueID string) {
+	clueID = strings.TrimSpace(clueID)
+	if clueID == "" || s.clues == nil {
+		return
+	}
+	clue, err := s.clues.GetByID(ctx, clueID)
+	if err != nil || clue == nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("clue_id", clueID).Msg("[lead-notify] 读取线索失败，跳过状态推进")
+		return
+	}
+	if leadStatusRank(clue.Status) >= leadStatusRank("notified") {
+		return
+	}
+	if err := s.clues.UpdateByID(ctx, clueID, map[string]any{"status": "notified"}); err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("clue_id", clueID).Msg("[lead-notify] 线索状态推进到 notified 失败（通知已送达）")
+	}
 }
 
 func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadNotifyOutbox) error {

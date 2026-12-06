@@ -276,7 +276,7 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 	if config.ResponseFormat == "json_object" {
 		reqBody.ResponseFormat = map[string]any{"type": "json_object"}
 	}
-	if config.DisableThinking && config.Model == "deepseek-flash" && (config.APIType == "openai" || config.APIType == "") {
+	if config.DisableThinking && supportsThinkingSwitch(config.Model, config.APIType) {
 		reqBody.Thinking = map[string]any{"type": "disabled"}
 	}
 
@@ -453,6 +453,59 @@ func shouldUsePlatformProxy(config *LLMConfig) bool {
 	return config != nil && (config.Source == LLMProviderSourcePlatform || strings.TrimSpace(config.RouteMode) == RouteModeProxy)
 }
 
+// supportsThinkingSwitch 判断模型是否接受 OpenAI 兼容的 thinking 开关。
+//
+// 只对 DeepSeek 系列开放：thinking 是厂商扩展字段，对不认识它的上游发出去
+// 可能直接被拒（400 unknown field），所以不能按协议族（openai）一刀切。
+//
+// 早先这里写死 model == "deepseek-flash"，线上实际模型是 deepseek-v4.1-flash-1017
+// 这类带版本与渠道前缀的名字，条件恒不成立 → 关思考静默失效 → 推理文本吃满
+// 输出预算 → finish_reason=length → 结构化 JSON 永远拿不到。
+func supportsThinkingSwitch(model, apiType string) bool {
+	switch strings.ToLower(strings.TrimSpace(apiType)) {
+	case "", "openai", "deepseek":
+	default:
+		return false
+	}
+	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "deepseek")
+}
+
+// isRejectedUnknownField 判断 4xx 是否因为请求体里有上游不认识的字段。
+// 只看 400/422：这两种是"参数不合法"的语义；401/403 是鉴权、429 是限流，
+// 都不能当成字段问题，否则会把鉴权失败误判成"去掉 thinking 就能过"。
+func isRejectedUnknownField(status int, body []byte) bool {
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, marker := range []string{
+		"unknown field", "unrecognized", "unexpected field", "invalid field",
+		"extra fields not permitted", "not allowed", "unsupported parameter", "thinking",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutThinkingField 从已序列化的请求体里去掉 thinking 键，其余字段原样保留。
+func withoutThinkingField(body []byte) []byte {
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return body
+	}
+	if _, ok := payload["thinking"]; !ok {
+		return body
+	}
+	delete(payload, "thinking")
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return encoded
+}
+
 func chatCompletionsEndpoint(baseURL, apiType, model string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if apiType == "azure" {
@@ -505,6 +558,8 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 	}
 
 	var lastErr error
+	// body 里是否带了 thinking 字段：由序列化后的请求体判定，避免依赖另一个作用域的 reqBody。
+	thinkingAttempted := bytes.Contains(body, []byte(`"thinking"`))
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {
 			backoff := time.Duration(1<<attempt) * time.Second
@@ -563,6 +618,18 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 					RetryAfter: parseRetryAfterSeconds(resp.Header.Get("Retry-After")),
 					Body:       truncateLLMBody(respBody),
 				}
+			}
+			// thinking 是厂商扩展字段：上游若不认识它，会以 4xx 明确拒绝整个请求。
+			// 这时去掉该字段重试一次，把"关思考失败"降级成"这次没关成"，
+			// 而不是因一个可选优化就把整条业务请求判死。
+			// 去字段重试单独占一次尝试（attempt--），否则 maxRetries=1 时没有第二次机会。
+			if thinkingAttempted && isRejectedUnknownField(resp.StatusCode, respBody) {
+				logger.Warnf("[LLM] 上游拒绝 thinking 字段（status=%d），去掉该字段重试 model=%s",
+					resp.StatusCode, config.Model)
+				body = withoutThinkingField(body)
+				thinkingAttempted = false
+				attempt--
+				continue
 			}
 			return nil, fmt.Errorf("LLM API error: status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
 		}

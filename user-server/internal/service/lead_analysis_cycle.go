@@ -17,6 +17,9 @@ import (
 const (
 	leadCycleLease      = 2 * time.Minute
 	leadCycleRetryDelay = 5 * time.Minute
+	// leadCycleUpstreamRetryDelay 上游不可用时的重试间隔。外部故障往往以分钟计，
+	// 与"本地证据不足"的重试节奏分开，避免限流期间把同一批消息反复打满上游。
+	leadCycleUpstreamRetryDelay = 15 * time.Minute
 )
 
 type leadCyclePolicy struct {
@@ -127,7 +130,14 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 			}
 			return
 		}
-		if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleRetryDelay); releaseErr != nil {
+		// 上游限流/5xx 用更长退避：5 分钟的重试节奏会把同一批消息在限流期间
+		// 反复打上去，既压垮上游也让恢复扫描每轮都有活干（线上表现为每 10 秒
+		// 一次 256 行的全表扫持续空转）。外部故障按 15 分钟退避，给限流窗口留恢复时间。
+		retryAfter := leadCycleRetryDelay
+		if errors.Is(resultErr, errLeadAnalysisUpstreamRetryable) {
+			retryAfter = leadCycleUpstreamRetryDelay
+		}
+		if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, retryAfter); releaseErr != nil {
 			resultErr = errors.Join(resultErr, releaseErr)
 		}
 	}()

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -74,6 +75,20 @@ func (d *LeadLLMDetector) Detect(ctx context.Context, in DetectionInput) Detecti
 	req := leadDetectionDispatchRequest(in, buildLeadLLMDetectPrompt(in.Rule), messages)
 	var result leadLLMDetectResult
 	if _, err := dispatcher.DispatchStructured(detectCtx, req, &result); err != nil {
+		// 上游限流/超时/网关错误是**外部可恢复故障**，不是"这条消息的证据不完整"。
+		// 二者混为一谈会把一次 429 折算成整周期判定失败：证据位被写成 degraded，
+		// 上层据此拒绝下单条线索，并把周期打进无限重试。这里用 UpstreamError 标记，
+		// 由周期层按可重试错误处理（release + 延迟重来），不污染证据完整性判定。
+		if isRetryableUpstreamError(err) {
+			hit.Complete = false
+			hit.Degraded = false
+			hit.UpstreamError = true
+			hit.Reason = fmt.Sprintf("LLM 上游暂时不可用（%s）: %v", timeout, err)
+			hit.Payload["error"] = err.Error()
+			hit.Payload["retryable"] = true
+			hit.EvidenceMessageIDs = allIDs
+			return hit
+		}
 		hit.Complete = false
 		hit.Degraded = true
 		hit.Reason = fmt.Sprintf("LLM 检测超时或失败（%s）: %v", timeout, err)
@@ -114,6 +129,33 @@ func buildLeadLLMDetectPrompt(rule *model.LeadMiningRule) string {
 	b.WriteString("evidence_message_ids 只能使用输入消息上 [msg id=...] 中出现的真实 ID；禁止编造 ID。\n")
 	b.WriteString("只输出 JSON，不要额外解释。")
 	return b.String()
+}
+
+// isRetryableUpstreamError 判断错误来自上游服务而非"本次判定证据本身不可用"。
+//
+// 限流、网关 5xx、网络中断都会随时间自愈，重试同一批消息就有机会成功；
+// 把它们写成 Degraded 会让周期层误以为证据缺失而放弃这条消息。
+func isRetryableUpstreamError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var rateLimited *llm.RateLimitError
+	if errors.As(err, &rateLimited) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"rate limit", "rate_limit", "status=429", "status=500", "status=502", "status=503", "status=504",
+		"too many requests", "temporarily unavailable", "connection reset", "no such host",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // leadLLMDetectTimeout 超时可配置（env 仅作配置入口，不含密钥）。

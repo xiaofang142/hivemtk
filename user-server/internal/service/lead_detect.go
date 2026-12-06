@@ -32,7 +32,10 @@ type DetectionHit struct {
 	EvidenceMessageIDs model.JSONStrings `json:"evidence_message_ids"`
 	Complete           bool              `json:"complete"`
 	Degraded           bool              `json:"degraded"`
-	Reason             string            `json:"reason"`
+	// UpstreamError 表示这一路没拿到结论是因为上游服务暂时不可用（限流/5xx/网络），
+	// 而非上下文或模型能力问题。周期层据此按可重试错误处理，不污染证据完整性判定。
+	UpstreamError bool   `json:"upstream_error,omitempty"`
+	Reason        string `json:"reason"`
 }
 
 // DetectionInput 检测输入：规则 + 上下文消息 + 归属判定 ID。

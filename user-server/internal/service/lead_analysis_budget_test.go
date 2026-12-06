@@ -557,3 +557,29 @@ func TestLeadAnalysisBudget_PlainJudgeConfigurationMustFitWithoutTruncation(t *t
 		t.Fatal("普通Judge的固定配置也必须进入显式预算，不能交给下游裁剪")
 	}
 }
+
+// 上游限流/5xx 是"这次没问到"，不是"这条消息的证据不可用"。
+// 前者必须上抛可重试错误让周期延迟重来；折成判定失败会把消息判死，
+// 且周期立刻重入，线上表现就是每 10 秒一次的全表恢复扫描空转。
+func TestLeadAnalysisBudget_UpstreamRetryableIsNotJudgedDead(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 6)
+	svc.hitsProvider = func(_ context.Context, in DetectionInput) ([]model.LeadMiningHit, error) {
+		ids := make(model.JSONStrings, 0, len(in.Messages))
+		for _, msg := range in.Messages {
+			ids = append(ids, msg.MessageID)
+		}
+		return []model.LeadMiningHit{{
+			Type: "llm", Complete: false, Degraded: false,
+			Payload:            model.JSONPayload{"retryable": true},
+			EvidenceMessageIDs: ids,
+			Reason:             "LLM 上游暂时不可用",
+		}}, nil
+	}
+	_, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000})
+	if !errors.Is(err, errLeadAnalysisUpstreamRetryable) {
+		t.Fatalf("上游可重试错误必须原样上抛，实际=%v", err)
+	}
+	if len(judge.calls) != 0 {
+		t.Fatal("上游不可用时不得继续调用二次判定模型")
+	}
+}
