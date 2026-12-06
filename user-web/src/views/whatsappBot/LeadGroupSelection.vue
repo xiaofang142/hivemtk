@@ -37,15 +37,6 @@
           />
         </el-form-item>
         
-        <el-form-item label="最低评分">
-          <el-slider
-            v-model="filterForm.minScore"
-            :min="0"
-            :max="100"
-            show-input
-          />
-        </el-form-item>
-        
         <el-form-item label="搜索">
           <el-input
             v-model="filterForm.search"
@@ -224,27 +215,31 @@ const pagination = reactive({
 const filterForm = reactive({
   status: '',
   source: '',
-  minScore: 0,
   search: ''
 })
 
 const fetchLeads = async () => {
   try {
     loading.value = true
+    const filters = {}
+    if (filterForm.status) filters.status = filterForm.status
+    if (filterForm.source) filters.source_channel = filterForm.source
+    if (filterForm.search) filters.keyword = filterForm.search
     const response = await clueApi.clueApi.list(
       pagination.currentPage,
-      pagination.pageSize
+      pagination.pageSize,
+      filters
     );
     const clueData = response?.list || response || [];
     leads.value = clueData.map(clue => ({
       id: clue.id ?? clue.ID,
       name: clue.Name || clue.name || '未知',
       phone: clue.Account || clue.account || '',
-      email: '',
+      email: clue.Email || clue.email || '',
       company: clue.Address || clue.address || clue.City || clue.city || '',
-      source: 'clue',
-      score: 80,
-      status: 'new'
+      source: clue.SourceChannel || clue.source_channel || clue.Type || clue.type || '-',
+      score: Number(clue.IntentScore ?? clue.intent_score ?? 0),
+      status: clue.Status || clue.status || clue.LeadRole || clue.lead_role || ''
     }));
     pagination.total = response?.total || response?.length || 0
   } catch  {
@@ -262,7 +257,6 @@ const applyFilters = () => {
 const resetFilters = () => {
   filterForm.status = ''
   filterForm.source = ''
-  filterForm.minScore = 0
   filterForm.search = ''
   pagination.currentPage = 1
   fetchLeads()

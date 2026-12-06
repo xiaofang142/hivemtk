@@ -11,6 +11,7 @@ export const workflowOrchestratorApi = {
     const params = {
       workflow_id: workflowIdOrParams.workflow_id || '',
       status: workflowIdOrParams.status || '',
+      keyword: workflowIdOrParams.keyword || '',
       page: workflowIdOrParams.page || 1,
       page_size: workflowIdOrParams.page_size || workflowIdOrParams.pageSize || 20
     }

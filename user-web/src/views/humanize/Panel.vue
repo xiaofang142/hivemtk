@@ -182,14 +182,14 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            :current-page="scorePage"
-            :page-size="scorePageSize"
+            v-model:current-page="scorePage"
+            v-model:page-size="scorePageSize"
             :total="scoreTotal"
             :page-sizes="[20, 50, 100]"
             layout="total, sizes, prev, pager, next"
             style="margin-top: 16px; text-align: right"
             @current-change="loadScores"
-            @size-change="loadScores"
+            @size-change="onScoreSizeChange"
           />
         </el-card>
       </el-tab-pane>
@@ -360,14 +360,14 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            :current-page="lowQualityPage"
-            :page-size="lowQualityPageSize"
+            v-model:current-page="lowQualityPage"
+            v-model:page-size="lowQualityPageSize"
             :total="lowQualityTotal"
             :page-sizes="[20, 50, 100]"
             layout="total, sizes, prev, pager, next"
             style="margin-top: 16px; text-align: right"
             @current-change="loadLowQuality"
-            @size-change="loadLowQuality"
+            @size-change="onLowQualitySizeChange"
           />
         </el-card>
       </el-tab-pane>
@@ -448,8 +448,12 @@ async function loadScores() {
   }
 }
 
-const baselines = ref([]);
-const baselinesLoading = ref(false)
+function onScoreSizeChange() {
+  scorePage.value = 1
+  loadScores()
+}
+
+const baselines = ref([]);const baselinesLoading = ref(false)
 async function loadBaselines() {
   baselinesLoading.value = true
   try {
@@ -478,6 +482,11 @@ async function loadLowQuality() {
   } finally {
     lowQualityLoading.value = false
   }
+}
+
+function onLowQualitySizeChange() {
+  lowQualityPage.value = 1
+  loadLowQuality()
 }
 
 async function loadStats() {

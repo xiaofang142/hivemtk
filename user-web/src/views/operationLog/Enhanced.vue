@@ -67,7 +67,7 @@
         <el-form-item>
           <el-button
             type="primary"
-            @click="load"
+            @click="onSearch"
           >
             查询
           </el-button>
@@ -232,6 +232,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function onSearch() {
+  pagination.page = 1
+  load()
 }
 
 function actionType(action) {

@@ -218,14 +218,14 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            :current-page="eventPage"
-            :page-size="eventPageSize"
+            v-model:current-page="eventPage"
+            v-model:page-size="eventPageSize"
             :total="eventTotal"
             :page-sizes="[20, 50, 100]"
             layout="total, sizes, prev, pager, next"
             style="margin-top: 16px; text-align: right"
             @current-change="loadEvents"
-            @size-change="loadEvents"
+            @size-change="onEventSizeChange"
           />
         </el-card>
       </el-tab-pane>
@@ -315,14 +315,14 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            :current-page="dialoguePage"
-            :page-size="dialoguePageSize"
+            v-model:current-page="dialoguePage"
+            v-model:page-size="dialoguePageSize"
             :total="dialogueTotal"
             :page-sizes="[20, 50, 100]"
             layout="total, sizes, prev, pager, next"
             style="margin-top: 16px; text-align: right"
             @current-change="loadDialogues"
-            @size-change="loadDialogues"
+            @size-change="onDialogueSizeChange"
           />
         </el-card>
       </el-tab-pane>
@@ -589,6 +589,12 @@ watch([eventTypeFilter, signalKeyFilter], () => {
   loadEvents()
 })
 
+// 改每页条数后必须回到第 1 页：留在第 7 页而新页数只有 2 页，会拉出一个空列表。
+function onEventSizeChange() {
+  eventPage.value = 1
+  loadEvents()
+}
+
 const dialogues = ref([]);
 const dialoguePage = ref(1)
 const dialoguePageSize = ref(20)
@@ -606,6 +612,11 @@ async function loadDialogues() {
     dialoguesLoading.value = false
   }
 }
+function onDialogueSizeChange() {
+  dialoguePage.value = 1
+  loadDialogues()
+}
+
 async function triggerDialogueAnalysis() {
   try {
     await ElMessageBox.confirm('将触发销冠对话聚类 + 话术提取管道，预计耗时 1-5 分钟。是否继续？', '提示', { type: 'info' })

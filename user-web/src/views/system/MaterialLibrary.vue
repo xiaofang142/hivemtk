@@ -158,6 +158,13 @@
       </div>
 
       
+      <el-empty
+        v-if="!loading && materialList.length === 0"
+        :description="hasActiveFilter ? '没有符合条件的素材，试试调整分类或关键词' : '素材库还是空的，点右上角「上传素材」开始积累'"
+        class="material-empty"
+      />
+
+      
       <div class="pagination">
         <el-pagination
           v-model:current-page="pagination.current"
@@ -319,7 +326,7 @@
 import { rtStr as _rtStr, rtNum, rtDur as _rtDur, rtBool as _rtBool } from '@/utils/runtimeConfig'
 import i18n from '@/i18n'
 
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Document, VideoPlay, Headset, UploadFilled } from '@element-plus/icons-vue'
 import {
@@ -349,6 +356,10 @@ const searchForm = reactive({
   type: '',
   keyword: ''
 });
+
+// 空态文案要区分「筛不出来」与「还没上传过」：两者都是 0 条，但对用户的下一步完全不同。
+const hasActiveFilter = computed(() =>
+  Boolean(searchForm.categoryId || searchForm.type || String(searchForm.keyword || '').trim()));
 
 const uploadForm = reactive({
   categoryId: ''
@@ -639,6 +650,10 @@ onMounted(() => {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 20px;
   margin-bottom: 20px;
+}
+
+.material-empty {
+  padding: 40px 0;
 }
 
 .material-item {
