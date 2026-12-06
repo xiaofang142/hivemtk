@@ -154,6 +154,29 @@ describe('渠道账号消息策略', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('清空关键词后重新请求并恢复完整账号列表', async () => {
+    const anotherAccount = { ...account, id: 2, name: '售后账号' }
+    channelCatalogApi.managedAccounts.mockImplementation(async ({ keyword }) => ({
+      list: keyword ? [account] : [account, anotherAccount]
+    }))
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      expect(wrapper.get('.el-table').text()).toContain('售后账号')
+      const keywordInput = wrapper.get('input[placeholder="账号名称/识别码"]')
+      await keywordInput.setValue('客服')
+      await keywordInput.trigger('keyup.enter')
+      await settle(wrapper)
+      expect(wrapper.get('.el-table').text()).not.toContain('售后账号')
+      await wrapper.get('.el-input:has(input[placeholder="账号名称/识别码"])').trigger('mouseenter')
+      await wrapper.get('.el-input:has(input[placeholder="账号名称/识别码"]) .el-input__clear').trigger('click')
+      await settle(wrapper)
+      expect(keywordInput.element.value).toBe('')
+      expect(channelCatalogApi.managedAccounts).toHaveBeenLastCalledWith({ channel_id: undefined, keyword: '' })
+      expect(wrapper.get('.el-table').text()).toContain('售后账号')
+    } finally { wrapper.unmount() }
+  })
+
   it('空账号列表提供配置起点和消息策略说明', async () => {
     channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [] })
     const wrapper = mountPage()
