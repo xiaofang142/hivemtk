@@ -60,20 +60,24 @@ func gitOutputSummary(out string) string {
 	return "git 未返回错误详情"
 }
 
-// deployBranchName 返回待推送的目标分支名：优先 HEAD 指向的分支，
-// 取不到时回落到当前分支的短名，再不行才用 main。
-func deployBranchName(ctx context.Context, hugoPath string) string {
+// deployBranchName 返回待推送的目标分支名：取 HEAD 指向的分支。
+//
+// 取不到时不再回落 "main"——那正是本次要修的 bug：仓库默认分支若不是 main，
+// push 会报 "src refspec main does not match any"，用户看到的只有一个 exit status。
+// 分离 HEAD（detached）无法确定该推到哪个分支，明确报错让用户先切回分支，
+// 比猜一个分支名再失败更可诊断。
+func deployBranchName(ctx context.Context, hugoPath string) (string, error) {
 	if out, err := safeGitCommand(ctx, hugoPath, "symbolic-ref", "--short", "HEAD").Output(); err == nil {
 		if name := strings.TrimSpace(string(out)); name != "" {
-			return name
+			return name, nil
 		}
 	}
 	if out, err := safeGitCommand(ctx, hugoPath, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
 		if name := strings.TrimSpace(string(out)); name != "" && name != "HEAD" {
-			return name
+			return name, nil
 		}
 	}
-	return "main"
+	return "", fmt.Errorf("%w: 站点目录处于分离 HEAD 状态，无法确定推送分支；请先在 %s 下切回 main 或 master 分支", ErrSiteConfigInvalid, hugoPath)
 }
 
 // gitDeployEnv 构造 git 子进程环境：GIT_TERMINAL_PROMPT=0 防止 https 远端
@@ -428,10 +432,14 @@ func (s *SiteDeployService) TriggerDeploy(ctx context.Context) (string, error) {
 	// 分支名取自仓库自身（symbolic-ref），不硬编码：git init 默认分支随
 	// init.defaultBranch 而变，写死 main 会让 master 仓库的部署必然报
 	// "src refspec main does not match any"。
+	branch, branchErr := deployBranchName(ctx, hugoPath)
+	if branchErr != nil {
+		return "", branchErr
+	}
 	cmds = append(cmds, []string{
 		"-c", "http.followRedirects=false",
 		"-c", "http.proxy=",
-		"push", "origin", "HEAD:" + deployBranchName(ctx, hugoPath),
+		"push", "origin", "HEAD:" + branch,
 	})
 	for _, args := range cmds {
 		c := safeGitCommand(ctx, hugoPath, args...)

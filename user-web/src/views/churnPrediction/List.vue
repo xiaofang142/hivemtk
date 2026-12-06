@@ -597,8 +597,6 @@ const pagedUsers = computed(() => {
   return filteredUsers.value.slice(start, start + userPageSize.value)
 })
 
-watch(filteredUsers, () => { userPage.value = 1 })
-
 // 预警列表同样可能上百条，分页口径与上面的用户列表一致。
 const warnPage = ref(1)
 const warnPageSize = ref(20)
@@ -606,6 +604,16 @@ const pagedWarnings = computed(() => {
   const start = (warnPage.value - 1) * warnPageSize.value
   return warnings.value.slice(start, start + warnPageSize.value)
 })
+
+// 页码收敛：改页大小或「运行预测」后总数可能变少，停在旧页码会是一片空表格。
+// 越界时收到最后一页；搜索是换了一份结果集，直接回第一页。
+function clampPage(pageRef, sizeRef, total) {
+  const maxPage = Math.max(1, Math.ceil(total / sizeRef.value))
+  if (pageRef.value > maxPage) pageRef.value = maxPage
+}
+watch([filteredUsers, userPageSize], () => clampPage(userPage, userPageSize, filteredUsers.value.length))
+watch([warnings, warnPageSize], () => clampPage(warnPage, warnPageSize, warnings.value.length))
+watch(searchKeyword, () => { userPage.value = 1 })
 
 const getRiskColor = (score) => {
   if (score >= 80) return '#EF4444'

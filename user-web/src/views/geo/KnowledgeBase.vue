@@ -49,12 +49,12 @@
                   size="small"
                   style="width:240px"
                   clearable
-                  @clear="loadDocs"
-                  @keyup.enter="loadDocs"
+                  @clear="onSearch"
+                  @keyup.enter="onSearch"
                 />
                 <el-button
                   size="small"
-                  @click="loadDocs"
+                  @click="onSearch"
                 >
                   搜索
                 </el-button>
@@ -235,7 +235,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listKBDocuments, saveKBDocument, deleteKBDocument, askKB, extractEntities, listEntities } from '@/api/geoEntity.js'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -254,6 +254,12 @@ const pagedDocs = computed(() => {
   const start = (docPage.value - 1) * docPageSize.value
   return docs.value.slice(start, start + docPageSize.value)
 })
+// 页码收敛：删文档或改页大小后总数可能变少，停在旧页码会是一片空表格；
+// 越界时收到最后一页，不粗暴跳回第一页（否则删一条就丢失浏览位置）。
+watch([docs, docPageSize], () => {
+  const maxPage = Math.max(1, Math.ceil(docs.value.length / docPageSize.value))
+  if (docPage.value > maxPage) docPage.value = maxPage
+})
 
 // 搜索时 docs 只是结果子集：统计卡要展示全量口径，否则搜索一下「文档总数」就变 0，
 // 看起来像库被清空了。allDocs 只在无关键词时刷新。
@@ -268,13 +274,18 @@ const messages = ref([])
 const askInput = ref('')
 const asking = ref(false)
 
+// 搜索是换一份结果集，页码必须回到第一页；刷新/删除只收敛不回跳。
+const onSearch = () => {
+  docPage.value = 1
+  loadDocs()
+}
+
 const loadDocs = async () => {
   loading.value = true
   try {
     const data = await listKBDocuments(keyword.value)
     docs.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     if (!keyword.value) allDocs.value = docs.value
-    docPage.value = 1
   } catch { docs.value = [] }
   loading.value = false
 }
