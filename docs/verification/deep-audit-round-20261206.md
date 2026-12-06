@@ -64,6 +64,33 @@
 | `/geo-tools/audit-center` | 7 | 一致 | — | 按 URL 过滤 → 0 条 | 通过 |
 | `/geo-tools/pusher-config`、`/site-config` | 各 1 | 一致 | — | — | 通过 |
 | `/module-market/orders` | 33 | 一致 | 第2页 20 行 | — | 通过 |
+| `/customer360/list` | 300 | 一致 | 第2页 20 行 | — | 通过 |
+| `/customerEvent/list` | 126 | 一致 | 第2页 20 行 | 统计卡 0 系默认窗口外 | 通过 |
+| `/geo-tools/knowledge-base` | 660 | `geo_knowledge_documents`=660 | — | — | 通过 |
+| `/leads/scoped-list` | 140 | 一致 | — | — | 通过 |
+| `/browser-automation/tasks` | 501 | 一致 | 第2页 | — | 通过 |
+| `/sop-template/list` | 369 | 一致 | — | — | 通过 |
+| `/confidence/panel` | 1020 | 一致 | — | — | 通过 |
+| `/notifications` | 1247 | 一致 | 第2页 | — | 通过 |
+
+## 三·补充、跨租户泄漏实测（本轮重大发现）
+
+比对方法：接口 `total` vs `select count(*) ... where tenant_id=1` vs 全表 `count(*)`。
+若「接口 total == 全表 count」而「!= 租户 1 count」，即为跨租户泄漏。
+
+| 表 | 修复前接口 | 租户1 | 全表 | 修复后 | 根因 |
+|---|---|---|---|---|---|
+| `clues` | 27 | 26 | 27 | 26 | `applyClueQuery` 无租户谓词（租户18 混入 1 条） |
+| `faq_entries` | 13393 | 13343 | 13393 | 13343 | `ListWithFilter` 无租户谓词 |
+| `operation_logs` | 54906 | 54213 | 54906 | 54213 | `applyOperationLogFilters` 无租户谓词（泄漏 693 条） |
+| `sop_agents` | 5 | 5 | 5 | 5 | `List` 无租户谓词（当前恰无他租户数据，仍属隐患） |
+
+四者均补「双租户种子」库级回归测试（`sop_agent_keyword_test` / `clue_tenant_test` 新增用例 /
+`faq_tenant_test` / `operation_log_filter_test`），断言只返回本租户行。
+
+> 已排查确认**没有**越权的高风险表：`customers`(140/142)、`domain_pool`(25/28)、
+> `bad_cases`(264/272)、`short_links`(176/176)、`sms_drafts`(19/19)、`email_jobs`(25/25)、
+> `knowledge_documents`(43/43)、`customer_events`(126/126)。
 
 ## 四、写操作全链路实测（`/geo-tools/competitors`）
 
