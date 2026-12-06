@@ -42,6 +42,12 @@ func clampBatchLimit(limit int) int {
 // 覆盖外部渠道超时；租约过期即视为持有者已失联，回收进程可以接管该行。
 const DelayedOutboundLease = 5 * time.Minute
 
+// DuplicateBridgeOutboundFailureWindow 让刚失败的同内容出站也参与去重。
+// 只按 pending/delivered/sent 去重时，send_failed 行不在白名单里，同一会话的
+// 失败回复会在重试窗口内被反复重新生成并落库（线上曾出现同一秒 6 条同内容行）。
+// 限定时间窗是为了避免永久封死：内容相同的再次真实需求在窗口过后仍可发送。
+const DuplicateBridgeOutboundFailureWindow = 10 * time.Minute
+
 // DelayedOutboundRepository reach_delayed_outbound 队列收口
 type DelayedOutboundRepository struct {
 	db *gorm.DB
@@ -583,8 +589,10 @@ func (r *DelayedOutboundRepository) FindDuplicateBridgeOutbound(ctx context.Cont
 	}
 	var row model.MessageHub
 	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND content = ? AND direction = ? AND status IN ? AND id <> ?",
-			tenantID, platform, accountID, conversationID, content, "outbound", []string{"pending", "delivered", "sent"}, excludeID).
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND content = ? AND direction = ? AND (status IN ? OR (status = ? AND created_at > ?)) AND id <> ?",
+			tenantID, platform, accountID, conversationID, content, "outbound",
+			[]string{"pending", "delivered", "sent"}, "send_failed",
+			time.Now().Add(-DuplicateBridgeOutboundFailureWindow), excludeID).
 		First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
