@@ -558,9 +558,6 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 	}
 
 	var lastErr error
-	// 是否带 thinking 字段：按生成条件判定，而不是在序列化后的 body 里搜子串——
-	// 消息正文里出现 "thinking" 字样会让搜索误判成"带了该字段"，
-	// 进而在一次无关的 400 上触发去字段重试，白白多发一遍请求。
 	thinkingAttempted := config.DisableThinking && supportsThinkingSwitch(config.Model, config.APIType)
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		if attempt > 0 {

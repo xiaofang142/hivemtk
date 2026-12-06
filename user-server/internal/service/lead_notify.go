@@ -33,10 +33,6 @@ type clueStatusStore interface {
 	UpdateByID(ctx context.Context, id string, updates map[string]any) error
 }
 
-// clueStoreAvailability 由仓储实现提供的可用性探测。
-//
-// 不放进 ClueRepository 接口：该接口有多个测试替身，为服务层一个可选副作用
-// 去动公共接口会牵连全部实现。用类型断言探测，实现方按需提供即可。
 type clueStoreAvailability interface {
 	Available() bool
 }
@@ -124,8 +120,6 @@ func NewLeadNotifyServiceWithDeps(
 	sender leadNotifySender,
 ) *LeadNotifyService {
 	svc := &LeadNotifyService{routes: routes, accounts: accounts, users: users, outbox: outbox, sender: sender}
-	// 默认构造在未连库时也返回非 nil 接口，所以这里判的是 Available() 而不是接口非空；
-	// 真正"有没有库"由 markClueNotified 再判一次，测试装配下状态推进自然跳过。
 	if clues := repository.NewClueRepositoryDefault(); clues != nil {
 		svc.clues = clues
 	}
@@ -461,8 +455,6 @@ func (s *LeadNotifyService) markClueNotified(ctx context.Context, clueID string)
 	if clueID == "" || s.clues == nil {
 		return
 	}
-	// 默认构造在没连库时也返回非 nil 接口，必须问一句可用性，
-	// 否则 GetByID 会在 nil *gorm.DB 上 panic。
 	if probe, ok := s.clues.(clueStoreAvailability); ok && !probe.Available() {
 		return
 	}

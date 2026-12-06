@@ -26,10 +26,6 @@ type DetectionMessage struct {
 }
 
 // DetectionHit 单路检测结果。三路各自独立，由 LeadDetectionService 并行收集。
-//
-// 「上游暂时不可用」不用独立字段表达，而是写进 Payload["retryable"]：
-// 落库模型 LeadMiningHit 没有对应列，加字段只能停在内存里，
-// 而校验层是按 Payload 判的——两处并存会让读者以为有两个判断入口。
 type DetectionHit struct {
 	Type               string            `json:"type"` // keyword / semantic / llm
 	Payload            model.JSONPayload `json:"payload"`
