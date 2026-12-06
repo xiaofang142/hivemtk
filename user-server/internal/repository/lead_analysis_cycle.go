@@ -165,7 +165,7 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 		var ids []int64
 		liveHubIDs := tx.Model(&model.MessageHub{}).Select("id").Where("tenant_id = ?", scope.TenantID)
 		if err := tx.Model(&model.LeadAnalysisReceipt{}).Where("tenant_id = ? AND scope_id = ? AND state = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, "pending", "").
-			Where("hub_id IN (?)", liveHubIDs).Order("created_at ASC, hub_id ASC").Pluck("hub_id", &ids).Error; err != nil {
+			Where("hub_id IN (?)", liveHubIDs).Order("created_at ASC, hub_id ASC").Limit(threshold).Pluck("hub_id", &ids).Error; err != nil {
 			return err
 		}
 		if len(ids) < threshold {
