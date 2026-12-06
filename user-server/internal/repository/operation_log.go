@@ -9,6 +9,7 @@ import (
 	_db "hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/dbencrypt"
 	_pagination "hivemtk-user/internal/pkg/pagination"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -57,11 +58,13 @@ func (r *operationLogRepo) GetByID(ctx context.Context, id uint) (*model.Operati
 	return &log, err
 }
 
-// applyOperationLogFilters 把调用方的过滤条件贴到 query 上。
+// applyOperationLogFilters 把调用方的过滤条件贴到 query 上，并强制本租户范围。
+// 租户条件不可由调用方关闭：审计日志一旦跨租户可读，等于把别家的操作轨迹当自己的看。
 // 用户名走 ILIKE 模糊匹配：页面上的「操作人」输入框填的是 username，
 // 而 user_id 是数字外键，直接拿用户名比 user_id 永远命中 0 行。
 // start/end 是前端历史参数名，与仓库的 start_time/end_time 同义，两者都收。
-func applyOperationLogFilters(query *gorm.DB, filters map[string]any) *gorm.DB {
+func applyOperationLogFilters(ctx context.Context, query *gorm.DB, filters map[string]any) *gorm.DB {
+	query = query.Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	str := func(key string) string {
 		if v, ok := filters[key]; ok {
 			if s, ok := v.(string); ok {
@@ -106,7 +109,7 @@ func (r *operationLogRepo) GetAll(ctx context.Context, page, pageSize int, filte
 	var logs []*model.OperationLog
 	var total int64
 
-	query := applyOperationLogFilters(r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
+	query := applyOperationLogFilters(ctx, r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
 
 	err := query.Count(&total).Error
 	if err != nil {
@@ -136,7 +139,7 @@ func (r *operationLogRepo) GetAllKeyset(ctx context.Context, cursor string, page
 		pageSize = 100
 	}
 
-	query := applyOperationLogFilters(r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
+	query := applyOperationLogFilters(ctx, r.db.WithContext(ctx).Model(&model.OperationLog{}), filters)
 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, "", err

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -300,7 +301,8 @@ func (r *FAQRepository) scoreAndRanked(all []model.FAQEntry, msg string, topK in
 
 // ListWithFilter 分页+过滤 (前端 FAQ 管理页面使用)
 func (r *FAQRepository) ListWithFilter(ctx context.Context, filter FAQListParams) ([]model.FAQEntry, int64, error) {
-	q := r.db.WithContext(ctx).Model(&model.FAQEntry{})
+	q := r.db.WithContext(ctx).Model(&model.FAQEntry{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if filter.Keyword != "" {
 		kw := "%" + filter.Keyword + "%"
 		q = q.Where("(question LIKE ? OR answer LIKE ?)", kw, kw)

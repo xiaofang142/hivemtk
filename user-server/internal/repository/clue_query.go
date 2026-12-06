@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 
 	"gorm.io/gorm"
@@ -32,8 +33,8 @@ type ClueQuery struct {
 	ConversationType string
 }
 
-func applyClueQuery(db *gorm.DB, q ClueQuery) *gorm.DB {
-	tx := db
+func applyClueQuery(ctx context.Context, db *gorm.DB, q ClueQuery) *gorm.DB {
+	tx := db.Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		like := "%" + utils.EscapeLike(kw) + "%"
 		tx = tx.Where(
@@ -102,12 +103,12 @@ func (r *clueRepo) ListWithQuery(ctx context.Context, q ClueQuery, page, limit i
 		limit = 20
 	}
 	var total int64
-	countTx := applyClueQuery(r.db.WithContext(ctx).Model(&model.Clue{}), q)
+	countTx := applyClueQuery(ctx, r.db.WithContext(ctx).Model(&model.Clue{}), q)
 	if err := countTx.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var clues []*model.Clue
-	listTx := applyClueQuery(r.db.WithContext(ctx).Model(&model.Clue{}), q)
+	listTx := applyClueQuery(ctx, r.db.WithContext(ctx).Model(&model.Clue{}), q)
 	if err := listTx.Order("create_time DESC").
 		Offset((page - 1) * limit).Limit(limit).Find(&clues).Error; err != nil {
 		return nil, 0, err
@@ -117,7 +118,7 @@ func (r *clueRepo) ListWithQuery(ctx context.Context, q ClueQuery, page, limit i
 
 func (r *clueRepo) CountWithQuery(ctx context.Context, q ClueQuery) (int64, error) {
 	var total int64
-	tx := applyClueQuery(r.db.WithContext(ctx).Model(&model.Clue{}), q)
+	tx := applyClueQuery(ctx, r.db.WithContext(ctx).Model(&model.Clue{}), q)
 	err := tx.Count(&total).Error
 	return total, err
 }

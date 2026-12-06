@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -339,7 +340,8 @@ func (r *SopAgentRepository) List(ctx context.Context, scenario, status, keyword
 	}
 	// Count 与 Find 必须各起一条 query（见 base()），不能在同一条链上先 Count 再 Find。
 	base := func() *gorm.DB {
-		q := r.db.WithContext(ctx).Model(&model.SOPAgent{})
+		q := r.db.WithContext(ctx).Model(&model.SOPAgent{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 		if scenario != "" {
 			q = q.Where("scenario = ?", scenario)
 		}

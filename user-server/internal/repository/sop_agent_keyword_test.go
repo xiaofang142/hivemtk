@@ -53,3 +53,35 @@ func TestSopAgentRepository_List_FilterByKeyword(t *testing.T) {
 		})
 	}
 }
+
+func TestSopAgentRepository_List_IsolatesTenant(t *testing.T) {
+	db := testutil.NewTestDB(t, &model.SOPAgent{})
+	if err := db.Exec("TRUNCATE TABLE sop_agents RESTART IDENTITY").Error; err != nil {
+		t.Fatalf("truncate sop_agents: %v", err)
+	}
+	repo := NewSopAgentRepository(db)
+	ctx := context.Background()
+
+	seed := []model.SOPAgent{
+		{TenantID: 1, Name: "本租户 SOP", Scenario: "sales", IsActive: true},
+		{TenantID: 2, Name: "他租户 SOP", Scenario: "sales", IsActive: true},
+	}
+	for i := range seed {
+		if err := db.Create(&seed[i]).Error; err != nil {
+			t.Fatalf("create seed %d: %v", i, err)
+		}
+	}
+
+	list, total, err := repo.List(ctx, "", "", "", 1, 20)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("total=%d, want 1（只应看到本租户）", total)
+	}
+	for _, a := range list {
+		if a.TenantID != 1 {
+			t.Fatalf("串租户：返回了 tenant_id=%d 的记录 %q", a.TenantID, a.Name)
+		}
+	}
+}
