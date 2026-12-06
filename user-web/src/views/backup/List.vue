@@ -328,7 +328,7 @@
           <el-pagination
             v-model:current-page="pagination.page"
             v-model:page-size="pagination.size"
-            :total="pagination.total"
+            :total="backupListTotal"
             :page-sizes="[10, 20, 50, 100]"
             layout="total, sizes, prev, pager, next, jumper"
             style="margin-top: 15px; text-align: right"
@@ -851,6 +851,16 @@ const stats = computed(() => {
   })
   return result
 });
+
+// 表格渲染 filteredBackups，分页的 total 必须跟着同一份数据走：
+// 之前绑的是后端全量 pagination.total，输入关键词过滤到 0 行时仍显示「共 30 条」，
+// 用户会以为筛选没生效或还有数据没看到。
+const backupFiltered = computed(() =>
+  !!(searchKeyword.value || filterType.value || filterStatus.value)
+)
+const backupListTotal = computed(() =>
+  backupFiltered.value ? filteredBackups.value.length : (pagination.total || filteredBackups.value.length)
+)
 
 const filteredBackups = computed(() => {
   let result = backups.value
