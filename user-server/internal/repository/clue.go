@@ -84,6 +84,13 @@ func (r *clueRepo) dbFor(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
 }
 
+// Available 报告仓储是否真的拿到了 DB 句柄。
+//
+// NewClueRepositoryDefault() 在未初始化时会返回内部 db 为 nil 的实现，
+// 调用方仅判接口非空不足以防住"没连库"，需要能显式问一句。
+// 不放进 ClueRepository 接口：那会牵连全部测试替身，而调用方用类型断言探测即可。
+func (r *clueRepo) Available() bool { return r != nil && r.db != nil }
+
 func (r *clueRepo) BatchCreateWithDedup(ctx context.Context, clues []*model.Clue) (successCount, skipCount int64, err error) {
 	if len(clues) == 0 {
 		return 0, 0, nil

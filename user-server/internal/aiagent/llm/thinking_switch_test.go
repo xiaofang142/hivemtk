@@ -111,3 +111,28 @@ func TestKnownModels_UnknownModelKeepsConservativeDefaults(t *testing.T) {
 		t.Errorf("未知模型应保守默认，实际 window=%d maxOut=%d", caps.ContextWindow, caps.MaxOutputTokens)
 	}
 }
+
+// 消息正文里出现 "thinking" 字样，不得被误判成"请求带了 thinking 字段"。
+// 旧实现搜序列化后的 body 子串，会导致一次无关的 400 触发去字段重试、多发一整遍请求。
+func TestThinkingField_MessageContentMentioningThinkingDoesNotTriggerRetry(t *testing.T) {
+	var calls int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"max_tokens too large","type":"invalid_request_error"}}`))
+	}))
+	defer upstream.Close()
+
+	svc := NewLLMService()
+	cfg := &LLMConfig{Model: "other-model", APIType: "openai", BaseURL: upstream.URL,
+		APIKey: "k", AllowPrivateBaseURL: true, MaxRetries: 1, MaxTokens: 32, DisableThinking: true}
+	// 该模型不在 DeepSeek 系列，thinking 字段根本不会带上；
+	// 请求正文的 user 消息里故意出现 "thinking" 字样。
+	_, err := svc.Generate(context.Background(), cfg, `explain the word "thinking"`)
+	if err == nil {
+		t.Fatal("上游 400 应返回错误")
+	}
+	if calls != 1 {
+		t.Fatalf("未带 thinking 字段时不应做去字段重试，实际请求 %d 次", calls)
+	}
+}

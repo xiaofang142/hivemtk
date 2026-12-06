@@ -26,16 +26,17 @@ type DetectionMessage struct {
 }
 
 // DetectionHit 单路检测结果。三路各自独立，由 LeadDetectionService 并行收集。
+//
+// 「上游暂时不可用」不用独立字段表达，而是写进 Payload["retryable"]：
+// 落库模型 LeadMiningHit 没有对应列，加字段只能停在内存里，
+// 而校验层是按 Payload 判的——两处并存会让读者以为有两个判断入口。
 type DetectionHit struct {
 	Type               string            `json:"type"` // keyword / semantic / llm
 	Payload            model.JSONPayload `json:"payload"`
 	EvidenceMessageIDs model.JSONStrings `json:"evidence_message_ids"`
 	Complete           bool              `json:"complete"`
 	Degraded           bool              `json:"degraded"`
-	// UpstreamError 表示这一路没拿到结论是因为上游服务暂时不可用（限流/5xx/网络），
-	// 而非上下文或模型能力问题。周期层据此按可重试错误处理，不污染证据完整性判定。
-	UpstreamError bool   `json:"upstream_error,omitempty"`
-	Reason        string `json:"reason"`
+	Reason             string            `json:"reason"`
 }
 
 // DetectionInput 检测输入：规则 + 上下文消息 + 归属判定 ID。

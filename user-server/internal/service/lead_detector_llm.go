@@ -77,12 +77,11 @@ func (d *LeadLLMDetector) Detect(ctx context.Context, in DetectionInput) Detecti
 	if _, err := dispatcher.DispatchStructured(detectCtx, req, &result); err != nil {
 		// 上游限流/超时/网关错误是**外部可恢复故障**，不是"这条消息的证据不完整"。
 		// 二者混为一谈会把一次 429 折算成整周期判定失败：证据位被写成 degraded，
-		// 上层据此拒绝下单条线索，并把周期打进无限重试。这里用 UpstreamError 标记，
-		// 由周期层按可重试错误处理（release + 延迟重来），不污染证据完整性判定。
+		// 上层据此拒绝下单条线索，并把周期打进无限重试。这里置 Payload["retryable"]，
+		// 由校验层上抛可重试错误、周期层 release + 延迟重来，不污染证据完整性判定。
 		if isRetryableUpstreamError(err) {
 			hit.Complete = false
 			hit.Degraded = false
-			hit.UpstreamError = true
 			hit.Reason = fmt.Sprintf("LLM 上游暂时不可用（%s）: %v", timeout, err)
 			hit.Payload["error"] = err.Error()
 			hit.Payload["retryable"] = true
@@ -135,6 +134,11 @@ func buildLeadLLMDetectPrompt(rule *model.LeadMiningRule) string {
 //
 // 限流、网关 5xx、网络中断都会随时间自愈，重试同一批消息就有机会成功；
 // 把它们写成 Degraded 会让周期层误以为证据缺失而放弃这条消息。
+//
+// 只认**结构化**信号：RateLimitError 类型、ctx 超时/取消、以及带 status= 前缀的
+// 状态码。不做裸词匹配——"rate limit" 这类子串会出现在 400 的参数错误文案里
+// （例如某字段说明提到 rate limit），把不可重试的请求错误误判成可重试，
+// 会让周期反复重放一条永远失败的请求，白烧配额。
 func isRetryableUpstreamError(err error) bool {
 	if err == nil {
 		return false
@@ -148,8 +152,8 @@ func isRetryableUpstreamError(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	for _, marker := range []string{
-		"rate limit", "rate_limit", "status=429", "status=500", "status=502", "status=503", "status=504",
-		"too many requests", "temporarily unavailable", "connection reset", "no such host",
+		"status=429", "status=500", "status=502", "status=503", "status=504",
+		"temporarily unavailable", "connection reset", "no such host",
 	} {
 		if strings.Contains(msg, marker) {
 			return true
