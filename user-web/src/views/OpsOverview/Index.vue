@@ -39,13 +39,13 @@
       <el-col :span="6">
         <el-card class="status-card">
           <div class="status-label">
-            今日消息
+            {{ t('navigationContent.opsOverview.messageRate') }}
           </div>
           <div class="status-value">
-            {{ stats.todayMessages }}
+            {{ stats.messageRate }}
           </div>
           <div class="status-meta">
-            环比 {{ stats.messagesDelta }}
+            {{ t('navigationContent.opsOverview.messageRateWindow', { inbound: stats.inboundRate, outbound: stats.outboundRate }) }}
           </div>
         </el-card>
       </el-col>
@@ -157,7 +157,7 @@ import { getSystemStatus, getOpsStats, getModuleStatus, getRecentOperations } fr
 const { t } = useI18n()
 const systemStatus = ref({ text: '加载中...', code: 'loading' })
 const uptime = ref('0h 0m')
-const stats = ref({ onlineUsers: 0, totalUsers: 0, todayMessages: 0, messagesDelta: '0%' })
+const stats = ref({ onlineUsers: 0, totalUsers: 0, messageRate: '-', inboundRate: '-', outboundRate: '-' })
 const moduleStatus = ref([])
 const moduleWindow = ref('-')
 const recentOps = ref([])
@@ -174,6 +174,10 @@ function formatUptime(sec) {
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   return `${h}h ${m}m`
+}
+
+function messageRateOrPlaceholder(rate) {
+  return Number.isFinite(rate) && rate >= 0 ? rate : '-'
 }
 
 function mapModules(nodeHealth) {
@@ -263,11 +267,14 @@ async function loadOverview() {
   uptime.value = formatUptime(s.system_uptime ?? s.uptime)
 
   const o = opsStatsRes || {}
+  const inboundRate = messageRateOrPlaceholder(o.inbound_rate_per_min)
+  const outboundRate = messageRateOrPlaceholder(o.outbound_rate_per_min)
   stats.value = {
     onlineUsers: s.online_users ?? s.active_users ?? 0,
     totalUsers: s.total_users ?? 0,
-    todayMessages: (o.inbound_rate_per_min * 60 + o.outbound_rate_per_min * 60) || 0,
-    messagesDelta: '0%'
+    messageRate: typeof inboundRate === 'number' && typeof outboundRate === 'number' ? inboundRate + outboundRate : '-',
+    inboundRate,
+    outboundRate
   }
 
   moduleStatus.value = mapModules(modulesRes?.nodes || [])

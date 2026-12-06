@@ -2,7 +2,9 @@
   "navigationContent": {
     "opsOverview": {
       "observationCount": "观测次数",
-      "window": "统计窗口：{window}"
+      "window": "统计窗口：{window}",
+      "messageRate": "消息速率（条/分钟）",
+      "messageRateWindow": "最近一小时平均 · 入站 {inbound} · 出站 {outbound}"
     },
     "geoDetails": {
       "brandExample": "如：你的品牌名称",
