@@ -220,3 +220,21 @@ C 轮只做"加载观察 + 只读点击"；D 轮追加**数据正确性**核对�
   无响应」变为 8s 返回完整 JSON-LD；配置优化由 43s 变为 284ms 快速失败。
 - 回归这两处时注意：`geo` 模块默认 `disabled`，改完 `tenant_modules` 后**必须重启
   后端**才生效（模块闸状态有进程内缓存，仅改库 + 重新登录不够）。
+
+## 8. 二次审核与线上发布（2026-12-06 21:00–21:40）
+
+### 二次审核找到的 2 个自引入缺陷
+
+| 缺陷 | 触发方式 | 修复 |
+|---|---|---|
+| 预警列表页码越界 | 翻到末页后总数变少（运行预测/改页大小）停在空页；且只有用户列表 watch、预警列表没有 | 抽 `clampPage`：数据变化时**越界收敛到最后一页**，搜索才回第 1 页 |
+| 知识库删一条丢浏览位置 | `docPage = 1` 写在 `loadDocs` 里，删除/刷新也跳回第一页 | 只在 `onSearch` 回第 1 页，删除/刷新走收敛 |
+| 分离 HEAD 无法部署 | `deployBranchName` 取不到分支时回落 `"main"`，重新触发本次修的 refspec bug | 明确报错「站点目录处于分离 HEAD 状态…请先切回 main 或 master」 |
+
+### 线上发布与回归
+
+- 发布命令：`deploy/deploy.sh user-server` + `deploy/deploy.sh user-web`（脚本自带 rollback 镜像标记 + 本机/公网双健康检查）。
+- 发布后线上 `version.json` buildId = 提交号，可用于核对是否上线。
+- 线上回归口径（12 条关键路径 + 4 个修复页）：全部 `0 console error / 0 非 2xx`；工作流编辑器另存提交的 `definition` 完整带 nodes，画布不被清空。
+- **线上写操作的清理**：验证工作流另存会在生产库造出 draft 版本，收尾必须按 `id + workflow_id + status` 三重条件精确删除，不能只按 workflow_id 删（会连带删掉别人的历史版本）。
+- 线上库连接：`docker exec mtk-postgres psql -h 127.0.0.1 -p 8202 -U admin -d user_db`（socket 直连在该容器不可用，必须带 `-h/-p`）。
