@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 const (
@@ -213,6 +214,7 @@ func summarizeInboxMessages(ctx context.Context, rows []map[string]any, total in
 		return nil, ctxErr
 	}
 	if err != nil {
+		logger.Warnf("[inbox-summary] 输入预算计算失败，退化为摘录模式: %v", err)
 		return poster.extractiveFallback(excerpts, language, "model_unavailable"), nil
 	}
 	sourceExcerpts := excerpts
