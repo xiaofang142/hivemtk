@@ -1,5 +1,24 @@
 {
   "navigationContent": {
+    "opsOverview": {
+      "observationCount": "Observations",
+      "window": "Statistics window: {window}",
+      "messageRate": "Message rate (messages/min)",
+      "messageRateWindow": "Last-hour average · Inbound {inbound} · Outbound {outbound}",
+      "alertsLoadError": "Alerts could not be loaded",
+      "totalUsers": "Total users",
+      "userStats": "System user statistics",
+      "usersLoadError": "User statistics could not be loaded",
+      "systemStatus": "System status",
+      "statusLoading": "Loading…",
+      "statusNotProvided": "Not provided",
+      "statusNormal": "Normal",
+      "statusWarning": "Warning",
+      "statusError": "Error",
+      "statusForbidden": "Platform operators only",
+      "statusLoadError": "Could not be loaded",
+      "uptime": "Uptime {uptime}"
+    },
     "geoDetails": {
       "brandExample": "e.g. Your brand name",
       "domainExample": "e.g. example.com (without https://)",

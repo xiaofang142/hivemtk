@@ -23,6 +23,7 @@
             placeholder="渠道名称/编码"
             clearable
             style="width: 200px"
+            @clear="loadList"
           />
         </el-form-item>
         <el-form-item>

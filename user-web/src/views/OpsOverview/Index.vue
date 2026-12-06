@@ -11,41 +11,44 @@
       class="status-row"
     >
       <el-col :span="6">
-        <el-card class="status-card status-ok">
+        <el-card
+          class="status-card"
+          :class="{ 'status-ok': systemStatus === 'ok', 'status-warn': systemStatus === 'warn', 'status-error': systemStatus === 'error' }"
+        >
           <div class="status-label">
-            系统状态
+            {{ t('navigationContent.opsOverview.systemStatus') }}
           </div>
           <div class="status-value">
-            {{ systemStatus.text }}
+            {{ systemStatusText }}
           </div>
           <div class="status-meta">
-            运行时长 {{ uptime }}
+            {{ t('navigationContent.opsOverview.uptime', { uptime }) }}
           </div>
         </el-card>
       </el-col>
       <el-col :span="6">
         <el-card class="status-card">
           <div class="status-label">
-            在线用户
+            {{ t('navigationContent.opsOverview.totalUsers') }}
           </div>
           <div class="status-value">
-            {{ stats.onlineUsers }}
+            {{ stats.totalUsers }}
           </div>
           <div class="status-meta">
-            总用户 {{ stats.totalUsers }}
+            {{ userStatsLoadFailed ? t('navigationContent.opsOverview.usersLoadError') : t('navigationContent.opsOverview.userStats') }}
           </div>
         </el-card>
       </el-col>
       <el-col :span="6">
         <el-card class="status-card">
           <div class="status-label">
-            今日消息
+            {{ t('navigationContent.opsOverview.messageRate') }}
           </div>
           <div class="status-value">
-            {{ stats.todayMessages }}
+            {{ stats.messageRate }}
           </div>
           <div class="status-meta">
-            环比 {{ stats.messagesDelta }}
+            {{ t('navigationContent.opsOverview.messageRateWindow', { inbound: stats.inboundRate, outbound: stats.outboundRate }) }}
           </div>
         </el-card>
       </el-col>
@@ -58,7 +61,7 @@
             {{ alertsCount }}
           </div>
           <div class="status-meta">
-            查看告警中心
+            {{ alertsLoadFailed ? t('navigationContent.opsOverview.alertsLoadError') : '查看告警中心' }}
           </div>
         </el-card>
       </el-col>
@@ -71,6 +74,9 @@
     >
       <el-col :span="12">
         <el-card header="11 大系统模块状态">
+          <p class="module-window">
+            {{ t('navigationContent.opsOverview.window', { window: moduleWindow }) }}
+          </p>
           <el-table
             :data="moduleStatus"
             stripe
@@ -94,8 +100,8 @@
               label="延迟 (ms)"
             />
             <el-table-column
-              prop="qps"
-              label="QPS"
+              prop="observationCount"
+              :label="t('navigationContent.opsOverview.observationCount')"
             />
             <el-table-column
               prop="errorRate"
@@ -145,36 +151,58 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/PageHeader.vue'
 import { http } from '@/utils/request'
 import { getSystemStatus, getOpsStats, getModuleStatus, getRecentOperations } from '@/api/cockpit'
 
-const systemStatus = ref({ text: '加载中...', code: 'loading' })
-const uptime = ref('0h 0m')
-const stats = ref({ onlineUsers: 0, totalUsers: 0, todayMessages: 0, messagesDelta: '0%' })
+const { t } = useI18n()
+const systemStatus = ref('loading')
+const systemStatusText = computed(() => ({
+  loading: t('navigationContent.opsOverview.statusLoading'),
+  unknown: t('navigationContent.opsOverview.statusNotProvided'),
+  ok: t('navigationContent.opsOverview.statusNormal'),
+  warn: t('navigationContent.opsOverview.statusWarning'),
+  error: t('navigationContent.opsOverview.statusError'),
+  forbidden: t('navigationContent.opsOverview.statusForbidden'),
+  loadError: t('navigationContent.opsOverview.statusLoadError')
+})[systemStatus.value])
+const uptime = ref('-')
+const stats = ref({ totalUsers: '-', messageRate: '-', inboundRate: '-', outboundRate: '-' })
+const userStatsLoadFailed = ref(false)
 const moduleStatus = ref([])
+const moduleWindow = ref('-')
 const recentOps = ref([])
-const alertsCount = ref(0)
+const alertsCount = ref('-')
+const alertsLoadFailed = ref(false)
 
 function formatUptime(sec) {
-  // 后端 /api/system/stats 返回形如「4h 17m 38s」的字符串，兼容纯秒数
   if (typeof sec === 'string') {
     const trimmed = sec.trim()
-    if (!trimmed) return '0h 0m'
-    if (!/^\d+(\.\d+)?$/.test(trimmed)) return trimmed
+    if (/^\d+h [0-5]?\d+m [0-5]?\d+s$/.test(trimmed)) return trimmed
+    if (!/^\d+(\.\d+)?$/.test(trimmed)) return '-'
     sec = Number(trimmed)
   }
-  if (!sec || sec < 0) return '0h 0m'
+  if (!Number.isFinite(sec) || sec < 0) return '-'
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   return `${h}h ${m}m`
 }
 
+function normalizeSystemStatus(status) {
+  if (['healthy', 'ok', '正常'].includes(status)) return 'ok'
+  if (['degraded', 'warn', '告警'].includes(status)) return 'warn'
+  if (['unhealthy', 'error', '异常'].includes(status)) return 'error'
+  return 'unknown'
+}
+
+function messageRateOrPlaceholder(rate) {
+  return Number.isFinite(rate) && rate >= 0 ? rate : '-'
+}
+
 function mapModules(nodeHealth) {
   if (!Array.isArray(nodeHealth)) return []
-  // /api/monitor/node-health 的节点字段是 node / node_label / abnormal / abnormal_rate，
-  // 之前按 channel / node_id / status 取值，结果整张表只有一行「- / 异常」，看不出是哪个模块。
   return nodeHealth.map(n => {
     const rate = Number(n.abnormal_rate ?? 0)
     let status = 'ok'
@@ -188,7 +216,7 @@ function mapModules(nodeHealth) {
       name: n.node_label || n.node || n.channel || n.node_id || n.platform || '-',
       status,
       latency: n.avg_duration_ms ?? n.latency_ms ?? n.avg_latency_ms ?? '-',
-      qps: n.total ?? n.qps ?? n.rate_per_min ?? '-',
+      observationCount: n.total ?? '-',
       errorRate: n.abnormal_rate != null ? `${(Number(n.abnormal_rate) * 100).toFixed(1)}%` : (n.error_rate ?? n.failure_rate ?? '-')
     }
   })
@@ -216,9 +244,6 @@ function mapRecentOps(anomalies) {
     const items = anomalies[g.key] || []
     for (const it of items.slice(0, 10)) {
       rows.push({
-        // 后端 /api/monitor/anomalies 的分组项只有 {conversation_id, channel, age_min}
-        // （sync_gap 另带 message_count），没有 last_seen/account_id；
-        // 这里用 age_min 反推「N 分钟前」，user 列回落会话 ID，避免两列恒为 '-'。
         time: it.last_seen || it.detected_at || it.updated_at || fmtAgeMin(it.age_min),
         user: it.account_id || it.customer_id || it.conversation_id || '-',
         action: g.label,
@@ -229,10 +254,6 @@ function mapRecentOps(anomalies) {
   return rows.slice(0, 20)
 }
 
-// /api/system/stats 是实例级指标（CPU/磁盘/总用户数），后端按平台运营方档
-// （systemAdmin = PlatformOperatorMiddleware）守卫；SaaS 租户管理员会拿到 403。
-// 这不是故障，页面需降级展示，且不能因为一条 403 把其余三份数据一起丢掉
-// （原实现用 Promise.all，任一失败即整页停在「加载中...」）。
 function isForbidden(err) {
   const status = err?.response?.status ?? err?.status
   if (status === 403) return true
@@ -253,29 +274,27 @@ async function loadOverview() {
   const modulesRes = modulesR.status === 'fulfilled' ? modulesR.value : null
   const opsRes = opsR.status === 'fulfilled' ? opsR.value : null
 
-  // 响应拦截器已解包为 data 本体，这里不能再取 .data（否则全部回落成 0/空）
   const s = statusRes || {}
   if (statusR.status === 'rejected') {
-    systemStatus.value = isForbidden(statusR.reason)
-      ? { text: '仅平台运营可见', code: 'forbidden' }
-      : { text: '加载失败', code: 'error' }
+    systemStatus.value = isForbidden(statusR.reason) ? 'forbidden' : 'loadError'
   } else {
-    systemStatus.value = {
-      text: s.status || (s.cpu_usage > 90 ? '告警' : '正常'),
-      code: s.status || 'ok'
-    }
+    systemStatus.value = normalizeSystemStatus(s.status)
   }
   uptime.value = formatUptime(s.system_uptime ?? s.uptime)
 
   const o = opsStatsRes || {}
+  const inboundRate = messageRateOrPlaceholder(o.inbound_rate_per_min)
+  const outboundRate = messageRateOrPlaceholder(o.outbound_rate_per_min)
+  userStatsLoadFailed.value = !Number.isSafeInteger(s.total_users) || s.total_users < 0
   stats.value = {
-    onlineUsers: s.online_users ?? s.active_users ?? 0,
-    totalUsers: s.total_users ?? 0,
-    todayMessages: (o.inbound_rate_per_min * 60 + o.outbound_rate_per_min * 60) || 0,
-    messagesDelta: '0%'
+    totalUsers: userStatsLoadFailed.value ? '-' : s.total_users,
+    messageRate: typeof inboundRate === 'number' && typeof outboundRate === 'number' ? inboundRate + outboundRate : '-',
+    inboundRate,
+    outboundRate
   }
 
   moduleStatus.value = mapModules(modulesRes?.nodes || [])
+  moduleWindow.value = modulesRes?.window || '-'
   recentOps.value = mapRecentOps(opsRes || {})
 
   for (const r of [opsStatsR, modulesR, opsR]) {
@@ -284,9 +303,12 @@ async function loadOverview() {
 
   try {
     const alertsRes = await http.get('/api/monitor/alerts/unread')
-    alertsCount.value = alertsRes?.count || alertsRes?.unread_count || 0
+    const count = alertsRes?.count ?? alertsRes?.unread_count
+    alertsLoadFailed.value = !Number.isSafeInteger(count) || count < 0
+    alertsCount.value = alertsLoadFailed.value ? '-' : count
   } catch {
-    alertsCount.value = 0
+    alertsCount.value = '-'
+    alertsLoadFailed.value = true
   }
 }
 
@@ -314,5 +336,7 @@ onUnmounted(() => {
 .status-card .status-meta { font-size: 12px; color: #909399; }
 .status-ok { border-left: 4px solid #67c23a; }
 .status-warn { border-left: 4px solid #e6a23c; }
+.status-error { border-left: 4px solid #f56c6c; }
 .mt-20 { margin-top: 20px; }
+.module-window { margin: 0 0 12px; color: #606266; }
 </style>

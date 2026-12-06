@@ -39,6 +39,7 @@
             v-model="filter.keyword"
             placeholder="账号名称/识别码"
             clearable
+            @clear="loadList"
             @keyup.enter="loadList"
           />
         </el-form-item>

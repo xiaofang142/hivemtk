@@ -36,4 +36,65 @@ describe('链路明细真实渲染', () => {
     expect(cards[0].find('.span-time').text()).not.toContain('07:00')
     expect(wrapper.text()).toContain('turn-one')
   })
+
+  it.each([
+    { outcome: 'skipped', reason: 'sagex_notification' },
+    JSON.stringify({ outcome: 'skipped', reason: 'sagex_notification' })
+  ])('匹配跳过原因的旧异常字段显示跳过并保留原因 %j', async (output) => {
+    api.traceTree.mockResolvedValue({ trace_id: 'policy-skip', spans: [
+      { id: 7, node: 'ai_trigger_decision', status: 'skipped', abnormal: 'sagex_notification', error: '', output }
+    ] })
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    await wrapper.find('input[placeholder="trace_id"]').setValue('policy-skip')
+    await wrapper.find('.trace-query button').trigger('click')
+    await settle(wrapper)
+    const card = wrapper.find('.span-card')
+    expect(card.find('.el-tag').text()).toBe('跳过')
+    expect(card.find('.el-tag').classes()).toContain('el-tag--info')
+    expect(card.classes()).not.toContain('abnormal')
+    expect(card.find('.span-head').attributes('aria-expanded')).toBe('false')
+    await card.find('.span-head').trigger('click')
+    expect(card.find('.span-body').isVisible()).toBe(true)
+    expect(card.find('.span-body').text()).toContain('sagex_notification')
+    expect(card.findAll('.el-descriptions__label').map(label => label.text())).not.toContain('异常')
+  })
+
+  it.each([
+    { status: 'skipped', abnormal: 'sagex_notification', error: 'storage failed', output: { outcome: 'skipped', reason: 'sagex_notification' } },
+    { status: 'abnormal', abnormal: 'sagex_notification', output: { outcome: 'skipped', reason: 'sagex_notification' } },
+    { status: 'ok', abnormal: 'legacy anomaly' },
+    { status: 'skipped', abnormal: true, output: { outcome: 'skipped', reason: 'sagex_notification' } },
+    { status: 'skipped', abnormal: 'unexpected state', output: { outcome: 'skipped', reason: 'sagex_notification' } },
+    { status: 'skipped', abnormal: 'sagex_notification', output: '{}' }
+  ])('跳过状态不掩盖独立错误或未证实的异常 %j', async (span) => {
+    api.traceTree.mockResolvedValue({ trace_id: 'true-anomaly', spans: [
+      { id: 9, node: 'ai_trigger_decision', ...span }
+    ] })
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    await wrapper.find('input[placeholder="trace_id"]').setValue('true-anomaly')
+    await wrapper.find('.trace-query button').trigger('click')
+    await settle(wrapper)
+    const card = wrapper.find('.span-card')
+    expect(card.find('.el-tag').text()).toBe('异常')
+    expect(card.find('.el-tag').classes()).toContain('el-tag--danger')
+    expect(card.classes()).toContain('abnormal')
+    expect(card.find('.span-head').attributes('aria-expanded')).toBe('true')
+    expect(card.findAll('.el-descriptions__label').map(label => label.text())).toContain('异常')
+  })
+
+  it('没有独立异常标记的失败仍显示失败', async () => {
+    api.traceTree.mockResolvedValue({ trace_id: 'failed-trace', spans: [
+      { id: 11, node: 'delivered_ack', status: 'failed', abnormal: '', error: '' }
+    ] })
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    await wrapper.find('input[placeholder="trace_id"]').setValue('failed-trace')
+    await wrapper.find('.trace-query button').trigger('click')
+    await settle(wrapper)
+    const card = wrapper.find('.span-card')
+    expect(card.find('.el-tag').text()).toBe('失败')
+    expect(card.find('.el-tag').classes()).toContain('el-tag--warning')
+  })
 })

@@ -57,7 +57,7 @@
           </el-tag>
           <el-button
             type="primary"
-            @click="fetchList"
+            @click="searchAssets"
           >
             查询
           </el-button>
@@ -147,11 +147,11 @@
     />
 
     <el-pagination
-      v-model:current-page="filter.page"
       v-model:page-size="filter.size"
+      :current-page="filter.page"
       :total="total"
       layout="total, prev, pager, next"
-      @current-change="fetchList"
+      @current-change="changePage"
     />
   </div>
 </template>
@@ -167,7 +167,6 @@ const filter = ref({ asset_type: '', industry: '', page: 1, size: 20 })
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
-// AM-02：积分余额自查（平台不可达时显示未知，不打断市场浏览）
 const credits = ref(null)
 const creditsText = computed(() => {
   if (!credits.value) return '未知'
@@ -212,6 +211,17 @@ const fetchList = async () => {
   }
 }
 
+const searchAssets = () => {
+  filter.value.page = 1
+  return fetchList()
+}
+
+const changePage = (page) => {
+  if (filter.value.page === page) return
+  filter.value.page = page
+  return fetchList()
+}
+
 const handlePurchase = async (asset) => {
   const paid = (asset.price > 0)
   const confirmMsg = paid
@@ -225,8 +235,6 @@ const handlePurchase = async (asset) => {
   try {
     await purchaseAsset({ asset_id: asset.asset_id })
   } catch {
-    // 同 Detail.vue：失败文案 request.js 已给，逸出成组件事件处理器的未捕获
-    // 错误会把一次正常拒绝写成 console 报错。
     return
   }
   ElMessage.success(paid ? '购买并同步成功，积分已从账户扣款，请到「我的资产」查看' : '试用并同步成功，请到「我的资产」查看')

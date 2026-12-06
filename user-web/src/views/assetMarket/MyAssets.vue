@@ -76,6 +76,7 @@
             v-model="filter.keyword"
             placeholder="搜索名称"
             clearable
+            @clear="fetchList"
             @keyup.enter="fetchList"
           />
         </el-form-item>
@@ -408,8 +409,6 @@ const openCreate = () => {
 
 const submitCreate = async () => {
   const name = form.value.name.trim()
-  // 表单标了 required 但没有 rules，空名称会直接建出一条「名称」为空的资产；
-  // 列表里只能看到一行空白，连删除确认框都显示「确认删除「」？」。
   if (!name) {
     ElMessage.error('请输入资产名称')
     return
