@@ -75,7 +75,7 @@
           </template>
           <el-table
             v-loading="loading"
-            :data="docs"
+            :data="pagedDocs"
             size="small"
           >
             <el-table-column
@@ -167,6 +167,16 @@
               </template>
             </el-table-column>
           </el-table>
+          <el-pagination
+            v-model:current-page="docPage"
+            v-model:page-size="docPageSize"
+            :page-sizes="[20, 50, 100]"
+            :total="docs.length"
+            layout="total, sizes, prev, pager, next"
+            background
+            small
+            class="doc-pagination"
+          />
         </el-card>
       </div>
 
@@ -236,6 +246,15 @@ const loading = ref(false)
 const keyword = ref('')
 const extractLoading = ref(null)
 
+// 文档库可能上千条：一次性渲染全部行会把 DOM 撑到两万多个节点（实测 660 条时
+// 首屏 5s+）。表格只渲染当前页，总数与翻页交给 el-pagination。
+const docPage = ref(1)
+const docPageSize = ref(20)
+const pagedDocs = computed(() => {
+  const start = (docPage.value - 1) * docPageSize.value
+  return docs.value.slice(start, start + docPageSize.value)
+})
+
 // 搜索时 docs 只是结果子集：统计卡要展示全量口径，否则搜索一下「文档总数」就变 0，
 // 看起来像库被清空了。allDocs 只在无关键词时刷新。
 const allDocs = ref([])
@@ -255,6 +274,7 @@ const loadDocs = async () => {
     const data = await listKBDocuments(keyword.value)
     docs.value = Array.isArray(data) ? data : (data?.list || data?.items || [])
     if (!keyword.value) allDocs.value = docs.value
+    docPage.value = 1
   } catch { docs.value = [] }
   loading.value = false
 }

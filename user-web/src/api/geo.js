@@ -171,8 +171,8 @@ export const geoApi = {
     return http.post('/api/geo/content/eeat', data)
   },
 
-  generateSchema(data) {
-    return http.post('/api/geo/content/schema', data)
+  generateSchema(data, config) {
+    return http.post('/api/geo/content/schema', data, config)
   },
 
   checkUniqueness(data) {

@@ -108,7 +108,7 @@
           </template>
           <el-table
             v-loading="loadingPred"
-            :data="filteredUsers"
+            :data="pagedUsers"
             stripe
           >
             <el-table-column
@@ -189,6 +189,15 @@
               <el-empty description="暂无数据" />
             </template>
           </el-table>
+          <el-pagination
+            v-model:current-page="userPage"
+            v-model:page-size="userPageSize"
+            :page-sizes="[20, 50, 100]"
+            :total="filteredUsers.length"
+            layout="total, sizes, prev, pager, next"
+            background
+            small
+          />
         </el-card>
       </el-tab-pane>
 
@@ -200,7 +209,7 @@
         <el-card>
           <el-table
             v-loading="loadingWarn"
-            :data="warnings"
+            :data="pagedWarnings"
             stripe
           >
             <el-table-column
@@ -270,6 +279,15 @@
               <el-empty description="暂无预警" />
             </template>
           </el-table>
+          <el-pagination
+            v-model:current-page="warnPage"
+            v-model:page-size="warnPageSize"
+            :page-sizes="[20, 50, 100]"
+            :total="warnings.length"
+            layout="total, sizes, prev, pager, next"
+            background
+            small
+          />
         </el-card>
       </el-tab-pane>
 
@@ -519,7 +537,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onActivated } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onActivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Operation, Refresh } from '@element-plus/icons-vue'
 import {
@@ -568,6 +586,25 @@ const currentUser = ref(null)
 const filteredUsers = computed(() => {
   if (!searchKeyword.value) return users.value
   return users.value.filter((u) => (u.user_id || '').includes(searchKeyword.value))
+})
+
+// 预测结果动辄上百条（实测 200 行、DOM 5k+ 节点）：表格只渲染当前页，
+// 否则滚动与筛选都变卡，首屏也无谓地长。
+const userPage = ref(1)
+const userPageSize = ref(20)
+const pagedUsers = computed(() => {
+  const start = (userPage.value - 1) * userPageSize.value
+  return filteredUsers.value.slice(start, start + userPageSize.value)
+})
+
+watch(filteredUsers, () => { userPage.value = 1 })
+
+// 预警列表同样可能上百条，分页口径与上面的用户列表一致。
+const warnPage = ref(1)
+const warnPageSize = ref(20)
+const pagedWarnings = computed(() => {
+  const start = (warnPage.value - 1) * warnPageSize.value
+  return warnings.value.slice(start, start + warnPageSize.value)
 })
 
 const getRiskColor = (score) => {

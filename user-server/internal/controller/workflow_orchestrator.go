@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/errhttp"
@@ -43,6 +44,10 @@ func (c *WorkflowOrchestratorController) CreateVersion(ctx *gin.Context) {
 
 	version, err := c.svc.CreateVersion(ctx.Request.Context(), &req)
 	if err != nil {
+		if errors.Is(err, utils.ErrInvalidInput) {
+			response.Error(ctx, http.StatusBadRequest, strings.TrimPrefix(err.Error(), utils.ErrInvalidInput.Error()+": "))
+			return
+		}
 		response.ErrorFromDB(ctx, err, "创建工作流版本失败，请稍后重试")
 		return
 	}

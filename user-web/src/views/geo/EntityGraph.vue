@@ -337,7 +337,7 @@ const onGenerateSchema = async () => {
       description: currentEntity.value.description || currentEntity.value.name,
       brand_name: brandName,
       domain
-    })
+    }, { timeout: 45000 })
     const result = typeof data === 'string' ? data : (data?.schema_json || data?.schema || JSON.stringify(data, null, 2))
     try {
       const parsed = JSON.parse(typeof result === 'string' ? result : JSON.stringify(result))

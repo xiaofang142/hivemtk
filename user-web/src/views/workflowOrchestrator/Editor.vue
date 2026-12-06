@@ -573,8 +573,18 @@ const loadVersions = async () => {
       : (Array.isArray(result?.list) ? result.list
         : (Array.isArray(result?.data) ? result.data : []));
     if (versions.value.length > 0) {
-      const draft = versions.value.find(v => v.status === 'draft');
-      currentVersion.value = draft || versions.value[versions.value.length - 1]
+      // 优先打开有内容的版本：草稿可能是「另存为空」留下的空壳（definition.nodes
+      // 为空），直接选中它会让画布空无一物，接着「保存为新版本」又把空定义写成
+      // 新版本，看起来像「一保存就把节点弄丢了」。按「已激活 → 有节点 → 最新」排序。
+      const nodeCount = (v) => ((v.definition && Array.isArray(v.definition.nodes)) ? v.definition.nodes.length : 0)
+      const sorted = [...versions.value].sort((a, b) => {
+        const activeDiff = (b.status === 'active' ? 1 : 0) - (a.status === 'active' ? 1 : 0)
+        if (activeDiff) return activeDiff
+        const nodeDiff = nodeCount(b) - nodeCount(a)
+        if (nodeDiff) return nodeDiff
+        return (b.version || 0) - (a.version || 0)
+      })
+      currentVersion.value = sorted[0]
       loadDefinition()
     }
   } catch (e) {
@@ -677,6 +687,11 @@ const saveAsNew = async () => {
     payloadDefinition = buildPayloadDefinition(definition)
   } catch (e) {
     ElMessage.error(e?.message || '配置序列化失败')
+    return
+  }
+  // 空画布另存会把「节点丢失」固化成一个新版本：先拦住，避免成功提示掩盖问题。
+  if (!Array.isArray(payloadDefinition.nodes) || payloadDefinition.nodes.length === 0) {
+    ElMessage.error('画布为空，无法另存为新版本；请先添加节点')
     return
   }
   try {

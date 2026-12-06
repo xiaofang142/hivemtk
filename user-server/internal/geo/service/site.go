@@ -45,11 +45,47 @@ func gitDeployError(args []string, err error) error {
 	return fmt.Errorf("%v: %w", scrubGitCredentialURL(strings.Join(args, " ")), err)
 }
 
+// gitOutputSummary 把 git 的 stderr 压成一行，供错误文案回显。
+// 只取非空行的首个错误行，避免把整个 push 进度刷进 toast。
+func gitOutputSummary(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "fatal:") || strings.HasPrefix(line, "remote:") {
+			return scrubGitCredentialURL(line)
+		}
+	}
+	return "git 未返回错误详情"
+}
+
+// deployBranchName 返回待推送的目标分支名：优先 HEAD 指向的分支，
+// 取不到时回落到当前分支的短名，再不行才用 main。
+func deployBranchName(ctx context.Context, hugoPath string) string {
+	if out, err := safeGitCommand(ctx, hugoPath, "symbolic-ref", "--short", "HEAD").Output(); err == nil {
+		if name := strings.TrimSpace(string(out)); name != "" {
+			return name
+		}
+	}
+	if out, err := safeGitCommand(ctx, hugoPath, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
+		if name := strings.TrimSpace(string(out)); name != "" && name != "HEAD" {
+			return name
+		}
+	}
+	return "main"
+}
+
 // gitDeployEnv 构造 git 子进程环境：GIT_TERMINAL_PROMPT=0 防止 https 远端
 // 缺凭据时卡在交互输入；清掉代理变量并显式 NO_PROXY=*，避免 git/curl 走
 // 环境代理绕过 git_repo 的出站 IP 校验（与 FX-02 的 no_proxy 口径一致）。
+//
+// 同时固定提交身份：服务器与容器通常没有全局 git user.name/user.email，
+// git commit 会以 128 退出（unable to auto-detect email address），
+// 使「仅部署」在没有配置身份的机器上必然失败。身份由服务端统一给出，
+// 不读租户可配字段——提交者是谁不应由站点配置决定。
 func gitDeployEnv() []string {
-	env := make([]string, 0, len(os.Environ())+3)
+	env := make([]string, 0, len(os.Environ())+8)
 	for _, kv := range os.Environ() {
 		name := strings.ToUpper(strings.SplitN(kv, "=", 2)[0])
 		switch name {
@@ -58,7 +94,9 @@ func gitDeployEnv() []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "NO_PROXY=*", "no_proxy=*")
+	return append(env, "GIT_TERMINAL_PROMPT=0", "NO_PROXY=*", "no_proxy=*",
+		"GIT_AUTHOR_NAME=HiveMTK GEO", "GIT_AUTHOR_EMAIL=geo@hivemtk.local",
+		"GIT_COMMITTER_NAME=HiveMTK GEO", "GIT_COMMITTER_EMAIL=geo@hivemtk.local")
 }
 
 // safeGitCommand 是静态站部署调用 git 的唯一安全出口（Mimosa command-injection 收敛）。
@@ -387,10 +425,13 @@ func (s *SiteDeployService) TriggerDeploy(ctx context.Context) (string, error) {
 	}
 	// S042-02：git 自行建连无法复用 Dialer.Control，push 阶段再用 git 配置关掉
 	// 重定向与代理——否则 302 到内网或经环境代理都能绕过前面的解析校验。
+	// 分支名取自仓库自身（symbolic-ref），不硬编码：git init 默认分支随
+	// init.defaultBranch 而变，写死 main 会让 master 仓库的部署必然报
+	// "src refspec main does not match any"。
 	cmds = append(cmds, []string{
 		"-c", "http.followRedirects=false",
 		"-c", "http.proxy=",
-		"push", "origin", "main",
+		"push", "origin", "HEAD:" + deployBranchName(ctx, hugoPath),
 	})
 	for _, args := range cmds {
 		c := safeGitCommand(ctx, hugoPath, args...)
@@ -416,7 +457,9 @@ func (s *SiteDeployService) TriggerDeploy(ctx context.Context) (string, error) {
 			}
 			logger.Warnf("TriggerDeploy 失败: %v", err)
 			// MA-04：args 含 remote set-url 的 repo 原文（可能嵌凭证），进错误文案前剥离。
-			return "", gitDeployError(args, err)
+			// 同时带上 git 的 stderr 摘要：只回 "exit status 1" 时用户无从判断是
+			// 无远端、认证失败还是 refspec 不匹配。
+			return "", fmt.Errorf("%v: %w（%s）", scrubGitCredentialURL(strings.Join(args, " ")), err, gitOutputSummary(joined))
 		}
 	}
 
