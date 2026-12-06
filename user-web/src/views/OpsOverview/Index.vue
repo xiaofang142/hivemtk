@@ -58,7 +58,7 @@
             {{ alertsCount }}
           </div>
           <div class="status-meta">
-            查看告警中心
+            {{ alertsLoadFailed ? t('navigationContent.opsOverview.alertsLoadError') : '查看告警中心' }}
           </div>
         </el-card>
       </el-col>
@@ -161,7 +161,8 @@ const stats = ref({ onlineUsers: 0, totalUsers: 0, messageRate: '-', inboundRate
 const moduleStatus = ref([])
 const moduleWindow = ref('-')
 const recentOps = ref([])
-const alertsCount = ref(0)
+const alertsCount = ref('-')
+const alertsLoadFailed = ref(false)
 
 function formatUptime(sec) {
   if (typeof sec === 'string') {
@@ -287,9 +288,12 @@ async function loadOverview() {
 
   try {
     const alertsRes = await http.get('/api/monitor/alerts/unread')
-    alertsCount.value = alertsRes?.count || alertsRes?.unread_count || 0
+    const count = alertsRes?.count ?? alertsRes?.unread_count
+    alertsLoadFailed.value = !Number.isSafeInteger(count) || count < 0
+    alertsCount.value = alertsLoadFailed.value ? '-' : count
   } catch {
-    alertsCount.value = 0
+    alertsCount.value = '-'
+    alertsLoadFailed.value = true
   }
 }
 
