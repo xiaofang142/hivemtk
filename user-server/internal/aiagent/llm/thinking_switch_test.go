@@ -82,3 +82,32 @@ func TestThinkingField_RetriedWithoutFieldWhenUpstreamRejects(t *testing.T) {
 		t.Fatalf("重试请求不应再带 thinking：%s", bodies[len(bodies)-1])
 	}
 }
+
+// 未登记的模型会落到 8192 上下文默认值，输入预算只剩 5632 token。
+// 线上 provider 的 model 列填的是完整版本名（deepseek-v4.1-flash-1017），
+// 曾因未登记导致约 10KB 的判定请求撞死在预算线上，表现为 context deadline exceeded。
+func TestKnownModels_DeepSeekFlashFamilyHasMillionContext(t *testing.T) {
+	for _, model := range []string{"deepseek-v4.1-flash-1017", "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"} {
+		caps := ResolveProviderCapabilities(ProviderConfig{Model: model})
+		if caps.ContextWindow < 1000000 {
+			t.Errorf("%s 上下文窗口=%d，应为 1M（未登记会退化成 8192）", model, caps.ContextWindow)
+		}
+		budget, err := NewContextBudget(ProviderConfig{
+			ContextWindow: caps.ContextWindow, MaxInputTokens: caps.MaxInputTokens, MaxOutputTokens: caps.MaxOutputTokens,
+		}, 2048)
+		if err != nil {
+			t.Fatalf("%s 预算不可用: %v", model, err)
+		}
+		if budget.TotalInputBudget() < 100000 {
+			t.Errorf("%s 输入预算=%d，应远大于判定请求的约 6k token", model, budget.TotalInputBudget())
+		}
+	}
+}
+
+// 未知模型必须继续安全地落到 8192/2048 默认值，不能因为登记了新模型就放宽兜底。
+func TestKnownModels_UnknownModelKeepsConservativeDefaults(t *testing.T) {
+	caps := ResolveProviderCapabilities(ProviderConfig{Model: "totally-unknown-model"})
+	if caps.ContextWindow != 8192 || caps.MaxOutputTokens != 2048 {
+		t.Errorf("未知模型应保守默认，实际 window=%d maxOut=%d", caps.ContextWindow, caps.MaxOutputTokens)
+	}
+}

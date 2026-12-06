@@ -32,9 +32,17 @@ var knownProviderModels = map[string]knownProviderCapabilities{
 	"gpt-4o":          {contextWindow: 128000, maxInputTokens: 128000, maxOutputTokens: 16384, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
 	"gpt-5.6-luna":    {contextWindow: 1050000, maxInputTokens: 922000, maxOutputTokens: 128000, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
 	"deepseek-v4-pro": {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
-	"qwen3.8-max":     {contextWindow: 1000000, maxInputTokens: 991808, protocolInputLimit: 800000, maxOutputTokens: 131072, reasoningReserveTokens: 4096, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
-	"gemini-4-carbon": {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeInteraction, nativeSessionAllowed: true},
-	"claude-opus-5.5": {contextWindow: 1000000, maxInputTokens: 1000000, maxOutputTokens: 128000, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeMessage, nativeSessionAllowed: true},
+	// DeepSeek-V4.1-Flash-1017：1M 上下文 / 384K 输出（官方模型名为 deepseek-flash，
+	// 旧名 deepseek-v4-flash 仍可调用且指向同一模型）。线上 provider 的 model 列填的是
+	// 完整版本名 deepseek-v4.1-flash-1017，此前未登记 → 落到未知模型默认 8192 窗口，
+	// 输入预算只剩 5632 token，约 10KB 的线索判定请求正好撞死在这条线上，
+	// 表现为 context deadline exceeded 而非明确报错。三个别名都登记，避免改名再踩一次。
+	"deepseek-v4.1-flash-1017": {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"deepseek-flash":           {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"deepseek-v4-flash":        {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"qwen3.8-max":              {contextWindow: 1000000, maxInputTokens: 991808, protocolInputLimit: 800000, maxOutputTokens: 131072, reasoningReserveTokens: 4096, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
+	"gemini-4-carbon":          {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeInteraction, nativeSessionAllowed: true},
+	"claude-opus-5.5":          {contextWindow: 1000000, maxInputTokens: 1000000, maxOutputTokens: 128000, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeMessage, nativeSessionAllowed: true},
 }
 
 // ProviderCapabilities 是解析后的运行时能力；未知模型不使用厂商名推断。
