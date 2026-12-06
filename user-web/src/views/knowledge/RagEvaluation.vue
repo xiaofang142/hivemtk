@@ -10,7 +10,7 @@
             Recall@5
           </div>
           <div class="stat-value">
-            {{ stats.recall5?.toFixed(3) || '—' }}
+            {{ formatRunMetric(latestRun, 'recall5') }}
           </div>
         </el-card>
       </el-col>
@@ -20,7 +20,7 @@
             MRR
           </div>
           <div class="stat-value">
-            {{ stats.mrr?.toFixed(3) || '—' }}
+            {{ formatRunMetric(latestRun, 'mrr') }}
           </div>
         </el-card>
       </el-col>
@@ -30,7 +30,7 @@
             NDCG@5
           </div>
           <div class="stat-value">
-            {{ stats.ndcg5?.toFixed(3) || '—' }}
+            {{ formatRunMetric(latestRun, 'ndcg5') }}
           </div>
         </el-card>
       </el-col>
@@ -40,7 +40,7 @@
             评估集
           </div>
           <div class="stat-value">
-            {{ stats.eval_set_size || 0 }}
+            {{ latestRun?.eval_set_size || 0 }}
           </div>
         </el-card>
       </el-col>
@@ -79,7 +79,6 @@
           label="Run ID"
           width="100"
         />
-        <!-- 后端 RagEvalRun 没有 strategy 字段，原来这列永远空白，改为状态 -->
         <el-table-column
           label="状态"
           width="100"
@@ -102,20 +101,29 @@
           </template>
         </el-table-column>
         <el-table-column
-          prop="recall5"
           label="Recall@5"
           width="100"
-        />
+        >
+          <template #default="{ row }">
+            {{ formatRunMetric(row, 'recall5') }}
+          </template>
+        </el-table-column>
         <el-table-column
-          prop="mrr"
           label="MRR"
           width="100"
-        />
+        >
+          <template #default="{ row }">
+            {{ formatRunMetric(row, 'mrr') }}
+          </template>
+        </el-table-column>
         <el-table-column
-          prop="ndcg5"
           label="NDCG@5"
           width="100"
-        />
+        >
+          <template #default="{ row }">
+            {{ formatRunMetric(row, 'ndcg5') }}
+          </template>
+        </el-table-column>
         <el-table-column
           prop="created_at"
           label="时间"
@@ -134,6 +142,7 @@
             <el-button
               link
               type="primary"
+              :disabled="!hasMeasuredRun(row) || !hasMeasuredRun(latestRun)"
               @click="compareWith(row)"
             >
               对比当前
@@ -156,14 +165,14 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { safeInit } from '@/utils/echarts'
 import { http } from '@/utils/request'
 import { fmtTime } from '@/utils/time'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-const stats = reactive({ recall5: 0, mrr: 0, ndcg5: 0, eval_set_size: 0 })
+const latestRun = ref(null)
 const recentRuns = ref([])
 const loading = ref(false)
 const chartRef = ref()
@@ -173,6 +182,15 @@ const STATUS_TAG = { running: 'warning', completed: 'success', failed: 'danger' 
 const statusText = (s) => STATUS_TEXT[s] || s || '-'
 const statusTag = (s) => STATUS_TAG[s] || 'info'
 
+function hasMeasuredRun(run) {
+  return run?.status === 'completed' && run.total > 0 &&
+    ['recall5', 'mrr', 'ndcg5'].every(field => Number.isFinite(run[field]) && run[field] >= 0 && run[field] <= 1)
+}
+
+function formatRunMetric(run, field) {
+  return hasMeasuredRun(run) ? run[field].toFixed(3) : '—'
+}
+
 async function load() {
   loading.value = true
   try {
@@ -180,13 +198,7 @@ async function load() {
       http.get('/api/rag/eval/latest'),
       http.get('/api/rag/eval/runs', { limit: 20 })
     ])
-    // 后端字段是 snake_case（eval_set_size），原来写 evalSetSize 导致「评估集」恒为 0
-    Object.assign(stats, {
-      recall5: s?.recall5 || 0,
-      mrr: s?.mrr || 0,
-      ndcg5: s?.ndcg5 || 0,
-      eval_set_size: s?.eval_set_size || 0
-    })
+    latestRun.value = s || null
     recentRuns.value = Array.isArray(runs) ? runs : []
     renderChart(recentRuns.value)
     syncPolling()
@@ -197,7 +209,6 @@ async function load() {
   }
 }
 
-// 有「进行中」的评测时自动轮询，否则用户跑完 3-5 分钟还得手动刷浏览器
 let pollTimer = null
 function syncPolling() {
   const running = recentRuns.value.some((r) => r.status === 'running')
@@ -220,7 +231,6 @@ onBeforeUnmount(() => {
 function renderChart(runs) {
   if (!chartRef.value) return
   const chart = safeInit(chartRef.value)
-  // 接口按时间倒序返回，横轴改成正序，趋势线才是从左到右
   const ordered = [...runs].reverse()
   chart.setOption({
     tooltip: { trigger: 'axis' },
@@ -228,9 +238,9 @@ function renderChart(runs) {
     xAxis: { type: 'category', data: ordered.map((r) => r.id) },
     yAxis: { type: 'value', min: 0, max: 1 },
     series: [
-      { name: 'Recall@5', type: 'line', data: ordered.map((r) => r.recall5) },
-      { name: 'MRR', type: 'line', data: ordered.map((r) => r.mrr) },
-      { name: 'NDCG@5', type: 'line', data: ordered.map((r) => r.ndcg5) }
+      { name: 'Recall@5', type: 'line', data: ordered.map((r) => hasMeasuredRun(r) ? r.recall5 : null) },
+      { name: 'MRR', type: 'line', data: ordered.map((r) => hasMeasuredRun(r) ? r.mrr : null) },
+      { name: 'NDCG@5', type: 'line', data: ordered.map((r) => hasMeasuredRun(r) ? r.ndcg5 : null) }
     ]
   })
 }
@@ -248,8 +258,7 @@ async function onUpload(file) {
 }
 
 async function runEval() {
-  // 没有评估集时后端只会写一条失败记录，先本地拦住，避免用户白等 3-5 分钟
-  if (!stats.eval_set_size) {
+  if (!latestRun.value?.eval_set_size) {
     ElMessage.warning('请先上传评估集（CSV/JSONL，含 question,answer 两列）后再运行评估')
     return
   }
@@ -257,7 +266,6 @@ async function runEval() {
   try {
     await http.post('/api/rag/eval/run', {})
     ElMessage.success('评估已启动，3-5 分钟完成')
-    // 立刻刷新一次让「进行中」行可见（原来只等 5s 后刷新，用户点完看不到任何变化的行）
     await load()
   } catch (e) {
     if (!isUserReportedError(e)) ElMessage.error('启动评估失败: ' + (e?.message || e))
@@ -267,6 +275,7 @@ async function runEval() {
 }
 
 async function compareWith(row) {
+  if (!hasMeasuredRun(row) || !hasMeasuredRun(latestRun.value)) return
   try {
     const res = await http.get(`/api/rag/eval/diff?baseline=${row.id}`)
     const fmt = (v) => `${v > 0 ? '+' : ''}${(Number(v || 0) * 100).toFixed(1)}%`
