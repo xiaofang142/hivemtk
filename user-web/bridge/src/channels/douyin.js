@@ -7,6 +7,7 @@ import { makeSendMediaHook } from '../core/media-inject.js';
 import { SelectorEngine } from '../core/selector-engine.js';
 import { mergeSelectors, customConversationListSelectors } from '../core/selector-ai.js';
 import { FRONTEND_DEFAULT_SENDER_TYPE } from '../core/fallback.js';
+import { buildMentionSignal, resolveMentionAliases } from '../core/mention-signal.js';
 import { readDouyinPeerIdentityLoose, readDouyinDirection, requestDouyinIdentityRefresh, requestDouyinMessageRefresh, isDouyinMessageStale } from './douyin-identity.js';
 // M-6 新用户（非关注好友）识别：系统文案命中打标（随消息 extra 上报，不改 system 归类）
 import { applyFollowSignal, followSignalFromSystemText } from '../core/follow-signal.js';
@@ -783,6 +784,13 @@ const hooks = {
       item.getAttribute('data-msg-id') ||
       item.getAttribute('id') ||
       `c:${text}`;
+    const extra = { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction, 'ctx.peer_name': getPeerName() };
+    const mention = buildMentionSignal({
+      isGroup: groupInfo.isGroup,
+      text: cleanText(item),
+      aliases: resolveMentionAliases(CHANNELS.DOUYIN, getAccountId()),
+    });
+    if (mention) Object.assign(extra, mention);
     return {
       message_id: mid,
       sender_type,
@@ -795,7 +803,7 @@ const hooks = {
       sender_name: senderName,
       sender_avatar: senderAvatar,
       sender_id: direction === 'self' ? getAccountId() : (direction === 'customer' ? conversationId : ''),
-      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction, 'ctx.peer_name': getPeerName() },
+      extra,
       timestamp: Date.now(),
       raw: item.outerHTML?.slice(0, 500),
     };

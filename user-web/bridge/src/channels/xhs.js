@@ -9,6 +9,7 @@ import { applyFollowSignal, followSignalFromSystemText } from '../core/follow-si
 import { createFollowUserHook } from '../core/follow-action.js';
 import { makeSendMediaHook } from '../core/media-inject.js';
 import { FRONTEND_DEFAULT_SENDER_TYPE } from '../core/fallback.js';
+import { buildMentionSignal, resolveMentionAliases } from '../core/mention-signal.js';
 
 const log = createLogger('xhs', CHANNELS.XHS);
 
@@ -698,6 +699,13 @@ const hooks = {
       item.getAttribute('data-msg-id') ||
       item.id ||
       `c:${text}`;
+    const extra = { direction_source: direction === 'unknown' ? 'unknown' : 'xhs-bubble-class', direction_observed: direction, 'ctx.peer_name': getPeerName() };
+    const mention = buildMentionSignal({
+      isGroup: groupInfo.isGroup,
+      text: cleanText(item),
+      aliases: resolveMentionAliases(CHANNELS.XHS, getAccountId()),
+    });
+    if (mention) Object.assign(extra, mention);
     return {
       message_id: mid,
       sender_type,
@@ -711,7 +719,7 @@ const hooks = {
       sender_avatar: senderAvatar,
       sender_id: (sender_type === SENDER.SELF ? getAccountId() : getConversationId()) || '',
       conversation_id: getConversationId() || '',
-      extra: { direction_source: direction === 'unknown' ? 'unknown' : 'xhs-bubble-class', direction_observed: direction, 'ctx.peer_name': getPeerName() },
+      extra,
       timestamp: Date.now(),
       raw: item.outerHTML?.slice(0, 500),
     };
