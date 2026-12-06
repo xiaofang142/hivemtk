@@ -6,6 +6,7 @@ const (
 	LeadNotifyChannelInApp         = "in_app"
 	LeadNotifyChannelTelegram      = "telegram"
 	LeadNotifyChannelFeishu        = "feishu"
+	LeadNotifyChannelWeCom         = "wecom"
 	LeadNotifyStatusPending        = "pending"
 	LeadNotifyStatusSending        = "sending"
 	LeadNotifyStatusRetry          = "retry"

@@ -30,7 +30,7 @@ func validateNotifyRouteSemantics(m *model.LeadMiningNotifyRoute) error {
 	}
 	for _, raw := range m.NotifyTypes {
 		switch strings.ToLower(strings.TrimSpace(string(raw))) {
-		case "", "in_app", "inapp", "telegram", "tg", "feishu", "lark":
+		case "", "in_app", "inapp", "telegram", "tg", "feishu", "lark", "wecom", "wecom_cs", "wechat_work", "qywx":
 		default:
 			return fmt.Errorf("%w: %q", ErrInvalidNotifyType, string(raw))
 		}

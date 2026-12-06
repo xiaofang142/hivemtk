@@ -119,6 +119,8 @@ func normalizeLeadNotifyChannel(raw string) string {
 		return model.LeadNotifyChannelTelegram
 	case "lark":
 		return model.LeadNotifyChannelFeishu
+	case "wecom_cs", "wechat_work", "qywx":
+		return model.LeadNotifyChannelWeCom
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
 	}
@@ -698,6 +700,26 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 			receiveIDType = "chat_id"
 		}
 		return NewFeishuIntegrationService(repository.NewFeishuAccountRepository(), repository.NewFeishuMessageRepository()).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
+	case model.LeadNotifyChannelWeCom:
+		parts := strings.SplitN(strings.TrimSpace(item.Recipient), ":", 2)
+		if len(parts) != 2 {
+			return errors.New("wecom target 格式非法")
+		}
+		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
+		if err != nil || accountID == 0 {
+			return errors.New("wecom accountID 非法")
+		}
+		externalUserID := strings.TrimSpace(parts[1])
+		if externalUserID == "" {
+			return errors.New("wecom externalUserID 非法")
+		}
+		_, err = NewWeComIntegrationService().SendMessage(ctx, &WeComSendRequest{
+			AccountID:      uint(accountID),
+			ExternalUserID: externalUserID,
+			MsgType:        "text",
+			Content:        item.Content,
+		})
+		return err
 	default:
 		return fmt.Errorf("不支持的通知通道: %s", item.Channel)
 	}
