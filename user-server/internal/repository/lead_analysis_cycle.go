@@ -24,6 +24,8 @@ import (
 var ErrLeadAnalysisLeaseLost = errors.New("lead analysis lease lost")
 var ErrLeadAnalysisIdentity = errors.New("lead analysis identity is invalid")
 
+const leadCycleMaxAge = time.Hour
+
 type LeadAnalysisIdentity struct {
 	CanonicalAccountID uint
 	Platform           string
@@ -149,13 +151,39 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 			}
 			switch cycle.Status {
 			case "running":
-				cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
-				if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
-					Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
-					return err
+				if cycle.CreatedAt.Before(now.Add(-leadCycleMaxAge)) {
+					if err := tx.Model(&model.LeadAnalysisCycle{}).
+						Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycle.CycleID).
+						Updates(map[string]any{
+							"status":      "failed",
+							"lease_token": "",
+							"lease_until": now,
+							"due_at":      now,
+							"result_json": fmt.Sprintf(`{"abandoned_reason":"cycle exceeded max age %s","created_at":%q,"message_count":%d}`,
+								leadCycleMaxAge, cycle.CreatedAt.UTC().Format(time.RFC3339), len(cycle.MessageIDs)),
+						}).Error; err != nil {
+						return err
+					}
+					if err := tx.Model(&model.LeadAnalysisReceipt{}).
+						Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND state = ?", scope.TenantID, scope.ScopeID, cycle.CycleID, "frozen").
+						Updates(map[string]any{"state": "pending", "cycle_id": ""}).Error; err != nil {
+						return err
+					}
+					if err := tx.Model(&model.LeadAnalysisScope{}).
+						Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+						Update("active_cycle_id", "").Error; err != nil {
+						return err
+					}
+					scope.ActiveCycleID = ""
+				} else {
+					cycle.LeaseToken, cycle.LeaseUntil = strings.ReplaceAll(uuid.NewString(), "-", ""), now.Add(lease)
+					if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+						Updates(map[string]any{"lease_token": cycle.LeaseToken, "lease_until": cycle.LeaseUntil}).Error; err != nil {
+						return err
+					}
+					out = &cycle
+					return nil
 				}
-				out = &cycle
-				return nil
 			case "failed":
 				supersededFailedCycleID = cycle.CycleID
 			default:
