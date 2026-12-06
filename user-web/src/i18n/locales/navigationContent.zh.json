@@ -5,7 +5,10 @@
       "window": "统计窗口：{window}",
       "messageRate": "消息速率（条/分钟）",
       "messageRateWindow": "最近一小时平均 · 入站 {inbound} · 出站 {outbound}",
-      "alertsLoadError": "告警加载失败"
+      "alertsLoadError": "告警加载失败",
+      "totalUsers": "用户总数",
+      "userStats": "系统用户统计",
+      "usersLoadError": "用户统计加载失败"
     },
     "geoDetails": {
       "brandExample": "如：你的品牌名称",

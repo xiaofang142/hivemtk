@@ -26,13 +26,13 @@
       <el-col :span="6">
         <el-card class="status-card">
           <div class="status-label">
-            在线用户
+            {{ t('navigationContent.opsOverview.totalUsers') }}
           </div>
           <div class="status-value">
-            {{ stats.onlineUsers }}
+            {{ stats.totalUsers }}
           </div>
           <div class="status-meta">
-            总用户 {{ stats.totalUsers }}
+            {{ userStatsLoadFailed ? t('navigationContent.opsOverview.usersLoadError') : t('navigationContent.opsOverview.userStats') }}
           </div>
         </el-card>
       </el-col>
@@ -157,7 +157,8 @@ import { getSystemStatus, getOpsStats, getModuleStatus, getRecentOperations } fr
 const { t } = useI18n()
 const systemStatus = ref({ text: '加载中...', code: 'loading' })
 const uptime = ref('0h 0m')
-const stats = ref({ onlineUsers: 0, totalUsers: 0, messageRate: '-', inboundRate: '-', outboundRate: '-' })
+const stats = ref({ totalUsers: '-', messageRate: '-', inboundRate: '-', outboundRate: '-' })
+const userStatsLoadFailed = ref(false)
 const moduleStatus = ref([])
 const moduleWindow = ref('-')
 const recentOps = ref([])
@@ -270,9 +271,9 @@ async function loadOverview() {
   const o = opsStatsRes || {}
   const inboundRate = messageRateOrPlaceholder(o.inbound_rate_per_min)
   const outboundRate = messageRateOrPlaceholder(o.outbound_rate_per_min)
+  userStatsLoadFailed.value = !Number.isSafeInteger(s.total_users) || s.total_users < 0
   stats.value = {
-    onlineUsers: s.online_users ?? s.active_users ?? 0,
-    totalUsers: s.total_users ?? 0,
+    totalUsers: userStatsLoadFailed.value ? '-' : s.total_users,
     messageRate: typeof inboundRate === 'number' && typeof outboundRate === 'number' ? inboundRate + outboundRate : '-',
     inboundRate,
     outboundRate

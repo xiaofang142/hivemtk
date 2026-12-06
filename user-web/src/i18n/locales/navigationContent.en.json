@@ -5,7 +5,10 @@
       "window": "Statistics window: {window}",
       "messageRate": "Message rate (messages/min)",
       "messageRateWindow": "Last-hour average · Inbound {inbound} · Outbound {outbound}",
-      "alertsLoadError": "Alerts could not be loaded"
+      "alertsLoadError": "Alerts could not be loaded",
+      "totalUsers": "Total users",
+      "userStats": "System user statistics",
+      "usersLoadError": "User statistics could not be loaded"
     },
     "geoDetails": {
       "brandExample": "e.g. Your brand name",

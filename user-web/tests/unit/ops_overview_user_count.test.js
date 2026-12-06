@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ElementPlus from 'element-plus'
+import OpsOverview from '@/views/OpsOverview/Index.vue'
+import i18n from '@/i18n'
+import { settle } from './settle-helper'
+
+const api = vi.hoisted(() => ({
+  getSystemStatus: vi.fn(), getOpsStats: vi.fn(), getModuleStatus: vi.fn(),
+  getRecentOperations: vi.fn(), get: vi.fn()
+}))
+vi.mock('@/api/cockpit', () => api)
+vi.mock('@/utils/request', () => ({ http: { get: api.get } }))
+
+let wrapper
+let previousLocale
+
+beforeEach(() => {
+  previousLocale = i18n.global.locale.value
+  i18n.global.locale.value = 'zh'
+  api.getOpsStats.mockResolvedValue({})
+  api.getModuleStatus.mockResolvedValue({ nodes: [], window: '24h0m0s' })
+  api.getRecentOperations.mockResolvedValue({})
+  api.get.mockResolvedValue({ count: 0 })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  i18n.global.locale.value = previousLocale
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+
+async function userCard() {
+  wrapper = mount(OpsOverview, { global: { plugins: [ElementPlus, i18n] } })
+  await settle(wrapper)
+  return wrapper.findAll('.status-card')[1]
+}
+
+describe('运维总览用户计数', () => {
+  it.each([0, 12])('按真实 total_users 展示用户总数 %s', async total => {
+    api.getSystemStatus.mockResolvedValue({ total_users: total, online_users: 3, active_users: 8 })
+    const card = await userCard()
+    expect(card.get('.status-label').text()).toBe('用户总数')
+    expect(card.get('.status-value').text()).toBe(String(total))
+    expect(card.get('.status-meta').text()).toBe('系统用户统计')
+    expect(card.text()).not.toContain('在线用户')
+  })
+
+  it.each([{}, { online_users: 3, active_users: 8 }, { total_users: null }, { total_users: -1 }, { total_users: 0.5 }, { total_users: '12' }, { total_users: Infinity }])('缺失或非法总数 %j 不伪造在线人数或零值', async response => {
+    api.getSystemStatus.mockResolvedValue(response)
+    const card = await userCard()
+    expect(card.get('.status-value').text()).toBe('-')
+    expect(card.get('.status-meta').text()).toBe('用户统计加载失败')
+  })
+
+  it.each([403, 500])('系统统计请求失败 %s 保留未知总数', async status => {
+    api.getSystemStatus.mockRejectedValue(Object.assign(new Error('statistics unavailable'), { status }))
+    const card = await userCard()
+    expect(card.get('.status-value').text()).toBe('-')
+    expect(card.get('.status-meta').text()).toBe('用户统计加载失败')
+  })
+
+  it('等待响应时不预填零，返回真实零后显示零', async () => {
+    let resolveStatus
+    api.getSystemStatus.mockReturnValue(new Promise(resolve => { resolveStatus = resolve }))
+    const card = await userCard()
+    expect(card.get('.status-value').text()).toBe('-')
+    expect(card.text()).not.toContain('用户统计加载失败')
+    resolveStatus({ total_users: 0 })
+    await settle(wrapper)
+    expect(card.get('.status-value').text()).toBe('0')
+  })
+
+  it('英文标题和来源描述准确表达总数', async () => {
+    i18n.global.locale.value = 'en'
+    api.getSystemStatus.mockResolvedValue({ total_users: 12 })
+    const card = await userCard()
+    expect(card.get('.status-label').text()).toBe('Total users')
+    expect(card.get('.status-value').text()).toBe('12')
+    expect(card.get('.status-meta').text()).toBe('System user statistics')
+  })
+})
