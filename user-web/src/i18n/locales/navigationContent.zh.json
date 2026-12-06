@@ -1,5 +1,9 @@
 {
   "navigationContent": {
+    "opsOverview": {
+      "observationCount": "观测次数",
+      "window": "统计窗口：{window}"
+    },
     "geoDetails": {
       "brandExample": "如：你的品牌名称",
       "domainExample": "如：example.com（不要带 https://）",

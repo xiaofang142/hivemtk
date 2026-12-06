@@ -1,5 +1,9 @@
 {
   "navigationContent": {
+    "opsOverview": {
+      "observationCount": "Observations",
+      "window": "Statistics window: {window}"
+    },
     "geoDetails": {
       "brandExample": "e.g. Your brand name",
       "domainExample": "e.g. example.com (without https://)",
