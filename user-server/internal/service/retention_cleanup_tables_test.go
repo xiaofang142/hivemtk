@@ -1,6 +1,3 @@
-// retention_cleanup_tables_test.go CC-04 刀2 判据用例：九表接入的 TTL 边界
-// （窗内不动/窗外删除）、单轮上限触发格、幂等重跑 0 行、逐表 tenant 作用域负例
-// （不误删他租户）、operation_logs 自动调度接线回归、种子↔规格一致性。
 package service
 
 import (
@@ -17,7 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// retentionSeedRow 按表形态插一行探针数据（唯一键列逐行区分）。
 func retentionSeedRow(t *testing.T, db *gorm.DB, ctx context.Context, table string, ts time.Time, n int) {
 	t.Helper()
 	var err error
@@ -60,9 +56,6 @@ func retentionSeedRow(t *testing.T, db *gorm.DB, ctx context.Context, table stri
 	}
 }
 
-// retentionCountAt 按表的时间列数「某租户在某一精确种子时刻」的行数
-// （system scope 跨租户数）。直接对种子时刻计数，避免用 now 做边界把
-// 「窗内 -1h」行也算进「< now」侧的口径错。
 func retentionCountAt(t *testing.T, db *gorm.DB, spec RetentionSpec, tenantID uint, ts time.Time) int64 {
 	t.Helper()
 	var n int64
@@ -110,8 +103,6 @@ func TestRetentionTableSpecs_RegisteredTables(t *testing.T) {
 }
 
 func TestRetentionCleanupCron_WiredWithNineSpecs(t *testing.T) {
-	// operation_log.DeleteOldLogs 自动调度接线回归：看门狗带上九表规格
-	// （人工端点保留不动，repo.DeleteOldLogs 仍是它的路径）。
 	if retentionCleanupCron == nil || retentionCleanupCron.cleaner == nil {
 		t.Fatal("init() 未装配 retentionCleanupCron")
 	}
@@ -139,19 +130,21 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
-	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), retentionTableSpecs())
+	specs := retentionTableSpecs()
+	for index := range specs {
+		specs[index].AutomaticDeletionApproved = true
+	}
+	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs)
 
 	now := time.Now()
-	outAt := now.Add(-400 * 24 * time.Hour) // 九表窗口（30~180d）之外的公共窗外时刻
-	inAt := now.Add(-1 * time.Hour)         // 九表窗口之内的公共窗内时刻
+	outAt := now.Add(-400 * 24 * time.Hour)
+	inAt := now.Add(-1 * time.Hour)
 
-	specs := retentionTableSpecs()
 	for i, s := range specs {
-		retentionSeedRow(t, db, context.Background(), s.Table, outAt, 1000+i) // 窗外
-		retentionSeedRow(t, db, context.Background(), s.Table, inAt, 2000+i)  // 窗内
+		retentionSeedRow(t, db, context.Background(), s.Table, outAt, 1000+i)
+		retentionSeedRow(t, db, context.Background(), s.Table, inAt, 2000+i)
 	}
 
-	// 第一轮：逐表窗外删 1、窗内留 1。
 	results := cleaner.RunOnce(context.Background())
 	if len(results) != 9 {
 		t.Fatalf("结果数 = %d, want 9", len(results))
@@ -173,7 +166,6 @@ func TestRetentionCleaner_NineTables_TTLBoundaryAndIdempotent(t *testing.T) {
 		}
 	}
 
-	// 第二轮：逐表 0 行（删除天然幂等）。
 	results2 := cleaner.RunOnce(context.Background())
 	for _, r := range results2 {
 		if r.Deleted != 0 {
@@ -192,8 +184,6 @@ func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
 		t.Fatal("测试库不可达")
 	}
 
-	// on 模式 + 活跃租户仅 B：逐表验证「不误删他租户」——A 租户窗外行本轮不删、
-	// B 租户窗外行删、B 租户窗内行不动。
 	const tenantA, tenantB = 2001, 2002
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
@@ -202,16 +192,19 @@ func TestRetentionCleaner_NineTables_TenantScopeNegative(t *testing.T) {
 	})
 	t.Cleanup(func() { tenant.SetActiveTenantLoader(nil) })
 
-	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), retentionTableSpecs())
+	specs := retentionTableSpecs()
+	for index := range specs {
+		specs[index].AutomaticDeletionApproved = true
+	}
+	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs)
 	now := time.Now()
 	outAt := now.Add(-400 * 24 * time.Hour)
 	inAt := now.Add(-1 * time.Hour)
 
-	specs := retentionTableSpecs()
 	for i, s := range specs {
-		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantA), s.Table, outAt, 3000+i) // A 窗外
-		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantB), s.Table, outAt, 4000+i) // B 窗外
-		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantB), s.Table, inAt, 5000+i)  // B 窗内
+		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantA), s.Table, outAt, 3000+i)
+		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantB), s.Table, outAt, 4000+i)
+		retentionSeedRow(t, db, tenant.WithTenantID(context.Background(), tenantB), s.Table, inAt, 5000+i)
 	}
 
 	results := cleaner.RunOnce(context.Background())
@@ -248,8 +241,9 @@ func TestRetentionCleaner_NineSpecsRealTableBatchLimitDrains(t *testing.T) {
 		t.Fatal("测试库不可达")
 	}
 	specs := retentionTableSpecs()
-	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs[:1]) // api_logs
-	cleaner.batchLimit = 2                                                                  // 注入小批上限，5 行需 3 条语句（2+2+1）
+	specs[0].AutomaticDeletionApproved = true
+	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs[:1])
+	cleaner.batchLimit = 2
 
 	now := time.Now()
 	for i := 0; i < 5; i++ {
@@ -279,8 +273,6 @@ func TestRetentionCleaner_NineSpecsRealTableBatchLimitDrains(t *testing.T) {
 }
 
 func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
-	// 种子↔规格一致性：retention 组恰 9 条、键集合与九表一一对应、
-	// DefaultValue 与规格 DefaultDays 逐值相等（改一处要改两处的回归网）。
 	want := map[string]string{
 		"api_logs_days":                   "30",
 		"llm_routing_logs_days":           "90",

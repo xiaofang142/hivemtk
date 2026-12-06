@@ -26,8 +26,8 @@ func setupRetentionSvcTestDB(t *testing.T) *gorm.DB {
 func TestRetentionCleaner_RunOnce_MultiSpecWindows(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "llm_routing_logs", Model: model.LLMRoutingLog{}, TimeCol: "created_at", Days: func(context.Context) int { return 90 }, DefaultDays: 90},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
+		{Table: "llm_routing_logs", Model: model.LLMRoutingLog{}, TimeCol: "created_at", Days: func(context.Context) int { return 90 }, DefaultDays: 90, AutomaticDeletionApproved: true},
 	})
 
 	now := time.Now()
@@ -76,9 +76,9 @@ func TestRetentionCleaner_RunOnce_MultiSpecWindows(t *testing.T) {
 func TestRetentionCleaner_InvalidSpecsSkippedNotErrored(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "no_timecol", Model: model.APILog{}, Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "no_model", TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "no_days", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30},
+		{Table: "no_timecol", Model: model.APILog{}, Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
+		{Table: "no_model", TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
+		{Table: "no_days", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30, AutomaticDeletionApproved: true},
 	})
 
 	results := cleaner.RunOnce(context.Background())
@@ -101,7 +101,7 @@ func TestRetentionCleaner_InvalidSpecsSkippedNotErrored(t *testing.T) {
 func TestRetentionCleaner_DaysNonPositiveFallsBackToDefault(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 0 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 0 }, DefaultDays: 30, AutomaticDeletionApproved: true},
 	})
 
 	now := time.Now()
@@ -151,7 +151,7 @@ func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 	}
 
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
 	})
 	results := cleaner.RunOnce(context.Background())
 	if len(results) != 1 || results[0].Err != nil {
@@ -186,7 +186,7 @@ func TestRetentionCleaner_OnModeTenantScopeNegative(t *testing.T) {
 func TestRetentionCleaner_BatchLimitDrainsInOneRun(t *testing.T) {
 	db := setupRetentionSvcTestDB(t)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
 	})
 	cleaner.batchLimit = 4
 
@@ -240,8 +240,8 @@ func TestRetentionCleaner_OneTableErrorDoesNotBlockOthers(t *testing.T) {
 		}
 	})
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), []RetentionSpec{
-		{Table: "tool_call_audits", Model: model.ToolCallAudit{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
-		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30},
+		{Table: "tool_call_audits", Model: model.ToolCallAudit{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
+		{Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", Days: func(context.Context) int { return 30 }, DefaultDays: 30, AutomaticDeletionApproved: true},
 	})
 
 	now := time.Now()

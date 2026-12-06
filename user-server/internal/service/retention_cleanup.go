@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,11 +12,12 @@ import (
 )
 
 type RetentionSpec struct {
-	Table       string
-	Model       any
-	TimeCol     string
-	Days        func(ctx context.Context) int
-	DefaultDays int
+	Table                     string
+	Model                     any
+	TimeCol                   string
+	Days                      func(ctx context.Context) int
+	DefaultDays               int
+	AutomaticDeletionApproved bool
 }
 
 type RetentionTableResult struct {
@@ -64,7 +66,17 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 		res.Skipped = "spec 缺 Days 读取函数，跳过"
 		return res
 	}
-	deleted, err := tenant.Fanout(ctx, nil, func(tenantCtx context.Context, tenantID uint) (int64, error) {
+	if !spec.AutomaticDeletionApproved {
+		res.Skipped = "未获明确业务准删契约，保留历史记录"
+		return res
+	}
+	_, err := tenant.Fanout(ctx, nil, func(tenantCtx context.Context, tenantID uint) (total int64, tenantErr error) {
+		defer func() {
+			res.Deleted += total
+			if tenantErr != nil {
+				res.Err = errors.Join(res.Err, fmt.Errorf("retention %s tenant %d: %w", spec.Table, tenantID, tenantErr))
+			}
+		}()
 		if err := tenantCtx.Err(); err != nil {
 			return 0, err
 		}
@@ -82,7 +94,6 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 				spec.Table, tenantID, days)
 		}
 		cutoff := c.nowFn().AddDate(0, 0, -days)
-		var total int64
 		for {
 			if err := tenantCtx.Err(); err != nil {
 				return total, err
@@ -98,13 +109,9 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 		}
 		return total, nil
 	})
-	if err != nil {
-		res.Err = err
-		return res
-	}
-	res.Deleted = deleted
-	if deleted > 0 {
-		logger.Infof("[retention_cleanup] %s 按租户保留窗口删除 %d 行", spec.Table, deleted)
+	res.Err = errors.Join(res.Err, err)
+	if res.Deleted > 0 {
+		logger.Infof("[retention_cleanup] %s 按租户保留窗口删除 %d 行", spec.Table, res.Deleted)
 	}
 	return res
 }

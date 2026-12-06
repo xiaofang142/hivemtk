@@ -40,6 +40,7 @@ func TestRetentionCleaner_TenantPolicyUsesBoundTenant(t *testing.T) {
 	var reads []uint
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
 		Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
+		AutomaticDeletionApproved: true,
 		Days: func(ctx context.Context) int {
 			tenantID, _ := tenant.FromContext(ctx)
 			reads = append(reads, tenantID)
@@ -75,6 +76,7 @@ func TestRetentionCleaner_TenantPolicyDefaultTenantIsBound(t *testing.T) {
 	var reads []uint
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
 		Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
+		AutomaticDeletionApproved: true,
 		Days: func(ctx context.Context) int {
 			id, _ := tenant.FromContext(ctx)
 			reads = append(reads, id)
@@ -116,7 +118,8 @@ func TestRetentionCleaner_TenantPolicyRejectsUnsafeContext(t *testing.T) {
 			reads := 0
 			cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
 				Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: 30,
-				Days: func(context.Context) int { reads++; return 30 },
+				AutomaticDeletionApproved: true,
+				Days:                      func(context.Context) int { reads++; return 30 },
 			}})
 			results := cleaner.RunOnce(ctx)
 			if len(results) != 1 || results[0].Err == nil || results[0].Deleted != 0 || reads != 0 {
@@ -142,7 +145,8 @@ func TestRetentionCleaner_TenantPolicyRejectsInvalidFallback(t *testing.T) {
 		}
 		cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(database), []RetentionSpec{{
 			Table: "api_logs", Model: model.APILog{}, TimeCol: "created_at", DefaultDays: fallback,
-			Days: func(context.Context) int { return 0 },
+			AutomaticDeletionApproved: true,
+			Days:                      func(context.Context) int { return 0 },
 		}})
 		results := cleaner.RunOnce(context.Background())
 		if len(results) != 1 || results[0].Err == nil || results[0].Deleted != 0 {

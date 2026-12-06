@@ -12,16 +12,21 @@ import (
 )
 
 type RetentionCleanupTask struct {
-	cleaner  *RetentionCleaner
-	stopCh   chan struct{}
-	stopOnce sync.Once
-	wg       sync.WaitGroup
+	cleaner     *RetentionCleaner
+	stopContext context.Context
+	cancelStop  context.CancelFunc
+	stopCh      chan struct{}
+	stopOnce    sync.Once
+	wg          sync.WaitGroup
 }
 
 func NewRetentionCleanupTask(cleaner *RetentionCleaner) *RetentionCleanupTask {
+	stopContext, cancelStop := context.WithCancel(context.Background())
 	return &RetentionCleanupTask{
-		cleaner: cleaner,
-		stopCh:  make(chan struct{}),
+		cleaner:     cleaner,
+		stopContext: stopContext,
+		cancelStop:  cancelStop,
+		stopCh:      make(chan struct{}),
 	}
 }
 
@@ -29,7 +34,14 @@ func (t *RetentionCleanupTask) RunOnce(ctx context.Context) []RetentionTableResu
 	if t == nil || t.cleaner == nil {
 		return nil
 	}
-	return t.cleaner.RunOnce(ctx)
+	runContext, cancelRun := context.WithCancel(ctx)
+	detachStop := context.AfterFunc(t.stopContext, cancelRun)
+	defer detachStop()
+	defer cancelRun()
+	if t.stopContext.Err() != nil {
+		cancelRun()
+	}
+	return t.cleaner.RunOnce(runContext)
 }
 
 func (t *RetentionCleanupTask) Start(ctx context.Context) {
@@ -46,6 +58,8 @@ func (t *RetentionCleanupTask) run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case <-t.stopCh:
 			return
 		case <-ticker.C:
@@ -74,7 +88,10 @@ func (t *RetentionCleanupTask) Stop(ctx context.Context) {
 	if t == nil {
 		return
 	}
-	t.stopOnce.Do(func() { close(t.stopCh) })
+	t.stopOnce.Do(func() {
+		t.cancelStop()
+		close(t.stopCh)
+	})
 	done := make(chan struct{})
 	utils.SafeGo(ctx, "retention_cleanup_cron.stop_wait", func(_ context.Context) {
 		t.wg.Wait()
