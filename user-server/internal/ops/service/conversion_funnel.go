@@ -142,29 +142,53 @@ func (s *ConversionFunnelService) BuildFunnelCtx(ctx context.Context, startTime,
 	if visitCount > 0 {
 		report.Conversion = float64(sessionCount) / float64(visitCount) * 100
 	}
-	for i := range report.Stages {
-		if i == 0 {
-			report.Stages[i].Rate = 100
-			continue
-		}
-		prev := report.Stages[i-1].Count
-		cur := report.Stages[i].Count
-		if prev > 0 {
-			r := float64(cur) / float64(prev) * 100
-			report.Stages[i].Rate = r
-			// D-3：阶段间无单调性 ⇒ 涨幅 >100% 的 rate 是"口径无单调约定"的证据，
-			// 不是坏数，照旧返回（NonMonotonicStagesBaseline 钉住这一现状）；
-			// 但 drop_rate 为负时不再给出会被读成"负流失"的数——置 0，
-			// 语义"该段相对上一段是增长"由 rate>100 自身表达。
-			if r <= 100 {
-				report.Stages[i].DropRate = 100 - r
-			} else {
-				report.Stages[i].DropRate = 0
-			}
-		}
-	}
+	applyFunnelStageRates(report.Stages)
 
 	return report, nil
+}
+
+// applyFunnelStageRate 按"本段/上段"口径写单段 rate 与 drop_rate。
+// 调用前提：prev > 0（上游为 0 时比率不可计算，由调用方显式置 0）。
+//
+// D-3：阶段间无单调性 ⇒ 涨幅 >100% 的 rate 是"口径无单调约定"的证据，
+// 不是坏数，照旧返回（NonMonotonicStagesBaseline 钉住这一现状）；
+// 但 drop_rate 为负时不再给出会被读成"负流失"的数——置 0，
+// 语义"该段相对上一段是增长"由 rate>100 自身表达。
+func applyFunnelStageRate(prev, cur int64, stage *FunnelStage) {
+	r := float64(cur) / float64(prev) * 100
+	stage.Rate = r
+	if r <= 100 {
+		stage.DropRate = 100 - r
+	} else {
+		stage.DropRate = 0
+	}
+}
+
+// applyFunnelStageRates 对整条阶段序列套用统一口径：首段固定 100，
+// 一旦链路上出现过 0 计数，其后各段 rate 与 drop_rate 都显式归 0（不可计算），
+// 其余按 applyFunnelStageRate。
+//
+// 为什么不是"只看紧邻上一段"：线上实测访问段 0、线索 21、意向 584，
+// 若只判 prev>0，意向会拿 21 当分母算出 2780% —— 上游断链时任何下游比率都没有
+// 业务含义，必须从断点起整段标记为不可计算，而不是逐段各自找分母。
+func applyFunnelStageRates(stages []FunnelStage) {
+	broken := false
+	for i := range stages {
+		if i == 0 {
+			stages[i].Rate = 100
+			if stages[i].Count <= 0 {
+				broken = true
+			}
+			continue
+		}
+		if broken || stages[i-1].Count <= 0 {
+			broken = true
+			stages[i].Rate = 0
+			stages[i].DropRate = 0
+			continue
+		}
+		applyFunnelStageRate(stages[i-1].Count, stages[i].Count, &stages[i])
+	}
 }
 
 // StageConversion 单阶段转化详情
