@@ -212,7 +212,11 @@ C 轮只做"加载观察 + 只读点击"；D 轮追加**数据正确性**核对�
 | `/churnPrediction/list` | 预测 200 行 + 预警 100 行均无分页，DOM 5126 | 两表各 20 行/页，DOM < 1400 |
 | `/workflow-orchestrator/editor/:id` | 空草稿优先被选 → 画布清空 → 另存把空定义写成新版本 | 画布保留节点，另存 payload 含全部 nodes/edges；空画布另存被拒 |
 
-### 遗留观察项
+### 遗留观察项（已在本轮闭环）
 
-- `/geo-tools/entity-graph`：`POST /api/geo/content/schema` 后端超时 3 分钟且上游 429 时会一直转圈；已加前端 45s 超时兜底，但根因（schema 场景超时设置过长）未改，需后续单独评估。
-- `/geo-tools/config`「优化配置」同样受上游 LLM 429 影响，首轮实测 43s 才返回空响应。
+- `/geo-tools/entity-graph` 与 `/geo-tools/config` 的 LLM 同步等待已修复：新增
+  `GenerateJSONWithin(ctx, …, budget)`，Schema 用 45s、配置优化用 60s，长任务
+  （文章/关键词）仍走 `GenerateJSON` 的 3 分钟默认预算。实测 Schema 由「>12s
+  无响应」变为 8s 返回完整 JSON-LD；配置优化由 43s 变为 284ms 快速失败。
+- 回归这两处时注意：`geo` 模块默认 `disabled`，改完 `tenant_modules` 后**必须重启
+  后端**才生效（模块闸状态有进程内缓存，仅改库 + 重新登录不够）。
