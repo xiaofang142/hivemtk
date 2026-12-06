@@ -39,6 +39,7 @@ type LeadAnalysisCycleRepository interface {
 	Claim(ctx context.Context, identity LeadAnalysisIdentity, threshold int, lease time.Duration, policyJSON string) (*model.LeadAnalysisCycle, error)
 	Renew(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, lease time.Duration) error
 	Release(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, retryAfter time.Duration) error
+	Abandon(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token, reason string) error
 	Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error
 	Recoverable(ctx context.Context, limit int) ([]model.MessageHub, error)
 	RecoveryTenants(ctx context.Context, afterTenantID uint, limit int) ([]uint, error)
@@ -415,6 +416,52 @@ func (r *leadAnalysisCycleRepo) Release(ctx context.Context, identity LeadAnalys
 		return ErrLeadAnalysisLeaseLost
 	}
 	return nil
+}
+
+func (r *leadAnalysisCycleRepo) Abandon(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token, reason string) error {
+	scope, err := leadAnalysisScope(ctx, identity)
+	if err != nil {
+		return err
+	}
+	if r == nil || r.db == nil || cycleID == "" || token == "" {
+		return ErrLeadAnalysisLeaseLost
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&scope).Error; err != nil {
+			return err
+		}
+		var cycle model.LeadAnalysisCycle
+		if err := leadAnalysisFence(tx, scope, cycleID, token).
+			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&cycle).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrLeadAnalysisLeaseLost
+			}
+			return err
+		}
+		if scope.ActiveCycleID != cycleID {
+			return ErrLeadAnalysisLeaseLost
+		}
+		if err := tx.Model(&model.LeadAnalysisCycle{}).
+			Where("tenant_id = ? AND scope_id = ? AND cycle_id = ?", scope.TenantID, scope.ScopeID, cycleID).
+			Updates(map[string]any{
+				"status":      "failed",
+				"lease_token": "",
+				"lease_until": time.Now(),
+				"due_at":      time.Now(),
+				"result_json": fmt.Sprintf(`{"abandoned_reason":%q}`, reason),
+			}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.LeadAnalysisReceipt{}).
+			Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND state = ?", scope.TenantID, scope.ScopeID, cycleID, "frozen").
+			Updates(map[string]any{"state": "pending", "cycle_id": ""}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.LeadAnalysisScope{}).
+			Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).
+			Update("active_cycle_id", "").Error
+	})
 }
 
 func (r *leadAnalysisCycleRepo) Complete(ctx context.Context, identity LeadAnalysisIdentity, cycleID, token string, judgement *model.LeadMiningJudgement, resultJSON string) error {

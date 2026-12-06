@@ -114,20 +114,30 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return err
 	}
 	completed := false
+	abandonReason := ""
 	defer func() {
-		if !completed {
-			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			if releaseErr := s.cycleRepo.Release(releaseCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleRetryDelay); releaseErr != nil {
-				resultErr = errors.Join(resultErr, releaseErr)
+		if completed {
+			return
+		}
+		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if abandonReason != "" {
+			if abandonErr := s.cycleRepo.Abandon(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, abandonReason); abandonErr != nil {
+				resultErr = errors.Join(resultErr, abandonErr)
 			}
+			return
+		}
+		if releaseErr := s.cycleRepo.Release(settleCtx, identity, cycle.CycleID, cycle.LeaseToken, leadCycleRetryDelay); releaseErr != nil {
+			resultErr = errors.Join(resultErr, releaseErr)
 		}
 	}()
 	policy = leadCyclePolicy{}
 	if err := json.Unmarshal([]byte(cycle.PolicyJSON), &policy); err != nil {
+		abandonReason = "frozen policy unreadable"
 		return err
 	}
 	if policy.AgentID != decision.AgentID || policy.Config == nil || policy.Rule == nil {
+		abandonReason = "frozen policy no longer matches account binding"
 		return fmt.Errorf("frozen lead analysis policy no longer matches account binding")
 	}
 	var snapshot model.LeadAnalysisSnapshot
