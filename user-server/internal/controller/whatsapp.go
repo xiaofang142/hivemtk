@@ -146,7 +146,7 @@ type createDraftReq struct {
 // 返回 {list,total} 形态（前端 load() 双形态兼容已就位，S-31）。
 func (c *WhatsappController) ListDrafts(ctx *gin.Context) {
 	page, pageSize := normalizeWhatsappPaging(ctx)
-	list, total, err := c.svc.ListDrafts(ctx.Request.Context(), page, pageSize)
+	list, total, err := c.svc.ListDrafts(ctx.Request.Context(), page, pageSize, ctx.Query("title"))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取草稿失败")
 		return

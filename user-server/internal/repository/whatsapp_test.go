@@ -371,6 +371,43 @@ func TestWhatsappRepository_GetDraft(t *testing.T) {
 	}
 }
 
+// TestWhatsappRepository_ListDrafts_FilterByTitle 钉住标题过滤：
+// 页面上的「搜索标题」必须真的收窄结果集。回归前该参数在三层签名里都不存在，
+// 前端传了也被丢弃，输入任何关键词总数都不变（假搜索）。
+func TestWhatsappRepository_ListDrafts_FilterByTitle(t *testing.T) {
+	repo := setupWhatsappRepository(t)
+	ctx := context.Background()
+	for _, title := range []string{"探针草稿A", "探针草稿B", "无关草稿"} {
+		if err := repo.CreateDraft(ctx, &model.WhatsappDraft{Title: title}); err != nil {
+			t.Fatalf("CreateDraft(%q) error = %v", title, err)
+		}
+	}
+
+	hit, hitTotal, err := repo.ListDrafts(ctx, 1, 50, "探针")
+	if err != nil {
+		t.Fatalf("ListDrafts(探针) error = %v", err)
+	}
+	if hitTotal != 2 || len(hit) != 2 {
+		t.Errorf("标题过滤「探针」应命中 2 条，实际 total=%d rows=%d", hitTotal, len(hit))
+	}
+
+	miss, missTotal, err := repo.ListDrafts(ctx, 1, 50, "不存在的关键词zzz")
+	if err != nil {
+		t.Fatalf("ListDrafts(zzz) error = %v", err)
+	}
+	if missTotal != 0 || len(miss) != 0 {
+		t.Errorf("不可能命中的关键词应返回 0 条，实际 total=%d rows=%d", missTotal, len(miss))
+	}
+
+	all, allTotal, err := repo.ListDrafts(ctx, 1, 50, "")
+	if err != nil {
+		t.Fatalf("ListDrafts(空) error = %v", err)
+	}
+	if allTotal != 3 || len(all) != 3 {
+		t.Errorf("空关键词应返回全量 3 条，实际 total=%d rows=%d", allTotal, len(all))
+	}
+}
+
 // TestWhatsappRepository_ListDrafts 测试获取草稿列表
 func TestWhatsappRepository_ListDrafts(t *testing.T) {
 	repo := setupWhatsappRepository(t)
@@ -384,7 +421,7 @@ func TestWhatsappRepository_ListDrafts(t *testing.T) {
 		Title: "Other Draft",
 	})
 
-	drafts, total, err := repo.ListDrafts(context.Background(), 1, 50)
+	drafts, total, err := repo.ListDrafts(context.Background(), 1, 50, "")
 	if err != nil {
 		t.Errorf("ListDrafts() error = %v", err)
 	}
@@ -394,7 +431,7 @@ func TestWhatsappRepository_ListDrafts(t *testing.T) {
 	}
 
 	// S-31：分页语义钉住——第 2 页 pageSize=3 只剩 1 条，total 仍为全量。
-	page2, total2, err := repo.ListDrafts(context.Background(), 2, 3)
+	page2, total2, err := repo.ListDrafts(context.Background(), 2, 3, "")
 	if err != nil {
 		t.Errorf("ListDrafts(page=2) error = %v", err)
 	}

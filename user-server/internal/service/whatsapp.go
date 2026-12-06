@@ -133,8 +133,8 @@ func (s *WhatsappService) CreateDraft(ctx context.Context, title, content string
 	d := &model.WhatsappDraft{Title: title, Content: content}
 	return d, s.repo.CreateDraft(ctx, d)
 }
-func (s *WhatsappService) ListDrafts(ctx context.Context, page, pageSize int) ([]*model.WhatsappDraft, int64, error) {
-	return s.repo.ListDrafts(ctx, page, pageSize)
+func (s *WhatsappService) ListDrafts(ctx context.Context, page, pageSize int, title string) ([]*model.WhatsappDraft, int64, error) {
+	return s.repo.ListDrafts(ctx, page, pageSize, title)
 }
 func (s *WhatsappService) UpdateDraft(ctx context.Context, d *model.WhatsappDraft) error {
 	return s.repo.UpdateDraft(ctx, d)

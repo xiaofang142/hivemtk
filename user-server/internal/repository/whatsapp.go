@@ -3,8 +3,11 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -23,7 +26,7 @@ type WhatsappRepository interface {
 	CreateDraft(ctx context.Context, d *model.WhatsappDraft) error
 	UpdateDraft(ctx context.Context, d *model.WhatsappDraft) error
 	DeleteDraft(ctx context.Context, id uuid.UUID) error
-	ListDrafts(ctx context.Context, page, pageSize int) ([]*model.WhatsappDraft, int64, error)
+	ListDrafts(ctx context.Context, page, pageSize int, title string) ([]*model.WhatsappDraft, int64, error)
 	GetDraft(ctx context.Context, id uuid.UUID) (*model.WhatsappDraft, error)
 
 	CreateJob(ctx context.Context, j *model.WhatsappJob) error
@@ -126,13 +129,19 @@ func (r *whatsappRepo) DeleteDraft(ctx context.Context, id uuid.UUID) error {
 }
 
 // page/pageSize 由调用方归一化后传入（controller 层缺省 10、封顶 50）。
-func (r *whatsappRepo) ListDrafts(ctx context.Context, page, pageSize int) ([]*model.WhatsappDraft, int64, error) {
+func (r *whatsappRepo) ListDrafts(ctx context.Context, page, pageSize int, title string) ([]*model.WhatsappDraft, int64, error) {
+	// 租户与标题过滤必须作用在同一个 query 上：先按租户过滤再算 total，
+	// 否则计数会把别的租户的草稿算进来，页面「共 N 条」与能翻到的行数对不上。
+	q := r.db.WithContext(ctx).Model(&model.WhatsappDraft{}).Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+	if keyword := strings.TrimSpace(title); keyword != "" {
+		q = q.Where("title ILIKE ?", "%"+keyword+"%")
+	}
 	var total int64
-	if err := r.db.WithContext(ctx).Model(&model.WhatsappDraft{}).Count(&total).Error; err != nil {
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var list []*model.WhatsappDraft
-	err := r.db.WithContext(ctx).Order("created_at DESC").
+	err := q.Order("created_at DESC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&list).Error
 	return list, total, err
 }
