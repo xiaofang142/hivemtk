@@ -131,7 +131,9 @@ func (s *ConfigService) OptimizeConfig(ctx context.Context, brandName, advantage
 	competitorsStr := strings.Join(competitors, "、")
 	prompt := ConfigOptimizePrompt(ctx, brandName, advantages, competitorsStr)
 
-	resp, err := s.llm.GenerateJSON(ctx, "", prompt, 8000)
+	// 交互式建议生成：给 60s 预算后就放弃，让用户看到「模型调用失败并可重试」，
+	// 而不是盯着按钮空等默认的 3 分钟。
+	resp, err := s.llm.GenerateJSONWithin(ctx, "", prompt, 8000, geoConfigOptimizeBudget)
 	if err != nil {
 		return nil, fmt.Errorf("配置优化失败: %w", err)
 	}

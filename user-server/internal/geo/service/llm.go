@@ -293,15 +293,37 @@ func (a *LLMAdapter) GenerateJSONMultiModel(ctx context.Context, systemPrompt, p
 	return out, nil
 }
 
+// geoLLMDefaultBudget 单次 LLM 调用的默认预算。
+// 长内容生成（文章、关键词扩展）确实可能要跑几分钟，但交互式轻量请求
+// （单条 Schema、配置优化建议）用同一份预算会让按钮长时间转圈：上游限流时
+// 实测 43s 才返回、最坏 3min。调用方可按场景传入更短的 budget。
+const geoLLMDefaultBudget = 3 * time.Minute
+
+// geoSchemaBudget 单条 JSON-LD Schema 生成的预算：纯模板化输出，45s 足够；
+// 超时后 GenerateSchema 会降级成启发式结果，用户不必等满 3 分钟。
+const geoSchemaBudget = 45 * time.Second
+
+// geoConfigOptimizeBudget 配置优化建议的预算：需要读竞品列表做对比，比 schema 略长。
+const geoConfigOptimizeBudget = 60 * time.Second
+
 // GenerateJSON 生成 JSON 格式内容
 func (a *LLMAdapter) GenerateJSON(ctx context.Context, systemPrompt, prompt string, maxTokens int) (*LLMResult, error) {
+	return a.GenerateJSONWithin(ctx, systemPrompt, prompt, maxTokens, geoLLMDefaultBudget)
+}
+
+// GenerateJSONWithin 与 GenerateJSON 相同，但使用调用方给定的超时预算。
+// 交互式场景应传短预算，避免上游限流时把用户挂在 3 分钟等待上。
+func (a *LLMAdapter) GenerateJSONWithin(ctx context.Context, systemPrompt, prompt string, maxTokens int, budget time.Duration) (*LLMResult, error) {
 	if a.dispatcher == nil {
 		return nil, fmt.Errorf("LLM dispatcher 未初始化")
 	}
 	if !a.dispatcher.HasHealthyProvider(llm.ScenarioHighQuality) {
 		return nil, errors.New("LLM provider 已全部熔断，跳过重试（触发降级）")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	if budget <= 0 {
+		budget = geoLLMDefaultBudget
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	if maxTokens <= 0 || maxTokens > geoMaxTokensPerCall() {
 		maxTokens = geoMaxTokensPerCall()

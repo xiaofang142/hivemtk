@@ -454,7 +454,9 @@ func (s *ContentService) GenerateSchema(ctx context.Context, articleID, brandNam
 	brief := s.loadProductBrief(ctx)
 	prompt := SchemaGeneratePrompt(ctx, brandName, description, domain) + brief.schemaPromptBlock()
 
-	resp, err := s.llm.GenerateJSON(ctx, "", prompt, 8000)
+	// Schema 是用户点一下就要结果的交互场景：给定 45s 预算，超时即走下面的
+	// 启发式降级（结果仍然可用），而不是让按钮一直转圈。
+	resp, err := s.llm.GenerateJSONWithin(ctx, "", prompt, 8000, geoSchemaBudget)
 	if err != nil {
 		logger.Warn(fmt.Sprintf("[GEO Content] LLM 不可用，降级为启发式 Schema 生成: articleID=%s", articleID))
 		schema := map[string]any{
