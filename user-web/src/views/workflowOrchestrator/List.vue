@@ -298,8 +298,6 @@ const pagination = reactive({
 })
 
 const filteredFlows = computed(() => {
-  // FA-WF-12：关键字过滤已下沉到后端（loadData 传 keyword），
-  // 这里不再只过滤当前页已加载的 flows，直接用后端分页结果，避免当前页为空误导全库无匹配。
   return flows.value;
 })
 
@@ -324,8 +322,9 @@ const showCreateDialog = () => {
 
 const submitCreate = async () => {
   if (!formRef.value) return
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
   try {
-    await formRef.value.validate()
     const definition = { nodes: [], edges: [] }
     await workflowOrchestratorApi.createVersion({
       workflow_id: form.workflow_id,
@@ -460,9 +459,6 @@ const onSizeChange = () => {
   loadData()
 };
 
-// 两个 type 映射的兜底都不能用空串：el-tag 的 type 合法值只有 primary/success/info/
-// warning/danger，传 '' 会触发 `Invalid prop: validation failed for prop "type"` 告警，
-// 并回落到 default(primary) 显示成蓝色，与「未知状态」的中性语义不符。
 const statusType = (s) => ({ draft: 'info', published: 'success', archived: 'warning' }[s] || 'info');
 const statusText = (s) => ({ draft: '草稿', published: '已发布', archived: '已归档' }[s] || s)
 const execStatusType = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning' }[s] || 'info')
