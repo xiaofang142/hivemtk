@@ -122,8 +122,11 @@ type ProviderHealth struct {
 	LastCheck           time.Time      `json:"last_check"`
 	LastError           string         `json:"last_error,omitempty"`
 	ConsecutiveFailures int            `json:"consecutive_failures"`
-	CircuitOpenUntil    time.Time      `json:"circuit_open_until,omitempty"`
-	LatencyP95Ms        int64          `json:"latency_p95_ms,omitempty"`
+	// ConsecutiveRateLimits 连续 429 次数，仅用于限流冷却的指数退避；
+	// 与 ConsecutiveFailures 分开，因为限流不是"provider 挂了"，不该计入熔断阈值。
+	ConsecutiveRateLimits int       `json:"consecutive_rate_limits,omitempty"`
+	CircuitOpenUntil      time.Time `json:"circuit_open_until,omitempty"`
+	LatencyP95Ms          int64     `json:"latency_p95_ms,omitempty"`
 }
 
 // FailoverConfig 降级策略配置（读自参数中心 agent_llm.provider_failover_policy 的 JSON）
@@ -523,6 +526,9 @@ func (f *ProviderFailover) RecordSuccess(providerName string, latencyMs int64) {
 		f.health[providerName] = h
 	}
 	h.ConsecutiveFailures = 0
+	// 成功即证明配额窗口已恢复流动，把限流退避计数清零，
+	// 否则下一次偶发 429 会从之前累积的高位起算，冷却长到没必要。
+	h.ConsecutiveRateLimits = 0
 	h.LastError = ""
 	h.CircuitOpenUntil = time.Time{}
 	if cache.GlobalIsRedis() {
@@ -539,10 +545,32 @@ func (f *ProviderFailover) RecordSuccess(providerName string, latencyMs int64) {
 
 const rateLimitCooldownFallback = 15 * time.Second
 
+// rateLimitCooldownMax 渠道级限流的冷却上限。
+//
+// 上游返回 rate_limit_exceeded 时通常不带 Retry-After（实测 0 次带该头），
+// 若一律按 15s 冷却，就会形成「限流→16s 后重打→再次限流」的循环：
+// 配额窗口本身可能长达数分钟，我们的重试只是在持续消耗它。
+// 按连续限流次数指数退避（15s→30s→60s→…→5min），把重试节奏压到配额窗口量级。
+const rateLimitCooldownMax = 5 * time.Minute
+
 func (f *ProviderFailover) recordRateLimitCooldown(h *ProviderHealth, rle *RateLimitError) {
 	dur := rle.RetryAfter
 	if dur <= 0 {
-		dur = rateLimitCooldownFallback
+		// 无 Retry-After 时按连续限流次数退避：第 n 次 = 15s << (n-1)，封顶 5 分钟。
+		h.ConsecutiveRateLimits++
+		shift := h.ConsecutiveRateLimits - 1
+		if shift > 8 {
+			shift = 8
+		}
+		dur = rateLimitCooldownFallback << uint(shift)
+		if dur > rateLimitCooldownMax {
+			dur = rateLimitCooldownMax
+		}
+	} else {
+		h.ConsecutiveRateLimits = 0
+		if dur > rateLimitCooldownMax {
+			dur = rateLimitCooldownMax
+		}
 	}
 	h.Status = ProviderStatusDegraded
 	h.LastError = rle.Error()
