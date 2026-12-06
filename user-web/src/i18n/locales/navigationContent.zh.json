@@ -8,7 +8,16 @@
       "alertsLoadError": "告警加载失败",
       "totalUsers": "用户总数",
       "userStats": "系统用户统计",
-      "usersLoadError": "用户统计加载失败"
+      "usersLoadError": "用户统计加载失败",
+      "systemStatus": "系统状态",
+      "statusLoading": "加载中…",
+      "statusNotProvided": "未提供",
+      "statusNormal": "正常",
+      "statusWarning": "告警",
+      "statusError": "异常",
+      "statusForbidden": "仅平台运营可见",
+      "statusLoadError": "加载失败",
+      "uptime": "运行时长 {uptime}"
     },
     "geoDetails": {
       "brandExample": "如：你的品牌名称",

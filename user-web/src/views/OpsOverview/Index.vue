@@ -11,15 +11,18 @@
       class="status-row"
     >
       <el-col :span="6">
-        <el-card class="status-card status-ok">
+        <el-card
+          class="status-card"
+          :class="{ 'status-ok': systemStatus === 'ok', 'status-warn': systemStatus === 'warn', 'status-error': systemStatus === 'error' }"
+        >
           <div class="status-label">
-            系统状态
+            {{ t('navigationContent.opsOverview.systemStatus') }}
           </div>
           <div class="status-value">
-            {{ systemStatus.text }}
+            {{ systemStatusText }}
           </div>
           <div class="status-meta">
-            运行时长 {{ uptime }}
+            {{ t('navigationContent.opsOverview.uptime', { uptime }) }}
           </div>
         </el-card>
       </el-col>
@@ -148,15 +151,24 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/PageHeader.vue'
 import { http } from '@/utils/request'
 import { getSystemStatus, getOpsStats, getModuleStatus, getRecentOperations } from '@/api/cockpit'
 
 const { t } = useI18n()
-const systemStatus = ref({ text: '加载中...', code: 'loading' })
-const uptime = ref('0h 0m')
+const systemStatus = ref('loading')
+const systemStatusText = computed(() => ({
+  loading: t('navigationContent.opsOverview.statusLoading'),
+  unknown: t('navigationContent.opsOverview.statusNotProvided'),
+  ok: t('navigationContent.opsOverview.statusNormal'),
+  warn: t('navigationContent.opsOverview.statusWarning'),
+  error: t('navigationContent.opsOverview.statusError'),
+  forbidden: t('navigationContent.opsOverview.statusForbidden'),
+  loadError: t('navigationContent.opsOverview.statusLoadError')
+})[systemStatus.value])
+const uptime = ref('-')
 const stats = ref({ totalUsers: '-', messageRate: '-', inboundRate: '-', outboundRate: '-' })
 const userStatsLoadFailed = ref(false)
 const moduleStatus = ref([])
@@ -168,14 +180,21 @@ const alertsLoadFailed = ref(false)
 function formatUptime(sec) {
   if (typeof sec === 'string') {
     const trimmed = sec.trim()
-    if (!trimmed) return '0h 0m'
-    if (!/^\d+(\.\d+)?$/.test(trimmed)) return trimmed
+    if (/^\d+h [0-5]?\d+m [0-5]?\d+s$/.test(trimmed)) return trimmed
+    if (!/^\d+(\.\d+)?$/.test(trimmed)) return '-'
     sec = Number(trimmed)
   }
-  if (!sec || sec < 0) return '0h 0m'
+  if (!Number.isFinite(sec) || sec < 0) return '-'
   const h = Math.floor(sec / 3600)
   const m = Math.floor((sec % 3600) / 60)
   return `${h}h ${m}m`
+}
+
+function normalizeSystemStatus(status) {
+  if (['healthy', 'ok', '正常'].includes(status)) return 'ok'
+  if (['degraded', 'warn', '告警'].includes(status)) return 'warn'
+  if (['unhealthy', 'error', '异常'].includes(status)) return 'error'
+  return 'unknown'
 }
 
 function messageRateOrPlaceholder(rate) {
@@ -257,14 +276,9 @@ async function loadOverview() {
 
   const s = statusRes || {}
   if (statusR.status === 'rejected') {
-    systemStatus.value = isForbidden(statusR.reason)
-      ? { text: '仅平台运营可见', code: 'forbidden' }
-      : { text: '加载失败', code: 'error' }
+    systemStatus.value = isForbidden(statusR.reason) ? 'forbidden' : 'loadError'
   } else {
-    systemStatus.value = {
-      text: s.status || (s.cpu_usage > 90 ? '告警' : '正常'),
-      code: s.status || 'ok'
-    }
+    systemStatus.value = normalizeSystemStatus(s.status)
   }
   uptime.value = formatUptime(s.system_uptime ?? s.uptime)
 
@@ -322,6 +336,7 @@ onUnmounted(() => {
 .status-card .status-meta { font-size: 12px; color: #909399; }
 .status-ok { border-left: 4px solid #67c23a; }
 .status-warn { border-left: 4px solid #e6a23c; }
+.status-error { border-left: 4px solid #f56c6c; }
 .mt-20 { margin-top: 20px; }
 .module-window { margin: 0 0 12px; color: #606266; }
 </style>
