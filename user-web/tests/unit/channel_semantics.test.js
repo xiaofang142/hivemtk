@@ -80,6 +80,31 @@ describe('渠道与会话类型分离', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('清空渠道关键词后重新请求并恢复全部渠道', async () => {
+    const channels = [
+      { id: 2, name: 'QQ', code: 'qq', enabled: true },
+      { id: 3, name: '抖音', code: 'douyin', enabled: true, remark: '额外渠道记录' }
+    ]
+    channelAccountApi.listChannels.mockImplementation(async ({ keyword }) => ({
+      list: keyword ? [channels[0]] : channels
+    }))
+    const wrapper = mountPage(ChannelManage)
+    try {
+      await settle(wrapper)
+      expect(wrapper.get('.el-table').text()).toContain('额外渠道记录')
+      const keywordInput = wrapper.get('input[placeholder="渠道名称/编码"]')
+      await keywordInput.setValue('qq')
+      await clickButton(wrapper, '查询')
+      expect(wrapper.get('.el-table').text()).not.toContain('额外渠道记录')
+      await wrapper.get('.el-input:has(input[placeholder="渠道名称/编码"])').trigger('mouseenter')
+      await wrapper.get('.el-input:has(input[placeholder="渠道名称/编码"]) .el-input__clear').trigger('click')
+      await settle(wrapper)
+      expect(keywordInput.element.value).toBe('')
+      expect(channelAccountApi.listChannels).toHaveBeenLastCalledWith({ keyword: '' })
+      expect(wrapper.get('.el-table').text()).toContain('额外渠道记录')
+    } finally { wrapper.unmount() }
+  })
+
   it('账号编辑无需单聊群聊选择，保存详情备注', async () => {
     const wrapper = mountPage(AccountManage)
     try {
