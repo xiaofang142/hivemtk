@@ -265,6 +265,16 @@ const targetHint = computed(() => {
   return 'target 第一段是本系统渠道账号 ID；第二段按通道填 chatID / receiveID / 企微 userid。'
 })
 
+// notify_channel 是「这条路由的主投递通道」，外部外发链按它选路。
+// 不显式提交就会恒为默认 in_app，导致配了企微/飞书的路由在旧外发路径上被当成站内。
+const primaryNotifyChannel = computed(() => {
+  const types = form.notify_types || []
+  for (const ch of ['wecom', 'feishu', 'telegram']) {
+    if (types.includes(ch)) return ch
+  }
+  return 'in_app'
+})
+
 function scopeLabel(scope) {
   return { account: '账号', channel: '渠道', tenant: '租户' }[scope] || '旧路由'
 }
@@ -315,12 +325,23 @@ function openCreate() {
 }
 
 async function save() {
+  const types = form.notify_types || []
+  const external = types.filter((t) => t !== 'in_app')
+  if (external.length > 0 && !form.target.trim()) {
+    ElMessage.warning('选择了外部通道就必须填投递目标（账号ID:目标）')
+    return
+  }
+  if (types.includes('in_app') && form.notify_user_ids.length === 0) {
+    const ok = await ElMessageBox.confirm('未选收件人时站内通知会回落到账号负责人；确认继续？', '提示', { type: 'warning' }).catch(() => false)
+    if (!ok) return
+  }
   saving.value = true
   try {
     await leadsApi.createNotifyRoute({
       scope: form.scope, channel_account_id: form.channel_account_id,
       channel: form.channel, account_id: form.channel ? '' : String(form.channel_account_id || ''),
       notify_user_ids: form.notify_user_ids, notify_types: form.notify_types,
+      notify_channel: primaryNotifyChannel.value,
       target: form.target, priority: form.priority, enabled: form.enabled
     })
     ElMessage.success('保存成功')

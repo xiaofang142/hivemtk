@@ -328,41 +328,44 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	if err != nil {
 		return err
 	}
-	route := selectLeadNotifyRoute(routes, accountID, clue.SourceChannel)
-	if route == nil {
+	selected := selectLeadNotifyRoutes(routes, accountID, clue.SourceChannel)
+	if len(selected) == 0 {
 		return s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "", "", "external", "", model.LeadNotifyStatusNoRoute, "无可用外部通知路由")
 	}
-	channels := []string{route.NotifyChannel}
-	channels = append(channels, []string(route.NotifyTypes)...)
-	seen := map[string]struct{}{}
 	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue), clue.SourceChannel)
+	seen := map[string]struct{}{}
 	var lastErr error
-	for _, raw := range channels {
-		channel := normalizeLeadNotifyChannel(raw)
-		if channel != model.LeadNotifyChannelTelegram && channel != model.LeadNotifyChannelFeishu {
-			continue
-		}
-		if _, ok := seen[channel]; ok {
-			continue
-		}
-		seen[channel] = struct{}{}
-		target := strings.TrimSpace(route.Target)
-		targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
-		if target == "" || targetErr != nil {
-			if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, target, "no_target", "外部通知路由 target 缺失或非法"); err != nil {
-				return err
+	for ri := range selected {
+		route := &selected[ri]
+		channels := []string{route.NotifyChannel}
+		channels = append(channels, []string(route.NotifyTypes)...)
+		for _, raw := range channels {
+			channel := normalizeLeadNotifyChannel(raw)
+			if channel == model.LeadNotifyChannelInApp {
+				continue
 			}
-			lastErr = errors.New("外部通知路由 target 缺失或非法")
-			continue
-		}
-		item := &model.LeadNotifyOutbox{
-			TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
-			Channel: channel, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
-			AccountID: targetAccountID, Title: "发现新线索", Content: content, Link: "/lead-mining", MaskPolicy: maskPolicy,
-			IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, target, channel),
-		}
-		if _, err := s.enqueueAndAttempt(ctx, item); err != nil {
-			lastErr = err
+			if _, ok := seen[channel]; ok {
+				continue
+			}
+			seen[channel] = struct{}{}
+			target := strings.TrimSpace(route.Target)
+			targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
+			if target == "" || targetErr != nil {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, target, "no_target", "外部通知路由 target 缺失或非法"); err != nil {
+					return err
+				}
+				lastErr = errors.New("外部通知路由 target 缺失或非法")
+				continue
+			}
+			item := &model.LeadNotifyOutbox{
+				TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
+				Channel: channel, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
+				AccountID: targetAccountID, Title: "发现新线索", Content: content, Link: "/lead-mining", MaskPolicy: maskPolicy,
+				IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, target, channel),
+			}
+			if _, err := s.enqueueAndAttempt(ctx, item); err != nil {
+				lastErr = err
+			}
 		}
 	}
 	return lastErr
@@ -705,59 +708,6 @@ func dedupeLeadNotifyRoutesByChannel(in []model.LeadMiningNotifyRoute) []model.L
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-func selectLeadNotifyRoute(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) *model.LeadMiningNotifyRoute {
-	channel = strings.ToLower(strings.TrimSpace(channel))
-	var accountRoute, channelRoute, tenantRoute *model.LeadMiningNotifyRoute
-	// 同级多条路由按 priority 升序（数字越小越优先）择优，priority 相同再按 id 保稳定。
-	// 此前的写法是「取第一个 enabled 的」，在 tenant 级会恒定命中 priority=0 的
-	// 站内默认路由，使同租户下配置的飞书/企微路由永远拿不到机会——线上 3 条历史
-	// 通知全部只走 t18_default 就是这么来的。priority 是路由表里既有且前端可配的
-	// 字段，用它排序才能让「站内 + 飞书 + 企微」这类组合按配置意图生效。
-	better := func(cur, cand *model.LeadMiningNotifyRoute) bool {
-		if cur == nil {
-			return true
-		}
-		if cand.Priority != cur.Priority {
-			return cand.Priority < cur.Priority
-		}
-		return cand.ID < cur.ID
-	}
-	for i := range routes {
-		r := &routes[i]
-		if !r.Enabled {
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(r.Scope)) {
-		case "account":
-			if accountID > 0 && r.ChannelAccountID == accountID && better(accountRoute, r) {
-				accountRoute = r
-			}
-		case "channel":
-			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) && better(channelRoute, r) {
-				channelRoute = r
-			}
-		case "tenant":
-			if better(tenantRoute, r) {
-				tenantRoute = r
-			}
-		}
-	}
-	if accountRoute != nil {
-		return accountRoute
-	}
-	if channelRoute != nil {
-		return channelRoute
-	}
-	if tenantRoute != nil {
-		return tenantRoute
-	}
-	legacy := selectLeadMiningNotifyRoutes(routes, channel, strconv.FormatUint(uint64(accountID), 10))
-	if len(legacy) > 0 {
-		return &legacy[0]
-	}
-	return nil
 }
 
 func max(a, b int) int {
