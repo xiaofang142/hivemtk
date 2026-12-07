@@ -17,101 +17,101 @@
 
 | # | 路由 | 组件 | 状态 | 证据 |
 |---|---|---|---|---|
-| 1 | `/login` | `views/Login.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 2 | `/help-center` | `views/public/HelpCenter.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 3 | `/chat/embed/default` | `views/chat/embed/Index.vue` | [x] | [~] 缺 X-Channel-Identify-Code 时页面明示原因并给重试；401 为该场景设计内响应 |
-| 4 | `/chat/embed/:channel_ref` | `views/chat/embed/Index.vue` | [x] | [~] 同 /chat/embed/default，缺渠道识别码时提示明确 |
-| 5 | `profile` | `views/Profile.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 6 | `notifications` | `views/Notifications.vue` | [x] | D1 1247=API；20 行翻页正常 |
-| 7 | `/abExperiment/list` | `views/abExperiment/List.vue` | [x] | D1 22=API；筛选重置恢复；新建实验按钮在位 |
-| 8 | `/aiAgent` | `(loader:loadList)` | [x] | D1 23=/api/ai-agents=23；D4 |23行→|0行 |
-| 9 | `/aiAgent/list` | `(loader:loadList)` | [x] | D1 23=/api/ai-agents=23；D4 |23行→|0行 |
-| 10 | `/aiAgent/create` | `(named-components)` | [x] | D1 23=/api/ai-agents=23 |
-| 11 | `/aiAgent/edit/:id` | `(named-components)` | [x] | 无效 id 时 404 由页面错误态承接（真实 id 走同组件） |
-| 12 | `/aiAgent/integrations` | `views/aiAgent/CustomIntegration.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 13 | `/aiAgent/tools` | `views/aiAgent/ToolManagement/ToolList.vue` | [x] | D1 1=API；D4 分类/状态筛选为下拉 |
-| 14 | `/aiInsightDraft/list` | `views/aiInsightDraft/List.vue` | [x] | D1 1=/api/ai-insights/drafts total=1 |
-| 15 | `/aiProductivity/list` | `views/aiProductivity/List.vue` | [x] | D1 统计卡：总会话数 29、AI 回复占比 100%、Token 249,576；近30天趋势图渲染 |
-| 16 | `/analytics/cohort-path` | `views/analytics/CohortPath.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
+| 1 | `/login` | `views/Login.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 2 | `/help-center` | `views/public/HelpCenter.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 3 | `/chat/embed/default` | `views/chat/embed/Index.vue` | [x] | [~] 缺 X-Channel-Identify-Code 时页面明示原因并给重试；401 为该场景设计内响应；无分页器（一次性表格/卡片页），D3 不适用 |
+| 4 | `/chat/embed/:channel_ref` | `views/chat/embed/Index.vue` | [x] | [~] 同 /chat/embed/default，缺渠道识别码时提示明确；无分页器（一次性表格/卡片页），D3 不适用 |
+| 5 | `profile` | `views/Profile.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 6 | `notifications` | `views/Notifications.vue` | [x] | D1 1247=API；20 行翻页正常；D3 第2页数据已变 |
+| 7 | `/abExperiment/list` | `views/abExperiment/List.vue` | [x] | D1 22=API；筛选重置恢复；新建实验按钮在位；无分页器（一次性表格/卡片页），D3 不适用 |
+| 8 | `/aiAgent` | `(loader:loadList)` | [x] | D1 23=/api/ai-agents=23；D4 |23行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 9 | `/aiAgent/list` | `(loader:loadList)` | [x] | D1 23=/api/ai-agents=23；D4 |23行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 10 | `/aiAgent/create` | `(named-components)` | [x] | D1 23=/api/ai-agents=23；无分页器（一次性表格/卡片页），D3 不适用 |
+| 11 | `/aiAgent/edit/:id` | `(named-components)` | [x] | 无效 id 时 404 由页面错误态承接（真实 id 走同组件）；无分页器（一次性表格/卡片页），D3 不适用 |
+| 12 | `/aiAgent/integrations` | `views/aiAgent/CustomIntegration.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 13 | `/aiAgent/tools` | `views/aiAgent/ToolManagement/ToolList.vue` | [x] | D1 1=API；D4 分类/状态筛选为下拉；数据仅 1 页，D3 不可验 |
+| 14 | `/aiInsightDraft/list` | `views/aiInsightDraft/List.vue` | [x] | D1 1=/api/ai-insights/drafts total=1；数据仅 1 页，D3 不可验 |
+| 15 | `/aiProductivity/list` | `views/aiProductivity/List.vue` | [x] | D1 统计卡：总会话数 29、AI 回复占比 100%、Token 249,576；近30天趋势图渲染；无分页器（一次性表格/卡片页），D3 不适用 |
+| 16 | `/analytics/cohort-path` | `views/analytics/CohortPath.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
 | 17 | `/approvalTask/list` | `views/approvalTask/List.vue` | [x] | D1 17=17；D3 翻页 |
 | 18 | `/asset-bundle/list` | `(loader:loadList)` | [x] | D1 45；D3；D4 →0 |
-| 19 | `/asset-bundle/playground` | `views/assetBundle/Playground.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 20 | `/asset-bundle/playground/:aid` | `views/assetBundle/Playground.vue` | [x] | aid 缺省时 3 卡引导态渲染 |
-| 21 | `/asset-bundle/merchant-new` | `(named-components)` | [x] | D1 45=API；20 行 |
-| 22 | `/asset-bundle/merchant/:aid` | `(named-components)` | [x] | [~] 左侧列表源 45 条；主体为商户编辑表单（同 /asset-bundle/merchant-new） |
-| 23 | `/asset-market` | `views/assetMarket/Market.vue` | [x] | [~] 积分接口 403 属平台未启用的设计内降级，页面显示「积分余额：未知」 |
-| 24 | `/asset-market/detail/:id` | `views/assetMarket/Detail.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 25 | `/asset-market/my-assets` | `views/assetMarket/MyAssets.vue` | [x] | D1 14；D4 →0 |
-| 26 | `/asset-market/sync-log` | `views/assetMarket/SyncLog.vue` | [x] | D1 15=/api/v1/local-assets/sync-log.data=15；D4 |15行→|0行 |
-| 27 | `/backup/list` | `views/backup/List.vue` | [x] | 修复 total 不随过滤；D4 →0 |
+| 19 | `/asset-bundle/playground` | `views/assetBundle/Playground.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 20 | `/asset-bundle/playground/:aid` | `views/assetBundle/Playground.vue` | [x] | aid 缺省时 3 卡引导态渲染；无分页器（一次性表格/卡片页），D3 不适用 |
+| 21 | `/asset-bundle/merchant-new` | `(named-components)` | [x] | D1 45=API；20 行；D3 第2页数据已变 |
+| 22 | `/asset-bundle/merchant/:aid` | `(named-components)` | [x] | [~] 左侧列表源 45 条；主体为商户编辑表单（同 /asset-bundle/merchant-new）；D3 第2页数据已变 |
+| 23 | `/asset-market` | `views/assetMarket/Market.vue` | [x] | [~] 积分接口 403 属平台未启用的设计内降级，页面显示「积分余额：未知」；数据仅 1 页，D3 不可验 |
+| 24 | `/asset-market/detail/:id` | `views/assetMarket/Detail.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 25 | `/asset-market/my-assets` | `views/assetMarket/MyAssets.vue` | [x] | D1 14；D4 →0；数据仅 1 页，D3 不可验 |
+| 26 | `/asset-market/sync-log` | `views/assetMarket/SyncLog.vue` | [x] | D1 15=/api/v1/local-assets/sync-log.data=15；D4 |15行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 27 | `/backup/list` | `views/backup/List.vue` | [x] | 修复 total 不随过滤；D4 →0；D3 第2页数据已变 |
 | 28 | `/badCase/list` | `views/badCase/List.vue` | [x] | D1 264；D3 |
-| 29 | `/batchOperation/list` | `views/batchOperation/List.vue` | [x] | D1 9=/api/batch/histories=9 |
-| 30 | `/bridge/extension` | `views/bridge/ExtensionPackage.vue` | [x] | [~] 404 是契约内状态（未接入平台/未上架），页面常驻告警位渲染 |
-| 31 | `/bridge/token` | `-` | [x] | D1 4=/api/identify-codes=4 |
+| 29 | `/batchOperation/list` | `views/batchOperation/List.vue` | [x] | D1 9=/api/batch/histories=9；无分页器（一次性表格/卡片页），D3 不适用 |
+| 30 | `/bridge/extension` | `views/bridge/ExtensionPackage.vue` | [x] | [~] 404 是契约内状态（未接入平台/未上架），页面常驻告警位渲染；无分页器（一次性表格/卡片页），D3 不适用 |
+| 31 | `/bridge/token` | `-` | [x] | D1 4=/api/identify-codes=4；无分页器（一次性表格/卡片页），D3 不适用 |
 | 32 | `/browser-automation/tasks` | `(loader:loadList)` | [x] | D1 501=API；D3 翻页 |
 | 33 | `/browser-automation/tasks/create` | `(named-components)` | [x] | D1 501=/api/browser-automation/tasks；D3 第2页数据变化 |
 | 34 | `/browser-automation/tasks/:id/edit` | `(named-components)` | [x] | D1 501=/api/browser-automation/tasks；D3 第2页数据变化 |
-| 35 | `/browser-automation/tasks/:id` | `views/browserAutomation/Detail.vue` | [x] | D1 5=/api/browser-automation/tasks/585/sessions=1 |
-| 36 | `/browser-automation/sessions/:id` | `views/browserAutomation/Monitor.vue` | [x] | 会话不存在时明示「这条会话读不到…会话不存在」+重试+返回 |
-| 37 | `/browser-automation/cron` | `views/browserAutomation/Cron.vue` | [x] | D1 2=/api/browser-automation/cron=2 |
-| 38 | `/browser-automation/status` | `views/browserAutomation/Status.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 39 | `/browser-automation/ego/flows` | `views/browserAutomation/ego/Flows.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 40 | `/browser-automation/ego/sessions` | `views/browserAutomation/ego/Sessions.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 41 | `/browser-automation/ego/executions` | `views/browserAutomation/ego/Executions.vue` | [x] | D1 1=/api/egolite/executions=1 |
-| 42 | `/browser-automation/ego/runner` | `views/browserAutomation/ego/Runner.vue` | [x] | D1 2=/api/egolite/runner/tokens.list=2 |
-| 43 | `/browser-automation/ego/assets` | `views/browserAutomation/ego/Assets.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 44 | `/browser-automation/ego/assets/admin` | `views/browserAutomation/ego/AssetAdmin.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 45 | `/browser-automation/ego/telemetry` | `views/browserAutomation/ego/Telemetry.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 46 | `/businessAccountAuth/list` | `views/businessAccountAuth/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 47 | `/channels/accounts` | `views/channels/index.vue` | [x] | D1 4=/api/channel-accounts/managed=4；D4 |4行→|0行 |
-| 48 | `/channels/manage` | `views/channels/index.vue` | [x] | D1 10=/api/channels=10；D4 |10行→|0行 |
-| 49 | `/channels/identify-codes` | `views/channels/index.vue` | [x] | D1 4=/api/identify-codes=4 |
+| 35 | `/browser-automation/tasks/:id` | `views/browserAutomation/Detail.vue` | [x] | D1 5=/api/browser-automation/tasks/585/sessions=1；无分页器（一次性表格/卡片页），D3 不适用 |
+| 36 | `/browser-automation/sessions/:id` | `views/browserAutomation/Monitor.vue` | [x] | 会话不存在时明示「这条会话读不到…会话不存在」+重试+返回；无分页器（一次性表格/卡片页），D3 不适用 |
+| 37 | `/browser-automation/cron` | `views/browserAutomation/Cron.vue` | [x] | D1 2=/api/browser-automation/cron=2；无分页器（一次性表格/卡片页），D3 不适用 |
+| 38 | `/browser-automation/status` | `views/browserAutomation/Status.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 39 | `/browser-automation/ego/flows` | `views/browserAutomation/ego/Flows.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 40 | `/browser-automation/ego/sessions` | `views/browserAutomation/ego/Sessions.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 41 | `/browser-automation/ego/executions` | `views/browserAutomation/ego/Executions.vue` | [x] | D1 1=/api/egolite/executions=1；无分页器（一次性表格/卡片页），D3 不适用 |
+| 42 | `/browser-automation/ego/runner` | `views/browserAutomation/ego/Runner.vue` | [x] | D1 2=/api/egolite/runner/tokens.list=2；无分页器（一次性表格/卡片页），D3 不适用 |
+| 43 | `/browser-automation/ego/assets` | `views/browserAutomation/ego/Assets.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 44 | `/browser-automation/ego/assets/admin` | `views/browserAutomation/ego/AssetAdmin.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 45 | `/browser-automation/ego/telemetry` | `views/browserAutomation/ego/Telemetry.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 46 | `/businessAccountAuth/list` | `views/businessAccountAuth/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 47 | `/channels/accounts` | `views/channels/index.vue` | [x] | D1 4=/api/channel-accounts/managed=4；D4 |4行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 48 | `/channels/manage` | `views/channels/index.vue` | [x] | D1 10=/api/channels=10；D4 |10行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 49 | `/channels/identify-codes` | `views/channels/index.vue` | [x] | D1 4=/api/identify-codes=4；无分页器（一次性表格/卡片页），D3 不适用 |
 | 50 | `/chatChannel/list` | `(loader:loadList)` | [x] | D1 20=API；D3 翻页 |
-| 51 | `/chatChannel/create` | `(named-components)` | [x] | D1 20=/api/chat-channels |
-| 52 | `/chatChannel/edit/:id` | `(named-components)` | [x] | 编辑页复用 create 组件；无效 id 错误态承接 |
-| 53 | `/chatChannel/install-guide/:id?` | `views/chatChannel/InstallGuide.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 54 | `/churnPrediction/list` | `views/churnPrediction/List.vue` | [x] | 补齐分页；D4 →0 |
+| 51 | `/chatChannel/create` | `(named-components)` | [x] | D1 20=/api/chat-channels；数据仅 1 页，D3 不可验 |
+| 52 | `/chatChannel/edit/:id` | `(named-components)` | [x] | 编辑页复用 create 组件；无效 id 错误态承接；数据仅 1 页，D3 不可验 |
+| 53 | `/chatChannel/install-guide/:id?` | `views/chatChannel/InstallGuide.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 54 | `/churnPrediction/list` | `views/churnPrediction/List.vue` | [x] | 补齐分页；D4 →0；D3 第2页数据已变 |
 | 55 | `/clue/list` | `views/clue/List.vue` | [x] | D1 27；D3；D4 →0 |
-| 56 | `/clue/statistics` | `views/clue/Statistics.vue` | [x] | D1 7=/api/clues/statistics.data=7 |
-| 57 | `/commerce/operations` | `views/commerce/OperationsPanel.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 58 | `/community/list` | `views/community/List.vue` | [x] | D1 26=API；10 行 |
-| 59 | `/conversionFunnel/list` | `views/conversionFunnel/List.vue` | [x] | D1 15=/api/channels=10 |
+| 56 | `/clue/statistics` | `views/clue/Statistics.vue` | [x] | D1 7=/api/clues/statistics.data=7；无分页器（一次性表格/卡片页），D3 不适用 |
+| 57 | `/commerce/operations` | `views/commerce/OperationsPanel.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 58 | `/community/list` | `views/community/List.vue` | [x] | D1 26=API；10 行；D3 第2页数据已变 |
+| 59 | `/conversionFunnel/list` | `views/conversionFunnel/List.vue` | [x] | D1 15=/api/channels=10；无分页器（一次性表格/卡片页），D3 不适用 |
 | 60 | `/crm/list` | `views/crm/List.vue` | [x] | D1 140=140=140；D3 第2页；D4 →0 |
-| 61 | `/crm/dedupe` | `views/crm/Dedupe.vue` | [x] | D4 |0行→|0行 |
-| 62 | `/crm/profile360/:id?` | `views/crm/Profile360.vue` | [x] | 360 档案 5 卡；/merge/audit 缺 customer_id 返回 400（正确拒绝），带 id 返回 200 |
-| 63 | `/crm/import-export` | `views/crm/ImportExport.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 64 | `/crm/contacts` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx |
-| 65 | `/crm/suppliers` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx |
-| 66 | `/crm/service-providers` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx |
-| 67 | `/crm/companies` | `views/crm/Companies.vue` | [x] | D4 关键词「测试公司A」→1 行，zzz→0 行 |
-| 68 | `/crossAccountSearch/list` | `views/crossAccountSearch/List.vue` | [x] | D1 140=API；20 行 |
-| 69 | `/customReport/list` | `views/customReport/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
+| 61 | `/crm/dedupe` | `views/crm/Dedupe.vue` | [x] | D4 |0行→|0行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 62 | `/crm/profile360/:id?` | `views/crm/Profile360.vue` | [x] | 360 档案 5 卡；/merge/audit 缺 customer_id 返回 400（正确拒绝），带 id 返回 200；无分页器（一次性表格/卡片页），D3 不适用 |
+| 63 | `/crm/import-export` | `views/crm/ImportExport.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 64 | `/crm/contacts` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx；无分页器（一次性表格/卡片页），D3 不适用 |
+| 65 | `/crm/suppliers` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx；无分页器（一次性表格/卡片页），D3 不适用 |
+| 66 | `/crm/service-providers` | `views/crm/Entities.vue` | [x] | [~] 子列表需 ?customer_id 从客户 360 钻取；有效数据本就 0，表格空态「暂无数据」正常；隔离测试 0 非 2xx；无分页器（一次性表格/卡片页），D3 不适用 |
+| 67 | `/crm/companies` | `views/crm/Companies.vue` | [x] | D4 关键词「测试公司A」→1 行，zzz→0 行；无分页器（一次性表格/卡片页），D3 不适用 |
+| 68 | `/crossAccountSearch/list` | `views/crossAccountSearch/List.vue` | [x] | D1 140=API；20 行；D3 第2页数据已变 |
+| 69 | `/customReport/list` | `views/customReport/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
 | 70 | `/customer360/list` | `views/customer360/List.vue` | [x] | D1 300=300（/api/customer-360/list）；D3 第2页 20 行 |
-| 71 | `/customer360/consents` | `views/customer360/Consents.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 72 | `/customerEvent/list` | `views/customerEvent/List.vue` | [x] | D1 126=126；统计卡 0 因数据全在 8/31 不在默认窗口 |
-| 73 | `/customerImportJob/list` | `views/customerImportJob/List.vue` | [x] | D1 0=0；向导三步渲染 |
-| 74 | `/customerJourney/dashboard` | `views/customerJourney/Dashboard.vue` | [x] | D1 20=/api/customer-journey/stages.data=10 |
-| 75 | `/customerService/agentStatus` | `views/customerService/AgentStatus.vue` | [x] | D1 16=/api/agents/all.data=16 |
-| 76 | `/customerService/quickReply` | `views/customerService/QuickReply.vue` | [x] | D1 25=/api/quick-replies.data=25 |
-| 77 | `/customerService/sessionTag` | `views/customerService/SessionTag.vue` | [x] | D1 26=/api/session-tags.data=26 |
-| 78 | `/customerService/aiSuggestion` | `views/customerService/AISuggestion.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 79 | `/customerService/csat` | `views/customerService/CsatDashboard.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 80 | `/customerSession/list` | `views/customerSession/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 81 | `/dashboardScreen/list` | `views/dashboardScreen/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 82 | `/dashboardScreen/builder` | `views/dashboardScreen/Builder.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
+| 71 | `/customer360/consents` | `views/customer360/Consents.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 72 | `/customerEvent/list` | `views/customerEvent/List.vue` | [x] | D1 126=126；统计卡 0 因数据全在 8/31 不在默认窗口；D3 第2页数据已变 |
+| 73 | `/customerImportJob/list` | `views/customerImportJob/List.vue` | [x] | D1 0=0；向导三步渲染；数据仅 1 页，D3 不可验 |
+| 74 | `/customerJourney/dashboard` | `views/customerJourney/Dashboard.vue` | [x] | D1 20=/api/customer-journey/stages.data=10；无分页器（一次性表格/卡片页），D3 不适用 |
+| 75 | `/customerService/agentStatus` | `views/customerService/AgentStatus.vue` | [x] | D1 16=/api/agents/all.data=16；无分页器（一次性表格/卡片页），D3 不适用 |
+| 76 | `/customerService/quickReply` | `views/customerService/QuickReply.vue` | [x] | D1 25=/api/quick-replies.data=25；无分页器（一次性表格/卡片页），D3 不适用 |
+| 77 | `/customerService/sessionTag` | `views/customerService/SessionTag.vue` | [x] | D1 26=/api/session-tags.data=26；无分页器（一次性表格/卡片页），D3 不适用 |
+| 78 | `/customerService/aiSuggestion` | `views/customerService/AISuggestion.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 79 | `/customerService/csat` | `views/customerService/CsatDashboard.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 80 | `/customerSession/list` | `views/customerSession/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 81 | `/dashboardScreen/list` | `views/dashboardScreen/List.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 82 | `/dashboardScreen/builder` | `views/dashboardScreen/Builder.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
 | 83 | `/dialogueMemory/list` | `views/dialogueMemory/List.vue` | [x] | D1 104=API；D3 翻页 |
-| 84 | `/dingtalk-app` | `views/dingtalkApp/DingtalkAppAccount.vue` | [x] | D1 8=/api/dingtalk-app/accounts.data=8 |
-| 85 | `/domainPool` | `views/domainPool/List.vue` | [x] | D1 28=API；10 行 |
-| 86 | `/douyinCard` | `views/douyinCard/List.vue` | [x] | D1 25；D4 →0 |
-| 87 | `/douyin/stats` | `views/douyinCard/Stats.vue` | [x] | D1 11=/api/auth/notifications.list=1 |
-| 88 | `/douyin-card-stats/:id` | `views/douyinCard/CardStats.vue` | [x] | 4 卡统计渲染 |
-| 89 | `/email` | `views/email/EmailList.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 90 | `/email/drafts` | `views/email/Drafts.vue` | [x] | D1 25=/api/email/drafts=25 |
+| 84 | `/dingtalk-app` | `views/dingtalkApp/DingtalkAppAccount.vue` | [x] | D1 8=/api/dingtalk-app/accounts.data=8；无分页器（一次性表格/卡片页），D3 不适用 |
+| 85 | `/domainPool` | `views/domainPool/List.vue` | [x] | D1 28=API；10 行；D3 第2页数据已变 |
+| 86 | `/douyinCard` | `views/douyinCard/List.vue` | [x] | D1 25；D4 →0；D3 修复：Count 被带 LIMIT 导致第2页 total=0，分页器塌成1页，已调序 |
+| 87 | `/douyin/stats` | `views/douyinCard/Stats.vue` | [x] | D1 11=/api/auth/notifications.list=1；无分页器（一次性表格/卡片页），D3 不适用 |
+| 88 | `/douyin-card-stats/:id` | `views/douyinCard/CardStats.vue` | [x] | 4 卡统计渲染；无分页器（一次性表格/卡片页），D3 不适用 |
+| 89 | `/email` | `views/email/EmailList.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；数据仅 1 页，D3 不可验 |
+| 90 | `/email/drafts` | `views/email/Drafts.vue` | [x] | D1 25=/api/email/drafts=25；无分页器（一次性表格/卡片页），D3 不适用 |
 | 91 | `/email/jobs` | `views/email/Jobs.vue` | [x] | D1 10=/api/email/jobs.list=10；D3 第2页数据变化 |
-| 92 | `/email/smtp` | `views/email/Smtp.vue` | [x] | D1 27=/api/email/smtp=27 |
-| 93 | `/email/info` | `views/email/Info.vue` | [x] | 静态服务商配置页（11 条为代码常量，无列表接口）；搜索框已修 && → || |
-| 94 | `/email/guide` | `views/email/Guide.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
-| 95 | `/email/deliverability` | `views/email/Deliverability.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
+| 92 | `/email/smtp` | `views/email/Smtp.vue` | [x] | D1 27=/api/email/smtp=27；无分页器（一次性表格/卡片页），D3 不适用 |
+| 93 | `/email/info` | `views/email/Info.vue` | [x] | 静态服务商配置页（11 条为代码常量，无列表接口）；搜索框已修 && → ||；无分页器（一次性表格/卡片页），D3 不适用 |
+| 94 | `/email/guide` | `views/email/Guide.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
+| 95 | `/email/deliverability` | `views/email/Deliverability.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净；无分页器（一次性表格/卡片页），D3 不适用 |
 | 96 | `/email/drag-editor` | `views/email/DragEditor.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
 | 97 | `/faq` | `views/faq/Index.vue` | [x] | 表单/卡片页无列表可核对；D5/D6/D7 干净 |
 | 98 | `/faq/list` | `views/faq/List.vue` | [x] | D1 13393；D4 →0 |
