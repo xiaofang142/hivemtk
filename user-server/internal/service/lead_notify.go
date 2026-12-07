@@ -262,9 +262,15 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					}
 				}
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-				// 发件凭据 = 路由绑定的渠道账号（缺省取线索来源账号）；收件人固定为
-				// 该账号的负责人，负责人在外部通道上的身份取自 system_users。
+				// 两个不同的账号各司其职，不能混用：
+				//   channel_account_id = 这条路由「归属」哪个账号（选路时按它匹配来源）；
+				//   target 前缀 = 用哪个账号的凭据把消息发出去（飞书应用 / 企微自建应用）。
+				// 账号级路由里两者必然不同（来源是抖音 12，发送是飞书 22），
+				// 早先直接拿 channel_account_id 当发送账号，会把飞书消息挂到抖音账号上。
 				sendAccountID := route.ChannelAccountID
+				if v, perr := parseLeadNotifyTargetAccountID(strings.TrimSpace(route.Target) + ":"); perr == nil && v > 0 {
+					sendAccountID = v
+				}
 				if sendAccountID == 0 {
 					sendAccountID = accountID
 				}
