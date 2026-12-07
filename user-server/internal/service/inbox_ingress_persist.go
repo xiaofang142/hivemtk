@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"runtime/debug"
 
@@ -526,6 +527,17 @@ func (s *InboxIngressService) persistHistoryMessageWithStatus(ctx context.Contex
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] 跳过历史落库：未提供 account_id（禁止回落 default）")
 		return "", nil
+	}
+	// 出站正文完整性闸：客户端回读自己气泡时可能把长消息切成多条碎片上报，
+	// 每片都以 #1 声称独立消息绕过去重。这里在落库前判定碎片并丢弃。
+	if direction == "outbound" && s.isOutboundFragmentOfRecent(ctx, event, event.Content) {
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Int("runes", utf8.RuneCountInString(event.Content)).
+			Msg("[Inbox] 丢弃出站碎片：与近期出站正文互为包含/重排关系")
+		return "fragment_dropped", nil
 	}
 	hub := &model.MessageHub{
 		MsgID:          firstNonEmpty(event.EventID, ContentHashMsgIDTyped(event.Channel, event.ConversationID, event.MsgType, event.MediaURL, event.Content)),

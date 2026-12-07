@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -67,6 +68,76 @@ func stripOccurrenceSuffix(eventID string) string {
 
 func eventAssertsDistinctMessage(eventID string) bool {
 	return occurrenceMsgIDRe.MatchString(eventID)
+}
+
+// leadNotifyFragmentMinRunes 碎片判定的最短比较长度。太短的正文（"好""收到"）
+// 与既有出站内容的包含关系不足以证明是碎片，容易误伤正常重复发言。
+const leadNotifyFragmentMinRunes = 8
+
+// isOutboundFragmentOfRecent 判断本次要落库的出站正文是否是同会话近期出站内容的
+// 截断碎片/字符打乱变体。
+//
+// 线上现象（2026-12-07）：小红书同一秒落库 4 条 is_ai_reply=true，长度 72/74/80/97，
+// 结尾是打乱重排的字符（"…想让它向 P 的 自动接待哪知② ① 挂先接待"）。根因在
+// 客户端：发送后从 DOM 回读自己发的气泡，长气泡按可视分片逐个解析、拼接顺序错乱，
+// 然后每条都以 `mh:<hash>#1` 声称"这是不同消息"。服务端 eventAssertsDistinctMessage
+// 见到 #1 就跳过内容去重，于是同一段回复被切成多条入库。
+//
+// 客户端脚本（content-xhs.js 等）是运行时注入的构建产物，不在源码树里，改不动；
+// 因此在服务端做最后一道完整性闸：新出站正文若与近期某条出站正文字符多重集高度
+// 重合（即同一批字符的重排），或互为前缀包含，判定为碎片并拒绝落库。
+func (s *InboxIngressService) isOutboundFragmentOfRecent(ctx context.Context, event *model.MessageEvent, content string) bool {
+	if s == nil || s.hubRepo == nil || event == nil {
+		return false
+	}
+	if event.ConversationID == "" {
+		return false
+	}
+	norm := normalizeEchoText(content)
+	if utf8.RuneCountInString(norm) < leadNotifyFragmentMinRunes {
+		return false
+	}
+	rows, err := s.hubRepo.ListRecentOutboundInConv(ctx, event.Channel, resolveAccountID(event),
+		event.ConversationID, time.Now().Add(-InboxOutboundEchoWindow), 20)
+	if err != nil || len(rows) == 0 {
+		return false
+	}
+	for i := range rows {
+		if outboundContentIsFragment(rows[i].Content, content) {
+			return true
+		}
+	}
+	return false
+}
+
+// outboundContentIsFragment 是碎片判定的纯函数内核（无 DB），线上与单测共用同一实现。
+// existing 为已落库的出站正文，candidate 为本次待落库的正文。
+//
+// 判据三条，任一成立即视为碎片：
+//  1. 归一化后完全相同 —— 同一内容的纯重复。
+//  2. 字符多重集相同 —— 同一批字符被重新排序（客户端拼接顺序错乱）。
+//  3. 一方是另一方的前缀 —— 长消息被按可视分片截断后逐片上报。
+func outboundContentIsFragment(existing, candidate string) bool {
+	normExisting := normalizeEchoText(existing)
+	normCand := normalizeEchoText(candidate)
+	rc := []rune(normCand)
+	if len(rc) < leadNotifyFragmentMinRunes {
+		return false
+	}
+	if normExisting == normCand {
+		return true
+	}
+	if sortedRunes(normExisting) == sortedRunes(normCand) {
+		return true
+	}
+	re := []rune(normExisting)
+	if len(re) >= len(rc) && string(re[:len(rc)]) == normCand {
+		return true
+	}
+	if len(rc) >= len(re) && string(rc[:len(re)]) == normExisting {
+		return true
+	}
+	return false
 }
 
 func (s *InboxIngressService) senderKeyForDedup(event *model.MessageEvent) string {
