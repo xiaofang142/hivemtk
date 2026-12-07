@@ -254,6 +254,14 @@ func buildLeadJudgeSystemPrompt(jctx *LeadJudgeContext) string {
 			b.WriteString("【语义关键词】" + strings.Join([]string(jctx.Rule.SemanticKeywords), "、") + "\n")
 		}
 	}
+	if jctx.AgentSnapshot != nil {
+		if len(jctx.AgentSnapshot.Tags) > 0 {
+			b.WriteString("【期望标签】命中线索后应给客户打的标签：" + strings.Join(jctx.AgentSnapshot.Tags, "、") + "\n")
+		}
+		if strings.TrimSpace(jctx.AgentSnapshot.Requirement) != "" {
+			b.WriteString("【线索要求】运营对「什么是线索」的明确要求：\n" + strings.TrimSpace(jctx.AgentSnapshot.Requirement) + "\n")
+		}
+	}
 	// FR-026：账号级线索发现智能体的人设/系统提示必须真正进入判定模型请求。
 	// 没有绑定智能体时不输出该段，保持存量租户行为不变。
 	if jctx.AgentSnapshot != nil {

@@ -79,6 +79,11 @@ type Service struct {
 	configResolver        *LeadMiningConfigResolver
 	contextViewProviderMu sync.RWMutex
 	contextViewProvider   LeadContextViewProvider
+	sharedContextReader   LeadSharedContextReader
+}
+
+type LeadSharedContextReader interface {
+	Get(ctx context.Context, channelAccountID uint, externalConversationID string) (*model.ConversationContext, error)
 }
 
 var singleton *Service
@@ -142,6 +147,7 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 		configResolver: NewLeadMiningConfigResolver(),
 		cancel:         cancel,
 	}
+	s.sharedContextReader = repository.NewConversationContextRepository()
 	singleton = s
 	for i := 0; i < s.workers; i++ {
 		s.wg.Add(1)

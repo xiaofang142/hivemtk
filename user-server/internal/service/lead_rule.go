@@ -95,6 +95,7 @@ type LeadMiningConfigSnapshot struct {
 	RuleDescription  string
 	Keywords         []string
 	SemanticWords    []string
+	Tags             []string
 	Requirement      string
 	MinIntentScore   int
 	Model            string
@@ -134,8 +135,13 @@ type LeadMiningAgentReader interface {
 var ErrLeadAgentNotConfigured = errors.New("请为渠道账号绑定已启用的线索发现智能体")
 
 type LeadMiningConfigResolver struct {
-	rules LeadMiningRuleResolver
-	agent LeadMiningAgentReader
+	rules   LeadMiningRuleResolver
+	agent   LeadMiningAgentReader
+	configs LeadMiningConfigReader
+}
+
+type LeadMiningConfigReader interface {
+	GetSingleton(ctx context.Context) (*model.LeadMiningConfig, error)
 }
 
 func (r *LeadMiningConfigResolver) SetAgentReader(agent LeadMiningAgentReader) {
@@ -146,13 +152,18 @@ func (r *LeadMiningConfigResolver) SetAgentReader(agent LeadMiningAgentReader) {
 
 func NewLeadMiningConfigResolver() *LeadMiningConfigResolver {
 	return &LeadMiningConfigResolver{
-		rules: repository.NewLeadMiningRuleRepository(),
-		agent: NewLeadMiningAgentServiceWithRepo(repository.NewAIAgentRepository()),
+		rules:   repository.NewLeadMiningRuleRepository(),
+		agent:   NewLeadMiningAgentServiceWithRepo(repository.NewAIAgentRepository()),
+		configs: repository.NewLeadMiningConfigRepository(),
 	}
 }
 
-func NewLeadMiningConfigResolverWithDeps(rules LeadMiningRuleResolver, agent LeadMiningAgentReader) *LeadMiningConfigResolver {
-	return &LeadMiningConfigResolver{rules: rules, agent: agent}
+func NewLeadMiningConfigResolverWithDeps(rules LeadMiningRuleResolver, agent LeadMiningAgentReader, configs ...LeadMiningConfigReader) *LeadMiningConfigResolver {
+	resolver := &LeadMiningConfigResolver{rules: rules, agent: agent}
+	if len(configs) == 1 {
+		resolver.configs = configs[0]
+	}
+	return resolver
 }
 
 func (r *LeadMiningConfigResolver) Resolve(ctx context.Context, target LeadRuleTarget, agentID ...uint) (*LeadMiningConfigSnapshot, error) {
@@ -179,6 +190,16 @@ func (r *LeadMiningConfigResolver) Resolve(ctx context.Context, target LeadRuleT
 		Keywords:        append([]string(nil), rule.Keywords...), SemanticWords: append([]string(nil), rule.SemanticKeywords...),
 		MinIntentScore: leadMiningMinimumIntentScore, Model: strings.TrimSpace(agent.LLMModel),
 		LeadAgentID: agent.ID, LeadAgentMode: agent.AgentMode, LeadAgentPersona: agent.Persona, LeadAgentPrompt: agent.SystemPrompt,
+	}
+	if r.configs != nil {
+		cfg, cfgErr := r.configs.GetSingleton(ctx)
+		if cfgErr != nil {
+			return nil, cfgErr
+		}
+		if cfg != nil {
+			snap.Tags = append([]string(nil), cfg.Tags...)
+			snap.Requirement = strings.TrimSpace(cfg.Requirement)
+		}
 	}
 	snap.Version = fingerprintLeadMiningSnapshot(snap)
 	return snap, nil

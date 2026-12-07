@@ -282,6 +282,7 @@ func leadAnalysisChunker(jctx *LeadJudgeContext) func([]DetectionMessage, string
 		chunk := *jctx
 		chunk.JudgementID, chunk.Messages = id, append([]DetectionMessage(nil), messages...)
 		chunk.Hits, chunk.ReactEvidence, chunk.Conversation = nil, nil, nil
+		chunk.GroupRoleCounts = countLeadGroupRoles(chunk.Messages, groupRolesFromConversation(jctx.Conversation))
 		view := *jctx.ContextView
 		scope := *jctx.Scope
 		view.Scope, view.SnapshotID = scope, id

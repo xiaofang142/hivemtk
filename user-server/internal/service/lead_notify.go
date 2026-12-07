@@ -218,7 +218,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 	}
 
 	title := "发现新线索（已归档）"
-	content := fmt.Sprintf("客户=%s 线索=%s 渠道=%s 摘要=%s", customerID, in.ClueID, in.SourceChannel, in.Summary)
+	content := buildLeadNotifyContent(customerID, in.ClueID, in.SourceChannel, in.Summary)
 	externalContent, maskPolicy := maskLeadNotifySummary(content, in.SourceChannel)
 	succeeded := 0
 	var lastErr error

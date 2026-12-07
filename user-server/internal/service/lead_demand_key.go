@@ -17,14 +17,6 @@ func leadRoleOf(jd *LeadJudgement) string {
 	return normalizeLeadRole(jd.LeadRole)
 }
 
-func leadDemandProject(summary string) string {
-	p := strings.TrimSpace(summary)
-	if len([]rune(p)) > 32 {
-		p = string([]rune(p)[:32])
-	}
-	return p
-}
-
 func leadDemandKeyFor(hub model.MessageHub, subject, project, direction string) string {
 	scope := strings.TrimSpace(hub.Platform) + ":" + strings.TrimSpace(hub.AccountID)
 	if hub.IsGroup {

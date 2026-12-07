@@ -2,9 +2,11 @@ package service
 
 import (
 	"fmt"
+	"strings"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/model"
 )
 
 // leadJudgeMaxTokens 二次判定输出预算。
@@ -40,9 +42,23 @@ func leadJudgeMessagesWithEvidence(jctx *LeadJudgeContext) []llm.ChatMessage {
 			role = "assistant"
 		}
 		content := fmt.Sprintf("[msg id=%s|sender=%s] %s", m.MessageID, m.SenderID, m.Content)
+		if jctx.IsGroup {
+			content = fmt.Sprintf("[%s:%s] %s", leadGroupRoleOf(jctx.Conversation, m.SenderID), m.SenderID, content)
+		}
 		out = append(out, llm.ChatMessage{Role: role, Content: content})
 	}
 	return out
+}
+
+func leadGroupRoleOf(conversation *model.ConversationContext, senderID string) string {
+	if conversation == nil {
+		return "unknown"
+	}
+	role := strings.ToLower(strings.TrimSpace(conversation.MemberRoles[senderID]))
+	if role == "" {
+		return "unknown"
+	}
+	return role
 }
 
 func leadJudgeDispatchRequest(jctx *LeadJudgeContext, messages []llm.ChatMessage) llm.DispatchRequest {

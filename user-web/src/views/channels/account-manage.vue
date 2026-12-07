@@ -248,10 +248,23 @@
           />
         </el-form-item>
         <el-form-item label="负责人">
-          <el-input
-            v-model="form.ownerUserText"
-            placeholder="多个用户 ID 用英文逗号分隔"
-          />
+          <el-select
+            v-model="form.ownerUserIDs"
+            multiple
+            filterable
+            clearable
+            placeholder="选择接收线索通知的员工"
+            style="width: 100%"
+            data-testid="owner-user-select"
+          >
+            <el-option
+              v-for="opt in employeeOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <span class="hint">账号负责人默认接收该账号的线索通知；未配通知路由时用它兜底。历史手填的非员工 ID 会原样保留。</span>
         </el-form-item>
         <el-form-item label="数据授权">
           <el-input
@@ -529,7 +542,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -537,6 +550,7 @@ import channelAccountApi from '@/api/channelAccount.js'
 import channelCatalogApi from '@/api/channelCatalog.js'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
+import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
@@ -548,7 +562,36 @@ const rotatingId = ref(null)
 const accounts = ref([])
 const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
+const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
+
+const employeeOptions = computed(() => employees.value.map((u) => ({
+  value: String(u.id),
+  label: `${u.real_name || u.username || '员工'}（#${u.id}）`
+})))
+
+// mergeOwnerUserIDs 保留选择的员工，同时保留历史手填的非员工 ID（只读回显不丢数据）。
+function mergeOwnerUserIDs(selected) {
+  const out = []
+  const seen = new Set()
+  for (const raw of selected || []) {
+    const id = String(raw ?? '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
+async function loadEmployees() {
+  try {
+    const res = await listSystemUsers({ page: 1, size: 200 })
+    const list = res?.list || res?.data?.list || []
+    employees.value = Array.isArray(list) ? list : []
+  } catch (e) {
+    ElMessage.error(e?.message || '加载员工列表失败')
+  }
+}
 
 const dialogVisible = ref(false)
 const editingId = ref(null)
@@ -575,7 +618,7 @@ const form = reactive({
   leadMiningOn: false,
   auto_reply_agent_id: null,
   lead_mining_agent_id: null,
-  ownerUserText: '',
+  ownerUserIDs: [],
   dataScope: ''
 })
 
@@ -614,7 +657,7 @@ function resetForm() {
     channel_id: null, name: '', remark: '', self_identify_name: '',
     statusOn: true, autoReplyOn: false, leadMiningOn: false,
     auto_reply_agent_id: null, lead_mining_agent_id: null,
-    ownerUserText: '', dataScope: ''
+    ownerUserIDs: [], dataScope: ''
   })
 }
 
@@ -641,7 +684,7 @@ async function openEdit(row) {
     leadMiningOn: !!row.lead_mining_agent_id,
     auto_reply_agent_id: row.auto_reply_agent_id || null,
     lead_mining_agent_id: row.lead_mining_agent_id || null,
-    ownerUserText: '', dataScope: ''
+    ownerUserIDs: [], dataScope: ''
   })
   dialogVisible.value = true
   try {
@@ -650,7 +693,7 @@ async function openEdit(row) {
     if (detail) {
       Object.assign(form, messagePolicyFrom({ ...row, ...detail }))
       form.remark = detail.remark || ''
-      form.ownerUserText = (detail.owner_user_ids || []).join(',')
+      form.ownerUserIDs = (detail.owner_user_ids || []).map(String)
       form.dataScope = detail.data_scope || ''
       detailReady.value = true
     }
@@ -697,7 +740,7 @@ async function onSave() {
     status: form.statusOn ? 1 : 0,
     auto_reply_agent_id: form.autoReplyOn ? form.auto_reply_agent_id : null,
     lead_mining_agent_id: form.leadMiningOn ? form.lead_mining_agent_id : null,
-    owner_user_ids: form.ownerUserText.split(',').map((s) => s.trim()).filter(Boolean),
+    owner_user_ids: mergeOwnerUserIDs(form.ownerUserIDs),
     data_scope: form.dataScope || ''
   }
   try {
@@ -784,6 +827,7 @@ async function loadCrossRef() {
 onMounted(async () => {
   await catalog.ensure()
   loadList()
+  loadEmployees()
   try {
     const agents = await listAgents({})
     autoReplyAgents.value = (agents?.list || agents || []).filter((a) => a.agent_type !== 'lead_mining')

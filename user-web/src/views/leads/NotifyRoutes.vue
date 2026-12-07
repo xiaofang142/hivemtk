@@ -170,19 +170,39 @@
             <el-checkbox label="feishu">
               飞书
             </el-checkbox>
+            <el-checkbox label="wecom">
+              企业微信
+            </el-checkbox>
           </el-checkbox-group>
+          <div class="field-tip">
+            企业微信走「应用消息→内部成员」，target 填 <code>账号ID:企微成员userid</code>；
+            userid 来自企微通讯录，不是本系统员工 ID。
+          </div>
         </el-form-item>
         <el-form-item :label="t('leadNotifyConfig.deliveryTargetLabel')">
           <el-input
             v-model="form.target"
-            :placeholder="t('leadNotifyConfig.deliveryTargetPlaceholder')"
+            :placeholder="targetPlaceholder"
           />
+          <div class="field-tip">
+            {{ targetHint }}
+          </div>
         </el-form-item>
         <el-form-item label="优先级">
           <el-input
             v-model.number="form.priority"
             placeholder="数字越小越优先"
           />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch
+            v-model="form.enabled"
+            active-text="启用"
+            inactive-text="停用"
+          />
+          <div class="field-tip">
+            停用后该路由不参与选路，无需删除即可临时关闭。
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -222,13 +242,28 @@ const employees = ref([])
 const dialogVisible = ref(false)
 const form = reactive({
   scope: 'account', channel_account_id: 0, channel: '',
-  notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0
+  notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0, enabled: true
 })
 
 const employeeOptions = computed(() => employees.value.map((u) => ({
   value: String(u.id),
   label: `${u.real_name || u.username || '员工'}（#${u.id}）`
 })))
+
+// target 格式随所选通道变化：站内忽略，TG/飞书/企微各自不同。
+const targetPlaceholder = computed(() => {
+  const types = form.notify_types || []
+  if (types.includes('wecom')) return '账号ID:企微成员userid，例如 2:zhangsan'
+  if (types.includes('telegram')) return '账号ID:chatID，例如 11:-1001234567890'
+  if (types.includes('feishu')) return '账号ID:receiveID[:idType]，例如 3:oc_xxx:chat_id'
+  return '站内通知无需填写'
+})
+
+const targetHint = computed(() => {
+  const types = form.notify_types || []
+  if (types.includes('in_app') && types.length === 1) return '站内通知忽略此项。'
+  return 'target 第一段是本系统渠道账号 ID；第二段按通道填 chatID / receiveID / 企微 userid。'
+})
 
 function scopeLabel(scope) {
   return { account: '账号', channel: '渠道', tenant: '租户' }[scope] || '旧路由'
@@ -258,7 +293,7 @@ async function loadEmployees() {
 function emptyForm() {
   Object.assign(form, {
     scope: 'account', channel_account_id: 0, channel: '',
-    notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0
+    notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0, enabled: true
   })
 }
 
@@ -286,7 +321,7 @@ async function save() {
       scope: form.scope, channel_account_id: form.channel_account_id,
       channel: form.channel, account_id: form.channel ? '' : String(form.channel_account_id || ''),
       notify_user_ids: form.notify_user_ids, notify_types: form.notify_types,
-      target: form.target, priority: form.priority, enabled: true
+      target: form.target, priority: form.priority, enabled: form.enabled
     })
     ElMessage.success('保存成功')
     dialogVisible.value = false

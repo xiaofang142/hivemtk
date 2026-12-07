@@ -55,7 +55,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
 		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfo(customer, hub),
 		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now}
-	notify := existing == nil
+	notify := clue.Status == "new"
 	if existing == nil {
 		if err := s.clueRepo.Create(ctx, clue); err != nil {
 			return err
@@ -90,7 +90,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 
 func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *model.MessageHub, judgement *LeadJudgement) string {
 	return fmt.Sprintf("lead:%d:%s", identity.CanonicalAccountID,
-		leadDemandKeyFor(*hub, hub.SenderID, leadDemandProject(judgement.Summary), leadRoleOf(judgement)))
+		leadDemandKeyFor(*hub, hub.SenderID, "", leadRoleOf(judgement)))
 }
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {

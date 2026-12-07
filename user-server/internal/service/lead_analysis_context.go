@@ -120,6 +120,69 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 	return jctx, current, nil
 }
 
+func attachLeadSharedContext(ctx context.Context, reader LeadSharedContextReader, jctx *LeadJudgeContext, current *model.MessageHub, identity repository.LeadAnalysisIdentity) error {
+	if jctx == nil || current == nil {
+		return nil
+	}
+	markFailed := func() {
+		if jctx.IsGroup {
+			jctx.GroupAggregateFailed = true
+		}
+	}
+	if reader == nil {
+		return nil
+	}
+	conversationKey := current.ConversationID
+	if jctx.IsGroup {
+		conversationKey = current.GroupID
+	}
+	if strings.TrimSpace(conversationKey) == "" {
+		markFailed()
+		return nil
+	}
+	tenantID, hasTenant := tenant.FromContext(ctx)
+	if !hasTenant || tenantID == 0 {
+		markFailed()
+		return nil
+	}
+	shared, err := reader.Get(ctx, identity.CanonicalAccountID, conversationKey)
+	if err != nil {
+		markFailed()
+		return nil
+	}
+	if shared == nil || shared.TenantID == 0 {
+		return nil
+	}
+	if shared.TenantID != tenantID {
+		markFailed()
+		return nil
+	}
+	jctx.Conversation = shared
+	if jctx.IsGroup && len(jctx.Messages) > 0 {
+		jctx.GroupRoleCounts = countLeadGroupRoles(jctx.Messages, shared.MemberRoles)
+	}
+	return nil
+}
+
+func countLeadGroupRoles(messages []DetectionMessage, roles model.MemberRoles) map[string]int {
+	counts := make(map[string]int, len(roles))
+	for _, message := range messages {
+		role := strings.ToLower(strings.TrimSpace(roles[message.SenderID]))
+		if role == "" {
+			role = "unknown"
+		}
+		counts[role]++
+	}
+	return counts
+}
+
+func groupRolesFromConversation(conversation *model.ConversationContext) model.MemberRoles {
+	if conversation == nil {
+		return nil
+	}
+	return conversation.MemberRoles
+}
+
 func validateLeadAnalysisRow(row model.MessageHub, tid uint, identity repository.LeadAnalysisIdentity, receipt bool) error {
 	namespace, _ := row.Extra["account_namespace"].(string)
 	canonical, canonicalPresent := row.Extra["analysis_account_id"]

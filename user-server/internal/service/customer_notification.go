@@ -92,7 +92,7 @@ func leadNotifyDeliveryStatus(records []map[string]any) string { //nolint:unused
 }
 
 // leadNotifyIdempotencyKey 事件/收件人/渠道（含租户与线索）构成 durable 幂等键。
-func leadNotifyIdempotencyKey(tenantID uint, clueID, eventID, recipient, channel string) string { //nolint:unused // 保留 CRM-16 幂等键原型，尚无生产 outbox 适配。
+func leadNotifyIdempotencyKey(tenantID uint, clueID, eventID, recipient, channel string) string {
 	raw := fmt.Sprintf("%d|%s|%s|%s|%s", tenantID, clueID, eventID, recipient, strings.ToLower(strings.TrimSpace(channel)))
 	h := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(h[:])[:24]
@@ -201,7 +201,7 @@ func (s *memoryLeadNotifyOutbox) MarkReceiptUnknown(_ context.Context, key strin
 	return item, nil
 }
 
-func leadNotifyBackoff(attempt int) time.Duration { //nolint:unused // 仅供未接入生产的 CRM-16 重试原型使用。
+func leadNotifyBackoff(attempt int) time.Duration {
 	if attempt <= 0 {
 		attempt = 1
 	}
@@ -214,11 +214,10 @@ func leadNotifyBackoff(attempt int) time.Duration { //nolint:unused // 仅供未
 var (
 	leadNotifyPhoneRe  = regexp.MustCompile(`1[3-9]\d{9}`)
 	leadNotifyEmailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	leadNotifyWechatRe = regexp.MustCompile(`(wxid_[A-Za-z0-9_\-]+|微信号[:：]\s*[A-Za-z0-9_\-]{5,})`) //nolint:unused // CRM-17 脱敏原型尚未接入生产发送。
+	leadNotifyWechatRe = regexp.MustCompile(`(wxid_[A-Za-z0-9_\-]+|微信号[:：]\s*[A-Za-z0-9_\-]{5,})`)
 )
 
-// maskLeadNotifySummary 外部渠道专用最小摘要：先脱敏再拼需登录再鉴权的站内详情引用。
-func maskLeadNotifySummary(raw, channel string) (string, string) { //nolint:unused // 保留 CRM-17 隐私判据，尚未接入生产发送。
+func maskLeadNotifyPII(raw string) (string, []string) {
 	policy := make([]string, 0, 3)
 	masked := leadNotifyPhoneRe.ReplaceAllString(raw, "1**********")
 	if masked != raw {
@@ -234,10 +233,20 @@ func maskLeadNotifySummary(raw, channel string) (string, string) { //nolint:unus
 		policy = append(policy, "chat_id")
 		masked = next
 	}
-	masked = strings.TrimSpace(masked) + "｜详情请登录系统查看 /lead-mining（需再鉴权）"
 	if len(policy) == 0 {
 		policy = append(policy, "no_pii_match")
 	}
+	return masked, policy
+}
+
+func buildLeadNotifyContent(customerID, clueID, channel, summary string) string {
+	masked, _ := maskLeadNotifyPII(strings.TrimSpace(summary))
+	return fmt.Sprintf("客户=%s 线索=%s 渠道=%s 摘要=%s", customerID, clueID, channel, masked)
+}
+
+func maskLeadNotifySummary(raw, channel string) (string, string) {
+	masked, policy := maskLeadNotifyPII(raw)
+	masked = strings.TrimSpace(masked) + "｜详情请登录系统查看 /lead-mining（需再鉴权）"
 	if channel != "" {
 		policy = append(policy, "channel="+strings.ToLower(channel))
 	}

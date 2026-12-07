@@ -182,6 +182,9 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if err != nil {
 		return err
 	}
+	if err := attachLeadSharedContext(ctx, s.sharedContextReader, jctx, current, identity); err != nil {
+		return err
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	heartbeatErr := make(chan error, 1)

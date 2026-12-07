@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -32,9 +33,21 @@ func dispatchLeadMiningExternalFromNotification(ctx context.Context, n *model.No
 		logger.Warnf("[lead-mining-notify] 未找到匹配线索，跳过外发 title=%q", n.Title)
 		return
 	}
-	// LM-PR3 best-effort: enrich customer/OneID linkage without touching dirty files.
 	enrichLeadMiningClueCustomer(ctx, clue)
 	dispatchLeadMiningExternalNotifications(ctx, clue)
+}
+
+func leadNotificationClueID(n *model.Notification) string {
+	if n == nil || strings.TrimSpace(n.Metadata) == "" {
+		return ""
+	}
+	var meta struct {
+		ClueID string `json:"clue_id"`
+	}
+	if err := json.Unmarshal([]byte(n.Metadata), &meta); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(meta.ClueID)
 }
 
 func isLeadMiningDiscoveryNotification(n *model.Notification) bool {
@@ -48,11 +61,20 @@ func isLeadMiningDiscoveryNotification(n *model.Notification) bool {
 }
 
 func findRecentLeadMiningClueForNotification(ctx context.Context, n *model.Notification) (*model.Clue, error) {
+	repo := repository.NewClueRepositoryDefault()
+	if clueID := leadNotificationClueID(n); clueID != "" {
+		clue, err := repo.GetByID(ctx, clueID)
+		if err != nil {
+			return nil, err
+		}
+		if clue != nil && clue.Type == ClueTypeLeadMining {
+			return clue, nil
+		}
+	}
 	name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(n.Title), "发现新线索："))
 	if name == "" {
 		return nil, nil
 	}
-	repo := repository.NewClueRepositoryDefault()
 	// Best-effort: fetch recent lead mining clues and match by name/summary.
 	// ListWithQuery requires page/limit; use small recent window.
 	clues, _, err := repo.ListWithQuery(ctx, repository.ClueQuery{Keyword: name, Type: clueTypePtr(ClueTypeLeadMining)}, 1, 20)
