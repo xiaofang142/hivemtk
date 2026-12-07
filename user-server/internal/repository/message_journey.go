@@ -150,7 +150,10 @@ func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) 
 // 要不要分析、分析到哪一步」的唯一凭据，cycle 只是其中一次的租约记录。
 // 混用会把「排队的消息」和「重试中的周期」重复计数。
 func (r *messageJourneyRepo) DiscoverySummary(ctx context.Context, since time.Time) (judged, matched, backlog int64, reasons []model.JourneyReasonCount, err error) {
-	q, err := r.scoped(ctx)
+	// 三次查询各自开新 Chain：GORM 的 *gorm.DB 是链式构造器，复用同一个
+	// 变量会不断叠加 Table/Where（第二次查询会带上第一次的 created_at 条件，
+	// 第三次再叠一次）。表现为「明明有 3900 条积压，Scan 回来是空」。
+	judgements, err := r.scoped(ctx)
 	if err != nil {
 		return 0, 0, 0, nil, err
 	}
@@ -158,7 +161,7 @@ func (r *messageJourneyRepo) DiscoverySummary(ctx context.Context, since time.Ti
 		Judged  int64
 		Matched int64
 	}
-	err = q.Table("lead_mining_judgements").
+	err = judgements.Table("lead_mining_judgements").
 		Select(`COUNT(*) AS judged,
 			COALESCE(SUM(CASE WHEN matched THEN 1 ELSE 0 END),0) AS matched`).
 		Where("created_at >= ?", since).
@@ -171,27 +174,33 @@ func (r *messageJourneyRepo) DiscoverySummary(ctx context.Context, since time.Ti
 	//   2) 周期 failed 的 abandoned_reason：判定跑过但失败了（真实故障）。
 	// 只读其中一处都会漏掉另一半，把「排队中」和「跑失败」混成一个数。
 	var backlogRows []model.JourneyReasonCount
-	// 排序必须用聚合表达式，不能写 `ORDER BY count`：count 在这里既是列别名
-	// 又是 SQL 关键字，PostgreSQL 的解析在部分上下文会失败，而 GORM 的 Scan
-	// 会把错误吞成空结果 —— 表现为「明明有 3900 条积压，看板显示 0」。
-	receiptErr := q.Table("lead_analysis_receipts").
+	receipts, err := r.scoped(ctx)
+	if err != nil {
+		return 0, 0, 0, nil, err
+	}
+	if receiptErr := receipts.Table("lead_analysis_receipts").
 		Select(`state AS reason, COUNT(*) AS count`).
 		Where("state IN ('pending','frozen')").
 		Group("state").
 		Order("COUNT(*) DESC").
-		Scan(&backlogRows).Error
-	if receiptErr != nil {
+		Scan(&backlogRows).Error; receiptErr != nil {
 		backlogRows = nil
 	}
 	var abandonedRows []model.JourneyReasonCount
-	abandonedErr := q.Table("lead_analysis_cycles").
-		Select(`COALESCE(NULLIF(result_json->>'abandoned_reason',''), 'unknown') AS reason, COUNT(*) AS count`).
+	cycles, err := r.scoped(ctx)
+	if err != nil {
+		return 0, 0, 0, nil, err
+	}
+	// GROUP BY 也必须写完整表达式：`abandoned_reason` 只是别名，PostgreSQL
+	// 不接受在 GROUP BY 里引用被 COALESCE 包裹过的别名。
+	const abandonedReasonExpr = `COALESCE(NULLIF(result_json->>'abandoned_reason',''), 'unknown')`
+	if abandonedErr := cycles.Table("lead_analysis_cycles").
+		Select(abandonedReasonExpr + ` AS reason, COUNT(*) AS count`).
 		Where("status = 'failed'").
-		Group("reason").
+		Group(abandonedReasonExpr).
 		Order("COUNT(*) DESC").
 		Limit(5).
-		Scan(&abandonedRows).Error
-	if abandonedErr != nil {
+		Scan(&abandonedRows).Error; abandonedErr != nil {
 		abandonedRows = nil
 	}
 	backlogRows = append(backlogRows, abandonedRows...)
