@@ -104,11 +104,52 @@ func TestGetDictionaryPrefersDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
-	if len(items) != 2 || items[0].Name != "待审批(改过名)" {
-		t.Errorf("应以 DB 为准: %+v", items)
+	// 同 code 以 DB 为准（运营改过名的要生效），但**种子里的其余项必须仍在册**：
+	// 种子描述的是存量行正在用的值域，DB 只增一条不该把其余合法值整体藏掉。
+	seedItems, _, _ := lookupDictionarySeed("approval_status")
+	if len(items) < len(seedItems) {
+		t.Fatalf("DB 有自定义项时种子项被藏掉了: got %d, seed %d", len(items), len(seedItems))
+	}
+	var pending, custom *model.Dictionary
+	for i := range items {
+		switch items[i].Code {
+		case "pending":
+			pending = &items[i]
+		case "custom":
+			custom = &items[i]
+		}
+	}
+	if pending == nil || pending.Name != "待审批(改过名)" {
+		t.Errorf("同 code 应以 DB 为准: %+v", pending)
+	}
+	if custom == nil {
+		t.Errorf("DB 新增项应出现: %+v", items)
 	}
 	if len(trans) != 1 || trans[0].ToCode != "custom" {
 		t.Errorf("跃迁应以 DB 为准: %+v", trans)
+	}
+}
+
+// TestGetDictionaryMergesSeedWithDBCustomItem 新增一条自定义项不得藏掉同域种子项。
+// 这是线上 D8 实测暴露的问题：运营加一个行业后，制造/金融/医疗在筛选器里全消失。
+func TestGetDictionaryMergesSeedWithDBCustomItem(t *testing.T) {
+	stub := newDictRepoStub()
+	stub.items["crm_industry"] = []model.Dictionary{
+		{ParentCode: "crm_industry", Code: "only_one", Name: "只加了一条", Enabled: true},
+	}
+	svc := NewDictionaryServiceWithRepo(stub)
+	items, _, err := svc.GetDictionary(context.Background(), "crm_industry")
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	codes := make(map[string]bool, len(items))
+	for _, it := range items {
+		codes[it.Code] = true
+	}
+	for _, want := range []string{"manufacturing", "finance", "medical", "ecommerce", "only_one"} {
+		if !codes[want] {
+			t.Errorf("缺少 %q，种子项被藏掉了: %v", want, codes)
+		}
 	}
 }
 
