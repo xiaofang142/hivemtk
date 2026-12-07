@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/geo/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -153,6 +154,7 @@ func (r *geoCrawlerVisitRepo) StatsByDomain(ctx context.Context, days int, sourc
 	}
 	var raw []rawRow
 	err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Select("path, engine, COUNT(*) as n").
 		Where("created_at >= ?", since).
@@ -195,6 +197,7 @@ func (r *geoCrawlerVisitRepo) StatsByKeyword(ctx context.Context, days int) ([]K
 	}
 	var rows []row
 	err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Select("keyword, engine, COUNT(*) as n").
 		Where("created_at >= ? AND keyword != ''", since).
@@ -219,6 +222,7 @@ func (r *geoCrawlerVisitRepo) TotalVisits(ctx context.Context, days int) (int64,
 	since := time.Now().AddDate(0, 0, -days)
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Where("created_at >= ?", since).Count(&n).Error
 	return n, err
@@ -228,6 +232,7 @@ func (r *geoCrawlerVisitRepo) ActiveDomains(ctx context.Context, days int) (int6
 	var paths []string
 	since := time.Now().AddDate(0, 0, -days)
 	if err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Distinct("path").Where("created_at >= ?", since).Pluck("path", &paths).Error; err != nil {
 		return 0, err
@@ -245,6 +250,7 @@ func (r *geoCrawlerVisitRepo) ActiveKeywords(ctx context.Context, days int) (int
 	since := time.Now().AddDate(0, 0, -days)
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Where("created_at >= ? AND keyword != ''", since).
 		Distinct("keyword").Count(&n).Error
@@ -255,6 +261,7 @@ func (r *geoCrawlerVisitRepo) ActiveEngines(ctx context.Context, days int) (int6
 	since := time.Now().AddDate(0, 0, -days)
 	var n int64
 	err := r.db.WithContext(ctx).Model(&model.GeoCrawlerVisit{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("source = ?", model.CrawlerSourceActiveUAProbe).
 		Where("created_at >= ?", since).
 		Distinct("engine").Count(&n).Error

@@ -296,7 +296,8 @@ func (r *MessageHubRepository) ListByHubQuery(ctx context.Context, q HubListQuer
 		q.PageSize = 20
 	}
 
-	tx := r.db.WithContext(ctx).Model(&model.MessageHub{})
+	tx := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if q.Platform != "" {
 		tx = tx.Where("platform = ?", q.Platform)
 	}

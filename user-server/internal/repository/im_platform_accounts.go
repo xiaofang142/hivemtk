@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 )
 
@@ -108,7 +109,9 @@ func (r *OneBotAccountRepository) GetAll(ctx context.Context) ([]*model.OneBotAc
 		return nil, gorm.ErrInvalidDB
 	}
 	var accs []*model.OneBotAccount
-	err := r.db.WithContext(ctx).Order("id DESC").Find(&accs).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Find(&accs).Error
 	return accs, err
 }
 

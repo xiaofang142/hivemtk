@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 	"time"
 
@@ -79,7 +80,8 @@ func (r *customerRFMRepo) ListBySegment(ctx context.Context, segment string, pag
 	}
 	var rfms []*model.CustomerRFM
 	var total int64
-	q := r.db.WithContext(ctx).Model(&model.CustomerRFM{})
+	q := r.db.WithContext(ctx).Model(&model.CustomerRFM{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if segment != "" {
 		q = q.Where("segment = ?", segment)
 	}
@@ -100,6 +102,7 @@ func (r *customerRFMRepo) CountBySegment(ctx context.Context) (map[string]int64,
 	}
 	var rows []row
 	if err := r.db.WithContext(ctx).Model(&model.CustomerRFM{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Select("segment, COUNT(*) as cnt").Group("segment").Scan(&rows).Error; err != nil {
 		return nil, err
 	}

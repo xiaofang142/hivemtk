@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -50,7 +51,8 @@ func (r *InboxConversationRepository) ListByQuery(ctx context.Context, q InboxCo
 		q.PageSize = 20
 	}
 
-	tx := r.db.WithContext(ctx).Model(&model.InboxConversation{})
+	tx := r.db.WithContext(ctx).Model(&model.InboxConversation{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if q.Platform != "" {
 		tx = tx.Where("platform = ?", q.Platform)
 	}

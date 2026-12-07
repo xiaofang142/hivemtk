@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -53,7 +54,9 @@ func (r *FeishuAccountRepository) GetByID(ctx context.Context, id uint) (*model.
 // GetAll 获取所有飞书账号
 func (r *FeishuAccountRepository) GetAll(ctx context.Context) ([]*model.FeishuAccount, error) {
 	var accs []*model.FeishuAccount
-	if err := r.db.WithContext(ctx).Order("id DESC").Find(&accs).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Find(&accs).Error; err != nil {
 		return nil, err
 	}
 	return accs, nil
@@ -176,7 +179,9 @@ func (r *TelegramAccountRepository) GetByID(ctx context.Context, id uint) (*mode
 
 func (r *TelegramAccountRepository) GetAll(ctx context.Context) ([]*model.TelegramAccount, error) {
 	var accs []*model.TelegramAccount
-	if err := r.db.WithContext(ctx).Order("id DESC").Find(&accs).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Find(&accs).Error; err != nil {
 		return nil, err
 	}
 	return accs, nil
@@ -240,7 +245,9 @@ func (r *WhatsAppCloudAccountRepository) GetByPhoneNumberID(ctx context.Context,
 
 func (r *WhatsAppCloudAccountRepository) GetAll(ctx context.Context) ([]*model.WhatsAppCloudAccount, error) {
 	var accs []*model.WhatsAppCloudAccount
-	if err := r.db.WithContext(ctx).Order("id DESC").Find(&accs).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Find(&accs).Error; err != nil {
 		return nil, err
 	}
 	return accs, nil
@@ -386,7 +393,9 @@ func (r *QQAccountRepository) GetByID(ctx context.Context, id uint) (*model.QQAc
 // GetAll 全量列表（按 ID 倒序）
 func (r *QQAccountRepository) GetAll(ctx context.Context) ([]*model.QQAccount, error) {
 	var accs []*model.QQAccount
-	if err := r.db.WithContext(ctx).Order("id DESC").Find(&accs).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Find(&accs).Error; err != nil {
 		return nil, err
 	}
 	return accs, nil

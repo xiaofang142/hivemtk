@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"time"
 
 	"gorm.io/gorm"
@@ -87,7 +88,8 @@ func (r *clueScoreRepo) ListByGrade(ctx context.Context, grade string, page, pag
 		pageSize = 20
 	}
 	var total int64
-	countTx := r.db.WithContext(ctx).Model(&model.ClueScore{})
+	countTx := r.db.WithContext(ctx).Model(&model.ClueScore{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if grade != "" {
 		countTx = countTx.Where("grade = ?", grade)
 	}
@@ -95,7 +97,8 @@ func (r *clueScoreRepo) ListByGrade(ctx context.Context, grade string, page, pag
 		return nil, 0, err
 	}
 	var scores []*model.ClueScore
-	listTx := r.db.WithContext(ctx).Model(&model.ClueScore{})
+	listTx := r.db.WithContext(ctx).Model(&model.ClueScore{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if grade != "" {
 		listTx = listTx.Where("grade = ?", grade)
 	}

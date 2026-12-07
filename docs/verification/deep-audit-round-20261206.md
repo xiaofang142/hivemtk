@@ -162,6 +162,68 @@ D3 翻页实证 4 页、D4 筛选实证 12 页（其余页面无分页器或本�
 > `bad_cases`(264/272)、`short_links`(176/176)、`sms_drafts`(19/19)、`email_jobs`(25/25)、
 > `knowledge_documents`(43/43)、`customer_events`(126/126)。
 
+### 三·补充续：第二轮全库扫描（77 张跨租户数据面，逐个对齐接口）
+
+首轮只按「页面上能看到的列表」查了 8 张表。改为**先把库里所有带 `tenant_id` 且
+「本租户行数 < 全表行数」的表全扫出来（77 张），再逐张找它的读接口实测**，
+漏检率才降下来。以下全部为实测确认并已修复：
+
+| 表 | 修复前接口 | 租户1 有效 | 泄漏量 | 根因 |
+|---|---|---|---|---|
+| `geo_keywords` | 610641 | 36137 | **574504** | `GetList` 无租户谓词 |
+| `geo_crawler_visits` | 405491 | 77550 | **327941** | 六条读取路径全无租户谓词 |
+| `geo_job_runs` | 7831 | 313 | 7518 | `List`/`Latest` 无谓词；`Create` 还不填租户 |
+| `geo_seed_terms` | 6210 | 207 | 6003 | `ListActive` 无谓词 |
+| `sales_champion_profile_snapshots` | — | 13323 | 44230 面 | `ListLatestProfileSnapshots` 无谓词 |
+| `system_users` | 61 | 28 | 33 | `List` 用裸 Count/Find |
+| `asset_bundles` | 45 | 13 | 32 | `List` 只按 `deleted_at` 过滤 |
+| `module_orders` | 33 | 3 | 30 | `List` 无谓词 |
+| `rag_eval_runs` | — | 216 | 857 | `ListRuns` 裸 `Order+Limit+Find` |
+| `churn_warnings` | 290 | 288 | 2 | `GetAll`/`GetUnhandled` 只按 `is_handled` |
+| `inbox_conversations` | 345 | 343 | 2 | `ListByQuery` 无谓词 |
+| `message_hub` | 785 | 766 | 19 | `ListByHubQuery` 无谓词 |
+| `customer_sessions` | 372 | 368 | 4 | `GetByMerchant`/`ForAgent` 无谓词（同文件 `customerListScope` 早就有） |
+| `community_groups` | 26 | 22 | 4 | `GetGroups` 的 `applyFilter` 无谓词 |
+| `intent_records` | 990 | 986 | 4 | `ListPaged` 无谓词 |
+| `ai_agents` | 23 | 22 | 1 | `List`/`ListEnabled` 无谓词 |
+| `feishu_accounts` 等 5 个账号表 | 18 | 16 | 2 | `GetAll` 都是裸 `Order+Find` |
+| `session_tags` | 26 | 24 | 2 | `GetByMerchant` 裸 `Order+Find` |
+| `quick_replies` | 25 | 22 | 3 | `GetByMerchant`（列表口）与 `GetCategories` 都无谓词 |
+| `customer_rfm` | 148 | 146 | 2 | `ListBySegment` + `CountBySegment`（分段统计把别家算进高价值） |
+| `feature_flags` | 6 | 4 | 2 | `List` 无谓词 |
+| `clue_scores` | — | 315 | 4 | `ListByGrade` 的 Count/Find 两条链都无谓词 |
+| `knowledge_search_logs` | — | 3445 | 6 | 六条读取路径全无谓词 |
+| `agent_statuses` | 16 | 12 | 4 | `GetOnlineAgents` + `ListAllAgents` 无谓词 |
+| `batch_operation_histories` | 9 | 5 | 4 | `ListHistories` Count/Find 都无谓词 |
+
+**两个写入侧缺陷（补谓词后才暴露，不是新引入）**：
+
+1. `DeliverBridgeOutboundMedia` 构造 `MessageHub` 时**从不设 `TenantID`**，靠 gorm
+   `default:1` 兜底 → 租户 501 投递的两条图片消息落成租户 1 的行，
+   `ListPendingOutbound` 按租户过滤后「期望 2 条 pending，实际 0」。
+   原代码只对「ctx 无租户」做了反查，**有租户时反而没写到行上**。
+2. `ModuleCatalogService.Sync` 的 `purchaseTenants` 用 `SystemScope` 跨租户取订单
+   （函数注释写明的契约）。给 `moduleOrderRepo.List` 加租户谓词后，Sync 只看得见
+   默认租户的订单 → 租户 2 的购买落到租户 1。改为 `IsSystemScope` 时不收窄。
+
+**判定口径补充（避免把设计内行为误报为泄漏）**：
+
+| 现象 | 真相 |
+|---|---|
+| `channels` 接口 20 > 租户1 13 | `IncludeGlobal` 会带全局渠道，设计内 |
+| `notifications` 1247 > 租户1 1242 | `user_id=0` 的广播通知 + 本人通知，语义正确 |
+| `human_tasks` 17 < 库 44 | 按 `status='pending'` 过滤 |
+| `bad_cases` 264 < 租户1 267 | 有额外状态过滤，不可能是全表泄漏 |
+| `ai-suggestions` 400 | 按 `session_id` 查询的子资源，不是全局列表 |
+| `/agent-statuses` 返回 0 | 走 `GetOnlineAgents`（5 分钟内活跃），非全量坐席 |
+| `/batch-operations` 是工具列表 | 历史记录在 `/batch-operations/list` |
+
+**回归测试**：每张表都配「双租户种子 + 断言只见本租户」的库级用例，
+集中在 `tenant_isolation_batch_test.go` / `batch2` / `batch3` / `batch4`
+与 `crawler_visit_tenant_test.go` / `churn_warning_tenant_test.go` /
+`batch_operation_tenant_test.go`。
+
+
 ## 四、写操作全链路实测（`/geo-tools/competitors`）
 
 | 步骤 | 页面表现 | 网络 | 数据库 |

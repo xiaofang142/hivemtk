@@ -131,6 +131,9 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 	// msgID 是命名返回值（回执键），此处用 = 赋值而非 :=。
 	msgID = ContentHashMsgIDTyped(channel, conversationID, msgType, mediaURL, content)
 	h := &model.MessageHub{
+		// 显式写租户：不写就会落 gorm default:1，一律变成租户 1 的孤儿行
+		// （上一段只对「ctx 无租户」做了反查，有租户时反而没落到行上）。
+		TenantID:       tenant.WriteTenantID(ctx),
 		MsgID:          msgID,
 		Platform:       channel,
 		AccountID:      accountID,

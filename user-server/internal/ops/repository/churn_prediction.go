@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/ops/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 
 	"gorm.io/gorm"
@@ -75,7 +76,8 @@ func (r *ChurnPredictionRepository) GetAll(ctx context.Context, page, pageSize i
 	var total int64
 
 	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.ChurnPrediction{})
+		return r.db.WithContext(ctx).Model(&model.ChurnPrediction{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	}
 	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -167,7 +169,8 @@ func (r *ChurnWarningRepository) GetAll(ctx context.Context, page, pageSize int)
 	var total int64
 
 	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.ChurnWarning{})
+		return r.db.WithContext(ctx).Model(&model.ChurnWarning{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	}
 	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -199,7 +202,8 @@ func (r *ChurnWarningRepository) GetUnhandled(ctx context.Context, page, pageSiz
 	var total int64
 
 	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.ChurnWarning{}).Where("is_handled = ?", false)
+		return r.db.WithContext(ctx).Model(&model.ChurnWarning{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx)).Where("is_handled = ?", false)
 	}
 	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err

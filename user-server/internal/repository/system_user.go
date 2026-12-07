@@ -143,12 +143,16 @@ func (r *systemUserRepo) List(ctx context.Context, page, pageSize int) ([]*model
 	}
 	// 租户条件不可省：线上实测租户 1 有 28 个系统用户，接口返回全表 61 个，
 	// 等于把别家的账号列表也吐给当前租户。
-	q := r.db.WithContext(ctx).Model(&model.SystemUser{}).
-		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
-	if err := q.Count(&total).Error; err != nil {
+	// Count 与 Find 各起一条 query：同一条链上先 Count 再 Find 会就地改 Statement
+	// （判例 #133 / #150）。
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Model(&model.SystemUser{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+	}
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("created_at DESC").
+	if err := base().Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&list).Error; err != nil {

@@ -34,6 +34,11 @@ func NewGeoJobRunRepositoryWithDB(db *gorm.DB) GeoJobRunRepository {
 }
 
 func (r *geoJobRunRepo) Create(ctx context.Context, run *model.GeoJobRun) error {
+	// 写入必须显式填租户：该表没有 BeforeCreate 钩子，留空会落 tenant_id=0，
+	// 读侧按租户过滤后永远查不到自己刚写的运行记录（历史列表整片空白）。
+	if run.TenantID == 0 {
+		run.TenantID = tenant.WriteTenantID(ctx)
+	}
 	return r.db.WithContext(ctx).Create(run).Error
 }
 
@@ -64,16 +69,20 @@ func (r *geoJobRunRepo) List(ctx context.Context, jobName string, page, limit in
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	q := r.db.WithContext(ctx).Model(&model.GeoJobRun{})
-	if jobName != "" {
-		q = q.Where("job_name = ?", jobName)
+	base := func() *gorm.DB {
+		q := r.db.WithContext(ctx).Model(&model.GeoJobRun{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+		if jobName != "" {
+			q = q.Where("job_name = ?", jobName)
+		}
+		return q
 	}
 	var total int64
-	if err := q.Count(&total).Error; err != nil {
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var list []*model.GeoJobRun
-	if err := q.Order("id DESC").Offset((page - 1) * limit).Limit(limit).Find(&list).Error; err != nil {
+	if err := base().Order("id DESC").Offset((page - 1) * limit).Limit(limit).Find(&list).Error; err != nil {
 		return nil, 0, err
 	}
 	return list, total, nil
@@ -82,6 +91,7 @@ func (r *geoJobRunRepo) List(ctx context.Context, jobName string, page, limit in
 func (r *geoJobRunRepo) Latest(ctx context.Context, jobName string) (*model.GeoJobRun, error) {
 	var run model.GeoJobRun
 	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Where("job_name = ?", jobName).
 		Order("id DESC").First(&run).Error
 	if err != nil {

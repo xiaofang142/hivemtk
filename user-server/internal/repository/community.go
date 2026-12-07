@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/timeutil"
 
@@ -72,6 +73,7 @@ func normalizeCommunityPaging(page, pageSize int) (int, int) {
 func (r *communityRepository) GetGroups(ctx context.Context, page, pageSize int, search string) ([]*model.CommunityGroup, int64, error) {
 	page, pageSize = normalizeCommunityPaging(page, pageSize)
 	applyFilter := func(tx *gorm.DB) *gorm.DB {
+		tx = tx.Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 		if search != "" {
 			searchPattern := "%" + search + "%"
 			tx = tx.Where("name LIKE ? OR description LIKE ?", searchPattern, searchPattern)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -50,7 +51,9 @@ func (r *RagEvalRepository) ListRuns(ctx context.Context, limit int) ([]*model.R
 		limit = 200
 	}
 	var runs []*model.RagEvalRun
-	err := r.db.WithContext(ctx).Order("id DESC").Limit(limit).Find(&runs).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Limit(limit).Find(&runs).Error
 	return runs, err
 }
 
@@ -168,7 +171,9 @@ func (r *RagEvalRepository) ListRunsDesc(ctx context.Context, limit int) ([]*mod
 		limit = 20
 	}
 	var runs []*model.RagEvalRun
-	err := r.db.WithContext(ctx).Order("id DESC").Limit(limit).Find(&runs).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("id DESC").Limit(limit).Find(&runs).Error
 	return runs, err
 }
 

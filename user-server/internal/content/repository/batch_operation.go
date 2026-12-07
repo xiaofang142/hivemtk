@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	contentmodel "hivemtk-user/internal/content/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // BatchOperationRepository 批量操作历史仓储
@@ -27,12 +28,14 @@ func (r *BatchOperationRepository) ListHistories(ctx context.Context, page, page
 	var total int64
 	if err := r.db.WithContext(ctx).
 		Model(&contentmodel.BatchOperationHistory{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	offset := (page - 1) * pageSize
 	err := r.db.WithContext(ctx).
 		Model(&contentmodel.BatchOperationHistory{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Order("created_at DESC").
 		Offset(offset).Limit(pageSize).
 		Find(&list).Error

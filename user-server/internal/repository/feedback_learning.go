@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type FeedbackLearningRepository struct {
@@ -180,6 +181,7 @@ func (r *FeedbackLearningRepository) ListLatestProfileSnapshots(ctx context.Cont
 		return nil, errors.New("feedback learning repository not initialized")
 	}
 	q := r.db.WithContext(ctx).Model(&model.SalesChampionProfileSnapshot{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Order("generated_at DESC").
 		Limit(limit)
 	if staffID > 0 {

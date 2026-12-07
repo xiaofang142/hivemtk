@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -45,7 +46,9 @@ func (r *WeComAccountRepository) GetByID(ctx context.Context, id uint) (*model.W
 
 func (r *WeComAccountRepository) GetByMerchant(ctx context.Context) ([]*model.WeComAccount, error) {
 	var accounts []*model.WeComAccount
-	err := r.db.WithContext(ctx).Find(&accounts).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Find(&accounts).Error
 	return accounts, err
 }
 

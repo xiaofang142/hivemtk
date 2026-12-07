@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 )
 
@@ -59,7 +60,8 @@ func (r *IntentRecordRepository) ListByCustomerID(ctx context.Context, customerI
 
 // ListPaged 分页查询意图记录，支持 customerID 和 intentType 可选过滤。
 func (r *IntentRecordRepository) ListPaged(ctx context.Context, customerID, intentType string, page, pageSize int) ([]model.IntentRecord, int64, error) {
-	q := r.db.WithContext(ctx).Model(&model.IntentRecord{})
+	q := r.db.WithContext(ctx).Model(&model.IntentRecord{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if customerID != "" {
 		q = q.Where("customer_id = ?", customerID)
 	}
