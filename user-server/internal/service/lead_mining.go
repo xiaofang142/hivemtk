@@ -252,6 +252,7 @@ func (s *Service) Enqueue(hub *model.MessageHub) {
 	select {
 	case s.queue <- &model.MessageHub{ID: hub.ID}:
 	default:
+		logger.Warnf("[lead-mining] 队列已满，本次入队被丢弃 hub_id=%d tenant=%d（等持久恢复扫描兜底）", hub.ID, hub.TenantID)
 	}
 }
 
