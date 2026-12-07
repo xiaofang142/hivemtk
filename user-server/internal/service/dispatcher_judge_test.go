@@ -105,7 +105,45 @@ func TestLeadReactDispatcherJudge_DegradedOutcomePersisted(t *testing.T) {
 	require.ElementsMatch(t, jctx.Evidence.RealMessageIDs(), []string(got.ContextMessageIDs))
 }
 
-func TestLeadReactDispatcherJudge_StructuredFailurePreservesOutcomeAndFrozenReceipts(t *testing.T) {
+// 结构化判定的 JSON 校验只在「抽取不出 JSON」时失败。
+//
+// 历史版本在这里还会对原始文本跑 ValidateJSONOutput，模型带 ```json 代码块
+// 或用一句话收尾时被判死（实测线上：线索判定 100%，一条线索都产不出）。
+// 现在口径是：抽取+反序列化成功即通过；抽取不出才算失败。
+func TestLeadReactDispatcherJudge_MarkdownWrappedJSONIsAccepted(t *testing.T) {
+	dispatcher, _ := newLeadReactTestDispatcher(t, false,
+		`Action: query_historical_leads
+Action Input: {"query":"u1"}`,
+		"Final Answer: done",
+		"```json\n{\"is_lead\":true,\"intent_score\":72,\"lead_role\":\"demand\",\"summary\":\"想预约\",\"reason\":\"命中预约\"}\n```",
+	)
+	SetLeadReactHook(LeadReactResolver{
+		HistoricalLeads: func(context.Context, LeadReactTask, string) (string, error) {
+			return "历史采购意向", nil
+		},
+		Customer360: func(context.Context, LeadReactTask, string) (string, error) {
+			return "客户摘要", nil
+		},
+	}, newLeadReactDispatch(dispatcher))
+	t.Cleanup(func() { SetLeadReactHook(LeadReactResolver{}, nil) })
+	judgeImpl := &leadReactDispatcherJudge{dispatcher: dispatcher}
+
+	jctx := &LeadJudgeContext{
+		Messages: []DetectionMessage{{MessageID: "m1", Content: "想预约", Role: "user", SenderID: "u1"}},
+		Rule:     &model.LeadMiningRule{SystemDescription: "采购规则"},
+	}
+	jd, err := judgeImpl.JudgeWithContext(withLeadReactTask(leadReactTestContext(), leadReactTestTask()), jctx)
+	if err != nil {
+		t.Fatalf("markdown 包裹的合法 JSON 必须被接受，实际失败: %v", err)
+	}
+	if !jd.IsLead || jd.IntentScore != 72 {
+		t.Fatalf("判定结果未落地: %+v", jd)
+	}
+}
+
+// 抽取不出 JSON 时仍必须失败，并把已完成的 ReAct 取证结论保留下来，
+// 同时冻结收据——不能因为判定失败就丢掉取证证据或放行消息。
+func TestLeadReactDispatcherJudge_UnparseableStructuredOutputPreservesReceipts(t *testing.T) {
 	svc, _, database, ctx := cycleServiceFixture(t)
 	dispatcher, capture := newLeadReactTestDispatcher(t, false,
 		`Action: query_historical_leads
@@ -134,6 +172,9 @@ Action Input: {"query":"u1"}`,
 	require.Equal(t, leadReactStatusOK, judgeErr.react.Status)
 	require.False(t, judgeErr.react.Degraded)
 	require.Len(t, judgeErr.react.Evidence, 1)
+	// 2 次 ReAct + 1 次结构化判定。严格门禁在 Dispatch 内部就把「抽不出合法 JSON」
+	// 判成错误，DispatchStructured 收到错误后不再追加重试——所以这里只有 3 次。
+	// 重试只发生在「调用成功但内容里找不到 JSON」的场景，两者不要混。
 	require.Len(t, capture.requests, 3)
 	require.Contains(t, renderLeadReactRequestText(capture.requests[2]), "历史采购意向")
 	var cycle model.LeadAnalysisCycle

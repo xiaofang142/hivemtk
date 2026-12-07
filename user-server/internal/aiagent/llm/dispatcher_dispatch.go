@@ -300,16 +300,26 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	result, err := d.llmService.GenerateWithTools(ctx, config, req.Prompt)
 	latency := int(time.Since(start).Milliseconds())
 	if err == nil && req.StrictOutput && result != nil {
-		// 只校验「这次调用本身可不可信」：截断 / 被过滤 / 空输出。
+		// 严格门禁的两件事分开做：
+		//   1) 截断/被过滤/空输出一律失败（finish_reason 与空内容）；
+		//   2) JSON 模式下要求「能抽出完整 JSON」，但**不要求原文就是纯 JSON**。
 		//
-		// 这里**不能**加 ValidateJSONOutput：StrictOutput 发生在 extractJSON 之前，
-		// 模型最常见返回是 ```json 代码块或带一句解释的 JSON，原文本身不是合法
-		// JSON 文档，但只要夹带的那段合法，DispatchStructured 会抽取并反序列化成功。
-		// 在原文上做严格校验会把"能用的结果"一律判死（实测：markdown 包裹时线索
-		// 判定全部失败、一条线索都产不出）。JSON 合法性由 DispatchStructured 的
-		// extractJSON + json.Unmarshal(schema) 负责，那里才是真正的结构校验点。
+		// 第 2 条为什么不能直接用 ValidateJSONOutput：模型最常见返回是
+		// ```json 代码块或带一句解释的 JSON，原文不是合法 JSON 文档，
+		// 但夹带的那段是完整的——DispatchStructured 会 extractJSON 并反序列化成功。
+		// 在原文上做严格校验会把能用的结果一律判死（实测线上：markdown 包裹时
+		// 线索判定全部失败、一条线索都产不出）。
+		// 而「截断的半截 JSON」仍然必须在纯 Dispatch 路径上被发现（收件箱摘要
+		// 走的就是这条），所以校验的是「可解析」而不是「逐字节合法」。
 		var checked GenerateResult
 		checked, err = CheckGenerateResult(*result)
+		if err == nil && req.JSONMode {
+			// extractJSON 只做括号配对，半截 JSON（`{"overview":`）也会返回非空；
+			// 必须再走一次反序列化才算「可解析」，否则截断输出会被放行。
+			if err = ValidateJSONOutput(extractJSON(checked.Content)); err != nil {
+				err = fmt.Errorf("%w: JSON 解析失败", ErrLLMOutputInvalid)
+			}
+		}
 		if err == nil {
 			result = &checked
 		}
