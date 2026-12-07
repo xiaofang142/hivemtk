@@ -343,8 +343,13 @@ func (r *moduleOrderRepo) List(ctx context.Context, page, pageSize int) ([]*mode
 	// Count 与 Find 各起一条 query：同一条链上先 Count 再 Find 会就地改 Statement
 	// （判例 #133 / #150）。
 	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Model(&model.ModuleOrder{}).
-			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+		q := r.db.WithContext(ctx).Model(&model.ModuleOrder{})
+		// SystemScope 是「跨租户运维视角」（模块同步要给任意租户的订单找落点），
+		// 此时不能按租户收窄；普通请求仍必须只看本租户。
+		if tenant.IsSystemScope(ctx) {
+			return q
+		}
+		return q.Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	}
 	var total int64
 	if err := base().Count(&total).Error; err != nil {
