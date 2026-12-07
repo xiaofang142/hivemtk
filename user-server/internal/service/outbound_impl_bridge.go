@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -144,17 +145,30 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 		}
 		if s.inboxConvRepo != nil && persisted.ID != 0 {
 
-			if err := s.inboxConvRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
-				Platform:           persisted.Platform,
-				AccountID:          persisted.AccountID,
-				CustomerID:         persisted.ReceiverID,
-				ConversationID:     persisted.ConversationID,
-				LastMessageID:      persisted.ID,
-				LastMessagePreview: persisted.Content,
-				LastMessageAt:      persisted.SentAt,
-				LastMessageFrom:    "ai",
-			}); err != nil {
-				logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").Msg("failed to upsert inbox_conversations for outbound")
+			// 出站会话的客户身份必须来自真实收件人，绝不能拿 conversation_id 兜底：
+			// 入站侧在 receiver 缺失时会把 ReceiverID 回退成 ConversationID，
+			// 这个值一旦被当成 CustomerID 建会话，同一个单聊就会出现第二条
+			// 「客户 = 会话ID」的记录，随后 AttachT10ConversationMeta 按
+			// 「同一会话 ≥2 个 customer_id」判成群聊，单聊摘要直接标成 is_group=true
+			// （线上实测：conv_e2e_xhs_001 / conv_e2e_douyin_002 各多出一条）。
+			// 出站本来只是刷新已有会话的预览，不需要也不应该新建会话。
+			customerID := strings.TrimSpace(persisted.ReceiverID)
+			if customerID == "" || customerID == strings.TrimSpace(persisted.ConversationID) {
+				customerID = ""
+			}
+			if customerID != "" {
+				if err := s.inboxConvRepo.UpsertFromMessage(ctx, repository.UpsertFromMessageInput{
+					Platform:           persisted.Platform,
+					AccountID:          persisted.AccountID,
+					CustomerID:         customerID,
+					ConversationID:     persisted.ConversationID,
+					LastMessageID:      persisted.ID,
+					LastMessagePreview: persisted.Content,
+					LastMessageAt:      persisted.SentAt,
+					LastMessageFrom:    "ai",
+				}); err != nil {
+					logger.Ctx(ctx).Warn().Err(err).Str("module", "bridge").Msg("failed to upsert inbox_conversations for outbound")
+				}
 			}
 		}
 
