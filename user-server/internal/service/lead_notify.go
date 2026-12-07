@@ -717,24 +717,17 @@ func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) u
 
 // selectLeadNotifyRoutes 选出本次线索通知应命中的全部路由。
 //
-// 语义：账号级、渠道级是「精确指定」，命中即只投那一条；租户级是「默认兜底」，
-// 同租户下可以并存多条（站内一条、飞书一条、企微一条），因为三者的 target 字段
-// 格式互不兼容（in_app 用 notify_user_ids，飞书/企微用 accountID:xxx），无法合并
-// 成一条路由。此前只取第一条 enabled 的租户路由，导致线上配好的飞书/企微永远
-// 拿不到机会，历史 3 条通知全部只落在 t18_default 的站内通道。
+// 语义：账号级、渠道级是「精确指定」；租户级是「默认兜底」。
+// 三个层级内部都按投递通道去重（同一通道只投一次），但**不同通道同时生效**：
+// 一个账号既要发企微又要发飞书，是运营的正常诉求（任务验收要求四个渠道账号
+// 都同时开企微 + 飞书），所以这里返回的是「该账号 + 该渠道 + 租户兜底」里
+// 每个通道各自最优的那几条，而不是只挑一条。
+//
+// 历史缺陷：accountHit 命中就 return 单条，导致账号一旦配了账号级路由，
+// 同账号上的其他通道配置永远没有机会被投递。
 func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) []model.LeadMiningNotifyRoute {
 	channel = strings.ToLower(strings.TrimSpace(channel))
-	var accountHit, channelHit *model.LeadMiningNotifyRoute
-	tenantHits := make([]model.LeadMiningNotifyRoute, 0, len(routes))
-	better := func(cur, cand *model.LeadMiningNotifyRoute) bool {
-		if cur == nil {
-			return true
-		}
-		if cand.Priority != cur.Priority {
-			return cand.Priority < cur.Priority
-		}
-		return cand.ID < cur.ID
-	}
+	var accountHits, channelHits, tenantHits []model.LeadMiningNotifyRoute
 	for i := range routes {
 		r := &routes[i]
 		if !r.Enabled {
@@ -742,31 +735,32 @@ func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint
 		}
 		switch strings.ToLower(strings.TrimSpace(r.Scope)) {
 		case "account":
-			if accountID > 0 && r.ChannelAccountID == accountID && better(accountHit, r) {
-				accountHit = r
+			if accountID > 0 && r.ChannelAccountID == accountID {
+				accountHits = append(accountHits, *r)
 			}
 		case "channel":
-			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) && better(channelHit, r) {
-				channelHit = r
+			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) {
+				channelHits = append(channelHits, *r)
 			}
 		case "tenant":
 			tenantHits = append(tenantHits, *r)
 		}
 	}
-	tenantHits = dedupeLeadNotifyRoutesByChannel(tenantHits)
-	if accountHit != nil {
-		return []model.LeadMiningNotifyRoute{*accountHit}
+	// 精确层级优先：账号级有配置就只用账号级；没有才退到渠道级；都没有才用租户兜底。
+	// 每层内部按通道去重，保证「企微 + 飞书」两条都能投，而不是只剩一条。
+	if picked := dedupeLeadNotifyRoutesByChannel(accountHits); len(picked) > 0 {
+		return picked
 	}
-	if channelHit != nil {
-		return []model.LeadMiningNotifyRoute{*channelHit}
+	if picked := dedupeLeadNotifyRoutesByChannel(channelHits); len(picked) > 0 {
+		return picked
 	}
 	if len(tenantHits) == 0 {
 		legacy := selectLeadMiningNotifyRoutes(routes, channel, strconv.FormatUint(uint64(accountID), 10))
 		if len(legacy) > 0 {
-			return []model.LeadMiningNotifyRoute{legacy[0]}
+			return legacy
 		}
 	}
-	return tenantHits
+	return dedupeLeadNotifyRoutesByChannel(tenantHits)
 }
 
 // dedupeLeadNotifyRoutesByChannel 同一投递通道只保留 priority 最小（其次 id 最小）

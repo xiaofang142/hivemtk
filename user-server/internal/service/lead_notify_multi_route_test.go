@@ -35,7 +35,8 @@ func TestSelectLeadNotifyRoutes_MultiTenantRoutesAllHit(t *testing.T) {
 	}
 }
 
-// TestSelectLeadNotifyRoutes_AccountScopeWinsSingle 账号级是精确指定，命中即只投它。
+// TestSelectLeadNotifyRoutes_AccountScopeWinsSingle 账号级是精确指定：
+// 账号级有配置就不再用租户兜底，只投账号级这一条（单通道时）。
 func TestSelectLeadNotifyRoutes_AccountScopeWinsSingle(t *testing.T) {
 	routes := []model.LeadMiningNotifyRoute{
 		{ID: 1, RouteID: "t18_default", Scope: "tenant", NotifyChannel: model.LeadNotifyChannelInApp, Enabled: true, Priority: 0},
@@ -44,6 +45,36 @@ func TestSelectLeadNotifyRoutes_AccountScopeWinsSingle(t *testing.T) {
 	got := selectLeadNotifyRoutes(routes, 11, "qq")
 	if len(got) != 1 || got[0].RouteID != "acc11" {
 		t.Fatalf("账号级命中时应只返回该条，实际 %+v", got)
+	}
+}
+
+// TestSelectLeadNotifyRoutes_AccountScopeKeepsEveryChannel 账号级配置了企微 + 飞书两条时，
+// 两条都必须投出去。
+//
+// 历史缺陷：accountHit 命中就 return 单条，账号一旦配了账号级路由，同账号上
+// 另一个通道的配置永远没有机会被投递——验收要求「四个渠道账号均开启企微 + 飞书」，
+// 旧实现下实际只会发其中一个通道。
+func TestSelectLeadNotifyRoutes_AccountScopeKeepsEveryChannel(t *testing.T) {
+	routes := []model.LeadMiningNotifyRoute{
+		{ID: 1, RouteID: "t18_default", Scope: "tenant", NotifyChannel: model.LeadNotifyChannelInApp, Enabled: true},
+		{ID: 9, RouteID: "acc11-wecom", Scope: "account", ChannelAccountID: 11, NotifyChannel: model.LeadNotifyChannelWeCom, Enabled: true, Priority: 10},
+		{ID: 10, RouteID: "acc11-feishu", Scope: "account", ChannelAccountID: 11, NotifyChannel: model.LeadNotifyChannelFeishu, Enabled: true, Priority: 5},
+	}
+	got := selectLeadNotifyRoutes(routes, 11, "qq")
+	if len(got) != 2 {
+		t.Fatalf("账号级两个通道都要命中，实际 %d 条: %+v", len(got), got)
+	}
+	channels := map[string]bool{}
+	for _, r := range got {
+		channels[r.NotifyChannel] = true
+		if r.Scope != "account" {
+			t.Fatalf("账号级有配置时不应混入租户兜底，实际含 %s", r.RouteID)
+		}
+	}
+	for _, want := range []string{model.LeadNotifyChannelWeCom, model.LeadNotifyChannelFeishu} {
+		if !channels[want] {
+			t.Fatalf("通道 %s 未命中，实际 %v", want, channels)
+		}
 	}
 }
 
