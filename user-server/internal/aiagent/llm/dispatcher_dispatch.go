@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"encoding/json"
+	"reflect"
+
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -493,7 +495,11 @@ func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest
 		return nil, err
 	}
 
-	jsonStr := extractJSON(result.Content)
+	// schema 是对象（绝大多数业务）时优先抽 `{...}`：模型常把
+	// matched_keywords 之类的数组写在对象前面，按「最先出现的括号」
+	// 抽取会把那半截数组当成整体返回（实测线上：
+	// cannot unmarshal array into Go value of type LeadJudgement）。
+	jsonStr := extractJSONForSchema(result.Content, schema)
 	if jsonStr == "" {
 		// response_format=json_object 只是入参约定，兼容网关可以整段忽略它回散文。
 		// 兜底：把"只输出 JSON"补成最后一条消息再打一次，仍取不到才认失败。
@@ -501,7 +507,7 @@ func (d *Dispatcher) DispatchStructured(ctx context.Context, req DispatchRequest
 		retryReq.CacheKey = "" // 重试不得复用首轮缓存，否则原样取回同一段散文
 		retryReq.Messages = appendJSONRetryMessage(req.Messages, req.Prompt)
 		if r2, err2 := d.Dispatch(ctx, retryReq); err2 == nil {
-			if s2 := extractJSON(r2.Content); s2 != "" {
+			if s2 := extractJSONForSchema(r2.Content, schema); s2 != "" {
 				result, jsonStr = r2, s2
 			}
 		}
@@ -766,4 +772,82 @@ func (d *Dispatcher) MultiModelVote(results []*DispatchResult) string {
 		logger.Debugf("[LLM] MultiModelVote 无过半多数派，回退质量分最高: provider=%s", results[bestIdx].Provider)
 	}
 	return results[bestIdx].Content
+}
+
+// extractJSONForSchema 按目标结构的形态挑选要抽取的片段。
+//
+// schema 是结构体/指针（对象）时只接受 `{...}`；只有目标是切片/数组时才取 `[...]`。
+// 依据是「模型输出里数组常出现在对象之前」（matched_keywords、evidence 这类字段
+// 会先写出来），按最先出现的括号抽取会把数组半截当成整体，反序列化必然报
+// cannot unmarshal array into Go value of type ...。
+func extractJSONForSchema(content string, schema any) string {
+	wantArray := schema != nil && schemaIsArray(schema)
+	obj := extractJSONObject(content)
+	arr := extractJSONArray(content)
+	if wantArray {
+		if arr != "" {
+			return arr
+		}
+		return obj
+	}
+	if obj != "" {
+		return obj
+	}
+	return arr
+}
+
+// schemaIsArray 判断目标是否为切片/数组（含指向它们的指针）。
+func schemaIsArray(schema any) bool {
+	t := reflect.TypeOf(schema)
+	for t != nil && t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t == nil {
+		return false
+	}
+	return t.Kind() == reflect.Slice || t.Kind() == reflect.Array
+}
+
+// extractJSONObject 抽取第一个完整的 `{...}`；没有返回空串。
+func extractJSONObject(content string) string { return extractBalanced(content, '{', '}') }
+
+// extractJSONArray 抽取第一个完整的 `[...]`；没有返回空串。
+func extractJSONArray(content string) string { return extractBalanced(content, '[', ']') }
+
+// extractBalanced 从首个 open 开始按括号配对截取，正确处理字符串与转义。
+func extractBalanced(content string, openCh, closeCh byte) string {
+	start := strings.IndexByte(content, openCh)
+	if start < 0 {
+		return ""
+	}
+	depth := 0
+	inString, escape := false, false
+	for i := start; i < len(content); i++ {
+		c := content[i]
+		if escape {
+			escape = false
+			continue
+		}
+		if c == '\\' {
+			escape = true
+			continue
+		}
+		if c == '"' {
+			inString = !inString
+			continue
+		}
+		if inString {
+			continue
+		}
+		switch c {
+		case openCh:
+			depth++
+		case closeCh:
+			depth--
+			if depth == 0 {
+				return content[start : i+1]
+			}
+		}
+	}
+	return ""
 }

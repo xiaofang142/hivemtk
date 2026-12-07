@@ -250,3 +250,35 @@ func TestDispatchEnsuresLowercaseJSONWordForDirectJSONMode(t *testing.T) {
 		t.Fatalf("JSONMode 直连请求必须含小写 json，实际=%v", probe.bodies[0]["messages"])
 	}
 }
+
+// 模型把数组字段写在对象前面时，按「最先出现的括号」抽取会把那半截数组当成整体，
+// 反序列化报 cannot unmarshal array into ...（实测线上 LeadJudgement 命中一次）。
+// 目标是对象就必须抽对象，目标是数组才抽数组。
+func TestDispatchStructuredPrefersObjectForStructSchema(t *testing.T) {
+	d, _ := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `{"matched_keywords":["预约","报价"],"is_lead":true,"intent_score":72}`)
+	})
+	var out leadJudgeSchema
+	if _, err := d.DispatchStructured(context.Background(), DispatchRequest{Scenario: ScenarioLowCost, Prompt: "判定", MaxTokens: 256}, &out); err != nil {
+		t.Fatalf("对象 schema 必须抽对象，实际失败: %v", err)
+	}
+	if !out.IsLead || out.IntentScore != 72 {
+		t.Fatalf("抽取结果不正确: %+v", out)
+	}
+}
+
+// 反过来：目标是数组时不能被同一次响应里的对象抢走。
+func TestDispatchStructuredPrefersArrayForSliceSchema(t *testing.T) {
+	d, _ := newStructuredDispatcher(t, func(w http.ResponseWriter, _ int32) {
+		writeChat(t, w, `[{"keyword":"预约"},{"keyword":"报价"}]`)
+	})
+	var out []struct {
+		Keyword string `json:"keyword"`
+	}
+	if _, err := d.DispatchStructured(context.Background(), DispatchRequest{Scenario: ScenarioLowCost, Prompt: "抽取", MaxTokens: 256}, &out); err != nil {
+		t.Fatalf("数组 schema 必须抽数组，实际失败: %v", err)
+	}
+	if len(out) != 2 || out[0].Keyword != "预约" {
+		t.Fatalf("抽取结果不正确: %+v", out)
+	}
+}
