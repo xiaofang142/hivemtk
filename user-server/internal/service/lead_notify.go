@@ -501,7 +501,7 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 			}
 		}
 		return nil
-	case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu:
+	case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
 		targetAccountID, err := parseLeadNotifyTargetAccountID(item.Recipient)
 		if err != nil || targetAccountID == 0 || (item.AccountID != 0 && item.AccountID != targetAccountID) {
 			return fmt.Errorf("%w: invalid external target", errLeadNotifyAuthorization)
