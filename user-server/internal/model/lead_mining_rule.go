@@ -2,11 +2,11 @@ package model
 
 import "time"
 
-// LeadMiningRule 三粒度线索发掘规则（global/channel/account）。
+// LeadMiningRule 线索发掘规则（agent/channel/account 三粒度）。
 //
 // 表由迁移 091（每租户回填一条 global 规则）建立，094 再次以幂等方式确保列齐全。
-// Scope 优先级：account > channel > global；scope_id 在 global 时为 0，
-// channel/account 时分别存渠道账号表的主键 id（不是渠道识别码字符串）。
+// 优先级：agent > channel > account > global；账号绑定哪个线索发现智能体，就取
+// 该智能体自己的规则。scope_id 在 channel/agent 时存主键 id（不是识别码字符串）。
 // 租户隔离：tenant_id 必填，仓储层缺租户一律 fail-closed。
 type LeadMiningRule struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`

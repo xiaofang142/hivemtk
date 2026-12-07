@@ -258,15 +258,27 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err := f.db.WithContext(f.ctx).Create(channel).Error; err != nil {
 		t.Fatalf("创建渠道失败：%v", err)
 	}
-	account := &model.ChannelAccount{TenantID: 11, ChannelID: channel.ID, Name: "external", Status: 1, DataScope: "{}"}
+	// 收件人固定为账号负责人：负责人本人在 TG 上的身份存在 system_users。
+	f.addUser(t, 77, 11, true, 1)
+	if err := f.db.WithContext(f.ctx).Model(&model.SystemUser{}).
+		Where("id = ?", 77).Update("telegram_chat_id", "778899").Error; err != nil {
+		t.Fatalf("写负责人 TG 身份失败：%v", err)
+	}
+	account := &model.ChannelAccount{
+		TenantID: 11, ChannelID: channel.ID, Name: "external", Status: 1, DataScope: "{}",
+		IdentifyCode: "cid_external_path", OwnerUserIDs: model.JSONStrings{"77"},
+	}
 	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建渠道账号失败：%v", err)
 	}
 	f.addRoute(t, &model.LeadMiningNotifyRoute{
 		RouteID: "route-external-clue", Scope: "tenant", NotifyChannel: model.LeadNotifyChannelTelegram,
-		Target: fmt.Sprintf("%d:123", account.ID), Enabled: true,
+		ChannelAccountID: account.ID, Enabled: true,
 	})
-	clue := &model.Clue{TenantID: 11, ID: "clue-external-path", SourceChannel: "telegram", Summary: "external clue"}
+	clue := &model.Clue{
+		TenantID: 11, ID: "clue-external-path", SourceChannel: "telegram",
+		SourceAccountID: fmt.Sprintf("%d", account.ID), Summary: "external clue",
+	}
 	previous := GlobalLeadNotifyService()
 	SetGlobalLeadNotifyService(f.svc)
 	t.Cleanup(func() { SetGlobalLeadNotifyService(previous) })
@@ -279,8 +291,12 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Status != model.LeadNotifyStatusDelivered {
 		t.Fatalf("外部路径未进入同一耐久 outbox：items=%+v err=%v", items, err)
 	}
+	wantRecipient := fmt.Sprintf("%d:%s", account.ID, "778899")
+	if got := items[0].Recipient; got != wantRecipient {
+		t.Fatalf("外部投递目标是负责人本人的 TG 身份，want=%q got=%q", wantRecipient, got)
+	}
 	rows := f.histories(t, clue.ID)
-	if len(rows) != 1 || !rows[0].Success || rows[0].Recipient == fmt.Sprintf("%d:123", account.ID) {
+	if len(rows) != 1 || !rows[0].Success || rows[0].Recipient == wantRecipient {
 		t.Fatalf("外部历史应成功且目标脱敏：%+v", rows)
 	}
 }

@@ -300,12 +300,16 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 	result, err := d.llmService.GenerateWithTools(ctx, config, req.Prompt)
 	latency := int(time.Since(start).Milliseconds())
 	if err == nil && req.StrictOutput && result != nil {
-		validators := []OutputValidator{}
-		if req.JSONMode {
-			validators = append(validators, ValidateJSONOutput)
-		}
+		// 只校验「这次调用本身可不可信」：截断 / 被过滤 / 空输出。
+		//
+		// 这里**不能**加 ValidateJSONOutput：StrictOutput 发生在 extractJSON 之前，
+		// 模型最常见返回是 ```json 代码块或带一句解释的 JSON，原文本身不是合法
+		// JSON 文档，但只要夹带的那段合法，DispatchStructured 会抽取并反序列化成功。
+		// 在原文上做严格校验会把"能用的结果"一律判死（实测：markdown 包裹时线索
+		// 判定全部失败、一条线索都产不出）。JSON 合法性由 DispatchStructured 的
+		// extractJSON + json.Unmarshal(schema) 负责，那里才是真正的结构校验点。
 		var checked GenerateResult
-		checked, err = CheckGenerateResult(*result, validators...)
+		checked, err = CheckGenerateResult(*result)
 		if err == nil {
 			result = &checked
 		}

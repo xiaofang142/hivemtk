@@ -410,4 +410,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewReplyMessageBatchesMigration(db))
 	register(NewChannelAccountReplyThresholdDefaultsMigration(db))
 	register(NewChannelAccountSelfAvatarMigration(db))
+	// v3.131.0：员工外部 IM 通知标识（企微 userid / 飞书 open_id / TG chat_id）
+	// 落到 system_users；账号级线索规则复制为所绑智能体的 agent 规则（幂等）。
+	register(NewStaffNotifyIdentityMigration(db))
 }

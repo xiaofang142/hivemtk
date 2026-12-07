@@ -262,27 +262,42 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					}
 				}
 			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-				target := strings.TrimSpace(route.Target)
-				targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
-				if target == "" || targetErr != nil {
-					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, target, "no_target", "路由未配置合法 target（accountID:chatID / accountID:receiveID）"); err != nil {
+				// 发件凭据 = 路由绑定的渠道账号（缺省取线索来源账号）；收件人固定为
+				// 该账号的负责人，负责人在外部通道上的身份取自 system_users。
+				sendAccountID := route.ChannelAccountID
+				if sendAccountID == 0 {
+					sendAccountID = accountID
+				}
+				if sendAccountID == 0 {
+					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "no_target", "路由与线索都没有可用的发送账号"); err != nil {
 						return err
 					}
-					lastErr = errors.New("通知路由 target 缺失或非法")
+					lastErr = errors.New("通知没有可用的发送渠道账号")
 					continue
 				}
-				item := &model.LeadNotifyOutbox{
-					TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-					Channel: notifyType, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
-					AccountID: targetAccountID, Title: title, Content: externalContent, Link: "/lead-mining", MaskPolicy: maskPolicy,
-					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, target, notifyType),
+				identities := s.leadNotifyOwnerIdentities(ctx, recipients, notifyType)
+				if len(identities) == 0 {
+					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", model.LeadNotifyStatusNoRecipient, "账号负责人未配置该通道的通知身份"); err != nil {
+						return err
+					}
+					lastErr = errors.New("账号负责人未配置该通道的通知身份")
+					continue
 				}
-				ok, err := s.enqueueNotification(ctx, item, attempt)
-				if ok {
-					succeeded++
-				}
-				if err != nil {
-					lastErr = err
+				for _, identity := range identities {
+					recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
+					item := &model.LeadNotifyOutbox{
+						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
+						Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
+						AccountID: sendAccountID, Title: title, Content: externalContent, Link: "/clue/list", MaskPolicy: maskPolicy,
+						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
+					}
+					ok, err := s.enqueueNotification(ctx, item, attempt)
+					if ok {
+						succeeded++
+					}
+					if err != nil {
+						lastErr = err
+					}
 				}
 			default:
 				if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "failed", "不支持的通知类型"); err != nil {
@@ -333,6 +348,7 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 		return s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "", "", "external", "", model.LeadNotifyStatusNoRoute, "无可用外部通知路由")
 	}
 	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue), clue.SourceChannel)
+	ownerIDs := s.ownerIDsForAccount(ctx, tid, accountID)
 	seen := map[string]struct{}{}
 	var lastErr error
 	for ri := range selected {
@@ -348,27 +364,57 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 				continue
 			}
 			seen[channel] = struct{}{}
-			target := strings.TrimSpace(route.Target)
-			targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
-			if target == "" || targetErr != nil {
-				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, target, "no_target", "外部通知路由 target 缺失或非法"); err != nil {
-					return err
-				}
-				lastErr = errors.New("外部通知路由 target 缺失或非法")
+			if normalizeLeadNotifyChannel(route.Scope) == "account" && len(ownerIDs) == 0 {
+				lastErr = errors.New("账号未设置负责人，无法投递线索通知")
 				continue
 			}
-			item := &model.LeadNotifyOutbox{
-				TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
-				Channel: channel, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
-				AccountID: targetAccountID, Title: "发现新线索", Content: content, Link: "/lead-mining", MaskPolicy: maskPolicy,
-				IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, target, channel),
+			// 发送凭据用的渠道账号：路由 target 的前半段，缺省取线索来源账号。
+			sendAccountID, _ := parseLeadNotifyTargetAccountID(strings.TrimSpace(route.Target))
+			if sendAccountID == 0 {
+				sendAccountID = accountID
 			}
-			if _, err := s.enqueueAndAttempt(ctx, item); err != nil {
-				lastErr = err
+			if sendAccountID == 0 {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, "", "no_target", "路由未指定发送用的渠道账号"); err != nil {
+					return err
+				}
+				lastErr = errors.New("通知路由未指定发送用的渠道账号")
+				continue
+			}
+			identities := s.leadNotifyOwnerIdentities(ctx, ownerIDs, channel)
+			if len(identities) == 0 {
+				if err := s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, route.RouteID, route.Scope, channel, "", model.LeadNotifyStatusNoRecipient, "账号负责人未配置该通道的通知身份"); err != nil {
+					return err
+				}
+				lastErr = errors.New("账号负责人未配置该通道的通知身份")
+				continue
+			}
+			for _, identity := range identities {
+				recipient := strconv.FormatUint(uint64(sendAccountID), 10) + ":" + identity
+				item := &model.LeadNotifyOutbox{
+					TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
+					Channel: channel, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
+					AccountID: sendAccountID, Title: "发现新线索", Content: content, Link: "/clue/list", MaskPolicy: maskPolicy,
+					IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, channel),
+				}
+				if _, err := s.enqueueAndAttempt(ctx, item); err != nil {
+					lastErr = err
+				}
 			}
 		}
 	}
 	return lastErr
+}
+
+// ownerIDsForAccount 读取渠道账号负责人；负责人是线索通知的唯一收件人。
+func (s *LeadNotifyService) ownerIDsForAccount(ctx context.Context, tid, accountID uint) []string {
+	if accountID == 0 || s.accounts == nil {
+		return nil
+	}
+	acc, err := s.accounts.GetByID(ctx, tid, accountID)
+	if err != nil || acc == nil || acc.TenantID != tid {
+		return nil
+	}
+	return uniqueLeadNotifyStrings([]string(acc.OwnerUserIDs))
 }
 
 func (s *LeadNotifyService) enqueueAndAttempt(ctx context.Context, item *model.LeadNotifyOutbox) (bool, error) {
@@ -608,6 +654,49 @@ func (s *LeadNotifyService) fallbackAccountRoute(ctx context.Context, tid, accou
 		ChannelAccountID: accountID, Scope: "account",
 		NotifyUserIDs: acc.OwnerUserIDs, NotifyTypes: model.JSONStrings{"in_app"}, Enabled: true,
 	}
+}
+
+// leadNotifyOwnerIdentities 把「账号负责人」折算成该通道上的投递身份。
+//
+// 收件人只认渠道账号负责人（system_users 里的员工）；员工本人每个通道的身份
+// 存在 system_users.wecom_user_id / feishu_open_id / telegram_chat_id，只维护一次，
+// 不再在每条路由里重填。返回空表示负责人没配该通道身份，调用方按缺口记录。
+func (s *LeadNotifyService) leadNotifyOwnerIdentities(ctx context.Context, ownerIDs []string, channel string) []string {
+	if s.users == nil || len(ownerIDs) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ownerIDs))
+	seen := make(map[string]struct{}, len(ownerIDs))
+	for _, raw := range ownerIDs {
+		uid, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64)
+		if err != nil || uid == 0 {
+			continue
+		}
+		user, uerr := s.users.GetByID(ctx, uint(uid))
+		if uerr != nil || user == nil || user.Status != 1 || !user.Enabled {
+			continue
+		}
+		var identity string
+		switch normalizeLeadNotifyChannel(channel) {
+		case model.LeadNotifyChannelWeCom:
+			identity = strings.TrimSpace(user.WeComUserID)
+		case model.LeadNotifyChannelFeishu:
+			identity = strings.TrimSpace(user.FeishuOpenID)
+		case model.LeadNotifyChannelTelegram:
+			identity = strings.TrimSpace(user.TelegramChatID)
+		default:
+			identity = strconv.FormatUint(uint64(user.ID), 10)
+		}
+		if identity == "" {
+			continue
+		}
+		if _, ok := seen[identity]; ok {
+			continue
+		}
+		seen[identity] = struct{}{}
+		out = append(out, identity)
+	}
+	return out
 }
 
 func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) uint {

@@ -499,6 +499,10 @@ type CreateUserByAdminRequest struct {
 	Phone    string `json:"phone"`
 	Status   *int   `json:"status"`
 	Role     string `json:"role" binding:"required,oneof=admin user staff customer_service"`
+	// 通知标识：该员工在外部 IM 里的身份，线索通知按账号负责人的凭据投递。
+	WeComUserID    string `json:"wecom_user_id"`
+	FeishuOpenID   string `json:"feishu_open_id"`
+	TelegramChatID string `json:"telegram_chat_id"`
 }
 
 // CreateByAdmin admin 创建账号
@@ -552,14 +556,17 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 		status = *req.Status
 	}
 	user := &model.SystemUser{
-		Username: req.Username,
-		Password: req.Password,
-		Email:    req.Email,
-		Phone:    req.Phone,
-		RealName: realName,
-		Role:     req.Role,
-		Status:   status,
-		Enabled:  status == 1,
+		Username:       req.Username,
+		Password:       req.Password,
+		Email:          req.Email,
+		Phone:          req.Phone,
+		RealName:       realName,
+		Role:           req.Role,
+		Status:         status,
+		Enabled:        status == 1,
+		WeComUserID:    strings.TrimSpace(req.WeComUserID),
+		FeishuOpenID:   strings.TrimSpace(req.FeishuOpenID),
+		TelegramChatID: strings.TrimSpace(req.TelegramChatID),
 	}
 	if err := s.repo.Create(ctx, user); err != nil {
 		logger.Error(err, "CreateByAdmin 创建用户失败")
@@ -578,6 +585,10 @@ type UpdateUserByAdminRequest struct {
 	Phone    *string `json:"phone"`
 	Status   *int    `json:"status"`
 	Role     *string `json:"role"`
+	// 通知标识（指针语义：nil=不改，空串=显式清空该通道）。
+	WeComUserID    *string `json:"wecom_user_id"`
+	FeishuOpenID   *string `json:"feishu_open_id"`
+	TelegramChatID *string `json:"telegram_chat_id"`
 }
 
 // UpdateByAdmin admin 更新账号
@@ -652,6 +663,16 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 
 	if req.Phone != nil {
 		target.Phone = *req.Phone
+	}
+
+	if req.WeComUserID != nil {
+		target.WeComUserID = strings.TrimSpace(*req.WeComUserID)
+	}
+	if req.FeishuOpenID != nil {
+		target.FeishuOpenID = strings.TrimSpace(*req.FeishuOpenID)
+	}
+	if req.TelegramChatID != nil {
+		target.TelegramChatID = strings.TrimSpace(*req.TelegramChatID)
 	}
 
 	// status 与 enabled 必须同步：登录判定是 `Status != 1 || !Enabled`，

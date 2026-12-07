@@ -17,6 +17,10 @@ import (
 type LeadRuleTarget struct {
 	ChannelAccountID uint
 	ChannelID        uint
+	// AgentID 是账号绑定的线索发现智能体。规则优先取智能体自己的那份，
+	// 因为「线索发现智能体」页是配置关键词/语义词/规则描述的唯一可写入口；
+	// channel/account 两级只作为该智能体未配置时的回退（存量规则仍然生效）。
+	AgentID uint
 }
 
 var ErrLeadRuleNotFound = errors.New("未找到适用的线索发掘规则")
@@ -53,12 +57,12 @@ func (s *LeadRuleService) Save(ctx context.Context, m *model.LeadMiningRule) err
 	}
 	m.Scope = strings.ToLower(strings.TrimSpace(m.Scope))
 	switch m.Scope {
-	case "channel", "account":
+	case "agent", "channel", "account":
 		if m.ScopeID == 0 {
-			return errors.New("channel/account 粒度必须指定 scope_id")
+			return errors.New("agent/channel/account 粒度必须指定 scope_id")
 		}
 	default:
-		return errors.New("scope 仅支持 channel/account；全局兜底已移除")
+		return errors.New("scope 仅支持 agent/channel/account；全局兜底已移除")
 	}
 	if s == nil || s.repo == nil {
 		return ErrLeadRuleNotFound
@@ -212,7 +216,15 @@ func resolveRuleForTarget(ctx context.Context, repo LeadMiningRuleResolver, targ
 	candidates := make([]struct {
 		scope   string
 		scopeID uint
-	}, 0, 2)
+	}, 0, 3)
+	// agent 最优先：账号绑定哪个线索发现智能体，就取该智能体自己的规则。
+	// 这是唯一由「线索发现智能体」页维护的一份配置，避免与账号级再各存一份。
+	if target.AgentID > 0 {
+		candidates = append(candidates, struct {
+			scope   string
+			scopeID uint
+		}{"agent", target.AgentID})
+	}
 	if target.ChannelAccountID > 0 {
 		candidates = append(candidates, struct {
 			scope   string

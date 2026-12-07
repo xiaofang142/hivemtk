@@ -352,6 +352,7 @@ func (s *Service) processRuleTarget(ctx context.Context, hub *model.MessageHub) 
 	if scope, err := s.historyScope(ctx, hub); err == nil {
 		target.ChannelAccountID = scope.accountID
 		target.ChannelID = scope.channelID
+		target.AgentID = scope.leadMiningAgentID
 	}
 	return target
 }

@@ -82,8 +82,14 @@ func (j *leadReactDispatcherJudge) JudgeWithContext(ctx context.Context, jctx *L
 	}
 	var jd LeadJudgement
 	result, err := dispatcher.DispatchStructured(ctx, req, &jd)
+	// DispatchStructured 内部已做 extractJSON + json.Unmarshal(schema)：
+	// 它返回成功时 result.Content 就是抽取后的纯 JSON，jd 也已填充。
+	// 这里再拿 result.Content 走 ValidateJSONOutput 是重复校验，而且判的是
+	// 同一份已规整内容之外的原始文本——会把成功结果误判成「JSON 解析失败」
+	// （实测线上：模型带 markdown 代码块时全部判定失败，线索一条不出）。
+	// 只保留 finish_reason/空输出这类结构化结果本身覆盖不到的检查。
 	if err == nil && result != nil {
-		_, err = llm.CheckGenerateResult(llm.GenerateResult{Content: result.Content, FinishReason: result.FinishReason}, llm.ValidateJSONOutput)
+		_, err = llm.CheckGenerateResult(llm.GenerateResult{Content: result.Content, FinishReason: result.FinishReason})
 	}
 	if err != nil {
 		if capture != nil && capture.Status != "" {

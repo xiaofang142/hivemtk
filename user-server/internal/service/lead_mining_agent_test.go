@@ -45,18 +45,18 @@ func TestLeadMiningAgentService_UnavailableStoreFailsClosed(t *testing.T) {
 				{
 					name: "create",
 					call: func(t *testing.T) {
-						err := tt.svc.Create(ctx, &model.AIAgent{Name: "lead"})
-						if !errors.Is(err, errLeadMiningAgentStoreUnavailable) {
-							t.Fatalf("Create 无存储必须 fail-closed: err=%v", err)
+						got, err := tt.svc.Create(ctx, &LeadMiningAgentInput{Agent: &model.AIAgent{Name: "lead"}})
+						if got != nil || !errors.Is(err, errLeadMiningAgentStoreUnavailable) {
+							t.Fatalf("Create 无存储必须 fail-closed: got=%+v err=%v", got, err)
 						}
 					},
 				},
 				{
 					name: "update",
 					call: func(t *testing.T) {
-						err := tt.svc.Update(ctx, &model.AIAgent{ID: 1, Name: "lead"})
-						if !errors.Is(err, errLeadMiningAgentStoreUnavailable) {
-							t.Fatalf("Update 无存储必须 fail-closed: err=%v", err)
+						got, err := tt.svc.Update(ctx, &LeadMiningAgentInput{Agent: &model.AIAgent{ID: 1, Name: "lead"}})
+						if got != nil || !errors.Is(err, errLeadMiningAgentStoreUnavailable) {
+							t.Fatalf("Update 无存储必须 fail-closed: got=%+v err=%v", got, err)
 						}
 					},
 				},

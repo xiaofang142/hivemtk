@@ -23,17 +23,43 @@ func NewLeadMiningAgentController(svc *service.LeadMiningAgentService) *LeadMini
 }
 
 // leadMiningAgentRequest 线索发现智能体入参（写在 controller 内，避免冗余 _dto.go 文件）。
+//
+// 关键词 / 语义关键词 / 规则描述落 lead_mining_rules 的 agent 粒度行，不落 ai_agents：
+// 它们是「这个智能体怎么判线索」的规则，检测链路按 scope 直接查，与人格字段结构不同。
 type leadMiningAgentRequest struct {
-	ID           uint   `json:"id"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Avatar       string `json:"avatar"`
-	AgentMode    string `json:"agent_mode"`
-	Persona      string `json:"persona"`
-	SystemPrompt string `json:"system_prompt"`
-	Greeting     string `json:"greeting"`
-	LLMModel     string `json:"llm_model"`
-	Status       int    `json:"status"`
+	ID                uint     `json:"id"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description"`
+	Avatar            string   `json:"avatar"`
+	AgentMode         string   `json:"agent_mode"`
+	Persona           string   `json:"persona"`
+	SystemPrompt      string   `json:"system_prompt"`
+	Greeting          string   `json:"greeting"`
+	LLMModel          string   `json:"llm_model"`
+	Status            int      `json:"status"`
+	Keywords          []string `json:"keywords"`
+	SemanticKeywords  []string `json:"semantic_keywords"`
+	SystemDescription string   `json:"system_description"`
+	RuleEnabled       *bool    `json:"rule_enabled"`
+}
+
+// toServiceInput 把入参折成 service 的输入结构；controller 只做字段搬运。
+func (r *leadMiningAgentRequest) toServiceInput() *service.LeadMiningAgentInput {
+	ruleEnabled := true
+	if r.RuleEnabled != nil {
+		ruleEnabled = *r.RuleEnabled
+	}
+	return &service.LeadMiningAgentInput{
+		Agent: &model.AIAgent{
+			ID: r.ID, Name: r.Name, Description: r.Description, Avatar: r.Avatar,
+			AgentMode: r.AgentMode, Persona: r.Persona, SystemPrompt: r.SystemPrompt,
+			Greeting: r.Greeting, LLMModel: r.LLMModel, Status: r.Status,
+		},
+		Keywords:          r.Keywords,
+		SemanticKeywords:  r.SemanticKeywords,
+		SystemDescription: r.SystemDescription,
+		RuleEnabled:       ruleEnabled,
+	}
 }
 
 func (c *LeadMiningAgentController) List(ctx *gin.Context) {
@@ -51,7 +77,7 @@ func (c *LeadMiningAgentController) Get(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "智能体ID非法")
 		return
 	}
-	a, err := c.svc.Get(ctx.Request.Context(), uint(id))
+	a, err := c.svc.GetDetail(ctx.Request.Context(), uint(id))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取线索发现智能体失败")
 		return
@@ -73,16 +99,12 @@ func (c *LeadMiningAgentController) Create(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "名称不能为空")
 		return
 	}
-	a := &model.AIAgent{
-		Name: req.Name, Description: req.Description, Avatar: req.Avatar,
-		AgentMode: req.AgentMode, Persona: req.Persona, SystemPrompt: req.SystemPrompt,
-		Greeting: req.Greeting, LLMModel: req.LLMModel, Status: req.Status,
-	}
-	if err := c.svc.Create(ctx.Request.Context(), a); err != nil {
+	view, err := c.svc.Create(ctx.Request.Context(), req.toServiceInput())
+	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, "新增线索发现智能体失败："+err.Error())
 		return
 	}
-	response.Success(ctx, a, "ok")
+	response.Success(ctx, view, "ok")
 }
 
 func (c *LeadMiningAgentController) Update(ctx *gin.Context) {
@@ -100,16 +122,13 @@ func (c *LeadMiningAgentController) Update(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "名称不能为空")
 		return
 	}
-	a := &model.AIAgent{
-		ID: uint(id), Name: req.Name, Description: req.Description, Avatar: req.Avatar,
-		AgentMode: req.AgentMode, Persona: req.Persona, SystemPrompt: req.SystemPrompt,
-		Greeting: req.Greeting, LLMModel: req.LLMModel, Status: req.Status,
-	}
-	if err := c.svc.Update(ctx.Request.Context(), a); err != nil {
+	req.ID = uint(id)
+	view, err := c.svc.Update(ctx.Request.Context(), req.toServiceInput())
+	if err != nil {
 		response.Error(ctx, http.StatusBadRequest, "修改线索发现智能体失败："+err.Error())
 		return
 	}
-	response.Success(ctx, a, "ok")
+	response.Success(ctx, view, "ok")
 }
 
 func (c *LeadMiningAgentController) Delete(ctx *gin.Context) {
