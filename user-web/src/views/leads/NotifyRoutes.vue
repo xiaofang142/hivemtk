@@ -170,6 +170,9 @@
             <el-checkbox label="feishu">
               飞书
             </el-checkbox>
+            <el-checkbox label="wecom">
+              企业微信
+            </el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item :label="t('leadNotifyConfig.deliveryTargetLabel')">

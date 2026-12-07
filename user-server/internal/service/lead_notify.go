@@ -256,7 +256,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					lastErr = err
 				}
 			}
-		case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu:
+		case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
 			target := strings.TrimSpace(route.Target)
 			targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
 			if target == "" || targetErr != nil {
