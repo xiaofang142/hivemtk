@@ -79,6 +79,32 @@
           show-overflow-tooltip
         />
         <el-table-column
+          label="就绪"
+          min-width="200"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-if="!row.readiness_gaps || row.readiness_gaps.length === 0"
+              type="success"
+              size="small"
+            >
+              可投递
+            </el-tag>
+            <el-tooltip
+              v-else
+              :content="row.readiness_gaps.join('；')"
+              placement="top"
+            >
+              <el-tag
+                type="warning"
+                size="small"
+              >
+                有 {{ row.readiness_gaps.length }} 处缺口
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column
           label="操作"
           width="90"
         >

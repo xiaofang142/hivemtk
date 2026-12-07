@@ -86,12 +86,15 @@ func (c *LeadController) DeleteRule(ctx *gin.Context) {
 }
 
 func (c *LeadController) ListNotifyRoutes(ctx *gin.Context) {
-	items, err := c.routes.List(ctx.Request.Context(), ctx.Query("channel"), ctx.Query("account_id"))
+	views, err := c.routes.ListWithReadiness(ctx.Request.Context(), ctx.Query("channel"), ctx.Query("account_id"))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取通知路由失败")
 		return
 	}
-	response.Success(ctx, items, "ok")
+	if views == nil {
+		views = []service.NotifyRouteView{}
+	}
+	response.Success(ctx, views, "ok")
 }
 
 func (c *LeadController) CreateNotifyRoute(ctx *gin.Context) {
