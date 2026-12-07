@@ -395,6 +395,11 @@ func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event
 	if !decision.Enabled || decision.Account == nil {
 		return
 	}
+	// 停机开关：关闭线索发掘时不再给新消息打 analysis_eligible，避免继续堆积
+	// 无人消费的收据。消息本身照常落库，不影响收件箱与会话。
+	if leadMiningDisabled() {
+		return
+	}
 	hub.Extra["analysis_eligible"] = true
 	hub.Extra["analysis_account_id"] = strconv.FormatUint(uint64(decision.Account.ID), 10)
 }

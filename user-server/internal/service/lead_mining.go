@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"runtime/debug"
 	"sort"
 	"strconv"
@@ -149,6 +150,14 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	}
 	s.sharedContextReader = repository.NewConversationContextRepository()
 	singleton = s
+	// LEAD_MINING_DISABLED=1 时整条线索发掘链路停机：不启 worker、不跑 recovery 扫描。
+	// 用于「线路本身要保留、但暂时不想让它继续消化积压」的场景（如上游 LLM 通道
+	// 吞吐不足导致周期长期跑不完）。关掉后新消息仍正常落库，只是不再标记/领取
+	// analysis_eligible 收据，历史 pending/frozen 也保持原状，重新打开即可续跑。
+	if leadMiningDisabled() {
+		logger.Warnf("[lead-mining] LEAD_MINING_DISABLED 已设置，线索发掘 worker 与 recovery 扫描均不启动")
+		return s
+	}
 	for i := 0; i < s.workers; i++ {
 		s.wg.Add(1)
 		utils.SafeGo(ctx, "lead-mining.worker", s.worker)
@@ -590,4 +599,11 @@ func GetLeadMiningQualityStats(ctx context.Context, days int) (map[string]any, e
 
 func GetLeadMiningQualityStatsScoped(ctx context.Context, accounts []string, days int) (map[string]any, error) {
 	return repository.NewLeadMiningJudgementRepository().GetQualityStatsScoped(ctx, accounts, days)
+}
+
+// leadMiningDisabled 报告线索发掘是否被显式停机（LEAD_MINING_DISABLED=1/true）。
+// 停机时：不启 worker/recovery、新消息不再打 analysis_eligible、历史收据保持原状。
+func leadMiningDisabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("LEAD_MINING_DISABLED")))
+	return v == "1" || v == "true"
 }
