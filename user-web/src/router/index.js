@@ -97,7 +97,6 @@ const moduleNames = [
   "geoTools",
   "analytics",
   "bridgeToken",
-  "leadMining",
   "channels",
   "crm",
   "leads",
@@ -111,6 +110,7 @@ const moduleNames = [
   "kbConnector",
   "mcpCredential",
   "observabilityDashboard",
+  "messageJourney",
   "templateMarket",
   // 功能模块市场 + 商户注册（模块化改造）
   "moduleMarket",
@@ -219,7 +219,6 @@ const pathToModule = {
   'geo': 'geoTools',
   'bridge': 'bridgeToken',
   'token': 'bridgeToken',
-  'lead-mining': 'leadMining',
   'browser-automation': 'browserAutomation',
   'kb': 'kbConnector',
   'mcp': 'mcpCredential',
