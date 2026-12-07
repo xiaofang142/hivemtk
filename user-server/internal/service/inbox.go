@@ -3,6 +3,10 @@ package service
 import (
 	"context"
 
+	"crypto/sha256"
+
+	"encoding/hex"
+
 	"errors"
 
 	"fmt"
@@ -91,28 +95,53 @@ const (
 	InboxFromAI = "ai"
 )
 
+// inboxCustomerIDMaxLen 与 inbox_conversations.customer_id 的 varchar(64) 对齐
+// （v3.22.0 把全库 customer_id 收敛为 64，schema 不再单独放宽）。
+const inboxCustomerIDMaxLen = 64
+
+// inboxCustomerIDDigestLen 是折叠后缀里保留的十六进制摘要字符数：
+// 16 字符（64 bit）足以区分同前缀的不同客户，同时给原文前缀留 47 字符。
+const inboxCustomerIDDigestLen = 16
+
+// normalizeInboxCustomerID 把超出列宽的客户标识折叠成稳定摘要。
+//
+// 抖音单聊的对方标识是 sec_uid（76 字符），直接写 varchar(64) 会在首条消息
+// 入库时 22001，ingest 逐条回 INGRESS_FAILED，客户消息永远进不来、后台也看不到
+// 该会话。这里做的是「稳定折叠」而不是截断：前缀 + 原文摘要，同一个标识每次映射
+// 到同一个值（会话聚合不串），不同标识不会因为前 64 字符相同而合并。
+func normalizeInboxCustomerID(id string) string {
+	if len(id) <= inboxCustomerIDMaxLen {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	// 摘要后缀固定 inboxCustomerIDDigestLen 个十六进制字符：留够区分度，
+	// 又保证前缀部分至少还有余量，64 字符内一定放得下「前 len(suffix) 的负值」分支。
+	suffix := "#" + hex.EncodeToString(sum[:])[:inboxCustomerIDDigestLen]
+	return id[:inboxCustomerIDMaxLen-len(suffix)] + suffix
+}
+
 func inboxCustomerID(msg *model.MessageHub) string {
 	if msg == nil {
 		return ""
 	}
 	if msg.IsGroup && msg.ConversationID != "" {
-		return msg.ConversationID
+		return normalizeInboxCustomerID(msg.ConversationID)
 	}
 	if msg.ConversationID != "" {
 		if msg.SenderID != "" && strings.HasPrefix(msg.SenderID, msg.ConversationID+" ") {
-			return msg.ConversationID
+			return normalizeInboxCustomerID(msg.ConversationID)
 		}
 		if msg.ReceiverID != "" && strings.HasPrefix(msg.ReceiverID, msg.ConversationID+" ") {
-			return msg.ConversationID
+			return normalizeInboxCustomerID(msg.ConversationID)
 		}
 	}
 	if msg.Direction == "outbound" {
 		if msg.ReceiverID != "" {
-			return msg.ReceiverID
+			return normalizeInboxCustomerID(msg.ReceiverID)
 		}
-		return msg.SenderID
+		return normalizeInboxCustomerID(msg.SenderID)
 	}
-	return msg.SenderID
+	return normalizeInboxCustomerID(msg.SenderID)
 }
 
 func inboxCustomerName(msg *model.MessageHub) string {
