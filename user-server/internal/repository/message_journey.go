@@ -171,11 +171,14 @@ func (r *messageJourneyRepo) DiscoverySummary(ctx context.Context, since time.Ti
 	//   2) 周期 failed 的 abandoned_reason：判定跑过但失败了（真实故障）。
 	// 只读其中一处都会漏掉另一半，把「排队中」和「跑失败」混成一个数。
 	var backlogRows []model.JourneyReasonCount
+	// 排序必须用聚合表达式，不能写 `ORDER BY count`：count 在这里既是列别名
+	// 又是 SQL 关键字，PostgreSQL 的解析在部分上下文会失败，而 GORM 的 Scan
+	// 会把错误吞成空结果 —— 表现为「明明有 3900 条积压，看板显示 0」。
 	receiptErr := q.Table("lead_analysis_receipts").
 		Select(`state AS reason, COUNT(*) AS count`).
 		Where("state IN ('pending','frozen')").
 		Group("state").
-		Order("count DESC").
+		Order("COUNT(*) DESC").
 		Scan(&backlogRows).Error
 	if receiptErr != nil {
 		backlogRows = nil
@@ -185,7 +188,7 @@ func (r *messageJourneyRepo) DiscoverySummary(ctx context.Context, since time.Ti
 		Select(`COALESCE(NULLIF(result_json->>'abandoned_reason',''), 'unknown') AS reason, COUNT(*) AS count`).
 		Where("status = 'failed'").
 		Group("reason").
-		Order("count DESC").
+		Order("COUNT(*) DESC").
 		Limit(5).
 		Scan(&abandonedRows).Error
 	if abandonedErr != nil {

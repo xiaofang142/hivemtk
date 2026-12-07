@@ -125,3 +125,24 @@ func TestJourneyWindow_BoundsAndDefault(t *testing.T) {
 		t.Fatal("窗口边界被改动：过短样本不稳、过长会把已修好的故障留在面板上")
 	}
 }
+
+// 积压必须进 stuck，而且判定要如实降级：线上曾因聚合排序用 `ORDER BY count`
+// （count 既是别名又是关键字）导致 Scan 吞错返回空，3900 条积压显示成 0。
+func TestJourneyStage_DiscoveryBacklogIsNeverSilentlyZero(t *testing.T) {
+	stage := buildDiscoveryStage(5000, 52, 0, 3910, 15, []model.JourneyReasonCount{
+		{Reason: "pending", Count: 3628},
+		{Reason: "frozen", Count: 282},
+	})
+	if stage.Stuck != 3910 {
+		t.Fatalf("积压条数必须如实透出，实际 %d", stage.Stuck)
+	}
+	if stage.Status != model.JourneyStageStatusDegraded {
+		t.Fatalf("有判定产出但积压严重应判 degraded，实际 %s", stage.Status)
+	}
+	joined := strings.Join(stage.Gaps, " ")
+	for _, want := range []string{"已入队未开始判定", "证据冻结"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("缺口缺少 %q，实际 %q", want, joined)
+		}
+	}
+}
