@@ -137,6 +137,17 @@ func outboundContentIsFragment(existing, candidate string) bool {
 	if len(rc) >= len(re) && string(rc[:len(re)]) == normExisting {
 		return true
 	}
+	// 客户端实际形态：截一段原文前缀，再在后面拼上乱序尾巴（"…按 SOP 自动 按SOP"）。
+	// 这种既不是纯前缀也不是纯重排，但它与原文共享一段足够长的前缀——用前缀重合度
+	// 兜住：取较短一方前 60% 作为探针，若该探针完整出现在另一方的开头即为碎片。
+	short, long := rc, re
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	probeLen := len(short) * 3 / 5
+	if probeLen >= leadNotifyFragmentMinRunes && probeLen <= len(long) && string(long[:probeLen]) == string(short[:probeLen]) {
+		return true
+	}
 	return false
 }
 

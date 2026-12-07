@@ -40,3 +40,23 @@ func TestOutboundFragmentDetection_ShortTextExempt(t *testing.T) {
 		t.Fatalf("短文本不应判为碎片（阈值 %d 字）", leadNotifyFragmentMinRunes)
 	}
 }
+
+// TestOutboundFragmentDetection_PrefixPlusGarbage 守卫线上实际形态：客户端截一段
+// 原文前缀后再拼乱序尾巴（"…按 SOP 自动 按SOP"），既非纯前缀也非纯重排。
+func TestOutboundFragmentDetection_PrefixPlusGarbage(t *testing.T) {
+	base := "AI 智能体帮你 7×24 接待客户：挂你的知识库答题 自动识别客户意向 按 SOP 自动跟进 你想让它先接待哪个渠道的私信？"
+	corrupt := "AI 智能体帮你 7×24 接待客户：挂你的知识库答题 自动识别客户意向 按 SOP 自动 按SOP"
+	if !outboundContentIsFragment(base, corrupt) {
+		t.Fatalf("前缀+乱码尾巴形态未被识别为碎片: %q", corrupt)
+	}
+}
+
+// TestOutboundFragmentDetection_NoFalsePositiveOnSharedPrefix 两段不同的话偶然共享
+// 开头几个字不能被误杀（要求探针长度达到阈值且占多数）。
+func TestOutboundFragmentDetection_NoFalsePositiveOnSharedPrefix(t *testing.T) {
+	a := "好的，我这边已经帮您登记了需求，稍后会有同事联系您确认细节"
+	b := "好的，请问您方便留一个电话吗？我们安排顾问跟您对接具体方案"
+	if outboundContentIsFragment(a, b) {
+		t.Fatal("共享开场白的两个不同回复不应判为碎片")
+	}
+}
