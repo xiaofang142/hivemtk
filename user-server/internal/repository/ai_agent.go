@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -72,7 +73,8 @@ func (r *AIAgentRepository) GetByCode(ctx context.Context, code string) (*model.
 
 // List 列表查询（支持类型/状态/关键字筛选）
 func (r *AIAgentRepository) List(ctx context.Context, agentType string, status int, keyword string) ([]*model.AIAgent, error) {
-	q := r.db.WithContext(ctx).Model(&model.AIAgent{})
+	q := r.db.WithContext(ctx).Model(&model.AIAgent{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if agentType != "" {
 		q = q.Where("agent_type = ?", agentType)
 	}
@@ -93,7 +95,9 @@ func (r *AIAgentRepository) List(ctx context.Context, agentType string, status i
 // ListEnabled 获取所有启用的智能体
 func (r *AIAgentRepository) ListEnabled(ctx context.Context) ([]*model.AIAgent, error) {
 	var list []*model.AIAgent
-	if err := r.db.WithContext(ctx).Where("status = ?", 1).Order("id DESC").
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("status = ?", 1).Order("id DESC").
 		Limit(aiAgentListLimit).Find(&list).Error; err != nil {
 		return nil, err
 	}

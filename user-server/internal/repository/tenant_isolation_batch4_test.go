@@ -1,0 +1,207 @@
+package repository
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+)
+
+func setupTenantDB(t *testing.T) {
+	t.Helper()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() {
+		tenant.ResetRegistryForTest()
+		tenant.SetMode(tenant.ModeOff)
+	})
+}
+
+// community_groups：租户1 22 条，接口返回 26（泄漏 4）。
+func TestCommunityRepository_GetGroups_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.CommunityGroup{})
+	repo := NewCommunityRepository(db)
+	ctxA := tenant.WithTenantID(context.Background(), 711)
+	ctxB := tenant.WithTenantID(context.Background(), 712)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.CommunityGroup{
+			ID: "own-g" + strconv.Itoa(i), Name: "本租户群" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if err := db.WithContext(ctxB).Create(&model.CommunityGroup{
+			ID: "oth-g" + strconv.Itoa(i), Name: "他租户群" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	list, total, err := repo.GetGroups(ctxA, 1, 20, "")
+	if err != nil {
+		t.Fatalf("GetGroups: %v", err)
+	}
+	if total != 2 || len(list) != 2 {
+		t.Fatalf("total=%d rows=%d, want 2（本租户 2 群，他租户 5 群不应出现）", total, len(list))
+	}
+	for _, g := range list {
+		if g.TenantID != 711 {
+			t.Fatalf("串租户：tenant_id=%d name=%s", g.TenantID, g.Name)
+		}
+	}
+}
+
+// intent_records：租户1 986 条，接口返回 990（泄漏 4）。
+func TestIntentRecordRepository_ListPaged_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.IntentRecord{})
+	repo := NewIntentRecordRepository()
+	ctxA := tenant.WithTenantID(context.Background(), 721)
+	ctxB := tenant.WithTenantID(context.Background(), 722)
+
+	for i := 0; i < 3; i++ {
+		if err := db.WithContext(ctxA).Create(&model.IntentRecord{
+			SessionID: "own-sess-" + strconv.Itoa(i), CustomerID: "own-" + strconv.Itoa(i), RawText: "本租户原文", IntentType: "query",
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 7; i++ {
+		if err := db.WithContext(ctxB).Create(&model.IntentRecord{
+			SessionID: "oth-sess-" + strconv.Itoa(i), CustomerID: "oth-" + strconv.Itoa(i), RawText: "他租户原文", IntentType: "query",
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	list, total, err := repo.ListPaged(ctxA, "", "", 1, 20)
+	if err != nil {
+		t.Fatalf("ListPaged: %v", err)
+	}
+	if total != 3 || len(list) != 3 {
+		t.Fatalf("total=%d rows=%d, want 3", total, len(list))
+	}
+	for _, r := range list {
+		if r.TenantID != 721 {
+			t.Fatalf("串租户：tenant_id=%d customer=%s", r.TenantID, r.CustomerID)
+		}
+	}
+}
+
+// ai_agents：租户1 22 条，接口返回 23（泄漏 1）。
+func TestAIAgentRepository_List_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.AIAgent{})
+	repo := NewAIAgentRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), 731)
+	ctxB := tenant.WithTenantID(context.Background(), 732)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.AIAgent{
+			Name: "本租户智能体" + strconv.Itoa(i), AgentCode: "own-code-" + strconv.Itoa(i), Status: 1,
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if err := db.WithContext(ctxB).Create(&model.AIAgent{
+			Name: "他租户智能体" + strconv.Itoa(i), AgentCode: "oth-code-" + strconv.Itoa(i), Status: 1,
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	list, err := repo.List(ctxA, "", -1, "")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("List=%d, want 2", len(list))
+	}
+	for _, a := range list {
+		if a.TenantID != 731 {
+			t.Fatalf("串租户：tenant_id=%d name=%s", a.TenantID, a.Name)
+		}
+	}
+}
+
+// feishu_accounts：租户1 16 条，接口返回 18（泄漏 2）；同模式四个账号仓储。
+func TestFeishuAccountRepository_GetAll_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.FeishuAccount{})
+	repo := NewFeishuAccountRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), 741)
+	ctxB := tenant.WithTenantID(context.Background(), 742)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.FeishuAccount{
+			AppID: "own-app-" + strconv.Itoa(i), AppSecret: "s",
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if err := db.WithContext(ctxB).Create(&model.FeishuAccount{
+			AppID: "oth-app-" + strconv.Itoa(i), AppSecret: "s",
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	accs, err := repo.GetAll(ctxA)
+	if err != nil {
+		t.Fatalf("GetAll: %v", err)
+	}
+	if len(accs) != 2 {
+		t.Fatalf("GetAll=%d, want 2（本租户 2 个账号，他租户 3 个不应出现）", len(accs))
+	}
+	for _, a := range accs {
+		if a.TenantID != 741 {
+			t.Fatalf("串租户：tenant_id=%d app_id=%s", a.TenantID, a.AppID)
+		}
+	}
+}
+
+// inbox_conversations：租户1 343 条，接口返回 345（泄漏 2）。
+func TestInboxConversationRepository_ListByQuery_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.InboxConversation{})
+	repo := NewInboxConversationRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), 751)
+	ctxB := tenant.WithTenantID(context.Background(), 752)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.InboxConversation{
+			Platform: "wecom", AccountID: "own-acc-" + strconv.Itoa(i),
+			CustomerID: "own-cust-" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if err := db.WithContext(ctxB).Create(&model.InboxConversation{
+			Platform: "wecom", AccountID: "oth-acc-" + strconv.Itoa(i),
+			CustomerID: "oth-cust-" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	list, total, err := repo.ListByQuery(ctxA, InboxConversationQuery{Page: 1, PageSize: 20})
+	if err != nil {
+		t.Fatalf("ListByQuery: %v", err)
+	}
+	if total != 2 || len(list) != 2 {
+		t.Fatalf("total=%d rows=%d, want 2", total, len(list))
+	}
+	for _, c := range list {
+		if c.TenantID != 751 {
+			t.Fatalf("串租户：tenant_id=%d customer=%s", c.TenantID, c.CustomerID)
+		}
+	}
+}
