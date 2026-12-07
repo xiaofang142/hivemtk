@@ -18,6 +18,10 @@ import (
 	"hivemtk-user/internal/websocket"
 )
 
+// errInboundFragmentDropped 表示本次出站正文被判为碎片而主动丢弃。
+// 调用方应把它当成"已处理且无需重试"，不能当失败上抛。
+var errInboundFragmentDropped = errors.New("inbound: outbound content fragment dropped")
+
 func (s *InboxIngressService) persistMessage(ctx context.Context, event *model.MessageEvent) error {
 	return s.persistMessageWithLeadEligibility(ctx, event, false)
 }
@@ -79,6 +83,23 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 
 	if direction == "outbound" && event.ConversationID != "" && (event.ReceiverID == "" || event.ReceiverID == event.SenderID) {
 		event.ReceiverID = event.ConversationID
+	}
+	// 出站正文完整性闸（主路径）：客户端回读自己气泡时可能把长消息切成多条碎片
+	// 上报，每片以 mh:<hash>#1 声称独立消息绕过去重。这里在落库前判定碎片并丢弃。
+	// 注意必须在 HandleIngressMessage → persistMessage → 本函数这条主路径上拦，
+	// 改 persistHistoryMessageWithStatus 只覆盖 history 回填分支，拦不住实时消息。
+	if direction == "outbound" && event.Content != "" && s.isOutboundFragmentOfRecent(ctx, event, event.Content) {
+		logger.Ctx(ctx).Info().
+			Str("channel", event.Channel).
+			Str("conv_id", event.ConversationID).
+			Str("event_id", event.EventID).
+			Int("runes", utf8.RuneCountInString(event.Content)).
+			Msg("[Inbox] 丢弃出站碎片：与近期出站正文互为包含/重排关系")
+		if event.Extra == nil {
+			event.Extra = map[string]any{}
+		}
+		event.Extra["fragment_dropped"] = true
+		return errInboundFragmentDropped
 	}
 	notice := IsPlatformSystemNotice(event.Content)
 	if notice {
