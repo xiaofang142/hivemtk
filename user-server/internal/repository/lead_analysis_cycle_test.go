@@ -357,3 +357,30 @@ func TestLeadAnalysisCycle_RecoveryPassFreezesUpperBound(t *testing.T) {
 	_, err = paged.RecoveryPage(ctx, 0, 40, 2)
 	require.ErrorIs(t, err, ErrLeadAnalysisIdentity)
 }
+
+// 老积压不能把新消息饿死：内存队列满时 Enqueue 会丢新消息，恢复扫描若只从
+// 最老一条往前推，新消息永远轮不到（线上实测 3081 条积压时，新发的抖音消息
+// 始终拿不到分析收据：AI 回复有了、线索却永远不产出）。
+// RecoveryLatest 必须把最新一批待分析消息交出来，与 RecoveryPage（从老往前）
+// 配合，让「新」和「旧」两条路径都往前走。
+func TestLeadAnalysisCycle_RecoveryLatestFeedsNewestFirst(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{100, 200, 300, 400} {
+		leadCycleMessage(t, database, ctx, id)
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	system := tenant.WithSystemScope(context.Background())
+	latest, err := repo.RecoveryLatest(system, 2)
+	require.NoError(t, err)
+	require.Len(t, latest, 2)
+	if latest[0].ID != 400 || latest[1].ID != 300 {
+		t.Fatalf("最新优先必须是 400、300，实际 %d、%d", latest[0].ID, latest[1].ID)
+	}
+	// 与最老优先互不干扰：RecoveryPage 仍从 100 开始。
+	oldest, err := repo.RecoveryPage(system, 0, 400, 2)
+	require.NoError(t, err)
+	require.Len(t, oldest, 2)
+	if oldest[0].ID != 100 {
+		t.Fatalf("回填路径必须从最老开始，实际 %d", oldest[0].ID)
+	}
+}

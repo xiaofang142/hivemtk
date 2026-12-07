@@ -50,6 +50,20 @@ func (s *Service) recoverLeadLoop(ctx context.Context) {
 			return
 		}
 		var err error
+		// 每轮先补最新，再回填存量：
+		// 内存队列满时 Enqueue 会丢新消息，若恢复扫描只从最老积压往前推，
+		// 新消息会被老积压无限期饿死（线上实测 3081 条积压时，
+		// 新发的抖音消息始终拿不到分析收据，AI 回复有了但线索永远不产出）。
+		if latest, lerr := s.cycleRepo.RecoveryLatest(system, 64); lerr == nil {
+			for _, hub := range latest {
+				select {
+				case s.queue <- &model.MessageHub{ID: hub.ID}:
+				default:
+				}
+			}
+		} else if err == nil {
+			err = lerr
+		}
 		if ceiling == 0 {
 			ceiling, err = s.cycleRepo.RecoveryCeiling(system)
 		}

@@ -48,6 +48,7 @@ type LeadAnalysisCycleRepository interface {
 	RecoverableAfter(ctx context.Context, afterHubID uint, limit int) ([]model.MessageHub, error)
 	RecoveryCeiling(ctx context.Context) (uint, error)
 	RecoveryPage(ctx context.Context, afterHubID, throughHubID uint, limit int) ([]model.MessageHub, error)
+	RecoveryLatest(ctx context.Context, limit int) ([]model.MessageHub, error)
 	PendingEffects(ctx context.Context, identity LeadAnalysisIdentity) ([]model.LeadAnalysisCycle, error)
 	ApplyEffect(ctx context.Context, identity LeadAnalysisIdentity, cycleID, name string, fn func(context.Context) error) error
 	FinishEffects(ctx context.Context, identity LeadAnalysisIdentity, cycleID string, names []string) error
@@ -325,6 +326,23 @@ func (r *leadAnalysisCycleRepo) RecoveryPage(ctx context.Context, afterHubID, th
 	var rows []model.MessageHub
 	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ? AND message_hub.id > ? AND message_hub.id <= ?", 0, afterHubID, throughHubID).
 		Select("message_hub.*").Order("message_hub.id ASC").Limit(limit).Find(&rows).Error
+	return rows, err
+}
+
+// RecoveryLatest 取最近的一批待分析消息（id 降序）。
+//
+// 与 RecoveryPage 的分工：后者从最老的积压往前推，保证存量最终被消化；
+// 本函数保证「刚进来的消息先被处理」——队列满时新消息会被 Enqueue 丢弃，
+// 若恢复扫描也只从最老往前推，一条老积压就能把新消息无限期饿死
+// （线上实测：3081 条积压时，新发的抖音消息始终拿不到分析收据）。
+// 两者交替执行：每轮先补最新，再回填存量。
+func (r *leadAnalysisCycleRepo) RecoveryLatest(ctx context.Context, limit int) ([]model.MessageHub, error) {
+	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
+		return nil, ErrLeadAnalysisIdentity
+	}
+	var rows []model.MessageHub
+	err := r.recoveryQuery(ctx).Where("message_hub.tenant_id > ?", 0).
+		Select("message_hub.*").Order("message_hub.id DESC").Limit(limit).Find(&rows).Error
 	return rows, err
 }
 
