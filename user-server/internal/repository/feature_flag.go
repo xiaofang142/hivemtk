@@ -88,7 +88,8 @@ func (r *featureFlagRepo) GetByKey(ctx context.Context, key string) (*model.Feat
 func (r *featureFlagRepo) List(ctx context.Context, page, pageSize int) ([]model.FeatureFlag, int64, error) {
 	var list []model.FeatureFlag
 	var total int64
-	q := r.db.WithContext(ctx).Model(&model.FeatureFlag{})
+	q := r.db.WithContext(ctx).Model(&model.FeatureFlag{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}

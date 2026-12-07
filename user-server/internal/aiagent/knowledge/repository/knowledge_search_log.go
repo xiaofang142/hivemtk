@@ -4,6 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/aiagent/knowledge/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/reporting"
 	"strings"
@@ -51,7 +52,8 @@ func (r *KnowledgeSearchLogRepository) List(ctx context.Context, filter SearchLo
 	if filter.PageSize < 1 {
 		filter.PageSize = 20
 	}
-	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{})
+	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if filter.ProductID != "" {
 		q = q.Where("product_id = ?", filter.ProductID)
 	}
@@ -100,6 +102,7 @@ func (r *KnowledgeSearchLogRepository) GetQualityStats(ctx context.Context, prod
 	}
 	var result Result
 	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Select("COUNT(*) as total, SUM(CASE WHEN hit = 1 THEN 1 ELSE 0 END) as hit, AVG(avg_score) as avg_score, MAX(max_score) as max_score, MIN(min_score) as min_score, AVG(latency_ms) as avg_latency").
 		Where("created_at BETWEEN ? AND ?", start, end)
 	if productID != "" {
@@ -149,6 +152,7 @@ func (r *KnowledgeSearchLogRepository) GetHotQueries(ctx context.Context, produc
 	}
 	var results []Result
 	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Select("query_hash, MAX(query) as query, COUNT(*) as count, AVG(avg_score) as avg_score, SUM(CASE WHEN hit=1 THEN 1 ELSE 0 END) as hit").
 		Where("created_at >= ? AND query IS NOT NULL AND query_hash IS NOT NULL", start).
 		Group("query_hash").
@@ -202,6 +206,7 @@ func (r *KnowledgeSearchLogRepository) GetScoreHistogram(ctx context.Context, pr
 	for _, b := range buckets {
 		var count int64
 		q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 			Where("created_at >= ? AND max_score >= ? AND max_score < ?", start, b.Min, b.Max)
 		if productID != "" {
 			q = q.Where("product_id = ?", productID)
@@ -218,7 +223,8 @@ func (r *KnowledgeSearchLogRepository) GetScoreHistogram(ctx context.Context, pr
 func (r *KnowledgeSearchLogRepository) TodayCount(ctx context.Context) (int64, error) {
 	var count int64
 	today := timeutil.BusinessToday()
-	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).Where("created_at >= ?", today)
+	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).Where("created_at >= ?", today)
 	if err := q.Count(&count).Error; err != nil {
 		return 0, err
 	}
@@ -231,7 +237,8 @@ func (r *KnowledgeSearchLogRepository) TodayCount(ctx context.Context) (int64, e
 // 当天没有检索时 KPI 显示 0，而下方「检索质量」的 30 天总数却是 42，自相矛盾。
 func (r *KnowledgeSearchLogRepository) TotalCount(ctx context.Context, productID string) (int64, error) {
 	var count int64
-	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{})
+	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if strings.TrimSpace(productID) != "" {
 		q = q.Where("product_id = ?", productID)
 	}
@@ -257,6 +264,7 @@ func (r *KnowledgeSearchLogRepository) SearchTrend(ctx context.Context, productI
 	}
 	var results []Result
 	q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 		Select("DATE(created_at) as day, COUNT(*) as count").
 		Where("created_at >= ?", start).
 		Group("DATE(created_at)")

@@ -45,7 +45,9 @@ func (r *QuickReplyRepository) GetByID(ctx context.Context, id uint) (*model.Qui
 
 func (r *QuickReplyRepository) GetByMerchant(ctx context.Context, category string) ([]*model.QuickReply, error) {
 	var replies []*model.QuickReply
-	query := r.db.WithContext(ctx).Where("is_public = ?", true)
+	query := r.db.WithContext(ctx).Model(&model.QuickReply{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("is_public = ?", true)
 	if category != "" {
 		query = query.Where("category = ?", category)
 	}

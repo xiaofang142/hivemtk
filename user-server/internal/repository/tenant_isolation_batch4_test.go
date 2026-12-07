@@ -266,6 +266,20 @@ func TestQuickReplyRepository_GetCategories_IsolatesTenant(t *testing.T) {
 		}
 	}
 
+	// GetByMerchant 才是列表接口（GetCategories 只喂分类下拉）
+	publics, err := repo.GetByMerchant(ctxA, "")
+	if err != nil {
+		t.Fatalf("GetByMerchant: %v", err)
+	}
+	if len(publics) != 2 {
+		t.Fatalf("GetByMerchant=%d, want 2（本租户 2 条，他租户 5 条不应出现）", len(publics))
+	}
+	for _, rp := range publics {
+		if rp.TenantID != 771 {
+			t.Fatalf("串租户：tenant_id=%d content=%s", rp.TenantID, rp.Content)
+		}
+	}
+
 	cats, err := repo.GetCategories(ctxA)
 	if err != nil {
 		t.Fatalf("GetCategories: %v", err)
@@ -277,5 +291,51 @@ func TestQuickReplyRepository_GetCategories_IsolatesTenant(t *testing.T) {
 		if c[:3] == "oth" {
 			t.Fatalf("串租户：返回了他租户分类 %q", c)
 		}
+	}
+}
+
+// customer_rfm：租户1 146 条，接口返回 148（泄漏 2）。
+func TestCustomerRFMRepository_ListBySegment_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.CustomerRFM{})
+	repo := NewCustomerRFMRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), 781)
+	ctxB := tenant.WithTenantID(context.Background(), 782)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.CustomerRFM{
+			CustomerID: "own-" + strconv.Itoa(i), Segment: "高价值",
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if err := db.WithContext(ctxB).Create(&model.CustomerRFM{
+			CustomerID: "oth-" + strconv.Itoa(i), Segment: "高价值",
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	list, total, err := repo.ListBySegment(ctxA, "", 1, 20)
+	if err != nil {
+		t.Fatalf("ListBySegment: %v", err)
+	}
+	if total != 2 || len(list) != 2 {
+		t.Fatalf("total=%d rows=%d, want 2", total, len(list))
+	}
+	for _, rf := range list {
+		if rf.TenantID != 781 {
+			t.Fatalf("串租户：tenant_id=%d customer=%s", rf.TenantID, rf.CustomerID)
+		}
+	}
+
+	// 分段统计同样必须只算本租户：跨租户会让「高价值」客户数虚高。
+	stats, err := repo.CountBySegment(ctxA)
+	if err != nil {
+		t.Fatalf("CountBySegment: %v", err)
+	}
+	if stats["高价值"] != 2 {
+		t.Fatalf("高价值=%d, want 2（本租户 2 人，他租户 4 人不应计入）", stats["高价值"])
 	}
 }
