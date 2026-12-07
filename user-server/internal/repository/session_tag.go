@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 
 	"gorm.io/gorm"
@@ -60,7 +61,9 @@ func (r *SessionTagRepository) GetByMerchant(ctx context.Context) ([]*model.Sess
 		return nil, errSessionTagUnavailable
 	}
 	var tags []*model.SessionTag
-	if err := r.db.WithContext(ctx).Order("sort_order ASC").Find(&tags).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("sort_order ASC").Find(&tags).Error; err != nil {
 		return nil, err
 	}
 	return tags, nil

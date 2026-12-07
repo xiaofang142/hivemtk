@@ -205,3 +205,77 @@ func TestInboxConversationRepository_ListByQuery_IsolatesTenant(t *testing.T) {
 		}
 	}
 }
+
+// session_tags：租户1 24 条，接口返回 26（泄漏 2）。
+func TestSessionTagRepository_GetByMerchant_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.SessionTag{})
+	repo := &SessionTagRepository{db: db}
+	ctxA := tenant.WithTenantID(context.Background(), 761)
+	ctxB := tenant.WithTenantID(context.Background(), 762)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.SessionTag{
+			Name: "本租户标签" + strconv.Itoa(i), Code: "own-code-" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if err := db.WithContext(ctxB).Create(&model.SessionTag{
+			Name: "他租户标签" + strconv.Itoa(i), Code: "oth-code-" + strconv.Itoa(i),
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	tags, err := repo.GetByMerchant(ctxA)
+	if err != nil {
+		t.Fatalf("GetByMerchant: %v", err)
+	}
+	if len(tags) != 2 {
+		t.Fatalf("GetByMerchant=%d, want 2（本租户 2 个，他租户 4 个不应出现）", len(tags))
+	}
+	for _, tg := range tags {
+		if tg.TenantID != 761 {
+			t.Fatalf("串租户：tenant_id=%d name=%s", tg.TenantID, tg.Name)
+		}
+	}
+}
+
+// quick_replies：租户1 22 条，接口返回 25（泄漏 3）。
+func TestQuickReplyRepository_GetCategories_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.QuickReply{})
+	repo := &QuickReplyRepository{db: db}
+	ctxA := tenant.WithTenantID(context.Background(), 771)
+	ctxB := tenant.WithTenantID(context.Background(), 772)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.QuickReply{
+			Content: "本租户回复" + strconv.Itoa(i), Category: "own-cat-" + strconv.Itoa(i), IsPublic: true,
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if err := db.WithContext(ctxB).Create(&model.QuickReply{
+			Content: "他租户回复" + strconv.Itoa(i), Category: "oth-cat-" + strconv.Itoa(i), IsPublic: true,
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	cats, err := repo.GetCategories(ctxA)
+	if err != nil {
+		t.Fatalf("GetCategories: %v", err)
+	}
+	if len(cats) != 2 {
+		t.Fatalf("GetCategories=%d 个分类，want 2（本租户 2 类，他租户 5 类不应出现）: %v", len(cats), cats)
+	}
+	for _, c := range cats {
+		if c[:3] == "oth" {
+			t.Fatalf("串租户：返回了他租户分类 %q", c)
+		}
+	}
+}
