@@ -16,7 +16,16 @@ import (
 )
 
 const (
-	leadCycleLease      = 2 * time.Minute
+	// leadCycleLease 分析周期的租约时长，必须大于单次 LLM 调用的最长等待时间，
+	// 否则「一次慢调用 > 租约」会让周期在跑到一半时被判定为僵尸。
+	//
+	// 线上事故（2026-12-07）：租约原为 2min，而 LLM 走免费通道 maxLatency=300000
+	// （5min）。心跳虽每 leadCycleLease/3≈40s 续期一次，但 LLM 调用是阻塞的，
+	// 心跳 goroutine 在那段时间抢不到执行权，2 分钟一到租约即过期——于是每个
+	// 慢周期都变成「僵尸」，被恢复扫描反复重领却永远跑不完，积压从 2745 涨到 3229。
+	// 取 10 分钟：容得下两次 5 分钟超时调用，同时不会让真正的死周期占位过久。
+	leadCycleLease      = 10 * time.Minute
+	leadCycleHeartbeat  = 30 * time.Second
 	leadCycleRetryDelay = 5 * time.Minute
 	// leadCycleEditionRetryDelay 版本类型未确认时的重试间隔。
 	//
@@ -190,7 +199,9 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	heartbeatErr := make(chan error, 1)
 	utils.SafeGo(runCtx, "lead-analysis-lease", func(leaseCtx context.Context) {
 		defer close(done)
-		ticker := time.NewTicker(leadCycleLease / 3)
+		// 心跳固定 30s：租约是 10min，30s 续一次留足 20 次容错。不用
+		// leadCycleLease/3 是因为租约放大后那会变成 200s，单个慢调用就跨过两跳。
+		ticker := time.NewTicker(leadCycleHeartbeat)
 		defer ticker.Stop()
 		for {
 			select {
