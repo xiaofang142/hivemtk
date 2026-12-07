@@ -4,6 +4,7 @@ set -u
 SELF_PID=$$
 PARENT_PID=$PPID
 SLOT_DIR="${TMPDIR:-/tmp}/hivemtk-go-heavy-slot"
+SLOT_STALE_GRACE_SECONDS=60
 AVAILABLE_MEMORY_FLOOR_BYTES=$((512 * 1024 * 1024))
 owner_pid=""
 
@@ -15,23 +16,60 @@ release_heavy_slot() {
   rmdir "${SLOT_DIR}" 2>/dev/null || true
 }
 
+claim_heavy_slot() {
+  mkdir "${SLOT_DIR}" 2>/dev/null || return 1
+  printf '%s\n' "$SELF_PID" > "${SLOT_DIR}/owner.pid"
+  trap 'release_heavy_slot' EXIT
+  return 0
+}
+
+slot_dir_age_seconds() {
+  slot_mtime="$(stat -f %m "${SLOT_DIR}" 2>/dev/null || stat -c %Y "${SLOT_DIR}" 2>/dev/null || true)"
+  case "$slot_mtime" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  slot_now="$(date +%s 2>/dev/null || true)"
+  case "$slot_now" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  printf '%s' "$((slot_now - slot_mtime))"
+}
+
+heavy_slot_owner_alive() {
+  [ -n "$owner_pid" ] && kill -0 "$owner_pid" 2>/dev/null
+}
+
+heavy_slot_is_stale() {
+  if [ -n "$owner_pid" ]; then
+    heavy_slot_owner_alive && return 1
+    return 0
+  fi
+  slot_age="$(slot_dir_age_seconds)" || slot_age=""
+  [ -n "$slot_age" ] || return 0
+  [ "$slot_age" -ge "$SLOT_STALE_GRACE_SECONDS" ]
+}
+
 acquire_heavy_slot() {
-  if mkdir "${SLOT_DIR}" 2>/dev/null; then
-    printf '%s\n' "$SELF_PID" > "${SLOT_DIR}/owner.pid"
-    trap 'release_heavy_slot' EXIT
+  if claim_heavy_slot; then
     return 0
   fi
   owner_pid="$(cat "${SLOT_DIR}/owner.pid" 2>/dev/null || true)"
-  if [ -n "$owner_pid" ] && ! kill -0 "$owner_pid" 2>/dev/null; then
-    rm -f "${SLOT_DIR}/owner.pid"
-    rmdir "${SLOT_DIR}" 2>/dev/null || true
-    if mkdir "${SLOT_DIR}" 2>/dev/null; then
-      printf '%s\n' "$SELF_PID" > "${SLOT_DIR}/owner.pid"
-      trap 'release_heavy_slot' EXIT
-      return 0
-    fi
+  if ! heavy_slot_is_stale; then
+    owner_pid="${owner_pid:-刚创建未写入}"
+    return 1
   fi
-  return 1
+  printf 'WARN heavy slot reclaimed from stale owner %s\n' "${owner_pid:-missing}" >&2
+  stale_owner_pid="$owner_pid"
+  owner_pid=""
+  rm -f "${SLOT_DIR}/owner.pid"
+  if ! rmdir "${SLOT_DIR}" 2>/dev/null; then
+    # 目录删不掉（权限或外部干扰）：锁目录仍在，但已无 owner.pid。
+    # 不重试、不假装成功——让调用方下一轮凭「空目录 + 年龄」自愈，
+    # 同时如实报告本次未拿到槽。
+    printf 'WARN heavy slot dir cannot be removed (stale owner %s)\n' "${stale_owner_pid:-missing}" >&2
+    return 1
+  fi
+  claim_heavy_slot
 }
 
 available_memory_bytes() {
