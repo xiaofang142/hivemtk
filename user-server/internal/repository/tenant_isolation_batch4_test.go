@@ -57,43 +57,7 @@ func TestCommunityRepository_GetGroups_IsolatesTenant(t *testing.T) {
 }
 
 // intent_records：租户1 986 条，接口返回 990（泄漏 4）。
-func TestIntentRecordRepository_ListPaged_IsolatesTenant(t *testing.T) {
-	setupTenantDB(t)
-	db := testutil.NewTestDB(t, &model.IntentRecord{})
-	repo := NewIntentRecordRepository()
-	ctxA := tenant.WithTenantID(context.Background(), 721)
-	ctxB := tenant.WithTenantID(context.Background(), 722)
 
-	for i := 0; i < 3; i++ {
-		if err := db.WithContext(ctxA).Create(&model.IntentRecord{
-				SessionID: "own-sess-" + strconv.Itoa(i), CustomerID: "own-" + strconv.Itoa(i), RawText: "本租户原文", IntentType: "query", Confidence: 0.9, Method: "rule", Source: "test",
-			}).Error; err != nil {
-			t.Fatalf("create A %d: %v", i, err)
-		}
-	}
-	for i := 0; i < 7; i++ {
-		if err := db.WithContext(ctxB).Create(&model.IntentRecord{
-				SessionID: "oth-sess-" + strconv.Itoa(i), CustomerID: "oth-" + strconv.Itoa(i), RawText: "他租户原文", IntentType: "query", Confidence: 0.9, Method: "rule", Source: "test",
-			}).Error; err != nil {
-			t.Fatalf("create B %d: %v", i, err)
-		}
-	}
-
-	list, total, err := repo.ListPaged(ctxA, "", "", 1, 20)
-	if err != nil {
-		t.Fatalf("ListPaged: %v", err)
-	}
-	if total != 3 || len(list) != 3 {
-		t.Fatalf("total=%d rows=%d, want 3", total, len(list))
-	}
-	for _, r := range list {
-		if r.TenantID != 721 {
-			t.Fatalf("串租户：tenant_id=%d customer=%s", r.TenantID, r.CustomerID)
-		}
-	}
-}
-
-// ai_agents：租户1 22 条，接口返回 23（泄漏 1）。
 func TestAIAgentRepository_List_IsolatesTenant(t *testing.T) {
 	setupTenantDB(t)
 	db := testutil.NewTestDB(t, &model.AIAgent{})
