@@ -80,7 +80,11 @@ type SystemUser struct {
 	// 通知标识：员工本人的外部 IM 身份。线索通知以「账号负责人」为唯一收件人，
 	// 投递时按通道取这里的一项（企微 userid / 飞书 open_id / TG chat_id），
 	// 不在「线索通知路由」里再填一次；站内通知只用 ID 本身。
-	WeComUserID    string    `json:"wecom_user_id" gorm:"size:100;default:''"`
+	//
+	// WeComUserID 必须显式写 column：GORM 的默认命名会把 WeCom 拆成 we_com，
+	// 于是读写 we_com_user_id，而迁移建的是 wecom_user_id —— 两列并存、
+	// 人员管理里填的企微 userid 读出来恒为空（线上实测 id=18 有值但接口返回空串）。
+	WeComUserID    string    `json:"wecom_user_id" gorm:"column:wecom_user_id;size:100;default:''"`
 	FeishuOpenID   string    `json:"feishu_open_id" gorm:"size:100;default:''"`
 	TelegramChatID string    `json:"telegram_chat_id" gorm:"size:64;default:''"`
 	CreatedAt      time.Time `json:"created_at" gorm:"autoCreateTime"`
