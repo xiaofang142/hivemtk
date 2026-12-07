@@ -70,7 +70,17 @@
           label="姓名"
           min-width="130"
           show-overflow-tooltip
-        />
+        >
+          <template #default="{ row }">
+            <!-- 历史导入/压测的客户行可能没有姓名：直接 prop 渲染会得到一整列空白，
+                 运营无法区分「这条没填」和「数据坏了」。给显式占位。 -->
+            <span v-if="row.name">{{ row.name }}</span>
+            <span
+              v-else
+              style="color: var(--el-text-color-placeholder)"
+            >未填姓名</span>
+          </template>
+        </el-table-column>
         <el-table-column
           prop="phone"
           label="手机号"

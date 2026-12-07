@@ -294,13 +294,15 @@ func (c *DialogueMemoryController) Stats(ctx *gin.Context) {
 		return
 	}
 	pageSize := memoryPageSize(ctx)
-	mems, total, err := c.svc.ListByCustomerID(ctx.Request.Context(), customerID, pageSize)
+	page := memoryPage(ctx)
+	mems, total, err := c.svc.ListByCustomerIDPaged(ctx.Request.Context(), customerID, page, pageSize)
 	if err != nil {
 		replyMemoryError(ctx, err, "获取记忆列表失败")
 		return
 	}
-	// ListByCustomerID 只有 limit（无 offset），因此 page 恒为 1，不按请求的 page 回显。
-	response.SuccessWithPage(ctx, mems, 1, int64(pageSize), total)
+	// 分页器画在页面上就必须真的分页：此前恒回 page=1、只带 limit 不带 offset，
+	// 翻到第 2 页拿到的还是第 1 页数据。
+	response.SuccessWithPage(ctx, mems, int64(page), int64(pageSize), total)
 }
 
 // replyMemoryError 对话记忆统一错误出口：not found → 404，其余交 HandleDBError。
@@ -314,6 +316,16 @@ func replyMemoryError(ctx *gin.Context, err error, fallback string) {
 		return
 	}
 	errhttp.HandleDBError(ctx, err, fallback)
+}
+
+// memoryPage 归一化页码：缺省 1，非法值回落 1。
+func memoryPage(ctx *gin.Context) int {
+	raw := strings.TrimSpace(ctx.Query("page"))
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return 1
+	}
+	return n
 }
 
 // memoryPageSize 归一化分页条数：缺省 20，上限 100。

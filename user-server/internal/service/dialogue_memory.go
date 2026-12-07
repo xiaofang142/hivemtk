@@ -144,13 +144,18 @@ func (s *DialogueMemoryService) GetLongTermMemory(ctx context.Context, sessionID
 
 // ListByCustomerID 根据 customerID 获取对话记忆列表
 func (s *DialogueMemoryService) ListByCustomerID(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error) {
+	return s.ListByCustomerIDPaged(ctx, customerID, 1, limit)
+}
+
+// ListByCustomerIDPaged 分页取记忆。page 从 1 起，pageSize 上限 100。
+func (s *DialogueMemoryService) ListByCustomerIDPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
 	if s.repo == nil {
 		return nil, 0, nil
 	}
-	if limit <= 0 {
-		limit = 10
+	if pageSize <= 0 {
+		pageSize = 10
 	}
-	return s.repo.ListDialogueMemoriesByCustomer(ctx, customerID, limit)
+	return s.repo.ListDialogueMemoriesByCustomerPaged(ctx, customerID, page, pageSize)
 }
 
 func (s *DialogueMemoryService) UpdateKeyFacts(ctx context.Context, sessionID string, facts map[string]string) error {

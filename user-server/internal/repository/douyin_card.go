@@ -113,16 +113,18 @@ func (r *douyinCardRepository) GetList(ctx context.Context, req CardListFilter) 
 		query = query.Where("is_active = ?", *req.IsActive)
 	}
 
+	// Count 必须在加 Offset/Limit **之前**算：把分页贴到同一条 query 上再 Count，
+	// COUNT 会被带上 LIMIT/OFFSET，第 2 页直接算出 total=0，前端分页器塌成只有 1 页。
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	if req.Page > 0 && req.PageSize > 0 {
 		offset := (req.Page - 1) * req.PageSize
 		query = query.Offset(offset).Limit(req.PageSize)
 	}
 
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	if err := query.Order("created_at DESC").Find(&cards).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Find(&cards).Error; err != nil {
 		return nil, 0, err
 	}
 

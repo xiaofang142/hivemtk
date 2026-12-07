@@ -14,6 +14,7 @@ type DialogueMemoryRepository interface {
 	CreateDialogueMemory(ctx context.Context, mem *model.DialogueMemory) error
 	SaveDialogueMemory(ctx context.Context, mem *model.DialogueMemory) error
 	ListDialogueMemoriesByCustomer(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error)
+	ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error)
 
 	ListMessageHubByConversation(ctx context.Context, conversationID string, limit int) ([]model.MessageHub, error)
 }
@@ -82,13 +83,28 @@ func (r *dialogueMemoryRepository) SaveDialogueMemory(ctx context.Context, mem *
 }
 
 func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomer(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error) {
+	return r.ListDialogueMemoriesByCustomerPaged(ctx, customerID, 1, limit)
+}
+
+// ListDialogueMemoriesByCustomerPaged 按客户分页取记忆。
+// 旧实现只有 Limit 没有 Offset，导致管理端把分页器画出来却永远只能看第一页
+// （翻到第 2 页返回的还是第 1 页数据）。这里补 offset，page 从 1 起。
+func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
 	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).Where("customer_id = ?", customerID)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var mems []*model.DialogueMemory
-	if err := query.Order("updated_at DESC").Limit(limit).Find(&mems).Error; err != nil {
+	// 次级排序键 id 防止 updated_at 相同时跨页重复/漏行。
+	if err := query.Order("updated_at DESC, id DESC").
+		Offset((page - 1) * pageSize).Limit(pageSize).Find(&mems).Error; err != nil {
 		return nil, 0, err
 	}
 	return mems, total, nil
