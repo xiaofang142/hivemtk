@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,11 +194,13 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 	if err != nil {
 		return fmt.Errorf("查询通知路由失败: %w", err)
 	}
-	route := selectLeadNotifyRoute(routes, accountID, channel)
-	if route == nil {
-		route = s.fallbackAccountRoute(ctx, tid, accountID, channel)
+	selected := selectLeadNotifyRoutes(routes, accountID, channel)
+	if len(selected) == 0 {
+		if fb := s.fallbackAccountRoute(ctx, tid, accountID, channel); fb != nil {
+			selected = []model.LeadMiningNotifyRoute{*fb}
+		}
 	}
-	if route == nil {
+	if len(selected) == 0 {
 		auditErr := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, "", "", model.LeadNotifyChannelInApp, "", model.LeadNotifyStatusNoRoute, "无可用通知路由（账号/渠道/租户三级均未配置）")
 		logger.Ctx(ctx).Warn().Str("customer_id", customerID).Msg("[lead-notify] 无可用通知路由（账号/渠道/租户三级均未配置）")
 		if auditErr != nil {
@@ -206,47 +209,73 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 		return errors.New("无可用通知路由（账号/渠道/租户三级均未配置）")
 	}
 
-	recipients := uniqueLeadNotifyStrings([]string(route.NotifyUserIDs))
-	if len(recipients) == 0 && accountID > 0 && s.accounts != nil {
-		if acc, aerr := s.accounts.GetByID(ctx, tid, accountID); aerr == nil && acc != nil && acc.TenantID == tid && acc.Status == 1 {
-			recipients = uniqueLeadNotifyStrings([]string(acc.OwnerUserIDs))
-		}
-	}
-	types := uniqueLeadNotifyStrings([]string(route.NotifyTypes))
-	if len(types) == 0 {
-		types = []string{model.LeadNotifyChannelInApp}
-	}
-
-	title := "发现新线索（已归档）"
-	content := buildLeadNotifyContent(customerID, in.ClueID, in.SourceChannel, in.Summary)
-	externalContent, maskPolicy := maskLeadNotifySummary(content, in.SourceChannel)
 	succeeded := 0
 	var lastErr error
-	for _, rawType := range types {
-		notifyType := normalizeLeadNotifyChannel(rawType)
-		switch notifyType {
-		case model.LeadNotifyChannelInApp:
-			if len(recipients) == 0 {
-				if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", model.LeadNotifyStatusNoRecipient, "no_recipient"); err != nil {
-					return err
-				}
-				lastErr = errors.New("无通知收件人")
-				continue
+	for ri := range selected {
+		route := &selected[ri]
+		recipients := uniqueLeadNotifyStrings([]string(route.NotifyUserIDs))
+		if len(recipients) == 0 && accountID > 0 && s.accounts != nil {
+			if acc, aerr := s.accounts.GetByID(ctx, tid, accountID); aerr == nil && acc != nil && acc.TenantID == tid && acc.Status == 1 {
+				recipients = uniqueLeadNotifyStrings([]string(acc.OwnerUserIDs))
 			}
-			for _, recipient := range recipients {
-				userID, convErr := strconv.ParseUint(recipient, 10, 64)
-				if convErr != nil || userID == 0 {
-					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, recipient, "failed", "notify_user_id 非法"); err != nil {
+		}
+		types := uniqueLeadNotifyStrings([]string(route.NotifyTypes))
+		if len(types) == 0 {
+			types = []string{model.LeadNotifyChannelInApp}
+		}
+
+		title := "发现新线索（已归档）"
+		content := buildLeadNotifyContent(customerID, in.ClueID, in.SourceChannel, in.Summary)
+		externalContent, maskPolicy := maskLeadNotifySummary(content, in.SourceChannel)
+		for _, rawType := range types {
+			notifyType := normalizeLeadNotifyChannel(rawType)
+			switch notifyType {
+			case model.LeadNotifyChannelInApp:
+				if len(recipients) == 0 {
+					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", model.LeadNotifyStatusNoRecipient, "no_recipient"); err != nil {
 						return err
 					}
-					lastErr = errors.New("notify_user_id 非法")
+					lastErr = errors.New("无通知收件人")
+					continue
+				}
+				for _, recipient := range recipients {
+					userID, convErr := strconv.ParseUint(recipient, 10, 64)
+					if convErr != nil || userID == 0 {
+						if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, recipient, "failed", "notify_user_id 非法"); err != nil {
+							return err
+						}
+						lastErr = errors.New("notify_user_id 非法")
+						continue
+					}
+					item := &model.LeadNotifyOutbox{
+						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
+						Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
+						AccountID: accountID, Title: title, Content: content, Link: "/lead-mining",
+						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
+					}
+					ok, err := s.enqueueNotification(ctx, item, attempt)
+					if ok {
+						succeeded++
+					}
+					if err != nil {
+						lastErr = err
+					}
+				}
+			case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+				target := strings.TrimSpace(route.Target)
+				targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
+				if target == "" || targetErr != nil {
+					if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, target, "no_target", "路由未配置合法 target（accountID:chatID / accountID:receiveID）"); err != nil {
+						return err
+					}
+					lastErr = errors.New("通知路由 target 缺失或非法")
 					continue
 				}
 				item := &model.LeadNotifyOutbox{
 					TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-					Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
-					AccountID: accountID, Title: title, Content: content, Link: "/lead-mining",
-					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
+					Channel: notifyType, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
+					AccountID: targetAccountID, Title: title, Content: externalContent, Link: "/lead-mining", MaskPolicy: maskPolicy,
+					IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, target, notifyType),
 				}
 				ok, err := s.enqueueNotification(ctx, item, attempt)
 				if ok {
@@ -255,35 +284,12 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 				if err != nil {
 					lastErr = err
 				}
-			}
-		case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
-			target := strings.TrimSpace(route.Target)
-			targetAccountID, targetErr := parseLeadNotifyTargetAccountID(target)
-			if target == "" || targetErr != nil {
-				if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, target, "no_target", "路由未配置合法 target（accountID:chatID / accountID:receiveID）"); err != nil {
+			default:
+				if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "failed", "不支持的通知类型"); err != nil {
 					return err
 				}
-				lastErr = errors.New("通知路由 target 缺失或非法")
-				continue
+				lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
 			}
-			item := &model.LeadNotifyOutbox{
-				TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
-				Channel: notifyType, Recipient: target, RouteID: route.RouteID, RouteScope: route.Scope,
-				AccountID: targetAccountID, Title: title, Content: externalContent, Link: "/lead-mining", MaskPolicy: maskPolicy,
-				IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, target, notifyType),
-			}
-			ok, err := s.enqueueNotification(ctx, item, attempt)
-			if ok {
-				succeeded++
-			}
-			if err != nil {
-				lastErr = err
-			}
-		default:
-			if err := s.recordAudit(ctx, tid, eventID, in.ClueID, customerID, route.RouteID, route.Scope, notifyType, "", "failed", "不支持的通知类型"); err != nil {
-				return err
-			}
-			lastErr = fmt.Errorf("不支持的通知类型: %s", notifyType)
 		}
 	}
 	if !attempt && lastErr != nil {
@@ -617,9 +623,26 @@ func resolveLeadNotifyAccountID(ctx context.Context, channel, external string) u
 	return 0
 }
 
-func selectLeadNotifyRoute(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) *model.LeadMiningNotifyRoute {
+// selectLeadNotifyRoutes 选出本次线索通知应命中的全部路由。
+//
+// 语义：账号级、渠道级是「精确指定」，命中即只投那一条；租户级是「默认兜底」，
+// 同租户下可以并存多条（站内一条、飞书一条、企微一条），因为三者的 target 字段
+// 格式互不兼容（in_app 用 notify_user_ids，飞书/企微用 accountID:xxx），无法合并
+// 成一条路由。此前只取第一条 enabled 的租户路由，导致线上配好的飞书/企微永远
+// 拿不到机会，历史 3 条通知全部只落在 t18_default 的站内通道。
+func selectLeadNotifyRoutes(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) []model.LeadMiningNotifyRoute {
 	channel = strings.ToLower(strings.TrimSpace(channel))
-	var accountRoute, channelRoute, tenantRoute *model.LeadMiningNotifyRoute
+	var accountHit, channelHit *model.LeadMiningNotifyRoute
+	tenantHits := make([]model.LeadMiningNotifyRoute, 0, len(routes))
+	better := func(cur, cand *model.LeadMiningNotifyRoute) bool {
+		if cur == nil {
+			return true
+		}
+		if cand.Priority != cur.Priority {
+			return cand.Priority < cur.Priority
+		}
+		return cand.ID < cur.ID
+	}
 	for i := range routes {
 		r := &routes[i]
 		if !r.Enabled {
@@ -627,15 +650,96 @@ func selectLeadNotifyRoute(routes []model.LeadMiningNotifyRoute, accountID uint,
 		}
 		switch strings.ToLower(strings.TrimSpace(r.Scope)) {
 		case "account":
-			if accountID > 0 && r.ChannelAccountID == accountID && accountRoute == nil {
+			if accountID > 0 && r.ChannelAccountID == accountID && better(accountHit, r) {
+				accountHit = r
+			}
+		case "channel":
+			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) && better(channelHit, r) {
+				channelHit = r
+			}
+		case "tenant":
+			tenantHits = append(tenantHits, *r)
+		}
+	}
+	tenantHits = dedupeLeadNotifyRoutesByChannel(tenantHits)
+	if accountHit != nil {
+		return []model.LeadMiningNotifyRoute{*accountHit}
+	}
+	if channelHit != nil {
+		return []model.LeadMiningNotifyRoute{*channelHit}
+	}
+	if len(tenantHits) == 0 {
+		legacy := selectLeadMiningNotifyRoutes(routes, channel, strconv.FormatUint(uint64(accountID), 10))
+		if len(legacy) > 0 {
+			return []model.LeadMiningNotifyRoute{legacy[0]}
+		}
+	}
+	return tenantHits
+}
+
+// dedupeLeadNotifyRoutesByChannel 同一投递通道只保留 priority 最小（其次 id 最小）
+// 的一条，避免同通道重复推送，也让用户可以叠加多条而不产生重复消息。
+func dedupeLeadNotifyRoutesByChannel(in []model.LeadMiningNotifyRoute) []model.LeadMiningNotifyRoute {
+	best := make(map[string]model.LeadMiningNotifyRoute, len(in))
+	order := make([]string, 0, len(in))
+	for _, r := range in {
+		key := normalizeLeadNotifyChannel(r.NotifyChannel)
+		if cur, ok := best[key]; ok {
+			if r.Priority > cur.Priority || (r.Priority == cur.Priority && r.ID > cur.ID) {
+				continue
+			}
+			best[key] = r
+			continue
+		}
+		best[key] = r
+		order = append(order, key)
+	}
+	out := make([]model.LeadMiningNotifyRoute, 0, len(order))
+	for _, key := range order {
+		out = append(out, best[key])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Priority != out[j].Priority {
+			return out[i].Priority < out[j].Priority
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func selectLeadNotifyRoute(routes []model.LeadMiningNotifyRoute, accountID uint, channel string) *model.LeadMiningNotifyRoute {
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	var accountRoute, channelRoute, tenantRoute *model.LeadMiningNotifyRoute
+	// 同级多条路由按 priority 升序（数字越小越优先）择优，priority 相同再按 id 保稳定。
+	// 此前的写法是「取第一个 enabled 的」，在 tenant 级会恒定命中 priority=0 的
+	// 站内默认路由，使同租户下配置的飞书/企微路由永远拿不到机会——线上 3 条历史
+	// 通知全部只走 t18_default 就是这么来的。priority 是路由表里既有且前端可配的
+	// 字段，用它排序才能让「站内 + 飞书 + 企微」这类组合按配置意图生效。
+	better := func(cur, cand *model.LeadMiningNotifyRoute) bool {
+		if cur == nil {
+			return true
+		}
+		if cand.Priority != cur.Priority {
+			return cand.Priority < cur.Priority
+		}
+		return cand.ID < cur.ID
+	}
+	for i := range routes {
+		r := &routes[i]
+		if !r.Enabled {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(r.Scope)) {
+		case "account":
+			if accountID > 0 && r.ChannelAccountID == accountID && better(accountRoute, r) {
 				accountRoute = r
 			}
 		case "channel":
-			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) && channelRoute == nil {
+			if channel != "" && strings.EqualFold(strings.TrimSpace(r.Channel), channel) && better(channelRoute, r) {
 				channelRoute = r
 			}
 		case "tenant":
-			if tenantRoute == nil {
+			if better(tenantRoute, r) {
 				tenantRoute = r
 			}
 		}
