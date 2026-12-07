@@ -431,8 +431,22 @@ function getPeerName() {
 //   ③ 都取不到 → 空串（提取不到保持为空，不报错；选择器以 fixture 口径实现，真机校准缺口见 M-2 报告）
 // 不读消息项内头像：1v1 气泡两侧各有头像（自己/对方），前端不分侧别，抓消息项头像可能
 // 抓到自己的头像，与 sender_name 的「对方」语义不一致。
-function getPeerAvatar() {
-  for (const sel of ['[class*="chat-header" i] img', '[data-e2e="chat-header"] img', '[class*="ChatHeader" i] img']) {
+// readBubbleAvatar 取本条气泡真实渲染的头像 URL，作为服务端自他判定的身份指纹。
+//
+// 真机实测（2026-12-07）抖音气泡头像为 img[src*="aweme-avatar"]，同一侧头像完全
+// 一致（账号自身 tos-cn-i-0813c001_o03DS89H2...，对方 tos-cn-avt-0015_1f63eab5...）。
+// 注意约四成消息不渲染头像，取不到时返回空串，服务端据此回落名称判据或 unknown。
+// 只读本气泡内的头像，不向上借：气泡之间会互相污染身份。
+function readBubbleAvatar(item) {
+  const box = item.closest('[class*="messageMessageBox"]') || item.parentElement;
+  if (!box) return '';
+  const img = box.querySelector('img[src*="aweme-avatar"]') || box.querySelector('img');
+  if (!img) return '';
+  const src = img.getAttribute('src') || '';
+  return absoluteMediaUrl(src) || src;
+}
+
+function getPeerAvatar() {  for (const sel of ['[class*="chat-header" i] img', '[data-e2e="chat-header"] img', '[class*="ChatHeader" i] img']) {
     try {
       const u = avatarImgUrl(qs(sel));
       if (u) return u;
@@ -785,6 +799,10 @@ const hooks = {
       item.getAttribute('id') ||
       `c:${text}`;
     const extra = { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction, 'ctx.peer_name': getPeerName() };
+    const peerAvatar = getPeerAvatar();
+    if (peerAvatar) extra['ctx.peer_avatar'] = peerAvatar;
+    const itemAvatar = readBubbleAvatar(item);
+    if (itemAvatar) extra['ctx.sender_avatar'] = itemAvatar;
     const mention = buildMentionSignal({
       isGroup: groupInfo.isGroup,
       text: cleanText(item),
@@ -802,7 +820,9 @@ const hooks = {
       group_name: groupInfo.groupName,
       sender_name: senderName,
       sender_avatar: senderAvatar,
-      sender_id: direction === 'self' ? getAccountId() : (direction === 'customer' ? conversationId : ''),
+      // sender_id 只报会话引用，不再由方向反推：旧实现按 direction 在「账号ID /
+      // 会话ID」之间二选一，方向判错时 sender_id 必错，服务端拿不到独立证据。
+      sender_id: conversationId || '',
       extra,
       timestamp: Date.now(),
       raw: item.outerHTML?.slice(0, 500),

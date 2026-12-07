@@ -65,7 +65,11 @@ describe('稳定会话与明确方向证据', () => {
     const [self, customer] = [...document.querySelectorAll('.chat-item')].map((item) => adapter.hooks.parseMessageItem(item));
     expect(xhsId()).toBe('69c730300000000034018cb2');
     expect(self.sender_type).toBe('self');
-    expect(self.sender_id).not.toBe(xhsId());
+    // 2026-12-07 契约变更：sender_id 只报会话引用，不再由方向反推。
+    // 旧行为把 sender_id 在「账号ID / 会话ID」之间按方向二选一，方向判错时
+    // sender_id 必然跟着错，服务端拿不到独立于前端结论的证据。
+    // 自他裁决已移至服务端 ResolveInboundDirection，前端不再下结论。
+    expect(self.sender_id).toBe(xhsId());
     expect(customer.sender_type).toBe('customer');
     expect(customer.sender_id).toBe(xhsId());
     expect(customer.extra.direction_source).toBe('xhs-bubble-class');

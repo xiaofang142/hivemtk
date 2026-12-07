@@ -407,8 +407,19 @@ function detectGroup(item) {
   return { isGroup, groupId, groupName, senderName };
 }
 
-// 方向判据的落点只有一处：气泡自身、其后代、以及它到 .chat-item 之间的祖先。
-// 为什么必须查祖先：真机证据（audit-13-ui-20261204/xhs-selector-recheck-20261205.json）
+// readBubbleAvatar 取本条气泡真实渲染的头像 URL，作为服务端自他判定的身份指纹。
+//
+// 真机实测（2026-12-07）小红书每条 .chat-item 都渲染 .chat-item__avatar-img，
+// 且同一侧头像 URL 完全一致：账号自身 1040g2jo...，对方 645b7f4a...。
+// 只读本气泡内的头像，不向上借：气泡之间会互相污染身份。
+function readBubbleAvatar(item) {
+  const img = item.querySelector('.chat-item__avatar-img, img');
+  if (!img) return '';
+  const src = img.getAttribute('src') || '';
+  return absoluteMediaUrl(src) || src;
+}
+
+// 方向判据的落点只有一处：气泡自身、其后代、以及它到 .chat-item 之间的祖先。// 为什么必须查祖先：真机证据（audit-13-ui-20261204/xhs-selector-recheck-20261205.json）
 // 显示 SelectorEngine 会选中 P.xhs-im-bubble__text 这类正文叶子，而
 // .chat-item__bubble-row--left 与 .chat-item__bubble--other 在它祖先的第 2、3 层；
 // 只看自身/后代必然 unknown，客户的真实提问因此被当成方向不可信而丢弃。
@@ -689,6 +700,11 @@ const hooks = {
     if (!groupInfo.isGroup && sender_type === SENDER.CUSTOMER) {
       senderAvatar = getPeerAvatar();
     }
+    // 2026-12-07 服务端统一判定自他：前端只报客观事实，不报结论。
+    // itemAvatar 是本条气泡真实渲染的头像（真机实测小红书每条都有，
+    // 且同一侧头像完全一致），作为服务端判定的最强证据；
+    // 与 senderAvatar（1v1 对方的账号头像，供 UI 用）语义不同，故单独上报。
+    const itemAvatar = readBubbleAvatar(item);
     // 消息 id：新版 .chat-item 用 data-message-id（唯一幂等键）；旧版 data-id/data-msg-id
     //
     // 兜底 msg_id：优先取 DOM 自带 id，否则按文本内容生成确定性 id。
@@ -700,6 +716,9 @@ const hooks = {
       item.id ||
       `c:${text}`;
     const extra = { direction_source: direction === 'unknown' ? 'unknown' : 'xhs-bubble-class', direction_observed: direction, 'ctx.peer_name': getPeerName() };
+    const peerAvatar = getPeerAvatar();
+    if (peerAvatar) extra['ctx.peer_avatar'] = peerAvatar;
+    if (itemAvatar) extra['ctx.sender_avatar'] = itemAvatar;
     const mention = buildMentionSignal({
       isGroup: groupInfo.isGroup,
       text: cleanText(item),
@@ -717,7 +736,9 @@ const hooks = {
       group_name: groupInfo.groupName,
       sender_name: senderName,
       sender_avatar: senderAvatar,
-      sender_id: (sender_type === SENDER.SELF ? getAccountId() : getConversationId()) || '',
+      // sender_id 只报会话引用，不再由方向反推：旧实现按 sender_type 在「账号ID /
+      // 会话ID」之间二选一，方向判错时 sender_id 必错，服务端拿不到独立证据。
+      sender_id: getConversationId() || '',
       conversation_id: getConversationId() || '',
       extra,
       timestamp: Date.now(),

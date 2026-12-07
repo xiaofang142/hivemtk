@@ -96,22 +96,75 @@ function refreshRows(root) {
   return active.length === 1 ? readDouyinPeerIdentityLoose(active[0]) : '';
 }
 
+// 方向判据的权威来源是布局，不是 React 的 isMyMessage。
+// 2026-12-07 真机校准（www.douyin.com 私信，账号 Hivemtk）：同一会话内客户的
+// 「我在成都如何联系你」「回复问题」「内容太多了，简短一点」与自己的消息，
+// isMyMessage 全部为 true；仅凭该字段无法区分，旧实现因此把客户消息判成 self，
+// 服务端入库为 outbound，客户再发同一句就被回环中间件吞掉（表现为永远不回复）。
+//
+// 真机可用的证据只有两类，且方向不同：
+//   - 指向 self：.MessageItemTextisFromMe（文本节点）、.MessageBoxContentcolumnBox.isFromMe、
+//     .messageMessageBoxisFromMe（容器），任一命中即为自己。
+//   - 指向 customer：所在行 flexDirection=row（自己那行恒为 row-reverse）。
+// 「没有 self 类」不能当作 customer 证据——平台在多种结构下根本不标注该侧，
+// 把缺失当证据会把客户消息判成自己。
+function readSelfClassEvidence(item) {
+  if (hasClass(item, 'MessageItemTextisFromMe')) return true;
+  const column = closestByClass(item, 'MessageBoxContentcolumnBox');
+  if (column && hasClass(column, 'isFromMe')) return true;
+  const messageBox = closestByClass(item, 'messageMessageBox');
+  return !!(messageBox && hasClass(messageBox, 'isFromMe'));
+}
+
+function readRowLayoutDirection(item) {
+  const row = closestByClass(item, 'MessageBoxContentrowBox');
+  if (!row || typeof getComputedStyle !== 'function') return '';
+  try {
+    const flexDirection = getComputedStyle(row).flexDirection;
+    if (flexDirection === 'row-reverse') return 'self';
+    if (flexDirection === 'row') return 'customer';
+  } catch (_) {  }
+  return '';
+}
+
+function readLayoutDirection(item) {
+  const selfClass = readSelfClassEvidence(item);
+  const layoutDirection = readRowLayoutDirection(item);
+  if (selfClass && layoutDirection === 'customer') return 'unknown';
+  if (selfClass) return 'self';
+  return layoutDirection;
+}
+
+function hasClass(element, name) {
+  try {
+    return !!element && !!element.classList && element.classList.contains(name);
+  } catch (_) {
+    return false;
+  }
+}
+
+function closestByClass(element, fragment) {
+  for (let node = element; node && node.classList !== undefined; node = node.parentElement) {
+    try {
+      for (const name of node.classList) {
+        if (name.includes(fragment)) return node;
+      }
+    } catch (_) {  }
+  }
+  return null;
+}
+
 function refreshMessage(item, current) {
   const entity = reactEntity(item, 'message');
   const value = ownValue(entity, 'isMyMessage');
-  const values = value === undefined ? [] : [value];
   const previous = messageBindings.get(item);
   // 活动行先改变而旧气泡尚未替换时，不能把旧实体绑定到新客户。
   const stale = previous && previous.conversation !== current && previous.entity === (entity || item);
   if (current && !stale) messageBindings.set(item, { conversation: current, entity: entity || item });
-  let explicitSelf = false;
-  try {
-    explicitSelf = item.classList.contains('MessageItemTextisFromMe');
-  } catch (_) {  }
-  let direction = 'unknown';
-  if (values.length && values.every((value) => typeof value === 'boolean' && value === values[0])) {
-    direction = values[0] ? 'self' : (explicitSelf ? 'unknown' : 'customer');
-  } else if (!values.length && explicitSelf) direction = 'self';
+  // isMyMessage 只在明确取到 false 时补充客户判定：真机实测它对客户消息也返回 true，
+  // 因此 true 不可作为 self 证据，否则会把客户消息当自己发出去。
+  let direction = readLayoutDirection(item);
+  if (!direction && value === false) direction = 'customer';
   setEvidence(item, DIRECTION, current && !stale && direction !== 'unknown' ? direction : '');
   // 会话证据与方向证据分开：方向不确定时仍要证明气泡属于当前会话，
   // readDouyinDirection 才能安全地用 isFromMe 容器类补 self。
