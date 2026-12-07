@@ -485,8 +485,25 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 			ev.Extra["ctx.peer_name"] = peerName
 		}
 	}
+	// 会话对方身份（单聊=对方、群聊=群名/群头像）供服务端自他裁决使用。
+	// 桥接扩展在 extra 里以 ctx.peer_name / ctx.peer_avatar 上报，这里提升为事件一等字段，
+	// 使判定逻辑不依赖 Extra 键名约定（Extra 是线路协议，字段是领域模型）。
 	applyIngestExtra(ev, messageExtra)
+	ev.PeerName = ingestCtxString(ev.Extra, "ctx.peer_name")
+	ev.PeerAvatar = model.TruncateMediaURL(ingestCtxString(ev.Extra, "ctx.peer_avatar"))
+	if ev.SenderAvatar == "" {
+		ev.SenderAvatar = model.TruncateMediaURL(ingestCtxString(ev.Extra, "ctx.sender_avatar"))
+	}
 	return ev
+}
+
+// ingestCtxString 读写线路 ctx.* 附加键的字符串值，缺失或类型不符返回空串。
+func ingestCtxString(extra map[string]any, key string) string {
+	if extra == nil {
+		return ""
+	}
+	value, _ := extra[key].(string)
+	return strings.TrimSpace(value)
 }
 
 func (m *IngestMessage) currentMessageExtra() map[string]any {

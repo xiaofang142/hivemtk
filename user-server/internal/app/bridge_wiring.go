@@ -42,6 +42,11 @@ func NewMessageHistoryReader(gormDB *gorm.DB) *service.MessageHistoryReader {
 
 func WireBridgeGlobals(gormDB *gorm.DB, ingressSvc *service.InboxIngressService) *bridge.BridgeIngestHandler {
 	SetBridgeIngressSvc(ingressSvc)
+	// 服务端统一裁决自他方向：抖音/小红书前端方向来自 DOM 推导、实测不可靠，
+	// 此处注入账号身份来源，让入库前用服务端证据覆盖前端结论。
+	ingressSvc.WireServerDirection(
+		service.NewChannelAccountIdentitySource(repository.NewChannelAccountRepositoryWithDB(gormDB)),
+	)
 	bridgeHandler := bridge.NewBridgeIngestHandler(ingressSvc)
 
 	// 出站统一走 GET /outbox 轮询 + ack，认领由 service.OutboundDeliveryService 完成。

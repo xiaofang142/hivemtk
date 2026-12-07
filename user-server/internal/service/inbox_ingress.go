@@ -100,6 +100,11 @@ type InboxIngressService struct {
 	routeEngine *ChannelRouteEngine
 
 	contentDedupTTL time.Duration
+
+	// identitySource 按事件取「本账号在平台上的展示名与头像」，供服务端自他裁决。
+	// 由装配层注入（依赖 channel_accounts），未注入时服务端放弃头像/名称判据，
+	// 方向裁决降级为 unknown，不猜。
+	identitySource func(context.Context, *model.MessageEvent) (selfName, selfAvatar string)
 }
 
 func (s *InboxIngressService) contentDedupWindow() time.Duration {
@@ -518,6 +523,9 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	if event == nil {
 		return errors.New("event is nil")
 	}
+	// 自他方向由服务端在实时入站入口裁决，见 HandleIngressMessage 中的
+	// applyServerDirection 调用。此处只做契约归一化：历史回放（PersistBridgeHistory）
+	// 携带显式 direction 参数，是比 DOM 推导更可信的来源，归一化不得覆盖它。
 	NormalizeInboundContract(event)
 	if event.EventID == "" {
 		event.Extra["event_id_untrusted"] = true
@@ -595,6 +603,11 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	result := &InboxIngressResult{
 		SessionID: event.SessionID,
 	}
+	// 实时入站：服务端权威裁决自他，覆盖前端 DOM 推导的结论。
+	// 必须在 NormalizeEvent 之前跑——归一化会把空值写成 unknown，
+	// 先判定才能让有证据的结论落到最终值上。
+	// 历史回放不走这里：它由 PersistBridgeHistory 的显式 direction 参数决定方向。
+	s.applyServerDirection(ctx, event)
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return result, err
 	}

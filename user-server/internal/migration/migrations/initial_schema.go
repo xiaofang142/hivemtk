@@ -409,4 +409,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewChannelAccountReplyThresholdMigration(db))
 	register(NewReplyMessageBatchesMigration(db))
 	register(NewChannelAccountReplyThresholdDefaultsMigration(db))
+	register(NewChannelAccountSelfAvatarMigration(db))
 }

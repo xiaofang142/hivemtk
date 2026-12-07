@@ -18,7 +18,11 @@ type ChannelAccount struct {
 	Name             string `gorm:"type:varchar(100);not null" json:"name"`
 	Remark           string `gorm:"type:varchar(500)" json:"remark"`
 	SelfIdentifyName string `gorm:"type:varchar(100)" json:"self_identify_name"`
-	Type             string `gorm:"type:varchar(32);default:'dm';index" json:"type"`
+	// SelfAvatar 本账号在平台上的头像 URL，是服务端判定自他的最强基准：
+	// 与消息气泡头像比对即可确定该条消息是不是自己发出的。
+	// 名称只能证明「同名」，头像能证明「同一账号」；昵称会改、会重名，头像不会。
+	SelfAvatar string `gorm:"type:varchar(500)" json:"self_avatar"`
+	Type       string `gorm:"type:varchar(32);default:'dm';index" json:"type"`
 
 	AutoReplyAgentID             *uint `gorm:"index" json:"auto_reply_agent_id,omitempty"`
 	LeadMiningAgentID            *uint `gorm:"index" json:"lead_mining_agent_id,omitempty"`
