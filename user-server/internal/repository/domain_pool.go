@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"time"
 
 	"gorm.io/gorm"
@@ -104,7 +105,8 @@ func (r *domainPoolRepository) List(ctx context.Context, page, pageSize int, dom
 	var domainPools []*model.DomainPool
 	var total int64
 
-	query := r.dbOrDefault(ctx).Model(&model.DomainPool{})
+	query := r.dbOrDefault(ctx).Model(&model.DomainPool{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 
 	if domain != "" {
 		query = query.Where("domain LIKE ?", "%"+domain+"%")

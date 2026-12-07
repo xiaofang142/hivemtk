@@ -7,6 +7,7 @@ import (
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 
 	"gorm.io/gorm"
@@ -79,7 +80,9 @@ func (r *localAssetRepo) FindByAssetID(ctx context.Context, assetID string) (*mo
 func (r *localAssetRepo) List(ctx context.Context, f LocalAssetFilter) ([]*model.LocalAsset, int64, error) {
 	var list []*model.LocalAsset
 	var total int64
-	q := r.db.WithContext(ctx).Model(&model.LocalAsset{})
+	// 租户条件不可省：线上实测租户 1 有 12 个本地资产，接口返回全表 14 个。
+	q := r.db.WithContext(ctx).Model(&model.LocalAsset{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if f.AssetType != "" {
 		q = q.Where("asset_type = ?", f.AssetType)
 	}
