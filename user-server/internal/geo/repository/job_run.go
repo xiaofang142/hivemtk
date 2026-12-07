@@ -34,6 +34,11 @@ func NewGeoJobRunRepositoryWithDB(db *gorm.DB) GeoJobRunRepository {
 }
 
 func (r *geoJobRunRepo) Create(ctx context.Context, run *model.GeoJobRun) error {
+	// 写入必须显式填租户：该表没有 BeforeCreate 钩子，留空会落 tenant_id=0，
+	// 读侧按租户过滤后永远查不到自己刚写的运行记录（历史列表整片空白）。
+	if run.TenantID == 0 {
+		run.TenantID = tenant.WriteTenantID(ctx)
+	}
 	return r.db.WithContext(ctx).Create(run).Error
 }
 
