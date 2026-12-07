@@ -155,7 +155,7 @@ describe('模块导览', () => {
 describe('页内治理工具导览', () => {
   it.each([
     ['/crm/list', '<section class="crm-page"><header class="page-head"></header><div class="el-card"><form class="el-form"></form><div class="el-table"></div></div></section>'],
-    ['/leads/rules', '<section class="leads-page"><header class="page-head"></header><div class="el-table"></div></section>'],
+    ['/leads/mining-agents', '<div class="lead-mining-agents-page"><div class="page-head"></div><div class="el-table"></div></div>'],
   ])('%s 没有受权限控制的工作流入口时仍可引导稳定内容，缺表格则拒绝', (route, html) => {
     document.querySelector('.app-main').innerHTML = html
     expect(onboarding.startPageTour(route, true)).toBe(true)

@@ -174,7 +174,7 @@ describe('页面导览注册表 · 不变量', () => {
     const ROUTE_TO_COMPONENT = {
       '/inbox/list': 'views/inbox/List.vue',
       '/crm/list': 'views/crm/List.vue',
-      '/leads/rules': 'views/leads/Rules.vue',
+      '/leads/mining-agents': 'views/leads/MiningAgents.vue',
       '/geo-tools/brand-config': 'views/geo/BrandConfig.vue',
       '/messageHub/list': 'views/messageHub/List.vue',
       '/abExperiment/list': 'views/abExperiment/List.vue',

@@ -155,6 +155,43 @@
           min-width="120"
         />
         <el-table-column
+          label="通知渠道"
+          min-width="180"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.wecom_user_id"
+              size="small"
+              class="notify-tag"
+              type="success"
+            >
+              企微
+            </el-tag>
+            <el-tag
+              v-if="row.feishu_open_id"
+              size="small"
+              class="notify-tag"
+              type="primary"
+            >
+              飞书
+            </el-tag>
+            <el-tag
+              v-if="row.telegram_chat_id"
+              size="small"
+              class="notify-tag"
+              type="info"
+            >
+              TG
+            </el-tag>
+            <span
+              v-if="!row.wecom_user_id && !row.feishu_open_id && !row.telegram_chat_id"
+              class="notify-empty"
+            >
+              未配置
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column
           :label="t('systemUser.enabled')"
           prop="status"
           width="100"
@@ -302,6 +339,31 @@
             </el-radio>
           </el-radio-group>
         </el-form-item>
+
+        <el-divider content-position="left">
+          线索通知渠道
+        </el-divider>
+        <p class="notify-hint">
+          该员工成为渠道账号负责人后，线索通知按这里的身份投递。只填要用的通道即可。
+        </p>
+        <el-form-item label="企微 userid">
+          <el-input
+            v-model="form.wecom_user_id"
+            placeholder="企业微信通讯录成员 userid，如 zhangsan"
+          />
+        </el-form-item>
+        <el-form-item label="飞书 open_id">
+          <el-input
+            v-model="form.feishu_open_id"
+            placeholder="飞书 open_id，如 ou_xxxx"
+          />
+        </el-form-item>
+        <el-form-item label="TG chat_id">
+          <el-input
+            v-model="form.telegram_chat_id"
+            placeholder="Telegram chat_id，如 123456789"
+          />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">
@@ -365,7 +427,10 @@ const form = ref({
   role: 'customer_service',
   phone: '',
   password: '',
-  status: 1
+  status: 1,
+  wecom_user_id: '',
+  feishu_open_id: '',
+  telegram_chat_id: ''
 })
 
 const formRules = computed(() => ({
@@ -451,7 +516,10 @@ const editUser = (row) => {
     role: row.role || 'customer_service',
     phone: row.phone || '',
     password: '',
-    status: typeof row.status === 'number' ? row.status : 1
+    status: typeof row.status === 'number' ? row.status : 1,
+    wecom_user_id: row.wecom_user_id || '',
+    feishu_open_id: row.feishu_open_id || '',
+    telegram_chat_id: row.telegram_chat_id || ''
   }
   dialogVisible.value = true
 }
@@ -465,7 +533,10 @@ const resetForm = () => {
     role: 'customer_service',
     phone: '',
     password: '',
-    status: 1
+    status: 1,
+    wecom_user_id: '',
+    feishu_open_id: '',
+    telegram_chat_id: ''
   }
   if (formRef.value) formRef.value.clearValidate()
 }
@@ -555,4 +626,7 @@ onMounted(() => refreshData())
   align-items: center;
   .filter-area { display: flex; align-items: center; }
 }
+.notify-tag { margin-right: 4px; }
+.notify-empty { color: #909399; font-size: 12px; }
+.notify-hint { margin: 0 0 12px; color: #909399; font-size: 12px; line-height: 1.6; }
 </style>

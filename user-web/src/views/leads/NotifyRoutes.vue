@@ -5,15 +5,21 @@
         <h2 class="page-title">
           线索通知路由
         </h2>
-        <span class="page-sub">{{ t('leadNotifyConfig.pageSubSystem') }}</span>
-        <span class="page-sub">优先级：账号维护人 → 渠道维护人 → 租户默认；送达记录按平台业务码判定</span>
+        <span class="page-sub">
+          选择渠道 → 渠道账号 → 通知方式即可。收件人固定为该账号的负责人，负责人本人的企微/飞书/TG 身份在「人员管理」维护。
+        </span>
       </div>
-      <el-button
-        type="primary"
-        @click="openCreate"
-      >
-        新增路由
-      </el-button>
+      <div class="page-actions">
+        <el-button @click="$router.push('/leads/mining-agents')">
+          线索发现智能体
+        </el-button>
+        <el-button
+          type="primary"
+          @click="openCreate"
+        >
+          新增路由
+        </el-button>
+      </div>
     </div>
 
     <el-card shadow="never">
@@ -25,59 +31,50 @@
         empty-text="暂无通知路由"
       >
         <el-table-column
-          prop="route_id"
-          label="RouteID"
-          min-width="150"
-        />
-        <el-table-column
-          prop="scope"
-          label="层级"
-          width="90"
-        >
-          <template #default="{ row }">
-            <el-tag size="small">
-              {{ scopeLabel(row.scope) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="账号"
-          width="140"
-        >
-          <template #default="{ row }">
-            {{ catalog.accountLabel(row.channel_account_id) }}
-          </template>
-        </el-table-column>
-        <el-table-column
           label="渠道"
-          width="110"
+          width="120"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.channel) }}
+            {{ catalog.channelLabel(channelOf(row)) || '—' }}
           </template>
         </el-table-column>
         <el-table-column
-          :label="t('leadNotifyConfig.recipientCol')"
-          min-width="140"
-        >
-          <template #default="{ row }">
-            {{ recipients(row.notify_user_ids) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="通道"
-          min-width="140"
-        >
-          <template #default="{ row }">
-            {{ join(row.notify_types) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="target"
-          :label="t('leadNotifyConfig.deliveryTargetLabel')"
-          min-width="160"
+          label="渠道账号"
+          min-width="180"
           show-overflow-tooltip
-        />
+        >
+          <template #default="{ row }">
+            {{ accountLabel(row.channel_account_id) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="通知对象"
+          min-width="180"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <div>{{ ownerLabel(row.channel_account_id) || '未设置负责人' }}</div>
+            <div class="muted">
+              账号负责人
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="通知方式"
+          min-width="200"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-for="t in notifyTypesOf(row)"
+              :key="t"
+              size="small"
+              class="type-tag"
+            >
+              {{ notifyTypeLabel(t) }}
+            </el-tag>
+            <span v-if="!notifyTypesOf(row).length">—</span>
+          </template>
+        </el-table-column>
         <el-table-column
           label="就绪"
           min-width="200"
@@ -92,7 +89,7 @@
             </el-tag>
             <el-tooltip
               v-else
-              :content="row.readiness_gaps.join('；')"
+              :content="(row.readiness_gaps || []).join('；')"
               placement="top"
             >
               <el-tag
@@ -105,8 +102,22 @@
           </template>
         </el-table-column>
         <el-table-column
+          label="启用"
+          width="90"
+        >
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.enabled ? 'success' : 'info'"
+            >
+              {{ row.enabled ? '启用' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
           label="操作"
           width="90"
+          fixed="right"
         >
           <template #default="{ row }">
             <el-button
@@ -124,108 +135,105 @@
     <el-dialog
       v-model="dialogVisible"
       title="新增通知路由"
-      width="560px"
+      width="min(600px, 94vw)"
     >
       <el-alert
-        :title="t('leadNotifyConfig.formNotice')"
         type="info"
         :closable="false"
         show-icon
         class="mb12"
-      />
+      >
+        <template #title>
+          通知对象只能是账号负责人：该员工在「人员管理」里配置的对应渠道身份即为投递目标。
+        </template>
+      </el-alert>
       <el-form
         label-width="110px"
         @submit.prevent
       >
-        <el-form-item label="层级">
-          <el-select v-model="form.scope">
-            <el-option
-              label="账号维护人"
-              value="account"
-            />
-            <el-option
-              label="渠道维护人"
-              value="channel"
-            />
-            <el-option
-              label="租户默认"
-              value="tenant"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="渠道账号">
-          <ChannelAccountSelect
-            v-model="form.channel_account_id"
-            placeholder="account 层级必填"
-          />
-        </el-form-item>
-        <el-form-item label="渠道">
+        <el-form-item
+          label="渠道"
+          required
+        >
           <ChannelSelect
-            v-model="form.channel"
-            placeholder="channel 层级必填"
+            v-model="form.channel_id"
+            value-key="id"
+            placeholder="选择要监听线索的渠道"
+            style="width: 100%"
+            @change="onChannelChange"
           />
         </el-form-item>
-        <el-form-item :label="t('leadNotifyConfig.recipientLabel')">
+        <el-form-item
+          label="渠道账号"
+          required
+        >
           <el-select
-            v-model="form.notify_user_ids"
-            multiple
+            v-model="form.channel_account_id"
             filterable
             clearable
-            :placeholder="t('leadNotifyConfig.recipientPlaceholder')"
+            :loading="accountsLoading"
+            :placeholder="form.channel_id ? '选择该渠道下的账号' : '请先选择渠道'"
+            :disabled="!form.channel_id"
             style="width: 100%"
+            @change="onAccountChange"
           >
             <el-option
-              v-for="opt in employeeOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
+              v-for="a in channelAccounts"
+              :key="a.id"
+              :label="`${a.name}（#${a.id}）`"
+              :value="a.id"
             />
           </el-select>
-          <div class="field-tip">
-            {{ t('leadNotifyConfig.recipientTip') }}
+          <div
+            v-if="form.channel_id && !channelAccounts.length && !accountsLoading"
+            class="field-tip"
+          >
+            该渠道还没有账号，先到「渠道 → 渠道账号」创建。
           </div>
         </el-form-item>
-        <el-form-item label="通知通道">
+        <el-form-item label="通知对象">
+          <el-input
+            :model-value="selectedOwnerLabel"
+            readonly
+            placeholder="由所选账号的负责人自动确定"
+          />
+          <div
+            v-if="form.channel_account_id && !selectedOwnerLabel"
+            class="field-tip warn"
+          >
+            该账号还没有负责人，请先在「渠道 → 渠道账号」设置负责人。
+          </div>
+          <div
+            v-else
+            class="field-tip"
+          >
+            收件人固定为账号负责人，不能在此另选其他人。
+          </div>
+        </el-form-item>
+        <el-form-item
+          label="通知方式"
+          required
+        >
           <el-checkbox-group v-model="form.notify_types">
-            <el-checkbox label="in_app">
-              站内
-            </el-checkbox>
-            <el-checkbox label="telegram">
-              TG
+            <el-checkbox label="wecom">
+              企业微信
             </el-checkbox>
             <el-checkbox label="feishu">
               飞书
             </el-checkbox>
-            <el-checkbox label="wecom">
-              企业微信
+            <el-checkbox label="telegram">
+              Telegram
+            </el-checkbox>
+            <el-checkbox label="in_app">
+              站内
             </el-checkbox>
           </el-checkbox-group>
           <div class="field-tip">
-            企业微信走「应用消息→内部成员」，target 填 <code>账号ID:企微成员userid</code>；
-            userid 来自企微通讯录，不是本系统员工 ID。
+            {{ notifyTypeHint }}
           </div>
-        </el-form-item>
-        <el-form-item :label="t('leadNotifyConfig.deliveryTargetLabel')">
-          <el-input
-            v-model="form.target"
-            :placeholder="targetPlaceholder"
-          />
-          <div class="field-tip">
-            {{ targetHint }}
-          </div>
-        </el-form-item>
-        <el-form-item label="优先级">
-          <el-input
-            v-model.number="form.priority"
-            placeholder="数字越小越优先"
-          />
         </el-form-item>
         <el-form-item label="启用">
-          <el-switch
-            v-model="form.enabled"
-            active-text="启用"
-            inactive-text="停用"
-          />
+          <el-switch v-model="form.enabled" />
           <div class="field-tip">
             停用后该路由不参与选路，无需删除即可临时关闭。
           </div>
@@ -249,71 +257,104 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { leadsApi } from '@/api/leads'
+import { channelAccountApi } from '@/api/channelAccount'
 import { listSystemUsers } from '@/api/systemUser'
 import ChannelSelect from '@/components/ChannelSelect.vue'
-import ChannelAccountSelect from '@/components/ChannelAccountSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
-// T05：线索通知配置 = 系统配置，收件人是本系统员工（system_users.id）。
-// 员工下拉来自 /api/system/users，不来自客服/线索智能体注册表。
-const { t } = useI18n()
 const catalog = useChannelCatalogStore()
 const loading = ref(false)
 const saving = ref(false)
+const accountsLoading = ref(false)
 const rows = ref([])
+const allAccounts = ref([])
 const employees = ref([])
 const dialogVisible = ref(false)
+
 const form = reactive({
-  scope: 'account', channel_account_id: 0, channel: '',
-  notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0, enabled: true
+  channel_id: null,
+  channel_account_id: null,
+  notify_types: ['wecom'],
+  enabled: true
 })
 
-const employeeOptions = computed(() => employees.value.map((u) => ({
-  value: String(u.id),
-  label: `${u.real_name || u.username || '员工'}（#${u.id}）`
-})))
-
-// target 格式随所选通道变化：站内忽略，TG/飞书/企微各自不同。
-const targetPlaceholder = computed(() => {
-  const types = form.notify_types || []
-  if (types.includes('wecom')) return '账号ID:企微成员userid，例如 2:zhangsan'
-  if (types.includes('telegram')) return '账号ID:chatID，例如 11:-1001234567890'
-  if (types.includes('feishu')) return '账号ID:receiveID[:idType]，例如 3:oc_xxx:chat_id'
-  return '站内通知无需填写'
+const channelAccounts = computed(() => {
+  if (!form.channel_id) return []
+  return allAccounts.value.filter((a) => Number(a.channel_id) === Number(form.channel_id))
 })
 
-const targetHint = computed(() => {
-  const types = form.notify_types || []
-  if (types.includes('in_app') && types.length === 1) return '站内通知忽略此项。'
-  return 'target 第一段是本系统渠道账号 ID；第二段按通道填 chatID / receiveID / 企微 userid。'
+const employeeNameByID = computed(() => {
+  const map = new Map()
+  employees.value.forEach((u) => map.set(String(u.id), u.real_name || u.username || `#${u.id}`))
+  return map
 })
 
-// notify_channel 是「这条路由的主投递通道」，外部外发链按它选路。
-// 不显式提交就会恒为默认 in_app，导致配了企微/飞书的路由在旧外发路径上被当成站内。
-const primaryNotifyChannel = computed(() => {
+const selectedAccount = computed(() => allAccounts.value.find((a) => Number(a.id) === Number(form.channel_account_id)) || null)
+
+const selectedOwnerLabel = computed(() => {
+  const owners = selectedAccount.value?.owner_user_ids || []
+  const names = owners.map((id) => employeeNameByID.value.get(String(id)) || `#${id}`)
+  return names.join('、')
+})
+
+const notifyTypeHint = computed(() => {
   const types = form.notify_types || []
-  for (const ch of ['wecom', 'feishu', 'telegram']) {
-    if (types.includes(ch)) return ch
+  const external = types.filter((t) => t !== 'in_app')
+  if (!external.length) return '仅站内通知：负责人在系统通知中心收到提醒。'
+  const gaps = []
+  const owner = selectedAccount.value?.owner_user_ids || []
+  if (!owner.length) {
+    gaps.push('账号未设置负责人')
+  } else {
+    employees.value.filter((u) => owner.includes(String(u.id))).forEach((u) => {
+      if (external.includes('wecom') && !u.wecom_user_id) gaps.push(`${u.real_name || u.username} 缺企微 userid`)
+      if (external.includes('feishu') && !u.feishu_open_id) gaps.push(`${u.real_name || u.username} 缺飞书 open_id`)
+      if (external.includes('telegram') && !u.telegram_chat_id) gaps.push(`${u.real_name || u.username} 缺 TG chat_id`)
+    })
   }
-  return 'in_app'
+  return gaps.length ? `待补：${gaps.join('；')}` : '负责人的通道身份已就绪，可直接投递。'
 })
 
-function scopeLabel(scope) {
-  return { account: '账号', channel: '渠道', tenant: '租户' }[scope] || '旧路由'
+function notifyTypesOf(row) {
+  const types = Array.isArray(row.notify_types) ? row.notify_types.slice() : []
+  if (row.notify_channel && !types.includes(row.notify_channel)) types.push(row.notify_channel)
+  return types.filter((t) => t && t !== '')
 }
 
-function join(list) {
-  return Array.isArray(list) ? list.join('、') : ''
+function notifyTypeLabel(t) {
+  return { wecom: '企业微信', feishu: '飞书', telegram: 'Telegram', in_app: '站内' }[t] || t
 }
 
-function recipients(ids) {
-  if (!Array.isArray(ids)) return ''
-  const labels = new Map(employeeOptions.value.map((o) => [o.value, o.label]))
-  // 历史自由文本/不在当前员工列表的 ID 原样回显，避免旧数据丢失（T05 兼容口径）。
-  return ids.map((id) => labels.get(String(id)) || String(id)).join('、')
+function channelOf(row) {
+  if (row.channel) return row.channel
+  const acc = allAccounts.value.find((a) => Number(a.id) === Number(row.channel_account_id))
+  return acc ? catalog.channelLabel(acc.channel_id) : ''
+}
+
+function accountLabel(id) {
+  if (!id) return '—'
+  const acc = allAccounts.value.find((a) => Number(a.id) === Number(id))
+  return acc ? `${acc.name}（#${acc.id}）` : `#${id}`
+}
+
+function ownerLabel(accountID) {
+  const acc = allAccounts.value.find((a) => Number(a.id) === Number(accountID))
+  const owners = acc?.owner_user_ids || []
+  return owners.map((id) => employeeNameByID.value.get(String(id)) || `#${id}`).join('、')
+}
+
+async function loadAccounts() {
+  accountsLoading.value = true
+  try {
+    const res = await channelAccountApi.listAccounts()
+    allAccounts.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
+  } catch {
+    allAccounts.value = []
+  } finally {
+    accountsLoading.value = false
+  }
 }
 
 async function loadEmployees() {
@@ -321,16 +362,21 @@ async function loadEmployees() {
     const res = await listSystemUsers({ page: 1, size: 200 })
     const list = res?.list || res?.data?.list || []
     employees.value = Array.isArray(list) ? list : []
-  } catch (e) {
-    ElMessage.error(e?.message || t('leadNotifyConfig.employeeLoadFail'))
+  } catch {
+    employees.value = []
   }
 }
 
+function onChannelChange() {
+  form.channel_account_id = null
+}
+
+function onAccountChange() {
+  // 负责人已由账号主数据确定，切换到新账号后无需再选人。
+}
+
 function emptyForm() {
-  Object.assign(form, {
-    scope: 'account', channel_account_id: 0, channel: '',
-    notify_user_ids: [], notify_types: ['in_app'], target: '', priority: 0, enabled: true
-  })
+  Object.assign(form, { channel_id: null, channel_account_id: null, notify_types: ['wecom'], enabled: true })
 }
 
 async function fetchList() {
@@ -351,28 +397,41 @@ function openCreate() {
 }
 
 async function save() {
-  const types = form.notify_types || []
-  const external = types.filter((t) => t !== 'in_app')
-  if (external.length > 0 && !form.target.trim()) {
-    ElMessage.warning('选择了外部通道就必须填投递目标（账号ID:目标）')
+  if (!form.channel_id) {
+    ElMessage.warning('请选择渠道')
     return
   }
-  if (types.includes('in_app') && form.notify_user_ids.length === 0) {
-    const ok = await ElMessageBox.confirm('未选收件人时站内通知会回落到账号负责人；确认继续？', '提示', { type: 'warning' }).catch(() => false)
-    if (!ok) return
+  if (!form.channel_account_id) {
+    ElMessage.warning('请选择渠道账号')
+    return
+  }
+  if (!(form.notify_types || []).length) {
+    ElMessage.warning('请至少选择一种通知方式')
+    return
+  }
+  const account = selectedAccount.value
+  if (!(account?.owner_user_ids || []).length) {
+    ElMessage.warning('该账号没有负责人，通知无法送达；请先在「渠道 → 渠道账号」设置负责人')
+    return
   }
   saving.value = true
+  const external = (form.notify_types || []).filter((t) => t !== 'in_app')
   try {
     await leadsApi.createNotifyRoute({
-      scope: form.scope, channel_account_id: form.channel_account_id,
-      channel: form.channel, account_id: form.channel ? '' : String(form.channel_account_id || ''),
-      notify_user_ids: form.notify_user_ids, notify_types: form.notify_types,
-      notify_channel: primaryNotifyChannel.value,
-      target: form.target, priority: form.priority, enabled: form.enabled
+      scope: 'account',
+      channel_account_id: form.channel_account_id,
+      channel: channelOf({ channel_account_id: form.channel_account_id }),
+      account_id: String(form.channel_account_id),
+      notify_user_ids: account.owner_user_ids,
+      notify_types: form.notify_types,
+      notify_channel: external[0] || 'in_app',
+      target: '',
+      priority: 0,
+      enabled: form.enabled
     })
     ElMessage.success('保存成功')
     dialogVisible.value = false
-    fetchList()
+    await fetchList()
   } catch (e) {
     ElMessage.error(e?.message || '保存失败')
   } finally {
@@ -382,10 +441,10 @@ async function save() {
 
 async function remove(row) {
   try {
-    await ElMessageBox.confirm(`确认删除路由 ${row.route_id}？`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(`确认删除该账号的线索通知路由？`, '提示', { type: 'warning' })
     await leadsApi.deleteNotifyRoute(row.route_id)
     ElMessage.success('已删除')
-    fetchList()
+    await fetchList()
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e?.message || '删除失败')
   }
@@ -393,16 +452,20 @@ async function remove(row) {
 
 onMounted(async () => {
   catalog.ensure()
-  await loadEmployees()
+  await Promise.all([loadAccounts(), loadEmployees()])
   await fetchList()
 })
 </script>
 
 <style scoped>
 .leads-page { padding: 16px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
+.page-actions { display: flex; align-items: center; gap: 8px; }
 .page-title { margin: 0; font-size: 18px; }
-.page-sub { display: block; color: #909399; font-size: 12px; line-height: 1.6; }
+.page-sub { display: block; color: #909399; font-size: 12px; line-height: 1.6; max-width: 720px; }
 .field-tip { color: #909399; font-size: 12px; line-height: 1.4; margin-top: 4px; }
+.field-tip.warn { color: #e6a23c; }
+.muted { color: #909399; font-size: 12px; }
 .mb12 { margin-bottom: 12px; }
+.type-tag { margin-right: 6px; }
 </style>

@@ -244,35 +244,69 @@
           width="80"
         />
         <el-table-column
-          prop="name"
-          label="名称"
-          min-width="140"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="account"
-          label="账号"
+          label="客户"
           min-width="160"
           show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <div>{{ row.customer_name || '未关联客户' }}</div>
+            <div class="cell-sub">
+              {{ row.customer_id ? `客户ID ${row.customer_id}` : (row.one_id ? `OneID ${row.one_id}` : '') }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="name"
+          label="线索名称"
+          min-width="150"
+          show-overflow-tooltip
         />
         <el-table-column
-          label="类型"
-          min-width="100"
+          label="线索来源"
+          min-width="190"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <div>{{ catalog.channelLabel(row.source_channel) || row.source_channel || '—' }}</div>
+            <div class="cell-sub">
+              {{ catalog.accountLabel(row.source_account_id) || '—' }}
+              <el-tag
+                size="small"
+                :type="row.is_group ? 'warning' : 'info'"
+                class="cell-tag"
+              >
+                {{ row.is_group ? '群聊' : '单聊' }}
+              </el-tag>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="判断依据"
+          min-width="280"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <div>{{ row.evidence_summary || row.summary || '—' }}</div>
+            <div
+              v-if="row.intent_score"
+              class="cell-sub"
+            >
+              意向分 {{ row.intent_score }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="线索类型"
+          min-width="170"
         >
           <template #default="{ row }">
             <el-tag size="small">
               {{ getClueType(row.type) }}
             </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="角色"
-          min-width="110"
-        >
-          <template #default="{ row }">
             <el-tag
               size="small"
               :type="leadRoleTag(row.lead_role)"
+              class="cell-tag"
             >
               {{ leadRoleLabel(row.lead_role) }}
             </el-tag>
@@ -292,58 +326,6 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="渠道账号"
-          min-width="150"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <div>{{ catalog.channelLabel(row.source_channel) || row.source_channel || '-' }}</div>
-            <div style="color:#909399;font-size:12px">
-              {{ catalog.accountLabel(row.source_account_id) || '-' }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="会话"
-          width="90"
-        >
-          <template #default="{ row }">
-            <el-tag
-              size="small"
-              :type="row.is_group ? 'warning' : 'info'"
-            >
-              {{ row.is_group ? '群聊' : '单聊' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="city"
-          label="城市"
-          min-width="100"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          prop="address"
-          label="地址"
-          min-width="180"
-          show-overflow-tooltip
-        />
-        <el-table-column
-          label="来源"
-          min-width="120"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <el-tag
-              :type="getChannelTagType(row.source_id)"
-              effect="plain"
-              size="small"
-            >
-              {{ catalog.channelLabel(row.source_id) || row.source_id || '-' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="验证状态"
           min-width="100"
           align="center"
@@ -359,22 +341,12 @@
         </el-table-column>
         <el-table-column
           prop="create_time"
-          label="创建时间"
+          label="发现时间"
           min-width="170"
           show-overflow-tooltip
         >
           <template #default="{ row }">
             {{ formatTime(row.create_time) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          prop="updated_at"
-          label="最后跟进"
-          min-width="170"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            {{ formatTime(row.updated_at) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -643,7 +615,6 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, RefreshRight, Upload } from '@element-plus/icons-vue'
 import { clueApi } from '@/api/clue'
-import { getChannelTagType } from '@/constants/channel'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
@@ -984,6 +955,9 @@ onMounted(() => {
       margin: 0;
     }
   }
+
+  .cell-sub { color: #909399; font-size: 12px; line-height: 1.5; }
+  .cell-tag { margin-left: 6px; }
 
   .table-card {
     .pagination-container {

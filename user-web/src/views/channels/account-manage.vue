@@ -253,7 +253,7 @@
             multiple
             filterable
             clearable
-            placeholder="选择接收线索通知的员工"
+            placeholder="选择该账号的负责人（线索通知收件人）"
             style="width: 100%"
             data-testid="owner-user-select"
           >
@@ -264,7 +264,7 @@
               :value="opt.value"
             />
           </el-select>
-          <span class="hint">账号负责人默认接收该账号的线索通知；未配通知路由时用它兜底。历史手填的非员工 ID 会原样保留。</span>
+          <span class="hint">负责人就是该账号线索通知的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
         </el-form-item>
         <el-form-item label="数据授权">
           <el-input

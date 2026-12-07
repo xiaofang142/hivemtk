@@ -66,7 +66,13 @@ async function mountList() {
 // 页面这一批数据只认 limit ≠ 1 的调用。
 const pageQueries = () => api.list.mock.calls.filter((c) => c[1] !== 1)
 const lastFilters = () => pageQueries().at(-1)?.[2] ?? '(没有带筛选的列表请求)'
-const rowTypeCells = (wrapper) => wrapper.findAll('.el-table__body tr td:nth-child(4)').map((td) => td.text())
+// 线索列表列序：客户 | 线索名称 | 线索来源 | 判断依据 | 线索类型 | 状态 …
+// 「线索类型」是第 5 列；按表头文字定位而不是写死序号，列序调整时测试不会假红。
+const rowTypeCells = (wrapper) => {
+  const headers = wrapper.findAll('.el-table__header th').map((th) => th.text())
+  const column = headers.findIndex((text) => text.includes('线索类型')) + 1
+  return wrapper.findAll(`.el-table__body tr td:nth-child(${column})`).map((td) => td.text())
+}
 
 async function pickOption(wrapper, label, text) {
   const item = wrapper.findAll('.el-form-item').find((f) => f.element.querySelector('label')?.textContent.trim() === label)
@@ -150,7 +156,7 @@ describe('线索列表页把筛选下推到服务端', () => {
     await pickOption(wrapper, '线索类型', 'Telegram')
     await clickButton(wrapper, '搜索')
     expect(wrapper.findAll('.el-table__body tr')).toHaveLength(10)
-    expect(rowTypeCells(wrapper)[0]).toBe('抖音')
+    expect(rowTypeCells(wrapper)[0]).toContain('抖音')
     expect(wrapper.find('.el-table__empty-text').exists()).toBe(false)
   })
 

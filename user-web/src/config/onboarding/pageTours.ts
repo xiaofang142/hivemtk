@@ -73,12 +73,12 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         { element: '.crm-page .el-table', title: t('navigationGuide.pages.crmList.title'), description: t('navigationGuide.pages.crmList.records'), side: 'top' },
       ],
     },
-    '/leads/rules': {
-      route: '/leads/rules',
+    '/leads/mining-agents': {
+      route: '/leads/mining-agents',
       pageKey: 'leadsRules',
       steps: [
-        { element: '.leads-page .page-head', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.summary'), side: 'bottom' },
-        { element: '.leads-page .el-table', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.records'), side: 'top' },
+        { element: '.lead-mining-agents-page .page-head', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.summary'), side: 'bottom' },
+        { element: '.lead-mining-agents-page .el-table', title: t('navigationGuide.pages.leadsRules.title'), description: t('navigationGuide.pages.leadsRules.records'), side: 'top' },
       ],
     },
     '/commerce/operations': {
