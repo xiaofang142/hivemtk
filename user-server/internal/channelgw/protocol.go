@@ -68,8 +68,10 @@ type HistoryItem struct {
 // 语义说明：
 //   - inbound_message 与 history 两种上行帧复用本结构（通过 Frame.Type 区分语义）
 //   - Direction / SenderType 仅在 history 场景使用（实时入站由服务端固定为 inbound）
-//   - SenderType 仅供前端参考；服务端在入库环节按「内容是否命中本会话平台下发
-//     (outbound)」权威重判自/他（见 InboxIngressService.isPlatformOutboundEcho）
+//   - SenderType 是**前端上报的事实**，不是权威结论：抖音/小红书的方向由前端 DOM 推导，
+//     真机实测不可靠（抖音 isMyMessage 对客户消息也返回 true）。服务端在入库环节用
+//     ResolveInboundDirection（service/inbound_direction.go）按头像/名称证据重新裁决，
+//     以服务端结论为准。前端不应在此字段上做业务假设。
 //   - History 非空时为「会话级」帧：一个会话 = 一条消息，History 内含全部多轮
 //   - ContentHash 前端按与服务端 ContentHashMsgID 同源算法生成（mh: 前缀 FNV-1a），
 //     用作回环去重钩子2 的兜底依据

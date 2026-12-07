@@ -381,24 +381,46 @@ function getPeerAvatar() {
 }
 
 // —— 群聊识别 ——
-// 小红书群聊特征：① 聊天 header 标题含「群」；② 消息内「@昵称」前缀；③ URL 群 id。
+//
+// 真机取证（2026-12-07，账号 xapptool）：
+//   群聊名「xapptool的群聊」含「群」字，标题判据当前可用，但不该作为唯一依据——
+//   运营可把群改名成不含关键字的名字。
+//
+// 更稳定的结构判据：会话头/会话列表里群头像与单聊头像来自不同 CDN 路径——
+//   群聊  msg-img.xhscdn.com/im-avatar/<hash>.png
+//   单聊  sns-avatar-qc.xhscdn.com/avatar/<hash>.jpg
+// 平台把群图标（多成员合成图）单独走 IM 资源域，这是平台侧的资源分类，不随群名变化。
+//
+// 注意：小红书群聊消息**不渲染成员昵称**（真机确认 26 条消息里 0 个昵称元素），
+// 因此无法像抖音那样用「气泡昵称行」判定群聊，也不能从消息推断发言人是谁。
 function detectGroup(item) {
   let isGroup = false;
   let groupId = '';
   let groupName = '';
   let senderName = '';
-  // 【修复】chat header 文本优先用 getPeerName()（已抽好 header 标题），避免重复合并 selector
   const headerText = getPeerName() || '';
+  // 1) 群图标资源域判据。
+  try {
+    const headerAvatar = qs('[class*="chat-window__header-avatar"]');
+    const avatarSrc = headerAvatar ? (headerAvatar.getAttribute('src') || '') : '';
+    if (avatarSrc.includes('/im-avatar/')) {
+      isGroup = true;
+      groupName = headerText;
+    }
+  } catch (_) {  }
+  // 2) 标题关键字兜底。
   if (headerText && /群|团队|家族|小组|team|group/i.test(headerText)) {
     isGroup = true;
-    groupName = headerText;
+    if (!groupName) groupName = headerText;
   }
+  // 3) 消息内 @昵称 前缀。
   const inner = cleanText(item);
   const atMatch = inner.match(/^@([^\s,，：:]+)[\s,，：:]/);
   if (atMatch) {
     isGroup = true;
     senderName = atMatch[1];
   }
+  // 4) URL 群 id。
   const gid = (location.href.match(/[?&](group|conversation)_id=([^&]+)/) || [])[2];
   if (gid) {
     groupId = gid;
@@ -694,17 +716,19 @@ const hooks = {
     if (!senderName && !groupInfo.isGroup && sender_type === SENDER.CUSTOMER) {
       senderName = getPeerName();
     }
-    // M-2 客户头像链路：1v1 客户消息 → 对方头像（getPeerAvatar，与 sender_name 同语义）；
-    // 群聊/自己消息留空（宁空不错）。
+    // 本条气泡真实渲染的头像（真机实测小红书每条都有，同侧完全一致）。
+    // 它既是服务端判定自他的最强证据，也是群聊里唯一的发言人身份来源。
+    const itemAvatar = readBubbleAvatar(item);
+    // sender_avatar 语义：这条消息的发送者头像。
+    //   1v1 客户消息 → 对方账号头像（getPeerAvatar，与 sender_name 同语义）
+    //   群聊 → 本条气泡头像（小红书群聊不渲染成员昵称，头像就是唯一身份线索）
+    //   自己发的群消息 → 本条气泡头像就是账号自身头像，服务端据此判 self
     let senderAvatar = '';
     if (!groupInfo.isGroup && sender_type === SENDER.CUSTOMER) {
       senderAvatar = getPeerAvatar();
+    } else if (groupInfo.isGroup) {
+      senderAvatar = itemAvatar;
     }
-    // 2026-12-07 服务端统一判定自他：前端只报客观事实，不报结论。
-    // itemAvatar 是本条气泡真实渲染的头像（真机实测小红书每条都有，
-    // 且同一侧头像完全一致），作为服务端判定的最强证据；
-    // 与 senderAvatar（1v1 对方的账号头像，供 UI 用）语义不同，故单独上报。
-    const itemAvatar = readBubbleAvatar(item);
     // 消息 id：新版 .chat-item 用 data-message-id（唯一幂等键）；旧版 data-id/data-msg-id
     //
     // 兜底 msg_id：优先取 DOM 自带 id，否则按文本内容生成确定性 id。

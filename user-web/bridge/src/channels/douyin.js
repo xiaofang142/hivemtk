@@ -469,34 +469,55 @@ function getPeerAvatar() {  for (const sel of ['[class*="chat-header" i] img', '
 }
 
 // —— 群聊识别（问题 2）——
-// 抖音群聊特征：① 会话标题非单一用户（群名常含「群」「家族」「同学」等或含多成员）；
-// ② 单条消息含「@昵称 」前缀或「[群成员]」结构；③ 一屏内出现多个不同昵称气泡。
-// 这里采用「结构 + 文本」双重判定，避免 1v1 误判为群。
+// 抖音群聊判定。
+//
+// 真机取证（2026-12-07，账号 Hivemtk）：
+//   群聊标题 = 「Hivemtk(3)」——不含「群/家族/同学」等任何关键字，旧实现靠标题
+//   关键字必然漏判；且群主发的普通消息「大家好」既无 `@昵称` 前缀也无 `[昵称]`
+//   结构，文本兜底同样失效，整条群会话被当成单聊上报。
+//
+// 可靠的**结构判据**（群聊独有、单聊不存在）：
+//   每条消息的 messageMessageBox 内存在 `MessageBoxMessageTitletitleWrapper`
+//   （发送者昵称行），群聊还会带 `MessageBoxMessageTitleroleTag`（群主/管理员）。
+//   昵称行本身就是群聊的语义特征：单聊里对方身份由会话头承载，气泡上不重复。
+//
+// 判定顺序：结构判据优先（跨改版稳定）→ 标题关键字 → 文本 @/[昵称] → URL 参数。
 function detectGroup(item) {
   let isGroup = false;
   let groupId = '';
   let groupName = '';
   let senderName = '';
-  // 【修复】chat header 文本优先用 getPeerName()（已抽好 header 标题），避免重复合并 selector
   const headerText = getPeerName() || '';
+  // 1) 结构判据：本会话消息里出现发送者昵称行。
+  try {
+    const listRoot = item.closest('[class*="MessageList"], [class*="messageList"]') || document;
+    const titleRows = listRoot.querySelectorAll('[class*="MessageBoxMessageTitletitleWrapper"]');
+    if (titleRows.length) {
+      isGroup = true;
+      const nameEl = titleRows[0].querySelector('[class*="avatarName"]');
+      if (nameEl) senderName = cleanText(nameEl);
+    }
+  } catch (_) {  }
+  // 2) 标题关键字兜底（部分群名确实带「群」字）。
   if (headerText && /群|家族|同学|同事|粉丝|俱乐部|team|group/i.test(headerText)) {
     isGroup = true;
     groupName = headerText;
   }
-  // 消息内 @ 前缀 / [群成员昵称] 结构
+  // 3) 文本结构兜底：@昵称 前缀 / [群成员昵称]。
   const inner = cleanText(item);
   const atMatch = inner.match(/^@([^\s,，：:]+)[\s,，：:]/);
   const bracketMatch = inner.match(/^\[([^\]]+)\]/);
   if (atMatch || bracketMatch) {
     isGroup = true;
-    senderName = (atMatch && atMatch[1]) || (bracketMatch && bracketMatch[1]) || '';
+    senderName = (atMatch && atMatch[1]) || (bracketMatch && bracketMatch[1]) || senderName;
   }
-  // 群 id：URL 含 group/conversation_id 群串
+  // 4) URL 参数兜底。
   const gid = (location.href.match(/[?&](group|conversation)_id=([^&]+)/) || [])[2];
   if (gid) {
     groupId = gid;
     isGroup = true;
   }
+  if (isGroup && !groupName) groupName = headerText;
   return { isGroup, groupId, groupName, senderName };
 }
 
@@ -776,20 +797,31 @@ const hooks = {
       : direction === 'customer' ? FRONTEND_DEFAULT_SENDER_TYPE : 'unknown';
     // 群聊识别（问题 2）：检测群特征（群标题 / @全员 / 多人昵称前缀）
     const groupInfo = detectGroup(item);
-    // 发件人/对方昵称（需求③，修复 1v1 私信发件人为空/字符串 hash）：
-    //   - 群聊里有 @  前缀的成员昵称 → 用它（groupInfo.senderName）
-    //   - 群聊无 @ 时 → sender_name 留空（成员名通常显示在每条气泡上方）
-    //   - 1v1 私信客户消息 → 对方昵称（getPeerName() 抓自聊天 header class）
-    //   - 1v1 私信自己消息 → 不需要 sender_name → 留空
+    // 发件人/对方昵称：
+    //   - 群聊 → 气泡上方的发送者昵称行（MessageBoxMessageTitleavatarName，真机确认存在）
+    //   - 1v1 客户消息 → 对方昵称（getPeerName 抓自会话头）
+    //   - 1v1 自己消息 → 不需要，留空
     let senderName = groupInfo.senderName || '';
+    if (!senderName && groupInfo.isGroup) {
+      // 群聊成员的展示名就在本条气泡的标题行里；旧实现这里留空，
+      // 导致群聊消息 sender_name 恒为空，AI 与线索侧无从知道是谁在说话。
+      const box = item.closest('[class*="messageMessageBox"]');
+      const nameEl = box && box.querySelector('[class*="MessageBoxMessageTitleavatarName"]');
+      if (nameEl) senderName = cleanText(nameEl);
+    }
     if (!senderName && !groupInfo.isGroup && direction !== 'self') {
       senderName = getPeerName();
     }
-    // M-2 客户头像链路：1v1 客户消息 → 对方头像（getPeerAvatar，与 sender_name 同语义）；
-    // 群聊/自己消息留空（成员头像不区分侧别抓取，宁空不错）。
+    // 本条气泡真实渲染的头像（真机实测抖音约六成消息有，同侧完全一致）。
+    const itemAvatar = readBubbleAvatar(item);
+    // sender_avatar 语义：这条消息的发送者头像。
+    //   1v1 客户消息 → 对方账号头像（与 sender_name 同语义）
+    //   群聊 → 本条气泡头像（群聊里每个发言人不同，只有气泡头像能标识发言人）
     let senderAvatar = '';
     if (!groupInfo.isGroup && direction !== 'self') {
       senderAvatar = getPeerAvatar();
+    } else if (groupInfo.isGroup) {
+      senderAvatar = itemAvatar;
     }
     // 兜底 msg_id：优先取 DOM 自带 id，否则按文本内容生成确定性 id。
     // 幂等去重（消息ID / 内容hash）已由后端统一负责，前端不再计算内容 hash。
@@ -801,7 +833,6 @@ const hooks = {
     const extra = { direction_source: direction === 'unknown' ? 'unknown' : 'douyin-main-dom', direction_observed: direction, 'ctx.peer_name': getPeerName() };
     const peerAvatar = getPeerAvatar();
     if (peerAvatar) extra['ctx.peer_avatar'] = peerAvatar;
-    const itemAvatar = readBubbleAvatar(item);
     if (itemAvatar) extra['ctx.sender_avatar'] = itemAvatar;
     const mention = buildMentionSignal({
       isGroup: groupInfo.isGroup,

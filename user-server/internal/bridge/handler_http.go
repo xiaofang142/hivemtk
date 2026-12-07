@@ -66,9 +66,13 @@ type HTTPIngestRequest = channelgw.IngestRequest
 
 // HTTPIngestMessage 单条消息（别名 channelgw.IngestMessage）。
 //
-// SenderType 仅供前端参考；服务端在入库环节按“内容是否命中本会话平台下发(outbound)”
-// 权威重判自/他（见 InboxIngressService.isPlatformOutboundEcho），不再信任此字段。
-// 故：命中 outbound → 视为平台自己的回显(SELF)跳过；否则一律按用户消息(CUSTOMER)处理。
+// SenderType 是前端上报的事实，不是权威结论。真实链路：
+//   1. 入库前由 service.ResolveInboundDirection 按头像/名称证据重新裁决方向
+//      （见 service/inbound_direction.go），服务端结论覆盖前端结论；
+//   2. 无证据时保持 unknown，只入库不触发 AI（fail-closed），
+//      **绝不**把方向不明的消息默认成 customer 或 self。
+// 早年注释曾声称这里会按「内容命中平台下发」重判，并把非命中一律当 CUSTOMER——
+// 该函数从未存在，且那种默认值会把自己消息当客户消息、把客户消息当自己，已废弃。
 type HTTPIngestMessage = channelgw.IngestMessage
 
 // HTTPIngestResponse 上报响应（别名 channelgw.IngestResponse）。

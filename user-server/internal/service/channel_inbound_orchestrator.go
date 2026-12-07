@@ -55,6 +55,15 @@ type InboundBusinessTrigger interface {
 }
 
 // ChannelInboundOrchestrator 统一入站编排。
+//
+// ⚠️ 未接线（2026-12-07 核实）：本编排器及其工厂 NewProductionInboundOrchestrator
+// 在生产代码中**没有任何调用方**，只有单元测试调用 DeliverAndArchive。
+// 抖音/小红书的真实入站走 BridgeIngestHandler → InboxIngressService.HandleIngressMessage，
+// 服务端的自他裁决由 service.ResolveInboundDirection 完成（见 inbound_direction.go）。
+//
+// 保留原因：这里的「不稳定身份即拒绝、不猜客户」是经过论证的正确设计，
+// 且带完整测试；后续统一入站链路时可以据此收口。改动前请先确认它到底有没有接线，
+// 不要把本文件当成现役行为来推理。
 type ChannelInboundOrchestrator struct {
 	archive  InboundArchiveRepository
 	resolver *ChannelIdentityResolver

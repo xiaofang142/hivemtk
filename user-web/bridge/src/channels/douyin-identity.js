@@ -68,13 +68,76 @@ function isActiveRow(row) {
 }
 
 // 会话行昵称 → conv:<name>。只读元素自身的可见文本属性，不触碰正文/网页 DOM 以外的能力。
+// peerNameFromRow：会话行没有稳定 secUid 时的兜底标识。
+//
+// 真机取证（2026-12-07）：群聊行没有 toParticipantSecUserId，走本兜底会抓到
+// 整行 innerText 的第一行——而群聊行首行是「Hivemtk 17分钟前」，时间文本被
+// 拼进会话 ID（`conv:Hivemtk 17分钟前`）。这个 ID 随时间变化，同一群每次刷新
+// 都不一样：上行会把同一群的每条消息算成不同会话，下行按它找不到目标会话。
+//
+// 修正：先剥掉末尾的时间/在线状态片段，再取名称；无可剥片段时用群图标 URL
+// 的稳定段作为群标识（群图标走独立资源域，与群名解耦）。
 function peerNameFromRow(row) {
   const nameEl = row.querySelector && row.querySelector(
     '.item-header-name-eukBdz, [class*="header-name" i], [class*="nickname" i], [class*="name" i], [class*="title" i]'
   );
-  const source = nameEl ? nameEl.innerText : (row.innerText ? String(row.innerText).split('\n')[0] : '');
-  const name = String(source || '').replace(/\s+/g, ' ').trim();
-  return name ? validLoosePeer('conv:' + name.slice(0, 80)) : '';
+  // 只读名称元素的可见文本，绝不读整行：整行会带出消息正文（安全测试口径）。
+  // innerText 依赖布局，非渲染环境返回 undefined；此时用 title/aria-label 等
+  // 结构化属性兜底，仍不触碰正文。
+  const readNameText = (el) => {
+    if (!el) return '';
+    const inner = typeof el.innerText === 'string' ? el.innerText : '';
+    if (inner.trim()) return inner;
+    const attrs = ['aria-label', 'title', 'data-name'];
+    for (const attr of attrs) {
+      const value = el.getAttribute && el.getAttribute(attr);
+      if (value && value.trim()) return value;
+    }
+    return '';
+  };
+  const raw = readNameText(nameEl);
+  const name = stripConversationSuffix(String(raw || '').replace(/\s+/g, ' ').trim());
+  if (name) return validLoosePeer('conv:' + name.slice(0, 80));
+  const avatarId = groupAvatarIdentity(row);
+  return avatarId ? validLoosePeer('conv-avatar:' + avatarId) : '';
+}
+
+// stripConversationSuffix 去掉会话行名称尾部的相对时间与在线状态。
+//
+// 与 core/dom.js 的 sanitizePeerName 同源规则，但本文件运行在 MAIN world 读器里、
+// 不能依赖 DOM 模块（安全边界：只读自有 data-* 属性，不碰业务方法）。因此这里保留
+// 一份最小实现，覆盖真机实际出现的后缀形态：
+//   「Hivemtk 09:53」「Hivemtk 17分钟前」「说缘 昨天」「好吃嘴辰辰 周二 今天在线」
+//   「做点吃的也不是很难啊 昨天 22:08」「Tutui 2小时内在线」
+// 全部剥净则返回空串，由调用方放弃该标识（宁可用群图标指纹，也不用会变的时间）。
+const CONV_SUFFIX_RE = /(\s+(刚刚|\d+\s*(分钟|小时|天)前|昨天|今天|前天|周[一二三四五六日]|\d{1,2}月\d{1,2}日|\d{1,2}:\d{2}|\d+\s*分钟内在线|\d+\s*小时内在线|今天在线|昨天在线|当前在线))+$/;
+const TIME_ONLY_RE = /^(刚刚|\d+\s*(分钟|小时|天)前|\d{1,2}:\d{2}|昨天|今天|前天|\d{1,2}月\d{1,2}日)$/;
+function stripConversationSuffix(text) {
+  let out = String(text || '').trim();
+  for (let i = 0; i < 4; i++) {
+    const next = out.replace(CONV_SUFFIX_RE, '').trim();
+    if (next === out) break;
+    out = next;
+  }
+  // 剥完只剩时间/状态本身：这不是名称，不能当会话标识（否则同一群每刻一个 ID）。
+  return TIME_ONLY_RE.test(out) ? '' : out;
+}
+
+// groupAvatarIdentity 取群图标 URL 的稳定身份段。
+// 群图标走 `msg-img.xhscdn.com/im-avatar/` 或抖音 `aweme-avatar/` 之外的 IM 资源，
+// 与群名解耦，改名不失效。
+function groupAvatarIdentity(row) {
+  try {
+    const img = row.querySelector('img[src]');
+    const src = img ? (img.getAttribute('src') || '') : '';
+    const marker = src.includes('/im-avatar/') ? '/im-avatar/' : (src.includes('/aweme-avatar/') ? '/aweme-avatar/' : '');
+    if (!marker) return '';
+    const tail = src.split(marker)[1] || '';
+    const id = tail.split('~')[0].split('?')[0].replace(/\.\w+$/, '');
+    return id.length >= 8 ? id : '';
+  } catch (_) {
+    return '';
+  }
 }
 
 function refreshRows(root) {
