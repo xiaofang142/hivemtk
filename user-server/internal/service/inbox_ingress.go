@@ -866,7 +866,12 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
 		return
 	}
-	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra) {
+	// 账号级群聊开关：上面 autoReplySvc.Enabled 已按 is_group 判定过
+	// channel_accounts.group_reply_enabled，此处复用同一结论作为 @ 之外的 opt-in。
+	// 小红书群聊没有 @ 功能，只能靠这个开关放行，否则群消息永远不回复。
+	accountGroupOptIn := s.autoReplySvc != nil &&
+		s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, true, event.Extra))
+	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra, accountGroupOptIn) {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
 			Str("conv_id", event.ConversationID).
