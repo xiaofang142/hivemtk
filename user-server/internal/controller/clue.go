@@ -56,7 +56,7 @@ func (c *ClueController) GetClueList(ctx *gin.Context) {
 	if req.PageSize <= 0 {
 		req.PageSize = 20
 	}
-	clues, total, err := c.svc.ListWithQueryScoped(ctx.Request.Context(), req, getUserIDFromContext(ctx))
+	clues, total, err := c.svc.ListWithRelation(ctx.Request.Context(), req, getUserIDFromContext(ctx))
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取线索列表失败")
 		return
@@ -65,7 +65,8 @@ func (c *ClueController) GetClueList(ctx *gin.Context) {
 		Total: total,
 		List:  []*dto.ClueListResponse{},
 	}
-	for _, clue := range clues {
+	for _, row := range clues {
+		clue := row.Clue
 		resp.List = append(resp.List, &dto.ClueListResponse{
 			ID:                 clue.ID,
 			SourceID:           clue.SourceID,
@@ -101,6 +102,9 @@ func (c *ClueController) GetClueList(ctx *gin.Context) {
 			FeedbackReason:     clue.FeedbackReason,
 			FeedbackBy:         clue.FeedbackBy,
 			FeedbackAt:         clue.FeedbackAt,
+			CustomerID:         clue.CustomerID,
+			CustomerName:       row.CustomerName,
+			EvidenceSummary:    row.EvidenceSummary,
 		})
 	}
 

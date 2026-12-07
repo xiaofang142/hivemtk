@@ -19,8 +19,7 @@ import (
 // 和付费智能体）。菜单目录位置不改变叶子能力归属。
 //
 // 归属原则：
-//  1. category=base 的模块不可关闭，因此不能承载「关掉会让外部系统挂掉」的资源 ——
-//     chatChannelList 是 embed-sdk 在客户网站上的凭据来源，归 core 而非 inbox。
+//  1. category=base 的模块不可关闭，因此不能承载「关掉会让外部系统挂掉」的资源。
 //  2. 同一节点只能属于一个模块（跨模块共享用 depends_on 表达，不重复绑定）。
 //  3. 目录节点也登记归属供导出与查询，但不增加后代的模块条件；真正依赖由
 //     ModuleCatalogMeta.DependsOn 声明。带 Path 目录的默认页面单独按自身归属过滤。
@@ -218,19 +217,19 @@ var ModuleMenuBindings = map[string][]string{
 		"operationLog", "securityAudit",
 		// AI 观测与渠道健康：admin 只读看板，与 systemMonitor/systemTrace 同族，归 core
 		"observabilityDashboard",
+		// 消息旅程监测：接入→总线→回复→线索→通知的整链路读数，同属部署级排障面。
+		"messageJourney",
 		// D01 能力运行诊断：读的是本二进制的执行路径与配置，属于部署级诊断能力。
 		"capabilityDiagnostics",
 		// 能力矩阵（注册表声明的渠道×能力）与诊断是一对：声明 vs 运行态，同归 core。
 		"capabilityMatrix",
 		// 备份恢复
 		"backupList",
-		// 客服 Web Widget 渠道（embed-sdk 在客户网站上的凭据来源，见文件头原则 1）
-		"chatChannelList",
 	},
 
 	// ========== customer：客户中心（12 节点）==========
 	ModuleCustomer: {
-		"customer", "clueList", "clueStatistics", "leadMining",
+		"customer", "clueList", "clueStatistics",
 		// unifiedMessage 已除名（2026-11-10 内容重复菜单收口）：与统一收件箱
 		// 用户视角重复，数据面由客户 360 message_history 与收件箱承载。
 		"customer360", "customerConsents", "customerEvent", "tagSegmentation", "userSegment",
@@ -239,8 +238,8 @@ var ModuleMenuBindings = map[string][]string{
 		// 归 customer 模块，与 lead-mining 增量的菜单节点同批。
 		"aiInsightDraft", "businessAccountAuth", "crossAccountSearch", "customerImportJob",
 		"customerIdentity", "oneidList", "oneidConflicts", "oneidMergeRules",
-		// 2026-11-24：客户主数据 + 线索治理（今日新增的两个独立业务面，各一个菜单入口）。
-		"crmMaster", "leadGovernance",
+		// 2026-11-24：客户主数据（独立业务面）。
+		"crmMaster",
 		// 2026-11-26：线索发现抽为独立顶级模块；容器与新增深链仍属客户数据面，
 		// 不新增收费模块条目，模块闭包与裁剪规则保持不变。
 		"leadDiscovery", "leadMiningAgents", "leadNotifyRoutes", "leadEvidence", "leadArchive", "leadScopedList",
@@ -375,12 +374,14 @@ var ModuleMenuBindings = map[string][]string{
 
 	// ========== im-wecom：企业微信（1 节点）==========
 	ModuleIMWecom: {
-		"wecomAccount",
+		// 2026-12-07 菜单去重：「多账号聚合」(/wecomAccount/list) 与「渠道 → 渠道账号」
+		// 回答同一个事实「有哪些企微账号」，前者只是另一套 CRUD；菜单行已删除，
+		// /wecomAccount/* 深链重定向到 /channels/accounts。企微账号接口与 wecomAccounts
+		// 表保留 —— 线索通知按「账号ID:企微 userid」投递时仍按该表取应用凭据。
 	},
 
 	// ========== im-intl：海外与协作 IM（12 节点）==========
 	ModuleIMIntl: {
-		"agentChannel", "whatsappCloud", "dingtalkApp",
 		"telegram", "telegramAccount", "telegramGate",
 		"qq", "qqAccount",
 		"feishu", "feishuAccount",

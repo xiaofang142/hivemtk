@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -92,6 +93,147 @@ func (s *ClueService) ListWithQueryScoped(ctx context.Context, req dto.GetClueRe
 		q.SourceAccountIDs = accounts
 	}
 	return s.repo.ListWithQuery(ctx, q, req.Page, req.PageSize)
+}
+
+// ClueListRow 线索列表行：线索本身 + 关联展示所需的客户名与判定依据摘要。
+//
+// 「线索列表」要一眼回答四个问题：这条线索属于谁（客户）、从哪来（来源渠道/账号）、
+// 凭什么判定（命中关键词/语义词/LLM 理由）、是哪类线索（类型/角色）。前两个从
+// clues 表与 customers 表取，第三个从 evidence_json 还原，第四个是 clues 自带字段。
+type ClueListRow struct {
+	*model.Clue
+	CustomerName    string
+	EvidenceSummary string
+}
+
+// ListWithRelation 在线索列表基础上补齐客户名与判定依据摘要。
+//
+// 客户按 customer_id 优先、one_id 兜底解析（归档链路两者都会写）；解析不到就留空，
+// 不影响列表本身。evidence_json 是判定时留存的证据数组，这里只提取人读摘要。
+func (s *ClueService) ListWithRelation(ctx context.Context, req dto.GetClueRequest, userID uint) ([]*ClueListRow, int64, error) {
+	clues, total, err := s.ListWithQueryScoped(ctx, req, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(clues) == 0 {
+		return []*ClueListRow{}, total, nil
+	}
+	customers := s.customersForClues(ctx, clues)
+	rows := make([]*ClueListRow, 0, len(clues))
+	for _, clue := range clues {
+		row := &ClueListRow{Clue: clue, EvidenceSummary: summarizeClueEvidence(clue.EvidenceJSON)}
+		if clue.CustomerID != "" {
+			row.CustomerName = customers[clue.CustomerID]
+		}
+		if row.CustomerName == "" && clue.OneID != "" {
+			row.CustomerName = customers["uid:"+clue.OneID]
+		}
+		rows = append(rows, row)
+	}
+	return rows, total, nil
+}
+
+// customersForClues 批量取这批线索关联的客户名，避免逐行查询。
+//
+// 返回的 map 有两个键空间：customer_id 直接命中，one_id 用 "uid:" 前缀区分，
+// 因为两类标识完全可能字符串相同（UUID 与 unified_id 互不重叠，但避免歧义）。
+func (s *ClueService) customersForClues(ctx context.Context, clues []*model.Clue) map[string]string {
+	out := make(map[string]string, len(clues))
+	repo := repository.NewCustomerRepository()
+	if repo == nil {
+		return out
+	}
+	for _, clue := range clues {
+		if clue == nil {
+			continue
+		}
+		if clue.CustomerID != "" {
+			if _, ok := out[clue.CustomerID]; !ok {
+				if customer, err := repo.GetByID(ctx, clue.CustomerID); err == nil && customer != nil {
+					out[clue.CustomerID] = customer.Name
+				} else {
+					out[clue.CustomerID] = ""
+				}
+			}
+		}
+		if clue.OneID != "" {
+			key := "uid:" + clue.OneID
+			if _, ok := out[key]; !ok {
+				if customer, err := repo.GetByUnifiedID(ctx, clue.OneID); err == nil && customer != nil {
+					out[key] = customer.Name
+				} else {
+					out[key] = ""
+				}
+			}
+		}
+	}
+	return out
+}
+
+// summarizeClueEvidence 从 evidence_json 提取人读的判定依据。
+//
+// 证据数组由检测链路写入（keyword/semantic/llm 三类，各自带 reason 与命中词），
+// 这里按类型聚合，给出「关键词：a、b；语义：c；LLM：理由」的一行摘要。
+func summarizeClueEvidence(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "[]" {
+		return ""
+	}
+	var items []struct {
+		Type   string   `json:"type"`
+		Reason string   `json:"reason"`
+		Words  []string `json:"matched_words"`
+		Score  float64  `json:"score"`
+	}
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return ""
+	}
+	parts := make([]string, 0, 3)
+	var keywords, semantics []string
+	var llmReason string
+	for _, item := range items {
+		switch strings.ToLower(item.Type) {
+		case "keyword":
+			keywords = append(keywords, item.Words...)
+		case "semantic":
+			semantics = append(semantics, item.Words...)
+		case "llm":
+			if llmReason == "" {
+				llmReason = strings.TrimSpace(item.Reason)
+			}
+		}
+		if len(item.Words) == 0 && item.Type != "llm" && strings.TrimSpace(item.Reason) != "" {
+			keywords = append(keywords, strings.TrimSpace(item.Reason))
+		}
+	}
+	if len(keywords) > 0 {
+		parts = append(parts, "关键词："+strings.Join(uniqueTrimmed(keywords), "、"))
+	}
+	if len(semantics) > 0 {
+		parts = append(parts, "语义："+strings.Join(uniqueTrimmed(semantics), "、"))
+	}
+	if llmReason != "" {
+		parts = append(parts, "LLM："+llmReason)
+	}
+	return strings.Join(parts, "；")
+}
+
+// uniqueTrimmed 去空去重并保持原顺序。
+func uniqueTrimmed(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, raw := range values {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
 }
 
 func clueQueryFromDTO(req dto.GetClueRequest) repository.ClueQuery {

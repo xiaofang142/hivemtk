@@ -40,6 +40,14 @@ type ClueListResponse struct {
 	FeedbackReason     string `json:"feedback_reason,omitempty"`
 	FeedbackBy         string `json:"feedback_by,omitempty"`
 	FeedbackAt         *int64 `json:"feedback_at,omitempty"`
+	// 客户关联：线索归档时会挂 customer_id/one_id，列表要能直接看到「这条线索是谁」，
+	// 而不是让使用者拿 ID 再去客户 360 里查一遍。
+	CustomerID   string `json:"customer_id,omitempty"`
+	CustomerName string `json:"customer_name,omitempty"`
+	// JudgementID 指回判定记录，供「判定与证据」页按 ID 回放三路检测证据。
+	JudgementID string `json:"judgement_id,omitempty"`
+	// EvidenceSummary 判定依据的人读摘要（命中的关键词/语义词/LLM 理由）。
+	EvidenceSummary string `json:"evidence_summary,omitempty"`
 }
 
 // GetClueRequest 列表筛选条件全部下推到 DB，避免只在前端过滤当前页。

@@ -87,29 +87,26 @@ var SystemMenuTree = []SystemMenuNode{
 		},
 	},
 	{
-		// 线索发现：2026-11-26 从「客户与销售」抽出为独立顶级模块，统一收口
-		// 线索发掘、判定、归档、规则、智能体与通知路由。key 与深链保持不变，
-		// 仅变更父分组，避免已有角色授权行失效。
+		// 线索智能体：唯一入口分两类——「线索配置」（发现智能体 + 通知路由）与
+		// 「判断与线索」（判定证据 / 线索库 / 归档 / 权限内数据）。
 		//
-		// T02（2026-11-26）菜单去重/合理布局：9 个平铺叶子按「先看工作台 →
-		// 再配智能体 → 最后查判定与线索」收进两个子目录；每个叶子的 key/Path/
-		// Roles 原样保留，收藏夹与角色授权都不失效。通知路由只保留
-		// /leads/notify-routes 一个可写页面（工作台同tab 改为入口跳转）。
+		// 2026-12-07 配置收敛：删除「线索挖掘」工作台（/lead-mining/index 的账号级配置
+		// 与「渠道 → 渠道账号」重复）与「线索治理」（/leads/rules 的关键词/语义配置与
+		// 线索发现智能体重复）。发掘规则改为挂在智能体上，账号只负责绑定智能体，
+		// 同一份配置只保留一个可写入口。
 		Key: "leadDiscovery", Title: "线索智能体", Icon: "Search",
 		Roles: []string{"admin", "viewer", "staff"},
 		Children: []SystemMenuNode{
-			{Key: "leadMining", Title: "线索挖掘", Icon: "Search", Path: "/lead-mining/index"},
 			{
 				Key: "leadConfigGroup", Title: "线索配置", Icon: "Setting",
 				Roles: []string{"admin"},
 				Children: []SystemMenuNode{
 					{Key: "leadMiningAgents", Title: "线索发现智能体", Icon: "Cpu", Path: "/leads/mining-agents", Roles: []string{"admin"}},
-					{Key: "leadGovernance", Title: "线索治理", Icon: "Aim", Path: "/leads/rules", Roles: []string{"admin"}},
 					{Key: "leadNotifyRoutes", Title: "线索通知路由", Icon: "Bell", Path: "/leads/notify-routes", Roles: []string{"admin"}},
 				},
 			},
 			{
-				Key: "leadEvidenceGroup", Title: "判定与线索", Icon: "Files",
+				Key: "leadEvidenceGroup", Title: "判断与线索", Icon: "Files",
 				Roles: []string{"admin", "viewer", "staff"},
 				Children: []SystemMenuNode{
 					{Key: "leadEvidence", Title: "判定与证据", Icon: "Document", Path: "/leads/evidence", Roles: []string{"admin"}},
@@ -457,6 +454,7 @@ var SystemMenuTree = []SystemMenuNode{
 					{Key: "ltcConfig", Title: "LTC 运营开关", Icon: "Open", Path: "/system/ltc-config", Roles: []string{"admin"}},
 					{Key: "opsOverview", Title: "运维总览", Icon: "Monitor", Path: "/ops-overview", Roles: []string{"admin"}},
 					{Key: "observabilityDashboard", Title: "AI 观测与渠道健康", Icon: "Odometer", Path: "/observability-dashboard", Roles: []string{"admin"}},
+					{Key: "messageJourney", Title: "消息旅程监测", Icon: "DataBoard", Path: "/message-journey", Roles: []string{"admin"}},
 					{Key: "capabilityMatrix", Title: "能力矩阵", Icon: "Grid", Path: "/cap/matrix", Roles: []string{"admin"}},
 					{Key: "messageHub", Title: "消息中台 MQ", Icon: "MessageBox", Path: "/messageHub/list", Roles: []string{"admin"}},
 					{Key: "messageHubDashboard", Title: "消息中台看板", Icon: "DataBoard", Path: "/messageHub/dashboard", Roles: []string{"admin"}},
@@ -485,16 +483,6 @@ var SystemMenuTree = []SystemMenuNode{
 					// 后端 /api/platform-accounts 保留为兼容端点，能力归属改挂 channelAccount。
 					{Key: "integration", Title: "第三方对接", Icon: "Connection", Path: "/integration/list"},
 					{Key: "bridgeExtension", Title: "扩展安装包", Icon: "Download", Path: "/bridge/extension"},
-					{Key: "wecomAccount", Title: "多账号聚合", Icon: "Connection", Path: "/wecomAccount/list", Roles: []string{"admin"}},
-					{
-						Key: "agentChannel", Title: "客服渠道", Icon: "Connection",
-						Roles: []string{"admin"},
-						Children: []SystemMenuNode{
-							{Key: "chatChannelList", Title: "网页客服渠道", Icon: "Connection", Path: "/chatChannel/list"},
-							{Key: "whatsappCloud", Title: "WhatsApp Cloud", Icon: "Connection", Path: "/whatsapp-cloud"},
-							{Key: "dingtalkApp", Title: "钉钉应用账号", Icon: "Connection", Path: "/dingtalk-app"},
-						},
-					},
 				},
 			},
 			{

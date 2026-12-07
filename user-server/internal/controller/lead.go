@@ -16,8 +16,10 @@ import (
 
 // LeadController US2 线索管理端统一入口（/api/manage/leads/*）。
 // 仅解析入参、调 Service、组响应；不碰 DB、不 import repository/gorm。
+//
+// 发掘规则（关键词/语义词/规则描述）不在此控制器暴露：它们由「线索发现智能体」
+// （LeadMiningAgentController）承载，一份配置只有一个可写入口。
 type LeadController struct {
-	rules    *service.LeadRuleService
 	evidence *service.LeadEvidenceService
 	scoped   *service.LeadScopedListService
 	archive  *service.LeadClueArchiveService
@@ -25,64 +27,12 @@ type LeadController struct {
 }
 
 func NewLeadController(
-	rules *service.LeadRuleService,
 	evidence *service.LeadEvidenceService,
 	scoped *service.LeadScopedListService,
 	archive *service.LeadClueArchiveService,
 	routes *service.LeadMiningNotifyRouteService,
 ) *LeadController {
-	return &LeadController{rules: rules, evidence: evidence, scoped: scoped, archive: archive, routes: routes}
-}
-
-// leadRuleRequest 三粒度规则入参（写在 controller 内，避免冗余 _dto.go 文件）。
-type leadRuleRequest struct {
-	ID                int64    `json:"id"`
-	Scope             string   `json:"scope"`
-	ScopeID           uint     `json:"scope_id"`
-	Keywords          []string `json:"keywords"`
-	SemanticKeywords  []string `json:"semantic_keywords"`
-	SystemDescription string   `json:"system_description"`
-	Enabled           bool     `json:"enabled"`
-}
-
-func (c *LeadController) ListRules(ctx *gin.Context) {
-	items, err := c.rules.List(ctx.Request.Context())
-	if err != nil {
-		response.ErrorFromDB(ctx, err, "获取线索规则失败")
-		return
-	}
-	response.Success(ctx, items, "ok")
-}
-
-func (c *LeadController) SaveRule(ctx *gin.Context) {
-	var req leadRuleRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "请求参数错误")
-		return
-	}
-	m := &model.LeadMiningRule{
-		ID: req.ID, Scope: req.Scope, ScopeID: req.ScopeID,
-		Keywords: req.Keywords, SemanticKeywords: req.SemanticKeywords,
-		SystemDescription: req.SystemDescription, Enabled: req.Enabled,
-	}
-	if err := c.rules.Save(ctx.Request.Context(), m); err != nil {
-		response.Error(ctx, http.StatusBadRequest, "保存线索规则失败")
-		return
-	}
-	response.Success(ctx, m, "ok")
-}
-
-func (c *LeadController) DeleteRule(ctx *gin.Context) {
-	id, err := strconv.ParseInt(ctx.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
-		response.Error(ctx, http.StatusBadRequest, "规则ID非法")
-		return
-	}
-	if err := c.rules.Delete(ctx.Request.Context(), id); err != nil {
-		response.ErrorFromDB(ctx, err, "删除线索规则失败")
-		return
-	}
-	response.Success(ctx, gin.H{"id": id}, "ok")
+	return &LeadController{evidence: evidence, scoped: scoped, archive: archive, routes: routes}
 }
 
 func (c *LeadController) ListNotifyRoutes(ctx *gin.Context) {

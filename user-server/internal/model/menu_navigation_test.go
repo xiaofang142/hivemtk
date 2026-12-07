@@ -33,15 +33,22 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 	// 唯一删除的叶子/深链就是它，故 211/217 → 210/216，其余 key/Path 全部保留。
 	// 2026-11-27 菜单审计：geoTools 顶级节点去掉自带 Path（与「生产 → 关键词蒸馏」重复），
 	// 216 → 215；**叶子数 210 不变**——删的只是分组默认页，业务页一个没少。
-	const want = "87964826c01f51ec1cbb43c2623dad8aad0bb2fd06ed687b3dfbd0f3aa993b2c"
-	if len(leaves) != 210 || got != want {
-		t.Fatalf("210 个业务叶子的 key/Path 必须完整保留（T04 仅移除 platformAccount），实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
+	// 2026-12-07 配置收敛：删除「线索挖掘」工作台（/lead-mining/index）、
+	//「线索治理」（/leads/rules）、「多账号聚合」（/wecomAccount/list）与
+	//「客服渠道」三个入口（/chatChannel/list、/whatsapp-cloud、/dingtalk-app）。
+	// 210 → 204 叶子，215 → 209 含页目录；这些页面本身仍可深链访问，
+	// 只是不再占侧栏位置（企微聚合与客服渠道已被渠道账号/渠道目录覆盖）。
+	// 2026-12-07 消息旅程监测（/message-journey）：新增 1 个 admin 叶子，
+	// 是任务四要求的整链路排障入口，不是业务页重复。204 → 205。
+	const want = "7b10d2df25ecc6920a806664c6901a0685bc93879f54c63c4448f4459ba7fa48"
+	if len(leaves) != 205 || got != want {
+		t.Fatalf("205 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
 	}
 	sort.Strings(paths)
 	got = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(paths, "\n"))))
-	const wantPaths = "a56171a8a682f1ffec5bc7a1943cb4279f78454be83bf1f08c2fbfedcd69e7d8"
-	if len(paths) != 215 || got != wantPaths {
-		t.Fatalf("含带页目录的 215 个 key/Path 必须完整保留（2026-11-27 起 geoTools 不再自带 Path），实际 %d 个 / %s", len(paths), got)
+	const wantPaths = "2bc8298e4ce172aa5856583bff664672bcccce87c625e645ec07ae9207d29e6d"
+	if len(paths) != 210 || got != wantPaths {
+		t.Fatalf("含带页目录的 210 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
 	}
 }
 
@@ -52,14 +59,17 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 // T04（2026-11-26）：platformAccount 仅对 admin 开放，收口到 channelAccount 后
 // admin 上界 258 → 257；customer_service/staff 上界与指纹不变。
 func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
+	// 2026-12-07 配置收敛后的新上界：admin 257→250、customer_service 62→61、
+	// staff 67→66，减少的键全部来自被删除的重复菜单（线索挖掘/线索治理/
+	// 多账号聚合/客服渠道三入口），没有任何原有业务页因此失去授权。
 	cases := []struct {
 		role   string
 		count  int
 		digest string
 	}{
-		{SystemRoleCodeAdmin, 257, "3f52668b6360ab671a2c17d0f756fb336d6f6a67f72f1b92f01db95faccf192c"},
-		{SystemRoleCodeCustomerService, 62, "5beb004f7dcb0a3dd681d31c7171cbd46a64d7ae70d61700462bc6a5a2644cad"},
-		{SystemRoleCodeStaff, 67, "7536303eadb161bc3b3abfd1130ed120db31b3845bb59ab2f8613b0769804131"},
+		{SystemRoleCodeAdmin, 251, "b6424fd96225775d59f6a32390328a5d5e11c98652597821b9c200eb09ebc6f6"},
+		{SystemRoleCodeCustomerService, 61, "9878e103cdca90a278cbfd9611e332ee0c07f1e5450d3cd052bfee4cae28f50a"},
+		{SystemRoleCodeStaff, 66, "0dda8eedf593b2099d273ff26c4b8c51afa770f45b14aad408ec117eb922c806"},
 	}
 	for _, tc := range cases {
 		var keys []string
@@ -99,8 +109,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"agentSalesIntel": "customer", "commerceOperations": "customer",
 		"customerSession": "agentPassive", "agentWorkbench": "aiAgent", "automationCenter": "agentWorkbench",
 		// T02：线索智能体族的三个功能层——工作台直达，配置/判定归档各归一个子目录。
-		"leadMining": "leadDiscovery", "leadMiningAgents": "leadConfigGroup",
-		"leadGovernance": "leadConfigGroup", "leadNotifyRoutes": "leadConfigGroup",
+		"leadMiningAgents": "leadConfigGroup", "leadNotifyRoutes": "leadConfigGroup",
 		"leadEvidence": "leadEvidenceGroup", "clueList": "leadEvidenceGroup",
 		"clueStatistics": "leadEvidenceGroup", "leadArchive": "leadEvidenceGroup",
 		"leadScopedList": "leadEvidenceGroup",
@@ -108,7 +117,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"faqKb": "knowledge", "knowledgeBase": "knowledge", "sopTemplate": "knowledge", "sopTemplateMarket": "knowledge",
 		"sopAgent": "agentSupport", "aiToolManagement": "agentSupport",
 		"confidencePanel": "agentPassive", "humanizePanel": "agentPassive", "feedbackLoopPanel": "agentPassive",
-		"businessAccountAuth": "teamGroup", "wecomAccount": "permissionGroup", "agentChannel": "permissionGroup",
+		"businessAccountAuth": "teamGroup",
 		"messageHub": "siteConfig", "messageHubDashboard": "siteConfig", "browserAutomation": "system",
 		"operationLog": "siteConfig", "securityAudit": "siteConfig", "geoDecisionReport": "geoProd",
 	}
@@ -158,8 +167,8 @@ func TestMenuNavigation_BusinessLabelsAndPaths(t *testing.T) {
 // 这是重组前真实注册表的全部非 admin 叶子上界；迁移目录不能静默放宽或收窄权限。
 func TestMenuNavigation_LeafRoleCeilingsPreserved(t *testing.T) {
 	wantByRole := map[string]string{
-		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customer360 customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats leadMining llmRouting myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList syncLog tiktokStats xianyuStats xiaohongshuStats`,
-		SystemRoleCodeStaff:           `abExperiment aiAgentList aiProductivity approvalTask assetMarket badCase churnPrediction clueList clueStatistics cohortPath confidencePanel conversionFunnel customReport customer360 customerConsents customerEvent customerJourney customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb feedbackLoopPanel humanizePanel inbox intentRecognition knowledgeBase kuaishouStats leadMining llmRouting llmUsageReport myAssets ragOverview scriptTemplate scriptTemplateAbStats smsDrafts smsJobs smsList syncLog tagSegmentation tiktokStats userSegment xianyuStats xiaohongshuStats`,
+		SystemRoleCodeCustomerService: `agentStatus aiAgentList aiSuggestion approvalTask assetMarket badCase clueList clueStatistics conversionFunnel csatDashboard customReport customer360 customerConsents customerEvent customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb inbox intentRecognition knowledgeBase kuaishouStats llmRouting myAssets quickReply ragOverview scriptTemplate scriptTemplateAbStats sessionTag smsDrafts smsJobs smsList syncLog tiktokStats xianyuStats xiaohongshuStats`,
+		SystemRoleCodeStaff:           `abExperiment aiAgentList aiProductivity approvalTask assetMarket badCase churnPrediction clueList clueStatistics cohortPath confidencePanel conversionFunnel customReport customer360 customerConsents customerEvent customerJourney customerSession dashboardScreen dialogueMemory douyinStats emailGuide emailInfo faqKb feedbackLoopPanel humanizePanel inbox intentRecognition knowledgeBase kuaishouStats llmRouting llmUsageReport myAssets ragOverview scriptTemplate scriptTemplateAbStats smsDrafts smsJobs smsList syncLog tagSegmentation tiktokStats userSegment xianyuStats xiaohongshuStats`,
 	}
 	for role, expected := range wantByRole {
 		t.Run(role, func(t *testing.T) {
@@ -287,7 +296,7 @@ func TestMenuNavigation_MovedLeafModuleOwnersPreserved(t *testing.T) {
 		"faqKb": ModuleKnowledge, "knowledgeBase": ModuleAISales, "sopTemplate": ModuleAISales, "sopTemplateMarket": ModuleAISales,
 		"confidencePanel": ModuleAISales, "humanizePanel": ModuleAISales, "feedbackLoopPanel": ModuleAISales,
 		"automationCenter": ModuleCore, "systemMaterialLibrary": ModuleCore, "businessAccountAuth": ModuleCustomer,
-		"messageHub": ModuleInbox, "messageHubDashboard": ModuleInbox, "wecomAccount": ModuleIMWecom,
+		"messageHub": ModuleInbox, "messageHubDashboard": ModuleInbox,
 		"customerSession": ModuleInbox, "agentStatus": ModuleInbox, "reachPipeline": ModuleReachAuto,
 		"geoDecisionReport": ModuleGEO, "browserAutomation": ModuleBrowserAutomation,
 	}

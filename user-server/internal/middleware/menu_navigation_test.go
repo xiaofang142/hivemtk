@@ -24,7 +24,7 @@ func (r *navigationGrantRepo) BulkInsert(context.Context, []*model.RoleMenuPermi
 
 // 页内入口沿用菜单授权上界：即使存量表误存 admin 叶子，普通角色实打接口仍为 403。
 func TestMenuNavigation_CRMAndLeadEntryPointsRequireAdmin(t *testing.T) {
-	svc := service.NewMenuServiceWithRepo(&navigationGrantRepo{keys: []string{"crmMaster", "leadGovernance"}})
+	svc := service.NewMenuServiceWithRepo(&navigationGrantRepo{keys: []string{"crmMaster", "leadMiningAgents", "leadNotifyRoutes", "leadEvidence", "leadScopedList"}})
 	withProvider(t, svc.GrantProvider)
 	cases := []struct{ method, path string }{
 		{"GET", "/api/manage/crm/customers"}, {"GET", "/api/manage/crm/contacts"},
@@ -32,7 +32,6 @@ func TestMenuNavigation_CRMAndLeadEntryPointsRequireAdmin(t *testing.T) {
 		{"POST", "/api/manage/crm/dedupe/scan"}, {"GET", "/api/manage/crm/merge/audit"},
 		{"POST", "/api/manage/crm/import"}, {"GET", "/api/manage/crm/export"},
 		{"GET", "/api/manage/crm/360/1"}, {"GET", "/api/manage/crm/cross-industry"},
-		{"GET", "/api/manage/leads/rules"}, {"POST", "/api/manage/leads/rules"},
 		{"GET", "/api/manage/leads/notify-routes"}, {"GET", "/api/manage/leads/messages"},
 		{"GET", "/api/manage/leads/customers"}, {"GET", "/api/manage/leads/judgements/7/hits"},
 		{"GET", "/api/manage/lead-mining-agents"}, {"GET", "/api/manage/lead-mining-agents/1"},
@@ -65,12 +64,12 @@ func TestMenuNavigation_CapabilitySurfaceAndModuleOwners(t *testing.T) {
 		{"/api/quick-replies", "quickReply", model.ModuleInbox},
 		{"/api/manage/crm/customers", "crmMaster", model.ModuleCustomer},
 		{"/api/manage/crm/merge/audit", "crmMaster", model.ModuleCustomer},
-		{"/api/manage/leads/rules", "leadGovernance", model.ModuleCustomer},
-		{"/api/manage/leads/judgements/7/hits", "leadGovernance", model.ModuleCustomer},
-		{"/api/manage/lead-mining-agents", "leadGovernance", model.ModuleCustomer},
+		{"/api/manage/leads/notify-routes", "leadNotifyRoutes", model.ModuleCustomer},
+		{"/api/manage/leads/judgements/7/hits", "leadEvidence", model.ModuleCustomer},
+		{"/api/manage/lead-mining-agents", "leadMiningAgents", model.ModuleCustomer},
 		{"/api/v1/commerce/profiles", "commerceOperations", model.ModuleReachSocial},
 	}
-	repo := &navigationGrantRepo{keys: []string{"systemMaterialLibrary", "automationCenter", "geoDecisionReport", "reachPipeline", "quickReply", "crmMaster", "leadGovernance", "commerceOperations"}}
+	repo := &navigationGrantRepo{keys: []string{"systemMaterialLibrary", "automationCenter", "geoDecisionReport", "reachPipeline", "quickReply", "crmMaster", "leadNotifyRoutes", "leadEvidence", "leadMiningAgents", "commerceOperations"}}
 	svc := service.NewMenuServiceWithRepo(repo)
 	withProvider(t, svc.GrantProvider)
 	for _, tc := range cases {

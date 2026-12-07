@@ -85,14 +85,16 @@ var MenuCapabilitySupplement = []MenuCapability{
 	// CRM 客户主数据（/customers、/dedupe/*、/merge/*、/360/*、实体 CRUD 等）
 	{Pattern: "/api/manage/crm/*", MenuKeys: []string{"crmMaster"}},
 	{Pattern: "/api/manage/crm/*/*", MenuKeys: []string{"crmMaster"}},
-	// 线索治理读口（规则/通知路由/权限内消息与客户/判定命中）
-	{Pattern: "/api/manage/leads/*", MenuKeys: []string{"leadGovernance"}},
-	{Pattern: "/api/manage/leads/*/*/*", MenuKeys: []string{"leadGovernance"}},
-	// 线索发现智能体读口 / 线索挖掘分析读口（同属线索治理菜单）
-	{Pattern: "/api/manage/lead-mining-agents", MenuKeys: []string{"leadGovernance"}},
-	{Pattern: "/api/manage/lead-mining-agents/*", MenuKeys: []string{"leadGovernance"}},
-	{Pattern: "/api/lead-mining/*", MenuKeys: []string{"leadGovernance"}},
-	{Pattern: "/api/lead-mining/*/*", MenuKeys: []string{"leadGovernance"}},
+	// 线索读口（通知路由 / 权限内消息与客户 / 判定命中）挂在「线索通知路由」与
+	// 「判断与线索」两个叶子下；发掘规则已并入线索发现智能体，不再有独立的
+	//「线索治理」菜单键。
+	{Pattern: "/api/manage/leads/*", MenuKeys: []string{"leadNotifyRoutes", "leadEvidence", "leadScopedList"}},
+	{Pattern: "/api/manage/leads/*/*/*", MenuKeys: []string{"leadEvidence", "leadScopedList"}},
+	// 线索发现智能体读口与线索发掘分析读口
+	{Pattern: "/api/manage/lead-mining-agents", MenuKeys: []string{"leadMiningAgents"}},
+	{Pattern: "/api/manage/lead-mining-agents/*", MenuKeys: []string{"leadMiningAgents"}},
+	{Pattern: "/api/lead-mining/*", MenuKeys: []string{"leadMiningAgents"}},
+	{Pattern: "/api/lead-mining/*/*", MenuKeys: []string{"leadMiningAgents"}},
 	{Pattern: "/api/channels", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channels/*", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
 	{Pattern: "/api/channel-accounts", MenuKeys: []string{"channelAccount", "channelIdentifyCode", "channelManage"}},
