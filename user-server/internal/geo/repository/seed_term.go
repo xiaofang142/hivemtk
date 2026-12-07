@@ -4,6 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -33,7 +34,10 @@ func NewGeoSeedTermRepositoryWithDB(db *gorm.DB) GeoSeedTermRepository {
 
 func (r *geoSeedTermRepo) ListActive(ctx context.Context) ([]*model.GeoSeedTerm, error) {
 	var terms []*model.GeoSeedTerm
-	if err := r.db.WithContext(ctx).Where("active = ?", true).Order("\"sort\" ASC, term ASC").Find(&terms).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("active = ?", true).
+		Order("\"sort\" ASC, term ASC").Find(&terms).Error; err != nil {
 		return nil, err
 	}
 	return terms, nil
