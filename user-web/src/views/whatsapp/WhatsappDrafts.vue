@@ -53,13 +53,31 @@
           prop="title"
           label="标题"
           min-width="200"
-        />
+        >
+          <template #default="{ row }">
+            <!-- 历史探针草稿存在标题与内容全空的行：直接 prop 渲染是整行空白，
+                 列表看上去像坏了。给显式占位。 -->
+            <span v-if="row.title">{{ row.title }}</span>
+            <span
+              v-else
+              style="color: var(--el-text-color-placeholder)"
+            >未填标题</span>
+          </template>
+        </el-table-column>
         <el-table-column
           prop="content"
           label="内容"
           min-width="300"
           show-overflow-tooltip
-        />
+        >
+          <template #default="{ row }">
+            <span v-if="row.content">{{ row.content }}</span>
+            <span
+              v-else
+              style="color: var(--el-text-color-placeholder)"
+            >（空内容）</span>
+          </template>
+        </el-table-column>
         <el-table-column
           prop="updated_at"
           label="更新时间"
