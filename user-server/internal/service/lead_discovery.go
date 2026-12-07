@@ -69,6 +69,10 @@ func (s *LeadDiscoveryService) Process(ctx context.Context, hub *model.MessageHu
 						c.MemberRoles[hub.SenderID] = resolveGroupMemberRole(hub.SenderID, "member", "")
 						changed = true
 					}
+					if role := groupSenderBusinessRole(hub); role != "" && c.MemberRoles[hub.SenderID] != role {
+						c.MemberRoles[hub.SenderID] = role
+						changed = true
+					}
 				}
 				ownNote := contextNotePrefix + ContextNoteNamespaceLeadMining + ":线索发现链路已介入"
 				hasNote := false
@@ -111,4 +115,17 @@ func (s *LeadDiscoveryService) ReferAutoReplyNotes(ctx context.Context, accountI
 		return nil
 	}
 	return notes
+}
+
+func groupSenderBusinessRole(hub *model.MessageHub) string {
+	if hub == nil || strings.TrimSpace(hub.Content) == "" {
+		return ""
+	}
+	axes := ClassifyLeadSemanticAxes([]DetectionMessage{{MessageID: hub.MsgID, Content: hub.Content, SenderID: hub.SenderID}})
+	for _, role := range []string{"broker", "supply", "demand"} {
+		if len(axes.Intent[role]) > 0 {
+			return role
+		}
+	}
+	return ""
 }

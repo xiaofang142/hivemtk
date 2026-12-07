@@ -149,3 +149,19 @@ type stubConfigReader struct{ cfg *model.LeadMiningConfig }
 func (r *stubConfigReader) GetSingleton(context.Context) (*model.LeadMiningConfig, error) {
 	return r.cfg, nil
 }
+
+func TestGroupSenderBusinessRole(t *testing.T) {
+	cases := []struct{ content, want string }{
+		{"我需要货，求购一批帐篷", "demand"},
+		{"我有货，现货充足，厂价直销", "supply"},
+		{"可以做撮合，收佣金", "broker"},
+		{"早上好", ""},
+		{"已买到，不需要了", ""},
+	}
+	for _, c := range cases {
+		got := groupSenderBusinessRole(&model.MessageHub{SenderID: "u1", MsgID: "m1", Content: c.content})
+		if got != c.want {
+			t.Fatalf("content=%q got=%q want=%q", c.content, got, c.want)
+		}
+	}
+}
