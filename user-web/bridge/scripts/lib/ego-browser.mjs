@@ -39,6 +39,8 @@ const readCard = ({ id, name }) => {
   if (!target || target.getClientRects().length === 0) return { ok: false, reason: 'item-not-found' };
   if (target.id !== id) return { ok: false, reason: 'identity-mismatch' };
   if (target.shadowRoot?.querySelector('#name')?.textContent?.trim() !== name) return { ok: false, reason: 'name-mismatch' };
+  const reloadButton = target.shadowRoot?.querySelector('#dev-reload-button');
+  if (reloadButton) reloadButton.setAttribute('data-hivebridge-reload-target', id);
   return {
     ok: true,
     id: target.id,
@@ -46,7 +48,8 @@ const readCard = ({ id, name }) => {
     metadataName: target.data?.name,
     location: target.data?.location,
     loadPath: target.data?.path,
-    hasReloadButton: Boolean(target.shadowRoot?.querySelector('#dev-reload-button')),
+    hasReloadButton: Boolean(reloadButton),
+    reloadSelector: reloadButton ? '[data-hivebridge-reload-target="' + id + '"]' : null,
     version: target.shadowRoot?.querySelector('#extension-version')?.textContent?.trim()
       || target.shadowRoot?.querySelector('#version')?.textContent?.trim() || null,
   };
@@ -102,7 +105,7 @@ try {
   } else if (!before.hasReloadButton) {
     write({ ok: false, step: 'target-card', reason: 'reload-button-missing', beforeSnapshot });
   } else {
-    await page.click('extensions-item[id="' + ID + '"] #dev-reload-button', { label: '重新加载 ' + NAME });
+    await page.click(before.reloadSelector, { label: '重新加载 ' + NAME });
     try {
       await page.waitForFunction(({ id, expected }) => {
         const manager = document.querySelector('extensions-manager');

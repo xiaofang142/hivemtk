@@ -43,6 +43,7 @@ vi.mock('node:child_process', async (importOriginal) => {
             if (selector === '#name') return { textContent: item.name };
             if (selector === '#extension-version' || selector === '#version') return { textContent: item.version };
             if (selector === '#dev-reload-button' && item.withButton !== false) return {
+              setAttribute: (attribute, value) => record({ type: 'mark-reload', attribute, value }),
               click: () => { record({ type: 'forbidden-dom-click' }); throw new Error('DOM clicks bypass explicit page actions'); },
             };
             return null;
@@ -81,7 +82,7 @@ vi.mock('node:child_process', async (importOriginal) => {
               },
               evaluate: async (fn, arg) => { record({ type: 'evaluate' }); return fn(arg); },
               click: async (selector) => {
-                if (selector !== 'extensions-item[id="' + fixture.extensionId + '"] #dev-reload-button') throw new Error('reload selector did not name the explicit extension ID');
+                if (selector !== '[data-hivebridge-reload-target="' + fixture.extensionId + '"]') throw new Error('reload selector did not use the marked button of the explicit extension ID');
                 record({ type: 'click', selector });
                 if (fixture.clickFails) throw new Error('synthetic click failed');
                 if (fixture.afterItems) current = fixture.afterItems;
@@ -229,7 +230,7 @@ describe('reloadExtension explicit browser actions', () => {
     expect(result.version).toBe('1.3.9');
     expect(result.extensionId).toBe(ID);
     expect(events.filter(({ type }) => type === 'space')).toEqual([{ type: 'space', name: 'hivemtk-local' }, { type: 'space', name: 77 }]);
-    expect(events.filter(({ type }) => type === 'click')).toEqual([{ type: 'click', selector: `extensions-item[id="${ID}"] #dev-reload-button` }]);
+    expect(events.filter(({ type }) => type === 'click')).toEqual([{ type: 'click', selector: `[data-hivebridge-reload-target="${ID}"]` }]);
     expect(events.filter(({ type }) => type === 'snapshot')).toHaveLength(2);
     expect(events.findIndex(({ type }) => type === 'snapshot')).toBeLessThan(events.findIndex(({ type }) => type === 'click'));
     expect(events.at(-1).type).toBe('finish');

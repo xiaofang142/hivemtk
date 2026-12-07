@@ -98,7 +98,7 @@ function fixture({ installed = true, configId, browserFailure = '', reloadFails 
       getClientRects: () => [{}],
       shadowRoot: { querySelector: (selector) => selector === '#name' ? { textContent: ${JSON.stringify(extensionName)} }
         : selector === '#extension-version' || selector === '#version' ? { textContent: observedVersion }
-        : selector === '#dev-reload-button' ? {} : null },
+        : selector === '#dev-reload-button' ? { setAttribute: (attribute, value) => record({ type: 'mark-reload', attribute, value }) } : null },
     };
     const extensionList = { shadowRoot: { querySelector: (selector) => selector === 'extensions-item[id="${extensionId}"]' ? extensionItem : null } };
     const extensionManager = { shadowRoot: { querySelector: (selector) => selector === 'extensions-item-list' ? extensionList : null } };
