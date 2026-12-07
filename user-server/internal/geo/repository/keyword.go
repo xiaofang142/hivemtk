@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -156,7 +157,10 @@ func (r *geoKeywordRepo) GetList(ctx context.Context, search, category, source, 
 	var total int64
 	offset := (page - 1) * limit
 
-	query := r.db.WithContext(ctx).Model(&model.GeoKeyword{})
+	// 租户条件不可省：线上实测租户 1 有 36137 条关键词，接口返回全表 610641 条
+	// —— 一次列表请求就把别家 57 万条关键词全吐出来了。
+	query := r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 
 	if search != "" {
 		query = query.Where("keyword LIKE ?", "%"+escapeLike(search)+"%")

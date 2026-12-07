@@ -141,10 +141,14 @@ func (r *systemUserRepo) List(ctx context.Context, page, pageSize int) ([]*model
 	if pageSize > 200 {
 		pageSize = 200
 	}
-	if err := r.db.WithContext(ctx).Model(&model.SystemUser{}).Count(&total).Error; err != nil {
+	// 租户条件不可省：线上实测租户 1 有 28 个系统用户，接口返回全表 61 个，
+	// 等于把别家的账号列表也吐给当前租户。
+	q := r.db.WithContext(ctx).Model(&model.SystemUser{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(ctx).Order("created_at DESC").
+	if err := q.Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&list).Error; err != nil {
