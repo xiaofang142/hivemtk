@@ -141,10 +141,14 @@ func (r *systemUserRepo) List(ctx context.Context, page, pageSize int) ([]*model
 	if pageSize > 200 {
 		pageSize = 200
 	}
-	if err := r.db.WithContext(ctx).Model(&model.SystemUser{}).Count(&total).Error; err != nil {
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Model(&model.SystemUser{}).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx))
+	}
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := r.db.WithContext(ctx).Order("created_at DESC").
+	if err := base().Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&list).Error; err != nil {

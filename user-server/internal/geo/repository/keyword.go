@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -156,7 +157,8 @@ func (r *geoKeywordRepo) GetList(ctx context.Context, search, category, source, 
 	var total int64
 	offset := (page - 1) * limit
 
-	query := r.db.WithContext(ctx).Model(&model.GeoKeyword{})
+	query := r.db.WithContext(ctx).Model(&model.GeoKeyword{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 
 	if search != "" {
 		query = query.Where("keyword LIKE ?", "%"+escapeLike(search)+"%")

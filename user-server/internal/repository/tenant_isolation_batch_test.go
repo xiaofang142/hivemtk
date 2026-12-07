@@ -13,7 +13,7 @@ import (
 
 func TestDomainPoolRepository_List_IsolatesTenant(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.DomainPool{})
-	if err := db.Exec("TRUNCATE TABLE domain_pool RESTART IDENTITY").Error; err != nil {
+	if err := db.Exec("TRUNCATE TABLE domain_pool RESTART IDENTITY CASCADE").Error; err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDomainPoolRepository(db)
