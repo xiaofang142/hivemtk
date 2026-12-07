@@ -340,6 +340,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	orchestrator := app.BuildSmartOrchestrator(engine, kbRepo, gormDB)
 	aiAgentRepoGlobal := repository.NewAIAgentRepositoryWithDB(gormDB)
 	aiAgentSvcGlobal := service.NewAIAgentServiceWithRepo(aiAgentRepoGlobal)
+	// 挂载知识库（agent_kb_bindings）必须在运行时被翻译成检索产品 ID，
+	// 否则智能体编辑页的「挂载知识库」只是写了一张没人读的表。
+	aiAgentSvcGlobal.SetKBBindingRepository(repository.NewAgentKBBindingRepository(gormDB))
 	channelBindingSvcGlobal := service.NewChannelAgentBindingServiceWithRepos(
 		repository.NewChannelAgentBindingRepositoryWithDB(gormDB), aiAgentRepoGlobal, aiAgentSvcGlobal,
 	)

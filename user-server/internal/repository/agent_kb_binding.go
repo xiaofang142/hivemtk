@@ -102,6 +102,33 @@ func (r *AgentKBBindingRepository) ListByKB(ctx context.Context, kbID uint) ([]m
 	return bindings, err
 }
 
+// ResolveBoundRagProductIDs 把智能体挂载的知识库翻译成运行时真正检索用的产品 ID。
+//
+// 为什么需要这一层：检索（RagSearcher.SearchIndex / SearchProducts）按
+// knowledge_chunks.product_id 分区。知识库行本身不带产品 ID，只能沿着
+// agent_kb_bindings(kb_type=rag) → kb_item_bindings(item_type=rag) →
+// knowledge_documents.product_id 逐跳定位。此前「智能体编辑页挂载知识库」
+// 只写绑定表、没有任何运行时读取方，挂上去等于没挂——这条查询就是那个缺口。
+func (r *AgentKBBindingRepository) ResolveBoundRagProductIDs(ctx context.Context, agentID uint) ([]string, error) {
+	if r.db == nil || agentID == 0 {
+		return nil, nil
+	}
+	var productIDs []string
+	err := r.db.WithContext(ctx).
+		Table("agent_kb_bindings AS b").
+		Joins("JOIN kb_item_bindings AS i ON i.tenant_id = b.tenant_id AND i.kb_id = b.kb_id"+
+			" AND i.item_type = ? AND i.deleted_at IS NULL", model.KBItemRag).
+		Joins("JOIN knowledge_documents AS d ON d.tenant_id = i.tenant_id AND d.id = i.item_id").
+		Where("b.agent_id = ? AND b.enabled = ? AND b.kb_type = ?", agentID, true, model.KBItemRag).
+		Where("d.product_id <> ''").
+		Distinct().
+		Pluck("d.product_id", &productIDs).Error
+	if err != nil {
+		return nil, err
+	}
+	return productIDs, nil
+}
+
 // CheckExists 检查 (agent, kb) 是否已绑定
 func (r *AgentKBBindingRepository) CheckExists(ctx context.Context, agentID, kbID uint) (bool, error) {
 	var count int64

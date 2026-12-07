@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
@@ -26,6 +27,10 @@ type AgentContext = dto.AgentContext
 // AIAgentService AI 智能体服务
 type AIAgentService struct {
 	repo *repository.AIAgentRepository
+
+	// kbBindings 用于把编辑页挂载的知识库翻译成运行时检索产品 ID。
+	// 为 nil 时（存量测试/极简装配）跳过合并，行为与只读 rag_product_ids 一致。
+	kbBindings *repository.AgentKBBindingRepository
 
 	cacheMu  sync.RWMutex
 	cache    map[agentCacheKey]*agentCacheEntry
@@ -57,6 +62,14 @@ func NewAIAgentServiceWithRepo(repo *repository.AIAgentRepository) *AIAgentServi
 		repo:     repo,
 		cache:    make(map[agentCacheKey]*agentCacheEntry),
 		cacheTTL: 30 * time.Second,
+	}
+}
+
+// SetKBBindingRepository 注入知识库绑定仓储，让「编辑页挂载知识库」真正进入检索。
+// 装配层调用一次；不注入时 LoadContext 只读 rag_product_ids（与旧行为一致）。
+func (s *AIAgentService) SetKBBindingRepository(repo *repository.AgentKBBindingRepository) {
+	if s != nil {
+		s.kbBindings = repo
 	}
 }
 
@@ -274,7 +287,7 @@ func (s *AIAgentService) loadContext(ctx context.Context, agentID uint, useCache
 		Persona:              agent.Persona,
 		SystemPrompt:         agent.SystemPrompt,
 		Greeting:             agent.Greeting,
-		RagProductIDs:        []string(agent.RagProductIDs),
+		RagProductIDs:        s.resolveRagProductIDs(ctx, agent),
 		FAQEntryIDs:          []string(agent.FAQEntryIDs),
 		SOPTemplateIDs:       []string(agent.SOPTemplateIDs),
 		SOPIDs:               []string(agent.SOPIDs),
@@ -307,6 +320,48 @@ func (s *AIAgentService) loadContext(ctx context.Context, agentID uint, useCache
 	}
 
 	return agentCtx, nil
+}
+
+// resolveRagProductIDs 合并两处知识来源：智能体自身的 rag_product_ids（旧字段，
+// 线上存量配置在这里）+ 编辑页挂载的知识库（agent_kb_bindings → kb_item_bindings
+// → knowledge_documents.product_id）。
+//
+// 必须合并而不是二选一：59 号智能体的 RAG 产品只在 rag_product_ids 里，
+// 而新页面的挂载只写绑定表，任一单独读都会让另一侧的配置静默失效。
+func (s *AIAgentService) resolveRagProductIDs(ctx context.Context, agent *model.AIAgent) []string {
+	out := make([]string, 0, len(agent.RagProductIDs))
+	seen := make(map[string]struct{}, len(agent.RagProductIDs))
+	for _, id := range agent.RagProductIDs {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if s.kbBindings == nil {
+		return out
+	}
+	bound, err := s.kbBindings.ResolveBoundRagProductIDs(ctx, agent.ID)
+	if err != nil {
+		// 挂载解析失败不能让整条回复链路挂掉：退回只用显式产品 ID，并留证据。
+		logger.Ctx(ctx).Warn().Err(err).Uint("agent_id", agent.ID).
+			Msg("[AIAgent] 解析挂载知识库的检索产品失败，本次只用 rag_product_ids")
+		return out
+	}
+	for _, id := range bound {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 // invalidateCache 清除该智能体在全部租户下的缓存。
