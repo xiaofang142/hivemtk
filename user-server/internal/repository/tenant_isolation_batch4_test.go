@@ -376,3 +376,36 @@ func TestAgentStatusRepository_ListsAreTenantScoped(t *testing.T) {
 		}
 	}
 }
+
+// wecom_accounts：租户1 1 条，接口返回 3（泄漏 2）。
+func TestWeComAccountRepository_GetByMerchant_IsolatesTenant(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.WeComAccount{})
+	repo := &WeComAccountRepository{db: db}
+	ctxA := tenant.WithTenantID(context.Background(), 811)
+	ctxB := tenant.WithTenantID(context.Background(), 812)
+
+	if err := db.WithContext(ctxA).Create(&model.WeComAccount{
+		CorpID: "own-corp", AgentID: 1,
+	}).Error; err != nil {
+		t.Fatalf("create A: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := db.WithContext(ctxB).Create(&model.WeComAccount{
+			CorpID: "oth-corp-" + strconv.Itoa(i), AgentID: 2,
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	accs, err := repo.GetByMerchant(ctxA)
+	if err != nil {
+		t.Fatalf("GetByMerchant: %v", err)
+	}
+	if len(accs) != 1 {
+		t.Fatalf("GetByMerchant=%d, want 1（本租户 1 个，他租户 3 个不应出现）", len(accs))
+	}
+	if accs[0].TenantID != 811 {
+		t.Fatalf("串租户：tenant_id=%d corp=%s", accs[0].TenantID, accs[0].CorpID)
+	}
+}
