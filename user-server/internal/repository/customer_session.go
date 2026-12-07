@@ -164,7 +164,8 @@ func (r *CustomerSessionRepository) GetByMerchant(ctx context.Context, status mo
 	var sessions []*model.CustomerSession
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("1 = 1")
+	query := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
@@ -188,7 +189,9 @@ func (r *CustomerSessionRepository) GetByMerchantForAgent(ctx context.Context, s
 	var sessions []*model.CustomerSession
 	var total int64
 
-	query := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Where("(agent_id = 0 OR agent_id = ?)", agentID)
+	query := r.db.WithContext(ctx).Model(&model.CustomerSession{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("(agent_id = 0 OR agent_id = ?)", agentID)
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
