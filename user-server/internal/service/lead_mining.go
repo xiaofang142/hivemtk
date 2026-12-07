@@ -265,6 +265,37 @@ func (s *Service) Enqueue(hub *model.MessageHub) {
 	}
 }
 
+// enqueueFresh 入队「刚刚发生」的消息；队列满时挤掉队头（最老的一条）。
+//
+// 为什么不能和 Enqueue 共用一套逻辑：队列满时 Enqueue 直接丢弃新消息，
+// 而恢复扫描往同一个队列里反复推存量，结果队列被 8192 条老积压长期占满，
+// 新消息永远进不去（线上实测：7448/7449 两条测试消息被丢弃后，
+// 恢复扫描连推 20 分钟都没能把它们送进去，线索一条都产不出）。
+// 这里换成「新消息优先」：挤掉队头那条最老的，把位置让给刚来的。
+func (s *Service) enqueueFresh(hub *model.MessageHub) {
+	if s == nil || hub == nil || hub.ID == 0 || hub.TenantID == 0 {
+		return
+	}
+	select {
+	case s.queue <- &model.MessageHub{ID: hub.ID}:
+		return
+	default:
+	}
+	// 队头出队再入队：丢掉最老的一条，保证最新消息一定能被处理。
+	select {
+	case evicted := <-s.queue:
+		if evicted != nil {
+			logger.Warnf("[lead-mining] 队列已满，挤掉最老一条 hub_id=%d 以入队新消息 hub_id=%d", evicted.ID, hub.ID)
+		}
+	default:
+	}
+	select {
+	case s.queue <- &model.MessageHub{ID: hub.ID}:
+	default:
+		logger.Warnf("[lead-mining] 队列已满且无法挤出空位，丢弃 hub_id=%d", hub.ID)
+	}
+}
+
 func (s *Service) worker(ctx context.Context) {
 	defer s.wg.Done()
 	for {
