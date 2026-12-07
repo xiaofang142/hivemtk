@@ -270,10 +270,12 @@ const emailProviders = ref([
 const filteredProviders = computed(() => {
   if (!searchText.value) return emailProviders.value
   const query = searchText.value.toLowerCase()
+  // 命中任一字段即算匹配。此前三个字段用 && 串联，输入「163」时只有名称与
+  // SMTP 命中、厂商名（网易）不命中，整行被过滤掉 —— 搜索框看起来是坏的。
   return emailProviders.value.filter(
     provider =>
-      provider.name.toLowerCase().includes(query) &&
-      provider.vendor.toLowerCase().includes(query) &&
+      provider.name.toLowerCase().includes(query) ||
+      provider.vendor.toLowerCase().includes(query) ||
       provider.smtp.toLowerCase().includes(query)
   )
 });
