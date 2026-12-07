@@ -563,18 +563,61 @@ func (s *LeadNotifyService) authorizeItem(ctx context.Context, item *model.LeadN
 		}
 		return nil
 	case model.LeadNotifyChannelTelegram, model.LeadNotifyChannelFeishu, model.LeadNotifyChannelWeCom:
+		// recipient 前缀是「发送凭据行」的主键，不是 channel_accounts 的 id：
+		// 飞书指 feishu_accounts、企微指 wecom_accounts、TG 指 telegram_accounts。
+		// 这三张表的 id 体系与渠道账号表互不相通，早先在这里按渠道账号校验，
+		// 配好的飞书通知恒报「channel account disabled/cross-tenant」而永不投递。
 		targetAccountID, err := parseLeadNotifyTargetAccountID(item.Recipient)
 		if err != nil || targetAccountID == 0 || (item.AccountID != 0 && item.AccountID != targetAccountID) {
 			return fmt.Errorf("%w: invalid external target", errLeadNotifyAuthorization)
 		}
-		acc, err := s.accountByID(ctx, item.TenantID, targetAccountID)
-		if err != nil || acc == nil || acc.TenantID != item.TenantID || acc.Status != 1 {
-			return fmt.Errorf("%w: channel account disabled/cross-tenant", errLeadNotifyAuthorization)
+		if err := s.checkExternalCredential(ctx, item.TenantID, normalizeLeadNotifyChannel(item.Channel), targetAccountID); err != nil {
+			return err
 		}
 		return nil
 	default:
 		return fmt.Errorf("%w: unsupported channel", errLeadNotifyAuthorization)
 	}
+}
+
+// checkExternalCredential 校验「发送凭据行」真实存在且属于本租户。
+//
+// 三个外部通道的凭据各在独立表里，id 与 channel_accounts 无关：
+// 飞书 feishu_accounts / 企微 wecom_accounts / TG telegram_accounts。
+// 校验对象必须是凭据行，否则改对了 target 也会被旧校验判成跨租户而永不投递。
+func (s *LeadNotifyService) checkExternalCredential(ctx context.Context, tid uint, channel string, credentialID uint) error {
+	if tid == 0 || credentialID == 0 {
+		return fmt.Errorf("%w: invalid external credential", errLeadNotifyAuthorization)
+	}
+	var tenantID uint
+	var status int
+	var err error
+	switch channel {
+	case model.LeadNotifyChannelFeishu:
+		var acc *model.FeishuAccount
+		acc, err = repository.NewFeishuAccountRepository().GetByID(ctx, credentialID)
+		if err == nil && acc != nil {
+			tenantID, status = acc.TenantID, acc.Status
+		}
+	case model.LeadNotifyChannelWeCom:
+		var acc *model.WeComAccount
+		acc, err = repository.NewWeComAccountRepository().GetByID(ctx, credentialID)
+		if err == nil && acc != nil {
+			tenantID, status = acc.TenantID, acc.Status
+		}
+	case model.LeadNotifyChannelTelegram:
+		var acc *model.TelegramAccount
+		acc, err = repository.NewTelegramAccountRepository().GetByID(ctx, credentialID)
+		if err == nil && acc != nil {
+			tenantID, status = acc.TenantID, acc.Status
+		}
+	default:
+		return fmt.Errorf("%w: unsupported external channel", errLeadNotifyAuthorization)
+	}
+	if err != nil || tenantID != tid || status != 1 {
+		return fmt.Errorf("%w: external credential disabled/cross-tenant", errLeadNotifyAuthorization)
+	}
+	return nil
 }
 
 func (s *LeadNotifyService) accountByID(ctx context.Context, tid, id uint) (*model.ChannelAccount, error) {

@@ -59,6 +59,8 @@ func newDurableLeadNotifyFixture(t *testing.T) *durableLeadNotifyFixture {
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
 		&model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{},
+		// 外部通道的发送凭据各在独立表里：授权校验按凭据行而不是渠道账号行。
+		&model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{},
 	)
 	outbox := repository.NewLeadNotifyRepository(db)
 	users := repository.NewLeadNotifyUserRepository(db)
@@ -271,9 +273,14 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建渠道账号失败：%v", err)
 	}
+	// 外发凭据行：TG 的 target 前缀指 telegram_accounts 主键（不是渠道账号）。
+	tgAccount := &model.TelegramAccount{TenantID: 11, AccountName: "tg-external", BotToken: "test-token", Status: 1}
+	if err := f.db.WithContext(f.ctx).Create(tgAccount).Error; err != nil {
+		t.Fatalf("创建 TG 凭据行失败：%v", err)
+	}
 	f.addRoute(t, &model.LeadMiningNotifyRoute{
 		RouteID: "route-external-clue", Scope: "tenant", NotifyChannel: model.LeadNotifyChannelTelegram,
-		ChannelAccountID: account.ID, Enabled: true,
+		ChannelAccountID: account.ID, Target: fmt.Sprintf("%d", tgAccount.ID), Enabled: true,
 	})
 	clue := &model.Clue{
 		TenantID: 11, ID: "clue-external-path", SourceChannel: "telegram",
