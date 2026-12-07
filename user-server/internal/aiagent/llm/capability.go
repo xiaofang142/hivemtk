@@ -38,11 +38,16 @@ var knownProviderModels = map[string]knownProviderCapabilities{
 	// 输入预算只剩 5632 token，约 10KB 的线索判定请求正好撞死在这条线上，
 	// 表现为 context deadline exceeded 而非明确报错。三个别名都登记，避免改名再踩一次。
 	"deepseek-v4.1-flash-1017": {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
-	"deepseek-flash":           {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
-	"deepseek-v4-flash":        {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
-	"qwen3.8-max":              {contextWindow: 1000000, maxInputTokens: 991808, protocolInputLimit: 800000, maxOutputTokens: 131072, reasoningReserveTokens: 4096, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
-	"gemini-4-carbon":          {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeInteraction, nativeSessionAllowed: true},
-	"claude-opus-5.5":          {contextWindow: 1000000, maxInputTokens: 1000000, maxOutputTokens: 128000, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeMessage, nativeSessionAllowed: true},
+	// tokenrouter 免费通道要求带 vendor 前缀的完整模型名（不带前缀返回 404
+	// model_not_found）。未登记会落到未知模型的 8192 默认窗口，输入预算被压到
+	// 5k 出头，长摘要与线索判定必然撞死，因此与别名一并登记。
+	"deepseek/deepseek-v4.1-flash-1017-free": {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"deepseek-v4.1-flash-1017-free":          {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"deepseek-flash":                         {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"deepseek-v4-flash":                      {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 393216, cacheMode: CacheModeImplicit, sessionMode: SessionModeNone},
+	"qwen3.8-max":                            {contextWindow: 1000000, maxInputTokens: 991808, protocolInputLimit: 800000, maxOutputTokens: 131072, reasoningReserveTokens: 4096, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeResponse, nativeSessionAllowed: true},
+	"gemini-4-carbon":                        {contextWindow: 1048576, maxInputTokens: 1048576, maxOutputTokens: 65536, cacheMode: CacheModeImplicit, sessionMode: SessionModeNativeInteraction, nativeSessionAllowed: true},
+	"claude-opus-5.5":                        {contextWindow: 1000000, maxInputTokens: 1000000, maxOutputTokens: 128000, cacheMode: CacheModeExplicit, sessionMode: SessionModeNativeMessage, nativeSessionAllowed: true},
 }
 
 // ProviderCapabilities 是解析后的运行时能力；未知模型不使用厂商名推断。

@@ -747,25 +747,34 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 		}
 		return NewFeishuIntegrationService(repository.NewFeishuAccountRepository(), repository.NewFeishuMessageRepository()).SendMessage(ctx, uint(accountID), receiveID, item.Content, receiveIDType, "")
 	case model.LeadNotifyChannelWeCom:
-		parts := strings.SplitN(strings.TrimSpace(item.Recipient), ":", 2)
-		if len(parts) != 2 {
-			return errors.New("wecom target 格式非法")
-		}
+		// 线索通知的收件人是企业员工，必须走「应用消息→内部成员」(message/send)，
+		// 不能走「外部联系人」(externalcontact/message/send)：后者要求企业已认证并
+		// 开通客户联系权限，未认证企业恒返 48002 api forbidden；线上 wecom 账号
+		// friend_count=0 时也没有可用于投递的 external_userid。
+		// target 约定 `accountID:userid`（企微通讯录成员 userid）。
+		raw := strings.TrimSpace(item.Recipient)
+		parts := strings.SplitN(raw, ":", 2)
 		accountID, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 64)
 		if err != nil || accountID == 0 {
 			return errors.New("wecom accountID 非法")
 		}
-		externalUserID := strings.TrimSpace(parts[1])
-		if externalUserID == "" {
-			return errors.New("wecom externalUserID 非法")
+		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
+			// 应用消息必须指定收件人，避免误群发全公司；owner_user_ids 是平台
+			// 用户 ID，与企微 userid 不同源，不能直接当 touser 用。
+			return errors.New("wecom 通知缺少内部成员 userid（target 应为 accountID:userid）")
 		}
-		_, err = NewWeComIntegrationService().SendMessage(ctx, &WeComSendRequest{
-			AccountID:      uint(accountID),
-			ExternalUserID: externalUserID,
-			MsgType:        "text",
-			Content:        item.Content,
+		toUser := strings.TrimSpace(parts[1])
+		acc, aerr := repository.NewWeComAccountRepository().GetByID(ctx, uint(accountID))
+		if aerr != nil || acc == nil {
+			return fmt.Errorf("wecom 账号 %d 不存在: %w", accountID, aerr)
+		}
+		_, err = NewWeComService().SendAppMessage(ctx, acc, &WeComSendMessageRequest{
+			ToUser:  toUser,
+			MsgType: "text",
+			Content: item.Content,
 		})
 		return err
+
 	default:
 		return fmt.Errorf("不支持的通知通道: %s", item.Channel)
 	}
