@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -131,7 +132,11 @@ func (r *assetBundleRepo) FindByAssetID(ctx context.Context, assetID string) (*m
 func (r *assetBundleRepo) List(ctx context.Context, f AssetBundleFilter) ([]*model.AssetBundle, int64, error) {
 	var list []*model.AssetBundle
 	var total int64
-	q := r.db.WithContext(ctx).Model(&model.AssetBundle{}).Where("deleted_at IS NULL")
+	// 租户条件不可省：只按 deleted_at 过滤时，本租户列表会混进其他租户的资产包
+	// （线上实测：租户 1 有效 13 条，接口却返回全表有效 45 条）。
+	q := r.db.WithContext(ctx).Model(&model.AssetBundle{}).
+		Where("deleted_at IS NULL").
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 
 	if strings.TrimSpace(f.Keyword) != "" {
 		kw := "%" + f.Keyword + "%"

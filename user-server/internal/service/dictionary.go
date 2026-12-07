@@ -85,9 +85,15 @@ func NewSeedOnlyDictionaryService() *DictionaryService {
 	return &DictionaryService{repo: &seedOnlyDictionaryRepo{}}
 }
 
-// GetDictionary 取一个域的完整定义（项 + 跃迁）。DB 没有该域时回落种子。
+// GetDictionary 取一个域的完整定义（项 + 跃迁）。
+//
+// 种子是「存量数据的值域」，不是「空库时的默认值」：DB 里只要有一条运营自定义项，
+// 旧实现就直接返回 DB 那一条，把同域的 8 条种子项整体藏掉 —— 表现是运营新增一个
+// 行业后，制造/金融/医疗等既有行业在编辑页和筛选器里全部消失，导入预检还会把
+// 存量行判成非法值。这里改成种子与 DB 合并：同 code 以 DB 为准（运营可停用/改名），
+// DB 里没有的种子项继续在册。
 func (s *DictionaryService) GetDictionary(ctx context.Context, parent string) ([]model.Dictionary, []model.DictionaryTransition, error) {
-	items, err := s.repo.ListByParent(ctx, parent)
+	dbItems, err := s.repo.ListByParent(ctx, parent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -95,14 +101,35 @@ func (s *DictionaryService) GetDictionary(ctx context.Context, parent string) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(items) == 0 {
-		seedItems, seedTrans, ok := lookupDictionarySeed(parent)
-		if !ok {
+	seedItems, seedTrans, hasSeed := lookupDictionarySeed(parent)
+
+	if !hasSeed {
+		if len(dbItems) == 0 {
 			return nil, nil, ErrDictionaryParentUnknown
 		}
-		return seedItems, seedTrans, nil
+		return dbItems, trans, nil
 	}
-	return items, trans, nil
+
+	byCode := make(map[string]model.Dictionary, len(seedItems)+len(dbItems))
+	order := make([]string, 0, len(seedItems)+len(dbItems))
+	for _, it := range seedItems {
+		byCode[it.Code] = it
+		order = append(order, it.Code)
+	}
+	for _, it := range dbItems {
+		if _, seen := byCode[it.Code]; !seen {
+			order = append(order, it.Code)
+		}
+		byCode[it.Code] = it
+	}
+	merged := make([]model.Dictionary, 0, len(order))
+	for _, code := range order {
+		merged = append(merged, byCode[code])
+	}
+	if len(trans) == 0 {
+		trans = seedTrans
+	}
+	return merged, trans, nil
 }
 
 // DictionaryParent 管理端侧栏的一个字典域。
