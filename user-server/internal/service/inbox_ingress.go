@@ -716,6 +716,14 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 
 	if err := s.persistMessageWithLeadEligibility(ctx, event, true); err != nil {
 		s.releaseInboundDedup(ctx, decision)
+		// 碎片丢弃是主动的完整性裁决，不是落库失败：按"已处理"返回，
+		// 避免上层把它当可重试错误再次投递同一条碎片。
+		if errors.Is(err, errInboundFragmentDropped) {
+			result.Accepted = false
+			result.Reason = "outbound fragment dropped"
+			s.recordAITriggerDecision(ctx, event, "skipped", "outbound_fragment")
+			return result, nil
+		}
 		return result, fmt.Errorf("持久化消息失败: %w", err)
 	}
 	s.registerReplyMessage(ctx, event, 0)
