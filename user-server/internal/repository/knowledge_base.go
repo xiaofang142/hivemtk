@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
@@ -80,7 +81,10 @@ type KBListFilter struct {
 
 // List 列出知识库 (带可选过滤)
 func (r *KnowledgeBaseRepository) List(ctx context.Context, filter KBListFilter) ([]model.KnowledgeBase, int64, error) {
-	q := r.db.WithContext(ctx).Model(&model.KnowledgeBase{})
+	// 租户条件不可省：只按业务过滤时列表会混进其他租户的知识库
+	// （线上实测租户 1 有 6 个，接口返回全表 7 个）。
+	q := r.db.WithContext(ctx).Model(&model.KnowledgeBase{}).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if filter.Type != "" {
 		q = q.Where("type = ?", filter.Type)
 	}
