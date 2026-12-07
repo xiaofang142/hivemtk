@@ -187,6 +187,7 @@ __pycache__/
 /user-server/marketing
 /user-server/merchant_server
 /user-server/perf
+/user-server/rerank-server
 /user-server/reset-admin
 /user-server/routeinspect
 /user-server/tmp/
