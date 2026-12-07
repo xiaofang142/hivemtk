@@ -437,13 +437,35 @@ function getPeerName() {
 // 一致（账号自身 tos-cn-i-0813c001_o03DS89H2...，对方 tos-cn-avt-0015_1f63eab5...）。
 // 注意约四成消息不渲染头像，取不到时返回空串，服务端据此回落名称判据或 unknown。
 // 只读本气泡内的头像，不向上借：气泡之间会互相污染身份。
+// readBubbleAvatar 取本条气泡真实渲染的头像 URL，作为服务端自他判定的身份指纹。
+//
+// 真机取证（2026-12-07）：抖音群聊每条消息的发送者头像在消息盒内，
+// 同一侧头像完全一致（账号自身 tos-cn-i-0813c001_o03DS89H2...，
+// 群成员 tos-cn-avt-0015_1f63eab5...）。约四成单聊消息不渲染头像，取不到返回空。
+//
+// 选择器必须锚定**外层**消息盒 `messageMessageBoxmessageBox`：
+//   `[class*="messageMessageBox"]` 会先命中外层盒内部的 contentBox
+//   （messageMessageBoxcontentBox），而单聊的 contentBox 常带 hideAvatar，
+//   在其中取 img 会拿到相邻消息的头像 → 身份指错人。
+// 群聊里外层盒内的 avatarName 昵称行与头像是成对的，取外层盒才不会串。
 function readBubbleAvatar(item) {
-  const box = item.closest('[class*="messageMessageBox"]') || item.parentElement;
+  const box = findOuterMessageBox(item);
   if (!box) return '';
   const img = box.querySelector('img[src*="aweme-avatar"]') || box.querySelector('img');
   if (!img) return '';
   const src = img.getAttribute('src') || '';
   return absoluteMediaUrl(src) || src;
+}
+
+// findOuterMessageBox 向上找带 `messageMessageBoxmessageBox` 类的外层消息盒。
+// 从 item 自身开始逐级比较完整类名，绝不使用 [class*=] 模糊匹配（会命中外层盒里的子盒）。
+function findOuterMessageBox(item) {
+  for (let node = item; node && node.classList; node = node.parentElement) {
+    try {
+      if (node.classList.contains('messageMessageBoxmessageBox')) return node;
+    } catch (_) {  }
+  }
+  return null;
 }
 
 function getPeerAvatar() {  for (const sel of ['[class*="chat-header" i] img', '[data-e2e="chat-header"] img', '[class*="ChatHeader" i] img']) {
@@ -491,10 +513,10 @@ function detectGroup(item) {
   // 1) 结构判据：本会话消息里出现发送者昵称行。
   try {
     const listRoot = item.closest('[class*="MessageList"], [class*="messageList"]') || document;
-    const titleRows = listRoot.querySelectorAll('[class*="MessageBoxMessageTitletitleWrapper"]');
+    const titleRows = listRoot.querySelectorAll('.MessageBoxMessageTitletitleWrapper');
     if (titleRows.length) {
       isGroup = true;
-      const nameEl = titleRows[0].querySelector('[class*="avatarName"]');
+      const nameEl = titleRows[0].querySelector('.MessageBoxMessageTitleavatarName');
       if (nameEl) senderName = cleanText(nameEl);
     }
   } catch (_) {  }
@@ -805,8 +827,9 @@ const hooks = {
     if (!senderName && groupInfo.isGroup) {
       // 群聊成员的展示名就在本条气泡的标题行里；旧实现这里留空，
       // 导致群聊消息 sender_name 恒为空，AI 与线索侧无从知道是谁在说话。
-      const box = item.closest('[class*="messageMessageBox"]');
-      const nameEl = box && box.querySelector('[class*="MessageBoxMessageTitleavatarName"]');
+      // 必须锚定外层消息盒：contentBox 内没有昵称行，模糊匹配会取到相邻消息的。
+      const box = findOuterMessageBox(item);
+      const nameEl = box && box.querySelector('.MessageBoxMessageTitleavatarName');
       if (nameEl) senderName = cleanText(nameEl);
     }
     if (!senderName && !groupInfo.isGroup && direction !== 'self') {

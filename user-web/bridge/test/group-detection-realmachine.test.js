@@ -235,3 +235,67 @@ describe('群聊上行：sender_name / sender_avatar 必须带上发言人身份
     expect(parsed.sender_avatar).toContain('645b7f4a9262aeee795c99e7');
   });
 });
+
+describe('头像与昵称必须取外层消息盒，不能被 contentBox 截胡', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    visible();
+  });
+
+  it('contentBox 带 hideAvatar 时不得取到相邻消息的头像', () => {
+    locationFor('www.douyin.com', '/chat');
+    // 真机结构：外层 messageMessageBoxmessageBox 内先出现带 hideAvatar 的 contentBox，
+    // 真实头像与外层盒同级。旧实现 closest('[class*="messageMessageBox"]') 命中的是
+    // contentBox，会把相邻消息/上一条的头像当成这条的发送者。
+    document.body.innerHTML = `
+      <div class="messageMessageListlist">
+        <div class="messageMessageBoxmessageBox messageMessageBoxisFromMe">
+          <div class="MessageBoxMessageTitletitleWrapper">
+            <span class="MessageBoxMessageTitleavatarName">HiveMtk</span>
+          </div>
+          <img src="https://p26.douyinpic.com/img/aweme-avatar/tos-cn-i-0813c001_o03DS89H2SELF~c5.webp">
+          <div class="messageMessageBoxcontentBox messageMessageBoxhideAvatar">
+            <div class="MessageBoxContentcolumnBox MessageBoxContentisFromMe">
+              <div class="MessageBoxContentrowBox" style="display:flex;flex-direction:row-reverse">
+                <div class="MessageItemTextcontainer MessageItemTextisFromMe"><p>大家好</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    const adapter = buildDouyinAdapter();
+    const item = document.querySelector('.MessageItemTextcontainer');
+    const parsed = adapter.hooks.parseMessageItem(item);
+    expect(parsed.is_group).toBe(true);
+    expect(parsed.sender_name).toBe('HiveMtk');
+    // 头像必须来自外层盒（SELF），不能是 contentBox 里可能存在的干扰图
+    expect(parsed.sender_avatar).toContain('o03DS89H2SELF');
+  });
+
+  it('群聊成员消息取到该成员自己的头像与该成员昵称', () => {
+    locationFor('www.douyin.com', '/chat');
+    document.body.innerHTML = `
+      <div class="messageMessageListlist">
+        <div class="messageMessageBoxmessageBox">
+          <div class="MessageBoxMessageTitletitleWrapper">
+            <span class="MessageBoxMessageTitleavatarName">做点吃的也不是很难啊</span>
+            <span class="MessageBoxMessageTitleroleTag">群主</span>
+          </div>
+          <img src="https://p26.douyinpic.com/img/aweme-avatar/tos-cn-avt-0015_1f63eab5bb6135MEM~c5.webp">
+          <div class="messageMessageBoxcontentBox">
+            <div class="MessageBoxContentcolumnBox">
+              <div class="MessageBoxContentrowBox" style="display:flex;flex-direction:row">
+                <div class="MessageItemTextcontainer"><p>大家好</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    const adapter = buildDouyinAdapter();
+    const item = document.querySelector('.MessageItemTextcontainer');
+    const parsed = adapter.hooks.parseMessageItem(item);
+    expect(parsed.is_group).toBe(true);
+    expect(parsed.sender_name).toBe('做点吃的也不是很难啊');
+    expect(parsed.sender_avatar).toContain('1f63eab5bb6135MEM');
+  });
+});
