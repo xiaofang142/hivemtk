@@ -339,3 +339,40 @@ func TestCustomerRFMRepository_ListBySegment_IsolatesTenant(t *testing.T) {
 		t.Fatalf("高价值=%d, want 2（本租户 2 人，他租户 4 人不应计入）", stats["高价值"])
 	}
 }
+
+// agent_statuses：租户1 13 条，接口返回 16（泄漏 3）。
+func TestAgentStatusRepository_ListsAreTenantScoped(t *testing.T) {
+	setupTenantDB(t)
+	db := testutil.NewTestDB(t, &model.AgentStatus{})
+	repo := NewAgentStatusRepositoryWithDB(db)
+	ctxA := tenant.WithTenantID(context.Background(), 791)
+	ctxB := tenant.WithTenantID(context.Background(), 792)
+
+	for i := 0; i < 2; i++ {
+		if err := db.WithContext(ctxA).Create(&model.AgentStatus{
+			AgentID: uint(100 + i), Status: "offline",
+		}).Error; err != nil {
+			t.Fatalf("create A %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if err := db.WithContext(ctxB).Create(&model.AgentStatus{
+			AgentID: uint(200 + i), Status: "offline",
+		}).Error; err != nil {
+			t.Fatalf("create B %d: %v", i, err)
+		}
+	}
+
+	all, err := repo.ListAllAgents(ctxA)
+	if err != nil {
+		t.Fatalf("ListAllAgents: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("ListAllAgents=%d, want 2（本租户 2 个坐席，他租户 4 个不应出现）", len(all))
+	}
+	for _, a := range all {
+		if a.TenantID != 791 {
+			t.Fatalf("串租户：tenant_id=%d agent_id=%d", a.TenantID, a.AgentID)
+		}
+	}
+}

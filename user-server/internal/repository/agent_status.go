@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
 	"time"
 
@@ -59,8 +60,10 @@ func (r *AgentStatusRepository) GetByID(ctx context.Context, id uint) (*model.Ag
 func (r *AgentStatusRepository) GetOnlineAgents(ctx context.Context) ([]*model.AgentStatus, error) {
 	var agents []*model.AgentStatus
 	cutoff := time.Now().Add(-5 * time.Minute)
-	err := r.db.WithContext(ctx).Where("status IN ? AND active_sessions < max_sessions AND last_active_at > ?",
-		[]string{"online", "busy"}, cutoff).
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("status IN ? AND active_sessions < max_sessions AND last_active_at > ?",
+			[]string{"online", "busy"}, cutoff).
 		Order("active_sessions ASC").Limit(agentOnlineListLimit).Find(&agents).Error
 	return agents, err
 }
@@ -70,7 +73,9 @@ func (r *AgentStatusRepository) ListAllAgents(ctx context.Context) ([]*model.Age
 	var agents []*model.AgentStatus
 	// 必须 WithContext：on 模式 tenancyidx 从 ctx 取租户注入过滤，
 	// 丢 ctx 会触发 fail-closed 5000
-	err := r.db.WithContext(ctx).Order("agent_id ASC").Limit(agentAllListLimit).Find(&agents).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Order("agent_id ASC").Limit(agentAllListLimit).Find(&agents).Error
 	return agents, err
 }
 
