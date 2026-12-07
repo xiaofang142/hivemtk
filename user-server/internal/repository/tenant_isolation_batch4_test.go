@@ -66,15 +66,15 @@ func TestIntentRecordRepository_ListPaged_IsolatesTenant(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		if err := db.WithContext(ctxA).Create(&model.IntentRecord{
-			SessionID: "own-sess-" + strconv.Itoa(i), CustomerID: "own-" + strconv.Itoa(i), RawText: "本租户原文", IntentType: "query",
-		}).Error; err != nil {
+				SessionID: "own-sess-" + strconv.Itoa(i), CustomerID: "own-" + strconv.Itoa(i), RawText: "本租户原文", IntentType: "query", Confidence: 0.9, Method: "rule", Source: "test",
+			}).Error; err != nil {
 			t.Fatalf("create A %d: %v", i, err)
 		}
 	}
 	for i := 0; i < 7; i++ {
 		if err := db.WithContext(ctxB).Create(&model.IntentRecord{
-			SessionID: "oth-sess-" + strconv.Itoa(i), CustomerID: "oth-" + strconv.Itoa(i), RawText: "他租户原文", IntentType: "query",
-		}).Error; err != nil {
+				SessionID: "oth-sess-" + strconv.Itoa(i), CustomerID: "oth-" + strconv.Itoa(i), RawText: "他租户原文", IntentType: "query", Confidence: 0.9, Method: "rule", Source: "test",
+			}).Error; err != nil {
 			t.Fatalf("create B %d: %v", i, err)
 		}
 	}
