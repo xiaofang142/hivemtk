@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/pagination"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -51,6 +52,40 @@ func respondWeComError(ctx *gin.Context, err error, fallback string) {
 	response.ErrorFromDB(ctx, err, fallback)
 }
 
+// wecomAccountDisplayName 取企微账号在渠道账号里的显示名。
+//
+// wecom_accounts 没有 account_name 列（它的业务键是 corp_id + agent_id），
+// 直接用 corp_id 当渠道账号名会让列表里一屏都是 ww 开头的串，看不出是哪个应用。
+func wecomAccountDisplayName(acc *model.WeComAccount) string {
+	if acc == nil {
+		return ""
+	}
+	if acc.AgentID > 0 {
+		return acc.CorpID + " / 应用 " + strconv.Itoa(acc.AgentID)
+	}
+	return acc.CorpID
+}
+
+// wecomAccountVO 企微账号出参：平铺 model 全部字段 + 关联的渠道账号与识别码。
+//
+// 用匿名内嵌而不是 map：前端读的是 account.id / account.corp_id 这些平铺字段，
+// 包一层 {"account": ...} 会把现有页面全部打空。识别码不往 model 上加列 ——
+// 它属于 channel_accounts，加到平台 model 上会出现两份真相。
+type wecomAccountVO struct {
+	model.WeComAccount
+	ChannelAccountID uint   `json:"channel_account_id,omitempty"`
+	IdentifyCode     string `json:"identify_code,omitempty"`
+}
+
+// wecomAccountWithIdentity 组装出参（acc 需已脱敏）。
+func wecomAccountWithIdentity(acc *model.WeComAccount, channelAccountID uint, identifyCode string) wecomAccountVO {
+	vo := wecomAccountVO{ChannelAccountID: channelAccountID, IdentifyCode: identifyCode}
+	if acc != nil {
+		vo.WeComAccount = *acc
+	}
+	return vo
+}
+
 // CreateAccount 创建企业微信账号
 func (c *WeComController) CreateAccount(ctx *gin.Context) {
 
@@ -65,11 +100,19 @@ func (c *WeComController) CreateAccount(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
+	tenantID := tenantForLink(ctx)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		ctx.Request.Context(), tenantID, "wecom", wecomAccountDisplayName(account), account.ID)
+	if linkErr != nil {
+		_ = c.wecomService.DeleteAccount(ctx.Request.Context(), account.ID)
+		response.Error(ctx, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		return
+	}
 
 	// 出参脱敏：账号带着 corp_secret / agent_secret / access_token / callback_token /
 	// encoding_aes_key，直接序列化就是把商户的企业微信应用密钥发给了前端。
 	maskWeComAccount(account)
-	response.Success(ctx, account, "创建成功")
+	response.Success(ctx, wecomAccountWithIdentity(account, channelAccountID, identifyCode), "创建成功")
 }
 
 // @Summary      获取企业微信账号列表
@@ -85,7 +128,13 @@ func (c *WeComController) GetAccountList(ctx *gin.Context) {
 	}
 
 	maskWeComAccounts(accounts)
-	response.Success(ctx, accounts, "获取成功")
+	tenantID := tenantForLink(ctx)
+	out := make([]wecomAccountVO, 0, len(accounts))
+	for _, acc := range accounts {
+		channelAccountID, identifyCode := channelIdentityFor(ctx.Request.Context(), "wecom", tenantID, acc.ID)
+		out = append(out, wecomAccountWithIdentity(acc, channelAccountID, identifyCode))
+	}
+	response.Success(ctx, out, "获取成功")
 }
 
 // @Summary      获取企业微信账号详情
@@ -108,7 +157,9 @@ func (c *WeComController) GetAccountByID(ctx *gin.Context) {
 	}
 
 	maskWeComAccount(account)
-	response.Success(ctx, account, "获取成功")
+	tenantID := tenantForLink(ctx)
+	channelAccountID, identifyCode := channelIdentityFor(ctx.Request.Context(), "wecom", tenantID, account.ID)
+	response.Success(ctx, wecomAccountWithIdentity(account, channelAccountID, identifyCode), "获取成功")
 }
 
 // @Summary      更新企业微信账号
@@ -160,6 +211,9 @@ func (c *WeComController) DeleteAccount(ctx *gin.Context) {
 		}
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
+	}
+	if tenantID := tenantForLink(ctx); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(ctx.Request.Context(), tenantID, "wecom", uint(id))
 	}
 
 	response.Success(ctx, nil, "删除成功")

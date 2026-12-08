@@ -73,6 +73,8 @@ type qqAccountVO struct {
 	WebhookURLSuggest string     `json:"webhook_url_suggested"`
 	WebhookEnabled    bool       `json:"webhook_enabled"`
 	AIAgentEnabled    bool       `json:"ai_agent_enabled"`
+	ChannelAccountID  uint       `json:"channel_account_id,omitempty"`
+	IdentifyCode      string     `json:"identify_code,omitempty"`
 	LastSyncAt        *time.Time `json:"last_sync_at"`
 	LastErrorAt       *time.Time `json:"last_error_at"`
 	LastErrorMsg      string     `json:"last_error_msg"`
@@ -111,8 +113,11 @@ func (ctrl *QQAccountController) List(c *gin.Context) {
 		return
 	}
 	list := make([]qqAccountVO, 0, len(accs))
+	tenantID := tenantForLink(c)
 	for _, acc := range accs {
-		list = append(list, toQQAccountVO(c.Request.Context(), acc))
+		vo := toQQAccountVO(c.Request.Context(), acc)
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "qq", tenantID, acc.ID)
+		list = append(list, vo)
 	}
 	response.SuccessWithList(c, list, int64(len(list)))
 }
@@ -135,7 +140,11 @@ func (ctrl *QQAccountController) Get(c *gin.Context) {
 	if !guardChannelAccountOwnership(c, acc.OwnerUserID) {
 		return
 	}
-	response.Success(c, toQQAccountVO(c.Request.Context(), acc), "获取成功")
+	vo := toQQAccountVO(c.Request.Context(), acc)
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "qq", tenantID, acc.ID)
+	}
+	response.Success(c, vo, "获取成功")
 }
 
 type qqAccountCreateReq struct {
@@ -194,7 +203,18 @@ func (ctrl *QQAccountController) Create(c *gin.Context) {
 			}
 		}
 	}
-	response.Success(c, toQQAccountVO(c.Request.Context(), acc), "创建成功")
+	tenantID := tenantForLink(c)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		c.Request.Context(), tenantID, "qq", acc.AccountName, acc.ID)
+	if linkErr != nil {
+		_ = ctrl.svc.DeleteAccount(c.Request.Context(), acc.ID)
+		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		return
+	}
+	vo := toQQAccountVO(c.Request.Context(), acc)
+	vo.ChannelAccountID = channelAccountID
+	vo.IdentifyCode = identifyCode
+	response.Success(c, vo, "创建成功")
 }
 
 // qqAccountUpdateReq 更新请求：与创建同形，但密钥与 app_id 均非必填。
@@ -298,6 +318,9 @@ func (ctrl *QQAccountController) Delete(c *gin.Context) {
 	if err := ctrl.svc.DeleteAccount(c.Request.Context(), uint(id)); err != nil {
 		response.ErrorFromDB(c, err, "删除失败")
 		return
+	}
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "qq", uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }

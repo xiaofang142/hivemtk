@@ -506,6 +506,7 @@ const createLoading = ref(false)
 const createFormRef = ref(null)
 const dialogMode = ref('create');
 const editingId = ref(null)
+const editingIdentifyCode = ref('')
 const createForm = reactive({
   corp_id: '',
   corp_secret: '',
@@ -523,7 +524,9 @@ const createRules = {
 const dialogTitle = computed(() => (dialogMode.value === 'edit' ? '编辑企微账号' : '新增企微账号'))
 const wecomCallbackUrl = computed(() => {
   if (dialogMode.value !== 'edit' || editingId.value == null) return ''
-  return `${window.location.origin}/api/webhook/wecom/${editingId.value}`
+  const base = `${window.location.origin}/api/webhook/wecom/${editingId.value}`
+  const code = (editingIdentifyCode.value || '').trim()
+  return code ? `${base}?identify_code=${encodeURIComponent(code)}` : base
 })
 const copyCallbackUrl = async () => {
   if (await copyToClipboard(wecomCallbackUrl.value)) {
@@ -541,6 +544,7 @@ const openCreateDialog = () => {
 const openEditDialog = (account) => {
   dialogMode.value = 'edit'
   editingId.value = account.id
+  editingIdentifyCode.value = account.identify_code || ''
   createForm.corp_id = account.corp_id || ''
   createForm.corp_secret = account.corp_secret || ''
   createForm.agent_id = account.agent_id ? String(account.agent_id) : ''
@@ -552,6 +556,7 @@ const openEditDialog = (account) => {
   createDialogVisible.value = true
 }
 const resetCreateForm = () => {
+  editingIdentifyCode.value = ''
   createForm.corp_id = ''
   createForm.corp_secret = ''
   createForm.agent_id = ''

@@ -109,20 +109,23 @@ func (ctrl *FeishuAccountController) TestSendQuery(c *gin.Context) {
 }
 
 type feishuAccountVO struct {
-	ID                uint       `json:"id"`
-	AccountName       string     `json:"account_name"`
-	AppID             string     `json:"app_id"`
-	AppSecretMasked   string     `json:"app_secret_masked"`
-	VerificationToken string     `json:"verification_token"`
-	EncryptKeyMasked  string     `json:"encrypt_key_masked"`
-	WebhookEnabled    bool       `json:"webhook_enabled"`
-	AIAgentEnabled    bool       `json:"ai_agent_enabled"`
-	LastSyncAt        *time.Time `json:"last_sync_at"`
-	LastErrorAt       *time.Time `json:"last_error_at"`
-	LastErrorMsg      string     `json:"last_error_msg"`
-	Status            int        `json:"status"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                uint   `json:"id"`
+	AccountName       string `json:"account_name"`
+	AppID             string `json:"app_id"`
+	AppSecretMasked   string `json:"app_secret_masked"`
+	VerificationToken string `json:"verification_token"`
+	EncryptKeyMasked  string `json:"encrypt_key_masked"`
+	WebhookEnabled    bool   `json:"webhook_enabled"`
+	AIAgentEnabled    bool   `json:"ai_agent_enabled"`
+	// ChannelAccountID / IdentifyCode 是这枚飞书应用对应的运营身份与回调凭证。
+	ChannelAccountID uint       `json:"channel_account_id,omitempty"`
+	IdentifyCode     string     `json:"identify_code,omitempty"`
+	LastSyncAt       *time.Time `json:"last_sync_at"`
+	LastErrorAt      *time.Time `json:"last_error_at"`
+	LastErrorMsg     string     `json:"last_error_msg"`
+	Status           int        `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 func toFeishuVO(a *model.FeishuAccount) *feishuAccountVO {
@@ -156,7 +159,9 @@ func (ctrl *FeishuAccountController) List(c *gin.Context) {
 	}
 	out := make([]*feishuAccountVO, 0, len(accs))
 	for _, a := range accs {
-		out = append(out, toFeishuVO(a))
+		vo := toFeishuVO(a)
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "feishu", a.TenantID, a.ID)
+		out = append(out, vo)
 	}
 	response.Success(c, out, "查询成功")
 }
@@ -179,7 +184,9 @@ func (ctrl *FeishuAccountController) Get(c *gin.Context) {
 	if !guardChannelAccountOwnership(c, acc.OwnerUserID) {
 		return
 	}
-	response.Success(c, toFeishuVO(acc), "查询成功")
+	vo := toFeishuVO(acc)
+	vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "feishu", acc.TenantID, acc.ID)
+	response.Success(c, vo, "查询成功")
 }
 
 type feishuCreateReq struct {
@@ -218,7 +225,18 @@ func (ctrl *FeishuAccountController) Create(c *gin.Context) {
 		response.ErrorFromDB(c, err, "创建飞书账号失败")
 		return
 	}
-	response.Success(c, toFeishuVO(out), "创建成功")
+	tenantID := tenantForLink(c)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		c.Request.Context(), tenantID, "feishu", out.AccountName, out.ID)
+	if linkErr != nil {
+		_ = ctrl.svc.DeleteAccount(c.Request.Context(), out.ID)
+		response.Error(c, http.StatusInternalServerError, "创建飞书账号失败："+linkErr.Error())
+		return
+	}
+	vo := toFeishuVO(out)
+	vo.ChannelAccountID = channelAccountID
+	vo.IdentifyCode = identifyCode
+	response.Success(c, vo, "创建成功")
 }
 
 type feishuUpdateReq struct {
@@ -305,6 +323,9 @@ func (ctrl *FeishuAccountController) Delete(c *gin.Context) {
 	if err := ctrl.svc.DeleteAccount(c.Request.Context(), uint(id)); err != nil {
 		response.ErrorFromDB(c, err, "删除飞书账号失败")
 		return
+	}
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "feishu", uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }

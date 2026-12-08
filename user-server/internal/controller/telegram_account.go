@@ -57,19 +57,23 @@ func (ctrl *TelegramAccountController) RegisterRoutes(router *gin.RouterGroup) {
 }
 
 type telegramAccountVO struct {
-	ID             uint       `json:"id"`
-	AccountName    string     `json:"account_name"`
-	BotUsername    string     `json:"bot_username"`
-	BotTokenMasked string     `json:"bot_token_masked"`
-	WebhookURL     string     `json:"webhook_url"`
-	WebhookEnabled bool       `json:"webhook_enabled"`
-	AIAgentEnabled bool       `json:"ai_agent_enabled"`
-	LastSyncAt     *time.Time `json:"last_sync_at"`
-	LastErrorAt    *time.Time `json:"last_error_at"`
-	LastErrorMsg   string     `json:"last_error_msg"`
-	Status         int        `json:"status"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID             uint   `json:"id"`
+	AccountName    string `json:"account_name"`
+	BotUsername    string `json:"bot_username"`
+	BotTokenMasked string `json:"bot_token_masked"`
+	WebhookURL     string `json:"webhook_url"`
+	WebhookEnabled bool   `json:"webhook_enabled"`
+	AIAgentEnabled bool   `json:"ai_agent_enabled"`
+	// ChannelAccountID / IdentifyCode 是这枚平台账号对应的运营身份与回调凭证。
+	// 前端据此拼出「回调地址?identify_code=xxx」给运营复制。
+	ChannelAccountID uint       `json:"channel_account_id,omitempty"`
+	IdentifyCode     string     `json:"identify_code,omitempty"`
+	LastSyncAt       *time.Time `json:"last_sync_at"`
+	LastErrorAt      *time.Time `json:"last_error_at"`
+	LastErrorMsg     string     `json:"last_error_msg"`
+	Status           int        `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
@@ -112,7 +116,9 @@ func (ctrl *TelegramAccountController) List(c *gin.Context) {
 	}
 	list := make([]telegramAccountVO, 0, len(accs))
 	for _, acc := range accs {
-		list = append(list, toTelegramAccountVO(acc))
+		vo := toTelegramAccountVO(acc)
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "telegram", acc.TenantID, acc.ID)
+		list = append(list, vo)
 	}
 	response.SuccessWithList(c, list, int64(len(list)))
 }
@@ -203,7 +209,18 @@ func (ctrl *TelegramAccountController) Create(c *gin.Context) {
 		response.ErrorFromDB(c, err, "创建失败")
 		return
 	}
-	response.Success(c, toTelegramAccountVO(created), "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）")
+	tenantID := tenantForLink(c)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		c.Request.Context(), tenantID, "telegram", created.AccountName, created.ID)
+	if linkErr != nil {
+		_ = ctrl.svc.DeleteAccount(c.Request.Context(), created.ID)
+		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		return
+	}
+	vo := toTelegramAccountVO(created)
+	vo.ChannelAccountID = channelAccountID
+	vo.IdentifyCode = identifyCode
+	response.Success(c, vo, "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）")
 }
 
 // @Summary      更新 Telegram 账号
@@ -288,6 +305,9 @@ func (ctrl *TelegramAccountController) Delete(c *gin.Context) {
 		response.ErrorFromDB(c, err, "删除失败")
 		return
 	}
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "telegram", uint(id))
+	}
 	response.Success(c, nil, "删除成功")
 }
 
@@ -329,6 +349,8 @@ func (ctrl *TelegramAccountController) RegisterWebhook(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "WebhookURL 无法推导（请配置 external.public_base_url 或在请求 body 中显式传 webhook_url）", "")
 		return
 	}
+	// 注册到 Telegram 的地址必须带识别码，否则每次回调都被 401 拒绝。
+	acc.WebhookURL = service.WithIdentifyCode(acc.WebhookURL, service.TelegramIdentifyCodeFor(c.Request.Context(), uint(id)))
 	if vErr := service.ValidateTelegramWebhookURL(acc.WebhookURL); vErr != nil {
 		now := time.Now()
 		acc.LastErrorAt = &now

@@ -35,6 +35,8 @@ type PlatformChannelAccountRepository interface {
 	// 所有「识别码 → 取凭据」的调用方都必须经本方法换算，不能直接用。
 	// 未命中返回 ErrPlatformAccountUnmapped，让调用方显式失败而不是猜一个同号账号。
 	PlatformAccountIDFor(ctx context.Context, platform string, channelAccountID uint) (uint, error)
+	// ChannelAccountIDFor 反向：平台账号 → 渠道账号（删除/重建关联时用）。
+	ChannelAccountIDFor(ctx context.Context, platform string, platformAccountID uint) (uint, error)
 	// EnsureMapping 幂等写入 (platform, platform_account_id) → channel_account_id。
 	// 冲突时以入参 channelAccountID 为准（重新关联），不产生第二行。
 	EnsureMapping(ctx context.Context, tenantID uint, platform string, platformAccountID, channelAccountID uint) error
@@ -236,6 +238,37 @@ func (r *platformChannelAccountRepo) PlatformAccountIDFor(ctx context.Context, p
 		return 0, ErrPlatformAccountUnmapped
 	}
 	return mapping.PlatformAccountID, nil
+}
+
+// ChannelAccountIDFor 反向换算：平台表主键 → channel_accounts.id。
+//
+// 删除平台账号、重建关联、以及「这个平台账号对应哪行运营身份」的展示都走这里。
+// 未命中同样返回 ErrPlatformAccountUnmapped，不猜。
+func (r *platformChannelAccountRepo) ChannelAccountIDFor(ctx context.Context, platform string, platformAccountID uint) (uint, error) {
+	if r == nil || r.db == nil {
+		return 0, ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" || platformAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	tid, err := platformAccountTenant(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var mapping model.PlatformChannelAccount
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, platformAccountID).
+		Take(&mapping).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrPlatformAccountUnmapped
+		}
+		return 0, err
+	}
+	if mapping.ChannelAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	return mapping.ChannelAccountID, nil
 }
 
 // EnsureMapping 幂等写入映射。同一 (platform, platform_account_id) 重新关联到
