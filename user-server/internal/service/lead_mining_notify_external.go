@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -180,28 +179,53 @@ func selectLeadMiningNotifyRoutes(routes []model.LeadMiningNotifyRoute, channel,
 	return globalDefault
 }
 
-func buildLeadMiningExternalMessage(clue *model.Clue) string {
-	roleLabel := map[string]string{"demand": "需求方", "supply": "供货方", "resource": "资源方", "broker": "中介", "unknown": "待识别"}[clue.LeadRole]
-	if roleLabel == "" {
-		roleLabel = "待识别"
+// buildLeadMiningExternalMessage 生成外部通道的线索通知正文。
+//
+// 曾经这里输出 `渠道: douyin` + 「详情请登录系统查看 /lead-mining」：
+// 渠道是代码、路径是内部常量，运营两头都得自己翻译。现在统一走
+// buildLeadNotifyCard —— 发布路径（NotifyOwner）和补发路径（本条）共用
+// 同一套文案，避免两条链路各写一份、改一处漏一处。
+func buildLeadMiningExternalMessage(clue *model.Clue, detailURL string) string {
+	if clue == nil {
+		return ""
 	}
-	summary := sanitizeLeadMiningNotifyText(clue.Summary)
-	if summary == "" {
-		summary = sanitizeLeadMiningNotifyText(clue.Desc)
+	_, content := buildLeadNotifyCard(leadNotifyNames{
+		Channel:   channelDisplayName(clue.SourceChannel),
+		Account:   strings.TrimSpace(clue.OwnerAccount),
+		Customer:  leadNotifyCustomerLabel(clue),
+		Keywords:  sanitizeLeadMiningNotifyText(leadNotifyKeywords(ArchiveClueInput{}, clue)),
+		Role:      leadRoleDisplayName(clue.LeadRole),
+		Status:    clueStatusDisplayName(clue.Status),
+		Score:     clue.IntentScore,
+		// 脱敏必须显式做：buildLeadNotifyCard 只管排版，不做 PII 处理。
+		Summary:   sanitizeLeadMiningNotifyText(firstNonEmptyTrimmed(clue.Summary, clue.Desc)),
+		DetailURL: detailURL,
+	})
+	return truncateLeadMiningRunes(content, leadMiningExternalMaxContent)
+}
+
+// leadNotifyCustomerLabel 群聊线索要带上群名，否则「谁在哪个群里说的」丢失。
+func leadNotifyCustomerLabel(clue *model.Clue) string {
+	name := strings.TrimSpace(clue.Name)
+	group := strings.TrimSpace(clue.GroupName)
+	switch {
+	case clue.IsGroup && group != "" && name != "":
+		return group + "（群）" + name
+	case clue.IsGroup && group != "":
+		return group + "（群）"
+	case name != "":
+		return name
 	}
-	summary = truncateLeadMiningRunes(summary, 80)
-	parts := []string{
-		"[线索发掘] 发现新线索",
-		fmt.Sprintf("渠道: %s", sanitizeLeadMiningNotifyText(clue.SourceChannel)),
-		fmt.Sprintf("角色: %s", roleLabel),
-		fmt.Sprintf("意向: %d", clue.IntentScore),
+	return "未知客户"
+}
+
+func firstNonEmptyTrimmed(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
 	}
-	if summary != "" {
-		parts = append(parts, "摘要: "+summary)
-	}
-	parts = append(parts, "详情请登录系统查看 /lead-mining")
-	msg := strings.Join(parts, "\n")
-	return truncateLeadMiningRunes(msg, leadMiningExternalMaxContent)
+	return ""
 }
 
 func sanitizeLeadMiningNotifyText(s string) string {

@@ -49,7 +49,7 @@ func TestSelectLeadMiningNotifyRoutesPriority(t *testing.T) {
 
 func TestLeadMiningExternalMessageDesensitize(t *testing.T) {
 	clue := &model.Clue{SourceChannel: "wechat", LeadRole: "demand", IntentScore: 88, Summary: "联系 13800138000 或 test@example.com"}
-	msg := buildLeadMiningExternalMessage(clue)
+	msg := buildLeadMiningExternalMessage(clue, "")
 	if msg == "" {
 		t.Fatal("empty msg")
 	}

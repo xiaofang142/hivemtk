@@ -244,13 +244,17 @@ func buildLeadNotifyContent(customerID, clueID, channel, summary string) string 
 	return fmt.Sprintf("客户=%s 线索=%s 渠道=%s 摘要=%s", customerID, clueID, channel, masked)
 }
 
+// maskLeadNotifySummary 只做 PII 掩码，不再往正文里拼路径常量。
+//
+// 此前这里会追加「｜详情请登录系统查看 /lead-mining（需再鉴权）」——
+// /lead-mining 是内部路由常量，运营看不懂、也点不开；详情改由调用方
+// 用 buildLeadNotifyCard 里的「查看详情：<短链>」表达。
 func maskLeadNotifySummary(raw, channel string) (string, string) {
 	masked, policy := maskLeadNotifyPII(raw)
-	masked = strings.TrimSpace(masked) + "｜详情请登录系统查看 /lead-mining（需再鉴权）"
 	if channel != "" {
 		policy = append(policy, "channel="+strings.ToLower(channel))
 	}
-	return masked, strings.Join(policy, ",")
+	return strings.TrimSpace(masked), strings.Join(policy, ",")
 }
 
 // leadNotifyRecipient 外部收件人授权输入（不接触真实渠道）。

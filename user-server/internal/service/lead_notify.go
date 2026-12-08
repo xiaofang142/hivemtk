@@ -275,7 +275,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
 						Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
-						AccountID: accountID, Title: title, Content: externalContent, Link: "/clue/list",
+						AccountID: accountID, Title: title, Content: externalContent, Link: names.DetailURL,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
 					ok, err := s.enqueueNotification(ctx, item, attempt)
@@ -319,7 +319,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
 						Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
-						AccountID: sendAccountID, Title: title, Content: externalContent, Link: "/clue/list", MaskPolicy: maskPolicy,
+						AccountID: sendAccountID, Title: title, Content: externalContent, Link: names.DetailURL, MaskPolicy: maskPolicy,
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
 					ok, err := s.enqueueNotification(ctx, item, attempt)
@@ -378,7 +378,9 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 	if len(selected) == 0 {
 		return s.recordAudit(ctx, tid, clue.ID, clue.ID, clue.CustomerID, "", "", "external", "", model.LeadNotifyStatusNoRoute, "无可用外部通知路由")
 	}
-	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue), clue.SourceChannel)
+	// 补发路径同样用短链：详情点得开才叫详情。
+	detailURL := s.buildLeadNotifyShortLink(ctx, clue.ID)
+	content, maskPolicy := maskLeadNotifySummary(buildLeadMiningExternalMessage(clue, detailURL), clue.SourceChannel)
 	ownerIDs := s.ownerIDsForAccount(ctx, tid, accountID)
 	seen := map[string]struct{}{}
 	var lastErr error
@@ -424,7 +426,7 @@ func (s *LeadNotifyService) EnqueueExternalForClue(ctx context.Context, clue *mo
 				item := &model.LeadNotifyOutbox{
 					TenantID: tid, ClueID: clue.ID, EventID: clue.ID, CustomerID: clue.CustomerID,
 					Channel: channel, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
-					AccountID: sendAccountID, Title: "发现新线索", Content: content, Link: "/clue/list", MaskPolicy: maskPolicy,
+					AccountID: sendAccountID, Title: buildLeadNotifyTitle(clue), Content: content, Link: detailURL, MaskPolicy: maskPolicy,
 					IdempotencyKey: leadNotifyIdempotencyKey(tid, clue.ID, clue.ID, recipient, channel),
 				}
 				if _, err := s.enqueueAndAttempt(ctx, item); err != nil {

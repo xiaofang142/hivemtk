@@ -357,3 +357,15 @@ type leadNotifyShortLinkStore interface {
 
 // 编译期校验：卡片短链适配器必须满足本接口。
 var _ leadNotifyShortLinkStore = (*leadNotifyShortLinkAdapter)(nil)
+
+// buildLeadNotifyTitle 通知标题（两条线索通知路径共用）。
+func buildLeadNotifyTitle(clue *model.Clue) string {
+	if clue == nil {
+		return "发现新线索"
+	}
+	title := fmt.Sprintf("新线索｜%s·%s", channelDisplayName(clue.SourceChannel), leadNotifyCustomerLabel(clue))
+	if r := []rune(title); len(r) > 60 {
+		title = string(r[:60])
+	}
+	return title
+}

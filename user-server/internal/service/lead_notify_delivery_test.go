@@ -161,8 +161,10 @@ func TestLeadNotifyExternalSummaryMasked(t *testing.T) {
 	if !strings.Contains(policy, "phone") || !strings.Contains(policy, "email") || !strings.Contains(policy, "chat_id") {
 		t.Fatalf("未记录实际脱敏策略：%s", policy)
 	}
-	if !strings.Contains(masked, "/lead-mining") {
-		t.Fatalf("应给需登录再鉴权的站内详情引用：%s", masked)
+	// 详情引用由调用方用「查看详情：<短链>」表达；这里不再拼 /lead-mining 路径常量
+	// （运营看不懂也点不开）。此处只校验掩码本身没有把内部路径硬塞回来。
+	if strings.Contains(masked, "/lead-mining") {
+		t.Fatalf("掩码不应再注入内部路径常量：%s", masked)
 	}
 }
 
