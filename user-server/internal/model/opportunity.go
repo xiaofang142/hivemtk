@@ -56,7 +56,7 @@ type Opportunity struct {
 	//
 	// 索引只给 customer_id（T-P4-02 点名的查询维度），one_id 不建 —— 判据见
 	// internal/pkg/db/opportunity_migration_test.go 的索引用例。
-	CustomerID string `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID string `gorm:"type:varchar(128);index" json:"customer_id"`
 	OneID      string `gorm:"type:text" json:"one_id"`
 
 	// ClueID 来源线索（T-P4-05 一键转商机时写入）。可空：手工建的商机没有线索。

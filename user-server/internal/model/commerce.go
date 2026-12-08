@@ -7,9 +7,9 @@ type CommerceOperation struct {
 	ID                string `gorm:"primaryKey;size:36"`
 	TenantID          uint   `gorm:"not null;uniqueIndex:uq_commerce_intent,priority:1;index:idx_commerce_queue,priority:1"`
 	ShopID            string `gorm:"not null;size:160;uniqueIndex:uq_commerce_intent,priority:2"`
-	Profile           string `gorm:"not null;size:64;uniqueIndex:uq_commerce_intent,priority:3"`
-	Product           string `gorm:"not null;size:64"`
-	Action            string `gorm:"not null;size:64;uniqueIndex:uq_commerce_intent,priority:4"`
+	Profile           string `gorm:"not null;size:128;uniqueIndex:uq_commerce_intent,priority:3"`
+	Product           string `gorm:"not null;size:128"`
+	Action            string `gorm:"not null;size:128;uniqueIndex:uq_commerce_intent,priority:4"`
 	IntentID          string `gorm:"not null;size:120;uniqueIndex:uq_commerce_intent,priority:5"`
 	Revision          int64  `gorm:"not null;uniqueIndex:uq_commerce_intent,priority:6"`
 	OrderID           uint   `gorm:"not null;index"`
@@ -17,10 +17,10 @@ type CommerceOperation struct {
 	AfterSaleID       uint
 	OrderChangeID     uint
 	ParentID          string `gorm:"size:36"`
-	ParameterHash     string `gorm:"not null;size:64"`
+	ParameterHash     string `gorm:"not null;size:128"`
 	Parameters        string `gorm:"type:text;not null"`
 	Snapshot          string `gorm:"type:text;not null"`
-	PreflightHash     string `gorm:"size:64"`
+	PreflightHash     string `gorm:"size:128"`
 	State             string `gorm:"size:32;not null;index:idx_commerce_queue,priority:2"`
 	NativeState       string `gorm:"size:100"`
 	Mode              string `gorm:"size:32;not null"`
@@ -47,7 +47,7 @@ type CommerceOperation struct {
 	EvidenceRef       string `gorm:"size:160"`
 	ManualState       string `gorm:"size:32"`
 	FundsState        string `gorm:"size:32"`
-	FailureReason     string `gorm:"size:64"`
+	FailureReason     string `gorm:"size:128"`
 	AmountMinor       int64  `gorm:"not null;default:0;check:commerce_amount_nonnegative,amount_minor >= 0"`
 	Currency          string `gorm:"size:3"`
 	Quantity          int64  `gorm:"not null;default:0;check:commerce_quantity_nonnegative,quantity >= 0"`
@@ -62,7 +62,7 @@ type CommerceApproval struct {
 	TenantID      uint   `gorm:"not null;index"`
 	OperationID   string `gorm:"not null;size:36;index"`
 	ActorID       uint
-	Digest        string `gorm:"not null;size:64"`
+	Digest        string `gorm:"not null;size:128"`
 	PolicyVersion int64
 	MemberVersion int64
 	ExpiresAt     time.Time
@@ -80,7 +80,7 @@ type CommerceAttempt struct {
 	DispatchCommitted bool
 	State             string `gorm:"size:32"`
 	ExternalRef       string `gorm:"size:160"`
-	Reason            string `gorm:"size:64"`
+	Reason            string `gorm:"size:128"`
 	CreatedAt         time.Time
 	FinishedAt        *time.Time
 }
@@ -89,10 +89,10 @@ func (CommerceAttempt) TableName() string { return "commerce_attempts" }
 
 // CommerceResource retains an order guard independently of short worker/network leases.
 type CommerceResource struct {
-	ID              string `gorm:"primaryKey;size:64"`
+	ID              string `gorm:"primaryKey;size:128"`
 	TenantID        uint   `gorm:"not null;index"`
 	ShopID          string `gorm:"size:160;not null"`
-	Profile         string `gorm:"size:64;not null"`
+	Profile         string `gorm:"size:128;not null"`
 	OrderID         uint   `gorm:"not null"`
 	ActiveOperation string `gorm:"size:36"`
 	Revision        int64
@@ -122,10 +122,10 @@ func (CommerceOutbox) TableName() string { return "commerce_outbox" }
 
 // CommercePolicy is set by a current tenant administrator; empty configuration grants nothing.
 type CommercePolicy struct {
-	ID            string `gorm:"primaryKey;size:64"`
+	ID            string `gorm:"primaryKey;size:128"`
 	TenantID      uint   `gorm:"not null;uniqueIndex:uq_commerce_policy,priority:1"`
 	ShopID        string `gorm:"not null;size:160;uniqueIndex:uq_commerce_policy,priority:2"`
-	Profile       string `gorm:"not null;size:64;uniqueIndex:uq_commerce_policy,priority:3"`
+	Profile       string `gorm:"not null;size:128;uniqueIndex:uq_commerce_policy,priority:3"`
 	Version       int64
 	WriteEnabled  bool
 	WriteOwner    string `gorm:"size:80"`
@@ -140,10 +140,10 @@ type CommercePolicy struct {
 func (CommercePolicy) TableName() string { return "commerce_policies" }
 
 type CommerceMember struct {
-	ID         string `gorm:"primaryKey;size:64"`
+	ID         string `gorm:"primaryKey;size:128"`
 	TenantID   uint   `gorm:"not null;uniqueIndex:uq_commerce_member,priority:1"`
 	ShopID     string `gorm:"not null;size:160;uniqueIndex:uq_commerce_member,priority:2"`
-	Profile    string `gorm:"not null;size:64;uniqueIndex:uq_commerce_member,priority:3"`
+	Profile    string `gorm:"not null;size:128;uniqueIndex:uq_commerce_member,priority:3"`
 	ActorID    uint   `gorm:"not null;uniqueIndex:uq_commerce_member,priority:4"`
 	Version    int64
 	CanRead    bool

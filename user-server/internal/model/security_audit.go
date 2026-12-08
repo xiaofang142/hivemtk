@@ -33,7 +33,7 @@ type SecurityAuditItem struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	AuditID   uint      `gorm:"column:audit_id;index;not null" json:"audit_id"`
 	Name      string    `gorm:"column:name;size:128" json:"name"`
-	Category  string    `gorm:"column:category;size:64" json:"category"`
+	Category  string    `gorm:"column:category;size:128" json:"category"`
 	Level     string    `gorm:"column:level;size:32" json:"level"`
 	Result    string    `gorm:"column:result;size:32" json:"result"`
 	Message   string    `gorm:"column:message;type:text" json:"message"`

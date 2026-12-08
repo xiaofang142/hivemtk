@@ -7,14 +7,14 @@ import "time"
 type MerchantCallbackSubscription struct {
 	ID                 uint   `gorm:"primaryKey" json:"-"`
 	TenantID           uint   `gorm:"not null;index" json:"-"`
-	Provider           string `gorm:"not null;size:64;uniqueIndex:global_uniq_merchant_callback_subscription,priority:1" json:"-"`
+	Provider           string `gorm:"not null;size:128;uniqueIndex:global_uniq_merchant_callback_subscription,priority:1" json:"-"`
 	SubscriptionKey    string `gorm:"not null;size:160;uniqueIndex:global_uniq_merchant_callback_subscription,priority:2" json:"-"`
 	ConnectionID       uint   `gorm:"not null" json:"-"`
 	ShopID             string `gorm:"not null;size:160" json:"-"`
 	ConsentVersion     int64  `gorm:"not null" json:"-"`
-	CredentialContract string `gorm:"not null;size:64" json:"-"`
-	VerifierVersion    string `gorm:"not null;size:64" json:"-"`
-	EventKind          string `gorm:"not null;size:64" json:"-"`
+	CredentialContract string `gorm:"not null;size:128" json:"-"`
+	VerifierVersion    string `gorm:"not null;size:128" json:"-"`
+	EventKind          string `gorm:"not null;size:128" json:"-"`
 	RequiredScope      string `gorm:"not null;size:160" json:"-"`
 	Enabled            bool   `gorm:"not null;default:false" json:"-"`
 }
@@ -25,18 +25,18 @@ func (MerchantCallbackSubscription) TableName() string { return "merchant_callba
 type MerchantCallbackEvent struct {
 	ID                uint      `gorm:"primaryKey" json:"-"`
 	TenantID          uint      `gorm:"not null;uniqueIndex:uq_merchant_callback_event,priority:1;index:idx_merchant_callback_page,priority:1" json:"-"`
-	Provider          string    `gorm:"not null;size:64;uniqueIndex:uq_merchant_callback_event,priority:2" json:"-"`
+	Provider          string    `gorm:"not null;size:128;uniqueIndex:uq_merchant_callback_event,priority:2" json:"-"`
 	SubscriptionID    uint      `gorm:"not null;uniqueIndex:uq_merchant_callback_event,priority:3;index:idx_merchant_callback_page,priority:2" json:"-"`
 	EventKey          string    `gorm:"not null;size:160;uniqueIndex:uq_merchant_callback_event,priority:4" json:"-"`
 	ShopID            string    `gorm:"not null;size:160" json:"-"`
 	ConsentVersion    int64     `gorm:"not null" json:"-"`
 	ConnectionVersion int64     `gorm:"not null;default:0" json:"-"`
 	CredentialVersion int64     `gorm:"not null;default:0" json:"-"`
-	Kind              string    `gorm:"not null;size:64;index:idx_merchant_callback_resource_head,priority:3" json:"-"`
+	Kind              string    `gorm:"not null;size:128;index:idx_merchant_callback_resource_head,priority:3" json:"-"`
 	Scope             string    `gorm:"not null;size:160" json:"-"`
 	ResourceID        string    `gorm:"not null;size:160;index:idx_merchant_callback_resource_head,priority:4" json:"-"`
-	BodyDigest        string    `gorm:"not null;size:64" json:"-"`
-	VerifierVersion   string    `gorm:"not null;size:64" json:"-"`
+	BodyDigest        string    `gorm:"not null;size:128" json:"-"`
+	VerifierVersion   string    `gorm:"not null;size:128" json:"-"`
 	SignedAt          time.Time `gorm:"not null;index:idx_merchant_callback_resource_head,priority:5" json:"-"`
 	ValidUntil        time.Time `gorm:"not null" json:"-"`
 	Disposition       string    `gorm:"not null;size:16;default:pending;index:idx_merchant_callback_resource_head,priority:6" json:"-"`
@@ -57,9 +57,9 @@ const (
 type MerchantCallbackResourceWatermark struct {
 	ID                uint      `gorm:"primaryKey" json:"-"`
 	TenantID          uint      `gorm:"not null;uniqueIndex:uq_merchant_callback_resource_watermark,priority:1" json:"-"`
-	Provider          string    `gorm:"not null;size:64;uniqueIndex:uq_merchant_callback_resource_watermark,priority:2" json:"-"`
+	Provider          string    `gorm:"not null;size:128;uniqueIndex:uq_merchant_callback_resource_watermark,priority:2" json:"-"`
 	SubscriptionID    uint      `gorm:"not null;uniqueIndex:uq_merchant_callback_resource_watermark,priority:3" json:"-"`
-	Kind              string    `gorm:"not null;size:64;uniqueIndex:uq_merchant_callback_resource_watermark,priority:4" json:"-"`
+	Kind              string    `gorm:"not null;size:128;uniqueIndex:uq_merchant_callback_resource_watermark,priority:4" json:"-"`
 	ResourceID        string    `gorm:"not null;size:160;uniqueIndex:uq_merchant_callback_resource_watermark,priority:5" json:"-"`
 	EventID           uint      `gorm:"not null" json:"-"`
 	SignedAt          time.Time `gorm:"not null" json:"-"`

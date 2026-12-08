@@ -11,7 +11,7 @@ type LowQualitySample struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID               uint64               `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID       string               `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID       string               `gorm:"type:varchar(128);index" json:"customer_id"`
 	SessionID        string               `gorm:"type:varchar(120);index" json:"session_id"`
 	SampleType       LowQualitySampleType `gorm:"type:varchar(32);not null;index" json:"sample_type"`
 	CustomerMessage  string               `gorm:"type:text" json:"customer_message"`

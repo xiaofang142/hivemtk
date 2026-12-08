@@ -16,7 +16,7 @@ type FollowUpReminder struct {
 	TenantID uint `gorm:"not null;default:1;index:idx_followup_tenant_owner_status,priority:1" json:"tenant_id"`
 	// ID 业务主键（服务层生成的 rem_ 前缀串，与既有 HTTP 契约一致，保持字符串）。
 	ID          string     `gorm:"type:varchar(64);primaryKey" json:"id"`
-	CustomerID  string     `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID  string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	OneID       string     `gorm:"type:varchar(64)" json:"one_id"`
 	OwnerID     string     `gorm:"type:varchar(64);index:idx_followup_tenant_owner_status,priority:2" json:"owner_id"`
 	Type        string     `gorm:"type:varchar(32)" json:"type"`

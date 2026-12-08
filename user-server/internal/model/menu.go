@@ -24,7 +24,7 @@ type RoleMenuPermission struct {
 
 	ID        uint      `json:"id" gorm:"primaryKey"`
 	RoleCode  string    `json:"role_code" gorm:"size:32;uniqueIndex:idx_role_menu_unique,priority:1"`
-	MenuKey   string    `json:"menu_key" gorm:"size:64;uniqueIndex:idx_role_menu_unique,priority:2"`
+	MenuKey   string    `json:"menu_key" gorm:"size:128;uniqueIndex:idx_role_menu_unique,priority:2"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

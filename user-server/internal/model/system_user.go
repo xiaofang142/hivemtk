@@ -86,7 +86,7 @@ type SystemUser struct {
 	// 人员管理里填的企微 userid 读出来恒为空（线上实测 id=18 有值但接口返回空串）。
 	WeComUserID    string    `json:"wecom_user_id" gorm:"column:wecom_user_id;size:100;default:''"`
 	FeishuOpenID   string    `json:"feishu_open_id" gorm:"size:100;default:''"`
-	TelegramChatID string    `json:"telegram_chat_id" gorm:"size:64;default:''"`
+	TelegramChatID string    `json:"telegram_chat_id" gorm:"size:128;default:''"`
 	CreatedAt      time.Time `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt      time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }

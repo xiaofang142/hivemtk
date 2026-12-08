@@ -11,7 +11,7 @@ import "time"
 type IntentLog struct {
 	TenantID    uint      `gorm:"not null;default:1;index" json:"tenant_id"`
 	ID          uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID  string    `gorm:"column:customer_id;type:varchar(64)" json:"customer_id"`
+	CustomerID  string    `gorm:"column:customer_id;type:varchar(128)" json:"customer_id"`
 	SessionID   string    `gorm:"column:session_id;type:varchar(120)" json:"session_id"`
 	Message     string    `gorm:"column:raw_text;type:text;not null" json:"message"`
 	IntentMajor string    `gorm:"column:intent_type;type:varchar(50);not null" json:"intent_major"`

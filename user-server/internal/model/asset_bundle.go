@@ -96,10 +96,10 @@ type AssetBundle struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID                 int64               `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetID            string              `gorm:"size:64;uniqueIndex;not null" json:"asset_id"`
+	AssetID            string              `gorm:"size:128;uniqueIndex;not null" json:"asset_id"`
 	Title              string              `gorm:"size:256;not null" json:"title"`
 	Description        string              `gorm:"type:text" json:"description"`
-	Author             string              `gorm:"size:64;index" json:"author"`
+	Author             string              `gorm:"size:128;index" json:"author"`
 	Version            string              `gorm:"size:16;default:'1.0.0'" json:"version"`
 	Scope              AssetBundleScope    `gorm:"size:16;index;default:'private'" json:"scope"`
 	Status             AssetBundleStatus   `gorm:"size:16;index;default:'draft'" json:"status"`
@@ -135,11 +135,11 @@ type AssetBundleVersionLog struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID         int64          `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetID    string         `gorm:"size:64;index;not null" json:"asset_id"`
+	AssetID    string         `gorm:"size:128;index;not null" json:"asset_id"`
 	FromVer    string         `gorm:"size:16" json:"from_ver"`
 	ToVer      string         `gorm:"size:16;not null" json:"to_ver"`
 	ChangeNote string         `gorm:"type:text" json:"change_note"`
-	Operator   string         `gorm:"size:64" json:"operator"`
+	Operator   string         `gorm:"size:128" json:"operator"`
 	CreatedAt  time.Time      `gorm:"autoCreateTime" json:"created_at"`
 	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
 }
@@ -153,7 +153,7 @@ type AssetBundleRating struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID      int64  `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetID string `gorm:"size:64;uniqueIndex:idx_bundle_rating;not null" json:"asset_id"`
+	AssetID string `gorm:"size:128;uniqueIndex:idx_bundle_rating;not null" json:"asset_id"`
 	UserID  uint   `gorm:"uniqueIndex:idx_bundle_rating;not null" json:"user_id"`
 	Score   int    `gorm:"not null" json:"score"`
 

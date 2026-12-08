@@ -36,8 +36,8 @@ type TikTokCardActivity struct {
 	ID           uint      `json:"id" gorm:"primaryKey"`
 	CardID       uint      `json:"card_id" gorm:"index;not null"`
 	ActivityType string    `json:"activity_type" gorm:"size:20;index"`
-	UserID       string    `json:"user_id" gorm:"size:64"`
-	IPAddress    string    `json:"ip_address" gorm:"size:64"`
+	UserID       string    `json:"user_id" gorm:"size:128"`
+	IPAddress    string    `json:"ip_address" gorm:"size:128"`
 	UserAgent    string    `json:"user_agent" gorm:"size:500"`
 	Platform     string    `json:"platform" gorm:"size:50"`
 	CreatedAt    time.Time `json:"created_at" gorm:"autoCreateTime"`

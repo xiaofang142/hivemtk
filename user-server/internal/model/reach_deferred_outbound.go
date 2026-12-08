@@ -18,7 +18,7 @@ type ReachDeferredOutbound struct {
 	Channel     string `gorm:"type:varchar(30);index" json:"channel"`
 	AccountID   string `gorm:"type:varchar(64)" json:"account_id"`
 	RecipientID string `gorm:"type:varchar(128);index" json:"recipient_id"`
-	CustomerID  string `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID  string `gorm:"type:varchar(128);index" json:"customer_id"`
 	OperatorID  string `gorm:"type:varchar(64)" json:"operator_id"`
 	// Purpose 延后原因：quiet_hours（全渠道静默时段）/ compliance（地区×行业静默窗口）
 	Purpose string `gorm:"type:varchar(20);default:'quiet_hours';index" json:"purpose"`

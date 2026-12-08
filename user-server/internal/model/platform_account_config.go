@@ -42,10 +42,10 @@ func (r *ReplyRule) Scan(value any) error {
 type PlatformAccountConfig struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID                 string      `json:"id" gorm:"primaryKey;size:64"`
+	ID                 string      `json:"id" gorm:"primaryKey;size:128"`
 	AccountID          string      `json:"account_id" gorm:"size:255;not null"`
 	Platform           string      `json:"platform" gorm:"size:50;not null"`
-	RagProductID       *string     `json:"rag_product_id" gorm:"size:64"`
+	RagProductID       *string     `json:"rag_product_id" gorm:"size:128"`
 	IsAutoReplyEnabled bool        `json:"is_auto_reply_enabled" gorm:"default:false"`
 	IsRagEnabled       bool        `json:"is_rag_enabled" gorm:"default:false"`
 	ReplyRules         []ReplyRule `json:"reply_rules" gorm:"serializer:json"`

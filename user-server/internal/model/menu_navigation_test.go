@@ -118,7 +118,7 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 		"sopAgent": "agentSupport", "aiToolManagement": "agentSupport",
 		"confidencePanel": "agentPassive", "humanizePanel": "agentPassive", "feedbackLoopPanel": "agentPassive",
 		"businessAccountAuth": "teamGroup",
-		"messageHub": "siteConfig", "messageHubDashboard": "siteConfig", "browserAutomation": "system",
+		"messageHub":          "siteConfig", "messageHubDashboard": "siteConfig", "browserAutomation": "system",
 		"operationLog": "siteConfig", "securityAudit": "siteConfig", "geoDecisionReport": "geoProd",
 	}
 	for key, wantParent := range parents {

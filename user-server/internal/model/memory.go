@@ -21,7 +21,7 @@ type MemoryItem struct {
 	ID         uint        `gorm:"primaryKey;autoIncrement" json:"id"`
 	Layer      MemoryLayer `gorm:"type:varchar(32);not null;index" json:"layer"`
 	SessionID  string      `gorm:"type:varchar(120);index" json:"session_id"`
-	CustomerID string      `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID string      `gorm:"type:varchar(128);index" json:"customer_id"`
 	ItemType   string      `gorm:"type:varchar(32);index" json:"item_type"`
 	Content    string      `gorm:"type:text;not null" json:"content"`
 	Role       string      `gorm:"type:varchar(16)" json:"role"`
@@ -47,7 +47,7 @@ type SOPStateMemory struct {
 	// 列级约束由显式迁移 v3.77.0 落（AutoMigrate 对既有列加 NOT NULL 的行为依赖
 	// 版本与库状态，见规划 §3.6 判据），生产库应用迁移前先跑同一条 NULL 计数预检。
 	SessionID   string         `gorm:"type:varchar(120);not null;index" json:"session_id"`
-	CustomerID  string         `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID  string         `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	SOPID       uint           `gorm:"not null;index" json:"sop_id"`
 	ExecutionID uint           `gorm:"index" json:"execution_id"`
 	CurrentNode string         `gorm:"type:varchar(64)" json:"current_node"`
@@ -67,7 +67,7 @@ type BusinessMemory struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID         uint           `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID string         `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID string         `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	MemoryType string         `gorm:"type:varchar(32);not null;index" json:"memory_type"`
 	Content    string         `gorm:"type:text;not null" json:"content"`
 	RelatedID  string         `gorm:"type:varchar(64);index" json:"related_id"`

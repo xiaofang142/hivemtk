@@ -73,7 +73,7 @@ type DomainHealthLog struct {
 	BlacklistSrc string `json:"blacklist_source" gorm:"size:200;default:''"`
 
 	HealthScore int    `json:"health_score"`
-	ActionTaken string `json:"action_taken" gorm:"size:64;default:''"`
+	ActionTaken string `json:"action_taken" gorm:"size:128;default:''"`
 
 	CreatedAt time.Time `json:"created_at" gorm:"autoCreateTime"`
 }
@@ -92,7 +92,7 @@ type DomainBlacklist struct {
 	Domain    string     `json:"domain" gorm:"size:255;not null;uniqueIndex"`
 	Platform  string     `json:"platform" gorm:"size:32;index;default:'all'"`
 	Reason    string     `json:"reason" gorm:"size:500;default:''"`
-	Source    string     `json:"source" gorm:"size:64;default:'manual'"`
+	Source    string     `json:"source" gorm:"size:128;default:'manual'"`
 	ExpiresAt *time.Time `json:"expires_at"`
 	Active    bool       `json:"active" gorm:"default:true;index"`
 	CreatedAt time.Time  `json:"created_at" gorm:"autoCreateTime"`

@@ -47,7 +47,7 @@ type SalesEvent struct {
 	EventType   string `gorm:"type:varchar(30);index" json:"event_type"`
 	OrderID     string `gorm:"type:varchar(64);index" json:"order_id"`
 	DraftID     string `gorm:"type:varchar(64);index" json:"draft_id"`
-	CustomerID  string `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID  string `gorm:"type:varchar(128);index" json:"customer_id"`
 	OwnerID     string `gorm:"type:varchar(64);index" json:"owner_id"`
 	ProductName string `gorm:"type:varchar(200)" json:"product_name"`
 	// OpportunityID / QuoteID 是 LTC 预留位：可空、不回填；T-P8-01 起 opportunity 与

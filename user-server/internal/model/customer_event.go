@@ -37,7 +37,7 @@ type CustomerEvent struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID          string      `gorm:"type:varchar(36);primaryKey" json:"id"`
-	CustomerID  string      `gorm:"type:varchar(64);index;not null" json:"customer_id"`
+	CustomerID  string      `gorm:"type:varchar(128);index;not null" json:"customer_id"`
 	EventType   EventType   `gorm:"type:varchar(32);index;not null" json:"event_type"`
 	EventSource EventSource `gorm:"type:varchar(32);index" json:"event_source"`
 	EventData   string      `gorm:"type:text" json:"event_data"`

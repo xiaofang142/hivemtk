@@ -14,12 +14,16 @@ import (
 
 // customer_id 类型收敛守卫
 //
-// 背景：DB 列已由 v3_22_0 迁移统一为 varchar(64)，但 Go model 层的 tag 存在
-// uint / varchar(36) / varchar(100) / size:128 等混杂声明。本测试用 AST 静态
-// 扫描 internal/model/*.go（不连库、排除 _test.go），断言：
+// 背景：customer_id 是所有客户维度表的 JOIN 键，长度必须全库一致，否则
+// 隐式类型转换会丢掉索引。原契约是 varchar(64)，但抖音 sec_uid 长 76 字符、
+// 群聊会话标识（"group:" + 64 位 hash）长 70+，64 装不下真实值：
+// 写入 22001，而 Orchestrator 与下游四表都是 warn 后继续，表现成
+// 「私信进得来、AI 一个字也不回」。契约随之升级到 varchar(128)。
+//
+// 本测试用 AST 静态扫描 internal/model/*.go（不连库、排除 _test.go），断言：
 //
 //	① gorm column 为 customer_id 或 Go 字段名为 CustomerID 的字段，Go 类型必须是 string
-//	② gorm tag 中显式 varchar 长度只允许 64；size 只允许 64；无显式长度允许
+//	② gorm tag 中显式 varchar 长度只允许 128；size 只允许 128；无显式长度允许
 
 var (
 	reGuardVarchar = regexp.MustCompile(`varchar\((\d+)\)`)
@@ -75,11 +79,11 @@ func guardScanModelFiles(t *testing.T) []string {
 			if typeStr != "string" {
 				violations = append(violations, fmt.Sprintf("%s:%d: field %s type = %s, want string", file, line, fieldName, typeStr))
 			}
-			if m := reGuardVarchar.FindStringSubmatch(gormTag); m != nil && m[1] != "64" {
-				violations = append(violations, fmt.Sprintf("%s:%d: field %s declares varchar(%s), want varchar(64)", file, line, fieldName, m[1]))
+			if m := reGuardVarchar.FindStringSubmatch(gormTag); m != nil && m[1] != "128" {
+				violations = append(violations, fmt.Sprintf("%s:%d: field %s declares varchar(%s), want varchar(128)", file, line, fieldName, m[1]))
 			}
-			if m := reGuardSize.FindStringSubmatch(gormTag); m != nil && m[2] != "64" {
-				violations = append(violations, fmt.Sprintf("%s:%d: field %s declares size:%s, want size:64 or type:varchar(64)", file, line, fieldName, m[2]))
+			if m := reGuardSize.FindStringSubmatch(gormTag); m != nil && m[2] != "128" {
+				violations = append(violations, fmt.Sprintf("%s:%d: field %s declares size:%s, want size:128 or type:varchar(128)", file, line, fieldName, m[2]))
 			}
 			return true
 		})

@@ -46,7 +46,7 @@ type Clue struct {
 	SourceEvidence string `gorm:"type:text" json:"source_evidence"`
 	// T033 US2 归档扩展：客户关联、线索用户画像、三路证据引用、归档时间。
 	// Role 语义复用现有 LeadRole（demand/supply/resource/broker/unknown），不另建列。
-	CustomerID   string         `gorm:"column:customer_id;type:varchar(64);default:'';index" json:"customer_id,omitempty"`
+	CustomerID   string         `gorm:"column:customer_id;type:varchar(128);default:'';index" json:"customer_id,omitempty"`
 	UserInfo     string         `gorm:"column:user_info;type:jsonb;default:'{}'" json:"user_info,omitempty"`
 	SourceHitIDs JSONStrings    `gorm:"column:source_hit_ids;type:jsonb;default:'[]'" json:"source_hit_ids,omitempty"`
 	ArchivedAt   *int64         `gorm:"column:archived_at" json:"archived_at,omitempty"`

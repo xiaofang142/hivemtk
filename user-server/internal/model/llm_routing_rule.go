@@ -18,7 +18,7 @@ type LLMRoutingRule struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID        uint      `gorm:"primaryKey" json:"id"`
-	Scenario  string    `gorm:"column:scenario;uniqueIndex;size:64" json:"scenario"`
+	Scenario  string    `gorm:"column:scenario;uniqueIndex;size:128" json:"scenario"`
 	RouteJSON string    `gorm:"column:route_json;type:text" json:"route_json"`
 	Version   int       `gorm:"column:version;default:1" json:"version"`
 	CreatedAt time.Time `json:"created_at"`

@@ -106,7 +106,7 @@ type IntentRecord struct {
 
 	ID              uint           `gorm:"primaryKey;autoIncrement" json:"id"`
 	SessionID       string         `gorm:"type:varchar(120);not null;index" json:"session_id"`
-	CustomerID      string         `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID      string         `gorm:"type:varchar(128);index" json:"customer_id"`
 	MessageID       uint           `json:"message_id"`
 	RawText         string         `gorm:"type:text;not null" json:"raw_text"`
 	IntentType      string         `gorm:"type:varchar(50);not null;index" json:"intent_type"`
@@ -151,7 +151,7 @@ type DialogueMemory struct {
 
 	ID                   uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	SessionID            string    `gorm:"type:varchar(120);not null" json:"session_id"`
-	CustomerID           string    `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID           string    `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	Summary              string    `gorm:"type:text" json:"summary"`
 	KeyFacts             JSONMap   `gorm:"type:text" json:"key_facts"`
 	CustomerName         string    `gorm:"type:varchar(100)" json:"customer_name"`
@@ -207,7 +207,7 @@ type SOPExecution struct {
 	ID             uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	SOPID          uint       `gorm:"index;not null" json:"sop_id"`
 	SOPName        string     `gorm:"-" json:"sop_name,omitempty"` // 派生字段：由 SOPID 关联 sop_agents 计算
-	CustomerID     string     `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID     string     `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	SessionID      string     `gorm:"type:varchar(120)" json:"session_id"`
 	CurrentNode    string     `gorm:"type:varchar(50)" json:"current_node"`
 	CurrentNodeIdx int        `gorm:"default:0" json:"current_node_index"`
@@ -265,7 +265,7 @@ type ReachJob struct {
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	PipelineID   uint       `gorm:"index;not null" json:"pipeline_id"`
 	Channel      string     `gorm:"type:varchar(30);index" json:"channel"`
-	CustomerID   string     `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID   string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	AccountID    string     `gorm:"type:varchar(100);index" json:"account_id"`
 	Payload      JSONMap    `gorm:"type:text;not null" json:"payload"`
 	State        string     `gorm:"type:varchar(20);default:'pending';index" json:"state"`
@@ -312,7 +312,7 @@ type SalesIntentScore struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID                uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID        string     `gorm:"type:varchar(64);not null" json:"customer_id"`
+	CustomerID        string     `gorm:"type:varchar(128);not null" json:"customer_id"`
 	TotalScore        float64    `gorm:"type:decimal(5,2);not null" json:"total_score"`
 	IntentLevel       string     `gorm:"type:varchar(20);not null;index" json:"intent_level"`
 	Dimensions        JSONMap    `gorm:"type:text" json:"dimensions"`
@@ -380,7 +380,7 @@ type ScriptExposureLog struct {
 	ScriptID   uint   `gorm:"not null;index:idx_exposure_script_ver,priority:1" json:"script_id"`
 	Version    int    `gorm:"not null;default:1;index:idx_exposure_script_ver,priority:2" json:"version"`
 	Bucket     string `gorm:"type:varchar(8);not null" json:"bucket"`
-	CustomerID string `gorm:"column:customer_id;type:varchar(64);index" json:"customer_id"`
+	CustomerID string `gorm:"column:customer_id;type:varchar(128);index" json:"customer_id"`
 	// 与 customers.unified_id 对齐为 varchar(128)：手机号型 OneID 长 70 字符
 	// （"phone:" + sha256 hex 64 位），varchar(64) 会写入溢出。
 	OneID          string     `gorm:"type:varchar(128);index" json:"one_id"`
@@ -486,7 +486,7 @@ type InboxConversation struct {
 	ID           uint   `gorm:"primaryKey;autoIncrement" json:"id"`
 	Platform     string `gorm:"type:varchar(30);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"platform"`
 	AccountID    string `gorm:"type:varchar(100);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"account_id"`
-	CustomerID   string `gorm:"type:varchar(64);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"customer_id"`
+	CustomerID   string `gorm:"type:varchar(128);not null;uniqueIndex:uk_inbox_conv_channel;index" json:"customer_id"`
 	CustomerName string `gorm:"type:varchar(200)" json:"customer_name"`
 	// SenderAvatar 客户头像（M-2，2026-11-11）：随 last message upsert 按「新值优先、空值保旧」
 	// 刷新（与 CustomerName 同款 firstNonEmpty 语义）；列名沿用消息侧 sender_avatar。
@@ -562,7 +562,7 @@ type InboxAssignment struct {
 	ConversationID uint      `gorm:"index;not null" json:"conversation_id"`
 	Platform       string    `gorm:"type:varchar(30);json" json:"platform"`
 	AccountID      string    `gorm:"type:varchar(100)" json:"account_id"`
-	CustomerID     string    `gorm:"type:varchar(64)" json:"customer_id"`
+	CustomerID     string    `gorm:"type:varchar(128)" json:"customer_id"`
 	Action         string    `gorm:"type:varchar(20);not null" json:"action"`
 	FromType       string    `gorm:"type:varchar(20)" json:"from_type"`
 	FromUserID     string    `gorm:"type:varchar(64)" json:"from_user_id"`

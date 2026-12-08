@@ -12,7 +12,7 @@ type CustomerTagAssignment struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID         string    `gorm:"type:varchar(36);primaryKey" json:"id"`
-	CustomerID string    `gorm:"type:varchar(64);index:idx_customer_tag_assignment,unique;not null" json:"customer_id"`
+	CustomerID string    `gorm:"type:varchar(128);index:idx_customer_tag_assignment,unique;not null" json:"customer_id"`
 	Tag        string    `gorm:"type:varchar(100);index:idx_customer_tag_assignment,unique;not null" json:"tag"`
 	Category   string    `gorm:"type:varchar(32);index" json:"category"`
 	Source     string    `gorm:"type:varchar(32)" json:"source"`

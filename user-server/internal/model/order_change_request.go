@@ -33,7 +33,7 @@ type OrderChangeRequest struct {
 	// Platform/OrderID 指向只读镜像（external_orders 平台+订单号），不在客服侧落订单写路径
 	Platform   string `gorm:"type:varchar(50);not null;index" json:"platform"`
 	OrderID    string `gorm:"type:varchar(100);not null;index" json:"order_id"`
-	CustomerID string `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID string `gorm:"type:varchar(128);index" json:"customer_id"`
 	SessionID  string `gorm:"type:varchar(120)" json:"session_id"`
 	// ChangeType 变更类别：address/sku/quantity/note/other
 	ChangeType string `gorm:"type:varchar(30);not null" json:"change_type"`

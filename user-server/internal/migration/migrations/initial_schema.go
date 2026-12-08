@@ -414,4 +414,10 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// 落到 system_users；账号级线索规则复制为所绑智能体的 agent 规则（幂等）。
 	register(NewStaffNotifyIdentityMigration(db))
 	register(NewWeComUserIDColumnMigration(db))
+	// v3.133.0：customers.douyin_open_id 加宽到 VARCHAR(128)——抖音 sec_uid 长 76 字符，
+	// 原 VARCHAR(64) 让建档 22001，Orchestrator best-effort 静默失败，AI 回复永远发不出。
+	register(NewCustomerDouyinOpenIDWidenMigration(db))
+	// v3.134.0：全库 customer_id 加宽到 VARCHAR(128)——抖音 sec_uid（76）与群聊会话标识
+	// （"group:"+64 hash，70+）都写不进 VARCHAR(64)，下游四表 warn 后丢弃，AI 回复不落库。
+	register(NewCustomerIDWidenAllTablesMigration(db))
 }

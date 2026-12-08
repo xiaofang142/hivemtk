@@ -51,7 +51,7 @@ type LLMProvider struct {
 	OutputPricePer1kCents int64     `gorm:"column:output_price_per_1k_cents;not null;default:0" json:"output_price_per_1k_cents"`
 	AvgLatencyMs          int       `gorm:"column:avg_latency_ms;default:0" json:"avg_latency_ms"`
 	NoFC                  bool      `gorm:"column:no_fc;default:false" json:"no_fc"`
-	Vendor                string    `gorm:"column:vendor;size:64" json:"vendor"`
+	Vendor                string    `gorm:"column:vendor;size:128" json:"vendor"`
 	Tags                  string    `gorm:"column:tags;type:text" json:"-"`
 	SortOrder             int       `gorm:"column:sort_order;default:0" json:"sort_order"`
 	CreatedAt             time.Time `json:"created_at"`

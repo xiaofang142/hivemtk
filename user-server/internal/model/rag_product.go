@@ -62,12 +62,12 @@ type RerankProviderConfig struct {
 type RagProduct struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID                      string                  `json:"id" gorm:"primaryKey;size:64"`
+	ID                      string                  `json:"id" gorm:"primaryKey;size:128"`
 	Name                    string                  `json:"name" gorm:"size:255;not null"`
 	Description             string                  `json:"description"`
 	Category                string                  `json:"category" gorm:"size:100"`
 	VectorTable             string                  `json:"vector_table" gorm:"size:128;uniqueIndex"`
-	EmbeddingModel          string                  `json:"embedding_model" gorm:"size:64;default:bge-m3"`
+	EmbeddingModel          string                  `json:"embedding_model" gorm:"size:128;default:bge-m3"`
 	EmbeddingDim            int                     `json:"embedding_dim" gorm:"default:1024"`
 	LLMModel                string                  `json:"llm_model" gorm:"size:100;default:'Qwen2.5-3B-Instruct'"`
 	LLMProviderConfig       LLMProviderConfig       `json:"llm_provider_config" gorm:"embedded;embeddedPrefix:llm_"`

@@ -9,7 +9,7 @@ type Contact struct {
 
 	ID               int64  `gorm:"primaryKey;autoIncrement" json:"id"`
 	Name             string `gorm:"type:varchar(100);not null;index" json:"name"`
-	CustomerID       string `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID       string `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	ChannelAccountID *uint  `gorm:"index" json:"channel_account_id,omitempty"`
 	ContactInfo      string `gorm:"type:jsonb;default:'{}'" json:"contact_info"`
 	Role             string `gorm:"type:varchar(64);default:''" json:"role,omitempty"`

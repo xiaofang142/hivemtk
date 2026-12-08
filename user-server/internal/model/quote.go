@@ -133,7 +133,7 @@ type QuoteLineItem struct {
 	// LineNo 版本内行序，从 1 起（与 Version 同为"从 1 起"，读侧不必记两套起点）。
 	LineNo int64 `gorm:"primaryKey" json:"line_no"`
 
-	// ProductID 引用商品目录（rag_products.id，那里是 size:64 ⇒ 同宽）。
+	// ProductID 引用商品目录（rag_products.id，那里是 size:128 ⇒ 同宽）。
 	// 空串合法：手工补的行没有目录项。不建外键（同一域内第二句判据）。
 	ProductID string `gorm:"type:varchar(64)" json:"product_id"`
 

@@ -19,11 +19,11 @@ type ToolCallAudit struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID            uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	TraceID       string    `gorm:"index;size:64" json:"trace_id"`
+	TraceID       string    `gorm:"index;size:128" json:"trace_id"`
 	ToolName      string    `gorm:"index;size:128" json:"tool_name"`
-	CallerID      string    `gorm:"size:64" json:"caller_id"`
-	AgentID       string    `gorm:"size:64" json:"agent_id"`
-	CustomerID    string    `gorm:"size:64" json:"customer_id"`
+	CallerID      string    `gorm:"size:128" json:"caller_id"`
+	AgentID       string    `gorm:"size:128" json:"agent_id"`
+	CustomerID    string    `gorm:"size:128" json:"customer_id"`
 	SessionID     string    `gorm:"size:120" json:"session_id"`
 	Success       bool      `gorm:"index" json:"success"`
 	Error         string    `gorm:"type:text" json:"error"`

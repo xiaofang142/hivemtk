@@ -16,7 +16,7 @@ type RagQueryLog struct {
 
 	ID              int64     `gorm:"primaryKey;autoIncrement" json:"id"`
 	Query           string    `gorm:"column:query;type:text;not null" json:"query"`
-	QueryHash       string    `gorm:"column:query_hash;size:64;index" json:"query_hash"`
+	QueryHash       string    `gorm:"column:query_hash;size:128;index" json:"query_hash"`
 	SessionID       string    `gorm:"column:session_id;size:128;index" json:"session_id"`
 	ProductID       string    `gorm:"column:product_id;index;default:''" json:"product_id"`
 	RetrievedDocIDs string    `gorm:"column:retrieved_doc_ids;type:text" json:"retrieved_doc_ids"`

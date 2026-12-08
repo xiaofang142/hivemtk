@@ -18,7 +18,7 @@ type FeedbackEvent struct {
 	ID                uint           `gorm:"primaryKey;autoIncrement" json:"id"`
 	EventID           string         `gorm:"type:varchar(64);uniqueIndex;not null" json:"event_id"`
 	SessionID         string         `gorm:"type:varchar(120);index;not null" json:"session_id"`
-	CustomerID        string         `gorm:"type:varchar(64);index;not null" json:"customer_id"`
+	CustomerID        string         `gorm:"type:varchar(128);index;not null" json:"customer_id"`
 	SOPID             uint           `gorm:"index" json:"sop_id"`
 	ExecutionID       uint           `json:"execution_id"`
 	Variant           string         `gorm:"type:varchar(50);index" json:"variant"`
@@ -68,7 +68,7 @@ type FeedbackSignal struct {
 
 	ID                uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	SessionID         string     `gorm:"type:varchar(120);uniqueIndex;not null" json:"session_id"`
-	CustomerID        string     `gorm:"type:varchar(64);not null" json:"customer_id"`
+	CustomerID        string     `gorm:"type:varchar(128);not null" json:"customer_id"`
 	SOPID             uint       `gorm:"index" json:"sop_id"`
 	Variant           string     `gorm:"type:varchar(50);index" json:"variant"`
 	PromptCandidateID uint       `gorm:"index" json:"prompt_candidate_id"`
@@ -103,7 +103,7 @@ type ChampionDialogue struct {
 	ID                  uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	DialogueFingerprint string     `gorm:"type:varchar(64);uniqueIndex;not null" json:"dialogue_fingerprint"`
 	SessionID           string     `gorm:"type:varchar(120);not null" json:"session_id"`
-	CustomerID          string     `gorm:"type:varchar(64);not null" json:"customer_id"`
+	CustomerID          string     `gorm:"type:varchar(128);not null" json:"customer_id"`
 	StaffID             uint       `gorm:"index" json:"staff_id"`
 	StaffName           string     `gorm:"type:varchar(100)" json:"staff_name"`
 	Scenario            string     `gorm:"type:varchar(50);not null;index" json:"scenario"`

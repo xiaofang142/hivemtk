@@ -32,7 +32,7 @@ func (Company) TableName() string { return "companies" }
 type CustomerCompanyRelation struct {
 	TenantID     uint       `gorm:"not null;default:1;index" json:"tenant_id"`
 	ID           int64      `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID   string     `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID   string     `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	CompanyID    int64      `gorm:"not null;index" json:"company_id"`
 	RelationType string     `gorm:"type:varchar(32);not null;default:'primary'" json:"relation_type"`
 	IsPrimary    bool       `gorm:"not null;default:false" json:"is_primary"`

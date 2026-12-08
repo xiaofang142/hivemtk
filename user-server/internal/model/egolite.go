@@ -32,7 +32,7 @@ type EgoliteExecution struct {
 	TimeoutSec    int    `gorm:"not null;default:1800" json:"timeout_sec"`
 
 	State         string         `gorm:"size:16;not null;default:created;index" json:"state"`
-	DeviceID      string         `gorm:"size:64" json:"device_id"` // dispatch 时 runner 指纹
+	DeviceID      string         `gorm:"size:128" json:"device_id"` // dispatch 时 runner 指纹
 	DispatchedAt  *time.Time     `json:"dispatched_at"`
 	StartedAt     *time.Time     `json:"started_at"`
 	EndedAt       *time.Time     `json:"ended_at"`
@@ -71,7 +71,7 @@ type EgoEventLog struct {
 	ExecutionID uint           `gorm:"index;not null" json:"execution_id"`
 	Seq         int            `gorm:"not null" json:"seq"`          // execution 内单调（runner 透传）
 	Type        string         `gorm:"size:24;not null" json:"type"` // action/snapshot/artifact/handoff/extract/confirm/done/error/runner
-	Action      string         `gorm:"size:64" json:"action"`
+	Action      string         `gorm:"size:128" json:"action"`
 	Ok          *bool          `gorm:"column:ok" json:"ok"` // 三态：nil=事件行未携带结论
 	Payload     datatypes.JSON `gorm:"column:payload;type:jsonb" json:"payload"`
 	DurationMs  int64          `gorm:"column:duration_ms" json:"duration_ms"`
@@ -119,7 +119,7 @@ type EgoliteWriteClaim struct {
 
 	ID          uint       `gorm:"primaryKey" json:"id"`
 	ExecutionID uint       `gorm:"not null;uniqueIndex:uq_ego_wclaim,priority:2" json:"execution_id"`
-	Action      string     `gorm:"size:64;not null;uniqueIndex:uq_ego_wclaim,priority:3" json:"action"` // writes[] 声明的动作名
+	Action      string     `gorm:"size:128;not null;uniqueIndex:uq_ego_wclaim,priority:3" json:"action"` // writes[] 声明的动作名
 	UserID      uint       `gorm:"index;not null" json:"user_id"`
 	AssetID     string     `gorm:"size:128" json:"asset_id"`
 	ClaimState  string     `gorm:"size:16;not null" json:"claim_state"` //见下方常量
@@ -162,7 +162,7 @@ type EgoliteAsset struct {
 	ParamsSchema datatypes.JSON `gorm:"column:params_schema;type:jsonb" json:"params_schema"`
 	Entry        string         `gorm:"size:256;not null" json:"entry"` // 资产内入口（tools/xxx.js，相对 learnings/{code} 根）
 	Script       string         `gorm:"type:text" json:"script"`        // 发布时刻的脚本快照
-	ScriptHash   string         `gorm:"size:64;not null" json:"script_hash"`
+	ScriptHash   string         `gorm:"size:128;not null" json:"script_hash"`
 
 	Status     string         `gorm:"size:16;not null;default:published;index" json:"status"` // published / offline
 	ScanPassed bool           `gorm:"not null;default:false" json:"scan_passed"`
@@ -206,9 +206,9 @@ type EgoliteRunnerToken struct {
 
 	ID         uint       `gorm:"primaryKey" json:"id"`
 	UserID     uint       `gorm:"index;not null" json:"user_id"`
-	TokenHash  string     `gorm:"size:64;not null;uniqueIndex:uq_ego_rtoken_hash,priority:2" json:"-"` // sha256(明文)，永不返回
-	TokenHint  string     `gorm:"size:24;not null" json:"token_hint"`                                  // 展示用前缀（eg_12_ab…），不足以复原
-	Label      string     `gorm:"size:64" json:"label"`                                                // 设备备注（"办公室 Mac"）
+	TokenHash  string     `gorm:"size:128;not null;uniqueIndex:uq_ego_rtoken_hash,priority:2" json:"-"` // sha256(明文)，永不返回
+	TokenHint  string     `gorm:"size:24;not null" json:"token_hint"`                                   // 展示用前缀（eg_12_ab…），不足以复原
+	Label      string     `gorm:"size:128" json:"label"`                                                // 设备备注（"办公室 Mac"）
 	LastSeenAt *time.Time `json:"last_seen_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 	CreatedAt  time.Time  `gorm:"autoCreateTime" json:"created_at"`
@@ -231,9 +231,9 @@ type EgoliteTelemetry struct {
 	At         time.Time `gorm:"not null;index:idx_ego_tel_kind_at,priority:2" json:"at"`           // 采样时刻（UTC）
 	DurationMS int64     `json:"duration_ms"`
 	OK         bool      `json:"ok"`
-	SkillID    string    `gorm:"size:64" json:"skill_id"`
+	SkillID    string    `gorm:"size:128" json:"skill_id"`
 	ErrorClass string    `gorm:"size:32" json:"error_class"` // 分类码（timeout/network/auth/io/hash/scan/unknown）
-	RunnerID   string    `gorm:"size:64" json:"runner_id"`   // device_id（安装时生成，非客户标识）
+	RunnerID   string    `gorm:"size:128" json:"runner_id"`  // device_id（安装时生成，非客户标识）
 
 	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
 }
@@ -251,8 +251,8 @@ type EgoliteFlowCron struct {
 	FlowID uint `gorm:"column:flow_id;uniqueIndex;not null" json:"flow_id"`
 	UserID uint `gorm:"index;not null" json:"user_id"` // 触发时以归属用户身份下发
 
-	CronExpr string `gorm:"column:cron_expr;size:128;not null" json:"cron_expr"`           // 5 段表达式（注册前补秒段）
-	TimeZone string `gorm:"column:time_zone;size:64;not null;default:''" json:"time_zone"` // IANA 名，空=服务器本地（G20）
+	CronExpr string `gorm:"column:cron_expr;size:128;not null" json:"cron_expr"`            // 5 段表达式（注册前补秒段）
+	TimeZone string `gorm:"column:time_zone;size:128;not null;default:''" json:"time_zone"` // IANA 名，空=服务器本地（G20）
 	// Enabled 刻意**不声明** gorm `default:true`——GORM 零值陷阱（显式建停用触发器会被
 	// 列默认值翻成 true，见 BrowserCronTrigger.Enabled 的完整论证）。缺省语义在 service 层。
 	Enabled   bool       `gorm:"column:enabled;index" json:"enabled"`
@@ -322,7 +322,7 @@ type EgoliteRound struct {
 	ObservationJSON datatypes.JSON `gorm:"column:observation;type:jsonb" json:"observation"`
 
 	Ok         *bool  `gorm:"column:ok" json:"ok"` // 三态：nil=未收到终帧
-	ErrorCode  string `gorm:"size:64" json:"error_code,omitempty"`
+	ErrorCode  string `gorm:"size:128" json:"error_code,omitempty"`
 	ErrorMsg   string `gorm:"size:512" json:"error_msg,omitempty"`
 	DurationMs int64  `json:"duration_ms"`
 	Actions    int    `json:"actions"`

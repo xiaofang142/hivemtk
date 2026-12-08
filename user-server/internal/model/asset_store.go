@@ -65,7 +65,7 @@ type AssetListing struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID            int64  `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetCode     string `gorm:"size:64;uniqueIndex;not null" json:"asset_code"`
+	AssetCode     string `gorm:"size:128;uniqueIndex;not null" json:"asset_code"`
 	ContributorID int64  `gorm:"index" json:"contributor_id"`
 	AssetType     string `gorm:"size:32;index;not null" json:"asset_type"` // prompt/knowledge/tool/extension
 	Name          string `gorm:"size:128;not null" json:"name"`

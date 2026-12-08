@@ -108,15 +108,15 @@ type MessageEvent struct {
 	// SenderAvatar 发送者头像 URL（M-2 客户头像链路，2026-11-11）：与 SenderName 同语义 ——
 	// 桥端 1v1 私信抓「对方」头像，群聊/抓不到时为空。列宽同 media_url（varchar(500)），
 	// 入库前由 TruncateMediaURL 收口（channelgw ToEvent/HistoryToEvent 与 persist 双保险）。
-	SenderAvatar   string         `json:"sender_avatar,omitempty"`
-	SenderType     string         `json:"sender_type,omitempty"`
+	SenderAvatar string `json:"sender_avatar,omitempty"`
+	SenderType   string `json:"sender_type,omitempty"`
 	// PeerName / PeerAvatar 是本会话对方（单聊）或群名（群聊）的展示名与头像。
 	// 服务端 ResolveInboundDirection 用它们与发送者身份比对，得出权威方向；
 	// 前端角色因此收敛为「只报事实、不报结论」。群聊下 PeerName 为群名，
 	// 不参与成员比对（同名成员无法唯一归属），由 IsGroup 抑制。
-	PeerName   string `json:"peer_name,omitempty"`
-	PeerAvatar string `json:"peer_avatar,omitempty"`
-	ReceiverID string `json:"receiver_id,omitempty"`
+	PeerName       string         `json:"peer_name,omitempty"`
+	PeerAvatar     string         `json:"peer_avatar,omitempty"`
+	ReceiverID     string         `json:"receiver_id,omitempty"`
 	MsgType        string         `json:"msg_type"`
 	Content        string         `json:"content"`
 	MediaURL       string         `json:"media_url,omitempty"`

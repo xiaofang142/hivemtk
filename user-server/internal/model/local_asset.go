@@ -22,7 +22,7 @@ type LocalAsset struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID               int64          `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetID          string         `gorm:"size:64;uniqueIndex;not null" json:"asset_id"`
+	AssetID          string         `gorm:"size:128;uniqueIndex;not null" json:"asset_id"`
 	AssetType        string         `gorm:"size:32;index;not null" json:"asset_type"`
 	Industry         string         `gorm:"size:32;index;not null" json:"industry"`
 	Name             string         `gorm:"size:128;not null" json:"name"`
@@ -58,7 +58,7 @@ type LocalAssetSyncLog struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID        int64     `gorm:"primaryKey;autoIncrement" json:"id"`
-	AssetID   string    `gorm:"size:64;index;not null" json:"asset_id"`
+	AssetID   string    `gorm:"size:128;index;not null" json:"asset_id"`
 	Action    string    `gorm:"size:32;not null" json:"action"`
 	Status    string    `gorm:"size:16;not null" json:"status"`
 	ErrorMsg  string    `gorm:"type:text" json:"error_msg"`

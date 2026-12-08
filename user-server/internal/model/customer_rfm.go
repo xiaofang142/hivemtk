@@ -20,7 +20,7 @@ import (
 type CustomerRFM struct {
 	TenantID   uint   `gorm:"not null;default:1;index" json:"tenant_id"`
 	ID         uint64 `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID string `gorm:"type:varchar(64);not null;uniqueIndex" json:"customer_id"`
+	CustomerID string `gorm:"type:varchar(128);not null;uniqueIndex" json:"customer_id"`
 	UnifiedID  string `gorm:"type:varchar(128);default:'';index" json:"unified_id"`
 
 	RecencyDays   int   `gorm:"type:int;not null;default:9999" json:"recency_days"`
@@ -71,7 +71,7 @@ type RecoveryQueue struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID         uint64 `gorm:"primaryKey;autoIncrement" json:"id"`
-	CustomerID string `gorm:"type:varchar(64);not null;index" json:"customer_id"`
+	CustomerID string `gorm:"type:varchar(128);not null;index" json:"customer_id"`
 	UnifiedID  string `gorm:"type:varchar(128);default:'';index" json:"unified_id"`
 	Account    string `gorm:"type:varchar(255);default:''" json:"account"`
 

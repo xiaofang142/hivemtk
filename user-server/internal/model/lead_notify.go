@@ -27,7 +27,7 @@ type LeadNotifyOutbox struct {
 	IdempotencyKey string     `gorm:"type:varchar(96);not null;uniqueIndex:uq_lead_notify_outbox_tenant_key,priority:2" json:"idempotency_key"`
 	ClueID         string     `gorm:"type:varchar(64);not null;default:'';index" json:"clue_id"`
 	EventID        string     `gorm:"type:varchar(64);not null;default:'';index" json:"event_id"`
-	CustomerID     string     `gorm:"type:varchar(64);not null;default:''" json:"customer_id"`
+	CustomerID     string     `gorm:"type:varchar(128);not null;default:''" json:"customer_id"`
 	Channel        string     `gorm:"type:varchar(16);not null;default:'in_app'" json:"channel"`
 	Recipient      string     `gorm:"type:varchar(255);not null;default:''" json:"recipient"`
 	RouteID        string     `gorm:"type:varchar(64);not null;default:''" json:"route_id"`
@@ -60,7 +60,7 @@ type LeadNotifyDelivery struct {
 	OutboxID    uint64    `gorm:"not null;default:0;index" json:"outbox_id"`
 	ClueID      string    `gorm:"type:varchar(64);not null;default:'';index" json:"clue_id"`
 	EventID     string    `gorm:"type:varchar(64);not null;default:'';index" json:"event_id"`
-	CustomerID  string    `gorm:"type:varchar(64);not null;default:''" json:"customer_id"`
+	CustomerID  string    `gorm:"type:varchar(128);not null;default:''" json:"customer_id"`
 	Recipient   string    `gorm:"type:varchar(255);not null;default:''" json:"recipient"`
 	Channel     string    `gorm:"type:varchar(16);not null;default:'';index" json:"channel"`
 	RouteID     string    `gorm:"type:varchar(64);not null;default:''" json:"route_id"`

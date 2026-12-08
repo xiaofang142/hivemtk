@@ -16,12 +16,12 @@ type HumanizeScore struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID                 uint64                 `gorm:"primaryKey;autoIncrement" json:"id"`
-	ScoreID            string                 `gorm:"column:score_id;uniqueIndex;size:64;not null" json:"score_id"`
+	ScoreID            string                 `gorm:"column:score_id;uniqueIndex;size:128;not null" json:"score_id"`
 	SessionID          string                 `gorm:"column:session_id;size:128;not null;index:idx_humanize_session,priority:1" json:"session_id"`
-	CustomerID         string                 `gorm:"column:customer_id;size:64;not null" json:"customer_id"`
+	CustomerID         string                 `gorm:"column:customer_id;size:128;not null" json:"customer_id"`
 	MessageID          string                 `gorm:"column:message_id;size:128" json:"message_id"`
 	Persona            string                 `gorm:"column:persona;size:128;index:idx_humanize_persona,priority:1" json:"persona"`
-	Industry           string                 `gorm:"column:industry;size:64;index:idx_humanize_persona,priority:2" json:"industry"`
+	Industry           string                 `gorm:"column:industry;size:128;index:idx_humanize_persona,priority:2" json:"industry"`
 	Platform           string                 `gorm:"column:platform;size:32" json:"platform"`
 	Intent             string                 `gorm:"column:intent;size:32;index:idx_humanize_persona,priority:3" json:"intent"`
 	CustomerMessage    string                 `gorm:"column:customer_message;type:text" json:"customer_message"`
@@ -39,7 +39,7 @@ type HumanizeScore struct {
 	DistanceToChampion float64                `gorm:"column:distance_to_champion;type:decimal(5,4);default:0" json:"distance_to_champion"`
 	Passed             bool                   `gorm:"column:passed;not null;default:false" json:"passed"`
 	AttemptCount       int                    `gorm:"column:attempt_count;not null;default:1" json:"attempt_count"`
-	LLMModel           string                 `gorm:"column:llm_model;size:64" json:"llm_model"`
+	LLMModel           string                 `gorm:"column:llm_model;size:128" json:"llm_model"`
 	LLMLatencyMs       int                    `gorm:"column:llm_latency_ms;default:0" json:"llm_latency_ms"`
 	ReasonJSON         string                 `gorm:"column:reason_json;type:jsonb;default:'{}'" json:"reason_json"`
 	CreatedAt          time.Time              `gorm:"column:created_at;not null;default:now();index:idx_humanize_session,priority:2" json:"created_at"`
@@ -55,7 +55,7 @@ type HumanizeDimensionRecord struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
 	ID        uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	ScoreID   string    `gorm:"column:score_id;size:64;not null;index:idx_hd_score,priority:1" json:"score_id"`
+	ScoreID   string    `gorm:"column:score_id;size:128;not null;index:idx_hd_score,priority:1" json:"score_id"`
 	Dimension string    `gorm:"column:dimension;size:32;not null;index:idx_hd_score,priority:2" json:"dimension"`
 	Score     float64   `gorm:"column:score;type:decimal(4,3);not null" json:"score"`
 	Weight    float64   `gorm:"column:weight;type:decimal(4,3);not null" json:"weight"`
@@ -74,7 +74,7 @@ type ChampionBaseline struct {
 
 	ID              uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	Persona         string    `gorm:"column:persona;size:128;not null;index:idx_champion_pii,priority:1" json:"persona"`
-	Industry        string    `gorm:"column:industry;size:64;not null;index:idx_champion_pii,priority:2" json:"industry"`
+	Industry        string    `gorm:"column:industry;size:128;not null;index:idx_champion_pii,priority:2" json:"industry"`
 	Intent          string    `gorm:"column:intent;size:32;not null;index:idx_champion_pii,priority:3" json:"intent"`
 	Naturalness     float64   `gorm:"column:naturalness;type:decimal(4,3);not null" json:"naturalness"`
 	Conciseness     float64   `gorm:"column:conciseness;type:decimal(4,3);not null" json:"conciseness"`
@@ -115,7 +115,7 @@ type ChampionPhrase struct {
 
 	ID         uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	BaselineID uint64    `gorm:"column:baseline_id;not null;index:idx_cp_baseline,priority:1" json:"baseline_id"`
-	Phrase     string    `gorm:"column:phrase;size:64;not null" json:"phrase"`
+	Phrase     string    `gorm:"column:phrase;size:128;not null" json:"phrase"`
 	TFIDFScore float64   `gorm:"column:tfidf_score;type:decimal(8,5);not null" json:"tfidf_score"`
 	TF         int       `gorm:"column:tf;not null" json:"tf"`
 	DF         int       `gorm:"column:df;not null" json:"df"`

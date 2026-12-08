@@ -11,7 +11,7 @@ type LiveCodeClickLog struct {
 	QRCodeID   string    `json:"qr_code_id" gorm:"size:36;index"`
 	UserAgent  string    `json:"user_agent" gorm:"size:500"`
 	Referrer   string    `json:"referrer" gorm:"size:500"`
-	IPAddress  string    `json:"ip_address" gorm:"size:64"`
+	IPAddress  string    `json:"ip_address" gorm:"size:128"`
 	CreatedAt  time.Time `json:"created_at" gorm:"index"`
 }
 
@@ -29,7 +29,7 @@ type QRCodeClickLog struct {
 	LiveCodeID string    `json:"live_code_id" gorm:"size:36;not null;index"`
 	UserAgent  string    `json:"user_agent" gorm:"size:500"`
 	Referrer   string    `json:"referrer" gorm:"size:500"`
-	IPAddress  string    `json:"ip_address" gorm:"size:64"`
+	IPAddress  string    `json:"ip_address" gorm:"size:128"`
 	CreatedAt  time.Time `json:"created_at" gorm:"index"`
 }
 

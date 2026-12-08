@@ -12,7 +12,7 @@ type FeedbackRecordORM struct {
 
 	ID             uint           `gorm:"primaryKey;autoIncrement" json:"id"`
 	SessionID      string         `gorm:"type:varchar(120);index" json:"session_id"`
-	CustomerID     string         `gorm:"type:varchar(64);index" json:"customer_id"`
+	CustomerID     string         `gorm:"type:varchar(128);index" json:"customer_id"`
 	IntentType     string         `gorm:"type:varchar(50);index" json:"intent_type"`
 	Confidence     float64        `gorm:"type:decimal(5,4);default:0" json:"confidence"`
 	SOPName        string         `gorm:"type:varchar(100)" json:"sop_name"`

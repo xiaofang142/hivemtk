@@ -51,7 +51,7 @@ type Customer struct {
 	WechatOpenID     string `gorm:"type:varchar(64);index;column:wechat_open_id" json:"wechat_open_id"`
 	FeishuOpenID     string `gorm:"type:varchar(64);index;column:feishu_open_id" json:"feishu_open_id"`
 	WeComExternalID  string `gorm:"type:varchar(64);index;column:we_com_external_id" json:"wecom_external_id"`
-	DouyinOpenID     string `gorm:"type:varchar(64);index;column:douyin_open_id" json:"douyin_open_id"`
+	DouyinOpenID     string `gorm:"type:varchar(128);index;column:douyin_open_id" json:"douyin_open_id"`
 	TikTokOpenID     string `gorm:"type:varchar(64);index;column:tik_tok_open_id" json:"tiktok_open_id"`
 	KuaishouOpenID   string `gorm:"type:varchar(64);index;column:kuaishou_open_id" json:"kuaishou_open_id"`
 	XiaohongshuID    string `gorm:"type:varchar(64);index;column:xiaohongshu_id" json:"xiaohongshu_id"`

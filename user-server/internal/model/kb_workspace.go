@@ -44,7 +44,7 @@ type KnowledgeDocument struct {
 	FileURL           string      `gorm:"size:512" json:"file_url"`
 	FileType          string      `gorm:"size:16" json:"file_type"`
 	FileSize          int64       `gorm:"default:0" json:"file_size"`
-	MimeType          string      `gorm:"size:64" json:"mime_type"`
+	MimeType          string      `gorm:"size:128" json:"mime_type"`
 	ChunkCount        int         `gorm:"default:0" json:"chunk_count"`
 	TotalTokens       int         `gorm:"default:0" json:"total_tokens"`
 	EmbedStatus       EmbedStatus `gorm:"size:16;default:'pending';index" json:"embed_status"`
@@ -53,15 +53,15 @@ type KnowledgeDocument struct {
 	ReindexAttempts   int         `gorm:"not null;default:0" json:"reindex_attempts"`
 	ReindexRetryCount int         `gorm:"column:reindex_retry_count;not null;default:0" json:"reindex_retry_count"`
 	ReindexLeaseUntil *time.Time  `gorm:"column:reindex_lease_until" json:"-"`
-	ReindexOwnerToken string      `gorm:"column:reindex_owner_token;size:64;not null;default:''" json:"-"`
+	ReindexOwnerToken string      `gorm:"column:reindex_owner_token;size:128;not null;default:''" json:"-"`
 	Tags              string      `gorm:"type:jsonb;default:'[]'" json:"tags"`
-	Category          string      `gorm:"size:64;index" json:"category"`
+	Category          string      `gorm:"size:128;index" json:"category"`
 	PublicVisible     bool        `gorm:"default:false;index" json:"public_visible"`
 	HCStatus          string      `gorm:"size:20;default:'';index" json:"help_center_status"`
 	HCViews           int64       `gorm:"default:0" json:"help_center_views"`
 	Priority          int         `gorm:"default:0" json:"priority"`
 	Metadata          string      `gorm:"type:jsonb;default:'{}'" json:"metadata"`
-	ImportedBy        string      `gorm:"size:64" json:"imported_by"`
+	ImportedBy        string      `gorm:"size:128" json:"imported_by"`
 	AgentID           *uint       `gorm:"index" json:"agent_id,omitempty"`
 	LastIndexAt       *time.Time  `json:"last_index_at"`
 	// SearchCount/HitCount 文档级检索计数：全仓无写入路径，恒 0（I31 核实）。
@@ -94,10 +94,10 @@ type KnowledgeChunk struct {
 	// 这条零值就是「行为与现状逐字节一致」的判据。
 	ParentChunkID   uint64  `gorm:"column:parent_chunk_id;default:0;index" json:"parent_chunk_id,omitempty"`
 	Content         string  `gorm:"type:text;not null" json:"content"`
-	ContentHash     string  `gorm:"size:64;index" json:"content_hash"`
+	ContentHash     string  `gorm:"size:128;index" json:"content_hash"`
 	TokenCount      int     `gorm:"default:0" json:"token_count"`
 	CharCount       int     `gorm:"default:0" json:"char_count"`
-	EmbeddingID     string  `gorm:"size:64" json:"embedding_id"`
+	EmbeddingID     string  `gorm:"size:128" json:"embedding_id"`
 	SimilarityScore float64 `gorm:"default:0" json:"similarity_score"`
 	HitCount        int     `gorm:"default:0" json:"hit_count"`
 	Weight          float64 `gorm:"type:double precision;not null;default:1" json:"weight"`
@@ -138,8 +138,8 @@ type KnowledgeImportLog struct {
 	SourceType string  `gorm:"size:16" json:"source_type"`
 	BatchNo    string  `gorm:"size:32;index" json:"batch_no"`
 	Status     string  `gorm:"size:16;default:'success'" json:"status"`
-	Operator   string  `gorm:"size:64" json:"operator"`
-	IP         string  `gorm:"size:64" json:"ip"`
+	Operator   string  `gorm:"size:128" json:"operator"`
+	IP         string  `gorm:"size:128" json:"ip"`
 	UserAgent  string  `gorm:"size:256" json:"user_agent"`
 	DurationMs int     `json:"duration_ms"`
 	// D-29：error_detail 存的是人读的错误文案（与 kb_merchant 批次表一致），必须用 text。
@@ -161,7 +161,7 @@ type KnowledgeSearchLog struct {
 	ID                  uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
 	ProductID           string    `gorm:"type:text;index;default:''" json:"product_id"`
 	Query               string    `gorm:"type:text" json:"query"`
-	QueryHash           string    `gorm:"size:64;index" json:"query_hash"`
+	QueryHash           string    `gorm:"size:128;index" json:"query_hash"`
 	TopK                int       `json:"top_k"`
 	SimilarityThreshold float64   `json:"similarity_threshold"`
 	ResultCount         int       `json:"result_count"`
@@ -176,8 +176,8 @@ type KnowledgeSearchLog struct {
 
 	// 旧日志缺测保持空值；CreatedAt 是落库时间，不代替检索操作时间。
 	QueryChars         int        `json:"query_chars"`
-	TraceID            string     `gorm:"size:64;index" json:"trace_id"`
-	TurnID             string     `gorm:"size:64;index" json:"turn_id"`
+	TraceID            string     `gorm:"size:128;index" json:"trace_id"`
+	TurnID             string     `gorm:"size:128;index" json:"turn_id"`
 	Channel            string     `gorm:"size:30" json:"channel"`
 	AccountID          string     `gorm:"size:100" json:"account_id"`
 	ConversationID     string     `gorm:"size:100" json:"conversation_id"`
