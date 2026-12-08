@@ -193,7 +193,7 @@
             <el-button
               size="small"
               type="primary"
-              @click="openEditDialog(row.account)"
+              @click="openEditDialog(row.account, row)"
             >
               编辑
             </el-button>
@@ -541,10 +541,12 @@ const openCreateDialog = () => {
   resetCreateForm()
   createDialogVisible.value = true
 }
-const openEditDialog = (account) => {
+const openEditDialog = (account, row = {}) => {
   dialogMode.value = 'edit'
   editingId.value = account.id
-  editingIdentifyCode.value = account.identify_code || ''
+  // identify_code 挂在健康接口的外层（row），不在 account 里 —— 只读 account
+  // 会永远拿到空串，回调地址就不带识别码，贴到企微后台后回调必 401。
+  editingIdentifyCode.value = row.identify_code || account.identify_code || ''
   createForm.corp_id = account.corp_id || ''
   createForm.corp_secret = account.corp_secret || ''
   createForm.agent_id = account.agent_id ? String(account.agent_id) : ''

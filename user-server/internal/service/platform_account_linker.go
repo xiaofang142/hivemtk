@@ -25,7 +25,6 @@ type PlatformAccountLinker struct {
 	accounts repository.ChannelAccountRepository
 	mappings repository.PlatformChannelAccountRepository
 	identify ChannelIdentifyService
-	presets  ChannelService
 }
 
 // NewPlatformAccountLinker 生产装配（取全局库）。
@@ -45,7 +44,7 @@ func NewPlatformAccountLinkerWithDeps(
 	mappings repository.PlatformChannelAccountRepository,
 	identify ChannelIdentifyService,
 ) *PlatformAccountLinker {
-	return &PlatformAccountLinker{channels: channels, accounts: accounts, mappings: mappings, identify: identify, presets: NewChannelService()}
+	return &PlatformAccountLinker{channels: channels, accounts: accounts, mappings: mappings, identify: identify}
 }
 
 // LinkResult 一次关联的结果。识别码与渠道账号 ID 都要回给前端展示。
@@ -154,10 +153,20 @@ func (l *PlatformAccountLinker) LinkOnCreate(ctx context.Context, tenantID uint,
 
 // ensureChannelRow 缺渠道行时就地补一行。
 //
-// 不走 ChannelService.EnsurePresets：那个是启动期/租户级播种，会按版本类型过滤
-// 国内渠道、还要写租户 KV，在建账号这条同步路径上副作用太多。这里只保证「渠道行
-// 存在且启用」，其余语义留给渠道管理页。
+// 必须在「GetByCode 返回 nil」之后仍然按 code 直查一次：GetByCode 会按版本类型
+// 把国内渠道（wecom/qq/feishu/dingtalk…）过滤成 nil，但 channels.code 是**全局唯一**
+// （global_uniq_channel_code），行其实还在。直接 Create 会撞唯一键，把「渠道被当前
+// 版本隐藏」误报成「建渠道失败」，建账号跟着整体失败。
+//
+// 不走 ChannelService.EnsurePresets：那是启动期/租户级播种，会按版本类型过滤国内
+// 渠道、还要写租户 KV，在建账号这条同步路径上副作用太多。
 func (l *PlatformAccountLinker) ensureChannelRow(ctx context.Context, tenantID uint, platform string) (*model.Channel, error) {
+	if existing, err := l.findChannelByCodeIgnoringEdition(ctx, platform); err != nil {
+		return nil, err
+	} else if existing != nil {
+		return existing, nil
+	}
+
 	channel := &model.Channel{
 		TenantID: tenantID,
 		Code:     platform,
@@ -166,9 +175,21 @@ func (l *PlatformAccountLinker) ensureChannelRow(ctx context.Context, tenantID u
 		Enabled:  true,
 	}
 	if err := l.channels.Create(ctx, channel); err != nil {
+		// 并发下另一个请求刚建好，重新读一次；仍读不到才如实报错。
+		if again, findErr := l.findChannelByCodeIgnoringEdition(ctx, platform); findErr == nil && again != nil {
+			return again, nil
+		}
 		return nil, fmt.Errorf("%w: 补建渠道 %q: %v", ErrPlatformAccountLink, platform, err)
 	}
 	return channel, nil
+}
+
+// findChannelByCodeIgnoringEdition 绕过版本门按 code 直查渠道行。
+//
+// 只用于「补建前确认行是否已存在」，不用于业务读取：版本门过滤掉的渠道不应被
+// 当成可用渠道对外暴露，但它的物理行确实占着全局唯一的 code。
+func (l *PlatformAccountLinker) findChannelByCodeIgnoringEdition(ctx context.Context, platform string) (*model.Channel, error) {
+	return l.channels.FindByCodeAnyEdition(ctx, platform)
 }
 
 // channelTypeForPlatform 渠道类型的默认值（与预设清单同口径）。
