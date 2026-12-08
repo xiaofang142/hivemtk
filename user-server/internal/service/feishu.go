@@ -74,21 +74,38 @@ func (s *FeishuService) GetSecretsByAccountID(ctx context.Context, accountID str
 		return "", "", "", errors.New("db nil")
 	}
 
-	var id uint
-	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr == nil && id > 0 {
-		if acc, gerr := s.accountRepo.GetByID(ctx, id); gerr == nil && acc != nil {
-			return acc.AppID, acc.VerificationToken, acc.EncryptKey, nil
-		}
-	}
-	if acc, gerr := s.accountRepo.GetFirstEnabled(ctx); gerr == nil && acc != nil {
-		return acc.AppID, acc.VerificationToken, acc.EncryptKey, nil
-	}
-	acc, err := s.accountRepo.GetFirst(ctx)
+	acc, err := s.accountByID(ctx, accountID)
 	if err != nil {
 		return "", "", "", err
 	}
 	return acc.AppID, acc.VerificationToken, acc.EncryptKey, nil
 }
+
+// accountByID 严格按账号 ID 取飞书账号。
+//
+// 不回落「取第一个启用账号」：那是跨账号串号 —— A 的回调会用 B 的 AppSecret 去验签，
+// 多租户下更是跨租户。查不到就报错，让上层的 401/404 如实暴露配置问题。
+func (s *FeishuService) accountByID(ctx context.Context, accountID string) (*model.FeishuAccount, error) {
+	var id uint
+	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr != nil || id == 0 {
+		return nil, fmt.Errorf("%w: feishu account id %q", ErrChannelAccountNotFoundById, accountID)
+	}
+	acc, err := s.accountRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		return nil, fmt.Errorf("%w: feishu account %d", ErrChannelAccountNotFoundById, id)
+	}
+	return acc, nil
+}
+
+// ErrChannelAccountNotFoundById 按账号 ID 查不到平台账号。
+//
+// 这是「配置/身份问题」，不是「库暂时不可用」：调用方应据此拒绝回调，
+// 绝不能退化成「随便挑一个账号的密钥」。曾经的 GetFirstEnabled 兜底会让 A 的回调
+// 用 B 的 AppSecret 验签，多租户下更是跨租户串号。
+var ErrChannelAccountNotFoundById = errors.New("平台账号不存在")
 
 type FeishuIntegrationService struct {
 	feishu        *FeishuService
@@ -521,17 +538,15 @@ func (s *TelegramService) GetSecretsByAccountID(ctx context.Context, accountID s
 		return "", "", errors.New("db nil")
 	}
 	var id uint
-	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr == nil && id > 0 {
-		if acc, gerr := s.accRepo.GetByID(ctx, id); gerr == nil && acc != nil {
-			return acc.BotToken, acc.WebhookSecret, nil
-		}
+	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr != nil || id == 0 {
+		return "", "", fmt.Errorf("%w: telegram account id %q", ErrChannelAccountNotFoundById, accountID)
 	}
-	if acc, gerr := s.accRepo.GetFirstEnabled(ctx); gerr == nil && acc != nil {
-		return acc.BotToken, acc.WebhookSecret, nil
-	}
-	acc, err := s.accRepo.GetFirst(ctx)
+	acc, err := s.accRepo.GetByID(ctx, id)
 	if err != nil {
 		return "", "", err
+	}
+	if acc == nil {
+		return "", "", fmt.Errorf("%w: telegram account %d", ErrChannelAccountNotFoundById, id)
 	}
 	return acc.BotToken, acc.WebhookSecret, nil
 }
@@ -884,17 +899,15 @@ func (s *WhatsAppCloudService) GetSecretsByAccountID(ctx context.Context, accoun
 		return "", "", errors.New("db nil")
 	}
 	var id uint
-	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr == nil && id > 0 {
-		if acc, gerr := s.accRepo.GetByID(ctx, id); gerr == nil && acc != nil {
-			return acc.AccessToken, acc.AppSecret, nil
-		}
+	if _, scanErr := fmt.Sscanf(accountID, "%d", &id); scanErr != nil || id == 0 {
+		return "", "", fmt.Errorf("%w: whatsapp account id %q", ErrChannelAccountNotFoundById, accountID)
 	}
-	if acc, gerr := s.accRepo.GetFirstEnabled(ctx); gerr == nil && acc != nil {
-		return acc.AccessToken, acc.AppSecret, nil
-	}
-	acc, err := s.accRepo.GetFirst(ctx)
+	acc, err := s.accRepo.GetByID(ctx, id)
 	if err != nil {
 		return "", "", err
+	}
+	if acc == nil {
+		return "", "", fmt.Errorf("%w: whatsapp account %d", ErrChannelAccountNotFoundById, id)
 	}
 	return acc.AccessToken, acc.AppSecret, nil
 }
