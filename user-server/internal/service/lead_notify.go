@@ -26,6 +26,8 @@ type LeadNotifyService struct {
 	// clues 只用于通知送达后推进线索状态；由装配点注入，service 层不自行取 DB 句柄
 	// （见 arch_gorm_guard_test.go：service 目录禁止直接持有 gorm 句柄/GetDB）。
 	clues clueStatusStore
+	// shortLinks 用于把「查看详情」做成系统短链；未注入时通知照发、只是不带链接。
+	shortLinks leadNotifyShortLinkStore
 }
 
 // clueStatusStore 线索状态推进所需的最小读口。
@@ -127,6 +129,14 @@ func NewLeadNotifyServiceWithDeps(
 	return svc
 }
 
+// SetShortLinkStore 注入短链能力（装配点调用一次）。
+// 未注入时线索通知仍然发出，只是正文里没有「查看详情」链接。
+func (s *LeadNotifyService) SetShortLinkStore(store leadNotifyShortLinkStore) {
+	if s != nil {
+		s.shortLinks = store
+	}
+}
+
 var _ CustomerOwnerNotifier = (*LeadNotifyService)(nil)
 
 func normalizeLeadNotifyChannel(raw string) string {
@@ -224,9 +234,24 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 			types = []string{model.LeadNotifyChannelInApp}
 		}
 
-		title := "发现新线索（已归档）"
-		content := buildLeadNotifyContent(customerID, in.ClueID, in.SourceChannel, in.Summary)
-		externalContent, maskPolicy := maskLeadNotifySummary(content, in.SourceChannel)
+		// 正文全部用运营看得懂的实际值：渠道名、账号名、客户名、命中词、摘要、短链。
+		// 不再出现 UUID / 渠道代码 / 内部路径（用户明确要求「不要编码常量」）。
+		var clueRow *model.Clue
+		if s.clues != nil {
+			if row, cerr := s.clues.GetByID(ctx, in.ClueID); cerr == nil {
+				clueRow = row
+			}
+		}
+		names := s.resolveLeadNotifyNames(ctx, tid, in, clueRow)
+		status := strings.TrimSpace(in.Status)
+		if status == "" && clueRow != nil {
+			status = clueRow.Status
+		}
+		names.Status = clueStatusDisplayName(status)
+		names.DetailURL = s.buildLeadNotifyShortLink(ctx, in.ClueID)
+		title, externalContent := buildLeadNotifyCard(names)
+		// PII 掩码（手机号/邮箱/微信号）保留：这是隐私保护，与「不要编码常量」是两件事。
+		externalContent, maskPolicy := maskLeadNotifySummary(externalContent, in.SourceChannel)
 		for _, rawType := range types {
 			notifyType := normalizeLeadNotifyChannel(rawType)
 			switch notifyType {
@@ -250,7 +275,7 @@ func (s *LeadNotifyService) notifyOwner(ctx context.Context, in ArchiveClueInput
 					item := &model.LeadNotifyOutbox{
 						TenantID: tid, ClueID: in.ClueID, EventID: eventID, CustomerID: customerID,
 						Channel: notifyType, Recipient: recipient, RouteID: route.RouteID, RouteScope: route.Scope,
-						AccountID: accountID, Title: title, Content: content, Link: "/lead-mining",
+						AccountID: accountID, Title: title, Content: externalContent, Link: "/clue/list",
 						IdempotencyKey: leadNotifyIdempotencyKey(tid, in.ClueID, eventID, recipient, notifyType),
 					}
 					ok, err := s.enqueueNotification(ctx, item, attempt)

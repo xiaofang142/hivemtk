@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
+	cardsvc "hivemtk-user/internal/service/cards"
 
 	"gorm.io/gorm"
 )
@@ -65,6 +66,15 @@ func InitLeadNotifyRuntime(gormDB *gorm.DB) *LeadNotifyRuntime {
 		repository.NewLeadNotifyUserRepository(gormDB),
 		repository.NewLeadNotifyRepository(gormDB),
 	)
+	// 线索通知的「查看详情」用系统既有短链（short_links + /api/s/:code）。
+	// 未注入时通知照发、只是不带链接，不阻断主链路。
+	svc.SetShortLinkStore(service.NewLeadNotifyShortLinkAdapter(
+		cardsvc.NewShortLinkService(
+			repository.NewShortLinkRepository(gormDB),
+			repository.NewDomainPoolRepository(gormDB),
+			repository.NewShortLinkAccessRepository(gormDB),
+		),
+	))
 	worker := service.NewLeadNotifyWorker(svc)
 	ctx, cancel := context.WithCancel(tenant.WithSystemScope(context.Background()))
 	rt := &LeadNotifyRuntime{svc: svc, worker: worker, cancel: cancel, done: make(chan struct{})}

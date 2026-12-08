@@ -612,6 +612,7 @@ import i18n from '@/i18n'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 import { ref, reactive, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, RefreshRight, Upload } from '@element-plus/icons-vue'
 import { clueApi } from '@/api/clue'
@@ -896,9 +897,39 @@ const formatTime = (val) => {
   }
 };
 
+// 从通知短链进入（/clue/list?clue_id=xxx）时，列表加载完自动打开该线索详情。
+// 短链指向的是「列表 + 定位」，不另造详情页：线索详情本来就是列表里的弹窗，
+// 再造一个独立路由会让两处渲染逻辑各写一份、很快漂移。
+const route = useRoute()
+
+async function openClueFromQuery() {
+  const wanted = String(route.query.clue_id || '').trim()
+  if (!wanted) return
+  // 当前页没有这条（可能不在第一页）时，按 ID 精确取回，避免"点了链接却找不到"。
+  const local = cluelist.value.find((row) => String(row.id) === wanted)
+  if (local) {
+    viewClue(local)
+    return
+  }
+  // 不在当前页时按 keyword 精确捞一次（列表接口支持关键词），
+  // 不新增「单条详情」接口：线索详情就是列表弹窗，多一条接口就多一份口径。
+  try {
+    const res = await clueApi.list(1, 50, { keyword: wanted })
+    const rows = Array.isArray(res) ? res : (res?.list || res?.data?.list || res?.data || [])
+    const hit = (Array.isArray(rows) ? rows : []).find((row) => String(row.id) === wanted)
+    if (hit) {
+      viewClue(hit)
+    } else {
+      ElMessage.warning(i18n.global.t('未找到该线索，可能已被删除'))
+    }
+  } catch (e) {
+    if (!isUserReportedError(e)) ElMessage.warning(i18n.global.t('未找到该线索，可能已被删除'))
+  }
+}
+
 onMounted(() => {
   catalog.ensure()
-  fetchCluelist()
+  fetchCluelist().then(openClueFromQuery)
 })
 </script>
 

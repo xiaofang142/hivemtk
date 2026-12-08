@@ -25,6 +25,14 @@ type ArchiveClueInput struct {
 	OwnerUserID     uint                 `json:"owner_user_id,omitempty"`
 	Summary         string               `json:"summary,omitempty"`
 	EvidenceJSON    string               `json:"evidence_json,omitempty"`
+	// Status / LeadRole / IntentScore 是通知文案要用的可读事实（新线索/需求线索/意向分），
+	// 由归档方在落库后回填；为空时通知按线索行取值，不猜。
+	Status       string `json:"status,omitempty"`
+	LeadRole     string `json:"lead_role,omitempty"`
+	IntentScore  int64  `json:"intent_score,omitempty"`
+	// MatchedKeywords 判定模型输出的「命中了哪些词」，用于通知里说明判定依据；
+	// 为空时回退到 evidence_json 的 matched_keywords。
+	MatchedKeywords []string `json:"matched_keywords,omitempty"`
 	// SkipNotify 由需要先完成线索终态再通知的调用方设置（US2 归档链）。
 	// 避免客户关联成功但终态写入失败时通知已发出，造成“已通知未归档”。
 	SkipNotify bool `json:"skip_notify,omitempty"`

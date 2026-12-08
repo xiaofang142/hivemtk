@@ -53,7 +53,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
 		LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
 		FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
-		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfo(customer, hub),
+		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
 		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now}
 	notify := clue.Status == "new"
 	if existing == nil {
@@ -84,8 +84,12 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if !ok {
 		return fmt.Errorf("durable lead notification enqueue unavailable")
 	}
+	// 通知要「实际值」：状态、角色、意向分、命中词一并带上，
+	// 否则通知侧只能回库再查一次，或者干脆省掉这些字段。
 	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name,
-		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.Platform}, customer.ID)
+		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.Platform,
+		Status: clue.Status, LeadRole: clue.LeadRole, IntentScore: clue.IntentScore,
+		MatchedKeywords: judgement.MatchedKeywords}, customer.ID)
 }
 
 func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *model.MessageHub, judgement *LeadJudgement) string {
