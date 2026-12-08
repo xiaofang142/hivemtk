@@ -284,12 +284,6 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	identity := seedWebhookIdentifyAccount(t, database, "qq", acc.ID)
 	platform.IdentifyCode = identity.IdentifyCode
-	mapping := model.PlatformChannelAccount{
-		TenantID: identity.TenantID, Platform: "qq", PlatformAccountID: acc.ID, ChannelAccountID: identity.ID,
-	}
-	if err := database.Create(&mapping).Error; err != nil {
-		t.Fatalf("seed platform account mapping: %v", err)
-	}
 
 	// SOP 模板模拟 AI：LayerRouter SOP 分支 SkipLLM（无需 LLM 的官方零依赖旁路）。
 	// 触发条件：AgentID>0 + Intent(价格咨询) + 高置信 SOP 模板 → 模板渲染即回复。

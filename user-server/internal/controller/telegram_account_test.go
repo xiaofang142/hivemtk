@@ -24,6 +24,7 @@ func setupTelegramControllerTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.TelegramAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},

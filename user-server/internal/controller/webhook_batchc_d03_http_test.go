@@ -36,6 +36,7 @@ func newWebhookRouteEnv(t *testing.T) (*gin.Engine, *service.WebhookService, *go
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.WebhookEvent{},
 		&model.MessageHub{},
 		&model.InboxConversation{},

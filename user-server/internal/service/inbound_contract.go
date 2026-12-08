@@ -63,6 +63,15 @@ var platformAccountChannels = map[string]struct{}{
 	"slack": {}, "wecombot": {}, "custom": {},
 }
 
+// IsPlatformAccountChannel 判断该渠道的 account_id 是否指向平台侧账号表主键。
+//
+// 与 defaultAccountNamespace 同源：只为「取凭据该去哪张表」这一件事暴露判断，
+// 避免调用方各自复制一份渠道清单（复制过就会漂移）。
+func IsPlatformAccountChannel(channel string) bool {
+	_, ok := platformAccountChannels[strings.ToLower(strings.TrimSpace(channel))]
+	return ok
+}
+
 // NormalizeInboundContract 是四链路契约收敛点。
 //
 // 解决三类「各写各的」导致的漂移：
