@@ -55,16 +55,17 @@ func companionPersistenceEvent(id, account string, seq int64) *model.MessageEven
 	}
 }
 
-func TestIngressPersistenceRequiresMatchingEventIdentity(t *testing.T) {
+func TestIngressPersistenceScopesEventIdentityByAccount(t *testing.T) {
 	for _, path := range []string{"direct", "inbox", "history"} {
 		for _, scenario := range []struct {
 			name     string
 			id       string
 			account  string
-			wantErr  bool
 			wantRows int64
 		}{
-			{name: "sequence_conflict", id: "second", account: "account", wantErr: true, wantRows: 1},
+			// 同一账号内序号被重用时，后到的不同事件顺延落库而不是报错：
+			// SageX 本地计数器重置后必然复用序号，把它当硬冲突会让客户消息丢失。
+			{name: "sequence_reuse_shifts", id: "second", account: "account", wantRows: 2},
 			{name: "same_event", id: "first", account: "account", wantRows: 1},
 			{name: "other_account", id: "first", account: "other-account", wantRows: 2},
 		} {
@@ -73,19 +74,16 @@ func TestIngressPersistenceRequiresMatchingEventIdentity(t *testing.T) {
 				if err := persist(companionPersistenceEvent("first", "account", 17)); err != nil {
 					t.Fatal(err)
 				}
-				err := persist(companionPersistenceEvent(scenario.id, scenario.account, 17))
-				if (err != nil) != scenario.wantErr {
-					t.Errorf("persist error = %v, want error %v", err, scenario.wantErr)
+				if err := persist(companionPersistenceEvent(scenario.id, scenario.account, 17)); err != nil {
+					t.Fatalf("序号重用时必须顺延落库，实际 %v", err)
 				}
-				if !scenario.wantErr {
-					if err := persist(companionPersistenceEvent(scenario.id, scenario.account, 17)); err != nil {
-						t.Fatalf("same account replay failed: %v", err)
-					}
-					var scopedRows int64
-					if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ? AND msg_id = ?",
-						"personalwx", scenario.account, scenario.id).Count(&scopedRows).Error; err != nil || scopedRows != 1 {
-						t.Fatalf("account-scoped event rows = %d, error = %v; want one", scopedRows, err)
-					}
+				if err := persist(companionPersistenceEvent(scenario.id, scenario.account, 17)); err != nil {
+					t.Fatalf("same account replay failed: %v", err)
+				}
+				var scopedRows int64
+				if err := db.Model(&model.MessageHub{}).Where("platform = ? AND account_id = ? AND msg_id = ?",
+					"personalwx", scenario.account, scenario.id).Count(&scopedRows).Error; err != nil || scopedRows != 1 {
+					t.Fatalf("account-scoped event rows = %d, error = %v; want one", scopedRows, err)
 				}
 				var rows int64
 				if err := db.Model(&model.MessageHub{}).Count(&rows).Error; err != nil || rows != scenario.wantRows {

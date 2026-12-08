@@ -36,14 +36,42 @@ func (r *MessageHubRepository) CreateWithInboxTx(
 		}
 	}
 
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(hub).Error; err != nil {
+	attemptErr := r.createWithInboxClientSeqRetry(ctx, hub, inboxRepo, input)
+	return r.ResolveMessageCreateError(ctx, hub, attemptErr)
+}
+
+// createWithInboxClientSeqRetry 处理并发插入时 client_seq 的抢占：
+// resolveFreeClientSeq 在事务内查空位，两个并发事务可能同时看到同一个空位，
+// 后提交的那个仍会 23505。这里整笔事务重试（每轮序号已顺延），
+// 避免把并发竞争翻译成一条丢失的客户消息。
+func (r *MessageHubRepository) createWithInboxClientSeqRetry(
+	ctx context.Context,
+	hub *model.MessageHub,
+	inboxRepo *InboxConversationRepository,
+	input UpsertFromMessageInput,
+) error {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		input.LastMessageID = 0
+		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
+				return err
+			}
+			if err := tx.Create(hub).Error; err != nil {
+				return err
+			}
+			input.LastMessageID = hub.ID
+			return inboxRepo.UpsertFromMessageTx(ctx, tx, input)
+		})
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !isClientSeqConflict(hub, err) {
 			return err
 		}
-		input.LastMessageID = hub.ID
-		return inboxRepo.UpsertFromMessageTx(ctx, tx, input)
-	})
-	return r.ResolveMessageCreateError(ctx, hub, err)
+	}
+	return lastErr
 }
 
 func (r *MessageHubRepository) MarkReadByID(ctx context.Context, id uint) error {

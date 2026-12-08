@@ -186,8 +186,20 @@ func TestIngressIdentity_InstallationSequencePersistence(t *testing.T) {
 				if err := database.Where("msg_id = ?", id).First(&stored).Error; err != nil || stored.InstallationID != install || stored.ClientSeq == nil || *stored.ClientSeq != 17 {
 					t.Errorf("安装身份应完整落库，期望 %q 实际 %q err=%v", install, stored.InstallationID, err)
 				}
-				if err := persist(id+"-collision", install, 17); err == nil {
-					t.Errorf("同安装 %q 相同序号不同事件应冲突，实际成功", install)
+				// 同一安装内序号被重用时，后到的不同事件必须顺延落库：
+				// SageX 的本地计数器会因清空/重装/迁移重新从低位分配，把序号
+				// 当硬唯一键会让这些客户消息永久丢失（实测 6 小时丢 145 条）。
+				collisionID := id + "-collision"
+				if err := persist(collisionID, install, 17); err != nil {
+					t.Errorf("同安装 %q 序号重用时必须顺延落库而非报错，实际 %v", install, err)
+				}
+				var shifted model.MessageHub
+				if err := database.Where("msg_id = ?", collisionID).First(&shifted).Error; err != nil {
+					t.Errorf("序号重用的消息没有落库，安装 %q", install)
+				} else if shifted.ClientSeq == nil || *shifted.ClientSeq == 17 {
+					t.Errorf("后到事件应顺延到空位序号，安装 %q 实际 %v", install, shifted.ClientSeq)
+				} else if shifted.Content != "安装身份测试 "+collisionID {
+					t.Errorf("顺延不得改写消息内容，安装 %q 实际 %q", install, shifted.Content)
 				}
 				if err := persist(id, install, 17); err != nil {
 					t.Errorf("同消息重投应幂等，实际 %v", err)
@@ -203,8 +215,8 @@ func TestIngressIdentity_InstallationSequencePersistence(t *testing.T) {
 				}
 			}
 			var count int64
-			if err := database.Model(&model.MessageHub{}).Count(&count).Error; err != nil || count != 5 {
-				t.Fatalf("三个安装及两条无序号消息应恰好落五行，实际 count=%d err=%v", count, err)
+			if err := database.Model(&model.MessageHub{}).Count(&count).Error; err != nil || count != 8 {
+				t.Fatalf("三个安装各两条（含顺延）+ 两条无序号消息应落八行，实际 count=%d err=%v", count, err)
 			}
 		})
 	}

@@ -58,7 +58,12 @@ func (r *MessageHubRepository) CreateWithStatus(ctx context.Context, hub *model.
 	if r == nil || r.db == nil {
 		return false, nil
 	}
-	err := r.db.WithContext(ctx).Create(hub).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
+			return err
+		}
+		return tx.Create(hub).Error
+	})
 	return err == nil, err
 }
 
