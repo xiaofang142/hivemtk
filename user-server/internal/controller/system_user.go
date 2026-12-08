@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,13 +14,14 @@ import (
 
 // SystemUserAdminController 人员管理控制器（阶段 4 新增）
 type SystemUserAdminController struct {
-	svc *service.SystemUserService
+	svc           *service.SystemUserService
+	authorization *service.AuthorizationService
 }
 
-// NewSystemUserAdminController 构造
 func NewSystemUserAdminController() *SystemUserAdminController {
 	return &SystemUserAdminController{
-		svc: service.NewSystemUserService(),
+		svc:           service.NewSystemUserService(),
+		authorization: service.NewAuthorizationService(),
 	}
 }
 
@@ -74,11 +76,19 @@ func writeServiceError(c *gin.Context, err error) {
 		response.NotFound(c, "用户不存在")
 		return
 	}
-	if errors.Is(err, service.ErrInvalidInput) {
+	if errors.Is(err, service.ErrInvalidInput) || errors.Is(err, service.ErrInitialAdminProtected) {
 		response.Error(c, http.StatusBadRequest, serviceErrorMessage(err))
 		return
 	}
 	response.ErrorFromDB(c, err, "操作失败，请稍后重试")
+}
+
+func serviceErrorMessage(err error) string {
+	msg := err.Error()
+	for _, sentinel := range []error{service.ErrInvalidInput, service.ErrInitialAdminProtected} {
+		msg = strings.TrimSuffix(msg, ": "+sentinel.Error())
+	}
+	return msg
 }
 
 // @Summary      分页查询系统用户（关键字/角色筛选）
@@ -176,6 +186,69 @@ func (c *SystemUserAdminController) Update(ctx *gin.Context) {
 		return
 	}
 	response.Success(ctx, user, "账号更新成功")
+}
+
+// @Summary      启用或禁用账号
+// @Tags      system-user-admin
+// @Router    /api/system/users/{id}/enabled [put]
+func (c *SystemUserAdminController) SetEnabled(ctx *gin.Context) {
+	id, ok := parseSysUserIDParam(ctx, "id")
+	if !ok {
+		return
+	}
+	actorID, ok := extractActorID(ctx)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !response.BindJSON(ctx, &req) {
+		return
+	}
+
+	if err := c.authorization.SetEnabled(ctx.Request.Context(), actorID, id, req.Enabled); err != nil {
+		writeServiceError(ctx, err)
+		return
+	}
+
+	action := "启用"
+	if !req.Enabled {
+		action = "禁用"
+	}
+	response.Success(ctx, nil, "账号"+action+"成功")
+}
+
+// @Summary      重置账号密码
+// @Tags      system-user-admin
+// @Router    /api/system/users/{id}/password [put]
+func (c *SystemUserAdminController) ResetPassword(ctx *gin.Context) {
+	id, ok := parseSysUserIDParam(ctx, "id")
+	if !ok {
+		return
+	}
+	actorID, ok := extractActorID(ctx)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Password string `json:"password"`
+	}
+	if !response.BindJSON(ctx, &req) {
+		return
+	}
+	if req.Password == "" {
+		response.Error(ctx, http.StatusBadRequest, "新密码不能为空")
+		return
+	}
+
+	if err := c.authorization.ResetPassword(ctx.Request.Context(), actorID, id, req.Password); err != nil {
+		writeServiceError(ctx, err)
+		return
+	}
+	response.Success(ctx, nil, "密码重置成功")
 }
 
 // @Summary DELETE /api/system/users/:id

@@ -15,6 +15,8 @@ func setupSystemUserRoutes(auth *gin.RouterGroup) {
 		admin.GET("/:id", ctrl.GetByID)
 		admin.POST("", ctrl.Create)
 		admin.PUT("/:id", ctrl.Update)
+		admin.PUT("/:id/enabled", ctrl.SetEnabled)
+		admin.PUT("/:id/password", ctrl.ResetPassword)
 		admin.DELETE("/:id", ctrl.Delete)
 	}
 }
@@ -30,11 +32,18 @@ func setupRoleRoutes(auth *gin.RouterGroup) {
 }
 
 func setupPermissionRoutes(auth *gin.RouterGroup) {
-	ctrl := controller.NewPermissionController()
+	auditCtrl := controller.NewPermissionAuditController()
+	accountCtrl := controller.NewSystemUserAdminController()
 	admin := auth.Group("/system/permissions", middleware.RequireAdminMiddleware())
 	{
-		admin.GET("/audit-logs", ctrl.ListAuditLogs)
-		admin.PUT("/:id/enabled", ctrl.SetEnabled)
-		admin.PUT("/:id/password", ctrl.ResetPassword)
+		admin.GET("/audit-logs", auditCtrl.ListAuditLogs)
+		admin.PUT("/:id/enabled", deprecatedAccountRoute("/enabled"), accountCtrl.SetEnabled)
+		admin.PUT("/:id/password", deprecatedAccountRoute("/password"), accountCtrl.ResetPassword)
 	}
+}
+
+func deprecatedAccountRoute(suffix string) gin.HandlerFunc {
+	return middleware.DeprecatedRoute(func(c *gin.Context) string {
+		return "/api/system/users/" + c.Param("id") + suffix
+	})
 }

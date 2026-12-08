@@ -20,12 +20,22 @@ export function deleteSystemUser(id) {
   return http.delete(`/api/system/users/${id}`)
 }
 
+export function setSystemUserEnabled(id, enabled) {
+  return http.put(`/api/system/users/${id}/enabled`, { enabled })
+}
+
+export function resetSystemUserPassword(id, password) {
+  return http.put(`/api/system/users/${id}/password`, { password })
+}
+
 export const systemUserApi = {
   list: listSystemUsers,
   get: getSystemUser,
   create: createSystemUser,
   update: updateSystemUser,
-  remove: deleteSystemUser
+  remove: deleteSystemUser,
+  setEnabled: setSystemUserEnabled,
+  resetPassword: resetSystemUserPassword
 };
 
 export default systemUserApi

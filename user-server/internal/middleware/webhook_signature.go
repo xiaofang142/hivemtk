@@ -82,9 +82,6 @@ const (
 	// 前缀判定入口身份（见 IntegrationController.ReceiveOrderWebhook）。router 侧的同名常量
 	// 由 TestOrderWebhook_BothPathsRegistered 钉成同值，漂了就红。
 	OrderWebhookVerifiedPathPrefix = "/api/integration/webhook/order/"
-
-	// DeprecatedWebhookHeader 旧路径的 deprecation 标记（HTTP 标准头）。
-	DeprecatedWebhookHeader = "Deprecation"
 )
 
 // webhookSecretStore 只用到 Get 一个方法：密钥源可注入（测试用假实现）。
@@ -401,7 +398,7 @@ func (g *OrderWebhookGuard) NonceOutages() int64 { return g.nonceOutages.Load() 
 func LegacyDeprecationNotice(successorPrefix string) gin.HandlerFunc {
 	var last atomic.Int64
 	return func(c *gin.Context) {
-		c.Header(DeprecatedWebhookHeader, "true")
+		c.Header(DeprecationHeader, "true")
 		// rel=successor-version（RFC 8288）：给出这次调用对应的替代路径，但不写 Sunset 日期 ——
 		// 下线时点取决于"还有谁在用"，而那份名单正由下面的限速日志现场收集。
 		successor := successorPrefix + c.Param(OrderWebhookPlatformParam)

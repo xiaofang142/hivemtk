@@ -389,9 +389,9 @@ import {
   listSystemUsers,
   createSystemUser,
   updateSystemUser,
-  deleteSystemUser
+  deleteSystemUser,
+  resetSystemUserPassword
 } from '@/api/systemUser.js'
-import { resetUserPassword as resetUserPasswordApi } from '@/api/permission.js'
 import PageState from '@/components/PageState.vue'
 import { getRoleLabel, getRoleTagType } from '@/constants/role'
 import { getEnabledLabel, getEnabledTagType } from '@/constants/enabled'
@@ -578,7 +578,7 @@ const resetPassword = async (row) => {
         inputErrorMessage: t('systemUser.resetPasswordPlaceholder') || '密码至少 8 位'
       }
     )
-    await resetUserPasswordApi(row.id, value)
+    await resetSystemUserPassword(row.id, value)
     ElMessage.success(t('systemUser.resetPasswordSuccess'))
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(t('systemUser.resetFailed'))

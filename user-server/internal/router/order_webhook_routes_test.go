@@ -370,8 +370,8 @@ func TestOrderWebhook_LegacyPathAnouncesDeprecationAndPointsToLiveRoute(t *testi
 	if legacy.StatusCode != http.StatusOK {
 		t.Fatalf("旧路径带凭证应仍 200（它不验签），实际 %d：%s ⇒ 语义被改了", legacy.StatusCode, legacyMsg)
 	}
-	if got := legacy.Header.Get(middleware.DeprecatedWebhookHeader); got != "true" {
-		t.Errorf("旧路径缺 %s 头：实际 %q", middleware.DeprecatedWebhookHeader, got)
+	if got := legacy.Header.Get(middleware.DeprecationHeader); got != "true" {
+		t.Errorf("旧路径缺 %s 头：实际 %q", middleware.DeprecationHeader, got)
 	}
 	link := legacy.Header.Get("Link")
 	start, end := strings.Index(link, "<"), strings.Index(link, ">")

@@ -693,7 +693,7 @@ func TestLegacyDeprecationNotice(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("旧路径仍要照常服务，实际 %d", resp.StatusCode)
 	}
-	if got := resp.Header.Get(DeprecatedWebhookHeader); got != "true" {
+	if got := resp.Header.Get(DeprecationHeader); got != "true" {
 		t.Errorf("Deprecation 头 = %q，期望 true", got)
 	}
 	link := resp.Header.Get("Link")

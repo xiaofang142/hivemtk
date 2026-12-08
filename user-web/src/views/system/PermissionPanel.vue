@@ -214,7 +214,8 @@ import {
   CircleClose as _CircleClose,
   Key as _Key
 } from '@element-plus/icons-vue'
-import { setUserEnabled, resetUserPassword, listAuditLogs } from '@/api/permission'
+import { listAuditLogs } from '@/api/permission'
+import { setSystemUserEnabled, resetSystemUserPassword } from '@/api/systemUser.js'
 import EntitySelect from '@/components/EntitySelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 
@@ -266,7 +267,7 @@ async function handleToggleEnabled() {
   }
   submitting.enabled = true
   try {
-    await setUserEnabled(form.userId, form.enabled)
+    await setSystemUserEnabled(form.userId, form.enabled)
     ElMessage.success(t('permission.operationSuccess'))
     refreshLogs()
   } catch (e) {
@@ -300,7 +301,7 @@ async function handleResetPassword() {
   }
   submitting.password = true
   try {
-    await resetUserPassword(form.userId, form.password)
+    await resetSystemUserPassword(form.userId, form.password)
     ElMessage.success(t('permission.operationSuccess'))
     form.password = ''
     form.confirmPassword = ''
