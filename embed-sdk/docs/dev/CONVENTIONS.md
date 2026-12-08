@@ -31,8 +31,8 @@
 
 ### 1.3 data 属性
 
-- SDK 自身 `data-*` 全部使用 `kebab-case`：`data-app-key`、`data-channel-id`、`data-api-base-url`、`data-z-index`、`data-offset-x`、`data-offset-y`、`data-visitor-id-key`
-- 在 `config.js#readDataAttrs` 中通过 `dataset` 读取时自动转为 `camelCase`：`d.appKey`、`d.channelId`、`d.apiBaseUrl`
+- SDK 自身 `data-*` 全部使用 `kebab-case`：`data-identify-code`、`data-api-base-url`、`data-position`、`data-color`、`data-title`、`data-welcome`、`data-lang`、`data-visitor-id-key`、`data-z-index`、`data-offset-x`、`data-offset-y`、`data-width`、`data-height`、`data-privacy-required`
+- 在 `config.js#readDataAttrs` 中通过 `dataset` 读取时自动转为 `camelCase`：`d.identifyCode`、`d.apiBaseUrl`、`d.privacyRequired`
 - 新增 data 属性必须同步更新 README 配置表与本文档
 
 ### 1.4 事件回调命名
@@ -43,7 +43,7 @@
 ### 1.5 postMessage 消息 type
 
 - 全部使用 `mcw-` 前缀或 `chat-widget-` 前缀
-- 现有 type：`mcw-config`、`mcw-ready`、`mcw-unread`、`mcw-message`、`chat-widget-close`
+- 现有 type：`mcw-unread`、`chat-widget-close`（`widget.js` 对未知 type 统一转交 `onMessage`）
 - 新增 type 必须在 [./ARCHITECTURE.md §4.1](./ARCHITECTURE.md) 中登记
 
 ---
@@ -148,8 +148,7 @@
 
 ```js
 const DEFAULTS = {
-  appKey: '',
-  channelId: '',
+  identifyCode: '',
   apiBaseURL: '',
   position: 'bottom-right',
   color: '#1989fa',
@@ -163,6 +162,7 @@ const DEFAULTS = {
   width: 380,
   height: 560,
   allowedOrigins: null,
+  privacyNotice: null,
   events: {}
 }
 ```
@@ -171,8 +171,7 @@ const DEFAULTS = {
 
 ### 4.2 必填校验
 
-- **没有任何字段是必填**（私域部署基线，ADR-011 §2.2）
-- 缺失 `appKey` + `channelId` 时仅 `console.info` 提示，不报错（见 `widget.js#init`）
+- `identifyCode` 是渠道身份的唯一凭证（`cid_` 前缀）；缺失时仅 `console.warn` 提示，不报错、不回落默认渠道（见 `config.js#parseConfig`）
 - 缺失 `apiBaseURL` 时 fallback 到 `resolveApiBaseURL(script)`（script 同源或 `window.location.origin`）
 
 ### 4.3 向后兼容
@@ -210,20 +209,16 @@ interface McwMessage {
 
 ### 5.2 父端 → iframe
 
-| type | payload | 时机 |
-|---|---|---|
-| `mcw-config` | `{appKey, channelId, channelRef, apiBaseURL, color, title, welcome, lang, visitorIdKey}` | `IframePanel.show()` 后 100ms 发送 |
-
-发送时 `targetOrigin` 必须为 `new URL(this.apiBaseURL).origin`，**禁止 `'*'`**。
+当前父端不向 iframe 发送 postMessage：运行配置经 iframe URL 传递（路径参数 `channelRef`，hash query `mcwParent` / `welcome` / `lang`，见 `iframe-panel.js#create`）。
 
 ### 5.3 iframe → 父端
 
 | type | payload | 时机 |
 |---|---|---|
-| `mcw-ready` | - | iframe 内 SPA 初始化完成 |
 | `mcw-unread` | `{count: number}` | 未读数变化 |
-| `mcw-message` | 业务消息体 | 收到新消息（透传给宿主 `onMessage`） |
 | `chat-widget-close` | - | 用户在 iframe 内点击关闭按钮 |
+
+发送时 `targetOrigin` 必须为具体 origin，**禁止 `'*'`**。
 
 ### 5.4 WebSocket 消息格式
 
@@ -273,7 +268,7 @@ iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allo
 ### 6.4 不存储敏感信息
 
 - SDK 仅在 `localStorage` 中存储访客 UUID（key 由 `config.visitorIdKey` 控制，默认 `mtk_visitor_id`）
-- **绝不**存储 AppKey、Token、用户身份等敏感信息到 `localStorage` / `sessionStorage` / `cookie`
+- **绝不**存储渠道识别码、Token、用户身份等敏感信息到 `localStorage` / `sessionStorage` / `cookie`
 - `console.*` 输出不包含任何 payload 明文（仅输出 `[MarketingChatWidget]` 前缀的状态信息）
 
 ### 6.5 origin 白名单
@@ -336,4 +331,4 @@ iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allo
 
 ---
 
-最近更新日期: 2026-07-26
+最近更新日期: 2026-12-09

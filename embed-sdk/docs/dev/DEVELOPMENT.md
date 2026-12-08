@@ -97,7 +97,7 @@ embed-sdk/
 | `widget.js` | ~237 行 | `MarketingChatWidget`（默认 + 命名导出） | 入口编排：调用 `parseConfig`、创建 `FloatingButton` + `IframePanel`、绑定 `message` 监听、触发 `onReady/onOpen/onClose/onUnread/onMessage`；自动实例化并挂到 `window.mcwInstance` |
 | `config.js` | ~182 行 | `parseConfig` / `DEFAULTS` | 读取 `data-*`、`window.MarketingChatWidgetConfig`、query 参数；按优先级合并；自动推导 `apiBaseURL` 与 `allowedOrigins` |
 | `floating-button.js` | ~140 行 | `FloatingButton` | 创建 56×56 圆形浮标 `div`，挂载到 `document.body`；提供 `mount/unmount/setOpen/setUnread`；点击切换 `mcw-open` class 并切换 SVG icon |
-| `iframe-panel.js` | ~273 行 | `IframePanel` | 创建 iframe 加载 `/chat/embed/:channel_ref`；`show/hide/destroy/getChannelRef`；发送 `mcw-config`；接收 `chat-widget-close`；移动端 `visualViewport` 适配 |
+| `iframe-panel.js` | ~273 行 | `IframePanel` | 创建 iframe 加载 `/chat/embed/:channel_ref`；`show/hide/destroy/getChannelRef`；接收 `mcw-unread` / `chat-widget-close`；移动端 `visualViewport` 适配 |
 | `styles.css` | ~10 行 | - | `.mcw-floating-btn:hover/active` 缩放阴影动画、`.mcw-iframe` opacity 过渡 |
 
 ---
@@ -109,7 +109,7 @@ embed-sdk/
 ```html
 <script
   src="https://your-cdn.example.com/embed/marketing-chat-widget.iife.js"
-  data-app-key="ak_xxx"
+  data-identify-code="cid_xxx"
   data-api-base-url="https://chat.example.com"
   data-color="#1989fa"
   data-position="bottom-right"
@@ -131,7 +131,7 @@ import MarketingChatWidget from 'marketing-chat-widget'
 
 const widget = new MarketingChatWidget({
   apiBaseURL: 'https://chat.example.com',
-  appKey: 'ak_xxx',
+  identifyCode: 'cid_xxx',
   color: '#ff6b35',
   events: {
     onReady: (info) => console.log('ready', info),
@@ -147,7 +147,7 @@ widget.init()
 <script>
   window.MarketingChatWidgetConfig = {
     apiBaseURL: 'https://chat.example.com',
-    appKey: 'ak_xxx',
+    identifyCode: 'cid_xxx',
     color: '#ff6b35',
     position: 'bottom-left',
     welcome: 'Hi, how can I help you?',
@@ -166,8 +166,8 @@ widget.init()
 
 | 字段 | data-* 别名 | 默认值 | 说明 |
 |---|---|---|---|
-| `appKey` | `data-app-key` | `''` | 渠道 AppKey；私域部署可省略 |
-| `channelId` | `data-channel-id` | `''` | 直接指定 channel_id（与 appKey 二选一） |
+| `identifyCode` | `data-identify-code` | `''` | 渠道账号识别码（`cid_` 前缀），唯一身份凭证；缺失时告警、不回落默认渠道 |
+| `channelId` | `data-channel-id` | - | 已退役：不再读取，身份只由识别码决定 |
 | `apiBaseURL` | `data-api-base-url` | script 同源 / `window.location.origin` | API 基础 URL |
 | `position` | `data-position` | `bottom-right` | `bottom-right` \| `bottom-left` |
 | `color` | `data-color` | `#1989fa` | 浮标主色（hex） |
@@ -207,17 +207,17 @@ if (data.type === 'mcw-quick-reply') {
 
 ### 5.2 在 `iframe-panel.js` 渲染（如需 iframe 容器层支持）
 
-`IframePanel` 通常只负责 `mcw-config` 透传与 `chat-widget-close` 处理。新增配置字段时：
+`IframePanel` 通常只负责 iframe URL 拼装与 `chat-widget-close` 处理。新增配置字段时：
 
 1. 在 `IframePanelOptions` typedef 增加字段
 2. 在 `constructor` 中读取并赋默认值
-3. 在 `show()` 的 `mcw-config` payload 中透传给 iframe
+3. 在 `create()` 的 `iframe.src` query 中透传给 iframe
 
 ```js
 // src/iframe-panel.js
 this.quickReplies = options.quickReplies || []
-// 在 show() 的 postMessage 中:
-payload: { ..., quickReplies: this.quickReplies }
+// 在 create() 的 extraQ 中追加:
+extraQ += '&quickReplies=' + encodeURIComponent(this.quickReplies.join(','))
 ```
 
 ### 5.3 与 user-server 协议对齐
@@ -367,7 +367,7 @@ aws s3 sync dist/ s3://cdn.example.com/embed/ \
 ### 8.1 demo.html 本地调试
 
 - `npm run dev` 启动 Vite，自动打开 `http://localhost:8214/demo.html`
-- demo.html 顶部有「占位符」面板，可动态修改 `apiBaseUrl` / `channelId` / `primaryColor`
+- demo.html 顶部有「占位符」面板，可动态修改 `apiBaseUrl` / `primaryColor` 等占位符
 - 每个场景卡片下方有「激活此场景」按钮，会销毁旧 widget 并按新配置重新加载 SDK
 - 场景 5「编程式控制」提供 `open() / close() / destroy()` 按钮和实时事件日志
 
@@ -405,7 +405,7 @@ window.addEventListener('message', (e) => {
 })
 ```
 
-可观察 iframe → 父端的所有消息（包括 `mcw-config` 回声、`mcw-unread`、`chat-widget-close`）。
+可观察 iframe → 父端的所有消息（包括 `mcw-unread`、`chat-widget-close`）。
 
 ### 8.6 强制重新加载 SDK
 
@@ -426,9 +426,9 @@ document.body.appendChild(s)
 ```js
 window.mcwInstance.config
 // {
-//   appKey, channelId, apiBaseURL, position, color, title, welcome,
+//   identifyCode, apiBaseURL, position, color, title, welcome,
 //   lang, visitorIdKey, zIndex, offsetX, offsetY, width, height,
-//   allowedOrigins: [...], events: {...}
+//   allowedOrigins: [...], privacyNotice, events: {...}
 // }
 ```
 
@@ -445,4 +445,4 @@ window.mcwInstance.config.allowedOrigins.push('https://test.example.com')
 
 ---
 
-最近更新日期: 2026-07-26
+最近更新日期: 2026-12-09

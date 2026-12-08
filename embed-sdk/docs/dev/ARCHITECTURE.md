@@ -15,7 +15,7 @@ embed-sdk 采用「入口编排 + 单职责模块」的结构，所有模块均�
 graph TD
     subgraph 宿主页面
         HostHTML[企业官网 HTML]
-        ScriptTag[&lt;script src=...iife.js data-app-key=...&gt;]
+        ScriptTag[&lt;script src=...iife.js data-identify-code=...&gt;]
         HostHTML --> ScriptTag
     end
 
@@ -80,7 +80,7 @@ sequenceDiagram
     SDK->>SDK: parseConfig() 合并 data-* / window 全局 / query / 默认值
     SDK->>SDK: new MarketingChatWidget(config).init()
     SDK->>FBtn: new FloatingButton({color, position, zIndex, onClick})
-    SDK->>Panel: new IframePanel({apiBaseURL, appKey, ... onClose})
+    SDK->>Panel: new IframePanel({apiBaseURL, identifyCode, ... onClose})
     SDK->>FBtn: mount() 挂载到 document.body
     SDK->>Host: addEventListener('message', _onWindowMessage)
     SDK->>Host: _fireEvent('onReady', {apiBaseURL, channelRef})
@@ -94,10 +94,8 @@ sequenceDiagram
     Panel->>UserWeb: iframe.src = apiBaseURL/chat/embed/{channelRef}#/chat/embed/{channelRef}
     UserWeb->>Server: REST 创建会话 POST /api/chat/public/sessions
     Server-->>UserWeb: {session_id, visitor_id}
-    Panel->>UserWeb: postMessage('mcw-config', {appKey, color, title, welcome, lang, ...})
     UserWeb->>Server: WS /api/ws/visitor?session_id=xxx&channel_id=xxx
     Server-->>UserWeb: WebSocket open
-    UserWeb-->>Panel: postMessage('mcw-ready')
     UserWeb-->>Panel: postMessage('mcw-unread', {count})
     Panel->>SDK: _onWindowMessage(origin 校验通过)
     SDK->>FBtn: setUnread(count)
@@ -106,9 +104,6 @@ sequenceDiagram
     Note over UserWeb,Server: 实时消息双向收发
     UserWeb->>Server: WS 发送访客消息
     Server-->>UserWeb: WS 推送客服/AI 回复
-    UserWeb-->>Panel: postMessage('mcw-message', payload)
-    Panel->>SDK: _onWindowMessage
-    SDK->>Host: _fireEvent('onMessage', {type, payload})
 
     Note over Host,Panel: 用户关闭聊天窗
     UserWeb-->>Panel: postMessage('chat-widget-close')
@@ -141,7 +136,7 @@ graph LR
         WSEndpoint[WS /api/ws/visitor]
     end
 
-    Parent <-->|postMessage<br/>mcw-config / mcw-unread /<br/>mcw-message / chat-widget-close| SPA
+    SPA -->|postMessage<br/>mcw-unread / chat-widget-close| Parent
     SPA --> WSClient
     SPA --> RESTClient
     RESTClient -->|POST /api/chat/public/sessions<br/>POST /api/chat/public/sessions/{id}/messages<br/>GET /api/chat/public/sessions/{id}/messages<br/>GET /api/chat/public/sessions/{id}/offline-messages| RESTAPI
@@ -169,11 +164,10 @@ graph LR
 
 | 方向 | type | payload | 用途 |
 |---|---|---|---|
-| parent → iframe | `mcw-config` | `{appKey, channelId, channelRef, apiBaseURL, color, title, welcome, lang, visitorIdKey}` | iframe 加载后由父端注入运行配置 |
-| iframe → parent | `mcw-ready` | - | iframe 内 SPA 初始化完成通知 |
 | iframe → parent | `mcw-unread` | `{count: number}` | 未读消息数变化，驱动浮标红点 |
-| iframe → parent | `mcw-message` | 业务消息体 | 透传业务消息给宿主 |
 | iframe → parent | `chat-widget-close` | - | iframe 内点击关闭按钮，父端 `panel.hide()` |
+
+> 父端不向 iframe 发送 postMessage：运行配置经 iframe URL 传递（路径参数 `channelRef`，hash query `mcwParent` / `welcome` / `lang`，见 `iframe-panel.js#create`）。
 
 ### 4.2 allowedOrigins 白名单
 
@@ -191,7 +185,7 @@ if (!config.allowedOrigins || !Array.isArray(config.allowedOrigins) || config.al
 
 - **父端接收**（`widget.js#_bindMessageListener`）：`allowedOrigins.includes(e.origin)` 才放行
 - **iframe 接收**（`iframe-panel.js#create`）：先校验白名单，否则使用 `new URL(this.apiBaseURL).origin` 兜底
-- **父端发送**（`iframe-panel.js#show`）：`targetOrigin = new URL(this.apiBaseURL).origin`，**绝不使用 `'*'`**
+- **iframe 发送**（user-web embed 页）：`targetOrigin` 必须为具体 origin，**绝不使用 `'*'`**
 
 ### 4.3 CSP 友好
 
@@ -286,4 +280,4 @@ graph LR
 
 ---
 
-最近更新日期: 2026-07-26
+最近更新日期: 2026-12-09
