@@ -74,10 +74,10 @@ func linkPlatformAccountOnCreate(ctx context.Context, tenantID uint, platform, a
 	return result.ChannelAccountID, result.IdentifyCode, nil
 }
 
-// unlinkPlatformAccountOnDelete 平台账号删除时清理映射并停用渠道账号。
+// unlinkPlatformAccountOnDelete 平台账号删除时停用渠道账号并清理映射。
 //
-// 失败只记日志不阻断删除：平台账号已经删了，残留映射会在下次建号时被覆盖，
-// 而拦住删除会让运营卡在一个永远删不掉的账号上。
+// 失败只记日志不阻断删除：平台账号已经删了，拦住删除会让运营卡在一个永远删不掉的
+// 账号上。残留的映射/启用行是「脏但可修」—— 下次建号会覆盖映射，渠道账号页也能手工停用。
 func unlinkPlatformAccountOnDelete(ctx context.Context, tenantID uint, platform string, platformAccountID uint) {
 	if platformAccountLinker() == nil {
 		return

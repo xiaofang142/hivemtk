@@ -239,8 +239,15 @@ func (l *PlatformAccountLinker) UnlinkOnDelete(ctx context.Context, tenantID uin
 	}
 	linkCtx := tenant.WithTenantID(ctx, tenantID)
 	channelAccountID, err := l.mappings.ChannelAccountIDFor(linkCtx, platform, platformAccountID)
-	if err == nil && channelAccountID != 0 {
-		_ = l.accounts.Update(linkCtx, tenantID, channelAccountID, map[string]any{"status": 0})
+	if err != nil || channelAccountID == 0 {
+		// 没有映射：可能是存量未回填的账号，仍要清一次映射（幂等空操作）。
+		return l.mappings.DeleteMapping(linkCtx, tenantID, platform, platformAccountID)
+	}
+	// 先停用再删映射：删映射后此渠道账号再也无法被回调解析到，若此时停用失败，
+	// 它就变成一枚「无法被引用但仍是启用状态」的脏行，运营在列表里看不出问题。
+	// 所以停用失败直接返回，让调用方记日志并保留映射，下次删除/重试还能再来一次。
+	if err := l.accounts.Update(linkCtx, tenantID, channelAccountID, map[string]any{"status": 0}); err != nil {
+		return fmt.Errorf("%w: 停用渠道账号 %d: %v", ErrPlatformAccountLink, channelAccountID, err)
 	}
 	return l.mappings.DeleteMapping(linkCtx, tenantID, platform, platformAccountID)
 }
