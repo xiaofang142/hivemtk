@@ -1,0 +1,240 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"hivemtk-user/internal/model"
+	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
+)
+
+const (
+	aiReplyRecoveryClaimLease = 2 * time.Minute
+	aiReplyRecoveryMaxBatch   = 100
+)
+
+var ErrAIReplyRecoveryStoreUnavailable = errors.New("ai reply recovery repository not initialized")
+
+type AIReplyRecoveryRepository struct {
+	database *gorm.DB
+}
+
+func NewAIReplyRecoveryRepository(database *gorm.DB) *AIReplyRecoveryRepository {
+	if database == nil {
+		database = _db.GetDB()
+	}
+	return &AIReplyRecoveryRepository{database: database}
+}
+
+func (r *AIReplyRecoveryRepository) ready() error {
+	if r == nil || r.database == nil {
+		return ErrAIReplyRecoveryStoreUnavailable
+	}
+	return nil
+}
+
+func aiReplyRecoveryTenantID(ctx context.Context) (uint, error) {
+	id, ok := tenant.FromContext(ctx)
+	if ok && id != 0 {
+		return id, nil
+	}
+	if tenant.IsMultiTenant() {
+		return 0, errors.New("ai reply recovery requires tenant context")
+	}
+	return tenant.DefaultTenantID, nil
+}
+
+func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIReplyRecovery) error {
+	if err := r.ready(); err != nil {
+		return err
+	}
+	if task == nil || task.ConversationID == "" {
+		return errors.New("ai reply recovery requires conversation id")
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	nextAttemptAt := task.NextAttemptAt
+	if nextAttemptAt.IsZero() {
+		nextAttemptAt = time.Now()
+	}
+	maxAttempts := task.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = model.AIReplyRecoveryDefaultMaxAttempts
+	}
+
+	return r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.AIReplyRecovery{}).
+			Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
+				tenantID, task.Platform, task.AccountID, task.ConversationID).
+			Where("status IN ?", []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry, model.AIReplyRecoveryRunning}).
+			Updates(map[string]any{
+				"next_attempt_at": gorm.Expr("LEAST(next_attempt_at, ?)", nextAttemptAt),
+				"origin_key":      task.OriginKey,
+				"reason":          task.Reason,
+				"revision":        gorm.Expr("revision + 1"),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected > 0 {
+			return nil
+		}
+		row := &model.AIReplyRecovery{
+			TenantID:       tenantID,
+			Platform:       task.Platform,
+			AccountID:      task.AccountID,
+			ConversationID: task.ConversationID,
+			OriginKey:      task.OriginKey,
+			Reason:         task.Reason,
+			Status:         model.AIReplyRecoveryPending,
+			MaxAttempts:    maxAttempts,
+			NextAttemptAt:  nextAttemptAt,
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "tenant_id"}, {Name: "platform"}, {Name: "account_id"}, {Name: "conversation_id"},
+			},
+			DoUpdates: clause.Assignments(map[string]any{
+				"origin_key": task.OriginKey,
+				"reason":     task.Reason,
+				"revision":   gorm.Expr("ai_reply_recovery.revision + 1"),
+				"status": gorm.Expr(
+					"CASE WHEN ai_reply_recovery.status IN (?, ?) THEN ? ELSE ai_reply_recovery.status END",
+					model.AIReplyRecoveryDelivered, model.AIReplyRecoveryExhausted, model.AIReplyRecoveryPending),
+				"attempts": gorm.Expr(
+					"CASE WHEN ai_reply_recovery.status IN (?, ?) THEN 0 ELSE ai_reply_recovery.attempts END",
+					model.AIReplyRecoveryDelivered, model.AIReplyRecoveryExhausted),
+				"max_attempts": gorm.Expr(
+					"CASE WHEN ai_reply_recovery.status IN (?, ?) THEN ? ELSE ai_reply_recovery.max_attempts END",
+					model.AIReplyRecoveryDelivered, model.AIReplyRecoveryExhausted, maxAttempts),
+				"next_attempt_at": gorm.Expr(
+					"CASE WHEN ai_reply_recovery.status IN (?, ?) THEN ? ELSE LEAST(ai_reply_recovery.next_attempt_at, ?) END",
+					model.AIReplyRecoveryDelivered, model.AIReplyRecoveryExhausted, nextAttemptAt, nextAttemptAt),
+				"last_error":   "",
+				"claim_token":  "",
+				"lease_until":  nil,
+				"delivered_at": nil,
+			}),
+		}).Create(row).Error
+	})
+}
+
+func (r *AIReplyRecoveryRepository) ReclaimExpired(ctx context.Context, now time.Time) (int64, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("tenant_id = ? AND status = ? AND lease_until IS NOT NULL AND lease_until < ?",
+			tenantID, model.AIReplyRecoveryRunning, now).
+		Updates(map[string]any{
+			"status":          model.AIReplyRecoveryRetry,
+			"claim_token":     "",
+			"lease_until":     nil,
+			"next_attempt_at": now,
+		})
+	return res.RowsAffected, res.Error
+}
+
+func (r *AIReplyRecoveryRepository) ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.AIReplyRecovery, error) {
+	if err := r.ready(); err != nil {
+		return nil, err
+	}
+	if lease <= 0 || lease > aiReplyRecoveryClaimLease {
+		return nil, errors.New("ai reply recovery lease out of range")
+	}
+	if limit <= 0 || limit > aiReplyRecoveryMaxBatch {
+		limit = aiReplyRecoveryMaxBatch
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := []model.AIReplyRecovery{}
+	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND status IN ? AND next_attempt_at <= ? AND attempts < max_attempts",
+			tenantID, []string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry}, now).
+			Order("next_attempt_at ASC, id ASC").Limit(limit).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Find(&rows).Error; err != nil {
+			return err
+		}
+		for i := range rows {
+			token := uuid.NewString()
+			leaseUntil := now.Add(lease)
+			res := tx.Model(&model.AIReplyRecovery{}).
+				Where("tenant_id = ? AND id = ? AND status IN ?", tenantID, rows[i].ID,
+					[]string{model.AIReplyRecoveryPending, model.AIReplyRecoveryRetry}).
+				Updates(map[string]any{
+					"status":      model.AIReplyRecoveryRunning,
+					"claim_token": token,
+					"lease_until": leaseUntil,
+					"attempts":    gorm.Expr("attempts + 1"),
+				})
+			if err := _db.EnsureAffected(res); err != nil {
+				return err
+			}
+			rows[i].Status = model.AIReplyRecoveryRunning
+			rows[i].ClaimToken = token
+			rows[i].LeaseUntil = &leaseUntil
+			rows[i].Attempts++
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (r *AIReplyRecoveryRepository) MarkDelivered(ctx context.Context, row *model.AIReplyRecovery, now time.Time) error {
+	if row == nil || row.ID == 0 || row.ClaimToken == "" {
+		return errors.New("ai reply recovery delivery requires a claimed row")
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	res := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND revision = ?",
+			tenantID, row.ID, model.AIReplyRecoveryRunning, row.ClaimToken, row.Revision).
+		Updates(map[string]any{
+			"status":       model.AIReplyRecoveryDelivered,
+			"delivered_at": now,
+			"claim_token":  "",
+			"lease_until":  nil,
+		})
+	return _db.EnsureAffected(res)
+}
+
+func (r *AIReplyRecoveryRepository) ScheduleRetry(ctx context.Context, row *model.AIReplyRecovery, nextAttemptAt time.Time, lastError string) error {
+	if row == nil || row.ID == 0 || row.ClaimToken == "" {
+		return errors.New("ai reply recovery retry requires a claimed row")
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	res := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("tenant_id = ? AND id = ? AND status = ? AND claim_token = ? AND revision = ?",
+			tenantID, row.ID, model.AIReplyRecoveryRunning, row.ClaimToken, row.Revision).
+		Updates(map[string]any{
+			"status":          gorm.Expr("CASE WHEN attempts >= max_attempts THEN ? ELSE ? END", model.AIReplyRecoveryExhausted, model.AIReplyRecoveryRetry),
+			"next_attempt_at": nextAttemptAt,
+			"last_error":      truncateForColumn(lastError, 4096),
+			"claim_token":     "",
+			"lease_until":     nil,
+		})
+	return _db.EnsureAffected(res)
+}

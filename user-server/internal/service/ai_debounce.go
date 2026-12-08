@@ -158,6 +158,14 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		return
 	}
 
+	s.scheduleAIReplyRecovery(tenant.BackgroundWithTenant(ctx), &model.AIReplyRecovery{
+		Platform:       event.Channel,
+		AccountID:      resolveAccountID(event),
+		ConversationID: event.ConversationID,
+		OriginKey:      sessionID,
+		Reason:         aiReplyRecoveryReasonDebounceWindow,
+	}, time.Duration(seconds+2)*time.Second)
+
 	latestContent := content
 	ordered := event.ClientSeq > 0
 	mergedEvent := *event

@@ -95,6 +95,8 @@ type InboxIngressService struct {
 
 	pendingOutbound *repository.DelayedOutboundRepository
 
+	replyRecovery AIReplyRecoveryRecorder
+
 	auditRepo *repository.ChannelEventAuditRepository
 
 	interactionRepo *repository.ChannelInteractionRepository

@@ -1,0 +1,184 @@
+package repository
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+)
+
+func aiReplyRecoveryTestTask(conversationID string, next time.Time) *model.AIReplyRecovery {
+	return &model.AIReplyRecovery{
+		Platform:       "douyin",
+		AccountID:      "acc-1",
+		ConversationID: conversationID,
+		OriginKey:      "origin-" + conversationID,
+		Reason:         "reply_semaphore_timeout",
+		NextAttemptAt:  next,
+	}
+}
+
+func TestAIReplyRecovery_EnqueueCoalescesByConversation(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-1", now.Add(time.Minute))); err != nil {
+		t.Fatalf("首次入队失败：%v", err)
+	}
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-1", now.Add(30*time.Second))); err != nil {
+		t.Fatalf("重复入队失败：%v", err)
+	}
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-1", now.Add(2*time.Minute))); err != nil {
+		t.Fatalf("延后入队失败：%v", err)
+	}
+
+	var rows []model.AIReplyRecovery
+	if err := database.WithContext(ctx).Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("同一会话只能有一行，实际 %d", len(rows))
+	}
+	if !rows[0].NextAttemptAt.Equal(now.Add(30 * time.Second)) {
+		t.Fatalf("下一次尝试必须取最早到期时间，实际 %s", rows[0].NextAttemptAt)
+	}
+}
+
+func TestAIReplyRecovery_ClaimLeaseAndReclaim(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-lease", now)); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("首次认领失败：%v %v", first, err)
+	}
+	if first[0].Status != model.AIReplyRecoveryRunning || first[0].Attempts != 1 || first[0].ClaimToken == "" || first[0].LeaseUntil == nil {
+		t.Fatalf("认领必须签发租约并计数：%+v", first[0])
+	}
+	if again, err := repo.ClaimDue(ctx, now, time.Minute, 10); err != nil || len(again) != 0 {
+		t.Fatalf("活租约不得重复认领：%v %v", again, err)
+	}
+	if n, err := repo.ReclaimExpired(ctx, now.Add(2*time.Minute)); err != nil || n != 1 {
+		t.Fatalf("过期租约必须回收：%d %v", n, err)
+	}
+	second, err := repo.ClaimDue(ctx, now.Add(2*time.Minute), time.Minute, 10)
+	if err != nil || len(second) != 1 || second[0].Attempts != 2 {
+		t.Fatalf("回收后必须可再次认领：%v %v", second, err)
+	}
+}
+
+func TestAIReplyRecovery_ScheduleRetryExhaustsAtMaxAttempts(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	task := aiReplyRecoveryTestTask("conv-exhaust", now)
+	task.MaxAttempts = 1
+	if err := repo.Enqueue(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("认领失败：%v %v", claimed, err)
+	}
+	if err := repo.ScheduleRetry(ctx, &claimed[0], now.Add(time.Minute), "仍然失败"); err != nil {
+		t.Fatal(err)
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("id = ?", claimed[0].ID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != model.AIReplyRecoveryExhausted {
+		t.Fatalf("达到最大次数必须转 exhausted，实际 %s", row.Status)
+	}
+	if again, err := repo.ClaimDue(ctx, now.Add(time.Hour), time.Minute, 10); err != nil || len(again) != 0 {
+		t.Fatalf("exhausted 行不得再被认领：%v %v", again, err)
+	}
+}
+
+func TestAIReplyRecovery_EnqueueRevivesExhaustedConversation(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	task := aiReplyRecoveryTestTask("conv-revive", now)
+	task.MaxAttempts = 1
+	if err := repo.Enqueue(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("认领失败：%v %v", claimed, err)
+	}
+	if err := repo.ScheduleRetry(ctx, &claimed[0], now.Add(time.Minute), "仍然失败"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-revive", now.Add(5*time.Minute))); err != nil {
+		t.Fatalf("新事件必须复活终态行：%v", err)
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("conversation_id = ?", "conv-revive").First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != model.AIReplyRecoveryPending || row.Attempts != 0 || row.ClaimToken != "" {
+		t.Fatalf("复活后必须回到 pending 且清零计数：%+v", row)
+	}
+}
+
+func TestAIReplyRecovery_EnqueueInvalidatesInflightClaim(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-race", now)); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("认领失败：%v %v", claimed, err)
+	}
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-race", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkDelivered(ctx, &claimed[0], now); err == nil {
+		t.Fatal("并发入队后，旧认领的终态写入必须因版本变化而失败")
+	}
+}
+
+func TestAIReplyRecovery_MarkDeliveredRequiresClaimToken(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-deliver", now)); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("认领失败：%v %v", claimed, err)
+	}
+	if err := repo.MarkDelivered(ctx, &claimed[0], now); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkDelivered(ctx, &claimed[0], now); err == nil {
+		t.Fatal("重复交付必须因租约失效而失败")
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("id = ?", claimed[0].ID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != model.AIReplyRecoveryDelivered || row.DeliveredAt == nil {
+		t.Fatalf("交付后必须为 delivered：%+v", row)
+	}
+}

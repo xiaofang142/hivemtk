@@ -563,6 +563,31 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 	return in
 }
 
+func (s *WebhookService) acquireReplySemaphore(ctx context.Context, timeout time.Duration, replyReason string, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) bool {
+	select {
+	case s.replySem <- struct{}{}:
+		return true
+	case <-time.After(timeout):
+		logger.Ctx(ctx).Error().
+			Str("channel", string(channel)).
+			Str("account_id", accountID).
+			Str("event_id", p.EventID).
+			Dur("timeout", timeout).
+			Int("sem_capacity", cap(s.replySem)).
+			Str("trigger_reason", replyReason).
+			Msg("[Webhook] runAIGeneration replySem 满 / 阻塞超时 — 已转持久补偿重试，避免 goroutine 堆积 OOM")
+		s.scheduleAIReplyRecovery(ctx, channel, accountID, hubMsg, aiReplyRecoveryReasonSemaphore)
+		return false
+	case <-ctx.Done():
+		logger.Ctx(ctx).Warn().
+			Str("channel", string(channel)).
+			Str("event_id", p.EventID).
+			Msg("[Webhook] runAIGeneration ctx 取消，已转持久补偿重试")
+		s.scheduleAIReplyRecovery(ctx, channel, accountID, hubMsg, aiReplyRecoveryReasonContextCancel)
+		return false
+	}
+}
+
 func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub, in *IncomingContext, agentCtx *AgentContext) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -610,23 +635,10 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 		timeout = opportunityReplySemTimeout
 		replyReason = "opportunity"
 	}
-	select {
-	case s.replySem <- struct{}{}:
-		defer func() { <-s.replySem }()
-	case <-time.After(timeout):
-		logger.Ctx(ctx).Error().
-			Str("channel", string(channel)).
-			Str("account_id", accountID).
-			Str("event_id", p.EventID).
-			Dur("timeout", timeout).
-			Int("sem_capacity", cap(s.replySem)).
-			Str("trigger_reason", replyReason).
-			Msg("[Webhook] runAIGeneration replySem 满 / 阻塞超时 — 跳过本轮 AI 推理，避免 goroutine 堆积 OOM；依赖下轮 inbound 重试")
-		return
-	case <-ctx.Done():
-		logger.Ctx(ctx).Warn().Str("channel", string(channel)).Str("event_id", p.EventID).Msg("[Webhook] runAIGeneration ctx 取消，跳过")
+	if !s.acquireReplySemaphore(ctx, timeout, replyReason, channel, accountID, p, hubMsg) {
 		return
 	}
+	defer func() { <-s.replySem }()
 	ctx, agentCtx, allowed = s.verifyReplyAgent(ctx, channel, accountID, p, hubMsg, agentCtx.AgentID)
 	if !allowed {
 		return
