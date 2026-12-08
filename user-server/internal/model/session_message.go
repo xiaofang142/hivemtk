@@ -15,7 +15,7 @@ type SessionMessage struct {
 	CardType      RichCardType `gorm:"type:varchar(20)" json:"card_type"`
 	MediaURL      string       `gorm:"type:varchar(500)" json:"media_url"`
 	SenderType    string       `gorm:"type:varchar(20);not null" json:"sender_type"`
-	SenderID      string       `gorm:"type:varchar(50)" json:"sender_id"`
+	SenderID      string       `gorm:"type:varchar(128)" json:"sender_id"`
 	SenderName    string       `gorm:"type:varchar(100)" json:"sender_name"`
 	SenderAvatar  string       `gorm:"type:varchar(500)" json:"sender_avatar"`
 	AIConfidence  float64      `gorm:"type:decimal(5,2)" json:"ai_confidence"`

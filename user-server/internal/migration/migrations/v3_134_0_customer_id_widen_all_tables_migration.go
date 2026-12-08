@@ -64,6 +64,17 @@ func (m *CustomerIDWidenAllTablesMigration) Up(ctx context.Context) error {
 			return fmt.Errorf("加宽 %s.customer_id 失败: %w", table, err)
 		}
 	}
+	// sender_id 也装抖音 sec_uid：session_messages / unified_messages 是 varchar(50)，
+	// 比 customer_id 还窄，写不进去时回执落库整体失败，AI 回复同样出不来。
+	for _, table := range []string{"session_messages", "unified_messages"} {
+		if !db.Migrator().HasTable(table) || !db.Migrator().HasColumn(table, "sender_id") {
+			continue
+		}
+		stmt := fmt.Sprintf(`ALTER TABLE "public".%s ALTER COLUMN sender_id TYPE varchar(128)`, quoteIdent(table))
+		if err := db.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("加宽 %s.sender_id 失败: %w", table, err)
+		}
+	}
 	return nil
 }
 
