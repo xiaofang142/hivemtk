@@ -46,6 +46,8 @@ const (
 
 	InboxReplyWindow = 5 * time.Minute
 
+	InboxAnalysisWindow = 7 * 24 * time.Hour
+
 	InboxBackfillFutureTolerance = 5 * time.Second
 
 	InboxAIProcessingKey = "hivemtk:ai_processing:"

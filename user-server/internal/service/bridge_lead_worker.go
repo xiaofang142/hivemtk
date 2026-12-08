@@ -83,7 +83,7 @@ func (w *BridgeLeadWorker) RunTenant(ctx context.Context) (int64, error) {
 	hub, err := w.repo.LoadHub(ctx, task)
 	if err != nil {
 		status, reason = model.BridgeLeadUnknown, "scope_unconfirmed"
-	} else if hub.SentAt.IsZero() || hub.SentAt.Before(time.Now().Add(-InboxReplyWindow)) || hub.SentAt.After(time.Now().Add(InboxBackfillFutureTolerance)) {
+	} else if hub.SentAt.IsZero() || hub.SentAt.Before(time.Now().Add(-InboxAnalysisWindow)) || hub.SentAt.After(time.Now().Add(InboxBackfillFutureTolerance)) {
 		status, reason = model.BridgeLeadSkipped, "stale_input"
 	} else {
 		processCtx, cancel := context.WithTimeout(ctx, 20*time.Second)

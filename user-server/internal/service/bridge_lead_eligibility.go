@@ -18,7 +18,7 @@ func bridgeLeadEventEligible(event *model.MessageEvent, accountID string, notice
 		event.SenderID == "" || event.ConversationID == "" || accountID == "" || accountID == "default" {
 		return false
 	}
-	if event.Timestamp.IsZero() || event.Timestamp.Before(now.Add(-InboxReplyWindow)) || event.Timestamp.After(now.Add(InboxBackfillFutureTolerance)) {
+	if event.Timestamp.IsZero() || event.Timestamp.Before(now.Add(-InboxAnalysisWindow)) || event.Timestamp.After(now.Add(InboxBackfillFutureTolerance)) {
 		return false
 	}
 	return true

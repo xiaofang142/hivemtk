@@ -383,7 +383,7 @@ func (s *InboxIngressService) markTrustedLeadAnalysis(ctx context.Context, event
 		}
 	}
 	occurredAt := event.OccurredAt
-	if occurredAt.IsZero() || occurredAt.Before(now.Add(-InboxReplyWindow)) || occurredAt.After(now.Add(InboxBackfillFutureTolerance)) {
+	if occurredAt.IsZero() || occurredAt.Before(now.Add(-InboxAnalysisWindow)) || occurredAt.After(now.Add(InboxBackfillFutureTolerance)) {
 		return
 	}
 	decision, err := s.leadDiscoverySvc.messageGate().Decide(ctx,
