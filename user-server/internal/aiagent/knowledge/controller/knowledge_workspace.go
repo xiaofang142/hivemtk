@@ -562,6 +562,9 @@ func (ctrl *KnowledgeWorkspaceController) ListOpenAPISources(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	for i := range sources {
+		sources[i].AuthConfig = ctrl.openapiService.AuthConfigForResponse(sources[i].AuthConfig)
+	}
 	response.Success(c, gin.H{"items": sources, "total": len(sources)}, "获取成功")
 }
 
@@ -603,6 +606,9 @@ func (ctrl *KnowledgeWorkspaceController) GetOpenAPISource(c *gin.Context) {
 	if err != nil {
 		response.Error(c, http.StatusNotFound, err.Error())
 		return
+	}
+	if src != nil {
+		src.AuthConfig = ctrl.openapiService.AuthConfigForResponse(src.AuthConfig)
 	}
 	response.Success(c, src, "获取成功")
 }

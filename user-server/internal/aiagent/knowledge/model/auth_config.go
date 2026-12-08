@@ -143,10 +143,9 @@ func transformAuthConfigNode(node any, sensitive bool, fn func(string) (string, 
 	return node, false
 }
 
-// AuthConfigForResponse 返回可下发给客户端的 auth_config（已是解密后的明文 JSON）。
-//
-// 解析失败时返回 "{}" 而不是原文，避免把非 JSON 的历史脏值原样回显。
-func AuthConfigForResponse(raw string) string {
+// NormalizeJSONObject 校验 raw 是否为合法 JSON 对象；非法或空值时收敛成 "{}"，
+// 避免把非 JSON 的历史脏值原样回显。
+func NormalizeJSONObject(raw string) string {
 	if raw == "" {
 		return ""
 	}

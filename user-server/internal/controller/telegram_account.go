@@ -61,6 +61,7 @@ type telegramAccountVO struct {
 	AccountName    string     `json:"account_name"`
 	BotUsername    string     `json:"bot_username"`
 	BotToken       string     `json:"bot_token"`
+	WebhookSecret  string     `json:"webhook_secret"`
 	WebhookURL     string     `json:"webhook_url"`
 	WebhookEnabled bool       `json:"webhook_enabled"`
 	AIAgentEnabled bool       `json:"ai_agent_enabled"`
@@ -78,6 +79,7 @@ func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
 		AccountName:    acc.AccountName,
 		BotUsername:    acc.BotUsername,
 		BotToken:       acc.BotToken,
+		WebhookSecret:  acc.WebhookSecret,
 		WebhookURL:     acc.WebhookURL,
 		WebhookEnabled: acc.WebhookEnabled,
 		AIAgentEnabled: acc.AIAgentEnabled,

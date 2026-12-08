@@ -27,4 +27,5 @@ type OpenAPISourcePort interface {
 	ToggleEnabled(ctx context.Context, productID string, id int64, enabled bool) error
 	SyncSource(ctx context.Context, productID string, sourceID int64) (*OpenAPISyncResult, error)
 	TestConnection(ctx context.Context, src *knowledgemodel.KnowledgeOpenAPISource) (map[string]any, error)
+	AuthConfigForResponse(raw string) string
 }

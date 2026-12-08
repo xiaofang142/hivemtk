@@ -561,7 +561,15 @@ func (s *OpenAPIService) encryptAuthConfig(_ context.Context, src *model.Knowled
 	return nil
 }
 
-// decryptAuthConfig 返回解密后的 auth_config（仅用于内部发起请求，绝不回给客户端）。
+// AuthConfigForResponse 把库中 auth_config 解密后交给管理面回显。
+//
+// 与 buildRequest 内部那次解密的区别：这条只用于出参，绝不回喂给 buildRequest
+// （那里会再解一次密文，明文传进去会被当成已解密而原样使用）。
+func (s *OpenAPIService) AuthConfigForResponse(raw string) string {
+	return decryptAuthConfig(raw)
+}
+
+// decryptAuthConfig 返回解密后的 auth_config。
 // 只处理疑似凭据字段中的 enc:v1 密文；解密失败的字段保留密文，交由认证失败路径
 // 统一收敛（fail-closed，绝不把密文当明文使用）。
 func decryptAuthConfig(raw string) string {

@@ -117,7 +117,7 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 		}
 	}
 
-	responseBody := model.AuthConfigForResponse(decrypted)
+	responseBody := model.NormalizeJSONObject(decrypted)
 	for name, secret := range plain {
 		if !strings.Contains(responseBody, secret) {
 			t.Errorf("%s 出参应回明文便于核对: %s", name, responseBody)

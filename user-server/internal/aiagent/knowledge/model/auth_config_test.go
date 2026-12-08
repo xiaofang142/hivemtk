@@ -4,8 +4,8 @@ import (
 	"testing"
 )
 
-// AuthConfigForResponse 把合法 JSON 原样下发，非法 JSON 收敛成 "{}"。
-func TestAuthConfigForResponseKeepsCredentialsForAdminReview(t *testing.T) {
+// NormalizeJSONObject 把合法 JSON 原样下发，非法 JSON 收敛成 "{}"。
+func TestNormalizeJSONObjectKeepsCredentialsForAdminReview(t *testing.T) {
 	raw := `{
 		"access_token": "access-token-value-123456",
 		"api_key": "api-key-value-123456",
@@ -26,17 +26,17 @@ func TestAuthConfigForResponseKeepsCredentialsForAdminReview(t *testing.T) {
 		"key_id": "key-id-123"
 	}`
 
-	got := AuthConfigForResponse(raw)
+	got := NormalizeJSONObject(raw)
 	if got != raw {
 		t.Fatalf("合法 JSON 应原样下发便于二次打开核对，实际 %q", got)
 	}
 }
 
-func TestAuthConfigForResponseInvalidJSONReturnsEmptyObject(t *testing.T) {
-	if got := AuthConfigForResponse("{not-json"); got != "{}" {
+func TestNormalizeJSONObjectInvalidJSONReturnsEmptyObject(t *testing.T) {
+	if got := NormalizeJSONObject("{not-json"); got != "{}" {
 		t.Errorf("非法 JSON 应返回 {}，实际 %q", got)
 	}
-	if got := AuthConfigForResponse(""); got != "" {
+	if got := NormalizeJSONObject(""); got != "" {
 		t.Errorf("空串应原样返回，实际 %q", got)
 	}
 }

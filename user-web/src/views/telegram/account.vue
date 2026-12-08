@@ -451,8 +451,8 @@
           </el-form-item>
           <el-form-item label="Webhook Secret">
             <el-input
-              :model-value="accountForm.webhook_secret ? '*** (已隐藏)' : '(后端自动生成)'"
-              disabled
+              v-model="accountForm.webhook_secret"
+              :placeholder="accountForm.webhook_secret ? '' : '(后端自动生成)'"
             />
           </el-form-item>
           <el-form-item label="Webhook 状态">
@@ -738,12 +738,15 @@ const submitForm = () => {
     try {
       let payload
       if (accountForm.id) {
-        // Update：只传需要改的字段；webhook_secret 留空=保留原值
+        // Update：只传需要改的字段；留空=保留原值
         payload = {
           account_name: accountForm.account_name
         }
         if (accountForm.bot_token) {
           payload.bot_token = accountForm.bot_token
+        }
+        if (accountForm.webhook_secret) {
+          payload.webhook_secret = accountForm.webhook_secret
         }
         // webhook_enabled / ai_agent_enabled / status 由后端自动管理，
         // 编辑对话框不允许修改这些字段，所以 Update 时不传它们

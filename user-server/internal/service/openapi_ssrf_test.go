@@ -155,8 +155,8 @@ func TestOpenAPITestConnectionCapsBodyAndNeverEchoesIt(t *testing.T) {
 	}
 }
 
-// TestOpenAPIAuthConfigEncryptedAndMasked 凭据加密落库、解密仅内部使用、出参掩码。
-func TestOpenAPIAuthConfigEncryptedAndMasked(t *testing.T) {
+// TestOpenAPIAuthConfigEncryptedAtRestPlaintextOnResponse 凭据加密落库，管理面出参解密回明文。
+func TestOpenAPIAuthConfigEncryptedAtRestPlaintextOnResponse(t *testing.T) {
 	secrets.ResetForTest()
 	t.Cleanup(secrets.ResetForTest)
 	t.Setenv("MASTER_KEY", strings.Repeat("k", 32))
@@ -185,8 +185,8 @@ func TestOpenAPIAuthConfigEncryptedAndMasked(t *testing.T) {
 	if !strings.Contains(plain, token) {
 		t.Errorf("内部解密后应能取回明文 token，实际 %q", plain)
 	}
-	responseBody := model.AuthConfigForResponse(plain)
+	responseBody := svc.AuthConfigForResponse(src.AuthConfig)
 	if !strings.Contains(responseBody, token) {
-		t.Errorf("出参应回明文便于核对: %s", responseBody)
+		t.Errorf("管理面出参应解密回明文便于核对，实际: %s", responseBody)
 	}
 }

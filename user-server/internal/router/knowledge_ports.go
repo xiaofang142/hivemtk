@@ -21,6 +21,10 @@ func (a *openAPISourceAdapter) CreateSource(ctx context.Context, src *knowledgem
 	return a.svc.CreateSource(ctx, src)
 }
 
+func (a *openAPISourceAdapter) AuthConfigForResponse(raw string) string {
+	return a.svc.AuthConfigForResponse(raw)
+}
+
 func (a *openAPISourceAdapter) GetSource(ctx context.Context, productID string, id int64) (*knowledgemodel.KnowledgeOpenAPISource, error) {
 	return a.svc.GetSource(ctx, productID, id)
 }

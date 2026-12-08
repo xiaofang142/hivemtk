@@ -69,6 +69,7 @@ type qqAccountVO struct {
 	AccountName       string     `json:"account_name"`
 	AppID             string     `json:"app_id"`
 	AppSecret         string     `json:"app_secret"`
+	WebhookSecret     string     `json:"webhook_secret"`
 	WebhookURL        string     `json:"webhook_url"`
 	WebhookURLSuggest string     `json:"webhook_url_suggested"`
 	WebhookEnabled    bool       `json:"webhook_enabled"`
@@ -87,6 +88,7 @@ func toQQAccountVO(ctx context.Context, acc *model.QQAccount) qqAccountVO {
 		AccountName:       acc.AccountName,
 		AppID:             acc.AppID,
 		AppSecret:         acc.AppSecret,
+		WebhookSecret:     acc.WebhookSecret,
 		WebhookURL:        acc.WebhookURL,
 		WebhookURLSuggest: service.SuggestQQWebhookURL(ctx, acc.ID),
 		WebhookEnabled:    acc.WebhookEnabled,
