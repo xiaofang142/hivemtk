@@ -283,13 +283,25 @@ func TestRetentionSeeds_MatchSpecsParity(t *testing.T) {
 		"trace_events_days":               "30",
 		"platform_llm_usage_records_days": "180",
 		"operation_logs_days":             "90",
+		"message_retention_enabled":       "false",
+		"message_retention_dry_run":       "true",
+		"message_hub_days":                "365",
+		"session_messages_days":           "365",
+		"inbox_conversations_days":        "365",
+		"webhook_events_days":             "30",
+		"retention_archives_days":         "90",
 	}
+	wantType := map[string]string{"message_retention_enabled": "bool", "message_retention_dry_run": "bool"}
 	got := map[string]string{}
 	for _, d := range DefaultParamDefs() {
 		if d.Group == "retention" {
 			got[d.Key] = d.DefaultValue
-			if d.ValueType != "int" {
-				t.Errorf("retention.%s ValueType = %q, want int", d.Key, d.ValueType)
+			expectedType := "int"
+			if wantType[d.Key] != "" {
+				expectedType = wantType[d.Key]
+			}
+			if d.ValueType != expectedType {
+				t.Errorf("retention.%s ValueType = %q, want %s", d.Key, d.ValueType, expectedType)
 			}
 		}
 	}

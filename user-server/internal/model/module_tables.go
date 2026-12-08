@@ -26,7 +26,7 @@ var coreOwnedTables = []string{
 	"system_users", "user_mfa", "login_events", "password_history",
 	"password_reset_tokens", "sso_identities", "role_menu_permissions",
 	"security_audits", "security_audit_items", "security_alerts",
-	"operation_logs", "user_blacklist",
+	"operation_logs", "user_blacklist", "retention_archives",
 	// R39 面板模板（仪表盘模板）：管理面板的展示配置，随基座常在，不属可售模块
 	"dashboard_templates",
 	// 告警规则：阈值/静默/通知策略，属系统基座而非某个业务模块

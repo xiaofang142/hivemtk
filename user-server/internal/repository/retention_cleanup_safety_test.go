@@ -51,6 +51,7 @@ func retentionSafetyModels() []retentionSafetyModelCase {
 		{"trace_events", model.TraceEvent{}, &model.TraceEvent{}, (*model.TraceEvent)(nil), "timestamp"},
 		{"platform_llm_usage_records", model.PlatformLLMUsageRecord{}, &model.PlatformLLMUsageRecord{}, (*model.PlatformLLMUsageRecord)(nil), "created_at"},
 		{"operation_logs", model.OperationLog{}, &model.OperationLog{}, (*model.OperationLog)(nil), "created_at"},
+		{"retention_archives", model.RetentionArchive{}, &model.RetentionArchive{}, (*model.RetentionArchive)(nil), "archived_at"},
 	}
 }
 

@@ -54,6 +54,8 @@ func (r *RetentionCleanupRepo) DeleteBeforeBatch(ctx context.Context, m any, tim
 		model.OperationLog, *model.OperationLog:
 	case model.TraceEvent, *model.TraceEvent:
 		allowedTimeCol = "timestamp"
+	case model.RetentionArchive, *model.RetentionArchive:
+		allowedTimeCol = "archived_at"
 	default:
 		return 0, errors.New("retention: model is not approved for cleanup")
 	}

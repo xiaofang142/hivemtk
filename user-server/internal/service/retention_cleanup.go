@@ -18,11 +18,16 @@ type RetentionSpec struct {
 	Days                      func(ctx context.Context) int
 	DefaultDays               int
 	AutomaticDeletionApproved bool
+	Enabled                   func(ctx context.Context) bool
+	DryRun                    func(ctx context.Context) bool
+	Count                     func(ctx context.Context, cutoff time.Time) (int64, error)
+	Delete                    func(ctx context.Context, cutoff time.Time, batchLimit int) (int64, error)
 }
 
 type RetentionTableResult struct {
 	Table   string
 	Deleted int64
+	Matched int64
 	Skipped string
 	Err     error
 }
@@ -70,9 +75,18 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 		res.Skipped = "未获明确业务准删契约，保留历史记录"
 		return res
 	}
+	if c.repo == nil && spec.Delete == nil {
+		res.Skipped = "spec 缺删除实现，跳过"
+		return res
+	}
 	_, err := tenant.Fanout(ctx, nil, func(tenantCtx context.Context, tenantID uint) (total int64, tenantErr error) {
+		dryRun := false
 		defer func() {
-			res.Deleted += total
+			if dryRun {
+				res.Matched += total
+			} else {
+				res.Deleted += total
+			}
 			if tenantErr != nil {
 				res.Err = errors.Join(res.Err, fmt.Errorf("retention %s tenant %d: %w", spec.Table, tenantID, tenantErr))
 			}
@@ -84,6 +98,11 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 		if tenantID == 0 || !bound || boundTenantID != tenantID || tenant.IsSystemScope(tenantCtx) {
 			return 0, fmt.Errorf("retention %s requires an isolated tenant context", spec.Table)
 		}
+		if spec.Enabled != nil && !spec.Enabled(tenantCtx) {
+			res.Skipped = "按租户关闭"
+			return 0, nil
+		}
+		dryRun = spec.DryRun != nil && spec.DryRun(tenantCtx)
 		days := spec.Days(tenantCtx)
 		if days <= 0 {
 			days = spec.DefaultDays
@@ -94,11 +113,23 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 				spec.Table, tenantID, days)
 		}
 		cutoff := c.nowFn().AddDate(0, 0, -days)
+		if dryRun {
+			if spec.Count == nil {
+				return 0, errors.New("retention: dry-run requires a counter")
+			}
+			return spec.Count(tenantCtx, cutoff)
+		}
 		for {
 			if err := tenantCtx.Err(); err != nil {
 				return total, err
 			}
-			n, derr := c.repo.DeleteBeforeBatch(tenantCtx, spec.Model, spec.TimeCol, cutoff, c.batchLimit)
+			var n int64
+			var derr error
+			if spec.Delete != nil {
+				n, derr = spec.Delete(tenantCtx, cutoff, c.batchLimit)
+			} else {
+				n, derr = c.repo.DeleteBeforeBatch(tenantCtx, spec.Model, spec.TimeCol, cutoff, c.batchLimit)
+			}
 			if derr != nil {
 				return total, derr
 			}
@@ -112,6 +143,9 @@ func (c *RetentionCleaner) cleanOne(ctx context.Context, spec RetentionSpec) Ret
 	res.Err = errors.Join(res.Err, err)
 	if res.Deleted > 0 {
 		logger.Infof("[retention_cleanup] %s 按租户保留窗口删除 %d 行", spec.Table, res.Deleted)
+	}
+	if res.Matched > 0 {
+		logger.Infof("[retention_cleanup] %s dry-run 命中 %d 行（未删除）", spec.Table, res.Matched)
 	}
 	return res
 }

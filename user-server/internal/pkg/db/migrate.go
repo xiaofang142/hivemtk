@@ -213,6 +213,7 @@ func allModels() []any {
 		&model.CustomerEvent{},
 		&model.UserTag{},
 		&model.OperationLog{},
+		&model.RetentionArchive{},
 		&opsmodel.ABExperiment{},
 		&opsmodel.ABVariant{},
 		&opsmodel.ABConversionEvent{},
