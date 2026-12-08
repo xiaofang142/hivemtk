@@ -252,7 +252,7 @@
               测试
             </el-button>
             <el-button
-              v-if="permissionStore.isAdmin"
+              v-if="permissionStore.isAdmin && !isLeadMiningAgent(row)"
               link
               type="danger"
               size="small"
@@ -478,6 +478,8 @@ const typeMap = {
 };
 
 const getTypeLabel = (type) => typeMap[type] || type || '-'
+
+const isLeadMiningAgent = (row) => row?.agent_type === 'lead_mining'
 
 const getTypeTagType = (type) => {
   if (type === 'sales') return 'success'

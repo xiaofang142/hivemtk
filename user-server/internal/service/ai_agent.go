@@ -168,6 +168,11 @@ func (s *AIAgentService) List(ctx context.Context, agentType string, status int,
 	return s.repo.List(ctx, agentType, status, keyword)
 }
 
+// ListExcludingType 列表查询，排除指定子类型
+func (s *AIAgentService) ListExcludingType(ctx context.Context, excludedType string, status int, keyword string) ([]*model.AIAgent, error) {
+	return s.repo.ListExcludingType(ctx, excludedType, status, keyword)
+}
+
 // ListEnabled 获取所有启用的智能体（供下拉选择）
 func (s *AIAgentService) ListEnabled(ctx context.Context) ([]*model.AIAgent, error) {
 	return s.repo.ListEnabled(ctx)
@@ -220,6 +225,10 @@ func (s *AIAgentService) UpdateStatus(ctx context.Context, id uint, status int) 
 // 业务约束：若智能体被渠道绑定或客服挂载引用，应先解绑
 func (s *AIAgentService) Delete(ctx context.Context, id uint) error {
 
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
 	bindings, err := s.repo.CountChannelBindingsByAgent(ctx, id)
 	if err != nil {
 		return err
@@ -233,6 +242,13 @@ func (s *AIAgentService) Delete(ctx context.Context, id uint) error {
 	}
 	if mounts > 0 {
 		return fmt.Errorf("智能体被 %d 个客服座席挂载，请先解挂", mounts)
+	}
+	if strings.EqualFold(existing.AgentType, string(model.AgentTypeLeadMining)) {
+		if err := s.repo.DeleteLeadMiningAgent(ctx, id); err != nil {
+			return err
+		}
+		s.invalidateCache(id)
+		return nil
 	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err

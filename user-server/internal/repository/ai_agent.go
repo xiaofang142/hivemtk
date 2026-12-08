@@ -71,19 +71,36 @@ func (r *AIAgentRepository) GetByCode(ctx context.Context, code string) (*model.
 	return &a, nil
 }
 
-// List 列表查询（支持类型/状态/关键字筛选）
-func (r *AIAgentRepository) List(ctx context.Context, agentType string, status int, keyword string) ([]*model.AIAgent, error) {
+func (r *AIAgentRepository) listFiltered(ctx context.Context, status int, keyword string) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.AIAgent{}).
 		Where("tenant_id = ?", tenant.WriteTenantID(ctx))
-	if agentType != "" {
-		q = q.Where("agent_type = ?", agentType)
-	}
 	if status >= 0 {
 		q = q.Where("status = ?", status)
 	}
 	if keyword != "" {
 		like := "%" + keyword + "%"
 		q = q.Where("name LIKE ? OR agent_code LIKE ? OR description LIKE ?", like, like, like)
+	}
+	return q
+}
+
+// List 列表查询（支持类型/状态/关键字筛选）
+func (r *AIAgentRepository) List(ctx context.Context, agentType string, status int, keyword string) ([]*model.AIAgent, error) {
+	q := r.listFiltered(ctx, status, keyword)
+	if agentType != "" {
+		q = q.Where("agent_type = ?", agentType)
+	}
+	var list []*model.AIAgent
+	if err := q.Order("id DESC").Limit(aiAgentListLimit).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *AIAgentRepository) ListExcludingType(ctx context.Context, excludedType string, status int, keyword string) ([]*model.AIAgent, error) {
+	q := r.listFiltered(ctx, status, keyword)
+	if excludedType != "" {
+		q = q.Where("agent_type <> ?", excludedType)
 	}
 	var list []*model.AIAgent
 	if err := q.Order("id DESC").Limit(aiAgentListLimit).Find(&list).Error; err != nil {
@@ -179,6 +196,24 @@ func (r *AIAgentRepository) Delete(ctx context.Context, id uint) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+func (r *AIAgentRepository) DeleteLeadMiningAgent(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tenant_id = ? AND scope = ? AND scope_id = ?",
+			tenant.WriteTenantID(ctx), "agent", id).
+			Delete(&model.LeadMiningRule{}).Error; err != nil {
+			return err
+		}
+		result := tx.Delete(&model.AIAgent{}, id)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 // ChannelAgentBindingRepository 渠道绑定仓库

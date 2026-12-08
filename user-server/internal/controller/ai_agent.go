@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hivemtk-user/internal/config"
 	bizerr "hivemtk-user/internal/domain/errors"
@@ -74,7 +75,7 @@ func (ctrl *AIAgentController) List(c *gin.Context) {
 			status = v
 		}
 	}
-	list, err := ctrl.svc.List(c.Request.Context(), agentType, status, keyword)
+	list, err := ctrl.listAgentsForGeneralPage(c, agentType, status, keyword)
 	if err != nil {
 		response.ErrorFromDB(c, err, "查询失败")
 		return
@@ -82,6 +83,13 @@ func (ctrl *AIAgentController) List(c *gin.Context) {
 	// S026-03：llm_provider_config.api_key 不出网。
 	list = model.SanitizeAIAgentsForResponse(list)
 	response.SuccessWithList(c, list, int64(len(list)))
+}
+
+func (ctrl *AIAgentController) listAgentsForGeneralPage(c *gin.Context, agentType string, status int, keyword string) ([]*model.AIAgent, error) {
+	if strings.TrimSpace(agentType) != "" {
+		return ctrl.svc.List(c.Request.Context(), agentType, status, keyword)
+	}
+	return ctrl.svc.ListExcludingType(c.Request.Context(), string(model.AgentTypeLeadMining), status, keyword)
 }
 
 // FindByCode 精确恢复创建身份；不存在与读取失败保持不同响应。
