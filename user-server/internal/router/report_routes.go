@@ -1,6 +1,5 @@
 // report_routes.go LLM 观测报表路由（T3）。
 //
-// 设计文档：docs/architecture/design/T3-observability-reports.md
 // 读侧走 auth 组（登录态），租户维度由 GORM 隔离 callback 强制（表带 tenant_id 列）。
 // 聚合定时任务：每 5 分钟增量（窗口 10 分钟覆盖乱序），每天 00:10 重算前一天；
 // advisory lock + 幂等 upsert 保证多实例安全。

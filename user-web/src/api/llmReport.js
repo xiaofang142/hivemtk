@@ -1,6 +1,5 @@
 import { http } from '@/utils/request';
 
-// LLM 观测报表 API（T3，见 user-server/docs/architecture/design/T3-observability-reports.md）
 const LlmReportApi = {
   // 总览 KPI：from/to(YYYY-MM-DD)、channel、source
   getOverview(params) {

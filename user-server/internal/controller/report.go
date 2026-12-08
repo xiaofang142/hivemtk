@@ -1,6 +1,5 @@
 // report_controller.go LLM 观测报表控制器（T3，五层 L2）。
 //
-// 设计文档：docs/architecture/design/T3-observability-reports.md
 // 端点：
 //
 //	GET /api/reports/llm/overview     总览 KPI（含环比）

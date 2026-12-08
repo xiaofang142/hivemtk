@@ -1,7 +1,5 @@
 // Package model LLM 用量日聚合表（T3 观测报表）。
 //
-// 设计文档：docs/architecture/design/T3-observability-reports.md
-//
 // 读侧：报表 API / 看板默认读本表（天粒度），当日未聚合数据由 API 实时查
 // llm_routing_logs 兜底；写入侧：聚合任务增量 upsert（冲突目标 = 迁移建的
 // uk_llm_usage_daily_dims 复合唯一索引，列序严格一致——42P10 教训）。

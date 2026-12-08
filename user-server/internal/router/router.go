@@ -860,7 +860,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupSupportMetricsRoutes(auth, gormDB)
 
-		// T3 观测报表：读侧 + 聚合定时任务（docs/architecture/design/T3-observability-reports.md）
+		// T3 观测报表：读侧 + 聚合定时任务
 		SetupReportRoutes(auth, gormDB)
 
 		// 消息旅程监测：接入 → 总线 → 自动回复 → 线索总结 → 通知，五段统一读数。

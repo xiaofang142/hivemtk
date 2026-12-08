@@ -1,6 +1,5 @@
 // Package service 报表服务（T3 观测报表）。
 //
-// 设计文档：docs/architecture/design/T3-observability-reports.md
 // 数据流：llm_routing_logs（明细）→ llm_usage_daily（日聚合）→ 报表 API；
 // 平台模型成本以 platform_llm_usage_records（真分列计价）为准，
 // llm_routing_logs 的 splitCost 假拆分口径只用于延迟/错误聚合。

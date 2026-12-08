@@ -7,7 +7,6 @@
 //   - 读侧口径：分位计算（P50/P95 只在明细侧精确）、当日实时兜底、错误类聚合 + 失败明细分页。
 //
 // service 侧从此只剩编排与日志：它拿到的是行结构体，不是查询链。
-// 设计文档：docs/architecture/design/T3-observability-reports.md
 package repository
 
 import (
