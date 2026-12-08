@@ -128,7 +128,7 @@ func TestFallbackNilDB(t *testing.T) {
 //
 // 它不验行为，只钉一件事：新增或删除参数定义时必须有人看见。seed 用例比较的是
 // 库内行数与定义条数，两边一起少仍会通过；因此这里保留一个需要手动修改的数值。
-const defaultParamDefsWant = 292
+const defaultParamDefsWant = 294
 
 func TestBridgeAIDebounce_UnconfiguredFallbackMatchesSeed(t *testing.T) {
 	globalConfigParamMu.RLock()

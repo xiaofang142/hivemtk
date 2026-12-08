@@ -8,17 +8,18 @@ import (
 type DashboardScreen struct {
 	TenantID uint `gorm:"not null;default:1;index" json:"tenant_id"`
 
-	ID        uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Name      string    `gorm:"type:varchar(100);not null" json:"name"`
-	Code      string    `gorm:"type:varchar(50);unique" json:"code"`
-	Layout    string    `json:"layout"`
-	Widgets   string    `json:"widgets"`
-	Theme     string    `gorm:"type:varchar(20);default:'dark'" json:"theme"`
-	IsPublic  bool      `gorm:"default:false" json:"is_public"`
-	ViewCount int       `gorm:"default:0" json:"view_count"`
-	CreatedBy uint      `json:"created_by"`
-	CreatedAt time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+	ID             uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	Name           string     `gorm:"type:varchar(100);not null" json:"name"`
+	Code           string     `gorm:"type:varchar(50);unique" json:"code"`
+	Layout         string     `json:"layout"`
+	Widgets        string     `json:"widgets"`
+	Theme          string     `gorm:"type:varchar(20);default:'dark'" json:"theme"`
+	IsPublic       bool       `gorm:"default:false" json:"is_public"`
+	ViewCount      int        `gorm:"default:0" json:"view_count"`
+	ShareExpiresAt *time.Time `json:"share_expires_at"`
+	CreatedBy      uint       `json:"created_by"`
+	CreatedAt      time.Time  `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt      time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
 }
 
 // TableName 指定表名

@@ -33,6 +33,10 @@ func TestDashboardsRouteTreeNoConflict(t *testing.T) {
 	g.GET("/dashboards/list", func(c *gin.Context) { c.String(200, "list-alias") })
 	g.GET("/dashboards/:id", func(c *gin.Context) { c.String(200, "byid:"+c.Param("id")) })
 	g.GET("/dashboards/:id/data", func(c *gin.Context) { c.String(200, "byid-data:"+c.Param("id")) })
+	g.GET("/dashboards/public/:code", func(c *gin.Context) { c.String(200, "public:"+c.Param("code")) })
+	g.PUT("/dashboards/:id", func(c *gin.Context) { c.String(200, "update:"+c.Param("id")) })
+	g.PUT("/dashboards/:id/share", func(c *gin.Context) { c.String(200, "share-update:"+c.Param("id")) })
+	g.DELETE("/dashboards/:id/share", func(c *gin.Context) { c.String(200, "share-revoke:"+c.Param("id")) })
 
 	// 本轮新接的面（service_routes.go setupSSEDashboardRoutes）
 	g.GET("/dashboards/stream", func(c *gin.Context) { c.String(200, "stream") })
@@ -40,27 +44,32 @@ func TestDashboardsRouteTreeNoConflict(t *testing.T) {
 	g.GET("/dashboards/metrics", func(c *gin.Context) { c.String(200, "metrics") })
 
 	for _, tc := range []struct {
-		path string
-		want string
+		method string
+		path   string
+		want   string
 	}{
-		{"/api/dashboards", "list"},
-		{"/api/dashboards/data", "data"},
-		{"/api/dashboards/activities", "activities"},
-		{"/api/dashboards/list", "list-alias"},
-		{"/api/dashboards/stream", "stream"},
-		{"/api/dashboards/snapshot", "snapshot"},
-		{"/api/dashboards/metrics", "metrics"},
-		{"/api/dashboards/abc", "byid:abc"},
-		{"/api/dashboards/abc/data", "byid-data:abc"},
+		{http.MethodGet, "/api/dashboards", "list"},
+		{http.MethodGet, "/api/dashboards/data", "data"},
+		{http.MethodGet, "/api/dashboards/activities", "activities"},
+		{http.MethodGet, "/api/dashboards/list", "list-alias"},
+		{http.MethodGet, "/api/dashboards/stream", "stream"},
+		{http.MethodGet, "/api/dashboards/snapshot", "snapshot"},
+		{http.MethodGet, "/api/dashboards/metrics", "metrics"},
+		{http.MethodGet, "/api/dashboards/abc", "byid:abc"},
+		{http.MethodGet, "/api/dashboards/abc/data", "byid-data:abc"},
+		{http.MethodGet, "/api/dashboards/public/code1", "public:code1"},
+		{http.MethodPut, "/api/dashboards/abc", "update:abc"},
+		{http.MethodPut, "/api/dashboards/abc/share", "share-update:abc"},
+		{http.MethodDelete, "/api/dashboards/abc/share", "share-revoke:abc"},
 	} {
 		w := httptest.NewRecorder()
-		e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		e.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 		if w.Code != http.StatusOK {
-			t.Errorf("%s 状态码=%d want 200（路由树冲突时这里是 404/panic）", tc.path, w.Code)
+			t.Errorf("%s %s 状态码=%d want 200（路由树冲突时这里是 404/panic）", tc.method, tc.path, w.Code)
 			continue
 		}
 		if got := w.Body.String(); got != tc.want {
-			t.Errorf("%s 命中 %q，want %q（静态段必须优先于 :id 通配段）", tc.path, got, tc.want)
+			t.Errorf("%s %s 命中 %q，want %q（静态段必须优先于 :id 通配段）", tc.method, tc.path, got, tc.want)
 		}
 	}
 }

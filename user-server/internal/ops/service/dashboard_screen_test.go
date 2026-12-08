@@ -1,9 +1,9 @@
 package service
 
 import (
+	"encoding/hex"
 	"fmt"
 	"testing"
-	"time"
 
 	"hivemtk-user/internal/ops/model"
 	"hivemtk-user/internal/ops/repository"
@@ -682,38 +682,41 @@ func TestDashboardScreenService_updateWidgets(t *testing.T) {
 
 // TestGenerateScreenCode 测试生成大屏编码
 func TestGenerateScreenCode(t *testing.T) {
-	code := generateScreenCode()
-
-	if code == "" {
-		t.Error("Expected non-empty code")
+	code, err := generateScreenCode()
+	if err != nil {
+		t.Fatalf("generateScreenCode failed: %v", err)
 	}
 
-	expectedPrefix := "screen_"
-	if len(code) < len(expectedPrefix) {
-		t.Errorf("Expected code to start with '%s', got %s", expectedPrefix, code)
+	const prefix = "screen_"
+	if len(code) != len(prefix)+screenCodeRandomBytes*2 {
+		t.Fatalf("Expected code length %d, got %d (%s)", len(prefix)+screenCodeRandomBytes*2, len(code), code)
 	}
-	if code[:len(expectedPrefix)] != expectedPrefix {
-		t.Errorf("Expected code to start with '%s', got %s", expectedPrefix, code)
+	if code[:len(prefix)] != prefix {
+		t.Errorf("Expected code to start with '%s', got %s", prefix, code)
+	}
+	if _, err := hex.DecodeString(code[len(prefix):]); err != nil {
+		t.Errorf("Expected hex random segment, got %s: %v", code, err)
 	}
 }
 
 // TestGenerateScreenCode_Uniqueness 测试生成编码的唯一性
-// 注：由于当前实现使用秒级时间戳，快速连续调用会产生重复编码
-// 这个测试记录了当前行为的限制
 func TestGenerateScreenCode_Uniqueness(t *testing.T) {
-	codes := make(map[string]bool)
+	const samples = 100
+	codes := make(map[string]bool, samples)
 
-	for i := 0; i < 5; i++ {
-		code := generateScreenCode()
+	for i := 0; i < samples; i++ {
+		code, err := generateScreenCode()
+		if err != nil {
+			t.Fatalf("generateScreenCode failed: %v", err)
+		}
 		if codes[code] {
-			t.Errorf("Duplicate code generated: %s", code)
+			t.Fatalf("Duplicate code generated: %s", code)
 		}
 		codes[code] = true
-		time.Sleep(1100 * time.Millisecond)
 	}
 
-	if len(codes) != 5 {
-		t.Errorf("Expected 5 unique codes, got %d", len(codes))
+	if len(codes) != samples {
+		t.Errorf("Expected %d unique codes, got %d", samples, len(codes))
 	}
 }
 

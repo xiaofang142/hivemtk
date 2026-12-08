@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
+	"hivemtk-user/internal/ops/model"
 	"hivemtk-user/internal/ops/service"
 	"hivemtk-user/internal/pkg/errhttp"
 	"hivemtk-user/internal/pkg/utils/response"
@@ -113,13 +115,11 @@ func (c *DashboardScreenController) requireScreenOwnership(ctx *gin.Context, id 
 
 func (c *DashboardScreenController) UpdateScreen(ctx *gin.Context) {
 
-	idStr := ctx.Param("id")
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的大屏 ID")
+	id, ok := dashboardScreenID(ctx)
+	if !ok {
 		return
 	}
-	if _, ok := c.requireScreenOwnership(ctx, uint(id)); !ok {
+	if _, ok := c.requireScreenOwnership(ctx, id); !ok {
 		return
 	}
 
@@ -129,7 +129,7 @@ func (c *DashboardScreenController) UpdateScreen(ctx *gin.Context) {
 		return
 	}
 
-	screen, err := c.screenService.UpdateScreen(ctx.Request.Context(), uint(id), &req)
+	screen, err := c.screenService.UpdateScreen(ctx.Request.Context(), id, &req)
 	if err != nil {
 		if errhttp.IsNotFoundError(err) {
 			response.NotFound(ctx, fmt.Sprintf("大屏不存在（id=%d）", id))
@@ -145,17 +145,15 @@ func (c *DashboardScreenController) UpdateScreen(ctx *gin.Context) {
 // DeleteScreen 删除大屏
 func (c *DashboardScreenController) DeleteScreen(ctx *gin.Context) {
 
-	idStr := ctx.Param("id")
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		response.Error(ctx, http.StatusBadRequest, "无效的大屏 ID")
+	id, ok := dashboardScreenID(ctx)
+	if !ok {
 		return
 	}
-	if _, ok := c.requireScreenOwnership(ctx, uint(id)); !ok {
+	if _, ok := c.requireScreenOwnership(ctx, id); !ok {
 		return
 	}
 
-	if err := c.screenService.DeleteScreen(ctx.Request.Context(), uint(id)); err != nil {
+	if err := c.screenService.DeleteScreen(ctx.Request.Context(), id); err != nil {
 		if errhttp.IsNotFoundError(err) {
 			response.NotFound(ctx, fmt.Sprintf("大屏不存在（id=%d）", id))
 			return
@@ -165,6 +163,60 @@ func (c *DashboardScreenController) DeleteScreen(ctx *gin.Context) {
 	}
 
 	response.Success(ctx, nil, "删除成功")
+}
+
+func (c *DashboardScreenController) UpdateShareSettings(ctx *gin.Context) {
+	id, ok := dashboardScreenID(ctx)
+	if !ok {
+		return
+	}
+	if _, ok := c.requireScreenOwnership(ctx, id); !ok {
+		return
+	}
+
+	var req service.UpdateShareSettingsRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.Error(ctx, http.StatusBadRequest, "请求参数错误：is_public 为布尔值，expires_at 需为 RFC3339 时间或 null")
+		return
+	}
+
+	screen, err := c.screenService.UpdateShareSettings(ctx.Request.Context(), id, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrShareExpiryNotFuture) {
+			response.Error(ctx, http.StatusBadRequest, err.Error())
+			return
+		}
+		if errhttp.IsNotFoundError(err) {
+			response.NotFound(ctx, fmt.Sprintf("大屏不存在（id=%d）", id))
+			return
+		}
+		response.Error(ctx, http.StatusInternalServerError, "更新分享设置失败")
+		return
+	}
+
+	response.Success(ctx, screen, "更新成功")
+}
+
+func (c *DashboardScreenController) RevokeShare(ctx *gin.Context) {
+	id, ok := dashboardScreenID(ctx)
+	if !ok {
+		return
+	}
+	if _, ok := c.requireScreenOwnership(ctx, id); !ok {
+		return
+	}
+
+	screen, err := c.screenService.RevokeShare(ctx.Request.Context(), id)
+	if err != nil {
+		if errhttp.IsNotFoundError(err) {
+			response.NotFound(ctx, fmt.Sprintf("大屏不存在（id=%d）", id))
+			return
+		}
+		response.Error(ctx, http.StatusInternalServerError, "撤销分享失败")
+		return
+	}
+
+	response.Success(ctx, screen, "已撤销分享")
 }
 
 // PublicViewScreen 公开访问大屏
@@ -184,10 +236,70 @@ func (c *DashboardScreenController) PublicViewScreen(ctx *gin.Context) {
 		return
 	}
 
-	response.Success(ctx, gin.H{
-		"screen":  screen,
-		"widgets": widgets,
-	}, "获取成功")
+	response.Success(ctx, newPublicDashboardView(screen, widgets), "获取成功")
+}
+
+type publicDashboardScreenView struct {
+	ID        uint   `json:"id"`
+	Name      string `json:"name"`
+	Layout    string `json:"layout"`
+	Theme     string `json:"theme"`
+	ViewCount int    `json:"view_count"`
+}
+
+type publicDashboardWidgetView struct {
+	ID         uint   `json:"id"`
+	WidgetType string `json:"widget_type"`
+	Title      string `json:"title"`
+	Config     string `json:"config"`
+	DataSource string `json:"data_source"`
+	X          int    `json:"x"`
+	Y          int    `json:"y"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	SortOrder  int    `json:"sort_order"`
+}
+
+type publicDashboardView struct {
+	Screen  publicDashboardScreenView   `json:"screen"`
+	Widgets []publicDashboardWidgetView `json:"widgets"`
+}
+
+func newPublicDashboardView(screen *model.DashboardScreen, widgets []*model.DashboardWidget) publicDashboardView {
+	view := publicDashboardView{
+		Screen: publicDashboardScreenView{
+			ID:        screen.ID,
+			Name:      screen.Name,
+			Layout:    screen.Layout,
+			Theme:     screen.Theme,
+			ViewCount: screen.ViewCount,
+		},
+		Widgets: make([]publicDashboardWidgetView, 0, len(widgets)),
+	}
+	for _, widget := range widgets {
+		view.Widgets = append(view.Widgets, publicDashboardWidgetView{
+			ID:         widget.ID,
+			WidgetType: widget.WidgetType,
+			Title:      widget.Title,
+			Config:     widget.Config,
+			DataSource: widget.DataSource,
+			X:          widget.X,
+			Y:          widget.Y,
+			Width:      widget.Width,
+			Height:     widget.Height,
+			SortOrder:  widget.SortOrder,
+		})
+	}
+	return view
+}
+
+func dashboardScreenID(ctx *gin.Context) (uint, bool) {
+	id, err := strconv.ParseUint(ctx.Param("id"), 10, 32)
+	if err != nil {
+		response.Error(ctx, http.StatusBadRequest, "无效的大屏 ID")
+		return 0, false
+	}
+	return uint(id), true
 }
 
 // GetDashboardData 获取仪表板大屏实时聚合数据

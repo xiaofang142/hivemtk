@@ -66,11 +66,14 @@ func (r *DashboardScreenRepository) GetAll(ctx context.Context, page, pageSize i
 // 返回 code 反查出的 tenantID，供调用方在同一授权链读取该大屏的 widgets（FA-SCREEN-01）。
 // 租户只由 code 反查得出，不接受客户端指定，杜绝跨租户绕过。
 func (r *DashboardScreenRepository) GetPublicByCodeWithTenantCtx(ctx context.Context, code string) (*model.DashboardScreen, uint, error) {
+	now := time.Now()
+	visible := func(q *gorm.DB) *gorm.DB {
+		return q.Where("code = ? AND is_public = ? AND (share_expires_at IS NULL OR share_expires_at > ?)", code, true, now)
+	}
 	var ids []uint
-	if err := r.db.WithContext(tenant.WithSystemScope(ctx)).
-		Model(&model.DashboardScreen{}).
+	if err := visible(r.db.WithContext(tenant.WithSystemScope(ctx)).
+		Model(&model.DashboardScreen{})).
 		Distinct("tenant_id").
-		Where("code = ? AND is_public = ?", code, true).
 		Limit(2).
 		Pluck("tenant_id", &ids).Error; err != nil {
 		return nil, 0, err
@@ -80,9 +83,7 @@ func (r *DashboardScreenRepository) GetPublicByCodeWithTenantCtx(ctx context.Con
 	}
 	tctx := tenant.OnlyTenant(ctx, ids[0])
 	var screen model.DashboardScreen
-	if err := r.db.WithContext(tctx).
-		Where("code = ? AND is_public = ?", code, true).
-		First(&screen).Error; err != nil {
+	if err := visible(r.db.WithContext(tctx)).First(&screen).Error; err != nil {
 		return nil, 0, err
 	}
 	if err := r.db.WithContext(tctx).Model(&model.DashboardScreen{}).
@@ -112,6 +113,27 @@ func (r *DashboardScreenRepository) Update(ctx context.Context, screen *model.Da
 // Delete 删除大屏。0 行 ⇒ ErrRecordNotFound。
 func (r *DashboardScreenRepository) Delete(ctx context.Context, id uint) error {
 	return _db.EnsureAffected(r.db.WithContext(ctx).Delete(&model.DashboardScreen{}, id))
+}
+
+func (r *DashboardScreenRepository) UpdateShareSettings(ctx context.Context, id uint, isPublic bool, expiresAt *time.Time) error {
+	return _db.EnsureAffected(r.db.WithContext(ctx).
+		Model(&model.DashboardScreen{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"is_public":        isPublic,
+			"share_expires_at": expiresAt,
+		}))
+}
+
+func (r *DashboardScreenRepository) RotateShareCode(ctx context.Context, id uint, code string) error {
+	return _db.EnsureAffected(r.db.WithContext(ctx).
+		Model(&model.DashboardScreen{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"code":             code,
+			"is_public":        false,
+			"share_expires_at": nil,
+		}))
 }
 
 // DashboardWidgetRepository 大屏 Widget 仓库

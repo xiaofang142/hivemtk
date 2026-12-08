@@ -121,7 +121,7 @@ var anonymousAllowedRoutes = map[string]string{
 	"GET /api/chat/public/sessions/active":                       "官网访客对话组件：IdentifyCodeResolve + visitor_token（HMAC 绑定 channel/visitor/session）+ 访客限流",
 	"GET /api/chat/public/sessions/recent-closed":                "官网访客对话组件：IdentifyCodeResolve + visitor_token（HMAC 绑定 channel/visitor/session）+ 访客限流",
 	"GET /api/chat/public/upload-token":                          "官网访客对话组件：IdentifyCodeResolve + visitor_token（HMAC 绑定 channel/visitor/session）+ 访客限流",
-	"GET /api/dashboards/public/:code":                           "访客侧短链/直播码/看板分享：凭 code 可达，回的是分享者主动公开的内容",
+	"GET /api/dashboards/public/:code":                           "访客侧短链/直播码/看板分享：凭高熵 code 可达 + 单 IP 限流，支持可选过期与撤销，只回白名单展示字段",
 	"GET /api/email/track/click/:token":                          "渠道/邮件/短信回调：签名或一次性 token 自证身份（订单回调另有 VerifyWebhookKey 复核）",
 	"GET /api/email/track/open/:token":                           "渠道/邮件/短信回调：签名或一次性 token 自证身份（订单回调另有 VerifyWebhookKey 复核）",
 	"GET /api/email/unsubscribe":                                 "渠道/邮件/短信回调：签名或一次性 token 自证身份（订单回调另有 VerifyWebhookKey 复核）",

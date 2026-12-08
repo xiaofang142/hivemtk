@@ -1,6 +1,8 @@
 package router
 
 import (
+	"context"
+
 	"hivemtk-user/internal/app"
 	contentctrl "hivemtk-user/internal/content/controller"
 	contentservice "hivemtk-user/internal/content/service"
@@ -177,12 +179,20 @@ func setupDashboardRoutes(auth *gin.RouterGroup, public *gin.RouterGroup) {
 	auth.GET("/dashboards/data", dashboardCtrl.GetDashboardData)
 	auth.GET("/dashboards/activities", dashboardCtrl.GetRealtimeActivities)
 	auth.GET("/dashboards/:id", dashboardCtrl.GetScreenByID)
+	auth.PUT("/dashboards/:id/share", dashboardCtrl.UpdateShareSettings)
+	auth.DELETE("/dashboards/:id/share", dashboardCtrl.RevokeShare)
 	dashAdmin := auth.Group("/dashboards", middleware.AdminAuthMiddleware())
 	dashAdmin.POST("", dashboardCtrl.CreateScreen)
 	dashAdmin.PUT("/:id", dashboardCtrl.UpdateScreen)
 	dashAdmin.DELETE("/:id", dashboardCtrl.DeleteScreen)
 
-	public.GET("/dashboards/public/:code", dashboardCtrl.PublicViewScreen)
+	dashboardPublic := public.Group("/dashboards/public")
+	dashboardPublic.Use(middleware.IPRateLimitMiddleware(middleware.IPRateLimitConfig{
+		RPS:        float64(service.GlobalConfigParam().GetInt(context.Background(), "ratelimit", "dashboard_public_rps", 5)),
+		BucketSize: service.GlobalConfigParam().GetInt(context.Background(), "ratelimit", "dashboard_public_bucket", 10),
+		Enabled:    true,
+	}))
+	dashboardPublic.GET("/:code", dashboardCtrl.PublicViewScreen)
 }
 
 func setupTemplateRoutes(auth *gin.RouterGroup) {

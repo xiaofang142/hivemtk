@@ -5,12 +5,17 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hivemtk-user/internal/ops/model"
 	opsrepo "hivemtk-user/internal/ops/repository"
 	"hivemtk-user/internal/pkg/tenant"
 	"time"
 )
+
+const screenCodeRandomBytes = 16
+
+var ErrShareExpiryNotFuture = errors.New("分享过期时间必须晚于当前时间")
 
 // DashboardScreenService 数据大屏服务
 type DashboardScreenService struct {
@@ -38,9 +43,14 @@ type CreateScreenRequest struct {
 func (s *DashboardScreenService) CreateScreen(ctx context.Context, createdBy uint, req *CreateScreenRequest) (*model.DashboardScreen, error) {
 	layout, _ := json.Marshal(req.Layout)
 
+	code, err := generateScreenCode()
+	if err != nil {
+		return nil, err
+	}
+
 	screen := &model.DashboardScreen{
 		Name:      req.Name,
-		Code:      generateScreenCode(),
+		Code:      code,
 		Layout:    string(layout),
 		Theme:     req.Theme,
 		IsPublic:  req.IsPublic,
@@ -58,13 +68,12 @@ func (s *DashboardScreenService) CreateScreen(ctx context.Context, createdBy uin
 	return screen, nil
 }
 
-func generateScreenCode() string {
-	timestamp := time.Now().Format("20060102150405")
-	randomBytes := make([]byte, 4)
+func generateScreenCode() (string, error) {
+	randomBytes := make([]byte, screenCodeRandomBytes)
 	if _, err := rand.Read(randomBytes); err != nil {
-		return fmt.Sprintf("screen_%s_%08x", timestamp, time.Now().UnixNano()&0xFFFFFFFF)
+		return "", fmt.Errorf("生成大屏分享码失败: %w", err)
 	}
-	return "screen_" + timestamp + "_" + hex.EncodeToString(randomBytes)
+	return "screen_" + hex.EncodeToString(randomBytes), nil
 }
 
 // CreateScreenWithWidgets 建屏并落 widgets（大屏模板 clone 的复用入口）。
@@ -195,6 +204,32 @@ func (s *DashboardScreenService) DeleteScreen(ctx context.Context, id uint) erro
 // 后续读取与浏览量自增都钉死在该租户内。
 func (s *DashboardScreenService) GetPublicScreenCtx(ctx context.Context, code string) (*model.DashboardScreen, error) {
 	return s.screenRepo.GetPublicByCodeCtx(ctx, code)
+}
+
+type UpdateShareSettingsRequest struct {
+	IsPublic  bool       `json:"is_public"`
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
+func (s *DashboardScreenService) UpdateShareSettings(ctx context.Context, id uint, req *UpdateShareSettingsRequest) (*model.DashboardScreen, error) {
+	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
+		return nil, ErrShareExpiryNotFuture
+	}
+	if err := s.screenRepo.UpdateShareSettings(ctx, id, req.IsPublic, req.ExpiresAt); err != nil {
+		return nil, err
+	}
+	return s.screenRepo.GetByID(ctx, id)
+}
+
+func (s *DashboardScreenService) RevokeShare(ctx context.Context, id uint) (*model.DashboardScreen, error) {
+	code, err := generateScreenCode()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.screenRepo.RotateShareCode(ctx, id, code); err != nil {
+		return nil, err
+	}
+	return s.screenRepo.GetByID(ctx, id)
 }
 
 // GetScreenWidgetsCtx 公开访问路径的 widgets 读取

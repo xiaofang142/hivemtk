@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/ops/model"
 	"hivemtk-user/internal/pkg/db"
@@ -340,12 +341,24 @@ func TestDashboardScreenController_PublicViewScreen_Success(t *testing.T) {
 	ctrl := NewDashboardScreenController()
 	router := gin.New()
 
+	expires := time.Now().Add(time.Hour)
 	screen := model.DashboardScreen{
-		Name:     "Public Screen",
-		Code:     "public_code",
-		IsPublic: true,
+		Name:           "Public Screen",
+		Code:           "public_code",
+		IsPublic:       true,
+		Layout:         `{"grid":"12x8"}`,
+		Theme:          "dark",
+		CreatedBy:      99,
+		ShareExpiresAt: &expires,
 	}
 	database.Create(&screen)
+	database.Create(&model.DashboardWidget{
+		ScreenID:   screen.ID,
+		WidgetType: "chart",
+		Title:      "组件",
+		Config:     `{"type":"line"}`,
+		DataSource: "orders",
+	})
 
 	router.GET("/screens/public/:code", ctrl.PublicViewScreen)
 
@@ -355,6 +368,34 @@ func TestDashboardScreenController_PublicViewScreen_Success(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Errorf("Expected status OK, got %d, body: %s", w.Code, w.Body.String())
+	}
+
+	var body struct {
+		Data struct {
+			Screen  map[string]any   `json:"screen"`
+			Widgets []map[string]any `json:"widgets"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	assertJSONKeys(t, body.Data.Screen, []string{"id", "name", "layout", "theme", "view_count"})
+	if len(body.Data.Widgets) != 1 {
+		t.Fatalf("Expected 1 widget, got %d", len(body.Data.Widgets))
+	}
+	assertJSONKeys(t, body.Data.Widgets[0],
+		[]string{"id", "widget_type", "title", "config", "data_source", "x", "y", "width", "height", "sort_order"})
+}
+
+func assertJSONKeys(t *testing.T, got map[string]any, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Errorf("字段数量不符: got %d (%v), want %d (%v)", len(got), got, len(want), want)
+	}
+	for _, key := range want {
+		if _, ok := got[key]; !ok {
+			t.Errorf("缺少字段 %q: %v", key, got)
+		}
 	}
 }
 
@@ -378,5 +419,79 @@ func TestDashboardScreenController_NewDashboardScreenController(t *testing.T) {
 	ctrl := NewDashboardScreenController()
 	if ctrl == nil {
 		t.Error("Expected controller instance, got nil")
+	}
+}
+
+func TestDashboardScreenController_UpdateShareSettings(t *testing.T) {
+	ctrl, router := setupDashboardScreenController(t)
+	database := db.GetDB()
+	screen := model.DashboardScreen{Name: "分享", Code: "share-update", CreatedBy: 1}
+	if err := database.Create(&screen).Error; err != nil {
+		t.Fatalf("创建大屏失败: %v", err)
+	}
+	router.PUT("/screens/:id/share", ctrl.UpdateShareSettings)
+
+	expires := time.Now().Add(time.Hour).Format(time.RFC3339)
+	body := fmt.Sprintf(`{"is_public":true,"expires_at":%q}`, expires)
+	req, _ := http.NewRequest("PUT", fmt.Sprintf("/screens/%d/share", screen.ID), bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status OK, got %d, body: %s", w.Code, w.Body.String())
+	}
+	var updated model.DashboardScreen
+	if err := database.First(&updated, screen.ID).Error; err != nil {
+		t.Fatalf("读取大屏失败: %v", err)
+	}
+	if !updated.IsPublic || updated.ShareExpiresAt == nil {
+		t.Fatalf("分享设置未落库: is_public=%v expires=%v", updated.IsPublic, updated.ShareExpiresAt)
+	}
+}
+
+func TestDashboardScreenController_UpdateShareSettings_PastExpiry(t *testing.T) {
+	ctrl, router := setupDashboardScreenController(t)
+	database := db.GetDB()
+	screen := model.DashboardScreen{Name: "分享", Code: "share-past", CreatedBy: 1}
+	if err := database.Create(&screen).Error; err != nil {
+		t.Fatalf("创建大屏失败: %v", err)
+	}
+	router.PUT("/screens/:id/share", ctrl.UpdateShareSettings)
+
+	expires := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	body := fmt.Sprintf(`{"is_public":true,"expires_at":%q}`, expires)
+	req, _ := http.NewRequest("PUT", fmt.Sprintf("/screens/%d/share", screen.ID), bytes.NewReader([]byte(body)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("Expected status Bad Request, got %d, body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestDashboardScreenController_RevokeShare(t *testing.T) {
+	ctrl, router := setupDashboardScreenController(t)
+	database := db.GetDB()
+	screen := model.DashboardScreen{Name: "撤销", Code: "share-revoke", IsPublic: true, CreatedBy: 1}
+	if err := database.Create(&screen).Error; err != nil {
+		t.Fatalf("创建大屏失败: %v", err)
+	}
+	router.DELETE("/screens/:id/share", ctrl.RevokeShare)
+
+	req, _ := http.NewRequest("DELETE", fmt.Sprintf("/screens/%d/share", screen.ID), nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected status OK, got %d, body: %s", w.Code, w.Body.String())
+	}
+	var revoked model.DashboardScreen
+	if err := database.First(&revoked, screen.ID).Error; err != nil {
+		t.Fatalf("读取大屏失败: %v", err)
+	}
+	if revoked.Code == "share-revoke" || revoked.IsPublic {
+		t.Fatalf("撤销未生效: code=%s is_public=%v", revoked.Code, revoked.IsPublic)
 	}
 }

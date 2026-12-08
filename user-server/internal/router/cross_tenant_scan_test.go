@@ -71,7 +71,7 @@ var tenantResolvers = []string{
 // 值不是注释，是要被追问的判据：写不出"谁把租户限定住"的路由，不该匿名。
 var anonymousParamMechanisms = map[string]string{
 	// —— 按 code 自证：先做租户内省，跨租户歧义直接判不存在 ——
-	"GET /api/dashboards/public/:code": "仓库层按 code 做租户内省（SystemScope 查 code→tenant_id，要求恰好命中一个租户，歧义即 not-found），再以该租户 ctx 取行",
+	"GET /api/dashboards/public/:code": "仓库层按 code + 未过期 + 已公开做租户内省（SystemScope 查 code→tenant_id，要求恰好命中一个租户，歧义即 not-found），再以该租户 ctx 取行",
 
 	// —— 签名 / 一次性 token 自证 ——
 	"GET /api/email/track/open/:token":  "HMAC 签名 token：验签失败即不记账；响应恒为 1x1 像素（本文件闸二对它豁免「不得 200」）",
