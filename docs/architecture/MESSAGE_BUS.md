@@ -108,7 +108,7 @@ content_hash, direction, history, extra`
 
 | 表 | 职责 | 状态 |
 |---|---|---|
-| `message_hub` | 全渠道消息权威落点；唯一索引 `(platform,msg_id,conversation_id,direction)` | 唯一消息落点 |
+| `message_hub` | 全渠道消息权威落点；唯一索引 `(platform,account_id,msg_id,conversation_id,direction)` | 唯一消息落点 |
 | `inbox_conversations` | 统一收件箱；唯一索引 `(platform,account_id,customer_id)` | 统一收件箱 |
 | `session_messages` | WebEmbed 聊天窗历史（已读/送达/离线） | WebEmbed 视图 |
 | `webhook_events` | Webhook durable 队列与处理状态 | 队列，非消息落点 |

@@ -10,8 +10,8 @@
 ## 0. 一句话结论
 
 - **语义层已经统一**：所有渠道最终都归一化成 `model.MessageEvent` → `service.InboxIngressService` → `message_hub` / 统一收件箱 → AI 会话，这一层是真正的「消息总线内核」。
-- **线路层尚未统一**：只有 Bridge 扩展系列完整使用 `channelgw` 的 `IngestMessage` / `OutboundReply` / outbox claim / ack 三段协议；SageX、webhook/cron 机器人渠道、web_embed 各有自己的上报与回执线路，仅在服务端适配层归一；这是下一步整改主战场。
-- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是权威；`channel_identify_codes` 只是历史兼容。但渠道 ID 命名仍有 model 常量 / `WebhookChannel` / DB `channels.code` / 扩展常量四套并存。
+- **线路层尚未统一**：Bridge 扩展系列完整使用 `channelgw` 的 `IngestMessage` / `OutboundReply` / outbox claim / ack 三段协议；SageX 已并入门户 `/api/channelbus/gateway`（客户端字段仍独立），webhook/cron 机器人渠道、web_embed 各有自己的上报与回执线路，仅在服务端适配层归一；这是下一步整改主战场。
+- **识别码已单点收敛**：账号级 `channel_accounts.identify_code` 是唯一权威；渠道级码表 `channel_identify_codes` 已由 `migrations/109_drop_channel_identify_codes.sql` 删除，代码不再读写。但渠道 ID 命名仍有 model 常量 / `WebhookChannel` / DB `channels.code` / 扩展常量四套并存。
 
 ---
 
@@ -44,16 +44,16 @@ flowchart TB
         PIPE["IngressPipeline<br/>IngestBatch / ClaimOutbound / AckOutboundDetailed"]
         ING["InboxIngressService<br/>归一化 · 门禁 · 去重 · 人肉锁<br/>session · 触发 AI"]
         HUB[("message_hub<br/>pending→inflight→delivered/failed/unknown")]
-        INBOX[("inbox_conversations / unified_messages")]
+        INBOX[("inbox_conversations")]
         IDENT["ChannelResolver + BridgeIngressGuard<br/>identify_code 鉴权 / 租户 fail-closed"]
         OUT["outbound registry / sender<br/>bridge / webhook / web_embed 直投"]
     end
 
     subgraph L2["L2 底层：渠道兼容层（各渠道自有协议）"]
-        BR["Bridge 扩展<br/>POST /api/bridge/ingest<br/>GET outbox · POST ack · SSE"]
-        SX["SageX<br/>POST /api/sagex/upload<br/>自有 schema_version + acks"]
+        BR["Bridge 扩展<br/>POST /api/channelbus/gateway<br/>GET /api/channelbus/outbox · POST outbox/ack · outbox/commit"]
+        SX["SageX<br/>POST /api/channelbus/gateway<br/>schema_version + acks"]
         WH["Webhook / Bot / Cron<br/>/api/webhook/:channel/:account_id<br/>TG polling 自投"]
-        EM["web_embed 访客<br/>/api/chat/public/*<br/>/api/ws/visitor"]
+        EM["web_embed 访客<br/>/api/chat/public/*<br/>轮询 GET messages（无访客 WS 路由）"]
     end
 
     BR -->|channelgw v1/v2| PROTO
@@ -91,7 +91,7 @@ flowchart TB
 flowchart LR
     A[渠道事件] --> B{入口类型}
     B -->|bridge HTTP/WS| C["HandleHTTPIngest / HandleInbound<br/>bindBridgeTenant → validateScope<br/>ToEvent / ToEventFull / HistoryToEvent"]
-    B -->|sagex| D["sagex_upload.processEvent<br/>ResolveByIdentifyCode → 构造 MessageEvent"]
+    B -->|sagex| D["channelbus gateway<br/>action=report → HandleGateway → MessageEvent"]
     B -->|webhook/cron| E["WebhookService.Receive / ParsePayload<br/>dispatchToChannel → ToUnifiedMessage"]
     B -->|web_embed| F["VisitorChatService.SendMessage<br/>session_messages + syncToInbox"]
     C --> G["InboxIngressService.HandleIngressBatch<br/>NormalizeEvent → 去重门禁 → 人肉锁 → 会话"]
@@ -114,8 +114,8 @@ flowchart LR
 | 表 | 作用 | 权威字段/索引 |
 |---|---|---|
 | `channel_accounts` | 渠道账号主数据 | `identify_code varchar(128)` 全局唯一；`migrations/089_channel_accounts.sql` |
-| `channel_identify_codes` | 历史渠道级码兼容 | `migrations/090_channel_identify_codes.sql` |
-| `message_hub` | 上下行消息总线主表 | 唯一索引 `(platform, msg_id, conversation_id, direction)`；`status/claimed_at/push_attempts/dedup_hash/platform_msg_id/recalled_at` 由 GORM 迁移补齐，字段真值以 `model.MessageHub` 为准 |
+| `channel_identify_codes` | **已删除**（`migrations/109_drop_channel_identify_codes.sql`）；识别码唯一权威是 `channel_accounts.identify_code` | 无（代码不再读写） |
+| `message_hub` | 上下行消息总线主表 | 唯一索引 `(platform, account_id, msg_id, conversation_id, direction)`（`model/ai_sales_champion.go:16-22`）；`status/claimed_at/push_attempts/dedup_hash/platform_msg_id/recalled_at` 由 GORM 迁移补齐，字段真值以 `model.MessageHub` 为准 |
 | `inbox_conversations` | 统一收件箱会话 | `conversation_id` 唯一，`unread_count/status/tags` |
 | `session_messages` | 网页客服会话消息 | `session_id varchar(120)`（`migrations/055_...`） |
 | `webhook_dedup` 相关 | 平台回调幂等 | `service/webhook_dedup.go` 自有一套 event/message id 生成 |
@@ -130,9 +130,9 @@ flowchart LR
 |---|---|---|---|---|
 | 语义总线 | Channel Message Bus | `model.MessageEvent` + `model.MessageHub` + `InboxIngressService` | 服务端中间件 / AI / 收件箱 | ✅ 已统一（所有入口最终都汇入） |
 | 线路协议 A | channelgw v1/v2 | `IngestMessage` / `Frame` / `OutboundReply` / `OutboxMessage` | Bridge 扩展、WS 客户端 | ✅ Bridge 系列完整实现 |
-| 线路协议 B | SageX upload | `IdentifyCode/ChannelID/RawNotification` + `schema_version/acks` | SageX Android | ⚠️ 语义归一、线路独立 |
+| 线路协议 B | SageX（经 channelbus gateway） | `schema_version` + `acks`，复用 `IngestMessage` 信封 | SageX Android | ⚠️ 线路已并入门户，客户端协议字段仍独立 |
 | 线路协议 C | 平台 webhook / bot API | 各平台原始回调 + 平台验签 | 服务端 channelbot / WebhookService | ⚠️ 语义归一、无统一 ack |
-| 线路协议 D | 访客会话 | `/api/chat/public/*` + `/api/ws/visitor` + visitor_token | embed-sdk | ⚠️ 语义部分归一 |
+| 线路协议 D | 访客会话 | `/api/chat/public/*` + visitor_token + 消息轮询 | embed-sdk | ⚠️ 语义部分归一 |
 
 ### 3.2 channelgw 线路协议（`internal/channelgw/protocol.go`）
 
@@ -155,14 +155,17 @@ flowchart LR
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| POST | `/api/bridge/ingest` | HTTP 批量上报 |
-| GET | `/api/bridge/outbox` | 认领下行 |
-| POST | `/api/bridge/outbox/ack` | v2 逐条 ack（`items:[{msg_id,conversation_id,status,error}]`） |
-| GET | `/api/bridge/outbox/sse` | SSE 下行 |
-| GET | `/api/bridge/outbox/wake` | 唤醒流 |
-| POST/GET | `/api/bridge/gateway` | 统一网关（`hivemtk.channel.v1 + acks`） |
-| GET | `/api/ws/channel` | channelgw WS（首帧 `register` 鉴权） |
-| GET | `/api/ws/visitor` | 访客独立 WS（**不属于 channelgw**） |
+| POST | `/api/channelbus/gateway` | 统一网关上报（`hivemtk.channel.v1 + acks`） |
+| GET | `/api/channelbus/gateway` | 同 outbox 读口（当前注册） |
+| GET | `/api/channelbus/outbox` | 认领下行 |
+| POST | `/api/channelbus/outbox/ack` | 逐条 ack（含 claim 栅栏） |
+| POST | `/api/channelbus/outbox/commit` | 桥端取得发送权 |
+| POST | `/api/channelbus/selector-health` | 选择器健康上报 |
+| GET | `/api/channelbus/capabilities` | 能力目录 |
+| GET | `/api/ws/agent` | 坐席 WS（`service_routes.go:101-102`；不属于 channelgw） |
+| GET | `/ws/onebot/:account_id` | OneBot 反向 WS（`controller/webhook.go:93-95`） |
+
+> 历史 `/api/bridge/ingest`、`/api/bridge/outbox`、`/api/bridge/outbox/sse`、`/api/bridge/outbox/wake`、`/api/bridge/gateway`、`/api/ws/channel`、`/api/ws/visitor` 在当前代码中已无注册（全仓 grep 无路由）；2026-12-08 核对。
 
 ### 3.3 ack 状态机
 
@@ -185,11 +188,11 @@ stateDiagram-v2
 
 ### 3.4 渠道识别与鉴权
 
-- 权威码：`channel_accounts.identify_code`（`cid_...`），全局唯一索引；旧 `channel_identify_codes` 仅兼容。
-- Bridge：`middleware.BridgeIngressGuard` 读 `X-Channel-Identify-Code` 或 `?identify_code=`，缺失/错误 401/503 fail-closed，校验后剥离 query；`bindBridgeTenant` → `ChannelResolver.ResolveByIdentifyCode` → 回退渠道级码；多租户 ctx 与码归属冲突 ⇒ 拒绝，不回落默认租户。
-- Webhook：`bindCallbackTenant`（`controller/webhook.go:108-150`）读 `?identify_code=` 或头，解析租户/账号，显式 `account_id` 与解析结果冲突 ⇒ 404；无码按渠道账号表主键反查；失败 404。
-- SageX：`sagex_upload.go` 请求体 `IdentifyCode`，`SetChannelResolver` → `ResolveByIdentifyCode`。
-- web_embed：AppKey + `visitor_token` HMAC + 一次性 ws ticket，不走 identify_code。
+- 权威码：`channel_accounts.identify_code`（`cid_...`），全局唯一索引；渠道级码表已删除（`migrations/109`）。
+- Bridge：`middleware.BridgeIngressGuard` 读 `X-Channel-Identify-Code` 或 `?identify_code=`，缺失/错误 401/503 fail-closed，校验后剥离 query；`bindBridgeTenant` → `ChannelResolver.ResolveByIdentifyCode`；多租户 ctx 与码归属冲突 ⇒ 拒绝，不回落默认租户。
+- Webhook：`bindCallbackTenant`（`controller/webhook.go:104`）读 `?identify_code=` 或头，解析租户/账号，显式 `account_id` 与解析结果冲突 ⇒ 404；无码按渠道账号表主键反查；失败 404。
+- SageX：与 Bridge 同一 `/api/channelbus/gateway` 入口，经 `BridgeIngressGuard` 的识别码鉴权；`service/sagex_upload.go` 现在只管 installation 绑定，不再有上报端点（2026-12-08 核对）。
+- web_embed：`/api/chat/public/*` 同样经 `IdentifyCodeResolve` 识别渠道账号，另有 `visitor_token` 访客身份；当前无访客 WS 路由，下行靠消息轮询。
 - `BRIDGE_INGEST_AUTH=off` 是单机内网历史逃生阀：多租户（`TENANT_MODE=on`）下已在 `BridgeIngressGuard` 入口硬禁（503），无论候选码是否为空都不放行；单机且候选码为空仍按显式配置放行（G-07 已整改）。
 - WS 不做逐帧验签：安全边界是**连接级**——首帧 register 携带 `X-Channel-Identify-Code`/`?identify_code=`，`BridgeTenantForRequest` 在双泵启动前解析租户并绑定 ctx，之后该连接的全部帧都在这个已鉴权 ctx 中处理；配合 `CHANNEL_WS_ALLOWED_ORIGINS`。识别码轮换需重连（不热替换连接身份），这是有意设计而非漏洞。
 - 渠道名收敛到 `channelgw.Registry.Name`（与 DB `channels.code`、`model.Channel*` 一致）：`NormalizeChannel` 统一别名归一，`NormalizeBridgeChannel` 已委托它；`channelgw`/`capregistry`/`channelcaps` 三套登记表由双向 parity 测试钉死（G-01/G-08 已整改）。
@@ -210,7 +213,7 @@ stateDiagram-v2
 sequenceDiagram
     participant C as Bridge content script
     participant B as background SW
-    participant S as /api/bridge/ingest
+    participant S as /api/channelbus/gateway
     participant G as channelgw pipeline
     participant I as InboxIngressService
     participant H as message_hub
@@ -235,11 +238,11 @@ sequenceDiagram
     participant B as Bridge 轮询/SSE
     participant P as 聊天页 DOM
     AI->>H: outbound pending
-    B->>H: GET /api/bridge/outbox（带识别码）
+    B->>H: GET /api/channelbus/outbox（带识别码）
     H->>B: OutboxMessage（claimed_at/push_attempts）
     B->>B: 按 conversation_id 串行队列 + Web Lock + SentCache(24h)
     B->>P: 找联系人 → 模拟输入 → 发送
-    B->>H: POST /api/bridge/outbox/ack v=2 items[{msg_id,conversation_id,status}]
+    B->>H: POST /api/channelbus/outbox/ack（含 claimed_at 栅栏）
     H->>H: AckOutboundDetailed（栅栏校验 + 五分类回执）
     H-->>B: acked/duplicate/not_found/not_in_scope
 ```
@@ -252,8 +255,8 @@ sequenceDiagram
 
 | 渠道/能力 | 上报 | 下行 | ack | 识别码 | 结论 | 代码证据 |
 |---|---|---|---|---|---|---|
-| Bridge（已接入浏览器桥接渠道） | ✅ channelgw v1/v2 | ✅ outbox/SSE/WS | ✅ v2 逐条 + HTTP/WS 双栅栏 | ✅ identify_code | ✅ | `bridge/handler_http.go:365/836/963`、`channelgw/ws.go:473`、`hivemtk-bridge/src/core/{uplink,downlink,http-ingest}.js` |
-| SageX（桌面伴生监听） | ⚠️ 专用 upload → `HandleIngressMessage`，已声明 `hivemtk.channel.v1` | ❌ 不承担 | ⚠️ acks[] 语义对齐，线路仍是 upload 专用协议 | ✅ IdentifyCode | ⚠️ | `service/sagex_upload.go`（协议常量 + `SageXUploadAckResponse`） |
+| Bridge（已接入浏览器桥接渠道） | ✅ channelgw v1/v2 | ✅ outbox/commit/ack | ✅ 逐条 + claim 栅栏 | ✅ identify_code | ✅ | `bridge/handler_http.go:136/262/571`、`router.go:719-731`、`hivemtk-bridge/src/core/{uplink,downlink,http-ingest}.js` |
+| SageX（桌面伴生监听） | ⚠️ 经 `/api/channelbus/gateway` → `HandleIngressMessage` | ❌ 不承担 | ⚠️ acks[] 语义对齐，客户端协议字段独立 | ✅ identify_code | ⚠️ | `bridge/handler_http.go:630,804`（`handleGatewayReport`/`applyGatewaySageXSource`）；`service/sagex_upload.go` 仅 installation |
 | Webhook（企微/飞书/TG/WhatsApp/QQ 等） | ⚠️ 平台回调 → `WebhookService.Receive` → ingress/pipeline | ⚠️ 平台 sender 直发，非 outbox claim | ⚠️ 已回统一 `ack{accepted/duplicate/retry/rejected}`，非 outbox 逐条栅栏 | ✅ query/头识别码 + 账号表反查 | ⚠️ | `service/webhook.go`（`WebhookIngestAck`/`IngressPipeline`）、`controller/webhook.go:108-150` |
 | Telegram polling / cron | ⚠️ 自投 `/api/webhook/telegram/:id` | ⚠️ 平台 API 直发 | ⚠️ 经 webhook ack 回执 | ✅ 任务编排带 `?identify_code=`（仅账号一致时） | ⚠️ | `service/telegram_polling.go`（见 §8） |
 | web_embed 网页客服 | ⚠️ 访客协议 + 已归 `InboxIngressService`（AI 抑制防重复） | ⚠️ hub → 直投访客 WS + delivered | ❌ 无 outbox claim/ack | ⚠️ AppKey + visitor_token | ⚠️ | `service/chat_visitor.go:reportToMessageBus`、`service/message_hub_web_embed.go:34` |
@@ -290,7 +293,7 @@ sequenceDiagram
 | 5 | 统一网管 API / 统一收件箱 | ✅ | `/api/inbox/*`、`/api/message-hub/*`、admin 门禁 |
 | 6 | 统一渠道识别 | ✅ 标识单源 | `channelgw.NormalizeChannel` + `identify_code` 单点解析；三套能力注册表 parity 门（G-01/G-08） |
 | 7 | user-server 不承担具体渠道消息处理 | ✅ | `channelgw` 只做协议/管道；渠道 DOM/SDK 在 bridge/sagex/channelbot |
-| 8 | SageX 负责上报、不负责下行 | ✅（语义） | `sagex_upload.go:394/405` 调 ingress，无 sender |
+| 8 | SageX 负责上报、不负责下行 | ✅（语义） | SageX 经 `/api/channelbus/gateway` 调 ingress，无 sender；原专用 upload 端点已下线 |
 | 9 | Bridge 上报 + 下行 + ack | ✅ | 三通道 + SSE + v2 ack，源码与客户端双向对齐 |
 | 10 | Embed 走总线机制 | ⚠️ 语义归一 | 访客消息经 `reportToMessageBus` 进 hub（AI 抑制防双触发），出站仍 hub 直投 WS、无 outbox/ack（G-02） |
 | 11 | TG/飞书/企微/QQ/WhatsApp webhook/cron 整改 | ⚠️ | webhook 识别码 + 统一 ack（G-03）；TG polling 自投带 identify_code（§8）；出站仍平台直发 |

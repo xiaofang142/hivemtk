@@ -31,7 +31,7 @@ flowchart TB
   end
 
   subgraph INGRESS["入站与持久化"]
-    II["InboxIngressService.HandleIngress"]
+    II["InboxIngressService.HandleIngressMessage"]
     IDEM["msg_id 幂等<br/>findIngressEvent"]
     LOCK["人工锁会话"]
     INT["interceptInbound<br/>self echo / 去重"]
@@ -354,8 +354,8 @@ stateDiagram-v2
 
 | # | 控制点 | 位置 | 判定 | 不通过时的行为 |
 |---|---|---|---|---|
-| 1 | 入站幂等 | `HandleIngress` | `(platform,msg_id,conversation_id,direction)` 已有记录 | 判重复，但仍登记回复批次 |
-| 2 | 人工接管锁 | `HandleIngress` | 会话是否被人工锁定 | 只落库、登记、疑似新客，绕过 AI |
+| 1 | 入站幂等 | `HandleIngressMessage` | `(platform,account_id,msg_id,conversation_id,direction)` 已有记录 | 判重复，但仍登记回复批次 |
+| 2 | 人工接管锁 | `HandleIngressMessage` | 会话是否被人工锁定 | 只落库、登记、疑似新客，绕过 AI |
 | 3 | self echo / 去重 | `interceptInbound` | 是否自己发出的回声 / 重复 | 拦截后返回（非 self echo 仍落库） |
 | 4 | 碎片 | `persistMessageWithLeadEligibility` | 碎片检测 | `errInboundFragmentDropped` 按已处理返回，不重试 |
 | 5 | 未回复窗口 | `HasUnrepliedCustomerMessage` | 最后一条是客户消息且 5 分钟内 | 已回复或超窗口则不触发 AI |
@@ -420,7 +420,7 @@ stateDiagram-v2
 
 | 层 | 文件 | 关键函数 |
 |---|---|---|
-| 入站 | `user-server/internal/service/inbox_ingress.go` | `HandleIngress`、`triggerAIForEvent`、`RecheckUnrepliedAndTrigger`、`markAIProcessingWithOwnership`、`withIngestLock` |
+| 入站 | `user-server/internal/service/inbox_ingress.go` | `HandleIngressMessage`、`triggerAIForEvent`、`RecheckUnrepliedAndTrigger`、`markAIProcessingWithOwnership`、`withIngestLock` |
 | 入站落库 | `user-server/internal/service/inbox_ingress_persist.go` | `persistMessageWithLeadEligibility`、`markTrustedLeadAnalysis` |
 | 防抖 | `user-server/internal/service/ai_debounce.go` | `triggerAIWithDebounce` |
 | 有序队列 | `user-server/internal/service/ai_order_dispatch.go` | `dispatchAIGenerationInOrder` |
@@ -440,7 +440,7 @@ stateDiagram-v2
 
 写这份图时逐项回对代码，结论如下：
 
-- [x] 入站幂等键是 `(platform,msg_id,conversation_id,direction)`，不是单独 `msg_id`；`client_seq` 冲突会顺延而不是丢消息（提交 `8ec80b079`）
+- [x] 入站幂等键是 `(platform,account_id,msg_id,conversation_id,direction)`，不是单独 `msg_id`；`client_seq` 冲突会顺延而不是丢消息（提交 `8ec80b079`）
 - [x] 人工锁会话在入站处就绕过 AI，而不是等到生成后再判断
 - [x] 防抖最多 20 条、最长 30 秒，按 `client_seq` 排序；定时器在内存，不持久
 - [x] `triggerAIForEvent` 缺 `account_id` 时直接跳过，禁止回落 default 账号

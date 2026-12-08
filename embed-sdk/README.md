@@ -1,13 +1,13 @@
 # embed-sdk · 客服 Web Widget 嵌入 SDK
 
-> marketing-tools-kit 客服系统的 Web Widget 嵌入 SDK（ADR-011）。一行 `<script>` 标签即可在任意站点接入在线客服，支持浮标、聊天窗、AppKey 渠道区分、自动重连等。
+> marketing-tools-kit 客服系统的 Web Widget 嵌入 SDK（ADR-011）。一行 `<script>` 标签即可在任意站点接入在线客服，支持浮标、聊天窗、渠道账号识别码区分、自动重连等。
 
 ## ✨ 项目功能
 
 - **零依赖一行集成**：单 `<script>` 标签嵌入，无 npm 依赖
 - **浮动按钮（Floating Button）**：右下/左下角圆形浮标，可自定义颜色 / 偏移 / 层级
 - **嵌入式聊天窗（Iframe Panel）**：以 iframe 方式加载 user-web 的 `/chat/embed/:channel_ref`，样式 / 状态与浮标完全隔离
-- **多渠道 AppKey 鉴权**：通过 `data-app-key` 区分不同渠道（私域部署可省略，自动用 `default`）
+- **多渠道识别码鉴权**：通过 `data-identify-code`（`cid_` 前缀的渠道账号识别码）区分不同渠道；无 `default` 回落，缺失即失败
 - **同源/跨源 API 寻址**：`data-api-base-url` 支持对接独立 API 域名
 - **编程式控制**：`window.mcwInstance.open() / close() / destroy()`
 - **可观测埋点**：浮标点击、聊天窗开关等事件 Console 输出
@@ -49,18 +49,21 @@ embed-sdk/
 ```html
 <script
   src="https://your-cdn.com/marketing-chat-widget.iife.js"
+  data-identify-code="cid_xxxxxxxxxxxxxxxxxxxxxxxx"
   data-color="#1989fa"
 ></script>
 ```
 
-刷新页面即可看到右下角浮标。**私域部署场景下无需 `data-app-key`**，自动用 `default` 渠道。
+刷新页面即可看到右下角浮标。**`data-identify-code` 是必需的身份凭证**：服务端只认渠道账号识别码，不再接受 AppKey，也不回落 `default` 渠道。
 
-### 2. 多渠道 AppKey 集成
+### 2. 多渠道识别码集成
+
+不同站点/渠道账号各用一枚识别码：
 
 ```html
 <script
   src="https://your-cdn.com/marketing-chat-widget.iife.js"
-  data-app-key="ak_xxxxxxxxxxxxxxxxxxxxxxxx"
+  data-identify-code="cid_yyyyyyyyyyyyyyyyyyyyyyyy"
   data-color="#1989fa"
   data-title="在线客服"
   data-position="bottom-right"
@@ -124,8 +127,8 @@ npm run preview
 
 | 字段 | 必填 | 默认值 | 说明 |
 |---|---|---|---|
-| `appKey` / `data-app-key` | ❌ | - | 渠道 AppKey（B 端"客服渠道"管理获取）；**私域部署可省略**，省略时自动用 `default` 渠道（ADR-011：AppKey 软解析） |
-| `channelId` / `data-channel-id` | ❌ | - | 直接指定 channel_id（与 appKey 二选一） |
+| `identifyCode` / `data-identify-code` | ✅ | - | 渠道账号识别码（`cid_` 前缀，B 端渠道账号管理获取）；服务端唯一身份凭证，无 `default` 回落 |
+| `channelId` / `data-channel-id` | ❌ | - | 已退役：服务端不再接受 channel_id 槽位，身份只由识别码决定 |
 | `apiBaseURL` / `data-api-base-url` | ❌ | 同源 | API 基础 URL，如 `https://api.example.com` |
 | `position` / `data-position` | ❌ | `bottom-right` | `bottom-right` \| `bottom-left` |
 | `color` / `data-color` | ❌ | `#1989fa` | 浮标主色（hex） |
@@ -171,7 +174,7 @@ PIPL/个保法的告知-同意义务落在部署方；本配置给部署方一�
 
 ### 解析优先级
 
-`window.MarketingChatWidgetConfig` 全局变量 > query 参数 > `data-*` 属性 > 内置默认值
+`data-*` 属性 > `window.MarketingChatWidgetConfig` 全局变量 > query 参数 > 内置默认值（与 `src/config.js` 文件头一致）
 
 ## 🎨 浮标视觉
 
@@ -188,7 +191,7 @@ PIPL/个保法的告知-同意义务落在部署方；本配置给部署方一�
 ${apiBaseURL}/chat/embed/{channel_ref}#/chat/embed/{channel_ref}
 ```
 
-- `channel_ref` 优先用 `channelId`，其次 `appKey`，最后 `default`
+- `channel_ref` 就是 `identifyCode`；为空即失败，不回落 `default`（见 `iframe-panel.js` 的 `getChannelRef`）
 - iframe 模式保证浮标与宿主页面样式完全隔离
 - 跨域情况下通过 `postMessage` 传递消息（保留扩展点）
 
@@ -196,7 +199,7 @@ ${apiBaseURL}/chat/embed/{channel_ref}#/chat/embed/{channel_ref}
 
 | 接口 | 用途 |
 |---|---|
-| `POST /api/chat/public/sessions` | 创建会话（AppKey 鉴权） |
+| `POST /api/chat/public/sessions` | 创建会话（渠道账号识别码鉴权） |
 | `POST /api/chat/public/sessions/{id}/messages` | 发送消息 |
 | `GET /api/chat/public/sessions/{id}/messages` | 拉取历史消息 |
 | `GET /api/chat/public/sessions/{id}/messages` | 增量轮询新消息 |

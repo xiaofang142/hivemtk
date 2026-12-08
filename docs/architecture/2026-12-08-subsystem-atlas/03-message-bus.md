@@ -42,7 +42,7 @@ flowchart TB
   end
 
   subgraph PERSIST["持久消息主链（主链）"]
-    IDEM["幂等<br/>(platform,msg_id,conversation_id,direction)"]
+    IDEM["幂等<br/>(platform,account_id,msg_id,conversation_id,direction)"]
     HUB[("message_hub<br/>入站 / 出站 / canonical")]
     INBOX[("收件箱 / 会话 / 回复批次")]
     SEQ["client_seq 冲突顺延<br/>唯一索引 uk_mh_client_seq"]
