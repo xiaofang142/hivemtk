@@ -414,4 +414,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// 落到 system_users；账号级线索规则复制为所绑智能体的 agent 规则（幂等）。
 	register(NewStaffNotifyIdentityMigration(db))
 	register(NewWeComUserIDColumnMigration(db))
+	// v3.133.0：识别码强制化后，存量平台账号（飞书/企微/TG/WA/QQ）从未建过
+	// 渠道账号，回调一律 401。为已开回调的账号幂等补出渠道账号 + 识别码 + 映射。
+	register(NewPlatformAccountChannelBackfillMigration(db))
 }
