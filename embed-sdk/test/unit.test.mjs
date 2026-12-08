@@ -153,11 +153,16 @@ const sandbox = {
 sandbox.globalThis = sandbox
 
 vm.createContext(sandbox)
+const initialLoadWarnings = []
+const originalWarn = console.warn
+console.warn = (...args) => initialLoadWarnings.push(args.join(' '))
 try {
   vm.runInContext(iifeSource, sandbox, { filename: 'iife.js' })
 } catch (e) {
   console.error('IIFE 加载失败:', e.message)
   process.exit(1)
+} finally {
+  console.warn = originalWarn
 }
 
 // IIFE 内部将 widget 挂到 window.mcwInstance
@@ -420,6 +425,19 @@ console.log('\n== 9. 访客隐私同意闸 (specs/023) ==')
   assert(w6.consentGate !== null, '对象配置形状（data-privacy-required 解析产物同走 normalizePrivacyNotice 单一路径）')
   w6.destroy()
 }
+
+console.log('\n== 11. identifyCode 缺失告警 ==')
+assert(initialLoadWarnings.some(w => w.includes('identifyCode')), '缺 identifyCode：自动初始化时 console.warn 明确提示')
+const identifiedWarnings = []
+documentMock.currentScript = { dataset: { identifyCode: 'cid_positive_test' } }
+console.warn = (...args) => identifiedWarnings.push(args.join(' '))
+try {
+  vm.runInContext(iifeSource, sandbox, { filename: 'iife-with-identify-code.js' })
+} finally {
+  console.warn = originalWarn
+  documentMock.currentScript = null
+}
+eq(identifiedWarnings.length, 0, '配置 identifyCode：不告警')
 
 console.log(`\n== \u603b\u7ed3 ==`)
 console.log(`  \u001b[32m\u901a\u8fc7: ${pass}\u001b[0m / \u001b[31m\u5931\u8d25: ${fail}\u001b[0m`)

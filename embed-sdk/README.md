@@ -88,7 +88,7 @@ window.mcwInstance.destroy()
 ```html
 <script>
   window.MarketingChatWidgetConfig = {
-    appKey: 'ak_xxx',
+    identifyCode: 'cid_xxx',
     apiBaseURL: 'https://api.example.com',
     color: '#ff6b35',
     position: 'bottom-left'

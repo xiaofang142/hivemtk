@@ -158,6 +158,10 @@ export function parseConfig() {
 
   config.privacyNotice = normalizePrivacyNotice(config.privacyNotice)
 
+  if (!config.identifyCode) {
+    console.warn('[MarketingChatWidget] 缺少 identifyCode：请通过 data-identify-code、window.MarketingChatWidgetConfig.identifyCode 或 query 参数 identify_code 配置渠道识别码（cid_ 前缀）；不会回落默认渠道。')
+  }
+
   return config
 }
 

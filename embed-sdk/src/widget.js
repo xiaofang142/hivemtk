@@ -5,9 +5,8 @@
  * 用法(私域部署,最简集成):
  *   <script src="https://your-host/marketing-chat-widget.iife.js"></script>
  *
- * 可选 data-* 属性(多渠道 / 个性化时使用):
- *   - data-app-key        可选(私域部署不需要,缺失时使用默认 channel)
- *   - data-channel-id     可选(直接指定 channel_id)
+ * data-* 属性(与 config.js#readDataAttrs 一一对应):
+ *   - data-identify-code  渠道账号识别码(cid_ 前缀),唯一身份凭证;缺失时告警,不回落默认渠道
  *   - data-api-base-url   可选,默认同源
  *   - data-position       bottom-right | bottom-left,默认 bottom-right
  *   - data-color          浮标颜色(hex),默认 #1989fa
@@ -16,9 +15,16 @@
  *   - data-lang           zh-CN | en-US
  *   - data-visitor-id-key localStorage 中访客 UUID 的 key
  *   - data-z-index        层级,默认 9999
+ *   - data-offset-x       水平边距(px),默认 24
+ *   - data-offset-y       垂直边距(px),默认 24
+ *   - data-width          聊天窗宽度(px),默认 380
+ *   - data-height         聊天窗高度(px),默认 560
+ *   - data-privacy-required="true" 开启访客隐私同意闸
+ *
+ * 同一组配置也可经 window.MarketingChatWidgetConfig 或 URL query(identify_code / lang)传入。
  *
  * 设计原则(2026-07-17 私域部署模式):
- *   1. AppKey / Channel 都不是必填;用户自己部署本系统后,浮标直接可用
+ *   1. 渠道身份只认 identifyCode;缺失时 console.warn,不回落默认渠道
  *   2. 浮标 + 聊天窗所有颜色 / 装饰保持极简白底
  *   3. 聊天窗走 HTTP 轮询，不建立长连接
  *   4. 断线后自动恢复：轮询按消息 id 增量拉取
