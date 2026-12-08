@@ -215,11 +215,11 @@
           label="回调 URL"
         >
           <el-input
-            :model-value="callbackUrl(form.id)"
+            :model-value="callbackUrl(form.id, form.identify_code)"
             readonly
           >
             <template #append>
-              <el-button @click="copyText(callbackUrl(form.id))">
+              <el-button @click="copyText(callbackUrl(form.id, form.identify_code))">
                 复制
               </el-button>
             </template>
@@ -337,7 +337,8 @@ const form = reactive({
   app_secret: '',
   verify_token: '',
   webhook_enabled: false,
-  ai_agent_enabled: false
+  ai_agent_enabled: false,
+  identify_code: ''
 })
 
 const testVisible = ref(false)
@@ -346,9 +347,15 @@ const testForm = reactive({ id: null, to: '', content: '' })
 const bindVisible = ref(false)
 const bindRow = ref(null)
 
-function callbackUrl(id) {
+// callbackUrl 拼 Meta 的 Webhook 回调地址。
+//
+// 必须带 identify_code：webhook 入口只认可识别码，不带码的地址填到 Meta 后台后，
+// 每次回调都被 401 拒绝，而拒绝只写服务端日志 —— 运营看到的是「配好了收不到」。
+function callbackUrl(id, identifyCode) {
   if (!id) return ''
-  return `${window.location.origin}/api/webhook/whatsapp/${id}`
+  const base = `${window.location.origin}/api/webhook/whatsapp/${id}`
+  const code = String(identifyCode || '').trim()
+  return code ? `${base}?identify_code=${encodeURIComponent(code)}` : base
 }
 
 async function loadData() {
@@ -401,7 +408,8 @@ async function openEdit(row) {
       app_secret: '',
       verify_token: detail.verify_token || '',
       webhook_enabled: !!detail.webhook_enabled,
-      ai_agent_enabled: !!detail.ai_agent_enabled
+      ai_agent_enabled: !!detail.ai_agent_enabled,
+      identify_code: detail.identify_code || row.identify_code || ''
     })
     dialogVisible.value = true
   } catch (e) {
@@ -506,7 +514,7 @@ async function copyText(text) {
 }
 
 function copyCallbackUrl(row) {
-  copyText(callbackUrl(row.id))
+  copyText(callbackUrl(row.id, row.identify_code))
 }
 
 function handlePage(p) {

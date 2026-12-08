@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -76,6 +77,16 @@ type telegramAccountVO struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
+// telegramAccountVOWithCode 组装出参并补上识别码。
+//
+// webhook_url 必须带 identify_code：注册到 Telegram 的地址没有码，每次回调都被
+// 401 拒绝。库里的历史值可能是不带码的旧地址，展示/复制前统一补齐。
+func telegramAccountVOWithCode(ctx context.Context, acc *model.TelegramAccount) telegramAccountVO {
+	vo := toTelegramAccountVO(acc)
+	vo.WebhookURL = service.WithIdentifyCode(vo.WebhookURL, service.TelegramIdentifyCodeFor(ctx, acc.ID))
+	return vo
+}
+
 func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
 	return telegramAccountVO{
 		ID:             acc.ID,
@@ -116,7 +127,7 @@ func (ctrl *TelegramAccountController) List(c *gin.Context) {
 	}
 	list := make([]telegramAccountVO, 0, len(accs))
 	for _, acc := range accs {
-		vo := toTelegramAccountVO(acc)
+		vo := telegramAccountVOWithCode(c.Request.Context(), acc)
 		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "telegram", acc.TenantID, acc.ID)
 		list = append(list, vo)
 	}
@@ -141,7 +152,7 @@ func (ctrl *TelegramAccountController) Get(c *gin.Context) {
 	if !guardChannelAccountOwnership(c, acc.OwnerUserID) {
 		return
 	}
-	response.Success(c, toTelegramAccountVO(acc), "获取成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "获取成功")
 }
 
 type telegramAccountCreateReq struct {
@@ -217,7 +228,7 @@ func (ctrl *TelegramAccountController) Create(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
 		return
 	}
-	vo := toTelegramAccountVO(created)
+	vo := telegramAccountVOWithCode(c.Request.Context(), created)
 	vo.ChannelAccountID = channelAccountID
 	vo.IdentifyCode = identifyCode
 	response.Success(c, vo, "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）")
@@ -280,7 +291,7 @@ func (ctrl *TelegramAccountController) Update(c *gin.Context) {
 		response.ErrorFromDB(c, err, "更新失败")
 		return
 	}
-	response.Success(c, toTelegramAccountVO(acc), "更新成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "更新成功")
 }
 
 // @Summary      删除 Telegram 账号
@@ -390,7 +401,7 @@ func (ctrl *TelegramAccountController) RegisterWebhook(c *gin.Context) {
 		return
 	}
 	service.StopTelegramPolling(acc.ID)
-	response.Success(c, toTelegramAccountVO(acc), "Webhook 注册成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "Webhook 注册成功")
 }
 
 func deriveTelegramWebhookURL(c *gin.Context, accountID uint) string {

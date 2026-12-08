@@ -89,7 +89,7 @@ func toQQAccountVO(ctx context.Context, acc *model.QQAccount) qqAccountVO {
 		AccountName:       acc.AccountName,
 		AppID:             acc.AppID,
 		AppSecretMasked:   maskBotToken(acc.AppSecret),
-		WebhookURL:        acc.WebhookURL,
+		WebhookURL:        service.WithIdentifyCode(acc.WebhookURL, service.PlatformIdentifyCodeFor(ctx, service.ChannelQQ, acc.ID)),
 		WebhookURLSuggest: service.SuggestQQWebhookURL(ctx, acc.ID),
 		WebhookEnabled:    acc.WebhookEnabled,
 		AIAgentEnabled:    acc.AIAgentEnabled,
