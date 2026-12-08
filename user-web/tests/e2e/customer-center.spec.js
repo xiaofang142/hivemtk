@@ -34,7 +34,7 @@ async function uiLogin(page) {
       await page.waitForSelector('.login-box input', { timeout: 15000 })
       const inputs = page.locator('.login-box input')
       await inputs.nth(0).fill(ADMIN)
-      await page.locator('.login-box input[type="password"]').fill(ADMIN_PW)
+      await page.locator('[data-testid="login-password"]').fill(ADMIN_PW)
       await page.locator('.login-box .el-button--primary').click()
       // 等待进入主框架（侧边栏菜单出现）
       await page.waitForSelector('.el-menu', { timeout: 30000 })

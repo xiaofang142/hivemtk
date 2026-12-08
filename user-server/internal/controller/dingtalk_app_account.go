@@ -60,15 +60,12 @@ type dingTalkAppAccountVO struct {
 	ID          uint   `json:"id"`
 	AccountName string `json:"account_name"`
 	AppKey      string `json:"app_key"`
-	AgentID     string `json:"agent_id"`
-	// Token 出参只回掩码（2026-11-17 审计 P3-1）：回调验签密钥明文出网后可伪造
-	// /api/webhook/dingtalk/:account_id 注入收件箱/AI 链；更新口带掩码守卫，
-	// 编辑表单不回填（与 AppSecret/AESKey 同口径）。
+	AgentID         string     `json:"agent_id"`
 	Token           string     `json:"token"`
-	AESKeyMasked    string     `json:"aes_key_masked"`
+	AESKey          string     `json:"aes_key"`
 	InboundEnabled  bool       `json:"inbound_enabled"`
 	AIAgentID       string     `json:"ai_agent_id"`
-	AppSecretMasked string     `json:"app_secret_masked"`
+	AppSecret       string     `json:"app_secret"`
 	LastErrorAt     *time.Time `json:"last_error_at"`
 	LastErrorMsg    string     `json:"last_error_msg"`
 	Status          int        `json:"status"`
@@ -82,11 +79,11 @@ func toDingTalkAppVO(a *model.DingTalkAppAccount) *dingTalkAppAccountVO {
 		AccountName:     a.AccountName,
 		AppKey:          a.AppKey,
 		AgentID:         a.AgentID,
-		Token:           maskFeishuSecret(a.Token),
-		AESKeyMasked:    maskFeishuSecret(a.AESKey),
+		Token:           a.Token,
+		AESKey:          a.AESKey,
 		InboundEnabled:  a.InboundEnabled,
 		AIAgentID:       a.AIAgentID,
-		AppSecretMasked: maskFeishuSecret(a.AppSecret),
+		AppSecret:       a.AppSecret,
 		LastErrorAt:     a.LastErrorAt,
 		LastErrorMsg:    a.LastErrorMsg,
 		Status:          a.Status,
@@ -198,12 +195,10 @@ func (ctrl *DingTalkAppAccountController) Update(c *gin.Context) {
 	acc.AccountName = req.AccountName
 	acc.AppKey = req.AppKey
 	acc.AgentID = req.AgentID
-	// 密钥类字段前端编辑表单不回填（VO 只回掩码），提交时缺字段：空值=保留原值，防止编辑把密钥清空
 	if req.AppSecret != "" {
 		acc.AppSecret = req.AppSecret
 	}
-	// Token 同口径：VO 现回掩码，前端把掩码原样回传视为"未改"（审计 P3-1 配套守卫）
-	if req.Token != "" && !strings.Contains(req.Token, "****") {
+	if req.Token != "" {
 		acc.Token = req.Token
 	}
 	if req.AESKey != "" {

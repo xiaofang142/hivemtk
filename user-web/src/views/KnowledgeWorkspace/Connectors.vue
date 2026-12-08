@@ -62,8 +62,7 @@
                 >
                   <el-input
                     v-model="credForm[c.source][field.key]"
-                    :placeholder="isMasked(c.source, field.key) ? '已配置（输入新值以更换，留空保持不变）' : field.placeholder"
-                    show-password
+                    :placeholder="field.placeholder"
                   />
                 </el-form-item>
                 <el-switch
@@ -207,11 +206,7 @@ const loadConnectors = async () => {
       const form = { ...emptyCred(), enabled: c.enabled }
       for (const k of Object.keys(cfg)) {
         const v = cfg[k]
-        if (typeof v === 'string' && v.startsWith('****')) {
-          maskedFields.value[`${c.source}.${k}`] = true
-        } else {
-          form[k] = v
-        }
+        if (typeof v === 'string') form[k] = v
       }
       credForm.value[c.source] = form
     }
@@ -219,10 +214,6 @@ const loadConnectors = async () => {
     console.error('load connectors failed', e)
   }
 }
-
-const maskedFields = ref({})
-
-const isMasked = (source, key) => !!maskedFields.value[`${source}.${key}`]
 
 const loadKBs = async () => {
   try {
@@ -239,11 +230,10 @@ const saveCred = async (source) => {
       if (typeof v === 'string' && v.trim() === '') delete cfg[k]
     }
     for (const f of credFields(source)) {
-      if (String(payload[f.key] || '').trim() === '' && maskedFields.value[`${source}.${f.key}`]) continue
       if (f.key !== 'enabled') cfg[f.key] = payload[f.key]
     }
     await http.put(`/api/knowledge/connectors/${source}`, { enabled: payload.enabled, config: cfg })
-    ElMessage.success('凭据已保存（读取侧自动脱敏）')
+    ElMessage.success('凭据已保存')
     await loadConnectors()
   } catch (e) {
     // 拦截器已弹过服务端文案，这里只在未报错时补充，避免同一条错误弹两次

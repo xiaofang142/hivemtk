@@ -22,7 +22,7 @@ page.on('response', (r) => {
 
 await page.goto(BASE + '/login', { waitUntil: 'networkidle', timeout: 30000 })
 await page.fill('input[type="text"]', 'admin')
-await page.fill('input[type="password"]', ADMIN_PASSWORD)
+await page.fill('[data-testid="login-password"]', ADMIN_PASSWORD)
 await page.click('button:has-text("Log In")')
 await page.waitForTimeout(3000)
 

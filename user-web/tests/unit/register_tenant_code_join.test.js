@@ -56,7 +56,7 @@ const mountRegister = async () => {
 const fillAccount = async (wrapper, { username, email, password }) => {
   await wrapper.find('input[placeholder*="3-32"]').setValue(username)
   await wrapper.find('input[placeholder*="至少 8 位"]').setValue(password)
-  await wrapper.findAll('input[type="password"]')[1].setValue(password)
+  await wrapper.find('[data-testid="register-confirm-password"]').setValue(password)
   await wrapper.find('input[placeholder*="用于登录"]').setValue(email)
 }
 

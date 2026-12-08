@@ -208,8 +208,7 @@
             >
               <el-input
                 v-model="pwdForm.oldPassword"
-                type="password"
-                show-password
+                type="text"
                 placeholder="请输入当前密码"
               />
             </el-form-item>
@@ -219,8 +218,7 @@
             >
               <el-input
                 v-model="pwdForm.newPassword"
-                type="password"
-                show-password
+                type="text"
                 placeholder="至少 8 位，含大小写字母+数字"
               />
             </el-form-item>
@@ -230,8 +228,7 @@
             >
               <el-input
                 v-model="pwdForm.confirmPassword"
-                type="password"
-                show-password
+                type="text"
                 placeholder="再次输入新密码"
                 @keyup.enter="onChangePassword"
               />

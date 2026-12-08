@@ -310,10 +310,6 @@ func (s *KnowledgeStatisticsService) GetOpenAPIStats(ctx context.Context, produc
 		return nil, err
 	}
 	data.TotalSources = int64(len(sources))
-	for i := range sources {
-		// F-S066-03：source_list 不能回明文 auth_config。
-		sources[i].AuthConfig = model.MaskAuthConfig(sources[i].AuthConfig)
-	}
 	for _, src := range sources {
 		if src.Enabled == 1 {
 			data.EnabledSources++

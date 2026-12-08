@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 上下文可能来自 service 缓存，出参清钥不能修改原对象或省略配置标志。
+// 上下文可能来自 service 缓存，出参必须返回副本且带上真实 key 与配置标志。
 func TestSanitizeAgentContextForResponse_NilAndCopy(t *testing.T) {
 	if got := SanitizeAgentContextForResponse(nil); got != nil {
 		t.Fatal("nil 执行上下文必须返回 nil")
@@ -19,10 +19,9 @@ func TestSanitizeAgentContextForResponse_NilAndCopy(t *testing.T) {
 			before := *original
 			got := SanitizeAgentContextForResponse(original)
 			want := before
-			want.LLMProviderConfig.APIKey = ""
 			want.LLMProviderConfig.APIKeySet = key != ""
 			if got == original || !reflect.DeepEqual(got, &want) || !reflect.DeepEqual(original, &before) {
-				t.Fatal("出参必须在副本上脱敏，原 key、标志及其他字段保持不变")
+				t.Fatal("出参必须在副本上标注配置标志，原对象保持不变")
 			}
 			data, err := json.Marshal(got)
 			if err != nil {
@@ -36,8 +35,8 @@ func TestSanitizeAgentContextForResponse_NilAndCopy(t *testing.T) {
 			if err := json.Unmarshal(fields["llm_provider_config"], &provider); err != nil {
 				t.Fatal(err)
 			}
-			if provider["api_key"] != "" || provider["api_key_set"] != (key != "") {
-				t.Fatal("上下文 JSON 必须输出空 key 和准确的 api_key_set")
+			if provider["api_key"] != key || provider["api_key_set"] != (key != "") {
+				t.Fatal("上下文 JSON 必须输出真实 key 和准确的 api_key_set")
 			}
 		})
 	}

@@ -178,8 +178,7 @@
         >
           <el-input
             v-model="form.access_token"
-            type="password"
-            show-password
+            type="text"
             placeholder="永久/临时 Access Token"
           />
         </el-form-item>
@@ -189,8 +188,7 @@
         >
           <el-input
             v-model="form.app_secret"
-            type="password"
-            show-password
+            type="text"
             placeholder="Meta 应用 App Secret"
           />
         </el-form-item>
@@ -397,8 +395,8 @@ async function openEdit(row) {
       remark: '',
       phone_number_id: detail.phone_number_id || '',
       whatsapp_business_id: detail.whatsapp_business_id || '',
-      access_token: '',
-      app_secret: '',
+      access_token: detail.access_token || '',
+      app_secret: detail.app_secret || '',
       verify_token: detail.verify_token || '',
       webhook_enabled: !!detail.webhook_enabled,
       ai_agent_enabled: !!detail.ai_agent_enabled

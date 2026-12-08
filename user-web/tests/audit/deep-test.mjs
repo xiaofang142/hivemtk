@@ -301,7 +301,7 @@ async function openPage(browser, pagePath) {
   await page.waitForSelector('.login-box', { timeout: 15000 }).catch(() => {})
   for (const pw of CANDIDATES) {
     await page.locator('.login-box input[type="text"]').first().fill('admin').catch(() => {})
-    await page.locator('.login-box input[type="password"]').fill(pw).catch(() => {})
+    await page.locator('[data-testid="login-password"]').fill(pw).catch(() => {})
     await page.locator('.login-box button.el-button--primary').click().catch(() => {})
     try { await page.waitForURL((u) => !u.hash.includes('/login'), { timeout: 6000 }); break } catch { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
     await page.waitForTimeout(300)

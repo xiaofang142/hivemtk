@@ -2375,10 +2375,10 @@
           }
         },
         "qqAccount": {
-          "summary": "QQ 机器人账号页管的是「用哪个 QQ 机器人对外服务」。顶部接入说明卡写清了流程：到 QQ 开放平台建机器人，把 AppID / AppSecret / BotSecret 填进来，再把回调地址按格式配到开放平台的管理端。下面的账号列表列出每个机器人的名称、AppID、掩码后的密钥、Webhook 地址和是否已启用 Webhook。",
+          "summary": "QQ 机器人账号页管的是「用哪个 QQ 机器人对外服务」。顶部接入说明卡写清了流程：到 QQ 开放平台建机器人，把 AppID / AppSecret / BotSecret 填进来，再把回调地址按格式配到开放平台的管理端。下面的账号列表列出每个机器人的名称、AppID、AppSecret、Webhook 地址和是否已启用 Webhook。",
           "step2": {
             "title": "账号列表与 Webhook",
-            "description": "表格里每个机器人一行：AppID、掩码后的 AppSecret、拼好的 Webhook 地址，以及 Webhook 是否已启用。群聊场景里用户提到机器人的名字就能触发智能体回复（被动回复 5 分钟内限 5 条），所以回调地址一定要跟列表里显示的完全一致，填错了平台侧收不到消息，表现为「机器人不回话」。密钥只显示掩码，需要重填时按「添加机器人」重配一遍。"
+            "description": "表格里每个机器人一行：AppID、AppSecret、拼好的 Webhook 地址，以及 Webhook 是否已启用。群聊场景里用户提到机器人的名字就能触发智能体回复（被动回复 5 分钟内限 5 条），所以回调地址一定要跟列表里显示的完全一致，填错了平台侧收不到消息，表现为「机器人不回话」。密钥直接以明文显示，编辑时可直接核对。"
           }
         },
         "knowledgeManagement": {

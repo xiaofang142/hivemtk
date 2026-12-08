@@ -88,11 +88,6 @@ func IsSensitiveAuthConfigKey(key string) bool {
 	return false
 }
 
-// IsMaskedSecret 判断值是否为响应掩码（"****"+尾 4 位）。
-func IsMaskedSecret(v string) bool {
-	return strings.HasPrefix(v, "****")
-}
-
 // TransformAuthConfigSecrets 递归遍历 auth_config，对疑似凭据键下的字符串值调用 fn。
 //
 // 遍历规则：
@@ -148,93 +143,17 @@ func transformAuthConfigNode(node any, sensitive bool, fn func(string) (string, 
 	return node, false
 }
 
-// MaskAuthConfig 返回可下发给客户端的 auth_config：疑似凭据字段只保留尾 4 位。
+// AuthConfigForResponse 返回可下发给客户端的 auth_config（已是解密后的明文 JSON）。
 //
 // 解析失败时返回 "{}" 而不是原文，避免把非 JSON 的历史脏值原样回显。
-func MaskAuthConfig(raw string) string {
+func AuthConfigForResponse(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	out, _, err := TransformAuthConfigSecrets(raw, func(v string) (string, bool) {
-		if v == "" {
-			return v, false
-		}
-		return maskSecret(v), true
-	})
-	if err != nil {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(raw), &root); err != nil {
 		return "{}"
 	}
-	return out
+	return raw
 }
 
-// MergeMaskedAuthConfig 处理「前端把 GET 到的掩码串原样 PUT 回来」：
-// 递归遍历 incoming，疑似凭据键下以 "****" 开头的值从 existing 同一路径恢复；
-// incoming 中的非掩码值（新凭据/非凭据字段）保持覆盖语义。
-func MergeMaskedAuthConfig(existingRaw, incomingRaw string) string {
-	if !strings.Contains(incomingRaw, "****") {
-		return incomingRaw
-	}
-	var existing any
-	if err := json.Unmarshal([]byte(existingRaw), &existing); err != nil {
-		existing = map[string]any{}
-	}
-	var incoming any
-	if err := json.Unmarshal([]byte(incomingRaw), &incoming); err != nil {
-		return incomingRaw
-	}
-	incomingMap, ok := incoming.(map[string]any)
-	if !ok || len(incomingMap) == 0 {
-		return incomingRaw
-	}
-	mergeMaskedAuthConfigNode(existing, incoming, false)
-	out, err := json.Marshal(incoming)
-	if err != nil {
-		return incomingRaw
-	}
-	return string(out)
-}
-
-func mergeMaskedAuthConfigNode(existing, incoming any, sensitive bool) {
-	switch inc := incoming.(type) {
-	case map[string]any:
-		ex, _ := existing.(map[string]any)
-		for k, val := range inc {
-			childSensitive := IsSensitiveAuthConfigKey(k)
-			if s, ok := val.(string); ok {
-				if childSensitive && IsMaskedSecret(s) {
-					if old, ok2 := ex[k].(string); ok2 {
-						inc[k] = old
-					}
-				}
-				continue
-			}
-			mergeMaskedAuthConfigNode(ex[k], val, childSensitive)
-		}
-	case []any:
-		ex, _ := existing.([]any)
-		for i, val := range inc {
-			if s, ok := val.(string); ok {
-				if sensitive && IsMaskedSecret(s) && i < len(ex) {
-					if old, ok2 := ex[i].(string); ok2 {
-						inc[i] = old
-					}
-				}
-				continue
-			}
-			var exChild any
-			if i < len(ex) {
-				exChild = ex[i]
-			}
-			mergeMaskedAuthConfigNode(exChild, val, sensitive)
-		}
-	}
-}
-
-func maskSecret(v string) string {
-	runes := []rune(v)
-	tail := 4
-	if len(runes) < tail {
-		tail = len(runes)
-	}
-	return "****" + string(runes[len(runes)-tail:])
-}

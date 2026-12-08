@@ -108,10 +108,6 @@ func (c *WeComHealthController) GetRiskAccounts(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	// 出参脱敏：风险账号同样带着完整密钥（与 ListAccountsWithHealth 同口径，D-37）。
-	for i := range list {
-		maskWeComAccount(&list[i])
-	}
 	response.Success(ctx, list, "查询成功")
 }
 
@@ -130,8 +126,6 @@ func (c *WeComHealthController) SelectHealthyAccount(ctx *gin.Context) {
 		response.Success(ctx, nil, "无可用账号，请先在系统中配置企业微信账号")
 		return
 	}
-	// 出参脱敏：最优账号同样带完整密钥（与 ListAccountsWithHealth 同口径，D-37）。
-	maskWeComAccount(acc)
 	response.Success(ctx, acc, "查询成功")
 }
 
@@ -145,9 +139,6 @@ func (c *WeComHealthController) GetHealthSummary(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	// 出参脱敏：summary.RiskAccounts 是完整账号（含五个密钥字段），
-	// 与 GetRiskAccounts / ListAccountsWithHealth 同口径（D-37）。
-	maskAccountHealthSummary(summary)
 	response.Success(ctx, summary, "查询成功")
 }
 
@@ -241,8 +232,6 @@ func (c *WeComHealthController) ListAccountsWithHealth(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	// 出参脱敏：这条列表带着完整账号（含 corp_secret / access_token 等密钥）。
-	maskAccountWithHealth(list)
 	response.Success(ctx, list, "查询成功")
 }
 

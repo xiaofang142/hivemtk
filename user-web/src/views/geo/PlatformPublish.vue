@@ -411,8 +411,7 @@
           <el-form-item label="Secret / Token">
             <el-input
               v-model="accountForm.secret"
-              type="password"
-              show-password
+              type="text"
               placeholder="填入 Secret 或 OAuth Token"
             />
           </el-form-item>

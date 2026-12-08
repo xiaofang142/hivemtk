@@ -69,7 +69,7 @@ async function login(page) {
     for (const acc of ACCOUNTS) {
       lastStatus = 0
       await page.locator('.login-box input[type="text"]').first().fill(acc.user)
-      await page.locator('.login-box input[type="password"]').fill(acc.pass)
+      await page.locator('[data-testid="login-password"]').fill(acc.pass)
       await page.locator('.login-box button.el-button--primary').click()
       try {
         await page.waitForURL((u) => !u.hash.includes('/login'), { timeout: 20000 })

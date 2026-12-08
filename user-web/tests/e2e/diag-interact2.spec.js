@@ -26,7 +26,7 @@ test('[DIAG2] force 点击判定功能可用性', async ({ page }) => {
 
   await page.goto(BASE + '/#/login', { waitUntil: 'networkidle' })
   await page.fill('input[type="text"]', ADMIN_USER)
-  await page.fill('input[type="password"]', ADMIN_PASS)
+  await page.fill('[data-testid="login-password"]', ADMIN_PASS)
   await page.click('button[type="button"].el-button--primary')
   await page.waitForURL('**/#/**', { timeout: 15000 }).catch(() => {})
   await page.waitForTimeout(1200)

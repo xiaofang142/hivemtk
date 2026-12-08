@@ -78,7 +78,7 @@
           <el-input
             v-model="smsConfig.aliyun.accessKeySecret"
             placeholder="请输入AccessKey Secret"
-            type="password"
+            type="text"
           />
         </el-form-item>
         
@@ -102,7 +102,7 @@
           <el-input
             v-model="smsConfig.tencent.secretKey"
             placeholder="请输入SecretKey"
-            type="password"
+            type="text"
           />
         </el-form-item>
         
@@ -133,7 +133,7 @@
           <el-input
             v-model="smsConfig.huawei.appSecret"
             placeholder="请输入APP Secret"
-            type="password"
+            type="text"
           />
         </el-form-item>
         

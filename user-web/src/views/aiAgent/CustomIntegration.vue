@@ -46,8 +46,7 @@
             <el-form-item :label="t('customIntegration.authValue')">
               <el-input
                 v-model="openapiForm.auth_value"
-                type="password"
-                show-password
+                type="text"
                 placeholder="Bearer xxx"
               />
             </el-form-item>
@@ -139,8 +138,7 @@
             <el-form-item :label="t('customIntegration.apiKey')">
               <el-input
                 v-model="mcpForm.api_key"
-                type="password"
-                show-password
+                type="text"
               />
             </el-form-item>
             <el-form-item>

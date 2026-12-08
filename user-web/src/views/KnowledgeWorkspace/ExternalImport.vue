@@ -238,9 +238,8 @@
             <el-form-item label="Token">
               <el-input
                 v-model="apiToken"
-                type="password"
+                type="text"
                 placeholder="请先到「API Token 管理」创建"
-                show-password
               />
             </el-form-item>
             <el-form-item>

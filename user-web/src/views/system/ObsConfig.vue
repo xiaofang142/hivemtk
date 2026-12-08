@@ -191,7 +191,6 @@
             <el-input
               v-model="formData.access_key"
               placeholder="请输入 Access Key"
-              show-password
             />
           </el-form-item>
 
@@ -201,9 +200,8 @@
           >
             <el-input
               v-model="formData.secret_key"
-              type="password"
+              type="text"
               placeholder="请输入 Secret Key"
-              show-password
             />
           </el-form-item>
 

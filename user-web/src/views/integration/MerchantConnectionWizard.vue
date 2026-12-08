@@ -158,7 +158,7 @@
             <el-input
               id="merchant-code"
               v-model="code"
-              type="password"
+              type="text"
               :maxlength="4096"
               autocomplete="off"
               :spellcheck="false"
@@ -172,7 +172,7 @@
             <el-input
               id="merchant-state"
               v-model="returnedState"
-              type="password"
+              type="text"
               :maxlength="43"
               autocomplete="off"
               :spellcheck="false"

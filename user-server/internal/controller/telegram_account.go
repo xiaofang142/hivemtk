@@ -60,7 +60,7 @@ type telegramAccountVO struct {
 	ID             uint       `json:"id"`
 	AccountName    string     `json:"account_name"`
 	BotUsername    string     `json:"bot_username"`
-	BotTokenMasked string     `json:"bot_token_masked"`
+	BotToken       string     `json:"bot_token"`
 	WebhookURL     string     `json:"webhook_url"`
 	WebhookEnabled bool       `json:"webhook_enabled"`
 	AIAgentEnabled bool       `json:"ai_agent_enabled"`
@@ -77,7 +77,7 @@ func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
 		ID:             acc.ID,
 		AccountName:    acc.AccountName,
 		BotUsername:    acc.BotUsername,
-		BotTokenMasked: maskBotToken(acc.BotToken),
+		BotToken:       acc.BotToken,
 		WebhookURL:     acc.WebhookURL,
 		WebhookEnabled: acc.WebhookEnabled,
 		AIAgentEnabled: acc.AIAgentEnabled,
@@ -88,16 +88,6 @@ func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
 		CreatedAt:      acc.CreatedAt,
 		UpdatedAt:      acc.UpdatedAt,
 	}
-}
-
-func maskBotToken(token string) string {
-	if token == "" {
-		return ""
-	}
-	if len(token) <= 8 {
-		return strings.Repeat("*", len(token))
-	}
-	return token[:4] + strings.Repeat("*", len(token)-8) + token[len(token)-4:]
 }
 
 // @Summary      列表
@@ -419,7 +409,7 @@ func (ctrl *TelegramAccountController) Status(c *gin.Context) {
 	resp := gin.H{
 		"account_id":           acc.ID,
 		"account_name":         acc.AccountName,
-		"bot_token_masked":     maskBotToken(acc.BotToken),
+		"bot_token":            acc.BotToken,
 		"ai_agent_enabled":     acc.AIAgentEnabled,
 		"status":               acc.Status,
 		"webhook_enabled":      acc.WebhookEnabled,

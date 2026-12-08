@@ -35,7 +35,7 @@ func (c *AccountController) GetAccounts(ctx *gin.Context) {
 		resp.List = append(resp.List, &dto.AccountResponse{
 			ID:               account.ID,
 			TgName:           account.TgName,
-			TgBotToken:       maskBotToken(account.TgBotToken),
+			TgBotToken:       account.TgBotToken,
 			Price:            account.Price,
 			GroupID:          account.GroupID,
 			ProxyEnableProxy: account.ProxyEnableProxy,
@@ -72,7 +72,7 @@ func (c *AccountController) GetAccount(ctx *gin.Context) {
 	resp := dto.AccountResponse{
 		ID:               account.ID,
 		TgName:           account.TgName,
-		TgBotToken:       maskBotToken(account.TgBotToken),
+		TgBotToken:       account.TgBotToken,
 		Price:            account.Price,
 		GroupID:          account.GroupID,
 		ProxyEnableProxy: account.ProxyEnableProxy,

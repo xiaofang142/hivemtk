@@ -364,11 +364,8 @@ func (s *obsConfigService) convertToDTO(ctx context.Context, config *model.ObsCo
 		Name:         config.Name,
 		Provider:     string(config.Provider),
 		ProviderName: obsConfigProviderName(config),
-		// AUD-03：AK 与 SK 同口径掩码。此前 AK 明文回显而 SK 掩码，不对称——
-		// 列表/详情接口的响应面不该出现任何凭据原文；TestConnection 走控制器
-		// 直收请求体 DTO，不经过本转换，不受影响。
-		AccessKey:  "***",
-		SecretKey:  "***",
+		AccessKey:  config.AccessKey,
+		SecretKey:  config.SecretKey,
 		Bucket:     config.Bucket,
 		Region:     config.Region,
 		Endpoint:   config.Endpoint,

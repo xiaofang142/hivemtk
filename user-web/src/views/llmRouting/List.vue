@@ -1210,8 +1210,7 @@
         >
           <el-input
             v-model="modelForm.api_key"
-            type="password"
-            show-password
+            type="text"
             placeholder="留空表示不修改"
           />
         </el-form-item>
@@ -1628,7 +1627,7 @@ const showModelDialog = (row) => {
       name: row.name,
       model: row.model,
       base_url: row.base_url,
-      api_key: '',
+      api_key: row.api_key || '',
       quality_score: row.quality_score,
       max_rpm: row.max_rpm,
       cost_per_1k: row.cost_per_1k,

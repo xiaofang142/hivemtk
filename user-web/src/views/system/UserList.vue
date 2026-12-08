@@ -321,8 +321,7 @@
         >
           <el-input
             v-model="form.password"
-            type="password"
-            show-password
+            type="text"
             :placeholder="t('systemUser.initialPasswordPlaceholder')"
           />
         </el-form-item>
@@ -573,7 +572,7 @@ const resetPassword = async (row) => {
       t('systemUser.resetConfirmTitle'),
       {
         type: 'warning',
-        inputType: 'password',
+        inputType: 'text',
         inputPlaceholder: t('systemUser.resetPasswordPlaceholder') || '请输入新密码（至少 8 位，含大小写字母/数字）',
         inputPattern: /^.{8,}$/,
         inputErrorMessage: t('systemUser.resetPasswordPlaceholder') || '密码至少 8 位'

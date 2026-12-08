@@ -19,24 +19,6 @@ import (
 // 现内置 ima（腾讯 IMA）与 webhttp（通用 HTTP 清单）。
 // DB 访问走 repository（L3 分层约束），本文件只做参数编排。
 
-func maskConfig(cfg string) string {
-	if strings.TrimSpace(cfg) == "" {
-		return ""
-	}
-	m := map[string]any{}
-	if err := json.Unmarshal([]byte(cfg), &m); err != nil {
-		return ""
-	}
-	for k := range m {
-		kl := strings.ToLower(k)
-		if strings.Contains(kl, "key") || strings.Contains(kl, "secret") {
-			m[k] = "***"
-		}
-	}
-	b, _ := json.Marshal(m)
-	return string(b)
-}
-
 var kbAdminSvc = func() *service.ExternalKBConnectorAdminService { return service.NewExternalKBConnectorAdminService() }
 
 func parseUintOrZero(s string) uint {
@@ -62,7 +44,7 @@ func ListKBConnectors(ctx *gin.Context) {
 	for _, r := range rows {
 		out = append(out, gin.H{
 			"id": r.ID, "type": r.Type, "name": r.Name,
-			"config_masked":    maskConfig(r.Config),
+			"config":           r.Config,
 			"interval_minutes": r.IntervalMinutes, "enabled": r.Enabled,
 			"last_sync_at": r.LastSyncAt, "last_status": r.LastStatus,
 			"last_summary": r.LastSummary,

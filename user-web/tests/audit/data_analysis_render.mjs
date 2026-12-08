@@ -30,7 +30,7 @@ async function login(page) {
   await page.goto(`${BASE}/#/login`)
   await page.waitForSelector('.login-box', { timeout: 15000 })
   await page.locator('.login-box input[type="text"]').first().fill(CRED.user)
-  await page.locator('.login-box input[type="password"]').fill(CRED.pass)
+  await page.locator('[data-testid="login-password"]').fill(CRED.pass)
   await page.locator('.login-box button.el-button--primary').click()
   await page.waitForURL((u) => !u.hash.includes('/login'), { timeout: 8000 })
 }

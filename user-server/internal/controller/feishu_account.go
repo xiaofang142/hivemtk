@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -93,7 +92,7 @@ func (ctrl *FeishuAccountController) TestSendQuery(c *gin.Context) {
 		response.Success(c, gin.H{
 			"account_id":        acc.ID,
 			"account_name":      acc.AccountName,
-			"app_secret_masked": maskFeishuSecret(acc.AppSecret),
+			"app_secret":        acc.AppSecret,
 			"test_send_ready":   true,
 		}, "测试发送参数缺失，账号校验通过")
 		return
@@ -112,9 +111,9 @@ type feishuAccountVO struct {
 	ID                uint       `json:"id"`
 	AccountName       string     `json:"account_name"`
 	AppID             string     `json:"app_id"`
-	AppSecretMasked   string     `json:"app_secret_masked"`
+	AppSecret         string     `json:"app_secret"`
 	VerificationToken string     `json:"verification_token"`
-	EncryptKeyMasked  string     `json:"encrypt_key_masked"`
+	EncryptKey        string     `json:"encrypt_key"`
 	WebhookEnabled    bool       `json:"webhook_enabled"`
 	AIAgentEnabled    bool       `json:"ai_agent_enabled"`
 	LastSyncAt        *time.Time `json:"last_sync_at"`
@@ -130,9 +129,9 @@ func toFeishuVO(a *model.FeishuAccount) *feishuAccountVO {
 		ID:                a.ID,
 		AccountName:       a.AccountName,
 		AppID:             a.AppID,
-		AppSecretMasked:   maskFeishuSecret(a.AppSecret),
+		AppSecret:         a.AppSecret,
 		VerificationToken: a.VerificationToken,
-		EncryptKeyMasked:  maskFeishuSecret(a.EncryptKey),
+		EncryptKey:        a.EncryptKey,
 		WebhookEnabled:    a.WebhookEnabled,
 		AIAgentEnabled:    a.AIAgentEnabled,
 		LastSyncAt:        a.LastSyncAt,
@@ -373,14 +372,4 @@ func (ctrl *FeishuAccountController) RefreshToken(c *gin.Context) {
 		return
 	}
 	response.Success(c, toFeishuVO(acc), "刷新成功")
-}
-
-func maskFeishuSecret(s string) string {
-	if s == "" {
-		return ""
-	}
-	if len(s) <= 8 {
-		return "****"
-	}
-	return fmt.Sprintf("%s****%s", s[:4], s[len(s)-4:])
 }

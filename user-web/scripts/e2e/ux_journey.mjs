@@ -132,7 +132,7 @@ async function step(c, name, fn) {
 async function login(page) {
   await page.goto(BASE + '/login', { waitUntil: 'networkidle' })
   await page.fill('input[placeholder*="用户名"], input[type="text"]', ADMIN_USER)
-  await page.fill('input[type="password"]', ADMIN_PASSWORD)
+  await page.fill('[data-testid="login-password"]', ADMIN_PASSWORD)
   await page.click('button:has-text("登"), button.login-btn, .el-button--primary')
   // 负向前瞻 /(?!.*login)/ 会匹配空串，登录请求未完成就返回；改用路径判定
   await page.waitForURL((url) => !/\/login\/?$/.test(url.pathname), { timeout: 15000 })
@@ -160,7 +160,7 @@ async function journey1() {
   await step(c, 'J1-登录页可访问且表单完整', async () => {
     await page.goto(BASE + '/login', { waitUntil: 'networkidle' })
     const u = await page.locator('input[type="text"], input[placeholder*="用户"]').count()
-    const p = await page.locator('input[type="password"]').count()
+    const p = await page.locator('[data-testid="login-password"]').count()
     if (!u || !p) throw new Error('登录表单字段缺失')
     await snap(page, 'j1_login')
   })

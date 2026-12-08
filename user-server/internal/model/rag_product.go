@@ -116,11 +116,8 @@ func SanitizeRagProductForResponse(p *RagProduct) *RagProduct {
 	}
 	out := *p
 	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
-	out.LLMProviderConfig.APIKey = ""
 	out.EmbeddingProviderConfig.APIKeySet = out.EmbeddingProviderConfig.APIKey != ""
-	out.EmbeddingProviderConfig.APIKey = ""
 	out.RerankProviderConfig.APIKeySet = out.RerankProviderConfig.APIKey != ""
-	out.RerankProviderConfig.APIKey = ""
 	return &out
 }
 

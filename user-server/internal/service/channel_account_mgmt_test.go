@@ -13,23 +13,12 @@ import (
 
 // ---------- CH-02 凭据脱敏/映射纯函数反例 ----------
 
-func TestChannelAccountCredential_MaskAndMerge(t *testing.T) {
-	// 空值保持空；短值全遮蔽；长值保留前后各 2 位
-	if got := MaskCredential(""); got != "" {
-		t.Fatalf("空凭据应保持空，实得 %q", got)
-	}
-	if got := MaskCredential("abc"); got != "***" {
-		t.Fatalf("短凭据应全遮蔽，实得 %q", got)
-	}
-	got := MaskCredential("1234567890")
-	if got != "12****90" {
-		t.Fatalf("长凭据脱敏格式错误，实得 %q", got)
-	}
-	// 编辑时前端回传脱敏值不得覆盖真实 secret
+func TestChannelAccountCredential_MergeAndView(t *testing.T) {
 	old := ChannelAccountCredential{Platform: "telegram", ExternalID: "ext-1", Secret: "real-secret-token"}
-	merged, err := MergeCredential(old, ChannelAccountCredential{Secret: got}, false)
+	// 空串表示本次不修改该字段
+	merged, err := MergeCredential(old, ChannelAccountCredential{}, false)
 	if err != nil || merged.Secret != "real-secret-token" {
-		t.Fatalf("脱敏占位不得覆盖真实值，merged=%+v err=%v", merged, err)
+		t.Fatalf("空串应保留原值，merged=%+v err=%v", merged, err)
 	}
 	// 真实新值应覆盖；明确清空应清空
 	merged, err = MergeCredential(old, ChannelAccountCredential{Secret: "new-token"}, false)
@@ -40,10 +29,10 @@ func TestChannelAccountCredential_MaskAndMerge(t *testing.T) {
 	if err != nil || merged.Secret != "" {
 		t.Fatalf("明确清空应清空，merged=%+v err=%v", merged, err)
 	}
-	// 回显绝不出现明文
+	// 管理面回显明文，便于二次打开核对
 	view := toCredentialView(old)
-	if view.Secret == old.Secret || !view.Verified {
-		t.Fatalf("回显必须脱敏且标记已配置，view=%+v", view)
+	if view.Secret != old.Secret || !view.Verified {
+		t.Fatalf("回显应给出明文并标记已配置，view=%+v", view)
 	}
 }
 

@@ -56,9 +56,9 @@ type whatsAppCloudAccountVO struct {
 	AccountName        string     `json:"account_name"`
 	PhoneNumberID      string     `json:"phone_number_id"`
 	WhatsAppBusinessID string     `json:"whatsapp_business_id"`
-	AccessTokenMasked  string     `json:"access_token_masked"`
+	AccessToken        string     `json:"access_token"`
 	VerifyToken        string     `json:"verify_token"`
-	AppSecretMasked    string     `json:"app_secret_masked"`
+	AppSecret          string     `json:"app_secret"`
 	WebhookEnabled     bool       `json:"webhook_enabled"`
 	AIAgentEnabled     bool       `json:"ai_agent_enabled"`
 	LastSyncAt         *time.Time `json:"last_sync_at"`
@@ -75,9 +75,9 @@ func toWhatsAppCloudVO(a *model.WhatsAppCloudAccount) *whatsAppCloudAccountVO {
 		AccountName:        a.AccountName,
 		PhoneNumberID:      a.PhoneNumberID,
 		WhatsAppBusinessID: a.WhatsAppBusinessID,
-		AccessTokenMasked:  maskFeishuSecret(a.AccessToken),
+		AccessToken:        a.AccessToken,
 		VerifyToken:        a.VerifyToken,
-		AppSecretMasked:    maskFeishuSecret(a.AppSecret),
+		AppSecret:          a.AppSecret,
 		WebhookEnabled:     a.WebhookEnabled,
 		AIAgentEnabled:     a.AIAgentEnabled,
 		LastSyncAt:         a.LastSyncAt,

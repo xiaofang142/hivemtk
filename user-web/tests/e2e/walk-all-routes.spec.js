@@ -34,7 +34,7 @@ test('[WALKALL] 遍历全部路由并采集错误', async ({ page }) => {
   // 登录
   await page.goto(BASE + '/#/login', { waitUntil: 'networkidle' })
   await page.fill('input[type="text"]', ADMIN_USER)
-  await page.fill('input[type="password"]', ADMIN_PASS)
+  await page.fill('[data-testid="login-password"]', ADMIN_PASS)
   await page.click('button[type="button"].el-button--primary')
   await page.waitForURL('**/#/**', { timeout: 15000 }).catch(() => {})
   await page.waitForTimeout(1500)

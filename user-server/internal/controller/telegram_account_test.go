@@ -100,14 +100,12 @@ func TestTelegramAccountController_CreateAndList(t *testing.T) {
 	if createResp.Data["account_name"] != "销售助手Bot" {
 		t.Errorf("account_name 错误: %v", createResp.Data["account_name"])
 	}
-	masked, _ := createResp.Data["bot_token_masked"].(string)
-	if masked == "123456789:abcdefghijklmnopqrstuvwxyz123456789" {
-		t.Error("Bot Token 应被掩码处理")
+	const botToken = "123456789:abcdefghijklmnopqrstuvwxyz123456789"
+	gotToken, _ := createResp.Data["bot_token"].(string)
+	if gotToken != botToken {
+		t.Errorf("出参 bot_token 应为明文, 实际: %s", gotToken)
 	}
-	if len(masked) > 0 && masked[:4] != "1234" {
-		t.Errorf("Bot Token 掩码应保留前4位, 实际: %s", masked)
-	}
-	t.Logf("✅ 创建账号成功: id=%v, masked_token=%s", createResp.Data["id"], masked)
+	t.Logf("✅ 创建账号成功: id=%v, bot_token=%s", createResp.Data["id"], gotToken)
 
 	req, _ = http.NewRequest("GET", "/api/telegram/accounts", nil)
 	w = httptest.NewRecorder()

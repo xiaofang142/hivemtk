@@ -88,8 +88,7 @@
           >
             <el-input
               v-model="adminForm.password"
-              type="password"
-              show-password
+              type="text"
               :placeholder="$t('setup.adminPasswordHint2')"
               size="large"
             />
@@ -103,8 +102,7 @@
           >
             <el-input
               v-model="adminForm.confirmPassword"
-              type="password"
-              show-password
+              type="text"
               :placeholder="$t('setup.errPasswordConfirm')"
               size="large"
             />

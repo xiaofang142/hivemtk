@@ -117,59 +117,11 @@ func TestOpenAPIAuthConfigEncryptsCommonCredentialSpellings(t *testing.T) {
 		}
 	}
 
-	masked := model.MaskAuthConfig(decrypted)
+	responseBody := model.AuthConfigForResponse(decrypted)
 	for name, secret := range plain {
-		if strings.Contains(masked, secret) {
-			t.Errorf("%s 明文出现在掩码结果中: %s", name, masked)
+		if !strings.Contains(responseBody, secret) {
+			t.Errorf("%s 出参应回明文便于核对: %s", name, responseBody)
 		}
-	}
-	if !strings.Contains(masked, "****") {
-		t.Errorf("掩码结果应带 **** 提示: %s", masked)
-	}
-}
-
-func TestOpenAPIMergeMaskedAuthConfigRestoresNestedCredentials(t *testing.T) {
-	existing := `{
-		"access_token": "enc:v1:old-access-cipher",
-		"client_secret": "enc:v1:old-client-cipher",
-		"headers": {"Authorization": "enc:v1:old-header-cipher"},
-		"tokens": ["enc:v1:old-array-cipher"],
-		"url": "https://old.example/export",
-		"method": "GET"
-	}`
-	incoming := `{
-		"access_token": "****cess",
-		"client_secret": "****ient",
-		"headers": {"Authorization": "****ader"},
-		"tokens": ["****rray"],
-		"url": "https://new.example/export",
-		"method": "POST"
-	}`
-	out := mergeMaskedAuthConfig(existing, incoming)
-	cfg := parseJSONField(out)
-	if got := nestedString(t, cfg, "access_token"); got != "enc:v1:old-access-cipher" {
-		t.Errorf("access_token 未恢复库中密文: %q", got)
-	}
-	if got := nestedString(t, cfg, "client_secret"); got != "enc:v1:old-client-cipher" {
-		t.Errorf("client_secret 未恢复库中密文: %q", got)
-	}
-	if got := nestedString(t, cfg, "headers", "Authorization"); got != "enc:v1:old-header-cipher" {
-		t.Errorf("headers.Authorization 未恢复库中密文: %q", got)
-	}
-	tokens, _ := cfg["tokens"].([]any)
-	if len(tokens) != 1 || tokens[0] != "enc:v1:old-array-cipher" {
-		t.Errorf("tokens[0] 未恢复库中密文: %v", cfg["tokens"])
-	}
-	if got := nestedString(t, cfg, "url"); got != "https://new.example/export" {
-		t.Errorf("非凭据键应允许覆盖，实际 %q", got)
-	}
-	if got := nestedString(t, cfg, "method"); got != "POST" {
-		t.Errorf("非凭据键应允许覆盖，实际 %q", got)
-	}
-
-	out = mergeMaskedAuthConfig(existing, `{"api_key": "brand-new-api-key-value"}`)
-	if got := nestedString(t, parseJSONField(out), "api_key"); got != "brand-new-api-key-value" {
-		t.Errorf("新凭据应覆盖旧值，实际 %q", got)
 	}
 }
 

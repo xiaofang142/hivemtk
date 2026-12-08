@@ -100,7 +100,7 @@ func (s *KBConnectorService) Get(ctx context.Context, source string) ConnectorSt
 	}
 	st.Enabled = saved.Enabled
 	st.Configured = len(saved.Config) > 0
-	st.Config = maskConnectorConfig(saved.Config)
+	st.Config = saved.Config
 
 	// Test() 写回的是 test_at / test_ok / test_msg，这里曾按 at/ok/msg 读取，
 	// 导致「最近测试」永远不显示；保留旧键兜底以兼容历史数据。
@@ -266,28 +266,4 @@ func (s *KBConnectorService) probe(ctx context.Context, source string, cfg map[s
 		res.Message = fmt.Sprintf("远端返回 HTTP %d", resp.StatusCode)
 	}
 	return res
-}
-
-func maskConnectorConfig(cfg map[string]any) map[string]any {
-	out := make(map[string]any, len(cfg))
-	for k, v := range cfg {
-		lower := strings.ToLower(k)
-		isSecret := false
-		for _, sf := range kbConnectorSecretFields {
-			if strings.Contains(lower, sf) {
-				isSecret = true
-				break
-			}
-		}
-		if isSecret {
-			if sv, ok := v.(string); ok && len(sv) > 4 {
-				out[k] = "****" + sv[len(sv)-4:]
-				continue
-			}
-			out[k] = "****"
-			continue
-		}
-		out[k] = v
-	}
-	return out
 }

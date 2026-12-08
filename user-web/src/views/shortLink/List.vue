@@ -263,9 +263,8 @@
         >
           <el-input
             v-model="form.password"
-            type="password"
+            type="text"
             placeholder="留空则无需密码"
-            show-password
           />
         </el-form-item>
         <el-form-item

@@ -141,7 +141,7 @@ func TestBatchM_UpdateConfigIsPatchNotReplace(t *testing.T) {
 		t.Errorf("用量被编辑口写回：%+v，期望 7 / 8192", saved)
 	}
 
-	// 出口形状：改后的值要看得见，密钥不许原样吐回去。
+	// 出口形状：改后的值与密钥都要看得见。
 	if resp.Name != "新名字" || resp.Provider != string(model.ObsProviderQiniu) || resp.ProviderName != "七牛云存储" {
 		t.Errorf("DTO 未反映改动：%+v", resp)
 	}
@@ -153,8 +153,8 @@ func TestBatchM_UpdateConfigIsPatchNotReplace(t *testing.T) {
 			t.Errorf("DTO 里 %s = %q，期望仍是 %q", k.col, k.dto(resp), k.want)
 		}
 	}
-	if resp.SecretKey != "***" {
-		t.Errorf("DTO 把 SecretKey 明文回显了：%q，期望 ***", resp.SecretKey)
+	if resp.AccessKey != "keep-ak" || resp.SecretKey != "keep-sk" {
+		t.Errorf("DTO 应回明文密钥便于核对：access=%q secret=%q", resp.AccessKey, resp.SecretKey)
 	}
 }
 

@@ -57,7 +57,7 @@ async function uiLogin(page) {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.login-box input', { timeout: 20000 })
   await page.locator('.login-box input').nth(0).fill(ADMIN)
-  await page.locator('.login-box input[type="password"]').fill(ADMIN_PW)
+  await page.locator('[data-testid="login-password"]').fill(ADMIN_PW)
   await page.locator('.login-box .el-button--primary').click()
   await page.waitForSelector('.el-menu', { timeout: 25000 })
 }

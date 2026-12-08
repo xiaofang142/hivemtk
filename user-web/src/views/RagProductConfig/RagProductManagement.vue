@@ -263,8 +263,7 @@
         <el-form-item label="API Key">
           <el-input
             v-model="form.llm_provider_config.api_key"
-            type="password"
-            show-password
+            type="text"
             placeholder="sk-..."
           />
         </el-form-item>
@@ -288,8 +287,7 @@
         <el-form-item label="API Key">
           <el-input
             v-model="form.embedding_provider_config.api_key"
-            type="password"
-            show-password
+            type="text"
             placeholder="sk-..."
           />
         </el-form-item>
@@ -324,8 +322,7 @@
         <el-form-item label="API Key">
           <el-input
             v-model="form.rerank_provider_config.api_key"
-            type="password"
-            show-password
+            type="text"
             placeholder="sk-..."
           />
         </el-form-item>

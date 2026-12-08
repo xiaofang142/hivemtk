@@ -185,11 +185,8 @@ func TestOpenAPIAuthConfigEncryptedAndMasked(t *testing.T) {
 	if !strings.Contains(plain, token) {
 		t.Errorf("内部解密后应能取回明文 token，实际 %q", plain)
 	}
-	masked := model.MaskAuthConfig(plain)
-	if strings.Contains(masked, token) {
-		t.Errorf("响应掩码不得含完整 token: %s", masked)
-	}
-	if !strings.Contains(masked, "****") {
-		t.Errorf("响应掩码应带 **** 前缀: %s", masked)
+	responseBody := model.AuthConfigForResponse(plain)
+	if !strings.Contains(responseBody, token) {
+		t.Errorf("出参应回明文便于核对: %s", responseBody)
 	}
 }

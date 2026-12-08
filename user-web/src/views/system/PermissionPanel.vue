@@ -55,8 +55,7 @@
         >
           <el-input
             v-model="form.password"
-            type="password"
-            show-password
+            type="text"
             style="width: 240px"
             :placeholder="t('permission.newPassword')"
             clearable
@@ -68,8 +67,7 @@
         >
           <el-input
             v-model="form.confirmPassword"
-            type="password"
-            show-password
+            type="text"
             style="width: 240px"
             :placeholder="t('permission.confirmPassword')"
             clearable

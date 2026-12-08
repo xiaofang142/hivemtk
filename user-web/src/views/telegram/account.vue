@@ -217,7 +217,7 @@
               min-width="160"
             />
             <el-table-column
-              prop="bot_token_masked"
+              prop="bot_token"
               label="Bot Token"
               min-width="200"
             />
@@ -394,8 +394,7 @@
           <el-input
             v-model="accountForm.bot_token"
             :placeholder="dialogType === 'edit' ? '留空则保持原 Token 不变' : '形如 123456789:AAxxxx...（共 35 位）'"
-            type="password"
-            show-password
+            type="text"
           />
           <div
             class="form-hint"
@@ -670,7 +669,7 @@ const handleEdit = (row) => {
   Object.assign(accountForm, {
     id: row.id,
     account_name: row.account_name,
-    bot_token: '',
+    bot_token: row.bot_token || '',
     bot_username: row.bot_username || '',
     webhook_url: row.webhook_url || '',
     webhook_secret: row.webhook_secret || '',

@@ -47,7 +47,7 @@ test('authenticate admin and persist storage state', async ({ page }) => {
   let ok = false
   for (const pw of CANDIDATES) {
     await page.locator('.login-box input[type="text"]').first().fill('admin')
-    await page.locator('.login-box input[type="password"]').fill(pw)
+    await page.locator('[data-testid="login-password"]').fill(pw)
     await page.locator('.login-box button.el-button--primary').click()
     try {
       // 登录成功后 SPA 会离开 /login（hash 不再含 /login）

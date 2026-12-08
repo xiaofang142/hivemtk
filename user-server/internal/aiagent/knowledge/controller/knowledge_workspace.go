@@ -562,10 +562,6 @@ func (ctrl *KnowledgeWorkspaceController) ListOpenAPISources(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// F-S066-03：出参只回掩码，明文凭据永不出库外。
-	for i := range sources {
-		sources[i].AuthConfig = knowledgemodel.MaskAuthConfig(sources[i].AuthConfig)
-	}
 	response.Success(c, gin.H{"items": sources, "total": len(sources)}, "获取成功")
 }
 
@@ -589,7 +585,6 @@ func (ctrl *KnowledgeWorkspaceController) CreateOpenAPISource(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	src.AuthConfig = knowledgemodel.MaskAuthConfig(src.AuthConfig)
 	response.Success(c, src, "创建成功")
 }
 
@@ -608,9 +603,6 @@ func (ctrl *KnowledgeWorkspaceController) GetOpenAPISource(c *gin.Context) {
 	if err != nil {
 		response.Error(c, http.StatusNotFound, err.Error())
 		return
-	}
-	if src != nil {
-		src.AuthConfig = knowledgemodel.MaskAuthConfig(src.AuthConfig)
 	}
 	response.Success(c, src, "获取成功")
 }
@@ -664,9 +656,6 @@ func (ctrl *KnowledgeWorkspaceController) UpdateOpenAPISource(c *gin.Context) {
 		}
 		response.Error(c, http.StatusInternalServerError, err.Error())
 		return
-	}
-	if updated != nil {
-		updated.AuthConfig = knowledgemodel.MaskAuthConfig(updated.AuthConfig)
 	}
 	response.Success(c, updated, "更新成功")
 }

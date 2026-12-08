@@ -207,8 +207,7 @@
           <el-input
             v-model="accountForm.app_secret"
             :placeholder="dialogType === 'edit' ? '留空则保持原 Secret 不变' : '请输入飞书 App Secret'"
-            type="password"
-            show-password
+            type="text"
           />
         </el-form-item>
         <el-form-item
@@ -227,8 +226,7 @@
           <el-input
             v-model="accountForm.encrypt_key"
             placeholder="事件订阅的 Encrypt Key（用于加密事件）"
-            type="password"
-            show-password
+            type="text"
           />
         </el-form-item>
         <el-form-item
@@ -476,9 +474,9 @@ const handleEdit = (row) => {
     id: row.id,
     account_name: row.account_name,
     app_id: row.app_id,
-    app_secret: '',
+    app_secret: row.app_secret || '',
     verification_token: row.verification_token || '',
-    encrypt_key: '',
+    encrypt_key: row.encrypt_key || '',
     webhook_enabled: row.webhook_enabled || false,
     ai_agent_enabled: row.ai_agent_enabled || false,
     status: row.status

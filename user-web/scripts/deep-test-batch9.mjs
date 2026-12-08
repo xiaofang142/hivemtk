@@ -62,7 +62,7 @@ async function main() {
   await page.goto(BASE_URL + '/#/login', { waitUntil: 'networkidle', timeout: 15000 });
   await page.waitForTimeout(2000);
   const usernameInput = await page.$('input[type="text"], input[placeholder*="用户名"], input[placeholder*="username"], input[placeholder*="邮箱"], input[placeholder*="email"]');
-  const passwordInput = await page.$('input[type="password"]');
+  const passwordInput = await page.$('[data-testid="login-password"]');
   if (usernameInput && passwordInput) {
     await usernameInput.fill('admin');
     await passwordInput.fill(ADMIN_PASSWORD);

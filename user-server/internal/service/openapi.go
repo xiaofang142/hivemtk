@@ -112,7 +112,6 @@ func (s *OpenAPIService) CreateSource(ctx context.Context, src *model.KnowledgeO
 	if src.ProductID == "" {
 		return errors.New("product_id 不能为空")
 	}
-	// F-S066-03：认证材料 AES-GCM 加密落库；响应侧由 MaskAuthConfig 收口。
 	if err := s.encryptAuthConfig(ctx, src); err != nil {
 		return fmt.Errorf("加密认证配置失败: %w", err)
 	}
@@ -178,7 +177,7 @@ func (s *OpenAPIService) UpdateSource(ctx context.Context, id uint64, patch mode
 		src.AuthType = *patch.AuthType
 	}
 	if patch.AuthConfig != nil {
-		src.AuthConfig = mergeMaskedAuthConfig(existing.AuthConfig, *patch.AuthConfig)
+		src.AuthConfig = *patch.AuthConfig
 	}
 	if patch.RequestTemplate != nil {
 		src.RequestTemplate = *patch.RequestTemplate
@@ -530,9 +529,8 @@ func (s *OpenAPIService) recordSyncError(ctx context.Context, src *model.Knowled
 }
 
 // encryptAuthConfig 把 auth_config 中疑似凭据字段（统一判定见
-// knowledgemodel.IsSensitiveAuthConfigKey）加密为 `enc:v1:...`，已是密文或掩码的
-// 值跳过（F-S066-03 / F-S166-01）。嵌套对象与数组由
-// knowledgemodel.TransformAuthConfigSecrets 递归处理。
+// knowledgemodel.IsSensitiveAuthConfigKey）加密为 `enc:v1:...`，已是密文的值跳过。
+// 嵌套对象与数组由 knowledgemodel.TransformAuthConfigSecrets 递归处理。
 //
 // MASTER_KEY 缺失时 secrets.Ready() 为 false：与导入凭证同口径降级为明文（启动期
 // 已有 WARN），不阻断保存；生产装配层已按 config 决定是否 fail-fast。
@@ -542,7 +540,7 @@ func (s *OpenAPIService) encryptAuthConfig(_ context.Context, src *model.Knowled
 	}
 	var encErr error
 	out, changed, err := knowledgemodel.TransformAuthConfigSecrets(src.AuthConfig, func(v string) (string, bool) {
-		if encErr != nil || v == "" || secrets.IsCiphertextFormat(v) || knowledgemodel.IsMaskedSecret(v) {
+		if encErr != nil || v == "" || secrets.IsCiphertextFormat(v) {
 			return v, false
 		}
 		enc, err := secrets.EncryptString(v)
@@ -584,13 +582,6 @@ func decryptAuthConfig(raw string) string {
 		return raw
 	}
 	return out
-}
-
-// mergeMaskedAuthConfig 处理「前端把 GET 到的掩码串原样 PUT 回来」：
-// 疑似凭据字段是 "****xxxx"（含嵌套 headers/数组）时保留库中同一路径的密文，
-// 其余字段按请求覆盖。
-func mergeMaskedAuthConfig(existingRaw, incomingRaw string) string {
-	return knowledgemodel.MergeMaskedAuthConfig(existingRaw, incomingRaw)
 }
 
 func parseJSONField(s string) map[string]any {

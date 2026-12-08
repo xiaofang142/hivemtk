@@ -58,7 +58,7 @@
               min-width="140"
             />
             <el-table-column
-              prop="app_secret_masked"
+              prop="app_secret"
               label="AppSecret"
               min-width="150"
             />
@@ -208,8 +208,7 @@
           <el-input
             v-model="accountForm.app_secret"
             :placeholder="dialogType === 'edit' ? '留空则保持原 Secret 不变' : 'QQ 开放平台 AppSecret'"
-            type="password"
-            show-password
+            type="text"
           />
         </el-form-item>
         <el-form-item
@@ -219,8 +218,7 @@
           <el-input
             v-model="accountForm.webhook_secret"
             :placeholder="dialogType === 'edit' ? '留空则保持原值不变' : '开放平台管理端 BotSecret，用于 Ed25519 验签'"
-            type="password"
-            show-password
+            type="text"
           />
         </el-form-item>
         <el-form-item
@@ -477,8 +475,8 @@ const handleEdit = (row) => {
     id: row.id,
     account_name: row.account_name,
     app_id: row.app_id,
-    app_secret: '',
-    webhook_secret: '',
+    app_secret: row.app_secret || '',
+    webhook_secret: row.webhook_secret || '',
     webhook_url: row.webhook_url,
     webhook_url_suggested: row.webhook_url_suggested || '',
     webhook_enabled: row.webhook_enabled,

@@ -1,21 +1,19 @@
 package service
 
 import (
-	"fmt"
 	"time"
 
 	"context"
 	"hivemtk-user/internal/model"
 )
 
-// FeishuAccountVO 飞书账号视图（敏感字段掩码）
 type FeishuAccountVO struct {
 	ID                uint       `json:"id"`
 	AccountName       string     `json:"account_name"`
 	AppID             string     `json:"app_id"`
-	AppSecretMasked   string     `json:"app_secret_masked"`
+	AppSecret         string     `json:"app_secret"`
 	VerificationToken string     `json:"verification_token"`
-	EncryptKeyMasked  string     `json:"encrypt_key_masked"`
+	EncryptKey        string     `json:"encrypt_key"`
 	WebhookEnabled    bool       `json:"webhook_enabled"`
 	AIAgentEnabled    bool       `json:"ai_agent_enabled"`
 	LastSyncAt        *time.Time `json:"last_sync_at"`
@@ -31,9 +29,9 @@ func toFeishuVO(a *model.FeishuAccount) *FeishuAccountVO {
 		ID:                a.ID,
 		AccountName:       a.AccountName,
 		AppID:             a.AppID,
-		AppSecretMasked:   maskSecret(a.AppSecret),
+		AppSecret:         a.AppSecret,
 		VerificationToken: a.VerificationToken,
-		EncryptKeyMasked:  maskSecret(a.EncryptKey),
+		EncryptKey:        a.EncryptKey,
 		WebhookEnabled:    a.WebhookEnabled,
 		AIAgentEnabled:    a.AIAgentEnabled,
 		LastSyncAt:        a.LastSyncAt,
@@ -148,15 +146,14 @@ func (s *FeishuService) DeleteFeishuAccountVO(ctx context.Context, id uint) erro
 	return s.DeleteAccount(ctx, id)
 }
 
-// WhatsAppCloudAccountVO WhatsApp Cloud 账号视图（敏感字段掩码）
 type WhatsAppCloudAccountVO struct {
 	ID                 uint       `json:"id"`
 	AccountName        string     `json:"account_name"`
 	PhoneNumberID      string     `json:"phone_number_id"`
 	WhatsAppBusinessID string     `json:"whatsapp_business_id"`
-	AccessTokenMasked  string     `json:"access_token_masked"`
+	AccessToken        string     `json:"access_token"`
 	VerifyToken        string     `json:"verify_token"`
-	AppSecretMasked    string     `json:"app_secret_masked"`
+	AppSecret          string     `json:"app_secret"`
 	WebhookEnabled     bool       `json:"webhook_enabled"`
 	AIAgentEnabled     bool       `json:"ai_agent_enabled"`
 	LastSyncAt         *time.Time `json:"last_sync_at"`
@@ -173,9 +170,9 @@ func toWhatsAppCloudVO(a *model.WhatsAppCloudAccount) *WhatsAppCloudAccountVO {
 		AccountName:        a.AccountName,
 		PhoneNumberID:      a.PhoneNumberID,
 		WhatsAppBusinessID: a.WhatsAppBusinessID,
-		AccessTokenMasked:  maskSecret(a.AccessToken),
+		AccessToken:        a.AccessToken,
 		VerifyToken:        a.VerifyToken,
-		AppSecretMasked:    maskSecret(a.AppSecret),
+		AppSecret:          a.AppSecret,
 		WebhookEnabled:     a.WebhookEnabled,
 		AIAgentEnabled:     a.AIAgentEnabled,
 		LastSyncAt:         a.LastSyncAt,
@@ -290,12 +287,3 @@ func (s *WhatsAppCloudService) DeleteWhatsAppCloudAccountVO(ctx context.Context,
 	return s.DeleteAccount(ctx, id)
 }
 
-func maskSecret(secret string) string {
-	if secret == "" {
-		return ""
-	}
-	if len(secret) <= 8 {
-		return "****"
-	}
-	return fmt.Sprintf("%s****%s", secret[:4], secret[len(secret)-4:])
-}

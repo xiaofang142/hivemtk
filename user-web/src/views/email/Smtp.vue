@@ -123,8 +123,7 @@
           <el-input
             v-model="form.password"
             placeholder="请输入密码"
-            type="password"
-            show-password
+            type="text"
             autocomplete="new-password"
           />
         </el-form-item>

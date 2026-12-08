@@ -281,7 +281,6 @@
           <el-input
             v-model="form.auth_token"
             placeholder="Bearer Token"
-            show-password
           />
         </el-form-item>
         <el-form-item
@@ -291,7 +290,6 @@
           <el-input
             v-model="form.auth_token"
             placeholder="API Key 值"
-            show-password
           />
         </el-form-item>
         <el-form-item
@@ -301,7 +299,6 @@
           <el-input
             v-model="form.auth_token"
             placeholder="HMAC 签名密钥"
-            show-password
           />
         </el-form-item>
         <template v-if="form.auth_type === 'basic'">
@@ -314,9 +311,8 @@
           <el-form-item label="密码">
             <el-input
               v-model="form.auth_token"
-              type="password"
+              type="text"
               placeholder="Basic Auth 密码"
-              show-password
             />
           </el-form-item>
         </template>

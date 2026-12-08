@@ -109,7 +109,6 @@ func SanitizeAIAgentForResponse(a *AIAgent) *AIAgent {
 	}
 	out := *a
 	out.LLMProviderConfig.APIKeySet = out.LLMProviderConfig.APIKey != ""
-	out.LLMProviderConfig.APIKey = ""
 	return &out
 }
 

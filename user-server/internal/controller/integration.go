@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 
 	"hivemtk-user/internal/middleware"
@@ -45,66 +44,7 @@ func (c *IntegrationController) CreateAccount(ctx *gin.Context) {
 	if HandleDBError(ctx, err, "创建对接账号") {
 		return
 	}
-	maskIntegrationAccountCredential(account)
-
 	response.Success(ctx, account, "创建成功")
-}
-
-func maskCredential(s string) string {
-	if s == "" {
-		return ""
-	}
-	if len(s) <= 4 {
-		return "****"
-	}
-	return s[:2] + "****" + s[len(s)-2:]
-}
-
-// maskConfigJSON config 自由 JSON 的按键名脱敏（2026-11-17 审计 P2-1）：
-// presets 里的 server_key 等签名密钥存在该列，整列明文回传可伪造对 ERP/电商侧的
-// 签名调用。命中敏感键名的值打码，其余键保留（管理员仍能核对配置形状）；
-// 非 JSON 或解析失败时整值打码，向拒的方向收。
-func maskConfigJSON(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(raw), &obj); err != nil || obj == nil {
-		return maskCredential(raw)
-	}
-	sensitive := map[string]bool{
-		"key": true, "api_key": true, "apikey": true, "secret": true,
-		"secret_key": true, "server_key": true, "token": true,
-		"access_token": true, "app_secret": true, "password": true,
-	}
-	for k, v := range obj {
-		if s, ok := v.(string); ok && sensitive[strings.ToLower(k)] {
-			obj[k] = maskCredential(s)
-		}
-	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return maskCredential(raw)
-	}
-	return string(out)
-}
-
-// maskIntegrationAccountCredential 对账号出参统一脱敏。
-//
-// 2026-11-29 审计 F-S029-03：Create/Update 曾把 service 返回的
-// model.IntegrationAccount 原样回传，明文 api_key/api_secret/access_token/
-// refresh_token/config 会重新进入浏览器内存、访问日志与 APM。GET 早在
-// 2026-11-17 审计 P2-1 就已掩码，这里把四个出口（list/get/create/update）
-// 收口成同一份掩码口径，避免新增写口时又漏。
-func maskIntegrationAccountCredential(account *model.IntegrationAccount) {
-	if account == nil {
-		return
-	}
-	account.APISecret = maskCredential(account.APISecret)
-	account.AccessToken = maskCredential(account.AccessToken)
-	account.RefreshToken = maskCredential(account.RefreshToken)
-	account.APIKey = maskCredential(account.APIKey)
-	account.Config = maskConfigJSON(account.Config)
 }
 
 // @Summary      获取平台集成账号列表
@@ -117,10 +57,6 @@ func (c *IntegrationController) GetAccountList(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
-	for _, acc := range accounts {
-		maskIntegrationAccountCredential(acc)
-	}
-
 	response.Success(ctx, accounts, "获取成功")
 }
 
@@ -142,8 +78,6 @@ func (c *IntegrationController) GetAccountByID(ctx *gin.Context) {
 		response.Error(ctx, http.StatusNotFound, err.Error())
 		return
 	}
-	maskIntegrationAccountCredential(account)
-
 	response.Success(ctx, account, "获取成功")
 }
 
@@ -170,8 +104,6 @@ func (c *IntegrationController) UpdateAccount(ctx *gin.Context) {
 	if HandleDBError(ctx, err, "更新对接账号") {
 		return
 	}
-	maskIntegrationAccountCredential(account)
-
 	response.Success(ctx, account, "更新成功")
 }
 

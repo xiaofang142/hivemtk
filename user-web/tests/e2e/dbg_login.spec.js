@@ -17,7 +17,7 @@ test('debug login+nav', async ({ page }) => {
   await page.waitForSelector('.login-box input', { timeout: 15000 })
   const inputs = page.locator('.login-box input')
   await inputs.nth(0).fill('admin')
-  await page.locator('.login-box input[type="password"]').fill(process.env.E2E_ADMIN_PASSWORD)
+  await page.locator('[data-testid="login-password"]').fill(process.env.E2E_ADMIN_PASSWORD)
   await page.locator('.login-box .el-button--primary').click()
   await page.waitForSelector('.el-menu', { timeout: 20000 }).catch((e) => _print('menu wait fail:', e.message))
   _print('after login: menu=', await page.locator('.el-menu').count(), 'url=', page.url())

@@ -23,7 +23,7 @@ import (
 //
 // 设计说明：
 //   - 遵循五层架构，经 service.QQService 访问数据
-//   - AppSecret / WebhookSecret 是敏感信息，更新时不回显（响应中返回掩码）
+//   - AppSecret / WebhookSecret 出参回明文，供编辑表单直接核对与回填
 type QQAccountController struct {
 	svc *service.QQService
 }
@@ -68,7 +68,7 @@ type qqAccountVO struct {
 	ID                uint       `json:"id"`
 	AccountName       string     `json:"account_name"`
 	AppID             string     `json:"app_id"`
-	AppSecretMasked   string     `json:"app_secret_masked"`
+	AppSecret         string     `json:"app_secret"`
 	WebhookURL        string     `json:"webhook_url"`
 	WebhookURLSuggest string     `json:"webhook_url_suggested"`
 	WebhookEnabled    bool       `json:"webhook_enabled"`
@@ -86,7 +86,7 @@ func toQQAccountVO(ctx context.Context, acc *model.QQAccount) qqAccountVO {
 		ID:                acc.ID,
 		AccountName:       acc.AccountName,
 		AppID:             acc.AppID,
-		AppSecretMasked:   maskBotToken(acc.AppSecret),
+		AppSecret:         acc.AppSecret,
 		WebhookURL:        acc.WebhookURL,
 		WebhookURLSuggest: service.SuggestQQWebhookURL(ctx, acc.ID),
 		WebhookEnabled:    acc.WebhookEnabled,
@@ -199,12 +199,9 @@ func (ctrl *QQAccountController) Create(c *gin.Context) {
 
 // qqAccountUpdateReq 更新请求：与创建同形，但密钥与 app_id 均非必填。
 //
-// 为什么必须另立一个结构（2026-11-01 API 全量回归实测）：Update 的既有语义是
-// 「AppSecret / WebhookSecret 为空时保留原值」——因为 VO 从不回显明文，前端编辑
-// 表单回填的 secret 恒为空串。可上一版直接复用 qqAccountCreateReq，其 binding
-// 标了 required ⇒ 空 secret 在绑定层就被 400 拦下，"保留原值"那条分支永远走不到，
-// 结果就是「编辑 QQ 账号只要不重新输入全部密钥就存不了」。
-// 这里去掉 required，字段类型与非空更新逻辑保持不变。
+// Update 的语义是「AppSecret / WebhookSecret 为空时保留原值」：编辑表单可能
+// 不重新输入密钥。Create 结构体的 required 绑定会让空 secret 在绑定层被 400
+// 拦下，"保留原值"分支永远走不到，所以更新走这个不带 required 的结构。
 type qqAccountUpdateReq struct {
 	AccountName    string `json:"account_name"`
 	AppID          string `json:"app_id"`
@@ -246,7 +243,7 @@ func (ctrl *QQAccountController) Update(c *gin.Context) {
 	if req.AppID != "" {
 		acc.AppID = req.AppID
 	}
-	// secret 从不回显（VO 掩码），前端编辑回填空串：空值=保留原值
+	// 空值=保留原值
 	if req.AppSecret != "" {
 		acc.AppSecret = req.AppSecret
 	}

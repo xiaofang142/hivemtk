@@ -69,7 +69,7 @@ async function uiLogin(page) {
   await page.waitForSelector('.login-box input', { timeout: 20000 })
   const inputs = page.locator('.login-box input')
   await inputs.nth(0).fill(ADMIN)
-  await page.locator('.login-box input[type="password"]').fill(PW)
+  await page.locator('[data-testid="login-password"]').fill(PW)
   await page.locator('.login-box .el-button--primary').click()
   // 等待登录成功（出现 .el-menu 或跳到 /setup）
   await page.waitForURL((u) => !u.hash.includes('/login'), { timeout: 15000 })
@@ -161,7 +161,7 @@ test.describe('F-P0-35 智能体域 15 页', () => {
       try {
         await page.waitForSelector('.login-box input', { timeout: 20000 })
         await page.locator('.login-box input[type="text"]').first().fill(ADMIN)
-        await page.locator('.login-box input[type="password"]').fill(PW)
+        await page.locator('[data-testid="login-password"]').fill(PW)
         await page.locator('.login-box .el-button--primary').click()
         await page.waitForURL((u) => !u.hash.includes('/login'), { timeout: 20000 })
         await page.locator('.el-menu').first().waitFor({ timeout: 20000 })

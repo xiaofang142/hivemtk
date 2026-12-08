@@ -169,7 +169,7 @@ async function webLogin(page, username, password, token, userInfo) {
     try { localStorage.setItem('app_locale', 'zh') } catch  { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
   })
   const userInput = page.locator('.login-box input').first()
-  const pwdInput = page.locator('.login-box input[type="password"]')
+  const pwdInput = page.locator('[data-testid="login-password"]')
   await userInput.fill(username)
   await pwdInput.fill(password)
   await page.locator('.login-box button.el-button--primary').click()

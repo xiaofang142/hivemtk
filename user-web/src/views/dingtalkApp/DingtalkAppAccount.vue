@@ -171,8 +171,7 @@
         >
           <el-input
             v-model="form.app_secret"
-            type="password"
-            show-password
+            type="text"
             placeholder="钉钉应用 AppSecret"
           />
         </el-form-item>
@@ -359,11 +358,10 @@ async function openEdit(row) {
       id: detail.id,
       account_name: detail.account_name || '',
       app_key: detail.app_key || '',
-      app_secret: '',
+      app_secret: detail.app_secret || '',
       agent_id: detail.agent_id || '',
-      // 2026-11-17 审计 P3-1：VO 只回掩码，编辑表单不回填（与 app_secret/aes_key 同口径）
-      token: '',
-      aes_key: '',
+      token: detail.token || '',
+      aes_key: detail.aes_key || '',
       inbound_enabled: !!detail.inbound_enabled,
       ai_agent_id: detail.ai_agent_id || ''
     })

@@ -226,8 +226,7 @@
         >
           <el-input
             v-model="form.api_secret"
-            type="password"
-            show-password
+            type="text"
             :placeholder="isEdit ? $t('留空则保留原密钥') : ''"
           />
         </el-form-item>
@@ -538,8 +537,7 @@ const editIntegration = (row) => {
     platform: row.platform,
     account_name: row.account_name || '',
     api_key: row.api_key || '',
-    // 列表回传的 api_secret 是掩码值，回填后原样提交会把掩码写进库
-    api_secret: '',
+    api_secret: row.api_secret || '',
     webhook_url: row.webhook_url || '',
     config: prettyConfig(row.config)
   }

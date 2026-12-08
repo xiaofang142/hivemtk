@@ -68,11 +68,11 @@
           <el-form-item prop="password">
             <el-input
               v-model="loginForm.password"
-              type="password"
+              type="text"
               :placeholder="t('core.login.password')"
               prefix-icon="Lock"
               size="large"
-              show-password
+              data-testid="login-password"
               @keyup.enter.stop.prevent="handleLogin"
             />
           </el-form-item>

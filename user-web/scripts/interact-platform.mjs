@@ -25,7 +25,7 @@ async function login(page) {
   await page.goto(BASE + '/#/login', { waitUntil: 'domcontentloaded', timeout: 15000 });
   await page.waitForTimeout(2000);
   const u = await page.$('input[placeholder*="用户名"], input[type="text"]');
-  const p = await page.$('input[type="password"]');
+  const p = await page.$('[data-testid="login-password"]');
   if (u && p) {
     await u.fill('admin');
     await p.fill(ADMIN_PASSWORD);

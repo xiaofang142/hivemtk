@@ -177,7 +177,7 @@ async function login(page) {
   await page.goto(BASE_URL + '/#/login', { waitUntil: 'networkidle', timeout: 15000 });
   await page.waitForTimeout(2000);
   const u = await page.$('input[type="text"], input[placeholder*="用户名"], input[placeholder*="邮箱"], input[placeholder*="username"], input[placeholder*="email"]');
-  const p = await page.$('input[type="password"]');
+  const p = await page.$('[data-testid="login-password"]');
   if (!u || !p) throw new Error('登录页未找到输入框');
   await u.fill('admin');
   await p.fill(ADMIN_PASSWORD);

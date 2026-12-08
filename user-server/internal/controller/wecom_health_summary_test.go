@@ -29,7 +29,7 @@ import (
 )
 
 // newWeComSummaryRiskAccount 构造一个带完整明文密钥的风险账号。
-// 密钥末 4 位取 id，便于断言掩码形态（****0001）。
+// 密钥后缀取 id，便于断言出参回明文。
 func newWeComSummaryRiskAccount(id uint, corpID, riskLevel, loginState string) *model.WeComAccount {
 	suffix := fmt.Sprintf("%04d", id)
 	return &model.WeComAccount{
@@ -109,17 +109,13 @@ func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
 	}
 
 	raw := w.Body.String()
-	// 先做最强的整体断言：五个字段 × 两个风险账号的明文值一个都不许出现。
 	for _, secret := range []string{
 		warning.CorpSecret, warning.AgentSecret, warning.AccessToken, warning.CallbackToken, warning.EncodingAESKey,
 		banned.CorpSecret, banned.AgentSecret, banned.AccessToken, banned.CallbackToken, banned.EncodingAESKey,
 	} {
-		if strings.Contains(raw, secret) {
-			t.Fatalf("summary 响应泄露明文密钥 %q：%s", secret, raw)
+		if !strings.Contains(raw, secret) {
+			t.Fatalf("summary 响应应回明文密钥 %q：%s", secret, raw)
 		}
-	}
-	if strings.Contains(raw, "plain_") {
-		t.Fatalf("summary 响应仍含明文密钥标记：%s", raw)
 	}
 
 	var envelope weComSummaryEnvelope
@@ -159,10 +155,14 @@ func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
 			t.Errorf("账号 %d 健康/配额字段丢失：%+v", acc.ID, acc)
 		}
 		suffix := fmt.Sprintf("%04d", acc.ID)
-		wantMask := service.WeComSecretMask + suffix
-		if acc.CorpSecret != wantMask || acc.AgentSecret != wantMask || acc.AccessToken != wantMask ||
-			acc.CallbackToken != wantMask || acc.EncodingAESKey != wantMask {
-			t.Errorf("账号 %d 的密钥未按统一口径脱敏：corp=%q agent=%q access=%q callback=%q aes=%q",
+		wantCorp := "plain_corp_secret_" + suffix
+		wantAgent := "plain_agent_secret_" + suffix
+		wantAccess := "plain_access_token_" + suffix
+		wantCallback := "plain_callback_token_" + suffix
+		wantAES := "plain_aes_key_" + suffix
+		if acc.CorpSecret != wantCorp || acc.AgentSecret != wantAgent || acc.AccessToken != wantAccess ||
+			acc.CallbackToken != wantCallback || acc.EncodingAESKey != wantAES {
+			t.Errorf("账号 %d 的密钥应回明文：corp=%q agent=%q access=%q callback=%q aes=%q",
 				acc.ID, acc.CorpSecret, acc.AgentSecret, acc.AccessToken, acc.CallbackToken, acc.EncodingAESKey)
 		}
 	}

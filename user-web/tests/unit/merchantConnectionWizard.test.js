@@ -107,7 +107,7 @@ describe('tenant merchant connection wizard', () => {
     expect(wrapper.html()).not.toContain(state)
     expect(wrapper.find('a[href]').exists()).toBe(false)
     const code = wrapper.get('#merchant-code')
-    expect(code.attributes('type')).toBe('password')
+    expect(code.attributes('type')).toBe('text')
     expect(code.attributes('autocomplete')).toBe('off')
     await code.setValue('fixture-code')
     await wrapper.get('#merchant-state').setValue(state)

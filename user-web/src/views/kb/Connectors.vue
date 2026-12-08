@@ -167,7 +167,6 @@
           <el-input
             v-model="form.api_key"
             placeholder="IMA OpenAPI 的 api_key"
-            show-password
             autocomplete="new-password"
           />
         </el-form-item>
@@ -241,7 +240,7 @@ function defaultForm() {
 
 const typeLabel = (t) => ({ ima: '腾讯 IMA 知识库', webhttp: '通用 HTTP 清单' }[t] || t)
 const hasCred = (row) => {
-  const m = row.config_masked || ''
+  const m = row.config || ''
   return m.includes('client_id') || m.includes('"api_key"')
 }
 
@@ -265,12 +264,12 @@ const openCreate = () => {
 
 const openEdit = (row) => {
   editId.value = row.id
-  const masked = {}
-  try { Object.assign(masked, JSON.parse(row.config_masked || '{}')) } catch { /* 忽略 */ }
+  const cfg = {}
+  try { Object.assign(cfg, JSON.parse(row.config || '{}')) } catch { /* 非法 JSON 视为空配置 */ }
   form.value = {
     type: row.type, name: row.name,
-    client_id: masked.client_id || '', api_key: '', knowledge_base_id: masked.knowledge_base_id || '',
-    manifest_url: masked.manifest_url || '', interval_minutes: row.interval_minutes || 0,
+    client_id: cfg.client_id || '', api_key: cfg.api_key || '', knowledge_base_id: cfg.knowledge_base_id || '',
+    manifest_url: cfg.manifest_url || '', interval_minutes: row.interval_minutes || 0,
     enabled: !!row.enabled
   }
   dialogVisible.value = true

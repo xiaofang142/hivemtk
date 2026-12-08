@@ -69,8 +69,7 @@
           >
             <el-input
               v-model="form.password"
-              type="password"
-              show-password
+              type="text"
               placeholder="至少 8 位，含大小写字母与数字"
             />
           </el-form-item>
@@ -80,8 +79,8 @@
           >
             <el-input
               v-model="form.confirmPassword"
-              type="password"
-              show-password
+              type="text"
+              data-testid="register-confirm-password"
             />
           </el-form-item>
           <el-form-item

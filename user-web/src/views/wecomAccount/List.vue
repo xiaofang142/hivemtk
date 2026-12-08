@@ -313,8 +313,7 @@
         >
           <el-input
             v-model="createForm.corp_secret"
-            type="password"
-            show-password
+            type="text"
             placeholder="企业微信 CorpSecret"
           />
         </el-form-item>
@@ -333,8 +332,7 @@
         >
           <el-input
             v-model="createForm.agent_secret"
-            type="password"
-            show-password
+            type="text"
             placeholder="应用 Secret（可选）"
           />
         </el-form-item>

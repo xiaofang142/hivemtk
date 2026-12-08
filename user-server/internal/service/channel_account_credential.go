@@ -31,31 +31,13 @@ type ChannelAccountCredential struct {
 	Extra      map[string]string `json:"extra,omitempty"`
 }
 
-// ChannelAccountCredentialView 管理面回显：secret 脱敏，其余原样。
+// ChannelAccountCredentialView 管理面回显。
 type ChannelAccountCredentialView struct {
 	Platform   string            `json:"platform"`
 	ExternalID string            `json:"external_id"`
 	Secret     string            `json:"secret,omitempty"`
 	Extra      map[string]string `json:"extra,omitempty"`
 	Verified   bool              `json:"verified"`
-}
-
-// MaskCredential 对敏感值脱敏：空串保持空（表示未配置）；短值全遮蔽；
-// 长值保留前 2 后 2 便于人工校核，中间固定星号。纯函数便于正反例测试。
-func MaskCredential(secret string) string {
-	if secret == "" {
-		return ""
-	}
-	runes := []rune(secret)
-	if len(runes) <= 4 {
-		return strings.Repeat("*", len(runes))
-	}
-	return string(runes[:2]) + "****" + string(runes[len(runes)-2:])
-}
-
-// 传入前端的脱敏占位不会被误当成真实值写回：识别 MaskCredential 的输出形态。
-func isMaskedCredential(v string) bool {
-	return v == "" || strings.Contains(v, "****") || (v != "" && strings.Trim(v, "*") == "")
 }
 
 // ValidateCredentialForPlatform 按渠道类型校验必要字段（TG/QQ/飞书/企微/WhatsApp）。
@@ -96,17 +78,16 @@ func MergeCredential(old ChannelAccountCredential, in ChannelAccountCredential, 
 	}
 	if clearSecret {
 		merged.Secret = ""
-	} else if in.Secret != "" && !isMaskedCredential(in.Secret) {
+	} else if in.Secret != "" {
 		merged.Secret = in.Secret
 	}
 	return merged, nil
 }
 
-// ChannelAccountCredentialView 生成：从不把明文 secret 返回前端。
 func toCredentialView(c ChannelAccountCredential) ChannelAccountCredentialView {
 	return ChannelAccountCredentialView{
 		Platform: c.Platform, ExternalID: c.ExternalID,
-		Secret: MaskCredential(c.Secret), Extra: c.Extra, Verified: c.Secret != "",
+		Secret: c.Secret, Extra: c.Extra, Verified: c.Secret != "",
 	}
 }
 
