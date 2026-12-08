@@ -46,7 +46,7 @@
 - **遗留收口（同日第二轮）**：A2-b `--dir` 在真实 syft v1.55.0 产物上实跑通过（干净提交树 + 无 node_modules 的 CI 同形场景，go 与 frontend 直接依赖全覆盖；bridge 零运行时依赖属合法形状），实跑暴露并修正 `manifest_deps` 的判据混淆（清单缺失=红、零依赖=说明后跳过对账），`--self-check` 19 枚复跑全过；`hardcode-tunable.baseline` 补登 geo 两常量（`ContentFormatAttributionSampleFloor` 报表统计口径 / `BatchGenerateMaxKeywords` 同步批契约护栏，附"为什么不入库"），`make audit` 全绿；完整全仓 profile（CI 同款单条命令）实测与 44 条基线一致、核心域 50.7% 无回落
 - **第三轮：多角色对抗性审查（安全/并发/测试/架构/产品/CI 六角色交叉）**，发现 7 项、修复 5 项、2 项记决策点（详见 `specs/006/.../delivery.md` 第三轮表）：
   - **R1（安全）已修**：`settleKnown` 守卫不对称——回款/冲销重投撞上被退款行占用的 `channel_ref` 会误复用退款行（`Reused=true` 吞掉真回款）或把退款行 `MarkReversed`。顶上加 `existing.Status==refunded ⇒ ErrPaymentRefReuse` 拒，并补 `TestPaymentServiceRejectsRefundSquattingChannelRef`（回款+冲销两路重投 + 行数/状态不变）
-  - **R3/R7（测试）已修**：SBOM 门空依赖盲区——删空 user-web 的 58 条依赖只会 note 跳过 rc=0。零依赖豁免收紧为白名单 `ZERO_DEP_MANIFESTS={user-web/bridge/package.json}`，非白名单清单 `dependencies` 为空 ⇒ 新判据 `EMPTY_DEPS` 红；自检 16→19 枚（bridge 空=note 不红、frontend 空=EMPTY_DEPS、清单缺失而产物在=MISSING_FILE 的 None 分支），docstring 与全仓 9 处「16 枚」文档同步改 19
+  - **R3/R7（测试）已修**：SBOM 门空依赖盲区——删空 user-web 的 58 条依赖只会 note 跳过 rc=0。零依赖豁免收紧为白名单（历史上曾含 bridge 清单，bridge 已拆为私有仓后移除），非白名单清单 `dependencies` 为空 ⇒ 新判据 `EMPTY_DEPS` 红；自检 16→19 枚（白名单空=note 不红、frontend 空=EMPTY_DEPS、清单缺失而产物在=MISSING_FILE 的 None 分支），docstring 与全仓 9 处「16 枚」文档同步改 19
   - **R5（产品）已修**：`email_accounts` 归 core 的注释过度声称——改为引用面实测口径（EmailService 密码重置/注册通知/proactive/告警 EmailSender/customer_service_plus、channel_overview 计数、backup 白名单；reach-email 走 `email_smtp` 不读它）
   - **R6（CI）已修**：`hardcode-tunable --refresh-baseline` 全量重写会吞掉手工补登段（B1-a 四条 + geo 两条及其理由），下次 `make audit` 又红。改为保留手工段（首个 `# ──` 到文件尾原样续写、自动段名字去重）；实测刷新还伴随分类器漂移（`InboundMisattribWindow` 被丢、`DefaultMaxKeys` 加入），基线文件保持原样不提交
   - **R2（并发）记决策点**：`RecordPartialRefund`「退款额 ≤ 净到账」校验与 `Create` 之间无锁，同账单并发退款可总超额。修法需跨层事务（`SELECT … FOR UPDATE`）或 DDL，且 E-10 尚无入口（见 R4），接线时并入
@@ -214,7 +214,7 @@
 - 三级 RAG 检索:粗排(向量召回) + 精排(bge-reranker) + LLM 改写(HyDE / Query Rewriter)
 - 多智能体协作:被动应答智能体 + 主动触达智能体(ADR-013)
 - AI 销冠:话术模板 + RAG + 自动跟进
-- 七端社媒触达:抖音/快手/小红书/闲鱼/TikTok/企业微信/邮件
+- 多渠道触达：企业微信/飞书/TikTok/Telegram/WhatsApp/短信/邮件
 ##### 变更
 - 后端 Go 五层架构(Controller → Service → Repository → Model → DTO)硬约束落地,`scripts/check-architecture.sh` 入库 CI
 
