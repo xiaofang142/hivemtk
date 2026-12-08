@@ -28,7 +28,7 @@
 
 ## 1.2 执行前提 P0（凌驾 C1–C8 的最高约束，2026-09-12 用户定稿）
 
-**整个浏览器自动化建立在使用宿主机 Chrome 默认 Profile 的基础上，目标社交账号（抖音/小红书/闲鱼）由用户日常登录、处于已登录态。** 全链路一切设计与验收以此为地基：
+**整个浏览器自动化建立在使用宿主机 Chrome 默认 Profile 的基础上，目标社媒账号由用户日常登录、处于已登录态。** 全链路一切设计与验收以此为地基：
 
 1. **零登录环节**——自动化不携带、不输入、不托管任何账号密码；任务从"操作"直接开始，cookie/SSO/风控指纹全部继承用户人工会话。任何要求新建 profile、独立实例、headless、代登录的方案均判死刑（即 C1/C5 的根因）。
 2. **操作的是真人真号**——写入内容直接发布在用户日常使用的账号上，平台风控视图与人工操作同账号同设备同指纹。这是铁律 2（trusted+拟人）、F8 并发闸（同用户写串行）、"不做批量矩阵"红线、以及"同账号禁多端同登"约束（§3.3-Q5 xiaohongshu-mcp 实证）存在的根本原因。
@@ -60,7 +60,7 @@
 
 ## 1.5 Charter 四铁律 + 验收 A1–A6（最高裁决，platform-base/PLATFORM_BASE_CHARTER.md）
 
-1. **三平台一视同仁**（抖音/小红书/闲鱼），差异只在 L3 适配器，能力不吹不实现；
+1. **各接入平台一视同仁**，差异只在 L3 适配器，能力不吹不实现；
 2. **UI 自动化、模拟人工**：写操作必须 isTrusted=true（CDP），节奏拟人，检测页面真实状态；
 3. **基座=能力供应方，LLM=唯一智能来源**：新场景=新目标、新平台=新适配器、新原语=扩一枚举；
 4. **全程全自动** + 失败可归因（ClassifyError）+ 可自愈 + 可审计（command_log）。
@@ -116,7 +116,7 @@ S2/S4/S5 同时违反 C1/C5/C7（Node/Python runtime + 新 Profile）；S3 被 C
 - **Playwright**：`fill()` 一次写入触发 input；`pressSequentially()` 逐字符完整键盘事件；`insertText()` 只触发 input；`dispatchEvent('click')` 官方定性"simulate by any means possible"=逃生口。
 - **browser-use（3752 行 watchdog 一手源码）**：点击=CDP 三步 + `_check_element_occlusion`（DOM.resolveNode+Runtime.callFunctionOn hit-test）+ scrollIntoViewIfNeeded；输入=逐字符 keyDown→sleep 5ms→char（注释"crucial for text input"）→keyUp；输入后 Runtime.callFunctionOn **补发** input/change/blur + React fiber/Vue 定向触发（合成=兜底，主通道仍 CDP）。⚠️ 源码 `defineProperty(ev,'isTrusted',{value:true})` 一行无效——反证 JS 伪造 isTrusted 走不通（MDN 同）。
 - **Midscene bridge 模式（一手）**：`chrome.debugger.attach(tabId,'1.3')`，cdpInput.ts 文件头自注 **"From puppeteer cdp/Input.ts with modifications"**——与我们扩展同型；输入三档 `legacy|sequential|bulk`（bulk=insertText，与 delay 互斥）。
-- **xiaohongshu-mcp（同场景最强参照，一手源码）**：输入=Focus→WaitEnabled→WaitWritable→逐码点 `page.InsertText`（CDP）+每字符 LogNormal(30–400ms)；小红书评论框只认 input 事件故不产生 keydown/keyup。
+- **xiaohongshu-mcp（同场景最强参照，一手源码）**：输入=Focus→WaitEnabled→WaitWritable→逐码点 `page.InsertText`（CDP）+每字符 LogNormal(30–400ms)；目标平台评论框可能只认 input 事件，故不产生 keydown/keyup。
 - **Anthropic browser use tool**：模型决策+本地驱动执行（"nothing runs on Anthropic's side"）；a11y-ref 与视觉坐标分两个工具集；**产品级对发布/购买类动作保留用户确认环**（→ D7 张力）。实际输入通道未公开（推断 chrome.debugger）。
 
 ### Q2 行为拟真（同场景标杆参数表）
@@ -139,13 +139,13 @@ S2/S4/S5 同时违反 C1/C5/C7（Node/Python runtime + 新 Profile）；S3 被 C
 - **读写分治重试**：check 只读→自动重试 3 次/10s；postPending/finalize 不可逆→**maximumAttempts:1 + 心跳判因矩阵**（无心跳=从未启动可安全重试；有心跳后超时=结果未知→markUnconfirmed 通知用户"可能已发布，先查账号再重发"）；finalize 前先持久化 pendingData。
 - **xiaohongshu-mcp**：`waitCommentRendered(content, 4s)` 每 300ms 轮询 `.comments-container` innerText 含目标文本，未渲染判失败且文案明写"可能账号被限制"；运营约束实测（单账号禁多端同登、日发帖 ~50 上限、先查违禁词）。
 - **DBOS**：step 返回值 checkpoint 进 Postgres，崩溃后从最后已完成 step 重放、已完成不重执行——"推理记忆留 LLM 层、外部事实判定交 durable 层"。
-- **MediaCrawler/xhshow（协议层）**：签名输入=a1 cookie+uri+参数；会话状态=固定页面加载时间戳+单调计数器（SessionManager 自述效果待验证）；小红书已从"浏览器上下文取签名"迁 xhshow 纯算、抖音 a_bogus 仍绑真实页面上下文——**平台策略分裂无统一方案**；461/471→读 Verifytype 头抛验证码不绕过、300012=IP 封换代理、300011=账号限制不重试。
+- **MediaCrawler/xhshow（协议层）**：签名输入=a1 cookie+uri+参数；会话状态=固定页面加载时间戳+单调计数器（SessionManager 自述效果待验证）；不同平台签名/会话策略分裂——**无统一方案**；461/471→读 Verifytype 头抛验证码不绕过、300012=IP 封换代理、300011=账号限制不重试。
 
 ### Q6 执行链
 browser-use 1/2/4s 重连 watchdog；Midscene 扩展 already-attached 容忍+detach 重 attach 重试 2 次；**Playwright actionability 五项**（visible/stable/enabled/editable/receives-events，按动作分配检查表）被 xiaohongshu-mcp 与 browser-use 各自重新实现——裸 CDP 缺这层是业界公认刚需。
 
 ### Q7 平台异构
-分层同构先例：Postiz 30+ provider 注册表 / Mixpost SocialProviderManager（新平台=一个目录）；Postiz optional 能力语义；契约默认失败。写链路通道实测：小红书 DOM 成熟（15.7k★ 一年+）、抖音公开签名 API（a_bogus 2024-09 大版本迭代先例）、闲鱼未公开（真机抓包前置）。
+分层同构先例：Postiz 30+ provider 注册表 / Mixpost SocialProviderManager（新平台=一个目录）；Postiz optional 能力语义；契约默认失败。写链路通道以真机实测为准，未实证能力不宣称。
 
 ## 3.4 我们的技术栈论证（一行一结论，源自 FULL_LINK S0–S8）
 
@@ -278,7 +278,7 @@ Hand 三约束（hand.go:9-11）：不启动子进程 / 单 Host 连接内串行
 | **G20** | P2 | **cron 时区=服务器进程 Local**：六段表达式注册无 WithLocation（cron.go 全文无 LoadLocation 调用，二验），容器/部署机 TZ≠用户期望时"每天 9:00"静默错点，任务表无时区列 | 二验新增 | ✅R24：triggers.time_zone 列+CRON_TZ= 前缀+UI 选择器 |
 | **G21** | P2 | **stop 为"步边界生效"**：stopCh 机制完整（sleepInterruptible/stopFired，二验通过——非缺陷），但在途命令帧不取消（≤45s 后生效）；UI 需按"最终一致停止"表述 | 二验新增 | ✅R24 文案：停止提示"步边界生效" |
 | G6 | P2 | 文档"四件套 Locators/Recipe/Verifier/Signature"无 Recipe/Signature 接口方法；三适配器纯静态 | platform.go:39-60 | **改文档不改代码**（不为 M3 预建空接口） |
-| G7 | P2 | 三平台写链路如实：小红书技术全通但平台静默吞（基座侧无优化项）；抖音 M3（a_bogus 零代码）；闲鱼接口未找到 | §3.3-Q7 | 维持"不吹不实现" |
+| G7 | P2 | 各平台写链路如实：技术通但平台侧限制的标注限制；未找到稳定接口的标注未实现 | §3.3-Q7 | 维持"不吹不实现" |
 | G8 | P2 | 测试盲区 | §5.1 | D5：**input.js 事件序列单测提为 F1/F3 前置**。**2026-09-22 复核**："零覆盖"那句已作废（实测见 §5.1 与勘误 B13）——原点名的六项各有在测文件。本项按**盲区已建、深度未评**记：仓内没有覆盖率报告，"每分支是否被测到"目前无凭据，不拿文件数冒充覆盖充分 |
 | G9 | P2 | 死代码/恒 0 字段清单（tabExists 无调用/LlmPlanID/Title/LatencyMs/ConsoleErrors/BuildLoopNudge/旧 GeneratePlan 转发壳/captureVisibleTab 参数笔误；**CountRunningByUser 例外——非删除，F8 并发闸即其消费方**） | PROOF §4.3 G9 明细 | **✅R25 全收口**：死壳三件删、Hand.tabExists 删、BrowserSession.Title/LlmPlan/HandLatencyMs/ConsoleErrors+BrowserTask.LlmPlanID 字段删（DB 列按 D6 保留）、UpdateTitleAndSnapshot→UpdateSnapshot/UpdateMetrics 去恒 0 参/UpdateArtifacts 去 consoleErrors、BuildLoopNudge 接线 nudge、captureVisibleTab 参数笔误修、UI 去 Hand 延迟展示项 |
 
@@ -327,7 +327,7 @@ R24 挂账四项全部闭合并经真机全链路验收（详细链路与新缺�
 - **A1–A6 真机回归全绿**（v1.4.0 扩展+user-server.r25c）：A1 三平台读链路 completed（xhs195/douyin186/xianyu187）；A2 Brain 模式 session191 目标达成+judge 独立复核+循环 nudge 生效；A3 CDP 拟人节奏；A4 create→publish→run→终态零人工；A5 command_log+finalize 证据全链可审计；A6 维持 R20 结论。
 
 **真机暴露并修复的新缺陷**：
-- **R1（P0）send 超时=结果未知 ≠ 失败**：小红书重页上 comment_send 回包可超 45s **但评论实际已提交**（session179 判死、181 起回查发现入库）。修=send 任何结局（成功/出错/超时）一律进 finalize 回查，verified 即步成功并保留 send_error 审计——Postiz「有心跳后超时=结果未知→回查，绝不重发」语义的完整落地（F2①/F2② 至此才真正闭环）。
+- **R1（P0）send 超时=结果未知 ≠ 失败**：重页场景下发送回包可超时但实际已提交。修=send 任何结局（成功/出错/超时）一律进 finalize 回查，verified 即步成功并保留 send_error 审计——Postiz「有心跳后超时=结果未知→回查，绝不重发」语义的完整落地（F2①/F2② 至此才真正闭环）。
 - **R2（P0）Brain 超时后终态写回丢失**：executeBrain 因 ctx 取消收敛后，用已 Done 的 ctx 写 failed 终态被 DB 驱动连带取消→session 永久 active（session188 实证）。修=ExecuteSession 收口段统一 `context.WithoutCancel`+120s writeCtx。**教训：看门狗保证了"返回"，没保证"写回"——收敛路径上的状态持久化必须脱离被看护 ctx 的取消链**（与 R22 execCtx 不响应取消同族）。
 - **R3 finalize 证据归属**：先误取评论区首条→改"含目标文本优先"→再收口"**恰等于目标文本=own 证据优先**"（防他人引用同文误判）。
 - **R4 运行态纪律**：nm-host 假死新形态=进程活+host/status 在列但命令全超时；判据=轻量 wait pong 任务，不通即 pkill 让 SW 重拉。**R26-1 ✅已产品化**：host_registry 命令级超时计数（连续 2 条判假死→主动 close→复用断连清理钩子+nm-host 退避重连=自愈），SIGSTOP 注入真机全链验证。
@@ -356,7 +356,7 @@ R24 挂账四项全部闭合并经真机全链路验收（详细链路与新缺�
 ## 附录二：未核验清单（不编造；二验后收窄）
 
 **二验已升格为确证（移出本清单）**：arXiv 2507.14799（标题/机制一手确认）、Cloudflare `/accessibilityTree` 2026-07-07 changelog 一手确认、browser-use 四参数默认值官方参数页一手确认、Stagehand service-worker 执行语义（experimentalBatch 原文）。
-**二验后确认无法核验（保留并标注）**：Claude in Chrome 实际输入 API（官方未公开，推断 chrome.debugger）；Chrome 147 官方 changelog（不存在对应页）；326KB/11KB、44%、93%、21ms、bu-2-0、Cloud 78% 等定量叙事（出处未找到，已从 §3.5 删除不作论据）；pptr.dev/guides/input 原页（404，结论改自 API 页+源码）；闲鱼评论接口（维持"未找到"）；CDP Runtime.enable 检测一手来源（404）；imeSetComposition 生产使用者；行为节奏量化阈值（无权威研究）；"LocalSession"名称/独立 planner 小模型（文档未见）。
+**二验后确认无法核验（保留并标注）**：Claude in Chrome 实际输入 API（官方未公开，推断 chrome.debugger）；Chrome 147 官方 changelog（不存在对应页）；326KB/11KB、44%、93%、21ms、bu-2-0、Cloud 78% 等定量叙事（出处未找到，已从 §3.5 删除不作论据）；pptr.dev/guides/input 原页（404，结论改自 API 页+源码）；目标平台评论接口（未找到的维持“未找到”）；CDP Runtime.enable 检测一手来源（404）；imeSetComposition 生产使用者；行为节奏量化阈值（无权威研究）；"LocalSession"名称/独立 planner 小模型（文档未见）。
 
 > 实施排期以 §5 为准；任何对本文 §4 事实层的改动需在 §5.4 追加勘误行并同步更新本文件修订记录。
 

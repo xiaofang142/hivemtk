@@ -11,7 +11,7 @@ flowchart LR
     WebPages[网页私信渠道] --> Bridge[Chrome MV3 扩展]
     Callbacks[官方 Webhook 回调] --> API
     SageX[SageX Android] -->|统一 gateway；旧 upload 已移除| API
-    Companion[个人微信桌面伴生<br/>外部工程，当前未交付] -.->|服务端预留 personal_wx| API
+    Companion[桌面伴生<br/>私有工程，按需接入] -.->|服务端预留通道| API
 
     subgraph Product[用户端产品仓]
         Admin -->|HTTP API| API[user-server Go / Gin]
