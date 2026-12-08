@@ -877,6 +877,7 @@
   "会话连接失败，请点击右上角重试": "Session connection failed, please try again by clicking on the top right corner",
   "正在为您转接人工客服，请稍候...": "Connecting you to live chat, please wait...",
   "消息发送失败：": "Sender's message failed to send",
+  "消息已发送，正在同步至客服系统…": "Message envoyé. Synchronisation avec le service client…",
   "感谢您的评价！": "Thanks for your rating!",
   "移除附件": "Remove attachment",
   "发送附件": "Send attachments",

@@ -48,6 +48,7 @@ type VisitorChatService struct {
 	inboxConvRepo   *repository.InboxConversationRepository
 	leadMiningSvc   *Service
 	ingressHandler  func(context.Context, *model.MessageEvent) error
+	ingressOutbox   VisitorIngressOutboxRecorder
 }
 
 func NewVisitorChatService(channelSvc *ChatChannelService, orchestrator *SmartCSOrchestrator, agentBindingSvc *ChannelAgentBindingService) *VisitorChatService {
@@ -164,9 +165,13 @@ func (s *VisitorChatService) SetIngressHandler(fn func(context.Context, *model.M
 	s.ingressHandler = fn
 }
 
-func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *VisitorSendMessageRequest, session *model.CustomerSession, userMsg *model.SessionMessage, contentType model.MessageType) {
+func (s *VisitorChatService) SetIngressOutbox(store VisitorIngressOutboxRecorder) {
+	s.ingressOutbox = store
+}
+
+func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *VisitorSendMessageRequest, session *model.CustomerSession, userMsg *model.SessionMessage, contentType model.MessageType) bool {
 	if s.ingressHandler == nil {
-		return
+		return false
 	}
 	event := &model.MessageEvent{
 		EventID:        fmt.Sprintf("visitor:%s:%d", session.SessionID, userMsg.ID),
@@ -189,9 +194,24 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
 	}
-	if err := s.ingressHandler(WithChannelOwnedAITrigger(ctx), event); err != nil {
-		logger.Warnf("[Visitor] 入站归一到消息总线失败 session=%s event=%s: %v", session.SessionID, event.EventID, err)
+	outboxed := false
+	if s.ingressOutbox != nil {
+		if err := s.ingressOutbox.Enqueue(ctx, event, visitorIngressOutboxMaxAttempts, time.Now().Add(visitorIngressOutboxInitialDelay)); err != nil {
+			logger.Errorf("[Visitor] 入站重试入队失败 session=%s event=%s: %v", session.SessionID, event.EventID, err)
+		} else {
+			outboxed = true
+		}
 	}
+	if err := s.ingressHandler(WithChannelOwnedAITrigger(ctx), event); err != nil {
+		logger.Warnf("[Visitor] 入站归一到消息总线失败，已转入持久重试 session=%s event=%s: %v", session.SessionID, event.EventID, err)
+		return true
+	}
+	if outboxed {
+		if err := s.ingressOutbox.MarkDeliveredByEventID(ctx, event.EventID, time.Now()); err != nil {
+			logger.Warnf("[Visitor] 入站重试行结算失败 session=%s event=%s: %v", session.SessionID, event.EventID, err)
+		}
+	}
+	return false
 }
 
 type VisitorOpenSessionRequest struct {
@@ -414,16 +434,17 @@ type VisitorSendMessageRequest struct {
 }
 
 type VisitorSendMessageResult struct {
-	UserMessage    *model.SessionMessage `json:"user_message"`
-	AIReplied      bool                  `json:"ai_replied"`
-	AIResponse     *model.SessionMessage `json:"ai_response,omitempty"`
-	AICards        []model.RichCard      `json:"ai_cards,omitempty"`
-	Transferred    bool                  `json:"transferred"`
-	TransferReason string                `json:"transfer_reason,omitempty"`
-	Confidence     float64               `json:"confidence"`
-	HandlerType    string                `json:"handler_type"`
-	SuggestionID   uint                  `json:"suggestion_id,omitempty"`
-	Citations      []dto.Citation        `json:"citations,omitempty"`
+	UserMessage     *model.SessionMessage `json:"user_message"`
+	AIReplied       bool                  `json:"ai_replied"`
+	AIResponse      *model.SessionMessage `json:"ai_response,omitempty"`
+	AICards         []model.RichCard      `json:"ai_cards,omitempty"`
+	Transferred     bool                  `json:"transferred"`
+	TransferReason  string                `json:"transfer_reason,omitempty"`
+	Confidence      float64               `json:"confidence"`
+	HandlerType     string                `json:"handler_type"`
+	SuggestionID    uint                  `json:"suggestion_id,omitempty"`
+	Citations       []dto.Citation        `json:"citations,omitempty"`
+	DeliveryPending bool                  `json:"delivery_pending,omitempty"`
 }
 
 func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMessageRequest) (*VisitorSendMessageResult, error) {
@@ -486,7 +507,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		logger.Warnf("[Visitor] 访客建档失败（不影响消息发送）: %v", err)
 	}
 
-	s.reportToMessageBus(ctx, req, session, userMsg, contentType)
+	deliveryPending := s.reportToMessageBus(ctx, req, session, userMsg, contentType)
 	if s.ingressHandler == nil {
 		s.syncToInbox(ctx, session, req.Content)
 	}
@@ -526,8 +547,9 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 
 	if s.orchestrator == nil {
 		return &VisitorSendMessageResult{
-			UserMessage: userMsg,
-			HandlerType: string(session.HandlerType),
+			UserMessage:     userMsg,
+			HandlerType:     string(session.HandlerType),
+			DeliveryPending: deliveryPending,
 		}, nil
 	}
 
@@ -540,11 +562,12 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 			if hErr := s.sessionRepo.UpdateHandlerType(ctx, session.ID, model.HandlerTypeHuman); hErr != nil {
 				logger.Errorf("chat_visitor: 更新处理人类型失败 session=%d: %v", session.ID, hErr)
 				return &VisitorSendMessageResult{
-					UserMessage:    userMsg,
-					AIReplied:      false,
-					Transferred:    false,
-					TransferReason: "人工坐席暂不可用，AI 将继续为您服务",
-					HandlerType:    string(session.HandlerType),
+					UserMessage:     userMsg,
+					AIReplied:       false,
+					Transferred:     false,
+					TransferReason:  "人工坐席暂不可用，AI 将继续为您服务",
+					HandlerType:     string(session.HandlerType),
+					DeliveryPending: deliveryPending,
 				}, nil
 			}
 		}
@@ -562,11 +585,12 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 		}
 		_ = s.messageRepo.Create(ctx, sysMsg)
 		return &VisitorSendMessageResult{
-			UserMessage:    userMsg,
-			AIReplied:      false,
-			Transferred:    true,
-			TransferReason: "关键词命中自动转人工",
-			HandlerType:    string(model.HandlerTypeHuman),
+			UserMessage:     userMsg,
+			AIReplied:       false,
+			Transferred:     true,
+			TransferReason:  "关键词命中自动转人工",
+			HandlerType:     string(model.HandlerTypeHuman),
+			DeliveryPending: deliveryPending,
 		}, nil
 	}
 
@@ -593,20 +617,22 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 	handleResult, err := s.orchestrator.HandleIncomingWithAgent(WithInboundCountedByCaller(aiCtx), in, agentCtxFromChannel)
 	if err != nil {
 		return &VisitorSendMessageResult{
-			UserMessage: userMsg,
-			HandlerType: string(model.HandlerTypeAI),
+			UserMessage:     userMsg,
+			HandlerType:     string(model.HandlerTypeAI),
+			DeliveryPending: deliveryPending,
 		}, nil
 	}
 
 	result := &VisitorSendMessageResult{
-		UserMessage:    userMsg,
-		AIReplied:      handleResult.AIReplied,
-		Confidence:     handleResult.Confidence,
-		Transferred:    handleResult.Transferred,
-		TransferReason: handleResult.TransferReason,
-		HandlerType:    string(handleResult.HandlerType),
-		SuggestionID:   handleResult.SuggestionID,
-		Citations:      handleResult.Citations,
+		UserMessage:     userMsg,
+		AIReplied:       handleResult.AIReplied,
+		Confidence:      handleResult.Confidence,
+		Transferred:     handleResult.Transferred,
+		TransferReason:  handleResult.TransferReason,
+		HandlerType:     string(handleResult.HandlerType),
+		SuggestionID:    handleResult.SuggestionID,
+		Citations:       handleResult.Citations,
+		DeliveryPending: deliveryPending,
 	}
 
 	if handleResult.AIReplied && handleResult.Reply != "" {

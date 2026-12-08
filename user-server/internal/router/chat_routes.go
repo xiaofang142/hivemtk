@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
@@ -24,13 +25,14 @@ func setupChatPublicRoutes(public *gin.RouterGroup, db *gorm.DB, orchestrator *s
 		service.NewAIAgentServiceWithRepo(aiAgentRepo),
 	)
 	visitorSvc := service.NewVisitorChatService(channelSvc, orchestrator, agentBindingSvc)
+	visitorSvc.SetIngressOutbox(repository.NewVisitorIngressOutboxRepository(db))
 	// G-02：网页客服入站归一进统一消息总线（message_hub 门禁 + 发掘），
 	// 用 WithChannelOwnedAITrigger 抑制中台二次 AI；句柄在请求期取，解开装配顺序。
 	if ingressSvc != nil {
 		visitorSvc.SetIngressHandler(func(ctx context.Context, event *model.MessageEvent) error {
 			svc := ingressSvc()
 			if svc == nil {
-				return nil
+				return errors.New("inbox ingress service not ready")
 			}
 			_, err := svc.HandleIngressMessage(ctx, event)
 			return err

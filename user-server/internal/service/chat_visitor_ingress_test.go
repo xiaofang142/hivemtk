@@ -2,11 +2,45 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/model"
 )
+
+type fakeVisitorIngressOutbox struct {
+	enqueuedEvents    []*model.MessageEvent
+	deliveredEventIDs []string
+	enqueueErr        error
+	deliverErr        error
+}
+
+func (f *fakeVisitorIngressOutbox) Enqueue(_ context.Context, event *model.MessageEvent, _ int, _ time.Time) error {
+	f.enqueuedEvents = append(f.enqueuedEvents, event)
+	return f.enqueueErr
+}
+
+func (f *fakeVisitorIngressOutbox) MarkDeliveredByEventID(_ context.Context, eventID string, _ time.Time) error {
+	f.deliveredEventIDs = append(f.deliveredEventIDs, eventID)
+	return f.deliverErr
+}
+
+func (f *fakeVisitorIngressOutbox) ReclaimExpired(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeVisitorIngressOutbox) ClaimDue(context.Context, time.Time, time.Duration, int) ([]model.VisitorIngressOutbox, error) {
+	return nil, nil
+}
+
+func (f *fakeVisitorIngressOutbox) MarkDelivered(context.Context, *model.VisitorIngressOutbox, time.Time) error {
+	return nil
+}
+
+func (f *fakeVisitorIngressOutbox) ScheduleRetry(context.Context, *model.VisitorIngressOutbox, time.Time, string) error {
+	return nil
+}
 
 func TestVisitorReportToMessageBus(t *testing.T) {
 	svc := &VisitorChatService{}
@@ -41,4 +75,81 @@ func TestVisitorReportToMessageBus(t *testing.T) {
 
 	empty := &VisitorChatService{}
 	empty.reportToMessageBus(context.Background(), &VisitorSendMessageRequest{}, &model.CustomerSession{}, &model.SessionMessage{}, model.MessageTypeText)
+}
+
+func TestVisitorReportToMessageBus_PersistsBeforeIngressAndSettlesOnSuccess(t *testing.T) {
+	store := &fakeVisitorIngressOutbox{}
+	svc := &VisitorChatService{}
+	svc.SetIngressOutbox(store)
+	svc.SetIngressHandler(func(context.Context, *model.MessageEvent) error {
+		if len(store.enqueuedEvents) != 1 {
+			t.Error("持久重试必须在入站归一之前落行：否则归一途中退出的事件会丢失")
+		}
+		return nil
+	})
+
+	pending := svc.reportToMessageBus(context.Background(),
+		&VisitorSendMessageRequest{VisitorID: "v-1", Content: "你好", ChannelID: "ch-1"},
+		&model.CustomerSession{SessionID: "sess-1", AccountID: "ch-1", UserName: "访客"},
+		&model.SessionMessage{ID: 42, CreatedAt: time.Now()},
+		model.MessageTypeText,
+	)
+	if pending {
+		t.Fatal("归一成功不得标记待投递")
+	}
+	if len(store.enqueuedEvents) != 1 || store.enqueuedEvents[0].EventID != "visitor:sess-1:42" {
+		t.Fatalf("入队事件不对：%+v", store.enqueuedEvents)
+	}
+	if len(store.deliveredEventIDs) != 1 || store.deliveredEventIDs[0] != "visitor:sess-1:42" {
+		t.Fatalf("归一成功后必须结算 outbox：%v", store.deliveredEventIDs)
+	}
+}
+
+func TestVisitorReportToMessageBus_LeavesPendingWhenIngressFails(t *testing.T) {
+	store := &fakeVisitorIngressOutbox{}
+	svc := &VisitorChatService{}
+	svc.SetIngressOutbox(store)
+	svc.SetIngressHandler(func(context.Context, *model.MessageEvent) error {
+		return errors.New("总线不可用")
+	})
+
+	pending := svc.reportToMessageBus(context.Background(),
+		&VisitorSendMessageRequest{VisitorID: "v-1", Content: "你好", ChannelID: "ch-1"},
+		&model.CustomerSession{SessionID: "sess-1", AccountID: "ch-1", UserName: "访客"},
+		&model.SessionMessage{ID: 42, CreatedAt: time.Now()},
+		model.MessageTypeText,
+	)
+	if !pending {
+		t.Fatal("归一失败必须向访客暴露待投递状态，而不是静默成功")
+	}
+	if len(store.enqueuedEvents) != 1 {
+		t.Fatalf("归一失败必须保留持久重试行：%+v", store.enqueuedEvents)
+	}
+	if len(store.deliveredEventIDs) != 0 {
+		t.Fatalf("归一失败不得结算 outbox：%v", store.deliveredEventIDs)
+	}
+}
+
+func TestVisitorReportToMessageBus_EnqueueFailureStillAttemptsIngress(t *testing.T) {
+	store := &fakeVisitorIngressOutbox{enqueueErr: errors.New("outbox 不可写")}
+	svc := &VisitorChatService{}
+	svc.SetIngressOutbox(store)
+	ingressCalled := false
+	svc.SetIngressHandler(func(context.Context, *model.MessageEvent) error {
+		ingressCalled = true
+		return nil
+	})
+
+	pending := svc.reportToMessageBus(context.Background(),
+		&VisitorSendMessageRequest{VisitorID: "v-1", Content: "你好", ChannelID: "ch-1"},
+		&model.CustomerSession{SessionID: "sess-1", AccountID: "ch-1", UserName: "访客"},
+		&model.SessionMessage{ID: 42, CreatedAt: time.Now()},
+		model.MessageTypeText,
+	)
+	if pending {
+		t.Fatal("归一成功时即使 outbox 写失败也不得标记待投递")
+	}
+	if !ingressCalled {
+		t.Fatal("outbox 写失败不能阻断正常入站归一")
+	}
 }

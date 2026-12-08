@@ -82,7 +82,7 @@ var coreOwnedTables = []string{
 	"backups", "restore_records", "system_metrics", "visit_logs",
 	"aggregation_watermarks", "macros",
 	// 消息基础（所有 IM/工作台共用）
-	"message_hub", "message",
+	"message_hub", "message", "visitor_ingress_outbox",
 	// specs/024：入站接缝的三张表（平台事件审计 / 卡片交互上下文 / 事件路由规则）。
 	// 归属口径同 message_hub：写入方是渠道 webhook 入站链路，**不受任何模块开关管辖**
 	// （关掉业务模块也照样收消息）。挂到某个可售模块下会让「关模块 ⇒ 表停写」说假话；

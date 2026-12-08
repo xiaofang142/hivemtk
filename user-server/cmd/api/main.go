@@ -851,6 +851,9 @@ func main() {
 		}()
 	}
 
+	visitorIngressWorker := app.InitVisitorIngressOutboxRuntime(db.GetDB(), app.GetBridgeIngressSvc())
+	defer app.StopVisitorIngressOutboxRuntime(visitorIngressWorker)
+
 	// W-5 挽回队列消费：装配落在 internal/app（见 recovery_worker_wiring.go），
 	// 开关 FF_LTC_RECOVERY_WORKER=off（默认）时 Start 直接 no-op。
 	//

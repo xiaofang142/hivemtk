@@ -488,6 +488,13 @@ const onSend = async (payload) => {
     }
     const res = await chatApi.sendMessage(sessionId.value, body, effectiveChannelId.value, visitorId.value, visitorToken.value)
     const data = res?.data || res
+    if (data.delivery_pending) {
+      messages.value.push({
+        sender_type: 'system',
+        content: i18n.global.t('消息已发送，正在同步至客服系统…'),
+        created_at: new Date().toISOString()
+      })
+    }
     if (data.ai_response) {
       typing.value = false
       const uiMsg = buildUiMessage(data.ai_response)
