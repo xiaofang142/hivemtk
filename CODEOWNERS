@@ -64,7 +64,6 @@
 # ---------- 前端 ----------
 /user-web/                          @hivemtk-fe-user
 /embed-sdk/                         @hivemtk-fe-embed
-/user-web/bridge/                   @hivemtk-fe-embed @hivemtk-bridge-chrome
 
 # ---------- 国际化 ----------
 # 注：语言包实际位于 src/i18n/locales/（2026-09-15 修正，原写 src/locales/ 不存在）

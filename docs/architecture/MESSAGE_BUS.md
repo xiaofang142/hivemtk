@@ -126,7 +126,7 @@ content_hash, direction, history, extra`
 | WebEmbed | `internal/service/chat_visitor.go`、`message_hub_web_embed.go` |
 | 入栈 | `internal/service/inbox_ingress*.go`、`inbound_contract.go`、`message_hub_contract.go` |
 | 收件箱 | `internal/service/inbox.go`、`internal/repository/message_hub_inbox*.go` |
-| 前端 Bridge | `user-web/bridge/src/core/http-ingest.js`、`uplink.js`、`downlink.js`、`polling-loop.js` |
+| 前端 Bridge | `hivemtk-bridge/src/core/http-ingest.js`、`uplink.js`、`downlink.js`、`polling-loop.js` |
 | 前端 WebEmbed | `user-web/src/views/chat/embed/ChatWindow.vue` |
 
 ---
@@ -138,7 +138,7 @@ content_hash, direction, history, extra`
 | Go 编译/静态 | `cd user-server && go build ./... && go vet ./...` |
 | Bridge/渠道 | `POSTGRES_TEST_PORT=8217 POSTGRES_TEST_PASSWORD=... go test ./internal/bridge/... ./internal/channelgw/...` |
 | Service/入栈 | 同上 `./internal/service/...` |
-| 前端 Bridge | `cd user-web/bridge && npm test && npm run build` |
+| 前端 Bridge | `cd hivemtk-bridge && npm test && npm run build` |
 | 前端 WebEmbed | `cd user-web && npm run build` |
 | 端到端 | 扩展上报 gateway 200；outbox 认领/ack；Webhook 12 渠道入栈；WebEmbed 轮询收消息 |
 

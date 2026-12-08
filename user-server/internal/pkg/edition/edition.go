@@ -231,12 +231,11 @@ func Allows(first interface{}, rest ...interface{}) bool {
 	return true
 }
 
-// domesticChannelCodes 必须覆盖 channels 表里全部中国大陆市场渠道码；
-// 漏项会让 opensource 版把这些渠道当“国外渠道”暴露出来（2026-11-28 深审计
-// 实测 /api/channels 出现 weixin/京东/B站/微博/拼多多/淘宝/抖店/快手小店）。
+// domesticChannelCodes 是开源版需要隐藏的国内渠道码集合。
+// 企业微信（wecom）与飞书（feishu）属于公开支持的国内渠道，不在此集合内。
 var domesticChannelCodes = []string{
 	"douyin", "xiaohongshu", "kuaishou", "xianyu",
-	"wecom", "weixin", "personal_wx", "qq", "feishu", "dingtalk",
+	"weixin", "personal_wx", "wechat", "qq", "onebot", "dingtalk",
 	"jd", "bilibili", "weibo", "pdd", "taobao",
 	"douyin_shop", "kuaishou_shop",
 }

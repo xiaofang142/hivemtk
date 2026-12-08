@@ -31,8 +31,8 @@ func TestMatrixMarkdown_StatesSubmitCoverageAndProductionBlocks(t *testing.T) {
 // 更新方式：UPDATE_GOLDEN=1 跑测试后 diff 入库 docs/capabilities.md。
 func TestMatrixDocFreshness(t *testing.T) {
 	got := MatrixMarkdown()
-	// 测试 cwd = 本包目录；仓库 docs 在 ../../docs
-	path := filepath.Join("..", "..", "docs", "capabilities.md")
+	// 测试 cwd = 本包目录；仓库 docs 在 ../../../docs
+	path := filepath.Join("..", "..", "..", "docs", "capabilities.md")
 
 	want, err := os.ReadFile(path)
 	if err != nil || os.Getenv("UPDATE_GOLDEN") == "1" {

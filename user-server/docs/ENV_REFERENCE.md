@@ -97,9 +97,6 @@
 | `MERCHANT_API_SECRET` | 商户 API 共享 HMAC 密钥（平台端） | `internal/platform/client.go:388<br>internal/platform/client.go:89` |
 | `MERCHANT_CONNECTION_FAKE` |  | `internal/router/merchant_connection_routes.go:45` |
 | `MERCHANT_STATE_DIR` | 商户身份密钥文件目录 | `internal/platform/sync.go:38` |
-| `MOCK_AI_DELAY_MS` |  | `cmd/bridge-mock/main.go:141` |
-| `MOCK_AI_REPLY` |  | `cmd/bridge-mock/main.go:149` |
-| `MOCK_PORT` |  | `cmd/bridge-mock/main.go:136` |
 | `MODE` |  | `internal/service/webhook.go:744` |
 | `ONEID_SALT` | OneID 身份归并盐 | `internal/identity/normalize.go:25` |
 | `ORDER_WEBHOOK_NONCE_STRICT` |  | `internal/middleware/webhook_signature.go:181` |

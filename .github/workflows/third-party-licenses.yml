@@ -14,8 +14,6 @@ on:
     paths:
       - 'user-server/go.mod'
       - 'user-server/go.sum'
-      - 'user-web/bridge/package.json'
-      - 'user-web/bridge/package-lock.json'
       - 'scripts/gen-third-party-notice.sh'
       - 'THIRD_PARTY_LICENSES.md'
       - '.github/workflows/third-party-licenses.yml'
@@ -23,8 +21,6 @@ on:
     paths:
       - 'user-server/go.mod'
       - 'user-server/go.sum'
-      - 'user-web/bridge/package.json'
-      - 'user-web/bridge/package-lock.json'
       - 'scripts/gen-third-party-notice.sh'
       - 'THIRD_PARTY_LICENSES.md'
       - '.github/workflows/third-party-licenses.yml'

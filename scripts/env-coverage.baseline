@@ -66,9 +66,6 @@ HIVE_MTK_HOST_TOKEN	待补文档（第36轮登记为债）；读取点 user-serv
 HIVE_MTK_HOST_VERSION	待补文档（第36轮登记为债）；读取点 user-server/cmd/nm-host/main.go
 HIVE_MTK_PORT	待补文档（第36轮登记为债）；读取点 user-server/cmd/nm-host/main.go
 HIVE_MTK_WS_URL	待补文档（第36轮登记为债）；读取点 user-server/cmd/nm-host/main.go
-MOCK_AI_DELAY_MS	待补文档（第36轮登记为债）；读取点 user-server/cmd/bridge-mock/main.go
-MOCK_AI_REPLY	待补文档（第36轮登记为债）；读取点 user-server/cmd/bridge-mock/main.go
-MOCK_PORT	待补文档（第36轮登记为债）；读取点 user-server/cmd/bridge-mock/main.go
 PERF_PASSWORD	待补文档（第36轮登记为债）；读取点 user-server/cmd/perf/main.go
 PERF_USERNAME	待补文档（第36轮登记为债）；读取点 user-server/cmd/perf/main.go
 QWEN_API_KEY	待补文档（第36轮登记为债）；读取点 user-server/cmd/geo-run/main.go

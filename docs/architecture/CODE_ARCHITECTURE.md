@@ -110,7 +110,7 @@ flowchart LR
 | 来源 | 当前入口与语义 | 源码证据 |
 |---|---|---|
 | Bridge 网页扩展 | `POST /api/channelbus/gateway`；`action=report` 上报、`ack` 确认、`heartbeat` 心跳；识别码由 `BridgeIngressGuard` 校验并解析租户/账号。 | [路由和装配](../../user-server/internal/router/router.go) · [识别码守卫](../../user-server/internal/middleware/bridge_ingress_guard.go) · [gateway 处理](../../user-server/internal/bridge/handler_http.go) |
-| HTTP Bridge 三通道 | A 上报：`POST /api/channelbus/gateway`；B 状态确认：`POST /api/channelbus/outbox/ack`（也可由 gateway 的 `action=ack` 复用）；C 下发：`GET /api/channelbus/outbox`。出站另有 `POST /api/channelbus/outbox/commit` 提交许可，不是第四种消息方向。 | [扩展通道配置](../../user-web/bridge/src/core/constants.js) · [服务端路由](../../user-server/internal/router/router.go) |
+| HTTP Bridge 三通道 | A 上报：`POST /api/channelbus/gateway`；B 状态确认：`POST /api/channelbus/outbox/ack`（也可由 gateway 的 `action=ack` 复用）；C 下发：`GET /api/channelbus/outbox`。出站另有 `POST /api/channelbus/outbox/commit` 提交许可，不是第四种消息方向。 | [扩展通道配置](../../hivemtk-bridge/src/core/constants.js) · [服务端路由](../../user-server/internal/router/router.go) |
 | SageX | 消息使用与 Bridge 相同的 gateway 信封和识别码鉴权；原 `/integrations/sagex/upload` 上报端点不再注册。`/api/sagex/installations` 是登录后管理员的安装绑定管理 CRUD，不是消息上传入口。 | [gateway 协议分支](../../user-server/internal/bridge/handler_http.go) · [安装管理路由](../../user-server/internal/controller/sagex_upload.go) · [统一上报守卫](../../user-server/internal/router/ingress_unification_test.go) |
 | 官方回调 / Webhook | `POST /api/webhook/:channel` 或 `POST /api/webhook/:channel/:account_id`；控制器先绑定识别码，service 持久化事件并异步交给渠道 adapter。不同 adapter 有的调用统一 ingress，有的走专用落库与 AI 触发路径；挑战应答、专用回调也可能不经过通用队列。 | [Webhook 路由与控制器](../../user-server/internal/controller/webhook.go) · [Webhook service](../../user-server/internal/service/webhook.go) · [渠道适配器](../../user-server/internal/service/webhook_channel_im_platforms.go) |
 | WebEmbed | 访客 API 在 `/api/chat/public/*`；访客身份、会话 token 与渠道识别码独立校验。消息先保存到 `customer_sessions` / `session_messages`，再报告到统一 ingress 用于消息/收件箱同步与线索发现；访客服务自己调用会话编排器触发回复，避免 ingress 重复触发 AI。聊天窗通过 HTTP 增量拉取消息，不等同 Bridge outbox。 | [公开聊天路由与 ingress 接线](../../user-server/internal/router/chat_routes.go) · [访客 API 封装](../../user-web/src/api/chatPublic.js) · [访客服务](../../user-server/internal/service/chat_visitor.go) |
@@ -152,11 +152,11 @@ sequenceDiagram
 
 | 环节 | 源码 |
 |---|---|
-| 调度与轮询 / 本地发送执行 | [扩展 polling-loop](../../user-web/bridge/src/core/polling-loop.js) · [下行发送与 ACK 恢复](../../user-web/bridge/src/core/downlink.js) |
-| 限定 HTTP relay 目标和调用方 | [HTTP relay](../../user-web/bridge/src/background/http-relay.js) · [MV3 manifest](../../user-web/bridge/manifest.json) |
+| 调度与轮询 / 本地发送执行 | [扩展 polling-loop](../../hivemtk-bridge/src/core/polling-loop.js) · [下行发送与 ACK 恢复](../../hivemtk-bridge/src/core/downlink.js) |
+| 限定 HTTP relay 目标和调用方 | [HTTP relay](../../hivemtk-bridge/src/background/http-relay.js) · [MV3 manifest](../../hivemtk-bridge/manifest.json) |
 | 服务端 outbox / ACK | [HTTP handler](../../user-server/internal/bridge/handler_http.go) · [服务端 gateway 路由](../../user-server/internal/router/router.go) |
 | 提交许可 / claim fence | [Service 校验](../../user-server/internal/service/inbox_outbound_commit.go) · [Repository 条件更新](../../user-server/internal/repository/message_hub_outbound_commit.go) · [outbox claim 与回收](../../user-server/internal/repository/message_hub_inbox_outbound.go) |
-| 能力与渠道执行声明 | [出站能力登记](../../user-server/internal/capregistry/channels.go) · [扩展渠道适配器目录](../../user-web/bridge/src/channels/) |
+| 能力与渠道执行声明 | [出站能力登记](../../user-server/internal/capregistry/channels.go) · [扩展渠道适配器目录](../../hivemtk-bridge/src/channels/) |
 
 ## 5. 智能体、模型与工具执行边界
 
@@ -235,7 +235,7 @@ flowchart TB
 | 模块组 | 用户可见 / 接入能力 | 前端入口 | 服务端证据 |
 |---|---|---|---|
 | 消息与客服 | 全渠道消息中心、统一收件箱、分配/回复/人工接管、聊天会话 | [messageHub](../../user-web/src/router/modules/messageHub.js) · [inbox](../../user-web/src/router/modules/inbox.js) · [customerService](../../user-web/src/router/modules/customerService.js) | [消息与收件箱路由](../../user-server/internal/router/service_routes.go) · [共享入站处理](../../user-server/internal/service/inbox_ingress.go) |
-| 渠道接入 | 渠道主数据、账号与识别码、网页桥接、Webhook / 平台连接 | [channels](../../user-web/src/router/modules/channels.js) · [integration](../../user-web/src/router/modules/integration.js) · [Bridge manifest](../../user-web/bridge/manifest.json) | [渠道路由](../../user-server/internal/router/channel_routes.go) · [HTTP 总线装配](../../user-server/internal/router/router.go) |
+| 渠道接入 | 渠道主数据、账号与识别码、网页桥接、Webhook / 平台连接 | [channels](../../user-web/src/router/modules/channels.js) · [integration](../../user-web/src/router/modules/integration.js) · [Bridge manifest](../../hivemtk-bridge/manifest.json) | [渠道路由](../../user-server/internal/router/channel_routes.go) · [HTTP 总线装配](../../user-server/internal/router/router.go) |
 | CRM 与客户 | CRM、OneID、客户 360、客户事件与分群、客户生命周期 | [crm](../../user-web/src/router/modules/crm.js) · [oneid](../../user-web/src/router/modules/oneid.js) · [customer360](../../user-web/src/router/modules/customer360.js) | [CRM 路由](../../user-server/internal/router/crm_routes.go) · [Customer 模型](../../user-server/internal/model/customer.go) |
 | 线索 | 线索收集、规则/判定、发掘智能体、通知与归档 | [leadMining](../../user-web/src/router/modules/leadMining.js) | [线索路由](../../user-server/internal/router/lead_routes.go) · [入站后处理](../../user-server/internal/service/inbox_ingress_persist.go) |
 | AI 与知识 | 智能体配置、知识库/RAG、对话记忆、SOP 智能体、LLM/质量观测 | [aiAgent](../../user-web/src/router/modules/aiAgent.js) · [knowledgeBase](../../user-web/src/router/modules/knowledgeBase.js) · [sopAgent](../../user-web/src/router/modules/sopAgent.js) | [会话编排器](../../user-server/internal/service/smart_cs_orchestrator.go) · [Agent Runtime](../../user-server/internal/aiagent/agent/runtime/runtime.go) |
@@ -253,8 +253,8 @@ flowchart TB
 | 访客聊天数据 | `customer_sessions` / `session_messages` 保存访客会话和 Widget 展示所需的消息、已读/送达等字段；不应与渠道 outbox 混作一个队列。见 [SessionMessage 模型](../../user-server/internal/model/session_message.go) 与 [访客聊天 service](../../user-server/internal/service/chat_visitor.go)。 |
 | Webhook 耐久接收 | `webhook_events` 承载回调处理状态和重试，不是全渠道消息权威表。见 [Webhook service](../../user-server/internal/service/webhook.go)。 |
 | 数据库契约 | SQL 迁移和 Go Model 一起描述数据库演进；迁移按文件顺序/项目迁移器策略执行。示例：[统一消息迁移](../../migrations/003_unified_message.sql)、[SaaS 租户迁移](../../migrations/025_unify_system_users.sql)。 |
-| 浏览器共享库 | `packages/browser-core` 提供 Bridge 与浏览器自动化之间共享的输入时序/轨迹逻辑；`packages/http-core` 提供管理端请求封装使用的响应信封/错误形状纯函数。见 [browser-core](../../packages/browser-core/index.js) · [Bridge 使用处](../../user-web/bridge/src/core/humanize.js) 与 [http-core](../../packages/http-core/index.js) · [管理端使用处](../../user-web/src/utils/request.js)。 |
-| Bridge 前端核心 | [Uplink 队列与幂等](../../user-web/bridge/src/core/uplink.js) · [持久发送队列](../../user-web/bridge/src/core/uplink-outbox-store.js) · [下行状态与发送](../../user-web/bridge/src/core/downlink.js) · [HTTP 契约](../../user-web/bridge/src/core/http-ingest.js) · [扩展 HTTP relay](../../user-web/bridge/src/background/http-relay.js)。 |
+| 浏览器共享库 | `packages/browser-core` 提供 Bridge 与浏览器自动化之间共享的输入时序/轨迹逻辑；`packages/http-core` 提供管理端请求封装使用的响应信封/错误形状纯函数。见 [browser-core](../../packages/browser-core/index.js) · [Bridge 使用处](../../hivemtk-bridge/src/core/humanize.js) 与 [http-core](../../packages/http-core/index.js) · [管理端使用处](../../user-web/src/utils/request.js)。 |
+| Bridge 前端核心 | [Uplink 队列与幂等](../../hivemtk-bridge/src/core/uplink.js) · [持久发送队列](../../hivemtk-bridge/src/core/uplink-outbox-store.js) · [下行状态与发送](../../hivemtk-bridge/src/core/downlink.js) · [HTTP 契约](../../hivemtk-bridge/src/core/http-ingest.js) · [扩展 HTTP relay](../../hivemtk-bridge/src/background/http-relay.js)。 |
 | Web Widget | [SDK 入口](../../embed-sdk/src/widget.js) · [iframe 安全与 URL](../../embed-sdk/src/iframe-panel.js) · [组件配置](../../embed-sdk/src/config.js) · [公开聊天 API](../../user-web/src/api/chatPublic.js)。 |
 
 ### 能力状态与理解限制

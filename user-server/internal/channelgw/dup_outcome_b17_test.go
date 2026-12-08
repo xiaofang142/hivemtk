@@ -4,7 +4,7 @@ import "testing"
 
 // 批15（同行调研维度3/4 落地）：IsDuplicateReason 的决定权太大——命中即让传输层回
 // Duplicate=true，而扩展侧 `_markConfirmedFromResponse` 的条件是 `accepted || duplicate`
-// （user-web/bridge/src/core/uplink.js:65），所以一次误判 = 那条消息**永久不再上报**。
+// （hivemtk-bridge/src/core/uplink.js:65），所以一次误判 = 那条消息**永久不再上报**。
 // 因此判定只能认「服务端明确给出的重复结论短语」，不能认任意子串：
 // 生产路径 `inbox_ingress.go:856` 会把落库错误整段包进 reason
 // （`batch handle error: 持久化消息失败: <DB 原文>`），而 PG 的唯一键冲突原文里天然带

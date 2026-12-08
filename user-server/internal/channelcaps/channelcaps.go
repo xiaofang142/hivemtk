@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 )
 
 // Feature 渠道的交互特征（非消息类型维度的能力）。
@@ -263,6 +264,9 @@ func Markdown() string {
 	b.WriteString("> 粗粒度能力（能否接入/能否发）见 `internal/capregistry`；`ima`/`webhttp` 是知识库连接器（capregistry 只登记 `kb.sync`），没有 IM 消息路径，故不在本表；`sms`/`email` 虽非 IM，但按触达载荷登记。\n\n")
 	b.WriteString("| 渠道 | 名称 | 接入 | 入站消息 | 出站消息 | 平台事件 | 出站格式 | 文本上限 | 附件数 | 附件上限 | 附件取证 | 交互特征 | 说明 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, m := range All() {
+		if edition.IsDomesticChannel(m.Channel) {
+			continue
+		}
 		features := make([]string, 0, len(m.Features))
 		for _, f := range m.Features {
 			features = append(features, "`"+string(f)+"`")

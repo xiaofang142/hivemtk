@@ -12,13 +12,13 @@ import (
 //     | 8204 | user-server | Gin HTTP |
 //     | 8203 | Redis       |
 //   - user-server/cmd/api/main.go DefaultListenPort=8204
-//   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port=8204
+//   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port=8204
 //
 // 调整请同步：
 //   - DEVELOPMENT.md §2.4
 //   - user-server/cmd/api/main.go DefaultListenPort
-//   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port
-//   - user-web/bridge/docs/DEFAULTS.md §2.1
+//   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port
+//   - hivemtk-bridge/docs/DEFAULTS.md §2.1
 func TestDefaultPortDocsConsistency(t *testing.T) {
 	t.Run("DefaultListenPort", func(t *testing.T) {
 		if DefaultListenPort != "8204" {

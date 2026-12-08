@@ -38,7 +38,7 @@
 ## 1. 系统是什么（先建立全局认知）
 
 **HiveMtk 用户端**是一套**单商户本地部署的开源私域营销 AI 系统**（AGPL-3.0）：
-把抖音、快手、小红书、闲鱼、TikTok 的网页端私信，与微信、企业微信、飞书、钉钉、Telegram、WhatsApp、短信、邮件统一接进来，
+把 TikTok 的网页端私信，与企业微信、飞书、Telegram、WhatsApp、短信、邮件统一接进来，
 由 ReAct 智能体 + 本地知识库（RAG）自动拟人回复，并把线索 → 成交 → 回款（LTC）全流程跑通。
 
 三条硬边界，先说清楚：
@@ -55,7 +55,7 @@
 |------|---------|--------|------|------|--------|
 | **管理端 Web** | `user-web/src/` | Vue3 + ElementPlus，9 语言（ar/de/en/es/fr/ja/pt/ru/zh） | **8211** | 全部功能的操作入口；菜单树由后端按角色下发，前端不静态过滤 | 运营 / 座席 / 管理员 |
 | **API 服务** | `user-server/` | Go + Gin + GORM，五层架构，HTTP + WebSocket 同端口 | **8204** | 所有业务逻辑：入站编排、AI 引擎、渠道对接、RAG、LTC | 管理端、扩展、Widget 的后端 |
-| **HiveBridge 扩展** | `user-web/bridge/` | Chrome MV3 + 纯 JS，esbuild 逐入口 IIFE | —（装浏览器） | 把无开放私信 API 的社媒网页消息桥接进 user-server | 装在运营自己的 Chrome 里 |
+| **HiveBridge 扩展** | `hivemtk-bridge/` | Chrome MV3 + 纯 JS，esbuild 逐入口 IIFE | —（装浏览器） | 把无开放私信 API 的社媒网页消息桥接进 user-server | 装在运营自己的 Chrome 里 |
 | **客服 Widget** | `embed-sdk/` | 独立前端工程，一行 script 嵌入 | 随 user-server `/embed/` | 企业官网右下角客服浮标，访客直连 AI / 转人工 | 企业官网访客 |
 | **本地推理栈** | llama.cpp 三件套 | LLM :8207 / Embedding :8208 / Rerank :8209，OpenAI 兼容 | 8207–8209 | 对话推理 / 向量化（bge-m3 1024 维）/ 重排 | 被 user-server 调用 |
 
@@ -176,7 +176,7 @@ flowchart LR
 
 1. **入站**：Bridge 渠道由扩展在浏览器里批量上报（单批有条数与大小上限）；
    API/Webhook 渠道由各平台按回调地址推送。
-2. **能力闸先于业务**：通配路由里存在但能力矩阵未开放的渠道（快手/小红书/闲鱼的 webhook）**固定返回 400**，
+2. **能力闸先于业务**：通配路由里存在但能力矩阵未开放的渠道 webhook **固定返回 400**，
    让配置错误在对接期就暴露，而不是静默丢消息。
 3. **归一化 + 去重**：统一为 canonical message，按 scope 去重（含近期回显防回环）。
 4. **意图识别**：16 类粗意图 → 34 类细意图级联（`internal/service/intent_recognition_fine.go`）。
@@ -310,7 +310,7 @@ flowchart TB
 #### 3.2.3 客户 360（`/customer360/list`，全员）
 
 - **作用**：单客户全貌：基础信息 + 全渠道会话历史 + 事件 + 订单/工单 + 标签。
-- **解决什么问题**：同一客户在抖音问过、邮件发过、Widget 聊过——不拼起来每次都要重新问一遍需求。
+- **解决什么问题**：同一客户在 TikTok 问过、邮件发过、Widget 聊过——不拼起来每次都要重新问一遍需求。
 - **如何配置**：无独立配置；数据随会话/事件/订单自动累积。
 - **如何使用**：从收件箱、线索列表点开客户进入 360 视图；触达前先看一眼，避免重复打扰。
 
@@ -338,7 +338,7 @@ flowchart TB
 
 #### 3.2.7 客户身份 OneID（admin 组）：列表 / 冲突解决 / 合并规则（`/oneid/*`）
 
-- **作用**：跨渠道身份统一——把"微信上的张三"和"抖音上的张三"合并成一个人。
+- **作用**：跨渠道身份统一——把"TikTok 上的张三"和"邮件里的张三"合并成一个人。
 - **解决什么问题**：身份不合一，客户 360 就拼不全，触达会重复打扰。
 - **如何配置**：[合并规则配置] 设自动合并条件（同手机号/同邮箱等）；拿不准的走人工。
 - **如何使用**：[OneID 列表] 看身份映射 → [身份冲突解决] 处理冲突 → 支持手动合并。
@@ -419,7 +419,6 @@ flowchart TB
 |------|------------------|---------|---------|
 | 网页客服渠道（`/chatChannel/list`） | 客服 Widget 渠道管理：AppKey + 域名白名单 / 每个官网站点一个渠道，白名单防盗刷 | 新建渠道 → 拿 AppKey → 按第 6 节嵌入 | 官网发一条测试消息 → 收件箱出现会话 |
 | WhatsApp Cloud（`/whatsapp-cloud`） | Meta WhatsApp 官方通道账号接入 / 国际客户的主渠道 | Meta 后台建应用 → 绑定账号 → 回调地址填 `…/api/webhook/whatsapp/<账号ID>`（Meta 校验） | 群发任务发一条测试 |
-| 钉钉应用账号（`/dingtalk-app`） | 钉钉企业应用账号 / 组织内通知与服务 | 开放平台建应用 → 页内绑定 | 发一条应用消息验证 |
 
 #### 3.3.7 销售智能组（admin）
 
@@ -448,10 +447,10 @@ flowchart TB
 - **如何配置**：[短信配置]（`/sms/config`）配**阿里云** AccessKey/签名/模板（腾讯云/华为云为配置位，未实接）。
 - **如何使用**：[短信列表] 建接收人 → [短信草稿] 写文案 → [短信任务] 发送并看进度。
 
-#### 3.4.3 五平台卡片组（抖音/快手/小红书/闲鱼/TikTok，各两页：卡片 + 统计）
+#### 3.4.3 社媒卡片组（按已开通平台显示，各两页：卡片 + 统计）
 
 - **作用**：AI 生成各平台风格的**内容卡片物料**（营销文案/商品卡片）。
-- **解决什么问题**：五个平台内容规格各异，逐个手写物料效率低；一套输入出五平台物料。
+- **解决什么问题**：各平台内容规格各异，逐个手写物料效率低；一套输入出多平台物料。
 - **如何配置**：无前置配置；推理栈要健康（生成走本地 LLM）。
 - **如何使用**：各平台 [卡片页] 生成 → 复制到平台发布 → [统计页] 看生成量与使用情况。
 
@@ -462,12 +461,11 @@ flowchart TB
 - **如何配置**：[客服渠道 → WhatsApp Cloud] 绑 Meta 账号（或 `/whatsapp/account` 管理账号）。
 - **如何使用**：建草稿 → [群发任务] 建任务看进度 → 对全部线索用 [模板群发]，对分组线索用 [群发线索分组] → 群组场景走 [群组发送]。
 
-#### 3.4.5 电报社群（Telegram）/ QQ 机器人 / 飞书 / 社群管理
+#### 3.4.5 电报社群（Telegram）/ 飞书 / 社群管理
 
 | 模块（路径） | 作用 / 解决什么问题 | 如何配置 | 如何使用 |
 |------|------------------|---------|---------|
 | 机器人（`/telegram/account`）+ 入群管控（`/telegram/gate`） | Telegram Bot 账号管理 + AI 自动化 + 入群审批管控 / 海外社群运营与防灌水 | @BotFather 建 Bot → 页内绑 Token | Bot 收发一条验证；入群管控在管控页配规则 |
-| QQ 机器人账号（`/qq/account`） | QQ 官方机器人接入 / QQ 生态触达 | QQ 开放平台建 Bot → 绑定 → 回调地址填 `…/api/webhook/qq/<账号ID>` | Bot 收发一条 |
 | 飞书账号（`/feishu/account`） | 飞书应用接入 / 组织内通知 | 开放平台建应用 → 绑定 → 事件订阅回调指向本系统（信封验签自动校验） | 发一条应用消息验证 |
 | 社群管理（`/community/list`） | 通用社群管理面 / 各社群统一登记 | 无 | 登记社群、看状态 |
 
@@ -496,7 +494,7 @@ flowchart TB
   | 5 | 反馈管理（`/knowledge/feedbacks`） | 线上坏答案回流自学习层 |
   | 6 | 知识库统计 / RAG 评测（`/knowledge/statistics`、`/knowledge/rag-eval`） | 量化质量（ChrF + LLM Judge，覆盖面薄 G12） |
   | 7 | API Token / 外部系统接入 / OpenAPI 集成（`/knowledge/tokens`、`/external`、`/openapi`） | 给外部系统发知识库 API 凭证 |
-  | 8 | 连接器配置（`/knowledge/connectors`） | Notion/飞书/钉钉凭据连通 |
+  | 8 | 连接器配置（`/knowledge/connectors`） | Notion/飞书凭据连通 |
   | 9 | 第三方知识库导入（`/kb/connectors`，admin） | 把 IMA 等第三方知识库**文档**拉进本地 RAG（与连接器同组不同职：那个管凭据，这个管导入） |
 
 - ⚠️ Embedding 服务挂掉时 `EMBEDDING_ALLOW_FALLBACK=true` 会用 Hash 降级继续跑——业务不断但检索质量明显下降，先修服务再谈降级。
@@ -591,10 +589,10 @@ flowchart TB
 
 | 模块（路径） | 作用 / 解决什么问题 | 如何使用 |
 |------|------------------|---------|
-| 平台账号（`/platformAccount/list`） | 各渠道平台账号绑定总入口（企微/飞书/钉钉/Telegram…） | 新建/编辑绑定，配好凭证后测试连通 |
+| 平台账号（`/platformAccount/list`） | 各渠道平台账号绑定总入口（企业微信/飞书/Telegram…） | 新建/编辑绑定，配好凭证后测试连通 |
 | 第三方对接（`/integration/list`） | 集成账号 + 同步日志 / 外部系统对接要可追踪 | 配对接 → 同步日志看失败原因 |
 | **渠道识别码**（`/channels/identify-codes`） | 渠道账号唯一识别码的生成/重置；桥接、Webhook、SageX 上报统一用它识别租户与账号 | [生成/重置] → 复制明文 → 填入扩展 popup「通道识别码」；旧 Bridge Token 协议已退役，服务端不再接受（详见 5.3） |
-| **渠道管理**（`/channels/manage`） | 预设渠道的启停（数据表驱动） | 开启需要的渠道；国内渠道需定制版（`version_type=custom`），开源版不可见 |
+| **渠道管理**（`/channels/manage`） | 预设渠道的启停（数据表驱动） | 开启需要的渠道；企业微信、飞书与国外渠道默认可用，其余国内渠道需定制版（`version_type=custom`），开源版不可见 |
 | **渠道账号管理**（`/channels/accounts`） | 单渠道多账号、自他识别名称、两类智能体绑定、数据授权的统一入口 | 新建/编辑账号 → 绑定自动回复与线索发现智能体 → 配数据授权 |
 | **扩展安装包**（`/bridge/extension`） | 浏览器扩展安装包下载（不上架商店，平台上传、租户下载） | 下载 → `chrome://extensions` 加载（详见 5.2） |
 | 操作日志（`/operationLog/list`） | 全量操作审计 | 排障与审计 |
@@ -706,16 +704,11 @@ curl http://localhost:8204/health       # 检查依赖探针；通过后仍需�
 
 | 渠道 | 方式 | 接入步骤（页面路径） | 验证 |
 |------|------|---------------------|------|
-| **抖音** | Bridge | 第 5 节装扩展 → 登录抖音网页版 → [权限设置 → 平台账号] 确认账号注册 → 用另一账号给自己发私信 | 收件箱出现会话；popup 健康灯绿 |
-| **小红书 / 闲鱼 / 快手** | Bridge | 同上（**这三家的 webhook 通道被能力闸固定拒收，不是故障**；私信只能走 Bridge） | 同上 |
-| **TikTok** | Bridge | 同上 | 同上 |
+| **TikTok** | Bridge | 第 5 节装扩展 → 登录 TikTok 网页版 → [权限设置 → 平台账号] 确认账号注册 → 用另一账号给自己发私信 | 收件箱出现会话；popup 健康灯绿 |
 | **企业微信** | 官方 API | 企微开放平台建应用拿 AppID/Secret → [平台账号]（`/platformAccount/list`）绑定 → 回调 URL 填 `https://<你的域名>/api/webhook/wecom/<账号ID>`（加解密由系统处理） | 发一条应用消息，收件箱可见即通 |
-| **微信公众号/小程序** | Webhook | 公众平台配服务器 URL `https://<你的域名>/api/webhook/wechat/<账号ID>` + Token 验签（缺 secret 时系统拒收） | 公众号发消息 → 收件箱 |
 | **飞书** | Webhook | 开放平台事件订阅回调填 `…/api/webhook/feishu/<账号ID>`（信封验签自动校验） | 同上 |
-| **钉钉** | Webhook（专用通道） | 开放平台应用 → [客服渠道 → 钉钉应用账号]（`/dingtalk-app`）绑定 → 回调地址填 `…/api/webhook/dingtalk/<账号ID>` | 同上 |
 | **Telegram** | 官方 Bot API | @BotFather 建 Bot 拿 Token → [触达运营 → 电报社群 → 机器人]（`/telegram/account`）绑定；入群管控另配（`/telegram/gate`） | Bot 收发一条 |
 | **WhatsApp** | Webhook（官方通道） | Meta 后台配回调 URL `…/api/webhook/whatsapp/<账号ID>`（Meta 自动校验）→ [客服渠道 → WhatsApp Cloud] 或 [触达运营 → WhatsApp] 绑定账号 | 群发任务发一条测试 |
-| **QQ** | Webhook | QQ 开放平台机器人 → [QQ 机器人账号]（`/qq/account`）绑定 → 回调地址填 `…/api/webhook/qq/<账号ID>` | Bot 收发一条 |
 | **短信** | 官方 API | [短信触达 → 短信配置]（`/sms/config`）配阿里云凭证 → 建列表 → 建草稿 → 发任务 | 测试号码收短信 |
 | **邮件** | 官方 API | [邮件触达 → 邮件账号]（`/email/smtp`）配 SMTP → 建列表 → 建草稿 → 发任务 → [送达分析] 看打开/点击追踪 | 测试邮箱收信，追踪数据回传 |
 
@@ -756,24 +749,24 @@ flowchart LR
 
 ## 5. HiveBridge 浏览器扩展详细指南
 
-架构与协议全文见 [`user-web/bridge/bridge.md`](../../user-web/bridge/bridge.md)（gateway / outbox / outbox ack 三通道）。
+架构与协议全文见 [`hivemtk-bridge/bridge.md`](../../hivemtk-bridge/bridge.md)（gateway / outbox / outbox ack 三通道）。
 
 ### 5.1 它解决什么问题
 
-抖音 / 小红书 / TikTok / 闲鱼 / 快手（京东 / B站 / 微博为 2026-11 新增**实验渠道**，选择器未真机校准）
+TikTok 等海外渠道
 **官方私信能力取决于渠道开放范围、账号资格与授权**。当前蜂桥网页适配器通过 Chrome 扩展在用户自己登录的网页里
 监听新消息、往输入框填字、点发送——"客户发私信 → 智能体自动回复 → 回复回写网页发送"闭环。
 
 ### 5.2 安装步骤（一次性）
 
 ```bash
-cd user-web/bridge
+cd hivemtk-bridge
 npm install
 npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 ```
 
 1. Chrome 打开 `chrome://extensions` → 右上角开**开发者模式**；
-2. [加载未打包的扩展程序] → 选 `user-web/bridge/dist` 目录；
+2. [加载未打包的扩展程序] → 选 `hivemtk-bridge/dist` 目录；
 3. 备选路径：不本地构建时，从管理端 [权限设置 → 扩展安装包]（`/bridge/extension`）下载平台上传的安装包
    （浏览器扩展不上架商店，平台上传、租户下载）。
 
@@ -903,7 +896,7 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 |------|---------|
 | 回复慢 / 超时 | `/health` 的 LLM/Embedding 段；`make inference-host-ps` / `logs`；首请求超时多半是没 warmup |
 | 检索不到内容 | 导入、分块与索引任务是否完成或报错？分块质量？Embedding 服务活吗（降级开关 `EMBEDDING_ALLOW_FALLBACK` 是否在用 Hash 顶替） |
-| 渠道收不到报文 | 各平台后台的回调地址/验签配置是否与本系统一致；[AI 观测与渠道健康] 看板；能力闸（快手/小红书/闲鱼 webhook 恒拒收） |
+| 渠道收不到报文 | 各平台后台的回调地址/验签配置是否与本系统一致；[AI 观测与渠道健康] 看板；能力闸是否拒收了未开放渠道 |
 | Bridge 连不上 | popup 的 serverUrl / 通道识别码 / 租户短码是否与「渠道识别码」页当前生效值一致；服务端 `/api/channelbus/capabilities` 探活；nginx CORS 域名配置 |
 | AI 不自动回复 | `smart_cs.enable_auto_reply` 配置（缺省开）；智能体-渠道绑定存在吗；置信度看板是不是全转人工了 |
 | 502 / 起不来 | `.env` 密钥（`JWT_SECRET`/`FIELD_ENCRYPTION_KEY` 缺失会启动失败）；`make db-ps`；后端日志 |
@@ -922,7 +915,7 @@ user-server 在 `/embed/` 路径伺服：`r.Static("/embed", embedDist)`，默�
 | # | 坑 | 正确认知 |
 |---|----|---------|
 | 1 | 灌完知识库立刻检索是空的 | 检查F5导入、分块与索引任务状态；未完成等待，失败处理错误，不保证固定15分钟完成 |
-| 2 | 快手/小红书/闲鱼 webhook 固定 400 | **能力闸在拒收**，不是故障；这三平台私信只能走 Bridge |
+| 2 | 未开放渠道的 webhook 固定 400 | **能力闸在拒收**，不是故障；只对已开放渠道配置回调 |
 | 3 | 菜单看不到 | 先查角色权限（角色管理→授权管理→人员管理）、模块与会话；再排查路由、接口和前端渲染 |
 | 4 | LTC 全部 503 | 装配开关默认关，[站点配置 → LTC 运营开关] 开启 |
 | 5 | 以为回复会"像真人操作" | 行为拟人默认关（G7），只有润色层生效 |

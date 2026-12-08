@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent  # 脚本住在 <repo>/scripts/，不写死仓名
-BRIDGE = REPO / "user-web/bridge"
+BRIDGE = Path(os.environ.get("BRIDGE_REPO_DIR") or REPO.parent / "hivemtk-bridge").resolve()
 SRC = BRIDGE / "src/core/downlink.js"
 TEST = "test/downlink-r23-sse-ack-drain.test.js"
 LOGDIR = REPO / "docs/superpowers/specs/ledger/logs/R23sseack"

@@ -154,7 +154,7 @@ npm run dev
 
 # === 6. 启动 bridge 浏览器扩展（可选）===
 # 端口 8204（连接 user-server）
-cd hivemtk/user-web/bridge
+cd hivemtk/hivemtk-bridge
 node scripts/build.mjs
 # Chrome → chrome://extensions → 加载已解压扩展 → 选择 dist/
 # popup 端口默认 http://localhost:8204（user-server）
@@ -173,7 +173,7 @@ node scripts/build.mjs
 **单一源约束（禁软启动 / 禁多处硬编码）**：
 
 1. **所有端口字面量集中在 `user-server/internal/config/ports.go`**（`DefaultListenPort`/`DefaultDBPortDev`/`DefaultDBPortDocker`/`DefaultRedisPort`/`DefaultPlatformPort`/`DefaultChromiumCDPPort`/`DefaultLLMPort`/`DefaultEmbeddingPort`/`DefaultRerankPort` 等 + 对应 `_PortStr` 字符串版本 + `DefaultXxxBaseURLDev`/`DefaultXxxBaseURLDocker` 派生 URL + `DefaultPlatformAPI` 平台 API 网关 + `DefaultBGEBaseURLDev/Docker` BGE-m3 兜底）
-2. **bridge 端单源**：`user-web/bridge/src/core/constants.js` 的 `DEFAULT_USER_SERVER.port = 8204`
+2. **bridge 端单源**：`hivemtk-bridge/src/core/constants.js` 的 `DEFAULT_USER_SERVER.port = 8204`
 3. **禁止"软启动"**——`config.yaml` 缺字段时必须明确报错（`log.Fatalf`），不允许 `if cfg == nil { cfg = defaultConfig }` 静默兜底；即使是最后兜底的本地默认值，也必须从 `config.DefaultXxxBaseURLDev` / `config.DefaultXxxBaseURLDocker` 引用，禁止字面量
 4. **禁止"重复硬编码"**——任何模块（含 `cmd/perf/main.go`、`internal/service/short_link.go` 等）禁止在写 `http://localhost:8204` / `:8207` 等字面量，必须 `import "hivemtk-user/internal/pkg/utils/config"` 后用 `config.DefaultXxx` 派生
 5. **fallback 必须可溯源**——embedding/rerank/llm 服务的 last-resort fallback（如 `embedding.go:163`、`rerank.go:137`、`llm.go:574`）必须引用 `config.DefaultXxxBaseURLDocker` 或 `config.DefaultXxxBaseURLDev`，禁止直接写 `http://<推理服务主机>:8208/v1` 等字面量

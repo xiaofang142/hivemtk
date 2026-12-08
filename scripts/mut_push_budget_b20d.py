@@ -37,7 +37,7 @@ from mut_dispose import dispose, dispose_at_exit, leave_for_evidence, workdir
 
 # 脚本在 <repo>/scripts/ 下 ⇒ 根 = 上一级。**不硬编码仓名**（改名克隆必须照样能跑）。
 ROOT = Path(__file__).resolve().parent.parent
-BRIDGE = ROOT / "user-web" / "bridge"
+BRIDGE = Path(os.environ.get("BRIDGE_REPO_DIR") or ROOT.parent / "hivemtk-bridge").resolve()
 REPO_REL = Path("user-server/internal/repository/message_hub_inbox_outbound.go")
 MIG_REL = Path("user-server/internal/migration/migrations/v3_45_0_message_hub_outbound_push_budget_migration.go")
 REG_REL = Path("user-server/internal/migration/migrations/initial_schema.go")
@@ -146,7 +146,7 @@ def js_prepare(dst: Path) -> Path:
         (shutil.copytree if s.is_dir() else shutil.copy2)(s, work / item)
     nm = BRIDGE / "node_modules"
     if not nm.is_dir():
-        raise SystemExit(f"{nm} 不存在——先在 user-web/bridge 里 npm install")
+        raise SystemExit(f"{nm} 不存在——先在 {BRIDGE_ROOT / 'src/core'} 对应 bridge 仓里 npm install")
     (work / "node_modules").symlink_to(nm.resolve())
     return work
 

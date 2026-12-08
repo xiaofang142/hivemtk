@@ -65,8 +65,7 @@ test('documented protocol versions and incoming field locations match Go DTOs', 
   const jsonFields = [...ingest.matchAll(/json:"([^",]+)/g)].map(([, field]) => field)
   assert.match(protocol, /SchemaVersion\s*=\s*"hivemtk\.channel\.v1"/)
   assert.match(outbound, /BridgeOutboundProtocol\s*=\s*4/)
-  for (const field of ['event_id', 'conversation_id', 'sender_id', 'timestamp', 'history', 'extra', 'content_hash']) assert.ok(jsonFields.includes(field), field)
-  for (const field of ['conversation_key', 'client_seq', 'occurred_at']) assert.ok(!jsonFields.includes(field), field)
+  for (const field of ['event_id', 'conversation_id', 'sender_id', 'timestamp', 'history', 'extra', 'content_hash', 'conversation_key', 'client_seq', 'occurred_at']) assert.ok(jsonFields.includes(field), field)
   for (const status of ['accepted', 'duplicate', 'retry', 'rejected']) assert.ok(protocol.includes(`"${status}"`))
 })
 

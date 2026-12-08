@@ -8,7 +8,7 @@
 # 请求路径（handler/middleware/同步 service 调用链）的裸 go 已在本轮全部收口到
 # utils.SafeGo / SafeGoDetached / 内联 defer recover，不在本表 —— 新增请求路径裸 go 即 NEW 红。
 # 分组理由（每文件按行归属）：
-#   [A] cmd/ 辅助二进制：bridge-mock=本地联调 mock；ego-runner/nm-host=独立子进程，
+#   [A] cmd/ 辅助二进制：ego-runner/nm-host=独立子进程，
 #       panic 只终止自身进程，不击穿 user-server 主服务。
 #   [B] 跨文件已兜底：目标函数 ProcessDocumentByID（knowledge_base_import.go:190）
 #       自带 defer recover + markDocumentFailed；闸的同文件口径盲区，此处人工背书。
@@ -19,7 +19,6 @@
 #   [E] 优雅停机助手：`go func(){ wg.Wait(); close(done) }()` 形态，Stop() 内瞬时协程。
 #   [F] 特例：system_ops.go=ALLOW_SELF_RESTART 下 time.Sleep+os.Exit（无 panic 面）；
 #       testdb.go=测试基建；integration_smoke/perflib=开发工具（go run 跑批脚本）。
-user-server/cmd/bridge-mock/main.go 2 # [A]
 user-server/cmd/ego-runner/main.go 9 # [A]
 user-server/cmd/ego-runner/telemetry.go 2 # [A]
 user-server/cmd/nm-host/main.go 2 # [A]

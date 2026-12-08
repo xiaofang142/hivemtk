@@ -7,7 +7,7 @@ function build(K){
 export default build({
   '首页':['Home','ホーム','الرئيسية'],
   '高客单服务':['High-ticket service','高客単価サービス','خدمة باهظة الثمن'],
-  '抖音/快手/小红书/闲鱼/TikTok/企微/邮件/Telegram/WhatsApp/短信':['Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS','Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS','Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS'],
+  'TikTok/企业微信/飞书/邮件/Telegram/WhatsApp/短信':['TikTok/WeCom/Feishu/Email/Telegram/WhatsApp/SMS','TikTok/WeCom/Feishu/Email/Telegram/WhatsApp/SMS','TikTok/WeCom/Feishu/Email/Telegram/WhatsApp/SMS'],
   'Telegram 核心能力':['Telegram core capabilities','Telegram コア機能','قدرات Telegram الأساسية'],
   'Bot 收发 · 群线索挖掘 · 主动 DM 触达 · 群消息分析 · 入群管控':['Bot send/receive · group lead mining · proactive DM outreach · group message analysis · join control','Bot 送受信・グループリード抽出・DM 能動コンタクト・グループメッセージ分析・参加制御','Bot إرسال/استقبال · استخراج عملاء من المجموعات · تواصل DM استباقي · تحليل رسائل المجموعات · تحكم بالانضمام'],
   'Telegram 群增长引擎':['Telegram group growth engine','Telegram グループ成長エンジン','محرك نمو مجموعات Telegram'],
@@ -24,5 +24,5 @@ export default build({
   '2. 云端反代 TLS 终止（方案 B）':['2. Cloud reverse proxy TLS termination (Plan B)','2. クラウドリバースプロキシ TLS 終端（方案 B）','2. إنهاء TLS بالوكيل العكسي السحابي (الخطة B)'],
   '10+ 渠道打透 · AI 真自主 · 数据封死在域内':['10+ channels covered · genuinely autonomous AI · data sealed in-domain','10 以上のチャネル貫通・AI 真の自律・データはドメイン内封印','أكثر من 10 قنوات مغطاة · ذكاء اصطناعي ذاتي حقًا · بيانات محبوسة داخل النطاق'],
   'HiveMTK 10+ 渠道打透 + AI 真自主 + 数据封死在域内，落地私域最常被问到的问题一次说清。':['HiveMTK covers 10+ channels end-to-end, genuinely autonomous AI, data sealed inside your domain — the most-asked questions about private-domain rollout, answered once and clearly.','HiveMTK 10 以上のチャネル貫通、真に自律する AI、データはドメイン内完結——私域運用でよく聞かれる疑問に一度で明快にお答えします。','يغطي HiveMTK أكثر من 10 قنوات كاملة، وذكاء اصطناعي ذاتي حقًا، وبيانات محبوسة داخل نطاقك — أكثر أسئلة القطاع الخاص شيوعًا نجيب عنها دفعة واحدة بوضوح.'],
-  '抖音/快手/小红书/闲鱼/TikTok/企微/邮件/Telegram/WhatsApp/短信 等 10+ 社媒渠道':['10+ social channels — Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS','10 以上のソーシャルチャネル：Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS','أكثر من 10 قنوات اجتماعية — Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok/WeCom/Email/Telegram/WhatsApp/SMS'],
+  'TikTok/企业微信/飞书/邮件/Telegram/WhatsApp/短信 等 10+ 触达渠道':['10+ outreach channels — TikTok/WeCom/Feishu/Email/Telegram/WhatsApp/SMS','10 以上のチャネル：TikTok/WeCom/Feishu/メール/Telegram/WhatsApp/SMS','أكثر من 10 قنوات — TikTok/WeCom/Feishu/البريد/Telegram/WhatsApp/SMS'],
 })

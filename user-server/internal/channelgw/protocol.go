@@ -63,7 +63,7 @@ type HistoryItem struct {
 //
 // 合并了历史三套结构（bridge.UnifiedMessage / bridge.HTTPIngestMessage /
 // channelbot core.InboundMessage 的服务端侧对应物），字段名与 JSON tag
-// 与既有前端（user-web/bridge types.js）严格兼容。
+// 与既有前端（hivemtk-bridge types.js）严格兼容。
 //
 // 语义说明：
 //   - inbound_message 与 history 两种上行帧复用本结构（通过 Frame.Type 区分语义）
@@ -150,7 +150,7 @@ const IngestExtraAllowPrefix = "ctx."
 // （互相关注/你还不是对方好友/followed you 等）或 bilibili「未关注人消息」tab 归属时，
 // 给消息 extra 打 new_user_unfollowed=true + new_user_signal=<来源>。服务端据此登记
 // 新用户（非关注好友）首触事件并按策略触发自动回关（bridge/follow_user_enabled，默认关）。
-// 键名与扩展端 user-web/bridge/src/core/follow-signal.js 逐字一致，改动两端同步；
+// 键名与扩展端 hivemtk-bridge/src/core/follow-signal.js 逐字一致，改动两端同步；
 // 登记新键必须同步补 protocol_extra_test.go 用例。
 var IngestExtraAllowKeys = map[string]struct{}{
 	"new_user_unfollowed": {},
@@ -719,7 +719,7 @@ var duplicateOutcomePrefixes = []string{
 // 服务端用 ack 确认去重）。
 //
 // 只认结论前缀、不认任意子串：这条判定的下游是「客户端从此不再上报该 event_id」
-// （`user-web/bridge/src/core/uplink.js` 的 `accepted || duplicate`），判错的代价是
+// （`hivemtk-bridge/src/core/uplink.js` 的 `accepted || duplicate`），判错的代价是
 // 一条消息永久消失。而 reason 里混得进**失败原文**——`inbox_ingress.go` 的批量分支会把
 // 落库错误包成 `batch handle error: 持久化消息失败: <DB 原文>`，PG 唯一键冲突原文天然带
 // "duplicate key value violates unique constraint"。用子串嗅探时「没存进去」就成了

@@ -82,21 +82,8 @@ STEPS: list[tuple[str, str, list[str], list[tuple[str, str]]]] = [
       "./internal/service/", "./internal/repository/", "./internal/model/",
       "./internal/migration/...", "./internal/channelgw/"],
      [("re", r"^ok\s+hivemtk-user/internal/service"), ("nore", r"(^|\n)FAIL")]),
-    ("vitest-bridge", "user-web/bridge", ["npx", "vitest", "run"],
-     [("re", r"Tests\s+\d+ passed"), ("nore", r"failed")]),
     ("vitest-browser-automation", "user-web/browser_automation", ["npx", "vitest", "run"],
      [("re", r"Tests\s+\d+ passed"), ("nore", r"failed")]),
-    # 这两道本地 ESLint 是本轮**补的腿**（不是放宽）：CI 里有 `ESLint (Bridge)` 与
-    # `ESLint (user-web 主应用)` 两个作业，而合并门禁此前只跑 vitest ⇒ lint 只有推上去才知道红不红。
-    # 实测形状：run 653（HEAD `1bce38c3`）user-web 报 2 errors 常红，而**工作树**同一条命令 0 errors
-    # ——差的那两处（cdp/input.js 的 `{cause}`、primitives.js 的 useless-assignment）正是本泳道
-    # 尚未提交的改动。历史读数不是本轮的代价，树内读数才是，所以门里放这两步。
-    # 形状用 `ESLINT_RC=<rc>` 哨兵而不是数 "0 errors"：eslint 只在 problem 数 >0 时印汇总行，
-    # 拿那句话当判据＝告警债还清的那天这道门自己会红；哨兵由 sh 打，`exit $rc` 把真码传回去
-    # （只 `echo rc=$?` 会让末句的命令替掉被测命令的退出码）。
-    ("lint-bridge", "user-web/bridge",
-     ["sh", "-c", "npx eslint src test scripts --max-warnings=80; rc=$?; echo ESLINT_RC=$rc; exit $rc"],
-     [("re", r"ESLINT_RC=0")]),
     ("lint-user-web", "user-web",
      ["sh", "-c", "npx eslint .; rc=$?; echo ESLINT_RC=$rc; exit $rc"],
      [("re", r"ESLINT_RC=0")]),

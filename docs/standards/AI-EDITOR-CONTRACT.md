@@ -51,7 +51,7 @@
 
 | # | 契约 |
 |---|---|
-| D1 | 管理端 Vue3 + ElementPlus；扩展端 Chrome MV3（`user-web/bridge/`），共享能力放 `src/core/`，渠道适配器放 `src/channels/` |
+| D1 | 管理端 Vue3 + ElementPlus；扩展端 Chrome MV3（私有扩展仓 `../hivemtk-bridge/`），共享能力放 `src/core/`，渠道适配器放 `src/channels/` |
 | D2 | 源码**零厂商域名字面量**，线上地址经构建期 env 注入（`BRIDGE_ONLINE_SERVER`） |
 | D3 | 扩展发版：`package.json` 与 `manifest.json` **同时** bump + `scripts/release.mjs` 的 `CHANGELOGS` 补条目，否则 release 门必红 |
 | D4 | 前端与扩展按测试规范 §1 分层检查；扩展最终验收完整 vitest 与 lint，管理端最终验收完整测试、lint 与构建；同一已测输入复用结果 |

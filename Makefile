@@ -780,7 +780,7 @@ audit:
 #   而它比另外四个更"公开"（另外四份交给客户，这份推上公网 CDN），却一度不在清单里。
 audit-artifacts:
 	@bash scripts/check-secrets-artifacts.sh .env \
-		user-web/dist user-web/bridge/dist user-web/browser_automation/dist embed-sdk/dist \
+		user-web/dist user-web/browser_automation/dist embed-sdk/dist \
 		website/dist
 
 # 提交前专用：待纳管文件（已跟踪 + 未跟踪，即"正要进仓"的那一批）的明文凭证闸门。

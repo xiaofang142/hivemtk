@@ -51,7 +51,7 @@ const SelectorHealthMaxDeltaPerReport = 100000
 
 // selectorHealthFields 允许上报的字段名白名单。
 //
-// 与扩展侧 `user-web/bridge/src/core/selector-ai.js` 的 SELECTOR_FIELDS 同源。
+// 与扩展侧 `hivemtk-bridge/src/core/selector-ai.js` 的 SELECTOR_FIELDS 同源。
 // 白名单而不是自由文本：字段名由上报方决定时，一行坏数据就能让这张表按渠道无限长，
 // 而运营面是按行渲染的。
 var selectorHealthFields = map[string]struct{}{

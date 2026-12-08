@@ -108,14 +108,16 @@
   （含 `sass`、`pinia`、`vue-router`、`@parcel/watcher*` 等平台分发包）⇒ 自动识别会落到
   「待确认」。
 
-### 2. 清单生成器没扫主应用
+### 2. 清单生成器覆盖范围
 
-- `scripts/gen-third-party-notice.sh:147` 读的是 `user-web/bridge/package-lock.json`，
-  `:172` 退化路径读 `user-web/bridge/package.json`；全文没有指向 `user-web/package-lock.json`
-  的路径 ⇒ 主应用 `user-web/package-lock.json`（lockfileVersion 3，实数 **958** 个
-  `packages` 条目）从未进入清单。
-- `THIRD_PARTY_LICENSES.md:12` 声称「npm 包 | 185」，对应的是 bridge 侧历史行数
-  （现 `user-web/bridge/package-lock.json` 实数 222 条），该数字既不含主应用也已过期。
+> 2026-12-08 现状：浏览器扩展已迁至独立私有仓，本仓 `scripts/gen-third-party-notice.sh`
+> 只扫描 `user-server` 的 Go 模块；`user-web` 主应用的 npm 依赖
+> （`user-web/package-lock.json`，lockfileVersion 3，约 958 个 `packages` 条目）尚未进入清单。
+> 扩展侧 npm 依赖由私有扩展仓自行管理，不进入本仓清单。
+
+- `user-web/package-lock.json` 从未被 `scripts/gen-third-party-notice.sh` 读取，
+  主应用的 npm 依赖目前不在 `THIRD_PARTY_LICENSES.md` 覆盖范围内。
+- `THIRD_PARTY_LICENSES.md` 的 npm 章节已随扩展迁出而移除；Go 模块数量以重新生成的清单为准。
 
 ### 3. Go 清单已过期且漏了直接依赖
 

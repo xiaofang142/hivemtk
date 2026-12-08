@@ -88,9 +88,16 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	config.ServerURL = server.URL
-	downlinkPath, err := filepath.Abs("../../../user-web/bridge/src/core/downlink.js")
+	bridgeRoot := os.Getenv("BRIDGE_REPO_DIR")
+	if bridgeRoot == "" {
+		bridgeRoot = filepath.Join("..", "..", "..", "..", "hivemtk-bridge")
+	}
+	downlinkPath, err := filepath.Abs(filepath.Join(bridgeRoot, "src", "core", "downlink.js"))
 	if err != nil {
 		t.Fatalf("定位当前Bridge核心失败：%v", err)
+	}
+	if _, err := os.Stat(downlinkPath); err != nil {
+		t.Skipf("Bridge 仓库不可用（%s），跳过出站验收：%v", downlinkPath, err)
 	}
 	config.DownlinkURL = (&url.URL{Scheme: "file", Path: downlinkPath}).String()
 	return database, config

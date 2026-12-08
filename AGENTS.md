@@ -148,8 +148,8 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 ### 前端（`user-web/`）
 
 - 管理端：Vue3 + ElementPlus（`user-web/src/`）。
-- 扩展端：Chrome MV3（`user-web/bridge/`），Vue3 popup + 多 content script；
-  渠道适配器在 `user-web/bridge/src/channels/`，共享能力在 `src/core/`。
+- 扩展端：Chrome MV3（私有扩展仓 `../hivemtk-bridge/`，不随本仓发布），Vue3 popup + 多 content script；
+  渠道适配器在 `../hivemtk-bridge/src/channels/`，共享能力在 `../hivemtk-bridge/src/core/`。
 - 隐私红线：源码内**不得出现厂商域名字面量**（线上地址经构建期 env 注入）。
 - 新功能必须自动纳入三层引导体系（`useOnboarding.ts`）并补 i18n 文案——见 `CLAUDE.md` §规则5。
 
@@ -159,7 +159,7 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 |---|---|---|---|
 | `user-server/`（Go 后端） | `BACKEND-CODING-STANDARDS.md` | layer-boundary / api-contract / enum-consistency / env-example-gate / seam-guard / user-server-ci / `make audit` | 链 A `deploy/deploy-api.sh` |
 | `user-web/src/`（管理端 SPA） | `FRONTEND-CODING-STANDARDS.md` §1 | eslint 门（基线 63/门 80）+ vitest + api-contract | **链 D 已成文（2026-11-19 实测）**：build → tar 备份 → rsync dist → `mtk-prod:/www/wwwroot/hivemtk/user-web/`，nginx 宿主机直伺服，公网验 index 资产 hash（见 RELEASE-PIPELINE §链 D） |
-| `user-web/bridge/`（Chrome MV3 扩展） | `FRONTEND-CODING-STANDARDS.md` §2 | vitest（基线 90+ files）+ ci-bridge | 链 B `npm run publish -- --reload` + 链 C 上链 |
+| `../hivemtk-bridge/`（Chrome MV3 私有扩展仓） | `FRONTEND-CODING-STANDARDS.md` §2 | vitest（基线 90+ files）+ ci-bridge | 链 B `npm run publish -- --reload` + 链 C 上链 |
 | `embed-sdk/`（客服 Widget，ADR-011） | `FRONTEND-CODING-STANDARDS.md` §3 | ci-embed-sdk（unit+boundary 62 用例，2026-11-14 补） | **链 D 已成文（2026-11-19 实测）**：build → rsync dist → `mtk-prod:/www/wwwroot/hivemtk/user-server/embed-sdk-dist/`，nginx `/embed/` 伺服，公网验 `/embed/marketing-chat-widget.iife.js` 200（RELEASE-PIPELINE §链 D） |
 | `packages/`（共享 JS：browser-core/http-core） | —（被 user-web `src/utils/request.js` 消费，随其 vitest 门 + ci-embed-sdk 触发） | 同左 | 随消费方 |
 | `website/`（官网/术语/工具脚本） | `website/TERMINOLOGY.md`（命名权威） | markdownlint + docs-link-check + `check_i18n.mjs` | — |
@@ -181,7 +181,7 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 | 改动范围 | 命令 |
 |---|---|
 | `user-server/**`（Go API） | `deploy/deploy-api.sh`（变更驱动 + 双健康检查 + 自动回滚） |
-| `user-web/bridge/**`（扩展） | `BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload` |
+| `../hivemtk-bridge/**`（私有扩展） | `BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload` |
 | 上链平台（租户下载源） | `node scripts/upload-platform-asset.mjs` |
 | 换机器/新加载目录 | 唯一需人工一次：`chrome://extensions` → 开发者模式 → 加载未打包的扩展程序 → 选 `/Users/xiaofang/Documents/tool/hivebridge-1.0.2` |
 

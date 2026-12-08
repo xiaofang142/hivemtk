@@ -12,7 +12,7 @@
 | 五层与域目录 | 根 Controller / Service / Repository / Model 与 `internal/geo/`、`internal/content/` 等域目录并存；`scripts/check-layer-boundary.py` 按实际层名识别嵌套导入，结合 shell 门和 depguard 检查 |
 | 菜单与功能分组 | `user-server/internal/model/menu.go` 的 `SystemMenuTree`；`user-web/src/router/modules/` 和懒加载别名；业务对象与菜单组不要求目录一一对应 |
 | 共享 JavaScript | `packages/http-core/` 由管理端 request 与桥 SSE 消费；`packages/browser-core/` 由桥和浏览器自动化消费。共享包变更触发 SDK、管理端、桥及自动化消费测试 |
-| 两套扩展工程 | `user-web/bridge/` 为渠道桥；`user-web/browser_automation/` 为浏览器自动化，分别有依赖锁、测试与构建入口；两者不是重复目录 |
+| 扩展工程 | `../hivemtk-bridge/` 为私有渠道桥（独立仓）；`user-web/browser_automation/` 为浏览器自动化，各有依赖锁、测试与构建入口 |
 | 数据演进 | 根 `migrations/` 为 SQL；`user-server/internal/migration/` 为 Go 注册式迁移，两者均须按实际入口核对，不能仅凭名称认为重复 |
 | 定时任务生命周期 | `internal/pkg/cron/` 的 TaskManager 管理调度、真实任务体防重入与关闭等待；其他调度器仍由各自启动处负责停止 |
 | 发布与部署 | `deploy/deploy-api.sh` 为 API 链 A；`docs/operations/RELEASE-PIPELINE.md` 说明扩展和静态资源发布，生产 SPA 由 nginx 托管 |
@@ -48,7 +48,6 @@ hivemtk/
 | 目录 | 用途 |
 |------|------|
 | `cmd/api/` | **主服务**(8204 端口,main.go 装配 DI+cron+迁移) |
-| `cmd/bridge-mock/` | 渠道桥接模拟器(本地调试) |
 | `cmd/embedding-server/` | 独立 embedding 服务 |
 | `cmd/geo-run/`、`cmd/eval-trace/`、`cmd/perf/`、`cmd/routeinspect/` | GEO/评测/压测/路由巡检工具 |
 | `cmd/importfaq/`、`cmd/syncscripts/` | FAQ 导入、脚本同步工具 |
@@ -71,7 +70,7 @@ CI 通过 scripts/check-architecture.sh 强制检查,禁止跨层调用
 - **渠道触达**:bridge(桥接入站)、chat_channel、wecom/dingtalk/feishu/telegram/whatsapp/email/sms 各渠道
 - **AI 核心**:ai_agent(ReAct 智能体)、ai_debounce、intent_recognition、humanize(拟人化)、confidence
 - **客户运营**:customer_360、customer_journey、user_segment(RFM)、clue(线索)、churn_score(流失)
-- **营销资产**:card(抖音/快手/小红书/闲鱼卡片)、short_link、script_template、asset_bundle/asset_market
+- **营销资产**:card(社媒卡片)、short_link、script_template、asset_bundle/asset_market
 - **知识/RAG**:knowledge、faq、rag、geo(GEO 优化)
 - **SOP 自动化**:sop_agent、sop_template、workflow_orchestrator、ab_experiment
 - **平台协作**:platform(心跳/授权)、asset_market(资产市场)、alert_*(告警)

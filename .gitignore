@@ -98,8 +98,6 @@ __pycache__/
 !docs/wechat-qr.png
 !scripts/inference-host/models.env
 !user-server/.air.toml
-!user-web/bridge/assets/*.png
-!user-web/bridge/assets/icons/*.png
 !user-web/browser_automation/assets/icons/*.png
 !user-web/public/logo.png
 !website/public/wechat.jpg

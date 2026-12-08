@@ -1,12 +1,12 @@
 # HiveMtk 发布链（API 线上 / 蜂桥扩展 / 平台上链）
 > 权威口径：本文件是「代码改完了，怎么让它到用户手里」的唯一入口。
 > 基线：2026-11-13（考古 `.github/workflows/`、`deploy/`、`docs/operations/PROD_TOPOLOGY_CHANGES.md`、
-> `user-web/bridge/scripts/` 与历史提交后重建）。
+> `../hivemtk-bridge/scripts/` 与历史提交后重建）。
 >
 > 配套执行器（三条链各一个，均在仓内、可重复跑）：
 > - 链 A `deploy/deploy-api.sh`
-> - 链 B `user-web/bridge/scripts/publish.mjs`（+ `install-extension.mjs` 租户侧安装链）
-> - 链 C `user-web/bridge/scripts/upload-platform-asset.mjs`（+ `lib/platform-asset.mjs`）
+> - 链 B `../hivemtk-bridge/scripts/publish.mjs`（+ `install-extension.mjs` 租户侧安装链）
+> - 链 C `../hivemtk-bridge/scripts/upload-platform-asset.mjs`（+ `lib/platform-asset.mjs`）
 >
 > **日常使用先看 §0.1 固定流程（SOP）**，按改动范围选场景照做即可；
 > §1~§3 是每条链的原理、口径与踩过的坑（改链前必读）。
@@ -18,7 +18,7 @@
 | 改动范围 | 链路 | 现状 |
 |---|---|---|
 | `user-server/**`（Go API） | **链 A：发布线上** | ✅ 全自动：`deploy/deploy-api.sh`（变更驱动 + 双健康检查 + 自动回滚） |
-| `user-web/bridge/**`（谷歌扩展） | **链 B：本机构建 + 装进 Chrome + 重载** | ✅ 全自动：`npm run publish -- --reload` |
+| `../hivemtk-bridge/**`（谷歌扩展） | **链 B：本机构建 + 装进 Chrome + 重载** | ✅ 全自动：`npm run publish -- --reload` |
 | 上面任一条合并后 | **链 C：安装包上链平台** | ✅ 全自动：`node scripts/upload-platform-asset.mjs`（ego-browser 复用平台运营登录态直调 `POST /platform/asset-market/file-assets`） |
 
 铁律（两条，来自用户 2026-11-13 指令）：
@@ -39,10 +39,10 @@ deploy/deploy-api.sh          # 变更驱动；确认要发可加 --force
 ```
 收尾：更新 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 台账 → commit + push 双远端。
 
-### 场景 2：只改了扩展（`user-web/bridge/**`）
+### 场景 2：只改了扩展（`../hivemtk-bridge/**`）
 
 ```bash
-cd hivemtk/user-web/bridge
+cd hivemtk/hivemtk-bridge
 # ① 三处同版本：package.json、manifest.json、scripts/release.mjs 的 CHANGELOGS
 BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload
 node scripts/install-extension.mjs --zip release/hivebridge-<新版本>.zip   # 可选：以租户安装链复核一遍
@@ -53,7 +53,7 @@ node scripts/install-extension.mjs --zip release/hivebridge-<新版本>.zip   # 
 
 ```bash
 deploy/deploy-api.sh                                              # 链 A
-cd hivemtk/user-web/bridge
+cd hivemtk/hivemtk-bridge
 BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload   # 链 B
 node scripts/upload-platform-asset.mjs                           # 链 C（租户下载源）
 cd ../..
@@ -142,7 +142,7 @@ scp + **双端 sha256 校验** → 镜像打 `rollback-<时间戳>` 标签 + 二
 ### 2.2 一条命令（本机）
 
 ```bash
-cd hivemtk/user-web/bridge
+cd hivemtk/hivemtk-bridge
 BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn \
 HIVEBRIDGE_LOAD_DIR=/Users/xiaofang/Documents/tool/hivebridge-1.0.2 \
 npm run publish -- --reload
@@ -165,7 +165,7 @@ npm run publish -- --reload
 ### 2.2b 租户侧安装链（下载 → 解压 → 安装 → 重载）
 
 ```bash
-cd hivemtk/user-web/bridge
+cd hivemtk/hivemtk-bridge
 node scripts/install-extension.mjs --zip release/hivebridge-1.3.0.zip   # 本地 zip
 node scripts/install-extension.mjs --dir /path/to/unpacked              # 已解压目录
 node scripts/install-extension.mjs --download                           # 从用户端页面下载
@@ -203,7 +203,7 @@ node scripts/install-extension.mjs --download                           # 从用
   人工一次性三步：`chrome://extensions/` → 开「开发者模式」→ 点「加载未打包的扩展程序」
   → 选上面这个目录 → 「打开」。目录名里的 `1.0.2` 是历史误导命名，**实际内容就是当前版本**
   （以目录内 `manifest.json` 的 `version` 为准）。
-  新发行产物：`user-web/bridge/release/hivebridge-<版本>.zip`，解压后可作为新加载目录。
+  新发行产物：`../hivemtk-bridge/release/hivebridge-<版本>.zip`，解压后可作为新加载目录。
   此后所有版本更新回到全自动（rsync + 重新加载 + 版本回验）。
 
 `--download` 的前提是平台已上架 `browser_extension` 资产（链 C）。链 C 未跑通时
@@ -255,7 +255,7 @@ MV3 短路 → `1.2.0` 六渠道统一接待 → `1.2.1` 手工 bump manifest（
 - **上传命令（全自动）**：
 
   ```bash
-  cd user-web/bridge
+  cd ../hivemtk-bridge
   BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run release   # 先出包
   node scripts/upload-platform-asset.mjs                            # 再上链（默认 --verify）
   ```

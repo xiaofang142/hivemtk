@@ -1,12 +1,12 @@
 # HiveMtk 前端编码规范（管理端 Vue3 + 蜂桥 Chrome MV3 扩展）
 
-> **触发条件**：改动落在 `user-web/**`（管理端或 `user-web/bridge/` 扩展）之前**必读**。
+> **触发条件**：改动落在 `user-web/**`（管理端）或私有扩展仓 `../hivemtk-bridge/` 之前**必读**。
 > 只改后端请读 `BACKEND-CODING-STANDARDS.md`；只改接口契约请读 `INTERACTION-STANDARDS.md`。
 >
 > **权威源**（本文所有规则均有仓内实证，非拍脑袋）：
 > - `docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md`（后端五层，⭐⭐⭐）
 > - `user-web/eslint.config.mjs`（flat config，CI 在 `.github/workflows/user-server-ci.yml` 的 `user-web-lint` job）
-> - `user-web/vitest.config.js`、`user-web/bridge/scripts/release.mjs`
+> - `user-web/vitest.config.js`、`../hivemtk-bridge/scripts/release.mjs`
 > - `docs/standards/INTERACTION-STANDARDS.md`（接口与 toast/i18n 口径）
 > - `docs/operations/RELEASE-PIPELINE.md`（发布链 SOP）
 >
@@ -22,7 +22,7 @@
 | 前端 | 位置 | 技术栈 | 跑什么命令 |
 |---|---|---|---|
 | **管理端** | `user-web/src/` | Vue 3 + Element Plus + Vite + vue-i18n | `npm run lint:check` / `npm run test` |
-| **桥接扩展** | `user-web/bridge/` | Chrome MV3（manifest_version 3），原生 JS content script + Vue3 popup | `npm run lint` / `npm run test` |
+| **桥接扩展** | `../hivemtk-bridge/`（私有仓） | Chrome MV3（manifest_version 3），原生 JS content script + Vue3 popup | `npm run lint` / `npm run test` |
 | **客服 Widget** | `embed-sdk/`（共享库 `packages/`） | 原生 JS 单文件 IIFE（ADR-011，零运行时依赖） | `npm run test:all`（node:test 62 用例） |
 
 **铁律**：改哪个前端跑哪个的门，不要只跑一个就当全绿。
@@ -115,12 +115,12 @@ i18n 口径：命名空间 `onboarding.global` / `onboarding.module.{key}` / `on
 
 ---
 
-## 2. 桥接扩展（Chrome MV3，`user-web/bridge/`）
+## 2. 桥接扩展（Chrome MV3，私有仓 `../hivemtk-bridge/`）
 
 ### 2.1 结构（实测）
 
 ```
-user-web/bridge/
+../hivemtk-bridge/
 ├── manifest.json          MV3 清单，version 与 package.json 必须一致
 ├── src/
 │   ├── background/        service_worker（index.js / injector.js / sse-client.js）
@@ -185,7 +185,7 @@ user-web/bridge/
 ## 3. 给 AI 编辑器的可判定约束
 
 1. 改 `user-web/src/**` ⇒ 跑 `cd user-web && npm run lint:check && npm run test`。
-2. 改 `user-web/bridge/**` ⇒ 跑 `cd user-web/bridge && npm run lint && npm run test`。
+2. 改 `../hivemtk-bridge/**` ⇒ 在私有扩展仓运行 `npm run lint && npm run test`。
 3. 新 api 文件必须 named import `{ http }`；**不许** `import request from '@/utils/request'`。
 4. 新增路由 ⇒ 同步仓根 `router-list.md`。
 5. 改 `channels/*.js` 选择器 ⇒ 先 ego-browser 真机读 DOM，把证据写进提交信息。

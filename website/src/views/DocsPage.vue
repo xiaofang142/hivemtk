@@ -122,7 +122,7 @@ const moduleOptional = moduleCatalog.filter((module) => module.category === 'pai
               <tbody>
                 <tr><td>user-server</td><td>{{ $t('HTTP API、业务编排、数据访问、消息总线、出站 outbox、模块注册与权限。') }}</td><td><code>user-server/internal/router</code> <code>controller</code> <code>service</code> <code>repository</code> <code>model</code></td></tr>
                 <tr><td>user-web</td><td>{{ $t('管理端界面、配置、收件箱、运营与运维操作。') }}</td><td><code>user-web/src</code></td></tr>
-                <tr><td>bridge</td><td>{{ $t('浏览器扩展侧渠道接入、网页消息采集与投递执行。') }}</td><td><code>user-web/bridge</code></td></tr>
+                <tr><td>bridge</td><td>{{ $t('浏览器扩展侧渠道接入、网页消息采集与投递执行。') }}</td><td><code>私有扩展工程</code></td></tr>
                 <tr><td>WebEmbed</td><td>{{ $t('网站访客聊天窗，独立访客会话视图，通过公开 chat API 与总线交互。') }}</td><td><code>user-server/internal/controller/chat_public.go</code> <code>internal/service/chat_visitor.go</code></td></tr>
                 <tr><td>PostgreSQL</td><td>{{ $t('消息落点、收件箱视图、会话、配置、模块与业务数据持久化。') }}</td><td><code>user-server/migrations</code> <code>internal/model</code></td></tr>
               </tbody>

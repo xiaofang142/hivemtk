@@ -55,7 +55,7 @@ def main():
                 byname.setdefault(f, []).append(os.path.join(dp, f))
 
     prefixes = ("user-server", "user-server/internal", "user-server/internal/browser_automation",
-                "user-web", "user-web/bridge", "scripts", "docs/superpowers/specs",
+                "user-web", "scripts", "docs/superpowers/specs",
                 "docs/superpowers/specs/ledger", ".")
 
     def resolve_written(p):

@@ -23,11 +23,6 @@ RDIRS = ['user-server/internal/router', 'user-server/internal/controller']
 #
 # 现改为递归扫描整个 `user-web/src`，同时覆盖 .js 与 .vue。
 WEB_ROOTS = [os.path.join(ROOT, 'user-web/src'),
-             # TOOL-07（I26）：浏览器扩展也是前端客户端，但用 fetch/apiCall/EventSource
-             # 而非 http.* helper，原扫描对它们完全不可见 → 其在用的后端路由
-             # （如 /api/browser-automation/*）被误列进 BACKEND_NOT_CALLED 假死清单。
-             # 只取 src/（test/e2e/dist 不是契约调用方）。
-             os.path.join(ROOT, 'user-web/bridge/src'),
              os.path.join(ROOT, 'user-web/browser_automation/src')]
 WEB_EXT = ('.js', '.vue')
 WEB_SKIP_DIRS = {'node_modules', 'dist', 'build', '.git'}

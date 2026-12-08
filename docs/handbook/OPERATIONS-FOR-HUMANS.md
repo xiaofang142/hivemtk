@@ -228,7 +228,7 @@ make dev-down
 | **工作台** | 统一收件箱、客服会话三栏看板、统一消息、消息中台、企微账号 |
 | **客户中心** | 客户 360、客户事件、OneID、标签分层、RFM 分群、客服 Widget 渠道、客户身份 |
 | **智能体** | 智能体 CRUD、被动应答（对话记忆/意图识别/异议处理/话术）、主动触达、客服工作台与渠道、销售智能（销冠画像/SOP）、能力支撑（置信度/拟人度/反馈学习/LLM 路由） |
-| **触达运营** | 营销自动化、触达 Pipeline、批量操作、活码、短链、邮件、短信、五平台卡片、各社群（WhatsApp/Telegram/飞书/QQ）、域名池 |
+| **触达运营** | 营销自动化、触达 Pipeline、批量操作、活码、短链、邮件、短信、社媒卡片、各社群（WhatsApp/Telegram/飞书）、域名池 |
 | **知识中心** | 知识库工作台、RAG 产品配置、外部接入、导入/统计/反馈、资产市场与资产包 |
 | **数据分析** | AI 产能、转化漏斗、客户旅程大屏、数据大屏、自定义报表、A/B 实验、流失预警、GEO 工具 |
 | **系统设置** | 站点配置、团队/角色/权限、平台账号、素材库、监控、备份恢复、操作日志、安全审计、多语言、浏览器自动化 |
@@ -237,13 +237,11 @@ make dev-down
 
 | 渠道 | 操作 |
 |------|------|
-| 抖音 / 小红书 / 快手 / 闲鱼 / TikTok | 装 Chrome 扩展 → 在对应菜单绑定账号 → 确认 Bridge `X-Channel-Identify-Code` 已配 + 扩展 ID 在 `CORS_ALLOWED_EXTENSIONS` → 验证 `GET /api/channelbus/capabilities` |
-| 企业微信 / 飞书 / 钉钉 / 微信 | 按各平台开放平台口径配 AppID/Secret → [平台账号] 绑定 → 确认 webhook 验签通过 |
+| TikTok | 装 Chrome 扩展 → 在对应菜单绑定账号 → 确认 Bridge `X-Channel-Identify-Code` 已配 + 扩展 ID 在 `CORS_ALLOWED_EXTENSIONS` → 验证 `GET /api/channelbus/capabilities` |
+| 企业微信 / 飞书 | 按各平台开放平台口径配 AppID/Secret → [平台账号] 绑定 → 确认 webhook 验签通过 |
 | Telegram | 建 Bot Token → [电报社群] 绑定 |
 | 短信 | [短信] → 配阿里云凭证 → 建列表 → 建草稿 → 发任务 |
 | 邮件 | [邮件] → 配 SMTP → 建列表 → 建草稿 → 发任务 → 看打开/点击追踪 |
-
-⚠️ **快手/小红书/闲鱼的 webhook 通配路由固定返回 400**——这是能力闸在拒收，不是故障。这三个平台的私信只能走 Bridge。
 
 Bridge 与 Widget 的链路、协议与运维口径见 [`docs/architecture/MESSAGE_BUS.md`](../architecture/MESSAGE_BUS.md)。
 

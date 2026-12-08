@@ -1,7 +1,7 @@
 # 统一渠道消息总线协议 — 架构、数据流、逐条核验与整改报告
 
 > 版本：2026-11-27（复核版）
-> 适用范围：`hivemtk-user/user-server`（服务端消息总线层）、`hivemtk-user/user-web/bridge`（浏览器扩展兼容层）、`hivemtk-user/embed-sdk` + `user-web/src/views/chat/embed`（网页客服）、`sagex`（微信/QQ 监听伴生）、各 webhook/cron 机器人渠道。
+> 适用范围：`hivemtk-user/user-server`（服务端消息总线层）、`hivemtk-user/hivemtk-bridge`（浏览器扩展兼容层）、`hivemtk-user/embed-sdk` + `user-web/src/views/chat/embed`（网页客服）、`sagex`（微信/QQ 监听伴生）、各 webhook/cron 机器人渠道。
 >
 > **本版口径**：上一版把合规矩阵几乎全部标成 ✅，经逐条源码复核后确认过于乐观。本文把「语义总线」与「线路协议」分开表述，凡未在同一线路上归一的地方一律标 ⚠️/❌，并给出已实施整改与待整改清单。验收以本文 §7 的逐条核验表和 §9 的实测证据为准。
 
@@ -356,7 +356,7 @@ go test ./internal/service -run 'TestBuildTelegramPollingWebhookURL|TestTelegram
 # G-06/G-07
 go test ./internal/bridge -run 'TestBuildAckClaimFence' -count=1
 go test ./internal/middleware -run 'TestBridgeIngressGuard' -count=1
-cd ../user-web/bridge && npx vitest run
+cd ../hivemtk-bridge && npx vitest run
 ```
 
 本次实测（2026-11-27，逐批执行）：
@@ -366,13 +366,13 @@ cd ../user-web/bridge && npx vitest run
 - `internal/service` 定向测试：`ok`（TG polling URL/零账号/自投 PORT + 访客入站归一 + webhook ack 矩阵/pipeline + SageX 版本）。
 - `internal/bridge -run TestBuildAckClaimFence`：`ok hivemtk-user/internal/bridge 0.620s`。
 - `internal/middleware -run TestBridgeIngressGuard`：`ok hivemtk-user/internal/middleware 0.973s`（含多租户 off 硬禁新用例）。
-- `cd user-web/bridge && npx vitest run`：`Test Files 108 passed (108)`、`Tests 1328 passed | 7 skipped (1335)`，耗时 18.54s。Bridge 客户端协议 parity 全绿。
+- `cd hivemtk-bridge && npx vitest run`：`Test Files 108 passed (108)`、`Tests 1328 passed | 7 skipped (1335)`，耗时 18.54s。Bridge 客户端协议 parity 全绿。
 
 渠道注册与协议一致性回归（建议交付前再跑一次）：
 
 ```bash
 go test ./internal/channelgw/... ./internal/bridge/... ./internal/service/... -count=1
-cd ../user-web/bridge && npx vitest run
+cd ../hivemtk-bridge && npx vitest run
 ```
 
 > **环境限制（如实记录）**：本轮执行上面整组 Go 测试时，`internal/channelgw`、`internal/bridge`、`internal/service`（含 `sop`/`trace_learning` 子包）中所有 DB 集成测试均因 `test password is missing; set POSTGRES_TEST_PASSWORD or POSTGRES_PASSWORD` 的**安全门**在连接数据库前失败（3731 处同一报错），与本次改动无关。此类测试需在配置测试库口令的环境重跑；本轮以 `go build ./...`、`go vet ./...` 和上面三个不依赖 DB 的定向测试作为交付证据。

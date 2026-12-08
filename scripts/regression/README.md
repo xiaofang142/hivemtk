@@ -55,7 +55,7 @@ cd user-web && npx vite --config vite.audit.saas.config.js &         # 8321
 | Go 全量（提交前） | `make test-go`（需先 `export POSTGRES_TEST_HOST=127.0.0.1 POSTGRES_TEST_PORT=8217 POSTGRES_TEST_PASSWORD="$(grep '^POSTGRES_PASSWORD=' ../.env \| head -1 \| cut -d= -f2-)"`；端口钉扎与容器重建处置见 CLAUDE.md §3.5） |
 | 提交前总门禁 | `make audit` + `make lint` + `make vet` + `make test-go` |
 | user-web 前端 | `cd user-web && npm run test`（vitest）+ `npm run lint`（0 error 红线） |
-| bridge | `cd user-web/bridge && npm test && npm run lint && npm run build`（lint 0 错，警告 <80） |
+| bridge | `cd ../hivemtk-bridge && npm test && npm run lint && npm run build`（lint 0 错，警告 <80） |
 | 清单自一致 | `python3 scripts/gen_router_list.py`（语义 diff 须为 0）· `node user-web/scripts/gen_api_list.cjs`（✅/❌/⬜ 计数与改前一致） |
 
 ## 三、逐页点验协议（规则-1 合规）

@@ -31,10 +31,10 @@ export default build({
   '执行 Makefile 一键命令': ['Run the Makefile one-shot commands', 'Makefile のワンコマンドを実行', 'نفّذ أوامر Makefile الجاهزة'],
   '扩展': ['Extension', '拡張機能', 'الإضافة'],
   '承载组件': ['Hosting components', '担当中の構成要素', 'المكونات المستضيفة'],
-  '抖音 / 快手 / 小红书 / 闲鱼 / TikTok 卡片生成、短链、活动追踪。': [
-    'Douyin / Kuaishou / Xiaohongshu / Xianyu / TikTok card generation, short links, campaign tracking.',
-    'Douyin／Kuaishou／小紅書／閑魚／TikTok のカード生成・短縮リンク・キャンペーン計測。',
-    'إنشاء بطاقات دويين / كوايشو / شياوهونغشو / شيانيو / تيك توك، روابط قصيرة، تتبع الحملات.',
+  'TikTok 卡片生成、短链、活动追踪。': [
+    'TikTok card generation, short links, campaign tracking.',
+    'TikTok のカード生成・短縮リンク・キャンペーン計測。',
+    'إنشاء بطاقات TikTok، روابط قصيرة، تتبع الحملات.',
   ],
   '按账号': ['Per account', 'アカウント単位', 'لكل حساب'],
   '平台端（可选本地组件）': ['Platform side (optional local component)', 'プラットフォーム側（オプションのローカルコンポーネント）', 'جهة المنصة (مكوّن محلي اختياري)'],
@@ -215,16 +215,16 @@ export default build({
   '硬件要求（整机真实配置）': ['Hardware requirements (real whole-machine specs)', 'ハードウェア要件（実機構成）', 'متطلبات العتاد (مواصفات الجهاز الفعلية)'],
   '确认前端构建产物已挂载': ["Confirm the frontend build output is mounted", 'フロントのビルド成果物がマウント済みか確認', 'تأكد من تحميل مخارج بناء الواجهة'],
   '磁盘占用测算（1 万咨询/天）': ['Disk usage estimation (10K consultations/day)', 'ディスク使用量試算（1 万件/日）', 'تقدير استهلاك القرص (10 آلاف محادثة يوميًا)'],
-  '社媒五端桥接扩展宿主（员工客户端侧，可选）': [
-    'Host browser for the five-social-channel bridge extension (on staff machines, optional)',
-    'SNS5 端ブリッジ拡張のホスト（従業員クライアント側・任意）',
-    'المتصفح المضيف لإضافة جسر القنوات الخمس (على أجهزة الموظفين، اختياري)',
+  '社媒桥接扩展宿主（员工客户端侧，可选）': [
+    'Host browser for the social bridge extension (on staff machines, optional)',
+    'SNS ブリッジ拡張のホスト（従業員クライアント側・任意）',
+    'المتصفح المضيف لإضافة جسر المنصات الاجتماعية (على أجهزة الموظفين، اختياري)',
   ],
-  '社媒五端桥接（自动回复）': ['Five-social-channel bridging (auto-reply)', 'SNS5 端ブリッジ（自動返信）', 'جسر القنوات الاجتماعية الخمس (رد آلي)'],
-  '社媒五端（抖音/快手/小红书/闲鱼/TikTok）经 Chrome 扩展桥接实现私信自动回复——使用你自己的登录态浏览器收发，无需启动 Chrome Headless（无头模式已废弃）。': [
-    'Auto-reply DMs across five social channels (Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok) are bridged via a Chrome extension — send/receive happens in your own logged-in browser; no Chrome Headless needed (headless mode deprecated).',
-    'SNS5 端（Douyin／Kuaishou／小紅書／閑魚／TikTok）の DM 自動返信は Chrome 拡張ブリッジで実現——自分のログイン済みブラウザで送受信し、Chrome Headless は不要（ヘッドレスは廃止済み）。',
-    'يتم الرد الآلي على الرسائل الخاصة عبر خمس منصات اجتماعية (دوين/كوايشو/شياوهونغشو/شيانيو/تيك توك) بواسطة جسر إضافة كروم — تبادل الرسائل داخل متصفحك المسجل دخوله، دون تشغيل كروم بلا واجهة (الوضع المجرد ملغى).',
+  '社媒桥接（自动回复）': ['Social bridging (auto-reply)', 'SNS ブリッジ（自動返信）', 'جسر المنصات الاجتماعية (رد آلي)'],
+  'TikTok 经 Chrome 扩展桥接实现私信自动回复——使用你自己的登录态浏览器收发，无需启动 Chrome Headless（无头模式已废弃）。': [
+    'TikTok DM auto-reply is bridged via a Chrome extension — send/receive happens in your own logged-in browser; no Chrome Headless needed (headless mode deprecated).',
+    'TikTok の DM 自動返信は Chrome 拡張ブリッジで実現——自分のログイン済みブラウザで送受信し、Chrome Headless は不要（ヘッドレスは廃止済み）。',
+    'يتم الرد الآلي على رسائل TikTok الخاصة بواسطة جسر إضافة كروم — تبادل الرسائل داخل متصفحك المسجل دخوله، دون تشغيل كروم بلا واجهة (الوضع المجرد ملغى).',
   ],
   '社群管理': ['Community Management', 'コミュニティ管理', 'إدارة المجتمعات'],
   '私域穿透（内网部署可选）': ['Private-network tunneling (optional for intranet deployments)', 'プライベート穿透（内網配置向け任意）', 'عبور النطاق الخاص (اختياري للنشر الداخلي)'],
@@ -299,10 +299,10 @@ export default build({
     '「RAG 設定 → 製品管理」から製品を作成します。各製品は独立したナレッジベースに対応します。',
     'افتح «إعدادات RAG ← إدارة المنتجات» لإنشاء المنتجات؛ يقابل كل منتج قاعدة معرفة مستقلة.',
   ],
-  '进入「抖音卡片 → 自动回复」（或对应平台），配置：': [
-    'Open "Douyin Cards → Auto-Reply" (or the matching platform) and configure:',
-    '「Douyin カード → 自動返信」（または該当プラットフォーム）を開き、設定：',
-    'افتح «بطاقات دويين ← الرد الآلي» (أو المنصة المقابلة) واضبط:',
+  '进入「TikTok 卡片 → 自动回复」（或对应平台），配置：': [
+    'Open "TikTok Cards → Auto-Reply" (or the matching platform) and configure:',
+    '「TikTok カード → 自動返信」（または該当プラットフォーム）を開き、設定：',
+    'افتح «بطاقات TikTok ← الرد الآلي» (أو المنصة المقابلة) واضبط:',
   ],
   '追加': ['Append', '追記', 'أضِف'],
   '适用于二次开发或无法使用 Docker 的场景。需自行准备 PostgreSQL 15+（含 pgvector）与 Redis。': [
@@ -357,10 +357,10 @@ export default build({
     '：LLM を Qwen2.5-14B-Instruct Q4_K_M（常駐 約9GB）、Embedding を bge-m3 F16（約4.5GB）へ変更、Rerank は据え置き。3 サービス合計は並行 4 スロット時のピークで約18GB、企業級 8 スロットで約25GB。',
     ': حوّل النموذج إلى Qwen2.5-14B-Instruct Q4_K_M‏ (~9غيغابايت مقيم)، والتضمين إلى bge-m3 F16‏ (~4.5)، مع بقاء Rerank كما هو؛ يبلغ ذروة الخدمات الثلاث ~18غيغابايت عند 4 خانات تزامن و~25 عند 8 خانات مؤسسية.',
   ],
-  '：抖音/快手/小红书/闲鱼/TikTok 经 Chrome 扩展桥接收发消息，扩展运行在员工自己的登录态浏览器中，': [
-    ": Douyin/Kuaishou/Xiaohongshu/Xianyu/TikTok exchange messages through the Chrome-extension bridge, which runs inside employees' logged-in browsers;",
-    '：Douyin／Kuaishou／小紅書／閑魚／TikTok は Chrome 拡張ブリッジで送受信し、拡張は従業員自身のログイン済みブラウザ内で動作します。',
-    ': تبادل رسائل دويين/كوايشو/شياوهونغشو/شيانيو/تيك توك يتم عبر جسر إضافة كروم، التي تعمل داخل متصفحات الموظفين المسجلة دخولهم;',
+  '：TikTok 经 Chrome 扩展桥接收发消息，扩展运行在员工自己的登录态浏览器中，': [
+    ": TikTok exchanges messages through the Chrome-extension bridge, which runs inside employees' logged-in browsers;",
+    '：TikTok は Chrome 拡張ブリッジで送受信し、拡張は従業員自身のログイン済みブラウザ内で動作します。',
+    ': تبادل رسائل TikTok يتم عبر جسر إضافة كروم، التي تعمل داخل متصفحات الموظفين المسجلة دخولهم;',
   ],
   '数据层容器日志': ['Data-layer container logs', 'データ層コンテナログ', 'سجلات حاويات طبقة البيانات'],
   'make dev 的编译与运行日志': ['compile and run log of make dev (air)', 'make dev（air）のビルド・実行ログ', 'سجل البناء والتشغيل لأمر make dev'],

@@ -84,7 +84,7 @@ npm run dev
 | 8208 | Embedding（本地推理） | user-server `make inference-host-up` | user-server `config.DefaultEmbeddingPort` | user-server docs §2.4 |
 | 8209 | Rerank（本地推理） | user-server `make inference-host-up` | user-server `config.DefaultRerankPort` | user-server docs §2.4 |
 | 8232 | user-server PG（dev 本机直连） | `pg_ctl -D /usr/local/var/postgres start` | user-server `config.DefaultDBPortDev` | user-server `config.yaml` |
-| 8204 | bridge 扩展 popup server URL 默认 | `http://localhost:8204` | `user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port` | user-web/bridge/docs/dev/DEVELOPMENT.md §3 |
+| 8204 | bridge 扩展 popup server URL 默认 | `http://localhost:8204` | `../hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port` | 私有扩展仓 `hivemtk-bridge/docs/dev/DEVELOPMENT.md` §3 |
 
 **前端启动约束**（禁软启动 / 禁多处硬编码）：
 

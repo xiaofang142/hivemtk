@@ -48,5 +48,4 @@ flags:
     carryforward: true
   bridge:
     paths:
-      - user-web/bridge/
     carryforward: true

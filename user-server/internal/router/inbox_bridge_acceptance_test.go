@@ -71,16 +71,24 @@ func TestInboxPolicyBridgeHTTPAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	resultPath := filepath.Join(report, "bridge-vitest.json")
-	clientPath := filepath.Join(root, "user-web", "bridge", "test", "p3h-e2e.test.js")
-	clientSource, err := os.ReadFile(clientPath)
+	bridgeRoot := os.Getenv("BRIDGE_REPO_DIR")
+	if bridgeRoot == "" {
+		bridgeRoot = filepath.Join(root, "..", "hivemtk-bridge")
+	}
+	bridgeRoot, err = filepath.Abs(bridgeRoot)
 	if err != nil {
 		t.Fatal(err)
+	}
+	clientPath := filepath.Join(bridgeRoot, "test", "p3h-e2e.test.js")
+	clientSource, err := os.ReadFile(clientPath)
+	if err != nil {
+		t.Skipf("Bridge 仓库不可用（%s），跳过实际 HTTP 验收：%v", bridgeRoot, err)
 	}
 	clientHash := sha256.Sum256(clientSource)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "npm", "exec", "--no", "--", "vitest", "run", "test/p3h-e2e.test.js", "--reporter=json", "--outputFile="+resultPath)
-	command.Dir = filepath.Join(root, "user-web", "bridge")
+	command.Dir = bridgeRoot
 	command.Env = append(os.Environ(), "HIVEMTK_E2E_BASE_URL="+f.server.URL, "HIVEMTK_E2E_CONFIG="+configPath)
 	output, runErr := command.CombinedOutput()
 	if err := os.WriteFile(filepath.Join(report, "bridge-vitest.log"), output, 0600); err != nil {

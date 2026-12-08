@@ -205,7 +205,7 @@ func (r *Registry) Names() []string {
 // 人工/触达消息都经桥接出库队列下发，SenderID ≡ accountID。webhook 直发渠道
 // （wecom/telegram/whatsapp/qq/feishu/dingtalk/weixin）不在本注册表，不受影响。
 //
-// 实验集合与扩展侧 EXPERIMENTAL_CHANNELS（user-web/bridge/src/core/constants.js）同步维护，
+// 实验集合与扩展侧 EXPERIMENTAL_CHANNELS（hivemtk-bridge/src/core/constants.js）同步维护，
 // 由 registry_parity_test.go 双向钉住；注册但缺扩展适配器的渠道不得宣传为全支持。
 // OutboundPath 能力集合与 webhook_outbound 桥接分支的恒等亦由 registry_parity_test.go
 // 双向钉住（registry 有能力但出站不认 = 红；出站认但 registry 无能力 = 红）。

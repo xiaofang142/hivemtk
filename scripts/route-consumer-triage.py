@@ -17,7 +17,7 @@
 ## 三面（消费证据的扫描面，口径写死在这里，改口径就是改结论）
 | 档 | 目录 | 说明 |
 |---|---|---|
-| client | `user-web/src`、`user-web/bridge`、`user-web/browser_automation`、`embed-sdk/src`、`packages`、`website` | 业务前端与 SDK：真有人在页面上调 |
+| client | `user-web/src`、`user-web/browser_automation`、`embed-sdk/src`、`packages`、`website` | 业务前端与 SDK：真有人在页面上调 |
 | ops | `scripts`、`tests`、`deploy`、`user-server/tests`、`user-web/tests` | 运维脚本与端到端/冒烟用例：调用方是人或 CI，不是终端用户 |
 | self-page | `user-server/internal/reach`（只取 `.html` 模板） | 服务端自己生成的落地页：链接由本仓代码写死 |
 
@@ -103,7 +103,7 @@ MODULE_SPEC_PREV = {"@", ".", "~"}
 
 FACES = {
     "client": {
-        "dirs": ["user-web/src", "user-web/bridge", "user-web/browser_automation",
+        "dirs": ["user-web/src", "user-web/browser_automation",
                  "embed-sdk/src", "packages", "website"],
         "exts": SCAN_EXTS,
     },

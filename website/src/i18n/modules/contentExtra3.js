@@ -97,7 +97,7 @@ export default build({
   '销售意向识别与打分':['Sales-intent recognition and scoring','販売意向の認識とスコアリング','التعرف على نية الشراء وتسجيلها'],
   '门禁':['Gate','ゲート','حارس البوابة'],
   '闭环':['Closed loop','クローズドループ','حلقة مغلقة'],
-  '闲鱼自动化':['Xianyu automation','閑魚（Xianyu）自動化','أتمتة Xianyu'],
+  '社媒自动化':['Social automation','SNS 自動化','أتمتة المنصات الاجتماعية'],
   '阅读安装文档':['Read installation docs','インストール文書を読む','اقرأ وثائق التثبيت'],
   '限流 / 重试 / 降级':['Rate limit / retry / degradation','レート制限 / リトライ / 縮退','تحديد المعدل / إعادة المحاولة / التدهور'],
   '集团总部':['Group headquarters','グループ本部','مقر المجموعة'],

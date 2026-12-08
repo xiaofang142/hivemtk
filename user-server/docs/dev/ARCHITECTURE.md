@@ -408,7 +408,7 @@ graph LR
 
     subgraph External[外部]
         PlatformSrv[(platform-server<br/>:8205)]
-        Channels[渠道 API<br/>抖音/快手/小红书/闲鱼/TikTok/微信/企微]
+        Channels[渠道 API<br/>企业微信/飞书/TikTok/Telegram/WhatsApp/短信/邮件]
         AssetMarketAPI[(资产市场 API)]
     end
 
@@ -446,7 +446,7 @@ graph LR
     Rerank[(Reranker<br/>bge-reranker-v2-m3 :8209)]
     Platform[(platform-server :8205<br/>可选·仅 PLATFORM_ENABLED=true)]
     Obs[(对象存储<br/>local ./uploads 或云 OBS)]
-    Channels[渠道 API<br/>微信/企微/抖音/快手/<br/>小红书/闲鱼/TikTok/<br/>飞书/钉钉/WhatsApp/<br/>Telegram/SMS/Email]
+    Channels[渠道 API<br/>企业微信/飞书/TikTok/<br/>Telegram/WhatsApp/<br/>短信/邮件]
     DeepL[(DeepL API<br/>可选·低资源语言翻译降级)]
     Browser[nm-host + MV3 扩展<br/>浏览器自动化自动回复]
 

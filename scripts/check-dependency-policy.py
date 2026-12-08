@@ -41,7 +41,7 @@
   - **只看直接依赖**（go.mod 里不带 `// indirect` 的行、package.json 的 dependencies 等段落）。
     传递依赖的版本由 go.sum / package-lock 决定，本门不解析锁文件——那是 govulncheck / npm audit
     的工作面，重复造一份只会两份结论不一致。
-  - JS 侧只扫仓内 6 个 `package.json`（含 `user-web/bridge`、`browser_automation`、`embed-sdk`、
+  - JS 侧只扫仓内 5 个 `package.json`（含 `browser_automation`、`embed-sdk`、
     `website`、`packages/browser-core`）。新增子包时 `JS_MANIFESTS` 要跟着加，否则**它完全不在视野里**
     ——脚本会在读数里打印实际扫到的清单数，改漏了能看出来。
   - 引用面现测只认**字面 import**：Go 的 `import "path"` / `import ( ... "path" ... )`；
@@ -84,7 +84,6 @@ BASELINE_REL = Path("scripts") / "dependency-policy.baseline"
 # rglob 会把它们全扫进来（而且那些正是"别人的依赖"，不该由本仓的策略管）。
 JS_MANIFESTS = [
     Path("user-web") / "package.json",
-    Path("user-web") / "bridge" / "package.json",
     Path("user-web") / "browser_automation" / "package.json",
     Path("embed-sdk") / "package.json",
     Path("website") / "package.json",
@@ -93,7 +92,6 @@ JS_MANIFESTS = [
 # JS 引用面扫描根：只看源码，dist/node_modules 不是"我们的引用"。
 JS_SRC_ROOTS = [
     Path("user-web") / "src",
-    Path("user-web") / "bridge" / "src",
     Path("user-web") / "browser_automation" / "src",
     Path("embed-sdk") / "src",
     Path("packages") / "browser-core" / "src",

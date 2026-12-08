@@ -17,7 +17,7 @@ func TestEditionChannelAccountRepositoryMatrix(t *testing.T) {
 
 	domestic := model.Channel{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true}
 	foreign := model.Channel{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true}
-	authorityDomestic := model.Channel{TenantID: 1, Name: "企业微信", Code: "wecom", Type: "group", Enabled: true}
+	authorityDomestic := model.Channel{TenantID: 1, Name: "QQ", Code: "qq", Type: "group", Enabled: true}
 	for _, row := range []*model.Channel{&domestic, &foreign, &authorityDomestic} {
 		if err := channelRepo.Create(context.Background(), row); err != nil {
 			t.Fatalf("seed channel: %v", err)

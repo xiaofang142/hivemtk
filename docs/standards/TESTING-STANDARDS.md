@@ -5,9 +5,9 @@
 >
 > **权威源**（全部仓内实证）：
 > - `scripts/check-architecture.sh`（CI 架构门禁，测试也受 §6 文件命名约束）
-> - `user-web/vitest.config.js`、`user-web/bridge/vitest.config.js`
+> - `user-web/vitest.config.js`、`../hivemtk-bridge/vitest.config.js`
 > - `user-web/tests/unit/settle-helper.js`（组件测试等待基建）
-> - `user-web/bridge/test/*.test.js`（扩展侧 vitest 用例）
+> - `../hivemtk-bridge/test/*.test.js`（扩展侧 vitest 用例）
 > - AGENTS.md 规则-1（UI 测试逐元素显式操作）
 >
 > 版本：v1.1 · 2026-12-05
@@ -23,7 +23,7 @@
 | 纯规则、文档 | `git diff --check`、人工审查规则一致性；具名暂存后在仓根运行 `python3 scripts/check-md-links-offline.py .` | 核对最终差异、链接与规则引用；相同输入复用已有结果 | 文档门即可，不启动产品构建、数据库或发布 |
 | Go 源码、测试 | 在 `user-server/` 对改动文件查 `gofmt -l`，对受影响包运行 `go build`、`go vet`、相关 `go test` | 扩到依赖方与受影响集成链路；仓根运行 `python3 scripts/check-layer-boundary.py` 及适用架构检查 | 仓根 `make audit`、`make lint`、`make vet`、`make test-go`，并在 `user-server/` 运行 `go build ./...` |
 | 管理端 `user-web/src/**` | 在 `user-web/` 运行 `npm run test -- <相关测试路径>`，对改动源码运行 ESLint | 覆盖依赖组件、请求层、路由与共享能力；涉及页面按 §4 点验 | 在 `user-web/` 运行 `npm run test`、`npm run lint:check`、`npm run build`；ESLint 错误为零且 warning ≤ 80，不扩大基线 |
-| 扩展 `user-web/bridge/**` | 在扩展目录运行相关 vitest 用例及改动文件 lint | 覆盖受影响渠道、共享协议和 ack 链路；fixture 按 §5 核对 | 在扩展目录运行 `npm run test`、`npm run lint`；发布构建按发布链执行 |
+| 扩展 `../hivemtk-bridge/**`（私有仓） | 在扩展目录运行相关 vitest 用例及改动文件 lint | 覆盖受影响渠道、共享协议和 ack 链路；fixture 按 §5 核对 | 在扩展目录运行 `npm run test`、`npm run lint`；发布构建按发布链执行 |
 | `embed-sdk/**`、`packages/**` | 运行相应包已有脚本中的语法、lint、相关用例 | 覆盖管理端消费者与嵌入边界 | 运行受影响包完整测试和构建，以及消费者相关回归 |
 | 构建、测试配置、依赖、公共基础、迁移 | 检查语法与直接受影响用例 | 无法可靠界定影响时，在进入主干前执行受影响产品面的完整检查；迁移验证独立测试库的升级与兼容 | 针对最终组合完成适用集成、迁移与发布检查 |
 
@@ -135,7 +135,7 @@ playwright MCP（仅跨浏览器/mock/用户明确同意）。
 
 ---
 
-## 5. 桥接扩展测试（`user-web/bridge/test/`）
+## 5. 桥接扩展测试（`../hivemtk-bridge/test/`）
 
 - 同样 vitest，一渠道一文件（`channel-<platform>.test.js`）。
 - **fixture 必须按真机 DOM 结构构造**：平台哈希类名（B站 `_Msg_*` / `_SessionItem_*`）、

@@ -16,7 +16,7 @@ import (
 // 文档源：
 //   - user-server/docs/dev/DEVELOPMENT.md §2.4 端口对照表
 //   - user-server/docs/dev/DEVELOPMENT.md §2.4 各应用启动描述
-//   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port
+//   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port
 //   - user-server/cmd/api/main.go DefaultListenPort=8204
 func TestPortsConstants(t *testing.T) {
 	t.Run("PortValues", func(t *testing.T) {
@@ -174,8 +174,8 @@ func TestPortsConstants(t *testing.T) {
 // TestPortsConstants_AlignWithBridge 验证 user-server 端口与 bridge constants 隐式一致。
 //
 // 文档源：
-//   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port=8204
-//   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.baseUrl="http://localhost:8204"
+//   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port=8204
+//   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.baseUrl="http://localhost:8204"
 //
 // 该测试以字符串字面量形式锁住两侧数字一致（无法跨包 import 桥接代码，
 // 故采用「显式字面断言」防止文档漂移）。

@@ -31,7 +31,7 @@
 示例：
 
 ```
-feat(user-server): 新增抖音私信桥接渠道
+feat(user-server): 新增 Telegram 私信桥接渠道
 fix(bridge): 修复红点未读数解析错误
 chore: 完善 git 规则与提交校验钩子
 ```

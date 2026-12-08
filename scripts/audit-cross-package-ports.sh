@@ -9,8 +9,8 @@
 # 文档源：
 #   - user-server/docs/dev/DEVELOPMENT.md §2.4 端口对照表
 #   - hivemtk-platform/platform-server/docs/dev/DEVELOPMENT.md §1.5 端口对照表
-#   - user-web/bridge/docs/dev/DEVELOPMENT.md §3 端口对照表
-#   - user-web/bridge/src/core/constants.js DEFAULT_USER_SERVER.port
+#   - hivemtk-bridge/docs/dev/DEVELOPMENT.md §3 端口对照表
+#   - hivemtk-bridge/src/core/constants.js DEFAULT_USER_SERVER.port
 #
 # 调整流程（必须严格遵循）：
 #   1) 先改 ports.go / constants.js 常量
@@ -56,7 +56,7 @@ USER_SERVER_PORTS_FILE="$REPO_ROOT/$SELF_NAME/user-server/internal/config/ports.
 # 2) platform-server ports.go（位于 hivemtk-platform/ 子目录下）
 PLATFORM_PORTS_FILE="$REPO_ROOT/hivemtk-platform/platform-server/internal/config/ports.go"
 # 3) bridge constants.js
-BRIDGE_CONST_FILE="$REPO_ROOT/$SELF_NAME/user-web/bridge/src/core/constants.js"
+BRIDGE_CONST_FILE="$REPO_ROOT/hivemtk-bridge/src/core/constants.js"
 
 # =============================================================
 # Step 1: 提取 user-server 端口单一源

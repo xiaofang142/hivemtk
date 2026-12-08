@@ -62,31 +62,17 @@ func runtimeMaxAckMsgIDs(ctx context.Context) int {
 	return service.GlobalConfigParam().GetInt(ctx, "bridge", "max_ack_msg_ids", 500)
 }
 
-type HTTPIngestRequest = channelgw.IngestRequest
-
 // HTTPIngestMessage 单条消息（别名 channelgw.IngestMessage）。
 //
 // SenderType 是前端上报的事实，不是权威结论。真实链路：
-//   1. 入库前由 service.ResolveInboundDirection 按头像/名称证据重新裁决方向
-//      （见 service/inbound_direction.go），服务端结论覆盖前端结论；
-//   2. 无证据时保持 unknown，只入库不触发 AI（fail-closed），
-//      **绝不**把方向不明的消息默认成 customer 或 self。
+//  1. 入库前由 service.ResolveInboundDirection 按头像/名称证据重新裁决方向
+//     （见 service/inbound_direction.go），服务端结论覆盖前端结论；
+//  2. 无证据时保持 unknown，只入库不触发 AI（fail-closed），
+//     **绝不**把方向不明的消息默认成 customer 或 self。
+//
 // 早年注释曾声称这里会按「内容命中平台下发」重判，并把非命中一律当 CUSTOMER——
 // 该函数从未存在，且那种默认值会把自己消息当客户消息、把客户消息当自己，已废弃。
 type HTTPIngestMessage = channelgw.IngestMessage
-
-// HTTPIngestResponse 上报响应（别名 channelgw.IngestResponse）。
-type HTTPIngestResponse = channelgw.IngestResponse
-
-// HTTPIngestResult 单条消息处理结果（别名 channelgw.IngestResult）。
-type HTTPIngestResult = channelgw.IngestResult
-
-// HTTPIngestPending 等待中的长轮询请求（用于将来"扩展发来多轮等 AI 一起返回"扩展）
-//
-// 当前实现：单条消息的 AI 回复即时在请求内完成；本结构为预留，便于将来"批量合并推理"
-// （同会话多条消息 → 合并为单次 AI 调用 → 统一返回）。当前不写、不读，保留接口稳定。
-type HTTPIngestPending struct {
-}
 
 type BridgeIngestHandler struct {
 	ingress     *service.InboxIngressService
@@ -253,7 +239,7 @@ func (h *BridgeIngestHandler) GetBridgeOutbox(c *gin.Context) {
 		Msg("[Bridge HTTP] outbox 响应")
 	bm.OutboxFetched.WithLabel(channel, accountID).Add(uint64(len(hubs)))
 	bm.OutboxDuration.WithLabel(channel).Observe(float64(time.Since(start).Milliseconds()))
-	writeOutboxJSON(c, hubs)
+	writeOutboxJSON(c, hubs, accountID)
 }
 
 type BridgeOutboxAckResponse struct {
@@ -921,7 +907,7 @@ type BridgeOutboxAckRequest struct {
 	Fence  map[string]string     `json:"fence,omitempty"`
 }
 
-func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub) {
+func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub, resolvedAccountID string) {
 	msgs := make([]BridgeOutboxMessage, 0, len(hubs))
 	for _, hub := range hubs {
 		msgs = append(msgs, BridgeOutboxMessage{
@@ -942,7 +928,15 @@ func writeOutboxJSON(c *gin.Context, hubs []*model.MessageHub) {
 			PushAttempts:   hub.PushAttempts,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "messages": msgs})
+	c.JSON(http.StatusOK, gin.H{
+		"status":   "ok",
+		"messages": msgs,
+		// account_id 是本次请求经识别码解析后的**权威认领键**（channel_accounts.id 十进制串）。
+		// 扩展侧 scope 里的是页面抓来的 sec_uid（MS4w…），两者不同源；扩展拿行里的
+		// account_id 去比自己 scope 必然不等，claim 校验失败后静默丢弃，消息永远发不出去。
+		// 这里回显解析结果，扩展据此判定「这批行确实属于本 scope 的账号」。
+		"account_id": resolvedAccountID,
+	})
 }
 
 type BridgeOutboxMessage struct {

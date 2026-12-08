@@ -16,37 +16,51 @@ import (
 // 防止「注册即全支持」的过度宣传。三道闸：
 //
 //  1. Experimental 双侧同步：Go 注册表 ChannelSpec.Experimental ⇔ 扩展
-//     EXPERIMENTAL_CHANNELS（user-web/bridge/src/core/constants.js，B8 注释承诺的
+//     EXPERIMENTAL_CHANNELS（hivemtk-bridge/src/core/constants.js，B8 注释承诺的
 //     「同步维护」从此有测试钉住，单向漂移即红）。
 //  2. 缺 adapter 夹具：Default 里每个注册渠道（personal_wx 除外——桌面伴生是外部
-//     工程，扩展内刻意无适配器）必须有扩展适配器文件 user-web/bridge/src/channels/<name>.js；
+//     工程，扩展内刻意无适配器）必须有扩展适配器文件 hivemtk-bridge/src/channels/<name>.js；
 //     谁在 Default 注册了新渠道却没带适配器，测试先红，禁止先宣称全支持。
 //  3. 合成注册降级语义：运行时 Register 进来的渠道若标 Experimental，必须以
 //     IsExperimental 如实暴露；未注册名不得命中；不得污染 Default。
 
-// repoRootFromCurrentFile 从本测试文件位置向上回溯到仓库根（含 user-web 的那层）。
-func repoRootFromCurrentFile(t *testing.T) string {
+// appRepoRoot 从测试工作目录回到用户端产品仓根（internal/channelgw → internal → user-server → 仓根）。
+func appRepoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.Abs(".")
 	if err != nil {
 		t.Fatalf("取工作目录失败: %v", err)
 	}
-	// channelgw 包位于 <root>/user-server/internal/channelgw，向上 3 级到 <root>。
 	for i := 0; i < 3; i++ {
 		dir = filepath.Dir(dir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "user-web", "bridge", "src", "core", "constants.js")); err != nil {
-		t.Fatalf("仓库根定位失败（%s 下无 user-web/bridge）: %v", dir, err)
-	}
 	return dir
+}
+
+// bridgeRepoRoot 定位独立 HiveBridge 仓库，优先读取 BRIDGE_REPO_DIR，缺省取同级目录。
+func bridgeRepoRoot(t *testing.T) string {
+	t.Helper()
+	dir := appRepoRoot(t)
+	bridgeRoot := os.Getenv("BRIDGE_REPO_DIR")
+	if bridgeRoot == "" {
+		bridgeRoot = filepath.Join(dir, "..", "hivemtk-bridge")
+	}
+	bridgeRoot, err := filepath.Abs(bridgeRoot)
+	if err != nil {
+		t.Fatalf("解析 Bridge 仓库路径失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(bridgeRoot, "src", "core", "constants.js")); err != nil {
+		t.Skipf("Bridge 仓库不可用（%s），跳过扩展契约对照：%v", bridgeRoot, err)
+	}
+	return bridgeRoot
 }
 
 // TestExperimentalFlagsParityWithBridgeExtension 闸 1：Go 与扩展的实验集合必须一致。
 // 口径：personal_wx 的适配器在外部伴生工程（扩展 content script 不会为它启动），
 // 不参与扩展侧实验告警，属于 Go 单侧 Experimental 的合法例外；其余两侧必须逐词相等。
 func TestExperimentalFlagsParityWithBridgeExtension(t *testing.T) {
-	root := repoRootFromCurrentFile(t)
-	raw, err := os.ReadFile(filepath.Join(root, "user-web", "bridge", "src", "core", "constants.js"))
+	root := bridgeRepoRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, "src", "core", "constants.js"))
 	if err != nil {
 		t.Fatalf("读取扩展常量失败: %v", err)
 	}
@@ -106,7 +120,7 @@ func TestExperimentalFlagsParityWithBridgeExtension(t *testing.T) {
 
 // TestDefaultRegisteredChannelsHaveBridgeAdapter 闸 2：注册 ≠ 全支持——缺适配器先红。
 func TestDefaultRegisteredChannelsHaveBridgeAdapter(t *testing.T) {
-	root := repoRootFromCurrentFile(t)
+	root := bridgeRepoRoot(t)
 	// personal_wx 是唯一例外：服务端协议先行注册，适配器是外部桌面伴生（CH-11①），
 	// 扩展 src/channels/ 里刻意没有 personal_wx.js——出现即说明有人把伴生塞进了扩展。
 	companionExternal := map[string]bool{
@@ -121,7 +135,7 @@ func TestDefaultRegisteredChannelsHaveBridgeAdapter(t *testing.T) {
 		if adapterFile[name] != "" {
 			base = adapterFile[name]
 		}
-		adapterPath := filepath.Join(root, "user-web", "bridge", "src", "channels", base+".js")
+		adapterPath := filepath.Join(root, "src", "channels", base+".js")
 		_, err := os.Stat(adapterPath)
 		if companionExternal[name] {
 			if err == nil {
@@ -254,7 +268,7 @@ func serviceCapableForParity(name string) bool {
 // 不得出现桥接渠道常量——出站集合只能来自 registry 能力查询（bridgeOutboxCapable）。
 func assertNoBridgeChannelCaseList(t *testing.T) {
 	t.Helper()
-	root := repoRootFromCurrentFile(t)
+	root := appRepoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, "user-server", "internal", "service", "webhook_outbound.go"))
 	if err != nil {
 		t.Fatalf("读取 webhook_outbound.go 失败: %v", err)

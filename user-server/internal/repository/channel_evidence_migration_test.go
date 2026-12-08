@@ -28,8 +28,8 @@ func repoMigrationPath(t *testing.T, name string) string {
 	for i := 0; i < 3; i++ {
 		dir = filepath.Dir(dir)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "user-web", "bridge", "src", "core", "constants.js")); err != nil {
-		t.Fatalf("仓库根定位失败（%s 下无 user-web/bridge）: %v", dir, err)
+	if _, err := os.Stat(filepath.Join(dir, "user-server", "go.mod")); err != nil {
+		t.Fatalf("仓库根定位失败（%s 下无 user-server/go.mod）: %v", dir, err)
 	}
 	p := filepath.Join(dir, "migrations", name)
 	if _, err := os.Stat(p); err != nil {

@@ -11,7 +11,7 @@
 | 修改工作台 | [前端路由](../user-web/src/router/) · [API 调用](../user-web/src/api/) |
 | 修改跨端契约或部署方式 | [架构约束](architecture/README.md) · [ADR](architecture/adr/README.md) |
 | 接入聊天组件 | [嵌入 SDK](../embed-sdk/README.md) · [Chat Widget ADR](architecture/adr/ADR-011-chat-widget-embed.md) |
-| 开发蜂桥 | [Bridge 开发手册](../user-web/bridge/docs/dev/DEVELOPMENT.md) |
+| 开发蜂桥 | [Bridge 开发手册](../hivemtk-bridge/docs/dev/DEVELOPMENT.md) |
 | 私域穿透部署 | [FRP 私域部署指南](architecture/FRP私域部署指南.md) |
 | 运维、发布与排障 | [运维入口](operations/README.md) · [故障排查](TROUBLESHOOTING.md) |
 

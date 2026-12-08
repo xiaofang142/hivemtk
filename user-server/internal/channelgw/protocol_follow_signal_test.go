@@ -7,7 +7,7 @@ import (
 // M-6（2026-11-11）：关注关系信号键必须在线路 Extra 显式白名单内——扩展端
 // parseMessageItem 命中「互相关注/你还不是对方好友/followed you」等系统文案或
 // bilibili「未关注人消息」tab 归属时随消息上报，服务端据此登记首触事件。
-// 键名与扩展端 user-web/bridge/src/core/follow-signal.js 逐字一致。
+// 键名与扩展端 hivemtk-bridge/src/core/follow-signal.js 逐字一致。
 func TestIngestExtraAllowKeys_FollowSignalKeys(t *testing.T) {
 	for _, key := range []string{"new_user_unfollowed", "new_user_signal"} {
 		if _, ok := IngestExtraAllowKeys[key]; !ok {

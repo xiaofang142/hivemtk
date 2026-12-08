@@ -56,7 +56,7 @@ err()  { printf "${RED}[rotate]${NC} %s\n" "$*" >&2; }
 #   落地，反而会把 2026-09-22 那次"三腿 --dry-run 全退 0"的既有契约变成 --all-burned 永久红。
 #   ⇒ 撤销守卫，license 仍标 burned（它确实泄露过），零写入由既有探测路径给出可见的 warn。
 # 还有一类判据要单记：旧值不只在文本文件里，也编进了已提交的二进制（user-server/mtk-serve、
-# user-server/bridge-mock 的历史 blob 内含超管默认口令）——pickaxe 计数包含二进制，
+# 历史 bridge-mock blob 内含超管默认口令）——pickaxe 计数包含二进制，
 # 所以"命中 N 个提交"不能直接读成"代码文件里有 N 处"，归属要逐 diff 行扫（见 §23.22）。
 SECRETS='
 db_user|burned|ENV_USER:POSTGRES_PASSWORD;ENV_USERSRV:POSTGRES_PASSWORD;ENV_ASSET:HIVE_DB_PASSWORD|alter_user|8204

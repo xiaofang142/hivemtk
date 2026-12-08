@@ -15,7 +15,7 @@
 //
 // 口径：模拟信号验收 ≠ 真机校准。桥侧适配器 fail-closed（SEL 零证据拒启），
 // 真机校准（授权账号现场取 DOM）后按 pdd 模式补选择器——见
-// user-web/bridge/test/channel-shop-channels-failclosed.test.js 与
+// hivemtk-bridge/test/channel-shop-channels-failclosed.test.js 与
 // docs/未完成任务清单.md §3.9 各行。
 package channelgw
 

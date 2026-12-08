@@ -24,7 +24,7 @@
 
 | | | | |
 |---|---|---|---|
-| **94** 个业务模块<br>SCRM+AI+CDP+自动化 | **10+** 触达渠道<br>抖音/小红书/TikTok/WhatsApp… | **45** 个智能体工具<br>ReAct 自主编排 | **0** 条数据出域<br>本地推理,零外网可跑 |
+| **94** 个业务模块<br>SCRM+AI+CDP+自动化 | **10+** 触达渠道<br>企业微信/飞书/TikTok/WhatsApp… | **45** 个智能体工具<br>ReAct 自主编排 | **0** 条数据出域<br>本地推理,零外网可跑 |
 
 ---
 
@@ -44,7 +44,7 @@
 
 **HiveMtk**("Hive"+"Marketing Toolkit")是一套**面向中文私域运营场景的开源 AI 营销系统**,把四件事在同一个仓库里做透:
 
-1. **多端社媒触达** —— 抖音/小红书/闲鱼/TikTok 网页私信经 Chrome 扩展桥接(正式),快手/京东/B站/微博为实验渠道,企微/公众号/Telegram/WhatsApp/飞书/钉钉/QQ/邮件/短信协议直连,统一收件箱
+1. **多端触达** —— 企业微信、飞书、Telegram、WhatsApp、TikTok、邮件、短信等渠道统一接入,多账号聚合到统一收件箱
 2. **ReAct 自主智能体** —— 感知 → 规划 → 调工具 → 反思,45 个原子工具自主组合,不是写死的 if-else 工作流
 3. **本地知识库 RAG** —— pgvector 1024 维混合检索 + bge-m3 + bge-reranker-v2-m3 精排
 4. **数据零出域** —— llama.cpp(Qwen2.5)+ TEI 本地推理栈,对话/知识库/向量化全程在客户内网完成
@@ -79,16 +79,13 @@
 
 | 渠道 | 触达 | 智能卡片 | 自动回复 | RAG 客服 | 支持等级与限制 |
 |------|------|---------|---------|---------|------|
-| 抖音 / 小红书 / 闲鱼 / TikTok(网页私信) | ✅ | ✅ | ✅ | ✅ | **正式**:Chrome 扩展桥接,你自己的登录态浏览器,无需无头浏览器;出站仅文本键入,媒体出站未实现 |
-| 快手(网页私信) | ✅ | ✅ | ✅ | ✅ | **实验性**:选择器未经真机校准(B8),不保证生产级正确率 |
-| 京东 / B站 / 微博(网页私信) | ✅ | — | ✅ | ✅ | **实验性**(2026-11 新增):协议链路与 fixture 可跑,选择器待真机校准 |
-| 个人微信 | — | — | — | — | **实验性**:服务端协议就绪,桌面伴生未交付(外部工程);与公众号是两个渠道 |
-| 微信公众号 | ✅ | — | ✅ | ✅ | **正式**(官方 API):入站 wechat / 出站 weixin;账号级验收记录未登记 |
 | 企业微信 | ✅ | — | ✅ | ✅ | **正式**(官方 API):应用消息+外部联系人;社群群发已实现,朋友圈未实现 |
-| Telegram | ✅ | — | ✅ | ✅ | **正式**(Bot API):群线索挖掘 + 主动 DM + 入群管控;真实收发未验证(凭证未配置) |
+| 飞书 | ✅ | ✅ | ✅ | ✅ | **正式**(官方 webhook/机器人):卡片转 interactive JSON;无账号级验收登记 |
+| TikTok(网页私信) | ✅ | ✅ | ✅ | ✅ | **正式**:Chrome 扩展桥接,你自己的登录态浏览器,无需无头浏览器;出站仅文本键入,媒体出站未实现 |
+| Telegram | ✅ | ✅ | ✅ | ✅ | **正式**(Bot API):群线索挖掘 + 主动 DM + 入群管控;真实收发未验证(凭证未配置) |
 | WhatsApp | ✅ | — | ✅ | ✅ | **正式**(Cloud API + 模板消息):真实发信未验证(生产凭证缺失,P-5) |
-| 飞书 / 钉钉 / QQ | ✅ | — | ✅ | ✅ | **正式**(实现完整):官方 webhook/机器人接入,无账号级验收登记 |
 | 邮件 / 短信 | ✅ | — | ✅ | — | **正式**(SMTP;阿里云/腾讯云/华为云),需后台配置 |
+| Slack / 自定义 webhook | ✅ | — | ✅ | ✅ | **正式**(webhook):Slack Events API 签名校验;自定义 JSON 契约 + HMAC 签名 |
 
 统一 CDP 客户视图,一份资料全渠道触达;统一收件箱,会话/工单/留言一处看完。渠道能力明细与 Telegram 五大获客能力,见 [docs/marketing-features/README.md](docs/marketing-features/README.md)。
 
@@ -257,7 +254,7 @@ hivemtk/                        # 用户端仓库
 |--------|---------|---------|
 | **AI 引擎层** | LLM 调度与降级 · ReAct Agent 推理闭环 · 工具集与护栏 · RAG 检索 · 知识库管线 · 拟人化 · 自学习闭环 · 多智能体 · 质量评测 | 7 场景路由 · 四级降级 · 45 原子工具 · 12 层装饰器 · 混合检索 RRF · Conformal 校准 |
 | **业务流程层** | 入站编排（9 步） · 销售回复生成管线（12 步） · 意图识别（级联） · SOP 流程引擎（19 节点） · 置信度与转人工 · 异议处理 | 13 粗粒度 / 27 细粒度意图 · 五信号置信度 · 六道否决链 · AB 分流 |
-| **渠道触达层** | 10+ 渠道接入 · 统一收件箱 · 批量群发 · 定时任务 · 消息撤回 · 平台专属卡片 · 短链追踪 · 活码 · 素材中心 | 抖音/小红书/闲鱼/TikTok/快手/京东/B站/微博/企微/公众号/Telegram/WhatsApp/邮件/短信 |
+| **渠道触达层** | 10+ 渠道接入 · 统一收件箱 · 批量群发 · 定时任务 · 消息撤回 · 平台专属卡片 · 短链追踪 · 活码 · 素材中心 | 企业微信/飞书/TikTok/Telegram/WhatsApp/Slack/邮件/短信 |
 | **客户数据层** | OneID 身份合并 · 客户 360 · 线索管理 · 标签与 RFM 分层 · 会话管理 · 黑名单 | 跨渠道身份归一 · 公海 · 客群圈选 · 行为事件 |
 | **系统管理层** | 用户/角色/权限 · 多语言界面（10 语种） · 审计日志 · 备份恢复 · 功能开关 · 监控 | `/health` `/healthz` `/readyz` · LLM 路由可视化配置 |
 
@@ -304,7 +301,7 @@ Made with ❤️ by HiveMtk Team
 
 ---
 
-<!-- SEO keywords (not rendered): 开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,抖音私信,小红书私信,闲鱼私信,TikTok 私信,企业微信 SCRM,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech -->
+<!-- SEO keywords (not rendered): 开源私域营销 AI 系统,SCRM,私域运营,AI 客服,智能客服,销售智能体,ReAct Agent,RAG 知识库,客户数据平台 CDP,营销自动化,多渠道触达,TikTok 私信,企业微信 SCRM,飞书营销,WhatsApp 营销,Telegram 营销,短信营销,邮件营销,私有化部署,数据不出域,本地大模型,LLM,pgvector,Go,Vue3,自托管,self-hosted,open source,marketing automation,ai agent,rag,chatbot,customer service,lead generation,martech -->
 
 <!-- 广告位 / Sponsored：IPWO 住宅代理。项目无融资、无付费墙，服务器与 API 账单由该广告位支撑。 -->
 <div align="center">

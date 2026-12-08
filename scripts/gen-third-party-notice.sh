@@ -1,21 +1,18 @@
 #!/bin/bash
 # 第三方依赖清单生成脚本（2026-08-15 M4-P1-O9，2026-08-15 P0-CI 增强）
 #
-# 扫描 user-server (Go) 和 user-web/bridge (npm) 的依赖，
-# 生成 THIRD_PARTY_LICENSES.md，包含依赖清单与许可证信息。
+# 扫描 user-server (Go) 的依赖，生成 THIRD_PARTY_LICENSES.md，
+# 包含依赖清单与许可证信息。
 #
-# 策略：
-#   - Go：优先 `go list -m all` 全量解析（需模块已在缓存 / go.sum），
-#         再从 $GOMODCACHE 中读取各模块 LICENSE 文件做启发式识别；
-#         网络不可用或模块未缓存时退化为解析 go.mod 直接依赖，许可证标记"待确认"。
-#   - npm：优先解析 package-lock.json 全量树，再从 node_modules 读取许可证；
-#         node_modules 缺失时仅列出包名+版本，许可证标记"待确认"。
+# 策略：优先 `go list -m all` 全量解析（需模块已在缓存 / go.sum），
+# 再从 $GOMODCACHE 中读取各模块 LICENSE 文件做启发式识别；
+# 网络不可用或模块未缓存时退化为解析 go.mod 直接依赖，许可证标记"待确认"。
 #
 # 用法：
 #   bash scripts/gen-third-party-notice.sh            # 生成/刷新 THIRD_PARTY_LICENSES.md
 #   bash scripts/gen-third-party-notice.sh --check    # 对账闸（O-1）：不落盘，校验
 #                                                     # THIRD_PARTY_LICENSES.md 是否覆盖当前
-#                                                     # go list -m all / bridge lock 的全部 依赖|版本
+#                                                     # go list -m all 的全部 依赖|版本
 #                                                     # 行；缺行/版本漂移即 exit 1。许可证列不入对账
 #                                                     # 口径（受本地模块缓存影响，非确定性）。
 
@@ -78,7 +75,6 @@ cat > "$OUTPUT" << 'EOF'
 | 类别 | 数量 | 许可证 |
 |------|------|--------|
 | Go 模块 | COUNT_GO | 主要是 MIT / BSD / Apache-2.0 |
-| npm 包 | COUNT_NPM | 主要是 MIT / Apache-2.0 |
 
 ## 1. Go 后端依赖（user-server）
 
@@ -165,81 +161,6 @@ echo "|------|------|--------|" >> "$OUTPUT"
 cat "$GO_TABLE" >> "$OUTPUT"
 COUNT_GO=$(cat "$GO_COUNT_FILE")
 
-# ---------- 3. npm 依赖 ----------
-cat >> "$OUTPUT" << 'EOF'
-
-## 2. Bridge 扩展依赖（user-web/bridge）
-
-EOF
-
-NPM_TABLE="$TMPDIR/npm.table"
-: > "$NPM_TABLE"
-NPM_COUNT_FILE="$TMPDIR/npm.count"
-echo 0 > "$NPM_COUNT_FILE"
-
-if [ -f user-web/bridge/package-lock.json ] && command -v node &>/dev/null; then
-    # 3.1 全量树：解析 package-lock.json + 从 node_modules 读取许可证
-    node -e '
-const fs = require("fs");
-const path = require("path");
-const lock = JSON.parse(fs.readFileSync("user-web/bridge/package-lock.json", "utf8"));
-const pkgs = lock.packages || {};
-const rows = [];
-for (const [name, meta] of Object.entries(pkgs)) {
-  if (name === "") continue;                       // 跳过根包
-  let lic = "待确认";
-  // O-1：安装根回退链——bridge 本地 node_modules 优先，回退 user-web 提升安装
-  // （bridge 无独立 node_modules，其 devDeps 实际装在 user-web/node_modules）
-  for (const root of ["user-web/bridge", "user-web"]) {
-    try {
-      const sub = JSON.parse(fs.readFileSync(path.join(root, name, "package.json"), "utf8"));
-      lic = sub.license || (sub.licenses && sub.licenses[0] && sub.licenses[0].type) || "待确认";
-      if (lic !== "待确认") break;
-    } catch (e) {}
-  }
-  // O-1 残余：双安装根都不在本地 → 从 npm registry 元数据取权威 license 字段。
-  // 每包一次 npm view（手动重生成时才付网络成本；--check 与 CI 不走本路径）。
-  if (lic === "待确认" && meta.version && meta.version !== "-") {
-    try {
-      const out = require("child_process").execSync(
-        `npm view "${name.replace(/^node_modules\//, "")}@${meta.version}" license --json`,
-        { timeout: 20000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-      );
-      const v = JSON.parse(out);
-      if (typeof v === "string" && v) lic = v;
-      else if (Array.isArray(v) && v.length) lic = v.join(",");
-    } catch (e) {}
-  }
-  rows.push(`| ${name} | ${meta.version || "-"} | ${lic} |`);
-}
-process.stdout.write(rows.join("\n") + (rows.length ? "\n" : ""));
-' > "$NPM_TABLE" 2>/dev/null || true
-    COUNT_NPM=$(wc -l < "$NPM_TABLE" | tr -d ' ')
-    echo "$COUNT_NPM" > "$NPM_COUNT_FILE"
-fi
-
-# 3.2 退化方案：解析 package.json 直接依赖
-if [ ! -s "$NPM_TABLE" ] && [ -f user-web/bridge/package.json ]; then
-    echo "> ⚠️ package-lock.json / node 不可用，已退化为 package.json 直接依赖清单。" >> "$NPM_TABLE"
-    node -e '
-const fs = require("fs");
-const pkg = JSON.parse(fs.readFileSync("user-web/bridge/package.json", "utf8"));
-const deps = {...(pkg.dependencies||{}), ...(pkg.devDependencies||{})};
-for (const [name, ver] of Object.entries(deps)) {
-  console.log(`| ${name} | ${ver} | 待确认 |`);
-}
-' >> "$NPM_TABLE" 2>/dev/null || echo "| (node 不可用) | - | - |" >> "$NPM_TABLE"
-    COUNT_NPM=$(wc -l < "$NPM_TABLE" | tr -d ' ')
-    echo "$COUNT_NPM" > "$NPM_COUNT_FILE"
-fi
-COUNT_NPM=$(cat "$NPM_COUNT_FILE")
-
-echo "### 2.1 依赖清单" >> "$OUTPUT"
-echo "" >> "$OUTPUT"
-echo "| 包 | 版本 | 许可证 |" >> "$OUTPUT"
-echo "|----|------|--------|" >> "$OUTPUT"
-cat "$NPM_TABLE" >> "$OUTPUT"
-
 # ---------- 4. 手动确认的核心依赖许可证 ----------
 cat >> "$OUTPUT" << 'EOF'
 
@@ -265,16 +186,6 @@ cat >> "$OUTPUT" << 'EOF'
 | gorm.io/gorm | MIT | ORM |
 | gorm.io/driver/postgres | MIT | GORM PG 驱动 |
 
-### 3.2 Bridge 扩展
-
-| 包 | 许可证 | 用途 |
-|----|--------|------|
-| esbuild | MIT | 打包器（scripts/build.mjs） |
-| eslint / @eslint/js | MIT | 代码规范 |
-| vitest / vite | MIT | 测试 / 构建工具 |
-| jsdom | MIT | 测试 DOM 模拟 |
-| globals | MIT | ESLint 全局变量定义 |
-
 ## 4. 许可证合规承诺
 
 - 所有直接依赖均为 **MIT / BSD / Apache-2.0 / ISC** 等宽松许可证
@@ -289,10 +200,6 @@ cat >> "$OUTPUT" << 'EOF'
 cd user-server
 go install github.com/google/go-licenses@latest
 go-licenses check ./... --allowed_licenses=MIT,BSD,Apache-2.0,ISC,MPL-2.0
-
-# npm 依赖许可证检查
-cd user-web/bridge
-npx license-checker --production --onlyAllow="MIT;BSD;Apache-2.0;ISC;MPL-2.0"
 ```
 
 ## 6. 更新流程
@@ -307,7 +214,6 @@ EOF
 # ---------- 5. 替换占位符 ----------
 sed -i '' "s/PLACEHOLDER_DATE/$(date +%Y-%m-%d)/" "$OUTPUT" 2>/dev/null || sed -i "s/PLACEHOLDER_DATE/$(date +%Y-%m-%d)/" "$OUTPUT"
 sed -i '' "s/COUNT_GO/$COUNT_GO/" "$OUTPUT" 2>/dev/null || sed -i "s/COUNT_GO/$COUNT_GO/" "$OUTPUT"
-sed -i '' "s/COUNT_NPM/$COUNT_NPM/" "$OUTPUT" 2>/dev/null || sed -i "s/COUNT_NPM/$COUNT_NPM/" "$OUTPUT"
 
 # ---------- 6. 对账闸（--check，O-1）----------
 # 只对「依赖名|版本」行对账（许可证列受本地模块缓存影响，非确定性，不入口径）。
@@ -337,4 +243,3 @@ fi
 
 echo "✅ 已生成: $OUTPUT"
 echo "📊 Go 模块数: $COUNT_GO"
-echo "📊 npm 包数: $COUNT_NPM"

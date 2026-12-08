@@ -24,7 +24,7 @@
 - **微信 / QQ（`--mode api`）**：没有公开的"给个人发消息"接口，用本脚本模拟客户端消费，
   走完整三段协议验证服务端链路。
 - **抖音 / 小红书（`--mode browser`）**：真实下发必须在**已登录的浏览器页面里操作 DOM**
-  （输入框注入 + 点发送，见 `user-web/bridge/src/channels/douyin.js`、`xhs.js`）。
+  （输入框注入 + 点发送，见 `../hivemtk-bridge/src/channels/`）。
   本脚本负责认领并输出待发清单，**不做提交与回执** —— 没真发出去就标 delivered 是造假。
 
 ## 用法

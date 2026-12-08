@@ -5,8 +5,8 @@
   `sbom.yml` 从接入起一直在跑，也一直在绿——但它的绿只说明「三个 syft 命令的退出码是 0」。
   这中间有太多可以「成功地产出一个没用的东西」的形态：
     · syft 换成 `table` 格式 ⇒ 产物是纯文本，下游把它当 SPDX 解析时才炸（而那时已经没有 CI 了）；
-    · 三份 scan 里有一份 `working-directory` 写错，实际扫了整个仓 ⇒ 三份产物内容雷同，
-      「bridge 的 SBOM」名不副实，而退出码依然是 0；
+    · 两份 scan 里有一份 `working-directory` 写错，实际扫了整个仓 ⇒ 两份产物内容雷同，
+      「分域 SBOM」名不副实，而退出码依然是 0；
     · 生成路径和上传路径不一致（改名只改一处）⇒ 产物躺在 runner 上，artifact 里没有它，
       下一次有人真去取 SBOM 才发现——而 SBOM 的用途恰恰是「出了事的时候」；
     · syft 一条依赖都没解析出来（目录空、图案没匹配上）⇒ SPDX 结构合法、零 package，
@@ -19,7 +19,7 @@
   工作流段：
    A. 期望的产物清单（`EXPECTED`）逐份必须有一个 syft 步骤真的生成它 ⇒ `MISSING_ARTIFACT`；
    B. 每个 syft 步骤必须显式声明 `working-directory` ⇒ `NO_WORKDIR`
-      （不写＝在仓根扫，三份「分域」SBOM 实际是同一坨全仓快照）；
+      （不写＝在仓根扫，两份「分域」SBOM 实际是同一坨全仓快照）；
    C. 每步只许一条 `spdx-json` 输出 ⇒ `DUPLICATE_SCAN`（OPT-CI-02 那一批一模一样的两行）；
    D. 输出格式必须是 `spdx-json` ⇒ `NOT_SPDX`（`syft-json`/`table` 不是 SPDX，下游解析不了）；
    E. 输出路径不得落在被扫描目录内 ⇒ `OUTPUT_INSIDE_SCOPE`
@@ -41,7 +41,7 @@
       （这条才真正回答「这份 SBOM 是不是本仓的」；A/L 只回答「有个文件」）；
    O. 产物大小 < 1KB ⇒ `SUSPICIOUS_SIZE`（结构合法但近似空壳的常见形态）。
    P. 清单读得到但**直接依赖为空**且不在零依赖白名单里 ⇒ `EMPTY_DEPS`
-      （bridge 空掉合法；别的清单空掉 = 依赖被清空/清单被顶掉，SBOM 覆盖不到任何东西）。
+      （清单空掉 = 依赖被清空/清单被顶掉，SBOM 覆盖不到任何东西）。
 
 口径边界（把"没数到"写成"没数到"）：
   - **只对账直接依赖**：`go.mod` 不带 `// indirect` 的行、`package.json` 的 `dependencies`。
@@ -91,7 +91,6 @@ WORKFLOW_REL = Path(".github") / "workflows" / "sbom.yml"
 # 不能证明「该有的都在」——删掉整段 bridge 扫描它也会绿。
 EXPECTED: list[tuple[str, str, str]] = [
     ("sbom-go.spdx.json", "user-server", "user-server/go.mod"),
-    ("sbom-bridge.spdx.json", "user-web/bridge", "user-web/bridge/package.json"),
     ("sbom-frontend.spdx.json", "user-web", "user-web/package.json"),
 ]
 
@@ -101,10 +100,9 @@ RELEASE_USES = re.compile(r"(action-gh-release|actions/create-release|softprops/
 MIN_ARTIFACT_BYTES = 1024
 
 # 允许「零直接依赖」的清单（manifest 读得到、dependencies 为空是合法形状）。
-# 只有 bridge 这一个：纯 Manifest V3 扩展，运行时零依赖，devDeps 只服务构建/测试。
-# 别的清单（user-web/package.json、user-server/go.mod）空掉是**回归**——有人把依赖
-# 清空了或清单被顶掉了，SBOM 从此覆盖不到任何东西，必须红而不是当合法形状放过。
-ZERO_DEP_MANIFESTS = {"user-web/bridge/package.json"}
+# user-web/package.json 与 user-server/go.mod 空掉是**回归**——有人把依赖清空了或
+# 清单被顶掉了，SBOM 从此覆盖不到任何东西，必须红而不是当合法形状放过。
+ZERO_DEP_MANIFESTS: set[str] = set()
 
 
 class Finding:
@@ -239,7 +237,7 @@ def check_workflow(doc: dict) -> tuple[list[Finding], dict[str, int]]:
         if fname not in generated:
             findings.append(Finding(
                 "MISSING_ARTIFACT", f"{fname}: 工作流里没有任何 syft 步骤生成它 —— "
-                                    f"期望的三份产物（go / bridge / frontend）缺一份就不算交付"))
+                                    f"期望的两份产物（go / frontend）缺一份就不算交付"))
 
     uploaded: dict[str, str] = {}
     for up in ups:
@@ -330,8 +328,7 @@ def manifest_deps(path: Path) -> list[str] | None:
     """清单里的**直接依赖**名。go.mod 不带 `// indirect`；package.json 只取 dependencies。
 
     返回 None 表示**清单读不到**（文件没了/JSON 坏了）——那与「读到但为空」是两种
-    判据：前者红（`MISSING_FILE`），后者是合法形状（bridge 的纯 MV3 扩展运行时
-    零依赖），由调用方打印说明后跳过对账。
+    判据：前者红（`MISSING_FILE`），后者由调用方打印说明后跳过对账。
     """
     if not path.is_file():
         return None
@@ -416,8 +413,7 @@ def check_artifacts(root: Path) -> tuple[list[Finding], dict[str, int]]:
             continue
         if not deps:
             if manifest_rel in ZERO_DEP_MANIFESTS:
-                # 合法形状：bridge 的纯 MV3 扩展运行时零依赖（devDeps 只服务构建/测试）。
-                # 什么都不判，但要打印出来：空清单的「覆盖」是空洞真，读数不能把它
+                # 白名单内的清单为空是合法形状；仍打印出来，避免把空洞真当成对账通过。
                 # 假装成对账过了。
                 print(f"  note: {fname}: 清单 {manifest_rel} 无直接依赖（dependencies 为空），"
                       f"跳过依赖对账；产物含 {len(pkgs)} 个包（devDeps/传递依赖只打印不判）")
@@ -425,7 +421,7 @@ def check_artifacts(root: Path) -> tuple[list[Finding], dict[str, int]]:
             # 白名单之外的清单空掉 = 回归：从前有直接依赖、现在没有了，SBOM 覆盖不到任何东西。
             findings.append(Finding(
                 "EMPTY_DEPS", f"{fname}: 清单 {manifest_rel} 读得到但 dependencies 为空 —— "
-                              f"bridge 空掉是合法（运行时零依赖），别的清单空掉说明直接依赖被清空或清单被顶掉"))
+                              f"清单空掉说明直接依赖被清空或清单被顶掉"))
             continue
         stats["deps_checked"] += len(deps)
         have = sbom_names(doc)
@@ -465,10 +461,6 @@ jobs:
         working-directory: user-server
         run: |
           syft scan dir:. -o spdx-json=../sbom-go.spdx.json
-      - name: Generate SBOM (SPDX, Bridge)
-        working-directory: user-web/bridge
-        run: |
-          syft scan dir:. -o spdx-json=../../sbom-bridge.spdx.json
       - name: Generate SBOM (SPDX, Frontend)
         working-directory: user-web
         run: |
@@ -479,7 +471,6 @@ jobs:
           name: sbom
           path: |
             sbom-go.spdx.json
-            sbom-bridge.spdx.json
             sbom-frontend.spdx.json
           retention-days: 90
 """
@@ -498,10 +489,10 @@ def self_check() -> int:
     def steps(doc) -> list[dict]:
         return doc["jobs"]["sbom"]["steps"]
 
-    # 1 极性对：干净工作流一条都不红，且三份产物都被数到
+    # 1 极性对：干净工作流一条都不红，且两份产物都被数到
     codes, stats = wf()
-    controls.append(("干净工作流 ⇒ 零 findings，且数到 3 份产物",
-                     not codes and stats["artifacts"] == 3))
+    controls.append(("干净工作流 ⇒ 零 findings，且数到 2 份产物",
+                     not codes and stats["artifacts"] == 2))
     # 2 working-directory 缺失
     codes, _ = wf(lambda d: steps(d)[1].pop("working-directory"))
     controls.append(("syft 步骤缺 working-directory ⇒ NO_WORKDIR", "NO_WORKDIR" in codes))
@@ -510,28 +501,28 @@ def self_check() -> int:
         "run", "syft scan dir:. -o spdx-json=../a.json\nsyft scan dir:. -o spdx-json=../b.json\n"))
     controls.append(("一步两条 syft ⇒ DUPLICATE_SCAN", "DUPLICATE_SCAN" in codes))
     # 4 产物没被上传
-    codes, _ = wf(lambda d: steps(d)[4]["with"].__setitem__("path", "sbom-go.spdx.json\nsbom-bridge.spdx.json\n"))
+    codes, _ = wf(lambda d: steps(d)[3]["with"].__setitem__("path", "sbom-go.spdx.json\n"))
     controls.append(("产出了但没上传 ⇒ ORPHAN_ARTIFACT", "ORPHAN_ARTIFACT" in codes))
     # 5 上传了没生成
-    codes, _ = wf(lambda d: steps(d)[4]["with"].__setitem__(
-        "path", "sbom-go.spdx.json\nsbom-bridge.spdx.json\nsbom-frontend.spdx.json\nsbom-extra.json\n"))
+    codes, _ = wf(lambda d: steps(d)[3]["with"].__setitem__(
+        "path", "sbom-go.spdx.json\nsbom-frontend.spdx.json\nsbom-extra.json\n"))
     controls.append(("上传了不存在的产物 ⇒ GHOST_UPLOAD", "GHOST_UPLOAD" in codes))
     # 6 产物落在被扫描目录内
     codes, _ = wf(lambda d: steps(d)[1].__setitem__(
         "run", "syft scan dir:. -o spdx-json=./sbom-go.spdx.json\n"))
     controls.append(("输出落在扫描目录内 ⇒ OUTPUT_INSIDE_SCOPE", "OUTPUT_INSIDE_SCOPE" in codes))
     # 7 缺 retention
-    codes, _ = wf(lambda d: steps(d)[4]["with"].pop("retention-days"))
+    codes, _ = wf(lambda d: steps(d)[3]["with"].pop("retention-days"))
     controls.append(("upload 缺 retention-days ⇒ NO_RETENTION", "NO_RETENTION" in codes))
     # 8 格式不是 SPDX
     codes, _ = wf(lambda d: steps(d)[1].__setitem__("run", "syft scan dir:. -o table=../sbom-go.spdx.json\n"))
     controls.append(("输出 table 格式 ⇒ NOT_SPDX", "NOT_SPDX" in codes))
-    # 9 少一整份产物（删掉 bridge 扫描与上传行）——「该有的都在」不是「生成=上传」
-    def _drop_bridge(d):
+    # 9 少一整份产物（删掉 frontend 扫描与上传行）——「该有的都在」不是「生成=上传」
+    def _drop_frontend(d):
         st = steps(d)
         del st[2]
-        st[3]["with"]["path"] = "sbom-go.spdx.json\nsbom-frontend.spdx.json\n"
-    codes, _ = wf(_drop_bridge)
+        st[2]["with"]["path"] = "sbom-go.spdx.json\n"
+    codes, _ = wf(_drop_frontend)
     controls.append(("少一份期望产物 ⇒ MISSING_ARTIFACT", "MISSING_ARTIFACT" in codes))
     # 10 只读权限下挂 gh-release
     codes, _ = wf(lambda d: steps(d).append(
@@ -551,7 +542,7 @@ def self_check() -> int:
                         empty: bool = False, empty_deps: str = ""):
         root = Path(tempfile.mkdtemp())
         (root / "user-server").mkdir(parents=True, exist_ok=True)
-        (root / "user-web" / "bridge").mkdir(parents=True, exist_ok=True)
+        (root / "user-web").mkdir(parents=True, exist_ok=True)
         (root / "user-server" / "go.mod").write_text(
             "module hivemtk-user\n\ngo 1.26.0\n\nrequire (\n" +
             "".join(f"\t{n} v1.0.0\n" for n in go_names) +
@@ -559,14 +550,9 @@ def self_check() -> int:
         (root / "user-web" / "package.json").write_text(
             json.dumps({"devDependencies": {"vite": "^8.0.0"}} if empty_deps == "frontend"
                        else {"dependencies": {"vue": "^3.5.0"}}), encoding="utf-8")
-        (root / "user-web" / "bridge" / "package.json").write_text(
-            json.dumps({"devDependencies": {"esbuild": "^0.28.0"}} if empty_deps == "bridge"
-                       else {"dependencies": {"webextension-polyfill": "^0.12.0"}}), encoding="utf-8")
         for fname, scope, _m in EXPECTED:
             if scope == "user-server":
                 names = go_names
-            elif scope == "user-web/bridge":
-                names = [] if empty_deps == "bridge" else ["webextension-polyfill"]
             else:
                 names = [] if empty_deps == "frontend" else ["vue"]
             packages = [] if empty else [
@@ -588,20 +574,17 @@ def self_check() -> int:
     # 12 产物覆盖全部直接依赖 ⇒ 零 findings（极性对）
     codes, stats = artifact_checks(["github.com/gin-gonic/gin", "gorm.io/gorm"])
     controls.append(("产物覆盖全部直接依赖 ⇒ 零 findings（间接依赖不参与）",
-                     not codes and stats["deps_checked"] == 4))
+                     not codes and stats["deps_checked"] == 3))
     # 13 少一个直接依赖 ⇒ MISSING_DEP（这条是本门存在的理由）
     root = Path(tempfile.mkdtemp())
     (root / "user-server").mkdir(parents=True, exist_ok=True)
-    (root / "user-web" / "bridge").mkdir(parents=True, exist_ok=True)
+    (root / "user-web").mkdir(parents=True, exist_ok=True)
     (root / "user-server" / "go.mod").write_text(
         "module m\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.12.0\n\tgithub.com/absent/dep v1.0.0\n)\n",
         encoding="utf-8")
     (root / "user-web" / "package.json").write_text(json.dumps({"dependencies": {"vue": "^3.5.0"}}), encoding="utf-8")
-    (root / "user-web" / "bridge" / "package.json").write_text(
-        json.dumps({"dependencies": {"webextension-polyfill": "^0.12.0"}}), encoding="utf-8")
     for fname, scope, _m in EXPECTED:
-        names = (["github.com/gin-gonic/gin"] if scope == "user-server"
-                 else ["webextension-polyfill"] if scope == "user-web/bridge" else ["vue"])
+        names = ["github.com/gin-gonic/gin"] if scope == "user-server" else ["vue"]
         pkgs = [{"name": n, "SPDXID": f"SPDXRef-{i}"} for i, n in enumerate(names)]
         pkgs += [{"name": f"pad-{i}", "SPDXID": f"SPDXRef-p{i}"} for i in range(5)]
         body = json.dumps({"spdxVersion": "SPDX-2.3", "packages": pkgs})
@@ -619,23 +602,17 @@ def self_check() -> int:
     # 16 产物缺失 ⇒ MISSING_FILE
     root = Path(tempfile.mkdtemp())
     findings, _ = check_artifacts(root)
-    controls.append(("三份产物都不在 ⇒ MISSING_FILE", "MISSING_FILE" in {f.code for f in findings}))
-    # 17 清单读得到但 dependencies 为空、且在零依赖白名单（bridge）⇒ note 跳过，不判红（极性对）
-    codes, stats = artifact_checks(["github.com/gin-gonic/gin", "gorm.io/gorm"], empty_deps="bridge")
-    controls.append(("bridge 清单零直接依赖 ⇒ 合法形状 note 跳过（不红），go+frontend 仍对账",
-                     not codes and stats["deps_checked"] == 3))
-    # 18 白名单之外的清单空掉（frontend）⇒ EMPTY_DEPS（从前有依赖、现在没有 = 回归）
+    controls.append(("两份产物都不在 ⇒ MISSING_FILE", "MISSING_FILE" in {f.code for f in findings}))
+    # 17 清单空掉（frontend）⇒ EMPTY_DEPS（从前有依赖、现在没有 = 回归）
     codes, _ = artifact_checks(["github.com/gin-gonic/gin"], empty_deps="frontend")
     controls.append(("frontend 清单 dependencies 为空 ⇒ EMPTY_DEPS", "EMPTY_DEPS" in codes))
-    # 19 清单文件缺失而产物还在 ⇒ MISSING_FILE（None 分支：清单没了 ≠ 零依赖）
+    # 18 清单文件缺失而产物还在 ⇒ MISSING_FILE（None 分支：清单没了 ≠ 零依赖）
     root = Path(tempfile.mkdtemp())
     (root / "user-server").mkdir(parents=True, exist_ok=True)
-    (root / "user-web" / "bridge").mkdir(parents=True, exist_ok=True)
+    (root / "user-web").mkdir(parents=True, exist_ok=True)
     (root / "user-web" / "package.json").write_text(json.dumps({"dependencies": {"vue": "^3.5.0"}}), encoding="utf-8")
-    (root / "user-web" / "bridge" / "package.json").write_text(
-        json.dumps({"dependencies": {"webextension-polyfill": "^0.12.0"}}), encoding="utf-8")
     for fname, scope, _m in EXPECTED:
-        names = ["webextension-polyfill"] if scope == "user-web/bridge" else ["vue"]
+        names = ["vue"] if scope == "user-web" else ["github.com/gin-gonic/gin"]
         pkgs = [{"name": n, "SPDXID": f"SPDXRef-{i}"} for i, n in enumerate(names)]
         pkgs += [{"name": f"pad-{i}", "SPDXID": f"SPDXRef-p{i}"} for i in range(5)]
         body = json.dumps({"spdxVersion": "SPDX-2.3", "packages": pkgs})
@@ -683,7 +660,7 @@ def main() -> int:
                 print(f)
             print("❌ 工作流段未通过")
         else:
-            print("✅ 工作流段通过：三份产物都被生成、都被上传，格式/作用域/权限一致")
+            print("✅ 工作流段通过：两份产物都被生成、都被上传，格式/作用域/权限一致")
     if args.dir is not None:
         findings, stats = check_artifacts(Path(args.dir).resolve())
         print(f"产物目录 {args.dir}: 文件 {stats['files']} 份 / 包 {stats['packages']} 个 / "

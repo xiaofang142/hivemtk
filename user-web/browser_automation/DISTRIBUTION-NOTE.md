@@ -46,7 +46,7 @@
    中的 `key` 用于固定扩展 ID，重打包分发前应替换为自己的并同步更新 Native
    Messaging host 的 allowed_origins。
 
-## 关联：HiveBridge 扩展（user-web/bridge）的 `host_permissions` 说明
+## 关联：HiveBridge 扩展（私有仓 `hivemtk-bridge`）的 `host_permissions` 说明
 
 HiveBridge（私信桥接扩展）的 host_permissions 含 `http(s)://*/*`、`ws(s)://*/*` 通配，
 用途是**serverUrl 用户自配**：

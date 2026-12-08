@@ -1,6 +1,6 @@
 ---
 name: "hivemtk-release"
-description: "Publishes HiveMtk changes: chain A deploys the Go API to production, chain B builds+installs+reloads the Chrome bridge extension, chain C uploads the extension zip to the platform. Invoke whenever changes are finished and need to ship — 发布线上/部署/上线/发版, 更新扩展/装进Chrome/重载扩展, 上传安装包/上链平台, release/deploy/publish/ship, or after any change under user-server/ or user-web/bridge/, or when asking how this repo gets changes to users. NOT for pure SPA edits under user-web/src/** (管理端前端，不属于本 skill)."
+description: "Publishes HiveMtk changes: chain A deploys the Go API to production, chain B builds+installs+reloads the Chrome bridge extension, chain C uploads the extension zip to the platform. Invoke whenever changes are finished and need to ship — 发布线上/部署/上线/发版, 更新扩展/装进Chrome/重载扩展, 上传安装包/上链平台, release/deploy/publish/ship, or after any change under user-server/ or the sibling private hivemtk-bridge repo, or when asking how this repo gets changes to users. NOT for pure SPA edits under user-web/src/** (管理端前端，不属于本 skill)."
 ---
 
 # HiveMtk 发布链（链 A API 上线 / 链 B 谷歌扩展 / 链 C 平台上链）
@@ -21,13 +21,13 @@ while [ "$APP" != "/" ] && [ ! -f "$APP/deploy/deploy-api.sh" ]; do APP=$(dirnam
 echo "主代码目录: $APP"
 ```
 
-后续所有命令都基于 `$APP`（Go 在 `$APP/user-server/`，扩展在 `$APP/user-web/bridge/`），
+后续所有命令都基于 `$APP`（Go 在 `$APP/user-server/`，扩展在同级私有仓 `$APP/../hivemtk-bridge/`），
 这样在任何编辑器、任何子目录、任何克隆位置都能跑。
 
 ## 1. 铁律（用户 2026-11-13 定，违反即返工）
 
 1. **设计了 API 就发布线上**（改完 `user-server/**` 必须走链 A）。
-2. **设计了 bridge 就更新谷歌扩展**（改完 `user-web/bridge/**` 必须走链 B）。
+2. **设计了 bridge 就更新谷歌扩展**（改完私有扩展仓 `../hivemtk-bridge/**` 必须走链 B）。
 3. 三条链**互不替代**；链 C 是链 B 的延伸（让租户也能下载到）。
 
 ## 2. 固定流程（SOP）——先判改动范围，再选场景
@@ -44,10 +44,10 @@ cd "$APP"
 收尾：更新 `docs/operations/PROD_TOPOLOGY_CHANGES.md` 台账 → commit + push 双远端
 （`gitee-upstream` + `upstream`）。
 
-### 场景 2：只改了扩展（`user-web/bridge/**`）
+### 场景 2：只改了扩展（私有仓 `hivemtk-bridge/**`）
 
 ```bash
-cd "$APP/user-web/bridge"
+cd "$APP/../hivemtk-bridge"
 # ① 三处必须同版本：package.json、manifest.json、scripts/release.mjs 的 CHANGELOGS
 BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload
 node scripts/install-extension.mjs --zip release/hivebridge-<新版本>.zip   # 可选：租户安装链复核
@@ -57,7 +57,7 @@ node scripts/install-extension.mjs --zip release/hivebridge-<新版本>.zip   # 
 
 ```bash
 cd "$APP" && ./deploy/deploy-api.sh                                          # 链 A
-cd "$APP/user-web/bridge"
+cd "$APP/../hivemtk-bridge"
 BRIDGE_ONLINE_SERVER=https://workapi.xapptool.cn npm run publish -- --reload # 链 B
 node scripts/upload-platform-asset.mjs                                       # 链 C
 cd "$APP" && git add -A && git commit -m "build: <一句话说明本轮发版内容>" \
@@ -131,7 +131,7 @@ isolated Space 的不可见窗口，System Events 拿不到按钮坐标）；Tar
 
 人工一次性三步：`chrome://extensions/` → 开「开发者模式」→ 点「加载未打包的扩展程序」→ 选上面目录 → 「打开」。
 目录名里的 `1.0.2` 是历史误导命名，**实际内容就是当前版本**（以目录内 `manifest.json` 的 `version` 为准）。
-新发行产物：`user-web/bridge/release/hivebridge-<版本>.zip`。此后所有版本更新回到全自动。
+新发行产物：`../hivemtk-bridge/release/hivebridge-<版本>.zip`。此后所有版本更新回到全自动。
 
 ## 6. 深度文档与源码
 
@@ -140,8 +140,8 @@ isolated Space 的不可见窗口，System Events 拿不到按钮坐标）；Tar
   只改部署副本不改权威源 = 下次安装被覆盖，视为违规。
 - 权威文档（含全部历史证据与拓扑台账）：
   `$APP/docs/operations/RELEASE-PIPELINE.md`、`$APP/docs/operations/PROD_TOPOLOGY_CHANGES.md`
-- 执行器源码：`$APP/deploy/deploy-api.sh`、`$APP/user-web/bridge/scripts/{publish,install-extension,upload-platform-asset}.mjs`、
-  `$APP/user-web/bridge/scripts/lib/{ego-browser,platform-asset}.mjs`
+- 执行器源码：`$APP/deploy/deploy-api.sh`、`$APP/../hivemtk-bridge/scripts/{publish,install-extension,upload-platform-asset}.mjs`、
+  `$APP/../hivemtk-bridge/scripts/lib/{ego-browser,platform-asset}.mjs`
 - 服务侧下载链：`$APP/user-server/internal/service/bridge_extension.go`（含 purchase 门与选最新版本的单测）
 
 ## 7. 常见误触发与边界
