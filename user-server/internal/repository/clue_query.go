@@ -37,9 +37,13 @@ func applyClueQuery(ctx context.Context, db *gorm.DB, q ClueQuery) *gorm.DB {
 	tx := db.Where("tenant_id = ?", tenant.WriteTenantID(ctx))
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		like := "%" + utils.EscapeLike(kw) + "%"
+		// ID 必须进匹配列：线索通知的「查看详情」短链落到 /clue/list?clue_id=…，
+		// 列表页拿这个 ID 回查。此前只匹配 name/account/city/address/owner_account，
+		// 按 UUID 搜必然 0 行 —— 点了通知里的链接只会看到「未找到该线索」。
+		// 用等值而不是 LIKE：ID 是主键，等值走索引，也不会把前缀相同的别条线索带出来。
 		tx = tx.Where(
-			"(name ILIKE ? ESCAPE '\\' OR account ILIKE ? ESCAPE '\\' OR city ILIKE ? ESCAPE '\\' OR address ILIKE ? ESCAPE '\\' OR COALESCE(owner_account,'') ILIKE ? ESCAPE '\\')",
-			like, like, like, like, like,
+			"(id = ? OR name ILIKE ? ESCAPE '\\' OR account ILIKE ? ESCAPE '\\' OR city ILIKE ? ESCAPE '\\' OR address ILIKE ? ESCAPE '\\' OR COALESCE(owner_account,'') ILIKE ? ESCAPE '\\')",
+			kw, like, like, like, like, like,
 		)
 	}
 	if q.Type != nil {
