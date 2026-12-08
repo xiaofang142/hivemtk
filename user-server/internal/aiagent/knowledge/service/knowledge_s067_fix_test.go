@@ -201,6 +201,14 @@ func (f *ctxGateDocumentStore) DeleteWithChunks(context.Context, uint) (*knowled
 	return f.doc, nil
 }
 
+func (f *ctxGateDocumentStore) ListStaleProcessingIDs(context.Context, time.Time, uint, int) ([]uint, error) {
+	return nil, nil
+}
+
+func (f *ctxGateDocumentStore) FailStaleProcessing(context.Context, uint, time.Time, string) (bool, error) {
+	return false, nil
+}
+
 // TestMarkDocumentFailed_WritesTerminalStatusWithFreshContext 修前 markDocumentFailed
 // 沿用 async.RunWithTimeout 的 ctx：15 分钟截止时间一到，UPDATE 被拒绝，只剩一条
 // error 日志，文档永久停在 processing（kb_documents 没有重试 worker）。

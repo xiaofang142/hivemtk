@@ -463,10 +463,12 @@ func setupSOPRoutes(auth *gin.RouterGroup, db *gorm.DB) {
 	kbCtrl.RegisterRoutes(auth)
 
 	// T4 知识库冷启动：网站爬取 + QA 自动拆分（设计文档 docs/architecture/design/T4-kb-coldstart.md）
-	crawlerSvc := knowledgeservice.NewCrawlerService(knowledgeservice.NewKnowledgeBaseServiceWithDocs(kbrepo.NewKBDocumentRepository(db)))
+	kbDocumentSvc := knowledgeservice.NewKnowledgeBaseServiceWithDocs(kbrepo.NewKBDocumentRepository(db))
+	crawlerSvc := knowledgeservice.NewCrawlerService(kbDocumentSvc)
 	qaSplitSvc := knowledgeservice.NewQASplitService(knowledgeservice.NewGatewayLLMClient())
 	crawlerSvc.SetQASplitService(qaSplitSvc)
 	cron.RegisterKBCrawlerTask(crawlerSvc)
+	cron.RegisterKBStaleProcessingSweepTask(kbDocumentSvc)
 	knowledgectrl.NewKBCrawlerController(crawlerSvc, qaSplitSvc).RegisterRoutes(auth)
 
 	bindCtrl := controller.NewAgentKBBindingController(service.NewAgentKBBindingService())

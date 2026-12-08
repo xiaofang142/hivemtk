@@ -9,6 +9,7 @@ import (
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	"hivemtk-user/internal/etl"
 	"os"
+	"time"
 )
 
 // KnowledgeBaseService 知识库服务
@@ -34,6 +35,8 @@ type kbDocumentStore interface {
 	List(context.Context, int, int) ([]*model.KBDocument, int64, error)
 	UpdateStatusFields(context.Context, uint, map[string]any) error
 	DeleteWithChunks(context.Context, uint) (*model.KBDocument, error)
+	ListStaleProcessingIDs(context.Context, time.Time, uint, int) ([]uint, error)
+	FailStaleProcessing(context.Context, uint, time.Time, string) (bool, error)
 }
 
 // NewKnowledgeBaseService 创建知识库服务

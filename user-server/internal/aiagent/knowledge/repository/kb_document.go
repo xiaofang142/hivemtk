@@ -109,6 +109,34 @@ func (r *KBDocumentRepository) List(ctx context.Context, page, pageSize int) ([]
 	return docs, total, nil
 }
 
+func (r *KBDocumentRepository) ListStaleProcessingIDs(ctx context.Context, cutoff time.Time, afterID uint, limit int) ([]uint, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	ids := make([]uint, 0, limit)
+	err := r.db.WithContext(ctx).Model(&model.KBDocument{}).
+		Where("status = ? AND updated_at < ? AND id > ?", model.KBDocumentStatusProcessing, cutoff, afterID).
+		Order("id ASC").Limit(limit).Pluck("id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func (r *KBDocumentRepository) FailStaleProcessing(ctx context.Context, id uint, cutoff time.Time, errMsg string) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.KBDocument{}).
+		Where("id = ? AND status = ? AND updated_at < ?", id, model.KBDocumentStatusProcessing, cutoff).
+		Updates(map[string]any{
+			"status":     model.KBDocumentStatusFailed,
+			"error_msg":  errMsg,
+			"updated_at": time.Now(),
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
 // UpdateStatusFields 更新文档状态字段
 func (r *KBDocumentRepository) UpdateStatusFields(ctx context.Context, id uint, fields map[string]any) error {
 	if fields == nil {

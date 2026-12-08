@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	knowledgeModel "hivemtk-user/internal/aiagent/knowledge/model"
 	"hivemtk-user/internal/aiagent/llm"
@@ -70,6 +71,14 @@ func (f *fa12DocumentStore) UpdateStatusFields(ctx context.Context, _ uint, fiel
 func (f *fa12DocumentStore) DeleteWithChunks(ctx context.Context, id uint) (*knowledgeModel.KBDocument, error) {
 	f.deleteCtx, f.deleteID = ctx, id
 	return f.doc, f.deleteErr
+}
+
+func (f *fa12DocumentStore) ListStaleProcessingIDs(context.Context, time.Time, uint, int) ([]uint, error) {
+	return nil, nil
+}
+
+func (f *fa12DocumentStore) FailStaleProcessing(context.Context, uint, time.Time, string) (bool, error) {
+	return false, nil
 }
 
 // 仓储删除失败时保留文件，并将同一个租户上下文和文档 ID 交给原子删除口。
