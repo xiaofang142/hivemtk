@@ -61,6 +61,13 @@ type WebhookService struct {
 	feishuRepo *repository.FeishuAccountRepository
 	waRepo     *repository.WhatsAppCloudAccountRepository
 
+	// platformMappings 渠道账号 → 平台账号表的身份换算口。
+	//
+	// 回调 URL 里的那段数字是**平台表主键**（取凭据用它），而识别码解析出来的是
+	// channel_accounts.id，两者不是同一个标识。识别码成为唯一权威身份后，
+	// 所有「按账号取凭据」的地方都必须先经这张表换算，不能拿同号账号顶替。
+	platformMappings repository.PlatformChannelAccountRepository
+
 	// 025 平台批账号仓储：每个平台一张表（见 model/im_platforms.go）。
 	wecomCSRepo  *repository.WeComCSAccountRepository
 	onebotRepo   oneBotAccountRepo
@@ -205,6 +212,7 @@ func NewWebhookService() *WebhookService {
 		tgGate:                  NewTelegramGateService(),
 		feishuRepo:              feishuRepo,
 		waRepo:                  waRepo,
+		platformMappings:        repository.NewPlatformChannelAccountRepository(),
 		wecomCSRepo:             repository.NewWeComCSAccountRepository(),
 		onebotRepo:              repository.NewOneBotAccountRepository(),
 		slackRepo:               repository.NewSlackAccountRepository(),
@@ -304,6 +312,49 @@ func (s *WebhookService) ResolveByIdentifyCode(ctx context.Context, code string)
 		return nil, ErrChannelIdentityUnresolved
 	}
 	return resolver.ResolveByIdentifyCode(ctx, code)
+}
+
+// PlatformAccountIDFor 把识别码解析出的 channel_accounts.id 换算成平台表主键。
+//
+// 只对「账号 ID 指向平台表」的渠道有意义（见 service.platformAccountChannels）。
+// 桥接族（抖音/小红书…）没有平台表，调用方不应走到这里 —— 传进来会因无映射行
+// 返回 ErrPlatformAccountUnmapped，这是期望的显式失败。
+//
+// 这里刻意不做「同号兜底」：channel_accounts.id 与平台表 id 没有任何必然关系，
+// 历史上直接互用只在两者恰好相等时成立，错位就会用 A 的密钥验 B 的回调。
+func (s *WebhookService) PlatformAccountIDFor(ctx context.Context, channel WebhookChannel, channelAccountID uint) (uint, error) {
+	if s == nil || s.platformMappings == nil {
+		return 0, repository.ErrChannelStoreUnavailable
+	}
+	if channelAccountID == 0 {
+		return 0, repository.ErrPlatformAccountUnmapped
+	}
+	return s.platformMappings.PlatformAccountIDFor(ctx, string(channel), channelAccountID)
+}
+
+// CallbackAccountID 把「识别码解析出的渠道账号 ID」换算成下游 dispatch* 要用的账号 ID。
+//
+// 两条分支，按渠道性质决定，不做同号猜测：
+//   - 官方 API 族（飞书/企微/TG/WA/QQ/钉钉/公众号…，见 platformAccountChannels）：
+//     下游按平台表主键取凭据，必须经映射表换算；没有映射行就 fail-closed。
+//   - 桥接族与自建 webhook（抖音/小红书/onebot 之外的 bridge 渠道、custom）：
+//     下游本来就用 channel_accounts.id，原样返回。
+func (s *WebhookService) CallbackAccountID(ctx context.Context, channel WebhookChannel, channelAccountID uint) (uint, error) {
+	if channelAccountID == 0 {
+		return 0, ErrChannelIdentityUnresolved
+	}
+	if !IsPlatformAccountChannel(string(channel)) {
+		return channelAccountID, nil
+	}
+	return s.PlatformAccountIDFor(ctx, channel, channelAccountID)
+}
+
+// SetPlatformMappingsForTest 注入映射仓储（仅测试用）。
+//
+// 生产装配在 NewWebhookService 里完成；零值构造的 WebhookService 拿不到它，
+// 需要伪造换算链路的用例用它补上，而不是绕过换算直接同号兜底。
+func (s *WebhookService) SetPlatformMappingsForTest(repo repository.PlatformChannelAccountRepository) {
+	s.platformMappings = repo
 }
 
 // connected 装配判据：eventRepo 有没有 DB。原先 lazyDB()==nil 的 9 处判装配

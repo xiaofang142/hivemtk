@@ -19,9 +19,29 @@ import (
 
 var ErrPlatformAccountIdentity = errors.New("platform account identity is not verified")
 
+// ErrPlatformAccountUnmapped 渠道账号没有对应的平台账号行（未迁移或已解除关联）。
+//
+// 与 ErrPlatformAccountIdentity 分开：后者是「身份校验失败」，本错是「这份映射不存在」，
+// 调用方据此决定是 fallback 还是 fail-closed。
+var ErrPlatformAccountUnmapped = errors.New("渠道账号未关联平台账号")
+
 type PlatformChannelAccountRepository interface {
 	Resolve(ctx context.Context, platform, accountRef string) (*model.ChannelAccount, error)
 	Synchronize(ctx context.Context) error
+	// PlatformAccountIDFor 把渠道账号 ID 换算成平台表主键。
+	//
+	// webhook 回调的 path/query 里那段 account_id 是**平台表主键**（取凭据用它），
+	// 而识别码解析出来的是 channel_accounts.id，两者不是同一个数字。
+	// 所有「识别码 → 取凭据」的调用方都必须经本方法换算，不能直接用。
+	// 未命中返回 ErrPlatformAccountUnmapped，让调用方显式失败而不是猜一个同号账号。
+	PlatformAccountIDFor(ctx context.Context, platform string, channelAccountID uint) (uint, error)
+	// ChannelAccountIDFor 反向：平台账号 → 渠道账号（删除/重建关联时用）。
+	ChannelAccountIDFor(ctx context.Context, platform string, platformAccountID uint) (uint, error)
+	// EnsureMapping 幂等写入 (platform, platform_account_id) → channel_account_id。
+	// 冲突时以入参 channelAccountID 为准（重新关联），不产生第二行。
+	EnsureMapping(ctx context.Context, tenantID uint, platform string, platformAccountID, channelAccountID uint) error
+	// DeleteMapping 删除某平台账号的映射行（平台账号删除时级联清理）。
+	DeleteMapping(ctx context.Context, tenantID uint, platform string, platformAccountID uint) error
 }
 
 type platformChannelAccountRepo struct{ db *gorm.DB }
@@ -185,4 +205,103 @@ func (r *platformChannelAccountRepo) Synchronize(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// PlatformAccountIDFor 把 channel_accounts.id 换算成平台表主键。
+//
+// 没有映射行时返回 ErrPlatformAccountUnmapped：这不是「数据暂时不可用」，
+// 而是「这份关联从未建立」。调用方必须显式失败，不能拿同号账号顶替 ——
+// 历史上 webhook 直接拿 channel_accounts.id 查平台表，ID 恰好相等才跑通，
+// 一旦错位就会用 A 的密钥验 B 的回调。
+func (r *platformChannelAccountRepo) PlatformAccountIDFor(ctx context.Context, platform string, channelAccountID uint) (uint, error) {
+	if r == nil || r.db == nil {
+		return 0, ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" || channelAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	tid, err := platformAccountTenant(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var mapping model.PlatformChannelAccount
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND channel_account_id = ?", tid, platform, channelAccountID).
+		Take(&mapping).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrPlatformAccountUnmapped
+		}
+		return 0, err
+	}
+	if mapping.PlatformAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	return mapping.PlatformAccountID, nil
+}
+
+// ChannelAccountIDFor 反向换算：平台表主键 → channel_accounts.id。
+//
+// 删除平台账号、重建关联、以及「这个平台账号对应哪行运营身份」的展示都走这里。
+// 未命中同样返回 ErrPlatformAccountUnmapped，不猜。
+func (r *platformChannelAccountRepo) ChannelAccountIDFor(ctx context.Context, platform string, platformAccountID uint) (uint, error) {
+	if r == nil || r.db == nil {
+		return 0, ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" || platformAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	tid, err := platformAccountTenant(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var mapping model.PlatformChannelAccount
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tid, platform, platformAccountID).
+		Take(&mapping).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrPlatformAccountUnmapped
+		}
+		return 0, err
+	}
+	if mapping.ChannelAccountID == 0 {
+		return 0, ErrPlatformAccountUnmapped
+	}
+	return mapping.ChannelAccountID, nil
+}
+
+// EnsureMapping 幂等写入映射。同一 (platform, platform_account_id) 重新关联到
+// 另一个渠道账号时覆盖 channel_account_id，不产生第二行（表上已有唯一索引）。
+func (r *platformChannelAccountRepo) EnsureMapping(ctx context.Context, tenantID uint, platform string, platformAccountID, channelAccountID uint) error {
+	if r == nil || r.db == nil {
+		return ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if tenantID == 0 || platform == "" || platformAccountID == 0 || channelAccountID == 0 {
+		return ErrPlatformAccountIdentity
+	}
+	row := model.PlatformChannelAccount{
+		TenantID: tenantID, Platform: platform,
+		PlatformAccountID: platformAccountID, ChannelAccountID: channelAccountID,
+	}
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "platform"}, {Name: "platform_account_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"channel_account_id"}),
+	}).Create(&row).Error
+}
+
+// DeleteMapping 删除某平台账号的映射行。平台账号被删除后，映射必须一起消失，
+// 否则下一次同号新账号会「继承」旧的渠道账号身份（识别码、智能体绑定全错）。
+func (r *platformChannelAccountRepo) DeleteMapping(ctx context.Context, tenantID uint, platform string, platformAccountID uint) error {
+	if r == nil || r.db == nil {
+		return ErrChannelStoreUnavailable
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if tenantID == 0 || platform == "" || platformAccountID == 0 {
+		return ErrPlatformAccountIdentity
+	}
+	return r.db.WithContext(ctx).
+		Where("tenant_id = ? AND platform = ? AND platform_account_id = ?", tenantID, platform, platformAccountID).
+		Delete(&model.PlatformChannelAccount{}).Error
 }

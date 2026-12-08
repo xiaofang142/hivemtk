@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -21,7 +22,7 @@ import (
 func TestWebhookIdentifyCodeBinding(t *testing.T) {
 	previousMode := tenant.CurrentMode()
 	t.Cleanup(func() { tenant.SetMode(previousMode) })
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.PlatformChannelAccount{})
 	db.SetTestDB(database)
 	t.Cleanup(func() { db.SetTestDB(nil) })
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
@@ -40,7 +41,14 @@ func TestWebhookIdentifyCodeBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountID := strconv.FormatUint(uint64(account.ID), 10)
-	controller := NewWebhookController(&service.WebhookService{})
+	mappings := repository.NewPlatformChannelAccountRepository()
+	boundCtx := tenant.WithTenantID(context.Background(), 41)
+	if err := mappings.EnsureMapping(boundCtx, 41, "telegram", account.ID, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := &service.WebhookService{}
+	svc.SetPlatformMappingsForTest(mappings)
+	controller := NewWebhookController(svc)
 	for _, mode := range []tenant.Mode{tenant.ModeOff, tenant.ModeOn} {
 		t.Run(string(mode), func(t *testing.T) {
 			tenant.SetMode(mode)

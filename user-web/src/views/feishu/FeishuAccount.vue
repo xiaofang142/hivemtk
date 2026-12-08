@@ -230,6 +230,24 @@
           />
         </el-form-item>
         <el-form-item
+          v-if="dialogType === 'edit'"
+          label="回调地址"
+        >
+          <el-input
+            :model-value="feishuCallbackUrl"
+            readonly
+          >
+            <template #append>
+              <el-button @click="copyCallbackUrl">
+                复制
+              </el-button>
+            </template>
+          </el-input>
+          <span class="form-hint">
+            将此地址填到飞书开放平台「事件订阅 → 请求地址」。地址自带识别码，缺了它回调会被拒绝。
+          </span>
+        </el-form-item>
+        <el-form-item
           label="启用 Webhook"
           prop="webhook_enabled"
         >
@@ -403,7 +421,9 @@ const accountForm = ref({
   encrypt_key: '',
   webhook_enabled: false,
   ai_agent_enabled: false,
-  status: 1
+  status: 1,
+  channel_account_id: 0,
+  identify_code: ''
 })
 
 const testSendVisible = ref(false);
@@ -458,7 +478,9 @@ const resetForm = () => {
     encrypt_key: '',
     webhook_enabled: false,
     ai_agent_enabled: false,
-    status: 1
+    status: 1,
+    channel_account_id: 0,
+    identify_code: ''
   }
 }
 
@@ -479,9 +501,33 @@ const handleEdit = (row) => {
     encrypt_key: row.encrypt_key || '',
     webhook_enabled: row.webhook_enabled || false,
     ai_agent_enabled: row.ai_agent_enabled || false,
-    status: row.status
+    status: row.status,
+    channel_account_id: row.channel_account_id || 0,
+    identify_code: row.identify_code || ''
   }
   dialogVisible.value = true
+}
+
+// feishuCallbackUrl 拼飞书事件订阅的回调地址。
+//
+// 必须带 identify_code：webhook 入口只认可识别码，不带码的地址贴到飞书后台后，
+// 每次事件推送都被 401 拒绝，而拒绝只写服务端日志 —— 运营看到的是「配好了收不到」。
+const feishuCallbackUrl = computed(() => {
+  if (dialogType.value !== 'edit' || !accountForm.value.id) return ''
+  const base = `${window.location.origin}/api/webhook/feishu/${accountForm.value.id}`
+  const code = (accountForm.value.identify_code || '').trim()
+  return code ? `${base}?identify_code=${encodeURIComponent(code)}` : base
+})
+
+const copyCallbackUrl = async () => {
+  const url = feishuCallbackUrl.value
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    ElMessage.success('回调地址已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择文本复制')
+  }
 }
 
 const handleSubmit = async () => {

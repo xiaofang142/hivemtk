@@ -493,22 +493,16 @@ func (s *WebhookService) getWeComSecrets(ctx context.Context, accountID string) 
 
 	if id, err := strconv.ParseUint(accountID, 10, 64); err == nil && id > 0 {
 		acc, err := s.wecomRepo.GetByID(ctx, uint(id))
-		if err == nil && acc != nil {
-			return acc.CallbackToken, acc.EncodingAESKey, nil
+		if err != nil {
+			return "", "", err
 		}
+		if acc == nil {
+			return "", "", fmt.Errorf("%w: wecom account %d", ErrChannelAccountNotFoundById, id)
+		}
+		return acc.CallbackToken, acc.EncodingAESKey, nil
 	}
 
-	accs, err := s.wecomRepo.GetByMerchant(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	for _, a := range accs {
-		if a.WebhookEnabled {
-			return a.CallbackToken, a.EncodingAESKey, nil
-		}
-	}
-	if len(accs) > 0 {
-		return accs[0].CallbackToken, accs[0].EncodingAESKey, nil
-	}
-	return "", "", errors.New("wecom account not found")
+	// 不回落「取第一个启用账号」：那会让任一回调都用别人的回调 Token 验签，
+	// 多租户下直接跨租户。账号 ID 必须能定位到唯一一行。
+	return "", "", fmt.Errorf("%w: wecom account id %q", ErrChannelAccountNotFoundById, accountID)
 }

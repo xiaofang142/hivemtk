@@ -15,6 +15,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/service"
 
 	"gorm.io/gorm"
 )
@@ -34,9 +35,25 @@ func seedWebhookIdentifyAccount(t *testing.T, database *gorm.DB, channel string,
 	return seedWebhookIdentifyTenantAccount(t, database, channel, accountID, 1)
 }
 
+// seedWebhookIdentifyTenantAccount 创建真实权威身份；渠道账号 ID 与平台账号 ID 默认同名。
+//
+// 官方 API 族（飞书/企微/TG/WA/QQ…）的回调要按平台表主键取凭据，而识别码解析出的是
+// channel_accounts.id。这里同步建一行 platform_channel_accounts 映射，与生产形态一致：
+// 专用页建平台账号时会一起建渠道账号 + 映射。
+//
+// 桥接族（抖音/小红书/TikTok…）没有平台表，不建映射 —— 它们的 account_id 本来就是
+// channel_accounts.id，建映射反而会让「哪个渠道有映射」变成无意义的信号。
 func seedWebhookIdentifyTenantAccount(t *testing.T, database *gorm.DB, channel string, accountID, tenantID uint) *model.ChannelAccount {
 	t.Helper()
-	if accountID == 0 || tenantID == 0 {
+	return seedWebhookIdentifyTenantAccountWithPlatformID(t, database, channel, accountID, accountID, tenantID, service.IsPlatformAccountChannel(channel))
+}
+
+// seedWebhookIdentifyTenantAccountWithPlatformID 显式指定渠道账号 ID 与平台账号 ID。
+//
+// platformAccountID==0 表示该渠道没有平台表（桥接族），不建映射。
+func seedWebhookIdentifyTenantAccountWithPlatformID(t *testing.T, database *gorm.DB, channel string, channelAccountID, platformAccountID, tenantID uint, withMapping bool) *model.ChannelAccount {
+	t.Helper()
+	if channelAccountID == 0 || tenantID == 0 {
 		t.Fatal("识别码夹具必须显式提供正整数账号和租户 ID")
 	}
 	system := database.WithContext(tenant.WithSystemScope(context.Background()))
@@ -45,11 +62,20 @@ func seedWebhookIdentifyTenantAccount(t *testing.T, database *gorm.DB, channel s
 		t.Fatalf("创建 %s 渠道身份失败: %v", channel, err)
 	}
 	account := &model.ChannelAccount{
-		ID: accountID, TenantID: tenantID, ChannelID: ch.ID, Name: channel + " 回调账号",
-		DataScope: "{}", IdentifyCode: fmt.Sprintf("cid_controller_%s_%d", channel, accountID), Status: 1,
+		ID: channelAccountID, TenantID: tenantID, ChannelID: ch.ID, Name: channel + " 回调账号",
+		DataScope: "{}", IdentifyCode: fmt.Sprintf("cid_controller_%s_%d", channel, channelAccountID), Status: 1,
 	}
 	if err := system.Create(account).Error; err != nil {
 		t.Fatalf("创建 %s 账号识别码失败: %v", channel, err)
+	}
+	if withMapping && platformAccountID != 0 {
+		mapping := &model.PlatformChannelAccount{
+			TenantID: tenantID, Platform: channel,
+			PlatformAccountID: platformAccountID, ChannelAccountID: channelAccountID,
+		}
+		if err := system.Create(mapping).Error; err != nil {
+			t.Fatalf("创建 %s 平台账号映射失败: %v", channel, err)
+		}
 	}
 	return account
 }

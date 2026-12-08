@@ -70,6 +70,10 @@ func ValidateTelegramWebhookURL(raw string) error {
 //     （公网域名/frp 暴露的域名）→ 私域部署基线：user-server 跑在 frp 后，请求 Host 总是
 //     localhost:8204，必须显式声明公网域名，否则 Telegram 永远无法回调本系统。
 //
+// **必须带 identify_code**：webhook 入口只认可识别码，没有码一律 401。这里不带码，
+// setWebhook 注册出去的就是一条「每次回调都被拒」的地址 —— 而拒绝只写服务端日志，
+// 前端看不出任何异常，表现为「配好了但收不到消息」。
+//
 // ctx 用于参数中心的租户覆盖解析：SaaS 模式应传入账号所属租户的 ctx；
 // 无租户绑定时读平台默认值，不会借用别的租户的配置。
 //
@@ -80,15 +84,17 @@ func ResolveTelegramWebhookURLFor(ctx context.Context, acc *model.TelegramAccoun
 	if acc == nil {
 		return "", false
 	}
+	identifyCode := TelegramIdentifyCodeFor(ctx, acc.ID)
 	explicit := strings.TrimSpace(acc.WebhookURL)
 	if explicit != "" {
-		return explicit, true
+		return WithIdentifyCode(explicit, identifyCode), true
 	}
 	publicBase := config.GetPublicBaseURLFor(ctx)
 	if publicBase == "" {
 		return "", false
 	}
-	return strings.TrimRight(publicBase, "/") + fmt.Sprintf("/api/webhook/telegram/%d", acc.ID), true
+	base := strings.TrimRight(publicBase, "/") + fmt.Sprintf("/api/webhook/telegram/%d", acc.ID)
+	return WithIdentifyCode(base, identifyCode), true
 }
 
 // ResolveTelegramWebhookURL 无 ctx 形态：平台级调用（无租户归属）等价于未绑定租户读取。

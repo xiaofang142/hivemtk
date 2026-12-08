@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"hivemtk-user/internal/pkg/tgbot"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 )
 
 // TelegramPollingEnvKey 显式启用 / 禁用 polling 的环境变量
@@ -450,19 +450,69 @@ func isPollingLockDBNotReadyError(err error) bool {
 
 // telegramPollingIdentifyCode 为 polling 任务解析自身渠道账号识别码。
 //
-// 只认 channel_accounts 里「同一账号主键 + telegram 渠道」的唯一解析结果；
-// 解析失败/歧义/未建行一律返回空串——任务仍按既有 account_id 路径自我证明，
-// 绝不因为拿不到识别码就拒绝处理消息（fail-open 仅限识别码载荷，不放松租户闸）。
+// 走映射表：telegram_accounts.id → platform_channel_accounts → channel_accounts.identify_code。
+// 不能用 ResolveByAccountRef（它按「渠道账号 ID/名称」反查），平台账号 ID 与渠道账号 ID
+// 不是同一个数字，混用会拿到别人那枚码。
+//
+// 解析失败返回空串，任务仍按既有 account_id 路径自我证明 —— 不因拿不到识别码就
+// 丢消息（fail-open 仅限识别码载荷，不放松租户闸）。
 func telegramPollingIdentifyCode(ctx context.Context, accountID uint) string {
-	if accountID == 0 {
+	return TelegramIdentifyCodeFor(ctx, accountID)
+}
+
+// TelegramIdentifyCodeFor 平台账号 ID → 识别码。未关联/查不到返回空串。
+//
+// 注册 setWebhook、前端展示回调地址、polling 自投三条路径共用它，
+// 保证「贴出去的地址」和「实际回调的地址」带的是同一枚码。
+func TelegramIdentifyCodeFor(ctx context.Context, platformAccountID uint) string {
+	return PlatformIdentifyCodeFor(ctx, ChannelTelegram, platformAccountID)
+}
+
+// PlatformIdentifyCodeFor 任一渠道的平台账号 ID → 识别码。未关联返回空串。
+//
+// 识别码住在 channel_accounts，平台账号住在各渠道自己的表里，中间靠
+// platform_channel_accounts 连起来；任何「拼回调地址」的地方都必须经这里，
+// 不能拿平台账号 ID 直接当渠道账号 ID 去查（两者不是同一个数字）。
+func PlatformIdentifyCodeFor(ctx context.Context, channel WebhookChannel, platformAccountID uint) string {
+	if platformAccountID == 0 {
 		return ""
 	}
-	resolver := NewChannelResolver()
-	resolved, err := resolver.ResolveByAccountRef(ctx, string(ChannelTelegram), strconv.FormatUint(uint64(accountID), 10))
-	if err != nil || resolved == nil || resolved.AccountID != accountID {
+	mappings := repository.NewPlatformChannelAccountRepository()
+	channelAccountID, err := mappings.ChannelAccountIDFor(ctx, string(channel), platformAccountID)
+	if err != nil || channelAccountID == 0 {
 		return ""
 	}
-	return resolved.IdentifyCode
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 {
+		tenantID = tenant.WriteTenantID(ctx)
+	}
+	account, err := repository.NewChannelAccountRepository().GetByID(ctx, tenantID, channelAccountID)
+	if err != nil || account == nil {
+		return ""
+	}
+	return strings.TrimSpace(account.IdentifyCode)
+}
+
+// WithIdentifyCode 给回调地址补上 identify_code（已有则不重复拼）。
+//
+// 所有「贴到渠道后台的地址」都必须经它 —— 无码地址的回调一律 401，而拒绝只看服务端
+// 日志，运营在前端看到的是「配好了却没有消息」。
+func WithIdentifyCode(rawURL, identifyCode string) string {
+	code := strings.TrimSpace(identifyCode)
+	if code == "" || strings.TrimSpace(rawURL) == "" {
+		return rawURL
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return rawURL
+	}
+	query := parsed.Query()
+	if strings.TrimSpace(query.Get("identify_code")) != "" {
+		return rawURL
+	}
+	query.Set("identify_code", code)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 // buildTelegramPollingWebhookURL 构造 polling → webhook 的自投地址。

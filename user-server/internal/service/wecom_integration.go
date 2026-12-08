@@ -248,6 +248,10 @@ func (s *WeComIntegrationService) UpdateAccountStatus(ctx context.Context, accou
 type AccountWithHealth struct {
 	Account *model.WeComAccount       `json:"account"`
 	Health  *model.WeComAccountHealth `json:"health,omitempty"`
+	// ChannelAccountID / IdentifyCode 是这枚企微应用对应的运营身份与回调凭证。
+	// 前端用它拼「回调地址?identify_code=」，否则贴到企微后台的地址回调必 401。
+	ChannelAccountID uint   `json:"channel_account_id,omitempty"`
+	IdentifyCode     string `json:"identify_code,omitempty"`
 }
 
 func (s *WeComIntegrationService) ListAccountsWithHealth(ctx context.Context) ([]AccountWithHealth, error) {
@@ -261,9 +265,12 @@ func (s *WeComIntegrationService) ListAccountsWithHealth(ctx context.Context) ([
 	out := make([]AccountWithHealth, 0, len(accounts))
 	for i := range accounts {
 		health, _ := s.healthSvc.GetLatestHealth(ctx, accounts[i].ID)
+		channelAccountID, identifyCode := NewPlatformAccountLinker().IdentityFor(ctx, accounts[i].TenantID, "wecom", accounts[i].ID)
 		out = append(out, AccountWithHealth{
-			Account: &accounts[i],
-			Health:  health,
+			Account:          &accounts[i],
+			Health:           health,
+			ChannelAccountID: channelAccountID,
+			IdentifyCode:     identifyCode,
 		})
 	}
 	return out, nil

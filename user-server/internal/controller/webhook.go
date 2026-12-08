@@ -96,6 +96,11 @@ func (c *WebhookController) RegisterRoutes(r *gin.Engine) {
 }
 
 // bindCallbackTenant 在所有部署模式下按识别码验证渠道账号，并返回权威账号 ID。
+//
+// 返回值里的 accountID 是**平台表主键**（下游 dispatch* 用它取 AppSecret/BotToken/
+// AESKey），不是 channel_accounts.id。两者混淆过一次：识别码解析出 channel_accounts.id
+// 后直接当平台 ID 用，只有在两表 ID 恰好相等时才跑通，错位就用别人的凭据验签。
+// 现在统一经 platformMappings 换算，换算不出来就拒绝，不猜同号账号。
 func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.Context, channel service.WebhookChannel, accountID string) (context.Context, string, bool) {
 	if c.svc == nil {
 		response.Envelope(ctx, http.StatusServiceUnavailable, gin.H{"accepted": false, "reason": "webhook service unavailable"})
@@ -119,15 +124,30 @@ func (c *WebhookController) bindCallbackTenant(ctx *gin.Context, reqCtx context.
 			response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/channel mismatch"})
 			return reqCtx, "", false
 		}
-		// CH-07：显式账号引用必须与识别码解析出的账号一致，冲突拒绝，不换号。
-		if strings.TrimSpace(accountID) != "" {
-			if n, perr := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64); perr != nil || n == 0 || n != uint64(resolved.AccountID) {
-				logger.Errorf("[SECURITY] webhook 识别码与路径账号冲突 channel=%s ip=%s", channel, ctx.ClientIP())
+		boundCtx := tenant.WithTenantID(reqCtx, resolved.TenantID)
+		platformAccountID, convErr := c.svc.CallbackAccountID(boundCtx, channel, resolved.AccountID)
+		if convErr != nil {
+			logger.Errorf("[SECURITY] webhook 渠道账号无平台账号映射 channel=%s channel_account=%d ip=%s: %v",
+				channel, resolved.AccountID, ctx.ClientIP(), convErr)
+			response.Envelope(ctx, http.StatusNotFound, gin.H{
+				"accepted": false,
+				"reason":   "渠道账号未关联平台账号（请在渠道专用页重建该账号，或执行存量回填迁移）",
+			})
+			return reqCtx, "", false
+		}
+		// CH-07：显式账号引用必须指向同一个账号。回调 URL 里的数字可能是平台表主键
+		// （渠道专用页生成），也可能是 channel_accounts.id（渠道账号页生成），
+		// 两者只要有一个对得上即视为一致；都不对上才拒绝，绝不换号。
+		if ref := strings.TrimSpace(accountID); ref != "" {
+			n, perr := strconv.ParseUint(ref, 10, 64)
+			if perr != nil || n == 0 || (uint(n) != platformAccountID && uint(n) != resolved.AccountID) {
+				logger.Errorf("[SECURITY] webhook 识别码与路径账号冲突 channel=%s path=%s platform=%d channel_account=%d ip=%s",
+					channel, ref, platformAccountID, resolved.AccountID, ctx.ClientIP())
 				response.Envelope(ctx, http.StatusNotFound, gin.H{"accepted": false, "reason": "identify code/account mismatch"})
 				return reqCtx, "", false
 			}
 		}
-		return tenant.WithTenantID(reqCtx, resolved.TenantID), strconv.FormatUint(uint64(resolved.AccountID), 10), true
+		return boundCtx, strconv.FormatUint(uint64(platformAccountID), 10), true
 	}
 	// 无识别码即拒绝：四条链路统一只用渠道识别码识别账号，
 	// 表主键自证 / integration_accounts 反查 / 全表单租户 这三条 legacy 回落全部下线。

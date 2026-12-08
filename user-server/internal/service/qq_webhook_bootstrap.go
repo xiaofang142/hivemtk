@@ -64,11 +64,22 @@ func ValidateQQWebhookURL(raw string) error {
 
 // SuggestQQWebhookURL 从参数中心公网基址推导 QQ webhook 回调地址（按 ctx 取租户覆盖）。
 // 未配置公网 base 时返回空串（调用方降级为手填 + 校验兜底）。
+// SuggestQQWebhookURL 推导该账号应填到 q.qq.com 的回调地址。
+//
+// 带 identify_code：webhook 入口只认可识别码，不带码的地址贴到平台后台后，
+// 每次回调都被 401 拒绝，而拒绝只写服务端日志 —— 表现为「配好了收不到消息」。
 func SuggestQQWebhookURL(ctx context.Context, accountID uint) string {
-	return SuggestQQWebhookURLFromBase(config.GetPublicBaseURLFor(ctx), accountID)
+	base := SuggestQQWebhookURLFromBase(config.GetPublicBaseURLFor(ctx), accountID)
+	if base == "" {
+		return ""
+	}
+	return WithIdentifyCode(base, PlatformIdentifyCodeFor(ctx, ChannelQQ, accountID))
 }
 
 // SuggestQQWebhookURLFromBase 指定 base 的推导（便于测试与 controller 复用）。
+//
+// 不带识别码：调用方拿到的只是「路径 + 平台账号 ID」，需要码时走
+// SuggestQQWebhookURL 或自行 WithIdentifyCode 补齐。
 func SuggestQQWebhookURLFromBase(publicBase string, accountID uint) string {
 	if strings.TrimSpace(publicBase) == "" {
 		return ""

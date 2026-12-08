@@ -420,4 +420,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// v3.134.0：全库 customer_id 加宽到 VARCHAR(128)——抖音 sec_uid（76）与群聊会话标识
 	// （"group:"+64 hash，70+）都写不进 VARCHAR(64)，下游四表 warn 后丢弃，AI 回复不落库。
 	register(NewCustomerIDWidenAllTablesMigration(db))
+	// v3.135.0：识别码强制化后，存量平台账号（飞书/企微/TG/WA/QQ）从未建过
+	// 渠道账号，回调一律 401。为已开回调的账号幂等补出渠道账号 + 识别码 + 映射。
+	register(NewPlatformAccountChannelBackfillMigration(db))
 }

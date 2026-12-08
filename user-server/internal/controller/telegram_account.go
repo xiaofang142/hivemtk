@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -57,20 +58,33 @@ func (ctrl *TelegramAccountController) RegisterRoutes(router *gin.RouterGroup) {
 }
 
 type telegramAccountVO struct {
-	ID             uint       `json:"id"`
-	AccountName    string     `json:"account_name"`
-	BotUsername    string     `json:"bot_username"`
-	BotToken       string     `json:"bot_token"`
-	WebhookSecret  string     `json:"webhook_secret"`
-	WebhookURL     string     `json:"webhook_url"`
-	WebhookEnabled bool       `json:"webhook_enabled"`
-	AIAgentEnabled bool       `json:"ai_agent_enabled"`
-	LastSyncAt     *time.Time `json:"last_sync_at"`
-	LastErrorAt    *time.Time `json:"last_error_at"`
-	LastErrorMsg   string     `json:"last_error_msg"`
-	Status         int        `json:"status"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID             uint   `json:"id"`
+	AccountName    string `json:"account_name"`
+	BotUsername    string `json:"bot_username"`
+	BotTokenMasked string `json:"bot_token_masked"`
+	WebhookURL     string `json:"webhook_url"`
+	WebhookEnabled bool   `json:"webhook_enabled"`
+	AIAgentEnabled bool   `json:"ai_agent_enabled"`
+	// ChannelAccountID / IdentifyCode 是这枚平台账号对应的运营身份与回调凭证。
+	// 前端据此拼出「回调地址?identify_code=xxx」给运营复制。
+	ChannelAccountID uint       `json:"channel_account_id,omitempty"`
+	IdentifyCode     string     `json:"identify_code,omitempty"`
+	LastSyncAt       *time.Time `json:"last_sync_at"`
+	LastErrorAt      *time.Time `json:"last_error_at"`
+	LastErrorMsg     string     `json:"last_error_msg"`
+	Status           int        `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// telegramAccountVOWithCode 组装出参并补上识别码。
+//
+// webhook_url 必须带 identify_code：注册到 Telegram 的地址没有码，每次回调都被
+// 401 拒绝。库里的历史值可能是不带码的旧地址，展示/复制前统一补齐。
+func telegramAccountVOWithCode(ctx context.Context, acc *model.TelegramAccount) telegramAccountVO {
+	vo := toTelegramAccountVO(acc)
+	vo.WebhookURL = service.WithIdentifyCode(vo.WebhookURL, service.TelegramIdentifyCodeFor(ctx, acc.ID))
+	return vo
 }
 
 func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
@@ -78,8 +92,7 @@ func toTelegramAccountVO(acc *model.TelegramAccount) telegramAccountVO {
 		ID:             acc.ID,
 		AccountName:    acc.AccountName,
 		BotUsername:    acc.BotUsername,
-		BotToken:       acc.BotToken,
-		WebhookSecret:  acc.WebhookSecret,
+		BotTokenMasked: maskBotToken(acc.BotToken),
 		WebhookURL:     acc.WebhookURL,
 		WebhookEnabled: acc.WebhookEnabled,
 		AIAgentEnabled: acc.AIAgentEnabled,
@@ -104,7 +117,9 @@ func (ctrl *TelegramAccountController) List(c *gin.Context) {
 	}
 	list := make([]telegramAccountVO, 0, len(accs))
 	for _, acc := range accs {
-		list = append(list, toTelegramAccountVO(acc))
+		vo := telegramAccountVOWithCode(c.Request.Context(), acc)
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "telegram", acc.TenantID, acc.ID)
+		list = append(list, vo)
 	}
 	response.SuccessWithList(c, list, int64(len(list)))
 }
@@ -127,7 +142,7 @@ func (ctrl *TelegramAccountController) Get(c *gin.Context) {
 	if !guardChannelAccountOwnership(c, acc.OwnerUserID) {
 		return
 	}
-	response.Success(c, toTelegramAccountVO(acc), "获取成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "获取成功")
 }
 
 type telegramAccountCreateReq struct {
@@ -195,7 +210,18 @@ func (ctrl *TelegramAccountController) Create(c *gin.Context) {
 		response.ErrorFromDB(c, err, "创建失败")
 		return
 	}
-	response.Success(c, toTelegramAccountVO(created), "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）")
+	tenantID := tenantForLink(c)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		c.Request.Context(), tenantID, "telegram", created.AccountName, created.ID)
+	if linkErr != nil {
+		_ = ctrl.svc.DeleteAccount(c.Request.Context(), created.ID)
+		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		return
+	}
+	vo := telegramAccountVOWithCode(c.Request.Context(), created)
+	vo.ChannelAccountID = channelAccountID
+	vo.IdentifyCode = identifyCode
+	response.Success(c, vo, "创建成功（Bot Token 验证 + Webhook/Polling 配置正在后台自动处理中）")
 }
 
 // @Summary      更新 Telegram 账号
@@ -255,7 +281,7 @@ func (ctrl *TelegramAccountController) Update(c *gin.Context) {
 		response.ErrorFromDB(c, err, "更新失败")
 		return
 	}
-	response.Success(c, toTelegramAccountVO(acc), "更新成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "更新成功")
 }
 
 // @Summary      删除 Telegram 账号
@@ -279,6 +305,9 @@ func (ctrl *TelegramAccountController) Delete(c *gin.Context) {
 	if err := ctrl.svc.DeleteAccount(c.Request.Context(), uint(id)); err != nil {
 		response.ErrorFromDB(c, err, "删除失败")
 		return
+	}
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "telegram", uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }
@@ -321,6 +350,8 @@ func (ctrl *TelegramAccountController) RegisterWebhook(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, "WebhookURL 无法推导（请配置 external.public_base_url 或在请求 body 中显式传 webhook_url）", "")
 		return
 	}
+	// 注册到 Telegram 的地址必须带识别码，否则每次回调都被 401 拒绝。
+	acc.WebhookURL = service.WithIdentifyCode(acc.WebhookURL, service.TelegramIdentifyCodeFor(c.Request.Context(), uint(id)))
 	if vErr := service.ValidateTelegramWebhookURL(acc.WebhookURL); vErr != nil {
 		now := time.Now()
 		acc.LastErrorAt = &now
@@ -360,7 +391,7 @@ func (ctrl *TelegramAccountController) RegisterWebhook(c *gin.Context) {
 		return
 	}
 	service.StopTelegramPolling(acc.ID)
-	response.Success(c, toTelegramAccountVO(acc), "Webhook 注册成功")
+	response.Success(c, telegramAccountVOWithCode(c.Request.Context(), acc), "Webhook 注册成功")
 }
 
 func deriveTelegramWebhookURL(c *gin.Context, accountID uint) string {
@@ -471,4 +502,14 @@ func (ctrl *TelegramAccountController) TestSend(c *gin.Context) {
 		return
 	}
 	response.Success(c, gin.H{"ok": true}, "发送成功")
+}
+
+func maskBotToken(token string) string {
+	if token == "" {
+		return ""
+	}
+	if len(token) <= 8 {
+		return strings.Repeat("*", len(token))
+	}
+	return token[:4] + strings.Repeat("*", len(token)-8) + token[len(token)-4:]
 }

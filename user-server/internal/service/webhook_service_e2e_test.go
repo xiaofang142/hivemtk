@@ -257,12 +257,10 @@ func TestWeCom_GetWeComSecrets_FromDB(t *testing.T) {
 		t.Errorf("aesKey: %s", aesKey)
 	}
 
-	token2, _, err := svc.GetWeComSecrets(context.Background(), "99999")
-	if err != nil {
-		t.Fatalf("fallback: %v", err)
-	}
-	if token2 != "T_test" {
-		t.Errorf("fallback token: %s", token2)
+	// 未知账号必须报错，不能回落到「第一个启用账号」——那会让任一回调
+	// 都用别人的回调 Token 验签，多租户下直接跨租户。
+	if _, _, err := svc.GetWeComSecrets(context.Background(), "99999"); err == nil {
+		t.Fatal("未知账号必须返回错误，不能拿别的账号的密钥顶替")
 	}
 }
 

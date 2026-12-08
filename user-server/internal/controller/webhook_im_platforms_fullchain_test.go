@@ -50,6 +50,7 @@ func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.WebhookEvent{},
 		&model.MessageHub{},
 		&model.InboxConversation{},

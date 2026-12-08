@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
@@ -24,7 +25,15 @@ type ChannelRepository interface {
 	Available() bool
 	Create(ctx context.Context, ch *model.Channel) error
 	GetByID(ctx context.Context, tenantID, id uint) (*model.Channel, error)
+	// GetByCode 跨租户预设码查找，显式走系统作用域；会按版本类型过滤国内渠道
+	// （开源版把 wecom/qq/feishu 等视为不存在），返回 nil。
 	GetByCode(ctx context.Context, code string) (*model.Channel, error)
+	// FindByCodeAnyEdition 按 code 直查，**不过版本门**。
+	//
+	// 只给「补建前确认行是否已存在」用：channels.code 是全局唯一
+	// （global_uniq_channel_code），被版本门隐藏的渠道行仍占着那个 code，
+	// 不做这一步就会在补建时撞唯一键。业务读取一律走 GetByCode。
+	FindByCodeAnyEdition(ctx context.Context, code string) (*model.Channel, error)
 	// GetByTenantAndCode 按租户+渠道 code 精确查找（渠道分发选号用；与跨租户的 GetByCode 区分）。
 	GetByTenantAndCode(ctx context.Context, tenantID uint, code string) (*model.Channel, error)
 	List(ctx context.Context, opts ChannelListOptions) ([]model.Channel, error)
@@ -212,4 +221,31 @@ func (r *channelRepo) Delete(ctx context.Context, tenantID, id uint) error {
 	return r.db.WithContext(ctx).
 		Where("tenant_id = ? AND id = ?", tenantID, id).
 		Delete(&model.Channel{}).Error
+}
+
+// FindByCodeAnyEdition 按 code 直查，不过版本门。
+//
+// channels.code 是全局唯一（global_uniq_channel_code）：国内渠道在开源版被
+// GetByCode 过滤成 nil，但行还在、code 仍被占。补建渠道行前必须先看这一眼，
+// 否则会撞唯一键，把「该渠道被当前版本隐藏」误报成「建渠道失败」。
+//
+// 不复制 GetByCode 的租户回落：预设模板行（tenant_id=0）与租户自有行都可能命中，
+// 这里只回答「这个 code 有没有行」，取第一条即可。
+func (r *channelRepo) FindByCodeAnyEdition(ctx context.Context, code string) (*model.Channel, error) {
+	if !r.Available() {
+		return nil, ErrChannelStoreUnavailable
+	}
+	code = strings.TrimSpace(strings.ToLower(code))
+	if code == "" {
+		return nil, nil
+	}
+	var rows []model.Channel
+	if err := r.db.WithContext(tenant.WithSystemScope(ctx)).Model(&model.Channel{}).
+		Where("code = ?", code).Order("tenant_id ASC, id ASC").Limit(1).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	return &rows[0], nil
 }

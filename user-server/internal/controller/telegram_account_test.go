@@ -24,6 +24,7 @@ func setupTelegramControllerTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.Channel{},
 		&model.ChannelAccount{},
+		&model.PlatformChannelAccount{},
 		&model.TelegramAccount{},
 		&model.MessageHub{},
 		&model.InboxConversation{},
@@ -101,11 +102,14 @@ func TestTelegramAccountController_CreateAndList(t *testing.T) {
 		t.Errorf("account_name 错误: %v", createResp.Data["account_name"])
 	}
 	const botToken = "123456789:abcdefghijklmnopqrstuvwxyz123456789"
-	gotToken, _ := createResp.Data["bot_token"].(string)
-	if gotToken != botToken {
-		t.Errorf("出参 bot_token 应为明文, 实际: %s", gotToken)
+	gotToken, _ := createResp.Data["bot_token_masked"].(string)
+	if gotToken != maskBotToken(botToken) {
+		t.Errorf("出参 bot_token_masked 应为脱敏值, 实际: %s", gotToken)
 	}
-	t.Logf("✅ 创建账号成功: id=%v, bot_token=%s", createResp.Data["id"], gotToken)
+	if _, leaked := createResp.Data["bot_token"]; leaked {
+		t.Errorf("出参不得包含明文 bot_token")
+	}
+	t.Logf("✅ 创建账号成功: id=%v, bot_token_masked=%s", createResp.Data["id"], gotToken)
 
 	req, _ = http.NewRequest("GET", "/api/telegram/accounts", nil)
 	w = httptest.NewRecorder()

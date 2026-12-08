@@ -61,6 +61,8 @@ type whatsAppCloudAccountVO struct {
 	AppSecret          string     `json:"app_secret"`
 	WebhookEnabled     bool       `json:"webhook_enabled"`
 	AIAgentEnabled     bool       `json:"ai_agent_enabled"`
+	ChannelAccountID   uint       `json:"channel_account_id,omitempty"`
+	IdentifyCode       string     `json:"identify_code,omitempty"`
 	LastSyncAt         *time.Time `json:"last_sync_at"`
 	LastErrorAt        *time.Time `json:"last_error_at"`
 	LastErrorMsg       string     `json:"last_error_msg"`
@@ -101,7 +103,9 @@ func (ctrl *WhatsAppCloudAccountController) List(c *gin.Context) {
 	}
 	out := make([]*whatsAppCloudAccountVO, 0, len(accs))
 	for _, a := range accs {
-		out = append(out, toWhatsAppCloudVO(a))
+		vo := toWhatsAppCloudVO(a)
+		vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "whatsapp", a.TenantID, a.ID)
+		out = append(out, vo)
 	}
 	response.Success(c, out, "查询成功")
 }
@@ -124,7 +128,9 @@ func (ctrl *WhatsAppCloudAccountController) Get(c *gin.Context) {
 	if !guardChannelAccountOwnership(c, acc.OwnerUserID) {
 		return
 	}
-	response.Success(c, toWhatsAppCloudVO(acc), "查询成功")
+	vo := toWhatsAppCloudVO(acc)
+	vo.ChannelAccountID, vo.IdentifyCode = channelIdentityFor(c.Request.Context(), "whatsapp", acc.TenantID, acc.ID)
+	response.Success(c, vo, "查询成功")
 }
 
 type whatsAppCloudCreateReq struct {
@@ -165,7 +171,18 @@ func (ctrl *WhatsAppCloudAccountController) Create(c *gin.Context) {
 		response.ErrorFromDB(c, err, "创建失败")
 		return
 	}
-	response.Success(c, toWhatsAppCloudVO(out), "创建成功")
+	tenantID := tenantForLink(c)
+	channelAccountID, identifyCode, linkErr := linkPlatformAccountOnCreate(
+		c.Request.Context(), tenantID, "whatsapp", out.AccountName, out.ID)
+	if linkErr != nil {
+		_ = ctrl.svc.DeleteAccount(c.Request.Context(), out.ID)
+		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		return
+	}
+	vo := toWhatsAppCloudVO(out)
+	vo.ChannelAccountID = channelAccountID
+	vo.IdentifyCode = identifyCode
+	response.Success(c, vo, "创建成功")
 }
 
 type whatsAppCloudUpdateReq struct {
@@ -250,6 +267,9 @@ func (ctrl *WhatsAppCloudAccountController) Delete(c *gin.Context) {
 	if err := ctrl.svc.DeleteAccount(c.Request.Context(), uint(id)); err != nil {
 		response.ErrorFromDB(c, err, "删除失败")
 		return
+	}
+	if tenantID := tenantForLink(c); tenantID != 0 {
+		unlinkPlatformAccountOnDelete(c.Request.Context(), tenantID, "whatsapp", uint(id))
 	}
 	response.Success(c, nil, "删除成功")
 }
