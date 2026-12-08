@@ -50,24 +50,67 @@ func (s *SubscriptionMirrorService) SaveFromSnapshot(ctx context.Context, sub *p
 		return nil
 	}
 	now := time.Now()
+	periodEnd := parseSnapshotTime("current_period_end", sub.CurrentPeriodEnd)
+	trialExpiresAt := parseSnapshotTime("trial_expires_at", sub.TrialExpiresAt)
+	existing, err := s.repo.Get(ctx)
+	if err != nil {
+		return err
+	}
+	var existingPeriodEnd, existingTrialExpiresAt *time.Time
+	if existing != nil {
+		existingPeriodEnd = existing.CurrentPeriodEnd
+		existingTrialExpiresAt = existing.TrialExpiresAt
+	}
+	if timeMovedBackward(periodEnd, existingPeriodEnd) || timeMovedBackward(trialExpiresAt, existingTrialExpiresAt) {
+		logger.Warnf("[subscription-mirror] 丢弃过期订阅快照（tenant=%s）：period_end=%s trial_expires_at=%s 落后于镜像 period_end=%s trial_expires_at=%s",
+			currentTenantCode(ctx), formatOptionalTime(periodEnd), formatOptionalTime(trialExpiresAt),
+			formatOptionalTime(existingPeriodEnd), formatOptionalTime(existingTrialExpiresAt))
+		return nil
+	}
 	row := &model.TenantSubscriptionMirror{
-		Status:     sub.Status,
-		PriceCents: sub.PriceCents,
-		FetchedAt:  now,
-	}
-	if v, err := parseRFC3339Ptr(sub.CurrentPeriodEnd); err != nil {
-		logger.Warnf("[subscription-mirror] current_period_end 解析失败（按无数据处理）: %v", err)
-	} else {
-		row.CurrentPeriodEnd = v
-	}
-	if v, err := parseRFC3339Ptr(sub.TrialExpiresAt); err != nil {
-		logger.Warnf("[subscription-mirror] trial_expires_at 解析失败（按无数据处理）: %v", err)
-	} else {
-		row.TrialExpiresAt = v
+		Status:           sub.Status,
+		PriceCents:       sub.PriceCents,
+		FetchedAt:        now,
+		CurrentPeriodEnd: preferIncomingTime(periodEnd, existingPeriodEnd),
+		TrialExpiresAt:   preferIncomingTime(trialExpiresAt, existingTrialExpiresAt),
 	}
 	// status 缓存列按本地惰性判定回填，不盲信平台列（权威是两个时间戳的比较）
 	row.Status = mirrorStatus(row, now)
-	return s.repo.Upsert(ctx, row)
+	written, err := s.repo.UpsertIfNotOlder(ctx, row)
+	if err != nil {
+		return err
+	}
+	if !written {
+		logger.Warnf("[subscription-mirror] 并发写入的过期订阅快照被拒绝（tenant=%s）", currentTenantCode(ctx))
+	}
+	return nil
+}
+
+func parseSnapshotTime(field, value string) *time.Time {
+	v, err := parseRFC3339Ptr(value)
+	if err != nil {
+		logger.Warnf("[subscription-mirror] %s 解析失败（按无数据处理）: %v", field, err)
+		return nil
+	}
+	return v
+}
+
+func timeMovedBackward(incoming, current *time.Time) bool {
+	return incoming != nil && current != nil && incoming.Before(*current)
+}
+
+func preferIncomingTime(incoming, existing *time.Time) *time.Time {
+	if incoming != nil {
+		return incoming
+	}
+	return existing
+}
+
+func formatOptionalTime(t *time.Time) string {
+	if t == nil {
+		return "null"
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // mirrorHasPeriodData 镜像是否携带任何可用于判定的到期数据。

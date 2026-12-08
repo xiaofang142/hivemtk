@@ -19,8 +19,7 @@ import (
 type TenantSubscriptionMirrorRepository interface {
 	// Get 读当前租户单行；无行返回 (nil, nil)（fail-open 判定的输入）。
 	Get(ctx context.Context) (*model.TenantSubscriptionMirror, error)
-	// Upsert 幂等写当前租户单行（按 id=tenant_id ON CONFLICT 更新）。
-	Upsert(ctx context.Context, row *model.TenantSubscriptionMirror) error
+	UpsertIfNotOlder(ctx context.Context, row *model.TenantSubscriptionMirror) (bool, error)
 }
 
 // ErrMirrorTenantContextMissing on 模式下既无租户绑定、又不在系统作用域。
@@ -83,23 +82,35 @@ func (r *tenantSubscriptionMirrorRepo) Get(ctx context.Context) (*model.TenantSu
 	return &row, nil
 }
 
-func (r *tenantSubscriptionMirrorRepo) Upsert(ctx context.Context, row *model.TenantSubscriptionMirror) error {
+func (r *tenantSubscriptionMirrorRepo) UpsertIfNotOlder(ctx context.Context, row *model.TenantSubscriptionMirror) (bool, error) {
 	if r == nil || r.db == nil {
-		return ErrMirrorStoreUnavailable
+		return false, ErrMirrorStoreUnavailable
 	}
 	if row == nil {
-		return errors.New("tenant_subscription_mirror: nil 不是写入对象")
+		return false, errors.New("tenant_subscription_mirror: nil 不是写入对象")
 	}
 	tid, err := mirrorTid(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	row.ID = tid
 	row.TenantID = tid
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+	res := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"status", "current_period_end", "trial_expires_at", "price_cents", "fetched_at", "updated_at",
 		}),
-	}).Create(row).Error
+		Where: clause.Where{Exprs: []clause.Expression{mirrorSnapshotNotOlderPredicate()}},
+	}).Create(row)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
+
+func mirrorSnapshotNotOlderPredicate() clause.Expression {
+	return gorm.Expr(
+		"(tenant_subscription_mirror.current_period_end IS NULL OR (excluded.current_period_end IS NOT NULL AND excluded.current_period_end >= tenant_subscription_mirror.current_period_end)) AND " +
+			"(tenant_subscription_mirror.trial_expires_at IS NULL OR (excluded.trial_expires_at IS NOT NULL AND excluded.trial_expires_at >= tenant_subscription_mirror.trial_expires_at))",
+	)
 }

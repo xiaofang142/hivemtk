@@ -24,16 +24,18 @@ import (
 
 // fakeMirrorRepo 可编排的镜像仓储
 type fakeMirrorRepo struct {
-	row *model.TenantSubscriptionMirror
-	err error
+	row    *model.TenantSubscriptionMirror
+	err    error
+	writes int
 }
 
 func (f *fakeMirrorRepo) Get(_ context.Context) (*model.TenantSubscriptionMirror, error) {
 	return f.row, f.err
 }
-func (f *fakeMirrorRepo) Upsert(_ context.Context, row *model.TenantSubscriptionMirror) error {
+func (f *fakeMirrorRepo) UpsertIfNotOlder(_ context.Context, row *model.TenantSubscriptionMirror) (bool, error) {
+	f.writes++
 	f.row = row
-	return nil
+	return true, nil
 }
 
 func ts(offset time.Duration) *time.Time {
@@ -224,8 +226,130 @@ func TestSubscriptionSaveBadTimeKeepsPeriod(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------- 状态接口回源刷新
-//
+func TestSubscriptionSaveFromSnapshotMonotonic(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	mirrorPeriodEnd := now.Add(72 * time.Hour)
+	mirrorTrialExpiresAt := now.Add(48 * time.Hour)
+	existingMirror := func() *model.TenantSubscriptionMirror {
+		periodEnd := mirrorPeriodEnd
+		trialExpiresAt := mirrorTrialExpiresAt
+		return &model.TenantSubscriptionMirror{
+			ID: 1, Status: model.SubscriptionStatusActive,
+			CurrentPeriodEnd: &periodEnd, TrialExpiresAt: &trialExpiresAt,
+			FetchedAt: now.Add(-time.Minute),
+		}
+	}
+	at := func(d time.Duration) *time.Time {
+		v := now.Add(d)
+		return &v
+	}
+	cases := []struct {
+		name           string
+		existing       *model.TenantSubscriptionMirror
+		periodEnd      *time.Time
+		trialExpiresAt *time.Time
+		priceCents     int64
+		wantWrites     int
+		wantPeriodEnd  *time.Time
+		wantTrial      *time.Time
+		wantStatus     string
+	}{
+		{
+			name: "无镜像接受首个快照", periodEnd: at(24 * time.Hour),
+			wantWrites: 1, wantPeriodEnd: at(24 * time.Hour), wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "新快照覆盖旧快照", existing: existingMirror(),
+			periodEnd: at(96 * time.Hour), trialExpiresAt: at(72 * time.Hour),
+			wantWrites: 1, wantPeriodEnd: at(96 * time.Hour), wantTrial: at(72 * time.Hour), wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "旧快照被丢弃", existing: existingMirror(),
+			periodEnd: at(24 * time.Hour), trialExpiresAt: at(24 * time.Hour),
+			wantWrites: 0, wantPeriodEnd: &mirrorPeriodEnd, wantTrial: &mirrorTrialExpiresAt, wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "相同时间接受刷新", existing: existingMirror(),
+			periodEnd: &mirrorPeriodEnd, trialExpiresAt: &mirrorTrialExpiresAt, priceCents: 1234,
+			wantWrites: 1, wantPeriodEnd: &mirrorPeriodEnd, wantTrial: &mirrorTrialExpiresAt, wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "到期时间缺失保留镜像值", existing: existingMirror(), trialExpiresAt: at(96 * time.Hour),
+			wantWrites: 1, wantPeriodEnd: &mirrorPeriodEnd, wantTrial: at(96 * time.Hour), wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "两者都缺失接受兼容快照", existing: existingMirror(), priceCents: 777,
+			wantWrites: 1, wantPeriodEnd: &mirrorPeriodEnd, wantTrial: &mirrorTrialExpiresAt, wantStatus: model.SubscriptionStatusActive,
+		},
+		{
+			name: "体验期倒退不覆盖", existing: &model.TenantSubscriptionMirror{ID: 1, Status: model.SubscriptionStatusTrial, TrialExpiresAt: &mirrorTrialExpiresAt},
+			trialExpiresAt: at(24 * time.Hour),
+			wantWrites:     0, wantTrial: &mirrorTrialExpiresAt, wantStatus: model.SubscriptionStatusTrial,
+		},
+		{
+			name: "体验期前进接受", existing: &model.TenantSubscriptionMirror{ID: 1, TrialExpiresAt: &mirrorTrialExpiresAt},
+			trialExpiresAt: at(96 * time.Hour),
+			wantWrites:     1, wantTrial: at(96 * time.Hour), wantStatus: model.SubscriptionStatusTrial,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := &fakeMirrorRepo{row: c.existing}
+			svc := NewSubscriptionMirrorServiceWithRepo(repo)
+			sub := &platform.SubscriptionSnapshot{Status: "active", PriceCents: c.priceCents}
+			if c.periodEnd != nil {
+				sub.CurrentPeriodEnd = c.periodEnd.UTC().Format(time.RFC3339)
+			}
+			if c.trialExpiresAt != nil {
+				sub.TrialExpiresAt = c.trialExpiresAt.UTC().Format(time.RFC3339)
+			}
+			if err := svc.SaveFromSnapshot(context.Background(), sub); err != nil {
+				t.Fatalf("SaveFromSnapshot: %v", err)
+			}
+			if repo.writes != c.wantWrites {
+				t.Fatalf("写入次数 = %d, want %d（过期快照必须丢弃）", repo.writes, c.wantWrites)
+			}
+			if !equalTimePtr(repo.row.CurrentPeriodEnd, c.wantPeriodEnd) {
+				t.Fatalf("current_period_end = %v, want %v", repo.row.CurrentPeriodEnd, c.wantPeriodEnd)
+			}
+			if !equalTimePtr(repo.row.TrialExpiresAt, c.wantTrial) {
+				t.Fatalf("trial_expires_at = %v, want %v", repo.row.TrialExpiresAt, c.wantTrial)
+			}
+			if c.wantStatus != "" && repo.row.Status != c.wantStatus {
+				t.Fatalf("status = %s, want %s", repo.row.Status, c.wantStatus)
+			}
+		})
+	}
+}
+
+func equalTimePtr(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func TestSubscriptionStaleSnapshotDoesNotFlipLock(t *testing.T) {
+	future := time.Now().Add(72 * time.Hour)
+	repo := &fakeMirrorRepo{row: &model.TenantSubscriptionMirror{
+		ID: 1, CurrentPeriodEnd: &future, FetchedAt: time.Now(),
+	}}
+	svc := NewSubscriptionMirrorServiceWithRepo(repo)
+	stale := &platform.SubscriptionSnapshot{
+		Status:           "expired",
+		CurrentPeriodEnd: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+	}
+	if err := svc.SaveFromSnapshot(context.Background(), stale); err != nil {
+		t.Fatalf("SaveFromSnapshot: %v", err)
+	}
+	if repo.writes != 0 {
+		t.Fatalf("过期快照写入 %d 次，期望 0", repo.writes)
+	}
+	if svc.IsLocked(context.Background()) {
+		t.Fatal("过期快照把已付费租户翻成锁定")
+	}
+}
+
 // 钉的是 2026-11-04 生产事故 ORD179377249492384KKX0 的根因：
 // 平台确认收款并顺延成功，但非默认租户的镜像只有「该租户自己调 sync」才刷新，
 // 状态接口只读镜像 → 到期时间永远停在续费前。

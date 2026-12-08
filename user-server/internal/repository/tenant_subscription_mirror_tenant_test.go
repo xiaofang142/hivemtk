@@ -46,10 +46,10 @@ func TestTenantSubscriptionMirror_PerTenantRows(t *testing.T) {
 	periodA := time.Now().Add(24 * time.Hour).Truncate(time.Second)
 	periodB := time.Now().Add(48 * time.Hour).Truncate(time.Second)
 
-	if err := repo.Upsert(ctxA, &model.TenantSubscriptionMirror{Status: "active", CurrentPeriodEnd: &periodA}); err != nil {
+	if _, err := repo.UpsertIfNotOlder(ctxA, &model.TenantSubscriptionMirror{Status: "active", CurrentPeriodEnd: &periodA}); err != nil {
 		t.Fatalf("租户 A 写镜像失败: %v", err)
 	}
-	if err := repo.Upsert(ctxB, &model.TenantSubscriptionMirror{Status: "trial", CurrentPeriodEnd: &periodB}); err != nil {
+	if _, err := repo.UpsertIfNotOlder(ctxB, &model.TenantSubscriptionMirror{Status: "trial", CurrentPeriodEnd: &periodB}); err != nil {
 		t.Fatalf("租户 B 写镜像失败: %v", err)
 	}
 
@@ -85,7 +85,7 @@ func TestTenantSubscriptionMirror_UnboundCtxIsRejected(t *testing.T) {
 	if _, err := repo.Get(context.Background()); !errors.Is(err, ErrMirrorTenantContextMissing) {
 		t.Fatalf("on 模式无绑定读返回 err=%v，期望 ErrMirrorTenantContextMissing", err)
 	}
-	if err := repo.Upsert(context.Background(), &model.TenantSubscriptionMirror{Status: "active"}); !errors.Is(err, ErrMirrorTenantContextMissing) {
+	if _, err := repo.UpsertIfNotOlder(context.Background(), &model.TenantSubscriptionMirror{Status: "active"}); !errors.Is(err, ErrMirrorTenantContextMissing) {
 		t.Fatalf("on 模式无绑定写返回 err=%v，期望 ErrMirrorTenantContextMissing", err)
 	}
 	var rows int64
@@ -103,7 +103,7 @@ func TestTenantSubscriptionMirror_SystemScopeUsesDefaultTenant(t *testing.T) {
 	repo := NewTenantSubscriptionMirrorRepositoryWithDB(db)
 	sysCtx := tenant.WithSystemScope(context.Background())
 
-	if err := repo.Upsert(sysCtx, &model.TenantSubscriptionMirror{Status: "active"}); err != nil {
+	if _, err := repo.UpsertIfNotOlder(sysCtx, &model.TenantSubscriptionMirror{Status: "active"}); err != nil {
 		t.Fatalf("系统作用域写镜像失败（后台同步路径）: %v", err)
 	}
 	row, err := repo.Get(sysCtx)
@@ -127,7 +127,7 @@ func TestTenantSubscriptionMirror_OffModeUsesDefaultTenant(t *testing.T) {
 	}
 	repo := NewTenantSubscriptionMirrorRepositoryWithDB(db)
 
-	if err := repo.Upsert(context.Background(), &model.TenantSubscriptionMirror{Status: "trial"}); err != nil {
+	if _, err := repo.UpsertIfNotOlder(context.Background(), &model.TenantSubscriptionMirror{Status: "trial"}); err != nil {
 		t.Fatalf("off 模式写镜像失败: %v", err)
 	}
 	row, err := repo.Get(context.Background())
