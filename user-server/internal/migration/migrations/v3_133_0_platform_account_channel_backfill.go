@@ -93,14 +93,14 @@ func backfillOnePlatform(db *gorm.DB, source backfillSource) error {
 		Name     string
 	}
 	query := db.Table(source.table).
-		Select("id", "tenant_id", source.nameColumn + " AS name").
+		Select("id", "tenant_id", source.nameColumn+" AS name").
 		Where("tenant_id > 0").
 		Where("id NOT IN (?)",
 			db.Table("platform_channel_accounts").Select("platform_account_id").
 				Where("platform = ?", platform)).
 		Order("tenant_id ASC, id ASC")
 	if source.enabledColumn != "" {
-		query = query.Where(source.enabledColumn + " = ?", true)
+		query = query.Where(source.enabledColumn+" = ?", true)
 	}
 	if err := query.Find(&rows).Error; err != nil {
 		return err
