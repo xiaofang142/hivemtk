@@ -108,6 +108,26 @@ func TestTenantEditionService_ResolveNeedsTenantContext(t *testing.T) {
 	}
 }
 
+func TestTenantEditionService_DrivesEditionGate(t *testing.T) {
+	svc, ctxA, _ := editionServiceSetup(t)
+	edition.ResetForTest(edition.TypeOpensource)
+	edition.SetTenantResolver(svc.Resolve)
+	t.Cleanup(func() {
+		edition.ResetTenantResolverForTest()
+		edition.ResetForTest(edition.TypeOpensource)
+	})
+
+	if edition.AllowsContext(ctxA, edition.FeatureDomesticChannels) {
+		t.Fatal("未设置版本类型的租户默认按开源版，不得放行国内渠道")
+	}
+	if err := svc.Set(ctxA, editionSvcTenantA, edition.TypeCustom, 7); err != nil {
+		t.Fatalf("设置定制版失败: %v", err)
+	}
+	if !edition.AllowsContext(ctxA, edition.FeatureDomesticChannels) {
+		t.Fatal("租户设置为定制版后，国内渠道版本门应立即放行")
+	}
+}
+
 func TestTenantEditionService_GlobalInstanceIsShared(t *testing.T) {
 	previous := globalTenantEdition
 	t.Cleanup(func() { SetGlobalTenantEdition(previous) })
