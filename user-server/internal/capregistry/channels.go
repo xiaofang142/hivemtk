@@ -76,6 +76,8 @@ func init() {
 	Register(Entry{Platform: "weibo", Cap: CapDMSend, Via: "bridge", Note: "outbox 下发；Experimental", Cells: []CellDefinition{{Product: "weibo", Region: "CN", Action: "message.text.send", Carrier: "bridge", ExecutionMode: ModeBridge, ContractVersion: "bridge-v1", RequiredScopes: []string{"message.text.send"}, DocumentationVersion: "design-cell-v1", Experimental: true}}})
 	Register(Entry{Platform: "personal_wx", Cap: CapDMReceive, Via: "bridge", Note: "桌面伴生上报；伴生未交付（外部工程）"})
 	Register(Entry{Platform: "personal_wx", Cap: CapDMSend, Via: "bridge", Note: "outbox 下发；伴生未交付（外部工程）", Cells: []CellDefinition{{Product: "personal_wx", Region: "CN", Action: "message.text.send", Carrier: "bridge", ExecutionMode: ModeBridge, ContractVersion: "bridge-v1", RequiredScopes: []string{"message.text.send"}, DocumentationVersion: "design-cell-v1", Experimental: true}}})
+	Register(Entry{Platform: "qq", Cap: CapDMReceive, Via: "bridge", Note: "QQ 桌面/伴生桥接上报"})
+	Register(Entry{Platform: "qq", Cap: CapDMSend, Via: "bridge", Note: "outbox 下发；伴生桥接发送", Cells: []CellDefinition{{Product: "qq", Region: "CN", Action: "message.text.send", Carrier: "bridge", ExecutionMode: ModeBridge, ContractVersion: "bridge-v1", RequiredScopes: []string{"message.text.send"}, DocumentationVersion: "design-cell-v1", Experimental: true}}})
 	// CH-16 首切片（2026-11-09，二次审核补齐）：拼多多商家网页私信，桥接收发链路与
 	// 既有网页渠道同源；Experimental（选择器为 X 级历史源码实证，本方真机未校准）。
 	// EC-16 (M16): commerce 动作格（订单改单/售后/退款 api_adapter cells）未登记；当前仅消息桥接骨架。

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"hivemtk-user/internal/channelgw"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
@@ -109,6 +110,9 @@ func BridgeRequestIdentity(r *http.Request, channel, accountID string) (context.
 	assertedAccount := strings.TrimSpace(accountID)
 
 	identifyCode := bridgeIdentifyHintFromRequest(r)
+	if identifyCode != "" && !edition.AllowsContext(rctx, edition.FeatureDomesticChannels) {
+		rctx = edition.WithContext(rctx, edition.TypeCustom)
+	}
 	if identifyCode == "" {
 		if tenant.IsMultiTenant() {
 			return rctx, nil, ErrBridgeIdentityUnavailable

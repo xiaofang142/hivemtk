@@ -231,6 +231,7 @@ func init() {
 		{Name: model.ChannelBilibili, Transports: []Transport{TransportHTTP}, Label: "B站", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 		{Name: model.ChannelWeibo, Transports: []Transport{TransportHTTP}, Label: "微博", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 		{Name: model.ChannelPersonalWX, Transports: []Transport{TransportHTTP}, Label: "个人微信", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
+		{Name: model.ChannelQQ, Transports: []Transport{TransportHTTP}, Label: "QQ", Experimental: true, OutboundPath: OutboundPathBridgeOutbox, MineMode: MineModeBridge},
 		// 入口 https://mms.pinduoduo.com/chat-merchant/index.html（A+V 实证，登录墙后）；
 		// 选择器为 X 级历史源码实证（ChatGPT-On-CS v1.4.5 静态源：.msg-list/.onemsg/
 		// 评估报告 §5.1 复读），本方真机未校准——一律 Experimental，能力如实降级。
