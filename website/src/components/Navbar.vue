@@ -142,8 +142,8 @@ function navigate(href) {
 </template>
 
 <style scoped>
-.nav { position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px); background: rgba(10, 12, 18, 0.72); border-bottom: 1px solid transparent; transition: border-color .2s, background .2s; }
-.nav.scrolled { border-bottom-color: var(--border); background: rgba(10, 12, 18, 0.92); }
+.nav { position: sticky; top: 0; z-index: 100; background: var(--bg-base); border-bottom: 1px solid transparent; transition: border-color .2s; }
+.nav.scrolled { border-bottom-color: var(--border); background: var(--bg-base); }
 .nav-inner { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-weight: 700; }
 .brand-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); font-family: var(--font-display); font-weight: 800; }
@@ -154,7 +154,7 @@ function navigate(href) {
 .nav-actions { display: flex; align-items: center; gap: 10px; }
 .lang-menu { position: relative; }
 .lang-btn, .mobile-toggle { background: transparent; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; }
-.lang-dropdown { position: absolute; right: 0; top: calc(100% + 8px); background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 6px; min-width: 140px; box-shadow: var(--shadow); }
+.lang-dropdown { position: absolute; right: 0; top: calc(100% + 8px); background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px; min-width: 140px; box-shadow: var(--shadow-md); }
 .lang-option { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; color: var(--text-secondary); border-radius: 8px; cursor: pointer; }
 .lang-option:hover, .lang-option.active { background: rgba(255,255,255,0.05); color: var(--text); }
 .nav-cta { padding: 9px 14px; font-size: 0.88rem; }
