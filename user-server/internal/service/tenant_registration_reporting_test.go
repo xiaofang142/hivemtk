@@ -19,8 +19,15 @@ func TestSubmitRegistrationToPlatformReportsWithoutPlatformSwitch(t *testing.T) 
 	t.Setenv("MERCHANT_API_SECRET", "s")
 	t.Setenv("MERCHANT_STATE_DIR", t.TempDir())
 	oldKey := platform.GetMerchantKey()
-	platform.SetMerchantKeyForTest("mk-default")
+	platform.SetMerchantKeyForTest("")
 	t.Cleanup(func() { platform.SetMerchantKeyForTest(oldKey) })
+	if err := platform.InitMerchantIdentity(); err != nil {
+		t.Fatalf("InitMerchantIdentity: %v", err)
+	}
+	merchantKey := platform.GetMerchantKey()
+	if merchantKey == "" {
+		t.Fatal("平台开关关闭时商户身份应可得")
+	}
 	t.Cleanup(platform.SetCentralReportBaseURLForTest(fake.srv.URL))
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
@@ -35,11 +42,11 @@ func TestSubmitRegistrationToPlatformReportsWithoutPlatformSwitch(t *testing.T) 
 	if got := getRegTenant(t, row.ID); got.PlatformSync != model.TenantSyncSynced {
 		t.Fatalf("platform_sync = %q, want synced (err=%q)", got.PlatformSync, got.PlatformSyncErr)
 	}
-	reported := fake.rowFor("mk-default", row.Code)
+	reported := fake.rowFor(merchantKey, row.Code)
 	if reported == nil {
 		t.Fatal("平台未收到租户登记")
 	}
-	if reported.MerchantKey != "mk-default" || reported.TenantCode != row.Code {
+	if reported.MerchantKey != merchantKey || reported.TenantCode != row.Code {
 		t.Errorf("平台载荷缺租户或商户标识: %+v", reported)
 	}
 	if reported.CompanyName != row.CompanyName {

@@ -180,6 +180,8 @@ func getRegTenant(t *testing.T, id uint) *model.Tenant {
 // 且行状态原样保留（不得被改写成 skipped）。
 func TestTenantRegCompensation_OffModeZeroEgress(t *testing.T) {
 	testutil.NewTestDB(t, &model.Tenant{})
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 
 	var hits int64
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -377,6 +379,8 @@ func TestTenantRegCompensation_BackoffThrottles(t *testing.T) {
 // TestTenantRegCompensation_RunnerOffModeNotStarted off 模式 runner 整个不启动：
 // 两通道即刻关闭、Stop 幂等、零出站（即使 PlatformCfg 指着可达靶）。
 func TestTenantRegCompensation_RunnerOffModeNotStarted(t *testing.T) {
+	tenant.SetMode(tenant.ModeOff)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	var hits int64
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++

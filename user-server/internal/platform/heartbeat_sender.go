@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
@@ -92,6 +93,13 @@ func deployModeString() string {
 	return "offline"
 }
 
+func heartbeatMerchantKey() string {
+	if !config.PlatformEnabled() {
+		return ""
+	}
+	return GetMerchantKey()
+}
+
 func sendHeartbeat() {
 	// 走 GetStatus 而不是裸 Load：Load 在文件坏着时返回错误，直接 return 就会
 	// 于是这台实例从此一帧心跳都不发且不留日志；GetStatus 会先把坏文件自愈再拿身份。
@@ -127,7 +135,7 @@ func sendHeartbeat() {
 
 	req := &ReportHeartbeatReq{
 		InstallID:         st.InstallID,
-		MerchantKey:       GetMerchantKey(),
+		MerchantKey:       heartbeatMerchantKey(),
 		Version:           version,
 		HostInfo:          hostInfo,
 		Metrics:           metrics,

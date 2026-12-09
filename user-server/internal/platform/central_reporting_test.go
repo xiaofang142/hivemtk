@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,6 +135,93 @@ func TestReportInstallMissingIdentityDoesNotSend(t *testing.T) {
 	}
 }
 
+func TestMerchantIdentityAvailableWithoutPlatformSwitch(t *testing.T) {
+	t.Setenv("PLATFORM_ENABLED", "false")
+	stateDir := t.TempDir()
+	t.Setenv("MERCHANT_STATE_DIR", stateDir)
+	withMerchantKey(t)
+	SetMerchantKeyForTest("")
+
+	if err := InitMerchantIdentity(); err != nil {
+		t.Fatalf("InitMerchantIdentity: %v", err)
+	}
+	key := GetMerchantKey()
+	if key == "" {
+		t.Fatal("平台开关关闭时商户身份仍应可得")
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, ".merchant_key"))
+	if err != nil {
+		t.Fatalf("身份文件未落盘: %v", err)
+	}
+	if string(raw) != key {
+		t.Errorf("落盘身份 %q 与内存 %q 不一致", raw, key)
+	}
+}
+
+func TestRunInstallReportingBackoffSequence(t *testing.T) {
+	networkErr := errors.New("平台不可达")
+	cases := []struct {
+		name string
+		errs []error
+		want []time.Duration
+	}{
+		{
+			name: "网络失败指数退避",
+			errs: []error{networkErr, networkErr, networkErr, nil},
+			want: []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute},
+		},
+		{
+			name: "缺安装身份保持一分钟",
+			errs: []error{errInstallIdentityMissing, errInstallIdentityMissing, nil},
+			want: []time.Duration{time.Minute, time.Minute},
+		},
+		{
+			name: "缺身份后重置退避",
+			errs: []error{networkErr, networkErr, errInstallIdentityMissing, networkErr, nil},
+			want: []time.Duration{time.Minute, 2 * time.Minute, time.Minute, time.Minute},
+		},
+		{
+			name: "退避封顶",
+			errs: []error{networkErr, networkErr, networkErr, networkErr, networkErr, networkErr, nil},
+			want: []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, installReportRetryMax},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []time.Duration
+			next := 0
+			report := func(context.Context) error {
+				err := tc.errs[next]
+				next++
+				return err
+			}
+			wait := func(_ context.Context, delay time.Duration) bool {
+				got = append(got, delay)
+				return true
+			}
+			runInstallReporting(context.Background(), report, wait)
+			if len(got) != len(tc.want) {
+				t.Fatalf("等待序列 = %v, want %v", got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("第 %d 次等待 = %v, want %v（完整序列 %v）", i+1, got[i], tc.want[i], got)
+				}
+			}
+		})
+	}
+}
+
+func TestRunInstallReportingStopsWhenWaitCancelled(t *testing.T) {
+	reports := 0
+	report := func(context.Context) error { reports++; return errors.New("平台不可达") }
+	wait := func(context.Context, time.Duration) bool { return false }
+	runInstallReporting(context.Background(), report, wait)
+	if reports != 1 {
+		t.Errorf("取消后不应继续上报，实际 %d 次", reports)
+	}
+}
+
 func TestReportTenantRegistrationCarriesTenantAndMerchant(t *testing.T) {
 	type captured struct {
 		path        string
@@ -161,12 +249,19 @@ func TestReportTenantRegistrationCarriesTenantAndMerchant(t *testing.T) {
 	defer srv.Close()
 	withCentralReportURL(t, srv.URL)
 	withMerchantKey(t)
-	SetMerchantKeyForTest("mk-report")
+	SetMerchantKeyForTest("")
 	t.Setenv("MERCHANT_STATE_DIR", t.TempDir())
 	t.Setenv("MERCHANT_API_SECRET", "0123456789abcdef0123456789abcdef")
+	if err := InitMerchantIdentity(); err != nil {
+		t.Fatalf("InitMerchantIdentity: %v", err)
+	}
+	merchantKey := GetMerchantKey()
+	if merchantKey == "" {
+		t.Fatal("真实加载路径未得到商户身份")
+	}
 
 	id, err := ReportTenantRegistration(context.Background(), TenantRegistrationPayload{
-		MerchantKey: "mk-report",
+		MerchantKey: merchantKey,
 		InstallID:   "ins-abc",
 		TenantCode:  "t-abc",
 		CompanyName: "某某科技有限公司",
@@ -182,13 +277,13 @@ func TestReportTenantRegistrationCarriesTenantAndMerchant(t *testing.T) {
 	if c.path != "/merchant-api/tenant/register" {
 		t.Errorf("路径 = %q", c.path)
 	}
-	if c.merchantKey != "mk-report" {
-		t.Errorf("X-Merchant-Key = %q", c.merchantKey)
+	if c.merchantKey != merchantKey {
+		t.Errorf("X-Merchant-Key = %q, want %q", c.merchantKey, merchantKey)
 	}
 	if c.signature == "" || c.signVersion != "2" {
 		t.Errorf("签名头缺失: sig=%q version=%q", c.signature, c.signVersion)
 	}
-	if c.payload.TenantCode != "t-abc" || c.payload.MerchantKey != "mk-report" {
+	if c.payload.TenantCode != "t-abc" || c.payload.MerchantKey != merchantKey {
 		t.Errorf("载荷缺租户或商户标识: %+v", c.payload)
 	}
 	if c.payload.InstallID != "ins-abc" || c.payload.CompanyName != "某某科技有限公司" {

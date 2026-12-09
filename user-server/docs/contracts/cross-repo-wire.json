@@ -167,23 +167,28 @@
       "fields": [
         {
           "json": "client_ip",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "contact_email",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "contact_name",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "contact_phone",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "device_fingerprint",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "install_id",
@@ -191,11 +196,13 @@
         },
         {
           "json": "merchant_name",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         },
         {
           "json": "version",
-          "kind": "string"
+          "kind": "string",
+          "omitempty": true
         }
       ]
     },

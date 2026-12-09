@@ -20,13 +20,13 @@ import (
 // 用例结束后必须还原，否则同包后续用例会被这里的登录结果污染。
 func withContributorGlobals(t *testing.T, mk string) {
 	t.Helper()
-	oldKey := merchantKey
+	oldKey := GetMerchantKey()
 	oldTok, oldExp := contribToken, contribExpireAt
 	t.Cleanup(func() {
-		merchantKey = oldKey
+		SetMerchantKeyForTest(oldKey)
 		contribToken, contribExpireAt = oldTok, oldExp
 	})
-	merchantKey = mk
+	SetMerchantKeyForTest(mk)
 	contribToken = ""
 	contribExpireAt = time.Time{}
 }

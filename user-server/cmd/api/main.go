@@ -426,6 +426,10 @@ func main() {
 	defer cacheJanitorCancel()
 	llm.GetGlobalDispatcher().StartCacheJanitor(cacheJanitorCtx, 60*time.Second)
 
+	if err := platform.InitMerchantIdentity(); err != nil {
+		logger.Warnf("[platform] 商户身份初始化失败（开户上报将缺少 merchant_key）: %v", err)
+	}
+
 	// 平台集成（商户注册/资产市场/模块下发）是可选本地组件：PLATFORM_ENABLED
 	// 未开启时这条链路不装配、不发一个请求。心跳不在此列：它没有开关，
 	// 在本块之外无条件启动（见下方 platform.StartHeartbeat）。
@@ -796,9 +800,6 @@ func main() {
 	// 「立即重试」按钮 —— 没人点按钮，合规登记/merchants 镜像/租户维度
 	// 钱包订阅行就永远缺漏。本任务周期（10min，与模块同步对齐）扫描
 	// pending/failed 逐行重报，与手动按钮并存不互斥。
-	//
-	// 平台未启用（PLATFORM_ENABLED=false）时整个不启动：不查库、不起协程、
-	// 零出站请求 —— 离线部署没有"登记补偿"这个概念。
 	regCompensation := service.StartTenantRegistrationCompensation(context.Background())
 	defer regCompensation.Stop()
 

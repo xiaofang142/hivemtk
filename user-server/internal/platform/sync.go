@@ -11,12 +11,16 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-var merchantKey string
+var (
+	merchantKeyMu sync.RWMutex
+	merchantKey   string
+)
 
 func generateRandomKey(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -76,16 +80,28 @@ func loadOrInitMerchantKey() (string, error) {
 	return key, nil
 }
 
-// InitSync 初始化平台同步
-// 独立部署版本：商户端为单租户独立部署，不再向平台上报日志或同步授权。
-func InitSync() error {
-	var err error
-	merchantKey, err = loadOrInitMerchantKey()
+func InitMerchantIdentity() error {
+	merchantKeyMu.Lock()
+	defer merchantKeyMu.Unlock()
+	if merchantKey != "" {
+		return nil
+	}
+	key, err := loadOrInitMerchantKey()
 	if err != nil {
 		return err
 	}
+	merchantKey = key
+	return nil
+}
+
+// InitSync 初始化平台同步
+// 独立部署版本：商户端为单租户独立部署，不再向平台上报日志或同步授权。
+func InitSync() error {
+	if err := InitMerchantIdentity(); err != nil {
+		return err
+	}
 	logger.Info("[独立部署模式] 平台同步已禁用（InitSync 仅上报商户身份）")
-	key := merchantKey // 协程只读闭包副本：再读包级变量就会和下一次启动赋值构成数据竞争
+	key := GetMerchantKey()
 	utils.SafeGo(context.Background(), "platform.register_merchant", func(ctx context.Context) {
 		if err := registerMerchantAs(key, RegisterMerchantReq{
 			Name:         "HiveMTK 本地商户",
@@ -120,15 +136,19 @@ func registerMerchantAs(key string, req RegisterMerchantReq) error {
 // CheckConnection 探测平台连通性。三处调用点（app-config / 同步 / 健康检查）要的都是
 // "平台在不在"，不是"授权状态"——后者属商业版契约，开源平台从未实现该端点。
 func CheckConnection() error {
-	return NewPlatformClient(merchantKey).CheckConnection()
+	return NewPlatformClient(GetMerchantKey()).CheckConnection()
 }
 
 // GetMerchantKey 返回当前部署实例的 merchant key
 func GetMerchantKey() string {
+	merchantKeyMu.RLock()
+	defer merchantKeyMu.RUnlock()
 	return merchantKey
 }
 
 // SetMerchantKeyForTest 测试时设置 merchant key
 func SetMerchantKeyForTest(key string) {
+	merchantKeyMu.Lock()
+	defer merchantKeyMu.Unlock()
 	merchantKey = key
 }

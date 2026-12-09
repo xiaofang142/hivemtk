@@ -15,8 +15,8 @@ import (
 // withMerchantKey 隔离 sync.go 的进程级 merchantKey，用例结束后还原。
 func withMerchantKey(t *testing.T) {
 	t.Helper()
-	old := merchantKey
-	t.Cleanup(func() { merchantKey = old })
+	old := GetMerchantKey()
+	t.Cleanup(func() { SetMerchantKeyForTest(old) })
 }
 
 // TestInitSyncKeepsMerchantKeyAcrossBoots 两次「重启」必须得到同一个 merchant key，

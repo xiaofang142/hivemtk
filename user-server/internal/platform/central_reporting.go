@@ -105,24 +105,39 @@ func ReportTenantRegistration(ctx context.Context, payload TenantRegistrationPay
 
 func StartInstallReporting(ctx context.Context) {
 	utils.SafeGo(ctx, "platform.install_report", func(ctx context.Context) {
-		delay := installReportRetryMin
-		for {
-			err := newCentralReportClient().ReportInstall(ctx)
-			if err == nil {
-				return
-			}
-			if !errors.Is(err, errInstallIdentityMissing) {
-				delay *= 2
-				if delay > installReportRetryMax {
-					delay = installReportRetryMax
-				}
-			}
-			logger.Warnf("安装信息上报未完成（%v），%s 后重试", err, delay)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(delay):
+		runInstallReporting(ctx, newCentralReportClient().ReportInstall, waitForInstallRetry)
+	})
+}
+
+func waitForInstallRetry(ctx context.Context, delay time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return true
+	}
+}
+
+func runInstallReporting(ctx context.Context, report func(context.Context) error, wait func(context.Context, time.Duration) bool) {
+	delay := installReportRetryMin
+	for {
+		err := report(ctx)
+		if err == nil {
+			return
+		}
+		waitFor := delay
+		if errors.Is(err, errInstallIdentityMissing) {
+			waitFor = installReportRetryMin
+			delay = installReportRetryMin
+		} else {
+			delay *= 2
+			if delay > installReportRetryMax {
+				delay = installReportRetryMax
 			}
 		}
-	})
+		logger.Warnf("安装信息上报未完成（%v），%s 后重试", err, waitFor)
+		if !wait(ctx, waitFor) {
+			return
+		}
+	}
 }
