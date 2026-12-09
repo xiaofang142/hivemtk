@@ -24,7 +24,7 @@
                     │                                                    │
   ② 公开        ────►│  /api/platform/*    （无鉴权）                     │
                     │    /heartbeat             心跳（3 分钟）           │
-                    │    /install               安装上报 ⚠ 用户端零调用   │
+                    │    /install               安装上报（启动即报）     │
                     │                                                    │
   ③ Bearer(商户)────►│  /llm-api/v1/chat/completions   LLM 代理 ★         │
                     │    Authorization: Bearer <merchant_key>            │
@@ -118,17 +118,11 @@ payload := TenantRegistrationPayload{
 （混填比空值更难排查：空值至少明确表示"没提供"）。由
 `TestRegistrationPayloadKeepsTwoIdentitiesDistinct` 钉死。
 
-### 2.3 遗留：`merchants.install_id` 列基本恒空
+### 2.3 `merchants.install_id` 由安装上报写入
 
-写这一列的**唯一路径**是 `/api/platform/install`，而 `ReportInstall` /
-`ReportInstallDefault` 在用户端**生产代码零调用**（只在测试里出现）。
-生产实际只调 `/merchant-api/merchant/register`（不写 install_id）。
-
-实测 59 个商户：**53 个只有 merchant_key、6 个两者都有**（后者来自手工/种子）。
-
-所以 `platform_installs` 与 `merchants` 是两个**并行且互不关联**的身份表。
-修好 §2.2 之后，`tenant_registrations` 成了唯一能把两者连起来的表 ——
-但它只在"开户登记"时写一次，且需要平台端主动 join。
+写这一列的路径是 `/api/platform/install`：user-server 启动后由
+`platform.StartInstallReporting` 上报 `install_id` + 设备指纹 + 版本
+（`ReportInstall`），平台按 `install_id` upsert 商户并写安装记录。
 
 ---
 
@@ -263,7 +257,7 @@ user_db.tenant_modules:
 | --- | --- | --- | --- |
 | 1 | 两处上报把 `install_id` 填成 `merchant_key` | 平台端无法关联登记与心跳 | **已修** + 回归测试 |
 | 2 | 纯拉取模型，模块开通最长延迟 10 分钟 | 「确认后立即生效」类需求无法满足 | 待决策（见下） |
-| 3 | `/api/platform/install` 用户端零调用；`merchants.install_id` 恒空 | 两套身份表互不关联 | 待决策 |
+| 3 | `/api/platform/install` 用户端零调用；`merchants.install_id` 恒空 | 两套身份表互不关联 | **已修**：启动上报 + 回归测试 |
 | 4 | `tenant_modules` 等 4 张表两端**同名不同构** | 排查时选错库 | 待决策（建议改名） |
 | 5 | HMAC 密钥文件静默优先于环境变量 | 实测持续 401，两侧"看起来都配对了" | 待决策（建议冲突告警） |
 | 6 | 用户端 `tenant_module` 的 `MenuKeys` 列存了但几乎不用 | 冗余：闸用的是编译期 `ModuleMenuBindings` | 已知，无害 |
@@ -276,9 +270,9 @@ user_db.tenant_modules:
   （前者线性增加 HMAC 往返，后者要建长连接）。当前"个人初期运行"量级下
   10 分钟可接受，且**前端已经把付款指引写清楚了**（"确认收款后权益自动开通"），
   用户不会以为没成功。
-- **问题 3**：`/api/platform/install` 保留有价值（它是"按 install_id upsert 商户"
-  的语义出口，未来若要按安装实例而非商户管理时用得上）。但 `merchants.install_id`
-  恒空这件事应该**在列注释里写明**，否则下一个人会以为它是有效的关联键。
+- **问题 3**：已按“启动时上报安装身份”落地（`platform.StartInstallReporting`）：
+  `merchants.install_id` 与 `platform_installs` 同由 `/api/platform/install` 写入，
+  平台可把“这个部署是谁 / 它在线吗 / 它登记了吗”按 `install_id` 关联起来。
 
 ---
 
