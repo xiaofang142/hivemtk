@@ -109,7 +109,6 @@
 | `PLATFORM_CLOUD_URL` |  | `internal/config/platform.go:89` |
 | `PLATFORM_CONFIG_PATH` |  | `internal/config/platform.go:266<br>internal/config/platform.go:270` |
 | `PLATFORM_ENABLED` |  | `cmd/api/main.go:431<br>cmd/api/main.go:437<br>internal/config/platform.go:121` |
-| `PLATFORM_HEARTBEAT_ENABLED` |  | `cmd/api/main.go:453<br>cmd/api/main.go:456<br>internal/config/platform.go:155` |
 | `PLATFORM_MERCHANT_KEY` |  | `internal/platform/asset_market_client.go:36<br>internal/platform/llm_proxy_client.go:128` |
 | `PORT` |  | `cmd/api/main.go:873<br>internal/config/ports.go:85` |
 | `POSTGRES_PASSWORD` |  | `cmd/seed/main.go:212<br>cmd/websitekb/main.go:43<br>internal/config/server.go:580<br>…共 6 处` |

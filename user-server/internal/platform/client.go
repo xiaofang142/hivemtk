@@ -608,14 +608,15 @@ type ReportHeartbeatReq struct {
 
 // ReportHeartbeat 上报心跳到平台（公开统计接口，不要求签名/JWT）
 func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
-	if config.PlatformCfg == nil {
+	baseURL := config.HeartbeatURL()
+	if baseURL == "" {
 		return fmt.Errorf("%w: 上报请求未发出", ErrPlatformNotConfigured)
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return fmt.Errorf("序列化心跳数据失败: %w", err)
 	}
-	url := platformRequestURL(config.PlatformURL(), "/api/platform/heartbeat")
+	url := platformRequestURL(baseURL, "/api/platform/heartbeat")
 	buildReq := func() (*http.Request, error) {
 		r, rerr := newPlatformRequest(context.Background(), "POST", url, body)
 		if rerr != nil {

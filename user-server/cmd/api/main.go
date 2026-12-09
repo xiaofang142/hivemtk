@@ -426,8 +426,9 @@ func main() {
 	defer cacheJanitorCancel()
 	llm.GetGlobalDispatcher().StartCacheJanitor(cacheJanitorCtx, 60*time.Second)
 
-	// 平台集成是可选本地组件：PLATFORM_ENABLED 未开启时整条链路不装配
-	// （不读配置、不注册商户、不心跳、不发一个请求），本地资产与运行链路不受影响。
+	// 平台集成（商户注册/资产市场/模块下发）是可选本地组件：PLATFORM_ENABLED
+	// 未开启时这条链路不装配、不发一个请求。心跳不在此列：它没有开关，
+	// 在本块之外无条件启动（见下方 platform.StartHeartbeat）。
 	//
 	// 关态分两种，日志必须分开说：未设置（正常的纯本地部署）与**拼错**。
 	// 拼错时若也报"未设置"，运维就会以为平台没接、往别的方向查——
@@ -438,11 +439,11 @@ func main() {
 	// "未设置"与"拼错"，只为把话说准，不改判真结果。
 	if !config.PlatformEnabled() {
 		if _, known := config.ResolvePlatformEnabled(os.Getenv("PLATFORM_ENABLED")); known {
-			logger.Info("[启动] 平台集成关闭（PLATFORM_ENABLED 未开启）：不加载平台配置、不注册商户、不心跳；" +
-				"资产市场与平台上报类端点返回空数据，本地资产构建与运行不受影响")
+			logger.Info("[启动] 平台集成关闭（PLATFORM_ENABLED 未开启）：不加载平台配置、不注册商户；" +
+				"资产市场与平台上报类端点返回空数据。心跳不受此开关控制，仍会上报。")
 		} else {
 			logger.Warnf("[启动] 平台集成关闭：PLATFORM_ENABLED=%q 不是已知值（true/false/1/0/on/off/yes/no），"+
-				"已按关闭处理。需要联平台请改成 true —— 拼错会让商户注册、资产市场、模块下发全部静默失效。",
+				"已按关闭处理。需要联平台请改成 true —— 拼错会让商户注册、资产市场、模块下发全部静默失效；心跳仍会上报。",
 				os.Getenv("PLATFORM_ENABLED"))
 		}
 	} else {
@@ -454,19 +455,6 @@ func main() {
 		// 必须在 LoadPlatform 之后：InitSync 的注册协程要读 PlatformCfg
 		if err := platform.InitSync(); err != nil {
 			logger.Errorf("平台同步初始化失败：%v", err)
-		}
-		// 任务四解耦：心跳是可独立关闭的细粒度开关（PLATFORM_HEARTBEAT_ENABLED，
-		// 默认开）。关掉后商户注册/资产市场/模块下发照常——心跳在平台侧是纯统计口，
-		// 不参与任何业务闸，"用资产包不必上报心跳"由此成立。
-		// 与 PLATFORM_ENABLED 同款双口径日志：拼错时保守保持开启，但必须说出来。
-		if enabled, known := config.ResolvePlatformHeartbeatEnabled(os.Getenv("PLATFORM_HEARTBEAT_ENABLED")); enabled {
-			if !known {
-				logger.Warnf("[启动] PLATFORM_HEARTBEAT_ENABLED=%q 不是已知值（true/false/1/0/on/off/yes/no），已按开启处理",
-					os.Getenv("PLATFORM_HEARTBEAT_ENABLED"))
-			}
-			platform.StartHeartbeat(context.Background())
-		} else {
-			logger.Info("[启动] 平台心跳上报已关闭（PLATFORM_HEARTBEAT_ENABLED=false）：商户注册、资产市场、模块下发不受影响")
 		}
 		// 必须在 LoadPlatform 之后：拉平台 provider 要读 config.PlatformCfg。
 		// 放在 LoadPlatform 之前会得到「平台配置未初始化」，平台 provider 永远拉不到。
@@ -483,6 +471,9 @@ func main() {
 			}
 		}
 	}
+	// 心跳是官方发行版的固定行为，不提供关闭开关，也不依赖 PlatformCfg：
+	// 地址由 config.HeartbeatURL 解析（参数中心 > 已装配配置 > 环境变量 > 默认平台）。
+	platform.StartHeartbeat(context.Background())
 	middleware.InitInstallStatus()
 	logger.Info("[启动] 初始化安装态检查器（只读本地 install.lock，无平台依赖）")
 	markPhase("platform")
