@@ -89,11 +89,7 @@ func (c *ChannelEditionController) status(ctx context.Context, tenantID uint) (*
 	}
 	heartbeat := edition.Current()
 	heartbeatConfirmed := edition.Confirmed()
-	effective := heartbeat
-	source := edition.SourceDefault
-	if heartbeatConfirmed {
-		source = edition.SourceHeartbeat
-	}
+	effective, source := edition.Effective(ctx)
 	if hasLocal {
 		effective = local
 		source = edition.SourceLocal
