@@ -92,7 +92,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		// 过滤掉全部国内渠道（qq/personal_wx/wecom…），账号必然查不到。
 		// 判死会让这批消息永久堵在 pending（实测一次冷启动就积压 768 条、
 		// 2671 条待处理全部来自这两个账号）。按可重试处理，等心跳确认后再来。
-		if errors.Is(err, ErrChannelIdentityLegacyUnmatched) && !edition.Confirmed() {
+		if errors.Is(err, ErrChannelIdentityLegacyUnmatched) && !edition.ConfirmedContext(ctx) {
 			return fmt.Errorf("%w: %v", errLeadAnalysisEditionPending, err)
 		}
 		return err

@@ -543,6 +543,7 @@ func allModels() []any {
 		// 会一直报“存储不可用”，而读取侧会静默回落到平台默认值。
 		&model.TenantConfigParam{},
 		&model.TenantConfigParamAuditLog{},
+		&model.TenantEditionSetting{},
 
 		// 业务字典（阶段四）：与 config_params 同级登记，AutoMigrate 建表。
 		&model.Dictionary{},

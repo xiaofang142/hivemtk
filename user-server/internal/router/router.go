@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/health"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/monitor"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/metrics"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
@@ -186,6 +187,9 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 	app.InitEventBus()
 
 	injectMiddlewarePorts(gormDB)
+
+	tenantEditionSvc := service.NewTenantEditionService(repository.NewTenantEditionRepository(gormDB))
+	edition.SetLocalSettingResolver(tenantEditionSvc.Resolve)
 
 	// 健康检查的数据库探活在装配点注入，controller 不持有 *gorm.DB。
 	dbProbe := func(ctx context.Context) (bool, error) {
@@ -812,7 +816,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		setupChannelOverviewRoutes(auth, gormDB)
 
 		// T012/T013：渠道主数据 / 渠道账号 / 识别码管理路由（仅映射，无内联闭包）。
-		setupChannelRoutes(auth)
+		setupChannelRoutes(auth, tenantEditionSvc)
 
 		// T028/T029：CRM 统一主数据路由（仅映射 + 装配，无内联闭包）。
 		setupCRMRoutes(auth, gormDB)

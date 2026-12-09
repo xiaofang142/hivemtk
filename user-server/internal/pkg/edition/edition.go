@@ -57,17 +57,21 @@ func init() {
 	}
 }
 
-func normalize(v string) string {
-	v = strings.ToLower(strings.TrimSpace(v))
-	switch v {
+func Canonical(v string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "custom", "enterprise", "定制版":
-		return TypeCustom
-	case "opensource", "community", "开源版", "":
-		return TypeOpensource
-	default:
-		// 未知值按开源版保守处理（fail-closed：不开国内渠道）。
-		return TypeOpensource
+		return TypeCustom, true
+	case "opensource", "community", "开源版":
+		return TypeOpensource, true
 	}
+	return "", false
+}
+
+func normalize(v string) string {
+	if n, ok := Canonical(v); ok {
+		return n
+	}
+	return TypeOpensource
 }
 
 // Current 返回当前生效的版本类型。
@@ -75,6 +79,9 @@ func normalize(v string) string {
 func Current(ctx ...context.Context) string {
 	if len(ctx) > 0 && ctx[0] != nil {
 		if v, ok := FromContext(ctx[0]); ok {
+			return v
+		}
+		if v, ok := LocalSetting(ctx[0]); ok {
 			return v
 		}
 	}
@@ -116,6 +123,85 @@ func Confirmed() bool {
 	return confirmed
 }
 
+const (
+	SourceLocal     = "local"
+	SourceHeartbeat = "heartbeat"
+	SourceDefault   = "default"
+)
+
+type LocalSettingResolver func(ctx context.Context) (string, bool)
+
+type localResolverKey struct{}
+
+var (
+	localResolverMu sync.RWMutex
+	localResolver   LocalSettingResolver
+)
+
+func SetLocalSettingResolver(resolver LocalSettingResolver) {
+	localResolverMu.Lock()
+	defer localResolverMu.Unlock()
+	localResolver = resolver
+}
+
+func ResetLocalSettingResolverForTest() {
+	SetLocalSettingResolver(nil)
+}
+
+func WithLocalSettingLookup(ctx context.Context, resolver LocalSettingResolver) context.Context {
+	if ctx == nil || resolver == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, localResolverKey{}, resolver)
+}
+
+func LocalSetting(ctx context.Context) (string, bool) {
+	if ctx != nil {
+		if resolver, ok := ctx.Value(localResolverKey{}).(LocalSettingResolver); ok && resolver != nil {
+			if v, found := resolver(ctx); found && strings.TrimSpace(v) != "" {
+				return normalize(v), true
+			}
+		}
+	}
+	localResolverMu.RLock()
+	resolver := localResolver
+	localResolverMu.RUnlock()
+	if resolver == nil {
+		return "", false
+	}
+	v, found := resolver(ctx)
+	if !found || strings.TrimSpace(v) == "" {
+		return "", false
+	}
+	return normalize(v), true
+}
+
+func Effective(ctx context.Context) (string, string) {
+	if v, ok := FromContext(ctx); ok {
+		return v, SourceLocal
+	}
+	if v, ok := LocalSetting(ctx); ok {
+		return v, SourceLocal
+	}
+	mu.RLock()
+	value, known := current, confirmed
+	mu.RUnlock()
+	if known {
+		return value, SourceHeartbeat
+	}
+	return value, SourceDefault
+}
+
+func ConfirmedContext(ctx context.Context) bool {
+	if _, ok := FromContext(ctx); ok {
+		return true
+	}
+	if _, ok := LocalSetting(ctx); ok {
+		return true
+	}
+	return Confirmed()
+}
+
 // contextKey 用于在请求上下文中携带版本类型覆盖值（多租户/测试场景）。
 type contextKey struct{}
 
@@ -146,12 +232,9 @@ func FromContext(ctx context.Context) (string, bool) {
 	return v, true
 }
 
-// CurrentContext 返回当前生效的版本类型：优先 context 覆盖，其次全局值。
+// CurrentContext 返回当前生效的版本类型：优先 context 覆盖，其次本地设置，最后全局值。
 func CurrentContext(ctx context.Context) string {
-	if v, ok := FromContext(ctx); ok {
-		return v
-	}
-	return Current()
+	return Current(ctx)
 }
 
 // AllowsContext 判断 context 对应版本是否允许某功能。

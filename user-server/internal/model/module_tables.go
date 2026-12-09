@@ -37,7 +37,7 @@ var coreOwnedTables = []string{
 	"config_param_audit_logs", "dictionaries", "feature_flags",
 	"feature_flag_audit_logs", "feature_flag_eval_logs", "threshold_policies",
 	// R5 租户化的三张：租户覆盖值与它的审计流、平台面 KV（跨租户，随基座常在）
-	"tenant_config_params", "tenant_config_param_audit_logs", "platform_config_kv",
+	"tenant_config_params", "tenant_config_param_audit_logs", "tenant_edition_settings", "platform_config_kv",
 	// 存储 / 素材 / 集成 / 平台账号
 	"obs_config", "platform_accounts", "platform_account_configs",
 	"integration_accounts", "integration_templates", "webhook_events",

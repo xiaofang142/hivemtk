@@ -123,3 +123,19 @@ type ChannelAccountListQuery struct {
 	Limit     int
 	Offset    int
 }
+
+// ChannelEditionSave 渠道控制页的版本类型入参。
+type ChannelEditionSave struct {
+	VersionType string `json:"version_type" binding:"required"`
+}
+
+// ChannelEditionStatus 版本类型当前生效值及来源。
+type ChannelEditionStatus struct {
+	Effective          string   `json:"effective"`
+	Source             string   `json:"source"`
+	Local              string   `json:"local"`
+	HasLocal           bool     `json:"has_local"`
+	Heartbeat          string   `json:"heartbeat"`
+	HeartbeatConfirmed bool     `json:"heartbeat_confirmed"`
+	Options            []string `json:"options"`
+}
