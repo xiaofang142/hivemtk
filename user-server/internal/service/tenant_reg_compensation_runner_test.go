@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/platform"
 )
@@ -136,6 +137,9 @@ func withRegCompensationOn(t *testing.T, f *fakeRegPlatform) {
 	oldKey := platform.GetMerchantKey()
 	platform.SetMerchantKeyForTest("mk-comp") // payload 的 merchant_key 同源
 	t.Cleanup(func() { platform.SetMerchantKeyForTest(oldKey) })
+	t.Cleanup(platform.SetCentralReportBaseURLForTest(f.srv.URL))
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(tenant.ModeOff) })
 	orig := config.PlatformCfg
 	t.Cleanup(func() { config.PlatformCfg = orig })
 	config.PlatformCfg = &config.PlatformConfig{APIURL: f.srv.URL, Secret: "s", AdminUsername: "admin", AdminPassword: "p"}

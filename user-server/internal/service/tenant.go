@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"hivemtk-user/internal/config"
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -461,8 +460,6 @@ var tenantPhonePattern = regexp.MustCompile(`^(?:\+?86)?1[3-9]\d{9}$`)
 //
 // 语义（需求原文）：「user-web 商户注册初始化完成开户打通和 user-platform
 // 完成登记」+「注意离线独立部署情况」。所以：
-//   - SaaS（PLATFORM_ENABLED=true）→ 上报；失败只标记 pending/failed，**不回滚注册**
-//   - 离线部署 → 跳过（PlatformSync=skipped），本地已留痕，一个出站请求都不发
 //
 // 不回滚的理由：用户已经完成注册并拿到令牌，此时因"平台暂时连不上"把租户删掉，
 // 代价（数据、体验、信任）远大于收益（平台的登记晚一点）。上报是可重试的，
@@ -471,8 +468,7 @@ func (s *TenantService) SubmitRegistrationToPlatform(ctx context.Context, t *mod
 	if t == nil {
 		return bizerr.New(bizerr.CodeInternal, "租户为空")
 	}
-	if !config.PlatformEnabled() {
-		// 离线部署：不发任何出站请求，只把状态标成 skipped
+	if !tenant.IsMultiTenant() {
 		return s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
 			"platform_sync":     model.TenantSyncSkipped,
 			"platform_sync_err": "",
@@ -505,7 +501,7 @@ func (s *TenantService) SubmitRegistrationToPlatform(ctx context.Context, t *mod
 		InitUA:                t.InitUA,
 		InitDeviceFingerprint: t.InitDeviceFingerprint,
 	}
-	if _, err := platform.NewModuleClient().RegisterTenant(ctx, payload); err != nil {
+	if _, err := platform.ReportTenantRegistration(ctx, payload); err != nil {
 		// 失败不阻断注册：只标记 + 记日志，运营可在平台端手工补录
 		_ = s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
 			"platform_sync":     model.TenantSyncFailed,

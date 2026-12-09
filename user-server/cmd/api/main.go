@@ -479,6 +479,7 @@ func main() {
 	markPhase("platform")
 
 	install.SetAdminProbe(service.NewSystemUserService().GetFirstAdminUsername)
+	platform.StartInstallReporting(context.Background())
 
 	if os.Getenv("GIN_MODE") == "debug" {
 		gin.SetMode(gin.DebugMode)

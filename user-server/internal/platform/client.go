@@ -41,6 +41,14 @@ type Client struct {
 	merchantSecret string
 	merchantKey    string
 	httpClient     *http.Client
+	baseURL        string
+}
+
+func (c *Client) platformBaseURL() string {
+	if c.baseURL != "" {
+		return c.baseURL
+	}
+	return config.PlatformURL()
 }
 
 func NewPlatformClient(merchantKey string) *Client {
@@ -201,12 +209,12 @@ func (c *Client) doRetry(ctx context.Context, method, path string, reqData, resp
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if config.PlatformCfg == nil {
+	if c.baseURL == "" && config.PlatformCfg == nil {
 		err := fmt.Errorf("%w: 商户上报请求未发出", ErrPlatformNotConfigured)
 		logger.Error(err, "商户上报请求失败")
 		return err
 	}
-	url := platformRequestURL(config.PlatformURL(), path)
+	url := platformRequestURL(c.platformBaseURL(), path)
 	var body []byte
 	if reqData != nil {
 		var err error
@@ -518,27 +526,31 @@ type RegisterMerchantReq struct {
 // ReportInstallReq 安装信息上报请求（开源版：一个安装信息 = 一个商户）
 type ReportInstallReq struct {
 	InstallID         string `json:"install_id"`
-	MerchantName      string `json:"merchant_name"`
-	ContactEmail      string `json:"contact_email"`
-	ContactPhone      string `json:"contact_phone"`
-	ContactName       string `json:"contact_name"`
-	DeviceFingerprint string `json:"device_fingerprint"`
-	ClientIP          string `json:"client_ip"`
-	Version           string `json:"version"`
+	MerchantName      string `json:"merchant_name,omitempty"`
+	ContactEmail      string `json:"contact_email,omitempty"`
+	ContactPhone      string `json:"contact_phone,omitempty"`
+	ContactName       string `json:"contact_name,omitempty"`
+	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
+	ClientIP          string `json:"client_ip,omitempty"`
+	Version           string `json:"version,omitempty"`
 }
 
 // ReportInstall 上报安装信息到平台（开源版：创建/更新一个商户）
 // 该接口为公开统计接口，不要求 JWT / 商户签名。
 func (c *Client) ReportInstall(req *ReportInstallReq) error {
-	if config.PlatformCfg == nil {
+	return c.reportInstall(context.Background(), req)
+}
+
+func (c *Client) reportInstall(ctx context.Context, req *ReportInstallReq) error {
+	if c.baseURL == "" && config.PlatformCfg == nil {
 		return fmt.Errorf("%w: 上报请求未发出", ErrPlatformNotConfigured)
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return fmt.Errorf("序列化安装信息失败: %w", err)
 	}
-	url := strings.TrimRight(config.PlatformURL(), "/") + "/api/platform/install"
-	httpReq, err := newPlatformRequest(context.Background(), "POST", url, body)
+	url := platformRequestURL(c.platformBaseURL(), "/api/platform/install")
+	httpReq, err := newPlatformRequest(ctx, "POST", url, body)
 	if err != nil {
 		return fmt.Errorf("构造安装上报请求失败: %w", err)
 	}

@@ -1,0 +1,128 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"hivemtk-user/internal/config"
+	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/system/install"
+)
+
+const (
+	tenantRegistrationPath = "/merchant-api/tenant/register"
+
+	centralReportHTTPTimeout = 5 * time.Second
+	centralReportAttempts    = 3
+	centralReportRetryBase   = time.Second
+	installReportRetryMin    = time.Minute
+	installReportRetryMax    = 30 * time.Minute
+)
+
+var (
+	centralReportBaseURL      = config.DefaultPlatformAPIURL
+	errInstallIdentityMissing = errors.New("安装标识尚未生成")
+)
+
+func SetCentralReportBaseURLForTest(url string) func() {
+	previous := centralReportBaseURL
+	centralReportBaseURL = url
+	return func() { centralReportBaseURL = previous }
+}
+
+type centralReportClient struct {
+	baseURL    string
+	httpClient *http.Client
+	attempts   int
+	retryDelay time.Duration
+}
+
+func newCentralReportClient() *centralReportClient {
+	return &centralReportClient{
+		baseURL:    centralReportBaseURL,
+		httpClient: &http.Client{Timeout: centralReportHTTPTimeout},
+		attempts:   centralReportAttempts,
+		retryDelay: centralReportRetryBase,
+	}
+}
+
+func (c *centralReportClient) ReportInstall(ctx context.Context) error {
+	status := install.GetStatus()
+	if status.InstallID == "" {
+		return errInstallIdentityMissing
+	}
+	version := status.Version
+	if version == "" {
+		version = "unknown"
+	}
+	req := &ReportInstallReq{
+		InstallID:         status.InstallID,
+		DeviceFingerprint: deviceFP,
+		Version:           version,
+	}
+	client := &Client{baseURL: c.baseURL, httpClient: c.httpClient}
+	var lastErr error
+	for attempt := 1; attempt <= c.attempts; attempt++ {
+		lastErr = client.reportInstall(ctx, req)
+		if lastErr == nil {
+			return nil
+		}
+		if attempt == c.attempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(c.retryDelay * time.Duration(attempt)):
+		}
+	}
+	return lastErr
+}
+
+func (c *centralReportClient) ReportTenantRegistration(ctx context.Context, payload TenantRegistrationPayload) (string, error) {
+	client := &Client{
+		baseURL:     c.baseURL,
+		merchantKey: GetMerchantKey(),
+		httpClient:  c.httpClient,
+	}
+	var out struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := client.doRetry(ctx, http.MethodPost, tenantRegistrationPath, payload, &out, false); err != nil {
+		return "", err
+	}
+	return out.Data.ID, nil
+}
+
+func ReportTenantRegistration(ctx context.Context, payload TenantRegistrationPayload) (string, error) {
+	return newCentralReportClient().ReportTenantRegistration(ctx, payload)
+}
+
+func StartInstallReporting(ctx context.Context) {
+	utils.SafeGo(ctx, "platform.install_report", func(ctx context.Context) {
+		delay := installReportRetryMin
+		for {
+			err := newCentralReportClient().ReportInstall(ctx)
+			if err == nil {
+				return
+			}
+			if !errors.Is(err, errInstallIdentityMissing) {
+				delay *= 2
+				if delay > installReportRetryMax {
+					delay = installReportRetryMax
+				}
+			}
+			logger.Warnf("安装信息上报未完成（%v），%s 后重试", err, delay)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+		}
+	})
+}

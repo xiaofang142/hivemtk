@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
@@ -93,13 +92,8 @@ func newTenantRegCompensator() *tenantRegCompensator {
 }
 
 // ScanOnce 执行一轮补偿扫描。
-//
-// off 模式（PLATFORM_ENABLED 未开启）直接返回 ZeroEgress：不查库、不构造任何
-// 请求 —— 离线部署的登记本来就是 skipped，一个出站帧都不许有（与
-// SubmitRegistrationToPlatform 的 off 分支同一开关，但扫描器必须**先于取库**判，
-// 否则 off 模式会把 pending/failed 行错误地改写成 skipped）。
 func (c *tenantRegCompensator) ScanOnce(ctx context.Context) (regCompensationResult, error) {
-	if !config.PlatformEnabled() {
+	if !tenant.IsMultiTenant() {
 		return regCompensationResult{ZeroEgress: true}, nil
 	}
 	rows, err := c.svc.tenantRepo.ListForRegistrationRetry(ctx, tenantRegCompensationBatch)
@@ -194,13 +188,9 @@ type tenantRegCompensationRunner struct {
 // 首轮**同步执行**（不是丢进 goroutine）：与模块同步同一理由 —— 服务刚起来
 // 的时刻正是"上次进程没跑完的失败行"最该被补上的时刻；首轮失败不阻断启动
 // （平台不可达是常态，失败行退避后下轮再试）。
-//
-// off 模式（PLATFORM_ENABLED 未开启）整个不启动：不查库、不起协程，
-// 返回的 runner 两个通道均已关闭（Stop 幂等可用）。离线部署没有"登记补偿"
-// 这个概念，也没有任何一条出站路径可走。
 func StartTenantRegistrationCompensation(parent context.Context) *tenantRegCompensationRunner {
-	if !config.PlatformEnabled() {
-		logger.Info("[reg-compensation] 平台未启用（离线部署），登记补偿扫描不启动")
+	if !tenant.IsMultiTenant() {
+		logger.Info("[reg-compensation] 离线单机部署，登记补偿扫描不启动")
 		r := &tenantRegCompensationRunner{
 			done:      make(chan struct{}),
 			firstDone: make(chan struct{}),
