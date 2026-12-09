@@ -80,6 +80,9 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 				"origin_key":      task.OriginKey,
 				"reason":          task.Reason,
 				"revision":        gorm.Expr("revision + 1"),
+				"attempts": gorm.Expr(
+					"CASE WHEN status = ? AND attempts >= max_attempts THEN 0 ELSE attempts END",
+					model.AIReplyRecoveryRetry),
 			})
 		if res.Error != nil {
 			return res.Error
@@ -127,16 +130,28 @@ func (r *AIReplyRecoveryRepository) Enqueue(ctx context.Context, task *model.AIR
 	})
 }
 
-func (r *AIReplyRecoveryRepository) ReclaimExpired(ctx context.Context, now time.Time) (int64, error) {
+func (r *AIReplyRecoveryRepository) ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error) {
 	if err := r.ready(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	tenantID, err := aiReplyRecoveryTenantID(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	res := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+	expired := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
 		Where("tenant_id = ? AND status = ? AND lease_until IS NOT NULL AND lease_until < ?",
+			tenantID, model.AIReplyRecoveryRunning, now)
+	resExhausted := expired.Where("attempts >= max_attempts").
+		Updates(map[string]any{
+			"status":      model.AIReplyRecoveryExhausted,
+			"claim_token": "",
+			"lease_until": nil,
+		})
+	if resExhausted.Error != nil {
+		return 0, 0, resExhausted.Error
+	}
+	resRetry := r.database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("tenant_id = ? AND status = ? AND lease_until IS NOT NULL AND lease_until < ? AND attempts < max_attempts",
 			tenantID, model.AIReplyRecoveryRunning, now).
 		Updates(map[string]any{
 			"status":          model.AIReplyRecoveryRetry,
@@ -144,7 +159,7 @@ func (r *AIReplyRecoveryRepository) ReclaimExpired(ctx context.Context, now time
 			"lease_until":     nil,
 			"next_attempt_at": now,
 		})
-	return res.RowsAffected, res.Error
+	return resRetry.RowsAffected, resExhausted.RowsAffected, resRetry.Error
 }
 
 func (r *AIReplyRecoveryRepository) ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.AIReplyRecovery, error) {

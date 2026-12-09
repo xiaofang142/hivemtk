@@ -8,6 +8,8 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+
+	"gorm.io/gorm"
 )
 
 func aiReplyRecoveryTestTask(conversationID string, next time.Time) *model.AIReplyRecovery {
@@ -68,12 +70,67 @@ func TestAIReplyRecovery_ClaimLeaseAndReclaim(t *testing.T) {
 	if again, err := repo.ClaimDue(ctx, now, time.Minute, 10); err != nil || len(again) != 0 {
 		t.Fatalf("活租约不得重复认领：%v %v", again, err)
 	}
-	if n, err := repo.ReclaimExpired(ctx, now.Add(2*time.Minute)); err != nil || n != 1 {
-		t.Fatalf("过期租约必须回收：%d %v", n, err)
+	if reclaimed, exhausted, err := repo.ReclaimExpired(ctx, now.Add(2*time.Minute)); err != nil || reclaimed != 1 || exhausted != 0 {
+		t.Fatalf("过期租约必须回收为 retry：reclaimed=%d exhausted=%d err=%v", reclaimed, exhausted, err)
 	}
 	second, err := repo.ClaimDue(ctx, now.Add(2*time.Minute), time.Minute, 10)
 	if err != nil || len(second) != 1 || second[0].Attempts != 2 {
 		t.Fatalf("回收后必须可再次认领：%v %v", second, err)
+	}
+}
+
+func TestAIReplyRecovery_ReclaimExhaustsAtMaxAttempts(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	task := aiReplyRecoveryTestTask("conv-reclaim-exhaust", now)
+	task.MaxAttempts = 1
+	if err := repo.Enqueue(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimDue(ctx, now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("认领失败：%v %v", claimed, err)
+	}
+	reclaimed, exhausted, err := repo.ReclaimExpired(ctx, now.Add(2*time.Minute))
+	if err != nil || reclaimed != 0 || exhausted != 1 {
+		t.Fatalf("达上限的过期认领必须转 exhausted：reclaimed=%d exhausted=%d err=%v", reclaimed, exhausted, err)
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("id = ?", claimed[0].ID).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != model.AIReplyRecoveryExhausted {
+		t.Fatalf("过期认领达上限必须为 exhausted，实际 %s", row.Status)
+	}
+	if again, err := repo.ClaimDue(ctx, now.Add(time.Hour), time.Minute, 10); err != nil || len(again) != 0 {
+		t.Fatalf("exhausted 行不得再被认领：%v %v", again, err)
+	}
+}
+
+func TestAIReplyRecovery_EnqueueResetsAttemptsOnRetryAtMax(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	repo := NewAIReplyRecoveryRepository(database)
+	now := time.Now()
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-retry-max", now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.WithContext(ctx).Model(&model.AIReplyRecovery{}).
+		Where("conversation_id = ?", "conv-retry-max").
+		Updates(map[string]any{"status": model.AIReplyRecoveryRetry, "attempts": gorm.Expr("max_attempts")}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-retry-max", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	var row model.AIReplyRecovery
+	if err := database.WithContext(ctx).Where("conversation_id = ?", "conv-retry-max").First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if row.Attempts != 0 {
+		t.Fatalf("新事件入队必须重置耗尽的 attempts，实际 %d", row.Attempts)
 	}
 }
 

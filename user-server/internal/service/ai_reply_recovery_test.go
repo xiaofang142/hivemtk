@@ -137,7 +137,7 @@ type aiReplyRecoveryFixture struct {
 
 func newAIReplyRecoveryFixture(t *testing.T) *aiReplyRecoveryFixture {
 	t.Helper()
-	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.AIReplyRecovery{}, &model.DelayedOutboundReply{})
+	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.AIReplyRecovery{}, &model.DelayedOutboundReply{}, &model.CustomerSession{})
 	memCache := cache.NewMemoryCache()
 	t.Cleanup(memCache.Close)
 	svc := NewInboxIngressService()
@@ -162,6 +162,22 @@ func (f *aiReplyRecoveryFixture) seedInbound(t *testing.T, conv string, sentAt t
 		Direction: "inbound", MsgType: "text", SenderID: "cust-1",
 		Content: "还在吗", ConversationID: conv, SentAt: sentAt, Extra: extra,
 	}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *aiReplyRecoveryFixture) seedHumanLockedSession(t *testing.T, userID, sessionID string) {
+	t.Helper()
+	f.svc.inboxSvc = &InboxService{sessionRepo: repository.NewCustomerSessionRepositoryWithDB(f.database)}
+	now := time.Now()
+	if err := f.database.WithContext(f.ctx).Create(&model.CustomerSession{
+		TenantID: tenant.DefaultTenantID, SessionID: sessionID, Platform: "douyin", AccountID: "acc-1",
+		UserID: userID, OneID: "douyin:" + userID, Status: model.SessionStatusHumanHandling,
+		HandlerType: model.HandlerTypeHuman, LastMessageAt: &now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.LockSessionForHuman(f.ctx, sessionID, "test"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -205,6 +221,39 @@ func TestAIReplyRecovery_TriggersAIForUnrepliedInbound(t *testing.T) {
 	}
 	if !strings.Contains(row.LastError, "generation started") {
 		t.Fatalf("验证重试必须记录原因，实际 %q", row.LastError)
+	}
+}
+
+func TestAIReplyRecovery_SkipsOutsideReplyWindow(t *testing.T) {
+	f := newAIReplyRecoveryFixture(t)
+	f.seedInbound(t, "conv-recover-old", time.Now().Add(-10*time.Minute), nil)
+	f.seedTask(t, "conv-recover-old")
+
+	if _, err := f.worker.RunTenant(f.ctx); err != nil {
+		t.Fatalf("补偿轮次失败：%v", err)
+	}
+	if f.trigger.called != 0 {
+		t.Fatalf("超过回复窗口的历史消息不得补触发 AI，实际 %d", f.trigger.called)
+	}
+	if row := f.loadRow(t, "conv-recover-old"); row.Status != model.AIReplyRecoveryDelivered {
+		t.Fatalf("窗口外任务必须收口，实际 %s", row.Status)
+	}
+}
+
+func TestAIReplyRecovery_SkipsHumanLockedSession(t *testing.T) {
+	f := newAIReplyRecoveryFixture(t)
+	f.seedInbound(t, "conv-recover-human", time.Now(), nil)
+	f.seedHumanLockedSession(t, "cust-1", "sess-douyin-acc-1-cust-1")
+	f.seedTask(t, "conv-recover-human")
+
+	if _, err := f.worker.RunTenant(f.ctx); err != nil {
+		t.Fatalf("补偿轮次失败：%v", err)
+	}
+	if f.trigger.called != 0 {
+		t.Fatalf("人工接管会话不得补触发 AI，实际 %d", f.trigger.called)
+	}
+	if row := f.loadRow(t, "conv-recover-human"); row.Status != model.AIReplyRecoveryDelivered {
+		t.Fatalf("人工接管任务必须收口，实际 %s", row.Status)
 	}
 }
 

@@ -10,10 +10,17 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/metrics"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
+)
+
+var aiReplyRecoveryExhaustedTotal = metrics.NewCounter(
+	"ai_reply_recovery_exhausted_total",
+	"AI reply recovery tasks exhausted at max attempts",
+	nil,
 )
 
 const (
@@ -37,7 +44,7 @@ type AIReplyRecoveryRecorder interface {
 
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
-	ReclaimExpired(ctx context.Context, now time.Time) (int64, error)
+	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
 	ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.AIReplyRecovery, error)
 	MarkDelivered(ctx context.Context, row *model.AIReplyRecovery, now time.Time) error
 	ScheduleRetry(ctx context.Context, row *model.AIReplyRecovery, nextAttemptAt time.Time, lastError string) error
@@ -123,8 +130,16 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	now := time.Now()
-	if _, err := w.store.ReclaimExpired(ctx, now); err != nil {
+	reclaimed, exhausted, err := w.store.ReclaimExpired(ctx, now)
+	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Msg("[AIReplyRecovery] 过期认领回收失败")
+	}
+	if exhausted > 0 {
+		aiReplyRecoveryExhaustedTotal.WithLabel().Add(uint64(exhausted))
+		logger.Ctx(ctx).Error().
+			Int64("reclaimed", reclaimed).
+			Int64("exhausted", exhausted).
+			Msg("[AIReplyRecovery] 过期认领已达最大次数，转 exhausted，客户消息可能仍未回复")
 	}
 	rows, err := w.store.ClaimDue(ctx, now, aiReplyRecoveryClaimLease, aiReplyRecoveryBatchSize)
 	if err != nil || len(rows) == 0 {
@@ -160,11 +175,11 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryCap), "message hub repository unavailable")
 	}
 	scope := repository.MessageHubConversationScope{Platform: row.Platform, AccountID: row.AccountID}
-	unreplied, _, err := ingress.hubRepo.HasUnrepliedCustomerMessage(ctx, row.ConversationID, InboxReplyWindow, scope)
+	unreplied, withinWindow, err := ingress.hubRepo.HasUnrepliedCustomerMessage(ctx, row.ConversationID, InboxReplyWindow, scope)
 	if err != nil {
 		return w.scheduleBackoff(ctx, row, err)
 	}
-	if !unreplied {
+	if !unreplied || !withinWindow {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID)
@@ -177,11 +192,26 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if hubDirectionUnverified(last) || hubIsBridgeHistoryRow(last) {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
+	if w.sessionHumanLocked(ctx, last) {
+		return w.store.MarkDelivered(ctx, row, now)
+	}
 	ingress.triggerAIForEvent(ctx, aiReplyRecoveryEvent(last))
 	if w.aiGenerationInFlight(ctx, row) {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation started; reply pending verification")
 	}
 	return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "trigger did not start generation")
+}
+
+func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {
+	if w.ingress == nil || w.ingress.inboxSvc == nil || w.ingress.inboxSvc.sessionRepo == nil || last == nil {
+		return false
+	}
+	session, err := w.ingress.inboxSvc.sessionRepo.GetActiveByUserID(ctx, last.SenderID)
+	if err != nil || session == nil {
+		return false
+	}
+	locked, _ := w.ingress.IsSessionHumanLocked(ctx, session.SessionID, last.Content)
+	return locked
 }
 
 func (w *AIReplyRecoveryWorker) replyAlreadyPending(ctx context.Context, row *model.AIReplyRecovery) bool {
@@ -223,6 +253,7 @@ func (w *AIReplyRecoveryWorker) finishRetry(ctx context.Context, row *model.AIRe
 		return err
 	}
 	if row.Attempts >= row.MaxAttempts {
+		aiReplyRecoveryExhaustedTotal.WithLabel().Inc()
 		logger.Ctx(ctx).Error().
 			Str("conv_id", row.ConversationID).
 			Str("platform", row.Platform).
