@@ -1300,3 +1300,12 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **范围**：新增 `internal/aiagent/providerpool`（Redis GCRA + 内存 fallback、round-robin 账号池）；`llm/embedding/rerank global_override` 支持 `accounts` 多账号并保持单账号兼容；控制器支持 `accounts` 数组；三链路 DefaultConfig 改为账号池选路。已写入凭证文档 `docs/operations/MODEL_API_CREDENTIALS_2026-11-30.md`（含真实 key，勿公开）。
 - **链 A**：`./deploy/deploy-api.sh` 成功；回滚点 `mtk-user-server:rollback-20261130-162055` + `user-server.bak-20261130-162055`；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
 - **DB**：无新迁移；`config_params` 结构不变，多账号字段仅扩展 JSON。
+
+## 2026-12-09 · 七仓代码审核修复发布 + 安装/开户上报（已发布，链 A + deploy.sh）
+
+- **提交**：hivemtk-user `3827acabf`（master，push gitee-upstream + upstream）；hivemtk-platform `0baef35`（master，push origin）。
+- **范围**：182 项代码审核修复（178 修复 + 4 论证不改）、安装/开户上报、平台端安装维度展示。
+- **链 A（user-server）**：`./deploy/deploy-api.sh` 成功；代码 `3827acabf`（85 个 user-server 提交）；线上二进制 sha256 `22ff46f063e0d4e4…`；容器 `mtk-user-server` 启动于 `2026-12-09T08:26:47Z`；回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261209-162334`、schema sha256 `f587c2eebcb56fc6…`；`deploy/.api-deploy-state.json` 已更新；容器内与公网 `/api/health` OK；默认口令探针 GREEN。
+- **DB**：平台库 032..043 已全部应用（新应用 0，init SQL 跳过）。
+- **deploy.sh**：platform-server、platform-web、embed-sdk、user-web 均已发布，公网检查通过（https://work.xapptool.cn/、https://manage.xapptool.cn/）。
+- **注意**：user-web 构建需 `user-web/bridge` 符号链接指向 `../../hivemtk-bridge`（私有桥源码不在本仓，仅本机环境）。
