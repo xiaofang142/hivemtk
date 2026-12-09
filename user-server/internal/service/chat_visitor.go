@@ -203,8 +203,8 @@ func (s *VisitorChatService) reportToMessageBus(ctx context.Context, req *Visito
 		}
 	}
 	if err := s.ingressHandler(WithChannelOwnedAITrigger(ctx), event); err != nil {
-		logger.Warnf("[Visitor] 入站归一到消息总线失败，已转入持久重试 session=%s event=%s: %v", session.SessionID, event.EventID, err)
-		return true
+		logger.Warnf("[Visitor] 入站归一到消息总线失败 session=%s event=%s outboxed=%v: %v", session.SessionID, event.EventID, outboxed, err)
+		return outboxed
 	}
 	if outboxed {
 		if err := s.ingressOutbox.MarkDeliveredByEventID(ctx, event.EventID, time.Now()); err != nil {

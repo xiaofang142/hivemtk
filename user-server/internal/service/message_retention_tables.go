@@ -79,6 +79,21 @@ func messageRetentionTableSpecs(repo *repository.MessageRetentionRepository) []R
 			},
 		},
 		{
+			Table: model.VisitorIngressOutbox{}.TableName(), Model: model.VisitorIngressOutbox{}, TimeCol: "created_at",
+			DefaultDays: 365, AutomaticDeletionApproved: true,
+			Enabled: messageRetentionEnabled,
+			DryRun:  messageRetentionDryRun,
+			Days: func(ctx context.Context) int {
+				return GlobalConfigParam().GetInt(ctx, "retention", "visitor_ingress_outbox_days", 365)
+			},
+			Count: func(ctx context.Context, cutoff time.Time) (int64, error) {
+				return repo.CountBefore(ctx, model.VisitorIngressOutbox{}, "created_at", cutoff)
+			},
+			Delete: func(ctx context.Context, cutoff time.Time, batchLimit int) (int64, error) {
+				return repo.ArchiveAndDeleteBeforeBatch(ctx, model.VisitorIngressOutbox{}, "created_at", cutoff, batchLimit)
+			},
+		},
+		{
 			Table: model.RetentionArchive{}.TableName(), Model: model.RetentionArchive{}, TimeCol: "archived_at",
 			DefaultDays: 90, AutomaticDeletionApproved: true,
 			Days: func(ctx context.Context) int {

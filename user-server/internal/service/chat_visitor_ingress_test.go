@@ -130,6 +130,28 @@ func TestVisitorReportToMessageBus_LeavesPendingWhenIngressFails(t *testing.T) {
 	}
 }
 
+func TestVisitorReportToMessageBus_EnqueueAndIngressFailureIsNotPending(t *testing.T) {
+	store := &fakeVisitorIngressOutbox{enqueueErr: errors.New("outbox 不可写")}
+	svc := &VisitorChatService{}
+	svc.SetIngressOutbox(store)
+	svc.SetIngressHandler(func(context.Context, *model.MessageEvent) error {
+		return errors.New("总线不可用")
+	})
+
+	pending := svc.reportToMessageBus(context.Background(),
+		&VisitorSendMessageRequest{VisitorID: "v-1", Content: "你好", ChannelID: "ch-1"},
+		&model.CustomerSession{SessionID: "sess-1", AccountID: "ch-1", UserName: "访客"},
+		&model.SessionMessage{ID: 42, CreatedAt: time.Now()},
+		model.MessageTypeText,
+	)
+	if pending {
+		t.Fatal("outbox 入队失败且归一失败时不得承诺待投递：没有任何持久重试")
+	}
+	if len(store.enqueuedEvents) != 1 || len(store.deliveredEventIDs) != 0 {
+		t.Fatalf("失败路径不得结算 outbox：enqueued=%d delivered=%v", len(store.enqueuedEvents), store.deliveredEventIDs)
+	}
+}
+
 func TestVisitorReportToMessageBus_EnqueueFailureStillAttemptsIngress(t *testing.T) {
 	store := &fakeVisitorIngressOutbox{enqueueErr: errors.New("outbox 不可写")}
 	svc := &VisitorChatService{}

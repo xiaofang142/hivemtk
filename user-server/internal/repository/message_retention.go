@@ -18,8 +18,9 @@ import (
 const messageRetentionBatchCeiling = 1000
 
 const (
-	messageHubRetentionGuard = "NOT (direction = 'outbound' AND status IN ('pending','inflight','committing','unknown')) AND NOT (direction = 'inbound' AND is_read = false) AND NOT EXISTS (SELECT 1 FROM inbox_conversations ic WHERE ic.tenant_id = message_hub.tenant_id AND ic.last_message_id = message_hub.id AND ic.deleted_at IS NULL)"
-	messageHubPurgeGuard     = "NOT (direction = 'outbound' AND status IN ('pending','inflight','committing','unknown'))"
+	messageHubRetentionGuard           = "NOT (direction = 'outbound' AND status IN ('pending','inflight','committing','unknown')) AND NOT (direction = 'inbound' AND is_read = false) AND NOT EXISTS (SELECT 1 FROM inbox_conversations ic WHERE ic.tenant_id = message_hub.tenant_id AND ic.last_message_id = message_hub.id AND ic.deleted_at IS NULL)"
+	messageHubPurgeGuard               = "NOT (direction = 'outbound' AND status IN ('pending','inflight','committing','unknown'))"
+	visitorIngressOutboxRetentionGuard = "status IN ('delivered','exhausted')"
 )
 
 type MessageRetentionRepository struct {
@@ -84,6 +85,8 @@ func messageRetentionTableFor(m any) (table, timeColumn, guard string, err error
 		return "session_messages", "created_at", "", nil
 	case model.WebhookEvent, *model.WebhookEvent:
 		return "webhook_events", "created_at", "processed = true", nil
+	case model.VisitorIngressOutbox, *model.VisitorIngressOutbox:
+		return "visitor_ingress_outbox", "created_at", visitorIngressOutboxRetentionGuard, nil
 	case model.InboxConversation, *model.InboxConversation:
 		return "inbox_conversations", "deleted_at", "deleted_at IS NOT NULL", nil
 	default:

@@ -104,6 +104,7 @@ func (r *VisitorIngressOutboxRepository) MarkDeliveredByEventID(ctx context.Cont
 		Updates(map[string]any{
 			"status":       model.VisitorIngressOutboxDelivered,
 			"delivered_at": now,
+			"event_json":   "{}",
 			"claim_token":  "",
 			"lease_until":  nil,
 		}).Error
@@ -189,6 +190,7 @@ func (r *VisitorIngressOutboxRepository) MarkDelivered(ctx context.Context, row 
 		Updates(map[string]any{
 			"status":       model.VisitorIngressOutboxDelivered,
 			"delivered_at": now,
+			"event_json":   "{}",
 			"claim_token":  "",
 			"lease_until":  nil,
 		})
@@ -209,6 +211,7 @@ func (r *VisitorIngressOutboxRepository) ScheduleRetry(ctx context.Context, row 
 			"status":          gorm.Expr("CASE WHEN attempts >= max_attempts THEN ? ELSE ? END", model.VisitorIngressOutboxExhausted, model.VisitorIngressOutboxRetry),
 			"next_attempt_at": nextAttemptAt,
 			"last_error":      truncateForColumn(lastError, 4096),
+			"event_json":      gorm.Expr("CASE WHEN attempts >= max_attempts THEN '{}' ELSE event_json END"),
 			"claim_token":     "",
 			"lease_until":     nil,
 		})

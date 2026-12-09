@@ -96,6 +96,9 @@ func TestVisitorIngressOutbox_EnqueueIsIdempotentAndClaimIsLeased(t *testing.T) 
 	if exhausted.Status != model.VisitorIngressOutboxExhausted {
 		t.Fatalf("达到最大次数必须转死信，实际 %s", exhausted.Status)
 	}
+	if exhausted.EventJSON != "{}" {
+		t.Fatalf("终态必须清空消息正文，实际 %s", exhausted.EventJSON)
+	}
 	if rows, err := repo.ClaimDue(ctx, retryAt.Add(time.Hour), time.Minute, 10); err != nil || len(rows) != 0 {
 		t.Fatalf("死信不得再被认领：%v %v", rows, err)
 	}
@@ -116,6 +119,13 @@ func TestVisitorIngressOutbox_DeliveryIsFenced(t *testing.T) {
 	}
 	if err := repo.MarkDelivered(ctx, &rows[0], now); err != nil {
 		t.Fatalf("结算失败：%v", err)
+	}
+	var delivered model.VisitorIngressOutbox
+	if err := database.WithContext(ctx).Where("id = ?", rows[0].ID).First(&delivered).Error; err != nil {
+		t.Fatal(err)
+	}
+	if delivered.EventJSON != "{}" {
+		t.Fatalf("投递成功必须清空消息正文，实际 %s", delivered.EventJSON)
 	}
 	if err := repo.MarkDelivered(ctx, &rows[0], now); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("重复结算必须被租约栅栏拒绝，实际 %v", err)

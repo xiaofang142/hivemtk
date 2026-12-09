@@ -20,7 +20,7 @@ func setupMessageRetentionSvcTestDB(t *testing.T) *gorm.DB {
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	db := testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.SessionMessage{}, &model.WebhookEvent{},
-		&model.InboxConversation{}, &model.RetentionArchive{})
+		&model.InboxConversation{}, &model.VisitorIngressOutbox{}, &model.RetentionArchive{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -29,7 +29,7 @@ func setupMessageRetentionSvcTestDB(t *testing.T) *gorm.DB {
 
 func messageRetentionSpecsForTest(t *testing.T, db *gorm.DB, enabled, dryRun bool, days int) []RetentionSpec {
 	t.Helper()
-	specs := messageRetentionTableSpecs(repository.NewMessageRetentionRepositoryWithDB(db))[:4]
+	specs := messageRetentionTableSpecs(repository.NewMessageRetentionRepositoryWithDB(db))[:5]
 	for index := range specs {
 		specs[index].Enabled = func(context.Context) bool { return enabled }
 		specs[index].DryRun = func(context.Context) bool { return dryRun }
@@ -48,6 +48,9 @@ func seedMessageRetentionSvcRows(t *testing.T, db *gorm.DB, old time.Time) {
 		&model.WebhookEvent{TenantID: 1, Platform: "svc", EventID: "svc-webhook-old", Processed: true, CreatedAt: old},
 		&model.WebhookEvent{TenantID: 1, Platform: "svc", EventID: "svc-webhook-queued", Processed: false, CreatedAt: old},
 		&model.InboxConversation{TenantID: 1, Platform: "svc", AccountID: "acc", CustomerID: "cust-svc", ConversationID: "conv-svc", CreatedAt: old, UpdatedAt: old, DeletedAt: gorm.DeletedAt{Time: oldDeleted, Valid: true}},
+		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-delivered", Status: model.VisitorIngressOutboxDelivered, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},
+		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-exhausted", Status: model.VisitorIngressOutboxExhausted, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},
+		&model.VisitorIngressOutbox{TenantID: 1, EventID: "svc-outbox-pending", Status: model.VisitorIngressOutboxPending, EventJSON: "{}", NextAttemptAt: old, CreatedAt: old},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {
@@ -58,8 +61,8 @@ func seedMessageRetentionSvcRows(t *testing.T, db *gorm.DB, old time.Time) {
 
 func TestMessageRetentionTableSpecs_RegisteredTables(t *testing.T) {
 	specs := messageRetentionTableSpecs(nil)
-	if len(specs) != 5 {
-		t.Fatalf("规格数 = %d, want 5", len(specs))
+	if len(specs) != 6 {
+		t.Fatalf("规格数 = %d, want 6", len(specs))
 	}
 	seen := map[string]RetentionSpec{}
 	for _, spec := range specs {
@@ -68,7 +71,7 @@ func TestMessageRetentionTableSpecs_RegisteredTables(t *testing.T) {
 		}
 		seen[spec.Table] = spec
 	}
-	for _, table := range []string{"message_hub", "session_messages", "inbox_conversations", "webhook_events"} {
+	for _, table := range []string{"message_hub", "session_messages", "inbox_conversations", "webhook_events", "visitor_ingress_outbox"} {
 		spec, ok := seen[table]
 		if !ok {
 			t.Errorf("表 %s 未接入", table)
@@ -90,8 +93,12 @@ func TestMessageRetentionCleaner_DryRunCountsWithoutDeletingOrArchiving(t *testi
 	specs := messageRetentionSpecsForTest(t, db, true, true, 365)
 	cleaner := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs)
 	results := cleaner.RunOnce(context.Background())
-	if len(results) != 4 {
-		t.Fatalf("结果数 = %d, want 4", len(results))
+	if len(results) != 5 {
+		t.Fatalf("结果数 = %d, want 5", len(results))
+	}
+	wantMatched := map[string]int64{
+		"message_hub": 1, "session_messages": 1, "webhook_events": 1,
+		"inbox_conversations": 1, "visitor_ingress_outbox": 2,
 	}
 	for _, result := range results {
 		if result.Err != nil || result.Skipped != "" {
@@ -100,11 +107,7 @@ func TestMessageRetentionCleaner_DryRunCountsWithoutDeletingOrArchiving(t *testi
 		if result.Deleted != 0 {
 			t.Errorf("%s dry-run 删除了 %d 行", result.Table, result.Deleted)
 		}
-		want := int64(1)
-		if result.Table == "message_hub" {
-			want = 1
-		}
-		if result.Matched != want {
+		if want := wantMatched[result.Table]; result.Matched != want {
 			t.Errorf("%s dry-run 命中 = %d, want %d", result.Table, result.Matched, want)
 		}
 	}
@@ -149,14 +152,20 @@ func TestMessageRetentionCleaner_EnabledRealRunDeletesAndArchives(t *testing.T) 
 			t.Errorf("%s: %+v, want Deleted=1 无错误", table, result)
 		}
 	}
+	if result := byTable["visitor_ingress_outbox"]; result.Err != nil || result.Deleted != 2 {
+		t.Errorf("visitor_ingress_outbox: %+v, want Deleted=2（仅终态行）", result)
+	}
+	if n := countMessageRetentionRows(t, db, &model.VisitorIngressOutbox{}, "event_id = ?", "svc-outbox-pending"); n != 1 {
+		t.Errorf("未终态 outbox 被误删 = %d, want 1", n)
+	}
 	if n := countMessageRetentionRows(t, db, &model.MessageHub{}, "msg_id = ?", "svc-hub-active"); n != 1 {
 		t.Errorf("出站 pending 被误删 = %d, want 1", n)
 	}
 	if n := countMessageRetentionRows(t, db, &model.WebhookEvent{}, "event_id = ?", "svc-webhook-queued"); n != 1 {
 		t.Errorf("未处理 webhook 被误删 = %d, want 1", n)
 	}
-	if n := countMessageRetentionRows(t, db, &model.RetentionArchive{}, ""); n != 4 {
-		t.Errorf("归档行数 = %d, want 4", n)
+	if n := countMessageRetentionRows(t, db, &model.RetentionArchive{}, ""); n != 6 {
+		t.Errorf("归档行数 = %d, want 6", n)
 	}
 }
 
@@ -168,7 +177,7 @@ func TestMessageRetentionArchiveSpec_DeletesExpiredArchives(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	specs := messageRetentionTableSpecs(repository.NewMessageRetentionRepositoryWithDB(db))[4:]
+	specs := messageRetentionTableSpecs(repository.NewMessageRetentionRepositoryWithDB(db))[5:]
 	specs[0].Days = func(context.Context) int { return 90 }
 	results := NewRetentionCleaner(repository.NewRetentionCleanupRepoWithDB(db), specs).RunOnce(context.Background())
 	if len(results) != 1 || results[0].Err != nil || results[0].Deleted != 1 {
