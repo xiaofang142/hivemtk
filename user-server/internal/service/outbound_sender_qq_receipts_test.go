@@ -728,3 +728,81 @@ func TestQQOutboundReceipts_ConfirmedPrefixTokenRefreshFailureIsUnknownWithoutRe
 	fixture.assertSingleCanonical(t, after)
 	fixture.assertNoRetry(t)
 }
+
+func TestQQOutboundReceipts_RecoversPassiveAnchorFromCanonicalInboundRow(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	inMemory := *fixture.source
+	inMemory.Extra = model.JSONMap{"account_namespace": "platform"}
+	sent, sendErr := fixture.service.sendOutbound(fixture.ctx, ChannelQQ, fixture.accountID,
+		fixture.payload, fixture.content, &inMemory, nil)
+	if !sent || sendErr != nil {
+		t.Fatalf("canonical 入站行持有被动回复锚点时出站必须成功: sent=%v err=%v", sent, sendErr)
+	}
+	fixture.assertHTTPCalls(t, 1)
+	canonical := fixture.canonical(t)
+	if got, _ := canonical.Extra["channel_msg_id"].(string); got != fixture.platform.sourceID {
+		t.Errorf("canonical Extra.channel_msg_id = %q, want %q（回查结果必须随建行落库，重试才不丢锚点）", got, fixture.platform.sourceID)
+	}
+	if canonical.Status != OutboundStatusSent {
+		t.Errorf("canonical status = %q, want sent", canonical.Status)
+	}
+}
+
+func TestQQOutboundReceipts_GatewaySourceWithoutAnchorNamesTheSource(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	delete(fixture.source.Extra, "channel_msg_id")
+	fixture.source.Extra["account_namespace"] = "channel"
+	fixture.source.Extra["bridge"] = true
+	if err := fixture.database.WithContext(fixture.ctx).Model(fixture.source).
+		Where("tenant_id = ?", fixture.source.TenantID).Update("extra", fixture.source.Extra).Error; err != nil {
+		t.Fatalf("保存网关来源入站消息失败: %v", err)
+	}
+	sent, sendErr := fixture.send()
+	fixture.assertHTTPCalls(t, 0)
+	if sent || sendErr == nil {
+		t.Fatalf("网关来源且无官方锚点必须发送前拒绝: sent=%v err=%v", sent, sendErr)
+	}
+	channelErr := AsChannelError(sendErr)
+	if channelErr == nil || channelErr.Category != CategoryBadRequest || channelErr.Retryable {
+		t.Errorf("必须不可重试 bad_request，实际 %+v", channelErr)
+	}
+	if !strings.Contains(sendErr.Error(), "SageX") {
+		t.Errorf("失败原因必须点名 SageX/网关来源，实际 %q", sendErr.Error())
+	}
+	canonical := fixture.canonical(t)
+	if canonical.Status != OutboundStatusSendFailed || canonical.PlatformMsgID != "" {
+		t.Errorf("发送前拒绝不得写成功事实: %+v", canonical)
+	}
+	fixture.assertNoRetry(t)
+}
+
+func TestQQPassiveAnchorHydrationRejectsCrossTenantSource(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	crossTenantHub := &model.MessageHub{
+		TenantID: fixture.source.TenantID + 1,
+		Extra:    model.JSONMap{"source_message_id": fixture.source.MsgID},
+	}
+	hydrated := fixture.service.hydrateQQPassiveReplyAnchor(fixture.ctx, ChannelQQ, fixture.accountID, crossTenantHub)
+	if got := QQOutboundMsgID(hydrated); got != "" {
+		t.Errorf("跨租户不得借用被动回复锚点，实际 %q", got)
+	}
+	if hydrated != crossTenantHub {
+		t.Error("拒绝时不得替换原 hub")
+	}
+}
+
+func TestQQPassiveAnchorHydrationRequiresInboundSource(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	if err := fixture.database.WithContext(fixture.ctx).Model(fixture.source).
+		Where("tenant_id = ?", fixture.source.TenantID).Update("direction", "outbound").Error; err != nil {
+		t.Fatalf("改写来源行方向失败: %v", err)
+	}
+	hub := &model.MessageHub{
+		TenantID: fixture.source.TenantID,
+		Extra:    model.JSONMap{"source_message_id": fixture.source.MsgID},
+	}
+	hydrated := fixture.service.hydrateQQPassiveReplyAnchor(fixture.ctx, ChannelQQ, fixture.accountID, hub)
+	if got := QQOutboundMsgID(hydrated); got != "" {
+		t.Errorf("出站来源行不得充当被动回复锚点，实际 %q", got)
+	}
+}

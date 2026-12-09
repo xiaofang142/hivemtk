@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/channelbot/qq"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 )
 
 // ChannelQQ webhook 渠道常量（与 model.ChannelQQ 对齐）
@@ -138,4 +139,58 @@ func QQOutboundMsgID(hubMsg *model.MessageHub) string {
 		return v
 	}
 	return ""
+}
+
+func qqSourceIsGateway(hubMsg *model.MessageHub) bool {
+	if hubMsg == nil || hubMsg.Extra == nil {
+		return false
+	}
+	if bridged, _ := hubMsg.Extra["bridge"].(bool); bridged {
+		return true
+	}
+	namespace, _ := hubMsg.Extra["account_namespace"].(string)
+	return namespace == AccountNamespaceChannel
+}
+
+func (s *WebhookService) hydrateQQPassiveReplyAnchor(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub) *model.MessageHub {
+	if channel != ChannelQQ || hubMsg == nil || QQOutboundMsgID(hubMsg) != "" {
+		return hubMsg
+	}
+	sourceID := ""
+	if hubMsg.Extra != nil {
+		sourceID, _ = hubMsg.Extra["source_message_id"].(string)
+	}
+	if sourceID == "" && hubMsg.Direction == "inbound" {
+		sourceID = hubMsg.MsgID
+	}
+	if sourceID == "" {
+		return hubMsg
+	}
+	repo := s.messageHubRepo
+	if repo == nil {
+		repo = repository.NewMessageHubRepository()
+	}
+	source, err := repo.GetByPlatformAccountMsgID(ctx, string(model.ChannelQQ), accountID, sourceID)
+	if err != nil || source == nil || source.Direction != "inbound" {
+		return hubMsg
+	}
+	if hubMsg.TenantID != 0 && source.TenantID != 0 && source.TenantID != hubMsg.TenantID {
+		logger.Ctx(ctx).Warn().
+			Uint("source_tenant_id", source.TenantID).
+			Uint("outbound_tenant_id", hubMsg.TenantID).
+			Str("source_message_id", sourceID).
+			Msg("[QQ] 入站锚点租户不一致，拒绝借用")
+		return hubMsg
+	}
+	anchor := QQOutboundMsgID(source)
+	if anchor == "" {
+		return hubMsg
+	}
+	hydrated := *hubMsg
+	hydrated.Extra = cloneJSONMap(hubMsg.Extra)
+	if hydrated.Extra == nil {
+		hydrated.Extra = model.JSONMap{}
+	}
+	hydrated.Extra["channel_msg_id"] = anchor
+	return &hydrated
 }

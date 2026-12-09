@@ -1006,6 +1006,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			}
 		}
 	}
+	hubMsg = s.hydrateQQPassiveReplyAnchor(ctx, channel, accountID, hubMsg)
 	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
 		Channel:            channel,

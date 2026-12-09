@@ -24,14 +24,19 @@ func (s *WebhookService) outboundQQ(ctx context.Context, channel WebhookChannel,
 		fail(preSendFailure(channel, CategoryBadRequest, "QQ 出站缺少会话 id，无被动回复目标"))
 		return result
 	}
-	if QQOutboundMsgID(hubMsg) == "" {
-		fail(preSendFailure(channel, CategoryBadRequest, "QQ 出站缺少入站原消息 id，无被动回复目标"))
+	passiveMsgID := QQOutboundMsgID(hubMsg)
+	if passiveMsgID == "" {
+		reason := "QQ 出站缺少入站原消息 id，无被动回复目标"
+		if qqSourceIsGateway(hubMsg) {
+			reason = "QQ 出站无被动回复目标：来源为 SageX/网关通知消息，不携带 QQ 官方机器人消息 id"
+		}
+		fail(preSendFailure(channel, CategoryBadRequest, reason))
 		return result
 	}
 	if s.qqIntegration == nil {
 		s.qqIntegration = s.integrations.qq()
 	}
-	response, err := s.qqIntegration.SendMessageWithReceipts(ctx, uint(accID), convID, QQOutboundMsgID(hubMsg), content)
+	response, err := s.qqIntegration.SendMessageWithReceipts(ctx, uint(accID), convID, passiveMsgID, content)
 	result.PlatformMsgID = response.PlatformMsgID
 	result.Partial = response.Partial
 	result.Unknown = response.Unknown
