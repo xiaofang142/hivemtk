@@ -108,6 +108,17 @@ func TestTenantEditionService_ResolveNeedsTenantContext(t *testing.T) {
 	}
 }
 
+func TestTenantEditionService_GlobalInstanceIsShared(t *testing.T) {
+	previous := globalTenantEdition
+	t.Cleanup(func() { SetGlobalTenantEdition(previous) })
+
+	svc := NewTenantEditionService()
+	SetGlobalTenantEdition(svc)
+	if GlobalTenantEdition() != svc {
+		t.Fatal("装配后的全局实例必须被控制器与解析器共享，否则写后缓存无法失效")
+	}
+}
+
 func TestTenantEditionService_CacheExpires(t *testing.T) {
 	svc, ctxA, _ := editionServiceSetup(t)
 	now := time.Now()

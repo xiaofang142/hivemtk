@@ -18,7 +18,7 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	opsCtl := controller.NewChannelOperationsController()
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
-	editionCtl := controller.NewChannelEditionController(service.NewTenantEditionService())
+	editionCtl := controller.NewChannelEditionController(service.GlobalTenantEdition())
 
 	// 渠道主数据
 	auth.GET("/channels", channelCtl.List)

@@ -45,6 +45,27 @@ func NewTenantEditionService() *TenantEditionService {
 	return newTenantEditionService(repository.NewTenantEditionRepository(), tenantEditionCacheTTL, time.Now)
 }
 
+var (
+	globalTenantEditionMu sync.RWMutex
+	globalTenantEdition   *TenantEditionService
+)
+
+func SetGlobalTenantEdition(svc *TenantEditionService) {
+	globalTenantEditionMu.Lock()
+	globalTenantEdition = svc
+	globalTenantEditionMu.Unlock()
+}
+
+func GlobalTenantEdition() *TenantEditionService {
+	globalTenantEditionMu.RLock()
+	svc := globalTenantEdition
+	globalTenantEditionMu.RUnlock()
+	if svc != nil {
+		return svc
+	}
+	return NewTenantEditionService()
+}
+
 func NewTenantEditionServiceWithRepo(repo repository.TenantEditionRepository) *TenantEditionService {
 	return newTenantEditionService(repo, tenantEditionCacheTTL, time.Now)
 }

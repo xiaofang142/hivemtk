@@ -6,5 +6,7 @@ import (
 )
 
 func InitEditionRuntime() {
-	edition.SetTenantResolver(service.NewTenantEditionService().Resolve)
+	svc := service.NewTenantEditionService()
+	service.SetGlobalTenantEdition(svc)
+	edition.SetTenantResolver(svc.Resolve)
 }
