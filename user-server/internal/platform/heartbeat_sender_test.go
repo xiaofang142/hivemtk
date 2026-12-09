@@ -97,3 +97,24 @@ func TestSendHeartbeatStaysSilentBeforeInstallIDExists(t *testing.T) {
 		t.Errorf("未初始化这条路上不该凭空造出 install.lock：%v", err)
 	}
 }
+
+func TestHeartbeatIntervalClamped(t *testing.T) {
+	t.Cleanup(func() { heartbeatIntervalGetter = func() time.Duration { return defaultHeartbeatInterval } })
+	cases := []struct {
+		name string
+		in   time.Duration
+		want time.Duration
+	}{
+		{name: "低于下限回落默认", in: time.Second, want: defaultHeartbeatInterval},
+		{name: "高于上限回落默认", in: time.Hour, want: defaultHeartbeatInterval},
+		{name: "区间内保持原值", in: 2 * time.Minute, want: 2 * time.Minute},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			SetHeartbeatIntervalGetter(func() time.Duration { return tc.in })
+			if got := heartbeatInterval(); got != tc.want {
+				t.Fatalf("heartbeatInterval() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

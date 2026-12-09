@@ -18,13 +18,24 @@ import (
 	"hivemtk-user/internal/system/install"
 )
 
-var heartbeatIntervalGetter = func() time.Duration { return 3 * time.Minute }
+const (
+	defaultHeartbeatInterval = 3 * time.Minute
+	minHeartbeatInterval     = 30 * time.Second
+	maxHeartbeatInterval     = 10 * time.Minute
+)
+
+var heartbeatIntervalGetter = func() time.Duration { return defaultHeartbeatInterval }
 
 func heartbeatInterval() time.Duration { return heartbeatIntervalGetter() }
 
 // SetHeartbeatIntervalGetter 装配层注入 DB 驱动的心跳间隔读取器
 func SetHeartbeatIntervalGetter(fn func() time.Duration) {
-	heartbeatIntervalGetter = fn
+	heartbeatIntervalGetter = func() time.Duration {
+		if d := fn(); d >= minHeartbeatInterval && d <= maxHeartbeatInterval {
+			return d
+		}
+		return defaultHeartbeatInterval
+	}
 }
 
 var deviceFP = computeDeviceFingerprint()
