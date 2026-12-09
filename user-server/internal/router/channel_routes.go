@@ -2,6 +2,7 @@ package router
 
 import (
 	"hivemtk-user/internal/controller"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -17,10 +18,13 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	opsCtl := controller.NewChannelOperationsController()
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
+	editionCtl := controller.NewChannelEditionController(service.GlobalTenantEdition())
 
 	// 渠道主数据
 	auth.GET("/channels", channelCtl.List)
 	auth.GET("/channels/options", channelCtl.Options)
+	auth.GET("/channels/edition", editionCtl.Get)
+	auth.PUT("/channels/edition", middleware.RequireAdminMiddleware(), editionCtl.Set)
 	// 统一目录：一次返回已启用渠道 + 渠道下已启用账号。
 	auth.GET("/channels/catalog", opsCtl.Catalog)
 	auth.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)

@@ -821,6 +821,7 @@ func main() {
 	// 经 GetOrderChangeService 决定是否注册 order.modify_request 高风险工具）。
 	app.InitOrderChangeRuntime(db.GetDB())
 
+	app.InitEditionRuntime()
 	router.Setup(r, db.GetDB())
 	markPhase("router_setup")
 	// F-S040-02：触达持久 quiet 延迟队列派发器由 router.Setup 里的工具装配启动

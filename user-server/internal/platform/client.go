@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"hivemtk-user/internal/config"
-	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"io"
 	"io/fs"
@@ -690,16 +689,6 @@ func (c *Client) ReportHeartbeat(req *ReportHeartbeatReq) error {
 	}
 	if perr := envelopeRefusal(raw); perr != nil {
 		return fmt.Errorf("上报心跳被拒: code=%d, msg=%s", perr.Resp.Code, perr.Resp.Msg)
-	}
-	// 平台侧下发的版本类型（商户管理设置）覆盖本地默认值，供渠道过滤等统一控制。
-	var env struct {
-		Code int `json:"code"`
-		Data struct {
-			VersionType string `json:"version_type"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &env); err == nil && env.Data.VersionType != "" {
-		edition.SetCurrent(env.Data.VersionType)
 	}
 	logger.Info("上报心跳成功")
 	return nil

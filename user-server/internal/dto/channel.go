@@ -123,3 +123,12 @@ type ChannelAccountListQuery struct {
 	Limit     int
 	Offset    int
 }
+
+type ChannelEditionView struct {
+	VersionType string `json:"version_type"`
+	Source      string `json:"source"`
+}
+
+type ChannelEditionSave struct {
+	VersionType string `json:"version_type" binding:"required"`
+}

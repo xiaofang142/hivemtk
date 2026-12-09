@@ -41,6 +41,22 @@
     "legacyBindingsHint": "Se conservan las cuentas y los códigos vinculados. SageX conecta QQ y WeChat personal; cada mensaje mantiene su canal de origen real.",
     "personalWechat": "WeChat personal",
     "toggleOnlyHint": "Channels are maintained centrally; this page only toggles them for your tenant.",
+    "editionTitle": "Channel control",
+    "editionOpensource": "Open source",
+    "editionCustom": "Custom",
+    "editionSave": "Save",
+    "editionCurrentSource": "Current source: ",
+    "editionHint": "The edition determines available channels: Open source offers WeCom, Feishu and international channels; Custom offers all channels. Changes apply to this tenant immediately after saving.",
+    "editionOpensourceHint": "This tenant is on Open source, so only publicly supported channels are listed. Switch to Custom to see all channels.",
+    "editionAdminOnly": "Only administrators can change the edition.",
+    "editionSource": {
+      "tenant": "Tenant setting",
+      "env": "Deployment environment",
+      "default": "Default"
+    },
+    "editionSaved": "Edition updated",
+    "editionLoadFailed": "Failed to load edition: ",
+    "editionSaveFailed": "Failed to update edition: ",
     "accountIdentifyCode": "Account access code",
     "resetAccountCode": "Reset account access code"
   },
