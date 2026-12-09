@@ -21,7 +21,7 @@ func setupMessageRetentionTestDB(t *testing.T) *gorm.DB {
 	t.Cleanup(func() { tenant.SetMode(previous) })
 	db := testutil.NewTestDB(t,
 		&model.MessageHub{}, &model.SessionMessage{}, &model.WebhookEvent{},
-		&model.InboxConversation{}, &model.RetentionArchive{})
+		&model.InboxConversation{}, &model.CustomerSession{}, &model.RetentionArchive{})
 	if db == nil {
 		t.Fatal("测试库不可达")
 	}
@@ -288,6 +288,70 @@ func TestPurge_DryRunThenRealByConversation(t *testing.T) {
 	}
 	if n := countRetentionRows(t, db, &model.RetentionArchive{}, ""); n != 5 {
 		t.Errorf("归档行数 = %d, want 5（3 hub + 1 session + 1 inbox）", n)
+	}
+}
+
+func TestPurge_ByCustomerMapsCustomerSessions(t *testing.T) {
+	db := setupMessageRetentionTestDB(t)
+	repo := NewMessageRetentionRepositoryWithDB(db)
+	ctx := tenant.ContextWithDefault(context.Background())
+	now := time.Now().Truncate(time.Microsecond)
+	old := now.AddDate(0, 0, -400)
+
+	seedRetentionInboxConversation(t, db, 1, "cust-map", "conv-map", old, nil)
+	for _, session := range []model.CustomerSession{
+		{TenantID: 1, SessionID: "sess_douyin_acc_cust-map", Platform: "retention-test", AccountID: "acc", UserID: "cust-map", OneID: "retention-test:cust-map", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess-unrelated", Platform: "retention-test", AccountID: "acc", UserID: "cust-other", OneID: "retention-test:cust-other", LastMessageAt: &now},
+	} {
+		row := session
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatalf("写入 customer_sessions %s: %v", row.SessionID, err)
+		}
+	}
+	seedRetentionSessionMessage(t, db, 1, "sess_douyin_acc_cust-map", old, "mapped-session")
+	seedRetentionSessionMessage(t, db, 1, "sess-unrelated", old, "unrelated-session")
+
+	result, err := repo.Purge(ctx, MessagePurgeTarget{CustomerID: "cust-map"}, false, 100)
+	if err != nil {
+		t.Fatalf("按客户清理: %v", err)
+	}
+	if result.SessionMessages != 1 {
+		t.Fatalf("session_messages 清理数 = %d, want 1（经 customer_session 映射补齐）", result.SessionMessages)
+	}
+	if n := countRetentionRows(t, db, &model.SessionMessage{}, "session_id = ?", "sess-unrelated"); n != 1 {
+		t.Errorf("其他客户的会话消息被误删 = %d, want 1", n)
+	}
+}
+
+func TestPurge_ByConversationMapsBridgeSessionWithinSameAccount(t *testing.T) {
+	db := setupMessageRetentionTestDB(t)
+	repo := NewMessageRetentionRepositoryWithDB(db)
+	ctx := tenant.ContextWithDefault(context.Background())
+	now := time.Now().Truncate(time.Microsecond)
+	old := now.AddDate(0, 0, -400)
+
+	seedRetentionInboxConversation(t, db, 1, "cust-bridge", "conv-bridge", old, nil)
+	for _, session := range []model.CustomerSession{
+		{TenantID: 1, SessionID: "sess_bridge_same_account", Platform: "retention-test", AccountID: "acc-conv-bridge", UserID: "cust-bridge", LastMessageAt: &now},
+		{TenantID: 1, SessionID: "sess_bridge_other_account", Platform: "retention-test", AccountID: "acc-other", UserID: "cust-bridge", LastMessageAt: &now},
+	} {
+		row := session
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatalf("写入 customer_sessions %s: %v", row.SessionID, err)
+		}
+	}
+	seedRetentionSessionMessage(t, db, 1, "sess_bridge_same_account", old, "same-account")
+	seedRetentionSessionMessage(t, db, 1, "sess_bridge_other_account", old, "other-account")
+
+	result, err := repo.Purge(ctx, MessagePurgeTarget{ConversationID: "conv-bridge"}, false, 100)
+	if err != nil {
+		t.Fatalf("按会话清理: %v", err)
+	}
+	if result.SessionMessages != 1 {
+		t.Fatalf("session_messages 清理数 = %d, want 1（只映射同平台同账号会话）", result.SessionMessages)
+	}
+	if n := countRetentionRows(t, db, &model.SessionMessage{}, "session_id = ?", "sess_bridge_other_account"); n != 1 {
+		t.Errorf("同客户其他账号的会话消息被误删 = %d, want 1", n)
 	}
 }
 

@@ -167,6 +167,11 @@ func (r *MessageRetentionRepository) Purge(ctx context.Context, target MessagePu
 	}
 	result.ConversationIDs = len(conversationIDs)
 
+	sessionIDs, err := r.purgeSessionIDs(ctx, db, tenantID, target, conversationIDs)
+	if err != nil {
+		return result, err
+	}
+
 	if len(conversationIDs) > 0 {
 		hubApply := func(q *gorm.DB) *gorm.DB {
 			return q.Where("tenant_id = ? AND conversation_id IN ?", tenantID, conversationIDs)
@@ -186,9 +191,11 @@ func (r *MessageRetentionRepository) Purge(ctx context.Context, target MessagePu
 				return result, err
 			}
 		}
+	}
 
+	if len(sessionIDs) > 0 {
 		sessionApply := func(q *gorm.DB) *gorm.DB {
-			return q.Where("tenant_id = ? AND session_id IN ?", tenantID, conversationIDs)
+			return q.Where("tenant_id = ? AND session_id IN ?", tenantID, sessionIDs)
 		}
 		if dryRun {
 			result.SessionMessages, err = countMessageRetentionCandidates(db.WithContext(ctx), "session_messages", "", sessionApply)
@@ -244,6 +251,83 @@ func (r *MessageRetentionRepository) purgeConversationIDs(ctx context.Context, d
 			add(id)
 		}
 	}
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (r *MessageRetentionRepository) purgeSessionIDs(ctx context.Context, db *gorm.DB, tenantID uint, target MessagePurgeTarget, conversationIDs []string) ([]string, error) {
+	seen := map[string]struct{}{}
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id != "" {
+			seen[id] = struct{}{}
+		}
+	}
+	for _, id := range conversationIDs {
+		add(id)
+	}
+	add(target.SessionID)
+
+	if target.CustomerID != "" {
+		var ids []string
+		if err := db.WithContext(ctx).Unscoped().Model(&model.CustomerSession{}).
+			Where("tenant_id = ? AND (user_id = ? OR one_id = ?)", tenantID, target.CustomerID, target.CustomerID).
+			Pluck("session_id", &ids).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			add(id)
+		}
+	}
+
+	if len(conversationIDs) > 0 {
+		var ids []string
+		if err := db.WithContext(ctx).Unscoped().Model(&model.CustomerSession{}).
+			Where("tenant_id = ? AND (session_id IN ? OR one_id IN ?)", tenantID, conversationIDs, conversationIDs).
+			Pluck("session_id", &ids).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			add(id)
+		}
+
+		var conversations []model.InboxConversation
+		if err := db.WithContext(ctx).Unscoped().Model(&model.InboxConversation{}).
+			Select("platform, account_id, customer_id").
+			Where("tenant_id = ? AND conversation_id IN ? AND customer_id <> ''", tenantID, conversationIDs).
+			Find(&conversations).Error; err != nil {
+			return nil, err
+		}
+		pairs := map[string]struct{}{}
+		customers := map[string]struct{}{}
+		for _, conv := range conversations {
+			pairs[conv.Platform+"\x00"+conv.AccountID] = struct{}{}
+			customers[conv.CustomerID] = struct{}{}
+		}
+		if len(customers) > 0 {
+			customerIDs := make([]string, 0, len(customers))
+			for id := range customers {
+				customerIDs = append(customerIDs, id)
+			}
+			var sessions []model.CustomerSession
+			if err := db.WithContext(ctx).Unscoped().Model(&model.CustomerSession{}).
+				Select("session_id, platform, account_id, user_id").
+				Where("tenant_id = ? AND user_id IN ?", tenantID, customerIDs).
+				Find(&sessions).Error; err != nil {
+				return nil, err
+			}
+			for _, session := range sessions {
+				if _, ok := pairs[string(session.Platform)+"\x00"+session.AccountID]; ok {
+					add(session.SessionID)
+				}
+			}
+		}
+	}
+
 	out := make([]string, 0, len(seen))
 	for id := range seen {
 		out = append(out, id)
