@@ -107,6 +107,61 @@ func TestTenantEditionServiceIsolatesTenants(t *testing.T) {
 	}
 }
 
+func TestTenantEditionLocalSettingDrivesChannelGate(t *testing.T) {
+	previous := edition.Current()
+	edition.ResetForTest(edition.TypeCustom)
+	t.Cleanup(func() { edition.ResetForTest(previous) })
+
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.TenantEditionSetting{})
+	if database == nil {
+		t.Fatal("测试库不可用")
+	}
+	channelRepo := repository.NewChannelRepositoryWithDB(database)
+	editionSvc := NewTenantEditionService(repository.NewTenantEditionRepository(database))
+	ctx := tenant.WithTenantID(context.Background(), 1)
+
+	seedCtx := edition.WithContext(ctx, edition.TypeCustom)
+	for _, row := range []*model.Channel{
+		{TenantID: 1, Name: "抖音", Code: "douyin", Type: "dm", Enabled: true},
+		{TenantID: 1, Name: "Telegram", Code: "telegram", Type: "group", Enabled: true},
+	} {
+		if err := channelRepo.Create(seedCtx, row); err != nil {
+			t.Fatalf("播种渠道失败: %v", err)
+		}
+	}
+
+	gateCtx := edition.WithLocalSettingLookup(ctx, editionSvc.Resolve)
+	rows, err := channelRepo.List(gateCtx, repository.ChannelListOptions{TenantID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("未设置本地值时应按心跳 custom 放行全部渠道，实际 %d", len(rows))
+	}
+
+	if err := editionSvc.Save(ctx, 1, edition.TypeOpensource, 1); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = channelRepo.List(gateCtx, repository.ChannelListOptions{TenantID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Code != "telegram" {
+		t.Fatalf("本地 opensource 应过滤国内渠道，实际 %+v", rows)
+	}
+
+	if err := editionSvc.Reset(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = channelRepo.List(gateCtx, repository.ChannelListOptions{TenantID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("重置后应回落心跳 custom，实际 %d", len(rows))
+	}
+}
+
 func TestTenantEditionServiceRejectsInvalidInput(t *testing.T) {
 	_, svc := newTenantEditionFixture(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)
