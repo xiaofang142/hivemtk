@@ -24,7 +24,6 @@ type TenantEditionService interface {
 	Local(ctx context.Context, tenantID uint) (string, bool, error)
 	Save(ctx context.Context, tenantID uint, versionType string, actorID uint) error
 	Reset(ctx context.Context, tenantID uint) error
-	Invalidate(tenantID uint)
 }
 
 type tenantEditionCacheEntry struct {
@@ -47,10 +46,6 @@ func NewTenantEditionService(repo *repository.TenantEditionRepository) TenantEdi
 		cache: make(map[uint]tenantEditionCacheEntry),
 		now:   time.Now,
 	}
-}
-
-func NewTenantEditionServiceDefault() TenantEditionService {
-	return NewTenantEditionService(repository.NewTenantEditionRepositoryDefault())
 }
 
 func editionScopedTenantID(ctx context.Context) (uint, bool) {
@@ -118,7 +113,7 @@ func (s *tenantEditionService) Save(ctx context.Context, tenantID uint, versionT
 	if err := s.repo.Upsert(ctx, tenantID, canonical, actorID); err != nil {
 		return err
 	}
-	s.Invalidate(tenantID)
+	s.invalidate(tenantID)
 	return nil
 }
 
@@ -132,20 +127,13 @@ func (s *tenantEditionService) Reset(ctx context.Context, tenantID uint) error {
 	if _, err := s.repo.Delete(ctx, tenantID); err != nil {
 		return err
 	}
-	s.Invalidate(tenantID)
+	s.invalidate(tenantID)
 	return nil
 }
 
-func (s *tenantEditionService) Invalidate(tenantID uint) {
-	if s == nil {
-		return
-	}
+func (s *tenantEditionService) invalidate(tenantID uint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if tenantID == 0 {
-		s.cache = make(map[uint]tenantEditionCacheEntry)
-		return
-	}
 	delete(s.cache, tenantID)
 }
 
