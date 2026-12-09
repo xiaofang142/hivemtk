@@ -1,5 +1,64 @@
 <template>
   <div class="channel-manage">
+    <el-card
+      shadow="never"
+      class="edition-control"
+      data-testid="channel-edition-control"
+    >
+      <template #header>
+        <div class="card-header">
+          <span>{{ $t('channels.editionTitle') }}</span>
+          <el-tag
+            :type="editionTagType"
+            size="small"
+          >
+            {{ editionLabel }}
+          </el-tag>
+        </div>
+      </template>
+
+      <div class="edition-row">
+        <el-radio-group
+          v-model="editionDraft"
+          :disabled="!canEditEdition || savingEdition"
+          data-testid="channel-edition-radio"
+        >
+          <el-radio-button value="opensource">
+            {{ $t('channels.editionOpensource') }}
+          </el-radio-button>
+          <el-radio-button value="custom">
+            {{ $t('channels.editionCustom') }}
+          </el-radio-button>
+        </el-radio-group>
+        <el-button
+          type="primary"
+          :loading="savingEdition"
+          :disabled="!canEditEdition || editionDraft === edition.version_type"
+          data-testid="channel-edition-save"
+          @click="saveEdition"
+        >
+          {{ $t('channels.editionSave') }}
+        </el-button>
+        <span class="edition-source">{{ $t('channels.editionCurrentSource') }}{{ editionSourceLabel }}</span>
+      </div>
+
+      <p class="edition-hint">
+        {{ $t('channels.editionHint') }}
+      </p>
+      <el-alert
+        v-if="edition.version_type === 'opensource'"
+        type="info"
+        :closable="false"
+        :title="$t('channels.editionOpensourceHint')"
+      />
+      <el-alert
+        v-if="!canEditEdition"
+        type="warning"
+        :closable="false"
+        :title="$t('channels.editionAdminOnly')"
+      />
+    </el-card>
+
     <el-card shadow="never">
       <template #header>
         <div class="card-header">
@@ -116,17 +175,55 @@
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useI18n } from 'vue-i18n'
 import channelAccountApi from '@/api/channelAccount.js'
+import channelCatalogApi from '@/api/channelCatalog.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { usePermissionStore } from '@/stores/permission'
 import { isLegacyConnectionService } from '@/constants/channel'
 
+const { t } = useI18n()
 const catalog = useChannelCatalogStore()
+const permission = usePermissionStore()
 const loading = ref(false)
 const togglingId = ref(null)
 const rows = ref([])
 const platformRows = computed(() => rows.value.filter(row => !isLegacyConnectionService(row.code)))
 const serviceBindings = computed(() => rows.value.filter(row => isLegacyConnectionService(row.code)))
 const filter = reactive({ keyword: '' })
+
+const edition = ref({ version_type: 'opensource', source: 'default' })
+const editionDraft = ref('opensource')
+const savingEdition = ref(false)
+const canEditEdition = computed(() => permission.isAdmin)
+const editionLabel = computed(() => edition.value.version_type === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
+const editionTagType = computed(() => edition.value.version_type === 'custom' ? 'success' : 'info')
+const editionSourceLabel = computed(() => t(`channels.editionSource.${edition.value.source || 'default'}`))
+
+async function loadEdition() {
+  try {
+    const res = await channelCatalogApi.getEdition()
+    edition.value = res || { version_type: 'opensource', source: 'default' }
+    editionDraft.value = edition.value.version_type
+  } catch (e) {
+    ElMessage.error(t('channels.editionLoadFailed') + (e.message || ''))
+  }
+}
+
+async function saveEdition() {
+  savingEdition.value = true
+  try {
+    await channelCatalogApi.setEdition(editionDraft.value)
+    ElMessage.success(t('channels.editionSaved'))
+    await loadEdition()
+    await catalog.ensure(true)
+    await loadList()
+  } catch (e) {
+    ElMessage.error(t('channels.editionSaveFailed') + (e.message || ''))
+  } finally {
+    savingEdition.value = false
+  }
+}
 
 async function loadList() {
   loading.value = true
@@ -160,12 +257,17 @@ async function toggleEnabled(row, enabled) {
 
 onMounted(async () => {
   await catalog.ensure()
-  await loadList()
+  await Promise.all([loadEdition(), loadList()])
 })
 </script>
 
 <style scoped>
 .card-header { display: flex; justify-content: space-between; align-items: center; }
+.edition-control { margin-bottom: 16px; }
+.edition-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.edition-source { color: var(--el-text-color-secondary); font-size: 13px; }
+.edition-hint { margin: 12px 0; color: var(--el-text-color-secondary); line-height: 1.6; }
+.edition-control :deep(.el-alert) { margin-top: 8px; }
 .service-bindings { margin-top: 24px; }
 .service-bindings h2 { margin: 0 0 8px; font-size: 16px; }
 .service-bindings p { color: var(--el-text-color-secondary); line-height: 1.6; }

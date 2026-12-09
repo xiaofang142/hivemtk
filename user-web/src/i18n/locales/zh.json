@@ -41,6 +41,22 @@
     "unmarked": "未设置标记",
     "senderNameMarkColumn": "发送者标记",
     "toggleOnlyHint": "渠道由系统统一维护，此处仅控制本租户启停。",
+    "editionTitle": "渠道控制",
+    "editionOpensource": "开源版",
+    "editionCustom": "定制版",
+    "editionSave": "保存",
+    "editionCurrentSource": "当前来源：",
+    "editionHint": "版本类型决定可用渠道范围：开源版仅开放企业微信、飞书与国外渠道，定制版开放全部渠道。保存后立即对本租户生效。",
+    "editionOpensourceHint": "当前为开源版，列表仅显示公开支持的渠道；切换定制版后显示全部渠道。",
+    "editionAdminOnly": "仅管理员可以修改版本类型。",
+    "editionSource": {
+      "tenant": "本租户设置",
+      "env": "部署环境变量",
+      "default": "默认值"
+    },
+    "editionSaved": "版本类型已更新",
+    "editionLoadFailed": "加载版本类型失败：",
+    "editionSaveFailed": "更新版本类型失败：",
     "accountIdentifyCode": "账号识别码",
     "resetAccountCode": "重置账号识别码"
   },

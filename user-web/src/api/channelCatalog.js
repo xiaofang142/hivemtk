@@ -11,6 +11,12 @@ export const channelCatalogApi = {
   setTenantEnabled(id, enabled) {
     return http.put(`/api/channels/${id}/tenant-enabled`, { enabled })
   },
+  getEdition() {
+    return http.get('/api/channels/edition')
+  },
+  setEdition(versionType) {
+    return http.put('/api/channels/edition', { version_type: versionType })
+  },
   // 管理面：含停用账号（普通 /channel-accounts 列表只返回启用账号）。
   managedAccounts(params = {}) {
     return http.get('/api/channel-accounts/managed', params)
