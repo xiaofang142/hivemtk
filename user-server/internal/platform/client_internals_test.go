@@ -440,8 +440,9 @@ func TestReportInstallAndHeartbeatBranches(t *testing.T) {
 	if err := ReportInstallDefault(&ReportInstallReq{}); !errors.Is(err, ErrPlatformNotConfigured) {
 		t.Errorf("install 无配置应报 ErrPlatformNotConfigured, got %v", err)
 	}
-	if err := ReportHeartbeatDefault(&ReportHeartbeatReq{}); !errors.Is(err, ErrPlatformNotConfigured) {
-		t.Errorf("heartbeat 无配置应报 ErrPlatformNotConfigured, got %v", err)
+	t.Setenv("PLATFORM_API_HOST", "http://127.0.0.1:1")
+	if err := ReportHeartbeatDefault(&ReportHeartbeatReq{}); err == nil {
+		t.Error("heartbeat 固定上报：无 PlatformCfg 也必须尝试出站（不是哨兵短路）")
 	}
 
 	// APIURL 末尾带斜杠：拼 URL 前须 TrimRight，否则得到 //api/platform/install
