@@ -59,7 +59,10 @@
       />
     </el-card>
 
-    <el-card shadow="never">
+    <el-card
+      shadow="never"
+      data-testid="channel-catalog"
+    >
       <template #header>
         <div class="card-header">
           <span>{{ $t('channels.catalog') }}</span>

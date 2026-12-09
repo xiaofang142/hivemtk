@@ -486,7 +486,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'channelManage',
       steps: [
         { element: '[data-testid="channels-tabs"]', title: t('setup.onboarding.page.channels.title'), description: t('setup.onboarding.page.channels.description'), side: 'bottom', align: 'center' },
-        { element: '.channel-manage .el-card', title: t('setup.onboarding.page.channels.catalog'), description: t('setup.onboarding.page.channels.catalogGuide'), side: 'bottom', align: 'center' }
+        { element: '.channel-manage [data-testid="channel-catalog"]', title: t('setup.onboarding.page.channels.catalog'), description: t('setup.onboarding.page.channels.catalogGuide'), side: 'bottom', align: 'center' }
       ]
     },
     '/channels/accounts': {
