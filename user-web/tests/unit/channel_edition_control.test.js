@@ -55,7 +55,7 @@ describe('渠道控制版本类型', () => {
       await settle(wrapper)
       expect(channelEditionApi.get).toHaveBeenCalled()
       expect(wrapper.get('[data-testid="edition-current"]').text()).toContain('定制版')
-      expect(wrapper.get('[data-testid="edition-source"]').text()).toContain('平台心跳')
+      expect(wrapper.get('[data-testid="edition-source"]').text()).toContain('平台默认')
 
       const opensource = wrapper.findAll('[data-testid="edition-switch"] input[type="radio"]')[0]
       await opensource.setValue()

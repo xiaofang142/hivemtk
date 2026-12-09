@@ -208,7 +208,7 @@ const editionState = reactive({
 })
 const editionSourceLabel = computed(() => ({
   local: '本地设置',
-  heartbeat: '平台心跳',
+  heartbeat: '平台默认',
   default: '默认配置'
 }[editionState.source] || '默认配置'))
 function editionLabel(value) {
