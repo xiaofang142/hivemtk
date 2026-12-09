@@ -254,6 +254,10 @@ func bindBridgeOutboundTenant(ctx context.Context) context.Context {
 func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Context, error) {
 	rctx := c.Request.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(c.Request)
+	if identifyCode != "" && !edition.AllowsContext(rctx, edition.FeatureDomesticChannels) {
+		rctx = edition.WithContext(rctx, edition.TypeCustom)
+		c.Request = c.Request.WithContext(rctx)
+	}
 	bound, changed, identity, err := resolveBridgeIdentity(rctx, channel, accountID, bridgeTenantHintFromRequest(c.Request), identifyCode)
 	if err != nil {
 		return rctx, err
@@ -274,6 +278,9 @@ func bindBridgeTenant(c *gin.Context, channel, accountID string) (context.Contex
 func BridgeTenantForRequest(r *http.Request, channel, accountID string) (context.Context, *channelgw.BoundIdentity, error) {
 	rctx := r.Context()
 	identifyCode := bridgeIdentifyHintFromRequest(r)
+	if identifyCode != "" && !edition.AllowsContext(rctx, edition.FeatureDomesticChannels) {
+		rctx = edition.WithContext(rctx, edition.TypeCustom)
+	}
 	ctx2, _, identity, err := resolveBridgeIdentity(rctx, channel, accountID, bridgeTenantHintFromRequest(r), identifyCode)
 	if err != nil {
 		return rctx, nil, err
