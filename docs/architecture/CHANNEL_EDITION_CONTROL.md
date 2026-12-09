@@ -43,8 +43,8 @@
 - `GET /api/channels/edition`：登录即可读，返回 `effective`、`source`（`local`/`heartbeat`/`default`）、
   `local`、`has_local`、`heartbeat`、`heartbeat_confirmed`、`options`。
 - `PUT /api/channels/edition`：仅管理员（`AdminAuthMiddleware`），body `{"version_type":"opensource|custom"}`，
-  写租户覆盖行并记审计。
-- `DELETE /api/channels/edition`：仅管理员，删除覆盖行，恢复跟随平台默认。
+  写租户设置行并记审计。
+- `DELETE /api/channels/edition`：仅管理员，删除设置行，恢复跟随平台默认。
 
 租户 ID 一律取自请求上下文（`channelTenantID`），仓储再显式带 `tenant_id` 条件，多租户隔离不依赖调用方自觉。
 
@@ -61,6 +61,6 @@
 
 ## 验证
 
-- Go：edition 优先级单测；service 的保存/读取/重置、审计行、双租户隔离；controller 的管理员守卫、
+- Go：edition 优先级单测；repository 往返与隔离；service 的保存/读取/重置、双租户隔离；controller 的管理员守卫、
   租户缺失、入参校验与响应来源；router 路由注册（静态 `/channels/edition` 与 `/channels/:id` 共存）。
 - 前端：vitest 覆盖来源展示、切换写入、恢复默认、非管理员只读。
