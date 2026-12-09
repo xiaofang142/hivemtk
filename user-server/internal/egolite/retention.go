@@ -34,11 +34,12 @@ func RetentionSweep(ctx context.Context, db *gorm.DB, keepDays int) (int64, erro
 	// （长时间行锁 + WAL 峰值）。改为每批 2000 行循环清到清空为止——单批事务
 	// 短、锁窗口小；幂等不变（where observation is not null 对已清行 no-op）。
 	const batchSize = 2000
+	scoped := db.WithContext(ctx)
 	var total int64
 	for {
-		res := db.WithContext(ctx).Model(&model.EgoliteRound{}).
+		res := scoped.Model(&model.EgoliteRound{}).
 			Where("observation IS NOT NULL AND created_at < ?", cutoff).
-			Where("id IN (?)", db.Model(&model.EgoliteRound{}).
+			Where("id IN (?)", scoped.Model(&model.EgoliteRound{}).
 				Select("id").
 				Where("observation IS NOT NULL AND created_at < ?", cutoff).
 				Order("id ASC").Limit(batchSize)).
