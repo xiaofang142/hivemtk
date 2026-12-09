@@ -146,36 +146,34 @@ func ResolvePlatformEnabled(env string) (bool, bool) {
 	}
 }
 
-// PlatformHeartbeatEnabled 心跳上报细粒度开关（任务四解耦）。仅在
-// PLATFORM_ENABLED=true 时有意义：false 时关闭周期心跳协程，但商户注册、
-// 资产市场、模块下发、LLM 计费代理照常——用户可以在"使用资产包订阅"的
-// 同时不上报心跳（心跳在平台侧是纯统计口，不参与任何业务闸，关掉零业务影响）。
+// DefaultPlatformAPIURL 心跳上报的默认平台地址。
 //
-// 默认开启：心跳是运营侧装机/在线观测的唯一来源，"意外关闭"比"意外开启"
-// 危害大（开启只是统计面多几帧，关闭是平台侧从此看不到这台部署）。
-func PlatformHeartbeatEnabled() bool {
-	enabled, _ := ResolvePlatformHeartbeatEnabled(os.Getenv("PLATFORM_HEARTBEAT_ENABLED"))
-	return enabled
-}
+// 心跳是官方发行版的固定行为（不提供关闭开关），所以必须有可用地址兜底：
+// 参数中心、PlatformCfg 与环境变量都为空时上报到这里。它只服务心跳；
+// 资产市场/模块下发等仍走 PlatformURL()，关闭态恒空。
+const DefaultPlatformAPIURL = "https://manageapi.xapptool.cn"
 
-// ResolvePlatformHeartbeatEnabled 解析 PLATFORM_HEARTBEAT_ENABLED 环境变量值。
-// 与 ResolvePlatformEnabled 同一套字面值，但默认方向相反：
-//   - 空串/未设置 → true+true（默认开启）
-//   - true/1/on/yes → true+true
-//   - false/0/off/no → false+true
-//   - 其他值 → true+**false**（拼错：保守保持开启，让调用方在日志里说清）
-func ResolvePlatformHeartbeatEnabled(env string) (bool, bool) {
-	v := strings.ToLower(strings.TrimSpace(env))
-	switch v {
-	case "":
-		return true, true
-	case "true", "1", "on", "yes":
-		return true, true
-	case "false", "0", "off", "no":
-		return false, true
-	default:
-		return true, false
+// HeartbeatURL 心跳上报地址：参数中心 platform.api_host > 已装配 PlatformCfg >
+// PLATFORM_API_HOST/PLATFORM_API_URL > DefaultPlatformAPIURL。
+//
+// 与 PlatformURL 的差别只在最后一级：心跳恒有地址（没有开关），
+// 而市场类出站在 PLATFORM_ENABLED 关闭时保持"没有平台可连"。
+func HeartbeatURL() string { return HeartbeatURLFor(context.Background()) }
+
+// HeartbeatURLFor 带 ctx 形态：ctx 供参数中心解析租户覆盖值。
+func HeartbeatURLFor(ctx context.Context) string {
+	if v := strings.TrimSpace(platformHostProvider(ctx)); v != "" {
+		return v
 	}
+	if PlatformCfg != nil && strings.TrimSpace(PlatformCfg.APIURL) != "" {
+		return strings.TrimSpace(PlatformCfg.APIURL)
+	}
+	for _, k := range []string{"PLATFORM_API_HOST", "PLATFORM_API_URL"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return DefaultPlatformAPIURL
 }
 
 // platformHostProvider 是 platform.api_host 参数中心的取值口。
@@ -202,9 +200,9 @@ func SetPlatformHostProvider(fn func(ctx context.Context) string) {
 // "平台迁移应对"——用户端改地址必须能压住部署时留在 .env 里的旧值，否则这条参数
 // 改了不生效，等于没做。
 //
-// 空串是合法值，含义是"没有平台可连"，所以这里刻意不设任何默认域名：
-// 出站路径本来就各自判 config.PlatformCfg == nil 快速失败，
-// 回落一个具体域名只会让请求打向黑洞、把日志刷成 Error，换不来任何功能。
+// 空串是合法值，含义是"没有平台可连"。心跳不在这里：它没有开关，地址解析见
+// HeartbeatURL（末级回落 DefaultPlatformAPIURL）；其余出站路径各自判
+// config.PlatformCfg == nil 快速失败，不会因为这里返回空串去打黑洞。
 func PlatformURL() string {
 	return PlatformURLFor(context.Background())
 }

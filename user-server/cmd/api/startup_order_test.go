@@ -27,13 +27,14 @@ func TestPlatformConfigLoadedBeforeInitSync(t *testing.T) {
 	}
 }
 
-// TestPlatformAssemblyBehindEnabledGuard 平台集成的整块装配必须收在
-// config.PlatformEnabled() 开关后面（2026-09-21 起平台端是可选本地组件，默认关闭）。
+// TestPlatformAssemblyBehindEnabledGuard 平台集成（商户注册/资产市场/模块下发）
+// 的装配必须收在 config.PlatformEnabled() 开关后面（2026-09-21 起平台端是可选
+// 本地组件，默认关闭）。
 //
-// 判据是偏移量先后：开关判定必须出现在 LoadPlatform / InitSync / StartHeartbeat
-// 之前。若有人把这三步挪回开关外（或删掉开关），默认关态下就会重新出现
-// "启动即朝平台发请求 + 每 3 分钟刷一条 Error 日志"。
-// 本仓既有的启动顺序门就是这个写法，沿用不另起炉灶。
+// 判据是偏移量先后：开关判定必须出现在 LoadPlatform / InitSync 之前。若有人把
+// 这两步挪回开关外（或删掉开关），默认关态下就会重新出现"启动即朝平台发请求"。
+// 心跳刻意不在此列：它没有开关，必须无条件启动，断言见
+// TestHeartbeatStartsOutsidePlatformGuard。
 func TestPlatformAssemblyBehindEnabledGuard(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	if err != nil {
@@ -50,7 +51,6 @@ func TestPlatformAssemblyBehindEnabledGuard(t *testing.T) {
 	}{
 		{"config.LoadPlatform", "config.LoadPlatform("},
 		{"platform.InitSync", "platform.InitSync()"},
-		{"platform.StartHeartbeat", "platform.StartHeartbeat("},
 	} {
 		at := strings.Index(s, step.probe)
 		if at < 0 {
@@ -60,6 +60,58 @@ func TestPlatformAssemblyBehindEnabledGuard(t *testing.T) {
 		if at < guard {
 			t.Errorf("%s(偏移 %d) 早于开关判定(偏移 %d)，关态下它仍会执行", step.name, at, guard)
 		}
+	}
+}
+
+// platformGuardEnd 返回 main.go 中 `if !config.PlatformEnabled() {…} else {…}`
+// 整条语句的结束偏移（末尾的 `}`）。花括号配对，而不是"晚于某个调用"：
+// 调用落在 else 分支里时偏移同样更大，却正是要拦的形态。
+func platformGuardEnd(t *testing.T, s string) int {
+	t.Helper()
+	guard := strings.Index(s, "if !config.PlatformEnabled() {")
+	if guard < 0 {
+		t.Fatal("main.go 里已找不到平台开关的 if 语句，结束位置无从计算")
+	}
+	depth := 0
+	for i := guard + len("if !config.PlatformEnabled()"); i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth > 0 {
+				continue
+			}
+			// depth 归零有两种：`if {…} else {…}` 的中途，和整条语句的结尾。
+			// 只有紧跟 else 时才是前者，必须继续往下配对。
+			if rest := strings.TrimLeft(s[i+1:], " \t\n\r"); strings.HasPrefix(rest, "else") {
+				continue
+			}
+			return i
+		}
+	}
+	t.Fatal("平台开关的 if/else 花括号未配对，判据本身失效")
+	return -1
+}
+
+// TestHeartbeatStartsOutsidePlatformGuard 心跳是官方发行版的固定行为：
+// PLATFORM_ENABLED 只控制商户注册/市场/模块下发，不控制心跳。
+//
+// 若有人把 StartHeartbeat 挪回开关内，默认关态下平台就再也收不到这台部署，
+// 而日志里只会有一行"平台集成关闭"，看上去一切正常。
+func TestHeartbeatStartsOutsidePlatformGuard(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatalf("读取 main.go: %v", err)
+	}
+	s := string(src)
+	const call = "platform.StartHeartbeat("
+	if n := strings.Count(s, call); n != 1 {
+		t.Fatalf("StartHeartbeat 应只启动一次，实际 %d 次", n)
+	}
+	end := platformGuardEnd(t, s)
+	if at := strings.Index(s, call); at < end {
+		t.Errorf("StartHeartbeat(偏移 %d) 落在平台开关语句内部(结束于 %d)：关态下心跳不会启动", at, end)
 	}
 }
 
@@ -89,35 +141,7 @@ func TestInstallStatusInitOutsidePlatformGuard(t *testing.T) {
 		t.Error("main.go 仍引用 InitLicenseChecker：授权时代的检查器应已改名")
 	}
 
-	guard := strings.Index(s, "if !config.PlatformEnabled() {")
-	if guard < 0 {
-		t.Fatal("main.go 里已找不到平台开关的 if 语句，结束位置无从计算")
-	}
-	depth := 0
-	end := -1
-	for i := guard + len("if !config.PlatformEnabled()"); i < len(s); i++ {
-		switch s[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth > 0 {
-				continue
-			}
-			// depth 归零有两种：`if {…} else {…}` 的中途，和整条语句的结尾。
-			// 只有紧跟 else 时才是前者，必须继续往下配对。
-			if rest := strings.TrimLeft(s[i+1:], " \t\n\r"); strings.HasPrefix(rest, "else") {
-				continue
-			}
-			end = i
-		}
-		if end >= 0 {
-			break
-		}
-	}
-	if end < 0 {
-		t.Fatal("平台开关的 if/else 花括号未配对，判据本身失效")
-	}
+	end := platformGuardEnd(t, s)
 	if init < end {
 		t.Errorf("InitInstallStatus(偏移 %d) 落在平台开关语句内部(结束于 %d)：关态下安装态检查器会是 nil，InitGuard 会放行全部 API", init, end)
 	}
