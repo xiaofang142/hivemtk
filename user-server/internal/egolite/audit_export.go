@@ -58,13 +58,13 @@ func ExportSession(ctx context.Context, db *gorm.DB, userID uint, sessionID uint
 	// 超出部分按 id ASC 截断（最早优先保留，尾部丢新不丢旧审计语义）。
 	const auditExportCap = 20000
 	if err := db.WithContext(ctx).
-		Where("id IN (?)", db.Model(&model.EgoliteRound{}).Select("DISTINCT execution_id").
+		Where("id IN (?)", db.WithContext(ctx).Model(&model.EgoliteRound{}).Select("DISTINCT execution_id").
 			Where("session_id = ?", sessionID)).
 		Order("id ASC").Limit(auditExportCap).Find(&out.Executions).Error; err != nil {
 		return nil, err
 	}
 	if err := db.WithContext(ctx).
-		Where("execution_id IN (?)", db.Model(&model.EgoliteRound{}).Select("DISTINCT execution_id").
+		Where("execution_id IN (?)", db.WithContext(ctx).Model(&model.EgoliteRound{}).Select("DISTINCT execution_id").
 			Where("session_id = ?", sessionID)).
 		Order("id ASC").Limit(auditExportCap).Find(&out.Events).Error; err != nil {
 		return nil, err
