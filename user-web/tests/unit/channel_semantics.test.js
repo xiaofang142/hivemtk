@@ -19,6 +19,11 @@ vi.mock('@/api/channelCatalog', () => ({ default: {
   updateManagedAccount: vi.fn(), setAccountStatus: vi.fn()
 } }))
 vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/channelEdition', () => ({ default: {
+  get: vi.fn().mockResolvedValue({ effective: 'opensource', source: 'default', local: '', has_local: false, heartbeat: 'opensource', heartbeat_confirmed: false }),
+  update: vi.fn(),
+  reset: vi.fn()
+} }))
 
 beforeEach(() => {
   i18n.global.locale.value = 'zh'
