@@ -74,7 +74,7 @@ func TestFrozenDispatcherJudge_ChunkMergeRetryIdentityAndCompleteEvidence(t *tes
 	dispatcher, capture := newFrozenJudgeDispatcher(t, nil, "stop")
 	svc, _, ctx, jctx, current := leadAnalysisBudgetFixture(t, 25)
 	svc.judge = &leadReactDispatcherJudge{dispatcher: dispatcher}
-	budget := LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3}
+	budget := LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3, MaxChunks: 32}
 	for retry := 0; retry < 2; retry++ {
 		if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, budget); err != nil {
 			t.Fatalf("完整冻结分块及汇总判定失败: %v", err)

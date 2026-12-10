@@ -292,7 +292,7 @@ func TestFrozenReactResolver_ChunkAndMergeKeepOriginalNamespace(t *testing.T) {
 	}
 	leadReactHookMu.Unlock()
 	if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current,
-		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3}); err != nil {
+		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3, MaxChunks: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if chunks < 2 || merges != chunks-1 || len(capture.snapshot()) != chunks+merges {
