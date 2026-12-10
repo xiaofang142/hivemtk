@@ -104,4 +104,95 @@ func TestIngestMessage_ToEvent_InfersGroupFromSagexConversationType(t *testing.T
 	if got := ev.Extra["ctx.peer_name"]; got != "测试群" {
 		t.Errorf("peer=%v", got)
 	}
+	if got := ev.Extra["group_name"]; got != "测试群" {
+		t.Errorf("group_name=%v", got)
+	}
+}
+
+func TestIngestMessage_ToEvent_InfersGroupFromUnknownTypeSenderMismatch(t *testing.T) {
+	m := &IngestMessage{
+		EventID:        "evt-unknown-group",
+		Channel:        "personal_qq",
+		AccountID:      "10",
+		ConversationID: "hash-unknown",
+		SenderName:     "意大利泡",
+		SenderType:     "customer",
+		Content:        "今晚喝酒",
+		Extra: map[string]any{
+			"raw_event": map[string]any{
+				"conversation": map[string]any{"type": "unknown", "title": "成都成华姐妹喝酒群(100条以上新消息)"},
+				"message":      map[string]any{"sender": "意大利泡"},
+			},
+		},
+	}
+	ev := m.ToEvent("http")
+	if ev == nil {
+		t.Fatal("nil event")
+	}
+	if !ev.IsGroup || ev.GroupID != "hash-unknown" {
+		t.Fatalf("unknown group inference failed: is_group=%v group_id=%q", ev.IsGroup, ev.GroupID)
+	}
+	if got := ev.Extra["group_name"]; got != "成都成华姐妹喝酒群" {
+		t.Errorf("group_name=%v", got)
+	}
+	if got := ev.Extra["ctx.peer_name"]; got != "成都成华姐妹喝酒群" {
+		t.Errorf("peer=%v", got)
+	}
+}
+
+func TestIngestMessage_ToEvent_UnknownTypeDirectWhenSenderEqualsTitle(t *testing.T) {
+	m := &IngestMessage{
+		EventID:        "evt-unknown-direct",
+		Channel:        "personal_qq",
+		AccountID:      "10",
+		ConversationID: "hash-direct",
+		SenderName:     "张三",
+		SenderType:     "customer",
+		Content:        "在吗",
+		Extra: map[string]any{
+			"raw_event": map[string]any{
+				"conversation": map[string]any{"type": "unknown", "title": "张三"},
+				"message":      map[string]any{"sender": "张三"},
+			},
+		},
+	}
+	ev := m.ToEvent("http")
+	if ev == nil {
+		t.Fatal("nil event")
+	}
+	if ev.IsGroup {
+		t.Fatalf("direct unknown misclassified as group: %+v", ev.Extra)
+	}
+	if _, ok := ev.Extra["group_name"]; ok {
+		t.Errorf("direct must not carry group_name: %v", ev.Extra["group_name"])
+	}
+	if _, ok := ev.Extra["ctx.peer_name"]; ok {
+		t.Errorf("direct must not carry peer_name: %v", ev.Extra["ctx.peer_name"])
+	}
+}
+
+func TestIngestMessage_ToEvent_GroupNameFieldInfersGroupAndCleans(t *testing.T) {
+	m := &IngestMessage{
+		EventID:        "evt-group-name-field",
+		Channel:        "personal_qq",
+		AccountID:      "10",
+		ConversationID: "hash-named",
+		SenderName:     "李四",
+		SenderType:     "customer",
+		Content:        "集合",
+		GroupName:      "喝酒的来(3条新消息)",
+	}
+	ev := m.ToEvent("http")
+	if ev == nil {
+		t.Fatal("nil event")
+	}
+	if !ev.IsGroup || ev.GroupID != "hash-named" {
+		t.Fatalf("group name field inference failed: is_group=%v group_id=%q", ev.IsGroup, ev.GroupID)
+	}
+	if got := ev.Extra["group_name"]; got != "喝酒的来" {
+		t.Errorf("group_name=%v", got)
+	}
+	if got := ev.Extra["ctx.peer_name"]; got != "喝酒的来" {
+		t.Errorf("peer=%v", got)
+	}
 }
