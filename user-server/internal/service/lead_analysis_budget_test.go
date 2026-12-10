@@ -341,6 +341,37 @@ func TestLeadAnalysisBudget_MergeCarriesBothTailsAndFloorsScore(t *testing.T) {
 	}
 }
 
+func TestLeadAnalysisBudget_EvidenceScoresReachPromptAndRootJudgement(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 17)
+	svc.hitsProvider = func(_ context.Context, in DetectionInput) ([]model.LeadMiningHit, error) {
+		ids := make(model.JSONStrings, 0, len(in.Messages))
+		for _, message := range in.Messages {
+			ids = append(ids, message.MessageID)
+		}
+		return []model.LeadMiningHit{
+			{Type: "keyword", Complete: true, Payload: model.JSONPayload{"match_count": 1}, EvidenceMessageIDs: ids},
+			{Type: "llm", Complete: true, Payload: model.JSONPayload{"score": 66}, EvidenceMessageIDs: ids},
+		}, nil
+	}
+	judge.judge = func(_ int, in *LeadJudgeContext) (*LeadJudgement, error) {
+		if in.EvidenceScores == nil {
+			t.Fatal("判定上下文必须携带子分")
+		}
+		if prompt := buildLeadJudgeSystemPrompt(in); !strings.Contains(prompt, "【证据子分】") {
+			t.Fatal("子分必须进入判定提示")
+		}
+		return &LeadJudgement{IntentScore: in.EvidenceScores.Intent, Reason: "按子分判定"}, nil
+	}
+	result, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current,
+		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.EvidenceScores == nil || result.EvidenceScores.Intent != 66 {
+		t.Fatalf("根判定必须记录子分: %+v", result.EvidenceScores)
+	}
+}
+
 func TestLeadAnalysisBudget_UnrepresentableBudgetOrModelOutputFailsClosed(t *testing.T) {
 	for _, tc := range []string{"negative-budget", "reserved-overflow", "tiny-budget", "oversized-metadata", "oversized-model-result"} {
 		t.Run(tc, func(t *testing.T) {

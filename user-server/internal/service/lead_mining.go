@@ -39,18 +39,19 @@ const (
 )
 
 type LeadJudgement struct {
-	IsLead             bool              `json:"is_lead"`
-	IntentScore        int               `json:"intent_score"`
-	ClueType           string            `json:"clue_type"`
-	MatchedKeywords    []string          `json:"matched_keywords"`
-	MatchedTags        []string          `json:"matched_tags"`
-	Summary            string            `json:"summary"`
-	Confidence         float64           `json:"confidence"`
-	Reason             string            `json:"reason"`
-	LeadRole           string            `json:"lead_role"`
-	FollowupSuggestion string            `json:"followup_suggestion"`
-	Degraded           bool              `json:"degraded,omitempty"`
-	ReactOutcome       *LeadReactOutcome `json:"react_outcome,omitempty"`
+	IsLead             bool                `json:"is_lead"`
+	IntentScore        int                 `json:"intent_score"`
+	ClueType           string              `json:"clue_type"`
+	MatchedKeywords    []string            `json:"matched_keywords"`
+	MatchedTags        []string            `json:"matched_tags"`
+	Summary            string              `json:"summary"`
+	Confidence         float64             `json:"confidence"`
+	Reason             string              `json:"reason"`
+	LeadRole           string              `json:"lead_role"`
+	FollowupSuggestion string              `json:"followup_suggestion"`
+	Degraded           bool                `json:"degraded,omitempty"`
+	ReactOutcome       *LeadReactOutcome   `json:"react_outcome,omitempty"`
+	EvidenceScores     *LeadEvidenceScores `json:"evidence_scores,omitempty"`
 }
 
 func (j *LeadJudgement) UnmarshalJSON(data []byte) error {

@@ -164,6 +164,7 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 			merged.Hits = []model.LeadMiningHit{{Type: "chunk_judgement", Complete: true,
 				EvidenceMessageIDs: evidenceIDs,
 				Payload:            model.JSONPayload{"coverage_count": count, "coverage_digest": digest, "children": []string{pair[0].ID, pair[1].ID}}}}
+			merged.EvidenceScores = mergeLeadEvidenceScores(pair[0].context.EvidenceScores, pair[1].context.EvidenceScores)
 			mergeTokens := leadAnalysisInputTokens(merged)
 			if usedTokens+mergeTokens > budget.MaxTotalTokens {
 				return nil, fmt.Errorf("%w: used_tokens=%d merge_tokens=%d limit=%d completed_chunks=%d", errLeadAnalysisBudgetExhausted, usedTokens, mergeTokens, budget.MaxTotalTokens, len(coverage))
@@ -410,6 +411,9 @@ func (s *Service) judgeLeadAnalysisChunk(ctx context.Context, config *model.Lead
 			break
 		}
 	}
+	if chunk.EvidenceScores == nil {
+		chunk.EvidenceScores = computeLeadEvidenceScores(chunk.Rule, chunk.Messages, chunk.Hits)
+	}
 	task, err := buildLeadAnalysisReactTask(ctx, current, chunk, scope)
 	if err != nil {
 		return nil, err
@@ -465,6 +469,7 @@ func (s *Service) judgeLeadAnalysisChunk(ctx context.Context, config *model.Lead
 		(result.ReactOutcome != nil && (result.ReactOutcome.Degraded || (result.ReactOutcome.Status != "" && result.ReactOutcome.Status != leadReactStatusOK))) {
 		return nil, fmt.Errorf("lead analysis chunk %s judgement is incomplete or degraded", chunk.JudgementID)
 	}
+	result.EvidenceScores = chunk.EvidenceScores
 	return result, nil
 }
 
