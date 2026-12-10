@@ -634,7 +634,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	}
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
 	if len(tags) == 0 {
-		retryPrompt := systemPrompt + "\n上一次没有产出任何标签。这一次必须输出至少一个基于对话原话的具体标签，不得为空。"
+		retryPrompt := systemPrompt + "\n上一次没有产出任何标签（或错误地回复了对话）。禁止输出 reply/response，必须输出至少一个基于对话原话的具体标签，不得为空。"
 		retried, retryErr := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: retryPrompt, Transcript: transcript, Retry: true})
 		if retryErr == nil && retried != nil {
 			judgement = retried
@@ -656,6 +656,7 @@ func buildProfileSystemPrompt(agent *model.AIAgent, rule *model.CustomerProfileR
 		name = strings.TrimSpace(agent.Name)
 	}
 	b.WriteString("你是「" + name + "」，负责从双方对话中提取客户画像标签。\n")
+	b.WriteString("你的唯一任务是输出画像 JSON，不是回复对话；禁止以客服身份作答，禁止输出 reply、response、message 等字段。\n")
 	if agent != nil {
 		if p := strings.TrimSpace(agent.Persona); p != "" {
 			b.WriteString("人设：\n" + p + "\n")
