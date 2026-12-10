@@ -1341,3 +1341,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 A（platform-server）**：交叉编译二进制 sha256 `93fd9c69f177ea7ad45e638dd5d2e389ac87d0fc6d7ff50b7b4b91fff94914c2`，回滚二进制 `/www/wwwroot/hivemtk/platform-server/platform-server.prev-20261210-142424`；容器 `mtk-platform-server` 重建后 `127.0.0.1:8205/health` alive。
 - **平台管理页**：新增 `/platform/inference-providers`（Embedding/Rerank 双卡 CRUD，Key 只写不读），已部署至 `/www/wwwroot/hivemtk/platform-web`（旧版备份 `platform-web.prev-20261210-142504`），公网 `https://manage.xapptool.cn/` 200 且产物含新路由。
 - **Rerank 未变**：仍直连本地启发式 8209（真实精排上游 endpoint/Key 未提供）；拿到后建 rerank 绑定并把 `rerank.global_override` 切到 `source=platform` 即可，管线已就绪并测通。
+
+## 2026-12-10 · 线索两层提取管线（已发布，链 A）
+
+- **提交**：hivemtk-user `9b66d1052`（master，push gitee-upstream + upstream）。
+- **范围**：两层管线（L1 关键词 OR 语义召回、L2 LLM 结构化判定 + Go rubric 确定性打分、L2.5 分流、L3 摘要后置）；`LEAD_TWO_LAYER_PIPELINE=0` 可回旧链。
+- **链 A（user-server）**：发布成功；代码 `9b66d1052`（5 个 user-server 提交）；线上二进制 sha256 `306b43c4bf6af53c…`；容器 `mtk-user-server` 启动于 `2026-12-10T06:34:27Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-143302`、schema sha256 `f587c2eebcb56fc6…`；`deploy/.api-deploy-state.json` 已更新；健康检查与默认口令探针 GREEN。
+- **DB**：v3.137.0 迁移（`score_rubric_version` 列）随容器启动应用。
+- **注意**：历史判定 `score_rubric_version=''` 与新分不可比。
