@@ -429,23 +429,17 @@ func (s *DialogueMemoryService) updateLongTermSummary(ctx context.Context, mem *
 		MaxTokens:   500,
 		Temperature: 0.3,
 	}
-	result, err := s.dispatcher.Dispatch(ctx, req)
-	if err != nil {
-		logger.Warnf("[DialogueMemory] 长期摘要调用失败 session=%s err=%v，重试 1 次", mem.SessionID, err)
-		result, err = s.dispatcher.Dispatch(ctx, req)
-		if err != nil {
-			logger.Errorf("[DialogueMemory] 长期摘要重试仍失败 session=%s err=%v", mem.SessionID, err)
-			return
-		}
-	}
 	var parsed struct {
 		Summary              string            `json:"summary"`
 		KeyFacts             map[string]string `json:"key_facts"`
 		NextActionSuggestion string            `json:"next_action_suggestion"`
 	}
-	if err := json.Unmarshal([]byte(extractJSONFromStr(result.Content)), &parsed); err != nil {
-		logger.Errorf("[DialogueMemory] 长期摘要解析失败 session=%s err=%v", mem.SessionID, err)
-		return
+	if _, err := s.dispatcher.DispatchStructured(ctx, req, &parsed); err != nil {
+		logger.Warnf("[DialogueMemory] 长期摘要调用失败 session=%s err=%v，重试 1 次", mem.SessionID, err)
+		if _, retryErr := s.dispatcher.DispatchStructured(ctx, req, &parsed); retryErr != nil {
+			logger.Errorf("[DialogueMemory] 长期摘要重试仍失败 session=%s err=%v", mem.SessionID, retryErr)
+			return
+		}
 	}
 	mem.Summary = parsed.Summary
 	if len(parsed.KeyFacts) > 0 {
