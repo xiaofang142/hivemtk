@@ -347,7 +347,8 @@ func (s *KnowledgeService) resolveProductByID(ctx context.Context, productID str
 }
 
 func (s *KnowledgeService) resolveEmbeddingConfig(ctx context.Context, numericProductID string) (*llm.EmbeddingService, *llm.EmbeddingConfig) {
-	if prod := s.resolveProductByID(ctx, numericProductID); prod != nil && prod.EmbeddingProviderConfig.BaseURL != "" {
+	prod := s.resolveProductByID(ctx, numericProductID)
+	if prod != nil && prod.EmbeddingProviderConfig.BaseURL != "" {
 		dim := prod.EmbeddingProviderConfig.Dimension
 		if dim == 0 {
 			dim = EmbeddingDim()
@@ -367,6 +368,17 @@ func (s *KnowledgeService) resolveEmbeddingConfig(ctx context.Context, numericPr
 			TenantControlled: prod.TenantID != tenant.DefaultTenantID,
 		}
 		return llm.NewEmbeddingServiceWithConfig(cfg), cfg
+	}
+	var tenantID uint
+	if prod != nil {
+		tenantID = prod.TenantID
+	} else if tid, ok := tenant.FromContext(ctx); ok {
+		tenantID = tid
+	}
+	if tenantID != 0 {
+		if svc, ok := llm.TenantEmbeddingService(ctx, tenantID); ok {
+			return svc, svc.DefaultConfig()
+		}
 	}
 	return s.embeddingSvc, nil
 }

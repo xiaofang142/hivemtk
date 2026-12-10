@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
 	"hivemtk-user/internal/cache"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
@@ -209,6 +210,12 @@ func (s *RagSearcher) SearchIndex(ctx context.Context, productID string, query s
 		return nil, nil
 	}
 
+	if tenantID, ok := tenant.FromContext(ctx); ok && tenantID != 0 {
+		if tenantChunks, handled := s.searchIndexWithTenantConfig(ctx, tenantID, productID, query, topK, metadata); handled {
+			return tenantChunks, nil
+		}
+	}
+
 	if s.hybridSearcher != nil {
 		chunks, err := s.hybridSearcher.SearchIndex(ctx, productID, query, topK)
 		if err == nil {
@@ -231,6 +238,34 @@ func (s *RagSearcher) SearchIndex(ctx context.Context, productID string, query s
 		logger.Warnf("[RagSearcher] 向量检索失败且 BM25 无命中（product=%s, query=%q）：可能 knowledge_chunks.embedding 缺失或 embedding 服务不可达，导致召回为 0；请检查 chunk 向量化状态", productID, query)
 	}
 	return s.rankMerchantChunks(ctx, filtered), nil
+}
+
+func (s *RagSearcher) searchIndexWithTenantConfig(ctx context.Context, tenantID uint, productID, query string, topK int, metadata map[string]string) ([]MerchantRAGChunk, bool) {
+	tenantEmbSvc, hasTenantEmb := llm.TenantEmbeddingService(ctx, tenantID)
+	tenantRerankCfg := ragretrieval.TenantRerankConfig(ctx, tenantID)
+	if !hasTenantEmb && tenantRerankCfg == nil {
+		return nil, false
+	}
+	var embClient llm.EmbeddingServiceInterface = llm.NewEmbeddingService()
+	if hasTenantEmb {
+		embClient = tenantEmbSvc
+	}
+	var reranker ragretrieval.RerankerInterface
+	switch {
+	case tenantRerankCfg != nil:
+		reranker = ragretrieval.NewLocalRerankerWithConfig(tenantRerankCfg)
+	case hasTenantEmb:
+		if rc := ragretrieval.DefaultRerankConfig(); rc != nil && rc.Enabled {
+			reranker = ragretrieval.NewLocalReranker()
+		}
+	}
+	chunks, err := s.SearchIndexWithConfig(ctx, productID, query, topK, embClient, reranker)
+	if err != nil {
+		logger.Errorf("[RagSearcher] tenant-config search (product=%s tenant=%d) failed, fallback to BM25-lite: %v", productID, tenantID, err)
+		bm25, _ := s.bm25SearchIndex(ctx, productID, query, topK)
+		return s.rankMerchantChunks(ctx, filterMerchantChunksByMetadata(bm25, metadata)), true
+	}
+	return filterMerchantChunksByMetadata(chunks, metadata), true
 }
 
 // SearchIndexWithConfig 使用指定的 embedding/rerank 配置做 per 知识库检索（覆盖全局默认）

@@ -199,7 +199,7 @@ func (s *KnowledgeService) processDocumentOwned(bgCtx context.Context, documentI
 		if err := s.docRepo.EnsureOwner(bgCtx, documentID, owner); err != nil {
 			return err
 		}
-		s.enhanceDocumentContextual(bgCtx, documentID, owner)
+		s.enhanceDocumentContextual(bgCtx, documentID, owner, embService)
 		if err := s.docRepo.EnsureOwner(bgCtx, documentID, owner); err != nil {
 			return err
 		}

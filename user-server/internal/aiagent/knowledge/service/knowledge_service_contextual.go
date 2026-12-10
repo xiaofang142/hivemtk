@@ -27,18 +27,18 @@ func SetContextualEnhanceProvider(fn func() bool) {
 
 func contextualEnhanceEnabled() bool { return contextualEnhanceProvider() }
 
-func (s *KnowledgeService) enhanceDocumentContextual(ctx context.Context, documentID uint64, ownerToken string) {
+func (s *KnowledgeService) enhanceDocumentContextual(ctx context.Context, documentID uint64, ownerToken string, embService *llm.EmbeddingService) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Errorf("[R-3] contextual enhance panic doc=%d: %v\n%s", documentID, r, debug.Stack())
 		}
 	}()
-	if s.chunkRepo == nil || !s.chunkRepo.Connected() || s.llmSvc == nil || s.embeddingSvc == nil {
+	if s.chunkRepo == nil || !s.chunkRepo.Connected() || s.llmSvc == nil || embService == nil {
 		return
 	}
 	chatClient := ragretrieval.NewDispatcherChatAdapter(llm.NewDispatcher(s.llmSvc)).
 		WithScenario(llm.ScenarioLongSummary)
-	enhancer := kbsearch.NewContextualEnhancerFromRepo(s.chunkRepo, chatClient, s.embeddingSvc, nil).WithDocumentOwner(ownerToken)
+	enhancer := kbsearch.NewContextualEnhancerFromRepo(s.chunkRepo, chatClient, embService, nil).WithDocumentOwner(ownerToken)
 	if err := enhancer.EnhanceDocument(ctx, documentID); err != nil {
 		logger.Warnf("[R-3] contextual enhance failed doc=%d (non-blocking): %v", documentID, err)
 		return

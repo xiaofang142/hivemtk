@@ -117,8 +117,13 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 	// F-S069-02 / T-P0-0013：per-KB 基址是租户可写面；非默认租户必须走
 	// urlguard 配置期+拨号期双重校验（默认租户=平台运营方，保留本机/内网形态）。
 	tenantControlled := product.TenantID != tenant.DefaultTenantID
-	if product.EmbeddingProviderConfig.BaseURL != "" || (product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled) {
+	tenantEmbSvc, hasTenantEmb := llm.TenantEmbeddingService(ctx, product.TenantID)
+	tenantRerankCfg := ragretrieval.TenantRerankConfig(ctx, product.TenantID)
+	if product.EmbeddingProviderConfig.BaseURL != "" || (product.RerankProviderConfig.BaseURL != "" && product.RerankProviderConfig.Enabled) || hasTenantEmb || tenantRerankCfg != nil {
 		embClient := llm.NewEmbeddingService()
+		if hasTenantEmb {
+			embClient = tenantEmbSvc
+		}
 		if product.EmbeddingProviderConfig.BaseURL != "" {
 			dim := product.EmbeddingProviderConfig.Dimension
 			if dim == 0 {
@@ -150,6 +155,12 @@ func (s *RagConfigService) searchProductReferences(ctx context.Context, product 
 				MaxRetries:       2,
 				TenantControlled: tenantControlled,
 			})
+		} else if tenantRerankCfg != nil {
+			reranker = ragretrieval.NewLocalRerankerWithConfig(tenantRerankCfg)
+		} else if hasTenantEmb && product.EmbeddingProviderConfig.BaseURL == "" {
+			if rc := ragretrieval.DefaultRerankConfig(); rc != nil && rc.Enabled {
+				reranker = ragretrieval.NewLocalReranker()
+			}
 		}
 		merchantChunks, vecErr = s.ragSearcher.SearchIndexWithConfig(ctx, productNumericID, query, topK, embClient, reranker)
 	} else {
