@@ -106,30 +106,66 @@ func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
 			tags = append(tags, profileTagsFromText(text)...)
 			continue
 		}
-		var obj struct {
-			Tag        string  `json:"tag"`
-			Name       string  `json:"name"`
-			Label      string  `json:"label"`
-			Value      string  `json:"value"`
-			Category   string  `json:"category"`
-			Type       string  `json:"type"`
-			Confidence float64 `json:"confidence"`
-			Score      float64 `json:"score"`
-		}
+		var obj map[string]json.RawMessage
 		if json.Unmarshal(item, &obj) != nil {
 			continue
 		}
-		tag := profileFirstNonEmpty(obj.Tag, obj.Name, obj.Label, obj.Value)
+		tag := profileFirstNonEmpty(
+			profileRawString(obj["tag"]), profileRawString(obj["name"]),
+			profileRawString(obj["label"]), profileRawString(obj["value"]),
+			profileRawString(obj["标签"]),
+		)
 		if tag == "" {
 			continue
 		}
-		confidence := obj.Confidence
-		if confidence <= 0 {
-			confidence = obj.Score
-		}
-		tags = append(tags, customerProfileTag{Tag: tag, Category: profileFirstNonEmpty(obj.Category, obj.Type), Confidence: confidence})
+		confidence := profileFirstPositive(
+			profileRawFloat(obj["confidence"]), profileRawFloat(obj["score"]),
+			profileRawFloat(obj["置信度"]),
+		)
+		category := profileFirstNonEmpty(
+			profileRawString(obj["category"]), profileRawString(obj["type"]),
+			profileRawString(obj["类别"]),
+		)
+		tags = append(tags, customerProfileTag{Tag: tag, Category: category, Confidence: confidence})
 	}
 	return tags
+}
+
+func profileRawString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	return ""
+}
+
+func profileRawFloat(raw json.RawMessage) float64 {
+	if len(raw) == 0 {
+		return 0
+	}
+	var number float64
+	if json.Unmarshal(raw, &number) == nil {
+		return number
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil {
+			return parsed
+		}
+	}
+	return 0
+}
+
+func profileFirstPositive(values ...float64) float64 {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return 0
 }
 
 func profileTagsFromText(text string) []customerProfileTag {
@@ -185,8 +221,12 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		Temperature:  0.3,
 		AgentID:      strconv.FormatUint(uint64(req.AgentID), 10),
 	}
-	if _, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out); err != nil {
+	result, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out)
+	if err != nil {
 		return nil, err
+	}
+	if len(out.Tags) == 0 && result != nil {
+		logger.Warnf("[customer-profile] 判定未解析出标签 agent=%d content=%s", req.AgentID, clipProfileRunes(result.Content, 400))
 	}
 	return &out, nil
 }

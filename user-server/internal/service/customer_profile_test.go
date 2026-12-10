@@ -257,6 +257,11 @@ func TestCustomerProfileJudgementUnmarshal(t *testing.T) {
 			tags: []string{"需求紧迫", "关注竞品"},
 		},
 		{
+			name: "object with string confidence and chinese keys",
+			raw:  `{"tags":[{"标签":"关注售后","类别":"behavioral","置信度":"0.9"}]}`,
+			tags: []string{"关注售后"},
+		},
+		{
 			name: "comma separated string tags",
 			raw:  `{"tags":"价格敏感,售后关注"}`,
 			tags: []string{"价格敏感", "售后关注"},
