@@ -256,6 +256,21 @@ func TestCustomerProfileJudgementUnmarshal(t *testing.T) {
 			raw:  `[{"label":"需求紧迫","confidence":0.6},"关注竞品"]`,
 			tags: []string{"需求紧迫", "关注竞品"},
 		},
+		{
+			name: "comma separated string tags",
+			raw:  `{"tags":"价格敏感,售后关注"}`,
+			tags: []string{"价格敏感", "售后关注"},
+		},
+		{
+			name: "tag confidence map",
+			raw:  `{"tags":{"价格敏感":0.8}}`,
+			tags: []string{"价格敏感"},
+		},
+		{
+			name: "chinese tags key",
+			raw:  `{"标签":["关注售后"]}`,
+			tags: []string{"关注售后"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

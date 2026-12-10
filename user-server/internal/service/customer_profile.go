@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,19 +57,43 @@ func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
 	}
 	var raw struct {
 		Tags    json.RawMessage `json:"tags"`
+		TagCN   json.RawMessage `json:"标签"`
 		Summary string          `json:"summary"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	j.Summary = raw.Summary
-	j.Tags = profileTagsFromRaw(raw.Tags)
+	tagRaw := raw.Tags
+	if len(tagRaw) == 0 {
+		tagRaw = raw.TagCN
+	}
+	j.Tags = profileTagsFromRaw(tagRaw)
 	return nil
 }
 
 func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
 	if len(raw) == 0 {
 		return nil
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return profileTagsFromText(text)
+	}
+	var mapping map[string]float64
+	if json.Unmarshal(raw, &mapping) == nil {
+		keys := make([]string, 0, len(mapping))
+		for tag := range mapping {
+			keys = append(keys, tag)
+		}
+		sort.Strings(keys)
+		tags := make([]customerProfileTag, 0, len(keys))
+		for _, tag := range keys {
+			if strings.TrimSpace(tag) != "" {
+				tags = append(tags, customerProfileTag{Tag: tag, Confidence: mapping[tag]})
+			}
+		}
+		return tags
 	}
 	var items []json.RawMessage
 	if json.Unmarshal(raw, &items) != nil {
@@ -78,15 +103,14 @@ func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
 	for _, item := range items {
 		var text string
 		if json.Unmarshal(item, &text) == nil {
-			if strings.TrimSpace(text) != "" {
-				tags = append(tags, customerProfileTag{Tag: text})
-			}
+			tags = append(tags, profileTagsFromText(text)...)
 			continue
 		}
 		var obj struct {
 			Tag        string  `json:"tag"`
 			Name       string  `json:"name"`
 			Label      string  `json:"label"`
+			Value      string  `json:"value"`
 			Category   string  `json:"category"`
 			Type       string  `json:"type"`
 			Confidence float64 `json:"confidence"`
@@ -95,7 +119,7 @@ func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
 		if json.Unmarshal(item, &obj) != nil {
 			continue
 		}
-		tag := profileFirstNonEmpty(obj.Tag, obj.Name, obj.Label)
+		tag := profileFirstNonEmpty(obj.Tag, obj.Name, obj.Label, obj.Value)
 		if tag == "" {
 			continue
 		}
@@ -104,6 +128,23 @@ func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
 			confidence = obj.Score
 		}
 		tags = append(tags, customerProfileTag{Tag: tag, Category: profileFirstNonEmpty(obj.Category, obj.Type), Confidence: confidence})
+	}
+	return tags
+}
+
+func profileTagsFromText(text string) []customerProfileTag {
+	parts := strings.FieldsFunc(text, func(r rune) bool {
+		switch r {
+		case ',', '，', '、', ';', '；', '\n':
+			return true
+		}
+		return false
+	})
+	tags := make([]customerProfileTag, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			tags = append(tags, customerProfileTag{Tag: trimmed})
+		}
 	}
 	return tags
 }
