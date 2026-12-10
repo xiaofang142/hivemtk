@@ -179,9 +179,11 @@ type LeadJudgeContext struct {
 	// 智能体的 system_prompt / persona 据此进入判定提示，model 用于计量归因。
 	AgentSnapshot *LeadMiningConfigSnapshot
 	// Scope / ContextView 为不可变上下文快照；存在时判定必须按 audience 过滤历史并绑定 canonical session。
-	Scope          *agentcontext.ConversationScope
-	ContextView    *agentcontext.AgentConversationContext
-	EvidenceScores *LeadEvidenceScores `json:"evidence_scores,omitempty"`
+	Scope              *agentcontext.ConversationScope
+	ContextView        *agentcontext.AgentConversationContext
+	EvidenceScores     *LeadEvidenceScores `json:"evidence_scores,omitempty"`
+	WindowRounds       int                 `json:"window_rounds,omitempty"`
+	ConversationRounds int                 `json:"conversation_rounds,omitempty"`
 }
 
 // leadReactHook 由装配点注入 ReAct 取证循环；未注入时判定走既有主链（向后兼容）。

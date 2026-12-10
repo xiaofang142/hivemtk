@@ -36,11 +36,12 @@ const (
 var errLeadAnalysisEditionPending = errors.New("lead analysis edition type pending confirmation")
 
 type leadCyclePolicy struct {
-	AgentID   uint                      `json:"agent_id"`
-	Threshold int                       `json:"threshold"`
-	Config    *model.LeadMiningConfig   `json:"config"`
-	Rule      *model.LeadMiningRule     `json:"rule"`
-	Agent     *LeadMiningConfigSnapshot `json:"agent"`
+	AgentID      uint                      `json:"agent_id"`
+	Threshold    int                       `json:"threshold"`
+	WindowRounds int                       `json:"window_rounds,omitempty"`
+	Config       *model.LeadMiningConfig   `json:"config"`
+	Rule         *model.LeadMiningRule     `json:"rule"`
+	Agent        *LeadMiningConfigSnapshot `json:"agent"`
 }
 
 type leadCycleResult struct {
@@ -113,6 +114,9 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		return err
 	}
 	policy := leadCyclePolicy{AgentID: decision.AgentID, Threshold: decision.Threshold, Rule: rule}
+	if s.twoLayer {
+		policy.WindowRounds = leadContextWindowRounds()
+	}
 	policy.Agent, err = s.configResolver.Resolve(ctx, s.processRuleTarget(ctx, hub), decision.AgentID)
 	if err != nil {
 		return err
@@ -203,7 +207,12 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		}
 	})
 	defer func() { cancel(); <-done }()
-	judgement, err := s.judgeLeadAnalysisContext(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+	var judgement *LeadJudgement
+	if s.twoLayer {
+		judgement, err = s.judgeLeadAnalysisContextTwoLayer(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+	} else {
+		judgement, err = s.judgeLeadAnalysisContext(runCtx, policy.Config, jctx, current, LeadAnalysisBudget{})
+	}
 	if err != nil {
 		return err
 	}
@@ -257,7 +266,8 @@ func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJu
 		ContextJSON: string(contextJSON), ResultJSON: string(resultJSON), Matched: judgement.IsLead, IsClue: judgement.IsLead,
 		LeadRole: normalizeLeadRole(judgement.LeadRole), IntentScore: judgement.IntentScore, Reason: judgement.Reason,
 		ClueType: judgement.ClueType, Summary: judgement.Summary, ContextMessageIDs: jctx.Evidence.RealMessageIDs(),
-		SourceHitIDs: leadMiningSourceHitIDs(jctx), EvidenceComplete: jctx.EvidenceComplete(), Degraded: judgement.Degraded}, nil
+		SourceHitIDs: leadMiningSourceHitIDs(jctx), EvidenceComplete: jctx.EvidenceComplete(), Degraded: judgement.Degraded,
+		ScoreRubricVersion: judgement.ScoreRubricVersion}, nil
 }
 
 func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.LeadAnalysisIdentity, cycleID string, result leadCycleResult) error {
@@ -268,15 +278,20 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 		return nil
 	}
 	if !leadSideEffectsEligible(result.Judgement, result.Context.EvidenceComplete(), result.MinIntentScore) {
-		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "below_threshold", func(context.Context) error { return nil }); err != nil {
+		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive_candidate", func(effectCtx context.Context) error {
+			return s.archiveLeadCycle(effectCtx, identity, result)
+		}); err != nil {
 			return err
 		}
-		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"below_threshold"})
+		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive_candidate"})
 	}
 	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive", func(effectCtx context.Context) error {
 		return s.archiveLeadCycle(effectCtx, identity, result)
 	}); err != nil {
 		return err
+	}
+	if classifyLeadStatus(result.Judgement, result.Config) == "candidate" {
+		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive"})
 	}
 	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "opportunity", func(effectCtx context.Context) error {
 		return s.convertLeadCycleOpportunity(effectCtx, identity, result)
