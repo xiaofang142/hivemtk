@@ -426,14 +426,22 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	}
 	conversationKey := firstNonEmpty(m.ConversationKey, m.ConversationID)
 	messageExtra := m.currentMessageExtra()
-	isGroup := m.IsGroup || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(messageExtra)
-	groupID := m.GroupID
-	if isGroup && groupID == "" {
-		groupID = conversationKey
-	}
 	senderName := m.SenderName
 	if senderName == "" {
 		senderName = sagexSenderName(messageExtra)
+	}
+	groupName := cleanSagexTitle(m.GroupName)
+	isGroup := m.IsGroup || groupName != "" || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(messageExtra)
+	if isGroup && groupName == "" {
+		groupName = cleanSagexTitle(sagexConversationTitle(messageExtra))
+	}
+	if !isGroup && sagexConversationLooksLikeGroup(messageExtra, senderName) {
+		isGroup = true
+		groupName = cleanSagexTitle(sagexConversationTitle(messageExtra))
+	}
+	groupID := m.GroupID
+	if isGroup && groupID == "" {
+		groupID = conversationKey
 	}
 	ev := &model.MessageEvent{
 		EventID:         m.EventID,
@@ -479,11 +487,11 @@ func (m *IngestMessage) ToEvent(transport string) *model.MessageEvent {
 	if groupID != "" {
 		ev.Extra["group_id"] = groupID
 	}
-	if m.GroupName != "" {
-		ev.Extra["group_name"] = m.GroupName
+	if groupName != "" {
+		ev.Extra["group_name"] = groupName
 	}
 	if isGroup {
-		if peerName := cleanSagexTitle(sagexConversationTitle(messageExtra)); peerName != "" {
+		if peerName := firstNonEmpty(groupName, cleanSagexTitle(sagexConversationTitle(messageExtra))); peerName != "" {
 			ev.Extra["ctx.peer_name"] = peerName
 		}
 	}
@@ -583,7 +591,16 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 		timestamp = time.UnixMilli(it.Timestamp)
 	}
 	conversationKey := firstNonEmpty(parent.ConversationKey, parent.ConversationID)
-	isGroup := it.IsGroup || parent.IsGroup || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(parent.currentMessageExtra())
+	parentExtra := parent.currentMessageExtra()
+	groupName := cleanSagexTitle(firstNonEmpty(it.GroupName, parent.GroupName))
+	isGroup := it.IsGroup || parent.IsGroup || groupName != "" || isGroupConversationKey(conversationKey) || sagexConversationIsGroup(parentExtra)
+	if isGroup && groupName == "" {
+		groupName = cleanSagexTitle(sagexConversationTitle(parentExtra))
+	}
+	if !isGroup && sagexConversationLooksLikeGroup(parentExtra, it.SenderName) {
+		isGroup = true
+		groupName = cleanSagexTitle(sagexConversationTitle(parentExtra))
+	}
 	groupID := firstNonEmpty(it.GroupID, parent.GroupID)
 	if isGroup && groupID == "" {
 		groupID = conversationKey
@@ -626,7 +643,7 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	if ev.GroupID != "" {
 		ev.Extra["group_id"] = ev.GroupID
 	}
-	if groupName := firstNonEmpty(it.GroupName, parent.GroupName); groupName != "" {
+	if groupName != "" {
 		ev.Extra["group_name"] = groupName
 	}
 	applyIngestExtra(ev, it.Extra)
@@ -644,16 +661,29 @@ func HistoryToEvent(parent *IngestMessage, it *HistoryItem) *model.MessageEvent 
 	return ev
 }
 
-func sagexConversationIsGroup(extra map[string]any) bool {
+func sagexConversationType(extra map[string]any) string {
 	rawEvent, _ := extra["raw_event"].(map[string]any)
 	conversation, _ := rawEvent["conversation"].(map[string]any)
 	conversationType, _ := conversation["type"].(string)
-	switch strings.ToLower(strings.TrimSpace(conversationType)) {
+	return strings.ToLower(strings.TrimSpace(conversationType))
+}
+
+func sagexConversationIsGroup(extra map[string]any) bool {
+	switch sagexConversationType(extra) {
 	case "group", "groupchat", "group_chat":
 		return true
 	default:
 		return false
 	}
+}
+
+func sagexConversationLooksLikeGroup(extra map[string]any, senderName string) bool {
+	if sagexConversationType(extra) != "unknown" {
+		return false
+	}
+	title := cleanSagexTitle(sagexConversationTitle(extra))
+	senderName = strings.TrimSpace(senderName)
+	return title != "" && senderName != "" && senderName != title
 }
 
 func sagexConversationTitle(extra map[string]any) string {

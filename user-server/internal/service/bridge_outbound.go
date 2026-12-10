@@ -12,6 +12,8 @@ import (
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
+
+	"gorm.io/gorm"
 )
 
 var bridgeChannels = map[string]struct{}{}
@@ -148,6 +150,21 @@ func DeliverBridgeOutboundMedia(ctx context.Context, channel, accountID, convers
 		IsAIReply:      false,
 		IsRead:         true,
 		SentAt:         time.Now(),
+	}
+	if globalInboxIngressService != nil && globalInboxIngressService.hubRepo != nil {
+		if inboundRow, lookupErr := globalInboxIngressService.hubRepo.GetLastInboundInScope(ctx, channel, accountID, conversationID); lookupErr == nil && inboundRow != nil {
+			h.IsGroup = inboundRow.IsGroup
+			h.GroupID = inboundRow.GroupID
+			targetExtra := model.JSONMap{}
+			applyBridgeTargetExtra(targetExtra, inboundRow)
+			if len(targetExtra) > 0 {
+				h.Extra = targetExtra
+			}
+		} else if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+			logger.Ctx(ctx).Debug().Err(lookupErr).
+				Str("channel", channel).Str("account_id", accountID).Str("conversation_id", conversationID).
+				Msg("bridge outbound target extra lookup skipped")
+		}
 	}
 	if eventID != "" {
 		logger.Ctx(ctx).Debug().
