@@ -1309,3 +1309,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **DB**：平台库 032..043 已全部应用（新应用 0，init SQL 跳过）。
 - **deploy.sh**：platform-server、platform-web、embed-sdk、user-web 均已发布，公网检查通过（https://work.xapptool.cn/、https://manage.xapptool.cn/）。
 - **注意**：user-web 构建需 `user-web/bridge` 符号链接指向 `../../hivemtk-bridge`（私有桥源码不在本仓，仅本机环境）。
+
+## 2026-12-10 · 线索判定改进 + 版本控制面板（已发布，链 A）
+
+- **提交**：hivemtk-user `952456c97`（master，push gitee-upstream + upstream）。
+- **范围**：线索判定 8 项改进（归并聚合保留两侧末条并给根分下限、评分锚点与缺分拒绝、分块/token 上限、背景窗口随阈值、归档 Tags 读冻结快照、空证据保留、证据子分、分块预算用例）；同日此前已发布：`/channels/manage` 渠道控制面板（版本类型唯一控制）、安装/开户上报、QQ 被动回复锚点回查。
+- **链 A（user-server）**：代码 `952456c97`（12 个 user-server 提交）；线上二进制 sha256 `c3ebabef308303da…`；容器启动 `2026-12-10T02:29:36Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-102801`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN；`deploy/.api-deploy-state.json` 已更新。
+- **配置**：服务器 `.env` 追加 `LEAD_LLM_DETECT_TIMEOUT_MS=60000`；渠道账号群线索阈值 3、私聊 2；`intent_recognize`/`low_cost` 路由主供 `tokenrouter-free-primary`（deepseek 备用）。
