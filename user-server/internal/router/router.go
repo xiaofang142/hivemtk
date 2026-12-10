@@ -776,8 +776,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			bridgeIngressSvc.SetAutoReplyGate(service.NewAutoReplyService())
 			leadDiscoverySvc := service.NewLeadDiscoveryService(miningSvc)
 			bridgeIngressSvc.SetLeadDiscoveryGate(leadDiscoverySvc)
-			profileSvc := service.NewCustomerProfileService()
-			bridgeIngressSvc.SetCustomerProfile(profileSvc)
+			service.NewCustomerProfileService()
 			// P0-c：webhook 渠道（飞书/企微/TG/WA/抖音）落 hub 后统一走同一发掘出口，
 			// 取代各渠道 handler 直接调 MineUnifiedLead 的双轨发掘。
 			if webhookSvc != nil {

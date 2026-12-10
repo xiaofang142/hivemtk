@@ -231,9 +231,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 			} else if s.leadMiningSvc != nil {
 				s.leadMiningSvc.Enqueue(hub)
 			}
-			if s.customerProfileSvc != nil {
-				s.customerProfileSvc.Enqueue(hub)
-			}
+			EnqueueCustomerProfile(hub)
 			if err := websocket.BroadcastToAgents(ctx, websocket.TypeNewMessage, map[string]any{
 				"msg_id":          hub.MsgID,
 				"platform":        hub.Platform,

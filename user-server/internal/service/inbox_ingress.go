@@ -87,7 +87,6 @@ type InboxIngressService struct {
 	leadMiningSvc          *Service
 	autoReplySvc           *AutoReplyService
 	leadDiscoverySvc       *LeadDiscoveryService
-	customerProfileSvc     *CustomerProfileService
 	bridgeLeadProcessor    BridgeLeadProcessor
 	outboundAuthorizer     BridgeCapabilityAuthorizer
 	sharedBusinessForEvent func(context.Context, *model.MessageEvent) SharedBusinessInput
@@ -185,12 +184,6 @@ func (s *InboxIngressService) SetLeadDiscoveryGate(svc *LeadDiscoveryService) {
 	}
 }
 
-func (s *InboxIngressService) SetCustomerProfile(svc *CustomerProfileService) {
-	if s != nil {
-		s.customerProfileSvc = svc
-	}
-}
-
 func (s *InboxIngressService) SetSharedBusinessProvider(provider func(context.Context, *model.MessageEvent) SharedBusinessInput) {
 	if s != nil {
 		s.sharedBusinessForEvent = provider
@@ -226,9 +219,7 @@ func (s *InboxIngressService) ProcessBridgeLead(ctx context.Context, hub *model.
 	} else if s.leadMiningSvc != nil {
 		s.leadMiningSvc.Enqueue(hub)
 	}
-	if s.customerProfileSvc != nil {
-		s.customerProfileSvc.Enqueue(hub)
-	}
+	EnqueueCustomerProfile(hub)
 	return nil
 }
 

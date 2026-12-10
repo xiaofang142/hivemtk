@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -93,6 +94,14 @@ type CustomerProfileService struct {
 	wg             sync.WaitGroup
 }
 
+var customerProfileSingleton atomic.Pointer[CustomerProfileService]
+
+func EnqueueCustomerProfile(hub *model.MessageHub) {
+	if svc := customerProfileSingleton.Load(); svc != nil {
+		svc.Enqueue(hub)
+	}
+}
+
 func NewCustomerProfileService() *CustomerProfileService {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &CustomerProfileService{
@@ -109,6 +118,7 @@ func NewCustomerProfileService() *CustomerProfileService {
 		judge:          &dispatcherCustomerProfileJudge{},
 		cancel:         cancel,
 	}
+	customerProfileSingleton.Store(s)
 	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
 		logger.Warnf("[customer-profile] CUSTOMER_PROFILE_DISABLED 已设置，画像 worker 不启动")
 		return s
