@@ -8,6 +8,28 @@ import (
 	"hivemtk-user/internal/model"
 )
 
+func TestLeadJudgeSystemPromptHasScoreAnchors(t *testing.T) {
+	prompt := buildLeadJudgeSystemPrompt(&LeadJudgeContext{})
+	for _, anchor := range []string{"0=", "20=", "40=", "60=", "80=", "100=", "先列证据"} {
+		if !strings.Contains(prompt, anchor) {
+			t.Fatalf("判定提示缺少分档锚点 %q", anchor)
+		}
+	}
+}
+
+func TestLeadJudgementJSONRequiresIntentScore(t *testing.T) {
+	var judgement LeadJudgement
+	if err := json.Unmarshal([]byte(`{"is_lead":true,"reason":"缺少分数字段"}`), &judgement); err == nil {
+		t.Fatal("缺少 intent_score 必须拒绝，不能默认 0 分")
+	}
+	if err := json.Unmarshal([]byte(`{"is_lead":true,"intent_score":0,"reason":"明确零分"}`), &judgement); err != nil {
+		t.Fatalf("显式 0 分必须保留: %v", err)
+	}
+	if judgement.IntentScore != 0 || !judgement.IsLead {
+		t.Fatalf("显式字段解析错误: %+v", judgement)
+	}
+}
+
 func TestLeadJudgeContext_EvidenceCompleteGate(t *testing.T) {
 	cases := []struct {
 		name string

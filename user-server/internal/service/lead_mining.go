@@ -53,6 +53,23 @@ type LeadJudgement struct {
 	ReactOutcome       *LeadReactOutcome `json:"react_outcome,omitempty"`
 }
 
+func (j *LeadJudgement) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if _, ok := fields["intent_score"]; !ok {
+		return errors.New("lead judgement missing intent_score")
+	}
+	type leadJudgementFields LeadJudgement
+	var decoded leadJudgementFields
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*j = LeadJudgement(decoded)
+	return nil
+}
+
 type LLMJudge interface {
 	Judge(ctx context.Context, cfg *model.LeadMiningConfig, history []llm.ChatMessage) (*LeadJudgement, error)
 }

@@ -56,8 +56,6 @@ Action Input: {"query":"u1"}`,
 
 func TestLeadReactDispatcherJudge_DegradedOutcomePersistsMachineState(t *testing.T) {
 	dispatcher, _ := newLeadReactTestDispatcher(t, false,
-		`Action: query_historical_leads
-Action Input: {"query":"u1"}`,
 		`{"is_lead":true,"intent_score":80,"lead_role":"demand","clue_type":"需求线索","summary":"候选","reason":"证据不足"}`,
 	)
 	SetLeadReactHook(LeadReactResolver{}, newLeadReactDispatch(dispatcher))

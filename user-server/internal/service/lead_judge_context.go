@@ -320,7 +320,8 @@ func buildLeadJudgeSystemPrompt(jctx *LeadJudgeContext) string {
 		}
 		b.WriteString("注意：complete=false 或 degraded=true 的证据表示 LLM 未初始化/超时，结论必须标明证据不完整，不得当成完整证据。\n")
 	}
-	b.WriteString("\n请综合全部对话，输出严格 JSON：\n")
+	b.WriteString("\n请综合全部对话，先列证据再落分，输出严格 JSON：\n")
+	b.WriteString("intent_score 锚点（0-100 整数）：0=无线索信号；20=仅寒暄或与业务无关；40=出现需求/供给/资源词但无具体对象；60=有明确品类、数量、预算或时间之一；80=对象与数量/预算清晰且有明确采购或供货意向；100=已确认成交条件或明确下单。分段：20-39 弱信号，40-59 中等，60-79 较强，80-99 强，100 确定。reason 必须先列证据（消息/关键词/子分）再给结论，intent_score 必须与锚点一致。\n")
 	b.WriteString("{\n  \"is_lead\": bool,\n  \"intent_score\": 0-100 整数,\n")
 	b.WriteString("  \"clue_type\": \"需求线索|供货线索|资源线索|中介线索|待分类\",\n")
 	b.WriteString("  \"lead_role\": \"demand|supply|resource|broker|unknown\",\n")

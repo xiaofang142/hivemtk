@@ -585,6 +585,16 @@ func TestLeadAnalysisBudget_ProductionRichJudgeGetsPinnedReactAndAllPayloads(t *
 	}
 }
 
+func TestLeadAnalysisBudget_MissingIntentScoreFailsClosed(t *testing.T) {
+	svc, _, ctx, jctx, current := leadAnalysisBudgetFixture(t, 6)
+	dispatcher, _ := newLeadReactTestDispatcher(t, true, `{"is_lead":true,"reason":"模型漏掉分数字段"}`)
+	svc.judge = &leadReactDispatcherJudge{dispatcher: dispatcher}
+	result, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000})
+	if err == nil || result != nil {
+		t.Fatalf("缺少 intent_score 必须按失败收口而不是 0 分，result=%+v err=%v", result, err)
+	}
+}
+
 func TestLeadAnalysisBudget_PlainJudgeConfigurationMustFitWithoutTruncation(t *testing.T) {
 	svc, _, ctx, jctx, current := leadAnalysisBudgetFixture(t, 8)
 	plain := &leadAnalysisBudgetPlainJudge{pinned: true}
