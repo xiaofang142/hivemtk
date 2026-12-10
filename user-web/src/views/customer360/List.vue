@@ -11,6 +11,15 @@
           clearable
         />
         <div class="filter-row">
+          <el-button
+            link
+            type="primary"
+            @click="openProfileAgents"
+          >
+            客户智能体管理
+          </el-button>
+        </div>
+        <div class="filter-row">
           <ChannelSelect
             v-model="filters.source_channel"
             placeholder="来源渠道"
@@ -638,10 +647,15 @@ import {
   getCustomerStatusTagType as getCustomerStatusTagTypeFromConst,
 } from '@/constants/customerTag';
 import { getEnabledLabel, getEnabledTagType } from '@/constants/enabled';
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { fmtTime } from '@/utils/time'
 const route = useRoute()
+const router = useRouter()
 const catalog = useChannelCatalogStore()
+
+function openProfileAgents() {
+  router.push('/customer360/profile-agents')
+}
 
 const getCustomerStatusLabel = (s) => getCustomerStatusLabelFromConst(s) || getEnabledLabel(s);
 const getCustomerStatusTagType = (s) => getCustomerStatusTagTypeFromConst(s) || getEnabledTagType(s)

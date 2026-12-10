@@ -11,5 +11,11 @@ export default [
     name: 'CustomerConsents',
     component: () => import('@/views/customer360/Consents.vue'),
     meta: { title: '客户同意与偏好', group: 'customer', icon: 'DocumentChecked', requiresAuth: true }
+  },
+  {
+    path: '/customer360/profile-agents',
+    name: 'CustomerProfileAgents',
+    component: () => import('@/views/customer360/ProfileAgents.vue'),
+    meta: { title: '客户画像智能体', group: 'customer', icon: 'MagicStick', requiresAuth: true }
   }
 ]

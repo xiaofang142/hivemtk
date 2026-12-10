@@ -134,6 +134,20 @@
           </template>
         </el-table-column>
         <el-table-column
+          label="客户画像"
+          width="100"
+          align="center"
+        >
+          <template #default="{ row }">
+            <el-tag
+              :type="accountModuleEnabled(row, 'profile') ? 'success' : 'info'"
+              size="small"
+            >
+              {{ accountModuleEnabled(row, 'profile') ? '启用' : '关闭' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column
           label="状态"
           width="80"
           align="center"
@@ -339,6 +353,35 @@
             />
           </el-select>
         </el-form-item>
+
+        <el-divider content-position="left">
+          客户画像智能体
+        </el-divider>
+        <el-form-item label="启用客户画像">
+          <el-switch
+            v-model="form.profileAgentOn"
+            @change="onProfileToggle"
+          />
+          <span class="hint">按会话累计消息数达到阈值后，异步分析客户画像标签，不影响自动回复与线索发现。</span>
+        </el-form-item>
+        <el-form-item
+          v-if="form.profileAgentOn"
+          label="绑定智能体"
+        >
+          <el-select
+            v-model="form.customer_profile_agent_id"
+            clearable
+            placeholder="选择客户画像智能体"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="a in profileAgents"
+              :key="a.id"
+              :label="a.name"
+              :value="a.id"
+            />
+          </el-select>
+        </el-form-item>
         <el-divider content-position="left">
           {{ $t('channels.messagePolicyTitle') }}
         </el-divider>
@@ -420,6 +463,44 @@
             :precision="0"
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
+        </el-form-item>
+        <el-form-item label="群聊画像触发条数">
+          <el-switch
+            v-model="form.group_profile_enabled"
+            data-testid="group-profile-enabled"
+          />
+        </el-form-item>
+        <el-form-item
+          v-if="form.group_profile_enabled"
+          label="群聊画像阈值"
+        >
+          <el-input-number
+            v-model="form.group_profile_message_threshold"
+            data-testid="group-profile-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">默认 500 条，按会话累计新消息触发一次画像分析。</span>
+        </el-form-item>
+        <el-form-item label="单聊画像触发条数">
+          <el-switch
+            v-model="form.private_profile_enabled"
+            data-testid="private-profile-enabled"
+          />
+        </el-form-item>
+        <el-form-item
+          v-if="form.private_profile_enabled"
+          label="单聊画像阈值"
+        >
+          <el-input-number
+            v-model="form.private_profile_message_threshold"
+            data-testid="private-profile-threshold"
+            :min="1"
+            :max="10000"
+            :precision="0"
+          />
+          <span class="hint">默认 50 条，按会话累计新消息触发一次画像分析。</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -550,6 +631,7 @@ import channelAccountApi from '@/api/channelAccount.js'
 import channelCatalogApi from '@/api/channelCatalog.js'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
+import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
@@ -562,6 +644,7 @@ const rotatingId = ref(null)
 const accounts = ref([])
 const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
+const profileAgents = ref([])
 const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
 
@@ -602,10 +685,14 @@ const defaultMessagePolicy = {
   group_reply_message_threshold: 20,
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
+  group_profile_enabled: false,
+  group_profile_message_threshold: 500,
   private_reply_enabled: false,
   private_reply_message_threshold: 2,
   private_lead_enabled: false,
-  private_lead_message_threshold: 2
+  private_lead_message_threshold: 2,
+  private_profile_enabled: false,
+  private_profile_message_threshold: 50
 }
 const form = reactive({
   ...defaultMessagePolicy,
@@ -616,8 +703,10 @@ const form = reactive({
   statusOn: true,
   autoReplyOn: false,
   leadMiningOn: false,
+  profileAgentOn: false,
   auto_reply_agent_id: null,
   lead_mining_agent_id: null,
+  customer_profile_agent_id: null,
   ownerUserIDs: [],
   dataScope: ''
 })
@@ -655,8 +744,8 @@ function resetForm() {
   Object.assign(form, {
     ...defaultMessagePolicy,
     channel_id: null, name: '', remark: '', self_identify_name: '',
-    statusOn: true, autoReplyOn: false, leadMiningOn: false,
-    auto_reply_agent_id: null, lead_mining_agent_id: null,
+    statusOn: true, autoReplyOn: false, leadMiningOn: false, profileAgentOn: false,
+    auto_reply_agent_id: null, lead_mining_agent_id: null, customer_profile_agent_id: null,
     ownerUserIDs: [], dataScope: ''
   })
 }
@@ -682,8 +771,10 @@ async function openEdit(row) {
     statusOn: row.status === 1,
     autoReplyOn: !!row.auto_reply_agent_id,
     leadMiningOn: !!row.lead_mining_agent_id,
+    profileAgentOn: !!row.customer_profile_agent_id,
     auto_reply_agent_id: row.auto_reply_agent_id || null,
     lead_mining_agent_id: row.lead_mining_agent_id || null,
+    customer_profile_agent_id: row.customer_profile_agent_id || null,
     ownerUserIDs: [], dataScope: ''
   })
   dialogVisible.value = true
@@ -708,8 +799,12 @@ function messagePolicyFrom(account) {
 }
 
 function accountModuleEnabled(account, kind) {
-  const binding = kind === 'reply' ? account.auto_reply_agent_id : account.lead_mining_agent_id
-  return account.status === 1 && !!binding && !!(account[`group_${kind}_enabled`] || account[`private_${kind}_enabled`])
+  const bindings = {
+    reply: account.auto_reply_agent_id,
+    lead: account.lead_mining_agent_id,
+    profile: account.customer_profile_agent_id
+  }
+  return account.status === 1 && !!bindings[kind] && !!(account[`group_${kind}_enabled`] || account[`private_${kind}_enabled`])
 }
 
 function onAutoReplyToggle(on) {
@@ -718,6 +813,10 @@ function onAutoReplyToggle(on) {
 
 function onLeadMiningToggle(on) {
   if (!on) form.lead_mining_agent_id = null
+}
+
+function onProfileToggle(on) {
+  if (!on) form.customer_profile_agent_id = null
 }
 
 async function onSave() {
@@ -740,6 +839,7 @@ async function onSave() {
     status: form.statusOn ? 1 : 0,
     auto_reply_agent_id: form.autoReplyOn ? form.auto_reply_agent_id : null,
     lead_mining_agent_id: form.leadMiningOn ? form.lead_mining_agent_id : null,
+    customer_profile_agent_id: form.profileAgentOn ? form.customer_profile_agent_id : null,
     owner_user_ids: mergeOwnerUserIDs(form.ownerUserIDs),
     data_scope: form.dataScope || ''
   }
@@ -833,6 +933,8 @@ onMounted(async () => {
     autoReplyAgents.value = (agents?.list || agents || []).filter((a) => a.agent_type !== 'lead_mining')
     const lm = await channelAccountApi.listLeadMiningAgents()
     leadMiningAgents.value = lm?.list || lm || []
+    const cp = await customerProfileAgentApi.listAgents({})
+    profileAgents.value = cp?.list || cp || []
   } catch {
     return
   }
