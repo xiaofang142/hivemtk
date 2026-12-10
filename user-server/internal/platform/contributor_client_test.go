@@ -150,6 +150,8 @@ func TestEnsureContributorTokenFailsLoudly(t *testing.T) {
 }
 
 func TestNewContributorClientReadsConfig(t *testing.T) {
+	t.Setenv("PLATFORM_API_HOST", "")
+	t.Setenv("PLATFORM_API_URL", "")
 	withPlatformConfig(t, nil)
 	if got := NewContributorClient(); got.baseURL != "" {
 		t.Errorf("nil 配置应得到空 baseURL, got %q", got.baseURL)

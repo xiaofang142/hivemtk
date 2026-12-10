@@ -23,6 +23,7 @@ type leadAnalysisMessagePayload struct {
 	SenderID         string            `json:"sender_id"`
 	Direction        string            `json:"direction"`
 	SentAt           string            `json:"sent_at"`
+	Round            int               `json:"round"`
 	LowTrustMetadata map[string]string `json:"low_trust_metadata"`
 }
 
@@ -60,6 +61,12 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 		}
 		rows[id] = row
 	}
+	window := windowLeadSnapshot(frozen.Messages, frozen.CycleMessageIDs, policy.WindowRounds)
+	rows = make(map[string]*model.MessageHub, len(window.Rows))
+	for i := range window.Rows {
+		row := &window.Rows[i]
+		rows[strconv.FormatUint(uint64(row.ID), 10)] = row
+	}
 	for id := range cycleIDs {
 		if rows[id] == nil {
 			return nil, nil, fmt.Errorf("frozen lead analysis receipt %s has no source message", id)
@@ -77,13 +84,14 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 		LLMConversation: agentcontext.LLMConversationRef{ID: derived.LLMConversationID, ScopeHash: derived.ScopeHash},
 		Provenance: agentcontext.ContextProvenance{ContextSchemaVersion: agentcontext.ContextSchemaVersion, SourcePolicyVersion: "lead-frozen-v1",
 			VisibilityProof: "all-frozen-messages-authorized", SnapshotAt: frozen.FrozenAt}}
-	messages := make([]DetectionMessage, 0, len(frozen.Messages))
+	messages := make([]DetectionMessage, 0, len(window.Rows))
 	participants := make(map[string]bool)
-	for _, row := range frozen.Messages {
+	for _, row := range window.Rows {
 		id := fmt.Sprintf("hub:%d", row.ID)
 		groupName, _ := row.Extra["group_name"].(string)
 		encoded, err := json.Marshal(leadAnalysisMessagePayload{MessageID: id, SourceMessageID: row.MsgID, Text: row.Content,
 			SenderID: row.SenderID, Direction: row.Direction, SentAt: row.SentAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+			Round:            window.RoundByHubID[row.ID],
 			LowTrustMetadata: map[string]string{"nickname": row.SenderName, "group_name": groupName}})
 		if err != nil {
 			return nil, nil, err
@@ -116,8 +124,61 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 	frozenPolicy.Rule.SystemDescription = strings.TrimSpace(frozenPolicy.Rule.SystemDescription + "\n" + leadAnalysisMetadataInstruction)
 	jctx := &LeadJudgeContext{JudgementID: cycleID, Rule: frozenPolicy.Rule, Messages: messages, ChannelAccountID: identity.CanonicalAccountID,
 		AccountID: identity.AccountID, Platform: identity.Platform, IsGroup: identity.IsGroup, GroupID: current.GroupID,
-		Evidence: newLeadAnalysisEvidence(frozen.Messages), AgentSnapshot: frozenPolicy.Agent, Scope: &view.Scope, ContextView: view}
+		Evidence: newLeadAnalysisEvidence(window.Rows), AgentSnapshot: frozenPolicy.Agent, Scope: &view.Scope, ContextView: view,
+		WindowRounds: window.WindowRounds, ConversationRounds: window.ConversationRounds}
 	return jctx, current, nil
+}
+
+type leadWindowedSnapshot struct {
+	Rows               []model.MessageHub
+	RoundByHubID       map[uint]int
+	WindowRounds       int
+	ConversationRounds int
+}
+
+func windowLeadSnapshot(rows []model.MessageHub, cycleIDs model.JSONStrings, maxRounds int) leadWindowedSnapshot {
+	receipts := make(map[uint]bool, len(cycleIDs))
+	for _, id := range cycleIDs {
+		if parsed, err := strconv.ParseUint(id, 10, 64); err == nil && parsed > 0 {
+			receipts[uint(parsed)] = true
+		}
+	}
+	cutoff := 0
+	if maxRounds > 0 {
+		inbound := 0
+		for i := len(rows) - 1; i >= 0; i-- {
+			if rows[i].Direction != "inbound" {
+				continue
+			}
+			inbound++
+			if inbound == maxRounds {
+				cutoff = i
+				break
+			}
+		}
+	}
+	window := leadWindowedSnapshot{RoundByHubID: make(map[uint]int), WindowRounds: maxRounds}
+	round := 0
+	for i, row := range rows {
+		if i < cutoff && !receipts[row.ID] {
+			continue
+		}
+		if i >= cutoff {
+			if row.Direction == "inbound" {
+				round++
+			}
+			if round == 0 {
+				round = 1
+			}
+		}
+		window.Rows = append(window.Rows, row)
+		window.RoundByHubID[row.ID] = round
+	}
+	window.ConversationRounds = round
+	if maxRounds <= 0 || window.WindowRounds > window.ConversationRounds {
+		window.WindowRounds = window.ConversationRounds
+	}
+	return window
 }
 
 func attachLeadSharedContext(ctx context.Context, reader LeadSharedContextReader, jctx *LeadJudgeContext, current *model.MessageHub, identity repository.LeadAnalysisIdentity) error {

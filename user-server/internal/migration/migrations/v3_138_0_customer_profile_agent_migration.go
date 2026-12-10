@@ -19,7 +19,7 @@ func NewCustomerProfileAgentMigration(db *gorm.DB) *CustomerProfileAgentMigratio
 	return &CustomerProfileAgentMigration{db: db}
 }
 
-func (*CustomerProfileAgentMigration) Version() string { return "v3.137.0" }
+func (*CustomerProfileAgentMigration) Version() string { return "v3.138.0" }
 
 func (*CustomerProfileAgentMigration) Name() string { return "customer_profile_agent" }
 

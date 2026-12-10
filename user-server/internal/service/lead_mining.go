@@ -52,6 +52,14 @@ type LeadJudgement struct {
 	Degraded           bool                `json:"degraded,omitempty"`
 	ReactOutcome       *LeadReactOutcome   `json:"react_outcome,omitempty"`
 	EvidenceScores     *LeadEvidenceScores `json:"evidence_scores,omitempty"`
+
+	IntentType         string               `json:"intent_type,omitempty"`
+	Urgency            string               `json:"urgency,omitempty"`
+	MissingInfo        []string             `json:"missing_info,omitempty"`
+	EvidenceMsgIDs     model.JSONStrings    `json:"evidence_msg_ids,omitempty"`
+	ScoreRubricVersion string               `json:"score_rubric_version,omitempty"`
+	RecallFallback     bool                 `json:"recall_fallback,omitempty"`
+	RecallEvidence     []LeadRecallEvidence `json:"recall_evidence,omitempty"`
 }
 
 func (j *LeadJudgement) UnmarshalJSON(data []byte) error {
@@ -99,6 +107,8 @@ type Service struct {
 	contextViewProviderMu sync.RWMutex
 	contextViewProvider   LeadContextViewProvider
 	sharedContextReader   LeadSharedContextReader
+	twoLayer              bool
+	summaryGenerator      LeadClueSummaryGenerator
 }
 
 type LeadSharedContextReader interface {
@@ -152,19 +162,21 @@ func leadMiningChannelCapable(platform string) bool {
 func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		queue:          make(chan *model.MessageHub, leadMiningQueueSize),
-		workers:        leadMiningWorkers,
-		judge:          &leadReactDispatcherJudge{},
-		custRepo:       repository.NewCustomerRepository(),
-		clueRepo:       clueRepo,
-		cfgRepo:        repository.NewLeadMiningConfigRepository(),
-		hubRepo:        repository.NewMessageHubRepository(),
-		cycleRepo:      repository.NewLeadAnalysisCycleRepository(),
-		messageGate:    NewAccountMessageGate(),
-		ruleService:    NewLeadRuleService(),
-		lastJudge:      make(map[string]time.Time),
-		configResolver: NewLeadMiningConfigResolver(),
-		cancel:         cancel,
+		queue:            make(chan *model.MessageHub, leadMiningQueueSize),
+		workers:          leadMiningWorkers,
+		judge:            &leadReactDispatcherJudge{},
+		custRepo:         repository.NewCustomerRepository(),
+		clueRepo:         clueRepo,
+		cfgRepo:          repository.NewLeadMiningConfigRepository(),
+		hubRepo:          repository.NewMessageHubRepository(),
+		cycleRepo:        repository.NewLeadAnalysisCycleRepository(),
+		messageGate:      NewAccountMessageGate(),
+		ruleService:      NewLeadRuleService(),
+		lastJudge:        make(map[string]time.Time),
+		configResolver:   NewLeadMiningConfigResolver(),
+		twoLayer:         leadTwoLayerPipelineEnabled(),
+		summaryGenerator: &dispatcherLeadSummaryGenerator{},
+		cancel:           cancel,
 	}
 	s.sharedContextReader = repository.NewConversationContextRepository()
 	singleton = s
@@ -430,6 +442,9 @@ func leadMiningSourceHitIDs(jctx *LeadJudgeContext) model.JSONStrings {
 	}
 	out := make(model.JSONStrings, 0, len(jctx.Hits))
 	for _, h := range jctx.Hits {
+		if h.ID <= 0 {
+			continue
+		}
 		out = append(out, strconv.FormatInt(h.ID, 10))
 	}
 	return out

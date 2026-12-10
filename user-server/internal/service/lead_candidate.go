@@ -17,6 +17,9 @@ func classifyLeadStatus(jd *LeadJudgement, cfg *model.LeadMiningConfig) string {
 	if jd == nil || !jd.IsLead {
 		return ""
 	}
+	if jd.RecallFallback {
+		return "candidate"
+	}
 	if cfg == nil {
 		return "candidate" // 无阈值配置时保守待审，不自动放行
 	}

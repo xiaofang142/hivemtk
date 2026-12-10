@@ -35,7 +35,7 @@ func withPlatformConfig(t *testing.T, cfg *config.PlatformConfig) {
 	orig := config.PlatformCfg
 	config.PlatformCfg = cfg
 	t.Cleanup(func() { config.PlatformCfg = orig })
-	if _, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet {
+	if v, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet || (v != "" && !config.PlatformEnabled()) {
 		t.Setenv("PLATFORM_ENABLED", "true")
 	}
 }

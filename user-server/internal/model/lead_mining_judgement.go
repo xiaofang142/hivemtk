@@ -29,14 +29,15 @@ type LeadMiningJudgement struct {
 
 	// US2 T039 二次 LLM 汇总判断扩展。Matched 保留既有语义（是否命中线索），
 	// IsClue 是同一结论的显式别名，供归档/通知链路判读；两者由 Service 同步写入。
-	IsClue            bool        `gorm:"column:is_clue;not null;default:false" json:"is_clue"`
-	ClueType          string      `gorm:"column:clue_type;type:varchar(32);not null;default:''" json:"clue_type"`
-	Summary           string      `gorm:"column:summary;type:text;not null;default:''" json:"summary"`
-	ContextMessageIDs JSONStrings `gorm:"column:context_message_ids;type:jsonb;default:'[]'" json:"context_message_ids"`
-	SourceHitIDs      JSONStrings `gorm:"column:source_hit_ids;type:jsonb;default:'[]'" json:"source_hit_ids"`
-	EvidenceComplete  bool        `gorm:"column:evidence_complete;not null;default:true" json:"evidence_complete"`
-	Degraded          bool        `gorm:"column:degraded;not null;default:false" json:"degraded"`
-	ChannelAccountID  uint        `gorm:"column:channel_account_id;type:bigint;not null;default:0;index" json:"channel_account_id"`
+	IsClue             bool        `gorm:"column:is_clue;not null;default:false" json:"is_clue"`
+	ClueType           string      `gorm:"column:clue_type;type:varchar(32);not null;default:''" json:"clue_type"`
+	Summary            string      `gorm:"column:summary;type:text;not null;default:''" json:"summary"`
+	ContextMessageIDs  JSONStrings `gorm:"column:context_message_ids;type:jsonb;default:'[]'" json:"context_message_ids"`
+	SourceHitIDs       JSONStrings `gorm:"column:source_hit_ids;type:jsonb;default:'[]'" json:"source_hit_ids"`
+	EvidenceComplete   bool        `gorm:"column:evidence_complete;not null;default:true" json:"evidence_complete"`
+	Degraded           bool        `gorm:"column:degraded;not null;default:false" json:"degraded"`
+	ChannelAccountID   uint        `gorm:"column:channel_account_id;type:bigint;not null;default:0;index" json:"channel_account_id"`
+	ScoreRubricVersion string      `gorm:"column:score_rubric_version;type:varchar(32);not null;default:''" json:"score_rubric_version"`
 }
 
 func (LeadMiningJudgement) TableName() string { return "lead_mining_judgements" }

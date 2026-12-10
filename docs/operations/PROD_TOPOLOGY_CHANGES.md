@@ -1332,3 +1332,27 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **种子**：`platform_db.embedding_provider_bindings` 已建 `websitetool-embed`（`https://embed.websitetool.cn/v1`、`bge-large-zh-v1.5`、openai、enabled；Key 长度 32 掩码核验、不记录，现明文落盘，平台管理员经管理 API 重存即可加密）；rerank 绑定未建（无真实精排上游提供），`rerank.global_override` 保持直连 8209 不变。
 - **链 A（user-server）**：代码 `e049ebbfd`（1 个提交）；线上二进制 sha256 `10a5b49e541fdaa7…`；容器启动 `2026-12-10T06:07:50Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-140642`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN。
 - **切换与验证**：`embedding.global_override` 已切换为 `source=platform`、`provider_name=websitetool-embed`（api_key/base_url/accounts 清空，切换前值备份在 prod `/tmp/emb-backup-20261210/prod-global_override-direct.json`）；ego-browser 线上搜索验证：`hivemtk-platform-cs` 查询命中 chunk 7830（0.340521，与切换前基线一致），查询向量全链路走平台代理；`knowledge_chunks` 125/125 不变；双端定向测试全绿，architecture 门与 master 存量红一致（零新增）。
+
+## 2026-12-10 · 推理绑定加密落盘 + 商户目录 + 平台管理页（已发布，双链）
+
+- **提交**：hivemtk-platform `6ef469f`（推理绑定商户目录接口）+ `7629e8e`（平台管理页），合入 master 并 push origin，ls-remote 核验一致。
+- **加密落盘**：`platform_db.embedding_provider_bindings` 中 `websitetool-embed` 的 Key 已经平台加密流程（`EncryptLLMSecret`，`enc:v1:`）落盘并置 `deliver=true`（掩码核验：前缀正确、长度 87；真实 Key 不入台账）。
+- **商户目录**：新增 `GET /merchant-api/llm/embedding-providers` 与 `GET /merchant-api/llm/rerank-providers`（仅 deliver+enabled 视图，不含 Key 与上游地址，`source=platform`）；目录路由探针为 426 契约握手（与 chat completions 无头同行为）、不存在路由 404 对照；用户端目录同步客户端未建（选择通道仍为配置中填 `provider_name`）。
+- **链 A（platform-server）**：交叉编译二进制 sha256 `93fd9c69f177ea7ad45e638dd5d2e389ac87d0fc6d7ff50b7b4b91fff94914c2`，回滚二进制 `/www/wwwroot/hivemtk/platform-server/platform-server.prev-20261210-142424`；容器 `mtk-platform-server` 重建后 `127.0.0.1:8205/health` alive。
+- **平台管理页**：新增 `/platform/inference-providers`（Embedding/Rerank 双卡 CRUD，Key 只写不读），已部署至 `/www/wwwroot/hivemtk/platform-web`（旧版备份 `platform-web.prev-20261210-142504`），公网 `https://manage.xapptool.cn/` 200 且产物含新路由。
+- **Rerank 未变**：仍直连本地启发式 8209（真实精排上游 endpoint/Key 未提供）；拿到后建 rerank 绑定并把 `rerank.global_override` 切到 `source=platform` 即可，管线已就绪并测通。
+
+## 2026-12-10 · 线索两层提取管线（已发布，链 A）
+
+- **提交**：hivemtk-user `9b66d1052`（master，push gitee-upstream + upstream）。
+- **范围**：两层管线（L1 关键词 OR 语义召回、L2 LLM 结构化判定 + Go rubric 确定性打分、L2.5 分流、L3 摘要后置）；`LEAD_TWO_LAYER_PIPELINE=0` 可回旧链。
+- **链 A（user-server）**：发布成功；代码 `9b66d1052`（5 个 user-server 提交）；线上二进制 sha256 `306b43c4bf6af53c…`；容器 `mtk-user-server` 启动于 `2026-12-10T06:34:27Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-143302`、schema sha256 `f587c2eebcb56fc6…`；`deploy/.api-deploy-state.json` 已更新；健康检查与默认口令探针 GREEN。
+- **DB**：v3.137.0 迁移（`score_rubric_version` 列）随容器启动应用。
+- **注意**：历史判定 `score_rubric_version=''` 与新分不可比。
+
+## 2026-12-10 · 测试环境密封修复（已发布，链 A）
+
+- **提交**：hivemtk-user `b98179d81`（master，合入时基线 `093d9020a`，push gitee-upstream + upstream，ls-remote 核验一致；纯测试文件）。
+- **范围**：密封名单测试对本地 `.env` 的环境泄漏：三处 `PLATFORM_ENABLED` 助手守卫（`app_config_test.go` withPlatformCfg、`client_internals_test.go` withPlatformConfig、`asset_market_test.go` withMarketConfig）改为「环境已泄漏禁用值 → 强制 true，已显式置空保持关闭」；contributor 测试置空 `PLATFORM_API_HOST`/`PLATFORM_API_URL`；heartbeat 测试置 `MERCHANT_STATE_DIR` 临时目录并置空 `MERCHANT_API_SECRET`；QQ 全链路 setup 补模型（FeedbackRecordORM、ReplyMessageScope、ChannelRouteRule、ReplyMessageReceipt、ReplyMessageBatch、CapabilitySourceBinding、CapabilityEvidence、MerchantConnection）并种 QQ 能力行（connection/binding/evidence）+ `CAPABILITY_PROOF_FAKE=1`、`CAPABILITY_PROOF_FAKE_PROVENANCE=fake-verifier`，并以 `UpdateColumn` 强制 `simulated=false`（gorm `default:true` 吞掉结构体 false 是 `pending_live_validation` 根因）。
+- **验证**：source 主 `.env` 全量 `internal/platform` ok、`internal/controller` ok 73.237s 0 FAIL（此前 1018 过/5 败：LivenessOnly、RegisterMerchant、QQ×3 全修复；QQ 单测 C2C/Group/Replay 各 ~13s PASS）；architecture 门存量红（L2 + AUD-05×10，未触文件）零新增。
+- **链 A（user-server）**：代码 `b98179d81`；线上二进制 sha256 `d168d73e61c91096…`；容器启动 `2026-12-10T12:14:31Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-201403`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN。线上复核：health ok；embedding 全局与 tenant18 商户行均 `source=platform`、`websitetool-embed`、Key 长度 0；`knowledge_chunks` 125/125。
