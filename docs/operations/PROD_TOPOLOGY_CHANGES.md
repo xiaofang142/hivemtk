@@ -1370,3 +1370,9 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 D（user-web SPA）**：随首次发布同步，`rsync -a --delete user-web/dist/` 至 `/www/wwwroot/hivemtk/user-web/`，公网入口 `index-DU-IpiLP.js` 与本地产物一致。
 - **验证**：`go build ./...`、`go vet ./...` 通过；画像单测（标签清洗/泛词过滤/兜底/对话截断/解析兼容/门禁阈值）通过；naked-goroutine 0 hit、gorm-only 业务包 0 处、architecture 门仅存量问题。线上端到端实测：临时绑定 agent 66 与账号 11（阈值 1）后，运行行 id=51 状态 completed，真实 LLM 标签 `Qoder排队困扰`（behavioral 0.9）、`工具可用性关注`（psychographic 0.9）及真实 summary 落库。期间发现并修复：画像服务未覆盖全部 ingress 实例（改为进程单例入队）、超长上下文截断、标签返回形状兼容（字符串/映射/数组/中文字段）、LLM 在 Messages 非空时丢弃 SystemPrompt 导致模型以客服身份续聊（改为显式 system 消息）。
 - **测试数据清理**：临时 agent 66、规则 1、账号 11 绑定与阈值已恢复原值；ai_profile 标签归属、运行行及 55 个客户 tags 中由探针写入的标签已清除。
+
+## 2026-12-11 · 客户菜单收敛 + 长期摘要结构化修复（链 A 第九次发布）
+
+- **范围**：客户与销售菜单重组（客户智能体独立二级，新增客户数据/客户洞察/销售运营分组）；DialogueMemory 长期摘要改用 `DispatchStructured`（JSON 抽取 + 一次 JSON 重试）并保留传输错误重试。
+- **代码**：`42692a7a6`（菜单）、`7fe13667c`（摘要）；链 A 第九次发布 GREEN，线上二进制 sha256 `c0e766c49277f237…`，容器启动 `2026-12-10T16:39:05Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-003751`，schema sha256 `f587c2eebcb56fc6…`（未变），容器内与公网健康检查 ok，默认口令探针 GREEN。
+- **验证**：`go build ./...`、`go vet ./...` 通过；菜单导航测试（叶子/路径/角色摘要已按实测更新）通过；长期摘要定向测试带测试库口令通过（0.207s）；线上 24h tenant18 inbound 12718 / AI 回复 3340 / 会话 133；部署后日志中长期摘要失败由误导性的 JSON 解析错误变为明确的 `no JSON content in response` 并降级跳过，不再写入错误摘要。
