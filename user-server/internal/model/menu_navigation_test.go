@@ -40,15 +40,15 @@ func TestMenuNavigation_AllLeafKeysAndPathsPreserved(t *testing.T) {
 	// 只是不再占侧栏位置（企微聚合与客服渠道已被渠道账号/渠道目录覆盖）。
 	// 2026-12-07 消息旅程监测（/message-journey）：新增 1 个 admin 叶子，
 	// 是任务四要求的整链路排障入口，不是业务页重复。204 → 205。
-	const want = "7b10d2df25ecc6920a806664c6901a0685bc93879f54c63c4448f4459ba7fa48"
-	if len(leaves) != 205 || got != want {
-		t.Fatalf("205 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
+	const want = "b037dddb6191f5f34e728aed6208161cda784931a7444e8c34c0c72e5fecfbc7"
+	if len(leaves) != 206 || got != want {
+		t.Fatalf("206 个业务叶子的 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s；清单:\n%s", len(leaves), got, strings.Join(leaves, "\n"))
 	}
 	sort.Strings(paths)
 	got = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(paths, "\n"))))
-	const wantPaths = "2bc8298e4ce172aa5856583bff664672bcccce87c625e645ec07ae9207d29e6d"
-	if len(paths) != 210 || got != wantPaths {
-		t.Fatalf("含带页目录的 210 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
+	const wantPaths = "004052f4b6a9bfe19ed493403fa6f4cdf5fb90682e307c21720e393aee8aa971"
+	if len(paths) != 211 || got != wantPaths {
+		t.Fatalf("含带页目录的 211 个 key/Path 必须与收敛后注册表一致，实际 %d 个 / %s", len(paths), got)
 	}
 }
 
@@ -67,9 +67,9 @@ func TestMenuNavigation_AllRoleCeilingsPreserved(t *testing.T) {
 		count  int
 		digest string
 	}{
-		{SystemRoleCodeAdmin, 251, "b6424fd96225775d59f6a32390328a5d5e11c98652597821b9c200eb09ebc6f6"},
-		{SystemRoleCodeCustomerService, 61, "9878e103cdca90a278cbfd9611e332ee0c07f1e5450d3cd052bfee4cae28f50a"},
-		{SystemRoleCodeStaff, 66, "0dda8eedf593b2099d273ff26c4b8c51afa770f45b14aad408ec117eb922c806"},
+		{SystemRoleCodeAdmin, 255, "d7e54bef6080d315a32952946fcff221253f2ca16ec350a3e5ccab89874c0295"},
+		{SystemRoleCodeCustomerService, 64, "ce43c9da39cb7f071734e7c4a2cdade72a00f625e01f22e2da0742082b4cce97"},
+		{SystemRoleCodeStaff, 69, "6991f21f62b6efcca7f6d8fca65416c7d3aaa422c66cb078fdf9720c90e7ee08"},
 	}
 	for _, tc := range cases {
 		var keys []string
@@ -105,8 +105,13 @@ func TestMenuNavigation_AuthoritativeGroups(t *testing.T) {
 	parents := map[string]string{
 		"channelManage": "channels", "channelAccount": "channels", "channelIdentifyCode": "channels",
 		"inbox": "workspace", "approvalTask": "workspace", "badCase": "workspace",
-		"salesCockpit": "customer", "orderDraft": "customer", "salesWorkbench": "customer", "followups": "customer",
-		"agentSalesIntel": "customer", "commerceOperations": "customer",
+		"customerProfileAgents": "customer", "customerIdentity": "customer",
+		"customerDataGroup": "customer", "customerInsightGroup": "customer", "salesOpsGroup": "customer",
+		"customerImportJob": "customerDataGroup", "aiInsightDraft": "customerDataGroup",
+		"crossAccountSearch": "customerDataGroup", "customerEvent": "customerDataGroup", "crmMaster": "customerDataGroup",
+		"tagSegmentation": "customerInsightGroup", "userSegment": "customerInsightGroup",
+		"salesCockpit": "salesOpsGroup", "orderDraft": "salesOpsGroup", "salesWorkbench": "salesOpsGroup", "followups": "salesOpsGroup",
+		"agentSalesIntel": "salesOpsGroup", "commerceOperations": "salesOpsGroup",
 		"customerSession": "agentPassive", "agentWorkbench": "aiAgent", "automationCenter": "agentWorkbench",
 		// T02：线索智能体族的三个功能层——工作台直达，配置/判定归档各归一个子目录。
 		"leadMiningAgents": "leadConfigGroup", "leadNotifyRoutes": "leadConfigGroup",

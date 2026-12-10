@@ -120,6 +120,7 @@ var customerOwnedTables = []string{
 	// 的 CRM 实体，归口一致避免"关模块表仍被写"。
 	"contacts", "customer_merges", "service_providers", "suppliers",
 	"lead_mining_hits", "lead_mining_rules",
+	"customer_profile_rules", "customer_profile_runs",
 	// CRM 主数据、客户导入、授权配置与线索治理，均由 customer 模块页面管理。
 	"ai_insight_drafts", "business_account_authorizations", "companies",
 	"customer_company_relations", "customer_import_jobs",

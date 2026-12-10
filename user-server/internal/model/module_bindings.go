@@ -232,7 +232,8 @@ var ModuleMenuBindings = map[string][]string{
 		"customer", "clueList", "clueStatistics",
 		// unifiedMessage 已除名（2026-11-10 内容重复菜单收口）：与统一收件箱
 		// 用户视角重复，数据面由客户 360 message_history 与收件箱承载。
-		"customer360", "customerConsents", "customerEvent", "tagSegmentation", "userSegment",
+		"customer360", "customerConsents", "customerProfileAgents", "customerEvent", "tagSegmentation", "userSegment",
+		"customerDataGroup", "customerInsightGroup", "salesOpsGroup",
 		// 这 4 个叶子节点在注册表里已存在但从未绑定模块 ⇒ enabledForNode 一律放行
 		// （模块闸失效）。2026-11-24 菜单重整一并收口：都属于客户数据/权限面，
 		// 归 customer 模块，与 lead-mining 增量的菜单节点同批。
