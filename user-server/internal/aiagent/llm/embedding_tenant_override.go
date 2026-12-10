@@ -1,0 +1,109 @@
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"hivemtk-user/internal/aiagent/providerpool"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
+)
+
+var (
+	embeddingTenantOverrideProvider func(ctx context.Context, tenantID uint) string
+	embeddingTenantOverrideWriter   func(ctx context.Context, tenantID uint, raw string, actorID uint) error
+)
+
+var ErrEmbeddingTenantOverrideUnwired = errors.New("embedding 商户配置: 参数中心写口未注入（装配缺失），本次未保存")
+
+func SetEmbeddingTenantOverrideProvider(fn func(ctx context.Context, tenantID uint) string) {
+	embeddingTenantOverrideProvider = fn
+}
+
+func SetEmbeddingTenantOverrideWriter(fn func(ctx context.Context, tenantID uint, raw string, actorID uint) error) {
+	embeddingTenantOverrideWriter = fn
+}
+
+func GetTenantEmbeddingOverride(ctx context.Context, tenantID uint) *GlobalEmbeddingOverride {
+	p := embeddingTenantOverrideProvider
+	if p == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	raw := p(ctx, tenantID)
+	if raw == "" {
+		return nil
+	}
+	var out GlobalEmbeddingOverride
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		logger.Warnf("[embedding] 参数中心 embedding.tenant_override 解析失败 tenant=%d: %v", tenantID, err)
+		return nil
+	}
+	out.APIKey = decryptAPIKeyForUse(out.APIKey)
+	for i := range out.Accounts {
+		out.Accounts[i].APIKey = decryptAPIKeyForUse(out.Accounts[i].APIKey)
+	}
+	return &out
+}
+
+func SetTenantEmbeddingOverride(ctx context.Context, o *GlobalEmbeddingOverride, tenantID, actorID uint) error {
+	if o == nil {
+		return nil
+	}
+	w := embeddingTenantOverrideWriter
+	if w == nil {
+		return ErrEmbeddingTenantOverrideUnwired
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	stored := *o
+	if stored.APIKey != "" {
+		stored.APIKey = encryptAPIKeyForStorage(stored.APIKey)
+	}
+	for i := range stored.Accounts {
+		if stored.Accounts[i].APIKey != "" {
+			stored.Accounts[i].APIKey = encryptAPIKeyForStorage(stored.Accounts[i].APIKey)
+		}
+	}
+	blob, err := json.Marshal(stored)
+	if err != nil {
+		return err
+	}
+	return w(ctx, tenantID, string(blob), actorID)
+}
+
+func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingService, bool) {
+	o := GetTenantEmbeddingOverride(ctx, tenantID)
+	if o == nil || !o.Enabled {
+		return nil, false
+	}
+	accounts := o.NormalizeAccounts()
+	if len(accounts) == 0 {
+		return nil, false
+	}
+	pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "embedding")
+	acc := accounts[0]
+	protocol := strings.ToLower(strings.TrimSpace(acc.Protocol))
+	tenantControlled := tenantID != tenant.DefaultTenantID
+	cfg := &EmbeddingConfig{
+		APIKey:              acc.APIKey,
+		BaseURL:             strings.TrimSpace(acc.BaseURL),
+		APIType:             "openai",
+		Protocol:            protocol,
+		Model:               strings.TrimSpace(acc.Model),
+		Dimension:           1024,
+		RequestDimensions:   acc.Dimensions,
+		RequestTimeout:      60,
+		MaxRetries:          5,
+		AllowFallback:       false,
+		TenantControlled:    tenantControlled,
+		AllowPrivateBaseURL: !tenantControlled,
+		providerPool:        pool,
+	}
+	return NewEmbeddingServiceWithConfig(cfg), true
+}
