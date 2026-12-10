@@ -208,6 +208,48 @@ func (c *LLMProxyClient) ChatCompletions(ctx context.Context, provider string, b
 	return out, nil
 }
 
+func (c *LLMProxyClient) Inference(ctx context.Context, kind, provider string, body []byte) (*LLMProxyResponse, error) {
+	if !c.Available() {
+		return nil, fmt.Errorf("平台未配置（PLATFORM_API_URL / PLATFORM_MERCHANT_KEY 缺失），无法调用平台推理服务")
+	}
+	if kind != "embeddings" && kind != "rerank" {
+		return nil, fmt.Errorf("不支持的推理代理类型: %s", kind)
+	}
+	if provider == "" {
+		return nil, fmt.Errorf("provider 不能为空")
+	}
+	target := c.baseURL + "/llm-api/v1/" + kind + "?provider=" + urlQueryEscape(provider)
+
+	req, err := newPlatformRequest(ctx, http.MethodPost, target, body)
+	if err != nil {
+		return nil, fmt.Errorf("构造平台代理请求失败: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("X-Merchant-Key", c.key)
+	if err := signLLMProxyRequest(req, c.key, body); err != nil {
+		return nil, err
+	}
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("调用平台代理失败: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取平台代理响应失败: %w", err)
+	}
+	noteContractVerdict("/llm-api/v1/", resp.StatusCode, raw)
+
+	return &LLMProxyResponse{
+		StatusCode:  resp.StatusCode,
+		Body:        raw,
+		ContentType: resp.Header.Get("Content-Type"),
+		Provider:    resp.Header.Get("X-Llm-Provider"),
+	}, nil
+}
+
 type LLMCallMeta struct {
 	Scenario            string
 	TraceID             string

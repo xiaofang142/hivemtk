@@ -17,6 +17,17 @@ func TenantRerankConfig(ctx context.Context, tenantID uint) *RerankConfig {
 	if o == nil || !o.Enabled {
 		return nil
 	}
+	if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
+		return &RerankConfig{
+			Source:       "platform",
+			ProviderName: strings.TrimSpace(o.ProviderName),
+			Model:        strings.TrimSpace(o.Model),
+			Enabled:      true,
+			Timeout:      30,
+			MaxRetries:   2,
+			Protocol:     strings.ToLower(strings.TrimSpace(o.Protocol)),
+		}
+	}
 	accounts := o.NormalizeAccounts()
 	if len(accounts) == 0 {
 		return nil

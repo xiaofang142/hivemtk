@@ -66,7 +66,9 @@ type GlobalRerankOverride struct {
 	Model   string `json:"model"`
 	// Protocol 重排端点协议：空/openai={base}/v1/rerank，tei={base}/rerank，
 	// dashscope=DashScope 原生 text-rerank 端点。与 config.yaml inference.rerank.protocol 同义。
-	Protocol string `json:"protocol,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
+	Source       string `json:"source,omitempty"`
+	ProviderName string `json:"provider_name,omitempty"`
 	// Accounts 多账号列表（高并发场景）。
 	Accounts []RerankProviderAccount `json:"accounts,omitempty"`
 }

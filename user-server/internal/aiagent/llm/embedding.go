@@ -49,6 +49,8 @@ type EmbeddingConfig struct {
 	// AllowPrivateBaseURL 平台运营方显式放行私网/环回基址（本地推理栈、内网网关）。
 	// 只应由平台装配设置；租户写口恒为 false。
 	AllowPrivateBaseURL bool
+	Source              string
+	ProviderName        string
 	providerPool        *providerpool.Pool[EmbeddingProviderAccount]
 }
 
@@ -198,13 +200,23 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 	apiKey := fileCfg.APIKey
 	protocol := strings.ToLower(strings.TrimSpace(fileCfg.Protocol))
 	var pool *providerpool.Pool[EmbeddingProviderAccount]
+	source := ""
+	providerName := ""
 
 	// 全局手动配置（管理端在线改，存参数中心 embedding.global_override）：优先级在文件之后、
 	// 内置默认之前。enabled=true 且 base_url 非空才生效——只想关掉本地栈而不给
 	// 云端地址时保持 enabled=false，走原有回落链。
 	if o := GetGlobalEmbeddingOverride(); o != nil && o.Enabled {
-		accounts := o.NormalizeAccounts()
-		if len(accounts) > 0 {
+		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
+			source = "platform"
+			providerName = strings.TrimSpace(o.ProviderName)
+			model = strings.TrimSpace(o.Model)
+			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
+				protocol = p
+			}
+			requestDimensions = o.Dimensions
+			allowFallback = false
+		} else if accounts := o.NormalizeAccounts(); len(accounts) > 0 {
 			s.accountLimiterOnce.Do(func() {
 				s.accountLimiter = providerpool.NewGlobalLimiter()
 			})
@@ -221,7 +233,7 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 		}
 	}
 
-	if baseURL == "" {
+	if baseURL == "" && source == "" {
 		baseURL = config.DefaultEmbeddingBaseURLDocker
 	}
 	if model == "" {
@@ -257,6 +269,8 @@ func (s *EmbeddingService) DefaultConfig() *EmbeddingConfig {
 		// 与 mtk-embedding:8208 是合法部署形态，显式放行私网。
 		// 租户 per-KB 覆盖走 NewEmbeddingServiceWithConfig + TenantControlled，不经过这里。
 		AllowPrivateBaseURL: true,
+		Source:              source,
+		ProviderName:        providerName,
 		providerPool:        pool,
 	}
 }
@@ -535,7 +549,7 @@ func resolveEmbeddingEndpoint(baseURL string, tei bool) string {
 
 func (s *EmbeddingService) callProvider(ctx context.Context, cfg *EmbeddingConfig, texts []string) ([][]float32, error) {
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
-	if baseURL == "" {
+	if baseURL == "" && cfg.Source != "platform" {
 		return nil, fmt.Errorf("EMBEDDING_BASE_URL 未配置")
 	}
 
@@ -561,50 +575,63 @@ func (s *EmbeddingService) callProvider(ctx context.Context, cfg *EmbeddingConfi
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if strings.TrimSpace(cfg.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-	}
-
-	// F-S069-02 残留：租户 per-KB emb_base_url 在配置期已校验，这里对存量库行
-	// 再复校一次；拨号仍由 GuardedTransport 兜底（DNS rebinding/重定向）。
-	client := s.httpClient
-	if embeddingEgressGuardRequired(cfg) {
-		if err := ValidateEmbeddingBaseURL(cfg.BaseURL); err != nil {
+	var statusCode int
+	var respBody []byte
+	if cfg.Source == "platform" {
+		proxyResp, proxyErr := CallPlatformInference(ctx, "embeddings", cfg.ProviderName, body)
+		if proxyErr != nil {
+			return nil, fmt.Errorf("HTTP request failed: %w", proxyErr)
+		}
+		statusCode = proxyResp.StatusCode
+		respBody = proxyResp.Body
+	} else {
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
+		if err != nil {
 			return nil, err
 		}
-		client = guardedEmbeddingHTTPClient
-	}
-	if client == nil {
-		return nil, fmt.Errorf("embedding HTTP client 未装配")
-	}
+		req.Header.Set("Content-Type", "application/json")
+		if strings.TrimSpace(cfg.APIKey) != "" {
+			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("HTTP request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
+		// F-S069-02 残留：租户 per-KB emb_base_url 在配置期已校验，这里对存量库行
+		// 再复校一次；拨号仍由 GuardedTransport 兜底（DNS rebinding/重定向）。
+		client := s.httpClient
+		if embeddingEgressGuardRequired(cfg) {
+			if err := ValidateEmbeddingBaseURL(cfg.BaseURL); err != nil {
+				return nil, err
+			}
+			client = guardedEmbeddingHTTPClient
+		}
+		if client == nil {
+			return nil, fmt.Errorf("embedding HTTP client 未装配")
+		}
 
-	// 响应体封顶（8MB）：上游可能是被 SSRF 打到的内网服务，无界 ReadAll 等于
-	// 把进程内存交给对端。
-	respBody, err := readBoundedBody(resp.Body, maxEmbeddingResponseBytes)
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP request failed: %w", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		// 响应体封顶（8MB）：上游可能是被 SSRF 打到的内网服务，无界 ReadAll 等于
+		// 把进程内存交给对端。
+		var readErr error
+		respBody, readErr = readBoundedBody(resp.Body, maxEmbeddingResponseBytes)
+		if readErr != nil {
+			return nil, fmt.Errorf("read response: %w", readErr)
+		}
+		statusCode = resp.StatusCode
 	}
 
 	// 错误文本只带截断后的 body：不得把内网页面/元数据文档原样回给调用方。
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("embedding 鉴权失败 status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("embedding 鉴权失败 status=%d body=%s", statusCode, truncateLLMBody(respBody))
 	}
-	if resp.StatusCode >= 500 {
-		return nil, fmt.Errorf("embedding 服务端错误 status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+	if statusCode >= 500 {
+		return nil, fmt.Errorf("embedding 服务端错误 status=%d body=%s", statusCode, truncateLLMBody(respBody))
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("embedding API error status=%d body=%s", resp.StatusCode, truncateLLMBody(respBody))
+	if statusCode != http.StatusOK {
+		return nil, fmt.Errorf("embedding API error status=%d body=%s", statusCode, truncateLLMBody(respBody))
 	}
 
 	if tei {

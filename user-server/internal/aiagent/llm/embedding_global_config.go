@@ -80,7 +80,9 @@ type GlobalEmbeddingOverride struct {
 	// Dimensions 是 OpenAI 兼容 embeddings 请求的 dimensions 参数。
 	// 0 表示不发送（原生 1024 维模型）；1024 用于 Gemini 等默认高维模型。
 	// 存储维度恒为 1024（pgvector 硬约束），这里只影响上游请求体。
-	Dimensions int `json:"dimensions,omitempty"`
+	Dimensions   int    `json:"dimensions,omitempty"`
+	Source       string `json:"source,omitempty"`
+	ProviderName string `json:"provider_name,omitempty"`
 	// Accounts 多账号列表（高并发场景）。
 	Accounts []EmbeddingProviderAccount `json:"accounts,omitempty"`
 }

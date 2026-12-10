@@ -1323,3 +1323,21 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **范围**：新增租户级商户自配参数 `embedding.tenant_override`、`rerank.tenant_override`（与 `global_override` 同 JSON 形状），优先级 per-KB（`rag_products` 的 `emb_*`/`rerank_*`）> `tenant_override` > 平台 `global_override` > `config.yaml`；新增专用掩码接口 `GET/PUT /api/llm/embedding-config/tenant` 与 `GET/PUT /api/llm/rerank-config/tenant`（AdminAuth，仅 SaaS 多租户模式，非默认租户配置期+运行时 egress 守卫，经接口写入加密 `enc:v1:` 落盘）；种子默认 `enabled=false`；平台 `global_override` 未改动；无任何 env 变更（`.env-example` 不变）。
 - **链 A（user-server）**：代码 `2f5728ae1`（3 个提交），线上二进制 sha256 `f10db94897ea8d9f…`，容器启动 `2026-12-10T05:41:05Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-133957`、schema sha256 `f587c2eebcb56fc6…`，容器内 + 公网 `/api/health` OK、默认口令探针 GREEN。
 - **验证**：本地端到端（多租户模式下租户2 回环地址配置期 400、错 Key 重建运行时 403 invalid token 证明走商户配置、正确 Key 重建 200 + 搜索命中、rerank 回环租户1 可用且日志证实调用、测试行已清零）；定向测试全绿；architecture 门与 master 存量红一致（L2 路由内联 handler + AUD-05 err.Error 回显 ×10 均在既有未触文件，本分支零新增）。线上核验：两条 `tenant_override` 种子已于启动时自动建立（`enabled=false`），`global_override` 未变（`https://embed.websitetool.cn/v1` / `bge-large-zh-v1.5` / 单账号，Key 不记录），`knowledge_chunks` 125/125，线上无测试租户行。
+
+## 2026-12-10 · Embedding/Rerank 平台代理通道对齐 LLM（已发布，双链）
+
+- **提交**：hivemtk-platform `81f67b9`（master，push origin；捎带此前未推送的 `c87de77`）、hivemtk-user `e049ebbfd`（master，push gitee-upstream + upstream），双远端 ls-remote 核验一致。
+- **范围**：平台端新增 embedding/rerank provider 绑定表与推理代理（`/llm-api/v1/embeddings`、`/llm-api/v1/rerank`，复用商户鉴权与签名、绑定启用与模型匹配校验；计费为 0，不走钱包预留/结算，真实 Key 只存平台端）；用户端 `global_override`/`tenant_override` 新增 `source=platform`+`provider_name`，平台模式经平台代理调用，直连模式与商户自配保持不变；平台管理 API 新增 `/platform/llm/embedding-providers`、`/platform/llm/rerank-providers`（Key 掩码、加密落盘）。无 env 变更，`.env-example` 不变。
+- **链 A（platform-server）**：交叉编译二进制 sha256 `cfe34bfea68fea059231…`，回滚二进制 `/www/wwwroot/hivemtk/platform-server/platform-server.prev-20261210-140519`；容器 `mtk-platform-server` 重建后 `127.0.0.1:8205/health` alive；启动时 AutoMigrate 自动建 `embedding_provider_bindings`、`rerank_provider_bindings` 两表；新路由无握手头探测为 426（与 chat completions 同行为）。
+- **种子**：`platform_db.embedding_provider_bindings` 已建 `websitetool-embed`（`https://embed.websitetool.cn/v1`、`bge-large-zh-v1.5`、openai、enabled；Key 长度 32 掩码核验、不记录，现明文落盘，平台管理员经管理 API 重存即可加密）；rerank 绑定未建（无真实精排上游提供），`rerank.global_override` 保持直连 8209 不变。
+- **链 A（user-server）**：代码 `e049ebbfd`（1 个提交）；线上二进制 sha256 `10a5b49e541fdaa7…`；容器启动 `2026-12-10T06:07:50Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-140642`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN。
+- **切换与验证**：`embedding.global_override` 已切换为 `source=platform`、`provider_name=websitetool-embed`（api_key/base_url/accounts 清空，切换前值备份在 prod `/tmp/emb-backup-20261210/prod-global_override-direct.json`）；ego-browser 线上搜索验证：`hivemtk-platform-cs` 查询命中 chunk 7830（0.340521，与切换前基线一致），查询向量全链路走平台代理；`knowledge_chunks` 125/125 不变；双端定向测试全绿，architecture 门与 master 存量红一致（零新增）。
+
+## 2026-12-10 · 推理绑定加密落盘 + 商户目录 + 平台管理页（已发布，双链）
+
+- **提交**：hivemtk-platform `6ef469f`（推理绑定商户目录接口）+ `7629e8e`（平台管理页），合入 master 并 push origin，ls-remote 核验一致。
+- **加密落盘**：`platform_db.embedding_provider_bindings` 中 `websitetool-embed` 的 Key 已经平台加密流程（`EncryptLLMSecret`，`enc:v1:`）落盘并置 `deliver=true`（掩码核验：前缀正确、长度 87；真实 Key 不入台账）。
+- **商户目录**：新增 `GET /merchant-api/llm/embedding-providers` 与 `GET /merchant-api/llm/rerank-providers`（仅 deliver+enabled 视图，不含 Key 与上游地址，`source=platform`）；目录路由探针为 426 契约握手（与 chat completions 无头同行为）、不存在路由 404 对照；用户端目录同步客户端未建（选择通道仍为配置中填 `provider_name`）。
+- **链 A（platform-server）**：交叉编译二进制 sha256 `93fd9c69f177ea7ad45e638dd5d2e389ac87d0fc6d7ff50b7b4b91fff94914c2`，回滚二进制 `/www/wwwroot/hivemtk/platform-server/platform-server.prev-20261210-142424`；容器 `mtk-platform-server` 重建后 `127.0.0.1:8205/health` alive。
+- **平台管理页**：新增 `/platform/inference-providers`（Embedding/Rerank 双卡 CRUD，Key 只写不读），已部署至 `/www/wwwroot/hivemtk/platform-web`（旧版备份 `platform-web.prev-20261210-142504`），公网 `https://manage.xapptool.cn/` 200 且产物含新路由。
+- **Rerank 未变**：仍直连本地启发式 8209（真实精排上游 endpoint/Key 未提供）；拿到后建 rerank 绑定并把 `rerank.global_override` 切到 `source=platform` 即可，管线已就绪并测通。
