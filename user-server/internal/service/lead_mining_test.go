@@ -479,8 +479,13 @@ func TestProcess_BelowThreshold(t *testing.T) {
 	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "了解产品", 1))
 	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "随便聊聊", 2))
 
-	if j.calls != 1 || fkr.createCnt != 0 {
-		t.Fatalf("低于阈值不应写线索，实际 Create %d", fkr.createCnt)
+	if j.calls != 1 || fkr.createCnt != 1 {
+		t.Fatalf("低于阈值必须落候选线索而不是丢弃，实际 Create %d", fkr.createCnt)
+	}
+	for _, clue := range fkr.byID {
+		if clue.Status != "candidate" {
+			t.Fatalf("低于阈值的线索必须是 candidate，实际 %s", clue.Status)
+		}
 	}
 	var completed int64
 	if err := database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).Where("status = ?", "completed").Count(&completed).Error; err != nil || completed != 1 {
