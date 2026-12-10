@@ -115,14 +115,17 @@ func (a *LeadSemanticAxes) IntentValue(axis, value string) {
 // 命中即给出语义等价证据。与字面关键词并行执行，互补覆盖「我想找货源」这类
 // 不出现字面关键词但语义明确的表述。内置词表是公开的同义词映射，不含业务密钥。
 var leadSemanticSynonyms = map[string][]string{
-	"需求": {"求购", "采购", "想买", "需要", "要一批", "寻找", "询价", "多少钱", "报价"},
-	"采购": {"求购", "想买", "需要", "下单", "询价", "要货"},
-	"供货": {"货源", "供应", "工厂", "厂家", "现货", "有货", "批发"},
-	"货源": {"供货", "供应", "厂家", "现货", "批发"},
-	"合作": {"代理", "加盟", "对接", "一起做", "渠道合作"},
-	"资源": {"渠道", "上下游", "人脉", "客户资源"},
-	"中介": {"介绍", "牵线", "对接", "佣金"},
-	"价格": {"报价", "多少钱", "价位", "成本", "预算"},
+	"需求":       {"求购", "采购", "想买", "需要", "要一批", "寻找", "询价", "多少钱", "报价"},
+	"采购":       {"求购", "想买", "需要", "下单", "询价", "要货"},
+	"供货":       {"货源", "供应", "工厂", "厂家", "现货", "有货", "批发"},
+	"货源":       {"供货", "供应", "厂家", "现货", "批发"},
+	"合作":       {"代理", "加盟", "对接", "一起做", "渠道合作"},
+	"资源":       {"渠道", "上下游", "人脉", "客户资源"},
+	"中介":       {"介绍", "牵线", "对接", "佣金"},
+	"价格":       {"报价", "多少钱", "价位", "成本", "预算"},
+	"price":    {"价格", "报价", "多少钱", "价位", "预算", "成本"},
+	"purchase": {"采购", "购买", "求购", "下单", "询价"},
+	"supply":   {"供货", "货源", "供应", "现货", "批发"},
 }
 
 // LeadSemanticDetector 语义关键词检测器。
@@ -181,18 +184,20 @@ func (d *LeadSemanticDetector) Detect(in DetectionInput) DetectionHit {
 // leadSemanticTerms 返回关键词自身 + 同义扩展词（去重）。
 func leadSemanticTerms(keyword string) []string {
 	kw := strings.TrimSpace(keyword)
+	lowered := strings.ToLower(kw)
 	out := []string{kw}
-	if extras, ok := leadSemanticSynonyms[kw]; ok {
-		out = append(out, extras...)
+	for key, extras := range leadSemanticSynonyms {
+		if strings.ToLower(key) == lowered {
+			out = append(out, extras...)
+		}
 	}
-	// 反向扩展：同义词表里某个词的近义词列表包含本关键词时，取该组。
-	for k, extras := range leadSemanticSynonyms {
-		if k == kw {
+	for key, extras := range leadSemanticSynonyms {
+		if strings.ToLower(key) == lowered {
 			continue
 		}
 		for _, e := range extras {
-			if e == kw {
-				out = append(out, k)
+			if strings.EqualFold(e, kw) {
+				out = append(out, key)
 				out = append(out, extras...)
 				break
 			}

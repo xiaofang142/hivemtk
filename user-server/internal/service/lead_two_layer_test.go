@@ -150,6 +150,28 @@ func TestLeadRecallUsesKeywordOrSemantic(t *testing.T) {
 	}
 }
 
+func TestLeadRecallSemanticUsesFrozenRule(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
+	policy := leadCyclePolicy{Config: &model.LeadMiningConfig{}, Rule: &model.LeadMiningRule{Enabled: true, SemanticKeywords: model.JSONStrings{"需求"}}}
+	snapshot := model.LeadAnalysisSnapshot{FrozenAt: time.Unix(1700001000, 0)}
+	row := windowTestRow(1, "inbound", "member-1", time.Unix(1700000001, 0))
+	row.Content = "想买一批火锅底料，怎么卖"
+	snapshot.Messages = append(snapshot.Messages, row)
+	snapshot.CycleMessageIDs = append(snapshot.CycleMessageIDs, "1")
+	jctx, _, err := buildLeadAnalysisContext(ctx, "cycle-semantic", identity, policy, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recall := RecallLeadMessages(jctx.Rule, jctx.Messages)
+	if !recall.SemanticMatched || recall.KeywordMatched {
+		t.Fatalf("语义关键词必须从冻结规则进入 L1 召回: %+v", recall)
+	}
+	if len(recall.Evidence) == 0 {
+		t.Fatal("语义命中必须留证据")
+	}
+}
+
 func TestLeadSnapshotWindowLimitsSpan(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91, Platform: "qq", Namespace: AccountNamespacePlatform, AccountID: "41", ConversationID: "conversation", Module: "lead"}
