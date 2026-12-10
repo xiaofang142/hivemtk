@@ -270,6 +270,47 @@ func (s *WebhookService) outboundBridge(ctx context.Context, channel WebhookChan
 	return
 }
 
+func hubExtraStringValue(extra model.JSONMap, key string) string {
+	if extra == nil {
+		return ""
+	}
+	value, _ := extra[key].(string)
+	return strings.TrimSpace(value)
+}
+
+func applyBridgeTargetExtra(extra model.JSONMap, hubMsg *model.MessageHub) {
+	if extra == nil || hubMsg == nil {
+		return
+	}
+	if hubMsg.IsGroup {
+		extra["target_type"] = "group"
+		extra["is_group"] = true
+		if hubMsg.GroupID != "" {
+			extra["group_id"] = hubMsg.GroupID
+		}
+		groupName := hubExtraStringValue(hubMsg.Extra, "group_name")
+		if groupName == "" {
+			groupName = hubExtraStringValue(hubMsg.Extra, "ctx.peer_name")
+		}
+		if groupName != "" {
+			extra["group_name"] = groupName
+			extra["target_name"] = groupName
+		}
+		return
+	}
+	extra["target_type"] = "private"
+	targetName := strings.TrimSpace(hubMsg.SenderName)
+	if targetName == "" {
+		targetName = hubExtraStringValue(hubMsg.Extra, "ctx.peer_name")
+	}
+	if targetName == "" {
+		targetName = hubExtraStringValue(hubMsg.Extra, "sender_name")
+	}
+	if targetName != "" {
+		extra["target_name"] = targetName
+	}
+}
+
 // bridgeOutboundExtra 组装桥接出站行的可观测标记。canonical 行在 Begin 时就落这些
 // 字段；旧桥接 sender 事后再建行/补写的路径已废弃，两处共用本函数防止口径漂移。
 func bridgeOutboundExtra(ctx context.Context, hubMsg *model.MessageHub, cardsFallbackCount int) model.JSONMap {
@@ -300,6 +341,7 @@ func bridgeOutboundExtra(ctx context.Context, hubMsg *model.MessageHub, cardsFal
 		extra["cards_fallback_count"] = cardsFallbackCount
 	}
 	if hubMsg != nil {
+		applyBridgeTargetExtra(extra, hubMsg)
 		carrier := tracing.CarrierForHub(ctx, hubMsg)
 		if carrier.TurnID != "" {
 			extra["turn_id"] = carrier.TurnID
