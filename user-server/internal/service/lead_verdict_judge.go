@@ -106,7 +106,11 @@ func buildLeadVerdictSystemPrompt(jctx *LeadJudgeContext, recall LeadRecallResul
 	if jctx.IsGroup {
 		b.WriteString("【会话类型】群聊，群ID=" + jctx.GroupID + "\n")
 	}
-	b.WriteString(fmt.Sprintf("【对话窗口】最近 %d 回，共 %d 回、%d 条消息\n", jctx.WindowRounds, jctx.ConversationRounds, len(jctx.Messages)))
+	if jctx.WindowRounds > 0 {
+		b.WriteString(fmt.Sprintf("【对话窗口】最近 %d 回，共 %d 回、%d 条消息\n", jctx.WindowRounds, jctx.ConversationRounds, len(jctx.Messages)))
+	} else {
+		b.WriteString(fmt.Sprintf("【对话窗口】共 %d 回、%d 条消息\n", jctx.ConversationRounds, len(jctx.Messages)))
+	}
 	b.WriteString("【第一层召回证据】\n")
 	b.WriteString(fmt.Sprintf("- 字面命中=%t 语义命中=%t 证据数=%d\n", recall.KeywordMatched, recall.SemanticMatched, len(recall.Evidence)))
 	for _, evidence := range recall.Evidence {

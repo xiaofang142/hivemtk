@@ -95,7 +95,7 @@ func (s *Service) judgeLeadAnalysisContextTwoLayer(ctx context.Context, config *
 	jctx.ReactEvidence = append(allReactEvidence, "frozen_chunk_coverage="+string(manifest))
 	jctx.ReactDegraded, jctx.DetectionFailed, jctx.GroupAggregateFailed = false, false, false
 	root := nodes[0].Judgement
-	if root.IsLead && s.summaryGenerator != nil {
+	if root.IsLead && s.summaryGenerator != nil && leadAnalysisInputBytes(jctx)+budget.ReserveBytes <= budget.MaxInputBytes {
 		summary, summaryErr := s.summaryGenerator.Summarize(ctx, jctx, root)
 		if summaryErr == nil && summary != nil {
 			if trimmed := strings.TrimSpace(summary.Summary); trimmed != "" {
