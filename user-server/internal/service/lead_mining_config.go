@@ -4,6 +4,16 @@ import "hivemtk-user/internal/model"
 
 const leadMiningMinimumIntentScore = 50
 
+func leadMinIntentScore(configured int) int {
+	if configured < leadMiningMinimumIntentScore {
+		return leadMiningMinimumIntentScore
+	}
+	if configured > 100 {
+		return 100
+	}
+	return configured
+}
+
 func leadMiningConfigFromSnapshot(snapshot *LeadMiningConfigSnapshot) *model.LeadMiningConfig {
 	config := &model.LeadMiningConfig{MinIntentScore: leadMiningMinimumIntentScore}
 	if snapshot == nil {

@@ -23,7 +23,7 @@ func classifyLeadStatus(jd *LeadJudgement, cfg *model.LeadMiningConfig) string {
 	if cfg == nil {
 		return "candidate" // 无阈值配置时保守待审，不自动放行
 	}
-	scoreOK := jd.IntentScore >= cfg.MinIntentScore
+	scoreOK := jd.IntentScore >= leadMinIntentScore(cfg.MinIntentScore)
 	evidenceOK := evidenceComplete(jd)
 	if scoreOK && evidenceOK {
 		return "new"

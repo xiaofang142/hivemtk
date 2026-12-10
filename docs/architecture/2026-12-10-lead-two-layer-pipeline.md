@@ -118,7 +118,7 @@ v2 在 v1 基础上上调低基础分意图与无证据封顶，避免低置信�
 - `is_lead=false`：取 `min(基础分, 39)`，不加紧急度，避免「模型说不是线索」被分数包装成线索。
 - 最终夹在 0..100。
 
-阈值：是否自动通知仍由 `LeadMiningConfig.MinIntentScore` 决定（账号/渠道/智能体粒度可配）。rubric 权重是代码版本的一部分，修改权重必须发布新版本号，不允许悄悄改表。
+阈值：意向分阈值统一按 `leadMinIntentScore` 归一：最低 50，更高配置可上调、不得下探；执行快照固定为 50。`lead_mining_configs.min_intent_score` 是历史字段，不进入执行快照。rubric 权重是代码版本的一部分，修改权重必须发布新版本号，不允许悄悄改表。
 
 **版本兼容**：`score_rubric_version` 随每条判定落库，历史记录保留其打分时的版本号（`lead-rubric-v1` 或空串），新判定写 `lead-rubric-v2`；不重写历史行，也不需要表结构迁移。跨版本分数不可直接比较，混合归并记为 `<version>+mixed`。
 

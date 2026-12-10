@@ -384,9 +384,9 @@ type leadMiningGate struct {
 }
 
 func leadMiningGateFor(cfg *model.LeadMiningConfig, rule *model.LeadMiningRule, platform string) leadMiningGate {
-	score := 50
-	if cfg != nil && cfg.MinIntentScore > 0 {
-		score = cfg.MinIntentScore
+	score := leadMiningMinimumIntentScore
+	if cfg != nil {
+		score = leadMinIntentScore(cfg.MinIntentScore)
 	}
 	if rule == nil {
 		return leadMiningGate{minIntentScore: score}
