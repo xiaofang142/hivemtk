@@ -216,10 +216,13 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 	dispatchReq := llm.DispatchRequest{
 		Scenario:     llm.ScenarioLowCost,
 		SystemPrompt: req.SystemPrompt,
-		Messages:     []llm.ChatMessage{{Role: "user", Content: req.Transcript}},
-		MaxTokens:    1024,
-		Temperature:  0.3,
-		AgentID:      strconv.FormatUint(uint64(req.AgentID), 10),
+		Messages: []llm.ChatMessage{
+			{Role: "system", Content: req.SystemPrompt},
+			{Role: "user", Content: req.Transcript},
+		},
+		MaxTokens:   1024,
+		Temperature: 0.3,
+		AgentID:     strconv.FormatUint(uint64(req.AgentID), 10),
 	}
 	result, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out)
 	if err != nil {
