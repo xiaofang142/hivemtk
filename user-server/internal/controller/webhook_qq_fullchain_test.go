@@ -14,11 +14,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/channelbot/qq"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
@@ -238,6 +240,8 @@ type qqFullchainEnv struct {
 func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Helper()
 	useWebhookCustomEdition(t)
+	t.Setenv("CAPABILITY_PROOF_FAKE", "1")
+	t.Setenv("CAPABILITY_PROOF_FAKE_PROVENANCE", "fake-verifier")
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
 	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 异步回复完成前保留测试装配，结束时恢复。
 
@@ -260,6 +264,14 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 		&model.Customer{},
 		&model.AIAgent{},
 		&model.ChannelAgentBinding{},
+		&model.FeedbackRecordORM{},
+		&model.ReplyMessageScope{},
+		&model.ChannelRouteRule{},
+		&model.ReplyMessageReceipt{},
+		&model.CapabilitySourceBinding{},
+		&model.CapabilityEvidence{},
+		&model.MerchantConnection{},
+		&model.ReplyMessageBatch{},
 	)
 	// orchestrator 内部 repositories 在构造时捕获全局 DB（_db.GetDB()），
 	// 必须先 SetTestDB 再 NewSmartCSOrchestrator / NewWebhookService。
@@ -281,6 +293,42 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	}
 	if err := database.Create(acc).Error; err != nil {
 		t.Fatalf("seed qq account: %v", err)
+	}
+	definition, found := capregistry.FindCellDefinition("qq", "CN", "message.text.send", capregistry.ModeBridge)
+	if !found {
+		t.Fatalf("qq bridge cell definition not found")
+	}
+	expires := time.Now().Add(time.Hour)
+	conn := &model.MerchantConnection{
+		TenantID: tenant.DefaultTenantID, Provider: "qq", ShopID: "qq-fullchain-shop",
+		Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "qq-bot-api-v1",
+		Scopes: definition.RequiredScopes, ExpiresAt: &expires,
+	}
+	if err := database.Create(conn).Error; err != nil {
+		t.Fatalf("seed merchant connection: %v", err)
+	}
+	capBinding := &model.CapabilitySourceBinding{
+		TenantID: tenant.DefaultTenantID, Source: "bridge", Product: "qq",
+		ResourceID: strconv.FormatUint(uint64(acc.ID), 10), ShopID: conn.ShopID, Region: "CN",
+		ConnectionID: conn.ID, ConsentVersion: 1,
+	}
+	if err := database.Create(capBinding).Error; err != nil {
+		t.Fatalf("seed capability binding: %v", err)
+	}
+	evidence := &model.CapabilityEvidence{
+		TenantID: tenant.DefaultTenantID, ShopID: conn.ShopID, Product: "qq", Region: "CN",
+		Action: "message.text.send", Carrier: capregistry.ModeBridge, ConnectionID: conn.ID,
+		ConnectionVersion: 1, CredentialVersion: 1, ConsentVersion: 1,
+		ContractVersion: definition.ContractVersion, DocumentationVersion: definition.DocumentationVersion,
+		Scopes: definition.RequiredScopes, ExpiresAt: expires,
+		Documentation: true, Implementation: true, Provenance: "fake-verifier",
+		RuntimeProofRef: "qq-fullchain-fake-proof", Simulated: false,
+	}
+	if err := database.Create(evidence).Error; err != nil {
+		t.Fatalf("seed capability evidence: %v", err)
+	}
+	if err := database.Model(evidence).UpdateColumn("simulated", false).Error; err != nil {
+		t.Fatalf("force evidence simulated false: %v", err)
 	}
 	identity := seedWebhookIdentifyAccount(t, database, "qq", acc.ID)
 	platform.IdentifyCode = identity.IdentifyCode

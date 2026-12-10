@@ -175,7 +175,7 @@ func withPlatformCfg(t *testing.T, cfg *config.PlatformConfig) {
 	// 连通性探针会拼出无协议的相对路径，报 "unsupported protocol scheme"，
 	// 于是"健康平台"被误判成"不可达"。
 	// 与 internal/platform 包的 withPlatformConfig 同一口径。
-	if _, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet {
+	if v, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet || (v != "" && !config.PlatformEnabled()) {
 		t.Setenv("PLATFORM_ENABLED", "true")
 	}
 }

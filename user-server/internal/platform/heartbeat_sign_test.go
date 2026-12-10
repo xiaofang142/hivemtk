@@ -82,6 +82,8 @@ func TestReportHeartbeat_DegradesToPureHeartbeatWhenSecretMissing(t *testing.T) 
 	}))
 	defer srv.Close()
 
+	t.Setenv("MERCHANT_STATE_DIR", t.TempDir())
+	t.Setenv("MERCHANT_API_SECRET", "")
 	withPlatformConfig(t, &config.PlatformConfig{APIURL: srv.URL, Secret: ""})
 	c := &Client{httpClient: http.DefaultClient, merchantSecret: ""}
 	if err := c.ReportHeartbeat(&ReportHeartbeatReq{InstallID: "ins-2", MerchantKey: "mk-9", Version: "v1"}); err != nil {

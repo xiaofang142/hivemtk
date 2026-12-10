@@ -99,7 +99,7 @@ func withMarketConfig(t *testing.T, url string) {
 	// 只设 PlatformCfg.APIURL 而不开关，出站会拼出无协议的相对路径。
 	// 「有平台配置」在本包里必须同时意味着「开关开着」。
 	// 与 withPlatformConfig 同口径：调用方已设过就不动（零出域用例要关态）。
-	if _, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet {
+	if v, alreadySet := os.LookupEnv("PLATFORM_ENABLED"); !alreadySet || (v != "" && !config.PlatformEnabled()) {
 		t.Setenv("PLATFORM_ENABLED", "true")
 	}
 }
