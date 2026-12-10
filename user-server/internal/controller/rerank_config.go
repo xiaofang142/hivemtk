@@ -34,7 +34,7 @@ func GetTenantRerankConfig(ctx *gin.Context) {
 
 func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "accounts": []interface{}{}}, "ok")
+		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "source": "", "provider_name": "", "accounts": []interface{}{}}, "ok")
 		return
 	}
 	accounts := make([]gin.H, 0, len(o.Accounts))
@@ -51,12 +51,14 @@ func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 		})
 	}
 	response.Success(ctx, gin.H{
-		"enabled":     o.Enabled,
-		"base_url":    o.BaseURL,
-		"model":       o.Model,
-		"protocol":    o.Protocol,
-		"api_key_set": o.APIKey != "",
-		"accounts":    accounts,
+		"enabled":       o.Enabled,
+		"base_url":      o.BaseURL,
+		"model":         o.Model,
+		"protocol":      o.Protocol,
+		"source":        o.Source,
+		"provider_name": o.ProviderName,
+		"api_key_set":   o.APIKey != "",
+		"accounts":      accounts,
 	}, "ok")
 }
 
@@ -95,12 +97,14 @@ func UpdateTenantRerankConfig(ctx *gin.Context) {
 
 func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, save func(o *llm.GlobalRerankOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
-		Enabled  bool                        `json:"enabled"`
-		BaseURL  string                      `json:"base_url"`
-		APIKey   string                      `json:"api_key"`
-		Model    string                      `json:"model"`
-		Protocol string                      `json:"protocol"`
-		Accounts []llm.RerankProviderAccount `json:"accounts"`
+		Enabled      bool                        `json:"enabled"`
+		BaseURL      string                      `json:"base_url"`
+		APIKey       string                      `json:"api_key"`
+		Model        string                      `json:"model"`
+		Protocol     string                      `json:"protocol"`
+		Source       string                      `json:"source"`
+		ProviderName string                      `json:"provider_name"`
+		Accounts     []llm.RerankProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -113,11 +117,24 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 		response.Error(ctx, http.StatusBadRequest, "protocol 仅支持 openai / tei / dashscope")
 		return
 	}
-	if req.Enabled && (req.BaseURL == "" || req.Model == "") {
+	req.Source = strings.ToLower(strings.TrimSpace(req.Source))
+	switch req.Source {
+	case "", "platform":
+	default:
+		response.Error(ctx, http.StatusBadRequest, "source 仅支持 platform（空=直连）")
+		return
+	}
+	req.ProviderName = strings.TrimSpace(req.ProviderName)
+	platformSource := req.Source == "platform"
+	if req.Enabled && platformSource && (req.ProviderName == "" || req.Model == "") {
+		response.Error(ctx, http.StatusBadRequest, "平台代理模式启用时 provider_name 与 model 必填")
+		return
+	}
+	if req.Enabled && !platformSource && (req.BaseURL == "" || req.Model == "") {
 		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填")
 		return
 	}
-	if validateBaseURL != nil && req.Enabled {
+	if validateBaseURL != nil && req.Enabled && !platformSource {
 		if err := validateBaseURL(req.BaseURL); err != nil {
 			response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
 			return
@@ -157,6 +174,11 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 			}
 		}
 	}
+	if platformSource {
+		req.APIKey = ""
+		req.Accounts = nil
+		req.BaseURL = ""
+	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把重排服务指到外部端点要查得到。
 	// 取不到会话不拦这次写入（装配期自检也要能写），但那条审计会记成系统来路。
 	var actorID uint
@@ -166,12 +188,14 @@ func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, sav
 		}
 	}
 	if err := save(&llm.GlobalRerankOverride{
-		Enabled:  req.Enabled,
-		BaseURL:  req.BaseURL,
-		APIKey:   req.APIKey,
-		Model:    req.Model,
-		Protocol: req.Protocol,
-		Accounts: req.Accounts,
+		Enabled:      req.Enabled,
+		BaseURL:      req.BaseURL,
+		APIKey:       req.APIKey,
+		Model:        req.Model,
+		Protocol:     req.Protocol,
+		Source:       req.Source,
+		ProviderName: req.ProviderName,
+		Accounts:     req.Accounts,
 	}, actorID); err != nil {
 		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
 		return

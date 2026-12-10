@@ -82,6 +82,21 @@ func TenantEmbeddingService(ctx context.Context, tenantID uint) (*EmbeddingServi
 	if o == nil || !o.Enabled {
 		return nil, false
 	}
+	if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
+		cfg := &EmbeddingConfig{
+			APIType:           "openai",
+			Source:            "platform",
+			ProviderName:      strings.TrimSpace(o.ProviderName),
+			Protocol:          strings.ToLower(strings.TrimSpace(o.Protocol)),
+			Model:             strings.TrimSpace(o.Model),
+			Dimension:         1024,
+			RequestDimensions: o.Dimensions,
+			RequestTimeout:    60,
+			MaxRetries:        5,
+			AllowFallback:     false,
+		}
+		return NewEmbeddingServiceWithConfig(cfg), true
+	}
 	accounts := o.NormalizeAccounts()
 	if len(accounts) == 0 {
 		return nil, false

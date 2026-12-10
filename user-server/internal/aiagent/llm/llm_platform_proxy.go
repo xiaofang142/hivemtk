@@ -31,6 +31,14 @@ func IsPlatformProxyConfigured() bool {
 	return platformProxyCaller().Available()
 }
 
+func CallPlatformInference(ctx context.Context, kind, provider string, body []byte) (*platform.LLMProxyResponse, error) {
+	client := platformProxyCaller()
+	if !client.Available() {
+		return nil, fmt.Errorf("平台推理服务未配置（PLATFORM_API_URL / PLATFORM_MERCHANT_KEY 缺失）")
+	}
+	return client.Inference(ctx, kind, provider, body)
+}
+
 func platformProxyContextVersion() string {
 	if platformProxyContextV2Enabled() {
 		return platform.LLMProxyContractVersion

@@ -60,6 +60,8 @@ type RerankConfig struct {
 	TenantControlled bool
 	// AllowPrivateBaseURL 平台运营方显式放行私网/环回基址（本地 rerank 栈）。
 	AllowPrivateBaseURL bool
+	Source              string
+	ProviderName        string
 }
 
 // LocalReranker 基于本地推理服务的重排实现（OpenAI 兼容 /v1/rerank）
@@ -231,6 +233,8 @@ func DefaultRerankConfig() *RerankConfig {
 	model := fileCfg.Model
 	apiKey := fileCfg.APIKey
 	protocol := fileCfg.Protocol
+	source := ""
+	providerName := ""
 	enabled := true
 	if baseURL != "" && !fileCfg.Enabled {
 		enabled = false
@@ -239,8 +243,18 @@ func DefaultRerankConfig() *RerankConfig {
 	// 全局 rerank 手动配置（参数中心 rerank.global_override）：enabled=true
 	// 且 base_url 非空才生效；生效时允许把 enabled 拉回 true（显式开启云端档）。
 	if o := llmpkg.GetGlobalRerankOverride(); o != nil && o.Enabled {
-		accounts := o.NormalizeAccounts()
-		if len(accounts) > 0 {
+		if strings.EqualFold(strings.TrimSpace(o.Source), "platform") && strings.TrimSpace(o.ProviderName) != "" {
+			source = "platform"
+			providerName = strings.TrimSpace(o.ProviderName)
+			baseURL = ""
+			model = strings.TrimSpace(o.Model)
+			apiKey = ""
+			if p := strings.ToLower(strings.TrimSpace(o.Protocol)); p != "" {
+				protocol = p
+			}
+			enabled = true
+			logger.Infof("[rerank] 使用全局平台代理配置 provider=%s model=%s protocol=%s", providerName, model, protocol)
+		} else if accounts := o.NormalizeAccounts(); len(accounts) > 0 {
 			pool := providerpool.New(accounts, providerpool.NewGlobalLimiter(), "rerank")
 			if acc, _, err := pool.Acquire(context.Background()); err == nil {
 				baseURL = strings.TrimSpace(acc.BaseURL)
@@ -255,7 +269,7 @@ func DefaultRerankConfig() *RerankConfig {
 		}
 	}
 
-	if baseURL == "" {
+	if baseURL == "" && source == "" {
 		baseURL = config.DefaultRerankBaseURLDocker
 	}
 	if model == "" {
@@ -274,9 +288,13 @@ func DefaultRerankConfig() *RerankConfig {
 		// 本地 rerank 是合法部署形态，显式放行私网。租户 per-KB 覆盖另行标记
 		// TenantControlled，走 urlguard 防线。
 		AllowPrivateBaseURL: true,
+		Source:              source,
+		ProviderName:        providerName,
 	}
 	// 启动期/装配期协议校验与自愈（warn=true 打 WARN 日志），详见 NormalizeRerankConfig
-	NormalizeRerankConfig(cfg, true)
+	if source != "platform" {
+		NormalizeRerankConfig(cfg, true)
+	}
 	logRerankConfigSummary(cfg)
 	return cfg
 }
@@ -748,30 +766,43 @@ func (r *LocalReranker) callOnce(ctx context.Context, endpoint string, timeout t
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	var statusCode int
+	var respBody []byte
+	if cfg.Source == "platform" {
+		proxyResp, proxyErr := llmpkg.CallPlatformInference(ctx, "rerank", cfg.ProviderName, body)
+		if proxyErr != nil {
+			return nil, fmt.Errorf("platform rerank proxy: %w", proxyErr)
+		}
+		statusCode = proxyResp.StatusCode
+		respBody = proxyResp.Body
+		if int64(len(respBody)) > maxRerankResponseBytes {
+			return nil, fmt.Errorf("rerank 响应体超 %dMB 上限，已停止读取", maxRerankResponseBytes>>20)
+		}
+	} else {
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		// 鉴权三种协议一致：Authorization: Bearer <key>
+		if strings.TrimSpace(cfg.APIKey) != "" {
+			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
+		resp, err := r.httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP request failed: %w", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		// T-P0-0013：响应体封顶（8MB），错误文本只带截断后的 body——上游可能是被
+		// SSRF 打到的内网服务，不得无界读入或原样回给调用方。
+		respBody, err = readBoundedRerankBody(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("read response: %w", err)
+		}
+		statusCode = resp.StatusCode
 	}
-	req.Header.Set("Content-Type", "application/json")
-	// 鉴权三种协议一致：Authorization: Bearer <key>
-	if strings.TrimSpace(cfg.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-	}
-
-	resp, err := r.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("HTTP request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// T-P0-0013：响应体封顶（8MB），错误文本只带截断后的 body——上游可能是被
-	// SSRF 打到的内网服务，不得无界读入或原样回给调用方。
-	respBody, err := readBoundedRerankBody(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, &rerankStatusError{StatusCode: resp.StatusCode, Body: truncateRerankBody(respBody)}
+	if statusCode != http.StatusOK {
+		return nil, &rerankStatusError{StatusCode: statusCode, Body: truncateRerankBody(respBody)}
 	}
 
 	if tei {

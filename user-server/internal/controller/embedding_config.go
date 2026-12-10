@@ -34,7 +34,7 @@ func GetTenantEmbeddingConfig(ctx *gin.Context) {
 
 func respondEmbeddingConfig(ctx *gin.Context, o *llm.GlobalEmbeddingOverride) {
 	if o == nil {
-		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "accounts": []interface{}{}}, "ok")
+		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "source": "", "provider_name": "", "accounts": []interface{}{}}, "ok")
 		return
 	}
 	accounts := make([]gin.H, 0, len(o.Accounts))
@@ -52,13 +52,15 @@ func respondEmbeddingConfig(ctx *gin.Context, o *llm.GlobalEmbeddingOverride) {
 		})
 	}
 	response.Success(ctx, gin.H{
-		"enabled":     o.Enabled,
-		"base_url":    o.BaseURL,
-		"model":       o.Model,
-		"protocol":    o.Protocol,
-		"dimensions":  o.Dimensions,
-		"api_key_set": o.APIKey != "",
-		"accounts":    accounts,
+		"enabled":       o.Enabled,
+		"base_url":      o.BaseURL,
+		"model":         o.Model,
+		"protocol":      o.Protocol,
+		"dimensions":    o.Dimensions,
+		"source":        o.Source,
+		"provider_name": o.ProviderName,
+		"api_key_set":   o.APIKey != "",
+		"accounts":      accounts,
 	}, "ok")
 }
 
@@ -106,13 +108,15 @@ func UpdateTenantEmbeddingConfig(ctx *gin.Context) {
 
 func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverride, save func(o *llm.GlobalEmbeddingOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
-		Enabled    bool                           `json:"enabled"`
-		BaseURL    string                         `json:"base_url"`
-		APIKey     string                         `json:"api_key"`
-		Model      string                         `json:"model"`
-		Protocol   string                         `json:"protocol"`
-		Dimensions int                            `json:"dimensions"`
-		Accounts   []llm.EmbeddingProviderAccount `json:"accounts"`
+		Enabled      bool                           `json:"enabled"`
+		BaseURL      string                         `json:"base_url"`
+		APIKey       string                         `json:"api_key"`
+		Model        string                         `json:"model"`
+		Protocol     string                         `json:"protocol"`
+		Dimensions   int                            `json:"dimensions"`
+		Source       string                         `json:"source"`
+		ProviderName string                         `json:"provider_name"`
+		Accounts     []llm.EmbeddingProviderAccount `json:"accounts"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
 		response.Error(ctx, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -125,15 +129,28 @@ func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverrid
 		response.Error(ctx, http.StatusBadRequest, "protocol 仅支持 openai 或 tei")
 		return
 	}
+	req.Source = strings.ToLower(strings.TrimSpace(req.Source))
+	switch req.Source {
+	case "", "platform":
+	default:
+		response.Error(ctx, http.StatusBadRequest, "source 仅支持 platform（空=直连）")
+		return
+	}
+	req.ProviderName = strings.TrimSpace(req.ProviderName)
+	platformSource := req.Source == "platform"
 	if req.Dimensions != 0 && req.Dimensions != 1024 {
 		response.Error(ctx, http.StatusBadRequest, "dimensions 仅支持 0（不发送）或 1024（pgvector 兼容）")
 		return
 	}
-	if req.Enabled && (req.BaseURL == "" || req.Model == "") {
+	if req.Enabled && platformSource && (req.ProviderName == "" || req.Model == "") {
+		response.Error(ctx, http.StatusBadRequest, "平台代理模式启用时 provider_name 与 model 必填")
+		return
+	}
+	if req.Enabled && !platformSource && (req.BaseURL == "" || req.Model == "") {
 		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填（模型需输出 1024 维向量）")
 		return
 	}
-	if validateBaseURL != nil && req.Enabled {
+	if validateBaseURL != nil && req.Enabled && !platformSource {
 		if err := validateBaseURL(req.BaseURL); err != nil {
 			response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
 			return
@@ -174,6 +191,11 @@ func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverrid
 			}
 		}
 	}
+	if platformSource {
+		req.APIKey = ""
+		req.Accounts = nil
+		req.BaseURL = ""
+	}
 	// 操作者来自会话：参数中心的变更审计按 user_id 记，谁把向量服务指到外部端点要查得到。
 	// 取不到会话不拦这次写入（装配期自检也要能写），但那条审计会记成系统来路。
 	var actorID uint
@@ -183,13 +205,15 @@ func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverrid
 		}
 	}
 	if err := save(&llm.GlobalEmbeddingOverride{
-		Enabled:    req.Enabled,
-		BaseURL:    req.BaseURL,
-		APIKey:     req.APIKey,
-		Model:      req.Model,
-		Protocol:   req.Protocol,
-		Dimensions: req.Dimensions,
-		Accounts:   req.Accounts,
+		Enabled:      req.Enabled,
+		BaseURL:      req.BaseURL,
+		APIKey:       req.APIKey,
+		Model:        req.Model,
+		Protocol:     req.Protocol,
+		Dimensions:   req.Dimensions,
+		Source:       req.Source,
+		ProviderName: req.ProviderName,
+		Accounts:     req.Accounts,
 	}, actorID); err != nil {
 		response.ErrorFromDB(ctx, err, "保存失败，请稍后重试")
 		return
