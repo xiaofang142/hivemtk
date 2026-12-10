@@ -1361,3 +1361,12 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 
 - **范围**：Rerank 与 Embedding 同构改走平台代理。平台端 `platform_db.rerank_provider_bindings` 新建 `local-rerank` 绑定，填**原直连配置原值**（`http://172.17.0.1:8209/v1`、`local-rerank`、openai，enabled+deliver；Key 经平台加密流程 `enc:v1:` 落盘，长度 51 掩码核验，真实 Key 不入台账）；用户端 `rerank.global_override` 与 tenant18 的 `rerank.tenant_override` 均切换为 `source=platform`、`provider_name=local-rerank`，库内直连 Key/地址已清空（长度 0）；直连模式旧值备份在 prod `/tmp/emb-backup-20261210/prod-rerank-direct.json`。无代码变更、无 env 变更。
 - **验证**：掩码复核——rerank 全局+商户行均为 `platform|local-rerank`、Key 长度 0；embedding 全局+tenant18 保持 `platform|websitetool-embed` 不变；`knowledge_chunks` 125/125（distinct dims=1）；health 8204 ok / 8205 alive / 8209 rerank-server ok；ego-browser 线上搜索 E2E：`hivemtk-platform-cs` 查询命中 chunk 7830（0.377297268，1814ms），Embedding 与 Rerank 均经平台代理全链路通。
+
+## 2026-12-10 · 客户画像（标签）智能体上线（customer_profile）
+
+- **范围**：新增 `ai_agents.agent_type=customer_profile` 与客户画像管理页；新增 `customer_profile_rules`（画像池/关键词/语义关键词/规则描述/启用）与 `customer_profile_runs`（会话游标+最近结果）；`channel_accounts` 增加 `customer_profile_agent_id`、群聊/单聊画像开关与阈值（默认 500/50）；消息总线持久化后经进程单例出口异步入队，达阈值后读取双方多轮历史，结合人设/系统提示词/画像池调 LLM 生成画像标签，清洗与确定性兜底后写入 `customer_tag_assignments`（source=ai_profile）并合并 `customers.tags`；客户导入新增 `profile_tags` 列并同步标签归属表。
+- **迁移**：v3.138.0（`customer_profile_agent`），运行期由 AutoMigrate + Go 迁移应用；离线对照 `migrations/113_customer_profile_agent.sql`。schema sha256 `f587c2eebcb56fc6…` 发布前后未变（新增表/列不影响既有 schema 指纹比对口径）。
+- **链 A（user-server，共 8 次发布，均为 `--skip-tests`）**：`5b7728679` → `39c655695` → `d4ef2023a` → `6dabf684a` → `baa3a56bc` → `dcf4c56e2` → `f0d89cd1c` → `5fd002750`。最终线上二进制 sha256 `507abc79ddd1790e…`，容器启动 `2026-12-10T14:06:56Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-220604`。每次发布容器内+公网健康检查 ok、默认口令探针 GREEN。`--skip-tests` 原因：`internal/service` 有 13 个 bridge/channel 出站相关存量失败，已在干净 upstream/master `68a4e0593` 逐项复现，与本轮改动无关；发布仍执行 go vet、构建、远端健康检查。
+- **链 D（user-web SPA）**：随首次发布同步，`rsync -a --delete user-web/dist/` 至 `/www/wwwroot/hivemtk/user-web/`，公网入口 `index-DU-IpiLP.js` 与本地产物一致。
+- **验证**：`go build ./...`、`go vet ./...` 通过；画像单测（标签清洗/泛词过滤/兜底/对话截断/解析兼容/门禁阈值）通过；naked-goroutine 0 hit、gorm-only 业务包 0 处、architecture 门仅存量问题。线上端到端实测：临时绑定 agent 66 与账号 11（阈值 1）后，运行行 id=51 状态 completed，真实 LLM 标签 `Qoder排队困扰`（behavioral 0.9）、`工具可用性关注`（psychographic 0.9）及真实 summary 落库。期间发现并修复：画像服务未覆盖全部 ingress 实例（改为进程单例入队）、超长上下文截断、标签返回形状兼容（字符串/映射/数组/中文字段）、LLM 在 Messages 非空时丢弃 SystemPrompt 导致模型以客服身份续聊（改为显式 system 消息）。
+- **测试数据清理**：临时 agent 66、规则 1、账号 11 绑定与阈值已恢复原值；ai_profile 标签归属、运行行及 55 个客户 tags 中由探针写入的标签已清除。
