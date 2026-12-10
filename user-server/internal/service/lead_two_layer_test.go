@@ -304,6 +304,88 @@ func TestLeadTwoLayerPipelineDeterministicMergeWithoutExtraLLM(t *testing.T) {
 	}
 }
 
+func TestLeadRecallFallbackSignalCoverage(t *testing.T) {
+	rule := &model.LeadMiningRule{Keywords: model.JSONStrings{"不存在的词"}}
+	cases := []struct {
+		name    string
+		role    string
+		content string
+		want    bool
+	}{
+		{"疑问句", "user", "这个东西多少钱？", true},
+		{"价格数字加货币词", "user", "火锅底料 3000 元起批", true},
+		{"纯数字货币", "user", "这个 200块", true},
+		{"手机号", "user", "联系我 13700000001", true},
+		{"邮箱", "user", "发我邮箱 a.b@example.com", true},
+		{"座机", "user", "电话 010-12345678", true},
+		{"报名动词", "user", "我想报名下期课程", true},
+		{"预约动词", "user", "想约个时间面谈", true},
+		{"找货源", "user", "帮我找货源", true},
+		{"加微信", "user", "加我微信聊", true},
+		{"无信号", "user", "今天天气不错", false},
+		{"闲聊带数字", "user", "第 3 个问题", false},
+		{"助手消息不触发", "assistant", "预算 3000 元，微信联系", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := LeadRecallFallbackEligible(rule, []DetectionMessage{{MessageID: "hub:1", Role: tc.role, Content: tc.content}})
+			if got != tc.want {
+				t.Fatalf("content=%q 触发=%t，want %t", tc.content, got, tc.want)
+			}
+		})
+	}
+	if !LeadRecallFallbackEligible(&model.LeadMiningRule{}, []DetectionMessage{{MessageID: "hub:1", Role: "user", Content: "随便"}}) {
+		t.Fatal("规则未配置任何关键词时必须兜底")
+	}
+}
+
+func TestLeadRecallFallbackRespectsCycleBudget(t *testing.T) {
+	setup := func(t *testing.T) (context.Context, *LeadJudgeContext, *model.MessageHub, *leadTwoLayerVerdictJudge) {
+		t.Helper()
+		ctx, identity, policy, snapshot := leadAnalysisContextFixture(31, true)
+		policy.Rule = &model.LeadMiningRule{Enabled: true, Keywords: model.JSONStrings{"不存在的词"}}
+		for i := range snapshot.Messages {
+			if snapshot.Messages[i].Direction == "inbound" {
+				snapshot.Messages[i].Content = "我想找货源，预算 3000 元"
+			}
+		}
+		scope := &leadHistoryScope{MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: "qq", AccountIDs: []string{"41"}, IsGroup: true}, tenantID: 7, accountID: 91, channelID: 3, sourceRef: "41"}
+		ctx = context.WithValue(ctx, leadHistoryScopeKey{}, scope)
+		jctx, current, err := buildLeadAnalysisContext(ctx, "cycle-fallback", identity, policy, snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx, jctx, current, &leadTwoLayerVerdictJudge{}
+	}
+	t.Run("块数上限", func(t *testing.T) {
+		ctx, jctx, current, judge := setup(t)
+		svc := &Service{judge: judge, twoLayer: true}
+		budget := LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 5, MaxChunks: 2}
+		if _, err := svc.judgeLeadAnalysisContextTwoLayer(ctx, &model.LeadMiningConfig{}, jctx, current, budget); !errors.Is(err, errLeadAnalysisBudgetExhausted) {
+			t.Fatalf("兜底仍须受单周期块数上限约束，实际=%v", err)
+		}
+		if len(judge.calls) != budget.MaxChunks {
+			t.Fatalf("兜底不得超出块数上限调用模型，calls=%d limit=%d", len(judge.calls), budget.MaxChunks)
+		}
+		for _, call := range judge.calls {
+			if leadAnalysisInputBytes(call)+budget.ReserveBytes > budget.MaxInputBytes {
+				t.Fatalf("兜底分块也必须满足输入预算，实际=%d", leadAnalysisInputBytes(call))
+			}
+		}
+	})
+	t.Run("token 上限", func(t *testing.T) {
+		ctx, jctx, current, judge := setup(t)
+		svc := &Service{judge: judge, twoLayer: true}
+		if _, err := svc.judgeLeadAnalysisContextTwoLayer(ctx, &model.LeadMiningConfig{}, jctx, current,
+			LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 5, MaxChunks: 32, MaxTotalTokens: 1}); !errors.Is(err, errLeadAnalysisBudgetExhausted) {
+			t.Fatalf("兜底仍须受单周期 token 上限约束，实际=%v", err)
+		}
+		if len(judge.calls) != 0 {
+			t.Fatalf("token 预算不足时兜底也不得调用模型，calls=%d", len(judge.calls))
+		}
+	})
+}
+
 func TestLeadTwoLayerRecallFallbackLeadBecomesCandidate(t *testing.T) {
 	rule := &model.LeadMiningRule{Keywords: model.JSONStrings{"不存在的词"}}
 	messages := []DetectionMessage{{MessageID: "hub:1", Role: "user", Content: "这个东西多少钱？"}}
