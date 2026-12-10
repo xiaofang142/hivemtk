@@ -31,6 +31,8 @@ const (
 	customerProfileMaxTagRunes  = 20
 	customerProfileMinTagRunes  = 2
 	customerProfileDefaultConf  = 0.6
+	customerProfileMessageRunes = 300
+	customerProfileTotalRunes   = 12000
 )
 
 type customerProfileTag struct {
@@ -40,8 +42,68 @@ type customerProfileTag struct {
 }
 
 type customerProfileJudgement struct {
-	Tags    []customerProfileTag `json:"tags"`
-	Summary string               `json:"summary"`
+	Tags     []customerProfileTag `json:"tags"`
+	Summary  string               `json:"summary"`
+	Fallback bool                 `json:"-"`
+}
+
+func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Tags    json.RawMessage `json:"tags"`
+		Summary string          `json:"summary"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	j.Summary = raw.Summary
+	j.Tags = nil
+	if len(raw.Tags) == 0 {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw.Tags, &items); err != nil {
+		return nil
+	}
+	for _, item := range items {
+		var text string
+		if json.Unmarshal(item, &text) == nil {
+			if strings.TrimSpace(text) != "" {
+				j.Tags = append(j.Tags, customerProfileTag{Tag: text})
+			}
+			continue
+		}
+		var obj struct {
+			Tag        string  `json:"tag"`
+			Name       string  `json:"name"`
+			Label      string  `json:"label"`
+			Category   string  `json:"category"`
+			Type       string  `json:"type"`
+			Confidence float64 `json:"confidence"`
+			Score      float64 `json:"score"`
+		}
+		if json.Unmarshal(item, &obj) != nil {
+			continue
+		}
+		tag := profileFirstNonEmpty(obj.Tag, obj.Name, obj.Label)
+		if tag == "" {
+			continue
+		}
+		confidence := obj.Confidence
+		if confidence <= 0 {
+			confidence = obj.Score
+		}
+		j.Tags = append(j.Tags, customerProfileTag{Tag: tag, Category: profileFirstNonEmpty(obj.Category, obj.Type), Confidence: confidence})
+	}
+	return nil
+}
+
+func profileFirstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 type customerProfileJudgeRequest struct {
@@ -290,8 +352,12 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	now := time.Now()
 	tagsJSON, _ := json.Marshal(tags)
 	summary := ""
+	status := "completed"
 	if judgement != nil {
 		summary = strings.TrimSpace(judgement.Summary)
+		if judgement.Fallback {
+			status = "fallback"
+		}
 	}
 	return s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
@@ -302,7 +368,7 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		AgentID:          agent.ID,
 		LastMessageID:    hub.ID,
 		MessageCount:     int(count),
-		Status:           "completed",
+		Status:           status,
 		Tags:             string(tagsJSON),
 		Summary:          summary,
 		LastRunAt:        &now,
@@ -390,14 +456,13 @@ func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint
 }
 
 func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
-	var b strings.Builder
+	header := ""
 	if hub != nil && hub.IsGroup {
 		if name := strings.TrimSpace(profileExtraString(hub.Extra, "group_name")); name != "" {
-			b.WriteString("群聊名称：" + name + "\n")
+			header = "群聊名称：" + name
 		}
 	}
-	b.WriteString("对话记录：\n")
-	wrote := false
+	lines := make([]string, 0, len(messages))
 	for _, m := range messages {
 		content := strings.TrimSpace(m.Content)
 		if content == "" {
@@ -413,17 +478,44 @@ func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) st
 		if m.Direction != "" && m.Direction != "inbound" {
 			speaker += "（我方）"
 		}
-		b.WriteString(speaker + "：" + content + "\n")
-		wrote = true
+		lines = append(lines, speaker+"："+clipProfileRunes(content, customerProfileMessageRunes))
 	}
-	if !wrote && hub != nil {
+	if len(lines) == 0 && hub != nil {
 		speaker := strings.TrimSpace(hub.SenderName)
 		if speaker == "" {
 			speaker = hub.SenderID
 		}
-		b.WriteString(speaker + "：" + strings.TrimSpace(hub.Content) + "\n")
+		lines = append(lines, speaker+"："+strings.TrimSpace(hub.Content))
 	}
-	return strings.TrimSpace(b.String())
+	lines = trimProfileLines(lines, customerProfileTotalRunes)
+	parts := make([]string, 0, 3)
+	if header != "" {
+		parts = append(parts, header)
+	}
+	parts = append(parts, "对话记录：")
+	parts = append(parts, strings.Join(lines, "\n"))
+	return strings.TrimSpace(strings.Join(parts, "\n"))
+}
+
+func clipProfileRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
+}
+
+func trimProfileLines(lines []string, limit int) []string {
+	total := 0
+	start := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		total += len([]rune(lines[i])) + 1
+		if total > limit {
+			start = i + 1
+			break
+		}
+	}
+	return lines[start:]
 }
 
 func roleLabel(role string) string {
@@ -441,7 +533,9 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	systemPrompt := buildProfileSystemPrompt(agent, rule, customer, hub)
 	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
 	if err != nil {
-		return nil, nil, err
+		logger.Warnf("[customer-profile] LLM 判定失败，使用确定性兜底: %v", err)
+		tags := fallbackProfileTags(transcript, rule, customer, hub)
+		return &customerProfileJudgement{Tags: tags, Fallback: true}, tags, nil
 	}
 	if judgement == nil {
 		judgement = &customerProfileJudgement{}
@@ -457,9 +551,7 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	}
 	if len(tags) == 0 {
 		tags = fallbackProfileTags(transcript, rule, customer, hub)
-	}
-	if judgement == nil {
-		judgement = &customerProfileJudgement{}
+		judgement.Fallback = true
 	}
 	judgement.Tags = tags
 	return judgement, tags, nil
