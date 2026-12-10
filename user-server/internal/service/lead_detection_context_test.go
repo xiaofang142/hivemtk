@@ -113,6 +113,21 @@ func TestValidateDetectionEvidenceIDsRejectsHallucination(t *testing.T) {
 	}
 }
 
+func TestLeadLLMDetectHitKeepsEmptyEvidenceInsteadOfFabricating(t *testing.T) {
+	allowed := map[string]struct{}{"hub:1": {}}
+	fabricated := leadLLMDetectHit(leadLLMDetectResult{IsLead: true, Score: 70, EvidenceMessageIDs: []string{"hub:999"}}, allowed)
+	if len(fabricated.EvidenceMessageIDs) != 0 {
+		t.Fatalf("无有效 ID 时不得回退整批消息, got %v", fabricated.EvidenceMessageIDs)
+	}
+	if fabricated.Payload["evidence_note"] == nil {
+		t.Fatalf("无有效 ID 时必须在载荷写明原因, payload=%v", fabricated.Payload)
+	}
+	valid := leadLLMDetectHit(leadLLMDetectResult{IsLead: true, Score: 70, EvidenceMessageIDs: []string{"hub:1", "hub:999"}}, allowed)
+	if len(valid.EvidenceMessageIDs) != 1 || valid.EvidenceMessageIDs[0] != "hub:1" || valid.Payload["evidence_note"] != nil {
+		t.Fatalf("有效 ID 必须保留且不写缺证据原因, got %v payload=%v", valid.EvidenceMessageIDs, valid.Payload)
+	}
+}
+
 func TestLeadDetectionKeyPathUsesResolvedText(t *testing.T) {
 	rule := &model.LeadMiningRule{Keywords: model.JSONStrings{"A 产品"}}
 	in := DetectionInput{

@@ -94,9 +94,19 @@ func (d *LeadLLMDetector) Detect(ctx context.Context, in DetectionInput) Detecti
 		return hit
 	}
 
+	judged := leadLLMDetectHit(result, allowedIDs)
+	for key, value := range judged.Payload {
+		hit.Payload[key] = value
+	}
+	hit.EvidenceMessageIDs = judged.EvidenceMessageIDs
+	return hit
+}
+
+func leadLLMDetectHit(result leadLLMDetectResult, allowedIDs map[string]struct{}) DetectionHit {
+	hit := DetectionHit{Type: "llm", Complete: true, Payload: model.JSONPayload{}}
 	ids := model.JSONStrings(validateDetectionEvidenceIDs(result.EvidenceMessageIDs, allowedIDs))
 	if len(ids) == 0 {
-		ids = allIDs
+		hit.Payload["evidence_note"] = "模型未返回可验证的证据消息ID，保留空证据"
 	}
 	hit.EvidenceMessageIDs = ids
 	hit.Payload["is_lead"] = result.IsLead
