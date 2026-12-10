@@ -48,6 +48,12 @@ type customerProfileJudgement struct {
 }
 
 func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if strings.HasPrefix(trimmed, "[") {
+		j.Summary = ""
+		j.Tags = profileTagsFromRaw(json.RawMessage(trimmed))
+		return nil
+	}
 	var raw struct {
 		Tags    json.RawMessage `json:"tags"`
 		Summary string          `json:"summary"`
@@ -56,19 +62,24 @@ func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	j.Summary = raw.Summary
-	j.Tags = nil
-	if len(raw.Tags) == 0 {
+	j.Tags = profileTagsFromRaw(raw.Tags)
+	return nil
+}
+
+func profileTagsFromRaw(raw json.RawMessage) []customerProfileTag {
+	if len(raw) == 0 {
 		return nil
 	}
 	var items []json.RawMessage
-	if err := json.Unmarshal(raw.Tags, &items); err != nil {
+	if json.Unmarshal(raw, &items) != nil {
 		return nil
 	}
+	tags := make([]customerProfileTag, 0, len(items))
 	for _, item := range items {
 		var text string
 		if json.Unmarshal(item, &text) == nil {
 			if strings.TrimSpace(text) != "" {
-				j.Tags = append(j.Tags, customerProfileTag{Tag: text})
+				tags = append(tags, customerProfileTag{Tag: text})
 			}
 			continue
 		}
@@ -92,9 +103,9 @@ func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
 		if confidence <= 0 {
 			confidence = obj.Score
 		}
-		j.Tags = append(j.Tags, customerProfileTag{Tag: tag, Category: profileFirstNonEmpty(obj.Category, obj.Type), Confidence: confidence})
+		tags = append(tags, customerProfileTag{Tag: tag, Category: profileFirstNonEmpty(obj.Category, obj.Type), Confidence: confidence})
 	}
-	return nil
+	return tags
 }
 
 func profileFirstNonEmpty(values ...string) string {

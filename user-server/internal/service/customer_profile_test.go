@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -229,5 +230,50 @@ func TestAccountMessageGate_ProfilePolicy(t *testing.T) {
 	account.CustomerProfileAgentID = nil
 	if decision, _ := gate.Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"}, AccountMessageProfile); decision.Enabled {
 		t.Fatal("profile module must stay disabled without an agent binding")
+	}
+}
+
+func TestCustomerProfileJudgementUnmarshal(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		tags    []string
+		summary string
+	}{
+		{
+			name:    "object with object tags",
+			raw:     `{"tags":[{"tag":"关注价格","category":"behavioral","confidence":0.8}],"summary":"价格敏感"}`,
+			tags:    []string{"关注价格"},
+			summary: "价格敏感",
+		},
+		{
+			name: "object with string tags and aliases",
+			raw:  `{"tags":["售后关注",{"name":"购买意向","type":"transactional","score":0.7}]}`,
+			tags: []string{"售后关注", "购买意向"},
+		},
+		{
+			name: "top level array",
+			raw:  `[{"label":"需求紧迫","confidence":0.6},"关注竞品"]`,
+			tags: []string{"需求紧迫", "关注竞品"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got customerProfileJudgement
+			if err := json.Unmarshal([]byte(tc.raw), &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if got.Summary != tc.summary {
+				t.Fatalf("summary = %q, want %q", got.Summary, tc.summary)
+			}
+			if len(got.Tags) != len(tc.tags) {
+				t.Fatalf("tags = %#v, want %v", got.Tags, tc.tags)
+			}
+			for i, tag := range got.Tags {
+				if tag.Tag != tc.tags[i] {
+					t.Fatalf("tag[%d] = %q, want %q", i, tag.Tag, tc.tags[i])
+				}
+			}
+		})
 	}
 }
