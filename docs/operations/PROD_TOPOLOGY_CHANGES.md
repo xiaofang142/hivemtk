@@ -1316,3 +1316,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **范围**：线索判定 8 项改进（归并聚合保留两侧末条并给根分下限、评分锚点与缺分拒绝、分块/token 上限、背景窗口随阈值、归档 Tags 读冻结快照、空证据保留、证据子分、分块预算用例）；同日此前已发布：`/channels/manage` 渠道控制面板（版本类型唯一控制）、安装/开户上报、QQ 被动回复锚点回查。
 - **链 A（user-server）**：代码 `952456c97`（12 个 user-server 提交）；线上二进制 sha256 `c3ebabef308303da…`；容器启动 `2026-12-10T02:29:36Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-102801`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN；`deploy/.api-deploy-state.json` 已更新。
 - **配置**：服务器 `.env` 追加 `LEAD_LLM_DETECT_TIMEOUT_MS=60000`；渠道账号群线索阈值 3、私聊 2；`intent_recognize`/`low_cost` 路由主供 `tokenrouter-free-primary`（deepseek 备用）。
+
+## 2026-12-10 · 商户级 Embedding/Rerank 对齐 LLM（已发布，链 A）
+
+- **提交**：`5e33bcb84`（llm 商户配置缝与构建器）/`59f2d759b`（装配、种子、接口）/`2f5728ae1`（知识库解析与检索接入），已合入 master 并 push `gitee-upstream` + `upstream`。
+- **范围**：新增租户级商户自配参数 `embedding.tenant_override`、`rerank.tenant_override`（与 `global_override` 同 JSON 形状），优先级 per-KB（`rag_products` 的 `emb_*`/`rerank_*`）> `tenant_override` > 平台 `global_override` > `config.yaml`；新增专用掩码接口 `GET/PUT /api/llm/embedding-config/tenant` 与 `GET/PUT /api/llm/rerank-config/tenant`（AdminAuth，仅 SaaS 多租户模式，非默认租户配置期+运行时 egress 守卫，经接口写入加密 `enc:v1:` 落盘）；种子默认 `enabled=false`；平台 `global_override` 未改动；无任何 env 变更（`.env-example` 不变）。
+- **链 A（user-server）**：代码 `2f5728ae1`（3 个提交），线上二进制 sha256 `f10db94897ea8d9f…`，容器启动 `2026-12-10T05:41:05Z`，回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-133957`、schema sha256 `f587c2eebcb56fc6…`，容器内 + 公网 `/api/health` OK、默认口令探针 GREEN。
+- **验证**：本地端到端（多租户模式下租户2 回环地址配置期 400、错 Key 重建运行时 403 invalid token 证明走商户配置、正确 Key 重建 200 + 搜索命中、rerank 回环租户1 可用且日志证实调用、测试行已清零）；定向测试全绿；architecture 门与 master 存量红一致（L2 路由内联 handler + AUD-05 err.Error 回显 ×10 均在既有未触文件，本分支零新增）。线上核验：两条 `tenant_override` 种子已于启动时自动建立（`enabled=false`），`global_override` 未变（`https://embed.websitetool.cn/v1` / `bge-large-zh-v1.5` / 单账号，Key 不记录），`knowledge_chunks` 125/125，线上无测试租户行。
