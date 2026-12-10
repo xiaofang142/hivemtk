@@ -82,7 +82,7 @@ func TestLeadAnalysisBudget_EveryReceiptBackgroundAndInterveningMessage(t *testi
 		}
 		return []model.LeadMiningHit{{Type: "llm", Complete: true, EvidenceMessageIDs: ids}}, nil
 	}
-	budget := LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 9}
+	budget := LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 9, MaxChunks: 32}
 	result, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, budget)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestLeadAnalysisBudget_UnicodeOversizedMessageHasExplicitCompleteFragments(
 		}
 		return []model.LeadMiningHit{{Type: "llm", Complete: true}}, nil
 	}
-	if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 8}); err != nil {
+	if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 8, MaxChunks: 128, MaxTotalTokens: 1 << 30}); err != nil {
 		t.Fatal(err)
 	}
 	if fragments.String() != payload.Text {
@@ -386,7 +386,7 @@ func TestLeadAnalysisBudget_ChangedChunkCoverageChangesIdempotency(t *testing.T)
 	keys := []string{}
 	for _, maxMessages := range []int{7, 3} {
 		svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 31)
-		if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: maxMessages}); err != nil {
+		if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: maxMessages, MaxChunks: 32}); err != nil {
 			t.Fatal(err)
 		}
 		request := leadJudgeDispatchRequest(judge.calls[0], leadJudgeMessagesWithEvidence(judge.calls[0]))
@@ -482,7 +482,7 @@ func TestLeadAnalysisBudget_PlainJudgeRunsPinnedReactBeforeJudgement(t *testing.
 
 func TestLeadAnalysisBudget_HierarchyCarriesEveryLeafExactlyOnce(t *testing.T) {
 	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 137)
-	if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 9}); err != nil {
+	if _, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 9, MaxChunks: 32}); err != nil {
 		t.Fatal(err)
 	}
 	coverage := make(map[string]map[string]bool)
@@ -602,6 +602,48 @@ func TestLeadAnalysisBudget_PlainJudgeConfigurationMustFitWithoutTruncation(t *t
 	config := &model.LeadMiningConfig{Requirement: strings.Repeat("冻结的完整配置", 10000)}
 	if result, err := svc.judgeLeadAnalysisContext(ctx, config, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000}); err == nil || result != nil || len(plain.history) != 0 {
 		t.Fatal("普通Judge的固定配置也必须进入显式预算，不能交给下游裁剪")
+	}
+}
+
+func TestLeadAnalysisBudget_ChunkCapStopsBeforeLeaseExhaustion(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 31)
+	_, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current,
+		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3, MaxChunks: 4})
+	if !errors.Is(err, errLeadAnalysisBudgetExhausted) {
+		t.Fatalf("超过单周期块数上限必须按预算耗尽收口，实际=%v", err)
+	}
+	if len(judge.calls) != 4 || len(jctx.Hits) != 0 {
+		t.Fatalf("块数上限必须精确阻断后续模型调用且不发布部分证据，calls=%d hits=%d", len(judge.calls), len(jctx.Hits))
+	}
+}
+
+func TestLeadAnalysisBudget_TotalTokenCapStopsBeforeLeaseExhaustion(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 31)
+	_, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current,
+		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3, MaxChunks: 32, MaxTotalTokens: 1})
+	if !errors.Is(err, errLeadAnalysisBudgetExhausted) {
+		t.Fatalf("超过单周期 token 预算必须按预算耗尽收口，实际=%v", err)
+	}
+	if len(judge.calls) != 0 || len(jctx.Hits) != 0 {
+		t.Fatalf("token 预算不足时不得调用模型，calls=%d", len(judge.calls))
+	}
+}
+
+func TestLeadAnalysisBudget_CancellationAfterChunkStopsFurtherCalls(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 31)
+	runCtx, cancel := context.WithCancel(ctx)
+	calls := 0
+	judge.judge = func(_ int, _ *LeadJudgeContext) (*LeadJudgement, error) {
+		calls++
+		cancel()
+		return &LeadJudgement{IntentScore: 10, Reason: "已取消"}, nil
+	}
+	if _, err := svc.judgeLeadAnalysisContext(runCtx, &model.LeadMiningConfig{}, jctx, current,
+		LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 3, MaxChunks: 32}); err == nil {
+		t.Fatal("取消后必须停止")
+	}
+	if calls != 1 {
+		t.Fatalf("取消后不得继续下一块，实际调用=%d", calls)
 	}
 }
 

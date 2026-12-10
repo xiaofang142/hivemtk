@@ -14,6 +14,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	textutil "hivemtk-user/internal/pkg/utils/text"
 	"hivemtk-user/internal/repository"
 )
 
@@ -21,10 +22,19 @@ import (
 // 上游 LLM 限流/5xx/网络中断。周期层据此 release 并延迟重试，不把消息判死。
 var errLeadAnalysisUpstreamRetryable = errors.New("lead analysis upstream temporarily unavailable")
 
+var errLeadAnalysisBudgetExhausted = errors.New("lead analysis chunk budget exhausted")
+
+const (
+	leadAnalysisDefaultMaxChunks = 8
+	leadAnalysisDefaultMaxTokens = 120000
+)
+
 type LeadAnalysisBudget struct {
-	MaxInputBytes int
-	ReserveBytes  int
-	MaxMessages   int
+	MaxInputBytes  int
+	ReserveBytes   int
+	MaxMessages    int
+	MaxChunks      int
+	MaxTotalTokens int
 }
 
 type leadAnalysisCoverage struct {
@@ -81,11 +91,20 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 	coverage := make([]leadAnalysisCoverage, 0, len(chunks))
 	allHits := []model.LeadMiningHit{}
 	allReactEvidence := []string{}
+	usedTokens := 0
 	makeChunk := leadAnalysisChunker(jctx)
 	for _, chunk := range chunks {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if len(nodes) >= budget.MaxChunks {
+			return nil, fmt.Errorf("%w: completed_chunks=%d total_chunks=%d", errLeadAnalysisBudgetExhausted, len(nodes), len(chunks))
+		}
+		chunkTokens := leadAnalysisInputTokens(chunk)
+		if usedTokens+chunkTokens > budget.MaxTotalTokens {
+			return nil, fmt.Errorf("%w: used_tokens=%d chunk_tokens=%d limit=%d completed_chunks=%d", errLeadAnalysisBudgetExhausted, usedTokens, chunkTokens, budget.MaxTotalTokens, len(nodes))
+		}
+		usedTokens += chunkTokens
 		chunk.Hits, err = detect(ctx, DetectionInput{Rule: chunk.Rule, Messages: chunk.Messages, JudgementID: jctx.JudgementID, Scope: chunk.Scope, ContextView: chunk.ContextView})
 		if err != nil {
 			return nil, fmt.Errorf("lead analysis chunk %s detection: %w", chunk.JudgementID, err)
@@ -95,6 +114,9 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 		}
 		judgement, err := s.judgeLeadAnalysisChunk(ctx, config, chunk, scope, budget)
 		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		entry := leadAnalysisCoverage{ChunkID: chunk.JudgementID}
@@ -142,8 +164,16 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 			merged.Hits = []model.LeadMiningHit{{Type: "chunk_judgement", Complete: true,
 				EvidenceMessageIDs: evidenceIDs,
 				Payload:            model.JSONPayload{"coverage_count": count, "coverage_digest": digest, "children": []string{pair[0].ID, pair[1].ID}}}}
+			mergeTokens := leadAnalysisInputTokens(merged)
+			if usedTokens+mergeTokens > budget.MaxTotalTokens {
+				return nil, fmt.Errorf("%w: used_tokens=%d merge_tokens=%d limit=%d completed_chunks=%d", errLeadAnalysisBudgetExhausted, usedTokens, mergeTokens, budget.MaxTotalTokens, len(coverage))
+			}
+			usedTokens += mergeTokens
 			judgement, err := s.judgeLeadAnalysisChunk(ctx, config, merged, scope, budget)
 			if err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			if floor := max(pair[0].Judgement.IntentScore, pair[1].Judgement.IntentScore); judgement.IntentScore < floor {
@@ -199,6 +229,36 @@ func leadAnalysisInputBytes(jctx *LeadJudgeContext) int {
 	return max(judgeBytes, max(detectBytes, reactBytes))
 }
 
+func leadAnalysisInputTokens(jctx *LeadJudgeContext) int {
+	if jctx == nil {
+		return 0
+	}
+	messageTokens := 0
+	task := LeadReactTask{IsGroup: jctx.IsGroup, GroupID: jctx.GroupID}
+	if jctx.Rule != nil {
+		task.RuleDescription, task.Keywords, task.SemanticKeywords = jctx.Rule.SystemDescription, jctx.Rule.Keywords, jctx.Rule.SemanticKeywords
+	}
+	if jctx.Conversation != nil {
+		task.RuleDescription += "\n【已分析分块的推断摘要】" + jctx.Conversation.Summary
+	}
+	if jctx.ContextView != nil {
+		task.CurrentMessage = jctx.ContextView.Current.Content
+	}
+	for _, message := range jctx.Messages {
+		messageTokens += textutil.EstimateTokens(message.Content) + textutil.EstimateTokens(message.MessageID) +
+			textutil.EstimateTokens(message.SenderID) + 20
+		task.Messages = append(task.Messages, LeadReactTaskMessage{MessageID: message.MessageID, Role: message.Role, SenderID: message.SenderID, Content: message.Content})
+	}
+	for _, hit := range jctx.Hits {
+		task.Hits = append(task.Hits, LeadReactTaskHit{Type: hit.Type, Complete: hit.Complete, Degraded: hit.Degraded, Reason: hit.Reason, EvidenceMessageIDs: hit.EvidenceMessageIDs})
+	}
+	contextTokens := textutil.EstimateTokens(BuildIntentContextBlock(jctx.ContextView))
+	judgeTokens := 2*textutil.EstimateTokens(buildLeadJudgeSystemPrompt(jctx)) + messageTokens
+	detectTokens := textutil.EstimateTokens(buildLeadLLMDetectPrompt(jctx.Rule)) + messageTokens + contextTokens
+	reactTokens := textutil.EstimateTokens(buildLeadReactSystemPrompt(task, nil)) + contextTokens
+	return max(judgeTokens, max(detectTokens, reactTokens))
+}
+
 func (b LeadAnalysisBudget) normalized() (LeadAnalysisBudget, error) {
 	if b.MaxInputBytes == 0 {
 		b.MaxInputBytes = 64 * 1024
@@ -209,7 +269,13 @@ func (b LeadAnalysisBudget) normalized() (LeadAnalysisBudget, error) {
 	if b.MaxMessages == 0 {
 		b.MaxMessages = 20
 	}
-	if b.MaxInputBytes < 1 || b.ReserveBytes < 0 || b.ReserveBytes >= b.MaxInputBytes || b.MaxMessages < 1 {
+	if b.MaxChunks == 0 {
+		b.MaxChunks = leadAnalysisDefaultMaxChunks
+	}
+	if b.MaxTotalTokens == 0 {
+		b.MaxTotalTokens = leadAnalysisDefaultMaxTokens
+	}
+	if b.MaxInputBytes < 1 || b.ReserveBytes < 0 || b.ReserveBytes >= b.MaxInputBytes || b.MaxMessages < 1 || b.MaxChunks < 1 || b.MaxTotalTokens < 1 {
 		return b, fmt.Errorf("invalid frozen lead analysis input budget")
 	}
 	return b, nil
