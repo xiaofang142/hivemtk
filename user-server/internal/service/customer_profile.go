@@ -1,0 +1,680 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
+	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
+)
+
+const (
+	customerProfileWorkers      = 2
+	customerProfileQueueSize    = 1024
+	customerProfileHistoryLimit = 80
+	customerProfileRetryBackoff = 5 * time.Minute
+	customerProfileSource       = "ai_profile"
+	customerProfileMaxTagRunes  = 20
+	customerProfileMinTagRunes  = 2
+	customerProfileDefaultConf  = 0.6
+)
+
+type customerProfileTag struct {
+	Tag        string  `json:"tag"`
+	Category   string  `json:"category"`
+	Confidence float64 `json:"confidence"`
+}
+
+type customerProfileJudgement struct {
+	Tags    []customerProfileTag `json:"tags"`
+	Summary string               `json:"summary"`
+}
+
+type customerProfileJudgeRequest struct {
+	AgentID      uint
+	SystemPrompt string
+	Transcript   string
+	Retry        bool
+}
+
+type customerProfileJudge interface {
+	Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error)
+}
+
+type dispatcherCustomerProfileJudge struct{}
+
+func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	dispatcher := llm.GetGlobalDispatcher()
+	if dispatcher == nil {
+		return nil, errors.New("llm dispatcher 未初始化")
+	}
+	var out customerProfileJudgement
+	dispatchReq := llm.DispatchRequest{
+		Scenario:     llm.ScenarioLowCost,
+		SystemPrompt: req.SystemPrompt,
+		Messages:     []llm.ChatMessage{{Role: "user", Content: req.Transcript}},
+		MaxTokens:    1024,
+		Temperature:  0.3,
+		AgentID:      strconv.FormatUint(uint64(req.AgentID), 10),
+	}
+	if _, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+type CustomerProfileService struct {
+	queue          chan *model.MessageHub
+	workers        int
+	gate           *AccountMessageGate
+	hubRepo        *repository.MessageHubRepository
+	runRepo        repository.CustomerProfileRunRepository
+	custRepo       repository.CustomerRepository
+	agentRepo      *repository.AIAgentRepository
+	ruleRepo       repository.CustomerProfileRuleRepository
+	assignmentRepo repository.CustomerTagAssignmentRepository
+	history        *MessageHistoryReader
+	judge          customerProfileJudge
+	locks          sync.Map
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
+}
+
+func NewCustomerProfileService() *CustomerProfileService {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &CustomerProfileService{
+		queue:          make(chan *model.MessageHub, customerProfileQueueSize),
+		workers:        customerProfileWorkers,
+		gate:           NewAccountMessageGate(),
+		hubRepo:        repository.NewMessageHubRepository(),
+		runRepo:        repository.NewCustomerProfileRunRepository(),
+		custRepo:       repository.NewCustomerRepository(),
+		agentRepo:      repository.NewAIAgentRepository(),
+		ruleRepo:       repository.NewCustomerProfileRuleRepository(),
+		assignmentRepo: repository.NewCustomerTagAssignmentRepository(),
+		history:        NewMessageHistoryReader(repository.NewMessageHubRepository(), repository.NewSessionMessageRepository()),
+		judge:          &dispatcherCustomerProfileJudge{},
+		cancel:         cancel,
+	}
+	if os.Getenv("CUSTOMER_PROFILE_DISABLED") == "1" {
+		logger.Warnf("[customer-profile] CUSTOMER_PROFILE_DISABLED 已设置，画像 worker 不启动")
+		return s
+	}
+	for i := 0; i < s.workers; i++ {
+		s.wg.Add(1)
+		utils.SafeGo(ctx, "customer-profile.worker", s.worker)
+	}
+	logger.Infof("[customer-profile] 服务已启动，worker=%d queue=%d", s.workers, customerProfileQueueSize)
+	return s
+}
+
+func (s *CustomerProfileService) Stop() {
+	if s == nil {
+		return
+	}
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
+	if s == nil || hub == nil || hub.ID == 0 || hub.TenantID == 0 {
+		return
+	}
+	if hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) {
+		return
+	}
+	select {
+	case s.queue <- &model.MessageHub{ID: hub.ID}:
+	default:
+		logger.Warnf("[customer-profile] 队列已满，丢弃消息 id=%d", hub.ID)
+	}
+}
+
+func (s *CustomerProfileService) worker(ctx context.Context) {
+	defer s.wg.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case queued := <-s.queue:
+			if queued == nil {
+				continue
+			}
+			s.handleQueued(ctx, queued)
+		}
+	}
+}
+
+func (s *CustomerProfileService) handleQueued(ctx context.Context, queued *model.MessageHub) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Errorf("[customer-profile] worker panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	hub, err := s.hubRepo.GetByID(tenant.WithSystemScope(ctx), queued.ID)
+	if err != nil || hub == nil {
+		return
+	}
+	if err := s.process(tenant.OnlyTenant(ctx, hub.TenantID), hub); err != nil {
+		logger.Warnf("[customer-profile] 处理消息 id=%d 失败: %v", hub.ID, err)
+	}
+}
+
+func (s *CustomerProfileService) conversationLock(key string) (func(), bool) {
+	value, _ := s.locks.LoadOrStore(key, &sync.Mutex{})
+	mu := value.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, false
+	}
+	return mu.Unlock, true
+}
+
+func (s *CustomerProfileService) process(ctx context.Context, hub *model.MessageHub) error {
+	if s == nil || hub == nil || hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) {
+		return nil
+	}
+	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
+	decision, err := s.gate.Decide(ctx, scope, AccountMessageProfile)
+	if err != nil {
+		return err
+	}
+	if !decision.Enabled || decision.Account == nil {
+		return nil
+	}
+	conversationID := hub.ConversationID
+	if hub.IsGroup {
+		conversationID = hub.GroupID
+		if conversationID == "" {
+			conversationID = hub.ConversationID
+		}
+	}
+	if conversationID == "" {
+		conversationID = "sender:" + hub.SenderID
+	}
+	unlock, ok := s.conversationLock(fmt.Sprintf("%d:%s", decision.Account.ID, conversationID))
+	if !ok {
+		return nil
+	}
+	defer unlock()
+
+	run, err := s.runRepo.GetByConversation(ctx, decision.Account.ID, conversationID)
+	if err != nil {
+		return err
+	}
+	if run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
+		return nil
+	}
+	afterID := uint(0)
+	if run != nil {
+		afterID = run.LastMessageID
+	}
+	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
+	count, err := s.hubRepo.CountSince(ctx, historyScope, conversationID, afterID)
+	if err != nil {
+		return err
+	}
+	if count < int64(decision.Threshold) {
+		return nil
+	}
+
+	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
+	if err != nil {
+		return err
+	}
+	if agent == nil || !strings.EqualFold(agent.AgentType, string(model.AgentTypeCustomerProfile)) || agent.Status != 1 {
+		return nil
+	}
+	rule, err := s.ruleRepo.GetByScope(ctx, "agent", agent.ID)
+	if err != nil {
+		return err
+	}
+	if rule != nil && !rule.Enabled {
+		return nil
+	}
+
+	tid, _ := tenant.FromContext(ctx)
+	customer, err := s.resolveProfileCustomer(ctx, tid, hub)
+	if err != nil {
+		return err
+	}
+	transcript, err := s.profileTranscript(ctx, tid, hub)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(transcript) == "" {
+		return nil
+	}
+
+	judgement, tags, err := s.judgeWithFallback(ctx, agent, rule, customer, hub, transcript)
+	if err != nil {
+		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		return err
+	}
+	if err := s.persistTags(ctx, customer, tags); err != nil {
+		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
+		return err
+	}
+	now := time.Now()
+	tagsJSON, _ := json.Marshal(tags)
+	summary := ""
+	if judgement != nil {
+		summary = strings.TrimSpace(judgement.Summary)
+	}
+	return s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
+		ChannelAccountID: decision.Account.ID,
+		ConversationID:   conversationID,
+		Platform:         hub.Platform,
+		IsGroup:          hub.IsGroup,
+		CustomerID:       customer.ID,
+		AgentID:          agent.ID,
+		LastMessageID:    hub.ID,
+		MessageCount:     int(count),
+		Status:           "completed",
+		Tags:             string(tagsJSON),
+		Summary:          summary,
+		LastRunAt:        &now,
+	})
+}
+
+func (s *CustomerProfileService) recordRunFailure(ctx context.Context, accountID uint, conversationID string, hub *model.MessageHub, customer *model.Customer, agent *model.AIAgent, lastMessageID uint, count int, cause error) {
+	if s.runRepo == nil || hub == nil {
+		return
+	}
+	now := time.Now()
+	run := &model.CustomerProfileRun{
+		ChannelAccountID: accountID,
+		ConversationID:   conversationID,
+		Platform:         hub.Platform,
+		IsGroup:          hub.IsGroup,
+		AgentID:          agent.ID,
+		LastMessageID:    lastMessageID,
+		MessageCount:     count,
+		Status:           "failed",
+		Error:            cause.Error(),
+		LastRunAt:        &now,
+	}
+	if customer != nil {
+		run.CustomerID = customer.ID
+	}
+	if err := s.runRepo.Upsert(ctx, run); err != nil {
+		logger.Warnf("[customer-profile] 记录失败状态失败: %v", err)
+	}
+}
+
+func (s *CustomerProfileService) resolveProfileCustomer(ctx context.Context, tid uint, hub *model.MessageHub) (*model.Customer, error) {
+	unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, hub.SenderID)
+	if strings.TrimSpace(unifiedID) == "" {
+		return nil, errors.New("客户身份不可识别")
+	}
+	customer, err := s.custRepo.GetByUnifiedID(ctx, unifiedID)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		return customer, nil
+	}
+	name := strings.TrimSpace(hub.SenderName)
+	if name == "" {
+		name = hub.SenderID
+	}
+	customer = &model.Customer{
+		TenantID:             tid,
+		Name:                 name,
+		UnifiedID:            unifiedID,
+		SourceChannel:        hub.Platform,
+		SourceAccountID:      hub.AccountID,
+		SourceConversationID: hub.ConversationID,
+		SourceMessageID:      hub.MsgID,
+	}
+	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
+	if err := s.custRepo.Create(ctx, customer); err != nil {
+		return nil, err
+	}
+	return customer, nil
+}
+
+func (s *CustomerProfileService) profileTranscript(ctx context.Context, tid uint, hub *model.MessageHub) (string, error) {
+	q := MessageHistoryQuery{
+		TenantID:   tid,
+		Platform:   hub.Platform,
+		AccountIDs: []string{hub.AccountID},
+		IsGroup:    hub.IsGroup,
+		Limit:      customerProfileHistoryLimit,
+	}
+	switch {
+	case hub.IsGroup:
+		q.GroupID = hub.GroupID
+	case hub.ConversationID != "":
+		q.ConversationID = hub.ConversationID
+	default:
+		q.StablePeerID = hub.SenderID
+	}
+	messages, err := s.history.List(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	return buildProfileTranscript(messages, hub), nil
+}
+
+func buildProfileTranscript(messages []HistoryMessage, hub *model.MessageHub) string {
+	var b strings.Builder
+	if hub != nil && hub.IsGroup {
+		if name := strings.TrimSpace(profileExtraString(hub.Extra, "group_name")); name != "" {
+			b.WriteString("群聊名称：" + name + "\n")
+		}
+	}
+	b.WriteString("对话记录：\n")
+	wrote := false
+	for _, m := range messages {
+		content := strings.TrimSpace(m.Content)
+		if content == "" {
+			continue
+		}
+		speaker := strings.TrimSpace(m.SenderName)
+		if speaker == "" {
+			speaker = strings.TrimSpace(m.SenderID)
+		}
+		if speaker == "" {
+			speaker = roleLabel(m.Role)
+		}
+		if m.Direction != "" && m.Direction != "inbound" {
+			speaker += "（我方）"
+		}
+		b.WriteString(speaker + "：" + content + "\n")
+		wrote = true
+	}
+	if !wrote && hub != nil {
+		speaker := strings.TrimSpace(hub.SenderName)
+		if speaker == "" {
+			speaker = hub.SenderID
+		}
+		b.WriteString(speaker + "：" + strings.TrimSpace(hub.Content) + "\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func roleLabel(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "assistant":
+		return "我方"
+	case "user":
+		return "客户"
+	default:
+		return "参与者"
+	}
+}
+
+func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *model.AIAgent, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub, transcript string) (*customerProfileJudgement, []customerProfileTag, error) {
+	systemPrompt := buildProfileSystemPrompt(agent, rule, customer, hub)
+	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
+	if err != nil {
+		return nil, nil, err
+	}
+	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
+	if len(tags) == 0 {
+		retryPrompt := systemPrompt + "\n上一次没有产出任何标签。这一次必须输出至少一个基于对话原话的具体标签，不得为空。"
+		retried, retryErr := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: retryPrompt, Transcript: transcript, Retry: true})
+		if retryErr == nil && retried != nil {
+			judgement = retried
+			tags = sanitizeProfileTags(retried.Tags, customer, hub)
+		}
+	}
+	if len(tags) == 0 {
+		tags = fallbackProfileTags(transcript, rule, customer, hub)
+	}
+	if judgement == nil {
+		judgement = &customerProfileJudgement{}
+	}
+	judgement.Tags = tags
+	return judgement, tags, nil
+}
+
+func buildProfileSystemPrompt(agent *model.AIAgent, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub) string {
+	var b strings.Builder
+	name := "客户画像智能体"
+	if agent != nil && strings.TrimSpace(agent.Name) != "" {
+		name = strings.TrimSpace(agent.Name)
+	}
+	b.WriteString("你是「" + name + "」，负责从双方对话中提取客户画像标签。\n")
+	if agent != nil {
+		if p := strings.TrimSpace(agent.Persona); p != "" {
+			b.WriteString("人设：\n" + p + "\n")
+		}
+		if p := strings.TrimSpace(agent.SystemPrompt); p != "" {
+			b.WriteString("系统提示词：\n" + p + "\n")
+		}
+	}
+	if rule != nil {
+		if d := strings.TrimSpace(rule.SystemDescription); d != "" {
+			b.WriteString("规则说明：\n" + d + "\n")
+		}
+		if len(rule.TagPool) > 0 {
+			b.WriteString("画像标签池（优先复用，也允许基于原话新增更具体的标签）：\n- " + strings.Join(rule.TagPool, "\n- ") + "\n")
+		}
+		if len(rule.Keywords) > 0 {
+			b.WriteString("重点关注关键词：" + strings.Join(rule.Keywords, "、") + "\n")
+		}
+		if len(rule.SemanticKeywords) > 0 {
+			b.WriteString("语义关注方向：" + strings.Join(rule.SemanticKeywords, "、") + "\n")
+		}
+	}
+	if hub != nil && hub.IsGroup {
+		b.WriteString("当前是群聊场景，画像对象是发言人")
+		if customer != nil && strings.TrimSpace(customer.Name) != "" {
+			b.WriteString("「" + customer.Name + "」")
+		}
+		b.WriteString("；只依据该发言人自己的表达与可观察行为打标，不要把他人的特征算到他头上。\n")
+	}
+	b.WriteString("判定要求：\n")
+	b.WriteString("1. 只依据对话原话与可观察行为，不臆测收入、健康、宗教、政治倾向等敏感属性。\n")
+	b.WriteString("2. 标签必须是 2-20 字的短词，具体、可复用；禁止「客户」「用户」「活跃」「普通」「未知」这类泛词或垃圾词。\n")
+	b.WriteString("3. 必须输出至少一个标签；对话很短时也要从关注点、情绪、提问方式、购买阶段等角度给出具体标签。\n")
+	b.WriteString("4. category 只能是 demographic、behavioral、transactional、psychographic 之一，confidence 为 0-1。\n")
+	b.WriteString("5. 只输出 JSON，不要 markdown。格式：{\"tags\":[{\"tag\":\"关注价格\",\"category\":\"behavioral\",\"confidence\":0.8}],\"summary\":\"一句话概括\"}\n")
+	return b.String()
+}
+
+var genericProfileTags = map[string]struct{}{
+	"客户": {}, "用户": {}, "普通用户": {}, "活跃用户": {}, "新用户": {}, "老用户": {},
+	"潜在客户": {}, "意向客户": {}, "普通客户": {}, "新客户": {}, "老客户": {},
+	"未知": {}, "其他": {}, "无": {}, "暂无": {}, "一般": {}, "正常": {}, "活跃": {},
+	"沉默": {}, "人类": {}, "访客": {}, "会员": {}, "陌生人": {},
+}
+
+func sanitizeProfileTags(raw []customerProfileTag, customer *model.Customer, hub *model.MessageHub) []customerProfileTag {
+	out := make([]customerProfileTag, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	customerName := ""
+	if customer != nil {
+		customerName = strings.TrimSpace(customer.Name)
+	}
+	speakerName := ""
+	if hub != nil {
+		speakerName = strings.TrimSpace(hub.SenderName)
+	}
+	for _, item := range raw {
+		tag := cleanProfileTag(item.Tag)
+		if tag == "" {
+			continue
+		}
+		if _, ok := genericProfileTags[tag]; ok {
+			continue
+		}
+		if tag == customerName || tag == speakerName {
+			continue
+		}
+		key := strings.ToLower(tag)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, customerProfileTag{Tag: tag, Category: normalizeProfileCategory(item.Category), Confidence: normalizeProfileConfidence(item.Confidence)})
+	}
+	return out
+}
+
+func cleanProfileTag(raw string) string {
+	tag := strings.TrimSpace(raw)
+	tag = strings.TrimLeft(tag, "#＃-—：: ")
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return ""
+	}
+	if strings.ContainsAny(tag, "\r\n\t") {
+		return ""
+	}
+	runes := []rune(tag)
+	if len(runes) < customerProfileMinTagRunes || len(runes) > customerProfileMaxTagRunes {
+		return ""
+	}
+	hasLetter := false
+	for _, r := range runes {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+			continue
+		}
+		if unicode.IsDigit(r) || unicode.IsPunct(r) || unicode.IsSpace(r) {
+			continue
+		}
+		return ""
+	}
+	if !hasLetter {
+		return ""
+	}
+	return tag
+}
+
+func normalizeProfileCategory(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "demographic", "behavioral", "transactional", "psychographic":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "behavioral"
+	}
+}
+
+func normalizeProfileConfidence(v float64) float64 {
+	if v <= 0 {
+		return customerProfileDefaultConf
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func fallbackProfileTags(transcript string, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub) []customerProfileTag {
+	text := strings.ToLower(transcript)
+	var raw []customerProfileTag
+	add := func(tag string, conf float64) {
+		raw = append(raw, customerProfileTag{Tag: tag, Category: "behavioral", Confidence: conf})
+	}
+	if rule != nil {
+		var candidates []string
+		candidates = append(candidates, rule.TagPool...)
+		candidates = append(candidates, rule.Keywords...)
+		candidates = append(candidates, rule.SemanticKeywords...)
+		for _, word := range candidates {
+			w := strings.TrimSpace(word)
+			if w == "" {
+				continue
+			}
+			if strings.Contains(text, strings.ToLower(w)) {
+				add("关注:"+w, 0.55)
+			}
+		}
+	}
+	if strings.ContainsAny(text, "?？") || strings.Contains(text, "吗") {
+		add("行为:主动提问", 0.5)
+	}
+	if profileContainsAny(text, "价格", "多少钱", "优惠", "折扣", "便宜", "太贵", "预算", "报价") {
+		add("行为:关注价格", 0.55)
+	}
+	if profileContainsAny(text, "急", "尽快", "今天", "马上", "立刻", "截止") {
+		add("行为:需求紧迫", 0.5)
+	}
+	if profileContainsAny(text, "下单", "购买", "怎么买", "付款", "支付", "成交") {
+		add("行为:购买意向明确", 0.55)
+	}
+	if profileContainsAny(text, "退款", "投诉", "不满意", "差评", "售后") {
+		add("行为:存在售后诉求", 0.5)
+	}
+	add("行为:已建立对话", 0.3)
+	return sanitizeProfileTags(raw, customer, hub)
+}
+
+func profileContainsAny(text string, words ...string) bool {
+	for _, w := range words {
+		if strings.Contains(text, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func profileExtraString(extra model.JSONMap, key string) string {
+	if extra == nil {
+		return ""
+	}
+	value, _ := extra[key].(string)
+	return value
+}
+
+func (s *CustomerProfileService) persistTags(ctx context.Context, customer *model.Customer, tags []customerProfileTag) error {
+	if customer == nil || len(tags) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(tags))
+	for _, t := range tags {
+		names = append(names, t.Tag)
+		if s.assignmentRepo == nil {
+			continue
+		}
+		if err := s.assignmentRepo.Upsert(ctx, &model.CustomerTagAssignment{
+			TenantID:   customer.TenantID,
+			CustomerID: customer.ID,
+			Tag:        t.Tag,
+			Category:   t.Category,
+			Source:     customerProfileSource,
+			Confidence: t.Confidence,
+		}); err != nil {
+			return err
+		}
+	}
+	if writer, ok := s.custRepo.(repository.CustomerTagWriter); ok {
+		_, err := writer.ApplyTagChange(ctx, customer.ID, names, nil)
+		return err
+	}
+	customer.Tags = mergeCustomerTagsJSON(customer.Tags, names)
+	return s.custRepo.Update(ctx, customer)
+}
+
+func mergeCustomerTagsJSON(raw string, add []string) string {
+	var existing []string
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &existing); err != nil {
+			existing = strings.Split(raw, ",")
+		}
+	}
+	merged := mergeTags(existing, add)
+	data, err := json.Marshal(merged)
+	if err != nil {
+		return raw
+	}
+	return string(data)
+}

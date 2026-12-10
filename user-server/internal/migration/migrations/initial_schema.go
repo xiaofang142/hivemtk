@@ -424,4 +424,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	// 渠道账号，回调一律 401。为已开回调的账号幂等补出渠道账号 + 识别码 + 映射。
 	register(NewPlatformAccountChannelBackfillMigration(db))
 	register(NewDashboardShareExpiryMigration(db))
+	register(NewCustomerProfileAgentMigration(db))
 }

@@ -197,6 +197,8 @@ func allModels() []any {
 		&model.LeadMiningNotifyRoute{},
 		// T032/T033 US2：三粒度规则、三路证据、共享对话上下文（094 建表真值）。
 		&model.LeadMiningRule{},
+		&model.CustomerProfileRule{},
+		&model.CustomerProfileRun{},
 		&model.LeadMiningHit{},
 		&model.ConversationContext{},
 		// 028 Agent Context/Session：统一上下文与 LLM 续接账本。

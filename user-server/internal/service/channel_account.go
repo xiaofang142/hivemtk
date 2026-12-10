@@ -51,7 +51,7 @@ func validateChannelAccountSave(in *dto.ChannelAccountSave) error {
 	if in.Status != nil && *in.Status != 0 && *in.Status != 1 {
 		return ErrChannelAccountInvalid
 	}
-	return validateAccountMessageThresholds(in.GroupReplyMessageThreshold, in.GroupLeadMessageThreshold, in.PrivateReplyMessageThreshold, in.PrivateLeadMessageThreshold)
+	return validateAccountMessageThresholds(in.GroupReplyMessageThreshold, in.GroupLeadMessageThreshold, in.PrivateReplyMessageThreshold, in.PrivateLeadMessageThreshold, in.GroupProfileMessageThreshold, in.PrivateProfileMessageThreshold)
 }
 
 func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
@@ -59,13 +59,20 @@ func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
 		ID: acc.ID, ChannelID: acc.ChannelID, Name: acc.Name, Remark: acc.Remark,
 		SelfIdentifyName: acc.SelfIdentifyName, Type: acc.Type,
 		AutoReplyAgentID: acc.AutoReplyAgentID, LeadMiningAgentID: acc.LeadMiningAgentID,
-		GroupReplyEnabled: acc.GroupReplyEnabled, GroupLeadEnabled: acc.GroupLeadEnabled,
-		GroupReplyMessageThreshold: acc.GroupReplyMessageThreshold,
-		GroupLeadMessageThreshold:  acc.GroupLeadMessageThreshold,
-		PrivateReplyEnabled:        acc.PrivateReplyEnabled, PrivateLeadEnabled: acc.PrivateLeadEnabled,
-		PrivateReplyMessageThreshold: acc.PrivateReplyMessageThreshold,
-		PrivateLeadMessageThreshold:  acc.PrivateLeadMessageThreshold,
-		OwnerUserIDs:                 []string(acc.OwnerUserIDs), DataScope: acc.DataScope,
+		CustomerProfileAgentID:         acc.CustomerProfileAgentID,
+		GroupReplyEnabled:              acc.GroupReplyEnabled,
+		GroupLeadEnabled:               acc.GroupLeadEnabled,
+		GroupProfileEnabled:            acc.GroupProfileEnabled,
+		GroupReplyMessageThreshold:     acc.GroupReplyMessageThreshold,
+		GroupLeadMessageThreshold:      acc.GroupLeadMessageThreshold,
+		GroupProfileMessageThreshold:   acc.GroupProfileMessageThreshold,
+		PrivateReplyEnabled:            acc.PrivateReplyEnabled,
+		PrivateLeadEnabled:             acc.PrivateLeadEnabled,
+		PrivateProfileEnabled:          acc.PrivateProfileEnabled,
+		PrivateReplyMessageThreshold:   acc.PrivateReplyMessageThreshold,
+		PrivateLeadMessageThreshold:    acc.PrivateLeadMessageThreshold,
+		PrivateProfileMessageThreshold: acc.PrivateProfileMessageThreshold,
+		OwnerUserIDs:                   []string(acc.OwnerUserIDs), DataScope: acc.DataScope,
 		IdentifyCode: acc.IdentifyCode, Status: acc.Status,
 		CreatedAt: acc.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt: acc.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
@@ -109,21 +116,26 @@ func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) 
 
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
 	return dto.ChannelAccountOption{
-		ID:                acc.ID,
-		ChannelID:         acc.ChannelID,
-		Name:              acc.Name,
-		IdentifyCode:      acc.IdentifyCode,
-		Type:              acc.Type,
-		Status:            acc.Status,
-		SelfIdentifyName:  acc.SelfIdentifyName,
-		AutoReplyAgentID:  acc.AutoReplyAgentID,
-		LeadMiningAgentID: acc.LeadMiningAgentID,
-		GroupReplyEnabled: acc.GroupReplyEnabled, GroupLeadEnabled: acc.GroupLeadEnabled,
-		GroupReplyMessageThreshold: acc.GroupReplyMessageThreshold,
-		GroupLeadMessageThreshold:  acc.GroupLeadMessageThreshold,
-		PrivateReplyEnabled:        acc.PrivateReplyEnabled, PrivateLeadEnabled: acc.PrivateLeadEnabled,
-		PrivateReplyMessageThreshold: acc.PrivateReplyMessageThreshold,
-		PrivateLeadMessageThreshold:  acc.PrivateLeadMessageThreshold,
+		ID:                     acc.ID,
+		ChannelID:              acc.ChannelID,
+		Name:                   acc.Name,
+		IdentifyCode:           acc.IdentifyCode,
+		Type:                   acc.Type,
+		Status:                 acc.Status,
+		SelfIdentifyName:       acc.SelfIdentifyName,
+		AutoReplyAgentID:       acc.AutoReplyAgentID,
+		LeadMiningAgentID:      acc.LeadMiningAgentID,
+		CustomerProfileAgentID: acc.CustomerProfileAgentID,
+		GroupReplyEnabled:      acc.GroupReplyEnabled, GroupLeadEnabled: acc.GroupLeadEnabled,
+		GroupProfileEnabled:          acc.GroupProfileEnabled,
+		GroupReplyMessageThreshold:   acc.GroupReplyMessageThreshold,
+		GroupLeadMessageThreshold:    acc.GroupLeadMessageThreshold,
+		GroupProfileMessageThreshold: acc.GroupProfileMessageThreshold,
+		PrivateReplyEnabled:          acc.PrivateReplyEnabled, PrivateLeadEnabled: acc.PrivateLeadEnabled,
+		PrivateProfileEnabled:          acc.PrivateProfileEnabled,
+		PrivateReplyMessageThreshold:   acc.PrivateReplyMessageThreshold,
+		PrivateLeadMessageThreshold:    acc.PrivateLeadMessageThreshold,
+		PrivateProfileMessageThreshold: acc.PrivateProfileMessageThreshold,
 	}
 }
 
@@ -217,21 +229,24 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 		typ = "dm"
 	}
 	acc := &model.ChannelAccount{
-		TenantID:                     tenantID,
-		ChannelID:                    in.ChannelID,
-		Name:                         strings.TrimSpace(in.Name),
-		Remark:                       in.Remark,
-		SelfIdentifyName:             in.SelfIdentifyName,
-		Type:                         typ,
-		AutoReplyAgentID:             in.AutoReplyAgentID,
-		LeadMiningAgentID:            in.LeadMiningAgentID,
-		OwnerUserIDs:                 model.JSONStrings(in.OwnerUserIDs),
-		DataScope:                    "{}",
-		Status:                       status,
-		GroupReplyMessageThreshold:   20,
-		GroupLeadMessageThreshold:    20,
-		PrivateReplyMessageThreshold: 2,
-		PrivateLeadMessageThreshold:  2,
+		TenantID:                       tenantID,
+		ChannelID:                      in.ChannelID,
+		Name:                           strings.TrimSpace(in.Name),
+		Remark:                         in.Remark,
+		SelfIdentifyName:               in.SelfIdentifyName,
+		Type:                           typ,
+		AutoReplyAgentID:               in.AutoReplyAgentID,
+		LeadMiningAgentID:              in.LeadMiningAgentID,
+		CustomerProfileAgentID:         in.CustomerProfileAgentID,
+		OwnerUserIDs:                   model.JSONStrings(in.OwnerUserIDs),
+		DataScope:                      "{}",
+		Status:                         status,
+		GroupReplyMessageThreshold:     20,
+		GroupLeadMessageThreshold:      20,
+		PrivateReplyMessageThreshold:   2,
+		PrivateLeadMessageThreshold:    2,
+		GroupProfileMessageThreshold:   500,
+		PrivateProfileMessageThreshold: 50,
 	}
 	if in.GroupReplyEnabled != nil {
 		acc.GroupReplyEnabled = *in.GroupReplyEnabled
@@ -256,6 +271,18 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	}
 	if in.PrivateLeadMessageThreshold != nil {
 		acc.PrivateLeadMessageThreshold = *in.PrivateLeadMessageThreshold
+	}
+	if in.GroupProfileEnabled != nil {
+		acc.GroupProfileEnabled = *in.GroupProfileEnabled
+	}
+	if in.GroupProfileMessageThreshold != nil {
+		acc.GroupProfileMessageThreshold = *in.GroupProfileMessageThreshold
+	}
+	if in.PrivateProfileEnabled != nil {
+		acc.PrivateProfileEnabled = *in.PrivateProfileEnabled
+	}
+	if in.PrivateProfileMessageThreshold != nil {
+		acc.PrivateProfileMessageThreshold = *in.PrivateProfileMessageThreshold
 	}
 	if in.DataScope != "" {
 		acc.DataScope = in.DataScope
@@ -295,13 +322,14 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
 	updates := map[string]any{
-		"channel_id":           in.ChannelID,
-		"name":                 strings.TrimSpace(in.Name),
-		"remark":               in.Remark,
-		"self_identify_name":   in.SelfIdentifyName,
-		"auto_reply_agent_id":  in.AutoReplyAgentID,
-		"lead_mining_agent_id": in.LeadMiningAgentID,
-		"owner_user_ids":       model.JSONStrings(in.OwnerUserIDs),
+		"channel_id":                in.ChannelID,
+		"name":                      strings.TrimSpace(in.Name),
+		"remark":                    in.Remark,
+		"self_identify_name":        in.SelfIdentifyName,
+		"auto_reply_agent_id":       in.AutoReplyAgentID,
+		"lead_mining_agent_id":      in.LeadMiningAgentID,
+		"customer_profile_agent_id": in.CustomerProfileAgentID,
+		"owner_user_ids":            model.JSONStrings(in.OwnerUserIDs),
 	}
 	if typ != "" {
 		updates["type"] = typ

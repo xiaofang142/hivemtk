@@ -776,6 +776,8 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 			bridgeIngressSvc.SetAutoReplyGate(service.NewAutoReplyService())
 			leadDiscoverySvc := service.NewLeadDiscoveryService(miningSvc)
 			bridgeIngressSvc.SetLeadDiscoveryGate(leadDiscoverySvc)
+			profileSvc := service.NewCustomerProfileService()
+			bridgeIngressSvc.SetCustomerProfile(profileSvc)
 			// P0-c：webhook 渠道（飞书/企微/TG/WA/抖音）落 hub 后统一走同一发掘出口，
 			// 取代各渠道 handler 直接调 MineUnifiedLead 的双轨发掘。
 			if webhookSvc != nil {
@@ -822,6 +824,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		// T047 US3 「线索发现智能体」独立注册（列表/新增/改/删，仅映射 + 构造注入）。
 		setupLeadMiningAgentRoutes(auth, gormDB)
+		setupCustomerProfileAgentRoutes(auth, gormDB)
 
 		setupReachDeferredRoutes(auth, gormDB)
 

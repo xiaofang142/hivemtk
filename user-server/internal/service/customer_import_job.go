@@ -22,11 +22,12 @@ import (
 )
 
 type CustomerImportJobService struct {
-	repo          repository.CustomerImportJobRepository
-	custRepo      repository.CustomerRepository
-	companyRepo   repository.CompanyRepository
-	readCSVFileFn func(path string) ([][]string, error) // nil 用生产实现；测试注入故障出口
-	permission    *CustomerPermissionService
+	repo           repository.CustomerImportJobRepository
+	custRepo       repository.CustomerRepository
+	companyRepo    repository.CompanyRepository
+	assignmentRepo repository.CustomerTagAssignmentRepository
+	readCSVFileFn  func(path string) ([][]string, error) // nil 用生产实现；测试注入故障出口
+	permission     *CustomerPermissionService
 }
 
 // importRowGuard 单次导入执行/预检的请求级授权上下文（F-S082-02）。
@@ -85,10 +86,11 @@ func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) er
 
 func NewCustomerImportJobService() *CustomerImportJobService {
 	return &CustomerImportJobService{
-		repo:        repository.NewCustomerImportJobRepository(),
-		custRepo:    repository.NewCustomerRepository(),
-		companyRepo: repository.NewCompanyRepository(),
-		permission:  NewCustomerPermissionService(),
+		repo:           repository.NewCustomerImportJobRepository(),
+		custRepo:       repository.NewCustomerRepository(),
+		companyRepo:    repository.NewCompanyRepository(),
+		assignmentRepo: repository.NewCustomerTagAssignmentRepository(),
+		permission:     NewCustomerPermissionService(),
 	}
 }
 
@@ -148,6 +150,7 @@ var customerImportColumns = []ImportTemplateColumn{
 	{Field: "whatsapp_phone", Label: "WhatsApp", Required: false},
 	{Field: "telegram_chat_id", Label: "Telegram ChatID", Required: false},
 	{Field: "tags", Label: "标签(逗号分隔)", Required: false},
+	{Field: "profile_tags", Label: "画像标签(逗号分隔)", Required: false},
 	{Field: "source_channel", Label: "来源渠道", Required: false},
 	{Field: "source_account_id", Label: "来源账号ID", Required: false},
 	{Field: "company_id", Label: "公司ID", Required: false},
@@ -190,6 +193,7 @@ func (s *CustomerImportJobService) Template(entityType string) (*ImportTemplate,
 				"name": "张三", "phone": "13800138000", "email": "zhangsan@example.com",
 				"wechat_open_id": "", "douyin_open_id": "", "xiaohongshu_id": "",
 				"whatsapp_phone": "", "telegram_chat_id": "", "tags": "跨境,重点客户",
+				"profile_tags":   "价格敏感,关注售后",
 				"source_channel": "wechat", "source_account_id": "acc_001", "company_id": "",
 			},
 		}, nil
@@ -478,6 +482,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "更新客户失败: " + err.Error()})
 					continue
 				}
+				s.syncImportTagAssignments(ctx, existing, rec)
 				report.UpdatedRows++
 				report.SuccessRows++
 				continue
@@ -489,6 +494,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 			report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "创建客户失败: " + err.Error()})
 			continue
 		}
+		s.syncImportTagAssignments(ctx, customer, rec)
 		report.SuccessRows++
 	}
 
@@ -813,6 +819,13 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 	if v := rec["tags"]; v != "" {
 		c.Tags = v
 	}
+	if v := rec["profile_tags"]; v != "" {
+		if c.Tags == "" {
+			c.Tags = v
+		} else {
+			c.Tags = c.Tags + "," + v
+		}
+	}
 	if v := rec["source_channel"]; v != "" {
 		c.SourceChannel = v
 	}
@@ -830,6 +843,37 @@ func applyCustomerRecord(c *model.Customer, rec map[string]string) {
 	}
 	now := time.Now()
 	c.LastTouchAt = &now
+}
+
+func (s *CustomerImportJobService) syncImportTagAssignments(ctx context.Context, customer *model.Customer, rec map[string]string) {
+	if s.assignmentRepo == nil || customer == nil || customer.ID == "" {
+		return
+	}
+	seen := make(map[string]struct{})
+	for _, raw := range []string{rec["tags"], rec["profile_tags"]} {
+		for _, part := range strings.Split(raw, ",") {
+			tag := strings.TrimSpace(part)
+			if tag == "" {
+				continue
+			}
+			key := strings.ToLower(tag)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			assignment := &model.CustomerTagAssignment{
+				TenantID:   tenant.WriteTenantID(ctx),
+				CustomerID: customer.ID,
+				Tag:        tag,
+				Category:   "import",
+				Source:     "import",
+				Confidence: 1,
+			}
+			if err := s.assignmentRepo.Upsert(ctx, assignment); err != nil {
+				logger.Warnf("[ImportJob] customer=%s 写入标签归属失败 tag=%s: %v", customer.ID, tag, err)
+			}
+		}
+	}
 }
 
 func cjParseInt64(s string) (int64, error) {

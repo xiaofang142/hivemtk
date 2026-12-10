@@ -469,3 +469,24 @@ func (r *MessageHubRepository) ListRecentBySender(ctx context.Context, scope Mes
 		Where("sender_id = ? OR receiver_id = ?", senderID, senderID).Find(&hubs).Error
 	return hubs, err
 }
+
+func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubHistoryScope, conversationID string, afterID uint) (int64, error) {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || strings.TrimSpace(scope.Platform) == "" || len(scope.AccountIDs) == 0 || strings.TrimSpace(conversationID) == "" {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if r == nil || r.db == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, scope.Platform, scope.AccountIDs, scope.IsGroup).
+		Where("id > ?", afterID)
+	if scope.IsGroup {
+		q = q.Where("group_id = ?", conversationID)
+	} else {
+		q = q.Where("conversation_id = ?", conversationID)
+	}
+	var total int64
+	err := q.Count(&total).Error
+	return total, err
+}

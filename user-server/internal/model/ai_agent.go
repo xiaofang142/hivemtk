@@ -17,7 +17,8 @@ const (
 	AgentTypeHybrid          AgentType = "hybrid"
 	// AgentTypeLeadMining 线索发现智能体（FR-026：「线索发现」改名为「线索发现智能体」）。
 	// 复用 ai_agents 表，仅以 agent_type 子类型区分，不新建表。
-	AgentTypeLeadMining AgentType = "lead_mining"
+	AgentTypeLeadMining      AgentType = "lead_mining"
+	AgentTypeCustomerProfile AgentType = "customer_profile"
 )
 
 // AgentMode 智能体工作模式（平台层两大运行范式）

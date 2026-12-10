@@ -13,8 +13,9 @@ import (
 type AccountMessageModule string
 
 const (
-	AccountMessageReply AccountMessageModule = "reply"
-	AccountMessageLead  AccountMessageModule = "lead"
+	AccountMessageReply   AccountMessageModule = "reply"
+	AccountMessageLead    AccountMessageModule = "lead"
+	AccountMessageProfile AccountMessageModule = "profile"
 )
 
 type AccountMessageScope struct {
@@ -81,6 +82,15 @@ func (g *AccountMessageGate) Decide(ctx context.Context, scope AccountMessageSco
 		}
 		if account.LeadMiningAgentID != nil {
 			out.AgentID = *account.LeadMiningAgentID
+		}
+	case AccountMessageProfile:
+		out.Threshold = account.PrivateProfileMessageThreshold
+		out.Enabled = account.PrivateProfileEnabled
+		if scope.IsGroup {
+			out.Threshold, out.Enabled = account.GroupProfileMessageThreshold, account.GroupProfileEnabled
+		}
+		if account.CustomerProfileAgentID != nil {
+			out.AgentID = *account.CustomerProfileAgentID
 		}
 	default:
 		return out, fmt.Errorf("unknown account message module %q", module)

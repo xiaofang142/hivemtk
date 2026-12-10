@@ -1,0 +1,218 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	agentcontext "hivemtk-user/internal/aiagent/context"
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+)
+
+type stubCustomerProfileJudge struct {
+	results []*customerProfileJudgement
+	calls   int
+	prompts []string
+}
+
+func (s *stubCustomerProfileJudge) Judge(_ context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	s.calls++
+	s.prompts = append(s.prompts, req.SystemPrompt)
+	if s.calls <= len(s.results) {
+		return s.results[s.calls-1], nil
+	}
+	return &customerProfileJudgement{}, nil
+}
+
+func TestCustomerProfileCleanTag(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{raw: "  #价格敏感 ", want: "价格敏感"},
+		{raw: "行为:关注价格", want: "行为:关注价格"},
+		{raw: "", want: ""},
+		{raw: "客", want: ""},
+		{raw: "12345", want: ""},
+		{raw: "!!!", want: ""},
+		{raw: "第一行\n第二行", want: ""},
+		{raw: "这是一个超过二十个字符的标签名称用来验证长度上限会被拒绝掉", want: ""},
+	}
+	for _, c := range cases {
+		if got := cleanProfileTag(c.raw); got != c.want {
+			t.Errorf("cleanProfileTag(%q)=%q want %q", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestCustomerProfileSanitizeTags(t *testing.T) {
+	customer := &model.Customer{Name: "张三"}
+	hub := &model.MessageHub{SenderName: "张三"}
+	raw := []customerProfileTag{
+		{Tag: "客户", Category: "demographic", Confidence: 0.9},
+		{Tag: "活跃用户"},
+		{Tag: "张三"},
+		{Tag: "价格敏感", Category: "unknown", Confidence: 2},
+		{Tag: "#价格敏感", Category: "behavioral", Confidence: 0.5},
+		{Tag: "关注售后", Category: "transactional", Confidence: 0.8},
+	}
+	got := sanitizeProfileTags(raw, customer, hub)
+	if len(got) != 2 {
+		t.Fatalf("sanitizeProfileTags len=%d want 2: %+v", len(got), got)
+	}
+	if got[0].Tag != "价格敏感" || got[0].Category != "behavioral" || got[0].Confidence != 1 {
+		t.Errorf("first tag=%+v", got[0])
+	}
+	if got[1].Tag != "关注售后" || got[1].Category != "transactional" {
+		t.Errorf("second tag=%+v", got[1])
+	}
+}
+
+func TestCustomerProfileFallbackTags(t *testing.T) {
+	rule := &model.CustomerProfileRule{
+		TagPool:          model.JSONStrings{"价格"},
+		Keywords:         model.JSONStrings{"售后"},
+		SemanticKeywords: model.JSONStrings{"预算"},
+	}
+	got := fallbackProfileTags("你们这个价格多少钱？预算有点紧，售后也不满意", rule, &model.Customer{Name: "张三"}, &model.MessageHub{SenderName: "张三"})
+	want := map[string]bool{
+		"关注:价格":     false,
+		"关注:售后":     false,
+		"关注:预算":     false,
+		"行为:主动提问":   false,
+		"行为:关注价格":   false,
+		"行为:存在售后诉求": false,
+		"行为:已建立对话":  false,
+	}
+	for _, tag := range got {
+		if _, ok := want[tag.Tag]; ok {
+			want[tag.Tag] = true
+		}
+	}
+	for tag, seen := range want {
+		if !seen {
+			t.Errorf("fallback missing %q in %+v", tag, got)
+		}
+	}
+	empty := fallbackProfileTags("", nil, nil, nil)
+	if len(empty) != 1 || empty[0].Tag != "行为:已建立对话" {
+		t.Fatalf("empty transcript fallback=%+v", empty)
+	}
+}
+
+func TestCustomerProfileTranscript(t *testing.T) {
+	hub := &model.MessageHub{
+		SenderID: "u1", SenderName: "张三", Content: "在吗",
+		IsGroup: true, Extra: model.JSONMap{"group_name": "甲乙交流群"},
+	}
+	messages := []HistoryMessage{
+		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderName: "张三", Content: "这个多少钱"}},
+		{ContextMessage: agentcontext.ContextMessage{Role: "assistant", Direction: "outbound", SenderName: "客服小王", Content: "99 元"}},
+		{ContextMessage: agentcontext.ContextMessage{Role: "user", Direction: "inbound", SenderID: "u2", Content: "我也想问"}},
+	}
+	got := buildProfileTranscript(messages, hub)
+	for _, want := range []string{"群聊名称：甲乙交流群", "张三：这个多少钱", "客服小王（我方）：99 元", "u2：我也想问"} {
+		if !profileContainsAny(got, want) {
+			t.Errorf("transcript missing %q:\n%s", want, got)
+		}
+	}
+	fallback := buildProfileTranscript(nil, &model.MessageHub{SenderName: "张三", Content: "在吗"})
+	if fallback != "对话记录：\n张三：在吗" {
+		t.Errorf("fallback transcript=%q", fallback)
+	}
+}
+
+func TestCustomerProfileMergeTagsJSON(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		add  []string
+		want string
+	}{
+		{name: "empty", raw: "", add: []string{"价格敏感"}, want: `["价格敏感"]`},
+		{name: "json dedupe", raw: `["价格敏感","老客户"]`, add: []string{"价格敏感", "关注售后"}, want: `["价格敏感","关注售后","老客户"]`},
+		{name: "legacy csv", raw: "A, B", add: []string{"C"}, want: `["A","B","C"]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := mergeCustomerTagsJSON(c.raw, c.add); got != c.want {
+				t.Errorf("mergeCustomerTagsJSON(%q,%v)=%q want %q", c.raw, c.add, got, c.want)
+			}
+		})
+	}
+}
+
+func TestCustomerProfileExtraString(t *testing.T) {
+	extra := model.JSONMap{"group_name": "群名", "count": 3}
+	if got := profileExtraString(extra, "group_name"); got != "群名" {
+		t.Errorf("string value=%q", got)
+	}
+	if got := profileExtraString(extra, "count"); got != "" {
+		t.Errorf("non-string value=%q", got)
+	}
+	if got := profileExtraString(nil, "group_name"); got != "" {
+		t.Errorf("nil map=%q", got)
+	}
+}
+
+func TestCustomerProfileJudgeFallback(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{{Tag: "客户"}}},
+		{Tags: []customerProfileTag{{Tag: "活跃用户"}}},
+	}}
+	svc := &CustomerProfileService{judge: judge}
+	agent := &model.AIAgent{ID: 7, Name: "画像智能体"}
+	rule := &model.CustomerProfileRule{TagPool: model.JSONStrings{"价格"}}
+	hub := &model.MessageHub{SenderName: "张三"}
+	_, tags, err := svc.judgeWithFallback(context.Background(), agent, rule, &model.Customer{Name: "张三"}, hub, "多少钱？")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if judge.calls != 2 {
+		t.Fatalf("judge calls=%d want 2", judge.calls)
+	}
+	if !profileContainsAny(judge.prompts[1], "必须输出至少一个") {
+		t.Errorf("retry prompt missing mandatory instruction: %q", judge.prompts[1])
+	}
+	if len(tags) == 0 {
+		t.Fatal("fallback must always produce tags")
+	}
+	for _, tag := range tags {
+		if _, generic := genericProfileTags[tag.Tag]; generic {
+			t.Errorf("fallback produced generic tag %q", tag.Tag)
+		}
+	}
+}
+
+func TestAccountMessageGate_ProfilePolicy(t *testing.T) {
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	account := &model.ChannelAccount{
+		ID: 41, TenantID: 7, Status: 1, CustomerProfileAgentID: uintPtr(6),
+		GroupProfileEnabled: true, GroupProfileMessageThreshold: 500,
+		PrivateProfileEnabled: true, PrivateProfileMessageThreshold: 50,
+	}
+	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+		return account, nil
+	}}
+	for _, tc := range []struct {
+		name      string
+		isGroup   bool
+		threshold int
+	}{
+		{name: "group", isGroup: true, threshold: 500},
+		{name: "private", threshold: 50},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decision, err := gate.Decide(ctx, AccountMessageScope{
+				Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41", IsGroup: tc.isGroup,
+			}, AccountMessageProfile)
+			if err != nil || !decision.Enabled || decision.Threshold != tc.threshold || decision.AgentID != 6 {
+				t.Fatalf("decision=%+v err=%v want enabled threshold=%d agent=6", decision, err, tc.threshold)
+			}
+		})
+	}
+	account.CustomerProfileAgentID = nil
+	if decision, _ := gate.Decide(ctx, AccountMessageScope{Namespace: AccountNamespaceChannel, Platform: "qq", AccountID: "41"}, AccountMessageProfile); decision.Enabled {
+		t.Fatal("profile module must stay disabled without an agent binding")
+	}
+}
