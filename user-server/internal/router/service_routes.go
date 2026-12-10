@@ -340,6 +340,10 @@ func setupLLMProviderRoutes(auth *gin.RouterGroup) {
 		authPlainAdmin.POST("/mcp/credentials", controller.CreateMCPCredential)
 		authPlainAdmin.PUT("/mcp/credentials/:id", controller.UpdateMCPCredential)
 		authPlainAdmin.DELETE("/mcp/credentials/:id", controller.DeleteMCPCredential)
+		authPlainAdmin.GET("/llm/embedding-config/tenant", controller.GetTenantEmbeddingConfig)
+		authPlainAdmin.PUT("/llm/embedding-config/tenant", controller.UpdateTenantEmbeddingConfig)
+		authPlainAdmin.GET("/llm/rerank-config/tenant", controller.GetTenantRerankConfig)
+		authPlainAdmin.PUT("/llm/rerank-config/tenant", controller.UpdateTenantRerankConfig)
 	}
 	// F-S079-01：LLM/Embedding/Rerank 的全局覆盖是**平台级**配置（改一条全体
 	// 租户的默认推理通道都变），role==admin 不够——SaaS 下租户 admin 也是

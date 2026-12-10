@@ -5,6 +5,7 @@ import (
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/authctx"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
 
@@ -29,7 +30,7 @@ func WireEmbeddingConfigParams() []string {
 	return wireEmbeddingConfigParamsWith(service.GlobalConfigParam())
 }
 
-func wireEmbeddingConfigParamsWith(cp globalOverridePlatformConfigParams) []string {
+func wireEmbeddingConfigParamsWith(cp globalOverrideConfigParams) []string {
 	llmpkg.SetEmbeddingOverrideProvider(func(ctx context.Context) string {
 		return cp.GetString(ctx, "embedding", "global_override", "")
 	})
@@ -42,5 +43,13 @@ func wireEmbeddingConfigParamsWith(cp globalOverridePlatformConfigParams) []stri
 		return cp.UpdatePlatformDefault(authctx.WithPlatformOperator(ctx), "embedding", "global_override", raw, actorID)
 	})
 
-	return []string{"embedding.global_override"}
+	llmpkg.SetEmbeddingTenantOverrideProvider(func(ctx context.Context, tenantID uint) string {
+		return cp.GetString(tenant.OnlyTenant(ctx, tenantID), "embedding", "tenant_override", "")
+	})
+
+	llmpkg.SetEmbeddingTenantOverrideWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint) error {
+		return cp.UpdateValue(tenant.OnlyTenant(ctx, tenantID), "embedding", "tenant_override", raw, actorID)
+	})
+
+	return []string{"embedding.global_override", "embedding.tenant_override"}
 }

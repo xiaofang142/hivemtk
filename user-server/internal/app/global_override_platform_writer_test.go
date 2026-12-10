@@ -37,6 +37,17 @@ func (f *fakeConfigParamPlatform) UpdatePlatformDefault(_ context.Context, group
 	return nil
 }
 
+func (f *fakeConfigParamPlatform) UpdateValue(_ context.Context, group, key, newValue string, actorID uint) error {
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	f.updates = append(f.updates, platformOverrideUpdate{
+		group: group, key: key, newValue: newValue, actorID: actorID,
+	})
+	f.getValue = newValue
+	return nil
+}
+
 func resetGlobalOverrideProviders(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -46,6 +57,10 @@ func resetGlobalOverrideProviders(t *testing.T) {
 		llmpkg.SetEmbeddingOverrideWriter(nil)
 		llmpkg.SetRerankOverrideProvider(nil)
 		llmpkg.SetRerankOverrideWriter(nil)
+		llmpkg.SetEmbeddingTenantOverrideProvider(nil)
+		llmpkg.SetEmbeddingTenantOverrideWriter(nil)
+		llmpkg.SetRerankTenantOverrideProvider(nil)
+		llmpkg.SetRerankTenantOverrideWriter(nil)
 	})
 }
 
@@ -170,5 +185,75 @@ func TestGlobalOverrideWriterPropagatesError(t *testing.T) {
 	}, 1)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("writer 错误未透传：got %v, want %v", err, wantErr)
+	}
+}
+
+func TestWireEmbeddingTenantOverrideWritesTenantValue(t *testing.T) {
+	resetGlobalOverrideProviders(t)
+	fake := &fakeConfigParamPlatform{
+		getValue: `{"enabled":false}`,
+	}
+
+	wireEmbeddingConfigParamsWith(fake)
+
+	const actorID = uint(4245)
+	const tenantID = uint(18)
+	if err := llmpkg.SetTenantEmbeddingOverride(context.Background(), &llmpkg.GlobalEmbeddingOverride{
+		Enabled:  true,
+		BaseURL:  "https://example.invalid/v1",
+		Model:    "tenant-embed-model",
+		Protocol: "openai",
+	}, tenantID, actorID); err != nil {
+		t.Fatalf("SetTenantEmbeddingOverride 失败：%v", err)
+	}
+
+	if len(fake.updates) != 1 {
+		t.Fatalf("租户写次数 = %d，期望 1", len(fake.updates))
+	}
+	got := fake.updates[0]
+	if got.group != "embedding" || got.key != "tenant_override" {
+		t.Fatalf("写入坐标 = %s.%s，期望 embedding.tenant_override", got.group, got.key)
+	}
+	if got.actorID != actorID {
+		t.Errorf("审计操作者 = %d，期望 %d", got.actorID, actorID)
+	}
+	readBack := llmpkg.GetTenantEmbeddingOverride(context.Background(), tenantID)
+	if readBack == nil || readBack.Model != "tenant-embed-model" {
+		t.Fatalf("租户写完立即读回失败：got %+v", readBack)
+	}
+}
+
+func TestWireRerankTenantOverrideWritesTenantValue(t *testing.T) {
+	resetGlobalOverrideProviders(t)
+	fake := &fakeConfigParamPlatform{
+		getValue: `{"enabled":false}`,
+	}
+
+	wireRerankConfigParamsWith(fake)
+
+	const actorID = uint(4246)
+	const tenantID = uint(18)
+	if err := llmpkg.SetTenantRerankOverride(context.Background(), &llmpkg.GlobalRerankOverride{
+		Enabled:  true,
+		BaseURL:  "https://example.invalid/v1",
+		Model:    "tenant-rerank-model",
+		Protocol: "openai",
+	}, tenantID, actorID); err != nil {
+		t.Fatalf("SetTenantRerankOverride 失败：%v", err)
+	}
+
+	if len(fake.updates) != 1 {
+		t.Fatalf("租户写次数 = %d，期望 1", len(fake.updates))
+	}
+	got := fake.updates[0]
+	if got.group != "rerank" || got.key != "tenant_override" {
+		t.Fatalf("写入坐标 = %s.%s，期望 rerank.tenant_override", got.group, got.key)
+	}
+	if got.actorID != actorID {
+		t.Errorf("审计操作者 = %d，期望 %d", got.actorID, actorID)
+	}
+	readBack := llmpkg.GetTenantRerankOverride(context.Background(), tenantID)
+	if readBack == nil || readBack.Model != "tenant-rerank-model" {
+		t.Fatalf("租户写完立即读回失败：got %+v", readBack)
 	}
 }

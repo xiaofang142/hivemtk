@@ -5,6 +5,7 @@ import (
 
 	llmpkg "hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/pkg/authctx"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
 
@@ -25,7 +26,7 @@ func WireRerankConfigParams() []string {
 	return wireRerankConfigParamsWith(service.GlobalConfigParam())
 }
 
-func wireRerankConfigParamsWith(cp globalOverridePlatformConfigParams) []string {
+func wireRerankConfigParamsWith(cp globalOverrideConfigParams) []string {
 	llmpkg.SetRerankOverrideProvider(func(ctx context.Context) string {
 		return cp.GetString(ctx, "rerank", "global_override", "")
 	})
@@ -38,5 +39,13 @@ func wireRerankConfigParamsWith(cp globalOverridePlatformConfigParams) []string 
 		return cp.UpdatePlatformDefault(authctx.WithPlatformOperator(ctx), "rerank", "global_override", raw, actorID)
 	})
 
-	return []string{"rerank.global_override"}
+	llmpkg.SetRerankTenantOverrideProvider(func(ctx context.Context, tenantID uint) string {
+		return cp.GetString(tenant.OnlyTenant(ctx, tenantID), "rerank", "tenant_override", "")
+	})
+
+	llmpkg.SetRerankTenantOverrideWriter(func(ctx context.Context, tenantID uint, raw string, actorID uint) error {
+		return cp.UpdateValue(tenant.OnlyTenant(ctx, tenantID), "rerank", "tenant_override", raw, actorID)
+	})
+
+	return []string{"rerank.global_override", "rerank.tenant_override"}
 }

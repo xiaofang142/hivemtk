@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/aiagent/llm"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,18 @@ import (
 
 // GetEmbeddingConfig GET /api/llm/embedding-config（api_key 脱敏返回）
 func GetEmbeddingConfig(ctx *gin.Context) {
-	o := llm.GetGlobalEmbeddingOverride()
+	respondEmbeddingConfig(ctx, llm.GetGlobalEmbeddingOverride())
+}
+
+func GetTenantEmbeddingConfig(ctx *gin.Context) {
+	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if !ok {
+		return
+	}
+	respondEmbeddingConfig(ctx, llm.GetTenantEmbeddingOverride(ctx.Request.Context(), tenantID))
+}
+
+func respondEmbeddingConfig(ctx *gin.Context, o *llm.GlobalEmbeddingOverride) {
 	if o == nil {
 		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "dimensions": 0, "accounts": []interface{}{}}, "ok")
 		return
@@ -50,6 +62,15 @@ func GetEmbeddingConfig(ctx *gin.Context) {
 	}, "ok")
 }
 
+func tenantInferenceOverrideTenantID(ctx *gin.Context) (uint, bool) {
+	tenantID, ok := tenant.FromContext(ctx.Request.Context())
+	if !ok || tenantID == 0 || !tenant.IsMultiTenant() {
+		response.Error(ctx, http.StatusForbidden, "商户自配推理配置仅在 SaaS 多租户模式下可用")
+		return 0, false
+	}
+	return tenantID, true
+}
+
 // UpdateEmbeddingConfig PUT /api/llm/embedding-config
 //
 // @Summary      保存全局 Embedding 提供商手动配置
@@ -64,6 +85,26 @@ func GetEmbeddingConfig(ctx *gin.Context) {
 // @Failure      500    {object}  response.Response  "保存失败（含参数中心写口未注入）"
 // @Router       /api/llm/embedding-config [put]
 func UpdateEmbeddingConfig(ctx *gin.Context) {
+	updateEmbeddingConfigWith(ctx, llm.GetGlobalEmbeddingOverride(), func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
+		return llm.SetGlobalEmbeddingOverride(o, actorID)
+	}, nil)
+}
+
+func UpdateTenantEmbeddingConfig(ctx *gin.Context) {
+	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if !ok {
+		return
+	}
+	var validateBaseURL func(string) error
+	if tenantID != tenant.DefaultTenantID {
+		validateBaseURL = llm.ValidateEmbeddingBaseURL
+	}
+	updateEmbeddingConfigWith(ctx, llm.GetTenantEmbeddingOverride(ctx.Request.Context(), tenantID), func(o *llm.GlobalEmbeddingOverride, actorID uint) error {
+		return llm.SetTenantEmbeddingOverride(ctx.Request.Context(), o, tenantID, actorID)
+	}, validateBaseURL)
+}
+
+func updateEmbeddingConfigWith(ctx *gin.Context, cur *llm.GlobalEmbeddingOverride, save func(o *llm.GlobalEmbeddingOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
 		Enabled    bool                           `json:"enabled"`
 		BaseURL    string                         `json:"base_url"`
@@ -92,7 +133,21 @@ func UpdateEmbeddingConfig(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填（模型需输出 1024 维向量）")
 		return
 	}
-	cur := llm.GetGlobalEmbeddingOverride()
+	if validateBaseURL != nil && req.Enabled {
+		if err := validateBaseURL(req.BaseURL); err != nil {
+			response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+			return
+		}
+		for _, account := range req.Accounts {
+			if account.BaseURL == "" {
+				continue
+			}
+			if err := validateBaseURL(account.BaseURL); err != nil {
+				response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+				return
+			}
+		}
+	}
 	if req.APIKey == "" && cur != nil {
 		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
 	}
@@ -127,7 +182,7 @@ func UpdateEmbeddingConfig(ctx *gin.Context) {
 			actorID = uint(n)
 		}
 	}
-	if err := llm.SetGlobalEmbeddingOverride(&llm.GlobalEmbeddingOverride{
+	if err := save(&llm.GlobalEmbeddingOverride{
 		Enabled:    req.Enabled,
 		BaseURL:    req.BaseURL,
 		APIKey:     req.APIKey,

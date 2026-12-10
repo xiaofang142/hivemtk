@@ -8,11 +8,12 @@ import (
 	"hivemtk-user/internal/service"
 )
 
-// globalOverridePlatformConfigParams 是装配层对参数中心的最小依赖。
+// globalOverrideConfigParams 是装配层对参数中心的最小依赖。
 // 全局 override 必须写平台默认行：管理端 JWT 带租户上下文，写租户行会让
 // 平台级读取点永远看不到新值（线上 PUT 400 的根因）。
-type globalOverridePlatformConfigParams interface {
+type globalOverrideConfigParams interface {
 	GetString(ctx context.Context, group, key, fallback string) string
+	UpdateValue(ctx context.Context, group, key, newValue string, actorID uint) error
 	UpdatePlatformDefault(ctx context.Context, group, key, newValue string, actorID uint) error
 }
 
@@ -28,7 +29,7 @@ func WireLLMConfigParams() []string {
 	return wireLLMConfigParamsWith(service.GlobalConfigParam())
 }
 
-func wireLLMConfigParamsWith(cp globalOverridePlatformConfigParams) []string {
+func wireLLMConfigParamsWith(cp globalOverrideConfigParams) []string {
 	llmpkg.SetLLMOverrideProvider(func(ctx context.Context) string {
 		return cp.GetString(ctx, "llm", "global_override", "")
 	})

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/aiagent/llm"
+	ragretrieval "hivemtk-user/internal/aiagent/rag/retrieval"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/response"
 
 	"github.com/gin-gonic/gin"
@@ -19,7 +21,18 @@ import (
 
 // GetRerankConfig GET /api/llm/rerank-config（api_key 脱敏返回）
 func GetRerankConfig(ctx *gin.Context) {
-	o := llm.GetGlobalRerankOverride()
+	respondRerankConfig(ctx, llm.GetGlobalRerankOverride())
+}
+
+func GetTenantRerankConfig(ctx *gin.Context) {
+	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if !ok {
+		return
+	}
+	respondRerankConfig(ctx, llm.GetTenantRerankOverride(ctx.Request.Context(), tenantID))
+}
+
+func respondRerankConfig(ctx *gin.Context, o *llm.GlobalRerankOverride) {
 	if o == nil {
 		response.Success(ctx, gin.H{"enabled": false, "base_url": "", "api_key_set": false, "model": "", "protocol": "", "accounts": []interface{}{}}, "ok")
 		return
@@ -61,6 +74,26 @@ func GetRerankConfig(ctx *gin.Context) {
 // @Failure      500    {object}  response.Response  "保存失败（含参数中心写口未注入）"
 // @Router       /api/llm/rerank-config [put]
 func UpdateRerankConfig(ctx *gin.Context) {
+	updateRerankConfigWith(ctx, llm.GetGlobalRerankOverride(), func(o *llm.GlobalRerankOverride, actorID uint) error {
+		return llm.SetGlobalRerankOverride(o, actorID)
+	}, nil)
+}
+
+func UpdateTenantRerankConfig(ctx *gin.Context) {
+	tenantID, ok := tenantInferenceOverrideTenantID(ctx)
+	if !ok {
+		return
+	}
+	var validateBaseURL func(string) error
+	if tenantID != tenant.DefaultTenantID {
+		validateBaseURL = ragretrieval.ValidateRerankBaseURL
+	}
+	updateRerankConfigWith(ctx, llm.GetTenantRerankOverride(ctx.Request.Context(), tenantID), func(o *llm.GlobalRerankOverride, actorID uint) error {
+		return llm.SetTenantRerankOverride(ctx.Request.Context(), o, tenantID, actorID)
+	}, validateBaseURL)
+}
+
+func updateRerankConfigWith(ctx *gin.Context, cur *llm.GlobalRerankOverride, save func(o *llm.GlobalRerankOverride, actorID uint) error, validateBaseURL func(string) error) {
 	var req struct {
 		Enabled  bool                        `json:"enabled"`
 		BaseURL  string                      `json:"base_url"`
@@ -84,7 +117,21 @@ func UpdateRerankConfig(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "启用时 base_url 与 model 必填")
 		return
 	}
-	cur := llm.GetGlobalRerankOverride()
+	if validateBaseURL != nil && req.Enabled {
+		if err := validateBaseURL(req.BaseURL); err != nil {
+			response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+			return
+		}
+		for _, account := range req.Accounts {
+			if account.BaseURL == "" {
+				continue
+			}
+			if err := validateBaseURL(account.BaseURL); err != nil {
+				response.Error(ctx, http.StatusBadRequest, "base_url 不合规")
+				return
+			}
+		}
+	}
 	if req.APIKey == "" && cur != nil {
 		req.APIKey = cur.APIKey // 未传 key 视为沿用已存 key
 	}
@@ -118,7 +165,7 @@ func UpdateRerankConfig(ctx *gin.Context) {
 			actorID = uint(n)
 		}
 	}
-	if err := llm.SetGlobalRerankOverride(&llm.GlobalRerankOverride{
+	if err := save(&llm.GlobalRerankOverride{
 		Enabled:  req.Enabled,
 		BaseURL:  req.BaseURL,
 		APIKey:   req.APIKey,
