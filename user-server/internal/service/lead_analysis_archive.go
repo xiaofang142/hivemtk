@@ -29,7 +29,11 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if err != nil {
 		return err
 	}
-	if tags := mergeTags(result.Config.Tags, judgement.MatchedTags); len(tags) > 0 {
+	var expectedTags []string
+	if result.Context.AgentSnapshot != nil {
+		expectedTags = result.Context.AgentSnapshot.Tags
+	}
+	if tags := mergeTags(expectedTags, judgement.MatchedTags); len(tags) > 0 {
 		if err := s.tagCustomer(ctx, customer, tags); err != nil {
 			return err
 		}

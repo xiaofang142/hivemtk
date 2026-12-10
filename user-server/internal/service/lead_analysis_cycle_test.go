@@ -285,6 +285,31 @@ func TestLeadAnalysisProcess_ArchiveAndNotificationCheckpointRollback(t *testing
 	require.Equal(t, "completed", cycle.Status)
 }
 
+type cycleConfigReader struct{ cfg *model.LeadMiningConfig }
+
+func (r cycleConfigReader) GetSingleton(context.Context) (*model.LeadMiningConfig, error) {
+	return r.cfg, nil
+}
+
+func TestLeadAnalysisProcess_ArchiveAppliesAgentSnapshotTags(t *testing.T) {
+	svc, judge, database, ctx := cycleServiceFixture(t, &model.Customer{}, &model.Clue{}, &model.LeadNotifyOutbox{})
+	svc.custRepo = repository.NewCustomerRepository()
+	svc.clueRepo = repository.NewClueRepositoryWithDB(database)
+	svc.notifier = &cycleDurableNotifier{repo: repository.NewLeadNotifyRepository(database)}
+	svc.configResolver = NewLeadMiningConfigResolverWithDeps(svc.ruleService.repo,
+		&explicitLeadAgentReader{agent: &model.AIAgent{ID: 9, Status: 1, AgentType: "lead_mining"}},
+		cycleConfigReader{cfg: &model.LeadMiningConfig{Tags: model.JSONStrings{"企业版", "高意向"}}})
+	judge.result = &LeadJudgement{IsLead: true, IntentScore: 90, Summary: "采购设备", Reason: "明确采购需求",
+		LeadRole: "demand", MatchedTags: []string{"AI兴趣"}}
+	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 1, true)))
+	require.NoError(t, svc.processCycle(ctx, cycleServiceMessage(t, database, ctx, 2, true)))
+	var customer model.Customer
+	require.NoError(t, database.WithContext(ctx).First(&customer).Error)
+	var tags []string
+	require.NoError(t, json.Unmarshal([]byte(customer.Tags), &tags))
+	require.ElementsMatch(t, []string{"企业版", "高意向", "AI兴趣"}, tags)
+}
+
 func TestLeadAnalysisProcess_MissingResolverCannotUseLegacyConfig(t *testing.T) {
 	svc, judge, database, ctx := cycleServiceFixture(t)
 	svc.configResolver = nil
