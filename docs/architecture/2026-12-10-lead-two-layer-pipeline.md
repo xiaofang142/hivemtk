@@ -90,7 +90,13 @@
 - 枚举值不合法时归一为 `其他` / `none`，不因模型措辞失败。
 - 输出不包含分数；分数由 L2 之后的 Go rubric 计算。
 
-### Rubric v1（`lead-rubric-v1`）
+### Rubric v2（`lead-rubric-v2`）
+
+v2 在 v1 基础上上调低基础分意图与无证据封顶，避免低置信线索被静默压到阈值以下：
+
+- `MissingEvidenceCap` 45 → 55。
+- `intent_base`：「其他」40 → 45，「咨询」50 → 55。
+- 不变：`NonLeadCap=39`、紧急度加成、`min_intent_score=50`、商机阈值 70。
 
 | intent_type | 基础分 |
 |---|---|
@@ -101,18 +107,20 @@
 | 采购 | 70 |
 | 供货 | 65 |
 | 合作 | 60 |
-| 咨询 | 50 |
-| 其他 | 40 |
+| 咨询 | 55 |
+| 其他 | 45 |
 | 无关 | 10 |
 
 修正：
 
 - `urgency`：high +10，medium +5，low/none +0。
-- `is_lead=true` 且没有任何合法证据消息：分数封顶 45，`missing_info` 追加 `evidence`。
+- `is_lead=true` 且没有任何合法证据消息：分数封顶 55，`missing_info` 追加 `evidence`，只进候选待审。
 - `is_lead=false`：取 `min(基础分, 39)`，不加紧急度，避免「模型说不是线索」被分数包装成线索。
 - 最终夹在 0..100。
 
 阈值：是否自动通知仍由 `LeadMiningConfig.MinIntentScore` 决定（账号/渠道/智能体粒度可配）。rubric 权重是代码版本的一部分，修改权重必须发布新版本号，不允许悄悄改表。
+
+**版本兼容**：`score_rubric_version` 随每条判定落库，历史记录保留其打分时的版本号（`lead-rubric-v1` 或空串），新判定写 `lead-rubric-v2`；不重写历史行，也不需要表结构迁移。跨版本分数不可直接比较，混合归并记为 `<version>+mixed`。
 
 ### L2.5 分流
 
@@ -161,7 +169,7 @@
 
 代码常量：
 
-- `leadTwoLayerRubricVersion = "lead-rubric-v1"`。
+- `leadTwoLayerRubricVersion = "lead-rubric-v2"`。
 
 环境变量（仅配置入口，不含密钥）：
 
@@ -171,7 +179,7 @@
 | `LEAD_CONTEXT_WINDOW_ROUNDS` | 12 | 对话窗口回数 M（1..50） |
 | `LEAD_RECALL_FALLBACK` | 开 | L1 未命中时的兜底 L2 |
 
-迁移 `v3.137.0`：`lead_mining_judgements` 增加 `score_rubric_version varchar(32) not null default ''`。历史记录为空串，表示旧自由分口径，与 `lead-rubric-v1` 不可直接比较。`intent_type`/`urgency`/`missing_info`/`evidence_msg_ids`/`recall_fallback` 写入既有 `result_json`，不改表结构。
+迁移 `v3.137.0`：`lead_mining_judgements` 增加 `score_rubric_version varchar(32) not null default ''`。历史记录为空串，表示旧自由分口径，与 `lead-rubric-v1`/`lead-rubric-v2` 均不可直接比较。`intent_type`/`urgency`/`missing_info`/`evidence_msg_ids`/`recall_fallback` 写入既有 `result_json`，不改表结构。
 
 ## 8. 可观测性与审计
 

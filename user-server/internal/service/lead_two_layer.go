@@ -9,7 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-const leadTwoLayerRubricVersion = "lead-rubric-v1"
+const leadTwoLayerRubricVersion = "lead-rubric-v2"
 
 const (
 	leadIntentTypeInquiry     = "询价"
@@ -72,13 +72,13 @@ func DefaultLeadScoreRubric() LeadScoreRubric {
 			leadIntentTypePurchase:    70,
 			leadIntentTypeSupply:      65,
 			leadIntentTypeCooperate:   60,
-			leadIntentTypeConsult:     50,
-			leadIntentTypeOther:       40,
+			leadIntentTypeConsult:     55,
+			leadIntentTypeOther:       45,
 			leadIntentTypeIrrelevant:  10,
 		},
 		UrgencyBonus:       map[string]int{leadUrgencyHigh: 10, leadUrgencyMedium: 5, leadUrgencyLow: 0, leadUrgencyNone: 0},
 		NonLeadCap:         39,
-		MissingEvidenceCap: 45,
+		MissingEvidenceCap: 55,
 	}
 }
 
@@ -333,13 +333,17 @@ func leadRoleForIntentType(intentType string) string {
 }
 
 func LeadJudgementFromVerdict(verdict LeadVerdict, score LeadScore, recall LeadRecallResult) *LeadJudgement {
+	missingInfo := append([]string(nil), verdict.MissingInfo...)
+	if verdict.IsLead && len(verdict.EvidenceMsgIDs) == 0 {
+		missingInfo = append(missingInfo, leadMissingInfoEvidence)
+	}
 	judgement := &LeadJudgement{
 		IsLead:             verdict.IsLead,
 		IntentScore:        score.Value,
 		IntentType:         verdict.IntentType,
 		Urgency:            verdict.Urgency,
 		Summary:            verdict.Summary,
-		MissingInfo:        append([]string(nil), verdict.MissingInfo...),
+		MissingInfo:        dedupeLeadNotifyWords(missingInfo),
 		EvidenceMsgIDs:     append(model.JSONStrings(nil), verdict.EvidenceMsgIDs...),
 		ScoreRubricVersion: score.RubricVersion,
 		Confidence:         leadVerdictConfidence(verdict, score.Value),

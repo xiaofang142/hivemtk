@@ -79,5 +79,10 @@ func evidenceComplete(jd *LeadJudgement) bool {
 	if strings.Contains(jd.Reason, "证据不完整") {
 		return false
 	}
+	for _, item := range jd.MissingInfo {
+		if item == leadMissingInfoEvidence {
+			return false
+		}
+	}
 	return true
 }

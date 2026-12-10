@@ -26,13 +26,13 @@ func TestLeadTwoLayerRubricDeterministic(t *testing.T) {
 		wantRole   string
 	}{
 		{"inquiry-high-with-evidence", LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "high", EvidenceMsgIDs: []string{"hub:1"}}, 90, leadIntentTypeInquiry, "demand"},
-		{"inquiry-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "high"}, 45, leadIntentTypeInquiry, "demand"},
+		{"inquiry-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "high"}, 55, leadIntentTypeInquiry, "demand"},
 		{"appointment-medium", LeadVerdict{IsLead: true, IntentType: "预约", Urgency: "medium", EvidenceMsgIDs: []string{"hub:1"}}, 80, leadIntentTypeAppointment, "demand"},
 		{"contact-low", LeadVerdict{IsLead: true, IntentType: "要联系方式", Urgency: "low", EvidenceMsgIDs: []string{"hub:1"}}, 85, leadIntentTypeContact, "demand"},
 		{"deal-high", LeadVerdict{IsLead: true, IntentType: "成交", Urgency: "high", EvidenceMsgIDs: []string{"hub:1"}}, 100, leadIntentTypeDeal, "demand"},
 		{"supply-high", LeadVerdict{IsLead: true, IntentType: "供货", Urgency: "high", EvidenceMsgIDs: []string{"hub:1"}}, 75, leadIntentTypeSupply, "supply"},
 		{"cooperate-medium", LeadVerdict{IsLead: true, IntentType: "合作", Urgency: "medium", EvidenceMsgIDs: []string{"hub:1"}}, 65, leadIntentTypeCooperate, "resource"},
-		{"consult-none", LeadVerdict{IsLead: true, IntentType: "咨询", Urgency: "none", EvidenceMsgIDs: []string{"hub:1"}}, 50, leadIntentTypeConsult, "resource"},
+		{"consult-none", LeadVerdict{IsLead: true, IntentType: "咨询", Urgency: "none", EvidenceMsgIDs: []string{"hub:1"}}, 55, leadIntentTypeConsult, "resource"},
 		{"irrelevant-non-lead", LeadVerdict{IsLead: false, IntentType: "无关", Urgency: "high"}, 10, leadIntentTypeIrrelevant, "unknown"},
 		{"deal-non-lead-capped", LeadVerdict{IsLead: false, IntentType: "成交", Urgency: "high"}, 39, leadIntentTypeDeal, "demand"},
 		{"synonym-intent-and-urgency", LeadVerdict{IsLead: true, IntentType: "报价", Urgency: "紧急", EvidenceMsgIDs: []string{"hub:1"}}, 90, leadIntentTypeInquiry, "demand"},
@@ -57,6 +57,64 @@ func TestLeadTwoLayerRubricDeterministic(t *testing.T) {
 				t.Fatalf("判定必须带 rubric 版本与理由: %+v", judgement)
 			}
 		})
+	}
+}
+
+func TestLeadTwoLayerRubricBoundaries(t *testing.T) {
+	rubric := DefaultLeadScoreRubric()
+	cases := []struct {
+		name      string
+		verdict   LeadVerdict
+		wantScore int
+	}{
+		{"other-none-with-evidence", LeadVerdict{IsLead: true, IntentType: "其他", Urgency: "none", EvidenceMsgIDs: []string{"hub:1"}}, 45},
+		{"other-high-with-evidence", LeadVerdict{IsLead: true, IntentType: "其他", Urgency: "high", EvidenceMsgIDs: []string{"hub:1"}}, 55},
+		{"other-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "其他", Urgency: "high"}, 55},
+		{"consult-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "咨询", Urgency: "high"}, 55},
+		{"inquiry-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "high"}, 55},
+		{"purchase-none-without-evidence", LeadVerdict{IsLead: true, IntentType: "采购", Urgency: "none"}, 55},
+		{"contact-low-without-evidence", LeadVerdict{IsLead: true, IntentType: "要联系方式", Urgency: "low"}, 55},
+		{"irrelevant-high-without-evidence", LeadVerdict{IsLead: true, IntentType: "无关", Urgency: "high"}, 20},
+		{"non-lead-inquiry", LeadVerdict{IsLead: false, IntentType: "询价", Urgency: "high"}, 39},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			normalized := normalizeLeadVerdict(tc.verdict, map[string]bool{"hub:1": true})
+			if got := rubric.Score(normalized); got.Value != tc.wantScore {
+				t.Fatalf("分数=%d，want %d（cap 不得低于本身更低的基础分，也不得把 is_lead 压到 50 以下）", got.Value, tc.wantScore)
+			}
+		})
+	}
+}
+
+func TestLeadTwoLayerMissingEvidenceStaysCandidate(t *testing.T) {
+	verdict := normalizeLeadVerdict(LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "high"}, nil)
+	score := DefaultLeadScoreRubric().Score(verdict)
+	if score.Value != 55 {
+		t.Fatalf("无证据 is_lead 必须封顶在阈值之上，实际=%d", score.Value)
+	}
+	judgement := LeadJudgementFromVerdict(verdict, score, LeadRecallResult{})
+	if !containsString(judgement.MissingInfo, leadMissingInfoEvidence) {
+		t.Fatalf("无证据必须在 missing_info 留痕: %+v", judgement.MissingInfo)
+	}
+	if status := classifyLeadStatus(judgement, &model.LeadMiningConfig{MinIntentScore: 50}); status != "candidate" {
+		t.Fatalf("无证据 is_lead 只能进候选待审，实际=%s", status)
+	}
+}
+
+func TestLeadTwoLayerRubricVersionTravelsWithRubric(t *testing.T) {
+	if got := DefaultLeadScoreRubric().Version; got != "lead-rubric-v2" {
+		t.Fatalf("新判定必须写当前 rubric 版本，实际=%s", got)
+	}
+	legacy := DefaultLeadScoreRubric()
+	legacy.Version = "lead-rubric-v1"
+	verdict := normalizeLeadVerdict(LeadVerdict{IsLead: true, IntentType: "询价", Urgency: "low", EvidenceMsgIDs: []string{"hub:1"}}, map[string]bool{"hub:1": true})
+	score := legacy.Score(verdict)
+	if score.RubricVersion != "lead-rubric-v1" {
+		t.Fatalf("历史判定保留旧版本号，不得被新常量覆盖: %s", score.RubricVersion)
+	}
+	if judgement := LeadJudgementFromVerdict(verdict, score, LeadRecallResult{}); judgement.ScoreRubricVersion != "lead-rubric-v1" {
+		t.Fatalf("判定记录必须沿用打分时的版本号: %s", judgement.ScoreRubricVersion)
 	}
 }
 
