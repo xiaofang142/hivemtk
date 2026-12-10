@@ -184,6 +184,21 @@ func TestCustomerProfileJudgeFallback(t *testing.T) {
 	}
 }
 
+func TestCustomerProfileHistoryWindow(t *testing.T) {
+	group := profileHistoryWindow(&model.MessageHub{IsGroup: true, ConversationID: "c1", SenderID: "u1"}, "g1")
+	if group.ConversationID != "g1" || group.StablePeerID != "" {
+		t.Errorf("group window=%+v", group)
+	}
+	withConversation := profileHistoryWindow(&model.MessageHub{ConversationID: "c1", SenderID: "u1"}, "c1")
+	if withConversation.ConversationID != "c1" || withConversation.StablePeerID != "" {
+		t.Errorf("private conversation window=%+v", withConversation)
+	}
+	withoutConversation := profileHistoryWindow(&model.MessageHub{SenderID: "u1"}, "sender:u1")
+	if withoutConversation.ConversationID != "" || withoutConversation.StablePeerID != "u1" {
+		t.Errorf("private sender window=%+v", withoutConversation)
+	}
+}
+
 func TestAccountMessageGate_ProfilePolicy(t *testing.T) {
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	account := &model.ChannelAccount{

@@ -184,6 +184,13 @@ func (s *CustomerProfileService) conversationLock(key string) (func(), bool) {
 	return mu.Unlock, true
 }
 
+func profileHistoryWindow(hub *model.MessageHub, conversationID string) repository.MessageHubHistoryWindow {
+	if hub != nil && !hub.IsGroup && strings.TrimSpace(hub.ConversationID) == "" {
+		return repository.MessageHubHistoryWindow{StablePeerID: hub.SenderID}
+	}
+	return repository.MessageHubHistoryWindow{ConversationID: conversationID}
+}
+
 func (s *CustomerProfileService) process(ctx context.Context, hub *model.MessageHub) error {
 	if s == nil || hub == nil || hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) {
 		return nil
@@ -224,7 +231,8 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		afterID = run.LastMessageID
 	}
 	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
-	count, err := s.hubRepo.CountSince(ctx, historyScope, conversationID, afterID)
+	window := profileHistoryWindow(hub, conversationID)
+	count, err := s.hubRepo.CountSince(ctx, historyScope, window, afterID)
 	if err != nil {
 		return err
 	}
@@ -424,6 +432,9 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
 	if err != nil {
 		return nil, nil, err
+	}
+	if judgement == nil {
+		judgement = &customerProfileJudgement{}
 	}
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
 	if len(tags) == 0 {

@@ -470,9 +470,20 @@ func (r *MessageHubRepository) ListRecentBySender(ctx context.Context, scope Mes
 	return hubs, err
 }
 
-func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubHistoryScope, conversationID string, afterID uint) (int64, error) {
+type MessageHubHistoryWindow struct {
+	ConversationID string
+	StablePeerID   string
+}
+
+func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubHistoryScope, window MessageHubHistoryWindow, afterID uint) (int64, error) {
 	tid, ok := tenant.FromContext(ctx)
-	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || strings.TrimSpace(scope.Platform) == "" || len(scope.AccountIDs) == 0 || strings.TrimSpace(conversationID) == "" {
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || strings.TrimSpace(scope.Platform) == "" || len(scope.AccountIDs) == 0 {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if scope.IsGroup && strings.TrimSpace(window.ConversationID) == "" {
+		return 0, ErrMessageHubHistoryScope
+	}
+	if !scope.IsGroup && strings.TrimSpace(window.ConversationID) == "" && strings.TrimSpace(window.StablePeerID) == "" {
 		return 0, ErrMessageHubHistoryScope
 	}
 	if r == nil || r.db == nil {
@@ -482,9 +493,12 @@ func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubH
 		Where("tenant_id = ? AND platform = ? AND account_id IN ? AND is_group = ?", tid, scope.Platform, scope.AccountIDs, scope.IsGroup).
 		Where("id > ?", afterID)
 	if scope.IsGroup {
-		q = q.Where("group_id = ?", conversationID)
+		q = q.Where("group_id = ?", window.ConversationID)
+	} else if strings.TrimSpace(window.ConversationID) != "" {
+		q = q.Where("conversation_id = ?", window.ConversationID)
 	} else {
-		q = q.Where("conversation_id = ?", conversationID)
+		q = q.Where("conversation_id = ? AND group_id = ?", "", "").
+			Where("sender_id = ? OR receiver_id = ?", window.StablePeerID, window.StablePeerID)
 	}
 	var total int64
 	err := q.Count(&total).Error
