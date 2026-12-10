@@ -304,6 +304,43 @@ func TestLeadAnalysisBudget_MergeModelCanFindCrossChunkDemand(t *testing.T) {
 	}
 }
 
+func TestLeadAnalysisBudget_MergeCarriesBothTailsAndFloorsScore(t *testing.T) {
+	svc, judge, ctx, jctx, current := leadAnalysisBudgetFixture(t, 17)
+	leafSeen := 0
+	mergeSeen := 0
+	judge.judge = func(_ int, in *LeadJudgeContext) (*LeadJudgement, error) {
+		if in.Conversation == nil {
+			leafSeen++
+			score := 10
+			if leafSeen == 1 {
+				score = 80
+			}
+			return &LeadJudgement{IntentScore: score, Reason: "叶分块判定"}, nil
+		}
+		mergeSeen++
+		if len(in.Messages) != 2 {
+			t.Fatalf("归并必须携带两个子节点的末条原文，实际=%d", len(in.Messages))
+		}
+		var children []leadAnalysisNode
+		if err := json.Unmarshal([]byte(in.Conversation.Summary), &children); err != nil || len(children) != 2 {
+			t.Fatalf("归并摘要必须保留两个子节点证据链: %v", err)
+		}
+		for _, child := range children {
+			if child.LastMessageID == "" || child.Judgement == nil || child.Digest == "" {
+				t.Fatal("归并摘要不得丢失子节点末条消息、判定或摘要")
+			}
+		}
+		return &LeadJudgement{IntentScore: 5, Reason: "归并低估"}, nil
+	}
+	result, err := svc.judgeLeadAnalysisContext(ctx, &model.LeadMiningConfig{}, jctx, current, LeadAnalysisBudget{MaxInputBytes: 18000, ReserveBytes: 2000, MaxMessages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mergeSeen == 0 || result.IntentScore < 80 {
+		t.Fatalf("根判定不得低于子节点最高分，实际=%d，归并次数=%d", result.IntentScore, mergeSeen)
+	}
+}
+
 func TestLeadAnalysisBudget_UnrepresentableBudgetOrModelOutputFailsClosed(t *testing.T) {
 	for _, tc := range []string{"negative-budget", "reserved-overflow", "tiny-budget", "oversized-metadata", "oversized-model-result"} {
 		t.Run(tc, func(t *testing.T) {

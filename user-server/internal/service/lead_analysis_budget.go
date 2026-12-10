@@ -37,7 +37,9 @@ type leadAnalysisNode struct {
 	ID            string         `json:"id"`
 	CoverageCount int            `json:"coverage_count"`
 	Digest        string         `json:"coverage_digest"`
+	LastMessageID string         `json:"last_message_id"`
 	Judgement     *LeadJudgement `json:"derived_analysis"`
+	lastMessage   DetectionMessage
 	context       *LeadJudgeContext
 }
 
@@ -103,7 +105,8 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 		}
 		entry.Digest = leadReactHash(parts...)
 		coverage = append(coverage, entry)
-		nodes = append(nodes, leadAnalysisNode{ID: chunk.JudgementID, CoverageCount: len(chunk.Messages), Digest: entry.Digest, Judgement: judgement, context: chunk})
+		nodes = append(nodes, leadAnalysisNode{ID: chunk.JudgementID, CoverageCount: len(chunk.Messages), Digest: entry.Digest,
+			LastMessageID: chunk.Messages[len(chunk.Messages)-1].MessageID, lastMessage: chunk.Messages[len(chunk.Messages)-1], Judgement: judgement, context: chunk})
 		allHits = append(allHits, chunk.Hits...)
 		allReactEvidence = append(allReactEvidence, chunk.ReactEvidence...)
 	}
@@ -116,8 +119,11 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 			}
 			pair := nodes[i : i+2]
 			id := fmt.Sprintf("%s:merge:%d:%d", jctx.JudgementID, level, i/2)
-			right := pair[1].context
-			merged := makeChunk(right.Messages[len(right.Messages)-1:], id)
+			tails := []DetectionMessage{pair[0].lastMessage, pair[1].lastMessage}
+			if leadAnalysisInputBytes(makeChunk(tails, id))+budget.ReserveBytes > budget.MaxInputBytes {
+				tails = []DetectionMessage{pair[1].lastMessage}
+			}
+			merged := makeChunk(tails, id)
 			summary, err := json.Marshal(pair)
 			if err != nil {
 				return nil, err
@@ -129,13 +135,22 @@ func (s *Service) judgeLeadAnalysisContext(ctx context.Context, config *model.Le
 			count := pair[0].CoverageCount + pair[1].CoverageCount
 			merged.ContextView.OlderSummary = &agentcontext.MemorySummary{Summary: string(summary), Grade: agentcontext.FactDerivedSummary, SourceCursor: digest}
 			merged.ContextView.Provenance.SummarySourceCursor = digest
-			merged.Hits = []model.LeadMiningHit{{Type: "chunk_judgement", Complete: true, EvidenceMessageIDs: model.JSONStrings{merged.Messages[0].MessageID},
-				Payload: model.JSONPayload{"coverage_count": count, "coverage_digest": digest, "children": []string{pair[0].ID, pair[1].ID}}}}
+			evidenceIDs := make(model.JSONStrings, 0, len(merged.Messages))
+			for _, message := range merged.Messages {
+				evidenceIDs = append(evidenceIDs, message.MessageID)
+			}
+			merged.Hits = []model.LeadMiningHit{{Type: "chunk_judgement", Complete: true,
+				EvidenceMessageIDs: evidenceIDs,
+				Payload:            model.JSONPayload{"coverage_count": count, "coverage_digest": digest, "children": []string{pair[0].ID, pair[1].ID}}}}
 			judgement, err := s.judgeLeadAnalysisChunk(ctx, config, merged, scope, budget)
 			if err != nil {
 				return nil, err
 			}
-			next = append(next, leadAnalysisNode{ID: merged.JudgementID, CoverageCount: count, Digest: digest, Judgement: judgement, context: merged})
+			if floor := max(pair[0].Judgement.IntentScore, pair[1].Judgement.IntentScore); judgement.IntentScore < floor {
+				judgement.IntentScore = floor
+			}
+			next = append(next, leadAnalysisNode{ID: merged.JudgementID, CoverageCount: count, Digest: digest,
+				LastMessageID: pair[1].LastMessageID, lastMessage: pair[1].lastMessage, Judgement: judgement, context: merged})
 			allReactEvidence = append(allReactEvidence, merged.ReactEvidence...)
 		}
 		nodes = next
