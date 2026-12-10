@@ -1349,3 +1349,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 A（user-server）**：发布成功；代码 `9b66d1052`（5 个 user-server 提交）；线上二进制 sha256 `306b43c4bf6af53c…`；容器 `mtk-user-server` 启动于 `2026-12-10T06:34:27Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-143302`、schema sha256 `f587c2eebcb56fc6…`；`deploy/.api-deploy-state.json` 已更新；健康检查与默认口令探针 GREEN。
 - **DB**：v3.137.0 迁移（`score_rubric_version` 列）随容器启动应用。
 - **注意**：历史判定 `score_rubric_version=''` 与新分不可比。
+
+## 2026-12-10 · 测试环境密封修复（已发布，链 A）
+
+- **提交**：hivemtk-user `b98179d81`（master，合入时基线 `093d9020a`，push gitee-upstream + upstream，ls-remote 核验一致；纯测试文件）。
+- **范围**：密封名单测试对本地 `.env` 的环境泄漏：三处 `PLATFORM_ENABLED` 助手守卫（`app_config_test.go` withPlatformCfg、`client_internals_test.go` withPlatformConfig、`asset_market_test.go` withMarketConfig）改为「环境已泄漏禁用值 → 强制 true，已显式置空保持关闭」；contributor 测试置空 `PLATFORM_API_HOST`/`PLATFORM_API_URL`；heartbeat 测试置 `MERCHANT_STATE_DIR` 临时目录并置空 `MERCHANT_API_SECRET`；QQ 全链路 setup 补模型（FeedbackRecordORM、ReplyMessageScope、ChannelRouteRule、ReplyMessageReceipt、ReplyMessageBatch、CapabilitySourceBinding、CapabilityEvidence、MerchantConnection）并种 QQ 能力行（connection/binding/evidence）+ `CAPABILITY_PROOF_FAKE=1`、`CAPABILITY_PROOF_FAKE_PROVENANCE=fake-verifier`，并以 `UpdateColumn` 强制 `simulated=false`（gorm `default:true` 吞掉结构体 false 是 `pending_live_validation` 根因）。
+- **验证**：source 主 `.env` 全量 `internal/platform` ok、`internal/controller` ok 73.237s 0 FAIL（此前 1018 过/5 败：LivenessOnly、RegisterMerchant、QQ×3 全修复；QQ 单测 C2C/Group/Replay 各 ~13s PASS）；architecture 门存量红（L2 + AUD-05×10，未触文件）零新增。
+- **链 A（user-server）**：代码 `b98179d81`；线上二进制 sha256 `d168d73e61c91096…`；容器启动 `2026-12-10T12:14:31Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261210-201403`、schema sha256 `f587c2eebcb56fc6…`；健康检查与默认口令探针 GREEN。线上复核：health ok；embedding 全局与 tenant18 商户行均 `source=platform`、`websitetool-embed`、Key 长度 0；`knowledge_chunks` 125/125。
