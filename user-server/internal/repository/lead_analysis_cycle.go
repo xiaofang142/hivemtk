@@ -26,6 +26,18 @@ var ErrLeadAnalysisIdentity = errors.New("lead analysis identity is invalid")
 
 const leadCycleMaxAge = time.Hour
 
+const leadCycleBackgroundMaxMessages = 20
+
+func leadCycleBackgroundLimit(threshold int) int {
+	if threshold < 1 {
+		return 1
+	}
+	if threshold > leadCycleBackgroundMaxMessages {
+		return leadCycleBackgroundMaxMessages
+	}
+	return threshold
+}
+
 type LeadAnalysisIdentity struct {
 	CanonicalAccountID uint
 	Platform           string
@@ -206,7 +218,7 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 		for _, id := range ids {
 			cycle.MessageIDs = append(cycle.MessageIDs, strconv.FormatInt(id, 10))
 		}
-		snapshot, err := leadCycleSnapshot(tx, scope, identity, cycle.MessageIDs)
+		snapshot, err := leadCycleSnapshot(tx, scope, identity, cycle.MessageIDs, leadCycleBackgroundLimit(threshold))
 		if err != nil {
 			return err
 		}
@@ -232,7 +244,7 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 	return out, err
 }
 
-func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity LeadAnalysisIdentity, ids model.JSONStrings) (*model.LeadAnalysisSnapshot, error) {
+func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity LeadAnalysisIdentity, ids model.JSONStrings, backgroundLimit int) (*model.LeadAnalysisSnapshot, error) {
 	query := func() *gorm.DB {
 		q := tx.Model(&model.MessageHub{}).Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.Platform, identity.AccountID, identity.IsGroup)
 		if identity.IsGroup {
@@ -257,9 +269,14 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 		return nil, err
 	}
 	var background []model.MessageHub
-	if err := query().Where("(created_at < ? OR (created_at = ? AND id < ?))", first.CreatedAt, first.CreatedAt, first.ID).
-		Order("created_at DESC, id DESC").Limit(20).Find(&background).Error; err != nil {
-		return nil, err
+	if backgroundLimit > 0 {
+		if backgroundLimit > leadCycleBackgroundMaxMessages {
+			backgroundLimit = leadCycleBackgroundMaxMessages
+		}
+		if err := query().Where("(created_at < ? OR (created_at = ? AND id < ?))", first.CreatedAt, first.CreatedAt, first.ID).
+			Order("created_at DESC, id DESC").Limit(backgroundLimit).Find(&background).Error; err != nil {
+			return nil, err
+		}
 	}
 	rows := append(background, period...)
 	sort.SliceStable(rows, func(i, j int) bool {

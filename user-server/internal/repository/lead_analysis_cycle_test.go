@@ -90,6 +90,30 @@ func TestLeadAnalysisCycle_ExactFrozenReceiptsAndStableRetry(t *testing.T) {
 	}
 }
 
+func TestLeadAnalysisCycle_BackgroundWindowScalesWithThreshold(t *testing.T) {
+	for _, threshold := range []int{2, 20, 100} {
+		t.Run(fmt.Sprint(threshold), func(t *testing.T) {
+			database, ctx, identity, repo := leadCycleFixture(t)
+			total := int64(threshold + 30)
+			for id := int64(1); id <= total; id++ {
+				leadCycleMessage(t, database, ctx, id)
+			}
+			for id := total - int64(threshold) + 1; id <= total; id++ {
+				require.NoError(t, repo.Register(ctx, identity, id))
+			}
+			cycle, err := repo.Claim(ctx, identity, threshold, time.Minute, "{}")
+			require.NoError(t, err)
+			require.NotNil(t, cycle)
+			var snapshot model.LeadAnalysisSnapshot
+			require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
+			background := min(threshold, leadCycleBackgroundMaxMessages)
+			require.Len(t, snapshot.Messages, threshold+background)
+			require.EqualValues(t, total-int64(threshold)-int64(background)+1, snapshot.Messages[0].ID)
+			require.EqualValues(t, total, snapshot.Messages[len(snapshot.Messages)-1].ID)
+		})
+	}
+}
+
 func TestLeadAnalysisCycle_ConcurrentClaimAndIdentity(t *testing.T) {
 	database, ctx, identity, repo := leadCycleFixture(t)
 	for id := int64(1); id <= 20; id++ {
