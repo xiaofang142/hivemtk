@@ -1376,3 +1376,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **范围**：客户与销售菜单重组（客户智能体独立二级，新增客户数据/客户洞察/销售运营分组）；DialogueMemory 长期摘要改用 `DispatchStructured`（JSON 抽取 + 一次 JSON 重试）并保留传输错误重试。
 - **代码**：`42692a7a6`（菜单）、`7fe13667c`（摘要）；链 A 第九次发布 GREEN，线上二进制 sha256 `c0e766c49277f237…`，容器启动 `2026-12-10T16:39:05Z`，回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-003751`，schema sha256 `f587c2eebcb56fc6…`（未变），容器内与公网健康检查 ok，默认口令探针 GREEN。
 - **验证**：`go build ./...`、`go vet ./...` 通过；菜单导航测试（叶子/路径/角色摘要已按实测更新）通过；长期摘要定向测试带测试库口令通过（0.207s）；线上 24h tenant18 inbound 12718 / AI 回复 3340 / 会话 133；部署后日志中长期摘要失败由误导性的 JSON 解析错误变为明确的 `no JSON content in response` 并降级跳过，不再写入错误摘要。
+
+## 2026-12-11 · 线索判定调优（rubric v2 / 语义 / 兜底 / 阈值口径）（已发布，链 A）
+
+- **提交**：`d43ba1465`（master，push gitee-upstream + upstream）。
+- **范围**：rubric v2（无证据封顶 45→55，其他 40→45、咨询 50→55）、语义检测中英混合与大小写不敏感、L1 候选兜底保守扩展、意向分阈值单一口径（最低 50）。
+- **链 A**：代码 `d43ba1465`（4 个 user-server 提交）；二进制 sha256 `44dff7dac90abd7e…`；容器启动 `2026-12-11T00:04:49Z`；回滚点 `user-server.bak-20261211-080352`；schema `f587c2eebcb56fc6…`；健康与口令探针 GREEN。
+- **DB**：无新迁移（rubric 版本随判定行保留）。
+- **遗留风险**：兜底信号会增加 L2 调用量（受分块/token 上限约束）；语义扩展仍为手工词表。
