@@ -73,6 +73,7 @@ func salesGenerateHistoryMessages(view *agentcontext.AgentConversationContext) [
 func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchScenario, prompt, systemPrompt string) llm.DispatchRequest {
 	result := llm.DispatchRequest{
 		Scenario:     scenario,
+		Model:        salesGenerateAgentModel(req),
 		Prompt:       prompt,
 		SystemPrompt: systemPrompt,
 	}
@@ -91,6 +92,13 @@ func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchS
 	result.RequestIdempotencyKey = idem
 	result.StrictOutput = true
 	return result
+}
+
+func salesGenerateAgentModel(req *SalesRequest) string {
+	if req == nil || req.AgentContext == nil {
+		return ""
+	}
+	return strings.TrimSpace(req.AgentContext.LLMModel)
 }
 
 func salesGenerateRetryMaxTokens(current int, finishReason, content string, retried bool) (int, bool) {
