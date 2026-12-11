@@ -1,0 +1,324 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
+import { settle } from './settle-helper'
+
+const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), addTag: vi.fn(), removeTag: vi.fn() }))
+
+vi.mock('@/api/customer360.js', () => ({
+  getCustomerList: api.list,
+  getCustomerDetail: api.detail,
+  getCustomerEvents: vi.fn().mockResolvedValue({ events: [] }),
+  getCustomerMessages: vi.fn().mockResolvedValue({ message_history: [] }),
+  addCustomerTag: api.addTag,
+  removeCustomerTag: api.removeTag
+}))
+vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: vi.fn().mockResolvedValue({ list: [] }) }))
+vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
+vi.mock('@/api/followupRecord.js', () => ({ followupRecordApi: { list: vi.fn().mockResolvedValue({ list: [] }), create: vi.fn() } }))
+vi.mock('@/stores/channelCatalog', () => ({ useChannelCatalogStore: () => ({ ensure: vi.fn(), channelLabel: value => value }) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: { id: '97bf216e-f7a9-4680-8fda-50396e54e843' } }),
+  useRouter: () => ({ push: vi.fn() })
+}))
+
+import CustomerList from '@/views/customer360/List.vue'
+import i18n from '@/i18n'
+
+let wrapper
+const profileCustomerId = '97bf216e-f7a9-4680-8fda-50396e54e843'
+const otherCustomerId = 'other-customer'
+
+function mockSelectableCustomers() {
+  const customerDetails = {
+    [profileCustomerId]: {
+      basic_info: { user_id: profileCustomerId, user_name: '客户A' },
+      tags: ['待跟进'],
+      user_profile: { tags: ['画像A'] }
+    },
+    [otherCustomerId]: {
+      basic_info: { user_id: otherCustomerId, user_name: '客户B' },
+      tags: ['待跟进'],
+      user_profile: { tags: ['画像B'] }
+    }
+  }
+  api.list.mockResolvedValue({ list: customerDetails, total: 2 })
+  api.detail.mockImplementation(async id => customerDetails[id])
+}
+
+const displayedTags = () => wrapper.findAll('.customer-header .el-tag').map(tag => tag.text())
+
+async function openTagTab() {
+  await wrapper.get('#tab-tags').trigger('click')
+  await settle(wrapper)
+}
+
+async function clickAddTag() {
+  await wrapper.get('.header-actions .el-button:last-child').trigger('click')
+  await settle(wrapper)
+}
+
+beforeEach(() => {
+  api.list.mockReset()
+  api.list.mockResolvedValue({ list: {}, total: 0 })
+  api.detail.mockReset()
+  api.addTag.mockReset()
+  api.addTag.mockResolvedValue({ tags: [] })
+  api.removeTag.mockReset()
+  api.removeTag.mockResolvedValue({ tags: [] })
+  vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '新标签' })
+  api.detail.mockResolvedValue({
+    basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },
+    tags: [],
+    user_profile: { tags: ['关注全女健身房', '分享日常行程'] }
+  })
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  ElMessage.closeAll()
+  vi.restoreAllMocks()
+})
+
+async function mountCustomerList() {
+  wrapper = mount(CustomerList, {
+    global: {
+      plugins: [ElementPlus, i18n],
+      stubs: { ChannelSelect: true, ChannelAccountSelect: true }
+    }
+  })
+  await settle(wrapper)
+}
+
+describe('客户360画像标签', () => {
+  it('客户主键深链展示画像标签，即使用户标签接口返回空集合', async () => {
+    await mountCustomerList()
+
+    expect(wrapper.get('.customer-header').text()).toContain('wuli金宝')
+    expect(wrapper.findAll('.customer-header .el-tag').map(tag => tag.text())).toEqual(['关注全女健身房', '分享日常行程'])
+  })
+
+  it('同时展示画像标签和人工标签，相同标签只显示一次', async () => {
+    api.detail.mockResolvedValue({
+      basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },
+      tags: ['分享日常行程', '待跟进'],
+      user_profile: { tags: ['关注全女健身房', '分享日常行程'] }
+    })
+    await mountCustomerList()
+
+    expect(wrapper.findAll('.customer-header .el-tag').map(tag => tag.text())).toEqual(['关注全女健身房', '分享日常行程', '待跟进'])
+  })
+
+  it('画像标签只读展示，人工标签保留删除入口', async () => {
+    api.detail.mockResolvedValue({
+      basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },
+      tags: ['待跟进'],
+      user_profile: { tags: ['关注全女健身房'] }
+    })
+    await mountCustomerList()
+
+    const tags = wrapper.findAll('#pane-tags .el-tag')
+    expect(tags.map(tag => tag.text())).toEqual(['关注全女健身房', '待跟进'])
+    expect(tags[0].find('.el-tag__close').exists()).toBe(false)
+    expect(tags[1].find('.el-tag__close').exists()).toBe(true)
+  })
+
+  it('移除与画像重名的人工标签后仍展示画像标签', async () => {
+    api.detail.mockResolvedValue({
+      basic_info: { user_id: '97bf216e-f7a9-4680-8fda-50396e54e843', user_name: 'wuli金宝' },
+      tags: ['分享日常行程'],
+      user_profile: { tags: ['分享日常行程'] }
+    })
+    await mountCustomerList()
+
+    await wrapper.get('#tab-tags').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await settle(wrapper)
+
+    expect(api.removeTag).toHaveBeenCalledWith('97bf216e-f7a9-4680-8fda-50396e54e843', '分享日常行程')
+    expect(wrapper.findAll('.customer-header .el-tag').map(tag => tag.text())).toEqual(['分享日常行程'])
+    expect(wrapper.find('#pane-tags .el-tag__close').exists()).toBe(false)
+  })
+
+  it('删除A标签期间切换B，迟到响应不改变B的同名标签', async () => {
+    mockSelectableCustomers()
+    let resolveDeletion
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveDeletion = resolve }))
+    await mountCustomerList()
+    await openTagTab()
+
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    expect(api.removeTag).toHaveBeenCalledWith(profileCustomerId, '待跟进')
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.customer-header h2').text()).toBe('客户B')
+
+    resolveDeletion({ user_id: profileCustomerId, tags: [] })
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['画像B', '待跟进'])
+    expect(wrapper.get('#pane-tags .el-tag__close').exists()).toBe(true)
+  })
+
+  it('删除A后切换B再重选A，旧删除响应不覆盖重新加载的标签', async () => {
+    mockSelectableCustomers()
+    let resolveDeletion
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveDeletion = resolve }))
+    await mountCustomerList()
+    await openTagTab()
+
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId, user_name: '重新加载A' },
+      tags: ['待跟进', '新人工标签'],
+      user_profile: { tags: ['新画像A'] }
+    })
+    await wrapper.findAll('.el-table__row')[0].trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('.customer-header h2').text()).toBe('重新加载A')
+
+    resolveDeletion({ user_id: profileCustomerId, tags: [] })
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['新画像A', '待跟进', '新人工标签'])
+  })
+
+  it('带空格标签采用API最终标签集合并展示，画像标签保持只读', async () => {
+    ElMessageBox.prompt.mockResolvedValueOnce({ value: '  关注全女健身房  ' })
+    api.addTag.mockResolvedValueOnce({ user_id: profileCustomerId, tags: ['关注全女健身房', '服务端保留标签'] })
+    await mountCustomerList()
+
+    await clickAddTag()
+
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '关注全女健身房')
+    expect(displayedTags()).toEqual(['关注全女健身房', '分享日常行程', '服务端保留标签'])
+    const tags = wrapper.findAll('#pane-tags .el-tag')
+    expect(tags[0].find('.el-tag__close').exists()).toBe(true)
+    expect(tags[1].find('.el-tag__close').exists()).toBe(false)
+    expect(tags[2].find('.el-tag__close').exists()).toBe(true)
+  })
+
+  it('删除后采用API最终人工标签集并保留只读画像标签', async () => {
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId, user_name: '客户A' },
+      tags: ['待跟进'],
+      user_profile: { tags: ['画像A'] }
+    })
+    api.removeTag.mockResolvedValueOnce({ user_id: profileCustomerId, tags: ['服务端新增标签'] })
+    await mountCustomerList()
+    await openTagTab()
+
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['画像A', '服务端新增标签'])
+    expect(wrapper.findAll('#pane-tags .el-tag')[0].find('.el-tag__close').exists()).toBe(false)
+  })
+
+  it('A添加标签响应迟到，不改变已经选中的B', async () => {
+    mockSelectableCustomers()
+    let resolveAddition
+    api.addTag.mockReturnValueOnce(new Promise(resolve => { resolveAddition = resolve }))
+    await mountCustomerList()
+    await clickAddTag()
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
+
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    resolveAddition({ user_id: profileCustomerId, tags: ['待跟进', '新标签'] })
+    await settle(wrapper)
+
+    expect(wrapper.get('.customer-header h2').text()).toBe('客户B')
+    expect(displayedTags()).toEqual(['画像B', '待跟进'])
+  })
+
+  it('A标签输入框尚未确认时切换B，确认旧输入不会提交给B', async () => {
+    mockSelectableCustomers()
+    let resolvePrompt
+    ElMessageBox.prompt.mockReturnValueOnce(new Promise(resolve => { resolvePrompt = resolve }))
+    await mountCustomerList()
+    await clickAddTag()
+
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    resolvePrompt({ value: '旧客户输入' })
+    await settle(wrapper)
+
+    expect(api.addTag).not.toHaveBeenCalled()
+    expect(displayedTags()).toEqual(['画像B', '待跟进'])
+  })
+
+  it('较早添加请求后到不能覆盖较新删除请求返回的最终标签集', async () => {
+    mockSelectableCustomers()
+    let resolveAddition
+    let resolveDeletion
+    api.addTag.mockReturnValueOnce(new Promise(resolve => { resolveAddition = resolve }))
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveDeletion = resolve }))
+    await mountCustomerList()
+    await openTagTab()
+    await clickAddTag()
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
+
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    expect(api.removeTag).toHaveBeenCalledWith(profileCustomerId, '待跟进')
+    resolveDeletion({ user_id: profileCustomerId, tags: ['服务端最终标签'] })
+    await settle(wrapper)
+    expect(displayedTags()).toEqual(['画像A', '服务端最终标签'])
+
+    resolveAddition({ user_id: profileCustomerId, tags: ['待跟进', '新标签'] })
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['画像A', '服务端最终标签'])
+  })
+
+  it('较早删除请求后到不能覆盖较新添加请求返回的最终标签集', async () => {
+    mockSelectableCustomers()
+    let resolveDeletion
+    let resolveAddition
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveDeletion = resolve }))
+    api.addTag.mockReturnValueOnce(new Promise(resolve => { resolveAddition = resolve }))
+    await mountCustomerList()
+    await openTagTab()
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await clickAddTag()
+
+    resolveAddition({ user_id: profileCustomerId, tags: ['待跟进', '服务端最终标签'] })
+    await settle(wrapper)
+    expect(displayedTags()).toEqual(['画像A', '待跟进', '服务端最终标签'])
+
+    resolveDeletion({ user_id: profileCustomerId, tags: [] })
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['画像A', '待跟进', '服务端最终标签'])
+  })
+
+  it('切换B再重选A后，同客户的旧详情不能覆盖新加载的标签', async () => {
+    mockSelectableCustomers()
+    let resolveOldDetail
+    api.detail.mockReturnValueOnce(new Promise(resolve => { resolveOldDetail = resolve }))
+    await mountCustomerList()
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId, user_name: '新详情A' },
+      tags: ['新人工标签'],
+      user_profile: { tags: ['新画像A'] }
+    })
+    await wrapper.findAll('.el-table__row')[0].trigger('click')
+    await settle(wrapper)
+    expect(displayedTags()).toEqual(['新画像A', '新人工标签'])
+
+    resolveOldDetail({
+      basic_info: { user_id: profileCustomerId, user_name: '旧详情A' },
+      tags: ['旧人工标签'],
+      user_profile: { tags: ['旧画像A'] }
+    })
+    await settle(wrapper)
+
+    expect(wrapper.get('.customer-header h2').text()).toBe('新详情A')
+    expect(displayedTags()).toEqual(['新画像A', '新人工标签'])
+  })
+})

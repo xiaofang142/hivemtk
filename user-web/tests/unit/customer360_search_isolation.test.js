@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), events: vi.fn(),
 vi.mock('@/api/customer360.js', () => ({ getCustomerList: api.list, getCustomerDetail: api.detail, getCustomerEvents: api.events, getCustomerMessages: api.messages, addCustomerTag: vi.fn(), removeCustomerTag: vi.fn() }))
 vi.mock('@/api/integration.js', () => ({ getExternalOrdersByCustomer: api.orders }))
 vi.mock('@/api/customerSession.js', () => ({ createSession: vi.fn(), sendMessage: vi.fn() }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: api.query }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: api.query }), useRouter: () => ({ push: vi.fn() }) }))
 import Customer from '@/views/customer360/List.vue'
 import i18n from '@/i18n'
 let wrapper
