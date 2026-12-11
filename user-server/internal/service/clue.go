@@ -125,7 +125,7 @@ func (s *ClueService) ListWithRelation(ctx context.Context, req dto.GetClueReque
 		row := &ClueListRow{
 			Clue:            clue,
 			EvidenceSummary: summarizeClueEvidence(clue.EvidenceJSON),
-			MatchedKeywords: clueMatchedKeywords(clue.EvidenceJSON),
+			MatchedKeywords: clueMatchedKeywordsFromUserInfo(clue.UserInfo, clue.EvidenceJSON),
 		}
 		if clue.CustomerID != "" {
 			row.CustomerName = customers[clue.CustomerID]
@@ -570,4 +570,23 @@ func clueMatchedKeywords(raw string) []string {
 		}
 	}
 	return uniqueTrimmed(words)
+}
+
+// clueMatchedKeywordsFromUserInfo 从线索自身保存的判定事实里取命中词。
+//
+// 两层管线把命中词写在 user_info.matched_keywords（归档时随线索一起落库），
+// 这是最直接、无需回查判定表的一手来源；旧数据没有该键时回落到 evidence_json
+// 里三路检测的 matched_words。
+func clueMatchedKeywordsFromUserInfo(userInfo, evidenceJSON string) []string {
+	if trimmed := strings.TrimSpace(userInfo); trimmed != "" && trimmed != "{}" {
+		var payload struct {
+			MatchedKeywords []string `json:"matched_keywords"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &payload); err == nil {
+			if words := uniqueTrimmed(payload.MatchedKeywords); len(words) > 0 {
+				return words
+			}
+		}
+	}
+	return clueMatchedKeywords(evidenceJSON)
 }
