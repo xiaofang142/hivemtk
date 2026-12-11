@@ -1392,3 +1392,10 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 A（user-server）**：`deploy/deploy-api.sh` 全绿；代码 `dad3ad8d2`（4 个 user-server 提交）；二进制 sha256 `3d46a325b3e55a63…`；容器启动 `2026-12-11T03:21:08Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-111934`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
 - **链 D（user-web SPA）**：`npm run build` + rsync 至 `/www/wwwroot/hivemtk/user-web/`；buildId `dad3ad8d2-1796959295423`；入口 `index-B3VaSyN1.js` 本地/线上一致。
 - **未改/遗留**：历史线索判定 25c7626e 证据为空属历史数据缺口未回填；客户画像标签样本未达阈值（单聊50/群聊500）无触发证据；既有脏客户名未清洗。
+
+## 2026-12-11 · AI 回复前缀泄漏加固（二次实测后补丁，链 A）
+
+- **提交**：`1adae04b9`、`fc0b3ec9d`（master，已 push gitee-upstream + upstream）。
+- **范围**：真实流量回归发现 `sanitizeOutboundReply` 仅覆盖 `[hub:<digits>] <sender>：`，漏掉 `[hub:1521xx] 11：...`（非纯数字 id）与 `152141] 11：...` / `152342] 第六次...`（悬挂 hub 编号）两类变体；补强正则并补单测。
+- **链 A（两次）**：`1adae04b9` 二进制 sha256 `8a3b27703a4c00bf…`，容器启动 `2026-12-11T03:32:01Z`，回滚点 `user-server.bak-20261211-113100`；`fc0b3ec9d` 二进制 sha256 `96dc223631be1190…`，容器启动 `2026-12-11T03:35:37Z`，回滚点 `user-server.bak-20261211-113433`。schema sha256 `f587c2eebcb56fc6…` 未变，健康检查与默认口令探针 GREEN。
+- **验证**：`TestSanitizeOutboundReply` 通过（含 masked id / bare id+sender / dangling id / 正常文本不误伤）。上线后需继续观察真实出站消息。
