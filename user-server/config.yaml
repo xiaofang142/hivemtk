@@ -97,6 +97,10 @@ vector_database:
 #   - 场景路由规则持久化到 llm_routing_rules 表，由 /api/llm/scene-routing 管理。
 inference:
   profile: dev
+  reply:
+    # 回复时携带的历史消息条数上限（阈值另配：渠道账号的 reply_message_threshold 决定何时回）。
+    # 100 与产品口径一致：每条客户消息都会触发回复，单次最多带 100 条上下文。
+    history_messages: 100
   embedding:
     mode: remote
     # 2026-11-12 SaaS 兼容：embedding API 连接信息禁止走环境变量。

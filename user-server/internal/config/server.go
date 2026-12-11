@@ -184,6 +184,28 @@ type InferenceConfig struct {
 	Rerank    InferenceRerankConfig    `yaml:"rerank" json:"rerank"`
 	LLM       InferenceLLMConfig       `yaml:"llm" json:"llm"`
 	Tier      InferenceTierConfig      `yaml:"tier" json:"tier"`
+	Reply     InferenceReplyConfig     `yaml:"reply" json:"reply"`
+}
+
+// InferenceReplyConfig 自动回复的上下文窗口配置。
+//
+// 与「回复阈值」严格区分：阈值决定什么时候回（攒够几条才回），
+// 这里决定回的时候带多少历史（最多带多少条）。两者混用会让小会话永远等不到回复。
+type InferenceReplyConfig struct {
+	// HistoryMessages 回复时最多携带的历史消息条数（客户消息 + 自己的回复）。
+	// 0 或负数回落到 defaultReplyHistoryMessages（100）。
+	HistoryMessages int `yaml:"history_messages" json:"history_messages"`
+}
+
+// defaultReplyHistoryMessages 是回复上下文条数的兜底值。
+const defaultReplyHistoryMessages = 100
+
+// ReplyHistoryMessages 返回生效的回复上下文条数。
+func (c InferenceReplyConfig) ReplyHistoryMessages() int {
+	if c.HistoryMessages <= 0 {
+		return defaultReplyHistoryMessages
+	}
+	return c.HistoryMessages
 }
 
 // InferenceTierConfig 推理降级档配置（C2）。

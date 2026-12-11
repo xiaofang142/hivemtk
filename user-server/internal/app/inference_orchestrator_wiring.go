@@ -6,6 +6,7 @@ import (
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/aiagent/agent/tooluse"
+	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
 )
@@ -51,7 +52,7 @@ func InitInferenceOrchestrator() {
 		globalInferenceOrchestrator = agent_runtime.NewCoreDataFlowOrchestrator(cycle, nil)
 		globalInferenceOrchestrator.SetDeliveryGateway(GetInferenceDeliveryService())
 		// S5 写侧：装配会话历史 Redis 适配器，AI 回复成功后 AppendHistory（7 天 TTL）。
-		globalInferenceOrchestrator.SetChatHistory(agent_runtime.NewChatHistoryRedisAdapter(10))
+		globalInferenceOrchestrator.SetChatHistory(agent_runtime.NewChatHistoryRedisAdapter(config.GetAppConfig().Inference.Reply.ReplyHistoryMessages()))
 		// S062-02：执行闸必须存在且拒绝一切执行请求。此前四件执行端口全部未装配，
 		// executePlan 靠 gate==nil 返回 execution_not_configured —— 那是"配件没接"，
 		// 不是"授权拒绝"。装上 deny-by-default 闸后，一旦有人补接 router/generator，

@@ -3,6 +3,7 @@ package router
 import (
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 	"hivemtk-user/internal/app"
+	"hivemtk-user/internal/config"
 	"hivemtk-user/internal/controller"
 	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/platform"
@@ -21,7 +22,7 @@ func setupAssetBundleRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	// 注入推理编排器，使 chat_history 缓存可被读取（FetchHistory）。
 	if orch := app.GetInferenceOrchestrator(); orch != nil {
 		weave := service.NewAssetBundleWeavePortAdapter(assetBundleSvc)
-		history := agent_runtime.NewChatHistoryRedisAdapter(10)
+		history := agent_runtime.NewChatHistoryRedisAdapter(config.GetAppConfig().Inference.Reply.ReplyHistoryMessages())
 		loader := agent_runtime.NewAssetBundleLoader(weave, history, nil, agent_runtime.LoaderDefaults{})
 		orch.SetAssetLoader(loader)
 	}
