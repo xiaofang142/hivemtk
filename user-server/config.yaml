@@ -98,14 +98,14 @@ vector_database:
 inference:
   profile: dev
   embedding:
-    mode: local
+    mode: remote
     # 2026-11-12 SaaS 兼容：embedding API 连接信息禁止走环境变量。
     # 全局在线配置走参数中心 embedding.global_override（PUT /api/llm/embedding-config），
     # enabled=true 且 base_url 非空时顶掉本节；每知识库自己的配置走 rag_products.emb_* 列（优先级更高）。
     # protocol 留空=OpenAI 兼容 /v1/embeddings；tei=TEI 原生 /embed（请求 {inputs}）。
     # allow_fallback=true 仅供离线/单测（哈希伪向量，语义检索质量下降，生产禁用）。
-    base_url: "http://127.0.0.1:8208/v1"
-    model: "bge-m3"
+    base_url: "https://embed.websitetool.cn/v1"
+    model: "bge-large-zh-v1.5"
     dimension: 1024
     protocol: ""
     allow_fallback: false

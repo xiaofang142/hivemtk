@@ -112,9 +112,9 @@ func DefaultInferenceConfig() InferenceConfig {
 	return InferenceConfig{
 		Profile: "dev",
 		Embedding: InferenceEmbeddingConfig{
-			Mode:      InferenceModeLocal,
-			BaseURL:   defaultEmbeddingBaseURL,
-			Model:     defaultEmbeddingModel,
+			Mode:      InferenceModeRemote,
+			BaseURL:   "https://embed.websitetool.cn/v1",
+			Model:     "bge-large-zh-v1.5",
 			Dimension: defaultEmbeddingDim,
 		},
 		Rerank: InferenceRerankConfig{
