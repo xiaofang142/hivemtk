@@ -1399,3 +1399,18 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **范围**：真实流量回归发现 `sanitizeOutboundReply` 仅覆盖 `[hub:<digits>] <sender>：`，漏掉 `[hub:1521xx] 11：...`（非纯数字 id）与 `152141] 11：...` / `152342] 第六次...`（悬挂 hub 编号）两类变体；补强正则并补单测。
 - **链 A（两次）**：`1adae04b9` 二进制 sha256 `8a3b27703a4c00bf…`，容器启动 `2026-12-11T03:32:01Z`，回滚点 `user-server.bak-20261211-113100`；`fc0b3ec9d` 二进制 sha256 `96dc223631be1190…`，容器启动 `2026-12-11T03:35:37Z`，回滚点 `user-server.bak-20261211-113433`。schema sha256 `f587c2eebcb56fc6…` 未变，健康检查与默认口令探针 GREEN。
 - **验证**：`TestSanitizeOutboundReply` 通过（含 masked id / bare id+sender / dangling id / 正常文本不误伤）。上线后需继续观察真实出站消息。
+
+## 2026-12-11 · AI 回复 hub 前缀泄漏第三次加固（链 A）
+
+- **提交**：`ea4f9f9a5`（master，已 push gitee-upstream + upstream）。
+- **范围**：真实流量再次出现 `[hub:186] 明白...`（仅 hub token、无发送者/冒号）泄漏；`sanitizeOutboundReply` 新增 `leakedHubReplyTokenPrefix`（`^\[hub:[^\]]+\]\s*`）兜底清理。单测 `TestSanitizeOutboundReply` 通过。
+- **链 A**：代码 `ea4f9f9a5`；容器启动 `2026-12-11T03:54:20Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-115318`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
+- **验证**：部署后 11:54:20+08 之后出站 AI 样本未再命中泄漏正则；历史泄漏消息（如 199/247）仍保留在库中。
+
+## 2026-12-11 · 线索检测排除机器人回显与元数据误命中（链 A）
+
+- **提交**：`a36d1e4ad`（master，已 push gitee-upstream + upstream）。
+- **范围**：关键词/语义检测跳过 assistant 出站消息，仅匹配 user 入站文本；命中内容改为提取消息 payload 的 `text` 字段，避免群名/昵称等 low_trust_metadata JSON 字段被关键词命中（实测噪声：群名“成都青白江交友相亲群”、昵称“Etalya-单身到付”、机器人回复“项目地址/按文档帮你定位/不交换私人联系方式”触发“相亲/交友/单身/地址/定位/联系方式”等）。
+- **链 A**：代码 `a36d1e4ad`（1 个 user-server 提交）；二进制 sha256 `33ec1cd8a8da5474…`；容器启动 `2026-12-11T05:02:27Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-130133`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
+- **验证**：`go test -run TestLeadSemantic -count=1 ./internal/service` 通过；`go test -run TestNonExistent -count=0 ./internal/service` 编译通过。需继续观察新流量下 L2 误召回是否下降。
+- **遗留风险**：群聊被动回复仍按账号阈值触发（易产生噪声回复）；客户画像需达到阈值才触发，尚无端到端落库正证据；历史脏客户名未清洗。
