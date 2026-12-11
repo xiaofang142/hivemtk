@@ -236,10 +236,21 @@
           />
         </el-form-item>
         <el-form-item label="模型">
-          <el-input
+          <el-select
             v-model="form.llm_model"
-            placeholder="如 Qwen2.5-3B-Instruct"
-          />
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选择模型"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in modelOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="状态">
           <el-switch
@@ -270,11 +281,13 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { channelAccountApi } from '@/api/channelAccount'
+import { LlmRoutingApi } from '@/api/llmRouting'
 
 const boundAccounts = ref([])
 const loading = ref(false)
 const saving = ref(false)
 const rows = ref([])
+const modelOptions = ref([])
 const keyword = ref('')
 const dialogVisible = ref(false)
 const editing = ref(false)
@@ -409,7 +422,29 @@ async function remove(row) {
   }
 }
 
-onMounted(fetchList)
+async function loadModelOptions() {
+  try {
+    const res = await LlmRoutingApi.getModelList()
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
+    const seen = new Set()
+    modelOptions.value = list
+      .filter((m) => m && m.model)
+      .reduce((acc, m) => {
+        const value = String(m.model).trim()
+        if (!value || seen.has(value)) return acc
+        seen.add(value)
+        acc.push({ value, label: m.display_name ? `${value}（${m.display_name}）` : value })
+        return acc
+      }, [])
+  } catch {
+    modelOptions.value = []
+  }
+}
+
+onMounted(() => {
+  fetchList()
+  loadModelOptions()
+})
 </script>
 
 <style scoped>

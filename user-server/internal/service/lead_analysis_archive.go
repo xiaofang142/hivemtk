@@ -9,6 +9,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -29,6 +30,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if err != nil {
 		return err
 	}
+	s.attachGroupContextToCustomer(ctx, customer, hub)
 	var expectedTags []string
 	if result.Context.AgentSnapshot != nil {
 		expectedTags = result.Context.AgentSnapshot.Tags
@@ -103,16 +105,10 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
+	// 线索对应的是「人」而不是群：群聊里发言的是成员，线索主体必须落到发言人，
+	// 群只作为语境（group_name 进 user_info 与画像提示词），不占用线索归属。
 	unifiedID := leadMiningUnifiedIDFor(hub.Platform, source, hub.SenderID)
 	name := strings.TrimSpace(hub.SenderName)
-	if hub.IsGroup {
-		tid, _ := tenant.FromContext(ctx)
-		unifiedID = groupCustomerUnifiedID(tid, hub.Platform, source, hub.GroupID)
-		name, _ = hub.Extra["group_name"].(string)
-		if strings.TrimSpace(name) == "" {
-			name = hub.GroupID
-		}
-	}
 	if unifiedID == "" {
 		return nil, repository.ErrLeadAnalysisIdentity
 	}
@@ -126,11 +122,53 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 	tid, _ := tenant.FromContext(ctx)
 	customer = &model.Customer{TenantID: tid, Name: name, UnifiedID: unifiedID, SourceChannel: hub.Platform,
 		SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
-	if !hub.IsGroup {
-		applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
-	}
+	applyLeadMiningIdentity(customer, hub.Platform, hub.SenderID)
 	if err := s.custRepo.Create(ctx, customer); err != nil {
+		if existing, gerr := s.custRepo.GetByUnifiedID(ctx, unifiedID); gerr == nil && existing != nil {
+			return existing, nil
+		}
 		return nil, err
 	}
 	return customer, nil
+}
+
+// attachGroupContextToCustomer 把群名写入客户自定义属性，作为画像智能体判断标签的语境。
+//
+// 群名不是标签结论（钩鱼群不直接等于「爱钓鱼」），只作为输入依据参与画像判定；
+// 公开群名对同群成员一致，不构成只属于某人的标签。
+func (s *Service) attachGroupContextToCustomer(ctx context.Context, customer *model.Customer, hub *model.MessageHub) {
+	if customer == nil || hub == nil || !hub.IsGroup {
+		return
+	}
+	groupName, _ := hub.Extra["group_name"].(string)
+	groupName = strings.TrimSpace(groupName)
+	if groupName == "" {
+		return
+	}
+	attributes := mergeCustomerCustomAttributes(customer.CustomAttributes, map[string]any{
+		"group_name": groupName,
+		"group_id":   strings.TrimSpace(hub.GroupID),
+	})
+	if attributes == customer.CustomAttributes {
+		return
+	}
+	customer.CustomAttributes = attributes
+	if err := s.custRepo.Update(ctx, customer); err != nil {
+		logger.Warnf("[lead-archive] 群语境写入客户属性失败 customer=%s: %v", customer.ID, err)
+	}
+}
+
+// leadOwnerUserID 返回线索的维护人：渠道账号的员工负责人，不是渠道账号本身。
+//
+// 线索对应的是人，平台员工才是维护人/负责人；账号只是消息来源。
+func leadOwnerUserID(account *model.ChannelAccount) uint {
+	if account == nil {
+		return 0
+	}
+	for _, raw := range account.OwnerUserIDs {
+		if parsed, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64); err == nil && parsed > 0 {
+			return uint(parsed)
+		}
+	}
+	return 0
 }

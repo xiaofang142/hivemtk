@@ -105,6 +105,7 @@ func (c *ClueController) GetClueList(ctx *gin.Context) {
 			CustomerID:         clue.CustomerID,
 			CustomerName:       row.CustomerName,
 			EvidenceSummary:    row.EvidenceSummary,
+			MatchedKeywords:    row.MatchedKeywords,
 		})
 	}
 

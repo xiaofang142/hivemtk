@@ -48,6 +48,8 @@ type ClueListResponse struct {
 	JudgementID string `json:"judgement_id,omitempty"`
 	// EvidenceSummary 判定依据的人读摘要（命中的关键词/语义词/LLM 理由）。
 	EvidenceSummary string `json:"evidence_summary,omitempty"`
+	// MatchedKeywords 命中的关键词/语义词，供列表单独一列展示判定依据。
+	MatchedKeywords []string `json:"matched_keywords,omitempty"`
 }
 
 // GetClueRequest 列表筛选条件全部下推到 DB，避免只在前端过滤当前页。

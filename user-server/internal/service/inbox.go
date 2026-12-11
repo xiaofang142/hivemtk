@@ -7,6 +7,8 @@ import (
 
 	"encoding/hex"
 
+	"encoding/json"
+
 	"errors"
 
 	"fmt"
@@ -457,7 +459,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	if s == nil || s.customerRepo == nil || msg == nil {
 		return
 	}
-	if msg.Direction != "inbound" || msg.IsGroup || msg.SenderID == "" || msg.Platform == "" {
+	if msg.Direction != "inbound" || msg.SenderID == "" || msg.Platform == "" {
 		return
 	}
 	if msg.Extra != nil {
@@ -479,10 +481,11 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	if unifiedID == "" {
 		return
 	}
+	now := time.Now()
 	if msg.TenantID > 0 {
 		ctx = tenant.WithTenantID(ctx, msg.TenantID)
 	}
-	now := time.Now()
+	groupContext := inboundGroupContext(msg)
 	if existing, err := s.customerRepo.GetByUnifiedID(ctx, unifiedID); err == nil && existing != nil {
 		if existing.Name == "" && senderName != "" {
 			existing.Name = senderName
@@ -495,6 +498,9 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		}
 		if existing.SourceConversationID == "" && msg.ConversationID != "" {
 			existing.SourceConversationID = msg.ConversationID
+		}
+		if groupContext != nil {
+			existing.CustomAttributes = mergeCustomerCustomAttributes(existing.CustomAttributes, groupContext)
 		}
 		existing.LastTouchAt = &now
 		if uerr := s.customerRepo.Update(ctx, existing); uerr != nil {
@@ -513,6 +519,9 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 		ChurnRisk:            "low",
 		FirstTouchAt:         &now,
 		LastTouchAt:          &now,
+	}
+	if groupContext != nil {
+		cust.CustomAttributes = mergeCustomerCustomAttributes("", groupContext)
 	}
 	applyLeadMiningIdentity(cust, platform, msg.SenderID)
 	if err := s.customerRepo.Create(ctx, cust); err != nil {
@@ -1511,4 +1520,42 @@ func (s *InboxService) FirstReplyMetrics(ctx context.Context, platform string, f
 		return &repository.FirstReplyMetrics{}, nil
 	}
 	return s.inboxRepo.FirstReplyMetrics(ctx, platform, from, to)
+}
+
+// inboundGroupContext 提取群聊语境，供客户画像与线索判定做标签/意图判断。
+//
+// 群名本身不写成标签：它是判断依据而不是结论。钩鱼群、相亲群这类语境由
+// 画像智能体在读取对话时使用，最终标签仍由智能体按对话内容产出。
+func inboundGroupContext(msg *model.MessageHub) map[string]any {
+	if msg == nil || !msg.IsGroup {
+		return nil
+	}
+	groupName := ""
+	if msg.Extra != nil {
+		groupName, _ = msg.Extra["group_name"].(string)
+	}
+	groupName = strings.TrimSpace(groupName)
+	if groupName == "" {
+		return nil
+	}
+	return map[string]any{
+		"group_name": groupName,
+		"group_id":   strings.TrimSpace(msg.GroupID),
+	}
+}
+
+// mergeCustomerCustomAttributes 把群聊语境并入客户自定义属性，保留已有键。
+func mergeCustomerCustomAttributes(raw string, incoming map[string]any) string {
+	attributes := map[string]any{}
+	if trimmed := strings.TrimSpace(raw); trimmed != "" && trimmed != "{}" {
+		_ = json.Unmarshal([]byte(trimmed), &attributes)
+	}
+	for key, value := range incoming {
+		attributes[key] = value
+	}
+	encoded, err := json.Marshal(attributes)
+	if err != nil {
+		return raw
+	}
+	return string(encoded)
 }

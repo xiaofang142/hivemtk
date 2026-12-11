@@ -104,6 +104,7 @@ type ClueListRow struct {
 	*model.Clue
 	CustomerName    string
 	EvidenceSummary string
+	MatchedKeywords []string
 }
 
 // ListWithRelation 在线索列表基础上补齐客户名与判定依据摘要。
@@ -121,7 +122,11 @@ func (s *ClueService) ListWithRelation(ctx context.Context, req dto.GetClueReque
 	customers := s.customersForClues(ctx, clues)
 	rows := make([]*ClueListRow, 0, len(clues))
 	for _, clue := range clues {
-		row := &ClueListRow{Clue: clue, EvidenceSummary: summarizeClueEvidence(clue.EvidenceJSON)}
+		row := &ClueListRow{
+			Clue:            clue,
+			EvidenceSummary: summarizeClueEvidence(clue.EvidenceJSON),
+			MatchedKeywords: clueMatchedKeywords(clue.EvidenceJSON),
+		}
 		if clue.CustomerID != "" {
 			row.CustomerName = customers[clue.CustomerID]
 		}
@@ -536,4 +541,33 @@ func (s *ClueService) SubmitFeedback(ctx context.Context, id, status, reason, by
 		updates["status"] = "valid_lead"
 	}
 	return s.repo.UpdateByID(ctx, id, updates)
+}
+
+// clueMatchedKeywords 从证据数组还原命中关键词与语义词，供列表单独成列。
+//
+// 列表要能直接回答「凭什么判定」，命中的词是最短的可核对依据；摘要里再复述一遍
+// 会让同一信息出现在两列，因此这里只取词，不取理由。
+func clueMatchedKeywords(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "[]" {
+		return nil
+	}
+	var items []struct {
+		Type  string   `json:"type"`
+		Words []string `json:"matched_words"`
+		// MatchedKeywords 兼容判定记录里 result_json 的另一种命名。
+		MatchedKeywords []string `json:"matched_keywords"`
+	}
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil
+	}
+	words := make([]string, 0, 8)
+	for _, item := range items {
+		switch strings.ToLower(item.Type) {
+		case "keyword", "semantic":
+			words = append(words, item.Words...)
+			words = append(words, item.MatchedKeywords...)
+		}
+	}
+	return uniqueTrimmed(words)
 }

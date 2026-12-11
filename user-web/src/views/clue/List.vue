@@ -281,6 +281,26 @@
           </template>
         </el-table-column>
         <el-table-column
+          label="线索关键词"
+          min-width="200"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            <template v-if="row.matched_keywords && row.matched_keywords.length">
+              <el-tag
+                v-for="word in row.matched_keywords"
+                :key="word"
+                size="small"
+                type="info"
+                class="cell-tag"
+              >
+                {{ word }}
+              </el-tag>
+            </template>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column
           label="判断依据"
           min-width="280"
           show-overflow-tooltip
