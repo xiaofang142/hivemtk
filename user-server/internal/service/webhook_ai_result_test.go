@@ -320,6 +320,7 @@ func TestSanitizeOutboundReply(t *testing.T) {
 		{name: "hub_prefix_account_colon", in: "[hub:145500] 10：这条是群里的玩笑接龙", want: "这条是群里的玩笑接龙"},
 		{name: "hub_prefix_ascii_colon", in: "[hub:145460] 11: hello", want: "hello"},
 		{name: "hub_prefix_masked_id", in: "[hub:1521xx] 11：这条是群友之间的玩笑闲聊", want: "这条是群友之间的玩笑闲聊"},
+		{name: "hub_token_only_prefix", in: "[hub:186] 明白，红包码自己留着扫就好", want: "明白，红包码自己留着扫就好"},
 		{name: "bare_hub_id_prefix", in: "152141] 11：同一账号重复刷屏", want: "同一账号重复刷屏"},
 		{name: "dangling_hub_id_prefix", in: "152342] 第六次同类刷单", want: "第六次同类刷单"},
 		{name: "normal_reply", in: "你好，我是 HiveMTK 开源社群助手。", want: "你好，我是 HiveMTK 开源社群助手。"},
