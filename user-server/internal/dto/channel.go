@@ -14,13 +14,14 @@ type ChannelOption struct {
 
 // ChannelAccountOption 渠道账号下拉项（FR-029 唯一出参形态）。
 type ChannelAccountOption struct {
-	ID               uint   `json:"id"`
-	ChannelID        uint   `json:"channel_id"`
-	Name             string `json:"name"`
-	IdentifyCode     string `json:"identify_code"`
-	Type             string `json:"type"`
-	Status           int    `json:"status"`
-	SelfIdentifyName string `json:"self_identify_name"`
+	ID               uint     `json:"id"`
+	ChannelID        uint     `json:"channel_id"`
+	Name             string   `json:"name"`
+	IdentifyCode     string   `json:"identify_code"`
+	Type             string   `json:"type"`
+	Status           int      `json:"status"`
+	SelfIdentifyName string   `json:"self_identify_name"`
+	OwnerUserIDs     []string `json:"owner_user_ids"`
 	// 两类智能体绑定（FR-024/025）：绑定关系收口在渠道账号，智能体管理里不再绑账号。
 	AutoReplyAgentID               *uint `json:"auto_reply_agent_id"`
 	LeadMiningAgentID              *uint `json:"lead_mining_agent_id"`
