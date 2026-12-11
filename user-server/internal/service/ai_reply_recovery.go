@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -267,6 +268,18 @@ func (w *AIReplyRecoveryWorker) finishRetry(ctx context.Context, row *model.AIRe
 }
 
 func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
+	extra := map[string]any{
+		"account_id":        last.AccountID,
+		"account_namespace": AccountNamespaceChannel,
+	}
+	if last.Extra != nil {
+		if ns, ok := last.Extra["account_namespace"].(string); ok && strings.TrimSpace(ns) != "" {
+			extra["account_namespace"] = strings.TrimSpace(ns)
+		}
+		if groupName, ok := last.Extra["group_name"]; ok && groupName != nil {
+			extra["group_name"] = groupName
+		}
+	}
 	return &model.MessageEvent{
 		EventID:        uuid.NewString(),
 		Channel:        last.Platform,
@@ -279,7 +292,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		IsGroup:        last.IsGroup,
 		GroupID:        last.GroupID,
 		Timestamp:      last.SentAt,
-		Extra:          map[string]any{"account_id": last.AccountID},
+		Extra:          extra,
 	}
 }
 
