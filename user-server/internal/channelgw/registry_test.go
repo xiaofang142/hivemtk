@@ -80,6 +80,7 @@ func TestDefaultRegistry(t *testing.T) {
 		model.ChannelBilibili,
 		model.ChannelWeibo,
 		model.ChannelPersonalWX,
+		model.ChannelQQ,
 		model.ChannelPDD,
 		model.ChannelTaobao,
 		model.ChannelDouyinShop,

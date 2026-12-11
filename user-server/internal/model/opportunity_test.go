@@ -236,8 +236,10 @@ func TestOpportunityKeyColumnWidths(t *testing.T) {
 	if tag := gormTagOf(t, st, "OwnerUserID"); !strings.Contains(tag, "varchar(64)") {
 		t.Errorf("owner_user_id 应与 sales_events.owner_id 同宽：%s", tag)
 	}
-	if tag := gormTagOf(t, st, "CustomerID"); !strings.Contains(tag, "varchar(64)") {
-		t.Errorf("customer_id 应与 sales_events.customer_id 同宽：%s", tag)
+	// customer_id 在 v3.134.0 起全链加宽到 128（2c907da53），sales_events 同步到 128；
+	// 断言随之改为 128，否则本表再加宽会被这条旧期望误判成回归。
+	if tag := gormTagOf(t, st, "CustomerID"); !strings.Contains(tag, "varchar(128)") {
+		t.Errorf("customer_id 应与 sales_events.customer_id 同宽(128)：%s", tag)
 	}
 	// one_id 由渠道标识派生（phone:/telegram: 前缀 + 外部 ID），长度不由本仓决定 ⇒ text。
 	// 它也不写进任何定宽列，所以这里的取向与上面两列不矛盾。

@@ -21,7 +21,9 @@ func TestRecallChannelClassification(t *testing.T) {
 	t.Run("桥接渠道在查库之前就按不支持返回", func(t *testing.T) {
 		// 桥接渠道的 msgID 是合成键，拿去查 message_hub 也查不到平台标识，
 		// 所以这道闸必须排在 db 闸之前（:549-551）。
-		for _, ch := range []string{"douyin", "kuaishou", "xhs", "tiktok", "xianyu"} {
+		// qq 自 eda07db8f 起登记为桥接渠道（OutboundPath=bridge_outbox），
+		// msgID 同样是合成键，召回必须先按「渠道不支持」返回。
+		for _, ch := range []string{"douyin", "kuaishou", "xhs", "tiktok", "xianyu", "qq"} {
 			err := a.Recall(ctx, ch, "mh:deadbeef")
 			if !errors.Is(err, ErrRecallNotSupported) {
 				t.Errorf("Recall(%s) err = %v, want ErrRecallNotSupported", ch, err)
@@ -30,7 +32,7 @@ func TestRecallChannelClassification(t *testing.T) {
 	})
 
 	t.Run("未配 db 时报服务未装配，而不是渠道未实现", func(t *testing.T) {
-		for _, ch := range []string{"sms", "email", "qq", "wecom"} {
+		for _, ch := range []string{"sms", "email", "wecom"} {
 			err := a.Recall(ctx, ch, "whatever")
 			if !errors.Is(err, ErrIntegrationServiceNotConfigured) {
 				t.Errorf("Recall(%s) err = %v, want ErrIntegrationServiceNotConfigured", ch, err)

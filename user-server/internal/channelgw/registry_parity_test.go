@@ -88,7 +88,7 @@ func TestExperimentalFlagsParityWithBridgeExtension(t *testing.T) {
 	}
 
 	// 扩展不覆盖的 Go 单侧实验渠道：仅允许桌面伴生外部件。
-	goSingleSidedExperimental := map[string]bool{"personal_wx": true}
+	goSingleSidedExperimental := map[string]bool{"personal_wx": true, "qq": true}
 
 	goExperimental := map[string]bool{}
 	for _, name := range Default.Names() {
@@ -123,8 +123,11 @@ func TestDefaultRegisteredChannelsHaveBridgeAdapter(t *testing.T) {
 	root := bridgeRepoRoot(t)
 	// personal_wx 是唯一例外：服务端协议先行注册，适配器是外部桌面伴生（CH-11①），
 	// 扩展 src/channels/ 里刻意没有 personal_wx.js——出现即说明有人把伴生塞进了扩展。
+	// 由外部伴生工程承载、不在浏览器扩展内实现的渠道：
+	// personal_wx 走 Windows 桌面伴生，qq 走 SageX(安卓)/桌面伴生，两者都没有、也不应有 qq.js。
 	companionExternal := map[string]bool{
 		"personal_wx": true,
+		"qq":          true,
 	}
 	// canonical 渠道名 → 扩展适配器文件名（历史命名差异显式登记，避免掩盖真缺口）。
 	adapterFile := map[string]string{
@@ -206,6 +209,7 @@ func TestBridgeOutboxParityWithWebhookOutbound(t *testing.T) {
 		"bilibili":      true,
 		"weibo":         true,
 		"personal_wx":   true,
+		"qq":            true,
 		"pdd":           true,
 		"taobao":        true,
 		"douyin_shop":   true,

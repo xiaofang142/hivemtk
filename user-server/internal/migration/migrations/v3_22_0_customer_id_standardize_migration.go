@@ -67,13 +67,17 @@ func (m *CustomerIDStandardizeMigration) Up(ctx context.Context) error {
 		cols = append(cols, c)
 	}
 
+	// 目标宽度取「至少 64 且不收窄」：v3.134.0 起 customer_id 全链加宽到 128，
+	// 若这里按 64 强改，会把已存超长值的列压窄，ALTER 直接 22001 失败并回滚整个迁移。
+	// 因此只加宽比 64 窄的列和非 varchar 列，宽于 64 的列原样保留。
+	const targetWidth = 64
 	var altered int
 	for _, c := range cols {
-
-		if c.Type != "character varying" || c.MaxLen.Int64 != 64 {
+		narrower := c.Type != "character varying" || !c.MaxLen.Valid || c.MaxLen.Int64 < targetWidth
+		if narrower {
 			alterSQL := fmt.Sprintf(
-				`ALTER TABLE %q.%q ALTER COLUMN customer_id TYPE varchar(64)`,
-				c.Schema, c.Table)
+				`ALTER TABLE %q.%q ALTER COLUMN customer_id TYPE varchar(%d)`,
+				c.Schema, c.Table, targetWidth)
 			if err := m.db.WithContext(ctx).Exec(alterSQL).Error; err != nil {
 				return fmt.Errorf("ALTER %q.%q.customer_id 失败: %w", c.Schema, c.Table, err)
 			}
@@ -81,14 +85,14 @@ func (m *CustomerIDStandardizeMigration) Up(ctx context.Context) error {
 		}
 
 		commentSQL := fmt.Sprintf(
-			`COMMENT ON COLUMN %q.%q.customer_id IS '统一 varchar(64)：客户 ID，JOIN 键'`,
-			c.Schema, c.Table)
+			`COMMENT ON COLUMN %q.%q.customer_id IS '客户 ID，JOIN 键（宽度不小于 %d，加宽由后续迁移负责）'`,
+			c.Schema, c.Table, targetWidth)
 		if err := m.db.WithContext(ctx).Exec(commentSQL).Error; err != nil {
 			log.Printf("[v3.22.0] %s.%s customer_id 注释写入失败（不影响类型收敛）: %v", c.Schema, c.Table, err)
 		}
 	}
 
-	log.Printf("[v3.22.0] customer_id 列共 %d 个，本次收敛 %d 个为 varchar(64)", len(cols), altered)
+	log.Printf("[v3.22.0] customer_id 列共 %d 个，本次加宽/收敛 %d 个（不收窄已加宽列）", len(cols), altered)
 
 	return nil
 }

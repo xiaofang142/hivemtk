@@ -16,7 +16,8 @@ import (
 //   - 只接写口：管理台保存成功、库里也有值，而运行期永远读内置默认 —— "改了不生效"。
 //   - 只接读口：PUT 直接报"写口未注入"，比不生效更早暴露，但同样是一处漏接。
 
-var wantEmbeddingWired = []string{"embedding.global_override"}
+// 接线顺序即生效优先级：全局覆盖在前，租户覆盖在后（租户级更具体）。
+var wantEmbeddingWired = []string{"embedding.global_override", "embedding.tenant_override"}
 
 func resetEmbeddingProviders(t *testing.T) {
 	t.Helper()
