@@ -270,7 +270,7 @@ func DefaultRerankConfig() *RerankConfig {
 	}
 
 	if baseURL == "" && source == "" {
-		baseURL = config.DefaultRerankBaseURLDocker
+		baseURL = "https://rerank.websitetool.cn/v1"
 	}
 	if model == "" {
 		model = config.DefaultRerankModel()

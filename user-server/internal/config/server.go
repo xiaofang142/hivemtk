@@ -118,8 +118,8 @@ func DefaultInferenceConfig() InferenceConfig {
 			Dimension: defaultEmbeddingDim,
 		},
 		Rerank: InferenceRerankConfig{
-			Mode:    InferenceModeLocal,
-			BaseURL: defaultRerankBaseURL,
+			Mode:    InferenceModeRemote,
+			BaseURL: "https://rerank.websitetool.cn/v1",
 			Model:   defaultRerankModel,
 			Enabled: true,
 		},

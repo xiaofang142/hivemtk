@@ -110,11 +110,11 @@ inference:
     protocol: ""
     allow_fallback: false
   rerank:
-    mode: local
+    mode: remote
     # 2026-11-12 SaaS 兼容：rerank API 连接信息禁止走环境变量。
     # 全局在线配置走参数中心 rerank.global_override（PUT /api/llm/rerank-config），
     # enabled=true 且 base_url 非空时顶掉本节；每知识库自己的配置走 rag_products.rerank_* 列（优先级更高）。
-    base_url: "http://127.0.0.1:8209/v1"
+    base_url: "https://rerank.websitetool.cn/v1"
     model: "bge-reranker-v2-m3"
     protocol: ""
     enabled: true

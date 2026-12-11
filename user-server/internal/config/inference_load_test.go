@@ -69,20 +69,22 @@ func TestDefaultInferenceConfig(t *testing.T) {
 		if c.Embedding.Mode != InferenceModeLocal {
 			t.Errorf("embedding.mode 必须为 local（私域基线），实际 %s", c.Embedding.Mode)
 		}
-		if c.Rerank.Mode != InferenceModeLocal {
-			t.Errorf("rerank.mode 必须为 local（私域基线），实际 %s", c.Rerank.Mode)
+		if c.Rerank.Mode != InferenceModeRemote {
+			t.Errorf("rerank.mode 应为 remote（统一使用 websitetool rerank API），实际 %s", c.Rerank.Mode)
 		}
 		if c.LLM.Mode != InferenceModeLocal {
 			t.Errorf("llm.mode 必须为 local（私域基线），实际 %s", c.LLM.Mode)
 		}
 		for name, url := range map[string]string{
 			"embedding": c.Embedding.BaseURL,
-			"rerank":    c.Rerank.BaseURL,
 			"llm":       c.LLM.BaseURL,
 		} {
 			if !strings.Contains(url, "127.0.0.1") && !strings.Contains(url, "localhost") {
 				t.Errorf("%s.base_url 必须指向 127.0.0.1/localhost（私域基线），实际 %s", name, url)
 			}
+		}
+		if c.Rerank.BaseURL != "https://rerank.websitetool.cn/v1" {
+			t.Errorf("rerank.base_url 应为统一 rerank API，实际 %s", c.Rerank.BaseURL)
 		}
 		if c.Embedding.AllowFallback {
 			t.Error("embedding.allow_fallback 必须为 false（禁止哈希伪向量降级）")
@@ -161,13 +163,13 @@ func TestInferenceConfigLoads(t *testing.T) {
 
 	t.Run("Rerank_Fields", func(t *testing.T) {
 		if c.Inference.Rerank.Model != "bge-reranker-v2-m3" {
-			t.Errorf("rerank model 应为 bge-reranker-v2-m3（dev 档），实际 %s", c.Inference.Rerank.Model)
+			t.Errorf("rerank model 应为 bge-reranker-v2-m3，实际 %s", c.Inference.Rerank.Model)
 		}
-		if !isPrivateDomainBaseURL(c.Inference.Rerank.BaseURL) {
-			t.Errorf("rerank base_url 必须落在私域内（127.0.0.1/localhost/host.docker.internal/mtk-*），实际 %s", c.Inference.Rerank.BaseURL)
+		if c.Inference.Rerank.BaseURL != "https://rerank.websitetool.cn/v1" {
+			t.Errorf("rerank base_url 应为统一 rerank API，实际 %s", c.Inference.Rerank.BaseURL)
 		}
-		if c.Inference.Rerank.Mode != InferenceModeLocal {
-			t.Errorf("rerank mode 应为 local，实际 %s", c.Inference.Rerank.Mode)
+		if c.Inference.Rerank.Mode != InferenceModeRemote {
+			t.Errorf("rerank mode 应为 remote，实际 %s", c.Inference.Rerank.Mode)
 		}
 		if !c.Inference.Rerank.Enabled {
 			t.Error("rerank 应启用")
@@ -212,12 +214,14 @@ func TestInferenceConfigLoads(t *testing.T) {
 		}
 		for name, url := range map[string]string{
 			"embedding": c.Inference.Embedding.BaseURL,
-			"rerank":    c.Inference.Rerank.BaseURL,
 			"llm":       c.Inference.LLM.BaseURL,
 		} {
 			if !isPrivateDomainBaseURL(url) {
 				t.Errorf("%s.base_url 必须落在私域内（127.0.0.1/localhost/host.docker.internal/mtk-*，不出域），实际 %s", name, url)
 			}
+		}
+		if c.Inference.Rerank.BaseURL != "https://rerank.websitetool.cn/v1" {
+			t.Errorf("rerank.base_url 应为统一 rerank API，实际 %s", c.Inference.Rerank.BaseURL)
 		}
 	})
 
