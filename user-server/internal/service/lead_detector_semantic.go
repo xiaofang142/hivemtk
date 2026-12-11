@@ -149,7 +149,10 @@ func (d *LeadSemanticDetector) Detect(in DetectionInput) DetectionHit {
 	evidence := make([]string, 0)
 	seen := make(map[string]bool)
 	for _, msg := range in.Messages {
-		lower := strings.ToLower(leadDetectionResolvedContent(in, msg))
+		if msg.Role != "user" {
+			continue
+		}
+		lower := strings.ToLower(leadDetectionMatchText(leadDetectionResolvedContent(in, msg)))
 		for _, kw := range keywords {
 			terms := leadSemanticTerms(kw)
 			found := ""
@@ -176,8 +179,13 @@ func (d *LeadSemanticDetector) Detect(in DetectionInput) DetectionHit {
 	hit.EvidenceMessageIDs = model.JSONStrings(evidence)
 	hit.Payload["matched"] = matched
 	hit.Payload["match_count"] = len(matched)
-	// LM-08：三轴结论随语义证据一起输出，不改变既有 matched/count 契约。
-	hit.Payload["semantic_axes"] = ClassifyLeadSemanticAxes(in.Messages)
+	userMessages := make([]DetectionMessage, 0, len(in.Messages))
+	for _, msg := range in.Messages {
+		if msg.Role == "user" {
+			userMessages = append(userMessages, msg)
+		}
+	}
+	hit.Payload["semantic_axes"] = ClassifyLeadSemanticAxes(userMessages)
 	return hit
 }
 

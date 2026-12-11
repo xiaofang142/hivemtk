@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -26,7 +27,10 @@ func (d *LeadKeywordDetector) Detect(in DetectionInput) DetectionHit {
 	evidence := make([]string, 0)
 	seen := make(map[string]bool)
 	for _, msg := range in.Messages {
-		content := leadDetectionResolvedContent(in, msg)
+		if msg.Role != "user" {
+			continue
+		}
+		content := leadDetectionMatchText(leadDetectionResolvedContent(in, msg))
 		lower := strings.ToLower(content)
 		for _, kw := range keywords {
 			idx := strings.Index(lower, strings.ToLower(kw))
@@ -48,6 +52,23 @@ func (d *LeadKeywordDetector) Detect(in DetectionInput) DetectionHit {
 	hit.Payload["matched"] = matched
 	hit.Payload["match_count"] = len(matched)
 	return hit
+}
+
+func leadDetectionMatchText(content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return content
+	}
+	var payload struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return content
+	}
+	if strings.TrimSpace(payload.Text) == "" {
+		return content
+	}
+	return payload.Text
 }
 
 func normalizeLeadKeywords(in []string) []string {
