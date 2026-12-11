@@ -1384,3 +1384,11 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 A**：代码 `d43ba1465`（4 个 user-server 提交）；二进制 sha256 `44dff7dac90abd7e…`；容器启动 `2026-12-11T00:04:49Z`；回滚点 `user-server.bak-20261211-080352`；schema `f587c2eebcb56fc6…`；健康与口令探针 GREEN。
 - **DB**：无新迁移（rubric 版本随判定行保留）。
 - **遗留风险**：兜底信号会增加 L2 调用量（受分块/token 上限约束）；语义扩展仍为手工词表。
+
+## 2026-12-11 · 线上审计问题修复（渠道负责人字段/线索通知类型/AI前缀泄漏/入库脏名）（链 A + 链 D）
+
+- **提交**：`f46a92b4e`、`878202217`、`ae207fb9f`、`dad3ad8d2`（master，已 push gitee-upstream + upstream）。
+- **范围**：渠道账号 options/list 返回 `owner_user_ids`（修复线索通知路由“未设置负责人”展示根因）；线索入站通知类型改为 `lead_discovered`（模型常量+通知筛选项）；出站 AI 回复清理模型回显的 `[hub:<id>] <账号>：` 前缀泄漏；入站客户名清洗群系统消息/无效昵称（仅新入库数据生效，不回写历史脏行）。另运维侧已从 prod 线索智能体 #63 关键词移除单字“微信”（104→103，已线上生效）。
+- **链 A（user-server）**：`deploy/deploy-api.sh` 全绿；代码 `dad3ad8d2`（4 个 user-server 提交）；二进制 sha256 `3d46a325b3e55a63…`；容器启动 `2026-12-11T03:21:08Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-111934`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
+- **链 D（user-web SPA）**：`npm run build` + rsync 至 `/www/wwwroot/hivemtk/user-web/`；buildId `dad3ad8d2-1796959295423`；入口 `index-B3VaSyN1.js` 本地/线上一致。
+- **未改/遗留**：历史线索判定 25c7626e 证据为空属历史数据缺口未回填；客户画像标签样本未达阈值（单聊50/群聊500）无触发证据；既有脏客户名未清洗。
