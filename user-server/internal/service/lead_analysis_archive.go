@@ -25,7 +25,10 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: identity.Platform, AccountIDs: []string{identity.AccountID}, IsGroup: identity.IsGroup},
 		tenantID:               tid, accountID: identity.CanonicalAccountID, sourceRef: identity.AccountID,
 	})
-	hub, judgement := &result.Hub, result.Judgement
+	hub, judgement := leadCycleSubject(result), result.Judgement
+	if hub == nil {
+		return repository.ErrLeadAnalysisIdentity
+	}
 	customer, err := s.resolveLeadCycleCustomer(ctx, identity, hub)
 	if err != nil {
 		return err
@@ -90,8 +93,6 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if !ok {
 		return fmt.Errorf("durable lead notification enqueue unavailable")
 	}
-	// 通知要「实际值」：状态、角色、意向分、命中词一并带上，
-	// 否则通知侧只能回库再查一次，或者干脆省掉这些字段。
 	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name,
 		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.Platform,
 		Status: clue.Status, LeadRole: clue.LeadRole, IntentScore: clue.IntentScore,
@@ -105,8 +106,6 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
-	// 线索对应的是「人」而不是群：群聊里发言的是成员，线索主体必须落到发言人，
-	// 群只作为语境（group_name 进 user_info 与画像提示词），不占用线索归属。
 	unifiedID := leadMiningUnifiedIDFor(hub.Platform, source, hub.SenderID)
 	name := strings.TrimSpace(hub.SenderName)
 	if unifiedID == "" {
@@ -132,10 +131,6 @@ func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity reposit
 	return customer, nil
 }
 
-// attachGroupContextToCustomer 把群名写入客户自定义属性，作为画像智能体判断标签的语境。
-//
-// 群名不是标签结论（钩鱼群不直接等于「爱钓鱼」），只作为输入依据参与画像判定；
-// 公开群名对同群成员一致，不构成只属于某人的标签。
 func (s *Service) attachGroupContextToCustomer(ctx context.Context, customer *model.Customer, hub *model.MessageHub) {
 	if customer == nil || hub == nil || !hub.IsGroup {
 		return
@@ -158,9 +153,6 @@ func (s *Service) attachGroupContextToCustomer(ctx context.Context, customer *mo
 	}
 }
 
-// leadOwnerUserID 返回线索的维护人：渠道账号的员工负责人，不是渠道账号本身。
-//
-// 线索对应的是人，平台员工才是维护人/负责人；账号只是消息来源。
 func leadOwnerUserID(account *model.ChannelAccount) uint {
 	if account == nil {
 		return 0

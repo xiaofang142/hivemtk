@@ -16,20 +16,10 @@ import (
 )
 
 const (
-	// leadCycleLease 分析周期的租约时长，必须大于单次 LLM 调用的最长等待时间，
-	// 否则「一次慢调用 > 租约」会让周期在跑到一半时被判定为僵尸。
-	//
-	// 线上事故（2026-12-07）：租约原为 2min，而 LLM 走免费通道 maxLatency=300000
-	// （5min）。心跳虽每 leadCycleLease/3≈40s 续期一次，但 LLM 调用是阻塞的，
-	// 心跳 goroutine 在那段时间抢不到执行权，2 分钟一到租约即过期——于是每个
-	// 慢周期都变成「僵尸」，被恢复扫描反复重领却永远跑不完，积压从 2745 涨到 3229。
-	// 取 10 分钟：容得下两次 5 分钟超时调用，同时不会让真正的死周期占位过久。
-	leadCycleLease             = 10 * time.Minute
-	leadCycleHeartbeat         = 30 * time.Second
-	leadCycleRetryDelay        = 5 * time.Minute
-	leadCycleEditionRetryDelay = 30 * time.Second
-	// leadCycleUpstreamRetryDelay 上游不可用时的重试间隔。外部故障往往以分钟计，
-	// 与"本地证据不足"的重试节奏分开，避免限流期间把同一批消息反复打满上游。
+	leadCycleLease              = 10 * time.Minute
+	leadCycleHeartbeat          = 30 * time.Second
+	leadCycleRetryDelay         = 5 * time.Minute
+	leadCycleEditionRetryDelay  = 30 * time.Second
 	leadCycleUpstreamRetryDelay = 15 * time.Minute
 )
 
@@ -150,10 +140,6 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 			}
 			return
 		}
-		// 上游限流/5xx 用更长退避：5 分钟的重试节奏会把同一批消息在限流期间
-		// 反复打上去，既压垮上游也让恢复扫描每轮都有活干（线上表现为每 10 秒
-		// 一次 256 行的全表扫持续空转）。外部故障按 15 分钟退避，给限流窗口留恢复时间。
-		// 版本未确认则相反：心跳几十秒内就到，用短退避尽快回补，不必等 5 分钟。
 		retryAfter := leadCycleRetryDelay
 		if errors.Is(resultErr, errLeadAnalysisEditionPending) {
 			retryAfter = leadCycleEditionRetryDelay
@@ -189,8 +175,6 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	heartbeatErr := make(chan error, 1)
 	utils.SafeGo(runCtx, "lead-analysis-lease", func(leaseCtx context.Context) {
 		defer close(done)
-		// 心跳固定 30s：租约是 10min，30s 续一次留足 20 次容错。不用
-		// leadCycleLease/3 是因为租约放大后那会变成 200s，单个慢调用就跨过两跳。
 		ticker := time.NewTicker(leadCycleHeartbeat)
 		defer ticker.Stop()
 		for {
@@ -236,6 +220,12 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	}
 	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config,
 		MinIntentScore: leadMiningGateFor(policy.Config, policy.Rule, hub.Platform).minIntentScore}
+	if err := validateLeadCycleResult(runCtx, identity, cycle.CycleID, result); err != nil {
+		return err
+	}
+	if leadCycleSubject(result) == nil {
+		judgement.MissingInfo = dedupeStrings(append(judgement.MissingInfo, "subject"))
+	}
 	encodedResult, err := json.Marshal(result)
 	if err != nil {
 		return err
@@ -252,6 +242,13 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 }
 
 func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJudgement, jctx *LeadJudgeContext) (*model.LeadMiningJudgement, error) {
+	if subject := leadCycleSubject(leadCycleResult{Hub: *hub, Judgement: judgement, Context: jctx}); subject != nil {
+		hub = subject
+	} else {
+		unattributed := *hub
+		unattributed.SenderID, unattributed.SenderName = "", ""
+		hub = &unattributed
+	}
 	contextJSON, err := json.Marshal(jctx)
 	if err != nil {
 		return nil, err
@@ -276,6 +273,12 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 	}
 	if !result.Judgement.IsLead {
 		return nil
+	}
+	if leadCycleSubject(result) == nil {
+		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "subject_review", func(context.Context) error { return nil }); err != nil {
+			return err
+		}
+		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"subject_review"})
 	}
 	if !leadSideEffectsEligible(result.Judgement, result.Context.EvidenceComplete(), result.MinIntentScore) {
 		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive_candidate", func(effectCtx context.Context) error {
