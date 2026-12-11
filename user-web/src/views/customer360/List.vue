@@ -958,6 +958,19 @@ const submitContact = async () => {
 const isCurrentCustomerSelection = (customerId, selectionVersion) =>
   selectionVersion === customerSelectionVersion && current.value?.id === customerId
 
+const pendingTagMutations = new Map()
+
+const queueTagMutation = async (customerId, mutation) => {
+  const previous = pendingTagMutations.get(customerId) || Promise.resolve()
+  const operation = previous.catch(() => {}).then(mutation)
+  pendingTagMutations.set(customerId, operation)
+  try {
+    return await operation
+  } finally {
+    if (pendingTagMutations.get(customerId) === operation) pendingTagMutations.delete(customerId)
+  }
+}
+
 const applyManualTagResponse = (customerId, selectionVersion, requestVersion, response) => {
   if (!isCurrentCustomerSelection(customerId, selectionVersion) || requestVersion !== tagRequestVersion || !Array.isArray(response?.tags)) return false
   current.value.manualTags = [...response.tags]
@@ -973,10 +986,12 @@ const addTag = async () => {
     const { value } = await ElMessageBox.prompt('请输入标签名', '添加标签', { confirmButtonText: '添加' })
     const tagName = value?.trim()
     if (!tagName || !isCurrentCustomerSelection(customerId, selectionVersion)) return
-    const requestVersion = ++tagRequestVersion
-    const response = await addCustomerTag(customerId, tagName)
-    if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
-    ElMessage.success(i18n.global.t('标签已添加'))
+    await queueTagMutation(customerId, async () => {
+      const requestVersion = ++tagRequestVersion
+      const response = await addCustomerTag(customerId, tagName)
+      if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
+      ElMessage.success(i18n.global.t('标签已添加'))
+    })
   } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
 }
 
@@ -984,10 +999,14 @@ const removeTag = async (tag) => {
   const customerId = current.value?.id
   const selectionVersion = customerSelectionVersion
   if (!customerId) return
-  const requestVersion = ++tagRequestVersion
-  const response = await removeCustomerTag(customerId, tag)
-  if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
-  ElMessage.success(i18n.global.t('标签已删除'))
+  try {
+    await queueTagMutation(customerId, async () => {
+      const requestVersion = ++tagRequestVersion
+      const response = await removeCustomerTag(customerId, tag)
+      if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
+      ElMessage.success(i18n.global.t('标签已删除'))
+    })
+  } catch (e) { console.warn('[request] 后台调用失败(已忽略):', e) }
 }
 
 onMounted(async () => {

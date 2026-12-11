@@ -251,7 +251,7 @@ describe('客户360画像标签', () => {
     expect(displayedTags()).toEqual(['画像B', '待跟进'])
   })
 
-  it('较早添加请求后到不能覆盖较新删除请求返回的最终标签集', async () => {
+  it('同客户添加完成后才发送删除，并采用最后一次服务端标签', async () => {
     mockSelectableCustomers()
     let resolveAddition
     let resolveDeletion
@@ -263,18 +263,18 @@ describe('客户360画像标签', () => {
     expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
 
     await wrapper.get('#pane-tags .el-tag__close').trigger('click')
-    expect(api.removeTag).toHaveBeenCalledWith(profileCustomerId, '待跟进')
-    resolveDeletion({ user_id: profileCustomerId, tags: ['服务端最终标签'] })
     await settle(wrapper)
-    expect(displayedTags()).toEqual(['画像A', '服务端最终标签'])
-
+    expect(api.removeTag).not.toHaveBeenCalled()
     resolveAddition({ user_id: profileCustomerId, tags: ['待跟进', '新标签'] })
     await settle(wrapper)
+    expect(api.removeTag).toHaveBeenCalledWith(profileCustomerId, '待跟进')
+    resolveDeletion({ user_id: profileCustomerId, tags: ['新标签'] })
+    await settle(wrapper)
 
-    expect(displayedTags()).toEqual(['画像A', '服务端最终标签'])
+    expect(displayedTags()).toEqual(['画像A', '新标签'])
   })
 
-  it('较早删除请求后到不能覆盖较新添加请求返回的最终标签集', async () => {
+  it('同客户删除完成后才发送添加，不复活已删除的标签', async () => {
     mockSelectableCustomers()
     let resolveDeletion
     let resolveAddition
@@ -285,14 +285,77 @@ describe('客户360画像标签', () => {
     await wrapper.get('#pane-tags .el-tag__close').trigger('click')
     await clickAddTag()
 
-    resolveAddition({ user_id: profileCustomerId, tags: ['待跟进', '服务端最终标签'] })
-    await settle(wrapper)
-    expect(displayedTags()).toEqual(['画像A', '待跟进', '服务端最终标签'])
-
+    expect(api.addTag).not.toHaveBeenCalled()
     resolveDeletion({ user_id: profileCustomerId, tags: [] })
     await settle(wrapper)
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
+    resolveAddition({ user_id: profileCustomerId, tags: ['新标签'] })
+    await settle(wrapper)
 
-    expect(displayedTags()).toEqual(['画像A', '待跟进', '服务端最终标签'])
+    expect(displayedTags()).toEqual(['画像A', '新标签'])
+  })
+
+  it('连续删除两个标签按顺序持久化，不回写已经删除的标签', async () => {
+    mockSelectableCustomers()
+    api.detail.mockResolvedValueOnce({
+      basic_info: { user_id: profileCustomerId, user_name: '客户A' },
+      tags: ['待跟进', '已联系'],
+      user_profile: { tags: ['画像A'] }
+    })
+    let resolveFirstDeletion
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveFirstDeletion = resolve }))
+    api.removeTag.mockResolvedValueOnce({ tags: [] })
+    await mountCustomerList()
+    await openTagTab()
+
+    const closeButtons = wrapper.findAll('#pane-tags .el-tag__close')
+    await closeButtons[0].trigger('click')
+    await closeButtons[1].trigger('click')
+    await settle(wrapper)
+    expect(api.removeTag).toHaveBeenCalledTimes(1)
+    resolveFirstDeletion({ tags: ['已联系'] })
+    await settle(wrapper)
+
+    expect(api.removeTag.mock.calls).toEqual([[profileCustomerId, '待跟进'], [profileCustomerId, '已联系']])
+    expect(displayedTags()).toEqual(['画像A'])
+  })
+
+  it('一次增删失败不会卡住同客户后续标签操作', async () => {
+    mockSelectableCustomers()
+    let rejectDeletion
+    api.removeTag.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectDeletion = reject }))
+    api.addTag.mockResolvedValueOnce({ tags: ['待跟进', '新标签'] })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await mountCustomerList()
+    await openTagTab()
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await clickAddTag()
+
+    expect(api.addTag).not.toHaveBeenCalled()
+    rejectDeletion(new Error('暂时失败'))
+    await settle(wrapper)
+
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
+    expect(displayedTags()).toEqual(['画像A', '待跟进', '新标签'])
+  })
+
+  it('A的未完成标签操作不阻塞B，A的迟到结果不改变B', async () => {
+    mockSelectableCustomers()
+    let resolveDeletion
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveDeletion = resolve }))
+    api.addTag.mockResolvedValueOnce({ tags: ['待跟进', '新标签'] })
+    await mountCustomerList()
+    await openTagTab()
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    await clickAddTag()
+
+    expect(api.addTag).toHaveBeenCalledWith(otherCustomerId, '新标签')
+    expect(displayedTags()).toEqual(['画像B', '待跟进', '新标签'])
+    resolveDeletion({ tags: [] })
+    await settle(wrapper)
+    expect(displayedTags()).toEqual(['画像B', '待跟进', '新标签'])
   })
 
   it('切换B再重选A后，同客户的旧详情不能覆盖新加载的标签', async () => {
