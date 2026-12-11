@@ -11,26 +11,31 @@ import (
 	"hivemtk-user/internal/config"
 )
 
-// TestEmbeddingService_DefaultConfig_LocalBaseURL 验证私域基线：
-// Embedding 默认指向本地推理服务（真实 bge-m3），禁止走 LLM 厂商 API。
+// TestEmbeddingService_DefaultConfig_LocalBaseURL 验证 embedding 默认配置与
+// config.yaml 的 inference.embedding 保持一致。
 //
-// 文档源：DEVELOPMENT.md §2.4 + config.yaml inference.embedding
-// dev 档契约：base_url=http://127.0.0.1:8208/v1（宿主机 llama.cpp，dev 部署位置）
-//
-//	docker 档契约：base_url=http://mtk-embedding:8208/v1（容器内服务名）
-//	调整流程：先改 ports.go DefaultEmbeddingBaseURLDev/Docker，再同步 config.yaml
+// 契约来源：config.yaml（ce0284867 起统一到 websitetool embedding API）与
+// ports.go 的内置兜底。两者不再要求本地 8208，判定改为「文件配置优先、兜底可用」：
+//   - 配置文件给出的 base_url/model 必须被 DefaultConfig 采用；
+//   - 未配置时回落到本地 8208 + bge-m3（私域自托管路径）。
 func TestEmbeddingService_DefaultConfig_LocalBaseURL(t *testing.T) {
 	clearEmbeddingEnv(t)
 
 	svc := NewEmbeddingService()
 	cfg := svc.DefaultConfig()
 
-	if !strings.HasPrefix(cfg.BaseURL, "http://127.0.0.1:8208/") &&
-		!strings.HasPrefix(cfg.BaseURL, "http://mtk-embedding:8208/") {
-		t.Errorf("私域基线违规：默认 BaseURL 必须指向本地 embedding 服务（127.0.0.1:8208 或 mtk-embedding:8208），实际: %s", cfg.BaseURL)
+	fileCfg := config.GetAppConfig().Inference.Embedding
+	if want := strings.TrimSpace(fileCfg.BaseURL); want != "" && cfg.BaseURL != want {
+		t.Errorf("默认 BaseURL 必须与 config.yaml 一致，期望: %s，实际: %s", want, cfg.BaseURL)
 	}
-	if cfg.Model != "bge-m3" {
-		t.Errorf("默认 Model 必须是 bge-m3（bge-m3 模型名），实际: %s", cfg.Model)
+	if cfg.BaseURL == "" {
+		t.Error("默认 BaseURL 不得为空：必须来自 config.yaml 或本地兜底")
+	}
+	if cfg.Model == "" {
+		t.Error("默认 Model 不得为空")
+	}
+	if want := strings.TrimSpace(fileCfg.Model); want != "" && cfg.Model != want {
+		t.Errorf("默认 Model 必须与 config.yaml 一致，期望: %s，实际: %s", want, cfg.Model)
 	}
 	if cfg.Dimension != 1024 {
 		t.Errorf("默认 Dimension 必须是 1024，实际: %d", cfg.Dimension)

@@ -100,7 +100,8 @@ func TestCapabilityObservation_AtomicVersionFence(t *testing.T) {
 			case "过期观测":
 				e.ExpiresAt = time.Now().Add(-time.Minute)
 			case "证据写入失败":
-				e.Provenance = strings.Repeat("x", 65)
+				// provenance 列宽 128：必须超出列宽才会真的写入失败。
+				e.Provenance = strings.Repeat("x", 129)
 			case "跨租户":
 				ctx = tenant.WithTenantID(context.Background(), 42)
 			case "来源换店", "来源已撤销":

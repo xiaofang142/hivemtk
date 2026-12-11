@@ -117,7 +117,9 @@ func TestCreateWithInboxTx_InboxFailureRollsBackMessage(t *testing.T) {
 	messageRepository := &MessageHubRepository{db: database}
 	inboxRepository := &InboxConversationRepository{db: database}
 	message, input := newInboxTailMessage("rollback", "回滚消息", time.Now())
-	input.CustomerID = strings.Repeat("x", 65)
+	// customer_id 已在 v3.134.0 全库加宽到 128，用超出当前列宽的取值触发写入失败；
+	// 仍用 65 会让「超长」这个前提消失，事务根本不会失败。
+	input.CustomerID = strings.Repeat("x", 129)
 	if err := messageRepository.CreateWithInboxTx(context.Background(), message, inboxRepository, input); err == nil {
 		t.Fatal("会话字段超长应返回数据库错误")
 	}
