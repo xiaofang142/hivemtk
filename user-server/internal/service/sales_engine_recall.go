@@ -96,7 +96,7 @@ func (e *SalesEngine) matchSOP(ctx context.Context, intent *dto.RecognizeResult,
 }
 
 func (e *SalesEngine) recallRAG(ctx context.Context, req *SalesRequest, intent *dto.RecognizeResult) ([]RAGChunk, error) {
-	if !req.Config.EnableRAG || e.ragSearcher == nil {
+	if !req.Config.EnableRAG || e.ragSearcher == nil || salesMessageIsPureChitchat(req.UserMessage, intent) {
 		return nil, nil
 	}
 	if pids := dto.SalesRequestRagProductIDs(req); len(pids) > 0 {
