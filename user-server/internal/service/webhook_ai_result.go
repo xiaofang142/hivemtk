@@ -13,7 +13,8 @@ import (
 )
 
 var leakedHubReplyPrefix = regexp.MustCompile(`^\[hub:[^\]]+\]\s*\S{1,30}\s*[：:]\s*`)
-var leakedBareHubReplyPrefix = regexp.MustCompile(`^\d{3,}\]\s*\d{1,10}\s*[：:]\s*`)
+var leakedBareHubReplyPrefix = regexp.MustCompile(`^\d{5,}\]\s*\d{1,10}\s*[：:]\s*`)
+var leakedDanglingHubIDPrefix = regexp.MustCompile(`^\d{5,}\]\s*`)
 
 func sanitizeOutboundReply(reply string) string {
 	trimmed := strings.TrimSpace(reply)
@@ -22,6 +23,7 @@ func sanitizeOutboundReply(reply string) string {
 	}
 	cleaned := leakedHubReplyPrefix.ReplaceAllString(trimmed, "")
 	cleaned = leakedBareHubReplyPrefix.ReplaceAllString(cleaned, "")
+	cleaned = leakedDanglingHubIDPrefix.ReplaceAllString(cleaned, "")
 	if cleaned == trimmed {
 		return reply
 	}
