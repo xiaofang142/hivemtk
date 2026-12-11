@@ -3,6 +3,7 @@
   "bundleFallback": "zh",
   "bundles": [
     { "namespace": "leadWorkbench", "locales": ["en", "zh"] },
+    { "namespace": "leadEvidence", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "workflowNavigation", "locales": ["en", "zh"] },
     { "namespace": "navigationContent", "locales": ["en", "zh"], "root": true },
     { "namespace": "crawlerSource", "locales": ["en", "zh"] },
