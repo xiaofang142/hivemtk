@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
 
@@ -10,6 +11,20 @@ import (
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
+
+var leakedHubReplyPrefix = regexp.MustCompile(`^\[hub:\d+\]\s*\S+\s*[：:]\s*`)
+
+func sanitizeOutboundReply(reply string) string {
+	trimmed := strings.TrimSpace(reply)
+	if trimmed == "" {
+		return reply
+	}
+	cleaned := leakedHubReplyPrefix.ReplaceAllString(trimmed, "")
+	if cleaned == trimmed {
+		return reply
+	}
+	return strings.TrimSpace(cleaned)
+}
 
 type webhookReplyRequest struct {
 	channel   WebhookChannel
@@ -62,6 +77,9 @@ func (s *WebhookService) deliverAIResult(
 				return
 			}
 			ctx = policyCtx
+		}
+		if result.Reply != "" {
+			result.Reply = sanitizeOutboundReply(result.Reply)
 		}
 		groupReply := (req.incoming != nil && req.incoming.IsGroup) || (req.hub != nil && req.hub.IsGroup)
 		var groupView *agentcontext.AgentConversationContext

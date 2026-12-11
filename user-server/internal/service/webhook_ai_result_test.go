@@ -310,3 +310,22 @@ func TestWebhookAIResult_RecreatedAnswerUsesSafeExit(t *testing.T) {
 		})
 	}
 }
+
+func TestSanitizeOutboundReply(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "hub_prefix_account_colon", in: "[hub:145500] 10：这条是群里的玩笑接龙", want: "这条是群里的玩笑接龙"},
+		{name: "hub_prefix_ascii_colon", in: "[hub:145460] 11: hello", want: "hello"},
+		{name: "normal_reply", in: "你好，我是 HiveMTK 开源社群助手。", want: "你好，我是 HiveMTK 开源社群助手。"},
+		{name: "no_prefix_mid_hub", in: "请看 [hub:1] 内容", want: "请看 [hub:1] 内容"},
+		{name: "empty", in: "", want: ""},
+	}
+	for _, tc := range cases {
+		if got := sanitizeOutboundReply(tc.in); got != tc.want {
+			t.Fatalf("%s: got=%q want=%q", tc.name, got, tc.want)
+		}
+	}
+}
