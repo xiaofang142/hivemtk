@@ -17,6 +17,8 @@ import (
 
 	"sync"
 
+	"unicode"
+
 	"time"
 
 	"hivemtk-user/internal/model"
@@ -425,6 +427,32 @@ func (s *InboxService) UpsertFromHubMessageTx(ctx context.Context, msg *model.Me
 // 与 OneID 里查不到（2026-11-28 深审计实测 customer_channels=0）。这里收口到
 // InboxService（所有入站都会经过），用与线索发掘相同的稳定 UnifiedID 生成规则。
 // 失败只告警：收件箱落库是主链路，客户档案是增强层。
+func sanitizeInboundCustomerName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	runes := []rune(name)
+	if len(runes) <= 1 {
+		return ""
+	}
+	lettersOrDigits := 0
+	for _, r := range runes {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			lettersOrDigits++
+		}
+	}
+	if lettersOrDigits == 0 {
+		return ""
+	}
+	for _, p := range []string{"加入了群聊", "移出了群聊", "撤回了一条消息", "拍了拍", "修改群名为"} {
+		if strings.Contains(name, p) {
+			return ""
+		}
+	}
+	return name
+}
+
 func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.MessageHub) {
 	if s == nil || s.customerRepo == nil || msg == nil {
 		return
@@ -437,6 +465,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 			return
 		}
 	}
+	senderName := sanitizeInboundCustomerName(msg.SenderName)
 	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
 	var unifiedID string
 	switch platform {
@@ -455,8 +484,8 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	now := time.Now()
 	if existing, err := s.customerRepo.GetByUnifiedID(ctx, unifiedID); err == nil && existing != nil {
-		if existing.Name == "" && msg.SenderName != "" {
-			existing.Name = msg.SenderName
+		if existing.Name == "" && senderName != "" {
+			existing.Name = senderName
 		}
 		if existing.SourceChannel == "" {
 			existing.SourceChannel = platform
@@ -475,7 +504,7 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	cust := &model.Customer{
 		UnifiedID:            unifiedID,
-		Name:                 msg.SenderName,
+		Name:                 senderName,
 		SourceChannel:        platform,
 		SourceAccountID:      msg.AccountID,
 		SourceConversationID: msg.ConversationID,
