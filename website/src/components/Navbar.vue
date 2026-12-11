@@ -149,19 +149,19 @@ function navigate(href) {
 .brand-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); font-family: var(--font-display); font-weight: 800; }
 .brand-name { font-family: var(--font-display); font-size: 1.2rem; letter-spacing: -0.02em; }
 .nav-links { display: flex; align-items: center; gap: 18px; }
-.nav-link { color: var(--text-secondary); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+.nav-link { color: var(--text-muted); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
 .nav-link:hover, .nav-link.active { color: var(--text); }
 .nav-actions { display: flex; align-items: center; gap: 10px; }
 .lang-menu { position: relative; }
-.lang-btn, .mobile-toggle { background: transparent; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; }
-.lang-dropdown { position: absolute; right: 0; top: calc(100% + 8px); background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px; min-width: 140px; box-shadow: var(--shadow-md); }
-.lang-option { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; color: var(--text-secondary); border-radius: 8px; cursor: pointer; }
-.lang-option:hover, .lang-option.active { background: rgba(255,255,255,0.05); color: var(--text); }
+.lang-btn, .mobile-toggle { background: transparent; border: 1px solid var(--border); color: var(--text-muted); border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; }
+.lang-dropdown { position: absolute; right: 0; top: calc(100% + 8px); background: var(--bg-base); border: 1px solid var(--border); border-radius: 12px; padding: 6px; min-width: 140px; box-shadow: var(--shadow-md); }
+.lang-option { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; color: var(--text-muted); border-radius: 8px; cursor: pointer; }
+.lang-option:hover, .lang-option.active { background: var(--primary-soft); color: var(--primary); }
 .nav-cta { padding: 9px 14px; font-size: 0.88rem; }
 .mobile-toggle { display: none; width: 42px; height: 38px; padding: 8px; flex-direction: column; justify-content: center; gap: 4px; }
 .mobile-toggle span { display: block; height: 2px; background: currentColor; border-radius: 2px; }
-.mobile-menu { display: none; padding: 12px 0 20px; border-top: 1px solid var(--border); }
-.mobile-link { display: block; padding: 10px 0; color: var(--text-secondary); text-decoration: none; }
+.mobile-menu { display: none; padding: 12px 0 20px; border-top: 1px solid var(--border); background: var(--bg-base); }
+.mobile-link { display: block; padding: 10px 0; color: var(--text-muted); text-decoration: none; }
 .mobile-link.active, .mobile-link:hover { color: var(--text); }
 .mobile-cta { margin-top: 10px; display: inline-flex; }
 @media (max-width: 980px) { .nav-links, .nav-cta { display: none; } .mobile-toggle { display: inline-flex; } .mobile-menu { display: block; } }
