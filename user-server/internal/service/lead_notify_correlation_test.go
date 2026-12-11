@@ -110,7 +110,7 @@ func TestDefaultLeadNotifySenderCorrelationMetadata(t *testing.T) {
 			}
 			notice := notifier.calls[0]
 			want := model.Notification{
-				UserID: 42, Type: model.NotificationTypeInfo,
+				UserID: 42, Type: model.NotificationTypeLeadDiscovered,
 				Title: item.Title, Content: item.Content, Link: item.Link,
 				Source: model.NotificationSourceLocal, Level: model.NotificationLevelInfo,
 				Metadata: notice.Metadata,
@@ -168,7 +168,7 @@ func TestDefaultLeadNotifySenderCorrelationMetadataPersists(t *testing.T) {
 		t.Fatalf("已保存通知缺少数据库标识或时间戳: %+v", notice)
 	}
 	want := model.Notification{
-		TenantID: 11, ID: notice.ID, UserID: 42, Type: model.NotificationTypeInfo,
+		TenantID: 11, ID: notice.ID, UserID: 42, Type: model.NotificationTypeLeadDiscovered,
 		Title: savedIntent.Title, Content: savedIntent.Content, Link: savedIntent.Link,
 		Source: model.NotificationSourceLocal, Level: model.NotificationLevelInfo,
 		Metadata: notice.Metadata, CreatedAt: notice.CreatedAt, UpdatedAt: notice.UpdatedAt,

@@ -920,7 +920,7 @@ func (defaultLeadNotifySender) Send(ctx context.Context, item *model.LeadNotifyO
 			return fmt.Errorf("站内通知关联信息编码失败: %w", err)
 		}
 		if !NotifyBusiness(ctx, &model.Notification{
-			UserID: uint(uid), Type: model.NotificationTypeInfo,
+			UserID: uint(uid), Type: model.NotificationTypeLeadDiscovered,
 			Title: item.Title, Content: item.Content, Link: item.Link,
 			Source: model.NotificationSourceLocal, Level: model.NotificationLevelInfo,
 			Metadata: string(metadata),

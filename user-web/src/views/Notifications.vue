@@ -132,6 +132,14 @@
                 :label="$t('notifications.platformNotice')"
                 value="platform_notice"
               />
+              <el-option
+                label="线索发现"
+                value="lead_discovered"
+              />
+              <el-option
+                label="待归因坏例"
+                value="bad_case_pending"
+              />
             </el-select>
             <el-select
               v-model="filter.level"
@@ -412,13 +420,15 @@ const typeLabel = (t) => {
     success: '成功',
     announcement: '公告',
     notification: '通知',
-    platform_notice: '平台消息'
+    platform_notice: '平台消息',
+    lead_discovered: '线索发现',
+    bad_case_pending: '待归因坏例'
   }
   return map[t] || t || '通知'
 }
 
 const typeTagType = (t) => {
-  const map = { info: 'info', warning: 'warning', error: 'danger', success: 'success', announcement: 'primary', platform_notice: 'primary' }
+  const map = { info: 'info', warning: 'warning', error: 'danger', success: 'success', announcement: 'primary', platform_notice: 'primary', lead_discovered: 'success', bad_case_pending: 'warning' }
   return map[t] || 'info'
 }
 
