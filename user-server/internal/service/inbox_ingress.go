@@ -845,7 +845,22 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	})
 }
 
-func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) {
+// aiTriggerOutcome 是触发 AI 回复的结论，供调用方区分「已启动」「被阈值推迟」「被策略拦下」。
+//
+// 阈值门是策略性推迟而不是失败：攒够条数自然会触发，重试既不会加速也不会改变结论。
+// 恢复 worker 依赖这个区分，否则会把正常的阈值等待误判成触发失败并耗尽重试。
+type aiTriggerOutcome int
+
+const (
+	// aiTriggerNotStarted 表示本次没有启动生成，且原因不是阈值等待（策略关闭、缺配置等）。
+	aiTriggerNotStarted aiTriggerOutcome = iota
+	// aiTriggerStarted 表示已进入生成流程。
+	aiTriggerStarted
+	// aiTriggerThresholdPending 表示消息已登记进批次，等累计到阈值再回复。
+	aiTriggerThresholdPending
+)
+
+func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -854,7 +869,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("policy_source", decision.Source).
 			Msg("[Inbox] channel policy disabled AI auto-reply")
 		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason)
-		return
+		return aiTriggerNotStarted
 	}
 	accountID := ""
 	if event.Extra != nil {
@@ -868,7 +883,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] 缺 account_id：跳过自动回复触发（禁止回落 default）")
 		s.recordAITriggerDecision(ctx, event, "skipped", "missing_account_id")
-		return
+		return aiTriggerNotStarted
 	}
 	if s.autoReplySvc != nil && !s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)) {
 		logger.Ctx(ctx).Info().
@@ -877,7 +892,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("conv_id", event.ConversationID).
 			Msg("[Inbox] auto reply module disabled for channel account — skip AI trigger")
 		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
-		return
+		return aiTriggerNotStarted
 	}
 	// 账号级群聊开关：上面 autoReplySvc.Enabled 已按 is_group 判定过
 	// channel_accounts.group_reply_enabled，此处复用同一结论作为 @ 之外的 opt-in。
@@ -891,7 +906,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("group_id", event.GroupID).
 			Msg("[Inbox] gateway group message without mention/opt-in — skip AI trigger")
 		s.recordAITriggerDecision(ctx, event, "skipped", "gateway_group_requires_mention")
-		return
+		return aiTriggerNotStarted
 	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
 		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID}
@@ -914,7 +929,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("session_id", event.SessionID).
 			Msg("[Inbox] aiTrigger 未配置 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 bridgeIngressSvc.SetAITrigger(webhookSvc) 是否在 bridge WS 注册前调用。")
 		s.recordAITriggerDecision(ctx, event, "skipped", "ai_trigger_unconfigured")
-		return
+		return aiTriggerNotStarted
 	}
 	replyBatch, err := s.claimReplyMessageBatch(ctx, event)
 	if err != nil {
@@ -923,7 +938,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	}
 	if err == nil && s.replyMessageBatches != nil && replyBatch == nil {
 		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_threshold_not_reached")
-		return
+		return aiTriggerThresholdPending
 	}
 	if replyBatch != nil {
 		ctx = context.WithValue(ctx, replyMessageBatchClaimContextKey{}, replyBatch)
@@ -971,6 +986,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			opts = append(opts, WithCorrelationID(v))
 		}
 	}
+	started := aiTriggerNotStarted
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1023,7 +1039,9 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 		}
 		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, event.EventID, opts...)
 		s.recordAITriggerDecision(ctx, event, "queued", "ok")
+		started = aiTriggerStarted
 	}()
+	return started
 }
 
 func inboxScopeForEvent(event *model.MessageEvent) repository.MessageHubConversationScope {

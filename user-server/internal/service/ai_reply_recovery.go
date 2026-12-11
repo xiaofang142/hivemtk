@@ -196,11 +196,20 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if w.sessionHumanLocked(ctx, last) {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
-	ingress.triggerAIForEvent(ctx, aiReplyRecoveryEvent(last))
+	outcome := ingress.triggerAIForEvent(ctx, aiReplyRecoveryEvent(last))
 	if w.aiGenerationInFlight(ctx, row) {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation started; reply pending verification")
 	}
-	return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "trigger did not start generation")
+	switch outcome {
+	case aiTriggerThresholdPending:
+		// 批次阈值是策略性推迟：消息已登记，攒够条数自然会回复。
+		// 重试既不会加速也不会改变结论，继续重试只会把正常等待记为失败并耗尽重试。
+		return w.store.MarkDelivered(ctx, row, now)
+	case aiTriggerStarted:
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation accepted; reply pending verification")
+	default:
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), "trigger did not start generation")
+	}
 }
 
 func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {
