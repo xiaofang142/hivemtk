@@ -358,6 +358,37 @@ describe('客户360画像标签', () => {
     expect(displayedTags()).toEqual(['画像B', '待跟进', '新标签'])
   })
 
+  it('A的排队操作开始时，不会丢弃正在等待的B标签结果', async () => {
+    mockSelectableCustomers()
+    let resolveFirstDeletion
+    let resolveOtherDeletion
+    let resolveQueuedAddition
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveFirstDeletion = resolve }))
+    api.removeTag.mockReturnValueOnce(new Promise(resolve => { resolveOtherDeletion = resolve }))
+    api.addTag.mockReturnValueOnce(new Promise(resolve => { resolveQueuedAddition = resolve }))
+    await mountCustomerList()
+    await openTagTab()
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await clickAddTag()
+    expect(api.addTag).not.toHaveBeenCalled()
+
+    await wrapper.findAll('.el-table__row')[1].trigger('click')
+    await settle(wrapper)
+    await wrapper.get('#pane-tags .el-tag__close').trigger('click')
+    await settle(wrapper)
+    expect(api.removeTag).toHaveBeenLastCalledWith(otherCustomerId, '待跟进')
+
+    resolveFirstDeletion({ tags: [] })
+    await settle(wrapper)
+    expect(api.addTag).toHaveBeenCalledWith(profileCustomerId, '新标签')
+    resolveOtherDeletion({ tags: ['B服务端标签'] })
+    await settle(wrapper)
+    resolveQueuedAddition({ tags: ['新标签'] })
+    await settle(wrapper)
+
+    expect(displayedTags()).toEqual(['画像B', 'B服务端标签'])
+  })
+
   it('切换B再重选A后，同客户的旧详情不能覆盖新加载的标签', async () => {
     mockSelectableCustomers()
     let resolveOldDetail

@@ -698,7 +698,6 @@ const pageSize = ref(20)
 
 let listRequestVersion = 0
 let customerSelectionVersion = 0
-let tagRequestVersion = 0
 
 const loadCustomers = async () => {
   const requestVersion = ++listRequestVersion
@@ -751,7 +750,6 @@ watch(currentPage, loadCustomers, { flush: 'sync' })
 onBeforeUnmount(() => {
   listRequestVersion += 1
   customerSelectionVersion += 1
-  tagRequestVersion += 1
 })
 
 const toCustomerModel = (raw, fallbackId) => {
@@ -971,8 +969,8 @@ const queueTagMutation = async (customerId, mutation) => {
   }
 }
 
-const applyManualTagResponse = (customerId, selectionVersion, requestVersion, response) => {
-  if (!isCurrentCustomerSelection(customerId, selectionVersion) || requestVersion !== tagRequestVersion || !Array.isArray(response?.tags)) return false
+const applyManualTagResponse = (customerId, selectionVersion, response) => {
+  if (!isCurrentCustomerSelection(customerId, selectionVersion) || !Array.isArray(response?.tags)) return false
   current.value.manualTags = [...response.tags]
   current.value.tags = [...new Set([...current.value.profileTags, ...current.value.manualTags])]
   return true
@@ -987,9 +985,8 @@ const addTag = async () => {
     const tagName = value?.trim()
     if (!tagName || !isCurrentCustomerSelection(customerId, selectionVersion)) return
     await queueTagMutation(customerId, async () => {
-      const requestVersion = ++tagRequestVersion
       const response = await addCustomerTag(customerId, tagName)
-      if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
+      if (!applyManualTagResponse(customerId, selectionVersion, response)) return
       ElMessage.success(i18n.global.t('标签已添加'))
     })
   } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
@@ -1001,9 +998,8 @@ const removeTag = async (tag) => {
   if (!customerId) return
   try {
     await queueTagMutation(customerId, async () => {
-      const requestVersion = ++tagRequestVersion
       const response = await removeCustomerTag(customerId, tag)
-      if (!applyManualTagResponse(customerId, selectionVersion, requestVersion, response)) return
+      if (!applyManualTagResponse(customerId, selectionVersion, response)) return
       ElMessage.success(i18n.global.t('标签已删除'))
     })
   } catch (e) { console.warn('[request] 后台调用失败(已忽略):', e) }
