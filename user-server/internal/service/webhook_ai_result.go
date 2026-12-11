@@ -12,7 +12,8 @@ import (
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
-var leakedHubReplyPrefix = regexp.MustCompile(`^\[hub:\d+\]\s*\S+\s*[：:]\s*`)
+var leakedHubReplyPrefix = regexp.MustCompile(`^\[hub:[^\]]+\]\s*\S{1,30}\s*[：:]\s*`)
+var leakedBareHubReplyPrefix = regexp.MustCompile(`^\d{3,}\]\s*\d{1,10}\s*[：:]\s*`)
 
 func sanitizeOutboundReply(reply string) string {
 	trimmed := strings.TrimSpace(reply)
@@ -20,6 +21,7 @@ func sanitizeOutboundReply(reply string) string {
 		return reply
 	}
 	cleaned := leakedHubReplyPrefix.ReplaceAllString(trimmed, "")
+	cleaned = leakedBareHubReplyPrefix.ReplaceAllString(cleaned, "")
 	if cleaned == trimmed {
 		return reply
 	}
