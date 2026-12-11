@@ -12,7 +12,7 @@ import { useUserStore } from '@/stores/user'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/aiAgent.js', () => ({
-  listAgents: vi.fn().mockResolvedValue({ list: [{ id: 42, name: '测试智能体' }] }),
+  listAgents: vi.fn().mockResolvedValue({ list: [{ id: 42, name: '测试智能体', agent_type: 'sales' }] }),
   deleteAgent: vi.fn(),
   toggleAgent: vi.fn(),
   testAgent: vi.fn()
