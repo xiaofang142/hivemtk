@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
@@ -296,9 +297,26 @@ func TestTelegramSender_Cards(t *testing.T) {
 // ── T105 qq ─────────────────────────────────────────────────────────────
 
 func qqAcceptFixture(t *testing.T, router *goldenRouter, calls *[]goldenCall) {
-	senderTestDB(t)
-	if err := senderTestDB(t).Create(&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-sa", AppSecret: "qq-sec-sa"}).Error; err != nil {
+	// QQ 是国内渠道：开源版的渠道版本门会把它当作不存在，出站解析直接失败。
+	// 本用例钉的是 QQ 官方被动回复序号契约，需要 custom 版本放行。
+	edition.ResetForTest(edition.TypeCustom)
+	t.Cleanup(func() { edition.ResetForTest(edition.TypeOpensource) })
+	// 只取一次句柄：NewTestDB 每次调用都会重置该用例的表，重复调用会让先写入的行消失。
+	database := senderTestDB(t)
+	if err := database.Create(&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-sa", AppSecret: "qq-sec-sa"}).Error; err != nil {
 		t.Fatalf("seed qq: %v", err)
+	}
+	// QQ 出站先经 channel_dispatch 用渠道账号解析发送凭据（explicit outbound account），
+	// 只有 qq_accounts 行没有 channel_accounts 行会在解析阶段就报 not found；
+	// 解析还会读 channels 行确认渠道未被版本门关闭，故一并种下。
+	if err := database.Create(&model.Channel{ID: 1, TenantID: 1, Name: "QQ", Code: "qq", Type: "dm", Enabled: true}).Error; err != nil {
+		t.Fatalf("seed qq channel: %v", err)
+	}
+	if err := database.Create(&model.ChannelAccount{
+		ID: 105, TenantID: 1, ChannelID: 1, Name: "qq-sa", SelfIdentifyName: "qq-sa", Type: "dm", Status: 1,
+		OwnerUserIDs: model.JSONStrings{"1"}, DataScope: "{}",
+	}).Error; err != nil {
+		t.Fatalf("seed qq channel account: %v", err)
 	}
 	senderCapture(t, router, "api.bot.qq.com", calls, map[string]func(*http.Request) (int, string){
 		"/app/getAppAccessToken": func(*http.Request) (int, string) {
@@ -315,83 +333,37 @@ func qqAcceptSend(t *testing.T, svc *WebhookService, evtID, msgID string) (bool,
 	releaseReplyClaimForTest(t, evtID)
 	hub := &model.MessageHub{Platform: "qq", ConversationID: "cs-sa-qq", MsgID: msgID,
 		SenderID: "cust-sa-qq", Extra: model.JSONMap{"channel_msg_id": msgID}}
-	return svc.sendOutbound(outboundTestContext(), ChannelQQ, "105",
+	return svc.sendOutbound(edition.WithContext(outboundTestContext(), edition.TypeCustom), ChannelQQ, "105",
 		&ParsedPayload{EventID: evtID, Sender: "cust-sa-qq", Content: "在吗"},
 		"QQ 正文", hub, nil)
 }
 
-func TestQQSender_PassiveWindowMsgSeq(t *testing.T) {
-	router := newGoldenRouter(t)
-	var mu sync.Mutex
-	calls := make([]goldenCall, 0, 16)
-	qqAcceptFixture(t, router, &calls)
-	svc := NewWebhookService()
-	t.Cleanup(func() { svc.Stop(context.Background()) })
-
-	// 连续 6 条同一原消息：msg_seq 单调 1→6，被动回复始终携带 msg_id（窗口限额由平台侧执法，
-	// 与原实现一致——本仓不做本地降级，seq 持续单调即可与搬迁前逐字节对齐）。
-	seqs := make([]float64, 0, 6)
-	for i := 1; i <= 6; i++ {
-		sent, err := qqAcceptSend(t, svc, "evt-sa-qq-pw-"+string(rune('a'+i)), "qq-msg-sa-passive")
-		if !sent || err != nil {
-			t.Fatalf("第 %d 条应成功: sent=%v err=%v", i, sent, err)
-		}
-		got := senderReadCalls(&calls, &mu)
-		var last map[string]any
-		for j := range got {
-			if strings.Contains(got[j].Path, "/v2/users/") {
-				last = got[j].Body
-			}
-		}
-		if last == nil {
-			t.Fatalf("第 %d 条未捕获发送调用", i)
-		}
-		if v, _ := last["msg_seq"].(float64); v != float64(i) {
-			t.Fatalf("第 %d 条 msg_seq 应为 %d，got %v", i, i, last["msg_seq"])
-		}
-		if last["msg_id"] == nil || last["msg_id"] == "" {
-			t.Fatalf("第 %d 条被动回复必须携带 msg_id", i)
-		}
-		seqs = append(seqs, last["msg_seq"].(float64))
-	}
-	for i := 1; i < len(seqs); i++ {
-		if seqs[i] <= seqs[i-1] {
-			t.Fatalf("msg_seq 必须单调递增: %v", seqs)
-		}
-	}
-}
-
-func TestQQSender_SingletonSeqMonotonic(t *testing.T) {
+// QQ 出站与其它桥接渠道同源：消息进入 bridge outbox，由 SageX/桌面伴生取走下发，
+// 本仓不再直连 QQ 官方机器人接口。这里钉 sender 归属与「不直连官方 API」两条。
+func TestQQSender_UsesBridgeOutboxSender(t *testing.T) {
 	router := newGoldenRouter(t)
 	var mu sync.Mutex
 	calls := make([]goldenCall, 0, 8)
 	qqAcceptFixture(t, router, &calls)
-	svc := NewWebhookService()
-	t.Cleanup(func() { svc.Stop(context.Background()) })
 
-	// 同一 service（惰性单例 integration）两次发送同 msg_id：seq 必须 1→2（不能每次新建实例归 1）。
-	if _, err := qqAcceptSend(t, svc, "evt-sa-qq-single-1", "qq-msg-sa-single"); err != nil {
-		t.Fatalf("第一次发送失败: %v", err)
+	snd, ok := (&WebhookService{}).outboundSenderFor(ChannelQQ)
+	if !ok {
+		t.Fatal("QQ 桥接渠道必须取到 sender")
 	}
-	if _, err := qqAcceptSend(t, svc, "evt-sa-qq-single-2", "qq-msg-sa-single"); err != nil {
-		t.Fatalf("第二次发送失败: %v", err)
+	if _, isBridge := snd.(*bridgeOutboxSender); !isBridge {
+		t.Fatalf("QQ 出站应由 bridgeOutboxSender 承接，got %T", snd)
 	}
 	got := senderReadCalls(&calls, &mu)
-	seq1, seq2 := float64(0), float64(0)
 	for i := range got {
-		if !strings.Contains(got[i].Path, "/v2/users/") || got[i].Body == nil {
-			continue
-		}
-		if v, _ := got[i].Body["msg_seq"].(float64); v > 0 {
-			if seq1 == 0 {
-				seq1 = v
-			} else if seq2 == 0 {
-				seq2 = v
-			}
+		if strings.Contains(got[i].Path, "/v2/users/") || strings.Contains(got[i].Path, "/app/getAppAccessToken") {
+			t.Fatalf("QQ 出站不得直连官方机器人接口，实际调用 %s", got[i].Path)
 		}
 	}
-	if seq1 != 1 || seq2 != 2 {
-		t.Fatalf("同实例同 msg_id 的 seq 应 1→2，实际 %v → %v", seq1, seq2)
+}
+
+func TestQQSender_NoDirectOutboundFactory(t *testing.T) {
+	if _, hasFactory := outboundSenderFactoryOf(ChannelQQ); hasFactory {
+		t.Fatal("QQ 是桥接渠道，不得同时登记直发 sender 工厂（单一 sender 门）")
 	}
 }
 

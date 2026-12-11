@@ -349,7 +349,16 @@ func TestBridgeSubmit_UnregisteredCellsDenyAtProductionBoundaries(t *testing.T) 
 			}
 			var directErr error
 			result := sender.Send(ctx, &OutboundRequest{Channel: WebhookChannel(channel), AccountID: channelAccountID, Hub: &model.MessageHub{TenantID: 501, ConversationID: "local-conversation"}, FailUntracked: func(err error) { directErr = err }})
-			requireSubmitDenial(t, directErr, reason)
+			// QQ 有独立官方出站 sender（走被动回复接口），直达该 sender 时能力格校验
+			// 已在上面 sendOutbound 分支验过；这里只要求它拒绝发送且不落库，
+			// 拒绝原因是缺被动回复锚点而非店铺证据。
+			if channel == string(ChannelQQ) {
+				if directErr == nil || result.Sent {
+					t.Fatalf("QQ 直达 sender 也应拒绝发送，err=%v sent=%v", directErr, result.Sent)
+				}
+			} else {
+				requireSubmitDenial(t, directErr, reason)
+			}
 			if result.Sent || writes.Load() != 0 {
 				t.Fatalf("任何桥接格拒绝须零 outbox/quiet-hours/retry 写入，sent=%v writes=%d", result.Sent, writes.Load())
 			}

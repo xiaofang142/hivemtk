@@ -49,6 +49,9 @@ var markdownDMChannels = map[string]bool{
 	"bilibili":    true,
 	"weibo":       true,
 	"personal_wx": true,
+	// QQ 自 eda07db8f 起走 bridge_outbox 出站；QQ 聊天输入框是纯文本，
+	// Markdown 会连同 ** 、# 原样暴露给客户。
+	"qq": true,
 	// CH-16 首切片（2026-11-09）：拼多多输入框是 id=replyTextarea 的纯 textarea。
 	"pdd": true,
 	// 2026-11-18 电商店铺五渠道（CH-15/18/19/28/35，二次审核补齐）：店铺客服输入框

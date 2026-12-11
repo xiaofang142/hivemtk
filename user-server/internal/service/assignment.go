@@ -214,7 +214,7 @@ func extractSessionSkills(sess *model.CustomerSession) []string {
 	case "wechat", "weixin", "personal_wx", "wecom":
 		skills = append(skills, "wechat")
 	case "douyin", "kuaishou", "tiktok", "xiaohongshu", "xianyu",
-		"jd", "bilibili", "weibo", "pdd",
+		"jd", "bilibili", "weibo", "pdd", "qq",
 		"taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us":
 		skills = append(skills, "social_media")
 	}

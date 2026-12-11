@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,12 +47,12 @@ func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.Customer{})
 	svc := &InboxService{customerRepo: repository.NewCustomerRepository()}
 	ctx := tenant.OnlyTenant(context.Background(), 1)
-	cases := []*model.MessageHub{
+
+	// 出站与系统事件仍然不建档：它们不是客户发言。
+	for _, msg := range []*model.MessageHub{
 		{Platform: "tiktok", AccountID: "1", Direction: "outbound", SenderID: "u1"},
-		{Platform: "tiktok", AccountID: "1", Direction: "inbound", SenderID: "u2", IsGroup: true},
 		{Platform: "tiktok", AccountID: "1", Direction: "inbound", SenderID: "u3", Extra: model.JSONMap{"sender_type": "system"}},
-	}
-	for _, msg := range cases {
+	} {
 		svc.ensureCustomerFromHub(ctx, msg)
 	}
 	var n int64
@@ -59,7 +60,24 @@ func TestEnsureCustomerFromHub_SkipsNonInboundAndGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 0 {
-		t.Fatalf("非入站/群聊/系统事件不应建档，实际 %d 条", n)
+		t.Fatalf("非入站/系统事件不应建档，实际 %d 条", n)
+	}
+
+	// 群聊发言人是独立客户：群本身不是自然人，发言成员才是。
+	groupMsg := &model.MessageHub{TenantID: 1, Platform: "tiktok", AccountID: "1", Direction: "inbound",
+		SenderID: "u2", SenderName: "群成员甲", IsGroup: true, GroupID: "g-1",
+		Extra: model.JSONMap{"group_name": "成都钓鱼交流群"}}
+	svc.ensureCustomerFromHub(ctx, groupMsg)
+	var got model.Customer
+	if err := database.Where("unified_id = ?", "tiktok:u2").First(&got).Error; err != nil {
+		t.Fatalf("群聊发言人应建档: %v", err)
+	}
+	// 群名只作为画像判断的语境写入属性，不作为标签结论。
+	if strings.Contains(got.Tags, "成都钓鱼交流群") {
+		t.Errorf("群名不应直接写入标签，实际 tags=%s", got.Tags)
+	}
+	if !strings.Contains(got.CustomAttributes, "成都钓鱼交流群") {
+		t.Errorf("群名应写入 custom_attributes 供画像判断，实际 %s", got.CustomAttributes)
 	}
 }
 

@@ -131,8 +131,9 @@ func TestLeadLLMDetectHitKeepsEmptyEvidenceInsteadOfFabricating(t *testing.T) {
 func TestLeadDetectionKeyPathUsesResolvedText(t *testing.T) {
 	rule := &model.LeadMiningRule{Keywords: model.JSONStrings{"A 产品"}}
 	in := DetectionInput{
-		Rule:        rule,
-		Messages:    []DetectionMessage{{MessageID: "hub:100", Content: "那个多少钱？"}},
+		Rule: rule,
+		// role 必须显式写 user：关键词检测只匹配客户入站发言，出站(assistant)不参与召回。
+		Messages:    []DetectionMessage{{MessageID: "hub:100", Role: "user", Content: "那个多少钱？"}},
 		ContextView: testLeadDetectionView(),
 	}
 	hit := NewLeadKeywordDetector().Detect(in)

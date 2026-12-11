@@ -32,7 +32,8 @@ func TestBridgeLeadWorker_PersistsTerminalOutcomes(t *testing.T) {
 			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 			sent := time.Now()
 			if tc.stale {
-				sent = sent.Add(-10 * time.Minute)
+				// 过期口径跟随 InboxAnalysisWindow（7 天），不能用 10 分钟冒充「积压」。
+				sent = sent.Add(-InboxAnalysisWindow - time.Hour)
 			}
 			hub := &model.MessageHub{TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "worker-account", ConversationID: "worker-conversation", MsgID: "worker-inbound", Direction: "inbound", SenderID: "customer-a", Content: "采购咨询", BridgeLeadEligible: true, SentAt: sent}
 			if err := database.WithContext(ctx).Create(hub).Error; err != nil {

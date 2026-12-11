@@ -36,7 +36,9 @@ func TestBridgeLead_OnlyTrustedLiveInboundIsEligible(t *testing.T) {
 				ConversationID: "lead-conversation", Content: "请问采购方案和报价", MsgType: "text", Timestamp: time.Now(),
 				Extra: map[string]any{"account_id": "lead-account", "bridge_lead_eligible": true}}
 			if tc.old {
-				event.Timestamp = time.Now().Add(-10 * time.Minute)
+				// 分析窗口为 InboxAnalysisWindow（7 天），必须超出它才算「过期」；
+				// 旧的 10 分钟假设在窗口放宽后已经失效。
+				event.Timestamp = time.Now().Add(-InboxAnalysisWindow - time.Hour)
 			}
 			var err error
 			if tc.history {
