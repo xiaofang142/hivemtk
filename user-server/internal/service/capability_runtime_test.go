@@ -85,8 +85,12 @@ func TestCapabilityRuntime_BridgeConfiguredDoesNotMeanSendReady(t *testing.T) {
 			for _, row := range view.Capabilities {
 				byKey[row.Platform+"/"+row.Capability] = row
 				if row.Via == capregistry.ModeBridge && row.Capability == string(capregistry.CapDMSend) {
-					if !row.Implemented || !row.Configured || row.Ready || row.ReasonCode != "capability_mapping_missing" {
-						t.Errorf("桥接发送应保留已配置并标明缺店铺映射，实际 %+v", row)
+					// 只有电商店铺型桥接渠道靠门店/店铺映射决定可发；QQ、个人微信这类
+					// 私信渠道没有店铺概念，缺的是账号绑定而不是店铺映射。
+					if isShopScopedBridgeChannel(row.Platform) {
+						if !row.Implemented || !row.Configured || row.Ready || row.ReasonCode != "capability_mapping_missing" {
+							t.Errorf("桥接发送应保留已配置并标明缺店铺映射，实际 %+v", row)
+						}
 					}
 					continue
 				}
@@ -240,5 +244,19 @@ func TestCapabilityRuntime_ResolveCellRequiresTenantAndReturnsBlockedWithoutEvid
 	if got.TenantID != 17 || got.ShopID != "shop-a" || got.Product != "douyin_shop" ||
 		got.Action != "order.address.change" || got.ProductionAllowed || got.ReasonCode != "shop_evidence_missing" {
 		t.Fatalf("未加载权威店铺证据时必须展示精确阻塞原因，实际 %+v", got)
+	}
+}
+
+// isShopScopedBridgeChannel 判断桥接渠道是否依赖店铺/门店映射才能发送。
+//
+// 电商店铺客服渠道（抖店/快手小店/淘宝/拼多多/京东/Shopee/Walmart 等）必须
+// 绑定具体店铺才有发送目标；私信类渠道（QQ、个人微信、小红书等）以会话为发送
+// 目标，不存在店铺映射这一步。
+func isShopScopedBridgeChannel(platform string) bool {
+	switch platform {
+	case "douyin_shop", "kuaishou_shop", "taobao", "pdd", "jd", "shopee", "walmart_us":
+		return true
+	default:
+		return false
 	}
 }

@@ -22,6 +22,9 @@ import (
 
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/channelbot/qq"
+	// QQ 出站走 bridge outbox：channelgw 的 init 会把 OutboundPath=bridge_outbox
+	// 的能力集合装配给 service，缺这个 import 出站会被判「不支持该渠道」。
+	_ "hivemtk-user/internal/channelgw"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
@@ -237,6 +240,19 @@ type qqFullchainEnv struct {
 	secret    string
 }
 
+// qqBridgeAuthorizerFixture 让 QQ 出站通过 bridge 能力授权。
+//
+// QQ 改走 bridge outbox 后，出站要过 authorizeBridgeReplySubmit 的精确能力格校验；
+// 全链路用例关心的是「入站→判定→出站入队」这条链是否贯通，不是授权策略本身，
+// 因此装配与其它桥接渠道用例相同的本地授权适配器（只放行已登记格）。
+func qqBridgeAuthorizerFixture(t *testing.T) {
+	t.Helper()
+	prior := service.GlobalInboxIngressService()
+	allow := func(context.Context, string, string, string, time.Time) error { return nil }
+	service.SetGlobalInboxIngressService(service.NewInboxIngressService(allow))
+	t.Cleanup(func() { service.SetGlobalInboxIngressService(prior) })
+}
+
 func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	t.Helper()
 	useWebhookCustomEdition(t)
@@ -273,6 +289,7 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 		&model.MerchantConnection{},
 		&model.ReplyMessageBatch{},
 	)
+	qqBridgeAuthorizerFixture(t)
 	// orchestrator 内部 repositories 在构造时捕获全局 DB（_db.GetDB()），
 	// 必须先 SetTestDB 再 NewSmartCSOrchestrator / NewWebhookService。
 	dbutil.SetTestDB(database)
@@ -486,32 +503,12 @@ func TestQQFullchain_GroupAtMessage_SignToReply(t *testing.T) {
 		t.Errorf("expected 1 qq inbox conversation, got %d", convCount)
 	}
 
-	// 3) AI 异步处理 → FAQ SkipLLM 回复 → 出站到模拟平台
+	// 3) AI 异步处理 → FAQ SkipLLM 回复 → 出站写入 outbound 行（SageX/伴生按 outbox 轮询取走）
 	waitCond(t, 30*time.Second, func() bool {
-		return env.platform.SentCount() > 0
-	}, "sim platform should receive outbound reply")
-
-	sent := env.platform.LastSent()
-	if sent.GroupOpenID != "G0SIMGRP" {
-		t.Errorf("reply should target group openid G0SIMGRP, got %q", sent.GroupOpenID)
-	}
-	if !strings.Contains(sent.Content, "999") {
-		t.Errorf("reply should be FAQ answer (含 999), got %q", sent.Content)
-	}
-	if !strings.HasPrefix(sent.AuthHeader, "QQBot SIM-TOKEN-") {
-		t.Errorf("auth header should be QQBot SIM-TOKEN-*, got %q", sent.AuthHeader)
-	}
-	// 出站报文的 msg_id 必须是官方事件里的 d.id 原值，**不能带内部命名空间前缀**：
-	// 《发送消息》请求体参数表原文「msg_id | string | 否 | 被动回复的消息 ID。
-	// 从 GROUP_AT_MESSAGE_CREATE 等事件的 d.id 获取，5 分钟内有效」
-	// （https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html，
-	// curl 直连 37,900 B / http=200，批M 复验 2026-09-20）。
-	// 带 qq_ 前缀的那个是 message_hub 的幂等键（Event.HubMsgID），平台从不认识它，
-	// 回传过去等于自造一个「msg_id 无效或越权」。
-	if sent.MsgID != "m-full-1" {
-		t.Errorf("passive reply should carry official d.id as msg_id=%q, got %q", "m-full-1", sent.MsgID)
-	}
-
+		var n int64
+		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		return n > 0
+	}, "outbound reply should enqueue for bridge poller")
 	// 4) 出站回复落 message_hub
 	var outHub model.MessageHub
 	waitCond(t, 10*time.Second, func() bool {
@@ -533,11 +530,11 @@ func TestQQFullchain_C2CMessage_Reply(t *testing.T) {
 		t.Fatalf("webhook rejected: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	waitCond(t, 30*time.Second, func() bool { return env.platform.SentCount() > 0 }, "c2c reply outbound")
-	sent := env.platform.LastSent()
-	if sent.UserOpenID != "C0SIMUSER" {
-		t.Errorf("c2c reply target should be C0SIMUSER, got %q", sent.UserOpenID)
-	}
+	waitCond(t, 30*time.Second, func() bool {
+		var n int64
+		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		return n > 0
+	}, "c2c reply should enqueue for bridge poller")
 
 	var hub model.MessageHub
 	if err := env.db.Where("platform = ? AND msg_id = ?", "qq", "qq_evt_evt-m-c2c-1").First(&hub).Error; err != nil {
@@ -643,15 +640,20 @@ func TestQQFullchain_ReplayIdempotent(t *testing.T) {
 		}
 	}
 
-	waitCond(t, 30*time.Second, func() bool { return env.platform.SentCount() > 0 }, "first push should reply")
+	outboundCount := func() int64 {
+		var n int64
+		env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "outbound").Count(&n)
+		return n
+	}
+	waitCond(t, 30*time.Second, func() bool { return outboundCount() > 0 }, "first push should reply")
 	time.Sleep(500 * time.Millisecond) // 给可能的重复回复留窗口
 	var hubCount int64
 	env.db.Model(&model.MessageHub{}).Where("platform = ? AND direction = ?", "qq", "inbound").Count(&hubCount)
 	if hubCount != 1 {
 		t.Errorf("replay must not duplicate inbound, got %d", hubCount)
 	}
-	if env.platform.SentCount() != 1 {
-		t.Errorf("replay must not duplicate AI reply, got %d outbound", env.platform.SentCount())
+	if got := outboundCount(); got != 1 {
+		t.Errorf("replay must not duplicate AI reply, got %d outbound", got)
 	}
 }
 

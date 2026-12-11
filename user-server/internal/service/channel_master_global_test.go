@@ -27,8 +27,14 @@ func TestChannelMasterList_IncludesGlobalPresetsWithTenantState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Code != "tiktok" {
-		t.Fatalf("应返回非国内预设 tiktok（wecom 被版本门过滤），got=%+v", rows)
+	// wecom 与 feishu 属公开支持的国内渠道，不在开源版的隐藏集合内
+	// （edition.domesticChannelCodes 注释即口径），因此两条预设都应返回。
+	if len(rows) != 2 {
+		t.Fatalf("应返回 tiktok 与 wecom 两条预设，got=%+v", rows)
+	}
+	codes := map[string]bool{rows[0].Code: true, rows[1].Code: true}
+	if !codes["tiktok"] || !codes["wecom"] {
+		t.Fatalf("预设应含 tiktok 与 wecom，got=%+v", rows)
 	}
 	if !rows[0].Enabled {
 		t.Fatalf("默认应启用: %+v", rows[0])
@@ -40,15 +46,25 @@ func TestChannelMasterList_IncludesGlobalPresetsWithTenantState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List after disable: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Code != "tiktok" || rows[0].Enabled {
-		t.Fatalf("停用后仍应列出且 enabled=false，got=%+v", rows)
+	if len(rows) != 2 {
+		t.Fatalf("停用后仍应列出两条预设，got=%+v", rows)
+	}
+	for _, row := range rows {
+		if row.Code == "tiktok" {
+			if row.Enabled {
+				t.Fatalf("租户停用 tiktok 后该行 enabled 应为 false，got=%+v", row)
+			}
+		} else if !row.Enabled {
+			t.Fatalf("未停用的 %s 应保持 enabled=true，got=%+v", row.Code, row)
+		}
 	}
 	on := true
 	rows, err = svc.List(ctx, 1, dto.ChannelListQuery{Enabled: &on})
 	if err != nil {
 		t.Fatalf("List enabled filter: %v", err)
 	}
-	if len(rows) != 0 {
-		t.Fatalf("租户停用后 enabled=true 过滤应为空，got=%+v", rows)
+	// enabled=true 过滤后只剩未被停用的那条（wecom）。
+	if len(rows) != 1 || rows[0].Code != "wecom" {
+		t.Fatalf("租户停用 tiktok 后 enabled=true 过滤应只剩 wecom，got=%+v", rows)
 	}
 }

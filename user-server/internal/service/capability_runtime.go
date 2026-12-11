@@ -51,7 +51,7 @@ func runtimeImplemented(e capregistry.Entry) bool {
 	case capregistry.CapDMReceive, capregistry.CapDMSend:
 		switch e.Platform {
 		case "douyin", "xiaohongshu", "kuaishou", "tiktok", "xianyu",
-			"jd", "bilibili", "weibo", "personal_wx", "pdd",
+			"jd", "bilibili", "weibo", "personal_wx", "qq", "pdd",
 			"taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us":
 			return e.Via == "bridge" // bridge 收发链路（inbox_ingress / outbox）
 		case "wecom", "telegram", "wechat",

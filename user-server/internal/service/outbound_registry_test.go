@@ -75,11 +75,11 @@ func TestOutboundRegistry(t *testing.T) {
 	})
 
 	t.Run("direct_vocabulary_frozen", func(t *testing.T) {
-		// 直发渠道词表冻结（specs/024 B1 + specs/025 平台批）：12 个直发渠道。
-		// 新增渠道必须在对应批次里有意识扩表（tests+T1201 触点矩阵），
-		// 不允许悄悄注册进来；bridge 族不在此表（走能力位回退，由 parity 测试钉住）。
+		// 直发渠道词表冻结（specs/024 B1 + specs/025 平台批）：11 个直发渠道。
+		// QQ 已统一到 bridge outbox（channelgw 登记 OutboundPath=bridge_outbox），
+		// 不再是直发渠道；bridge 族不在此表（走能力位回退，由 parity 测试钉住）。
 		want := []WebhookChannel{ChannelCustom, ChannelDingTalk, ChannelFeishu, ChannelOneBot,
-			ChannelQQ, ChannelSlack, ChannelTelegram, ChannelWechat, ChannelWeCom,
+			ChannelSlack, ChannelTelegram, ChannelWechat, ChannelWeCom,
 			ChannelWeCombBot, ChannelWeComCS, ChannelWhatsapp}
 		got := RegisteredSenderChannels()
 		if len(got) != len(want) {
