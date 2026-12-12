@@ -141,17 +141,6 @@ func QQOutboundMsgID(hubMsg *model.MessageHub) string {
 	return ""
 }
 
-func qqSourceIsGateway(hubMsg *model.MessageHub) bool {
-	if hubMsg == nil || hubMsg.Extra == nil {
-		return false
-	}
-	if bridged, _ := hubMsg.Extra["bridge"].(bool); bridged {
-		return true
-	}
-	namespace, _ := hubMsg.Extra["account_namespace"].(string)
-	return namespace == AccountNamespaceChannel
-}
-
 func (s *WebhookService) hydrateQQPassiveReplyAnchor(ctx context.Context, channel WebhookChannel, accountID string, hubMsg *model.MessageHub) *model.MessageHub {
 	if channel != ChannelQQ || hubMsg == nil || QQOutboundMsgID(hubMsg) != "" {
 		return hubMsg

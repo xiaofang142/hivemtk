@@ -155,4 +155,3 @@ func NormalizeJSONObject(raw string) string {
 	}
 	return raw
 }
-

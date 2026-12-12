@@ -450,15 +450,6 @@ func leadMiningSourceHitIDs(jctx *LeadJudgeContext) model.JSONStrings {
 	return out
 }
 
-func leadMiningUserInfo(c *model.Customer, hub *model.MessageHub) string {
-	return leadMiningUserInfoWithKeywords(c, hub, nil)
-}
-
-// leadMiningUserInfoWithKeywords 同 leadMiningUserInfo，额外落判定命中的关键词。
-//
-// 为什么要落：判定模型每次都输出 matched_keywords，此前只用来打客户标签，
-// 线索表里没有任何地方保存它 —— 运营在「为什么算线索」上只能读长段理由文本。
-// 通知正文要求「线索关键词」，没有这份数据就只能空着或去猜。
 func leadMiningUserInfoWithKeywords(c *model.Customer, hub *model.MessageHub, keywords []string) string {
 	if c == nil {
 		return "{}"

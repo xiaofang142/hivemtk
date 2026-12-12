@@ -1,28 +1,40 @@
 package service
 
 import (
-	"strings"
+	"context"
 	"testing"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/repository"
+
+	"github.com/stretchr/testify/require"
 )
 
-func TestGroupCustomerUnifiedID_StableAndScoped(t *testing.T) {
-	a := groupCustomerUnifiedID(1, "qq", "acc-1", "g-100")
-	b := groupCustomerUnifiedID(1, "qq", "acc-1", "g-100")
-	if a != b {
-		t.Fatalf("同群同账号 OneID 必须稳定：%s != %s", a, b)
-	}
-	if !strings.HasPrefix(a, "grp:") {
-		t.Fatalf("群身份必须有 grp: 前缀以与个人身份隔离：%s", a)
-	}
-	otherAccount := groupCustomerUnifiedID(1, "qq", "acc-2", "g-100")
-	if a == otherAccount {
-		t.Fatalf("跨账号同名群必须不同：%s", a)
-	}
-	otherGroup := groupCustomerUnifiedID(1, "qq", "acc-1", "g-200")
-	if a == otherGroup {
-		t.Fatalf("同账号不同群必须不同：%s", a)
-	}
-	if !strings.Contains(a, "g-100") {
-		t.Fatalf("群ID 必须进入身份键：%s", a)
-	}
+func TestLeadGroupCustomerIdentity_FollowsSenderAcrossGroups(t *testing.T) {
+	svc := &Service{custRepo: newFakeCustRepo()}
+	ctx := tenant.WithTenantID(context.Background(), 7)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
+	hub := &model.MessageHub{TenantID: 7, Platform: "qq", AccountID: "91", IsGroup: true,
+		GroupID: "g-100", ConversationID: "g-100", SenderID: "buyer-1", SenderName: "张三"}
+
+	first, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.Equal(t, "张三", first.Name)
+	require.Equal(t, "buyer-1", first.QQOpenID)
+	require.NotContains(t, first.UnifiedID, "grp:")
+
+	hub.GroupID, hub.ConversationID = "g-200", "g-200"
+	sameSender, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.Equal(t, first.ID, sameSender.ID)
+	require.Equal(t, first.UnifiedID, sameSender.UnifiedID)
+
+	hub.GroupID, hub.ConversationID = "g-100", "g-100"
+	hub.SenderID, hub.SenderName = "buyer-2", "李四"
+	otherSender, err := svc.resolveLeadCycleCustomer(ctx, identity, hub)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, otherSender.ID)
+	require.NotEqual(t, first.UnifiedID, otherSender.UnifiedID)
+	require.Equal(t, "buyer-2", otherSender.QQOpenID)
 }

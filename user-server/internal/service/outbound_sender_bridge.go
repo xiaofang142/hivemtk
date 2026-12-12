@@ -11,7 +11,12 @@ type bridgeOutboxSender struct{ svc *WebhookService }
 func (x *bridgeOutboxSender) Channel() WebhookChannel { return "" }
 
 func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *OutboundResult {
-	sent := x.svc.outboundBridge(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.CardsFallbackCount, req.Fail, req.FailUntracked)
+	fail := outboundFailHandler(req)
+	failUntracked := req.FailUntracked
+	if failUntracked == nil {
+		failUntracked = fail
+	}
+	sent := x.svc.outboundBridge(ctx, req.Channel, req.AccountID, req.Payload, req.Content, req.Hub, req.Cards, req.CardsFallbackCount, fail, failUntracked)
 	if !sent {
 		return &OutboundResult{}
 	}
@@ -32,9 +37,7 @@ func (x *bridgeOutboxSender) Send(ctx context.Context, req *OutboundRequest) *Ou
 			}
 			span.Abnormal(duplicateErr.Raw)
 			span.End(nil, duplicateErr)
-			if req.FailUntracked != nil {
-				req.FailUntracked(duplicateErr)
-			}
+			failUntracked(duplicateErr)
 			return &OutboundResult{}
 		}
 		span.End(nil, nil)

@@ -193,10 +193,3 @@ func ApplyInboundDirection(event *model.MessageEvent, direction InboundDirection
 	}
 	return false
 }
-
-func toPlainString(value any) string {
-	if s, ok := value.(string); ok {
-		return s
-	}
-	return ""
-}

@@ -57,38 +57,38 @@ type dingTalkAppAccountRequest struct {
 }
 
 type dingTalkAppAccountVO struct {
-	ID          uint   `json:"id"`
-	AccountName string `json:"account_name"`
-	AppKey      string `json:"app_key"`
-	AgentID         string     `json:"agent_id"`
-	Token           string     `json:"token"`
-	AESKey          string     `json:"aes_key"`
-	InboundEnabled  bool       `json:"inbound_enabled"`
-	AIAgentID       string     `json:"ai_agent_id"`
-	AppSecret       string     `json:"app_secret"`
-	LastErrorAt     *time.Time `json:"last_error_at"`
-	LastErrorMsg    string     `json:"last_error_msg"`
-	Status          int        `json:"status"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID             uint       `json:"id"`
+	AccountName    string     `json:"account_name"`
+	AppKey         string     `json:"app_key"`
+	AgentID        string     `json:"agent_id"`
+	Token          string     `json:"token"`
+	AESKey         string     `json:"aes_key"`
+	InboundEnabled bool       `json:"inbound_enabled"`
+	AIAgentID      string     `json:"ai_agent_id"`
+	AppSecret      string     `json:"app_secret"`
+	LastErrorAt    *time.Time `json:"last_error_at"`
+	LastErrorMsg   string     `json:"last_error_msg"`
+	Status         int        `json:"status"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 func toDingTalkAppVO(a *model.DingTalkAppAccount) *dingTalkAppAccountVO {
 	return &dingTalkAppAccountVO{
-		ID:              a.ID,
-		AccountName:     a.AccountName,
-		AppKey:          a.AppKey,
-		AgentID:         a.AgentID,
-		Token:           a.Token,
-		AESKey:          a.AESKey,
-		InboundEnabled:  a.InboundEnabled,
-		AIAgentID:       a.AIAgentID,
-		AppSecret:       a.AppSecret,
-		LastErrorAt:     a.LastErrorAt,
-		LastErrorMsg:    a.LastErrorMsg,
-		Status:          a.Status,
-		CreatedAt:       a.CreatedAt,
-		UpdatedAt:       a.UpdatedAt,
+		ID:             a.ID,
+		AccountName:    a.AccountName,
+		AppKey:         a.AppKey,
+		AgentID:        a.AgentID,
+		Token:          a.Token,
+		AESKey:         a.AESKey,
+		InboundEnabled: a.InboundEnabled,
+		AIAgentID:      a.AIAgentID,
+		AppSecret:      a.AppSecret,
+		LastErrorAt:    a.LastErrorAt,
+		LastErrorMsg:   a.LastErrorMsg,
+		Status:         a.Status,
+		CreatedAt:      a.CreatedAt,
+		UpdatedAt:      a.UpdatedAt,
 	}
 }
 

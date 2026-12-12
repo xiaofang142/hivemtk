@@ -239,11 +239,6 @@ func maskLeadNotifyPII(raw string) (string, []string) {
 	return masked, policy
 }
 
-func buildLeadNotifyContent(customerID, clueID, channel, summary string) string {
-	masked, _ := maskLeadNotifyPII(strings.TrimSpace(summary))
-	return fmt.Sprintf("客户=%s 线索=%s 渠道=%s 摘要=%s", customerID, clueID, channel, masked)
-}
-
 // maskLeadNotifySummary 只做 PII 掩码，不再往正文里拼路径常量。
 //
 // 此前这里会追加「｜详情请登录系统查看 /lead-mining（需再鉴权）」——

@@ -61,23 +61,3 @@ func maskWeComAccounts(list []*model.WeComAccount) {
 		maskWeComAccount(acc)
 	}
 }
-
-// maskAccountWithHealth 脱敏「账号 + 健康度」这种复合出参。
-func maskAccountWithHealth(list []service.AccountWithHealth) {
-	for i := range list {
-		maskWeComAccount(list[i].Account)
-	}
-}
-
-// maskAccountHealthSummary 脱敏健康度概览出参。
-//
-// AccountHealthSummary.Accounts 是不含密钥的健康字段 VO，只有 RiskAccounts
-// 直接复用了完整 model.WeComAccount，必须逐个掩码后再序列化。
-func maskAccountHealthSummary(summary *service.AccountHealthSummary) {
-	if summary == nil {
-		return
-	}
-	for i := range summary.RiskAccounts {
-		maskWeComAccount(&summary.RiskAccounts[i])
-	}
-}

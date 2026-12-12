@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"time"
 
 	"gorm.io/gorm"

@@ -157,18 +157,3 @@ func (s *Service) attachGroupContextToCustomer(ctx context.Context, customer *mo
 		logger.Warnf("[lead-archive] 群语境写入客户属性失败 customer=%s: %v", customer.ID, err)
 	}
 }
-
-// leadOwnerUserID 返回线索的维护人：渠道账号的员工负责人，不是渠道账号本身。
-//
-// 线索对应的是人，平台员工才是维护人/负责人；账号只是消息来源。
-func leadOwnerUserID(account *model.ChannelAccount) uint {
-	if account == nil {
-		return 0
-	}
-	for _, raw := range account.OwnerUserIDs {
-		if parsed, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64); err == nil && parsed > 0 {
-			return uint(parsed)
-		}
-	}
-	return 0
-}

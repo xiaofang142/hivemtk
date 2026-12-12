@@ -190,13 +190,13 @@ func buildLeadMiningExternalMessage(clue *model.Clue, detailURL string) string {
 		return ""
 	}
 	_, content := buildLeadNotifyCard(leadNotifyNames{
-		Channel:   channelDisplayName(clue.SourceChannel),
-		Account:   strings.TrimSpace(clue.OwnerAccount),
-		Customer:  leadNotifyCustomerLabel(clue),
-		Keywords:  sanitizeLeadMiningNotifyText(leadNotifyKeywords(ArchiveClueInput{}, clue)),
-		Role:      leadRoleDisplayName(clue.LeadRole),
-		Status:    clueStatusDisplayName(clue.Status),
-		Score:     clue.IntentScore,
+		Channel:  channelDisplayName(clue.SourceChannel),
+		Account:  strings.TrimSpace(clue.OwnerAccount),
+		Customer: leadNotifyCustomerLabel(clue),
+		Keywords: sanitizeLeadMiningNotifyText(leadNotifyKeywords(ArchiveClueInput{}, clue)),
+		Role:     leadRoleDisplayName(clue.LeadRole),
+		Status:   clueStatusDisplayName(clue.Status),
+		Score:    clue.IntentScore,
 		// 脱敏必须显式做：buildLeadNotifyCard 只管排版，不做 PII 处理。
 		Summary:   sanitizeLeadMiningNotifyText(firstNonEmptyTrimmed(clue.Summary, clue.Desc)),
 		DetailURL: detailURL,
