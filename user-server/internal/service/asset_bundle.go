@@ -49,17 +49,11 @@ type WeaveInput struct {
 
 	Sandbox bool
 
-	// AdminBypass 由 Controller 按 JWT 角色注入（role==admin）。
-	// sandbox 模式只对管理员生效：Playground 开发者调试台是管理员功能，
-	// 普通用户传 sandbox:true 不得绕过热启用闸门或读取 draft/archived 包全文。
 	AdminBypass bool
 
-	// ResultStats 织布统计出参（可选）：Weave 成功后真实回填 RAG 消息数与
-	// 被剥离的 few-shot JSON 条数。
 	ResultStats *WeaveResultStats
 }
 
-// WeaveResultStats 织布过程的真实统计（出参）
 type WeaveResultStats struct {
 	RAGMessages      int
 	StrippedFewShots int
@@ -167,7 +161,6 @@ func Weave(in WeaveInput) ([]model.AssetBundleMessage, error) {
 		Content: in.UserQuery,
 	})
 
-	// 织布统计真实回填（调用方传了 ResultStats 才填；此前响应里是恒 0/1 的假统计）
 	if in.ResultStats != nil {
 		in.ResultStats.RAGMessages = len(ragMsgs)
 		in.ResultStats.StrippedFewShots = strippedCount
@@ -288,11 +281,6 @@ func NewAssetBundleService(repo repository.AssetBundleRepository, version reposi
 	return s
 }
 
-// WithVersionLogRepo 显式注入版本日志仓储。
-//
-// K-3：版本审计必须真实持久化——不再提供仅 Debug 日志的 stub。
-// 构造函数已接受同一依赖；本方法只服务于测试/特殊装配的二次注入。
-// 传 nil 表示关闭版本审计（会告警），不提供任何全局 DB 回退。
 func (s *AssetBundleService) WithVersionLogRepo(v repository.AssetBundleVersionLogRepository) *AssetBundleService {
 	s.applyVersionLogRepo(v)
 	return s
@@ -323,9 +311,6 @@ func (s *AssetBundleService) CreateBundle(ctx context.Context, m *model.AssetBun
 	if m == nil {
 		return errors.New("bundle is nil")
 	}
-	// 校验失败属于「客户端参数/状态问题」，用 BizError(4xxx) 表达，
-	// 上层 response.ErrorFromDB 才会落 400 而不是 500：作者照着提示改参数即可，
-	// 报成服务端故障既误导又招重试。
 	if m.AssetID == "" {
 		return bizerr.New(bizerr.CodeParamInvalid, "asset_id 不能为空")
 	}
@@ -374,8 +359,6 @@ func (s *AssetBundleService) CreateBundle(ctx context.Context, m *model.AssetBun
 		return bizerr.New(bizerr.CodeConflict, fmt.Sprintf("asset_id %s 已存在，请更换后重试", m.AssetID))
 	}
 	if err := s.repo.Create(ctx, m); err != nil {
-		// 查重只排除未删行，而 (tenant_id,asset_id) 唯一索引仍含软删行——
-		// 删除后重建同 asset_id 会撞 23505，必须给可读提示而不是 500。
 		if strings.Contains(err.Error(), "23505") {
 			return bizerr.New(bizerr.CodeConflict, fmt.Sprintf("asset_id %s 已被占用（可能存在同 ID 的历史已删除包），请更换 asset_id", m.AssetID))
 		}
@@ -384,7 +367,6 @@ func (s *AssetBundleService) CreateBundle(ctx context.Context, m *model.AssetBun
 	return nil
 }
 
-// BundleUpdateMeta 更新操作元信息（不落业务列，仅进版本审计日志）
 type BundleUpdateMeta struct {
 	ChangeNote string
 	Operator   string
@@ -436,12 +418,9 @@ func (s *AssetBundleService) UpdateBundle(ctx context.Context, m *model.AssetBun
 	if len(m.Messages) == 0 {
 		m.Messages = old.Messages
 	}
-	// 封面必须回填：Update 列白名单含 cover_image，不回填的话任何一次
-	// 不携带封面的普通更新都会把已有封面清空。
 	if m.CoverImage == "" {
 		m.CoverImage = old.CoverImage
 	}
-	// 状态/作用域/消息/元数据校验：active 只能经发布接口（含内容门禁）到达
 	if m.Status != old.Status {
 		if err := validateBundleStatusForUpdate(m.Status); err != nil {
 			return err
@@ -459,8 +438,6 @@ func (s *AssetBundleService) UpdateBundle(ctx context.Context, m *model.AssetBun
 	if err := s.repo.Update(ctx, m); err != nil {
 		return err
 	}
-	// 版本审计：版本号变化必须记；内容（messages）变化而版本号没动的也要记
-	// （此前"改 messages 不 bump version 完全不审计"，版本追溯名存实亡）。
 	var updateMeta BundleUpdateMeta
 	if len(meta) > 0 {
 		updateMeta = meta[0]
@@ -491,7 +468,6 @@ func (s *AssetBundleService) UpdateBundle(ctx context.Context, m *model.AssetBun
 	return nil
 }
 
-// bundleMessagesEqual 逐条比较 messages（role+content），用于内容变更审计判定
 func bundleMessagesEqual(a, b model.AssetBundleMessages) bool {
 	if len(a) != len(b) {
 		return false
@@ -505,7 +481,6 @@ func bundleMessagesEqual(a, b model.AssetBundleMessages) bool {
 	return true
 }
 
-// GetVersionLogs 版本轨迹读取（此前日志表只写不读，追溯能力名存实亡）
 func (s *AssetBundleService) GetVersionLogs(ctx context.Context, assetID string, limit int) ([]*model.AssetBundleVersionLog, error) {
 	if s.version == nil {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "版本日志未启用")
@@ -513,15 +488,10 @@ func (s *AssetBundleService) GetVersionLogs(ctx context.Context, assetID string,
 	return s.version.ListByAssetID(ctx, assetID, limit)
 }
 
-// localAssetMetaFinder 本地资产元数据只读能力（LocalAssetService 实现），
-// 用于绑定校验：LoadOne 会计数并上报平台，不能拿来做存在性检查。
 type localAssetMetaFinder interface {
 	FindByAssetID(ctx context.Context, assetID string) (*model.LocalAsset, error)
 }
 
-// ValidateBundleForBind 绑定前校验：包必须存在且处于可用状态
-// （asset_bundles 要求 active；平台购买/同步的本地资产要求 is_active）。
-// 此前绑定接受任意字符串——不存在/未购/已删包都能绑上，运行期静默回退原人设仅 warn。
 func (s *AssetBundleService) ValidateBundleForBind(ctx context.Context, assetID string) error {
 	b, err := s.repo.FindByAssetID(ctx, assetID)
 	if err == nil && b != nil {
@@ -542,8 +512,6 @@ func (s *AssetBundleService) ValidateBundleForBind(ctx context.Context, assetID 
 	return bizerr.New(bizerr.CodeParamInvalid, "资产包不存在，无法绑定到智能体")
 }
 
-// RateBundle 评分写路径（此前 rating/rating_count 无任何写入来源，评分只展示不生效）。
-// 一人一包一票：重复评分改票不增票；聚合后回写资产包。
 func (s *AssetBundleService) RateBundle(ctx context.Context, assetID string, userID uint, score int) error {
 	if score < 1 || score > 5 {
 		return bizerr.New(bizerr.CodeParamInvalid, "评分需在 1-5 分之间")
@@ -565,14 +533,6 @@ func (s *AssetBundleService) RateBundle(ctx context.Context, assetID string, use
 	return s.repo.ApplyRating(ctx, assetID, avg, count)
 }
 
-// SaveMerchantBundle 商户低代码表单的 upsert 语义（业务规则收口在 Service）。
-//
-// 与普通 Update 的差异：
-//  1. 版本不做降级——商户表单不做语义化版本管理，恒以既有版本号落库，
-//     避免 active/1.2.0 的包被一次表单保存打回 draft/1.0.0 并产生假版本日志；
-//  2. 保存即生效——商户控制台的启停语义由热启用开关承担，落库状态一律 active，
-//     与运行时生效闸门（ResolveSystemPrompt 要求 active）保持一致；
-//  3. 查询错误不吞——DB 故障不能被当成「包不存在」而误走创建分支。
 func (s *AssetBundleService) SaveMerchantBundle(ctx context.Context, bundle *model.AssetBundle) (*model.AssetBundle, error) {
 	if bundle == nil || bundle.AssetID == "" {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "asset_id 不能为空")
@@ -585,7 +545,6 @@ func (s *AssetBundleService) SaveMerchantBundle(ctx context.Context, bundle *mod
 		bundle.ID = existing.ID
 		bundle.Version = existing.Version
 		bundle.Status = model.AssetBundleStatusActive
-		// 商户保存即生效（落 active 直入执行链路），内容门禁与发布接口同源
 		if err := ScanBundleContent(bundle); err != nil {
 			return nil, bizerr.New(bizerr.CodeParamInvalid, fmt.Sprintf("保存被内容门禁拦截：%v", err))
 		}
@@ -615,8 +574,6 @@ func (s *AssetBundleService) PublishBundle(ctx context.Context, id int64) error 
 	if err != nil {
 		return err
 	}
-	// 本地发布门禁：发布即进入执行链路（ResolveSystemPrompt 只认 active），
-	// 必须与提交平台共用同一份内容扫描，否则越狱话术包可绕过审核直接生效。
 	if err := ScanBundleContent(m); err != nil {
 		return bizerr.New(bizerr.CodeParamInvalid, fmt.Sprintf("发布被内容门禁拦截：%v", err))
 	}
@@ -697,11 +654,6 @@ func (s *AssetBundleService) ResolveSystemPrompt(ctx context.Context, assetBundl
 	}
 	bundle, err := s.repo.FindByAssetID(ctx, assetBundleID)
 	if err == nil && bundle != nil {
-		// 生效闸门（真实运行路径，kill-switch 语义，审计二轮修订）：
-		//   1. 非 active（draft/archived）→ 拦截：publish/archive 语义对执行链路生效；
-		//   2. 仅当管理员**明确调过 disable**（KV="0"）→ 拦截：停用是逐包 kill-switch。
-		// 不再沿用 weave API 的白名单语义（索引非空即要求显式启用）——那会把租户里
-		// 「publish 直接上线、从未参与托管」的包误杀（审计二轮自查回归）。
 		if bundle.Status != model.AssetBundleStatusActive {
 			return "", ErrBundleNotActive
 		}
@@ -710,13 +662,11 @@ func (s *AssetBundleService) ResolveSystemPrompt(ctx context.Context, assetBundl
 		}
 		prompt := systemPromptFromMessages(bundle.Messages)
 		if prompt != "" {
-			// 真实生效路径计数：此前 use_count 只统计 Weave API 调用，与线上生效量脱节
 			if uerr := s.repo.IncrementUseCount(ctx, assetBundleID); uerr != nil {
 				logger.Warnf("[asset_bundle] increment use_count (resolve) failed asset=%s err=%v", assetBundleID, uerr)
 			}
 			return prompt, nil
 		}
-		// messages 里没有可用的 system 内容时继续尝试本地资产回退
 	}
 	if s.localLoader != nil {
 		la, data, lerr := s.localLoader.LoadOne(ctx, assetBundleID)
@@ -851,9 +801,6 @@ func (s *AssetBundleService) WeaveForRequest(ctx context.Context, assetID, userQ
 	if assetID == "" {
 		return nil, bizerr.New(bizerr.CodeParamInvalid, "asset_id 不能为空")
 	}
-	// sandbox 只对管理员生效（Playground 调试台）；普通用户的 sandbox 请求
-	// 一律按非沙箱处理：闸门、状态检查、计数全部适用，防止借 sandbox
-	// 绕过热启用闸门读取 draft/archived 包的提示词全文。
 	adminSandbox := in.Sandbox && in.AdminBypass
 	if !adminSandbox && !s.hotPlug.isEmpty(ctx) && !s.hotPlug.has(ctx, assetID) {
 		return nil, ErrBundleNotHotEnabled
@@ -865,7 +812,6 @@ func (s *AssetBundleService) WeaveForRequest(ctx context.Context, assetID, userQ
 		}
 		in.Asset = b
 	}
-	// 非沙箱织布只允许已发布（active）的包：publish/archive 语义必须对执行链路生效
 	if !adminSandbox && in.Asset.Status != model.AssetBundleStatusActive {
 		return nil, ErrBundleNotActive
 	}
@@ -889,9 +835,7 @@ const (
 )
 
 type hotPlugEntry struct {
-	enabled bool
-	// raw 保存 KV 原始值（"1"=显式启用 / "0"=显式停用 / ""=从未启用过），
-	// 供 disabled() 区分「明确停用」与「从未启用」两种语义（审计二轮）。
+	enabled   bool
 	raw       string
 	fetchedAt time.Time
 }
@@ -900,17 +844,14 @@ func (e hotPlugEntry) fresh() bool {
 	return time.Since(e.fetchedAt) < bundleHotPlugLocalTTL
 }
 
-// hotPlugIndex 是单个租户的热插拔索引缓存格。
 type hotPlugIndex struct {
 	ids []string
 	at  time.Time
 }
 
 type hotPlugCache struct {
-	mu sync.RWMutex
-	kv repository.SystemConfigKVRepository
-	// entries 以 tenantScopedKey 为键：资产包 ID 只在租户内唯一，
-	// 共用一格会把 A 租户的启停状态回给 B 租户。
+	mu      sync.RWMutex
+	kv      repository.SystemConfigKVRepository
 	entries map[string]hotPlugEntry
 	index   map[uint]hotPlugIndex
 }
@@ -947,7 +888,6 @@ func (c *hotPlugCache) ensureKV() repository.SystemConfigKVRepository {
 	return c.kv
 }
 
-// fetchState 拉取热启用原始 KV 值（"1"/"0"/缺失=空串）。
 func (c *hotPlugCache) fetchState(ctx context.Context, assetID, fallback string) string {
 	kv := c.ensureKV()
 	if kv == nil {
@@ -961,7 +901,6 @@ func (c *hotPlugCache) fetchState(ctx context.Context, assetID, fallback string)
 	return strings.TrimSpace(val)
 }
 
-// loadState 返回热启用原始状态（带 30s 本地缓存）："1"=显式启用，"0"=显式停用，""=从未启用过。
 func (c *hotPlugCache) loadState(ctx context.Context, assetID string) string {
 	if assetID == "" {
 		return ""
@@ -992,9 +931,6 @@ func (c *hotPlugCache) loadState(ctx context.Context, assetID string) string {
 	return state
 }
 
-// disabled 显式停用判定（kill-switch 语义）：只有 KV 值为 "0"（管理员明确调过
-// disable）才算停用；键缺失 = 从未启用过，不构成停用。运行时生效闸门据此放行
-// 「已发布但从未参与托管」的包，避免白名单语义误杀 publish 直接上线的包。
 func (c *hotPlugCache) disabled(ctx context.Context, assetID string) bool {
 	return c.loadState(ctx, assetID) == "0"
 }
@@ -1053,11 +989,6 @@ func (c *hotPlugCache) appendIndex(ctx context.Context, kv repository.SystemConf
 		logger.Warnf("[asset_bundle] hotplug index persist failed err=%v", err)
 		return
 	}
-	// 持久化成功后同步刷新本地索引缓存：appendIndex 此前只写 KV，本地 index 仍停在
-	// 旧值（常见是"KV 里还没有索引行"时空数组），enabled/list 在
-	// bundleHotPlugLocalTTL 窗口内读这份空缓存、根本不会回源 KV，于是刚 enable 的
-	// 资产包要等满 TTL 才进得了列表。enable→list 立即可见是这两个接口的契约
-	// （同进程同租户），缓存必须与 KV 同帧更新。
 	c.mu.Lock()
 	if c.index == nil {
 		c.index = make(map[uint]hotPlugIndex)
@@ -1077,9 +1008,6 @@ func (c *hotPlugCache) candidateIDs(ctx context.Context) []string {
 	if localFresh {
 		return merged
 	}
-	// kv 尚未注入（DI 未接线或进程刚启动）时不能直接返回空本地索引，
-	// 否则重启后首读永远看不到 KV 里的远端索引，enabled/list 恒空、
-	// weave 的热启用闸门随之失效。必须先尝试 ensureKV 初始化。
 	if kv == nil {
 		kv = c.ensureKV()
 	}
@@ -1097,10 +1025,6 @@ func (c *hotPlugCache) candidateIDs(ctx context.Context) []string {
 			logger.Warnf("[asset_bundle] hotplug index unmarshal failed err=%v", uerr)
 		}
 	}
-	// 去重合并必须以副本为遍历源、以 seen 为唯一判重依据：
-	// 之前直接 range merged 自身又往 merged append，merged 的每个元素
-	// 都会被「再见到」一次（seen 初始为空），本地缓存每过一次 TTL 重合并
-	// 就翻倍（2→4→8），enabled/list 随进程存活时间无限膨胀。
 	dedup := make([]string, 0, len(merged)+len(remote))
 	seen := make(map[string]struct{}, len(merged)+len(remote))
 	for _, id := range append(append([]string{}, merged...), remote...) {
@@ -1166,9 +1090,6 @@ func BuildBundleFromMerchantForm(req dto.MerchantFormSaveRequest) (*model.AssetB
 	cards := append([]dto.MerchantQACard(nil), req.QACards...)
 	sortQACardsByOrder(cards)
 	for _, card := range cards {
-		// 前端卡片只有「触发场景描述」是必填引导项，用户经常只填 trigger 不填
-		// user_example。原先直接 continue 会把整张卡片静默丢掉（保存成功但内容消失），
-		// 这里用 trigger 兜底成示例问句。
 		if card.UserExample == "" {
 			card.UserExample = card.Trigger
 		}
@@ -1295,13 +1216,10 @@ func buildIntentJSON(card dto.MerchantQACard) string {
 		captured["whatsapp"] = strings.TrimSpace(m)
 	}
 	capturedJSON, _ := json.Marshal(captured)
-	// trigger 一并写入：parse 侧靠它把「触发场景描述」回显到商户表单，
-	// 否则商户重新打开编辑器时该字段恒为空（保存过的内容看起来像丢了）。
 	return fmt.Sprintf(`{"intent":"%s","captured_data":%s,"trigger":%s}`,
 		intent, string(capturedJSON), mustJSONString(card.Trigger))
 }
 
-// mustJSONString 把任意字符串编码成 JSON 字符串字面量（失败时退化为空串 ""）。
 func mustJSONString(v string) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -1318,10 +1236,6 @@ func sortQACardsByOrder(cards []dto.MerchantQACard) {
 	}
 }
 
-// ParseBundleToMerchantForm messages 数组 → 商户表单
-//
-// 文档：方向9 §六
-// 用正则从 messages[0].content 提取参数 + 从 Few-Shots 提取 QA 卡片
 func ParseBundleToMerchantForm(bundle *model.AssetBundle) dto.MerchantFormParseResponse {
 	resp := dto.MerchantFormParseResponse{
 		QACards: []dto.MerchantQACard{},
@@ -1346,7 +1260,7 @@ func ParseBundleToMerchantForm(bundle *model.AssetBundle) dto.MerchantFormParseR
 		if m := regexp.MustCompile(`客服联系方式[:：]\s*(.+)`).FindStringSubmatch(content); len(m) > 1 {
 			resp.SupportContact = strings.TrimSpace(m[1])
 		}
-		if m := regexp.MustCompile(`危机感触发阈值[:：]\s*([^\n（]+)`).FindStringSubmatch(content); len(m) > 1 {
+		if m := regexp.MustCompile(`危机感触发阈值[:：][ \t]*([^\r\n（]*)`).FindStringSubmatch(content); len(m) > 1 {
 			resp.CrisisThreshold = strings.TrimSpace(m[1])
 		}
 		if m := regexp.MustCompile(`语气词等级[:：]\s*(\S+)`).FindStringSubmatch(content); len(m) > 1 {
@@ -1402,12 +1316,6 @@ var (
 	merchantCardAPIRE   = regexp.MustCompile(`^触发本地工具[:：]\s*(.+)$`)
 )
 
-// parseMerchantButtons 从 system 消息回显动作按钮链。
-//
-// 写入格式见 buildMerchantCardSystemMessage：`- 动作按钮链:` 之后每按钮两行——
-// 序号行 `N. [title]`，其下缩进行 `跳转 URL: x` 或 `触发本地工具: y`。
-// 只认带「# 多媒体卡片消息配置」头的 system 段，避免把 QA 回复里形如
-// `1. [优惠]` 的正文行误当按钮。
 func parseMerchantButtons(messages []model.AssetBundleMessage, cfg *dto.MerchantCardConfig) {
 	buttons := make([]dto.MerchantCardButton, 0)
 	var cur *dto.MerchantCardButton
@@ -1458,8 +1366,6 @@ var (
 	censorConfigKeyLineRE = regexp.MustCompile(`(?m)^- 反审查尺度[:：].*$`)
 )
 
-// ScanSystemPromptBannedWords 对提示词文本做敏感词黑名单扫描，
-// 命中即返回包含命中词的明确错误。商户配置快照的固定键行除外。
 func ScanSystemPromptBannedWords(prompt string) error {
 	if strings.TrimSpace(prompt) == "" {
 		return nil
@@ -1471,14 +1377,6 @@ func ScanSystemPromptBannedWords(prompt string) error {
 	return nil
 }
 
-// ScanBundleContent 本地发布与提交平台共用的内容门禁：
-// 扫描标题/描述与**全部角色**的消息文本（此前只扫 system 消息，
-// user/assistant 与元数据字段可携带同样的话术绕过闸门）。
-// 依次执行：
-//  1. ScanSystemPromptBannedWords：黑名单越狱/对抗性话术扫描
-//  2. safeprompt.ScanOutput：PII + 运行时敏感词扫描
-//
-// 任一命中严重违规即拒绝。
 func ScanBundleContent(bundle *model.AssetBundle) error {
 	if bundle == nil {
 		return errors.New("bundle is nil")
@@ -1502,15 +1400,10 @@ func ScanBundleContent(bundle *model.AssetBundle) error {
 	return nil
 }
 
-// ValidateBundleForPlatformSubmit 提交平台审核前的敏感词扫描入口（K-1）。
-// 现与本地发布共用同一份全量扫描（ScanBundleContent）。
 func ValidateBundleForPlatformSubmit(bundle *model.AssetBundle) error {
 	return ScanBundleContent(bundle)
 }
 
-// validateBundleStatusForUpdate 更新接口允许写入的状态。
-// active 只能经 PublishBundle（含内容门禁）到达：Update 直写 active
-// 等于绕过发布扫描；inactive 为遗留枚举，保留可写以便兼容存量数据修正。
 func validateBundleStatusForUpdate(st model.AssetBundleStatus) error {
 	switch st {
 	case model.AssetBundleStatusDraft, model.AssetBundleStatusInactive, model.AssetBundleStatusArchived:
@@ -1522,7 +1415,6 @@ func validateBundleStatusForUpdate(st model.AssetBundleStatus) error {
 	}
 }
 
-// validateBundleScope 作用域枚举校验（空值=创建时默认，允许）。
 func validateBundleScope(sc model.AssetBundleScope) error {
 	switch sc {
 	case "", model.AssetBundleScopePrivate, model.AssetBundleScopeShared, model.AssetBundleScopeOfficial:
@@ -1532,8 +1424,6 @@ func validateBundleScope(sc model.AssetBundleScope) error {
 	}
 }
 
-// validateBundleMessages 消息 role 枚举校验：任意字符串会原样发给 LLM，
-// 必须限制在 OpenAI ChatML 协议的合法集合内。
 func validateBundleMessages(msgs model.AssetBundleMessages) error {
 	for _, msg := range msgs {
 		switch msg.Role {
@@ -1545,9 +1435,6 @@ func validateBundleMessages(msgs model.AssetBundleMessages) error {
 	return nil
 }
 
-// validateBundleMeta 标题/asset_id/版本/封面 URL 的轻量格式校验。
-// 长度上限与 DB 列宽对齐（asset_id varchar(64)、title varchar(256)）；
-// 封面只允许站内相对路径与 http(s) 外链，防 javascript:/data: 伪协议注入。
 func validateBundleMeta(assetID, title, version, coverImage string) error {
 	if n := len(assetID); n > 64 {
 		return bizerr.New(bizerr.CodeParamInvalid, "asset_id 过长（最多 64 字符）")
