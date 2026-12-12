@@ -1,0 +1,2 @@
+export const DEFAULT_USER_SERVER_PORT = '8204'
+export const DEFAULT_LOCAL_USER_SERVER_URL = `http://localhost:${DEFAULT_USER_SERVER_PORT}`
