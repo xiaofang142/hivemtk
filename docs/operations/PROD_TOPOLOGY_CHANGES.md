@@ -1414,3 +1414,12 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **链 A**：代码 `a36d1e4ad`（1 个 user-server 提交）；二进制 sha256 `33ec1cd8a8da5474…`；容器启动 `2026-12-11T05:02:27Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261211-130133`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
 - **验证**：`go test -run TestLeadSemantic -count=1 ./internal/service` 通过；`go test -run TestNonExistent -count=0 ./internal/service` 编译通过。需继续观察新流量下 L2 误召回是否下降。
 - **遗留风险**：群聊被动回复仍按账号阈值触发（易产生噪声回复）；客户画像需达到阈值才触发，尚无端到端落库正证据；历史脏客户名未清洗。
+
+## 2026-12-12 · 线索/画像智能体职责重定，删除打分与兜底（链 A）
+
+- **提交**：`45bf39a26`（master，已 push gitee-upstream + upstream）。
+- **范围**：按「线索=发现并通知、画像=整理并更新」重定职责，删除六类无关机制——分数阈值分流（`classifyLeadStatus` 的 50 分线）、证据完整性门槛（`evidenceComplete` 阻断通知）、兜底召回（`leadRecallFallbackSignal` 信号词表 + `LEAD_RECALL_FALLBACK` 开关 + `RecallFallback` 字段）、兜底标签（`fallbackProfileTags`）、画像条数阈值（群 500/单聊 50）、机会 70 分二档（`leadMiningHighOpportunity`）。新增 `profileTranscriptSignals` 实现画像的关键词 + 语义两重整理，产出候选交 LLM 复核。
+- **链 A（user-server）**：代码 `45bf39a26`（1 个 user-server 提交）；线上二进制 sha256 `50cc7737e56faeb7…`；容器启动 `2026-12-12T15:44:30Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261212-231247`；schema sha256 `f587c2eebcb56fc6…`（未变）；容器内+公网健康检查 ok，默认口令探针 GREEN。
+- **验证**：service 包全量 578s 0 失败；线上日志 `[customer-profile] 画像触发 count=1` / `count=3` 均在无阈值情况下运行画像；兜底召回 5 分钟内 0 次命中；部署后新线索无 candidate 落库。
+- **未改/遗留**：`min_intent_score` 字段（DB 列 + 管理界面 + 传参链路）已无判定用途但保留，删列需新迁移；历史 8 条 candidate 线索未回填为 new（旧代码无通知记录，改状态不补发）；`gofmt -l` 报的 `clue_archive.go`、`feishu_whatsapp_cloud_facade.go`、`gateway_group_ai_policy_test.go` 为既有问题，非本轮改动。
+- **运维注意**：本轮部署中 Go build cache 被外部清空（`could not import context/bytes/...`）导致一次发布门阻断，重跑即绿；发布期间避免并行 `go` 命令。
