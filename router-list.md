@@ -172,6 +172,14 @@ B-02 的实际 Gmail 帮助地址于 UTC 09:35:40 再次只读 GET，连接约 8
 
 候选仍不具备集成或发布条件。C-03 保持关闭；隔离 API 与 PostgreSQL 继续暂停保留，未删除资源。后续须接收其他会话已验证提交，补齐依赖证据，重跑真实 API 并完成登录后候选页面的逐元素验收。
 
+### 销售驾驶舱错误通道补充验收（2026-12-12）
+
+后续复核发现 `7bbf8f7b7` 已修正的 SOP 查询仍经兼容计数入口丢弃错误，同端点四个列表也会将查询失败转换为空列表。以 `422e4361c` 为测试起点先复现 HTTP200 零统计，再让四个计数和四个列表保留错误；任一查询失败立即停止聚合，控制器返回固定安全的 HTTP500、`INTERNAL_ERROR_6002` 和空 payload。真实空库仍成功返回零与空数组，既有成功字段、窗口和租户隔离保持。
+
+专用 8217 测试库的 repository/service/controller 定向回归包含 9 项顶层测试及 8 个逐查询故障子测试，共 17 条通过事件，失败 0、跳过 0；控制器取消用例先证明同一数据库和控制器能够 HTTP200，再取消请求验证 HTTP500。当前生产输入完整 `go build -p 1 ./...`、`go vet -p 1 ./...` 退出 0，分层扫描零违规。完整 lint 仍退出 1，仅其他会话认领的 `feishu_account.go:94` 一项 gofmt，未扩大为整体门禁通过。
+
+证据沿用前述临时目录：`sales-cockpit-errors-red.log`、`sales-cockpit-errors-final-green.log`、`sales-cockpit-full-build.log`、`sales-cockpit-full-vet.log`、`sales-cockpit-full-lint.log`。本批没有真实 API 重放或浏览器点验；完整 Go 测试、其他会话已验收交接以及 API/登录后页面验收仍未完成，不集成、推送或发布。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

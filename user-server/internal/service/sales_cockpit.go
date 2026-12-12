@@ -2,47 +2,61 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/repository"
 )
 
-// SalesCockpitService 驾驶舱聚合服务
 type SalesCockpitService struct {
 	repo *repository.SalesCockpitRepository
 }
 
-// NewSalesCockpitService 构造
 func NewSalesCockpitService() *SalesCockpitService {
 	return &SalesCockpitService{repo: repository.NewSalesCockpitRepository()}
 }
 
-// GetCockpit 全景聚合（单次请求 5 条聚合 SQL，均带 LIMIT/索引时间过滤）
-// 返回字段与前端 Index.vue 模板期望结构严格对齐：
-//
-//	react.totalRuns / sop.executions / rag.queries / reach.sentToday
-//	llmRoutes / channelHealth / intentDistribution / topTools
 func (s *SalesCockpitService) GetCockpit(ctx context.Context) (map[string]any, error) {
-	// today 作为字符串下推给 `created_at >= ?`：PG 按会话时区（CST）解释它，
-	// 所以串本身必须是业务日，否则 UTC 宿主的"今日"计数会多出 18~26 小时
 	today := timeutil.BusinessToday()
 	weekAgo := time.Now().AddDate(0, 0, -7)
 
-	reactRuns := s.countWhere(ctx, "llm_routing_logs", "created_at >= ?", today)
-	sopRunning := s.countWhere(ctx, "sop_executions", "created_at >= ? AND (state IN ('running','pending','completed') OR status IN ('running','pending','completed'))", today)
-	ragQueries := s.countWhere(ctx, "rag_query_logs", "created_at >= ?", today)
-	reachSent := s.countWhere(ctx, "reach_jobs", "created_at >= ? AND state IS NOT NULL", today)
+	reactRuns, err := s.repo.CountWhereWithError(ctx, "llm_routing_logs", "created_at >= ?", today)
+	if err != nil {
+		return nil, fmt.Errorf("count sales cockpit react runs: %w", err)
+	}
+	sopRunning, err := s.repo.CountWhereWithError(ctx, "sop_executions", "created_at >= ? AND status IN ('running','pending','completed')", today)
+	if err != nil {
+		return nil, fmt.Errorf("count sales cockpit SOP executions: %w", err)
+	}
+	ragQueries, err := s.repo.CountWhereWithError(ctx, "rag_query_logs", "created_at >= ?", today)
+	if err != nil {
+		return nil, fmt.Errorf("count sales cockpit RAG queries: %w", err)
+	}
+	reachSent, err := s.repo.CountWhereWithError(ctx, "reach_jobs", "created_at >= ? AND state IS NOT NULL", today)
+	if err != nil {
+		return nil, fmt.Errorf("count sales cockpit reach jobs: %w", err)
+	}
 
-	llmRoutes := s.repo.LLMRouteStats(ctx, today)
+	llmRoutes, err := s.repo.LLMRouteStats(ctx, today)
+	if err != nil {
+		return nil, fmt.Errorf("read sales cockpit LLM routes: %w", err)
+	}
 
-	channelHealth := s.repo.ChannelHealth(ctx)
+	channelHealth, err := s.repo.ChannelHealth(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read sales cockpit channel health: %w", err)
+	}
 
-	// intent_logs 已并入 intent_records（source='fine_grained'）
-	intentDist := s.repo.IntentDistribution(ctx, weekAgo)
+	intentDist, err := s.repo.IntentDistribution(ctx, weekAgo)
+	if err != nil {
+		return nil, fmt.Errorf("read sales cockpit intent distribution: %w", err)
+	}
 
-	// topTools 原表 tool_audit_logs 不存在，降级用 message_trace 按 node 分组统计调用次数
-	topTools := s.repo.TopTools(ctx, weekAgo)
+	topTools, err := s.repo.TopTools(ctx, weekAgo)
+	if err != nil {
+		return nil, fmt.Errorf("read sales cockpit top tools: %w", err)
+	}
 
 	return map[string]any{
 		"react":              map[string]any{"totalRuns": reactRuns},
@@ -54,8 +68,4 @@ func (s *SalesCockpitService) GetCockpit(ctx context.Context) (map[string]any, e
 		"intentDistribution": intentDist,
 		"topTools":           topTools,
 	}, nil
-}
-
-func (s *SalesCockpitService) countWhere(ctx context.Context, table, cond string, args ...any) int64 {
-	return s.repo.CountWhere(ctx, table, cond, args...)
 }

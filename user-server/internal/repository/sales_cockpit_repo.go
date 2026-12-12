@@ -48,9 +48,9 @@ func (r *SalesCockpitRepository) CountWhereWithError(ctx context.Context, table,
 	return n, err
 }
 
-func (r *SalesCockpitRepository) LLMRouteStats(ctx context.Context, since string) []map[string]any {
-	if r.db == nil {
-		return []map[string]any{}
+func (r *SalesCockpitRepository) LLMRouteStats(ctx context.Context, since string) ([]map[string]any, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
 	}
 	out := []map[string]any{}
 	if err := r.db.WithContext(ctx).Table("llm_routing_logs").
@@ -60,14 +60,14 @@ func (r *SalesCockpitRepository) LLMRouteStats(ctx context.Context, since string
 		Group("scenario, provider").
 		Order("calls DESC").Limit(10).
 		Scan(&out).Error; err != nil {
-		return []map[string]any{}
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
-func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) []map[string]any {
-	if r.db == nil {
-		return []map[string]any{}
+func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) ([]map[string]any, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
 	}
 	out := []map[string]any{}
 	if err := r.db.WithContext(ctx).Table("platform_accounts").
@@ -75,14 +75,14 @@ func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) []map[string
 		Group("platform, status").
 		Order("cnt DESC").Limit(30).
 		Scan(&out).Error; err != nil {
-		return []map[string]any{}
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
-func (r *SalesCockpitRepository) IntentDistribution(ctx context.Context, since time.Time) []map[string]any {
-	if r.db == nil {
-		return []map[string]any{}
+func (r *SalesCockpitRepository) IntentDistribution(ctx context.Context, since time.Time) ([]map[string]any, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
 	}
 	out := []map[string]any{}
 	if err := r.db.WithContext(ctx).Table("intent_records").
@@ -91,14 +91,14 @@ func (r *SalesCockpitRepository) IntentDistribution(ctx context.Context, since t
 		Group("intent_type").
 		Order("cnt DESC").Limit(12).
 		Scan(&out).Error; err != nil {
-		return []map[string]any{}
+		return nil, err
 	}
-	return out
+	return out, nil
 }
 
-func (r *SalesCockpitRepository) TopTools(ctx context.Context, since time.Time) []map[string]any {
-	if r.db == nil {
-		return []map[string]any{}
+func (r *SalesCockpitRepository) TopTools(ctx context.Context, since time.Time) ([]map[string]any, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
 	}
 	out := []map[string]any{}
 	if err := r.db.WithContext(ctx).Table("message_trace").
@@ -107,7 +107,7 @@ func (r *SalesCockpitRepository) TopTools(ctx context.Context, since time.Time) 
 		Group("node").
 		Order("calls DESC").Limit(10).
 		Scan(&out).Error; err != nil {
-		return []map[string]any{}
+		return nil, err
 	}
-	return out
+	return out, nil
 }
