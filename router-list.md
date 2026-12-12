@@ -100,7 +100,7 @@ A 组语义复核：登录密码明文报告撤回为预期行为，2026-12-08 �
 | B-07 | 确认提示格式缺陷。报表比例与百分数轴一致，提示未把错误率比例格式化；调用量应继续保留计数。 | 已仅对错误率系列增加百分比提示格式。2 条组件回归通过，覆盖 `0.0842 → 8.42%`、零、调用量及原始比例不变；定向 ESLint 通过。日志 `ui-b07-red.log`、`main-display-review.log`。尚未部署或浏览器复验。 |
 | B-08 | 确认懒加载入口遗漏。模块文件、路由和管理员限制均存在，`router/index.js` 的首段映射缺少 `message-journey → messageJourney`。 | 已补映射。三条新增冷导航用例先在旧实现失败；修复后连同原深链测试共 10 条通过，定向 ESLint 通过，覆盖 query/hash、访客转登录及普通用户拒绝。日志 `b08-red.log`、`b08-green.log`；尚未部署或浏览器复验。 |
 | B-09 | 确认条件渲染缺陷。详情已读取 `platform_enabled`，但未连接提示无条件显示；该字段表示平台配置，不等于网络健康检查。 | 已按原有平台配置状态显示提示。10 条组件回归覆盖启用、禁用、缺字段、权限和读取失败，包含在本批 54 条通过记录中；定向 ESLint 通过。未订阅或付款，尚未部署或浏览器复验。 |
-| B-10 | 确认前端校验缺口。第一步与最终提交未一致执行对应注册分支的用户名、密码规则，后端普通注册与新租户注册规则也有差别。 | 已按实际分支校验用户名和密码，下一步与最终提交均重验，覆盖字符、强度、字节长度和切换分支。与号码及 RAG 相关的 6 个文件共 78 条用例、8 个文件定向 ESLint 通过，日志 `ui-audit-account-rag-red.log`、`main-account-rag-review.log`。未创建账号，尚未部署或浏览器复验。 |
+| B-10 | 确认前端校验缺口。第一步与最终提交未一致执行对应注册分支的用户名、密码规则，后端普通注册与新租户注册规则也有差别。 | 已按实际分支校验用户名和密码，下一步与最终提交均重验，覆盖字符、强度、字节长度和切换分支。与号码及 RAG 相关的 6 个文件共 78 条用例、8 个文件定向 ESLint 通过，日志 `ui-audit-account-rag-red.log`、`main-account-rag-review.log`。候选注册页已用 ego-browser 逐元素复验：过短用户名、三位密码均停留第一步；新商户的合规用户名及八位小写密码可进入开户登记；返回后填写租户码，同组输入按加入商户规则拒绝。快照 `candidate-register-rejected-name.snapshot.txt`、`candidate-register-rejected-short.snapshot.txt`、`candidate-register-new-tenant-step2.snapshot.txt`、`candidate-register-rejected-join.snapshot.txt`。仅验证本地表单分支，未提交注册或创建账号，尚未部署。 |
 | C-01 | 确认指标数据源越过权限边界。租户用户数量应读取租户用户列表的 `total`，当前却依赖仅平台运营方可访问的 `/api/system/stats`。 | 已改用 `/api/system/users?page=1&size=1` 的租户总数，多租户页面不自动请求平台实例统计，沿用平台可见提示；单机实例状态保持原行为。相关 5 个文件 76 条用例及定向 ESLint 通过，覆盖真实零、无效值、失败、等待和权限分支，日志 `ops-metrics-red.log`、`ops-metrics-green.log`。尚未部署或浏览器复验。 |
 | C-02、C-07 | 确认显示精度问题。两页速率计算可以产生长小数，渲染层未格式化；不是计数或速率算法错误。 | C-02 已按原始值求和，再分别展示最多两位小数，包含在上述 76 条通过记录中。C-07 已按当前语言格式化两处速率至最多两位小数，保留原始值、计数与单位，无效值显示占位。追踪、时间和格式工具共 37 条回归通过；主会话与短链、日期筛选合并复验为 6 文件 73 条通过，定向 ESLint 通过，日志 `c07-red.log`、`main-stats-date-review.log`。尚未部署或浏览器复验。 |
 | C-03 | 归为预期配置限制，撤回“没有初始化代码”的推断。草稿持久化初始化、生产器挂载与路由均已实现，关闭模式主动返回 nil。 | 2026-12-12 只读线上 GET `/api/agent/order-drafts/stats` 为 HTTP 200、业务码 0，明确 `mode=off/store=none/assembled=false/counts=null`，生产器、触发器均 false；页面明确提示服务暂不可用及数量未读取。证据 `c03-drafts-runtime.json`、`c03-drafts-final.snapshot.txt` 位于原始目录同级。容器没有该开关或工作目录 `.env`；API 部署台账为 `60ea5999157f180947a99d9e5b3272c939416459` 且 modified=true，不由前端版本推断 API。保留禁用状态，不启用草稿或销售触发器，不以空表判无草稿。未来确需启用时须单独验证持久化模式及生产器。 |
@@ -113,6 +113,27 @@ A 组语义复核：登录密码明文报告撤回为预期行为，2026-12-08 �
 | C-11 | 确认挂载时序缺陷。快照赋值后立即获取条件渲染的图表容器，容器尚未更新时初始化返回 null，且无后续重试。 | 已等待 DOM 更新再初始化。严格容器模拟下 7 条路由图表用例通过，验证三张图实际挂载、序列、空态及释放；原漏斗回归另行通过。定向 ESLint 通过，日志 `ui-c11-red.log`、`main-display-review.log`、`main-funnel-review.log`。尚未部署，实际图形及悬浮仍需浏览器补证。 |
 | C-13 | 确认布局缺陷。固定 500px 弹窗将带数值输入的滑块放在半宽列内，冻结证据已有溢出和遮罩阻断。 | 已改为视口约束弹窗、整行参数与窄屏标签布局，保留数值范围和步长。参数输入、编辑载入及重置用例包含在上述 78 条通过记录中，定向 ESLint 通过；真实裁剪、鼠标路径和窄屏仍待浏览器验证，未保存真实产品。 |
 | C-14 | 确认查询链缺失。页面请求及后端两种分页路径均未消费日期；仅在当前页本地过滤不能保证总数和跨页结果正确。 | 已贯通可选 `start_date/end_date`，按业务日期的开始午夜至结束日次日午夜过滤 `started_at`；offset/keyset 的列表和总数共用条件，非法或反向日期返回 HTTP 400，日期变化和清空回首页。前端 8 条回归通过，主会话组合复验 6 文件 73 条通过；后端日期、分页、租户及缺上下文拒绝回归在专用库执行通过，三个包 build/vet、gofmt 通过。日志 `c14-go-targeted.log`、`c14-go-build-vet.log`、`main-stats-date-review.log`。未触发真实审计；实际页面/API 实例与发布验证仍待执行。 |
+
+### 候选验证边界与集成阻断（2026-12-12）
+
+本节只记录本轮候选，以下失败不改变冻结问题表及历史路由的状态。证据统一位于 `/private/var/folders/xw/pd_rr_z54w38gq41yfm8h7sm0000gn/T/opencode/`；`.specify/bugs/` 为被忽略的本地复核报告，不视为已提交交付。
+
+已完成源码修复的各项仍须按上表区分组件、存储与真实页面验证。C-03 是关闭配置下的预期限制，保持禁用。注册页的浏览器验证只访问两个公开只读接口，其他请求由临时代理拒绝；没有进行完整注册、真实发送、模型调用或付款。浏览器禁止读取认证 Cookie，未绕过该限制；其余需要登录的候选页面和真实 API 实例未验证。固定本地空间已 `finish()`，本轮 Vite 与只读代理已停止，8211/8219 无监听。
+
+| 阻断项 | 已证实的范围与归属 | 解除条件 |
+|---|---|---|
+| 对外错误原文门 | `make audit` 在错误回显门退出 2；原门单独退出 1，新增点为 10、陈旧为 0。十个控制器和检查判据与起点 `36a399188` 字节一致，另一任务树 `fix/four-agent-journeys` 已有相关在途修改。证据 `main-final-audit.log`、`error-leak-main-readonly-review-20261212.md`。 | 由该任务树负责人完成固定安全响应与码值回归，提供已验证提交；集成后运行原门，新增和陈旧均须为零。保留现有补偿、权限及 HTTP/业务码。 |
+| 后台任务登记与可调参数门 | 起点已有 `kb_stale_processing_sweep` 登记缺项及七个参数候选；源代码的实际扇出存在，不能据登记失败推断跨租户执行。上述任务树也在收口登记和完整参数消费链。 | 等待该负责人验收并提交完整依赖，集成后复跑 `check-tenant-ctx-writes.py`、`check-hardcode-tunable.py`，不复制其未提交内容。 |
+| 文档及环境配置门 | 起点已有 16 处失效链接、六个环境键未文档化，以及 `docs/design/customer-profile-agent.md:75` 的三个替换字符。起点和候选的对应失败集合已复现，未发现这些文档的在途修改。 | 由相应文档与功能维护任务分别修正真实目标、配置口径及损坏原文，再通过离线链接、环境覆盖和编码原门；本轮不扩大为全仓文档修复。 |
+| 相邻仓输入（已解除） | 初次端口门因本任务树缺少相邻扩展输入退出 1。现已在工作树父目录建立指向既有 `hivemtk-bridge`、`hivemtk-platform` 仓库的符号链接，候选完整运行原脚本退出 0，错误为 0、提示为 3；桥接 8204、平台 8205 均与候选配置一致。证据 `main-candidate-ports-final.log`。 | 未修改相邻仓源码或判据。三条提示建议新增说明性注释，与当前源码规则不符，保持现状；复现该结果须保留实际相邻仓输入。 |
+| i18n 孤儿门 | 本轮邮件指南及密码文案替换产生的九个孤儿已在九种语言中逐文件移除，提交 `96a5ec5b2`。主会话确认仅删除对应 81 个资源条目，其余值不变；七文件 48 条回归、严格提取检查通过，缺失为 0。原孤儿门仍退出 1，但完整集合与起点的 22 项完全一致，本轮新增集合为空。证据 `main-i18n-final-targeted.log`、`main-i18n-final-strict.log`、`main-i18n-final-coverage.log`、`i18n-nine-orphans-fix-lm04tggu/orphan-set-comparison.stdout.log`。 | 本轮引入部分已闭环；原有 22 项交相应资源维护任务处理，原门失败不得标为通过。 |
+| 前端完整检查（已通过） | 两份线索测试已补路由替身，保留原断言并消除十二个未处理拒绝；扩展下载页已改用应用自有端点常量，解除私有源码导入。最终 `npm run test -- --maxWorkers=1` 为 195 文件、1807 条用例通过、零未处理异常；`npm run lint:check` 为零错误、两条既有警告；`npm run build` 退出 0。完整检查前后的受跟踪输入哈希不变。证据 `main-web-stable-final-test.log`、`main-web-stable-final-lint.log`、`main-web-stable-final-build.log`、`main-web-stable-final-results.json`。 | 两条未使用符号警告对应文件与起点字节一致；构建的 `.env.production` 提示也存在于起点，Vite 本次生产构建成功，无行为修复需求。归因 `main-web-final-warning-attribution.json`。这组检查不替代真实页面验收。 |
+| Go 完整测试与构建（已通过） | 专用 8217 测试库的 `make test-go` 退出 0，167 条包级通过记录包含一次认证前置检查；资源协调后串行运行 `make vet` 与全仓 `go build ./...`，均退出 0。重任务使用 `GOMAXPROCS=2`、包并行 1，未与其他 Go 重任务重叠。证据 `main-final-go-tests.log`、`main-go-final-vet.log`、`main-go-final-build.log`、`main-go-final-vet-build-results.json`。 | 结果覆盖当前候选源码，不替代 API 实例和浏览器验收；仅文档变化可复用本次源码检查结果。 |
+| Go lint 门 | 候选 `make lint` 退出 2，诊断为 19 项 gofmt、一项 govet 和十二项 unused。涉及文件及实际规则、工具链配置均与起点字节一致，且不属于本轮改动的 Go 文件。进一步在 `36a399188` 的独立只读快照完整运行同一命令，退出 2，32 条诊断的路径、位置、内容及类别与候选完全一致。证据 `main-final-go-lint.log`、`main-accepted-go-lint.log`、`main-go-lint-attribution.json`。 | 交既有格式与符号维护任务修正后，在候选组合重跑原门；不删除未确认符号、不接管其他会话文件，也不添加豁免。当前门保持失败。 |
+| API 实例验收 | 只读前提检查时，本地 8204、8211、8219 均未监听，8217 为测试库；当前 shell 未注入独立 API 的登录与数据库凭证。证据 `main-candidate-api-prerequisites.json`，不含凭证值。 | 在测试库独占窗口启动与候选一致的隔离 API，注入专用测试凭证并证实同库，再执行受影响接口验收；不连接未证实的业务库，不复用浏览器凭证。 |
+| Graphify 维护 | 已按要求运行实际 Python 3.10 的 `_rebuild_code(Path('.'))`；约 54 分钟后仍在 `suggest_questions → nx.betweenness_centrality` 的全图精确计算，停止本轮自有进程，未生成完整报告。证据 `ui-repairs-graphify-python310.log`、`graphify-rebuild-sample.txt`。 | 图工具维护者解决大图全量中心性计算耗时后重建；本轮不修改已安装库，不声称图已更新。 |
+
+上述原门与 baseline 均未放宽。候选尚不具备集成或发布条件，保留在任务分支；恢复条件是依赖任务提供已验收提交、环境补齐后重跑受影响的原门，再完成真实 API 与候选页面验收。
 
 ## 历史测试环境（2026-12-06）
 
