@@ -738,6 +738,36 @@ class QuickstartContractTests(unittest.TestCase):
 
     def test_acceptance_guide_uses_current_root_isolation_commands(self):
         text = self.GUIDE_PATH.read_text(encoding="utf-8")
+        shell_text = "\n".join(re.findall(r"```bash\n(.*?)\n```", text, re.DOTALL))
+        required_setup = (
+            "set +x",
+            "test -f deploy/deploy-api.sh || exit 1",
+            "test -f scripts/api_verify_full.py || exit 1",
+            ': "${POSTGRES_TEST_USER:?',
+            ': "${POSTGRES_TEST_DBNAME:?',
+            ': "${POSTGRES_TEST_PASSWORD:?',
+            ': "${HIVEMTK_ADMIN_PASS:?',
+            ': "${HIVEMTK_BASE:?',
+            "export HIVEMTK_DB_HOST=127.0.0.1",
+            "export HIVEMTK_DB_PORT=8217",
+            'export HIVEMTK_DB_USER="$POSTGRES_TEST_USER"',
+            'export HIVEMTK_DB_NAME="$POSTGRES_TEST_DBNAME"',
+            'export HIVEMTK_DB_PASSWORD="$POSTGRES_TEST_PASSWORD"',
+            "export HIVEMTK_ADMIN=e2e_admin",
+            "unset HIVEMTK_ALLOW_EXTERNAL_AI",
+            'export HIVEMTK_EVIDENCE_DIR="$(mktemp -d ',
+            'test -d "$HIVEMTK_EVIDENCE_DIR" || exit 1',
+        )
+        for statement in required_setup:
+            with self.subTest(statement=statement):
+                self.assertIn(statement, shell_text)
+        commands = re.findall(
+            r"^python3 scripts/api_verify_full\.py(?:[ \t]+([^\s]+))?",
+            shell_text, re.MULTILINE,
+        )
+        self.assertEqual(commands, ["api", "crm", "sc001"])
+        self.assertNotRegex(shell_text, r"(?m)^\s*cd\s+<")
+        self.assertNotRegex(shell_text, r"(?m)^\s*(?:env|printenv|set\s+-x)\b")
         required = (
             "hivemtk-user/", "HIVEMTK_DB_PORT=8217", "HIVEMTK_BASE",
             "python3 scripts/api_verify_full.py api",
@@ -747,10 +777,11 @@ class QuickstartContractTests(unittest.TestCase):
             "HIVEMTK_DB_PASSWORD", "POSTGRES_PASSWORD", "HIVEMTK_ADMIN_PASS",
             "HIVEMTK_ALLOW_EXTERNAL_AI", "串行锁", "不使用 `--keep`",
             "清理合成客户", "清理失败即为失败",
-            "输出不含口令、JWT、bridge token",
+            "输出不含口令、JWT、bridge token", "退出码", "归档到",
         )
         for item in required:
-            self.assertIn(item, text)
+            with self.subTest(item=item):
+                self.assertIn(item, text)
         forbidden = (
             ".specify/custom-task-crm-lead-channel-20261124",
             "内层仓 `hivemtk/`", "${TMPDIR:-/tmp}",
@@ -758,7 +789,8 @@ class QuickstartContractTests(unittest.TestCase):
             "\ncd hivemtk-user\n",
         )
         for item in forbidden:
-            self.assertNotIn(item, text)
+            with self.subTest(forbidden=item):
+                self.assertNotIn(item, text)
 
     def test_acceptance_guide_preserves_no_external_send_and_degraded_boundaries(self):
         text = self.GUIDE_PATH.read_text(encoding="utf-8")
@@ -775,15 +807,22 @@ class QuickstartContractTests(unittest.TestCase):
             "API 服务也必须连接同一个 8217 测试库",
             "不使用 shell trace",
             "禁止并行运行",
+            "只检查解析后的数据库端口",
+            "守卫不验证数据库主机、库名或 API 服务的实际连接",
+            "不同机器、不同临时目录或不同主机别名",
+            "不自动造成非零退出码",
+            "服务自身的外发隔离",
         )
         for item in required:
-            self.assertIn(item, text)
+            with self.subTest(item=item):
+                self.assertIn(item, text)
         forbidden = (
             "- [ ] T066", "- [ ] T070", "quickstart.md", "tasks.md",
             "真实 API 已通过", "API 全部通过",
         )
         for item in forbidden:
-            self.assertNotIn(item, text)
+            with self.subTest(forbidden=item):
+                self.assertNotIn(item, text)
 
 
 if __name__ == "__main__":
