@@ -194,7 +194,7 @@ const loadData = async () => {
     kpis.value = data.kpis || []
     initCharts(data)
   } catch {
-    // 拦截器已提示（模块闸/网络失败）；大屏是挂载即拉的页面，拒绝不外抛。
+    return
   }
 }
 
@@ -204,10 +204,6 @@ const activityMeta = {
   customer: { icon: User, color: '#ee6666' },
   message: { icon: ChatLineRound, color: '#fac858' }
 }
-// icon 是 Vue 组件对象，不是业务数据。realtimeActivities 是深响应 ref，组件对象落进去会被
-// reactive 代理，模板 `<component :is="item.icon" />` 取到代理后的组件就会触发
-// "Vue received a Component that was made a reactive object" 警告（实测 20 条 / 每条活动 1 条）。
-// markRaw 标记为不可代理，与 dashboardScreen/Builder.vue 的既有写法一致。
 const pickIcon = (t) => markRaw(activityMeta[t]?.icon || Bell)
 const pickColor = (t) => (activityMeta[t]?.color) || '#909399'
 
@@ -222,7 +218,7 @@ const loadRealtime = async () => {
     icon: pickIcon(a.type)
   }))
   } catch {
-    // 5s 轮询入口：失败留给下一轮，拒绝不外抛成 unhandledrejection（同 ego/Executions H-1）。
+    return
   }
 }
 
@@ -316,13 +312,21 @@ const initCharts = (data) => {
   }
 }
 
-const toggleFullscreen = () => {
-  if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen()
-    isFullscreen.value = true
-  } else {
-    document.exitFullscreen()
-    isFullscreen.value = false
+const syncFullscreenState = () => {
+  isFullscreen.value = Boolean(document.fullscreenElement)
+}
+
+const toggleFullscreen = async () => {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+    } else {
+      await document.documentElement.requestFullscreen()
+    }
+  } catch {
+    return
+  } finally {
+    syncFullscreenState()
   }
 }
 
@@ -336,6 +340,8 @@ const handleResize = () => {
 }
 
 onMounted(() => {
+  syncFullscreenState()
+  document.addEventListener('fullscreenchange', syncFullscreenState)
   updateTime()
   loadData()
   loadRealtime()
@@ -348,6 +354,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearInterval(timer)
+  document.removeEventListener('fullscreenchange', syncFullscreenState)
   window.removeEventListener('resize', handleResize)
 })
 </script>

@@ -355,7 +355,7 @@
               class="v"
               style="color:#10b981"
             >
-              {{ perf.auto_rate?.toFixed(1) }}%
+              {{ automationRateText }}
             </div><div class="l">
               AI 自动化率
             </div>
@@ -394,7 +394,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -409,6 +409,13 @@ const newMacro = ref({ name: '', type: 'add_note', value: '' })
 const newHook = ref({ url: '', events: 'all' })
 const newSub = ref({ email: '', schedule: 'daily' })
 
+const automationRateText = computed(() => {
+  const automationRate = perf.value?.automation_rate
+  return Number.isFinite(automationRate) && automationRate >= 0 && automationRate <= 100
+    ? `${automationRate.toFixed(1)}%`
+    : '—'
+})
+
 const parseActions = (raw) => { try { return JSON.parse(raw || '[]') } catch { return [] } }
 
 const loadAll = async () => {
@@ -418,8 +425,6 @@ const loadAll = async () => {
     http.get('/api/webhook-subscriptions').catch(() => null),
     http.get('/api/report-subscriptions').catch(() => null)
   ])
-  // request 拦截器已经把 {code,message,data} 拆成 data 返回，这里再取 .data 会永远为空：
-  // 实测 Webhook 有 5 条订阅、页面却显示「暂无数据」。
   if (ohRes) oh.value = { ...oh.value, ...ohRes }
   macros.value = macroRes?.list || macroRes?.data?.list || []
   hooks.value = hookRes?.list || hookRes?.data?.list || []
@@ -458,14 +463,11 @@ const delMacro = async (row) => {
 }
 
 const addHook = async () => {
-  // 后端 URL 是 binding:"required"，空值直接 400 并回显 Go validator 原文，
-  // 这里先本地校验，避免把 Key: 'URL' ... 这种内部报错甩给用户。
   const url = (newHook.value.url || '').trim()
   if (!url) { ElMessage.warning('请输入 Webhook URL'); return }
   if (!/^https?:\/\//i.test(url)) { ElMessage.warning('URL 需以 http:// 或 https:// 开头'); return }
   try {
     const res = await http.post('/api/webhook-subscriptions', { ...newHook.value, url })
-    // 拦截器已把 {code,message,data} 拆成 data：secret 在 res.secret，不在 res.data.secret。
     const secret = res?.secret || ''
     if (secret) {
       ElMessageBox.alert(`订阅创建成功。签名密钥（仅显示一次，用于校验推送）：\n${secret}`, '请保存 Secret')

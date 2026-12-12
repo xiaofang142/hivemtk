@@ -1,28 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { settle } from './settle-helper'
-
-// TB-11 刀5 渲染腿：观测页 route 段（北极星三指标 + 三图）读的真是
-// /api/observability/dashboard 的 route 字段，而不是模板自己造的数。
-// 口径与后端 service/observability_dashboard.go 的 RouteSection 对齐：
-//   · north_star 三个比率是 0–100 一位小数（后端 percent 纯函数算好）；
-//   · intent_distribution / chain_hit_rate / tool_success_rate 是后端聚合行。
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 
 vi.mock('@/utils/request', () => ({ http }))
 
-// echarts 在 jsdom 里 init 不出 canvas，换成只记实参的桩：
-// 桩收到的 option 就是「用户在这三块画布上看见的那些点」。
 const chart = vi.hoisted(() => ({ setOption: vi.fn() }))
-vi.mock('@/utils/echarts', () => ({
-  safeInit: () => chart,
-  safeDispose: vi.fn(),
-  echarts: {}
-}))
+const echarts = vi.hoisted(() => ({ init: vi.fn(), getInstanceByDom: vi.fn() }))
+vi.mock('echarts', () => echarts)
 
 import ObservabilityDashboard from '@/views/observabilityDashboard/Index.vue'
+
+let mountedWrapper
 
 const SNAPSHOT = {
   generated_at: '2026-11-10T12:00:00Z',
@@ -63,14 +54,32 @@ function stubHappy() {
 }
 
 async function mountPage() {
-  const wrapper = mount(ObservabilityDashboard, { attachTo: document.body, global: { plugins: [ElementPlus] } })
-  await settle(wrapper)
-  return wrapper
+  mountedWrapper = mount(ObservabilityDashboard, { attachTo: document.body, global: { plugins: [ElementPlus] } })
+  await settle(mountedWrapper)
+  return mountedWrapper
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  echarts.getInstanceByDom.mockReturnValue(undefined)
+  echarts.init.mockImplementation(element => {
+    if (!(element instanceof HTMLElement) || !element.isConnected) {
+      throw new Error('Chart initialization requires a mounted container')
+    }
+    return {
+      setOption: chart.setOption,
+      dispose: vi.fn(),
+      isDisposed: () => false,
+      getDom: () => element
+    }
+  })
   stubHappy()
+})
+
+afterEach(() => {
+  mountedWrapper?.unmount()
+  mountedWrapper = undefined
+  document.body.replaceChildren()
 })
 
 describe('TB-11 刀5：北极星三指标卡读 route.north_star 字段', () => {
@@ -84,7 +93,6 @@ describe('TB-11 刀5：北极星三指标卡读 route.north_star 字段', () => 
     expect(text).toContain('识别 8 · 纠错 1')
     expect(text).toContain('已了结 7/10 会话')
     expect(text).toContain('转人工 2/10 会话')
-    wrapper.unmount()
   })
 
   it('请求带 window=7d（默认窗口口径与后端一致）', async () => {
@@ -95,16 +103,42 @@ describe('TB-11 刀5：北极星三指标卡读 route.north_star 字段', () => 
 })
 
 describe('TB-11 刀5：三图喂给画布的是接口数值序列', () => {
-  it('意图分布图 x=intent_type y=count', async () => {
+  it('等待数据挂载三块画布后才初始化，并在卸载时释放三张图', async () => {
+    let resolveSnapshot
+    http.get.mockReturnValue(new Promise(resolve => { resolveSnapshot = resolve }))
     const wrapper = await mountPage()
+    expect(wrapper.findAll('.chart')).toHaveLength(0)
+    expect(echarts.init).not.toHaveBeenCalled()
+
+    resolveSnapshot(SNAPSHOT)
+    await settle(wrapper)
+    expect(echarts.init).toHaveBeenCalledTimes(3)
+    expect(echarts.init.mock.calls.map(([element]) => element)).toEqual(wrapper.findAll('.chart').map(container => container.element))
+    expect(chart.setOption).toHaveBeenCalledTimes(3)
+    expect(chart.setOption.mock.calls.map(([option]) => option.series.map(series => series.data))).toEqual([
+      [[7, 3]],
+      [[6], [2]],
+      [[80]]
+    ])
+
+    const instances = echarts.init.mock.results.map(result => result.value)
+    wrapper.unmount()
+    mountedWrapper = undefined
+    expect(instances).toHaveLength(3)
+    for (const instance of instances) expect(instance.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('意图分布图 x=intent_type y=count', async () => {
+    await mountPage()
+    expect(chart.setOption).toHaveBeenCalledTimes(3)
     const opt = chart.setOption.mock.calls[0][0]
     expect(opt.xAxis.data).toEqual(['order_status', 'complaint'])
     expect(opt.series[0].data).toEqual([7, 3])
-    wrapper.unmount()
   })
 
   it('链命中率图命中/跳过堆叠且按 chain_name 分组', async () => {
-    const wrapper = await mountPage()
+    await mountPage()
+    expect(chart.setOption).toHaveBeenCalledTimes(3)
     const opt = chart.setOption.mock.calls[1][0]
     expect(opt.xAxis.data).toEqual(['order_status'])
     expect(opt.series[0].name).toBe('命中')
@@ -112,17 +146,16 @@ describe('TB-11 刀5：三图喂给画布的是接口数值序列', () => {
     expect(opt.series[0].data).toEqual([6])
     expect(opt.series[1].name).toBe('跳过')
     expect(opt.series[1].data).toEqual([2])
-    wrapper.unmount()
   })
 
   it('工具成功率图 y 轴固定 0–100（百分比口径）', async () => {
-    const wrapper = await mountPage()
+    await mountPage()
+    expect(chart.setOption).toHaveBeenCalledTimes(3)
     const opt = chart.setOption.mock.calls[2][0]
     expect(opt.xAxis.data).toEqual(['order.lookup'])
     expect(opt.series[0].data).toEqual([80])
     expect(opt.yAxis.min).toBe(0)
     expect(opt.yAxis.max).toBe(100)
-    wrapper.unmount()
   })
 
   it('空态渲染「暂无」文案，三块画布都不画图', async () => {
@@ -141,6 +174,6 @@ describe('TB-11 刀5：三图喂给画布的是接口数值序列', () => {
     expect(text).toContain('窗口内无绑定链调用')
     expect(text).toContain('窗口内无工具调用')
     expect(chart.setOption).not.toHaveBeenCalled()
-    wrapper.unmount()
+    expect(echarts.init).not.toHaveBeenCalled()
   })
 })

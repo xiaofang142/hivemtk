@@ -373,7 +373,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { getObservabilityDashboard } from '@/api/observabilityDashboard'
 import { fmtTime } from '@/utils/time'
@@ -406,8 +406,6 @@ function funnelCoverageText(status) {
   }[status] || 'observabilityFunnel.coverageUnknown')
 }
 
-// TB-11 刀5：北极星三指标 + 三图（数据全部来自 snapshot.route，label 后端已出，
-// 前端不背 9 语种 i18n）。
 const intentDistribution = computed(() => snapshot.value.route?.intent_distribution || [])
 const chainHitRate = computed(() => snapshot.value.route?.chain_hit_rate || [])
 const toolSuccessRate = computed(() => snapshot.value.route?.tool_success_rate || [])
@@ -495,6 +493,7 @@ async function load() {
   try {
     const res = await getObservabilityDashboard('7d')
     snapshot.value = res?.data || res || {}
+    await nextTick()
     renderRouteCharts()
   } finally {
     loading.value = false
