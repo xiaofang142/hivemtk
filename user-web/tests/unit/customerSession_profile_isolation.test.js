@@ -20,6 +20,22 @@ beforeEach(() => {
 afterEach(() => wrapper?.unmount())
 const session = (id) => ({ id, customerId: `u${id}`, sessionId: `s${id}`, handlerType: 'human' })
 describe('客服画像与异步隔离', () => {
+  it.each([
+    ['channel/customer?thread=1&kind=chat', 17],
+    ['', 23]
+  ])('使用完整会话标识加载建议：%s', async (sessionId, id) => {
+    const expectedSessionId = sessionId || id
+    api.get.mockImplementation((url, params) => Promise.resolve(
+      url === '/api/ai-suggestions' && params?.session_id === expectedSessionId
+        ? [{ suggestion: '当前会话建议' }]
+        : []
+    ))
+    mountPanel()
+    await list.selectSession({ id, sessionId, handlerType: 'human' })
+    await settle(wrapper)
+    expect(api.get).toHaveBeenCalledWith('/api/ai-suggestions', { session_id: expectedSessionId })
+    expect(wrapper.text()).toContain('当前会话建议')
+  })
   it('标签保存失败保留旧标签，成功后才更新会话', async () => {
     mountPanel()
     await list.selectSession({ ...session(1), tags: ['1'] })
@@ -56,10 +72,10 @@ describe('客服画像与异步隔离', () => {
   })
   it('旧画像和建议的慢响应不能覆盖当前会话', async () => {
     let resolveStats, resolveTags, resolveSuggestions
-    api.get.mockImplementation(url => {
+    api.get.mockImplementation((url, params) => {
       if (url.includes('/stats?user_id=u1')) return new Promise(r => { resolveStats = r })
       if (url.includes('/tags?user_id=u1')) return new Promise(r => { resolveTags = r })
-      if (url.endsWith('/ai-suggestions/s1')) return new Promise(r => { resolveSuggestions = r })
+      if (url === '/api/ai-suggestions' && params?.session_id === 's1') return new Promise(r => { resolveSuggestions = r })
       return Promise.resolve(url.includes('/stats') ? { session_stats: { total_messages: 7 } } : url.includes('/tags?') ? { tags: ['当前客户'] } : [])
     })
     mountPanel()
