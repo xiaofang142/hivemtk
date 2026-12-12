@@ -78,7 +78,11 @@
           prop="phone"
           label="手机号"
           width="150"
-        />
+        >
+          <template #default="{ row }">
+            {{ row.phone || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column
           prop="email"
           label="邮箱"
@@ -161,7 +165,11 @@
           prop="phone"
           label="手机号"
           width="150"
-        />
+        >
+          <template #default="{ row }">
+            {{ row.phone || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column
           prop="email"
           label="邮箱"
@@ -196,7 +204,7 @@ import { ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
 import * as clueApi from '@/api/clue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { discardLeadSelection, stageLeadSelection } from '@/utils/bulkLeadSelection'
+import { discardLeadSelection, getLeadPhone, stageLeadSelection } from '@/utils/bulkLeadSelection'
 import { LEAD_STATUS_OPTIONS_SIMPLE, getLeadStatusLabel as _getLeadStatusLabel, getLeadStatusTagType as _getLeadStatusTagType } from '@/constants/leadStatus'
 
 const router = useRouter()
@@ -234,7 +242,7 @@ const fetchLeads = async () => {
     leads.value = clueData.map(clue => ({
       id: clue.id ?? clue.ID,
       name: clue.Name || clue.name || '未知',
-      phone: clue.Account || clue.account || '',
+      phone: getLeadPhone(clue),
       email: clue.Email || clue.email || '',
       company: clue.Address || clue.address || clue.City || clue.city || '',
       source: clue.SourceChannel || clue.source_channel || clue.Type || clue.type || '-',
