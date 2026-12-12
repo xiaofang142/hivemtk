@@ -218,6 +218,16 @@ GEO 的 12 项包含 4 个有意验证 opt-in 门控的契约子测试和 8 个�
 
 原始结果、摘要和逐项跳过原因位于前述临时目录的 `ui-audit-d11713c13-go-auth.log`、`ui-audit-d11713c13-go-full-test.log`、`ui-audit-d11713c13-go-full-test-summary.json`、`ui-audit-d11713c13-go-skip-review.json`。本次仅补记已完成测试；此前 lint、AUD-05、后台任务登记和七项参数候选的失败仍有效，其他会话交接、真实 API 与登录后页面验收仍未完成。整体审计未通过，不集成、推送或发布。
 
+### 二次审核与短链日期补充修复（2026-12-12）
+
+已将已验收主干 `e2f4b953e` 合入任务分支，组合提交为 `519feb64c`；没有冲突，完整 Go build、vet 均退出 0。前端源码、依赖锁和共享 packages 与已验证的 `7bbf8f7b7` 相同，复用前述 197 文件、1846 用例及 lint/build 结果。规范轴只读复审未发现新增实质违规，其结论不覆盖随后合入的主干提交；需求轴复审发现 C06 仍存在数据库到 DTO 的日期转换缺口。
+
+在真实专用 PostgreSQL 上先执行新增回归：单链与总体的访问计数正确，但 `daily_stats.date` 均为空，两项断言失败。根因是 `DATE(access_time)` 经驱动扫描到 map 后不是服务所断言的字符串，前端会丢弃这些日期，导致趋势缺失、昨日和日均未知。修复仅将两个仓储查询的日期输出格式固定为 `YYYY-MM-DD` 文本，保留原业务日分组、窗口筛选、计数和租户条件；没有修改表结构或服务错误处理。
+
+新增真实数据库到服务 DTO 回归覆盖单链隔离、跨链汇总、上海午夜分桶及窗口外记录排除。随后 `go test -p 1 ./internal/service/cards ./internal/repository -run ShortLink -count=1 -json -timeout 15m` 退出 0，通过事件 122、失败 0、跳过 0；相关两包 build、vet、两文件 gofmt 和分层检查通过。独立只读复核未发现补丁实质问题。证据为前述临时目录下的 `shortlink-stats-dates-red.log`、`shortlink-stats-dates-green-{test,build,vet}.log` 和 `shortlink-stats-dates-green.json`；组合全量日志为 `ui-audit-519feb64c-combined-{build,vet}-retry.log`。
+
+组合原始 `make audit` 仍退出 2，由既有十处错误回显阻断；其他会话的格式、路由、任务登记及参数修复仍未交接，不取用其未提交内容。Graphify 规定命令再次因默认 Python 缺少模块退出 1，报告未刷新。本段验证不代表 HTTP、浏览器或线上验收通过；仍须重建隔离 API、完成候选页面验收及全部必要门禁，之后才可集成和发布。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

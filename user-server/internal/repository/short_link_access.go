@@ -92,7 +92,7 @@ func (r *shortLinkAccessRepository) GetByShortLinkID(ctx context.Context, shortL
 
 func (r *shortLinkAccessRepository) GetDailyStatsByShortLinkID(ctx context.Context, shortLinkID uint, startDate, endDate time.Time) ([]map[string]any, error) {
 	query := r.db.WithContext(ctx).Model(&model.ShortLinkAccess{}).
-		Select("DATE(access_time) as date, COUNT(*) as count").
+		Select("TO_CHAR(DATE(access_time), 'YYYY-MM-DD') as date, COUNT(*) as count").
 		Where("short_link_id = ?", shortLinkID)
 
 	if !startDate.IsZero() {
@@ -128,7 +128,7 @@ func (r *shortLinkAccessRepository) GetDeviceTypeStatsByShortLinkID(ctx context.
 
 func (r *shortLinkAccessRepository) GetAllDailyStats(ctx context.Context, startDate, endDate time.Time) ([]map[string]any, error) {
 	query := r.db.WithContext(ctx).Model(&model.ShortLinkAccess{}).
-		Select("DATE(access_time) as date, COUNT(*) as count")
+		Select("TO_CHAR(DATE(access_time), 'YYYY-MM-DD') as date, COUNT(*) as count")
 
 	if !startDate.IsZero() {
 		query = query.Where("DATE(access_time) >= ?", timeutil.BusinessDate(startDate))
