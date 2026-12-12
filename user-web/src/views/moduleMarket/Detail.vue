@@ -179,7 +179,10 @@
               已开通
             </el-button>
 
-            <div class="muted small mt-12">
+            <div
+              v-if="!platformEnabled"
+              class="muted small mt-12"
+            >
               当前未连接平台，暂不可订阅。基础能力不受影响。
             </div>
           </el-card>
@@ -187,9 +190,6 @@
       </el-row>
     </template>
 
-    <!-- 匿名撞上鉴权档详情接口（401/403）时的内联登录引导：
-         拦截器对无令牌请求不清会话、不弹 toast（见 request.js expireSession），
-         页面也不该用一条错误 toast 打发人 —— 给一个明确的去处。 -->
     <template v-else-if="authRequired">
       <el-page-header
         content="模块详情"
@@ -233,9 +233,6 @@ const authRequired = ref(false)
 const platformEnabled = ref(true)
 const menuIndex = ref({})
 
-// 菜单 key → { title, path }。从 /api/menus 拿不到已关闭模块的节点，
-// 所以这里用市场列表的 menu_count + 本地兜底：拿不到路径时只显示 key。
-// 刻意不做「路径不可点」的假链接 —— 点了没反应比不显示更让人困惑。
 const menuPages = computed(() => {
   const idx = menuIndex.value
   return (detail.value?.menu_keys || []).map(k => ({
@@ -248,15 +245,11 @@ const menuPages = computed(() => {
 async function load () {
   loading.value = true
   try {
-    // 走详情接口而不是从列表里 find：
-    // 列表项不含 description / auto_enabled / payable_dependencies，
-    // 用列表等于让详情页的「详细说明」与「依赖闭包」两段永远显示占位文案。
     detail.value = await marketModuleDetail(route.params.key)
     authRequired.value = false
     platformEnabled.value = detail.value?.platform_enabled !== false
   } catch (e) {
     detail.value = null
-    // 详情接口在后端鉴权档：匿名 401/403 走内联登录引导，其余照旧报错。
     if (e?.status === 401 || e?.status === 403) {
       authRequired.value = true
     } else {
@@ -268,15 +261,10 @@ async function load () {
   if (!authRequired.value) await loadMenuIndex()
 }
 
-// 带 redirect 去登录：登录后回到当前详情页，而不是被丢去首页。
 const goLogin = () => {
   router.push({ path: '/login', query: { redirect: route.fullPath } })
 }
 
-// 菜单索引用来把 menu_key 翻成「标题 + 路径」给人看。
-// 必须走 api/menu 的封装而不是裸 fetch('/api/menus')：裸 fetch 不带 Authorization 头，
-// 未登录/令牌未注入时恒 401，而 catch 又是空的 —— 页面不报错，只是「页面清单」
-// 一栏永远只有一串 key。
 async function loadMenuIndex () {
   try {
     const res = await getUserMenus()

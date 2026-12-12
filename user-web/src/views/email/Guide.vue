@@ -14,20 +14,10 @@
       class="steps-container"
     >
       <el-step
-        :title="$t('配置 SMTP')"
-        description="配置发件邮箱"
-      />
-      <el-step
-        :title="$t('创建收件人列表')"
-        description="导入收件人"
-      />
-      <el-step
-        :title="$t('编写邮件草稿')"
-        description="准备邮件内容"
-      />
-      <el-step
-        :title="$t('发送任务')"
-        description="启动发送并查看进度"
+        v-for="item in steps"
+        :key="item.title"
+        :title="item.title"
+        :description="item.description"
       />
     </el-steps>
 
@@ -78,62 +68,62 @@
     >
       <p><strong>Q: SMTP 验证失败？</strong> 请检查发件人邮箱、授权码是否正确，并确认邮箱已开启 SMTP 服务。</p>
       <p><strong>Q: 邮件进入垃圾箱？</strong> {{ $t('建议使用企业域名邮箱，避免营销话术，并合理设置发送频率。') }}</p>
-      <p><strong>Q: 发送速度太慢？</strong> {{ $t('适当增加任务并发数，但需避免触发反垃圾邮件规则。') }}</p>
+      <p><strong>Q: 发送速度太慢？</strong> {{ t('businessCopy.email.guide.sendingLimits') }}</p>
     </el-alert>
   </div>
 </template>
 
 <script setup>
-import i18n from '@/i18n'
-
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+const { t } = useI18n()
 const activeStep = ref(0)
 
-const steps = [
+const steps = computed(() => [
   {
-    title: i18n.global.t('1. 配置 SMTP'),
-    description: '配置发件人邮箱',
+    title: t('businessCopy.email.guide.senderTitle'),
+    description: t('businessCopy.email.guide.senderDescription'),
     details: [
-      '进入"邮件营销 → SMTP 配置"',
-      '填写发件邮箱、授权码、服务器地址',
-      '点击"测试连接"验证配置'
+      t('businessCopy.email.guide.senderOpen'),
+      t('businessCopy.email.guide.senderCredentials'),
+      t('businessCopy.email.guide.senderSave')
     ],
     path: '/email/smtp'
   },
   {
-    title: i18n.global.t('2. 收件人列表'),
-    description: '导入和管理收件人',
+    title: t('businessCopy.email.guide.recipientsTitle'),
+    description: t('businessCopy.email.guide.recipientsDescription'),
     details: [
-      '进入"邮件营销 → 收件人列表"',
-      '手动添加或导入 CSV/Excel 文件',
-      '为收件人打标签,便于分组发送'
+      t('businessCopy.email.guide.recipientsOpen'),
+      t('businessCopy.email.guide.recipientsInput'),
+      t('businessCopy.email.guide.recipientsSender')
     ],
-    path: '/email/list'
+    path: '/email'
   },
   {
-    title: i18n.global.t('3. 编写草稿'),
-    description: '准备邮件内容',
+    title: t('businessCopy.email.guide.draftTitle'),
+    description: t('businessCopy.email.guide.draftDescription'),
     details: [
-      '进入"邮件营销 → 邮件草稿"',
-      '编写邮件主题与正文',
-      '使用模板变量 {name} {phone} 等'
+      t('businessCopy.email.guide.draftOpen'),
+      t('businessCopy.email.guide.draftSave'),
+      t('businessCopy.email.guide.draftSend')
     ],
     path: '/email/drafts'
   },
   {
-    title: i18n.global.t('4. 发送任务'),
-    description: '创建并启动发送任务',
+    title: t('businessCopy.email.guide.sendTitle'),
+    description: t('businessCopy.email.guide.sendDescription'),
     details: [
-      '进入"邮件营销 → 发送任务"',
-      '选择草稿、收件人列表',
-      '配置发送时间与并发数,启动任务'
+      t('businessCopy.email.guide.sendConfirm'),
+      t('businessCopy.email.guide.sendRecords'),
+      t('businessCopy.email.guide.sendTrace')
     ],
-    path: '/email/jobs'
+    path: '/email'
   }
-]
+])
 
 const goTo = (path) => {
   router.push(path).catch(() => {})

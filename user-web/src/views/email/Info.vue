@@ -72,6 +72,15 @@
               </div>
             </el-popover>
             <span>{{ row.authSummary }}</span>
+            <el-link
+              v-if="row.authHelpUrl"
+              :href="row.authHelpUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              type="primary"
+            >
+              {{ t('businessCopy.email.gmail.help') }}
+            </el-link>
           </div>
         </template>
       </el-table-column>
@@ -120,7 +129,7 @@ import { ElMessage as _ElMessage } from 'element-plus'
 
 const searchText = ref('')
 
-const emailProviders = ref([
+const emailProviders = computed(() => [
   {
     id: 1,
     name: '163邮箱',
@@ -209,12 +218,13 @@ const emailProviders = ref([
     vendor: 'Google',
     smtp: 'smtp.gmail.com',
     ports: [{ value: 587, type: 'tls' }],
-    authSummary: '需启用"低安全性应用"选项',
+    authSummary: t('businessCopy.email.gmail.summary'),
     authNotes: [
-      '登录 Google 账号 → 安全设置',
-      '启用"低安全性应用"访问权限',
-      '或使用应用专用密码'
+      t('businessCopy.email.gmail.twoStepVerification'),
+      t('businessCopy.email.gmail.createAppPassword'),
+      t('businessCopy.email.gmail.accountAvailability')
     ],
+    authHelpUrl: 'https://support.google.com/accounts/answer/185833',
     registerUrl: 'https://mail.google.com'
   },
   {
@@ -270,8 +280,6 @@ const emailProviders = ref([
 const filteredProviders = computed(() => {
   if (!searchText.value) return emailProviders.value
   const query = searchText.value.toLowerCase()
-  // 命中任一字段即算匹配。此前三个字段用 && 串联，输入「163」时只有名称与
-  // SMTP 命中、厂商名（网易）不命中，整行被过滤掉 —— 搜索框看起来是坏的。
   return emailProviders.value.filter(
     provider =>
       provider.name.toLowerCase().includes(query) ||
@@ -285,7 +293,7 @@ const getPortType = type => {
   return types[type] || ''
 };
 
-const goRegister = provider => {    
+const goRegister = provider => {
   window.open(provider.registerUrl, '_blank')
 };
 </script>
@@ -316,6 +324,8 @@ const goRegister = provider => {
 .auth-notes {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .notes-section {
