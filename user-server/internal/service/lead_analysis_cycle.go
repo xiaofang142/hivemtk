@@ -277,7 +277,7 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 	if !result.Judgement.IsLead {
 		return nil
 	}
-	if !leadSideEffectsEligible(result.Judgement, result.Context.EvidenceComplete(), result.MinIntentScore) {
+	if !leadSideEffectsEligible(result.Judgement) {
 		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive_candidate", func(effectCtx context.Context) error {
 			return s.archiveLeadCycle(effectCtx, identity, result)
 		}); err != nil {
@@ -290,7 +290,7 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 	}); err != nil {
 		return err
 	}
-	if classifyLeadStatus(result.Judgement, result.Config) == "candidate" {
+	if classifyLeadStatus(result.Judgement) == "" {
 		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive"})
 	}
 	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "opportunity", func(effectCtx context.Context) error {

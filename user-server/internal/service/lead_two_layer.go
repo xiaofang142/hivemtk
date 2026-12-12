@@ -2,7 +2,6 @@ package service
 
 import (
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -174,62 +173,6 @@ func leadMiningHitFromDetection(hit DetectionHit) model.LeadMiningHit {
 		Complete: hit.Complete, Degraded: hit.Degraded, Reason: hit.Reason}
 }
 
-var leadRecallFallbackMarkers = []string{"?", "？", "吗", "多少钱", "怎么", "如何", "可以", "有没有", "能否", "是否"}
-
-var leadRecallFallbackIntentMarkers = []string{
-	"报名", "预约", "约个", "约时间", "面谈", "到店",
-	"想买", "想找", "求购", "购买", "团购", "订购", "下单", "批发", "加盟", "代理",
-	"找货源", "找厂家", "找供应商", "找渠道",
-	"咨询", "报价", "询价", "预算", "价格",
-	"微信", "vx", "v信", "加我", "qq", "电话", "手机号", "联系方式",
-}
-
-var (
-	leadRecallContactPattern = regexp.MustCompile(`(?i)(1[3-9][0-9]{9}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[0-9]{3,4}-[0-9]{7,8})`)
-	leadRecallPricePattern   = regexp.MustCompile(`(?i)([0-9]+(?:\.[0-9]+)?\s*(元|块|万|千|w|k|¥|￥|\$|美元|人民币)|(预算|报价|价格)\s*[:：]?\s*[0-9]+)`)
-)
-
-func leadRecallFallbackSignal(text string) bool {
-	lower := strings.ToLower(text)
-	for _, marker := range leadRecallFallbackMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	for _, marker := range leadRecallFallbackIntentMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return leadRecallContactPattern.MatchString(text) || leadRecallPricePattern.MatchString(text)
-}
-
-func LeadRecallFallbackEligible(rule *model.LeadMiningRule, messages []DetectionMessage) bool {
-	if !leadRecallFallbackEnabled() {
-		return false
-	}
-	if rule == nil {
-		return false
-	}
-	if len(normalizeLeadKeywords([]string(rule.Keywords))) == 0 && len(normalizeLeadKeywords([]string(rule.SemanticKeywords))) == 0 {
-		return true
-	}
-	for _, message := range messages {
-		if message.Role == "assistant" || message.Role == "self" {
-			continue
-		}
-		if leadRecallFallbackSignal(leadEvidenceMessageText(message)) {
-			return true
-		}
-	}
-	return false
-}
-
-func leadRecallFallbackEnabled() bool {
-	value := strings.ToLower(strings.TrimSpace(os.Getenv("LEAD_RECALL_FALLBACK")))
-	return value != "0" && value != "false" && value != "off" && value != "no"
-}
-
 func leadTwoLayerPipelineEnabled() bool {
 	value := strings.ToLower(strings.TrimSpace(os.Getenv("LEAD_TWO_LAYER_PIPELINE")))
 	return value != "0" && value != "false" && value != "off" && value != "no"
@@ -315,28 +258,6 @@ func normalizeLeadVerdictIntentType(value string) string {
 	default:
 		return leadIntentTypeOther
 	}
-}
-
-func leadIntentTypeLabel(intentType string) string {
-	switch strings.ToLower(strings.TrimSpace(intentType)) {
-	case leadIntentTypeInquiry:
-		return "询价"
-	case leadIntentTypeAppointment:
-		return "预约"
-	case leadIntentTypeContact:
-		return "要联系方式"
-	case leadIntentTypeDeal:
-		return "成交"
-	case leadIntentTypePurchase:
-		return "采购"
-	case leadIntentTypeSupply:
-		return "找货源"
-	case leadIntentTypeCooperate:
-		return "谈合作"
-	case leadIntentTypeConsult:
-		return "咨询"
-	}
-	return ""
 }
 
 func normalizeLeadVerdictUrgency(value string) string {
@@ -510,7 +431,6 @@ func MergeLeadJudgements(children []*LeadJudgement, nodeIDs []string) *LeadJudge
 		merged.MissingInfo = append(merged.MissingInfo, child.MissingInfo...)
 		merged.MatchedKeywords = append(merged.MatchedKeywords, child.MatchedKeywords...)
 		merged.RecallEvidence = append(merged.RecallEvidence, child.RecallEvidence...)
-		merged.RecallFallback = merged.RecallFallback || child.RecallFallback
 		merged.Degraded = merged.Degraded || child.Degraded
 		if child.ScoreRubricVersion != "" {
 			versions[child.ScoreRubricVersion] = true

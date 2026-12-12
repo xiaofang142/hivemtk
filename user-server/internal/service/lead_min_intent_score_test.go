@@ -41,12 +41,11 @@ func TestLeadMiningGateAndStatusShareThreshold(t *testing.T) {
 	if gate := leadMiningGateFor(nil, nil, "qq"); gate.minIntentScore != 50 || gate.enabled {
 		t.Fatalf("缺配置时按最低线且不启用: %+v", gate)
 	}
-	cfg := &model.LeadMiningConfig{MinIntentScore: 45}
-	if got := classifyLeadStatus(&LeadJudgement{IsLead: true, IntentScore: 50}, cfg); got != "new" {
-		t.Fatalf("45 归一为 50 后 50 分应放行，实际=%s", got)
+	if got := classifyLeadStatus(&LeadJudgement{IsLead: true, IntentScore: 50}); got != "new" {
+		t.Fatalf("判定为线索即入库，实际=%s", got)
 	}
-	if got := classifyLeadStatus(&LeadJudgement{IsLead: true, IntentScore: 49}, cfg); got != "candidate" {
-		t.Fatalf("49 分低于最低线应待审，实际=%s", got)
+	if got := classifyLeadStatus(&LeadJudgement{IsLead: true, IntentScore: 5}); got != "new" {
+		t.Fatalf("分数不再作为入库分水岭，实际=%s", got)
 	}
 }
 
