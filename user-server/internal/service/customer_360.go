@@ -315,28 +315,22 @@ func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string
 	if err != nil {
 		return nil, err
 	}
+	// 客户端传的键可能是 customers.id、unified_id（如 qq:郑州曼璐）或昵称。
+	// customer_sessions 存的是会话实体键（group:xxx），与客户不是同一套标识，
+	// 因此以客户表为主：先按 ID、再按 unified_id、最后按名称定位。
 	customerIDs := make([]string, 0, len(sessions))
-	seenCustomer := make(map[string]struct{}, len(sessions))
-	for _, session := range sessions {
-		if session == nil {
-			continue
-		}
-		unifiedID := strings.TrimSpace(session.OneID)
-		if unifiedID == "" {
-			continue
-		}
-		cust, cerr := s.customerRepo.GetByUnifiedID(ctx, unifiedID)
-		if cerr != nil || cust == nil {
-			continue
-		}
-		if _, ok := seenCustomer[cust.ID]; ok {
-			continue
-		}
-		seenCustomer[cust.ID] = struct{}{}
+	if cust, cerr := s.customerRepo.GetByID(ctx, key); cerr == nil && cust != nil {
 		customerIDs = append(customerIDs, cust.ID)
 	}
 	if len(customerIDs) == 0 {
-		if cust, cerr := s.customerRepo.GetByID(ctx, key); cerr == nil && cust != nil {
+		if cust, cerr := s.customerRepo.GetByUnifiedID(ctx, key); cerr == nil && cust != nil {
+			customerIDs = append(customerIDs, cust.ID)
+		}
+	}
+	if len(customerIDs) == 0 {
+		// 列表用的是客户名（如「元梦」），unified_id 形如 qq:元梦，
+		// 因此按后缀匹配一次，避免界面传名就查不到标签。
+		if cust := s.findCustomerByUnifiedSuffix(ctx, key); cust != nil {
 			customerIDs = append(customerIDs, cust.ID)
 		}
 	}
@@ -360,6 +354,27 @@ func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string
 		}
 	}
 	return tags, nil
+}
+
+// findCustomerByUnifiedSuffix 按 unified_id 的「:」后缀找客户。
+//
+// unified_id 统一是 platform:identifier，界面往往只拿到 identifier（昵称或平台 ID），
+// 这里按后缀精确匹配一条，不做模糊搜索，避免同名误配。
+func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
+	suffix := strings.TrimSpace(identifier)
+	if suffix == "" {
+		return nil
+	}
+	cust, err := s.customerRepo.GetByUnifiedID(ctx, "qq:"+suffix)
+	if err == nil && cust != nil {
+		return cust
+	}
+	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
+		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 // resolveSessionsByKey 按 idKey 语义逐键解析会话集（见 EnsureCustomerVisibleByKey）。
