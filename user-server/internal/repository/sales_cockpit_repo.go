@@ -1,10 +1,12 @@
-// sales_cockpit_repo.go 驾驶舱聚合查询仓储。
 package repository
 
 import (
 	"context"
-	_db "hivemtk-user/internal/pkg/db"
 	"time"
+
+	"hivemtk-user/internal/model"
+	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/utils/logger"
 
 	"gorm.io/gorm"
 )
@@ -13,7 +15,6 @@ type SalesCockpitRepository struct {
 	db *gorm.DB
 }
 
-// NewSalesCockpitRepository 构造（无参，内部取全局 DB）。
 func NewSalesCockpitRepository() *SalesCockpitRepository {
 	return NewSalesCockpitRepositoryWithDB(_db.GetDB())
 }
@@ -22,19 +23,31 @@ func NewSalesCockpitRepositoryWithDB(db *gorm.DB) *SalesCockpitRepository {
 	return &SalesCockpitRepository{db: db}
 }
 
-// CountWhere 任意表条件计数（表名与条件由调用方传入，仅内部聚合使用，无用户输入拼接）
 func (r *SalesCockpitRepository) CountWhere(ctx context.Context, table, cond string, args ...any) int64 {
-	if r.db == nil {
+	count, err := r.CountWhereWithError(ctx, table, cond, args...)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("table", table).Msg("sales cockpit count failed")
 		return 0
 	}
-	var n int64
-	if err := r.db.WithContext(ctx).Table(table).Where(cond, args...).Count(&n).Error; err != nil {
-		return 0
-	}
-	return n
+	return count
 }
 
-// LLMRouteStats 驾驶舱：LLM 路由调用分布。
+func (r *SalesCockpitRepository) CountWhereWithError(ctx context.Context, table, cond string, args ...any) (int64, error) {
+	if r == nil || r.db == nil {
+		return 0, gorm.ErrInvalidDB
+	}
+	query := r.db.WithContext(ctx).Table(table)
+	if table == (model.SOPExecution{}).TableName() {
+		query = query.Model(&model.SOPExecution{})
+		if cond == "created_at >= ? AND (state IN ('running','pending','completed') OR status IN ('running','pending','completed'))" {
+			cond = "created_at >= ? AND status IN ('running','pending','completed')"
+		}
+	}
+	var n int64
+	err := query.Where(cond, args...).Count(&n).Error
+	return n, err
+}
+
 func (r *SalesCockpitRepository) LLMRouteStats(ctx context.Context, since string) []map[string]any {
 	if r.db == nil {
 		return []map[string]any{}
@@ -52,7 +65,6 @@ func (r *SalesCockpitRepository) LLMRouteStats(ctx context.Context, since string
 	return out
 }
 
-// ChannelHealth 驾驶舱：平台账号健康分布
 func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) []map[string]any {
 	if r.db == nil {
 		return []map[string]any{}
@@ -68,7 +80,6 @@ func (r *SalesCockpitRepository) ChannelHealth(ctx context.Context) []map[string
 	return out
 }
 
-// IntentDistribution 驾驶舱：细粒度意图分布
 func (r *SalesCockpitRepository) IntentDistribution(ctx context.Context, since time.Time) []map[string]any {
 	if r.db == nil {
 		return []map[string]any{}
@@ -85,7 +96,6 @@ func (r *SalesCockpitRepository) IntentDistribution(ctx context.Context, since t
 	return out
 }
 
-// TopTools 驾驶舱：message_trace 按 node 分组的调用次数
 func (r *SalesCockpitRepository) TopTools(ctx context.Context, since time.Time) []map[string]any {
 	if r.db == nil {
 		return []map[string]any{}

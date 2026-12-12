@@ -16,7 +16,6 @@ type BackupGapRepo struct {
 
 func NewBackupGapRepo() *BackupGapRepo { return NewBackupGapRepoWithDB(db.GetDB()) }
 
-// NewBackupGapRepoWithDB 装配/测试注入（db 为 nil 时返回 nil，service 以 repo == nil 守卫）。
 func NewBackupGapRepoWithDB(gdb *gorm.DB) *BackupGapRepo {
 	if gdb == nil {
 		return nil
@@ -34,8 +33,6 @@ func (r *BackupGapRepo) CountBackups(ctx context.Context) (int64, error) {
 
 func (r *BackupGapRepo) LastSuccess(ctx context.Context) (*model.Backup, error) {
 	var last model.Backup
-	// 备份完成态在库里是 `completed`（历史版本写过 `success`）：只按 success 过滤
-	// 会让 116 条已完成备份全部看不见，页面「最近成功」恒为 "-"。两种都收。
 	err := r.db.WithContext(ctx).
 		Where("status IN ?", []string{"success", "completed"}).
 		Order("created_at DESC").First(&last).Error
@@ -45,9 +42,6 @@ func (r *BackupGapRepo) LastSuccess(ctx context.Context) (*model.Backup, error) 
 	return &last, nil
 }
 
-// SumCompletedSize 已完成备份的文件大小合计（字节）。
-// 统计卡的「总大小」是合计口径，不是最近一条的大小；旧实现只取 LastSuccess.FileSize，
-// 于是在没有 success 行时恒为 0，与下方列表里每条都有大小自相矛盾。
 func (r *BackupGapRepo) SumCompletedSize(ctx context.Context) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).
@@ -114,7 +108,6 @@ type RagEvalGapRepo struct {
 
 func NewRagEvalGapRepo() *RagEvalGapRepo { return NewRagEvalGapRepoWithDB(db.GetDB()) }
 
-// NewRagEvalGapRepoWithDB 装配/测试注入（nil db 返回 nil，service 以 repo == nil 守卫）。
 func NewRagEvalGapRepoWithDB(gdb *gorm.DB) *RagEvalGapRepo {
 	if gdb == nil {
 		return nil
@@ -126,12 +119,6 @@ func (r *RagEvalGapRepo) CreateQuestion(ctx context.Context, q *model.RagEvalQue
 	return r.db.WithContext(ctx).Create(q).Error
 }
 
-// CreateQuestionsInTx 批量落评测题库：单事务，任一行失败整体回滚。
-//
-// UploadCSV 原逐行 CreateQuestion（无事务），中断/中途失败会留下部分已提交行；
-// 收口为整批一事务。批内按 500 行分批 INSERT（CreateInBatches），既避免单条
-// INSERT 撞 Postgres 65535 参数上限（本表 16 列 ≈ 4000 行/语句），又不破坏
-// 事务原子性——分批语句同处一个 tx，失败一并回滚。
 func (r *RagEvalGapRepo) CreateQuestionsInTx(ctx context.Context, questions []*model.RagEvalQuestion) error {
 	if len(questions) == 0 {
 		return nil
@@ -145,8 +132,6 @@ func (r *RagEvalGapRepo) CreateRun(ctx context.Context, run *model.RagEvalRun) e
 	return r.db.WithContext(ctx).Create(run).Error
 }
 
-// MarkRunFailed 把评测标记为失败：total=-2 是「无有效结果」的哨兵值（前端显示 '-'），
-// 同时落 status/error_msg，避免列表里只剩一行 0 指标让人误以为跑成功。
 func (r *RagEvalGapRepo) MarkRunFailed(ctx context.Context, runID uint, msg string) error {
 	return r.db.WithContext(ctx).Model(&model.RagEvalRun{}).
 		Where("id = ?", runID).
@@ -158,11 +143,8 @@ func (r *RagEvalGapRepo) MarkRunFailed(ctx context.Context, runID uint, msg stri
 		}).Error
 }
 
-// MarkInterruptedRuns 把上个进程残留的 running 行标记为失败。
-// 评测在后台 goroutine 里跑，进程重启后这些行不会再有结果，不清理会永远显示「进行中」。
 func (r *RagEvalGapRepo) MarkInterruptedRuns(ctx context.Context) (int64, error) {
 	res := r.db.WithContext(ctx).Model(&model.RagEvalRun{}).
-		// running：上次进程的 goroutine 已死；total=-1 且 completed：历史占位行从未回填结果，同样属中断
 		Where("status = ? OR (status = ? AND total = ?)", "running", "completed", -1).
 		Updates(map[string]any{
 			"status":    "failed",
@@ -199,7 +181,6 @@ type CohortGapRepo struct {
 
 func NewCohortGapRepo() *CohortGapRepo { return NewCohortGapRepoWithDB(db.GetDB()) }
 
-// NewCohortGapRepoWithDB 装配/测试注入（nil db 返回 nil，service 以 repo == nil 守卫）。
 func NewCohortGapRepoWithDB(gdb *gorm.DB) *CohortGapRepo {
 	if gdb == nil {
 		return nil
@@ -249,7 +230,6 @@ type EmailGapRepo struct {
 
 func NewEmailGapRepo() *EmailGapRepo { return NewEmailGapRepoWithDB(db.GetDB()) }
 
-// NewEmailGapRepoWithDB 装配/测试注入（nil db 返回 nil，service 以 repo == nil 守卫）。
 func NewEmailGapRepoWithDB(gdb *gorm.DB) *EmailGapRepo {
 	if gdb == nil {
 		return nil
@@ -302,9 +282,12 @@ type SMTPServerRow struct {
 }
 
 func (r *EmailGapRepo) ListSMTPServers(ctx context.Context) ([]SMTPServerRow, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
 	var rows []SMTPServerRow
-	err := r.db.WithContext(ctx).Table("email_smtp").
-		Select("server AS host, username").Where("deleted_at IS NULL").Limit(10).Scan(&rows).Error
+	err := r.db.WithContext(ctx).Model(&model.EmailSmtp{}).
+		Select("server AS host, username").Limit(10).Scan(&rows).Error
 	return rows, err
 }
 
