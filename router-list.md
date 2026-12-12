@@ -166,7 +166,9 @@ API 的 30 项失败按原检查编号完整归档于 `main-isolated-api-verific
 
 完整前端与静态检查日志保存在 `/Users/xiaofang/.local/share/opencode/shell/e2829727dc6829f53a819616ba717e082f2970f1/`：前端测试 `sh_26974da3e0017Uojg1B7IvISx2.out`、ESLint `sh_269793fce00100onbiFFpqmbNF.out`、构建 `sh_269793fcf001KUDxQKHcJ2WIor.out`、Go lint `sh_269630152001nB0mI530X4MtuY.out`。API 原始失败及验收器测试日志仍保留在前述临时证据目录。
 
-当前分层扫描 1922 份生产 Go 文件，零跨层违规；架构门仍因路由内联处理器及十处控制器错误回显失败，相关文件由 `four-agent-journey-fixes` 认领，尚无已验收提交交接。旧候选的 Go 全量测试、vet、build 不作为当前组合的新鲜证明；当前组合仍须在共享 Go 重任务槽空闲后串行完成必要检查。规定 Graphify Python 重建命令因缺少 `graphify` 模块失败，未生成刷新报告。
+当前分层扫描 1922 份生产 Go 文件，零跨层违规；架构门仍因路由内联处理器及十处控制器错误回显失败，相关文件由 `four-agent-journey-fixes` 认领，尚无已验收提交交接。旧候选的 Go 全量测试、vet、build 不作为当前组合的新鲜证明；当前组合仍须在共享 Go 重任务槽空闲后串行完成必要检查。规定 Graphify 重建命令在默认 Python 下缺少模块；既有 Python 3.10 可加载模块，但先前完整重建中断于 `graphify/analyze.py:358` 的全图精确介数中心性计算。未改用近似算法或修改第三方库，刷新报告仍未生成。
+
+B-02 的实际 Gmail 帮助地址于 UTC 09:35:40 再次只读 GET，连接约 8 秒后超时、HTTP 000，未取得重定向或标题；证据 `ui-audit-owned-fixes/b02-link-retry-20261212T093540Z.json`。这是网络阻塞，外链可达性仍未验证，未调用 SMTP 或更改代理。
 
 候选仍不具备集成或发布条件。C-03 保持关闭；隔离 API 与 PostgreSQL 继续暂停保留，未删除资源。后续须接收其他会话已验证提交，补齐依赖证据，重跑真实 API 并完成登录后候选页面的逐元素验收。
 
