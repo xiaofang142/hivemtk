@@ -3,198 +3,258 @@
     <div class="flow-header">
       <h2>{{ title }}</h2>
       <div class="flow-actions">
-        <el-button @click="validateGraph">
+        <el-button
+          :disabled="disabled"
+          @click="validateGraph"
+        >
           {{ $t('校验') }}
         </el-button>
         <el-button
           type="primary"
+          :disabled="disabled"
+          :loading="saving"
           @click="onSave"
         >
           {{ $t('保存') }}
         </el-button>
       </div>
     </div>
-    <VueFlow
-      v-model:nodes="nodes"
-      v-model:edges="edges"
-      :default-viewport="{ x: 0, y: 0, zoom: 1 }"
-      :min-zoom="0.2"
-      :max-zoom="4"
-      class="flow-canvas"
-      @nodes-change="onNodesChange"
+    <p class="flow-instructions">
+      {{ translateEditor('pipelineEditor.linearHint') }}
+    </p>
+    <p
+      v-if="validationError"
+      class="flow-error"
+      role="alert"
     >
-      <Background
-        pattern-color="#E2E8F0"
-        :gap="16"
-      />
-      <Controls />
-      <MiniMap />
-    </VueFlow>
-
-    <aside class="flow-node-panel">
-      <h4>{{ $t('节点库') }}</h4>
-      <div
-        v-for="node in nodeTemplates"
-        :key="node.type"
-        class="node-template"
-        role="button"
-        tabindex="0"
-        :draggable="true"
-        @dragstart="onDragStart($event, node)"
+      {{ validationError }}
+    </p>
+    <div class="flow-workspace">
+      <VueFlow
+        ref="flowCanvas"
+        v-model:nodes="nodes"
+        v-model:edges="edges"
+        :default-viewport="{ x: 0, y: 0, zoom: 1 }"
+        :min-zoom="0.2"
+        :max-zoom="4"
+        :nodes-draggable="!disabled"
+        :nodes-connectable="!disabled"
+        :delete-key-code="disabled ? null : ['Backspace', 'Delete']"
+        class="flow-canvas"
+        @dragover="onDragOver"
+        @drop="onDrop"
+        @connect="onConnect"
+        @node-click="onNodeClick"
       >
-        <el-icon><component :is="node.icon" /></el-icon>
-        <span>{{ node.label }}</span>
-      </div>
-    </aside>
+        <Background
+          pattern-color="#E2E8F0"
+          :gap="16"
+        />
+        <Controls />
+        <MiniMap />
+      </VueFlow>
+      <aside class="flow-node-panel">
+        <h3>{{ $t('节点库') }}</h3>
+        <button
+          v-for="template in nodeTemplates"
+          :key="template.type"
+          type="button"
+          class="node-template"
+          :disabled="disabled"
+          :draggable="!disabled"
+          @dragstart="onDragStart($event, template)"
+          @click="addNodeFromPalette(template)"
+          @keydown.enter.prevent="addNodeFromPalette(template)"
+          @keydown.space.prevent="addNodeFromPalette(template)"
+        >
+          {{ template.label }}
+        </button>
+        <div
+          v-if="selectedNode"
+          class="flow-step-editor"
+        >
+          <el-select
+            :model-value="selectedNode.data.type"
+            :aria-label="translateEditor('pipelineEditor.stepKind')"
+            :disabled="disabled"
+            @update:model-value="changeSelectedStep"
+          >
+            <el-option
+              v-for="template in nodeTemplates"
+              :key="template.type"
+              :value="template.type"
+              :label="template.label"
+            />
+          </el-select>
+          <el-button
+            type="danger"
+            plain
+            :disabled="disabled"
+            @click="removeSelectedStep"
+          >
+            {{ translateEditor('pipelineEditor.removeStep') }}
+          </el-button>
+        </div>
+        <p v-else>
+          {{ translateEditor('pipelineEditor.selectStep') }}
+        </p>
+      </aside>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, shallowRef } from 'vue';
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { VueFlow, Position } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
+import { clonePipelineValue, validateLinearPipelineGraph } from '@/utils/reachPipelineLinearGraph'
+import { reachPipelineEditorMessages } from '@/utils/reachPipelineEditorMessages'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import '@vue-flow/minimap/dist/style.css'
 
 const props = defineProps({
-  title: { type: String, default: '画布' },
+  title: { type: String, default: '' },
   initialNodes: { type: Array, default: () => [] },
   initialEdges: { type: Array, default: () => [] },
-  nodeTemplates: { type: Array, default: () => [] }
+  nodeTemplates: { type: Array, default: () => [] },
+  disabled: { type: Boolean, default: false },
+  saving: { type: Boolean, default: false },
+  validate: { type: Function, default: validateLinearPipelineGraph }
 })
-
 const emit = defineEmits(['save', 'validate'])
+const { t: translateEditor } = useI18n({ useScope: 'local', messages: reachPipelineEditorMessages })
+const { t: globalTranslate } = useI18n({ useScope: 'global' })
+const nodes = ref([])
+const edges = ref([])
+const flowCanvas = ref(null)
+const selectedNodeId = ref(null)
+const selectedNode = computed(() => nodes.value.find((node) => node.id === selectedNodeId.value))
+const validationError = ref('')
+let nextNodeId = 1
+let nextEdgeId = 1
 
-const nodes = ref(props.initialNodes)
-const edges = ref(props.initialEdges)
-const nextNodeId = shallowRef(1)
-
-function onNodesChange(changes) {
-  changes.forEach((c) => {
-    if (c.type === 'position' && c.dragging) { /* no-op: 显式忽略该分支 */ }
-  });
-}
+watch(() => [props.initialNodes, props.initialEdges], ([initialNodes, initialEdges]) => {
+  nodes.value = clonePipelineValue(initialNodes)
+  edges.value = clonePipelineValue(initialEdges)
+  selectedNodeId.value = null
+  validationError.value = ''
+}, { immediate: true, deep: true })
 
 function onDragStart(event, template) {
-  event.dataTransfer.setData('application/vueflow', JSON.stringify(template))
+  if (props.disabled || !event.dataTransfer) return
+  event.dataTransfer.setData('application/vueflow', JSON.stringify({ type: template.type }))
   event.dataTransfer.effectAllowed = 'move'
 }
 
-function _onDragOver(event) {
+function onDragOver(event) {
+  if (props.disabled) return
   event.preventDefault()
-  event.dataTransfer.dropEffect = 'move'
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
 }
 
-function _onDrop(event) {
-  const raw = event.dataTransfer.getData('application/vueflow')
-  if (!raw) return
-  const template = JSON.parse(raw)
-  const rect = event.currentTarget.getBoundingClientRect()
-  const position = {
-    x: event.clientX - rect.left - 80,
-    y: event.clientY - rect.top - 20
+function onDrop(event) {
+  if (props.disabled) return
+  event.preventDefault()
+  try {
+    const dropped = JSON.parse(event.dataTransfer?.getData('application/vueflow') || 'null')
+    const template = props.nodeTemplates.find((candidate) => candidate.type === dropped?.type)
+    if (!template || !flowCanvas.value?.screenToFlowCoordinate) return
+    appendNode(template, flowCanvas.value.screenToFlowCoordinate({ x: event.clientX, y: event.clientY }))
+  } catch {
+    validationError.value = translateEditor('pipelineEditor.invalidGraph')
   }
-  appendNode(template, position)
 }
 
-// 键盘 / 点击的等价入口：拖放之外的可达替代（a11y）。
-// 落点按行列自动排布，避免叠在原点点上。
-function _addNodeFromPalette(template) {
-  const idx = nodes.value.length
-  appendNode(template, {
-    x: 80 + (idx % 5) * 220,
-    y: 60 + Math.floor(idx / 5) * 120
-  })
+function addNodeFromPalette(template) {
+  if (props.disabled) return
+  const index = nodes.value.length
+  appendNode(template, { x: 60 + (index % 4) * 230, y: 100 + Math.floor(index / 4) * 140 })
 }
 
 function appendNode(template, position) {
-  nodes.value.push({
-    id: `node_${nextNodeId.value++}`,
-    type: 'default',
-    position,
-    data: { label: template.label, type: template.type, ...template.defaultData },
-    sourcePosition: Position.Right,
-    targetPosition: Position.Left
-  })
+  let id
+  do { id = `node_${nextNodeId++}` } while (nodes.value.some((node) => node.id === id))
+  nodes.value = [...nodes.value, {
+    id, type: 'default', position,
+    data: { ...clonePipelineValue(template.defaultData ?? {}), label: template.label, type: template.type },
+    sourcePosition: Position.Right, targetPosition: Position.Left
+  }]
+  selectedNodeId.value = id
+  validationError.value = ''
+}
+
+function onConnect(connection) {
+  if (props.disabled) return
+  const { source, target } = connection
+  if (!nodes.value.some((node) => node.id === source) || !nodes.value.some((node) => node.id === target)) return
+  if (edges.value.some((edge) => edge.source === source && edge.target === target)) return
+  let id
+  do { id = `connection_${nextEdgeId++}` } while (edges.value.some((edge) => edge.id === id))
+  edges.value = [...edges.value, { ...connection, id }]
+  validationError.value = ''
+}
+
+function onNodeClick({ node }) {
+  selectedNodeId.value = node.id
+}
+
+function changeSelectedStep(type) {
+  if (props.disabled) return
+  const template = props.nodeTemplates.find((candidate) => candidate.type === type)
+  if (!template) return
+  nodes.value = nodes.value.map((node) => node.id === selectedNodeId.value
+    ? { ...node, data: { ...node.data, type, label: template.label } }
+    : node)
+  validationError.value = ''
+}
+
+function removeSelectedStep() {
+  if (props.disabled) return
+  const id = selectedNodeId.value
+  nodes.value = nodes.value.filter((node) => node.id !== id)
+  edges.value = edges.value.filter((edge) => edge.source !== id && edge.target !== id)
+  selectedNodeId.value = null
+  validationError.value = ''
 }
 
 function validateGraph() {
-  const adj = new Map();
-  edges.value.forEach((e) => {
-    if (!adj.has(e.source)) adj.set(e.source, [])
-    adj.get(e.source).push(e.target)
-  })
-  const visited = new Set()
-  const stack = new Set()
-  let hasCycle = false
-  function dfs(node) {
-    visited.add(node)
-    stack.add(node)
-    for (const next of adj.get(node) || []) {
-      if (!visited.has(next) && dfs(next)) return true
-      if (stack.has(next)) return true
-    }
-    stack.delete(node)
-    return false
-  }
-  for (const n of nodes.value) {
-    if (!visited.has(n.id) && dfs(n.id)) {
-      hasCycle = true
-      break
-    }
-  }
-  emit('validate', { hasCycle, nodeCount: nodes.value.length, edgeCount: edges.value.length })
+  const result = props.validate({ nodes: nodes.value, edges: edges.value })
+  const translate = result.errorKey?.startsWith('pipelineEditor.') ? translateEditor : globalTranslate
+  validationError.value = result.valid ? '' : translate(result.errorKey, result.errorParams ?? {})
+  emit('validate', { ...result, nodes: nodes.value, edges: edges.value })
+  return result
 }
 
 function onSave() {
-  emit('save', { nodes: nodes.value, edges: edges.value })
+  if (props.disabled || props.saving || !validateGraph().valid) return
+  emit('save', clonePipelineValue({ nodes: nodes.value, edges: edges.value }))
 }
 </script>
 
 <style scoped>
-.vue-flow-page {
-  display: flex;
-  height: calc(100vh - 120px);
-  gap: 16px;
-}
-.flow-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  background: #fff;
-  border-radius: 8px;
-  margin-bottom: 12px;
-}
+.vue-flow-page { display: flex; flex-direction: column; height: max(560px, calc(100vh - 300px)); gap: 12px; }
+.flow-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: #fff; border-radius: 8px; }
 .flow-header h2 { margin: 0; font-size: 18px; }
-.flow-canvas {
-  flex: 1;
-  height: 100%;
-  background: #F8FAFC;
-  border-radius: 8px;
+.flow-instructions, .flow-error { margin: 0; font-size: 13px; }
+.flow-instructions { color: #475569; }
+.flow-error { color: #b42318; }
+.flow-workspace { display: flex; flex: 1; min-height: 0; gap: 16px; }
+.flow-canvas { flex: 1; min-width: 0; height: 100%; background: #f8fafc; border-radius: 8px; }
+.flow-node-panel { width: 220px; box-sizing: border-box; background: #fff; border-radius: 8px; padding: 16px; overflow-y: auto; }
+.flow-node-panel h3 { margin: 0 0 12px; font-size: 14px; color: #475569; }
+.flow-node-panel p { font-size: 13px; color: #475569; }
+.node-template { display: block; width: 100%; text-align: start; border: 1px solid #cbd5e1; padding: 10px 12px; margin-bottom: 8px; background: #f1f5f9; border-radius: 6px; cursor: grab; font-size: 13px; color: #1e293b; }
+.node-template:hover { background: #e2e8f0; }
+.node-template:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.node-template:disabled { cursor: default; opacity: .6; }
+.flow-step-editor { display: grid; gap: 12px; margin-top: 16px; }
+@media (max-width: 700px) {
+  .flow-workspace { flex-direction: column; }
+  .flow-node-panel { width: 100%; max-height: 180px; }
 }
-.flow-node-panel {
-  width: 200px;
-  background: #fff;
-  border-radius: 8px;
-  padding: 16px;
-  overflow-y: auto;
-}
-.flow-node-panel h4 { margin: 0 0 12px; font-size: 14px; color: #475569; }
-.node-template {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
-  background: #F1F5F9;
-  border-radius: 6px;
-  cursor: grab;
-  font-size: 13px;
-}
-.node-template:hover { background: #E2E8F0; }
 </style>
