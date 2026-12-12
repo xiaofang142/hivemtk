@@ -45,10 +45,10 @@
             {{ t('navigationContent.opsOverview.messageRate') }}
           </div>
           <div class="status-value">
-            {{ stats.messageRate }}
+            {{ formatMessageRate(stats.messageRate) }}
           </div>
           <div class="status-meta">
-            {{ t('navigationContent.opsOverview.messageRateWindow', { inbound: stats.inboundRate, outbound: stats.outboundRate }) }}
+            {{ t('navigationContent.opsOverview.messageRateWindow', { inbound: formatMessageRate(stats.inboundRate), outbound: formatMessageRate(stats.outboundRate) }) }}
           </div>
         </el-card>
       </el-col>
@@ -156,8 +156,11 @@ import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/PageHeader.vue'
 import { http } from '@/utils/request'
 import { getSystemStatus, getOpsStats, getModuleStatus, getRecentOperations } from '@/api/cockpit'
+import { listSystemUsers } from '@/api/systemUser'
+import { getBootstrap } from '@/utils/bootstrapState'
+import { formatNumber } from '@/utils/format'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const systemStatus = ref('loading')
 const systemStatusText = computed(() => ({
   loading: t('navigationContent.opsOverview.statusLoading'),
@@ -199,6 +202,12 @@ function normalizeSystemStatus(status) {
 
 function messageRateOrPlaceholder(rate) {
   return Number.isFinite(rate) && rate >= 0 ? rate : '-'
+}
+
+function formatMessageRate(rate) {
+  return Number.isFinite(rate) && rate >= 0
+    ? formatNumber(rate, locale.value, { maximumFractionDigits: 2 })
+    : '-'
 }
 
 function mapModules(nodeHealth) {
@@ -262,11 +271,13 @@ function isForbidden(err) {
 }
 
 async function loadOverview() {
-  const [statusR, opsStatsR, modulesR, opsR] = await Promise.allSettled([
-    getSystemStatus(),
+  const tenantMode = getBootstrap().tenantMode
+  const [statusR, opsStatsR, modulesR, opsR, usersR] = await Promise.allSettled([
+    tenantMode ? null : getSystemStatus(),
     getOpsStats(),
     getModuleStatus(),
-    getRecentOperations(20)
+    getRecentOperations(20),
+    listSystemUsers({ page: 1, size: 1 })
   ])
 
   const statusRes = statusR.status === 'fulfilled' ? statusR.value : null
@@ -275,7 +286,9 @@ async function loadOverview() {
   const opsRes = opsR.status === 'fulfilled' ? opsR.value : null
 
   const s = statusRes || {}
-  if (statusR.status === 'rejected') {
+  if (tenantMode) {
+    systemStatus.value = 'forbidden'
+  } else if (statusR.status === 'rejected') {
     systemStatus.value = isForbidden(statusR.reason) ? 'forbidden' : 'loadError'
   } else {
     systemStatus.value = normalizeSystemStatus(s.status)
@@ -285,9 +298,10 @@ async function loadOverview() {
   const o = opsStatsRes || {}
   const inboundRate = messageRateOrPlaceholder(o.inbound_rate_per_min)
   const outboundRate = messageRateOrPlaceholder(o.outbound_rate_per_min)
-  userStatsLoadFailed.value = !Number.isSafeInteger(s.total_users) || s.total_users < 0
+  const totalUsers = usersR.status === 'fulfilled' ? usersR.value?.total : null
+  userStatsLoadFailed.value = !Number.isSafeInteger(totalUsers) || totalUsers < 0
   stats.value = {
-    totalUsers: userStatsLoadFailed.value ? '-' : s.total_users,
+    totalUsers: userStatsLoadFailed.value ? '-' : totalUsers,
     messageRate: typeof inboundRate === 'number' && typeof outboundRate === 'number' ? inboundRate + outboundRate : '-',
     inboundRate,
     outboundRate

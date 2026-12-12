@@ -52,6 +52,18 @@ describe('运维总览消息速率', () => {
     expect(card.text()).not.toContain('环比')
   })
 
+  it('原始值先求和再展示最多两位小数', async () => {
+    const card = await messageCard({ inbound_rate_per_min: 19.266666666666666, outbound_rate_per_min: 0.13333333333333333 })
+    expect(card.get('.status-value').text()).toBe('19.4')
+    expect(card.get('.status-meta').text()).toBe('最近一小时平均 · 入站 19.27 · 出站 0.13')
+  })
+
+  it('合计不累加已舍入的分项', async () => {
+    const card = await messageCard({ inbound_rate_per_min: 0.004, outbound_rate_per_min: 0.004 })
+    expect(card.get('.status-value').text()).toBe('0.01')
+    expect(card.get('.status-meta').text()).toBe('最近一小时平均 · 入站 0 · 出站 0')
+  })
+
   it.each([
     [{}, '-', '-'],
     [{ inbound_rate_per_min: 2 }, '2', '-'],
