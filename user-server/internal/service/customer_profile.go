@@ -447,6 +447,7 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		s.recordRunFailure(ctx, decision.Account.ID, conversationID, hub, customer, agent, afterID, int(count), err)
 		return err
 	}
+	s.persistGroupMemberTags(ctx, tid, hub, customer.ID)
 	now := time.Now()
 	tagsJSON, _ := json.Marshal(tags)
 	summary := ""
@@ -845,6 +846,72 @@ func profileExtraString(extra model.JSONMap, key string) string {
 	}
 	value, _ := extra[key].(string)
 	return value
+}
+
+// persistGroupMemberTags 把群语境标签补给群内其他发言人。
+//
+// 画像是按会话触发的，一次只解析出触发那一刻的发言人，于是群内几百个成员里
+// 只有被触发者拿到标签，其余人即便反复发言也永远轮不到——实测 1112 个客户带有
+// 群语境，其中 974 个始终没有标签。
+//
+// 这里不复制个人画像结论：同一批「关注X/购买意向」贴给全群等于给几百人贴同一
+// 标签，反而毁掉标签的区分度。只补群属性本身能确定的标签（来自群名，如「成都
+// 交友群」对每个成员都成立），个人画像仍由各自的会话触发产生。
+func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid uint, hub *model.MessageHub, ownerCustomerID string) {
+	if s == nil || hub == nil || !hub.IsGroup || s.assignmentRepo == nil {
+		return
+	}
+	groupName := ""
+	if hub.Extra != nil {
+		groupName, _ = hub.Extra["group_name"].(string)
+	}
+	groupName = strings.TrimSpace(groupName)
+	if groupName == "" {
+		return
+	}
+	groupTags := inboundGroupContextTags(groupName)
+	if len(groupTags) == 0 {
+		return
+	}
+	groupID := strings.TrimSpace(hub.GroupID)
+	if groupID == "" {
+		groupID = strings.TrimSpace(hub.ConversationID)
+	}
+	if groupID == "" {
+		return
+	}
+	memberIDs, err := s.hubRepo.DistinctInboundSenders(ctx, hub.Platform, hub.AccountID, groupID, hub.SenderID)
+	if err != nil {
+		logger.Warnf("[customer-profile] 读取群成员失败 group=%s: %v", groupID, err)
+		return
+	}
+	for _, senderID := range memberIDs {
+		unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
+		if strings.TrimSpace(unifiedID) == "" {
+			continue
+		}
+		member, gerr := s.custRepo.GetByUnifiedID(ctx, unifiedID)
+		if gerr != nil || member == nil || member.ID == ownerCustomerID {
+			continue
+		}
+		for _, tag := range groupTags {
+			if uerr := s.assignmentRepo.Upsert(ctx, &model.CustomerTagAssignment{
+				TenantID:   member.TenantID,
+				CustomerID: member.ID,
+				Tag:        tag,
+				Category:   "group",
+				Source:     customerProfileSource,
+				Confidence: 0.6,
+			}); uerr != nil {
+				logger.Warnf("[customer-profile] 群语境标签写入失败 customer=%s tag=%s: %v", member.ID, tag, uerr)
+			}
+		}
+		if writer, ok := s.custRepo.(repository.CustomerTagWriter); ok {
+			if _, werr := writer.ApplyTagChange(ctx, member.ID, groupTags, nil); werr != nil {
+				logger.Warnf("[customer-profile] 群语境标签合并失败 customer=%s: %v", member.ID, werr)
+			}
+		}
+	}
 }
 
 func (s *CustomerProfileService) persistTags(ctx context.Context, customer *model.Customer, tags []customerProfileTag) error {
