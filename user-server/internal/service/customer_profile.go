@@ -885,6 +885,8 @@ func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid
 		logger.Warnf("[customer-profile] 读取群成员失败 group=%s: %v", groupID, err)
 		return
 	}
+	logger.Infof("[customer-profile] 群语境标签分发 group=%s name=%s tags=%v members=%d",
+		groupID, groupName, groupTags, len(memberIDs))
 	for _, senderID := range memberIDs {
 		unifiedID := leadMiningUnifiedIDFor(hub.Platform, hub.AccountID, senderID)
 		if strings.TrimSpace(unifiedID) == "" {
