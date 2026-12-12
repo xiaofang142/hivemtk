@@ -263,8 +263,14 @@ def build_sc001_sample(run_id):
                 expected_rule = ""
             elif category == "N03":
                 names = (
-                    f"Aurora Trading Limited {run_id} {pair_token}",
-                    f"Zenith Trading Limited {run_id} {pair_token}",
+                    f"Aurora Trading Limited {pair_token}",
+                    f"Zenith Trading Limited {token()}",
+                )
+                expected_rule = ""
+            elif category in ("N01", "N04", "N05"):
+                names = (
+                    f"Cedar Grove {pair_token}",
+                    f"Harbor Ridge {token()}",
                 )
                 expected_rule = ""
             else:
@@ -446,8 +452,34 @@ def cleanup_crm_operation_logs(audit_floor, customer_ids, audit_ids, execute):
 
 
 def crm_customer_audit_clause():
-    """operation_logs 的模型列名是 resource；resource_type 会导致运行时 SQL 报错。"""
-    return "(resource = 'customer' AND id > %s AND resource_id = ANY(%s))"
+    return "((resource = 'customer' OR resource = 'customers') AND id > %s AND resource_id = ANY(%s))"
+
+
+def wait_crm_customer_audits(audit_floor, expected_audits, query_all, timeout_seconds=30):
+    expected = Counter(expected_audits)
+    if not expected:
+        return True
+    deadline = time.monotonic() + timeout_seconds
+    customer_ids = sorted({customer_id for customer_id, _ in expected})
+    actions = sorted({action for _, action in expected})
+    while True:
+        try:
+            rows = query_all(
+                "SELECT resource_id, action, COUNT(*) AS n FROM operation_logs "
+                "WHERE (resource = 'customer' OR resource = 'customers') "
+                "AND id > %s AND resource_id = ANY(%s) AND action = ANY(%s) "
+                "GROUP BY resource_id, action",
+                (audit_floor, customer_ids, actions),
+            )
+            observed = Counter({(str(row["resource_id"]), str(row["action"])): int(row["n"])
+                                for row in rows or []})
+            if all(observed[key] >= count for key, count in expected.items()):
+                return True
+        except Exception:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
 
 
 def capture_crm_audits(action, after_id, query_all, *, username=None, resource_id=None,
@@ -1640,7 +1672,7 @@ def run_sc001(keep=False):
         prefix=f"hivemtk-sc001-{run_id}-"
     )
 
-    id_map, customer_ids = {}, []
+    id_map, customer_ids, expected_customer_audits = {}, [], []
     audit_floor = 0
     floor_row = q1("SELECT COALESCE(MAX(id), 0) AS id FROM operation_logs")
     audit_floor = int((floor_row or {}).get("id") or 0)
@@ -1652,15 +1684,22 @@ def run_sc001(keep=False):
             print(f"【保留】SC-001 run_id={run_id} customer_ids={customer_ids}")
             return
         try:
-            remaining = 0
+            remaining, audit_remaining = 0, 0
+            audits_ready = wait_crm_customer_audits(audit_floor, expected_customer_audits, qall)
             if customer_ids:
                 cleanup_crm_operation_logs(audit_floor, customer_ids, [], qexec)
                 qexec("DELETE FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 row = q1("SELECT COUNT(*) AS n FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 remaining = int((row or {}).get("n") or 0)
-            cleanup_state.update({"kept": False, "deleted": True, "remaining": remaining})
-            check("SC001-CLEAN 【DB】合成客户清理完成", remaining == 0,
-                  f"rows={len(customer_ids)} remaining={remaining}")
+                row = q1("SELECT COUNT(*) AS n FROM operation_logs WHERE " + crm_customer_audit_clause(),
+                         (audit_floor, customer_ids))
+                audit_remaining = int((row or {}).get("n") or 0)
+            cleanup_state.update({"kept": False, "deleted": True, "remaining": remaining,
+                                  "audit_remaining": audit_remaining, "audits_ready": audits_ready})
+            check("SC001-CLEAN 【DB】合成客户清理完成",
+                  audits_ready and remaining == 0 and audit_remaining == 0,
+                  f"rows={len(customer_ids)} remaining={remaining} "
+                  f"audit_remaining={audit_remaining} audits_ready={audits_ready}")
         except Exception as exc:
             cleanup_state.update({"kept": False, "deleted": False, "error": str(exc)[:200]})
             check("SC001-CLEAN 【DB】合成客户清理完成", False, f"清理异常: {exc}")
@@ -1684,6 +1723,7 @@ def run_sc001(keep=False):
 
         update_failures = []
         for spec in sample["customers"]:
+            expected_customer_audits.append((id_map[spec["key"]], "update"))
             _, ok = adm.req("PUT", f"/api/manage/crm/customers/{id_map[spec['key']]}",
                             f"SC001 finalize {spec['key']}", expect_code=0,
                             json=crm_customer_update_payload(spec))
@@ -1938,6 +1978,7 @@ def _crm_deep(token):
     run = uuid.uuid4().hex[:8]
     tag = f"CRM-E2E-{run}"
     customer_ids, entity_ids, one_ids, audit_ids = [], [], [], []
+    expected_customer_audits = []
     audit_floor = 0
 
     def current_audit_id():
@@ -1972,6 +2013,7 @@ def _crm_deep(token):
 
     def cleanup():
         try:
+            audits_ready = wait_crm_customer_audits(audit_floor, expected_customer_audits, qall)
             if customer_ids:
                 rows = qall("SELECT unified_id FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 one_ids.extend(row["unified_id"] for row in rows if row.get("unified_id"))
@@ -2015,8 +2057,9 @@ def _crm_deep(token):
                 row = q1("SELECT COUNT(*) AS n FROM operation_logs WHERE "
                          + " OR ".join(log_clauses), tuple(log_params))
                 remaining += int((row or {}).get("n") or 0)
-            check("C99 【DB】本 run 合成数据清理完成", remaining == 0,
-                  f"customers={len(customer_ids)} entities={len(entity_ids)} remaining={remaining}")
+            check("C99 【DB】本 run 合成数据清理完成", audits_ready and remaining == 0,
+                  f"customers={len(customer_ids)} entities={len(entity_ids)} remaining={remaining} "
+                  f"audits_ready={audits_ready}")
         except Exception as exc:
             check("C99 【DB】本 run 合成数据清理完成", False, f"清理异常: {exc}")
 
@@ -2064,6 +2107,7 @@ def _crm_deep(token):
             "industry": "e2e", "source_account_id": f"crm-e2e-{run}-a",
             "source_channel": "douyin", "tags": json.dumps(["crm-e2e", run]),
         }
+        expected_customer_audits.append((primary_id, "update"))
         j, ok = adm.req("PUT", f"/api/manage/crm/customers/{primary_id}",
                         "C4 修改客户", expect_code=0, json=update_body)
         row = q1("SELECT name FROM customers WHERE id=%s", (primary_id,))
@@ -2076,6 +2120,7 @@ def _crm_deep(token):
             "email": f"{run}-b@example.invalid",
             "source_account_id": f"crm-e2e-{run}-b",
         })
+        expected_customer_audits.append((secondary_id, "update"))
         adm.req("PUT", f"/api/manage/crm/customers/{secondary_id}",
                 "C5 构造同手机号重复档", expect_code=0, json=duplicate_body)
         row = q1("SELECT phone, unified_id FROM customers WHERE id=%s", (secondary_id,))
@@ -2223,7 +2268,9 @@ def _crm_deep(token):
                       f"row={dict(row) if row else None}")
 
         if imported_id:
+            expected_customer_audits.append((imported_id, "delete"))
             adm.req("DELETE", f"/api/manage/crm/customers/{imported_id}", "C18 删除导入客户", expect_code=0)
+        expected_customer_audits.append((primary_id, "delete"))
         adm.req("DELETE", f"/api/manage/crm/customers/{primary_id}", "C19 删除主客户", expect_code=0)
 
         j, ok = adm.req("POST", "/api/manage/crm/merge", "C20 空合并体(参数校验)",

@@ -228,6 +228,16 @@ GEO 的 12 项包含 4 个有意验证 opt-in 门控的契约子测试和 8 个�
 
 组合原始 `make audit` 仍退出 2，由既有十处错误回显阻断；其他会话的格式、路由、任务登记及参数修复仍未交接，不取用其未提交内容。Graphify 规定命令再次因默认 Python 缺少模块退出 1，报告未刷新。本段验证不代表 HTTP、浏览器或线上验收通过；仍须重建隔离 API、完成候选页面验收及全部必要门禁，之后才可集成和发布。
 
+### 查重分页、SC001夹具与清理验收补充（2026-12-12）
+
+本轮在 `e49eddd0fcb51b2de4a56e60d7ddee96fc568254` 工作树上继续验证，未修改冻结审计内容及历史路由。查重分页回归使用真实专用 PostgreSQL `127.0.0.1:8217/user_db_test`：旧页长 500 的 RED 复现为全账号 206 条客户只返回 1 个候选，遗漏索引 0 与 204 的跨页配对；受限账号路径及 MaxCustomers 边界用例同时通过。将服务内部页长统一为两个仓储均支持的 200 后，定向真实数据库测试 7 项通过、失败 0、跳过 0，相关包 build 退出 0；证据为 `customer-dedupe-pagination-red.{log,json}`、`customer-dedupe-pagination-green-{test,build,vet}.log` 和 `customer-dedupe-pagination-green.json`。同批 vet 没有形成源码结果：资源保护器因另一会话的 `go build ./...` 直接阻断，日志明确为 `BLOCK heavy go command while other sessions build`，不得记为通过，需待重任务槽空闲后串行重跑。
+
+SC001 夹具已将 N01/N03/N04/N05 的非同名名称标记拆开，保留 N02 同名挑战、100 对、50/50 标签、评分器、review 计分、85 名称阈值和 95% 门槛。旧实现语义回归先 90 项失败，修正后 54 项 Python 回归通过；异步客户审计清理修正及新增等待/残留/超时测试后，验收器共 61 项通过、失败 0，证据为 `sc001-cleanup-race-green.{log,json}`。另以临时 PostgreSQL 表验证了单复数 customer resource、审计下界、客户 ID 和显式审计 ID 的精确清理范围：7 行中仅删 3 行，越界行保留，公共审计表未改，证据为 `sc001-cleanup-postgres-scope.log`。这些是离线/临时表和验收器证据；候选 API 尚未用新源码重建，SC001 仍不得记为运行时通过。上一轮隔离库留下的 200 条 `resource=customers/module=customers/action=update` 审计行保留未作宽删。
+
+候选 `e49eddd0f` 的完整 Go 执行未完成：资源总时限 1800 秒后退出 143，日志统计 23995 个测试事件通过、13 个失败、142 个跳过，160 个包通过、2 个包失败、33 个无测试文件包；最后停在 `websocket.TestD15_PendingSinceMergesRemote` 未收到结束事件。失败涉及 RAG 观测断言和 service 恢复/欢迎流程时区行为，当前只完成归因假设，尚未以统一时区定向复验；跳过和失败均不计通过。证据为 `ui-audit-e49eddd0f-go-full-test.log`、`ui-audit-e49eddd0f-go-interrupted-summary.json`。
+
+隔离 API、verifier、PostgreSQL 和旧 API 均继续暂停保留；PostgreSQL tmpfs 未停止或删除，资源关闭记录保留在 `ui-audit-api-runtime-e49eddd0f/resource-closeout.json`。当前 API/CRM/健康、其他会话门禁和浏览器页面验收仍未解除，因此没有集成、推送或发布。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

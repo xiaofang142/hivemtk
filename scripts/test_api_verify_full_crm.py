@@ -95,6 +95,22 @@ class SC001SampleTests(unittest.TestCase):
                 self.assertEqual(left["phone"][:7], right["phone"][:7])
                 self.assertNotEqual(left["phone"], right["phone"])
 
+    def test_negative_names_preserve_their_meaning_for_every_run_id_length(self):
+        for run_id in ("a", "regression2026", "z" * 32):
+            sample = MOD.build_sc001_sample(run_id)
+            customers = {row["key"]: row for row in sample["customers"]}
+            for pair in sample["pairs"]:
+                if pair["ground_truth"] != "nonduplicate":
+                    continue
+                left = customers[pair["left_key"]]
+                right = customers[pair["right_key"]]
+                with self.subTest(run_id=run_id, pair_id=pair["pair_id"]):
+                    similarity = MOD.NameSimilarityScore(left["name"], right["name"])
+                    if pair["category"] == "N02":
+                        self.assertEqual(similarity, 100)
+                    else:
+                        self.assertLess(similarity, 85)
+
 
 class SC001EvidenceTests(unittest.TestCase):
     def test_writer_persists_frozen_fixture_labels_scan_and_summary(self):
@@ -165,9 +181,66 @@ class CRMSafetyTests(unittest.TestCase):
         sql, params = calls[0]
         self.assertIn("id = ANY(%s)", sql)
         self.assertIn("resource = 'customer'", sql)
+        self.assertIn("resource = 'customers'", sql)
         self.assertIn("resource_id = ANY(%s)", sql)
         self.assertNotIn("action", sql.lower())
         self.assertEqual(params, ([11, 12], 10, ["customer-1"]))
+
+    def test_waiter_includes_expected_customer_updates_and_deletes(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        expected = [("customer-1", "update"), ("customer-2", "delete")]
+        query = mock.Mock(side_effect=[
+            [{"resource_id": "customer-1", "action": "update", "n": 1}],
+            [
+                {"resource_id": "customer-1", "action": "update", "n": 1},
+                {"resource_id": "customer-2", "action": "delete", "n": 1},
+            ],
+        ])
+        with mock.patch.object(MOD.time, "sleep"):
+            self.assertTrue(waiter(10, expected, query))
+        self.assertEqual(query.call_count, 2)
+        sql, params = query.call_args.args
+        self.assertIn("GROUP BY resource_id, action", sql)
+        self.assertIn("resource = 'customer' OR resource = 'customers'", sql)
+        self.assertIn("id > %s", sql)
+        self.assertIn("action = ANY(%s)", sql)
+        self.assertEqual(params, (10, ["customer-1", "customer-2"], ["delete", "update"]))
+
+    def test_waiter_retries_transient_query_errors(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock(side_effect=[RuntimeError("temporary database error"), [
+            {"resource_id": "customer-1", "action": "delete", "n": 1},
+        ]])
+        with mock.patch.object(MOD.time, "sleep"):
+            self.assertTrue(waiter(10, [("customer-1", "delete")], query))
+        self.assertEqual(query.call_count, 2)
+
+    def test_missing_customer_audit_times_out_without_claiming_completion(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock(return_value=[])
+        self.assertFalse(waiter(10, [("customer-1", "delete")], query, timeout_seconds=0))
+        query.assert_called_once()
+
+    def test_no_updates_require_no_audit_query(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock()
+        self.assertTrue(waiter(10, [], query))
+        query.assert_not_called()
+
+    def test_waiter_uses_the_expected_action_list_before_customer_deletion(self):
+        source = inspect.getsource(MOD._crm_deep)
+        delete_start = source.index('"C18 删除导入客户"')
+        expected_audit = source.index('expected_customer_audits.append((imported_id, "delete"))')
+        primary_delete_expected = source.index('expected_customer_audits.append((primary_id, "delete"))')
+        finally_start = source.index("finally:")
+        cleanup_call = source.index("cleanup()", finally_start)
+        self.assertLess(expected_audit, delete_start)
+        self.assertLess(primary_delete_expected, source.index('"C19 删除主客户"'))
+        self.assertGreater(cleanup_call, source.index('"C19 删除主客户"'))
 
     def test_crm_deep_does_not_keep_unscoped_action_cleanup(self):
         source = SCRIPT.read_text(encoding="utf-8")
@@ -226,7 +299,7 @@ class CRMAICallTests(unittest.TestCase):
 
 
 class SC001CleanupTests(unittest.TestCase):
-    def run_scenario(self, create_limit, cleanup_failure):
+    def run_scenario(self, create_limit, cleanup_failure, audit_remaining=0, audits_ready=True):
         sample = MOD.build_sc001_sample("cleanup")
         id_map = {}
 
@@ -252,6 +325,11 @@ class SC001CleanupTests(unittest.TestCase):
             if cleanup_failure and sql.startswith("DELETE"):
                 raise RuntimeError("cleanup failed")
 
+        def query_one(sql, params=()):
+            if "COUNT(*) AS n FROM operation_logs" in sql:
+                return {"n": audit_remaining}
+            return {"id": 0}
+
         old_report, old_degraded = MOD.REPORT[:], MOD.DEGRADED[:]
         MOD.REPORT.clear()
         MOD.DEGRADED.clear()
@@ -263,7 +341,13 @@ class SC001CleanupTests(unittest.TestCase):
                     mock.patch.object(MOD, "login_admin", return_value="unit-token"), \
                     mock.patch.object(MOD, "APIClient", return_value=mock.Mock(req=request)), \
                     mock.patch.object(MOD, "build_sc001_sample", return_value=sample), \
-                    mock.patch.object(MOD, "q1", return_value={"id": 0}), \
+                    mock.patch.object(MOD, "q1", side_effect=query_one), \
+                    mock.patch.object(MOD, "wait_crm_customer_audits", create=True,
+                                      return_value=audits_ready), \
+                    mock.patch.object(MOD, "qall", side_effect=lambda sql, params: [
+                        {"resource_id": customer_id, "action": "update", "n": 1}
+                        for customer_id in params[1]
+                    ]), \
                     mock.patch.object(MOD, "qexec", side_effect=execute) as qexec, \
                     contextlib.redirect_stdout(output):
                 rc = MOD.run_sc001(keep=False)
@@ -307,7 +391,20 @@ class SC001CleanupTests(unittest.TestCase):
         self.assertTrue((scan_response or {}).get("data", {}).get("list"))
         self.assertEqual(result["accuracy"], 1.0)
         self.assertEqual(cleanup["remaining"], 0)
+        self.assertEqual(cleanup["audit_remaining"], 0)
+        self.assertTrue(cleanup["audits_ready"])
         self.assertLess(output.index("SC001-CLEAN"), output.index("SC001-EVIDENCE"))
+
+    def test_residual_update_audits_fail_cleanup_even_when_customers_are_gone(self):
+        rc, report, _, _ = self.run_scenario(200, False, audit_remaining=1)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any(name.startswith("SC001-CLEAN") and not ok for name, ok, _ in report))
+
+    def test_audit_timeout_fails_cleanup_and_still_deletes_synthetic_customers(self):
+        rc, report, _, calls = self.run_scenario(200, False, audits_ready=False)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any(name.startswith("SC001-CLEAN") and not ok for name, ok, _ in report))
+        self.assertTrue(any(call.args[0].startswith("DELETE FROM customers") for call in calls))
 
 
 class SC001ScoringTests(unittest.TestCase):
