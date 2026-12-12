@@ -96,6 +96,8 @@ type CustomerBasicInfo struct {
 	SourceMessageID      string `json:"source_message_id,omitempty"`
 	FirstTouchAt         string `json:"first_touch_at,omitempty"`
 	LastTouchAt          string `json:"last_touch_at,omitempty"`
+	// Tags 客户标签（含画像结论与群语境），列表与详情据此判断客户身份与偏好。
+	Tags []string `json:"tags"`
 }
 
 type CustomerCompanyRelationDTO struct {
@@ -299,6 +301,82 @@ func (s *Customer360Service) EnsureCustomerVisibleByKey(ctx context.Context, idK
 	return assertSessionsVisible(sessions, scope)
 }
 
+// CustomerTagsByKey 按客户寻址键返回标签（画像结论 + 群语境 + 人工标签）。
+//
+// 客户端传的 user_id 可能是 customers.id、unified_id 或平台账号 ID，先按会话解析
+// 出客户档案，再从 customer_tag_assignments 取标签。画像与群语境都写在这张表，
+// 因此这里是「客户到底有哪些标签」的唯一权威来源。
+func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string) ([]string, error) {
+	key := strings.TrimSpace(idKey)
+	if key == "" {
+		return nil, nil
+	}
+	sessions, err := s.sessionRepo.GetByUserID(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	// 客户端传的键可能是 customers.id、unified_id（如 qq:郑州曼璐）或昵称。
+	// customer_sessions 存的是会话实体键（group:xxx），与客户不是同一套标识，
+	// 因此以客户表为主：先按 ID、再按 unified_id、最后按名称定位。
+	customerIDs := make([]string, 0, len(sessions))
+	if cust, cerr := s.customerRepo.GetByID(ctx, key); cerr == nil && cust != nil {
+		customerIDs = append(customerIDs, cust.ID)
+	}
+	if len(customerIDs) == 0 {
+		if cust, cerr := s.customerRepo.GetByUnifiedID(ctx, key); cerr == nil && cust != nil {
+			customerIDs = append(customerIDs, cust.ID)
+		}
+	}
+	if len(customerIDs) == 0 {
+		// 列表用的是客户名（如「元梦」），unified_id 形如 qq:元梦，
+		// 因此按后缀匹配一次，避免界面传名就查不到标签。
+		if cust := s.findCustomerByUnifiedSuffix(ctx, key); cust != nil {
+			customerIDs = append(customerIDs, cust.ID)
+		}
+	}
+	tags := make([]string, 0, 8)
+	seen := make(map[string]struct{}, 8)
+	for _, customerID := range customerIDs {
+		items, lerr := s.tagRepo.ListByCustomerID(ctx, customerID)
+		if lerr != nil {
+			return nil, lerr
+		}
+		for _, item := range items {
+			tag := strings.TrimSpace(item.Tag)
+			if tag == "" || tag == "inbound" {
+				continue
+			}
+			if _, ok := seen[tag]; ok {
+				continue
+			}
+			seen[tag] = struct{}{}
+			tags = append(tags, tag)
+		}
+	}
+	return tags, nil
+}
+
+// findCustomerByUnifiedSuffix 按 unified_id 的「:」后缀找客户。
+//
+// unified_id 统一是 platform:identifier，界面往往只拿到 identifier（昵称或平台 ID），
+// 这里按后缀精确匹配一条，不做模糊搜索，避免同名误配。
+func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
+	suffix := strings.TrimSpace(identifier)
+	if suffix == "" {
+		return nil
+	}
+	cust, err := s.customerRepo.GetByUnifiedID(ctx, "qq:"+suffix)
+	if err == nil && cust != nil {
+		return cust
+	}
+	for _, platform := range []string{"personal_wx", "wecom", "feishu", "douyin", "xiaohongshu", "xiaohongshu_dm"} {
+		if found, ferr := s.customerRepo.GetByUnifiedID(ctx, platform+":"+suffix); ferr == nil && found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
 // resolveSessionsByKey 按 idKey 语义逐键解析会话集（见 EnsureCustomerVisibleByKey）。
 func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
 	sessions, err := s.sessionRepo.GetByUserID(ctx, idKey)
@@ -418,6 +496,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		SourceChannel:        cust.SourceChannel,
 		SourceConversationID: cust.SourceConversationID,
 		SourceMessageID:      cust.SourceMessageID,
+		Tags:                 parseCustomerTags(cust.Tags),
 	}
 	if cust.FirstTouchAt != nil {
 		info.FirstTouchAt = cust.FirstTouchAt.Format("2006-01-02 15:04:05")

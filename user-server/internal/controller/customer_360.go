@@ -403,10 +403,22 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 		return
 	}
 
-	tags, err := c.userTagSvc.GetUserTags(ctx.Request.Context(), userID)
+	// 画像与群语境写入的是 customer_tag_assignments，而 user_tags 是早期表，
+	// 只有人工在后台点标签时才会写入。只读 user_tags 会让「客户画像已打标签、
+	// 界面却始终为空」，因此以客户档案的标签为准，旧表仅作兜底。
+	tags, err := c.customer360Service.CustomerTagsByKey(ctx.Request.Context(), userID)
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "获取标签失败")
 		return
+	}
+	if len(tags) == 0 {
+		legacyTags, legacyErr := c.userTagSvc.GetUserTags(ctx.Request.Context(), userID)
+		if legacyErr == nil {
+			tags = legacyTags
+		}
+	}
+	if tags == nil {
+		tags = []string{}
 	}
 
 	response.Success(ctx, gin.H{

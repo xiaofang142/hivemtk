@@ -177,8 +177,37 @@ func (s *Service) judgeLeadAnalysisChunkTwoLayer(ctx context.Context, chunk *Lea
 	judgement.RecallFallback = fallback
 	if fallback {
 		judgement.Reason += " recall_fallback=true"
+		judgement.MatchedKeywords = leadFallbackMatchedKeywords(judgement, chunk.Messages)
 	}
 	return judgement, hits, reactEvidence, nil
+}
+
+// leadFallbackMatchedKeywords 给兜底召回补出可核对的命中词。
+//
+// 兜底召回没有 L1 词表命中，recall.Evidence 为空，判定结果里只剩 LLM 给出的意图类型；
+// 若直接落库，线索列表的「线索关键词」列恒为空，跟进人无法核对「凭什么判定」。
+// 这里优先取证据消息里真实出现的信号词，取不到时退回意图类型标签，两者都代表
+// 判定依据本身，不做任何推断性补充。
+func leadFallbackMatchedKeywords(judgement *LeadJudgement, messages []DetectionMessage) []string {
+	if judgement == nil || !judgement.IsLead {
+		return judgement.MatchedKeywords
+	}
+	words := append([]string(nil), judgement.MatchedKeywords...)
+	for _, message := range messages {
+		if message.Role == "assistant" || message.Role == "self" {
+			continue
+		}
+		text := strings.ToLower(leadEvidenceMessageText(message))
+		for _, marker := range leadRecallFallbackIntentMarkers {
+			if strings.Contains(text, marker) {
+				words = append(words, marker)
+			}
+		}
+	}
+	if label := leadIntentTypeLabel(judgement.IntentType); label != "" {
+		words = append(words, label)
+	}
+	return dedupeLeadNotifyWords(words)
 }
 
 func leadNonLeadJudgement(reason string) *LeadJudgement {

@@ -504,3 +504,33 @@ func (r *MessageHubRepository) CountSince(ctx context.Context, scope MessageHubH
 	err := q.Count(&total).Error
 	return total, err
 }
+
+// DistinctInboundSenders 返回某群内发过言的成员 sender_id 列表（按发言量降序）。
+//
+// 画像按会话触发，只会给触发者一人打标签；群内其他成员需要各建一份归属，
+// 因此要能一次取出该群的真实发言人。排除 excludeSender 避免重复处理当前客户，
+// 并限制上限防止万人大群把一次画像拖成全表扫描。
+func (r *MessageHubRepository) DistinctInboundSenders(ctx context.Context, platform, accountID, groupID, excludeSender string) ([]string, error) {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok || tid == 0 || tenant.IsSystemScope(ctx) || strings.TrimSpace(platform) == "" || strings.TrimSpace(groupID) == "" {
+		return nil, ErrMessageHubHistoryScope
+	}
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+	const maxGroupMembersPerRun = 500
+	q := r.db.WithContext(ctx).Model(&model.MessageHub{}).
+		Select("sender_id").
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = true AND group_id = ?",
+			tid, platform, accountID, groupID).
+		Where("direction = ? AND sender_id <> ''", "inbound")
+	if sender := strings.TrimSpace(excludeSender); sender != "" {
+		q = q.Where("sender_id <> ?", sender)
+	}
+	var senders []string
+	err := q.Group("sender_id").
+		Order("count(*) DESC").
+		Limit(maxGroupMembersPerRun).
+		Pluck("sender_id", &senders).Error
+	return senders, err
+}

@@ -13,12 +13,13 @@ import (
 // 非线索（jd.IsLead=false）→ 返回空，不建线索。
 //
 // 判据用 IntentScore 与 MinIntentScore（不是 Confidence，builder review F5 纠错）。
+//
+// 兜底召回不再作为降级理由：RecallFallback 只表示 L1 词表没命中、由信号词触发的
+// 补召回，判定质量与常规路径同源（同一 L2 模型、同一 rubric）。只要分数达阈值且
+// 证据完整就是可用线索，必须通知；把补召回一律压成待审会让真实高意向线索静默消失。
 func classifyLeadStatus(jd *LeadJudgement, cfg *model.LeadMiningConfig) string {
 	if jd == nil || !jd.IsLead {
 		return ""
-	}
-	if jd.RecallFallback {
-		return "candidate"
 	}
 	if cfg == nil {
 		return "candidate" // 无阈值配置时保守待审，不自动放行
