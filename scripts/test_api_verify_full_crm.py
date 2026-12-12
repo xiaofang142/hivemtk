@@ -655,6 +655,8 @@ class CRMRouteCoverageTests(unittest.TestCase):
                     expression = part.value
                     if isinstance(expression, ast.Name) and expression.id == "path":
                         values = set(entity_paths)
+                    elif isinstance(expression, ast.Name) and expression.id.endswith("_domain"):
+                        values = {":domain"}
                     elif isinstance(expression, (ast.Name, ast.Subscript)):
                         values = {":id"}
                     else:
@@ -732,48 +734,56 @@ class CRMRunnerIsolationTests(unittest.TestCase):
 
 
 class QuickstartContractTests(unittest.TestCase):
-    TASK_DIR = Path(__file__).resolve().parents[1] / ".specify/custom-task-crm-lead-channel-20261124"
+    GUIDE_PATH = Path(__file__).resolve().parents[1] / "docs/operations/API_CRM_ACCEPTANCE.md"
 
-    def test_quickstart_uses_current_root_isolation_commands_and_routes(self):
-        text = (self.TASK_DIR / "quickstart.md").read_text(encoding="utf-8")
+    def test_acceptance_guide_uses_current_root_isolation_commands(self):
+        text = self.GUIDE_PATH.read_text(encoding="utf-8")
         required = (
-            "hivemtk-user/", "HIVEMTK_DB_PORT=8217", "POSTGRES_TEST_PORT=8217",
+            "hivemtk-user/", "HIVEMTK_DB_PORT=8217", "HIVEMTK_BASE",
             "python3 scripts/api_verify_full.py api",
             "python3 scripts/api_verify_full.py crm",
             "python3 scripts/api_verify_full.py sc001",
-            "POST /api/identify-codes/:channel_id/rotate",
-            "POST /api/manage/crm/dedupe/scan",
-            "GET /api/manage/crm/merge/audit",
-            "GET /api/manage/crm/360/:id",
-            "GET /api/manage/crm/cross-industry",
-            "POST /api/manage/crm/ai/analyze",
-            "same_account_only: false", "expect_reply:false", "HIVEMTK_EVIDENCE_DIR",
-            "HIVEMTK_DB_PASSWORD", "POSTGRES_TEST_PASSWORD", "HIVEMTK_ADMIN_PASS",
-            "${TMPDIR:-/tmp}", "不得运行 `all`/`chain`",
-            ': "${POSTGRES_PASSWORD:?', ': "${HIVEMTK_ADMIN_PASS:?',
-            "mktemp -d", "同一测试库", "串行运行", "归档到",
+            "API 服务也必须连接同一个 8217 测试库", "HIVEMTK_EVIDENCE_DIR",
+            "HIVEMTK_DB_PASSWORD", "POSTGRES_PASSWORD", "HIVEMTK_ADMIN_PASS",
+            "HIVEMTK_ALLOW_EXTERNAL_AI", "串行锁", "不使用 `--keep`",
+            "清理合成客户", "清理失败即为失败",
+            "输出不含口令、JWT、bridge token",
         )
         for item in required:
             self.assertIn(item, text)
         forbidden = (
-            "内层仓 `hivemtk/`", "/api/manage/channels", "/api/manage/channel-accounts",
-            "/api/manage/channel-identify-codes", "/api/manage/crm/customers/dedupe",
-            "/api/manage/crm/resources/search", "/api/manage/crm/customers/:id/360",
-            "/api/manage/crm/customers/:id/ai-profile", "`python3 scripts/api_verify_full.py`",
-            'HIVEMTK_EVIDENCE_DIR="$PWD/.artifacts/sc001"', "\ncd hivemtk-user\n",
+            ".specify/custom-task-crm-lead-channel-20261124",
+            "内层仓 `hivemtk/`", "${TMPDIR:-/tmp}",
+            "HIVEMTK_EVIDENCE_DIR=\"$PWD/.artifacts/sc001\"",
+            "\ncd hivemtk-user\n",
         )
         for item in forbidden:
             self.assertNotIn(item, text)
 
-    def test_tasks_keep_blocked_runtime_checks_unchecked_and_use_api_subcommand(self):
-        text = (self.TASK_DIR / "tasks.md").read_text(encoding="utf-8")
-        t066 = next(line for line in text.splitlines() if "T066" in line)
-        t070 = next(line for line in text.splitlines() if "T070" in line)
-        self.assertIn("- [ ] T066", t066)
-        self.assertIn("python3 scripts/api_verify_full.py api", t066)
-        self.assertIn("8217", t066)
-        self.assertIn("- [ ] T070", t070)
-        self.assertIn("quickstart.md", t070)
+    def test_acceptance_guide_preserves_no_external_send_and_degraded_boundaries(self):
+        text = self.GUIDE_PATH.read_text(encoding="utf-8")
+        required = (
+            "不得运行 `all`/`chain`",
+            "不触发真实渠道外发",
+            "默认不发起有效 AI 画像调用",
+            "仅在明确授权本地 mock 或外发时设置为 `1`",
+            "去除首尾空白后严格等于 `1`",
+            "拒绝调用归档 API",
+            "`notified` 只表示 notifier 没有返回错误",
+            "503", "降级", "不等于 API 验收通过",
+            "不得把 `HIVEMTK_DB_PORT=8217`",
+            "API 服务也必须连接同一个 8217 测试库",
+            "不使用 shell trace",
+            "禁止并行运行",
+        )
+        for item in required:
+            self.assertIn(item, text)
+        forbidden = (
+            "- [ ] T066", "- [ ] T070", "quickstart.md", "tasks.md",
+            "真实 API 已通过", "API 全部通过",
+        )
+        for item in forbidden:
+            self.assertNotIn(item, text)
 
 
 if __name__ == "__main__":

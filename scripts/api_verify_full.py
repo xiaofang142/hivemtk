@@ -1316,6 +1316,16 @@ _PUBLIC_MUT_OK = frozenset(("/api/auth/login", "/api/auth/logout", "/api/auth/re
 # 两条都是"设计上就该拒"，故 401 与 403 都算通过。
 _HOST_TOKEN_OK = frozenset(("/api/browser/host-ws",))
 _HOST_TOKEN_GATE_HTTP = frozenset((401, 403))
+_DEDICATED_CREDENTIAL_GET_CODES = {
+    "/api/chat/public/agents/available": 401,
+    "/api/chat/public/channel/:app_key/info": 401,
+    "/api/chat/public/sessions/:session_id/messages": 401,
+    "/api/chat/public/sessions/:session_id/offline-messages": 401,
+    "/api/chat/public/sessions/active": 401,
+    "/api/chat/public/sessions/recent-closed": 401,
+    "/api/chat/public/upload-token": 401,
+    "/api/egolite/assets/pull": 1,
+}
 _ERR_HTTP = frozenset((400, 401, 403, 404, 405, 409, 410, 415, 422, 429))
 
 
@@ -1401,9 +1411,17 @@ def _verify_phantom(method, path, fe_calls):
 
 
 def _judge(kind, path, status, j, ctype, text, err):
-    """【预期】维度判定。kind: get_admin | get_anon | mut_anon"""
     if err:
         return False, "请求异常: " + err
+    if kind in ("get_admin", "get_anon") and path in _DEDICATED_CREDENTIAL_GET_CODES:
+        expected_code = _DEDICATED_CREDENTIAL_GET_CODES[path]
+        rejected = (status == 401 and isinstance(j, dict)
+                    and type(j.get("code")) is int and j["code"] == expected_code
+                    and isinstance(j.get("message"), str) and bool(j["message"].strip()))
+        return rejected, f"专用凭证缺失应拒绝(JWT 不代替渠道/runner 凭证),期望 HTTP401/code={expected_code}"
+    if (kind == "mut_anon" and path == "/api/s/:code" and status == 404
+            and j is None and ctype == "text/plain" and bool(text.strip())):
+        return True, "短链不存在: HTTP404 纯文本拒绝"
     if status >= 500:
         if status == 503:
             msg = str(j.get("message", "")) if isinstance(j, dict) else ""
@@ -1726,6 +1744,11 @@ def run_sc001(keep=False):
     return finish(keep)
 
 
+def _required_field_rejected(http_ok, body):
+    return (http_ok and isinstance(body, dict) and body.get("code") == "INVALID_PARAM_1001"
+            and isinstance(body.get("message"), str) and bool(body["message"].strip()))
+
+
 def _api_deep(token):
     adm = APIClient(token=token)
     anon = APIClient()
@@ -1787,10 +1810,9 @@ def _api_deep(token):
     j, ok = anon.req("POST", "/api/session-tags", "M8 匿名创建标签(鉴权闸)", ok_status=(401,), json={})
     check("M8.1 HTTP401 且 code=未授权类", ok and isinstance(j, dict) and j.get("code") in ("UNAUTHORIZED_2001", 401),
           f"code={j.get('code') if isinstance(j, dict) else None}")
-    # M9 管理员空体必填校验
     j, ok = adm.req("POST", "/api/session-tags", "M9 空体创建(必填校验)", ok_status=(400,), json={})
     msg = str((j or {}).get("message") or (j or {}).get("msg") or "")
-    check("M9.1 HTTP400 且必填校验拒绝", ok and "required" in msg.lower(),
+    check("M9.1 HTTP400 且必填校验拒绝", _required_field_rejected(ok, j),
           f"code={(j or {}).get('code')!r} msg={msg[:120]!r}")
     # M10 geo 站点列表
     j, ok = adm.req("GET", "/api/geo/sites", "M10 geo站点列表 (前端 geo.js:82 listSites)", expect_code=0)
@@ -2006,6 +2028,17 @@ def _crm_deep(token):
                          ok_status=(401,), json={})
         check("C0.1 HTTP401 且未授权码", ok and isinstance(j, dict)
               and j.get("code") in ("UNAUTHORIZED_2001", 401),
+              f"code={j.get('code') if isinstance(j, dict) else None}")
+
+        j, ok = adm.req("POST", "/api/manage/crm/import/precheck", "C0.2 导入预检缺文件",
+                        ok_status=(400,))
+        check("C0.3 导入预检缺文件拒绝", ok,
+              f"code={j.get('code') if isinstance(j, dict) else None}")
+
+        dictionary_domain = "unknown"
+        j, ok = adm.req("GET", f"/api/manage/crm/dictionaries/{dictionary_domain}", "C0.4 未知 CRM 字典域",
+                        ok_status=(400,))
+        check("C0.5 未知 CRM 字典域拒绝", ok,
               f"code={j.get('code') if isinstance(j, dict) else None}")
 
         base = 19088000000 + (int(run, 16) % 100000)
