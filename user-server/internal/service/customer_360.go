@@ -96,6 +96,8 @@ type CustomerBasicInfo struct {
 	SourceMessageID      string `json:"source_message_id,omitempty"`
 	FirstTouchAt         string `json:"first_touch_at,omitempty"`
 	LastTouchAt          string `json:"last_touch_at,omitempty"`
+	// Tags 客户标签（含画像结论与群语境），列表与详情据此判断客户身份与偏好。
+	Tags []string `json:"tags"`
 }
 
 type CustomerCompanyRelationDTO struct {
@@ -299,6 +301,67 @@ func (s *Customer360Service) EnsureCustomerVisibleByKey(ctx context.Context, idK
 	return assertSessionsVisible(sessions, scope)
 }
 
+// CustomerTagsByKey 按客户寻址键返回标签（画像结论 + 群语境 + 人工标签）。
+//
+// 客户端传的 user_id 可能是 customers.id、unified_id 或平台账号 ID，先按会话解析
+// 出客户档案，再从 customer_tag_assignments 取标签。画像与群语境都写在这张表，
+// 因此这里是「客户到底有哪些标签」的唯一权威来源。
+func (s *Customer360Service) CustomerTagsByKey(ctx context.Context, idKey string) ([]string, error) {
+	key := strings.TrimSpace(idKey)
+	if key == "" {
+		return nil, nil
+	}
+	sessions, err := s.sessionRepo.GetByUserID(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	customerIDs := make([]string, 0, len(sessions))
+	seenCustomer := make(map[string]struct{}, len(sessions))
+	for _, session := range sessions {
+		if session == nil {
+			continue
+		}
+		unifiedID := strings.TrimSpace(session.OneID)
+		if unifiedID == "" {
+			continue
+		}
+		cust, cerr := s.customerRepo.GetByUnifiedID(ctx, unifiedID)
+		if cerr != nil || cust == nil {
+			continue
+		}
+		if _, ok := seenCustomer[cust.ID]; ok {
+			continue
+		}
+		seenCustomer[cust.ID] = struct{}{}
+		customerIDs = append(customerIDs, cust.ID)
+	}
+	if len(customerIDs) == 0 {
+		if cust, cerr := s.customerRepo.GetByID(ctx, key); cerr == nil && cust != nil {
+			customerIDs = append(customerIDs, cust.ID)
+		}
+	}
+	tags := make([]string, 0, 8)
+	seen := make(map[string]struct{}, 8)
+	for _, customerID := range customerIDs {
+		items, lerr := s.tagRepo.ListByCustomerID(ctx, customerID)
+		if lerr != nil {
+			return nil, lerr
+		}
+		for _, item := range items {
+			tag := strings.TrimSpace(item.Tag)
+			if tag == "" || tag == "inbound" {
+				continue
+			}
+			if _, ok := seen[tag]; ok {
+				continue
+			}
+			seen[tag] = struct{}{}
+			tags = append(tags, tag)
+		}
+	}
+	return tags, nil
+}
+
 // resolveSessionsByKey 按 idKey 语义逐键解析会话集（见 EnsureCustomerVisibleByKey）。
 func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
 	sessions, err := s.sessionRepo.GetByUserID(ctx, idKey)
@@ -418,6 +481,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		SourceChannel:        cust.SourceChannel,
 		SourceConversationID: cust.SourceConversationID,
 		SourceMessageID:      cust.SourceMessageID,
+		Tags:                 parseCustomerTags(cust.Tags),
 	}
 	if cust.FirstTouchAt != nil {
 		info.FirstTouchAt = cust.FirstTouchAt.Format("2006-01-02 15:04:05")
