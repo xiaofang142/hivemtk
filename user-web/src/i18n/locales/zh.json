@@ -1,14 +1,6 @@
 {
-  "leadNotifyConfig": {
-    "pageSubSystem": "系统配置：命中线索后通知本系统员工（收件人是员工/系统用户，非客服智能体、非线索智能体）",
-    "recipientCol": "接收员工",
-    "recipientLabel": "接收员工",
-    "recipientPlaceholder": "选择本系统员工（可多选）",
-    "recipientTip": "仅本系统员工（系统用户）可作为收件人；选中的员工只在站内通道接收，TG/飞书/企微走下方投递目标",
-    "deliveryTargetLabel": "投递目标（TG / 飞书 / 企业微信）",
-    "deliveryTargetPlaceholder": "TG：accountID:chatID ｜ 飞书：accountID:receiveID[:chat_id|open_id] ｜ 企微：accountID:企微成员userid",
-    "formNotice": "本配置属于系统通知设置：命中线索后通知本系统员工。客服智能体/线索智能体在「线索配置」中维护，与本配置无关。",
-    "employeeLoadFail": "加载员工列表失败"
+  "crm": {
+    "createCustomer": "新增客户"
   },
   "channels": {
     "legacyBindings": "历史接入绑定",
