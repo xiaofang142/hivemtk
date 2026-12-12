@@ -180,6 +180,17 @@ B-02 的实际 Gmail 帮助地址于 UTC 09:35:40 再次只读 GET，连接约 8
 
 证据沿用前述临时目录：`sales-cockpit-errors-red.log`、`sales-cockpit-errors-final-green.log`、`sales-cockpit-full-build.log`、`sales-cockpit-full-vet.log`、`sales-cockpit-full-lint.log`。本批没有真实 API 重放或浏览器点验；完整 Go 测试、其他会话已验收交接以及 API/登录后页面验收仍未完成，不集成、推送或发布。
 
+### 当前静态门补充核验（2026-12-12）
+
+销售驾驶舱修复已提交为 `d11713c13`。在该输入上，原 `make audit` 仍退出 2，先通过环境 example、第三方清单、1305 个前端调用的严格契约检查及错误门 13 项自测，再被既有十处原始错误回显阻断。随后单独执行其余 36 项静态检查，34 项通过、2 项失败；逐项结果补充失败范围，不替代原 `make audit`，也不表示整体验收通过。证据为前述临时目录下的 `ui-audit-d11713c13-make-audit.log`、`ui-audit-d11713c13-static-summary.json` 和 `ui-audit-d11713c13-static-tail-summary.json`。
+
+| 仍失败的静态门 | 复现与归属证据 | 解除条件 |
+|---|---|---|
+| 后台任务租户登记 | `python3 scripts/check-tenant-ctx-writes.py` 退出 1：`kb_stale_processing_sweep` 未登记，位置 `internal/pkg/cron/kb_document_recovery_cron.go:31`。任务源码和登记表在冻结起点 `36a399188`、修复前 `422e4361c` 与当前 `d11713c13` 的 blob 均相同。 | 由维护任务核对实际扇出，提交明确的 fanout 锚点或 tenant-free 理由，再复跑原门；不能仅凭登记失败推断运行时跨租户。登记表在另一工作树已有未提交修改，等待已验证交接。 |
+| 可调参数候选 | `python3 scripts/check-hardcode-tunable.py` 退出 1，七项为 `DuplicateBridgeOutboundFailureWindow`、`AIReplyRecoveryDefaultMaxAttempts`、`VisitorIngressOutboxDefaultMaxAttempts`、`InboxAnalysisWindow`、`JourneyMinWindowHours`、`JourneyMaxWindowHours`、`JourneyDefaultHours`。涉及五份源码及参数基线在上述三个提交的 blob 均相同。 | 由相应维护任务验证参数消费链和默认值后提供已验收提交，再复跑原门；不以批量刷新基线消除失败。另一工作树仅在相关的 `repository/delayed_outbound_repo.go`、`service/message_journey.go` 有未提交修改，其余相关源码和参数基线未观察到该树在途改动。 |
+
+逐文件 blob、历史提交及另一工作树状态保存在 `ui-audit-d11713c13-static-attribution.json`；两项完整失败日志为 `ui-audit-d11713c13-static-tenant-jobs.log`、`ui-audit-d11713c13-static-tunable-constants.log`。本次没有修改上述源码、登记表或判据。当前完整 Go 测试已启动，结果待后台完成通知；真实 API 与登录后页面仍待验收，不集成、推送或发布。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |
