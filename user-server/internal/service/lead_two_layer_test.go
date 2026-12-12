@@ -386,7 +386,7 @@ func TestLeadRecallFallbackRespectsCycleBudget(t *testing.T) {
 	})
 }
 
-func TestLeadTwoLayerRecallFallbackLeadBecomesCandidate(t *testing.T) {
+func TestLeadTwoLayerRecallFallbackLeadBecomesNew(t *testing.T) {
 	rule := &model.LeadMiningRule{Keywords: model.JSONStrings{"不存在的词"}}
 	messages := []DetectionMessage{{MessageID: "hub:1", Role: "user", Content: "这个东西多少钱？"}}
 	if !LeadRecallFallbackEligible(rule, messages) {
@@ -396,8 +396,18 @@ func TestLeadTwoLayerRecallFallbackLeadBecomesCandidate(t *testing.T) {
 		t.Fatal("有配置关键词且无疑问信号时不应无条件兜底")
 	}
 	judgement := &LeadJudgement{IsLead: true, IntentScore: 95, RecallFallback: true}
-	if status := classifyLeadStatus(judgement, &model.LeadMiningConfig{MinIntentScore: 50}); status != "candidate" {
-		t.Fatalf("兜底判定即使是高分也必须落 candidate，实际=%s", status)
+	if status := classifyLeadStatus(judgement, &model.LeadMiningConfig{MinIntentScore: 50}); status != "new" {
+		t.Fatalf("兜底召回只是补召回，判定为线索且证据完整就必须进 new 并通知，实际=%s", status)
+	}
+
+	degraded := &LeadJudgement{IsLead: true, IntentScore: 95, RecallFallback: true, Degraded: true}
+	if status := classifyLeadStatus(degraded, &model.LeadMiningConfig{MinIntentScore: 50}); status != "candidate" {
+		t.Fatalf("LLM 降级判定证据不完整，仍须待审，实际=%s", status)
+	}
+
+	lowScore := &LeadJudgement{IsLead: true, IntentScore: 30, RecallFallback: true}
+	if status := classifyLeadStatus(lowScore, &model.LeadMiningConfig{MinIntentScore: 50}); status != "candidate" {
+		t.Fatalf("分数未达阈值仍须待审，实际=%s", status)
 	}
 }
 

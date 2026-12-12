@@ -404,9 +404,9 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		logger.Warnf("[customer-profile] 统计窗口消息数失败 account=%d conversation=%s: %v", decision.Account.ID, conversationID, err)
 		return err
 	}
-	logger.Infof("[customer-profile] 门禁通过 count=%d threshold=%d account=%d conversation=%s is_group=%t",
-		count, decision.Threshold, decision.Account.ID, conversationID, hub.IsGroup)
-	if count < int64(decision.Threshold) {
+	logger.Infof("[customer-profile] 门禁通过 count=%d threshold=%d account=%d conversation=%s is_group=%t first_run=%t",
+		count, decision.Threshold, decision.Account.ID, conversationID, hub.IsGroup, run == nil)
+	if count < int64(decision.Threshold) && run != nil {
 		return nil
 	}
 

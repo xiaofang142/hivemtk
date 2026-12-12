@@ -317,6 +317,28 @@ func normalizeLeadVerdictIntentType(value string) string {
 	}
 }
 
+func leadIntentTypeLabel(intentType string) string {
+	switch strings.ToLower(strings.TrimSpace(intentType)) {
+	case leadIntentTypeInquiry:
+		return "询价"
+	case leadIntentTypeAppointment:
+		return "预约"
+	case leadIntentTypeContact:
+		return "要联系方式"
+	case leadIntentTypeDeal:
+		return "成交"
+	case leadIntentTypePurchase:
+		return "采购"
+	case leadIntentTypeSupply:
+		return "找货源"
+	case leadIntentTypeCooperate:
+		return "谈合作"
+	case leadIntentTypeConsult:
+		return "咨询"
+	}
+	return ""
+}
+
 func normalizeLeadVerdictUrgency(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "high", "urgent", "紧急", "高":
