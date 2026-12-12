@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
+import { createI18n } from 'vue-i18n'
+import zh from '@/i18n/locales/zh.json'
 import {
   mapSovRows,
   ownBrandFromRows,
-  findPrevOwnEntry
+  getSovWindowTrend
 } from '@/views/geo/sovBoardUtils'
 import { settle } from './settle-helper'
 
@@ -34,7 +36,6 @@ describe('SOV 自有品牌判定（以后端 is_own 为唯一权威）', () => {
 
     const own = rows.find((r) => r.is_own)
     const competitors = rows.filter((r) => !r.is_own)
-    // 自有 SOV 必须等于后端返回值，不能因品牌名不是 hivemtk 而变成 0
     expect(own.sov_percent).toBe(70)
     expect(competitors.map((r) => r.brand)).toEqual(['Other'])
     expect(competitors[0].sov_percent).toBe(30)
@@ -61,22 +62,30 @@ describe('SOV 自有品牌判定（以后端 is_own 为唯一权威）', () => {
     expect(ownBrandFromRows([])).toBe('')
   })
 
-  it('上一窗口基准优先 is_own，兼容老响应按当前自有品牌名匹配', () => {
-    // is_own 优先：即使 Another 品牌名不匹配当前自有品牌，也以它为准
-    const prev = [
+  it('环比只匹配同品牌与明确归属，不借用另一自有品牌或旧响应猜归属', () => {
+    const row = { brand: 'Acme', is_own: true }
+    const current = [{ ...row, sov_percent: 40 }]
+    expect(getSovWindowTrend({ current, previous: [
       { brand: 'Another', is_own: true, sov_percent: 80 },
       { brand: 'Acme', is_own: false, sov_percent: 60 }
-    ]
-    expect(findPrevOwnEntry(prev, 'Acme')).toEqual(prev[0])
+    ] }, row)).toBeNull()
+    expect(getSovWindowTrend({ current, previous: [{ brand: 'Acme', sov_percent: 60 }] }, row)).toBeNull()
+  })
 
-    // 老响应无 is_own：按当前自有品牌名精确匹配
-    const legacy = [
-      { brand: 'Acme', sov_percent: 60 },
-      { brand: 'Other', sov_percent: 80 }
-    ]
-    expect(findPrevOwnEntry(legacy, 'Acme')).toEqual(legacy[0])
-    // 自有品牌未识别时不做任何回退匹配
-    expect(findPrevOwnEntry(legacy, '')).toBeUndefined()
+  it('上一窗口同名品牌明确标记为竞品时不参与自有品牌环比', () => {
+    const row = { brand: 'Acme', is_own: true }
+    expect(getSovWindowTrend({
+      current: [{ ...row, sov_percent: 50 }],
+      previous: [{ brand: 'Acme', is_own: false, sov_percent: 90 }]
+    }, row)).toBeNull()
+  })
+
+  it('同品牌权威归属优先于同名旧行，两个窗口各自选择有归属的行', () => {
+    const row = { brand: 'Acme', is_own: true }
+    expect(getSovWindowTrend({
+      current: [{ brand: 'Acme', sov_percent: 100 }, { ...row, sov_percent: 40 }],
+      previous: [{ brand: 'Acme', sov_percent: 20 }, { ...row, sov_percent: 60 }]
+    }, row)).toBe(-20)
   })
 
   it('保留数值字段规整，并兼容后端 list/data 包装体', () => {
@@ -103,10 +112,14 @@ describe('SovBoard 组件按后端 is_own 渲染自有品牌', () => {
     api.getSOVTrend.mockResolvedValue({ previous: [] })
     api.listCompetitors.mockResolvedValue([])
   })
-  afterEach(() => wrapper?.unmount())
+  afterEach(() => {
+    wrapper?.unmount()
+    vi.restoreAllMocks()
+  })
 
   async function renderBoard() {
-    wrapper = mount(SovBoard, { global: { plugins: [ElementPlus] } })
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(SovBoard, { global: { plugins: [ElementPlus, i18n] } })
     await settle(wrapper)
   }
 
@@ -121,7 +134,6 @@ describe('SovBoard 组件按后端 is_own 渲染自有品牌', () => {
     expect(competitorRow.text()).not.toContain('OWN')
     expect(competitorRow.text()).toContain('30.00%')
 
-    // 图表自有品牌色（#409eff）只给后端 is_own=true 的行
     const option = chart.setOption.mock.calls[0][0]
     expect(option.series[0].data).toEqual([
       { value: 70, itemStyle: { color: '#409eff' } },
@@ -138,5 +150,100 @@ describe('SovBoard 组件按后端 is_own 渲染自有品牌', () => {
     expect(wrapper.text()).not.toContain('OWN')
     const option = chart.setOption.mock.calls[0][0]
     expect(option.series[0].data[0]).toEqual({ value: 100, itemStyle: { color: '#909399' } })
+  })
+
+  it('概览标题使用配置确认的白标品牌，不保留厂商标题', async () => {
+    await renderBoard()
+    const ownCard = wrapper.findAll('.el-statistic')[0]
+    expect(ownCard.text()).toContain('Acme SOV')
+    expect(ownCard.text()).not.toContain('HiveMTK')
+    expect(ownCard.find('.el-statistic__number').text()).toBe('70.00')
+  })
+
+  it('无权威自有品牌时概览用占位与品牌填写提示，不把竞品提及算成自有零值', async () => {
+    api.getSOV.mockResolvedValue([
+      { brand: 'HiveMTK', is_own: false, sov_percent: 100, mentions: 19 }
+    ])
+    await renderBoard()
+    const cards = wrapper.findAll('.el-statistic')
+    expect(cards[0].find('.el-statistic__number').text()).toBe('—')
+    expect(cards[3].find('.el-statistic__number').text()).toBe('—')
+    expect(wrapper.text()).toContain('请先填写品牌名称')
+    expect(wrapper.text()).not.toContain('HiveMTK SOV')
+    expect(wrapper.text()).not.toContain('OWN')
+  })
+
+  it('未识别自有品牌时统计占位遵守数值组件契约，不产生无效属性告警', async () => {
+    const warnings = vi.spyOn(console, 'warn')
+    api.getSOV.mockResolvedValue([])
+    await renderBoard()
+    expect(warnings.mock.calls.flat().join('\n')).not.toContain('Invalid prop: type check failed for prop "value"')
+  })
+
+  it('当前自有品牌缺失时上一窗口自有记录不得造成概览下跌', async () => {
+    api.getSOV.mockResolvedValue([])
+    api.getSOVTrend.mockResolvedValue({ previous: [{ brand: 'Acme', is_own: true, sov_percent: 80 }] })
+    await renderBoard()
+    expect(wrapper.findAll('.el-statistic')[0].text()).not.toContain('↓')
+  })
+
+  it('概览与明细环比使用同一趋势响应的两个窗口，当前零值不被最近500条统计覆盖', async () => {
+    api.getSOV.mockResolvedValue([
+      { brand: 'Acme', is_own: true, sov_percent: 75, mentions: 3 },
+      { brand: 'Other', is_own: false, sov_percent: 25, mentions: 1 }
+    ])
+    api.getSOVTrend.mockResolvedValue({
+      current: [
+        { brand: 'Acme', is_own: true, sov_percent: 0 },
+        { brand: 'Other', is_own: false, sov_percent: 100 }
+      ],
+      previous: [
+        { brand: 'Acme', is_own: true, sov_percent: 50 },
+        { brand: 'Other', is_own: false, sov_percent: 50 }
+      ]
+    })
+    await renderBoard()
+    const ownCard = wrapper.findAll('.el-statistic')[0]
+    expect(ownCard.find('.el-statistic__number').text()).toBe('75.00')
+    expect(ownCard.text()).toContain('↓50.00%')
+    const rows = wrapper.findAll('.el-table__body tr')
+    expect(rows.find(row => row.text().includes('Acme')).text()).toContain('↓ 50.00')
+    expect(rows.find(row => row.text().includes('Other')).text()).toContain('↑ 50.00')
+  })
+
+  it.each([
+    ['缺少当前窗口', undefined, [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['缺少上一窗口', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], undefined],
+    ['当前品牌缺失', [], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一品牌缺失', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], []],
+    ['当前归属未知', [{ brand: 'Acme', sov_percent: 25 }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一归属未知', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], [{ brand: 'Acme', sov_percent: 50 }]],
+    ['当前明确为竞品', [{ brand: 'Acme', is_own: false, sov_percent: 25 }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一明确为竞品', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], [{ brand: 'Acme', is_own: false, sov_percent: 50 }]],
+    ['当前另一自有品牌', [{ brand: 'Changed', is_own: true, sov_percent: 25 }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一另一自有品牌', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], [{ brand: 'Changed', is_own: true, sov_percent: 50 }]],
+    ['当前数值缺失', [{ brand: 'Acme', is_own: true }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一数值缺失', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], [{ brand: 'Acme', is_own: true }]],
+    ['当前数值为空', [{ brand: 'Acme', is_own: true, sov_percent: null }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]],
+    ['上一数值为空', [{ brand: 'Acme', is_own: true, sov_percent: 25 }], [{ brand: 'Acme', is_own: true, sov_percent: '' }]],
+    ['当前数值非法', [{ brand: 'Acme', is_own: true, sov_percent: 'invalid' }], [{ brand: 'Acme', is_own: true, sov_percent: 50 }]]
+  ])('%s时概览与明细均不制造涨跌', async (_scenario, current, previous) => {
+    api.getSOVTrend.mockResolvedValue({ current, previous })
+    await renderBoard()
+    const ownCard = wrapper.findAll('.el-statistic')[0]
+    const ownRow = wrapper.findAll('.el-table__body tr').find(row => row.text().includes('Acme'))
+    expect(ownCard.text()).not.toMatch(/[↑↓]/)
+    expect(ownRow.text()).not.toMatch(/[↑↓]/)
+  })
+
+  it('趋势窗口品牌大小写按归一名称比较并保留真实零差值', async () => {
+    api.getSOVTrend.mockResolvedValue({
+      current: [{ brand: ' acme ', is_own: true, sov_percent: '0' }],
+      previous: [{ brand: 'ACME', is_own: true, sov_percent: 0 }]
+    })
+    await renderBoard()
+    expect(wrapper.findAll('.el-statistic')[0].text()).toContain('↑0.00%')
+    const ownRow = wrapper.findAll('.el-table__body tr').find(row => row.text().includes('Acme'))
+    expect(ownRow.text()).toContain('↑ 0.00')
   })
 })

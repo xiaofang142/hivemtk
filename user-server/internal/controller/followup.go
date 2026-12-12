@@ -1,12 +1,3 @@
-// followup.go 跟进提醒控制器（五层 L2，A11）
-//
-// 背景：FollowUpService 此前只有内部装配（旅程触发器/AI 工具端口经
-// portcontract 调用），ListPending/GetDailyCalendar 等读写口零 HTTP 暴露，
-// 销售的"今日跟进"在前端没有任何入口（改进清单 A11）。本控制器补五条端点。
-//
-// 服务来自 app.JourneyFollowUpForHTTP() 借草稿竖运行时（进程内内存态），
-// 未装配为 nil ⇒ 503 而非空壳 200 —— 与 sales-workbench 同口径：没装配和
-// 没数据是两件事，混成 200+空列表会被读成"你今天没跟进"。
 package controller
 
 import (
@@ -16,29 +7,21 @@ import (
 	"time"
 
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/pkg/utils/response"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
-// FollowUpController 跟进提醒控制器
 type FollowUpController struct {
 	svc *service.FollowUpService
 }
 
-// NewFollowUpController 构造（服务由 router 从装配层借入，
-// 与 NewSalesWorkbenchController 同一形态：控制器不自己 new 服务）。
 func NewFollowUpController(svc *service.FollowUpService) *FollowUpController {
 	return &FollowUpController{svc: svc}
 }
 
-// requireOwner 取并校验 owner_id：service 层 owner_id="" 等于不过滤全员，
-// 端点又是"销售看自己的跟进"，缺参必须 400 而不是默默放大可见范围。
-//
-// 数据隔离：非管理员一律强制为自己（登录态 user_id），忽略查询参数 ——
-// 前端本来就只传自己的 id，这里把"改 URL 看别人跟进"这条路一并堵死。
-// 管理员保留原口径（必须显式给 owner_id）。
 func requireOwner(ctx *gin.Context) (string, bool) {
 	if ctx.GetString("role") != "admin" {
 		op, ok := contextOperatorID(ctx)
@@ -59,10 +42,6 @@ func requireOwner(ctx *gin.Context) (string, bool) {
 // @Summary      跟进服务未装配
 // @Tags      follow-up
 // @Router    /api/followups/today [get]
-// GetToday GET /api/followups/today?owner_id=&date=2006-01-02
-//
-// date 可选（缺省今天），格式错 400 —— 不做静默兜底，垃圾日期进读侧
-// 只会产"空日历"这种被当成没跟进的假象。
 func (c *FollowUpController) GetToday(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务未装配")
@@ -74,8 +53,6 @@ func (c *FollowUpController) GetToday(ctx *gin.Context) {
 	}
 	date := time.Now()
 	if raw := ctx.Query("date"); raw != "" {
-		// 业务时区口径：time.Parse 产出 UTC 零点、Format 跟随宿主机时区，
-		// 与 CST 会话时区下的日期分桶差 8 小时（date-bucket-tz 守卫的立项原因）
 		parsed, err := timeutil.ParseBusinessDate(raw)
 		if err != nil {
 			response.Error(ctx, http.StatusBadRequest, "date 格式非法：需为 YYYY-MM-DD")
@@ -83,7 +60,12 @@ func (c *FollowUpController) GetToday(ctx *gin.Context) {
 		}
 		date = parsed
 	}
-	list := c.svc.GetDailyCalendar(ctx.Request.Context(), owner, date)
+	list, err := c.svc.GetDailyCalendarWithError(ctx.Request.Context(), owner, date)
+	if err != nil {
+		logger.Errorf("[followup] 读取今日跟进失败: %v", err)
+		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
+		return
+	}
 	response.Success(ctx, gin.H{
 		"date": timeutil.BusinessDate(date),
 		"list": list,
@@ -93,10 +75,6 @@ func (c *FollowUpController) GetToday(ctx *gin.Context) {
 // @Summary      跟进服务未装配
 // @Tags      follow-up
 // @Router    /api/followups/pending [get]
-// GetPending GET /api/followups/pending?owner_id=&limit=50
-//
-// limit 可选（缺省 50），给了就必须 1..500：跟 service 的 limit≤0=不过滤
-// 语义对不上（那会把全员全量拉回来），所以在这里拦掉。
 func (c *FollowUpController) GetPending(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务未装配")
@@ -115,14 +93,18 @@ func (c *FollowUpController) GetPending(ctx *gin.Context) {
 		}
 		limit = n
 	}
-	list := c.svc.ListPending(ctx.Request.Context(), owner, limit)
+	list, err := c.svc.ListPendingWithError(ctx.Request.Context(), owner, limit)
+	if err != nil {
+		logger.Errorf("[followup] 读取待跟进失败: %v", err)
+		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
+		return
+	}
 	response.Success(ctx, gin.H{"list": list}, "ok")
 }
 
 // @Summary      跟进服务未装配
 // @Tags      follow-up
 // @Router    /api/followups/overdue [get]
-// GetOverdue GET /api/followups/overdue?owner_id=
 func (c *FollowUpController) GetOverdue(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务未装配")
@@ -132,12 +114,15 @@ func (c *FollowUpController) GetOverdue(ctx *gin.Context) {
 	if !ok {
 		return
 	}
-	list := c.svc.ListOverdue(ctx.Request.Context(), owner)
+	list, err := c.svc.ListOverdueWithError(ctx.Request.Context(), owner)
+	if err != nil {
+		logger.Errorf("[followup] 读取逾期跟进失败: %v", err)
+		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务暂不可用")
+		return
+	}
 	response.Success(ctx, gin.H{"list": list}, "ok")
 }
 
-// followupResults 合法跟进结果（与 service.FollowUpResultInfo 的键一一对应，
-// 缺一个都会让"能完成但旅程不推进"的半成功出现）。
 var followupResults = map[string]bool{
 	"contacted":   true,
 	"interested":  true,
@@ -148,9 +133,6 @@ var followupResults = map[string]bool{
 	"no_response": true,
 }
 
-// writeErr 把 service 写口错误翻译成 HTTP 状态码：
-// 不存在→404、已处理（状态守卫）→409、其余→500。用错误串匹配是因为
-// service 层沿用 fmt.Errorf 无哨兵错误（存量形态，本处不改其签名）。
 func writeErr(ctx *gin.Context, err error, action string) {
 	switch {
 	case strings.Contains(err.Error(), "不存在"):
@@ -165,10 +147,6 @@ func writeErr(ctx *gin.Context, err error, action string) {
 // @Summary      跟进服务未装配
 // @Tags      follow-up
 // @Router    /api/followups/{id}/complete [post]
-// Complete POST /api/followups/:id/complete  body {result, note}
-//
-// result 可选（缺省 contacted，与 service.Complete 默认一致）、非法→400；
-// 完成会推进旅程并记销售事件，因此 service 侧有"已处理"守卫，这里映射 409。
 func (c *FollowUpController) Complete(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务未装配")
@@ -183,7 +161,7 @@ func (c *FollowUpController) Complete(ctx *gin.Context) {
 		Result string `json:"result"`
 		Note   string `json:"note"`
 	}
-	_ = ctx.ShouldBindJSON(&body) // 空体合法（result 缺省 contacted）
+	_ = ctx.ShouldBindJSON(&body)
 	result := body.Result
 	if result == "" {
 		result = string(service.FollowUpResultContacted)
@@ -192,8 +170,6 @@ func (c *FollowUpController) Complete(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "result 只能是 contacted / interested / quoted / converted / rejected / lost / no_response")
 		return
 	}
-	// FA-26：写口带操作者授权——普通用户只能完成自己的待办，管理员豁免；
-	// 越权在服务层拒绝（403），跨租户 ID 一律"不存在"（404）。
 	operatorID, ok := contextOperatorID(ctx)
 	if !ok {
 		response.Error(ctx, http.StatusUnauthorized, "未登录或无权访问")
@@ -211,7 +187,6 @@ func (c *FollowUpController) Complete(ctx *gin.Context) {
 // @Summary      跟进服务未装配
 // @Tags      follow-up
 // @Router    /api/followups/{id}/cancel [post]
-// Cancel POST /api/followups/:id/cancel
 func (c *FollowUpController) Cancel(ctx *gin.Context) {
 	if c.svc == nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "跟进服务未装配")
@@ -222,7 +197,6 @@ func (c *FollowUpController) Cancel(ctx *gin.Context) {
 		response.Error(ctx, http.StatusBadRequest, "id 必须是数字跟进 ID")
 		return
 	}
-	// FA-26：取消与完成同权（操作者=负责人或管理员）。
 	operatorID, ok := contextOperatorID(ctx)
 	if !ok {
 		response.Error(ctx, http.StatusUnauthorized, "未登录或无权访问")

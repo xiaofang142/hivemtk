@@ -9,28 +9,40 @@
         <el-col :span="6">
           <el-card>
             <el-statistic
-              title="HiveMTK SOV"
-              :value="hiveMTKSov"
-              suffix="%"
+              :title="`${ownBrand || t('geoVerificationPage.brand')} SOV`"
+              :value="ownBrandSov"
+              :formatter="ownBrand ? undefined : formatUnavailableStatistic"
               :precision="2"
             >
-              <template #suffix>
+              <template
+                v-if="ownBrand"
+                #suffix
+              >
                 <span
-                  v-if="hiveMTKSovTrend !== null"
-                  :class="hiveMTKSovTrend < 0 ? 'text-red-500' : 'text-green-500'"
+                  v-if="ownBrandSovTrend !== null"
+                  :class="ownBrandSovTrend < 0 ? 'text-red-500' : 'text-green-500'"
                   style="font-size:12px;margin-left:4px"
                 >
-                  {{ hiveMTKSovTrend >= 0 ? '↑' : '↓' }}{{ Math.abs(hiveMTKSovTrend).toFixed(2) }}%
+                  {{ ownBrandSovTrend >= 0 ? '↑' : '↓' }}{{ Math.abs(ownBrandSovTrend).toFixed(2) }}%
                 </span>
                 <span
                   v-else
                   class="text-gray-400"
                   style="font-size:12px;margin-left:4px"
-                >首期</span>
+                >—</span>
               </template>
             </el-statistic>
-            <div class="text-xs text-gray-400 mt-1">
+            <div
+              v-if="ownBrand"
+              class="text-xs text-gray-400 mt-1"
+            >
               较上一 {{ trendDays }} 天窗口
+            </div>
+            <div
+              v-else
+              class="text-xs text-gray-400 mt-1"
+            >
+              {{ t('geoVerificationPage.fillBrandFirst') }}
             </div>
           </el-card>
         </el-col>
@@ -57,13 +69,13 @@
           <el-card>
             <el-statistic
               title="品牌提及次数"
-              :value="hiveMTKMentions"
+              :value="ownBrandMentions"
+              :formatter="ownBrand ? undefined : formatUnavailableStatistic"
             />
           </el-card>
         </el-col>
       </el-row>
 
-      <!-- 竞品覆盖缺口提示 -->
       <el-alert
         v-if="uncoveredCompetitors.length"
         type="warning"
@@ -208,55 +220,38 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick, onBeforeUnmount } from 'vue'
-import * as _echarts from 'echarts'
+import { useI18n } from 'vue-i18n'
 import { safeInit } from '@/utils/echarts'
 import { getSOV, getSOVTrend, listCompetitors } from '@/api/geoProbe.js'
 import ProbeModeBanner from './ProbeModeBanner.vue'
-import { mapSovRows, ownBrandFromRows, findPrevOwnEntry } from './sovBoardUtils'
+import { mapSovRows, ownBrandFromRows, getSovWindowTrend } from './sovBoardUtils'
 
 const trendDays = 30
+const { t } = useI18n()
 
 const loading = ref(false)
 const sovData = ref([])
 const configuredCompetitors = ref([])
-const prevWindowSov = ref(null) // 上一窗口自有品牌 SOV（null = 无基准）
-const prevSovList = ref([]) // 上一窗口各品牌 SOV（行级环比用）
+const sovTrend = ref(null)
 const barChartRef = ref(null)
 let chartInstance = null
 
-// 自有品牌以后端 is_own 为唯一权威；未识别返回空串，不回退 'HiveMTK'。
 const ownBrand = computed(() => ownBrandFromRows(sovData.value))
 
-// 以下变量名保留（模板引用），含义为「自有品牌条目」，不再是 HiveMTK 专属。
-const hiveMTKEntry = computed(() => sovData.value.find(r => r.is_own))
-const hiveMTKSov = computed(() => hiveMTKEntry.value?.sov_percent || 0)
-const hiveMTKMentions = computed(() => hiveMTKEntry.value?.mentions || 0)
+const ownBrandEntry = computed(() => sovData.value.find(r => r.is_own))
+const ownBrandSov = computed(() => ownBrandEntry.value?.sov_percent || 0)
+const ownBrandMentions = computed(() => ownBrandEntry.value?.mentions || 0)
+const formatUnavailableStatistic = () => '—'
 
-// SOV 环比：当前窗口 SOV − 上一窗口 SOV（来自 /geo/sov/trend）。
-// 每行竞品的环比：上一窗口有该品牌才可比，否则显示"—"。
-const prevSovByBrand = computed(() => {
-  const m = new Map()
-  for (const e of prevSovList.value) m.set((e.brand || '').toLowerCase(), Number(e.sov_percent || 0))
-  return m
-})
-const rowTrend = (row) => {
-  const key = (row.brand || '').toLowerCase()
-  if (!prevSovByBrand.value.has(key)) return null
-  return Number((row.sov_percent - prevSovByBrand.value.get(key)).toFixed(2))
-}
+const rowTrend = (row) => getSovWindowTrend(sovTrend.value, row)
 
-// 自有品牌环比（概览卡用）：上一窗口没有自有品牌数据则视为无基准（null），不显示误导性涨跌
-const hiveMTKSovTrend = computed(() => {
-  if (prevWindowSov.value === null) return null
-  return Number((hiveMTKSov.value - prevWindowSov.value).toFixed(2))
-})
+const ownBrandSovTrend = computed(() => ownBrandEntry.value ? rowTrend(ownBrandEntry.value) : null)
 
 const summary = computed(() => ({
   competitor_count: Math.max(0, sovData.value.filter(r => !r.is_own).length),
   total_mentions: sovData.value.reduce((s, r) => s + r.mentions, 0)
 }))
 
-// 竞品覆盖缺口：geo_competitors 配置了但探针记录中没出现的竞品
 const uncoveredCompetitors = computed(() => {
   const seen = new Set(sovData.value.map((r) => (r.brand || '').toLowerCase()))
   const own = (ownBrand.value || '').toLowerCase()
@@ -307,7 +302,6 @@ const load = async () => {
   try {
     const results = await Promise.allSettled([getSOV(), getSOVTrend(trendDays), listCompetitors()])
 
-    // 竞品配置（覆盖缺口对比用）
     if (results[2].status === 'fulfilled') {
       const compRes = results[2].value
       const compList = Array.isArray(compRes) ? compRes : (compRes?.list || compRes?.data || [])
@@ -316,31 +310,19 @@ const load = async () => {
         .filter(Boolean)
     }
 
-    // 主 SOV 数据：以后端 is_own 为唯一权威，mapSovRows 原样保留该判定；
-    // 老版本响应缺 is_own 时降级为 false，不按品牌名猜测。
     if (results[0].status === 'fulfilled') {
       sovData.value = mapSovRows(results[0].value)
     } else {
       sovData.value = []
     }
 
-    // 上一窗口各品牌 SOV（行级环比基准 + 自有品牌环比基准）
-    if (results[1].status === 'fulfilled') {
-      const t = results[1].value || {}
-      const prev = Array.isArray(t.previous) ? t.previous : []
-      prevSovList.value = prev
-      // 优先 is_own；老响应无该字段时按当前自有品牌名精确匹配
-      const ownEntry = findPrevOwnEntry(prev, ownBrand.value)
-      prevWindowSov.value = ownEntry ? Number(ownEntry.sov_percent || 0) : null
-    } else {
-      prevSovList.value = []
-      prevWindowSov.value = null
-    }
+    sovTrend.value = results[1].status === 'fulfilled' ? results[1].value : null
 
     await nextTick()
     renderBarChart()
   } catch  {
     sovData.value = []
+    sovTrend.value = null
   } finally {
     loading.value = false
   }
