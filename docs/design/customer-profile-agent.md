@@ -72,7 +72,7 @@
 4. 会话键：群聊用 `group_id`，单聊用 `conversation_id`；读取游标。
 5. `MessageHubRepository.CountConversationSince` 统计游标之后的消息数；小于阈值直接返回（不调 LLM）。
 6. 解析客户：`leadMiningUnifiedIDFor(platform, account_id, sender_id)` → `GetByUnifiedID`；不存在则按渠道身份字段创建。群聊画像对象始终是当前发言人，群只作为语境。
-7. 读取���近 80 条双向历史；拼装画像提示词。
+7. 读取当前会话最近 80 条双向历史消息，并据此拼装画像提示词。
 8. `llm.Dispatcher.DispatchStructured` 输出：
    `{ "tags": [{"tag": "...", "category": "behavioral", "confidence": 0.8}], "summary": "..." }`
 9. 标签清洗：去空白与 `#` 前缀、长度 2–20、拒绝纯数字/标点/换行、拒绝泛词黑名单、拒绝与客户名或发言者名相同；分类限定在 demographic/behavioral/transactional/psychographic。

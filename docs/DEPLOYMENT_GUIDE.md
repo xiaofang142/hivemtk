@@ -301,6 +301,19 @@ curl http://127.0.0.1:8208/v1/models    # Embedding 服务模型清单
 | `SSO_ALLOW_INSECURE_HTTP` | 关 | 允许回环地址上的 `http://` IdP 端点，供本地 Keycloak 或测试服务器使用（`internal/pkg/sso/urlguard.go`，接受 `1/true/yes/on`）。私网、链路本地和元数据地址在任何模式下都拒绝，主机名在建立连接时重新校验。**生产环境不得设置** |
 | `WEB_CHAT_AI_TIMEOUT_SECONDS` | `90` | 访客网页聊天等待 AI 回复的上限秒数（`internal/service/chat_visitor.go`）。只接受 30–300 的整数；非整数或超出范围时使用 90，不会截到边界值。超时后取消本次生成，访客收到空回复（`ai_replied=false`） |
 
+#### 画像与线索服务的进程级配置
+
+以下键由 `user-server` 服务直接读取环境变量，作用于当前进程服务的全部租户，不是租户参数。由部署环境注入，修改后重启服务；多实例需逐实例保持一致。它们不包含凭证，也不会绕过租户隔离、账号启用状态或智能体绑定。模型调用仍使用已配置的 LLM 路由，调整这些键不改变推理服务地址与数据出域策略。
+
+| 变量 | 类型、默认与解析 | 用途、作用范围与限制 |
+|---|---|---|
+| `CUSTOMER_PROFILE_DISABLED` | 字符串停机开关，默认未设置；**仅原样 `1` 停机**，`true` 或带空格的值均不生效 | 在画像服务构造时读取，设为 `1` 不启动画像 worker，停止该进程的异步画像处理；消息入库与自动回复不由此键控制。恢复需移除该值并重启；它不负责删除已有客户、标签或画像运行记录。读取点：[画像服务构造](../user-server/internal/service/customer_profile.go)。 |
+| `LEAD_MINING_DISABLED` | 字符串停机开关，默认关闭；去首尾空白、转小写后，`1` / `true` 停机，其余值不启用停机 | 线索服务构造时据此停止 worker 和 recovery 扫描；入站处理也读取该键，停机时不给新消息标记 `analysis_eligible`，消息仍可落库，已有 pending/frozen 周期保留。恢复处理需撤销停机配置并重启；恢复后会继续消化已有收据，应核对模型吞吐与积压。读取点：[线索服务](../user-server/internal/service/lead_mining.go) · [入站分析资格](../user-server/internal/service/inbox_ingress_persist.go)。 |
+| `LEAD_TWO_LAYER_PIPELINE` | 字符串布尔开关，默认开启；去首尾空白、转小写后，仅 `0` / `false` / `off` / `no` 关闭，其他值（含空值和拼写错误）均开启 | 在线索服务构造时选定处理路径：开启使用 L1 召回、L2 判定与确定性评分，关闭走旧判定路径。只控制该进程的线索周期分析；切换需重启并核对判定差异，不能把关闭两层流水线当作停止线索服务。读取点：[开关解析](../user-server/internal/service/lead_two_layer.go) · [服务构造](../user-server/internal/service/lead_mining.go) · [周期选路](../user-server/internal/service/lead_analysis_cycle.go)。 |
+| `LEAD_RECALL_FALLBACK` | 字符串布尔开关，默认开启；去首尾空白、转小写后，仅 `0` / `false` / `off` / `no` 关闭，其他值均开启 | 两层流水线 L1 未召回时，允许规则未配关键词，或客户消息含疑问、意向、联系方式、价格等信号的分片进入后续判定。关闭后未召回分片直接判非线索，可能降低召回；开启可能增加模型调用量，**不代表直接确认或自动触达客户**。在分片判定时读取，只对两层流水线生效。读取点：[兜底资格](../user-server/internal/service/lead_two_layer.go) · [分片判定](../user-server/internal/service/lead_two_layer_pipeline.go)。 |
+| `LEAD_CONTEXT_WINDOW_ROUNDS` | 十进制正整数，默认 `12` 轮；空、非整数或非正数用默认值，大于 `50` 截为 `50` | 两层流水线建立周期策略时读取，写入冻结策略的 `WindowRounds`；调整不会重写已有周期的冻结策略。只控制线索周期上下文轮数，不改变消息触发阈值；扩大窗口会增加上下文读取与推理负载，仍受分片和总预算限制。读取点：[轮数解析](../user-server/internal/service/lead_two_layer.go) · [周期策略](../user-server/internal/service/lead_analysis_cycle.go)。 |
+| `LEAD_REACT_TIMEOUT_MS` | 十进制正整数，单位毫秒，默认 `90000`；空、非整数或非正数用默认值，有效正值按 `5000`–`110000` 毫秒限制 | 每次线索 ReAct 只读取证循环开始时读取，最多 3 轮共享总预算，父 context 可以更早取消；不是单次模型请求的独立超时，也不延长周期租约。过短会产生 `timeout` 降级并阻止不完整判定完成，调大需核对上游模型延迟和周期处理时间。读取点：[ReAct 预算与循环](../user-server/internal/service/lead_react.go)。 |
+
 > **换掉"已经装好的那台"的超管口令，不能靠重跑 bootstrap。** `SEED_PASSWORD=… bash scripts/bootstrap.sh`
 > 只在**新装 / 库里还没有 admin 行**时决定口令；存量实例上它三重失效：`system_users` 上有 v3_36.0 装的两把守卫触发器
 > （`trg_guard_initial_admin_password` 拒绝对 id=1 的 `password` 做任何 UPDATE，`trg_guard_initial_admin_delete` 拒删 id=1，

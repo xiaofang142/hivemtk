@@ -55,7 +55,7 @@
 |------|---------|--------|------|------|--------|
 | **管理端 Web** | `user-web/src/` | Vue3 + ElementPlus，9 语言（ar/de/en/es/fr/ja/pt/ru/zh） | **8211** | 全部功能的操作入口；菜单树由后端按角色下发，前端不静态过滤 | 运营 / 座席 / 管理员 |
 | **API 服务** | `user-server/` | Go + Gin + GORM，五层架构，HTTP + WebSocket 同端口 | **8204** | 所有业务逻辑：入站编排、AI 引擎、渠道对接、RAG、LTC | 管理端、扩展、Widget 的后端 |
-| **HiveBridge 扩展** | `hivemtk-bridge/` | Chrome MV3 + 纯 JS，esbuild 逐入口 IIFE | —（装浏览器） | 把无开放私信 API 的社媒网页消息桥接进 user-server | 装在运营自己的 Chrome 里 |
+| **HiveBridge 扩展** | `../hivemtk-bridge/`（相邻独立私有仓） | Chrome MV3 + 纯 JS，esbuild 逐入口 IIFE | —（装浏览器） | 把无开放私信 API 的社媒网页消息桥接进 user-server | 装在运营自己的 Chrome 里 |
 | **客服 Widget** | `embed-sdk/` | 独立前端工程，一行 script 嵌入 | 随 user-server `/embed/` | 企业官网右下角客服浮标，访客直连 AI / 转人工 | 企业官网访客 |
 | **本地推理栈** | llama.cpp 三件套 | LLM :8207 / Embedding :8208 / Rerank :8209，OpenAI 兼容 | 8207–8209 | 对话推理 / 向量化（bge-m3 1024 维）/ 重排 | 被 user-server 调用 |
 
@@ -749,7 +749,7 @@ flowchart LR
 
 ## 5. HiveBridge 浏览器扩展详细指南
 
-架构与协议全文见 [`hivemtk-bridge/bridge.md`](../../hivemtk-bridge/bridge.md)（gateway / outbox / outbox ack 三通道）。
+架构与协议见本仓[消息总线与四链路](../architecture/MESSAGE_BUS.md#22-bridge-扩展)（gateway / outbox / outbox ack 三通道），开发约束见[前端编码规范](../standards/FRONTEND-CODING-STANDARDS.md)。扩展源码位于相邻独立私有仓 `../hivemtk-bridge/`，其专用协议文档为 `../hivemtk-bridge/bridge.md`；以下构建命令从产品仓根目录执行。
 
 ### 5.1 它解决什么问题
 
@@ -760,7 +760,7 @@ TikTok 等海外渠道
 ### 5.2 安装步骤（一次性）
 
 ```bash
-cd hivemtk-bridge
+cd ../hivemtk-bridge
 npm install
 npm run build        # 产物在 dist/（esbuild 逐入口 IIFE）
 ```
