@@ -288,6 +288,28 @@ func agentIDFromCtx(req *SalesRequest) uint {
 
 type SalesResponse = dto.SalesResponse
 
+func (e *SalesEngine) matchScriptForReply(ctx context.Context, config *SalesEngineConfig, intent *dto.RecognizeResult) (*ScriptTemplate, dto.SalesStepLog) {
+	step := dto.SalesStepLog{Step: "5.5_match_script", Status: "skip"}
+	if !config.EnableScriptMatch {
+		step.Detail = "enable_script_match=false"
+		return nil, step
+	}
+	started := time.Now()
+	script, err := e.matchScript(ctx, intent)
+	step.LatencyMs = ms(started)
+	if err != nil {
+		step.Status = "fail"
+		step.Error = err.Error()
+		return nil, step
+	}
+	if script != nil {
+		step.Status = "ok"
+		step.Detail = fmt.Sprintf("script_id=%s rate=%.2f", script.ID, script.MatchRate)
+		step.Extra = map[string]any{"script_id": script.ID, "objection_category": intent.IntentType}
+	}
+	return script, step
+}
+
 // salesEngineHandleFault 引擎故障注入接缝（仅测试装配；生产恒 nil，行为零差异）。
 // CS-02 引擎降级链用例（cs02_degraded_caliber_and_engine_fault_test.go）用它让
 // Handle 入口直接失败，从而真实驱动编排器的 L1 备用 Handle 重试 → L2 RuleEngine
@@ -460,24 +482,8 @@ func (e *SalesEngine) Handle(ctx context.Context, req *SalesRequest) (*SalesResp
 	}
 	resp.RAGChunks = ragChunks
 
-	stepStart = time.Now()
-	script, err := e.matchScript(ctx, intentResult)
-	if err != nil {
-		resp.Steps = append(resp.Steps, dto.SalesStepLog{
-			Step: "5.5_match_script", Status: "fail", Error: err.Error(),
-		})
-	} else if script != nil {
-		resp.Steps = append(resp.Steps, dto.SalesStepLog{
-			Step: "5.5_match_script", Status: "ok", LatencyMs: ms(stepStart),
-			Detail: fmt.Sprintf("script_id=%s rate=%.2f", script.ID, script.MatchRate),
-
-			Extra: map[string]any{"script_id": script.ID, "objection_category": intentResult.IntentType},
-		})
-	} else {
-		resp.Steps = append(resp.Steps, dto.SalesStepLog{
-			Step: "5.5_match_script", Status: "skip", LatencyMs: ms(stepStart),
-		})
-	}
+	script, scriptStep := e.matchScriptForReply(ctx, req.Config, intentResult)
+	resp.Steps = append(resp.Steps, scriptStep)
 	resp.ScriptTemplate = script
 
 	stepStart = time.Now()

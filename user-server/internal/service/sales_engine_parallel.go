@@ -260,23 +260,9 @@ func (e *SalesEngine) runPhase1Serial(ctx context.Context, req *SalesRequest, re
 		})
 	}
 
-	stepStart = time.Now()
-	scriptTpl, err := e.matchScript(ctx, intent)
-	if err != nil {
-		resp.Steps = append(resp.Steps, dto.SalesStepLog{
-			Step: "5.5_match_script", Status: "fail", Error: err.Error(),
-		})
-	} else {
-		stepLog := dto.SalesStepLog{
-			Step: "5.5_match_script", Status: "ok", LatencyMs: ms(stepStart),
-		}
-		if scriptTpl != nil {
-
-			stepLog.Extra = map[string]any{"script_id": scriptTpl.ID, "objection_category": intent.IntentType}
-			resp.ScriptTemplate = scriptTpl
-		}
-		resp.Steps = append(resp.Steps, stepLog)
-	}
+	script, scriptStep := e.matchScriptForReply(ctx, req.Config, intent)
+	resp.Steps = append(resp.Steps, scriptStep)
+	resp.ScriptTemplate = script
 
 	stepStart = time.Now()
 	if e.playbook != nil {
@@ -287,7 +273,7 @@ func (e *SalesEngine) runPhase1Serial(ctx context.Context, req *SalesRequest, re
 	}
 
 	stepStart = time.Now()
-	reply, dispatchResult, cards, err := e.generateCandidate(ctx, req, intent, memCtx, sopAgent, stage, phase0.ragChunks, nil, customer)
+	reply, dispatchResult, cards, err := e.generateCandidate(ctx, req, intent, memCtx, sopAgent, stage, phase0.ragChunks, script, customer)
 	if err != nil {
 		resp.Steps = append(resp.Steps, dto.SalesStepLog{
 			Step: "6_generate_candidate", Status: "fail", Error: err.Error(),
