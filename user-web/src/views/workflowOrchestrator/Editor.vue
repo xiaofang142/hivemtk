@@ -11,7 +11,8 @@
           <span>{{ $t('流程定义') }}</span>
           <div class="header-actions">
             <el-select
-              v-model="currentVersion"
+              :model-value="currentVersion?.id"
+              :disabled="saving"
               style="width: 140px"
               :placeholder="$t('选择版本')"
               @change="onVersionChange"
@@ -20,30 +21,39 @@
                 v-for="v in versions"
                 :key="v.id"
                 :label="`${v.version}v - ${statusText(v.status)}`"
-                :value="v"
+                :value="v.id"
               />
             </el-select>
             <el-button
               v-if="currentVersion && currentVersion.status === 'draft'"
               type="success"
+              :disabled="saving"
               @click="publishCurrent"
             >
               {{ $t('发布此版本') }}
             </el-button>
             <el-button
               type="primary"
+              :disabled="saving || currentVersion?.status !== 'draft'"
               @click="save"
             >
               {{ $t('保存') }}
             </el-button>
-            <el-button @click="saveAsNew">
+            <el-button
+              :disabled="saving || !currentVersion"
+              @click="saveAsNew"
+            >
               {{ $t('保存为新版本') }}
             </el-button>
           </div>
         </div>
       </template>
 
-      <div class="editor-body">
+      <div
+        v-if="currentVersion"
+        class="editor-body"
+        :inert="saving"
+      >
         <div class="palette">
           <h4>{{ $t('节点类型') }}</h4>
           <div
@@ -261,16 +271,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch as _watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Lightning, Operation, Share, ForkSpoon, VideoPlay } from '@element-plus/icons-vue'
 import { workflowOrchestratorApi } from '@/api/workflowOrchestrator.js'
-// FA-WF-09：普通保存与另存共用同一确定性序列化函数（config_text → config）
 import { buildPayloadDefinition } from '../../utils/workflowDefinition.js'
 import { isConfirmCancel, actionErrorMessage } from '../../utils/workflowAction.js'
 
 const route = useRoute()
+const router = useRouter()
 const workflowId = computed(() => route.params.workflow_id || '')
 
 const nodeTypes = [
@@ -287,6 +297,7 @@ const selectedNodeIdx = ref(-1)
 
 const versions = ref([])
 const currentVersion = ref(null)
+const saving = ref(false)
 const definition = reactive({ nodes: [], edges: [] })
 
 const NODE_W = 140;
@@ -322,6 +333,28 @@ const edges = computed({
 })
 
 const definitionJson = computed(() => JSON.stringify(definition, null, 2))
+const savedCanvas = ref(definitionJson.value)
+const hasChanges = computed(() => savedCanvas.value !== definitionJson.value)
+
+const confirmDiscard = async () => {
+  if (saving.value) return false
+  if (!hasChanges.value) return true
+  try {
+    await ElMessageBox.confirm('画布有未保存的修改，确认放弃？', '放弃修改', { type: 'warning' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const warnBeforeUnload = (event) => {
+  if (!hasChanges.value && !saving.value) return
+  event.preventDefault()
+  event.returnValue = true
+}
+
+onBeforeRouteLeave(confirmDiscard)
+onBeforeRouteUpdate(confirmDiscard)
 
 const edgePaths = computed(() => {
   return definition.edges.map((edge) => {
@@ -355,7 +388,7 @@ const onPointerDown = (idx, ev) => {
   const canvasTop = canvasRect ? canvasRect.top : 0
   dragging.offsetX = ev.clientX - canvasLeft - (node.x || 0);
   dragging.offsetY = ev.clientY - canvasTop - (node.y || 0)
-  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { return }
 };
 
 const onPointerMove = (ev) => {
@@ -380,14 +413,18 @@ const onPointerMove = (ev) => {
   }
 }
 
+const releasePointer = (target, pointerId) => {
+  try { target?.releasePointerCapture?.(pointerId) } catch { return }
+}
+
 const onPointerUp = (ev) => {
   if (dragging.active) {
-    try { ev.target?.releasePointerCapture?.(dragging.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+    releasePointer(ev.target, dragging.pointerId)
     dragging.active = false
     dragging.idx = -1
   }
   if (linking.active) {
-    try { ev.target?.releasePointerCapture?.(linking.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+    releasePointer(ev.target, linking.pointerId)
     const targetIdx = linking.hoverTargetIdx;
     if (targetIdx >= 0 && targetIdx !== linking.sourceIdx) {
       const sourceId = linking.sourceId
@@ -414,6 +451,7 @@ const onPointerUp = (ev) => {
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', warnBeforeUnload)
   dragging.active = false
   linking.active = false
 })
@@ -428,7 +466,7 @@ const onLinkStart = (idx, ev) => {
   const canvasRect = canvasBodyRef.value?.getBoundingClientRect()
   linking.curX = ev.clientX - (canvasRect?.left || 0)
   linking.curY = ev.clientY - (canvasRect?.top || 0)
-  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  try { ev.target.setPointerCapture?.(ev.pointerId) } catch { return }
 };
 
 const onNodeEnter = (idx) => {
@@ -471,7 +509,7 @@ const editEdgeLabel = async (idx) => {
       inputValidator: () => true
     })
     edge.label = (value || '').trim()
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch { return }
 }
 
 let idCounter = 1;
@@ -508,7 +546,7 @@ const clearAll = async () => {
     definition.nodes = []
     definition.edges = []
     selectedNodeIdx.value = -1
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch { return }
 }
 
 const autoLayout = () => {
@@ -568,25 +606,20 @@ const autoLayout = () => {
 const loadVersions = async () => {
   try {
     const result = await workflowOrchestratorApi.listVersions(workflowId.value)
-    versions.value = Array.isArray(result)
-      ? result
-      : (Array.isArray(result?.list) ? result.list
-        : (Array.isArray(result?.data) ? result.data : []));
-    if (versions.value.length > 0) {
-      // 优先打开有内容的版本：草稿可能是「另存为空」留下的空壳（definition.nodes
-      // 为空），直接选中它会让画布空无一物，接着「保存为新版本」又把空定义写成
-      // 新版本，看起来像「一保存就把节点弄丢了」。按「已激活 → 有节点 → 最新」排序。
-      const nodeCount = (v) => ((v.definition && Array.isArray(v.definition.nodes)) ? v.definition.nodes.length : 0)
-      const sorted = [...versions.value].sort((a, b) => {
-        const activeDiff = (b.status === 'active' ? 1 : 0) - (a.status === 'active' ? 1 : 0)
-        if (activeDiff) return activeDiff
-        const nodeDiff = nodeCount(b) - nodeCount(a)
-        if (nodeDiff) return nodeDiff
-        return (b.version || 0) - (a.version || 0)
-      })
-      currentVersion.value = sorted[0]
-      loadDefinition()
+    const records = result?.data ?? result
+    versions.value = Array.isArray(records) ? records : (Array.isArray(records?.list) ? records.list : [])
+    const requestedId = route.query.version_id
+    if (requestedId !== undefined) {
+      currentVersion.value = versions.value.find(version => String(version.id) === requestedId)
+    } else {
+      currentVersion.value = versions.value.find(version => version.definition?.nodes?.length) || versions.value[0]
     }
+    if (!currentVersion.value) {
+      ElMessage.error('工作流版本不存在，请重新选择')
+      return
+    }
+    loadDefinition()
+    savedCanvas.value = definitionJson.value
   } catch (e) {
     ElMessage.error('加载版本失败: ' + (e?.message || ''))
   }
@@ -603,7 +636,6 @@ const loadDefinition = () => {
     try {
       configText = Object.keys(cfg).length ? JSON.stringify(cfg) : (n.config_text || '')
     } catch {
-      // 序列化失败时回退到原始 config_text
       configText = n.config_text || ''
     }
     return {
@@ -620,8 +652,8 @@ const loadDefinition = () => {
   }))
 }
 
-const onVersionChange = () => {
-  loadDefinition()
+const onVersionChange = (id) => {
+  return router.replace({ query: { ...route.query, version_id: String(id) } })
 }
 
 const statusText = (s) => ({ draft: '草稿', published: '已发布', archived: '已归档' }[s] || s)
@@ -645,85 +677,110 @@ const validateDefinition = () => {
   return ''
 };
 
-const save = async () => {
-  if (!currentVersion.value) {
-    ElMessage.warning('没有版本可保存')
-    return
-  }
+const serializeCanvas = () => {
   const err = validateDefinition()
-  if (err) {
-    ElMessage.error(err)
-    return
-  }
-  let payloadDefinition
-  try {
-    payloadDefinition = buildPayloadDefinition(definition)
-  } catch (e) {
-    ElMessage.error(e?.message || '配置序列化失败')
-    return
-  }
-  try {
-    await workflowOrchestratorApi.updateVersion(currentVersion.value.id, {
-      name: currentVersion.value.name,
-      description: currentVersion.value.description,
-      definition: payloadDefinition
-    })
-    ElMessage.success('保存成功')
-    loadVersions()
-  } catch (e) {
-    ElMessage.error('保存失败: ' + (e?.message || ''))
+  if (err) throw new Error(err)
+  return buildPayloadDefinition(definition)
+}
+
+const checkDraft = async (version, expectedRevision) => {
+  const result = await workflowOrchestratorApi.getVersion(version.id)
+  const latest = result?.data ?? result
+  if (latest?.id !== version.id || latest.status !== 'draft' || latest.revision !== expectedRevision) {
+    throw new Error('草稿已变更，请另存当前修改或重新加载版本')
   }
 }
 
-const saveAsNew = async () => {
-  const err = validateDefinition()
-  if (err) {
-    ElMessage.error(err)
-    return
-  }
-  // FA-WF-09：另存同样经确定性序列化，确保 config_text → config，失败不显示成功
-  let payloadDefinition
+const saveDraft = async (publish) => {
+  const version = currentVersion.value
+  if (saving.value || version?.status !== 'draft') return
+  saving.value = true
+  const canvas = definitionJson.value
+  let publishing = false
   try {
-    payloadDefinition = buildPayloadDefinition(definition)
+    const payloadDefinition = serializeCanvas()
+    if (publish) {
+      const action = hasChanges.value ? '保存修改并发布' : '发布'
+      try {
+        await ElMessageBox.confirm(`确认${action}版本 ${version.version}v？`, '发布确认', { type: 'warning' })
+      } catch (e) {
+        if (isConfirmCancel(e)) return
+        throw e
+      }
+    }
+    await checkDraft(version, version.revision)
+    if (canvas !== definitionJson.value) throw new Error('画布已变更，请重新确认')
+    if (!publish || hasChanges.value) {
+      await workflowOrchestratorApi.updateVersion(version.id, {
+        name: version.name,
+        description: version.description,
+        changelog: version.changelog,
+        definition: payloadDefinition
+      })
+      version.revision++
+      if (publish) await checkDraft(version, version.revision)
+      savedCanvas.value = canvas
+    }
+    if (!publish) {
+      ElMessage.success('保存成功')
+      return
+    }
+    if (hasChanges.value) throw new Error('画布已变更，请重新确认')
+    publishing = true
+    await workflowOrchestratorApi.publishVersion(version.id)
+    version.status = 'published'
+    ElMessage.success('发布成功')
   } catch (e) {
-    ElMessage.error(e?.message || '配置序列化失败')
-    return
+    ElMessage.error(actionErrorMessage(publish ? '发布' : '保存', e))
+    if (publishing) {
+      try {
+        const result = await workflowOrchestratorApi.getVersion(version.id)
+        const latest = result?.data ?? result
+        version.status = latest.status
+        if (version.revision !== latest.revision) savedCanvas.value = null
+      } catch (readError) {
+        ElMessage.error(actionErrorMessage('核对发布状态', readError))
+      }
+    }
+  } finally {
+    saving.value = false
   }
-  // 空画布另存会把「节点丢失」固化成一个新版本：先拦住，避免成功提示掩盖问题。
-  if (!Array.isArray(payloadDefinition.nodes) || payloadDefinition.nodes.length === 0) {
-    ElMessage.error('画布为空，无法另存为新版本；请先添加节点')
-    return
-  }
+}
+
+const save = () => saveDraft(false)
+const publishCurrent = () => saveDraft(true)
+
+const saveAsNew = async () => {
+  if (saving.value || !currentVersion.value) return
+  saving.value = true
+  const canvas = definitionJson.value
+  let created
   try {
-    const _result = await workflowOrchestratorApi.createVersion({
+    const payloadDefinition = serializeCanvas()
+    if (!payloadDefinition.nodes.length) throw new Error('画布为空，无法另存为新版本；请先添加节点')
+    const result = await workflowOrchestratorApi.createVersion({
       workflow_id: workflowId.value,
       name: `${workflowId.value}_v${versions.value.length + 1}`,
       description: currentVersion.value?.description || '',
       definition: payloadDefinition
     })
+    created = result?.data ?? result
+    if (!created?.id) throw new Error('未返回新版本 ID，请刷新列表核对')
+    savedCanvas.value = canvas
     ElMessage.success('新版本创建成功')
-    loadVersions()
   } catch (e) {
     ElMessage.error('创建失败: ' + (e?.message || ''))
+    return
+  } finally {
+    saving.value = false
   }
+  await onVersionChange(created.id)
 }
 
-const publishCurrent = async () => {
-  if (!currentVersion.value) return
-  try {
-    await ElMessageBox.confirm('确认发布此版本？', '发布确认', { type: 'warning' })
-    await workflowOrchestratorApi.publishVersion(currentVersion.value.id)
-    ElMessage.success('发布成功')
-    loadVersions()
-  } catch (e) {
-    // FA-WF-11：用户取消安静返回；API/网络失败显式报错并回读版本列表。
-    if (isConfirmCancel(e)) return
-    ElMessage.error(actionErrorMessage('发布', e))
-    loadVersions()
-  }
-}
-
-onMounted(loadVersions)
+onMounted(() => {
+  window.addEventListener('beforeunload', warnBeforeUnload)
+  loadVersions()
+})
 </script>
 
 <style scoped>

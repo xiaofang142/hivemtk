@@ -52,12 +52,13 @@
         <el-col :span="6">
           <el-card>
             <div class="overview-item">
-              <span class="label">{{ $t('节点进度') }}</span>
+              <span class="label">{{ $t('节点进度') }}（已结束记录 / 全部记录）</span>
               <span class="value">
                 {{ completedCount }} / {{ nodeExecutions.length }}
               </span>
             </div>
             <el-progress
+              v-if="nodeExecutions.length"
               :percentage="progressPercent"
               :status="progressStatus"
               :stroke-width="8"
@@ -119,7 +120,7 @@
             v-for="(node, idx) in nodeExecutions"
             :key="node.id || idx"
             :timestamp="formatTime(node.started_at)"
-            :color="timelineColor(node.status)"
+            :type="statusType(node.status)"
             placement="top"
           >
             <div class="node-item">
@@ -133,18 +134,18 @@
                 <span class="node-name">{{ node.node_id || `节点 ${idx + 1}` }}</span>
                 <span class="node-type">{{ node.node_type }}</span>
                 <span
-                  v-if="node.duration_ms"
+                  v-if="node.duration_ms != null && (node.duration_ms || isFinished(node))"
                   class="node-duration"
                 >
                   {{ node.duration_ms }}ms
                 </span>
               </div>
               <div
-                v-if="node.error_message"
+                v-if="node.error || node.error_message"
                 class="node-error"
               >
                 <el-icon><WarningFilled /></el-icon>
-                {{ node.error_message }}
+                {{ node.error || node.error_message }}
               </div>
               <div
                 v-if="node.output_data"
@@ -180,9 +181,8 @@ const loading = ref(false)
 const execution = ref({})
 const nodeExecutions = ref([])
 
-const completedCount = computed(() =>
-  nodeExecutions.value.filter(n => ['completed', 'failed', 'terminated'].includes(n.status)).length
-)
+const isFinished = node => ['completed', 'failed', 'skipped', 'terminated'].includes(node.status)
+const completedCount = computed(() => nodeExecutions.value.filter(isFinished).length)
 const progressPercent = computed(() => {
   if (nodeExecutions.value.length === 0) return 0
   return Math.round((completedCount.value / nodeExecutions.value.length) * 100)
@@ -223,7 +223,8 @@ const loadData = async () => {
       workflowOrchestratorApi.getNodeExecutions(executionId.value)
     ])
     execution.value = execResult?.data || execResult || {}
-    nodeExecutions.value = nodesResult?.data || nodesResult?.list || []
+    const records = nodesResult?.data ?? nodesResult
+    nodeExecutions.value = Array.isArray(records) ? records : (Array.isArray(records?.list) ? records.list : [])
   } catch (e) {
     ElMessage.error('加载失败: ' + (e?.message || ''))
   } finally {
@@ -238,7 +239,6 @@ const handleStop = async () => {
     ElMessage.success('已停止')
     loadData()
   } catch (e) {
-    // FA-WF-10：用户取消安静返回；API/网络失败必须显式报错并回读状态，不再静默吞掉。
     if (isConfirmCancel(e)) return
     ElMessage.error(actionErrorMessage('停止', e))
     loadData()
@@ -246,8 +246,7 @@ const handleStop = async () => {
 };
 
 const statusType = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning', pending: 'info' }[s] || 'info');
-const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', pending: '等待中' }[s] || s)
-const timelineColor = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning', pending: 'info' }[s] || 'gray')
+const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', pending: '等待中', waiting: '等待中', skipped: '已跳过' }[s] || s)
 const formatTime = (t) => {
   if (!t) return ''
   return new Date(t).toLocaleString('zh-CN', { hour12: false })

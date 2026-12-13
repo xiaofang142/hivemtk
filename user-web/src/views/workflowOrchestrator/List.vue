@@ -139,8 +139,10 @@
               {{ $t('归档') }}
             </el-button>
             <el-button
+              v-if="row.status === 'published'"
               link
               type="info"
+              :disabled="executing"
               @click="handleExecute(row)"
             >
               {{ $t('执行') }}
@@ -228,6 +230,9 @@
     <el-dialog
       v-model="executeDialogVisible"
       :title="$t('执行工作流')"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!executing"
+      :show-close="!executing"
       width="560px"
     >
       <el-form
@@ -240,9 +245,13 @@
             disabled
           />
         </el-form-item>
+        <el-form-item :label="$t('版本')">
+          {{ targetWarning || `执行时由服务端选择最新已发布版本，当前为 ${executeForm.version}v` }}
+        </el-form-item>
         <el-form-item :label="$t('触发参数')">
           <el-input
             v-model="executeForm.trigger_payload"
+            :disabled="executing"
             type="textarea"
             :rows="6"
             :placeholder="$t('JSON 格式，例如 {&quot;order_id&quot;: 123}')"
@@ -261,12 +270,16 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="executeDialogVisible = false">
+        <el-button
+          :disabled="executing"
+          @click="executeDialogVisible = false"
+        >
           {{ $t('取消') }}
         </el-button>
         <el-button
           type="primary"
           :loading="executing"
+          :disabled="!!targetWarning"
           @click="doExecute"
         >
           {{ $t('执行') }}
@@ -342,19 +355,50 @@ const submitCreate = async () => {
 
 const executeDialogVisible = ref(false);
 const executing = ref(false)
+const targetWarning = ref('')
 const executeForm = reactive({
+  id: null,
+  version: null,
   workflow_id: '',
   trigger_payload: '{}'
 })
 
+const verifyExecutionTarget = async (target) => {
+  const result = await workflowOrchestratorApi.listVersions(target.workflow_id)
+  const versions = result?.data ?? result
+  const latest = (Array.isArray(versions) ? versions : versions?.list || [])
+    .filter(version => version.workflow_id === target.workflow_id && version.status === 'published')
+    .sort((left, right) => right.version - left.version)[0]
+  if (latest && latest.id === target.id && latest.version === target.version) return true
+  targetWarning.value = latest
+    ? `只能执行最新已发布版本 ${latest.version}v，请从该版本所在行执行`
+    : '当前工作流没有已发布版本，无法执行'
+  ElMessage.warning(targetWarning.value)
+  loadData()
+  return false
+}
+
 const handleExecute = async (row) => {
-  executeForm.workflow_id = row.workflow_id
-  executeForm.trigger_payload = '{}'
-  lastExecution.value = null
-  executeDialogVisible.value = true
+  if (executing.value || row.status !== 'published') return
+  executing.value = true
+  try {
+    if (!await verifyExecutionTarget(row)) return
+    targetWarning.value = ''
+    executeForm.id = row.id
+    executeForm.version = row.version
+    executeForm.workflow_id = row.workflow_id
+    executeForm.trigger_payload = '{}'
+    lastExecution.value = null
+    executeDialogVisible.value = true
+  } catch (e) {
+    ElMessage.error(actionErrorMessage('核对执行版本', e))
+  } finally {
+    executing.value = false
+  }
 }
 
 const doExecute = async () => {
+  if (executing.value || !executeDialogVisible.value || targetWarning.value) return
   executing.value = true
   try {
     let payload = {}
@@ -362,18 +406,26 @@ const doExecute = async () => {
       payload = JSON.parse(executeForm.trigger_payload || '{}')
     } catch {
       ElMessage.error('触发参数必须是合法 JSON')
-      executing.value = false
       return
     }
+    if (!payload || Array.isArray(payload) || typeof payload !== 'object') {
+      ElMessage.error('触发参数必须是 JSON 对象')
+      return
+    }
+    if (!await verifyExecutionTarget(executeForm)) return
     const result = await workflowOrchestratorApi.execute({
       workflow_id: executeForm.workflow_id,
       trigger_payload: payload
     })
-    const data = result?.data || result
-    lastExecution.value = data
-    ElMessage.success('执行已触发')
-    if (data?.id) {
-      router.push({ name: 'WorkflowOrchestratorExecution', params: { id: data.id } })
+    const execution = result?.data || result
+    lastExecution.value = execution
+    if (execution?.version !== executeForm.version) {
+      ElMessage.warning(`已触发执行，实际执行版本${execution?.version ? `为 ${execution.version}v` : '未返回'}，请核对执行详情`)
+    } else {
+      ElMessage.success(`已触发执行 ${execution.version}v`)
+    }
+    if (execution?.id) {
+      router.push({ name: 'WorkflowOrchestratorExecution', params: { id: execution.id } })
     }
     executeDialogVisible.value = false
   } catch (e) {
@@ -384,12 +436,17 @@ const doExecute = async () => {
 }
 
 const openEditor = (row) => {
-  router.push({ name: 'WorkflowOrchestratorEditor', params: { workflow_id: row.workflow_id } })
+  router.push({ name: 'WorkflowOrchestratorEditor', params: { workflow_id: row.workflow_id }, query: { version_id: row.id } })
 };
 
 const handlePublish = async (row) => {
   try {
     await ElMessageBox.confirm(`确认发布版本 ${row.version}v？`, '发布确认', { type: 'warning' })
+    const result = await workflowOrchestratorApi.getVersion(row.id)
+    const draft = result?.data ?? result
+    if (draft?.id !== row.id || draft.status !== 'draft' || draft.revision !== row.revision) {
+      throw new Error('草稿已变更，请核对后重新发布')
+    }
     await workflowOrchestratorApi.publishVersion(row.id)
     ElMessage.success('发布成功')
     loadData()
