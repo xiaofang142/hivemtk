@@ -28,6 +28,7 @@ import (
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 
 	"hivemtk-user/internal/channelbot/telegram"
+	"hivemtk-user/internal/channelbot/whatsapp"
 )
 
 const (
@@ -649,6 +650,10 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		if err := s.delayedRepo.MarkSent(ctx, rec.ID, rec.ClaimToken, time.Now()); err != nil {
 			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 延迟回复状态回写失败")
 		}
+	case IsWhatsAppReceiptMissing(sendErr):
+		if err := s.delayedRepo.MarkSendingUnknown(ctx, rec.ID, rec.ClaimToken, sendErr.Error()); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("WhatsApp 投递结果未知，状态回写失败")
+		}
 	case !isRetry:
 		// 免打扰首发仍只尝试一次。失败不能伪报成功，也不补触发新的回答或自动重投。
 		if sendErr == nil {
@@ -857,7 +862,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 
 	ctx, cancel := context.WithTimeout(ctx, utils.MediumTimeout)
 	defer func() {
-		if !sent {
+		if !sent && !IsWhatsAppReceiptMissing(sendErr) {
 			agent_runtime.ReleaseReply(p.EventID)
 		}
 		cancel()
@@ -898,7 +903,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 		cleanupCtx := context.WithoutCancel(ctx)
 		s.ingressSvc.ReleaseAIProcessingFlag(cleanupCtx, hubMsg.ConversationID, conversationScope)
-		if isDelayedReplay(ctx) {
+		if isDelayedReplay(ctx) || IsWhatsAppReceiptMissing(sendErr) {
 			return
 		}
 		s.mu.Lock()
@@ -1057,6 +1062,9 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		return true, nil
 	}
 	if canonical.Status == OutboundStatusUnknown {
+		if channel == ChannelWhatsapp {
+			return false, whatsapp.ErrMissingReceipt
+		}
 		return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
 	}
 	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
