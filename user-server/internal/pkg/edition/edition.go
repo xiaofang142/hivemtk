@@ -58,6 +58,9 @@ func EnvVersion() (string, bool) {
 	return "", false
 }
 
+// Canonical 是 CanonicalType 的别名，沿用渠道版本控制分支的调用口径。
+func Canonical(v string) (string, bool) { return CanonicalType(v) }
+
 func normalize(v string) string {
 	if n, ok := CanonicalType(v); ok {
 		return n
@@ -76,6 +79,81 @@ func CanonicalType(v string) (string, bool) {
 	}
 }
 
+// 来源标识：说明当前版本类型由谁决定，供接口回显与排障使用。
+const (
+	SourceLocal     = "local"
+	SourceHeartbeat = "heartbeat"
+	SourceDefault   = "default"
+)
+
+// LocalSettingResolver 读取本地设置的版本类型。
+// 本地显式设置优先于平台心跳下发值：运营在渠道管理页改完立即生效，不必等下次心跳。
+type LocalSettingResolver func(ctx context.Context) (string, bool)
+
+type localResolverKey struct{}
+
+var (
+	localResolverMu sync.RWMutex
+	localResolver   LocalSettingResolver
+)
+
+func SetLocalSettingResolver(resolver LocalSettingResolver) {
+	localResolverMu.Lock()
+	defer localResolverMu.Unlock()
+	localResolver = resolver
+}
+
+// ResetLocalSettingResolverForTest 清空全局本地设置解析器（测试隔离用）。
+func ResetLocalSettingResolverForTest() { SetLocalSettingResolver(nil) }
+
+// WithLocalSettingLookup 把本地设置解析器挂到单次请求上下文（测试与多租户复用）。
+func WithLocalSettingLookup(ctx context.Context, resolver LocalSettingResolver) context.Context {
+	if ctx == nil || resolver == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, localResolverKey{}, resolver)
+}
+
+// LocalSetting 返回本地显式设置的版本类型；未设置时返回 false，
+// 调用方据此区分「本地没设过」与「本地设成了开源版」。
+func LocalSetting(ctx context.Context) (string, bool) {
+	if ctx != nil {
+		if resolver, ok := ctx.Value(localResolverKey{}).(LocalSettingResolver); ok && resolver != nil {
+			if v, found := resolver(ctx); found && strings.TrimSpace(v) != "" {
+				return normalize(v), true
+			}
+		}
+	}
+	localResolverMu.RLock()
+	resolver := localResolver
+	localResolverMu.RUnlock()
+	if resolver == nil {
+		return "", false
+	}
+	v, found := resolver(ctx)
+	if !found || strings.TrimSpace(v) == "" {
+		return "", false
+	}
+	return normalize(v), true
+}
+
+// Effective 返回生效版本类型与来源：context 覆盖 → 本地设置 → 心跳 → 默认。
+func Effective(ctx context.Context) (string, string) {
+	if v, ok := FromContext(ctx); ok {
+		return v, SourceLocal
+	}
+	if v, ok := LocalSetting(ctx); ok {
+		return v, SourceLocal
+	}
+	mu.RLock()
+	value, known := current, confirmed
+	mu.RUnlock()
+	if known {
+		return value, SourceHeartbeat
+	}
+	return value, SourceDefault
+}
+
 func SetTenantResolver(resolver func(context.Context) (string, bool)) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -85,6 +163,10 @@ func SetTenantResolver(resolver func(context.Context) (string, bool)) {
 func resolveContext(ctx context.Context) (string, bool) {
 	if ctx != nil {
 		if v, ok := FromContext(ctx); ok {
+			return v, true
+		}
+		// 本地显式设置优先于心跳/租户解析：运营改完立即生效。
+		if v, ok := LocalSetting(ctx); ok {
 			return v, true
 		}
 		mu.RLock()
@@ -133,6 +215,12 @@ func Confirmed() bool {
 }
 
 func ConfirmedContext(ctx context.Context) bool {
+	if _, ok := FromContext(ctx); ok {
+		return true
+	}
+	if _, ok := LocalSetting(ctx); ok {
+		return true
+	}
 	_, confirmed := resolveContext(ctx)
 	return confirmed
 }
