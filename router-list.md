@@ -293,6 +293,41 @@ C13 在真实页面发现旧布局修复仍未生效：1425×697 视口中的弹
 
 本批代码修改后，既有 Python 3.10 的 Graphify 有界重建退出 0、耗时 29.004 秒：6482 份受支持受跟踪输入、62995 节点、106149 边、1605 社区。任务内适配仅收受跟踪源码，并将推荐问题的中心性排序改为固定种子 64 点采样；完整图拓扑和原生社区未采样。旧图保留后刷新本任务工作树的忽略产物，证据 `ui-audit-graphify-refresh-1f4d39dda-attempt3/result.json`。默认 Python 缺模块及原工具不支持 Vue/mjs/cjs/shell/SQL 的边界仍保留，不宣称全工作区语言覆盖。必要静态门、API、剩余页面及发布验收仍未闭环。
 
+### 最新隔离 API、CRM 与 SC001（2026-12-13）
+
+最新隔离运行时的源码快照为 `1f4d39dda518098cdca12b5300f5e14481693450`，后端生产输入仍对应 `f64552c7396cf469127b12aee0805c4f9520b041`，binary SHA256 为 `686d0681603681f2df9c1b59050cf11a379d1bebeaa8bc9ee326312ea3926069`。第一次原矩阵为 2096/2133；两套 API 的各 12 条连接池争用应用角色的 16 条连接限制，产生 17 个新增 HTTP500。停止并保留旧 API、将本任务连接池从 12 限为 8 后，保持矩阵 16 并发、数据库角色连接限制 16、数据库总连接限制 30 及原评分断言，复验为 2113/2133、20 失败、退出 1，失败集合与旧轮逐条一致。实际配置 SHA256 为 `d69d63c57e16977741c53c790fdeb46972d3c94648f1790ed576105bd51ff2e7`，旧 manifest 的配置哈希不代表修正后的运行输入。原争用失败、配置修正和补跑日志全部保留，证据位于前述临时目录的 `ui-audit-api-runtime-1f4d39dda/`，分别为 `api-matrix-summary.json`、`environment-pool-correction.json`、`api-matrix-pool-corrected-summary.json`。
+
+| 剩余失败 | 数量 | 归因与解除条件 |
+|---|---|---|
+| 集成分类 HTTP500 | 1 | `is_built_in` JSON 字段与数据库列漂移；接收其他负责人已验证提交后复验原接口 |
+| 商务读取 HTTP503 | 2 | 缺少会员与不存在资源的错误映射；接收同一负责人已验证提交后复验 |
+| 租户 embedding/rerank HTTP403 | 2 | 当前单租户配置关闭；需对应授权配置和可用依赖，不改判据换取通过 |
+| 订单草稿 HTTP503 | 2 | 当前功能关闭；需对应配置和受控环境验证 |
+| 平台 HTTP502 | 8 | 隔离运行时无外部路由；需平台可达且授权验证 |
+| 报价阶段 HTTP409 | 3 | 当前阶段关闭；需相应业务配置与受控样本 |
+| 平台积分 HTTP403 | 1 | 平台权限关闭；需相应权限及平台依赖 |
+| `/health` HTTP503 | 1 | 数据库、迁移正常，inference/embedding down、Redis not_configured；需依赖实际健康后复验，不能将降级计通过 |
+
+其中三项为其他负责人在途代码，十七项为配置或依赖分支。最新 CRM 退出 0、78/78，三条合成客户及关联实体零残留，异步审计已等待；C16 仍明确记录外部 AI 画像降级，78/78 不代表真实模型验证。最新 SC001 退出 0、408/408，准确率 95%、TP50/FP5/TN45/FN0；独立核对 100 对标签，五个误报均为 N02-001 至 N02-005、action=review，auto 精度 100%、review 精度 50%，不删除误报或更改标签。证据为同目录 `crm-summary.json`、`sc001-summary.json`、`sc001-label-review.json` 及原始 evidence。
+
+UTC 03:03:19 对三轮各 200 个精确 UUID、合计 600 个互不重叠 ID 执行独立只读 SQL，并确认事务只读：旧 e49 轮客户 0、保留审计 200；d9 轮与最新 1f 轮均客户 0、审计 0。此结果直接核实旧审计保留，没有沿用旧轮推断；证据 `sc001-all-runs-independent-postcheck.json`。API 本轮标签与快捷回复的零残留证据亦保留，未删除冻结审计。
+
+### 页面复验补记与顶栏溢出修复（2026-12-13）
+
+固定 `hivemtk-local` 空间逐元素验证 Pipeline 九种节点添加、类型切换和移除，空图及断链校验均有真实提示；没有保存或执行流程。域名池选择“不可访问”并搜索实际 GET 带 `status=2`、HTTP200，重置后移除参数、恢复占位；工具管理“客户工具”“已禁用”的 GET 带 `category=customer&enabled=false`、HTTP200，搜索及重置均取得真实响应，两个筛选控件各 180px、无文字裁剪。线索选择页关闭引导后输入唯一查询，过滤和重置均 HTTP200；观测页 GET `/api/observability/dashboard?window=7d` HTTP200，零数据各区有明确空态。证据使用 `ui-audit-1f4d39dda-` 前缀，包括 `pipeline-empty-validation.txt`、`pipeline-disconnected.txt`、`domain-search.txt`、`domain-reset.txt`、`tools-search.txt`、`tools-reset.txt`、`lead-reset-settled.json`、`observability-open.txt`。同轮安全审计日期、人员密码失焦校验与取消、短链空态证据继续保留。非零 LLM 悬浮提示、非空 SOV 归属、真实手机号、观测非空图表、平台连接和多租户分支仍未覆盖；全屏操作后实际仍为 `fullscreen=false`，不能声称成功进入或退出全屏。
+
+RAG 外层溢出已独立定位：顶栏菜单的 `min-width: max-content` 覆盖可收缩规则，将用户区推至 x1616。修复 `Layout.vue` 的顶栏约束，菜单项保留宽度并在自身区域滚动；窄屏菜单独占一行、品牌允许缩略，主体使用剩余高度，保留手动侧栏收起和所有业务行为。按现行规范逐处移除该文件说明注释；三个 catch 末尾显式 return 与原隐式返回等价。修复前桌面可用宽 1417px、文档滚动宽 1616px，390px 窄屏文档仍为 1616px；修复后桌面 1425px、390px 窄屏的文档宽分别为 1425px、390px。桌面表格仍在自己的 1145px 容器内承载 1260px 列宽；没有用隐藏文档溢出掩盖内容。
+
+实际 390×844 下，顶栏高 107px、菜单可用宽 366px，点击末端“系统管理”后菜单自身 scrollLeft=794，成功到达站点设置；手动收起侧栏后主区宽 326px，文档仍为 390px。RAG 弹窗为 358×759.6，内部描述输入可滚动到达、footer 可见，取消后关闭；桌面恢复侧栏 240px 后弹窗为 720×627.3，取消正常。RAG 读取 HTTP200，没有产品创建请求。证据使用 `ui-audit-shell-` 前缀，包括 `390-fixed.txt/png`、`390-collapse.txt`、`390-navigation-settled.txt`、`390-dialog.txt`、`390-description.txt`、`390-cancel.txt`、`desktop-expanded.txt`、`desktop-dialog.txt`、`desktop-cancel.txt`。误命名的 `narrow-fixed.txt` 实际为桌面测量，未充当窄屏证据；过期 ref 和过渡页面记录不充当成功证据。
+
+菜单及 RAG 定向回归为 2 文件、9 项通过；完整前端为 198 文件、1858 项通过，完整 ESLint 和构建均退出 0。既有 NODE_ENV 配置提示、未使用翻译提示及未改动的侧栏选中条样式检测提示保留，未扩大门禁阈值或扩展无关重设计。`ui-audit-shell-validation-manifest.json` 绑定 Layout SHA256 `fd290a90c099b5f6df97477b3e58dfaddcef09d2f15945f20725e0b389b7e20b`、index SHA256 `94e8f8b125774c9f77b608a28c1e08a5e51c8d34b67479604d77a449ac671b2d`、全部检查及浏览器证据。实际 `/` 和 `/version.json` 均 HTTP200、字节与磁盘一致。完整 Vitest 随后加载 Vite 配置，仅刷新 version.json，实际服务 buildId 为 `56d31b728-1797130629617`；不将构建日志的旧 ID `56d31b728-1797130498881` 当作服务版本。
+
+本次代码修改后 Graphify 再次刷新退出 0、35.626 秒，6482 份受支持输入、62995 节点、106149 边、1605 社区；旧产物保留，输入源码哈希与上次相同。仅推荐问题中心性排序使用固定种子 64 点采样，完整拓扑与社区保持原生；Vue 等工具不支持的输入不冒充已解析。证据 `ui-audit-graphify-refresh-56d31b728-attempt4/result.json`。浏览器已按 finish 规程收口，本地未保存草稿已取消，桌面视口和侧栏恢复。
+
+Gmail 官方链接在 UTC 02:45:22 只读 GET 仍为 curl 28、HTTP000、8.010845 秒连接超时，没有响应头、重定向或标题。证据 `ui-audit-owned-fixes/b02-link-retry-20261213.json`；这是出站阻断，不能判定链接失效或可达。解除条件仍为相同官方地址可达后取得成功响应与标题；未改代理、调用 SMTP 或真实模型。
+
+截至本次补记，其他负责人工作树仍为 `d3dff6e68932ca71f498b4fe7c89dd2a7282ed95`，相关修复未提交验证，未复制其在途内容。完整格式门仅余其 Feishu 控制器；十处错误回显、`kb_stale_processing_sweep` 租户任务登记和七项参数门仍未解除。接收已验证交接后须运行原门及受影响 API；配置和依赖分支须取得实际证据，跳过或健康降级不得计通过。最新已接受主干及双远端为 `dda18ece88b4ca6f04ef649779b2371866bf24ef`，相对当前候选新增仅线上拓扑文档十行，尚未纳入本轮候选。必要门未通过，仍未集成主干、推送、发布 API/SPA 或完成线上从头验收。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

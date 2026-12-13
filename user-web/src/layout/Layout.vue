@@ -1,13 +1,10 @@
 <template>
-  <!-- meta.hideLayout：订阅续费墙 / 商户注册这类「独立页」不要侧边栏+顶栏。
-       此前该元信息全仓无消费方（写在路由里却没人读），页面照样带整套 chrome。 -->
   <router-view v-if="hideChrome" />
   <el-container
     v-else
     class="app-shell"
   >
     <MessageNotification />
-    <!-- 订阅横幅（003 T023）：trial 剩 N 天提醒 / expired 红条，仅 saas 版渲染 -->
     <SubscriptionBanner />
 
     
@@ -254,8 +251,6 @@ const { startGlobalTour, startModuleTour, startPageTour, getPageTourState, destr
 
 const route = useRoute()
 const router = useRouter()
-// 独立页（hideLayout）只渲染路由内容本身，不带导航骨架；也不参与全局导览
-// （导览锚点都在 chrome 里，渲染裸页时 .app-shell 不存在，useOnboarding 会自行跳过）。
 const hideChrome = computed(() => route.meta?.hideLayout === true)
 const userStore = useUserStore()
 const permissionStore = usePermissionStore()
@@ -264,17 +259,15 @@ const t = i18n.global.t
 const unreadCount = ref(0)
 let unreadTimer = null
 import { notificationApi } from '@/api/notification'
-// 铃铛未读角标：轮询通知中心的未读数。
-//
-// 口径与通知中心一致：平台消息按人独立已读（一人点开不影响他人），
-// 本地业务通知沿用原有口径。
 const loadUnreadCount = async () => {
   if (!userStore.isLoggedIn) return
   try {
     const res = await notificationApi.unreadCount()
     const data = res?.data || res
     unreadCount.value = Number(data?.count || 0)
-  } catch { /* 静默失败：铃铛角标非关键路径 */ }
+  } catch {
+    return
+  }
 }
 const geoAlertCount = ref(0)
 const canShowGeoAlerts = computed(() => userStore.isLoggedIn && !hideChrome.value && permissionStore.hasGrantedMenuPath('/geo-tools/alerts'))
@@ -288,7 +281,9 @@ watch(canShowGeoAlerts, (visible, _, onCleanup) => {
       const res = await getGeoAlertsUnreadCount()
       const data = res?.data || res
       if (!stale) geoAlertCount.value = Number(data?.count || 0)
-    } catch { /* 静默失败：铃铛角标非关键路径 */ }
+    } catch {
+      return
+    }
   }
   loadGeoAlertCount()
   const timer = setInterval(() => {
@@ -312,7 +307,9 @@ const sidebarMenu = ref(null)
 const persistSidebarCollapsed = () => {
   try {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed.value ? '1' : '0')
-  } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch {
+    return
+  }
 }
 
 const navigationTrail = computed(() => permissionStore.getNavigationTrail(route))
@@ -338,35 +335,15 @@ const breadcrumb = computed(() => {
 })
 
 watch([sidebarMenu, navigationTrail, sidebarCollapsed], async ([menu, trail, collapsed], _, onCleanup) => {
-  // 单子目录直接渲染为叶子，只有多个子项的分组会注册为 Element Plus 子菜单。
   const groups = trail.slice(1, -1).filter(group => group.children?.length > 1)
   if (!menu || collapsed || groups.length === 0) return
   let stale = false
   onCleanup(() => { stale = true })
-  // Element Plus registers new submenus on mount, after this post-flush watcher can run.
   await nextTick()
   if (stale || menu !== sidebarMenu.value) return
   for (const group of groups) menu.open(group.key || group.path)
 }, { flush: 'post' })
 
-// 页面导览自动触发（任务六）。
-//
-// 之前这套东西**根本没接上**：usePageOnboarding / useModuleOnboarding 两个
-// composable 全仓无人调用，模块导览与页面导览的配置写在那里但永远不会被执行，
-// 用户唯一能看到的只有那 6 步全局导览——而它讲的是「品牌位/顶栏/侧边栏」这类
-// 布局外壳，跟用户当下所在页面的功能、操作、配置毫无关系。
-//
-// 现在改成「进到哪一页，就讲哪一页」：路由一变，就用 route.matched 还原路由
-// 模式去注册表里查这一页的导览，查得到且这一页还没看过就开。
-//
-// 时序：必须等页面组件**渲染完**再开。路由 watcher 触发时 <router-view> 里的
-// 新组件还没挂上，DOM 里查不到目标元素，driver.js 就会退化成 0×0 的
-// dummy element（弹窗跑到屏幕正中、没有高亮）。所以这里用 nextTick + 一小段
-// 轮询等待目标元素出现，最多等 5s；等不到就不开（没有高亮的导览比没有导览更糟）。
-//
-// 为什么要等 5s 而不是 2s：数据驱动的页面（列表、卡片、连接器）都是**接口返回后**
-// 才渲染的，路由切换那一刻 DOM 里还没有那些元素。实测连接器页要等接口回来
-// 才有 .connector-card，2s 窗口在慢接口下会错过，导览就永远不出现。
 let pageTourTimer = null
 const PAGE_TOUR_WAIT_MS = 5000
 const PAGE_TOUR_POLL_MS = 150
@@ -381,23 +358,15 @@ const stopPageTour = () => {
 const schedulePageTour = async (pattern) => {
   if (!pattern) return
   stopPageTour()
-  // 切页时把**上一条页面导览**收掉：不然它的高亮还留在上个页面的 DOM 上，
-  // 遮罩也还在，用户会以为新页面卡住了。
-  // 全局导览（首登那 6 步）锚的是布局外壳，切页不影响它，不能一起收。
   destroyPageTour()
   await nextTick()
   const deadline = Date.now() + PAGE_TOUR_WAIT_MS
   const tick = () => {
-    // 已经看过就不开
     if (isPageSeen(pattern)) return
-    // 别的导览还在跑（首登时是全局导览）：等它结束再开这一页的，
-    // 否则两条导览会互相把对方收掉，用户只看到最后弹出来的那一条。
     if (isTourActive()) {
       pageTourTimer = setTimeout(tick, PAGE_TOUR_POLL_MS)
       return
     }
-    // 分清「这一页没配导览」与「元素还没渲染出来」：
-    // 前者重试多少次都没用，后者必须继续等（数据驱动的页面是接口返回后才渲染的）。
     const state = getPageTourState(pattern)
     if (state === 'missing-config' || state === 'already-seen') return
     const started = startPageTour(pattern)
@@ -419,10 +388,6 @@ watch(
 
 onUnmounted(() => {
   stopPageTour()
-  // driver.js 把弹层 append 到 document.body，不随 Layout 卸载；
-  // 从带外壳的页面切到 /login、/help-center、/chat/embed 等裸页时，
-  // 只停定时器会留下上一页的引导气泡和遮罩（2026-11-06 线上实测复现）。
-  // 外壳没了，任何导览都没有可锚定的目标，必须一并销毁。
   destroyTour()
 })
 
@@ -457,19 +422,13 @@ const handleUserCommand = (command) => {
       }
       break
     case 'page-tour':
-      // 重看当前页的导览：force=true 忽略「这一页已看过」的标记。
-      // 页面没有登记导览时给个提示，而不是静默什么都不发生。
       if (!startPageTour(resolveRoutePattern(route.matched), true)) {
         ElMessage.info(t('layout.pageTourUnavailable'))
       }
       break
     case 'logout':
-        // HttpOnly Cookie 双通道：登出必须先让后端把当前令牌拉黑并撤销 Cookie
-        // （内存里没有令牌值，吊销只能在服务端做）。best-effort：网络失败也照常
-        // 清前端会话并跳登录，后端令牌会随其自然过期。
         usersApi.logout().catch(() => {})
         userStore.logout()
-        // RBAC：清掉上一个身份的菜单缓存，防止残留授权面
         permissionStore.resetMenus()
         ElMessage.success('已退出登录')
         router.replace('/login')
@@ -488,20 +447,9 @@ onMounted(async () => {
   } catch (error) {
     console.error('初始化请求配置失败:', error)
   }
-  // RBAC：拉取当前用户可见菜单树（路由守卫通常已加载，此处幂等兜底）
   permissionStore.ensureMenus().catch(() => {})
 
   loadUnreadCount()
-  // 轮询**不按可见性跳过**。
-  //
-  // 不能沿用 GEO 告警的 `document.visibilityState === 'visible'` 守卫：
-  // 后台标签页里可见性为 hidden ⇒ 回调被跳过 ⇒ 用户切回前台时角标是旧的，
-  // 要再等一个周期才更新 —— 而"切回来就看到新消息"恰恰是铃铛存在的意义。
-  // 顺带一提：无头浏览器里 visibilityState 恒为 hidden，照抄会让这段代码
-  // 在自动化验证中**完全不跑**，角标永远是初次加载时的值。
-  //
-  // 未读数是 30 秒一次的一次 GET，代价可忽略；真正该省的是后台轮询，
-  // 那是另一个量级的事（见 platform 侧 module-sync 的 10 分钟周期）。
   unreadTimer = setInterval(loadUnreadCount, 30000)
 })
 
@@ -516,7 +464,6 @@ onUnmounted(() => {
   background: $bg-color-page;
 }
 
-/* ===== 顶栏 ===== */
 .app-header {
   height: 64px;
   background: $bg-color;
@@ -561,22 +508,17 @@ onUnmounted(() => {
 }
 .top-menu {
   flex: 1;
-  min-width: 0; /* 允许 flex 子项收缩，配合下方 overflow 让菜单可横向滚动 */
+  min-width: 0;
   border-bottom: none;
   background: transparent;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
 }
-/* 强制 el-menu 内部容器按内容宽度展开，避免 el-menu 自行将溢出项 hidden 掉 */
-.top-menu.el-menu,
-.top-menu > .el-menu,
-.top-menu .el-menu--horizontal {
-  min-width: max-content;
-}
 .top-menu::-webkit-scrollbar { height: 4px; }
 .top-menu::-webkit-scrollbar-thumb { background: $border-base; border-radius: 2px; }
 .top-menu .el-menu-item {
+  flex-shrink: 0;
   height: 64px;
   line-height: 64px;
   border-bottom: none;
@@ -593,8 +535,8 @@ onUnmounted(() => {
   border-bottom: 2px solid $primary-color;
 }
 
-/* ===== 通知铃铛 ===== */
 .notif-bell {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -614,8 +556,8 @@ onUnmounted(() => {
   margin-left: 0;
 }
 
-/* ===== 用户区 ===== */
 .user-area {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   margin-left: $spacing-md;
@@ -660,9 +602,9 @@ onUnmounted(() => {
   background: $primary-color;
 }
 
-/* ===== 侧边栏（品牌深靛蓝） ===== */
 .app-body {
-  height: calc(100vh - 64px);
+  flex: 1;
+  min-height: 0;
 }
 .app-aside {
   background: linear-gradient(180deg, $primary-color 0%, $primary-color 100%);
@@ -749,7 +691,6 @@ onUnmounted(() => {
 }
 
 
-/* ===== 主内容区 ===== */
 .app-main {
   background: $bg-color-page;
   padding: 0;
@@ -784,6 +725,45 @@ onUnmounted(() => {
 .breadcrumb-item [aria-current='page'] {
   color: $text-primary;
   font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .app-header {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 0 12px;
+  }
+
+  .brand {
+    flex: 1;
+    min-width: 0;
+    margin-right: $spacing-sm;
+  }
+
+  .brand-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .top-menu {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .notif-bell {
+    margin: 4px;
+  }
+
+  .user-area {
+    margin-left: 4px;
+  }
+
+  .user-name {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 </style>
