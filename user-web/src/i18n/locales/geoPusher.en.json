@@ -1,0 +1,8 @@
+{
+  "configRequirements": "Baidu requires site and token. Each entry in the Google projects array needs client_email and private_key. IndexNow requires host and key.",
+  "storedConfig": "Saved configuration",
+  "replacementHint": "Leave blank to keep the current configuration. Enter a complete JSON object to replace it.",
+  "invalidConfig": "Enter a complete JSON object with all required platform fields.",
+  "quotaHint": "0 blocks pushes. Use -1 for unlimited pushes.",
+  "invalidLimit": "Enter -1 or a non-negative integer for the daily quota."
+}

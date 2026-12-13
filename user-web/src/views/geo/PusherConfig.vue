@@ -19,7 +19,7 @@
         style="margin-bottom:12px"
       >
         <template #title>
-          {{ t('configRequirements') }}
+          {{ t('geoPusher.configRequirements') }}
         </template>
       </el-alert>
 
@@ -151,10 +151,10 @@
           :required="!isEdit"
         >
           <div v-if="editingPusher?.has_key">
-            {{ t('storedConfig') }} {{ editingPusher.key_names?.join(', ') }}
+            {{ t('geoPusher.storedConfig') }} {{ editingPusher.key_names?.join(', ') }}
           </div>
           <div v-if="isEdit">
-            {{ t('replacementHint') }}
+            {{ t('geoPusher.replacementHint') }}
           </div>
           <el-input
             v-model="form.config_json_text"
@@ -169,7 +169,7 @@
             :min="Math.min(-1, editingPusher?.daily_limit ?? -1)"
             :max="Math.max(100000, editingPusher?.daily_limit ?? 0)"
           />
-          <span style="margin-left:8px">{{ t('quotaHint') }}</span>
+          <span style="margin-left:8px">{{ t('geoPusher.quotaHint') }}</span>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.active" />
@@ -202,27 +202,7 @@ import { isUserReportedError } from '@/utils/errorReporting'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { fmtTime } from '@/utils/time'
 
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      configRequirements: () => '百度需要 site 和 token。Google 的 projects 数组中每项需要 client_email 和 private_key。IndexNow 需要 host 和 key。',
-      storedConfig: () => '已保存配置',
-      replacementHint: () => '留空保留原配置。填写完整 JSON 将替换整份配置。',
-      invalidConfig: () => '请填写完整的 JSON 对象，并检查平台必填字段。',
-      quotaHint: () => '0 表示不可推送，-1 表示无限额。',
-      invalidLimit: () => '日配额须为 -1 或非负整数。'
-    },
-    en: {
-      configRequirements: () => 'Baidu requires site and token. Each entry in the Google projects array needs client_email and private_key. IndexNow requires host and key.',
-      storedConfig: () => 'Saved configuration',
-      replacementHint: () => 'Leave blank to keep the current configuration. Enter a complete JSON object to replace it.',
-      invalidConfig: () => 'Enter a complete JSON object with all required platform fields.',
-      quotaHint: () => '0 blocks pushes. Use -1 for unlimited pushes.',
-      invalidLimit: () => 'Enter -1 or a non-negative integer for the daily quota.'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 const configExamples = {
   baidu: '{"site":"","token":""}',
   google: '{"projects":[{"client_email":"","private_key":""}]}',
@@ -289,13 +269,13 @@ async function save() {
   if (!original && !platform) return ElMessage.warning(t('请选择平台'))
   const payload = original ? {} : { platform }
   if (!original || daily_limit !== original.daily_limit) {
-    if (!Number.isSafeInteger(daily_limit) || daily_limit < -1) return ElMessage.warning(t('invalidLimit'))
+    if (!Number.isSafeInteger(daily_limit) || daily_limit < -1) return ElMessage.warning(t('geoPusher.invalidLimit'))
     payload.daily_limit = daily_limit
   }
   if (!original || active !== original.active) payload.active = active
   if (!original || config_json_text.trim()) {
     const config = parseConfig(platform, config_json_text)
-    if (!config) return ElMessage.warning(t('invalidConfig'))
+    if (!config) return ElMessage.warning(t('geoPusher.invalidConfig'))
     payload.config_json = config
   }
   if (!Object.keys(payload).length) {

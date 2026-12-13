@@ -15,7 +15,7 @@
       </template>
 
       <el-alert
-        :title="t('storageScope')"
+        :title="t('obsStorage.storageScope')"
         type="info"
         :closable="false"
         show-icon
@@ -38,12 +38,12 @@
       >
         <el-table-column
           prop="name"
-          :label="t('configName')"
+          :label="t('obsStorage.configName')"
           width="150"
         />
         <el-table-column
           prop="provider"
-          :label="t('provider')"
+          :label="t('obsStorage.provider')"
           width="120"
         >
           <template #default="{ row }">
@@ -53,12 +53,12 @@
           </template>
         </el-table-column>
         <el-table-column
-          :label="t('location')"
+          :label="t('obsStorage.location')"
           min-width="240"
         >
           <template #default="{ row }">
             <span v-if="row.provider === 'local'">
-              {{ row.endpoint || t('serverDefault') }}
+              {{ row.endpoint || t('obsStorage.serverDefault') }}
             </span>
             <span v-else>
               {{ row.bucket || '-' }}
@@ -67,7 +67,7 @@
         </el-table-column>
         <el-table-column
           prop="domain"
-          :label="t('publicPrefix')"
+          :label="t('obsStorage.publicPrefix')"
           min-width="180"
         >
           <template #default="{ row }">
@@ -80,7 +80,7 @@
         </el-table-column>
         <el-table-column
           prop="is_default"
-          :label="t('defaultConfig')"
+          :label="t('obsStorage.defaultConfig')"
           width="120"
         >
           <template #default="{ row }">
@@ -88,7 +88,7 @@
               v-if="row.is_default"
               :type="row.status === 'active' ? 'success' : 'warning'"
             >
-              {{ row.status === 'active' ? t('defaultConfig') : t('ineffective') }}
+              {{ row.status === 'active' ? t('obsStorage.defaultConfig') : t('obsStorage.ineffective') }}
             </el-tag>
             <span v-else>-</span>
           </template>
@@ -116,7 +116,7 @@
               :disabled="busy"
               @click="handleTest(row)"
             >
-              {{ row.provider === 'local' ? t('testWrite') : t('checkFields') }}
+              {{ row.provider === 'local' ? t('obsStorage.testWrite') : t('obsStorage.checkFields') }}
             </el-button>
             <el-button
               type="primary"
@@ -133,7 +133,7 @@
               :disabled="busy"
               @click="handleSetDefault(row)"
             >
-              {{ t('setDefault') }}
+              {{ t('obsStorage.setDefault') }}
             </el-button>
             <el-button
               type="danger"
@@ -161,7 +161,7 @@
 
     <el-dialog
       v-model="dialogVisible"
-      :title="editing ? t('editConfig') : $t('新增配置')"
+      :title="editing ? t('obsStorage.editConfig') : $t('新增配置')"
       width="min(640px, 95vw)"
       destroy-on-close
       :close-on-click-modal="false"
@@ -176,7 +176,7 @@
         @submit.prevent="handleSubmit"
       >
         <el-form-item
-          :label="t('configName')"
+          :label="t('obsStorage.configName')"
           prop="name"
           :error="errors.name"
         >
@@ -188,7 +188,7 @@
         </el-form-item>
 
         <el-form-item
-          :label="t('provider')"
+          :label="t('obsStorage.provider')"
           prop="provider"
           :error="errors.provider"
         >
@@ -207,13 +207,13 @@
             />
           </el-select>
           <div class="form-tip">
-            {{ editing ? t('providerLocked') : t('firstDefault') }}
+            {{ editing ? t('obsStorage.providerLocked') : t('obsStorage.firstDefault') }}
           </div>
         </el-form-item>
 
         <template v-if="isCloud">
           <el-alert
-            :title="t('cloudScope')"
+            :title="t('obsStorage.cloudScope')"
             type="warning"
             :closable="false"
           />
@@ -226,7 +226,7 @@
               v-model="draft.access_key"
               type="password"
               autocomplete="new-password"
-              :placeholder="editing ? t('keepKey') : $t('请输入 Access Key')"
+              :placeholder="editing ? t('obsStorage.keepKey') : $t('请输入 Access Key')"
             />
           </el-form-item>
 
@@ -239,12 +239,12 @@
               v-model="draft.secret_key"
               type="password"
               autocomplete="new-password"
-              :placeholder="editing ? t('keepKey') : $t('请输入 Secret Key')"
+              :placeholder="editing ? t('obsStorage.keepKey') : $t('请输入 Secret Key')"
             />
           </el-form-item>
 
           <el-form-item
-            :label="t('bucket')"
+            :label="t('obsStorage.bucket')"
             prop="bucket"
             :error="errors.bucket"
           >
@@ -257,7 +257,7 @@
 
           <el-form-item
             v-if="draft.provider === 'qiniu'"
-            :label="t('region')"
+            :label="t('obsStorage.region')"
             prop="region"
             :error="errors.region"
           >
@@ -266,46 +266,46 @@
               placeholder="z0 / z1 / z2 / na0 / as0"
             />
             <div class="form-tip">
-              {{ t('qiniuRegion') }}
+              {{ t('obsStorage.qiniuRegion') }}
             </div>
           </el-form-item>
         </template>
 
         <el-form-item
           v-if="draft.provider === 'local'"
-          :label="t('directory')"
+          :label="t('obsStorage.directory')"
           prop="endpoint"
           :error="errors.endpoint"
         >
           <el-input
             v-model="draft.endpoint"
             maxlength="500"
-            :placeholder="t('serverDefault')"
+            :placeholder="t('obsStorage.serverDefault')"
           />
         </el-form-item>
 
         <el-form-item
           v-if="draft.provider"
-          :label="isCloud ? t('publicDomain') : t('publicPrefix')"
+          :label="isCloud ? t('obsStorage.publicDomain') : t('obsStorage.publicPrefix')"
           prop="domain"
           :error="errors.domain"
         >
           <el-input
             v-model="draft.domain"
             maxlength="500"
-            :placeholder="isCloud ? t('domainHint') : t('serverDefault')"
+            :placeholder="isCloud ? t('obsStorage.domainHint') : t('obsStorage.serverDefault')"
           />
           <div
             v-if="draft.provider === 'qiniu'"
             class="form-tip"
           >
-            {{ t('qiniuDomain') }}
+            {{ t('obsStorage.qiniuDomain') }}
           </div>
           <div
             v-else-if="!isCloud"
             class="form-tip"
           >
-            {{ t('localDefaults') }}
+            {{ t('obsStorage.localDefaults') }}
           </div>
         </el-form-item>
       </el-form>
@@ -337,103 +337,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getObsConfigList, createObsConfig, updateObsConfig, deleteObsConfig, testObsConnection, setDefaultObsConfig } from '@/api/obs'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-const { t: translate } = useI18n({ useScope: 'global' })
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      configName: () => '配置名称',
-      editConfig: () => '编辑配置',
-      provider: () => '服务商',
-      location: () => '存储位置',
-      publicPrefix: () => '访问前缀',
-      defaultConfig: () => '默认',
-      ineffective: () => '未生效',
-      setDefault: () => '设为默认',
-      deleteConfig: () => '确定要删除该配置吗？',
-      local: () => '本地存储',
-      aliyun: () => '阿里云 OSS',
-      qiniu: () => '七牛云',
-      tencent: () => '腾讯云 COS',
-      storageScope: () => '素材上传和渠道媒体转存目前只支持本地存储。设为云存储后，这两项云端上传会失败。访客直传仅支持默认的七牛云配置。',
-      cloudScope: () => '云端检查只核对 Access Key、Secret Key 和存储桶是否已填写，不会连接云服务或试传文件。',
-      firstDefault: () => '首条配置会自动设为默认。',
-      providerLocked: () => '如需更换服务商，请新增配置。',
-      directory: () => '本地存储目录',
-      serverDefault: () => '使用服务器默认值',
-      localDefaults: () => '新增时留空使用服务器默认值。自定义目录和前缀需与服务器的文件访问设置一致。',
-      invalidDirectory: () => '请输入本地存储目录，不能使用网址、网络路径或当前目录及其上级。',
-      keepKey: () => '留空保留原值',
-      bucket: () => '存储桶',
-      region: () => '存储区域',
-      qiniuRegion: () => '访客直传使用此区域，未指定时使用 z2。',
-      invalidRegion: () => '请输入 z0、z1、z2、na0 或 as0。',
-      publicDomain: () => '公开域名',
-      domainHint: () => '域名或 HTTPS 地址',
-      qiniuDomain: () => '访客直传需要公开域名。请填写域名或 HTTPS 地址，不带路径、端口、参数或凭据。',
-      invalidDomain: () => '请输入域名或 HTTPS 地址，不带路径、端口、参数或凭据。',
-      cannotClear: () => '不支持清空已保存的值，请填写替换值或恢复原值。',
-      testWrite: () => '测试写入',
-      checkFields: () => '检查配置',
-      writeSuccess: () => '本地目录写入测试成功',
-      checkSuccess: () => '云端必填项已填写，未验证云端连接或上传能力。',
-      writeFailed: () => '本地目录写入测试失败',
-      checkFailed: () => '云端配置检查失败'
-    },
-    en: {
-      configName: () => 'Configuration name',
-      editConfig: () => 'Edit configuration',
-      provider: () => 'Provider',
-      location: () => 'Storage location',
-      publicPrefix: () => 'Public URL prefix',
-      defaultConfig: () => 'Default',
-      ineffective: () => 'Not in use',
-      setDefault: () => 'Set as default',
-      deleteConfig: () => 'Delete this configuration?',
-      local: () => 'Local storage',
-      aliyun: () => 'Alibaba OSS',
-      qiniu: () => 'Qiniu',
-      tencent: () => 'Tencent COS',
-      storageScope: () => 'Asset uploads and channel media storage require local storage. Both will fail with a cloud default. Direct visitor uploads require Qiniu as the default.',
-      cloudScope: () => 'This check only verifies that Access Key, Secret Key and bucket are filled in. It does not connect to the provider or upload a file.',
-      firstDefault: () => 'The first configuration becomes the default automatically.',
-      providerLocked: () => 'To change providers, create a new configuration.',
-      directory: () => 'Local directory',
-      serverDefault: () => 'Server default',
-      localDefaults: () => 'Leave blank on creation to use server defaults. Custom paths must match the server’s file hosting settings.',
-      invalidDirectory: () => 'Enter a local storage directory. URLs, network paths and the current or parent directory are not allowed.',
-      keepKey: () => 'Leave blank to keep the current value',
-      bucket: () => 'Bucket',
-      region: () => 'Region',
-      qiniuRegion: () => 'Direct visitor uploads use this region, defaulting to z2.',
-      invalidRegion: () => 'Enter z0, z1, z2, na0 or as0.',
-      publicDomain: () => 'Public domain',
-      domainHint: () => 'Domain or HTTPS URL',
-      qiniuDomain: () => 'Direct visitor uploads require a domain or HTTPS URL without a path, port, parameters or credentials.',
-      invalidDomain: () => 'Enter a domain or HTTPS URL without a path, port, parameters or credentials.',
-      cannotClear: () => 'Saved values cannot be cleared. Enter a replacement or restore the original value.',
-      testWrite: () => 'Test write',
-      checkFields: () => 'Check fields',
-      writeSuccess: () => 'Local directory write test passed.',
-      checkSuccess: () => 'Required fields are present. Cloud connectivity and uploads were not tested.',
-      writeFailed: () => 'Local directory write test failed.',
-      checkFailed: () => 'Cloud configuration check failed.'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 
 const providers = computed(() => ({
-  local: { label: t('local'), type: 'info' },
-  aliyun: { label: t('aliyun'), type: 'primary' },
-  qiniu: { label: t('qiniu'), type: 'warning' },
-  tencent: { label: t('tencent'), type: 'success' },
+  local: { label: t('obsStorage.local'), type: 'info' },
+  aliyun: { label: t('obsStorage.aliyun'), type: 'primary' },
+  qiniu: { label: t('obsStorage.qiniu'), type: 'warning' },
+  tencent: { label: t('obsStorage.tencent'), type: 'success' },
   aws: { label: 'AWS S3', type: 'info' }
 }))
 const statuses = computed(() => ({
-  active: { label: translate('启用'), type: 'success' },
-  disabled: { label: translate('禁用'), type: 'danger' },
-  inactive: { label: translate('禁用'), type: 'danger' },
-  error: { label: translate('错误'), type: 'warning' }
+  active: { label: t('启用'), type: 'success' },
+  disabled: { label: t('禁用'), type: 'danger' },
+  inactive: { label: t('禁用'), type: 'danger' },
+  error: { label: t('错误'), type: 'warning' }
 }))
 
 const loading = ref(false)
@@ -520,21 +437,21 @@ const errors = computed(() => {
   if (!submitted.value) return invalid
   const { provider, name, bucket, access_key, secret_key } = draft.value
   const { endpoint, domain, region } = changes.value
-  if (!name.trim()) invalid.name = translate('请输入配置名称')
-  if (!Object.hasOwn(providers.value, provider)) invalid.provider = translate('请选择服务商')
+  if (!name.trim()) invalid.name = t('请输入配置名称')
+  if (!Object.hasOwn(providers.value, provider)) invalid.provider = t('请选择服务商')
   if (isCloud.value && !editing.value) {
-    if (!access_key.trim()) invalid.access_key = translate('请输入 Access Key')
-    if (!secret_key.trim()) invalid.secret_key = translate('请输入 Secret Key')
-    if (!bucket.trim()) invalid.bucket = translate('请输入存储桶名称')
+    if (!access_key.trim()) invalid.access_key = t('请输入 Access Key')
+    if (!secret_key.trim()) invalid.secret_key = t('请输入 Secret Key')
+    if (!bucket.trim()) invalid.bucket = t('请输入存储桶名称')
   }
   if (endpoint && (endpoint.includes('://') || /^(?:\/\/|\\\\|\.\.?\/?$|\.\.\/)/.test(endpoint))) {
-    invalid.endpoint = t('invalidDirectory')
+    invalid.endpoint = t('obsStorage.invalidDirectory')
   }
-  if (region && !['z0', 'z1', 'z2', 'na0', 'as0'].includes(region.toLowerCase())) invalid.region = t('invalidRegion')
-  if (isCloud.value && domain && !validPublicDomain(domain)) invalid.domain = t('invalidDomain')
+  if (region && !['z0', 'z1', 'z2', 'na0', 'as0'].includes(region.toLowerCase())) invalid.region = t('obsStorage.invalidRegion')
+  if (isCloud.value && domain && !validPublicDomain(domain)) invalid.domain = t('obsStorage.invalidDomain')
   if (editing.value) {
     for (const [field, value] of Object.entries(changes.value)) {
-      if (!value) invalid[field] = t('cannotClear')
+      if (!value) invalid[field] = t('obsStorage.cannotClear')
     }
   }
   return invalid
@@ -551,7 +468,7 @@ async function loadConfigList(page = pagination.page, limit = pagination.limit) 
     if (request !== listRequest) return
     const { list, total } = response
     if (!Array.isArray(list) || !Number.isSafeInteger(total) || total < 0 || list.some(row => !row?.id)) {
-      throw new Error(translate('获取配置列表失败'))
+      throw new Error(t('获取配置列表失败'))
     }
     const lastPage = Math.max(1, Math.ceil(total / limit))
     if (page > lastPage) return loadConfigList(lastPage, limit)
@@ -575,9 +492,9 @@ async function handleTest(row) {
   actionPending.value = true
   try {
     await testObsConnection(row.id)
-    ElMessage.success(local ? t('writeSuccess') : t('checkSuccess'))
+    ElMessage.success(local ? t('obsStorage.writeSuccess') : t('obsStorage.checkSuccess'))
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(local ? t('writeFailed') : t('checkFailed'))
+    if (!isUserReportedError(error)) ElMessage.error(local ? t('obsStorage.writeFailed') : t('obsStorage.checkFailed'))
   } finally {
     actionPending.value = false
   }
@@ -590,10 +507,10 @@ async function handleSetDefault(row) {
   actionPending.value = true
   try {
     await setDefaultObsConfig(row.id)
-    ElMessage.success(translate('设置默认配置成功'))
+    ElMessage.success(t('设置默认配置成功'))
     await loadConfigList()
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(translate('设置默认配置失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('设置默认配置失败'))
   } finally {
     actionPending.value = false
   }
@@ -603,13 +520,13 @@ async function handleDelete(row) {
   if (busy.value || row.is_default !== false) return
   actionPending.value = true
   try {
-    await ElMessageBox.confirm(t('deleteConfig'), translate('确认删除'), { type: 'warning' })
+    await ElMessageBox.confirm(t('obsStorage.deleteConfig'), t('确认删除'), { type: 'warning' })
     await deleteObsConfig(row.id)
-    ElMessage.success(translate('删除成功'))
+    ElMessage.success(t('删除成功'))
     const page = pagination.page
     await loadConfigList(configList.value.length === 1 && page > 1 ? page - 1 : page)
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(translate('删除失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('删除失败'))
   } finally {
     actionPending.value = false
   }
@@ -624,15 +541,15 @@ async function handleSubmit() {
   try {
     if (editing.value) {
       await updateObsConfig(original.value.id, changes.value)
-      ElMessage.success(translate('更新成功'))
+      ElMessage.success(t('更新成功'))
     } else {
       await createObsConfig(changes.value)
-      ElMessage.success(translate('创建成功'))
+      ElMessage.success(t('创建成功'))
     }
     dialogVisible.value = false
     await loadConfigList(page)
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(translate('保存失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('保存失败'))
   } finally {
     saving.value = false
   }

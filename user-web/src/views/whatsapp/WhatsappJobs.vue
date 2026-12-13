@@ -8,7 +8,7 @@
       </template>
 
       <el-alert
-        :title="t('creationUnavailable')"
+        :title="t('whatsappJobHistory.creationUnavailable')"
         type="warning"
         show-icon
         :closable="false"
@@ -17,7 +17,7 @@
         :inline="true"
         class="search-form"
       >
-        <el-form-item :label="t('pageStatus')">
+        <el-form-item :label="t('whatsappJobHistory.pageStatus')">
           <el-select
             v-model="pageStatus"
             :placeholder="$t('全部')"
@@ -72,7 +72,7 @@
         </el-table-column>
         <el-table-column
           prop="total"
-          :label="t('total')"
+          :label="t('whatsappJobHistory.total')"
           width="80"
           align="center"
         />
@@ -157,7 +157,7 @@
             {{ getStatusText(detail.status) }}
           </el-tag>
         </el-descriptions-item>
-        <el-descriptions-item :label="t('total')">
+        <el-descriptions-item :label="t('whatsappJobHistory.total')">
           {{ detail.total }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('成功')">
@@ -187,24 +187,7 @@ import { isUserReportedError } from '@/utils/errorReporting'
 import { toList } from '@/utils/list'
 import { fmtTime } from '@/utils/time'
 
-const { t: translate } = useI18n({ useScope: 'global' })
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      creationUnavailable: () => '已暂停新建任务。服务端无法按指定号码发送，会从线索库选取收件人并轮换发送账号。仍可查阅历史任务。',
-      pageStatus: () => '本页状态',
-      total: () => '总数',
-      deleteRecord: () => '删除任务记录不会停止发送。确认删除这条记录？'
-    },
-    en: {
-      creationUnavailable: () => 'New jobs are paused. The server selects recipients from the lead list and rotates sending accounts, ignoring specified numbers. You can still review past jobs.',
-      pageStatus: () => 'Status on this page',
-      total: () => 'Total',
-      deleteRecord: () => 'Deleting the record will not stop delivery. Delete this job record?'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 const userStore = useUserStore()
 const loading = ref(false)
 const jobs = ref([])
@@ -219,7 +202,7 @@ const jobStatuses = {
   failed: { label: '失败', type: 'danger' }
 }
 const visibleJobs = computed(() => pageStatus.value ? jobs.value.filter(job => job.status === pageStatus.value) : jobs.value)
-const getStatusText = status => jobStatuses[status]?.label ? translate(jobStatuses[status].label) : status || '-'
+const getStatusText = status => jobStatuses[status]?.label ? t(jobStatuses[status].label) : status || '-'
 let listRequest = 0
 let detailRequest = 0
 let identityVersion = 0
@@ -236,7 +219,7 @@ async function load() {
     if (request !== listRequest) return
     jobs.value = []
     pagination.total = 0
-    if (!isUserReportedError(error)) ElMessage.error(translate('加载任务失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('加载任务失败'))
   } finally {
     if (request === listRequest) loading.value = false
   }
@@ -252,11 +235,11 @@ async function viewJob(row) {
   try {
     const job = await getJob(row.id)
     if (request !== detailRequest) return
-    if (job?.id !== row.id) return ElMessage.error(translate('加载任务失败'))
+    if (job?.id !== row.id) return ElMessage.error(t('加载任务失败'))
     detail.value = job
     showDetail.value = true
   } catch (error) {
-    if (request === detailRequest && !isUserReportedError(error)) ElMessage.error(translate('加载任务失败'))
+    if (request === detailRequest && !isUserReportedError(error)) ElMessage.error(t('加载任务失败'))
   }
 }
 
@@ -264,15 +247,15 @@ async function confirmDelete(row) {
   const identity = identityVersion
   if (!userStore.isAdmin || !row.id) return
   try {
-    await ElMessageBox.confirm(`${t('deleteRecord')} ${row.id}`, translate('确认删除'), { type: 'warning' })
+    await ElMessageBox.confirm(`${t('whatsappJobHistory.deleteRecord')} ${row.id}`, t('确认删除'), { type: 'warning' })
     if (identity !== identityVersion || !userStore.isAdmin) return
     await deleteJob(row.id)
     if (identity !== identityVersion) return
-    ElMessage.success(translate('删除成功'))
+    ElMessage.success(t('删除成功'))
     if (jobs.value.length === 1 && pagination.page > 1) pagination.page--
     load()
   } catch (error) {
-    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(translate('删除失败'))
+    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(t('删除失败'))
   }
 }
 

@@ -9,7 +9,7 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane
-          :label="canManageDelivery ? $t('发送消息') : t('preview')"
+          :label="canManageDelivery ? $t('发送消息') : t('whatsappDelivery.preview')"
           name="send"
         >
           <el-alert
@@ -69,17 +69,17 @@
                 v-model="selectedLeadIds"
                 v-loading="leadLoading || checking || submitting"
                 filterable
-                :filter-placeholder="t('filterLeads')"
+                :filter-placeholder="t('whatsappDelivery.filterLeads')"
                 :data="transferData"
-                :titles="[t('loadedLeads'), t('selected')]"
-                :button-texts="[t('remove'), $t('添加')]"
+                :titles="[t('whatsappDelivery.loadedLeads'), t('whatsappDelivery.selected')]"
+                :button-texts="[t('whatsappDelivery.remove'), $t('添加')]"
                 style="width: 100%"
               />
             </el-form-item>
 
             <el-form-item
               v-if="selectedRecipients.length"
-              :label="t('selected')"
+              :label="t('whatsappDelivery.selected')"
               data-testid="bulk-recipients"
             >
               <ul>
@@ -92,7 +92,7 @@
               </ul>
             </el-form-item>
 
-            <el-form-item :label="t('example')">
+            <el-form-item :label="t('whatsappDelivery.example')">
               <el-card
                 shadow="never"
                 class="preview-card"
@@ -115,7 +115,7 @@
                 :loading="checking && !confirmation"
                 @click="reviewDelivery"
               >
-                {{ t('sendNow') }}
+                {{ t('whatsappDelivery.sendNow') }}
               </el-button>
               <el-button
                 :disabled="checking || submitting"
@@ -144,7 +144,7 @@
               type="primary"
               @click="openTemplate()"
             >
-              {{ t('createTemplate') }}
+              {{ t('whatsappDelivery.createTemplate') }}
             </el-button>
             <el-button
               :loading="templateLoading"
@@ -166,7 +166,7 @@
             />
             <el-table-column
               prop="content"
-              :label="t('content')"
+              :label="t('whatsappDelivery.content')"
               show-overflow-tooltip
             />
             <el-table-column
@@ -238,7 +238,7 @@
 
         <el-tab-pane
           v-if="canReadHistory"
-          :label="t('history')"
+          :label="t('whatsappDelivery.history')"
           name="records"
         >
           <el-button
@@ -254,12 +254,12 @@
           >
             <el-table-column
               prop="queue_id"
-              :label="t('queueId')"
+              :label="t('whatsappDelivery.queueId')"
               min-width="230"
             />
             <el-table-column
               prop="totalCount"
-              :label="t('total')"
+              :label="t('whatsappDelivery.total')"
               width="100"
             />
             <el-table-column
@@ -376,7 +376,7 @@
 
     <el-dialog
       v-model="showTemplateDialog"
-      :title="editedTemplateId ? t('editTemplate') : t('createTemplate')"
+      :title="editedTemplateId ? t('whatsappDelivery.editTemplate') : t('whatsappDelivery.createTemplate')"
       :close-on-click-modal="!savingTemplate"
       :close-on-press-escape="!savingTemplate"
       :show-close="!savingTemplate"
@@ -402,7 +402,7 @@
           />
         </el-form-item>
         <el-form-item
-          :label="t('content')"
+          :label="t('whatsappDelivery.content')"
           prop="content"
         >
           <el-input
@@ -414,7 +414,7 @@
             show-word-limit
           />
           <div class="template-help">
-            <strong>{{ t('variables') }}</strong>
+            <strong>{{ t('whatsappDelivery.variables') }}</strong>
             <code v-pre>{{.name}} {{.phone}} {{.company}} {{.source}}</code>
           </div>
         </el-form-item>
@@ -468,13 +468,13 @@
     </el-dialog>
     <el-dialog
       :model-value="!!selectedRecord"
-      :title="t('history')"
+      :title="t('whatsappDelivery.history')"
       width="min(640px, 95vw)"
       @close="selectedRecord = null"
     >
       <el-alert
         v-if="selectedRecord?.status === 'uncertain'"
-        :title="t('checkReceipt')"
+        :title="t('whatsappDelivery.checkReceipt')"
         type="warning"
         :closable="false"
         show-icon
@@ -485,7 +485,7 @@
         border
       >
         <el-descriptions-item
-          :label="t('queueId')"
+          :label="t('whatsappDelivery.queueId')"
           :span="2"
         >
           {{ selectedRecord.queue_id }}
@@ -493,7 +493,7 @@
         <el-descriptions-item :label="$t('状态')">
           {{ getStatusText(selectedRecord.status) }}
         </el-descriptions-item>
-        <el-descriptions-item :label="t('total')">
+        <el-descriptions-item :label="t('whatsappDelivery.total')">
           {{ selectedRecord.totalCount }}
         </el-descriptions-item>
         <el-descriptions-item :label="$t('已发送条数')">
@@ -528,76 +528,7 @@ import { isUserReportedError } from '@/utils/errorReporting'
 import { toList } from '@/utils/list'
 import { fmtTime } from '@/utils/time'
 
-const { t: translate } = useI18n({ useScope: 'global' })
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      sendingUnavailable: () => '当前服务暂不支持精确发送或无法读取发送账号。仍可核对联系人、预览模板和查阅记录。',
-      noSender: () => '没有可用的 WhatsApp Cloud 发送账号，请检查账号配置。',
-      duplicate: () => '所选联系人包含重复号码，请移除重复项。',
-      tooMany: () => '每次最多选择 1000 名联系人。',
-      invalidTemplate: () => '请使用 {{.name}} 等带点的模板变量。当前模板仅供示例预览，无法发送。',
-      invalidText: () => '请检查每位收件人的正文，替换变量后内容不能为空或超过 4096 个字符。',
-      sendNow: () => '立即发送',
-      changed: () => '发送账号或模板已变化，请重新选择并核对。',
-      uncertain: () => '本次提交结果尚未确认，请先查看发送记录，避免重复发送。',
-      missingReceipt: () => '发送结果待核实',
-      checkReceipt: () => '部分消息未收到明确回执，请先到 WhatsApp 核实，避免重复发送。',
-      accepted: () => '已加入发送队列，请在发送记录中查看结果。',
-      preview: () => '消息预览',
-      example: () => '示例预览',
-      filterLeads: () => '按姓名或号码筛选',
-      loadedLeads: () => '已加载线索',
-      selected: () => '已选联系人',
-      remove: () => '移除',
-      createTemplate: () => '新建模板',
-      editTemplate: () => '编辑模板',
-      content: () => '模板内容',
-      variables: () => '模板变量',
-      marketing: () => '营销推广',
-      customer_service: () => '客户服务',
-      notification: () => '活动通知',
-      product: () => '产品介绍',
-      history: () => '发送记录',
-      queueId: () => '队列 ID',
-      total: () => '总数',
-      timeout: () => '已超时'
-    },
-    en: {
-      sendingUnavailable: () => 'Confirmed delivery is unavailable or sending accounts could not be loaded. You can still review contacts, templates and history.',
-      noSender: () => 'No WhatsApp Cloud sender is available. Check your account settings.',
-      duplicate: () => 'Remove duplicate phone numbers from the selection.',
-      tooMany: () => 'Select up to 1,000 contacts at a time.',
-      invalidTemplate: () => 'Use dotted variables such as {{.name}}. This template is available for sample preview only.',
-      invalidText: () => 'Check each message. After replacing variables it must contain 1 to 4,096 characters.',
-      sendNow: () => 'Send now',
-      changed: () => 'The sender or template changed. Select and review again.',
-      uncertain: () => 'Submission could not be confirmed. Check sending history before sending again.',
-      missingReceipt: () => 'Unconfirmed outcome',
-      checkReceipt: () => 'Some messages have no definitive receipt. Check WhatsApp first to avoid duplicate messages.',
-      accepted: () => 'Queued for sending. Check sending history for results.',
-      preview: () => 'Message preview',
-      example: () => 'Sample preview',
-      filterLeads: () => 'Filter by name or number',
-      loadedLeads: () => 'Loaded leads',
-      selected: () => 'Selected contacts',
-      remove: () => 'Remove',
-      createTemplate: () => 'New template',
-      editTemplate: () => 'Edit template',
-      content: () => 'Template content',
-      variables: () => 'Template variables',
-      marketing: () => 'Marketing',
-      customer_service: () => 'Customer service',
-      notification: () => 'Event notification',
-      product: () => 'Product overview',
-      history: () => 'Sending history',
-      queueId: () => 'Queue ID',
-      total: () => 'Total',
-      timeout: () => 'Timed out'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 
 const route = inject(routeLocationKey, null)
 const userStore = route ? useUserStore() : null
@@ -671,7 +602,7 @@ async function loadLeads(selectedIds = []) {
     if (request !== leadRequest) return
     allLeads.value = []
     selectedLeadIds.value = []
-    if (!isUserReportedError(error)) ElMessage.error(translate(selectedIds.length ? 'bulkLeadHandoff.unavailable' : '加载线索失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t(selectedIds.length ? 'bulkLeadHandoff.unavailable' : '加载线索失败'))
   } finally {
     if (request === leadRequest) leadLoading.value = false
   }
@@ -693,16 +624,16 @@ const templateVariable = /{{[ \t\r\n]*\.(name|phone|email|company|source)[ \t\r\
 const deliveryNotice = computed(() => {
   if (!canManageDelivery.value) return ''
   if (deliveryError.value) return t(deliveryError.value)
-  if (!senderLoading.value && !senders.value.length) return t('noSender')
-  if (selectedLeadIds.value.length > 1000) return t('tooMany')
+  if (!senderLoading.value && !senders.value.length) return t('whatsappDelivery.noSender')
+  if (selectedLeadIds.value.length > 1000) return t('whatsappDelivery.tooMany')
   const numbers = selectedRecipients.value.map(lead => lead.phone.replace(/^\+/, ''))
-  if (new Set(numbers).size !== numbers.length) return t('duplicate')
+  if (new Set(numbers).size !== numbers.length) return t('whatsappDelivery.duplicate')
   const content = selectedTemplate.value?.content || ''
-  if (selectedTemplate.value && (!content.trim() || /{{|}}/.test(content.replace(templateVariable, '')))) return t('invalidTemplate')
+  if (selectedTemplate.value && (!content.trim() || /{{|}}/.test(content.replace(templateVariable, '')))) return t('whatsappDelivery.invalidTemplate')
   if (content && ([...content].length > 4096 || selectedRecipients.value.some(recipient => {
     const text = renderText(content, recipient)
     return !text.trim() || [...text].length > 4096
-  }))) return t('invalidText')
+  }))) return t('whatsappDelivery.invalidText')
   return ''
 })
 const canSend = computed(() => canManageDelivery.value && !deliveryNotice.value && !!selectedSender.value && !!selectedTemplate.value &&
@@ -713,11 +644,11 @@ const pageTemplates = computed(() => {
   return templates.value.slice(start, start + templatePagination.pageSize)
 })
 const templateCategories = computed(() => ({
-  marketing: t('marketing'), customer_service: t('customer_service'), notification: t('notification'), product: t('product')
+  marketing: t('whatsappDelivery.marketing'), customer_service: t('whatsappDelivery.customer_service'), notification: t('whatsappDelivery.notification'), product: t('whatsappDelivery.product')
 }))
 const templateRules = computed(() => ({
-  name: [{ required: true, whitespace: true, message: translate('请输入模板名称'), trigger: 'blur' }],
-  content: [{ required: true, whitespace: true, message: translate('请输入消息内容'), trigger: 'blur' }]
+  name: [{ required: true, whitespace: true, message: t('请输入模板名称'), trigger: 'blur' }],
+  content: [{ required: true, whitespace: true, message: t('请输入消息内容'), trigger: 'blur' }]
 }))
 const renderedContent = computed(() => {
   const template = selectedTemplate.value
@@ -748,7 +679,7 @@ async function loadSenders() {
   } catch {
     if (request !== senderRequest) return
     senders.value = []
-    deliveryError.value = 'sendingUnavailable'
+    deliveryError.value = 'whatsappDelivery.sendingUnavailable'
   } finally {
     if (request === senderRequest) senderLoading.value = false
   }
@@ -808,7 +739,7 @@ async function verifyDelivery(snapshot, confirmed) {
     if (!sender || sender.name !== snapshot.sender_name || sender.phone_id !== snapshot.sender_phone_id ||
       !template || template.name !== snapshot.template_name || template.content !== snapshot.template_content) {
       resetForm()
-      ElMessage.warning(t('changed'))
+      ElMessage.warning(t('whatsappDelivery.changed'))
       return
     }
     if (deliveryNotice.value || selectedRecipients.value.length !== ids.length) {
@@ -819,16 +750,16 @@ async function verifyDelivery(snapshot, confirmed) {
     if (!confirmed || JSON.stringify(current) !== JSON.stringify(snapshot)) {
       current.confirmation_id = crypto.randomUUID()
       confirmation.value = current
-      if (confirmed) ElMessage.warning(translate('bulkLeadHandoff.changed'))
+      if (confirmed) ElMessage.warning(t('bulkLeadHandoff.changed'))
       return
     }
     submitting.value = true
     const result = await sendConfirmedMessages(current)
     if (identity !== identityVersion || review !== reviewVersion) return
     if (typeof result?.queue_id !== 'string' || !result.queue_id.trim() || result.count !== ids.length) {
-      deliveryError.value = 'uncertain'
+      deliveryError.value = 'whatsappDelivery.uncertain'
     } else {
-      ElMessage.success(`${t('accepted')} ${result.queue_id}`)
+      ElMessage.success(`${t('whatsappDelivery.accepted')} ${result.queue_id}`)
     }
     recordPagination.currentPage = 1
     loadSendRecords()
@@ -837,16 +768,16 @@ async function verifyDelivery(snapshot, confirmed) {
     if (submitting.value) {
       const status = error?.response?.status
       if (status === 404 || status === 405) {
-        deliveryError.value = 'sendingUnavailable'
+        deliveryError.value = 'whatsappDelivery.sendingUnavailable'
         senders.value = []
       } else if (![400, 401, 403, 409].includes(status)) {
-        deliveryError.value = 'uncertain'
+        deliveryError.value = 'whatsappDelivery.uncertain'
         loadSendRecords()
-      } else if (!isUserReportedError(error)) ElMessage.error(translate('发送失败'))
+      } else if (!isUserReportedError(error)) ElMessage.error(t('发送失败'))
     } else {
       allLeads.value = []
       resetForm()
-      if (!isUserReportedError(error)) ElMessage.error(translate('bulkLeadHandoff.unavailable'))
+      if (!isUserReportedError(error)) ElMessage.error(t('bulkLeadHandoff.unavailable'))
     }
   } finally {
     if (identity === identityVersion && review === reviewVersion) {
@@ -886,7 +817,7 @@ async function loadTemplates() {
     if (request !== templateRequest) return
     templates.value = []
     previewTemplateId.value = ''
-    if (!isUserReportedError(error)) ElMessage.error(translate('加载模板失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('加载模板失败'))
   } finally {
     if (request === templateRequest) templateLoading.value = false
   }
@@ -914,14 +845,14 @@ async function deleteTemplate(row) {
   if (!userStore?.isAdmin || !row.id) return
   const identity = identityVersion
   try {
-    await ElMessageBox.confirm(`${translate('确认删除')} “${row.name}”?`, translate('确认删除'), { type: 'warning' })
+    await ElMessageBox.confirm(`${t('确认删除')} “${row.name}”?`, t('确认删除'), { type: 'warning' })
     if (identity !== identityVersion || !userStore.isAdmin) return
     await removeTemplate(row.id)
     if (identity !== identityVersion) return
-    ElMessage.success(translate('模板删除成功'))
+    ElMessage.success(t('模板删除成功'))
     loadTemplates()
   } catch (error) {
-    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(translate('删除失败'))
+    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(t('删除失败'))
   }
 }
 
@@ -937,12 +868,12 @@ async function saveTemplate() {
     if (id) await updateTemplate(id, payload)
     else await createTemplate(payload)
     if (identity !== identityVersion) return
-    ElMessage.success(translate(id ? '模板更新成功' : '模板创建成功'))
+    ElMessage.success(t(id ? '模板更新成功' : '模板创建成功'))
     showTemplateDialog.value = false
     if (!id) templatePagination.currentPage = 1
     loadTemplates()
   } catch (error) {
-    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(translate('保存失败'))
+    if (identity === identityVersion && !isUserReportedError(error)) ElMessage.error(t('保存失败'))
   } finally {
     if (identity === identityVersion) savingTemplate.value = false
   }
@@ -956,11 +887,11 @@ function recordStatusType(row) {
 
 function getStatusText(status) {
   switch (status) {
-    case 'completed': return translate('已完成')
-    case 'timeout': return t('timeout')
-    case 'uncertain': return t('missingReceipt')
-    case 'failed': return translate('失败')
-    case 'pending': return translate('待处理')
+    case 'completed': return t('已完成')
+    case 'timeout': return t('whatsappDelivery.timeout')
+    case 'uncertain': return t('whatsappDelivery.missingReceipt')
+    case 'failed': return t('失败')
+    case 'pending': return t('待处理')
     default: return status || '-'
   }
 }
@@ -978,7 +909,7 @@ async function loadSendRecords() {
     if (request !== recordRequest) return
     sendRecords.value = []
     recordPagination.total = 0
-    if (!isUserReportedError(error)) ElMessage.error(translate('加载发送记录失败'))
+    if (!isUserReportedError(error)) ElMessage.error(t('加载发送记录失败'))
   } finally {
     if (request === recordRequest) recordLoading.value = false
   }
@@ -1001,7 +932,7 @@ watch([previewTemplateId, senderId, selectedLeadIds], () => {
 watch(() => route?.query.leadSelection, token => {
   const ids = token ? takeLeadSelection(token, userStore?.userInfo) : []
   resetForm()
-  if (!ids) ElMessage.warning(translate('bulkLeadHandoff.unavailable'))
+  if (!ids) ElMessage.warning(t('bulkLeadHandoff.unavailable'))
   loadLeads(ids || [])
 }, { immediate: true })
 

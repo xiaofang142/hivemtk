@@ -11,11 +11,11 @@
         style="margin-bottom:24px"
       >
         <el-step
-          :title="t('exportStep')"
+          :title="t('geoSitePublish.exportStep')"
           :status="result?.exported > 0 ? 'success' : 'wait'"
         />
         <el-step
-          :title="result?.siteUrl ? t('accepted') : t('deployStep')"
+          :title="result?.siteUrl ? t('geoSitePublish.accepted') : t('geoSitePublish.deployStep')"
           :status="result?.siteUrl ? 'process' : 'wait'"
         />
       </el-steps>
@@ -26,14 +26,14 @@
           :loading="pendingAction === 'export'"
           @click="submit('export')"
         >
-          {{ t('exportOnly') }}
+          {{ t('geoSitePublish.exportOnly') }}
         </el-button>
         <el-button
           :disabled="!!pendingAction"
           :loading="pendingAction === 'deploy'"
           @click="submit('deploy')"
         >
-          {{ t('deployOnly') }}
+          {{ t('geoSitePublish.deployOnly') }}
         </el-button>
         <el-button
           type="primary"
@@ -41,7 +41,7 @@
           :loading="pendingAction === 'pipeline'"
           @click="submit('pipeline')"
         >
-          🚀 {{ t('exportAndDeploy') }}
+          🚀 {{ t('geoSitePublish.exportAndDeploy') }}
         </el-button>
       </el-button-group>
 
@@ -49,7 +49,7 @@
         v-if="result"
         :title="feedback.title"
         :type="feedback.type"
-        :description="result.siteUrl ? t('unconfirmed') : ''"
+        :description="result.siteUrl ? t('geoSitePublish.unconfirmed') : ''"
         show-icon
         :closable="false"
       />
@@ -64,39 +64,7 @@ import { geoApi } from '@/api/geo'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { ElMessage } from 'element-plus'
 
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      exportStep: () => '导出 Markdown',
-      deployStep: () => '触发部署',
-      exportOnly: () => '仅导出',
-      deployOnly: () => '仅部署',
-      exportAndDeploy: () => '导出并触发部署',
-      exported: ({ named }) => `已导出 ${named('count')} 篇`,
-      noExports: () => '导出 0 篇，请在内容创作页检查文章是否已发布。',
-      exportUnknown: () => '导出数量未确认',
-      accepted: () => '部署请求已受理',
-      deployUnknown: () => '部署请求是否受理尚未确认',
-      unconfirmed: () => '站点上线、蜘蛛推送和健康检查结果均未确认。请在托管平台查看部署进度。',
-      requestFailed: () => '请求失败，请核对站点状态。'
-    },
-    en: {
-      exportStep: () => 'Export Markdown',
-      deployStep: () => 'Trigger deployment',
-      exportOnly: () => 'Export only',
-      deployOnly: () => 'Deploy only',
-      exportAndDeploy: () => 'Export and trigger deployment',
-      exported: ({ named }) => `Articles exported: ${named('count')}`,
-      noExports: () => '0 articles exported. Check whether the articles are published in Content Creation.',
-      exportUnknown: () => 'Export count unconfirmed',
-      accepted: () => 'Deployment request accepted',
-      deployUnknown: () => 'Deployment request unconfirmed',
-      unconfirmed: () => 'Site availability, crawler submission and health checks are unconfirmed. Check deployment progress with your hosting provider.',
-      requestFailed: () => 'Request failed. Check the site status.'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 
 const requests = { export: geoApi.exportSite, deploy: geoApi.deploySite, pipeline: geoApi.siteFullPipeline }
 const pendingAction = ref('')
@@ -105,11 +73,11 @@ const feedback = computed(() => {
   const { action, exported, siteUrl } = result.value
   const messages = []
   if (action !== 'deploy') {
-    if (exported === null) messages.push(t('exportUnknown'))
-    else if (exported === 0) messages.push(t('noExports'))
-    else messages.push(t('exported', { count: exported }))
+    if (exported === null) messages.push(t('geoSitePublish.exportUnknown'))
+    else if (exported === 0) messages.push(t('geoSitePublish.noExports'))
+    else messages.push(t('geoSitePublish.exported', { count: exported }))
   }
-  if (action !== 'export') messages.push(siteUrl ? `${t('accepted')} · ${siteUrl}` : t('deployUnknown'))
+  if (action !== 'export') messages.push(siteUrl ? `${t('geoSitePublish.accepted')} · ${siteUrl}` : t('geoSitePublish.deployUnknown'))
   const incomplete = (action !== 'deploy' && !exported) || (action !== 'export' && !siteUrl)
   return { title: messages.join(' · '), type: incomplete ? 'warning' : siteUrl ? 'info' : 'success' }
 })
@@ -132,7 +100,7 @@ async function submit(action) {
     }
     ElMessage[feedback.value.type](feedback.value.title)
   } catch (error) {
-    if (action !== 'export' || !isUserReportedError(error)) ElMessage.error(error?.message || t('requestFailed'))
+    if (action !== 'export' || !isUserReportedError(error)) ElMessage.error(error?.message || t('geoSitePublish.requestFailed'))
   } finally {
     pendingAction.value = ''
   }

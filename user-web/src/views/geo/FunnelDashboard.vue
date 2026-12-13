@@ -73,7 +73,7 @@
                 prop="count"
                 label="收录数"
               />
-              <el-table-column :label="t('indexedRatio')">
+              <el-table-column :label="t('geoFunnel.indexedRatio')">
                 <template #default="{ row }">
                   {{ rate(row.count) }}
                 </template>
@@ -96,7 +96,7 @@
                 prop="count"
                 label="引用数"
               />
-              <el-table-column :label="t('citedRatio')">
+              <el-table-column :label="t('geoFunnel.citedRatio')">
                 <template #default="{ row }">
                   {{ rate(row.count) }}
                 </template>
@@ -136,28 +136,16 @@ const stats = ref(null)
 const loading = ref(false)
 const loadFailed = ref(false)
 
-const { t } = useI18n({
-  useScope: 'local',
-  messages: {
-    zh: {
-      exported: () => '有导出记录', exportRate: () => '文章→导出',
-      indexedRatio: () => '收录数 / 导出文章数', citedRatio: () => '引用数 / 导出文章数'
-    },
-    en: {
-      exported: () => 'Articles with an export record', exportRate: () => 'Article → Export',
-      indexedRatio: () => 'Indexed / Exported articles', citedRatio: () => 'Citations / Exported articles'
-    }
-  }
-})
+const { t } = useI18n({ useScope: 'global' })
 const labelMap = computed(() => ({
   seed_count: '种子词',
   longtail_count: '长尾词',
   article_count: '文章',
-  deployed_count: t('exported'),
+  deployed_count: t('geoFunnel.exported'),
   indexed: '被收录',
   ai_cited: '被 AI 引用',
   longtail_to_article: '长尾→文章',
-  article_to_deployed: t('exportRate')
+  article_to_deployed: t('geoFunnel.exportRate')
 }))
 
 const funnel = computed(() => {

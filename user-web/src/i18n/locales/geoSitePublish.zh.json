@@ -1,0 +1,14 @@
+{
+  "exportStep": "导出 Markdown",
+  "deployStep": "触发部署",
+  "exportOnly": "仅导出",
+  "deployOnly": "仅部署",
+  "exportAndDeploy": "导出并触发部署",
+  "exported": "已导出 {count} 篇",
+  "noExports": "导出 0 篇，请在内容创作页检查文章是否已发布。",
+  "exportUnknown": "导出数量未确认",
+  "accepted": "部署请求已受理",
+  "deployUnknown": "部署请求是否受理尚未确认",
+  "unconfirmed": "站点上线、蜘蛛推送和健康检查结果均未确认。请在托管平台查看部署进度。",
+  "requestFailed": "请求失败，请核对站点状态。"
+}
