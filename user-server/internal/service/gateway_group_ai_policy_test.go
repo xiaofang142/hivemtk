@@ -4,12 +4,12 @@ import "testing"
 
 func TestGatewayGroupAIAllowed(t *testing.T) {
 	cases := []struct {
-		name     string
-		channel  string
-		isGroup  bool
-		extra    map[string]any
-		optIn    bool
-		want     bool
+		name    string
+		channel string
+		isGroup bool
+		extra   map[string]any
+		optIn   bool
+		want    bool
 	}{
 		{"dm always allowed", "qq", false, map[string]any{"ingress_entry": "gateway"}, false, true},
 		{"bridge group requires mention", "personal_wx", true, map[string]any{"ingress_entry": "gateway"}, false, false},
@@ -26,12 +26,10 @@ func TestGatewayGroupAIAllowed(t *testing.T) {
 		{"gateway whatsapp group denied", "whatsapp", true, map[string]any{"ingress_entry": "gateway"}, false, false},
 		{"gateway douyin group denied", "douyin", true, map[string]any{"ingress_entry": "gateway"}, false, false},
 		{"gateway xiaohongshu group denied", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway"}, false, false},
-		// 扩展 core/mention-signal.js 上报的键：命中 @ 才放行。
 		{"gateway douyin group mentioned", "douyin", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, false, true},
 		{"gateway xiaohongshu group mentioned", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": true}, false, true},
 		{"gateway douyin group mentioned false stays denied", "douyin", true, map[string]any{"ingress_entry": "gateway", "ctx.mentioned": false}, false, false},
 		{"gateway xiaohongshu group opt-in", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway", "ctx.group_ai_enabled": true}, false, true},
-		// 账号级 opt-in（group_reply_enabled）：小红书没有 @ 功能，这是唯一放行通路。
 		{"xiaohongshu group no mention but account opt-in", "xiaohongshu", true, map[string]any{"ingress_entry": "gateway"}, true, true},
 		{"douyin group no mention but account opt-in", "douyin", true, map[string]any{"ingress_entry": "gateway"}, true, true},
 		{"opt-in does not affect dm", "xiaohongshu", false, map[string]any{"ingress_entry": "gateway"}, true, true},

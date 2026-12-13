@@ -287,6 +287,12 @@ C13 在真实页面发现旧布局修复仍未生效：1425×697 视口中的弹
 
 此轮浏览器使用新 SPA 和旧 `d9ca88bd4` 隔离 API，不能据此宣称最新组合 API 已通过。原 API 二十项失败、HTTP503 健康降级、其他负责人在途静态门及剩余页面验收仍阻断集成与发布；本轮尚未发布或线上从头验收。Graphify 规定重建命令仍因当前 Python 缺少模块失败，未声称图谱更新。冻结历史保持原样。
 
+### 测试格式门与图谱刷新补记（2026-12-13）
+
+完整格式门另发现三份未认领测试文件：`crawler_visit_tenant_test.go`、`conversion_funnel_zero_base_test.go`、`gateway_group_ai_policy_test.go`。逐文件修正格式并移除说明注释后，忽略位置与注释的 Go AST 比对均一致，原用例、数据和断言保留。三份定向 gofmt 通过；专用 `127.0.0.1:8217/user_db_test` 上的认证及相关测试退出 0，33 个通过事件、零失败零跳过。首轮运行器误用数据库凭证和 DSN 引号的失败仍保留，纠正运行环境后复验；没有改库或口令。完整 `make fmt-check` 仍退出 2，仅余其他负责人在途的 `internal/controller/feishu_account.go`，不计为全门通过。证据为前述临时目录的 `ui-audit-test-ast-equivalence.json`、`ui-audit-test-format-targeted-corrected.json/log`、`ui-audit-format-gate-after.log`。
+
+本批代码修改后，既有 Python 3.10 的 Graphify 有界重建退出 0、耗时 29.004 秒：6482 份受支持受跟踪输入、62995 节点、106149 边、1605 社区。任务内适配仅收受跟踪源码，并将推荐问题的中心性排序改为固定种子 64 点采样；完整图拓扑和原生社区未采样。旧图保留后刷新本任务工作树的忽略产物，证据 `ui-audit-graphify-refresh-1f4d39dda-attempt3/result.json`。默认 Python 缺模块及原工具不支持 Vue/mjs/cjs/shell/SQL 的边界仍保留，不宣称全工作区语言覆盖。必要静态门、API、剩余页面及发布验收仍未闭环。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

@@ -9,9 +9,6 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// geo_crawler_visits 曾被当成「全局采集事实」不做租户隔离：
-// 线上实测租户 1 有 77550 条，接口却按全表 405491 条统计（泄漏 32.8 万）。
-// 列表/统计/计数六条读取路径必须都带租户谓词。
 func TestGeoCrawlerVisitRepository_ReadsAreTenantScoped(t *testing.T) {
 	tenant.SetMode(tenant.ModeOn)
 	t.Cleanup(func() {
@@ -25,9 +22,9 @@ func TestGeoCrawlerVisitRepository_ReadsAreTenantScoped(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		if err := repo.Create(ctxA, &model.GeoCrawlerVisit{
-			Source: model.CrawlerSourceActiveUAProbe,
-			Engine: "googlebot",
-			Path:   "/a",
+			Source:  model.CrawlerSourceActiveUAProbe,
+			Engine:  "googlebot",
+			Path:    "/a",
 			Keyword: "露营",
 		}); err != nil {
 			t.Fatalf("create A %d: %v", i, err)
@@ -35,9 +32,9 @@ func TestGeoCrawlerVisitRepository_ReadsAreTenantScoped(t *testing.T) {
 	}
 	for i := 0; i < 7; i++ {
 		if err := repo.Create(ctxB, &model.GeoCrawlerVisit{
-			Source: model.CrawlerSourceActiveUAProbe,
-			Engine: "bingbot",
-			Path:   "/b",
+			Source:  model.CrawlerSourceActiveUAProbe,
+			Engine:  "bingbot",
+			Path:    "/b",
 			Keyword: "钓鱼",
 		}); err != nil {
 			t.Fatalf("create B %d: %v", i, err)
