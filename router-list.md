@@ -238,6 +238,31 @@ SC001 夹具已将 N01/N03/N04/N05 的非同名名称标记拆开，保留 N02 �
 
 隔离 API、verifier、PostgreSQL 和旧 API 均继续暂停保留；PostgreSQL tmpfs 未停止或删除，资源关闭记录保留在 `ui-audit-api-runtime-e49eddd0f/resource-closeout.json`。当前 API/CRM/健康、其他会话门禁和浏览器页面验收仍未解除，因此没有集成、推送或发布。
 
+### 当前候选运行时复验（2026-12-13）
+
+查重分页与验收器修复提交为 `d9ca88bd423abf034d0a096c3d9c70165684b5ce`。对 `internal/service`、`internal/repository`、`internal/service/cards` 的定向 vet 已退出 0；将测试进程 `TZ` 与专用测试 DSN 都固定为 `Asia/Shanghai` 后，查重、权限、恢复、欢迎流程、RAG 观测及此前未结束的 WebSocket 用例共 27 个通过事件，失败 0、跳过 0。原 UTC 失败日志保留，此次定向结果不能替代完整回归。Linux arm64 API 构建退出 0，二进制 SHA256 为 `74a92c86ed030b1f2f1835a5d8ae42fc087b3d1f56de815c95ea2a9fbccbae59`。证据为前述临时目录的 `ui-audit-d9ca88bd4-validation.json` 及其中关联日志；当前完整 `go test -json ./... -count=1 -p 1 -timeout 1800s` 已启动，尚未取得结束结果，不计通过。
+
+新版本源码、二进制与隔离配置分别保存在 `ui-audit-api-runtime-d9ca88bd4/`。旧暂停 API 仍占用内部 8205 socket，首次新实例因此退出 2，原日志和实例保留；实际复验实例改用内部 8206，verifier 显式覆盖 `HIVEMTK_BASE=http://127.0.0.1:8206`，数据库仍为无外网、无宿主机映射的 `ui_audit_api_c009bc6c:8217`。顺序执行 `api`、`crm`、`sc001`，未开启真实模型、平台或关闭的业务开关。
+
+API 矩阵退出 1，2113/2133 通过，20 条失败的完整路由、状态码及错误文本与上一候选相同：
+
+| 未通过范围 | 数量 | 解除条件 |
+|---|---:|---|
+| 集成分类字段漂移 | 1 | 接收负责人已验证的仓储修复后，复验分类接口。 |
+| 单租户 embedding/rerank 配置拒绝 | 2 | 保留实际部署模式，按配置契约完成对应验收，不将拒绝计为业务通过。 |
+| 订单草稿关闭 | 2 | 在已授权且具备相应配置的环境完成业务路径验收。 |
+| 平台依赖不可用 | 8 | 平台依赖就绪后验证真实返回。 |
+| 报价阶段关闭 | 3 | 在已授权且启用相应阶段的环境完成业务路径验收。 |
+| 平台积分关闭 | 1 | 平台依赖和配置就绪后复验。 |
+| 商务错误映射 | 2 | 接收负责人已验证的错误映射修复后复验。 |
+| 健康降级 | 1 | 模型及必要依赖就绪，重新核对健康状态。 |
+
+CRM 命令退出 0、78/78，但 API 和 CRM 都明确记录 C16 外部 AI 画像降级，因此不记为完整 AI 验收通过。`/health` 返回 HTTP503，数据库和迁移正常，embedding/inference down、Redis not_configured。启动与请求日志中五条重复索引警告与上一候选相同，另外两条错误均对应上述集成分类缺少 `is_built_in` 字段及其 HTTP500，不另算新故障。证据为该目录的 `api-matrix.log`、`crm.log`、`failure-attribution.json`、`preflight-p8206.log` 和 `startup-diagnostics.json`；原矩阵摘要漏收中文降级行，归因文件保留了原始降级文本，不能将空数组当作无降级。
+
+SC001 退出 0，408/408；100 对准确率 95/100，TP50、FP5、TN45、FN0，达到原 95% 门槛。5 个误报全部为保留的 N02 同名负例，均进入 review；auto 的 45 对精度 100%，review 为 5/10。全部标签、review 计分和门槛未改，不宣称误报已消除。运行器报告本轮 200 个客户及审计均零残留；随后独立 SQL 按精确 ID 复查再次确认客户 0、审计 0，同时确认上一轮 200 条审计记录仍保留。证据为 `sc001.log`、`sc001-summary.json`、`sc001-analysis.json`、`sc001-cleanup-postcheck.log` 和本轮冻结 `evidence/`；旧 40% 失败样本及日志未覆盖。
+
+复验后按 API → verifier → PostgreSQL 顺序暂停保留当前资源，tmpfs PostgreSQL 未停止或删除，状态见 `resource-closeout.json`。完整 Go 结果、其他负责人已验证交接、原静态门、候选页面和线上整轮验收仍未闭环；未集成、推送或发布。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |
