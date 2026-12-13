@@ -89,7 +89,7 @@ func (ctrl *AIAgentController) listAgentsForGeneralPage(c *gin.Context, agentTyp
 	if strings.TrimSpace(agentType) != "" {
 		return ctrl.svc.List(c.Request.Context(), agentType, status, keyword)
 	}
-	return ctrl.svc.ListExcludingType(c.Request.Context(), string(model.AgentTypeLeadMining), status, keyword)
+	return ctrl.svc.ListExcludingTypes(c.Request.Context(), model.AgentTypesWithOwnManagementPage, status, keyword)
 }
 
 // FindByCode 精确恢复创建身份；不存在与读取失败保持不同响应。

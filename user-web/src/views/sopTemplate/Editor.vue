@@ -265,6 +265,7 @@ import { ElMessage } from 'element-plus'
 import { Tickets, Document, Setting, Check } from '@element-plus/icons-vue'
 import { sopTemplateApi } from '@/api/sopTemplate'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const t = i18n.global.t
@@ -308,7 +309,7 @@ const agentOptions = ref([])
 const loadAgentOptions = async () => {
   try {
     const res = await listEnabledAgents()
-    const list = Array.isArray(res) ? res : (res?.list || [])
+    const list = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
     agentOptions.value = list
     if (!form.agent_id && list.length) {
       form.agent_id = list[0].id

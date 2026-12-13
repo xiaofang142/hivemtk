@@ -21,6 +21,11 @@ const (
 	AgentTypeCustomerProfile AgentType = "customer_profile"
 )
 
+var AgentTypesWithOwnManagementPage = []string{
+	string(AgentTypeLeadMining),
+	string(AgentTypeCustomerProfile),
+}
+
 // AgentMode 智能体工作模式（平台层两大运行范式）
 type AgentMode string
 

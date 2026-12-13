@@ -2,6 +2,7 @@ import { onMounted, ref } from 'vue'
 import { inboxApi } from '@/api/inbox'
 import { listSystemUsers } from '@/api/systemUser'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { leadsApi } from '@/api/leads'
 
 // 全站外键字段的统一选项源（T06）。
@@ -48,7 +49,7 @@ const loaders = {
     label: `${u.real_name || u.username || '员工'}（#${u.id}）`,
     name: u.real_name || u.username || ''
   })),
-  agent: async () => pickList(await listEnabledAgents()).map((a) => ({
+  agent: async () => filterGeneralAiAgents(pickList(await listEnabledAgents())).map((a) => ({
     value: a.id,
     label: `${a.name || a.agent_code || '智能体'}（#${a.id}）`,
     name: a.name || a.agent_code || ''

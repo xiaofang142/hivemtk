@@ -631,6 +631,7 @@ import channelAccountApi from '@/api/channelAccount.js'
 import channelCatalogApi from '@/api/channelCatalog.js'
 import channelIdentifyCodeApi from '@/api/channelIdentifyCode.js'
 import { listAgents } from '@/api/aiAgent.js'
+import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
@@ -645,7 +646,6 @@ const accounts = ref([])
 const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
 const profileAgents = ref([])
-const replyAgentTypes = new Set(['sales', 'customer_service', 'hybrid'])
 const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
 
@@ -939,7 +939,7 @@ onMounted(async () => {
   loadEmployees()
   try {
     const agents = await listAgents({})
-    autoReplyAgents.value = (agents?.list || agents || []).filter((agent) => replyAgentTypes.has(agent.agent_type))
+    autoReplyAgents.value = filterReplyAiAgents(agents?.list || agents)
     const lm = await channelAccountApi.listLeadMiningAgents()
     leadMiningAgents.value = (lm?.list || lm || []).filter((agent) => agent.agent_type === 'lead_mining')
     const cp = await customerProfileAgentApi.listAgents({})

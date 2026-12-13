@@ -137,3 +137,45 @@ func TestAIAgentRepository_ListExcludingTypeHidesLeadMining(t *testing.T) {
 		t.Fatalf("按类型精确查询与全量查询必须保持原语义，期望 2 条，实际 %d", len(all))
 	}
 }
+
+// 客户画像智能体与线索发现智能体都有独立管理入口，二者都不得出现在
+// 通用列表与启用列表（/api/ai-agents-enabled 是全站「选择智能体」下拉的唯一数据源）。
+func TestAIAgentRepository_ListExcludingTypesHidesProfileAndLeadMining(t *testing.T) {
+	database := launchSetupDB(t)
+	launchSeedAgent(t, database, "profile-hidden", string(model.AgentTypeCustomerProfile))
+	launchSeedAgent(t, database, "lm-hidden-2", string(model.AgentTypeLeadMining))
+	launchSeedAgent(t, database, "sales-visible-2", string(model.AgentTypeSales))
+	launchSeedAgent(t, database, "service-visible-2", string(model.AgentTypeCustomerService))
+	repo := NewAIAgentRepositoryWithDB(database)
+	ctx := tenant.WithTenantID(context.Background(), launchRuleTenantID)
+
+	rows, err := repo.ListExcludingTypes(ctx, model.AgentTypesWithOwnManagementPage, -1, "")
+	if err != nil {
+		t.Fatalf("ListExcludingTypes 失败: %v", err)
+	}
+	got := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
+		got[row.AgentType] = struct{}{}
+	}
+	if len(rows) != 2 {
+		t.Fatalf("通用列表应只含销售与客服智能体，实际 %d 条 %+v", len(rows), got)
+	}
+	for _, hidden := range []string{string(model.AgentTypeCustomerProfile), string(model.AgentTypeLeadMining)} {
+		if _, exists := got[hidden]; exists {
+			t.Fatalf("通用列表不得包含 %s 类型", hidden)
+		}
+	}
+
+	enabled, err := repo.ListEnabled(ctx)
+	if err != nil {
+		t.Fatalf("ListEnabled 失败: %v", err)
+	}
+	if len(enabled) != 2 {
+		t.Fatalf("启用列表应只含可回复的销售与客服智能体，实际 %d 条", len(enabled))
+	}
+	for _, row := range enabled {
+		if row.AgentType == string(model.AgentTypeCustomerProfile) || row.AgentType == string(model.AgentTypeLeadMining) {
+			t.Fatalf("启用列表不得包含 %s 类型", row.AgentType)
+		}
+	}
+}

@@ -175,6 +175,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { listBindings, createBinding, updateBinding, deleteBinding } from '@/api/channelAgentBinding.js'
 import { listEnabledAgents } from '@/api/aiAgent.js'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 import { isUserReportedError } from '@/utils/errorReporting'
 
@@ -226,9 +227,10 @@ const loadBindings = async () => {
 const loadEnabledAgents = async () => {
   try {
     const res = await listEnabledAgents()
-    enabledAgents.value = res?.list || []
+    const allAgents = res?.list || []
+    enabledAgents.value = filterGeneralAiAgents(allAgents)
     const map = {}
-    enabledAgents.value.forEach(a => { map[a.id] = a.name })
+    allAgents.forEach(a => { map[a.id] = a.name })
     agentNameMap.value = map
   } catch (e) {
     console.warn('加载智能体列表失败：', e?.message)

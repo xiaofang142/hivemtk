@@ -496,6 +496,7 @@ import { Refresh, Plus, Search, Aim } from '@element-plus/icons-vue'
 import { faqApi } from '@/api/faq'
 import { listKBs } from '@/api/knowledgeBase'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const router = useRouter()
@@ -655,7 +656,7 @@ const loadAgentOptions = async () => {
   if (agentOptions.value.length) return
   try {
     const res = await listEnabledAgents()
-    const list = Array.isArray(res) ? res : (res?.list || [])
+    const list = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
     agentOptions.value = list
     if (!testForm.value.agent_id && list.length) testForm.value.agent_id = list[0].id
   } catch {

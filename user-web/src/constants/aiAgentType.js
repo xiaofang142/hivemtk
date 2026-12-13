@@ -14,6 +14,20 @@ export const AI_AGENT_TYPE_TAG_TYPE_MAP = Object.freeze(
   AI_AGENT_TYPE_OPTIONS.reduce((acc, o) => { acc[o.value] = o.tagType; return acc }, {})
 )
 
+export const AI_AGENT_DEDICATED_TYPES = Object.freeze(['lead_mining', 'customer_profile'])
+
+export const AI_AGENT_REPLY_TYPES = Object.freeze(['sales', 'customer_service', 'hybrid'])
+
+export const isDedicatedAiAgentType = (v) => AI_AGENT_DEDICATED_TYPES.includes(v)
+
+export const isReplyAiAgentType = (v) => AI_AGENT_REPLY_TYPES.includes(v)
+
+export const filterGeneralAiAgents = (list) =>
+  (Array.isArray(list) ? list : []).filter((agent) => !isDedicatedAiAgentType(agent?.agent_type))
+
+export const filterReplyAiAgents = (list) =>
+  (Array.isArray(list) ? list : []).filter((agent) => isReplyAiAgentType(agent?.agent_type))
+
 export const getAiAgentTypeLabel = (v) => {
   if (v === undefined || v === null || v === '') return '-'
   return AI_AGENT_TYPE_LABEL_MAP[v] || String(v)
@@ -25,6 +39,12 @@ export default {
   AI_AGENT_TYPE_OPTIONS,
   AI_AGENT_TYPE_LABEL_MAP,
   AI_AGENT_TYPE_TAG_TYPE_MAP,
+  AI_AGENT_DEDICATED_TYPES,
+  AI_AGENT_REPLY_TYPES,
+  isDedicatedAiAgentType,
+  isReplyAiAgentType,
+  filterGeneralAiAgents,
+  filterReplyAiAgents,
   getAiAgentTypeLabel,
   getAiAgentTypeTagType
 }

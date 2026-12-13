@@ -297,6 +297,7 @@ import {
 } from '@element-plus/icons-vue'
 import { sopTemplateApi } from '@/api/sopTemplate'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { isUserReportedError } from '@/utils/errorReporting'
 
 const builtInTemplates = ref([
@@ -492,7 +493,7 @@ const agentOptions = ref([])
 const loadAgentOptions = async () => {
   try {
     const res = await listEnabledAgents()
-    const list = Array.isArray(res) ? res : (res?.list || [])
+    const list = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
     agentOptions.value = list
     if (!targetAgentId.value && list.length) {
       targetAgentId.value = list[0].id

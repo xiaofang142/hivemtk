@@ -247,6 +247,7 @@ import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
 import { createChannel } from '@/api/chatChannel'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { createBinding } from '@/api/channelAgentBinding'
 import { copyToClipboard } from '@/utils/clipboard.js'
 import { TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
@@ -370,7 +371,7 @@ onMounted(() => {
   loadingAgents.value = true;
   listEnabledAgents()
     .then((res) => {
-      const list = Array.isArray(res) ? res : res?.list || res?.items || []
+      const list = filterGeneralAiAgents(Array.isArray(res) ? res : res?.list || res?.items || [])
       enabledAgents.value = list
     })
     .catch(() => {

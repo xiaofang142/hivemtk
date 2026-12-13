@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 
@@ -98,9 +100,22 @@ func (r *AIAgentRepository) List(ctx context.Context, agentType string, status i
 }
 
 func (r *AIAgentRepository) ListExcludingType(ctx context.Context, excludedType string, status int, keyword string) ([]*model.AIAgent, error) {
+	if excludedType == "" {
+		return r.List(ctx, "", status, keyword)
+	}
+	return r.ListExcludingTypes(ctx, []string{excludedType}, status, keyword)
+}
+
+func (r *AIAgentRepository) ListExcludingTypes(ctx context.Context, excludedTypes []string, status int, keyword string) ([]*model.AIAgent, error) {
 	q := r.listFiltered(ctx, status, keyword)
-	if excludedType != "" {
-		q = q.Where("agent_type <> ?", excludedType)
+	excluded := make([]string, 0, len(excludedTypes))
+	for _, agentType := range excludedTypes {
+		if trimmed := strings.TrimSpace(agentType); trimmed != "" {
+			excluded = append(excluded, trimmed)
+		}
+	}
+	if len(excluded) > 0 {
+		q = q.Where("agent_type NOT IN (?)", excluded)
 	}
 	var list []*model.AIAgent
 	if err := q.Order("id DESC").Limit(aiAgentListLimit).Find(&list).Error; err != nil {
@@ -111,14 +126,7 @@ func (r *AIAgentRepository) ListExcludingType(ctx context.Context, excludedType 
 
 // ListEnabled 获取所有启用的智能体
 func (r *AIAgentRepository) ListEnabled(ctx context.Context) ([]*model.AIAgent, error) {
-	var list []*model.AIAgent
-	if err := r.db.WithContext(ctx).
-		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
-		Where("status = ?", 1).Order("id DESC").
-		Limit(aiAgentListLimit).Find(&list).Error; err != nil {
-		return nil, err
-	}
-	return list, nil
+	return r.ListExcludingTypes(ctx, model.AgentTypesWithOwnManagementPage, 1, "")
 }
 
 // Update 更新智能体

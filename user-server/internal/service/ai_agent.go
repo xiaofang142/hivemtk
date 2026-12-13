@@ -173,6 +173,10 @@ func (s *AIAgentService) ListExcludingType(ctx context.Context, excludedType str
 	return s.repo.ListExcludingType(ctx, excludedType, status, keyword)
 }
 
+func (s *AIAgentService) ListExcludingTypes(ctx context.Context, excludedTypes []string, status int, keyword string) ([]*model.AIAgent, error) {
+	return s.repo.ListExcludingTypes(ctx, excludedTypes, status, keyword)
+}
+
 // ListEnabled 获取所有启用的智能体（供下拉选择）
 func (s *AIAgentService) ListEnabled(ctx context.Context) ([]*model.AIAgent, error) {
 	return s.repo.ListEnabled(ctx)

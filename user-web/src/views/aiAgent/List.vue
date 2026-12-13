@@ -446,6 +446,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Plus, Search, User, VideoPlay } from '@element-plus/icons-vue'
 import { listAgents, deleteAgent, toggleAgent, testAgent } from '@/api/aiAgent.js'
 import { getLanguageLabel } from '@/constants/languages'
+import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import EntitySelect from '@/components/EntitySelect.vue'
 import { usePermissionStore } from '@/stores/permission'
 
@@ -462,7 +463,6 @@ const currentAgentLabel = computed(() => {
 
 const loading = ref(false);
 const list = ref([])
-const replyAgentTypes = new Set(['sales', 'customer_service', 'hybrid'])
 const filter = ref({ type: '', status: '', keyword: '' })
 
 const testDialogVisible = ref(false);
@@ -514,7 +514,7 @@ const loadList = async () => {
     if (filter.value.status !== '' && filter.value.status !== null) params.status = filter.value.status
     if (filter.value.keyword) params.keyword = filter.value.keyword
     const res = await listAgents(params)
-    list.value = (res?.list || []).filter((agent) => replyAgentTypes.has(agent.agent_type))
+    list.value = filterReplyAiAgents(res?.list)
   } catch (e) {
     ElMessage.error('加载智能体列表失败：' + (e.message || '未知错误'))
   } finally {

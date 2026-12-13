@@ -178,6 +178,7 @@ import { useListEditor } from '@/composables/useListEditor'
 import { ElMessage } from 'element-plus'
 import { getChannel, updateChannel } from '@/api/chatChannel'
 import { listEnabledAgents } from '@/api/aiAgent'
+import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { listBindings, createBinding, updateBinding as _updateBinding, deleteBinding } from '@/api/channelAgentBinding'
 import { TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
 
@@ -236,7 +237,7 @@ const loadEnabledAgents = async () => {
   loadingAgents.value = true
   try {
     const res = await listEnabledAgents()
-    const list = Array.isArray(res) ? res : res?.list || res?.items || []
+    const list = filterGeneralAiAgents(Array.isArray(res) ? res : res?.list || res?.items || [])
     enabledAgents.value = list
   } catch {
     enabledAgents.value = []
