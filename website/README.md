@@ -10,7 +10,9 @@ HiveMTK · 私域 AI 营销操作系统的官方网站。基于 Vue 3 + Vite + v
 - **国际化**: vue-i18n 9（中 / 英 / 日 / 阿语）
 - **部署**: 线上 `https://xapptool.cn`——本地 `npm run build` 后把 `dist/` 整目录上传到服务器站点根（见「发布」章节，无发布脚本）
 
-本站正文是**纯静态站**，无登录态。**运行期外部依赖**为右下角网页客服浮标：`index.html` 引用同源 `/widget-init.js`，由该脚本配置 `identifyCode` 并加载 `https://work.xapptool.cn/embed/marketing-chat-widget.iife.js`。现接入既有“官网体验客服”渠道；聊天 API 与 WebSocket 在 `work.xapptool.cn` 的 iframe 内运行，官网正文不直接调用后端或数据库。
+本站正文是**纯静态站**，无登录态。首页和常见问题页共用 `src/components/InboxFilm.vue`，用 18 秒静音短片展示顾客预约试骑的过程。小屏上，这两页的客服入口位于导航栏，避免遮挡视频控件。
+
+**运行期外部依赖**为网页客服浮标。`index.html` 引用同源 `/widget-init.js`，由该脚本配置 `identifyCode` 并加载 `https://work.xapptool.cn/embed/marketing-chat-widget.iife.js`。现接入既有“官网体验客服”渠道。聊天 API 与 WebSocket 在 `work.xapptool.cn` 的 iframe 内运行，官网正文不直接调用后端或数据库。
 
 > 它是在服能力，**不是死代码**：2026-10-23 曾被误判「指向已下线域名」删除，线上客服整块消失。判死规约、在服依赖清单、发布后自查命令见 `../../deploy/README.md` §9（`deploy/` 在工作区根、本仓之外，绝对路径 `~/Documents/www/go/hivemtk/deploy/README.md`，不入 git）。
 >
@@ -98,14 +100,17 @@ rsync -az --delete --exclude='.user.ini' -e 'ssh -p 57122' dist/ mtk-prod:/www/w
 
 # 3) 冒烟（状态码、引导引用与 SDK 内容）
 curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/
+curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/faq/
 curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/pricing/
-curl -fsS https://xapptool.cn/ | grep 'src="/widget-init.js"'
-curl -fsS https://xapptool.cn/widget-init.js | grep 'identifyCode:'
+curl -fsS https://xapptool.cn/ | grep -Eo 'src="/widget-init\.js\?v=[a-f0-9]{12}"'
+curl -fsS https://xapptool.cn/widget-init.js | grep -c 'identifyCode:'
 curl -fsS https://work.xapptool.cn/embed/marketing-chat-widget.iife.js | grep -q 'MarketingChatWidget'
 curl -s -o /dev/null -w '%{http_code}\n' https://xapptool.cn/does-not-exist-release-check
 ```
 
-首页和有效子路由应返回 200，不存在路径应返回 404。SDK 必须返回 JavaScript 内容而非 SPA fallback。随后使用真实浏览器确认浮标可见、打开后 iframe 加载、关闭后面板隐藏；如未发送消息，应明确未覆盖消息发送与 AI 回复链路。
+首页和有效子路由应返回 200，不存在路径应返回 404。`postbuild.mjs` 将客服脚本 SHA-256 的前 12 位写入 `?v=`，因此检查引用时要匹配完整的版本参数。SDK 必须返回 JavaScript 内容而非 SPA fallback。
+
+在真实浏览器中，点击“AI 辅助”和“人工跟进”，确认短片分别跳到第 6 秒和第 12 秒，对话随之切换。确认客服浮标可见、打开后 iframe 加载、关闭后面板隐藏。如未发送消息，应明确未覆盖消息发送与 AI 回复链路。
 
 **服务器侧（一次性配置，与日常发布无关）**
 
