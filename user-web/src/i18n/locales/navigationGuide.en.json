@@ -68,7 +68,13 @@
     },
     "channelAccount": {
       "messagePolicyTitle": "Set group and direct message policies per account",
-      "messagePolicyHint": "Enable automatic replies and lead discovery separately for group and direct messages, and review the discovery message thresholds. Confirm the account and agent bindings before saving."
+      "messagePolicyHint": "Assign agents and enable group or direct chat policies. Set message counts for replies and lead discovery. New messages trigger profiling. Review results in the inbox, lead evidence and Customer 360 respectively.",
+      "profileTrigger": "New messages in enabled group or direct chats trigger background profiling.",
+      "groupProfile": "Group chat profiling",
+      "privateProfile": "Direct chat profiling",
+      "replyLoadFailed": "Could not load reply agents. Refresh to try again.",
+      "leadLoadFailed": "Could not load lead discovery agents. Refresh to try again.",
+      "profileLoadFailed": "Could not load profiling agents. Refresh to try again."
     },
     "crmList": {
       "title": "Customer master data and governance tools",

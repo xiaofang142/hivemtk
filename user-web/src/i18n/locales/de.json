@@ -17,7 +17,7 @@
     "senderNameMarkColumn": "Absenderkennung",
     "leadMiningHint": "Deaktiviert die Erkennung und Archivierung von Verkaufschancen. Automatische Antworten werden separat gesteuert.",
     "messagePolicyTitle": "Gruppen- und Einzelchat-Regeln",
-    "messagePolicyHint": "Antworten und Kundensuche werden für Gruppen und Einzelchats jedes Kontos getrennt gesteuert. Alle vier Optionen sind anfangs aus. Antworten erfolgen standardmäßig bei jeder neuen Nachricht (1); die Kundensuche startet standardmäßig nach 20 Gruppennachrichten und 2 Einzelchat-Nachrichten. Für jede aktivierte Funktion lässt sich ein Schwellenwert festlegen; jede benötigt einen eigenen Agenten.",
+    "messagePolicyHint": "Alle sechs Optionen sind anfangs aus. Die Standardwerte für Gruppen- und Einzelchats in Nachrichten sind {group_reply_message_threshold} und {private_reply_message_threshold} für Antworten und {group_lead_message_threshold} und {private_lead_message_threshold} für die Kundensuche. Neue Nachrichten lösen die Profilanalyse aus. Weisen Sie vor der Aktivierung den passenden Agenten zu.",
     "groupReplyEnabled": "Gruppenantworten",
     "groupReplyThreshold": "Neue Nachrichten je Gruppenantwort",
     "groupLeadEnabled": "Kundensuche in Gruppen",
@@ -2005,7 +2005,7 @@
           "accounts": "Kanalkonten",
           "accountsGuide": "Fügen Sie Geschäftskonten hinzu und konfigurieren Sie automatische Antworten und Lead-Erkennung getrennt.",
           "messagePolicyTitle": "Gruppen- und Einzelchat-Regeln",
-          "messagePolicyHint": "Antworten und Kundensuche werden für Gruppen und Einzelchats jedes Kontos getrennt gesteuert. Alle vier Optionen sind anfangs aus. Antworten erfolgen standardmäßig bei jeder neuen Nachricht (1); die Kundensuche startet standardmäßig nach 20 Gruppennachrichten und 2 Einzelchat-Nachrichten. Für jede aktivierte Funktion lässt sich ein Schwellenwert festlegen; jede benötigt einen eigenen Agenten.",
+          "messagePolicyHint": "Legen Sie für Antworten und Kundensuche getrennte Schwellenwerte fest. Neue Nachrichten lösen die Profilanalyse aus.",
           "codesGuide": "Codes bestätigen die Zuordnung. Aktualisieren Sie den Sender nach einem Codewechsel, um Unterbrechungen zu vermeiden."
         },
         "merchantConnection": {

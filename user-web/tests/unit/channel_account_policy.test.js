@@ -15,9 +15,11 @@ vi.mock('@/api/channelAccount', () => ({ default: {
 vi.mock('@/api/channelCatalog', () => ({ default: {
   catalog: vi.fn(), managedAccounts: vi.fn()
 } }))
-vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/aiAgent', () => ({ listAgents: vi.fn().mockResolvedValue([{ id: 41, name: '客服回复', agent_type: 'customer_service' }]) }))
+vi.mock('@/api/customerProfileAgent', () => ({ customerProfileAgentApi: { listAgents: vi.fn().mockResolvedValue([]) } }))
+vi.mock('@/api/systemUser', () => ({ listSystemUsers: vi.fn().mockResolvedValue({ list: [] }) }))
 
-const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服' }
+const account = { id: 1, channel_id: 2, name: '客服账号', status: 1, self_identify_name: '客服', auto_reply_agent_id: 41 }
 const defaults = {
   group_reply_enabled: false,
   group_reply_message_threshold: 1,
@@ -46,6 +48,25 @@ beforeEach(() => {
 })
 
 describe('渠道账号消息策略', () => {
+  it('列表与表单展示四个有效阈值，群聊与单聊画像按新消息触发', async () => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '新增账号')
+      const guide = wrapper.get('[data-testid="account-message-policy-guide"]').text()
+      expect(guide).toContain('回复默认群聊20条、单聊2条')
+      expect(guide).toContain('线索发现默认群聊20条、单聊2条')
+      expect(guide).toContain('客户画像有新消息时自动整理')
+      expect(wrapper.get('.el-dialog').text()).toContain(guide)
+      await wrapper.get('[data-testid="group-profile-enabled"]').trigger('click')
+      await wrapper.get('[data-testid="private-profile-enabled"]').trigger('click')
+      await settle(wrapper)
+      expect(wrapper.find('[data-testid="group-profile-threshold"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="private-profile-threshold"]').exists()).toBe(false)
+      expect(wrapper.get('.el-dialog').text()).not.toContain('达到阈值后，异步分析客户画像')
+    } finally { wrapper.unmount() }
+  })
+
   it('四个开关关闭时阈值隐藏，显式回复阈值1保持不变', async () => {
     const wrapper = mountPage()
     try {
@@ -59,6 +80,9 @@ describe('渠道账号消息策略', () => {
       expect(wrapper.find('[data-testid="private-lead-threshold"]').exists()).toBe(false)
       await clickButton(wrapper, '保存')
       expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(1, expect.objectContaining(defaults))
+      const saved = channelAccountApi.updateAccount.mock.calls[0][1]
+      expect(saved).not.toHaveProperty('group_profile_message_threshold')
+      expect(saved).not.toHaveProperty('private_profile_message_threshold')
     } finally { wrapper.unmount() }
   })
 

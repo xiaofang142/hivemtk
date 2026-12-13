@@ -17,7 +17,7 @@
     "senderNameMarkColumn": "送信者マーク",
     "leadMiningHint": "商談の検出・保存を停止します。自動返信は別の設定で制御します。",
     "messagePolicyTitle": "グループ・個別チャットの設定",
-    "messagePolicyHint": "アカウントごとにグループ・個別チャットの返信と見込み客検出を個別に設定します。4つのスイッチは初期状態でオフです。返信は新着1件ごと、検出はグループ20件・個別2件が既定値です。機能を有効にすると閾値を設定でき、それぞれ対応するエージェントが必要です。",
+    "messagePolicyHint": "6つのスイッチは初期状態でオフです。グループ・個別チャットの既定の件数は、返信が{group_reply_message_threshold}件・{private_reply_message_threshold}件、見込み客検出が{group_lead_message_threshold}件・{private_lead_message_threshold}件です。顧客プロファイルは新着メッセージで更新します。有効にする前に対応するエージェントを設定してください。",
     "groupReplyEnabled": "グループ自動返信",
     "groupReplyThreshold": "グループ返信までの新着数",
     "groupLeadEnabled": "グループ見込み客検出",
@@ -2005,7 +2005,7 @@
           "accounts": "チャネルアカウント",
           "accountsGuide": "アカウントを追加し、自動返信と見込み客の検出を個別に設定します。",
           "messagePolicyTitle": "グループ・個別チャットの設定",
-          "messagePolicyHint": "アカウントごとにグループ・個別チャットの返信と見込み客検出を個別に設定します。4つのスイッチは初期状態でオフです。返信は新着1件ごと、検出はグループ20件・個別2件が既定値です。機能を有効にすると閾値を設定でき、それぞれ対応するエージェントが必要です。",
+          "messagePolicyHint": "返信・見込み客検出の件数を設定します。顧客プロファイルは新着メッセージで更新します。",
           "codesGuide": "識別コードは接続の所属を証明します。コードを更新したら送信側も更新し、受信の中断を防いでください。"
         },
         "merchantConnection": {

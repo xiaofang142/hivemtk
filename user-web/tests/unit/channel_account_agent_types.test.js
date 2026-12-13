@@ -84,6 +84,49 @@ afterEach(() => {
 })
 
 describe('渠道账号智能体类型边界', () => {
+  it('回复列表异常时仍显示线索与画像选项并提示异常', async () => {
+    listAgents.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(wrapper.get('select[aria-label="选择线索发现智能体"]').text()).toContain('线索分析')
+      expect(wrapper.get('select[aria-label="选择客户画像智能体"]').text()).toContain('客户画像')
+      expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('回复'))
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+    } finally { wrapper.unmount() }
+  })
+
+  it.each(['选择自动回复智能体', '选择线索发现智能体', '选择客户画像智能体'])('开启后清空%s时拦截保存', async placeholder => {
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get(`select[aria-label="${placeholder}"]`).setValue('')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(ElMessage.warning).toHaveBeenCalledWith('请选择智能体')
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([
+    ['auto_reply_agent_id', 'private-reply-enabled'],
+    ['lead_mining_agent_id', 'group-lead-enabled'],
+    ['customer_profile_agent_id', 'private-profile-enabled']
+  ])('未绑定 %s 时不能单独开启消息策略', async (binding, policy) => {
+    channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [{ ...account, [binding]: null }] })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      await wrapper.get(`[data-testid="${policy}"]`).trigger('click')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(ElMessage.warning).toHaveBeenCalledWith('请选择智能体')
+    } finally { wrapper.unmount() }
+  })
+
   it.each([
     ['选择自动回复智能体', ['销售回复', '客服回复', '混合回复']],
     ['选择线索发现智能体', ['线索分析']],
