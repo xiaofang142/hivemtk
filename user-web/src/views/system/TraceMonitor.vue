@@ -116,7 +116,7 @@
 
         <el-empty
           v-if="!loadingTree && !tree && !treeError"
-          description="输入 Trace ID / 会话 ID 查询完整链路"
+          description="输入 Trace ID、会话 ID、Turn ID 或消息 ID 查询一轮消息"
         />
         <el-skeleton
           v-else-if="loadingTree"
@@ -297,7 +297,24 @@
         label="业务健康概览"
         name="health"
       >
-        <div class="stat-grid">
+        <el-skeleton
+          v-if="health.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="health.error"
+          :title="health.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="health.load()">
+            重试
+          </el-button>
+        </el-alert>
+        <div
+          v-else
+          class="stat-grid"
+        >
           <el-card
             v-for="s in healthStats"
             :key="s.label"
@@ -319,7 +336,7 @@
           </el-card>
         </div>
         <el-alert
-          v-if="health && ((health.stuck_reachable || 0) > 0 || (health.stuck_unreachable || 0) > 0 || (health.sync_gap_count || 0) > 0)"
+          v-if="health.result?.stuck_reachable > 0 || health.result?.stuck_unreachable > 0 || health.result?.sync_gap_count > 0"
           type="warning"
           :closable="false"
           title="存在链路卡住或数据缺口，请见「异常」页"
@@ -332,15 +349,30 @@
         label="节点健康"
         name="node"
       >
+        <el-skeleton
+          v-if="nodeHealth.loading"
+          animated
+        />
         <el-alert
-          v-if="nodeWindow"
+          v-else-if="nodeHealth.error"
+          :title="nodeHealth.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="nodeHealth.load()">
+            重试
+          </el-button>
+        </el-alert>
+        <el-alert
+          v-if="nodeHealth.result?.window"
           type="info"
           :closable="false"
-          :title="'统计窗口：' + nodeWindow"
+          :title="'统计窗口：' + nodeHealth.result.window"
           class="mb-12"
         />
         <el-table
-          :data="nodeRows"
+          v-if="nodeHealth.result"
+          :data="nodeHealth.result.nodes || []"
           border
           stripe
           size="small"
@@ -415,8 +447,23 @@
         label="端到端时延"
         name="latency"
       >
+        <el-skeleton
+          v-if="latency.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="latency.error"
+          :title="latency.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="latency.load()">
+            重试
+          </el-button>
+        </el-alert>
         <el-table
-          :data="latencyRows"
+          v-else-if="latency.result"
+          :data="latency.result"
           border
           stripe
           size="small"
@@ -495,7 +542,14 @@
             </el-button>
           </el-form-item>
         </el-form>
+        <el-alert
+          v-if="lifecycleError"
+          :title="lifecycleError"
+          type="error"
+          :closable="false"
+        />
         <el-table
+          v-else-if="lifecycleRows"
           :data="lifecycleRows"
           border
           stripe
@@ -541,10 +595,10 @@
           >
             <template #default="{ row }">
               <el-tag
-                :type="row.abnormal ? 'danger' : 'success'"
+                :type="statusType(row)"
                 size="small"
               >
-                {{ row.abnormal ? '异常' : '正常' }}
+                {{ statusText(row) }}
               </el-tag>
             </template>
           </el-table-column>
@@ -567,8 +621,23 @@
         label="链路列表"
         name="traces"
       >
+        <el-skeleton
+          v-if="traces.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="traces.error"
+          :title="traces.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="traces.load()">
+            重试
+          </el-button>
+        </el-alert>
         <el-table
-          :data="traceRows"
+          v-else-if="traces.result"
+          :data="traces.result"
           border
           stripe
           size="small"
@@ -651,8 +720,22 @@
         label="异常"
         name="anomalies"
       >
+        <el-skeleton
+          v-if="anomalies.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="anomalies.error"
+          :title="anomalies.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="anomalies.load()">
+            重试
+          </el-button>
+        </el-alert>
         <el-collapse
-          v-if="anomaly"
+          v-else-if="anomaly"
           v-model="anomalyActive"
         >
           <el-collapse-item
@@ -805,10 +888,6 @@
             </el-table>
           </el-collapse-item>
         </el-collapse>
-        <el-empty
-          v-else
-          description="暂无异常"
-        />
       </el-tab-pane>
 
       
@@ -817,6 +896,7 @@
         name="learn"
       >
         <div class="learn-toolbar">
+          <p>评估会分批处理扫描窗口内的待评估记录，可能调整知识库权重。每批条数不限制总处理量。</p>
           <el-form
             :inline="true"
             @submit.prevent
@@ -830,7 +910,7 @@
                 style="width: 140px"
               />
             </el-form-item>
-            <el-form-item label="单次条数">
+            <el-form-item label="每批条数">
               <el-input-number
                 v-model="evalLimit"
                 :min="1"
@@ -848,8 +928,9 @@
                 手动触发评估
               </el-button>
               <el-button
-                :loading="triggerLoading"
-                @click="refreshLearn"
+                :loading="evalLogs.loading || weights.loading"
+                :disabled="triggerLoading"
+                @click="refreshLearn()"
               >
                 刷新
               </el-button>
@@ -868,8 +949,23 @@
         <el-divider content-position="left">
           打分记录（LLM 对每条 trace 完整请求-响应链评分）
         </el-divider>
+        <el-skeleton
+          v-if="evalLogs.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="evalLogs.error"
+          :title="evalLogs.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="evalLogs.load()">
+            重试
+          </el-button>
+        </el-alert>
         <el-table
-          :data="evalLogs"
+          v-else-if="evalLogs.result"
+          :data="evalLogs.result"
           border
           stripe
           size="small"
@@ -957,12 +1053,27 @@
         <el-divider content-position="left">
           知识库权重排行（运行时权重，偏离 1.0 最大者优先）
         </el-divider>
+        <el-skeleton
+          v-if="weights.loading"
+          animated
+        />
+        <el-alert
+          v-else-if="weights.error"
+          :title="weights.error"
+          type="error"
+          :closable="false"
+        >
+          <el-button @click="weights.load()">
+            重试
+          </el-button>
+        </el-alert>
         <el-table
-          :data="weights"
+          v-else-if="weights.result"
+          :data="weights.result"
           border
           stripe
           size="small"
-          empty-text="暂无权重偏离（全部为默认 1.0）"
+          empty-text="暂无权重偏离记录"
           class="mt-12"
         >
           <el-table-column
@@ -1002,7 +1113,6 @@
 
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { MonitorApi as monitorApi } from '@/api/monitor'
 import { fmtTime } from '@/utils/time'
@@ -1022,28 +1132,34 @@ const form = reactive({ trace_id: '', turn_id: '', account_id: '', conversation_
 const tree = ref(null)
 const treeError = ref('')
 const loadingTree = ref(false)
-const expanded = reactive({})
+const expanded = ref({})
+let treeRequest = 0
 
 const lcForm = reactive({ conversation_id: '', trace_id: '' })
-const lifecycleRows = ref([])
+const lifecycleRows = ref(null)
+const lifecycleError = ref('')
+let lifecycleRequest = 0
 const loadingLc = ref(false)
 
-const health = ref(null)
-const nodeRows = ref([])
-const nodeWindow = ref('')
-const latencyRows = ref([])
-const traceRows = ref([])
-const anomaly = ref(null)
+const health = monitorPanel(monitorApi.health, monitorRecord)
+const nodeHealth = monitorPanel(monitorApi.nodeHealth, response => {
+  const record = monitorRecord(response)
+  return { window: record.window, nodes: monitorRows(record.nodes) }
+})
+const latency = monitorPanel(monitorApi.latency)
+const traces = monitorPanel(() => monitorApi.traces({ limit: 50 }))
+const anomalies = monitorPanel(monitorApi.anomalies, monitorRecord)
+const anomaly = computed(() => anomalies.result)
 const anomalyActive = ref(['sync_gap'])
 
-const evalLogs = ref([]);
-const weights = ref([])
+const evalLogs = monitorPanel(() => monitorApi.evalLogs({ limit: 50 }))
+const weights = monitorPanel(() => monitorApi.knowledgeWeights({ limit: 50 }))
+const tabPanels = { health: [health], node: [nodeHealth], latency: [latency], traces: [traces], anomalies: [anomalies], learn: [evalLogs, weights] }
 const triggerLoading = ref(false)
 const triggerMsg = ref('')
 const triggerMsgType = ref('info')
 const evalHours = ref(24)
 const evalLimit = ref(20)
-const learningLoaded = ref(false)
 
 const NODE_LABEL = {
   ingest: '上报接入',
@@ -1085,7 +1201,7 @@ function statusText(sp) {
 
 function toggle(sp) {
   if (!sp || sp.id === undefined) return
-  expanded[sp.id] = !expanded[sp.id]
+  expanded.value[sp.id] = !expanded.value[sp.id]
 }
 
 const flattened = computed(() => flattenTraceSpans(tree.value?.spans))
@@ -1097,7 +1213,7 @@ function formatMessageRate(rate) {
 }
 
 const healthStats = computed(() => {
-  const h = health.value
+  const h = health.result
   if (!h) return []
   return [
     { label: '入站速率', value: h.inbound_rate_per_min, unit: '条/分', isRate: true },
@@ -1113,6 +1229,14 @@ const healthStats = computed(() => {
   ]
 })
 
+function clearTree() {
+  treeRequest++
+  loadingTree.value = false
+  tree.value = null
+  treeError.value = ''
+  expanded.value = {}
+}
+
 function resetForm() {
   form.trace_id = ''
   form.turn_id = ''
@@ -1120,45 +1244,53 @@ function resetForm() {
   form.conversation_id = ''
   form.msg_id = ''
   form.channel = ''
-  tree.value = null
-  treeError.value = ''
+  clearTree()
 }
 
 async function loadTree() {
+  clearTree()
+  const request = treeRequest
   const params = buildTraceQuery(form)
+  if (!params.trace_id && !params.turn_id && !params.conversation_id && !params.msg_id) {
+    treeError.value = '请填写 Trace ID、会话 ID、Turn ID 或消息 ID'
+    return
+  }
   loadingTree.value = true
-  treeError.value = ''
   try {
     const res = await monitorApi.traceTree(params)
-    tree.value = res || null
-    if (!tree.value || !tree.value.spans || !tree.value.spans.length) {
+    if (request !== treeRequest) return
+    if (!monitorRows(res?.spans).length) {
       treeError.value = '未找到链路数据'
     } else {
-      const firstAbn = tree.value.spans.find(s => isAbnormal(s));
-      if (firstAbn) expanded[firstAbn.id] = true
+      tree.value = res
+      const firstAbn = res.spans.find(isAbnormal)
+      if (firstAbn) expanded.value[firstAbn.id] = true
     }
   } catch (e) {
-    treeError.value = (e && e.message) || '查询失败'
+    if (request === treeRequest) treeError.value = e?.message || '查询失败'
   } finally {
-    loadingTree.value = false
+    if (request === treeRequest) loadingTree.value = false
   }
 }
 
 async function loadLifecycle() {
-  const params = {}
-  if (lcForm.conversation_id) params.conversation_id = lcForm.conversation_id
-  if (lcForm.trace_id) params.trace_id = lcForm.trace_id
+  const request = ++lifecycleRequest
+  const params = buildTraceQuery(lcForm)
+  lifecycleRows.value = null
+  lifecycleError.value = ''
   if (!params.conversation_id && !params.trace_id) {
-    ElMessage.warning('请填写会话 ID 或 Trace ID')
+    loadingLc.value = false
+    lifecycleError.value = '请填写会话 ID 或 Trace ID'
     return
   }
   loadingLc.value = true
   try {
-    lifecycleRows.value = await monitorApi.lifecycle(params)
+    const rows = await monitorApi.lifecycle(params)
+    if (request === lifecycleRequest) lifecycleRows.value = monitorRows(rows)
   } catch (e) {
-    ElMessage.error((e && e.message) || '查询失败')
+    if (request === lifecycleRequest) lifecycleError.value = e?.message || '查询失败'
   } finally {
-    loadingLc.value = false
+    if (request === lifecycleRequest) loadingLc.value = false
   }
 }
 
@@ -1173,24 +1305,35 @@ function openTrace(row) {
   loadTree()
 }
 
-async function loadHealth() {
-  try { health.value = await monitorApi.health() } catch { return }
+function monitorRows(response) {
+  if (response === null) return []
+  if (!Array.isArray(response)) throw new Error('监控列表格式错误')
+  return response
 }
-async function loadNodeHealth() {
-  try {
-    const res = await monitorApi.nodeHealth()
-    nodeRows.value = res.nodes || []
-    nodeWindow.value = res.window || ''
-  } catch { return }
+
+function monitorRecord(response) {
+  if (!response || typeof response !== 'object' || Array.isArray(response)) throw new Error('监控数据格式错误')
+  return response
 }
-async function loadLatency() {
-  try { latencyRows.value = await monitorApi.latency() } catch { return }
-}
-async function loadTraces() {
-  try { traceRows.value = await monitorApi.traces({ limit: 50 }) } catch { return }
-}
-async function loadAnomalies() {
-  try { anomaly.value = await monitorApi.anomalies() } catch { return }
+
+function monitorPanel(fetchResult, parse = monitorRows) {
+  let latest = 0
+  const panel = reactive({ loading: false, result: null, error: '', load })
+  async function load() {
+    const request = ++latest
+    panel.loading = true
+    panel.result = null
+    panel.error = ''
+    try {
+      const response = await fetchResult()
+      if (request === latest) panel.result = parse(response)
+    } catch (error) {
+      if (request === latest) panel.error = error?.message || '监控数据读取失败'
+    } finally {
+      if (request === latest) panel.loading = false
+    }
+  }
+  return panel
 }
 
 function parseJSON(v, fallback) {
@@ -1217,23 +1360,26 @@ function scoreType(s) {
   if (s >= 85) return 'success'
   return 'warning'
 }
-async function loadEvalLogs() {
-  try { evalLogs.value = await monitorApi.evalLogs({ limit: 50 }) } catch { return }
-}
-async function loadWeights() {
-  try { weights.value = await monitorApi.knowledgeWeights({ limit: 50 }) } catch { return }
-}
 async function refreshLearn() {
-  await Promise.all([loadEvalLogs(), loadWeights()])
+  await Promise.all([evalLogs.load(), weights.load()])
 }
 async function triggerEval() {
+  if (triggerLoading.value) return
+  const hours = evalHours.value
+  const limit = evalLimit.value
+  if (!Number.isInteger(hours) || hours < 1 || hours > 168 || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+    triggerMsgType.value = 'warning'
+    triggerMsg.value = '扫描窗口请输入 1 至 168 的整数，每批条数请输入 1 至 200 的整数'
+    return
+  }
   triggerLoading.value = true
   triggerMsg.value = ''
   try {
-    const res = await monitorApi.triggerEval({ hours: evalHours.value, limit: evalLimit.value })
-    const processed = (res && res.processed) || 0
-    triggerMsgType.value = 'success'
-    triggerMsg.value = `已处理 ${processed} 条 trace（评分 + 调整知识库权重），详见下方记录`
+    const res = await monitorApi.triggerEval({ hours, limit })
+    const processed = res?.processed
+    const confirmed = Number.isSafeInteger(processed) && processed >= 0
+    triggerMsgType.value = confirmed ? 'success' : 'warning'
+    triggerMsg.value = confirmed ? `已处理 ${processed} 条链路` : '无法确认处理数量，请核对打分记录'
     await refreshLearn()
   } catch (e) {
     triggerMsgType.value = 'error'
@@ -1244,16 +1390,10 @@ async function triggerEval() {
 }
 
 watch(activeTab, (tab) => {
-  if (tab === 'health' && !health.value) loadHealth()
-  if (tab === 'node' && !nodeRows.value.length) loadNodeHealth()
-  if (tab === 'latency' && !latencyRows.value.length) loadLatency()
-  if (tab === 'traces' && !traceRows.value.length) loadTraces()
-  if (tab === 'anomalies' && !anomaly.value) loadAnomalies()
-  if (tab === 'learn' && !learningLoaded.value) {
-    learningLoaded.value = true
-    refreshLearn()
+  for (const panel of tabPanels[tab] || []) {
+    if (!panel.loading && !panel.result) panel.load()
   }
-});
+})
 </script>
 
 <style scoped>

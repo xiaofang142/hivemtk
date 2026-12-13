@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElInputNumber } from 'element-plus'
 import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 import zh from '../../src/i18n/locales/zh.json'
 
-const api = vi.hoisted(() => ({ traceTree: vi.fn(), health: vi.fn() }))
+const api = vi.hoisted(() => ({
+  traceTree: vi.fn(), health: vi.fn(), lifecycle: vi.fn(), anomalies: vi.fn(),
+  evalLogs: vi.fn(), knowledgeWeights: vi.fn(), triggerEval: vi.fn()
+}))
 vi.mock('@/api/monitor', () => ({ MonitorApi: api }))
 vi.mock('@/api/channelCatalog.js', () => ({
   default: { catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] }) }
@@ -16,6 +19,149 @@ vi.mock('@/api/channelAccount.js', () => ({
 }))
 
 import TraceMonitor from '@/views/system/TraceMonitor.vue'
+
+describe('链路查询和评估的结果边界', () => {
+  let wrapper
+  afterEach(() => {
+    wrapper?.unmount()
+    Object.values(api).forEach(mock => mock.mockReset())
+  })
+
+  async function open(tab) {
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    if (tab !== 'trace') await wrapper.get(`#tab-${tab}`).trigger('click')
+    await settle(wrapper)
+    return wrapper.get(`#pane-${tab}`)
+  }
+
+  it('账号只限定范围，无法单独定位一轮消息', async () => {
+    const pane = await open('trace')
+    await pane.get('input[placeholder="account_id"]').setValue('only-account')
+    await pane.get('.trace-query button').trigger('click')
+    expect(api.traceTree).not.toHaveBeenCalled()
+    expect(pane.text()).toContain('Turn ID 或消息 ID')
+  })
+
+  it('重置后忽略仍在返回的旧查询', async () => {
+    let finish
+    api.traceTree.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const pane = await open('trace')
+    await pane.get('input[placeholder="trace_id"]').setValue('old')
+    await pane.get('.trace-query button').trigger('click')
+    await pane.findAll('button').find(button => button.text() === '重置').trigger('click')
+    finish({ trace_id: 'old', spans: [{ id: 1, node: 'ingest' }] })
+    await settle(wrapper)
+    expect(pane.find('.span-card').exists()).toBe(false)
+    expect(pane.find('.trace-summary').exists()).toBe(false)
+  })
+
+  it('查询失败后不残留上一次的链路卡片', async () => {
+    api.traceTree.mockResolvedValueOnce({ spans: [{ id: 1, node: 'ingest' }] }).mockRejectedValueOnce(new Error('读取失败'))
+    const pane = await open('trace')
+    await pane.get('input[placeholder="trace_id"]').setValue('old')
+    await pane.get('.trace-query button').trigger('click')
+    await settle(wrapper)
+    expect(pane.find('.span-card').exists()).toBe(true)
+    await pane.get('input[placeholder="trace_id"]').setValue('new')
+    await pane.get('.trace-query button').trigger('click')
+    await settle(wrapper)
+    expect(pane.text()).toContain('读取失败')
+    expect(pane.find('.span-card').exists()).toBe(false)
+  })
+
+  it('会话列表区分失败、跳过与异常，下一次读取失败清除前一会话', async () => {
+    api.lifecycle.mockResolvedValueOnce([
+      { trace_id: 'first', status: 'failed' },
+      { status: 'skipped', abnormal: 'skip', output: '{"outcome":"skipped","reason":"skip"}' },
+      { status: 'abnormal' }
+    ]).mockRejectedValueOnce(new Error('会话读取失败'))
+    const pane = await open('lifecycle')
+    await pane.get('input[placeholder="trace_id"]').setValue('first')
+    await pane.get('button').trigger('click')
+    await settle(wrapper)
+    expect(pane.findAll('.el-table__row .el-tag').map(tag => tag.text())).toEqual(['失败', '跳过', '异常'])
+    await pane.get('input[placeholder="trace_id"]').setValue('second')
+    await pane.get('button').trigger('click')
+    await settle(wrapper)
+    expect(pane.text()).toContain('会话读取失败')
+    expect(pane.text()).not.toContain('first')
+  })
+
+  it('异常页读取失败可重试，不能报告没有异常', async () => {
+    api.anomalies.mockRejectedValueOnce(new Error('读取异常失败')).mockResolvedValueOnce({ sync_gap: [] })
+    const pane = await open('anomalies')
+    expect(pane.text()).not.toContain('暂无异常')
+    expect(pane.text()).toContain('读取异常失败')
+    await pane.get('button').trigger('click')
+    await settle(wrapper)
+    expect(pane.text()).toContain('数据缺口')
+    expect(pane.text()).not.toContain('读取异常失败')
+  })
+
+  async function openLearning() {
+    api.evalLogs.mockResolvedValue([])
+    api.knowledgeWeights.mockResolvedValue([])
+    return open('learn')
+  }
+
+  it.each([0, 1])('清空第 %i 项不会扩大扫描范围或使用默认批量', async index => {
+    const pane = await openLearning()
+    wrapper.findAllComponents(ElInputNumber)[index].vm.$emit('update:modelValue', null)
+    await pane.get('.learn-toolbar .el-button--primary').trigger('click')
+    await settle(wrapper)
+    expect(api.triggerEval).not.toHaveBeenCalled()
+  })
+
+  it('明示每批条数及实际写入范围，结果可能跨多个批次', async () => {
+    api.triggerEval.mockResolvedValue({ processed: 35 })
+    const pane = await openLearning()
+    expect(pane.text()).toContain('每批条数')
+    expect(pane.text()).toContain('可能调整知识库权重')
+    await pane.get('.learn-toolbar .el-button--primary').trigger('click')
+    await settle(wrapper)
+    expect(api.triggerEval).toHaveBeenCalledExactlyOnceWith({ hours: 24, limit: 20 })
+    expect(pane.text()).toContain('已处理 35 条')
+    expect(pane.text()).not.toContain('评分 + 调整')
+  })
+
+  it('未返回数量时不能宣称成功处理零条', async () => {
+    api.triggerEval.mockResolvedValue({})
+    const pane = await openLearning()
+    await pane.get('.learn-toolbar .el-button--primary').trigger('click')
+    await settle(wrapper)
+    expect(pane.text()).toContain('无法确认处理数量')
+    expect(pane.text()).not.toContain('已处理 0 条')
+  })
+
+  it('评估未完成时拦截重复请求，失败后保留重试入口', async () => {
+    let rejectRequest
+    api.triggerEval.mockReturnValueOnce(new Promise((resolve, reject) => { rejectRequest = reject }))
+    const pane = await openLearning()
+    const first = wrapper.vm.triggerEval()
+    const second = wrapper.vm.triggerEval()
+    rejectRequest(new Error('评估中断'))
+    await Promise.all([first, second])
+    expect(api.triggerEval).toHaveBeenCalledTimes(1)
+    expect(pane.text()).toContain('评估中断')
+    api.triggerEval.mockResolvedValueOnce({ processed: 0 })
+    await pane.get('.learn-toolbar .el-button--primary').trigger('click')
+    await settle(wrapper)
+    expect(pane.text()).toContain('已处理 0 条')
+  })
+
+  it('权重查询失败不宣称全部为默认值，重新进入页签可恢复', async () => {
+    api.knowledgeWeights.mockRejectedValueOnce(new Error('权重读取失败'))
+    const pane = await openLearning()
+    expect(pane.text()).toContain('权重读取失败')
+    expect(pane.text()).not.toContain('全部为默认')
+    await wrapper.get('#tab-trace').trigger('click')
+    await wrapper.get('#tab-learn').trigger('click')
+    await settle(wrapper)
+    expect(api.knowledgeWeights).toHaveBeenCalledTimes(2)
+    expect(pane.text()).not.toContain('权重读取失败')
+  })
+})
 
 describe('链路明细真实渲染', () => {
   let wrapper
