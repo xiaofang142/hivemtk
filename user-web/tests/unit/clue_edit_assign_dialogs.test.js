@@ -15,7 +15,10 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/clue', () => ({ clueApi: api }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+vi.mock('vue-router', async (importOriginal) => ({
+  ...await importOriginal(),
+  useRoute: () => ({ query: {} })
+}))
 
 import ClueList from '@/views/clue/List.vue'
 
