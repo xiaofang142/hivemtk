@@ -65,7 +65,7 @@
         :data="rows"
         border
         stripe
-        empty-text="点击「扫描重复」开始"
+        :empty-text="t(`dedupeFeedback.${scanStatus}`)"
       >
         <el-table-column
           prop="left_id"
@@ -243,10 +243,14 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { crmApi } from '@/api/crm'
+import { crmDedupeMessages } from '@/i18n/crmDedupeMessages'
 
+const { t } = useI18n({ useScope: 'local', messages: crmDedupeMessages })
 const scanning = ref(false)
+const scanStatus = ref('initial')
 const merging = ref(false)
 const rows = ref([])
 const auditRows = ref([])
@@ -262,10 +266,13 @@ const mergeForm = reactive({ primary_id: '', secondary_id: '', reason: '', sourc
 
 async function scan() {
   scanning.value = true
+  scanStatus.value = 'scanning'
   try {
     const res = await crmApi.scanDedupe({ ...options })
     rows.value = Array.isArray(res?.list) ? res.list : []
+    scanStatus.value = 'completed'
   } catch (e) {
+    scanStatus.value = 'failed'
     ElMessage.error(e?.message || '扫描失败')
   } finally {
     scanning.value = false

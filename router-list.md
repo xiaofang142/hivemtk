@@ -263,6 +263,18 @@ SC001 退出 0，408/408；100 对准确率 95/100，TP50、FP5、TN45、FN0，�
 
 复验后按 API → verifier → PostgreSQL 顺序暂停保留当前资源，tmpfs PostgreSQL 未停止或删除，状态见 `resource-closeout.json`。完整 Go 结果、其他负责人已验证交接、原静态门、候选页面和线上整轮验收仍未闭环；未集成、推送或发布。
 
+### 完整 Go 结果与去重反馈复验（2026-12-13）
+
+后端候选 `d9ca88bd423abf034d0a096c3d9c70165684b5ce` 的完整 Go 回归已退出 0：24057 个测试通过事件、失败 0、跳过 142；166 个包通过，34 个包无测试文件。测试进程与专用 DSN 均使用 `Asia/Shanghai`，原 UTC 失败和时限中断日志继续保留。142 个跳过名称与 `d11713c13` 相同；其中 `TestAIAgent_AssetBundleBinding`、`TestAIAgent_FullChain` 的原因已从 API 未运行变为缺少 `TEST_ADMIN_USERNAME`、`TEST_ADMIN_PASSWORD` 导致登录必填校验失败，归为“集成测试登录凭证未设置”，不沿用旧原因。其余原因仅耗时差异；跳过不计通过。证据为前述临时目录的 `ui-audit-d9ca88bd4-full-test.log`、`ui-audit-d9ca88bd4-full-test-summary.json`、`ui-audit-d9ca88bd4-skip-review.json`、`ui-audit-d9ca88bd4-skip-review-classified.json`；发现两条原因变化的原比较失败记录保留。
+
+候选页面逐元素验证客户新增、输入与取消，取消没有发出创建请求。去重扫描成功且无候选后仍显示开始指引，根因为结果表的固定空态文案。修复仅增加初始、扫描中、完成、失败四种请求反馈及九语局部消息函数，保留请求参数、候选内容、人工复核禁用合并和原合并流程。新增真实组件回归先取得 11 失败、1 通过的有效 RED，修复后新增 12 项与既有客户新增入口 4 项共 16 项通过；首次测试误纳入第二张审计表的选择器错误已在产品修复前纠正，两份原始 RED 均保留。
+
+修改后的完整前端检查均退出 0：198 个文件、1858 项测试通过，完整 ESLint 和构建通过。产物 buildId 为 `4ed1a7a4b-1797122743781`，index SHA256 为 `6ce5bbb9710c31df3ead4120d292b9b8e6672e5c5c4741bd0f820fd0190da934`；`ui-audit-dedupe-feedback-full-validation.json` 绑定三个改动文件的源码哈希、命令、日志及产物。构建时提交号仍为修复前 HEAD，不能仅凭 buildId 判断源码；以该 manifest 的文件哈希核对修复输入。
+
+新产物使用真实隔离 API，在固定 `hivemtk-local` 空间逐元素验证：中文从“点击「扫描重复」开始”变为“未发现重复候选”；切换英文后已完成状态同步为 “No duplicate candidates found”；英文重新加载后显示开始提示，再次扫描返回实际 XHR HTTP200、code=0、list_count=0，完成提示正确，最后恢复中文。证据为 `ui-audit-dedupe-fixed-initial-zh.txt`、`ui-audit-dedupe-fixed-completed-zh.txt`、`ui-audit-dedupe-fixed-completed-en.txt`、`ui-audit-dedupe-fixed-initial-en.txt`、`ui-audit-dedupe-fixed-scan-en.txt`、`ui-audit-dedupe-fixed-restored-zh.txt`。中文首次扫描的 fetch 观察器未捕获 Axios XHR，不将其空数组当作网络证据。其余七语及请求中、失败重试、候选禁用合并由组件回归覆盖，未宣称全部已在浏览器验证。
+
+此阶段为页面复验恢复了本任务隔离 API、verifier 和 tmpfs PostgreSQL，并启动自有回环转发 8204 与 Vite preview 8211；浏览器结束后须收口页面、停止自有转发和 preview，再按 API → verifier → PostgreSQL 暂停保留，不能停止或移除 tmpfs PostgreSQL。Graphify 规定命令仍因当前 Python 缺少模块失败，未刷新图谱。完整 Go 和前端成功不解除 API 二十项失败、健康降级及其他负责人门禁；候选页面整轮、最新主干组合、发布及线上从头验收仍未完成。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |
