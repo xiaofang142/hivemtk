@@ -53,7 +53,7 @@
           {{ $t('channels.editionReset') }}
         </el-button>
         <span
-          class="edition-current"
+          class="edition-source"
           data-testid="edition-current"
         >
           {{ $t('channels.editionCurrentSource') }}{{ editionSourceLabel }}
@@ -242,16 +242,20 @@ const editionSourceKeys = new Map([
 ])
 const editionSourceLabel = computed(() => t(editionSourceKeys.get(edition.value.source) || 'channels.editionSource.default'))
 
+// applyEdition 兼容两种响应形态：三态（effective/local/heartbeat）与旧版
+// 单值（version_type/source）。灰度期网关可能仍返回旧结构，不能直接崩。
 function applyEdition(payload) {
+  const p = payload || {}
+  const effective = p.effective || p.version_type || 'opensource'
   edition.value = {
-    effective: payload?.effective || 'opensource',
-    source: payload?.source || 'default',
-    local: payload?.local || '',
-    has_local: !!payload?.has_local,
-    heartbeat: payload?.heartbeat || 'opensource',
-    heartbeat_confirmed: !!payload?.heartbeat_confirmed
+    effective,
+    source: p.source || 'default',
+    local: p.local || '',
+    has_local: !!p.has_local,
+    heartbeat: p.heartbeat || effective,
+    heartbeat_confirmed: !!p.heartbeat_confirmed
   }
-  editionDraft.value = edition.value.effective
+  editionDraft.value = effective
 }
 
 async function loadEdition() {

@@ -91,7 +91,8 @@ describe('渠道控制页版本类型', () => {
       await settle(wrapper)
 
       expect(channelCatalogApi.setEdition).toHaveBeenCalledWith('custom')
-      expect(channelCatalogApi.getEdition).toHaveBeenCalledTimes(2)
+      // 保存后用 PUT 响应直接回显，不再补发 GET：少一次往返，也避免读到旧缓存。
+      expect(channelCatalogApi.getEdition).toHaveBeenCalledTimes(1)
     } finally {
       wrapper.unmount()
     }
