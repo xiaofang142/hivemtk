@@ -417,16 +417,20 @@ func (s *DialogueMemoryService) updateLongTermSummary(ctx context.Context, mem *
 
 请输出 JSON 格式:
 {
-  "summary": "50-150 字的对话摘要",
+  "summary": "50-120 字的对话摘要（务必精简，避免过长）",
   "key_facts": {"key": "value"},
   "next_action_suggestion": "建议下一步动作"
 }`, mem.Summary, mem.KeyFacts, mem.Objections, mem.IntentTrail, strings.Join(lines, "\n"))
 
+	// 500 tokens 装不下「50-150 字摘要 + key_facts + next_action_suggestion」：
+	// 中文一个汉字约 1-2 token，摘要写满 150 字后 key_facts 就被截断，
+	// JSON 不闭合导致 extractBalanced 返回空、整次摘要失败（线上 6 小时 132 次）。
+	// 提到 1200 并降低摘要长度上限，给键值对留出余量。
 	req := llm.DispatchRequest{
 		Scenario:    llm.ScenarioLongSummary,
 		Prompt:      prompt,
 		JSONMode:    true,
-		MaxTokens:   500,
+		MaxTokens:   1200,
 		Temperature: 0.3,
 	}
 	var parsed struct {
