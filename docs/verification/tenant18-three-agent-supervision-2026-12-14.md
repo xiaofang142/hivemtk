@@ -311,3 +311,43 @@ lead_mining_judgements: id=4524, created_at=2026-12-14 02:48:05.206293+08
 lead_notify_outbox: id=96, updated_at=2026-12-13 23:12:08.306381+08
 lead_notify_deliveries: id=96, created_at=2026-12-13 23:12:08.305277+08
 ```
+
+## 七续轮
+
+- 时间：输入游标为 `message_hub=47342`、`message_trace=274260`、reply/lead receipt `hub_id=47341`、profile run `(updated_at=2026-12-14 03:54:54.231629+08,id=27)`；只读快照覆盖 `04:05:28`–`04:07:57`（Asia/Shanghai）。成功查询均为 PostgreSQL `REPEATABLE READ READ ONLY`，核验 `current_database=user_db`、`transaction_read_only=on`，8 秒语句超时；未发生线上写入、重发、外发、迁移、部署或产品代码修改。未读取或保存 key、token、完整提示词或消息原文。
+
+### 增量三链与关联
+
+- 新增 5 条入站，hub_id 为 47343–47348；均为群消息，5/5 有 ingest trace 和 reply receipt，reply receipt 均为 `pending`。其中 4/5 具备 `bridge_lead_eligible` 与 `analysis_eligible`，这 4 条均有 `pending` lead receipt（hub_id 47343–47347）；第 47348 条两项 eligibility 均不存在，因此没有 lead receipt，当前不构成漏处理证据。
+- Trace 增量包含 2 条 `agent_turn=ok`、2 条 `ai_dispatch=ok`、2 条 `ai_result=abnormal`、2 条 `outbound_enqueue=ok`、4 条 `ai_trigger_decision=skipped`、5 条 `inbox_sync/ingest=ok`；检索节点为 4 条记录覆盖 2 个 turn。2 条 abnormal 结果均关联 canonical pending 出站。
+- 4 条 skipped trigger trace 中 1 条可匹配 tenant 18 入站，3 条无法按 channel/account/msg_id 反查入站 hub；本轮新增的 3 条 orphan skipped trace 仍是 trace 生成与入站持久化边界候选，不据此判定漏发或重发。
+- 2 条 canonical 出站均为 `pending`，source、turn、correlation 各自唯一；2/2 来源匹配 tenant 18 入站，其他租户来源匹配 0。2/2 均未领取、未 push、未 read，非空 `platform_msg_id=0`。
+- 2 条出站引用的 reply batch 均为 `completed`、已消费且租约过期；源 reply receipt 均为 `pending`，源 receipt `batch_id` 与出站 batch ID 相等数为 0/2，源入站 hub ID 在引用 batch `message_ids` 中相等数为 0/2，scope 匹配 2/2。批次/成员错配持续存在。
+- 画像新增 2 条 `completed` 群画像，消息计数均为 2，2/2 关联本轮入站；未新增 judgement 或通知。
+
+### 配置与健康状态
+
+- `04:06:49` 配置快照未见漂移：Agent 59/63/67 仍启用、passive，关键参数保持 59=`0.5/0.7/10`、63=`0/0/0`、67=`0.7/0.7/0`；账号 11 仍绑定三 agent，群回复/线索/画像阈值和开关未变；全局线索配置仍 enabled、`min_intent_score=45`。
+- 当前 AI 出站状态为 `delivered=48`、`failed=37`、`pending=10025`、`send_failed=271`、`unknown=0`；各状态均无非空 `platform_msg_id`、领取、push attempt 或 read。全量及本轮增量均没有 `downlink_fetch` 或 `delivered_ack`。bridge 仍为 online，但同步时间仍停留在 2026-11-26 至 2026-12-11。
+- reply batch 为 `completed=10294`、`running=13`，running 租约全部过期且更新时间超过 1 小时。lead cycle 为 `completed=4524`、`failed=1639`、`running=40`；39 条 running 租约过期、19 条已 due，failed 在本轮观察期间由 1632 增至 1639。recovery 仍为 `delivered=201`、`exhausted=4`、无 pending；通知 outbox/delivery 仍为 `96/96` 且失败 0；scope mismatch=0。
+
+### 新异常与建议
+
+1. **新增：**3 条 skipped trigger trace 无法关联 tenant 18 入站 hub。继续只读核对 trace 生成时机、忽略事件持久化边界和 msg_id 映射，增加 orphan/skipped 原因观测；暂不重发。
+2. **持续：**2 条新出站仍未获得领取、push、read 或 ACK，且 2/2 存在 batch ID/member 与源 receipt 不一致。继续追查 source hub 选择、batch claim/consume 和 dual-field 写入路径，禁止按 pending 数重发。
+3. **状态变化：**lead cycle failed 增至 1639，running 租约 39/40 过期且 19 条 due；先核对 worker 续租、abandon 解冻和失败重试吞吐，再决定重算或人工处置。
+
+### 下一轮游标
+
+以下为 `04:07:57.052185+08` 稳定只读快照的终点；`hub_id=47348` 已确认不具备 lead eligibility，下一轮仍保留该 gate 结果作为核对上下文：
+
+```text
+message_hub: id=47349, created_at/updated_at=2026-12-14 04:04:14.577313+08
+message_trace: id=274308, created_at=2026-12-14 04:04:15.482071+08
+reply_message_receipts: hub_id=47348, created_at=2026-12-14 04:03:50.423929+08
+lead_analysis_receipts: hub_id=47347, created_at=2026-12-14 04:05:31.080607+08
+customer_profile_runs: id=24, updated_at=2026-12-14 04:04:09.519240+08, last_run_at=2026-12-14 04:04:09.502150+08
+lead_mining_judgements: id=4524, created_at=2026-12-14 02:48:05.206293+08
+lead_notify_outbox: id=96, updated_at=2026-12-13 23:12:08.306381+08
+lead_notify_deliveries: id=96, created_at=2026-12-13 23:12:08.305277+08
+```
