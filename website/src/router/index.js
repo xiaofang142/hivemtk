@@ -1,4 +1,6 @@
+import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import i18n from '../i18n/index.js'
 
 const SITE = 'HiveMTK · 私域 AI 营销操作系统'
 
@@ -8,9 +10,9 @@ const routes = [
     name: 'Home',
     component: () => import('../views/HomePage.vue'),
     meta: {
-      title: '首页',
-      description: 'HiveMTK 用户端私域运营系统：Go 后端与 Vue 管理端，支持多渠道消息接入、统一消息总线、HTTP outbox 投递、模块化能力与可选 AI 扩展。',
-      keywords: 'HiveMTK,私域运营系统,消息总线,channelbus,outbox,模块化,Go,Vue,私有化部署',
+      title: 'HiveMTK · 让每条咨询，都有下一步。',
+      description: '在同一个收件箱里，用 AI 回复咨询、发现销售线索、整理客户偏好。在线体验 HiveMTK，或部署到自己的服务器。',
+      keywords: 'HiveMTK,私域运营系统,统一收件箱,AI 回复,AI 线索,AI 客户,私有化部署',
     },
   },
   {
@@ -136,18 +138,26 @@ function ensureCanonical(href) {
   link.setAttribute('href', href)
 }
 
-router.afterEach((to) => {
-  const m = to.meta || {}
-  document.title = m.title ? `${m.title} - ${SITE}` : SITE
-  ensureMeta('name', 'description', m.description || '')
-  ensureMeta('name', 'keywords', m.keywords || '')
-  ensureMeta('name', 'robots', m.robots || 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1')
+function updateMetadata(to) {
+  const home = to.name === 'Home'
+  const { title, description, keywords, robots } = to.meta
+  const summary = home ? i18n.global.t(description) : description
+  document.title = home ? i18n.global.t(title) : title ? `${title} - ${SITE}` : SITE
+  ensureMeta('name', 'theme-color', home ? '#081d1b' : '#FAF7F2')
+  ensureMeta('name', 'description', summary)
+  ensureMeta('name', 'keywords', home ? i18n.global.t(keywords) : keywords)
+  ensureMeta('name', 'robots', robots || 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1')
   ensureMeta('property', 'og:title', document.title)
-  ensureMeta('property', 'og:description', m.description || '')
+  ensureMeta('property', 'og:description', summary)
   ensureMeta('property', 'og:url', window.location.origin + to.fullPath)
-  ensureMeta('property', 'twitter:title', document.title)
-  ensureMeta('property', 'twitter:description', m.description || '')
+  ensureMeta('name', 'twitter:title', document.title)
+  ensureMeta('name', 'twitter:description', summary)
   ensureCanonical(window.location.origin + to.path)
+}
+
+router.afterEach(updateMetadata)
+watch(i18n.global.locale, () => {
+  if (router.currentRoute.value.name === 'Home') updateMetadata(router.currentRoute.value)
 })
 
 export default router
