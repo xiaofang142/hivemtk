@@ -224,6 +224,7 @@
       <el-button
         type="primary"
         :loading="saving"
+        :disabled="!configReady"
         @click="onSave"
       >
         保存整份策略
@@ -296,6 +297,7 @@ const bounds = ref({})
 const thresholdKeys = THRESHOLDS.map((t) => t.key)
 const loading = ref(false)
 const saving = ref(false)
+const configReady = ref(false)
 const saveError = ref('')
 const saveNotice = ref({})
 
@@ -319,11 +321,13 @@ const stepOf = (k) => (k === 'lead_score' || k === 'discount_percent' ? 1 : 0.01
 
 async function load() {
   loading.value = true
+  configReady.value = false
   saveError.value = ''
   try {
     const data = await getLTCConfig()
     Object.assign(cfg, emptyCfg(), data)
     bounds.value = data.threshold_bounds || {}
+    configReady.value = !data.degraded
   } catch (err) {
     saveError.value = '读取失败：' + (err?.message || '未知错误')
   } finally {
@@ -336,10 +340,20 @@ function payload() {
   for (const s of STAGES) stages[s.stage] = !!cfg.stages_enabled[s.stage]
   const thresholds = {}
   for (const k of thresholdKeys) thresholds[k] = cfg.thresholds[k]
-  return { enabled: !!cfg.enabled, stages_enabled: stages, thresholds }
+  const rollout = cfg.reach_rollout || {}
+  return {
+    enabled: !!cfg.enabled,
+    stages_enabled: stages,
+    thresholds,
+    reach_rollout: {
+      mode: rollout.mode || 'shadow',
+      whitelist: Array.isArray(rollout.whitelist) ? [...rollout.whitelist] : []
+    }
+  }
 }
 
 async function onSave() {
+  if (!configReady.value) return
   saving.value = true
   saveError.value = ''
   saveNotice.value = {}
@@ -349,6 +363,7 @@ async function onSave() {
     if (res?.effective) {
       Object.assign(cfg, emptyCfg(), res.effective)
       bounds.value = res.effective.threshold_bounds || {}
+      configReady.value = !res.effective.degraded
     }
     if (res?.persisted && !res?.audit_error) {
       ElMessage.success(`已保存（${res.stored_bytes} 字节，开启阶段：${(res.stages_on || []).join('、') || '无'}）`)

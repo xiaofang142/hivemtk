@@ -17,7 +17,7 @@
           动态阈值参数
         </el-link>；
         「这块功能要不要开、对多少人开」在这里。开关走 Unleash 风格的 FNV-1a 分桶，
-        灰度百分比按 <code>hash(key + context_id) % 100 &lt; 百分比</code> 判定——同一个人反复评估结果稳定，
+        灰度百分比按 <code>hash(key + ":" + context_id) % 100 &lt; 百分比</code> 判定——同一个人反复评估结果稳定，
         但百分比一改，命中的人群集合就整体换一批。
       </div>
     </el-alert>
@@ -411,13 +411,15 @@ const evalRows = ref([])
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return rows.value.filter((r) => {
-    if (staleKeys.value.has(r.key) && stateFilter.value === 'stale') return true
-    if (stateFilter.value === 'stale') return false
-    if (stateFilter.value === 'on' && !r.enabled) return false
-    if (stateFilter.value === 'off' && r.enabled) return false
-    if (stateFilter.value === 'gray') {
-      const p = r.rollout_percentage
-      if (!r.enabled || p <= 0 || p >= 100) return false
+    if (stateFilter.value === 'stale') {
+      if (!staleKeys.value.has(r.key)) return false
+    } else {
+      if (stateFilter.value === 'on' && !r.enabled) return false
+      if (stateFilter.value === 'off' && r.enabled) return false
+      if (stateFilter.value === 'gray') {
+        const p = r.rollout_percentage
+        if (!r.enabled || p <= 0 || p >= 100) return false
+      }
     }
     if (!kw) return true
     return [r.key, r.name, r.description, r.tags].some((v) => String(v || '').toLowerCase().includes(kw))
