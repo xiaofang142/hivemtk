@@ -28,6 +28,7 @@ const (
 	aiReplyRecoveryReasonDebounceWindow = "debounce_window"
 	aiReplyRecoveryReasonSemaphore      = "reply_semaphore_timeout"
 	aiReplyRecoveryReasonContextCancel  = "context_cancelled"
+	aiReplyRecoveryReasonClaimFailed    = "reply_message_batch_claim_failed"
 
 	aiReplyRecoveryInitialDelay    = time.Minute
 	aiReplyRecoveryVerifyDelay     = 3 * time.Minute
@@ -196,14 +197,15 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if w.sessionHumanLocked(ctx, last) {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
-	outcome := ingress.triggerAIForEvent(ctx, aiReplyRecoveryEvent(last))
+	outcome := ingress.attemptAITrigger(ctx, aiReplyRecoveryEvent(last))
+	if outcome == aiTriggerClaimFailed {
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryBackoff(row.Attempts)), aiReplyRecoveryReasonClaimFailed)
+	}
 	if w.aiGenerationInFlight(ctx, row) {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation started; reply pending verification")
 	}
 	switch outcome {
 	case aiTriggerThresholdPending:
-		// 批次阈值是策略性推迟：消息已登记，攒够条数自然会回复。
-		// 重试既不会加速也不会改变结论，继续重试只会把正常等待记为失败并耗尽重试。
 		return w.store.MarkDelivered(ctx, row, now)
 	case aiTriggerStarted:
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryVerifyDelay), "generation accepted; reply pending verification")

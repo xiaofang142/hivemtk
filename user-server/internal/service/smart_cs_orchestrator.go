@@ -362,6 +362,19 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 	}
 
+	if !o.enableAutoReply || !GlobalConfigParam().GetBool(context.Background(), "smart_cs", "enable_auto_reply", true) {
+		result.HandlerType = model.HandlerTypeHuman
+		result.Transferred = true
+		result.TransferReason = "自动回复已关闭，转人工跟进"
+		logger.Ctx(ctx).Info().Str("reason", "smart_cs_auto_reply_disabled").Msg("[Orchestrator] 自动回复已关闭，保留客户入站并静默转人工")
+		if session.HandlerType != model.HandlerTypeHuman {
+			if err := o.transferToHuman(ctx, session, result.TransferReason, nil); err != nil {
+				return nil, err
+			}
+		}
+		return result, nil
+	}
+
 	if o.maxAIConsecutive > 0 && session.AIReplyCount >= o.maxAIConsecutive {
 		result.HandlerType = model.HandlerTypeHuman
 		result.Transferred = true
