@@ -15,7 +15,7 @@
               type="success"
               @click="handleCreateCategory"
             >
-              {{ $t('新建分类') }}
+              分类管理
             </el-button>
           </div>
         </div>
@@ -56,20 +56,10 @@
                 value=""
               />
               <el-option
-                label="图片"
-                value="image"
-              />
-              <el-option
-                label="视频"
-                value="video"
-              />
-              <el-option
-                label="音频"
-                value="audio"
-              />
-              <el-option
-                label="文档"
-                value="document"
+                v-for="(label, type) in materialTypes"
+                :key="type"
+                :label="label"
+                :value="type"
               />
             </el-select>
           </el-form-item>
@@ -103,11 +93,6 @@
           v-for="material in materialList"
           :key="material.id"
           class="material-item"
-          role="button"
-          tabindex="0"
-          @click="handleSelect(material)"
-          @keydown.enter.prevent="handleSelect(material)"
-          @keydown.space.prevent="handleSelect(material)"
         >
           <div class="material-preview">
             <img
@@ -121,8 +106,7 @@
               class="material-icon"
             >
               <el-icon :size="48">
-                <Document v-if="material.type === 'document'" />
-                <VideoPlay v-else-if="material.type === 'video'" />
+                <VideoPlay v-if="material.type === 'video'" />
                 <Headset v-else-if="material.type === 'audio'" />
                 <Document v-else />
               </el-icon>
@@ -151,15 +135,25 @@
             <div class="material-meta">
               <span>{{ formatFileSize(material.size) }}</span>
               <span>{{ getTypeLabel(material.type) }}</span>
-              <span>使用{{ material.usageCount }}次</span>
+              <span>使用{{ material.usage_count ?? '—' }}次</span>
             </div>
           </div>
         </div>
       </div>
 
       
+      <el-alert
+        v-if="listFailed"
+        :title="$t('获取素材列表失败')"
+        type="error"
+        :closable="false"
+      >
+        <el-button @click="loadMaterialList">
+          重试
+        </el-button>
+      </el-alert>
       <el-empty
-        v-if="!loading && materialList.length === 0"
+        v-else-if="!loading && materialList.length === 0"
         :description="hasActiveFilter ? '没有符合条件的素材，试试调整分类或关键词' : '素材库还是空的，点右上角「上传素材」开始积累'"
         class="material-empty"
       />
@@ -199,6 +193,7 @@
         >
           <el-select
             v-model="uploadForm.categoryId"
+            :disabled="uploading"
             placeholder="请选择分类"
           >
             <el-option
@@ -218,9 +213,7 @@
             :auto-upload="false"
             :multiple="true"
             :disabled="uploading"
-            :on-change="handleFileChange"
-            :before-upload="beforeUpload"
-            accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+            :accept="materialExtensions.join(',')"
           >
             <el-icon class="el-icon--upload">
               <upload-filled />
@@ -230,7 +223,7 @@
             </div>
             <template #tip>
               <div class="el-upload__tip">
-                支持图片、视频、音频、文档格式，单个文件不超过10MB
+                支持图片、视频、音频、文档格式，单个文件不超过{{ maxSizeMB }}MB
               </div>
             </template>
           </el-upload>
@@ -259,6 +252,10 @@
       v-model="categoryDialogVisible"
       title="分类管理"
       width="500px"
+      :show-close="!savingCategory"
+      :close-on-click-modal="!savingCategory"
+      :close-on-press-escape="!savingCategory"
+      @close="handleCancelCategory"
     >
       <div class="category-list">
         <div
@@ -266,11 +263,12 @@
           :key="category.id"
           class="category-item"
         >
-          <span>{{ category.name }}</span>
+          <span>{{ category.name }} · {{ getTypeLabel(category.type) }}</span>
           <div class="category-actions">
             <el-button
               type="primary"
               link
+              :disabled="savingCategory"
               @click="handleEditCategory(category)"
             >
               编辑
@@ -278,6 +276,7 @@
             <el-button
               type="danger"
               link
+              :disabled="savingCategory"
               @click="handleDeleteCategory(category)"
             >
               删除
@@ -292,16 +291,34 @@
       >
         <el-input
           v-model="categoryForm.name"
+          :disabled="savingCategory"
+          :maxlength="100"
           placeholder="请输入分类名称"
-          style="width: 200px; margin-right: 10px"
         />
+        <el-select
+          v-if="!categoryForm.id"
+          v-model="categoryForm.type"
+          :disabled="savingCategory"
+          placeholder="选择类型"
+        >
+          <el-option
+            v-for="(label, type) in materialTypes"
+            :key="type"
+            :value="type"
+            :label="label"
+          />
+        </el-select>
         <el-button
           type="primary"
+          :loading="savingCategory"
           @click="handleSaveCategory"
         >
           保存
         </el-button>
-        <el-button @click="handleCancelCategory">
+        <el-button
+          :disabled="savingCategory"
+          @click="handleCancelCategory"
+        >
           取消
         </el-button>
       </div>
@@ -323,7 +340,7 @@
 </template>
 
 <script setup>
-import { rtStr as _rtStr, rtNum, rtDur as _rtDur, rtBool as _rtBool } from '@/utils/runtimeConfig'
+import { rtNum } from '@/utils/runtimeConfig'
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted } from 'vue'
@@ -341,6 +358,10 @@ import {
 import { copyToClipboard } from '@/utils/clipboard.js'
 
 const loading = ref(false)
+const listFailed = ref(false)
+let listRequest = 0
+let categoryRequest = 0
+const savingCategory = ref(false)
 const materialList = ref([])
 const categories = ref([])
 const uploadDialogVisible = ref(false)
@@ -349,7 +370,13 @@ const showCategoryForm = ref(false)
 const uploadRef = ref(null)
 const uploadFormRef = ref(null)
 
-const emit = defineEmits(['select'])
+const materialTypes = { image: '图片', video: '视频', audio: '音频', file: '文档' }
+const materialExtensions = [
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.mp4', '.mov', '.webm', '.avi', '.mkv',
+  '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.pdf', '.doc', '.docx', '.xls', '.xlsx',
+  '.ppt', '.pptx', '.txt', '.md', '.csv'
+]
+const maxSizeMB = computed(() => rtNum('frontend_ui', 'material_max_size_mb', 10))
 
 const searchForm = reactive({
   categoryId: '',
@@ -357,7 +384,6 @@ const searchForm = reactive({
   keyword: ''
 });
 
-// 空态文案要区分「筛不出来」与「还没上传过」：两者都是 0 条，但对用户的下一步完全不同。
 const hasActiveFilter = computed(() =>
   Boolean(searchForm.categoryId || searchForm.type || String(searchForm.keyword || '').trim()));
 
@@ -367,6 +393,7 @@ const uploadForm = reactive({
 
 const categoryForm = reactive({
   id: null,
+  type: '',
   name: ''
 })
 
@@ -375,8 +402,8 @@ const uploading = ref(false)
 
 const validateMaterialFile = (file) => {
   if (!file || !file.raw) return '文件内容为空'
-  const maxSizeMB = rtNum('frontend_ui', 'material_max_size_mb', 10)
-  if (file.raw.size > maxSizeMB * 1024 * 1024) return i18n.global.t('文件大小不能超过{size}MB', { size: maxSizeMB })
+  if (file.raw.size > maxSizeMB.value * 1024 * 1024) return i18n.global.t('文件大小不能超过{size}MB', { size: maxSizeMB.value })
+  if (!materialExtensions.some(extension => file.raw.name.toLowerCase().endsWith(extension))) return `不支持的素材格式：${file.raw.name}`
   return ''
 }
 
@@ -386,15 +413,7 @@ const pagination = reactive({
   total: 0
 })
 
-const getTypeLabel = (type) => {
-  const labels = {
-    image: '图片',
-    video: '视频',
-    audio: '音频',
-    document: '文档'
-  }
-  return labels[type] || '其他'
-}
+const getTypeLabel = type => materialTypes[type] || (type === 'document' ? '文档' : '其他')
 
 const formatFileSize = (size) => {
   if (size < 1024) return size + ' B'
@@ -404,6 +423,8 @@ const formatFileSize = (size) => {
 }
 
 const loadMaterialList = async () => {
+  const request = ++listRequest
+  listFailed.value = false
   loading.value = true
   try {
     const params = {
@@ -412,23 +433,36 @@ const loadMaterialList = async () => {
       ...searchForm
     }
     const response = await getMaterialList(params)
-    materialList.value = (response && response.list) || []
-    pagination.total = (response && response.total) || 0
-  } catch (error) {
-    if (error.response?.status !== 401) {
-      ElMessage.error(i18n.global.t('获取素材列表失败'))
-    }
+    if (request !== listRequest) return
+    if (!Array.isArray(response?.list) || !Number.isInteger(response.total)) throw new Error('获取素材列表失败')
+    materialList.value = response.list
+    pagination.total = response.total
+  } catch {
+    if (request !== listRequest) return
+    materialList.value = []
+    pagination.total = 0
+    listFailed.value = true
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
 const loadCategories = async () => {
+  const request = ++categoryRequest
   try {
-    const response = await getMaterialCategories()
-    categories.value = (response && response.list) || []
+    const allCategories = new Map()
+    for (let page = 1; ; page++) {
+      const response = await getMaterialCategories({ page, limit: 100 })
+      if (request !== categoryRequest) return
+      if (!Array.isArray(response?.list) || !Number.isInteger(response.total)) throw new Error('获取分类列表失败')
+      const previousCount = allCategories.size
+      for (const category of response.list) allCategories.set(category.id, category)
+      if (allCategories.size >= response.total) break
+      if (allCategories.size === previousCount) throw new Error('分类分页无效')
+    }
+    categories.value = [...allCategories.values()]
   } catch (error) {
-    if (error.response?.status !== 401) {
+    if (request === categoryRequest && error.response?.status !== 401) {
       ElMessage.error(i18n.global.t('获取分类列表失败'))
     }
   }
@@ -464,26 +498,6 @@ const handleCreateCategory = () => {
   categoryDialogVisible.value = true
 }
 
-const handleFileChange = (file, files) => {
-  fileList.value = files
-}
-
-const beforeUpload = (file) => {
-  // 上限由参数中心下发（frontend_ui.material_max_size_mb），后端素材库上传口
-  // （internal/content/controller/material.go）读的是同一条，两边同源：
-  // 这里以前只是「前端提示用的副本」，真正生效的是另一条 misc.upload_max_size_mb，
-  // 后端那句写死的 10MB 不认参数，运维调大后就是「前端放过、后端拦死」的 400。
-  // 兜底 10 = 后端接线前写死的那个数，读不到库时两侧行为一致。
-  const maxSizeMB = rtNum('frontend_ui', 'material_max_size_mb', 10)
-  const maxSize = maxSizeMB * 1024 * 1024
-  if (file.size > maxSize) {
-    // 提示里的数字必须跟着旋钮走，否则运维把上限改成 20MB 之后，页面仍在告诉用户「不能超过 10MB」。
-    ElMessage.error(i18n.global.t('文件大小不能超过{size}MB', { size: maxSizeMB }))
-    return false
-  }
-  return true
-}
-
 const handleUploadSubmit = async () => {
   if (uploading.value) return
   if (!uploadForm.categoryId) {
@@ -503,21 +517,24 @@ const handleUploadSubmit = async () => {
   const categoryId = uploadForm.categoryId
   uploading.value = true
   const succeeded = []
+  let reused = 0
   try {
     for (const file of files) {
       const formData = new FormData()
       formData.append('file', file.raw)
       formData.append('category_id', categoryId)
-      await uploadMaterial(formData)
+      const result = await uploadMaterial(formData)
+      if (result?.category_id != null && String(result.category_id) !== String(categoryId)) reused++
       succeeded.push(file)
     }
-    ElMessage.success(i18n.global.t('上传成功'))
-    await loadMaterialList()
+    if (!reused) ElMessage.success(i18n.global.t('上传成功'))
     uploadDialogVisible.value = false
   } catch {
     fileList.value = fileList.value.filter((file) => !succeeded.includes(file))
-    ElMessage.error(succeeded.length ? `已上传 ${succeeded.length} 个文件，其余上传失败` : i18n.global.t('上传失败'))
+    ElMessage.error(succeeded.length ? `已处理 ${succeeded.length} 个文件，上传中断，可重试剩余文件` : i18n.global.t('上传失败'))
   } finally {
+    if (reused) ElMessage.warning(`${reused} 个文件已存在，仍保留在原分类`)
+    if (succeeded.length) await loadMaterialList()
     uploading.value = false
   }
 }
@@ -556,10 +573,6 @@ const handleImageError = (event) => {
   event.target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiBmaWxsPSIjRjBGMkY1Ii8+CjxwYXRoIGQ9Ik0yNCAxNkMxOS41ODE3IDE2IDE2IDE5LjU4MTcgMTYgMjRDMTYgMjguNDE4MyAxOS41ODE3IDMyIDI0IDMyQzI4LjQxODMgMzIgMzIgMjguNDE4MyAzMiAyNEMzMiAxOS41ODE3IDI4LjQxODMgMTYgMjQgMTZaIiBmaWxsPSIjQ0NDQ0NDIi8+CjxwYXRoIGQ9Ik0yNCAxOVYyOU0xOSAyNEgyOU0yNCAxNkMxOS41ODE3IDE2IDE2IDE5LjU4MTcgMTYgMjRDMTYgMjguNDE4MyAxOS41ODE3IDMyIDI0IDMyQzI4LjQxODMgMzIgMzIgMjguNDE4MyAzMiAyNEMzMiAxOS41ODE3IDI4LjQxODMgMTYgMjQgMTZaIiBzdHJva2U9IiM5OTk5OTkiIHN0cm9rZS13aWR0aD0iMiIvPgo8L3N2Zz4K'
 }
 
-const handleSelect = (material) => {
-  emit('select', material);
-}
-
 const handleEditCategory = (category) => {
   categoryForm.id = category.id
   categoryForm.name = category.name
@@ -573,6 +586,11 @@ const handleDeleteCategory = async (category) => {
     })
     
     await deleteMaterialCategory(category.id)
+    if (searchForm.categoryId === category.id) {
+      searchForm.categoryId = ''
+      handleSearch()
+    }
+    if (categoryForm.id === category.id) handleCancelCategory()
     ElMessage.success(i18n.global.t('删除成功'))
     loadCategories()
   } catch (error) {
@@ -583,30 +601,36 @@ const handleDeleteCategory = async (category) => {
 }
 
 const handleAddCategory = () => {
-  categoryForm.id = null
-  categoryForm.name = ''
+  handleCancelCategory()
   showCategoryForm.value = true
 }
 
 const handleSaveCategory = async () => {
-  if (!categoryForm.name.trim()) {
+  if (savingCategory.value) return
+  const name = categoryForm.name.trim()
+  const { id, type } = categoryForm
+  if (!name) {
     ElMessage.error(i18n.global.t('请输入分类名称'))
     return
   }
-  
+  if (Array.from(name).length > 100) return ElMessage.error('分类名称不能超过100个字符')
+  if (!id && !Object.hasOwn(materialTypes, type)) return ElMessage.error('请选择分类类型')
+  savingCategory.value = true
   try {
-    if (categoryForm.id) {
-      await updateMaterialCategory(categoryForm.id, categoryForm)
+    if (id) {
+      await updateMaterialCategory(id, { name })
       ElMessage.success(i18n.global.t('更新成功'))
     } else {
-      await createMaterialCategory(categoryForm)
+      await createMaterialCategory({ name, type })
       ElMessage.success(i18n.global.t('创建成功'))
     }
     
-    showCategoryForm.value = false
-    loadCategories()
-  } catch  {
-    ElMessage.error(categoryForm.id ? '更新失败' : '创建失败')
+    handleCancelCategory()
+    await loadCategories()
+  } catch {
+    ElMessage.error(id ? '更新失败' : '创建失败')
+  } finally {
+    savingCategory.value = false
   }
 }
 
@@ -614,6 +638,7 @@ const handleCancelCategory = () => {
   showCategoryForm.value = false
   categoryForm.id = null
   categoryForm.name = ''
+  categoryForm.type = ''
 }
 
 onMounted(() => {
@@ -660,7 +685,6 @@ onMounted(() => {
   border: 1px solid #e4e7ed;
   border-radius: 4px;
   overflow: hidden;
-  cursor: pointer;
   transition: all 0.3s;
 }
 
@@ -669,8 +693,15 @@ onMounted(() => {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
 }
 
-.material-item:hover .material-actions {
+.material-item:hover .material-actions,
+.material-item:focus-within .material-actions {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .material-item .material-actions {
+    opacity: 1;
+  }
 }
 
 .material-preview {
@@ -756,6 +787,7 @@ onMounted(() => {
 
 .category-form {
   display: flex;
+  gap: 8px;
   align-items: center;
   margin-top: 20px;
 }
