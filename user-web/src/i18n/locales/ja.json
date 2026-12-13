@@ -345,7 +345,7 @@
     "capabilityDiagnostics": "ケイパビリティ稼働診断",
     "reachDeferredOutbound": "遅延送信の管理",
     "customerConsents": "顧客の同意と設定",
-    "customerProfileAgents": "顧客AIエージェント",
+    "customerProfileAgents": "顧客プロファイルAIエージェント",
     "customerDataGroup": "顧客データ",
     "customerInsightGroup": "顧客インサイト",
     "salesOpsGroup": "営業オペレーション",

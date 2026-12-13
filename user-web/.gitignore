@@ -11,6 +11,8 @@ node_modules/
 # ---------- 构建产物 ----------
 dist/*
 !dist/.gitkeep
+dist.old-*/
+dist-release/
 dist-ssr
 *.local
 

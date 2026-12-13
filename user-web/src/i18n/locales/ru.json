@@ -345,7 +345,7 @@
     "capabilityDiagnostics": "Диагностика возможностей",
     "reachDeferredOutbound": "Отложенная отправка",
     "customerConsents": "Согласие и предпочтения",
-    "customerProfileAgents": "Клиентские ИИ-агенты",
+    "customerProfileAgents": "ИИ-агенты профиля клиента",
     "customerDataGroup": "Данные клиентов",
     "customerInsightGroup": "Аналитика клиентов",
     "salesOpsGroup": "Операции продаж",
