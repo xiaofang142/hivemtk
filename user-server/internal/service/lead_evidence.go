@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 )
 
@@ -31,24 +33,67 @@ func (s *LeadEvidenceService) HitsScoped(ctx context.Context, judgementID string
 	if s == nil || s.hits == nil || s.judgements == nil {
 		return nil, ErrLeadNotInitialized
 	}
-	if scope.AllAccounts {
-		return s.hits.ListByJudgement(ctx, judgementID)
-	}
-	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenantID == 0 || judgementID == "" || (!scope.AllAccounts && len(scope.AccountIDs) == 0) {
 		return nil, ErrCRMCustomerForbidden
 	}
 	rec, err := s.judgements.GetByID(ctx, judgementID)
-	if err != nil || rec == nil {
+	if err != nil {
 		return nil, err
 	}
-	if rec.AccountID != "" && !containsCRMString(scope.AccountIDs, rec.AccountID) {
-		resolved, rerr := NewChannelResolver().ResolveByAccountRef(ctx, rec.Platform, rec.AccountID)
-		if rerr != nil || resolved == nil ||
-			!containsCRMString(scope.AccountIDs, toCRMUintString(resolved.AccountID)) {
+	if rec == nil || rec.TenantID != tenantID || rec.JudgementID != judgementID || !leadEvidenceAccountAllowed(ctx, rec, scope) {
+		return nil, ErrCRMCustomerForbidden
+	}
+	hits, err := s.hits.ListByJudgement(ctx, judgementID)
+	if err != nil || len(hits) > 0 || rec.ContextJSON == "" {
+		return hits, err
+	}
+	return frozenLeadEvidence(rec)
+}
+
+func leadEvidenceAccountAllowed(ctx context.Context, rec *model.LeadMiningJudgement, scope CustomerDataScope) bool {
+	if scope.AllAccounts {
+		return true
+	}
+	if rec.ChannelAccountID != 0 {
+		return containsCRMString(scope.AccountIDs, toCRMUintString(rec.ChannelAccountID))
+	}
+	if rec.AccountID == "" {
+		return false
+	}
+	if containsCRMString(scope.AccountIDs, rec.AccountID) {
+		return true
+	}
+	resolved, err := NewChannelResolver().ResolveByAccountRef(ctx, rec.Platform, rec.AccountID)
+	return err == nil && resolved != nil && resolved.AccountID != 0 && containsCRMString(scope.AccountIDs, toCRMUintString(resolved.AccountID))
+}
+
+func frozenLeadEvidence(rec *model.LeadMiningJudgement) ([]model.LeadMiningHit, error) {
+	var snapshot struct {
+		JudgementID      string
+		Platform         string
+		AccountID        string
+		ChannelAccountID uint
+		Hits             []model.LeadMiningHit
+	}
+	if err := json.Unmarshal([]byte(rec.ContextJSON), &snapshot); err != nil {
+		return nil, err
+	}
+	if len(snapshot.Hits) == 0 {
+		return snapshot.Hits, nil
+	}
+	if snapshot.JudgementID != rec.JudgementID || snapshot.Platform != rec.Platform ||
+		snapshot.AccountID != rec.AccountID || snapshot.ChannelAccountID != rec.ChannelAccountID {
+		return nil, ErrCRMCustomerForbidden
+	}
+	for i := range snapshot.Hits {
+		hit := &snapshot.Hits[i]
+		if (hit.TenantID != 0 && hit.TenantID != rec.TenantID) || (hit.JudgementID != "" && hit.JudgementID != rec.JudgementID) {
 			return nil, ErrCRMCustomerForbidden
 		}
+		hit.TenantID, hit.JudgementID = rec.TenantID, rec.JudgementID
 	}
-	return s.hits.ListByJudgement(ctx, judgementID)
+	return snapshot.Hits, nil
 }
 
 func toCRMUintString(v uint) string {
