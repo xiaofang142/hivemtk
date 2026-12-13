@@ -436,7 +436,8 @@ func (s *Service) judgeLeadAnalysisChunk(ctx context.Context, config *model.Lead
 				return nil, err
 			}
 			if capture.Degraded || (capture.Status != "" && capture.Status != leadReactStatusOK) {
-				return nil, fmt.Errorf("lead analysis chunk %s ReAct is incomplete or degraded", chunk.JudgementID)
+				return nil, fmt.Errorf("lead analysis chunk %s ReAct is incomplete or degraded: status=%s reason=%s",
+					chunk.JudgementID, capture.Status, capture.Reason)
 			}
 			if leadAnalysisInputBytes(chunk)+budget.ReserveBytes > budget.MaxInputBytes {
 				return nil, fmt.Errorf("lead analysis chunk %s ReAct evidence exceeds input budget", chunk.JudgementID)

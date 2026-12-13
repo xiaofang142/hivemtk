@@ -145,7 +145,8 @@ func (s *Service) judgeLeadAnalysisChunkTwoLayer(ctx context.Context, chunk *Lea
 			chunk.ReactEvidence, chunk.ReactDegraded = hook(reactCtx, chunk)
 			reactEvidence = append(reactEvidence, chunk.ReactEvidence...)
 			if chunk.ReactDegraded || capture.Degraded || (capture.Status != "" && capture.Status != leadReactStatusOK) {
-				return nil, nil, nil, fmt.Errorf("lead analysis chunk %s ReAct is incomplete or degraded", chunk.JudgementID)
+				return nil, nil, nil, fmt.Errorf("lead analysis chunk %s ReAct is incomplete or degraded: status=%s reason=%s",
+					chunk.JudgementID, capture.Status, capture.Reason)
 			}
 		}
 	}
