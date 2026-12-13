@@ -16,8 +16,8 @@ export const contact = {
 }
 
 export const hero = {
-  title: ['一个收件箱', '三个智能体'],
-  description: '自动回复咨询，发现销售线索，更新客户画像。',
+  title: ['让每条咨询，', '都有下一步。'],
+  description: '回复咨询，识别购买意向，记住客户偏好。',
   deployCta: { text: '私有化部署', href: '/deploy' },
   cloudCta: { text: '在线体验', href: CLOUD_URL },
 }

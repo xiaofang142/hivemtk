@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="HiveMTK 私域运营系统：连接多渠道消息、客户与会话工作台，按需组合知识库、AI 和营销模块，支持私有化部署。" />
-    <meta name="keywords" content="HiveMTK,技术文档,架构模块,功能清单,业务逻辑,数据流向,消息总线,消息总线API,Go,Vue,私有化部署" />
+    <meta name="description" content="在同一个收件箱里，用 AI 回复咨询、发现销售线索、整理客户偏好。在线体验 HiveMTK，或部署到自己的服务器。" />
+    <meta name="keywords" content="HiveMTK,私域运营系统,统一收件箱,AI 回复,AI 线索,AI 客户,私有化部署" />
     <meta name="author" content="HiveMTK" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="theme-color" content="#FAF7F2" />
+    <meta name="theme-color" content="#081d1b" />
     <meta name="format-detection" content="telephone=no" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://work.xapptool.cn 'sha256-B5ZC5MnSB2DQG7G8pVd22pzfXqEy4/nX03cbDcy8mEI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src https://work.xapptool.cn; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
@@ -15,26 +15,28 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HiveMTK" />
     <meta property="og:locale" content="zh_CN" />
-    <meta property="og:url" content="https://www.hivemtk.com/" />
-    <meta property="og:title" content="HiveMTK - 技术说明与消息总线文档" />
-    <meta property="og:description" content="面向企业技术评估者的 HiveMTK 文档：架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API。" />
-    <meta property="og:image" content="https://www.hivemtk.com/og-cover.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="HiveMTK 技术说明" />
+    <meta property="og:url" content="https://xapptool.cn/" />
+    <meta property="og:title" content="HiveMTK · 让每条咨询，都有下一步。" />
+    <meta property="og:description" content="在同一个收件箱里，用 AI 回复咨询、发现销售线索、整理客户偏好。在线体验 HiveMTK，或部署到自己的服务器。" />
+    <meta property="og:image" content="./concepts/2026-12-customer-next-step/dusk.jpg" />
+    <meta property="og:image:width" content="1920" />
+    <meta property="og:image:height" content="1080" />
+    <meta property="og:image:alt" content="HiveMTK 试骑咨询演示中的黄昏骑行场景" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HiveMTK - 技术说明与消息总线文档" />
-    <meta name="twitter:description" content="架构模块、功能清单、业务逻辑、数据流向、消息总线机制与消息总线 API。" />
-    <meta name="twitter:image" content="https://www.hivemtk.com/og-cover.png" />
+    <meta name="twitter:title" content="HiveMTK · 让每条咨询，都有下一步。" />
+    <meta name="twitter:description" content="在同一个收件箱里，用 AI 回复咨询、发现销售线索、整理客户偏好。在线体验 HiveMTK，或部署到自己的服务器。" />
+    <meta name="twitter:image" content="./concepts/2026-12-customer-next-step/dusk.jpg" />
 
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="canonical" href="https://www.hivemtk.com/" />
-    <link rel="alternate" hreflang="zh-CN" href="https://www.hivemtk.com/" />
-    <link rel="alternate" hreflang="en" href="https://www.hivemtk.com/?lang=en" />
-    <link rel="alternate" hreflang="x-default" href="https://www.hivemtk.com/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://xapptool.cn/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://xapptool.cn/?lang=zh" />
+    <link rel="alternate" hreflang="en" href="https://xapptool.cn/?lang=en" />
+    <link rel="alternate" hreflang="ja" href="https://xapptool.cn/?lang=ja" />
+    <link rel="alternate" hreflang="ar" href="https://xapptool.cn/?lang=ar" />
+    <link rel="alternate" hreflang="x-default" href="https://xapptool.cn/" />
 
-    <title>HiveMTK - 技术说明与消息总线文档</title>
+    <title>HiveMTK · 让每条咨询，都有下一步。</title>
     <script>
       (function(l) {
         if (l.search[1] === '/') {

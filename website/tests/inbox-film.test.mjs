@@ -5,10 +5,10 @@ import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 const filmCopy = {
-  zh: { inquiry: '试骑', headline: '三个智能体', agents: ['AI 回复', 'AI 线索', 'AI 客户'] },
-  en: { inquiry: 'test ride', headline: 'Three AI agents.', agents: ['AI Replies', 'AI Leads', 'AI Profiles'] },
-  ja: { inquiry: '試乗', headline: '3つのAIエージェント', agents: ['AI返信', 'AIリード', 'AI顧客分析'] },
-  ar: { inquiry: 'دراجة', headline: 'ثلاثة وكلاء أذكياء', agents: ['الردود', 'الفرص', 'ملفات العملاء'] },
+  zh: { inquiry: '试骑', headline: '都有下一步。', agents: ['AI 回复', 'AI 线索', 'AI 客户'] },
+  en: { inquiry: 'test ride', headline: 'a next step.', agents: ['AI Replies', 'AI Leads', 'AI Profiles'] },
+  ja: { inquiry: '試乗', headline: '次の一歩へ。', agents: ['AI返信', 'AIリード', 'AI顧客分析'] },
+  ar: { inquiry: 'دراجة', headline: 'خطوة تالية.', agents: ['الردود', 'الفرص', 'ملفات العملاء'] },
 }
 
 test('home and FAQ show the inquiry and three localized agent controls before playback', async () => {
@@ -33,6 +33,16 @@ test('home and FAQ show the inquiry and three localized agent controls before pl
         if (page === 'HomePage') {
           assert.ok(html.match(/<h1\b.*?<\/h1>/s)?.[0].includes(headline), locale)
           assert.ok(html.includes(`href="${CLOUD_URL}"`))
+          assert.match(html, /00:00 \/ 00:15/)
+          assert.equal(html.match(/aria-pressed="true"/g)?.length, 1)
+          assert.equal(html.match(/aria-pressed="false"/g)?.length, 2)
+          const switches = html.match(/<button[^>]+role="switch"[^>]*>/g) ?? []
+          assert.equal(switches.length, agents.length)
+          agents.forEach((agent, index) => {
+            assert.ok(switches[index].includes(`aria-label="${agent}"`))
+            assert.match(switches[index], /aria-checked="true"/)
+          })
+          if (locale !== 'zh') assert.doesNotMatch(html, /只问了营业时间|试骑咨询|关闭任意智能体|店员下一步/)
           assert.doesNotMatch(html, /outbox|channelgw|HTTP ingress/i)
         } else {
           assert.match(html, /<details\b/)
