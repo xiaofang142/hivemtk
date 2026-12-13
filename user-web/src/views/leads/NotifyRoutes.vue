@@ -175,7 +175,6 @@
             :placeholder="form.channel_id ? '选择该渠道下的账号' : '请先选择渠道'"
             :disabled="!form.channel_id"
             style="width: 100%"
-            @change="onAccountChange"
           >
             <el-option
               v-for="a in channelAccounts"
@@ -215,16 +214,16 @@
           required
         >
           <el-checkbox-group v-model="form.notify_types">
-            <el-checkbox label="wecom">
+            <el-checkbox value="wecom">
               企业微信
             </el-checkbox>
-            <el-checkbox label="feishu">
+            <el-checkbox value="feishu">
               飞书
             </el-checkbox>
-            <el-checkbox label="telegram">
+            <el-checkbox value="telegram">
               Telegram
             </el-checkbox>
-            <el-checkbox label="in_app">
+            <el-checkbox value="in_app">
               站内
             </el-checkbox>
           </el-checkbox-group>
@@ -291,30 +290,34 @@ const employeeNameByID = computed(() => {
   return map
 })
 
-const selectedAccount = computed(() => allAccounts.value.find((a) => Number(a.id) === Number(form.channel_account_id)) || null)
+const selectedAccount = computed(() => channelAccounts.value.find((a) => Number(a.id) === Number(form.channel_account_id)) || null)
+const selectedOwnerIDs = computed(() => (selectedAccount.value?.owner_user_ids || []).map(String))
 
 const selectedOwnerLabel = computed(() => {
-  const owners = selectedAccount.value?.owner_user_ids || []
-  const names = owners.map((id) => employeeNameByID.value.get(String(id)) || `#${id}`)
+  const names = selectedOwnerIDs.value.map((id) => employeeNameByID.value.get(id) || `#${id}`)
   return names.join('、')
 })
 
 const notifyTypeHint = computed(() => {
   const types = form.notify_types || []
+  if (!types.length) return '请至少选择一种通知方式'
+  if (!selectedAccount.value) return '请选择渠道账号'
+  if (!selectedOwnerIDs.value.length) return '账号未设置负责人'
   const external = types.filter((t) => t !== 'in_app')
   if (!external.length) return '仅站内通知：负责人在系统通知中心收到提醒。'
   const gaps = []
-  const owner = selectedAccount.value?.owner_user_ids || []
-  if (!owner.length) {
-    gaps.push('账号未设置负责人')
-  } else {
-    employees.value.filter((u) => owner.includes(String(u.id))).forEach((u) => {
-      if (external.includes('wecom') && !u.wecom_user_id) gaps.push(`${u.real_name || u.username} 缺企微 userid`)
-      if (external.includes('feishu') && !u.feishu_open_id) gaps.push(`${u.real_name || u.username} 缺飞书 open_id`)
-      if (external.includes('telegram') && !u.telegram_chat_id) gaps.push(`${u.real_name || u.username} 缺 TG chat_id`)
-    })
+  for (const ownerID of selectedOwnerIDs.value) {
+    const employee = employees.value.find(user => String(user.id) === ownerID)
+    if (!employee) {
+      gaps.push(`未能核对负责人 #${ownerID} 的通道身份`)
+      continue
+    }
+    const name = employeeNameByID.value.get(ownerID)
+    if (external.includes('wecom') && !employee.wecom_user_id?.trim()) gaps.push(`${name} 缺企微 userid`)
+    if (external.includes('feishu') && !employee.feishu_open_id?.trim()) gaps.push(`${name} 缺飞书 open_id`)
+    if (external.includes('telegram') && !employee.telegram_chat_id?.trim()) gaps.push(`${name} 缺 TG chat_id`)
   }
-  return gaps.length ? `待补：${gaps.join('；')}` : '负责人的通道身份已就绪，可直接投递。'
+  return gaps.length ? `待补：${gaps.join('；')}` : '负责人已配置通道身份，实际送达情况请查看投递记录。'
 })
 
 function notifyTypesOf(row) {
@@ -330,7 +333,7 @@ function notifyTypeLabel(t) {
 function channelOf(row) {
   if (row.channel) return row.channel
   const acc = allAccounts.value.find((a) => Number(a.id) === Number(row.channel_account_id))
-  return acc ? catalog.channelLabel(acc.channel_id) : ''
+  return catalog.channelById[acc?.channel_id]?.code || ''
 }
 
 function accountLabel(id) {
@@ -371,10 +374,6 @@ function onChannelChange() {
   form.channel_account_id = null
 }
 
-function onAccountChange() {
-  // 负责人已由账号主数据确定，切换到新账号后无需再选人。
-}
-
 function emptyForm() {
   Object.assign(form, { channel_id: null, channel_account_id: null, notify_types: ['wecom'], enabled: true })
 }
@@ -401,7 +400,7 @@ async function save() {
     ElMessage.warning('请选择渠道')
     return
   }
-  if (!form.channel_account_id) {
+  if (!selectedAccount.value) {
     ElMessage.warning('请选择渠道账号')
     return
   }
@@ -409,8 +408,12 @@ async function save() {
     ElMessage.warning('请至少选择一种通知方式')
     return
   }
-  const account = selectedAccount.value
-  if (!(account?.owner_user_ids || []).length) {
+  const channel = catalog.channelById[selectedAccount.value.channel_id]?.code
+  if (!channel) {
+    ElMessage.warning('未找到渠道编码，请刷新后重新选择渠道')
+    return
+  }
+  if (!selectedOwnerIDs.value.length) {
     ElMessage.warning('该账号没有负责人，通知无法送达；请先在「渠道 → 渠道账号」设置负责人')
     return
   }
@@ -420,9 +423,9 @@ async function save() {
     await leadsApi.createNotifyRoute({
       scope: 'account',
       channel_account_id: form.channel_account_id,
-      channel: channelOf({ channel_account_id: form.channel_account_id }),
+      channel,
       account_id: String(form.channel_account_id),
-      notify_user_ids: account.owner_user_ids,
+      notify_user_ids: selectedOwnerIDs.value,
       notify_types: form.notify_types,
       notify_channel: external[0] || 'in_app',
       target: '',
