@@ -61,7 +61,37 @@
     "dailyLimitPlaceholder": "Enter a daily sending limit",
     "deleteSenderConfirm": "Delete this sender account?",
     "providerReferenceTitle": "Email provider configuration reference",
-    "providerReferenceDescription": "Look up SMTP addresses, ports and authentication requirements, then configure a sender account. Follow the provider's current instructions for exact settings."
+    "providerReferenceDescription": "Look up SMTP addresses, ports and authentication requirements, then configure a sender account. Follow the provider's current instructions for exact settings.",
+    "gmail": {
+      "summary": "Enable 2-Step Verification, then use an app password if your account allows it",
+      "twoStepVerification": "First enable 2-Step Verification in your Google Account.",
+      "createAppPassword": "If App passwords is available, create one and enter it in the SMTP password field.",
+      "accountAvailability": "Work or school account policies, 2-Step Verification set up only with security keys, or Advanced Protection may make app passwords unavailable. Check the official help or contact your account administrator.",
+      "help": "Google's official app password help"
+    },
+    "guide": {
+      "senderTitle": "1. Configure a sender",
+      "senderDescription": "Save the SMTP sender settings",
+      "senderOpen": "Open Email accounts and add or edit a sender account",
+      "senderCredentials": "Enter the server, port, email account and credentials",
+      "senderSave": "Choose encryption as required by the provider and save",
+      "recipientsTitle": "2. Enter recipients",
+      "recipientsDescription": "Enter addresses in the Send email dialog",
+      "recipientsOpen": "Open Email list and choose Send email",
+      "recipientsInput": "Enter email addresses in Recipients, separated by commas",
+      "recipientsSender": "Select a configured sender account",
+      "draftTitle": "3. Write a draft (optional)",
+      "draftDescription": "Save email content for reuse",
+      "draftOpen": "To reuse content, open My drafts and create a draft",
+      "draftSave": "Enter the subject and body, then save",
+      "draftSend": "Choose Send on the draft, enter recipients and select a sender",
+      "sendTitle": "4. Send and view records",
+      "sendDescription": "Review email records and available tracking after submitting",
+      "sendConfirm": "For direct sending, enter the subject and body, check recipients and submit",
+      "sendRecords": "Return to Email list to view email records",
+      "sendTrace": "Use View tracking for available events; submission does not confirm delivery",
+      "sendingLimits": "Keep within your provider's sending limits and check email records and actual delivery results."
+    }
   },
   "knowledge": {
     "label": "RAG knowledge base",

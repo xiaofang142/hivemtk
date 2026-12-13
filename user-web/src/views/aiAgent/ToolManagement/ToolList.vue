@@ -385,8 +385,6 @@ const stats = reactive({
   total: 0,
   enabled: computed(() => tools.value.filter(tool => tool.is_enabled).length),
   disabled: computed(() => tools.value.filter(tool => !tool.is_enabled).length),
-  // 分类数按当前页工具的真实分类去重计算（UWA-24）：此前写死 5，空列表时
-  // 仍显示「工具分类 5」，与「筛选结果总数 0」自相矛盾。
   categories: computed(() => new Set(tools.value.map(tool => tool.category).filter(Boolean)).size)
 })
 
@@ -434,7 +432,6 @@ const loadTools = async () => {
   loadError.value = ''
   tools.value = []
   try {
-    // 有界重查处理末页并发删除；同一请求始终使用同一份筛选快照。
     for (let attempt = 0; attempt < 3; attempt++) {
       const res = await listTools({ ...params })
       if (version !== requestVersion) return
@@ -590,6 +587,22 @@ onBeforeUnmount(() => { requestVersion++ })
 
 .filter-card {
   margin-bottom: 16px;
+
+  :deep(.el-form) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+  }
+
+  :deep(.el-form-item) {
+    margin: 0;
+    max-width: 100%;
+  }
+
+  .el-select {
+    width: 180px;
+    max-width: 100%;
+  }
 }
 
 .tool-pagination {
@@ -631,5 +644,17 @@ onBeforeUnmount(() => { requestVersion++ })
   font-size: 12px;
   max-height: 200px;
   overflow-y: auto;
+}
+
+@media (max-width: 600px) {
+  .filter-card {
+    :deep(.el-form-item) {
+      width: 100%;
+    }
+
+    .el-select {
+      width: 100%;
+    }
+  }
 }
 </style>

@@ -209,8 +209,6 @@
           label="短链域名"
           prop="short_domain_id"
         >
-          <!-- 原来这里是裸的 el-input-number（默认 1），用户既不知道 1 是谁、也不知道该填什么，
-               提交后只会拿到「活码域名不可用: 短链域名 1」。改成从域名池选可用域名。 -->
           <el-select
             v-model="liveCodeForm.short_domain_id"
             filterable
@@ -230,8 +228,6 @@
           label="入口域名"
           prop="entry_domain_id"
         >
-          <!-- 原来这里是裸的 el-input-number（默认 1），用户既不知道 1 是谁、也不知道该填什么，
-               提交后只会拿到「活码域名不可用: 短链域名 1」。改成从域名池选可用域名。 -->
           <el-select
             v-model="liveCodeForm.entry_domain_id"
             filterable
@@ -251,8 +247,6 @@
           label="落地域名"
           prop="landing_domain_id"
         >
-          <!-- 原来这里是裸的 el-input-number（默认 1），用户既不知道 1 是谁、也不知道该填什么，
-               提交后只会拿到「活码域名不可用: 短链域名 1」。改成从域名池选可用域名。 -->
           <el-select
             v-model="liveCodeForm.landing_domain_id"
             filterable
@@ -417,8 +411,6 @@
           label="过期天数"
           prop="expire_days"
         >
-          <!-- 后端 GenerateQRCodeRequest.ExpireDays 是 required；
-               之前表单没有这个字段 ⇒ 每次生成二维码都弹 Go validator 原文。 -->
           <el-input-number
             v-model="qrForm.expire_days"
             :min="1"
@@ -431,10 +423,10 @@
           label="每日限制"
           prop="daily_limit"
         >
-          <el-input-number 
-            v-model="qrForm.daily_limit" 
-            :min="50" 
-            :max="500" 
+          <el-input-number
+            v-model="qrForm.daily_limit"
+            :min="50"
+            :max="500"
             :step="50"
             controls-position="right"
           />
@@ -527,8 +519,6 @@
           </el-col>
         </el-row>
         
-        <!-- 接口 LiveCodeStatsResponse 不含日趋势字段，原来这里放了个永远空白的
-             #statsChart（从未 init echarts）。改为展示点击/二维码相关计数 + 转化率说明。 -->
         <el-row
           :gutter="16"
           style="margin-top: 16px;"
@@ -570,11 +560,11 @@ import { isUserReportedError } from '@/utils/errorReporting'
 
 import { ref, reactive, onMounted, nextTick as _nextTick, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { 
-  getLiveCodes, 
-  createLiveCode, 
-  updateLiveCode, 
-  deleteLiveCode, 
+import {
+  getLiveCodes,
+  createLiveCode,
+  updateLiveCode,
+  deleteLiveCode,
   getLiveCodeStats,
   getLiveCodeQRs,
   generateLiveCodeQR,
@@ -601,7 +591,6 @@ const qrFormTitle = ref('')
 const liveCodeFormRef = ref()
 const qrFormRef = ref()
 const currentLiveCodeId = ref(null)
-// 域名池候选：活码写入时要的是 domain_pool.id，之前让人手填数字 ⇒ 必然踩「域名不可用」。
 const domainOptions = ref([])
 const domainLabel = (d) => `${d.domain}（#${d.id}）${d.status === 1 ? '' : ' · 已停用'}`
 const defaultDomainId = () => {
@@ -620,7 +609,6 @@ const loadDomainOptions = async () => {
 
 const statsData = ref({})
 
-// 弹窗下半部分的次级指标（总点击 / 今日点击 / 二维码展示 / 二维码点击）
 const statsSecondary = computed(() => [
   { label: '总点击', value: statsData.value.total_clicks || 0 },
   { label: '今日点击', value: statsData.value.today_clicks || 0 },
@@ -969,7 +957,22 @@ onMounted(() => {
 .search-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px 20px;
+}
+
+.search-form :deep(.el-form-item) {
+  margin: 0;
+  max-width: 100%;
+}
+
+.search-form .el-input {
+  width: 220px;
+  max-width: 100%;
+}
+
+.search-form .el-select {
+  width: 180px;
+  max-width: 100%;
 }
 
 .pagination {
@@ -1010,5 +1013,16 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.5;
   color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 600px) {
+  .search-form :deep(.el-form-item) {
+    width: 100%;
+  }
+
+  .search-form .el-input,
+  .search-form .el-select {
+    width: 100%;
+  }
 }
 </style>

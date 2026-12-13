@@ -6,8 +6,14 @@ import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 import zh from '../../src/i18n/locales/zh.json'
 
-const api = vi.hoisted(() => ({ traceTree: vi.fn() }))
+const api = vi.hoisted(() => ({ traceTree: vi.fn(), health: vi.fn() }))
 vi.mock('@/api/monitor', () => ({ MonitorApi: api }))
+vi.mock('@/api/channelCatalog.js', () => ({
+  default: { catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] }) }
+}))
+vi.mock('@/api/channelAccount.js', () => ({
+  default: { listChannels: vi.fn().mockResolvedValue([]) }
+}))
 
 import TraceMonitor from '@/views/system/TraceMonitor.vue'
 
@@ -96,5 +102,97 @@ describe('链路明细真实渲染', () => {
     const card = wrapper.find('.span-card')
     expect(card.find('.el-tag').text()).toBe('失败')
     expect(card.find('.el-tag').classes()).toContain('el-tag--warning')
+  })
+})
+
+describe('业务健康概览消息速率', () => {
+  let wrapper
+  afterEach(() => { wrapper?.unmount(); vi.clearAllMocks() })
+
+  async function openHealth(healthSnapshot, language = 'zh') {
+    api.health.mockResolvedValue(healthSnapshot)
+    const i18n = createI18n({ legacy: false, locale: language, messages: { zh, en: zh, de: zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+    expect(api.health).not.toHaveBeenCalled()
+    await wrapper.get('#tab-health').trigger('click')
+    await settle(wrapper)
+    expect(wrapper.get('#pane-health').isVisible()).toBe(true)
+    expect(api.health).toHaveBeenCalledExactlyOnceWith()
+    return i18n
+  }
+
+  it('两种每分钟速率最多显示两位小数，保留其他指标、单位、原始数据和页签缓存', async () => {
+    const healthSnapshot = Object.freeze({
+      inbound_rate_per_min: 385 / 60,
+      outbound_rate_per_min: 13 / 60,
+      pending_count: 7,
+      oldest_pending_min: 13.125,
+      delivered_count: 12345,
+      failed_count: 2,
+      sync_gap_count: 3,
+      stuck_reachable: 1,
+      stuck_unreachable: 4,
+      abnormal_count: 6
+    })
+    await openHealth(healthSnapshot)
+
+    expect(wrapper.get('#pane-health').findAll('.stat-card').map(card => ({
+      label: card.get('.stat-label').text(),
+      value: card.get('.stat-value').text(),
+      unit: card.get('.stat-unit').text()
+    }))).toEqual([
+      { label: '入站速率', value: '6.42', unit: '条/分' },
+      { label: '出站速率', value: '0.22', unit: '条/分' },
+      { label: '待发送', value: '7', unit: '条' },
+      { label: '最早待发滞留', value: '13.125', unit: '分' },
+      { label: '已送达', value: '12345', unit: '条' },
+      { label: '失败', value: '2', unit: '条' },
+      { label: '数据缺口', value: '3', unit: '个' },
+      { label: '卡住(可达)', value: '1', unit: '个' },
+      { label: '卡住(不可达)', value: '4', unit: '个' },
+      { label: '异常节点', value: '6', unit: '个' }
+    ])
+    expect(healthSnapshot.inbound_rate_per_min).toBe(385 / 60)
+    expect(healthSnapshot.outbound_rate_per_min).toBe(13 / 60)
+
+    await wrapper.get('#tab-trace').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('#tab-health').trigger('click')
+    await settle(wrapper)
+    expect(api.health).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it.each([
+    { inbound: 0, outbound: 120, expected: ['0', '120'] },
+    { inbound: 1.5, outbound: 0.5, expected: ['1.5', '0.5'] }
+  ])('有效零、整数和短小数不补多余小数位：%j', async ({ inbound, outbound, expected }) => {
+    await openHealth({ inbound_rate_per_min: inbound, outbound_rate_per_min: outbound })
+    expect(wrapper.get('#pane-health').findAll('.stat-value').slice(0, 2).map(card => card.text())).toEqual(expected)
+    expect(wrapper.get('#pane-health').findAll('.stat-unit').slice(0, 2).map(card => card.text())).toEqual(['条/分', '条/分'])
+  })
+
+  it('当前语言决定小数和分组符号，切换语言后更新两种速率且不重新请求', async () => {
+    const i18n = await openHealth({ inbound_rate_per_min: 1234567 / 60, outbound_rate_per_min: 24691 / 60 }, 'en')
+    expect(wrapper.get('#pane-health').findAll('.stat-value').slice(0, 2).map(card => card.text())).toEqual(['20,576.12', '411.52'])
+
+    i18n.global.locale.value = 'de'
+    await settle(wrapper)
+    expect(wrapper.get('#pane-health').findAll('.stat-value').slice(0, 2).map(card => card.text())).toEqual(['20.576,12', '411,52'])
+    expect(api.health).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it.each([
+    { name: '缺失', value: undefined },
+    { name: '空值', value: null },
+    { name: 'NaN', value: NaN },
+    { name: '正无穷', value: Infinity },
+    { name: '负无穷', value: -Infinity },
+    { name: '负速率', value: -1 },
+    { name: '数字字符串', value: '6.4' },
+    { name: '空字符串', value: '' },
+    { name: '布尔值', value: false }
+  ])('$name 对两种速率都显示占位符', async ({ value }) => {
+    await openHealth({ inbound_rate_per_min: value, outbound_rate_per_min: value })
+    expect(wrapper.get('#pane-health').findAll('.stat-value').slice(0, 2).map(card => card.text())).toEqual(['—', '—'])
   })
 })

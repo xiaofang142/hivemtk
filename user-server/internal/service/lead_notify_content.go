@@ -282,7 +282,9 @@ func dedupeLeadNotifyWords(in []string) []string {
 // buildLeadNotifyCard 生成外部通道（企微/飞书）的线索通知正文。
 //
 // 结构固定为六段，运营扫一眼就能判断要不要跟进：
-//   渠道 / 账号 / 客户 → 命中关键词 → 线索摘要 → 角色与意向分 → 详情短链
+//
+//	渠道 / 账号 / 客户 → 命中关键词 → 线索摘要 → 角色与意向分 → 详情短链
+//
 // 不含任何 UUID、渠道代码、内部路径常量。
 func buildLeadNotifyCard(n leadNotifyNames) (title, content string) {
 	title = fmt.Sprintf("新线索｜%s·%s", n.Channel, n.Customer)

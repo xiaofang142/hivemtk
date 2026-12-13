@@ -27,9 +27,9 @@ type ArchiveClueInput struct {
 	EvidenceJSON    string               `json:"evidence_json,omitempty"`
 	// Status / LeadRole / IntentScore 是通知文案要用的可读事实（新线索/需求线索/意向分），
 	// 由归档方在落库后回填；为空时通知按线索行取值，不猜。
-	Status       string `json:"status,omitempty"`
-	LeadRole     string `json:"lead_role,omitempty"`
-	IntentScore  int64  `json:"intent_score,omitempty"`
+	Status      string `json:"status,omitempty"`
+	LeadRole    string `json:"lead_role,omitempty"`
+	IntentScore int64  `json:"intent_score,omitempty"`
 	// MatchedKeywords 判定模型输出的「命中了哪些词」，用于通知里说明判定依据；
 	// 为空时回退到 evidence_json 的 matched_keywords。
 	MatchedKeywords []string `json:"matched_keywords,omitempty"`

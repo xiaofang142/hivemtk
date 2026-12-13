@@ -30,9 +30,14 @@ export function discardLeadSelection(token) {
   if (pendingSelection?.token === token) pendingSelection = undefined
 }
 
+export function getLeadPhone(lead) {
+  return [lead.phone, lead.Phone, lead.account, lead.Account]
+    .map(value => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '')
+    .find(value => /^\+?\d[\d\s()-]*$/.test(value)) || ''
+}
+
 export async function fetchBulkLeads(list, selectedIds = []) {
   const leads = new Map()
-  // A selection may come from any source page; resolve it against current tenant data.
   for (let page = 1; page <= 100; page++) {
     const response = await list(page, 1000)
     const rows = Array.isArray(response) ? response : response?.list
@@ -42,7 +47,7 @@ export async function fetchBulkLeads(list, selectedIds = []) {
       const id = row.id ?? row.ID
       if (id === undefined || id === null || String(id).trim() === '') continue
       const name = row.name ?? row.Name ?? ''
-      const phone = row.account ?? row.Account ?? ''
+      const phone = getLeadPhone(row)
       leads.set(String(id), { id: String(id), name: String(name), phone: String(phone),
         email: '', company: row.address ?? row.Address ?? row.city ?? row.City ?? '', source: 'clue' })
     }

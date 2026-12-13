@@ -7,8 +7,8 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type IntentRecordRepository struct {

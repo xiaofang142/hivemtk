@@ -322,7 +322,7 @@
           <el-input
             v-model="form.password"
             type="text"
-            :placeholder="t('systemUser.initialPasswordPlaceholder')"
+            :placeholder="t('systemUser.passwordPlaceholder')"
           />
         </el-form-item>
         <el-form-item
@@ -444,7 +444,6 @@ const formRules = computed(() => ({
   email: [
     { required: true, type: 'email', message: t('systemUser.validEmail'), trigger: 'blur' }
   ],
-  // 任务五A：手机号必填且格式校验（与 Profile/注册页及后端 tenantPhonePattern 同源口径）
   phone: [
     { required: true, message: '请输入手机号', trigger: 'blur' },
     { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: '手机号格式不正确（中国大陆手机号，兼容 +86）', trigger: 'blur' }
@@ -508,8 +507,6 @@ const editUser = (row) => {
   form.value = {
     id: row.id,
     username: row.username || '',
-    // 列表接口返回的是 real_name（模型字段），这里以前读 row.name 恒为空，
-    // 编辑弹窗里的姓名框永远是空的，保存后会把已有的姓名覆盖成空串。
     name: row.real_name || row.name || '',
     email: row.email || '',
     role: row.role || 'customer_service',
@@ -564,8 +561,6 @@ const submitForm = async () => {
 }
 
 const resetPassword = async (row) => {
-  // R3-2 修复：原实现 PUT /users/:id {reset_password:true}——后端无此字段，
-  // 密码从未被重置（假成功）。现走权限模块专用接口（带密码策略+审计+历史）。
   try {
     const { value } = await ElMessageBox.prompt(
       t('systemUser.resetConfirmMessage', [row.username]),

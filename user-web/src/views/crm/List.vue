@@ -7,6 +7,13 @@
         </h2>
         <span class="page-sub">列表按账号 / 行业 / 负责人数据权限自动过滤</span>
       </div>
+      <el-button
+        type="primary"
+        data-testid="crm-customer-create"
+        @click="openCreate"
+      >
+        {{ $t('crm.createCustomer') }}
+      </el-button>
     </div>
 
     <WorkflowNavigation
@@ -72,8 +79,6 @@
           show-overflow-tooltip
         >
           <template #default="{ row }">
-            <!-- 历史导入/压测的客户行可能没有姓名：直接 prop 渲染会得到一整列空白，
-                 运营无法区分「这条没填」和「数据坏了」。给显式占位。 -->
             <span v-if="row.name">{{ row.name }}</span>
             <span
               v-else

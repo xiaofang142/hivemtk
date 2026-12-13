@@ -7,6 +7,7 @@ import ChannelManage from '@/views/channels/channel-manage.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import { useUserStore } from '@/stores/user'
+import resources from '@/i18n/resources.json'
 import { settle } from './settle-helper'
 
 vi.mock('@/api/channelAccount', () => ({ default: {
@@ -34,6 +35,46 @@ beforeEach(() => {
 })
 
 describe('渠道控制页版本类型', () => {
+  it.each(resources.locales.flatMap(locale => [
+    [locale, 'tenant', 'channels.editionSource.tenant'],
+    [locale, 'env', 'channels.editionSource.env'],
+    [locale, 'default', 'channels.editionSource.default']
+  ]))('%s 将 %s 来源显示为已翻译标签', async (locale, source, key) => {
+    i18n.global.locale.value = locale
+    channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'opensource', source })
+    const wrapper = await mountPage('admin')
+    try {
+      const label = i18n.global.t(key)
+      expect(label).not.toBe(key)
+      expect(wrapper.get('.edition-source').text()).toContain(label)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['', null, undefined, 'unknown', 'toString', '__proto__'])('来源为 %s 时显示默认来源', async source => {
+    channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'opensource', source })
+    const wrapper = await mountPage('admin')
+    try {
+      expect(wrapper.get('.edition-source').text()).toContain('默认值')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('切换界面语言后即时更新来源标签', async () => {
+    channelCatalogApi.getEdition.mockResolvedValue({ version_type: 'custom', source: 'tenant' })
+    const wrapper = await mountPage('admin')
+    try {
+      expect(wrapper.get('.edition-source').text()).toContain('本租户设置')
+      i18n.global.locale.value = 'en'
+      await settle(wrapper)
+      expect(wrapper.get('.edition-source').text()).toContain('Tenant setting')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('管理员看到当前版本与来源，并可切换为定制版', async () => {
     const wrapper = await mountPage('admin')
     try {

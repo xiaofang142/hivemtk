@@ -6,8 +6,8 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // im_platform_accounts.go 025-im-platforms 新平台账号仓储。

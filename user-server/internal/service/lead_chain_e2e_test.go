@@ -72,7 +72,12 @@ func TestLeadChain_GroupDemandProducesClueAndMaskedNotification(t *testing.T) {
 	require.Equal(t, "之前聊过户外装备", result.Context.Conversation.Summary)
 	require.NotEmpty(t, result.Context.GroupRoleCounts)
 
-	masked := buildLeadNotifyContent("cust-1", "clue-1", "qq", judgements[0].Summary)
+	_, content := buildLeadNotifyCard(leadNotifyNames{
+		Channel: "QQ", Account: "户外装备店", Customer: "张三", Summary: judgements[0].Summary,
+	})
+	masked, policy := maskLeadNotifySummary(content, "qq")
 	require.NotContains(t, masked, "13812345678", "站内正文必须脱敏")
-	require.Contains(t, masked, "客户=cust-1")
+	require.Contains(t, masked, "客户：张三")
+	require.Contains(t, masked, "渠道：QQ")
+	require.Contains(t, policy, "phone")
 }

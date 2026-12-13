@@ -23,9 +23,9 @@ vi.mock('@/utils/request', () => ({ http: {
 let wrapper
 let router
 let userStore
-async function openSelection() {
-  api.leads = [{ id: 'lead-a', name: '测试甲', account: '+15550001001' },
-    { id: 'lead-b', name: '测试乙', account: '+15550001002' }]
+async function openSelection(leads = [{ id: 'lead-a', name: '测试甲', account: '+15550001001' },
+  { id: 'lead-b', name: '测试乙', account: '+15550001002' }]) {
+  api.leads = leads
   const pinia = createPinia()
   userStore = useUserStore(pinia)
   userStore.setUserInfo({ id: 'user-a', tenant_id: 'tenant-a' })
@@ -67,6 +67,40 @@ afterEach(() => {
 })
 
 describe('NAV04 线索选择到群发页面', () => {
+  it.each([
+    ['小写账户内部联系键', { id: 'lead-a', name: '内部线索', account: 'lead:15550001001' }],
+    ['大写账户内部联系键', { ID: 'lead-a', Name: '内部线索', Account: 'lead:internalkey' }],
+    ['缺失号码', { id: 'lead-a', name: '内部线索' }]
+  ])('%s显示占位符并保留原始标识', async (_label, lead) => {
+    await openSelection([lead])
+    const row = wrapper.get('.el-table__body tbody tr')
+    expect(row.get('td:nth-child(3) .cell').text()).toBe('-')
+    expect(row.text()).not.toContain('lead:')
+    const table = wrapper.findComponent(ElTable)
+    expect(table.props('data')[0].id).toBe('lead-a')
+    table.vm.$emit('selection-change', [table.props('data')[0]])
+    await settle(wrapper)
+    const selectedRow = wrapper.findAll('.el-table__body tbody tr')[1]
+    expect(selectedRow.get('td:nth-child(2) .cell').text()).toBe('-')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('显式手机号覆盖内部联系键并显示真实号码', async () => {
+    await openSelection([{ id: 'lead-a', name: '明确号码', phone: '+1 (555) 000-1001', account: 'lead:internalkey' }])
+    const row = wrapper.get('.el-table__body tbody tr')
+    expect(row.get('td:nth-child(3) .cell').text()).toBe('+1 (555) 000-1001')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('只有内部联系键的线索交接后不预选收件人', async () => {
+    await openSelection([{ id: 'lead-a', name: '内部线索', account: 'lead:15550001001' }])
+    await handoff()
+    expect(router.currentRoute.value.path).toBe('/whatsapp/group-messaging')
+    expect(wrapper.findComponent(ElTransfer).props('modelValue')).toEqual([])
+    expect(wrapper.find('[data-testid="bulk-recipients"]').exists()).toBe(false)
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
   it('实际路由预选当前联系人并一次性消费，直接重访不复用旧选择', async () => {
     await openSelection()
     await handoff()

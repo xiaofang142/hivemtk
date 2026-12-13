@@ -61,7 +61,37 @@
     "dailyLimitPlaceholder": "请输入每日发送上限",
     "deleteSenderConfirm": "确定要删除该发件账号吗？",
     "providerReferenceTitle": "邮箱服务商配置参考",
-    "providerReferenceDescription": "查阅常见邮箱服务商的 SMTP 地址、端口和认证要求，再到「发件账号」配置。具体设置以服务商当前说明为准。"
+    "providerReferenceDescription": "查阅常见邮箱服务商的 SMTP 地址、端口和认证要求，再到「发件账号」配置。具体设置以服务商当前说明为准。",
+    "gmail": {
+      "summary": "启用两步验证后，账号支持时使用应用专用密码",
+      "twoStepVerification": "先在 Google 账号中启用两步验证。",
+      "createAppPassword": "账号提供「应用专用密码」时，创建密码并将其填入 SMTP 密码字段。",
+      "accountAvailability": "工作或学校账号的组织策略、仅使用安全密钥的两步验证或高级保护等设置，可能导致应用专用密码不可用；请核对官方帮助或联系账号管理员。",
+      "help": "Google 官方应用专用密码帮助"
+    },
+    "guide": {
+      "senderTitle": "1. 配置发件账号",
+      "senderDescription": "保存 SMTP 发件配置",
+      "senderOpen": "进入「邮件账号」，新增或编辑发件账号",
+      "senderCredentials": "填写服务器、端口、邮箱账号和授权信息",
+      "senderSave": "按服务商要求选择加密方式并保存",
+      "recipientsTitle": "2. 填写收件人",
+      "recipientsDescription": "在发送邮件弹窗中输入邮箱",
+      "recipientsOpen": "进入「邮件列表」，点击「发送邮件」",
+      "recipientsInput": "在「收件人」填写邮箱，多个地址用逗号分隔",
+      "recipientsSender": "选择已配置的发件账号",
+      "draftTitle": "3. 编写草稿（可选）",
+      "draftDescription": "保存需要复用的邮件内容",
+      "draftOpen": "如需复用内容，进入「我的草稿」新建草稿",
+      "draftSave": "填写邮件主题和正文并保存",
+      "draftSend": "点击草稿的「发送」，填写收件人并选择发件账号",
+      "sendTitle": "4. 发送并查看记录",
+      "sendDescription": "提交后查看邮件记录与追踪信息",
+      "sendConfirm": "直接发送时填写主题、正文，核对收件人后提交",
+      "sendRecords": "返回「邮件列表」查看邮件记录",
+      "sendTrace": "通过「查看追踪」查看已有追踪信息；提交不代表送达",
+      "sendingLimits": "请按邮箱服务商的发送限制控制频率，并核对邮件记录与实际投递结果。"
+    }
   },
   "knowledge": {
     "label": "RAG知识库",

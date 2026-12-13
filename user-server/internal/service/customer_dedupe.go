@@ -110,7 +110,7 @@ func NewCustomerDedupeService() *CustomerDedupeService {
 const (
 	defaultDedupeMaxCustomers  = 5000
 	defaultDedupeNameThreshold = 85
-	dedupePageSize             = 500
+	dedupePageSize             = 200
 )
 
 // FindDuplicates 扫描疑似重复客户。

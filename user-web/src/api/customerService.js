@@ -58,7 +58,7 @@ export function deleteSessionTag(id) {
 }
 
 export function getAISuggestions(sessionId) {
-  return http.get(`/api/ai-suggestions/${sessionId}`)
+  return http.get('/api/ai-suggestions', { session_id: sessionId })
 }
 export function useAISuggestion(id) {
   return http.post(`/api/ai-suggestions/${id}/use`)

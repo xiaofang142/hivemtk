@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/pkg/utils/bcrypt"
 	"hivemtk-user/internal/repository"
 
@@ -19,13 +20,10 @@ type SecurityAuditService struct {
 	repo *repository.SecurityAuditRepository
 }
 
-// NewSecurityAuditService 构造安全审计服务
-// NewSecurityAuditService 仓储由装配点构造并已完成 SetDB —— service 不接句柄（五层 §3.2）。
 func NewSecurityAuditService(repo *repository.SecurityAuditRepository) *SecurityAuditService {
 	return &SecurityAuditService{repo: repo}
 }
 
-// SetRepository 注入 repository（用于测试或多租户场景）
 func (s *SecurityAuditService) SetRepository(ctx context.Context, repo *repository.SecurityAuditRepository) {
 	if repo != nil {
 		s.repo = repo
@@ -40,7 +38,6 @@ type auditCheck struct {
 	run      func(ctx context.Context) (result string, message string)
 }
 
-// RunAudit 执行一次安全审计，写入审计记录与明细，返回完整记录（含 items）。
 func (s *SecurityAuditService) RunAudit(ctx context.Context, auditName string) (*model.SecurityAudit, error) {
 	if auditName == "" {
 		auditName = "系统安全审计"
@@ -107,18 +104,53 @@ func (s *SecurityAuditService) RunAudit(ctx context.Context, auditName string) (
 	return audit, nil
 }
 
-// ListAudits 分页列出审计记录（不含 items，减少载荷）。
-func (s *SecurityAuditService) ListAudits(ctx context.Context, page, pageSize int) ([]model.SecurityAudit, int64, error) {
-	return s.repo.List(ctx, page, pageSize)
+var ErrSecurityAuditDateRange = errors.New("invalid security audit date range")
+
+func securityAuditDateBounds(startDate, endDate string) (*time.Time, *time.Time, error) {
+	parseDate := func(value string) (*time.Time, error) {
+		if value == "" {
+			return nil, nil
+		}
+		date, err := timeutil.ParseBusinessDate(value)
+		if err != nil || date.Year() < 1 || date.Format("2006-01-02") != value {
+			return nil, ErrSecurityAuditDateRange
+		}
+		return &date, nil
+	}
+	start, err := parseDate(startDate)
+	if err != nil {
+		return nil, nil, err
+	}
+	end, err := parseDate(endDate)
+	if err != nil {
+		return nil, nil, err
+	}
+	if start != nil && end != nil && end.Before(*start) {
+		return nil, nil, ErrSecurityAuditDateRange
+	}
+	if end != nil {
+		nextDay := end.AddDate(0, 0, 1)
+		end = &nextDay
+	}
+	return start, end, nil
 }
 
-// ListAuditsKeyset 使用 keyset 分页列出审计记录（不含 items，减少载荷）。
-// cursor 为空表示首页；返回 nextCursor 为空表示已到末页。
-func (s *SecurityAuditService) ListAuditsKeyset(ctx context.Context, cursor string, pageSize int) ([]model.SecurityAudit, int64, string, error) {
-	return s.repo.ListKeyset(ctx, cursor, pageSize)
+func (s *SecurityAuditService) ListAudits(ctx context.Context, page, pageSize int, startDate, endDate string) ([]model.SecurityAudit, int64, error) {
+	start, before, err := securityAuditDateBounds(startDate, endDate)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.repo.ListByStartedAt(ctx, page, pageSize, start, before)
 }
 
-// GetAuditDetail 获取审计明细（含 items）。
+func (s *SecurityAuditService) ListAuditsKeyset(ctx context.Context, cursor string, pageSize int, startDate, endDate string) ([]model.SecurityAudit, int64, string, error) {
+	start, before, err := securityAuditDateBounds(startDate, endDate)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	return s.repo.ListKeysetByStartedAt(ctx, cursor, pageSize, start, before)
+}
+
 func (s *SecurityAuditService) GetAuditDetail(ctx context.Context, id uint) (*model.SecurityAudit, error) {
 	return s.repo.GetByID(ctx, id)
 }
@@ -193,24 +225,17 @@ func (s *SecurityAuditService) buildChecks(ctx context.Context) []auditCheck {
 			run: s.auditOutboundLinkSafety,
 		},
 		{
-			// R39-K3 弱密码腿（离线口径：本地常见密码表 + bcrypt 抽样比对，不引外部 API）。
-			// 库里只有哈希，历史密码的熵无从回溯——能做的诚实形态是"抽样探测"：
-			// 前 10 个活跃用户 × 前 3 个常见密码，有命中即红并点名（脱敏到用户名）。
 			name: "常见弱密码抽样探测", category: "身份与访问", level: "high", weight: 15,
 			run: s.auditWeakPasswordSample,
 		},
 	}
 }
 
-// weakPasswordProbeUsers / weakPasswordProbeCandidates 抽样探测的窗口上限。
-// bcrypt 单次比对毫秒级，10×3=30 次在审计端点的预算内；放开窗口等于把
-// 管理员动作变成自伤型慢查询。
 const (
 	weakPasswordProbeUsers      = 10
 	weakPasswordProbeCandidates = 3
 )
 
-// auditWeakPasswordSample 抽样探测活跃用户是否仍在用常见弱密码。
 func (s *SecurityAuditService) auditWeakPasswordSample(ctx context.Context) (string, string) {
 	if s == nil || s.repo == nil {
 		return "warn", "审计仓储未初始化，跳过弱密码抽样"
@@ -231,7 +256,7 @@ func (s *SecurityAuditService) auditWeakPasswordSample(ctx context.Context) (str
 		for _, cand := range candidates {
 			if bcrypt.CheckPassword(u.Password, cand) == nil {
 				hit = append(hit, u.Username)
-				break // 一个用户点名一次就够，不再多烧比对
+				break
 			}
 		}
 	}

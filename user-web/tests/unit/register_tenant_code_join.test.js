@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 import { mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage, ElNotification } from 'element-plus'
 import { settle } from './settle-helper'
 import { createPinia } from 'pinia'
 
@@ -42,6 +42,14 @@ vi.mock('vue-router', () => ({
   useRouter: () => routerMock
 }))
 
+let registerWrapper
+
+afterEach(() => {
+  registerWrapper?.unmount()
+  ElMessage.closeAll()
+  ElNotification.closeAll()
+})
+
 const mountRegister = async () => {
   const wrapper = mount(Register, {
     global: {
@@ -49,13 +57,14 @@ const mountRegister = async () => {
       stubs: { ElForm, ElFormItem }
     }
   })
+  registerWrapper = wrapper
   await settle(wrapper)
   return wrapper
 }
 
 const fillAccount = async (wrapper, { username, email, password }) => {
-  await wrapper.find('input[placeholder*="3-32"]').setValue(username)
-  await wrapper.find('input[placeholder*="至少 8 位"]').setValue(password)
+  await wrapper.find('input[placeholder*="3-"]').setValue(username)
+  await wrapper.find('input[placeholder*="8"]').setValue(password)
   await wrapper.find('[data-testid="register-confirm-password"]').setValue(password)
   await wrapper.find('input[placeholder*="用于登录"]').setValue(email)
 }
@@ -108,6 +117,92 @@ describe('register/Register.vue 租户代码', () => {
     const wrapper = await mountRegister()
     expect(wrapper.text()).not.toContain('租户代码')
     expect(wrapper.find('input[placeholder*="加入已有商户"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['私域用户名特殊字符', false, '', '!!!', 'Hive@Test123'],
+    ['私域用户名超过二十位', false, '', 'a'.repeat(21), 'Hive@Test123'],
+    ['私域密码缺大写', false, '', 'staff', 'lowercase123'],
+    ['私域密码缺小写', false, '', 'staff', 'UPPERCASE123'],
+    ['私域密码缺数字', false, '', 'staff', 'PasswordOnly'],
+    ['私域密码不足八位', false, '', 'staff', 'Hive123'],
+    ['加入租户用户名含点', true, 'tenant-a', 'staff.name', 'Hive@Test123'],
+    ['加入租户密码缺大写', true, 'tenant-a', 'staff', 'lowercase123'],
+    ['开户用户名特殊字符', true, '', '!!!', 'lowercase123'],
+    ['开户用户名超过三十二位', true, '', 'a'.repeat(33), 'lowercase123'],
+    ['开户密码超过六十四位', true, '', 'staff', 'a'.repeat(65)],
+    ['开户密码超过六十四字节', true, '', 'staff', 'é'.repeat(33)]
+  ])('%s停留账户信息且不发请求', async (_label, multiTenant, tenantCode, username, password) => {
+    tenantApi.isMultiTenant.mockResolvedValue(multiTenant)
+    const wrapper = await mountRegister()
+    if (multiTenant) await wrapper.find('input[placeholder*="加入已有商户"]').setValue(tenantCode)
+    await fillAccount(wrapper, { username, email: 'staff@x.com', password })
+    await clickNext(wrapper)
+
+    expect(wrapper.find('input[placeholder*="3-"]').isVisible()).toBe(true)
+    expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(false)
+    await vi.waitFor(() => expect(wrapper.find('.el-form-item__error').text()).not.toBe(''))
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['私域二十位用户名', false, '', 'a'.repeat(20), 'Aa123456'],
+    ['私域密码无新增六十四位上限', false, '', 'staff', `Aa1${'x'.repeat(62)}`],
+    ['加入租户合法账号', true, 'tenant-a', 'staff_1', 'Aa123456'],
+    ['开户三十二位用户名含点和短横线', true, '', `a_.-${'x'.repeat(28)}`, 'lowercase'],
+    ['开户用户名按服务端规则忽略首尾空白', true, '', '  staff.name  ', 'lowercase'],
+    ['空白租户代码仍走开户规则', true, '   ', 'staff.name', 'lowercase'],
+    ['开户六十四位密码', true, '', 'staff', 'a'.repeat(64)],
+    ['开户六十四字节密码', true, '', 'staff', 'é'.repeat(32)]
+  ])('%s允许继续且不发请求', async (_label, multiTenant, tenantCode, username, password) => {
+    tenantApi.isMultiTenant.mockResolvedValue(multiTenant)
+    const wrapper = await mountRegister()
+    if (multiTenant) await wrapper.find('input[placeholder*="加入已有商户"]').setValue(tenantCode)
+    await fillAccount(wrapper, { username, email: 'staff@x.com', password })
+    await clickNext(wrapper)
+
+    expect(wrapper.find('input[placeholder*="营业执照"]').isVisible()).toBe(true)
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['用户名特殊字符', '!!!', 'Hive@Test123'],
+    ['密码缺大写', 'staff', 'lowercase123']
+  ])('确认页重新校验%s并返回账户信息', async (_label, username, password) => {
+    tenantApi.isMultiTenant.mockResolvedValue(false)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff', email: 'staff@x.com', password: 'Hive@Test123' })
+    await goToLastStep(wrapper)
+    await fillAccount(wrapper, { username, email: 'staff@x.com', password })
+    await clickSubmit(wrapper)
+
+    expect(wrapper.find('input[placeholder*="3-"]').isVisible()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('.el-form-item__error').text()).not.toBe(''))
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it('确认页改为加入租户时重新应用实际提交分支的账户规则', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(true)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff.name', email: 'staff@x.com', password: 'lowercase' })
+    await goToLastStep(wrapper)
+    await wrapper.find('input[placeholder*="加入已有商户"]').setValue('tenant-a')
+    await clickSubmit(wrapper)
+
+    expect(wrapper.find('input[placeholder*="3-"]').isVisible()).toBe(true)
+    expect(httpMock.post).not.toHaveBeenCalled()
+  })
+
+  it('确认页开户密码超出上限时返回账户信息且不发请求', async () => {
+    tenantApi.isMultiTenant.mockResolvedValue(true)
+    const wrapper = await mountRegister()
+    await fillAccount(wrapper, { username: 'staff.name', email: 'staff@x.com', password: 'lowercase' })
+    await goToLastStep(wrapper)
+    await fillAccount(wrapper, { username: 'staff.name', email: 'staff@x.com', password: 'a'.repeat(65) })
+    await clickSubmit(wrapper)
+
+    expect(wrapper.find('input[placeholder*="3-"]').isVisible()).toBe(true)
+    expect(httpMock.post).not.toHaveBeenCalled()
   })
 
   it('开户登记留空时停留在第二步并显示必填错误', async () => {

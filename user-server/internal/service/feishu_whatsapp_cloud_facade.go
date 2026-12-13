@@ -286,4 +286,3 @@ func (s *WhatsAppCloudService) UpdateWhatsAppCloudAccountVO(ctx context.Context,
 func (s *WhatsAppCloudService) DeleteWhatsAppCloudAccountVO(ctx context.Context, id uint) error {
 	return s.DeleteAccount(ctx, id)
 }
-

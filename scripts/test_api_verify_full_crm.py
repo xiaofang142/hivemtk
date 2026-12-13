@@ -95,6 +95,22 @@ class SC001SampleTests(unittest.TestCase):
                 self.assertEqual(left["phone"][:7], right["phone"][:7])
                 self.assertNotEqual(left["phone"], right["phone"])
 
+    def test_negative_names_preserve_their_meaning_for_every_run_id_length(self):
+        for run_id in ("a", "regression2026", "z" * 32):
+            sample = MOD.build_sc001_sample(run_id)
+            customers = {row["key"]: row for row in sample["customers"]}
+            for pair in sample["pairs"]:
+                if pair["ground_truth"] != "nonduplicate":
+                    continue
+                left = customers[pair["left_key"]]
+                right = customers[pair["right_key"]]
+                with self.subTest(run_id=run_id, pair_id=pair["pair_id"]):
+                    similarity = MOD.NameSimilarityScore(left["name"], right["name"])
+                    if pair["category"] == "N02":
+                        self.assertEqual(similarity, 100)
+                    else:
+                        self.assertLess(similarity, 85)
+
 
 class SC001EvidenceTests(unittest.TestCase):
     def test_writer_persists_frozen_fixture_labels_scan_and_summary(self):
@@ -165,9 +181,66 @@ class CRMSafetyTests(unittest.TestCase):
         sql, params = calls[0]
         self.assertIn("id = ANY(%s)", sql)
         self.assertIn("resource = 'customer'", sql)
+        self.assertIn("resource = 'customers'", sql)
         self.assertIn("resource_id = ANY(%s)", sql)
         self.assertNotIn("action", sql.lower())
         self.assertEqual(params, ([11, 12], 10, ["customer-1"]))
+
+    def test_waiter_includes_expected_customer_updates_and_deletes(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        expected = [("customer-1", "update"), ("customer-2", "delete")]
+        query = mock.Mock(side_effect=[
+            [{"resource_id": "customer-1", "action": "update", "n": 1}],
+            [
+                {"resource_id": "customer-1", "action": "update", "n": 1},
+                {"resource_id": "customer-2", "action": "delete", "n": 1},
+            ],
+        ])
+        with mock.patch.object(MOD.time, "sleep"):
+            self.assertTrue(waiter(10, expected, query))
+        self.assertEqual(query.call_count, 2)
+        sql, params = query.call_args.args
+        self.assertIn("GROUP BY resource_id, action", sql)
+        self.assertIn("resource = 'customer' OR resource = 'customers'", sql)
+        self.assertIn("id > %s", sql)
+        self.assertIn("action = ANY(%s)", sql)
+        self.assertEqual(params, (10, ["customer-1", "customer-2"], ["delete", "update"]))
+
+    def test_waiter_retries_transient_query_errors(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock(side_effect=[RuntimeError("temporary database error"), [
+            {"resource_id": "customer-1", "action": "delete", "n": 1},
+        ]])
+        with mock.patch.object(MOD.time, "sleep"):
+            self.assertTrue(waiter(10, [("customer-1", "delete")], query))
+        self.assertEqual(query.call_count, 2)
+
+    def test_missing_customer_audit_times_out_without_claiming_completion(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock(return_value=[])
+        self.assertFalse(waiter(10, [("customer-1", "delete")], query, timeout_seconds=0))
+        query.assert_called_once()
+
+    def test_no_updates_require_no_audit_query(self):
+        waiter = getattr(MOD, "wait_crm_customer_audits", None)
+        self.assertTrue(callable(waiter), "缺少异步客户操作审计落库等待")
+        query = mock.Mock()
+        self.assertTrue(waiter(10, [], query))
+        query.assert_not_called()
+
+    def test_waiter_uses_the_expected_action_list_before_customer_deletion(self):
+        source = inspect.getsource(MOD._crm_deep)
+        delete_start = source.index('"C18 删除导入客户"')
+        expected_audit = source.index('expected_customer_audits.append((imported_id, "delete"))')
+        primary_delete_expected = source.index('expected_customer_audits.append((primary_id, "delete"))')
+        finally_start = source.index("finally:")
+        cleanup_call = source.index("cleanup()", finally_start)
+        self.assertLess(expected_audit, delete_start)
+        self.assertLess(primary_delete_expected, source.index('"C19 删除主客户"'))
+        self.assertGreater(cleanup_call, source.index('"C19 删除主客户"'))
 
     def test_crm_deep_does_not_keep_unscoped_action_cleanup(self):
         source = SCRIPT.read_text(encoding="utf-8")
@@ -226,7 +299,7 @@ class CRMAICallTests(unittest.TestCase):
 
 
 class SC001CleanupTests(unittest.TestCase):
-    def run_scenario(self, create_limit, cleanup_failure):
+    def run_scenario(self, create_limit, cleanup_failure, audit_remaining=0, audits_ready=True):
         sample = MOD.build_sc001_sample("cleanup")
         id_map = {}
 
@@ -252,6 +325,11 @@ class SC001CleanupTests(unittest.TestCase):
             if cleanup_failure and sql.startswith("DELETE"):
                 raise RuntimeError("cleanup failed")
 
+        def query_one(sql, params=()):
+            if "COUNT(*) AS n FROM operation_logs" in sql:
+                return {"n": audit_remaining}
+            return {"id": 0}
+
         old_report, old_degraded = MOD.REPORT[:], MOD.DEGRADED[:]
         MOD.REPORT.clear()
         MOD.DEGRADED.clear()
@@ -263,7 +341,13 @@ class SC001CleanupTests(unittest.TestCase):
                     mock.patch.object(MOD, "login_admin", return_value="unit-token"), \
                     mock.patch.object(MOD, "APIClient", return_value=mock.Mock(req=request)), \
                     mock.patch.object(MOD, "build_sc001_sample", return_value=sample), \
-                    mock.patch.object(MOD, "q1", return_value={"id": 0}), \
+                    mock.patch.object(MOD, "q1", side_effect=query_one), \
+                    mock.patch.object(MOD, "wait_crm_customer_audits", create=True,
+                                      return_value=audits_ready), \
+                    mock.patch.object(MOD, "qall", side_effect=lambda sql, params: [
+                        {"resource_id": customer_id, "action": "update", "n": 1}
+                        for customer_id in params[1]
+                    ]), \
                     mock.patch.object(MOD, "qexec", side_effect=execute) as qexec, \
                     contextlib.redirect_stdout(output):
                 rc = MOD.run_sc001(keep=False)
@@ -307,7 +391,20 @@ class SC001CleanupTests(unittest.TestCase):
         self.assertTrue((scan_response or {}).get("data", {}).get("list"))
         self.assertEqual(result["accuracy"], 1.0)
         self.assertEqual(cleanup["remaining"], 0)
+        self.assertEqual(cleanup["audit_remaining"], 0)
+        self.assertTrue(cleanup["audits_ready"])
         self.assertLess(output.index("SC001-CLEAN"), output.index("SC001-EVIDENCE"))
+
+    def test_residual_update_audits_fail_cleanup_even_when_customers_are_gone(self):
+        rc, report, _, _ = self.run_scenario(200, False, audit_remaining=1)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any(name.startswith("SC001-CLEAN") and not ok for name, ok, _ in report))
+
+    def test_audit_timeout_fails_cleanup_and_still_deletes_synthetic_customers(self):
+        rc, report, _, calls = self.run_scenario(200, False, audits_ready=False)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any(name.startswith("SC001-CLEAN") and not ok for name, ok, _ in report))
+        self.assertTrue(any(call.args[0].startswith("DELETE FROM customers") for call in calls))
 
 
 class SC001ScoringTests(unittest.TestCase):
@@ -655,6 +752,8 @@ class CRMRouteCoverageTests(unittest.TestCase):
                     expression = part.value
                     if isinstance(expression, ast.Name) and expression.id == "path":
                         values = set(entity_paths)
+                    elif isinstance(expression, ast.Name) and expression.id.endswith("_domain"):
+                        values = {":domain"}
                     elif isinstance(expression, (ast.Name, ast.Subscript)):
                         values = {":id"}
                     else:
@@ -732,48 +831,95 @@ class CRMRunnerIsolationTests(unittest.TestCase):
 
 
 class QuickstartContractTests(unittest.TestCase):
-    TASK_DIR = Path(__file__).resolve().parents[1] / ".specify/custom-task-crm-lead-channel-20261124"
+    GUIDE_PATH = Path(__file__).resolve().parents[1] / "docs/operations/API_CRM_ACCEPTANCE.md"
 
-    def test_quickstart_uses_current_root_isolation_commands_and_routes(self):
-        text = (self.TASK_DIR / "quickstart.md").read_text(encoding="utf-8")
+    def test_acceptance_guide_uses_current_root_isolation_commands(self):
+        text = self.GUIDE_PATH.read_text(encoding="utf-8")
+        shell_text = "\n".join(re.findall(r"```bash\n(.*?)\n```", text, re.DOTALL))
+        required_setup = (
+            "set +x",
+            "test -f deploy/deploy-api.sh || exit 1",
+            "test -f scripts/api_verify_full.py || exit 1",
+            ': "${POSTGRES_TEST_USER:?',
+            ': "${POSTGRES_TEST_DBNAME:?',
+            ': "${POSTGRES_TEST_PASSWORD:?',
+            ': "${HIVEMTK_ADMIN_PASS:?',
+            ': "${HIVEMTK_BASE:?',
+            "export HIVEMTK_DB_HOST=127.0.0.1",
+            "export HIVEMTK_DB_PORT=8217",
+            'export HIVEMTK_DB_USER="$POSTGRES_TEST_USER"',
+            'export HIVEMTK_DB_NAME="$POSTGRES_TEST_DBNAME"',
+            'export HIVEMTK_DB_PASSWORD="$POSTGRES_TEST_PASSWORD"',
+            "export HIVEMTK_ADMIN=e2e_admin",
+            "unset HIVEMTK_ALLOW_EXTERNAL_AI",
+            'export HIVEMTK_EVIDENCE_DIR="$(mktemp -d ',
+            'test -d "$HIVEMTK_EVIDENCE_DIR" || exit 1',
+        )
+        for statement in required_setup:
+            with self.subTest(statement=statement):
+                self.assertIn(statement, shell_text)
+        commands = re.findall(
+            r"^python3 scripts/api_verify_full\.py(?:[ \t]+([^\s]+))?",
+            shell_text, re.MULTILINE,
+        )
+        self.assertEqual(commands, ["api", "crm", "sc001"])
+        self.assertNotRegex(shell_text, r"(?m)^\s*cd\s+<")
+        self.assertNotRegex(shell_text, r"(?m)^\s*(?:env|printenv|set\s+-x)\b")
         required = (
-            "hivemtk-user/", "HIVEMTK_DB_PORT=8217", "POSTGRES_TEST_PORT=8217",
+            "hivemtk-user/", "HIVEMTK_DB_PORT=8217", "HIVEMTK_BASE",
             "python3 scripts/api_verify_full.py api",
             "python3 scripts/api_verify_full.py crm",
             "python3 scripts/api_verify_full.py sc001",
-            "POST /api/identify-codes/:channel_id/rotate",
-            "POST /api/manage/crm/dedupe/scan",
-            "GET /api/manage/crm/merge/audit",
-            "GET /api/manage/crm/360/:id",
-            "GET /api/manage/crm/cross-industry",
-            "POST /api/manage/crm/ai/analyze",
-            "same_account_only: false", "expect_reply:false", "HIVEMTK_EVIDENCE_DIR",
-            "HIVEMTK_DB_PASSWORD", "POSTGRES_TEST_PASSWORD", "HIVEMTK_ADMIN_PASS",
-            "${TMPDIR:-/tmp}", "不得运行 `all`/`chain`",
-            ': "${POSTGRES_PASSWORD:?', ': "${HIVEMTK_ADMIN_PASS:?',
-            "mktemp -d", "同一测试库", "串行运行", "归档到",
+            "API 服务也必须连接同一个 8217 测试库", "HIVEMTK_EVIDENCE_DIR",
+            "HIVEMTK_DB_PASSWORD", "POSTGRES_PASSWORD", "HIVEMTK_ADMIN_PASS",
+            "HIVEMTK_ALLOW_EXTERNAL_AI", "串行锁", "不使用 `--keep`",
+            "清理合成客户", "清理失败即为失败",
+            "输出不含口令、JWT、bridge token", "退出码", "归档到",
         )
         for item in required:
-            self.assertIn(item, text)
+            with self.subTest(item=item):
+                self.assertIn(item, text)
         forbidden = (
-            "内层仓 `hivemtk/`", "/api/manage/channels", "/api/manage/channel-accounts",
-            "/api/manage/channel-identify-codes", "/api/manage/crm/customers/dedupe",
-            "/api/manage/crm/resources/search", "/api/manage/crm/customers/:id/360",
-            "/api/manage/crm/customers/:id/ai-profile", "`python3 scripts/api_verify_full.py`",
-            'HIVEMTK_EVIDENCE_DIR="$PWD/.artifacts/sc001"', "\ncd hivemtk-user\n",
+            ".specify/custom-task-crm-lead-channel-20261124",
+            "内层仓 `hivemtk/`", "${TMPDIR:-/tmp}",
+            "HIVEMTK_EVIDENCE_DIR=\"$PWD/.artifacts/sc001\"",
+            "\ncd hivemtk-user\n",
         )
         for item in forbidden:
-            self.assertNotIn(item, text)
+            with self.subTest(forbidden=item):
+                self.assertNotIn(item, text)
 
-    def test_tasks_keep_blocked_runtime_checks_unchecked_and_use_api_subcommand(self):
-        text = (self.TASK_DIR / "tasks.md").read_text(encoding="utf-8")
-        t066 = next(line for line in text.splitlines() if "T066" in line)
-        t070 = next(line for line in text.splitlines() if "T070" in line)
-        self.assertIn("- [ ] T066", t066)
-        self.assertIn("python3 scripts/api_verify_full.py api", t066)
-        self.assertIn("8217", t066)
-        self.assertIn("- [ ] T070", t070)
-        self.assertIn("quickstart.md", t070)
+    def test_acceptance_guide_preserves_no_external_send_and_degraded_boundaries(self):
+        text = self.GUIDE_PATH.read_text(encoding="utf-8")
+        required = (
+            "不得运行 `all`/`chain`",
+            "不触发真实渠道外发",
+            "默认不发起有效 AI 画像调用",
+            "仅在明确授权本地 mock 或外发时设置为 `1`",
+            "去除首尾空白后严格等于 `1`",
+            "拒绝调用归档 API",
+            "`notified` 只表示 notifier 没有返回错误",
+            "503", "降级", "不等于 API 验收通过",
+            "不得把 `HIVEMTK_DB_PORT=8217`",
+            "API 服务也必须连接同一个 8217 测试库",
+            "不使用 shell trace",
+            "禁止并行运行",
+            "只检查解析后的数据库端口",
+            "守卫不验证数据库主机、库名或 API 服务的实际连接",
+            "不同机器、不同临时目录或不同主机别名",
+            "不自动造成非零退出码",
+            "服务自身的外发隔离",
+        )
+        for item in required:
+            with self.subTest(item=item):
+                self.assertIn(item, text)
+        forbidden = (
+            "- [ ] T066", "- [ ] T070", "quickstart.md", "tasks.md",
+            "真实 API 已通过", "API 全部通过",
+        )
+        for item in forbidden:
+            with self.subTest(forbidden=item):
+                self.assertNotIn(item, text)
 
 
 if __name__ == "__main__":

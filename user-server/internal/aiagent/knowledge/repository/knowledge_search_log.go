@@ -206,7 +206,7 @@ func (r *KnowledgeSearchLogRepository) GetScoreHistogram(ctx context.Context, pr
 	for _, b := range buckets {
 		var count int64
 		q := r.db.WithContext(ctx).Model(&model.KnowledgeSearchLog{}).
-		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+			Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
 			Where("created_at >= ? AND max_score >= ? AND max_score < ?", start, b.Min, b.Max)
 		if productID != "" {
 			q = q.Where("product_id = ?", productID)

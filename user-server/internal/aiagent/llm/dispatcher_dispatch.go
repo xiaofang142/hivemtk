@@ -799,7 +799,7 @@ func extractJSONForSchema(content string, schema any) string {
 // schemaIsArray 判断目标是否为切片/数组（含指向它们的指针）。
 func schemaIsArray(schema any) bool {
 	t := reflect.TypeOf(schema)
-	for t != nil && t.Kind() == reflect.Ptr {
+	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t == nil {

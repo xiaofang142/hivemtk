@@ -122,12 +122,19 @@ func TestLeadMiningConfigSnapshot_CarriesTagsAndRequirement(t *testing.T) {
 	require.Contains(t, prompt, "要采购帐篷")
 }
 
-func TestLeadNotifyContent_MasksPII(t *testing.T) {
-	out := buildLeadNotifyContent("cust-1", "clue-1", "xiaohongshu", "想买帐篷 电话13812345678 邮箱 a@b.com")
-	require.Contains(t, out, "客户=cust-1")
-	require.Contains(t, out, "线索=clue-1")
+func TestLeadNotifyCard_MasksPII(t *testing.T) {
+	_, content := buildLeadNotifyCard(leadNotifyNames{
+		Channel: "小红书", Account: "帐篷店", Customer: "张三",
+		Summary: "想买帐篷 电话13812345678 邮箱 a@b.com",
+	})
+	out, policy := maskLeadNotifySummary(content, "xiaohongshu")
+	require.Contains(t, out, "客户：张三")
+	require.Contains(t, out, "渠道：小红书")
+	require.Contains(t, out, "账号：帐篷店")
 	require.NotContains(t, out, "13812345678")
 	require.NotContains(t, out, "a@b.com")
+	require.Contains(t, policy, "phone")
+	require.Contains(t, policy, "email")
 }
 
 func TestLeadNotificationClueID_PrefersMetadata(t *testing.T) {

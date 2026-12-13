@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,9 +13,10 @@ import (
 	"hivemtk-user/internal/geo/repository"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/reporting"
+
+	"gorm.io/gorm"
 )
 
-// GeoDecisionAnalyticsService 竞品对齐分析服务
 type GeoDecisionAnalyticsService struct {
 	verifyRepo  repository.GeoVerifyResultRepository
 	probeRepo   repository.GeoProbeRunRepository
@@ -43,23 +45,19 @@ func NewGeoDecisionAnalyticsService(
 	}
 }
 
-// SOVEntry 单品牌声量份额
 type SOVEntry struct {
 	Brand        string  `json:"brand"`
+	IsOwn        bool    `json:"is_own"`
 	Mentions     int64   `json:"mentions"`
 	TotalMention int64   `json:"total_mentions_all_brands"`
 	SOV          float64 `json:"sov_percent"`
 	AvgSentiment string  `json:"avg_sentiment"`
 }
 
-// GetShareOfVoice 按意图分组计算各品牌声量占比（可见性/位置/情感三子指标）
-// 数据源：geo_probe_runs（真实云端探针引擎）+ geo_config（品牌/竞品列表）
-// days>0 时仅统计最近 N 天的探针记录，支撑 SOV 趋势环比。
 func (s *GeoDecisionAnalyticsService) GetShareOfVoice(ctx context.Context, intent string) ([]SOVEntry, error) {
 	return s.GetShareOfVoiceBetween(ctx, intent, time.Time{}, time.Time{})
 }
 
-// GetShareOfVoiceDays 最近 N 天窗口的 SOV（days<=0 表示不限）
 func (s *GeoDecisionAnalyticsService) GetShareOfVoiceDays(ctx context.Context, intent string, days int) ([]SOVEntry, error) {
 	var since, until time.Time
 	if days > 0 {
@@ -69,21 +67,29 @@ func (s *GeoDecisionAnalyticsService) GetShareOfVoiceDays(ctx context.Context, i
 	return s.GetShareOfVoiceBetween(ctx, intent, since, until)
 }
 
-// GetShareOfVoiceBetween 指定时间窗口 [since, until) 的 SOV 计算（零值表示不限）
 func (s *GeoDecisionAnalyticsService) GetShareOfVoiceBetween(ctx context.Context, intent string, since, until time.Time) ([]SOVEntry, error) {
 
 	brandList := []string{}
+	ownBrand := ""
 	if s.configRepo != nil {
 		cfg, err := s.configRepo.Get(ctx)
-		if err == nil {
-			if bn := strings.TrimSpace(cfg.BrandName); bn != "" {
-				brandList = append(brandList, bn)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		if err == nil && cfg != nil {
+			ownBrand = strings.TrimSpace(cfg.BrandName)
+			seenBrands := make(map[string]bool)
+			if ownBrand != "" {
+				brandList = append(brandList, ownBrand)
+				seenBrands[strings.ToLower(ownBrand)] = true
 			}
 			if cp := strings.TrimSpace(cfg.Competitors); cp != "" {
 				for _, c := range strings.Split(cp, "、") {
 					c = strings.TrimSpace(c)
-					if c != "" {
+					brandKey := strings.ToLower(c)
+					if brandKey != "" && !seenBrands[brandKey] {
 						brandList = append(brandList, c)
+						seenBrands[brandKey] = true
 					}
 				}
 			}
@@ -91,7 +97,7 @@ func (s *GeoDecisionAnalyticsService) GetShareOfVoiceBetween(ctx context.Context
 	}
 
 	if len(brandList) == 0 {
-		brandList = append(brandList, "HiveMTK")
+		return []SOVEntry{}, nil
 	}
 
 	var probeRuns []*model.GeoProbeRun
@@ -115,6 +121,9 @@ func (s *GeoDecisionAnalyticsService) GetShareOfVoiceBetween(ctx context.Context
 		negative int64
 	}
 	byBrand := map[string]*agg{}
+	if ownBrand != "" {
+		byBrand[ownBrand] = &agg{}
+	}
 	var total int64
 
 	for _, run := range probeRuns {
@@ -147,12 +156,10 @@ func (s *GeoDecisionAnalyticsService) GetShareOfVoiceBetween(ctx context.Context
 			sentiment = "negative"
 		}
 		out = append(out, SOVEntry{
-			Brand: brand, Mentions: a.count, TotalMention: total,
+			Brand: brand, IsOwn: brand == ownBrand, Mentions: a.count, TotalMention: total,
 			SOV: safeDivF(a.count, total) * 100, AvgSentiment: sentiment,
 		})
 	}
-	// SOV 高的排前面，前端直接可读；
-	// 同分必须按品牌名兜底：out 来自 byBrand 迭代，只比 SOV 时并列品牌先后每轮随机。
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].SOV != out[j].SOV {
 			return out[i].SOV > out[j].SOV
@@ -169,35 +176,21 @@ func safeDivF(a, b int64) float64 {
 	return float64(a) / float64(b)
 }
 
-// ---- 内容类型归因 ----
-//
-// ContentFormat 之前只活在意图矩阵里（生成提示词用），没有读侧报表：
-// "哪类内容带来了提及/引用"这一问没有答案。本节按 query 的意图分类，把
-// 意图矩阵的 ContentFormat 挂回报表行，按内容类型分组统计提及率/引用率。
-// 样本量必须同行给出——样本 <10 的分组读数不可作决策依据。
-
-// ContentFormatAttributionRow 单内容类型（意图）的归因行。
 type ContentFormatAttributionRow struct {
-	Intent        string  `json:"intent"`         // 意图（疑问/对比/推荐/教程/评测/信息/未分类）
-	ContentFormat string  `json:"content_format"` // 意图矩阵的内容格式（未分类意图为空）
-	Queries       int64   `json:"queries"`        // 该意图下的查询数（样本量）
-	Mentions      int64   `json:"mentions"`       // 品牌被提及的查询数
-	MentionRate   float64 `json:"mention_rate"`   // mentions/queries（0~1）
-	CitedQueries  int64   `json:"cited_queries"`  // 带引用的查询数
-	CitationRate  float64 `json:"citation_rate"`  // cited/queries（0~1）
+	Intent        string  `json:"intent"`
+	ContentFormat string  `json:"content_format"`
+	Queries       int64   `json:"queries"`
+	Mentions      int64   `json:"mentions"`
+	MentionRate   float64 `json:"mention_rate"`
+	CitedQueries  int64   `json:"cited_queries"`
+	CitationRate  float64 `json:"citation_rate"`
 }
 
-// ContentFormatAttributionReport 内容类型归因报告。
 type ContentFormatAttributionReport struct {
 	Days int                           `json:"days"`
 	Rows []ContentFormatAttributionRow `json:"rows"`
 }
 
-// GetContentFormatAttribution 近 N 天按内容类型（意图）分组的提及率/引用率。
-//
-// 数据源：geo_query_chains（意图列 + CitedURLs）——它是唯一同时带 intent 与
-// 引用记录的表；探针行没有 intent 列，join 不出来。样本量同行标注（Queries 列），
-// SampleSizeHint 提示小样本分组不可下结论。
 func (s *GeoDecisionAnalyticsService) GetContentFormatAttribution(ctx context.Context, days int) (*ContentFormatAttributionReport, error) {
 	if days <= 0 || days > 90 {
 		days = reporting.DefaultWindowDays(ctx)
@@ -212,10 +205,8 @@ func (s *GeoDecisionAnalyticsService) GetContentFormatAttribution(ctx context.Co
 	return BuildContentFormatAttribution(days, rows), nil
 }
 
-// ContentFormatAttributionSampleFloor 样本量下限提示阈值：低于它的分组读数不可下结论。
 const ContentFormatAttributionSampleFloor = 10
 
-// BuildContentFormatAttribution 纯聚合：按内容类型分组统计提及率/引用率，样本量标注。
 func BuildContentFormatAttribution(days int, chains []*model.GeoQueryChain) *ContentFormatAttributionReport {
 	ctx := context.Background()
 	type agg struct {
@@ -245,7 +236,6 @@ func BuildContentFormatAttribution(days int, chains []*model.GeoQueryChain) *Con
 			a.cited++
 		}
 	}
-	// 行序：样本量降序、意图名升序兜底（map 迭代序随机，报告必须可复现）
 	order := make([]string, 0, len(byIntent))
 	for k := range byIntent {
 		order = append(order, k)
@@ -268,8 +258,6 @@ func BuildContentFormatAttribution(days int, chains []*model.GeoQueryChain) *Con
 			CitationRate: safeDivF(a.cited, a.queries),
 		}
 		if st := GetIntentStrategy(ctx, intent); intent != "未分类" && st.Intent == intent {
-			// 只在矩阵里有该意图时挂 ContentFormat——"未分类"回退到"信息"策略
-			// 会伪造一个不存在的归因。
 			row.ContentFormat = st.ContentFormat
 		}
 		out = append(out, row)
@@ -277,10 +265,6 @@ func BuildContentFormatAttribution(days int, chains []*model.GeoQueryChain) *Con
 	return &ContentFormatAttributionReport{Days: days, Rows: out}
 }
 
-// selfBrandSOV 摘要卡片里的 avg_sov：与 GET /geo/sov 同口径，
-// 即"自家品牌在全部品牌提及次数中的占比"，取最近 500 条探针记录。
-// 品牌名来自 geo_config.brand_name；配置缺失、读取失败、无探针数据或
-// 自家品牌零提及都返回 0——宁可为 0 也不再回填写死的展示常量。
 func (s *GeoDecisionAnalyticsService) selfBrandSOV(ctx context.Context) float64 {
 	if s.configRepo == nil || s.probeRepo == nil {
 		return 0
@@ -305,14 +289,12 @@ func (s *GeoDecisionAnalyticsService) selfBrandSOV(ctx context.Context) float64 
 	return 0
 }
 
-// RecordCrawlerVisit 调用方未提供来源证据，保留 unknown，不能凭关键词或 UA 认作真实流量。
 func (s *GeoDecisionAnalyticsService) RecordCrawlerVisit(ctx context.Context, keyword, userAgent, path, engine string) error {
 	return s.crawler.Create(ctx, &model.GeoCrawlerVisit{
 		Keyword: keyword, UserAgent: userAgent, Path: path, Engine: engine, Source: model.CrawlerSourceUnknown,
 	})
 }
 
-// CrawlerStatsResponse 爬虫统计前端友好返回
 type CrawlerStatsResponse struct {
 	DataSource     CrawlerDataSource           `json:"data_source"`
 	Summary        CrawlerStatsSummary         `json:"summary"`
@@ -323,7 +305,6 @@ type CrawlerStatsResponse struct {
 	CoverageScore  float64                     `json:"self_site_probe_share_pct"`
 }
 
-// CrawlerDataSource 报表证据边界。UA 条目可多对一归组，组数不是 UA 数。
 type CrawlerDataSource struct {
 	Kind                   string `json:"kind"`
 	SuccessCriteria        string `json:"success_criteria"`
@@ -359,7 +340,6 @@ type CrawlerStatsSummary struct {
 	CompetitorVisits int64   `json:"competitor_probes"`
 }
 
-// KeywordCompareRow 关键词标签的主动探测聚合，不区分本站和竞品。
 type KeywordCompareRow struct {
 	Keyword        string `json:"keyword"`
 	HiveMTKVisits  int64  `json:"probe_count"`
@@ -367,9 +347,6 @@ type KeywordCompareRow struct {
 	TotalEngines   int    `json:"configured_engine_groups"`
 }
 
-// DomainCompareRow 域名维度 自家站 vs 竞品 排名
-//
-// IsSelfSite 来自当前租户官网基址与路径边界；is_hivemtk 仅为旧字段别名。
 type DomainCompareRow struct {
 	Domain      string  `json:"domain"`
 	IsSelfSite  bool    `json:"is_self_site"`
@@ -380,16 +357,12 @@ type DomainCompareRow struct {
 	SourceLevel string  `json:"source_level"`
 }
 
-// GetCrawlerStats 返回关键词 + 域名 + 对比 三维度
 func (s *GeoDecisionAnalyticsService) GetCrawlerStats(ctx context.Context) (*CrawlerStatsResponse, error) {
 	var err error
 	ctx, err = crawlerTenantContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// 信源站点等级 DB 优先（geo_dicts/source_levels.map），缺行自动播种；
-	// 失败时 levelMap 保持 nil，repository 回退内置表（fail-open）。
-	// 映射按本次请求传入 StatsByDomain：不再写入进程级全局，避免租户间互相覆盖（F-S043-01）。
 	var levelMap map[string]string
 	if err := DictJSON(ctx, model.DictCategorySourceLevels, "map", `{"weibanzhushou.com":"B","tanmascrm.com":"C","fengchenscrm.com":"C","hubspot.com":"A","producthunt.com":"A","techcrunch.com":"A","intercom.com":"A","baidu.com":"A","google.com":"A","bing.com":"A"}`, &levelMap); err != nil || len(levelMap) == 0 {
 		levelMap = nil
@@ -550,15 +523,12 @@ func computeDomainCompare(domainRows []repository.DomainStatRow) ([]DomainCompar
 	return out, hivemtkVisits, compVisits, coverage
 }
 
-// InaccurateClaim 不准确声明
 type InaccurateClaim struct {
 	Claim      string `json:"claim"`
 	Correction string `json:"correction,omitempty"`
 	Severity   string `json:"severity"`
 }
 
-// DetectInaccurateClaims 对指定品牌的验证回答做不准确声明检测。
-// 返回检测到的错误/可疑陈述列表；每条自动落 negative_counter 任务供人工审核。
 func (s *GeoDecisionAnalyticsService) DetectInaccurateClaims(ctx context.Context, brandName string) ([]InaccurateClaim, error) {
 	prompt := fmt.Sprintf(`你是品牌声誉审计员。请针对品牌 "%s" 进行准确性审计：
 然后检查 AI 回答中是否存在以下类型的不准确陈述：
@@ -620,7 +590,6 @@ func (s *GeoDecisionAnalyticsService) recordAPICall(ctx context.Context, resp *L
 		Purpose:      purpose,
 		Status:       "success",
 	}
-	// 成本记录失败必须出声：静默丢会让成本报表系统性少计。
 	if err := s.apiCallRepo.Create(ctx, call); err != nil {
 		logger.Warnf("[GEO 成本] API 调用记录写入失败 purpose=%s model=%s: %v", purpose, call.Model, err)
 	}

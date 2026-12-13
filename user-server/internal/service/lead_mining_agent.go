@@ -183,13 +183,13 @@ func (s *LeadMiningAgentService) saveRule(ctx context.Context, agentID uint, in 
 		return err
 	}
 	rule := &model.LeadMiningRule{
-		ID:              0,
-		Scope:           "agent",
-		ScopeID:         agentID,
-		Keywords:        model.JSONStrings(normalizeRuleWords(in.Keywords)),
-		SemanticKeywords: model.JSONStrings(normalizeRuleWords(in.SemanticKeywords)),
+		ID:                0,
+		Scope:             "agent",
+		ScopeID:           agentID,
+		Keywords:          model.JSONStrings(normalizeRuleWords(in.Keywords)),
+		SemanticKeywords:  model.JSONStrings(normalizeRuleWords(in.SemanticKeywords)),
 		SystemDescription: strings.TrimSpace(in.SystemDescription),
-		Enabled:         in.RuleEnabled,
+		Enabled:           in.RuleEnabled,
 	}
 	if existing != nil {
 		return s.rules.Update(ctx, existing.ID, map[string]any{

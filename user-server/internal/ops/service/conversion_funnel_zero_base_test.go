@@ -1,13 +1,7 @@
 package service
 
-import (
-	"testing"
+import "testing"
 
-)
-
-// TestConversionFunnel_ZeroUpstreamStageYieldsNoBogusRate 守卫 2026-12-06 线上观测：
-// 访问段为 0（customer_events 空表）而意向段 584 时，转换率被算成 2780%。
-// 上游为 0 属"比率不可计算"，必须显式给 0 而不是让分母旁路推出荒谬百分比。
 func TestConversionFunnel_ZeroUpstreamStageYieldsNoBogusRate(t *testing.T) {
 	stages := []FunnelStage{
 		{Stage: "visit", Name: "访问", Count: 0},
@@ -31,7 +25,6 @@ func TestConversionFunnel_ZeroUpstreamStageYieldsNoBogusRate(t *testing.T) {
 		}
 	}
 
-	// 有分母时仍按原口径计算（不回归既有 >100 的登记现状）。
 	normal := []FunnelStage{
 		{Stage: "visit", Name: "访问", Count: 10},
 		{Stage: "clue", Name: "线索", Count: 40},

@@ -263,8 +263,14 @@ def build_sc001_sample(run_id):
                 expected_rule = ""
             elif category == "N03":
                 names = (
-                    f"Aurora Trading Limited {run_id} {pair_token}",
-                    f"Zenith Trading Limited {run_id} {pair_token}",
+                    f"Aurora Trading Limited {pair_token}",
+                    f"Zenith Trading Limited {token()}",
+                )
+                expected_rule = ""
+            elif category in ("N01", "N04", "N05"):
+                names = (
+                    f"Cedar Grove {pair_token}",
+                    f"Harbor Ridge {token()}",
                 )
                 expected_rule = ""
             else:
@@ -446,8 +452,34 @@ def cleanup_crm_operation_logs(audit_floor, customer_ids, audit_ids, execute):
 
 
 def crm_customer_audit_clause():
-    """operation_logs 的模型列名是 resource；resource_type 会导致运行时 SQL 报错。"""
-    return "(resource = 'customer' AND id > %s AND resource_id = ANY(%s))"
+    return "((resource = 'customer' OR resource = 'customers') AND id > %s AND resource_id = ANY(%s))"
+
+
+def wait_crm_customer_audits(audit_floor, expected_audits, query_all, timeout_seconds=30):
+    expected = Counter(expected_audits)
+    if not expected:
+        return True
+    deadline = time.monotonic() + timeout_seconds
+    customer_ids = sorted({customer_id for customer_id, _ in expected})
+    actions = sorted({action for _, action in expected})
+    while True:
+        try:
+            rows = query_all(
+                "SELECT resource_id, action, COUNT(*) AS n FROM operation_logs "
+                "WHERE (resource = 'customer' OR resource = 'customers') "
+                "AND id > %s AND resource_id = ANY(%s) AND action = ANY(%s) "
+                "GROUP BY resource_id, action",
+                (audit_floor, customer_ids, actions),
+            )
+            observed = Counter({(str(row["resource_id"]), str(row["action"])): int(row["n"])
+                                for row in rows or []})
+            if all(observed[key] >= count for key, count in expected.items()):
+                return True
+        except Exception:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
 
 
 def capture_crm_audits(action, after_id, query_all, *, username=None, resource_id=None,
@@ -1316,6 +1348,16 @@ _PUBLIC_MUT_OK = frozenset(("/api/auth/login", "/api/auth/logout", "/api/auth/re
 # 两条都是"设计上就该拒"，故 401 与 403 都算通过。
 _HOST_TOKEN_OK = frozenset(("/api/browser/host-ws",))
 _HOST_TOKEN_GATE_HTTP = frozenset((401, 403))
+_DEDICATED_CREDENTIAL_GET_CODES = {
+    "/api/chat/public/agents/available": 401,
+    "/api/chat/public/channel/:app_key/info": 401,
+    "/api/chat/public/sessions/:session_id/messages": 401,
+    "/api/chat/public/sessions/:session_id/offline-messages": 401,
+    "/api/chat/public/sessions/active": 401,
+    "/api/chat/public/sessions/recent-closed": 401,
+    "/api/chat/public/upload-token": 401,
+    "/api/egolite/assets/pull": 1,
+}
 _ERR_HTTP = frozenset((400, 401, 403, 404, 405, 409, 410, 415, 422, 429))
 
 
@@ -1401,9 +1443,17 @@ def _verify_phantom(method, path, fe_calls):
 
 
 def _judge(kind, path, status, j, ctype, text, err):
-    """【预期】维度判定。kind: get_admin | get_anon | mut_anon"""
     if err:
         return False, "请求异常: " + err
+    if kind in ("get_admin", "get_anon") and path in _DEDICATED_CREDENTIAL_GET_CODES:
+        expected_code = _DEDICATED_CREDENTIAL_GET_CODES[path]
+        rejected = (status == 401 and isinstance(j, dict)
+                    and type(j.get("code")) is int and j["code"] == expected_code
+                    and isinstance(j.get("message"), str) and bool(j["message"].strip()))
+        return rejected, f"专用凭证缺失应拒绝(JWT 不代替渠道/runner 凭证),期望 HTTP401/code={expected_code}"
+    if (kind == "mut_anon" and path == "/api/s/:code" and status == 404
+            and j is None and ctype == "text/plain" and bool(text.strip())):
+        return True, "短链不存在: HTTP404 纯文本拒绝"
     if status >= 500:
         if status == 503:
             msg = str(j.get("message", "")) if isinstance(j, dict) else ""
@@ -1622,7 +1672,7 @@ def run_sc001(keep=False):
         prefix=f"hivemtk-sc001-{run_id}-"
     )
 
-    id_map, customer_ids = {}, []
+    id_map, customer_ids, expected_customer_audits = {}, [], []
     audit_floor = 0
     floor_row = q1("SELECT COALESCE(MAX(id), 0) AS id FROM operation_logs")
     audit_floor = int((floor_row or {}).get("id") or 0)
@@ -1634,15 +1684,22 @@ def run_sc001(keep=False):
             print(f"【保留】SC-001 run_id={run_id} customer_ids={customer_ids}")
             return
         try:
-            remaining = 0
+            remaining, audit_remaining = 0, 0
+            audits_ready = wait_crm_customer_audits(audit_floor, expected_customer_audits, qall)
             if customer_ids:
                 cleanup_crm_operation_logs(audit_floor, customer_ids, [], qexec)
                 qexec("DELETE FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 row = q1("SELECT COUNT(*) AS n FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 remaining = int((row or {}).get("n") or 0)
-            cleanup_state.update({"kept": False, "deleted": True, "remaining": remaining})
-            check("SC001-CLEAN 【DB】合成客户清理完成", remaining == 0,
-                  f"rows={len(customer_ids)} remaining={remaining}")
+                row = q1("SELECT COUNT(*) AS n FROM operation_logs WHERE " + crm_customer_audit_clause(),
+                         (audit_floor, customer_ids))
+                audit_remaining = int((row or {}).get("n") or 0)
+            cleanup_state.update({"kept": False, "deleted": True, "remaining": remaining,
+                                  "audit_remaining": audit_remaining, "audits_ready": audits_ready})
+            check("SC001-CLEAN 【DB】合成客户清理完成",
+                  audits_ready and remaining == 0 and audit_remaining == 0,
+                  f"rows={len(customer_ids)} remaining={remaining} "
+                  f"audit_remaining={audit_remaining} audits_ready={audits_ready}")
         except Exception as exc:
             cleanup_state.update({"kept": False, "deleted": False, "error": str(exc)[:200]})
             check("SC001-CLEAN 【DB】合成客户清理完成", False, f"清理异常: {exc}")
@@ -1666,6 +1723,7 @@ def run_sc001(keep=False):
 
         update_failures = []
         for spec in sample["customers"]:
+            expected_customer_audits.append((id_map[spec["key"]], "update"))
             _, ok = adm.req("PUT", f"/api/manage/crm/customers/{id_map[spec['key']]}",
                             f"SC001 finalize {spec['key']}", expect_code=0,
                             json=crm_customer_update_payload(spec))
@@ -1724,6 +1782,11 @@ def run_sc001(keep=False):
         check("SC001-EVIDENCE 取证文件已写入", False, f"{evidence_dir}: {exc}")
     print(f"【取证目录】{evidence_dir}")
     return finish(keep)
+
+
+def _required_field_rejected(http_ok, body):
+    return (http_ok and isinstance(body, dict) and body.get("code") == "INVALID_PARAM_1001"
+            and isinstance(body.get("message"), str) and bool(body["message"].strip()))
 
 
 def _api_deep(token):
@@ -1787,10 +1850,9 @@ def _api_deep(token):
     j, ok = anon.req("POST", "/api/session-tags", "M8 匿名创建标签(鉴权闸)", ok_status=(401,), json={})
     check("M8.1 HTTP401 且 code=未授权类", ok and isinstance(j, dict) and j.get("code") in ("UNAUTHORIZED_2001", 401),
           f"code={j.get('code') if isinstance(j, dict) else None}")
-    # M9 管理员空体必填校验
     j, ok = adm.req("POST", "/api/session-tags", "M9 空体创建(必填校验)", ok_status=(400,), json={})
     msg = str((j or {}).get("message") or (j or {}).get("msg") or "")
-    check("M9.1 HTTP400 且必填校验拒绝", ok and "required" in msg.lower(),
+    check("M9.1 HTTP400 且必填校验拒绝", _required_field_rejected(ok, j),
           f"code={(j or {}).get('code')!r} msg={msg[:120]!r}")
     # M10 geo 站点列表
     j, ok = adm.req("GET", "/api/geo/sites", "M10 geo站点列表 (前端 geo.js:82 listSites)", expect_code=0)
@@ -1916,6 +1978,7 @@ def _crm_deep(token):
     run = uuid.uuid4().hex[:8]
     tag = f"CRM-E2E-{run}"
     customer_ids, entity_ids, one_ids, audit_ids = [], [], [], []
+    expected_customer_audits = []
     audit_floor = 0
 
     def current_audit_id():
@@ -1950,6 +2013,7 @@ def _crm_deep(token):
 
     def cleanup():
         try:
+            audits_ready = wait_crm_customer_audits(audit_floor, expected_customer_audits, qall)
             if customer_ids:
                 rows = qall("SELECT unified_id FROM customers WHERE id = ANY(%s)", (customer_ids,))
                 one_ids.extend(row["unified_id"] for row in rows if row.get("unified_id"))
@@ -1993,8 +2057,9 @@ def _crm_deep(token):
                 row = q1("SELECT COUNT(*) AS n FROM operation_logs WHERE "
                          + " OR ".join(log_clauses), tuple(log_params))
                 remaining += int((row or {}).get("n") or 0)
-            check("C99 【DB】本 run 合成数据清理完成", remaining == 0,
-                  f"customers={len(customer_ids)} entities={len(entity_ids)} remaining={remaining}")
+            check("C99 【DB】本 run 合成数据清理完成", audits_ready and remaining == 0,
+                  f"customers={len(customer_ids)} entities={len(entity_ids)} remaining={remaining} "
+                  f"audits_ready={audits_ready}")
         except Exception as exc:
             check("C99 【DB】本 run 合成数据清理完成", False, f"清理异常: {exc}")
 
@@ -2006,6 +2071,17 @@ def _crm_deep(token):
                          ok_status=(401,), json={})
         check("C0.1 HTTP401 且未授权码", ok and isinstance(j, dict)
               and j.get("code") in ("UNAUTHORIZED_2001", 401),
+              f"code={j.get('code') if isinstance(j, dict) else None}")
+
+        j, ok = adm.req("POST", "/api/manage/crm/import/precheck", "C0.2 导入预检缺文件",
+                        ok_status=(400,))
+        check("C0.3 导入预检缺文件拒绝", ok,
+              f"code={j.get('code') if isinstance(j, dict) else None}")
+
+        dictionary_domain = "unknown"
+        j, ok = adm.req("GET", f"/api/manage/crm/dictionaries/{dictionary_domain}", "C0.4 未知 CRM 字典域",
+                        ok_status=(400,))
+        check("C0.5 未知 CRM 字典域拒绝", ok,
               f"code={j.get('code') if isinstance(j, dict) else None}")
 
         base = 19088000000 + (int(run, 16) % 100000)
@@ -2031,6 +2107,7 @@ def _crm_deep(token):
             "industry": "e2e", "source_account_id": f"crm-e2e-{run}-a",
             "source_channel": "douyin", "tags": json.dumps(["crm-e2e", run]),
         }
+        expected_customer_audits.append((primary_id, "update"))
         j, ok = adm.req("PUT", f"/api/manage/crm/customers/{primary_id}",
                         "C4 修改客户", expect_code=0, json=update_body)
         row = q1("SELECT name FROM customers WHERE id=%s", (primary_id,))
@@ -2043,6 +2120,7 @@ def _crm_deep(token):
             "email": f"{run}-b@example.invalid",
             "source_account_id": f"crm-e2e-{run}-b",
         })
+        expected_customer_audits.append((secondary_id, "update"))
         adm.req("PUT", f"/api/manage/crm/customers/{secondary_id}",
                 "C5 构造同手机号重复档", expect_code=0, json=duplicate_body)
         row = q1("SELECT phone, unified_id FROM customers WHERE id=%s", (secondary_id,))
@@ -2190,7 +2268,9 @@ def _crm_deep(token):
                       f"row={dict(row) if row else None}")
 
         if imported_id:
+            expected_customer_audits.append((imported_id, "delete"))
             adm.req("DELETE", f"/api/manage/crm/customers/{imported_id}", "C18 删除导入客户", expect_code=0)
+        expected_customer_audits.append((primary_id, "delete"))
         adm.req("DELETE", f"/api/manage/crm/customers/{primary_id}", "C19 删除主客户", expect_code=0)
 
         j, ok = adm.req("POST", "/api/manage/crm/merge", "C20 空合并体(参数校验)",

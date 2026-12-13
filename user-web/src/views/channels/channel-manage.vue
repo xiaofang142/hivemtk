@@ -201,7 +201,12 @@ const savingEdition = ref(false)
 const canEditEdition = computed(() => permission.isAdmin)
 const editionLabel = computed(() => edition.value.version_type === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
 const editionTagType = computed(() => edition.value.version_type === 'custom' ? 'success' : 'info')
-const editionSourceLabel = computed(() => t(`channels.editionSource.${edition.value.source || 'default'}`))
+const editionSourceKeys = new Map([
+  ['tenant', 'channels.editionSource.tenant'],
+  ['env', 'channels.editionSource.env'],
+  ['default', 'channels.editionSource.default']
+])
+const editionSourceLabel = computed(() => t(editionSourceKeys.get(edition.value.source) || 'channels.editionSource.default'))
 
 async function loadEdition() {
   try {

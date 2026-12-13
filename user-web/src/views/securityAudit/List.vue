@@ -115,8 +115,9 @@
           start-placeholder="开始日期"
           end-placeholder="结束日期"
           value-format="YYYY-MM-DD"
+          @change="queryAudits"
         />
-        <el-button @click="loadData">
+        <el-button @click="queryAudits">
           <el-icon><Search /></el-icon>
           {{ $t('查询') }}
         </el-button>
@@ -436,10 +437,15 @@ const formatTime = (val) => {
 const loadData = async () => {
   loading.value = true
   try {
-    const res = await getSecurityAuditList({
+    const params = {
       page: pagination.page,
       page_size: pagination.size
-    })
+    }
+    if (dateRange.value?.length === 2) {
+      params.start_date = dateRange.value[0]
+      params.end_date = dateRange.value[1]
+    }
+    const res = await getSecurityAuditList(params)
     const data = res || {}
     const list = data.list || data || []
     audits.value = list
@@ -450,6 +456,11 @@ const loadData = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const queryAudits = () => {
+  pagination.page = 1
+  return loadData()
 }
 
 const runAudit = async () => {

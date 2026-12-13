@@ -86,7 +86,7 @@
           width="180"
         >
           <template #default="{ row }">
-            {{ formatDate(row.created_at) }}
+            {{ fmtTime(row.created_at) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -134,14 +134,17 @@
     <el-dialog 
       v-model="dialogVisible" 
       :title="dialogTitle" 
-      width="500px"
+      class="rag-product-dialog"
+      width="min(720px, calc(100vw - 32px))"
+      top="5vh"
       @close="resetForm"
     >
       <el-form 
         ref="formRef" 
         :model="form" 
         :rules="rules"
-        label-width="100px"
+        class="rag-product-form"
+        label-width="120px"
       >
         <el-form-item
           label="产品名称"
@@ -172,66 +175,56 @@
           />
         </el-form-item>
         
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item
-              label="温度值"
-              prop="temperature"
-            >
-              <el-slider
-                v-model="form.temperature"
-                :min="0"
-                :max="2"
-                :step="0.01"
-                show-input
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item
-              label="Top-P值"
-              prop="top_p"
-            >
-              <el-slider
-                v-model="form.top_p"
-                :min="0"
-                :max="1"
-                :step="0.01"
-                show-input
-              />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item
-              label="最大Token数"
-              prop="max_tokens"
-            >
-              <el-input-number
-                v-model="form.max_tokens"
-                :min="1"
-                :max="4096"
-                style="width: 100%;"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item
-              label="频率惩罚"
-              prop="frequency_penalty"
-            >
-              <el-slider
-                v-model="form.frequency_penalty"
-                :min="-2"
-                :max="2"
-                :step="0.01"
-                show-input
-              />
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <el-form-item
+          label="温度值"
+          prop="temperature"
+        >
+          <el-slider
+            v-model="form.temperature"
+            :min="0"
+            :max="2"
+            :step="0.01"
+            show-input
+          />
+        </el-form-item>
+
+        <el-form-item
+          label="Top-P值"
+          prop="top_p"
+        >
+          <el-slider
+            v-model="form.top_p"
+            :min="0"
+            :max="1"
+            :step="0.01"
+            show-input
+          />
+        </el-form-item>
+
+        <el-form-item
+          label="最大Token数"
+          prop="max_tokens"
+        >
+          <el-input-number
+            v-model="form.max_tokens"
+            :min="1"
+            :max="4096"
+            style="width: 100%;"
+          />
+        </el-form-item>
+
+        <el-form-item
+          label="频率惩罚"
+          prop="frequency_penalty"
+        >
+          <el-slider
+            v-model="form.frequency_penalty"
+            :min="-2"
+            :max="2"
+            :step="0.01"
+            show-input
+          />
+        </el-form-item>
         
         <el-form-item
           label="存在惩罚"
@@ -373,6 +366,7 @@ import i18n from '@/i18n'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
+import { fmtTime } from '@/utils/time'
 
 const products = ref([])
 const loading = ref(false)
@@ -471,8 +465,6 @@ const loadProducts = async () => {
       page: pagination.page,
       page_size: pagination.pageSize
     })
-    // 后端给的信封键是 list/total，原先只认 items ⇒ 恒取到 undefined，
-    // 库里 14 条产品在前端渲染成「暂无数据 + 共 0 条」。
     products.value = response?.list || response?.items || [];
     pagination.total = response?.total ?? products.value.length
   } catch (error) {
@@ -596,14 +588,51 @@ const handleCurrentChange = (page) => {
   loadProducts()
 }
 
-const formatDate = (dateString) => {
-  if (!dateString) return '-'
-  const date = new Date(dateString)
-  return date.toLocaleString('zh-CN')
-}
 </script>
 
 <style scoped>
+:global(.rag-product-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+}
+
+:global(.rag-product-dialog .el-dialog__body) {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rag-product-form :deep(.el-form-item__content) {
+  min-width: 0;
+}
+
+.rag-product-form :deep(.el-slider) {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .rag-product-form :deep(.el-form-item) {
+    display: block;
+  }
+
+  .rag-product-form :deep(.el-form-item__label) {
+    justify-content: flex-start;
+    width: auto !important;
+    height: auto;
+    padding: 0 0 8px;
+    line-height: 1.5;
+  }
+
+  .rag-product-form :deep(.el-form-item__content) {
+    margin-left: 0 !important;
+  }
+
+  .rag-product-form :deep(.el-divider__text) {
+    max-width: calc(100% - 32px);
+    white-space: normal;
+  }
+}
+
 .card-header {
   display: flex;
   justify-content: space-between;

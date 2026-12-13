@@ -5,11 +5,6 @@ import { createPinia } from 'pinia'
 import { settle, settleBody } from './settle-helper'
 import i18n from '@/i18n'
 
-// UWA-23：线索页「分配」「编辑」此前只弹 toast（"已触发分配"），没有任何指派
-// 或编辑界面 —— 页面副标题承诺的"分配"是空壳。接入真实 PUT /api/clues/:id 后，
-// 本文件钉住三条交互契约：编辑弹窗预填并按白名单提交；分配弹窗提交跟进人账号；
-// 名称为空/跟进人为空不发请求。
-
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   statistics: vi.fn(),
@@ -19,6 +14,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/clue', () => ({ clueApi: api }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 
 import ClueList from '@/views/clue/List.vue'
 
@@ -132,7 +128,6 @@ describe('线索编辑/分配弹窗（UWA-23）', () => {
 
     await rowButtons(wrapper, '分配')[0].trigger('click')
     await settleBody()
-    // 编辑弹窗仍开着（querySelector 取 DOM 第一个），按标题定位分配弹窗
     const assignDialog = [...document.querySelectorAll('.el-dialog')]
       .find(d => d.textContent.includes(i18n.global.t('分配线索')))
     expect(assignDialog).not.toBeUndefined()

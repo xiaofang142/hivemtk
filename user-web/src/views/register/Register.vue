@@ -52,6 +52,7 @@
           ref="accountFormRef"
           :model="form"
           :rules="rules"
+          :validate-on-rule-change="false"
           label-width="110px"
         >
           <el-form-item
@@ -60,7 +61,7 @@
           >
             <el-input
               v-model="form.username"
-              placeholder="3-32 位字母数字下划线"
+              :placeholder="openingTenant ? '3-32 位字母数字下划线、点或短横线' : i18n.global.t('setup.adminUsernameHint')"
             />
           </el-form-item>
           <el-form-item
@@ -70,7 +71,7 @@
             <el-input
               v-model="form.password"
               type="text"
-              placeholder="至少 8 位，含大小写字母与数字"
+              :placeholder="openingTenant ? i18n.global.t('密码长度 8-64 位') : i18n.global.t('setup.adminPasswordHint2')"
             />
           </el-form-item>
           <el-form-item
@@ -221,7 +222,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
+import i18n from '@/i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElNotification } from 'element-plus'
 import { http } from '@/utils/request'
@@ -250,14 +252,32 @@ const tenantMode = ref(false)
 const cloudRegistrationOnly = ref(false)
 const cloudUrl = ref('')
 
-const rules = {
+const openingTenant = computed(() => tenantMode.value && !String(form.tenant_code || '').trim())
+
+const rules = computed(() => ({
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
-    { min: 3, max: 32, message: '长度 3-32 位', trigger: 'blur' }
+    {
+      pattern: openingTenant.value ? /^[A-Za-z0-9_.-]{3,32}$/ : /^[A-Za-z0-9_]{3,20}$/,
+      transform: value => openingTenant.value ? String(value || '').trim() : value,
+      message: openingTenant.value
+        ? '用户名必须为 3-32 位字母数字下划线、点或短横线'
+        : i18n.global.t('setup.errUsernamePattern'),
+      trigger: 'blur'
+    }
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 8, message: '至少 8 位', trigger: 'blur' }
+    {
+      validator: (_rule, value, callback) => {
+        const passwordBytes = new TextEncoder().encode(value).length
+        const valid = openingTenant.value
+          ? passwordBytes >= 8 && passwordBytes <= 64
+          : passwordBytes >= 8 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value)
+        callback(valid ? undefined : new Error(i18n.global.t(openingTenant.value ? 'setup.errPasswordLen' : 'setup.adminPasswordHint')))
+      },
+      trigger: 'blur'
+    }
   ],
   confirmPassword: [
     { required: true, message: '请再次输入密码', trigger: 'blur' },
@@ -274,7 +294,7 @@ const rules = {
       trigger: 'blur'
     }
   ]
-}
+}))
 
 const regRules = {
   company_name: [

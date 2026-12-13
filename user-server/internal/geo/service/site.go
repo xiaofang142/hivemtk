@@ -467,7 +467,7 @@ func (s *SiteDeployService) TriggerDeploy(ctx context.Context) (string, error) {
 			// MA-04：args 含 remote set-url 的 repo 原文（可能嵌凭证），进错误文案前剥离。
 			// 同时带上 git 的 stderr 摘要：只回 "exit status 1" 时用户无从判断是
 			// 无远端、认证失败还是 refspec 不匹配。
-			return "", fmt.Errorf("%v: %w（%s）", scrubGitCredentialURL(strings.Join(args, " ")), err, gitOutputSummary(joined))
+			return "", fmt.Errorf("%w（%s）", gitDeployError(args, err), gitOutputSummary(joined))
 		}
 	}
 

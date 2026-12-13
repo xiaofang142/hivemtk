@@ -2,14 +2,18 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"sort"
 	"time"
 
+	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
 )
 
-// DashboardStatsRow 仪表盘会话统计聚合行
 type DashboardStatsRow struct {
 	OnlineSessions int64
 	AISessions     int64
@@ -17,7 +21,6 @@ type DashboardStatsRow struct {
 	WaitingCount   int64
 }
 
-// HumanizeScoreRow 拟人度评分聚合行
 type HumanizeScoreRow struct {
 	Total int64
 	Low   int64
@@ -26,19 +29,16 @@ type HumanizeScoreRow struct {
 	Avg   float64
 }
 
-// FunnelStageRow 漏斗阶段聚合行
 type FunnelStageRow struct {
 	Stage string
 	Count int64
 }
 
-// FunnelStatusRow 漏斗兜底（按 session 状态聚合）行
 type FunnelStatusRow struct {
 	Status string
 	Count  int64
 }
 
-// MessageVolumeRawRow message_hub 原生 SQL 小时聚合行（summary 双读之兜底路径）
 type MessageVolumeRawRow struct {
 	HourBucket   time.Time
 	Platform     string
@@ -56,26 +56,36 @@ type DashboardStatsRepository interface {
 	QueryJourneyFunnel(ctx context.Context, since time.Time) ([]FunnelStageRow, error)
 	QuerySessionFunnel(ctx context.Context, since time.Time) ([]FunnelStatusRow, error)
 
-	// QueryMessageVolumeFromSummary 读 summary 表（主路径）
 	QueryMessageVolumeFromSummary(ctx context.Context, since time.Time) ([]model.MsgHourlySummary, error)
-	// LatestSummaryBucket summary 最近一次聚合刷新时间（MAX(updated_at)，陈旧判定）
 	LatestSummaryBucket(ctx context.Context) (*time.Time, error)
-	// QueryMessageVolumeRaw 回源 message_hub 原生 SQL 聚合（兜底路径）
 	QueryMessageVolumeRaw(ctx context.Context, since time.Time) ([]MessageVolumeRawRow, error)
 }
 
-type dashboardStatsRepo struct {
-	db          *gorm.DB
-	summaryRepo MessageHubSummaryRepository
+type dashboardJourneyCache interface {
+	LRange(ctx context.Context, key string, start, stop int64) ([]string, error)
+	GetJSON(ctx context.Context, key string, destination any) error
 }
 
-// NewDashboardStatsRepositoryDefault 默认构造（全局句柄）。
+type dashboardJourneyState struct {
+	CustomerID   string    `json:"customer_id"`
+	CurrentStage string    `json:"current_stage"`
+	StageSince   time.Time `json:"stage_since"`
+}
+
+const dashboardJourneyScanLimit = 20000
+
+type dashboardStatsRepo struct {
+	db           *gorm.DB
+	summaryRepo  MessageHubSummaryRepository
+	journeyCache dashboardJourneyCache
+}
+
 func NewDashboardStatsRepositoryDefault() DashboardStatsRepository {
 	return NewDashboardStatsRepository(GetDB())
 }
 
 func NewDashboardStatsRepository(db *gorm.DB) DashboardStatsRepository {
-	return &dashboardStatsRepo{db: db, summaryRepo: NewMessageHubSummaryRepository(db)}
+	return &dashboardStatsRepo{db: db, summaryRepo: NewMessageHubSummaryRepository(db), journeyCache: cache.GetGlobalCache()}
 }
 
 func (r *dashboardStatsRepo) Available(ctx context.Context) bool {
@@ -106,13 +116,16 @@ func (r *dashboardStatsRepo) CountSessionsBySingleStatus(ctx context.Context, st
 }
 
 func (r *dashboardStatsRepo) QueryHumanizeDistribution(ctx context.Context, since time.Time) (*HumanizeScoreRow, error) {
+	if r == nil || r.db == nil {
+		return nil, gorm.ErrInvalidDB
+	}
 	var row HumanizeScoreRow
-	err := r.db.WithContext(ctx).Table("humanize_scores").
+	err := r.db.WithContext(ctx).Model(&model.HumanizeScore{}).
 		Select("COUNT(*) as total, "+
-			"COUNT(*) FILTER (WHERE score < 0.7) as low, "+
-			"COUNT(*) FILTER (WHERE score >= 0.7 AND score < 0.85) as mid, "+
-			"COUNT(*) FILTER (WHERE score >= 0.85) as high, "+
-			"COALESCE(AVG(score), 0) as avg").
+			"COUNT(*) FILTER (WHERE total_score < 0.7) as low, "+
+			"COUNT(*) FILTER (WHERE total_score >= 0.7 AND total_score < 0.85) as mid, "+
+			"COUNT(*) FILTER (WHERE total_score >= 0.85) as high, "+
+			"COALESCE(AVG(total_score), 0) as avg").
 		Where("created_at > ?", since).
 		Scan(&row).Error
 	if err != nil {
@@ -122,14 +135,70 @@ func (r *dashboardStatsRepo) QueryHumanizeDistribution(ctx context.Context, sinc
 }
 
 func (r *dashboardStatsRepo) QueryJourneyFunnel(ctx context.Context, since time.Time) ([]FunnelStageRow, error) {
-	var rows []FunnelStageRow
-	err := r.db.WithContext(ctx).Table("customer_journey").
-		Select("stage, COUNT(*) as count").
-		Where("created_at > ?", since).
-		Group("stage").
-		Scan(&rows).Error
-	if err != nil {
+	if tenant.IsMultiTenant() {
+		if _, ok := tenant.FromContext(ctx); !ok {
+			return nil, fmt.Errorf("journey funnel requires tenant context")
+		}
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if r == nil || r.journeyCache == nil {
+		return nil, fmt.Errorf("journey cache is unavailable")
+	}
+	stages := [...]string{"stranger", "lead", "contact", "interested", "quoted", "won", "after_sale", "repurchase", "sleeping", "lost"}
+	seen := make(map[string]struct{})
+	counts := make(map[string]int64)
+	for _, stage := range stages {
+		members, err := r.journeyCache.LRange(ctx, "journey:stage_index:"+stage, 0, dashboardJourneyScanLimit)
+		if err != nil {
+			return nil, fmt.Errorf("read journey stage index %s: %w", stage, err)
+		}
+		if len(members) > dashboardJourneyScanLimit {
+			return nil, fmt.Errorf("journey funnel exceeds scan limit of %d customers", dashboardJourneyScanLimit)
+		}
+		for _, customerID := range members {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if customerID == "" {
+				continue
+			}
+			if _, exists := seen[customerID]; exists {
+				continue
+			}
+			if len(seen) >= dashboardJourneyScanLimit {
+				return nil, fmt.Errorf("journey funnel exceeds scan limit of %d customers", dashboardJourneyScanLimit)
+			}
+			seen[customerID] = struct{}{}
+			var state dashboardJourneyState
+			if err := r.journeyCache.GetJSON(ctx, "journey:state:"+customerID, &state); err != nil {
+				if errors.Is(err, cache.ErrCacheMiss) {
+					continue
+				}
+				return nil, fmt.Errorf("read journey state: %w", err)
+			}
+			if state.CustomerID != customerID || state.CurrentStage == "" {
+				return nil, fmt.Errorf("invalid authoritative journey state")
+			}
+			if !state.StageSince.After(since) {
+				continue
+			}
+			currentStage := state.CurrentStage
+			if currentStage == "quoted" {
+				currentStage = "quote"
+			}
+			counts[currentStage]++
+		}
+	}
+	stageNames := make([]string, 0, len(counts))
+	for stage := range counts {
+		stageNames = append(stageNames, stage)
+	}
+	sort.Strings(stageNames)
+	rows := make([]FunnelStageRow, 0, len(stageNames))
+	for _, stage := range stageNames {
+		rows = append(rows, FunnelStageRow{Stage: stage, Count: counts[stage]})
 	}
 	return rows, nil
 }
@@ -163,11 +232,6 @@ func (r *dashboardStatsRepo) LatestSummaryBucket(ctx context.Context) (*time.Tim
 
 func (r *dashboardStatsRepo) QueryMessageVolumeRaw(ctx context.Context, since time.Time) ([]MessageVolumeRawRow, error) {
 	var rows []MessageVolumeRawRow
-	// CS-04 观测口径与 summary 主路径（message_hub_summary_agg.go）同一条：桥接出站行
-	// IsAIReply=true 是全桥接常量，转接公告（Extra.handler_type=human，SampleB 形态）
-	// 不是 AI 应答，不计 ai_count、也不冒充 human_count。summary 兜底到本 raw 聚合时
-	// 口径必须一致，否则驾驶舱曲线在主/兜底切换点跳变。handler_type=ai 与无标记的
-	// 既有行照旧计 ai_count。
 	err := r.db.WithContext(ctx).Table("message_hub").
 		Select("date_trunc('hour', created_at) AS hour_bucket, platform, "+
 			"COUNT(DISTINCT conversation_id) AS session_count, "+

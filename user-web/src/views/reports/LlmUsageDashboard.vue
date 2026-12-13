@@ -1,6 +1,5 @@
 <template>
   <div class="llm-report-page">
-    <!-- 筛选栏 -->
     <el-card
       shadow="never"
       class="filter-card"
@@ -78,7 +77,6 @@
       </div>
     </el-card>
 
-    <!-- KPI 卡片行 -->
     <el-row
       :gutter="12"
       class="kpi-row"
@@ -102,7 +100,6 @@
       </el-col>
     </el-row>
 
-    <!-- 趋势图（双轴：调用数柱 + 错误率线） -->
     <el-card
       shadow="never"
       class="chart-card"
@@ -172,7 +169,6 @@
       </el-col>
     </el-row>
 
-    <!-- 错误明细表 -->
     <el-card
       shadow="never"
       class="chart-card"
@@ -238,8 +234,6 @@
 </template>
 
 <script setup>
-// LLM 观测报表看板（T3）。
-// 数据源：/api/reports/llm/*（llm_usage_daily 日聚合 + 当日明细实时兜底）。
 import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import LlmReportApi from '@/api/llmReport'
@@ -260,7 +254,6 @@ const errorRows = ref([])
 const errorPage = ref(1)
 const errorPageSize = 20
 const errorTotal = ref(0)
-// 错误类聚合（/errors 返回的 by_class），饼图只认这份数据
 const errorAgg = ref([])
 const breakdownBy = ref('model')
 
@@ -268,7 +261,6 @@ const fmtCents = (c) => (c / 100).toFixed(2)
 const fmtRate = (r) => `${(r * 100).toFixed(2)}%`
 const fmtNum = (n) => Number(n || 0).toLocaleString()
 const fmtTime = (t) => (t ? String(t).replace('T', ' ').slice(0, 19) : '')
-// 错误分类标签：后端按 error_msg 文本回推成 auth/rate_limit/timeout/upstream/unknown
 const ERROR_CLASS_LABEL = {
   auth: '鉴权失败',
   rate_limit: '限流/额度',
@@ -300,7 +292,6 @@ const rangeParams = () => ({
   model: filters.model || undefined
 })
 
-// ---- 图表 ----
 const trendRef = ref(null)
 const breakdownRef = ref(null)
 const errorPieRef = ref(null)
@@ -322,7 +313,14 @@ function renderTrend() {
     ],
     series: [
       { name: '调用数', type: 'bar', data: pts.map((p) => p.call_count) },
-      { name: '错误率', type: 'line', yAxisIndex: 1, data: pts.map((p) => p.error_rate), smooth: true }
+      {
+        name: '错误率',
+        type: 'line',
+        yAxisIndex: 1,
+        data: pts.map((p) => p.error_rate),
+        smooth: true,
+        tooltip: { valueFormatter: fmtRate }
+      }
     ]
   })
 }
@@ -353,8 +351,6 @@ function renderBreakdown() {
 
 function renderErrorPie() {
   if (!errorPieChart) return
-  // 之前读的是「维度 breakdown」的 error_count（模型维度），饼图要么空要么与错误无关；
-  // 这里改用 /errors 的 by_class 聚合，name 走中文标签。
   const data = (errorAgg.value || [])
     .filter((r) => r.dim && Number(r.call_count || r.error_count || 0) > 0)
     .map((r) => ({ name: errorClassLabel(r.dim), value: Number(r.call_count || r.error_count || 0) }))
@@ -365,8 +361,6 @@ function renderErrorPie() {
 }
 
 async function loadOverview() {
-  // http.get 已把信封拆到 data.data，这里再 `const { data } = ...` 拿到的是
-  // undefined ⇒ KPI 永远渲染 0。四个 loader 同一形状，统一改成直接用返回值。
   const data = await LlmReportApi.getOverview(rangeParams())
   overview.value = data || {}
 }
@@ -380,8 +374,6 @@ async function loadTrend() {
 async function loadBreakdown() {
   const data = await LlmReportApi.getBreakdown({ ...rangeParams(), by: breakdownBy.value })
   breakdownRows.value = data || []
-  // 模型筛选的可选项来自「按模型」维度的实际数据：
-  // 之前 modelOptions 声明了却没人填，下拉永远是空的（选了也没用）。
   if (breakdownBy.value === 'model') {
     modelOptions.value = (breakdownRows.value || []).map((r) => r.dim).filter(Boolean)
   }

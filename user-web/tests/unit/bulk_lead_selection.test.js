@@ -44,11 +44,43 @@ describe('当前租户联系人解析', () => {
   it.each([
     { list: [{ id: 'other', account: '+100' }], total: 1 },
     { list: [{ id: 'target', account: '' }], total: 1 },
+    { list: [{ id: 'target', account: 'lead:internalkey' }], total: 1 },
     { list: 'invalid' },
   ])('缺失或不可用联系人整批拒绝', async response => {
     await expect(fetchBulkLeads(vi.fn().mockResolvedValue(response), ['target'])).rejects.toThrow()
   })
   it('接口失败原样拒绝，不使用上次的联系人', async () => {
     await expect(fetchBulkLeads(vi.fn().mockRejectedValue(new Error('offline')), ['target'])).rejects.toThrow('offline')
+  })
+
+  it('内部联系键与缺失号码保留标识并返回空号码', async () => {
+    const list = vi.fn().mockResolvedValue({ list: [
+      { id: 'internal', account: 'lead:15550001001' },
+      { ID: 'missing' },
+      { id: 'social', account: 'customer_handle' }
+    ], total: 3 })
+    expect(await fetchBulkLeads(list)).toEqual([
+      expect.objectContaining({ id: 'internal', phone: '' }),
+      expect.objectContaining({ id: 'missing', phone: '' }),
+      expect.objectContaining({ id: 'social', phone: '' })
+    ])
+  })
+
+  it('显式号码优先于内部联系键并保留国际号码格式', async () => {
+    const list = vi.fn().mockResolvedValue({ list: [
+      { id: 'lowercase', phone: '+1 (555) 000-1001', account: 'lead:internalkey' },
+      { ID: 'uppercase', Phone: '13800138000', Account: 'lead:otherkey' }
+    ], total: 2 })
+    expect(await fetchBulkLeads(list, ['lowercase', 'uppercase'])).toEqual([
+      expect.objectContaining({ id: 'lowercase', phone: '+1 (555) 000-1001' }),
+      expect.objectContaining({ id: 'uppercase', phone: '13800138000' })
+    ])
+  })
+
+  it('翻页后发现所选联系人只有内部联系键时拒绝解析', async () => {
+    const list = vi.fn().mockResolvedValueOnce({ list: [{ id: 'other', account: '+100' }], total: 2 })
+      .mockResolvedValueOnce({ list: [{ ID: 'target', Account: 'lead:15550001001' }], total: 2 })
+    await expect(fetchBulkLeads(list, ['target'])).rejects.toThrow('Selected leads unavailable')
+    expect(list.mock.calls).toEqual([[1, 1000], [2, 1000]])
   })
 })

@@ -1,17 +1,20 @@
 import { print as _print } from '../lib/stdout.cjs';
-/**
- * UX 旅程走查脚本（真实用户视角）
- * 用法: node scripts/ux_audit_journey.mjs [journey1|journey2|journey3|all]
- * 输出: test-results/ux-audit/ 下 JSON 结果 + 截图
- */
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:8211'
 const OUT_DIR = path.resolve('test-results/ux-audit')
+const CLEANUP_PATH = path.join(OUT_DIR, `ux_cleanup_${Date.now()}.json`)
+const ARGS = process.argv.slice(2)
+const FLAGS = new Set(ARGS.filter((a) => a.startsWith('--')))
+if (FLAGS.has('--cleanup')) {
+  console.error('--cleanup 不支持自动 UI 清理；请按报告中的 cleanup.createdRecords 使用 ego-browser 逐条核对并清理。')
+  process.exit(1)
+}
+const ALLOW_WRITE = FLAGS.has('--allow-write')
+const journeyArg = ARGS.find((a) => !a.startsWith('--')) || 'all'
 
-// 凭据只从环境变量读取，缺失时在启动浏览器前拒绝运行（禁止硬编码口令）
 const ADMIN_USER = process.env.ADMIN_USER
 const ADMIN_PASSWORD = process.env.ADMIN_PASS
 if (!ADMIN_USER || !ADMIN_PASSWORD) {
@@ -19,21 +22,11 @@ if (!ADMIN_USER || !ADMIN_PASSWORD) {
   process.exit(1)
 }
 
-// 写操作默认关闭：journey2/journey3 会创建智能体/知识库/SOP/触达记录。
-// --allow-write 才执行；--cleanup 额外尝试按唯一名称 UI 删除，失败时进程退出码非 0。
-const ARGS = process.argv.slice(2)
-const FLAGS = new Set(ARGS.filter((a) => a.startsWith('--')))
-const ALLOW_WRITE = FLAGS.has('--allow-write')
-const CLEANUP_ATTEMPT = FLAGS.has('--cleanup')
-const journeyArg = ARGS.find((a) => !a.startsWith('--')) || 'all'
-
 const cleanup = {
-  mode: ALLOW_WRITE ? (CLEANUP_ATTEMPT ? 'ui-cleanup' : 'manual') : 'none',
-  createdRecords: [],
-  failures: []
+  mode: ALLOW_WRITE ? 'manual' : 'none',
+  createdRecords: []
 }
 const createdRecords = cleanup.createdRecords
-const cleanupFailures = cleanup.failures
 
 fs.mkdirSync(OUT_DIR, { recursive: true })
 
@@ -46,35 +39,12 @@ function writeGate(note) {
 function recordCreated(kind, name, listRoute) {
   const rec = { kind, name, listRoute, createdAt: new Date().toISOString(), deleted: false }
   createdRecords.push(rec)
+  fs.writeFileSync(CLEANUP_PATH, JSON.stringify(cleanup, null, 2))
   _print(`  🏷️ 已创建 ${kind} "${name}"（需清理，列表页 ${listRoute}）`)
+  _print('  人工清理清单:', CLEANUP_PATH)
   return rec
 }
 
-async function teardownCreatedRecords(page) {
-  for (const rec of createdRecords) {
-    if (rec.deleted) continue
-    try {
-      await gotoMenu(page, rec.listRoute)
-      const row = page.locator('.el-table__row', { hasText: rec.name }).first()
-      if ((await row.count()) === 0) throw new Error('列表中未找到按唯一名称标记的记录')
-      const del = row.locator('button:has-text("删除"), button:has-text("移除")').first()
-      if ((await del.count()) === 0) throw new Error('行内无删除按钮')
-      await del.click({ timeout: 3000 })
-      await page.waitForTimeout(500)
-      const confirm = page.locator('.el-message-box button:has-text("确定"), .el-message-box button:has-text("删除")').last()
-      if ((await confirm.count()) > 0) await confirm.click({ timeout: 2000 })
-      await page.waitForTimeout(1200)
-      rec.deleted = (await page.locator('.el-table__row', { hasText: rec.name }).count()) === 0
-      if (!rec.deleted) throw new Error('删除后记录仍存在')
-      _print(`  🧹 已删除 ${rec.kind} "${rec.name}"`)
-    } catch (e) {
-      cleanupFailures.push({ kind: rec.kind, name: rec.name, listRoute: rec.listRoute, error: String(e).slice(0, 200) })
-      _print(`  ❌ 清理失败 ${rec.kind} "${rec.name}": ${String(e).slice(0, 120)}`)
-    }
-  }
-}
-
-// ---------- 采集器 ----------
 function makeCollector() {
   return {
     consoleErrors: [],
@@ -89,7 +59,7 @@ function attachPage(page, c) {
   page.on('console', (msg) => {
     const text = msg.text()
     if (msg.type() === 'error') {
-      if (/ERR_CONNECTION_CLOSED|ERR_FAILED.*img\.example/.test(text)) return // 已知噪音
+      if (/ERR_CONNECTION_CLOSED|ERR_FAILED.*img\.example/.test(text)) return
       c.consoleErrors.push(text.slice(0, 500))
     } else if (msg.type() === 'warning') {
       if (/CSP|Vue warn.*extraneous|Download the Vue Devtools|\[intlify\]/.test(text)) return
@@ -114,7 +84,9 @@ async function recordToasts(page, c) {
   try {
     const els = await page.locator('.el-message').allInnerTexts({ timeout: 500 })
     for (const t of els) if (!c.toasts.includes(t)) c.toasts.push(t)
-  } catch { /* 忽略异常：失败时保持既有状态，不打断用户 */ }
+  } catch {
+    return
+  }
 }
 
 async function step(c, name, fn) {
@@ -134,7 +106,6 @@ async function login(page) {
   await page.fill('input[placeholder*="用户名"], input[type="text"]', ADMIN_USER)
   await page.fill('[data-testid="login-password"]', ADMIN_PASSWORD)
   await page.click('button:has-text("登"), button.login-btn, .el-button--primary')
-  // 负向前瞻 /(?!.*login)/ 会匹配空串，登录请求未完成就返回；改用路径判定
   await page.waitForURL((url) => !/\/login\/?$/.test(url.pathname), { timeout: 15000 })
   await page.waitForTimeout(1500)
 }
@@ -150,7 +121,6 @@ async function gotoMenu(page, path, waitMs = 2500) {
   await page.waitForTimeout(waitMs)
 }
 
-// ---------- Journey 1: 登录 + 空状态引导 ----------
 async function journey1() {
   const c = makeCollector()
   const browser = await chromium.launch()
@@ -170,7 +140,6 @@ async function journey1() {
     await snap(page, 'j1_after_login')
   })
 
-  // 空状态检查核心页面
   const pages = [
     ['/aiAgent/list', 'AI智能体列表'],
     ['/knowledgeBase', '知识库列表'],
@@ -192,7 +161,6 @@ async function journey1() {
   return c
 }
 
-// ---------- Journey 2: AI智能体→知识库→上传→对话 ----------
 async function journey2() {
   const c = makeCollector()
   const browser = await chromium.launch()
@@ -209,16 +177,13 @@ async function journey2() {
 
   await step(c, 'J2-填写并提交创建智能体', async (note) => {
     if (!writeGate(note)) return
-    // 尝试填名称等必填字段
     const agentName = 'UX审计测试智能体' + Date.now()
     const inputs = page.locator('.el-form input:not([type="hidden"])')
     const n = await inputs.count()
     note(`表单输入框 ${n} 个`)
-    // 填第一个可见文本框（一般是名称）
     const firstInput = page.locator('.el-form input:visible').first()
     await firstInput.fill(agentName)
     await snap(page, 'j2_agent_form_filled')
-    // 找提交按钮
     const btn = page.locator('button:has-text("保存"), button:has-text("创建"), button:has-text("提交")').first()
     await btn.click()
     await page.waitForTimeout(2500)
@@ -228,7 +193,6 @@ async function journey2() {
     note('当前URL: ' + page.url())
   })
 
-  // 知识库
   await step(c, 'J2-知识库列表页', async () => {
     await gotoMenu(page, '/knowledgeBase')
     await snap(page, 'j2_kb_list')
@@ -241,7 +205,6 @@ async function journey2() {
     await btn.click()
     await page.waitForTimeout(1200)
     await snap(page, 'j2_kb_create_dialog')
-    // 弹窗内填写名称
     const kbName = 'UX审计知识库' + Date.now()
     let filled = false
     const dlgInput = page.locator('.el-dialog input:visible, .el-drawer input:visible').first()
@@ -258,11 +221,9 @@ async function journey2() {
     note('当前URL: ' + page.url())
   })
 
-  // 知识上传：找知识库详情/文档入口
   await step(c, 'J2-知识库详情与上传入口', async (note) => {
     await gotoMenu(page, '/knowledgeBase')
     await page.waitForTimeout(1500)
-    // 点击第一行的"文档"或行本身
     const docBtn = page.locator('button:has-text("文档"), button:has-text("管理"), button:has-text("查看")').first()
     if (await docBtn.count()) {
       await docBtn.click()
@@ -274,7 +235,6 @@ async function journey2() {
     note(`上传/导入按钮数: ${upBtn}`)
   })
 
-  // 对话测试（回到智能体列表，用测试弹窗）
   await step(c, 'J2-智能体对话测试', async (note) => {
     if (!writeGate(note)) return
     await gotoMenu(page, '/aiAgent/list')
@@ -295,7 +255,6 @@ async function journey2() {
   return c
 }
 
-// ---------- Journey 3: 收件箱/SOP模板/触达计划 ----------
 async function journey3() {
   const c = makeCollector()
   const browser = await chromium.launch()
@@ -361,7 +320,6 @@ async function journey3() {
   return c
 }
 
-// ---------- main ----------
 ;(async () => {
   const results = {}
   if (journeyArg === 'journey1' || journeyArg === 'all') results.journey1 = await journey1()
@@ -369,7 +327,7 @@ async function journey3() {
   if (journeyArg === 'journey3' || journeyArg === 'all') results.journey3 = await journey3()
 
   const outPath = path.join(OUT_DIR, `ux_audit_${Date.now()}.json`)
-  fs.writeFileSync(outPath, JSON.stringify(results, null, 2))
+  fs.writeFileSync(outPath, JSON.stringify({ ...results, cleanup }, null, 2))
   _print('\n=== 汇总 ===')
   for (const [j, c] of Object.entries(results)) {
     const fails = c.steps.filter((s) => !s.ok)
@@ -378,5 +336,6 @@ async function journey3() {
     if (c.apiFailures.length) _print('  API:', JSON.stringify(c.apiFailures))
     if (c.consoleErrors.length) _print('  CErr:', c.consoleErrors.slice(0, 5))
   }
+  if (createdRecords.length) _print(`待人工清理 ${createdRecords.length} 条记录，请使用 ego-browser 逐条核对。清单:`, CLEANUP_PATH)
   _print('结果已写入', outPath)
 })()

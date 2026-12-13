@@ -311,7 +311,7 @@
               class="stat-value"
               :class="s.cls"
             >
-              {{ s.value }}
+              {{ s.isRate ? formatMessageRate(s.value) : s.value }}
             </div>
             <div class="stat-unit">
               {{ s.unit }}
@@ -1006,12 +1006,13 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { MonitorApi as monitorApi } from '@/api/monitor'
 import { fmtTime } from '@/utils/time'
+import { formatNumber } from '@/utils/format'
 import { durationText, spanDurationText, operationTime, flattenTraceSpans, buildTraceQuery } from '@/utils/traceTiming'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import EntityLabel from '@/components/EntityLabel.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const catalog = useChannelCatalogStore()
 catalog.ensure()
 
@@ -1089,12 +1090,18 @@ function toggle(sp) {
 
 const flattened = computed(() => flattenTraceSpans(tree.value?.spans))
 
+function formatMessageRate(rate) {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= 0
+    ? formatNumber(rate, locale.value, { maximumFractionDigits: 2 })
+    : '—'
+}
+
 const healthStats = computed(() => {
   const h = health.value
   if (!h) return []
   return [
-    { label: '入站速率', value: h.inbound_rate_per_min, unit: '条/分' },
-    { label: '出站速率', value: h.outbound_rate_per_min, unit: '条/分' },
+    { label: '入站速率', value: h.inbound_rate_per_min, unit: '条/分', isRate: true },
+    { label: '出站速率', value: h.outbound_rate_per_min, unit: '条/分', isRate: true },
     { label: '待发送', value: h.pending_count, unit: '条', cls: h.pending_count > 0 ? 'warn' : '' },
     { label: '最早待发滞留', value: h.oldest_pending_min, unit: '分', cls: h.oldest_pending_min > 10 ? 'warn' : '' },
     { label: '已送达', value: h.delivered_count, unit: '条' },

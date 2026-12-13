@@ -111,8 +111,6 @@
         width="180"
       >
         <template #default="{ row }">
-          <!-- 未检查过的域名后端返回 Go 零值时间（0001-01-01T00:00:00Z），
-               直接绑定 prop 会把它渲染成「0001-01-01 08:05:43」这种垃圾；统一走 fmtTime 显示占位符。 -->
           {{ fmtTime(row.last_check) }}
         </template>
       </el-table-column>
@@ -391,9 +389,6 @@ const handleCheck = async (row) => {
   row.checking = true;
   try {
     const res = await domainPoolApi.checkDomain(row.id)
-    // 后端响应是 { code, message:"检查完成", data:{ id, healthy } }：
-    // 旧代码读 res.msg（不存在）后用 'OK' 兜底，导致「检查结果是不可访问」也弹「检查完成：OK」，
-    // 用户会以为域名是通的。这里按 data.healthy 如实提示。
     const healthy = res?.healthy ?? res?.data?.healthy
     if (healthy === false) {
       ElMessage.warning('检查完成：不可访问')
@@ -496,6 +491,24 @@ const resetForm = () => {
     
     .search-form-content {
       margin: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 20px;
+
+      :deep(.el-form-item) {
+        margin: 0;
+        max-width: 100%;
+      }
+
+      .el-input {
+        width: 220px;
+        max-width: 100%;
+      }
+
+      .el-select {
+        width: 180px;
+        max-width: 100%;
+      }
     }
   }
   
@@ -503,6 +516,19 @@ const resetForm = () => {
     margin-top: 20px;
     display: flex;
     justify-content: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .domain-pool-container .search-form-content {
+    :deep(.el-form-item) {
+      width: 100%;
+    }
+
+    .el-input,
+    .el-select {
+      width: 100%;
+    }
   }
 }
 </style>

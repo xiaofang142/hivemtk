@@ -10,25 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// platformAccountLinkerFn 惰性构造关联器。
-//
-// 不能包级 `var x = service.NewPlatformAccountLinker()`：那会在包初始化时抓一次全局
-// DB 句柄，而测试是先 import、后 db.SetTestDB —— 初始化早于换库，抓到的就是空句柄，
-// 表现成「channels: 未装配数据库句柄」。每次调用现取，句柄才是当前的。
-var platformAccountLinkerOverride *service.PlatformAccountLinker
-
 func platformAccountLinker() *service.PlatformAccountLinker {
-	if platformAccountLinkerOverride != nil {
-		return platformAccountLinkerOverride
-	}
 	return service.NewPlatformAccountLinker()
-}
-
-// setPlatformAccountLinkerForTest 替换关联器（仅测试用）。
-func setPlatformAccountLinkerForTest(linker *service.PlatformAccountLinker) {
-	if linker != nil {
-		platformAccountLinkerOverride = linker
-	}
 }
 
 // channelIdentityFor 读某平台账号对应的渠道账号 ID 与识别码（列表/详情回填用）。

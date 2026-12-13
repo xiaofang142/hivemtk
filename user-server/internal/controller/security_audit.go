@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 
 	bizerr "hivemtk-user/internal/domain/errors"
@@ -11,12 +13,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SecurityAuditController 安全审计接口：列表 / 立即审计 / 明细。
 type SecurityAuditController struct {
 	svc *service.SecurityAuditService
 }
 
-// NewSecurityAuditController 构造安全审计控制器
 func NewSecurityAuditController(svc *service.SecurityAuditService) *SecurityAuditController {
 	return &SecurityAuditController{svc: svc}
 }
@@ -28,7 +28,6 @@ type runAuditReq struct {
 // @Summary GET /api/security/audit/list
 // @Tags      security-audit
 // @Router    /api/security/audit/list [get]
-// ListSecurityAudits GET /api/security/audit/list
 func (c *SecurityAuditController) ListSecurityAudits(ctx *gin.Context) {
 	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(ctx.DefaultQuery("page_size", "10"))
@@ -40,8 +39,12 @@ func (c *SecurityAuditController) ListSecurityAudits(ctx *gin.Context) {
 	}
 
 	if cursor, limit, useCursor := utils.ParseCursorParams(ctx, pageSize); useCursor {
-		list, total, nextCursor, err := c.svc.ListAuditsKeyset(ctx.Request.Context(), cursor, limit)
+		list, total, nextCursor, err := c.svc.ListAuditsKeyset(ctx.Request.Context(), cursor, limit, ctx.Query("start_date"), ctx.Query("end_date"))
 		if err != nil {
+			if errors.Is(err, service.ErrSecurityAuditDateRange) {
+				response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+				return
+			}
 			response.ErrorWithBusinessCode(ctx, bizerr.CodeInternal, "获取审计列表失败", gin.H{})
 			return
 		}
@@ -54,8 +57,12 @@ func (c *SecurityAuditController) ListSecurityAudits(ctx *gin.Context) {
 		return
 	}
 
-	list, total, err := c.svc.ListAudits(ctx.Request.Context(), page, pageSize)
+	list, total, err := c.svc.ListAudits(ctx.Request.Context(), page, pageSize, ctx.Query("start_date"), ctx.Query("end_date"))
 	if err != nil {
+		if errors.Is(err, service.ErrSecurityAuditDateRange) {
+			response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
+			return
+		}
 		response.ErrorWithBusinessCode(ctx, bizerr.CodeInternal, "获取审计列表失败", gin.H{})
 		return
 	}
@@ -65,7 +72,6 @@ func (c *SecurityAuditController) ListSecurityAudits(ctx *gin.Context) {
 // @Summary POST /api/security/audit
 // @Tags      security-audit
 // @Router    /api/security/audit [post]
-// RunSecurityAudit POST /api/security/audit
 func (c *SecurityAuditController) RunSecurityAudit(ctx *gin.Context) {
 	var req runAuditReq
 	_ = ctx.ShouldBindJSON(&req)
@@ -80,7 +86,6 @@ func (c *SecurityAuditController) RunSecurityAudit(ctx *gin.Context) {
 // @Summary      无效的审计ID
 // @Tags      security-audit
 // @Router    /api/security/audit/{id} [get]
-// GetSecurityAudit GET /api/security/audit/:id
 func (c *SecurityAuditController) GetSecurityAudit(ctx *gin.Context) {
 	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
 	if err != nil {
