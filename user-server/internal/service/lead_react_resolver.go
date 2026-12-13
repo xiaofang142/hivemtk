@@ -9,6 +9,7 @@ import (
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
 
@@ -85,6 +86,10 @@ func leadReactFrozenScope(ctx context.Context, task LeadReactTask) (repository.L
 		task.TenantID != tid || tid != bound.conversation.TenantID || task.CanonicalAccountID != identity.CanonicalAccountID ||
 		task.Platform != identity.Platform || task.SourceRef != identity.AccountID || task.IsGroup != identity.IsGroup ||
 		task.ConversationID != bound.conversation.ConversationID || task.GroupID != bound.conversation.GroupID || task.SenderID != bound.scope.SenderID {
+		// 逐项比对并记录不符字段：只回一个 tool_unavailable 无法定位是哪一项失配，
+		// 线上 68% 的 ReAct 降级都停在这里，缺这条日志就只能靠猜。
+		logger.Warnf("[lead-react] frozen scope 失配 ok=%v frozen=%v rawFallback=%v diffs=%v",
+			ok, frozen, task.RawFallback, leadReactScopeDiffs(task, bound, tid))
 		return repository.LeadReactHistoryScope{}, true, errLeadReactToolUnavailable
 	}
 	return bound.scope, true, ctx.Err()
@@ -209,4 +214,34 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 			return string(raw), nil
 		},
 	}, nil
+}
+
+// leadReactScopeDiffs 列出 task 与 frozen bound 不一致的字段，供日志定位。
+// 只在失配分支调用，正常路径零开销。
+func leadReactScopeDiffs(task LeadReactTask, bound leadReactFrozenHistory, tid uint) []string {
+	diffs := make([]string, 0, 9)
+	add := func(name string, bad bool) {
+		if bad {
+			diffs = append(diffs, name)
+		}
+	}
+	add("scope_nil", task.Scope == nil)
+	if task.Scope != nil {
+		add("scope_neq", *task.Scope != bound.conversation)
+	}
+	if task.ContextView != nil {
+		add("ctxview_scope", task.ContextView.Scope != bound.conversation)
+		add("provenance", task.ContextView.Provenance.SourcePolicyVersion != "lead-frozen-v1")
+	} else {
+		diffs = append(diffs, "ctxview_nil")
+	}
+	add("tenant", task.TenantID != tid || tid != bound.conversation.TenantID)
+	add("canonical_account", task.CanonicalAccountID != bound.scope.Identity.CanonicalAccountID)
+	add("platform", task.Platform != bound.scope.Identity.Platform)
+	add("source_ref", task.SourceRef != bound.scope.Identity.AccountID)
+	add("is_group", task.IsGroup != bound.scope.Identity.IsGroup)
+	add("conversation", task.ConversationID != bound.conversation.ConversationID)
+	add("group", task.GroupID != bound.conversation.GroupID)
+	add("sender", task.SenderID != bound.scope.SenderID)
+	return diffs
 }
