@@ -4,10 +4,10 @@
 
 ## 本地预览
 
-在当前目录运行：
+在当前目录用 Node.js 启动支持 HTTP 分段请求的静态服务。这样点击短片章节时，浏览器可以跳到对应时间。
 
 ```bash
-python3 -m http.server 18765 --bind 127.0.0.1
+npx --yes serve@14.2.8 --no-clipboard --no-port-switching -l tcp://127.0.0.1:18765
 ```
 
 打开 <http://127.0.0.1:18765/>。
