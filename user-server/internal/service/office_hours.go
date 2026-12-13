@@ -36,31 +36,105 @@ func NewOfficeHoursService(repo *repository.OfficeHoursRepo) *OfficeHoursService
 }
 
 func (s *OfficeHoursService) GetConfig(ctx context.Context) OfficeHoursConfig {
-	cfg := DefaultOfficeHoursConfig()
-	raw, err := repository.NewSystemConfigKVRepository().Get(ctx, officeHoursKVKey)
-	if err != nil || raw == "" {
-		return cfg
-	}
-	var parsed OfficeHoursConfig
-	if json.Unmarshal([]byte(raw), &parsed) == nil {
-		if len(parsed.DailyRanges) == 0 {
-			parsed.DailyRanges = cfg.DailyRanges
-		}
-		if strings.TrimSpace(parsed.AwayMessage) == "" {
-			parsed.AwayMessage = cfg.AwayMessage
-		}
-		return parsed
+	cfg, err := s.GetConfigForEditing(ctx)
+	if err != nil {
+		return DefaultOfficeHoursConfig()
 	}
 	return cfg
 }
 
-func (s *OfficeHoursService) SaveConfig(ctx context.Context, cfg *OfficeHoursConfig) error {
-	for _, r := range cfg.DailyRanges {
-		for _, t := range r {
-			if len(t) != 5 || t[2] != ':' {
-				return fmt.Errorf("时间格式必须为 HH:MM，收到 %q", t)
+func (s *OfficeHoursService) GetConfigForEditing(ctx context.Context) (OfficeHoursConfig, error) {
+	return officeHoursForEditing(repository.NewSystemConfigKVRepository().Get(ctx, officeHoursKVKey))
+}
+
+func officeHoursForEditing(raw string, err error) (OfficeHoursConfig, error) {
+	if err != nil {
+		return OfficeHoursConfig{}, err
+	}
+	if raw == "" {
+		return DefaultOfficeHoursConfig(), nil
+	}
+	cfg, err := decodeOfficeHours([]byte(raw))
+	if err != nil {
+		return OfficeHoursConfig{}, err
+	}
+	defaults := DefaultOfficeHoursConfig()
+	if len(cfg.DailyRanges) == 0 {
+		cfg.DailyRanges = defaults.DailyRanges
+	}
+	if strings.TrimSpace(cfg.AwayMessage) == "" {
+		cfg.AwayMessage = defaults.AwayMessage
+	}
+	return cfg, nil
+}
+
+func decodeOfficeHours(raw []byte) (OfficeHoursConfig, error) {
+	var fields struct {
+		Enabled     *bool           `json:"enabled"`
+		DailyRanges json.RawMessage `json:"daily_ranges"`
+		AwayMessage *string         `json:"away_message"`
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return OfficeHoursConfig{}, err
+	}
+	if fields.Enabled == nil || fields.DailyRanges == nil || fields.AwayMessage == nil {
+		return OfficeHoursConfig{}, fmt.Errorf("办公时间配置不完整")
+	}
+	var periods [][]string
+	if err := json.Unmarshal(fields.DailyRanges, &periods); err != nil {
+		return OfficeHoursConfig{}, err
+	}
+	cfg := OfficeHoursConfig{Enabled: *fields.Enabled, AwayMessage: *fields.AwayMessage}
+	for _, period := range periods {
+		if len(period) != 2 {
+			return OfficeHoursConfig{}, fmt.Errorf("办公时段必须包含开始和结束时间")
+		}
+		cfg.DailyRanges = append(cfg.DailyRanges, [2]string(period))
+	}
+	return cfg, cfg.validateTimes()
+}
+
+func (cfg *OfficeHoursConfig) UnmarshalJSON(raw []byte) error {
+	update, err := decodeOfficeHours(raw)
+	if err != nil {
+		return err
+	}
+	if err := update.validateUpdate(); err != nil {
+		return err
+	}
+	*cfg = update
+	return nil
+}
+
+func (cfg OfficeHoursConfig) validateUpdate() error {
+	if len(cfg.DailyRanges) == 0 || strings.TrimSpace(cfg.AwayMessage) == "" {
+		return fmt.Errorf("请填写离开回复和工作时段")
+	}
+	for _, period := range cfg.DailyRanges {
+		if period[0] > period[1] {
+			return fmt.Errorf("工作时段的结束时间不能早于开始时间")
+		}
+	}
+	return nil
+}
+
+func (cfg OfficeHoursConfig) validateTimes() error {
+	for _, period := range cfg.DailyRanges {
+		for _, clock := range period {
+			if _, err := time.Parse("15:04", clock); err != nil || len(clock) != 5 {
+				return fmt.Errorf("时间格式必须为 HH:MM，收到 %q", clock)
 			}
 		}
+	}
+	return nil
+}
+
+func (s *OfficeHoursService) SaveConfig(ctx context.Context, cfg *OfficeHoursConfig) error {
+	if err := cfg.validateUpdate(); err != nil {
+		return err
+	}
+	if err := cfg.validateTimes(); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
