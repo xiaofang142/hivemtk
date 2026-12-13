@@ -160,3 +160,53 @@ func TestTenantEditionService_CacheExpires(t *testing.T) {
 		t.Fatalf("TTL 过期后应读到新值：%+v err=%v", fresh, err)
 	}
 }
+
+// TestTenantEditionService_SaveOverridesHeartbeatThenReset 覆盖「本地设置优先于心跳」
+// 的完整闭环：保存后压过心跳下发值，重置后回落到心跳值。
+func TestTenantEditionService_SaveOverridesHeartbeatThenReset(t *testing.T) {
+	previous := edition.Current()
+	edition.ResetForTest(edition.TypeCustom) // 模拟心跳已下发 custom
+	t.Cleanup(func() { edition.ResetForTest(previous) })
+
+	svc, ctxA, _ := editionServiceSetup(t)
+
+	if _, found, err := svc.Local(ctxA, editionSvcTenantA); err != nil || found {
+		t.Fatalf("初始应无本地设置: found=%v err=%v", found, err)
+	}
+	if err := svc.Save(ctxA, editionSvcTenantA, edition.TypeOpensource, 99); err != nil {
+		t.Fatalf("保存失败: %v", err)
+	}
+	value, found, err := svc.Local(ctxA, editionSvcTenantA)
+	if err != nil || !found || value != edition.TypeOpensource {
+		t.Fatalf("保存后应读到 opensource: value=%s found=%v err=%v", value, found, err)
+	}
+	// 关键断言：本地为 opensource 时，即使全局（心跳态）是 custom，
+	// 带本地解析器的上下文也必须得到 opensource。
+	if got := edition.Current(edition.WithLocalSettingLookup(ctxA, svc.Resolve)); got != edition.TypeOpensource {
+		t.Fatalf("本地设置应压过心跳: got %s", got)
+	}
+
+	wasLocal, err := svc.Reset(ctxA, editionSvcTenantA)
+	if err != nil {
+		t.Fatalf("重置失败: %v", err)
+	}
+	if !wasLocal {
+		t.Fatal("重置应报告此前确实存在本地设置")
+	}
+	if _, found, err := svc.Local(ctxA, editionSvcTenantA); err != nil || found {
+		t.Fatalf("重置后应无本地设置: found=%v err=%v", found, err)
+	}
+	if got := edition.Current(edition.WithLocalSettingLookup(ctxA, svc.Resolve)); got != edition.TypeCustom {
+		t.Fatalf("重置后应回落心跳 custom: got %s", got)
+	}
+}
+
+// TestTenantEditionService_LocalWithoutStore 验证未装配数据库时 Local 明确报错，
+// 不静默返回「没有本地设置」——否则运营会误以为可以保存。
+func TestTenantEditionService_LocalWithoutStore(t *testing.T) {
+	svc := NewTenantEditionServiceWithRepo(repository.NewTenantEditionRepositoryWithDB(nil))
+	ctxA := tenant.WithTenantID(context.Background(), editionSvcTenantA)
+	if _, _, err := svc.Local(ctxA, editionSvcTenantA); !errors.Is(err, repository.ErrTenantEditionStoreUnavailable) {
+		t.Fatalf("未装配存储应报 ErrTenantEditionStoreUnavailable，实际 %v", err)
+	}
+}

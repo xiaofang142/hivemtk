@@ -89,3 +89,54 @@ func TestConfirmedContext(t *testing.T) {
 		t.Fatal("租户显式设置为定制版应放行国内渠道")
 	}
 }
+
+// TestEffective_LocalSettingOverridesHeartbeat 验证优先级：
+// context 覆盖 > 本地设置 > 平台心跳 > 默认值。
+func TestEffective_LocalSettingOverridesHeartbeat(t *testing.T) {
+	prev := Current()
+	ResetForTest(TypeCustom) // 模拟平台心跳已下发 custom
+	t.Cleanup(func() {
+		ResetLocalSettingResolverForTest()
+		ResetForTest(prev)
+	})
+
+	ctx := context.Background()
+	if v, src := Effective(ctx); v != TypeCustom || src != SourceHeartbeat {
+		t.Fatalf("无本地设置应取心跳 custom/heartbeat，实际 %s/%s", v, src)
+	}
+
+	// 本地设为 opensource，应压过心跳
+	SetLocalSettingResolver(func(context.Context) (string, bool) { return TypeOpensource, true })
+	if v, src := Effective(ctx); v != TypeOpensource || src != SourceLocal {
+		t.Fatalf("本地设置应压过心跳，实际 %s/%s", v, src)
+	}
+	if got := Current(ctx); got != TypeOpensource {
+		t.Fatalf("Current 也应取本地设置，实际 %s", got)
+	}
+
+	// context 覆盖优先级最高
+	if v, _ := Effective(WithContext(ctx, TypeCustom)); v != TypeCustom {
+		t.Fatalf("context 覆盖应最高，实际 %s", v)
+	}
+}
+
+// TestEffective_UnconfirmedFallsBackToDefault 验证心跳未确认时来源为 default，
+// 调用方据此区分「暂时没问到平台」与「确定是开源版」。
+func TestEffective_UnconfirmedFallsBackToDefault(t *testing.T) {
+	prev := Current()
+	ResetUnconfirmedForTest()
+	t.Cleanup(func() { ResetForTest(prev) })
+
+	if _, src := Effective(context.Background()); src != SourceDefault {
+		t.Fatalf("未确认时应为 default，实际 %s", src)
+	}
+}
+
+// TestLocalSetting_NoResolverReturnsFalse 验证未装配解析器时返回 false，
+// 不静默当成「开源版」——否则重置语义会失效。
+func TestLocalSetting_NoResolverReturnsFalse(t *testing.T) {
+	ResetLocalSettingResolverForTest()
+	if _, ok := LocalSetting(context.Background()); ok {
+		t.Fatal("未装配解析器时 LocalSetting 应返回 false")
+	}
+}
