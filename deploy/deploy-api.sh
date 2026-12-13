@@ -114,7 +114,7 @@ log "本地预检：go vet"
 ( cd "${SERVER_DIR}" && go vet ./... ) || die "go vet 不过，不发布"
 
 if [ "${SKIP_TESTS}" = "0" ]; then
-  log "本地预检：make test-go（真实 DB 预检，全包、禁缓存、串行、既定 30 分钟预算）"
+  log "本地预检：make test-go（真实 DB 预检，全包、禁缓存、串行、既定 50 分钟预算）"
   TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/gotest-deploy.XXXXXX")"
   set +e
   ( cd "${REPO_ROOT}" && make test-go 2>&1 ) | tee "${TEST_LOG}" | tail -3

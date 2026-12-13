@@ -35,7 +35,7 @@ test('all diagram labels have actual translations in every supported language', 
 })
 
 test('architecture renders connected client, backend and storage levels', async () => {
-  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true }, appType: 'custom' })
+  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true, ws: false }, appType: 'custom' })
   try {
     const { default: component } = await server.ssrLoadModule('/src/components/ArchitectureDiagram.vue')
     const application = createSSRApp(component)
@@ -52,7 +52,7 @@ test('architecture renders connected client, backend and storage levels', async 
 
 test('message flow renders both directions and an explicit unavailable permit boundary', async () => {
   assert.ok(existsSync(new URL('../src/components/MessageBusDiagram.vue', import.meta.url)), 'message flow diagram must exist')
-  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true }, appType: 'custom' })
+  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true, ws: false }, appType: 'custom' })
   try {
     const { default: component } = await server.ssrLoadModule('/src/components/MessageBusDiagram.vue')
     const application = createSSRApp(component)

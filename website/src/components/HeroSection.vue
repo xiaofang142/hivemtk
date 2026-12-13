@@ -1,84 +1,75 @@
 <script setup>
-import { useSite } from '../composables/useSite.js'
-const { hero } = useSite()
+import { hero } from '../config/content.js'
+import InboxFilm from './InboxFilm.vue'
 </script>
 
 <template>
-  <section class="hero" id="hero">
-    <div class="container hero-body">
-      <div class="hero-content">
-        <div class="eyebrow">
-          <span v-for="tag in hero.eyebrow" :key="tag.text" class="tag" :class="tag.type">{{ tag.text }}</span>
-        </div>
-        <h1 class="hero-title">
-          <template v-for="(line, i) in hero.title" :key="i">
-            <span v-if="i === hero.gradientIndex" class="ink-mark">{{ line }}</span>
-            <template v-else>{{ line }}</template>
-            <br v-if="i < hero.title.length - 1" />
-          </template>
-        </h1>
-        <p class="hero-desc">{{ hero.description }}</p>
-        <div class="hero-actions">
-          <a :href="hero.primaryCta.href" class="btn btn-primary">{{ hero.primaryCta.text }}</a>
-          <a :href="hero.secondaryCta.href" class="btn btn-ghost">{{ hero.secondaryCta.text }}</a>
-          <a v-if="hero.cloudCta" :href="hero.cloudCta.href" class="btn btn-ghost">{{ hero.cloudCta.text }}</a>
-        </div>
-        <div class="hero-stats">
-          <div v-for="s in hero.stats" :key="s.label" class="stat">
-            <div class="stat-value">{{ s.value }}</div>
-            <div class="stat-label">{{ s.label }}</div>
-            <div class="stat-sub">{{ s.sub }}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="hero-panel">
-        <div class="panel-card">
-          <div class="panel-head">
-            <span class="panel-kicker">{{ $t('技术焦点') }}</span>
-          </div>
-          <h2 class="panel-title">{{ $t('统一消息总线与渠道接入') }}</h2>
-          <p class="panel-desc">{{ $t('归一多渠道消息，集中管理会话，连接人工处理与按需启用的 AI 能力。') }}</p>
-          <div class="panel-items">
-            <div v-for="d in hero.differentiators" :key="d.title" class="panel-item">
-              <div class="panel-item-icon">{{ d.icon }}</div>
-              <div>
-                <div class="panel-item-title">{{ d.title }}</div>
-                <div class="panel-item-desc">{{ d.desc }}</div>
-              </div>
-            </div>
-          </div>
-        </div>
+  <section id="hero" class="container introduction">
+    <div class="pitch">
+      <h1>
+        {{ $t(hero.title[0]) }}
+        <span>{{ $t(hero.title[1]) }}<svg viewBox="0 0 360 22" preserveAspectRatio="none" aria-hidden="true">
+          <path fill="var(--honey)" d="M2 16Q154-11 345 9Q371 16 348 19Q189 11 9 22Q0 22 2 16Z" />
+        </svg></span>
+      </h1>
+      <p>{{ $t(hero.description) }}</p>
+      <div class="actions">
+        <a :href="hero.cloudCta.href" class="try">{{ $t(hero.cloudCta.text) }}
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+        </a>
+        <a :href="hero.deployCta.href">{{ $t(hero.deployCta.text) }}</a>
       </div>
     </div>
+    <InboxFilm />
   </section>
 </template>
 
 <style scoped>
-.hero { padding: 88px 0 72px; background: radial-gradient(ellipse at top, rgba(var(--primary-rgb,99,102,241),0.12), transparent 55%), var(--bg); }
-.hero-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 36px; align-items: center; }
-.eyebrow { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.tag { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); background: rgba(255,255,255,0.02); }
-.tag.primary { color: var(--primary); background: var(--primary-soft); border-color: transparent; }
-.hero-title { font-family: var(--font-display); font-size: clamp(2.2rem, 5vw, 4.2rem); line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.03em; }
-.ink-mark { color: var(--primary); }
-.hero-desc { color: var(--text-secondary); line-height: 1.9; font-size: 1rem; margin: 0 0 24px; max-width: 720px; }
-.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 28px; }
-.hero-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
-.stat { padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,0.02); }
-.stat-value { font-family: var(--font-mono); font-size: 1.2rem; font-weight: 700; color: var(--text); }
-.stat-label { font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px; }
-.stat-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
-.panel-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px; padding: 24px; box-shadow: var(--shadow); }
-.panel-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
-.panel-kicker { font-size: 0.74rem; font-weight: 700; color: var(--primary); letter-spacing: 0.08em; text-transform: uppercase; }
-.panel-title { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.3; margin: 0 0 10px; }
-.panel-desc { color: var(--text-secondary); line-height: 1.8; margin: 0 0 18px; font-size: 0.92rem; }
-.panel-items { display: flex; flex-direction: column; gap: 10px; }
-.panel-item { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(255,255,255,0.02); }
-.panel-item-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 0.74rem; font-weight: 700; color: var(--primary); background: var(--primary-soft); flex-shrink: 0; }
-.panel-item-title { font-size: 0.9rem; font-weight: 600; color: var(--text); margin-bottom: 2px; }
-.panel-item-desc { font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6; }
-@media (max-width: 980px) { .hero-body { grid-template-columns: 1fr; } }
-@media (max-width: 640px) { .hero-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.introduction {
+  display: grid;
+  grid-template-columns: minmax(0, .82fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 5%;
+  min-height: min(80svh, 850px);
+  padding-block: clamp(30px, min(6vw, 6svh), 82px);
+}
+h1 {
+  font: 800 clamp(2.8rem, 5.6vw, 4.6rem)/1.22 var(--font-body);
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+h1:lang(en) { font: 700 clamp(2.9rem, 5.15vw, 4.25rem)/1.07 var(--font-display); }
+h1:lang(ja), h1:lang(ar) { font-size: clamp(2.1rem, 4.1vw, 3.4rem); }
+h1:lang(ar) { letter-spacing: normal; }
+h1 span { display: block; width: fit-content; position: relative; isolation: isolate; }
+h1 svg { position: absolute; width: 101%; height: .32em; bottom: -.06em; left: 0; z-index: -1; }
+p { color: var(--text-soft); font-size: clamp(1rem, 1.4vw, 1.2rem); margin-block: 30px 38px; text-wrap: pretty; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  border-radius: 99px;
+  padding: 12px 25px;
+  border: 1px solid var(--border-strong);
+  font-weight: 700;
+  transition: background .2s;
+}
+.actions a:hover { background: var(--bg-subtle); }
+.actions .try { background: var(--honey); border-color: transparent; }
+.actions .try:hover { background: #ffb91f; }
+.try:dir(rtl) svg { transform: scaleX(-1); }
+@media (max-width: 840px) {
+  .introduction { grid-template-columns: 1fr; gap: 34px; max-width: 630px; padding-block: 36px 54px; }
+  .pitch { text-align: center; }
+  h1 { font-size: clamp(2.3rem, 10vw, 3.4rem); }
+  h1:lang(en), h1:lang(ja), h1:lang(ar) { font-size: clamp(1.9rem, 8vw, 3rem); }
+  h1 span { margin-inline: auto; }
+  p { margin: 20px auto 22px; max-width: 34ch; font-size: .95rem; text-wrap: balance; }
+  .actions { justify-content: center; gap: 10px; }
+  .actions a { padding: 10px 14px; font-size: .9rem; gap: 8px; }
+  .actions:lang(en) a, .actions:lang(ar) a { padding-inline: 12px; }
+}
+@media (max-width: 370px) { .try svg { display: none; } }
 </style>
