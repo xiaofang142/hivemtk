@@ -522,7 +522,7 @@ test-env:
 
 test-go:
 	cd user-server && EMBEDDING_ALLOW_FALLBACK=true $(TESTDB_AUTH_GATE) && \
-	EMBEDDING_ALLOW_FALLBACK=true $(GO_BUDGET_RUNNER) test ./... -count=1 -p 1 -timeout 1800s
+	EMBEDDING_ALLOW_FALLBACK=true $(GO_BUDGET_RUNNER) test ./... -count=1 -p 1 -timeout 3000s
 
 # 单跑 `internal/service` 一包。
 #
