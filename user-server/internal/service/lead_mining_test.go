@@ -470,9 +470,9 @@ func TestProcess_LeadDetected(t *testing.T) {
 	}
 }
 
-func TestProcess_BelowThreshold(t *testing.T) {
+func TestProcess_LowScoreStillNotifies(t *testing.T) {
 	cfg := &model.LeadMiningConfig{Enabled: true, MinIntentScore: 90}
-	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 49, Confidence: 0.9, Reason: "仅了解产品，购买意向尚未达到高分标准"}}
+	j := &fakeJudge{resp: &LeadJudgement{IsLead: true, IntentScore: 49, Confidence: 0.9, Reason: "仅了解产品，购买意向尚不明确"}}
 	s, database, ctx := newLeadProcessFixture(t, cfg, j)
 	fkr := s.clueRepo.(*fakeClueRepo)
 
@@ -480,11 +480,11 @@ func TestProcess_BelowThreshold(t *testing.T) {
 	s.process(ctx, persistLeadProcessMessage(t, s, ctx, "u2", "随便聊聊", 2))
 
 	if j.calls != 1 || fkr.createCnt != 1 {
-		t.Fatalf("低于阈值必须落候选线索而不是丢弃，实际 Create %d", fkr.createCnt)
+		t.Fatalf("判定为线索就应入库，实际 Create %d", fkr.createCnt)
 	}
 	for _, clue := range fkr.byID {
-		if clue.Status != "candidate" {
-			t.Fatalf("低于阈值的线索必须是 candidate，实际 %s", clue.Status)
+		if clue.Status != "new" {
+			t.Fatalf("分数的用途已取消，判定为线索即 new，实际 %s", clue.Status)
 		}
 	}
 	var completed int64

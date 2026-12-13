@@ -33,9 +33,8 @@ func IsLeadScopeDenied(err error) bool {
 }
 
 const (
-	leadMiningQueueSize       = 8192
-	leadMiningWorkers         = 4
-	leadMiningHighOpportunity = 70
+	leadMiningQueueSize = 8192
+	leadMiningWorkers   = 4
 )
 
 type LeadJudgement struct {
@@ -58,7 +57,6 @@ type LeadJudgement struct {
 	MissingInfo        []string             `json:"missing_info,omitempty"`
 	EvidenceMsgIDs     model.JSONStrings    `json:"evidence_msg_ids,omitempty"`
 	ScoreRubricVersion string               `json:"score_rubric_version,omitempty"`
-	RecallFallback     bool                 `json:"recall_fallback,omitempty"`
 	RecallEvidence     []LeadRecallEvidence `json:"recall_evidence,omitempty"`
 }
 
@@ -359,11 +357,12 @@ func (s *Service) worker(ctx context.Context) {
 	}
 }
 
-func leadSideEffectsEligible(jd *LeadJudgement, evidenceComplete bool, minScore int) bool {
-	if jd == nil || !jd.IsLead || jd.IntentScore < minScore {
-		return false
-	}
-	if jd.Degraded || !evidenceComplete {
+// leadSideEffectsEligible 判断是否执行线索后置副作用（通知、机会转换）。
+//
+// 判定为线索就该通知员工，不再用意向分或证据完整性做二次筛选。
+// 只排除 LLM 降级判定：那种情况下的 is_lead 本身不可信，通知会变成噪音。
+func leadSideEffectsEligible(jd *LeadJudgement) bool {
+	if jd == nil || !jd.IsLead || jd.Degraded {
 		return false
 	}
 	if jd.ReactOutcome != nil && jd.ReactOutcome.Degraded {
@@ -379,19 +378,14 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 }
 
 type leadMiningGate struct {
-	enabled        bool
-	minIntentScore int
+	enabled bool
 }
 
-func leadMiningGateFor(cfg *model.LeadMiningConfig, rule *model.LeadMiningRule, platform string) leadMiningGate {
-	score := leadMiningMinimumIntentScore
-	if cfg != nil {
-		score = leadMinIntentScore(cfg.MinIntentScore)
-	}
+func leadMiningGateFor(rule *model.LeadMiningRule) leadMiningGate {
 	if rule == nil {
-		return leadMiningGate{minIntentScore: score}
+		return leadMiningGate{}
 	}
-	return leadMiningGate{enabled: rule.Enabled, minIntentScore: score}
+	return leadMiningGate{enabled: rule.Enabled}
 }
 
 func (s *Service) resolveProcessRule(ctx context.Context, hub *model.MessageHub) (*model.LeadMiningRule, error) {

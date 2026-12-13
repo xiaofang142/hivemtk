@@ -46,7 +46,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		return err
 	}
 	now := time.Now().Unix()
-	status := classifyLeadStatus(judgement, result.Config)
+	status := classifyLeadStatus(judgement)
 	conversationType := "private"
 	if hub.IsGroup {
 		conversationType = "group"
@@ -54,7 +54,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	groupName, _ := hub.Extra["group_name"].(string)
 	evidenceJSON := leadMiningEvidenceJSON(hub, judgement, result.Context)
 	clue := &model.Clue{TenantID: tid, Type: ClueTypeLeadMining, Account: account, Name: displayName(customer, hub),
-		Desc: judgement.Summary, IntentScore: int64(judgement.IntentScore), IsOpportunity: boolToInt(judgement.IntentScore >= leadMiningHighOpportunity),
+		Desc: judgement.Summary, IntentScore: int64(judgement.IntentScore), IsOpportunity: boolToInt(judgement.IsLead),
 		ConversationID: hub.ConversationID, OneID: customer.UnifiedID, SourceID: "lead_mining", MessageID: strconv.FormatUint(uint64(hub.ID), 10),
 		OwnerAccount: hub.AccountID, IsGroup: hub.IsGroup, GroupID: hub.GroupID, GroupName: groupName,
 		LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
@@ -68,7 +68,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		}
 	} else {
 		clue.ID = existing.ID
-		clue.Status = promoteStatus(existing.Status, judgement, result.Config)
+		clue.Status = promoteStatus(existing.Status, judgement)
 		notify = existing.Status == "candidate" && clue.Status != "candidate"
 		updates := map[string]any{"status": clue.Status, "intent_score": clue.IntentScore, "desc": clue.Desc,
 			"is_opportunity": clue.IsOpportunity, "conversation_id": clue.ConversationID, "message_id": clue.MessageID,

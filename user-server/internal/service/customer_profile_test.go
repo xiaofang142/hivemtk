@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
@@ -69,35 +70,29 @@ func TestCustomerProfileSanitizeTags(t *testing.T) {
 	}
 }
 
-func TestCustomerProfileFallbackTags(t *testing.T) {
+func TestProfileTranscriptSignals(t *testing.T) {
 	rule := &model.CustomerProfileRule{
-		TagPool:          model.JSONStrings{"价格"},
+		TagPool:          model.JSONStrings{"关注价格", "需求紧迫"},
 		Keywords:         model.JSONStrings{"售后"},
 		SemanticKeywords: model.JSONStrings{"预算"},
 	}
-	got := fallbackProfileTags("你们这个价格多少钱？预算有点紧，售后也不满意", rule, &model.Customer{Name: "张三"}, &model.MessageHub{SenderName: "张三"})
-	want := map[string]bool{
-		"关注:价格":     false,
-		"关注:售后":     false,
-		"关注:预算":     false,
-		"行为:主动提问":   false,
-		"行为:关注价格":   false,
-		"行为:存在售后诉求": false,
-		"行为:已建立对话":  false,
+	keywords, semantic := profileTranscriptSignals("你们这个价格多少钱？预算有点紧，售后也不满意", rule)
+	if len(keywords) != 1 || keywords[0] != "售后" {
+		t.Fatalf("关键词整理应只命中「售后」，实际 %+v", keywords)
 	}
-	for _, tag := range got {
-		if _, ok := want[tag.Tag]; ok {
-			want[tag.Tag] = true
+	joined := strings.Join(semantic, ",")
+	for _, want := range []string{"预算", "关注价格"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("语义整理应命中 %q，实际 %+v", want, semantic)
 		}
 	}
-	for tag, seen := range want {
-		if !seen {
-			t.Errorf("fallback missing %q in %+v", tag, got)
-		}
+	if strings.Contains(joined, "需求紧迫") {
+		t.Errorf("对话无紧迫表达，不应命中「需求紧迫」，实际 %+v", semantic)
 	}
-	empty := fallbackProfileTags("", nil, nil, nil)
-	if len(empty) != 1 || empty[0].Tag != "行为:已建立对话" {
-		t.Fatalf("empty transcript fallback=%+v", empty)
+
+	emptyKeywords, emptySemantic := profileTranscriptSignals("", rule)
+	if len(emptyKeywords) != 0 || len(emptySemantic) != 0 {
+		t.Fatalf("空对话不应产出候选，实际 %+v / %+v", emptyKeywords, emptySemantic)
 	}
 }
 
@@ -159,7 +154,7 @@ func TestCustomerProfileExtraString(t *testing.T) {
 func TestCustomerProfileJudgeFallback(t *testing.T) {
 	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
 		{Tags: []customerProfileTag{{Tag: "客户"}}},
-		{Tags: []customerProfileTag{{Tag: "活跃用户"}}},
+		{Tags: []customerProfileTag{{Tag: "关注价格"}}},
 	}}
 	svc := &CustomerProfileService{judge: judge}
 	agent := &model.AIAgent{ID: 7, Name: "画像智能体"}
@@ -176,11 +171,11 @@ func TestCustomerProfileJudgeFallback(t *testing.T) {
 		t.Errorf("retry prompt missing mandatory instruction: %q", judge.prompts[1])
 	}
 	if len(tags) == 0 {
-		t.Fatal("fallback must always produce tags")
+		t.Fatal("重试成功后应产出标签")
 	}
 	for _, tag := range tags {
 		if _, generic := genericProfileTags[tag.Tag]; generic {
-			t.Errorf("fallback produced generic tag %q", tag.Tag)
+			t.Errorf("产出了泛化标签 %q", tag.Tag)
 		}
 	}
 }

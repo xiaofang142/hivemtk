@@ -307,12 +307,6 @@
         >
           <template #default="{ row }">
             <div>{{ row.evidence_summary || row.summary || '—' }}</div>
-            <div
-              v-if="row.intent_score"
-              class="cell-sub"
-            >
-              意向分 {{ row.intent_score }}
-            </div>
           </template>
         </el-table-column>
         <el-table-column

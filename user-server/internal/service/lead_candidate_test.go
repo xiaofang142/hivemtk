@@ -2,44 +2,37 @@ package service
 
 import (
 	"testing"
-
-	"hivemtk-user/internal/model"
 )
 
 func TestClassifyLeadStatus(t *testing.T) {
-	cfg := &model.LeadMiningConfig{MinIntentScore: 50}
 	cases := []struct {
 		name string
 		jd   *LeadJudgement
 		want string
 	}{
-		{"高分完整证据", &LeadJudgement{IsLead: true, IntentScore: 80}, "new"},
-		{"低分", &LeadJudgement{IsLead: true, IntentScore: 30}, "candidate"},
-		{"证据降级", &LeadJudgement{IsLead: true, IntentScore: 90, Degraded: true}, "candidate"},
+		{"判定为线索", &LeadJudgement{IsLead: true, IntentScore: 80}, "new"},
+		{"线索但低分", &LeadJudgement{IsLead: true, IntentScore: 30}, "new"},
+		{"线索无证据", &LeadJudgement{IsLead: true, IntentScore: 55, MissingInfo: []string{leadMissingInfoEvidence}}, "new"},
 		{"非线索", &LeadJudgement{IsLead: false, IntentScore: 90}, ""},
 		{"nil", nil, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := classifyLeadStatus(c.jd, cfg); got != c.want {
-				t.Fatalf("%s: 期望 %s，实际 %s", c.name, c.want, got)
+			if got := classifyLeadStatus(c.jd); got != c.want {
+				t.Fatalf("%s: 期望 %q，实际 %q", c.name, c.want, got)
 			}
 		})
-	}
-	if got := classifyLeadStatus(&LeadJudgement{IsLead: true, IntentScore: 80}, nil); got != "candidate" {
-		t.Fatalf("无配置时保守待审，实际 %s", got)
 	}
 }
 
 func TestPromoteStatus_NeverDowngrades(t *testing.T) {
-	cfg := &model.LeadMiningConfig{MinIntentScore: 50}
-	low := &LeadJudgement{IsLead: true, IntentScore: 10}
+	nonLead := &LeadJudgement{IsLead: false}
 	for _, current := range []string{"new", "notified", "following", "qualified", "converted", "won", "ignored", "invalid"} {
-		if got := promoteStatus(current, low, cfg); got != current {
+		if got := promoteStatus(current, nonLead); got != current {
 			t.Fatalf("状态 %s 被降级为 %s", current, got)
 		}
 	}
-	if got := promoteStatus("candidate", &LeadJudgement{IsLead: true, IntentScore: 80}, cfg); got != "new" {
-		t.Fatalf("candidate 高分应自动转正为 new，实际 %s", got)
+	if got := promoteStatus("candidate", &LeadJudgement{IsLead: true}); got != "new" {
+		t.Fatalf("candidate 判定为线索后应转正为 new，实际 %s", got)
 	}
 }

@@ -49,8 +49,8 @@ func TestLeadJudgeContext_EvidenceCompleteGate(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("EvidenceComplete()=%v, want %v", got, tc.want)
 			}
-			if eligible := leadSideEffectsEligible(&LeadJudgement{IsLead: true, IntentScore: 90}, got, 60); eligible != tc.want {
-				t.Fatalf("副作用准入=%v, want %v", eligible, tc.want)
+			if eligible := leadSideEffectsEligible(&LeadJudgement{IsLead: true, IntentScore: 90}); !eligible {
+				t.Fatal("判定为线索且未降级时，证据完整性不再阻断通知")
 			}
 		})
 	}

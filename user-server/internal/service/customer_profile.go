@@ -43,9 +43,8 @@ type customerProfileTag struct {
 }
 
 type customerProfileJudgement struct {
-	Tags     []customerProfileTag `json:"tags"`
-	Summary  string               `json:"summary"`
-	Fallback bool                 `json:"-"`
+	Tags    []customerProfileTag `json:"tags"`
+	Summary string               `json:"summary"`
 }
 
 func (j *customerProfileJudgement) UnmarshalJSON(data []byte) error {
@@ -404,9 +403,9 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 		logger.Warnf("[customer-profile] 统计窗口消息数失败 account=%d conversation=%s: %v", decision.Account.ID, conversationID, err)
 		return err
 	}
-	logger.Infof("[customer-profile] 门禁通过 count=%d threshold=%d account=%d conversation=%s is_group=%t first_run=%t",
-		count, decision.Threshold, decision.Account.ID, conversationID, hub.IsGroup, run == nil)
-	if count < int64(decision.Threshold) && run != nil {
+	logger.Infof("[customer-profile] 画像触发 count=%d account=%d conversation=%s is_group=%t",
+		count, decision.Account.ID, conversationID, hub.IsGroup)
+	if count == 0 {
 		return nil
 	}
 
@@ -454,9 +453,6 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	status := "completed"
 	if judgement != nil {
 		summary = strings.TrimSpace(judgement.Summary)
-		if judgement.Fallback {
-			status = "fallback"
-		}
 	}
 	return s.runRepo.Upsert(ctx, &model.CustomerProfileRun{
 		ChannelAccountID: decision.Account.ID,
@@ -630,11 +626,14 @@ func roleLabel(role string) string {
 
 func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *model.AIAgent, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub, transcript string) (*customerProfileJudgement, []customerProfileTag, error) {
 	systemPrompt := buildProfileSystemPrompt(agent, rule, customer, hub)
+	keywords, semantic := profileTranscriptSignals(transcript, rule)
+	systemPrompt = profilePromptWithSignals(systemPrompt, keywords, semantic)
 	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
 	if err != nil {
-		logger.Warnf("[customer-profile] LLM 判定失败，使用确定性兜底: %v", err)
-		tags := fallbackProfileTags(transcript, rule, customer, hub)
-		return &customerProfileJudgement{Tags: tags, Fallback: true}, tags, nil
+		// LLM 不可用时不编造标签：关键词与语义两重的候选原样交给运营复核，
+		// 宁可少一条画像，也不写没有依据的标签污染画像池。
+		logger.Warnf("[customer-profile] LLM 判定失败，仅保留关键词/语义候选: %v", err)
+		return nil, nil, err
 	}
 	if judgement == nil {
 		judgement = &customerProfileJudgement{}
@@ -649,11 +648,32 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 		}
 	}
 	if len(tags) == 0 {
-		tags = fallbackProfileTags(transcript, rule, customer, hub)
-		judgement.Fallback = true
+		logger.Infof("[customer-profile] 本轮未产出可入库标签 customer=%s conversation=%s", customer.ID, hub.ConversationID)
+		return judgement, nil, nil
 	}
 	judgement.Tags = tags
 	return judgement, tags, nil
+}
+
+// profilePromptWithSignals 把关键词与语义两重的整理结果附到提示词，供 LLM 复核。
+//
+// 这两重只负责「把值得看的地方指出来」，最终是否成为标签由 LLM 结合上下文判断；
+// 因此明确要求 LLM 不得照抄、也不得因候选为空就放弃总结。
+func profilePromptWithSignals(systemPrompt string, keywords, semantic []string) string {
+	if len(keywords) == 0 && len(semantic) == 0 {
+		return systemPrompt
+	}
+	var b strings.Builder
+	b.WriteString(systemPrompt)
+	b.WriteString("\n下面是从本轮对话里整理出的候选线索，供你判断时参考：\n")
+	if len(keywords) > 0 {
+		b.WriteString("关键词命中：" + strings.Join(keywords, "、") + "\n")
+	}
+	if len(semantic) > 0 {
+		b.WriteString("语义相近：" + strings.Join(semantic, "、") + "\n")
+	}
+	b.WriteString("候选只是提示，不是结论：请结合对话原话判断客户真实情况，输出有原话支撑的标签；与候选无关的标签照常输出，照抄无据的候选会被丢弃。\n")
+	return b.String()
 }
 
 func buildProfileSystemPrompt(agent *model.AIAgent, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub) string {
@@ -789,46 +809,6 @@ func normalizeProfileConfidence(v float64) float64 {
 		return 1
 	}
 	return v
-}
-
-func fallbackProfileTags(transcript string, rule *model.CustomerProfileRule, customer *model.Customer, hub *model.MessageHub) []customerProfileTag {
-	text := strings.ToLower(transcript)
-	var raw []customerProfileTag
-	add := func(tag string, conf float64) {
-		raw = append(raw, customerProfileTag{Tag: tag, Category: "behavioral", Confidence: conf})
-	}
-	if rule != nil {
-		var candidates []string
-		candidates = append(candidates, rule.TagPool...)
-		candidates = append(candidates, rule.Keywords...)
-		candidates = append(candidates, rule.SemanticKeywords...)
-		for _, word := range candidates {
-			w := strings.TrimSpace(word)
-			if w == "" {
-				continue
-			}
-			if strings.Contains(text, strings.ToLower(w)) {
-				add("关注:"+w, 0.55)
-			}
-		}
-	}
-	if strings.ContainsAny(text, "?？") || strings.Contains(text, "吗") {
-		add("行为:主动提问", 0.5)
-	}
-	if profileContainsAny(text, "价格", "多少钱", "优惠", "折扣", "便宜", "太贵", "预算", "报价") {
-		add("行为:关注价格", 0.55)
-	}
-	if profileContainsAny(text, "急", "尽快", "今天", "马上", "立刻", "截止") {
-		add("行为:需求紧迫", 0.5)
-	}
-	if profileContainsAny(text, "下单", "购买", "怎么买", "付款", "支付", "成交") {
-		add("行为:购买意向明确", 0.55)
-	}
-	if profileContainsAny(text, "退款", "投诉", "不满意", "差评", "售后") {
-		add("行为:存在售后诉求", 0.5)
-	}
-	add("行为:已建立对话", 0.3)
-	return sanitizeProfileTags(raw, customer, hub)
 }
 
 func profileContainsAny(text string, words ...string) bool {

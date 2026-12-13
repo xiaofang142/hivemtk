@@ -39,7 +39,7 @@ func TestLeadMiningConfigFromSnapshot_OnlyUsesExplicitExecutionFields(t *testing
 	if config.Model != "explicit-model" || len(config.Keywords) != 1 || config.Keywords[0] != "明确账号词" || !config.Enabled {
 		t.Fatalf("明确执行配置必须保留：%+v", config)
 	}
-	if config.Requirement != "" || len(config.Tags) != 0 || len(config.Channels) != 0 || config.MinIntentScore != 50 {
+	if config.Requirement != "" || len(config.Tags) != 0 || len(config.Channels) != 0 || config.MinIntentScore != 0 {
 		t.Fatalf("执行配置不得包含已下线的全局参数：%+v", config)
 	}
 	config.Keywords[0] = "调用方修改"
