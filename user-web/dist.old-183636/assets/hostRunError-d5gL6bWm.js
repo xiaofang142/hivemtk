@@ -1,0 +1,1 @@
+var e=`host-offline`,t=`task-busy`,n=e=>String(e?.message||e);function r(r){switch(r?.bizCode){case`BROWSER_HOST_OFFLINE_8001`:return e;case`BROWSER_TASK_BUSY_8002`:return t;default:return r?.status===409&&n(r).includes(`未连接`)?e:`other`}}export{r as i,n,t as r,e as t};

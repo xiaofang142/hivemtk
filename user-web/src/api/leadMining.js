@@ -36,8 +36,8 @@ export function deleteLeadMiningNotifyRoute(routeId) {
   return http.delete(`/api/lead-mining/notify-routes/${encodeURIComponent(routeId)}`)
 }
 
-export function getLeadMiningJudgementDetail(judgementId) {
-  return http.get(`/api/lead-mining/judgements/${encodeURIComponent(judgementId)}`)
+export function getLeadMiningJudgementDetail(judgementId, config = {}) {
+  return http.get(`/api/lead-mining/judgements/${encodeURIComponent(judgementId)}`, {}, config)
 }
 
 export function submitLeadMiningJudgementFeedback(judgementId, data) {

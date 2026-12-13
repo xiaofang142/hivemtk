@@ -20,7 +20,11 @@ func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repo
 	if !ok || tid == 0 || tenant.IsSystemScope(ctx) {
 		return repository.ErrLeadAnalysisIdentity
 	}
-	account := leadCycleArchiveAccount(identity, &result.Hub, result.Judgement)
+	subject := leadCycleSubject(result)
+	if subject == nil {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	account := leadCycleArchiveAccount(identity, subject, result.Judgement)
 	clue, err := s.clueRepo.FindByTypeAndAccount(ctx, ClueTypeLeadMining, account)
 	if err != nil {
 		return err
@@ -30,7 +34,7 @@ func (s *Service) convertLeadCycleOpportunity(ctx context.Context, identity repo
 	}
 	if clue.TenantID != tid || clue.Account != account || clue.SourceID != "lead_mining" ||
 		clue.SourceChannel != identity.Platform || clue.SourceAccountID != identity.AccountID ||
-		clue.IsGroup != identity.IsGroup || clue.GroupID != result.Hub.GroupID || clue.CustomerID == "" {
+		clue.IsGroup != identity.IsGroup || clue.GroupID != subject.GroupID || clue.CustomerID == "" {
 		return repository.ErrLeadAnalysisIdentity
 	}
 	converted, err := converter.ConvertFromClue(ctx, OpportunityConversion{

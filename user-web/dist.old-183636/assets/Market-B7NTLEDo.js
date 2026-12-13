@@ -1,0 +1,56 @@
+import{$i as e,$r as t,$t as n,B as ee,Cr as te,Di as ne,Dt as r,Gt as re,Ir as i,J as a,Jr as o,K as ie,Mi as s,Ni as ae,Qr as c,Si as l,St as u,Tt as oe,Ui as d,Xi as f,Yr as p,Zn as m,bi as h,dt as se,ea as g,ei as _,fn as ce,gt as le,mr as v,mt as ue,ni as y,o as b,oi as x,pr as S,pt as de,q as fe,qr as pe,rr as C,s as me,si as w,ti as T,ut as he,wi as E,wt as D,zi as O,zr as k}from"./elementPlus-KBIBu7ym.js";import{t as A}from"./sopTemplate-CHqgeoBQ.js";import{b as j,j as M}from"./request-BBNTbfC1.js";import{z as N}from"./index-DO1-GIND.js";var P={class:`sop-market-page`},F={class:`header-content`},I={class:`header-stats`},L={class:`template-grid`},R={class:`tpl-card-header`},ge={class:`tpl-title-area`},z={class:`tpl-title`},_e={class:`tpl-desc`},ve={class:`tpl-scenarios`},ye={class:`tpl-stats`},be={class:`stat-item`},xe={class:`stat-item`},Se={class:`tpl-preview`},Ce={class:`preview-content`},we={class:`tpl-actions`},Te={class:`full-template`},Ee={class:`vars-list`},De=[`textContent`],B=N({__name:`Market`,setup(N){let B=d([{code:`pre_sale_followup`,name:`售前跟进 SOP`,description:`客户首次咨询后的标准化跟进流程，覆盖介绍产品、了解需求、引导试用三个阶段`,category:`presale`,icon:O(m),color:`linear-gradient(135deg, #667eea 0%, #764ba2 100%)`,intent:`inquiry`,stage:`initial`,priority:80,confidence:.85,imported:!1,_importing:!1,scenarios:[`新客咨询`,`产品介绍`,`需求摸底`],template:`您好 {{customer_name}}，感谢您对{{product_name}}的关注！
+我是{{agent_name}}，专注于为{{industry}}客户提供解决方案。
+
+针对您刚才咨询的{{topic}}，我整理了以下资料：
+1. 产品功能介绍文档
+2. 同行业客户案例（{{case_count}}个）
+3. 试用账号（有效期7天）
+
+请问您方便本周{{time_slot}}安排一次 15 分钟的线上沟通吗？`,vars:[{name:`customer_name`,desc:`客户称呼`},{name:`product_name`,desc:`产品名称`},{name:`agent_name`,desc:`客服名称`},{name:`industry`,desc:`客户行业`},{name:`topic`,desc:`咨询主题`},{name:`case_count`,desc:`案例数`},{name:`time_slot`,desc:`可预约时段`}]},{code:`aftersale_service`,name:`售后服务 SOP`,description:`客户报修/退款/咨询的标准响应流程，确保 1 小时首响应、24 小时解决方案`,category:`aftersale`,icon:O(v),color:`linear-gradient(135deg, #f093fb 0%, #f5576c 100%)`,intent:`support`,stage:`middle`,priority:90,confidence:.9,imported:!1,_importing:!1,scenarios:[`问题反馈`,`退换货`,`技术咨询`],template:`{{customer_name}}您好，我是售后客服{{agent_name}}。
+
+您反馈的{{issue_type}}问题，工单号 #{{ticket_id}}，我们已收到。
+当前处理进度：
+- 处理人：{{handler}}
+- 预计解决时间：{{eta}}
+- 补偿方案：{{compensation}}
+
+如有任何疑问，请直接回复本消息，我会第一时间跟进。
+您也可以拨打 400-xxx-xxxx 转工单号查询进度。`,vars:[{name:`customer_name`,desc:`客户称呼`},{name:`agent_name`,desc:`客服名称`},{name:`issue_type`,desc:`问题类型`},{name:`ticket_id`,desc:`工单号`},{name:`handler`,desc:`处理人`},{name:`eta`,desc:`预计解决时间`},{name:`compensation`,desc:`补偿方案`}]},{code:`festival_marketing`,name:`节日营销 SOP`,description:`春节/双11/618 等大促节点的批量触达模板，集成优惠券 + 个性化推荐`,category:`marketing`,icon:O(C),color:`linear-gradient(135deg, #fa709a 0%, #fee140 100%)`,intent:`purchase`,stage:`initial`,priority:70,confidence:.75,imported:!1,_importing:!1,scenarios:[`节日促销`,`活动通知`,`优惠提醒`],template:`🎉 {{festival_name}} 限时特惠！
+
+亲爱的{{customer_name}}：
+{{festival_name}}专属福利已到账，错过等一年 ✨
+
+【尊享特权】
+- 全场满 {{threshold}} 减 {{discount}}
+- 爆款商品低至 5 折
+- 专属客服 1v1 服务
+
+👉 立即抢购：[点击领取优惠券 {{coupon_code}}]
+⏰ 活动截止：{{deadline}}
+
+祝您和家人{{festival_name}}快乐！`,vars:[{name:`festival_name`,desc:`节日名`},{name:`customer_name`,desc:`客户称呼`},{name:`threshold`,desc:`满减门槛`},{name:`discount`,desc:`减免金额`},{name:`coupon_code`,desc:`优惠券码`},{name:`deadline`,desc:`截止时间`}]},{code:`holiday_greeting`,name:`节假日问候 SOP`,description:`元旦/中秋/端午等传统节日的温情问候，提升品牌温度与客户粘性`,category:`marketing`,icon:O(te),color:`linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)`,intent:`greeting`,stage:`initial`,priority:50,confidence:.7,imported:!1,_importing:!1,scenarios:[`节日问候`,`客户关怀`,`品牌建设`],template:`🌕 {{customer_name}}，{{holiday_name}}快乐！
+
+值此{{holiday_name}}佳节，{{company_name}}全体员工
+向您和家人致以最诚挚的祝福 🎊
+
+【节日小贴士】
+{{tip}}
+
+我们将继续为您提供更优质的服务，
+期待与您在新的一年继续同行！
+
+——{{company_name}}`,vars:[{name:`customer_name`,desc:`客户称呼`},{name:`holiday_name`,desc:`节日名`},{name:`company_name`,desc:`公司名`},{name:`tip`,desc:`节日小贴士`}]},{code:`new_customer_conversion`,name:`新客转化 SOP`,description:`首次注册到首次付费的 7 日引导流程，含注册、激活、试用、付费 4 个关键触点`,category:`presale`,icon:O(i),color:`linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)`,intent:`follow_up`,stage:`late`,priority:85,confidence:.8,imported:!1,_importing:!1,scenarios:[`新客激活`,`试用引导`,`首单转化`],template:`Hi {{customer_name}}，欢迎加入{{product_name}}！
+
+我们注意到您已经完成了第{{step}}/4 步：
+{{progress_bar}}
+
+【下一步建议】{{next_step}}
+
+📌 新客专属福利：
+- 14 天专业版试用
+- 1 对 1 培训（30 分钟）
+- 首单立减 {{discount}} 元
+
+立即体验：[点击开始 {{next_action}}]
+
+有任何问题随时找我，我是{{agent_name}}。`,vars:[{name:`customer_name`,desc:`客户称呼`},{name:`product_name`,desc:`产品名`},{name:`step`,desc:`当前步骤 (1-4)`},{name:`progress_bar`,desc:`进度条`},{name:`next_step`,desc:`下一步建议`},{name:`discount`,desc:`首单优惠`},{name:`next_action`,desc:`下一步动作`},{name:`agent_name`,desc:`客服名称`}]}]),V=d(!1),H=d({keyword:``,category:``}),U=d(null),W=d([]),G=async()=>{try{let e=await j(),t=Array.isArray(e)?e:e?.list||[];W.value=t,!U.value&&t.length&&(U.value=t[0].id)}catch(e){console.warn(`加载智能体列表失败`,e)}},K=d(!1),q=d(null),J=[{value:`presale`,label:`售前`},{value:`aftersale`,label:`售后`},{value:`marketing`,label:`营销`}],Y=c(()=>{let e=B.value;if(H.value.keyword){let t=H.value.keyword.toLowerCase();e=e.filter(e=>e.name.toLowerCase().includes(t)||e.description.toLowerCase().includes(t))}return H.value.category&&(e=e.filter(e=>e.category===H.value.category)),e}),Oe=(e,t)=>e?e.length>t?e.slice(0,t)+`...`:e:`-`,X=e=>{let t=J.find(t=>t.value===e);return t?t.label:e},ke=e=>e===`presale`?`warning`:e===`aftersale`?`danger`:e===`marketing`?`success`:`info`,Z=async()=>{try{let e=(await A.list({page:1,page_size:100}).catch(()=>null))?.list||[],t=new Set(e.filter(e=>e.code).map(e=>e.code));B.value.forEach(e=>{e.imported=t.has(e.code)})}catch(e){console.warn(`加载已导入状态失败`,e)}},Q=()=>{},Ae=()=>{H.value={keyword:``,category:``}},je=e=>{q.value=e,K.value=!0},$=async e=>{if(!U.value)b.warning(`请先在筛选栏选择「导入到智能体」`);else{e._importing=!0;try{await A.create({code:e.code,name:e.name,agent_id:U.value,intent:e.intent,stage:e.stage,template:e.template,vars:JSON.stringify(e.vars),priority:e.priority,confidence:e.confidence,enabled:!0}),e.imported=!0,b.success(`「${e.name}」已成功导入！`),K.value&&=!1}catch(e){M(e)||b.error(`导入失败：`+(e?.message||`未知错误`))}finally{e._importing=!1}}};return h(()=>{G(),Z()}),(te,i)=>{let c=r,d=ue,m=he,h=u,v=oe,b=se,C=de,O=le,A=D,j=ee,M=a,N=fe,G=ie,Z=me;return l(),y(`div`,P,[w(m,{class:`header-card`,shadow:`never`},{default:s(()=>[t(`div`,F,[i[7]||=t(`div`,null,[t(`h2`,null,`SOP 模板市场`),t(`p`,{class:`subtitle`},` 浏览、搜索、一键导入预置 SOP 模板，覆盖 5 大业务场景 `)],-1),t(`div`,I,[w(d,{type:`info`,size:`large`},{default:s(()=>[w(c,null,{default:s(()=>[w(f(n))]),_:1}),x(` 共 `+g(B.value.length)+` 个内置模板 `,1)]),_:1})])])]),_:1}),w(m,{shadow:`never`,class:`filter-card`},{default:s(()=>[w(A,{inline:!0,model:H.value,onSubmit:i[3]||=o(()=>{},[`prevent`])},{default:s(()=>[w(v,{label:`关键词`},{default:s(()=>[w(h,{modelValue:H.value.keyword,"onUpdate:modelValue":i[0]||=e=>H.value.keyword=e,placeholder:`搜索模板名称/描述`,clearable:``,style:{width:`220px`},onKeyup:pe(Q,[`enter`]),onClear:Q},null,8,[`modelValue`])]),_:1}),w(v,{label:`业务场景`},{default:s(()=>[w(C,{modelValue:H.value.category,"onUpdate:modelValue":i[1]||=e=>H.value.category=e,placeholder:`全部场景`,clearable:``,style:{width:`180px`},onChange:Q},{default:s(()=>[(l(),y(p,null,E(J,e=>w(b,{key:e.value,label:e.label,value:e.value},null,8,[`label`,`value`])),64))]),_:1},8,[`modelValue`])]),_:1}),w(v,{label:`导入到智能体`},{default:s(()=>[w(C,{modelValue:U.value,"onUpdate:modelValue":i[2]||=e=>U.value=e,filterable:``,clearable:``,placeholder:`选择接收导入的智能体`,style:{width:`200px`}},{default:s(()=>[(l(!0),y(p,null,E(W.value,e=>(l(),_(b,{key:e.id,label:e.name,value:e.id},null,8,[`label`,`value`]))),128))]),_:1},8,[`modelValue`])]),_:1}),w(v,null,{default:s(()=>[w(O,{type:`primary`,onClick:Q},{default:s(()=>[w(c,null,{default:s(()=>[w(f(S))]),_:1}),i[8]||=x(` 搜索 `,-1)]),_:1}),w(O,{onClick:Ae},{default:s(()=>[...i[9]||=[x(` 重置 `,-1)]]),_:1})]),_:1})]),_:1},8,[`model`])]),_:1}),ae((l(),y(`div`,L,[!V.value&&Y.value.length===0?(l(),_(j,{key:0,description:`未找到匹配的模板`})):T(``,!0),(l(!0),y(p,null,E(Y.value,n=>(l(),_(m,{key:n.code,class:`tpl-card`,shadow:`hover`},{default:s(()=>[t(`div`,R,[t(`div`,{class:`tpl-icon`,style:e({background:n.color})},[w(c,{size:24},{default:s(()=>[(l(),_(ne(n.icon)))]),_:2},1024)],4),t(`div`,ge,[t(`h3`,z,g(n.name),1),w(d,{type:ke(n.category),size:`small`},{default:s(()=>[x(g(X(n.category)),1)]),_:2},1032,[`type`])])]),t(`p`,_e,g(n.description),1),t(`div`,ve,[i[10]||=t(`span`,{class:`scenario-label`},`适用场景：`,-1),(l(!0),y(p,null,E(n.scenarios,e=>(l(),_(d,{key:e,type:`info`,size:`small`,effect:`plain`,class:`scenario-tag`},{default:s(()=>[x(g(e),1)]),_:2},1024))),128))]),t(`div`,ye,[t(`div`,be,[i[11]||=t(`span`,{class:`stat-label`},`意图`,-1),w(d,{size:`small`,type:`warning`},{default:s(()=>[x(g(n.intent),1)]),_:2},1024)]),t(`div`,xe,[i[12]||=t(`span`,{class:`stat-label`},`阶段`,-1),w(d,{size:`small`,type:`info`},{default:s(()=>[x(g(n.stage),1)]),_:2},1024)])]),t(`div`,Se,[i[13]||=t(`div`,{class:`preview-label`},` 模板预览： `,-1),t(`pre`,Ce,g(Oe(n.template,140)),1)]),t(`div`,we,[n.imported?(l(),_(O,{key:0,type:`success`,disabled:``,size:`default`,style:{flex:`1`}},{default:s(()=>[w(c,null,{default:s(()=>[w(f(re))]),_:1}),i[14]||=x(` 已导入 `,-1)]),_:1})):(l(),_(O,{key:1,type:`primary`,size:`default`,loading:n._importing,style:{flex:`1`},onClick:e=>$(n)},{default:s(()=>[w(c,null,{default:s(()=>[w(f(ce))]),_:1}),i[15]||=x(` 一键导入 `,-1)]),_:1},8,[`loading`,`onClick`])),w(O,{size:`default`,onClick:e=>je(n)},{default:s(()=>[w(c,null,{default:s(()=>[w(f(k))]),_:1}),i[16]||=x(` 详情 `,-1)]),_:1},8,[`onClick`])])]),_:2},1024))),128))])),[[Z,V.value]]),w(G,{modelValue:K.value,"onUpdate:modelValue":i[6]||=e=>K.value=e,title:q.value?.name||`模板详情`,width:`720px`,"close-on-click-modal":!1},{footer:s(()=>[w(O,{onClick:i[4]||=e=>K.value=!1},{default:s(()=>[...i[19]||=[x(` 关闭 `,-1)]]),_:1}),q.value&&!q.value.imported?(l(),_(O,{key:0,type:`primary`,loading:q.value._importing,onClick:i[5]||=e=>$(q.value)},{default:s(()=>[...i[20]||=[x(` 一键导入 `,-1)]]),_:1},8,[`loading`])):T(``,!0)]),default:s(()=>[q.value?(l(),y(p,{key:0},[w(N,{column:2,border:``},{default:s(()=>[w(M,{label:`模板编码`},{default:s(()=>[x(g(q.value.code),1)]),_:1}),w(M,{label:`业务场景`},{default:s(()=>[x(g(X(q.value.category)),1)]),_:1}),w(M,{label:`意图标签`},{default:s(()=>[x(g(q.value.intent),1)]),_:1}),w(M,{label:`对话阶段`},{default:s(()=>[x(g(q.value.stage),1)]),_:1}),w(M,{label:`优先级`},{default:s(()=>[x(g(q.value.priority),1)]),_:1}),w(M,{label:`最低置信度`},{default:s(()=>[x(g((q.value.confidence*100).toFixed(0))+`% `,1)]),_:1}),w(M,{label:`描述`,span:2},{default:s(()=>[x(g(q.value.description),1)]),_:1})]),_:1}),i[17]||=t(`h4`,{style:{"margin-top":`16px`}},` 模板内容： `,-1),t(`pre`,Te,g(q.value.template),1),i[18]||=t(`h4`,{style:{"margin-top":`16px`}},` 变量说明： `,-1),t(`ul`,Ee,[(l(!0),y(p,null,E(q.value.vars,(e,n)=>(l(),y(`li`,{key:n},[t(`code`,{textContent:g(`{{`+e.name+`}}`)},null,8,De),x(` - `+g(e.desc),1)]))),128))])],64)):T(``,!0)]),_:1},8,[`modelValue`,`title`])])}}},[[`__scopeId`,`data-v-44b92b41`]]);export{B as default};

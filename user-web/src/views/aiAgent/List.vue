@@ -252,7 +252,7 @@
               测试
             </el-button>
             <el-button
-              v-if="permissionStore.isAdmin && !isLeadMiningAgent(row)"
+              v-if="permissionStore.isAdmin"
               link
               type="danger"
               size="small"
@@ -462,6 +462,7 @@ const currentAgentLabel = computed(() => {
 
 const loading = ref(false);
 const list = ref([])
+const replyAgentTypes = new Set(['sales', 'customer_service', 'hybrid'])
 const filter = ref({ type: '', status: '', keyword: '' })
 
 const testDialogVisible = ref(false);
@@ -473,13 +474,10 @@ const testResult = ref(null)
 const typeMap = {
   sales: '销售智能体',
   customer_service: '客服智能体',
-  hybrid: '混合智能体',
-  lead_mining: '线索发现智能体'
+  hybrid: '混合智能体'
 };
 
 const getTypeLabel = (type) => typeMap[type] || type || '-'
-
-const isLeadMiningAgent = (row) => row?.agent_type === 'lead_mining'
 
 const getTypeTagType = (type) => {
   if (type === 'sales') return 'success'
@@ -516,7 +514,7 @@ const loadList = async () => {
     if (filter.value.status !== '' && filter.value.status !== null) params.status = filter.value.status
     if (filter.value.keyword) params.keyword = filter.value.keyword
     const res = await listAgents(params)
-    list.value = res?.list || [];
+    list.value = (res?.list || []).filter((agent) => replyAgentTypes.has(agent.agent_type))
   } catch (e) {
     ElMessage.error('加载智能体列表失败：' + (e.message || '未知错误'))
   } finally {

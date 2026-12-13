@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { settle } from './settle-helper'
 
 const api = vi.hoisted(() => ({
@@ -32,10 +33,13 @@ const serverRows = (n, type) => Array.from({ length: n }, (_, i) => ({
 let current = null
 
 async function mountList() {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/clues', component: List }] })
+  await router.push('/clues')
+  await router.isReady()
   const host = document.createElement('div')
   document.body.appendChild(host)
   const wrapper = mount(List, {
-    global: { plugins: [createPinia(), ElementPlus], mocks: { $t: (k) => k } },
+    global: { plugins: [createPinia(), ElementPlus, router], mocks: { $t: (k) => k } },
     attachTo: host,
   })
   current = wrapper

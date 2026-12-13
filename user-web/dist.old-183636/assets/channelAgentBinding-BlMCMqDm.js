@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";function t(t){return e.get(`/api/channel-agent-bindings`,t)}function n(t){return e.post(`/api/channel-agent-bindings`,t)}function r(t,n){return e.put(`/api/channel-agent-bindings/${t}`,n)}function i(t){return e.delete(`/api/channel-agent-bindings/${t}`)}export{r as i,i as n,t as r,n as t};

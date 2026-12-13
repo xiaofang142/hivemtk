@@ -1,0 +1,1 @@
+var e=[{path:`/platformAccount/list`,name:`PlatformAccountList`,redirect:`/channels/accounts`,meta:{title:`渠道账号`,group:`channel`,requiresAuth:!0}}];export{e as default};

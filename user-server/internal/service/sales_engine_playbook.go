@@ -2,16 +2,12 @@ package service
 
 import (
 	"context"
-
 	"fmt"
+	"strings"
 
 	"hivemtk-user/internal/aiagent/llm"
-
 	"hivemtk-user/internal/dto"
-
 	"hivemtk-user/internal/model"
-
-	"strings"
 )
 
 type PlaybookRecommenderInterface interface {
@@ -37,20 +33,10 @@ func renderSalesScriptSteps(scripts []map[string]interface{}) string {
 	return b.String()
 }
 
-// SetPlaybook 注入销冠话术库（可选）
-// 重构：参数改为 PlaybookRecommenderInterface，可注入测试替身实现进行单元测试
 func (e *SalesEngine) SetPlaybook(ctx context.Context, p PlaybookRecommenderInterface) {
 	e.playbook = p
 }
 
-// RecommendPlaybook 推荐话术（销售辅助模式专用入口）
-// 商业产品级场景：销售收到客户消息后，点"获取建议"按钮调用
-//   - industry: 推断或由前端传入（从客户档案/产品配置获取）
-//   - productID: 产品ID
-//   - stage: 客户当前旅程阶段
-//   - intent: 当前意图（用于推断异议类型）
-//
-// 返回 3-5 条按成功率排序的话术建议
 func (e *SalesEngine) RecommendPlaybook(ctx context.Context, industry Industry, productID string, stage JourneyStage, intent string) []*PlaybookEntry {
 	if e.playbook == nil {
 		return nil
@@ -76,10 +62,18 @@ func (e *SalesEngine) generateCandidate(
 	script *ScriptTemplate,
 	customer *model.Customer,
 ) (string, *llm.DispatchResult, []model.RichCard, error) {
+	pureChitchat := salesMessageIsPureChitchat(req.UserMessage, intent)
+	if pureChitchat {
+		req = salesRequestWithChitchatPolicy(req)
+		sop = nil
+		script = nil
+		ragChunks = nil
+		stage = ""
+	}
 
 	targetLang := e.resolveTargetLang(ctx, req.UserMessage)
 
-	if e.layerRouter != nil {
+	if !pureChitchat && e.layerRouter != nil {
 		decision := e.layerRouter.Route(ctx, &RouteRequest{
 			SessionID:   req.SessionID,
 			CustomerID:  req.CustomerID,
@@ -109,25 +103,19 @@ func (e *SalesEngine) generateCandidate(
 		scenario = llm.ScenarioFriendlyChat
 	}
 
-	if e.toolExecutor != nil {
+	if !pureChitchat && e.toolExecutor != nil {
 		availableTools := e.toolExecutor.ListTools(ctx)
 		if len(availableTools) > 0 {
 			return e.runAgentLoop(ctx, scenario, agentPrompt, req, intent, mem, customer, availableTools, ragChunks)
 		}
 	}
 
-	// ⚠️ system prompt 必须经 plainDispatchSystemPrompt 拼接：本分支是
-	// toolExecutor 未装配（或未注册工具）时的直连路径，原先只传 persona，
-	// 导致 recallRAG 召回的知识库内容被丢弃（COH-01，见该函数注释与回归用例
-	// TestE2E_WebChat_VisitorAsk_AIReplyWithRAG）。
 	systemPrompt := e.plainDispatchSystemPrompt(ctx, req, targetLang, ragChunks)
 	result, err := e.dispatcher.Dispatch(ctx, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt))
 	if err != nil {
 		return "", nil, nil, err
 	}
 	reply := strings.TrimSpace(result.Content)
-	// 空 LLM 回复（finish_reason=length 截断/模型异常）不降级的话用户会收到空消息，
-	// 且空串会被 dispatcher 按 CacheKey 缓存 1 小时，同 prompt 持续命中空回复
 	if reply == "" {
 		reply = e.emptyReplyFallback()
 	}

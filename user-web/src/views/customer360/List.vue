@@ -207,8 +207,6 @@
           name="behavior"
         >
           <el-card>
-            <!-- 空态：后端 message_history 为空时，时间线什么都不渲染，
-                 留下一张空白卡片像是页面没加载完。 -->
             <el-empty
               v-if="!behaviors.length"
               description="暂无行为记录"
@@ -260,7 +258,7 @@
             <el-tag
               v-for="tag in current.tags"
               :key="tag"
-              closable
+              :closable="current.manualTags.includes(tag)"
               style="margin: 5px"
               @close="removeTag(tag)"
             >
@@ -699,6 +697,7 @@ const followupRecordRequestVersion = ref(0)
 const pageSize = ref(20)
 
 let listRequestVersion = 0
+let customerSelectionVersion = 0
 
 const loadCustomers = async () => {
   const requestVersion = ++listRequestVersion
@@ -748,10 +747,15 @@ watch(filters, () => {
   else loadCustomers()
 }, { deep: true, flush: 'sync' })
 watch(currentPage, loadCustomers, { flush: 'sync' })
-onBeforeUnmount(() => { listRequestVersion += 1 })
+onBeforeUnmount(() => {
+  listRequestVersion += 1
+  customerSelectionVersion += 1
+})
 
 const toCustomerModel = (raw, fallbackId) => {
   const b = raw?.basic_info || {}
+  const profileTags = Array.isArray(raw?.user_profile?.tags) ? raw.user_profile.tags : []
+  const manualTags = Array.isArray(raw?.tags) ? raw.tags : []
   return {
     id: b.user_id || fallbackId,
     name: b.user_name || b.user_id || fallbackId,
@@ -769,12 +773,14 @@ const toCustomerModel = (raw, fallbackId) => {
     createdAt: b.first_seen_at || '',
     lastActive: b.last_seen_at || '',
     status: 'active',
-    tags: raw?.tags || []
+    profileTags,
+    manualTags,
+    tags: [...new Set([...profileTags, ...manualTags])]
   }
 };
 
 const selectCustomer = async (row) => {
-  // 竞态守卫：快速连点客户行时，先点客户的慢响应不得覆盖后点客户的面板
+  const selectionVersion = ++customerSelectionVersion
   selectingId.value = row.id
   orderRequestVersion.value += 1
   followupRecordRequestVersion.value += 1
@@ -787,14 +793,12 @@ const selectCustomer = async (row) => {
   followupRecords.value = []
   followupRecordsLoading.value = false
   try {
-    // 详情接口只返回 basic + tags（message_history 恒为空数组），
-    // 行为轨迹要事件流水、沟通记录要消息流水，必须各自单独拉。
     const [raw, eventsRes, messagesRes] = await Promise.allSettled([
       getCustomerDetail(row.id),
       getCustomerEvents(row.id, { limit: 50 }),
       getCustomerMessages(row.id, { limit: 50 })
     ])
-    if (selectingId.value !== row.id) return
+    if (selectionVersion !== customerSelectionVersion || selectingId.value !== row.id) return
     const detail = eventsRes.status === 'fulfilled' ? eventsRes.value : null
     const msgs = messagesRes.status === 'fulfilled' ? messagesRes.value : null
     if (raw.status !== 'fulfilled' || !raw.value) {
@@ -809,7 +813,6 @@ const selectCustomer = async (row) => {
     }
     current.value = toCustomerModel(raw.value, row.id)
     companyRelations.value = Array.isArray(raw.value?.company_relations) ? raw.value.company_relations : []
-    // 行为轨迹：customer_events 事件流水（event_type / event_source / event_data）
     const events = toList(detail?.events)
     behaviors.value = events.map((ev) => ({
       time: fmtTime(ev.occurred_at || ev.created_at),
@@ -817,7 +820,6 @@ const selectCustomer = async (row) => {
       action: ev.event_type || '-',
       detail: [ev.event_source, ev.event_data].filter(Boolean).join(' · ')
     }))
-    // 沟通记录：消息流水（sender_type=user 为「客户」，其余为「我方」）
     const messages = toList(msgs?.message_history)
     communications.value = messages.map((m) => ({
       time: fmtTime(m.created_at),
@@ -930,7 +932,6 @@ const submitContact = async () => {
     ElMessage.warning(i18n.global.t('请输入消息内容'))
     return
   }
-  // 提交锁：createSession+sendMessage 两串行请求期间双击会创建重复会话/消息
   if (submittingContact.value) return
   submittingContact.value = true
   try {
@@ -952,22 +953,56 @@ const submitContact = async () => {
   }
 }
 
+const isCurrentCustomerSelection = (customerId, selectionVersion) =>
+  selectionVersion === customerSelectionVersion && current.value?.id === customerId
+
+const pendingTagMutations = new Map()
+
+const queueTagMutation = async (customerId, mutation) => {
+  const previous = pendingTagMutations.get(customerId) || Promise.resolve()
+  const operation = previous.catch(() => {}).then(mutation)
+  pendingTagMutations.set(customerId, operation)
+  try {
+    return await operation
+  } finally {
+    if (pendingTagMutations.get(customerId) === operation) pendingTagMutations.delete(customerId)
+  }
+}
+
+const applyManualTagResponse = (customerId, selectionVersion, response) => {
+  if (!isCurrentCustomerSelection(customerId, selectionVersion) || !Array.isArray(response?.tags)) return false
+  current.value.manualTags = [...response.tags]
+  current.value.tags = [...new Set([...current.value.profileTags, ...current.value.manualTags])]
+  return true
+}
+
 const addTag = async () => {
+  const customerId = current.value?.id
+  const selectionVersion = customerSelectionVersion
+  if (!customerId) return
   try {
     const { value } = await ElMessageBox.prompt('请输入标签名', '添加标签', { confirmButtonText: '添加' })
-    if (value) {
-      await addCustomerTag(current.value.id, value)
+    const tagName = value?.trim()
+    if (!tagName || !isCurrentCustomerSelection(customerId, selectionVersion)) return
+    await queueTagMutation(customerId, async () => {
+      const response = await addCustomerTag(customerId, tagName)
+      if (!applyManualTagResponse(customerId, selectionVersion, response)) return
       ElMessage.success(i18n.global.t('标签已添加'))
-      if (!current.value.tags) current.value.tags = []
-      current.value.tags.push(value)
-    }
+    })
   } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
 }
 
 const removeTag = async (tag) => {
-  await removeCustomerTag(current.value.id, tag)
-  current.value.tags = current.value.tags.filter((t) => t !== tag)
-  ElMessage.success(i18n.global.t('标签已删除'))
+  const customerId = current.value?.id
+  const selectionVersion = customerSelectionVersion
+  if (!customerId) return
+  try {
+    await queueTagMutation(customerId, async () => {
+      const response = await removeCustomerTag(customerId, tag)
+      if (!applyManualTagResponse(customerId, selectionVersion, response)) return
+      ElMessage.success(i18n.global.t('标签已删除'))
+    })
+  } catch (e) { console.warn('[request] 后台调用失败(已忽略):', e) }
 }
 
 onMounted(async () => {

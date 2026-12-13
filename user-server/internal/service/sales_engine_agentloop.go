@@ -25,8 +25,6 @@ import (
 	"strings"
 )
 
-// SetAgentLoopMaxIterations 注入 Agent Loop 最大迭代次数
-// 由 main.go 启动时调用；≤0 时保持默认 5
 func SetAgentLoopMaxIterations(n int) {
 	if n <= 0 {
 		return
@@ -34,7 +32,6 @@ func SetAgentLoopMaxIterations(n int) {
 	agentLoopMaxIterations = n
 }
 
-// SetAgentLoopMaxTools 注入 Agent Loop 工具数量上限
 func SetAgentLoopMaxTools(n int) {
 	if n <= 0 {
 		return
@@ -42,9 +39,6 @@ func SetAgentLoopMaxTools(n int) {
 	agentLoopMaxTools = n
 }
 
-// SetAgentLoopTimeout 注入 Agent Loop 总超时（秒）
-// 由 main.go 启动时调用：service.SetAgentLoopTimeout(cfg.Inference.LLM.TimeoutSeconds)
-// ≤0 时保持默认 180s
 func SetAgentLoopTimeout(seconds int) {
 	if seconds <= 0 {
 		return
@@ -69,9 +63,6 @@ func (e *SalesEngine) runAgentLoop(
 	agentIDStr := fmt.Sprintf("%d", agentIDFromCtx(req))
 	allowed := agentContextToolNames(req)
 
-	// 模块闸（FR-5.6，派发时刻过滤）：按**请求 ctx** 逐工具裁剪会话工具清单。
-	// 只裁 toolModuleKey 里映射过的工具（browser_* / reach.wecom.send），
-	// 其余照常展示；DB 抖动 fail-open 照常展示 —— 见 module_runtime_filter.go。
 	availableTools = FilterToolsByModule(ctx, availableTools)
 
 	if len(allowed) > 0 && e.permissionChecker != nil {
@@ -80,21 +71,12 @@ func (e *SalesEngine) runAgentLoop(
 
 	maxTools, maxIter, disabledTools := resolveAgentSettings(ctx)
 
-	// 租户级工具停用：on 模式的共享注册表不能在装配期剔除（那会波及所有租户），
-	// 只能在每次派发时按请求租户的 agent.settings 裁剪。
 	availableTools = filterDisabledTools(availableTools, disabledTools)
 
 	availableTools = filterToolsForScenario(scenario, availableTools)
 
-	// TB-03 意图→工具调用流绑定层：命中绑定 → 绑定工具晋升到清单前部
-	//（stable 前置保证过 maxTools 截断）+ 系统提示注入"按链优先调用"指引。
-	// 未命中/禁用/查询错误一律零变化；LLM 仍自主决策，绑定只是软引导。
-	// TB-08 槽位门：required 槽位缺失 → 严格模式本轮强制 0 工具调用
-	//（ToolChoice=none）+ 追问指引注入；集齐后恢复按链调用。
 	chainFlowHint := ""
 	slotGateNone := false
-	// TB-11 刀2：命中绑定即登记链级观测上下文，loop 出口一次写
-	// 链内工具命中/跳过 diff（defer 覆盖全部出口，含槽位门 0 工具调用轮）。
 	var routeChainName string
 	var routeBoundTools []string
 	var routeCalls []agentLoopToolCallOutcome
@@ -110,7 +92,6 @@ func (e *SalesEngine) runAgentLoop(
 			}()
 			missing := missingRequiredSlots(spec, intent, req)
 			if len(missing) > 0 {
-				// 严格模式：本轮不调工具，先向客户追问缺失槽位（Rasa 式追问循环的轻量形态）。
 				slotGateNone = true
 				chainFlowHint = renderSlotAskHint(missing)
 			} else {
@@ -138,8 +119,6 @@ func (e *SalesEngine) runAgentLoop(
 	}
 	if len(toolDefs) == 0 {
 
-		// 工具被过滤为空（scenario 限定类别后无可用工具）→ 退回直连 dispatch。
-		// system prompt 必须经 plainDispatchSystemPrompt 拼接，否则知识库召回被丢弃。
 		systemPrompt := e.plainDispatchSystemPrompt(ctx, req, targetLang, ragChunks)
 		result, err := e.dispatcher.Dispatch(ctx, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt))
 		if err != nil {
@@ -167,7 +146,6 @@ func (e *SalesEngine) runAgentLoop(
 
 	historyMsgs := salesGenerateHistoryMessages(req.ContextView)
 	if len(historyMsgs) == 0 && e.sessionMsgRepo != nil && req.SessionID != "" {
-		// 无统一上下文时保留既有 SessionMessage 回退，避免升级期丢失历史。
 		if hist, herr := e.sessionMsgRepo.ListRecentDescBySessionID(ctx, req.SessionID, agentLoopHistoryMaxCandidates()); herr == nil {
 			hist = excludeSystemHistoryNotices(hist)
 			if len(hist) > 0 && hist[0].Content == req.UserMessage {
@@ -282,6 +260,7 @@ func (e *SalesEngine) runAgentLoop(
 		sessionRef, idem := salesGenerateDispatchCallContext(req, fmt.Sprintf("agentloop-%d", iter))
 		result, err := e.dispatcher.Dispatch(iterCtx, llm.DispatchRequest{
 			Scenario:              scenario,
+			Model:                 salesGenerateAgentModel(req),
 			Prompt:                prompt,
 			SystemPrompt:          e.personaWithLang(ctx, req.Config.Persona, targetLang),
 			MaxTokens:             curMaxTokens,
@@ -298,8 +277,6 @@ func (e *SalesEngine) runAgentLoop(
 
 			if iterCtx.Err() == context.DeadlineExceeded && agentLoopCtx.Err() == nil {
 				perIterTimeouts++
-				// 每轮 60s 挂起的 provider 若不限次，3×60s 全烧在超时上才被
-				// wall-clock 拦停，用户侧单条消息首响应延迟 3 分钟。限 1 次重试。
 				if perIterTimeouts <= 1 {
 					logger.Warnf("[AgentLoop] iter=%d per-iter timeout (budget=%s), retry once", iter, agentLoopMaxPerIterTimeout)
 					continue
@@ -392,7 +369,6 @@ func (e *SalesEngine) runAgentLoop(
 		}
 		totalToolCalls += len(toolResults)
 
-		// TB-11 刀2：记录本轮工具调用结果序列（loop 出口写 diff 埋点用）。
 		for i, tr := range toolResults {
 			name := ""
 			if i < len(result.ToolCalls) {
@@ -453,21 +429,11 @@ func (e *SalesEngine) runAgentLoop(
 	return "", nil, nil, exhaustedErr
 }
 
-// agentLoopToolCallOutcome 链内一次工具调用结果（TB-11 diff 埋点最小面）。
 type agentLoopToolCallOutcome struct {
 	name    string
 	success bool
 }
 
-// writeIntentRouteDiff TB-11 刀2：loop 出口一次写链内工具命中/跳过 diff。
-//
-// 口径（冻结 2026-11-10）：
-//   - chainName 为空（未命中绑定）不写；
-//   - 链级行 chain_name=IntentCode 且 tool_name 为空串：本轮有任一调用命中绑定工具
-//     → chain_hits+1，否则（含 slotGateNone 0 工具调用轮）chain_misses+1；
-//   - 工具级按实际调用序列：命中绑定工具 tool_hits+1、未命中 tool_skips+1；
-//     tool_calls 累加调用总数，tool_success/tool_fail 按 AgentToolResult.Success 分流；
-//   - DB 失败 fail-open：仅 logger，不阻断客户回复。
 func (e *SalesEngine) writeIntentRouteDiff(ctx context.Context, intentType, chainName string, boundTools []string, calls []agentLoopToolCallOutcome) {
 	if e.intentRouteDaily == nil || chainName == "" {
 		return
@@ -506,7 +472,6 @@ func (e *SalesEngine) writeIntentRouteDiff(ctx context.Context, intentType, chai
 	}
 }
 
-// slotToolChoice TB-08 槽位门：缺失追问轮强制 none（保证 0 工具调用），否则 auto。
 func slotToolChoice(gateNone bool) string {
 	if gateNone {
 		return "none"
@@ -514,13 +479,8 @@ func slotToolChoice(gateNone bool) string {
 	return "auto"
 }
 
-// agentLoopToolResultMaxChars 单个工具结果回填 LLM 的字符上限（TB-12 结果摘要化）：
-// 长结果（大轨迹列表/大 JSON）顶爆上下文会把后续轮次全部挤废；完整结果已在
-// 审计/工具层留痕，这里只保证"最新节点事实在前"（列表型结果天然 newest-first）。
 const agentLoopToolResultMaxChars = 6000
 
-// truncateToolResultForLLM 回填前截断：超限时保留头部（newest-first 语义）+截断标记。
-// 按 rune 边界截断（中文不撕裂）；空名/短结果原样返回。
 func truncateToolResultForLLM(toolName, content string) string {
 	if len(content) <= agentLoopToolResultMaxChars {
 		return content
@@ -533,8 +493,6 @@ func truncateToolResultForLLM(toolName, content string) string {
 	return head + "\n...[结果过长已截断（完整结果在审计留痕），如需更多请缩小查询范围]"
 }
 
-// missingRequiredSlots required 槽位判定：SourceVar=entity.<key> 从 intent.Entities 取，
-// customer_id/session_id/content 从请求取。返回缺失项（保序）。
 func missingRequiredSlots(spec *agent_runtime.IntentChainSpec, intent *dto.RecognizeResult, req *dto.SalesRequest) []agent_runtime.IntentChainSlot {
 	missing := make([]agent_runtime.IntentChainSlot, 0, 2)
 	for _, sl := range spec.Slots {
@@ -576,7 +534,6 @@ func slotValueOf(sourceVar string, intent *dto.RecognizeResult, req *dto.SalesRe
 	return "", false
 }
 
-// renderSlotAskHint 缺失槽位追问指引（严格模式）。
 func renderSlotAskHint(missing []agent_runtime.IntentChainSlot) string {
 	if len(missing) == 0 {
 		return ""
@@ -590,26 +547,10 @@ func renderSlotAskHint(missing []agent_runtime.IntentChainSlot) string {
 	return sb.String()
 }
 
-// 兜底文案必须给出一条真能走通出路：
-//   - 「转人工」是 MatchTransferKeywords/MatchExplicitKeywords 认识的词（客户照做即触发 veto 转人工）；
-//     裸「人工」不在关键词表里，写它就是让客户照做一个不会产生任何效果的指令。
-//   - 「无法处理」「请稍后再试」两串是 TestEmptyReplyFallback 与 scripts/simulate
-//     （simulate.py 的降级判定、ai_quality.py 的 DEGRADED_MARKERS）共同的识别锚，删掉任一
-//     会把真实降级回复读成正常应答。
 func (e *SalesEngine) emptyReplyFallback() string {
 	return "抱歉，我暂时无法处理您的请求，请稍后再试，或回复「转人工」由人工客服为您服务。"
 }
 
-// renderRAGReferenceBlock 渲染【知识库参考】区块。
-//
-// ⚠️ 所有「把 ragChunks 交给 LLM」的路径必须共用本函数：agent loop 的
-// buildAgentSystemPrompt，以及两条非 agent 的兜底 dispatch（见
-// (*SalesEngine).plainDispatchSystemPrompt）。
-//
-// 缺陷：本区块原先只拼在 agent loop 路径，
-// 另两条路径的 SystemPrompt 只传 persona，于是 recallRAG 召回的知识库内容被**静默丢弃** ——
-// 向量检索、计费、ContextBudget 裁剪、写入 resp.RAGChunks 全都正常发生，
-// 唯独 LLM 看不到，回答退化为无知识库兜底。表现为 E2E 断言「AI 回复未引用 RAG 知识库」。
 func renderRAGReferenceBlock(ragChunks []RAGChunk) string {
 	if len(ragChunks) == 0 {
 		return ""
@@ -622,13 +563,6 @@ func renderRAGReferenceBlock(ragChunks []RAGChunk) string {
 	return sb.String()
 }
 
-// plainDispatchSystemPrompt 非 agent loop 路径的 system prompt。
-//
-// 两条路径会走到这里：
-//  1. generateCandidate 中 toolExecutor 未装配（或未注册任何工具）时的直连 dispatch；
-//  2. runAgentLoop 中工具被 filterToolsForScenario / limitToolsForAgent 过滤为空时的兜底 dispatch。
-//
-// 两者都必须带上知识库参考，否则召回结果被丢弃（见 renderRAGReferenceBlock 注释）。
 func (e *SalesEngine) plainDispatchSystemPrompt(ctx context.Context, req *SalesRequest, targetLang string, ragChunks []RAGChunk) string {
 	return e.personaWithLang(ctx, req.Config.Persona, targetLang) + renderRAGReferenceBlock(ragChunks) + channelCardPrompt(req.Platform) + compactReplyPolicy
 }
@@ -690,7 +624,6 @@ func agentContextToolNames(req *SalesRequest) []string {
 	return req.AgentContext.Tools
 }
 
-// filterDisabledTools 按租户 agent.settings.disabled_tools 裁剪本次派发的工具清单。
 func filterDisabledTools(defs []AgentToolDef, disabled []string) []AgentToolDef {
 	if len(disabled) == 0 {
 		return defs
@@ -863,8 +796,6 @@ func (e *SalesEngine) buildPrompt(
 		if name != "" {
 			sb.WriteString(fmt.Sprintf("【客户昵称】: %s\n", name))
 		}
-		// TB-13：完整手机号不进 prompt（服务端身份解析承担工具侧身份供给），
-		// 只露脱敏形态供模型理解会话主体。
 		if masked := maskPhoneForPrompt(customer.Phone); masked != "" {
 			sb.WriteString(fmt.Sprintf("【客户手机】: %s\n", masked))
 		}
@@ -881,15 +812,6 @@ func (e *SalesEngine) buildPrompt(
 	if stage != "" && stage != "default" {
 		sb.WriteString(fmt.Sprintf("【客户阶段】: %s\n", stage))
 	}
-
-	// RAG chunks 统一走 system message 注入（renderRAGReferenceBlock），
-	// 这里不再重复，避免占双倍 token（ContextBudget 统一管理）。
-	//
-	// ⚠️ 原文写的是「已在 buildAgentSystemPrompt 里拼一次」，但那只覆盖 agent loop 分支，
-	// 据此判断"其余路径也不需要拼"正是 COH-01 的成因。现在的口径是：
-	// **每条把 ragChunks 交给 LLM 的路径都经 renderRAGReferenceBlock 注入**，
-	// 因此 user prompt 侧确实不需要再拼。新增 dispatch 路径时请勿打破该不变式。
-	// 留 ragChunks 参数以便未来做按需注入
 
 	if script != nil {
 		sb.WriteString(fmt.Sprintf("\n【话术参考】: %s\n", truncate(script.Content, 150)))
@@ -945,25 +867,16 @@ const agentLoopHistoryTokenBudget = 4096
 
 const agentLoopHistoryOutputReservePct = 30
 
-// defaultAgentLoopHistoryMaxCandidates 历史注入候选条数上限的代码兜底值，与参数中心
-// `misc.agentloop_history_max_candidates` 的 DefaultValue 一致。
 const defaultAgentLoopHistoryMaxCandidates = 200
 
-// agentLoopHistoryMaxCandidatesProvider 由装配层注入；未注入时回落默认值。
 var agentLoopHistoryMaxCandidatesProvider = func() int { return defaultAgentLoopHistoryMaxCandidates }
 
-// SetAgentLoopHistoryMaxCandidatesProvider 注入读取函数（装配层调用；测试可注入桩）。nil 视为不注入。
 func SetAgentLoopHistoryMaxCandidatesProvider(fn func() int) {
 	if fn != nil {
 		agentLoopHistoryMaxCandidatesProvider = fn
 	}
 }
 
-// agentLoopHistoryMaxCandidates 取当前上限（非正数一律回落默认值）。
-//
-// 它是"喂给模型的历史最多取几条"，不是"截断成多少字"——真正决定 token 预算的是
-// 上面的 agentLoopHistoryTokenBudget。所以这个数调大不会直接撑爆上下文，
-// 但会让每轮多付一次 DB 往返与向量化前的文本拼装成本。
 func agentLoopHistoryMaxCandidates() int {
 	if n := agentLoopHistoryMaxCandidatesProvider(); n > 0 {
 		return n
@@ -973,11 +886,6 @@ func agentLoopHistoryMaxCandidates() int {
 
 const historyMsgTokenOverhead = 6
 
-// excludeSystemHistoryNotices 剔除发给坐席/用户的系统通知（sender_type=system）。
-//
-// 历史注入把「非 ai/agent」一律当客户话头喂给模型，于是「【系统】AI 连续回复已达上限
-// (10 次)，转人工跟进」这类内部通知会被模型当成客户说的话接着推理，甚至把推理过程
-// 当回复原样投递给客户（message_hub id=432 实测）。通知只服务于会话记录与坐席视图。
 func excludeSystemHistoryNotices(hist []model.SessionMessage) []model.SessionMessage {
 	out := hist[:0]
 	for _, m := range hist {

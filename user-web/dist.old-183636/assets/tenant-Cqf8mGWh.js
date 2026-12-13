@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";var t={getInfo(){return e.get(`/api/tenant/info`)},isMultiTenant(){return e.get(`/api/public/config`,void 0,{_silent:!0}).then(e=>!!(e?.data??e)?.tenant_mode).catch(()=>!1)}};export{t};

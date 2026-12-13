@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";var t={getInfo(t){return e.get(`/api/system/info`,t)},getConfig(){return e.get(`/api/system/config`)},saveConfig(t){return e.post(`/api/system/config`,t)}};export{t};

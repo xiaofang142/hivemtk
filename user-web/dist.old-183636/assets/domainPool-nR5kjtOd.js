@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";var t={getList:t=>e.get(`/api/domain-pool`,t),create:t=>e.post(`/api/domain-pool`,t),update:t=>e.put(`/api/domain-pool/${t.id}`,t),delete:t=>e.delete(`/api/domain-pool/${t}`),checkDomain:t=>e.post(`/api/domain-pool/${t}/check`,{}),checkAllDomains:()=>e.post(`/api/domain-pool/check-all`,{})};export{t};

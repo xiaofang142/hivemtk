@@ -645,6 +645,7 @@ const accounts = ref([])
 const autoReplyAgents = ref([])
 const leadMiningAgents = ref([])
 const profileAgents = ref([])
+const replyAgentTypes = new Set(['sales', 'customer_service', 'hybrid'])
 const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
 
@@ -653,7 +654,6 @@ const employeeOptions = computed(() => employees.value.map((u) => ({
   label: `${u.real_name || u.username || '员工'}（#${u.id}）`
 })))
 
-// mergeOwnerUserIDs 保留选择的员工，同时保留历史手填的非员工 ID（只读回显不丢数据）。
 function mergeOwnerUserIDs(selected) {
   const out = []
   const seen = new Set()
@@ -829,6 +829,15 @@ async function onSave() {
     ElMessage.warning(t('channels.senderNameMarkRequired'))
     return
   }
+  const agentBindings = [
+    { enabled: form.autoReplyOn, agentId: form.auto_reply_agent_id, options: autoReplyAgents.value },
+    { enabled: form.leadMiningOn, agentId: form.lead_mining_agent_id, options: leadMiningAgents.value },
+    { enabled: form.profileAgentOn, agentId: form.customer_profile_agent_id, options: profileAgents.value }
+  ]
+  if (agentBindings.some(({ enabled, agentId, options }) => enabled && agentId != null && !options.some(agent => String(agent.id) === String(agentId)))) {
+    ElMessage.warning(t('请选择智能体'))
+    return
+  }
   saving.value = true
   const payload = {
     ...messagePolicyFrom(form),
@@ -930,11 +939,11 @@ onMounted(async () => {
   loadEmployees()
   try {
     const agents = await listAgents({})
-    autoReplyAgents.value = (agents?.list || agents || []).filter((a) => a.agent_type !== 'lead_mining')
+    autoReplyAgents.value = (agents?.list || agents || []).filter((agent) => replyAgentTypes.has(agent.agent_type))
     const lm = await channelAccountApi.listLeadMiningAgents()
-    leadMiningAgents.value = lm?.list || lm || []
+    leadMiningAgents.value = (lm?.list || lm || []).filter((agent) => agent.agent_type === 'lead_mining')
     const cp = await customerProfileAgentApi.listAgents({})
-    profileAgents.value = cp?.list || cp || []
+    profileAgents.value = (cp?.list || cp || []).filter((agent) => agent.agent_type === 'customer_profile')
   } catch {
     return
   }

@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";function t(){return e.get(`/api/system/stats`)}function n(){return e.get(`/api/monitor/health`)}function r(){return e.get(`/api/monitor/node-health`)}function i(t=20){return e.get(`/api/monitor/anomalies`,{limit:t})}function a(){return e.get(`/api/ai/sales-cockpit`)}export{t as a,a as i,n,i as r,r as t};

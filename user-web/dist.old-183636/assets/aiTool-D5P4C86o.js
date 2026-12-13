@@ -1,0 +1,1 @@
+import{a as e}from"./request-BBNTbfC1.js";function t(t){return e.get(`/api/ai-tools`,t)}function n(t,n){return e.put(`/api/ai-tools/${t}/status`,{is_enabled:n})}function r(t,n,r,i){return e.post(`/api/ai-tools/${t}/accounts`,{account_type:n,account_id:r,is_primary:i})}export{t as n,n as r,r as t};

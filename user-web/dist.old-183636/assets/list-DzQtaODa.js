@@ -1,0 +1,1 @@
+function e(e){return Array.isArray(e)?e:e&&typeof e==`object`?Array.isArray(e.list)?e.list:Array.isArray(e.items)?e.items:Array.isArray(e.stages)?e.stages:Array.isArray(e.data)?e.data:[]:[]}export{e as t};

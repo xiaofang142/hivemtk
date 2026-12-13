@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/model"
@@ -56,4 +57,41 @@ func leadCycleSameMessage(left, right model.MessageHub) bool {
 	return left.MsgID == right.MsgID && left.Content == right.Content && left.SenderID == right.SenderID &&
 		left.SenderName == right.SenderName && left.ConversationID == right.ConversationID && left.GroupID == right.GroupID &&
 		left.Direction == right.Direction && left.IsAIReply == right.IsAIReply && left.Visibility == right.Visibility
+}
+
+func leadCycleSubject(result leadCycleResult) *model.MessageHub {
+	judgement := result.Judgement
+	if judgement == nil || !judgement.IsLead {
+		return &result.Hub
+	}
+	if len(judgement.EvidenceMsgIDs) == 0 {
+		if !result.Hub.IsGroup || judgement.ScoreRubricVersion == "" {
+			return &result.Hub
+		}
+		return nil
+	}
+	if result.Context == nil || result.Context.Evidence == nil {
+		return nil
+	}
+	var subject *model.MessageHub
+	for _, reference := range judgement.EvidenceMsgIDs {
+		var cited *model.MessageHub
+		for index := range result.Context.Evidence.Messages {
+			message := &result.Context.Evidence.Messages[index]
+			if reference != "hub:"+strconv.FormatUint(uint64(message.ID), 10) && reference != message.MsgID {
+				continue
+			}
+			if cited != nil || message.Direction != "inbound" || message.IsAIReply || strings.TrimSpace(message.SenderID) == "" {
+				return nil
+			}
+			cited = message
+		}
+		if cited == nil || (subject != nil && subject.SenderID != cited.SenderID) {
+			return nil
+		}
+		if subject == nil || cited.ID > subject.ID {
+			subject = cited
+		}
+	}
+	return subject
 }

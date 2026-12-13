@@ -1,0 +1,1 @@
+var e=[{path:`/wecomAccount/list`,name:`WecomAccountListLegacy`,redirect:`/channels/accounts`,meta:{title:`渠道账号`,group:`channel`,requiresAuth:!0}},{path:`/wecomAccount/data`,name:`WecomAccountDataLegacy`,redirect:`/channels/accounts`,meta:{title:`渠道账号`,group:`channel`,requiresAuth:!0}}];export{e as default};

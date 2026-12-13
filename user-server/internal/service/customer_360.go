@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 
 	"hivemtk-user/internal/pkg/utils/logger"
 	_type "hivemtk-user/internal/pkg/utils/type"
@@ -21,14 +22,30 @@ import (
 	"gorm.io/gorm"
 )
 
+type customer360SessionReader interface {
+	GetByUserID(context.Context, string) ([]*model.CustomerSession, error)
+	GetByOneID(context.Context, string) ([]*model.CustomerSession, error)
+	ListCustomerPage(context.Context, int, int, string, *uint) ([]*model.CustomerSession, int64, error)
+	ListByOneIDsBatch(context.Context, []string) (map[string][]*model.CustomerSession, error)
+	ListByUserIDsBatch(context.Context, []string) (map[string][]*model.CustomerSession, error)
+}
+
+type customer360PermissionReader interface {
+	Resolve(context.Context, uint) (CustomerDataScope, error)
+	ListScoped(context.Context, CustomerDataScope, repository.CustomerScopeFilter) ([]*model.Customer, int64, error)
+}
+
+var errCustomer360TenantRequired = errors.New("客户查询缺少租户上下文")
+
 type Customer360Service struct {
-	sessionRepo  *repository.CustomerSessionRepository
+	sessionRepo  customer360SessionReader
 	messageRepo  *repository.SessionMessageRepository
 	clueRepo     repository.ClueRepository
 	orderRepo    repository.OrderRepository
 	customerRepo repository.CustomerRepository
 	eventRepo    repository.CustomerEventRepository
 	companyRepo  repository.CompanyRepository
+	permission   customer360PermissionReader
 
 	tagRepo     repository.CustomerTagAssignmentRepository
 	insightRepo repository.CustomerProfileInsightRepository
@@ -36,9 +53,6 @@ type Customer360Service struct {
 	aiTagger    *AITagger
 }
 
-// NewCustomer360Service 构造客户 360 服务。
-// db 用于线索仓储（本实体链路要求显式注入）；其余仓储仍走各自域既有的构造口。
-// companyRepo 可选，不传则内部创建默认 CompanyRepository。
 func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...repository.CompanyRepository) *Customer360Service {
 	var cr repository.CompanyRepository
 	if len(companyRepo) > 0 && companyRepo[0] != nil {
@@ -54,6 +68,7 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 		customerRepo: repository.NewCustomerRepository(),
 		eventRepo:    repository.NewCustomerEventRepository(),
 		companyRepo:  cr,
+		permission:   NewCustomerPermissionService(),
 		tagRepo:      repository.NewCustomerTagAssignmentRepository(),
 		insightRepo:  repository.NewCustomerProfileInsightRepository(),
 		rfmRepo:      repository.NewCustomerRFMRepository(),
@@ -90,6 +105,7 @@ type CustomerBasicInfo struct {
 	LastSeenAt           string `json:"last_seen_at"`
 	SourcePlatform       string `json:"source_platform"`
 	CompanyID            *int64 `json:"company_id,omitempty"`
+	Industry             string `json:"industry,omitempty"`
 	SourceAccountID      string `json:"source_account_id,omitempty"`
 	SourceChannel        string `json:"source_channel,omitempty"`
 	SourceConversationID string `json:"source_conversation_id,omitempty"`
@@ -201,6 +217,16 @@ type UserProfile struct {
 }
 
 func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, scope SessionScope) (*Customer360DTO, error) {
+	customer, err := s.customerRecordByKey(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		if err := s.assertCustomerRecordVisible(ctx, customer, scope.UserID); err != nil {
+			return nil, err
+		}
+		return s.buildCustomerRecordView(ctx, customer)
+	}
 	dto := &Customer360DTO{}
 
 	userSessions, err := s.sessionRepo.GetByUserID(ctx, userID)
@@ -212,11 +238,6 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 		return nil, ErrCustomerNotFound
 	}
 
-	// 行级隔离（2026-11-15 审计 H-1）：这族接口的寻址键是 sessions.user_id（查询参数
-	// 或 :id 传参），不在 model.dataScopeRoutes 登记表覆盖内（登记表只认 customers.id
-	// 语义的路由参数）。此处按会话域既定口径判可见性：超管全量；其余角色要该客户
-	// 任一会话归属自己或属于未分配池，否则 403——与 customer_session_scope.go 的
-	// sessionVisible 同口径，杜绝「列表看不到、按 id 读得到」的旁路。
 	if err := assertSessionsVisible(userSessions, scope); err != nil {
 		return nil, err
 	}
@@ -257,15 +278,11 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 	}
 
 	dto.UserProfile = s.buildUserProfile(ctx, userSessions, dto.InteractionStats, dto.OrderInfo, customerID)
+	mergeCustomerRecordTags(dto.UserProfile, cust)
 
 	return dto, nil
 }
 
-// assertSessionsVisible 客户域行级隔离判据（纯函数，便于单测）。
-//
-// 口径与 customer_session_scope.go 的 sessionVisible 一致：超管（role 为空/admin）
-// 全量；其余角色要求该客户任一会话归属自己或属于未分配池（agent_id=0）。
-// 全部会话都归属他人 ⇒ ErrCustomerForbidden（controller 映射为 403）。
 func assertSessionsVisible(sessions []*model.CustomerSession, scope SessionScope) error {
 	if !sessionScopeRestricted(scope) {
 		return nil
@@ -278,19 +295,14 @@ func assertSessionsVisible(sessions []*model.CustomerSession, scope SessionScope
 	return ErrCustomerForbidden
 }
 
-// EnsureCustomerVisibleByKey 按任意寻址键断言客户可见性（查询参数族接口用）。
-//
-// /customer-360/* 族的寻址键语义不一（sessions.user_id / customers.id /
-// customers.unified_id 三种都有），这里按同序逐键解析出会话集再判可见性：
-//  1. sessions.user_id 命中 ⇒ 直接用；
-//  2. customers.id 命中 ⇒ 按 one_id 取会话；
-//  3. customers.unified_id 命中 ⇒ 按 one_id 取会话；
-//  4. 全部落空 ⇒ 放行（该键不属于客户域，下游自会 404，不在此处伪造 NotFound）。
-//
-// 2026-11-15 审计 H-1：GetCustomerEvents/GetCustomerOrders/标签读写等
-// query/异构寻址口此前完全不认调用者，任何坐席可用任意 id 读他人客户的事件、
-// 订单与消息史——登记表（middleware.DataScopeGuard）只认路径参数形状，罩不住它们。
 func (s *Customer360Service) EnsureCustomerVisibleByKey(ctx context.Context, idKey string, scope SessionScope) error {
+	customer, err := s.customerRecordByKey(ctx, idKey)
+	if err != nil {
+		return err
+	}
+	if customer != nil {
+		return s.assertCustomerRecordVisible(ctx, customer, scope.UserID)
+	}
 	if !sessionScopeRestricted(scope) {
 		return nil
 	}
@@ -377,6 +389,34 @@ func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, id
 	return nil
 }
 
+func (s *Customer360Service) customerRecordByKey(ctx context.Context, key string) (*model.Customer, error) {
+	if s.customerRepo == nil {
+		return nil, nil
+	}
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return nil, errCustomer360TenantRequired
+	}
+	customer, err := s.customerRepo.GetByID(ctx, key)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return customer, err
+}
+
+func (s *Customer360Service) assertCustomerRecordVisible(ctx context.Context, customer *model.Customer, userID uint) error {
+	if userID == 0 {
+		return ErrCRMCustomerForbidden
+	}
+	scope, err := s.customerPermissions().Resolve(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !(&CustomerPermissionService{}).CanAccess(scope, customer) {
+		return ErrCRMCustomerForbidden
+	}
+	return nil
+}
+
 // resolveSessionsByKey 按 idKey 语义逐键解析会话集（见 EnsureCustomerVisibleByKey）。
 func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
 	sessions, err := s.sessionRepo.GetByUserID(ctx, idKey)
@@ -403,19 +443,10 @@ func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey str
 	return s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
 }
 
-// GetCustomer360ByCustomerID 按客户档案主键 id 获取客户 360° 视图。
-//
-// 前端调用 /api/customer/360/:id 与 /api/customer/:id 时传入的是 customers 表主键 id，
-// 而底层会话表（customer_sessions）与客户档案的关联键是 one_id（= customers.unified_id），
-// 并非会话的 user_id 字段。因此这里先按客户 id 解析出 unified_id，再按 one_id 查会话。
-//
-// 即使该客户当前没有关联会话（customer_sessions.one_id 为空是常见情况），也返回客户基本
-// 档案（姓名/电话/邮箱/OneID 等），不再误报 404。
 func (s *Customer360Service) GetCustomer360ByCustomerID(ctx context.Context, customerID string) (*Customer360DTO, error) {
 	return s.getCustomer360ByCustomerID(ctx, nil, customerID)
 }
 
-// GetCustomer360ByCustomerIDScoped 在读取任何关联数据前检查客户档案的 CRM 权限。
 func (s *Customer360Service) GetCustomer360ByCustomerIDScoped(ctx context.Context, scope CustomerDataScope, customerID string) (*Customer360DTO, error) {
 	return s.getCustomer360ByCustomerID(ctx, &scope, customerID)
 }
@@ -432,11 +463,14 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 		return nil, ErrCustomerNotFound
 	}
 
-	dto := &Customer360DTO{}
-
 	if scope != nil && !(&CustomerPermissionService{}).CanAccess(*scope, cust) {
 		return nil, ErrCRMCustomerForbidden
 	}
+	return s.buildCustomerRecordView(ctx, cust)
+}
+
+func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *model.Customer) (*Customer360DTO, error) {
+	dto := &Customer360DTO{}
 	sessions, err := s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
 	if err != nil {
 		return nil, err
@@ -468,7 +502,10 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 	if len(sessions) == 0 {
 		dto.SessionStats = &SessionStatistics{}
 		dto.InteractionStats = &InteractionStats{}
-		dto.UserProfile = &UserProfile{}
+		dto.SessionHistory = []*SessionHistoryItem{}
+		dto.MessageHistory = []*MessageHistoryItem{}
+		dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, cust.ID)
+		mergeCustomerRecordTags(dto.UserProfile, cust)
 		return dto, nil
 	}
 
@@ -481,6 +518,7 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 	dto.InteractionStats = s.buildInteractionStats(ctx, sessions)
 
 	dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, cust.ID)
+	mergeCustomerRecordTags(dto.UserProfile, cust)
 
 	return dto, nil
 }
@@ -492,6 +530,7 @@ func (s *Customer360Service) buildBasicInfoFromCustomer(cust *model.Customer, se
 		UserPhone:            cust.Phone,
 		UserEmail:            cust.Email,
 		CompanyID:            cust.CompanyID,
+		Industry:             cust.Industry,
 		SourceAccountID:      cust.SourceAccountID,
 		SourceChannel:        cust.SourceChannel,
 		SourceConversationID: cust.SourceConversationID,
@@ -546,6 +585,9 @@ func (s *Customer360Service) applyCustomerSourceToBasicInfo(info *CustomerBasicI
 	}
 	if info.CompanyID == nil && cust.CompanyID != nil {
 		info.CompanyID = cust.CompanyID
+	}
+	if info.Industry == "" {
+		info.Industry = cust.Industry
 	}
 	if info.SourceAccountID == "" {
 		info.SourceAccountID = cust.SourceAccountID
@@ -768,15 +810,6 @@ func (s *Customer360Service) buildClueInfo(ctx context.Context, userID string, u
 	return s.assembleClueInfo(ctx, []string{accountID, userPhone, userEmail})
 }
 
-// clueLevelOf 线索温度等级读取口径（P-9 动态化）。
-//
-// 口径源是 model.Clue.Level 那一列：ClueScoreService 按 clue_score 写回
-// hot(>=70) / warm(40-69) / cold(<40)，空串表示「尚未评分」。
-//
-// 为什么不用 IntentScore 在这里另算一套：评分服务的写回口径已经在库里了，
-// 读侧再算一次会出现「库里 cold、面板 hot」的双口径分叉，而分叉之后没人知道该信谁。
-// 空串兜底 warm 是 model/clue.go 注释里写明的契约，不兜底会让未评分线索在面板上
-// 显示成「冷」，被当成已判定的结论——「没数据」与「数据是冷的」不是一回事。
 func clueLevelOf(c *model.Clue) string {
 	if c == nil {
 		return "warm"
@@ -853,11 +886,6 @@ func (s *Customer360Service) assembleOrderInfo(ctx context.Context, accountIDs [
 	}
 
 	var totalAmount float64
-	// EC-31 / M31：收入/净额事实必须与营销链路解耦。此处 TotalAmount 仍按现状汇总
-	// 所有订单（含 pending/草稿），仅用于客户 360 展示；任何「已成交收入/净交易额」
-	// 统计都必须仅累加 status 为 success/force_success 的已支付订单，并按真实退款事件
-	// 扣减，pending/timeout/closed/草稿订单不得计入收入。待后续按 EC-31 落地时拆分
-	// paidTotalAmount，此处保持兼容不改现有测试口径。
 	lastOrder := userOrders[0]
 	orderItems := make([]*OrderItem, 0, len(userOrders))
 
@@ -954,9 +982,6 @@ func (s *Customer360Service) resolveCustomerForSessions(ctx context.Context, ses
 		}
 	}
 	if phone == "" && email == "" {
-		// 渠道客户（TikTok/TG/WA 等）往往只有平台 user_id，没有手机/邮箱。
-		// CDP 建档用的是稳定 UnifiedID（如 tiktok:buyer-001），这里按 unified_id
-		// 回退关联，否则客户 360 的来源账号/会话/触达时间永远空白。
 		seen := make(map[string]struct{}, 4)
 		for _, key := range []string{userID, oneID, platform + ":" + userID, platform + ":" + oneID} {
 			key = strings.TrimSpace(key)
@@ -1111,7 +1136,6 @@ func preferredTimeLabel(hist map[int]int64) string {
 	return fmt.Sprintf("%02d:00-%02d:00", peakHour, (peakHour+2)%24)
 }
 
-// GetCustomerEvents 按客户主键查询行为事件流水（前端 GET /api/customer-360/events）。
 func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID string, limit int) ([]*model.CustomerEvent, error) {
 	if customerID == "" {
 		return nil, ErrCustomerNotFound
@@ -1126,9 +1150,16 @@ func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID s
 	if len(events) > 0 {
 		return events, nil
 	}
-	// 没有行为事件时无法仅凭事件表判定客户是否存在；这里回查会话，让
-	// 「未知客户」与 /basic、/sessions 保持一致的 404 语义（原来恒回 200 空数组，
-	// 前端无法区分「没埋点」和「用户不存在」）。
+	customer, err := s.customerRecordByKey(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if customer != nil {
+		if events == nil {
+			events = []*model.CustomerEvent{}
+		}
+		return events, nil
+	}
 	sessions, err := s.sessionRepo.GetByUserID(ctx, customerID)
 	if err != nil {
 		return nil, err
@@ -1139,12 +1170,7 @@ func (s *Customer360Service) GetCustomerEvents(ctx context.Context, customerID s
 	return events, nil
 }
 
-// GetCustomerOrders 按客户档案查询订单（前端 GET /api/customer-360/orders）。
-// 订单以会话 account_id 关联：解析出该客户全部会话账户后批量拉取。
 func (s *Customer360Service) GetCustomerOrders(ctx context.Context, customerID string, limit int) ([]*OrderItem, error) {
-	// 前端 /customer-360/orders 传的 user_id 来自 basic_info.user_id，即
-	// customer_sessions.user_id；而 /customer/360/:id 传的是 customers 表主键。
-	// 两套 ID 空间此前只支持后者，导致列表页进来恒 404「客户不存在」。
 	var sessions []*model.CustomerSession
 	cust, err := s.customerRepo.GetByID(ctx, customerID)
 	switch {
@@ -1207,7 +1233,6 @@ func (s *Customer360Service) GetCustomerList(ctx context.Context, page, pageSize
 		return s.assembleCustomerList(ctx, sessions), total, nil
 	}
 
-	// 画像/来源/公司字段依赖聚合；分批扫描候选，先匹配再计数/分页，不能只过滤当前页。
 	matched := make(map[string]*Customer360DTO)
 	const batchSize = 100
 	for candidatePage := 1; ; candidatePage++ {
@@ -1228,18 +1253,23 @@ func (s *Customer360Service) GetCustomerList(ctx context.Context, page, pageSize
 	return result, total, nil
 }
 
-// GetCustomerListScoped 与 /api/customer/360/:id 使用同一套 CRM 账号授权：
-// 管理员/全量 → 全量；受限员工 → 仅授权账号的会话；零授权返回空。
-// 不再沿用“处理人 + 未分配池”的会话工作台口径，避免列表能看到、详情 404。
+func (s *Customer360Service) customerPermissions() customer360PermissionReader {
+	if s.permission != nil {
+		return s.permission
+	}
+	return NewCustomerPermissionService()
+}
+
 func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pageSize int, filters map[string]string, userID uint) (map[string]*Customer360DTO, int64, error) {
-	scope, err := NewCustomerPermissionService().Resolve(ctx, userID)
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return nil, 0, errCustomer360TenantRequired
+	}
+	permission := s.customerPermissions()
+	scope, err := permission.Resolve(ctx, userID)
 	if err != nil {
 		return nil, 0, err
 	}
-	if scope.AllAccounts {
-		return s.GetCustomerList(ctx, page, pageSize, filters, SessionScope{Role: "admin"})
-	}
-	if len(scope.AccountIDs) == 0 {
+	if !scope.AllAccounts && scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
 		return map[string]*Customer360DTO{}, 0, nil
 	}
 	if page < 1 {
@@ -1252,25 +1282,34 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 	}
 	keyword := strings.TrimSpace(filters["keyword"])
 	if !customerFiltersNeedPostFilter(filters) {
-		sessions, total, err := s.sessionRepo.ListCustomerPageByAccounts(ctx, page, pageSize, keyword, scope.AccountIDs)
+		customers, total, err := permission.ListScoped(ctx, scope, repository.CustomerScopeFilter{
+			Page: page, PageSize: pageSize, Keyword: keyword, ExcludeMerged: true,
+		})
 		if err != nil {
 			return nil, 0, err
 		}
-		return s.assembleCustomerList(ctx, sessions), total, nil
+		result, err := s.assembleCustomerRecordList(ctx, customers)
+		return result, total, err
 	}
 	matched := make(map[string]*Customer360DTO)
 	const batchSize = 100
 	for candidatePage := 1; ; candidatePage++ {
-		sessions, total, err := s.sessionRepo.ListCustomerPageByAccounts(ctx, candidatePage, batchSize, keyword, scope.AccountIDs)
+		customers, total, err := permission.ListScoped(ctx, scope, repository.CustomerScopeFilter{
+			Page: candidatePage, PageSize: batchSize, Keyword: keyword, ExcludeMerged: true,
+		})
 		if err != nil {
 			return nil, 0, err
 		}
-		for userID, dto := range s.assembleCustomerList(ctx, sessions) {
+		candidates, err := s.assembleCustomerRecordList(ctx, customers)
+		if err != nil {
+			return nil, 0, err
+		}
+		for customerID, dto := range candidates {
 			if matchesCustomerFilters(dto, filters) {
-				matched[userID] = dto
+				matched[customerID] = dto
 			}
 		}
-		if int64(candidatePage)*batchSize >= total || len(sessions) == 0 {
+		if int64(candidatePage)*batchSize >= total || len(customers) == 0 {
 			break
 		}
 	}
@@ -1278,7 +1317,64 @@ func (s *Customer360Service) GetCustomerListScoped(ctx context.Context, page, pa
 	return result, total, nil
 }
 
-// paginateCustomerResults 与仓储一致按 user_id 排序，total 始终是匹配客户总数。
+func (s *Customer360Service) assembleCustomerRecordList(ctx context.Context, customers []*model.Customer) (map[string]*Customer360DTO, error) {
+	result := make(map[string]*Customer360DTO, len(customers))
+	if len(customers) == 0 {
+		return result, nil
+	}
+	oneIDs := make([]string, 0, len(customers))
+	for _, customer := range customers {
+		if customer.UnifiedID != "" {
+			oneIDs = append(oneIDs, customer.UnifiedID)
+		}
+	}
+	sessionsByOneID, err := s.sessionRepo.ListByOneIDsBatch(ctx, oneIDs)
+	if err != nil {
+		return nil, err
+	}
+	sessionIDs := make([]string, 0)
+	accountIDs := make([]string, 0)
+	identityKeys := make([]string, 0)
+	for _, sessions := range sessionsByOneID {
+		for _, session := range sessions {
+			if session.SessionID != "" {
+				sessionIDs = append(sessionIDs, session.SessionID)
+			}
+			if session.AccountID != "" {
+				accountIDs = append(accountIDs, session.AccountID)
+			}
+			if session.UserPhone != "" {
+				identityKeys = append(identityKeys, session.UserPhone)
+			}
+			if session.UserEmail != "" {
+				identityKeys = append(identityKeys, session.UserEmail)
+			}
+		}
+	}
+	messageMap := make(map[string][]*model.SessionMessage)
+	if len(sessionIDs) > 0 {
+		messageMap, err = s.messageRepo.ListBySessionIDsBatch(ctx, sessionIDs, 100)
+		if err != nil {
+			logger.Warnf("[customer-360] assembleCustomerRecordList: list messages failed: %v", err)
+		}
+	}
+	clueMap := s.indexCluesByAccount(ctx, append(accountIDs, identityKeys...))
+	orderMap := make(map[string][]*model.Order)
+	if len(accountIDs) > 0 {
+		orders, err := s.orderRepo.ListByAccountIDs(ctx, accountIDs)
+		if err != nil {
+			logger.Warnf("[customer-360] assembleCustomerRecordList: list orders failed: %v", err)
+		}
+		for _, order := range orders {
+			orderMap[order.AccountID] = append(orderMap[order.AccountID], order)
+		}
+	}
+	for _, customer := range customers {
+		result[customer.ID] = s.assembleCustomer360DTO(ctx, sessionsByOneID[customer.UnifiedID], messageMap, clueMap, orderMap, customer)
+	}
+	return result, nil
+}
+
 func paginateCustomerResults(customers map[string]*Customer360DTO, page, pageSize int) (map[string]*Customer360DTO, int64) {
 	ids := make([]string, 0, len(customers))
 	for id := range customers {
@@ -1350,7 +1446,7 @@ func (s *Customer360Service) assembleCustomerList(ctx context.Context, sessions 
 
 	result := make(map[string]*Customer360DTO, len(userSessionsMap))
 	for userID, userSessions := range userSessionsMap {
-		dto := s.assembleCustomer360DTO(ctx, userSessions, messageMap, clueMap, orderMap)
+		dto := s.assembleCustomer360DTO(ctx, userSessions, messageMap, clueMap, orderMap, nil)
 		if dto == nil {
 			continue
 		}
@@ -1368,7 +1464,6 @@ func customerFiltersNeedPostFilter(filters map[string]string) bool {
 	return false
 }
 
-// matchesCustomerFilters 在 DTO 层做 platform / activity_level / purchase_power / 来源 / 公司 / 行业 过滤。
 func matchesCustomerFilters(dto *Customer360DTO, filters map[string]string) bool {
 	if len(filters) == 0 {
 		return true
@@ -1454,6 +1549,9 @@ func customerMatchesIndustry(dto *Customer360DTO, want string) bool {
 	if dto == nil {
 		return false
 	}
+	if dto.BasicInfo != nil && strings.EqualFold(strings.TrimSpace(dto.BasicInfo.Industry), want) {
+		return true
+	}
 	for _, rel := range dto.CompanyRelations {
 		if rel != nil && strings.EqualFold(strings.TrimSpace(rel.Industry), want) {
 			return true
@@ -1494,21 +1592,29 @@ func (s *Customer360Service) assembleCustomer360DTO(
 	clueMap map[string][]*model.Clue,
 
 	orderMap map[string][]*model.Order,
-
+	cust *model.Customer,
 ) *Customer360DTO {
-	if len(userSessions) == 0 {
+	if len(userSessions) == 0 && cust == nil {
 		return nil
 	}
 	dto := &Customer360DTO{}
 	dto.BasicInfo = s.buildBasicInfo(ctx, userSessions)
+	if cust != nil {
+		dto.BasicInfo = s.buildBasicInfoFromCustomer(cust, userSessions)
+	}
 	dto.SessionStats = s.buildSessionStats(ctx, userSessions)
+	if dto.SessionStats == nil {
+		dto.SessionStats = &SessionStatistics{}
+	}
 	dto.SessionHistory = s.buildSessionHistory(ctx, userSessions)
 	dto.MessageHistory = s.buildMessageHistoryFromMap(userSessions, messageMap)
 	dto.ClueInfo = s.buildClueInfoFromMap(userSessions, clueMap)
 	dto.OrderInfo = s.buildOrderInfoFromMap(userSessions, orderMap)
 	dto.InteractionStats = s.buildInteractionStats(ctx, userSessions)
 
-	cust := s.resolveCustomerForSessions(ctx, userSessions)
+	if cust == nil {
+		cust = s.resolveCustomerForSessions(ctx, userSessions)
+	}
 	customerID := ""
 	if cust != nil {
 		customerID = cust.ID
@@ -1518,7 +1624,24 @@ func (s *Customer360Service) assembleCustomer360DTO(
 		dto.CompanyRelations = []*CustomerCompanyRelationDTO{}
 	}
 	dto.UserProfile = s.buildUserProfile(ctx, userSessions, dto.InteractionStats, dto.OrderInfo, customerID)
+	mergeCustomerRecordTags(dto.UserProfile, cust)
 	return dto
+}
+
+func mergeCustomerRecordTags(profile *UserProfile, customer *model.Customer) {
+	if profile == nil || customer == nil {
+		return
+	}
+	seen := make(map[string]bool, len(profile.Tags))
+	for _, tag := range profile.Tags {
+		seen[tag] = true
+	}
+	for _, tag := range parseCustomerTags(customer.Tags) {
+		if !seen[tag] {
+			profile.Tags = append(profile.Tags, tag)
+			seen[tag] = true
+		}
+	}
 }
 
 func (s *Customer360Service) buildMessageHistoryFromMap(sessions []*model.CustomerSession, messageMap map[string][]*model.SessionMessage) []*MessageHistoryItem {
@@ -1612,7 +1735,6 @@ func (s *Customer360Service) buildOrderInfoFromMap(userSessions []*model.Custome
 	return orderInfo
 }
 
-// Customer360ServiceForTest 用于测试的 Customer360Service（公开字段）
 type Customer360ServiceForTest struct {
 	SessionRepo *repository.CustomerSessionRepository
 	MessageRepo *repository.SessionMessageRepository
@@ -1620,7 +1742,6 @@ type Customer360ServiceForTest struct {
 	OrderRepo   repository.OrderRepository
 }
 
-// GetCustomer360 获取客户 360 视图（测试版本）
 func (s *Customer360ServiceForTest) GetCustomer360(ctx context.Context, userID string, scope SessionScope) (*Customer360DTO, error) {
 	realService := &Customer360Service{
 		sessionRepo: s.SessionRepo,
@@ -1631,7 +1752,6 @@ func (s *Customer360ServiceForTest) GetCustomer360(ctx context.Context, userID s
 	return realService.GetCustomer360(ctx, userID, scope)
 }
 
-// GetCustomerList 获取客户列表（测试版本）
 func (s *Customer360ServiceForTest) GetCustomerList(ctx context.Context, page, pageSize int, filters map[string]string, scope SessionScope) (map[string]*Customer360DTO, int64, error) {
 	realService := &Customer360Service{
 		sessionRepo: s.SessionRepo,

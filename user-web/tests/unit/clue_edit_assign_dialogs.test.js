@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { settle, settleBody } from './settle-helper'
 import i18n from '@/i18n'
 
@@ -37,9 +38,12 @@ const row = (over = {}) => ({
 })
 
 async function mountPage() {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/clues', component: ClueList }] })
+  await router.push('/clues')
+  await router.isReady()
   const wrapper = mount(ClueList, {
     attachTo: document.body,
-    global: { plugins: [createPinia(), ElementPlus, i18n] }
+    global: { plugins: [createPinia(), ElementPlus, i18n, router] }
   })
   mounted.push(wrapper)
   await settle(wrapper)
