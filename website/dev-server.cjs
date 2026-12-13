@@ -1,12 +1,3 @@
-// 官网本地预览服务器：只服务 dist/ 静态产物，模拟线上站点根（https://xapptool.cn/）的托管行为。
-// =============================================================
-// 单一源约束（website 端口/base）
-// 单一代码源：vite.config.js 的 SITE_BASE（'/'）与 server.port（8213）
-// 本文件必须与 vite.config.js 字面一致：
-//   - PORT = 8213        同步 vite.config.js server.port
-//   - SITE_BASE = '/'    同步 vite.config.js base（线上站点根路径托管）
-// 跨包对齐：platform-server 端口与本文件无关——纯静态站不代理任何后端。
-// =============================================================
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -36,11 +27,30 @@ function send(res, status, body, headers = {}) {
   res.end(body)
 }
 
+function serveFilm(req, res, filePath, size) {
+  const headers = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' }
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '')
+  let start = 0
+  let end = size - 1
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    if (range[1] && range[2]) end = Math.min(end, Number(range[2]))
+    if (start > end) return send(res, 416, '', { 'Content-Range': `bytes */${size}` })
+    headers['Content-Range'] = `bytes ${start}-${end}/${size}`
+  }
+  headers['Content-Length'] = end - start + 1
+  res.writeHead(headers['Content-Range'] ? 206 : 200, headers)
+  if (req.method === 'HEAD' || !size) return res.end()
+  const stream = fs.createReadStream(filePath, { start, end })
+  res.on('close', () => stream.destroy())
+  stream.on('error', error => res.destroy(error)).pipe(res)
+}
+
 function readFileOr(res, filePath, status, onError) {
-  fs.readFile(filePath, (err, data) => {
+  fs.readFile(filePath, (err, contents) => {
     if (err) return onError()
     const ext = path.extname(filePath).toLowerCase()
-    send(res, status, data, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
+    send(res, status, contents, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
   })
 }
 
@@ -53,14 +63,10 @@ function serveStatic(req, res) {
 
   const relPath = urlPath.slice(SITE_BASE.length)
   const base = path.join(DIST_DIR, relPath)
-  // 防止路径穿越：必须是 dist 或其内部路径（等值比较挡掉 dist-evil 这类同前缀兄弟目录）
   if (base !== DIST_DIR && !base.startsWith(DIST_DIR + path.sep)) {
     return send(res, 403, 'Forbidden')
   }
   const notFound = () => {
-    // 未命中的路径回退到 404.html：它由 postbuild 从 index.html 复制而来，
-    // 加载后由 vue-router 按真实 pathname 决定渲染页面还是 NotFoundPage。
-    // 状态码保持 404，与线上 nginx 的 error_page 404 /404.html 语义一致。
     const notFoundPath = path.join(DIST_DIR, '404.html')
     readFileOr(res, notFoundPath, 404, () =>
       send(res, 404, 'Not Found: 缺少 dist/404.html，请先 npm run build（postbuild 会生成它）')
@@ -68,10 +74,10 @@ function serveStatic(req, res) {
   }
   fs.stat(base, (err, stat) => {
     if (!err && stat.isDirectory()) {
-      // 目录（含站点根 relPath=''）→ index.html，与 nginx 目录索引行为一致
       return readFileOr(res, path.join(base, 'index.html'), 200, notFound)
     }
     if (!err && stat.isFile()) {
+      if (path.extname(base).toLowerCase() === '.mp4') return serveFilm(req, res, base, stat.size)
       return readFileOr(res, base, 200, notFound)
     }
     notFound()

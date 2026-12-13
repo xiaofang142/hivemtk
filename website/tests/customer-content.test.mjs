@@ -11,7 +11,7 @@ const readSource = (path) => readFileSync(new URL(`../${path}`, import.meta.url)
 const editorialText = /据实填写|具实填写|基于当前|当前代码|源码核对|核对源码|可核对|事实源|按事实展示|按当前源码|代码事实|未经核实|不在本页硬编码|不展示硬编码|不能宣称|官网仅|官网页面应|不应做绝对承诺/
 
 test('feature cards render translated configuration after changing languages', async () => {
-  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true }, appType: 'custom' })
+  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true, ws: false }, appType: 'custom' })
   try {
     const { default: component } = await server.ssrLoadModule('/src/components/FeaturesSection.vue')
     const { default: i18n } = await server.ssrLoadModule('/src/i18n/index.js')
@@ -30,7 +30,7 @@ test('feature cards render translated configuration after changing languages', a
 })
 
 test('desktop, mobile and home experience links use the configured application address', async () => {
-  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true }, appType: 'custom' })
+  const server = await createServer({ root: websiteRoot, server: { middlewareMode: true, ws: false }, appType: 'custom' })
   try {
     const { CLOUD_URL, nav, hero } = await server.ssrLoadModule('/src/config/content.js')
     assert.equal(nav.cta.href, CLOUD_URL)
