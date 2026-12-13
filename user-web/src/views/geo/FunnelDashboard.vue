@@ -7,6 +7,7 @@
           <el-button
             type="primary"
             size="small"
+            :loading="loading"
             @click="load"
           >
             刷新
@@ -17,13 +18,18 @@
       <div v-if="loading">
         加载中...
       </div>
+      <el-alert
+        v-else-if="loadFailed"
+        type="error"
+        :closable="false"
+        :title="t('加载失败')"
+      />
       <el-empty
         v-else-if="!stats"
         description="暂无数据，先去做关键词蒸馏和文章生成吧"
       />
 
       <template v-else>
-        <!-- 双漏斗 -->
         <el-row
           :gutter="16"
           class="funnel-row"
@@ -31,7 +37,7 @@
           <el-col
             v-for="(val, key) in funnel"
             :key="key"
-            :span="4"
+            :span="6"
           >
             <div
               class="funnel-step"
@@ -47,7 +53,6 @@
           </el-col>
         </el-row>
 
-        <!-- 引擎对比 -->
         <el-row
           :gutter="16"
           class="stats-row"
@@ -68,9 +73,9 @@
                 prop="count"
                 label="收录数"
               />
-              <el-table-column label="收录率">
+              <el-table-column :label="t('indexedRatio')">
                 <template #default="{ row }">
-                  <el-progress :percentage="rate(row.count)" />
+                  {{ rate(row.count) }}
                 </template>
               </el-table-column>
             </el-table>
@@ -91,16 +96,15 @@
                 prop="count"
                 label="引用数"
               />
-              <el-table-column label="引用率">
+              <el-table-column :label="t('citedRatio')">
                 <template #default="{ row }">
-                  <el-progress :percentage="rate(row.count)" />
+                  {{ rate(row.count) }}
                 </template>
               </el-table-column>
             </el-table>
           </el-col>
         </el-row>
 
-        <!-- 转化率 -->
         <el-row
           :gutter="16"
           class="rate-row"
@@ -124,27 +128,43 @@
 </template>
 
 <script setup>
-import { ref, reactive as _reactive, computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { geoApi } from '@/api/geo'
 
 const stats = ref(null)
 const loading = ref(false)
+const loadFailed = ref(false)
 
-const labelMap = {
+const { t } = useI18n({
+  useScope: 'local',
+  messages: {
+    zh: {
+      exported: () => '有导出记录', exportRate: () => '文章→导出',
+      indexedRatio: () => '收录数 / 导出文章数', citedRatio: () => '引用数 / 导出文章数'
+    },
+    en: {
+      exported: () => 'Articles with an export record', exportRate: () => 'Article → Export',
+      indexedRatio: () => 'Indexed / Exported articles', citedRatio: () => 'Citations / Exported articles'
+    }
+  }
+})
+const labelMap = computed(() => ({
   seed_count: '种子词',
   longtail_count: '长尾词',
   article_count: '文章',
-  deployed_count: '已部署',
+  deployed_count: t('exported'),
   indexed: '被收录',
   ai_cited: '被 AI 引用',
   longtail_to_article: '长尾→文章',
-  article_to_deployed: '文章→部署'
-}
+  article_to_deployed: t('exportRate')
+}))
 
 const funnel = computed(() => {
   if (!stats.value) return {}
   return {
-    seed_count: stats.value.seed_count + stats.value.longtail_count,
+    seed_count: stats.value.seed_count,
+    longtail_count: stats.value.longtail_count,
     article_count: stats.value.article_count,
     deployed_count: stats.value.deployed_count,
   }
@@ -165,16 +185,19 @@ function gradientColor(key) {
   return colors[idx]
 }
 function rate(n) {
-  const base = stats.value?.deployed_count || 1
-  return Math.round(n / base * 100)
+  const base = stats.value?.deployed_count
+  return base > 0 && Number.isFinite(n) ? `${Math.round(n / base * 100)}%` : '—'
 }
 
 async function load() {
+  if (loading.value) return
   loading.value = true
+  loadFailed.value = false
   try {
     stats.value = await geoApi.getIndexFunnel()
-  } catch (e) {
-    console.warn(e)
+  } catch {
+    stats.value = null
+    loadFailed.value = true
   } finally {
     loading.value = false
   }
