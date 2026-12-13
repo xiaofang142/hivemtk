@@ -3,17 +3,31 @@ import { computed, onMounted, ref } from 'vue'
 import filmUrl from '../assets/inbox-flight.mp4'
 import coverUrl from '../assets/inbox-flight.jpg'
 
-const chapters = [
-  { start: 0, label: '集中收件', speaker: '顾客', message: '周六能到店试骑吗？', icon: 'M3 13l3-9h12l3 9v6H3z M3 13h5l2 3h4l2-3h5' },
-  { start: 6, label: 'AI 辅助', speaker: 'AI 查到的营业时间', message: '周六 10:00–18:00 营业。', icon: 'M10 4q1 8 8 9-7 1-8 8-1-7-8-8 7-1 8-9ZM19 2v6m-3-3h6' },
-  { start: 12, label: '人工跟进', speaker: '店员', message: '可以，周六上午 10 点见！', icon: 'M20 11v-1a8 8 0 1 0-16 0v4m0-4h3v7H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Zm16 0h-3v7h3a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2Zm0 7q0 4-7 4h-2' },
+const inquiry = { start: 0, label: '顾客', message: '周六能试骑轻便的通勤车吗？' }
+const agents = [
+  {
+    start: 2.5, label: 'AI 回复', action: '参考知识库',
+    message: '可以，周六 10:00–18:00 都能试骑。',
+    icon: 'M21 12a9 9 0 0 1-13 8l-5 1 1-5a9 9 0 1 1 17-4ZM8 12h.1m3.9 0h.1m3.9 0h.1',
+  },
+  {
+    start: 6, label: 'AI 线索', action: '提醒店员跟进',
+    message: '周六试骑通勤车，时间待确认。',
+    icon: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5M7.5 11l2 2 4-5',
+  },
+  {
+    start: 12, label: 'AI 客户', action: '更新客户画像',
+    tags: ['日常通勤', '偏好轻便'],
+    icon: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0',
+  },
 ]
+const scenes = [inquiry, ...agents]
 const video = ref(null)
 const elapsed = ref(0)
 const duration = ref(18)
 const playing = ref(false)
 const unavailable = ref(false)
-const activeChapter = computed(() => chapters.findLast(chapter => elapsed.value >= chapter.start))
+const activeScene = computed(() => scenes.findLast(scene => elapsed.value >= scene.start))
 const playbackLabel = computed(() => playing.value ? '暂停短片' : elapsed.value >= duration.value ? '重播短片' : '播放短片')
 
 function formatTime(seconds) {
@@ -37,8 +51,8 @@ function seek(seconds) {
   video.value.currentTime = seconds
 }
 
-function chooseChapter(chapter) {
-  seek(chapter.start)
+function showAgent(agent) {
+  seek(agent.start)
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) play()
 }
 
@@ -48,7 +62,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <figure class="film" :aria-label="$t('从顾客咨询到预约试骑')">
+  <figure class="film" :aria-label="$t('三个智能体如何处理试骑咨询')">
     <div class="scene">
       <video
         ref="video" :src="filmUrl" :poster="coverUrl" muted playsinline preload="none"
@@ -59,14 +73,18 @@ onMounted(() => {
         @error="unavailable = true"
       />
       <div v-if="unavailable" class="transcript" role="status">
-        <p v-for="chapter in chapters" :key="chapter.start">
-          <strong>{{ $t(chapter.speaker) }}</strong> {{ $t(chapter.message) }}
+        <p v-for="scene in scenes" :key="scene.start">
+          <strong>{{ $t(scene.label) }}<template v-if="scene.action"> · {{ $t(scene.action) }}</template></strong>
+          {{ scene.tags ? scene.tags.map(tag => $t(tag)).join(' · ') : $t(scene.message) }}
         </p>
       </div>
       <template v-else>
-        <div class="dialogue" :key="activeChapter.start">
-          <span>{{ $t(activeChapter.speaker) }}</span>
-          <b>{{ $t(activeChapter.message) }}</b>
+        <div class="dialogue" :key="activeScene.start">
+          <span>{{ $t(activeScene.label) }}<template v-if="activeScene.action"> · {{ $t(activeScene.action) }}</template></span>
+          <div v-if="activeScene.tags" class="tags">
+            <b v-for="tag in activeScene.tags" :key="tag">{{ $t(tag) }}</b>
+          </div>
+          <b v-else>{{ $t(activeScene.message) }}</b>
         </div>
         <button type="button" class="toggle" :aria-label="$t(playbackLabel)" @click="playing ? video.pause() : play()">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -83,12 +101,12 @@ onMounted(() => {
       </template>
     </div>
     <figcaption v-if="!unavailable">
-      <button v-for="chapter in chapters" :key="chapter.start" type="button"
-        :aria-current="chapter === activeChapter ? 'step' : undefined" @click="chooseChapter(chapter)">
+      <button v-for="agent in agents" :key="agent.start" type="button"
+        :aria-current="agent === activeScene ? 'step' : undefined" @click="showAgent(agent)">
         <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path :d="chapter.icon" />
+          <path :d="agent.icon" />
         </svg>
-        {{ $t(chapter.label) }}
+        {{ $t(agent.label) }}
       </button>
     </figcaption>
   </figure>
@@ -124,7 +142,10 @@ video, .scene::after, .toggle { position: absolute; inset: 0; width: 100%; heigh
   animation: appear .25s ease-out;
 }
 .dialogue::before { content: ''; position: absolute; inset-inline-start: 24px; bottom: -8px; border: 10px solid transparent; border-top: 14px solid white; border-bottom: none; }
-.dialogue span { display: block; color: var(--text-muted); font-size: .76em; font-weight: 700; }
+.dialogue span, .transcript strong { display: block; color: var(--text-muted); font-size: max(.74rem, .76em); font-weight: 700; }
+.tags { display: flex; flex-wrap: wrap; gap: .4em; margin-top: .24em; font-size: .9em; }
+.tags b { padding: .1em .6em; border-radius: 8px; background: #fff0bb; }
+.tags b + b { background: #d6f6ec; }
 .transcript { max-height: 88%; overflow: auto; bottom: 6%; z-index: 1; }
 .transcript p + p { margin-top: .6em; }
 @keyframes appear { from { opacity: 0; translate: 0 6px; } }
@@ -138,12 +159,13 @@ input { min-width: 0; flex: 1; cursor: pointer; appearance: none; height: 100%; 
 input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 100%; background: white; }
 input::-moz-range-thumb { width: 12px; height: 12px; border: none; border-radius: 100%; background: white; }
 figcaption { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; gap: 4px; }
-figcaption button { display: flex; align-items: center; justify-content: center; gap: .55em; font-size: clamp(.81rem, 3cqw, .96rem); font-weight: 600; min-height: 44px; padding: 6px; color: var(--text-muted); border-radius: 30px; }
+figcaption button { display: flex; align-items: center; justify-content: center; gap: .55em; font-size: clamp(.84rem, 3cqw, 1.02rem); font-weight: 700; min-height: 44px; padding: 6px; color: var(--text-soft); background: var(--bg-subtle); border-radius: 30px; }
 figcaption button:hover { color: var(--text); background: var(--bg-subtle); }
 figcaption button[aria-current] { background: #fff0bb; color: var(--text); }
 figcaption svg { flex: none; }
 @container (max-width: 420px) {
+  figcaption { margin-top: 9px; gap: 6px; }
   figcaption button { flex-direction: column; gap: 3px; border-radius: 15px; }
-  .dialogue { bottom: max(20%, 52px); }
+  .dialogue { bottom: max(19%, 48px); padding: .52em 1em; }
 }
 </style>
