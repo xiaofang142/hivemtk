@@ -263,7 +263,7 @@ MV3 短路 → `1.2.0` 六渠道统一接待 → `1.2.1` 手工 bump manifest（
   `scripts/lib/platform-asset.mjs` 用 ego-browser 打开
   `https://manage.xapptool.cn/#/platform/asset-market/list`（复用平台运营登录态），
   在页面上下文里 `fetch('/platform/asset-market/file-assets')` 上传
-  （zip 由父进程读成 base64 经 evaluate argument 传入——Chrome 禁止 fetch file://，
+  （zip 由父进程读成 base64 经 evaluate argument 传入——Chrome 禁止 fetch `file://`，
   实测 `TypeError: Failed to fetch`），成功后调 `batch-publish` 留痕，
   再回验 `https://work.xapptool.cn/#/bridge/extension`。
 - **下载链的平台侧口径（2026-11-13 线上实证，user-server 侧已适配，见 0bae3039）**：

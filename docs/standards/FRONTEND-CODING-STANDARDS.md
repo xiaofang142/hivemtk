@@ -204,7 +204,7 @@ i18n 口径：命名空间 `onboarding.global` / `onboarding.module.{key}` / `on
 | 发布链 SOP（构建/安装/上链） | `docs/operations/RELEASE-PIPELINE.md` |
 | 接口信封/toast/i18n/引导 | `docs/standards/INTERACTION-STANDARDS.md` |
 | 测试规范 | `docs/standards/TESTING-STANDARDS.md` |
-| 桥接架构 | `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md`（注意：该目录被 .gitignore 忽略，未入仓） |
+| 桥接架构 | 工作区下的 `hivemtk-bridge/docs/ARCHITECTURE.md` |
 | 路由工具输入 | 仓根 `router-list.md` |
 
 ## 5. embed-sdk（客服 Widget，ADR-011，2026-11-14 补章）

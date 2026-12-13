@@ -190,7 +190,7 @@
 - [C5] [MessageHub 模型](../../user-server/internal/model/ai_sales_champion.go)：12–91；[session 模型](../../user-server/internal/model/session_message.go)：6–35；[内容类型](../../user-server/internal/model/platform_types.go)：24–30。
 - [C6] [海报与 Markdown](../../user-web/src/views/inbox/ConversationSummaryDialog.vue)：256–343。
 - [C7] [模型输入预算](../../user-server/internal/aiagent/llm/dispatcher_input_budget.go)：10–59；[严格输出检查](../../user-server/internal/aiagent/llm/dispatcher_dispatch.go)：300–311。
-- [C8] [已完成的真实导出验收](../operations/inbox-group-summary-fallback-20261205.md)；[原文摘录降级](../../user-server/internal/service/inbox_summary_fallback.go)：3–14。
+- [C8] [生产变更与导出记录](../operations/PROD_TOPOLOGY_CHANGES.md)；[原文摘录降级](../../user-server/internal/service/inbox_summary_fallback.go)：3–14。
 - [C9] [业务时区](../../user-server/internal/pkg/timeutil/timeutil.go)：48–54、85–88。
 - [C10] [已有持久任务领取模式](../../user-server/internal/repository/lead_notify.go)：159–184，仅借鉴模式，不复用发送任务。
 - [C11] [群消息逐条可见性过滤](../../user-server/internal/service/agent_context_visibility.go)：21–98、113–138；与消息模型证据要求一起核对，不能推定已接入摘要后台任务。

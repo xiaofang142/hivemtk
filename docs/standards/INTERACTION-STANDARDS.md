@@ -160,4 +160,4 @@ type 分派：`warning` → `ElMessage.warning`、`info` → `ElMessage.info`、
 | 五层架构最高规则 | `docs/architecture/GO_FIVE_LAYER_ARCHITECTURE.md` |
 | 后端消息 i18n 策略 | `docs/standards/BACKEND_MESSAGE_I18N_POLICY.md` |
 | 前端请求层写法 | `docs/standards/FRONTEND-CODING-STANDARDS.md` |
-| 桥接 HTTP 三通道 | `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md` |
+| 桥接 HTTP 三通道 | 工作区下的 `hivemtk-bridge/docs/ARCHITECTURE.md` |
