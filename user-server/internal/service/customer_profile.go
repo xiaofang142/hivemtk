@@ -297,11 +297,13 @@ func (s *CustomerProfileService) Stop() {
 	s.wg.Wait()
 }
 
+func customerProfileMessageEligible(hub *model.MessageHub) bool {
+	return hub != nil && hub.Direction == "inbound" && !hub.IsAIReply &&
+		strings.TrimSpace(hub.Content) != "" && !leadMiningSkipHub(hub)
+}
+
 func (s *CustomerProfileService) Enqueue(hub *model.MessageHub) {
-	if s == nil || hub == nil || hub.ID == 0 || hub.TenantID == 0 {
-		return
-	}
-	if hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) {
+	if s == nil || !customerProfileMessageEligible(hub) || hub.ID == 0 || hub.TenantID == 0 {
 		return
 	}
 	select {
@@ -358,7 +360,7 @@ func profileHistoryWindow(hub *model.MessageHub, conversationID string) reposito
 }
 
 func (s *CustomerProfileService) process(ctx context.Context, hub *model.MessageHub) error {
-	if s == nil || hub == nil || hub.Direction != "inbound" || hub.IsAIReply || leadMiningSkipHub(hub) {
+	if s == nil || !customerProfileMessageEligible(hub) {
 		return nil
 	}
 	scope := messagePolicyScope(hub.Platform, hub.AccountID, hub.IsGroup, hub.Extra)
@@ -395,6 +397,9 @@ func (s *CustomerProfileService) process(ctx context.Context, hub *model.Message
 	afterID := uint(0)
 	if run != nil {
 		afterID = run.LastMessageID
+		if hub.ID <= afterID {
+			return nil
+		}
 	}
 	historyScope := repository.MessageHubHistoryScope{Platform: hub.Platform, AccountIDs: []string{hub.AccountID}, IsGroup: hub.IsGroup}
 	window := profileHistoryWindow(hub, conversationID)
@@ -630,8 +635,6 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	systemPrompt = profilePromptWithSignals(systemPrompt, keywords, semantic)
 	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
 	if err != nil {
-		// LLM 不可用时不编造标签：关键词与语义两重的候选原样交给运营复核，
-		// 宁可少一条画像，也不写没有依据的标签污染画像池。
 		logger.Warnf("[customer-profile] LLM 判定失败，仅保留关键词/语义候选: %v", err)
 		return nil, nil, err
 	}
@@ -642,7 +645,10 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	if len(tags) == 0 {
 		retryPrompt := systemPrompt + "\n上一次没有产出任何标签（或错误地回复了对话）。禁止输出 reply/response，必须输出至少一个基于对话原话的具体标签，不得为空。"
 		retried, retryErr := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: retryPrompt, Transcript: transcript, Retry: true})
-		if retryErr == nil && retried != nil {
+		if retryErr != nil {
+			return nil, nil, retryErr
+		}
+		if retried != nil {
 			judgement = retried
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)
 		}
@@ -655,10 +661,6 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	return judgement, tags, nil
 }
 
-// profilePromptWithSignals 把关键词与语义两重的整理结果附到提示词，供 LLM 复核。
-//
-// 这两重只负责「把值得看的地方指出来」，最终是否成为标签由 LLM 结合上下文判断；
-// 因此明确要求 LLM 不得照抄、也不得因候选为空就放弃总结。
 func profilePromptWithSignals(systemPrompt string, keywords, semantic []string) string {
 	if len(keywords) == 0 && len(semantic) == 0 {
 		return systemPrompt
@@ -828,15 +830,6 @@ func profileExtraString(extra model.JSONMap, key string) string {
 	return value
 }
 
-// persistGroupMemberTags 把群语境标签补给群内其他发言人。
-//
-// 画像是按会话触发的，一次只解析出触发那一刻的发言人，于是群内几百个成员里
-// 只有被触发者拿到标签，其余人即便反复发言也永远轮不到——实测 1112 个客户带有
-// 群语境，其中 974 个始终没有标签。
-//
-// 这里不复制个人画像结论：同一批「关注X/购买意向」贴给全群等于给几百人贴同一
-// 标签，反而毁掉标签的区分度。只补群属性本身能确定的标签（来自群名，如「成都
-// 交友群」对每个成员都成立），个人画像仍由各自的会话触发产生。
 func (s *CustomerProfileService) persistGroupMemberTags(ctx context.Context, tid uint, hub *model.MessageHub, ownerCustomerID string) {
 	if s == nil || hub == nil || !hub.IsGroup || s.assignmentRepo == nil {
 		return

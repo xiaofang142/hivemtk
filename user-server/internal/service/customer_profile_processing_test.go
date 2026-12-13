@@ -1,0 +1,250 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/repository"
+)
+
+type profileRetryJudge struct {
+	retryError error
+	attempts   []bool
+}
+
+func (judge *profileRetryJudge) Judge(_ context.Context, request customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	judge.attempts = append(judge.attempts, request.Retry)
+	if request.Retry {
+		return nil, judge.retryError
+	}
+	return &customerProfileJudgement{Tags: []customerProfileTag{{Tag: "客户"}}}, nil
+}
+
+func TestCustomerProfileJudge_RetryErrorIsNotAnEmptyResult(t *testing.T) {
+	retryError := errors.New("画像重试超时")
+	judge := &profileRetryJudge{retryError: retryError}
+	service := &CustomerProfileService{judge: judge}
+	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "价格是多少？")
+	if len(judge.attempts) != 2 || judge.attempts[0] || !judge.attempts[1] {
+		t.Fatalf("泛化标签被丢弃后应仅重试一次，实际重试标记 %v", judge.attempts)
+	}
+	if !errors.Is(err, retryError) || len(tags) != 0 {
+		t.Fatalf("重试失败应保留原错误且不产出标签，实际错误 %v，标签 %v", err, tags)
+	}
+}
+
+func TestCustomerProfileJudge_TwoEmptyResultsAreNotModelErrors(t *testing.T) {
+	judge := &stubCustomerProfileJudge{}
+	service := &CustomerProfileService{judge: judge}
+	_, tags, err := service.judgeWithFallback(t.Context(), &model.AIAgent{ID: 7}, nil, &model.Customer{}, &model.MessageHub{}, "你好")
+	if err != nil || len(tags) != 0 || judge.calls != 2 {
+		t.Fatalf("两次成功但无标签时应正常返回空结果，实际错误 %v，标签 %v，调用 %d 次", err, tags, judge.calls)
+	}
+}
+
+type profileProcessingFixture struct {
+	ctx          context.Context
+	service      *CustomerProfileService
+	account      *model.ChannelAccount
+	conversation string
+	inbound      func(*testing.T, int) []model.MessageHub
+}
+
+func newProfileProcessingFixture(t *testing.T, group bool, judge customerProfileJudge) *profileProcessingFixture {
+	t.Helper()
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.AIAgent{}, &model.CustomerProfileRule{},
+		&model.Customer{}, &model.CustomerProfileRun{}, &model.CustomerTagAssignment{})
+	ctx := tenant.OnlyTenant(t.Context(), 7)
+	agent := &model.AIAgent{TenantID: 7, AgentCode: "profile-processing", AgentType: string(model.AgentTypeCustomerProfile), Status: 1}
+	agents := repository.NewAIAgentRepositoryWithDB(database)
+	if err := agents.Create(ctx, agent); err != nil {
+		t.Fatalf("创建画像智能体失败 %v", err)
+	}
+	account := &model.ChannelAccount{
+		ID: 41, TenantID: 7, Status: 1, CustomerProfileAgentID: &agent.ID,
+		PrivateProfileEnabled: true, PrivateProfileMessageThreshold: 20,
+		GroupProfileEnabled: true, GroupProfileMessageThreshold: 50,
+	}
+	hubs := repository.NewMessageHubRepositoryWithDB(database)
+	service := &CustomerProfileService{
+		gate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+			return account, nil
+		}},
+		hubRepo:        hubs,
+		runRepo:        repository.NewCustomerProfileRunRepositoryWithDB(database),
+		custRepo:       repository.NewCustomerRepository(),
+		agentRepo:      agents,
+		ruleRepo:       repository.NewCustomerProfileRuleRepositoryWithDB(database),
+		assignmentRepo: repository.NewCustomerTagAssignmentRepositoryWithDB(database),
+		history:        NewMessageHistoryReader(hubs, repository.NewSessionMessageRepositoryWithDB(database)),
+		judge:          judge,
+	}
+	conversation := "profile-chat"
+	groupID := ""
+	if group {
+		groupID = "profile-group"
+		conversation = groupID
+	}
+	sequence := 0
+	inbound := func(t *testing.T, count int) []model.MessageHub {
+		t.Helper()
+		messages := make([]model.MessageHub, count)
+		for index := range messages {
+			sequence++
+			messages[index] = model.MessageHub{
+				TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "profile-buyer",
+				ConversationID: "profile-chat", IsGroup: group, GroupID: groupID,
+				Direction: "inbound", MsgType: model.MsgTypeText, Content: "价格是多少？",
+				MsgID: fmt.Sprintf("profile-message-%d", sequence), SentAt: time.Unix(int64(sequence), 0),
+				Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
+			}
+		}
+		if err := database.WithContext(ctx).Create(&messages).Error; err != nil {
+			t.Fatalf("写入 %d 条测试消息失败 %v", count, err)
+		}
+		return messages
+	}
+	return &profileProcessingFixture{ctx: ctx, service: service, account: account, conversation: conversation, inbound: inbound}
+}
+
+func (fixture *profileProcessingFixture) latestRun(t *testing.T) *model.CustomerProfileRun {
+	t.Helper()
+	run, err := fixture.service.runRepo.GetByConversation(fixture.ctx, fixture.account.ID, fixture.conversation)
+	if err != nil || run == nil {
+		t.Fatalf("应能读取画像运行记录，实际记录 %v，错误 %v", run, err)
+	}
+	return run
+}
+
+func TestCustomerProfileProcess_RetryFailurePreservesCursorUntilRecovery(t *testing.T) {
+	retryError := errors.New("画像重试超时")
+	fixture := newProfileProcessingFixture(t, false, &profileRetryJudge{retryError: retryError})
+	fixture.account.PrivateProfileMessageThreshold = 1
+	service, ctx := fixture.service, fixture.ctx
+	messages := fixture.inbound(t, 2)
+	previous := &model.CustomerProfileRun{
+		ChannelAccountID: fixture.account.ID, ConversationID: fixture.conversation,
+		LastMessageID: messages[0].ID, Status: "completed",
+	}
+	if err := service.runRepo.Upsert(ctx, previous); err != nil {
+		t.Fatalf("写入上次成功游标失败 %v", err)
+	}
+	err := service.process(ctx, &messages[1])
+	failed := fixture.latestRun(t)
+	if !errors.Is(err, retryError) || failed.Status != "failed" || !strings.Contains(failed.Error, retryError.Error()) ||
+		failed.LastMessageID != previous.LastMessageID || failed.LastRunAt == nil || failed.MessageCount != 1 {
+		t.Fatalf("重试失败应记录错误并保留游标 %d，实际错误 %v，状态 %q，记录错误 %q，游标 %d，消息数 %d", previous.LastMessageID, err, failed.Status, failed.Error, failed.LastMessageID, failed.MessageCount)
+	}
+	assignments, err := service.assignmentRepo.ListByCustomerID(ctx, failed.CustomerID)
+	if err != nil || len(assignments) != 0 {
+		t.Fatalf("失败时不应写标签，实际 %d 条，错误 %v", len(assignments), err)
+	}
+	recovered := &stubCustomerProfileJudge{results: []*customerProfileJudgement{{Tags: []customerProfileTag{{Tag: "关注价格"}}}}}
+	service.judge = recovered
+	if err := service.process(ctx, &messages[1]); err != nil || recovered.calls != 0 {
+		t.Fatalf("退避期内应跳过判定，实际调用 %d 次，错误 %v", recovered.calls, err)
+	}
+	backoffElapsed := time.Now().Add(-customerProfileRetryBackoff - time.Minute)
+	failed.LastRunAt = &backoffElapsed
+	failed.ID = 0
+	if err := service.runRepo.Upsert(ctx, failed); err != nil {
+		t.Fatalf("设置已过退避期的失败记录出错 %v", err)
+	}
+	if err := service.process(ctx, &messages[1]); err != nil {
+		t.Fatalf("恢复后处理同一批消息失败 %v", err)
+	}
+	completed := fixture.latestRun(t)
+	if recovered.calls != 1 || completed.Status != "completed" || completed.Error != "" || completed.LastMessageID != messages[1].ID || completed.CustomerID != failed.CustomerID {
+		t.Fatalf("恢复后应仅判定一次并推进同一客户的游标，实际调用 %d 次，记录 %+v", recovered.calls, completed)
+	}
+	assignments, err = service.assignmentRepo.ListByCustomerID(ctx, completed.CustomerID)
+	if err != nil || len(assignments) != 1 || assignments[0].Tag != "关注价格" || assignments[0].Source != "ai_profile" {
+		t.Fatalf("恢复后应补齐一条画像标签，实际 %v，错误 %v", assignments, err)
+	}
+	customer, err := service.custRepo.GetByID(ctx, completed.CustomerID)
+	if err != nil || customer == nil {
+		t.Fatalf("恢复后客户主表应同步画像标签，实际客户 %v，错误 %v", customer, err)
+	}
+	if tags := model.GetCustomerTags(customer); len(tags) != 1 || tags[0] != "关注价格" {
+		t.Fatalf("恢复后客户主表应仅有关注价格标签，实际 %v", tags)
+	}
+}
+
+func TestCustomerProfileProcess_NewMessagesOnBothSidesOfLegacyThreshold(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		group     bool
+		threshold int
+	}{
+		{name: "单聊", threshold: 20},
+		{name: "群聊", group: true, threshold: 50},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			result := &customerProfileJudgement{Tags: []customerProfileTag{{Tag: "关注价格"}}}
+			judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{result, result, result}}
+			fixture := newProfileProcessingFixture(t, scenario.group, judge)
+			for batch, count := range []int{1, scenario.threshold - 1, scenario.threshold} {
+				messages := fixture.inbound(t, count)
+				latest := &messages[count-1]
+				if err := fixture.service.process(fixture.ctx, latest); err != nil {
+					t.Fatalf("处理 %d 条新增消息失败 %v", count, err)
+				}
+				if judge.calls != batch+1 {
+					t.Fatalf("新增 %d 条应触发一次画像，累计应为 %d 次，实际 %d 次", count, batch+1, judge.calls)
+				}
+				run := fixture.latestRun(t)
+				if run.MessageCount != count || run.LastMessageID != latest.ID || run.Status != "completed" {
+					t.Fatalf("应消化 %d 条消息并推进到 %d，实际记录 %+v", count, latest.ID, run)
+				}
+				if err := fixture.service.process(fixture.ctx, latest); err != nil || judge.calls != batch+1 {
+					t.Fatalf("没有新增消息时不应重复调用，实际累计 %d 次，错误 %v", judge.calls, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCustomerProfileProcess_StaleTaskCannotRewindCursor(t *testing.T) {
+	result := &customerProfileJudgement{Tags: []customerProfileTag{{Tag: "关注价格"}}}
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{result, result, result}}
+	fixture := newProfileProcessingFixture(t, true, judge)
+	fixture.account.GroupProfileMessageThreshold = 1
+	service, ctx := fixture.service, fixture.ctx
+	messages := fixture.inbound(t, 2)
+	if err := service.process(ctx, &messages[1]); err != nil {
+		t.Fatalf("处理首批消息失败 %v", err)
+	}
+	newer := fixture.inbound(t, 1)
+	for _, stale := range messages {
+		if err := service.process(ctx, &stale); err != nil {
+			t.Fatalf("跳过旧任务失败 %v", err)
+		}
+		run := fixture.latestRun(t)
+		if judge.calls != 1 || run.LastMessageID != messages[1].ID {
+			t.Fatalf("有更新消息时旧任务仍应跳过，预期累计判定一次且游标保持 %d，实际 %d 次，游标 %d", messages[1].ID, judge.calls, run.LastMessageID)
+		}
+	}
+	if err := service.process(ctx, &newer[0]); err != nil {
+		t.Fatalf("旧任务之后处理新消息失败 %v", err)
+	}
+	run := fixture.latestRun(t)
+	if judge.calls != 2 || run.LastMessageID != newer[0].ID || run.MessageCount != 1 {
+		t.Fatalf("新任务应只处理增量一条，实际累计调用 %d 次，记录 %+v", judge.calls, run)
+	}
+}
+
+func TestCustomerProfileEnqueue_RejectsBlankText(t *testing.T) {
+	service := &CustomerProfileService{queue: make(chan *model.MessageHub, 2)}
+	service.Enqueue(&model.MessageHub{TenantID: 7, ID: 1, Direction: "inbound", MsgType: model.MsgTypeText, Content: " \t\n　"})
+	service.Enqueue(&model.MessageHub{TenantID: 7, ID: 2, Direction: "inbound", MsgType: model.MsgTypeText, Content: "价格是多少？"})
+	if len(service.queue) != 1 || (<-service.queue).ID != 2 {
+		t.Fatal("空白文本应被过滤，仅有效文本可以入队")
+	}
+}
