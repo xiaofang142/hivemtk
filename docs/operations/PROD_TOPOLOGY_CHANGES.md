@@ -1423,3 +1423,13 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **验证**：service 包全量 578s 0 失败；线上日志 `[customer-profile] 画像触发 count=1` / `count=3` 均在无阈值情况下运行画像；兜底召回 5 分钟内 0 次命中；部署后新线索无 candidate 落库。
 - **未改/遗留**：`min_intent_score` 字段（DB 列 + 管理界面 + 传参链路）已无判定用途但保留，删列需新迁移；历史 8 条 candidate 线索未回填为 new（旧代码无通知记录，改状态不补发）；`gofmt -l` 报的 `clue_archive.go`、`feishu_whatsapp_cloud_facade.go`、`gateway_group_ai_policy_test.go` 为既有问题，非本轮改动。
 - **运维注意**：本轮部署中 Go build cache 被外部清空（`could not import context/bytes/...`）导致一次发布门阻断，重跑即绿；发布期间避免并行 `go` 命令。
+
+## 2026-12-13 · 清理 min_intent_score 无效判定链路（链 A）
+
+- **提交**：`9727ea441`（master，已 push gitee-upstream + upstream，双远端 SHA 一致 `9727ea4413b15ddd`）。
+- **范围**：阈值已不参与判定但仍在层层传递，读代码会误以为它生效。删除 `leadCycleResult.MinIntentScore`、`leadMiningGate.minIntentScore`、`leadMinIntentScore` 归一化函数及其测试；`leadMiningGateFor` 去掉未使用的 cfg/platform 参数，门禁只回答「规则是否启用」。`leadMiningMinimumIntentScore` 常量保留——规则快照签名仍引用，移除会改变缓存键。
+- **数据收尾**：8 条历史 candidate 线索提升为 new（游戏币询价/组局麻将/相亲/二手床垫/约酒，均为真实线索）；`candidate` 归零，全量 94 条为 new 15 + notified 79。提升不补发通知（旧代码未留通知记录）。
+- **链 A（user-server）**：代码 `9727ea441`；线上二进制 sha256 `9467e4bb86757d82…`；容器启动 `2026-12-13T01:14:51Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261213-084244`；schema sha256 `f587c2eebcb56fc6…`（未变）；145 个包全量测试通过，容器内+公网健康检查 ok，默认口令探针 GREEN。
+- **发布后监测（09:16-09:20）**：发布后新增 9 条线索全部落 `notified`，`candidate` 0 条（验证「判定即通知」）；画像近 1 小时 41 次（发布前基线 29 次），`count=2/3/12` 均在无阈值下触发；客户标签覆盖 1328→1379（分母 1908→1935）。
+- **首次发布被阻断**：重型槽位残留锁（owner.pid=84634 进程已退出）导致 `BLOCK heavy slot held`，清除陈旧锁后重发成功。该类残留是本地并发遗留，非代码问题。
+- **既有缺陷（未修）**：`[rag-eval] 清理中断评测失败: rag_eval_runs 需要租户上下文但 ctx 未绑定`，与本轮改动无关，属 RAG 评测清理路径的租户绑定缺失。
