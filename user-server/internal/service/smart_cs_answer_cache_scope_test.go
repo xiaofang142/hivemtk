@@ -114,14 +114,18 @@ func TestAnswerCacheScope_BackgroundWritesAreBounded(t *testing.T) {
 	}
 }
 
-type answerScopeGreeting struct{ fakeIntentRecognizer }
+// answerScopeKnowledge 返回咨询服务意图。
+//
+// 不能用问候意图：纯闲聊隔离（ab6a157c3）会把 greeting/social 挡在 RAG 检索之前，
+// 于是 RAGChunks 为空、答案缓存永不写入，与「纯知识问答可缓存」的本意相反。
+type answerScopeKnowledge struct{ fakeIntentRecognizer }
 
-func (answerScopeGreeting) PreviewIntent(context.Context, string) (*dto.RecognizeResult, error) {
-	return &dto.RecognizeResult{IntentType: IntentGreeting, Confidence: .99}, nil
+func (answerScopeKnowledge) PreviewIntent(context.Context, string) (*dto.RecognizeResult, error) {
+	return &dto.RecognizeResult{IntentType: IntentAskService, Confidence: .99}, nil
 }
 
-func (answerScopeGreeting) Recognize(context.Context, string, string, string) (*dto.RecognizeResult, error) {
-	return &dto.RecognizeResult{IntentType: IntentGreeting, Confidence: .99}, nil
+func (answerScopeKnowledge) Recognize(context.Context, string, string, string) (*dto.RecognizeResult, error) {
+	return &dto.RecognizeResult{IntentType: IntentAskService, Confidence: .99}, nil
 }
 
 func TestAnswerCacheScope_StoreUsesActualThresholdAndStableGeneration(t *testing.T) {
@@ -138,7 +142,7 @@ func TestAnswerCacheScope_StoreUsesActualThresholdAndStableGeneration(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			f := cs03NewCacheFixture(t, cs03DetEmbedder{}, .9)
 			f.rag.chunks = []dto.RAGChunk{{Content: "明确的纯知识事实。", Score: .9, DocID: "doc-scope", ChunkID: "chunk-scope"}}
-			f.orch.engine.intent = answerScopeGreeting{}
+			f.orch.engine.intent = answerScopeKnowledge{}
 			cacheCreated := make(chan struct{}, 1)
 			callbackName := "test:answer-scope-cache-created"
 			if err := f.db.Callback().Create().After("gorm:create").Register(callbackName, func(tx *gorm.DB) {
