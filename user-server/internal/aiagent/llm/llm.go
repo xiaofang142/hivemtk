@@ -643,6 +643,19 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 		applyNormalizedProviderUsage(&chatResp, respBody, config)
 
+		// 关闭思考后模型可能返回空内容（既不报错也不给正文，reasoning 也空）。
+		// 原实现只在 API 报错时回退 thinking 开关，空内容被当作成功返回，
+		// 上层解析不到 JSON，表现为 no JSON content in response（冒号后为空）。
+		// 此时若还开着 DisableThinking，关掉它再试一次。
+		if thinkingAttempted && llmResponseContentEmpty(&chatResp) {
+			logger.Warnf("[llm] 关闭思考后返回空内容，回退为开启思考重试 model=%s attempt=%d", config.Model, attempt)
+			thinkingAttempted = false
+			config.DisableThinking = false
+			body = withoutThinkingField(body)
+			attempt--
+			continue
+		}
+
 		return &chatResp, nil
 	}
 
@@ -805,4 +818,13 @@ func extractJSON(s string) string {
 		}
 	}
 	return s[start:]
+}
+
+// llmResponseContentEmpty 判断响应是否没有任何可用正文。
+func llmResponseContentEmpty(resp *chatResponse) bool {
+	if resp == nil || len(resp.Choices) == 0 {
+		return true
+	}
+	msg := resp.Choices[0].Message
+	return strings.TrimSpace(msg.Content) == "" && strings.TrimSpace(msg.ReasoningContent) == ""
 }
