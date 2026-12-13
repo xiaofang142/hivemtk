@@ -84,14 +84,22 @@ func (c *ChannelEditionController) Reset(ctx *gin.Context) {
 }
 
 // status 组装三态回显：生效值、本地设置、心跳下发值。
+//
+// 关键：本地值只以 svc.Local 为准，不再让 edition.Effective 内部再查一次。
+// Effective 会经 LocalSetting→Resolve 命中服务缓存，与本方法的 Local 调用可能
+// 读到不同快照（重置后 Local 已空、Effective 仍拿到旧行），导致「has_local=false
+// 但 effective=custom」这种自相矛盾的回显。
 func (c *ChannelEditionController) status(ctx context.Context, tenantID uint) (*dto.ChannelEditionStatus, error) {
 	local, hasLocal, err := c.svc.Local(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	heartbeat := edition.Current()
-	heartbeatConfirmed := edition.Confirmed()
-	effective, source := edition.Effective(edition.WithLocalSettingLookup(ctx, c.svc.Resolve))
+	// 有本地设置取其值；否则回落进程状态（心跳/环境变量/默认）。
+	effective, source := heartbeat, edition.SourceHeartbeat
+	if !edition.Confirmed() {
+		source = edition.SourceDefault
+	}
 	if hasLocal {
 		effective = local
 		source = edition.SourceLocal
@@ -102,7 +110,7 @@ func (c *ChannelEditionController) status(ctx context.Context, tenantID uint) (*
 		Local:              local,
 		HasLocal:           hasLocal,
 		Heartbeat:          heartbeat,
-		HeartbeatConfirmed: heartbeatConfirmed,
+		HeartbeatConfirmed: edition.Confirmed(),
 		Options:            []string{edition.TypeOpensource, edition.TypeCustom},
 	}, nil
 }
