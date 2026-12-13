@@ -62,3 +62,23 @@ func TestLeadMining_SkipHub(t *testing.T) {
 		})
 	}
 }
+
+func TestLeadAndProfileEnqueue_BracketedBusinessText(t *testing.T) {
+	for _, sample := range []struct {
+		content    string
+		wantQueued int
+	}{
+		{"订30盒咖啡", 1}, {" [订30盒咖啡] ", 1}, {"[图片]报价多少[急]", 1},
+		{"[表情]", 0}, {" [撤回] ", 0}, {"[卡片]", 0}, {"[系统消息]", 0}, {"[微信红包]", 0},
+	} {
+		t.Run(sample.content, func(t *testing.T) {
+			lead := &Service{queue: make(chan *model.MessageHub, 1)}
+			profile := &CustomerProfileService{queue: make(chan *model.MessageHub, 1)}
+			hub := &model.MessageHub{ID: 1, TenantID: 7, Direction: "inbound", MsgType: model.MsgTypeText, Content: sample.content}
+			lead.Enqueue(hub)
+			profile.Enqueue(hub)
+			require.Len(t, lead.queue, sample.wantQueued)
+			require.Len(t, profile.queue, sample.wantQueued)
+		})
+	}
+}
