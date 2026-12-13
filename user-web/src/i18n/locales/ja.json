@@ -44,13 +44,20 @@
     "editionSource": {
       "tenant": "Tenant setting",
       "env": "Deployment environment",
-      "default": "Default"
+      "default": "Default",
+      "local": "ローカル設定",
+      "heartbeat": "プラットフォーム配信"
     },
     "editionSaved": "Edition updated",
     "editionLoadFailed": "Failed to load edition: ",
     "editionSaveFailed": "Failed to update edition: ",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "editionReset": "プラットフォーム既定に従う",
+    "editionResetDone": "プラットフォーム既定に戻しました",
+    "editionResetFailed": "プラットフォーム既定への復帰に失敗：",
+    "editionPlatformDefault": "プラットフォーム既定",
+    "editionHeartbeatUnconfirmed": "ハートビート未確認"
   },
   "clue": {
     "updated": "リードを更新しました",
@@ -931,7 +938,7 @@
   "请输入多行线索，每行一条，使用逗号分隔名称、账号、城市和地址（例如：张三,123456,北京,海淀区）": "カンマ、名前、口座番号、市区町村、住所で区切って、1行に1つずつ複数の手がかりを入力してください（例： Zhang San, 123456, Beijing, Haidian District ）",
   "获取线索列表失败": "リードリストの取得に失敗しました",
   "线索已删除": "リードが削除されました",
-  "未找到该线索，可能已被删除": "該当するリードが見つかりません。削除された可能性があります。",
+  "未找到该线索，可能已被删除": "このリードが見つかりません。削除された可能性があります。",
   "请输入线索内容": "リードコンテンツを入力してください",
   "没有有效的线索数据": "有効なリードデータがありません",
   "线索导入失败": "リードのインポートに失敗しました",
@@ -1382,7 +1389,6 @@
   "加载模板失败": "テンプレートの読み込みに失敗しました",
   "加载账号失败": "アカウントの読み込みに失敗しました",
   "加载线索失败": "リードの読み込みに失敗しました",
-  "未找到该线索，可能已被删除": "このリードが見つかりません。削除された可能性があります。",
   "加载发送记录失败": "送信レコードの読み込みに失敗しました",
   "发送失败": "送信失敗",
   "模板删除成功": "テンプレートが正常に削除されました",

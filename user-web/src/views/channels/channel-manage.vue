@@ -11,11 +11,16 @@
           <el-tag
             :type="editionTagType"
             size="small"
+            data-testid="edition-source"
           >
-            {{ editionLabel }}
+            {{ editionLabel }} · {{ editionSourceLabel }}
           </el-tag>
         </div>
       </template>
+
+      <p class="edition-hint">
+        {{ $t('channels.editionHint') }}
+      </p>
 
       <div class="edition-row">
         <el-radio-group
@@ -33,20 +38,37 @@
         <el-button
           type="primary"
           :loading="savingEdition"
-          :disabled="!canEditEdition || editionDraft === edition.version_type"
+          :disabled="!canEditEdition || editionDraft === edition.effective"
           data-testid="channel-edition-save"
           @click="saveEdition"
         >
           {{ $t('channels.editionSave') }}
         </el-button>
-        <span class="edition-source">{{ $t('channels.editionCurrentSource') }}{{ editionSourceLabel }}</span>
+        <el-button
+          v-if="hasLocalEdition"
+          :disabled="!canEditEdition || savingEdition"
+          data-testid="channel-edition-reset"
+          @click="resetEdition"
+        >
+          {{ $t('channels.editionReset') }}
+        </el-button>
+        <span
+          class="edition-current"
+          data-testid="edition-current"
+        >
+          {{ $t('channels.editionCurrentSource') }}{{ editionSourceLabel }}
+        </span>
+        <span
+          v-if="hasLocalEdition"
+          class="edition-platform"
+          data-testid="edition-platform"
+        >
+          {{ $t('channels.editionPlatformDefault') }}：{{ heartbeatLabel }}{{ heartbeatConfirmed ? '' : ' (' + $t('channels.editionHeartbeatUnconfirmed') + ')' }}
+        </span>
       </div>
 
-      <p class="edition-hint">
-        {{ $t('channels.editionHint') }}
-      </p>
       <el-alert
-        v-if="edition.version_type === 'opensource'"
+        v-if="edition.effective === 'opensource'"
         type="info"
         :closable="false"
         :title="$t('channels.editionOpensourceHint')"
@@ -195,24 +217,46 @@ const platformRows = computed(() => rows.value.filter(row => !isLegacyConnection
 const serviceBindings = computed(() => rows.value.filter(row => isLegacyConnectionService(row.code)))
 const filter = reactive({ keyword: '' })
 
-const edition = ref({ version_type: 'opensource', source: 'default' })
+const edition = ref({
+  effective: 'opensource',
+  source: 'default',
+  local: '',
+  has_local: false,
+  heartbeat: 'opensource',
+  heartbeat_confirmed: false
+})
 const editionDraft = ref('opensource')
 const savingEdition = ref(false)
 const canEditEdition = computed(() => permission.isAdmin)
-const editionLabel = computed(() => edition.value.version_type === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
-const editionTagType = computed(() => edition.value.version_type === 'custom' ? 'success' : 'info')
+const hasLocalEdition = computed(() => !!edition.value.has_local)
+const heartbeatConfirmed = computed(() => !!edition.value.heartbeat_confirmed)
+const editionLabel = computed(() => edition.value.effective === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
+const heartbeatLabel = computed(() => edition.value.heartbeat === 'custom' ? t('channels.editionCustom') : t('channels.editionOpensource'))
+const editionTagType = computed(() => edition.value.effective === 'custom' ? 'success' : 'info')
 const editionSourceKeys = new Map([
+  ['local', 'channels.editionSource.local'],
   ['tenant', 'channels.editionSource.tenant'],
   ['env', 'channels.editionSource.env'],
+  ['heartbeat', 'channels.editionSource.heartbeat'],
   ['default', 'channels.editionSource.default']
 ])
 const editionSourceLabel = computed(() => t(editionSourceKeys.get(edition.value.source) || 'channels.editionSource.default'))
 
+function applyEdition(payload) {
+  edition.value = {
+    effective: payload?.effective || 'opensource',
+    source: payload?.source || 'default',
+    local: payload?.local || '',
+    has_local: !!payload?.has_local,
+    heartbeat: payload?.heartbeat || 'opensource',
+    heartbeat_confirmed: !!payload?.heartbeat_confirmed
+  }
+  editionDraft.value = edition.value.effective
+}
+
 async function loadEdition() {
   try {
-    const res = await channelCatalogApi.getEdition()
-    edition.value = res || { version_type: 'opensource', source: 'default' }
-    editionDraft.value = edition.value.version_type
+    applyEdition(await channelCatalogApi.getEdition())
   } catch (e) {
     ElMessage.error(t('channels.editionLoadFailed') + (e.message || ''))
   }
@@ -221,13 +265,27 @@ async function loadEdition() {
 async function saveEdition() {
   savingEdition.value = true
   try {
-    await channelCatalogApi.setEdition(editionDraft.value)
+    applyEdition(await channelCatalogApi.setEdition(editionDraft.value))
     ElMessage.success(t('channels.editionSaved'))
-    await loadEdition()
     await catalog.ensure(true)
     await loadList()
   } catch (e) {
     ElMessage.error(t('channels.editionSaveFailed') + (e.message || ''))
+  } finally {
+    savingEdition.value = false
+  }
+}
+
+// resetEdition 清除本地设置，版本类型回落平台心跳/环境变量。
+async function resetEdition() {
+  savingEdition.value = true
+  try {
+    applyEdition(await channelCatalogApi.resetEdition())
+    ElMessage.success(t('channels.editionResetDone'))
+    await catalog.ensure(true)
+    await loadList()
+  } catch (e) {
+    ElMessage.error(t('channels.editionResetFailed') + (e.message || ''))
   } finally {
     savingEdition.value = false
   }

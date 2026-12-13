@@ -44,13 +44,20 @@
     "editionSource": {
       "tenant": "本租户设置",
       "env": "部署环境变量",
-      "default": "默认值"
+      "default": "默认值",
+      "local": "本地设置",
+      "heartbeat": "平台下发"
     },
     "editionSaved": "版本类型已更新",
     "editionLoadFailed": "加载版本类型失败：",
     "editionSaveFailed": "更新版本类型失败：",
     "accountIdentifyCode": "账号识别码",
-    "resetAccountCode": "重置账号识别码"
+    "resetAccountCode": "重置账号识别码",
+    "editionReset": "跟随平台默认",
+    "editionResetDone": "已恢复跟随平台默认",
+    "editionResetFailed": "恢复跟随平台默认失败：",
+    "editionPlatformDefault": "平台默认",
+    "editionHeartbeatUnconfirmed": "心跳未确认"
   },
   "clue": {
     "updated": "线索已更新",

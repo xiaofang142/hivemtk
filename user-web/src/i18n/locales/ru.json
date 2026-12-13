@@ -44,13 +44,20 @@
     "editionSource": {
       "tenant": "Tenant setting",
       "env": "Deployment environment",
-      "default": "Default"
+      "default": "Default",
+      "local": "локальная настройка",
+      "heartbeat": "рассылка платформы"
     },
     "editionSaved": "Edition updated",
     "editionLoadFailed": "Failed to load edition: ",
     "editionSaveFailed": "Failed to update edition: ",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "editionReset": "Следовать стандарту платформы",
+    "editionResetDone": "Возвращено к стандарту",
+    "editionResetFailed": "Не удалось вернуть: ",
+    "editionPlatformDefault": "Стандарт платформы",
+    "editionHeartbeatUnconfirmed": "heartbeat не подтверждён"
   },
   "clue": {
     "updated": "Лид обновлён",
@@ -933,7 +940,7 @@
   "请输入多行线索，每行一条，使用逗号分隔名称、账号、城市和地址（例如：张三,123456,北京,海淀区）": "Please enter multiple lines of clues, one per line, separated by comma, name, account number, city and address (ex: Zhang San, 123456, Beijing, Haidian District)",
   "获取线索列表失败": "Failed to get lead list",
   "线索已删除": "Lead deleted",
-  "未找到该线索，可能已被删除": "Этот потенциальный клиент не найден. Возможно, он был удалён.",
+  "未找到该线索，可能已被删除": "Лид не найден. Возможно, он был удалён.",
   "请输入线索内容": "Please enter lead content",
   "没有有效的线索数据": "No valid lead data",
   "线索导入失败": "Lead import failed",
@@ -1384,7 +1391,6 @@
   "加载模板失败": "Failed to load template",
   "加载账号失败": "Failed to load accounts",
   "加载线索失败": "Failed to load leads",
-  "未找到该线索，可能已被删除": "Лид не найден. Возможно, он был удалён.",
   "加载发送记录失败": "Failed to load send record",
   "发送失败": "Sending Failed",
   "模板删除成功": "Template deleted successfully!",

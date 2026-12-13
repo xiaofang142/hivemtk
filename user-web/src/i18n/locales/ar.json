@@ -44,13 +44,20 @@
     "editionSource": {
       "tenant": "Tenant setting",
       "env": "Deployment environment",
-      "default": "Default"
+      "default": "Default",
+      "local": "إعداد محلي",
+      "heartbeat": "دفع المنصة"
     },
     "editionSaved": "Edition updated",
     "editionLoadFailed": "Failed to load edition: ",
     "editionSaveFailed": "Failed to update edition: ",
     "accountIdentifyCode": "Account access code",
-    "resetAccountCode": "Reset account access code"
+    "resetAccountCode": "Reset account access code",
+    "editionReset": "اتّباع الافتراضي",
+    "editionResetDone": "تمت الاستعادة",
+    "editionResetFailed": "تعذّرت الاستعادة: ",
+    "editionPlatformDefault": "افتراضي المنصة",
+    "editionHeartbeatUnconfirmed": "لم يتم تأكيد النبض"
   },
   "clue": {
     "updated": "تم تحديث العميل المحتمل",
@@ -1340,7 +1347,6 @@
   "加载模板失败": "تعذر تحميل القالب",
   "加载账号失败": "تعذر تحميل الحسابات",
   "加载线索失败": "تعذر تحميل العملاء المحتملين",
-  "未找到该线索，可能已被删除": "لم يتم العثور على هذا العميل المحتمل، ربما تم حذفه.",
   "加载发送记录失败": "تعذر تحميل سجل الإرسال",
   "发送失败": "فشل الإرسال",
   "模板删除成功": "تم حذف القالب بنجاح",
