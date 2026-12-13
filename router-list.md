@@ -275,6 +275,18 @@ SC001 退出 0，408/408；100 对准确率 95/100，TP50、FP5、TN45、FN0，�
 
 此阶段为页面复验恢复了本任务隔离 API、verifier 和 tmpfs PostgreSQL，并启动自有回环转发 8204 与 Vite preview 8211；浏览器结束后须收口页面、停止自有转发和 preview，再按 API → verifier → PostgreSQL 暂停保留，不能停止或移除 tmpfs PostgreSQL。Graphify 规定命令仍因当前 Python 缺少模块失败，未刷新图谱。完整 Go 和前端成功不解除 API 二十项失败、健康降级及其他负责人门禁；候选页面整轮、最新主干组合、发布及线上从头验收仍未完成。
 
+### 最新组合与 RAG 弹窗运行时复验（2026-12-13）
+
+主干 `9727ea441` 已合入任务分支，组合为 `f64552c7396cf469127b12aee0805c4f9520b041`。分层扫描 1924 份生产 Go 文件零违规；组合 Go 认证、build、vet、Linux arm64 API build、完整回归均退出 0。完整回归为 24028 个测试通过事件、失败 0、跳过 142，166 包通过、34 包无测试文件。相对 `d9ca88bd4` 移除 38 个通过事件、新增 9 个，均对应已合入主干的线索/画像测试调整；142 个跳过身份不变。某个跳过输出夹入异步 `database is closed` 日志，实际跳过原因仍为 `FA12_PG_DSN` 未设置；知识控制器源码未变，两轮同包各有 20 条该日志，保留测试清理期诊断。证据为前述临时目录的 `ui-audit-f64552c73-go-validation-resumed.json`、`ui-audit-f64552c73-go-full-test-resumed.log` 和 `ui-audit-f64552c73-go-event-comparison.json`。首次认证的 SQLSTATE28P01 来自误用主仓环境口令，改用专用测试容器现有凭证后预检通过；没有修改口令，原日志保留。测试进程与 DSN 均使用 `Asia/Shanghai`，出站关闭，资源预算为 `GOMAXPROCS=2`、包并行 1。
+
+C13 在真实页面发现旧布局修复仍未生效：1425×697 视口中的弹窗高 1469.4px。实际 Element Plus dialog 没有调用组件的 scope 属性，两个编译后的 scoped 选择器均不匹配，导致高度限制和内部滚动失效。本次只将两个 dialog 选择器改为唯一类名限定的 `:global()`，保留所有声明、表单作用域规则、参数及 API 行为。旧失败证据 `ui-audit-f64552c73-rag-create-settled.txt`、`ui-audit-f64552c73-rag-style-matching.json` 和旧报告保留。
+
+修复后的八项组件回归、定向 ESLint、完整 ESLint、198 文件/1858 项测试与 build 均退出 0。`ui-audit-rag-scope-validation.json` 绑定组件 SHA256 `8bbc8637df83d59a2a85db90e5b8d124b69ce7a501624cac7202672f236252b7` 与产物 `f64552c73-1797125784944`；index SHA256 为 `e1e03965b047720fb25a3698cca73399de77cb42438ecffcc80904d76c087430`，浏览器 `/version.json` HTTP200 一致。桌面弹窗为 720×627.3，实际 390×844 窄屏弹窗为 358×759.6，内部滚动和可见 footer 正常；温度改为 0.85、top-p 改为 0.75、滚动到描述输入后取消，未提交产品。证据为 `ui-audit-rag-scope-desktop-open.txt`、`ui-audit-rag-scope-desktop-parameter.txt`、`ui-audit-rag-scope-narrow-fixed-viewport.txt`、`ui-audit-rag-scope-narrow-parameter.txt`、`ui-audit-rag-scope-narrow-scroll.txt` 和 `ui-audit-rag-scope-narrow-cancel.txt`。初次 mobile emulation 的实际布局宽 1560px，另一次测量已恢复桌面，这两份记录不充当 390px 证据。外层应用/table 横向溢出仍单独记录，不宣称整页响应式验收通过。
+
+同轮逐元素读口复验：今日跟进三个 GET 均带 `owner_id=1`、HTTP200/code0；SOV 三个 GET HTTP200/code0 且未配置品牌时显示占位；活码选择启用后请求含 `status=1`、HTTP200，重置后移除状态参数且 HTTP200/code0；LLM 四个读取接口 HTTP200、三张图表挂载；消息旅程冷导航实际 GET HTTP200；模块详情离线平台提示正确；运维用户数为 1；链路业务健康显示 `0.00`；自动化切换 30 天 GET HTTP200/code0、`automation_rate=0` 显示 `0.0%`。证据文件统一使用 `ui-audit-f64552c73-` 前缀，分别为 `followups-refresh.txt`、`sov-refresh.txt`、`livecode-query-timeout-review.txt`、`livecode-reset.txt`、`llm-report-state.json`、`message-journey-settled.txt`、`module-core-detail.txt`、`ops-overview-settled.txt`、`trace-business-health.txt`、`automation-thirty-days.txt`。空数据未覆盖提醒完成/取消、非零趋势与悬浮提示，离线平台未覆盖连接分支，单实例未覆盖多租户统计隔离。
+
+此轮浏览器使用新 SPA 和旧 `d9ca88bd4` 隔离 API，不能据此宣称最新组合 API 已通过。原 API 二十项失败、HTTP503 健康降级、其他负责人在途静态门及剩余页面验收仍阻断集成与发布；本轮尚未发布或线上从头验收。Graphify 规定重建命令仍因当前 Python 缺少模块失败，未声称图谱更新。冻结历史保持原样。
+
 ## 历史测试环境（2026-12-06）
 
 | 项 | 值 |

@@ -591,13 +591,13 @@ const handleCurrentChange = (page) => {
 </script>
 
 <style scoped>
-.rag-product-dialog {
+:global(.rag-product-dialog) {
   display: flex;
   flex-direction: column;
   max-height: 90dvh;
 }
 
-.rag-product-dialog :deep(.el-dialog__body) {
+:global(.rag-product-dialog .el-dialog__body) {
   min-height: 0;
   overflow-y: auto;
 }
