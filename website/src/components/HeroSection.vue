@@ -38,9 +38,9 @@ h1 {
   letter-spacing: -.05em;
   text-wrap: balance;
 }
-h1:lang(en) { font: 700 clamp(2.9rem, 5.15vw, 4.25rem)/1.07 var(--font-display); }
-h1:lang(ja), h1:lang(ar) { font-size: clamp(2.1rem, 4.1vw, 3.4rem); }
-h1:lang(ar) { letter-spacing: normal; }
+h1:lang(en) { font: 700 clamp(2.4rem, 4.6vw, 3.85rem)/1.1 var(--font-display); }
+h1:lang(ja) { font-size: clamp(1.85rem, 3.75vw, 3.1rem); }
+h1:lang(ar) { font-size: clamp(2.1rem, 4.1vw, 3.4rem); letter-spacing: normal; }
 h1 span { display: block; width: fit-content; position: relative; isolation: isolate; }
 h1 svg { position: absolute; width: 101%; height: .32em; bottom: -.06em; left: 0; z-index: -1; }
 p { color: var(--text-soft); font-size: clamp(1rem, 1.4vw, 1.2rem); margin-block: 30px 38px; text-wrap: pretty; }
@@ -61,12 +61,13 @@ p { color: var(--text-soft); font-size: clamp(1rem, 1.4vw, 1.2rem); margin-block
 .actions .try:hover { background: #ffb91f; }
 .try:dir(rtl) svg { transform: scaleX(-1); }
 @media (max-width: 840px) {
-  .introduction { grid-template-columns: 1fr; gap: 34px; max-width: 630px; padding-block: 36px 54px; }
+  .introduction { grid-template-columns: 1fr; gap: 24px; max-width: 630px; padding-block: 24px 54px; }
   .pitch { text-align: center; }
   h1 { font-size: clamp(2.3rem, 10vw, 3.4rem); }
-  h1:lang(en), h1:lang(ja), h1:lang(ar) { font-size: clamp(1.9rem, 8vw, 3rem); }
+  h1:lang(en), h1:lang(ar) { font-size: clamp(1.9rem, 8vw, 3rem); }
+  h1:lang(ja) { font-size: clamp(1.58rem, 7.9vw, 2.9rem); }
   h1 span { margin-inline: auto; }
-  p { margin: 20px auto 22px; max-width: 34ch; font-size: .95rem; text-wrap: balance; }
+  p { margin: 14px auto 18px; max-width: 38ch; font-size: clamp(.82rem, 4vw, .95rem); text-wrap: balance; }
   .actions { justify-content: center; gap: 10px; }
   .actions a { padding: 10px 14px; font-size: .9rem; gap: 8px; }
   .actions:lang(en) a, .actions:lang(ar) a { padding-inline: 12px; }
