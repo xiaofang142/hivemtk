@@ -14,6 +14,7 @@ import (
 
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/utils/logger"
 )
 
 const (
@@ -291,6 +292,9 @@ func runLeadReactLoop(ctx context.Context, task LeadReactTask, tools []LeadReact
 		}
 		parsed, err := parseLeadReactResponse(result.Content)
 		if err != nil {
+			// 解析失败时必须留下模型原始输出的片段：只记原因无法区分
+			// 「模型没按文本协议输出」与「返回空内容」两种完全不同的处置方向。
+			logger.Warnf("[lead-react] 响应无法解析 round=%d err=%v content=%q", round, err, truncateLeadReactContent(result.Content))
 			outcome.Reason = leadReactReasonInvalidResponse
 			return outcome
 		}
@@ -395,4 +399,14 @@ func buildLeadReactSystemPrompt(task LeadReactTask, tools []LeadReactTool) strin
 		}
 	}
 	return b.String()
+}
+
+// truncateLeadReactContent 截断模型输出用于日志，避免长文本淹没日志。
+func truncateLeadReactContent(content string) string {
+	trimmed := strings.TrimSpace(content)
+	runes := []rune(trimmed)
+	if len(runes) <= 300 {
+		return trimmed
+	}
+	return string(runes[:300]) + "…"
 }
