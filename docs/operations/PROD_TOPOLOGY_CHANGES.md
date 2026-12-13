@@ -1440,7 +1440,7 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **合并范围**：3 个未合入分支，共 53 提交。
   - `fix/ui-audit-repairs`（41 提交 / 162 文件）：CRM 查重分页、RAG 弹窗作用域、短链统计业务日期、驾驶舱查询失败保留、顶栏横向溢出、平台读取契约。
   - `fix/four-agent-journeys`（12 提交 / 52 文件）：模型偏好与系统提示词生成链、纯闲聊隔离产品检索、线索证据回放翻译、客户标签队列串行增量写入。12 处冲突手工解决，原则「保留双方语义、废弃已删概念」——`lead_analysis_cycle` 保留分支的 `subject_review` 分流但改用新 `leadSideEffectsEligible` 单参签名，不恢复已删的 `MinIntentScore`。
-  - **未合 `feat/edition-control-subq`**：与 master 是同一功能（版本类型控制）的两套并行实现，16 处冲突、`edition.go` 单文件 5 处，master 版本更完整（含「共享同一租户版本实例」「端到端用例」），强行合并会产生语义矛盾。
+  - **`feat/edition-control-subq`（版本类型控制）**：首轮合并 `b7812c2f3` 只吸收了文档，代码冲突全部取了 master 侧，分支的本地设置层被丢弃。后续按「保留 master 已上线 schema、吸收分支的本地优先语义」补回 8 个提交（`40db3f7ae` edition 核心、`3569543cf` repo/service、`c9b9de62d` dto/controller/路由、`a1e9d7527` 前端三态、`267555b87` 测试、`b95608154` ReAct 失配日志、`eee1b72b1` 回显一致性、`60a783079` 测试 timeout）。能力：context 覆盖 → 本地设置 → 平台心跳 → 进程兜底，运营改完立即生效，不必等下次心跳；`tenant_edition_settings` 沿用 master 的 `tenant_id` 主键（不改编主键，避免迁移风险）。
 - **修复的 4 个回归**：
   1. 长期摘要 `MaxTokens` 500→1200：prompt 要「150 字摘要 + key_facts」但 500 token 装不下，JSON 在 `{"summary":"…","key_f…` 处截断，`extractBalanced` 需括号闭合故返回空，6 小时 132 次失败影响 500 会话。
   2. `TestAnswerCacheScope` 适配纯闲聊隔离：fixture 用 greeting 意图被新策略挡在 RAG 前，改 `IntentAskService`。
@@ -1450,3 +1450,14 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **发布过程**：共 3 次尝试。首次阻断于 `controller` + `ops/controller` 真实回归（上述 3、4）；第二次阻断于 `repository [build failed]`（`AgentTypesWithOwnManagementPage` 报未定义，单独 `go build`/`go test` 均通过，属串行全量时的构建缓存假故障）；第三次清槽位锁后 GREEN。
 - **发布后监测（16:44 起）**：AI 回答空回复 0、前缀泄漏 0；线索周期失败 0（发布前 37%）；1 条线索 + 2 条通知投递；画像 37 完成 / 0 失败；标签 13991 条、覆盖 1744/2243。
 - **ReAct 降级原因已定位**（日志加固生效）：近 15 分钟 8 次中 `tool_unavailable` 6、`invalid_args` 1、`invalid_response` 1。`tool_unavailable` 来自 `leadReactFrozenScope` 的强一致性校验（task 各字段须与 bound scope 完全一致，`RawFallback` 直接拒绝），属设计约束而非缺陷；需产品侧决定是否放宽。
+
+### 2026-12-13 23:25 版本类型三态控制修复发布
+
+- **链 A（user-server）**：代码 `5e883c73b`（2 个 user-server 提交：`0896b047f` ReAct 工具入口守卫日志、`5e883c73b` 画像系统提示去重）；线上二进制 sha256 `e8542745c0c31a2f…`；容器启动 `2026-12-13T15:24:53Z`；回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261213-225214`、schema sha256 `f587c2eebcb56fc6…`（未变）；145 包全量测试通过，健康探针 GREEN，默认口令探针 GREEN（1 次尝试全部 401）。
+- **修复的两个真实缺陷**：
+  1. **重置后回显自相矛盾**（`eee1b72b1`，已随 `7e294d47c` 上线）：`status()` 同时调 `svc.Local` 与 `edition.Effective`，后者内部经 `LocalSetting→Resolve` 命中服务缓存，两者读到不同快照，出现 `has_local=false` 但 `effective=custom`。修复为本地值只以 `svc.Local` 一次读取为准。
+  2. **画像空响应**（`5e883c73b`）：日志 `no JSON content in response: `（冒号后为空，非截断）。同时设置 `DispatchRequest.SystemPrompt` 与 `Messages[0].system`，provider 插入两条同内容 system，部分模型直接空回复。改为只经 `Messages` 传。
+- **发布过程**：首次被 `make: Terminated: 15` 阻断，根因是 `scripts/check-build-budget.sh` 的重负载槽被并发测试抢占（非测试失败）；清理僵尸 `owner.pid` 后重发。全量测试实测 `2038 秒`，原 `-timeout 1800s` 只差 4 分钟，已提到 `3000s`。
+- **部署后验证**：画像 `no JSON content in response` 归零（部署后 20 分钟 0 例，此前每小时 1-3 例）；`tenant_edition_settings` 2 行且租户 18 于 `21:32:42` 写入 `custom`，证明三态接口真实在用。
+- **1 小时监测（21:46→22:46，13 次采样）**：线索判定周期失败 **合计 0**（合并前 37%）；AI 回复前缀泄漏 13 次全 0；标签 19061→20160（+1099）；画像完成 39-43 次/小时、失败 0-1 波动；版本设置表稳定 2 行。
+- **待办**：ReAct `tool_unavailable` 每次 30-48 例仍在，已补工具入口守卫日志（`0896b047f`），需观察日志定位是 `RawFallback`、`SenderID 为空` 还是 task 上下文无效。
