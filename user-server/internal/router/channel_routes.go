@@ -25,6 +25,8 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	auth.GET("/channels/options", channelCtl.Options)
 	auth.GET("/channels/edition", editionCtl.Get)
 	auth.PUT("/channels/edition", middleware.RequireAdminMiddleware(), editionCtl.Set)
+	// DELETE 清除本地设置，版本类型回落平台心跳/环境变量（仅管理员）。
+	auth.DELETE("/channels/edition", middleware.RequireAdminMiddleware(), editionCtl.Reset)
 	// 统一目录：一次返回已启用渠道 + 渠道下已启用账号。
 	auth.GET("/channels/catalog", opsCtl.Catalog)
 	auth.PUT("/channels/:id/tenant-enabled", opsCtl.SetTenantEnabled)
