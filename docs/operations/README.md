@@ -1,52 +1,11 @@
-# HiveMtk 运维层导航（docs/operations/）
+# 用户端运维
 
-> 本页是 `hivemtk/docs/operations/` 的分层索引，补齐运维文档散落、无层内导航的缺口。
-> 权威入口仍是顶层 [`docs/INDEX.md`](../INDEX.md)。基线：复核 2026-10-24。
+[部署手册](../DEPLOYMENT_GUIDE.md) · [故障排查](../TROUBLESHOOTING.md) · [生产变更记录](PROD_TOPOLOGY_CHANGES.md) · [文档索引](../INDEX.md)
 
-## 一、部署与初始化
-
-| 文档 | 说明 |
+| 任务 | 操作与核验 |
 |---|---|
-| [MERCHANT_DEPLOYMENT.md](MERCHANT_DEPLOYMENT.md) | 商户部署手册 |
-| [RELEASE-PIPELINE.md](RELEASE-PIPELINE.md) | 发布链总入口：API 线上 / 蜂桥扩展（`npm run publish`）/ 安装包上链平台 |
-| [Bridge 运行状态修复与验收](2026-12-05-bridge-online-acceptance.md) | 1.3.23 连接状态、发布及 embedding 外部依赖证据 |
-| [MERCHANT_INITIALIZATION_FLOW.md](MERCHANT_INITIALIZATION_FLOW.md) | 首次启动初始化流程（/setup 开户字段、静默合规采集、开户赠送） |
-| [HA_DEPLOYMENT.md](HA_DEPLOYMENT.md) | 高可用部署（单机 + 备份） |
-| [DR_RECOVERY.md](DR_RECOVERY.md) | 灾难恢复方案 |
-| [EPAY_LIVE_CHECKLIST.md](EPAY_LIVE_CHECKLIST.md) | 易支付上线前真人支付验收清单（003 · T032） |
-
-## 二、运行保障
-
-| 文档 | 说明 |
-|---|---|
-| [SLA_SLO.md](SLA_SLO.md) | 服务等级承诺 |
-| [secret_rotation.md](secret_rotation.md) | 密钥轮换指南 |
-| [LICENSE_COMPLIANCE.md](LICENSE_COMPLIANCE.md) | LICENSE 合规自检（AGPL-3.0 第 13 条） |
-| [PERFORMANCE_BENCHMARK.md](PERFORMANCE_BENCHMARK.md) | 性能基准与 SLA 阐明（报告） |
-
-## 三、功能专题
-
-| 文档 | 说明 |
-|---|---|
-| [MESSAGE_BUS.md](../architecture/MESSAGE_BUS.md) | 消息总线与四链路唯一权威文档 |
-| [KNOWLEDGE_GROUP_DEPLOY.md](KNOWLEDGE_GROUP_DEPLOY.md) | 智能体知识库隔离部署指南 |
-| [KNOWLEDGE_GROUP_API.md](KNOWLEDGE_GROUP_API.md) | 智能体知识库隔离 API 参考 |
-
-## 四、反向代理模板
-
-| 文档 | 说明 |
-|---|---|
-| [reverse-proxy/README.md](reverse-proxy/README.md) | 反代配置模板（v3 审计 P1-A1） |
-| [reverse-proxy/nginx.conf.template](reverse-proxy/nginx.conf.template) | nginx 模板 |
-| [reverse-proxy/caddy.Caddyfile.template](reverse-proxy/caddy.Caddyfile.template) | Caddy 模板 |
-| [reverse-proxy/traefik.yml.template](reverse-proxy/traefik.yml.template) | Traefik 模板 |
-| [reverse-proxy/frpc.toml.template](reverse-proxy/frpc.toml.template) | frpc 客户端模板 |
-
-## 相关索引
-
-| 索引 | 内容 |
-|---|---|
-| [`../INDEX.md`](../INDEX.md) | 用户端子索引 |
-| [`../DEPLOYMENT_GUIDE.md`](../DEPLOYMENT_GUIDE.md) | 部署运维手册（三份主文档之一） |
-| [`../TROUBLESHOOTING.md`](../TROUBLESHOOTING.md) | 故障排查手册 |
-| [`../handbook/README.md`](../handbook/README.md) | 功能文档 / 操作手册四册入口 |
+| 首次部署 | [商户部署](MERCHANT_DEPLOYMENT.md) · [首次初始化](MERCHANT_INITIALIZATION_FLOW.md) · [反向代理模板](reverse-proxy/README.md) |
+| 发布与上线 | [API、扩展及安装包发布](RELEASE-PIPELINE.md) · [易支付验收](EPAY_LIVE_CHECKLIST.md) · [许可证自检](LICENSE_COMPLIANCE.md) |
+| 运行保障 | [高可用](HA_DEPLOYMENT.md) · [灾难恢复](DR_RECOVERY.md) · [密钥轮换](secret_rotation.md) · [服务目标](SLA_SLO.md) · [性能基准](PERFORMANCE_BENCHMARK.md) |
+| 消息与知识库 | [消息总线](../architecture/MESSAGE_BUS.md) · [知识库隔离部署](KNOWLEDGE_GROUP_DEPLOY.md) · [隔离 API](KNOWLEDGE_GROUP_API.md) |
+| 复查历史故障 | [扩展在线状态](../../.specify/bugs/bridge-runtime-status/test.md) · [Embedding 回退](../../.specify/bugs/embedding-pool-fallback/test.md) · [媒体占位](../../.specify/bugs/official-media-placeholder-loss-20261202/test.md) |

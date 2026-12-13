@@ -53,4 +53,12 @@ Embedding 修复 `2f8803104`、部署审核修正 `bdd5760f4` 和 lint 清理 `d
 - 管理端单次刷新、管理员认证和产品列表通过。Bridge 单次测试连接确认健康 HTTP 200、凭据有效且无依赖降级；单次刷新取得新状态回执，在线数 1，不声称已验证具名渠道。
 - 中断尝试已清理后重做；最终证据不复用旧页面状态。用户端适用备份各保留最新一份，清理后生产来源和健康再次通过。
 
-GEO 外部模型用例仍为显式 opt-in，未据默认全量测试结果声称完成真实 GEO 供应商调用。完整发布、存储、检索、界面、清理、备份及脱敏证据位置见[最终验收记录](../../../docs/operations/2026-12-05-free-embedding-acceptance.md)。
+GEO 外部模型用例仍为显式 opt-in，未据默认全量测试结果声称完成真实 GEO 供应商调用。
+
+## 2026-12-05 发布时的回滚与核验范围
+
+以下备份对应当日 15:05 发布，后续轮换见[生产变更记录](../../../docs/operations/PROD_TOPOLOGY_CHANGES.md)。
+
+- API 保留 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261205-143831`，SHA-256 `1ec633e68b62b22fc49eafcab0bdb7948728c2770b3155104ac546b53af5c91e`，与上一版已验证发布一致。链 A 仍要求 schema 身份精确一致后才恢复二进制，不以旧镜像代替该守卫。
+- 管理端保留 `user-web.snapshot-20261204-132040.tgz`，Widget 保留 `user-server.embed-sdk-dist.snapshot-20261201-154628.tgz`，归档成员及 JavaScript 资源可读取；用户数据库保留 `/var/backups/hivemtk/20261205_020002/user_db.dump`，`pg_restore -l` 成功列出 5134 行。此检查证明归档目录可读，不等同于完整恢复演练。
+- 本机 `.planning/2026-12-05-free-embedding-acceptance/evidence/` 下的脱敏证据包括 `acceptance-state.json`、`verified-release.log`、`production-data-acceptance.log`、`production-ui-acceptance.log`、`current-source-graph-result.json`、`production-backups-after.json`。该目录未纳入 Git。

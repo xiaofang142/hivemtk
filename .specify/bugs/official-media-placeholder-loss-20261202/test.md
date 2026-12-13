@@ -54,4 +54,7 @@ go test ./internal/bridge ./internal/channelgw ./internal/service ./internal/con
 - `second-review-clean-checks.json` 与对应检查日志：各静态检查的独立退出值。
 - `second-review-production-readback.json`：线上版本、校验值、健康及 TLS 分歧。
 
-二审与方向取舍：[审核与决策报告](../../../docs/assessments/message-journey-second-review-20261202.md)。
+## 媒体与时间的判断依据
+
+- Telegram 的 `file_id` 和钉钉的 `DownloadCode` 或 `fileId` 可供后续下载。尚无 URL 时保留官方媒体消息，过滤缺少可用载荷的桥接占位消息。非文本内容不触发 AI 回复。
+- 历史事件时间未知时保留 `NULL`，接收时间单独记录。见[零时间回归](../history-zero-time-fabrication-20261202/test.md)。
