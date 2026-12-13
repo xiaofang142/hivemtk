@@ -222,5 +222,5 @@ bash scripts/bootstrap-agent-env.sh    # 配置 git 钩子 + 安装 skills 到�
 | 开发手册（AI 版 / 人类版） | `docs/handbook/` |
 | 协作规范 / 代码地图 / Git 规则 | `docs/contribute/`（CODE_COLLABORATION.md / CODEBASE_MAP.md / GIT_RULES.md） |
 | 发布链 / 线上拓扑台账 / 排障 | `docs/operations/`、`docs/TROUBLESHOOTING.md` |
-| 桥接架构（HTTP 三通道） | `docs/bridge/BRIDGE-ARCHITECTURE-2026-08-14.md` |
+| 桥接架构（HTTP 三通道） | 工作区下的 `hivemtk-bridge/docs/ARCHITECTURE.md` |
 | 文档总索引 | `docs/INDEX.md` |

@@ -20,7 +20,7 @@
 - 本地、远端、容器文件及运行进程二进制 SHA-256：`0f4d3b99d564488533fed29e50b0c932658aa1a6dbe7162e6570a1e82ef0dcd1`；运行镜像：`sha256:99fd35b72830870798ebe6af4ef94ac978cd6629d15242f1c341ae37aebd4263`；容器启动：`2026-12-05T10:15:20.305849552Z`。message_hub schema SHA-256 保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。独立核验容器身份、内外健康及默认凭据探针，结果均通过。
 - 管理端链 D 于 17:25:59 完成，buildId `bee7b5d65-1796462172794`，主资源 `assets/index-CvX6pk0Q.js`。远端 703 个文件与本地产物哈希一致，公网 23 个入口及依赖资源均 200 且哈希一致，`.user.ini` 未变；原生产浏览器已加载新构建。
 - 18:15:38 在原真实 QQ 群生成一次摘要，18:16:13 从同一结果原生下载 PNG 与 Markdown，未发送、修改或重放聊天消息。模型仍返回无效输出，本次正确进入明确标记的原文摘录模式：当日 463 条、统计最近 200 条、56 人、3 条真实摘录，统计范围 `2026/12/5 13:06–18:11`。生成前后分页源消息一致，统计、日期、活跃发言人与三条有界原文核对通过；不将此次兜底视作 AI 分析成功。
-- PNG 已实际打开，1464×1636，七个区块及降级说明完整可读；SHA-256 `864c61386e0dcef9b18b59aca44d23d5000f6ebab519f345d773b89e05a72cf8`。同一海报的 Markdown 内容一致；真实原文与导出仅存本地受限目录，不入库。详细回归、矩阵 23 项无关失败的边界及验收证据见[群聊摘要兜底与真实导出验收](inbox-group-summary-fallback-20261205.md)。
+- PNG 已实际打开，1464×1636，七个区块及降级说明完整可读；SHA-256 `864c61386e0dcef9b18b59aca44d23d5000f6ebab519f345d773b89e05a72cf8`。同一海报的 Markdown 内容一致；真实原文与导出仅存本地受限目录，不入库。本次导出验证范围未覆盖矩阵中另外 23 项失败。复核步骤见[排障手册](../TROUBLESHOOTING.md)。
 - 唯一保留的 API 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261205-175048`，SHA-256 `597b68dc3efa6d4bb395aebc45b3adb3f5b7e697dc3f971712c212ae652ca3df`；SPA 归档为 `/www/wwwroot/hivemtk/user-web.snapshot-20261205-172541.tgz`。旧 API/SPA 备份已精确删除，当前备份哈希、归档可读性及清理后内外健康通过；其他类别备份与历史记录不变。
 
 ## 2026-12-05 · 免费 Cloudflare Embedding 与账号限流修复正式发布
@@ -41,7 +41,7 @@
 - 本地与远端二进制 SHA-256：`1ec633e68b62b22fc49eafcab0bdb7948728c2770b3155104ac546b53af5c91e`；运行镜像：`sha256:c38aff61e457cd578caf5334f7544fea6835347b02cf4196b4658a035f928744`；容器启动：`2026-12-04T10:44:34.129125293Z`。容器内、公网健康 HTTP 200，默认凭据登录拒绝 HTTP 401。
 - 本地和生产各同步账号 20—23 的四个加密 Discovery 配置，仅使用 `deepseek-v4.1-flash-1017`；全局主账号及八路由主提供商为 21、备用条目 20，移除 Sage 及 canary。审计本地 20/21、生产 13/14；生产旧四渠道停用审计 15。启动同步保留已有 enabled，18:44:56—57 重启后回读证明旧渠道全部停用、四配置及八路由正确。账号数组不代表已实现自动凭据轮换。
 - 群摘要仅取 Asia/Shanghai 当天消息，完整系统指令与序列化 JSON 受模型输入预算约束，超限先截去最旧内容。生产合成群聊 2835 在线程含昨日标记时仍只分析今日 2 条，HTTP 200/code 0，trace `0c71b6b442fd29ded11c806c48660750`；页面重试显示 2 条/2 人。单聊 2834 新摘要 HTTP 200/code 0，trace `88876d2feb133a9fe4577ad529219129`，日期范围保持原行为。昨日测试标记已精确删除，两条既有群样本保留。
-- 上游仍间歇返回 429 或超时：首次页面请求失败，后续接口和页面重试成功；不据此承诺持续可用。细节、复现及后续检查见[Discovery 同步报告](discovery-deepseek-sync-20261204.md)和[当日群摘要验收](inbox-group-summary-day-budget-20261204.md)。
+- 上游仍间歇返回 429 或超时：首次页面请求失败，后续接口和页面重试成功；不据此承诺持续可用。复核步骤见[排障手册](../TROUBLESHOOTING.md)。
 - 唯一保留的 API 回滚二进制：`/www/wwwroot/hivemtk/user-server/user-server.bak-20261204-182151`，SHA-256 `b00654c2c93b443c34603f4da35d79c78f366aebb34cb4583f839d3dd2dc0a56`；六份更早 API 二进制备份已删除。message_hub schema 指纹 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`，链 A 仅在 schema 身份精确一致时恢复该二进制，没有镜像回退。旧版会覆盖开关，回滚后必须再次核对停用状态。
 
 ## 2026-11-27 · 智能体会话、长上下文与缓存（待实施/验证）
@@ -700,7 +700,7 @@ location ^~ /files/extensions/ {
   且零网络请求）⇒ 只能绕开 UI 直调接口。
 - 执行器：`user-web/bridge/scripts/lib/platform-asset.mjs` + `scripts/upload-platform-asset.mjs`
   （ego-browser 复用平台运营登录态；zip 走 base64 经 evaluate argument 传入——
-  Chrome 禁止 fetch file://，实测 `TypeError: Failed to fetch`）。
+  Chrome 禁止 fetch `file://`，实测 `TypeError: Failed to fetch`）。
 - 成果：`hivebridge-1.3.0.zip`（441803B）上链为资产
   `ast-general-4990ec7278b9fcd06e`（id=153 / approved / `asset_versions` id=172 /
   file_url `/files/extensions/2026/11/bd55744d-4c0b-4c07-b675-7efc6028c3df.zip`）。

@@ -2,7 +2,7 @@
 
 - 日期：2026-12-10
 - 范围：`user-server/internal/service` 线索发掘主链、`user-server/internal/repository` 分析周期、`user-server/internal/model` 判定记录
-- 决策依据：用户已拍板的两层方案与本目录前期调研（`docs/architecture/2026-12-07-lead-pipeline-research/`）
+- 现有实现和跨模块依赖见[线索发掘子系统](2026-12-08-subsystem-atlas/02-lead-discovery.md)。
 
 ## 1. 现状
 
@@ -196,6 +196,10 @@ v2 在 v1 基础上上调低基础分意图与无证据封顶，避免低置信�
 - 归并：多分块只调用源块 L2，不产生归并 LLM 调用；根分数等于子节点最大分，证据并集完整。
 - 候选兜底：L1 未命中但触发兜底时判为线索必须落 candidate；低于阈值的线索必须落 candidate 而不是被丢弃。
 - 集成：本地测试库（127.0.0.1:8217）跑 `lead_analysis_cycle` 相关用例，`GOMAXPROCS=2 go test -race -p 1`。
+
+### 配置与通知的端到端核对
+
+沿配置保存、线索命中、通知路由、渠道送达四个环节逐一取证。检查服务端是否校验通知目标及 `channel_account_id` 的归属，区分配置已启用和通道实际就绪。调整 `min_intent_score` 时核对阈值上下两侧的决策记录，确认消费方及历史配置的迁移后再移除字段。候选流程还需验证人工审核入口、状态变化及重复审核结果。
 
 ## 10. 迁移与回滚
 
