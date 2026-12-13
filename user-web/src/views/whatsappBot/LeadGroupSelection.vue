@@ -21,7 +21,7 @@
             clearable
           >
             <el-option
-              v-for="opt in leadStatusOptions"
+              v-for="opt in LEAD_STATUS_OPTIONS"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
@@ -115,8 +115,8 @@
           width="100"
         >
           <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">
-              {{ getStatusText(row.status) }}
+            <el-tag :type="getLeadStatusTagType(row.status)">
+              {{ getLeadStatusLabel(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -152,6 +152,13 @@
         </div>
       </template>
       
+      <el-alert
+        v-if="selectedLeads.some(lead => !lead.confirmedPhone)"
+        :title="$t('bulkLeadHandoff.missingNumber')"
+        type="warning"
+        show-icon
+        :closable="false"
+      />
       <el-table
         :data="selectedLeads"
         style="width: 100%;"
@@ -200,19 +207,18 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import * as clueApi from '@/api/clue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { discardLeadSelection, getLeadPhone, stageLeadSelection } from '@/utils/bulkLeadSelection'
-import { LEAD_STATUS_OPTIONS_SIMPLE, getLeadStatusLabel as _getLeadStatusLabel, getLeadStatusTagType as _getLeadStatusTagType } from '@/constants/leadStatus'
+import { confirmedLeadPhone, discardLeadSelection, getLeadPhone, stageLeadSelection } from '@/utils/bulkLeadSelection'
+import { LEAD_STATUS_OPTIONS, getLeadStatusLabel, getLeadStatusTagType } from '@/constants/leadStatus'
 
 const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
 const leads = ref([])
 const selectedLeads = ref([])
-const leadStatusOptions = LEAD_STATUS_OPTIONS_SIMPLE
 
 const pagination = reactive({
   currentPage: 1,
@@ -242,7 +248,8 @@ const fetchLeads = async () => {
     leads.value = clueData.map(clue => ({
       id: clue.id ?? clue.ID,
       name: clue.Name || clue.name || '未知',
-      phone: getLeadPhone(clue),
+      phone: confirmedLeadPhone(clue) || getLeadPhone(clue),
+      confirmedPhone: confirmedLeadPhone(clue),
       email: clue.Email || clue.email || '',
       company: clue.Address || clue.address || clue.City || clue.city || '',
       source: clue.SourceChannel || clue.source_channel || clue.Type || clue.type || '-',
@@ -293,26 +300,6 @@ const getScoreType = (score) => {
   if (score >= 80) return 'success'
   if (score >= 60) return 'warning'
   return 'danger'
-}
-
-const getStatusType = (status) => {
-  switch (status) {
-    case 'new': return 'info'
-    case 'contacted': return 'warning'
-    case 'converted': return 'success'
-    case 'lost': return 'danger'
-    default: return 'info'
-  }
-}
-
-const getStatusText = (status) => {
-  switch (status) {
-    case 'new': return '新线索'
-    case 'contacted': return '已联系'
-    case 'converted': return '已转化'
-    case 'lost': return '已流失'
-    default: return '未知'
-  }
 }
 
 const handleSizeChange = (val) => {

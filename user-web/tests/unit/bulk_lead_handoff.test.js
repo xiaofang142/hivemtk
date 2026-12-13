@@ -11,12 +11,16 @@ import i18n from '@/i18n'
 import { settle, settleBody } from './settle-helper'
 
 const api = vi.hoisted(() => ({ post: vi.fn(), leads: [] }))
+const originalLocale = i18n.global.locale.value
 vi.mock('@/utils/request', () => ({ http: {
   get: vi.fn(url => Promise.resolve(url.startsWith('/api/clues/list')
     ? { list: api.leads, total: api.leads.length }
     : url === '/api/whatsapp/templates'
-      ? [{ id: 'template', name: '合成模板', content: '你好 {{name}}' }]
-      : url.startsWith('/api/whatsapp/accounts') ? [{ id: 'account', name: '合成账号' }] : [])),
+      ? { data: [{ id: 'template', name: '合成模板', content: '你好 {{.name}}', is_active: true }] }
+      : url === '/api/whatsapp/group-messaging/senders' ? [
+        { id: '00a00000-0000-4000-8000-000000000001', name: '其他账号', phone_id: '105' },
+        { id: '00a00000-0000-4000-8000-000000000002', name: '合成账号', phone_id: '106' }
+      ] : [])),
   post: api.post,
 } }))
 
@@ -26,9 +30,10 @@ let userStore
 async function openSelection(leads = [{ id: 'lead-a', name: '测试甲', account: '+15550001001' },
   { id: 'lead-b', name: '测试乙', account: '+15550001002' }]) {
   api.leads = leads
+  i18n.global.locale.value = 'zh'
   const pinia = createPinia()
   userStore = useUserStore(pinia)
-  userStore.setUserInfo({ id: 'user-a', tenant_id: 'tenant-a' })
+  userStore.setUserInfo({ id: 41, tenant_id: 32, role: 'admin' })
   router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/whatsapp/lead-group-selection', component: LeadGroupSelection },
     { path: '/whatsapp/group-messaging', component: BulkMessaging },
@@ -51,22 +56,57 @@ async function handoff() {
 }
 
 async function reviewRecipients() {
-  const selects = wrapper.findAllComponents({ name: 'ElSelect' })
+  const selects = wrapper.get('#pane-send').findAllComponents({ name: 'ElSelect' })
+  expect(selects).toHaveLength(2)
   selects[0].vm.$emit('update:modelValue', 'template')
-  selects[1].vm.$emit('update:modelValue', 'account')
+  selects[1].vm.$emit('update:modelValue', '00a00000-0000-4000-8000-000000000002')
   await settle(wrapper)
   await wrapper.findAll('button').find(button => button.text() === '立即发送').trigger('click')
   await settleBody()
+  const review = document.body.querySelector('[data-testid="bulk-send-confirmation"]')
+  expect(review.textContent).toContain('合成账号')
+  expect(review.textContent).toContain('106')
+  expect(review.textContent).not.toContain('其他账号')
+  expect(review.textContent).toContain('合成模板')
+  expect(review.textContent).toContain('你好 测试甲')
+  expect(review.textContent).toContain('测试甲')
+  expect(review.textContent).not.toContain('测试乙')
+  expect(api.post).not.toHaveBeenCalled()
 }
 
 afterEach(() => {
   wrapper?.unmount()
+  i18n.global.locale.value = originalLocale
   document.body.innerHTML = ''
   localStorage.clear()
   vi.clearAllMocks()
 })
 
 describe('NAV04 线索选择到群发页面', () => {
+  it('选人前可定位导览页头和筛选表单', async () => {
+    const { createPageTours } = await import('@/config/onboarding/pageTours')
+    await openSelection()
+    const [overview, filter] = createPageTours(key => key)['/whatsapp/lead-group-selection'].steps
+    expect(wrapper.get(overview.element).isVisible()).toBe(true)
+    expect(wrapper.get(filter.element).isVisible()).toBe(true)
+  })
+
+  it('展示完整线索状态，缺少可核对账号的选择明确提醒', async () => {
+    await openSelection([
+      { id: 'lead-a', name: '甲', status: 'qualified', phone: '+15550001001', account: 'lead:internal' },
+      { id: 'lead-b', name: '乙', status: 'negotiating', account: '+15550001002' },
+      { id: 'lead-c', name: '丙', status: 'invalid' }
+    ])
+    const table = wrapper.getComponent(ElTable)
+    expect(table.text()).toContain('已认证')
+    expect(table.text()).toContain('洽谈中')
+    expect(table.text()).toContain('无效')
+    table.vm.$emit('selection-change', [table.props('data')[0]])
+    await settle(wrapper)
+    expect(wrapper.get('.el-alert').text()).toContain('缺少可核对的号码')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['小写账户内部联系键', { id: 'lead-a', name: '内部线索', account: 'lead:15550001001' }],
     ['大写账户内部联系键', { ID: 'lead-a', Name: '内部线索', Account: 'lead:internalkey' }],
@@ -149,13 +189,16 @@ describe('NAV04 线索选择到群发页面', () => {
     await settleBody()
     expect(api.post).not.toHaveBeenCalled()
     expect(document.body.querySelector('[data-testid="bulk-send-confirmation"]').textContent).toContain('+15550001999')
-    api.post.mockResolvedValue({ message: '合成任务已创建' })
+    api.post.mockResolvedValueOnce({ queue_id: 'queue_1', count: 1 })
     document.body.querySelector('[data-testid="bulk-confirm-send"]').click()
     document.body.querySelector('[data-testid="bulk-confirm-send"]').click()
     await settleBody()
     expect(api.post).toHaveBeenCalledTimes(1)
-    expect(api.post).toHaveBeenCalledWith('/api/whatsapp/group-messaging/send', {
-      templateId: 'template', accountId: 'account', leadIds: ['lead-a'], scheduleAt: null,
+    expect(api.post).toHaveBeenCalledWith('/api/whatsapp/group-messaging/send-confirmed', {
+      confirmation_id: expect.stringMatching(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
+      tenant_id: '32', user_id: '41', template_id: 'template', template_name: '合成模板', template_content: '你好 {{.name}}',
+      account_id: '00a00000-0000-4000-8000-000000000002', sender_name: '合成账号', sender_phone_id: '106',
+      recipients: [{ lead_id: 'lead-a', name: '测试甲', phone: '+15550001999', company: '' }]
     })
     expect(wrapper.findComponent(ElTransfer).props('modelValue')).toEqual([])
   })
@@ -168,15 +211,18 @@ describe('NAV04 线索选择到群发页面', () => {
     document.body.querySelector('[data-testid="bulk-confirm-send"]').click()
     await settleBody()
     expect(api.post).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(ElTransfer).props('modelValue')).toEqual([])
+    expect(document.body.querySelector('[data-testid="bulk-send-confirmation"]')).toBeNull()
   })
 
   it('切换租户清空选择并关闭旧身份的确认框', async () => {
     await openSelection()
     await handoff()
     await reviewRecipients()
-    userStore.setUserInfo({ id: 'user-b', tenant_id: 'tenant-b' })
+    userStore.setUserInfo({ id: 42, tenant_id: 33, role: 'admin' })
     await settle(wrapper)
     expect(wrapper.findComponent(ElTransfer).props('modelValue')).toEqual([])
+    expect(document.body.querySelector('[data-testid="bulk-send-confirmation"]')).toBeNull()
     expect(api.post).not.toHaveBeenCalled()
   })
 

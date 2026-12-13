@@ -202,7 +202,8 @@
     "confirmTitle": "Review recipients",
     "confirmHint": "Review these current contacts. A sending job is created only after confirmation.",
     "cancel": "Cancel sending",
-    "confirm": "Confirm sending job"
+    "confirm": "Confirm sending job",
+    "missingNumber": "Some leads have no verifiable number. Remove them before sending."
   },
   "agentSaveRecovery": {
     "retry": "Retry save",
@@ -2347,31 +2348,31 @@
           }
         },
         "whatsappJobs": {
-          "summary": "The WhatsApp job page covers \"the messages sent on a schedule\": each row is a job with its template, target count, sent count, status and time. When a job finishes you can see how many succeeded and how many failed, with the reasons in the detail.",
+          "summary": "Review existing draft jobs and their results. Job creation is paused on this page.",
           "step2": {
-            "title": "Job progress and failure triage",
-            "description": "The gap between target and sent is what has not gone out or has failed. Three usual WhatsApp causes: the template was not approved, the 24-hour conversation window expired, and the number is not on the allow list — the first two show up in the job's error text, the third in the account configuration. Do not re-trigger a running job; let it finish."
+            "title": "Filter this page",
+            "description": "Filter the current page by status. Open a job to see the total, success and failure counts."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Select the leads for this round, then choose Next: bulk messaging to carry them to the sending page. The selection is valid for this navigation only; refreshing or reopening requires a new selection.",
+          "summary": "Select leads and choose Next. The list can be retrieved once and expires after 5 minutes.",
           "step2": {
-            "title": "Filtering and building a group",
-            "description": "Review the selected names and numbers before continuing. The sending page resolves the current contacts and preselects them. Unavailable leads require a new selection; navigation never sends a message."
+            "title": "Filter leads",
+            "description": "Search by status, source or keyword. Check the names and numbers again on the bulk messaging page."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "Choose a template, sending account and contacts. Leads carried from the selection page are preselected with their current names and numbers. Reset clears this round's selection.",
+          "summary": "Select an active template and contacts. Administrators also select a WhatsApp Cloud sender.",
           "step2": {
-            "title": "The form and the preview",
-            "description": "The message preview uses sample variables to show the template format. Review the current recipients after clicking Send; confirmation creates the job, while cancel sends nothing. Creating a job does not establish third-party delivery."
+            "title": "Review messages",
+            "description": "The preview uses sample data. Choose Send now, check each number and message, then confirm."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "The broadcast matrix is the retrospective on \"how did this round actually perform\": the cards give total sent, delivered and failed, and below, the same figures are crossed by group and template so you can see which combination works best.",
+          "summary": "Choose a template and add individual contacts. Administrators can select a sender and confirm submission.",
           "step2": {
-            "title": "Reading the matrix and using it",
-            "description": "The point of a matrix is the **side-by-side comparison**: which audience suits which content. A low delivery rate with a reasonable open rate is a content problem; a low delivery rate outright is a number or template problem, so check the sending step before the copy. Take the conclusions here into the next round's audience and template choices."
+            "title": "Verify results",
+            "description": "Check sending history after the request is queued. If the outcome is unclear, check WhatsApp before sending again."
           }
         },
         "telegramAccount": {

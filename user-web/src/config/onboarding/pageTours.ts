@@ -1144,14 +1144,14 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
       pageKey: 'whatsappBulkMatrix',
       steps: [
         {
-          element: '.whatsapp-matrix .stats-row',
+          element: '.bulk-messaging .card-header',
           title: t('setup.onboarding.page.common.overview'),
           description: t('setup.onboarding.page.whatsappBulkMatrix.summary'),
           side: 'bottom',
           align: 'center'
         },
         {
-          element: '.whatsapp-matrix .el-table',
+          element: '.bulk-messaging .preview-card',
           title: t('setup.onboarding.page.whatsappBulkMatrix.step2.title'),
           description: t('setup.onboarding.page.whatsappBulkMatrix.step2.description'),
           side: 'top',

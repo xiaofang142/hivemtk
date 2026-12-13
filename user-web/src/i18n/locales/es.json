@@ -202,7 +202,8 @@
     "confirmTitle": "Revisar destinatarios",
     "confirmHint": "Revise estos contactos actuales. La tarea de envío solo se creará tras la confirmación.",
     "cancel": "Cancelar envío",
-    "confirm": "Confirmar tarea de envío"
+    "confirm": "Confirmar tarea de envío",
+    "missingNumber": "Algunos contactos no tienen un número verificable. Quítalos antes del envío."
   },
   "agentSaveRecovery": {
     "retry": "Reintentar guardado",
@@ -2347,31 +2348,31 @@
           }
         },
         "whatsappJobs": {
-          "summary": "La página de trabajos de WhatsApp muestra «los mensajes enviados por agenda»: cada fila es un trabajo con su plantilla, número de destinatarios, enviados, estado y hora. Al terminar se ve cuántos salieron bien y cuántos fallaron, con las causas en el detalle.",
+          "summary": "Consulta las tareas creadas desde borradores y sus resultados. La creación de tareas está en pausa en esta página.",
           "step2": {
-            "title": "Progreso del trabajo y diagnóstico de fallos",
-            "description": "La diferencia entre destinatarios y enviados es lo que no ha salido o ha fallado. Tres causas habituales en WhatsApp: plantilla no aprobada, ventana de conversación de 24 horas caducada y número fuera de la lista permitida — las dos primeras se leen en el texto de error del trabajo, la tercera en la configuración de la cuenta. No relance un trabajo en curso: déjelo terminar."
+            "title": "Filtrar esta página",
+            "description": "Filtra por estado en la página actual. Abre los detalles para consultar el total, los aciertos y los fallos."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Esta página es el paso previo de «elegir un lote de personas para una difusión de WhatsApp»: filtre el conjunto de contactos por estado, origen o etiqueta, marque los que quiera y guárdelos como grupo al que puedan referirse los trabajos de difusión. Un grupo guardado recuerda sus condiciones de filtro, así que se reutiliza tal cual.",
+          "summary": "Selecciona los contactos y pulsa Siguiente. La lista se puede recuperar una sola vez y caduca a los 5 minutos.",
           "step2": {
-            "title": "Filtrar y construir el grupo",
-            "description": "El filtro decide a quién elige: estado, canal de origen y etiqueta se combinan, y los segmentos de cliente ya existentes se pueden elegir directamente. Tras marcar, ponga nombre al grupo y guárdelo: el trabajo de difusión referencia el **grupo**, no el filtro en vivo, así que cambiar el filtro después no altera el grupo. Elegir demasiado ancho activa los controles de riesgo de WhatsApp, así que vigile tamaño y ritmo."
+            "title": "Filtrar contactos",
+            "description": "Busca por estado, origen o palabra clave. Revisa los nombres y números en la página de envío masivo."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "La página de envío masivo es donde se pulsa el botón de verdad. El formulario de la izquierda elige la plantilla o el contenido, el grupo de destino y el número de destinatarios; el panel derecho previsualiza exactamente lo que verá el cliente. Confirmado eso, se crea el trabajo.",
+          "summary": "Elige una plantilla activa y los contactos. Los administradores también seleccionan una cuenta de WhatsApp Cloud.",
           "step2": {
-            "title": "El formulario y la previsualización",
-            "description": "Mire siempre la previsualización antes de enviar: lo que la previsualización dibuja es lo que recibe el cliente (variables sustituidas, botones pulsables, saltos de línea correctos). El grupo destino decide a quién va, la plantilla decide la forma (una plantilla con botones y un texto plano se perciben muy distinto). Una vez enviado no se puede recalling: pruebe con un grupo pequeño y confirme la tasa de entrega antes de ampliar."
+            "title": "Revisar mensajes",
+            "description": "La vista previa usa datos de ejemplo. Pulsa Enviar ahora y revisa cada número y texto antes de confirmar."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "La matriz de difusión es la revisión de «cómo rindió esta ronda»: las tarjetas dan total enviado, entregado y fallido, y abajo las mismas cifras se cruzan por grupo y plantilla para ver qué combinación funciona mejor.",
+          "summary": "Elige una plantilla y añade contactos de uno en uno. Los administradores pueden elegir el remitente y confirmar el envío.",
           "step2": {
-            "title": "Leer la matriz y sacarle partido",
-            "description": "El valor de una matriz está en la **comparación en paralelo**: qué público conviene a qué contenido, y si cambiar de plantilla para el mismo público mejora. Una tasa de entrega baja con una apertura razonable es un problema de contenido; una tasa de entrega baja de entrada es un problema de número o plantilla, así que revise el paso de envío antes que el texto. Lleve las conclusiones a la elección de público y plantilla de la próxima ronda."
+            "title": "Verificar resultados",
+            "description": "Consulta el historial tras añadir la solicitud a la cola. Si hay dudas, comprueba el resultado en WhatsApp antes de volver a enviar."
           }
         },
         "telegramAccount": {

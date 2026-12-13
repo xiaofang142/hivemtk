@@ -202,7 +202,8 @@
     "confirmTitle": "Rever destinatários",
     "confirmHint": "Reveja estes contactos atuais. A tarefa de envio só será criada após a confirmação.",
     "cancel": "Cancelar envio",
-    "confirm": "Confirmar tarefa de envio"
+    "confirm": "Confirmar tarefa de envio",
+    "missingNumber": "Alguns contatos não têm um número verificável. Remova-os antes de enviar."
   },
   "agentSaveRecovery": {
     "retry": "Tentar salvar novamente",
@@ -2347,31 +2348,31 @@
           }
         },
         "whatsappJobs": {
-          "summary": "A página de tarefas de WhatsApp mostra «as mensagens que saíram por agenda»: cada linha é uma tarefa com o modelo, o número de destinatários, os enviados, o estado e a hora. Terminada a tarefa, vê-se quantas correram bem e quantas falharam, com as causas no detalhe.",
+          "summary": "Consulte as tarefas criadas a partir de rascunhos e seus resultados. A criação de tarefas nesta página está suspensa.",
           "step2": {
-            "title": "Progresso da tarefa e diagnóstico das falhas",
-            "description": "A diferença entre destinatários e enviados é o que não saiu ou falhou. Três causas habituais do lado do WhatsApp: o modelo não está aprovado, a janela de conversa de 24 horas expirou e o número não está na lista permitida — as duas primeiras leem-se no texto de erro da tarefa, a terceira na configuração da conta. Não relance uma tarefa em curso: deixe-a terminar."
+            "title": "Filtrar esta página",
+            "description": "Filtre a página atual por status. Abra os detalhes para ver o total, os sucessos e as falhas."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Esta página é o passo anterior de «escolher um lote de pessoas para uma difusão de WhatsApp»: filtre o conjunto de contactos por estado, origem ou etiqueta, marque os que quer e guarde-os como grupo a que as tarefas de difusão podem recorrer. Um grupo guardado recorda as suas condições de filtro e pode ser reutilizado tal e qual.",
+          "summary": "Selecione os contatos e clique em Avançar. A lista pode ser recuperada uma vez e expira em 5 minutos.",
           "step2": {
-            "title": "Filtrar e construir o grupo",
-            "description": "O filtro decide quem escolhe: estado, canal de origem e etiqueta combinam-se, e os segmentos de clientes existentes podem ser escolhidos directamente. Depois de marcar, dê um nome ao grupo e guarde-o — a tarefa de difusão referencia o **grupo**, não a condição de filtro viva, por isso mudar o filtro depois não altera o grupo. Escolher demasiado largo acciona os controlos de risco do WhatsApp, por isso vigie o volume e o ritmo."
+            "title": "Filtrar contatos",
+            "description": "Pesquise por status, origem ou palavra-chave. Confira os nomes e números na página de envio em massa."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "A página de envio em massa é onde se carrega mesmo no botão. O formulário à esquerda escolhe o modelo ou o conteúdo, o grupo de destino e mostra o número de destinatários; o painel à direita pré-visualiza exactamente o que o cliente vai ver. Confirmado isso, cria-se a tarefa.",
+          "summary": "Escolha um modelo ativo e os contatos. Os administradores também selecionam uma conta do WhatsApp Cloud.",
           "step2": {
-            "title": "O formulário e a pré-visualização",
-            "description": "Veja sempre a pré-visualização antes de enviar: o que ela desenha é o que o cliente recebe (variáveis substituídas, botões clicáveis, quebras de linha correctas). O grupo de destino decide a quem, o modelo decide a forma (um modelo com botões e texto simples são coisas muito diferentes). Depois de enviado não há volta, por isso teste primeiro com um grupo pequeno, confirme a taxa de entrega e só depois amplie."
+            "title": "Conferir mensagens",
+            "description": "A prévia usa dados de exemplo. Clique em Enviar agora e confira cada número e texto antes de confirmar."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "A matriz de difusão é a retrospectiva de «como correu esta volta»: os cartões dão total enviado, entregue e falhado, e abaixo os mesmos números cruzam-se por grupo e por modelo para se ver que combinação resulta melhor.",
+          "summary": "Escolha um modelo e adicione os contatos um por vez. Os administradores podem selecionar o remetente e confirmar o envio.",
           "step2": {
-            "title": "Ler a matriz e tirar conclusões",
-            "description": "O valor de uma matriz está na **comparação lado a lado**: que público serve que conteúdo, e se trocar de modelo para o mesmo público melhora. Uma taxa de entrega baixa com uma abertura razoável é um problema de conteúdo; uma taxa de entrega baixa logo de início é um problema de número ou de modelo — por isso veja primeiro o passo de envio e só depois o texto. Leve as conclusões daqui para a escolha de público e modelo da volta seguinte."
+            "title": "Verificar resultados",
+            "description": "Confira o histórico após a solicitação entrar na fila. Em caso de dúvida, consulte o WhatsApp antes de enviar de novo."
           }
         },
         "telegramAccount": {

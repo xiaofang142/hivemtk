@@ -81,6 +81,13 @@ function conditionalClasses(relPath) {
 describe('页面导览注册表 · 不变量', () => {
   const tours = createPageTours((k) => k)
 
+  it.each(LANGS)('%s 的 WhatsApp 导览注明交接时限和核对平台', lang => {
+    const { bulkLeadHandoff, setup } = locales[lang]
+    expect(setup.onboarding.page.whatsappLeadGroupSelection.summary).toContain('5')
+    expect(setup.onboarding.page.whatsappBulkMatrix.step2.description).toContain('WhatsApp')
+    expect(bulkLeadHandoff.missingNumber).toBeTruthy()
+  })
+
   it('旧识别码深链只在重定向的目标页注册导览', () => {
     const legacy = bridgeRoutes.find(route => route.path === '/bridge/token')
     expect(tours[legacy.redirect].pageKey).toBe('channelIdentifyCode')

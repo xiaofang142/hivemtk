@@ -202,7 +202,8 @@
     "confirmTitle": "Vérifier les destinataires",
     "confirmHint": "Vérifiez ces contacts actuels. La tâche d’envoi sera créée uniquement après confirmation.",
     "cancel": "Annuler l’envoi",
-    "confirm": "Confirmer la tâche d’envoi"
+    "confirm": "Confirmer la tâche d’envoi",
+    "missingNumber": "Le numéro de certains prospects ne peut pas être vérifié. Retirez-les avant l’envoi."
   },
   "agentSaveRecovery": {
     "retry": "Réessayer l’enregistrement",
@@ -2347,31 +2348,31 @@
           }
         },
         "whatsappJobs": {
-          "summary": "La page des tâches WhatsApp montre « les messages envoyés selon un calendrier » : chaque ligne est une tâche avec son modèle, son volume ciblé, son volume envoyé, son état et son heure. Une fois terminée, on voit combien ont réussi et combien ont échoué, avec les motifs dans le détail.",
+          "summary": "Consultez les tâches issues de brouillons et leurs résultats. La création de tâches est suspendue sur cette page.",
           "step2": {
-            "title": "Avancement et diagnostic des échecs",
-            "description": "L'écart entre ciblés et envoyés est ce qui n'est pas parti ou a échoué. Trois causes habituelles côté WhatsApp : le modèle n'est pas approuvé, la fenêtre de conversation de 24 heures a expiré, et le numéro n'est pas sur la liste autorisée — les deux premières se lisent dans le message d'erreur de la tâche, la troisième dans la configuration du compte. Ne relancez pas une tâche en cours : laissez-la finir."
+            "title": "Filtrer cette page",
+            "description": "Filtrez la page actuelle par état. Ouvrez les détails pour consulter le total, les réussites et les échecs."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Cette page est l'étape amont de « choisir un lot de personnes pour une diffusion WhatsApp » : filtrez le vivier de prospects par état, source ou étiquette, cochez ceux qui vous intéressent et enregistrez-les comme groupe auquel les tâches de diffusion peuvent faire référence. Un groupe enregistré retient ses conditions de filtre et se réutilise tel quel.",
+          "summary": "Sélectionnez des prospects et passez à l’étape suivante. La liste est utilisable une seule fois et expire après 5 minutes.",
           "step2": {
-            "title": "Filtrer et construire le groupe",
-            "description": "Le filtre décide qui vous choisissez : état, canal d'origine et étiquette se combinent, et les segments de clients existants se choisissent directement. Après avoir coché, nommez le groupe et enregistrez-le : la tâche de diffusion référence le **groupe**, pas le filtre en direct, donc changer le filtre ensuite ne change pas le groupe. Une sélection trop large déclenche les contrôles de risque de WhatsApp : surveillez le volume et le rythme."
+            "title": "Filtrer les prospects",
+            "description": "Recherchez par état, source ou mot-clé. Revérifiez les noms et les numéros sur la page d’envoi groupé."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "La page d'envoi massif est là où l'on appuie vraiment sur le bouton. Le formulaire de gauche choisit le modèle ou le contenu, le groupe cible et affiche le nombre de destinataires ; le panneau de droite prévisualise exactement ce que le client verra. Une fois que cela convient, on crée la tâche.",
+          "summary": "Choisissez un modèle actif et les contacts. Les administrateurs choisissent aussi un expéditeur WhatsApp Cloud.",
           "step2": {
-            "title": "Le formulaire et l'aperçu",
-            "description": "Regardez toujours l'aperçu avant d'envoyer : ce que l'aperçu dessine est ce que le client reçoit (variables substituées, boutons cliquables, retours à la ligne corrects). Le groupe cible décide qui reçoit, le modèle décide de la forme (un modèle à boutons et du texte brut ne se ressentent pas du tout de la même façon). Une fois parti, impossible de se rappeler : testez d'abord sur un petit groupe, vérifiez le taux de livraison, puis élargissez."
+            "title": "Vérifier les messages",
+            "description": "L’aperçu utilise des exemples. Cliquez sur Envoyer maintenant et vérifiez chaque numéro et chaque texte avant de confirmer."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "La matrice de diffusion est le bilan de « comment ce tour s'est passé » : les cartes donnent total envoyé, délivré et échoué, et les mêmes chiffres sont croisés par groupe et par modèle pour voir quelle combinaison fonctionne le mieux.",
+          "summary": "Choisissez un modèle et ajoutez les contacts un par un. Les administrateurs peuvent choisir l’expéditeur et confirmer.",
           "step2": {
-            "title": "Lire la matrice et s'en servir",
-            "description": "L'intérêt d'une matrice est la **comparaison côte à côte** : quel public convient à quel contenu, et changer de modèle pour un même public améliorerait-il les choses. Un taux de livraison bas avec un taux d'ouverture correct signale un problème de contenu ; un taux de livraison bas d'emblée signale un problème de numéro ou de modèle — vérifiez donc l'étape d'envoi avant le texte. Reprenez les conclusions ici pour le choix du public et du modèle au tour suivant."
+            "title": "Vérifier les résultats",
+            "description": "Après la mise en file, consultez l’historique. En cas de doute, vérifiez dans WhatsApp avant tout nouvel envoi."
           }
         },
         "telegramAccount": {

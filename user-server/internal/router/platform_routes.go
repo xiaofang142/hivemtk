@@ -14,8 +14,6 @@ import (
 
 func setupWhatsappRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	whatsappCtrl := controller.NewWhatsappController(service.NewWhatsappService(repository.NewClueRepositoryWithDB(gormDB)))
-	// 群发控制器的依赖全部在装配层构造（controller 不 import repository / gorm ——
-	// depguard 的 controller-layer 清单，且那是五层架构的破口）。
 	whatsappGroupMsgCtrl := controller.NewGroupMessagingController(
 		whatsappCtrl.GetService(),
 		service.NewClueServiceDefault(service.NewClueScoreService()),
@@ -28,9 +26,6 @@ func setupWhatsappRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 	auth.GET("/whatsapp/drafts", whatsappCtrl.ListDrafts)
 	auth.GET("/whatsapp/jobs", whatsappCtrl.ListJobs)
 	auth.GET("/whatsapp/jobs/:id", whatsappCtrl.GetJob)
-	// 进度读侧跟列表/详情同档：一个角色能列出这批任务、能读到它的详情，
-	// 就应当能读到它的进度。挂在 admin 组里时批量矩阵页的进度条对非超管恒空转
-	// （POST /jobs 仍是 admin，"能不能发起"没有跟着放开）。
 	auth.GET("/whatsapp/jobs/:id/progress", whatsappGroupMsgCtrl.GetJobProgress)
 	auth.GET("/whatsapp/accounts/:id/login/status", whatsappCtrl.LoginStatus)
 	auth.GET("/whatsapp/lead-groups", whatsappGroupMsgCtrl.GetLeadGroups)
@@ -52,6 +47,8 @@ func setupWhatsappRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		admin.POST("/jobs", whatsappCtrl.CreateJob)
 		admin.DELETE("/jobs/:id", whatsappCtrl.DeleteJob)
 		admin.POST("/group-messaging/send", whatsappGroupMsgCtrl.SelectGroupAndSendMessage)
+		admin.GET("/group-messaging/senders", whatsappGroupMsgCtrl.ListConfirmedSenders)
+		admin.POST("/group-messaging/send-confirmed", whatsappGroupMsgCtrl.SendConfirmed)
 		admin.POST("/bulk-send", whatsappGroupMsgCtrl.BulkSend)
 		admin.POST("/templates", whatsappGroupMsgCtrl.CreateTemplate)
 		admin.PUT("/templates/:id", whatsappGroupMsgCtrl.UpdateTemplate)

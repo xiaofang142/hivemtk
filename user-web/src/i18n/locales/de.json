@@ -202,7 +202,8 @@
     "confirmTitle": "Empfänger prüfen",
     "confirmHint": "Prüfen Sie die aktuellen Kontakte. Erst nach der Bestätigung wird ein Sendeauftrag erstellt.",
     "cancel": "Senden abbrechen",
-    "confirm": "Sendeauftrag bestätigen"
+    "confirm": "Sendeauftrag bestätigen",
+    "missingNumber": "Bei einigen Leads lässt sich die Nummer nicht prüfen. Entferne sie vor dem Senden."
   },
   "agentSaveRecovery": {
     "retry": "Speichern wiederholen",
@@ -2347,31 +2348,31 @@
           }
         },
         "whatsappJobs": {
-          "summary": "Die WhatsApp-Auftragsseite zeigt „die Nachrichten, die nach Plan rausgingen“: jede Zeile ist ein Auftrag mit Vorlage, Zielmenge, gesendeter Menge, Zeit und Status. Nach Abschluss sieht man, wie viele erfolgreich waren und wie viele fehlgeschlagen sind, mit den Gründen im Detail.",
+          "summary": "Prüfe bestehende Entwurfsaufträge und ihre Ergebnisse. Das Erstellen neuer Aufträge ist hier ausgesetzt.",
           "step2": {
-            "title": "Fortschritt und Fehleranalyse",
-            "description": "Die Differenz zwischen Ziel und gesendet ist das, was nicht rausging oder scheiterte. Drei typische WhatsApp-Ursachen: die Vorlage ist nicht genehmigt, das 24-Stunden-Konversationsfenster ist abgelaufen, und die Nummer steht nicht auf der Positivliste – die ersten beiden stehen im Fehlertext des Auftrags, die dritte in der Konto-Konfiguration. Starten Sie einen laufenden Auftrag nicht erneut, sondern lassen Sie ihn fertiglaufen."
+            "title": "Diese Seite filtern",
+            "description": "Filtere die aktuelle Seite nach Status. In den Details siehst du die Gesamtzahl sowie Erfolge und Fehler."
           }
         },
         "whatsappLeadGroupSelection": {
-          "summary": "Diese Seite ist der vorgelagerte Schritt „eine Menge Leute für einen WhatsApp-Broadcast auswählen“: filtern Sie den Lead-Pool nach Status, Quelle oder Tag, haken Sie die Gewünschten ab und speichern Sie sie als Gruppe, auf die Broadcast-Aufträge verweisen können. Eine gespeicherte Gruppe merkt sich ihre Filterbedingungen und lässt sich so wieder verwenden.",
+          "summary": "Wähle Leads aus und gehe weiter. Die Liste kann einmal abgerufen werden und verfällt nach 5 Minuten.",
           "step2": {
-            "title": "Filtern und Gruppe bilden",
-            "description": "Der Filter entscheidet, wen Sie wählen: Status, Quellkanal und Tag sind kombinierbar, bestehende Kundensegmente lassen sich direkt auswählen. Benennen Sie die Gruppe nach dem Abhaken und speichern Sie sie – ein Broadcast-Auftrag verweist auf die **Gruppe**, nicht auf die laufende Filterbedingung, ein späteres Ändern des Filters ändert die Gruppe also nicht. Zu breit ausgewählt löst die Risikoprüfung von WhatsApp aus, also achten Sie auf Umfang und Takt."
+            "title": "Leads filtern",
+            "description": "Suche nach Status, Quelle oder Stichwort. Prüfe Namen und Nummern auf der Versandseite erneut."
           }
         },
         "whatsappGroupMessaging": {
-          "summary": "Auf der Seite für Massenversand wird wirklich der Knopf gedrückt. Das Formular links wählt Vorlage oder Inhalt, Zielgruppe und Empfängerzahl; rechts sieht man in der Vorschau genau das, was der Kunde bekommen wird. Passt das, wird der Auftrag angelegt.",
+          "summary": "Wähle eine aktive Vorlage und Kontakte aus. Administratoren wählen auch den Absender für WhatsApp Cloud.",
           "step2": {
-            "title": "Formular und Vorschau",
-            "description": "Schauen Sie vor dem Senden immer in die Vorschau: was die Vorschau zeichnet, bekommt der Kunde (Variablen ersetzt, Schaltflächen klickbar, Zeilenumbrüche korrekt). Die Zielgruppe bestimmt wer, die Vorlage die Form (eine Vorlage mit Schaltflächen und reiner Text wirken völlig verschieden). Versendet lässt sich nicht zurücknehmen – testen Sie erst mit einer kleinen Gruppe, prüfen Sie die Zustellquote und erweitern Sie dann."
+            "title": "Nachrichten prüfen",
+            "description": "Die Vorschau zeigt Beispieldaten. Prüfe nach dem Klick auf Jetzt senden jede Nummer und jeden Text, bevor du bestätigst."
           }
         },
         "whatsappBulkMatrix": {
-          "summary": "Die Broadcast-Matrix ist die Nachbereitung von „wie lief diese Runde“: die Karten zeigen Gesendet, Zugestellt und Fehlgeschlagen, und darunter werden dieselben Zahlen über Gruppe und Vorlage gekreuzt, so dass man sieht, welche Kombination am besten wirkt.",
+          "summary": "Wähle eine Vorlage und füge Kontakte einzeln hinzu. Administratoren können den Absender wählen und den Auftrag bestätigen.",
           "step2": {
-            "title": "Die Matrix lesen und nutzen",
-            "description": "Der Wert einer Matrix liegt im **Nebeneinander-Vergleich**: welche Zielgruppe zu welchem Inhalt passt und ob ein Vorlagentausch bei derselben Gruppe etwas bringt. Eine niedrige Zustellquote bei erträglicher Öffnungsquote ist ein Inhaltsproblem; eine durchweg niedrige Zustellquote ist ein Problem der Nummer oder der Vorlage – prüfen Sie also zuerst den Sendeschritt und erst dann den Text. Nehmen Sie die Ergebnisse hier in die Auswahl von Zielgruppe und Vorlage der nächsten Runde mit."
+            "title": "Ergebnisse prüfen",
+            "description": "Prüfe nach der Aufnahme in die Warteschlange den Versandverlauf. Prüfe unklare Ergebnisse vor dem erneuten Senden in WhatsApp."
           }
         },
         "telegramAccount": {
