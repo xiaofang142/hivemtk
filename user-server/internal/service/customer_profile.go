@@ -212,9 +212,11 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		return nil, errors.New("llm dispatcher 未初始化")
 	}
 	var out customerProfileJudgement
+	// 系统提示只通过 Messages 传一次：同时设 SystemPrompt 会让 provider 再插一条
+	// system 消息，两条同内容 system 在部分模型上会触发空响应，
+	// 表现为 no JSON content in response（线上每小时 1-3 例）。
 	dispatchReq := llm.DispatchRequest{
-		Scenario:     llm.ScenarioLowCost,
-		SystemPrompt: req.SystemPrompt,
+		Scenario: llm.ScenarioLowCost,
 		Messages: []llm.ChatMessage{
 			{Role: "system", Content: req.SystemPrompt},
 			{Role: "user", Content: req.Transcript},
