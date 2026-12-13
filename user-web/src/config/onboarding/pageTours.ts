@@ -1051,7 +1051,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
           align: 'center'
         },
         {
-          element: '.page .el-form',
+          element: '.page .provider-alert',
           title: t('setup.onboarding.page.whatsappAccount.step2.title'),
           description: t('setup.onboarding.page.whatsappAccount.step2.description'),
           side: 'bottom',

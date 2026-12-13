@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Leave blank to keep the current value",
+    "accepted": "WhatsApp accepted the test message. Delivery is unconfirmed."
+  },
   "crm": {
     "createCustomer": "Add customer"
   },
@@ -2229,24 +2233,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "The quick reply page is the support team's script library: the sentences you type over and over (shipping times, return policy, price quotes) are stored as templates and sent with one click. Templates are grouped by category — pre-sales, after-sales, logistics — and can be tagged with the channels they apply to.",
+          "summary": "Organize quick replies by category. Search by title or message text.",
           "step2": {
-            "title": "Categories and template content",
-            "description": "Filter by category on top and search template content. The body can contain placeholders such as customer name, order number or amount, which are substituted when sending; a typo in a variable means the customer sees nonsense, so test-send a new template once before publishing it. Deleting a template does not affect messages already sent in past conversations."
+            "title": "Edit a quick reply",
+            "description": "Enter a title, category and message. You can set the channel and sort order. Saving only updates the reply library."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "The session tag page maintains \"how a conversation is classified\": tagging a session lets you later filter, review and count by tag. Marking them as \"enquiry\", \"complaint\" or \"renewal\" lets a team lead see which question keeps coming up and which customers ask about the same thing repeatedly.",
+          "summary": "Browse conversation tags by group or search by name.",
           "step2": {
-            "title": "Groups, tags and how they are used",
-            "description": "Tags live in groups, one group per purpose; filter by group on top and search by tag name. These tags are for **sessions**, not for customers — the tagging action happens on the conversation in the agent workbench. Colours and names show up on the session list, so keep the naming consistent, otherwise the same concept ends up split into \"after-sales\", \"complaint\" and \"after-sales issue\"."
+            "title": "Review tag settings",
+            "description": "Check the identifier and description. You can edit the name, group, color and sort order."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "The AI suggestion page shows \"what the AI thinks this conversation should be answered with\". Load a session by ID and the table lists each suggested reply with its confidence and generation time; an agent can accept one (to use it in the conversation) and give feedback, and those accept/reject records flow back into model tuning.",
+          "summary": "Enter a conversation ID to load AI reply suggestions for that conversation.",
           "step2": {
-            "title": "Loading suggestions and giving feedback",
-            "description": "Suggestions are loaded per **single conversation**, so you need a session ID first — open a conversation in the customer session page to get one. \"Accept\" means the suggestion was usable; rejecting it with a reason is the most valuable feedback you can give, because that is how the model learns which replies do not work in real situations."
+            "title": "Check the conversation before accepting",
+            "description": "Check the loaded conversation ID and suggested text. Accepting marks the suggestion as used without sending a message."
           }
         },
         "customerServiceCsat": {
@@ -2334,17 +2338,17 @@
           }
         },
         "whatsappAccount": {
-          "summary": "The WhatsApp account page configures \"which WhatsApp account sends to customers\". Each account has a name, a note and its credentials; once filled in and enabled, WhatsApp drafts, jobs and broadcasts all go out through that account. Several accounts can coexist, one per business line.",
+          "summary": "This read-only list shows WhatsApp account names, notes and recorded statuses. Personal QR login has been retired.",
           "step2": {
-            "title": "Credentials and enabling",
-            "description": "The credentials come from the WhatsApp Business API: Business Phone Number ID and Access Token. A wrong value shows up as \"authentication failed when sending\" rather than \"cannot send\", which is easy to misread. Disabling an account keeps its message history but stops new messages from going out through it. The note field marks ownership (which team, which site) — with several accounts it is what tells them apart."
+            "title": "Configure a Cloud account",
+            "description": "Administrators can open WhatsApp Cloud to configure business accounts. Check the sender separately on the bulk messaging page."
           }
         },
         "whatsappDrafts": {
-          "summary": "The WhatsApp draft box holds messages that have not gone out, with content and recipient written in advance. WhatsApp distinguishes template messages (with variables, pre-approved templates) from conversation messages: templates suit marketing and notifications, conversation messages can only reach contacts who interacted in the last 24 hours.",
+          "summary": "Drafts store a title and message text. Administrators can create, edit and delete drafts.",
           "step2": {
-            "title": "Drafts and message type",
-            "description": "Decide the type while drafting: only an approved template can reach a customer who has not interacted, and free-form conversation messages only work within 24 hours of an incoming message — breaking that rule gets the account banned. Template variables are substituted at send time, and a mistyped variable name does not error, it just goes out as written, so preview once with a real value before sending."
+            "title": "Search by title",
+            "description": "Enter part of a title to search. Clear the search to see all drafts. Saving a draft sends no messages."
           }
         },
         "whatsappJobs": {

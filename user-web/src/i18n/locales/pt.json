@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Deixe em branco para manter o valor atual",
+    "accepted": "O WhatsApp aceitou a mensagem de teste. A entrega ainda não foi confirmada."
+  },
   "crm": {
     "createCustomer": "Adicionar cliente"
   },
@@ -2229,24 +2233,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "A página de respostas rápidas é a biblioteca de guiões do suporte: as frases que se escreve vezes sem conta (prazos de envio, política de devolução, preços) ficam guardadas como modelos e são enviadas com um clique. Agrupam-se por categoria (pré-venda, pós-venda, logística) e podem ser etiquetadas com os canais a que se aplicam.",
+          "summary": "Organize as respostas rápidas por categoria e pesquise pelo título ou pelo texto.",
           "step2": {
-            "title": "Filtrar por categoria e conteúdo do modelo",
-            "description": "Filtre por categoria em cima e procure no texto. O corpo aceita marcadores como nome do cliente, número de encomenda ou valor, substituídos no envio; um erro num marcador significa que o cliente recebe texto sem sentido, por isso envie um teste antes de publicar. Eliminar um modelo não afeta as mensagens já enviadas."
+            "title": "Editar uma resposta rápida",
+            "description": "Informe o título, a categoria e o texto. Você pode definir o canal e a ordem. Salvar atualiza apenas a biblioteca de respostas."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "A página de etiquetas de sessão trata «como se classifica uma conversa»: etiquetar permite depois filtrar, rever e contar por etiqueta. Marcar como «pedido», «reclamação» ou «renovação» deixa o responsável ver qual é a questão que mais se repete e que clientes perguntam sempre a mesma coisa.",
+          "summary": "Veja as etiquetas de conversa por grupo ou pesquise pelo nome.",
           "step2": {
-            "title": "Grupos, etiquetas e como se usam",
-            "description": "As etiquetas agrupam-se por finalidade; filtre por grupo em cima e pesquise pelo nome. Estas etiquetas são **de sessão**, não de cliente — a marcação faz-se na conversa no posto de suporte. A cor e o nome aparecem na lista de sessões, por isso convém uniformizar a nomenclatura, senão um mesmo conceito fragmenta-se em «pós-venda», «reclamação» e «problema de pós-venda»."
+            "title": "Revisar as configurações",
+            "description": "Confira o identificador e a descrição. Você pode editar o nome, o grupo, a cor e a ordem."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "A página de sugestões de IA mostra «o que a IA acha que se devia responder». Carregando uma sessão por identificador, a tabela lista cada resposta sugerida com a respetiva confiança e hora de geração; o agente pode «aceitar» (usar na conversa) e dar feedback, e os registos de aceitação e rejeição voltam ao ajuste do modelo.",
+          "summary": "Informe o ID da conversa para carregar as sugestões de resposta da IA.",
           "step2": {
-            "title": "Carregar sugestões e dar feedback",
-            "description": "As sugestões carregam-se por **conversa individual**, por isso é preciso um identificador de sessão — obtém-se abrindo uma conversa na gestão de sessões de clientes. «Aceitar» significa que a sugestão era utilizável; recusá-la indicando o motivo é o feedback mais valioso, porque é a única forma de o modelo saber que respostas não resultam na prática."
+            "title": "Conferir a conversa antes de aceitar",
+            "description": "Confira o ID da conversa carregada e o texto sugerido. Aceitar marca a sugestão como usada sem enviar uma mensagem ao cliente."
           }
         },
         "customerServiceCsat": {
@@ -2334,17 +2338,17 @@
           }
         },
         "whatsappAccount": {
-          "summary": "A página de contas de WhatsApp define «qual conta de WhatsApp escreve aos clientes». Cada conta tem nome, nota e credenciais; assim que é preenchida e activada, rascunhos, tarefas e difusões de WhatsApp saem por essa conta. Podem coexistir várias contas, uma por linha de negócio.",
+          "summary": "Esta lista somente para leitura mostra nomes, notas e estados registrados das contas do WhatsApp. O acesso por QR para contas pessoais foi desativado.",
           "step2": {
-            "title": "Credenciais e activação",
-            "description": "As credenciais vêm da API do WhatsApp Business: Business Phone Number ID e Access Token. Um valor errado manifesta-se como «falha de autenticação ao enviar» e não como «não envia», o que induz em erro. Desactivar a conta mantém o histórico mas trava os novos envios por ela. O campo de nota guarda a titularidade (que equipa, que site) e é o que distingue as contas quando há várias."
+            "title": "Configurar uma conta Cloud",
+            "description": "Administradores podem configurar contas comerciais no WhatsApp Cloud. Confira o remetente na página de envio em massa."
           }
         },
         "whatsappDrafts": {
-          "summary": "A pasta de rascunhos do WhatsApp guarda mensagens por enviar, com texto e destinatário preparados. O WhatsApp distingue mensagens de modelo (com variáveis, modelos aprovados de antemão) de mensagens de conversa: os modelos servem para marketing e avisos, e as mensagens de conversa só chegam a quem interagiu nas últimas 24 horas.",
+          "summary": "Os rascunhos guardam apenas o título e o texto. Administradores podem criar, editar e excluir rascunhos.",
           "step2": {
-            "title": "Rascunhos e tipo de mensagem",
-            "description": "Decida o tipo ao redigir: só um modelo aprovado chega a um cliente que não interagiu, e o texto livre de conversa só funciona dentro das 24 horas seguintes a uma mensagem recebida — violar isso leva ao bloqueio da conta. As variáveis do modelo são substituídas no envio, e um nome mal escrito não dá erro: a mensagem sai tal e qual, por isso pré-visualize com um valor real antes de enviar."
+            "title": "Pesquisar pelo título",
+            "description": "Digite parte do título para pesquisar. Limpe a busca para ver todos os rascunhos. Salvar um rascunho não envia mensagens."
           }
         },
         "whatsappJobs": {

@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Leer lassen, um den aktuellen Wert zu behalten",
+    "accepted": "WhatsApp hat die Testnachricht angenommen. Die Zustellung ist noch unbestätigt."
+  },
   "crm": {
     "createCustomer": "Kunden hinzufügen"
   },
@@ -2229,24 +2233,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "Die Seite für Schnellantworten ist die Skriptbibliothek des Supports: Sätze, die immer wieder getippt werden (Lieferzeiten, Rückgaberichtlinie, Preise), liegen als Vorlagen bereit und werden mit einem Klick gesendet. Sie sind nach Kategorie gruppiert (Vorverkauf, After-Sales, Logistik) und können nach Kanal getaggt werden.",
+          "summary": "Verwalten Sie Schnellantworten nach Kategorie und suchen Sie nach Titel oder Text.",
           "step2": {
-            "title": "Kategorie filtern und Vorlageninhalt",
-            "description": "Oben nach Kategorie filtern, im Text suchen. Der Textkörper kann Platzhalter wie Kundenname, Bestellnummer oder Betrag enthalten, die beim Senden ersetzt werden; ein Tippfehler im Platzhalter bedeutet, dass der Kunde Unsinn bekommt — testen Sie eine neue Vorlage also einmal, bevor Sie sie veröffentlichen. Das Löschen einer Vorlage wirkt nicht auf bereits gesendete Nachrichten."
+            "title": "Schnellantwort bearbeiten",
+            "description": "Geben Sie Titel, Kategorie und Text ein. Kanal und Reihenfolge sind optional. Speichern aktualisiert nur die Antwortbibliothek."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "Die Seite für Sitzungstags führt „wie eine Unterhaltung klassifiziert wird“: Ein Tag zu setzen erlaubt später Filtern, Nachbesprechen und Zählen nach Tag. Markiert man „Anfrage“, „Beschwerde“ oder „Verlängerung“, sieht die Teamleitung, welche Frage am häufigsten kommt und welche Kunden immer dasselbe fragen.",
+          "summary": "Filtern Sie Gesprächstags nach Gruppe oder suchen Sie nach Namen.",
           "step2": {
-            "title": "Gruppen, Tags und ihre Verwendung",
-            "description": "Tags sind nach Zweck gruppiert; oben nach Gruppe filtern, per Name suchen. Diese Tags gelten **Sitzungen**, nicht Kunden — getaggt wird an der Konversation im Support-Arbeitsplatz. Farbe und Name erscheinen in der Sitzungsliste, deshalb sollte die Benennung einheitlich sein, sonst zerfällt ein Begriff in „Kundendienst“, „Beschwerde“ und „Kundendienstproblem“."
+            "title": "Tag-Einstellungen prüfen",
+            "description": "Prüfen Sie Kennung und Beschreibung. Name, Gruppe, Farbe und Reihenfolge lassen sich bearbeiten."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "Die Seite für KI-Vorschläge zeigt „was die KI auf diese Unterhaltung antworten würde“. Eine Sitzung per Kennung laden, und die Tabelle listet jeden vorgeschlagenen Text mit Konfidenz und Erstellzeitpunkt; ein Agent kann einen übernehmen (in der Konversation verwenden) und Feedback geben, und diese Annahme-/Ablehnungsprotokolle fließen zurück ins Modell-Tuning.",
+          "summary": "Geben Sie eine Gesprächs-ID ein, um KI-Antwortvorschläge für dieses Gespräch zu laden.",
           "step2": {
-            "title": "Vorschläge laden und Feedback geben",
-            "description": "Vorschläge werden je **einer einzelnen Unterhaltung** geladen, man braucht also eine Sitzungs-ID — die bekommt man, indem man in der Kundensitzungsverwaltung eine Konversation öffnet. „Übernehmen“ heißt, der Vorschlag war brauchbar; ihn mit Begründung abzulehnen ist das wertvollste Feedback, denn nur so lernt das Modell, welche Antworten in der Praxis nicht tragen."
+            "title": "Gespräch vor der Übernahme prüfen",
+            "description": "Prüfen Sie die geladene Gesprächs-ID und den Vorschlag. Die Übernahme markiert ihn als verwendet, ohne eine Nachricht zu senden."
           }
         },
         "customerServiceCsat": {
@@ -2334,17 +2338,17 @@
           }
         },
         "whatsappAccount": {
-          "summary": "Die WhatsApp-Konten-Seite legt fest „über welches WhatsApp-Konto geschrieben wird“. Jedes Konto hat einen Namen, eine Notiz und seine Zugangsdaten; sobald es gefüllt und aktiviert ist, laufen WhatsApp-Entwürfe, -Aufträge und -Broadcasts über dieses Konto. Mehrere Konten können parallel bestehen, je eines pro Geschäftszweig.",
+          "summary": "Diese schreibgeschützte Liste zeigt Namen, Notizen und gespeicherte Status der WhatsApp-Konten. Die QR-Anmeldung für private Konten wurde eingestellt.",
           "step2": {
-            "title": "Zugangsdaten und Aktivierung",
-            "description": "Die Zugangsdaten kommen aus der WhatsApp Business API: Business Phone Number ID und Access Token. Ein falscher Wert zeigt sich als „Authentifizierung beim Senden fehlgeschlagen“ und nicht als „kann nicht senden“ – das wird leicht falsch gedeutet. Ein deaktiviertes Konto behält seinen Nachrichtenverlauf, sendet aber nichts mehr. Das Notizfeld hält die Zuständigkeit fest (welches Team, welche Website) und ist bei mehreren Konten das, was sie unterscheidet."
+            "title": "Cloud-Konto einrichten",
+            "description": "Administratoren können Geschäftskonten in WhatsApp Cloud einrichten. Prüfen Sie den Absender auf der Seite für den Massenversand."
           }
         },
         "whatsappDrafts": {
-          "summary": "Der WhatsApp-Entwurfsordner hält noch nicht versandte Nachrichten mit vorbereitetem Text und Empfänger. WhatsApp unterscheidet Vorlagennachrichten (mit Variablen, vorab genehmigte Vorlagen) und Konversationsnachrichten: Vorlagen passen für Marketing und Benachrichtigungen, Konversationsnachrichten erreichen nur Kontakte, die in den letzten 24 Stunden interagiert haben.",
+          "summary": "Entwürfe enthalten nur Titel und Text. Administratoren können Entwürfe erstellen, bearbeiten und löschen.",
           "step2": {
-            "title": "Entwürfe und Nachrichtentyp",
-            "description": "Legen Sie den Typ beim Schreiben fest: nur eine genehmigte Vorlage erreicht einen Kunden ohne bisherige Interaktion, und freier Konversationstext funktioniert nur innerhalb von 24 Stunden nach einer eingehenden Nachricht – ein Verstoß führt zur Sperre des Kontos. Vorlagenvariablen werden beim Versand ersetzt, und ein falsch geschriebener Variablenname löst keinen Fehler aus, sondern wird wörtlich verschickt; prüfen Sie also in der Vorschau mit echtem Wert."
+            "title": "Nach Titel suchen",
+            "description": "Geben Sie einen Teil des Titels ein. Leeren Sie das Suchfeld für alle Entwürfe. Beim Speichern wird keine Nachricht gesendet."
           }
         },
         "whatsappJobs": {

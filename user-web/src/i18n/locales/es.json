@@ -1,4 +1,8 @@
 {
+  "whatsappManagement": {
+    "retain": "Deja el campo vacío para conservar el valor actual",
+    "accepted": "WhatsApp ha aceptado el mensaje de prueba. La entrega está pendiente de confirmación."
+  },
   "crm": {
     "createCustomer": "Añadir cliente"
   },
@@ -2229,24 +2233,24 @@
           }
         },
         "customerServiceQuickReply": {
-          "summary": "La página de respuestas rápidas es la biblioteca de guiones del soporte: las frases que se escriben una y otra vez (plazos de envío, política de devolución, precios) se guardan como plantillas y se envían con un clic. Se agrupan por categoría (antes de la venta, después de la venta, logística) y se etiquetan con los canales donde aplican.",
+          "summary": "Organiza las respuestas rápidas por categoría y busca por título o contenido.",
           "step2": {
-            "title": "Filtrar por categoría y contenido de la plantilla",
-            "description": "Filtra por categoría arriba y busca en el texto. El cuerpo admite marcadores como nombre del cliente, número de pedido o importe, que se sustituyen al enviar; un error en un marcador significa que el cliente recibe un texto sin sentido, así que prueba el envío una vez antes de publicarlo. Borrar una plantilla no afecta a los mensajes ya enviados."
+            "title": "Editar una respuesta rápida",
+            "description": "Introduce el título, la categoría y el texto. Puedes indicar el canal y el orden. Al guardar solo se actualiza la biblioteca de respuestas."
           }
         },
         "customerServiceSessionTag": {
-          "summary": "La página de etiquetas de sesión lleva «cómo se clasifica una conversación»: etiquetarla permite después filtrar, revisar y contar por etiqueta. Marcarlas como «consulta», «queja» o «renovación» deja ver al responsable qué tema se repite más y qué clientes preguntan lo mismo una y otra vez.",
+          "summary": "Consulta las etiquetas de conversación por grupo o búscalas por nombre.",
           "step2": {
-            "title": "Grupos, etiquetas y cómo se usan",
-            "description": "Las etiquetas se agrupan por purpose; filtra por grupo arriba y busca por nombre. Estas etiquetas son **de sesión**, no de cliente — el etiquetado se hace en la conversación del banco de agentes. El color y el nombre se ven en la lista de sesiones, así que conviene unificar la nomenclatura o un mismo concepto se fragmenta en «posventa», «queja» y «problema de posventa»."
+            "title": "Revisar la configuración",
+            "description": "Comprueba el identificador y la descripción. Puedes editar el nombre, el grupo, el color y el orden."
           }
         },
         "customerServiceAiSuggestion": {
-          "summary": "La página de sugerencias de IA muestra «qué cree la IA que habría que responder». Al cargar una sesión por ID, la tabla lista cada respuesta sugerida con su confianza y hora de generación; el agente puede «aceptarla» (usarla en la conversación) y dejar feedback, y los registros de aceptación y rechazo vuelven al ajuste del modelo.",
+          "summary": "Introduce el ID de una conversación para cargar las respuestas que sugiere la IA.",
           "step2": {
-            "title": "Cargar sugerencias y dar feedback",
-            "description": "Las sugerencias se cargan por **conversación individual**, así que hace falta un ID de sesión: ábrela en la gestión de sesiones de clientes para obtenerlo. «Aceptar» significa que la sugerencia era utilizable; rechazarla indicando el motivo es el feedback más valioso, porque es la única vía para que el modelo aprenda qué respuestas no funcionan en la realidad."
+            "title": "Verificar la conversación antes de aceptar",
+            "description": "Revisa el ID de la conversación cargada y el texto sugerido. Aceptar marca la sugerencia como usada sin enviar mensajes al cliente."
           }
         },
         "customerServiceCsat": {
@@ -2334,17 +2338,17 @@
           }
         },
         "whatsappAccount": {
-          "summary": "La página de cuentas de WhatsApp configura «qué cuenta de WhatsApp escribe a los clientes». Cada cuenta tiene nombre, nota y credenciales; una vez rellenada y activada, los borradores, trabajos y difusiones de WhatsApp salen por esa cuenta. Puede haber varias cuentas, una por línea de negocio.",
+          "summary": "Esta lista de solo lectura muestra nombres, notas y estados registrados de las cuentas de WhatsApp. Se retiró el acceso por QR para cuentas personales.",
           "step2": {
-            "title": "Credenciales y activación",
-            "description": "Las credenciales vienen de la API de WhatsApp Business: Business Phone Number ID y Access Token. Un valor mal puesto se manifiesta como «fallo de autenticación al enviar» y no como «no envía», lo que induce a error. Desactivar la cuenta conserva su historial pero detiene los envíos nuevos por ella. La nota indica la titularidad (qué equipo, qué sitio): con varias cuentas es lo que las distingue."
+            "title": "Configurar una cuenta de Cloud",
+            "description": "Los administradores pueden configurar cuentas empresariales en WhatsApp Cloud. Comprueba el remitente en la página de envíos masivos."
           }
         },
         "whatsappDrafts": {
-          "summary": "La carpeta de borradores de WhatsApp guarda los mensajes sin enviar, con texto y destinatario preparados. WhatsApp distingue mensajes de plantilla (con variables y plantillas aprobadas de antemano) de mensajes de conversación: las plantillas sirven para marketing y avisos, y los mensajes de conversación solo llegan a quien haya interactuado en las últimas 24 horas.",
+          "summary": "Los borradores solo guardan el título y el texto. Los administradores pueden crearlos, editarlos y eliminarlos.",
           "step2": {
-            "title": "Borradores y tipo de mensaje",
-            "description": "Fije el tipo al redactar: solo una plantilla aprobada llega a un cliente que no ha interactuado, y el texto libre de conversación únicamente funciona dentro de las 24 horas siguientes a un mensaje entrante — romper esa norma banea la cuenta. Las variables de la plantilla se sustituyen al enviar, y un nombre mal escrito no da error: se envía tal cual, así que previsualice con un valor real antes de mandar."
+            "title": "Buscar por título",
+            "description": "Escribe parte del título para buscar. Borra la búsqueda para ver todos los borradores. Guardar no envía ningún mensaje."
           }
         },
         "whatsappJobs": {
