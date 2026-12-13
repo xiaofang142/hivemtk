@@ -13,8 +13,9 @@ type CustomerImportJobRepository interface {
 	Create(ctx context.Context, j *model.CustomerImportJob) error
 	GetByJobID(ctx context.Context, jobID string) (*model.CustomerImportJob, error)
 	List(ctx context.Context, page, pageSize int) ([]model.CustomerImportJob, int64, error)
+	ListByCreator(ctx context.Context, creatorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error)
 	UpdateStatus(ctx context.Context, jobID, status string, total, success, failed, skipped, updated int, errReport string) error
-	Update(ctx context.Context, j *model.CustomerImportJob) error
+	StartExecution(ctx context.Context, job *model.CustomerImportJob) error
 }
 
 type customerImportJobRepository struct{}
@@ -42,6 +43,14 @@ func (r *customerImportJobRepository) GetByJobID(ctx context.Context, jobID stri
 }
 
 func (r *customerImportJobRepository) List(ctx context.Context, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
+	return r.list(ctx, nil, page, pageSize)
+}
+
+func (r *customerImportJobRepository) ListByCreator(ctx context.Context, creatorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
+	return r.list(ctx, &creatorID, page, pageSize)
+}
+
+func (r *customerImportJobRepository) list(ctx context.Context, creatorID *uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -50,6 +59,9 @@ func (r *customerImportJobRepository) List(ctx context.Context, page, pageSize i
 	}
 	tid := tenant.WriteTenantID(ctx)
 	q := r.db(ctx).Model(&model.CustomerImportJob{}).Where("tenant_id=?", tid)
+	if creatorID != nil {
+		q = q.Where("created_by = ?", *creatorID)
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -80,26 +92,16 @@ func (r *customerImportJobRepository) UpdateStatus(ctx context.Context, jobID, s
 	return nil
 }
 
-func (r *customerImportJobRepository) Update(ctx context.Context, j *model.CustomerImportJob) error {
-	tid := tenant.WriteTenantID(ctx)
-	if j.TenantID == 0 {
-		j.TenantID = tid
+func (r *customerImportJobRepository) StartExecution(ctx context.Context, job *model.CustomerImportJob) error {
+	result := r.db(ctx).Model(&model.CustomerImportJob{}).
+		Where("tenant_id = ? AND id = ? AND job_id = ?", tenant.WriteTenantID(ctx), job.ID, job.JobID).
+		Where("status = ? AND updated_at = ?", job.Status, job.UpdatedAt).
+		Updates(map[string]any{"status": "running", "error_report": "[]"})
+	if result.Error != nil {
+		return result.Error
 	}
-	return r.db(ctx).Model(&model.CustomerImportJob{}).
-		Where("tenant_id=? AND job_id=?", j.TenantID, j.JobID).
-		Updates(map[string]any{
-			"entity_type":     j.EntityType,
-			"file_name":       j.FileName,
-			"file_path":       j.FilePath,
-			"status":          j.Status,
-			"total_rows":      j.TotalRows,
-			"success_rows":    j.SuccessRows,
-			"failed_rows":     j.FailedRows,
-			"skipped_rows":    j.SkippedRows,
-			"updated_rows":    j.UpdatedRows,
-			"dedup_strategy":  j.DedupStrategy,
-			"mapping_json":    j.MappingJSON,
-			"precheck_report": j.PrecheckReport,
-			"error_report":    j.ErrorReport,
-		}).Error
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

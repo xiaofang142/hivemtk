@@ -105,6 +105,7 @@
                 accept=".csv,text/csv"
                 :on-change="onFileChange"
                 :on-remove="onFileRemove"
+                :on-exceed="replaceFile"
                 style="width: 100%"
               >
                 <el-button
@@ -113,6 +114,9 @@
                 >
                   选择文件
                 </el-button>
+                <template #tip>
+                  CSV 文件最大 10 MiB，替换文件后请重新预检。
+                </template>
               </el-upload>
             </el-form-item>
           </el-col>
@@ -134,15 +138,15 @@
           <el-button
             type="primary"
             :loading="prechecking"
-            :disabled="!selectedFile"
+            :disabled="!selectedFile || executing"
             @click="doPrecheck"
           >
             预检
           </el-button>
           <el-button
-            v-if="currentJobId"
+            v-if="precheckReport?.status === 'prechecked'"
             type="success"
-            :loading="executing"
+            :disabled="executing || loading"
             @click="doExecute(currentJobId)"
           >
             执行导入
@@ -183,37 +187,19 @@
         </el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="statusTag(precheckReport.status)">
-            {{ precheckReport.status || 'prechecked' }}
+            {{ statusText(precheckReport.status) }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="总行数">
           {{ num(precheckReport.total_rows) }}
         </el-descriptions-item>
-        <el-descriptions-item label="有效行">
-          {{ num(precheckReport.valid_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="无效行">
-          {{ num(precheckReport.invalid_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="重复行">
-          {{ num(precheckReport.duplicate_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="成功">
-          {{ num(precheckReport.success_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="失败">
-          {{ num(precheckReport.failed_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="跳过">
-          {{ num(precheckReport.skipped_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="更新">
-          {{ num(precheckReport.updated_rows) }}
+        <el-descriptions-item label="行数明细">
+          {{ rowSummary(precheckReport) }}
         </el-descriptions-item>
         <el-descriptions-item label="去重策略">
           {{ precheckReport.dedup_strategy || uploadForm.dedup_strategy }}
         </el-descriptions-item>
-        <el-descriptions-item label="完成时间">
+        <el-descriptions-item :label="precheckReport.completed_at ? '完成时间' : '预检时间'">
           {{ fmtTime(precheckReport.completed_at || precheckReport.generated_at) }}
         </el-descriptions-item>
       </el-descriptions>
@@ -303,10 +289,7 @@
         >
           <template #default="{ row }">
             <span class="stat">总 {{ num(row.total_rows) }}</span>
-            <span class="stat ok">成 {{ num(row.success_rows) }}</span>
-            <span class="stat bad">败 {{ num(row.failed_rows) }}</span>
-            <span class="stat warn">跳 {{ num(row.skipped_rows) }}</span>
-            <span class="stat">更 {{ num(row.updated_rows) }}</span>
+            {{ rowSummary(row) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -339,10 +322,10 @@
             <el-button
               link
               type="success"
-              :disabled="row.status === 'completed' || row.status === 'running'"
-              @click="doExecute(row.job_id)"
+              :disabled="loading || executing || prechecking || !canExecuteHistory(row)"
+              @click="executeHistory(row)"
             >
-              执行
+              {{ row.status === 'failed' ? '重试' : '执行' }}
             </el-button>
             <el-button
               link
@@ -408,17 +391,8 @@
           <el-descriptions-item label="总行数">
             {{ num(detail.total_rows) }}
           </el-descriptions-item>
-          <el-descriptions-item label="成功">
-            {{ num(detail.success_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="失败">
-            {{ num(detail.failed_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="跳过">
-            {{ num(detail.skipped_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="更新">
-            {{ num(detail.updated_rows) }}
+          <el-descriptions-item label="行数明细">
+            {{ rowSummary(detail) }}
           </el-descriptions-item>
           <el-descriptions-item label="更新时间">
             {{ fmtTime(detail.updated_at) }}
@@ -513,7 +487,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { customerImportJobApi } from '@/api/customerImportJob'
 import { useI18n } from 'vue-i18n'
@@ -535,6 +509,12 @@ const detail = ref(null)
 const errorsVisible = ref(false)
 const errorRows = ref([])
 const currentErrorJobId = ref('')
+let formVersion = 0
+let listRequest = 0
+let detailRequest = 0
+let errorsRequest = 0
+let disposed = false
+const submittedJobs = new Map()
 
 const uploadForm = reactive({
   entity_type: 'customer',
@@ -542,28 +522,47 @@ const uploadForm = reactive({
   mapping_json: '{}',
 })
 
+function resetPrecheck() {
+  formVersion++
+  prechecking.value = false
+  precheckReport.value = null
+}
+
+watch([selectedFile, uploadForm], resetPrecheck, { flush: 'sync' })
+
 const currentJobId = computed(() => precheckReport.value?.job_id || '')
 const reportErrors = computed(() => normalizeErrors(precheckReport.value?.errors))
 const reportErrorsPreview = computed(() => reportErrors.value.slice(0, 50))
 const activeStep = computed(() => {
   if (!precheckReport.value) return 0
-  if (['completed', 'failed', 'running'].includes(precheckReport.value.status)) return 3
+  if (precheckReport.value.status === 'completed' && !precheckReport.value.failed_rows) return 3
+  if (precheckReport.value.status !== 'prechecked') return 2
   return 1
 })
-const reportSummary = computed(() => {
-  const r = precheckReport.value
-  if (!r) return ''
-  const status = r.status || 'prechecked'
-  return `任务 ${r.job_id || '-'} 状态=${statusText(status)}，总行 ${num(r.total_rows)}，有效 ${num(r.valid_rows)}，无效 ${num(r.invalid_rows)}，重复 ${num(r.duplicate_rows)}，成功 ${num(r.success_rows)}，失败 ${num(r.failed_rows)}，跳过 ${num(r.skipped_rows)}，更新 ${num(r.updated_rows)}`
-})
-const reportAlertType = computed(() => {
-  const r = precheckReport.value
-  if (!r) return 'info'
-  if (r.status === 'failed') return 'error'
-  if (r.status === 'completed') return 'success'
-  if (Number(r.invalid_rows || r.failed_rows || 0) > 0) return 'warning'
+const reportSummary = computed(() => precheckReport.value ? summarize(precheckReport.value) : '')
+const reportAlertType = computed(() => reportType(precheckReport.value))
+
+function rowSummary(report) {
+  if (report.status === 'prechecked') {
+    if (report.valid_rows == null) return `预检无效 ${report.failed_rows}`
+    return `有效 ${report.valid_rows}，无效 ${report.invalid_rows}，重复 ${report.duplicate_rows}`
+  }
+  if (report.status === 'uncertain') return '请核实任务详情，避免重复导入'
+  if (!['completed', 'failed'].includes(report.status)) return '等待执行结果'
+  const inserted = report.success_rows - report.skipped_rows - report.updated_rows
+  return `新增 ${inserted}，更新 ${report.updated_rows}，跳过 ${report.skipped_rows}，失败 ${report.failed_rows}`
+}
+
+function summarize(report) {
+  return `任务 ${report.job_id} ${statusText(report.status)}，总行 ${report.total_rows}，${rowSummary(report)}`
+}
+
+function reportType(report) {
+  if (!report || report.status === 'running') return 'info'
+  if (report.status === 'failed') return 'error'
+  if (report.status === 'uncertain' || report.invalid_rows || report.failed_rows) return 'warning'
   return 'success'
-})
+}
 
 function num(v) {
   const n = Number(v)
@@ -582,6 +581,7 @@ function statusText(status) {
     pending: '待处理',
     prechecked: '已预检',
     running: '执行中',
+    uncertain: '结果待核实',
     completed: '已完成',
     failed: '失败',
   }
@@ -589,7 +589,7 @@ function statusText(status) {
 }
 
 function statusTag(status) {
-  const map = { pending: 'info', prechecked: 'warning', running: 'warning', completed: 'success', failed: 'danger' }
+  const map = { pending: 'info', prechecked: 'warning', running: 'warning', uncertain: 'warning', completed: 'success', failed: 'danger' }
   return map[status] || 'info'
 }
 
@@ -626,14 +626,46 @@ function onFileRemove() {
   selectedFile.value = null
 }
 
+function replaceFile(files) {
+  onFileRemove()
+  uploadRef.value.clearFiles()
+  uploadRef.value.handleStart(files[0])
+}
+
+function reconcileJob(row) {
+  const submitted = submittedJobs.get(row.job_id)
+  if (!submitted) return row
+  if (row.status === 'completed') {
+    submittedJobs.set(row.job_id, row)
+    return row
+  }
+  if (row.status === 'failed' && submitted.status !== 'completed' && (submitted.status === 'failed' || (row.updated_at && row.updated_at !== submitted.updated_at))) {
+    submittedJobs.delete(row.job_id)
+    return row
+  }
+  return { ...row, ...submitted }
+}
+
 async function load() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await customerImportJobApi.list({ page: page.value, page_size: pageSize.value })
-    rows.value = Array.isArray(res?.list) ? res.list : []
-    total.value = Number(res?.total || 0)
+    if (request !== listRequest) return
+    if (!Array.isArray(res?.list) || !Number.isSafeInteger(res.total) || res.total < res.list.length) throw new Error()
+    rows.value = res.list.map(reconcileJob)
+    total.value = res.total
+    const current = rows.value.find(row => row.job_id === currentJobId.value)
+    if (current && ['prechecked', 'uncertain', 'running'].includes(precheckReport.value?.status) && ['running', 'completed', 'failed'].includes(current.status)) {
+      precheckReport.value = { ...current, errors: normalizeErrors(current.error_report) }
+    }
+  } catch {
+    if (request !== listRequest) return
+    rows.value = []
+    total.value = 0
+    ElMessage.error('导入任务列表加载失败，请刷新后核实任务状态')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -652,30 +684,54 @@ async function downloadTemplate() {
   }
 }
 
-function validateMappingJson() {
-  const text = (uploadForm.mapping_json || '').trim()
-  if (!text) return '{}'
-  try {
-    const parsed = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('mapping_json 必须是 JSON 对象')
-    }
-    return JSON.stringify(parsed)
-  } catch (e) {
-    throw new Error(e?.message || 'mapping_json 格式错误', { cause: e })
+function parseMapping() {
+  const parsed = JSON.parse(uploadForm.mapping_json.trim() || '{}')
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('字段映射必须是 JSON 对象')
+  const mapping = new Map()
+  const targets = new Set()
+  for (const [key, value] of Object.entries(parsed)) {
+    const source = key.trim().toLowerCase()
+    const target = typeof value === 'string' && value.trim().toLowerCase()
+    if (!source || !target) throw new Error('映射的来源列和目标字段必须是非空文本')
+    if (mapping.has(source) || targets.has(target)) throw new Error('字段映射的来源列和目标字段不能重复')
+    mapping.set(source, target)
+    targets.add(target)
   }
+  return Object.fromEntries(mapping)
+}
+
+function validCounts(...counts) {
+  return counts.every(count => Number.isSafeInteger(count) && count >= 0)
+}
+
+function matchesPrecheck(report, mapping) {
+  return typeof report?.job_id === 'string' && report.job_id.trim() &&
+    report.file_name === selectedFile.value.name && report.entity_type === uploadForm.entity_type &&
+    report.dedup_strategy === uploadForm.dedup_strategy &&
+    report.mapping && typeof report.mapping === 'object' && !Array.isArray(report.mapping) &&
+    Object.keys(report.mapping).length === Object.keys(mapping).length &&
+    Object.entries(mapping).every(([key, value]) => report.mapping[key] === value) &&
+    validCounts(report.total_rows, report.valid_rows, report.invalid_rows, report.duplicate_rows) &&
+    report.total_rows === report.valid_rows + report.invalid_rows && report.duplicate_rows <= report.total_rows
 }
 
 async function doPrecheck() {
+  if (disposed || prechecking.value || executing.value) return
+  resetPrecheck()
+  const version = formVersion
   if (!selectedFile.value) {
     ElMessage.warning('请先选择 CSV 文件')
     return
   }
-  let mappingJson
+  if (selectedFile.value.size > 10 * 1024 * 1024) {
+    ElMessage.warning('CSV 文件不能超过 10 MiB')
+    return
+  }
+  let mapping
   try {
-    mappingJson = validateMappingJson()
+    mapping = parseMapping()
   } catch (e) {
-    ElMessage.warning(e.message)
+    ElMessage.warning(e instanceof SyntaxError ? '字段映射的 JSON 格式有误' : e.message)
     return
   }
   prechecking.value = true
@@ -684,39 +740,80 @@ async function doPrecheck() {
     fd.append('file', selectedFile.value)
     fd.append('entity_type', uploadForm.entity_type)
     fd.append('dedup_strategy', uploadForm.dedup_strategy)
-    fd.append('mapping_json', mappingJson)
+    fd.append('mapping_json', JSON.stringify(mapping))
     const res = await customerImportJobApi.precheck(fd)
-    precheckReport.value = res
+    if (version !== formVersion) return
+    if (!matchesPrecheck(res, mapping)) throw new Error('预检报告与当前文件或配置不一致，请重新预检')
+    precheckReport.value = { ...res, status: 'prechecked' }
     ElMessage.success('预检完成')
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || '预检失败')
+    if (version === formVersion) ElMessage.error(e?.message || '预检失败')
   } finally {
-    prechecking.value = false
+    if (version === formVersion) prechecking.value = false
   }
 }
 
-async function doExecute(jobId) {
-  if (!jobId) return
+function canExecuteHistory(row) {
+  return !!row.job_id && ['prechecked', 'failed'].includes(row.status) && !submittedJobs.has(row.job_id)
+}
+
+function executeHistory(row) {
+  if (rows.value.includes(row) && canExecuteHistory(row)) return executeJob(row)
+}
+
+function doExecute(jobId) {
+  if (!jobId || jobId !== currentJobId.value || precheckReport.value.status !== 'prechecked') return
+  return executeJob(precheckReport.value)
+}
+
+function matchesOutcome(report, job) {
+  if (!report || report.job_id !== job.job_id || report.dedup_strategy !== job.dedup_strategy || report.total_rows !== job.total_rows) return false
+  const { total_rows: totalRows, success_rows: success, failed_rows: failed, updated_rows: updated, skipped_rows: skipped } = report
+  return validCounts(totalRows, success, failed, updated, skipped) && totalRows === success + failed &&
+    updated + skipped <= success && (!updated || job.dedup_strategy === 'update') && (!skipped || job.dedup_strategy === 'skip') &&
+    report.status === (failed && !success ? 'failed' : 'completed')
+}
+
+async function executeJob(job) {
+  if (disposed || executing.value || prechecking.value || loading.value || !canExecuteHistory(job)) return
+  const jobId = job.job_id
+  const version = formVersion
+  const current = jobId === currentJobId.value
+  const listed = rows.value.find(row => row.job_id === jobId)
+  const running = { ...job, status: 'running', errors: [], updated_at: listed?.updated_at || job.updated_at }
   executing.value = true
+  submittedJobs.set(jobId, running)
+  if (current) precheckReport.value = running
+  if (listed) listed.status = 'running'
+  let outcome
   try {
     const res = await customerImportJobApi.execute(jobId)
-    precheckReport.value = res
-    ElMessage.success('导入执行完成')
-    await load()
-  } catch (e) {
-    ElMessage.error(e?.message || '导入执行失败')
-  } finally {
-    executing.value = false
+    if (matchesOutcome(res, job)) outcome = res
+  } catch {
+    outcome = null
   }
+  if (disposed) return
+  const result = outcome || { ...running, status: 'uncertain' }
+  submittedJobs.set(jobId, result)
+  if (current && version === formVersion) precheckReport.value = result
+  ElMessage[reportType(result)](summarize(result))
+  executing.value = false
+  await load()
 }
 
 async function loadDetail(jobId) {
+  const request = ++detailRequest
+  detailVisible.value = false
+  detail.value = null
   try {
-    detail.value = await customerImportJobApi.get(jobId)
+    const job = await customerImportJobApi.get(jobId)
+    if (request !== detailRequest) return
+    if (job?.job_id !== jobId) throw new Error('任务详情与所选任务不一致')
+    detail.value = job
     detailVisible.value = true
   } catch (e) {
-    ElMessage.error(e?.message || '获取任务详情失败')
+    if (request === detailRequest) ElMessage.error(e?.message || '获取任务详情失败')
   }
 }
 
@@ -741,13 +838,19 @@ function downloadCsv(filename, rows) {
 }
 
 async function viewErrors(jobId) {
-  currentErrorJobId.value = jobId
+  const request = ++errorsRequest
+  errorsVisible.value = false
+  currentErrorJobId.value = ''
+  errorRows.value = []
   try {
     const res = await customerImportJobApi.errors(jobId)
-    errorRows.value = normalizeErrors(res?.errors)
+    if (request !== errorsRequest) return
+    if (res?.job_id !== jobId) throw new Error('错误报告与所选任务不一致')
+    currentErrorJobId.value = jobId
+    errorRows.value = normalizeErrors(res.errors)
     errorsVisible.value = true
   } catch (e) {
-    ElMessage.error(e?.message || '获取错误报告失败')
+    if (request === errorsRequest) ElMessage.error(e?.message || '获取错误报告失败')
   }
 }
 
@@ -765,6 +868,7 @@ async function downloadErrors(jobId) {
   } catch {
     try {
       const res = await customerImportJobApi.errors(jobId)
+      if (res?.job_id !== jobId) throw new Error('错误报告与所选任务不一致')
       const errs = normalizeErrors(res?.errors)
       downloadCsv(`customer_import_${jobId}_errors.csv`, errs)
     } catch (e) {
@@ -774,6 +878,13 @@ async function downloadErrors(jobId) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+  disposed = true
+  formVersion++
+  listRequest++
+  detailRequest++
+  errorsRequest++
+})
 </script>
 
 <style scoped>
@@ -793,8 +904,5 @@ onMounted(load)
 .report-json { background: #f6f8fa; border: 1px solid #e5e7eb; padding: 12px; border-radius: 6px; max-height: 360px; overflow: auto; font-size: 12px; line-height: 1.5; margin: 0; }
 .pager { margin-top: 12px; display: flex; justify-content: flex-end; }
 .stat { margin-right: 8px; font-size: 12px; color: var(--el-text-color-regular); }
-.stat.ok { color: var(--el-color-success); }
-.stat.bad { color: var(--el-color-danger); }
-.stat.warn { color: var(--el-color-warning); }
 .upload-form :deep(.el-upload) { width: 100%; }
 </style>

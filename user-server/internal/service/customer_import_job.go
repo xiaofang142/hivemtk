@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -383,11 +384,15 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 	if job.FilePath == "" {
 		return nil, errors.New("导入任务缺少文件路径，请重新预检")
 	}
+	mapping, err := parseMapping(job.MappingJSON)
+	if err != nil {
+		return nil, fmt.Errorf("任务字段映射无效，请重新预检: %w", err)
+	}
 
-	job.Status = "running"
-	job.ErrorReport = "[]"
-	if err := s.repo.Update(ctx, job); err != nil {
-		// 权威状态写失败即中止：否则作业停在旧状态，用户既拿不到结果也因旧状态无法重试。
+	if err := s.repo.StartExecution(ctx, job); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("导入任务状态已变化，请刷新任务列表")
+		}
 		return nil, fmt.Errorf("标记导入任务执行中失败: %w", err)
 	}
 
@@ -413,7 +418,6 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 	for i, h := range headers {
 		headerIndex[h] = i
 	}
-	mapping, _ := parseMapping(job.MappingJSON)
 	strategy := normalizeDedupStrategy(job.DedupStrategy)
 
 	report := &ImportExecuteReport{
@@ -585,15 +589,19 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 }
 
 func readCSV(r io.Reader) ([][]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, 10<<20)) // 10MB MVP limit
+	const uploadLimit = 10 << 20
+	contents, err := io.ReadAll(io.LimitReader(r, uploadLimit+1))
 	if err != nil {
 		return nil, err
 	}
-	// strip UTF-8 BOM
-	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
-		data = data[3:]
+	if len(contents) > uploadLimit {
+		return nil, errors.New("CSV 文件大小不能超过 10 MiB")
 	}
-	cr := csv.NewReader(strings.NewReader(string(data)))
+	return parseImportCSV(bytes.NewReader(bytes.TrimPrefix(contents, []byte("\xEF\xBB\xBF"))))
+}
+
+func parseImportCSV(r io.Reader) ([][]string, error) {
+	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = -1
 	cr.LazyQuotes = true
 	cr.TrimLeadingSpace = true
@@ -611,7 +619,7 @@ func readCSVFile(path string) (rows [][]string, returnErr error) {
 			rows = nil
 		}
 	}()
-	return readCSV(f)
+	return parseImportCSV(f)
 }
 
 func normalizeHeaders(headers []string) []string {
@@ -634,13 +642,19 @@ func parseMapping(mappingJSON string) (map[string]string, error) {
 	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
 		return nil, fmt.Errorf("mapping_json 格式错误: %w", err)
 	}
+	if mapping == nil {
+		return nil, errors.New("mapping_json 必须是字段映射对象")
+	}
 	out := make(map[string]string, len(mapping))
+	targets := make(map[string]bool, len(mapping))
 	for k, v := range mapping {
 		k = strings.ToLower(strings.TrimSpace(k))
 		v = strings.ToLower(strings.TrimSpace(v))
-		if k != "" && v != "" {
-			out[k] = v
+		if k == "" || v == "" || out[k] != "" || targets[v] {
+			return nil, errors.New("字段映射的来源和目标不能为空或重复")
 		}
+		out[k] = v
+		targets[v] = true
 	}
 	return out, nil
 }
@@ -920,34 +934,14 @@ func (s *CustomerImportJobService) GetScoped(ctx context.Context, scope Customer
 	return j, nil
 }
 
-// ListScoped 按员工范围列出作业：管理员全部，其他员工仅自己创建。
 func (s *CustomerImportJobService) ListScoped(ctx context.Context, scope CustomerDataScope, actorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
-	all, _, err := s.repo.List(ctx, 1, 10000)
-	if err != nil {
-		return nil, 0, err
+	if scope.AllAccounts {
+		return s.repo.List(ctx, page, pageSize)
 	}
-	allowed := make([]model.CustomerImportJob, 0, len(all))
-	for _, j := range all {
-		if s.jobOwnedBy(scope, &j, actorID) {
-			allowed = append(allowed, j)
-		}
+	if actorID == 0 {
+		return []model.CustomerImportJob{}, 0, nil
 	}
-	total := int64(len(allowed))
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	start := (page - 1) * pageSize
-	if start >= len(allowed) {
-		return []model.CustomerImportJob{}, total, nil
-	}
-	end := start + pageSize
-	if end > len(allowed) {
-		end = len(allowed)
-	}
-	return allowed[start:end], total, nil
+	return s.repo.ListByCreator(ctx, actorID, page, pageSize)
 }
 
 // ErrorReportScoped 按员工范围读取错误报告。

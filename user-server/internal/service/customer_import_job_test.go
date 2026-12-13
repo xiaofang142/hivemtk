@@ -39,6 +39,12 @@ func (f *fakeCustomerImportJobRepo) List(_ context.Context, _, _ int) ([]model.C
 	}
 	return []model.CustomerImportJob{*f.job}, 1, nil
 }
+func (f *fakeCustomerImportJobRepo) ListByCreator(ctx context.Context, creatorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
+	if f.job == nil || f.job.CreatedBy == nil || *f.job.CreatedBy != creatorID {
+		return nil, 0, nil
+	}
+	return f.List(ctx, page, pageSize)
+}
 func (f *fakeCustomerImportJobRepo) UpdateStatus(_ context.Context, _, status string, total, success, failed, skipped, updated int, errReport string) error {
 	f.updateStatusCalls++
 	if f.failUpdateStatus != nil && f.failUpdateStatusAt > 0 && f.updateStatusCalls == f.failUpdateStatusAt {
@@ -55,11 +61,13 @@ func (f *fakeCustomerImportJobRepo) UpdateStatus(_ context.Context, _, status st
 	}
 	return nil
 }
-func (f *fakeCustomerImportJobRepo) Update(_ context.Context, j *model.CustomerImportJob) error {
+func (f *fakeCustomerImportJobRepo) StartExecution(_ context.Context, j *model.CustomerImportJob) error {
 	if f.failUpdate != nil {
 		return f.failUpdate
 	}
 	f.job = j
+	f.job.Status = "running"
+	f.job.ErrorReport = "[]"
 	return nil
 }
 
@@ -101,6 +109,19 @@ func TestValidateCustomerRow(t *testing.T) {
 	}
 }
 
+func TestImportJobRejectsAmbiguousMapping(t *testing.T) {
+	for _, mapping := range []string{`{"电话":"phone","手机":"Phone"}`, `{"Phone":"phone"," phone ":"email"}`, `{"电话":""}`, `null`} {
+		if _, err := parseMapping(mapping); err == nil {
+			t.Errorf("未拒绝冲突或空映射 %s", mapping)
+		}
+		repo := &fakeCustomerImportJobRepo{job: &model.CustomerImportJob{Status: "prechecked", FilePath: "saved.csv", MappingJSON: mapping}}
+		svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) { return [][]string{{"phone"}}, nil }}
+		if _, err := svc.Execute(context.Background(), "imp_A"); err == nil || repo.job.Status != "prechecked" {
+			t.Errorf("已有作业的无效映射不能回退为按默认表头执行 %s", mapping)
+		}
+	}
+}
+
 func TestCustomerDedupKey(t *testing.T) {
 	if got := customerDedupKey(map[string]string{"phone": "138"}); got != "phone:138" {
 		t.Fatalf("got %q", got)
@@ -110,6 +131,17 @@ func TestCustomerDedupKey(t *testing.T) {
 	}
 	if got := customerDedupKey(map[string]string{}); got != "" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestImportJobCSVSizeBoundary(t *testing.T) {
+	const limit = 10 << 20
+	file := "phone\n" + strings.Repeat("1", limit-6)
+	if rows, err := readCSV(strings.NewReader(file)); err != nil || len(rows) != 2 || len(rows[1][0]) != limit-6 {
+		t.Fatalf("达到上限的 CSV 应完整读取: %v", err)
+	}
+	if rows, err := readCSV(strings.NewReader(file + "2")); err == nil || rows != nil {
+		t.Fatal("超过上限时不能截断行后通过预检")
 	}
 }
 
@@ -130,6 +162,25 @@ func TestReadCSVAndMapRow(t *testing.T) {
 	rec := mapRow(headers, idx, map[string]string{}, rows[1])
 	if rec["name"] != "张三" || rec["phone"] != "13800138000" {
 		t.Fatalf("rec=%#v", rec)
+	}
+}
+
+func TestImportJobCSVStoredRoundTripAtUploadLimit(t *testing.T) {
+	t.Setenv("IMPORT_JOB_DIR", t.TempDir())
+	const limit = 10 << 20
+	value := strings.Repeat(`1"`, (limit-6)/2)
+	rows, err := readCSV(strings.NewReader("phone\n" + value))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &CustomerImportJobService{}
+	path, err := svc.saveImportFile("imp_test", "numbers.csv", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readCSVFile(path)
+	if err != nil || len(saved) != 2 || saved[1][0] != value {
+		t.Fatalf("转义后的已保存文件必须能完整读取: %v", err)
 	}
 }
 
