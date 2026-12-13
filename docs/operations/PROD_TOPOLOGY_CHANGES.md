@@ -1433,3 +1433,20 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **发布后监测（09:16-09:20）**：发布后新增 9 条线索全部落 `notified`，`candidate` 0 条（验证「判定即通知」）；画像近 1 小时 41 次（发布前基线 29 次），`count=2/3/12` 均在无阈值下触发；客户标签覆盖 1328→1379（分母 1908→1935）。
 - **首次发布被阻断**：重型槽位残留锁（owner.pid=84634 进程已退出）导致 `BLOCK heavy slot held`，清除陈旧锁后重发成功。该类残留是本地并发遗留，非代码问题。
 - **既有缺陷（未修）**：`[rag-eval] 清理中断评测失败: rag_eval_runs 需要租户上下文但 ctx 未绑定`，与本轮改动无关，属 RAG 评测清理路径的租户绑定缺失。
+
+## 2026-12-13 · 全仓分支合并 + 三智能体缺陷修复（链 A）
+
+- **提交**：`d8d2eedc7` → `aee338130`（master，已 push gitee-upstream + upstream）。
+- **合并范围**：3 个未合入分支，共 53 提交。
+  - `fix/ui-audit-repairs`（41 提交 / 162 文件）：CRM 查重分页、RAG 弹窗作用域、短链统计业务日期、驾驶舱查询失败保留、顶栏横向溢出、平台读取契约。
+  - `fix/four-agent-journeys`（12 提交 / 52 文件）：模型偏好与系统提示词生成链、纯闲聊隔离产品检索、线索证据回放翻译、客户标签队列串行增量写入。12 处冲突手工解决，原则「保留双方语义、废弃已删概念」——`lead_analysis_cycle` 保留分支的 `subject_review` 分流但改用新 `leadSideEffectsEligible` 单参签名，不恢复已删的 `MinIntentScore`。
+  - **未合 `feat/edition-control-subq`**：与 master 是同一功能（版本类型控制）的两套并行实现，16 处冲突、`edition.go` 单文件 5 处，master 版本更完整（含「共享同一租户版本实例」「端到端用例」），强行合并会产生语义矛盾。
+- **修复的 4 个回归**：
+  1. 长期摘要 `MaxTokens` 500→1200：prompt 要「150 字摘要 + key_facts」但 500 token 装不下，JSON 在 `{"summary":"…","key_f…` 处截断，`extractBalanced` 需括号闭合故返回空，6 小时 132 次失败影响 500 会话。
+  2. `TestAnswerCacheScope` 适配纯闲聊隔离：fixture 用 greeting 意图被新策略挡在 RAG 前，改 `IntentAskService`。
+  3. `EnsureCustomerVisibleByKey` 空指针：合入版本第一行就调 `customerRecordByKey`，旧实现先判 `!sessionScopeRestricted` 短路；ops/controller 单测按旧语义不传 service 即 SIGSEGV。修复把 `s == nil` 与短路提前。
+  4. 客户列表用例适配新数据源：列表已从「按 `session.user_id` 去重」改为「按 `customers` 表分页」，夹具改造客户记录，`total` 2→26，排序 `created_at DESC`。
+- **链 A（user-server）**：代码 `aee338130`（25 个 user-server 提交）；线上二进制 sha256 `e3401c4bfac153c4…`；容器启动 `2026-12-13T08:43:10Z`；回滚点 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261213-161244`；schema `f587c2eebcb56fc6…`（未变）；145 包全量测试通过，健康探针 GREEN。
+- **发布过程**：共 3 次尝试。首次阻断于 `controller` + `ops/controller` 真实回归（上述 3、4）；第二次阻断于 `repository [build failed]`（`AgentTypesWithOwnManagementPage` 报未定义，单独 `go build`/`go test` 均通过，属串行全量时的构建缓存假故障）；第三次清槽位锁后 GREEN。
+- **发布后监测（16:44 起）**：AI 回答空回复 0、前缀泄漏 0；线索周期失败 0（发布前 37%）；1 条线索 + 2 条通知投递；画像 37 完成 / 0 失败；标签 13991 条、覆盖 1744/2243。
+- **ReAct 降级原因已定位**（日志加固生效）：近 15 分钟 8 次中 `tool_unavailable` 6、`invalid_args` 1、`invalid_response` 1。`tool_unavailable` 来自 `leadReactFrozenScope` 的强一致性校验（task 各字段须与 bound scope 完全一致，`RawFallback` 直接拒绝），属设计约束而非缺陷；需产品侧决定是否放宽。
