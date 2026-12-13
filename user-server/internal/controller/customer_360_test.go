@@ -26,12 +26,13 @@ import (
 func TestCustomerListControllerIntegration(t *testing.T) {
 	database := setupCustomer360TestDB(t)
 	router := setupCustomer360Router(t, database)
+	// 列表接口按 customers 表分页（会话表只承载对话），因此夹具直接造客户记录。
 	for i := 0; i < 25; i++ {
-		if err := database.Create(&model.CustomerSession{SessionID: fmt.Sprintf("repeat-%d", i), UserID: "a", UserName: "重复客户"}).Error; err != nil {
+		if err := database.Create(&model.Customer{ID: fmt.Sprintf("cust-repeat-%d", i), UnifiedID: fmt.Sprintf("a:%d", i), Name: "重复客户"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := database.Create(&model.CustomerSession{SessionID: "target", UserID: "z", UserName: "唯一目标", UserPhone: "13900001111", UserEmail: "Target@Example.test"}).Error; err != nil {
+	if err := database.Create(&model.Customer{ID: "cust-target", UnifiedID: "z", Name: "唯一目标", Phone: "13900001111", Email: "Target@Example.test"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -40,8 +41,11 @@ func TestCustomerListControllerIntegration(t *testing.T) {
 		total      int64
 		id         string
 	}{
-		{"", 1, 1, 2, "a"}, {"", 2, 1, 2, "z"}, {" 唯一目标 ", 1, 20, 1, "z"},
-		{"1390000", 1, 20, 1, "z"}, {"target@example.TEST", 1, 20, 1, "z"},
+		// 列表已改为按 customers 表分页：26 个客户就是 26 条记录，
+		// 不再像旧实现那样按 session.user_id 去重成 2 条。
+		// 排序为 created_at DESC：最后创建的 cust-target 在第 1 页首位。
+		{"", 1, 1, 26, "cust-target"}, {"", 2, 1, 26, "cust-repeat-24"}, {" 唯一目标 ", 1, 20, 1, "cust-target"},
+		{"1390000", 1, 20, 1, "cust-target"}, {"target@example.TEST", 1, 20, 1, "cust-target"},
 		{"不存在", 1, 20, 0, ""}, {"唯一目标", 2, 20, 1, ""},
 	} {
 		t.Run(fmt.Sprintf("%s-%d", tc.keyword, tc.page), func(t *testing.T) {
@@ -76,6 +80,7 @@ func TestCustomerListControllerIntegration(t *testing.T) {
 
 func setupCustomer360TestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
+		&model.Customer{},
 		&model.CustomerSession{},
 		&model.SessionMessage{},
 		&model.Clue{},

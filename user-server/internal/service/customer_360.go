@@ -296,6 +296,10 @@ func assertSessionsVisible(sessions []*model.CustomerSession, scope SessionScope
 }
 
 func (s *Customer360Service) EnsureCustomerVisibleByKey(ctx context.Context, idKey string, scope SessionScope) error {
+	// 未受限的调用方无需逐条判权，先短路，避免为无权限场景构建服务依赖。
+	if s == nil || !sessionScopeRestricted(scope) {
+		return nil
+	}
 	customer, err := s.customerRecordByKey(ctx, idKey)
 	if err != nil {
 		return err
