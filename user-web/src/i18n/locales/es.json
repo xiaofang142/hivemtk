@@ -1855,7 +1855,9 @@
   "执行": "Ejecutar",
   "执行工作流": "Ejecutar el flujo de trabajo",
   "拖拽创建连线": "Arrastre para crear una conexión",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Consejo: arrastre los puntos pequeños de los lados de un nodo para crear una conexión; haga doble clic en la conexión para editar su etiqueta.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Arrastra el punto derecho de un nodo hasta el nodo de destino. Selecciona la conexión para editar su etiqueta o eliminarla.",
+  "连线标签": "Etiqueta de la conexión",
+  "删除连线": "Eliminar conexión",
   "搜索工作流 ID 或名称": "Buscar por ID o nombre del flujo de trabajo",
   "新建工作流": "Nuevo flujo de trabajo",
   "暂无工作流，点击右上角新建": "Aún no hay flujos de trabajo; pulse Nuevo arriba a la derecha",
@@ -2476,9 +2478,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "La página de push de arañazos cubre «cómo los motores de búsqueda y de IA se enteran de inmediato de que el contenido cambió»: se configura el endpoint de push y la cuota por plataforma (Baidu, Bing, Google y dos más), y el sistema empuja la URL nueva en cuanto se publica o actualiza un artículo, acortando el tiempo hasta la indexación.",
+          "summary": "Configura Baidu, Google o IndexNow y consulta su estado y el consumo de hoy.",
           "step2": {
-            "description": "El endpoint de push se obtiene en la consola de cada motor, y uno mal puesto falla en silencio: el push sale, no aparece ningún error y el otro extremo no recibe nada, así que verifícalo una vez con «push now» tras configurar. Cuota 0 significa sin límite, pero el motor sigue limitando y pasarse te deja con limitación de tasa. Si configuras varias plataformas para un mismo sitio, vigila no contar la cuota dos veces."
+            "description": "Una cuota diaria de 0 bloquea los envíos. Con -1 se elimina el límite local. Introduce un nuevo JSON solo para reemplazar la configuración."
           }
         },
         "geoSiteConfig": {
@@ -2524,27 +2526,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "La página de publicación en el sitio son los dos pasos que ponen el contenido en línea: primero exportar el Markdown (con Schema y metadatos) y luego lanzar el despliegue al sitio estático. Puedes previsualizar la estructura de salida antes de publicar, y después el seguimiento de indexación muestra el efecto.",
+          "summary": "Exporta Markdown, solicita un despliegue o ejecuta ambos pasos en orden.",
           "step2": {
-            "description": "La estructura de carpetas exportada pasa a ser la estructura final del sitio, y un enlace que no cuadra da un 404, así que echa un vistazo al manifiesto de exportación antes de desplegar. El despliegue es asíncrono: espera a que termine en lugar de pulsar otra vez, porque un segundo despliegue genera páginas duplicadas. Tras publicar, comprueba en el seguimiento de indexación que los motores capturaron el contenido nuevo."
+            "description": "Comprueba cuántos artículos se han exportado. Cuando se acepte la solicitud de despliegue, visita el sitio para verificar la publicación de las páginas."
           }
         },
         "geoPushCenter": {
-          "summary": "El centro de push es la consola para «entregar una URL a los motores»: aquí están la cuota, los pushes realizados y sus resultados, y debajo la lista de enlaces pendientes por plataforma, que puedes empujar de uno en uno o en bloque. Es donde se resuelve todo lo que se le escapó al push automático.",
+          "summary": "Elige plataformas registradas y consulta la cuota restante antes de enviar los enlaces.",
           "step2": {
-            "description": "La cuota es el límite diario que da el motor; agotada, no se puede empujar hasta el día siguiente. El push manual es un remedio para «el automático se saltó estos artículos», no un canal de uso normal: empujar a mano con frecuencia parece abuso y te marca. Lee los resultados uno a uno, y la mayoría de los fallos son por cuota o por una URL que no vale."
+            "description": "Introduce una URL HTTP o HTTPS por línea. Revisa cada URL por plataforma. Solo puedes reintentar por separado los envíos con fallo confirmado."
           }
         },
         "geoPlatformPublish": {
-          "summary": "La página de publicación en plataformas postea artículos en plataformas de contenido: eliges plataforma, eliges los artículos, confirmas y publicas. Arriba están las plataformas disponibles y las publicaciones de hoy. La lista de plataformas disponibles decide dónde puedes publicar (Zhihu, WeChat oficial, Xiaohongshu y otras), y cada una tiene sus propias reglas de longitud y formato.",
+          "summary": "Elige un artículo y las plataformas de destino. Arriba se muestran los registros de publicación de esta página y los artículos disponibles.",
           "step2": {
-            "description": "Cada plataforma tiene su límite de caracteres, sus normas de título y sus requisitos de etiquetas, así que el mismo artículo suele necesitar un retoque antes de ir a otra plataforma: copiar y pegar tal cual lo deja truncado o lo hace pasar por contenido poor. El número de publicaciones es el cupo diario de la plataforma, y agotado no puedes publicar, así que gasta el cupo en lo importante. Después de publicar, mira la visibilidad por plataforma en el seguimiento de indexación."
+            "description": "Consulta el método de publicación de cada plataforma. Si es manual, copia el texto en el editor de destino y publícalo allí. Revisa cada resultado."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "La página de plantillas de Workflow encadena los pasos de GEO en una tubería: se extrae contenido del paso anterior y se pasa al siguiente para enriquecer EEAT, verificar hechos o reescribir. La puntuación mínima es el umbral de entrada de cada paso: por debajo, la tubería se detiene ahí.",
+          "summary": "Selecciona o crea un flujo y ordena los pasos según su ejecución.",
           "step2": {
-            "description": "La extracción automática del paso anterior se apoya en el mapeo de campos entre pasos: si el mapeo está mal, el siguiente paso recibe contenido vacío o restos de dos rondas atrás. La puntuación mínima es la puerta que detiene el contenido flojo: demasiado alta y los pasos siguientes se quedan sin material, demasiado baja y la basura se procesa hasta el final. Una vez guardada la plantilla, se puede ejecutar en lote desde el centro de push."
+            "description": "La puntuación mínima se configura en la evaluación del contenido. Run Now guarda el flujo y solo lo ejecuta si se guarda correctamente."
           }
         },
         "geoKnowledgeBase": {
@@ -2560,9 +2562,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "La vista general del embudo cubre el camino completo del contenido al tráfico: desde la indexación por motores de búsqueda y las citas de los motores de IA hasta la conversión final, capa por capa. Arriba las lecturas de cada capa, abajo el gráfico del embudo y la comparación por motor.",
+          "summary": "Compara las cantidades de palabras clave iniciales, palabras clave de cola larga, artículos y artículos exportados.",
           "step2": {
-            "description": "El gráfico sirve para localizar la fuga: **poca indexación** es un problema del sitio o del push, **mucha indexación y pocas citas** significa que la IA no considera el contenido digno de citar (densidad, estructura, autoridad), y **muchas citas sin conversión** es un problema de la página de aterrizaje. Localiza primero la capa con la pendiente más pronunciada, cambia la página que le corresponde y vuelve en unos días a ver si esa capa sube."
+            "description": "Actualiza las estadísticas aquí. Las tasas de indexación y citas por motor se calculan sobre la cantidad de artículos exportados."
           }
         },
         "geoIndexTracking": {

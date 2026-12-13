@@ -1855,7 +1855,9 @@
   "执行": "Ausführen",
   "执行工作流": "Workflow ausführen",
   "拖拽创建连线": "Ziehen, um eine Verbindung zu erstellen",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tipp: Kleine Punkte an den Seiten eines Knotens ziehen, um eine Verbindung zu erstellen; Verbindung doppelt anklicken, um die Beschriftung zu bearbeiten.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Ziehe den Punkt rechts am Knoten zum Zielknoten. Wähle die Verbindung aus, um sie zu beschriften oder zu löschen.",
+  "连线标签": "Verbindungsbeschriftung",
+  "删除连线": "Verbindung löschen",
   "搜索工作流 ID 或名称": "Nach Workflow-ID oder -Name suchen",
   "新建工作流": "Neuer Workflow",
   "暂无工作流，点击右上角新建": "Noch keine Workflows — oben rechts auf Neu klicken",
@@ -2476,9 +2478,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "Die Seite für Spider-Push beantwortet „wie erfahren Suchmaschinen und KI-Engines sofort, dass sich Inhalt geändert hat“: je Plattform (Baidu, Bing, Google und zwei weitere) werden Push-Endpunkt und Kontingent eingestellt, und das System schiebt die neue URL, sobald ein Artikel veröffentlicht oder geändert wird – das verkürzt die Zeit bis zur Indexierung.",
+          "summary": "Konfiguriere Baidu, Google oder IndexNow und prüfe den Status und den heutigen Verbrauch.",
           "step2": {
-            "description": "Den Push-Endpunkt gibt es in der Webmaster-Konsole der jeweiligen Engine, und ein falscher scheitert still: Der Push geht raus, es erscheint kein Fehler, und die Gegenseite bekommt nichts – prüfe ihn nach dem Einrichten also einmal mit „jetzt pushen“. Kontingent 0 heißt unbegrenzt, die Engine drosselt trotzdem, und wer drüber geht, wird limitiert. Bei mehreren Plattformen für dieselbe Seite darauf achten, das Kontingent nicht doppelt zu zählen."
+            "description": "Ein Tageslimit von 0 sperrt die Übermittlung. Mit -1 entfällt das lokale Limit. Gib nur dann neues JSON ein, wenn du die Konfiguration ersetzen möchtest."
           }
         },
         "geoSiteConfig": {
@@ -2524,27 +2526,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "Die Seite „auf Website veröffentlichen“ bringt Inhalte wirklich online: erst das Markdown exportieren (mit Schema und Metadaten), dann das Deployment auf die statische Site auslösen. Vor dem Publizieren lässt sich die Ausgabestruktur ansehen, danach zeigt die Indexierungsverfolgung die Wirkung.",
+          "summary": "Exportiere Markdown, fordere eine Bereitstellung an oder führe beide Schritte nacheinander aus.",
           "step2": {
-            "description": "Die exportierte Verzeichnisstruktur wird zur finalen Seitenstruktur, und ein nicht passender Link ergibt 404 – sieh dir die Exportliste also einmal vor dem Deployment an. Das Deployment läuft asynchron: warte ab, statt noch einmal zu klicken, denn ein zweiter Anstoß erzeugt dieselbe Seite doppelt. Prüfe nach dem Publizieren in der Indexierungsverfolgung, ob die Engines den neuen Inhalt gekratzt haben."
+            "description": "Prüfe die Anzahl exportierter Artikel. Sobald die Anfrage angenommen wurde, prüfe auf der Website, ob die Seiten online sind."
           }
         },
         "geoPushCenter": {
-          "summary": "Das Push-Center ist die Konsole, um „eine URL an die Engines zu übergeben“: Kontingent, Push-Zähler und Ergebnisse stehen hier, darunter je Plattform die offenen Links, einzeln oder gesammelt pushbar. Alles, was der automatische Push verpasst hat, wird hier nachgeholt.",
+          "summary": "Wähle registrierte Plattformen aus und prüfe das Restkontingent, bevor du Links sendest.",
           "step2": {
-            "description": "Das Kontingent ist das Tageslimit der Engine; ist es aufgebraucht, geht bis zum nächsten Tag nichts mehr raus. Manueller Push ist ein remedy for „der automatische Push hat ein paar Artikel verpasst“, kein Normalkanal – häufiges manuelles Schieben sieht nach Missbrauch aus und wird abgestraft. Lies die Ergebnisse einzeln; die meisten Fehlschläge liegen am Kontingent oder an der URL selbst."
+            "description": "Gib pro Zeile eine HTTP- oder HTTPS-URL ein. Prüfe jedes Ergebnis pro Plattform und URL. Nur bestätigte Fehler lassen sich einzeln erneut senden."
           }
         },
         "geoPlatformPublish": {
-          "summary": "Die Plattformveröffentlichung stellt Artikel auf Content-Plattformen: Plattform wählen, Artikel wählen, bestätigen, veröffentlichen. Oben stehen verfügbare Plattformen und die heutigen Veröffentlichungen. Die Liste der verfügbaren Plattformen legt fest, wohin du posten kannst (Zhihu, WeChat, Xiaohongshu und andere), und jede Plattform hat eigene Längen- und Formregeln.",
+          "summary": "Wähle einen Artikel und die Zielplattformen. Oben siehst du die Einträge auf dieser Seite und die Anzahl verfügbarer Artikel.",
           "step2": {
-            "description": "Jede Plattform hat eigene Zeichenlimits, Titelfordern und Anforderungen an Themen-Tags, deshalb braucht derselbe Artikel meist vor dem Posten auf der anderen Plattform eine kleine Anpassung – unverändertes Kopieren wird abgeschnitten oder als mangelhaft bewertet. Die Veröffentlichungszahl ist das Tageskontingent der Plattform, und ist es aufgebraucht, geht nichts mehr raus; gib es also für wichtige Inhalte aus. Sieh dir danach die Sichtbarkeit je Plattform in der Indexierungsverfolgung an."
+            "description": "Prüfe die Veröffentlichungsart pro Plattform. Kopiere den Text bei manueller Veröffentlichung in den Zieleditor und veröffentliche ihn dort. Prüfe die Ergebnisse einzeln."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "Die Workflow-Vorlagen-Seite verkettet die GEO-Schritte zu einer Pipeline: Aus der vorherigen Ausgabe wird der Inhalt extrahiert und an den nächsten Schritt weitergegeben für EEAT-Anreicherung, Faktenprüfung oder Umschreiben. Der Mindestwert ist die Zugangsschwelle je Schritt: darunter hält die Pipeline dort an.",
+          "summary": "Wähle oder erstelle einen Workflow und ordne die Schritte in der gewünschten Reihenfolge an.",
           "step2": {
-            "description": "Die automatische Übernahme aus dem vorherigen Schritt beruht auf dem Feldmapping zwischen den Schritten; ein falsches Mapping lässt den nächsten Schritt mit leerem Inhalt oder Resten von zwei Runden zuvor arbeiten. Der Mindestwert ist das Tor, das schwachen Inhalt stoppt: zu hoch fehlt den Folgeschritten das Material, zu niedrig wird schlechter Inhalt bis zum Ende durchverarbeitet. Eine gespeicherte Vorlage lässt sich gesammelt im Push-Center ausführen."
+            "description": "Die Mindestpunktzahl legst du im Schritt zur Inhaltsbewertung fest. Run Now speichert den Workflow und startet ihn erst nach erfolgreichem Speichern."
           }
         },
         "geoKnowledgeBase": {
@@ -2560,9 +2562,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "Die Trichter-Übersicht deckt den ganzen Weg „vom Inhalt zum Traffic“ ab: von der Indexierung durch Suchmaschinen über die Zitate der KI-Engines bis zur Conversion, Schicht für Schicht. Oben die Kennzahlen je Schicht, unten das Trichterdiagramm und der Vergleich je Engine.",
+          "summary": "Vergleiche die Anzahl der Ausgangsbegriffe, Longtail-Keywords, Artikel und Artikel mit Exportnachweis.",
           "step2": {
-            "description": "Der Wert des Trichters ist das Finden des Lecks: **wenige Indexierungen** ist eine Site- oder Push-Frage, **viele Indexierungen aber wenige Zitate** heißt, die KI hält den Inhalt für nicht zitierwürdig (Dichte, Struktur, Autorität), und **viele Zitate ohne Conversion** ist eine Landingpage-Frage. Such dir zuerst die Schicht mit der steilsten Neigung, ändere die passende Seite und schau in ein paar Tagen wieder, ob diese Schicht gestiegen ist."
+            "description": "Aktualisiere die Statistik über diese Schaltfläche. Die Indexierungs- und Zitierungsquoten je Suchmaschine beziehen sich auf die Anzahl exportierter Artikel."
           }
         },
         "geoIndexTracking": {

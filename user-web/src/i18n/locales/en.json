@@ -1855,7 +1855,9 @@
   "执行": "Run",
   "执行工作流": "Run workflow",
   "拖拽创建连线": "Drag to create a connection",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Tip: drag the small dots on either side of a node to create a connection; double-click a connection to edit its label.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Drag from the dot on the right of a node to the target node. Select a connection to edit its label or delete it.",
+  "连线标签": "Connection label",
+  "删除连线": "Delete connection",
   "搜索工作流 ID 或名称": "Search workflow ID or name",
   "新建工作流": "New workflow",
   "暂无工作流，点击右上角新建": "No workflows yet — click New in the top right",
@@ -2476,9 +2478,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "The crawler push page covers \"how search engines and AI engines learn about new content the moment it changes\": configure the push endpoint and quota for each platform (Baidu, Bing, Google and two more), and the system pushes the new URL to them as soon as an article is published or updated, shortening the time to index.",
+          "summary": "Configure Baidu, Google or IndexNow and check which platforms are enabled and how much they have used today.",
           "step2": {
-            "description": "The push endpoint comes from each engine's webmaster console, and a wrong one fails silently — the push goes out, no error appears, and the other side never receives it, so verify with \"push now\" once after configuring. A quota of 0 means unlimited, but the engine still throttles you, and pushing past the limit gets you rate limited. When you configure several platforms for one site, be careful not to double-count the quota."
+            "description": "A daily quota of 0 blocks submissions. Set -1 for no local limit. Enter new JSON only to replace the platform configuration."
           }
         },
         "geoSiteConfig": {
@@ -2524,27 +2526,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "The publish-to-site page is the two steps that get content live: first export the Markdown (with schema and metadata), then trigger the deployment to the static site. You can preview the output structure before publishing, and afterwards the indexing tracker shows the effect.",
+          "summary": "Export Markdown, request deployment or run both steps in order.",
           "step2": {
-            "description": "The exported directory structure becomes the final site structure, and a link that does not line up gives a 404, so look at the export manifest once before deploying. Deployment is asynchronous — wait for it instead of clicking again, because a second trigger produces duplicate pages. After publishing, check the indexing tracker to confirm the engines crawled the new content."
+            "description": "Check the number of articles exported. Once the deployment request is accepted, visit the site to verify the pages are live."
           }
         },
         "geoPushCenter": {
-          "summary": "The push centre is the console for \"hand a URL to the engines\": quota, push counts and results are here, and below is the list of pending links per platform that you can push one at a time or in bulk. It is where you go for anything the automatic push missed.",
+          "summary": "Choose registered platforms and check the remaining quota before submitting links.",
           "step2": {
-            "description": "The quota is the engine's daily allowance; once you are out, pushes stop until the next day. Manual pushing is a remedy for \"the automatic push missed a few articles\", not a regular channel — pushing by hand at high frequency looks like abuse and gets you flagged. Read the results one by one; failures are usually quota or a bad URL."
+            "description": "Enter one HTTP or HTTPS URL per line. Check each URL by platform. You can retry individual items only after a confirmed failure."
           }
         },
         "geoPlatformPublish": {
-          "summary": "The platform publish page posts articles to content platforms: pick the platform, pick the articles, confirm and publish. Available platforms and today's publish count are on top. The available list decides where you can post (Zhihu, WeChat, Xiaohongshu and others), and each platform has its own length and format rules.",
+          "summary": "Select an article and its target platforms. The counts show publication records on this page and available articles.",
           "step2": {
-            "description": "Every platform has its own length limit, title rules and hashtag requirements, so the same article usually needs a small edit per platform — copy-pasting as is gets truncated or judged low quality. The publish count is the platform's daily allowance, and running out means you cannot post, so spend the quota on content that matters. After publishing, watch visibility per platform in the indexing tracker."
+            "description": "Check how each platform accepts content. For manual platforms, copy the text into the destination editor to publish it. Review each result separately."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "The workflow template page chains the GEO steps into a pipeline: extract content from the previous step, feed it to the next one for EEAT enrichment, fact checking or rewriting. The minimum score is the entry threshold for each step — below it, the pipeline stops there.",
+          "summary": "Select or create a workflow and arrange the steps in execution order.",
           "step2": {
-            "description": "Automatic extraction from the previous step relies on the field mapping between steps; map it wrong and the next step gets empty content or leftovers from two rounds ago. The minimum score is the gate that stops weak content flowing onward: set too high and later steps often have nothing to work on, set too low and junk gets processed all the way through. Once saved, the template can be run in bulk from the push centre."
+            "description": "Set a minimum score in the content scoring step. Run Now saves the current workflow and runs it only if the save succeeds."
           }
         },
         "geoKnowledgeBase": {
@@ -2560,9 +2562,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "The funnel overview is the full path from content to traffic: search engine indexing, AI engine citations, and finally conversion, layer by layer. The readings are on top, the funnel chart and the per-engine comparison below.",
+          "summary": "Compare counts of seed keywords, long-tail keywords, articles and articles with an export record.",
           "step2": {
-            "description": "The funnel chart exists to locate the leak: few indexings is a site or push problem, plenty of indexings but few citations means AI does not consider the content worth citing (density, structure, authority), and plenty of citations without conversion is a landing-page problem. Find the steepest slope first, change the matching page, and come back in a few days to see whether that layer lifted."
+            "description": "Refresh to load the latest figures. Each engine’s indexing and citation ratios use the number of exported articles as the denominator."
           }
         },
         "geoIndexTracking": {

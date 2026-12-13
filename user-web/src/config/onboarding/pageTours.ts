@@ -461,26 +461,6 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         }
       ]
     },
-    '/bridge/token': {
-      route: '/bridge/token',
-      pageKey: 'bridgeToken',
-      steps: [
-        {
-          element: '.p-4 .el-card',
-          title: t('setup.onboarding.page.common.overview'),
-          description: t('setup.onboarding.page.bridgeToken.summary'),
-          side: 'bottom',
-          align: 'center'
-        },
-        {
-          element: '.p-4 .el-form',
-          title: t('setup.onboarding.page.bridgeToken.step2.title'),
-          description: t('setup.onboarding.page.bridgeToken.step2.description'),
-          side: 'bottom',
-          align: 'center'
-        }
-      ]
-    },
     '/channels/manage': {
       route: '/channels/manage',
       pageKey: 'channelManage',

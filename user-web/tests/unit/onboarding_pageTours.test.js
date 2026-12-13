@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createPageTours } from '@/config/onboarding/pageTours'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n/catalog'
+import bridgeRoutes from '@/router/modules/bridgeToken'
 
 // 页面导览注册表的不变量（任务六）。
 //
@@ -79,6 +80,19 @@ function conditionalClasses(relPath) {
 
 describe('页面导览注册表 · 不变量', () => {
   const tours = createPageTours((k) => k)
+
+  it('旧识别码深链只在重定向的目标页注册导览', () => {
+    const legacy = bridgeRoutes.find(route => route.path === '/bridge/token')
+    expect(tours[legacy.redirect].pageKey).toBe('channelIdentifyCode')
+    expect(tours[legacy.path]).toBeUndefined()
+  })
+
+  it.each(LANGS)('%s 推送配额与即时执行引导对应实际入口', lang => {
+    const page = locales[lang].setup.onboarding.page
+    expect(page.geoPusherConfig.step2.description).toContain('-1')
+    expect(page.geoPusherConfig.step2.description).toContain('0')
+    expect(page.geoWorkflowEditor.step2.description).toContain('Run Now')
+  })
 
   /**
    * 收集注册表里用到的全部 i18n 键。

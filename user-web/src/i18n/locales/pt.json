@@ -1855,7 +1855,9 @@
   "执行": "Executar",
   "执行工作流": "Executar fluxo de trabalho",
   "拖拽创建连线": "Arraste para criar uma conexão",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Dica: arraste os pequenos pontos nas laterais de um nó para criar uma conexão; clique duas vezes na conexão para editar o rótulo.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Arraste o ponto à direita do nó até o nó de destino. Selecione a conexão para editar o rótulo ou excluí-la.",
+  "连线标签": "Rótulo da conexão",
+  "删除连线": "Excluir conexão",
   "搜索工作流 ID 或名称": "Buscar por ID ou nome do fluxo de trabalho",
   "新建工作流": "Novo fluxo de trabalho",
   "暂无工作流，点击右上角新建": "Ainda não há fluxos de trabalho — clique em Novo no canto superior direito",
@@ -2476,9 +2478,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "A página de push a aranhas cobre «como os motores de busca e de IA ficam a saber de imediato que o conteúdo mudou»: configura-se o endereço de push e a cota por plataforma (Baidu, Bing, Google e mais duas), e o sistema empurra a URL nova assim que um artigo é publicado ou actualizado, encurtando o tempo até à indexação.",
+          "summary": "Configure Baidu, Google ou IndexNow e consulte o estado e o consumo de hoje.",
           "step2": {
-            "description": "O endereço de push obtém-se na consola de webmaster de cada motor, e um valor errado falha em silêncio: o push sai, não aparece erro e o outro lado não recebe nada — por isso, depois de configurar, teste uma vez com «empurrar agora». Cota 0 significa sem limite, mas o motor continua a estrangular e ultrapassá-lo dá limitação de taxa. Se configurar várias plataformas para o mesmo sítio, vigie para não contar a cota duas vezes."
+            "description": "Uma cota diária de 0 bloqueia envios. Use -1 para remover o limite local. Insira um novo JSON apenas para substituir a configuração."
           }
         },
         "geoSiteConfig": {
@@ -2524,27 +2526,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "A página de publicação no sítio são os dois passos que colocam o conteúdo online: primeiro exportar o Markdown (com Schema e metadados), depois disparar a publicação para o sítio estático. Dá para pré-visualizar a estrutura de saída antes de publicar, e depois o acompanhamento de indexação mostra o efeito.",
+          "summary": "Exporte Markdown, solicite a implantação ou execute ambas as etapas em sequência.",
           "step2": {
-            "description": "A estrutura de pastas exportada passa a ser a estrutura final do sítio, e uma ligação que não encaixa dá 404 — veja o manifesto de exportação uma vez antes de publicar. A publicação é assíncrona: espere que termine em vez de carregar outra vez, senão um segundo disparo gera a mesma página em duplicado. Depois de publicar, confirme no acompanhamento de indexação que os motores foram buscar o conteúdo novo."
+            "description": "Confira o número de artigos exportados. Após a aceitação do pedido de implantação, acesse o site para verificar se as páginas estão no ar."
           }
         },
         "geoPushCenter": {
-          "summary": "O centro de push é a consola para «entregar uma ligação aos motores»: aqui estão a cota, as contagens de push e os resultados, e abaixo a lista de ligações pendentes por plataforma, que pode empurrar uma a uma ou em bloco. É aqui que se resolve tudo o que o push automático deixou passar.",
+          "summary": "Escolha plataformas cadastradas e confira a cota restante antes de enviar os links.",
           "step2": {
-            "description": "A cota é o limite diário dado pelo motor; esgotada, nada sai até ao dia seguinte. O push manual é um remédio para «o push automático falhou estes artigos», não um canal normal — empurrar à mão com frequência parece abuso e acaba por ser sinalizado. Leia os resultados um a um; a maioria das falhas é de cota ou de uma ligação errada."
+            "description": "Insira uma URL HTTP ou HTTPS por linha. Confira o resultado por plataforma e URL. Só é possível repetir individualmente os envios com falha confirmada."
           }
         },
         "geoPlatformPublish": {
-          "summary": "A página de publicação em plataformas publica artigos em plataformas de conteúdo: escolhe-se a plataforma, escolhem-se os artigos, confirma-se e publica-se. Em cima ficam as plataformas disponíveis e as publicações do dia. A lista de plataformas disponíveis decide onde pode publicar (Zhihu, WeChat oficial, Xiaohongshu e outras), e cada uma tem as suas regras de extensão e de formato.",
+          "summary": "Escolha um artigo e as plataformas de destino. Os números indicam os registros de publicação desta página e os artigos disponíveis.",
           "step2": {
-            "description": "Cada plataforma tem o seu limite de caracteres, as suas regras de título e os seus requisitos de etiquetas, por isso o mesmo artigo costuma precisar de umsmall ajuste antes de ir para outra: colar tal e qual deixa-o truncado ou julgado de qualidade fraca. O número de publicações é a cota diária da plataforma, e esgotada deixa de publicar, por isso gaste-a no que importa. Depois de publicar, veja a visibilidade por plataforma no acompanhamento de indexação."
+            "description": "Verifique o método de publicação de cada plataforma. No modo manual, copie o texto para o editor de destino e publique por lá. Confira cada resultado."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "A página de modelos de Workflow encadeia os passos de GEO num pipeline: extrai-se o conteúdo do passo anterior e passa-se ao seguinte para reforço de EEAT, verificação de factos ou reescrita. A pontuação mínima é o limiar de entrada de cada passo: abaixo dele, o pipeline pára aí.",
+          "summary": "Selecione ou crie um fluxo e organize as etapas na ordem de execução.",
           "step2": {
-            "description": "A extracção automática a partir do passo anterior assenta no mapeamento de campos entre passos: um mapeamento errado entrega ao passo seguinte conteúdo vazio ou restos de duas rondas atrás. A pontuação mínima é a comporta que trava conteúdo fraco: demasiado alta, os passos seguintes ficam sem material; demasiado baixa, lixo é trabalhado até ao fim. Depois de gravar o modelo, pode executá-lo em lote a partir do centro de push."
+            "description": "A pontuação mínima é definida na avaliação do conteúdo. Run Now salva o fluxo e só o executa se ele for salvo com sucesso."
           }
         },
         "geoKnowledgeBase": {
@@ -2560,9 +2562,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "A vista geral do funil cobre todo o caminho «do conteúdo ao tráfego»: da indexação pelos motores de busca e das citações pelos motores de IA até à conversão final, camada a camada. Em cima as leituras de cada camada, em baixo o gráfico do funil e a comparação por motor.",
+          "summary": "Compare os totais de palavras-chave iniciais, palavras-chave de cauda longa, artigos e artigos exportados.",
           "step2": {
-            "description": "O valor do gráfico é localizar a fuga: **pouca indexação** é uma questão de sítio ou de push, **muita indexação mas poucas citações** significa que a IA não considera o conteúdo digno de citação (densidade, estrutura, autoridade), e **muitas citações sem conversão** é uma questão da landing page. Encontre primeiro a camada com o declive mais íngreme, mude a página correspondente e volte em alguns dias para ver se essa camada subiu."
+            "description": "Atualize as estatísticas aqui. Os índices de indexação e citação por mecanismo usam o número de artigos exportados como denominador."
           }
         },
         "geoIndexTracking": {

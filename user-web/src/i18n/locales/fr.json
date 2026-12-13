@@ -1855,7 +1855,9 @@
   "执行": "Exécuter",
   "执行工作流": "Exécuter le workflow",
   "拖拽创建连线": "Glissez pour créer une connexion",
-  "提示：拖拽节点两侧的小圆点即可创建连线；双击连线可编辑标签。": "Astuce : glissez les petits points sur les côtés d'un nœud pour créer une connexion ; double-cliquez sur la connexion pour modifier son libellé.",
+  "从节点右侧圆点拖到目标节点创建连线。选中连线后可编辑标签或删除连线。": "Faites glisser le point à droite du nœud vers le nœud cible. Sélectionnez le lien pour modifier son libellé ou le supprimer.",
+  "连线标签": "Libellé du lien",
+  "删除连线": "Supprimer le lien",
   "搜索工作流 ID 或名称": "Rechercher par ID ou nom de workflow",
   "新建工作流": "Nouveau workflow",
   "暂无工作流，点击右上角新建": "Aucun workflow pour le moment — cliquez sur Nouveau en haut à droite",
@@ -2476,9 +2478,9 @@
           }
         },
         "geoPusherConfig": {
-          "summary": "La page de push aux robots couvre « comment les moteurs de recherche et d'IA apprennent aussitôt que le contenu a changé » : on configure l'endpoint de push et le quota par plateforme (Baidu, Bing, Google et deux autres), et le système pousse la nouvelle URL dès la publication ou la mise à jour d'un article, ce qui raccourcit le délai d'indexation.",
+          "summary": "Configurez Baidu, Google ou IndexNow et vérifiez leur activation et leur utilisation du jour.",
           "step2": {
-            "description": "L'endpoint de push se récupère dans la console webmasters de chaque moteur, et une valeur fausse échoue en silence : le push part, aucune erreur ne s'affiche et le destinataire ne reçoit rien ; testez donc une fois avec « pousser maintenant » après le réglage. Un quota de 0 veut dire sans limite, mais le moteur limite quand même et le dépasser entraîne une limitation de débit. Si vous configurez plusieurs plateformes pour un même site, veillez à ne pas compter le quota deux fois."
+            "description": "Un quota journalier de 0 bloque les envois. La valeur -1 supprime la limite locale. Saisissez un nouveau JSON uniquement pour remplacer la configuration."
           }
         },
         "geoSiteConfig": {
@@ -2524,27 +2526,27 @@
           }
         },
         "geoSitePublish": {
-          "summary": "La page de publication sur le site, ce sont les deux étapes qui mettent le contenu en ligne : d'abord exporter le Markdown (avec Schema et métadonnées), ensuite déclencher le déploiement vers le site statique. Vous pouvez prévisualiser la structure de sortie avant de publier, et le suivi d'indexation montre ensuite l'effet.",
+          "summary": "Exportez les fichiers Markdown, demandez un déploiement ou enchaînez ces deux étapes.",
           "step2": {
-            "description": "L'arborescence exportée devient l'arborescence finale du site, et un lien qui ne colle pas donne un 404 : regardez donc le manifeste d'export une fois avant de déployer. Le déploiement est asynchrone, attendez qu'il se termine au lieu de recliquer, sinon un second déclenchement génère la même page en double. Après publication, vérifiez dans le suivi d'indexation que les moteurs ont bien récupéré le contenu."
+            "description": "Vérifiez le nombre d’articles exportés. Une fois la demande acceptée, consultez le site pour vérifier la mise en ligne des pages."
           }
         },
         "geoPushCenter": {
-          "summary": "Le centre de push est la console pour « remettre une URL aux moteurs » : quota, nombre de pushes et résultats sont là, et plus bas la liste des liens en attente par plateforme, poussables un par un ou en bloc. C'est là qu'on rattrape tout ce que le push automatique a manqué.",
+          "summary": "Choisissez les plateformes enregistrées et vérifiez le quota restant avant de soumettre les liens.",
           "step2": {
-            "description": "Le quota est le plafond quotidien accordé par le moteur ; une fois épuisé, plus rien ne part jusqu'au lendemain. Le push manuel est un remède au « le push automatique a raté quelques articles », pas un canal normal : pousser à la main souvent ressemble à de l'abus et vous êtes signalé. Lisez les résultats un par un ; la plupart des échecs viennent du quota ou d'une URL fautive."
+            "description": "Saisissez une URL HTTP ou HTTPS par ligne. Vérifiez les résultats par plateforme et par URL. Seuls les échecs confirmés peuvent être relancés individuellement."
           }
         },
         "geoPlatformPublish": {
-          "summary": "La page de publication sur les plateformes poste des articles sur les plateformes de contenu : on choisit la plateforme, les articles, on confirme et on publie. En haut les plateformes disponibles et le nombre de publications du jour. La liste des plateformes disponibles décide où vous pouvez publier (Zhihu, WeChat officiel, Xiaohongshu et autres), et chacune a ses règles de longueur et de forme.",
+          "summary": "Choisissez un article et ses plateformes de destination. Les compteurs indiquent les publications de cette page et les articles disponibles.",
           "step2": {
-            "description": "Chaque plateforme a sa limite de caractères, ses règles de titre et ses exigences en hashtags, si bien que le même article demande souvent une retouche avant d'y aller : un copié-collé tel quel se fait tronquer ou est jugé poor. Le nombre de publications est le quota quotidien de la plateforme, et épuisé on ne peut plus publier, alors dépenses-le sur ce qui compte. Après publication, regardez la visibilité par plateforme dans le suivi d'indexation."
+            "description": "Vérifiez le mode de publication de chaque plateforme. En mode manuel, copiez le texte dans l’éditeur de destination et publiez-le sur place. Vérifiez chaque résultat."
           }
         },
         "geoWorkflowEditor": {
-          "summary": "La page de modèles Workflow enchaîne les étapes GEO en un pipeline : on extrait le contenu de l'étape précédente et on le passe à la suivante pour enrichir l'EEAT, vérifier les faits ou réécrire. Le score minimal est le seuil d'entrée de chaque étape : en dessous, le pipeline s'y arrête.",
+          "summary": "Sélectionnez ou créez un workflow et disposez les étapes dans leur ordre d’exécution.",
           "step2": {
-            "description": "L'extraction automatique depuis l'étape précédente repose sur le mapping des champs entre étapes : un mapping erroné fait recevoir à l'étape suivante un contenu vide ou des restes de deux tours plus tôt. Le score minimal est la porte qui bloque le contenu médiocre : trop haut, les étapes suivantes n'ont plus rien à traiter ; trop bas, du contenu de faible qualité est transformé jusqu'au bout. Une fois le modèle enregistré, on peut l'exécuter en lot depuis le centre de push."
+            "description": "Le score minimal se règle à l’étape d’évaluation du contenu. Run Now enregistre le workflow et ne le lance que si l’enregistrement a réussi."
           }
         },
         "geoKnowledgeBase": {
@@ -2560,9 +2562,9 @@
           }
         },
         "geoFunnelDashboard": {
-          "summary": "La vue d'ensemble du passage couvre « du contenu au trafic » sur toute la chaîne : indexation par les moteurs de recherche, citations par les moteurs d'IA, et enfin conversion, couche par couche. En haut les mesures de chaque couche, en bas le graphique du passage et la comparaison par moteur.",
+          "summary": "Comparez les nombres de mots-clés de départ, de mots-clés de longue traîne, d’articles et d’articles exportés.",
           "step2": {
-            "description": "L'intérêt du graphique est de situer la fuite : **peu d'indexation** relève du site ou du push, **beaucoup d'indexation mais peu de citations** signifie que l'IA ne juge pas le contenu digne d'être cité (densité, structure, autorité), et **beaucoup de citations sans conversion** relève de la page d'atterrissage. Repérez d'abord la couche à la pente la plus forte, changez la page correspondante, et revenez dans quelques jours voir si cette couche est montée."
+            "description": "Actualisez les statistiques ici. Les taux d’indexation et de citation de chaque moteur sont calculés sur le nombre d’articles exportés."
           }
         },
         "geoIndexTracking": {

@@ -96,6 +96,54 @@ async function openExecutionDialog() {
 }
 
 describe('工作流版本与画布', () => {
+  it('单击和双击连线只打开属性，修改的标签随草稿一起保存', async () => {
+    draft.definition.nodes.push({ id: 'review', type: 'action', x: 330, y: 100 })
+    draft.definition.edges.push({ source: 'start', target: 'review', label: '继续' })
+    await openDraft()
+    const edge = wrapper.get('.edge-path')
+    await edge.trigger('click')
+    expect(wrapper.get('.edge-label').text()).toBe('继续')
+    await edge.trigger('click')
+    await edge.trigger('dblclick')
+    await wrapper.get('.properties input').setValue('确认')
+    await button('保存').trigger('click')
+    await settle(wrapper)
+    expect(draft.definition.edges).toEqual([{ source: 'start', target: 'review', label: '确认' }])
+  })
+
+  it('键盘选择后只有明确删除才移除选中连线', async () => {
+    draft.definition.nodes.push({ id: 'review', type: 'action' }, { id: 'end', type: 'action' })
+    draft.definition.edges.push({ source: 'start', target: 'review', label: '继续' }, { source: 'start', target: 'end', label: '完成' })
+    await openDraft()
+    await wrapper.get('.edge-path').trigger('keydown.enter')
+    expect(wrapper.findAll('.edge-path')).toHaveLength(2)
+    await button('删除连线', wrapper.get('.properties')).trigger('click')
+    expect(wrapper.findAll('.edge-label').map(label => label.text())).toEqual(['完成'])
+    expect(button('删除连线', wrapper.get('.properties'))).toBeUndefined()
+  })
+
+  it('指针被起点捕获时按松开位置命中目标节点，取消后不新增连线', async () => {
+    draft.definition.nodes.push({ id: 'review', type: 'action', x: 330, y: 100 })
+    await openDraft()
+    const handle = wrapper.get('.handle-out')
+    const targetLabel = wrapper.findAll('.node-label')[1].element
+    const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: (x, y) => x === 344 && y === 132 ? targetLabel : null })
+    try {
+      await handle.trigger('pointerdown', { pointerId: 3 })
+      await handle.trigger('pointercancel', { pointerId: 3 })
+      expect(wrapper.find('.temp-edge').exists()).toBe(false)
+      await handle.trigger('pointerdown', { pointerId: 4 })
+      handle.element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 4, clientX: 344, clientY: 132 }))
+      await button('保存').trigger('click')
+      await settle(wrapper)
+      expect(draft.definition.edges).toEqual([{ source: 'start', target: 'review', label: '' }])
+    } finally {
+      if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+      else delete document.elementFromPoint
+    }
+  })
+
   it('列表按版本主键打开指定草稿，保存后仍编辑同一版本并保留变更记录', async () => {
     await openPage(listPath)
     await button('编辑', wrapper.get('.el-table__row')).trigger('click')
