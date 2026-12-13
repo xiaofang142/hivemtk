@@ -6,7 +6,7 @@
 
 | 需求 | 落地 |
 |---|---|
-| customer360/list 增加客户智能体管理（列表/修改/删除/画像池/关键词/语义关键词/人设/系统提示词/状态） | 复用 `ai_agents`，`agent_type='customer_profile'`；专用规则表 `customer_profile_rules`；管理页 `/customer360/profile-agents`，后端 `/api/manage/customer-profile-agents` |
+| 客户智能体管理（列表/修改/删除/画像池/关键词/语义关键词/人设/系统提示词/状态） | 复用 `ai_agents`，`agent_type='customer_profile'`；专用规则表 `customer_profile_rules`；管理页 `/customer360/profile-agents`（仅左侧菜单进入，客户管理页不设按钮），后端 `/api/manage/customer-profile-agents` |
 | channels/accounts 增加用户智能体，群聊触发 500、单聊触发 50 | `channel_accounts` 新增绑定列与四个策略列，默认阈值 500/50；`AccountMessageGate` 新增 `profile` 模块 |
 | 消息总线异步调用 | `InboxIngressService` 持久化成功后 `CustomerProfileService.Enqueue(hub)`，独立队列与 worker |
 | 提取双方聊天、发言者名字、群聊名称 | `MessageHistoryReader` 读取同会话双向历史；每条消息带发言者；群聊名称取 hub.Extra["group_name"] |
@@ -89,7 +89,7 @@
 
 - 新增 `user-web/src/api/customerProfileAgent.js`。
 - 新增 `user-web/src/views/customer360/ProfileAgents.vue`，交互对齐 `leads/MiningAgents.vue`：列表、新增/编辑弹窗（画像池、关键词、语义关键词、规则描述、人设、系统提示词、模型、状态）、删除确认、绑定账号展示。
-- `customer360/List.vue` 页头加「客户智能体管理」入口。
+- `customer360/List.vue` 不再提供进入本页的入口（客户管理页不出现「客户智能体管理」按钮）；本页只能从左侧菜单「客户与销售 → 客户智能体」进入。
 - `channels/account-manage.vue` 增加用户智能体绑定与群聊/单聊开关、阈值输入（默认 500/50）。
 - 路由模块 `customer360.js` 增加 `/customer360/profile-agents`。
 - 菜单模型增加对应菜单项与 i18n 中英文键。
