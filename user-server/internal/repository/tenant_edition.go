@@ -17,6 +17,9 @@ type TenantEditionRepository interface {
 	Available() bool
 	Get(ctx context.Context, tenantID uint) (*model.TenantEditionSetting, error)
 	Upsert(ctx context.Context, tenantID uint, versionType string, updatedBy uint) error
+	// Delete 移除本地设置，使版本类型回落到平台心跳/环境变量。
+	// 返回是否确有行被删除，供「恢复跟随平台」区分幂等与真实变更。
+	Delete(ctx context.Context, tenantID uint) (bool, error)
 }
 
 type tenantEditionRepo struct {
@@ -63,4 +66,15 @@ func (r *tenantEditionRepo) Upsert(ctx context.Context, tenantID uint, versionTy
 		Columns:   []clause.Column{{Name: "tenant_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"version_type", "updated_by", "updated_at"}),
 	}).Create(&row).Error
+}
+
+func (r *tenantEditionRepo) Delete(ctx context.Context, tenantID uint) (bool, error) {
+	if !r.Available() || tenantID == 0 {
+		return false, ErrTenantEditionStoreUnavailable
+	}
+	result := r.db.WithContext(ctx).Where("tenant_id = ?", tenantID).Delete(&model.TenantEditionSetting{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
 }

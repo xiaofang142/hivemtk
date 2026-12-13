@@ -179,3 +179,47 @@ func (s *TenantEditionService) invalidate(tenantID uint) {
 	defer s.mu.Unlock()
 	delete(s.cache, tenantID)
 }
+
+// Local 返回租户本地显式设置的版本类型，未设置时 hasLocal=false。
+func (s *TenantEditionService) Local(ctx context.Context, tenantID uint) (versionType string, hasLocal bool, err error) {
+	if tenantID == 0 {
+		return "", false, ErrTenantEditionInvalid
+	}
+	if s == nil || s.repo == nil || !s.repo.Available() {
+		return "", false, repository.ErrTenantEditionStoreUnavailable
+	}
+	row, err := s.repo.Get(ctx, tenantID)
+	if err != nil {
+		return "", false, err
+	}
+	if row == nil {
+		return "", false, nil
+	}
+	canonical, ok := edition.CanonicalType(row.VersionType)
+	if !ok {
+		return "", false, nil
+	}
+	return canonical, true, nil
+}
+
+// Reset 清除本地设置，版本类型回落到平台心跳/环境变量。
+// 返回 wasLocal 表示此前是否确有本地设置被清除，供幂等提示。
+func (s *TenantEditionService) Reset(ctx context.Context, tenantID uint) (wasLocal bool, err error) {
+	if tenantID == 0 {
+		return false, ErrTenantEditionInvalid
+	}
+	if s == nil || s.repo == nil || !s.repo.Available() {
+		return false, repository.ErrTenantEditionStoreUnavailable
+	}
+	wasLocal, err = s.repo.Delete(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	s.invalidate(tenantID)
+	return wasLocal, nil
+}
+
+// Save 是 Set 的别名，沿用渠道版本控制分支的调用口径。
+func (s *TenantEditionService) Save(ctx context.Context, tenantID uint, versionType string, actorID uint) error {
+	return s.Set(ctx, tenantID, versionType, actorID)
+}
