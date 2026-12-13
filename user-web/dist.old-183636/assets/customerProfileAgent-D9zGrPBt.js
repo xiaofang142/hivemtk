@@ -1,1 +1,0 @@
-import{a as e}from"./request-BBNTbfC1.js";var t=`/api/manage/customer-profile-agents`,n={listAgents(n={}){return e.get(t,n)},getAgent(n){return e.get(`${t}/${n}`)},createAgent(n){return e.post(t,n)},updateAgent(n,r){return e.put(`${t}/${n}`,r)},deleteAgent(n){return e.delete(`${t}/${n}`)}};export{n as t};

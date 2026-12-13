@@ -1,1 +1,0 @@
-import{a as e}from"./request-BBNTbfC1.js";function t(t){return e.get(`/api/operation-logs`,t)}function n(t){return e.get(`/api/operation-logs/${t}`)}function r(t){return e.get(`/api/operation-logs/export`,t,{responseType:`blob`})}export{n,t as r,r as t};

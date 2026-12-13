@@ -1,1 +1,0 @@
-import{n as e,r as t}from"./format-DpzE48o2.js";var n=(n,r={dateStyle:`medium`,timeStyle:`short`},i=`-`)=>{if(n==null||n===``||typeof n==`string`&&/^0001-01-01/.test(n.trim()))return i;let a=new Date(n);return Number.isNaN(a.getTime())||a.getFullYear()<=1?i:e(n,t(),r)||String(n)};export{n as t};

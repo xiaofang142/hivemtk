@@ -1,1 +1,0 @@
-function e(e,t=[]){if(e==null||e===``||e===0||e===`0`)return null;let n=t.find(e=>e&&e.value!=null)?.value,r=e=>typeof n==`number`&&e!==``&&e!=null&&!Number.isNaN(Number(e))?Number(e):e;return Array.isArray(e)?e.map(r):r(e)}export{e as t};

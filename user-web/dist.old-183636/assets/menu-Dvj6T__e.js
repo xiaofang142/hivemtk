@@ -1,1 +1,0 @@
-import{a as e}from"./request-BBNTbfC1.js";function t(){return e.get(`/api/menus`)}function n(){return e.get(`/api/system/menus`)}function r(t){return e.get(`/api/system/roles/${t}/menus`)}function i(t,n){return e.put(`/api/system/roles/${t}/menus`,{menu_keys:n})}export{i,r as n,t as r,n as t};

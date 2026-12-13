@@ -1,1 +1,0 @@
-import{a as e}from"./request-BBNTbfC1.js";var t={list:()=>e.get(`/api/kb-connectors`),create:t=>e.post(`/api/kb-connectors`,t),update:(t,n)=>e.put(`/api/kb-connectors/${t}`,n),remove:t=>e.delete(`/api/kb-connectors/${t}`),sync:t=>e.post(`/api/kb-connectors/${t}/sync`)},n={get:()=>e.get(`/api/capabilities`)};export{t as n,n as t};

@@ -1,1 +1,0 @@
-import{a as e}from"./request-BBNTbfC1.js";function t(t){return e.get(`/api/agent-kb-bindings/by-agent/${t}`)}function n(t){return e.get(`/api/agent-kb-bindings/by-kb/${t}`)}function r(t,n){return e.put(`/api/agent-kb-bindings/by-agent/${t}`,{kb_ids:n})}export{n,r,t};
