@@ -26,12 +26,6 @@
               clearable
               style="width: 180px"
             >
-              <!-- categories 的后端契约是 []string（service/quick_reply.go: GetCategories 返回
-                   []string，实测 /api/quick-replies/categories 返回 ["R2-闭环测试话术", ...]），
-                   这里原先却按对象取 c.code / c.name，两个字段在字符串上都是 undefined，
-                   于是每个选项的 label 与 value 全是 undefined：Vue 每次渲染报
-                   "Invalid prop: type check failed for prop value ... got Undefined"，
-                   且该筛选下拉实际渲染成空白、无法选中任何分类。 -->
               <el-option
                 v-for="c in categories"
                 :key="c"
@@ -130,7 +124,10 @@
         >
           <el-input v-model="form.title" />
         </el-form-item>
-        <el-form-item label="分类">
+        <el-form-item
+          label="分类"
+          required
+        >
           <el-input
             v-model="form.category"
             placeholder="如：问候/报价/跟进"
@@ -154,11 +151,7 @@
           />
         </el-form-item>
         <el-form-item label="排序">
-          <el-input-number
-            v-model="form.sort"
-            :min="0"
-            :max="999"
-          />
+          <el-input-number v-model="form.sort_order" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -207,7 +200,7 @@ const form = reactive({
   category: '',
   content: '',
   channel: '',
-  sort: 0
+  sort_order: 0
 })
 
 const filtered = computed(() => {
@@ -242,19 +235,28 @@ const load = async () => {
 
 const openCreate = () => {
   isEdit.value = false
-  Object.assign(form, { id: null, title: '', category: '', content: '', channel: '', sort: 0 })
+  Object.assign(form, { id: null, title: '', category: '', content: '', channel: '', sort_order: 0 })
   dialogVisible.value = true
 }
 
 const openEdit = (row) => {
   isEdit.value = true
-  Object.assign(form, { ...row })
+  const { id, title, category, content, channel, sort_order } = row
+  Object.assign(form, { id, title, category, content, channel, sort_order })
   dialogVisible.value = true
 }
 
 const submit = async () => {
-  if (!form.title || !form.content) {
+  if (!form.title?.trim() || !form.content?.trim()) {
     ElMessage.warning(i18n.global.t('请填写标题和内容'))
+    return
+  }
+  if (!form.category?.trim()) {
+    ElMessage.warning(i18n.global.t('请输入分类名称'))
+    return
+  }
+  if (!Number.isSafeInteger(form.sort_order)) {
+    ElMessage.warning('请输入整数排序值')
     return
   }
   const payload = {
@@ -262,7 +264,7 @@ const submit = async () => {
     category: form.category,
     content: form.content,
     channel: form.channel,
-    sort_order: form.sort
+    sort_order: form.sort_order
   }
   try {
     if (isEdit.value) {

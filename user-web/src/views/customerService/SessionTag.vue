@@ -152,11 +152,7 @@
           />
         </el-form-item>
         <el-form-item label="排序">
-          <el-input-number
-            v-model="form.sort"
-            :min="0"
-            :max="999"
-          />
+          <el-input-number v-model="form.sort_order" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -201,7 +197,7 @@ const form = reactive({
   group: '',
   color: '#4F46E5',
   description: '',
-  sort: 0
+  sort_order: 0
 })
 
 const groups = computed(() => [...new Set(tags.value.map((t) => t.group).filter(Boolean))])
@@ -233,20 +229,25 @@ const load = async () => {
 const openCreate = () => {
   isEdit.value = false
   Object.assign(form, {
-    id: null, name: '', code: '', group: '', color: '#4F46E5', description: '', sort: 0
+    id: null, name: '', code: '', group: '', color: '#4F46E5', description: '', sort_order: 0
   })
   dialogVisible.value = true
 }
 
 const openEdit = (row) => {
   isEdit.value = true
-  Object.assign(form, { ...row })
+  const { id, name, code, group, color, description, sort_order } = row
+  Object.assign(form, { id, name, code, group, color, description, sort_order })
   dialogVisible.value = true
 }
 
 const submit = async () => {
-  if (!form.name || !form.code) {
+  if (!form.name?.trim() || !form.code?.trim()) {
     ElMessage.warning(i18n.global.t('请填写标签名和标识'))
+    return
+  }
+  if (!Number.isSafeInteger(form.sort_order)) {
+    ElMessage.warning('请输入整数排序值')
     return
   }
   const payload = {
@@ -255,7 +256,7 @@ const submit = async () => {
     group: form.group,
     color: form.color,
     description: form.description,
-    sort_order: form.sort
+    sort_order: form.sort_order
   }
   try {
     if (isEdit.value) {
