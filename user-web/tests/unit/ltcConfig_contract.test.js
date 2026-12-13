@@ -33,6 +33,14 @@ const storedConfig = {
     discount_percent: 15,
     win_probability: 0.5
   },
+  stage_status: [
+    { stage: 'opportunity', active: true, reason: 'active' },
+    { stage: 'outreach', active: false, reason: 'stage_off' },
+    { stage: 'quote', active: true, reason: 'active' },
+    { stage: 'bill', active: true, reason: 'active' },
+    { stage: 'payment', active: false, reason: 'stage_off' },
+    { stage: 'collection', active: true, reason: 'active' }
+  ],
   reach_rollout: {
     mode: 'whitelist',
     whitelist: ['one:user-1', 'one:user-2'],
@@ -95,6 +103,58 @@ describe('system/LTCConfig.vue whole-document contract', () => {
     await settle()
 
     expect(ltcApi.saveLTCConfig).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing rollout policy', (config) => { delete config.reach_rollout }],
+    ['missing whitelist even with a zero count', (config) => { config.reach_rollout = { mode: 'halt', whitelist_entries: 0 } }],
+    ['truncated whitelist', (config) => { config.reach_rollout.whitelist.pop() }],
+    ['invalid whitelist entry', (config) => { config.reach_rollout.whitelist[0] = null }],
+    ['unknown rollout mode', (config) => { config.reach_rollout.mode = 'other' }],
+    ['missing degradation status', (config) => { delete config.degraded }],
+    ['missing stage switch', (config) => { delete config.stages_enabled.bill }],
+    ['null threshold bound', (config) => { config.threshold_bounds.lead_score.max = null }],
+    ['missing threshold bounds', (config) => { delete config.threshold_bounds }]
+  ])('does not treat a response with %s as a complete configuration', async (_label, makeIncomplete) => {
+    const config = structuredClone(storedConfig)
+    makeIncomplete(config)
+    ltcApi.getLTCConfig.mockResolvedValue(config)
+    const wrapper = await mountConfig()
+
+    expect(saveButton(wrapper).element.disabled).toBe(true)
+    await saveButton(wrapper).trigger('click')
+    await settle()
+
+    expect(ltcApi.saveLTCConfig).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('配置不完整')
+  })
+
+  it('shows and preserves fractional thresholds on an unrelated edit', async () => {
+    const thresholds = { lead_score: 68, confidence: 0.80125, discount_percent: 15.75, win_probability: 0.45678 }
+    ltcApi.getLTCConfig.mockResolvedValue({ ...structuredClone(storedConfig), thresholds: { ...thresholds } })
+    const wrapper = await mountConfig()
+
+    expect(wrapper.findAll('.threshold-card input').map(input => input.element.value)).toEqual(['68', '0.80125', '15.75', '0.45678'])
+    expect(wrapper.get('.threshold-card .el-col:last-child input').element.disabled).toBe(true)
+    expect(wrapper.text()).toContain('当前商机阶段推进不使用此值')
+    await wrapper.get('.master-body .el-switch').trigger('click')
+    await saveButton(wrapper).trigger('click')
+    await settle(wrapper)
+    expect(ltcApi.saveLTCConfig).toHaveBeenCalledWith(expect.objectContaining({ thresholds }))
+  })
+
+  it('requires a fresh read when the saved effective configuration is incomplete', async () => {
+    const wrapper = await mountConfig()
+    ltcApi.saveLTCConfig.mockResolvedValue({ persisted: true, effective: { enabled: true } })
+    await saveButton(wrapper).trigger('click')
+    await settle(wrapper)
+
+    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.text()).toContain('配置不完整')
+    expect(saveButton(wrapper).element.disabled).toBe(true)
+    await wrapper.get('.actions button:nth-child(2)').trigger('click')
+    await settle(wrapper)
+    expect(saveButton(wrapper).element.disabled).toBe(false)
   })
 
   it('does not submit a whole-document save after the configuration read fails', async () => {

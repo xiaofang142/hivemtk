@@ -42,6 +42,7 @@
           <div class="master-body">
             <el-switch
               v-model="cfg.enabled"
+              :disabled="!configReady || saving"
               active-text="开"
               inactive-text="关"
             />
@@ -81,7 +82,10 @@
               width="90"
             >
               <template #default="{ row }">
-                <el-switch v-model="cfg.stages_enabled[row.stage]" />
+                <el-switch
+                  v-model="cfg.stages_enabled[row.stage]"
+                  :disabled="!configReady || saving"
+                />
               </template>
             </el-table-column>
             <el-table-column
@@ -147,10 +151,20 @@
                 :min="inputMin(key)"
                 :max="maxOf(key)"
                 :step="stepOf(key)"
-                :precision="key === 'lead_score' || key === 'discount_percent' ? 0 : 3"
+                :precision="key === 'lead_score' ? 0 : undefined"
+                :disabled="!configReady || saving || key === 'win_probability'"
                 controls-position="right"
               />
-              <div class="bound-text">
+              <div
+                v-if="key === 'win_probability'"
+                class="bound-text"
+              >
+                保留原值，当前商机阶段推进不使用此值。
+              </div>
+              <div
+                v-else
+                class="bound-text"
+              >
                 <span>{{ bounds[key].desc }}</span>
                 <span
                   v-if="!bounds[key].zero_legal"
@@ -231,6 +245,7 @@
       </el-button>
       <el-button
         :loading="loading"
+        :disabled="saving"
         @click="load"
       >
         重新读取
@@ -248,8 +263,6 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getLTCConfig, saveLTCConfig } from '@/api/ltcConfig'
 
-// 阶段键与中文名：顺序照后端 LTCKnownStages（销售流程顺序），
-// 键名照 ltc.config 的 JSON 字面量 —— 这两处错一处，保存就会被后端拒收。
 const STAGES = [
   { stage: 'opportunity', label: '商机' },
   { stage: 'outreach', label: '外联触达' },
@@ -303,7 +316,6 @@ const saveNotice = ref({})
 
 const sourceText = computed(() => (cfg.source === 'kv' ? '库里那份' : '内置默认（库里还没有值）'))
 
-// 边界没到位之前不渲染阈值区：首帧 bounds 还是空对象，直接取 .max 会让整页白屏。
 const boundsReady = computed(() => thresholdKeys.every((k) => !!bounds.value[k]))
 
 const stageRows = computed(() =>
@@ -314,20 +326,49 @@ const stageLabel = (s) => STAGES.find((x) => x.stage === s)?.label || s
 const reasonText = (r) => REASON_TEXT[r] || r
 const thresholdLabel = (k) => THRESHOLDS.find((t) => t.key === k)?.label || k
 
-// 输入边界取自后端同一份表：写在视图里的第二份范围，迟早有一天和校验各说各话。
 const inputMin = (k) => (bounds.value[k]?.zero_legal ? 0 : bounds.value[k]?.min)
 const maxOf = (k) => bounds.value[k]?.max
 const stepOf = (k) => (k === 'lead_score' || k === 'discount_percent' ? 1 : 0.01)
 
+function hasCompleteRollout(rollout) {
+  if (!['shadow', 'whitelist', 'full', 'halt'].includes(rollout?.mode)) return false
+  const entries = rollout.whitelist === null ? [] : rollout.whitelist
+  return Array.isArray(entries) && entries.length === rollout.whitelist_entries &&
+    (rollout.mode === 'whitelist') === (entries.length > 0) &&
+    entries.every(entry => typeof entry === 'string' && entry.trim() !== '')
+}
+
+function hasValidThresholds(config) {
+  return thresholdKeys.every(key => {
+    const bound = config.threshold_bounds?.[key]
+    const value = config.thresholds?.[key]
+    return Number.isFinite(bound?.min) && Number.isFinite(bound.max) &&
+      typeof bound.zero_legal === 'boolean' && Number.isFinite(value) &&
+      value >= bound.min && value <= bound.max && (key !== 'lead_score' || Number.isInteger(value))
+  })
+}
+
+function applyConfig(config) {
+  configReady.value = false
+  if (typeof config?.enabled !== 'boolean' || typeof config.degraded !== 'boolean' ||
+    !hasCompleteRollout(config.reach_rollout) || !hasValidThresholds(config) ||
+    !Array.isArray(config.stage_status) || config.stage_status.length !== STAGES.length ||
+    !STAGES.every(({ stage }) => typeof config.stages_enabled?.[stage] === 'boolean' &&
+      config.stage_status.some(row => row?.stage === stage && typeof row.active === 'boolean'))) return false
+
+  Object.assign(cfg, emptyCfg(), config)
+  bounds.value = config.threshold_bounds
+  configReady.value = !config.degraded
+  return true
+}
+
 async function load() {
+  if (saving.value || loading.value) return
   loading.value = true
   configReady.value = false
   saveError.value = ''
   try {
-    const data = await getLTCConfig()
-    Object.assign(cfg, emptyCfg(), data)
-    bounds.value = data.threshold_bounds || {}
-    configReady.value = !data.degraded
+    if (!applyConfig(await getLTCConfig())) saveError.value = '配置不完整，请重新读取后再修改'
   } catch (err) {
     saveError.value = '读取失败：' + (err?.message || '未知错误')
   } finally {
@@ -340,37 +381,43 @@ function payload() {
   for (const s of STAGES) stages[s.stage] = !!cfg.stages_enabled[s.stage]
   const thresholds = {}
   for (const k of thresholdKeys) thresholds[k] = cfg.thresholds[k]
-  const rollout = cfg.reach_rollout || {}
+  const rollout = cfg.reach_rollout
   return {
     enabled: !!cfg.enabled,
     stages_enabled: stages,
     thresholds,
     reach_rollout: {
-      mode: rollout.mode || 'shadow',
-      whitelist: Array.isArray(rollout.whitelist) ? [...rollout.whitelist] : []
+      mode: rollout.mode,
+      whitelist: [...(rollout.whitelist ?? [])]
     }
   }
 }
 
 async function onSave() {
-  if (!configReady.value) return
+  if (!configReady.value || saving.value) return
+  if (!hasValidThresholds(cfg)) {
+    saveError.value = '请按页面标注的范围填写全部阈值'
+    return
+  }
   saving.value = true
   saveError.value = ''
   saveNotice.value = {}
   try {
     const res = await saveLTCConfig(payload())
     saveNotice.value = res || {}
-    if (res?.effective) {
-      Object.assign(cfg, emptyCfg(), res.effective)
-      bounds.value = res.effective.threshold_bounds || {}
-      configReady.value = !res.effective.degraded
+    if (!res?.persisted) {
+      configReady.value = false
+      saveError.value = '无法确认保存结果，请重新读取'
+      return
     }
-    if (res?.persisted && !res?.audit_error) {
+    if (!applyConfig(res.effective)) {
+      saveError.value = '已保存，但返回的生效配置不完整，请重新读取'
+      return
+    }
+    if (!res.audit_error && configReady.value) {
       ElMessage.success(`已保存（${res.stored_bytes} 字节，开启阶段：${(res.stages_on || []).join('、') || '无'}）`)
     }
   } catch (err) {
-    // 后端把拒绝原因拼到了句子级（「阶段名 qoute 不认识」「lead_score 给 0 等于拆闸」…），
-    // 原样铺出来，不要换成一句"参数错误"让运营在六个阶段名里猜。
     saveError.value = err?.message || '保存失败'
   } finally {
     saving.value = false
