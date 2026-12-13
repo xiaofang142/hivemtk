@@ -1,168 +1,126 @@
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useSite } from '../composables/useSite.js'
-import i18n from '@/i18n'
-import { LANGS, setStoredLocale, applyDirection } from '@/i18n/locale.js'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { brand, nav } from '../config/content.js'
+import { LANGS, setStoredLocale, applyDirection } from '../i18n/locale.js'
 
-const { nav, brand } = useSite()
-const locale = i18n.global.locale
-const langOpen = ref(false)
-const langMenuRef = ref(null)
-const currentLangLabel = ref('')
+const { locale } = useI18n()
 const route = useRoute()
-const router = useRouter()
-const scrolled = ref(false)
-const mobileOpen = ref(false)
-const mobileMenuId = 'mobile-menu'
+const currentLanguage = computed(() => LANGS.find(language => language.code === locale.value)?.label)
+const header = ref(null)
+const openMenu = ref('')
+
+function toggle(menu) {
+  openMenu.value = openMenu.value === menu ? '' : menu
+}
 
 function changeLocale(code) {
   locale.value = code
   setStoredLocale(code)
   applyDirection(code)
-  refreshCurrentLangLabel()
-  closeLangMenu()
+  openMenu.value = ''
 }
 
-function toggleLangMenu() {
-  langOpen.value = !langOpen.value
+function closeOutside(event) {
+  if (!header.value.contains(event.target)) openMenu.value = ''
 }
 
-function closeLangMenu() {
-  langOpen.value = false
-}
-
-function refreshCurrentLangLabel() {
-  const cur = LANGS.find((l) => l.code === locale.value)
-  currentLangLabel.value = cur ? cur.label : '简体中文'
-}
-
-const handleScroll = () => {
-  scrolled.value = window.scrollY > 12
-}
-
-const handleClickOutside = (e) => {
-  if (langMenuRef.value && !langMenuRef.value.contains(e.target)) closeLangMenu()
-}
-
+watch(() => route.fullPath, () => { openMenu.value = '' })
 onMounted(() => {
-  handleScroll()
-  window.addEventListener('scroll', handleScroll, { passive: true })
-  document.addEventListener('click', handleClickOutside)
-  refreshCurrentLangLabel()
+  document.addEventListener('click', closeOutside)
+  document.addEventListener('focusin', closeOutside)
 })
-
 onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll)
-  document.removeEventListener('click', handleClickOutside)
+  document.removeEventListener('click', closeOutside)
+  document.removeEventListener('focusin', closeOutside)
 })
-
-watch(() => route.fullPath, () => {
-  mobileOpen.value = false
-  closeLangMenu()
-})
-
-watch(locale, refreshCurrentLangLabel)
-
-function isActive(href) {
-  if (!href) return false
-  if (href.startsWith('/#')) return route.path === '/' && route.hash === href.slice(1)
-  return route.path === href
-}
-
-function navigate(href) {
-  mobileOpen.value = false
-  if (href.startsWith('/#')) {
-    const hash = href.slice(1)
-    if (route.path === '/') {
-      router.replace({ hash })
-      return
-    }
-    router.push({ path: '/', hash })
-    return
-  }
-  router.push(href)
-}
 </script>
 
 <template>
-  <header class="nav" :class="{ scrolled }">
-    <div class="container nav-inner">
-      <a class="brand" href="/" @click.prevent="navigate('/')">
-        <span class="brand-mark">H</span>
-        <span class="brand-name">{{ brand.logoText }}</span>
-      </a>
-
-      <nav class="nav-links" aria-label="主导航">
-        <a
-          v-for="l in nav.links"
-          :key="l.href"
-          :href="l.href"
-          class="nav-link"
-          :class="{ active: isActive(l.href) }"
-          @click.prevent="navigate(l.href)"
-        >{{ l.label }}</a>
+  <header ref="header" @keydown.esc="openMenu = ''">
+    <div class="container navigation">
+      <RouterLink to="/" class="brand" @click="openMenu = ''">
+        <svg width="43" height="40" viewBox="0 0 46 42" fill="none" aria-hidden="true">
+          <g stroke="currentColor" stroke-width="2.7" stroke-linejoin="round" transform="rotate(-14 23 21)">
+            <path d="M18 17C3 2 21-2 23 14C27-3 44 5 28 17" fill="white" />
+            <path d="M8 23 2 26l6 2a13 13 0 0 0 12 9h7a12 12 0 1 0 0-24h-7A13 13 0 0 0 8 23Z" fill="var(--honey)" />
+            <path d="M23 13q-9 11 0 24h-5q-9-12 0-23Z" fill="currentColor" />
+            <circle cx="31" cy="23" r="1.3" fill="currentColor" />
+          </g>
+        </svg>
+        {{ brand.logoText }}
+      </RouterLink>
+      <nav id="site-links" :class="{ expanded: openMenu === 'links' }" :aria-label="$t('官网导航')">
+        <RouterLink v-for="link in nav.links" :key="link.href" :to="link.href" @click="openMenu = ''">{{ $t(link.label) }}</RouterLink>
       </nav>
-
       <div class="nav-actions">
-        <div class="lang-menu" ref="langMenuRef">
-          <button class="lang-btn" type="button" @click="toggleLangMenu" :aria-label="$t('切换语言')">
-            {{ currentLangLabel }}
+        <div class="language">
+          <button type="button" :aria-expanded="openMenu === 'language'" :aria-label="$t('切换语言')" @click="toggle('language')">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" /><ellipse cx="12" cy="12" rx="4" ry="10" /><path d="M2 12h20" />
+            </svg>
+            <span>{{ currentLanguage }}</span>
           </button>
-          <div v-if="langOpen" class="lang-dropdown">
-            <button
-              v-for="l in LANGS"
-              :key="l.code"
-              type="button"
-              class="lang-option"
-              :class="{ active: locale === l.code }"
-              @click="changeLocale(l.code)"
-            >{{ l.label }}</button>
+          <div v-if="openMenu === 'language'" class="options">
+            <button v-for="language in LANGS" :key="language.code" type="button" :lang="language.code" :aria-pressed="locale === language.code" @click="changeLocale(language.code)">{{ language.label }}</button>
           </div>
         </div>
-        <a class="btn btn-primary nav-cta" :href="nav.cta.href">{{ nav.cta.label }}</a>
-        <button class="mobile-toggle" type="button" :aria-expanded="mobileOpen ? 'true' : 'false'" :aria-controls="mobileMenuId" @click="mobileOpen = !mobileOpen">
-          <span></span><span></span><span></span>
+        <a class="experience" :href="nav.cta.href">{{ $t(nav.cta.label) }}</a>
+        <button class="menu" type="button" :aria-label="$t('官网导航')" aria-controls="site-links" :aria-expanded="openMenu === 'links'" @click="toggle('links')">
+          <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path :d="openMenu === 'links' ? 'M5 5l14 14M19 5 5 19' : 'M3 6h18M3 12h18M3 18h18'" />
+          </svg>
         </button>
       </div>
-    </div>
-
-    <div v-if="mobileOpen" :id="mobileMenuId" class="mobile-menu container">
-      <a
-        v-for="l in nav.links"
-        :key="'m-' + l.href"
-        :href="l.href"
-        class="mobile-link"
-        :class="{ active: isActive(l.href) }"
-        @click.prevent="navigate(l.href)"
-      >{{ l.label }}</a>
-      <a class="btn btn-primary mobile-cta" :href="nav.cta.href">{{ nav.cta.label }}</a>
     </div>
   </header>
 </template>
 
 <style scoped>
-.nav { position: sticky; top: 0; z-index: 100; background: var(--bg-base); border-bottom: 1px solid transparent; transition: border-color .2s; }
-.nav.scrolled { border-bottom-color: var(--border); background: var(--bg-base); }
-.nav-inner { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-weight: 700; }
-.brand-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); font-family: var(--font-display); font-weight: 800; }
-.brand-name { font-family: var(--font-display); font-size: 1.2rem; letter-spacing: -0.02em; }
-.nav-links { display: flex; align-items: center; gap: 18px; }
-.nav-link { color: var(--text-muted); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
-.nav-link:hover, .nav-link.active { color: var(--text); }
-.nav-actions { display: flex; align-items: center; gap: 10px; }
-.lang-menu { position: relative; }
-.lang-btn, .mobile-toggle { background: transparent; border: 1px solid var(--border); color: var(--text-muted); border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; }
-.lang-dropdown { position: absolute; right: 0; top: calc(100% + 8px); background: var(--bg-base); border: 1px solid var(--border); border-radius: 12px; padding: 6px; min-width: 140px; box-shadow: var(--shadow-md); }
-.lang-option { width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; color: var(--text-muted); border-radius: 8px; cursor: pointer; }
-.lang-option:hover, .lang-option.active { background: var(--primary-soft); color: var(--primary); }
-.nav-cta { padding: 9px 14px; font-size: 0.88rem; }
-.mobile-toggle { display: none; width: 42px; height: 38px; padding: 8px; flex-direction: column; justify-content: center; gap: 4px; }
-.mobile-toggle span { display: block; height: 2px; background: currentColor; border-radius: 2px; }
-.mobile-menu { display: none; padding: 12px 0 20px; border-top: 1px solid var(--border); background: var(--bg-base); }
-.mobile-link { display: block; padding: 10px 0; color: var(--text-muted); text-decoration: none; }
-.mobile-link.active, .mobile-link:hover { color: var(--text); }
-.mobile-cta { margin-top: 10px; display: inline-flex; }
-@media (max-width: 980px) { .nav-links, .nav-cta { display: none; } .mobile-toggle { display: inline-flex; } .mobile-menu { display: block; } }
+header { position: sticky; top: 0; z-index: 100; background: var(--bg-base); border-bottom: 1px solid var(--border); }
+.navigation, .brand, nav, .nav-actions, button { display: flex; align-items: center; }
+.navigation { height: 80px; justify-content: space-between; gap: 16px; }
+.brand { font-size: 1.53rem; font-weight: 800; letter-spacing: -.045em; gap: 5px; }
+nav { gap: clamp(16px, 2.25vw, 34px); }
+nav, .nav-actions { font-size: .93rem; font-weight: 600; }
+nav a, button { color: var(--text-soft); padding-block: 10px; }
+nav a:hover, nav .router-link-active, button:hover, button[aria-pressed=true] { color: var(--primary); }
+.nav-actions { gap: 20px; }
+button { gap: 6px; font: inherit; min-height: 44px; justify-content: center; }
+.language { position: relative; }
+.options { position: absolute; top: 100%; inset-inline-end: 0; min-width: 150px; border-radius: 15px; padding: 8px; background: var(--bg-surface); border: 1px solid var(--border); box-shadow: var(--shadow-md); }
+.options button { width: 100%; border-radius: 9px; }
+.options button:hover { background: var(--bg-subtle); }
+.experience { padding: 9px 20px; background: var(--text); color: white; border-radius: 99px; }
+.experience:hover { background: var(--primary); }
+.menu { display: none; }
+@media (max-width: 1200px) {
+  body:has(.film) .nav-actions { padding-inline-end: 58px; }
+  body:has(.film) .language .options { inset-inline-end: -70px; }
+  :global(body:has(.film) .mcw-floating-btn[aria-expanded="false"]) {
+    top: 12px;
+    bottom: auto !important;
+    inset-inline-end: 20px !important;
+    width: 44px !important;
+    height: 44px !important;
+    box-shadow: none !important;
+  }
+  .navigation { height: 68px; }
+  nav { display: none; position: absolute; top: 100%; inset-inline: 0; background: var(--bg-base); box-shadow: 0 12px 18px #1720330a; padding: 16px 32px; }
+  nav.expanded { display: grid; gap: 2px; }
+  .menu { display: flex; width: 36px; }
+}
+@media (max-width: 620px) {
+  .brand { font-size: 1.28rem; gap: 3px; }
+  .brand svg { width: 34px; }
+  .nav-actions { gap: 8px; font-size: .83rem; }
+  .experience { padding: 8px 13px; }
+  .language > button { width: 36px; }
+  .language span { display: none; }
+  .options { inset-inline-end: -40px; }
+}
+@media (max-width: 480px) { body:has(.film) .experience { display: none; } }
+@media (max-width: 380px) { .experience { display: none; } }
+@media (max-width: 350px) { .navigation { gap: 3px; } .nav-actions { gap: 2px; } }
 </style>

@@ -16,28 +16,10 @@ export const contact = {
 }
 
 export const hero = {
-  eyebrow: [
-    { text: 'AGPL-3.0 开源 · 私有化部署', type: 'primary' },
-    { text: 'Go 后端 · Vue 管理端', type: 'accent' },
-  ],
-  title: ['HiveMTK', '私域运营系统'],
-  gradientIndex: 1,
-  description:
-    '连接多渠道消息、客户与会话工作台，按业务需要组合知识库、AI 和营销模块，支持在企业自有环境部署。',
-  primaryCta: { text: '查看技术说明', href: '/docs' },
-  secondaryCta: { text: '查看功能模块', href: '/modules' },
+  title: ['多渠道消息', '一个收件箱'],
+  description: 'AI 查知识库辅助回复，团队随时接手跟进。',
+  deployCta: { text: '私有化部署', href: '/deploy' },
   cloudCta: { text: '在线体验', href: CLOUD_URL },
-  stats: [
-    { value: '24', label: '功能模块', sub: '7 基础 + 17 可选' },
-    { value: '5', label: '后端分层', sub: 'Router 到 Model' },
-    { value: '4', label: '入站链路', sub: 'SageX / Bridge / Webhook / WebEmbed' },
-    { value: 'HTTP', label: '出站传输', sub: 'outbox poll + ack' },
-  ],
-  differentiators: [
-    { icon: '01', title: '统一消息总线', desc: '不同客户端协议归一为 channelgw.IngestMessage，进入统一 ingress 处理。' },
-    { icon: '02', title: '开放接入', desc: '通过 Gateway、Webhook 和 WebEmbed 接入渠道消息与访客会话。' },
-    { icon: '03', title: '模块化能力', desc: '模块注册表定义基础与可选能力，依赖与启用状态由后端控制。' },
-  ],
 }
 
 export const whyHiveMTK = {
@@ -135,16 +117,11 @@ export const workflowSection = {
 
 export const faqSection = {
   tag: '常见问题',
-  title: ['技术评估常见问题'],
-  gradientIndex: 0,
-  subtitle: '了解接入方式、模块启用与部署数据边界。',
   faqs: [
-    { q: 'HiveMTK 的消息总线是否使用 MQ 或 WebSocket 下行？', a: 'Bridge 使用 HTTP outbox 轮询与 ACK，WebEmbed 使用 HTTP 增量轮询。SSE/wake 兼容路由的可用性取决于部署版本。' },
-    { q: '所有入站消息都会自动触发 AI 吗？', a: '不会。消息进入统一 ingress 后，会经过归一化、路由决策、去重、人工/自动规则等处理。是否触发 AI 取决于路由、模块配置和具体链路逻辑。' },
-    { q: '消息总线的权威落点是什么？', a: 'message_hub 是统一消息落点；inbox_conversations 是收件箱会话视图。WebEmbed 另有 session_messages 作为聊天窗视图，webhook_events 是 Webhook 可恢复队列。' },
-    { q: 'Bridge 出站为什么有 commit 和 ack 两步？', a: 'commit 是发送前许可，ACK 是发送后确认。commit 尚未注册 HTTP 路由；ACK 须携带服务端返回的完整 claim。' },
+    { q: '每条消息都会由 AI 回复吗？', a: '不会。你可以按渠道和会话设置回复规则，也可以由团队直接接手。' },
     { q: '私有化部署的数据会发送到外部吗？', a: '消息与业务数据可保存在企业自有环境。启用外部模型、第三方渠道、Webhook 或平台连接时，相关数据会按配置发送至对应服务。' },
-    { q: '如何选择功能模块？', a: '7 个基础模块提供系统运行、客户、会话、知识、资产、模型接入和平台对接；17 个可选模块按业务需要启用，并满足相应依赖。' },
+    { q: '如何选择功能模块？', a: '先用基础模块管理客户、会话和知识库，再按需开通 AI、营销触达等功能。' },
+    { q: '如何获取报价？', a: '联系团队说明模块需求、部署环境与服务范围，获取对应方案。' },
   ],
 }
 
@@ -175,22 +152,24 @@ export const deploySection = {
 }
 
 export const footer = {
-  brandLine: '连接渠道、客户与会话，按需组合企业私域运营能力。',
   groups: [
-    { title: '产品', links: [{ label: '技术说明', href: '/docs' }, { label: '功能模块', href: '/modules' }, { label: '业务流程', href: '/workflow' }, { label: '技术架构', href: '/toolchain' }] },
-    { title: '资源', links: [{ label: '在线体验', href: CLOUD_URL }, { label: '部署指南', href: '/deploy' }, { label: '常见问题', href: '/faq' }, { label: 'GitHub', href: 'https://github.com/xiaofang142/hivemtk' }, { label: 'Gitee', href: 'https://gitee.com/xhpmayun/hivemtk' }] },
+    { title: '产品', links: [{ label: '核心能力', href: '/features' }, { label: '功能模块', href: '/modules' }, { label: '业务流程', href: '/workflow' }, { label: '在线体验', href: CLOUD_URL }] },
+    { title: '资源', links: [{ label: '技术说明', href: '/docs' }, { label: '技术架构', href: '/toolchain' }, { label: '部署指南', href: '/deploy' }, { label: '常见问题', href: '/faq' }] },
   ],
-  copyright: '© 2026 HiveMTK. AGPL-3.0.',
+  externalLinks: [
+    { label: 'GitHub', href: 'https://github.com/xiaofang142/hivemtk' },
+    { label: 'Gitee', href: 'https://gitee.com/xhpmayun/hivemtk' },
+    { label: 'AGPL-3.0', href: 'https://www.gnu.org/licenses/agpl-3.0.html' },
+  ],
+  copyright: '© 2026 HiveMTK',
 }
 
 export const nav = {
   links: [
-    { label: '首页', href: '/' },
-    { label: '技术说明', href: '/docs' },
     { label: '功能模块', href: '/modules' },
-    { label: '技术架构', href: '/toolchain' },
-    { label: '业务流程', href: '/workflow' },
+    { label: '技术说明', href: '/docs' },
     { label: '部署指南', href: '/deploy' },
+    { label: '常见问题', href: '/faq' },
   ],
   cta: { label: '在线体验', href: CLOUD_URL },
 }
