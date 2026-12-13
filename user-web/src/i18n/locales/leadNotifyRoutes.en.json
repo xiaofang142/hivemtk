@@ -1,0 +1,10 @@
+{
+  "senderAccount": "Sending app",
+  "senderPlaceholder": "Select a sending app",
+  "senderLoading": "Loading sending apps",
+  "senderLoadFailed": "Failed to load sending apps",
+  "senderLoadRetry": "Retry",
+  "senderUnavailable": "No sending apps are available for this channel",
+  "senderRequired": "Select a sending app for this channel",
+  "noExternal": "No external notification"
+}

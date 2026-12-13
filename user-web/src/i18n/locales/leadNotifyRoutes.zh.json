@@ -1,0 +1,10 @@
+{
+  "senderAccount": "发送应用",
+  "senderPlaceholder": "选择发送应用",
+  "senderLoading": "正在加载发送应用",
+  "senderLoadFailed": "发送应用加载失败",
+  "senderLoadRetry": "重试",
+  "senderUnavailable": "当前渠道没有可用发送应用",
+  "senderRequired": "请选择当前渠道的发送应用",
+  "noExternal": "不发送外部通知"
+}
