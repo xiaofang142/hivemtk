@@ -378,19 +378,14 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 }
 
 type leadMiningGate struct {
-	enabled        bool
-	minIntentScore int
+	enabled bool
 }
 
-func leadMiningGateFor(cfg *model.LeadMiningConfig, rule *model.LeadMiningRule, platform string) leadMiningGate {
-	score := leadMiningMinimumIntentScore
-	if cfg != nil {
-		score = leadMinIntentScore(cfg.MinIntentScore)
-	}
+func leadMiningGateFor(rule *model.LeadMiningRule) leadMiningGate {
 	if rule == nil {
-		return leadMiningGate{minIntentScore: score}
+		return leadMiningGate{}
 	}
-	return leadMiningGate{enabled: rule.Enabled, minIntentScore: score}
+	return leadMiningGate{enabled: rule.Enabled}
 }
 
 func (s *Service) resolveProcessRule(ctx context.Context, hub *model.MessageHub) (*model.LeadMiningRule, error) {

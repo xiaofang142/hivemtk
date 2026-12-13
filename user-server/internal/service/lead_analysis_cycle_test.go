@@ -350,7 +350,7 @@ func TestLeadAnalysisProcess_NewCycleIgnoresLegacyExecutionFields(t *testing.T) 
 	require.Empty(t, policy.Config.Channels)
 	require.Empty(t, policy.Config.Requirement)
 	require.Empty(t, policy.Config.Model)
-	require.Equal(t, 50, policy.Config.MinIntentScore)
+	require.Zero(t, policy.Config.MinIntentScore)
 	require.EqualValues(t, 9, policy.Agent.LeadAgentID)
 }
 

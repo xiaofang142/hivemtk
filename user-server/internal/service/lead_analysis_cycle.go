@@ -45,11 +45,10 @@ type leadCyclePolicy struct {
 }
 
 type leadCycleResult struct {
-	Judgement      *LeadJudgement          `json:"judgement"`
-	Context        *LeadJudgeContext       `json:"context"`
-	Hub            model.MessageHub        `json:"hub"`
-	Config         *model.LeadMiningConfig `json:"config"`
-	MinIntentScore int                     `json:"min_intent_score"`
+	Judgement *LeadJudgement          `json:"judgement"`
+	Context   *LeadJudgeContext       `json:"context"`
+	Hub       model.MessageHub        `json:"hub"`
+	Config    *model.LeadMiningConfig `json:"config"`
 }
 
 func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decision AccountMessageDecision) context.Context {
@@ -234,8 +233,7 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if !latest.Enabled || latest.AgentID != policy.AgentID || latest.Account == nil || latest.Account.ID != identity.CanonicalAccountID {
 		return fmt.Errorf("lead account policy changed before completion")
 	}
-	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config,
-		MinIntentScore: leadMiningGateFor(policy.Config, policy.Rule, hub.Platform).minIntentScore}
+	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config}
 	encodedResult, err := json.Marshal(result)
 	if err != nil {
 		return err

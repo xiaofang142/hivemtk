@@ -201,8 +201,8 @@ func TestLeadMiningTenant_DurableCyclesIgnoreLegacyConfigAndRemainIsolated(t *te
 	if judge.calls != 2 {
 		t.Fatalf("相同外部身份的不同租户应各完成一个周期且重复回执不得重判，实际 %d 次", judge.calls)
 	}
-	if len(judge.configs) != 2 || judge.configs[0].MinIntentScore != 50 || judge.configs[1].MinIntentScore != 50 {
-		t.Fatalf("两个租户均应只消费固定执行阈值，实际 %+v", judge.configs)
+	if len(judge.configs) != 2 || judge.configs[0].MinIntentScore != 0 || judge.configs[1].MinIntentScore != 0 {
+		t.Fatalf("两个租户均应执行不含阈值的配置，实际 %+v", judge.configs)
 	}
 	if len(customerRepo.seen) < 4 || len(clueRepo.seen) < 4 {
 		t.Fatalf("A/B 周期都应触达客户/线索仓储，客户=%v 线索=%v", customerRepo.seen, clueRepo.seen)
