@@ -41,12 +41,13 @@
 
     <div class="main-content">
       <div class="session-list">
-        <el-card>
+        <el-card v-loading="sessionsLoading">
           <template #header>
             <div class="card-header">
               <span>{{ $t('会话列表') }}</span>
               <el-select
                 v-model="filterStatus"
+                :empty-values="[null, undefined]"
                 size="small"
                 style="width: 120px"
               >
@@ -141,10 +142,21 @@
             />
           </div>
           <el-empty
-            v-if="filteredSessions.length === 0"
+            v-if="!sessionsLoading && filteredSessions.length === 0"
             description="暂无会话"
             :image-size="80"
           />
+          <template #footer>
+            <el-pagination
+              size="small"
+              layout="prev, pager, next, total"
+              :pager-count="5"
+              :current-page="sessionPage.page"
+              :page-size="sessionPage.size"
+              :total="sessionPage.total"
+              @current-change="changeSessionPage"
+            />
+          </template>
         </el-card>
       </div>
 
@@ -196,10 +208,10 @@
                     @change="addSessionTag"
                   >
                     <el-option
-                      v-for="t in allTags"
-                      :key="t.id"
-                      :label="t.name"
-                      :value="t.id"
+                      v-for="tag in allTags"
+                      :key="tag.id"
+                      :label="tag.name"
+                      :value="tag.id"
                     />
                   </el-select>
                 </div>
@@ -210,8 +222,9 @@
                   type="success"
                   size="small"
                   :icon="User"
-                  :loading="handlerSwitching"
-                  @click="handleTakeover"
+                  :loading="actionPending"
+                  :disabled="isSessionClosed || sending"
+                  @click="runSessionAction('handleTakeover')"
                 >
                   接管会话
                 </el-button>
@@ -220,14 +233,16 @@
                   type="warning"
                   size="small"
                   :icon="MagicStick"
-                  :loading="handlerSwitching"
-                  @click="handleRelease"
+                  :loading="actionPending"
+                  :disabled="isSessionClosed || sending"
+                  @click="runSessionAction('handleRelease')"
                 >
                   释放回 AI
                 </el-button>
                 <el-button
                   size="small"
-                  @click="closeSession"
+                  :disabled="isSessionClosed || actionPending || sending"
+                  @click="runSessionAction('closeSession')"
                 >
                   结束会话
                 </el-button>
@@ -260,6 +275,7 @@
                 :key="s.id"
                 class="ai-suggestion-item"
                 role="button"
+                :aria-disabled="s.is_used || !canReply || adopting || sending"
                 tabindex="0"
                 @click="useAiSuggestion(s)"
                 @keydown.enter.prevent="useAiSuggestion(s)"
@@ -273,24 +289,35 @@
                     size="small"
                     :type="s.is_used ? 'success' : 'info'"
                   >
-                    {{ s.is_used ? '已采纳' : '置信度 ' + Math.round((s.confidence || 0) * 100) + '%' }}
+                    {{ s.is_used ? $t('已采纳') : '置信度 ' + Math.round((s.confidence || 0) * 100) + '%' }}
                   </el-tag>
                   <el-button
                     v-if="!s.is_used"
                     link
                     type="primary"
                     size="small"
+                    :disabled="!canReply || adopting || sending"
                     @click.stop="useAiSuggestion(s)"
                   >
-                    采纳并发送
+                    {{ suggestionText('adoptToDraft') }}
                   </el-button>
                 </div>
               </div>
             </div>
           </div>
 
+          <el-pagination
+            v-if="messagePage.total > messagePage.size"
+            size="small"
+            layout="prev, pager, next, total"
+            :current-page="messagePage.page"
+            :page-size="messagePage.size"
+            :total="messagePage.total"
+            @current-change="loadMessages"
+          />
           <div
             ref="messagesRef"
+            v-loading="messagesLoading"
             class="messages"
           >
             <div
@@ -332,9 +359,12 @@
           </div>
 
 
-          <div class="input-area">
+          <div
+            :key="currentSession.id"
+            class="input-area"
+          >
             <div
-              v-if="quickReplies.length > 0"
+              v-if="canReply && (quickReplies.length > 0 || quickReplySearch)"
               class="quick-replies-bar"
             >
               <el-dropdown
@@ -382,7 +412,7 @@
 
 
             <el-alert
-              v-if="currentHandler === 'ai'"
+              v-if="currentHandler === 'ai' && !isSessionClosed"
               type="info"
               :closable="false"
               show-icon
@@ -397,20 +427,21 @@
               v-model="inputMsg"
               type="textarea"
               :rows="3"
-              :disabled="currentHandler === 'ai' || isSessionClosed"
+              :disabled="!canReply"
               :placeholder="isSessionClosed ? '会话已结束，无法再发送消息' : (currentHandler === 'ai' ? 'AI 托管中（请先接管）' : '输入消息... (Ctrl+Enter 发送)')"
-              @keydown.ctrl.enter="sendMessage"
+              @keydown.ctrl.enter.prevent="sendMessage"
             />
             <div class="input-actions">
               <el-button
-                :disabled="currentHandler === 'ai' || isSessionClosed"
+                :disabled="!canReply"
                 @click="insertTemplate"
               >
                 话术模板
               </el-button>
               <el-button
                 type="primary"
-                :disabled="!inputMsg.trim() || currentHandler === 'ai' || isSessionClosed"
+                :loading="sending"
+                :disabled="!inputMsg.trim() || !canReply || sending || adopting"
                 @click="sendMessage"
               >
                 发送 (Ctrl+Enter)
@@ -433,14 +464,14 @@
         :profile-tags="profileTags"
         @refresh="loadCustomerProfile"
         @save-sop-stage="saveSopStage"
-        @send-coupon="sendCoupon"
-        @send-product-card="sendProductCard"
-        @blacklist="blacklist"
-        @close-session="closeSession"
+        @send-coupon="canReply && sendCoupon()"
+        @send-product-card="canReply && sendProductCard()"
+        @blacklist="runSessionAction('blacklist')"
+        @close-session="runSessionAction('closeSession')"
         @ai-summary="aiSummaryCurrent"
         @export-transcript="exportTranscriptCurrent"
         @snooze="snoozeCurrent"
-        @set-priority="setPriorityCurrent"
+        @set-priority="runSessionAction('setPriorityCurrent')"
       />
     </div>
 
@@ -456,142 +487,357 @@
 </template>
 
 <script setup>
-import { rtStr as _rtStr, rtNum, rtDur as _rtDur, rtBool as _rtBool } from '@/utils/runtimeConfig'
-// 客户会话列表 · 容器组件:负责组装 composables 与子组件、生命周期编排。
-// 数据流/操作逻辑拆分至 ./composables/{useSessionFilters,useSessionList,useSessionActions}.js
-// 右栏客户 360° 与黑名单弹窗拆分至 ./components/{CustomerProfilePanel,BlacklistDialog}.vue
-import { ref, computed, onMounted } from 'vue'
+import { rtNum } from '@/utils/runtimeConfig'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { MagicStick, User, ChatLineSquare, Warning } from '@element-plus/icons-vue'
-import { getMyAgent, getOnlineAgents } from '@/api/customerService.js'
-import { getSessions } from '@/api/customerSession.js'
+import { MagicStick, User, ChatLineSquare, Warning, Plus } from '@element-plus/icons-vue'
+import { getMyAgent, getOnlineAgents, useAISuggestion } from '@/api/customerService.js'
+import { getSessions, getSessionMessages, sendMessage as postMessage } from '@/api/customerSession.js'
+import { isUserReportedError } from '@/utils/errorReporting'
+import i18n from '@/i18n'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { formatTime } from './composables/useSessionFilters'
-import { useSessionFilters } from './composables/useSessionFilters'
+import { formatTime, mapSession, useSessionFilters } from './composables/useSessionFilters'
 import { useSessionList } from './composables/useSessionList'
 import { useSessionActions } from './composables/useSessionActions'
 import CustomerProfilePanel from './components/CustomerProfilePanel.vue'
 import BlacklistDialog from './components/BlacklistDialog.vue'
 import { fmtTime } from '@/utils/time'
 
-// —— 共享状态:会话数据源 + 输入框内容(列表/操作/聊天多个职责共同读写) ——
-// 深链入口：CSAT 看板的「查看会话」等按钮以 ?session_id= 打开本页，需在列表就位后选中它
+const t = (key) => i18n.global.t(key)
+const { t: suggestionText } = useI18n({
+  useScope: 'local',
+  messages: {
+    zh: { adoptToDraft: () => '采纳到草稿' },
+    en: { adoptToDraft: () => 'Use as draft' }
+  }
+})
 const route = useRoute()
 const catalog = useChannelCatalogStore()
 const sessions = ref([])
-const inputMsg = ref('')
-// 已结束的会话后端拒收新消息（400「会话状态 closed 不允许发送消息」），
-// 输入区必须同步禁用，否则用户以为能发、点出去才报错。
-const isSessionClosed = computed(() => currentSession.value?.status === 'closed')
-
-// —— 会话列表与筛选 ——
-const { filterStatus, filteredSessions, findSession, upsertSession } = useSessionFilters(sessions)
-
-// —— 会话数据流(消息/标签/快捷回复/AI 建议/坐席 socket) ——
+const { filterStatus, filteredSessions, findSession, upsertSession, ACTIVE_STATUSES } = useSessionFilters(sessions)
+const drafts = reactive(new Map())
+const sendingIds = reactive(new Set())
+const adoptingIds = reactive(new Set())
+const pendingActions = reactive(new Set())
+const inputMsg = computed({
+  get: () => drafts.get(currentSession.value?.id)?.text || '',
+  set(text) {
+    const id = currentSession.value?.id
+    if (!id) return
+    if (text || adoptingIds.has(id)) drafts.set(id, { text })
+    else drafts.delete(id)
+  }
+})
 const list = useSessionList({ sessions, inputMsg, findSession, upsertSession })
 const {
-  currentSession, messages, messagesRef, currentHandler,
+  currentSession, messages: incomingMessages, messagesRef, currentHandler,
   allTags, sessionTags, tagToAdd,
   quickReplies, quickReplySearch,
   aiSuggestions, myAgentId, profileStats, profileTags,
-  setActions, setupAgentSocket,
-  selectSession, sendMessage,
-  loadAllTags, addSessionTag, removeSessionTag,
+  setupAgentSocket, scrollToBottom,
+  loadAllTags, loadSessionTags, addSessionTag, removeSessionTag,
   loadQuickReplies, onQuickReplySearch, insertQuickReply,
-  loadAiSuggestions, useAiSuggestion, loadCustomerProfile
+  loadAiSuggestions, loadCustomerProfile
 } = list
 
-// —— 操作类逻辑(接管/释放/结束/拉黑/黑名单/坐席状态/SOP/话术) ——
+const isSessionClosed = computed(() => !ACTIVE_STATUSES.includes(currentSession.value?.status))
+const sending = computed(() => sendingIds.has(currentSession.value?.id))
+const adopting = computed(() => adoptingIds.has(currentSession.value?.id))
+const actionPending = computed(() => pendingActions.has(currentSession.value?.id))
+const canReply = computed(() => !!currentSession.value?.id && currentHandler.value === 'human' &&
+  !isSessionClosed.value && !actionPending.value)
+
 const actions = useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId })
 const {
-  myStatus, sopStage, handlerSwitching, blacklistedSessionIds,
+  myStatus, sopStage, blacklistedSessionIds,
   blacklistDialogVisible, blacklistItems, blacklistLoading,
   setReload,
-  aiSummaryCurrent, exportTranscriptCurrent, snoozeCurrent, setPriorityCurrent,
-  showCreateSession, closeSession, handleTakeover, handleRelease,
-  saveSopStage, sendCoupon, sendProductCard, blacklist,
+  aiSummaryCurrent, exportTranscriptCurrent, snoozeCurrent, showCreateSession,
+  saveSopStage, sendCoupon, sendProductCard,
   openBlacklistDialog, loadBlacklist, handleUnblacklist, handleStatusChange
 } = actions
 
-// 依赖回填:操作成功后刷新会话列表 / 选中会话后加载客户画像(与原实现调用点一致)
-setActions({
-  loadCustomerProfile
-})
 setReload(loadSessions)
 
-// 话术模板:填充输入框(原实现保留在容器层)
+async function runSessionAction(action) {
+  const session = currentSession.value
+  if (!session || actionPending.value || sending.value) return
+  if (isSessionClosed.value && action !== 'setPriorityCurrent' && action !== 'blacklist') return
+  const target = ref(session)
+  const boundActions = useSessionActions({ currentSession: target, inputMsg, myAgentId })
+  pendingActions.add(session.id)
+  try {
+    await boundActions[action]()
+    const blacklisted = boundActions.blacklistedSessionIds.value.includes(session.id)
+    if (blacklisted && !blacklistedSessionIds.value.includes(session.id)) blacklistedSessionIds.value.push(session.id)
+    if (!target.value || blacklisted) {
+      session.status = 'closed'
+      if (currentSession.value?.id === session.id) selectSession(null)
+      await loadSessions()
+    }
+  } finally {
+    pendingActions.delete(session.id)
+  }
+}
+
 const insertTemplate = () => {
   inputMsg.value = '您好，请问有什么可以帮您？'
 }
 
-// 会话列表加载(容器层保留:多个 composables 通过回调依赖此函数)
-// 必须写成**函数声明**而非 const 箭头函数：上面 `setReload(loadSessions)` 在声明之前执行，
-// const 的暂时性死区会在 setup 阶段抛 ReferenceError，整页（含右侧面板/输入区）随之崩渲染。
-// params 只给深链那一支用（见 fetchDeepLinkSession）：默认档不带参数＝后端默认一页 20 条，
-// 坐席日常看的也就是这一页，不该为了一个入口把整页列表换成几百条。
-async function loadSessions(params) {
+let selectionVersion = 0
+async function useAiSuggestion(suggestion) {
+  if (!canReply.value || sending.value || adopting.value || !suggestion?.id || suggestion.is_used ||
+      !aiSuggestions.value.includes(suggestion)) return
+  const { id, sessionId } = currentSession.value
+  if (suggestion.session_id && String(suggestion.session_id) !== String(sessionId || id)) return
+  const version = selectionVersion
+  const original = drafts.get(id)
+  adoptingIds.add(id)
   try {
-    const res = await getSessions(params)
-    const list = Array.isArray(res) ? res : (res?.list || []);
-    sessions.value = list.map((s) => ({
-      id: s.id,
-      sessionId: s.session_id,
-      customerId: s.user_id,
-      customerName: s.user_name || '访客',
-      channel: s.platform || 'web',
-      status: s.status,
-      handlerType: s.handler_type || 'ai',
-      lastMessage: s.last_message || '',
-      lastTime: s.last_message_at || s.created_at,
-      createdAt: s.created_at,
-      unread: s.unread_count || s.unread || 0,
-      tags: s.tags
-    }))
-  } catch (e) {
-    console.error('加载会话列表失败:', e)
-    sessions.value = []
+    await useAISuggestion(suggestion.id)
+    if (version !== selectionVersion) return
+    const adopted = aiSuggestions.value.find(item => item.id === suggestion.id)
+    if (adopted) adopted.is_used = true
+    if (!canReply.value || drafts.get(id) !== original) return
+    inputMsg.value = suggestion.suggestion
+    ElMessage.success(t('已采纳，可直接发送'))
+  } catch (error) {
+    if (version === selectionVersion && !isUserReportedError(error)) ElMessage.error(t('采纳失败'))
+  } finally {
+    adoptingIds.delete(id)
+    if (!drafts.get(id)?.text) drafts.delete(id)
   }
 }
 
-// 深链指定的会话按 sessionId（业务会话号）或 id（自增主键）两种口径匹配：
-// CSAT 看板带的是 csat_surveys.session_id，联表用的也是 customer_sessions.session_id。
-const findSessionByDeepLinkId = (deepLinkId) => sessions.value.find(
-  (s) => String(s.sessionId) === String(deepLinkId) || String(s.id) === String(deepLinkId)
-)
+const messagePage = reactive({ page: 1, size: 50, total: 0 })
+const messagesLoading = ref(false)
+const messages = ref([])
+let messageVersion = 0
 
-// 深链指定的会话大概率不在日常那一页里：实测本实例会话总数 227、列表首页只有 20 条，
-// 而排序是 priority DESC / last_message_at DESC —— 问卷回收发生在会话结束**之后**，
-// 差评对应的老会话正好排在后面。原先只搜首页、搜不到就只打一行 console.warn，
-// 于是从看板点「查看会话」会打开一个既没选中任何东西、也不说为什么的空页面。
-// 所以这里按深链专用的一页宽列表再找一次（后端 page_size 无上限，实测 500 条 178 KB / 7 ms），
-// 找不到则明确告诉用户，而不是留一个"点了没反应"。
-
-// 深链扫描每页条数改由参数中心下发（frontend_ui 组），常量保留为兜底。
-const DEEP_LINK_SCAN_PAGE_SIZE = 500
-async function fetchDeepLinkSession(deepLinkId) {
-  const first = findSessionByDeepLinkId(deepLinkId)
-  if (first) return first
-  await loadSessions({ page: 1, page_size:  rtNum('frontend_ui', 'deep_link_scan_page_size', DEEP_LINK_SCAN_PAGE_SIZE) })
-  return findSessionByDeepLinkId(deepLinkId) || null
+function mapMessage(message) {
+  const visitor = ['visitor', 'user'].includes(message.sender_type)
+  return {
+    id: message.id,
+    direction: visitor ? 'in' : 'out',
+    senderType: message.sender_type,
+    from: message.sender_name || (visitor ? '访客' : message.sender_type === 'ai' ? 'AI 助手' : '客服'),
+    content: message.content,
+    createdAt: message.created_at
+  }
 }
+
+const rowsOf = response => Array.isArray(response) ? response : response?.list || []
+const lastMessagePage = () => Math.max(1, Math.ceil(messagePage.total / messagePage.size))
+
+function appendIncoming() {
+  if (messagesLoading.value || !incomingMessages.value.length) return
+  const latest = messagePage.page === lastMessagePage()
+  for (const message of incomingMessages.value.splice(0)) {
+    if (messages.value.some(row => row.id === message.id)) continue
+    messagePage.total++
+    if (!latest) continue
+    if (messages.value.length >= messagePage.size) {
+      messages.value = []
+      messagePage.page++
+    }
+    messages.value.push(message)
+  }
+  if (latest) nextTick(scrollToBottom)
+}
+
+watch(() => incomingMessages.value.length, appendIncoming)
+
+async function loadMessages(page) {
+  const session = currentSession.value
+  if (!session) return
+  const version = ++messageVersion
+  messagesLoading.value = true
+  messages.value = []
+  try {
+    let response = await getSessionMessages(session.id, page ? { page, page_size: messagePage.size } : undefined)
+    if (version !== messageVersion) return
+    const total = response?.total ?? rowsOf(response).length
+    const latest = Math.max(1, Math.ceil(total / messagePage.size))
+    if (!page && latest > 1) {
+      response = await getSessionMessages(session.id, { page: latest, page_size: messagePage.size })
+      if (version !== messageVersion) return
+    }
+    messagePage.page = page || latest
+    messagePage.total = response?.total ?? total
+    messages.value = rowsOf(response).map(mapMessage)
+    await nextTick()
+    if (version === messageVersion) scrollToBottom()
+  } catch (error) {
+    if (version === messageVersion && !isUserReportedError(error)) ElMessage.error(t('加载会话消息失败'))
+  } finally {
+    if (version === messageVersion) {
+      messagesLoading.value = false
+      appendIncoming()
+    }
+  }
+}
+
+async function sendMessage() {
+  if (!canReply.value || sending.value || adopting.value) return
+  const session = currentSession.value
+  const draft = drafts.get(session.id)
+  const content = draft?.text.trim()
+  if (!content) return
+  sendingIds.add(session.id)
+  try {
+    const message = await postMessage({ sessionId: session.id, content, sender_id: myAgentId.value })
+    if (!message?.id || (message.session_id && session.sessionId && message.session_id !== session.sessionId)) {
+      ElMessage.warning(t('commerce.actionError'))
+      return
+    }
+    if (drafts.get(session.id) === draft) drafts.delete(session.id)
+    session.lastMessage = message.content
+    session.lastTime = message.created_at
+    if (currentSession.value?.id === session.id) incomingMessages.value.push(mapMessage(message))
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(`${session.customerName} · ${t('发送失败')}`)
+  } finally {
+    sendingIds.delete(session.id)
+  }
+}
+
+function selectSession(session) {
+  selectionVersion++
+  messageVersion++
+  currentSession.value = session
+  messagesLoading.value = false
+  messagePage.page = 1
+  messagePage.total = 0
+  messages.value = []
+  incomingMessages.value = []
+  aiSuggestions.value = []
+  tagToAdd.value = null
+  sopStage.value = ''
+  quickReplySearch.value = ''
+  onQuickReplySearch()
+  profileStats.value = { messageCount: 0, sessionCount: 0, aiReplyCount: 0 }
+  profileTags.value = []
+  loadSessionTags()
+  if (!session) return
+  loadAiSuggestions()
+  loadCustomerProfile()
+  loadMessages()
+}
+
+const sessionPage = reactive({ page: 1, size: 20, total: 0 })
+const sessionsLoading = ref(false)
+const maxPageSize = 100
+let listVersion = 0
+let disposed = false
+
+function changeSessionPage(page) {
+  selectSession(null)
+  sessions.value = []
+  sessionPage.page = page
+  loadSessions()
+}
+
+watch(filterStatus, () => {
+  sessionPage.size = 20
+  changeSessionPage(1)
+})
+
+async function activeSessionPage(page, size, version) {
+  const end = page * size
+  const pageSize = Math.min(end, maxPageSize)
+  const results = await Promise.all(ACTIVE_STATUSES.map(async status => {
+    const rows = []
+    let total = 0
+    for (let index = 1; version === listVersion; index++) {
+      const result = await getSessions({ status, page: index, page_size: pageSize })
+      const batch = rowsOf(result)
+      rows.push(...batch)
+      total = result?.total ?? rows.length
+      if (!batch.length || rows.length >= Math.min(total, end)) break
+    }
+    return { rows, total }
+  }))
+  const ordered = results.flatMap(result => result.rows).sort((left, right) =>
+    (right.priority || 0) - (left.priority || 0) ||
+    (Date.parse(right.last_message_at) || 0) - (Date.parse(left.last_message_at) || 0) || right.id - left.id)
+  return { list: ordered.slice(end - size, end), total: results.reduce((sum, result) => sum + result.total, 0) }
+}
+
+function displaySessions(response, page, size) {
+  const rows = rowsOf(response)
+  sessions.value = rows.map(row => ({
+    ...mapSession(row), customerName: row.user_name || '访客', channel: row.platform || 'web',
+    status: row.status, priority: row.priority
+  }))
+  Object.assign(sessionPage, { page, size, total: response?.total ?? rows.length })
+}
+
+async function loadSessions() {
+  const version = ++listVersion
+  const { page, size } = sessionPage
+  const status = filterStatus.value
+  const params = { page, page_size: size }
+  if (status) params.status = status
+  sessionsLoading.value = true
+  try {
+    const response = status === '__active__'
+      ? await activeSessionPage(page, size, version)
+      : await getSessions(!status && page === 1 && size === 20 ? undefined : params)
+    if (version !== listVersion) return
+    displaySessions(response, page, size)
+    return version
+  } catch (error) {
+    if (version === listVersion && !isUserReportedError(error)) ElMessage.error(t('加载失败'))
+  } finally {
+    if (version === listVersion) sessionsLoading.value = false
+  }
+}
+
+async function openDeepLink(deepLinkId, version) {
+  const first = findSession(deepLinkId)
+  if (first) return selectSession(first)
+  const selection = selectionVersion
+  let size = rtNum('frontend_ui', 'deep_link_scan_page_size', 500)
+  try {
+    for (let page = 1; ; page++) {
+      const response = await getSessions({ page, page_size: size })
+      if (version !== listVersion || selection !== selectionVersion) return
+      const rows = rowsOf(response)
+      size = Math.min(size, maxPageSize)
+      if (rows.some(row => row.session_id === deepLinkId || String(row.id) === String(deepLinkId))) {
+        displaySessions(response, page, size)
+        selectSession(findSession(deepLinkId))
+        return
+      }
+      if (rows.length < size || page * size >= (response?.total ?? rows.length)) break
+    }
+    console.warn('[customerSession] 深链指定的会话不在当前列表内:', deepLinkId)
+    ElMessage.warning(`未找到会话 ${deepLinkId}，它可能已不在可加载的会话范围内`)
+  } catch (error) {
+    if (version === listVersion && selection === selectionVersion && !isUserReportedError(error)) ElMessage.error(t('加载失败'))
+  }
+}
+
+onUnmounted(() => {
+  disposed = true
+  listVersion++
+  messageVersion++
+  selectionVersion++
+})
 
 onMounted(async () => {
   catalog.ensure()
-  await loadSessions()
+  const version = await loadSessions()
   const deepLinkId = route.query?.session_id
-  if (deepLinkId) {
-    const hit = await fetchDeepLinkSession(deepLinkId)
-    if (hit) {
-      await selectSession(hit)
-    } else {
-      console.warn('[customerSession] 深链指定的会话不在当前列表内:', deepLinkId)
-      ElMessage.warning(`未找到会话 ${deepLinkId}，它可能已不在可加载的会话范围内`)
-    }
-  }
+  if (deepLinkId && version === listVersion) await openDeepLink(deepLinkId, version)
+  if (disposed) return
   await Promise.all([loadAllTags(), loadQuickReplies()]);
+  if (disposed) return
   try {
     const res = await getMyAgent()
+    if (disposed) return
     const me = res;
     if (me?.agent_id) {
       myAgentId.value = me.agent_id
@@ -602,6 +848,7 @@ onMounted(async () => {
   } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
   try {
     const res = await getOnlineAgents()
+    if (disposed) return
     const list = res || [];
     const arr = Array.isArray(list) ? list : list.list || []
     if (arr.length > 0) {
@@ -635,7 +882,6 @@ onMounted(async () => {
 .main-content {
   flex: 1;
   display: grid;
-  /* 方向10：三栏布局：左 320 / 中 1fr / 右 320 */
   grid-template-columns: 320px 1fr 320px;
   gap: 16px;
   min-height: 0;
@@ -670,7 +916,6 @@ onMounted(async () => {
   cursor: pointer;
   &:hover { background: #f5f7fa; }
   &.active { background: #ecf5ff; }
-  /* C2：已拉黑会话项视觉降级（灰化 + 左侧红线） */
   &.blacklisted {
     opacity: 0.7;
     border-left: 3px solid #F56C6C;
@@ -696,6 +941,7 @@ onMounted(async () => {
 }
 .chat-area :deep(.el-card__body) {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -717,7 +963,6 @@ onMounted(async () => {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    /* 状态点指示灯：AI 托管=绿灯脉冲 / 人工接管=蓝灯（对应设计文档"顶栏绿灯"） */
     .status-dot {
       display: inline-block;
       width: 8px;
