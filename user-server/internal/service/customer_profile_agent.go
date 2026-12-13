@@ -28,11 +28,12 @@ var errCustomerProfileAgentStoreUnavailable = errors.New("客户画像智能体�
 
 type CustomerProfileAgentInput struct {
 	Agent             *model.AIAgent
+	Status            *int
 	TagPool           []string
 	Keywords          []string
 	SemanticKeywords  []string
 	SystemDescription string
-	RuleEnabled       bool
+	RuleEnabled       *bool
 }
 
 type CustomerProfileAgentView struct {
@@ -112,10 +113,8 @@ func (s *CustomerProfileAgentService) Create(ctx context.Context, in *CustomerPr
 	if strings.TrimSpace(a.Persona) == "" {
 		a.Persona = "你是客户画像智能体：从双方对话中提取客户特征并输出可复用的画像标签，不参与自动回复。"
 	}
-	if a.Status == 0 {
-		a.Status = 1
-	}
-	if err := s.repo.Create(ctx, a); err != nil {
+	a.Status = ruleAgentStatus(in.Status, 1)
+	if err := s.repo.CreateRuleAgent(ctx, a); err != nil {
 		return nil, err
 	}
 	if err := s.saveRule(ctx, a.ID, in); err != nil {
@@ -138,6 +137,7 @@ func (s *CustomerProfileAgentService) Update(ctx context.Context, in *CustomerPr
 	}
 	a.AgentType = string(model.AgentTypeCustomerProfile)
 	a.AgentCode = existing.AgentCode
+	a.Status = ruleAgentStatus(in.Status, existing.Status)
 	if err := s.repo.Update(ctx, a); err != nil {
 		return nil, err
 	}
@@ -162,18 +162,21 @@ func (s *CustomerProfileAgentService) saveRule(ctx context.Context, agentID uint
 		Keywords:          model.JSONStrings(normalizeRuleWords(in.Keywords)),
 		SemanticKeywords:  model.JSONStrings(normalizeRuleWords(in.SemanticKeywords)),
 		SystemDescription: strings.TrimSpace(in.SystemDescription),
-		Enabled:           in.RuleEnabled,
+		Enabled:           boolOrDefaultTrue(in.RuleEnabled),
 	}
-	if existing != nil {
-		return s.rules.Update(ctx, existing.ID, map[string]any{
-			"tag_pool":           rule.TagPool,
-			"keywords":           rule.Keywords,
-			"semantic_keywords":  rule.SemanticKeywords,
-			"system_description": rule.SystemDescription,
-			"enabled":            rule.Enabled,
-		})
+	if existing == nil {
+		return s.rules.Create(ctx, rule)
 	}
-	return s.rules.Create(ctx, rule)
+	updates := map[string]any{
+		"tag_pool":           rule.TagPool,
+		"keywords":           rule.Keywords,
+		"semantic_keywords":  rule.SemanticKeywords,
+		"system_description": rule.SystemDescription,
+	}
+	if in.RuleEnabled != nil {
+		updates["enabled"] = *in.RuleEnabled
+	}
+	return s.rules.Update(ctx, existing.ID, updates)
 }
 
 func (s *CustomerProfileAgentService) Delete(ctx context.Context, id uint) error {
