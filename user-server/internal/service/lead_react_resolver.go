@@ -102,6 +102,8 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 	return LeadReactResolver{
 		HistoricalLeads: func(ctx context.Context, task LeadReactTask, query string) (string, error) {
 			if !validLeadReactTaskContext(ctx, task) {
+				logger.Warnf("[lead-react] 历史线索工具拒绝：task 上下文无效 platform=%q sourceRef=%q conv=%q sender=%q",
+					task.Platform, task.SourceRef, task.ConversationID, task.SenderID)
 				return "", errLeadReactToolUnavailable
 			}
 			scope, frozen, err := leadReactFrozenScope(ctx, task)
@@ -151,10 +153,15 @@ func NewLeadReactResolver(judgements leadReactJudgementStore, sessions leadReact
 		},
 		Customer360: func(ctx context.Context, task LeadReactTask, query string) (string, error) {
 			if !validLeadReactTaskContext(ctx, task) || task.RawFallback {
+				// RawFallback 表示账号未绑定渠道、只能按原始 sourceRef 匹配。
+				// 这类任务拿不到可信会话范围，工具必须拒绝；但要能看出是这条原因。
+				logger.Warnf("[lead-react] 客户360工具拒绝：rawFallback=%v 上下文有效=%v platform=%q account=%q",
+					task.RawFallback, validLeadReactTaskContext(ctx, task), task.Platform, task.SourceRef)
 				return "", errLeadReactToolUnavailable
 			}
 			userID := strings.TrimSpace(task.SenderID)
 			if userID == "" {
+				logger.Warnf("[lead-react] 客户360工具拒绝：sender 为空 platform=%q conv=%q", task.Platform, task.ConversationID)
 				return "", errLeadReactToolUnavailable
 			}
 			scope, frozen, err := leadReactFrozenScope(ctx, task)
