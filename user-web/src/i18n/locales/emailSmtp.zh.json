@@ -1,0 +1,8 @@
+{
+  "serverPlaceholder": "请输入 SMTP 服务器地址",
+  "portRange": "请输入 1 到 65535 之间的整数",
+  "limitRange": "请输入 1 到 9007199254740991 之间的整数",
+  "keepPassword": "留空则保留原密码",
+  "blankPassword": "密码不能全为空白字符",
+  "loadFailed": "加载发件账号失败"
+}
