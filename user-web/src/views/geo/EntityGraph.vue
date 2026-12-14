@@ -55,7 +55,6 @@
                   style="width:120px"
                   clearable
                   @change="reloadFromFirstPage"
-                  @clear="reloadFromFirstPage"
                 >
                   <el-option
                     v-for="t in entityTypes"
@@ -101,12 +100,11 @@
                 </template>
               </el-table-column>
             </el-table>
-            <!-- 原来只展示接口默认的 20 行、没有分页，其余 300+ 实体无法浏览 -->
             <el-pagination
               v-model:current-page="page"
               v-model:page-size="pageSize"
               class="mt-2"
-              small
+              size="small"
               layout="prev, pager, next, total"
               :total="entityTotal"
               :page-size="pageSize"
@@ -255,8 +253,6 @@ import { listEntities, getEntityRelations, extractEntities as _extractEntities }
 import { geoApi } from '@/api/geo.js'
 
 const entities = ref([])
-// 接口返回 total（全库 358），列表本身只有一页 20 行，
-// KPI 以前用 entities.length 统计，等于把「实体总数」显示成分页大小。
 const entityTotal = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
@@ -269,7 +265,6 @@ const schema = ref('')
 const schemaLoading = ref(false)
 const entityTable = ref(null)
 
-// 类型下拉：既有类型枚举 + 已加载行的类型（后端数据存在大小写变体，如 Concept/concept）
 const ENTITY_TYPES = ['Concept', 'Product', 'Person', 'Organization', 'Location']
 const entityTypes = computed(() => {
   const set = new Set([...ENTITY_TYPES, ...entities.value.map(e => e.type).filter(Boolean)])
@@ -302,7 +297,6 @@ const loadEntities = async () => {
   loading.value = false
 }
 
-// 改筛选/搜索条件时回到第 1 页，否则会停在越界页显示空列表
 const reloadFromFirstPage = () => {
   page.value = 1
   loadEntities()
@@ -325,18 +319,16 @@ const onGenerateSchema = async () => {
   }
   schemaLoading.value = true
   try {
-    let brandName = 'HiveMTK', domain = '';
+    let geoConfig
     try {
-      const cfg = await geoApi.getConfig()
-      brandName = cfg?.brand_name || brandName
-      domain = cfg?.domain || ''
-    } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+      geoConfig = await geoApi.getConfig()
+    } catch {
+      geoConfig = null
+    }
     const data = await geoApi.generateSchema({
-      // 后端 /api/geo/content/schema 只读 description；此前发 content/keyword
-      // 会被忽略，生成器拿到空描述，Schema 结果为空。
       description: currentEntity.value.description || currentEntity.value.name,
-      brand_name: brandName,
-      domain
+      brand_name: geoConfig?.brand_name || 'HiveMTK',
+      domain: geoConfig?.domain || ''
     }, { timeout: 45000 })
     const result = typeof data === 'string' ? data : (data?.schema_json || data?.schema || JSON.stringify(data, null, 2))
     try {
