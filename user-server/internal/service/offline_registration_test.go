@@ -66,14 +66,16 @@ func TestOfflineRegistrationWritesTenantRow(t *testing.T) {
 		t.Fatalf("邮箱选填后无邮箱应通过: %v", err)
 	}
 
-	// 3) 真正调用初始化，断言租户行落库
-	err := svc.InitAdminWithRegistration(ctx,
+	registration, err := svc.InitAdminWithRegistration(ctx,
 		"offline_admin", "Admin@123456", "boss@example.com",
 		"李四", "13900001111", "某某科技有限公司",
 		"91330100MA2XXXXX1A", "杭州市", true, "2026-10-17.v1",
 		"203.0.113.9", "TestAgent/1.0")
 	if err != nil {
 		t.Fatalf("离线初始化失败: %v", err)
+	}
+	if registration.RegMode != model.TenantRegModeOffline || registration.PlatformSync != model.TenantSyncSkipped {
+		t.Fatalf("离线登记状态错误 %+v", registration)
 	}
 
 	var tn model.Tenant

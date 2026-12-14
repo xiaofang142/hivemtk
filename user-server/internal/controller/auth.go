@@ -11,7 +11,6 @@ import (
 
 	bizerr "hivemtk-user/internal/domain/errors"
 	"hivemtk-user/internal/middleware"
-	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/dbstate"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils"
@@ -1040,12 +1039,12 @@ func (c *AuthController) InitAdmin(ctx *gin.Context) {
 		return
 	}
 
-	if err := c.authService.InitAdminWithRegistration(ctx.Request.Context(),
+	registration, err := c.authService.InitAdminWithRegistration(ctx.Request.Context(),
 		req.Username, req.Password, req.Email, req.RealName, req.ContactPhone,
 		req.CompanyName, req.LicenseNo, req.Address,
 		req.RegulatoryAck, req.AgreementVersion,
-		// 003 T010 静默合规采集：服务端视角取 ClientIP/UA，前端无感知
-		ctx.ClientIP(), ctx.Request.UserAgent()); err != nil {
+		ctx.ClientIP(), ctx.Request.UserAgent())
+	if err != nil {
 		if errors.Is(err, service.ErrAdminAlreadyInitialized) {
 			response.Error(ctx, http.StatusForbidden, response.ErrSystemAlreadyInitialized)
 			return
@@ -1054,18 +1053,12 @@ func (c *AuthController) InitAdmin(ctx *gin.Context) {
 		return
 	}
 
-	// reg_mode 按 TENANT_MODE 实际返回（003 T012）：硬编码 offline 会让
-	// 云端 SaaS 实例（TENANT_MODE=on）的初始化在响应里自称"离线部署"。
-	regMode := model.TenantRegModeOffline
-	if tenant.IsMultiTenant() {
-		regMode = model.TenantRegModeSaaS
-	}
 	response.Success(ctx, gin.H{
 		"username":      req.Username,
 		"real_name":     req.RealName,
 		"company_name":  req.CompanyName,
-		"reg_mode":      regMode,
-		"platform_sync": model.TenantSyncSkipped,
+		"reg_mode":      registration.RegMode,
+		"platform_sync": registration.PlatformSync,
 		"message":       "超管创建成功，请使用此账号登录",
 	}, "超管初始化完成")
 }
