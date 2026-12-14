@@ -1,76 +1,134 @@
 <script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { hero } from '../config/content.js'
-import InboxFilm from './InboxFilm.vue'
+import { demoAgents } from '../config/inboxDemo.js'
+import filmUrl from '../../concepts/2026-12-customer-next-step/dusk.mp4'
+import coverUrl from '../../concepts/2026-12-customer-next-step/dusk.jpg'
+
+const chapterSeconds = 5
+const video = ref(null)
+const elapsed = ref(0)
+const playing = ref(false)
+const unavailable = ref(false)
+const activeChapter = computed(() => Math.min(Math.floor(elapsed.value / chapterSeconds), demoAgents.length - 1))
+const playbackLabel = computed(() => playing.value ? '暂停短片' : elapsed.value >= 15 ? '重播短片' : '播放短片')
+let reducedMotion
+
+function chapterProgress(index) {
+  return `${Math.max(0, Math.min(1, elapsed.value / chapterSeconds - index)) * 100}%`
+}
+
+async function play() {
+  try {
+    await video.value.play()
+  } catch (error) {
+    if (error.name === 'NotSupportedError') unavailable.value = true
+  }
+}
+
+function showChapter(index) {
+  const film = video.value
+  if (!film.readyState && film.preload === 'none') {
+    film.preload = 'auto'
+    film.load()
+  }
+  elapsed.value = index * chapterSeconds
+  film.currentTime = elapsed.value
+  if (!reducedMotion.matches) play()
+}
+
+function pauseForReducedMotion() {
+  if (reducedMotion.matches) video.value?.pause()
+}
+
+onMounted(() => {
+  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reducedMotion.addEventListener('change', pauseForReducedMotion)
+  if (!reducedMotion.matches && !navigator.connection?.saveData) play()
+})
+onUnmounted(() => reducedMotion.removeEventListener('change', pauseForReducedMotion))
 </script>
 
 <template>
-  <section id="hero" class="container introduction">
-    <div class="pitch">
-      <h1>
-        {{ $t(hero.title[0]) }}
-        <span>{{ $t(hero.title[1]) }}<svg viewBox="0 0 360 22" preserveAspectRatio="none" aria-hidden="true">
-          <path fill="var(--honey)" d="M2 16Q154-11 345 9Q371 16 348 19Q189 11 9 22Q0 22 2 16Z" />
-        </svg></span>
-      </h1>
-      <p>{{ $t(hero.description) }}</p>
-      <div class="actions">
-        <a :href="hero.cloudCta.href" class="try">{{ $t(hero.cloudCta.text) }}
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
-        </a>
-        <a :href="hero.deployCta.href">{{ $t(hero.deployCta.text) }}</a>
-      </div>
+  <section class="cinema film">
+    <div class="landscape" :style="{ backgroundImage: `url(${coverUrl})` }">
+      <video v-if="!unavailable" ref="video" :poster="coverUrl" :src="filmUrl" preload="none" muted playsinline
+        aria-hidden="true" disablepictureinpicture @timeupdate="elapsed = video.currentTime"
+        @playing="playing = true" @pause="playing = false" @error="unavailable = true" />
+      <blockquote>{{ $t('想买辆轻便的通勤车，') }}<br>{{ $t('预算三千，周六能试骑吗？') }}</blockquote>
     </div>
-    <InboxFilm />
+    <div class="frame pitch">
+      <p class="eyebrow">{{ $t('AI 私域运营系统') }}</p>
+      <h1>{{ $t(hero.title[0]) }}<br><em>{{ $t(hero.title[1]) }}</em></h1>
+      <p class="intro">{{ $t('一个收件箱，三个 AI 智能体。') }}<br>{{ $t(hero.description) }}</p>
+      <a class="pill primary" href="#inbox">{{ $t('换条咨询试试') }}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7" /></svg>
+      </a>
+    </div>
+    <figure class="frame chapters" :aria-label="$t('三个智能体如何处理试骑咨询')">
+      <div class="transport">
+        <button v-if="!unavailable" class="playback" type="button" :aria-label="$t(playbackLabel)" @click="playing ? video.pause() : play()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path v-if="playing" d="M8.5 6v12m7-12v12" stroke-width="3" />
+            <path v-else-if="elapsed >= 15" d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7" />
+            <path v-else d="M7 5v14l12-7Z" fill="currentColor" />
+          </svg>
+        </button>
+        <div>{{ $t('试骑咨询 · 演示') }}
+          <span v-if="unavailable" class="clock">{{ $t('静态预览') }}</span>
+          <span v-else class="clock" dir="ltr">00:{{ String(Math.floor(elapsed)).padStart(2, '0') }} / 00:15</span>
+        </div>
+      </div>
+      <figcaption>
+        <button v-for="(agent, index) in demoAgents" :key="agent.id" class="chapter" type="button"
+          :disabled="unavailable" :aria-current="activeChapter === index ? 'step' : undefined"
+          :style="{ '--progress': chapterProgress(index) }" @click="showChapter(index)">
+          <strong><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="agent.icon" /></svg>{{ $t(agent.label) }}</strong>
+          <span>{{ $t(agent.summary) }}</span>
+        </button>
+      </figcaption>
+    </figure>
   </section>
 </template>
 
+<style scoped src="../../concepts/2026-12-customer-next-step/concept.css"></style>
 <style scoped>
-.introduction {
-  display: grid;
-  grid-template-columns: minmax(0, .82fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 5%;
-  min-height: min(80svh, 850px);
-  padding-block: clamp(30px, min(6vw, 6svh), 82px);
+figcaption { display: contents; }
+.landscape { background-position: 73% 63%; background-size: cover; }
+h1 { color: inherit; font-family: inherit; }
+.playback { flex-shrink: 0; }
+button { text-align: start; }
+button:disabled { cursor: default; }
+.clock { white-space: nowrap; }
+h1:lang(en) { font-size: clamp(38px, min(4.7vw, 9.5vh), 104px); }
+h1:lang(ja) { font-size: clamp(36px, min(4.1vw, 9vh), 88px); }
+.cinema:dir(rtl) :is(h1, em, .eyebrow) { letter-spacing: normal; }
+.cinema:dir(rtl) :is(.landscape, blockquote) { transform: scaleX(-1); }
+blockquote:dir(rtl) { border-radius: 21px 21px 21px 3px; }
+blockquote:dir(rtl)::after { left: 0; right: auto; transform: scaleX(-1); }
+.chapter:dir(rtl)::before { left: auto; right: 0; }
+@media (min-width: 1201px) {
+  .cinema { padding-top: 96px; }
+  .chapter:last-child:dir(ltr), .chapter:first-child:dir(rtl) { padding-right: 12px; }
 }
-h1 {
-  font: 800 clamp(2.8rem, 5.6vw, 4.6rem)/1.22 var(--font-body);
-  letter-spacing: -.05em;
-  text-wrap: balance;
+@media (min-width: 961px) and (max-width: 1200px) {
+  .cinema { height: clamp(596px, calc(100svh - 68px), 69vw); }
 }
-h1:lang(en) { font: 700 clamp(2.4rem, 4.6vw, 3.85rem)/1.1 var(--font-display); }
-h1:lang(ja) { font-size: clamp(1.85rem, 3.75vw, 3.1rem); }
-h1:lang(ar) { font-size: clamp(2.1rem, 4.1vw, 3.4rem); letter-spacing: normal; }
-h1 span { display: block; width: fit-content; position: relative; isolation: isolate; }
-h1 svg { position: absolute; width: 101%; height: .32em; bottom: -.06em; left: 0; z-index: -1; }
-p { color: var(--text-soft); font-size: clamp(1rem, 1.4vw, 1.2rem); margin-block: 30px 38px; text-wrap: pretty; }
-.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
-.actions a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 15px;
-  border-radius: 99px;
-  padding: 12px 25px;
-  border: 1px solid var(--border-strong);
-  font-weight: 700;
-  transition: background .2s;
+@media (min-width: 741px) {
+  blockquote:not(:lang(zh)) { top: auto; bottom: 60%; max-width: 24%; right: 28%; line-height: 1.45; }
+  .intro { max-width: 47%; }
+  .intro:lang(zh) { max-width: none; }
 }
-.actions a:hover { background: var(--bg-subtle); }
-.actions .try { background: var(--honey); border-color: transparent; }
-.actions .try:hover { background: #ffb91f; }
-.try:dir(rtl) svg { transform: scaleX(-1); }
-@media (max-width: 840px) {
-  .introduction { grid-template-columns: 1fr; gap: 24px; max-width: 630px; padding-block: 24px 54px; }
-  .pitch { text-align: center; }
-  h1 { font-size: clamp(2.3rem, 10vw, 3.4rem); }
-  h1:lang(en), h1:lang(ar) { font-size: clamp(1.9rem, 8vw, 3rem); }
-  h1:lang(ja) { font-size: clamp(1.58rem, 7.9vw, 2.9rem); }
-  h1 span { margin-inline: auto; }
-  p { margin: 14px auto 18px; max-width: 38ch; font-size: clamp(.82rem, 4vw, .95rem); text-wrap: balance; }
-  .actions { justify-content: center; gap: 10px; }
-  .actions a { padding: 10px 14px; font-size: .9rem; gap: 8px; }
-  .actions:lang(en) a, .actions:lang(ar) a { padding-inline: 12px; }
+@media (min-width: 741px) and (max-width: 960px) {
+  .landscape blockquote { right: 21%; max-width: 32%; }
 }
-@media (max-width: 370px) { .try svg { display: none; } }
+@media (max-width: 740px) {
+  .landscape { background-position: 85% 58%; }
+  h1:lang(en) { font-size: 10vw; }
+  h1:lang(ja) { font-size: 8.8vw; }
+  blockquote:not(:lang(zh)) { max-width: 49%; line-height: 1.35; font-size: 13px; }
+  .chapter:not(:lang(zh)) { grid-template-columns: 38% 1fr; }
+  .chapter:not(:lang(zh)) strong { font-size: 14px; }
+  .transport div { flex-wrap: wrap; }
+}
 </style>

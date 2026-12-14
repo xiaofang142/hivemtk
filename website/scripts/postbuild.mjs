@@ -36,7 +36,10 @@ if (!existsSync(distIndex)) {
   console.error('✗ dist/index.html 不存在，无法铺设路由壳文件')
   process.exit(1)
 }
-const shellText = readFileSync(distIndex, 'utf-8')
+const shellText = readFileSync(distIndex, 'utf-8').replace(
+  /(<meta (?:property="og:image"|name="twitter:image") content=")\/(?!\/)/g,
+  '$1https://xapptool.cn/'
+)
 
 const widgetInitPath = resolve(distDir, 'widget-init.js')
 const widgetText = existsSync(widgetInitPath) ? readFileSync(widgetInitPath, 'utf-8') : ''

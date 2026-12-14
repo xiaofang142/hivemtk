@@ -38,10 +38,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header ref="header" @keydown.esc="openMenu = ''">
+  <header ref="header" :class="{ dusk: route.name === 'Home' }" @keydown.esc="openMenu = ''">
     <div class="container navigation">
       <RouterLink to="/" class="brand" @click="openMenu = ''">
-        <svg width="43" height="40" viewBox="0 0 46 42" fill="none" aria-hidden="true">
+        <svg v-if="route.name === 'Home'" width="36" height="36" viewBox="0 0 44 44" fill="#ffbf57" aria-hidden="true">
+          <path d="M21 19C19 9 14 3 8 4 1 5 0 14 6 18c4 3 11 2 15 1Zm2 0C25 9 30 3 36 4c7 1 8 10 2 14-4 3-11 2-15 1ZM10 23h24a14 14 0 0 1-1 5H11a14 14 0 0 1-1-5Zm3 8h18c-2 4-6 7-9 9-3-2-7-5-9-9Z" />
+          <circle cx="22" cy="9" r="3.1" />
+        </svg>
+        <svg v-else width="43" height="40" viewBox="0 0 46 42" fill="none" aria-hidden="true">
           <g stroke="currentColor" stroke-width="2.7" stroke-linejoin="round" transform="rotate(-14 23 21)">
             <path d="M18 17C3 2 21-2 23 14C27-3 44 5 28 17" fill="white" />
             <path d="M8 23 2 26l6 2a13 13 0 0 0 12 9h7a12 12 0 1 0 0-24h-7A13 13 0 0 0 8 23Z" fill="var(--honey)" />
@@ -52,7 +56,14 @@ onUnmounted(() => {
         {{ brand.logoText }}
       </RouterLink>
       <nav id="site-links" :class="{ expanded: openMenu === 'links' }" :aria-label="$t('官网导航')">
-        <RouterLink v-for="link in nav.links" :key="link.href" :to="link.href" @click="openMenu = ''">{{ $t(link.label) }}</RouterLink>
+        <template v-if="route.name === 'Home'">
+          <RouterLink to="/#inbox" @click="openMenu = ''">{{ $t('场景体验') }}</RouterLink>
+          <RouterLink to="/#deploy" @click="openMenu = ''">{{ $t('私有化部署') }}</RouterLink>
+          <RouterLink to="/faq" @click="openMenu = ''">{{ $t('常见问题') }}</RouterLink>
+        </template>
+        <template v-else>
+          <RouterLink v-for="link in nav.links" :key="link.href" :to="link.href" @click="openMenu = ''">{{ $t(link.label) }}</RouterLink>
+        </template>
       </nav>
       <div class="nav-actions">
         <div class="language">
@@ -95,7 +106,26 @@ button { gap: 6px; font: inherit; min-height: 44px; justify-content: center; }
 .experience { padding: 9px 20px; background: var(--text); color: white; border-radius: 99px; }
 .experience:hover { background: var(--primary); }
 .menu { display: none; }
+.dusk {
+  --text-soft: #f9f5e9;
+  --primary: #ffbf57;
+  --bg-surface: #081d1b;
+  --bg-base: #081d1b;
+  --bg-subtle: #173832;
+  color: var(--text-soft);
+  background: transparent;
+  border: 0;
+  position: absolute;
+  inset-inline: 0;
+}
+.dusk .navigation { width: min(87%, 1460px); padding-inline: 0; height: 96px; }
+.dusk nav a { color: inherit; text-shadow: 0 1px 7px #081d1b; }
+.dusk nav a:hover { color: var(--primary); }
+.dusk .experience { background: #081d1b66; border: 1px solid #fff8e780; }
+.dusk .experience:hover { background: var(--text-soft); color: #081d1b; }
 @media (max-width: 1200px) {
+  .dusk { position: sticky; background: var(--bg-base); }
+  .dusk .navigation { height: 68px; width: 90%; }
   body:has(.film) .nav-actions { padding-inline-end: 58px; }
   body:has(.film) .language .options { inset-inline-end: -70px; }
   :global(body:has(.film) .mcw-floating-btn[aria-expanded="false"]) {
