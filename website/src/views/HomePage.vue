@@ -16,6 +16,7 @@ const nextStep = computed(() => {
 
 <template>
   <div class="journey">
+    <MessageJourney />
     <HeroSection />
     <section id="inbox" aria-labelledby="inbox-title">
       <div class="frame">
@@ -46,7 +47,6 @@ const nextStep = computed(() => {
         <p class="note">{{ $t('以上为预设示例。每个渠道账号可独立启用这三个智能体，客户画像在满足条件后更新。') }}</p>
       </div>
     </section>
-    <MessageJourney />
     <section id="deploy" aria-labelledby="deploy-title">
       <div class="frame">
         <p class="eyebrow">{{ $t('开源 · AGPL-3.0') }}</p>

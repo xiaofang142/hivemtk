@@ -10,27 +10,29 @@ const { t } = useI18n()
 const inquiry = demoInquiries[1]
 const section = ref(null)
 const sectionInView = ref(false)
+const conversation = ref(null)
+const conversationInView = ref(false)
 const diagram = ref(null)
+const diagramInView = ref(false)
 const source = shallowRef(channels[0])
 const destination = shallowRef(notificationRoutes[1])
 const seconds = ref(0)
 const vertical = ref(false)
-const visible = ref(false)
+const visible = computed(() => conversationInView.value || diagramInView.value)
 const playing = ref(false)
 const reducedMotion = ref(false)
 const stage = computed(() => journeyAt(seconds.value))
 const finished = computed(() => seconds.value >= journeyDuration)
-const captions = computed(() => ({
-  report: t(inquiry.message),
-  bus: t('核对账号，统一消息格式，去重后保存到会话，再按账号设置分发。'),
-  agents: t('查试骑时间，识别购车意向，结合历史对话整理偏好。'),
-  deliver: t('原渠道已确认发送回复。正在把试骑线索发给负责店员。'),
-  notified: t(inquiry.lead),
-}))
+const progressText = {
+  report: '小周发来一条试骑咨询。',
+  bus: '核对账号、统一格式，去重后保存会话并分发。',
+  agents: '正在查试骑时间，整理购车需求。',
+  deliver: '正在通知店员跟进试骑。',
+}
 const outcomes = computed(() => ({
-  reply: { title: '原渠道回复', mark: source.value, text: inquiry.reply },
-  lead: { title: '通知店员', mark: destination.value, text: '周六试骑，待确认到店时间。' },
-  profile: { title: '客户画像', text: '日常通勤，偏好轻便。' },
+  reply: { title: '回复小周', mark: source.value },
+  lead: { title: '通知店员', mark: destination.value },
+  profile: { title: '客户画像' },
 }))
 const outreach = [{ id: 'sms', label: '短信' }, { id: 'email', label: '邮件' }, { id: 'card', label: '卡片' }]
 const label = channel => /[\u4e00-\u9fff]/.test(channel.label) ? t(channel.label) : channel.label
@@ -89,11 +91,13 @@ onMounted(() => {
   playing.value = !reducedMotion.value
   observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (entry.target === diagram.value) visible.value = entry.intersectionRatio >= 0.35
+      if (entry.target === conversation.value) conversationInView.value = entry.intersectionRatio >= 0.35
+      else if (entry.target === diagram.value) diagramInView.value = entry.intersectionRatio >= 0.35
       else sectionInView.value = entry.isIntersecting
     }
   }, { threshold: [0, 0.35] })
   observer.observe(section.value)
+  observer.observe(conversation.value)
   observer.observe(diagram.value)
   motionPreference.addEventListener('change', syncMotion)
   narrowScreen.addEventListener('change', syncLayout)
@@ -109,11 +113,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section id="message-bus" ref="section" :class="{ 'in-view': sectionInView }" aria-labelledby="journey-title">
+  <section id="message-bus" ref="section" :class="{ 'in-view': sectionInView, running: playing && visible }" aria-labelledby="journey-title">
     <div class="flow-frame">
       <p class="kicker">{{ $t('消息总线') }} · {{ $t('试骑咨询 · 演示') }}</p>
       <div class="heading-row">
-        <h2 id="journey-title">{{ $t('一条消息，') }}<em>{{ $t('怎样到店员手里？') }}</em></h2>
+        <h1 id="journey-title">{{ $t('一条消息，') }}<em>{{ $t('怎样到店员手里？') }}</em></h1>
         <div class="playback">
           <button v-if="!finished" type="button" :aria-label="playing ? $t('暂停动画') : $t('继续播放动画')" @click="playing = !playing">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path :d="playing ? 'M6 4h4v16H6zm8 0h4v16h-4z' : 'M6 3v18l15-9Z'" /></svg>
@@ -124,10 +128,23 @@ onUnmounted(() => {
           <time dir="ltr">00:{{ String(Math.floor(seconds)).padStart(2, '0') }} / 00:15</time>
         </div>
       </div>
-      <div class="readout" :aria-live="playing ? 'off' : 'polite'" aria-atomic="true">
-        <ChannelMark :channel="source" />
-        <strong>{{ channelTitle(source) }} · {{ $t(inquiry.name) }}</strong>
-        <span>{{ captions[stage.chapter] }}</span>
+      <div ref="conversation" class="conversation" aria-live="polite">
+        <div class="incoming">
+          <strong><ChannelMark :channel="source" />{{ channelTitle(source) }} · {{ $t(inquiry.name) }}</strong>
+          <p>{{ $t(inquiry.message) }}</p>
+        </div>
+        <div v-if="stage.completed.includes('reply')" class="reply">
+          <strong>{{ $t('AI 回复') }} · {{ label(source) }}<ChannelMark :channel="source" /></strong>
+          <p>{{ $t(inquiry.reply) }}</p>
+        </div>
+        <div v-if="stage.completed.includes('lead')" class="notification" :key="destination.id">
+          <strong>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0v4l2 4H4l2-4ZM10 21h4M12 2v2M3 9q0-3 2-5m16 5q0-3-2-5" /></svg>
+            {{ $t('AI 线索') }} · {{ $t('店员通知') }} · {{ label(destination) }}<ChannelMark :channel="destination" />
+          </strong>
+          <p>{{ $t(inquiry.lead) }}</p>
+        </div>
+        <p v-else class="progress-text" :key="stage.chapter">{{ $t(progressText[stage.chapter]) }}</p>
       </div>
       <div ref="diagram" class="diagram" :data-stage="stage.chapter">
         <JourneyTracks :seconds="seconds" :source-index="channels.indexOf(source)" :vertical="vertical" />
@@ -161,7 +178,8 @@ onUnmounted(() => {
               <b>{{ $t(outcomes[agent.id].title) }}</b>
               <svg v-if="stage.completed.includes(agent.id)" class="check" viewBox="0 0 24 24" :aria-label="$t('已完成')" role="img"><path d="m4 12 5 5L20 6" /></svg>
             </div>
-            <p>{{ $t(outcomes[agent.id].text) }}</p>
+            <p v-if="outcomes[agent.id].mark">{{ label(outcomes[agent.id].mark) }}</p>
+            <p v-else-if="stage.completed.includes('profile')">{{ $t('日常通勤，偏好轻便。') }}</p>
           </div>
         </div>
       </div>
