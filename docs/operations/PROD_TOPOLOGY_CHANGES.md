@@ -34,6 +34,13 @@
 - 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-202645`，SHA-256 为 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`。自动回滚要求 `message_hub` 结构指纹与发布前的 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 一致。
 - 首次全量测试中，开户用例留下的模块过滤器使管理员菜单从预期的 9 项变成 8 项。`cee506466` 在菜单测试中显式开启全部模块并在结束时恢复原过滤器。17 个相关用例、`go vet`、专用 PostgreSQL 全包无缓存串行 `make test-go`、构建及版本校验均通过。容器内和公网健康检查通过，默认口令探针记为 `inconclusive`。发布日志为 `$TMPDIR/opencode/shared-key-user-release-20261214-202645.log`。
 
+### 首次 SaaS 租户登记验证（北京时间）
+
+- 发布后真实浏览器只读点验于 `2026-12-14T21:46:00+08:00` 完成：商户管理默认页面显示 `共 22 条`；点击侧栏“租户管理”后显示 `登记总数 115`、`同步失败待处理 0`，同步态筛选为“全部”，默认分页为 `20条/页`，首屏快照显示 20 个租户码条目。
+- `platform_db` 于 `2026-12-14T21:52:45+08:00` 在只读事务中复核：有效登记 115 条，全部为 `saas/synced`，发布后新增 0 条；共有 115 个租户码、109 个公司名称、1 个商户 key 和 1 个 `install_id`，115 条均同时带有商户 key 与 `install_id`。有效商户 22 个，其中 21 个未填写部署模式、1 个未填写安装号。
+- `user_db` 于 `2026-12-14T21:46:01+08:00` 在只读事务中复核：`saas/synced` 113 条、`offline/skipped` 1 条，发布后新增 0 条，最新 SaaS 登记时间为 `2026-12-14 18:04:15+08:00`。该库统计与平台登记统计分别保留，不据此对历史未认领安装作补录推断。
+- `https://workapi.xapptool.cn/api/health` 和 `/api/system/init-status` 均返回 HTTP 200；响应分别为 `status=ok` 与 `initialized=true,state=INITIALIZED`。
+
 ### 平台接收与线上对账（北京时间）
 
 - 平台 `01506a700b9bbe6b61496fe954a4873a5c551129` 后端于 18:02 上线，`platform_db` 已建 `llm_shared_key_usage` 表及索引。平台前端于 20:59 发布，55 个测试通过。公网入口和用量页资源与构建产物一致。平台发布前的服务端、迁移文件及前端归档为 `/root/llm-usage-20261214.MX2WxwZA/platform.tar`，SHA-256 为 `3f729a1a33e5722429534558bd21461ddfb04883a6470a594b6bc1a32227567a`。
