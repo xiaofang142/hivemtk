@@ -19,6 +19,7 @@
   "changed": "任务状态或预检信息已变化，请刷新并核实后再操作。",
   "execute": "执行",
   "retry": "重试",
+  "currentTitle": "确认执行当前导入任务",
   "confirmTitle": "确认执行历史导入任务",
   "retryTitle": "确认重试失败的导入任务",
   "confirm": "确定{action}任务 {id} 吗？将导入服务器保存的文件“{file}”，共 {total} 行，去重策略为 {strategy}。{impact}",

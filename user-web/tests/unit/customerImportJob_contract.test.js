@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import i18n from '@/i18n'
 import ImportJobs from '@/views/customerImportJob/List.vue'
-import { settle } from './settle-helper'
+import { settle, settleBody } from './settle-helper'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn(), post: vi.fn() }))
 vi.mock('@/utils/request', () => ({ http }))
@@ -196,6 +196,90 @@ describe('客户导入预检', () => {
   })
 })
 
+describe('当前预检执行确认', () => {
+  it('连续点击只显示一个当前任务确认框，明确确认后才核实并提交一次', async () => {
+    ElMessageBox.confirm.mockRestore()
+    const report = { ...precheck, dedup_strategy: 'update' }
+    await openPage([storedJob(report)])
+    wrapper.vm.uploadForm.dedup_strategy = 'update'
+    http.upload.mockResolvedValueOnce(report)
+    http.post.mockResolvedValueOnce({ ...outcome, dedup_strategy: 'update', skipped_rows: 0, updated_rows: 1 })
+    await wrapper.vm.doPrecheck()
+    const action = wrapper.get(wizardAction)
+    try {
+      await action.trigger('click')
+      await action.trigger('click')
+      await settleBody()
+      expect(http.post).not.toHaveBeenCalled()
+      expect(http.get).not.toHaveBeenCalledWith(`${base}/${report.job_id}`)
+      expect(document.body.querySelectorAll('.el-message-box')).toHaveLength(1)
+      const dialog = document.body.querySelector('.el-message-box')
+      expect(dialog.textContent).toMatch(/确认执行当前导入任务.*imp_101.*local\.csv.*3.*update.*覆盖/)
+      expect(action.element.disabled).toBe(true)
+      dialog.querySelector('.el-message-box__btns .el-button--primary').click()
+      await settle(wrapper)
+      expect(http.get).toHaveBeenCalledWith(`${base}/${report.job_id}`)
+      expect(http.post).toHaveBeenCalledExactlyOnceWith(`${base}/${report.job_id}/execute`)
+    } finally {
+      ElMessageBox.close()
+      await settleBody()
+    }
+  })
+
+  it.each(['cancel', 'close'])('确认框 %s 后不核实也不执行，再次点击须重新确认', async reason => {
+    await openPage([storedJob(precheck)])
+    await wrapper.vm.doPrecheck()
+    ElMessageBox.confirm.mockRejectedValueOnce(reason)
+    await wrapper.get(wizardAction).trigger('click')
+    await settle(wrapper)
+    expect(http.post).not.toHaveBeenCalled()
+    expect(http.get).not.toHaveBeenCalledWith(`${base}/${precheck.job_id}`)
+    expect(ElMessage.error).not.toHaveBeenCalled()
+    expect(wrapper.get(wizardAction).element.disabled).toBe(false)
+    await wrapper.get(wizardAction).trigger('click')
+    await settle(wrapper)
+    expect(ElMessageBox.confirm).toHaveBeenCalledTimes(2)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(`${base}/${precheck.job_id}/execute`)
+  })
+
+  it.each(['同名替换', '映射修改后还原', '更换去重策略', '离开页面'])('等待确认时%s，迟到的确认不能执行', async change => {
+    await openPage([storedJob(precheck)])
+    await wrapper.vm.doPrecheck()
+    const confirmation = Promise.withResolvers()
+    ElMessageBox.confirm.mockReturnValueOnce(confirmation.promise)
+    await wrapper.get(wizardAction).trigger('click')
+    if (change === '同名替换') wrapper.vm.onFileChange({ raw: csv('phone\n999') })
+    if (change === '映射修改后还原') {
+      await wrapper.get('textarea').setValue('{"phone":"phone"}')
+      await wrapper.get('textarea').setValue('{}')
+    }
+    if (change === '更换去重策略') wrapper.vm.uploadForm.dedup_strategy = 'error'
+    if (change === '离开页面') wrapper.unmount()
+    confirmation.resolve('confirm')
+    await settleBody()
+    expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+    expect(http.get).not.toHaveBeenCalledWith(`${base}/${precheck.job_id}`)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it.each(['移除文件', '修改映射'])('已确认并读取任务详情期间%s，不提交旧预检', async change => {
+    await openPage([storedJob(precheck)])
+    await wrapper.vm.doPrecheck()
+    const detail = Promise.withResolvers()
+    http.get.mockReturnValueOnce(detail.promise)
+    await wrapper.get(wizardAction).trigger('click')
+    await settle(wrapper)
+    expect(ElMessageBox.confirm).toHaveBeenCalledOnce()
+    expect(http.get).toHaveBeenCalledWith(`${base}/${precheck.job_id}`)
+    if (change === '移除文件') wrapper.vm.onFileRemove()
+    else await wrapper.get('textarea').setValue('{"phone":"phone"}')
+    detail.resolve(storedJob(precheck))
+    await settle(wrapper)
+    expect(http.post).not.toHaveBeenCalled()
+    expect(wrapper.find(wizardAction).exists()).toBe(false)
+  })
+})
+
 describe('客户导入执行与历史记录', () => {
   it.each(['pending', 'running', 'completed', 'unknown', '', null])('状态 %s 不可执行', async status => {
     await openPage([storedJob(history, status)])
@@ -240,18 +324,6 @@ describe('客户导入执行与历史记录', () => {
     expect(http.post).toHaveBeenCalledExactlyOnceWith(`${base}/${history.job_id}/execute`)
     expect(wrapper.get(historyAction).element.disabled).toBe(true)
     expect(wrapper.find('.el-alert').exists()).toBe(false)
-  })
-
-  it('执行前核实时变更文件不会提交已失效的任务', async () => {
-    await openPage([storedJob(precheck)])
-    await wrapper.vm.doPrecheck()
-    const detail = Promise.withResolvers()
-    http.get.mockReturnValueOnce(detail.promise)
-    const pending = wrapper.vm.doExecute(precheck.job_id)
-    wrapper.vm.onFileRemove()
-    detail.resolve(storedJob(precheck))
-    await pending
-    expect(http.post).not.toHaveBeenCalled()
   })
 
   it('同一任务的列表记录与刚返回的预检映射不符时禁用两个入口', async () => {

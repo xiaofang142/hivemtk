@@ -892,13 +892,15 @@ function matchesSelection(latest, selected, historyRow) {
     (!historyRow || historyRow.updated_at === latest.updated_at) && samePrecheck(verifiedPrecheck(latest), selected)
 }
 
-async function confirmHistory(job) {
+function confirmExecution(selected, historyRow) {
+  const job = historyRow || selected
   const action = actionLabel(job)
   const message = t('importAudit.confirm', {
     action, id: job.job_id, file: job.file_name, total: job.total_rows, strategy: job.dedup_strategy,
     impact: job.dedup_strategy === 'update' ? t('importAudit.overwrite') : '',
   })
-  const title = job.status === 'failed' ? t('importAudit.retryTitle') : t('importAudit.confirmTitle')
+  let title = t('importAudit.currentTitle')
+  if (historyRow) title = job.status === 'failed' ? t('importAudit.retryTitle') : t('importAudit.confirmTitle')
   return ElMessageBox.confirm(message, title, {
     type: 'warning', confirmButtonText: action, cancelButtonText: t('importAudit.cancel'),
   })
@@ -912,8 +914,8 @@ async function executeJob(selected, historyRow) {
   const selectionChanged = () => disposed || version !== formVersion || listVersion !== listRequest
   executing.value = true
   try {
-    if (historyRow) await confirmHistory(historyRow)
-    if (selectionChanged()) return
+    const decision = await confirmExecution(selected, historyRow)
+    if (decision !== 'confirm' || selectionChanged()) return
     const latest = await customerImportJobApi.get(jobId)
     if (selectionChanged()) return
     if (!latest || !matchesSelection(latest, selected, historyRow)) {

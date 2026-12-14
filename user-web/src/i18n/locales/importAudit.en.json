@@ -19,6 +19,7 @@
   "changed": "The job status or precheck details have changed. Refresh and review the job before continuing.",
   "execute": "Run",
   "retry": "Retry",
+  "currentTitle": "Run the current import job?",
   "confirmTitle": "Run a previous import job?",
   "retryTitle": "Retry a failed import job?",
   "confirm": "{action} job {id}? This imports the file “{file}” stored on the server, with {total} rows and the {strategy} duplicate policy. {impact}",
