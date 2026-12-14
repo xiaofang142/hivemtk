@@ -6,11 +6,56 @@
 
 ## 2026-12-14 · 管理端配置表单审计发布（链 A + 链 D）
 
-- **链 A（user-server）**：代码 `d27c08208983e7ad47857da755d1d079a6626162`，发布时间 `2026-12-14T15:38:57+08:00`，构建 `vcs.modified=false`；线上二进制 SHA-256 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`，镜像 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580`，容器启动 `2026-12-14T07:38:41.921394959Z`。发布前回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-150411`；message_hub schema SHA-256 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 未变。
-- **链 A 验证**：完整 `make test-go`、vet、Linux 构建和双端 SHA-256 校验通过；容器内健康检查通过，公网 `https://workapi.xapptool.cn/api/health` 返回 HTTP 200、`{"code":0,"message":"ok","data":{"status":"ok"}}`。本轮部署脚本仅执行健康检查，默认口令探针未判定，不计为通过项。
-- **链 D（user-web SPA）**：构建标识 `d27c08208-1797231631380`，构建时间 `2026-12-14T07:00:37.541Z`；部署前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-153948.tgz`，SHA-256 `8ef4fab8643bd2cfcc3d8d268c76628bd1631aac25e61b3d98f2a11362319a8f`。远端发布文件与本地 dist 核对一致，公网版本接口 HTTP 200；受保护的 `.user.ini` 未修改。
-- **生产只读回归**：五类配置表单均完成加载、字段和历史值回显点验，所有弹窗均取消关闭，未写入生产。渠道账号、系统用户、自动回复、线索发现和客户画像的具体证据记录于 `docs/verification/admin-config-forms-audit.md`。自动回复历史模型为 `Qwen2.5-3B-Instruct`，线索发现历史模型为 `deepseek-v4.1-flash-1017`，均按历史值显示。
-- **环境限制**：模型管理页及 `GET /api/llm/models` 当前为空目录；同源 nginx 日志中 `15:46:41`、`15:48:36`、`15:50:07`、`15:50:36` 的请求均为 HTTP 200、20 字节空列表响应。三个相关表单的模型选择器因此无可选项；本轮未修改生产模型配置，启用模型后的选择与保存链路留待目录恢复后复验。
+### API 发布与回滚点
+
+- 链 A 于 `2026-12-14T15:38:57+08:00` 将 `82516dac4` 更新至 `d27c08208983e7ad47857da755d1d079a6626162`。构建记录为 `vcs.modified=false`。本地与远端二进制 SHA-256 均为 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`。镜像为 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580`，容器启动于 `2026-12-14T07:38:41.921394959Z`。
+- 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-150411`，SHA-256 为 `cdab7c8a6bd8b25a0cb98ae55afd5f717a6c01cfdbd832a58edb15a26b440d88`。自动回滚要求 `message_hub` 结构指纹与发布前的 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 一致。
+- `go vet`、专用 PostgreSQL 全量 `make test-go`、Linux 构建和双端 SHA-256 校验均通过。容器内健康检查通过，公网 `/api/health` 返回 HTTP 200、`code=0`、`status=ok`。部署使用 `--health-only`，默认口令探针记为 `inconclusive`。
+
+### 管理端发布与回滚点
+
+- 链 D 将 `f43a3350f-1797221709321` 更新至 `d27c08208-1797231631380`，构建时间为 `2026-12-14T07:00:37.541Z`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-153948.tgz` 的 SHA-256 为 `8ef4fab8643bd2cfcc3d8d268c76628bd1631aac25e61b3d98f2a11362319a8f`。归档完整性检查通过，包含旧版入口、版本文件及 `.user.ini`。
+- 先上传静态资源，再切换入口、服务工作线程和版本文件。远端 699 个发布文件与本地构建产物逐项匹配，受保护的 `.user.ini` 哈希保持原值，共核对 700 项。下列公网资源均返回 HTTP 200，SHA-256 与本地一致。
+
+| 公网路径 | 本轮发布时的 SHA-256 |
+| --- | --- |
+| `/` | `8ea85fe5181d0f0d400cb647630b4811ccdc7c8ab69d6dfca1401d16b8ad43e3` |
+| `/version.json` | `72bce3aa83e1a096165b8ed8a4924b269722b1441cce4d83282ada493a9d6a9a` |
+| `/sw.js` | `00c31622eeeabe92ef140904b00cc501b32026b34851c36d9d18f8da3761f0d7` |
+| `/assets/index-BrWzcDRD.js` | `75edac142ce48b5ca291cb1ef4c752ed91fc5cfaaef913e1bd883262eff161ce` |
+
+### 表单只读回归
+
+[五类配置表单审计](../verification/admin-config-forms-audit.md)记录了逐页结果。所有表单均取消退出，未提交生产写入。自动回复与线索发现编辑页仅回显各自的历史模型。当前账号刷新模型目录后仍无数据，四次同源 `GET /api/llm/models` 均返回 HTTP 200、20 字节。启用模型的选择需待该账号可见模型后复验，本轮未调整模型配置。
+
+## 2026-12-14 · 自动回复、线索发现与客户画像发布
+
+本轮 API 于 14:38 发布，管理端于 14:52 开始切换。以下时间均为北京时间。16:08 复查时，线上已由后续发布更新至 `d27c08208`，本轮产物及回滚点仅对应各自的发布时刻。
+
+### API 与生产配置
+
+- 从已推送的 `master` 执行 `bash deploy/deploy-api.sh --health-only`，部署时间 `2026-12-14T14:38:43+08:00`。源码与二进制 revision 均为 `82516dac43f952ae5276aadcc8d2110e49d8de15`，`vcs.modified=false`。相对上次发布包含 22 个服务端提交。`go vet`、专用 PostgreSQL 全量 `make test-go` 和 Linux amd64 构建通过。容器内健康检查通过，公网 `/api/health` 返回 HTTP 200、`code=0`、`status=ok`。本次未发起默认凭据登录探针，台账记为 `inconclusive`。
+- 容器启动于 `2026-12-14T06:38:27.256224167Z`，镜像为 `sha256:1d1570262a64e8a673b6521e64cdd2779e7125d5ecb28e2e1a73cb0ae1c4d9f3`。本地与线上二进制 SHA-256 均为 `cdab7c8a6bd8b25a0cb98ae55afd5f717a6c01cfdbd832a58edb15a26b440d88`。发布前二进制备份为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-140708`，SHA-256 为 `e8542745c0c31a2f2fbf7e99d5c067594619d7f1f5a5b9c353b74c86da19f15a`。`message_hub` 结构指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 生产 `user-server/.env` 中仅将 `AI_AUTO_REPLY_DENIED_MARKERS` 从空值恢复为 `sagex`。其余字节逐一比对一致，重建后容器内实读为 `sagex`。换机时需保留此值，规则见[渠道自动回复策略](CHANNEL_AI_REPLY_POLICY.md)。
+- 服务启动迁移 `v3.139.0` 于 14:38:38 完成。只读核对 `customer_profile_tasks` 的 `requested_model`、`model`、`model_fallback_reason` 三列和 `customer_profile_tasks_pkey`、`idx_customer_profile_task_due`、`idx_customer_profile_task_session`、`uq_customer_profile_task_hub` 四个索引均存在。
+
+### 管理端 SPA
+
+- 链 D 将 `c80bea9b7-1797213342235` 更新为 `f43a3350f-1797221709321`。从构建提交 `f43a3350f` 到 API 发布提交 `82516dac4`，`user-web` 仅改动 `eslint.config.mjs`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-145200.tgz` 的 SHA-256 为 `ab2e311eb84dbfdb632e40d4ecd3362e0aa136130a73e9dbe9bd10b8d265d32f`，归档中 703 个文件与切换前线上逐项一致。
+- 先上传 422 个新资源，再切换入口文件并同步移除 422 个旧资源。`/www/wwwroot/hivemtk/user-web/` 内 700 个构建文件的哈希与本地一致。`.user.ini`、`logo-512.png` 和两处 `embed-sdk-dist/` 的哈希均保持原值。Logo 同时存在于构建清单和保护清单中，管理端线上共 703 个文件。本轮未发布扩展或 SDK。
+- 公网 `version.json` 与 `manifest.webmanifest` 的 buildId 一致。下列五个资源均返回 HTTP 200，SHA-256 与本地逐项匹配。
+
+| 公网路径 | 本轮发布时的 SHA-256 |
+| --- | --- |
+| `/version.json` | `5e97c163208e1bf00121fca8609a17f5d3ac90d2603c30b14f11682fc78e0832` |
+| `/manifest.webmanifest` | `31a1d1138c5c4e0ba47662d7d62636a63b0542de85e2bcba84de4809c589ede1` |
+| `/index.html` | `67cb7eedb119d2d302398b4452e4ea8ef1db500d5883214784108dc3bd234abb` |
+| `/sw.js` | `4ac0760493fd138923fbb14a7e6288ca53516dfc76218e9836f05c41be09dd2a` |
+| `/assets/index-D2FkaRWP.js` | `5687bd49def1da6d99af4a5a110ec9b8db4bd65dc631a55eb0848d34766c8bd4` |
+
+### 后续版本复查
+
+主仓 `deploy/.api-deploy-state.json` 记录后续发布于 15:38:57 完成，revision 为 `d27c08208983e7ad47857da755d1d079a6626162`。运行容器启动时间 `2026-12-14T07:38:41.921394959Z`、镜像 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580` 和 `/proc/1/exe` 的 SHA-256 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478` 均与该记录一致。公网 API 健康返回 HTTP 200，容器内标记仍为 `sagex`。公网管理端版本文件与 manifest 均为 `d27c08208-1797231631380`。两次版本切换前后的业务证据和页面验收范围见[三条旅程回归记录](../verification/2026-12-14-three-journeys.md)。
 
 ## 2026-12-05 · MSG-01 收件箱尾主键修复与批准集合回填验收
 
