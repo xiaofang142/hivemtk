@@ -13,6 +13,8 @@ const unavailable = ref(false)
 const activeChapter = computed(() => Math.min(Math.floor(elapsed.value / chapterSeconds), demoAgents.length - 1))
 const playbackLabel = computed(() => playing.value ? '暂停短片' : elapsed.value >= 15 ? '重播短片' : '播放短片')
 let reducedMotion
+let filmObserver
+let resumeOnEntry = true
 
 function chapterProgress(index) {
   return `${Math.max(0, Math.min(1, elapsed.value / chapterSeconds - index)) * 100}%`
@@ -38,15 +40,33 @@ function showChapter(index) {
 }
 
 function pauseForReducedMotion() {
-  if (reducedMotion.matches) video.value?.pause()
+  if (reducedMotion.matches) {
+    resumeOnEntry = false
+    video.value?.pause()
+  }
 }
 
 onMounted(() => {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotion.addEventListener('change', pauseForReducedMotion)
-  if (!reducedMotion.matches && !navigator.connection?.saveData) play()
+  resumeOnEntry = !reducedMotion.matches && !navigator.connection?.saveData
+  filmObserver = new IntersectionObserver(([entry]) => {
+    const film = video.value
+    if (!film) return
+    if (entry.intersectionRatio >= 0.35 && resumeOnEntry) {
+      resumeOnEntry = false
+      play()
+    } else if (!entry.isIntersecting && !film.paused) {
+      resumeOnEntry = true
+      film.pause()
+    }
+  }, { threshold: [0, 0.35] })
+  if (video.value) filmObserver.observe(video.value)
 })
-onUnmounted(() => reducedMotion.removeEventListener('change', pauseForReducedMotion))
+onUnmounted(() => {
+  filmObserver.disconnect()
+  reducedMotion.removeEventListener('change', pauseForReducedMotion)
+})
 </script>
 
 <template>
@@ -59,7 +79,7 @@ onUnmounted(() => reducedMotion.removeEventListener('change', pauseForReducedMot
     </div>
     <div class="frame pitch">
       <p class="eyebrow">{{ $t('AI 私域运营系统') }}</p>
-      <h1>{{ $t(hero.title[0]) }}<br><em>{{ $t(hero.title[1]) }}</em></h1>
+      <h2>{{ $t(hero.title[0]) }}<br><em>{{ $t(hero.title[1]) }}</em></h2>
       <p class="intro">{{ $t('一个收件箱，三个 AI 智能体。') }}<br>{{ $t(hero.description) }}</p>
       <a class="pill primary" href="#inbox">{{ $t('换条咨询试试') }}
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7" /></svg>
@@ -95,20 +115,19 @@ onUnmounted(() => reducedMotion.removeEventListener('change', pauseForReducedMot
 <style scoped>
 figcaption { display: contents; }
 .landscape { background-position: 73% 63%; background-size: cover; }
-h1 { color: inherit; font-family: inherit; }
+h2 { color: inherit; font-family: inherit; font-size: clamp(60px, min(6.45vw, 11.2vh), 120px); font-weight: 650; line-height: 1.2; letter-spacing: -.04em; margin: .29em 0 .28em -.035em; }
 .playback { flex-shrink: 0; }
 button { text-align: start; }
 button:disabled { cursor: default; }
 .clock { white-space: nowrap; }
-h1:lang(en) { font-size: clamp(38px, min(4.7vw, 9.5vh), 104px); }
-h1:lang(ja) { font-size: clamp(36px, min(4.1vw, 9vh), 88px); }
-.cinema:dir(rtl) :is(h1, em, .eyebrow) { letter-spacing: normal; }
+h2:lang(en) { font-size: clamp(38px, min(4.7vw, 9.5vh), 104px); }
+h2:lang(ja) { font-size: clamp(36px, min(4.1vw, 9vh), 88px); }
+.cinema:dir(rtl) :is(h2, em, .eyebrow) { letter-spacing: normal; }
 .cinema:dir(rtl) :is(.landscape, blockquote) { transform: scaleX(-1); }
 blockquote:dir(rtl) { border-radius: 21px 21px 21px 3px; }
 blockquote:dir(rtl)::after { left: 0; right: auto; transform: scaleX(-1); }
 .chapter:dir(rtl)::before { left: auto; right: 0; }
 @media (min-width: 1201px) {
-  .cinema { padding-top: 96px; }
   .chapter:last-child:dir(ltr), .chapter:first-child:dir(rtl) { padding-right: 12px; }
 }
 @media (min-width: 961px) and (max-width: 1200px) {
@@ -120,12 +139,14 @@ blockquote:dir(rtl)::after { left: 0; right: auto; transform: scaleX(-1); }
   .intro:lang(zh) { max-width: none; }
 }
 @media (min-width: 741px) and (max-width: 960px) {
+  h2 { font-size: 6.8vw; }
   .landscape blockquote { right: 21%; max-width: 32%; }
 }
 @media (max-width: 740px) {
   .landscape { background-position: 85% 58%; }
-  h1:lang(en) { font-size: 10vw; }
-  h1:lang(ja) { font-size: 8.8vw; }
+  h2 { font-size: clamp(42px, 12vw, 66px); margin-block: 8px 12px; }
+  h2:lang(en) { font-size: 10vw; }
+  h2:lang(ja) { font-size: 8.8vw; }
   blockquote:not(:lang(zh)) { max-width: 49%; line-height: 1.35; font-size: 13px; }
   .chapter:not(:lang(zh)) { grid-template-columns: 38% 1fr; }
   .chapter:not(:lang(zh)) strong { font-size: 14px; }

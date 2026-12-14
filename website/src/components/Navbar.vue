@@ -57,8 +57,8 @@ onUnmounted(() => {
       </RouterLink>
       <nav id="site-links" :class="{ expanded: openMenu === 'links' }" :aria-label="$t('官网导航')">
         <template v-if="route.name === 'Home'">
-          <RouterLink to="/#inbox" @click="openMenu = ''">{{ $t('场景体验') }}</RouterLink>
           <RouterLink to="/#message-bus" @click="openMenu = ''">{{ $t('消息总线') }}</RouterLink>
+          <RouterLink to="/#inbox" @click="openMenu = ''">{{ $t('场景体验') }}</RouterLink>
           <RouterLink to="/#deploy" @click="openMenu = ''">{{ $t('私有化部署') }}</RouterLink>
           <RouterLink to="/faq" @click="openMenu = ''">{{ $t('常见问题') }}</RouterLink>
         </template>
@@ -119,7 +119,7 @@ button { gap: 6px; font: inherit; min-height: 44px; justify-content: center; }
   position: absolute;
   inset-inline: 0;
 }
-.dusk .navigation { width: min(87%, 1460px); padding-inline: 0; height: 96px; }
+.dusk .navigation { width: min(87%, 1220px); padding-inline: 0; height: 96px; }
 .dusk nav a { color: inherit; text-shadow: 0 1px 7px #081d1b; }
 .dusk nav a:hover { color: var(--primary); }
 .dusk .experience { background: #081d1b66; border: 1px solid #fff8e780; }
