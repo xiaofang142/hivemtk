@@ -769,10 +769,6 @@ func (s *AuthService) assertFirstAdminPossible(ctx context.Context) error {
 //   - 超管计数查询失败 → 直接拒绝（fail-closed：宁可安装者重试一次，不放过第二个匿名超管）
 //   - 密码强度不达标 → 复用 service.validatePassword 返回的错误
 //   - username/email 冲突 → 透传 repo 错误
-//
-// 校验与落库拆成 prepareAdminForInit / insertPreparedAdmin 两步（对本方法而言
-// 仍然连续调用，语义与拆分前一致）：on 模式必须在两步之间先落 tenants 行、
-// 拿到新租户 ID 再写超管行，见 InitAdminWithRegistration 的 P0 注释。
 func (s *AuthService) InitAdmin(ctx context.Context, username, password, email string) error {
 	user, err := s.prepareAdminForInit(ctx, username, password, email)
 	if err != nil {
@@ -781,14 +777,6 @@ func (s *AuthService) InitAdmin(ctx context.Context, username, password, email s
 	return s.insertPreparedAdmin(ctx, user)
 }
 
-// initReadOnlyCtx 初始化流程中"全局口径只读 + 落库后回填"所用的 ctx。
-//
-// on 模式的公开初始化入口（router.go 的 public 组没有 TenantMiddleware）ctx 无
-// 租户绑定，直连会被隔离 callback fail-closed。而这里覆盖的几条读写口径本来
-// 就是全局的 —— 超管"全库只能铸一次"、用户名/邮箱唯一性跨租户、回填按刚建号
-// 的用户名定位 —— 挂租户作用域反而会把别的租户的超管/同名账号漏掉。因此 on
-// 模式显式挂 SystemScope（系统入口的唯一豁免通道）；off 模式原样返回，
-// 直通路径逐字节不变。
 func initReadOnlyCtx(ctx context.Context) context.Context {
 	if tenant.IsMultiTenant() {
 		return tenant.WithSystemScope(ctx)
@@ -847,23 +835,20 @@ func (s *AuthService) prepareAdminForInit(ctx context.Context, username, passwor
 	}, nil
 }
 
-// insertPreparedAdmin 落超管行并写 install.lock。
-//
-// 顺序不可换：INSERT 必须先成功，"已初始化"标记才有意义 —— 建号失败而 lock
-// 已写，实例会被自己的失败态锁死（只能手删 lock 才能重装）。
 func (s *AuthService) insertPreparedAdmin(ctx context.Context, user *model.SystemUser) error {
 	if err := s.systemUserRepo.Create(ctx, user); err != nil {
 		logger.Error(err, "InitAdmin 创建超管失败")
-		// %w 而不是字符串拼接：错误文案不变，但调用方仍能用 errors.Is 认出底层原因。
 		return fmt.Errorf("创建超管失败: %w", err)
 	}
+	markInitialAdminCreated(user.Username)
+	return nil
+}
 
-	if err := install.MarkAdminInitialized(user.Username); err != nil {
+func markInitialAdminCreated(username string) {
+	if err := install.MarkAdminInitialized(username); err != nil {
 		logger.Error(err, "InitAdmin 写 install.lock 失败")
 	}
-
-	logger.Info("InitAdmin 超管创建成功: " + user.Username)
-	return nil
+	logger.Info("InitAdmin 超管创建成功: " + username)
 }
 
 // ── 自助注册的监管登记 ────────────────────────────────────────────────
@@ -988,26 +973,14 @@ func (s *AuthService) ValidateOfflineRegistration(companyName, realName, phone, 
 	return nil
 }
 
-// InitAdminWithRegistration 初始化超管并落一条离线租户登记
-//
-// on / off 两种形态的落库顺序刻意不同（P0：TENANT_MODE=on 的初始化向导 400 修复）：
-//
-//	on：  全部校验 → 建 tenants 行（拿真实租户 ID）→ 显式 user.TenantID=该 ID
-//	      → INSERT → install.lock → 回填负责人信息。
-//	      public 组没有 TenantMiddleware，此处 ctx 无租户绑定，system_users 的
-//	      INSERT 若不带显式 TenantID 会被 fillCreateForTenant fail-closed 拒绝；
-//	      显式值走"行自证"放行路径 —— 与 SaaS 开户 CreateWithAdmin 同一模式
-//	      （见 repository/tenant.go 的注释）。登记行失败即中止：没有租户归属的
-//	      超管在 on 模式是悬空行，后续所有按租户隔离的写入都落不到它头上。
-//	off：  全部校验 → INSERT → install.lock → 回填 → 建 tenants 行。
-//	      顺序逐条一致；登记失败**不回滚超管**（留痕缺失可补，
-//	      把已能登录的人挡在门外不可逆）。
-//
-// clientIP/userAgent：003 T010 静默合规采集 —— 服务端视角落 tenants 三列
-// （init_ip / init_ua(sha256) / init_device_fingerprint），不做用户可见提示。
+type InitAdminRegistration struct {
+	RegMode      string
+	PlatformSync string
+}
+
 func (s *AuthService) InitAdminWithRegistration(ctx context.Context,
 	username, password, email, realName, phone, companyName, licenseNo, address string,
-	regulatoryAck bool, agreementVersion, clientIP, userAgent string) error {
+	regulatoryAck bool, agreementVersion, clientIP, userAgent string) (*InitAdminRegistration, error) {
 
 	companyName = strings.TrimSpace(companyName)
 	if companyName == "" {
@@ -1017,87 +990,62 @@ func (s *AuthService) InitAdminWithRegistration(ctx context.Context,
 		agreementVersion = serviceCurrentAgreementVersion
 	}
 
-	// 先过全部校验再落任何一行：on 模式若先建 tenants 行、之后才发现密码太弱，
-	// 就会留下一条永远配不上超管的孤儿登记行。
 	user, err := s.prepareAdminForInit(ctx, username, password, email)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	// 租户登记行：离线部署的唯一监管留痕
 	t := &model.Tenant{
-		Code:        "local-" + shortRandomKey(8),
-		Name:        companyName,
-		Status:      model.TenantStatusActive,
-		Plan:        "free",
-		CompanyName: companyName,
-		LegalPerson: strings.TrimSpace(realName),
-		Phone:       strings.TrimSpace(phone),
-		Email:       strings.ToLower(strings.TrimSpace(email)),
-		LicenseNo:   strings.TrimSpace(licenseNo),
-		Address:     strings.TrimSpace(address),
-		// reg_mode 按 TENANT_MODE 实际返回（003 T012）：on 模式的 /setup 初始化
-		// 是云端 SaaS 形态的开户，不再是"离线独立部署"——硬编码 offline 会让
-		// 平台端把云端首租户误记成离线商户。
+		Code:             initialTenantCodePrefix + shortRandomKey(8),
+		Name:             companyName,
+		Status:           model.TenantStatusActive,
+		Plan:             "free",
+		CompanyName:      companyName,
+		LegalPerson:      strings.TrimSpace(realName),
+		Phone:            strings.TrimSpace(phone),
+		Email:            strings.ToLower(strings.TrimSpace(email)),
+		LicenseNo:        strings.TrimSpace(licenseNo),
+		Address:          strings.TrimSpace(address),
 		RegMode:          model.TenantRegModeOffline,
 		PlatformSync:     model.TenantSyncSkipped,
 		AgreementVersion: agreementVersion,
 		RegulatoryAck:    regulatoryAck,
 	}
-	// 003 T010 静默合规采集：UA 只存 sha256 hex，指纹由 UA+IP 派生
 	t.InitIP = strings.TrimSpace(clientIP)
 	t.InitUA = fingerprint.HashHex(userAgent)
 	t.InitDeviceFingerprint = fingerprint.FromClient(userAgent, clientIP)
 
-	onMode := tenant.IsMultiTenant()
-	if onMode {
+	tenantRepo := repository.NewTenantRepository()
+	if tenant.IsMultiTenant() {
 		t.RegMode = model.TenantRegModeSaaS
-		// P0：先落租户行拿 ID（tenants 非租户表，任何 ctx 都能写）。
-		// 失败即中止 —— 此刻超管还没建，不存在"抛下无租户超管"的半态。
-		if err := repository.NewTenantRepository().Create(ctx, t); err != nil {
-			return fmt.Errorf("离线租户登记写入失败，已中止超管创建（on 模式超管必须有租户归属）: %w", err)
+		t.PlatformSync = model.TenantSyncPending
+		user.RealName = t.LegalPerson
+		user.Phone = t.Phone
+		if err := tenantRepo.CreateWithAdmin(ctx, t, user); err != nil {
+			return nil, fmt.Errorf("创建首租户和超管失败: %w", err)
 		}
-		// 显式归属必须发生在 INSERT 之前：fillCreateForTenant 见到非零值即放行
-		user.TenantID = t.ID
-	}
-
-	// 超管本人：负责人姓名与电话落在他自己的资料上（不用另找入口就能看到）
-	if err := s.insertPreparedAdmin(ctx, user); err != nil {
-		if onMode {
-			// 校验都过了还写失败 = 库异常。租户行会留在库里（TenantRepository
-			// 没有 Delete 口），重试会再建一条 —— 与"校验期失败"不同，这条
-			// 只在库写入异常时发生，宁可留痕也不静默吞。
-			logger.Errorf("[init-admin] on 模式超管创建失败，已留下先行写入的租户登记行（company=%s）：%v",
-				t.CompanyName, err)
+		markInitialAdminCreated(user.Username)
+		if err := NewTenantService().SubmitRegistrationToPlatform(ctx, t, user); err != nil {
+			logger.Warnf("[init-admin] 首租户登记等待补偿 tenant=%d: %v", t.ID, err)
 		}
-		return err
-	}
-	s.backfillInitAdminProfile(ctx, user.Username, realName, phone)
-
-	if !onMode {
-		if err := repository.NewTenantRepository().Create(ctx, t); err != nil {
-			// 登记失败**不回滚超管**：用户已经能登录了，为一条合规留痕
-			// 把人挡在门外，代价远大于收益。留痕缺失是可补的，系统不可用是不可逆的。
+	} else {
+		if err := s.insertPreparedAdmin(ctx, user); err != nil {
+			return nil, err
+		}
+		s.backfillInitAdminProfile(ctx, user.Username, realName, phone)
+		if err := tenantRepo.Create(ctx, t); err != nil {
 			logger.Errorf("[init-admin] 离线租户登记写入失败（不影响超管创建）：%v", err)
-			return nil
+			return &InitAdminRegistration{RegMode: t.RegMode, PlatformSync: t.PlatformSync}, nil
 		}
 	}
-	logger.Infof("[init-admin] 开户登记完成（reg_mode=%s, tenant 行 ID=%d, on=%v）：company=%s legal_person=%s",
-		t.RegMode, t.ID, onMode, t.CompanyName, t.LegalPerson)
-
-	// 003 T013 开户赠送：失败仅 Warn 不阻断初始化（赠送可后补，开户不可逆）
+	logger.Infof("[init-admin] 首租户已创建 tenant=%d reg_mode=%s platform_sync=%s", t.ID, t.RegMode, t.PlatformSync)
 	if t.ID != 0 {
 		provisionTenantStarterKit(ctx, t.ID, companyName, repository.NewStarterKitRepositoryDefault())
 		ProvisionTenantModules(ctx, t.ID)
 	}
-	return nil
+	return &InitAdminRegistration{RegMode: t.RegMode, PlatformSync: t.PlatformSync}, nil
 }
 
-// backfillInitAdminProfile 超管建号后回填负责人姓名/电话：失败只记日志
-//
-// （账号已可用，为两个非关键字段回滚账号是本末倒置）。
-// on 模式挂 SystemScope（initReadOnlyCtx）：回填按刚建号的用户名定位，
-// 口径是全局的，无租户绑定的 ctx 直连会 fail-closed。
 func (s *AuthService) backfillInitAdminProfile(ctx context.Context, username, realName, phone string) {
 	if strings.TrimSpace(realName) == "" && strings.TrimSpace(phone) == "" {
 		return
