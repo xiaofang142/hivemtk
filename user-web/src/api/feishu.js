@@ -20,10 +20,10 @@ export function deleteAccount(id) {
   return http.delete(`/api/feishu/accounts/${id}`)
 }
 
-export function testSend(id, data) {
-  return http.post(`/api/feishu/accounts/${id}/test-send`, data)
+export function testSend(id, message) {
+  return http.post(`/api/feishu/accounts/${id}/test-send`, message, { _silent: true })
 }
 
 export function refreshToken(id) {
-  return http.post(`/api/feishu/accounts/${id}/refresh-token`)
+  return http.post(`/api/feishu/accounts/${id}/refresh-token`, null, { _silent: true })
 }
