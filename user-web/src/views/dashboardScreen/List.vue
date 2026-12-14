@@ -8,7 +8,7 @@
           type="primary"
           @click="$router.push('/dashboardScreen/builder')"
         >
-          大屏构建
+          {{ translateScreen('builder') }}
         </el-button>
         <el-button
           type="primary"
@@ -50,12 +50,12 @@
             {{ kpi.value }}
           </div>
           <div
+            v-if="kpi.trend !== null"
             class="kpi-trend"
-            :class="{ up: kpi.trend > 0, down: kpi.trend < 0 }"
           >
             <span v-if="kpi.trend > 0">▲ {{ kpi.trend }}%</span>
             <span v-else-if="kpi.trend < 0">▼ {{ Math.abs(kpi.trend) }}%</span>
-            <span v-else>-</span>
+            <span v-else>0%</span>
             <span class="trend-label">{{ $t('较昨日') }}</span>
           </div>
         </div>
@@ -69,7 +69,7 @@
       <el-col :span="12">
         <el-card class="chart-card">
           <template #header>
-            <span>营销趋势 (近30天)</span>
+            <span>{{ translateScreen('trend') }}</span>
           </template>
           <div
             ref="trendChartRef"
@@ -80,7 +80,7 @@
       <el-col :span="12">
         <el-card class="chart-card">
           <template #header>
-            <span>渠道分布</span>
+            <span>{{ translateScreen('sources') }}</span>
           </template>
           <div
             ref="channelChartRef"
@@ -97,7 +97,7 @@
       <el-col :span="8">
         <el-card class="chart-card">
           <template #header>
-            <span>用户来源 TOP5</span>
+            <span>{{ translateScreen('topSources') }}</span>
           </template>
           <div
             ref="sourceChartRef"
@@ -108,7 +108,7 @@
       <el-col :span="8">
         <el-card class="chart-card">
           <template #header>
-            <span>漏斗分析</span>
+            <span>{{ translateScreen('totals') }}</span>
           </template>
           <div
             ref="funnelChartRef"
@@ -119,7 +119,7 @@
       <el-col :span="8">
         <el-card class="chart-card">
           <template #header>
-            <span>实时活动</span>
+            <span>{{ translateScreen('activities') }}</span>
           </template>
           <div class="realtime-list">
             <div
@@ -145,7 +145,7 @@
       <el-col :span="12">
         <el-card class="chart-card">
           <template #header>
-            <span>地区分布</span>
+            <span>{{ translateScreen('regions') }}</span>
           </template>
           <div
             ref="mapChartRef"
@@ -156,12 +156,18 @@
       <el-col :span="12">
         <el-card class="chart-card">
           <template #header>
-            <span>转化率对比</span>
+            <span>{{ translateScreen('weeklyRatio') }}</span>
           </template>
           <div
             ref="conversionChartRef"
             class="chart-container"
           />
+          <p
+            v-if="dashboard && weeklyRatios.includes(null)"
+            class="ratio-note"
+          >
+            {{ translateScreen('missingRatio') }}
+          </p>
         </el-card>
       </el-col>
     </el-row>
@@ -169,19 +175,22 @@
 </template>
 
 <script setup>
-import { ref, markRaw, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, shallowRef, markRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FullScreen, User, ShoppingCart, ChatLineRound, Document, Bell } from '@element-plus/icons-vue'
 import { safeInit, safeDispose } from '@/utils/echarts'
 import { getDashboardData, getRealtimeActivities } from '@/api/dashboardScreen.js'
 import { fmtTime } from '@/utils/time'
-import { fullscreenMessages } from './fullscreenMessages'
+import { dashboardMessages } from './dashboardMessages'
+import { dailyCounts, dashboardCards, funnelCounts, namedCounts, weeklyOrderRatios } from './dashboardMetrics'
 import { useDashboardFullscreen } from './useDashboardFullscreen'
 
-const { t: translateScreen } = useI18n({ useScope: 'local', messages: fullscreenMessages })
+const { t: translateScreen, locale } = useI18n({ useScope: 'local', messages: dashboardMessages })
 const { isFullscreen, switchingFullscreen, fullscreenError, toggleFullscreen } = useDashboardFullscreen(resizeCharts)
 const currentTime = ref(Date.now())
-const kpis = ref([])
+const dashboard = shallowRef(null)
+const kpis = computed(() => dashboardCards(dashboard.value, translateScreen))
+const weeklyRatios = computed(() => weeklyOrderRatios(dashboard.value?.conversion))
 const realtimeActivities = ref([])
 const trendChartRef = ref()
 const channelChartRef = ref()
@@ -193,25 +202,22 @@ const conversionChartRef = ref()
 let activityTimer
 let loadingActivities = false
 let unmounted = false
-const charts = []
+const charts = new Map()
 
 function renderChart(element, options) {
-  const chart = safeInit(element)
+  const chart = charts.get(element) ?? safeInit(element)
   if (!chart) return
-  charts.push(chart)
-  chart.setOption(options)
+  charts.set(element, chart)
+  chart.setOption(options, { notMerge: true })
 }
 
-const loadData = async () => {
-  let dashboard
+const loadDashboard = async () => {
   try {
-    dashboard = await getDashboardData()
+    const aggregate = await getDashboardData()
+    if (!unmounted) dashboard.value = aggregate
   } catch {
     return
   }
-  if (unmounted || !dashboard) return
-  kpis.value = dashboard.kpis || []
-  initCharts(dashboard)
 }
 
 const activityMeta = {
@@ -242,96 +248,86 @@ const loadRealtime = async () => {
   }
 }
 
-const initCharts = (data) => {
-  if (trendChartRef.value) {
-    renderChart(trendChartRef.value, {
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['访问', '线索', '转化'], textStyle: { color: '#fff' } },
-      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-      xAxis: { type: 'category', data: data.trend?.dates || [], axisLine: { lineStyle: { color: '#fff' } } },
-      yAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
-      series: [
-        { name: '访问', type: 'line', smooth: true, data: data.trend?.visits || [], itemStyle: { color: '#5470c6' } },
-        { name: '线索', type: 'line', smooth: true, data: data.trend?.clues || [], itemStyle: { color: '#91cc75' } },
-        { name: '转化', type: 'line', smooth: true, data: data.trend?.conversions || [], itemStyle: { color: '#ee6666' } }
-      ]
-    })
-  }
+const axisLine = { lineStyle: { color: '#fff' } }
+const countAxis = { type: 'value', minInterval: 1, axisLine }
+const grid = { left: '3%', right: '4%', bottom: '3%', outerBoundsMode: 'same' }
 
-  if (channelChartRef.value) {
-    renderChart(channelChartRef.value, {
-      tooltip: { trigger: 'item' },
-      legend: { orient: 'vertical', left: 'left', textStyle: { color: '#fff' } },
-      series: [{
-        type: 'pie',
-        radius: '70%',
-        data: data.channels || [],
-        emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.5)' } }
-      }]
-    })
-  }
-
-  if (sourceChartRef.value) {
-    renderChart(sourceChartRef.value, {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-      xAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
-      yAxis: { type: 'category', data: data.sources?.map((s) => s.name) || [], axisLine: { lineStyle: { color: '#fff' } } },
-      series: [{ type: 'bar', data: data.sources?.map((s) => s.value) || [], itemStyle: { color: '#5470c6' } }]
-    })
-  }
-
-  if (funnelChartRef.value) {
-    renderChart(funnelChartRef.value, {
-      tooltip: { trigger: 'item', formatter: '{a} <br/>{b}: {c}%' },
-      series: [{
-        name: '漏斗',
-        type: 'funnel',
-        left: '10%', top: '10%', bottom: '10%', width: '80%',
-        data: data.funnel || []
-      }]
-    })
-  }
-
-  if (mapChartRef.value) {
-    const regions = Array.isArray(data.regions) ? data.regions : []
-    renderChart(mapChartRef.value, {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-      xAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
-      yAxis: {
-        type: 'category',
-        data: regions.map((r) => r.name),
-        axisLine: { lineStyle: { color: '#fff' } }
-      },
-      series: [{
-        type: 'bar',
-        data: regions.map((r) => r.value),
-        itemStyle: { color: '#5470c6' }
-      }]
-    })
-  }
-
-  if (conversionChartRef.value) {
-    renderChart(conversionChartRef.value, {
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['本周', '上周'], textStyle: { color: '#fff' } },
-      xAxis: { type: 'category', data: data.conversion?.dates || [], axisLine: { lineStyle: { color: '#fff' } } },
-      yAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
-      series: [
-        { name: '本周', type: 'bar', data: data.conversion?.thisWeek || [], itemStyle: { color: '#5470c6' } },
-        { name: '上周', type: 'bar', data: data.conversion?.lastWeek || [], itemStyle: { color: '#91cc75' } }
-      ]
-    })
+function leadCountBars(rows) {
+  return {
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    grid: { ...grid, right: 56 },
+    xAxis: countAxis,
+    yAxis: {
+      type: 'category', inverse: true, axisLine,
+      axisLabel: { width: 100, overflow: 'truncate' },
+      data: rows.map(row => row.name)
+    },
+    series: [{
+      name: translateScreen('leads'), type: 'bar', data: rows.map(row => row.value),
+      itemStyle: { color: '#5470c6' },
+      label: { show: true, position: 'right', color: '#fff', formatter: '{c}' }
+    }]
   }
 }
+
+watch([dashboard, locale], ([aggregate]) => {
+  if (!aggregate) return
+  const leads = translateScreen('leads')
+  const orders = translateScreen('orders')
+  const trend = aggregate.trend
+  const dates = Array.isArray(trend?.dates) ? trend.dates : []
+  renderChart(trendChartRef.value, {
+    tooltip: { trigger: 'axis' },
+    legend: { data: [leads, orders], textStyle: { color: '#fff' } },
+    grid,
+    xAxis: { type: 'category', data: dates, axisLine },
+    yAxis: countAxis,
+    series: [
+      { name: leads, type: 'line', data: dailyCounts(dates, trend?.clues), itemStyle: { color: '#91cc75' } },
+      { name: orders, type: 'line', data: dailyCounts(dates, trend?.conversions), itemStyle: { color: '#ee6666' } }
+    ]
+  })
+  renderChart(channelChartRef.value, {
+    tooltip: { trigger: 'item', formatter: '{b}: {c}' },
+    legend: { type: 'scroll', orient: 'vertical', left: 'left', textStyle: { color: '#fff' } },
+    series: [{
+      type: 'pie', radius: '70%', stillShowZeroSum: false,
+      label: { color: '#fff', formatter: '{b}: {c}' },
+      data: namedCounts(aggregate.channels)
+    }]
+  })
+  renderChart(sourceChartRef.value, leadCountBars(namedCounts(aggregate.sources).slice(0, 5)))
+  renderChart(funnelChartRef.value, {
+    tooltip: { trigger: 'item', formatter: '{b}: {c}' },
+    series: [{
+      type: 'funnel', sort: 'none',
+      left: '10%', top: '10%', bottom: '10%', width: '80%',
+      label: { show: true, position: 'inside', color: '#fff', formatter: '{b}: {c}' },
+      data: funnelCounts(aggregate.funnel, translateScreen)
+    }]
+  })
+  renderChart(mapChartRef.value, leadCountBars(namedCounts(aggregate.regions)))
+  renderChart(conversionChartRef.value, {
+    tooltip: { trigger: 'axis', valueFormatter: value => Number.isFinite(value) ? `${value}%` : '—' },
+    grid,
+    xAxis: {
+      type: 'category', data: [translateScreen('thisWeek'), translateScreen('lastWeek')], axisLine,
+      axisLabel: { formatter: (week, index) => weeklyRatios.value[index] === null ? `${week} —` : week }
+    },
+    yAxis: { type: 'value', axisLine, axisLabel: { formatter: '{value}%' } },
+    series: [{
+      name: translateScreen('weeklyRatio'), type: 'bar', data: weeklyRatios.value,
+      label: { show: true, position: 'top', color: '#fff', formatter: '{c}%' }
+    }]
+  })
+}, { flush: 'post' })
 
 function resizeCharts() {
   charts.forEach(chart => chart.resize())
 }
 
 onMounted(() => {
-  loadData()
+  loadDashboard()
   loadRealtime()
   activityTimer = setInterval(() => {
     currentTime.value = Date.now()
@@ -344,8 +340,8 @@ onBeforeUnmount(() => {
   unmounted = true
   clearInterval(activityTimer)
   window.removeEventListener('resize', resizeCharts)
-  charts.forEach(safeDispose)
-  charts.length = 0
+  charts.forEach(chart => safeDispose(chart))
+  charts.clear()
 })
 </script>
 
@@ -385,12 +381,15 @@ onBeforeUnmount(() => {
 .kpi-row {
   margin-bottom: 15px;
   .kpi-card {
+    height: 100%;
+    box-sizing: border-box;
     padding: 20px;
     border-radius: 8px;
     color: #fff;
     .kpi-label { font-size: 14px; opacity: 0.9; }
     .kpi-value { font-size: 32px; font-weight: bold; margin: 10px 0; }
-    .kpi-trend { font-size: 12px; opacity: 0.8; &.up { color: #10B981; } &.down { color: #EF4444; } .trend-label { margin-left: 8px; } }
+    .kpi-trend { font-size: 13px; font-weight: 600; }
+    .trend-label { margin-inline-start: 8px; }
   }
 }
 .charts-row {
@@ -404,6 +403,7 @@ onBeforeUnmount(() => {
   .chart-container {
     height: 300px;
   }
+  .ratio-note { color: #cbd5e1; font-size: 13px; margin: 8px 0 0; }
 }
 .realtime-list {
   height: 300px;
