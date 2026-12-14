@@ -89,7 +89,7 @@
             :placeholder="$t('全部平台')"
             size="default"
             style="width: 130px"
-            @change="handleSearch"
+            @change="handlePlatformChange"
           />
           <el-select
             v-model="searchForm.account_id"
@@ -401,7 +401,7 @@
         <div class="conv-pagination">
           <el-pagination
             layout="prev, pager, next"
-            small
+            size="small"
             background
             :total="pagination.total"
             :page-size="pagination.pageSize"
@@ -769,7 +769,7 @@
         >
           <el-pagination
             layout="prev, pager, next, total"
-            small
+            size="small"
             background
             :total="threadPagination.total"
             :page-size="threadPagination.pageSize"
@@ -947,7 +947,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Search, RefreshRight, Refresh, DataAnalysis, Top, Star, StarFilled, Mute,
@@ -1058,7 +1058,6 @@ const activeHighlight = computed(() => {
   const member = groupMembers.value.find((m) => String(m.sender_id || '') === id)
   return member ? { sender_id: member.sender_id, sender_name: member.sender_name } : { sender_id: id, sender_name: '' }
 })
-watch(() => searchForm.platform, () => { searchForm.account_id = '' })
 
 const STATUS_MAP = {
   unread: { label: '未读', type: 'danger' },
@@ -1157,19 +1156,22 @@ const waitingBadge = (conv) => {
   return `${t('等待')} ${formatDuration(conv.waiting_since)}`
 }
 
+let latestConversationRequest = 0
 const fetchConversations = async () => {
+  const requestId = ++latestConversationRequest
   loading.value = true
   try {
     const params = buildInboxListParams(searchForm, pagination.page, pagination.pageSize)
     const res = await inboxApi.listConversations(params)
-    const data = res?.data || res || {}
-    conversations.value = data.list || []
+    if (requestId !== latestConversationRequest) return
+    const result = res?.data || res || {}
+    conversations.value = result.list || []
     groupCards.value = partitionInboxConversations(conversations.value, true).groups
-    pagination.total = data.total || 0
+    pagination.total = result.total || 0
   } catch (e) {
     console.error('[inbox] fetchConversations', e)
   } finally {
-    loading.value = false
+    if (requestId === latestConversationRequest) loading.value = false
   }
 }
 
@@ -1273,6 +1275,11 @@ const refreshAll = () => {
 const handleSearch = () => {
   pagination.page = 1
   fetchConversations()
+}
+
+const handlePlatformChange = () => {
+  searchForm.account_id = ''
+  handleSearch()
 }
 
 const handlePageChange = (p) => {
