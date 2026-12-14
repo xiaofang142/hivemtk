@@ -125,8 +125,11 @@ func TestMenuService_LegacyGrantRowsOutsideCeilingAreInert(t *testing.T) {
 	mustLack(t, grants, "sopAgent", "能力面授予")
 }
 
-// TestMenuService_AdminUnaffectedByCeiling 超管恒全量：上界只收窄非超管。
 func TestMenuService_AdminUnaffectedByCeiling(t *testing.T) {
+	previousModuleFilter := model.GetModuleEnabledFilter()
+	model.SetModuleEnabledFilter(func(string) bool { return true })
+	t.Cleanup(func() { model.SetModuleEnabledFilter(previousModuleFilter) })
+
 	repo := newFakeMenuRepo(map[string][]string{}, 0)
 	svc := NewMenuServiceWithRepo(repo)
 	ctx := context.Background()
@@ -152,7 +155,6 @@ func TestMenuService_AdminUnaffectedByCeiling(t *testing.T) {
 	for _, k := range []string{"browserAutomation", "sopAgent"} {
 		mustHave(t, echoed, k, "admin 分配回显")
 	}
-	// 守卫对 admin 短路（nil 集合＝不走授予判断），上界不该把它算成"无授予"
 	grants, err := svc.GrantProvider(ctx, "admin")
 	if err != nil {
 		t.Fatalf("GrantProvider(admin): %v", err)
