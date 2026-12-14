@@ -8,6 +8,21 @@ import (
 	"hivemtk-user/internal/model"
 )
 
+func TestLeadVerdictDispatchRequestUsesConfiguredModel(t *testing.T) {
+	judgement := &LeadJudgeContext{
+		AgentSnapshot: &LeadMiningConfigSnapshot{Model: "lead-preferred-model"},
+	}
+	if got := leadVerdictDispatchRequest(judgement, LeadRecallResult{}).Model; got != "lead-preferred-model" {
+		t.Errorf("verdict model = %q", got)
+	}
+	if got := leadJudgeDispatchRequest(judgement, nil).Model; got != "lead-preferred-model" {
+		t.Errorf("judge model = %q", got)
+	}
+	if got := leadJudgeDispatchRequest(&LeadJudgeContext{}, nil).Model; got != "" {
+		t.Errorf("without an agent the dispatcher should choose the model, got %q", got)
+	}
+}
+
 func TestLeadJudgeSystemPromptHasScoreAnchors(t *testing.T) {
 	prompt := buildLeadJudgeSystemPrompt(&LeadJudgeContext{})
 	for _, anchor := range []string{"0=", "20=", "40=", "60=", "80=", "100=", "先列证据"} {

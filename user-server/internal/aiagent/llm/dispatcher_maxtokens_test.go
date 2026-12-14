@@ -56,6 +56,48 @@ func TestDispatcherDefaultMaxTokensBaseline(t *testing.T) {
 	}
 }
 
+func TestDispatcherPropagatesReplyGenerationParameters(t *testing.T) {
+	var got struct {
+		TopP             float64 `json:"top_p"`
+		FrequencyPenalty float64 `json:"frequency_penalty"`
+		PresencePenalty  float64 `json:"presence_penalty"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer srv.Close()
+
+	d := newDispatcherBase(NewLLMService())
+	provider := &ProviderConfig{
+		Name:                "test",
+		BaseURL:             srv.URL,
+		APIType:             "openai",
+		Model:               "test-model",
+		Enabled:             true,
+		APIKey:              "x",
+		AllowPrivateBaseURL: true,
+	}
+	var dispatchReq DispatchRequest
+	if err := json.Unmarshal([]byte(`{"scenario":"sop_reply","prompt":"hello","top_p":0.8,"frequency_penalty":0.3,"presence_penalty":0.2}`), &dispatchReq); err != nil {
+		t.Fatalf("unmarshal dispatch request: %v", err)
+	}
+	result, err := d.CallProviderForTest(context.Background(), provider, dispatchReq, &ScenarioRoute{
+		Scenario: ScenarioSOPReply, Provider: "test", MaxLatency: 10000,
+	})
+	if err != nil {
+		t.Fatalf("CallProviderForTest failed: %v", err)
+	}
+	if result == nil || result.Content != "hi" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if got.TopP != 0.8 || got.FrequencyPenalty != 0.3 || got.PresencePenalty != 0.2 {
+		t.Fatalf("reply generation parameters were not propagated: %+v", got)
+	}
+}
+
 // TestValidateConfigDefaultMaxTokens 守护 ValidateConfig 默认 max_tokens 基线 2048。
 func TestValidateConfigDefaultMaxTokens(t *testing.T) {
 	s := NewLLMService()

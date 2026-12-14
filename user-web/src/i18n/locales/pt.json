@@ -3,6 +3,7 @@
     "createCustomer": "Adicionar cliente"
   },
   "channels": {
+    "historicalOwner": "ID do responsável histórico ({id})",
     "title": "Canais",
     "description": "Cada canal e conta pode receber mensagens individuais e de grupo. O tipo de conversa é definido por cada mensagem.",
     "serviceNote": "QQ e WeChat pessoal são canais. O SageX fornece a conexão. Nomes de empresas ou equipes identificam contas.",
@@ -17,7 +18,11 @@
     "senderNameMarkColumn": "Marca do remetente",
     "leadMiningHint": "Desativa a detecção e o arquivamento de oportunidades. As respostas automáticas são controladas separadamente.",
     "messagePolicyTitle": "Políticas de grupos e conversas diretas",
-    "messagePolicyHint": "Controle respostas e descoberta de leads separadamente para grupos e conversas diretas de cada conta. Os quatro interruptores começam desligados. Por padrão, há resposta a cada mensagem nova (1); a descoberta usa 20 mensagens em grupos e 2 em conversas diretas. Ative uma função para definir seu limite; cada uma exige um agente próprio.",
+    "messagePolicyHint": "As seis políticas começam desativadas. As respostas e a descoberta de leads são acionadas por padrão após 20 novas mensagens em grupos ou 2 novas mensagens diretas. A criação de perfis de clientes é acionada por padrão após 500 mensagens em grupos ou 50 mensagens diretas. Cada política exige um agente correspondente.",
+    "groupProfileEnabled": "Criação de perfil em conversas de grupo",
+    "groupProfileThreshold": "Limite de criação de perfil em grupos",
+    "privateProfileEnabled": "Criação de perfil em conversas diretas",
+    "privateProfileThreshold": "Limite de criação de perfil em conversas diretas",
     "groupReplyEnabled": "Respostas em grupos",
     "groupReplyThreshold": "Mensagens novas por resposta em grupo",
     "groupLeadEnabled": "Leads em grupos",
@@ -1544,7 +1549,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Digite uma senha de 8 a 64 caracteres com letras maiúsculas, minúsculas e um número",
+    "notificationChannels": "Notificações de leads",
+    "notificationHint": "Quando este funcionário for responsável por uma conta de canal, as notificações de leads serão enviadas aos endereços abaixo. Preencha apenas os canais usados. Os IDs de grupos do Telegram podem ser negativos.",
+    "wecomId": "userid do WeCom",
+    "wecomPlaceholder": "userid do diretório do WeCom, por exemplo, zhangsan",
+    "feishuId": "open_id do Feishu",
+    "feishuPlaceholder": "open_id do Feishu, por exemplo, ou_xxxx",
+    "telegramPlaceholder": "chat_id do Telegram, por exemplo, 123456789",
+    "telegramInvalid": "Digite um inteiro com sinal de 64 bits diferente de zero ou deixe em branco para desativar as notificações do Telegram",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1573,7 +1586,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Digite uma nova senha (pelo menos 8 caracteres)"
+    "resetPasswordPlaceholder": "Digite uma nova senha de 8–64 caracteres, com letras maiúsculas, minúsculas e um número"
   },
   "roleName": {
     "owner": "Owner",
@@ -2005,7 +2018,7 @@
           "accounts": "Contas de canal",
           "accountsGuide": "Adicione contas e configure respostas automáticas e descoberta de leads separadamente.",
           "messagePolicyTitle": "Políticas de grupos e conversas diretas",
-          "messagePolicyHint": "Controle respostas e descoberta de leads separadamente para grupos e conversas diretas de cada conta. Os quatro interruptores começam desligados. Por padrão, há resposta a cada mensagem nova (1); a descoberta usa 20 mensagens em grupos e 2 em conversas diretas. Ative uma função para definir seu limite; cada uma exige um agente próprio.",
+          "messagePolicyHint": "As seis políticas começam desativadas. As respostas e a descoberta de leads são acionadas por padrão após 20 novas mensagens em grupos ou 2 novas mensagens diretas. A criação de perfis de clientes é acionada por padrão após 500 mensagens em grupos ou 50 mensagens diretas. Cada política exige um agente correspondente.",
           "codesGuide": "Os códigos comprovam o vínculo. Atualize o emissor após renovar um código para evitar interrupções."
         },
         "merchantConnection": {

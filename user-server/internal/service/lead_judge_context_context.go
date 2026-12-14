@@ -61,10 +61,18 @@ func leadGroupRoleOf(conversation *model.ConversationContext, senderID string) s
 	return role
 }
 
+func (jctx *LeadJudgeContext) preferredModel() string {
+	if jctx.AgentSnapshot == nil {
+		return ""
+	}
+	return strings.TrimSpace(jctx.AgentSnapshot.Model)
+}
+
 func leadJudgeDispatchRequest(jctx *LeadJudgeContext, messages []llm.ChatMessage) llm.DispatchRequest {
 	sessionRef, idempotencyKey := intentDispatchCallContext(jctx.ContextView, string(agentcontext.ExecutionScenarioLeadJudge), "judge")
 	return llm.DispatchRequest{
 		Scenario:              llm.ScenarioLowCost,
+		Model:                 jctx.preferredModel(),
 		SystemPrompt:          buildLeadJudgeSystemPrompt(jctx),
 		Messages:              messages,
 		MaxTokens:             leadJudgeMaxTokens,

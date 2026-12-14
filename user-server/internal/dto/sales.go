@@ -199,6 +199,9 @@ type SalesEngineConfig struct {
 	RAGTopK              int     `json:"rag_top_k"`
 	Temperature          float64 `json:"temperature"`
 	MaxTokens            int     `json:"max_tokens"`
+	TopP                 float64 `json:"top_p"`
+	FrequencyPenalty     float64 `json:"frequency_penalty"`
+	PresencePenalty      float64 `json:"presence_penalty"`
 	Persona              string  `json:"persona"`
 
 	CustomerLevel string `json:"customer_level,omitempty"`
@@ -284,6 +287,9 @@ func AgentContextToSalesEngineConfig(a *AgentContext) *SalesEngineConfig {
 		RAGTopK:              a.RAGTopK,
 		Temperature:          a.Temperature,
 		MaxTokens:            a.MaxTokens,
+		TopP:                 a.TopP,
+		FrequencyPenalty:     a.FrequencyPenalty,
+		PresencePenalty:      a.PresencePenalty,
 		Persona:              a.Persona,
 		Tools:                a.Tools,
 	}

@@ -195,6 +195,7 @@ func profileFirstNonEmpty(values ...string) string {
 
 type customerProfileJudgeRequest struct {
 	AgentID      uint
+	Model        string
 	SystemPrompt string
 	Transcript   string
 	Retry        bool
@@ -206,17 +207,10 @@ type customerProfileJudge interface {
 
 type dispatcherCustomerProfileJudge struct{}
 
-func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
-	dispatcher := llm.GetGlobalDispatcher()
-	if dispatcher == nil {
-		return nil, errors.New("llm dispatcher 未初始化")
-	}
-	var out customerProfileJudgement
-	// 系统提示只通过 Messages 传一次：同时设 SystemPrompt 会让 provider 再插一条
-	// system 消息，两条同内容 system 在部分模型上会触发空响应，
-	// 表现为 no JSON content in response（线上每小时 1-3 例）。
-	dispatchReq := llm.DispatchRequest{
+func (req customerProfileJudgeRequest) dispatchRequest() llm.DispatchRequest {
+	return llm.DispatchRequest{
 		Scenario: llm.ScenarioLowCost,
+		Model:    req.Model,
 		Messages: []llm.ChatMessage{
 			{Role: "system", Content: req.SystemPrompt},
 			{Role: "user", Content: req.Transcript},
@@ -225,7 +219,15 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		Temperature: 0.3,
 		AgentID:     strconv.FormatUint(uint64(req.AgentID), 10),
 	}
-	result, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out)
+}
+
+func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	dispatcher := llm.GetGlobalDispatcher()
+	if dispatcher == nil {
+		return nil, errors.New("llm dispatcher 未初始化")
+	}
+	var out customerProfileJudgement
+	result, err := dispatcher.DispatchStructured(ctx, req.dispatchRequest(), &out)
 	if err != nil {
 		return nil, err
 	}
@@ -630,7 +632,8 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	systemPrompt := buildProfileSystemPrompt(agent, rule, customer, hub)
 	keywords, semantic := profileTranscriptSignals(transcript, rule)
 	systemPrompt = profilePromptWithSignals(systemPrompt, keywords, semantic)
-	judgement, err := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: systemPrompt, Transcript: transcript})
+	request := customerProfileJudgeRequest{AgentID: agent.ID, Model: strings.TrimSpace(agent.LLMModel), SystemPrompt: systemPrompt, Transcript: transcript}
+	judgement, err := s.judge.Judge(ctx, request)
 	if err != nil {
 		// LLM 不可用时不编造标签：关键词与语义两重的候选原样交给运营复核，
 		// 宁可少一条画像，也不写没有依据的标签污染画像池。
@@ -643,7 +646,9 @@ func (s *CustomerProfileService) judgeWithFallback(ctx context.Context, agent *m
 	tags := sanitizeProfileTags(judgement.Tags, customer, hub)
 	if len(tags) == 0 {
 		retryPrompt := systemPrompt + "\n上一次没有产出任何标签（或错误地回复了对话）。禁止输出 reply/response，必须输出至少一个基于对话原话的具体标签，不得为空。"
-		retried, retryErr := s.judge.Judge(ctx, customerProfileJudgeRequest{AgentID: agent.ID, SystemPrompt: retryPrompt, Transcript: transcript, Retry: true})
+		request.SystemPrompt = retryPrompt
+		request.Retry = true
+		retried, retryErr := s.judge.Judge(ctx, request)
 		if retryErr == nil && retried != nil {
 			judgement = retried
 			tags = sanitizeProfileTags(retried.Tags, customer, hub)

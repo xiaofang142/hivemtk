@@ -3,6 +3,7 @@
     "createCustomer": "Ajouter un client"
   },
   "channels": {
+    "historicalOwner": "ID du responsable historique ({id})",
     "title": "Canaux",
     "description": "Chaque canal et compte peut recevoir des messages privés et de groupe. Le type de conversation est déterminé par chaque message.",
     "serviceNote": "QQ et WeChat personnel sont des canaux. SageX fournit la connexion. Les noms de sociétés ou d’équipes désignent les comptes.",
@@ -17,7 +18,11 @@
     "senderNameMarkColumn": "Marque de l'expéditeur",
     "leadMiningHint": "Désactive la détection et l’archivage des opportunités. Les réponses automatiques se règlent séparément.",
     "messagePolicyTitle": "Règles des groupes et conversations privées",
-    "messagePolicyHint": "Réglez séparément les réponses et la détection de prospects pour les groupes et conversations privées de chaque compte. Les quatre options sont désactivées au départ. Par défaut, une réponse est envoyée pour chaque nouveau message (1) ; la détection démarre après 20 messages de groupe et 2 messages privés. Activez une fonction pour définir son seuil ; chacune nécessite son propre agent.",
+    "messagePolicyHint": "Les six règles sont désactivées par défaut. Les réponses et la détection de prospects se déclenchent par défaut après 20 nouveaux messages de groupe ou 2 nouveaux messages privés. Le profilage client se déclenche par défaut après 500 messages de groupe ou 50 messages privés. Chaque règle nécessite un agent correspondant.",
+    "groupProfileEnabled": "Profilage des conversations de groupe",
+    "groupProfileThreshold": "Seuil de profilage des groupes",
+    "privateProfileEnabled": "Profilage des conversations privées",
+    "privateProfileThreshold": "Seuil de profilage des conversations privées",
     "groupReplyEnabled": "Réponses en groupe",
     "groupReplyThreshold": "Nouveaux messages par réponse de groupe",
     "groupLeadEnabled": "Prospects en groupe",
@@ -1544,7 +1549,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Saisissez un mot de passe de 8 à 64 caractères avec une majuscule, une minuscule et un chiffre",
+    "notificationChannels": "Notifications de prospects",
+    "notificationHint": "Lorsque cet employé est responsable d’un compte de canal, les notifications de prospects sont envoyées aux adresses ci-dessous. Renseignez uniquement les canaux utilisés. Les identifiants de groupes Telegram peuvent être négatifs.",
+    "wecomId": "userid WeCom",
+    "wecomPlaceholder": "userid de l’annuaire WeCom, ex. zhangsan",
+    "feishuId": "open_id Feishu",
+    "feishuPlaceholder": "open_id Feishu, ex. ou_xxxx",
+    "telegramPlaceholder": "chat_id Telegram, ex. 123456789",
+    "telegramInvalid": "Saisissez un entier signé non nul sur 64 bits ou laissez vide pour désactiver les notifications Telegram",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1573,7 +1586,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Saisissez un nouveau mot de passe (au moins 8 caractères)"
+    "resetPasswordPlaceholder": "Saisissez un nouveau mot de passe de 8 à 64 caractères avec une majuscule, une minuscule et un chiffre"
   },
   "roleName": {
     "owner": "Owner",
@@ -2005,7 +2018,7 @@
           "accounts": "Comptes de canal",
           "accountsGuide": "Ajoutez des comptes et configurez séparément les réponses automatiques et la détection de prospects.",
           "messagePolicyTitle": "Règles des groupes et conversations privées",
-          "messagePolicyHint": "Réglez séparément les réponses et la détection de prospects pour les groupes et conversations privées de chaque compte. Les quatre options sont désactivées au départ. Par défaut, une réponse est envoyée pour chaque nouveau message (1) ; la détection démarre après 20 messages de groupe et 2 messages privés. Activez une fonction pour définir son seuil ; chacune nécessite son propre agent.",
+          "messagePolicyHint": "Les six règles sont désactivées par défaut. Les réponses et la détection de prospects se déclenchent par défaut après 20 nouveaux messages de groupe ou 2 nouveaux messages privés. Le profilage client se déclenche par défaut après 500 messages de groupe ou 50 messages privés. Chaque règle nécessite un agent correspondant.",
           "codesGuide": "Les codes attestent le rattachement. Mettez l’émetteur à jour après un renouvellement pour éviter les interruptions."
         },
         "merchantConnection": {

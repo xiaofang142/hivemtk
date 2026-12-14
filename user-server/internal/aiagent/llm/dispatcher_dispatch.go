@@ -22,26 +22,29 @@ import (
 )
 
 type DispatchRequest struct {
-	Scenario        DispatchScenario `json:"scenario"`
-	Model           string           `json:"model,omitempty"`
-	Prompt          string           `json:"prompt"`
-	SystemPrompt    string           `json:"system_prompt"`
-	MaxTokens       int              `json:"max_tokens"`
-	Temperature     float64          `json:"temperature"`
-	JSONMode        bool             `json:"json_mode"`
-	CacheKey        string           `json:"cache_key"`
-	CacheTTL        int              `json:"cache_ttl"`
-	ReturnLogprobs  bool             `json:"return_logprobs"`
-	TopLogprobs     int              `json:"top_logprobs"`
-	Tools           []ToolDefinition `json:"tools,omitempty"`
-	ToolChoice      string           `json:"tool_choice,omitempty"`
-	Messages        []ChatMessage    `json:"messages,omitempty"`
-	CanaryKey       string           `json:"canary_key,omitempty"`
-	InternalLang    string           `json:"internal_lang,omitempty"`
-	TargetLang      string           `json:"target_lang,omitempty"`
-	CrossLingual    bool             `json:"cross_lingual,omitempty"`
-	GlossaryVersion string           `json:"glossary_version,omitempty"`
-	FanOut          *FanOutConfig    `json:"fanout,omitempty"`
+	Scenario         DispatchScenario `json:"scenario"`
+	Model            string           `json:"model,omitempty"`
+	Prompt           string           `json:"prompt"`
+	SystemPrompt     string           `json:"system_prompt"`
+	MaxTokens        int              `json:"max_tokens"`
+	Temperature      float64          `json:"temperature"`
+	TopP             float64          `json:"top_p"`
+	FrequencyPenalty float64          `json:"frequency_penalty"`
+	PresencePenalty  float64          `json:"presence_penalty"`
+	JSONMode         bool             `json:"json_mode"`
+	CacheKey         string           `json:"cache_key"`
+	CacheTTL         int              `json:"cache_ttl"`
+	ReturnLogprobs   bool             `json:"return_logprobs"`
+	TopLogprobs      int              `json:"top_logprobs"`
+	Tools            []ToolDefinition `json:"tools,omitempty"`
+	ToolChoice       string           `json:"tool_choice,omitempty"`
+	Messages         []ChatMessage    `json:"messages,omitempty"`
+	CanaryKey        string           `json:"canary_key,omitempty"`
+	InternalLang     string           `json:"internal_lang,omitempty"`
+	TargetLang       string           `json:"target_lang,omitempty"`
+	CrossLingual     bool             `json:"cross_lingual,omitempty"`
+	GlossaryVersion  string           `json:"glossary_version,omitempty"`
+	FanOut           *FanOutConfig    `json:"fanout,omitempty"`
 
 	AgentID string `json:"agent_id,omitempty"`
 	UserID  string `json:"user_id,omitempty"`
@@ -216,6 +219,9 @@ func (d *Dispatcher) callProvider(ctx context.Context, provider *ProviderConfig,
 		Model:               provider.Model,
 		Temperature:         temperature,
 		MaxTokens:           maxTokens,
+		TopP:                req.TopP,
+		FrequencyPenalty:    req.FrequencyPenalty,
+		PresencePenalty:     req.PresencePenalty,
 		MaxRetries:          3,
 		RequestTimeout:      route.MaxLatency / 1000,
 		SystemPrompt:        req.SystemPrompt,

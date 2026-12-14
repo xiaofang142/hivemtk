@@ -3,6 +3,7 @@
     "createCustomer": "Añadir cliente"
   },
   "channels": {
+    "historicalOwner": "ID del responsable histórico ({id})",
     "title": "Canales",
     "description": "Cada canal y cuenta puede recibir mensajes individuales y de grupo. El tipo de conversación procede de cada mensaje.",
     "serviceNote": "QQ y WeChat personal son canales. SageX proporciona la conexión. Los nombres de empresas o equipos identifican cuentas.",
@@ -17,7 +18,11 @@
     "senderNameMarkColumn": "Marca del remitente",
     "leadMiningHint": "Desactiva la detección y el archivo de oportunidades. Las respuestas automáticas se controlan por separado.",
     "messagePolicyTitle": "Políticas de grupos y chats directos",
-    "messagePolicyHint": "Controle por separado las respuestas y la detección de clientes potenciales en grupos y chats directos de cada cuenta. Los cuatro interruptores empiezan desactivados. De forma predeterminada se responde a cada mensaje nuevo (1); la detección comienza tras 20 mensajes en grupo y 2 directos. Active cada función para fijar su umbral; cada una requiere su propio agente.",
+    "messagePolicyHint": "Las seis políticas están desactivadas de forma predeterminada. Las respuestas y la detección de clientes potenciales se activan por defecto tras 20 mensajes nuevos en grupo o 2 mensajes directos nuevos. La creación de perfiles de clientes se activa por defecto tras 500 mensajes en grupo o 50 mensajes directos. Cada política requiere un agente correspondiente.",
+    "groupProfileEnabled": "Creación de perfiles en grupos",
+    "groupProfileThreshold": "Umbral de perfiles en grupos",
+    "privateProfileEnabled": "Creación de perfiles en chats directos",
+    "privateProfileThreshold": "Umbral de perfiles en chats directos",
     "groupReplyEnabled": "Respuestas en grupos",
     "groupReplyThreshold": "Mensajes nuevos por respuesta en grupo",
     "groupLeadEnabled": "Clientes potenciales en grupos",
@@ -1544,7 +1549,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Introduzca una contraseña de 8 a 64 caracteres con mayúsculas, minúsculas y un número",
+    "notificationChannels": "Notificaciones de clientes potenciales",
+    "notificationHint": "Cuando este empleado sea responsable de una cuenta de canal, las notificaciones de clientes potenciales se enviarán a las direcciones siguientes. Rellene solo los canales que utilice. Los ID de grupos de Telegram pueden ser negativos.",
+    "wecomId": "userid de WeCom",
+    "wecomPlaceholder": "userid del directorio de WeCom, p. ej., zhangsan",
+    "feishuId": "open_id de Feishu",
+    "feishuPlaceholder": "open_id de Feishu, p. ej., ou_xxxx",
+    "telegramPlaceholder": "chat_id de Telegram, p. ej., 123456789",
+    "telegramInvalid": "Introduzca un entero de 64 bits con signo distinto de cero o déjelo vacío para desactivar las notificaciones de Telegram",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1573,7 +1586,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Introduce una contraseña nueva (mínimo 8 caracteres)"
+    "resetPasswordPlaceholder": "Introduzca una contraseña nueva de 8–64 caracteres con mayúsculas, minúsculas y un número"
   },
   "roleName": {
     "owner": "Owner",
@@ -2005,7 +2018,7 @@
           "accounts": "Cuentas de canal",
           "accountsGuide": "Añada cuentas y configure por separado las respuestas automáticas y la detección de clientes potenciales.",
           "messagePolicyTitle": "Políticas de grupos y chats directos",
-          "messagePolicyHint": "Controle por separado las respuestas y la detección de clientes potenciales en grupos y chats directos de cada cuenta. Los cuatro interruptores empiezan desactivados. De forma predeterminada se responde a cada mensaje nuevo (1); la detección comienza tras 20 mensajes en grupo y 2 directos. Active cada función para fijar su umbral; cada una requiere su propio agente.",
+          "messagePolicyHint": "Las seis políticas están desactivadas de forma predeterminada. Las respuestas y la detección de clientes potenciales se activan por defecto tras 20 mensajes nuevos en grupo o 2 mensajes directos nuevos. La creación de perfiles de clientes se activa por defecto tras 500 mensajes en grupo o 50 mensajes directos. Cada política requiere un agente correspondiente.",
           "codesGuide": "Los códigos acreditan la vinculación. Actualice el emisor al renovar un código para evitar interrupciones."
         },
         "merchantConnection": {

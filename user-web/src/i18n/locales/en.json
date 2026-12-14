@@ -5,10 +5,15 @@
   "channels": {
     "legacyBindings": "Legacy connection bindings",
     "legacyBindingsHint": "These records retain existing account and credential links. SageX connects QQ and personal WeChat; messages use their actual source channel.",
+    "historicalOwner": "Historical owner ID ({id})",
     "personalWechat": "Personal WeChat",
     "leadMiningHint": "When off, this account does not identify or archive leads. Auto-reply has its own switch.",
     "messagePolicyTitle": "Group and direct chat policies",
-    "messagePolicyHint": "Control replies, lead discovery and customer profiling separately for group and direct chats on each account. All six switches start off. Replies default to each new message (1); lead discovery defaults to 20 group messages and 2 direct messages; customer profiling defaults to 500 group messages and 50 direct messages. Enable a function to set its threshold; each requires its own agent.",
+    "messagePolicyHint": "All six policies start off. Replies and lead discovery default to 20 new group messages or 2 direct messages. Customer profiling defaults to 500 group messages or 50 direct messages. Each policy requires a matching agent to run.",
+    "groupProfileEnabled": "Group chat profiling",
+    "privateProfileEnabled": "Direct chat profiling",
+    "groupProfileThreshold": "Group profiling threshold",
+    "privateProfileThreshold": "Direct profiling threshold",
     "groupReplyEnabled": "Group replies",
     "groupReplyThreshold": "New messages per group reply",
     "groupLeadEnabled": "Group lead discovery",
@@ -1544,7 +1549,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Enter an 8–64 character password with uppercase, lowercase, and a number",
+    "notificationChannels": "Lead notifications",
+    "notificationHint": "When this employee owns a channel account, lead notifications go to the addresses below. Fill in only the channels you use. Telegram group IDs can be negative.",
+    "wecomId": "WeCom userid",
+    "wecomPlaceholder": "WeCom directory userid, e.g. zhangsan",
+    "feishuId": "Feishu open_id",
+    "feishuPlaceholder": "Feishu open_id, e.g. ou_xxxx",
+    "telegramPlaceholder": "Telegram chat_id, e.g. 123456789",
+    "telegramInvalid": "Enter a nonzero signed 64-bit integer or leave blank to disable Telegram notifications",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1573,7 +1586,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Enter a new password (at least 8 characters)"
+    "resetPasswordPlaceholder": "Enter a password of 8–64 characters with uppercase, lowercase, and a number"
   },
   "roleName": {
     "owner": "Owner",
@@ -2005,7 +2018,7 @@
           "accounts": "Channel accounts",
           "accountsGuide": "Add business accounts and configure automatic replies and lead discovery independently.",
           "messagePolicyTitle": "Group and direct chat policies",
-          "messagePolicyHint": "Control replies, lead discovery and customer profiling separately for group and direct chats on each account. All six switches start off. Replies default to each new message (1); lead discovery defaults to 20 group messages and 2 direct messages; customer profiling defaults to 500 group messages and 50 direct messages. Enable a function to set its threshold; each requires its own agent.",
+          "messagePolicyHint": "All six policies start off. Replies and lead discovery default to 20 new group messages or 2 direct messages. Customer profiling defaults to 500 group messages or 50 direct messages. Each policy requires a matching agent to run.",
           "codesGuide": "Identification codes establish connection ownership. Update the sender after rotating a code to avoid interruptions."
         },
         "merchantConnection": {

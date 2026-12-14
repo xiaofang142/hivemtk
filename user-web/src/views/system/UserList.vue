@@ -321,7 +321,8 @@
         >
           <el-input
             v-model="form.password"
-            type="text"
+            type="password"
+            autocomplete="new-password"
             :placeholder="t('systemUser.passwordPlaceholder')"
           />
         </el-form-item>
@@ -340,27 +341,36 @@
         </el-form-item>
 
         <el-divider content-position="left">
-          线索通知渠道
+          {{ t('systemUser.notificationChannels') }}
         </el-divider>
         <p class="notify-hint">
-          该员工成为渠道账号负责人后，线索通知按这里的身份投递。只填要用的通道即可。
+          {{ t('systemUser.notificationHint') }}
         </p>
-        <el-form-item label="企微 userid">
+        <el-form-item
+          :label="t('systemUser.wecomId')"
+          prop="wecom_user_id"
+        >
           <el-input
             v-model="form.wecom_user_id"
-            placeholder="企业微信通讯录成员 userid，如 zhangsan"
+            :placeholder="t('systemUser.wecomPlaceholder')"
           />
         </el-form-item>
-        <el-form-item label="飞书 open_id">
+        <el-form-item
+          :label="t('systemUser.feishuId')"
+          prop="feishu_open_id"
+        >
           <el-input
             v-model="form.feishu_open_id"
-            placeholder="飞书 open_id，如 ou_xxxx"
+            :placeholder="t('systemUser.feishuPlaceholder')"
           />
         </el-form-item>
-        <el-form-item label="TG chat_id">
+        <el-form-item
+          label="TG chat_id"
+          prop="telegram_chat_id"
+        >
           <el-input
             v-model="form.telegram_chat_id"
-            placeholder="Telegram chat_id，如 123456789"
+            :placeholder="t('systemUser.telegramPlaceholder')"
           />
         </el-form-item>
       </el-form>
@@ -432,6 +442,14 @@ const form = ref({
   telegram_chat_id: ''
 })
 
+function validTelegramChatId(value) {
+  const chatId = String(value || '').trim()
+  if (!chatId) return true
+  if (!/^[+-]?\d+$/.test(chatId)) return false
+  const id = BigInt(chatId)
+  return id !== BigInt(0) && BigInt.asIntN(64, id) === id
+}
+
 const formRules = computed(() => ({
   username: [
     { required: true, message: t('systemUser.usernamePlaceholder'), trigger: 'blur' },
@@ -449,8 +467,14 @@ const formRules = computed(() => ({
     { pattern: /^(?:\+?86)?1[3-9]\d{9}$/, message: '手机号格式不正确（中国大陆手机号，兼容 +86）', trigger: 'blur' }
   ],
   role: [{ required: true, message: t('systemUser.rolePlaceholder'), trigger: 'change' }],
+  telegram_chat_id: [{
+    validator: (_, value) => validTelegramChatId(value),
+    message: t('systemUser.telegramInvalid'),
+    trigger: 'blur'
+  }],
   password: [
-    { required: true, min: 8, max: 64, message: t('systemUser.passwordPlaceholder'), trigger: 'blur' }
+    { required: true, min: 8, max: 64, message: t('systemUser.passwordPlaceholder'), trigger: 'blur' },
+    { pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,64}$/, message: t('systemUser.passwordPlaceholder'), trigger: 'blur' }
   ]
 }))
 
@@ -543,11 +567,17 @@ const submitForm = async () => {
     if (!valid) return
     submitting.value = true
     try {
+      const account = {
+        ...form.value,
+        wecom_user_id: form.value.wecom_user_id.trim(),
+        feishu_open_id: form.value.feishu_open_id.trim(),
+        telegram_chat_id: form.value.telegram_chat_id.trim()
+      }
       if (form.value.id) {
-        await updateSystemUser(form.value.id, form.value)
+        await updateSystemUser(form.value.id, account)
         ElMessage.success(t('systemUser.updateSuccess'))
       } else {
-        await createSystemUser(form.value)
+        await createSystemUser(account)
         ElMessage.success(t('systemUser.createSuccess'))
       }
       dialogVisible.value = false
@@ -567,10 +597,10 @@ const resetPassword = async (row) => {
       t('systemUser.resetConfirmTitle'),
       {
         type: 'warning',
-        inputType: 'text',
-        inputPlaceholder: t('systemUser.resetPasswordPlaceholder') || '请输入新密码（至少 8 位，含大小写字母/数字）',
-        inputPattern: /^.{8,}$/,
-        inputErrorMessage: t('systemUser.resetPasswordPlaceholder') || '密码至少 8 位'
+        inputType: 'password',
+        inputPlaceholder: t('systemUser.resetPasswordPlaceholder') || '请输入新密码（8–64 位，含大小写字母和数字）',
+        inputPattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,64}$/,
+        inputErrorMessage: t('systemUser.resetPasswordPlaceholder') || '密码须为 8–64 位，并包含大小写字母和数字'
       }
     )
     await resetSystemUserPassword(row.id, value)

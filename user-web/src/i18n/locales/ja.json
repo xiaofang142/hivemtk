@@ -3,6 +3,7 @@
     "createCustomer": "顧客を追加"
   },
   "channels": {
+    "historicalOwner": "過去の担当者 ID（{id}）",
     "title": "チャネル",
     "description": "同じチャネル・アカウントで個別とグループのメッセージを受信できます。会話の種類は各メッセージで判定します。",
     "serviceNote": "QQ と個人用 WeChat がチャネルです。SageX は接続サービスです。会社名やチーム名はアカウント名に使用します。",
@@ -17,7 +18,11 @@
     "senderNameMarkColumn": "送信者マーク",
     "leadMiningHint": "商談の検出・保存を停止します。自動返信は別の設定で制御します。",
     "messagePolicyTitle": "グループ・個別チャットの設定",
-    "messagePolicyHint": "アカウントごとにグループ・個別チャットの返信と見込み客検出を個別に設定します。4つのスイッチは初期状態でオフです。返信は新着1件ごと、検出はグループ20件・個別2件が既定値です。機能を有効にすると閾値を設定でき、それぞれ対応するエージェントが必要です。",
+    "messagePolicyHint": "6つのポリシーはすべて初期状態でオフです。自動返信と見込み客検出は、グループの新着メッセージ20件または個別チャットの新着メッセージ2件が蓄積されると実行されます。顧客プロフィール分析は、グループ500件または個別チャット50件が既定値です。各ポリシーの実行には対応するエージェントが必要です。",
+    "groupProfileEnabled": "グループチャットの顧客プロフィール分析",
+    "groupProfileThreshold": "グループプロフィール分析の閾値",
+    "privateProfileEnabled": "個別チャットの顧客プロフィール分析",
+    "privateProfileThreshold": "個別プロフィール分析の閾値",
     "groupReplyEnabled": "グループ自動返信",
     "groupReplyThreshold": "グループ返信までの新着数",
     "groupLeadEnabled": "グループ見込み客検出",
@@ -1486,7 +1491,15 @@
     "resetPasswordSuccess": "パスワードをリセットしました",
     "editDialogTitle": "アカウント編集",
     "createDialogTitle": "新規アカウント",
-    "passwordPlaceholder": "パスワードを入力（8文字以上）",
+    "passwordPlaceholder": "大文字・小文字・数字を含む8〜64文字のパスワードを入力してください",
+    "notificationChannels": "見込み客通知の送信先",
+    "notificationHint": "この従業員がチャネルアカウントの担当者の場合、見込み客通知は以下の宛先に送信されます。使用するチャネルだけ入力してください。TelegramグループIDは負の値も使用できます。",
+    "wecomId": "WeCom userid",
+    "wecomPlaceholder": "WeComのアドレス帳にあるuserid（例：zhangsan）",
+    "feishuId": "Feishu open_id",
+    "feishuPlaceholder": "Feishuのopen_id（例：ou_xxxx）",
+    "telegramPlaceholder": "Telegramのchat_id（例：123456789）",
+    "telegramInvalid": "0以外の64ビット符号付き整数を入力するか、Telegram通知を無効にする場合は空欄にしてください",
     "usernamePlaceholder": "ユーザー名を入力（3〜50文字）",
     "namePlaceholder": "氏名を入力",
     "rolePlaceholder": "ロールを選択",
@@ -1515,7 +1528,7 @@
     "validEmail": "有効なメールアドレスを入力してください",
     "cancel": "キャンセル",
     "confirm": "確認",
-    "resetPasswordPlaceholder": "新しいパスワードを入力（8 文字以上）"
+    "resetPasswordPlaceholder": "大文字・小文字・数字を含む8～64文字の新しいパスワードを入力してください"
   },
   "roleName": {
     "owner": "所有者",
@@ -2005,7 +2018,7 @@
           "accounts": "チャネルアカウント",
           "accountsGuide": "アカウントを追加し、自動返信と見込み客の検出を個別に設定します。",
           "messagePolicyTitle": "グループ・個別チャットの設定",
-          "messagePolicyHint": "アカウントごとにグループ・個別チャットの返信と見込み客検出を個別に設定します。4つのスイッチは初期状態でオフです。返信は新着1件ごと、検出はグループ20件・個別2件が既定値です。機能を有効にすると閾値を設定でき、それぞれ対応するエージェントが必要です。",
+          "messagePolicyHint": "6つのポリシーはすべて初期状態でオフです。自動返信と見込み客検出は、グループの新着メッセージ20件または個別チャットの新着メッセージ2件が蓄積されると実行されます。顧客プロフィール分析は、グループ500件または個別チャット50件が既定値です。各ポリシーの実行には対応するエージェントが必要です。",
           "codesGuide": "識別コードは接続の所属を証明します。コードを更新したら送信側も更新し、受信の中断を防いでください。"
         },
         "merchantConnection": {

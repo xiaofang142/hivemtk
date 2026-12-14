@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"hivemtk-user/internal/model"
@@ -505,6 +506,18 @@ type CreateUserByAdminRequest struct {
 	TelegramChatID string `json:"telegram_chat_id"`
 }
 
+func validateTelegramChatID(value string) error {
+	normalized := strings.TrimSpace(value)
+	if normalized == "" {
+		return nil
+	}
+	id, err := strconv.ParseInt(normalized, 10, 64)
+	if err != nil || id == 0 {
+		return errors.New("Telegram chat_id 必须是非零的 64 位有符号整数")
+	}
+	return nil
+}
+
 // CreateByAdmin admin 创建账号
 //
 // 业务规则：
@@ -527,6 +540,12 @@ func (s *SystemUserService) CreateByAdmin(ctx context.Context, actorID uint, req
 		if actor.Role != "admin" {
 			return nil, fmt.Errorf("仅超管可创建超管账号: %w", ErrInvalidInput)
 		}
+	}
+	if err := ValidatePasswordStrength(req.Password); err != nil {
+		return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
+	}
+	if err := validateTelegramChatID(req.TelegramChatID); err != nil {
+		return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
 	}
 
 	exists, err := s.repo.UsernameExists(ctx, req.Username, 0)
@@ -610,6 +629,11 @@ func (s *SystemUserService) UpdateByAdmin(ctx context.Context, actorID, targetID
 	// 权限相关字段的原值必须在下文修改 target 之前留存：target 会被逐字段就地改写，
 	// 事后用 target.Role/target.Status 比较永远相等，吊销永远不会触发。
 	originalRole, originalStatus := target.Role, target.Status
+	if req.TelegramChatID != nil {
+		if err := validateTelegramChatID(*req.TelegramChatID); err != nil {
+			return nil, fmt.Errorf("%s: %w", err, ErrInvalidInput)
+		}
+	}
 
 	if req.Role != nil && *req.Role != target.Role {
 		if actorID == targetID {

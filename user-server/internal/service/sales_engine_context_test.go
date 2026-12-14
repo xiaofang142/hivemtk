@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -82,6 +83,34 @@ func TestSalesGeneratePlainRequestSkipsAnswerCacheWithContext(t *testing.T) {
 	legacy := salesGeneratePlainDispatchRequest(req, llm.ScenarioSOPReply, "prompt", "system")
 	if legacy.CacheKey == "" {
 		t.Fatalf("无上下文的纯知识请求保留既有答案缓存快路")
+	}
+}
+
+func TestSalesGeneratePlainRequestPreservesReplyGenerationParameters(t *testing.T) {
+	var config SalesEngineConfig
+	if err := json.Unmarshal([]byte(`{"max_tokens":1000,"temperature":0.5,"top_p":0.8,"frequency_penalty":0.3,"presence_penalty":0.2}`), &config); err != nil {
+		t.Fatalf("unmarshal sales engine config: %v", err)
+	}
+	req := &SalesRequest{Config: &config}
+	dispatchReq := salesGeneratePlainDispatchRequest(req, llm.ScenarioSOPReply, "prompt", "system")
+
+	encoded, err := json.Marshal(dispatchReq)
+	if err != nil {
+		t.Fatalf("marshal dispatch request: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatalf("unmarshal dispatch request: %v", err)
+	}
+	for name, want := range map[string]float64{
+		"top_p":             0.8,
+		"frequency_penalty": 0.3,
+		"presence_penalty":  0.2,
+	} {
+		value, ok := got[name].(float64)
+		if !ok || value != want {
+			t.Errorf("%s = %v, want %v", name, got[name], want)
+		}
 	}
 }
 
