@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/service"
 
@@ -29,6 +30,7 @@ func TestCompanionOutboxLogsExcludeCredentialsAndPayload(t *testing.T) {
 		MediaURL: "https://example.invalid/private-media-sentinel",
 		Extra:    model.JSONMap{"private_extra": "private-extra-sentinel"},
 	}
+	outboundfixture.HumanReply(t, database, &hub)
 	if err := database.Create(&hub).Error; err != nil {
 		t.Fatal(err)
 	}
