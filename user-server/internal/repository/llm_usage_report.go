@@ -19,6 +19,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/timeutil"
 )
 
 // LLMUsageReportRepository 报表聚合与查询仓储
@@ -271,7 +272,7 @@ func (r *LLMUsageReportRepository) Totals(ctx context.Context, from, to time.Tim
 			COALESCE(SUM(completion_tokens),0) AS completion_tokens,
 			COALESCE(SUM(total_cost_cents),0) AS total_cost_cents,
 			COALESCE(SUM(latency_sum_ms),0) AS latency_sum_ms`).
-		Where("stat_date >= ? AND stat_date < ?", from.Format("2006-01-02"), to.Format("2006-01-02"))
+		Where("stat_date >= ? AND stat_date < ?", timeutil.BusinessDate(from), timeutil.BusinessDate(to))
 	q = applyReportChannelSource(q, f.Channel, f.Source)
 	if err := q.Scan(&row).Error; err != nil {
 		return row, err
@@ -333,7 +334,7 @@ func (r *LLMUsageReportRepository) Timeseries(ctx context.Context, from, to time
 			CASE WHEN SUM(call_count) > 0
 				THEN ROUND(SUM(latency_sum_ms)::numeric / SUM(call_count))::bigint
 				ELSE 0 END AS avg_latency_ms`).
-		Where("stat_date >= ? AND stat_date < ?", from.Format("2006-01-02"), to.Format("2006-01-02")).
+		Where("stat_date >= ? AND stat_date < ?", timeutil.BusinessDate(from), timeutil.BusinessDate(to)).
 		Group("stat_date").Order("stat_date")
 	q = applyReportDims(q, f.Model, f.Scenario)
 	q = applyReportChannelSource(q, f.Channel, f.Source)
@@ -357,7 +358,7 @@ func (r *LLMUsageReportRepository) Breakdown(ctx context.Context, column string,
 			SUM(completion_tokens) AS completion_tokens,
 			SUM(total_cost_cents) AS total_cost_cents,
 			COALESCE(MAX(p95_latency_ms),0) AS p95_latency_ms`).
-		Where("stat_date >= ? AND stat_date < ?", from.Format("2006-01-02"), to.Format("2006-01-02")).
+		Where("stat_date >= ? AND stat_date < ?", timeutil.BusinessDate(from), timeutil.BusinessDate(to)).
 		Group(column).Order("call_count DESC")
 	q = applyReportDims(q, f.Model, f.Scenario)
 	q = applyReportChannelSource(q, f.Channel, f.Source)
