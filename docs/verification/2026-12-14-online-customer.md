@@ -59,3 +59,21 @@
 | 95 钉钉应用，310–316 | 账号列表和启用智能体均 200。账号数与库中均为 0。填写账号名称，点击收消息开关，选择智能体，再点开关并取消。重开名称和智能体已重置，关闭对话框，写入及控制台错误 0 | 快照未暴露开关选中值。未保存账号，行级校验、绑定、复制、编辑、删除尚无样本 |
 
 第 84 页候选 `7a83de187` 二审发现历史执行和重试直接提交、映射缺列与重复表头未充分校验、执行状态限制不完整。需以确认取消、文件及映射变化后预检失效、并发提交和创建人过滤先于分页为验收条件。当前未合入该候选。
+
+## 第三批发布和复验
+
+第三批候选 `c80bea9b7d0d74961db40448f0b0b86abd2ab03b` 从 `83076201b` 快进合入 `master`。GitHub `upstream/master`、Gitee `gitee-upstream/master` 和本地 `master` 均已核实为 `c80bea9b7d0d74961db40448f0b0b86abd2ab03b`，两端 `ls-remote` 复核一致。候选包含客服会话分页与深链隔离、大屏全屏与统计口径、对话记忆会话范围、抖音卡片统计日期及请求隔离等管理端修改；`user-web` 树为 `9d1af88d630fd973fdf1328ad06d74b269d72365`，`packages` 树为 `da6b9dbb9789b4748a13bf18208cfaed4044b222`。
+
+候选验证结果：`npm run lint:check`、严格 prebuild、i18n 覆盖、API 契约和差异检查通过；`npm run build` 退出码为 0，构建编号为 `c80bea9b7-1797213342235`，预缓存 696 项。并行 Vitest 共 2082 项，其中 2079 项通过，`tests/unit/agent_mode_persistence.test.js` 的 3 项在默认 15 秒限制内并行超时；未放大超时，按原上限单 worker 重跑该文件，6/6 通过，耗时 12.82 秒。该并行超时现象及单 worker 复验均保留在 `release3-vitest.log`、`release3-agent-retest.log`。
+
+CI `49188109250` 的管理端构建、ESLint 和 npm audit 成功；govulncheck、架构合规、覆盖率和 service race 仍失败，core race 被取消，属于该批次不能写成全绿的既存或环境相关门禁结果。候选未修改 `user-server`，不能以本地前端结果替代这些后端门禁。
+
+本批只发布管理端 SPA。发布前已说明会用候选 `user-web/dist/` 同步替换 `/www/wwwroot/hivemtk/user-web/`；API、扩展、embed-sdk 和业务数据不在本次操作范围。生产旧版本为 `77c45ee03-1797209524503`，先生成并校验 `user-web.snapshot-20261214-101057.tgz`，SHA256 为 `e880bcfd43af6e74aef7da6be5192f935774b26812bd29d6341403bd9fb71516`，归档内版本仍为旧版本。同步时排除 `.user.ini`、`logo-512.png` 和 `embed-sdk-dist/`，发布后 dry-run 为空。
+
+公网 `/`、`version.json`、`sw.js` 和入口 asset 均为 200，公网与构建产物逐字节一致：入口 `be5835bdd5a2f81319a5123c2e2eed475eb5a56188edd702c113839c32a2992f`，版本文件 `8bf643bae9cb981a0c40e46b7cc5687add64a0fe6e93423c17281d8b890f53c2`，工作线程 `9e18b593d25c883fd23756114ef8341accd09bc4dbbfc2103b5c28a986cafd98`，入口 asset `e2bafad3c3fc8e189c642a6bc5c574c5ed3617cb4160d45328f24dbf54ffe880`。`.user.ini`、`logo-512.png` 和 embed-sdk 聚合哈希未变化。发布后清理旧的 `user-web.snapshot-20261214-085256.tgz`，只保留并再次核验 `101057` 快照；证据为 `release3-backup.txt`、`release3-rsync.txt`、`release3-public-*`、`release3-post-protected.txt`、`release3-rsync-dryrun.txt` 和 `release3-retention-final.txt`。
+
+| 页面与证据 | 已操作及结果 | 尚需验证 |
+| --- | --- | --- |
+| 108 FAQ 入口、109 FAQ 列表，400–422 | 入口、列表、匹配弹窗、刷新、重置、分类筛选和分页均已操作。417 重置后返回 30 条，`/api/faqs?page=1&page_size=20` 为 200；418 切换 50、恢复 20 并到第 2 页，三次请求均 200、控制台错误 0；419 展开分类并看到产品、联系、数据安全、资产市场、配置、计费、部署、功能、技术架构；420 选择产品后显示分类数 1、共 9 条；421 搜索请求带 `category=产品` 且为 200、共 9 条；422 展开状态筛选并看到启用、禁用。 | FAQ 共 30 条均绑定已软删除的智能体 18，行内测试实际把问题发给有效智能体 59，接口虽返回 200 但没有匹配结果。未重绑生产 FAQ，状态选项尚未分别筛选，编辑、新建、删除及保存仍未操作。 |
+
+FAQ 匹配的生产数据边界已记录：租户 `hivemtk`（18）中智能体 18 已删除，智能体 59 有效；首行问题发给 59 返回 `200` 和空结果。该问题需要后端或数据归属决策，不能通过线上验收自动改绑。全站 280 条路由、263 个页面仍未完成全量交互覆盖；下一批从 110 FAQ 编辑、111 FAQ 编辑详情、112 飞书账号、113 飞书、114 今日跟进、115 跟进详情和 116 审计中心继续。
