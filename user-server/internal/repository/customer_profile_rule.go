@@ -71,7 +71,11 @@ func (r *customerProfileRuleRepo) Create(ctx context.Context, m *model.CustomerP
 		return errors.New("规则为空")
 	}
 	m.TenantID = tid
-	return r.db.WithContext(ctx).Create(m).Error
+	row := struct {
+		Rule    *model.CustomerProfileRule `gorm:"embedded"`
+		Enabled bool                       `gorm:"column:enabled"`
+	}{Rule: m, Enabled: m.Enabled}
+	return r.db.WithContext(ctx).Table(m.TableName()).Create(&row).Error
 }
 
 func (r *customerProfileRuleRepo) Update(ctx context.Context, id int64, updates map[string]any) error {

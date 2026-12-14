@@ -7,9 +7,6 @@ import (
 )
 
 func TestSecurityAuditDates_ParseBusinessBoundaries(t *testing.T) {
-	previousLocal := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = previousLocal })
 	for _, test := range []struct {
 		name       string
 		startDate  string

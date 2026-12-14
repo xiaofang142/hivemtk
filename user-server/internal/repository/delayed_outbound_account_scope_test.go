@@ -7,7 +7,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestDelayedOutboundMessageHub_AccountScopedWrites(t *testing.T) {
@@ -17,7 +16,7 @@ func TestDelayedOutboundMessageHub_AccountScopedWrites(t *testing.T) {
 			name = "audit"
 		}
 		t.Run(name, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.MessageHub{})
+			database := newDeliveryBarrierTestDB(t)
 			repo := NewDelayedOutboundRepositoryWithDB(database)
 			write := repo.CreateMessageHubIdempotent
 			if audit {

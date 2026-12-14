@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -384,22 +385,9 @@ func (s *shortLinkService) GetStats(ctx context.Context, req *dto.ShortLinkStats
 		return nil, errors.New("短链不存在")
 	}
 
-	var startDate, endDate time.Time
-	if req.StartDate != "" {
-		startDate, err = time.Parse("2006-01-02", req.StartDate)
-		if err != nil {
-			return nil, errors.New("开始日期格式错误，请使用YYYY-MM-DD格式")
-		}
-	}
-
-	if req.EndDate != "" {
-		endDate, err = time.Parse("2006-01-02", req.EndDate)
-		if err != nil {
-			return nil, errors.New("结束日期格式错误，请使用YYYY-MM-DD格式")
-		}
-		// 不再 +23:59:59：仓储层比较的是 DATE(access_time) 这个「日历日」，
-		// 结束日整天本就在区间内；再叠 23:59:59 会把区间尾巴推进业务时区的**下一日**
-		// （time.Parse 得到的是 UTC 零点，+8h 后跨日），凭空多算一天。
+	startDate, endDate, err := shortLinkStatsDates(req.StartDate, req.EndDate)
+	if err != nil {
+		return nil, err
 	}
 
 	var dailyStatsResponse []dto.DailyStats
@@ -479,24 +467,28 @@ func (s *shortLinkService) GetStats(ctx context.Context, req *dto.ShortLinkStats
 	}, nil
 }
 
-func (s *shortLinkService) GetAllStats(ctx context.Context, req *dto.AllShortLinksStatsRequest) (*dto.AllShortLinksStatsResponse, error) {
-
+func shortLinkStatsDates(start, end string) (time.Time, time.Time, error) {
 	var startDate, endDate time.Time
 	var err error
-
-	if req.StartDate != "" {
-		startDate, err = time.Parse("2006-01-02", req.StartDate)
+	if start != "" {
+		startDate, err = timeutil.ParseBusinessDate(start)
 		if err != nil {
-			return nil, errors.New("开始日期格式错误，请使用YYYY-MM-DD格式")
+			return time.Time{}, time.Time{}, errors.New("开始日期格式错误，请使用YYYY-MM-DD格式")
 		}
 	}
-
-	if req.EndDate != "" {
-		endDate, err = time.Parse("2006-01-02", req.EndDate)
+	if end != "" {
+		endDate, err = timeutil.ParseBusinessDate(end)
 		if err != nil {
-			return nil, errors.New("结束日期格式错误，请使用YYYY-MM-DD格式")
+			return time.Time{}, time.Time{}, errors.New("结束日期格式错误，请使用YYYY-MM-DD格式")
 		}
-		// 同 GetStats：仓储层按日历日比较，结束日整天已在区间内，不再叠 +23:59:59。
+	}
+	return startDate, endDate, nil
+}
+
+func (s *shortLinkService) GetAllStats(ctx context.Context, req *dto.AllShortLinksStatsRequest) (*dto.AllShortLinksStatsResponse, error) {
+	startDate, endDate, err := shortLinkStatsDates(req.StartDate, req.EndDate)
+	if err != nil {
+		return nil, err
 	}
 
 	// 每日统计只查一次：总数和按日明细都来自同一份结果，

@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"hivemtk-user/internal/cache"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 )
 
 type debounceTenantCall struct {
 	tenantID uint
+	version  string
 	content  string
 	carrier  *tracing.Carrier
 	canceled bool
@@ -22,8 +24,9 @@ type debounceTenantTrigger struct{ calls chan debounceTenantCall }
 
 func (s *debounceTenantTrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
 	id, _ := tenant.FromContext(ctx)
+	version, _ := edition.FromContext(ctx)
 	s.calls <- debounceTenantCall{
-		tenantID: id, content: content, carrier: tracing.CarrierFromContext(ctx),
+		tenantID: id, version: version, content: content, carrier: tracing.CarrierFromContext(ctx),
 		canceled: ctx.Err() != nil, system: tenant.IsSystemScope(ctx),
 	}
 }
@@ -40,10 +43,12 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 	trigger := &debounceTenantTrigger{calls: make(chan debounceTenantCall, 2)}
 	svc.aiTrigger = trigger
 	parents := make(map[uint]*tracing.Carrier)
+	versions := map[uint]string{18: edition.TypeCustom, 19: edition.TypeOpensource}
 	for _, id := range []uint{18, 19} {
 		parent := &tracing.Carrier{TenantID: id, TraceID: "debounce-trace-" + string(rune('a'+id)), Channel: "xiaohongshu", AccountID: "acc-1", ConversationID: "shared-session-conv", MsgID: "first", Direction: "inbound", AnswerAttempt: 1}
 		parents[id] = parent
-		ctx, cancel := context.WithCancel(tracing.WithCarrier(tenant.OnlyTenant(context.Background(), id), parent))
+		scope := edition.WithContext(tenant.OnlyTenant(context.Background(), id), versions[id])
+		ctx, cancel := context.WithCancel(tracing.WithCarrier(scope, parent))
 		svc.triggerAIWithDebounce(ctx, debounceEvent("shared-session", "第一条", 1))
 		svc.triggerAIWithDebounce(ctx, debounceEvent("shared-session", "第二条", 1))
 		cancel()
@@ -61,6 +66,9 @@ func TestAIDebounceTenant_CallbackRetainsIsolatedScope(t *testing.T) {
 				t.Fatal("同租户合并窗口不能重复触发")
 			}
 			seen[call.tenantID] = true
+			if call.version != versions[call.tenantID] {
+				t.Fatalf("租户 %d 的合并回调应保留版本 %q，实际 %q", call.tenantID, versions[call.tenantID], call.version)
+			}
 			if call.content != "第一条\n第二条" {
 				t.Fatalf("必须只合并本租户两条消息，实际%q", call.content)
 			}

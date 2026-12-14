@@ -14,10 +14,20 @@ import (
 
 func TestInboxIngress_ReplyThresholdTriggersOnlyAfterPersistedBatch(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	t.Run("单聊", func(t *testing.T) { verifyPersistedReplyThreshold(t, "", 2) })
+	t.Run("群聊", func(t *testing.T) { verifyPersistedReplyThreshold(t, "group-1", 20) })
+}
+
+func verifyPersistedReplyThreshold(t *testing.T, groupID string, threshold int) {
+	t.Helper()
 	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	trigger := &replyMessageBatchCapturingTrigger{}
-	account := &model.ChannelAccount{ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 2}
+	account := &model.ChannelAccount{
+		ID: 91, TenantID: 7, Status: 1, AutoReplyAgentID: uintPtr(8),
+		PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 2,
+		GroupReplyEnabled: true, GroupReplyMessageThreshold: 20,
+	}
 	gate := &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) { return account, nil }}
 	service := &InboxIngressService{
 		hubRepo:             repository.NewMessageHubRepositoryWithDB(database),
@@ -26,45 +36,61 @@ func TestInboxIngress_ReplyThresholdTriggersOnlyAfterPersistedBatch(t *testing.T
 		aiTrigger:           trigger,
 	}
 
-	for index := 1; index <= 3; index++ {
+	conversationID := groupID
+	if conversationID == "" {
+		conversationID = "private-1"
+	}
+	started := time.Now().Add(-time.Minute)
+	for index := 1; index <= threshold+1; index++ {
 		eventIndex := index
-		if index == 2 {
-			eventIndex = 1
+		if index >= threshold {
+			eventIndex--
 		}
 		event := &model.MessageEvent{
-			EventID:        fmt.Sprintf("reply-threshold-%d", eventIndex),
+			EventID:        fmt.Sprintf("reply-threshold-%s-%d", conversationID, eventIndex),
 			EventType:      model.EventTypeMessageReceived,
 			Channel:        "qq",
 			SenderID:       "customer-1",
 			SenderType:     "customer",
-			ConversationID: "private-1",
+			ConversationID: conversationID,
+			GroupID:        groupID,
+			IsGroup:        groupID != "",
 			Content:        fmt.Sprintf("message %d", eventIndex),
-			Timestamp:      time.Now().Add(time.Duration(eventIndex) * time.Second),
+			Timestamp:      started.Add(time.Duration(eventIndex) * time.Second),
 			Extra:          map[string]any{"account_id": "41", "account_namespace": AccountNamespacePlatform},
 		}
 		if _, err := service.HandleIngressMessage(ctx, event); err != nil {
 			t.Fatalf("HandleIngressMessage(%d) error: %v", index, err)
 		}
 		wantCalls := 0
-		if index == 3 {
+		if eventIndex == threshold {
 			wantCalls = 1
 		}
 		if trigger.called != wantCalls {
 			t.Fatalf("after %d messages, trigger count = %d, want %d", index, trigger.called, wantCalls)
 		}
-		if index == 2 {
+		if index == threshold {
 			var receiptCount int64
-			if err := database.Model(&model.ReplyMessageReceipt{}).Count(&receiptCount).Error; err != nil {
+			if err := database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).Count(&receiptCount).Error; err != nil {
 				t.Fatalf("count reply receipts after duplicate: %v", err)
 			}
-			if receiptCount != 1 {
-				t.Fatalf("duplicate event created %d reply receipts, want 1", receiptCount)
+			if receiptCount != int64(threshold-1) {
+				t.Fatalf("收到重复消息后的收据数为 %d，期望 %d", receiptCount, threshold-1)
 			}
 		}
 	}
 	claim := replyMessageBatchClaimFromContext(trigger.ctx)
-	if claim == nil || claim.batch == nil || len(claim.batch.MessageIDs) != 2 {
-		t.Fatalf("AI trigger context must carry the frozen two-message batch, got %+v", claim)
+	if claim == nil || claim.batch == nil || claim.identity.IsGroup != (groupID != "") || len(claim.batch.MessageIDs) != threshold {
+		t.Fatalf("触发时应携带对应会话的 %d 条消息，实际 %+v", threshold, claim)
+	}
+	var receipts []model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("batch_id = ?", claim.batch.BatchID).Order("hub_id").Find(&receipts).Error; err != nil || len(receipts) != threshold {
+		t.Fatalf("批次收据数为 %d，期望 %d，错误 %v", len(receipts), threshold, err)
+	}
+	for index, receipt := range receipts {
+		if claim.batch.MessageIDs[index] != fmt.Sprint(receipt.HubID) {
+			t.Fatalf("批次第 %d 条消息与持久化收据不匹配", index+1)
+		}
 	}
 }
 
@@ -127,6 +153,6 @@ func (c *replyBatchReleaseCounter) Release(context.Context, repository.ReplyMess
 	return nil
 }
 
-func (c *replyBatchReleaseCounter) Consume(context.Context, repository.ReplyMessageBatchIdentity, string, string, int64) error {
+func (c *replyBatchReleaseCounter) Consume(context.Context, repository.ReplyMessageBatchIdentity, string, string) error {
 	return nil
 }

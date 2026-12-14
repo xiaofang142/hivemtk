@@ -15,7 +15,6 @@
 package service
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -34,17 +33,15 @@ import (
 //	AI 触发仍 1 次。
 func TestCS02_DupWindow_ReasonRowAndTriggerCount(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-	ctx := context.Background()
-
 	nonce := fmt.Sprintf("cs02dup-%d", time.Now().UnixNano())
 	content := "CS02窗口重复三件套专用：查退款进度 " + nonce
 	conv := "conv-cs02-dup-window"
+	firstEvent := r23Event(nonce, "evt-cs02-dup-1", conv, content)
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.Channel, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
+	svc, tr, ctx := fixture.svc, fixture.trigger, fixture.ctx
+	db := fixture.database.WithContext(ctx)
 
-	first, err := svc.HandleIngressMessage(ctx, r23Event(nonce, "evt-cs02-dup-1", conv, content))
+	first, err := svc.HandleIngressMessage(ctx, firstEvent)
 	if err != nil {
 		t.Fatalf("首帧 HandleIngressMessage: %v", err)
 	}
@@ -54,6 +51,7 @@ func TestCS02_DupWindow_ReasonRowAndTriggerCount(t *testing.T) {
 	if tr.called != 1 {
 		t.Fatalf("首帧 AI 触发应 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, firstEvent.EventID)
 
 	second, err := svc.HandleIngressMessage(ctx, r23Event(nonce, "evt-cs02-dup-2", conv, content))
 	if err != nil {
@@ -96,20 +94,19 @@ func TestCS02_DupWindow_ReasonRowAndTriggerCount(t *testing.T) {
 //	若键被误放，C 会重新占坑并 queued_for_ai=true，同一句话得到第二次 AI 回复。
 func TestCS02_DupDecision_DoesNotReleaseFirstCallerKey(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	svc := NewInboxIngressService()
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-	ctx := context.Background()
-
 	nonce := fmt.Sprintf("cs02hold-%d", time.Now().UnixNano())
 	content := "CS02占坑不被他调用删除专用：发票能开吗 " + nonce
 	conv := "conv-cs02-hold-key"
+	firstEvent := r23Event(nonce, "evt-cs02-hold-1", conv, content)
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, firstEvent.Channel, resolveAccountID(firstEvent), &model.ChannelRouteRule{})
+	svc, tr, ctx := fixture.svc, fixture.trigger, fixture.ctx
+	db := fixture.database.WithContext(ctx)
 
-	first, err := svc.HandleIngressMessage(ctx, r23Event(nonce, "evt-cs02-hold-1", conv, content))
+	first, err := svc.HandleIngressMessage(ctx, firstEvent)
 	if err != nil || !first.QueuedForAI {
 		t.Fatalf("A 帧应占坑并触发 AI: %+v err=%v", first, err)
 	}
+	fixture.requireClaim(t, firstEvent.EventID)
 
 	// 判定对象本身：dup 判定不占坑（DedupKey 空），谁都不许拿着它去删 A 的键。
 	decision, derr := svc.interceptInbound(ctx, r23Event(nonce, "evt-cs02-hold-2", conv, content))

@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -198,27 +197,12 @@ func TestSendOutbound_DingTalk_MissingOrExpiredWebhook_NoCall(t *testing.T) {
 }
 
 func TestDingTalkReceiveMessage_CapturesSessionWebhookAndTriggersAI(t *testing.T) {
-	t.Setenv("AI_DEBOUNCE_SECONDS", "0") // 本用例验证同步路由；合并窗口由防抖专测覆盖。
-	db := testutil.NewTestDBOrSkip(t, &model.DingTalkAppAccount{}, &model.MessageHub{})
-
 	aesKey := newDingTalkTestAESKey(t)
-
-	acc := &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak", AppSecret: "as", Token: "tok", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
-	}
-	if err := db.Create(acc).Error; err != nil {
-		t.Fatalf("create account: %v", err)
-	}
-
-	_mc1 := cache.NewMemoryCache()
-	defer _mc1.Close()
-	ingress := NewInboxIngressService()
-	ingress.cache = _mc1
-	tr := &fakeAITrigger{}
-	ingress.SetAITrigger(tr)
-	webhookSvc := &WebhookService{ingressSvc: ingress}
-	dtSvc := NewDingTalkAppService(webhookSvc)
+	})
+	tr := fixture.trigger
 
 	// 与 dtLiveRobotMsg 同一口径：createAt 现在是真实时序锚点，钉死在 2023 的夹具会被
 	// 中台钩子3 判成历史堆积（只落库、不触发 AI）；会话 id 也必须一次一换，
@@ -239,12 +223,13 @@ func TestDingTalkReceiveMessage_CapturesSessionWebhookAndTriggersAI(t *testing.T
 	}
 	envelope, _ := json.Marshal(map[string]string{"encrypt": enc})
 
-	if err := dtSvc.ReceiveMessage(context.Background(), acc.ID, envelope, query, nil); err != nil {
+	if err := fixture.receive(envelope, query, nil); err != nil {
 		t.Fatalf("ReceiveMessage error: %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("期望触发 AI 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, "dt-"+fixture.scope.AccountID+"-m-"+convNonce)
 	if tr.lastCust != "staff-9" {
 		t.Errorf("发送者应归一到 senderStaffId=staff-9, got %q", tr.lastCust)
 	}

@@ -57,6 +57,11 @@ func (r *MessageHubRepository) createWithInboxClientSeqRetry(
 			if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
 				return err
 			}
+			if hub.Direction == "inbound" {
+				if err := setMessageCreationTime(tx, &hub.CreatedAt); err != nil {
+					return err
+				}
+			}
 			if err := tx.Create(hub).Error; err != nil {
 				return err
 			}

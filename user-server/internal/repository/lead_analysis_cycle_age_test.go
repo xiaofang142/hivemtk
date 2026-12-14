@@ -64,3 +64,37 @@ func TestLeadAnalysisClaim_KeepsCycleWithinMaxAge(t *testing.T) {
 	require.Equal(t, cycle.CycleID, next.CycleID, "未超龄的周期应继续重试，不能被误杀")
 	require.JSONEq(t, `{"agent_id":8}`, next.PolicyJSON, "继续重试时沿用原冻结策略")
 }
+
+func TestLeadAnalysisClaim_RepeatedExpiryRetainsEvidenceAndUnblocksNextMessage(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	for _, id := range []int64{901, 902} {
+		leadCycleMessage(t, database, ctx, id)
+		require.NoError(t, repo.Register(ctx, identity, id))
+	}
+	var retiredID string
+	for attempt := 1; attempt <= 3; attempt++ {
+		cycle, err := repo.Claim(ctx, identity, 1, time.Minute, `{}`)
+		require.NoError(t, err)
+		require.NotNil(t, cycle)
+		require.Equal(t, model.JSONStrings{"901"}, cycle.MessageIDs)
+		retiredID = cycle.CycleID
+		expired := time.Now().Add(-2 * leadCycleMaxAge)
+		require.NoError(t, database.WithContext(ctx).Model(&model.LeadAnalysisCycle{}).
+			Where("tenant_id = ? AND cycle_id = ?", 7, retiredID).
+			Updates(map[string]any{"created_at": expired, "lease_until": expired, "due_at": expired}).Error)
+	}
+	next, err := repo.Claim(ctx, identity, 1, time.Minute, `{}`)
+	require.NoError(t, err)
+	require.NotNil(t, next)
+	require.Equal(t, model.JSONStrings{"902"}, next.MessageIDs)
+	var held model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Where("tenant_id = ? AND hub_id = ?", 7, 901).Take(&held).Error)
+	require.Equal(t, "review", held.State)
+	require.Equal(t, retiredID, held.CycleID)
+	require.NoError(t, repo.Register(ctx, identity, 901))
+	rows, err := repo.Recoverable(ctx, 10)
+	require.NoError(t, err)
+	for _, row := range rows {
+		require.NotEqual(t, uint(901), row.ID)
+	}
+}

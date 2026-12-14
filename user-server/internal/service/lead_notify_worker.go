@@ -47,8 +47,7 @@ func (w *LeadNotifyWorker) RunOnce(ctx context.Context) (LeadNotifyWorkerReport,
 	}
 	report.Claimed = len(rows)
 	for _, row := range rows {
-		itemCtx := tenant.OnlyTenant(ctx, row.TenantID)
-		status, processErr := w.svc.processClaimed(itemCtx, row)
+		status, processErr := w.svc.processClaimed(ctx, row)
 		switch status {
 		case "delivered":
 			report.Delivered++

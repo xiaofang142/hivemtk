@@ -8,6 +8,7 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/repository"
 
 	"github.com/stretchr/testify/require"
@@ -17,6 +18,15 @@ type policyAccountRepository struct {
 	repository.ChannelAccountRepository
 	account *model.ChannelAccount
 	updates map[string]any
+}
+
+type policyLeadAgentStore struct{}
+
+func (policyLeadAgentStore) WithBindingAgents(ctx context.Context, ids []uint, save func(context.Context, []model.AIAgent) error) error {
+	if len(ids) != 1 || ids[0] != 51 {
+		return errors.New("应只查询线索智能体 51")
+	}
+	return save(ctx, []model.AIAgent{{ID: 51, TenantID: 7, Status: 1, AgentType: string(model.AgentTypeLeadMining)}})
 }
 
 func (r *policyAccountRepository) Available() bool { return true }
@@ -70,10 +80,11 @@ func TestChannelAccountPolicy_CreateDefaultsAndReadback(t *testing.T) {
 
 func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T) {
 	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
-	svc := &channelAccountService{repo: repo}
+	svc := &channelAccountService{repo: repo, agents: policyLeadAgentStore{}}
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input dto.ChannelAccountSave
-	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account","group_reply_enabled":false,"group_reply_message_threshold":4,"group_lead_enabled":true,"group_lead_message_threshold":37,"private_reply_message_threshold":7,"private_lead_message_threshold":5}`), &input))
-	require.NoError(t, svc.Update(context.Background(), 7, 41, &input))
+	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account","group_reply_enabled":false,"group_reply_message_threshold":4,"group_lead_enabled":true,"lead_mining_agent_id":51,"group_lead_message_threshold":37,"private_reply_message_threshold":7,"private_lead_message_threshold":5}`), &input))
+	require.NoError(t, svc.Update(ctx, 7, 41, &input))
 	require.Equal(t, false, repo.updates["group_reply_enabled"])
 	require.Equal(t, 4, repo.updates["group_reply_message_threshold"])
 	require.Equal(t, true, repo.updates["group_lead_enabled"])
@@ -84,7 +95,7 @@ func TestChannelAccountPolicy_UpdatePreservesOmittedAndWritesFalse(t *testing.T)
 	require.NotContains(t, repo.updates, "private_lead_enabled")
 	var omitted dto.ChannelAccountSave
 	require.NoError(t, json.Unmarshal([]byte(`{"channel_id":3,"name":"account"}`), &omitted))
-	require.NoError(t, svc.Update(context.Background(), 7, 41, &omitted))
+	require.NoError(t, svc.Update(ctx, 7, 41, &omitted))
 	require.NotContains(t, repo.updates, "group_reply_message_threshold")
 	require.NotContains(t, repo.updates, "private_reply_message_threshold")
 }
@@ -106,11 +117,12 @@ func TestChannelAccountPolicy_RejectsInvalidThresholds(t *testing.T) {
 }
 
 func TestChannelAccountPolicy_ManagedUpdateUsesSamePolicy(t *testing.T) {
-	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7}}
-	svc := &channelAccountManageService{repo: repo}
+	repo := &policyAccountRepository{account: &model.ChannelAccount{ID: 41, TenantID: 7, LeadMiningAgentID: ptrUint(51)}}
+	svc := &channelAccountManageService{repo: repo, agents: policyLeadAgentStore{}}
+	ctx := tenant.WithTenantID(context.Background(), 7)
 	var input ChannelAccountManagedSave
 	require.NoError(t, json.Unmarshal([]byte(`{"GroupReplyEnabled":false,"GroupReplyMessageThreshold":3,"PrivateReplyMessageThreshold":6,"PrivateLeadEnabled":true,"PrivateLeadMessageThreshold":9}`), &input))
-	require.NoError(t, svc.UpdateManaged(context.Background(), 7, 41, &input))
+	require.NoError(t, svc.UpdateManaged(ctx, 7, 41, &input))
 	require.Equal(t, false, repo.updates["group_reply_enabled"])
 	require.Equal(t, 3, repo.updates["group_reply_message_threshold"])
 	require.Equal(t, 6, repo.updates["private_reply_message_threshold"])
@@ -118,5 +130,5 @@ func TestChannelAccountPolicy_ManagedUpdateUsesSamePolicy(t *testing.T) {
 	require.Equal(t, 9, repo.updates["private_lead_message_threshold"])
 	require.NotContains(t, repo.updates, "group_lead_message_threshold")
 	require.NoError(t, json.Unmarshal([]byte(`{"PrivateLeadMessageThreshold":0}`), &input))
-	require.ErrorIs(t, svc.UpdateManaged(context.Background(), 7, 41, &input), ErrChannelAccountInvalid)
+	require.ErrorIs(t, svc.UpdateManaged(ctx, 7, 41, &input), ErrChannelAccountInvalid)
 }

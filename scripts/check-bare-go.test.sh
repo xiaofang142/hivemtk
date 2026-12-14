@@ -21,7 +21,6 @@
 #   B12 基线与现算一致                     ⇒ 绿
 #   B13 签名含 interface{} 的目标函数（recover.go 曾踩坑的形状）⇒ B13a 绿 / B13b 红
 #   B14 utils.SafeGo 调用不是 go 语句（不该误计）⇒ 绿
-#   B15 真仓对账：门绿且站点数 = 基线总数 91
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -235,12 +234,13 @@ rc=$(run_gate "$FIX" "$FIX/scripts/base_bad.baseline")
 [ "$rc" = "1" ] || fail 7 "格式坏应 rc=1，实际 rc=$rc"
 pass 7 "B12b：基线格式坏 ⇒ rc=1"
 
-# B15：真仓对账——门绿且站点数与基线总数一致
+baseline_sites=$(awk '!/^[[:space:]]*#/ && NF {total += $2} END {print total+0}' "$REAL_BASE")
+[ "$baseline_sites" -gt 0 ] || fail 8 "真仓基线没有登记站点"
 rc=$(run_gate "$ROOT" "$REAL_BASE")
 [ "$rc" = "0" ] || fail 8 "真仓门应绿（基线与现算一致），实际 rc=${rc}；若刚改了产码请同步基线"
 real_sites=$(python3 "$ROOT/scripts/check-bare-go.py" --repo "$ROOT" --baseline "$REAL_BASE" 2>&1 | head -1)
-echo "$real_sites" | grep -q "现算 81 处 / 基线 81 处" || fail 8 "真仓站点数对账失败: $real_sites"
-pass 8 "B15：真仓门绿，站点数 81/81 与基线一致"
+echo "$real_sites" | grep -Fq "现算 $baseline_sites 处 / 基线 $baseline_sites 处" || fail 8 "真仓站点数对账失败: $real_sites"
+pass 8 "B15：真仓门绿，站点数 $baseline_sites/$baseline_sites 与基线一致"
 
 echo "ALL PASS"
 exit 0

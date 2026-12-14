@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
@@ -18,17 +19,20 @@ import (
 // 回复并各自真实投递（两条路径的去重键不同，互相挡不住）。
 func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	db := testutil.NewTestDBOrSkip(t,
-		&model.WhatsAppCloudAccount{}, &model.MessageHub{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "whatsapp", "1",
+		&model.WhatsAppCloudAccount{}, &model.ChannelRouteRule{}, &model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{},
 	)
+	ctx, ing, tr := fixture.ctx, fixture.svc, fixture.trigger
+	db := fixture.database.WithContext(ctx)
+	account := &model.WhatsAppCloudAccount{
+		ID: 1, TenantID: tenant.DefaultTenantID, AccountName: "WhatsApp 入站", PhoneNumberID: "wa-owned",
+		Status: 1, WebhookEnabled: true, AIAgentEnabled: true,
+	}
+	if err := db.Create(account).Error; err != nil {
+		t.Fatalf("创建 WhatsApp 入站账号失败，错误 %v", err)
+	}
 	svc := NewWebhookService()
 	defer svc.Stop(context.Background())
-
-	mc := newIsolatedCacheForTest(t)
-	ing := NewInboxIngressService()
-	ing.cache = mc
-	tr := &fakeAITrigger{}
-	ing.SetAITrigger(tr)
 	svc.SetIngressSvc(ing)
 
 	// 时间戳用"刚刚"：入站超过 5 分钟会被中台判定为历史消息而不触发 AI，
@@ -38,7 +42,7 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		`{"from":"+8613800000009","id":"wamid.OWN1","timestamp":"`+ts+`","type":"text","text":{"body":"这条只该触发一次"}}`,
 		`{"profile":{"name":"Bob"},"wa_id":"+8613800000009"}`,
 	)
-	hub, err := svc.dispatchWhatsApp(context.Background(), "1", &ParsedPayload{EventID: "evt-wa-owned-1"}, body)
+	hub, err := svc.dispatchWhatsApp(ctx, "1", &ParsedPayload{EventID: "evt-wa-owned-1"}, body)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -60,15 +64,14 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 		t.Fatalf("WhatsApp 入站不应由中台 Ingress 触发 AI（渠道 dispatch 才是唯一归属），实际 %d 次", tr.called)
 	}
 	// 不触发 AI 的同时必须留下「AI 处理中」标记，否则并发入站会被 recheck 当孤儿补触发。
-	ctx := context.Background()
-	if exists, _ := mc.Exists(ctx, inboxConversationKey(ctx, InboxAIProcessingKey, hub.ConversationID, repository.MessageHubConversationScope{Platform: hub.Platform, AccountID: hub.AccountID})); !exists {
+	if exists, _ := ing.cache.Exists(ctx, inboxConversationKey(ctx, InboxAIProcessingKey, hub.ConversationID, repository.MessageHubConversationScope{Platform: hub.Platform, AccountID: hub.AccountID})); !exists {
 		t.Fatal("渠道自管分支应设置 ai_processing 标记，实际未设置")
 	}
 
 	// 反向对照：同一条消息若不带标记（桥接/其他入口），必须照常触发 AI，
 	// 否则本用例等于把触发权整体掐掉而不是移交。换一个新会话：上一条已留下 ai_processing
 	// 排他标记，同会话会被"AI 已在进行中"挡下，测不到标记本身的作用。
-	if _, err := ing.HandleIngressMessage(context.Background(), &model.MessageEvent{
+	if _, err := ing.HandleIngressMessage(ctx, &model.MessageEvent{
 		EventID:        "wamid.OWN2",
 		Channel:        "whatsapp",
 		ConversationID: "+8613800000010",
@@ -80,10 +83,8 @@ func TestDispatchWhatsApp_IngressDoesNotTriggerAI(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("HandleIngressMessage: %v", err)
 	}
-	for i := 0; i < 40 && tr.called == 0; i++ {
-		time.Sleep(25 * time.Millisecond)
-	}
 	if tr.called != 1 {
 		t.Fatalf("无标记入站应触发 AI 1 次，实际 %d 次", tr.called)
 	}
+	fixture.requireClaim(t, "wamid.OWN2")
 }

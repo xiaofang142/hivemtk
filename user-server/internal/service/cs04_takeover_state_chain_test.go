@@ -22,59 +22,37 @@
 package service
 
 import (
-	"context"
+	"strconv"
 	"testing"
+	"time"
 
+	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/repository"
 )
-
-// releaseAfterAITrigger 在 fake 腿返回后释放 AI 处理中排他标记——生产里该标记由
-// runAIGeneration→sendOutbound 尾部 ReleaseAIProcessingFlag 释放（webhook_outbound.go
-// defer 收尾），fake 腿不走那条链，这里等价模拟收尾。
-type releaseAfterAITrigger struct {
-	inner   *fakeAITrigger
-	ingress *InboxIngressService
-	conv    string
-}
-
-func (r *releaseAfterAITrigger) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
-	r.inner.TriggerInboundAI(ctx, channel, accountID, conversationID, customerID, content, eventID, opts...)
-	r.ingress.ReleaseAIProcessingFlag(ctx, conversationID, repository.MessageHubConversationScope{Platform: channel, AccountID: accountID})
-}
 
 func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	// 库先行：仓储构造时即捕获 _db.GetDB()（dbstate），必须 NewTestDB 之后建服务。
-	// 黑名单表在列：CreateSession 入口有 preCreateBlacklistGuard。
-	testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, c01Channel, c01AccountA1,
+		&model.ChannelRouteRule{}, &model.InboxConversation{},
 		&model.CustomerSession{}, &model.SessionMessage{},
 		&model.AgentStatus{}, &model.Customer{}, &model.UserBlacklist{},
 		&model.AISuggestion{}, &model.QuickReply{}, &model.SessionTag{},
 	)
-	// 入站侧接线同生产：SetAITrigger(fakeAITrigger)——拍1/3/6 的 AI 触发计数即生产
-	// 里 TriggerInboundAI→runAIGeneration 的启动点；本链测的是「触发不触发」，
-	// AI 腿内部（发送前核对）已由 cs04_takeover_race_presend_test 钉住，不进本链。
-	// fake 腿不走真实 runAIGeneration→sendOutbound 收尾，AI 处理中排他标记
-	// （InboxAIProcessingKey，TTL 2min）须由 fake 释放——生产里该标记正是在
-	// sendOutbound 尾部 ReleaseAIProcessingFlag，这里用 releaseAfterAITrigger 等价
-	// 模拟，否则拍6 会被拍1 残留的标记误判「AI 已在进行中」。
-	ingress := NewInboxIngressService()
-	inner := &fakeAITrigger{}
+	ingress, inner, ctx := fixture.svc, fixture.trigger, fixture.ctx
+	ingress.cache = cache.GetGlobalCache()
 	svc := NewCustomerSessionService()
-	ctx := context.Background()
 
-	conv := "cs04-conv-chain-1"
-	// 键口径（拍3 见注释）：session_id 取入站派生形（channel:sender），全链同一把键。
-	sender := "cs04-openid-chain-1"
+	nonce := strconv.FormatInt(time.Now().UnixNano(), 10)
+	conv := "cs04-conv-chain-" + nonce
+	sender := "cs04-openid-chain-" + nonce
 	sessionKey := c01Channel + ":" + sender
 
-	tr := &releaseAfterAITrigger{inner: inner, ingress: ingress, conv: conv}
-	ingress.SetAITrigger(tr)
 	t.Cleanup(func() {
-		ingress.ReleaseAIProcessingFlag(ctx, conv, repository.MessageHubConversationScope{Platform: c01Channel, AccountID: c01AccountA1})
+		ingress.ReleaseAIProcessingFlag(ctx, conv, fixture.scope)
+		if err := ingress.UnlockSessionForHuman(ctx, sessionKey); err != nil {
+			t.Errorf("清理接管锁失败，错误 %v", err)
+		}
 	})
 
 	// —— 拍1 无锁入站：AI 触发恰 1 次 ——
@@ -89,6 +67,11 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	if inner.called != 1 {
 		t.Fatalf("拍1 AI 触发应恰 1 次，实际 %d", inner.called)
 	}
+	firstClaim := fixture.requireClaim(t, ev1.EventID)
+	if err := firstClaim.consume(ctx); err != nil {
+		t.Fatalf("拍1 消费首轮回复批次失败，错误 %v", err)
+	}
+	ingress.ReleaseAIProcessingFlag(ctx, conv, fixture.scope)
 	// 会话由编排器建立——生产里 TriggerInboundAI 是异步的，本链直接建同形会话
 	// （拍1 契约=入站放行+触发计数；会话行存在性归 CS-01/刀1 已钉），保证接管/
 	// 回/释放三拍操作的就是入站派生的那条会话。
@@ -106,7 +89,7 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	// CreateSession 自身不落 handler_type（编排器 upsert 才写 "ai"），这里补齐
 	// 生产编排器建立会话后的初态。
 	if err := svc.sessionRepo.Update(ctx, &model.CustomerSession{
-		ID: sess.ID, SessionID: sessionKey, Platform: sess.Platform, AccountID: sess.AccountID,
+		ID: sess.ID, TenantID: sess.TenantID, SessionID: sessionKey, Platform: sess.Platform, AccountID: sess.AccountID,
 		UserID: sess.UserID, OneID: sess.OneID, Status: sess.Status, Priority: sess.Priority,
 		HandlerType: model.HandlerTypeAI, CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt,
 	}); err != nil {
@@ -157,6 +140,7 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	if inner.called != 1 {
 		t.Errorf("拍3 AI 触发应仍 1（锁拦截），实际 %d", inner.called)
 	}
+	fixture.requirePendingReceipt(t, ev3)
 
 	// —— 拍4 坐席回：消息行 + 计数 + 首回时间 ——
 	if _, err := svc.SendMessage(ctx, &SendMessageRequest{
@@ -212,6 +196,12 @@ func TestCS04_TakeoverStateChain_FullJourney(t *testing.T) {
 	}
 	if inner.called != 2 {
 		t.Errorf("拍6 AI 触发应累计 2（1→2 增量），实际 %d", inner.called)
+	}
+	if inner.lastEventID != ev6.EventID || fixture.claim == nil || fixture.claim.batch == nil || fixture.claim.batch.BatchID == firstClaim.batch.BatchID {
+		t.Fatalf("拍6 应由解锁后的新入站触发独立回复批次，实际事件 %q，批次 %+v", inner.lastEventID, fixture.claim)
+	}
+	if err := fixture.claim.consume(ctx); err != nil {
+		t.Fatalf("拍6 消费恢复后的回复批次失败，错误 %v", err)
 	}
 	// 链尾副作用总账：整链只接管过一次、只回过一次，计数不得重复。
 	agEnd, _ := svc.agentRepo.GetByAgentID(ctx, 7201)

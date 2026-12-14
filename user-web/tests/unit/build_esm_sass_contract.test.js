@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,14 +21,36 @@ const compile = (source) => {
 };
 
 describe('原生ESM配置与Sass样式契约', () => {
-  it('Node无需CommonJS注入即可加载配置，并保留Git版本语义', () => {
+  it('测试服务器关闭时保留既有发布版本', ({ onTestFinished }) => {
+    const testDirectory = mkdtempSync(resolve(tmpdir(), 'version-preservation-'));
+    onTestFinished(() => rmSync(testDirectory, { recursive: true, force: true }));
+    const versionPath = resolve(testDirectory, 'dist/version.json');
+    const release = JSON.stringify({ buildId: 'verified-release' });
+    mkdirSync(resolve(testDirectory, 'dist'));
+    writeFileSync(versionPath, release);
+    const script = `import config from './vite.config.js';
+      import { createServer } from 'vite';
+      process.chdir(${JSON.stringify(testDirectory)});
+      const server = await createServer({
+        configFile: false,
+        plugins: [config.plugins.find(plugin => plugin?.name === 'generate-version-json')],
+        server: { middlewareMode: true, hmr: false, watch: null },
+        optimizeDeps: { noDiscovery: true },
+      });
+      await server.close();`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: root, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(versionPath, 'utf8')).toBe(release);
+  });
+
+  it('Node无需CommonJS注入即可加载配置，并保留Git版本语义', ({ onTestFinished }) => {
     const outputDirectory = mkdtempSync(resolve(tmpdir(), 'build-config-contract-'));
+    onTestFinished(() => rmSync(outputDirectory, { recursive: true, force: true }));
     const script = `import config from ${JSON.stringify(pathToFileURL(resolve(root, 'vite.config.js')).href)};
       import { readFileSync } from 'node:fs';
       process.chdir(${JSON.stringify(outputDirectory)});
       config.plugins.find(p => p?.name === 'generate-version-json').closeBundle();
       process.stdout.write('CONTRACT:' + JSON.stringify({ alias: config.resolve.alias['@'], buildId: JSON.parse(readFileSync('dist/version.json', 'utf8')).buildId }));`;
-    // 完整插件不要求在此执行构建；仅原生模块加载和别名即能验证ESM边界。
     const loaded = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: root, encoding: 'utf8' });
     expect(loaded.status, loaded.stderr).toBe(0);
     const result = JSON.parse(loaded.stdout.split('CONTRACT:')[1]);

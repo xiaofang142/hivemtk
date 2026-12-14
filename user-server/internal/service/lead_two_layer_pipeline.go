@@ -52,6 +52,10 @@ func (s *Service) judgeLeadAnalysisContextTwoLayer(ctx context.Context, config *
 		if judgement == nil {
 			return nil, fmt.Errorf("lead analysis chunk %s has no judgement", chunk.JudgementID)
 		}
+		if leadVerdictUnavailable(judgement) {
+			judgement.Degraded = true
+			return judgement, nil
+		}
 		entry := leadAnalysisCoverage{ChunkID: chunk.JudgementID}
 		parts := []string{chunk.JudgementID}
 		for _, message := range chunk.Messages {
@@ -180,7 +184,7 @@ func leadNonLeadJudgement(reason string) *LeadJudgement {
 }
 
 func leadCandidateFallbackJudgement(recall LeadRecallResult, cause error) *LeadJudgement {
-	summary := "L2 判定不可用，保留候选待人工复核"
+	summary := "L2 判定不可用，等待重试"
 	if len(recall.Evidence) > 0 {
 		terms := make([]string, 0, len(recall.Evidence))
 		for _, evidence := range recall.Evidence {
@@ -191,11 +195,11 @@ func leadCandidateFallbackJudgement(recall LeadRecallResult, cause error) *LeadJ
 			}
 		}
 		if terms = dedupeLeadNotifyWords(terms); len(terms) > 0 {
-			summary = "召回命中（" + strings.Join(terms, "、") + "）但 L2 判定不可用，保留候选待人工复核"
+			summary = "召回命中（" + strings.Join(terms, "、") + "）但 L2 判定不可用，等待重试"
 		}
 	}
-	return &LeadJudgement{IsLead: true, IntentScore: leadCandidateFallbackScore, IntentType: leadIntentTypeOther,
+	return &LeadJudgement{IsLead: true, Degraded: true, IntentScore: leadCandidateFallbackScore, IntentType: leadIntentTypeOther,
 		Urgency: leadUrgencyNone, LeadRole: "unknown", ClueType: "待分类", Summary: summary,
 		MissingInfo: []string{leadMissingInfoL2Unavailable}, ScoreRubricVersion: leadTwoLayerRubricVersion,
-		Confidence: 0.3, Reason: "L2 判定失败，按候选兜底: " + cause.Error()}
+		Confidence: 0.3, Reason: "L2 判定失败，等待重试: " + cause.Error()}
 }

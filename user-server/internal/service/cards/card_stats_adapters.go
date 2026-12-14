@@ -388,21 +388,6 @@ func (a *tiktokCardStatsAdapter) RecordActivity(ctx context.Context, cardID uint
 	return nil
 }
 
-func parseDateRange(start, end string) (time.Time, time.Time) {
-	var s, e time.Time
-	if start != "" {
-		if t, err := time.Parse("2006-01-02", start); err == nil {
-			s = t
-		}
-	}
-	if end != "" {
-		if t, err := time.Parse("2006-01-02", end); err == nil {
-			e = t
-		}
-	}
-	return s, e
-}
-
 func normalizeDateRange(start, end string) (string, string) {
 	// 默认窗口必须用业务日（CST）：这两个字符串会被下推到 `created_at::date`，
 	// 而 PG 会话时区钉在 Asia/Shanghai，用宿主机时区（CI/容器常为 UTC）的

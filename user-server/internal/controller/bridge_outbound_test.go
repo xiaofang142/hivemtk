@@ -17,6 +17,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -37,7 +38,7 @@ func (s *outboundCommitRecorder) CommitOutboundClaim(ctx context.Context, platfo
 }
 
 func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}).WithContext(tenant.WithTenantID(t.Context(), 1))
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
@@ -98,7 +99,9 @@ func TestBridgeOutboundCommit_HTTPContract(t *testing.T) {
 }
 
 func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
+		WithContext(tenant.WithTenantID(t.Context(), 1))
+	outboundfixture.Migrate(t, database)
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
@@ -134,7 +137,11 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 		return w
 	}
 	for _, cancelled := range []bool{false, true} {
-		row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: accountID, MsgID: "round-trip-" + strconv.FormatBool(cancelled), ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
+		row := model.MessageHub{
+			TenantID: 1, Platform: "douyin", AccountID: accountID, MsgID: "round-trip-" + strconv.FormatBool(cancelled),
+			ConversationID: "conversation", ReceiverID: "conversation", Direction: "outbound", MsgType: "text", Content: "桥接出站测试", Status: "pending",
+		}
+		outboundfixture.HumanReply(t, database, &row)
 		if err := database.Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -157,7 +164,7 @@ func TestBridgeOutboundCommit_HTTPRoundTrip(t *testing.T) {
 		assertAck := func(w *httptest.ResponseRecorder, status string, affected int) {
 			t.Helper()
 			var ack bridge.BridgeOutboxAckResponse
-			if err := json.Unmarshal(w.Body.Bytes(), &ack); err != nil || w.Code != http.StatusOK || ack.Status != "ok" || ack.AffectedCount != affected || len(ack.Items) != 1 || ack.Items[0].Status != status || ack.Items[0].ConversationID != claim.ConversationID {
+			if err := json.Unmarshal(w.Body.Bytes(), &ack); err != nil || w.Code != http.StatusOK || ack.Status != "ok" || ack.AffectedCount != affected || len(ack.Items) != 1 || ack.Items[0].Status != status || ack.Items[0].MsgID != claim.MsgID || ack.Items[0].ConversationID != claim.ConversationID {
 				t.Fatalf("ACK必须返回精确租约处置%s：code=%d body=%s err=%v", status, w.Code, w.Body.String(), err)
 			}
 		}

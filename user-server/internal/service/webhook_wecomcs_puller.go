@@ -30,7 +30,7 @@ import (
 
 const wecomCSPullInterval = 60 * time.Second
 
-type wecomCSService struct {
+type wecomCSMessagePuller struct {
 	svc *WebhookService
 
 	mu      sync.Mutex
@@ -47,7 +47,7 @@ type wecomCSService struct {
 }
 
 // ingress 单条消息的耐久入站；测试可注入失败。
-func (w *wecomCSService) ingress(ctx context.Context, in *core.InboundMessage) (*model.MessageHub, error) {
+func (w *wecomCSMessagePuller) ingress(ctx context.Context, in *core.InboundMessage) (*model.MessageHub, error) {
 	if w.ingressFn != nil {
 		return w.ingressFn(ctx, in)
 	}
@@ -55,7 +55,7 @@ func (w *wecomCSService) ingress(ctx context.Context, in *core.InboundMessage) (
 }
 
 // saveCursor 游标持久化；测试可注入失败。
-func (w *wecomCSService) saveCursor(ctx context.Context, id uint, cursor string) error {
+func (w *wecomCSMessagePuller) saveCursor(ctx context.Context, id uint, cursor string) error {
 	if w.saveCursorFn != nil {
 		return w.saveCursorFn(ctx, id, cursor)
 	}
@@ -66,11 +66,11 @@ func (w *wecomCSService) saveCursor(ctx context.Context, id uint, cursor string)
 	return w.svc.wecomCSRepo.UpdateSyncCursor(ctx, id, cursor)
 }
 
-func (s *WebhookService) ensureWeComCS() *wecomCSService {
+func (s *WebhookService) ensureWeComCS() *wecomCSMessagePuller {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.wecomcs == nil {
-		s.wecomcs = &wecomCSService{
+		s.wecomcs = &wecomCSMessagePuller{
 			svc:     s,
 			clients: map[uint]*wecomcs.Client{},
 			pulling: map[uint]struct{}{},
@@ -79,7 +79,7 @@ func (s *WebhookService) ensureWeComCS() *wecomCSService {
 	return s.wecomcs
 }
 
-func (w *wecomCSService) clientFor(id uint) *wecomcs.Client {
+func (w *wecomCSMessagePuller) clientFor(id uint) *wecomcs.Client {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if c, ok := w.clients[id]; ok {
@@ -111,7 +111,7 @@ func (s *WebhookService) SetWeComCSClientFactoryForTest(fn func() *wecomcs.Clien
 	s.ensureWeComCS().newClient = fn
 }
 
-func (w *wecomCSService) trigger(ctx context.Context, accountID string) {
+func (w *wecomCSMessagePuller) trigger(ctx context.Context, accountID string) {
 	id, err := strconv.ParseUint(accountID, 10, 64)
 	if err != nil || id == 0 {
 		return
@@ -127,7 +127,7 @@ func (w *wecomCSService) trigger(ctx context.Context, accountID string) {
 }
 
 // pullOnce 拉取一个账号的增量消息直到 has_more=0。
-func (w *wecomCSService) pullOnce(ctx context.Context, id uint) error {
+func (w *wecomCSMessagePuller) pullOnce(ctx context.Context, id uint) error {
 	w.mu.Lock()
 	if _, busy := w.pulling[id]; busy {
 		w.mu.Unlock()
@@ -154,7 +154,7 @@ func (w *wecomCSService) pullOnce(ctx context.Context, id uint) error {
 }
 
 // pullAccount 可注入 client 的纯拉取逻辑（httptest 回放用）。
-func (w *wecomCSService) pullAccount(ctx context.Context, acc *model.WeComCSAccount, client *wecomcs.Client) error {
+func (w *wecomCSMessagePuller) pullAccount(ctx context.Context, acc *model.WeComCSAccount, client *wecomcs.Client) error {
 	if acc == nil || client == nil {
 		return errors.New("wecomcs 账号或客户端为空")
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils/logger"
@@ -80,8 +81,12 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		logger.Ctx(ctx).Warn().Msg("AI debounce carrier tenant does not match request")
 		return
 	}
-	// 只携带已确认租户和独立追踪副本，不向后续客户处理传递系统豁免。
-	ctx = tenant.OnlyTenant(ctx, tenantID)
+	tenantCtx := tenant.OnlyTenant(ctx, tenantID)
+	boundTenantID, _ := tenant.FromContext(ctx)
+	if version, ok := edition.FromContext(ctx); ok && boundTenantID == tenantID {
+		tenantCtx = edition.WithContext(tenantCtx, version)
+	}
+	ctx = tenantCtx
 	if parent != nil {
 		carrier := parent.Child()
 		carrier.TenantID = tenantID
@@ -102,26 +107,14 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 	}
 	sessionID = inboxConversationKey(ctx, "", event.ConversationID, inboxScopeForEvent(event))
 
-	// 自适应合并（2026-11-15 首响时延优化）：合并窗只对「爆发中」的后续消息生效——
-	// 上一条同会话 inbound 距本条 < 合并窗（客户正在连发）→ 进窗合并；否则（静默后
-	// 首条）→ 立即触发，省掉整窗首响延迟（生产实测单条消息因固定窗多等 12s，
-	// 端到端 35-40s 的贡献项之一）。
-	if s.hubRepo != nil {
-		// 以服务端接收时刻而非客户端 occurred_at 作为分界：桥接/SageX 补报的旧消息
-		// occurred_at 可能是数小时前，若用它查询“上一条”会错过刚落库的同批消息，
-		// 导致每条补报都被判为静默后首条并各触发一次 AI（抖音回复风暴实测）。
-		before := time.Now()
-		if prev, perr := s.hubRepo.PrevInboundCreatedAt(ctx, event.Channel, resolveAccountID(event), event.ConversationID, before); perr == nil && !prev.IsZero() {
-			if since := time.Since(prev); since >= time.Duration(seconds)*time.Second {
-				logger.Ctx(ctx).Info().
-					Str("session_id", sessionID).
-					Str("conv_id", event.ConversationID).
-					Str("since_prev", since.String()).
-					Msg("[Inbox][Debounce] 会话静默后首条消息，跳过合并窗立即触发（首响提速）")
-				s.triggerAIForEvent(ctx, event)
-				return
-			}
-		}
+	if gap := s.inboundCreationGap(ctx, event); gap >= time.Duration(seconds)*time.Second {
+		logger.Ctx(ctx).Info().
+			Str("session_id", sessionID).
+			Str("conv_id", event.ConversationID).
+			Str("since_prev", gap.String()).
+			Msg("[Inbox][Debounce] 会话静默后首条消息，跳过合并窗立即触发（首响提速）")
+		s.triggerAIForEvent(ctx, event)
+		return
 	}
 
 	// 带序号的消息用结构化载荷入队：合并窗关闭时按 client_seq 排序，
@@ -177,7 +170,7 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 		}
 		mergedEvent.Extra = extraCopy
 	}
-	callbackCtx := tenant.OnlyTenant(context.WithoutCancel(ctx), tenantID)
+	callbackCtx := context.WithoutCancel(tenantCtx)
 	if carrier := tracing.CarrierFromContext(ctx); carrier != nil {
 		callbackCtx = tracing.WithCarrier(callbackCtx, carrier.Child())
 	}
@@ -257,6 +250,21 @@ func (s *InboxIngressService) triggerAIWithDebounce(ctx context.Context, event *
 
 		s.triggerAIForEvent(bctx, &mergedEvent)
 	})
+}
+
+func (s *InboxIngressService) inboundCreationGap(ctx context.Context, event *model.MessageEvent) time.Duration {
+	if s.hubRepo == nil || event.EventID == "" {
+		return 0
+	}
+	current, err := s.findIngressEvent(ctx, event, event.EventID)
+	if err != nil || current == nil || current.Direction != "inbound" || current.CreatedAt.IsZero() {
+		return 0
+	}
+	previousAt, err := s.hubRepo.PrevInboundCreatedAt(ctx, current.Platform, current.AccountID, current.ConversationID, current.CreatedAt)
+	if err != nil || previousAt.IsZero() {
+		return 0
+	}
+	return current.CreatedAt.Sub(previousAt)
 }
 
 func (s *InboxIngressService) drainOnePending(ctx context.Context, sessionID string) {

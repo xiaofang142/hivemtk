@@ -9,9 +9,7 @@ export function getSessionMessages(id, params) {
 export function sendMessage(data) {
   return http.post(`/api/customer-sessions/${data.sessionId}/messages`, {
     content: data.content,
-    sender_type: data.sender_type || 'agent',
-    sender_name: data.sender_name || '客服',
-    sender_id: String(data.sender_id || '')
+    request_id: data.requestId
   })
 }
 export function createSession(data) {

@@ -106,9 +106,7 @@ func (m *EnumOptimizeMigration) Up(ctx context.Context) error {
 	}
 
 	enums := map[string][]string{
-		// lead_mining 由 model.AgentTypeLeadMining 写入（service/lead_mining_agent.go）；
-		// 枚举词表必须覆盖代码常量，否则升级转换 22P02、转换后新值永久拒写。
-		"agent_type_enum": {"sales", "customer_service", "hybrid", "lead_mining"},
+		"agent_type_enum": {"sales", "customer_service", "hybrid", "lead_mining", "customer_profile"},
 		"agent_mode_enum": {"passive", "active"},
 		// qq/wecomcs/onebot/slack/wecombot/custom 与 model.ChannelType* 常量
 		// （internal/model/ai_agent.go）及 capability_runtime 的平台批一致；

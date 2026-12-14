@@ -177,11 +177,13 @@ run_case() {
   done
   printf '%s\n' '{"deployed_sha":"1111111111111111111111111111111111111111","default_credential_probe":"ok"}' > "${case_repo}/deploy/.api-deploy-state.json"
   printf 'synthetic-old-binary\n' > "${case_root}/remote/user-server"
+  mkdir -p "${case_repo}/scripts"
+  printf 'touch "$CASE_ROOT/probe-invoked"\n' > "${case_repo}/scripts/check-admin-default-credential.sh"
   : > "${case_root}/events.log"
   exit_code=0
   PATH="${TEST_ROOT}/bin:${PATH}" CASE_ROOT="${case_root}" SCENARIO="${scenario}" \
     REMOTE_DIR="${case_root}/remote" HIVE_REMOTE_DIR="${case_root}/remote" HIVE_SSH_HOST=fixture \
-    TMPDIR="${case_root}/temp" bash "${case_repo}/deploy/deploy-api.sh" --skip-tests \
+    TMPDIR="${case_root}/temp" bash "${case_repo}/deploy/deploy-api.sh" --skip-tests --health-only \
     > "${case_root}/output.log" 2>&1 || exit_code=$?
   if ! python3 - "${case_root}" "${scenario}" "${exit_code}" <<'PY'
 from pathlib import Path
@@ -198,6 +200,8 @@ if scenario == 'successful_deploy':
     state = (root / 'repo/deploy/.api-deploy-state.json').read_text()
     assert 'message_hub_schema_identity' in state and 'message_hub_schema_sha256' in state
     assert 'message-hub-v2|' in state
+    assert '"default_credential_probe": "inconclusive"' in state
+    assert not (root / 'probe-invoked').exists()
     assert not any(event.startswith('tag|docker tag mtk-user-server:rollback-') for event in events)
     raise SystemExit(0)
 assert exit_code != 0, 'a failed deployment must return nonzero'

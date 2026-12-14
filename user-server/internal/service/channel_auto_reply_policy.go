@@ -2,6 +2,7 @@ package service
 
 import (
 	"os"
+	"sort"
 	"strings"
 	"sync/atomic"
 
@@ -13,6 +14,9 @@ const (
 	autoReplyDeniedChannelsEnv    = "AI_AUTO_REPLY_DENIED_CHANNELS"
 	autoReplyDefaultDeniedMarkers = "sagex"
 	autoReplyReasonChannelPolicy  = "channel_policy_disabled"
+	autoReplySageXMarker          = "sagex"
+	autoReplySageXContextMarker   = "ctx.sagex"
+	autoReplySageXSourcePackage   = "ctx.source_package"
 )
 
 type ChannelAutoReplyDecision struct {
@@ -75,10 +79,21 @@ func (p *channelAutoReplyPolicy) Decide(event *model.MessageEvent) ChannelAutoRe
 	if p == nil || event == nil {
 		return ChannelAutoReplyDecision{Allowed: true, Source: "no_policy"}
 	}
+	markerKeys := make([]string, 0, len(event.Extra))
 	for key := range event.Extra {
+		markerKeys = append(markerKeys, key)
+	}
+	sort.Strings(markerKeys)
+	for _, key := range markerKeys {
 		marker := strings.ToLower(strings.TrimSpace(key))
 		if reason, denied := p.deniedMarkers[marker]; denied {
 			return ChannelAutoReplyDecision{Allowed: false, Reason: reason, Source: "marker:" + marker}
+		}
+		trustedSageXSource, isBoolean := event.Extra[key].(bool)
+		if marker == autoReplySageXContextMarker && isBoolean && trustedSageXSource {
+			if reason, denied := p.deniedMarkers[autoReplySageXMarker]; denied {
+				return ChannelAutoReplyDecision{Allowed: false, Reason: reason, Source: "marker:" + marker}
+			}
 		}
 	}
 	channel := strings.ToLower(strings.TrimSpace(event.Channel))
@@ -90,6 +105,17 @@ func (p *channelAutoReplyPolicy) Decide(event *model.MessageEvent) ChannelAutoRe
 
 func ResolveChannelAutoReplyPolicy(event *model.MessageEvent) ChannelAutoReplyDecision {
 	return channelAutoReplyPolicyHolder.Load().Decide(event)
+}
+
+func copySageXSourceMarkers(destination, source model.JSONMap) {
+	if destination == nil || source == nil {
+		return
+	}
+	for _, key := range []string{autoReplySageXMarker, autoReplySageXContextMarker, autoReplySageXSourcePackage} {
+		if value, exists := source[key]; exists {
+			destination[key] = value
+		}
+	}
 }
 
 func SetChannelAutoReplyPolicyForTest(deniedMarkers, deniedChannels string) func() {

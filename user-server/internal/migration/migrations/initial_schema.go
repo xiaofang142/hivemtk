@@ -426,4 +426,5 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewDashboardShareExpiryMigration(db))
 	register(NewLeadTwoLayerRubricMigration(db))
 	register(NewCustomerProfileAgentMigration(db))
+	register(NewCustomerProfileTasksMigration(db))
 }

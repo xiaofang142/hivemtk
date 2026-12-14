@@ -30,6 +30,7 @@ func leadCycleMessage(t *testing.T, database *gorm.DB, ctx context.Context, id i
 	t.Helper()
 	hub := &model.MessageHub{ID: uint(id), TenantID: 7, Platform: "qq", AccountID: "41", MsgID: fmt.Sprintf("message-%d", id),
 		Direction: "inbound", MsgType: "text", Content: "same content", IsGroup: true, GroupID: "group", ConversationID: "group",
+		SenderID: "speaker", Visibility: model.VisibilityPublic,
 		Extra: model.JSONMap{"account_namespace": "platform", "analysis_eligible": true, "analysis_account_id": "91"}}
 	if err := database.WithContext(ctx).Create(hub).Error; err != nil {
 		t.Fatal(err)
@@ -112,6 +113,53 @@ func TestLeadAnalysisCycle_BackgroundWindowScalesWithThreshold(t *testing.T) {
 			require.EqualValues(t, total, snapshot.Messages[len(snapshot.Messages)-1].ID)
 		})
 	}
+}
+
+func TestLeadAnalysisCycle_OnlyAuthorizedContextCanFillTheWindow(t *testing.T) {
+	for _, group := range []bool{false, true} {
+		t.Run(fmt.Sprintf("group=%t", group), func(t *testing.T) {
+			database, ctx, identity, repo := leadCycleFixture(t)
+			identity.IsGroup = group
+			for id := int64(1); id <= 7; id++ {
+				leadCycleMessage(t, database, ctx, id)
+			}
+			hubs := database.WithContext(ctx).Model(&model.MessageHub{}).Where("tenant_id = ?", 7)
+			if group {
+				require.NoError(t, hubs.Session(&gorm.Session{}).Where("id IN ?", []int{2, 3}).Update("visibility", model.VisibilityMember).Error)
+				require.NoError(t, hubs.Session(&gorm.Session{}).Where("id = ?", 2).Update("audience_json", model.JSONStrings{"group"}).Error)
+			} else {
+				require.NoError(t, hubs.Session(&gorm.Session{}).Updates(map[string]any{"is_group": false, "group_id": "", "visibility": model.VisibilityPrivate}).Error)
+				require.NoError(t, hubs.Session(&gorm.Session{}).Where("id = ?", 3).Update("visibility", "unknown").Error)
+			}
+			require.NoError(t, hubs.Session(&gorm.Session{}).Where("id IN ?", []int{4, 6}).Update("visibility", "unknown").Error)
+			require.NoError(t, repo.Register(ctx, identity, 5))
+			require.NoError(t, repo.Register(ctx, identity, 7))
+			cycle, err := repo.Claim(ctx, identity, 2, time.Minute, "{}")
+			require.NoError(t, err)
+			require.NotNil(t, cycle)
+			var snapshot model.LeadAnalysisSnapshot
+			require.NoError(t, json.Unmarshal([]byte(cycle.SnapshotJSON), &snapshot))
+			var ids []uint
+			for _, message := range snapshot.Messages {
+				ids = append(ids, message.ID)
+			}
+			require.Equal(t, []uint{1, 2, 5, 7}, ids)
+			require.Equal(t, model.JSONStrings{"5", "7"}, snapshot.CycleMessageIDs)
+		})
+	}
+}
+
+func TestLeadAnalysisCycle_UnprovenTriggerCannotBeOmitted(t *testing.T) {
+	database, ctx, identity, repo := leadCycleFixture(t)
+	leadCycleMessage(t, database, ctx, 1)
+	require.NoError(t, repo.Register(ctx, identity, 1))
+	require.NoError(t, database.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", 1).Update("visibility", "unknown").Error)
+	cycle, err := repo.Claim(ctx, identity, 1, time.Minute, "{}")
+	require.ErrorIs(t, err, ErrLeadAnalysisIdentity)
+	require.Nil(t, cycle)
+	var receipt model.LeadAnalysisReceipt
+	require.NoError(t, database.WithContext(ctx).Where("hub_id = ?", 1).Take(&receipt).Error)
+	require.Equal(t, "pending", receipt.State)
 }
 
 func TestLeadAnalysisCycle_ConcurrentClaimAndIdentity(t *testing.T) {
@@ -382,11 +430,6 @@ func TestLeadAnalysisCycle_RecoveryPassFreezesUpperBound(t *testing.T) {
 	require.ErrorIs(t, err, ErrLeadAnalysisIdentity)
 }
 
-// 老积压不能把新消息饿死：内存队列满时 Enqueue 会丢新消息，恢复扫描若只从
-// 最老一条往前推，新消息永远轮不到（线上实测 3081 条积压时，新发的抖音消息
-// 始终拿不到分析收据：AI 回复有了、线索却永远不产出）。
-// RecoveryLatest 必须把最新一批待分析消息交出来，与 RecoveryPage（从老往前）
-// 配合，让「新」和「旧」两条路径都往前走。
 func TestLeadAnalysisCycle_RecoveryLatestFeedsNewestFirst(t *testing.T) {
 	database, ctx, identity, repo := leadCycleFixture(t)
 	for _, id := range []int64{100, 200, 300, 400} {
@@ -400,7 +443,6 @@ func TestLeadAnalysisCycle_RecoveryLatestFeedsNewestFirst(t *testing.T) {
 	if latest[0].ID != 400 || latest[1].ID != 300 {
 		t.Fatalf("最新优先必须是 400、300，实际 %d、%d", latest[0].ID, latest[1].ID)
 	}
-	// 与最老优先互不干扰：RecoveryPage 仍从 100 开始。
 	oldest, err := repo.RecoveryPage(system, 0, 400, 2)
 	require.NoError(t, err)
 	require.Len(t, oldest, 2)

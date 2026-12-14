@@ -17,7 +17,6 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// TestLeadNotifyAppendDeliveryRecordsDoesNotOverwriteHistory 追加写不能覆盖路由上既有送达历史。
 func TestLeadNotifyAppendDeliveryRecordsDoesNotOverwriteHistory(t *testing.T) {
 	route := modelLeadNotifyRouteWithHistory(`[{"clue_id":"old","success":true}]`)
 	added := []map[string]any{{"clue_id": "new", "success": false, "error": "no_recipient"}}
@@ -31,7 +30,6 @@ func TestLeadNotifyAppendDeliveryRecordsDoesNotOverwriteHistory(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyDeliveryStatusMatrix 无收件人/无目标/部分成功/失败都有明确状态。
 func TestLeadNotifyDeliveryStatusMatrix(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -51,7 +49,6 @@ func TestLeadNotifyDeliveryStatusMatrix(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyOutboxIdempotency 同一 event/recipient/channel 在真实 PG 中只占一个 durable 意图。
 func TestLeadNotifyOutboxIdempotency(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
@@ -76,7 +73,6 @@ func TestLeadNotifyOutboxIdempotency(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyOutboxBackoffAndManualRetry 真实仓储按退避进入 retry/exhausted，人工重试重置 pending；回执丢失单独标记。
 func TestLeadNotifyOutboxBackoffAndManualRetry(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
@@ -133,7 +129,6 @@ func TestLeadNotifyOutboxBackoffAndManualRetry(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyOutboxSurvivesRebuild 重建 repository 后，真实 PG 中的投递意图仍可恢复。
 func TestLeadNotifyOutboxSurvivesRebuild(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	db := testutil.NewTestDB(t, &model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{})
@@ -151,7 +146,6 @@ func TestLeadNotifyOutboxSurvivesRebuild(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyExternalSummaryMasked 手机/邮箱/聊天敏感片段必须屏蔽，站内详情引用优先且需登录再鉴权。
 func TestLeadNotifyExternalSummaryMasked(t *testing.T) {
 	raw := "客户 13812345678 邮箱 buyer@example.com 微信 wxid_abc123 咨询报价"
 	masked, policy := maskLeadNotifySummary(raw, "telegram")
@@ -161,14 +155,11 @@ func TestLeadNotifyExternalSummaryMasked(t *testing.T) {
 	if !strings.Contains(policy, "phone") || !strings.Contains(policy, "email") || !strings.Contains(policy, "chat_id") {
 		t.Fatalf("未记录实际脱敏策略：%s", policy)
 	}
-	// 详情引用由调用方用「查看详情：<短链>」表达；这里不再拼 /lead-mining 路径常量
-	// （运营看不懂也点不开）。此处只校验掩码本身没有把内部路径硬塞回来。
 	if strings.Contains(masked, "/lead-mining") {
 		t.Fatalf("掩码不应再注入内部路径常量：%s", masked)
 	}
 }
 
-// TestLeadNotifyRecipientAuthorization 撤权、跨租户目标与外部负责人失效一律拒发并留原因。
 func TestLeadNotifyRecipientAuthorization(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -188,7 +179,6 @@ func TestLeadNotifyRecipientAuthorization(t *testing.T) {
 	}
 }
 
-// leadNotifyRouteStoreStub 只替代生产通知服务的路由读写边界，不模拟发送结果。
 type leadNotifyRouteStoreStub struct {
 	routes          []model.LeadMiningNotifyRoute
 	listErr         error
@@ -200,6 +190,15 @@ type leadNotifyRouteStoreStub struct {
 
 func (s *leadNotifyRouteStoreStub) ListByChannelAccount(_ context.Context, _ uint, _ string) ([]model.LeadMiningNotifyRoute, error) {
 	return s.routes, s.listErr
+}
+
+func (s *leadNotifyRouteStoreStub) GetByRouteID(_ context.Context, routeID string) (*model.LeadMiningNotifyRoute, error) {
+	for i := range s.routes {
+		if s.routes[i].RouteID == routeID {
+			return &s.routes[i], nil
+		}
+	}
+	return nil, gorm.ErrRecordNotFound
 }
 
 func (s *leadNotifyRouteStoreStub) AppendDeliveryRecords(_ context.Context, routeID, records string) error {
@@ -234,7 +233,6 @@ func newLeadNotifyDeliveryTestService(t *testing.T, store *leadNotifyRouteStoreS
 	return svc, outbox, db
 }
 
-// TestLeadNotifyNotifyOwner_NoRouteFails 三级路由与账号负责人都缺席时必须报错，并把 no_route 写入独立历史。
 func TestLeadNotifyNotifyOwner_NoRouteFails(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	store := &leadNotifyRouteStoreStub{}
@@ -253,7 +251,6 @@ func TestLeadNotifyNotifyOwner_NoRouteFails(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyNotifyOwner_NoRecipientsFailsAndRecords 空收件人必须把 no_recipient 写入独立历史并报错。
 func TestLeadNotifyNotifyOwner_NoRecipientsFailsAndRecords(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	store := &leadNotifyRouteStoreStub{routes: []model.LeadMiningNotifyRoute{{
@@ -274,7 +271,6 @@ func TestLeadNotifyNotifyOwner_NoRecipientsFailsAndRecords(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyMarshalDeliveryRecords_FailureVisible 序列化失败必须上抛，不能静默写成空数组。
 func TestLeadNotifyMarshalDeliveryRecords_FailureVisible(t *testing.T) {
 	raw, err := marshalLeadNotifyDeliveryRecords([]model.JSONPayload{{"bad": math.NaN()}})
 	if err == nil {
@@ -285,7 +281,6 @@ func TestLeadNotifyMarshalDeliveryRecords_FailureVisible(t *testing.T) {
 	}
 }
 
-// TestLeadNotifyNotifyOwner_RouteLedgerFailureDoesNotBlockDurableDelivery 路由 JSONB 写失败不得阻断独立 outbox/历史投递。
 func TestLeadNotifyNotifyOwner_RouteLedgerFailureDoesNotBlockDurableDelivery(t *testing.T) {
 	ctx := leadNotifyTestContext(t)
 	store := &leadNotifyRouteStoreStub{
@@ -335,7 +330,6 @@ func (r *archiveCustomerRepoStub) GetByID(_ context.Context, _ string) (*model.C
 	return r.customer, nil
 }
 
-// TestClueArchive_NotifiedReflectsNotifierResult 客户侧归档只在通知出口返回 nil 时标记已通知。
 func TestClueArchive_NotifiedReflectsNotifierResult(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -381,7 +375,6 @@ func (r *archiveClueRepoStub) UpdateByID(_ context.Context, _ string, _ map[stri
 	return nil
 }
 
-// TestLeadClueArchive_NotifiedReflectsNotifierResult 线索终态归档后同样按通知错误决定 Notified。
 func TestLeadClueArchive_NotifiedReflectsNotifierResult(t *testing.T) {
 	for _, tc := range []struct {
 		name string

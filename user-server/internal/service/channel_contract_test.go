@@ -27,13 +27,13 @@ func (m *memStatusReader) AccountByID(context.Context, uint, uint) (*model.Chann
 	return m.acc, m.err
 }
 
-type stubPresetService struct {
+type tenantChannelEnablementStub struct {
 	ChannelService
 	enabled bool
 	err     error
 }
 
-func (s *stubPresetService) IsEnabledForTenant(context.Context, uint, string) (bool, error) {
+func (s *tenantChannelEnablementStub) IsEnabledForTenant(context.Context, uint, string) (bool, error) {
 	return s.enabled, s.err
 }
 
@@ -178,7 +178,7 @@ func TestChannelStatus_RequireRunnableBothSides(t *testing.T) {
 	ch := &model.Channel{ID: 1, TenantID: 1, Code: "telegram", Enabled: true}
 	acc := &model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Status: 1, IdentifyCode: "cid_x"}
 	reader := &memStatusReader{ch: ch, acc: acc}
-	svc := NewChannelStatusServiceWithDeps(reader, &stubPresetService{enabled: true})
+	svc := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{enabled: true})
 
 	got, err := svc.RequireRunnable(ctx, 1, 1, 10)
 	if err != nil || got.AccountID != 10 {

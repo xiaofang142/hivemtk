@@ -20,17 +20,17 @@ func TestChannelStatus_RequireRunnableConsumesTenantKV(t *testing.T) {
 	acc := &model.ChannelAccount{ID: 10, TenantID: 1, ChannelID: 1, Status: 1, IdentifyCode: "cid_a"}
 	reader := &memStatusReader{ch: ch, acc: acc}
 
-	on := NewChannelStatusServiceWithDeps(reader, &stubPresetService{enabled: true})
+	on := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{enabled: true})
 	if _, err := on.RequireRunnable(ctx, 1, 1, 10); err != nil {
 		t.Fatalf("租户 KV 启用应放行，err=%v", err)
 	}
 
-	off := NewChannelStatusServiceWithDeps(reader, &stubPresetService{enabled: false})
+	off := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{enabled: false})
 	if _, err := off.RequireRunnable(ctx, 1, 1, 10); !errors.Is(err, ErrChannelDisabled) {
 		t.Fatalf("租户 KV 关闭必须拒绝，err=%v", err)
 	}
 
-	broken := NewChannelStatusServiceWithDeps(reader, &stubPresetService{err: errors.New("kv down")})
+	broken := NewChannelStatusServiceWithDeps(reader, &tenantChannelEnablementStub{err: errors.New("kv down")})
 	if _, err := broken.RequireRunnable(ctx, 1, 1, 10); err == nil {
 		t.Fatalf("租户 KV 查询故障必须 fail-closed 上抛，不能重新放行")
 	}

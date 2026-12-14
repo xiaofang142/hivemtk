@@ -9,6 +9,9 @@ export const leadsApi = {
   listNotifyRoutes(params = {}) {
     return http.get(`${base}/notify-routes`, params)
   },
+  listNotifySenders(channel) {
+    return http.get(`${base}/notify-senders`, { channel })
+  },
   createNotifyRoute(data) {
     return http.post(`${base}/notify-routes`, data)
   },

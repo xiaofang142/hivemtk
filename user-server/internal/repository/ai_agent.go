@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -62,6 +63,48 @@ func (r *AIAgentRepository) GetByID(ctx context.Context, id uint) (*model.AIAgen
 		return nil, err
 	}
 	return &a, nil
+}
+
+func (r *AIAgentRepository) WithBindingAgents(ctx context.Context, ids []uint, save func(context.Context, []model.AIAgent) error) error {
+	if r == nil || r.db == nil {
+		return ErrChannelStoreUnavailable
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var agents []model.AIAgent
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+			Select("id", "tenant_id", "agent_type", "status").
+			Where("tenant_id = ? AND id IN ?", tenant.WriteTenantID(ctx), ids).
+			Order("id ASC").Find(&agents).Error; err != nil {
+			return err
+		}
+		return save(context.WithValue(ctx, txContextKey{}, tx), agents)
+	})
+}
+
+func (r *AIAgentRepository) WithAgentForUpdate(ctx context.Context, id uint, apply func(*AIAgentRepository, *model.AIAgent) error) error {
+	if r == nil || r.db == nil {
+		return ErrChannelStoreUnavailable
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var agent model.AIAgent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", tenant.WriteTenantID(ctx), id).First(&agent).Error; err != nil {
+			return err
+		}
+		return apply(NewAIAgentRepositoryWithDB(tx), &agent)
+	})
+}
+
+func (r *AIAgentRepository) ListDirectAccountBindings(ctx context.Context, agentID uint) ([]model.ChannelAccount, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrChannelStoreUnavailable
+	}
+	var accounts []model.ChannelAccount
+	err := r.db.WithContext(ctx).Select("id", "name").
+		Where("tenant_id = ?", tenant.WriteTenantID(ctx)).
+		Where("(auto_reply_agent_id = ? OR lead_mining_agent_id = ? OR customer_profile_agent_id = ?)", agentID, agentID, agentID).
+		Order("id ASC").Find(&accounts).Error
+	return accounts, err
 }
 
 // GetByCode 根据 agent_code 获取
@@ -207,20 +250,21 @@ func (r *AIAgentRepository) Delete(ctx context.Context, id uint) error {
 }
 
 func (r *AIAgentRepository) DeleteLeadMiningAgent(ctx context.Context, id uint) error {
+	return r.deleteAgentWithRules(ctx, id, &model.LeadMiningRule{})
+}
+
+func (r *AIAgentRepository) DeleteCustomerProfileAgent(ctx context.Context, id uint) error {
+	return r.deleteAgentWithRules(ctx, id, &model.CustomerProfileRule{})
+}
+
+func (r *AIAgentRepository) deleteAgentWithRules(ctx context.Context, id uint, rules any) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tenant_id = ? AND scope = ? AND scope_id = ?",
 			tenant.WriteTenantID(ctx), "agent", id).
-			Delete(&model.LeadMiningRule{}).Error; err != nil {
+			Delete(rules).Error; err != nil {
 			return err
 		}
-		result := tx.Delete(&model.AIAgent{}, id)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
-		}
-		return nil
+		return NewAIAgentRepositoryWithDB(tx).Delete(ctx, id)
 	})
 }
 

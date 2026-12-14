@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"hivemtk-user/internal/dto"
@@ -54,6 +55,93 @@ func validateChannelAccountSave(in *dto.ChannelAccountSave) error {
 	return validateAccountMessageThresholds(in.GroupReplyMessageThreshold, in.GroupLeadMessageThreshold, in.PrivateReplyMessageThreshold, in.PrivateLeadMessageThreshold, in.GroupProfileMessageThreshold, in.PrivateProfileMessageThreshold)
 }
 
+type accountBindingStore interface {
+	WithBindingAgents(ctx context.Context, ids []uint, save func(context.Context, []model.AIAgent) error) error
+}
+
+type accountAgentPolicy struct {
+	name           string
+	column         string
+	agentID        *uint
+	groupEnabled   *bool
+	privateEnabled *bool
+	allowedTypes   []model.AgentType
+}
+
+func accountAgentPolicies(in *dto.ChannelAccountSave) []accountAgentPolicy {
+	return []accountAgentPolicy{
+		{
+			name: "自动回复", column: "auto_reply_agent_id", agentID: in.AutoReplyAgentID,
+			groupEnabled: in.GroupReplyEnabled, privateEnabled: in.PrivateReplyEnabled,
+			allowedTypes: []model.AgentType{model.AgentTypeSales, model.AgentTypeCustomerService, model.AgentTypeHybrid},
+		},
+		{
+			name: "线索发现", column: "lead_mining_agent_id", agentID: in.LeadMiningAgentID,
+			groupEnabled: in.GroupLeadEnabled, privateEnabled: in.PrivateLeadEnabled,
+			allowedTypes: []model.AgentType{model.AgentTypeLeadMining},
+		},
+		{
+			name: "客户画像", column: "customer_profile_agent_id", agentID: in.CustomerProfileAgentID,
+			groupEnabled: in.GroupProfileEnabled, privateEnabled: in.PrivateProfileEnabled,
+			allowedTypes: []model.AgentType{model.AgentTypeCustomerProfile},
+		},
+	}
+}
+
+func storedAccountBindings(account *model.ChannelAccount) map[string]*uint {
+	return map[string]*uint{
+		"auto_reply_agent_id":       account.AutoReplyAgentID,
+		"lead_mining_agent_id":      account.LeadMiningAgentID,
+		"customer_profile_agent_id": account.CustomerProfileAgentID,
+	}
+}
+
+func (policy accountAgentPolicy) enabled() bool {
+	return policy.groupEnabled != nil && *policy.groupEnabled || policy.privateEnabled != nil && *policy.privateEnabled
+}
+
+func (policy accountAgentPolicy) explicitlyDisabled() bool {
+	return policy.groupEnabled != nil && policy.privateEnabled != nil && !*policy.groupEnabled && !*policy.privateEnabled
+}
+
+func saveWithAccountBindings(ctx context.Context, agents accountBindingStore, tenantID uint, policies []accountAgentPolicy, save func(context.Context) error) error {
+	var ids []uint
+	for _, policy := range policies {
+		if policy.agentID == nil || *policy.agentID == 0 {
+			if policy.enabled() {
+				return fmt.Errorf("%w：启用%s前请选择智能体", ErrChannelAccountInvalid, policy.name)
+			}
+			continue
+		}
+		ids = append(ids, *policy.agentID)
+	}
+	if len(ids) == 0 {
+		return save(ctx)
+	}
+	if agents == nil || tenant.WriteTenantID(ctx) != tenantID || tenant.IsSystemScope(ctx) {
+		return ErrChannelAccountInvalid
+	}
+	return agents.WithBindingAgents(ctx, ids, func(txCtx context.Context, rows []model.AIAgent) error {
+		byID := make(map[uint]model.AIAgent, len(rows))
+		for _, row := range rows {
+			byID[row.ID] = row
+		}
+		for _, policy := range policies {
+			if policy.agentID == nil || *policy.agentID == 0 {
+				continue
+			}
+			agent, found := byID[*policy.agentID]
+			if !found || agent.TenantID != tenantID || agent.Status != 1 {
+				return fmt.Errorf("%w：%s智能体不存在或已停用", ErrChannelAccountInvalid, policy.name)
+			}
+			if !slices.Contains(policy.allowedTypes, model.AgentType(strings.ToLower(strings.TrimSpace(agent.AgentType)))) {
+				return fmt.Errorf("%w：%s智能体类型不匹配", ErrChannelAccountInvalid, policy.name)
+			}
+		}
+		return save(txCtx)
+	})
+}
+
 func toAccountDetail(acc *model.ChannelAccount) dto.ChannelAccountDetail {
 	return dto.ChannelAccountDetail{
 		ID: acc.ID, ChannelID: acc.ChannelID, Name: acc.Name, Remark: acc.Remark,
@@ -99,19 +187,21 @@ type ChannelAccountService interface {
 type channelAccountService struct {
 	repo     repository.ChannelAccountRepository
 	identify ChannelIdentifyService
+	agents   accountBindingStore
 }
 
 // NewChannelAccountService 创建渠道账号服务。
 func NewChannelAccountService() ChannelAccountService {
-	return &channelAccountService{
-		repo:     repository.NewChannelAccountRepository(),
-		identify: NewChannelIdentifyService(),
-	}
+	return NewChannelAccountServiceWithRepo(repository.NewChannelAccountRepository())
 }
 
 // NewChannelAccountServiceWithRepo 用显式仓储构造（装配点/测试用）。
 func NewChannelAccountServiceWithRepo(repo repository.ChannelAccountRepository) ChannelAccountService {
-	return &channelAccountService{repo: repo, identify: NewChannelIdentifyService()}
+	return NewChannelAccountServiceWithRepositories(repo, repository.NewAIAgentRepository())
+}
+
+func NewChannelAccountServiceWithRepositories(repo repository.ChannelAccountRepository, agents *repository.AIAgentRepository) ChannelAccountService {
+	return &channelAccountService{repo: repo, identify: NewChannelIdentifyService(), agents: agents}
 }
 
 func toAccountOption(acc *model.ChannelAccount) dto.ChannelAccountOption {
@@ -290,7 +380,9 @@ func (s *channelAccountService) Create(ctx context.Context, tenantID uint, in *d
 	if in.DataScope != "" {
 		acc.DataScope = in.DataScope
 	}
-	if err := s.repo.Create(ctx, acc); err != nil {
+	if err := saveWithAccountBindings(ctx, s.agents, tenantID, accountAgentPolicies(in), func(txCtx context.Context) error {
+		return s.repo.Create(txCtx, acc)
+	}); err != nil {
 		return nil, err
 	}
 	// 新建账号即刻生成识别码：桥接扩展用 identify_code 上报，空码等于账号不可用，
@@ -325,14 +417,11 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
 	updates := map[string]any{
-		"channel_id":                in.ChannelID,
-		"name":                      strings.TrimSpace(in.Name),
-		"remark":                    in.Remark,
-		"self_identify_name":        in.SelfIdentifyName,
-		"auto_reply_agent_id":       in.AutoReplyAgentID,
-		"lead_mining_agent_id":      in.LeadMiningAgentID,
-		"customer_profile_agent_id": in.CustomerProfileAgentID,
-		"owner_user_ids":            model.JSONStrings(in.OwnerUserIDs),
+		"channel_id":         in.ChannelID,
+		"name":               strings.TrimSpace(in.Name),
+		"remark":             in.Remark,
+		"self_identify_name": in.SelfIdentifyName,
+		"owner_user_ids":     model.JSONStrings(in.OwnerUserIDs),
 	}
 	if typ != "" {
 		updates["type"] = typ
@@ -346,7 +435,32 @@ func (s *channelAccountService) Update(ctx context.Context, tenantID, id uint, i
 	for key, value := range accountMessagePolicyUpdates(in) {
 		updates[key] = value
 	}
-	return s.repo.Update(ctx, tenantID, id, updates)
+	previous := storedAccountBindings(existing)
+	var policies []accountAgentPolicy
+	for _, policy := range accountAgentPolicies(in) {
+		oldID := previous[policy.column]
+		if !policy.enabled() && oldID != nil && policy.agentID != nil && *oldID == *policy.agentID {
+			continue
+		}
+		if policy.agentID != nil && *policy.agentID != 0 {
+			updates[policy.column] = *policy.agentID
+		} else if policy.explicitlyDisabled() {
+			updates[policy.column] = nil
+		}
+		policies = append(policies, policy)
+	}
+	err = saveWithAccountBindings(ctx, s.agents, tenantID, policies, func(txCtx context.Context) error {
+		return s.repo.Update(txCtx, tenantID, id, updates)
+	})
+	if err != nil {
+		return err
+	}
+	for column, oldID := range previous {
+		if next, changed := updates[column]; changed && oldID != nil && *oldID != 0 && next != *oldID {
+			invalidateAgentContexts(*oldID)
+		}
+	}
+	return nil
 }
 
 func (s *channelAccountService) Delete(ctx context.Context, tenantID, id uint) error {

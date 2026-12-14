@@ -1390,7 +1390,7 @@ func TestWeComIntegration_IngestReceivedAt(t *testing.T) {
 	_, db := newWeComHealthService(t)
 	db.Create(mkWeComAccount(1))
 	integ := NewWeComIntegrationService()
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond)
 	hubMsg, _, _ := integ.IngestMessage(context.Background(), &IngestRequest{
 
 		AccountID:      1,

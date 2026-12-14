@@ -10,7 +10,7 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-type fakeShortLinkSyncService struct {
+type shortLinkTargetSyncSpy struct {
 	ShortLinkService
 	current    *dto.ShortLinkResponse
 	getErr     error
@@ -21,22 +21,28 @@ type fakeShortLinkSyncService struct {
 	deleteCall int
 }
 
-func (f *fakeShortLinkSyncService) GetByID(_ context.Context, _ uint) (*dto.ShortLinkResponse, error) {
+func (f *shortLinkTargetSyncSpy) GetByID(_ context.Context, _ uint) (*dto.ShortLinkResponse, error) {
 	f.getCalls++
 	return f.current, f.getErr
 }
 
-func (f *fakeShortLinkSyncService) Update(_ context.Context, req *dto.UpdateShortLinkRequest) (*dto.ShortLinkResponse, error) {
+func (f *shortLinkTargetSyncSpy) Update(
+	_ context.Context,
+	req *dto.UpdateShortLinkRequest,
+) (*dto.ShortLinkResponse, error) {
 	f.updateReqs = append(f.updateReqs, req)
 	return f.current, f.updateErr
 }
 
-func (f *fakeShortLinkSyncService) Create(_ context.Context, _ *dto.CreateShortLinkRequest) (*dto.ShortLinkResponse, error) {
+func (f *shortLinkTargetSyncSpy) Create(
+	_ context.Context,
+	_ *dto.CreateShortLinkRequest,
+) (*dto.ShortLinkResponse, error) {
 	f.createCall++
 	return nil, nil
 }
 
-func (f *fakeShortLinkSyncService) Delete(_ context.Context, _ uint) error {
+func (f *shortLinkTargetSyncSpy) Delete(_ context.Context, _ uint) error {
 	f.deleteCall++
 	return nil
 }
@@ -59,7 +65,7 @@ func (f *fakeDouyinSyncRepo) Update(_ context.Context, card *model.DouyinCard) (
 
 func TestSyncCardShortLinkTargetUpdatesOnlyOriginalURL(t *testing.T) {
 	expire := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	links := &fakeShortLinkSyncService{
+	links := &shortLinkTargetSyncSpy{
 		current: &dto.ShortLinkResponse{
 			ID:          7,
 			ShortCode:   "abc",
@@ -110,7 +116,7 @@ func TestSyncCardShortLinkTargetUpdatesOnlyOriginalURL(t *testing.T) {
 }
 
 func TestSyncCardShortLinkTargetSkipsWhenNoShortLink(t *testing.T) {
-	links := &fakeShortLinkSyncService{
+	links := &shortLinkTargetSyncSpy{
 		current: &dto.ShortLinkResponse{ID: 7, ShortCode: "abc"},
 	}
 
@@ -124,7 +130,7 @@ func TestSyncCardShortLinkTargetSkipsWhenNoShortLink(t *testing.T) {
 }
 
 func TestSyncCardShortLinkTargetSkipsEmptyTarget(t *testing.T) {
-	links := &fakeShortLinkSyncService{current: &dto.ShortLinkResponse{ID: 7}}
+	links := &shortLinkTargetSyncSpy{current: &dto.ShortLinkResponse{ID: 7}}
 
 	if err := syncCardShortLinkTarget(context.Background(), links, 7, ""); err != nil {
 		t.Fatalf("空目标应跳过并返回 nil，实际 %v", err)
@@ -136,7 +142,7 @@ func TestSyncCardShortLinkTargetSkipsEmptyTarget(t *testing.T) {
 
 func TestDouyinCardShortLinkSyncOnRedirectEdit(t *testing.T) {
 	domainID := uint(7)
-	links := &fakeShortLinkSyncService{
+	links := &shortLinkTargetSyncSpy{
 		current: &dto.ShortLinkResponse{
 			ID:          7,
 			ShortCode:   "abc",

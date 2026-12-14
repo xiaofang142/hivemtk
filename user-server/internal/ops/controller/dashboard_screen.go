@@ -183,7 +183,7 @@ func (c *DashboardScreenController) UpdateShareSettings(ctx *gin.Context) {
 	screen, err := c.screenService.UpdateShareSettings(ctx.Request.Context(), id, &req)
 	if err != nil {
 		if errors.Is(err, service.ErrShareExpiryNotFuture) {
-			response.Error(ctx, http.StatusBadRequest, err.Error())
+			response.Error(ctx, http.StatusBadRequest, "分享过期时间必须晚于当前时间")
 			return
 		}
 		if errhttp.IsNotFoundError(err) {

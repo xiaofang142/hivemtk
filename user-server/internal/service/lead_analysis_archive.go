@@ -105,6 +105,15 @@ func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *mode
 }
 
 func (s *Service) resolveLeadCycleCustomer(ctx context.Context, identity repository.LeadAnalysisIdentity, hub *model.MessageHub) (*model.Customer, error) {
+	if isWebVisitorPlatform(hub.Platform) {
+		if identity.CanonicalAccountID == 0 || identity.AccountID != hub.AccountID || identity.Platform != hub.Platform || identity.Namespace != AccountNamespaceChannel {
+			return nil, repository.ErrLeadAnalysisIdentity
+		}
+		candidate := &model.Customer{TenantID: hub.TenantID, Name: strings.TrimSpace(hub.SenderName), SourceChannel: hub.Platform,
+			SourceAccountID: hub.AccountID, SourceConversationID: hub.ConversationID, SourceMessageID: hub.MsgID}
+		customer, _, err := resolveWebVisitorCustomer(ctx, s.custRepo, candidate, hub.SenderID, identity.CanonicalAccountID)
+		return customer, err
+	}
 	source := strconv.FormatUint(uint64(identity.CanonicalAccountID), 10)
 	unifiedID := leadMiningUnifiedIDFor(hub.Platform, source, hub.SenderID)
 	name := strings.TrimSpace(hub.SenderName)
@@ -151,16 +160,4 @@ func (s *Service) attachGroupContextToCustomer(ctx context.Context, customer *mo
 	if err := s.custRepo.Update(ctx, customer); err != nil {
 		logger.Warnf("[lead-archive] 群语境写入客户属性失败 customer=%s: %v", customer.ID, err)
 	}
-}
-
-func leadOwnerUserID(account *model.ChannelAccount) uint {
-	if account == nil {
-		return 0
-	}
-	for _, raw := range account.OwnerUserIDs {
-		if parsed, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64); err == nil && parsed > 0 {
-			return uint(parsed)
-		}
-	}
-	return 0
 }

@@ -1,30 +1,40 @@
-// bridge_offline_replay_test.go 离线回扫服务侧投递与收口口径。
 package service
 
 import (
 	"context"
 	"errors"
-	"hivemtk-user/internal/capregistry"
-	"hivemtk-user/internal/pkg/tenant"
+	"strings"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
 
-// setupOfflineReplaySvc 造一套「回扫服务 + 已装配出站管道」的最小现场。
 func setupOfflineReplaySvc(t *testing.T) (*BridgeOfflineReplayService, *gorm.DB) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{})
-	setupBridgeWhitelistForTest(t, "tg", "douyin")
+	db := delayedReplayTestDB(t)
+	setupBridgeWhitelistForTest(t, "douyin")
 	ingress := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
+	ingress.cache = newIsolatedCacheForTest(t)
 	prev := GlobalInboxIngressService()
 	SetGlobalInboxIngressService(ingress)
 	t.Cleanup(func() { SetGlobalInboxIngressService(prev) })
 	return NewBridgeOfflineReplayService().WithDB(db), db
+}
+
+func seedOfflineAIReplay(t *testing.T, database *gorm.DB, conversationID, content string) (context.Context, *model.MessageHub, *model.DelayedOutboundReply) {
+	t.Helper()
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	original, task := seedPendingAIReplay(t, database, ctx, conversationID, content, model.DelayedKindSendRetry, time.Now().Add(-time.Second))
+	seedReplayAISession(t, database, ctx, task)
+	ctx = localBridgeSubmitContextCustomEdition(t, ctx, task.Platform, task.AccountID, "text")
+	return ctx, original, task
 }
 
 func seedDelayed(t *testing.T, db *gorm.DB, rec *model.DelayedOutboundReply) uint {
@@ -52,7 +62,7 @@ func seedDelayed(t *testing.T, db *gorm.DB, rec *model.DelayedOutboundReply) uin
 func readDelayed(t *testing.T, db *gorm.DB, id uint) model.DelayedOutboundReply {
 	t.Helper()
 	var got model.DelayedOutboundReply
-	if err := db.WithContext(context.Background()).Where("id = ?", id).First(&got).Error; err != nil {
+	if err := db.WithContext(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)).Where("id = ?", id).First(&got).Error; err != nil {
 		t.Fatalf("回读延迟出站失败: %v", err)
 	}
 	return got
@@ -61,28 +71,23 @@ func readDelayed(t *testing.T, db *gorm.DB, id uint) model.DelayedOutboundReply 
 func hubOutbound(t *testing.T, db *gorm.DB, convID string) []model.MessageHub {
 	t.Helper()
 	var rows []model.MessageHub
-	if err := db.WithContext(context.Background()).
+	if err := db.WithContext(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)).
 		Where("conversation_id = ? AND direction = ?", convID, "outbound").Find(&rows).Error; err != nil {
 		t.Fatalf("查询 message_hub 失败: %v", err)
 	}
 	return rows
 }
 
-// TestOfflineReplayService_DeliversAndCloses 一次回扫：文本入站管道、行收口 sent，重跑不双发。
 func TestOfflineReplayService_DeliversAndCloses(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
-	ctx := localBridgeSubmitContext(t, tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID), "douyin", "acc_ok", "text")
+	ctx, original, task := seedOfflineAIReplay(t, db, "conv_ok", "重连后重试的 AI 回复")
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
 
-	id := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc_ok", ConversationID: "conv_ok",
-		Content: "免打扰窗口开放后的 AI 回复", Kind: model.DelayedKindQuietHours,
-	})
-
-	replayed, failed := svc.ReplayDelayedOutbound(ctx, "douyin", "acc_ok", 50)
+	replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
 	if replayed != 1 || failed != 0 {
 		t.Fatalf("首轮应重放 1 条, got replayed=%d failed=%d", replayed, failed)
 	}
-	got := readDelayed(t, db, id)
+	got := readDelayed(t, db, task.ID)
 	if got.Status != model.DelayedStatusSent {
 		t.Errorf("投递成功后 status=%q want %q", got.Status, model.DelayedStatusSent)
 	}
@@ -96,62 +101,78 @@ func TestOfflineReplayService_DeliversAndCloses(t *testing.T) {
 	if hub[0].MsgType != "text" {
 		t.Errorf("出站 msg_type=%q want text（空 msg_type 会让前端渲染成空气泡）", hub[0].MsgType)
 	}
-	if hub[0].Content != "免打扰窗口开放后的 AI 回复" {
-		t.Errorf("出站内容不符: %q", hub[0].Content)
+	if hub[0].Content != "重连后重试的 AI 回复" || hub[0].ID != original.ID || hub[0].Status != OutboundStatusPending || !hub[0].IsAIReply {
+		t.Errorf("重试交接应保留原 AI 出站并等待平台回执，实际 %d/%s/%q", hub[0].ID, hub[0].Status, hub[0].Content)
 	}
+	assertDelayedBridgeClaim(t, db, ctx, original, true)
 
-	// 幂等：行已收口，下一轮回扫不该再投一次
-	replayed2, _ := svc.ReplayDelayedOutbound(ctx, "douyin", "acc_ok", 50)
-	if replayed2 != 0 {
-		t.Errorf("重跑不应再次投递, got %d", replayed2)
+	replayed2, failed2 := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
+	if replayed2 != 0 || failed2 != 0 {
+		t.Errorf("重跑不应再次投递，成功 %d，失败 %d", replayed2, failed2)
 	}
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
 	if n := len(hubOutbound(t, db, "conv_ok")); n != 1 {
 		t.Errorf("重跑后出站 %d 条, want 1（双发）", n)
 	}
 }
 
-// TestOfflineReplayService_SkipsCardsAndClaimed 富卡行交给主链路、已被抢占的行不得再投。
 func TestOfflineReplayService_SkipsCardsAndClaimed(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
-	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-
-	cardID := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "tg", AccountID: "acc_skip", ConversationID: "conv_card",
-		Content: "带卡片的回复", Kind: model.DelayedKindQuietHours,
-		Cards: model.JSONMap{"cards": []any{map[string]any{"title": "商品 A"}}},
-	})
-	claimedID := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "tg", AccountID: "acc_taken", ConversationID: "conv_taken",
-		Content: "主链路已抢占的回复", Status: model.DelayedStatusSending,
-	})
-
-	replayed, failed := svc.ReplayDelayedOutbound(ctx, "tg", "acc_skip", 50)
-	if replayed != 0 || failed != 0 {
-		t.Fatalf("富卡行应跳过, got replayed=%d failed=%d", replayed, failed)
+	ctx, original, retry := seedOfflineAIReplay(t, db, "conv_taken", "主链路已抢占的回复")
+	main := newOutboundParityService(t, db)
+	claims, err := main.delayedRepo.PickDueForUpdate(ctx, time.Now(), 1)
+	if err != nil || len(claims) != 1 || claims[0].ID != retry.ID || claims[0].ClaimToken == "" {
+		t.Fatalf("主链路未取得有效重试租约，数量 %d，错误 %v", len(claims), err)
 	}
-	if got := readDelayed(t, db, cardID); got.Status != model.DelayedStatusPending || got.Attempts != 0 {
-		t.Errorf("富卡行被回扫改写: status=%q attempts=%d", got.Status, got.Attempts)
+	if replayed, failed := svc.ReplayDelayedOutbound(ctx, retry.Platform, retry.AccountID, 50); replayed != 0 || failed != 0 {
+		t.Fatalf("已认领行不得再投，成功 %d，失败 %d", replayed, failed)
 	}
-	if n := len(hubOutbound(t, db, "conv_card")); n != 0 {
-		t.Errorf("富卡行不应由桥接管道投递, got %d 条", n)
+	if got := readDelayed(t, db, retry.ID); got.Status != model.DelayedStatusSending || got.ClaimToken != claims[0].ClaimToken || got.Attempts != 0 {
+		t.Fatal("回扫不得改写主链路的租约或失败次数")
 	}
-	replayed2, _ := svc.ReplayDelayedOutbound(ctx, "tg", "acc_taken", 50)
-	if replayed2 != 0 {
-		t.Errorf("sending 行不得被回扫再投, got %d", replayed2)
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
+	due := time.Now().Add(-time.Second)
+	cardRow, card := seedPendingAIReplay(t, db, ctx, "conv_card", "带卡片的回复", model.DelayedKindSendRetry, due, model.RichCard{Title: "商品 A"})
+	quietRow, quiet := seedPendingAIReplay(t, db, ctx, "conv_quiet", "静默首发", model.DelayedKindQuietHours, due)
+	for _, task := range []*model.DelayedOutboundReply{card, quiet} {
+		seedReplayAISession(t, db, ctx, task)
+		authorized := localBridgeSubmitContextCustomEdition(t, ctx, task.Platform, task.AccountID, "text")
+		if replayed, failed := svc.ReplayDelayedOutbound(authorized, task.Platform, task.AccountID, 50); replayed != 0 || failed != 0 {
+			t.Fatalf("%s 应留给主链路，成功 %d，失败 %d", task.ConversationID, replayed, failed)
+		}
+		if got := readDelayed(t, db, task.ID); got.Status != model.DelayedStatusPending || got.Attempts != 0 || got.ClaimToken != "" {
+			t.Fatalf("%s 被回扫改写，状态 %q，次数 %d", task.ConversationID, got.Status, got.Attempts)
+		}
+		if rows := hubOutbound(t, db, task.ConversationID); len(rows) != 1 {
+			t.Fatalf("%s 不得新增出站，实际 %d 条", task.ConversationID, len(rows))
+		}
 	}
-	if got := readDelayed(t, db, claimedID); got.Status != model.DelayedStatusSending {
-		t.Errorf("主链路抢占态被改写: status=%q", got.Status)
+	assertDelayedBridgeClaim(t, db, ctx, cardRow, false)
+	assertDelayedBridgeClaim(t, db, ctx, quietRow, false)
+	claims, err = main.delayedRepo.PickDueForUpdate(ctx, time.Now(), 2)
+	if err != nil || len(claims) != 2 {
+		t.Fatalf("富卡和静默任务都应可由主链路认领，数量 %d，错误 %v", len(claims), err)
 	}
 }
 
 func TestOfflineReplayService_UndeliverableTargetIsTerminal(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-	id := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "tg", AccountID: "tg-unknown", ConversationID: "conv-placeholder-terminal",
-		Content: "合成占位目标不得反复重投", Kind: model.DelayedKindSendRetry,
-	})
-	replayed, failed := svc.ReplayDelayedOutbound(ctx, "tg", "tg-unknown", 50)
+	original := &model.MessageHub{
+		TenantID: tenant.DefaultTenantID, Platform: "douyin", AccountID: "douyin-unknown", ConversationID: "conv-placeholder-terminal",
+		MsgID: "placeholder", Direction: "outbound", Status: OutboundStatusPending, MsgType: model.MsgTypeText,
+		Content: "合成占位目标不得反复重投", CreatedAt: time.Now().Add(-30 * time.Second),
+	}
+	outboundfixture.HumanReply(t, db.WithContext(ctx), original)
+	if err := db.WithContext(ctx).Create(original).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx = OutboundOriginToContext(ctx, OutboundOriginHuman)
+	ctx = OutboundCorrelationToContext(ctx, hubCorrelationID(original.Extra))
+	task := newDelayedOutboundRecord(ctx, ChannelDouyin, original.AccountID, nil, original.Content, original, nil, model.DelayedKindSendRetry)
+	task.SendAt = time.Now().Add(-time.Second)
+	id := seedDelayed(t, db, task)
+	replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
 	if replayed != 0 || failed != 1 {
 		t.Fatalf("确定不可达应一次失败：成功%d，失败%d", replayed, failed)
 	}
@@ -159,39 +180,67 @@ func TestOfflineReplayService_UndeliverableTargetIsTerminal(t *testing.T) {
 	if got.Status != model.DelayedStatusFailed || got.Attempts != 0 || got.SentAt != nil {
 		t.Fatal("确定失败不得改排、增加预算或伪造成功时间")
 	}
-	if replayed, failed := svc.ReplayDelayedOutbound(ctx, "tg", "tg-unknown", 50); replayed != 0 || failed != 0 {
+	if !strings.Contains(got.LastError, "placeholder-account") {
+		t.Fatalf("应明确记录占位账号不可达，实际 %q", got.LastError)
+	}
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
+	if replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50); replayed != 0 || failed != 0 {
 		t.Fatal("确定失败终态不得被下一轮再次投递")
 	}
 }
 
-// TestOfflineReplayService_ConvergesAfterRetries 投递持续失败必须收敛，不能每 5 分钟重投到永远。
+func TestOfflineReplayService_DifferentRecipientCannotSupersedeOrReleaseOriginal(t *testing.T) {
+	svc, database := setupOfflineReplaySvc(t)
+	ctx, original, task := seedOfflineAIReplay(t, database, "conv_recipient", "合成待核对回复")
+	seedDeliveredReplayAnswer(t, database, ctx, task, "another-customer", time.Now())
+	replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
+	stored := readDelayed(t, database, task.ID)
+	if replayed != 0 || failed != 1 || stored.Status != model.DelayedStatusSending || stored.LeaseUntil == nil || stored.SentAt != nil || stored.Attempts != 0 {
+		t.Fatalf("同会话新回复的收件人不符时必须保留隔离，成功 %d，失败 %d，状态 %s", replayed, failed, stored.Status)
+	}
+	assertDelayedBridgeClaim(t, database, ctx, original, false)
+}
+
+func TestOfflineReplayService_RechecksShopAuthorization(t *testing.T) {
+	svc, database := setupOfflineReplaySvc(t)
+	ctx, original, task := seedOfflineAIReplay(t, database, "conv_revoked", "合成撤权回复")
+	binding, evidence := localSubmitFixture(t, capregistry.SubmissionSourceBridge, task.Platform, task.AccountID, "message.text.send", capregistry.ModeBridge)
+	binding.Key.TenantID, evidence.TenantID = task.TenantID, task.TenantID
+	evidence.Revoked = true
+	ctx = capregistry.WithCellEvidence(capregistry.WithSubmissionBinding(ctx, binding), evidence)
+	replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
+	stored := readDelayed(t, database, task.ID)
+	if replayed != 0 || failed != 1 || stored.Status != model.DelayedStatusFailed || stored.SentAt != nil || stored.Attempts != 0 || !strings.Contains(stored.LastError, "permission_revoked") {
+		t.Fatalf("撤权后应明确拒绝交接，成功 %d，失败 %d，状态 %s，原因 %s", replayed, failed, stored.Status, stored.LastError)
+	}
+	if rows := hubOutbound(t, database, task.ConversationID); len(rows) != 1 || rows[0].ID != original.ID || rows[0].PushAttempts != 0 {
+		t.Fatal("撤权后只应保留原出站且未下发")
+	}
+	assertDelayedBridgeClaim(t, database, ctx, original, false)
+}
+
 func TestOfflineReplayService_ConvergesAfterRetries(t *testing.T) {
 	svc, db := setupOfflineReplaySvc(t)
-	ctx := localBridgeSubmitContext(t, tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID), "douyin", "acc-retry-valid", "text")
-
-	// 合法目标的持久化依赖故障属于可重试错误；占位目标另测一次性终态。
-	id := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc-retry-valid", ConversationID: "conv_persist_fail",
-		Content: "投不出去的历史回复", Kind: model.DelayedKindSendRetry,
-	})
-	var createAttempts int
-	if err := db.Callback().Create().Before("gorm:create").Register("offline_retry_test_failure", func(tx *gorm.DB) {
-		if tx.Statement.Table == "message_hub" {
-			createAttempts++
-			tx.AddError(errors.New("合成持久化依赖故障"))
+	ctx, original, task := seedOfflineAIReplay(t, db, "conv_persist_fail", "合成待重试的回复")
+	id := task.ID
+	var lookupAttempts int
+	if err := db.Callback().Query().After("gorm:query").Register("offline_retry_test_failure", func(tx *gorm.DB) {
+		if row, ok := tx.Statement.Dest.(*model.MessageHub); ok && row.ID == original.ID && tx.RowsAffected == 1 {
+			lookupAttempts++
+			tx.AddError(errors.New("合成出站查重故障"))
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Callback().Create().Remove("offline_retry_test_failure") })
+	t.Cleanup(func() { db.Callback().Query().Remove("offline_retry_test_failure") })
 
 	for round := 1; round <= sendRetryMaxAttempts; round++ {
 		if err := db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).Where("id = ?", id).
 			Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 			t.Fatal(err)
 		}
-		if _, failed := svc.ReplayDelayedOutbound(ctx, "douyin", "acc-retry-valid", 50); failed != 1 {
-			t.Fatalf("第 %d 轮应有 1 条失败, got %d", round, failed)
+		if replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50); replayed != 0 || failed != 1 {
+			t.Fatalf("第 %d 轮应有 1 条失败，成功 %d，失败 %d", round, replayed, failed)
 		}
 		got := readDelayed(t, db, id)
 		if got.Status != model.DelayedStatusPending {
@@ -200,21 +249,21 @@ func TestOfflineReplayService_ConvergesAfterRetries(t *testing.T) {
 		if got.Attempts != round {
 			t.Fatalf("第 %d 轮 attempts=%d（每轮只能 +1）", round, got.Attempts)
 		}
-		if createAttempts != round {
-			t.Fatalf("第 %d 轮必须真的触发写库故障，实际写入尝试 %d", round, createAttempts)
+		if lookupAttempts != round {
+			t.Fatalf("第 %d 轮必须真的触发查重故障，实际查询尝试 %d", round, lookupAttempts)
 		}
-		if got.LastError == "" {
-			t.Fatalf("第 %d 轮失败原因未落库", round)
+		if !strings.Contains(got.LastError, "合成出站查重故障") || !got.SendAt.After(time.Now()) || got.ClaimToken != "" || got.LeaseUntil != nil || got.ClaimedAt != nil || got.SentAt != nil {
+			t.Fatalf("第 %d 轮应记录真实原因并释放租约退避，实际 %q，改排 %v", round, got.LastError, got.SendAt)
 		}
+		assertDelayedBridgeClaim(t, db, ctx, original, false)
 	}
 
-	// 次数用尽的下一轮：判弃收口，且不再尝试投递
 	if err := db.WithContext(ctx).Model(&model.DelayedOutboundReply{}).Where("id = ?", id).
 		Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, failed := svc.ReplayDelayedOutbound(ctx, "douyin", "acc-retry-valid", 50); failed != 0 {
-		t.Errorf("用尽后不应再计失败, got %d", failed)
+	if replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50); replayed != 0 || failed != 0 || lookupAttempts != sendRetryMaxAttempts {
+		t.Errorf("用尽后不应继续尝试，成功 %d，失败 %d，累计查询 %d", replayed, failed, lookupAttempts)
 	}
 	got := readDelayed(t, db, id)
 	if got.Status != model.DelayedStatusFailed {
@@ -223,43 +272,95 @@ func TestOfflineReplayService_ConvergesAfterRetries(t *testing.T) {
 	if got.Attempts != sendRetryMaxAttempts {
 		t.Errorf("判弃不应再累计次数: attempts=%d", got.Attempts)
 	}
-	if n := len(hubOutbound(t, db, "conv_persist_fail")); n != 0 {
-		t.Errorf("全程未成功，出站管道不该有落库行, got %d", n)
+	if rows := hubOutbound(t, db, "conv_persist_fail"); len(rows) != 1 || rows[0].ID != original.ID || rows[0].PushAttempts != 0 {
+		t.Errorf("全程未成功，只应保留未曾下发的原消息，实际 %d 条", len(rows))
+	}
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
+}
+
+func TestOfflineReplayService_SettlementFailureKeepsOriginalIsolated(t *testing.T) {
+	svc, database := setupOfflineReplaySvc(t)
+	ctx, original, task := seedOfflineAIReplay(t, database, "conv_commit", "合成结算故障回复")
+	var settlementAttempts int
+	const callback = "test:offline_replay_settlement_failure"
+	if err := database.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+		updates, ok := tx.Statement.Dest.(map[string]any)
+		if ok && tx.Statement.Table == task.TableName() && updates["status"] == model.DelayedStatusSent {
+			settlementAttempts++
+			tx.AddError(errors.New("合成任务结算写入故障"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Callback().Update().Remove(callback) })
+	replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50)
+	stored := readDelayed(t, database, task.ID)
+	if settlementAttempts != 1 || replayed != 0 || failed != 1 || stored.Status != model.DelayedStatusUnknown || stored.SentAt != nil || stored.Attempts != 0 {
+		t.Fatalf("结算失败应隔离未知结果，写入 %d 次，成功 %d，失败 %d，状态 %s", settlementAttempts, replayed, failed, stored.Status)
+	}
+	rows := hubOutbound(t, database, task.ConversationID)
+	if len(rows) != 1 || rows[0].ID != original.ID || rows[0].Extra["receipts"] != nil || rows[0].Extra["retryable"] != nil {
+		t.Fatal("任务结算失败必须回滚原消息的交接结果")
+	}
+	assertDelayedBridgeClaim(t, database, ctx, original, false)
+	if replayed, failed := svc.ReplayDelayedOutbound(ctx, task.Platform, task.AccountID, 50); replayed != 0 || failed != 0 || settlementAttempts != 1 {
+		t.Fatal("未知结果不得重新投递")
 	}
 }
 
-// seedSvcBridgeAccount 造一条渠道账号行（回扫的检测数据源）。
+func TestOfflineReplayService_RejectsUntrustedSourceAndUnconsumedBatch(t *testing.T) {
+	for _, scenario := range []string{"历史入站", "批次未消费", "非本租户", "静默期间"} {
+		t.Run(scenario, func(t *testing.T) {
+			svc, database := setupOfflineReplaySvc(t)
+			ctx, original, task := seedOfflineAIReplay(t, database, "conv_guard", "合成隔离回复")
+			replayCtx := ctx
+			switch scenario {
+			case "历史入站":
+				var source model.MessageHub
+				if err := database.WithContext(ctx).Where("direction = ? AND msg_id = ?", "inbound", original.Extra["source_message_id"]).First(&source).Error; err != nil {
+					t.Fatal(err)
+				}
+				source.Extra["history_only"] = true
+				if err := database.WithContext(ctx).Model(&source).Update("extra", source.Extra).Error; err != nil {
+					t.Fatal(err)
+				}
+			case "批次未消费":
+				result := database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).Where("batch_id = ?", original.Extra["reply_message_batch_id"]).Update("status", "running")
+				if result.Error != nil || result.RowsAffected != 1 {
+					t.Fatalf("未能变更回复批次，行数 %d，错误 %v", result.RowsAffected, result.Error)
+				}
+			case "非本租户":
+				replayCtx = tenant.OnlyTenant(ctx, original.TenantID+1)
+			case "静默期间":
+				storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
+			}
+			replayed, failed := svc.ReplayDelayedOutbound(replayCtx, task.Platform, task.AccountID, 50)
+			stored := readDelayed(t, database, task.ID)
+			if replayed != 0 || failed != 0 || stored.Status != model.DelayedStatusPending || stored.ClaimToken != "" || stored.Attempts != 0 {
+				t.Fatalf("不合格任务不得认领，成功 %d，失败 %d，状态 %s", replayed, failed, stored.Status)
+			}
+			assertDelayedBridgeClaim(t, database, ctx, original, false)
+		})
+	}
+}
+
 func seedSvcBridgeAccount(t *testing.T, db *gorm.DB, channel, accountID, status string, lastSyncAt *time.Time) {
 	t.Helper()
-	acc := &model.BridgeAccount{Channel: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
-	if err := db.WithContext(context.Background()).Create(acc).Error; err != nil {
+	acc := &model.BridgeAccount{TenantID: tenant.DefaultTenantID, Channel: channel, AccountID: accountID, Status: status, LastSyncAt: lastSyncAt}
+	if err := db.WithContext(tenant.OnlyTenant(context.Background(), acc.TenantID)).Create(acc).Error; err != nil {
 		t.Fatalf("造渠道账号行失败: %v", err)
 	}
 }
 
-// TestOfflineReplayService_RunOnce_ActuallyReplays 钉 R14 的后果面：渠道检测的两条 SQL
-// 引用了无人建立的列（bridge_metrics 没有渠道维度、bridge_accounts 的渠道列叫 channel），
-// 于是 RunOnce 恒在检测这一步拿到空集合 ⇒ 到期 pending 行一条都不投，且只在日志里留一行 Warn。
 func TestOfflineReplayService_RunOnce_ActuallyReplays(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{}, &model.BridgeAccount{})
-	setupBridgeWhitelistForTest(t, "douyin")
-	ingress := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
-	prev := GlobalInboxIngressService()
-	SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { SetGlobalInboxIngressService(prev) })
-	svc := NewBridgeOfflineReplayService().WithDB(db)
-	ctx := localBridgeSubmitContext(t, tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID), "douyin", "acc_run", "text")
-	// 本用例只钉检测腿（R14）：补投门显式全放行，免得探针默认值变化把它变成门的用例。
+	svc, db := setupOfflineReplaySvc(t)
+	ctx, original, task := seedOfflineAIReplay(t, db, "conv_run", "回扫应交接的合成回复")
 	useOnlineProbe(t, func(context.Context, string, string) bool { return true })
 
 	now := time.Now()
 	stale := now.Add(-time.Hour)
-	seedSvcBridgeAccount(t, db, "douyin", "acc_run", "online", &now)
+	seedSvcBridgeAccount(t, db, task.Platform, task.AccountID, "online", &now)
 	seedSvcBridgeAccount(t, db, "douyin", "acc_backlog", "offline", &stale)
-	id := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc_run", ConversationID: "conv_run",
-		Content: "回扫整腿应投递的历史回复", Kind: model.DelayedKindQuietHours,
-	})
 
 	stats := svc.RunOnce(ctx)
 	if stats.ScannedChannels != 2 {
@@ -274,12 +375,13 @@ func TestOfflineReplayService_RunOnce_ActuallyReplays(t *testing.T) {
 	if stats.ReplayedMessages != 1 {
 		t.Fatalf("RunOnce 应重放 1 条, got %d", stats.ReplayedMessages)
 	}
-	if got := readDelayed(t, db, id); got.Status != model.DelayedStatusSent {
+	if got := readDelayed(t, db, task.ID); got.Status != model.DelayedStatusSent {
 		t.Errorf("重放后 status=%q want %q", got.Status, model.DelayedStatusSent)
 	}
 	if n := len(hubOutbound(t, db, "conv_run")); n != 1 {
 		t.Errorf("出站管道应收到 1 条, got %d", n)
 	}
+	assertDelayedBridgeClaim(t, db, ctx, original, true)
 }
 
 // TestOfflineReplayService_DetectPartitionsByReachability 在线/离线两侧必须互斥且各归其位：

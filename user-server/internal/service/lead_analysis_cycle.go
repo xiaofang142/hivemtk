@@ -199,7 +199,10 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if err != nil {
 		return err
 	}
-	if judgement == nil || judgement.Degraded || !jctx.EvidenceComplete() || (judgement.ReactOutcome != nil && judgement.ReactOutcome.Degraded) || judgement.IntentScore < 0 || judgement.IntentScore > 100 {
+	if leadVerdictUnavailable(judgement) {
+		return errLeadAnalysisUpstreamRetryable
+	}
+	if !jctx.EvidenceComplete() || judgement.IntentScore < 0 || judgement.IntentScore > 100 {
 		return fmt.Errorf("lead judgement is incomplete or invalid")
 	}
 	select {
@@ -272,19 +275,11 @@ func (s *Service) applyLeadCycleResult(ctx context.Context, identity repository.
 	if !result.Judgement.IsLead {
 		return nil
 	}
-	if leadCycleSubject(result) == nil {
+	if !leadSideEffectsEligible(result.Judgement) || leadCycleSubject(result) == nil {
 		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "subject_review", func(context.Context) error { return nil }); err != nil {
 			return err
 		}
 		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"subject_review"})
-	}
-	if !leadSideEffectsEligible(result.Judgement) {
-		if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive_candidate", func(effectCtx context.Context) error {
-			return s.archiveLeadCycle(effectCtx, identity, result)
-		}); err != nil {
-			return err
-		}
-		return s.cycleRepo.FinishEffects(ctx, identity, cycleID, []string{"archive_candidate"})
 	}
 	if err := s.cycleRepo.ApplyEffect(ctx, identity, cycleID, "archive", func(effectCtx context.Context) error {
 		return s.archiveLeadCycle(effectCtx, identity, result)

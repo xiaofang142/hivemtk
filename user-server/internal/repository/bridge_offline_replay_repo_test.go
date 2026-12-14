@@ -10,14 +10,40 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
 
 func setupOfflineReplayTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return testutil.NewTestDB(t, &model.DelayedOutboundReply{})
+	return testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageBatch{}, &model.ReplyMessageReceipt{})
+}
+
+func seedOfflineSendRetry(t *testing.T, database *gorm.DB, accountID, conversationID string, attempts int) uint {
+	t.Helper()
+	database = database.WithContext(tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID))
+	original := &model.MessageHub{
+		TenantID: tenant.DefaultTenantID, Platform: "tg", AccountID: accountID, ConversationID: conversationID,
+		Direction: "outbound", Status: "pending", MsgType: "text", MsgID: "retry-" + conversationID,
+		ReceiverID: "sender-" + conversationID, Content: "合成待重试回复", CreatedAt: time.Now().Add(-30 * time.Second),
+	}
+	outboundfixture.HumanReply(t, database, original)
+	if err := database.Create(original).Error; err != nil {
+		t.Fatal(err)
+	}
+	retry := &model.DelayedOutboundReply{
+		TenantID: original.TenantID, Platform: original.Platform, AccountID: accountID, ConversationID: conversationID,
+		SenderID: original.ReceiverID, Origin: "human", CorrelationID: original.Extra["correlation_id"].(string),
+		HubExtra: original.Extra, Content: original.Content, Kind: model.DelayedKindSendRetry,
+		CreatedAt: original.CreatedAt, SendAt: time.Now().Add(-time.Second), Status: model.DelayedStatusPending, Attempts: attempts,
+	}
+	if err := database.Create(retry).Error; err != nil {
+		t.Fatal(err)
+	}
+	return retry.ID
 }
 
 // seedPendingDelayedAt 造一条指定到期时间的 pending 延迟出站，返回其 ID。
@@ -233,10 +259,9 @@ func TestOfflineReplayOnlyPicksDueRows(t *testing.T) {
 func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
-	ctx := context.Background()
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 
-	// 1) 重放成功：收口到 sent，且不再被 pending 查询取到
-	okID := seedPendingDelayed(t, database, "acc-ok", "conv-ok")
+	okID := seedOfflineSendRetry(t, database, "acc-ok", "conv-ok", 0)
 	okClaim, err := repo.ClaimDelayedOutboundForReplay(ctx, okID, "tg", "acc-ok")
 	if err != nil || okClaim == nil {
 		t.Fatalf("成功回写前必须取得当前租约: %v", err)
@@ -248,8 +273,7 @@ func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 		t.Errorf("重放成功后 status=%q want %q", st, model.DelayedStatusSent)
 	}
 
-	// 2) 重放失败：回到 pending 并累计 attempts、留下失败原因，交给主链路按上限收敛
-	badID := seedPendingDelayed(t, database, "acc-bad", "conv-bad")
+	badID := seedOfflineSendRetry(t, database, "acc-bad", "conv-bad", 0)
 	badClaim, err := repo.ClaimDelayedOutboundForReplay(ctx, badID, "tg", "acc-bad")
 	if err != nil || badClaim == nil {
 		t.Fatalf("失败改排前必须取得当前租约: %v", err)
@@ -273,8 +297,25 @@ func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Errorf("失败行应仍在待发队列, got %d 条 err=%v", len(rows), err)
 	}
-	if _, err := repo.ListPendingDelayedOutbound(ctx, "tg", "acc-ok", 10); err != nil {
-		t.Errorf("已成功渠道查询失败: %v", err)
+	if sent, err := repo.ListPendingDelayedOutbound(ctx, "tg", "acc-ok", 10); err != nil || len(sent) != 0 {
+		t.Errorf("已成功消息仍可重试: rows=%d err=%v", len(sent), err)
+	}
+}
+
+func TestOfflineReplayRejectsAlreadyDeliveredOriginal(t *testing.T) {
+	database := setupOfflineReplayTestDB(t)
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	id := seedOfflineSendRetry(t, database, "acc-sent", "conv-sent", 1)
+	updated := database.WithContext(ctx).Model(&model.MessageHub{}).Where("account_id = ? AND direction = 'outbound'", "acc-sent").Update("status", "delivered")
+	if updated.Error != nil || updated.RowsAffected != 1 {
+		t.Fatalf("更新原出站行失败：rows=%d err=%v", updated.RowsAffected, updated.Error)
+	}
+	claim, err := NewBridgeOfflineReplayRepositoryWithDB(database).ClaimDelayedOutboundForReplay(ctx, id, "tg", "acc-sent")
+	if err != nil || claim != nil {
+		t.Fatalf("已送达原消息不得再次认领：claim=%v err=%v", claim, err)
+	}
+	if status, attempts := readDelayedStatus(t, database, id); status != model.DelayedStatusPending || attempts != 1 {
+		t.Fatalf("拒绝认领后任务被修改：%s/%d", status, attempts)
 	}
 }
 
@@ -284,9 +325,9 @@ func TestOfflineReplayStatusWritesLandOnTable(t *testing.T) {
 func TestOfflineReplayClaimPreventsDoubleSend(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
-	ctx := context.Background()
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 
-	id := seedPendingDelayed(t, database, "acc-claim", "conv-claim")
+	id := seedOfflineSendRetry(t, database, "acc-claim", "conv-claim", 0)
 	first, err := repo.ClaimDelayedOutboundForReplay(ctx, id, "tg", "acc-claim")
 	if err != nil || first == nil {
 		t.Fatalf("首次抢占应成功: won=%v err=%v", first, err)
@@ -308,9 +349,9 @@ func TestOfflineReplayClaimPreventsDoubleSend(t *testing.T) {
 func TestOfflineReplayAbandonConverges(t *testing.T) {
 	database := setupOfflineReplayTestDB(t)
 	repo := NewBridgeOfflineReplayRepositoryWithDB(database)
-	ctx := context.Background()
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 
-	id := seedPendingDelayedAt(t, database, "acc-ex", "conv-ex", time.Now().Add(-time.Hour), 3)
+	id := seedOfflineSendRetry(t, database, "acc-ex", "conv-ex", 3)
 	claim, err := repo.ClaimDelayedOutboundForReplay(ctx, id, "tg", "acc-ex")
 	if err != nil || claim == nil {
 		t.Fatalf("终态收口前必须取得当前租约: %v", err)

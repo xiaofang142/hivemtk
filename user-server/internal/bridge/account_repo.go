@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/service"
 )
 
@@ -188,6 +190,25 @@ func (r *BridgeAccountRepository) SetOffline(ctx context.Context, channel, accou
 	return r.db.WithContext(dbCtx).Model(&model.BridgeAccount{}).
 		Where("channel = ? AND account_id = ?", channel, accountID).
 		Updates(map[string]any{"status": "offline", "last_sync_at": now}).Error
+}
+
+func (r *BridgeAccountRepository) MarkVerifiedAccountOnline(ctx context.Context, channel, accountID string) error {
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || channel == "" || accountID == "" {
+		return ErrBridgeTenantUnresolved
+	}
+	now := time.Now()
+	account := model.BridgeAccount{
+		TenantID: tenantID, Channel: channel, AccountID: accountID, Status: "online", LastSyncAt: &now,
+	}
+	return r.db.WithContext(tenant.OnlyTenant(ctx, tenantID)).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "channel"}, {Name: "account_id"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"status":       "online",
+			"last_sync_at": gorm.Expr("GREATEST(bridge_accounts.last_sync_at, EXCLUDED.last_sync_at)"),
+			"updated_at":   gorm.Expr("GREATEST(bridge_accounts.updated_at, EXCLUDED.updated_at)"),
+		}),
+	}).Create(&account).Error
 }
 
 func (r *BridgeAccountRepository) TouchLastSync(ctx context.Context, channel, accountID string) error {
