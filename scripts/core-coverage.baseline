@@ -8,19 +8,25 @@
 # 刷新：python3 scripts/check-core-coverage.py --profile user-server/coverage/go-cover.out --refresh
 #
 # ─────────────────────────────────────────────────────────────────────
+hivemtk-user/internal/aiagent/agent/delivery | 100
 hivemtk-user/internal/aiagent/agent/lifecycle | 92
 hivemtk-user/internal/aiagent/agent/portcontract | 25
 hivemtk-user/internal/aiagent/agent/runtime | 57
+hivemtk-user/internal/aiagent/agent/toolidentity | 100
 hivemtk-user/internal/aiagent/agent/tooluse | 56
+hivemtk-user/internal/aiagent/context | 91
 hivemtk-user/internal/aiagent/embedding | 95
 hivemtk-user/internal/aiagent/eval | 93
 hivemtk-user/internal/aiagent/knowledge/controller | 22
+hivemtk-user/internal/aiagent/knowledge/kbcrawler | 85
+hivemtk-user/internal/aiagent/knowledge/kbsearch | 100
 hivemtk-user/internal/aiagent/knowledge/model | 0
 hivemtk-user/internal/aiagent/knowledge/repository | 27
 hivemtk-user/internal/aiagent/knowledge/service | 20
 hivemtk-user/internal/aiagent/llm | 64
 hivemtk-user/internal/aiagent/llm/selfconsistency | 98
 hivemtk-user/internal/aiagent/mcp | 92
+hivemtk-user/internal/aiagent/providerpool | 47
 hivemtk-user/internal/aiagent/rag/cache | 66
 hivemtk-user/internal/aiagent/rag/core | 77
 hivemtk-user/internal/aiagent/rag/customer_service | 37
@@ -41,14 +47,23 @@ hivemtk-user/internal/browser_automation/repository | 78
 hivemtk-user/internal/browser_automation/service | 70
 hivemtk-user/internal/controller | 25
 hivemtk-user/internal/model | 40
+hivemtk-user/internal/reach/card | 82
 hivemtk-user/internal/reach/card/template | 41
 hivemtk-user/internal/repository | 38
 hivemtk-user/internal/service | 59
+hivemtk-user/internal/service/approval | 67
+hivemtk-user/internal/service/audience | 83
+hivemtk-user/internal/service/cards | 56
 hivemtk-user/internal/service/churn | 85
 hivemtk-user/internal/service/confidence | 89
+hivemtk-user/internal/service/dnc | 40
+hivemtk-user/internal/service/email | 55
 hivemtk-user/internal/service/feedback_loop | 80
 hivemtk-user/internal/service/humanize | 94
 hivemtk-user/internal/service/humanize/ai | 92
 hivemtk-user/internal/service/humanize/behavioral | 95
+hivemtk-user/internal/service/reflux | 66
+hivemtk-user/internal/service/sms | 83
+hivemtk-user/internal/service/sop | 58
 hivemtk-user/internal/service/trace_learning | 30
 hivemtk-user/internal/service/translation | 32
