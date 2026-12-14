@@ -10,6 +10,7 @@
     { "namespace": "sessionPage", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "serviceTools", "locales": ["en", "zh"] },
     { "namespace": "dialogueMemoryPage", "locales": ["en", "zh"] },
+    { "namespace": "douyinStats", "locales": ["en", "zh"] },
     { "namespace": "workflowNavigation", "locales": ["en", "zh"] },
     { "namespace": "navigationContent", "locales": ["en", "zh"], "root": true },
     { "namespace": "crawlerSource", "locales": ["en", "zh"] },
