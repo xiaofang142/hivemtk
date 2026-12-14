@@ -102,7 +102,9 @@
             ref="canvasBodyRef"
             class="canvas-body"
             @pointermove="onPointerMove"
-            @pointerup="onPointerUp"
+            @pointerup="onPointerEnd"
+            @pointercancel="onPointerEnd"
+            @lostpointercapture="onPointerEnd"
           >
             <svg class="edge-svg">
               <defs>
@@ -130,10 +132,10 @@
                 role="button"
                 tabindex="0"
                 aria-label="删除连线"
-                @click="removeEdge(idx)"
-                @keydown.enter.prevent="removeEdge(idx)"
-                @keydown.space.prevent="removeEdge(idx)"
-                @dblclick.stop="editEdgeLabel(idx)"
+                @click="scheduleEdgeRemoval(edges[idx])"
+                @keydown.enter.prevent="removeEdge(edges[idx])"
+                @keydown.space.prevent="removeEdge(edges[idx])"
+                @dblclick.stop="editEdgeLabel(edges[idx])"
               />
               <text
                 v-for="(edge, idx) in edgePaths"
@@ -154,6 +156,7 @@
               v-for="(node, idx) in nodes"
               :key="node.id"
               class="node-box"
+              :data-node-index="idx"
               role="button"
               tabindex="0"
               :style="{ left: node.x + 'px', top: node.y + 'px' }"
@@ -162,8 +165,6 @@
               @keydown.enter.prevent="selectedNodeIdx = idx"
               @keydown.space.prevent="selectedNodeIdx = idx"
               @pointerdown.stop="onPointerDown(idx, $event)"
-              @pointerenter="onNodeEnter(idx)"
-              @pointerleave="onNodeLeave(idx)"
             >
               <div class="node-type-tag">
                 {{ nodeTypeLabel(node.type) }}
@@ -308,8 +309,7 @@ const linking = reactive({
   sourceId: '',
   pointerId: -1,
   curX: 0,
-  curY: 0,
-  hoverTargetIdx: -1
+  curY: 0
 });
 
 const nodes = computed({
@@ -346,7 +346,7 @@ const edgePaths = computed(() => {
 
 const onPointerDown = (idx, ev) => {
   const node = definition.nodes[idx]
-  if (!node) return
+  if (!node || dragging.active || linking.active) return
   dragging.active = true
   dragging.idx = idx
   dragging.pointerId = ev.pointerId
@@ -359,7 +359,7 @@ const onPointerDown = (idx, ev) => {
 };
 
 const onPointerMove = (ev) => {
-  if (dragging.active && dragging.idx >= 0) {
+  if (dragging.active && dragging.pointerId === ev.pointerId) {
     const node = definition.nodes[dragging.idx]
     if (!node) { dragging.active = false; dragging.idx = -1; return }
     const canvasRect = canvasBodyRef.value?.getBoundingClientRect()
@@ -372,7 +372,7 @@ const onPointerMove = (ev) => {
     node.y = Math.round(y)
     return
   }
-  if (linking.active) {
+  if (linking.active && linking.pointerId === ev.pointerId) {
     const canvasRect = canvasBodyRef.value?.getBoundingClientRect()
     if (!canvasRect) return
     linking.curX = ev.clientX - canvasRect.left
@@ -380,47 +380,50 @@ const onPointerMove = (ev) => {
   }
 }
 
-const onPointerUp = (ev) => {
-  if (dragging.active) {
-    try { ev.target?.releasePointerCapture?.(dragging.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+const completeLink = (ev) => {
+  const targetBox = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.node-box')
+  if (!targetBox || targetBox.parentElement !== canvasBodyRef.value) return
+  const targetIdx = Number(targetBox.dataset.nodeIndex)
+  const targetId = definition.nodes[targetIdx]?.id
+  const sourceId = linking.sourceId
+  if (!sourceId || !targetId || sourceId === targetId) return
+  if (definition.nodes[linking.sourceIdx]?.id !== sourceId) return
+  if (isLinkedFromSource(targetIdx)) {
+    ElMessage.warning('已存在相同连线')
+    return
+  }
+  definition.edges.push({ source: sourceId, target: targetId, label: '' })
+  ElMessage.success('已添加连线')
+}
+
+const onPointerEnd = (ev) => {
+  if (dragging.active && dragging.pointerId === ev.pointerId) {
     dragging.active = false
     dragging.idx = -1
+    dragging.pointerId = -1
   }
-  if (linking.active) {
-    try { ev.target?.releasePointerCapture?.(linking.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
-    const targetIdx = linking.hoverTargetIdx;
-    if (targetIdx >= 0 && targetIdx !== linking.sourceIdx) {
-      const sourceId = linking.sourceId
-      const targetNode = definition.nodes[targetIdx]
-      const targetId = targetNode?.id
-      if (sourceId && targetId && sourceId !== targetId) {
-        const exists = definition.edges.some(e =>
-          (e.source || e.from) === sourceId && (e.target || e.to) === targetId
-        );
-        if (exists) {
-          ElMessage.warning('已存在相同连线')
-        } else {
-          definition.edges.push({ source: sourceId, target: targetId, label: '' })
-          ElMessage.success('已添加连线')
-        }
-      }
-    }
+  if (linking.active && linking.pointerId === ev.pointerId) {
+    if (ev.type === 'pointerup') completeLink(ev)
     linking.active = false
     linking.sourceIdx = -1
     linking.sourceId = ''
-    linking.hoverTargetIdx = -1
     linking.pointerId = -1
   }
 }
 
+const EDGE_DOUBLE_CLICK_MS = 500
+const edgeRemovalTimers = new Map()
+
 onBeforeUnmount(() => {
   dragging.active = false
   linking.active = false
+  for (const timer of edgeRemovalTimers.values()) clearTimeout(timer)
+  edgeRemovalTimers.clear()
 })
 
 const onLinkStart = (idx, ev) => {
   const node = definition.nodes[idx]
-  if (!node) return
+  if (!node || dragging.active || linking.active) return
   linking.active = true
   linking.sourceIdx = idx
   linking.sourceId = node.id
@@ -430,13 +433,6 @@ const onLinkStart = (idx, ev) => {
   linking.curY = ev.clientY - (canvasRect?.top || 0)
   try { ev.target.setPointerCapture?.(ev.pointerId) } catch { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
 };
-
-const onNodeEnter = (idx) => {
-  if (linking.active) linking.hoverTargetIdx = idx
-}
-const onNodeLeave = (idx) => {
-  if (linking.active && linking.hoverTargetIdx === idx) linking.hoverTargetIdx = -1
-}
 
 const isLinkedFromSource = (idx) => {
   if (!linking.active) return false
@@ -461,9 +457,19 @@ const tempEdgePath = computed(() => {
   return `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ty}, ${tx} ${ty}`
 });
 
-const editEdgeLabel = async (idx) => {
-  const edge = definition.edges[idx]
+const cancelEdgeRemoval = (edge) => {
+  clearTimeout(edgeRemovalTimers.get(edge))
+  edgeRemovalTimers.delete(edge)
+}
+
+const scheduleEdgeRemoval = (edge) => {
+  cancelEdgeRemoval(edge)
+  edgeRemovalTimers.set(edge, setTimeout(() => removeEdge(edge), EDGE_DOUBLE_CLICK_MS))
+}
+
+const editEdgeLabel = async (edge) => {
   if (!edge) return
+  cancelEdgeRemoval(edge)
   try {
     const { value } = await ElMessageBox.prompt('请输入连线标签（可选，用于条件分支）', '连线标签', {
       inputPlaceholder: '留空表示默认分支',
@@ -498,8 +504,10 @@ const removeNode = (idx) => {
   if (selectedNodeIdx.value >= definition.nodes.length) selectedNodeIdx.value = definition.nodes.length - 1
 }
 
-const removeEdge = (idx) => {
-  definition.edges.splice(idx, 1)
+const removeEdge = (edge) => {
+  cancelEdgeRemoval(edge)
+  const idx = definition.edges.indexOf(edge)
+  if (idx >= 0) definition.edges.splice(idx, 1)
 }
 
 const clearAll = async () => {
