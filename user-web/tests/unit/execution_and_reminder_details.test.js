@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import Execution from '@/views/workflowOrchestrator/Execution.vue'
 import Today from '@/views/followups/Today.vue'
+import { markUserReported } from '@/utils/errorReporting'
 
 const executions = vi.hoisted(() => ({ getExecution: vi.fn(), getNodeExecutions: vi.fn(), stopExecution: vi.fn() }))
 const reminders = vi.hoisted(() => ({ today: vi.fn(), pending: vi.fn(), overdue: vi.fn(), cancel: vi.fn(), complete: vi.fn() }))
@@ -115,4 +116,18 @@ it('原提醒的取消确认不能提交到切换后的登录人', async () => {
   confirmation.resolve('confirm')
   await flushPromises()
   expect(reminders.cancel).not.toHaveBeenCalled()
+})
+
+it('取消碰到已处理的提醒时刷新三区，避免重复报错', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValueOnce('confirm')
+  reminders.cancel.mockRejectedValueOnce(markUserReported({ status: 409, message: '已处理' }))
+  const page = await render(Today)
+  reminders.pending.mockResolvedValueOnce({ list: [] })
+  reminders.today.mockResolvedValueOnce({ list: [] })
+  reminders.overdue.mockResolvedValueOnce({ list: [] })
+  await page.get('.fu-actions button:last-child').trigger('click')
+  await flushPromises()
+  expect(reminders.cancel).toHaveBeenCalledWith('18')
+  expect(ElMessage.error).not.toHaveBeenCalled()
+  expect(page.text()).not.toContain('回访')
 })

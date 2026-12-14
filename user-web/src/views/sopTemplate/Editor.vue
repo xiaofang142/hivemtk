@@ -21,7 +21,10 @@
           </p>
         </div>
         <div class="header-actions">
-          <el-button @click="goBack">
+          <el-button
+            :disabled="saving"
+            @click="goBack"
+          >
             返回列表
           </el-button>
         </div>
@@ -29,10 +32,9 @@
     </el-card>
 
     <el-form
-      ref="formRef"
       v-loading="pageLoading"
+      :disabled="pageLoading || saving || loadFailed"
       :model="form"
-      :rules="rules"
       label-width="120px"
     >
       <el-card
@@ -49,7 +51,8 @@
           <el-col :span="12">
             <el-form-item
               label="模板名称"
-              prop="name"
+              required
+              :error="errors.name"
             >
               <el-input
                 v-model="form.name"
@@ -60,7 +63,8 @@
           <el-col :span="12">
             <el-form-item
               label="意图"
-              prop="intent"
+              required
+              :error="errors.intent"
             >
               <el-select
                 v-model="form.intent"
@@ -82,7 +86,8 @@
           <el-col :span="12">
             <el-form-item
               label="阶段"
-              prop="stage"
+              required
+              :error="errors.stage"
             >
               <el-select
                 v-model="form.stage"
@@ -101,7 +106,8 @@
           <el-col :span="12">
             <el-form-item
               label="智能体"
-              prop="agent_id"
+              required
+              :error="errors.agent_id"
             >
               <el-select
                 v-model="form.agent_id"
@@ -123,7 +129,11 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="优先级">
+            <el-form-item
+              label="优先级"
+              required
+              :error="errors.priority"
+            >
               <el-input-number
                 v-model="form.priority"
                 :min="-100"
@@ -152,7 +162,8 @@
         </template>
         <el-form-item
           label="模板文本"
-          prop="template"
+          required
+          :error="errors.template"
         >
           <el-input
             v-model="form.template"
@@ -164,7 +175,10 @@
             变量使用 <code v-pre>{{.var_name}}</code> 格式；保存后会在 Layer1 命中时用真实变量替换
           </div>
         </el-form-item>
-        <el-form-item label="变量元数据">
+        <el-form-item
+          label="变量元数据"
+          :error="errors.vars"
+        >
           <el-input
             v-model="form.vars"
             type="textarea"
@@ -259,7 +273,7 @@
 
 <script setup>
 import i18n from '@/i18n'
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Tickets, Document, Setting, Check } from '@element-plus/icons-vue'
@@ -272,8 +286,10 @@ const t = i18n.global.t
 const route = useRoute()
 const router = useRouter()
 
-const formRef = ref();
+const submitted = ref(false)
 const pageLoading = ref(false)
+const loadFailed = ref(false)
+let editorVersion = 0
 const saving = ref(false)
 const templateId = computed(() => route.params.id)
 const isEdit = computed(() => !!templateId.value)
@@ -306,112 +322,106 @@ const form = reactive(getDefaultForm())
 
 const agentOptions = ref([])
 
-const loadAgentOptions = async () => {
+const loadAgentOptions = async (version) => {
   try {
     const res = await listEnabledAgents()
+    if (version !== editorVersion) return
     const list = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
     agentOptions.value = list
-    if (!form.agent_id && list.length) {
+    if (!isEdit.value && !form.agent_id && list.length) {
       form.agent_id = list[0].id
     }
   } catch (e) {
-    console.warn('加载智能体列表失败', e)
+    if (version === editorVersion && !isUserReportedError(e)) ElMessage.error('加载智能体列表失败')
   }
 }
 
-const rules = {
-  name: [
-    { required: true, message: t('请输入模板名称'), trigger: 'blur' }
-  ],
-  intent: [
-    { required: true, message: t('请输入关联意图'), trigger: 'change' }
-  ],
-  agent_id: [
-    { required: true, message: '请选择智能体', trigger: 'change' }
-  ],
-  stage: [
-    { required: true, message: t('请选择 SOP 阶段'), trigger: 'change' }
-  ],
-  template: [
-    { required: true, message: t('请输入模板内容'), trigger: 'blur' }
-  ]
-};
-
-const varsList = computed(() => {
-  if (!form.vars) return []
+const variableMetadata = computed(() => {
+  if (!form.vars?.trim()) return {}
   try {
-    const obj = JSON.parse(form.vars)
-    return Object.keys(obj).map((k) => ({
-      key: k,
-      desc: obj[k]?.desc || '',
-      example: obj[k]?.example || ''
-    }))
-  } catch  {
-    return []
+    const parsed = JSON.parse(form.vars)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
   }
-});
+})
 
-const loadDetail = async () => {
-  if (!isEdit.value) return
-  pageLoading.value = true
+const errors = computed(() => {
+  const invalid = {}
+  if (!submitted.value) return invalid
+  if (!form.name.trim()) invalid.name = t('请输入模板名称')
+  if (!form.intent?.trim()) invalid.intent = t('请输入关联意图')
+  if (!form.agent_id) invalid.agent_id = '请选择智能体'
+  if (!form.stage) invalid.stage = t('请选择 SOP 阶段')
+  if (!form.template.trim()) invalid.template = t('请输入模板内容')
+  if (!Number.isInteger(form.priority) || Math.abs(form.priority) > 100) invalid.priority = '请输入 -100 到 100 之间的整数'
+  if (!variableMetadata.value) invalid.vars = '变量元数据必须是 JSON 对象'
+  return invalid
+})
+
+const varsList = computed(() => Object.entries(variableMetadata.value || {}).map(([key, entry]) => ({
+  key,
+  desc: entry?.desc || '',
+  example: entry?.example || ''
+})))
+
+const loadDetail = async (id) => {
+  const version = ++editorVersion
+  Object.assign(form, getDefaultForm())
+  submitted.value = false
+  agentOptions.value = []
+  saving.value = false
+  loadFailed.value = false
+  pageLoading.value = !!id
+  loadAgentOptions(version)
+  if (!id) return
   try {
-    const res = await sopTemplateApi.get(templateId.value)
-    if (res) {
-      Object.assign(form, getDefaultForm(), res)
-      form.enabled = res.enabled !== false
+    const detail = await sopTemplateApi.get(id)
+    if (version !== editorVersion) return
+    if (!detail || String(detail.id) !== String(id)) throw new Error('未找到对应模板')
+    for (const key of Object.keys(form)) {
+      if (detail[key] != null) form[key] = detail[key]
     }
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('加载 SOP 模板详情失败：' + (e.message || '未知错误'))
+    if (version !== editorVersion) return
+    loadFailed.value = true
+    if (!isUserReportedError(e)) ElMessage.error('加载 SOP 模板详情失败：' + (e?.message || '未知错误'))
     goBack()
   } finally {
-    pageLoading.value = false
+    if (version === editorVersion) pageLoading.value = false
   }
 };
 
 const onSave = async () => {
-  if (!formRef.value) return
-  await formRef.value.validate(async (valid) => {
-    if (!valid) {
-      ElMessage.warning(t('请完善必填项后再提交'))
-      return
-    }
-    saving.value = true
-    try {
-      const data = {
-        name: form.name,
-        agent_id: form.agent_id,
-        intent: form.intent,
-        stage: form.stage,
-        template: form.template,
-        vars: form.vars || '',
-        priority: form.priority || 0,
-        confidence: form.confidence || 0,
-        enabled: form.enabled
-      }
-      if (isEdit.value) {
-        await sopTemplateApi.update(templateId.value, data)
-        ElMessage.success(t('模板更新成功'))
-      } else {
-        await sopTemplateApi.create(data)
-        ElMessage.success(t('模板创建成功'))
-      }
-      goBack()
-    } catch (e) {
-      if (!isUserReportedError(e)) ElMessage.error('保存失败：' + (e.message || '未知错误'))
-    } finally {
-      saving.value = false
-    }
-  })
+  if (saving.value || pageLoading.value || loadFailed.value) return
+  submitted.value = true
+  if (Object.keys(errors.value).length) {
+    ElMessage.warning(t('请完善必填项后再提交'))
+    return
+  }
+  const version = editorVersion
+  const id = templateId.value
+  saving.value = true
+  try {
+    const payload = { ...form, name: form.name.trim(), intent: form.intent.trim(), vars: form.vars.trim() }
+    if (id) await sopTemplateApi.update(id, payload)
+    else await sopTemplateApi.create(payload)
+    if (version !== editorVersion) return
+    ElMessage.success(id ? t('模板更新成功') : t('模板创建成功'))
+    goBack()
+  } catch (e) {
+    if (version === editorVersion && !isUserReportedError(e)) ElMessage.error('保存失败：' + (e?.message || '未知错误'))
+  } finally {
+    if (version === editorVersion) saving.value = false
+  }
 };
 
 const goBack = () => {
   router.push('/sop-template/list')
 }
 
-onMounted(() => {
-  loadAgentOptions()
-  loadDetail()
-})
+watch(templateId, loadDetail, { immediate: true })
+onBeforeUnmount(() => { editorVersion++ })
 </script>
 
 <style scoped>

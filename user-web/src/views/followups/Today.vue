@@ -332,6 +332,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, WarningFilled, Calendar, List } from '@element-plus/icons-vue'
 import { followupApi } from '@/api/followup.js'
 import { useUserStore } from '@/stores/user'
+import { isUserReportedError } from '@/utils/errorReporting'
 
 const route = useRoute()
 const userStore = useUserStore()
@@ -455,7 +456,7 @@ const openComplete = (r) => {
 
 const handleActionFailure = async (err) => {
   const status = err?.status ?? err?.response?.status
-  if (!err?.__reported) ElMessage.error(describeError(err).text)
+  if (!isUserReportedError(err)) ElMessage.error(describeError(err).text)
   if (status === 404 || status === 409) await reload()
 }
 
