@@ -13,7 +13,7 @@
       </div>
     </div>
 
-    
+
     <div class="search-form">
       <el-form
         :inline="true"
@@ -66,7 +66,7 @@
       </el-form>
     </div>
 
-    
+
     <PageState
       v-if="error"
       state="error"
@@ -158,7 +158,7 @@
           <el-button
             type="info"
             size="small"
-            @click="handleStats(scope.row)"
+            @click="statsDialog.open(scope.row.id)"
           >
             <el-icon><DataAnalysis /></el-icon>
             统计
@@ -185,7 +185,7 @@
       </template>
     </el-table>
 
-    
+
     <div class="pagination-container">
       <el-pagination
         v-model:current-page="pagination.page"
@@ -198,7 +198,7 @@
       />
     </div>
 
-    
+
     <el-dialog
       v-model="dialogVisible"
       :title="dialogTitle"
@@ -313,100 +313,8 @@
       </template>
     </el-dialog>
 
-    
-    <el-dialog
-      v-model="statsDialogVisible"
-      title="短链统计"
-      width="80%"
-      top="5vh"
-    >
-      <div
-        v-loading="statsLoading"
-        class="stats-content"
-      >
-        <div class="stats-summary">
-          <el-row :gutter="20">
-            <el-col :span="6">
-              <el-card class="stats-card">
-                <div class="stats-item">
-                  <div class="stats-value">
-                    {{ currentStats.total_clicks || 0 }}
-                  </div>
-                  <div class="stats-label">
-                    累计访问人数
-                  </div>
-                </div>
-              </el-card>
-            </el-col>
-            <el-col :span="6">
-              <el-card class="stats-card">
-                <div class="stats-item">
-                  <div class="stats-value">
-                    {{ currentStats.today_clicks || 0 }}
-                  </div>
-                  <div class="stats-label">
-                    今日访问人数
-                  </div>
-                </div>
-              </el-card>
-            </el-col>
-            <el-col :span="6">
-              <el-card class="stats-card">
-                <div class="stats-item">
-                  <div class="stats-value">
-                    {{ currentStats.yesterday_clicks || 0 }}
-                  </div>
-                  <div class="stats-label">
-                    昨日访问人数
-                  </div>
-                </div>
-              </el-card>
-            </el-col>
-            <el-col :span="6">
-              <el-card class="stats-card">
-                <div class="stats-item">
-                  <div class="stats-value">
-                    {{ currentStats.avg_daily_clicks || 0 }}
-                  </div>
-                  <div class="stats-label">
-                    日均访问人数
-                  </div>
-                </div>
-              </el-card>
-            </el-col>
-          </el-row>
-        </div>
+    <ShortLinkStatsDialog ref="statsDialog" />
 
-        <div class="stats-charts">
-          <el-row :gutter="20">
-            <el-col :span="16">
-              <el-card>
-                <div class="chart-title">
-                  七日访问趋势
-                </div>
-                <div
-                  ref="trendChartRef"
-                  class="chart-container"
-                />
-              </el-card>
-            </el-col>
-            <el-col :span="8">
-              <el-card>
-                <div class="chart-title">
-                  设备类型分布
-                </div>
-                <div
-                  ref="deviceChartRef"
-                  class="chart-container"
-                />
-              </el-card>
-            </el-col>
-          </el-row>
-        </div>
-      </div>
-    </el-dialog>
-
-    
     <el-dialog
       v-model="shareDialogVisible"
       title="分享短链"
@@ -453,36 +361,28 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, RefreshRight, DataAnalysis, Share } from '@element-plus/icons-vue'
 import { shortLinkApi } from '@/api/shortLink'
 import PageState from '@/components/PageState.vue'
-import * as _echarts from 'echarts'
-import { safeInit } from '@/utils/echarts'
+import ShortLinkStatsDialog from './ShortLinkStatsDialog.vue'
 import { copyToClipboard as writeClipboard } from '@/utils/clipboard.js'
 import { fmtTime } from '@/utils/time'
 
 const loading = ref(false);
 const error = ref('')
 const generating = ref(false)
-const statsLoading = ref(false)
 const shareLoading = ref(false)
 const shortLinkList = ref([])
 const dialogVisible = ref(false)
-const statsDialogVisible = ref(false)
 const shareDialogVisible = ref(false)
 const submitting = ref(false)
 const isEdit = ref(false)
 const formRef = ref(null)
-const currentStats = ref({})
 const shareData = ref({})
 
-const trendChartRef = ref(null);
-const deviceChartRef = ref(null)
-
-let trendChart = null;
-let deviceChart = null
+const statsDialog = ref(null)
 
 const searchForm = reactive({
   short_code: '',
@@ -643,7 +543,7 @@ const generateShortCode = async () => {
 
 const handleSubmit = async () => {
   if (!formRef.value) return
-  
+
   await formRef.value.validate(async (valid) => {
     if (valid) {
       submitting.value = true
@@ -686,37 +586,10 @@ const resetForm = () => {
   }
 }
 
-const handleStats = async (row) => {
-  statsDialogVisible.value = true
-  statsLoading.value = true
-  
-  try {
-    const endDate = new Date();
-    const startDate = new Date()
-    startDate.setDate(endDate.getDate() - 6)
-    
-    const params = {
-      start_date: formatDate(startDate),
-      end_date: formatDate(endDate)
-    }
-    
-    const res = await shortLinkApi.getStats(row.id, params)
-    currentStats.value = res;
-
-    await nextTick();
-    initCharts(res)
-  } catch (error) {
-    ElMessage.error(i18n.global.t('获取统计数据失败'))
-    console.error(error)
-  } finally {
-    statsLoading.value = false
-  }
-}
-
 const handleShare = async (row) => {
   shareDialogVisible.value = true
   shareLoading.value = true
-  
+
   try {
     const res = await shortLinkApi.share(row.id)
     shareData.value = res;
@@ -736,195 +609,59 @@ const copyToClipboard = async (text) => {
     ElMessage.error(i18n.global.t('复制失败'))
   }
 }
-
-const formatDate = (date) => {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const initCharts = (data) => {
-  if (trendChart)
-    trendChart.dispose();
-  if (deviceChart) deviceChart.dispose()
-  
-  trendChart = safeInit(trendChartRef.value);
-  const trendOption = {
-    title: {
-      show: false
-    },
-    tooltip: {
-      trigger: 'axis'
-    },
-    legend: {
-      data: ['访问量']
-    },
-    grid: {
-      left: '3%',
-      right: '4%',
-      bottom: '3%',
-      containLabel: true
-    },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: data.daily_stats ? data.daily_stats.map(item => item.date) : []
-    },
-    yAxis: {
-      type: 'value'
-    },
-    series: [
-      {
-        name: '访问量',
-        type: 'line',
-        stack: 'Total',
-        smooth: true,
-        data: data.daily_stats ? data.daily_stats.map(item => item.count) : []
-      }
-    ]
-  }
-  trendChart.setOption(trendOption)
-  
-  deviceChart = safeInit(deviceChartRef.value);
-  const deviceOption = {
-    title: {
-      show: false
-    },
-    tooltip: {
-      trigger: 'item',
-      formatter: '{a} <br/>{b}: {c} ({d}%)'
-    },
-    legend: {
-      orient: 'vertical',
-      left: 10
-    },
-    series: [
-      {
-        name: '设备类型',
-        type: 'pie',
-        radius: ['50%', '70%'],
-        avoidLabelOverlap: false,
-        label: {
-          show: false,
-          position: 'center'
-        },
-        emphasis: {
-          label: {
-            show: true,
-            fontSize: '18',
-            fontWeight: 'bold'
-          }
-        },
-        labelLine: {
-          show: false
-        },
-        data: data.device_stats ? Object.keys(data.device_stats).map(key => ({
-          value: data.device_stats[key],
-          name: key
-        })) : []
-      }
-    ]
-  }
-  deviceChart.setOption(deviceOption)
-  
-  window.addEventListener('resize', () => {
-    trendChart.resize()
-    deviceChart.resize()
-  });
-}
 </script>
 
 <style lang="scss" scoped>
 .short-link-container {
   padding: 20px;
-  
+
   .page-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 20px;
-    
+
     h2 {
       margin: 0;
       font-size: 24px;
       color: #303133;
     }
-    
+
     .action-buttons {
       display: flex;
       gap: 10px;
     }
   }
-  
+
   .search-form {
     margin-bottom: 20px;
     padding: 15px;
     background-color: #f5f7fa;
     border-radius: 4px;
-    
+
     .search-form-content {
       margin: 0;
     }
   }
-  
+
   .pagination-container {
     margin-top: 20px;
     display: flex;
     justify-content: center;
   }
-  
-  .stats-content {
-    .stats-summary {
-      margin-bottom: 20px;
-      
-      .stats-card {
-        text-align: center;
-        
-        .stats-item {
-          padding: 10px 0;
-          
-          .stats-value {
-            font-size: 24px;
-            font-weight: bold;
-            color: #4F46E5;
-            margin-bottom: 5px;
-          }
-          
-          .stats-label {
-            font-size: 14px;
-            color: #909399;
-          }
-        }
-      }
-    }
-    
-    .stats-charts {
-      .chart-title {
-        font-size: 16px;
-        font-weight: bold;
-        margin-bottom: 10px;
-        text-align: center;
-      }
-      
-      .chart-container {
-        height: 300px;
-      }
-    }
-  }
-  
+
   .share-content {
     .qr-code-container {
       display: flex;
       justify-content: center;
       align-items: center;
       padding: 10px;
-      
+
       img {
         width: 200px;
         height: 200px;
       }
-      
+
       .qr-code-placeholder {
         width: 200px;
         height: 200px;

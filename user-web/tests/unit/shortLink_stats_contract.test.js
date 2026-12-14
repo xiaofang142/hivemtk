@@ -24,6 +24,7 @@ vi.mock('@/utils/echarts', () => ({
 }))
 
 import ShortLinkStats from '@/views/shortLink/Stats.vue'
+import ShortLinkList from '@/views/shortLink/List.vue'
 
 const statistics = {
   total_access: 14,
@@ -77,8 +78,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mountPage() {
-  wrapper = mount(ShortLinkStats, {
+async function mountPage(component) {
+  wrapper = mount(component, {
     attachTo: document.body,
     global: { plugins: [ElementPlus, i18n] }
   })
@@ -88,7 +89,7 @@ async function mountPage() {
 async function openStatistics(kind) {
   const button = kind === 'all'
     ? wrapper.get('.action-buttons button')
-    : wrapper.get('.el-table__body-wrapper button')
+    : wrapper.get(`.el-table__body-wrapper button.el-button--${kind === 'management' ? 'info' : 'primary'}`)
   await button.trigger('click')
   await settleBody()
   return document.body.querySelector('.el-dialog')
@@ -101,9 +102,11 @@ function summaryValues(dialog) {
   ]))
 }
 
-describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
+describe.each(['single', 'all', 'management'])('short-link %s statistics contract', kind => {
+  const mountStatistics = () => mountPage(kind === 'management' ? ShortLinkList : ShortLinkStats)
+
   it('renders supplied access counts and seven-calendar-day metrics without inventory claims', async () => {
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(summaryValues(dialog)).toEqual({
       近七日访问次数: '14',
@@ -118,7 +121,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
   })
 
   it('sends the Shanghai business-day window across the UTC date boundary', async () => {
-    await mountPage()
+    await mountStatistics()
     await openStatistics(kind)
     const endpoint = kind === 'all' ? '/api/shortlink/stats/all' : '/api/shortlink/41/stats'
     expect(http.get).toHaveBeenCalledWith(endpoint, {
@@ -127,7 +130,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
   })
 
   it('passes seven daily buckets to the trend chart', async () => {
-    await mountPage()
+    await mountStatistics()
     await openStatistics(kind)
     const trend = chartOptions.find(option => option.series[0].type === 'line')
     expect(trend.xAxis.data).toEqual(windowDates)
@@ -135,7 +138,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
   })
 
   it('maps DTO device counts into named pie slices', async () => {
-    await mountPage()
+    await mountStatistics()
     await openStatistics(kind)
     const devices = chartOptions.find(option => option.series[0].type === 'pie')
     expect(devices.series[0].data).toEqual([
@@ -151,7 +154,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
       today_access: 1,
       daily_stats: [{ date: '2026-12-12', count: 10 }, { date: '2026-12-13', count: 1 }]
     }
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(summaryValues(dialog)['昨日访问次数']).toBe('10')
     expect(summaryValues(dialog)['七日日均访问次数']).toBe('1.6')
@@ -159,7 +162,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
 
   it('renders a valid backend nil-slice response as zero access days and empty devices', async () => {
     response = { total_access: 0, today_access: 0, daily_stats: null, device_type_stats: null, short_link_stats: null }
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(Object.values(summaryValues(dialog))).toEqual(['0', '0', '0', '0'])
     const trend = chartOptions.find(option => option.series[0].type === 'line')
@@ -171,14 +174,14 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
 
   it.each([undefined, null, {}])('keeps unknown response %j unavailable instead of inventing zero access', async unknownResponse => {
     response = unknownResponse
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(Object.values(summaryValues(dialog))).toEqual(['--', '--', '--', '--'])
   })
 
   it('does not manufacture derived metrics when daily statistics are missing', async () => {
     response = { total_access: 14, today_access: 4, device_type_stats: statistics.device_type_stats }
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(Object.values(summaryValues(dialog))).toEqual(['14', '4', '--', '--'])
     const trend = chartOptions.find(option => option.series[0].type === 'line')
@@ -187,7 +190,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
 
   it('does not infer zero yesterday or average from daily rows inconsistent with the supplied total', async () => {
     response = { ...statistics, daily_stats: [] }
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     expect(Object.values(summaryValues(dialog))).toEqual(['14', '4', '--', '--'])
     const trend = chartOptions.find(option => option.series[0].type === 'line')
@@ -195,7 +198,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
   })
 
   it('clears previous counts when a reopened statistics request fails', async () => {
-    await mountPage()
+    await mountStatistics()
     const dialog = await openStatistics(kind)
     dialog.querySelector('.el-dialog__headerbtn').click()
     await settleBody()
@@ -217,7 +220,7 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
   it('keeps the requested calendar window when the response arrives after midnight', async () => {
     let resolveStatistics
     response = new Promise(resolve => { resolveStatistics = resolve })
-    await mountPage()
+    await mountStatistics()
     await openStatistics(kind)
     vi.setSystemTime(new Date('2026-12-13T16:30:00Z'))
     resolveStatistics(statistics)
@@ -228,8 +231,23 @@ describe.each(['single', 'all'])('short-link %s statistics contract', kind => {
     expect(trend.xAxis.data).toEqual(windowDates)
   })
 
+  it('ignores a late response from a previously closed dialog', async () => {
+    let resolvePrevious
+    response = new Promise(resolve => { resolvePrevious = resolve })
+    await mountStatistics()
+    const dialog = await openStatistics(kind)
+    dialog.querySelector('.el-dialog__headerbtn').click()
+    await settleBody()
+    response = { total_access: 1, today_access: 0, daily_stats: [{ date: '2026-12-12', count: 1 }] }
+    const reopened = await openStatistics(kind)
+    resolvePrevious(statistics)
+    await settleBody()
+    expect(Object.values(summaryValues(reopened))).toEqual(['1', '0', '1', '0.1'])
+    expect(chartInstances).toHaveLength(2)
+  })
+
   it('translates the corrected access metrics when the locale changes', async () => {
-    await mountPage()
+    await mountStatistics()
     await openStatistics(kind)
     i18n.global.locale.value = 'en'
     await settleBody()
