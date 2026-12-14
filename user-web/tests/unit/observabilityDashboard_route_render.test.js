@@ -128,6 +128,11 @@ describe('TB-11 刀5：三图喂给画布的是接口数值序列', () => {
     for (const instance of instances) expect(instance.dispose).toHaveBeenCalledOnce()
   })
 
+  it('三张柱图悬停同一类别时展示该类全部系列，包括命中和跳过', async () => {
+    await mountPage()
+    expect(chart.setOption.mock.calls.map(([option]) => option.tooltip?.trigger)).toEqual(['axis', 'axis', 'axis'])
+  })
+
   it('意图分布图 x=intent_type y=count', async () => {
     await mountPage()
     expect(chart.setOption).toHaveBeenCalledTimes(3)
