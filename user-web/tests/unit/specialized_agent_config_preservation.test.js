@@ -76,7 +76,7 @@ beforeEach(() => {
   customerProfileAgentApi.listAgents.mockResolvedValue({ list: [profileRecord] })
   customerProfileAgentApi.updateAgent.mockResolvedValue({})
   channelAccountApi.listAccounts.mockResolvedValue({ list: [] })
-  LlmRoutingApi.getModelList.mockResolvedValue({ data: modelCatalog })
+  LlmRoutingApi.getModelList.mockImplementation(async params => params?.purpose === 'agent' ? modelCatalog : [])
 })
 
 afterEach(() => {
