@@ -12,9 +12,10 @@
         />
         <div class="filter-row">
           <ChannelSelect
-            v-model="filters.source_channel"
+            :model-value="filters.source_channel"
             placeholder="来源渠道"
             size="small"
+            @update:model-value="changeSourceChannel"
           />
           <ChannelAccountSelect
             v-model="filters.source_account_id"
@@ -676,6 +677,7 @@ const followupRecordForm = ref({
 })
 const contactVisible = ref(false)
 const contactForm = ref({ content: '' })
+const submittingContact = ref(false)
 const currentPage = ref(1)
 const selectingId = ref(null)
 const orderRequestVersion = ref(0)
@@ -685,8 +687,14 @@ const pageSize = ref(20)
 let listRequestVersion = 0
 let customerSelectionVersion = 0
 
+const changeSourceChannel = (channel) => {
+  if (channel === filters.value.source_channel) return
+  filters.value = { ...filters.value, source_channel: channel, source_account_id: '' }
+}
+
 const loadCustomers = async () => {
   const requestVersion = ++listRequestVersion
+  resetCustomerSelection()
   loading.value = true
   customers.value = []
   total.value = 0
@@ -722,6 +730,7 @@ const loadCustomers = async () => {
   } finally {
     if (requestVersion === listRequestVersion) loading.value = false
   }
+  return requestVersion
 }
 
 watch(searchKeyword, () => {
@@ -767,9 +776,9 @@ const toCustomerModel = (raw, fallbackId) => {
   }
 };
 
-const selectCustomer = async (row) => {
-  const selectionVersion = ++customerSelectionVersion
-  selectingId.value = row.id
+const resetCustomerSelection = (customerId = null) => {
+  customerSelectionVersion += 1
+  selectingId.value = customerId
   orderRequestVersion.value += 1
   followupRecordRequestVersion.value += 1
   orders.value = []
@@ -780,6 +789,15 @@ const selectCustomer = async (row) => {
   companyRelations.value = []
   followupRecords.value = []
   followupRecordsLoading.value = false
+  followupRecordDialogVisible.value = false
+  followupRecordSubmitting.value = false
+  contactVisible.value = false
+  submittingContact.value = false
+}
+
+const selectCustomer = async (row) => {
+  resetCustomerSelection(row.id)
+  const selectionVersion = customerSelectionVersion
   try {
     const [raw, eventsRes, messagesRes] = await Promise.allSettled([
       getCustomerDetail(row.id),
@@ -790,12 +808,6 @@ const selectCustomer = async (row) => {
     const detail = eventsRes.status === 'fulfilled' ? eventsRes.value : null
     const msgs = messagesRes.status === 'fulfilled' ? messagesRes.value : null
     if (raw.status !== 'fulfilled' || !raw.value) {
-      current.value = null
-      behaviors.value = []
-      communications.value = []
-      orders.value = []
-      companyRelations.value = []
-      followupRecords.value = []
       ElMessage.error('加载客户详情失败，请稍后重试')
       return
     }
@@ -811,8 +823,8 @@ const selectCustomer = async (row) => {
     const messages = toList(msgs?.message_history)
     communications.value = messages.map((m) => ({
       time: fmtTime(m.created_at),
-      channel: 'web',
-      direction: m.sender_type === 'user' ? 'in' : 'out',
+      channel: m.platform || current.value.sourceChannel || 'web',
+      direction: ['customer', 'visitor', 'user'].includes(String(m.sender_type || '').toLowerCase()) ? 'in' : 'out',
       content: m.content
     }))
     const requestVersion = ++orderRequestVersion.value
@@ -867,6 +879,7 @@ const loadFollowupRecords = async (customerId, requestVersion = ++followupRecord
 };
 
 const openFollowupRecordDialog = () => {
+  followupRecordSubmitting.value = false
   followupRecordForm.value = {
     followup_type: 'note',
     channel: '',
@@ -880,64 +893,77 @@ const openFollowupRecordDialog = () => {
 }
 
 const submitFollowupRecord = async () => {
-  if (!current.value?.id) return
-  if (!followupRecordForm.value.content?.trim()) {
+  const customerId = current.value?.id
+  if (!customerId || !followupRecordDialogVisible.value || followupRecordSubmitting.value) return
+  const selectionVersion = customerSelectionVersion
+  const draft = followupRecordForm.value
+  const ownsDraft = () => isCurrentCustomerSelection(customerId, selectionVersion) && followupRecordForm.value === draft
+  if (!draft.content?.trim()) {
     ElMessage.warning('请输入跟进内容')
     return
   }
-  if (followupRecordSubmitting.value) return
   followupRecordSubmitting.value = true
   try {
     await followupRecordApi.create({
-      customer_id: String(current.value.id),
-      followup_type: followupRecordForm.value.followup_type || 'note',
-      channel: followupRecordForm.value.channel || '',
-      content: followupRecordForm.value.content.trim(),
-      result: followupRecordForm.value.result || '',
-      next_action: followupRecordForm.value.next_action || '',
-      reminder_id: followupRecordForm.value.reminder_id || '',
-      source: followupRecordForm.value.source || 'manual'
+      customer_id: String(customerId),
+      followup_type: draft.followup_type || 'note',
+      channel: draft.channel || '',
+      content: draft.content.trim(),
+      result: draft.result || '',
+      next_action: draft.next_action || '',
+      reminder_id: draft.reminder_id || '',
+      source: draft.source || 'manual'
     })
-    ElMessage.success('跟进记录已创建')
-    followupRecordDialogVisible.value = false
-    const frVersion = ++followupRecordRequestVersion.value
-    await loadFollowupRecords(current.value.id, frVersion)
-  } catch {
-    ElMessage.error('创建跟进记录失败，请稍后重试')
+    if (!isCurrentCustomerSelection(customerId, selectionVersion)) return
+    if (ownsDraft() && followupRecordDialogVisible.value) {
+      ElMessage.success('跟进记录已创建')
+      followupRecordDialogVisible.value = false
+    }
+    await loadFollowupRecords(customerId)
+  } catch (error) {
+    if (ownsDraft() && followupRecordDialogVisible.value && !error?.__reported) ElMessage.error('创建跟进记录失败，请稍后重试')
   } finally {
-    followupRecordSubmitting.value = false
+    if (ownsDraft()) followupRecordSubmitting.value = false
   }
 }
 
 const contactCustomer = () => {
-  contactForm.value.content = ''
+  contactForm.value = { content: '' }
+  submittingContact.value = false
   contactVisible.value = true
 }
 
-const submittingContact = ref(false)
 const submitContact = async () => {
-  if (!contactForm.value.content.trim()) {
+  const customer = current.value
+  if (!customer?.id || !contactVisible.value || submittingContact.value) return
+  const selectionVersion = customerSelectionVersion
+  const draft = contactForm.value
+  const content = draft.content
+  const ownsDraft = () => isCurrentCustomerSelection(customer.id, selectionVersion) && contactForm.value === draft
+  if (!content.trim()) {
     ElMessage.warning(i18n.global.t('请输入消息内容'))
     return
   }
-  if (submittingContact.value) return
   submittingContact.value = true
   try {
     const res = await createSession({
       platform: 'web',
       account_id: 'default',
-      user_id: String(current.value.id),
-      user_name: current.value.name || '',
-      user_phone: current.value.phone || ''
+      user_id: String(customer.id),
+      user_name: customer.name || '',
+      user_phone: customer.phone || ''
     })
-    const sessionId = res?.id;
-    await sendMessage({ sessionId, content: contactForm.value.content, sender_type: 'agent' })
+    if (!ownsDraft() || !contactVisible.value) return
+    const sessionId = res?.id
+    if (!sessionId) throw new Error('Missing session ID')
+    await sendMessage({ sessionId, content, sender_type: 'agent' })
+    if (!ownsDraft() || !contactVisible.value || draft.content !== content) return
     ElMessage.success(i18n.global.t('会话已创建，消息已发送'))
     contactVisible.value = false
-  } catch {
-    ElMessage.error(i18n.global.t('发送失败，请稍后重试'))
+  } catch (error) {
+    if (ownsDraft() && contactVisible.value && !error?.__reported) ElMessage.error(i18n.global.t('发送失败，请稍后重试'))
   } finally {
-    submittingContact.value = false
+    if (ownsDraft()) submittingContact.value = false
   }
 }
 
@@ -995,7 +1021,8 @@ const removeTag = async (tag) => {
 
 onMounted(async () => {
   catalog.ensure()
-  await loadCustomers()
+  const initialRequest = await loadCustomers()
+  if (initialRequest !== listRequestVersion) return
   const id = route.query?.id
   if (typeof id === 'string' && id) await selectCustomer({ id })
 })
