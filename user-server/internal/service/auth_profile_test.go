@@ -60,6 +60,9 @@ func (f *profileFakeRepo) GetByEmail(context.Context, string) (*model.SystemUser
 func (f *profileFakeRepo) List(context.Context, int, int) ([]*model.SystemUser, int64, error) {
 	return nil, 0, nil
 }
+func (f *profileFakeRepo) ListFiltered(context.Context, string, string, int, int) ([]*model.SystemUser, int64, error) {
+	return nil, 0, nil
+}
 func (f *profileFakeRepo) SearchUsers(context.Context, string, int, int) ([]*model.SystemUser, int64, error) {
 	return nil, 0, nil
 }
