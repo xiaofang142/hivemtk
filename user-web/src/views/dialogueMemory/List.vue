@@ -630,7 +630,10 @@ function getIntentType(level) {
 
 function getIntentLabel(level) {
   if (!level) return t('dialogueMemoryPage.unset')
-  return intentLevels.includes(level) ? t(`dialogueMemoryPage.${level}`) : level
+  if (level === 'high') return t('dialogueMemoryPage.high')
+  if (level === 'medium') return t('dialogueMemoryPage.medium')
+  if (level === 'low') return t('dialogueMemoryPage.low')
+  return level
 }
 
 function getIntentTagType(type) {
@@ -642,7 +645,7 @@ function getIntentTagType(type) {
 }
 
 function getIntentName(type) {
-  const key = `dialogueMemoryPage.intents.${type}`
+  const key = 'dialogueMemoryPage.intents.' + type
   return te(key) ? t(key) : type
 }
 </script>
