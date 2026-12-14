@@ -137,30 +137,6 @@ describe('客户 360 服务端搜索分页和切换', () => {
     expect(wrapper.text()).toContain('current-order')
     expect(wrapper.text()).not.toContain('old-order')
   })
-  it('主资料失败不能显示伪造客户详情', async () => {
-    await page()
-    api.detail.mockRejectedValue(new Error('controlled failure'))
-    await wrapper.vm.selectCustomer({ id: '1' })
-    await settle(wrapper)
-    expect(wrapper.find('.customer-header').exists()).toBe(false)
-    expect(wrapper.text()).toContain('请从左侧选择客户')
-  })
-  it('按消息发送者和原始渠道展示沟通记录', async () => {
-    api.messages.mockResolvedValueOnce({ message_history: [
-      { sender_type: 'customer', platform: 'qq', content: '客户发言' },
-      { sender_type: 'agent', platform: 'qq', content: '客服回复' }
-    ] })
-    await page()
-    await wrapper.vm.selectCustomer({ id: '1' })
-    wrapper.vm.activeTab = 'communications'
-    await settle(wrapper)
-    const items = wrapper.findAll('.el-timeline-item')
-    expect(items).toHaveLength(2)
-    expect(items[0].text()).toContain('QQ - 客户')
-    expect(items[0].text()).toContain('客户发言')
-    expect(items[1].text()).toContain('QQ - 我方')
-    expect(items[1].text()).toContain('客服回复')
-  })
   it('等待会话期间换客户不能将新草稿发入旧会话或关闭新窗口', async () => {
     const previous = Promise.withResolvers()
     createSession.mockReturnValueOnce(previous.promise)
@@ -268,5 +244,29 @@ describe('客户 360 服务端搜索分页和切换', () => {
     await settle(wrapper)
     expect(api.list.mock.calls).toEqual([[{ page: 1, page_size: 20, keyword: '', source_channel: channel || undefined, industry: '零售', company_id: '8' }]])
     expect(account.props('modelValue')).toBeFalsy()
+  })
+  it('主资料失败不能显示伪造客户详情', async () => {
+    await page()
+    api.detail.mockRejectedValue(new Error('controlled failure'))
+    await wrapper.vm.selectCustomer({ id: '1' })
+    await settle(wrapper)
+    expect(wrapper.find('.customer-header').exists()).toBe(false)
+    expect(wrapper.text()).toContain('请从左侧选择客户')
+  })
+  it('按消息发送者和原始渠道展示沟通记录', async () => {
+    api.messages.mockResolvedValueOnce({ message_history: [
+      { sender_type: 'customer', platform: 'qq', content: '客户发言' },
+      { sender_type: 'agent', platform: 'qq', content: '客服回复' }
+    ] })
+    await page()
+    await wrapper.vm.selectCustomer({ id: '1' })
+    wrapper.vm.activeTab = 'communications'
+    await settle(wrapper)
+    const items = wrapper.findAll('.el-timeline-item')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('QQ - 客户')
+    expect(items[0].text()).toContain('客户发言')
+    expect(items[1].text()).toContain('QQ - 我方')
+    expect(items[1].text()).toContain('客服回复')
   })
 })
