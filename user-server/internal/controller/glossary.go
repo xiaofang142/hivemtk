@@ -13,13 +13,11 @@ import (
 	"hivemtk-user/internal/service/translation"
 )
 
-// GlossaryController 术语表管理控制器
 type GlossaryController struct {
 	svc       *translation.GlossaryService
 	validator *translation.PostValidator
 }
 
-// NewGlossaryController 构造术语表控制器
 func NewGlossaryController(svc *translation.GlossaryService) *GlossaryController {
 	return &GlossaryController{
 		svc:       svc,
@@ -27,7 +25,6 @@ func NewGlossaryController(svc *translation.GlossaryService) *GlossaryController
 	}
 }
 
-// RegisterRoutes 注册路由
 func (ctrl *GlossaryController) RegisterRoutes(router *gin.RouterGroup) {
 	g := router.Group("/glossaries")
 	{
@@ -43,8 +40,6 @@ func (ctrl *GlossaryController) RegisterRoutes(router *gin.RouterGroup) {
 // @Summary      创建术语表词条
 // @Tags      glossary
 // @Router    /api/glossaries [post]
-// Create 创建术语
-// POST /api/glossaries
 func (ctrl *GlossaryController) Create(c *gin.Context) {
 	var req dto.GlossaryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -67,8 +62,6 @@ func (ctrl *GlossaryController) Create(c *gin.Context) {
 // @Summary      列表查询（支持 category/status/keyword 过滤 + 分页）
 // @Tags      glossary
 // @Router    /api/glossaries [get]
-// List 列表查询（支持 category/status/keyword 过滤 + 分页）
-// GET /api/glossaries?category=&status=&keyword=&page=1&page_size=20
 func (ctrl *GlossaryController) List(c *gin.Context) {
 	var req dto.GlossaryListRequest
 	if err := c.ShouldBindQuery(&req); err != nil {
@@ -82,17 +75,7 @@ func (ctrl *GlossaryController) List(c *gin.Context) {
 		req.PageSize = 20
 	}
 
-	if req.Category != "" && req.Status == "" && req.Keyword == "" {
-		list, err := ctrl.svc.ListByCategory(c.Request.Context(), req.Category)
-		if err != nil {
-			response.ErrorFromDB(c, err, "获取术语列表失败")
-			return
-		}
-		response.SuccessWithList(c, translation.FromGlossaryModelList(list), int64(len(list)))
-		return
-	}
-
-	list, total, err := ctrl.svc.List(c.Request.Context(), req.Status, req.Keyword, req.Page, req.PageSize)
+	list, total, err := ctrl.svc.List(c.Request.Context(), req)
 	if err != nil {
 		response.ErrorFromDB(c, err, "获取术语失败")
 		return
@@ -103,8 +86,6 @@ func (ctrl *GlossaryController) List(c *gin.Context) {
 // @Summary      按词条 ID 查询术语
 // @Tags      glossary
 // @Router    /api/glossaries/{term_id} [get]
-// Get 查询单条术语
-// GET /api/glossaries/:term_id
 func (ctrl *GlossaryController) Get(c *gin.Context) {
 	termID := c.Param("term_id")
 	if termID == "" {
@@ -126,8 +107,6 @@ func (ctrl *GlossaryController) Get(c *gin.Context) {
 // @Summary      更新术语表词条
 // @Tags      glossary
 // @Router    /api/glossaries/{term_id} [put]
-// Update 更新术语
-// PUT /api/glossaries/:term_id
 func (ctrl *GlossaryController) Update(c *gin.Context) {
 	termID := c.Param("term_id")
 	if termID == "" {
@@ -159,7 +138,6 @@ func (ctrl *GlossaryController) Update(c *gin.Context) {
 		response.ErrorFromDB(c, err, "更新术语失败")
 		return
 	}
-	// 请求体里只有可编辑字段，直接回 updated 会丢掉 created_at 等未在请求里的列 → 回读落库结果。
 	if fresh, ferr := ctrl.svc.GetByTermID(c.Request.Context(), termID); ferr == nil && fresh != nil {
 		response.Success(c, translation.FromGlossaryModel(fresh), "更新成功")
 		return
@@ -170,8 +148,6 @@ func (ctrl *GlossaryController) Update(c *gin.Context) {
 // @Summary      删除术语表词条
 // @Tags      glossary
 // @Router    /api/glossaries/{term_id} [delete]
-// Delete 删除术语
-// DELETE /api/glossaries/:term_id
 func (ctrl *GlossaryController) Delete(c *gin.Context) {
 	termID := c.Param("term_id")
 	if termID == "" {
@@ -192,8 +168,6 @@ func (ctrl *GlossaryController) Delete(c *gin.Context) {
 // @Summary 预览某段文本的术语校验结果
 // @Tags      glossary
 // @Router    /api/glossaries/validate [post]
-// Validate 预览某段文本的术语校验结果
-// POST /api/glossaries/validate  body: {"text": "...", "lang": "zh"}
 func (ctrl *GlossaryController) Validate(c *gin.Context) {
 	var req dto.GlossaryValidateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
