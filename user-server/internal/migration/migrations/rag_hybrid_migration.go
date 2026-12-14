@@ -270,7 +270,7 @@ func (m *RagHybridMigration) enhanceKnowledgeSearchLogs(ctx context.Context) err
 				rerank_latency_ms   BIGINT   DEFAULT 0,
 				rewrite_used        VARCHAR(50),
 				cache_hit           BOOLEAN  DEFAULT false,
-				created_at          TIMESTAMP DEFAULT NOW()
+				created_at          TIMESTAMPTZ DEFAULT NOW()
 			);
 			CREATE INDEX IF NOT EXISTS idx_knowledge_search_logs_created ON knowledge_search_logs(created_at);
 			CREATE INDEX IF NOT EXISTS idx_knowledge_search_logs_product ON knowledge_search_logs(product_id);

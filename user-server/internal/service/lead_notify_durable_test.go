@@ -59,7 +59,6 @@ func newDurableLeadNotifyFixture(t *testing.T) *durableLeadNotifyFixture {
 	db := testutil.NewTestDB(t,
 		&model.LeadNotifyOutbox{}, &model.LeadNotifyDelivery{}, &model.LeadMiningNotifyRoute{},
 		&model.SystemUser{}, &model.ChannelAccount{}, &model.Channel{},
-		// 外部通道的发送凭据各在独立表里：授权校验按凭据行而不是渠道账号行。
 		&model.TelegramAccount{}, &model.FeishuAccount{}, &model.WeComAccount{},
 	)
 	outbox := repository.NewLeadNotifyRepository(db)
@@ -236,21 +235,27 @@ func TestLeadNotifyDurableCrossTenantRecipientAndDisabledExternalAccountFailClos
 		t.Fatalf("跨租户未 fail-closed：rows=%+v calls=%d", rows, f.sender.count())
 	}
 
-	channel := &model.Channel{TenantID: 11, Name: "telegram", Code: "telegram", Type: "dm", Enabled: true}
-	if err := f.db.WithContext(f.ctx).Create(channel).Error; err != nil {
-		t.Fatalf("创建渠道失败：%v", err)
+	if err := f.db.WithContext(f.ctx).Model(&model.LeadMiningNotifyRoute{}).Where("route_id = ?", "route-cross").Update("enabled", false).Error; err != nil {
+		t.Fatalf("停用跨租户测试路由失败：%v", err)
 	}
-	account := &model.ChannelAccount{TenantID: 11, ChannelID: channel.ID, Name: "disabled", Status: 0, DataScope: "{}"}
-	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {
-		t.Fatalf("创建禁用账号失败：%v", err)
+	telegramAccount := &model.TelegramAccount{TenantID: 11, AccountName: "disabled", BotToken: "test-token", Status: 1}
+	if err := f.db.WithContext(f.ctx).Create(telegramAccount).Error; err != nil {
+		t.Fatalf("创建 Telegram 应用失败：%v", err)
 	}
-	f.addRoute(t, &model.LeadMiningNotifyRoute{RouteID: "route-disabled", Scope: "tenant", NotifyTypes: model.JSONStrings{model.LeadNotifyChannelTelegram}, Target: fmt.Sprintf("%d:123", account.ID)})
+	if err := f.db.WithContext(f.ctx).Model(telegramAccount).Update("status", 0).Error; err != nil {
+		t.Fatalf("停用 Telegram 应用失败：%v", err)
+	}
+	f.addRoute(t, &model.LeadMiningNotifyRoute{RouteID: "route-disabled", Scope: "tenant", NotifyChannel: model.LeadNotifyChannelTelegram, NotifyTypes: model.JSONStrings{model.LeadNotifyChannelTelegram}, Target: fmt.Sprintf("%d:123", telegramAccount.ID)})
 	if err := f.svc.NotifyOwner(f.ctx, ArchiveClueInput{ClueID: "clue-disabled"}, "customer-disabled"); err == nil {
 		t.Fatal("禁用渠道账号不得成功")
 	}
 	rows = f.histories(t, "clue-disabled")
-	if len(rows) != 1 || rows[0].Success || rows[0].Status != "authorization_denied" || f.sender.count() != 0 {
-		t.Fatalf("禁用账号未 fail-closed：rows=%+v calls=%d", rows, f.sender.count())
+	if len(rows) != 1 || rows[0].Success || rows[0].Status != "no_target" || f.sender.count() != 0 {
+		t.Fatalf("禁用 Telegram 应用应阻止入队并记录 no_target：rows=%+v calls=%d", rows, f.sender.count())
+	}
+	items, err := f.outbox.ListOutboxByEvent(f.ctx, 11, "clue-disabled")
+	if err != nil || len(items) != 0 {
+		t.Fatalf("禁用 Telegram 应用不得创建外部投递意图：items=%+v err=%v", items, err)
 	}
 }
 
@@ -260,7 +265,6 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err := f.db.WithContext(f.ctx).Create(channel).Error; err != nil {
 		t.Fatalf("创建渠道失败：%v", err)
 	}
-	// 收件人固定为账号负责人：负责人本人在 TG 上的身份存在 system_users。
 	f.addUser(t, 77, 11, true, 1)
 	if err := f.db.WithContext(f.ctx).Model(&model.SystemUser{}).
 		Where("id = ?", 77).Update("telegram_chat_id", "778899").Error; err != nil {
@@ -273,8 +277,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err := f.db.WithContext(f.ctx).Create(account).Error; err != nil {
 		t.Fatalf("创建渠道账号失败：%v", err)
 	}
-	// 外发凭据行：TG 的 target 前缀指 telegram_accounts 主键（不是渠道账号）。
-	tgAccount := &model.TelegramAccount{TenantID: 11, AccountName: "tg-external", BotToken: "test-token", Status: 1}
+	tgAccount := &model.TelegramAccount{TenantID: 11, ID: 52, AccountName: "tg-external", BotToken: "test-token", Status: 1}
 	if err := f.db.WithContext(f.ctx).Create(tgAccount).Error; err != nil {
 		t.Fatalf("创建 TG 凭据行失败：%v", err)
 	}
@@ -298,7 +301,7 @@ func TestLeadNotifyDurableExternalCluePathUsesSameOutbox(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Status != model.LeadNotifyStatusDelivered {
 		t.Fatalf("外部路径未进入同一耐久 outbox：items=%+v err=%v", items, err)
 	}
-	wantRecipient := fmt.Sprintf("%d:%s", account.ID, "778899")
+	wantRecipient := fmt.Sprintf("%d:%s", tgAccount.ID, "778899")
 	if got := items[0].Recipient; got != wantRecipient {
 		t.Fatalf("外部投递目标是负责人本人的 TG 身份，want=%q got=%q", wantRecipient, got)
 	}

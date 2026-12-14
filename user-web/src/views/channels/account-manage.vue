@@ -18,7 +18,7 @@
         class="hint account-message-policy-guide"
         data-testid="account-message-policy-guide"
       >
-        {{ $t('channels.messagePolicyHint') }}
+        {{ messagePolicyHint }}
       </p>
       <el-form
         :inline="true"
@@ -355,7 +355,7 @@
             v-model="form.profileAgentOn"
             @change="onProfileToggle"
           />
-          <span class="hint">按会话累计消息数达到阈值后，异步分析客户画像标签，不影响自动回复与线索发现。</span>
+          <span class="hint">{{ $t('navigationGuide.pages.channelAccount.profileTrigger') }}</span>
         </el-form-item>
         <el-form-item
           v-if="form.profileAgentOn"
@@ -379,7 +379,7 @@
           {{ $t('channels.messagePolicyTitle') }}
         </el-divider>
         <p class="hint">
-          {{ $t('channels.messagePolicyHint') }}
+          {{ messagePolicyHint }}
         </p>
         <el-form-item :label="$t('channels.groupReplyEnabled')">
           <el-switch
@@ -457,43 +457,17 @@
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
-        <el-form-item :label="$t('channels.groupProfileEnabled')">
+        <el-form-item :label="$t('navigationGuide.pages.channelAccount.groupProfile')">
           <el-switch
             v-model="form.group_profile_enabled"
             data-testid="group-profile-enabled"
           />
         </el-form-item>
-        <el-form-item
-          v-if="form.group_profile_enabled"
-          :label="$t('channels.groupProfileThreshold')"
-        >
-          <el-input-number
-            v-model="form.group_profile_message_threshold"
-            data-testid="group-profile-threshold"
-            :min="1"
-            :max="10000"
-            :precision="0"
-          />
-          <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
-        </el-form-item>
-        <el-form-item :label="$t('channels.privateProfileEnabled')">
+        <el-form-item :label="$t('navigationGuide.pages.channelAccount.privateProfile')">
           <el-switch
             v-model="form.private_profile_enabled"
             data-testid="private-profile-enabled"
           />
-        </el-form-item>
-        <el-form-item
-          v-if="form.private_profile_enabled"
-          :label="$t('channels.privateProfileThreshold')"
-        >
-          <el-input-number
-            v-model="form.private_profile_message_threshold"
-            data-testid="private-profile-threshold"
-            :min="1"
-            :max="10000"
-            :precision="0"
-          />
-          <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -681,14 +655,13 @@ const defaultMessagePolicy = {
   group_lead_enabled: false,
   group_lead_message_threshold: 20,
   group_profile_enabled: false,
-  group_profile_message_threshold: 500,
   private_reply_enabled: false,
   private_reply_message_threshold: 2,
   private_lead_enabled: false,
   private_lead_message_threshold: 2,
-  private_profile_enabled: false,
-  private_profile_message_threshold: 50
+  private_profile_enabled: false
 }
+const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
 const form = reactive({
   ...defaultMessagePolicy,
   channel_id: null,
@@ -844,13 +817,14 @@ async function onSave() {
     return
   }
   const agentBindings = [
-    { enabled: form.autoReplyOn, agentId: form.auto_reply_agent_id, options: autoReplyAgents.value },
-    { enabled: form.leadMiningOn, agentId: form.lead_mining_agent_id, options: leadMiningAgents.value },
-    { enabled: form.profileAgentOn, agentId: form.customer_profile_agent_id, options: profileAgents.value }
+    { kind: 'reply', enabled: form.autoReplyOn, agentId: form.auto_reply_agent_id, options: autoReplyAgents.value },
+    { kind: 'lead', enabled: form.leadMiningOn, agentId: form.lead_mining_agent_id, options: leadMiningAgents.value },
+    { kind: 'profile', enabled: form.profileAgentOn, agentId: form.customer_profile_agent_id, options: profileAgents.value }
   ]
-  if (agentBindings.some(({ enabled, agentId, options }) =>
-    enabled && (!agentId || !options.some(agent => String(agent.id) === String(agentId)))
-  )) {
+  if (agentBindings.some(({ kind, enabled, agentId, options }) => {
+    if (!enabled) return form[`group_${kind}_enabled`] || form[`private_${kind}_enabled`]
+    return !agentId || !options.some(agent => String(agent.id) === String(agentId))
+  })) {
     ElMessage.warning(t('请选择智能体'))
     return
   }
@@ -949,20 +923,24 @@ async function loadCrossRef() {
   }
 }
 
-onMounted(async () => {
-  await catalog.ensure()
+async function loadAgentOptions(request, options, filterAgents, errorKey) {
+  try {
+    const response = await request()
+    options.value = filterAgents(response?.list || response || [])
+  } catch {
+    ElMessage.warning(t(errorKey))
+  }
+}
+
+onMounted(() => {
+  catalog.ensure()
   loadList()
   loadEmployees()
-  try {
-    const agents = await listAgents({})
-    autoReplyAgents.value = filterReplyAiAgents(agents?.list || agents)
-    const lm = await channelAccountApi.listLeadMiningAgents()
-    leadMiningAgents.value = (lm?.list || lm || []).filter((agent) => agent.agent_type === 'lead_mining')
-    const cp = await customerProfileAgentApi.listAgents({})
-    profileAgents.value = (cp?.list || cp || []).filter((agent) => agent.agent_type === 'customer_profile')
-  } catch {
-    return
-  }
+  loadAgentOptions(() => listAgents({}), autoReplyAgents, filterReplyAiAgents, 'navigationGuide.pages.channelAccount.replyLoadFailed')
+  loadAgentOptions(() => channelAccountApi.listLeadMiningAgents(), leadMiningAgents,
+    agents => agents.filter(agent => agent.agent_type === 'lead_mining'), 'navigationGuide.pages.channelAccount.leadLoadFailed')
+  loadAgentOptions(() => customerProfileAgentApi.listAgents({}), profileAgents,
+    agents => agents.filter(agent => agent.agent_type === 'customer_profile'), 'navigationGuide.pages.channelAccount.profileLoadFailed')
 })
 </script>
 

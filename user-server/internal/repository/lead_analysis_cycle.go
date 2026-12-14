@@ -26,6 +26,8 @@ var ErrLeadAnalysisIdentity = errors.New("lead analysis identity is invalid")
 
 const leadCycleMaxAge = time.Hour
 
+const leadCycleExpiryReviewThreshold = 3
+
 const leadCycleBackgroundMaxMessages = 20
 
 func leadCycleBackgroundLimit(threshold int) int {
@@ -177,9 +179,24 @@ func (r *leadAnalysisCycleRepo) Claim(ctx context.Context, identity LeadAnalysis
 						}).Error; err != nil {
 						return err
 					}
+					messageIDs, err := json.Marshal(cycle.MessageIDs)
+					if err != nil {
+						return err
+					}
+					var expirations int64
+					if err := tx.Model(&model.LeadAnalysisCycle{}).
+						Where("tenant_id = ? AND scope_id = ? AND status = ?", scope.TenantID, scope.ScopeID, "failed").
+						Where("message_ids = ?::jsonb AND result_json->>'abandoned_reason' LIKE ?", string(messageIDs), "cycle exceeded max age%").
+						Count(&expirations).Error; err != nil {
+						return err
+					}
+					receiptUpdates := map[string]any{"state": "pending", "cycle_id": ""}
+					if expirations >= leadCycleExpiryReviewThreshold {
+						receiptUpdates = map[string]any{"state": "review"}
+					}
 					if err := tx.Model(&model.LeadAnalysisReceipt{}).
 						Where("tenant_id = ? AND scope_id = ? AND cycle_id = ? AND state = ?", scope.TenantID, scope.ScopeID, cycle.CycleID, "frozen").
-						Updates(map[string]any{"state": "pending", "cycle_id": ""}).Error; err != nil {
+						Updates(receiptUpdates).Error; err != nil {
 						return err
 					}
 					if err := tx.Model(&model.LeadAnalysisScope{}).
@@ -248,11 +265,13 @@ func leadCycleSnapshot(tx *gorm.DB, scope model.LeadAnalysisScope, identity Lead
 	query := func() *gorm.DB {
 		q := tx.Model(&model.MessageHub{}).Where("tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ?", scope.TenantID, identity.Platform, identity.AccountID, identity.IsGroup)
 		if identity.IsGroup {
-			q = q.Where("group_id = ?", identity.ConversationID)
+			q = q.Where("group_id = ?", identity.ConversationID).
+				Where("(visibility = ? OR audience_json @> jsonb_build_array(group_id))", model.VisibilityPublic)
 		} else {
 			q = q.Where("conversation_id = ?", identity.ConversationID)
 		}
-		return q.Where("extra::jsonb ->> 'account_namespace' = ?", identity.Namespace)
+		return q.Where("extra::jsonb ->> 'account_namespace' = ?", identity.Namespace).
+			Where("visibility IN ?", []string{model.VisibilityPublic, model.VisibilityMember, model.VisibilityPrivate})
 	}
 	var frozen []model.MessageHub
 	if err := query().Where("id IN ?", []string(ids)).Order("created_at ASC, id ASC").Find(&frozen).Error; err != nil {
@@ -346,13 +365,6 @@ func (r *leadAnalysisCycleRepo) RecoveryPage(ctx context.Context, afterHubID, th
 	return rows, err
 }
 
-// RecoveryLatest 取最近的一批待分析消息（id 降序）。
-//
-// 与 RecoveryPage 的分工：后者从最老的积压往前推，保证存量最终被消化；
-// 本函数保证「刚进来的消息先被处理」——队列满时新消息会被 Enqueue 丢弃，
-// 若恢复扫描也只从最老往前推，一条老积压就能把新消息无限期饿死
-// （线上实测：3081 条积压时，新发的抖音消息始终拿不到分析收据）。
-// 两者交替执行：每轮先补最新，再回填存量。
 func (r *leadAnalysisCycleRepo) RecoveryLatest(ctx context.Context, limit int) ([]model.MessageHub, error) {
 	if !tenant.IsSystemScope(ctx) || r == nil || r.db == nil || limit < 1 || limit > 1000 {
 		return nil, ErrLeadAnalysisIdentity

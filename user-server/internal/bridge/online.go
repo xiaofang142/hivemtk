@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"gorm.io/gorm"
 	"hivemtk-user/internal/pkg/utils/logger"
 )
 
@@ -20,10 +19,7 @@ func touchBridgeAccountOnline(ctx context.Context, channel, accountID string) er
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeAccountStateWriteTimeout)
 	defer cancel()
-	err := GlobalBridgeAccountRepo.TouchLastSync(wctx, channel, accountID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = GlobalBridgeAccountRepo.Upsert(wctx, BridgeAccountUpsert{Channel: channel, AccountID: accountID, Status: "online"})
-	}
+	err := GlobalBridgeAccountRepo.MarkVerifiedAccountOnline(wctx, channel, accountID)
 	if err != nil {
 		logger.Ctx(wctx).Warn().Err(err).
 			Str("channel", channel).Str("account_id", accountID).

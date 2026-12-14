@@ -1,15 +1,12 @@
 package service
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/tenant"
 )
 
 func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
@@ -34,50 +31,35 @@ func TestReplayLease_InvalidExecutionCannotCreateOutbound(t *testing.T) {
 		{name: "陈旧载荷", changeCopy: func(r *DelayedOutboundReply) { r.Content = "陈旧副本，不应发送" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _ := newBridgeSentTestService(t)
-			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-			defer svc.Stop(ctx)
-			database := svc.eventRepo.GetDB()
-			account := seedCanonicalOutboundAccount(t, database, tenant.DefaultTenantID, "douyin", "lease-test-account")
-			now := time.Now()
-			until := now.Add(time.Minute)
-			id := uint(700_000_000 + time.Now().UnixNano()%90_000_000)
-			stored := DelayedOutboundReply{ID: id, TenantID: tenant.DefaultTenantID,
-				Platform: "douyin", AccountID: account, ConversationID: fmt.Sprintf("lease-conv-%d", id),
-				SenderID: fmt.Sprintf("lease-customer-%d", id), Content: "数据库当前合成答复", Kind: model.DelayedKindQuietHours,
-				Status: model.DelayedStatusSending, SendAt: now.Add(time.Hour), CreatedAt: now,
-				ClaimToken: fmt.Sprintf("lease-token-%d", id), ClaimedAt: &now, LeaseUntil: &until}
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			database, ctx := fixture.database, fixture.ctx
+			stored, snapshot := *fixture.claim, *fixture.claim
 			if tc.changeStored != nil {
 				tc.changeStored(&stored)
+				result := database.WithContext(ctx).Model(&stored).Select("status", "claimed_at", "lease_until").Updates(&stored)
+				if result.Error != nil || result.RowsAffected != 1 {
+					t.Fatalf("未能更新认领状态，行数 %d，错误 %v", result.RowsAffected, result.Error)
+				}
 			}
-			if err := database.WithContext(ctx).Create(&stored).Error; err != nil {
-				t.Fatal(err)
-			}
-			seedReplayAISession(t, database, ctx, &stored)
-			useLegacyBridgeFixture(t)
-			ctx = localBridgeSubmitContext(t, ctx, stored.Platform, stored.AccountID, "text")
-			snapshot := stored
 			if tc.changeCopy != nil {
 				tc.changeCopy(&snapshot)
 			}
-			releaseReplyClaimForTest(t, fmt.Sprintf("delayed-%d", id))
-			svc.replayDelayedOutbound(ctx, &snapshot)
+			fixture.service.replayDelayedOutbound(ctx, &snapshot)
 			var out []model.MessageHub
 			if err := database.WithContext(ctx).Where("direction = ?", "outbound").Find(&out).Error; err != nil {
 				t.Fatal(err)
 			}
-			valid := tc.name == "合法租约" || tc.name == "陈旧载荷"
-			if valid {
-				if len(out) != 1 || out[0].Content != stored.Content {
-					t.Fatalf("仅当前有效租约的权威载荷可入队：%+v", out)
+			if len(out) != 1 || out[0].ID != fixture.outbound.ID || out[0].Content != stored.Content {
+				t.Fatal("重放只能复用原出站及正文")
+			}
+			got := fixture.storedTask(t)
+			if tc.changeStored == nil && tc.changeCopy == nil {
+				if fixture.sender.calls != 1 || fixture.sender.content[0] != stored.Content || quietHoursHeld(&out[0]) || got.Status != model.DelayedStatusSent {
+					t.Fatalf("有效租约应交接原正文一次，实际状态 %s，调用 %d", got.Status, fixture.sender.calls)
 				}
 			} else {
-				if len(out) != 0 {
-					t.Fatalf("无效执行不得先产生出站：%d条", len(out))
-				}
-				var got DelayedOutboundReply
-				if err := database.WithContext(ctx).First(&got, id).Error; err != nil {
-					t.Fatal(err)
+				if fixture.sender.calls != 0 || !quietHoursHeld(&out[0]) || out[0].Status != OutboundStatusPending {
+					t.Fatal("无效执行不得发送或解除隔离")
 				}
 				if got.Status != stored.Status || got.ClaimToken != stored.ClaimToken || got.Attempts != stored.Attempts || got.SentAt != nil {
 					t.Fatal("拒绝旧执行不得改写当前持有者或终态")
@@ -101,25 +83,13 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 			name = "租约查询故障"
 		}
 		t.Run(name, func(t *testing.T) {
-			svc, _ := newBridgeSentTestService(t)
-			ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
-			defer svc.Stop(ctx)
-			database := svc.eventRepo.GetDB()
-			now := time.Now()
-			until := now.Add(time.Minute)
-			rec := &DelayedOutboundReply{TenantID: tenant.DefaultTenantID,
-				Platform: "xiaohongshu", AccountID: "lease-read-account", ConversationID: "lease-read-conversation",
-				SenderID: fmt.Sprintf("lease-read-customer-%d", now.UnixNano()), Content: "合成答复，不能在核验失效后投递",
-				Kind: model.DelayedKindQuietHours, Status: model.DelayedStatusSending,
-				SendAt: now.Add(time.Hour), ClaimToken: "lease-read-token", ClaimedAt: &now, LeaseUntil: &until}
-			if err := database.WithContext(ctx).Create(rec).Error; err != nil {
-				t.Fatal(err)
-			}
-			seedReplayAISession(t, database, ctx, rec)
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			database, ctx, rec := fixture.database, fixture.ctx, fixture.claim
 			calls := 0
 			callbackName := "test:replay-lease-read"
 			if err := database.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-				if tx.Statement.Table != "reach_delayed_outbound" {
+				current, ok := tx.Statement.Dest.(*model.DelayedOutboundReply)
+				if !ok || tx.RowsAffected != 1 || current.ID != rec.ID || current.ClaimToken != rec.ClaimToken {
 					return
 				}
 				calls++
@@ -127,16 +97,12 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 					tx.AddError(errors.New("合成读取故障"))
 					return
 				}
-				if current, ok := tx.Statement.Dest.(*model.DelayedOutboundReply); ok {
-					expired := time.Now().Add(-time.Nanosecond)
-					current.LeaseUntil = &expired
-				}
+				expired := time.Now().Add(-time.Nanosecond)
+				current.LeaseUntil = &expired
 			}); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { database.Callback().Query().Remove(callbackName) })
-			releaseReplyClaimForTest(t, fmt.Sprintf("delayed-%d", rec.ID))
-			svc.replayDelayedOutbound(ctx, rec)
+			fixture.service.replayDelayedOutbound(ctx, rec)
 			if err := database.Callback().Query().Remove(callbackName); err != nil {
 				t.Fatal(err)
 			}
@@ -147,8 +113,9 @@ func TestReplayLease_ReadMustRemainValidAtExecution(t *testing.T) {
 			if err := database.WithContext(ctx).Model(&model.MessageHub{}).Where("direction = ?", "outbound").Count(&count).Error; err != nil {
 				t.Fatal(err)
 			}
-			if count != 0 {
-				t.Fatal("读取失败或返回时失效的租约不能创建出站")
+			row := readOutboundParityRow(t, database, ChannelDouyin, rec.CorrelationID)
+			if count != 1 || row.ID != fixture.outbound.ID || !quietHoursHeld(row) || fixture.sender.calls != 0 {
+				t.Fatal("读取失败或返回时失效的租约应保留原隔离行且不发送")
 			}
 			var stored DelayedOutboundReply
 			if err := database.WithContext(ctx).First(&stored, rec.ID).Error; err != nil {

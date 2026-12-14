@@ -11,29 +11,18 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/repository"
 )
 
-// TestOutboundDelivery_FakeVerifier_DB_OptIn is an opt-in DB-backed integration test.
-// It exercises the simulated path: with a DB row having Provenance="fake-verifier" and RuntimeProofRef set,
-// and CAPABILITY_PROOF_FAKE=1 (+ CAPABILITY_PROOF_FAKE_PROVENANCE=fake-verifier), authorization behaves
-// via FakeCapabilityProofVerifier through PersistentCapabilityResolver / OutboundDeliveryService.
-//
-// Run (from hivemtk/user-server):
-//
-//	HIVEMTK_DBTEST=1 CAPABILITY_PROOF_FAKE=1 CAPABILITY_PROOF_FAKE_PROVENANCE=fake-verifier \
-//	  go test -tags dbtest ./internal/service -run TestOutboundDelivery_FakeVerifier_DB_OptIn -count=1 -v
-//
-// If DB is not configured, testutil.NewTestDB will fail per project rules; this test does not skip.
 func TestOutboundDelivery_FakeVerifier_DB_OptIn(t *testing.T) {
 	os.Setenv("CAPABILITY_PROOF_FAKE", "1")
 	os.Setenv("CAPABILITY_PROOF_FAKE_PROVENANCE", "fake-verifier")
 	defer os.Unsetenv("CAPABILITY_PROOF_FAKE")
 	defer os.Unsetenv("CAPABILITY_PROOF_FAKE_PROVENANCE")
 
-	db := testutil.NewTestDB(t,
-		&model.MessageHub{},
+	ctx := tenant.WithTenantID(context.Background(), 601)
+	db := newOutboundDeliveryTestDB(t, ctx,
 		&model.MerchantConnection{},
 		&model.CapabilitySourceBinding{},
 		&model.CapabilityEvidence{},
@@ -44,7 +33,6 @@ func TestOutboundDelivery_FakeVerifier_DB_OptIn(t *testing.T) {
 	}
 	sqlDB.SetMaxOpenConns(1)
 
-	ctx := tenant.WithTenantID(context.Background(), 601)
 	expires := time.Now().Add(1 * time.Hour)
 
 	conn := model.MerchantConnection{
@@ -104,7 +92,6 @@ func TestOutboundDelivery_FakeVerifier_DB_OptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Seed an outbound pending row.
 	row := model.MessageHub{
 		TenantID:       601,
 		Platform:       conn.Provider,
@@ -116,12 +103,12 @@ func TestOutboundDelivery_FakeVerifier_DB_OptIn(t *testing.T) {
 		Content:        "hello",
 		ConversationID: "conv",
 	}
+	outboundfixture.HumanReply(t, db.WithContext(ctx), &row)
 	if err := db.WithContext(ctx).Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	repo := repository.NewMessageHubRepositoryWithDB(db)
-	// OutboundDeliveryService will pick up CAPABILITY_PROOF_FAKE from env via NewOutboundDeliveryService.
 	svc := NewOutboundDeliveryService(repo)
 	rows, err := svc.ClaimPendingOutbound(ctx, conn.Provider, binding.ResourceID, time.Minute, 10)
 	if err != nil {

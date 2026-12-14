@@ -349,16 +349,8 @@ func (s *LLMService) GenerateWithTools(ctx context.Context, config *LLMConfig, p
 
 	choice := resp.Choices[0]
 	content := choice.Message.Content
-	if content == "" {
-		if r := choice.Message.ReasoningContent + choice.Message.ReasoningContent2; r != "" {
-			runes := []rune(r)
-			head := runes
-			if len(head) > 40 {
-				head = head[:40]
-			}
-			logger.Warnf("[LLM] 模型只返回思考文本无正式内容，按空回复处理（不外发推理文本）model=%s reasoning_len=%d head=%q",
-				config.Model, len(runes), string(head))
-		}
+	if content == "" && len(choice.Message.ToolCalls) == 0 && (choice.Message.ReasoningContent != "" || choice.Message.ReasoningContent2 != "") {
+		logger.Warnf("[LLM] 模型仅返回推理内容 model=%s", config.Model)
 	}
 	cachedInput := resp.Usage.CachedInputTokens + resp.Usage.PromptTokensDetails.CachedTokens + resp.Usage.InputTokensDetails.CachedTokens
 	result := &GenerateResult{
@@ -643,6 +635,14 @@ func (s *LLMService) callProvider(ctx context.Context, config *LLMConfig, body [
 		}
 		applyNormalizedProviderUsage(&chatResp, respBody, config)
 
+		if thinkingAttempted && shouldRetryEmptyCompletion(&chatResp) {
+			logger.Warnf("[llm] 关闭思考后返回空内容，回退为开启思考重试 model=%s attempt=%d", config.Model, attempt)
+			thinkingAttempted = false
+			body = withoutThinkingField(body)
+			attempt--
+			continue
+		}
+
 		return &chatResp, nil
 	}
 
@@ -805,4 +805,17 @@ func extractJSON(s string) string {
 		}
 	}
 	return s[start:]
+}
+
+func shouldRetryEmptyCompletion(resp *chatResponse) bool {
+	if resp == nil || len(resp.Choices) == 0 {
+		return true
+	}
+	choice := resp.Choices[0]
+	if choice.FinishReason != "" && choice.FinishReason != "stop" {
+		return false
+	}
+	message := choice.Message
+	return len(message.ToolCalls) == 0 && strings.TrimSpace(message.Content) == "" &&
+		strings.TrimSpace(message.ReasoningContent) == "" && strings.TrimSpace(message.ReasoningContent2) == ""
 }

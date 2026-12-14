@@ -10,21 +10,40 @@
       <div class="header-actions">
         <el-select
           v-model="myStatus"
+          :disabled="!myAgentId"
+          :aria-label="$t('agentStatusPage.edit')"
           size="default"
           style="width: 130px"
           @change="handleStatusChange"
         >
-          <el-option value="online">
+          <el-option
+            value="online"
+            :label="$t('在线')"
+          >
             <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10B981;margin-right:8px;vertical-align:middle;" />{{ $t('在线') }}
           </el-option>
-          <el-option value="busy">
+          <el-option
+            value="busy"
+            :label="$t('忙碌')"
+          >
             <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#F59E0B;margin-right:8px;vertical-align:middle;" />{{ $t('忙碌') }}
           </el-option>
-          <el-option value="offline">
+          <el-option
+            value="offline"
+            :label="$t('离线')"
+          >
             <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#94A3B8;margin-right:8px;vertical-align:middle;" />{{ $t('离线') }}
           </el-option>
         </el-select>
 
+        <el-button
+          v-if="agentLoadFailed"
+          link
+          type="danger"
+          @click="loadMyAgent"
+        >
+          {{ $t('sessionPage.agentRetry') }}
+        </el-button>
         <el-button @click="openBlacklistDialog">
           <el-icon><Warning /></el-icon>
           黑名单管理
@@ -41,22 +60,24 @@
 
     <div class="main-content">
       <div class="session-list">
-        <el-card>
+        <el-card :aria-busy="loading || locating">
           <template #header>
             <div class="card-header">
               <span>{{ $t('会话列表') }}</span>
               <el-select
-                v-model="filterStatus"
+                :model-value="filterStatus"
+                :aria-label="$t('sessionPage.status')"
                 size="small"
                 style="width: 120px"
+                @update:model-value="changeFilter"
               >
                 <el-option
                   :label="$t('全部')"
-                  value=""
+                  :value="ALL_SESSIONS"
                 />
                 <el-option
                   :label="$t('进行中')"
-                  value="__active__"
+                  :value="ACTIVE_SESSIONS"
                 />
                 <el-option
                   :label="$t('待处理')"
@@ -86,15 +107,37 @@
             </div>
           </template>
           <div
+            v-if="failed"
+            class="session-notice"
+            role="alert"
+          >
+            {{ $t('加载会话失败') }}
+            <el-button
+              class="session-retry"
+              link
+              type="primary"
+              @click="loadSessions"
+            >
+              {{ $t('重试') }}
+            </el-button>
+          </div>
+          <div
+            v-else-if="loading || locating"
+            class="session-notice"
+            role="status"
+          >
+            {{ $t(locating ? 'sessionPage.locating' : 'agentStatusPage.loading') }}
+          </div>
+          <div
             v-for="session in filteredSessions"
             :key="session.id"
             class="session-item"
             role="button"
             tabindex="0"
             :class="{ active: currentSession?.id === session.id, blacklisted: blacklistedSessionIds.includes(session.id) }"
-            @click="selectSession(session)"
-            @keydown.enter.prevent="selectSession(session)"
-            @keydown.space.prevent="selectSession(session)"
+            @click="chooseSession(session)"
+            @keydown.enter.prevent="chooseSession(session)"
+            @keydown.space.prevent="chooseSession(session)"
           >
             <el-avatar :size="40">
               {{ session.customerName?.charAt(0) }}
@@ -141,10 +184,24 @@
             />
           </div>
           <el-empty
-            v-if="filteredSessions.length === 0"
-            description="暂无会话"
+            v-if="!loading && !locating && !failed && filteredSessions.length === 0"
+            :description="$t('暂无会话')"
             :image-size="80"
           />
+          <template
+            v-if="total > 0"
+            #footer
+          >
+            <el-pagination
+              size="small"
+              layout="total, prev, pager, next"
+              :pager-count="5"
+              :current-page="page"
+              :page-size="SESSION_PAGE_SIZE"
+              :total="total"
+              @current-change="changePage"
+            />
+          </template>
         </el-card>
       </div>
 
@@ -211,6 +268,7 @@
                   size="small"
                   :icon="User"
                   :loading="handlerSwitching"
+                  :disabled="isSessionClosed || replySending"
                   @click="handleTakeover"
                 >
                   接管会话
@@ -221,6 +279,7 @@
                   size="small"
                   :icon="MagicStick"
                   :loading="handlerSwitching"
+                  :disabled="isSessionClosed || replySending"
                   @click="handleRelease"
                 >
                   释放回 AI
@@ -282,7 +341,7 @@
                     size="small"
                     @click.stop="useAiSuggestion(s)"
                   >
-                    采纳并发送
+                    {{ $t('sessionReply.useSuggestion') }}
                   </el-button>
                 </div>
               </div>
@@ -326,6 +385,7 @@
                 </div>
                 <div class="time">
                   {{ fmtTime(msg.createdAt) }}
+                  <span v-if="msg.deliveryStatus"> · {{ $t(`sessionReply.${msg.deliveryStatus}`) }}</span>
                 </div>
               </div>
             </div>
@@ -389,7 +449,7 @@
               style="margin-bottom: 10px"
             >
               <template #title>
-                AI 正在处理该会话。如需人工回复，请先点击右上角 <b>「接管会话」</b> 按钮。
+                {{ $t('sessionReply.takeoverRequired') }}
               </template>
             </el-alert>
 
@@ -397,23 +457,24 @@
               v-model="inputMsg"
               type="textarea"
               :rows="3"
-              :disabled="currentHandler === 'ai' || isSessionClosed"
-              :placeholder="isSessionClosed ? '会话已结束，无法再发送消息' : (currentHandler === 'ai' ? 'AI 托管中（请先接管）' : '输入消息... (Ctrl+Enter 发送)')"
-              @keydown.ctrl.enter="sendMessage"
+              :disabled="replyDisabled"
+              :placeholder="isSessionClosed ? $t('会话已结束') : (currentHandler === 'ai' ? $t('sessionReply.takeoverRequired') : $t('输入人工回复内容，Ctrl+Enter 发送'))"
+              @keydown.ctrl.enter.prevent="sendMessage"
             />
             <div class="input-actions">
               <el-button
-                :disabled="currentHandler === 'ai' || isSessionClosed"
+                :disabled="replyDisabled"
                 @click="insertTemplate"
               >
                 话术模板
               </el-button>
               <el-button
                 type="primary"
-                :disabled="!inputMsg.trim() || currentHandler === 'ai' || isSessionClosed"
+                :loading="replySending"
+                :disabled="!inputMsg.trim() || replyDisabled || replySending"
                 @click="sendMessage"
               >
-                发送 (Ctrl+Enter)
+                {{ $t('sessionReply.send') }}
               </el-button>
             </div>
           </div>
@@ -456,42 +517,28 @@
 </template>
 
 <script setup>
-import { rtStr as _rtStr, rtNum, rtDur as _rtDur, rtBool as _rtBool } from '@/utils/runtimeConfig'
-// 客户会话列表 · 容器组件:负责组装 composables 与子组件、生命周期编排。
-// 数据流/操作逻辑拆分至 ./composables/{useSessionFilters,useSessionList,useSessionActions}.js
-// 右栏客户 360° 与黑名单弹窗拆分至 ./components/{CustomerProfilePanel,BlacklistDialog}.vue
-import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { MagicStick, User, ChatLineSquare, Warning } from '@element-plus/icons-vue'
-import { getMyAgent, getOnlineAgents } from '@/api/customerService.js'
-import { getSessions } from '@/api/customerSession.js'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { MagicStick, User, ChatLineSquare, Warning, Plus } from '@element-plus/icons-vue'
+import { getMyAgent } from '@/api/customerService.js'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
-import { formatTime } from './composables/useSessionFilters'
-import { useSessionFilters } from './composables/useSessionFilters'
+import { ACTIVE_SESSIONS, ALL_SESSIONS, formatTime, useSessionFilters } from './composables/useSessionFilters'
+import { SESSION_PAGE_SIZE } from './composables/sessionPages'
+import { useSessionPagination } from './composables/useSessionPagination'
 import { useSessionList } from './composables/useSessionList'
 import { useSessionActions } from './composables/useSessionActions'
 import CustomerProfilePanel from './components/CustomerProfilePanel.vue'
 import BlacklistDialog from './components/BlacklistDialog.vue'
 import { fmtTime } from '@/utils/time'
 
-// —— 共享状态:会话数据源 + 输入框内容(列表/操作/聊天多个职责共同读写) ——
-// 深链入口：CSAT 看板的「查看会话」等按钮以 ?session_id= 打开本页，需在列表就位后选中它
-const route = useRoute()
 const catalog = useChannelCatalogStore()
 const sessions = ref([])
 const inputMsg = ref('')
-// 已结束的会话后端拒收新消息（400「会话状态 closed 不允许发送消息」），
-// 输入区必须同步禁用，否则用户以为能发、点出去才报错。
-const isSessionClosed = computed(() => currentSession.value?.status === 'closed')
 
-// —— 会话列表与筛选 ——
-const { filterStatus, filteredSessions, findSession, upsertSession } = useSessionFilters(sessions)
+const { filterStatus, filteredSessions, findSession } = useSessionFilters(sessions)
 
-// —— 会话数据流(消息/标签/快捷回复/AI 建议/坐席 socket) ——
-const list = useSessionList({ sessions, inputMsg, findSession, upsertSession })
+const list = useSessionList({ sessions, inputMsg, findSession, upsertSession: () => loadSessions() })
 const {
-  currentSession, messages, messagesRef, currentHandler,
+  currentSession, messages, messagesRef, currentHandler, isSessionClosed, replySending, switchingSessions,
   allTags, sessionTags, tagToAdd,
   quickReplies, quickReplySearch,
   aiSuggestions, myAgentId, profileStats, profileTags,
@@ -503,7 +550,7 @@ const {
 } = list
 
 // —— 操作类逻辑(接管/释放/结束/拉黑/黑名单/坐席状态/SOP/话术) ——
-const actions = useSessionActions({ currentSession, currentHandler, inputMsg, myAgentId })
+const actions = useSessionActions({ currentSession, inputMsg, myAgentId, replySending, switchingSessions })
 const {
   myStatus, sopStage, handlerSwitching, blacklistedSessionIds,
   blacklistDialogVisible, blacklistItems, blacklistLoading,
@@ -513,10 +560,13 @@ const {
   saveSopStage, sendCoupon, sendProductCard, blacklist,
   openBlacklistDialog, loadBlacklist, handleUnblacklist, handleStatusChange
 } = actions
+const replyDisabled = computed(() => currentHandler.value === 'ai' || isSessionClosed.value || handlerSwitching.value)
 
-// 依赖回填:操作成功后刷新会话列表 / 选中会话后加载客户画像(与原实现调用点一致)
 setActions({
   loadCustomerProfile
+})
+const { page, total, loading, locating, failed, loadSessions, changeFilter, changePage, chooseSession } = useSessionPagination({
+  sessions, filterStatus, filteredSessions, currentSession, selectSession, inputMsg
 })
 setReload(loadSessions)
 
@@ -525,92 +575,34 @@ const insertTemplate = () => {
   inputMsg.value = '您好，请问有什么可以帮您？'
 }
 
-// 会话列表加载(容器层保留:多个 composables 通过回调依赖此函数)
-// 必须写成**函数声明**而非 const 箭头函数：上面 `setReload(loadSessions)` 在声明之前执行，
-// const 的暂时性死区会在 setup 阶段抛 ReferenceError，整页（含右侧面板/输入区）随之崩渲染。
-// params 只给深链那一支用（见 fetchDeepLinkSession）：默认档不带参数＝后端默认一页 20 条，
-// 坐席日常看的也就是这一页，不该为了一个入口把整页列表换成几百条。
-async function loadSessions(params) {
+const agentLoadFailed = ref(false)
+let disposed = false
+
+async function loadMyAgent() {
+  agentLoadFailed.value = false
   try {
-    const res = await getSessions(params)
-    const list = Array.isArray(res) ? res : (res?.list || []);
-    sessions.value = list.map((s) => ({
-      id: s.id,
-      sessionId: s.session_id,
-      customerId: s.user_id,
-      customerName: s.user_name || '访客',
-      channel: s.platform || 'web',
-      status: s.status,
-      handlerType: s.handler_type || 'ai',
-      lastMessage: s.last_message || '',
-      lastTime: s.last_message_at || s.created_at,
-      createdAt: s.created_at,
-      unread: s.unread_count || s.unread || 0,
-      tags: s.tags
-    }))
-  } catch (e) {
-    console.error('加载会话列表失败:', e)
-    sessions.value = []
-  }
-}
-
-// 深链指定的会话按 sessionId（业务会话号）或 id（自增主键）两种口径匹配：
-// CSAT 看板带的是 csat_surveys.session_id，联表用的也是 customer_sessions.session_id。
-const findSessionByDeepLinkId = (deepLinkId) => sessions.value.find(
-  (s) => String(s.sessionId) === String(deepLinkId) || String(s.id) === String(deepLinkId)
-)
-
-// 深链指定的会话大概率不在日常那一页里：实测本实例会话总数 227、列表首页只有 20 条，
-// 而排序是 priority DESC / last_message_at DESC —— 问卷回收发生在会话结束**之后**，
-// 差评对应的老会话正好排在后面。原先只搜首页、搜不到就只打一行 console.warn，
-// 于是从看板点「查看会话」会打开一个既没选中任何东西、也不说为什么的空页面。
-// 所以这里按深链专用的一页宽列表再找一次（后端 page_size 无上限，实测 500 条 178 KB / 7 ms），
-// 找不到则明确告诉用户，而不是留一个"点了没反应"。
-
-// 深链扫描每页条数改由参数中心下发（frontend_ui 组），常量保留为兜底。
-const DEEP_LINK_SCAN_PAGE_SIZE = 500
-async function fetchDeepLinkSession(deepLinkId) {
-  const first = findSessionByDeepLinkId(deepLinkId)
-  if (first) return first
-  await loadSessions({ page: 1, page_size:  rtNum('frontend_ui', 'deep_link_scan_page_size', DEEP_LINK_SCAN_PAGE_SIZE) })
-  return findSessionByDeepLinkId(deepLinkId) || null
-}
-
-onMounted(async () => {
-  catalog.ensure()
-  await loadSessions()
-  const deepLinkId = route.query?.session_id
-  if (deepLinkId) {
-    const hit = await fetchDeepLinkSession(deepLinkId)
-    if (hit) {
-      await selectSession(hit)
-    } else {
-      console.warn('[customerSession] 深链指定的会话不在当前列表内:', deepLinkId)
-      ElMessage.warning(`未找到会话 ${deepLinkId}，它可能已不在可加载的会话范围内`)
-    }
-  }
-  await Promise.all([loadAllTags(), loadQuickReplies()]);
-  try {
-    const res = await getMyAgent()
-    const me = res;
-    if (me?.agent_id) {
-      myAgentId.value = me.agent_id
-      myStatus.value = me.status || 'offline'
-      setupAgentSocket()
+    const agent = await getMyAgent()
+    if (disposed) return
+    if (!Number.isSafeInteger(agent?.agent_id) || agent.agent_id < 1 || (agent.code != null && agent.code !== 0)) {
+      agentLoadFailed.value = true
       return
     }
-  } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
-  try {
-    const res = await getOnlineAgents()
-    const list = res || [];
-    const arr = Array.isArray(list) ? list : list.list || []
-    if (arr.length > 0) {
-      myAgentId.value = arr[0].agent_id
-      myStatus.value = arr[0].status || 'offline'
-      setupAgentSocket()
-    }
-  } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
-});
+    myAgentId.value = agent.agent_id
+    myStatus.value = agent.status || 'offline'
+    setupAgentSocket()
+  } catch {
+    if (!disposed) agentLoadFailed.value = true
+  }
+}
+
+onMounted(() => {
+  catalog.ensure()
+  loadAllTags()
+  loadQuickReplies()
+  loadMyAgent()
+})
+
+onUnmounted(() => { disposed = true })
 
 </script>
 
@@ -655,6 +647,19 @@ onMounted(async () => {
   flex: 1;
   overflow-y: auto;
   padding: 0;
+}
+.session-list :deep(.el-card__footer) {
+  padding: 10px 6px;
+  display: flex;
+  justify-content: center;
+}
+.session-list :deep(.el-pagination) {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.session-notice {
+  text-align: center;
+  padding: 10px;
 }
 .card-header {
   display: flex;

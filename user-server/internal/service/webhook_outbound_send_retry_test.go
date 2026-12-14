@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,17 +11,14 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
-// retryableSendErr 与真实断网错误同形（分类器按 "connection refused" 判 network/可重试）。
 func retryableSendErr() error {
 	return errors.New("send tg msg: Post https://api.telegram.org/bot:x/sendMessage: dial tcp: connection refused")
 }
 
-// nonRetryableSendErr 授权类失败：重试只会把 token 再撞墙一次，必须直接落终态。
 func nonRetryableSendErr() error {
 	return errors.New("send tg msg: Bad Request: status 403 Forbidden: bot is not a member")
 }
 
-// TestEnqueueSendRetry_OnlyRetryableEnqueues 只有可重试失败才进持久化队列。
 func TestEnqueueSendRetry_OnlyRetryableEnqueues(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{})
 	svc := NewWebhookService()
@@ -64,7 +60,6 @@ func TestEnqueueSendRetry_OnlyRetryableEnqueues(t *testing.T) {
 		t.Fatalf("可重试失败应只入队 1 条，got %d", cnt)
 	}
 
-	// 反向对照：不可重试失败不得入队（否则授权失效的账号会攒出一堆永远投不出去的重投任务）。
 	svc.enqueueSendRetry(context.Background(), ChannelTelegram, "5", p, "不该重投的回复", hub, nil, nonRetryableSendErr())
 	if err := db.Model(&DelayedOutboundReply{}).Count(&cnt).Error; err != nil {
 		t.Fatalf("count: %v", err)
@@ -74,7 +69,6 @@ func TestEnqueueSendRetry_OnlyRetryableEnqueues(t *testing.T) {
 	}
 }
 
-// TestNextSendRetryAt_BackoffAndQuietHours 退避阶梯与免打扰顺延。
 func TestNextSendRetryAt_BackoffAndQuietHours(t *testing.T) {
 	now := time.Date(2026, 9, 19, 15, 0, 0, 0, cstZone)
 	cases := []struct {
@@ -84,7 +78,7 @@ func TestNextSendRetryAt_BackoffAndQuietHours(t *testing.T) {
 		{0, 60 * time.Second},
 		{1, 2 * time.Minute},
 		{2, 4 * time.Minute},
-		{7, 4 * time.Minute}, // 超出表长按最后一档封顶，不能越退越快
+		{7, 4 * time.Minute},
 	}
 	for _, c := range cases {
 		if got := nextSendRetryAt(now, c.attempts, nil).Sub(now); got != c.want {
@@ -102,7 +96,6 @@ func TestNextSendRetryAt_BackoffAndQuietHours(t *testing.T) {
 	}
 }
 
-// TestSendOutbound_RetryableFailureEntersRetryLane 实时投递失败 → 落队列，而不是只留日志。
 func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.Channel{}, &model.ChannelAccount{})
 	svc := NewWebhookService()
@@ -120,7 +113,6 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 	}
 	p := &ParsedPayload{EventID: "evt-retry-live", Sender: "8608488941", Content: "在吗", ChatID: conv}
 
-	// 账号 5 在测试库里不存在 → SendMessageEx 失败（分类 unknown ⇒ 可重试）。
 	sent, sendErr := svc.sendOutbound(outboundTestContext(), ChannelTelegram, "5", p, "AI 回复（投递失败）", hub, nil)
 	if sent {
 		t.Fatal("账号不存在的投递不该判成功")
@@ -137,7 +129,6 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 		t.Errorf("重投记录内容/会话不符: %+v", rec)
 	}
 
-	// 反向对照：走通的路径（桥接渠道落库成功）不得顺手也入一条重投队列。
 	releaseReplyClaimForTest(t, "evt-retry-ok")
 	account := seedCanonicalOutboundAccount(t, db, 1, "douyin", "acct-retry-ok")
 	hub2 := &model.MessageHub{
@@ -164,50 +155,14 @@ func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {
 	}
 }
 
-// TestReplayDelayedOutbound_Outcomes 重放三种结局：成功落 sent、仍可重试则退避改排、
-// 次数用尽落 failed。免打扰首发维持一次性语义，失败不得伪报 sent。
 func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{}, &model.BridgeAccount{})
-	svc := NewWebhookService()
-	defer svc.Stop(context.Background())
-
-	// SendAt 全部放未来：避免 30s 轮询的后台派发器与本用例抢占同一批行。
-	future := time.Now().Add(time.Hour)
-
-	// 主键必须显式指定且足够大：重放走 sendOutbound 的幂等键是 "delayed-<rec.ID>"，
-	// 而 reply_guard 认领表是进程级共享状态（内存 map 或 Redis，TTL 10 分钟）。
-	// 测试库每个用例重建后自增 id 又从 1 开始，于是撞上同包更早用例留下的 delayed-1
-	// 认领时，sendOutbound 直接按「已回复」跳过并返回 (false, nil)，本用例就被误判成
-	// 「放弃重投」（全量跑红、单跑绿）。用时间戳派生的大主键让键在本用例内唯一。
-	baseID := uint(800_000_000 + time.Now().UnixNano()%19_000_000)
-	seedClaimed := func(t *testing.T, rec *DelayedOutboundReply) {
-		t.Helper()
-		now := time.Now()
-		until := now.Add(time.Minute)
-		rec.Status = model.DelayedStatusSending
-		rec.ClaimToken = fmt.Sprintf("retry-test-token-%d", rec.ID)
-		rec.ClaimedAt = &now
-		rec.LeaseUntil = &until
-		if err := db.Create(rec).Error; err != nil {
-			t.Fatalf("seed valid claim: %v", err)
-		}
-		seedReplayAISession(t, db, context.Background(), rec)
-	}
-
 	t.Run("重投仍失败则原地退避改排", func(t *testing.T) {
-		rec := &DelayedOutboundReply{
-			ID:       baseID,
-			Platform: string(ChannelTelegram), AccountID: "5", ConversationID: "8608488951",
-			SenderID: "8608488951", Content: "重投还是失败",
-			SendAt: future, Status: model.DelayedStatusPending,
-			Kind: model.DelayedKindSendRetry,
-		}
-		seedClaimed(t, rec)
-		svc.replayDelayedOutbound(context.Background(), rec)
-
-		var got DelayedOutboundReply
-		if err := db.First(&got, rec.ID).Error; err != nil {
-			t.Fatalf("read back: %v", err)
+		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindSendRetry)
+		fixture.sender.err, fixture.sender.result = retryableSendErr(), nil
+		fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+		got := fixture.storedTask(t)
+		if fixture.sender.calls != 1 || got.ClaimToken != "" || got.ClaimedAt != nil || got.LeaseUntil != nil || got.SentAt != nil {
+			t.Fatal("重投失败必须只调用一次并释放原租约")
 		}
 		if got.Status != model.DelayedStatusPending {
 			t.Fatalf("可重试失败应回到 pending 等待下一次，got %q", got.Status)
@@ -222,7 +177,7 @@ func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
 			t.Error("last_error 应留下本次失败原因")
 		}
 		var rows int64
-		if err := db.Model(&DelayedOutboundReply{}).Where("conversation_id = ?", rec.ConversationID).Count(&rows).Error; err != nil {
+		if err := fixture.database.WithContext(fixture.ctx).Model(&DelayedOutboundReply{}).Where("conversation_id = ?", fixture.claim.ConversationID).Count(&rows).Error; err != nil {
 			t.Fatalf("count: %v", err)
 		}
 		if rows != 1 {
@@ -231,21 +186,16 @@ func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
 	})
 
 	t.Run("次数用尽落 failed", func(t *testing.T) {
-		rec := &DelayedOutboundReply{
-			ID:       baseID + 1,
-			Platform: string(ChannelTelegram), AccountID: "5", ConversationID: "8608488952",
-			SenderID: "8608488952", Content: "再也投不出去",
-			SendAt: future, Status: model.DelayedStatusPending,
-			Kind: model.DelayedKindSendRetry, Attempts: sendRetryMaxAttempts,
+		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindSendRetry)
+		fixture.service.ingressSvc = nil
+		db := fixture.database.WithContext(fixture.ctx)
+		rec := fixture.claim
+		if err := db.Model(rec).Update("attempts", sendRetryMaxAttempts).Error; err != nil {
+			t.Fatal(err)
 		}
-		seedClaimed(t, rec)
-		svc.replayDelayedOutbound(context.Background(), rec)
-
-		var got DelayedOutboundReply
-		if err := db.First(&got, rec.ID).Error; err != nil {
-			t.Fatalf("read back: %v", err)
-		}
-		if got.Status != model.DelayedStatusFailed {
+		fixture.service.replayDelayedOutbound(fixture.ctx, rec)
+		got := fixture.storedTask(t)
+		if got.Status != model.DelayedStatusFailed || got.Attempts != sendRetryMaxAttempts || got.SentAt != nil {
 			t.Fatalf("attempts=%d 时应判 failed，got %q", rec.Attempts, got.Status)
 		}
 		if !strings.Contains(got.LastError, "重投次数用尽") {
@@ -256,72 +206,45 @@ func TestReplayDelayedOutbound_Outcomes(t *testing.T) {
 			Count(&outbound).Error; err != nil {
 			t.Fatalf("count: %v", err)
 		}
-		if outbound != 0 {
-			t.Errorf("次数用尽后不得再发起投递，实际出站 %d 行", outbound)
+		if outbound != 1 || fixture.sender.calls != 0 || readOutboundParityRow(t, db, ChannelCustom, rec.CorrelationID).ID != fixture.outbound.ID {
+			t.Errorf("次数用尽后只能保留原出站，实际出站 %d 行，交接 %d 次", outbound, fixture.sender.calls)
 		}
 	})
 
 	t.Run("会话已被回复则旧出站作废", func(t *testing.T) {
-		const conv = "8608488953"
+		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindSendRetry)
+		db := fixture.database.WithContext(fixture.ctx)
+		rec := fixture.claim
 		if err := db.Create(&model.MessageHub{
-			MsgID: "mh:in-sup", Platform: "telegram", AccountID: "5", Direction: "inbound",
-			MsgType: "text", SenderID: conv, Content: "在吗", ConversationID: conv,
-			SentAt: time.Now().Add(-3 * time.Minute),
-		}).Error; err != nil {
-			t.Fatalf("seed inbound: %v", err)
-		}
-		if err := db.Create(&model.MessageHub{
-			MsgID: "mh:human-sup", Platform: "telegram", AccountID: "5", Direction: "outbound",
-			Status:  "delivered",
-			MsgType: "text", SenderID: "5", ReceiverID: conv, Content: "坐席已回复",
-			ConversationID: conv, SentAt: time.Now().Add(-time.Minute),
+			TenantID: rec.TenantID, MsgID: "mh:human-sup", Platform: rec.Platform, AccountID: rec.AccountID, Direction: "outbound",
+			Status: "delivered", MsgType: "text", SenderID: rec.AccountID, ReceiverID: rec.SenderID, Content: "坐席已回复",
+			ConversationID: rec.ConversationID, IsGroup: rec.IsGroup, GroupID: rec.GroupID, SentAt: time.Now(),
+			Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
 		}).Error; err != nil {
 			t.Fatalf("seed outbound: %v", err)
 		}
-		rec := &DelayedOutboundReply{
-			ID:       baseID + 2,
-			Platform: string(ChannelTelegram), AccountID: "5", ConversationID: conv,
-			SenderID: conv, Content: "等待期间的旧 AI 回复",
-			CreatedAt: time.Now().Add(-2 * time.Minute),
-			SendAt:    future, Status: model.DelayedStatusPending,
-			Kind: model.DelayedKindSendRetry,
-		}
-		seedClaimed(t, rec)
-		svc.replayDelayedOutbound(context.Background(), rec)
-
-		var got DelayedOutboundReply
-		if err := db.First(&got, rec.ID).Error; err != nil {
-			t.Fatalf("read back: %v", err)
-		}
-		if got.Status != model.DelayedStatusSuperseded {
+		fixture.service.replayDelayedOutbound(fixture.ctx, rec)
+		got := fixture.storedTask(t)
+		if got.Status != model.DelayedStatusSuperseded || got.SentAt != nil {
 			t.Fatalf("会话已被回复时应判 superseded，got %q", got.Status)
 		}
 		var after int64
-		if err := db.Model(&model.MessageHub{}).Where("conversation_id = ? AND content = ?", conv, "等待期间的旧 AI 回复").
+		if err := db.Model(&model.MessageHub{}).Where("conversation_id = ? AND content = ?", rec.ConversationID, rec.Content).
 			Count(&after).Error; err != nil {
 			t.Fatalf("count: %v", err)
 		}
-		if after != 0 {
-			t.Error("作废的出站不得再投给真实客户")
+		if after != 1 || fixture.sender.calls != 0 || readOutboundParityRow(t, db, ChannelCustom, rec.CorrelationID).ID != fixture.outbound.ID {
+			t.Error("已被替代的回复不得新增出站或交接")
 		}
 	})
 
 	t.Run("免打扰首发保持一次性投递", func(t *testing.T) {
-		rec := &DelayedOutboundReply{
-			ID:       baseID + 3,
-			Platform: string(ChannelTelegram), AccountID: "5", ConversationID: "8608488954",
-			SenderID: "8608488954", Content: "夜间首发失败",
-			SendAt: future, Status: model.DelayedStatusPending,
-			Kind: model.DelayedKindQuietHours,
-		}
-		seedClaimed(t, rec)
-		svc.replayDelayedOutbound(context.Background(), rec)
-
-		var got DelayedOutboundReply
-		if err := db.First(&got, rec.ID).Error; err != nil {
-			t.Fatalf("read back: %v", err)
-		}
-		if got.Status != model.DelayedStatusFailed {
+		fixture := claimDelayedReplyForTest(t, ChannelCustom, model.DelayedKindQuietHours)
+		fixture.sender.err, fixture.sender.result = retryableSendErr(), nil
+		fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+		fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+		got := fixture.storedTask(t)
+		if got.Status != model.DelayedStatusFailed || fixture.sender.calls != 1 || got.SentAt != nil {
 			t.Fatalf("quiet hours 首发失败应如实收口(failed)，got %q", got.Status)
 		}
 		if got.LastError == "" {

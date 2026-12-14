@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import {
   AI_AGENT_DEDICATED_TYPES,
   AI_AGENT_REPLY_TYPES,

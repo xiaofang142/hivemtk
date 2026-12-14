@@ -48,7 +48,16 @@ type agentCacheKey struct {
 type agentCacheEntry struct {
 	ctx       *AgentContext
 	expiresAt time.Time
+	revision  uint64
+	tracked   bool
 }
+
+const agentCacheRevisionStripeCount = 256
+
+var agentCacheRevisions = struct {
+	sync.RWMutex
+	values [agentCacheRevisionStripeCount]uint64
+}{}
 
 // NewAIAgentService 创建智能体服务（绑定全局默认 DB，仅兼容存量测试/调用方）
 // 生产装配一律用 NewAIAgentServiceWithRepo 显式注入仓储。
@@ -154,7 +163,7 @@ func (s *AIAgentService) Create(ctx context.Context, a *model.AIAgent) error {
 		}
 	}
 
-	s.invalidateCache(a.ID)
+	invalidateAgentContexts(a.ID)
 	return nil
 }
 
@@ -212,7 +221,7 @@ func (s *AIAgentService) Update(ctx context.Context, a *model.AIAgent) error {
 	if err := s.repo.Update(ctx, a); err != nil {
 		return err
 	}
-	s.invalidateCache(a.ID)
+	invalidateAgentContexts(a.ID)
 	return nil
 }
 
@@ -221,43 +230,74 @@ func (s *AIAgentService) UpdateStatus(ctx context.Context, id uint, status int) 
 	if err := s.repo.UpdateStatus(ctx, id, status); err != nil {
 		return err
 	}
-	s.invalidateCache(id)
+	invalidateAgentContexts(id)
 	return nil
 }
 
-// Delete 删除智能体
-// 业务约束：若智能体被渠道绑定或客服挂载引用，应先解绑
 func (s *AIAgentService) Delete(ctx context.Context, id uint) error {
+	if s == nil || s.repo == nil {
+		return repository.ErrChannelStoreUnavailable
+	}
+	return deleteUnboundAgent(ctx, s.repo, id, "")
+}
 
-	existing, err := s.repo.GetByID(ctx, id)
+func deleteUnboundAgent(ctx context.Context, agents *repository.AIAgentRepository, id uint, requiredType model.AgentType) error {
+	if agents == nil {
+		return repository.ErrChannelStoreUnavailable
+	}
+	if id == 0 || tenant.WriteTenantID(ctx) == 0 || tenant.IsSystemScope(ctx) {
+		return gorm.ErrRecordNotFound
+	}
+	err := agents.WithAgentForUpdate(ctx, id, func(locked *repository.AIAgentRepository, agent *model.AIAgent) error {
+		agentType := model.AgentType(strings.ToLower(strings.TrimSpace(agent.AgentType)))
+		if requiredType != "" && agentType != requiredType {
+			return gorm.ErrRecordNotFound
+		}
+		if err := checkAgentReferences(ctx, locked, id); err != nil {
+			return err
+		}
+		switch agentType {
+		case model.AgentTypeLeadMining:
+			return locked.DeleteLeadMiningAgent(ctx, id)
+		case model.AgentTypeCustomerProfile:
+			return locked.DeleteCustomerProfileAgent(ctx, id)
+		default:
+			return locked.Delete(ctx, id)
+		}
+	})
 	if err != nil {
 		return err
 	}
-	bindings, err := s.repo.CountChannelBindingsByAgent(ctx, id)
+	invalidateAgentContexts(id)
+	return nil
+}
+
+func checkAgentReferences(ctx context.Context, agents *repository.AIAgentRepository, id uint) error {
+	accounts, err := agents.ListDirectAccountBindings(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(accounts) > 0 {
+		names := make([]string, 0, len(accounts))
+		for _, account := range accounts {
+			names = append(names, fmt.Sprintf("%s（ID %d）", account.Name, account.ID))
+		}
+		return bizerr.New(bizerr.CodeConflict, "请先解除以下渠道账号的智能体绑定："+strings.Join(names, "、"))
+	}
+	bindings, err := agents.CountChannelBindingsByAgent(ctx, id)
 	if err != nil {
 		return err
 	}
 	if bindings > 0 {
-		return fmt.Errorf("智能体被 %d 个渠道账号绑定，请先解绑", bindings)
+		return bizerr.New(bizerr.CodeConflict, fmt.Sprintf("智能体被 %d 个渠道账号绑定，请先解绑", bindings))
 	}
-	mounts, err := s.repo.CountServiceMountsByAgent(ctx, id)
+	mounts, err := agents.CountServiceMountsByAgent(ctx, id)
 	if err != nil {
 		return err
 	}
 	if mounts > 0 {
-		return fmt.Errorf("智能体被 %d 个客服座席挂载，请先解挂", mounts)
+		return bizerr.New(bizerr.CodeConflict, fmt.Sprintf("智能体被 %d 个客服座席挂载，请先解挂", mounts))
 	}
-	if strings.EqualFold(existing.AgentType, string(model.AgentTypeLeadMining)) {
-		if err := s.repo.DeleteLeadMiningAgent(ctx, id); err != nil {
-			return err
-		}
-		s.invalidateCache(id)
-		return nil
-	}
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return err
-	}
-	s.invalidateCache(id)
 	return nil
 }
 
@@ -278,13 +318,18 @@ func (s *AIAgentService) loadContext(ctx context.Context, agentID uint, useCache
 	}
 	tenantID, _ := tenant.FromContext(ctx)
 	key := agentCacheKey{tenantID: tenantID, agentID: agentID}
+	var revision uint64
 	if useCache {
+		agentCacheRevisions.RLock()
+		revision = agentCacheRevisions.values[agentID%agentCacheRevisionStripeCount]
 		s.cacheMu.RLock()
-		if entry, ok := s.cache[key]; ok && time.Now().Before(entry.expiresAt) {
-			s.cacheMu.RUnlock()
+		entry, ok := s.cache[key]
+		hit := ok && (!entry.tracked || entry.revision == revision) && time.Now().Before(entry.expiresAt)
+		s.cacheMu.RUnlock()
+		agentCacheRevisions.RUnlock()
+		if hit {
 			return entry.ctx, nil
 		}
-		s.cacheMu.RUnlock()
 	}
 
 	agent, err := s.repo.GetByID(ctx, agentID)
@@ -331,12 +376,7 @@ func (s *AIAgentService) loadContext(ctx context.Context, agentID uint, useCache
 	}
 
 	if useCache {
-		s.cacheMu.Lock()
-		s.cache[key] = &agentCacheEntry{
-			ctx:       agentCtx,
-			expiresAt: time.Now().Add(s.cacheTTL),
-		}
-		s.cacheMu.Unlock()
+		s.cacheContext(key, agentCtx, revision)
 	}
 
 	return agentCtx, nil
@@ -384,16 +424,21 @@ func (s *AIAgentService) resolveRagProductIDs(ctx context.Context, agent *model.
 	return out
 }
 
-// invalidateCache 清除该智能体在全部租户下的缓存。
-// 只按 agentID 删：变更可能来自系统域（跨租户可见），不能只清当前租户。
-func (s *AIAgentService) invalidateCache(agentID uint) {
-	s.cacheMu.Lock()
-	for k := range s.cache {
-		if k.agentID == agentID {
-			delete(s.cache, k)
-		}
+func (s *AIAgentService) cacheContext(key agentCacheKey, agent *AgentContext, revision uint64) {
+	agentCacheRevisions.RLock()
+	defer agentCacheRevisions.RUnlock()
+	if revision != agentCacheRevisions.values[key.agentID%agentCacheRevisionStripeCount] {
+		return
 	}
+	s.cacheMu.Lock()
+	s.cache[key] = &agentCacheEntry{ctx: agent, expiresAt: time.Now().Add(s.cacheTTL), revision: revision, tracked: true}
 	s.cacheMu.Unlock()
+}
+
+func invalidateAgentContexts(agentID uint) {
+	agentCacheRevisions.Lock()
+	agentCacheRevisions.values[agentID%agentCacheRevisionStripeCount]++
+	agentCacheRevisions.Unlock()
 }
 
 // BindAssetBundle 将资产包（含平台同步的 local_assets.AssetID）绑定到智能体。
@@ -414,7 +459,7 @@ func (s *AIAgentService) BindAssetBundle(ctx context.Context, agentID uint, asse
 	if err := s.repo.Update(ctx, agent); err != nil {
 		return err
 	}
-	s.invalidateCache(agentID)
+	invalidateAgentContexts(agentID)
 	return nil
 }
 

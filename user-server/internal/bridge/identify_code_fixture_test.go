@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -24,9 +25,6 @@ type bridgeIdentifyFixture struct {
 	ChannelID   uint
 }
 
-// seedCanonicalBridgeFixture 播种 Channel + ChannelAccount 两件套。
-// 识别码在账号行上（一账号一码），不再有独立的渠道级码行。
-// 返回数值 ChannelAccount.ID，显式账号校验与 identify_code 解析使用同一份主数据。
 func seedCanonicalBridgeFixture(t *testing.T, db *gorm.DB, tenantID uint, channel, accountName string) bridgeIdentifyFixture {
 	t.Helper()
 	return seedCanonicalBridgeFixtureWithID(t, db, tenantID, channel, accountName, 0)
@@ -60,8 +58,6 @@ func seedCanonicalBridgeFixtureWithID(t *testing.T, db *gorm.DB, tenantID uint, 
 	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(account).Error; err != nil {
 		t.Fatalf("写入 canonical 账号夹具失败 channel=%s: %v", channel, err)
 	}
-	// 一账号一码：识别码就是账号行上的 identify_code，没有独立的「渠道级码」。
-	// Code 与 AccountCode 相同，保留两个字段名是为了不惊动既有调用点。
 	return bridgeIdentifyFixture{
 		Code: account.IdentifyCode, AccountCode: account.IdentifyCode,
 		AccountID: strconv.FormatUint(uint64(account.ID), 10),
@@ -81,7 +77,8 @@ func bindingCtxWithIdentifyCode(t *testing.T, rawQuery, identifyCode string) *gi
 
 func newCanonicalAckHandler(t *testing.T, channel, accountName string) (*gorm.DB, *BridgeIngestHandler, bridgeIdentifyFixture) {
 	t.Helper()
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
+	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
+	outboundfixture.Migrate(t, database)
 	fixture := seedCanonicalBridgeFixture(t, database, 1, channel, accountName)
 	h := NewBridgeIngestHandlerWithMock(nil, nil)
 	h.ingress = service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)

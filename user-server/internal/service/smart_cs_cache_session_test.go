@@ -72,11 +72,23 @@ func TestCacheSession_AutomaticHitRequiresAtomicAccounting(t *testing.T) {
 			orch := NewSmartCSOrchestrator(nil, &OrchestratorConfig{EnableAutoReply: true, ConfidenceThreshold: .7, MaxAIConsecutive: 2}, nil)
 			orch.SetFAQAnswerCache(cacheSvc, llm.NewEmbeddingService())
 			result := &HandleResult{SessionID: "cache-session-proof"}
-			got, hit := orch.lookupFAQAnswerCache(ctx, kbID, faqPromptVersion, vec1024Unit(), result)
-			if hit != tc.wantHit {
-				t.Fatalf("缓存成功必须以完整记账为前提：实际=%v 预期=%v", hit, tc.wantHit)
+			orch.applyConsecutiveReplyPolicy(ctx, result, &AgentContext{MaxAIConsecutive: 2}, 0)
+			got, handled := orch.lookupFAQAnswerCache(ctx, kbID, faqPromptVersion, vec1024Unit(), result)
+			if handled != (tc.wantHit || tc.exhausted) || result.CacheReplyUsed != tc.wantHit {
+				t.Fatalf("缓存处理状态有误：handled=%v used=%v", handled, result.CacheReplyUsed)
 			}
-			if !tc.wantHit && (result.AIReplied || result.Reply != "" || got != nil) {
+			if tc.exhausted {
+				if got != result || !result.Transferred || result.HandlerType != model.HandlerTypeHuman || result.processingErr != nil || result.AIReplied || result.Reply != "" {
+					t.Fatalf("额度耗尽应转人工并终止生成：%+v", result)
+				}
+				var session model.CustomerSession
+				if err := database.WithContext(ctx).Where("session_id = ?", result.SessionID).First(&session).Error; err != nil {
+					t.Fatal(err)
+				}
+				if session.Status != model.SessionStatusWaiting || session.HandlerType != model.HandlerTypeHuman || session.AIReplyCount != 0 || session.HandoffReason == "" || session.HandoffReason != result.TransferReason {
+					t.Fatal("转人工必须保存等待状态、原因并重置连续回复计数")
+				}
+			} else if !tc.wantHit && (result.AIReplied || result.Reply != "" || got != nil) {
 				t.Fatal("失败缓存出口不得污染正常生成结果")
 			}
 			var messages int64

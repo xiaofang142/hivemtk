@@ -37,13 +37,7 @@ func setupPermissionRoutes(auth *gin.RouterGroup) {
 	admin := auth.Group("/system/permissions", middleware.RequireAdminMiddleware())
 	{
 		admin.GET("/audit-logs", auditCtrl.ListAuditLogs)
-		admin.PUT("/:id/enabled", deprecatedAccountRoute("/enabled"), accountCtrl.SetEnabled)
-		admin.PUT("/:id/password", deprecatedAccountRoute("/password"), accountCtrl.ResetPassword)
+		admin.PUT("/:id/enabled", middleware.DeprecatedRouteWithID("/api/system/users/", "/enabled"), accountCtrl.SetEnabled)
+		admin.PUT("/:id/password", middleware.DeprecatedRouteWithID("/api/system/users/", "/password"), accountCtrl.ResetPassword)
 	}
-}
-
-func deprecatedAccountRoute(suffix string) gin.HandlerFunc {
-	return middleware.DeprecatedRoute(func(c *gin.Context) string {
-		return "/api/system/users/" + c.Param("id") + suffix
-	})
 }

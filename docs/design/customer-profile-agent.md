@@ -7,11 +7,11 @@
 | 需求 | 落地 |
 |---|---|
 | 客户智能体管理（列表/修改/删除/画像池/关键词/语义关键词/人设/系统提示词/状态） | 复用 `ai_agents`，`agent_type='customer_profile'`；专用规则表 `customer_profile_rules`；管理页 `/customer360/profile-agents`（仅左侧菜单进入，客户管理页不设按钮），后端 `/api/manage/customer-profile-agents` |
-| channels/accounts 增加用户智能体，群聊触发 500、单聊触发 50 | `channel_accounts` 新增绑定列与四个策略列，默认阈值 500/50；`AccountMessageGate` 新增 `profile` 模块 |
+| 渠道账号绑定画像智能体，分别开启群聊和单聊画像 | `AccountMessageGate` 的 `profile` 模块检查账号、绑定与对应开关，有新消息时整理 |
 | 消息总线异步调用 | `InboxIngressService` 持久化成功后 `CustomerProfileService.Enqueue(hub)`，独立队列与 worker |
 | 提取双方聊天、发言者名字、群聊名称 | `MessageHistoryReader` 读取同会话双向历史；每条消息带发言者；群聊名称取 hub.Extra["group_name"] |
 | LLM 判定：多轮上下文、人设、系统提示词、画像标签池 | 系统提示词由智能体人设/系统提示词 + 规则描述 + 画像池 + 输出契约拼装；历史按时间顺序作为对话消息 |
-| 没有返回标签也必须生成可信、非泛化标签 | 两层兜底：先做标签清洗与黑名单过滤；为空则带强制指令重试一次；仍为空时按对话原文的关键词命中和可观察行为生成低置信度标签，绝不写入「用户/客户/活跃/普通」这类泛词 |
+| 只保存有对话证据的具体标签 | 清洗结果为空时重试一次。两轮均无有效标签时保留空结果。判定失败时记录错误并保留上次成功游标。 |
 | customerImportJob 导入用户与画像标签 | 模板新增 `profile_tags` 列；导入时同时写 `customers.tags` 与 `customer_tag_assignments`（source=import） |
 
 ## 2. 数据模型
@@ -33,8 +33,8 @@
 `channel_accounts` 新增：
 
 - `customer_profile_agent_id`（绑定用户智能体）
-- `group_profile_enabled` / `group_profile_message_threshold`（默认 500）
-- `private_profile_enabled` / `private_profile_message_threshold`（默认 50）
+- `group_profile_enabled` 和 `private_profile_enabled` 分别控制群聊和单聊画像。
+- `group_profile_message_threshold` 和 `private_profile_message_threshold` 是历史字段。自 `45bf39a26` 起，画像执行不再检查这两个值。
 
 ### 2.3 运行游标
 
@@ -62,7 +62,7 @@
 
 ### 3.2 渠道账号
 
-`ChannelAccountSave`、`ChannelAccountDetail`、账号下拉视图同步新增 5 个字段；创建时默认 500/50；更新走同一份字段映射。
+`ChannelAccountSave`、`ChannelAccountDetail` 和账号下拉视图保留原有字段。管理页只提交绑定和画像开关，编辑时不覆盖历史画像条数。
 
 ## 4. 画像执行流程
 
@@ -70,18 +70,13 @@
 2. worker：以系统作用域读出 hub，再用 `tenant.OnlyTenant` 处理。
 3. `AccountMessageGate.Decide(scope, profile)`：账号启用、状态正常、绑定了智能体才继续。
 4. 会话键：群聊用 `group_id`，单聊用 `conversation_id`；读取游标。
-5. `MessageHubRepository.CountConversationSince` 统计游标之后的消息数；小于阈值直接返回（不调 LLM）。
+5. 跳过已处理过的任务，统计游标之后的消息数。有新增消息即可整理，失败退避期内跳过判定。
 6. 解析客户：`leadMiningUnifiedIDFor(platform, account_id, sender_id)` → `GetByUnifiedID`；不存在则按渠道身份字段创建。群聊画像对象始终是当前发言人，群只作为语境。
 7. 读取当前会话最近 80 条双向历史消息，并据此拼装画像提示词。
 8. `llm.Dispatcher.DispatchStructured` 输出：
    `{ "tags": [{"tag": "...", "category": "behavioral", "confidence": 0.8}], "summary": "..." }`
 9. 标签清洗：去空白与 `#` 前缀、长度 2–20、拒绝纯数字/标点/换行、拒绝泛词黑名单、拒绝与客户名或发言者名相同；分类限定在 demographic/behavioral/transactional/psychographic。
-10. 为空：带「必须输出至少一个基于原话的具体标签」重试一次；仍为空则走确定性兜底：
-    - 画像池/关键词/语义关键词在对话文本中命中 → `关注:<命中词>`
-    - 出现问句 → `行为:主动提问`
-    - 出现价格/优惠词 → `行为:关注价格`
-    - 出现急/尽快/今天等 → `行为:需求紧迫`
-    - 最后兜底 `行为:已建立对话`（confidence 0.3）
+10. 清洗后为空则重试一次。关键词和语义命中仅用于提供候选，重试成功但仍无标签时不写新标签。重试出错时按失败处理。
 11. 持久化：`customer_tag_assignments` 逐条 Upsert（source=ai_profile），`Customer.Tags` 用 `ApplyTagChange` 原子合并。
 12. 成功/失败都 Upsert 游标行，失败写 error 并把游标停在原处，下一条消息自然重试。
 
@@ -90,7 +85,7 @@
 - 新增 `user-web/src/api/customerProfileAgent.js`。
 - 新增 `user-web/src/views/customer360/ProfileAgents.vue`，交互对齐 `leads/MiningAgents.vue`：列表、新增/编辑弹窗（画像池、关键词、语义关键词、规则描述、人设、系统提示词、模型、状态）、删除确认、绑定账号展示。
 - `customer360/List.vue` 不再提供进入本页的入口（客户管理页不出现「客户智能体管理」按钮）；本页只能从左侧菜单「客户与销售 → 客户智能体」进入。
-- `channels/account-manage.vue` 增加用户智能体绑定与群聊/单聊开关、阈值输入（默认 500/50）。
+- `channels/account-manage.vue` 提供画像智能体绑定和群聊、单聊开关，说明新消息触发条件。
 - 路由模块 `customer360.js` 增加 `/customer360/profile-agents`。
 - 菜单模型增加对应菜单项与 i18n 中英文键。
 
@@ -100,8 +95,8 @@
 
 ## 7. 验证
 
-- 单测：标签清洗/泛词过滤/确定性兜底、门禁 profile 分支、阈值统计与游标推进、导入标签落归属表。
+- 单测覆盖标签清洗、泛词过滤、空结果与失败重试、画像开关、新消息触发、游标推进、导入标签落归属表。
 - 架构门禁：`bash scripts/check-architecture.sh`、`check_naked_goroutine.sh`、`check-gorm-only.sh`。
 - 构建：`go build ./... && go vet ./...`。
 - 前端：`npm run lint:check`（或至少 eslint 目标文件）。
-- 端到端：用低阈值账号导入一批消息，确认画像标签写入 `customer_tag_assignments` 与 `customers.tags`，且自动回复/线索链路不受影响。
+- 端到端使用开启画像的测试账号输入新消息，确认有依据的标签写入 `customer_tag_assignments` 与 `customers.tags`，并核对自动回复和线索链路。

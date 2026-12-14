@@ -45,7 +45,7 @@
           <span>授权时间线</span>
           <el-button
             size="small"
-            :disabled="!customerId"
+            :disabled="!inputId || recording"
             @click="loadTimeline"
           >
             刷新
@@ -58,11 +58,12 @@
         :closable="false"
         show-icon
         class="section-alert"
-        title="同意事实账只追加、不覆盖：grant/revoke 都是新事件，最新一条决定当前有效状态，撤回永远压过历史授权。"
+        title="展示查询客户及关联身份最近 100 条事件。追加记录只写入查询客户。各身份按目的和渠道取最新适用事件，任一身份仍撤回时，其他身份的授权不能抵消撤回。"
       />
 
       <el-form
         :model="recordForm"
+        :disabled="!timelineOwner || recording"
         inline
         class="record-form"
         @submit.prevent
@@ -128,7 +129,7 @@
           <el-button
             type="primary"
             :loading="recording"
-            :disabled="!customerId"
+            :disabled="!timelineOwner"
             @click="submitRecord"
           >
             追加记录
@@ -141,6 +142,11 @@
         border
         size="small"
       >
+        <el-table-column
+          prop="one_id"
+          label="客户 ID"
+          min-width="140"
+        />
         <el-table-column
           label="事件时间"
           width="170"
@@ -214,7 +220,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="customerId ? '该客户暂无授权事件' : '请先输入客户 ID 并加载'" />
+          <el-empty :description="timelineOwner ? '该客户暂无授权事件' : '请先输入客户 ID 并加载'" />
         </template>
       </el-table>
     </el-card>
@@ -230,7 +236,7 @@
           <div>
             <el-button
               size="small"
-              :disabled="!customerId"
+              :disabled="!inputId || savingPref"
               @click="loadPreferences"
             >
               刷新
@@ -238,7 +244,7 @@
             <el-button
               size="small"
               type="primary"
-              :disabled="!customerId"
+              :disabled="!preferencesOwner || savingPref"
               @click="openPreferenceDialog()"
             >
               新增偏好
@@ -252,7 +258,7 @@
         :closable="false"
         show-icon
         class="section-alert"
-        title="偏好是当前快照：渠道行优先于全渠道行。暂停时 paused_until 留空表示无限期，填写则必须是 RFC3339 时刻。"
+        title="新增偏好写入查询客户，编辑只更新该行所属的客户、目的和渠道。各身份优先采用指定渠道偏好，任一关联身份的有效暂停都会阻止触达。"
       />
 
       <el-table
@@ -260,6 +266,11 @@
         border
         size="small"
       >
+        <el-table-column
+          prop="one_id"
+          label="客户 ID"
+          min-width="140"
+        />
         <el-table-column
           prop="purpose"
           label="目的"
@@ -320,6 +331,7 @@
             <el-button
               link
               type="primary"
+              :disabled="!preferencesOwner || !row.one_id || savingPref"
               @click="openPreferenceDialog(row)"
             >
               编辑
@@ -327,7 +339,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty :description="customerId ? '该客户暂无偏好快照' : '请先输入客户 ID 并加载'" />
+          <el-empty :description="preferencesOwner ? '该客户暂无偏好快照' : '请先输入客户 ID 并加载'" />
         </template>
       </el-table>
     </el-card>
@@ -337,20 +349,27 @@
       :title="prefDialogTitle"
       width="520px"
       :close-on-click-modal="false"
+      :close-on-press-escape="!savingPref"
+      :show-close="!savingPref"
       destroy-on-close
     >
       <el-form
         ref="prefFormRef"
         :model="prefForm"
         :rules="prefRules"
+        :disabled="savingPref"
         label-width="110px"
       >
+        <el-form-item label="客户 ID">
+          {{ preferenceTarget?.id }}
+        </el-form-item>
         <el-form-item
           label="目的"
           prop="purpose"
         >
           <el-select
             v-model="prefForm.purpose"
+            :disabled="preferenceTarget?.editing || savingPref"
             style="width: 100%"
           >
             <el-option
@@ -364,6 +383,7 @@
         <el-form-item label="渠道">
           <ChannelSelect
             v-model="prefForm.channel"
+            :disabled="preferenceTarget?.editing || savingPref"
             placeholder="全渠道（默认）"
             style="width: 100%"
           />
@@ -384,7 +404,7 @@
             type="datetime"
             placeholder="留空表示无限期"
             value-format="YYYY-MM-DDTHH:mm:ssZ"
-            :disabled="!prefForm.paused"
+            :disabled="!prefForm.paused || savingPref"
             style="width: 100%"
           />
           <div class="field-hint">
@@ -399,7 +419,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="prefDialogVisible = false">
+        <el-button
+          :disabled="savingPref"
+          @click="prefDialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
@@ -415,7 +438,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { contactConsentApi } from '@/api/contactConsent'
@@ -440,16 +463,24 @@ const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}
 const route = useRoute()
 const catalog = useChannelCatalogStore()
 
-const customerId = ref(String(route.query.customer_id || route.query.one_id || ''))
+const customerId = ref('')
+const inputId = computed(() => customerId.value.trim())
+const timelineOwner = ref('')
+const preferencesOwner = ref('')
+const timelineError = ref('')
+const preferencesError = ref('')
+const loadError = computed(() => [timelineError.value, preferencesError.value].filter(Boolean).join('；'))
 const timeline = ref([])
 const preferences = ref([])
 const loadingTimeline = ref(false)
 const loadingPrefs = ref(false)
 const recording = ref(false)
 const savingPref = ref(false)
-const loadError = ref('')
+let timelineRequest = 0
+let preferencesRequest = 0
+let customerRevision = 0
 
-const recordForm = reactive({
+const newRecord = () => ({
   decision: 'grant',
   purpose: 'marketing',
   channel_scope: '',
@@ -458,57 +489,62 @@ const recordForm = reactive({
   evidence_ref: ''
 })
 
-const requireCustomerId = () => {
-  const id = customerId.value.trim()
-  if (!id) {
-    ElMessage.warning('请先输入客户 ID')
-    return ''
-  }
-  return id
-}
+const recordForm = reactive(newRecord())
 
 const loadTimeline = async () => {
-  const id = requireCustomerId()
-  if (!id) return
+  const id = inputId.value
+  if (!id || recording.value) return
+  const request = ++timelineRequest
+  timelineOwner.value = ''
   loadingTimeline.value = true
-  loadError.value = ''
+  timelineError.value = ''
   try {
     const res = await contactConsentApi.getTimeline(id, { limit: 100 })
+    if (request !== timelineRequest) return
+    if (!res || !('list' in res) || (res.list !== null && !Array.isArray(res.list))) throw new Error('授权时间线格式错误')
     timeline.value = res?.list || []
+    timelineOwner.value = id
   } catch (e) {
+    if (request !== timelineRequest) return
     timeline.value = []
-    loadError.value = e.message || '加载授权时间线失败'
+    timelineError.value = e.message || '加载授权时间线失败'
   } finally {
-    loadingTimeline.value = false
+    if (request === timelineRequest) loadingTimeline.value = false
   }
 }
 
 const loadPreferences = async () => {
-  const id = requireCustomerId()
-  if (!id) return
+  const id = inputId.value
+  if (!id || savingPref.value || prefDialogVisible.value) return
+  const request = ++preferencesRequest
+  preferencesOwner.value = ''
   loadingPrefs.value = true
+  preferencesError.value = ''
   try {
     const res = await contactConsentApi.getPreferences(id)
+    if (request !== preferencesRequest) return
+    if (!res || !('list' in res) || (res.list !== null && !Array.isArray(res.list))) throw new Error('偏好列表格式错误')
     preferences.value = res?.list || []
+    preferencesOwner.value = id
   } catch (e) {
+    if (request !== preferencesRequest) return
     preferences.value = []
-    loadError.value = e.message || '加载偏好列表失败'
+    preferencesError.value = e.message || '加载偏好列表失败'
   } finally {
-    loadingPrefs.value = false
+    if (request === preferencesRequest) loadingPrefs.value = false
   }
 }
 
 const loadAll = () => {
-  const id = requireCustomerId()
-  if (!id) return
-  loadError.value = ''
+  if (!inputId.value) return ElMessage.warning('请先输入客户 ID')
   loadTimeline()
   loadPreferences()
 }
 
 const submitRecord = async () => {
-  const id = requireCustomerId()
-  if (!id) return
+  const id = timelineOwner.value
+  if (!id || id !== inputId.value || recording.value) return
+  const revision = customerRevision
   recording.value = true
   try {
     const payload = {
@@ -519,27 +555,32 @@ const submitRecord = async () => {
       source: recordForm.source,
       evidence_ref: recordForm.evidence_ref.trim()
     }
-    await contactConsentApi.record(id, payload)
-    ElMessage.success(recordForm.decision === 'grant' ? '已追加授权记录' : '已追加撤回记录')
+    const receipt = await contactConsentApi.record(id, payload)
+    if (revision !== customerRevision) return
+    if (receipt?.recorded !== true) throw new Error('授权记录结果未确认，请刷新时间线核对')
+    ElMessage.success(payload.decision === 'grant' ? '已追加授权记录' : '已追加撤回记录')
     recordForm.evidence_ref = ''
+    recording.value = false
     loadTimeline()
   } catch (e) {
-    ElMessage.error(e.message || '追加记录失败')
+    if (revision === customerRevision) ElMessage.error(e.message || '追加记录失败')
   } finally {
-    recording.value = false
+    if (revision === customerRevision) recording.value = false
   }
 }
 
 const prefDialogVisible = ref(false)
 const prefDialogTitle = ref('')
 const prefFormRef = ref()
-const prefForm = reactive({
+const preferenceTarget = shallowRef(null)
+const newPreference = () => ({
   purpose: 'marketing',
   channel: '',
   paused: false,
   paused_until: '',
   timezone: ''
 })
+const prefForm = reactive(newPreference())
 
 const validatePausedUntil = (rule, value, callback) => {
   if (!prefForm.paused || !value) {
@@ -558,8 +599,6 @@ const prefRules = {
   paused_until: [{ validator: validatePausedUntil, trigger: 'change' }]
 }
 
-// 后端返回的 paused_until 可能带小数秒/时区，el-date-picker 按 value-format
-// 严格解析时可能读不出来；统一转成本地时区的 RFC3339 字符串再回填。
 const toPickerValue = (value) => {
   if (!value) return ''
   const d = new Date(value)
@@ -572,6 +611,10 @@ const toPickerValue = (value) => {
 }
 
 const openPreferenceDialog = (row) => {
+  const owner = preferencesOwner.value
+  if (!owner || owner !== inputId.value || savingPref.value || prefDialogVisible.value) return
+  if (row && (!preferences.value.includes(row) || !row.one_id || !row.purpose)) return
+  preferenceTarget.value = { id: row ? row.one_id : owner, editing: !!row, purpose: row?.purpose, channel: row?.channel || '' }
   prefDialogTitle.value = row ? '编辑偏好' : '新增偏好'
   prefForm.purpose = row?.purpose || 'marketing'
   prefForm.channel = row?.channel || ''
@@ -586,28 +629,30 @@ const onPausedChange = (paused) => {
 }
 
 const submitPreference = async () => {
-  const id = requireCustomerId()
-  if (!id || !prefFormRef.value) return
-  await prefFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    savingPref.value = true
-    try {
-      await contactConsentApi.setPreference(id, {
-        purpose: prefForm.purpose,
-        channel: prefForm.channel || '',
-        paused: prefForm.paused,
-        paused_until: prefForm.paused && prefForm.paused_until ? prefForm.paused_until : '',
-        timezone: prefForm.timezone.trim()
-      })
-      ElMessage.success('偏好已保存')
-      prefDialogVisible.value = false
-      loadPreferences()
-    } catch (e) {
-      ElMessage.error(e.message || '保存偏好失败')
-    } finally {
-      savingPref.value = false
-    }
-  })
+  const target = preferenceTarget.value
+  if (!target || !prefDialogVisible.value || !prefFormRef.value || savingPref.value || preferencesOwner.value !== inputId.value) return
+  savingPref.value = true
+  try {
+    const valid = await prefFormRef.value.validate().catch(() => false)
+    if (!valid || target !== preferenceTarget.value || !prefDialogVisible.value) return
+    const receipt = await contactConsentApi.setPreference(target.id, {
+      purpose: target.editing ? target.purpose : prefForm.purpose,
+      channel: target.editing ? target.channel : prefForm.channel || '',
+      paused: prefForm.paused,
+      paused_until: prefForm.paused && prefForm.paused_until ? prefForm.paused_until : '',
+      timezone: prefForm.timezone.trim()
+    })
+    if (target !== preferenceTarget.value) return
+    if (receipt?.updated !== true) throw new Error('偏好保存结果未确认，请刷新列表核对')
+    ElMessage.success('偏好已保存')
+    prefDialogVisible.value = false
+    savingPref.value = false
+    loadPreferences()
+  } catch (e) {
+    if (target === preferenceTarget.value) ElMessage.error(e.message || '保存偏好失败')
+  } finally {
+    if (target === preferenceTarget.value) savingPref.value = false
+  }
 }
 
 const sourceText = (source) => SOURCE_OPTIONS.find((s) => s.value === source)?.label || source || '-'
@@ -620,10 +665,33 @@ const formatTime = (value) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
-onMounted(() => {
-  catalog.ensure()
-  if (customerId.value.trim()) loadAll()
-})
+function resetCustomer() {
+  customerRevision++
+  timelineRequest++
+  preferencesRequest++
+  timeline.value = []
+  preferences.value = []
+  timelineOwner.value = ''
+  preferencesOwner.value = ''
+  timelineError.value = ''
+  preferencesError.value = ''
+  loadingTimeline.value = false
+  loadingPrefs.value = false
+  recording.value = false
+  savingPref.value = false
+  prefDialogVisible.value = false
+  preferenceTarget.value = null
+  Object.assign(recordForm, newRecord())
+  Object.assign(prefForm, newPreference())
+}
+
+watch(inputId, resetCustomer, { flush: 'sync' })
+watch(() => route.query.customer_id || route.query.one_id, id => {
+  customerId.value = typeof id === 'string' ? id.trim() : ''
+  if (inputId.value) loadAll()
+}, { immediate: true })
+onMounted(() => catalog.ensure())
+onBeforeUnmount(resetCustomer)
 </script>
 
 <style scoped>

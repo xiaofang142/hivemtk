@@ -11,10 +11,7 @@ import (
 	"hivemtk-user/internal/model"
 )
 
-// recordingShortLinkService 是 ShortLinkService 的内存替身：
-// 只实现 GenerateShortLink 用到的四个方法；其余方法由嵌入的接口兜底，
-// 一旦被误调用即 panic，从而暴露越界依赖。
-type recordingShortLinkService struct {
+type shortLinkGenerationRecorder struct {
 	ShortLinkService
 	code      string
 	genErr    error
@@ -31,15 +28,18 @@ type recordingShortLinkService struct {
 	links       map[uint]*dto.ShortLinkResponse
 }
 
-func newRecordingShortLinkService() *recordingShortLinkService {
-	return &recordingShortLinkService{
+func newShortLinkGenerationRecorder() *shortLinkGenerationRecorder {
+	return &shortLinkGenerationRecorder{
 		code:   "Ab3xY9",
 		nextID: 100,
 		links:  map[uint]*dto.ShortLinkResponse{},
 	}
 }
 
-func (f *recordingShortLinkService) GenerateShortCode(_ context.Context, req *dto.GenerateShortCodeRequest) (*dto.GenerateShortCodeResponse, error) {
+func (f *shortLinkGenerationRecorder) GenerateShortCode(
+	_ context.Context,
+	req *dto.GenerateShortCodeRequest,
+) (*dto.GenerateShortCodeResponse, error) {
 	f.genCalls++
 	cp := *req
 	f.genReq = &cp
@@ -49,7 +49,10 @@ func (f *recordingShortLinkService) GenerateShortCode(_ context.Context, req *dt
 	return &dto.GenerateShortCodeResponse{ShortCode: f.code}, nil
 }
 
-func (f *recordingShortLinkService) Create(_ context.Context, req *dto.CreateShortLinkRequest) (*dto.ShortLinkResponse, error) {
+func (f *shortLinkGenerationRecorder) Create(
+	_ context.Context,
+	req *dto.CreateShortLinkRequest,
+) (*dto.ShortLinkResponse, error) {
 	f.createCalls++
 	cp := *req
 	f.createReq = &cp
@@ -75,14 +78,14 @@ func (f *recordingShortLinkService) Create(_ context.Context, req *dto.CreateSho
 	return resp, nil
 }
 
-func (f *recordingShortLinkService) GetByID(_ context.Context, id uint) (*dto.ShortLinkResponse, error) {
+func (f *shortLinkGenerationRecorder) GetByID(_ context.Context, id uint) (*dto.ShortLinkResponse, error) {
 	if resp, ok := f.links[id]; ok {
 		return resp, nil
 	}
 	return nil, errors.New("not found")
 }
 
-func (f *recordingShortLinkService) Delete(_ context.Context, id uint) error {
+func (f *shortLinkGenerationRecorder) Delete(_ context.Context, id uint) error {
 	f.deleted = append(f.deleted, id)
 	delete(f.links, id)
 	return f.deleteErr
@@ -103,7 +106,7 @@ func newTikTokCardForShortLink(oldLink uint, redirect string) *faCardRepo {
 // 且在任何写卡/删链动作之前返回（D-44 + FA-CARD-01）。
 func TestTikTokShortLink_NonHTTPSRejectedNoWrite(t *testing.T) {
 	cardRepo := newTikTokCardForShortLink(11, "http://example.com")
-	slSvc := newRecordingShortLinkService()
+	slSvc := newShortLinkGenerationRecorder()
 	slSvc.validate = true
 	slSvc.links[11] = &dto.ShortLinkResponse{ID: 11, ShortCode: "old"}
 	svc := &tiktokCardService{repo: cardRepo, shortLinkService: slSvc}
@@ -129,7 +132,7 @@ func TestTikTokShortLink_NonHTTPSRejectedNoWrite(t *testing.T) {
 // 卡片关联新链 ID，成功后旧链被删除。
 func TestTikTokShortLink_UsesValidatedServiceAndRecyclesOld(t *testing.T) {
 	cardRepo := newTikTokCardForShortLink(11, "https://example.com/go")
-	slSvc := newRecordingShortLinkService()
+	slSvc := newShortLinkGenerationRecorder()
 	slSvc.validate = true
 	slSvc.links[11] = &dto.ShortLinkResponse{ID: 11, ShortCode: "old"}
 	svc := &tiktokCardService{repo: cardRepo, shortLinkService: slSvc}
@@ -177,7 +180,7 @@ func TestTikTokShortLink_UsesValidatedServiceAndRecyclesOld(t *testing.T) {
 // 短码生成失败：不建链、不写卡、不删旧链。
 func TestTikTokShortLink_GenerateCodeFailureNoWrite(t *testing.T) {
 	cardRepo := newTikTokCardForShortLink(11, "https://example.com/go")
-	slSvc := newRecordingShortLinkService()
+	slSvc := newShortLinkGenerationRecorder()
 	slSvc.genErr = errors.New("gen boom")
 	slSvc.links[11] = &dto.ShortLinkResponse{ID: 11, ShortCode: "old"}
 	svc := &tiktokCardService{repo: cardRepo, shortLinkService: slSvc}

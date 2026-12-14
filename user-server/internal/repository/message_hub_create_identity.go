@@ -12,6 +12,13 @@ import (
 	"gorm.io/gorm"
 )
 
+func setMessageCreationTime(database *gorm.DB, createdAt *time.Time) error {
+	if !createdAt.IsZero() {
+		return nil
+	}
+	return database.Raw("SELECT clock_timestamp()").Row().Scan(createdAt)
+}
+
 func (r *MessageHubRepository) inMessageAccount(ctx context.Context, platform, accountID string) *MessageHubRepository {
 	scoped := *r
 	scoped.db = r.db.WithContext(ctx).

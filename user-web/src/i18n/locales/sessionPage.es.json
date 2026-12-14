@@ -1,0 +1,6 @@
+{
+  "status": "Filtrar por estado de la conversación",
+  "locating": "Buscando conversación…",
+  "notFound": "No se encontró la conversación {id}. Comprueba el ID o tus permisos de acceso.",
+  "agentRetry": "No se pudo cargar tu perfil de agente. Reintentar"
+}

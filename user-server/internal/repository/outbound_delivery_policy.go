@@ -1,8 +1,7 @@
 package repository
 
-// outboundDeliveryPredicate 只接收仓储内部固定的表限定符，不接收请求输入。
-// extra 是 text：空值兼容旧行；非法 JSON 导致查询失败而非放行审计。
-// duplicate_of 是旧审计标识，delivery_kind=audit 是新审计标识，两者都不能投递。
+import "fmt"
+
 func outboundDeliveryPredicate(table string) string {
 	prefix := ""
 	if table != "" {
@@ -13,12 +12,81 @@ func outboundDeliveryPredicate(table string) string {
 		"COALESCE(" + extra + "->>'delivery_kind', '') <> 'audit'"
 }
 
-// outboundRecoverableErrorPredicate 不允许将未知结果、人工对账、耗尽预算的来源痕迹抹掉。
+const consumedReplyBatchPredicate = `EXISTS (
+	SELECT 1 FROM reply_message_batches AS batch
+	JOIN reply_message_scopes AS scope ON scope.tenant_id = batch.tenant_id AND scope.scope_id = batch.scope_id
+	JOIN reply_message_receipts AS registered ON registered.tenant_id = scope.tenant_id AND registered.scope_id = scope.scope_id
+		AND registered.hub_id = source.id
+	WHERE batch.tenant_id = source.tenant_id AND batch.batch_id = NULLIF(outgoing.metadata->>'reply_message_batch_id', '')
+		AND batch.status = 'completed' AND batch.lease_token = '' AND scope.active_batch_id <> batch.batch_id
+		AND batch.lease_until BETWEEN outgoing.created_at AND statement_timestamp() + interval '5 seconds'
+		AND batch.consumed_at BETWEEN floor(extract(epoch FROM outgoing.created_at) * 1000) AND floor(extract(epoch FROM batch.lease_until) * 1000)
+		AND batch.created_at <= outgoing.created_at AND registered.created_at <= outgoing.created_at
+		AND registered.state IN ('pending', 'frozen', 'consumed')
+		AND scope.canonical_account_id > 0 AND scope.platform = source.platform AND scope.account_id = source.account_id
+		AND scope.namespace = outgoing.metadata->>'account_namespace' AND scope.is_group = source.is_group
+		AND scope.conversation_id = CASE WHEN source.is_group THEN source.group_id ELSE source.conversation_id END
+		AND CASE WHEN jsonb_typeof(batch.message_ids) = 'array' THEN (
+			SELECT count(*) BETWEEN 1 AND 10000 AND count(*) = jsonb_array_length(batch.message_ids) AND bool_and(receipt.state = 'consumed')
+				AND jsonb_agg(receipt.hub_id::text) <@ batch.message_ids
+			FROM reply_message_receipts AS receipt
+			WHERE receipt.tenant_id = batch.tenant_id AND receipt.scope_id = batch.scope_id AND receipt.batch_id = batch.batch_id
+		) ELSE false END
+)`
+
+func outboundQueuePredicate(table string) string {
+	extra := "COALESCE(NULLIF(" + table + ".extra, ''), '{}')::jsonb"
+	return trustedDelayedReplyMetadata(extra) + " AND " + delayedOutboundDeliveryPredicate(table) + fmt.Sprintf(`
+	AND %[1]s.recalled_at IS NULL AND COALESCE(%[1]s.platform_msg_id, '') = ''
+	AND %[1]s.push_error NOT IN ('ack_unknown', 'outbound_commit_expired', 'outbound_push_exhausted', 'outbound_stale_expired', 'outbound_orphan_expired')
+	AND NOT starts_with(%[1]s.push_error, 'reconciled_unknown:')
+	AND COALESCE(%[2]s->>'delivery_state', '') IN ('', 'pending', 'send_failed')
+	AND ((%[1]s.push_attempts = 0 AND %[1]s.status <> 'inflight' AND NOT jsonb_exists(%[2]s, 'outbound_protocol'))
+		OR (%[1]s.push_attempts > 0 AND %[2]s->'outbound_protocol' = '4'::jsonb))
+	AND ((%[1]s.status = 'inflight' AND %[1]s.claimed_at <= statement_timestamp() + interval '5 seconds')
+		OR (%[1]s.status <> 'inflight' AND %[1]s.claimed_at IS NULL))`, table, extra)
+}
+
+func outboundReplySourcePredicate(table string) string {
+	return fmt.Sprintf(`%[1]s.tenant_id > 0 AND btrim(%[1]s.platform) <> '' AND btrim(%[1]s.account_id) <> ''
+	AND btrim(%[1]s.conversation_id) <> '' AND %[1]s.sender_id = %[1]s.account_id
+	AND %[1]s.created_at BETWEEN statement_timestamp() - interval '5 minutes' AND statement_timestamp() + interval '5 seconds'
+	AND EXISTS (
+		SELECT 1 FROM message_hub AS source
+		CROSS JOIN LATERAL (SELECT NULLIF(%[1]s.extra, '')::jsonb AS metadata, %[1]s.created_at AS created_at) AS outgoing
+		CROSS JOIN LATERAL (SELECT NULLIF(source.extra, '')::jsonb AS metadata) AS incoming
+		WHERE source.tenant_id = %[1]s.tenant_id AND source.platform = %[1]s.platform AND source.account_id = %[1]s.account_id
+			AND source.conversation_id = %[1]s.conversation_id AND source.is_group = %[1]s.is_group
+			AND (NOT source.is_group OR (btrim(source.group_id) <> '' AND source.group_id = %[1]s.group_id))
+			AND btrim(source.sender_id) <> '' AND source.sender_id = %[1]s.receiver_id
+			AND source.msg_id = NULLIF(outgoing.metadata->>'source_message_id', '') AND outgoing.metadata->>'source_direction' = 'inbound'
+			AND source.direction = 'inbound' AND source.status = 'received' AND NOT source.is_ai_reply AND source.deleted_at IS NULL AND source.recalled_at IS NULL
+			AND %[2]s
+			AND source.created_at BETWEEN statement_timestamp() - interval '5 minutes' AND outgoing.created_at
+			AND COALESCE(source.occurred_at, source.sent_at) BETWEEN statement_timestamp() - interval '5 minutes' AND LEAST(source.created_at, statement_timestamp()) + interval '5 seconds'
+			AND incoming.metadata->>'turn_id' ~ '^[0-9a-f]{64}$' AND incoming.metadata->>'turn_id' = outgoing.metadata->>'turn_id'
+			AND (COALESCE(incoming.metadata->>'bridge', 'false') = 'false' OR incoming.metadata->>'ingress_entry' = 'gateway')
+			AND lower(btrim(COALESCE(incoming.metadata->>'sender_type', ''))) IN ('', 'customer', 'user')
+			AND incoming.metadata->>'account_namespace' IN ('channel', 'platform')
+			AND incoming.metadata->>'account_namespace' = outgoing.metadata->>'account_namespace'
+			AND NOT jsonb_exists(incoming.metadata, 'sagex') AND NOT jsonb_exists(outgoing.metadata, 'sagex')
+			AND outgoing.metadata->'canonical_outbound' = 'true'::jsonb AND btrim(outgoing.metadata->>'correlation_id') <> ''
+			AND COALESCE(outgoing.metadata->>'llm_correlation_id', outgoing.metadata->>'correlation_id') = outgoing.metadata->>'correlation_id'
+			AND %[1]s.msg_id = %[1]s.platform || '-out-' || (outgoing.metadata->>'correlation_id')
+			AND ((NOT %[1]s.is_ai_reply AND outgoing.metadata->>'origin' = 'human' AND NOT jsonb_exists(outgoing.metadata, 'reply_message_batch_id'))
+				OR (%[1]s.is_ai_reply AND outgoing.metadata->>'origin' = 'ai' AND %[3]s))
+	)`, table, trustedDelayedReplyMetadata("incoming.metadata"), consumedReplyBatchPredicate)
+}
+
+func outboundDeliveryEligibilityPredicate(table string) string {
+	return outboundQueuePredicate(table) + " AND " + outboundReplySourcePredicate(table)
+}
+
 func outboundRecoverableErrorPredicate(table string) string {
-	prefix := ""
-	if table != "" {
-		prefix = table + "."
-	}
-	return prefix + "push_error NOT IN ('ack_unknown', 'outbound_push_exhausted') AND " +
-		prefix + "push_error NOT LIKE 'reconciled_unknown:%'"
+	return outboundDeliveryEligibilityPredicate(table) + ` AND excluded.is_ai_reply = message_hub.is_ai_reply
+		AND excluded.sender_id = message_hub.sender_id AND excluded.receiver_id = message_hub.receiver_id
+		AND excluded.is_group = message_hub.is_group AND (NOT excluded.is_group OR excluded.group_id = message_hub.group_id)
+		AND excluded.push_attempts = 0 AND excluded.claimed_at IS NULL AND excluded.deleted_at IS NULL
+		AND excluded.recalled_at IS NULL AND COALESCE(excluded.platform_msg_id, '') = '' AND excluded.push_error = ''
+		AND NULLIF(excluded.extra, '')::jsonb = NULLIF(message_hub.extra, '')::jsonb`
 }

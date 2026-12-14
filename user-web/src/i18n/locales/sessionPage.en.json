@@ -1,0 +1,6 @@
+{
+  "status": "Filter by conversation status",
+  "locating": "Finding conversation…",
+  "notFound": "Conversation {id} was not found. Check the conversation ID or your access permissions.",
+  "agentRetry": "Could not load your agent profile. Retry"
+}

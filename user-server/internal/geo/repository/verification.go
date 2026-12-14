@@ -4,7 +4,7 @@ import (
 	"context"
 	"hivemtk-user/internal/geo/model"
 	_db "hivemtk-user/internal/pkg/db"
-	"time"
+	"hivemtk-user/internal/pkg/timeutil"
 
 	"gorm.io/gorm"
 )
@@ -92,13 +92,15 @@ func (r *geoAPICallRepo) GetCostStatistics(ctx context.Context, startDate, endDa
 		Order("provider, model")
 
 	if startDate != "" {
-		query = query.Where("created_at >= ?", startDate)
+		if start, err := timeutil.ParseBusinessDate(startDate); err == nil {
+			query = query.Where("created_at >= ?", start)
+		} else {
+			query = query.Where("created_at >= ?", startDate)
+		}
 	}
 	if endDate != "" {
-		// 前端传 YYYY-MM-DD：`<= '2026-11-06'` 会被 PG 折算成当天 00:00，
-		// 整个结束日的数据全丢。日期形态改成半开区间 [start, end+1d)。
-		if t, perr := time.Parse("2006-01-02", endDate); perr == nil {
-			query = query.Where("created_at < ?", t.AddDate(0, 0, 1))
+		if end, err := timeutil.ParseBusinessDate(endDate); err == nil {
+			query = query.Where("created_at < ?", end.AddDate(0, 0, 1))
 		} else {
 			query = query.Where("created_at <= ?", endDate)
 		}

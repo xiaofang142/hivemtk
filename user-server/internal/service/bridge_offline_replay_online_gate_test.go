@@ -1,9 +1,7 @@
-// bridge_offline_replay_online_gate_test.go 补投门：在线位为真的渠道才回扫延后出站。
 package service
 
 import (
 	"context"
-	"hivemtk-user/internal/capregistry"
 	"testing"
 	"time"
 
@@ -61,27 +59,10 @@ func TestBridgeChannelOnline_ReportsProbeVerbatim(t *testing.T) {
 	}
 }
 
-// TestOfflineReplay_RunOnce_SkipsChannelsWithoutLiveSubscriber 扩展没连 SSE 时，
-// 回扫必须把这串渠道整条跳过、一行都不碰。
-//
-// 不加这道门的后果不是"白跑一趟"：每条到期行会被置 sending、投递必然找不到连接、
-// 回到 pending 并 attempts+1，三轮之后判弃——**只是用户暂时关着浏览器**的回复被永久丢掉。
-// 跳过即整条渠道不进入状态机，行留在 pending，等重连后的那一轮补投。
 func TestOfflineReplay_RunOnce_SkipsChannelsWithoutLiveSubscriber(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{}, &model.BridgeAccount{})
-	setupBridgeWhitelistForTest(t, "douyin")
-	ingress := NewInboxIngressService()
-	prev := GlobalInboxIngressService()
-	SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { SetGlobalInboxIngressService(prev) })
-	svc := NewBridgeOfflineReplayService().WithDB(db)
-	ctx := context.Background()
-
-	seedSvcBridgeAccount(t, db, "douyin", "acc-dark", "online", nil)
-	id := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc-dark", ConversationID: "conv_dark",
-		Content: "扩展掉线期间攒下的回复", Kind: model.DelayedKindQuietHours,
-	})
+	svc, db := setupOfflineReplaySvc(t)
+	ctx, original, task := seedOfflineAIReplay(t, db, "conv_dark", "扩展掉线期间攒下的回复")
+	seedSvcBridgeAccount(t, db, task.Platform, task.AccountID, "online", nil)
 	useOnlineProbe(t, func(context.Context, string, string) bool { return false })
 
 	stats := svc.RunOnce(ctx)
@@ -91,54 +72,43 @@ func TestOfflineReplay_RunOnce_SkipsChannelsWithoutLiveSubscriber(t *testing.T) 
 	if stats.ReplayedMessages != 0 || stats.FailedMessages != 0 {
 		t.Errorf("无在线渠道仍投递: replayed=%d failed=%d", stats.ReplayedMessages, stats.FailedMessages)
 	}
-	if n := len(hubOutbound(t, db, "conv_dark")); n != 0 {
-		t.Errorf("无在线订阅仍落出站 %d 行", n)
+	if rows := hubOutbound(t, db, "conv_dark"); len(rows) != 1 || rows[0].ID != original.ID || rows[0].PushAttempts != 0 {
+		t.Fatalf("离线时应只保留未下发的原出站，实际 %d 条", len(rows))
 	}
-	if got := readDelayed(t, db, id); got.Status != model.DelayedStatusPending || got.Attempts != 0 {
+	assertDelayedBridgeClaim(t, db, ctx, original, false)
+	if got := readDelayed(t, db, task.ID); got.Status != model.DelayedStatusPending || got.Attempts != 0 || got.ClaimToken != "" {
 		t.Errorf("跳过的渠道把行改写了: status=%q attempts=%d（应为待投、零失败计数）", got.Status, got.Attempts)
 	}
 }
 
-// TestOfflineReplay_RunOnce_ReplaysWhenSubscriberLive 有活着的 SSE 订阅时正常补投，
-// 门不得把可达渠道也一起挡掉（挡掉＝消息永久闷在待办集合里，没有任何人再来取）。
 func TestOfflineReplay_RunOnce_ReplaysWhenSubscriberLive(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DelayedOutboundReply{}, &model.MessageHub{}, &model.BridgeAccount{})
-	setupBridgeWhitelistForTest(t, "douyin")
-	ingress := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
-	prev := GlobalInboxIngressService()
-	SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { SetGlobalInboxIngressService(prev) })
-	svc := NewBridgeOfflineReplayService().WithDB(db)
-	ctx := localBridgeSubmitContext(t, context.Background(), "douyin", "acc-live", "text")
-
-	seedSvcBridgeAccount(t, db, "douyin", "acc-dark", "online", nil)
-	seedSvcBridgeAccount(t, db, "douyin", "acc-live", "online", nil)
-	darkID := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc-dark", ConversationID: "conv_dark2",
-		Content: "这条还没轮到", Kind: model.DelayedKindQuietHours,
+	svc, db := setupOfflineReplaySvc(t)
+	darkCtx, darkOriginal, dark := seedOfflineAIReplay(t, db, "conv_dark2", "这条还没轮到")
+	ctx, liveOriginal, live := seedOfflineAIReplay(t, db, "conv_live", "重连后补投的回复")
+	seedSvcBridgeAccount(t, db, dark.Platform, dark.AccountID, "online", nil)
+	seedSvcBridgeAccount(t, db, live.Platform, live.AccountID, "online", nil)
+	useOnlineProbe(t, func(_ context.Context, platform, accountID string) bool {
+		return platform == live.Platform && accountID == live.AccountID
 	})
-	liveID := seedDelayed(t, db, &model.DelayedOutboundReply{
-		Platform: "douyin", AccountID: "acc-live", ConversationID: "conv_live",
-		Content: "重连后补投的回复", Kind: model.DelayedKindQuietHours,
-	})
-	useOnlineProbe(t, func(_ context.Context, _, accountID string) bool { return accountID == "acc-live" })
 
 	stats := svc.RunOnce(ctx)
 	if stats.SkippedOffline != 1 {
 		t.Errorf("掉线渠道应计 1 次跳过: %+v", stats)
 	}
-	if stats.ReplayedMessages != 1 {
+	if stats.ReplayedMessages != 1 || stats.FailedMessages != 0 {
 		t.Errorf("在线渠道未被补投: %+v", stats)
 	}
-	if got := readDelayed(t, db, liveID); got.Status != model.DelayedStatusSent {
+	if got := readDelayed(t, db, live.ID); got.Status != model.DelayedStatusSent || got.SentAt == nil {
 		t.Errorf("在线渠道行未收口: status=%q", got.Status)
 	}
-	if got := readDelayed(t, db, darkID); got.Status != model.DelayedStatusPending {
+	if got := readDelayed(t, db, dark.ID); got.Status != model.DelayedStatusPending || got.Attempts != 0 || got.ClaimToken != "" {
 		t.Errorf("掉线渠道行被误投: status=%q", got.Status)
 	}
 	if n := len(hubOutbound(t, db, "conv_live")); n != 1 {
 		t.Errorf("在线渠道补投落库 %d 行, want 1", n)
 	}
+	assertDelayedBridgeClaim(t, db, ctx, liveOriginal, true)
+	assertDelayedBridgeClaim(t, db, darkCtx, darkOriginal, false)
 }
 
 // TestOfflineReplay_RunOnce_ProbeReadOncePerChannel 一轮回扫里每个渠道只问一次在线位：

@@ -15,14 +15,14 @@
     "customer": {
       "title": "Customers and sales: from leads to customer management",
       "overview": "Manage leads, customer master data and sales follow-up with traceable customer identities and progress.",
-      "navigation": "Start with lead discovery and rules, then move to customer records, profiles and sales follow-up. Available entries follow your account permissions.",
-      "content": "Filter and maintain records before opening details or following up. Customer and lead rule pages offer permitted governance tools; check the affected records before merging, assigning or archiving."
+      "navigation": "Open @:{'menu.customerProfileAgents'} in the sidebar to set up a tag pool and rules. To identify sales opportunities, open @:{'menu.leadMiningAgents'} under @:{'menu.leadDiscovery'}.",
+      "content": "In @:{'menu.customer360'}, filter by source account and select a customer to review their tags. Check the customer’s identity before merging, assigning or following up."
     },
     "aiAgent": {
       "title": "Agents and service: configure support and handle conversations",
       "overview": "Connect agent configuration with customer service, conversation handling and quality improvements.",
-      "navigation": "Use the sidebar for agent configuration, service conversations and quality management. Configure services and knowledge before handling conversations and human handoffs.",
-      "content": "Confirm the service audience and settings before testing, saving or acting on a conversation. Review outcomes with approvals and issue records."
+      "navigation": "Under @:{'menu.aiAgent'} → @:{'menu.agentManage'}, open the agent list to configure the reply persona, model and knowledge base. Create and test the agent, then assign it under @:{'menu.channels'} → @:{'channels.accounts'}.",
+      "content": "Review customer messages and replies in @:{'menu.unifiedInbox'}. Open the service session when a person needs to take over."
     },
     "reach": {
       "title": "Outreach operations: organize channels and delivery",
@@ -51,7 +51,7 @@
     "system": {
       "title": "System management: maintain organization and settings",
       "overview": "Maintain accounts, permissions, connections and runtime settings to support your organization’s workflows.",
-      "navigation": "Open the appropriate administration page. Visible entries follow server permissions; confirm the affected accounts and business scope before changing settings.",
+      "navigation": "Open @:{'menu.channels'} in the sidebar and select @:{'channels.accounts'} to assign auto-reply, lead discovery and profiling agents. Your permissions determine which entries appear.",
       "content": "Read field guidance and current status before saving, then verify the result. Check the related business entry after changing permissions or connections."
     }
   },
@@ -67,8 +67,20 @@
       "refresh": "Use Refresh to reload conversations and the current thread, or Refresh statistics to update totals, unread counts and handling status. Check the active filters before acting."
     },
     "channelAccount": {
-      "messagePolicyTitle": "Set group and direct message policies per account",
-      "messagePolicyHint": "Enable automatic replies and lead discovery separately for group and direct messages, and review the discovery message thresholds. Confirm the account and agent bindings before saving."
+      "entriesTitle": "Set up the three agents",
+      "entries": "For replies, go to @:{'menu.aiAgent'} → @:{'menu.agentManage'} → @:{'menu.aiAgentList'}. Next, open @:{'menu.leadDiscovery'} → @:{'menu.leadConfigGroup'} → @:{'menu.leadMiningAgents'}. In @:{'menu.customer'}, open @:{'menu.customerProfileAgents'} in the sidebar.",
+      "bindTitle": "Assign the agents to one account",
+      "bind": "Return to @:{'menu.channels'} → @:{'channels.accounts'}. Add or edit a test account and enable it. Turn on auto-reply, lead discovery and profiling, assigning an enabled agent to each.",
+      "messagePolicyTitle": "Set group and direct chat policies",
+      "messagePolicyHint": "Group and direct chats have separate switches. For this demo, turn on all three direct chat policies, set the message counts for replies and lead discovery to 2 each, and save. New messages trigger profiling.",
+      "demoTitle": "Check the results with two questions",
+      "demo": "In one test direct chat, have the customer ask “What does the team plan cost?” and then “Can we deploy it on our own network?” Check replies in @:{'menu.unifiedInbox'}, look up the judgement ID in @:{'menu.leadEvidence'} and review tags in @:{'menu.customer360'}.",
+      "profileTrigger": "New messages in enabled group or direct chats trigger background profiling.",
+      "groupProfile": "Group chat profiling",
+      "privateProfile": "Direct chat profiling",
+      "replyLoadFailed": "Could not load reply agents. Refresh to try again.",
+      "leadLoadFailed": "Could not load lead discovery agents. Refresh to try again.",
+      "profileLoadFailed": "Could not load profiling agents. Refresh to try again."
     },
     "crmList": {
       "title": "Customer master data and governance tools",
@@ -76,10 +88,39 @@
       "tools": "Filter customers by keyword, industry or owner first. Authorized tools include deduplication and merging, import and export, contacts, suppliers, service providers and companies. Choose the tool for your current work.",
       "records": "Check identity, source and owner before editing or opening a 360 profile. Confirm the affected records before merging customers or editing owners."
     },
-    "leadsRules": {
-      "title": "Lead rules and governance workflow",
-      "summary": "Rules match in account → channel priority; no rule at either level means no discovery. Define scope and keywords before creating or editing a rule; lead discovery agents execute discovery tasks.",
-      "records": "Check each rule’s scope and enabled status. Use permitted notification routes, evidence, archive and scoped lead lists to manage delivery destinations, trace sources, review history and select leads for follow-up."
+    "aiAgentList": {
+      "configureTitle": "Configure an auto-reply agent",
+      "configure": "Create an agent or edit an existing one. Choose sales, support or hybrid, describe the persona, select a model and attach a knowledge base if needed. After creating the agent, test it from the list.",
+      "editor": "Check the name, code and type, enter a persona and system prompt, and select a model. Attach knowledge bases, SOPs and scripts as needed.",
+      "saveTitle": "Save and test replies",
+      "create": "Select Create AI Agent. After creating the agent, open Test from the list and enter a customer question to review the reply and handoff decision.",
+      "update": "Save the changes, then open Test from the list. Enter a customer question to check the updated reply and handoff decision.",
+      "bindTitle": "Choose an enabled reply agent",
+      "bind": "Filter by type, status or name. Go to @:{'menu.channels'} → @:{'channels.accounts'}, edit the target account, enable auto-reply and assign this agent. Then enable lead discovery and profiling on the same account and assign their respective agents.",
+      "triggerTitle": "Set when to evaluate a reply",
+      "trigger": "Verify that the agent is enabled. Enable replies for group or direct chats on the account. Set and save the message count. Once enough eligible new messages arrive, the agent evaluates whether to reply.",
+      "reviewTitle": "Check replies and delivery",
+      "review": "Find the conversation by account in @:{'menu.unifiedInbox'} and compare the reply with the original question. Human takeover can pause replies. Check the channel receipt to confirm delivery."
+    },
+    "leadMiningAgents": {
+      "configureTitle": "Configure a lead discovery agent",
+      "configure": "Add an agent and enter keywords, semantic keywords and a rule, such as treating team plan pricing questions as purchase intent. Select a model, enter the prompt, enable the rule and agent, then save.",
+      "bindTitle": "Assign the agent to a channel account",
+      "bind": "Go to @:{'menu.channels'} → @:{'channels.accounts'}, edit the account, enable lead discovery and assign the enabled agent. You can choose a different agent for each account.",
+      "triggerTitle": "Set when to analyze leads",
+      "trigger": "Enable lead discovery for group or direct chats on the account. Set and save the message count. Analysis starts when enough new messages arrive. Check the assigned account and status in this list.",
+      "reviewTitle": "Review the decision and evidence",
+      "review": "Enter the judgement ID in @:{'menu.leadEvidence'} to review the original messages, authors and intent score. Follow up on recorded leads in @:{'menu.clueList'}."
+    },
+    "customerProfileAgents": {
+      "configureTitle": "Configure a customer profile agent",
+      "configure": "Add an agent and put candidate tags such as “Interested in on-premises deployment” in the tag pool. Set keywords, rules, model and prompt. Enable the rule and agent, then save.",
+      "bindTitle": "Assign the profiling agent",
+      "bind": "Go to @:{'menu.channels'} → @:{'channels.accounts'}, edit the account, enable customer profiling and assign the enabled profiling agent.",
+      "triggerTitle": "Update profiles on new messages",
+      "trigger": "Enable profiling for group or direct chats on the account and save. New messages in those chats trigger background analysis of the conversation. Check the assigned account and status in this list.",
+      "reviewTitle": "Review customer profile tags",
+      "review": "In @:{'menu.customer360'}, filter by source channel and account, select the customer and review their tags against the original messages. Check who spoke in group chats."
     }
   }
 }

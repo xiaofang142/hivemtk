@@ -6,10 +6,8 @@ import (
 	"testing"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
-
-// FA-IM-01：统一收件箱人工回复按平台路由并返回真实投递状态。
-// 通过注入 seam 做纯单测，不依赖真实 HTTP/DB，覆盖无路由/离线/拒收/ACK 丢失/本地写失败。
 
 type faIM01Dispatch struct {
 	calls   int
@@ -59,30 +57,29 @@ func faIM01Req(platform model.Platform) *InboxReplyRequest {
 	}
 }
 
-// web 本地路径：只走 localSend，delivered，不触发外部 dispatch。
 func TestFAIM01_WebLocalPath(t *testing.T) {
 	d := &faIM01Dispatch{}
 	l := &faIM01Local{}
 	svc := newFAIM01Svc(d, l)
-	del, msg, err := svc.Reply(context.Background(), faIM01Req(model.PlatformWeb))
-	if err != nil || del.Status != InboxReplyDelivered {
-		t.Fatalf("web 应本地送达: %+v %v", del, err)
+	del, msg, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), faIM01Req(model.PlatformWeb))
+	if err != nil || del.Status != InboxReplyLocal {
+		t.Fatalf("web 无送达证据时应仅记录本地保存: %+v %v", del, err)
 	}
 	if l.calls != 1 || d.calls != 0 || msg == nil {
 		t.Fatalf("web 应只本地落库一次, dispatch=0: local=%d dispatch=%d msg=%v", l.calls, d.calls, msg)
 	}
 }
 
-// 外部平台成功且有回执 → delivered；外部发送器计数=1，事件ID唯一含 human_reply 前缀。
 func TestFAIM01_ExternalDeliveredWithReceipt(t *testing.T) {
 	d := &faIM01Dispatch{sent: true, platMsg: "pm-123"}
 	l := &faIM01Local{}
 	svc := newFAIM01Svc(d, l)
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.PlatformDouyin))
+	request := customerSessionBridgeReplyRequest()
+	del, _, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), request)
 	if err != nil || del.Status != InboxReplyDelivered || del.PlatformMsgID != "pm-123" {
 		t.Fatalf("外部应送达: %+v %v", del, err)
 	}
-	if d.calls != 1 || l.calls != 1 || d.channel != ChannelDouyin || d.account != "acc-1" {
+	if d.calls != 1 || l.calls != 1 || d.channel != ChannelDouyin || d.account != request.AccountID || d.content != request.Content {
 		t.Fatalf("发送器应收到一次: %+v local=%d", d, l.calls)
 	}
 	if len(d.eventID) < len("human_reply:") || d.eventID[:len("human_reply:")] != "human_reply:" {
@@ -90,62 +87,75 @@ func TestFAIM01_ExternalDeliveredWithReceipt(t *testing.T) {
 	}
 }
 
-// ACK 丢失：sent=true 但 platformMsgID 空 → platform_confirmed（不冒充送达）。
-func TestFAIM01_AckLostIsPlatformConfirmed(t *testing.T) {
-	d := &faIM01Dispatch{sent: true, platMsg: ""}
-	svc := newFAIM01Svc(d, &faIM01Local{})
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.PlatformDouyin))
-	if err != nil || del.Status != InboxReplyPlatformConfirmed {
-		t.Fatalf("ACK 丢失应为平台确认: %+v %v", del, err)
+func TestFAIM01_AcceptedWithoutReceipt(t *testing.T) {
+	for _, testCase := range []struct{ bridge, wantStatus string }{
+		{"douyin", InboxReplyQueued},
+		{"xiaohongshu", InboxReplyPlatformConfirmed},
+	} {
+		t.Run(testCase.wantStatus, func(t *testing.T) {
+			setupBridgeOutboxForTest(t, testCase.bridge)
+			dispatch := &faIM01Dispatch{sent: true}
+			local := &faIM01Local{}
+			delivery, message, err := newFAIM01Svc(dispatch, local).Reply(tenant.WithTenantID(context.Background(), 71), customerSessionBridgeReplyRequest())
+			if err != nil || message == nil || delivery.Status != testCase.wantStatus || delivery.PlatformMsgID != "" || dispatch.calls != 1 || local.calls != 1 {
+				t.Fatalf("无回执受理状态错误 delivery=%+v local=%d dispatch=%d err=%v", delivery, local.calls, dispatch.calls, err)
+			}
+		})
 	}
 }
 
-// 无路由：未映射平台 → no_route，不触发外部 dispatch，但本地受理仍发生。
 func TestFAIM01_NoRoute(t *testing.T) {
 	d := &faIM01Dispatch{}
 	l := &faIM01Local{}
 	svc := newFAIM01Svc(d, l)
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.Platform("unknown_platform")))
+	del, message, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), faIM01Req(model.Platform("unknown_platform")))
 	if err != nil || del.Status != InboxReplyNoRoute {
 		t.Fatalf("无路由应明确返回: %+v %v", del, err)
 	}
-	if d.calls != 0 || l.calls != 1 {
+	if d.calls != 0 || l.calls != 0 || message != nil {
 		t.Fatalf("无路由不应派发外部: dispatch=%d local=%d", d.calls, l.calls)
 	}
 }
 
-// 离线：dispatch 返回 error → failed，错误带平台投递事实。
 func TestFAIM01_OfflineDispatchFailure(t *testing.T) {
-	d := &faIM01Dispatch{err: errors.New("platform offline")}
-	svc := newFAIM01Svc(d, &faIM01Local{})
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.PlatformDouyin))
-	if err != nil || del.Status != InboxReplyFailed || del.Error == "" {
-		t.Fatalf("离线应失败且有原因: %+v %v", del, err)
+	for _, testCase := range []struct {
+		dispatchError error
+		wantStatus    string
+	}{
+		{&ChannelError{Category: CategoryNetwork, Raw: "platform offline"}, InboxReplyFailed},
+		{errors.New("platform offline"), InboxReplyUnknown},
+	} {
+		t.Run(testCase.wantStatus, func(t *testing.T) {
+			dispatch := &faIM01Dispatch{err: testCase.dispatchError}
+			local := &faIM01Local{}
+			delivery, message, err := newFAIM01Svc(dispatch, local).Reply(tenant.WithTenantID(context.Background(), 71), customerSessionBridgeReplyRequest())
+			if err != nil || message == nil || delivery.Status != testCase.wantStatus || delivery.Error == "" || local.calls != 1 || dispatch.calls != 1 {
+				t.Fatalf("离线状态错误 delivery=%+v local=%d dispatch=%d err=%v", delivery, local.calls, dispatch.calls, err)
+			}
+		})
 	}
 }
 
-// 拒收：sent=false → failed。
 func TestFAIM01_RejectedIsFailed(t *testing.T) {
 	d := &faIM01Dispatch{sent: false}
-	svc := newFAIM01Svc(d, &faIM01Local{})
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.PlatformDouyin))
-	if err != nil || del.Status != InboxReplyFailed {
+	local := &faIM01Local{}
+	svc := newFAIM01Svc(d, local)
+	del, message, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), customerSessionBridgeReplyRequest())
+	if err != nil || del.Status != InboxReplyFailed || message == nil || local.calls != 1 || d.calls != 1 {
 		t.Fatalf("拒收应失败: %+v %v", del, err)
 	}
 }
 
-// 本地写失败：localSend 报错 → failed，且绝不触发外部派发。
 func TestFAIM01_LocalWriteFailure(t *testing.T) {
 	d := &faIM01Dispatch{sent: true, platMsg: "x"}
 	l := &faIM01Local{err: errors.New("db error")}
 	svc := newFAIM01Svc(d, l)
-	del, _, err := svc.Reply(context.Background(), faIM01Req(model.PlatformDouyin))
-	if err != nil || del.Status != InboxReplyFailed || d.calls != 0 {
+	del, message, err := svc.Reply(tenant.WithTenantID(context.Background(), 71), customerSessionBridgeReplyRequest())
+	if err != nil || del.Status != InboxReplyFailed || message != nil || l.calls != 1 || d.calls != 0 {
 		t.Fatalf("本地失败应终止且不外发: %+v dispatch=%d err=%v", del, d.calls, err)
 	}
 }
 
-// 平台→渠道映射覆盖。
 func TestFAIM01_PlatformChannelMapping(t *testing.T) {
 	cases := []struct {
 		p    model.Platform

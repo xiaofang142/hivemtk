@@ -43,6 +43,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
@@ -562,8 +563,11 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 // AI 触发仍 1 次、库内同 msg_id 行仍 1 条。
 func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	database := testutil.NewTestDB(t, &model.MessageHub{})
+	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	svc := NewInboxIngressService()
+	svc.autoReplySvc = &AutoReplyService{gate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
+		return &model.ChannelAccount{ID: 1, TenantID: c01TenantA, Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}, nil
+	}}}
 	tr := &fakeAITrigger{}
 	svc.SetAITrigger(tr)
 	ctx := tenant.WithTenantID(context.Background(), c01TenantA)
@@ -686,6 +690,7 @@ func TestIngressCS01_CrossTenantNegative_TenantBIsolatedNoOutbound(t *testing.T)
 
 	setupBridgeWhitelistForTest(t, c01Channel)
 	database := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, database)
 	svc := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	SetGlobalInboxIngressService(svc)
 	t.Cleanup(func() { SetGlobalInboxIngressService(nil) })
@@ -728,7 +733,10 @@ func TestIngressCS01_CrossTenantNegative_TenantBIsolatedNoOutbound(t *testing.T)
 
 	// ③ 获准路径外发（A 租户），B 的桥来认领：一条都看不见 ⇒ B 0 外发。
 	ctxA = localBridgeSubmitContext(t, ctxA, c01Channel, c01AccountA1, "text")
-	if err := DeliverBridgeOutbound(ctxA, c01Channel, c01AccountA1, c01ConvA, c01MsgType, c01FAQAnswer, "cs01-evt-a-0009"); err != nil {
+	reply := &model.MessageHub{TenantID: c01TenantA, Platform: c01Channel, AccountID: c01AccountA1, ConversationID: c01ConvA,
+		MsgType: c01MsgType, Content: c01FAQAnswer, ReceiverID: c01CustA, MsgID: "cs01-evt-a-0009", Direction: "outbound", Status: "pending"}
+	outboundfixture.HumanReply(t, database.WithContext(ctxA), reply)
+	if err := svc.DeliverOutbound(ctxA, reply); err != nil {
 		t.Fatalf("A 租户获准外发失败: %v", err)
 	}
 	claimedB, err := svc.ClaimPendingOutbound(ctxB, c01Channel, c01AccountB1, 10)

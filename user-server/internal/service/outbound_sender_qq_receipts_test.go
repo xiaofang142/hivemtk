@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,10 +19,12 @@ import (
 	"gorm.io/gorm"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/channelbot/qq"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/httpclient"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
 )
 
@@ -41,7 +44,6 @@ type qqNativeReceiptHTTP struct {
 	tokenStatuses  []int
 	tokenCount     int
 	expectedOrder  []string
-	beforeSend     func() error
 	requests       []string
 	failures       []string
 }
@@ -106,11 +108,6 @@ func (platform *qqNativeReceiptHTTP) RoundTrip(request *http.Request) (*http.Res
 			if payload["msg_id"] != platform.sourceID || payload["content"] != expectedContent || payload["msg_seq"] != float64(chunkIndex+1) {
 				platform.failures = append(platform.failures, fmt.Sprintf("发送目标、正文或序号不符: %+v", payload))
 			}
-			if platform.beforeSend != nil {
-				if err := platform.beforeSend(); err != nil {
-					platform.failures = append(platform.failures, err.Error())
-				}
-			}
 			responseBody = platform.responseBody
 			if len(platform.chunkResponses) > 0 {
 				if chunkIndex >= len(platform.chunkResponses) {
@@ -150,6 +147,7 @@ type qqNativeReceiptFixture struct {
 	payload       *ParsedPayload
 	platform      *qqNativeReceiptHTTP
 	accountID     string
+	qqAccountID   uint
 	correlationID string
 	nativeID      string
 	content       string
@@ -159,7 +157,19 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	t.Helper()
 	t.Setenv("CI", "1")
 	t.Cleanup(DisableAIQuietHoursForTest(true))
+	const tenantID uint = 630903
+	globalConfigParamMu.RLock()
+	previousConfig := globalConfigParam
+	globalConfigParamMu.RUnlock()
+	t.Cleanup(func() { SetGlobalForTest(previousConfig) })
 	t.Cleanup(QQAPIBaseURLOverrideForTest("https://qq-native-receipts.invalid"))
+	if tenant.IsMultiTenant() {
+		config := GlobalConfigParam()
+		const baseKey = "channelbot.qq_api_base_url"
+		config.mu.Lock()
+		config.cache[tenantCachePrefix(tenantID)+baseKey] = config.cache[baseKey]
+		config.mu.Unlock()
+	}
 
 	identity := uuid.NewString()
 	platform := &qqNativeReceiptHTTP{
@@ -204,7 +214,6 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	})
 
 	database := senderTestDB(t)
-	const tenantID uint = 630903
 	ctx, cancel := context.WithTimeout(tenant.WithTenantID(context.Background(), tenantID), 30*time.Second)
 	t.Cleanup(cancel)
 	accountID := seedCanonicalOutboundAccount(t, database, tenantID, "qq", "qq-native-receipts-"+identity)
@@ -222,11 +231,12 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 	ctx = OutboundCorrelationToContext(ctx, correlationID)
 	source := &model.MessageHub{
 		TenantID: tenantID, Platform: "qq", AccountID: accountID,
-		MsgID: "qq-internal-source-" + identity, Direction: "inbound", MsgType: model.MsgTypeText,
+		MsgID: "qq-internal-source-" + identity, Direction: "inbound", Status: "received", MsgType: model.MsgTypeText,
 		ConversationID: platform.conversationID, SenderID: platform.conversationID,
 		ReceiverID: accountID, Content: "synthetic inbound question", SentAt: time.Now(),
 		Extra: model.JSONMap{"channel_msg_id": platform.sourceID, "account_namespace": "platform"},
 	}
+	source.Extra["turn_id"] = tracing.BusinessTurnID(tenantID, source.Platform, accountID, source.ConversationID, source.MsgID)
 	if err := database.WithContext(ctx).Create(source).Error; err != nil {
 		t.Fatalf("播种隔离入站消息失败: %v", err)
 	}
@@ -235,9 +245,10 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 		Sender:  source.SenderID, ChatID: source.ConversationID, Content: source.Content,
 	}
 	t.Cleanup(func() { agent_runtime.ReleaseReply(payload.EventID) })
-	fixture := &qqNativeReceiptFixture{
+	return &qqNativeReceiptFixture{
 		ctx: ctx, database: database, source: source, payload: payload, platform: platform,
-		accountID: accountID, correlationID: correlationID, nativeID: nativeID, content: platform.content,
+		accountID: accountID, qqAccountID: uint(accountNumber), correlationID: correlationID,
+		nativeID: nativeID, content: platform.content,
 		service: &WebhookService{
 			messageHubRepo: repository.NewMessageHubRepositoryWithDB(database),
 			delayedRepo:    repository.NewDelayedOutboundRepositoryWithDB(database),
@@ -245,31 +256,26 @@ func newQQNativeReceiptFixture(t *testing.T, responseBody string) *qqNativeRecei
 			senders:        map[WebhookChannel]channelSender{},
 		},
 	}
-	platform.beforeSend = func() error {
-		var canonical model.MessageHub
-		err := fixture.canonicalQuery().First(&canonical).Error
-		if err != nil {
-			return fmt.Errorf("实际发送前未找到 canonical: %w", err)
-		}
-		if canonical.ID == 0 || canonical.Status != OutboundStatusPending || canonical.Extra["canonical_outbound"] != true {
-			return fmt.Errorf("实际发送前必须已有 pending canonical: %+v", canonical)
-		}
-		return nil
-	}
+}
+
+func newQQBridgeReceiptFixture(t *testing.T) *qqNativeReceiptFixture {
+	t.Helper()
+	fixture := newQQNativeReceiptFixture(t, "")
+	useLegacyBridgeFixture(t)
+	fixture.ctx = localBridgeSubmitContextCustomEdition(t, fixture.ctx, "qq", fixture.accountID, model.MsgTypeText)
 	return fixture
 }
 
-func (fixture *qqNativeReceiptFixture) canonicalQuery() *gorm.DB {
+func (fixture *qqNativeReceiptFixture) outboundQuery() *gorm.DB {
 	return fixture.database.WithContext(fixture.ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ? AND msg_id = ?",
-			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID, "outbound",
-			outboundHubMsgID(ChannelQQ, fixture.correlationID))
+		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
+			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID, "outbound")
 }
 
 func (fixture *qqNativeReceiptFixture) canonical(t *testing.T) *model.MessageHub {
 	t.Helper()
 	var canonical model.MessageHub
-	if err := fixture.canonicalQuery().First(&canonical).Error; err != nil {
+	if err := fixture.outboundQuery().Where("msg_id = ?", outboundHubMsgID(ChannelQQ, fixture.correlationID)).First(&canonical).Error; err != nil {
 		t.Fatalf("读取隔离 canonical 失败，不能视为目标业务断言 RED: %v", err)
 	}
 	return &canonical
@@ -278,10 +284,7 @@ func (fixture *qqNativeReceiptFixture) canonical(t *testing.T) *model.MessageHub
 func (fixture *qqNativeReceiptFixture) assertSingleCanonical(t *testing.T, canonical *model.MessageHub) {
 	t.Helper()
 	var rows []model.MessageHub
-	if err := fixture.database.WithContext(fixture.ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ? AND direction = ?",
-			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID, "outbound").
-		Order("id").Find(&rows).Error; err != nil {
+	if err := fixture.outboundQuery().Order("id").Find(&rows).Error; err != nil {
 		t.Fatalf("读取整个隔离会话出站事实失败: %v", err)
 	}
 	if len(rows) != 1 || rows[0].ID != canonical.ID {
@@ -316,7 +319,7 @@ func (fixture *qqNativeReceiptFixture) assertHTTPCalls(t *testing.T, sends int) 
 			expected = append(expected, "POST https://qq-native-receipts.invalid/v2/users/"+fixture.source.ConversationID+"/messages")
 		}
 	}
-	if strings.Join(requests, "\n") != strings.Join(expected, "\n") {
+	if !slices.Equal(requests, expected) {
 		t.Errorf("隔离渠道 HTTP 序列不符，期望 %v，实际 %v", expected, requests)
 	}
 	if len(failures) != 0 {
@@ -329,6 +332,18 @@ func (fixture *qqNativeReceiptFixture) send() (bool, error) {
 		fixture.payload, fixture.content, fixture.source, nil)
 }
 
+func (fixture *qqNativeReceiptFixture) sendSDK(t *testing.T) (qq.MessageSendResult, error) {
+	t.Helper()
+	result, sendErr := fixture.service.qqIntegration.SendMessageWithReceipts(fixture.ctx, fixture.qqAccountID,
+		fixture.source.ConversationID, QQOutboundMsgID(fixture.source), fixture.content)
+	var outboundCount int64
+	if err := fixture.outboundQuery().Model(&model.MessageHub{}).Count(&outboundCount).Error; err != nil || outboundCount != 0 {
+		t.Fatalf("SDK 回执接口不得另建出站行，实际 %d 条，err=%v", outboundCount, err)
+	}
+	fixture.assertNoRetry(t)
+	return result, sendErr
+}
+
 func (fixture *qqNativeReceiptFixture) reenter(t *testing.T) (bool, error) {
 	t.Helper()
 	payload := *fixture.payload
@@ -338,19 +353,30 @@ func (fixture *qqNativeReceiptFixture) reenter(t *testing.T) (bool, error) {
 		&payload, fixture.content, fixture.source, nil)
 }
 
-func assertQQNativeTextReceipt(t *testing.T, receipts []OutboundArtifactReceipt, nativeID string) {
+func (fixture *qqNativeReceiptFixture) assertBridgePending(t *testing.T, content string) *model.MessageHub {
 	t.Helper()
-	if len(receipts) != 1 {
-		t.Errorf("单条 QQ 文本必须保留一份原生回执，实际 %+v", receipts)
-		return
+	fixture.assertHTTPCalls(t, 0)
+	canonical := fixture.canonical(t)
+	fixture.assertSingleCanonical(t, canonical)
+	fixture.assertNoRetry(t)
+	if canonical.Status != OutboundStatusPending || canonical.ClaimedAt != nil || canonical.PushAttempts != 0 {
+		t.Fatalf("QQ 入队后应等待桥端首次认领，实际 %+v", canonical)
 	}
-	if receipts[0].ArtifactID != "text" || receipts[0].PlatformMsgID != nativeID || receipts[0].Status != OutboundArtifactSent {
-		t.Errorf("QQ 文本原生回执不符，期望发送 ID %q，实际 %+v", nativeID, receipts[0])
+	if canonical.PlatformMsgID != "" || len(readOutboundParityReceipts(t, canonical)) != 0 || canonical.Extra["unknown"] == true || canonical.Extra["partial"] == true {
+		t.Fatalf("桥端认领前不得生成平台投递结果，实际 %+v", canonical)
 	}
+	if canonical.SenderID != fixture.accountID || canonical.ReceiverID != fixture.source.SenderID || canonical.Content != content || canonical.Extra["target_type"] != "private" {
+		t.Fatalf("QQ 桥接私聊账号、目标或正文不符，期望正文 %q，实际 %+v", content, canonical)
+	}
+	return canonical
 }
 
-func TestQQOutboundReceipts_SenderPreservesNativeID(t *testing.T) {
-	fixture := newQQNativeReceiptFixture(t, "")
+func TestQQOutboundReceipts_BridgeSenderQueuesWithoutNativeID(t *testing.T) {
+	fixture := newQQBridgeReceiptFixture(t)
+	sender, ok := fixture.service.outboundSenderFor(ChannelQQ)
+	if _, bridge := sender.(*bridgeOutboxSender); !ok || !bridge {
+		t.Fatalf("QQ 应由 bridgeOutboxSender 承接，实际 %T", sender)
+	}
 	lifecycle := newOutboundLifecycle(fixture.service.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(fixture.ctx, outboundLifecycleRequest{
 		Channel: ChannelQQ, AccountID: fixture.accountID, Payload: fixture.payload,
@@ -361,41 +387,123 @@ func TestQQOutboundReceipts_SenderPreservesNativeID(t *testing.T) {
 	}
 	var sendErr error
 	fail := func(err error) { sendErr = err }
-	sender := &QQOutboundSender{svc: fixture.service}
 	result := sender.Send(outboundCanonicalToContext(fixture.ctx, canonical), &OutboundRequest{
 		Channel: ChannelQQ, AccountID: fixture.accountID, Payload: fixture.payload,
 		Content: fixture.content, Hub: canonical, Fail: fail, FailUntracked: fail,
 	})
-	fixture.assertHTTPCalls(t, 1)
-	if sendErr != nil || result == nil {
-		t.Fatalf("隔离 QQ 成功响应应返回 sender 结果，实际 result=%+v err=%v", result, sendErr)
+	if sendErr != nil || result == nil || !result.Queued || result.Sent || result.Unknown || result.Partial {
+		t.Fatalf("QQ 桥接 sender 只能确认入队，实际 result=%+v err=%v", result, sendErr)
 	}
-	if !result.Sent || result.Queued || result.Unknown || result.Partial {
-		t.Errorf("单条带原生 ID 的成功响应状态不符: %+v", result)
+	if result.PlatformMsgID != "" || len(result.Receipts) != 0 {
+		t.Fatalf("桥接入队不得伪造原生回执，实际 %+v", result)
 	}
-	if result.PlatformMsgID != fixture.nativeID {
-		t.Errorf("QQ sender 丢失原生返回 ID，期望 %q，实际 %q", fixture.nativeID, result.PlatformMsgID)
+	if row := fixture.assertBridgePending(t, fixture.content); row.ID != canonical.ID {
+		t.Fatalf("sender 必须复用已有出站行，期望 ID=%d，实际 %d", canonical.ID, row.ID)
 	}
-	assertQQNativeTextReceipt(t, result.Receipts, fixture.nativeID)
 }
 
 func TestQQOutboundReceipts_SingleCanonicalFact(t *testing.T) {
-	fixture := newQQNativeReceiptFixture(t, "")
-	sent, sendErr := fixture.send()
-	fixture.assertHTTPCalls(t, 1)
-	if !sent || sendErr != nil {
-		t.Fatalf("带原生 ID 的隔离 QQ 发送应成功，实际 sent=%v err=%v", sent, sendErr)
+	fixture := newQQBridgeReceiptFixture(t)
+	if queued, err := fixture.send(); !queued || err != nil {
+		t.Fatalf("QQ 桥接入队应成功，实际 queued=%v err=%v", queued, err)
 	}
-	canonical := fixture.canonical(t)
-	fixture.assertSingleCanonical(t, canonical)
+	canonical := fixture.assertBridgePending(t, fixture.content)
+	if QQOutboundMsgID(canonical) != fixture.platform.sourceID {
+		t.Fatalf("QQ 入站原生锚点未随出站行保留，实际 %+v", canonical.Extra)
+	}
+	if queued, err := fixture.send(); queued || err != nil {
+		t.Fatalf("相同 EventID 必须幂等跳过，实际 queued=%v err=%v", queued, err)
+	}
+	if after := fixture.assertBridgePending(t, fixture.content); after.ID != canonical.ID {
+		t.Fatalf("相同 EventID 改变了待投行，期望 ID=%d，实际 %d", canonical.ID, after.ID)
+	}
+	queued, err := fixture.reenter(t)
+	channelErr := AsChannelError(err)
+	if queued || channelErr == nil || channelErr.Category != CategoryBadRequest || channelErr.Retryable || !strings.Contains(channelErr.Raw, "duplicate") {
+		t.Fatalf("新事件同文案必须拒绝重复入队，实际 queued=%v err=%v", queued, err)
+	}
+	var rows []model.MessageHub
+	if err := fixture.outboundQuery().Order("id").Find(&rows).Error; err != nil {
+		t.Fatalf("查询重复入队后的出站行失败 %v", err)
+	}
+	if len(rows) != 2 || rows[0].ID != canonical.ID || rows[0].Status != OutboundStatusPending ||
+		rows[1].Status != "failed" || rows[1].Extra["delivery_kind"] != "audit" || rows[1].Extra["duplicate_of"] != canonical.MsgID {
+		t.Fatalf("同文案重入只能留下原待投行及指向它的审计行，实际 %+v", rows)
+	}
+	fixture.assertHTTPCalls(t, 0)
 	fixture.assertNoRetry(t)
-	if canonical.Status != OutboundStatusSent || canonical.PlatformMsgID != fixture.nativeID {
-		t.Errorf("canonical 应结算为 sent 并保留原生 ID %q，实际 status=%q platform_msg_id=%q", fixture.nativeID, canonical.Status, canonical.PlatformMsgID)
-	}
-	assertQQNativeTextReceipt(t, readOutboundParityReceipts(t, canonical), fixture.nativeID)
 }
 
-func TestQQOutboundReceipts_EmptyNativeIDIsUnknownAndNotRetried(t *testing.T) {
+func TestQQOutboundReceipts_BridgeAckIsTerminalAndIdempotent(t *testing.T) {
+	for _, status := range []string{model.BridgeAckStatusDelivered, model.BridgeAckStatusUnknown, model.BridgeAckStatusFailed} {
+		t.Run(status, func(t *testing.T) {
+			fixture := newQQBridgeReceiptFixture(t)
+			batches := repository.NewReplyMessageBatchRepositoryWithDB(fixture.database)
+			identity := repository.ReplyMessageBatchIdentity{CanonicalAccountID: fixture.qqAccountID, Platform: "qq", Namespace: "platform", AccountID: fixture.accountID, ConversationID: fixture.source.ConversationID}
+			if err := batches.Register(fixture.ctx, identity, int64(fixture.source.ID)); err != nil {
+				t.Fatal(err)
+			}
+			batch, err := batches.Claim(fixture.ctx, identity, 1, time.Minute)
+			if err != nil || batch == nil {
+				t.Fatalf("未认领 QQ 入站批次，错误 %v", err)
+			}
+			fixture.ctx = context.WithValue(fixture.ctx, replyMessageBatchClaimContextKey{}, &replyMessageBatchClaim{repository: batches, identity: identity, batch: batch})
+			if queued, err := fixture.send(); !queued || err != nil {
+				t.Fatalf("QQ 桥接入队应成功，实际 queued=%v err=%v", queued, err)
+			}
+			canonical := fixture.assertBridgePending(t, fixture.content)
+			ingress := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
+			rows, err := ingress.ClaimPendingOutbound(fixture.ctx, "qq", fixture.accountID, 2)
+			if err != nil || len(rows) != 1 || rows[0].ID != canonical.ID || rows[0].Status != "inflight" || rows[0].PushAttempts != 1 {
+				t.Fatalf("QQ outbox 应仅认领原待投行一次，实际 rows=%+v err=%v", rows, err)
+			}
+			items := commitOutboundAckItems(t, ingress, fixture.ctx, rows...)
+			items[0].Status = status
+			ack, err := ingress.AckOutboundClaims(fixture.ctx, "qq", fixture.accountID, items)
+			if err != nil || ack == nil || ack.AffectedCount != 1 || len(ack.Items) != 1 || ack.Items[0].TerminalStatus != status {
+				t.Fatalf("首次 ACK 应结算为 %q，实际 ack=%+v err=%v", status, ack, err)
+			}
+			ack, err = ingress.AckOutboundClaims(fixture.ctx, "qq", fixture.accountID, items)
+			if err != nil || ack == nil || ack.AffectedCount != 0 || ack.DuplicateCount != 1 {
+				t.Fatalf("同租约 ACK 重入不得重复结算，实际 ack=%+v err=%v", ack, err)
+			}
+			if status == model.BridgeAckStatusUnknown {
+				if queued, err := fixture.reenter(t); queued || err == nil || !strings.Contains(err.Error(), "unknown") {
+					t.Fatalf("桥端确认 unknown 后同一逻辑回复不得重发，实际 queued=%v err=%v", queued, err)
+				}
+			}
+			rows, err = ingress.ClaimPendingOutbound(fixture.ctx, "qq", fixture.accountID, 2)
+			if err != nil || len(rows) != 0 {
+				t.Fatalf("终态 %q 不得再次认领，实际 rows=%+v err=%v", status, rows, err)
+			}
+			after := fixture.canonical(t)
+			if after.ID != canonical.ID || after.Status != status || after.PushAttempts != 1 || after.PlatformMsgID != "" || len(readOutboundParityReceipts(t, after)) != 0 {
+				t.Fatalf("桥接 ACK 不得改变出站身份、重复下发或伪造 SDK 回执，实际 %+v", after)
+			}
+			if status == model.BridgeAckStatusUnknown && after.PushError != "ack_unknown" {
+				t.Fatalf("未知投递必须保留桥端 ACK 来源，实际 %q", after.PushError)
+			}
+			fixture.assertSingleCanonical(t, after)
+			fixture.assertNoRetry(t)
+			fixture.assertHTTPCalls(t, 0)
+		})
+	}
+}
+
+func TestQQOutboundReceipts_SDKPreservesNativeID(t *testing.T) {
+	fixture := newQQNativeReceiptFixture(t, "")
+	result, err := fixture.sendSDK(t)
+	fixture.assertHTTPCalls(t, 1)
+	if err != nil || result.Unknown || result.Partial || result.PlatformMsgID != fixture.nativeID {
+		t.Fatalf("QQ SDK 应返回单条原生 ID %q，实际 result=%+v err=%v", fixture.nativeID, result, err)
+	}
+	want := qq.MessageReceipt{ArtifactID: "text", PlatformMsgID: fixture.nativeID, Status: OutboundArtifactSent}
+	if len(result.Receipts) != 1 || result.Receipts[0] != want {
+		t.Fatalf("单条 QQ SDK 回执应为 %+v，实际 %+v", want, result.Receipts)
+	}
+}
+
+func TestQQOutboundReceipts_SDKEmptyNativeIDIsUnknownAndNotRetried(t *testing.T) {
 	tests := []struct {
 		name         string
 		responseBody string
@@ -408,41 +516,20 @@ func TestQQOutboundReceipts_EmptyNativeIDIsUnknownAndNotRetried(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newQQNativeReceiptFixture(t, test.responseBody)
-			sent, sendErr := fixture.send()
+			result, sendErr := fixture.sendSDK(t)
 			fixture.assertHTTPCalls(t, 1)
-			if sent || sendErr == nil {
-				t.Errorf("空原生回执不得普通成功，期望 sent=false 且返回错误，实际 sent=%v err=%v", sent, sendErr)
+			if sendErr == nil || !result.Unknown || result.Partial || result.PlatformMsgID != "" || len(result.Receipts) != 1 {
+				t.Fatalf("空原生 ID 应返回错误及一份 unknown 回执，实际 result=%+v err=%v", result, sendErr)
 			}
-			canonical := fixture.canonical(t)
-			fixture.assertSingleCanonical(t, canonical)
-			fixture.assertNoRetry(t)
-			if canonical.Status != OutboundStatusUnknown || canonical.Extra["unknown"] != true || canonical.Extra["retryable"] != false {
-				t.Errorf("空原生回执必须保留不可重试 unknown，实际 status=%q extra=%+v", canonical.Status, canonical.Extra)
+			receipt := result.Receipts[0]
+			if receipt.ArtifactID != "text" || receipt.Status != OutboundArtifactUnknown || receipt.PlatformMsgID != "" || receipt.Error == "" {
+				t.Fatalf("空原生 ID 必须保留未知原因且不得伪造消息号，实际 %+v", receipt)
 			}
-			if canonical.PlatformMsgID != "" {
-				t.Errorf("空回执不得伪造平台消息号，实际 %q", canonical.PlatformMsgID)
-			}
-			for _, receipt := range readOutboundParityReceipts(t, canonical) {
-				if strings.TrimSpace(receipt.PlatformMsgID) != "" || receipt.Status == OutboundArtifactSent {
-					t.Errorf("空回执不得写入带消息号或 sent 的 artifact: %+v", receipt)
-				}
-			}
-			sent, sendErr = fixture.reenter(t)
-			if sent || sendErr == nil {
-				t.Errorf("同 correlation 的 unknown 重入不得成功或重发，实际 sent=%v err=%v", sent, sendErr)
-			}
-			fixture.assertHTTPCalls(t, 1)
-			after := fixture.canonical(t)
-			if after.ID != canonical.ID || after.Status != OutboundStatusUnknown {
-				t.Errorf("重入必须保留原 unknown 行，原 ID=%d，实际 ID=%d status=%q", canonical.ID, after.ID, after.Status)
-			}
-			fixture.assertSingleCanonical(t, after)
-			fixture.assertNoRetry(t)
 		})
 	}
 }
 
-func TestQQOutboundReceipts_MissingSourceIDRejectsWithoutNetwork(t *testing.T) {
+func TestQQOutboundReceipts_BridgeQueuesWithoutValidNativeAnchor(t *testing.T) {
 	tests := []struct {
 		name     string
 		sourceID any
@@ -453,7 +540,7 @@ func TestQQOutboundReceipts_MissingSourceIDRejectsWithoutNetwork(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			fixture := newQQNativeReceiptFixture(t, "")
+			fixture := newQQBridgeReceiptFixture(t)
 			delete(fixture.source.Extra, "channel_msg_id")
 			if test.sourceID != nil {
 				fixture.source.Extra["channel_msg_id"] = test.sourceID
@@ -462,27 +549,19 @@ func TestQQOutboundReceipts_MissingSourceIDRejectsWithoutNetwork(t *testing.T) {
 				Where("tenant_id = ?", fixture.source.TenantID).Update("extra", fixture.source.Extra).Error; err != nil {
 				t.Fatalf("保存缺原生源 ID 的隔离入站消息失败: %v", err)
 			}
-			sent, sendErr := fixture.send()
-			fixture.assertHTTPCalls(t, 0)
-			if sent || sendErr == nil {
-				t.Fatalf("缺原生源 ID 必须发送前拒绝，实际 sent=%v err=%v", sent, sendErr)
+			if queued, err := fixture.send(); !queued || err != nil {
+				t.Fatalf("QQ 桥接应允许无官方锚点入队，实际 queued=%v err=%v", queued, err)
 			}
-			channelErr := AsChannelError(sendErr)
-			if channelErr == nil || channelErr.Category != CategoryBadRequest || channelErr.Retryable {
-				t.Errorf("缺原生源 ID 必须不可重试 bad_request，实际 %+v", channelErr)
+			canonical := fixture.assertBridgePending(t, fixture.content)
+			if anchor := QQOutboundMsgID(canonical); anchor != "" {
+				t.Fatalf("缺失或无效的入站锚点不得转换为原生 ID，实际 %q", anchor)
 			}
-			canonical := fixture.canonical(t)
-			if canonical.Status != OutboundStatusSendFailed || canonical.PlatformMsgID != "" {
-				t.Errorf("发送前拒绝不得写成功事实或平台消息号: %+v", canonical)
-			}
-			fixture.assertSingleCanonical(t, canonical)
-			fixture.assertNoRetry(t)
 		})
 	}
 }
 
 func TestQQOutboundReceipts_ExistingUnknownIsNotResent(t *testing.T) {
-	fixture := newQQNativeReceiptFixture(t, "")
+	fixture := newQQBridgeReceiptFixture(t)
 	lifecycle := newOutboundLifecycle(fixture.service.ensureOutboundLifecycleStore())
 	canonical, err := lifecycle.Begin(fixture.ctx, outboundLifecycleRequest{
 		Channel: ChannelQQ, AccountID: fixture.accountID, Payload: fixture.payload,
@@ -491,7 +570,11 @@ func TestQQOutboundReceipts_ExistingUnknownIsNotResent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("准备隔离 unknown 前置行失败: %v", err)
 	}
-	canonical, err = lifecycle.Settle(fixture.ctx, canonical, &OutboundResult{Unknown: true}, nil)
+	receipts := []OutboundArtifactReceipt{
+		{ArtifactID: "text:1", Status: OutboundArtifactSent, PlatformMsgID: fixture.nativeID},
+		{ArtifactID: "text:2", Status: OutboundArtifactUnknown, Error: "missing native receipt"},
+	}
+	canonical, err = lifecycle.Settle(fixture.ctx, canonical, &OutboundResult{Partial: true, Unknown: true, Receipts: receipts}, nil)
 	if err != nil || canonical == nil || canonical.Status != OutboundStatusUnknown {
 		t.Fatalf("通过真实 lifecycle 预置 unknown 失败: row=%+v err=%v", canonical, err)
 	}
@@ -501,14 +584,18 @@ func TestQQOutboundReceipts_ExistingUnknownIsNotResent(t *testing.T) {
 		t.Errorf("既有 unknown 必须明确拒绝重发，实际 sent=%v err=%v", sent, sendErr)
 	}
 	after := fixture.canonical(t)
-	if after.ID != canonical.ID || after.Status != OutboundStatusUnknown || after.PlatformMsgID != "" {
-		t.Errorf("unknown 重入改变原出站事实: %+v", after)
+	if after.ID != canonical.ID || after.Status != OutboundStatusUnknown || after.PlatformMsgID != fixture.nativeID ||
+		after.Extra["partial"] != true || after.Extra["unknown"] != true || after.Extra["retryable"] != false {
+		t.Fatalf("unknown 重入改变前缀确认事实或未知终态，实际 %+v", after)
+	}
+	if got := readOutboundParityReceipts(t, after); !slices.Equal(got, receipts) {
+		t.Fatalf("禁止重发时必须原样保留分块回执，期望 %+v，实际 %+v", receipts, got)
 	}
 	fixture.assertSingleCanonical(t, after)
 	fixture.assertNoRetry(t)
 }
 
-func TestQQOutboundReceipts_MultipartPreservesEveryReceiptWithoutReplay(t *testing.T) {
+func TestQQOutboundReceipts_SDKMultipartPreservesEveryReceiptWithoutReplay(t *testing.T) {
 	for _, scenario := range []string{"complete", "second_receipt_missing", "second_rejected"} {
 		t.Run(scenario, func(t *testing.T) {
 			fixture := newQQNativeReceiptFixture(t, "")
@@ -530,55 +617,25 @@ func TestQQOutboundReceipts_MultipartPreservesEveryReceiptWithoutReplay(t *testi
 				fixture.platform.chunkStatuses = []int{http.StatusOK, http.StatusBadRequest}
 				secondStatus = OutboundArtifactFailed
 			}
-			sent, sendErr := fixture.send()
+			result, sendErr := fixture.sendSDK(t)
 			fixture.assertHTTPCalls(t, 2)
-			canonical := fixture.canonical(t)
-			fixture.assertSingleCanonical(t, canonical)
-			fixture.assertNoRetry(t)
-			if canonical.PlatformMsgID != firstNativeID {
-				t.Errorf("分块回复丢失首条已确认平台消息号: %+v", canonical)
+			if result.PlatformMsgID != firstNativeID || len(result.Receipts) != 2 {
+				t.Fatalf("分块回复应保留首条已确认消息号和两份回执，实际 %+v", result)
 			}
-			receipts := readOutboundParityReceipts(t, canonical)
-			if len(receipts) != 2 {
-				t.Errorf("每个实际提交分块必须各有回执，实际 %+v", receipts)
-			} else {
-				if receipts[0].ArtifactID == "" || receipts[1].ArtifactID == "" || receipts[0].ArtifactID == receipts[1].ArtifactID {
-					t.Errorf("分块回执必须具有独立稳定身份: %+v", receipts)
-				}
-				if receipts[0].PlatformMsgID != firstNativeID || receipts[0].Status != OutboundArtifactSent {
-					t.Errorf("第一分块原生成功回执丢失: %+v", receipts[0])
-				}
-				if receipts[1].Status != secondStatus {
-					t.Errorf("第二分块状态不符，期望 %q，实际 %+v", secondStatus, receipts[1])
-				}
-				if scenario == "complete" && receipts[1].PlatformMsgID != secondNativeID {
-					t.Errorf("第二分块原生 ID 丢失: %+v", receipts[1])
-				}
-				if scenario != "complete" && receipts[1].PlatformMsgID != "" {
-					t.Errorf("第二分块未获得回执，不得复用首条 ID: %+v", receipts[1])
-				}
+			first, second := result.Receipts[0], result.Receipts[1]
+			if first.ArtifactID != "text:1" || first.PlatformMsgID != firstNativeID || first.Status != OutboundArtifactSent || first.Error != "" {
+				t.Fatalf("第一分块原生成功回执丢失，实际 %+v", first)
+			}
+			if second.ArtifactID != "text:2" || second.Status != secondStatus {
+				t.Fatalf("第二分块应独立记录状态 %q，实际 %+v", secondStatus, second)
 			}
 			if scenario == "complete" {
-				if !sent || sendErr != nil || canonical.Status != OutboundStatusSent {
-					t.Errorf("全部分块确认后应成功: sent=%v err=%v canonical=%+v", sent, sendErr, canonical)
+				if sendErr != nil || result.Partial || result.Unknown || second.PlatformMsgID != secondNativeID || second.Error != "" {
+					t.Fatalf("全部分块确认后应保留两个原生 ID，实际 result=%+v err=%v", result, sendErr)
 				}
-			} else if sent || sendErr == nil || canonical.Status != OutboundStatusUnknown || canonical.Extra["partial"] != true || canonical.Extra["retryable"] != false {
-				t.Errorf("部分提交必须保留不可自动重试的分块事实: sent=%v err=%v canonical=%+v", sent, sendErr, canonical)
+			} else if sendErr == nil || !result.Partial || !result.Unknown || second.PlatformMsgID != "" || second.Error == "" {
+				t.Fatalf("部分提交应标记 partial/unknown 并保留第二块错误，实际 result=%+v err=%v", result, sendErr)
 			}
-			sent, sendErr = fixture.reenter(t)
-			if scenario == "complete" && (!sent || sendErr != nil) {
-				t.Errorf("已确认整批回复重入应幂等成功: sent=%v err=%v", sent, sendErr)
-			}
-			if scenario != "complete" && (sent || sendErr == nil) {
-				t.Errorf("部分提交重入必须拒绝整批重发: sent=%v err=%v", sent, sendErr)
-			}
-			fixture.assertHTTPCalls(t, 2)
-			after := fixture.canonical(t)
-			if after.ID != canonical.ID || after.Status != canonical.Status {
-				t.Errorf("重入改变原分块回复事实: before=%+v after=%+v", canonical, after)
-			}
-			fixture.assertSingleCanonical(t, after)
-			fixture.assertNoRetry(t)
 		})
 	}
 }
@@ -586,7 +643,7 @@ func TestQQOutboundReceipts_MultipartPreservesEveryReceiptWithoutReplay(t *testi
 func (fixture *qqNativeReceiptFixture) assertHTTPSequence(t *testing.T) {
 	t.Helper()
 	requests, failures := fixture.platform.snapshot()
-	if strings.Join(requests, "\n") != strings.Join(fixture.platform.expectedOrder, "\n") {
+	if !slices.Equal(requests, fixture.platform.expectedOrder) {
 		t.Errorf("认证与消息 HTTP 序列不符，期望 %v，实际 %v", fixture.platform.expectedOrder, requests)
 	}
 	if len(failures) != 0 {
@@ -594,72 +651,25 @@ func (fixture *qqNativeReceiptFixture) assertHTTPSequence(t *testing.T) {
 	}
 }
 
-func TestQQOutboundReceipts_InitialTokenRateLimitQueuesOneSafeRetry(t *testing.T) {
-	suppressedRetryPolling := false
-	dispatchOnce.Do(func() { suppressedRetryPolling = true })
-	if suppressedRetryPolling {
-		t.Cleanup(func() { dispatchOnce = sync.Once{} })
-	}
+func TestQQOutboundReceipts_SDKInitialTokenRateLimitStopsBeforeMessagePost(t *testing.T) {
 	fixture := newQQNativeReceiptFixture(t, "")
 	fixture.platform.tokenResponses = []string{`{"code":100001,"message":"rate limit exceeded"}`}
 	fixture.platform.tokenStatuses = []int{http.StatusOK}
 	fixture.platform.expectedOrder = []string{
 		"POST https://qq-native-receipts.invalid/app/getAppAccessToken",
 	}
-	startedAt := time.Now()
-	sent, sendErr := fixture.send()
+	result, sendErr := fixture.sendSDK(t)
 	fixture.assertHTTPSequence(t)
-	if sent || sendErr == nil {
-		t.Errorf("首 token 限流必须在消息 POST 前失败，实际 sent=%v err=%v", sent, sendErr)
+	if sendErr == nil || result.PlatformMsgID != "" || result.Partial || result.Unknown || len(result.Receipts) != 1 {
+		t.Fatalf("首 token 限流应在消息提交前失败，实际 result=%+v err=%v", result, sendErr)
 	}
-	channelErr := AsChannelError(sendErr)
-	if channelErr == nil || channelErr.Category != "rate_limited" || !channelErr.Retryable {
-		t.Errorf("首 token 限流必须保留 rate_limited/Retryable=true，实际 %+v", channelErr)
+	receipt := result.Receipts[0]
+	if receipt.ArtifactID != "text" || receipt.Status != OutboundArtifactFailed || receipt.PlatformMsgID != "" || !strings.Contains(receipt.Error, "100001") {
+		t.Fatalf("首 token 失败应只保留限流错误，实际 %+v", receipt)
 	}
-	canonical := fixture.canonical(t)
-	fixture.assertSingleCanonical(t, canonical)
-	if canonical.Status != OutboundStatusPending || canonical.Extra["retryable"] != true || canonical.Extra["send_failed_category"] != "rate_limited" {
-		t.Errorf("尚无消息 POST 的 token 限流应保留 pending/retryable，实际 status=%q extra=%+v", canonical.Status, canonical.Extra)
-	}
-	if canonical.PlatformMsgID != "" || canonical.Extra["partial"] == true || canonical.Extra["unknown"] == true {
-		t.Errorf("消息发送前认证失败不得产生原生 ID、partial 或 unknown: %+v", canonical)
-	}
-	for _, receipt := range readOutboundParityReceipts(t, canonical) {
-		if receipt.PlatformMsgID != "" || receipt.Status == OutboundArtifactSent || receipt.Status == OutboundArtifactUnknown {
-			t.Errorf("首 token 失败没有提交消息，不能记录已发或未知回执: %+v", receipt)
-		}
-	}
-	var retries []DelayedOutboundReply
-	if err := fixture.database.WithContext(fixture.ctx).
-		Where("tenant_id = ? AND platform = ? AND account_id = ? AND conversation_id = ?",
-			fixture.source.TenantID, "qq", fixture.accountID, fixture.source.ConversationID).
-		Order("id").Find(&retries).Error; err != nil {
-		t.Fatalf("读取首 token 限流后的整个隔离会话重试队列失败: %v", err)
-	}
-	if len(retries) != 1 {
-		t.Errorf("首 token 限流应且仅应进入一次安全重试，实际 %d 条: %+v", len(retries), retries)
-	} else {
-		retry := retries[0]
-		if retry.Status != model.DelayedStatusPending || retry.Kind != model.DelayedKindSendRetry || retry.Attempts != 0 {
-			t.Errorf("首次安全重试必须为 pending/send_retry 且 Attempts=0: %+v", retry)
-		}
-		if retry.CorrelationID != fixture.correlationID || retry.Content != fixture.content || retry.SenderID != fixture.source.SenderID || retry.Origin != string(OutboundOriginAI) {
-			t.Errorf("安全重试必须保留原逻辑回复、正文与被动目标身份: %+v", retry)
-		}
-		if retry.HubExtra["correlation_id"] != fixture.correlationID || retry.HubExtra["source_message_id"] != fixture.source.MsgID || retry.HubExtra["channel_msg_id"] != fixture.platform.sourceID {
-			t.Errorf("安全重试不得丢失 correlation、内部来源或原生入站 ID: %+v", retry.HubExtra)
-		}
-		if !strings.Contains(retry.LastError, "100001") || retry.SendAt.Before(startedAt.Add(time.Minute)) {
-			t.Errorf("安全重试必须保留 token 限流原因并退避后调度: %+v", retry)
-		}
-		if retry.SentAt != nil || retry.ClaimToken != "" || retry.ClaimedAt != nil || retry.LeaseUntil != nil {
-			t.Errorf("本用例只检查首次入队，不得已认领或重投消息: %+v", retry)
-		}
-	}
-	fixture.assertHTTPSequence(t)
 }
 
-func TestQQOutboundReceipts_ConfirmedPrefixTokenRefreshFailureIsUnknownWithoutReplay(t *testing.T) {
+func TestQQOutboundReceipts_SDKConfirmedPrefixTokenRefreshFailureIsUnknownWithoutReplay(t *testing.T) {
 	fixture := newQQNativeReceiptFixture(t, "")
 	firstNativeID := fixture.nativeID + "-confirmed-prefix"
 	fixture.platform.chunkContents = []string{strings.Repeat("片", qq.QQMessageMaxLenEffective()), "尾"}
@@ -680,57 +690,22 @@ func TestQQOutboundReceipts_ConfirmedPrefixTokenRefreshFailureIsUnknownWithoutRe
 		"POST https://qq-native-receipts.invalid/v2/users/" + fixture.source.ConversationID + "/messages",
 		"POST https://qq-native-receipts.invalid/app/getAppAccessToken",
 	}
-	sent, sendErr := fixture.send()
+	result, sendErr := fixture.sendSDK(t)
 	fixture.assertHTTPSequence(t)
-	canonical := fixture.canonical(t)
-	fixture.assertSingleCanonical(t, canonical)
-	fixture.assertNoRetry(t)
-	if sent || sendErr == nil || canonical.Status != OutboundStatusUnknown || canonical.Extra["partial"] != true || canonical.Extra["unknown"] != true || canonical.Extra["retryable"] != false {
-		t.Errorf("已确认前缀后的 token 刷新失败必须保留 partial/unknown 且禁止整批重试: sent=%v err=%v canonical=%+v", sent, sendErr, canonical)
+	if sendErr == nil || !result.Partial || !result.Unknown || result.PlatformMsgID != firstNativeID || len(result.Receipts) != 2 {
+		t.Fatalf("首块确认后刷新 token 失败必须保留前缀和 partial/unknown，实际 result=%+v err=%v", result, sendErr)
 	}
-	if canonical.PlatformMsgID != firstNativeID {
-		t.Errorf("后续认证失败不得丢失已确认前缀原生 ID %q: %+v", firstNativeID, canonical)
+	first, second := result.Receipts[0], result.Receipts[1]
+	if first.ArtifactID != "text:1" || first.PlatformMsgID != firstNativeID || first.Status != OutboundArtifactSent {
+		t.Fatalf("已确认前缀的成功回执丢失，实际 %+v", first)
 	}
-	receipts := readOutboundParityReceipts(t, canonical)
-	if len(receipts) != 2 {
-		t.Errorf("确认首块和实际 POST 后收到 401 的第二块必须各有回执，实际 %+v", receipts)
-	} else {
-		if receipts[0].ArtifactID == "" || receipts[1].ArtifactID == "" || receipts[0].ArtifactID == receipts[1].ArtifactID {
-			t.Errorf("认证刷新失败不得混淆两个分块的稳定身份: %+v", receipts)
-		}
-		if receipts[0].PlatformMsgID != firstNativeID || receipts[0].Status != OutboundArtifactSent {
-			t.Errorf("已确认前缀的成功回执丢失: %+v", receipts[0])
-		}
-		if receipts[1].PlatformMsgID != "" || (receipts[1].Status != OutboundArtifactFailed && receipts[1].Status != OutboundArtifactUnknown) || !strings.Contains(receipts[1].Error, "100001") {
-			t.Errorf("第二块必须独立保留认证刷新失败，不得伪造成功或借用首块 ID: %+v", receipts[1])
-		}
+	if second.ArtifactID != "text:2" || second.PlatformMsgID != "" || second.Status != OutboundArtifactUnknown || !strings.Contains(second.Error, "100001") {
+		t.Fatalf("第二块必须独立保留刷新失败且不得复用首块 ID，实际 %+v", second)
 	}
-	beforeReceipts, err := json.Marshal(receipts)
-	if err != nil {
-		t.Fatalf("保存重入前分块回执快照失败: %v", err)
-	}
-	sent, sendErr = fixture.reenter(t)
-	fixture.assertHTTPSequence(t)
-	if sent || sendErr == nil || !strings.Contains(sendErr.Error(), "unknown") {
-		t.Errorf("新 EventID、同 correlation 的 partial/unknown 必须拒绝重放: sent=%v err=%v", sent, sendErr)
-	}
-	after := fixture.canonical(t)
-	if after.ID != canonical.ID || after.Status != OutboundStatusUnknown || after.PlatformMsgID != firstNativeID || after.Extra["partial"] != true || after.Extra["unknown"] != true || after.Extra["retryable"] != false {
-		t.Errorf("重入不得改变前缀确认事实或 unknown 终态: before=%+v after=%+v", canonical, after)
-	}
-	afterReceipts, err := json.Marshal(readOutboundParityReceipts(t, after))
-	if err != nil {
-		t.Fatalf("读取重入后分块回执快照失败: %v", err)
-	}
-	if string(afterReceipts) != string(beforeReceipts) {
-		t.Errorf("禁止重放时必须原样保留全部 artifact 身份和回执: before=%s after=%s", beforeReceipts, afterReceipts)
-	}
-	fixture.assertSingleCanonical(t, after)
-	fixture.assertNoRetry(t)
 }
 
 func TestQQOutboundReceipts_RecoversPassiveAnchorFromCanonicalInboundRow(t *testing.T) {
-	fixture := newQQNativeReceiptFixture(t, "")
+	fixture := newQQBridgeReceiptFixture(t)
 	inMemory := *fixture.source
 	inMemory.Extra = model.JSONMap{"account_namespace": "platform"}
 	sent, sendErr := fixture.service.sendOutbound(fixture.ctx, ChannelQQ, fixture.accountID,
@@ -738,18 +713,17 @@ func TestQQOutboundReceipts_RecoversPassiveAnchorFromCanonicalInboundRow(t *test
 	if !sent || sendErr != nil {
 		t.Fatalf("canonical 入站行持有被动回复锚点时出站必须成功: sent=%v err=%v", sent, sendErr)
 	}
-	fixture.assertHTTPCalls(t, 1)
-	canonical := fixture.canonical(t)
+	canonical := fixture.assertBridgePending(t, fixture.content)
 	if got, _ := canonical.Extra["channel_msg_id"].(string); got != fixture.platform.sourceID {
 		t.Errorf("canonical Extra.channel_msg_id = %q, want %q（回查结果必须随建行落库，重试才不丢锚点）", got, fixture.platform.sourceID)
 	}
-	if canonical.Status != OutboundStatusSent {
-		t.Errorf("canonical status = %q, want sent", canonical.Status)
+	if QQOutboundMsgID(&inMemory) != "" {
+		t.Fatalf("补全锚点不应修改入参，实际 %+v", inMemory.Extra)
 	}
 }
 
-func TestQQOutboundReceipts_GatewaySourceWithoutAnchorNamesTheSource(t *testing.T) {
-	fixture := newQQNativeReceiptFixture(t, "")
+func TestQQOutboundReceipts_GatewaySourceWithoutAnchorQueuesPlainText(t *testing.T) {
+	fixture := newQQBridgeReceiptFixture(t)
 	delete(fixture.source.Extra, "channel_msg_id")
 	fixture.source.Extra["account_namespace"] = "channel"
 	fixture.source.Extra["bridge"] = true
@@ -757,23 +731,15 @@ func TestQQOutboundReceipts_GatewaySourceWithoutAnchorNamesTheSource(t *testing.
 		Where("tenant_id = ?", fixture.source.TenantID).Update("extra", fixture.source.Extra).Error; err != nil {
 		t.Fatalf("保存网关来源入站消息失败: %v", err)
 	}
-	sent, sendErr := fixture.send()
-	fixture.assertHTTPCalls(t, 0)
-	if sent || sendErr == nil {
-		t.Fatalf("网关来源且无官方锚点必须发送前拒绝: sent=%v err=%v", sent, sendErr)
+	plainText := fixture.content
+	fixture.content = "**" + plainText + "**"
+	if queued, err := fixture.send(); !queued || err != nil {
+		t.Fatalf("网关来源无官方锚点时应正常入队，实际 queued=%v err=%v", queued, err)
 	}
-	channelErr := AsChannelError(sendErr)
-	if channelErr == nil || channelErr.Category != CategoryBadRequest || channelErr.Retryable {
-		t.Errorf("必须不可重试 bad_request，实际 %+v", channelErr)
+	canonical := fixture.assertBridgePending(t, plainText)
+	if QQOutboundMsgID(canonical) != "" || canonical.Extra["account_namespace"] != "channel" || canonical.Extra["bridge"] != true {
+		t.Fatalf("桥接入队应保留网关账号来源且不得伪造官方锚点，实际 %+v", canonical.Extra)
 	}
-	if !strings.Contains(sendErr.Error(), "SageX") {
-		t.Errorf("失败原因必须点名 SageX/网关来源，实际 %q", sendErr.Error())
-	}
-	canonical := fixture.canonical(t)
-	if canonical.Status != OutboundStatusSendFailed || canonical.PlatformMsgID != "" {
-		t.Errorf("发送前拒绝不得写成功事实: %+v", canonical)
-	}
-	fixture.assertNoRetry(t)
 }
 
 func TestQQPassiveAnchorHydrationRejectsCrossTenantSource(t *testing.T) {

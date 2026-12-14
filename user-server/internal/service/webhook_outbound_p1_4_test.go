@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -218,20 +219,19 @@ func TestIsAIReplyQuietHours_Boundaries(t *testing.T) {
 	}
 }
 
-// TestEnqueueDelayedOutbound 命中入队：落库 pending 记录且 SendAt 为次日 07:00 CST 首发
 func TestEnqueueDelayedOutbound(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{})
-	svc := NewWebhookService()
-
-	p := &ParsedPayload{EventID: "evt-h3-1", Sender: "sender-h3", Content: "原始消息"}
-	hub := &model.MessageHub{ConversationID: "conv-h3-1"}
-
-	ok := svc.enqueueDelayedOutbound(context.Background(), ChannelXiaohongshu, "acct-h3", p, "延迟回复内容", hub, nil)
+	db := delayedReplayTestDB(t)
+	svc := newOutboundParityService(t, db)
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
+	hub := seedDelayedAIOutbound(t, db, ctx, ChannelXiaohongshu, "conv-h3-1", "延迟回复内容", model.DelayedKindQuietHours)
+	ctx = OutboundCorrelationToContext(ctx, hubCorrelationID(hub.Extra))
+	p := &ParsedPayload{EventID: "evt-h3-1", Sender: hub.ReceiverID, Content: "原始消息"}
+	ok := svc.enqueueDelayedOutbound(ctx, ChannelXiaohongshu, hub.AccountID, p, hub.Content, hub, nil)
 	if !ok {
 		t.Fatal("入队应成功")
 	}
 	var rec DelayedOutboundReply
-	if err := db.First(&rec).Error; err != nil {
+	if err := db.WithContext(ctx).First(&rec).Error; err != nil {
 		t.Fatalf("查询延迟记录失败: %v", err)
 	}
 	if rec.Status != "pending" {
@@ -240,6 +240,11 @@ func TestEnqueueDelayedOutbound(t *testing.T) {
 	if rec.Platform != string(ChannelXiaohongshu) || rec.ConversationID != "conv-h3-1" || rec.Content != "延迟回复内容" {
 		t.Errorf("字段不符: %+v", rec)
 	}
+	if rec.Kind != model.DelayedKindQuietHours || rec.TenantID != hub.TenantID || rec.AccountID != hub.AccountID || rec.SenderID != hub.ReceiverID ||
+		rec.CorrelationID != hubCorrelationID(hub.Extra) || rec.HubExtra["quiet_hours_hold"] != true || rec.HubExtra["reply_message_batch_id"] != hub.Extra["reply_message_batch_id"] {
+		t.Fatal("静默入队必须继承正式出站的租户、账号、接收人、关联键和批次")
+	}
+	assertDelayedBridgeClaim(t, db, ctx, hub, false)
 
 	sendAtCST := rec.SendAt.In(cstZone)
 	if !rec.SendAt.After(time.Now()) {
@@ -250,49 +255,32 @@ func TestEnqueueDelayedOutbound(t *testing.T) {
 	}
 }
 
-// TestDispatchDueDelayedOutbound 到期记录被抢占重放并标记 sent；重放路径不再二次入队
 func TestDispatchDueDelayedOutbound(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{})
+	db := delayedReplayTestDB(t)
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	svc := NewWebhookService()
-
-	rec := &DelayedOutboundReply{
-		Platform:       "unsupported-channel-x",
-		AccountID:      "acct-h3",
-		ConversationID: "conv-h3-d",
-		SenderID:       "sender-h3",
-		Content:        "due",
-		SendAt:         time.Now().Add(-time.Minute),
-		Status:         "pending",
+	defer svc.Stop(ctx)
+	original, due := seedPendingAIReplay(t, db, ctx, "conv-h3-d", "due", model.DelayedKindQuietHours, time.Now().Add(-time.Minute))
+	futureOriginal, future := seedPendingAIReplay(t, db, ctx, "conv-h3-f", "future", model.DelayedKindQuietHours, time.Now().Add(time.Hour))
+	seedReplayAISession(t, db, ctx, due)
+	seedReplayAISession(t, db, ctx, future)
+	installDelayedBridgeAuthorization(t, due)
+	svc.dispatchDueDelayedOutbound(ctx)
+	svc.dispatchDueDelayedOutbound(ctx)
+	after := readDelayed(t, db, due.ID)
+	if after.Status != model.DelayedStatusSent || after.SentAt == nil || after.Attempts != 0 || after.LeaseUntil != nil {
+		t.Fatalf("到期回复应交接并结算一次，状态 %s，原因 %s", after.Status, after.LastError)
 	}
-	if err := db.Create(rec).Error; err != nil {
-		t.Fatalf("预置到期记录失败: %v", err)
-	}
-
-	svc.dispatchDueDelayedOutbound(context.Background())
-
-	var after DelayedOutboundReply
-	if err := db.First(&after, rec.ID).Error; err != nil {
-		t.Fatalf("查询失败: %v", err)
-	}
-	if after.Status == "pending" {
-		t.Error("到期记录应被派发器抢占并处理，不应停留在 pending")
-	}
-
-	future := &DelayedOutboundReply{
-		Platform: "x", AccountID: "a", ConversationID: "c", SenderID: "s", Content: "future",
-		SendAt: time.Now().Add(time.Hour), Status: "pending",
-	}
-	if err := db.Create(future).Error; err != nil {
-		t.Fatalf("预置未到期记录失败: %v", err)
-	}
-	svc.dispatchDueDelayedOutbound(context.Background())
-	var futAfter DelayedOutboundReply
-	if err := db.First(&futAfter, future.ID).Error; err != nil {
-		t.Fatalf("查询失败: %v", err)
-	}
-	if futAfter.Status != "pending" {
+	futAfter := readDelayed(t, db, future.ID)
+	if futAfter.Status != model.DelayedStatusPending || futAfter.ClaimToken != "" || futAfter.Attempts != 0 {
 		t.Errorf("未到期记录应保持 pending，got %q", futAfter.Status)
 	}
+	var count int64
+	if err := db.WithContext(ctx).Model(&DelayedOutboundReply{}).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("重复派发不应产生额外任务，实际 %d 条，错误 %v", count, err)
+	}
+	assertDelayedBridgeClaim(t, db, ctx, original, true)
+	assertDelayedBridgeClaim(t, db, ctx, futureOriginal, false)
 }
 
 // TestDelayedReplayContext 重放标记 ctx 生效（防循环入队）

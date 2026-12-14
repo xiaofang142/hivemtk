@@ -69,13 +69,9 @@ func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, session 
 	if s.customerRepo == nil || session == nil || session.UserID == "" {
 		return nil
 	}
-	unifiedID := "visitor:" + session.AccountID + ":" + session.UserID
-	if existing, _ := s.customerRepo.GetByUnifiedID(ctx, unifiedID); existing != nil {
-		return s.enrichVisitorCustomer(ctx, existing, session, tz)
-	}
 	now := time.Now()
-	cust := &model.Customer{
-		UnifiedID:            unifiedID,
+	candidate := &model.Customer{
+		TenantID:             session.TenantID,
 		Name:                 session.UserName,
 		Phone:                session.UserPhone,
 		Email:                session.UserEmail,
@@ -88,13 +84,31 @@ func (s *VisitorChatService) ensureVisitorCustomer(ctx context.Context, session 
 		FirstTouchAt:         &now,
 		LastTouchAt:          &now,
 	}
-	if err := s.customerRepo.Create(ctx, cust); err != nil {
-		if existing, _ := s.customerRepo.GetByUnifiedID(ctx, unifiedID); existing != nil {
-			return s.enrichVisitorCustomer(ctx, existing, session, tz)
-		}
+	customer, created, err := resolveWebVisitorCustomer(ctx, s.customerRepo, candidate, session.UserID, 0)
+	if err != nil {
 		return fmt.Errorf("建档失败: %w", err)
 	}
-	NotifyCustomerCreated(ctx, cust)
+	if created {
+		NotifyCustomerCreated(ctx, customer)
+	} else if err := s.enrichVisitorCustomer(ctx, customer, session, tz); err != nil {
+		return err
+	}
+	if session.ID != 0 && s.sessionRepo != nil {
+		history, err := s.sessionRepo.GetByUserID(ctx, session.UserID)
+		if err != nil {
+			return err
+		}
+		for _, previous := range history {
+			if previous.Platform != session.Platform || previous.AccountID != session.AccountID || previous.OneID != "" {
+				continue
+			}
+			if err := s.sessionRepo.UpdateFields(ctx, previous.ID, map[string]any{"one_id": customer.UnifiedID}); err != nil {
+				return err
+			}
+			previous.OneID = customer.UnifiedID
+		}
+		session.OneID = customer.UnifiedID
+	}
 	return nil
 }
 
@@ -522,7 +536,7 @@ func (s *VisitorChatService) SendMessage(ctx context.Context, req *VisitorSendMe
 			hub := &model.MessageHub{
 				MsgID:          fmt.Sprintf("visitor:%s:%d", req.VisitorID, userMsg.ID),
 				Platform:       string(model.PlatformWebEmbed),
-				AccountID:      req.ChannelID,
+				AccountID:      session.AccountID,
 				Direction:      "inbound",
 				Status:         "pending",
 				MsgType:        string(contentType),

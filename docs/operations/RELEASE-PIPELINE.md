@@ -118,6 +118,8 @@ deploy/deploy-api.sh --force      # 跳过变更门（首次/台账失效时）
 deploy/deploy-api.sh --skip-tests # 跳过 go test
 ```
 
+需要仅做发布后健康检查时，使用 `deploy/deploy-api.sh --health-only`。该选项保留发布前测试、上次失败阻断、构建校验和回滚流程，发布后不会尝试登录。台账中的 `default_credential_probe` 记为 `inconclusive`，表示本次未判定。
+
 流程：预检（master / 无未提交 / 已 push / 变更门）→ `go vet` + `go test`
 （DB 门禁失败单独识别）→ `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译 →
 scp + **双端 sha256 校验** → 镜像打 `rollback-<时间戳>` 标签 + 二进制 `.bak` 备份 →

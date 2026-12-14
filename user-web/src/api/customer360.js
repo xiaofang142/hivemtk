@@ -27,12 +27,18 @@ export const loadCustomer360 = async (id, { signal } = {}) => {
     getCustomerTags(id, signal),
     getCustomerOrders(id, { limit: 20 }, signal)
   ])
-  const [basic, events, sessions, tags, orders] = results
+  const [basic, events, sessions, tagResult, orders] = results
+  const tagData = tagResult.status === 'fulfilled' ? tagResult.value : []
+  const tags = Array.isArray(tagData) ? tagData : tagData?.tags || []
+  const manualTags = Array.isArray(tagData?.manual_tags) ? tagData.manual_tags : (Array.isArray(tagData) ? tagData : tags)
+  const profileTags = Array.isArray(tagData?.profile_tags) ? tagData.profile_tags : []
   return {
     basic: basic.status === 'fulfilled' ? basic.value : null,
     events: events.status === 'fulfilled' ? events.value : [],
     sessions: sessions.status === 'fulfilled' ? sessions.value : [],
-    tags: tags.status === 'fulfilled' ? tags.value : [],
+    tags: Array.isArray(tags) ? tags : [],
+    profileTags,
+    manualTags,
     orders: orders.status === 'fulfilled' ? orders.value : [],
     errors: results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message)
   }
@@ -56,11 +62,16 @@ export const getCustomerDetail = async (id) => {
   if (settled[0].status === 'rejected') throw settled[0].reason
   const basic = settled[0].value
   if (!basic || typeof basic !== 'object') throw new Error('客户基础资料响应不完整')
-  const tags = settled[1].status === 'fulfilled' ? settled[1].value : []
+  const tagData = settled[1].status === 'fulfilled' ? settled[1].value : []
+  const tags = Array.isArray(tagData) ? tagData : tagData?.tags || []
+  const manualTags = Array.isArray(tagData?.manual_tags) ? tagData.manual_tags : (Array.isArray(tagData) ? tagData : tags)
+  const profileTags = Array.isArray(tagData?.profile_tags) ? tagData.profile_tags : []
   return {
     ...(basic && typeof basic === 'object' ? basic : {}),
     basic_info: basic?.basic_info || basic?.basic_info === null ? (basic?.basic_info ?? basic) : basic,
-    tags: Array.isArray(tags) ? tags : tags?.tags || [],
+    tags: Array.isArray(tags) ? tags : [],
+    profile_tags: profileTags,
+    manual_tags: manualTags,
     message_history: []
   }
 }

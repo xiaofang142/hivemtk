@@ -22,7 +22,7 @@ type svcAccountRepo struct {
 
 func (f *svcAccountRepo) Upsert(context.Context, BridgeAccountUpsert) error { return nil }
 func (f *svcAccountRepo) SetOffline(context.Context, string, string) error  { return nil }
-func (f *svcAccountRepo) TouchLastSync(context.Context, string, string) error {
+func (f *svcAccountRepo) MarkVerifiedAccountOnline(context.Context, string, string) error {
 	return nil
 }
 func (f *svcAccountRepo) ListForUser(context.Context, uint) ([]BridgeAccountView, error) {

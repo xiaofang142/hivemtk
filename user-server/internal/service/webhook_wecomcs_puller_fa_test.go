@@ -61,8 +61,12 @@ func newFAWecomCSServer() (*httptest.Server, *faWecomCSServer) {
 	return srv, state
 }
 
-func faWecomCSSvc(srvURL string, ingress func(context.Context, *core.InboundMessage) (*model.MessageHub, error), save func(context.Context, uint, string) error) (*wecomCSService, *wecomcs.Client) {
-	w := &wecomCSService{
+func faWecomCSSvc(
+	srvURL string,
+	ingress func(context.Context, *core.InboundMessage) (*model.MessageHub, error),
+	save func(context.Context, uint, string) error,
+) (*wecomCSMessagePuller, *wecomcs.Client) {
+	w := &wecomCSMessagePuller{
 		clients:      map[uint]*wecomcs.Client{},
 		pulling:      map[uint]struct{}{},
 		ingressFn:    ingress,

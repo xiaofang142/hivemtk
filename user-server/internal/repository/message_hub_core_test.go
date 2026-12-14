@@ -22,6 +22,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 )
 
 func setupMessageHubTestDB(t *testing.T) *gorm.DB {
@@ -541,11 +542,14 @@ func TestMessageHubRepository_AckOutboundDeliveredBatchReturning_AccountIsolatio
 
 func TestMessageHubRepository_ClaimPendingOutbound(t *testing.T) {
 	db := setupMessageHubTestDB(t)
+	outboundfixture.Migrate(t, db)
 	repo := &MessageHubRepository{db: db}
-	ctx := context.Background()
+	ctx := tenant.WithTenantID(context.Background(), 501)
 
 	for i := 1; i <= 5; i++ {
 		h := newHub("wechat", "claim_acc", fmt.Sprintf("m_claim_%d", i), "outbound", "text", "claim", "pending")
+		h.TenantID = 501
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 		if err := db.Create(h).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -600,20 +604,25 @@ func TestMessageHubRepository_ClaimPendingOutbound_ZeroLimit(t *testing.T) {
 
 func TestMessageHubRepository_ClaimPendingOutbound_TimeoutReclaim(t *testing.T) {
 	db := setupMessageHubTestDB(t)
+	outboundfixture.Migrate(t, db)
 	repo := &MessageHubRepository{db: db}
-	ctx := context.Background()
+	ctx := tenant.WithTenantID(context.Background(), 501)
 
 	oldTime := time.Now().Add(-2 * time.Minute)
 	for i := 1; i <= 2; i++ {
 		h := newHub("wechat", "reclaim_acc", fmt.Sprintf("m_reclaim_%d", i), "outbound", "text",
 			"reclaim", "inflight")
 		h.ClaimedAt = &oldTime
+		h.TenantID, h.PushAttempts = 501, 1
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 		if err := db.Create(h).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	fresh := newHub("wechat", "reclaim_acc", "m_reclaim_fresh", "outbound", "text", "reclaim", "pending")
+	fresh.TenantID = 501
+	outboundfixture.HumanReply(t, db.WithContext(ctx), fresh)
 	if err := db.Create(fresh).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -889,27 +898,30 @@ func TestMessageHubRepository_GetByMsgIDsInScope(t *testing.T) {
 
 func TestMessageHubRepository_FetchOutboundSince(t *testing.T) {
 	db := setupMessageHubTestDB(t)
+	outboundfixture.Migrate(t, db)
 	repo := &MessageHubRepository{db: db}
-	ctx := context.Background()
+	ctx := tenant.OnlyTenant(context.Background(), 501)
 
-	for i := 1; i <= 5; i++ {
-		h := newHub("wechat", "acc_since", fmt.Sprintf("m_since_%d", i), "outbound", "text", "since", "delivered")
-		if err := db.Create(h).Error; err != nil {
+	var ids []uint64
+	for i, status := range []string{"pending", "pending", "pending", "pending", "pending", "delivered"} {
+		h := newHub("wechat", "acc_since", fmt.Sprintf("m_since_%d", i), "outbound", "text", "since", status)
+		h.TenantID = 501
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
+		if err := db.WithContext(ctx).Create(h).Error; err != nil {
 			t.Fatal(err)
 		}
+		ids = append(ids, uint64(h.ID))
 	}
 
-	list, err := repo.FetchOutboundSince(ctx, "wechat", "acc_since", 3, 10)
+	list, err := repo.FetchOutboundSince(ctx, "wechat", "acc_since", ids[2], 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 {
-		t.Errorf("sinceID=3 应返回 2 条, 实际 %d", len(list))
+	if len(list) != 2 || uint64(list[0].ID) != ids[3] || uint64(list[1].ID) != ids[4] {
+		t.Fatalf("应仅按序返回游标后的两条待发消息，得到 %+v", list)
 	}
-	for _, h := range list {
-		if h.ID <= 3 {
-			t.Errorf("FetchOutboundSince 违反: ID=%d 应 > sinceID=3", h.ID)
-		}
+	if rows, err := repo.FetchOutboundSince(context.Background(), "wechat", "acc_since", 0, 10); err == nil || len(rows) != 0 {
+		t.Fatalf("无租户请求必须被拒绝，rows=%d err=%v", len(rows), err)
 	}
 }
 

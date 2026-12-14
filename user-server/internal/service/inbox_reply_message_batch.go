@@ -153,7 +153,7 @@ func (claim *replyMessageBatchClaim) consume(ctx context.Context) error {
 	if claim.consumed.Load() {
 		return nil
 	}
-	if err := claim.repository.Consume(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken, time.Now().UnixMilli()); err != nil {
+	if err := claim.repository.Consume(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken); err != nil {
 		return err
 	}
 	claim.consumed.Store(true)

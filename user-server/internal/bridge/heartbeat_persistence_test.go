@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/channelbus"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -20,7 +21,7 @@ type heartbeatFailingRepo struct {
 	*recordingBridgeAccountRepo
 }
 
-func (r *heartbeatFailingRepo) TouchLastSync(context.Context, string, string) error {
+func (r *heartbeatFailingRepo) MarkVerifiedAccountOnline(context.Context, string, string) error {
 	return errors.New("online storage unavailable")
 }
 
@@ -55,9 +56,6 @@ func TestHeartbeatPropagatesOnlineWriteFailure(t *testing.T) {
 
 func TestHeartbeatRegistersVerifiedAccount(t *testing.T) {
 	db, handler, fixture := newCanonicalAckHandler(t, "personalwx", "heartbeat-first")
-	if err := db.AutoMigrate(&model.BridgeAccount{}); err != nil {
-		t.Fatal(err)
-	}
 	previous := GlobalBridgeAccountRepo
 	RegisterBridgeAccountRepo(NewBridgeAccountRepository(db))
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
@@ -79,6 +77,44 @@ func TestHeartbeatRejectsOtherAccount(t *testing.T) {
 	w := runHeartbeatRequest(t, handler, fixture.Code, "personalwx", "9999999")
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("mismatched account returned %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHeartbeatRefreshesOnlyTheVerifiedTenantAccount(t *testing.T) {
+	database := testutil.NewTestDB(t, &model.BridgeAccount{})
+	modeOn(t)
+	previous := GlobalBridgeAccountRepo
+	RegisterBridgeAccountRepo(NewBridgeAccountRepository(database))
+	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })
+	for _, tenantID := range []uint{baTenantA, baTenantB} {
+		account := model.BridgeAccount{
+			TenantID: tenantID, Channel: "douyin", AccountID: "shared", Status: "offline",
+			UserID: 17, AgentID: 23, AccountName: "already registered",
+		}
+		if err := database.WithContext(baCtx(tenantID)).Create(&account).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := touchBridgeAccountOnline(tenant.WithSystemScope(t.Context()), "douyin", "unbound"); !errors.Is(err, ErrBridgeTenantUnresolved) {
+		t.Errorf("expected unresolved tenant, got %v", err)
+	}
+	if err := touchBridgeAccountOnline(tenant.WithSystemScope(baCtx(baTenantA)), "douyin", "shared"); err != nil {
+		t.Fatal(err)
+	}
+	accounts := baRawRows(t, database)
+	if len(accounts) != 2 {
+		t.Fatalf("expected exactly two registered accounts, got %d", len(accounts))
+	}
+	for _, account := range accounts {
+		if account.UserID != 17 || account.AgentID != 23 || account.AccountName != "already registered" {
+			t.Errorf("heartbeat changed owner, agent or name in tenant %d", account.TenantID)
+		}
+		if account.TenantID == baTenantA && (account.Status != "online" || account.LastSyncAt == nil) {
+			t.Error("verified account was not marked online")
+		}
+		if account.TenantID == baTenantB && (account.Status != "offline" || account.LastSyncAt != nil) {
+			t.Error("heartbeat changed the other tenant's account")
+		}
 	}
 }
 

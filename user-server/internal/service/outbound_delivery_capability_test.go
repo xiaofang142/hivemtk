@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
@@ -22,21 +23,25 @@ func TestOutboundDelivery_PollDenialPreservesHistoricalRows(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		for _, denial := range submitDenialCases() {
 			t.Run(msgType+"/"+denial.name, func(t *testing.T) {
-				db := testutil.NewTestDB(t, &model.MessageHub{})
-				svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 				ctx := tenant.WithTenantID(context.Background(), 501)
-				stale := time.Now().Add(-time.Hour)
+				db := newOutboundDeliveryTestDB(t, ctx)
+				svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
+				stale := time.Now().Add(-2 * InboxOutboundClaimTimeout)
+				var replies []model.MessageHub
 				for i, status := range []string{"pending", "inflight", "pending"} {
-					h := &model.MessageHub{TenantID: 501, MsgID: fmt.Sprintf("historical-%d", i), Platform: "douyin_shop", AccountID: "historical-account", ConversationID: "history", Direction: "outbound", MsgType: msgType, Status: status, Content: "historical", PushAttempts: i}
+					h := model.MessageHub{TenantID: 501, MsgID: fmt.Sprintf("historical-%d", i), Platform: "douyin_shop", AccountID: "historical-account", ConversationID: "history", Direction: "outbound", MsgType: msgType, Status: status, Content: "historical", PushAttempts: i}
 					if status == "inflight" {
+						h.CreatedAt = stale.Add(-InboxOutboundClaimTimeout)
 						h.ClaimedAt = &stale
 					}
 					if i == 2 {
 						h.PushAttempts = repository.MaxOutboundPushAttempts
 					}
-					if err := db.WithContext(ctx).Create(h).Error; err != nil {
-						t.Fatal(err)
-					}
+					replies = append(replies, h)
+				}
+				outboundfixture.HumanReplies(t, db.WithContext(ctx), replies)
+				if err := db.WithContext(ctx).Create(&replies).Error; err != nil {
+					t.Fatal(err)
 				}
 				var before, after []model.MessageHub
 				if err := db.WithContext(ctx).Order("id").Find(&before).Error; err != nil {
@@ -56,7 +61,7 @@ func TestOutboundDelivery_PollDenialPreservesHistoricalRows(t *testing.T) {
 					t.Errorf("拒绝原因期望 %s，实际 %v", denial.reason, err)
 				}
 				delivery := NewOutboundDeliveryService(svc.hubRepo, capregistry.AuthorizeBridgeSubmission)
-				for _, row := range before {
+				for _, row := range replies {
 					claimed, err := delivery.ClaimOutboundForPush(denial.context(binding, evidence), uint64(row.ID), row.Platform, row.AccountID, row.MsgType, InboxOutboundClaimTimeout)
 					if reason, ok := capabilityGateReason(err); claimed || !ok || reason != denial.reason {
 						t.Errorf("单行推送必须先返回 %s，claimed=%v err=%v", denial.reason, claimed, err)
@@ -76,10 +81,12 @@ func TestOutboundDelivery_PollDenialPreservesHistoricalRows(t *testing.T) {
 func TestOutboundDelivery_PollUsesStoredMessageTypeAndCurrentEvidence(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		t.Run(msgType, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.MessageHub{})
-			svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 			ctx := tenant.WithTenantID(context.Background(), 501)
-			h := &model.MessageHub{TenantID: 501, MsgID: "exact-history", Platform: "douyin_shop", AccountID: "exact-account", ConversationID: "exact-conversation", Direction: "outbound", Status: "pending", MsgType: msgType, Content: "history"}
+			db := newOutboundDeliveryTestDB(t, ctx)
+			svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
+			stale := time.Now().Add(-2 * InboxOutboundClaimTimeout)
+			h := &model.MessageHub{TenantID: 501, MsgID: "exact-history", Platform: "douyin_shop", AccountID: "exact-account", ConversationID: "exact-conversation", Direction: "outbound", Status: "pending", MsgType: msgType, Content: "history", CreatedAt: stale.Add(-InboxOutboundClaimTimeout)}
+			outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 			if err := db.WithContext(ctx).Create(h).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +104,6 @@ func TestOutboundDelivery_PollUsesStoredMessageTypeAndCurrentEvidence(t *testing
 			if err != nil || len(rows) != 1 || rows[0].Status != "inflight" || rows[0].PushAttempts != 1 || rows[0].ClaimedAt == nil {
 				t.Fatalf("匹配的本地动作应走原认领机制，rows=%+v err=%v", rows, err)
 			}
-			stale := time.Now().Add(-time.Hour)
 			if err := db.WithContext(ctx).Model(h).Update("claimed_at", stale).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -160,17 +166,18 @@ func TestOutboundDelivery_RawProducerGateDoesNotAffectInbound(t *testing.T) {
 }
 
 func TestOutboundDelivery_ApprovedSnapshotExcludesNewRows(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 	ctx := tenant.WithTenantID(context.Background(), 501)
+	db := newOutboundDeliveryTestDB(t, ctx)
+	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 	text := &model.MessageHub{TenantID: 501, Platform: "douyin_shop", AccountID: "snapshot-account", Direction: "outbound", Status: "pending", MsgID: "snapshot-text", MsgType: "text"}
+	image := *text
+	image.MsgID = "snapshot-image"
+	image.MsgType = "image"
+	outboundfixture.HumanReply(t, db.WithContext(ctx), text)
+	outboundfixture.HumanReply(t, db.WithContext(ctx), &image)
 	if err := db.WithContext(ctx).Create(text).Error; err != nil {
 		t.Fatal(err)
 	}
-	image := *text
-	image.ID = 0
-	image.MsgID = "snapshot-image"
-	image.MsgType = "image"
 	var inserted atomic.Bool
 	if err := db.Callback().Query().After("gorm:query").Register("ec01-concurrent-enqueue", func(tx *gorm.DB) {
 		if tx.Statement.Table == "message_hub" && strings.Contains(tx.Statement.SQL.String(), "FOR UPDATE") && inserted.CompareAndSwap(false, true) {
@@ -204,11 +211,12 @@ func TestOutboundDelivery_ApprovedSnapshotExcludesNewRows(t *testing.T) {
 }
 
 func TestOutboundDelivery_ScopeAndTenantIsolation(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
+	ctx := tenant.WithTenantID(context.Background(), 501)
+	db := newOutboundDeliveryTestDB(t, ctx)
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
 	delivery := NewOutboundDeliveryService(svc.hubRepo, capregistry.AuthorizeBridgeSubmission)
-	ctx := tenant.WithTenantID(context.Background(), 501)
 	h := &model.MessageHub{TenantID: 501, Platform: "douyin_shop", AccountID: "scope-account", Direction: "outbound", Status: "pending", MsgID: "scope-text", MsgType: "text"}
+	outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 	if err := db.WithContext(ctx).Create(h).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -239,21 +247,25 @@ func TestOutboundDelivery_ReclaimPreservesDeniedHistoricalRows(t *testing.T) {
 	for _, msgType := range []string{"text", "image"} {
 		for _, denial := range submitDenialCases() {
 			t.Run(msgType+"/"+denial.name, func(t *testing.T) {
-				db := testutil.NewTestDB(t, &model.MessageHub{})
-				task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)
 				ctx := tenant.WithTenantID(context.Background(), 501)
+				db := newOutboundDeliveryTestDB(t, ctx)
+				task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)
 				stale := time.Now().Add(-2 * OutboundStaleAfterDefault)
+				var replies []model.MessageHub
 				for i, status := range []string{"inflight", "pending", "pending"} {
 					h := model.MessageHub{TenantID: 501, Platform: "douyin_shop", AccountID: "reclaim-account", Direction: "outbound", Status: status, MsgID: fmt.Sprintf("reclaim-%d", i), MsgType: msgType, CreatedAt: stale, PushAttempts: i}
 					if i == 0 {
+						h.PushAttempts = 1
 						h.ClaimedAt = &stale
 					}
 					if i == 1 {
 						h.PushAttempts = repository.MaxOutboundPushAttempts
 					}
-					if err := db.WithContext(ctx).Create(&h).Error; err != nil {
-						t.Fatal(err)
-					}
+					replies = append(replies, h)
+				}
+				outboundfixture.HumanReplies(t, db.WithContext(ctx), replies)
+				if err := db.WithContext(ctx).Create(&replies).Error; err != nil {
+					t.Fatal(err)
 				}
 				var before, after []model.MessageHub
 				if err := db.WithContext(ctx).Order("id").Find(&before).Error; err != nil {
@@ -280,25 +292,10 @@ func TestOutboundDelivery_ReclaimPreservesDeniedHistoricalRows(t *testing.T) {
 }
 
 func TestOutboundDelivery_ReclaimRequiresTenantAndPreservesAuthorizedMechanics(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "reclaim-account", "text")
-	stale := time.Now().Add(-2 * OutboundStaleAfterDefault)
-	for i, status := range []string{"inflight", "pending", "pending"} {
-		h := model.MessageHub{TenantID: 501, Platform: "douyin_shop", AccountID: "reclaim-account", Direction: "outbound", Status: status, MsgID: fmt.Sprintf("reclaim-valid-%d", i), MsgType: "text"}
-		if i == 0 {
-			h.ClaimedAt = &stale
-		}
-		if i == 1 {
-			h.PushAttempts = repository.MaxOutboundPushAttempts
-		}
-		if i == 2 {
-			h.CreatedAt = stale
-		}
-		if err := db.WithContext(ctx).Create(&h).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := newOutboundDeliveryTestDB(t, ctx)
+	task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)
+	seedReclaimableTextReplies(t, db, ctx, "reclaim-account")
 	for _, denied := range []context.Context{context.Background(), tenant.WithSystemScope(ctx)} {
 		r, e, a, err := task.ReclaimOutbound(denied, InboxOutboundClaimTimeout, OutboundStaleAfterDefault)
 		requireSubmitDenial(t, err, "tenant_scope_invalid")

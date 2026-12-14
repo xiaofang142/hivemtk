@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
@@ -109,22 +109,28 @@ func dtOfficialEventSign(token, timestamp, nonce, encrypt string) string {
 	return sha1Hex([]byte(strings.Join(parts, "")))
 }
 
-// setupDingTalkInbound 建账号 + 接一条带 fake AI 触发器的入站管线，返回服务与账号 ID。
-func setupDingTalkInbound(t *testing.T, acc *model.DingTalkAppAccount) (*DingTalkAppService, *fakeAITrigger, uint) {
+type dingTalkInboundFixture struct {
+	*replyIngressFixture
+	service   *DingTalkAppService
+	accountID uint
+}
+
+func setupDingTalkInbound(t *testing.T, acc *model.DingTalkAppAccount) *dingTalkInboundFixture {
 	t.Helper()
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "")
-	db := testutil.NewTestDBOrSkip(t, &model.DingTalkAppAccount{}, &model.MessageHub{})
+	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
+	acc.ID = 17
+	acc.TenantID = tenant.DefaultTenantID
 	acc.UserID = 1
-	if err := db.Create(acc).Error; err != nil {
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, model.ChannelDingTalk, strconv.FormatUint(uint64(acc.ID), 10), &model.DingTalkAppAccount{}, &model.ChannelRouteRule{})
+	if err := fixture.database.WithContext(fixture.ctx).Create(acc).Error; err != nil {
 		t.Fatalf("create dingtalk account: %v", err)
 	}
-	mc := cache.NewMemoryCache()
-	t.Cleanup(mc.Close)
-	ingress := NewInboxIngressService()
-	ingress.cache = mc
-	tr := &fakeAITrigger{}
-	ingress.SetAITrigger(tr)
-	return NewDingTalkAppService(&WebhookService{ingressSvc: ingress}), tr, acc.ID
+	return &dingTalkInboundFixture{replyIngressFixture: fixture, service: NewDingTalkAppService(&WebhookService{ingressSvc: fixture.svc}), accountID: acc.ID}
+}
+
+func (f *dingTalkInboundFixture) receive(raw []byte, query, headers map[string]string) error {
+	return f.service.ReceiveMessage(f.ctx, f.accountID, raw, query, headers)
 }
 
 func dtRobotHeaders(secret string, ts int64) map[string]string {
@@ -136,17 +142,18 @@ func dtRobotHeaders(secret string, ts int64) map[string]string {
 // ---------------------------------------------------------------------------
 
 func TestDingTalkInbound_RobotPlainCallbackHappyPath(t *testing.T) {
-	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	svc, tr, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-plain", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
+	tr := fixture.trigger
 	headers := dtRobotHeaders("SECrobot", time.Now().UnixMilli())
-	if err := svc.ReceiveMessage(context.Background(), id, []byte(dtLiveRobotMsg(t)), nil, headers); err != nil {
+	if err := fixture.receive([]byte(dtLiveRobotMsg(t)), nil, headers); err != nil {
 		t.Fatalf("官方明文机器人回调（合法 sign/timestamp）必须被接受，got %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("应触发 AI 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, "dt-"+fixture.scope.AccountID+"-m-77")
 	if tr.lastCust != "staff-9" {
 		t.Errorf("发送者应归一到 senderStaffId，got %q", tr.lastCust)
 	}
@@ -156,10 +163,11 @@ func TestDingTalkInbound_RobotPlainCallbackHappyPath(t *testing.T) {
 }
 
 func TestDingTalkInbound_RobotPlainCallbackUnsignedRejected(t *testing.T) {
-	svc, tr, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-nosig", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
-	err := svc.ReceiveMessage(context.Background(), id, []byte(dtRobotPlainMsgJSON), nil, map[string]string{})
+	tr := fixture.trigger
+	err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil, map[string]string{})
 	if err == nil {
 		t.Fatal("缺少 sign/timestamp 的明文回调必须拒绝：否则任何人知道回调地址即可伪造客户消息驱动 AI")
 	}
@@ -169,35 +177,35 @@ func TestDingTalkInbound_RobotPlainCallbackUnsignedRejected(t *testing.T) {
 }
 
 func TestDingTalkInbound_RobotPlainCallbackWrongSecretRejected(t *testing.T) {
-	svc, _, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-badsig", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	headers := dtRobotHeaders("SEC-other", time.Now().UnixMilli())
-	if err := svc.ReceiveMessage(context.Background(), id, []byte(dtRobotPlainMsgJSON), nil, headers); err == nil {
+	if err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil, headers); err == nil {
 		t.Fatal("用别的 appSecret 签出的 sign 必须验签失败")
 	}
 }
 
 func TestDingTalkInbound_RobotPlainCallbackStaleTimestampRejected(t *testing.T) {
-	svc, _, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-stale", AppSecret: "SECrobot", InboundEnabled: true, Status: 1,
 	})
 	stale := time.Now().Add(-2 * time.Hour).UnixMilli()
 	headers := dtRobotHeaders("SECrobot", stale)
-	if err := svc.ReceiveMessage(context.Background(), id, []byte(dtRobotPlainMsgJSON), nil, headers); err == nil {
+	if err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil, headers); err == nil {
 		t.Fatal("官方要求 timestamp 与本地时间差 < 1 小时，2 小时前的合法签名必须拒绝（防重放）")
 	}
 }
 
 func TestDingTalkInbound_RobotPlainCallbackWithoutAppSecretFailsClosed(t *testing.T) {
-	svc, _, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-nosecret", AppSecret: "", InboundEnabled: true, Status: 1,
 	})
 	headers := map[string]string{
 		"timestamp": strconv.FormatInt(time.Now().UnixMilli(), 10),
 		"sign":      "irrelevant-without-secret",
 	}
-	err := svc.ReceiveMessage(context.Background(), id, []byte(dtRobotPlainMsgJSON), nil, headers)
+	err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil, headers)
 	if err == nil {
 		t.Fatal("appSecret 未配置时必须 fail-closed（不能因为无从验签就放行）")
 	}
@@ -211,12 +219,12 @@ func TestDingTalkInbound_RobotPlainCallbackWithoutAppSecretFailsClosed(t *testin
 // ---------------------------------------------------------------------------
 
 func TestDingTalkInbound_EventSubscriptionOfficialLayoutDecrypts(t *testing.T) {
-	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
 	aesKey := newDingTalkTestAESKey(t)
-	svc, tr, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-enc", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
+	tr := fixture.trigger
 	enc := dtOfficialEncrypt(t, aesKey, dtLiveRobotMsg(t), "dingCorpIdXYZ")
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	nonce := "nonce-1"
@@ -225,12 +233,13 @@ func TestDingTalkInbound_EventSubscriptionOfficialLayoutDecrypts(t *testing.T) {
 		"timestamp": ts, "nonce": nonce,
 	}
 	env, _ := json.Marshal(map[string]string{"encrypt": enc})
-	if err := svc.ReceiveMessage(context.Background(), id, env, query, nil); err != nil {
+	if err := fixture.receive(env, query, nil); err != nil {
 		t.Fatalf("官方布局（random16+len4+msg+receiveId）的事件订阅回调必须能解密并解析，got %v", err)
 	}
 	if tr.called != 1 {
 		t.Fatalf("应触发 AI 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, "dt-"+fixture.scope.AccountID+"-m-77")
 	if tr.lastCust != "staff-9" {
 		t.Errorf("解析结果错位（说明未正确剥去 20 字节头 / 尾部 receiveId）：sender=%q", tr.lastCust)
 	}
@@ -238,13 +247,14 @@ func TestDingTalkInbound_EventSubscriptionOfficialLayoutDecrypts(t *testing.T) {
 
 func TestDingTalkInbound_EventSubscriptionUnsignedEnvelopeRejected(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	svc, tr, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-enc-nosig", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
+	tr := fixture.trigger
 	enc := dtOfficialEncrypt(t, aesKey, dtRobotPlainMsgJSON, "dingCorpIdXYZ")
 	env, _ := json.Marshal(map[string]string{"encrypt": enc})
-	if err := svc.ReceiveMessage(context.Background(), id, env, map[string]string{}, nil); err == nil {
+	if err := fixture.receive(env, map[string]string{}, nil); err == nil {
 		t.Fatal("缺 signature 的加密回调必须拒绝：能解密不等于来源可信")
 	}
 	if tr.called != 0 {
@@ -254,7 +264,7 @@ func TestDingTalkInbound_EventSubscriptionUnsignedEnvelopeRejected(t *testing.T)
 
 func TestDingTalkInbound_EventSubscriptionBadSignatureRejected(t *testing.T) {
 	aesKey := newDingTalkTestAESKey(t)
-	svc, _, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-enc-badsig", AppSecret: "SECapp", Token: "evt-" + "token", AESKey: aesKey,
 		InboundEnabled: true, Status: 1,
 	})
@@ -262,16 +272,16 @@ func TestDingTalkInbound_EventSubscriptionBadSignatureRejected(t *testing.T) {
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	query := map[string]string{"signature": strings.Repeat("0", 40), "timestamp": ts, "nonce": "n"}
 	env, _ := json.Marshal(map[string]string{"encrypt": enc})
-	if err := svc.ReceiveMessage(context.Background(), id, env, query, nil); err == nil {
+	if err := fixture.receive(env, query, nil); err == nil {
 		t.Fatal("签名不匹配的加密回调必须拒绝")
 	}
 }
 
 func TestDingTalkInbound_InboundDisabledRejected(t *testing.T) {
-	svc, _, id := setupDingTalkInbound(t, &model.DingTalkAppAccount{
+	fixture := setupDingTalkInbound(t, &model.DingTalkAppAccount{
 		AppKey: "ak-off", AppSecret: "SECrobot", InboundEnabled: false, Status: 1,
 	})
-	err := svc.ReceiveMessage(context.Background(), id, []byte(dtRobotPlainMsgJSON), nil,
+	err := fixture.receive([]byte(dtRobotPlainMsgJSON), nil,
 		dtRobotHeaders("SECrobot", time.Now().UnixMilli()))
 	if err == nil {
 		t.Fatal("InboundEnabled=false 的账号不得收消息")

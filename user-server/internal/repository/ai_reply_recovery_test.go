@@ -27,7 +27,7 @@ func TestAIReplyRecovery_EnqueueCoalescesByConversation(t *testing.T) {
 	database := testutil.NewTestDB(t, &model.AIReplyRecovery{})
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	repo := NewAIReplyRecoveryRepository(database)
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond)
 
 	if err := repo.Enqueue(ctx, aiReplyRecoveryTestTask("conv-1", now.Add(time.Minute))); err != nil {
 		t.Fatalf("首次入队失败：%v", err)

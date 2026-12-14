@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,9 +12,8 @@ import (
 
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
-	"hivemtk-user/internal/repository"
 )
 
 type stubAITrigger struct {
@@ -240,95 +240,59 @@ func TestAIDebounce_NewWindowAfterClose(t *testing.T) {
 	}
 }
 
-// 自适应合并（2026-11-15 首响时延优化）回归钉：
-//   - 会话静默后首条消息（上一条 inbound 距本条 ≥ 合并窗）→ 跳过合并窗立即触发；
-//   - 连发中（上一条 inbound 距本条 < 窗）→ 进窗合并（既有 TestAIDebounce_CoalesceWindow 已钉）。
-//
-// 判定数据源 = PrevInboundCreatedAt（本条之前最近一条同会话 inbound），需 testdb。
 func TestAIDebounce_AdaptiveSilentFirstMessageImmediate(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	db.SetTestDB(database)
-	t.Cleanup(func() { db.SetTestDB(nil) })
-
-	svc, stub, sessionID := newDebounceFixture(t, 12)
-	// 自适应判定走 hubRepo（PrevInboundCreatedAt）——测试环境多租户 off 时
-	// NewInboxIngressService 不建 hubRepo，显式注入（SetTestDB 已生效）
-	svc.hubRepo = repository.NewMessageHubRepository()
-	conv := sessionID + "-conv"
-	const account = "acc-adaptive"
-
-	// 会话里只有一条更早的 inbound（2 分钟前 = 远超 12s 合并窗）→ 静默后首条
-	row := &model.MessageHub{
-		TenantID: 18, Platform: "douyin", AccountID: account, ConversationID: conv,
-		MsgID: "mh:adp-old", Direction: "inbound", MsgType: "text",
-		Content: "更早的一条", SenderID: "cust-adaptive", Status: "received",
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "douyin", "acc-adaptive", &model.ChannelRouteRule{})
+	const conversation = "adaptive-silent"
+	previousAt := time.Now().Add(-2 * time.Minute)
+	previous := &model.MessageHub{
+		TenantID: tenant.DefaultTenantID, Platform: fixture.scope.Platform, AccountID: fixture.scope.AccountID, ConversationID: conversation,
+		MsgID: "mh:adp-old", Direction: "inbound", MsgType: "text", Content: "更早的一条", SenderID: "cust1",
+		Status: "received", CreatedAt: previousAt, SentAt: previousAt,
 	}
-	if err := database.Create(row).Error; err != nil {
-		t.Fatalf("seed 旧 inbound 失败: %v", err)
+	if err := fixture.svc.hubRepo.Create(fixture.ctx, previous); err != nil {
+		t.Fatalf("写入两分钟前的入站失败，错误 %v", err)
 	}
-	// gorm autoCreateTime 会覆盖显式 CreatedAt——用 UpdateColumn 绕过（不触发钩子），
-	// 把旧 inbound 拨回 2 分钟前（远超 12s 合并窗 → 静默后首条场景）
-	old2min := time.Now().Add(-2 * time.Minute)
-	if err := database.Model(row).UpdateColumns(map[string]any{"created_at": old2min, "sent_at": old2min}).Error; err != nil {
-		t.Fatalf("拨回时间失败: %v", err)
+	event := fixture.inbound("mh:adp-new", conversation, "你好，介绍下项目", time.Now())
+	event.Extra["ai_debounce_seconds"] = 12
+	started := time.Now()
+	result, err := fixture.svc.HandleIngressMessage(fixture.ctx, event)
+	if err != nil || result == nil || !result.Accepted || !result.QueuedForAI || result.Duplicate {
+		t.Fatalf("静默后首条消息应通过入站校验，实际 %+v，错误 %v", result, err)
 	}
-
-	ev := debounceEvent(sessionID, "你好，介绍下项目", 12)
-	ev.Channel = "douyin"
-	ev.Extra["account_id"] = account // 与 seed 行账号一致（自适应判定按账号+会话查询）
-	if dbg, derr := svc.hubRepo.PrevInboundCreatedAt(context.Background(), "douyin", "acc-adaptive", conv, time.Now()); derr != nil || dbg.IsZero() {
-		t.Logf("DEBUG prev inbound: %v err=%v（期望 2 分钟前）", dbg, derr)
-	} else {
-		t.Logf("DEBUG prev inbound: %v（since %v）", dbg, time.Since(dbg))
+	if elapsed := time.Since(started); elapsed >= 2*time.Second || fixture.trigger.called != 1 || fixture.trigger.lastEventID != event.EventID {
+		t.Fatalf("静默后首条消息应跳过 12 秒合并窗立即触发一次 AI，实际 %d 次，事件 %q，耗时 %v", fixture.trigger.called, fixture.trigger.lastEventID, elapsed)
 	}
-	// 检查 triggerAIForEvent 前置闸：AI 处理锁（SetNX 2min，进程级/缓存级）
-	if busy, berr := svc.IsSessionAIBusy(context.Background(), conv); berr == nil && busy {
-		t.Logf("DEBUG: 会话 AI 锁在位（前序测试泄漏）——释放后重试")
-		svc.ReleaseAILock(context.Background(), conv)
-	}
-	svc.triggerAIWithDebounce(context.Background(), ev)
-
-	// 自适应：应立即触发（不进 12s 合并窗）——轮询 2s 内 stub 应收到调用
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if stub.count() > 0 {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("静默后首条消息应跳过合并窗立即触发 AI，实际 %d 次", stub.count())
+	fixture.requireClaim(t, event.EventID)
 }
 
-// 桥接/SageX 补报旧消息不得绕过合并窗：occurred_at 可能是数小时前，但落库时刻是现在。
-// 自适应判定必须以服务端接收时刻为分界，否则同批补报每条都会被当成“静默后首条”，
-// 对同一会话各触发一次 AI（抖音回复风暴回归钉）。
 func TestAIDebounce_StaleOccurredAtStillCoalesces(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	db.SetTestDB(database)
-	t.Cleanup(func() { db.SetTestDB(nil) })
-
-	svc, stub, sessionID := newDebounceFixture(t, 12)
-	svc.hubRepo = repository.NewMessageHubRepository()
-	conv := sessionID + "-conv"
-	const account = "acc-stale"
-
-	row := &model.MessageHub{
-		TenantID: 18, Platform: "douyin", AccountID: account, ConversationID: conv,
-		MsgID: "mh:stale-fresh", Direction: "inbound", MsgType: "text",
-		Content: "刚落库的补报消息", SenderID: "cust-stale", Status: "received",
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "douyin", "acc-stale", &model.ChannelRouteRule{})
+	trigger := &ingressIdentityTrigger{calls: make(chan ingressIdentityCall, 2)}
+	fixture.svc.SetAITrigger(trigger)
+	recovery := &fakeAIReplyRecoveryRecorder{}
+	fixture.svc.SetAIReplyRecoveryRecorder(recovery)
+	const conversation = "adaptive-backfill"
+	now := time.Now()
+	fixture.persistHistory(t, fixture.inbound("mh:stale-history", conversation, "刚落库的历史消息", now.Add(-2*time.Hour)))
+	event := fixture.inbound("mh:stale-live", conversation, "补报的客户问题", now.Add(-2*time.Minute))
+	event.Extra["ai_debounce_seconds"] = 1
+	result, err := fixture.svc.HandleIngressMessage(fixture.ctx, event)
+	if err != nil || result == nil || !result.Accepted || !result.QueuedForAI || result.Duplicate {
+		t.Fatalf("补报消息应入队，实际 %+v，错误 %v", result, err)
 	}
-	if err := database.Create(row).Error; err != nil {
-		t.Fatalf("seed 刚落库 inbound 失败: %v", err)
+	if tasks := recovery.snapshot(); len(tasks) != 1 || tasks[0].Reason != aiReplyRecoveryReasonDebounceWindow || tasks[0].ConversationID != conversation {
+		t.Fatalf("连续落库的消息应打开一次合并窗，实际补偿任务 %+v", tasks)
 	}
-
-	ev := debounceEvent(sessionID, "补报的旧消息", 12)
-	ev.Channel = "douyin"
-	ev.Timestamp = time.Now().Add(-2 * time.Hour) // 客户端 occurred_at 很旧
-	ev.Extra["account_id"] = account
-	svc.triggerAIWithDebounce(context.Background(), ev)
-
-	time.Sleep(300 * time.Millisecond)
-	if got := stub.count(); got != 0 {
-		t.Fatalf("旧 occurred_at 的补报消息仍在合并窗内，不应立即触发 AI，实际 %d 次", got)
+	select {
+	case <-trigger.calls:
+		t.Fatal("补报的旧消息不得绕过合并窗立即触发 AI")
+	case <-time.After(300 * time.Millisecond):
+	}
+	call := requireIngressIdentityCall(t, trigger, event.Channel, fixture.scope.AccountID)
+	claim := replyMessageBatchClaimFromContext(call.ctx)
+	hub, err := fixture.svc.findIngressEvent(fixture.ctx, event, event.EventID)
+	if err != nil || hub == nil || call.conv != conversation || call.content != event.Content || claim == nil || claim.batch == nil ||
+		len(claim.batch.MessageIDs) != 1 || claim.batch.MessageIDs[0] != strconv.FormatUint(uint64(hub.ID), 10) {
+		t.Fatalf("窗口结束仅应认领回复期内的消息，实际回调 %+v，批次 %+v，错误 %v", call, claim, err)
 	}
 }

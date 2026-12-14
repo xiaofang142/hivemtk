@@ -9,13 +9,14 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
 
 const cs05Platform = "douyin"
 
-func cs05SeedOutbound(t *testing.T, db *gorm.DB, msgID, conv, status string, tenantID uint) uint {
+func cs05SeedOutbound(t *testing.T, db *gorm.DB, msgID, conv, status string, tenantID uint) string {
 	t.Helper()
 	row := &model.MessageHub{
 		TenantID:       tenantID,
@@ -28,10 +29,12 @@ func cs05SeedOutbound(t *testing.T, db *gorm.DB, msgID, conv, status string, ten
 		Direction:      "outbound",
 		Status:         status,
 	}
-	if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(row).Error; err != nil {
+	database := db.WithContext(tenant.WithTenantID(context.Background(), tenantID))
+	outboundfixture.HumanReply(t, database, row)
+	if err := database.Create(row).Error; err != nil {
 		t.Fatalf("seed %s 失败: %v", msgID, err)
 	}
-	return row.ID
+	return row.MsgID
 }
 
 func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
@@ -41,6 +44,7 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 		tenant.SetMode(tenant.ModeOff)
 	})
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	svc := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	const (
 		tenantA = uint(801)
@@ -49,21 +53,21 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	ctxA := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenantA), cs05Platform, "acc-shared", "text")
 	ctxB := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenantB), cs05Platform, "acc-shared", "text")
 
-	cs05SeedOutbound(t, db, "cs05-claim-a", "conv-a", "pending", tenantA)
-	cs05SeedOutbound(t, db, "cs05-claim-b", "conv-b", "pending", tenantB)
+	messageA := cs05SeedOutbound(t, db, "cs05-claim-a", "conv-a", "pending", tenantA)
+	messageB := cs05SeedOutbound(t, db, "cs05-claim-b", "conv-b", "pending", tenantB)
 
 	claimedA, err := svc.ClaimPendingOutbound(ctxA, cs05Platform, "acc-shared", 10)
 	if err != nil {
 		t.Fatalf("A 认领失败: %v", err)
 	}
-	if len(claimedA) != 1 || claimedA[0].MsgID != "cs05-claim-a" {
+	if len(claimedA) != 1 || claimedA[0].MsgID != messageA {
 		t.Fatalf("A 应恰认领本租户 1 条(cs05-claim-a)，实际 %+v", claimedA)
 	}
 	claimedB, err := svc.ClaimPendingOutbound(ctxB, cs05Platform, "acc-shared", 10)
 	if err != nil {
 		t.Fatalf("B 认领失败: %v", err)
 	}
-	if len(claimedB) != 1 || claimedB[0].MsgID != "cs05-claim-b" {
+	if len(claimedB) != 1 || claimedB[0].MsgID != messageB {
 		t.Fatalf("B 应恰认领本租户 1 条(cs05-claim-b)，实际 %+v", claimedB)
 	}
 
@@ -75,8 +79,8 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	if err != nil || gotA.AffectedCount != 1 || gotA.Items[0].Status != "acked" || gotA.Items[1].Status != "stale_claim" {
 		t.Fatalf("A必须仅确认本租户行，实际 %+v err=%v", gotA, err)
 	}
-	cs05AssertStatus(t, db, "cs05-claim-a", model.BridgeAckStatusDelivered)
-	cs05AssertStatus(t, db, "cs05-claim-b", model.OutboundStatusCommitting)
+	cs05AssertStatus(t, db, messageA, model.BridgeAckStatusDelivered)
+	cs05AssertStatus(t, db, messageB, model.OutboundStatusCommitting)
 
 	if _, err := svc.AckOutboundClaims(ctxB, cs05Platform, "acc-shared", []dto.BridgeOutboundAckItem{itemsA[0]}); err == nil {
 		t.Fatal("客户端显式跨租户scope必须整批拒绝")
@@ -87,18 +91,18 @@ func TestCS05_OutboundClaimAndAck_TenantScope(t *testing.T) {
 	if err != nil || gotB.AffectedCount != 1 || gotB.Items[0].Status != "acked" || gotB.Items[1].Status != "stale_claim" {
 		t.Fatalf("B必须仅确认本租户行，实际 %+v err=%v", gotB, err)
 	}
-	cs05AssertStatus(t, db, "cs05-claim-a", model.BridgeAckStatusDelivered)
-	cs05AssertStatus(t, db, "cs05-claim-b", model.BridgeAckStatusDelivered)
+	cs05AssertStatus(t, db, messageA, model.BridgeAckStatusDelivered)
+	cs05AssertStatus(t, db, messageB, model.BridgeAckStatusDelivered)
 
-	cs05SeedOutbound(t, db, "cs05-legacy-b", "conv-b2", "pending", tenantB)
-	n, err := svc.AckOutboundDelivered(ctxA, cs05Platform, "acc-shared", []string{"cs05-legacy-b"})
+	legacyB := cs05SeedOutbound(t, db, "cs05-legacy-b", "conv-b2", "pending", tenantB)
+	n, err := svc.AckOutboundDelivered(ctxA, cs05Platform, "acc-shared", []string{legacyB})
 	if err != nil {
 		t.Fatalf("legacy ack 失败: %v", err)
 	}
 	if n != 0 {
 		t.Fatalf("A 的 legacy ack 对 B 行应 0 生效，实际 %d", n)
 	}
-	cs05AssertStatus(t, db, "cs05-legacy-b", "pending")
+	cs05AssertStatus(t, db, legacyB, "pending")
 }
 
 func cs05AssertStatus(t *testing.T, db *gorm.DB, msgID, want string) {

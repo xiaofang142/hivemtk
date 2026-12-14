@@ -6,7 +6,7 @@
           客户画像智能体
         </h2>
         <span class="page-sub">
-          一个智能体承载一套完整的画像配置：画像池 + 判定规则 + 模型/提示词。渠道账号只负责绑定与触发阈值。
+          在这里配置画像池、判定规则、模型和提示词。到渠道账号绑定智能体并开启群聊或单聊画像后，有新消息时自动整理。
         </span>
       </div>
       <el-button
@@ -30,6 +30,7 @@
             clearable
             style="width: 240px"
             @keyup.enter="fetchList"
+            @clear="fetchList"
           />
         </el-form-item>
         <el-form-item>
@@ -88,7 +89,7 @@
           width="150"
         />
         <el-table-column
-          label="绑定账号"
+          label="绑定账号（已启用）"
           min-width="160"
           show-overflow-tooltip
         >
@@ -261,13 +262,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { channelAccountApi } from '@/api/channelAccount'
 import { LlmRoutingApi } from '@/api/llmRouting'
 
-const boundAccounts = ref([])
+let listRequest = 0
+const boundAccounts = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const rows = ref([])
@@ -305,6 +307,7 @@ function split(text) {
 }
 
 function boundAccountLabel(agentID) {
+  if (!boundAccounts.value) return '读取失败'
   const names = boundAccounts.value
     .filter((a) => Number(a.customer_profile_agent_id) === Number(agentID))
     .map((a) => a.name)
@@ -314,22 +317,28 @@ function boundAccountLabel(agentID) {
 async function loadBoundAccounts() {
   try {
     const res = await channelAccountApi.listAccounts()
-    boundAccounts.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
+    return Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : null)
   } catch {
-    boundAccounts.value = []
+    return null
   }
 }
 
 async function fetchList() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await customerProfileAgentApi.listAgents({ keyword: keyword.value || undefined })
-    rows.value = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
-    await loadBoundAccounts()
+    if (request !== listRequest) return
+    const agents = Array.isArray(res?.list) ? res.list : (Array.isArray(res) ? res : [])
+    const accounts = agents.length ? await loadBoundAccounts() : []
+    if (request !== listRequest) return
+    boundAccounts.value = accounts
+    rows.value = agents
   } catch (e) {
+    if (request !== listRequest) return
     ElMessage.error(e?.message || '加载智能体失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -438,6 +447,8 @@ onMounted(() => {
   fetchList()
   loadModelOptions()
 })
+
+onBeforeUnmount(() => { listRequest++ })
 </script>
 
 <style scoped>

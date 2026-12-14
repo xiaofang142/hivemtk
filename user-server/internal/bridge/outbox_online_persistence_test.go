@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -25,6 +26,7 @@ func TestOutboxOnlineWriteFailureDoesNotClaim(t *testing.T) {
 		ConversationID: "outbox-online-failure", MsgID: "outbox-online-failure",
 		Direction: "outbound", Status: "pending", MsgType: "text", Content: "pending test reply",
 	}
+	outboundfixture.HumanReply(t, database, &hub)
 	if err := database.Create(&hub).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -54,9 +56,6 @@ func TestOutboxRequiresOnlineStorage(t *testing.T) {
 
 func TestOutboxPersistsOnlineStateBeforeEmptyResponse(t *testing.T) {
 	database, handler, fixture := newCanonicalAckHandler(t, "personal_wx", "outbox-online-success")
-	if err := database.AutoMigrate(&model.BridgeAccount{}); err != nil {
-		t.Fatal(err)
-	}
 	previous := GlobalBridgeAccountRepo
 	RegisterBridgeAccountRepo(NewBridgeAccountRepository(database))
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })

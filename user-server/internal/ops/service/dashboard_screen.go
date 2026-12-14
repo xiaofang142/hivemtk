@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/ops/model"
 	opsrepo "hivemtk-user/internal/ops/repository"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/timeutil"
 	"time"
 )
 
@@ -316,9 +317,7 @@ type RealtimeActivity struct {
 // AV-04c 批次5 刀1：查询组下沉 DashboardScreenRepository（同谓词同投影同排序），
 // service 不再持 gorm 句柄；原 scope 闭包是恒等函数（两分支同实现），随下沉删除。
 func (s *DashboardScreenService) AggregateDashboardData(ctx context.Context, isAdmin bool) (*DashboardAggregate, error) {
-	now := time.Now()
-	loc := now.Location()
-	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	todayStart := timeutil.StartOfBusinessDay(time.Now())
 	yesterdayStart := todayStart.AddDate(0, 0, -1)
 	thirtyDaysAgo := todayStart.AddDate(0, 0, -30)
 	thisWeekStart := todayStart.AddDate(0, 0, -int(todayStart.Weekday()))

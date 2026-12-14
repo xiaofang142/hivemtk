@@ -12,7 +12,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// OutboundDeliveryPageSize bounds the number of candidates locked in one transaction.
 const OutboundDeliveryPageSize = 64
 
 type OutboundDeliveryPage struct {
@@ -22,17 +21,46 @@ type OutboundDeliveryPage struct {
 	Reclaim              bool
 }
 
-// WithOutboundDeliveryPage locks one ordered tenant page. The legacy decision
-// callback receives only the locked message rows.
+func (r *MessageHubRepository) outboundDeliveryQuery(ctx context.Context) (*gorm.DB, error) {
+	if r == nil || r.db == nil {
+		return nil, ErrDBNotReady
+	}
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("outbound delivery requires tenant scope")
+	}
+	return r.db.WithContext(ctx).Where("tenant_id = ? AND direction = 'outbound'", tenantID).Session(&gorm.Session{}), nil
+}
+
+const outboundDuePredicate = "(status = 'pending' OR (status = 'inflight' AND claimed_at < ?))"
+
+func outboundPageCandidates(query *gorm.DB, page OutboundDeliveryPage) *gorm.DB {
+	if page.Reclaim {
+		due := "push_attempts >= ? OR (status = 'inflight' AND " + outboundReplySourcePredicate("message_hub") + ")"
+		args := []any{page.DueBefore, page.DueBefore, MaxOutboundPushAttempts}
+		if !page.AgeBefore.IsZero() {
+			due += " OR created_at < ?"
+			args = append(args, page.AgeBefore)
+		}
+		return query.Where("((status = 'committing' AND updated_at < ? AND "+outboundDeliveryPredicate("message_hub")+") OR ("+
+			outboundDuePredicate+" AND "+outboundQueuePredicate("message_hub")+" AND ("+due+")))", args...)
+	}
+	query = query.Where(outboundDeliveryEligibilityPredicate("message_hub"))
+	if !page.DueBefore.IsZero() {
+		return query.Where(outboundDuePredicate, page.DueBefore)
+	}
+	if page.ID != 0 {
+		return query.Where("status IN ('pending', 'inflight')")
+	}
+	return query.Where("status = 'pending' AND push_attempts < ?", MaxOutboundPushAttempts)
+}
+
 func (r *MessageHubRepository) WithOutboundDeliveryPage(ctx context.Context, page OutboundDeliveryPage, decide func([]model.MessageHub) []uint, apply func(*MessageHubRepository) error) (uint64, error) {
 	return r.WithOutboundCapabilityPage(ctx, page, func(rows []model.MessageHub, _ CapabilityEvidenceRepository) ([]uint, error) {
 		return decide(rows), nil
 	}, apply)
 }
 
-// WithOutboundCapabilityPage also exposes local authorization reads on the same
-// transaction. A decision error rolls back the page before any queue mutation.
-// Apply remains confined to the approved IDs in this locked page.
 func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, page OutboundDeliveryPage, decide func([]model.MessageHub, CapabilityEvidenceRepository) ([]uint, error), apply func(*MessageHubRepository) error) (uint64, error) {
 	if r == nil || r.db == nil {
 		return 0, ErrDBNotReady
@@ -43,12 +71,7 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 	}
 	var next uint64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		statuses := []string{"pending", "inflight"}
-		if page.Reclaim {
-			statuses = append(statuses, model.OutboundStatusCommitting)
-		}
-		q := tx.Where("tenant_id = ? AND direction = 'outbound' AND status IN ?", tenantID, statuses).
-			Where(outboundDeliveryPredicate(""))
+		q := outboundPageCandidates(tx.Where("tenant_id = ? AND direction = 'outbound'", tenantID), page)
 		if page.ID != 0 {
 			q = q.Where("id = ?", page.ID)
 		}
@@ -57,17 +80,6 @@ func (r *MessageHubRepository) WithOutboundCapabilityPage(ctx context.Context, p
 		}
 		if page.AfterID != 0 {
 			q = q.Where("id > ?", page.AfterID)
-		}
-		if page.Reclaim {
-			due := "(status = 'pending' AND push_attempts >= ?) OR (status = 'inflight' AND claimed_at < ?) OR (status = 'committing' AND updated_at < ?)"
-			args := []any{MaxOutboundPushAttempts, page.DueBefore, page.DueBefore}
-			if !page.AgeBefore.IsZero() {
-				due += " OR (created_at < ? AND push_attempts < ?)"
-				args = append(args, page.AgeBefore, MaxOutboundPushAttempts)
-			}
-			q = q.Where("("+due+")", args...)
-		} else if !page.DueBefore.IsZero() {
-			q = q.Where("(status = 'pending' OR (status = 'inflight' AND claimed_at < ?))", page.DueBefore)
 		}
 		var rows []model.MessageHub
 		if err := q.Order("id ASC").Limit(OutboundDeliveryPageSize).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&rows).Error; err != nil {

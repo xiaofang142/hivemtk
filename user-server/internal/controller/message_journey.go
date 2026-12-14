@@ -28,7 +28,7 @@ func (c *MessageJourneyController) Snapshot(ctx *gin.Context) {
 	hours, _ := strconv.Atoi(ctx.DefaultQuery("hours", "24"))
 	view, err := c.svc.Snapshot(ctx.Request.Context(), hours)
 	if err != nil {
-		response.Error(ctx, http.StatusServiceUnavailable, "消息旅程读数不可用："+err.Error())
+		response.Error(ctx, http.StatusServiceUnavailable, "消息旅程读数不可用，请稍后重试")
 		return
 	}
 	response.Success(ctx, view, "ok")

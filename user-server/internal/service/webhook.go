@@ -76,7 +76,7 @@ type WebhookService struct {
 	customRepo   *repository.CustomAccountRepository
 
 	// wecomcs 客服增量拉取器（token 缓存 + 游标续拉），惰性构造。
-	wecomcs *wecomCSService
+	wecomcs *wecomCSMessagePuller
 
 	// onebotWS 反向 WS 连接表（account_id → conn）；nil = 未启用反向 WS。
 	onebotWS *OneBotWSManager
