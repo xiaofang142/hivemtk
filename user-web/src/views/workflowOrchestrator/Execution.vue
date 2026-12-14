@@ -9,7 +9,14 @@
       v-loading="loading"
       class="execution-body"
     >
+      <el-alert
+        v-if="loadError"
+        :title="loadError"
+        type="error"
+        :closable="false"
+      />
       <el-row
+        v-else
         :gutter="16"
         class="overview-row"
       >
@@ -36,7 +43,7 @@
                 size="small"
                 style="margin-left: 8px"
               >
-                {{ execution.version }}v
+                v{{ execution.version }}
               </el-tag>
             </div>
           </el-card>
@@ -71,25 +78,31 @@
       <el-card class="actions-card">
         <el-button
           type="primary"
-          :disabled="!isRunning"
+          :disabled="!isRunning || loading || stopping"
           @click="handleStop"
         >
           <el-icon><VideoPause /></el-icon>
           {{ $t('停止执行') }}
         </el-button>
-        <el-button @click="loadData">
+        <el-button
+          :disabled="stopping"
+          @click="loadData"
+        >
           <el-icon><Refresh /></el-icon>
           {{ $t('刷新') }}
         </el-button>
       </el-card>
 
       
-      <el-card class="detail-card">
+      <el-card
+        v-if="!loadError"
+        class="detail-card"
+      >
         <template #header>
           <span>{{ $t('触发参数') }}</span>
         </template>
         <el-input
-          v-model="triggerPayloadText"
+          :model-value="triggerPayloadText"
           type="textarea"
           :rows="4"
           readonly
@@ -109,7 +122,10 @@
       </el-card>
 
       
-      <el-card class="timeline-card">
+      <el-card
+        v-if="!loadError"
+        class="timeline-card"
+      >
         <template #header>
           <span>{{ $t('节点执行时间线') }}</span>
         </template>
@@ -119,7 +135,7 @@
             v-for="(node, idx) in nodeExecutions"
             :key="node.id || idx"
             :timestamp="formatTime(node.started_at)"
-            :color="timelineColor(node.status)"
+            :type="statusType(node.status)"
             placement="top"
           >
             <div class="node-item">
@@ -130,21 +146,21 @@
                 >
                   {{ statusText(node.status) }}
                 </el-tag>
-                <span class="node-name">{{ node.node_id || `节点 ${idx + 1}` }}</span>
+                <span class="node-name">{{ node.node_name || node.node_id || `节点 ${idx + 1}` }}</span>
                 <span class="node-type">{{ node.node_type }}</span>
                 <span
-                  v-if="node.duration_ms"
+                  v-if="node.duration_ms != null"
                   class="node-duration"
                 >
                   {{ node.duration_ms }}ms
                 </span>
               </div>
               <div
-                v-if="node.error_message"
+                v-if="node.error"
                 class="node-error"
               >
                 <el-icon><WarningFilled /></el-icon>
-                {{ node.error_message }}
+                {{ node.error }}
               </div>
               <div
                 v-if="node.output_data"
@@ -157,7 +173,7 @@
           </el-timeline-item>
         </el-timeline>
         <el-empty
-          v-else
+          v-else-if="!loading"
           :description="$t('暂无节点执行记录')"
         />
       </el-card>
@@ -166,7 +182,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { VideoPause, Refresh, WarningFilled } from '@element-plus/icons-vue'
@@ -174,14 +190,17 @@ import { workflowOrchestratorApi } from '@/api/workflowOrchestrator.js'
 import { isConfirmCancel, actionErrorMessage } from '../../utils/workflowAction.js'
 
 const route = useRoute()
-const executionId = computed(() => Number(route.params.id) || 0)
+const executionId = computed(() => /^\d+$/.test(route.params.id) ? Number(route.params.id) : 0)
 
 const loading = ref(false)
+const stopping = ref(false)
+const loadError = ref('')
+let requestVersion = 0
 const execution = ref({})
 const nodeExecutions = ref([])
 
 const completedCount = computed(() =>
-  nodeExecutions.value.filter(n => ['completed', 'failed', 'terminated'].includes(n.status)).length
+  nodeExecutions.value.filter(n => ['completed', 'failed', 'skipped', 'terminated'].includes(n.status)).length
 )
 const progressPercent = computed(() => {
   if (nodeExecutions.value.length === 0) return 0
@@ -216,38 +235,53 @@ const triggerPayloadText = computed(() => {
 })
 
 const loadData = async () => {
+  const version = ++requestVersion
+  const id = executionId.value
+  execution.value = {}
+  nodeExecutions.value = []
+  loadError.value = ''
   loading.value = true
   try {
-    const [execResult, nodesResult] = await Promise.all([
-      workflowOrchestratorApi.getExecution(executionId.value),
-      workflowOrchestratorApi.getNodeExecutions(executionId.value)
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error('执行编号无效')
+    const [record, nodes] = await Promise.all([
+      workflowOrchestratorApi.getExecution(id),
+      workflowOrchestratorApi.getNodeExecutions(id)
     ])
-    execution.value = execResult?.data || execResult || {}
-    nodeExecutions.value = nodesResult?.data || nodesResult?.list || []
+    if (version !== requestVersion) return
+    if (record?.id !== id || !Array.isArray(nodes) || nodes.some(node => node.execution_id !== id)) {
+      throw new Error('执行记录与节点不匹配')
+    }
+    execution.value = record
+    nodeExecutions.value = nodes
   } catch (e) {
-    ElMessage.error('加载失败: ' + (e?.message || ''))
+    if (version === requestVersion) loadError.value = '加载失败：' + (e?.message || '请重试')
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 };
 
 const handleStop = async () => {
+  if (loading.value || stopping.value || !isRunning.value) return
+  const version = requestVersion
+  const id = executionId.value
+  stopping.value = true
   try {
     await ElMessageBox.confirm('确认停止此执行？', '停止确认', { type: 'warning' })
-    await workflowOrchestratorApi.stopExecution(executionId.value)
+    if (version !== requestVersion || id !== executionId.value || !isRunning.value) return
+    await workflowOrchestratorApi.stopExecution(id)
+    if (version !== requestVersion) return
     ElMessage.success('已停止')
-    loadData()
   } catch (e) {
-    // FA-WF-10：用户取消安静返回；API/网络失败必须显式报错并回读状态，不再静默吞掉。
-    if (isConfirmCancel(e)) return
+    if (version !== requestVersion || isConfirmCancel(e)) return
     ElMessage.error(actionErrorMessage('停止', e))
-    loadData()
+  } finally {
+    if (version === requestVersion) stopping.value = false
   }
+  await loadData()
 };
 
 const statusType = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning', pending: 'info' }[s] || 'info');
-const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', pending: '等待中' }[s] || s)
-const timelineColor = (s) => ({ running: 'primary', completed: 'success', failed: 'danger', terminated: 'warning', pending: 'info' }[s] || 'gray')
+const statusText = (s) => ({ running: '运行中', completed: '已完成', failed: '失败', terminated: '已终止', skipped: '已跳过', pending: '等待中' }[s] || s)
 const formatTime = (t) => {
   if (!t) return ''
   return new Date(t).toLocaleString('zh-CN', { hour12: false })
@@ -261,7 +295,11 @@ const formatOutput = (d) => {
   }
 }
 
-onMounted(loadData)
+watch(executionId, () => {
+  stopping.value = false
+  loadData()
+}, { immediate: true })
+onBeforeUnmount(() => { requestVersion++ })
 </script>
 
 <style scoped>
