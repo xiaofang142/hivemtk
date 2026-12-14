@@ -38,7 +38,7 @@
         <el-button
           type="primary"
           :icon="Plus"
-          @click="showCreateDialog = true"
+          @click="openCreateDialog"
         >
           新建数据源
         </el-button>
@@ -236,13 +236,13 @@
         </el-form-item>
         <el-form-item label="请求方法">
           <el-radio-group v-model="form.method">
-            <el-radio-button label="GET">
+            <el-radio-button value="GET">
               GET
             </el-radio-button>
-            <el-radio-button label="POST">
+            <el-radio-button value="POST">
               POST
             </el-radio-button>
-            <el-radio-button label="PUT">
+            <el-radio-button value="PUT">
               PUT
             </el-radio-button>
           </el-radio-group>
@@ -509,8 +509,6 @@ const editingId = ref(null)
 const formRef = ref(null)
 
 const productList = ref([])
-// 种子数据里存在同名产品（通用电商客服知识库 seed-035-ecom / ecommerce-general-cs），
-// 下拉只用名字时无法区分，重名时在标签里补上产品 ID。
 const duplicatedProductNames = computed(() => {
   const counter = {}
   productList.value.forEach(p => { counter[p.name] = (counter[p.name] || 0) + 1 })
@@ -592,6 +590,11 @@ const resetForm = () => {
   })
   editingId.value = null
   formRef.value?.clearValidate()
+}
+
+const openCreateDialog = () => {
+  resetForm()
+  showCreateDialog.value = true
 }
 
 const showEditDialog = (row) => {
@@ -683,7 +686,6 @@ const handleTest = async (row) => {
     testResult.value = res
     showTestResultDialog.value = true
   } catch (e) {
-    // 拦截器已按后端文案提示过（400/502 直接透出可执行原因），这里不再重复弹
     if (!isUserReportedError(e)) ElMessage.error('测试失败: ' + (e.message || ''))
   }
 }
