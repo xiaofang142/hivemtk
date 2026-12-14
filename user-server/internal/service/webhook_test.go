@@ -29,6 +29,11 @@ func setupWebhookTestDB(t *testing.T) *gorm.DB {
 	return testutil.NewTestDB(t,
 		&model.WebhookEvent{},
 		&model.IntegrationAccount{},
+		&model.DelayedOutboundReply{},
+		&model.MessageHub{},
+		&model.ReplyMessageScope{},
+		&model.ReplyMessageReceipt{},
+		&model.ReplyMessageBatch{},
 	)
 }
 
@@ -266,8 +271,8 @@ func TestWebhookService_Receive_PersistsCompleteRawBody(t *testing.T) {
 	t.Setenv("ALLOW_INSECURE_WEBHOOK", "true")
 	setupWebhookTestDB(t)
 	s := NewWebhookService()
-	defer s.Stop(context.Background())
-	// 让事件停留在 durable store，避免测试被异步消费路径干扰。
+	s.Stop(t.Context())
+	s.wg.Wait()
 	s.queue = nil
 
 	content := strings.Repeat("a", 70*1024)
