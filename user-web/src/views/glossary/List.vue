@@ -734,7 +734,9 @@ const formatTime = (t) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+let latestListRequest = 0
 const loadList = async () => {
+  const requestId = ++latestListRequest
   loading.value = true
   try {
     const params = {
@@ -747,6 +749,7 @@ const loadList = async () => {
     }
     if (filter.value.keyword) params.keyword = filter.value.keyword
     const res = await listGlossaries(params)
+    if (requestId !== latestListRequest) return
     if (Array.isArray(res)) {
       list.value = res
       total.value = res.length
@@ -755,9 +758,10 @@ const loadList = async () => {
       total.value = res?.total ?? list.value.length
     }
   } catch (e) {
+    if (requestId !== latestListRequest) return
     if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('加载术语列表失败') + '：' + (e.message || '未知错误'))
   } finally {
-    loading.value = false
+    if (requestId === latestListRequest) loading.value = false
   }
 };
 

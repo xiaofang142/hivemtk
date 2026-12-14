@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElOption, ElSelect } from 'element-plus'
 import i18n from '@/i18n'
 import { http } from '@/utils/request'
 import GlossaryList from '@/views/glossary/List.vue'
@@ -42,6 +42,44 @@ const preview = async result => {
 }
 
 describe('术语表管理', () => {
+  it('组合筛选保留禁用状态和译文关键词，翻页后重置回无筛选的首页', async () => {
+    await openGlossary()
+    http.get.mockResolvedValue({ list: [{ ...term, status: 'disabled', translations: { zh: '云端' } }], total: 24 })
+    const [category, status] = wrapper.get('.filter-card').findAllComponents(ElSelect)
+    await category.getComponent(ElOption).trigger('click')
+    await settle(wrapper)
+    expect(http.get).toHaveBeenLastCalledWith('/api/glossaries', { category: 'brand', page: 1, page_size: 20 })
+    await status.findAllComponents(ElOption).find(option => option.props('value') === 0).trigger('click')
+    await settle(wrapper)
+    const keyword = wrapper.get('.filter-card .el-input__inner')
+    await keyword.setValue('云端')
+    await keyword.trigger('keyup.enter')
+    await settle(wrapper)
+    const filters = { category: 'brand', status: 'disabled', keyword: '云端', page_size: 20 }
+    expect(http.get).toHaveBeenLastCalledWith('/api/glossaries', { ...filters, page: 1 })
+    await clickButton('.el-pagination .btn-next')
+    expect(http.get).toHaveBeenLastCalledWith('/api/glossaries', { ...filters, page: 2 })
+    await clickButton('.filter-card .el-button:not(.el-button--primary)')
+    expect(http.get).toHaveBeenLastCalledWith('/api/glossaries', { page: 1, page_size: 20 })
+  })
+
+  it('较早的分类查询晚返回时保留最新搜索结果和总数', async () => {
+    await openGlossary()
+    let resolveCategory
+    http.get.mockReturnValueOnce(new Promise(resolve => { resolveCategory = resolve }))
+    await wrapper.get('.filter-card').getComponent(ElSelect).getComponent(ElOption).trigger('click')
+    await settle(wrapper)
+    expect(http.get).toHaveBeenLastCalledWith('/api/glossaries', { category: 'brand', page: 1, page_size: 20 })
+    http.get.mockResolvedValueOnce({ list: [], total: 0 })
+    await wrapper.get('.filter-card .el-input__inner').setValue('没有匹配的译文')
+    await clickButton('.filter-card .el-button--primary')
+    expect(wrapper.text()).toContain('暂无术语数据')
+    resolveCategory({ list: [term], total: 24 })
+    await settle(wrapper)
+    expect(wrapper.text()).toContain('暂无术语数据')
+    expect(wrapper.find('.el-pagination').exists()).toBe(false)
+  })
+
   it('编辑已加载的译法后以原术语 ID 更新一次并刷新列表', async () => {
     await openGlossary()
     await clickButton('.el-table__row .el-button--primary')

@@ -9,9 +9,9 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
-// GlossaryRepository 术语表仓储。
 type GlossaryRepository struct {
 	db *gorm.DB
 }
@@ -20,7 +20,6 @@ func NewGlossaryRepository() *GlossaryRepository {
 	return &GlossaryRepository{db: _db.GetDB()}
 }
 
-// NewGlossaryRepositoryWithDB 创建指定 DB 的术语表仓库实例；db 为 nil 时回退全局 DB。
 func NewGlossaryRepositoryWithDB(db *gorm.DB) *GlossaryRepository {
 	if db == nil {
 		return &GlossaryRepository{db: _db.GetDB()}
@@ -34,7 +33,6 @@ func (r *GlossaryRepository) SetDB(_ context.Context, db *gorm.DB) {
 	}
 }
 
-// GetDB 返回内部 db（用于测试与子事务透传）。
 func (r *GlossaryRepository) GetDB(ctx context.Context) *gorm.DB {
 	if r.db == nil {
 		return nil
@@ -42,16 +40,10 @@ func (r *GlossaryRepository) GetDB(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx)
 }
 
-// Create 创建术语。
 func (r *GlossaryRepository) Create(ctx context.Context, g *model.Glossary) error {
 	if g == nil {
 		return errors.New("glossary: nil entity")
 	}
-	// 软删除行仍占着 term_id 唯一索引：删除术语后重新添加同 term_id，直接 Create
-	// 会抛 23505（service 层归一为 GlossaryDuplicateError「术语已存在」），而
-	// Get/List 只看活跃行永远查不到——同 term_id 永久无法重建。命中历史行时
-	// 原位复活并覆盖可编辑字段（与 geo site repo Create 同一模式，2026-11-13
-	// K-4 台账轮实测复现后修复）。
 	var existing model.Glossary
 	if err := r.db.WithContext(ctx).Unscoped().
 		Where("term_id = ?", g.TermID).First(&existing).Error; err == nil && existing.DeletedAt.Valid {
@@ -84,10 +76,6 @@ func (r *GlossaryRepository) Create(ctx context.Context, g *model.Glossary) erro
 	return r.db.WithContext(ctx).Create(g).Error
 }
 
-// Update 按主键定向更新、显式列出业务列：不用 Save，因为 Save 会把整个结构体
-// 写回，包括从未赋值的 tenant_id（=0）——离线单机档会把行写成不属于任何租户
-// 的 tenant_id=0（默认租户自己也读不到），SaaS 档会撞「更新不可改写 tenant_id」
-// 闸门直接 500。tenant_id 由隔离 callback 负责，updated_at 交给 autoUpdateTime。
 func (r *GlossaryRepository) Update(ctx context.Context, g *model.Glossary) error {
 	if g == nil {
 		return errors.New("glossary: nil entity")
@@ -104,14 +92,11 @@ func (r *GlossaryRepository) Update(ctx context.Context, g *model.Glossary) erro
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		// 术语已被删除或属于别的租户：白名单 Updates 只体现为 0 行。
 		return gorm.ErrRecordNotFound
 	}
 	return nil
 }
 
-// Delete 按 TermID 删除术语。模型带 gorm.DeletedAt 时是软删除，否则物理删除
-// （由 GORM 按模型定义决定）。命中 0 行（不存在/别租户）报不存在。
 func (r *GlossaryRepository) Delete(ctx context.Context, termID string) error {
 	if termID == "" {
 		return errors.New("glossary: empty term_id")
@@ -128,7 +113,6 @@ func (r *GlossaryRepository) Delete(ctx context.Context, termID string) error {
 	return nil
 }
 
-// GetByTermID 按 TermID 查询单条术语。
 func (r *GlossaryRepository) GetByTermID(ctx context.Context, termID string) (*model.Glossary, error) {
 	if termID == "" {
 		return nil, errors.New("glossary: empty term_id")
@@ -140,7 +124,6 @@ func (r *GlossaryRepository) GetByTermID(ctx context.Context, termID string) (*m
 	return &g, nil
 }
 
-// GetByID 按主键 ID 查询单条术语。
 func (r *GlossaryRepository) GetByID(ctx context.Context, id int64) (*model.Glossary, error) {
 	var g model.Glossary
 	if err := r.db.WithContext(ctx).First(&g, id).Error; err != nil {
@@ -149,7 +132,6 @@ func (r *GlossaryRepository) GetByID(ctx context.Context, id int64) (*model.Glos
 	return &g, nil
 }
 
-// ListActive 查询所有 status=active 的术语（按 CreatedAt 升序，保证缓存稳定）。
 func (r *GlossaryRepository) ListActive(ctx context.Context) ([]*model.Glossary, error) {
 	var list []*model.Glossary
 	err := r.db.WithContext(ctx).
@@ -162,7 +144,6 @@ func (r *GlossaryRepository) ListActive(ctx context.Context) ([]*model.Glossary,
 	return list, nil
 }
 
-// ListByCategory 按分类查询 active 术语（category: brand / sku / logistic / policy / other）。
 func (r *GlossaryRepository) ListByCategory(ctx context.Context, category string) ([]*model.Glossary, error) {
 	if category == "" {
 		return nil, errors.New("glossary: empty category")
@@ -178,28 +159,35 @@ func (r *GlossaryRepository) ListByCategory(ctx context.Context, category string
 	return list, nil
 }
 
-// ListAll 查询全部术语（含 disabled），用于管理后台分页查询。
-// status 为空时不过滤；keyword 匹配 TermID（前缀）。
-func (r *GlossaryRepository) ListAll(ctx context.Context, status, keyword string, page, pageSize int) ([]*model.Glossary, int64, error) {
+func (r *GlossaryRepository) ListAll(ctx context.Context, category, status, keyword string, page, pageSize int) ([]*model.Glossary, int64, error) {
 	if page <= 0 {
 		page = 1
 	}
 	if pageSize <= 0 {
 		pageSize = 20
 	}
-	q := r.db.WithContext(ctx).Model(&model.Glossary{})
+	query, err := tenant.ScopeQuery(ctx, r.db.WithContext(ctx).Model(&model.Glossary{}))
+	if err != nil {
+		return nil, 0, err
+	}
+	if category != "" {
+		query = query.Where("category = ?", category)
+	}
 	if status != "" {
-		q = q.Where("status = ?", status)
+		query = query.Where("status = ?", status)
 	}
 	if keyword != "" {
-		q = q.Where("term_id LIKE ?", keyword+"%")
+		query = query.Where(`(starts_with(term_id, ?) OR EXISTS (
+			SELECT 1 FROM jsonb_each_text(CASE WHEN jsonb_typeof(translations) = 'object' THEN translations END) AS translation
+			WHERE strpos(lower(translation.value), lower(?)) > 0
+		))`, keyword, keyword)
 	}
 	var total int64
-	if err := q.Count(&total).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var list []*model.Glossary
-	if err := q.
+	if err := query.
 		Order("created_at DESC, id DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
