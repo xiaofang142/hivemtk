@@ -18,20 +18,21 @@
         :inline="true"
         :model="search"
         class="search-form"
+        @submit.prevent="searchDrafts"
       >
         <el-form-item label="标题">
           <el-input
             v-model="search.title"
             placeholder="搜索标题"
             clearable
-            @keyup.enter="load"
+            @clear="searchDrafts"
           />
         </el-form-item>
         <el-form-item>
           <el-button
             type="primary"
             :icon="Search"
-            @click="load"
+            native-type="submit"
           >
             搜索
           </el-button>
@@ -120,7 +121,7 @@
           :page-sizes="[10, 20, 50]"
           :total="pagination.total"
           layout="total, sizes, prev, pager, next, jumper"
-          @size-change="load"
+          @size-change="loadFirstPage"
           @current-change="load"
         />
       </div>
@@ -204,6 +205,8 @@ const rules = {
 
 const search = reactive({ title: '' })
 const pagination = reactive({ page: 1, page_size: 10, total: 0 })
+let submittedTitle = ''
+let latestDraftRequest = 0
 
 const formatDate = (d) => {
   if (!d) return '-'
@@ -212,13 +215,15 @@ const formatDate = (d) => {
 }
 
 const load = async () => {
+  const requestId = ++latestDraftRequest
   loading.value = true
   try {
     const res = await api.listDrafts({
       page: pagination.page,
       page_size: pagination.page_size,
-      title: search.title
-    });
+      title: submittedTitle
+    })
+    if (requestId !== latestDraftRequest) return
     if (Array.isArray(res)) {
       drafts.value = res
       pagination.total = res.length
@@ -229,12 +234,23 @@ const load = async () => {
       drafts.value = []
       pagination.total = 0
     }
-  } catch  {
+  } catch {
+    if (requestId !== latestDraftRequest) return
     ElMessage.error(i18n.global.t('加载草稿失败'))
     drafts.value = []
   } finally {
-    loading.value = false
+    if (requestId === latestDraftRequest) loading.value = false
   }
+}
+
+const loadFirstPage = () => {
+  pagination.page = 1
+  load()
+}
+
+const searchDrafts = () => {
+  submittedTitle = search.title
+  loadFirstPage()
 }
 
 const openCreate = () => {
