@@ -10,7 +10,7 @@
             总成本（30 天）
           </div>
           <div class="stat-value">
-            ¥{{ Number(stats.total_cost || 0).toFixed(2) }}
+            {{ stats ? `¥${Number(stats.total_cost || 0).toFixed(2)}` : '—' }}
           </div>
         </el-card>
       </el-col>
@@ -20,7 +20,7 @@
             总 Token
           </div>
           <div class="stat-value">
-            {{ formatNumber(stats.total_tokens) }}
+            {{ stats ? formatNumber(stats.total_tokens ?? 0) : '—' }}
           </div>
         </el-card>
       </el-col>
@@ -30,7 +30,7 @@
             失败调用
           </div>
           <div class="stat-value">
-            {{ stats.total_failed || 0 }}
+            {{ stats ? stats.total_failed ?? 0 : '—' }}
           </div>
         </el-card>
       </el-col>
@@ -40,7 +40,7 @@
             调用成功率
           </div>
           <div class="stat-value">
-            {{ stats.total_calls ? Math.round(stats.total_success / stats.total_calls * 100) : 0 }}%
+            {{ successRate }}
           </div>
         </el-card>
       </el-col>
@@ -74,18 +74,18 @@
     <el-card class="breakdown-card">
       <template #header>
         <div class="card-header">
-          <span>场景维度</span>
+          <span>{{ breakdownName }}维度</span>
           <el-radio-group
             v-model="breakdown"
             size="small"
           >
-            <el-radio-button label="scenario">
+            <el-radio-button value="scenario">
               按场景
             </el-radio-button>
-            <el-radio-button label="model">
+            <el-radio-button value="model">
               按模型
             </el-radio-button>
-            <el-radio-button label="agent">
+            <el-radio-button value="agent">
               按智能体
             </el-radio-button>
           </el-radio-group>
@@ -96,7 +96,10 @@
         :data="breakdownData"
       >
         <template #empty>
-          <el-empty :description="emptyHint" />
+          <el-empty
+            v-if="!loading"
+            :description="loadFailed ? $t('加载失败') : emptyHint"
+          />
         </template>
         <el-table-column
           prop="name"
@@ -113,7 +116,7 @@
           width="120"
         >
           <template #default="{ row }">
-            {{ formatNumber(row.total_tokens) }}
+            {{ formatNumber(row.total_tokens ?? 0) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -131,21 +134,30 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
-import { safeInit } from '@/utils/echarts'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { http } from '@/utils/request'
 import { formatCompactNumber } from '@/utils/format'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-const stats = ref({})
+const stats = ref(null)
 const breakdown = ref('scenario')
 const breakdownData = ref([])
 const loading = ref(false)
+const loadFailed = ref(false)
 const trendRef = ref()
 const distRef = ref()
+let trendChart
+let distributionChart
+let requestVersion = 0
 
-// 空态文案随维度变化：智能体维度在 LLM 调用日志里没有对应字段，不能只显示「暂无数据」
+const successRate = computed(() => {
+  if (!stats.value) return '—'
+  const { total_calls, total_success } = stats.value
+  return total_calls ? `${Math.round(total_success / total_calls * 100)}%` : '0%'
+})
+
 const emptyHint = computed(() => (breakdown.value === 'agent'
   ? 'LLM 调用日志暂未记录智能体维度，按智能体统计不可用'
   : '当前时间窗口内没有调用记录'))
@@ -158,47 +170,52 @@ const breakdownName = computed(() => ({
 
 const formatNumber = formatCompactNumber
 
-// 图表标题跟随当前维度：这张图是按维度聚合的成本/调用量对比，不是时间趋势
 const chartTitle = computed(() => `按${breakdownName.value}的成本与调用次数（30 天）`)
-// 全部模型成本为 0 时（免费/本地模型），饼图改用调用次数占比，否则饼图会整块空白
-const distUsesCalls = ref(false)
-const distTitle = computed(() => `按${breakdownName.value}的调用占比${distUsesCalls.value ? '（成本均为 0，按调用次数）' : ''}`)
+const chartRows = computed(() => breakdownData.value.slice(0, 8))
+const distUsesCalls = computed(() => chartRows.value.length > 0 && chartRows.value.every(row => Number(row.total_cost ?? 0) === 0))
+const distTitle = computed(() => `按${breakdownName.value}的${distUsesCalls.value ? '调用占比（成本均为 0，按调用次数）' : '成本占比'}`)
+
+function clearResults() {
+  stats.value = null
+  breakdownData.value = []
+  trendChart?.clear()
+  distributionChart?.clear()
+}
 
 async function load() {
+  const version = ++requestVersion
+  const group = breakdown.value
   loading.value = true
+  loadFailed.value = false
+  clearResults()
   try {
-    const [cs, u] = await Promise.all([
+    const [costs, usage] = await Promise.all([
       http.get('/api/llm/cost-stats', { window: 'month' }),
-      http.get('/api/llm/usage', { window: 'month', group_by: breakdown.value })
+      http.get('/api/llm/usage', { window: 'month', group_by: group })
     ])
-    // 后端 cost-stats 返回 by_model/by_provider 分组、usage 返回汇总+by_* —— 前端做映射
-    stats.value = u || {}
-    const rows = (breakdown.value === 'model' ? (cs?.by_model || (u.by_provider || [])) : (u['by_' + breakdown.value] || []))
-    // 后端按 map 遍历返回，顺序不稳定；按调用次数降序，方便看头部消耗方
-    breakdownData.value = rows
-      .map((r) => ({ ...r, name: r.provider || r.scenario || r.agent || '-' }))
+    if (version !== requestVersion) return
+    stats.value = usage
+    const rows = group === 'model' ? costs?.by_model ?? usage?.by_provider : usage?.[`by_${group}`]
+    breakdownData.value = (rows ?? [])
+      .map(row => ({ ...row, name: row.provider || row.scenario || row.agent || '-' }))
       .sort((a, b) => Number(b.call_count || 0) - Number(a.call_count || 0))
-    renderTrend(breakdownData.value)
-    renderDist(breakdownData.value)
+    if (chartRows.value.length) {
+      renderTrend(chartRows.value)
+      renderDist(chartRows.value)
+    }
   } catch (e) {
+    if (version !== requestVersion) return
+    loadFailed.value = true
+    clearResults()
     if (!isUserReportedError(e)) ElMessage.error('加载成本数据失败')
-    breakdownData.value = []
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
-function renderTrend(rows) {
-  if (!trendRef.value) return
-  const top = (rows || []).slice(0, 8)
-  const chart0 = safeInit(trendRef.value)
-  if (!top.length) {
-    // 切到无数据维度时清空上一维度的图形，避免留下旧图误导
-    chart0.clear()
-    return
-  }
-  const chart = chart0
-  chart.setOption({
+function renderTrend(top) {
+  trendChart ??= safeInit(trendRef.value)
+  trendChart.setOption({
     tooltip: { trigger: 'axis' },
     xAxis: { type: 'category', data: top.map((d) => d.name) },
     yAxis: [
@@ -212,24 +229,15 @@ function renderTrend(rows) {
   }, true)
 }
 
-function renderDist(data) {
-  if (!distRef.value) return
-  const rows = (data || []).slice(0, 8)
-  const costTotal = rows.reduce((sum, d) => sum + Number(d.total_cost || 0), 0)
-  distUsesCalls.value = costTotal <= 0
-  const chart = safeInit(distRef.value)
-  if (!rows.length) {
-    chart.clear()
-    return
-  }
-  chart.setOption({
+function renderDist(rows) {
+  distributionChart ??= safeInit(distRef.value)
+  distributionChart.setOption({
     tooltip: { trigger: 'item' },
     series: [{
       type: 'pie',
       radius: '70%',
       data: rows.map((d) => ({
         name: d.name || '-',
-        // 成本全为 0 时用调用次数，保证饼图能反映请求分布而不是一片空白
         value: distUsesCalls.value ? Number(d.call_count || 0) : Number(d.total_cost || 0)
       }))
     }]
@@ -238,6 +246,11 @@ function renderDist(data) {
 
 watch(breakdown, load)
 onMounted(load)
+onBeforeUnmount(() => {
+  requestVersion++
+  safeDispose(trendChart)
+  safeDispose(distributionChart)
+})
 </script>
 
 <style scoped>
