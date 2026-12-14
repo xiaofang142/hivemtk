@@ -53,7 +53,6 @@ async function openPage() {
     global: {
       plugins: [ElementPlus, i18n],
       stubs: {
-        EntityLabel: true,
         ElDialog: {
           props: ['modelValue'],
           emits: ['close', 'update:modelValue'],
@@ -85,6 +84,42 @@ const dialog = () => wrapper.get('[role="dialog"]')
 const radio = level => dialog().get(`input[type="radio"][value="${level}"]`)
 
 describe('按客户精确查询记忆', () => {
+  it('会话客户标识与另一位客户的档案主键同号时，列表和详情只显示记忆中的标识与姓名', async () => {
+    const sessionCustomer = memory(first, { customer_id: '1042', customer_name: '会话用户甲' })
+    http.get.mockImplementation((url, params) => {
+      if (url === '/api/manage/leads/customers') return Promise.resolve({ list: [{ id: 1042, name: '同号档案乙' }] })
+      return readers[url.split('/').pop()](params)
+    })
+    list.mockResolvedValueOnce(page([sessionCustomer]))
+    long.mockResolvedValueOnce({ ...sessionCustomer })
+    await openPage()
+    await query('1042')
+    expect(wrapper.get('.customer-id').text()).toBe('1042')
+    expect(wrapper.get('.customer-name').text()).toBe('会话用户甲')
+    await openRow()
+    expect.soft(dialog().get('.el-descriptions__content').text()).toBe('1042')
+    expect.soft(dialog().text()).toContain('会话用户甲')
+    expect.soft(wrapper.text()).not.toContain('同号档案乙')
+    expect(http.get.mock.calls).toEqual(expect.arrayContaining([
+      ['/api/memory/list', { customer_id: '1042', page: 1, page_size: 20 }],
+      ['/api/memory/short', { session_id: first }],
+      ['/api/memory/long', { session_id: first }]
+    ]))
+    expect(http.get).toHaveBeenCalledTimes(3)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
+  it.each([['zh', '会话客户标识'], ['en', 'Session user ID']])('查询提示和列表表头说明会话标识来源（%s）', async (locale, label) => {
+    i18n.global.locale.value = locale
+    await openPage()
+    const input = wrapper.get('.header-controls input')
+    expect(input.attributes('placeholder')).toContain(label)
+    expect(input.attributes('aria-label')).toBe(label)
+    expect(wrapper.get('.subtitle').text()).toMatch(/user_id.*one_id/)
+    expect(wrapper.get('.el-table__header').text()).toContain(label)
+    expect(http.get).not.toHaveBeenCalled()
+  })
+
   it('不以空值查全库，限制 128 个字符，保留原始业务 ID，并明确总条数和本页统计', async () => {
     await openPage()
     await query('   ')
@@ -161,6 +196,8 @@ describe('对话记忆的会话归属和内容', () => {
     expect(http.get).toHaveBeenCalledWith('/api/memory/context', { session_id: second })
     expect(http.get).toHaveBeenCalledWith('/api/memory/short', { session_id: second })
     expect(http.get).toHaveBeenCalledWith('/api/memory/long', { session_id: second })
+    expect(http.get).toHaveBeenCalledTimes(4)
+    expect(dialog().get('.el-descriptions__content').text()).toBe(customer)
     expect(dialog().text()).toContain(second)
     expect(dialog().get('textarea').element.value).toBe('会话上下文')
   })

@@ -55,8 +55,8 @@
           <div class="header-controls">
             <el-input
               v-model="filterCustomerID"
-              :placeholder="$t('客户 ID 搜索')"
-              :aria-label="$t('客户 ID 搜索')"
+              :placeholder="$t('dialogueMemoryPage.searchPlaceholder')"
+              :aria-label="$t('dialogueMemoryPage.sessionCustomer')"
               clearable
               size="small"
               @keyup.enter="loadList()"
@@ -99,13 +99,16 @@
         stripe
       >
         <el-table-column
-          :label="$t('客户')"
+          :label="$t('dialogueMemoryPage.sessionCustomer')"
           min-width="160"
         >
           <template #default="{ row }">
             <div class="customer-cell">
-              <span class="customer-name">{{ row.customer_name || '-' }}</span>
               <span class="customer-id">{{ row.customer_id }}</span>
+              <span
+                v-if="row.customer_name"
+                class="customer-name"
+              >{{ row.customer_name }}</span>
             </div>
           </template>
         </el-table-column>
@@ -244,11 +247,8 @@
           border
           size="small"
         >
-          <el-descriptions-item :label="$t('客户')">
-            <EntityLabel
-              entity="customer"
-              :value="detail.row.customer_id"
-            />
+          <el-descriptions-item :label="$t('dialogueMemoryPage.sessionCustomer')">
+            {{ detail.row.customer_id }}
           </el-descriptions-item>
           <el-descriptions-item
             :label="$t('dialogueMemoryPage.session')"
@@ -591,7 +591,6 @@
 <script setup>
 import { computed } from 'vue'
 import { Refresh, Connection } from '@element-plus/icons-vue'
-import EntityLabel from '@/components/EntityLabel.vue'
 import i18n from '@/i18n'
 import { fmtTime } from '@/utils/time'
 import { intentLevels, pageSizes, sessionIssue, useDialogueMemory } from './useDialogueMemory'
@@ -679,8 +678,8 @@ function getIntentName(type) {
 .customer-cell {
   display: flex;
   flex-direction: column;
-  .customer-name { font-weight: 500; }
-  .customer-id { font-size: 12px; color: var(--el-text-color-regular); }
+  .customer-id { font-weight: 500; overflow-wrap: anywhere; }
+  .customer-name { font-size: 12px; color: var(--el-text-color-regular); }
 }
 .pagination-container { margin-top: 16px; display: flex; justify-content: flex-end; }
 .pagination-container :deep(.el-pagination) { flex-wrap: wrap; }
