@@ -158,6 +158,9 @@ func TestDelayedOutboundReplayClaimsRequireKnownIntent(t *testing.T) {
 	}
 	for index := range rows {
 		task := &rows[index]
+		if err := setMessageCreationTime(database.WithContext(ctx), &task.CreatedAt); err != nil {
+			t.Fatal(err)
+		}
 		if task.Status != model.DelayedStatusPending || task.ConversationID == "no-source" {
 			continue
 		}
@@ -239,7 +242,7 @@ func TestDelayedOutboundFallbackOnlyClaimsDuePendingRows(t *testing.T) {
 			row.Kind = model.DelayedKindQuietHours
 		}
 		seedQuietHoursReplySource(t, database, &row, time.Minute)
-		if err := database.WithContext(ctx).Create(&row).Error; err != nil {
+		if err := createDelayedOutboundTask(database.WithContext(ctx), &row); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, row.ID)
@@ -269,7 +272,7 @@ func TestDelayedOutboundSingleRetryRequiresScopedEvidenceToSupersede(t *testing.
 		Status: model.DelayedStatusPending, SendAt: time.Now().Add(-time.Second),
 	}
 	seedQuietHoursReplySource(t, database, &task, time.Minute)
-	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+	if err := repository.CreatePending(ctx, &task); err != nil {
 		t.Fatal(err)
 	}
 	claimed, err := repository.ClaimForReplay(ctx, task.ID, task.Platform, task.AccountID)
@@ -303,7 +306,7 @@ func TestDelayedOutboundSingleRetryRequiresScopedEvidenceToSupersede(t *testing.
 }
 
 func TestDelayedOutboundRetryRescheduleInvalidatesPreviousLease(t *testing.T) {
-	database := quietHoursReplayDB(t)
+	database := quietHoursReplayDB(t).Session(&gorm.Session{NowFunc: func() time.Time { return time.Now().Add(time.Second) }})
 	repository := NewDelayedOutboundRepository(database)
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	task := model.DelayedOutboundReply{
@@ -312,17 +315,17 @@ func TestDelayedOutboundRetryRescheduleInvalidatesPreviousLease(t *testing.T) {
 		Status: model.DelayedStatusPending, SendAt: time.Now().Add(-time.Second),
 	}
 	seedQuietHoursReplySource(t, database, &task, time.Minute)
-	if err := database.WithContext(ctx).Create(&task).Error; err != nil {
+	if err := repository.CreatePending(ctx, &task); err != nil {
 		t.Fatal(err)
 	}
 	first, err := repository.ClaimForReplay(ctx, task.ID, task.Platform, task.AccountID)
-	if err != nil || first == nil {
+	if err != nil || first == nil || first.ClaimedAt == nil {
 		t.Fatalf("首次认领失败，错误 %v", err)
 	}
-	if err := repository.ScheduleRetry(ctx, task.ID, first.ClaimToken, time.Now(), "合成可重试错误"); err != nil {
+	if err := repository.ScheduleRetry(ctx, task.ID, first.ClaimToken, *first.ClaimedAt, "合成可重试错误"); err != nil {
 		t.Fatal(err)
 	}
-	second, err := repository.PickDueForUpdate(ctx, time.Now(), 1)
+	second, err := repository.PickDueForUpdate(ctx, *first.ClaimedAt, 1)
 	if err != nil || len(second) != 1 || second[0].Attempts != 1 || second[0].ClaimToken == first.ClaimToken {
 		t.Fatalf("改排后应以新令牌重新认领，任务 %v，错误 %v", second, err)
 	}
@@ -365,7 +368,7 @@ func TestDelayedOutboundFollowOnlyAdvancesOwnPendingRetry(t *testing.T) {
 			task.TenantID++
 		}
 		seedQuietHoursReplySource(t, database, &task, time.Minute)
-		if err := database.WithContext(tenant.OnlyTenant(ctx, task.TenantID)).Create(&task).Error; err != nil {
+		if err := createDelayedOutboundTask(database.WithContext(tenant.OnlyTenant(ctx, task.TenantID)), &task); err != nil {
 			t.Fatal(err)
 		}
 	}
