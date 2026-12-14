@@ -1,7 +1,6 @@
 <template>
   <div class="geo-page p-4">
     <ProbeModeBanner />
-    <!-- 概览卡片区 -->
     <el-row
       :gutter="12"
       class="mb-4"
@@ -98,7 +97,6 @@
       </el-col>
     </el-row>
 
-    <!-- 筛选 + 操作 -->
     <el-card
       class="mb-4"
       shadow="never"
@@ -135,7 +133,6 @@
       </div>
     </el-card>
 
-    <!-- 可见性趋势折线图 -->
     <el-card
       class="mb-4"
       shadow="never"
@@ -156,7 +153,6 @@
       />
     </el-card>
 
-    <!-- 引擎对比 -->
     <el-card
       class="mb-4"
       shadow="never"
@@ -245,7 +241,6 @@
       </el-table>
     </el-card>
 
-    <!-- 探针运行记录 -->
     <el-card shadow="never">
       <template #header>
         <div class="flex items-center justify-between">
@@ -260,10 +255,10 @@
               @change="loadRuns"
             >
               <el-option
-                v-for="e in engines"
-                :key="e.engine"
-                :label="e.engine"
-                :value="e.engine"
+                v-for="engine in runEngineOptions"
+                :key="engine"
+                :label="engine"
+                :value="engine"
               />
             </el-select>
             <el-button
@@ -383,6 +378,11 @@ const daily = ref([])
 const runs = ref([])
 const runsLoading = ref(false)
 const runsEngine = ref('')
+const recentRunEngines = ref([])
+const runEngineOptions = computed(() => {
+  const comparedEngines = engines.value.map(row => row.engine)
+  return [...new Set([...comparedEngines, ...recentRunEngines.value, runsEngine.value].filter(Boolean))]
+})
 const runsLimit = 50
 const probing = ref(false)
 
@@ -471,15 +471,20 @@ const loadAll = async () => {
   }
 }
 
+let latestRunsRequest = 0
 const loadRuns = async () => {
+  const requestId = ++latestRunsRequest
+  const engine = runsEngine.value || undefined
   runsLoading.value = true
   try {
-    const res = await listProbeRuns(runsEngine.value || undefined, runsLimit)
-    runs.value = toList(res)
+    const response = await listProbeRuns(engine, runsLimit)
+    if (requestId !== latestRunsRequest) return
+    runs.value = toList(response)
+    if (!engine) recentRunEngines.value = runs.value.map(run => run.engine)
   } catch {
-    runs.value = []
+    if (requestId === latestRunsRequest) runs.value = []
   } finally {
-    runsLoading.value = false
+    if (requestId === latestRunsRequest) runsLoading.value = false
   }
 }
 
