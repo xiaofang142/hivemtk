@@ -56,6 +56,17 @@ describe('客服画像与异步隔离', () => {
     await settle(wrapper)
     expect(wrapper.text()).toContain('42|3|19|老客户')
   })
+  it('保留完整客户标识并拒绝其他客户的标签', async () => {
+    const customerId = '客户+甲&user_id=乙#3'
+    api.get.mockImplementation(async url => url.includes('/tags?') ? { user_id: '客户乙', tags: ['其他客户的标签'] } : [])
+    mountPanel()
+    await list.selectSession({ ...session(3), customerId })
+    await list.loadCustomerProfile()
+    await settle(wrapper)
+    expect(api.get).toHaveBeenCalledWith(`/api/customer-360/stats?user_id=${encodeURIComponent(customerId)}`)
+    expect(api.get).toHaveBeenCalledWith(`/api/customer-360/tags?user_id=${encodeURIComponent(customerId)}`)
+    expect(wrapper.text()).not.toContain('其他客户的标签')
+  })
   it('选另一个会话后旧消息立即清空，加载失败不显示上一位客户消息', async () => {
     api.get.mockImplementation(url => {
       if (url === '/api/customer-sessions/1/messages') return Promise.resolve({ list: [{ id: 1, sender_type: 'user', content: '客户一消息' }] })

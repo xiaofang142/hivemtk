@@ -1,0 +1,6 @@
+{
+  "status": "Filtrar por status da conversa",
+  "locating": "Procurando a conversa…",
+  "notFound": "Conversa {id} não encontrada. Verifique o ID da conversa ou suas permissões de acesso.",
+  "agentRetry": "Não foi possível carregar seu perfil de atendente. Tentar novamente"
+}

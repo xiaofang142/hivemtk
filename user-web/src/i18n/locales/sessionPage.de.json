@@ -1,0 +1,6 @@
+{
+  "status": "Nach Gesprächsstatus filtern",
+  "locating": "Gespräch wird gesucht…",
+  "notFound": "Gespräch {id} wurde nicht gefunden. Prüfen Sie die Gesprächs-ID oder Ihre Zugriffsrechte.",
+  "agentRetry": "Ihr Agentenprofil konnte nicht geladen werden. Erneut versuchen"
+}

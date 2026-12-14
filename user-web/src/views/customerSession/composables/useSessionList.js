@@ -67,10 +67,9 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   let agentSocketInst = null;
 
   const onAgentNewSession = (payload) => {
-    const session = mapSession(payload.session)
+    const session = mapSession(payload?.session ?? payload)
     if (!session) return
-    const isCurrent = currentSession.value &&
-      (currentSession.value.sessionId === session.sessionId || String(currentSession.value.id) === String(session.id))
+    const isCurrent = currentSession.value?.sessionId === session.sessionId
     upsertSession(session)
     if (!isCurrent) ElMessage.info(`新会话接入：${session.customerName || '访客'}`)
   }
@@ -84,8 +83,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       session.lastMessage = msg ? msg.content : (payload.content || session.lastMessage)
       session.lastTime = msg ? (raw.CreatedAt ?? raw.created_at) : new Date().toISOString()
     }
-    const isCurrent = currentSession.value &&
-      (currentSession.value.sessionId === sid || String(currentSession.value.id) === String(sid))
+    const isCurrent = currentSession.value && currentSession.value.sessionId === sid
     if (isCurrent && msg) {
       messages.value.push(msg)
       nextTick(scrollToBottom)
@@ -101,7 +99,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     if (payload.handlerType) session.handlerType = payload.handlerType
     if (payload.status) session.status = payload.status
     if (payload.transferred) session.transferred = payload.transferred
-    if (currentSession.value && (currentSession.value.sessionId === payload.session_id || String(currentSession.value.id) === String(payload.session_id))) {
+    if (currentSession.value && currentSession.value.sessionId === payload.session_id) {
       if (payload.handler_type) currentSession.value.handlerType = payload.handler_type
       if (payload.handlerType) currentSession.value.handlerType = payload.handlerType
       if (payload.status) currentSession.value.status = payload.status
@@ -333,15 +331,21 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
 
   const loadCustomerProfile = async () => {
     if (!currentSession.value) return
-    const uid = currentSession.value.customerId || currentSession.value.sessionId
+    const customerId = currentSession.value.customerId
     const sid = currentSession.value.id
     const version = ++profileRequestVersion
+    if (typeof customerId !== 'string' || !customerId.trim()) {
+      profileStats.value = { messageCount: 0, sessionCount: 0, aiReplyCount: 0 }
+      profileTags.value = []
+      return
+    }
     try {
+      const queryId = encodeURIComponent(customerId)
       const [statsRes, tagsRes] = await Promise.all([
-        getCustomerStats(uid).catch(() => null),
-        getCustomerTags(uid).catch(() => null)
+        getCustomerStats(queryId).catch(() => null),
+        getCustomerTags(queryId).catch(() => null)
       ])
-      if (currentSession.value?.id !== sid || version !== profileRequestVersion) return
+      if (currentSession.value?.id !== sid || currentSession.value.customerId !== customerId || version !== profileRequestVersion) return
       const stats = statsRes?.session_stats || statsRes || {}
       profileStats.value = {
         messageCount: Number(stats.total_messages ?? stats.messageCount ?? 0),
@@ -349,7 +353,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
         aiReplyCount: Number(stats.ai_replies ?? stats.aiReplyCount ?? 0)
       }
       const tagsData = Array.isArray(tagsRes) ? tagsRes : (tagsRes?.tags || tagsRes?.list || [])
-      profileTags.value = Array.isArray(tagsData) ? tagsData : []
+      profileTags.value = Array.isArray(tagsData) && (tagsRes?.user_id == null || tagsRes.user_id === customerId) ? tagsData : []
     } catch (e) {
       if (currentSession.value?.id === sid && version === profileRequestVersion) console.warn('[profile] load failed:', e)
     }
