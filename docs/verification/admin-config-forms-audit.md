@@ -25,17 +25,18 @@
 
 - 前端定向 Vitest：六个相关测试文件、71 个用例通过，覆盖密码与 Telegram 边界、策略阈值和保存、智能体绑定、员工分页及历史负责人显示、启用模型目录与历史字段保留。
 - 后端 TDD：将 `permission.go` 覆盖回基线的 `-overlay` 测试中，64 字节用例通过、65 字节用例因继续进入用户查询而失败；恢复修复后，两项边界用例通过。
-- 后端定向 Go 回归：预算包装器运行 `./internal/service ./internal/aiagent/llm -count=1`，本轮筛选的 11 个测试函数（含模型路由子用例、密码/Telegram 输入边界和生成参数传递）全部通过；未执行真实数据库集成验证。
-- 合并主干 `f43a3350f` 后，`python3 scripts/check-layer-boundary.py` 扫描 1932 个非测试 Go 文件，跨层违规 0。
+- 合入 `82516dac4` 后，独立 PostgreSQL 测试库 `127.0.0.1:8217/user_db_test` 通过认证预检。以 `-tags integration -count=1` 运行 service、aiagent/llm、controller 和 router 四包定向测试，26 个测试函数全部通过，覆盖渠道策略与绑定、模型选择与重试、回复参数、智能体状态和系统用户表单。
+- `TestSystemUserAdminFormPersistence` 以测试管理员和租户上下文调用实际 Gin 路由。7 次请求核对 HTTP 状态、业务码并回读数据库，验证越界 Telegram ID 不会新增账号，最小有符号 64 位 ID 可保存，非法编辑不会部分写入，省略与清空字段分别生效。65 字节密码被拒后哈希不变，64 字节密码生效且仅有一条重置审计。
+- `python3 scripts/check-layer-boundary.py` 扫描 1932 个非测试 Go 文件，跨层违规 0。
 - `make audit` 通过。API 契约检查覆盖 2159 条服务端路由，前端 1308 处调用均可解析。未提供本地覆盖率报告，且 8204 端口无服务，相关检查跳过。
 - `gofmt -l` 检查本轮服务端修改文件，无输出。
 - 合并后 `npm run lint:check` 通过，错误和告警均为 0。
-- 全量前端 Vitest：此前完整运行 205 个测试文件、1949 个用例通过，Vitest 4.1.12，用时 224.12 秒。本轮再次执行被 420 秒命令超时终止；当次 Vitest 结果缓存记录 205 个文件、失败数 0，但命令未正常退出，故不计为完整通过。
-- 前端构建：此前使用独立临时输出目录构建成功，Vite 用时 10.99 秒，PWA 生成 694 个 precache entries。
+- 合并 `f43a3350f` 后，Vitest 4.1.12 以两个 worker 运行完整管理端测试，216 个文件、2142 个用例全部通过，用时 931.63 秒。后续合入的 `91bf36c95` 仅涉及官网，`82516dac4` 只更新管理端 ESLint 排除规则，已复跑 lint。
+- `2176c2a9a` 的 `npm run build` 用时 16.22 秒，生成 696 个 PWA 预缓存项，`dist/version.json` 的构建标识为 `2176c2a9a-1797224100937`。
 - 合并后 `npm run i18n:check` 检查 298 个视图。ar/de/en/es/fr/ja/pt/ru 每种语言 3290 个键，zh 基线 3267 个键，缺失键 0。
-- `bash ../scripts/check-build-budget.sh go vet -p 1 ./...`：退出码 0。
-- `bash ../scripts/check-build-budget.sh go build ./...`：退出码 0，实际以 `GOMAXPROCS=2 go build -p 1 -trimpath ./...` 执行；仅有第三方 `go-m1cpu` 的 clang 扩展警告。
+- 本机默认 lint 工具由 Go 1.27.4 构建。通过独立 `GOBIN` 和 `make lint-install-force` 对齐 Go 1.27.5 与 golangci-lint 2.14.0。将触发 ST1005 的 Telegram 错误提示与前端中文提示对齐后，`make lint` 返回 `0 issues`，`make vet` 退出码 0。重新执行系统用户输入、Telegram 和路由持久化 4 个用例，全部通过。
+- 合并后通过预算包装器执行 `GOMAXPROCS=2 go build -p 1 -trimpath ./...`，退出码 0。第三方 `go-m1cpu` v0.1.6 在 macOS 编译时产生两条 clang 数组常量折叠警告，均在依赖源文件中。
 
 ## 覆盖边界
 
-未执行浏览器逐元素页面点验，也未对真实 API 或数据库做在线读写验证。持久化与运行时链路由 API 路由、表单请求、服务调用和 dispatcher 参数构造的代码审查及组件/服务单测核对；因此不把本记录描述为线上端到端验证。
+本机执行 `python3 scripts/api_verify_full.py api` 时，缺少 `HIVEMTK_DB_PASSWORD` 和 `HIVEMTK_ADMIN_PASS`，脚本在任何 HTTP 或 SQL 操作前以状态 3 退出。本地 8204 端口也没有运行验收服务。按[隔离 API 验收说明](../operations/API_CRM_ACCEPTANCE.md)注入专用测试账号和测试库配置、确认本地 API 连接同一 8217 测试库后可复验。该脚本未计入通过项。

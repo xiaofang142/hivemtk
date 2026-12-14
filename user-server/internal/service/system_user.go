@@ -513,7 +513,7 @@ func validateTelegramChatID(value string) error {
 	}
 	id, err := strconv.ParseInt(normalized, 10, 64)
 	if err != nil || id == 0 {
-		return errors.New("Telegram chat_id 必须是非零的 64 位有符号整数")
+		return errors.New("请输入非零的 64 位有符号整数，或留空停用 Telegram 通知")
 	}
 	return nil
 }
