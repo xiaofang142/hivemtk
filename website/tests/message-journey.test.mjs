@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createServer } from 'vite'
+import { demoInquiries } from '../src/config/inboxDemo.js'
 import { channels, notificationRoutes, journeyAt, journeyDuration } from '../src/config/messageJourney.js'
 
 const backend = path => readFileSync(new URL(`../../user-server/internal/${path}`, import.meta.url), 'utf8')
@@ -39,8 +40,16 @@ test('home serves local channel marks and a localized, navigable message journey
     for (const locale of ['zh', 'en', 'ja', 'ar']) {
       i18n.global.locale.value = locale
       const html = await renderToString(createSSRApp(home).use(i18n))
-      const section = html.match(/<section id="message-bus".*?<\/section>/s)?.[0]
-      assert.ok(section, locale)
+      const section = html.match(/<section\b.*?<\/section>/s)?.[0]
+      assert.match(section, /id="message-bus"/, locale)
+      assert.equal(html.match(/<h1\b/g)?.length, 1, locale)
+      const title = section.match(/<h1\b.*?<\/h1>/s)?.[0].replace(/<[^>]+>/g, '')
+      const translate = i18n.global.t
+      assert.equal(title, translate('一条消息，') + translate('怎样到店员手里？'), locale)
+      const inquiry = demoInquiries[1]
+      assert.ok(section.includes(translate(inquiry.message)), locale)
+      assert.ok(!section.includes(translate(inquiry.reply)), locale)
+      assert.ok(!section.includes(translate(inquiry.lead)), locale)
       for (const channel of channels) {
         assert.ok(section.includes(`data-channel="${channel.id}"`), channel.id)
       }
