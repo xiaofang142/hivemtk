@@ -5,16 +5,14 @@ commit_msg_file="$1"
 
 msg=$(grep -v '^#' "$commit_msg_file" | sed '/^$/d' | head -n1 | sed 's/[[:space:]]*$//')
 
-if [ -n "$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null)" ] \
-   || grep -q '^Squashed commit' "$commit_msg_file" 2>/dev/null \
-   || grep -q '^Revert ' "$commit_msg_file" 2>/dev/null; then
-  exit 0
-fi
-
 if [ -z "$msg" ]; then
   echo "❌ 提交信息不能为空" >&2
   exit 1
 fi
+
+case "$msg" in
+  'Merge '*) exit 0 ;;
+esac
 
 pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'
 
