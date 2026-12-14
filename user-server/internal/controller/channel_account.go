@@ -171,7 +171,7 @@ func (c *ChannelAccountController) Delete(ctx *gin.Context) {
 		return
 	}
 	if err := c.svc.Delete(ctx.Request.Context(), tid, uint(id)); err != nil {
-		response.ErrorFromDB(ctx, err, "删除渠道账号失败")
+		channelAccountSaveError(ctx, err, "删除渠道账号失败")
 		return
 	}
 	response.Success(ctx, nil, "删除成功")

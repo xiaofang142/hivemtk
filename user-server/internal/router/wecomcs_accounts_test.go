@@ -24,11 +24,12 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 	role := "member"
 	group := router.Group("/api", func(c *gin.Context) { c.Set("role", role) })
 	setupWeComRoutes(group, database)
+	setupChannelRoutes(group)
 	key := base64.RawStdEncoding.EncodeToString([]byte(strings.Repeat("x", 32)))
 	create := fmt.Sprintf(`{"account_name":"售后","corp_id":"corp","open_kfid":"kf1","secret":"sim-private","callback_token":"sim-callback","encoding_aes_key":%q}`, key)
-	request := func(tenantID uint, method, suffix, body string, status int) string {
+	call := func(tenantID uint, method, path, body string, status int) string {
 		t.Helper()
-		r := httptest.NewRequest(method, "/api/wecom/cs-accounts"+suffix, strings.NewReader(body))
+		r := httptest.NewRequest(method, "/api"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		ctx := edition.WithContext(tenant.WithTenantID(r.Context(), tenantID), edition.TypeCustom)
 		response := httptest.NewRecorder()
@@ -38,9 +39,13 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 			t.Fatal("配置响应泄露凭据或游标")
 		}
 		if response.Code != status {
-			t.Fatalf("%s %s 期望 %d 实际 %d %s", method, suffix, status, response.Code, text)
+			t.Fatalf("%s %s 期望 %d 实际 %d %s", method, path, status, response.Code, text)
 		}
 		return text
+	}
+	request := func(tenantID uint, method, suffix, body string, status int) string {
+		t.Helper()
+		return call(tenantID, method, "/wecom/cs-accounts"+suffix, body, status)
 	}
 	request(7, "GET", "", "", 403)
 	role = "admin"
@@ -61,6 +66,27 @@ func TestWeComCSAccountConfiguration(t *testing.T) {
 		t.Fatal("未创建对应的私聊账号及识别码回调地址")
 	}
 	request(7, "POST", "", create, 409)
+	other := model.Channel{TenantID: 7, Name: "普通渠道", Code: "other", Enabled: true, Type: "dm"}
+	if err := database.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	linkedPath := fmt.Sprintf("/channel-accounts/%d", linked.ID)
+	privatePolicy := fmt.Sprintf(`{"channel_id":%d,"name":"售后","private_reply_message_threshold":1}`, linked.ChannelID)
+	move := fmt.Sprintf(`{"channel_id":%d,"name":"售后"}`, other.ID)
+	call(7, "POST", "/channel-accounts", privatePolicy, 400)
+	call(7, "POST", "/channels", `{"name":"重名","code":"wecomcs"}`, 400)
+	call(7, "PUT", fmt.Sprintf("/channels/%d", other.ID), `{"name":"改绑","code":"wecomcs"}`, 400)
+	call(7, "PUT", linkedPath, move, 400)
+	call(7, "PUT", linkedPath+"/managed", move, 400)
+	call(7, "PUT", linkedPath+"/managed", `{"type":"group"}`, 400)
+	call(7, "DELETE", linkedPath, "", 400)
+	call(7, "DELETE", fmt.Sprintf("/channels/%d", linked.ChannelID), "", 400)
+	call(7, "PUT", linkedPath, privatePolicy, 200)
+	call(7, "PUT", linkedPath+"/managed", `{"remark":"私聊"}`, 200)
+	var updated model.ChannelAccount
+	if err := database.First(&updated, linked.ID).Error; err != nil || updated.PrivateReplyMessageThreshold != 1 || updated.Remark != "私聊" || updated.Type != "dm" || updated.ChannelID != linked.ChannelID || updated.IdentifyCode != linked.IdentifyCode {
+		t.Fatalf("私聊策略更新后关联或识别码错误 %v", err)
+	}
 	suffix := fmt.Sprintf("/%d", account.ID)
 	request(8, "PUT", suffix, `{"status":0}`, 404)
 	if strings.Contains(request(8, "GET", "", "", 200), "kf1") {

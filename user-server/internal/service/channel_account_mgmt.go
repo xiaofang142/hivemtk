@@ -38,6 +38,7 @@ type ChannelAccountManagedSave struct {
 
 type channelAccountManageService struct {
 	repo             repository.ChannelAccountRepository
+	channels         ChannelMasterService
 	agents           accountBindingStore
 	mgmt             repository.ChannelAccountManageRepository
 	platformMappings repository.PlatformChannelAccountRepository
@@ -46,6 +47,7 @@ type channelAccountManageService struct {
 func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
 		repo:             repository.NewChannelAccountRepository(),
+		channels:         NewChannelMasterService(),
 		agents:           repository.NewAIAgentRepository(),
 		mgmt:             repository.NewChannelAccountManageRepository(),
 		platformMappings: repository.NewPlatformChannelAccountRepository(),
@@ -57,7 +59,7 @@ func NewChannelAccountManageServiceWithRepos(repo repository.ChannelAccountRepos
 }
 
 func NewChannelAccountManageServiceWithRepositories(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository, agents *repository.AIAgentRepository) ChannelAccountManageService {
-	return &channelAccountManageService{repo: repo, mgmt: mgmt, agents: agents}
+	return &channelAccountManageService{repo: repo, channels: NewChannelMasterService(), mgmt: mgmt, agents: agents}
 }
 
 func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error) {
@@ -130,8 +132,13 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		return ErrChannelAccountNotFound
 	}
 	updates := map[string]any{}
+	channelID := existing.ChannelID
 	if in.ChannelID != nil {
-		updates["channel_id"] = *in.ChannelID
+		if *in.ChannelID == 0 {
+			return ErrChannelAccountInvalid
+		}
+		channelID = *in.ChannelID
+		updates["channel_id"] = channelID
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
@@ -146,12 +153,17 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 	if in.SelfIdentifyName != nil {
 		updates["self_identify_name"] = *in.SelfIdentifyName
 	}
+	var accountType *string
 	if in.Type != nil {
 		typ := strings.ToLower(strings.TrimSpace(*in.Type))
 		if typ != "" && !allowedChannelAccountTypes[typ] {
 			return ErrChannelAccountInvalid
 		}
 		updates["type"] = typ
+		accountType = &typ
+	}
+	if err := validateAccountChannelChange(ctx, s.channels, tenantID, existing.ChannelID, channelID, accountType); err != nil {
+		return err
 	}
 	policyInput := &dto.ChannelAccountSave{
 		AutoReplyAgentID:       existing.AutoReplyAgentID,
