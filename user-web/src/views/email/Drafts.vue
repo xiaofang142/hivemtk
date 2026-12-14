@@ -21,7 +21,7 @@
       style="width: 100%"
       border
       stripe
-      @row-dblclick="handleEditDraft"
+      @row-dblclick="openDraft($event.id, 'edit')"
     >
       <el-table-column
         type="selection"
@@ -40,7 +40,9 @@
         <template #default="scope">
           <el-button
             size="small"
-            @click="handleEditDraft(scope.row)"
+            :loading="pendingDetail?.action === 'edit' && pendingDetail.id === scope.row.id"
+            @click="openDraft(scope.row.id, 'edit')"
+            @dblclick.stop
           >
             {{ $t('编辑') }}
           </el-button>
@@ -48,13 +50,16 @@
             size="small"
             type="danger"
             @click="handleDeleteDraft(scope.row.id)"
+            @dblclick.stop
           >
             {{ $t('删除') }}
           </el-button>
           <el-button
             size="small"
             type="primary"
-            @click="handleSend(scope.row)"
+            :loading="pendingDetail?.action === 'send' && pendingDetail.id === scope.row.id"
+            @click="openDraft(scope.row.id, 'send')"
+            @dblclick.stop
           >
             {{ $t('发送') }}
           </el-button> 
@@ -75,6 +80,8 @@
       :title="dialogType === 'create' ? '新建草稿' : '编辑草稿'"
       width="70%"
       :before-close="handleClose"
+      destroy-on-close
+      @open="draftFormRef?.clearValidate()"
     >
       <p>
         支持自定义变量有 {name} {city} {address} {account} 
@@ -84,7 +91,9 @@
         ref="draftFormRef"
         :model="draftForm"
         :rules="formRules"
+        :disabled="submitting"
         label-width="80px"
+        @submit.prevent
       >
         <el-form-item
           label="主题"
@@ -103,15 +112,19 @@
         >
           <SimpleEditor
             v-model="draftForm.content"
-            :disabled="false"
+            :disabled="submitting"
           />
         </el-form-item>
       </el-form>
       <template #footer>
         <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button
+            :disabled="submitting"
+            @click="dialogVisible = false"
+          >取消</el-button>
           <el-button
             type="primary"
+            :loading="submitting"
             @click="submitDraft"
           >保存草稿</el-button>
         </span>
@@ -122,18 +135,29 @@
       v-model="sendDialogVisible"
       title="发送草稿"
       width="560px"
+      :before-close="handleClose"
+      destroy-on-close
+      @open="sendFormRef?.clearValidate()"
     >
       <el-form
         ref="sendFormRef"
         :model="sendForm"
         :rules="sendRules"
+        :disabled="submitting"
         label-width="90px"
+        @submit.prevent
       >
         <el-form-item label="主题">
           <el-input
             :model-value="sendForm.subject"
             disabled
           />
+        </el-form-item>
+        <el-form-item
+          v-if="sendForm.attachments.length"
+          :label="$t('发送附件')"
+        >
+          {{ sendForm.attachments.join(', ') }}
         </el-form-item>
         <el-form-item
           label="收件人"
@@ -163,12 +187,15 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="sendDialogVisible = false">
+        <el-button
+          :disabled="submitting"
+          @click="sendDialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
           type="primary"
-          :loading="sending"
+          :loading="submitting"
           @click="submitSend"
         >
           发送
@@ -181,17 +208,17 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox, ElNotification as _ElNotification } from 'element-plus'
+import { ref, reactive, computed, shallowRef, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { emailApi } from '@/api/email'
 import SimpleEditor from '@/components/SimpleEditor/index.vue'
 
 const drafts = ref([]);
 const dialogVisible = ref(false);
 const dialogType = ref('create');
-const currentDraftId = ref(null);
+const pendingDetail = shallowRef(null);
+const submitting = ref(false);
 const draftFormRef = ref(null);
-const fileList = ref([]);
 
 const draftForm = reactive({
   id: '',
@@ -202,7 +229,6 @@ const draftForm = reactive({
 
 const sendDialogVisible = ref(false);
 const sendFormRef = ref(null);
-const sending = ref(false);
 const smtpList = ref([]);
 const sendForm = reactive({
   id: '',
@@ -248,8 +274,7 @@ const filteredDrafts = computed(() => {
 });
 
 const handleClose = (done) => {
-  dialogVisible.value = false
-  if (typeof done === 'function') done()
+  if (!submitting.value) done()
 }
 
 const fetchDrafts = async () => {
@@ -264,38 +289,55 @@ const fetchDrafts = async () => {
 
 
 const handleCreateDraft = () => {
+  if (submitting.value) return
+  pendingDetail.value = null
   dialogType.value = 'create'
-  currentDraftId.value = null
   Object.assign(draftForm, {
     id: '',
     subject: '',
     content: '',
     attachments: []
   });
-  fileList.value = []
   dialogVisible.value = true
 };
 
-const handleEditDraft = async (row) => {
-  dialogType.value = 'edit'
-  currentDraftId.value = row.id
+const openDraft = async (id, action) => {
+  if (submitting.value || !id) return
+  const request = { id, action }
+  pendingDetail.value = request
   try {
-    const response = await emailApi.getDraftDetail(row.id)
-    const draft = response;
-    Object.assign(draftForm, {
-      id: draft.id,
+    const draft = await emailApi.getDraftDetail(id)
+    if (pendingDetail.value !== request) return
+    if (draft?.id !== id) {
+      ElMessage.error(i18n.global.t('获取草稿详情失败'))
+      return
+    }
+    const fields = {
+      id,
       subject: draft.subject,
       content: draft.content,
       attachments: draft.attachments || []
-    })
+    }
+    if (action === 'send') {
+      Object.assign(sendForm, fields, { to: '', smtpId: '' })
+      sendDialogVisible.value = true
+      if (!smtpList.value.length) fetchSmtpList()
+      return
+    }
+    Object.assign(draftForm, fields)
+    dialogType.value = 'edit'
     dialogVisible.value = true
   } catch (error) {
+    if (pendingDetail.value !== request) return
     console.error('获取草稿详情失败:', error)
     ElMessage.error(i18n.global.t('获取草稿详情失败'))
+  } finally {
+    if (pendingDetail.value === request) pendingDetail.value = null
   }
 };
 
 const handleDeleteDraft = (id) => {
+  pendingDetail.value = null
   ElMessageBox.confirm(
     '确定要删除此草稿吗？',
     '警告',
@@ -316,64 +358,27 @@ const handleDeleteDraft = (id) => {
   }).catch(() => {})
 };
 
-const submitDraft = () => {
-  draftFormRef.value.validate(async (valid) => {
-    if (valid) {
-      try {
-        const draftData = {
-          id: draftForm.id,
-          subject: draftForm.subject,
-          content: draftForm.content,
-          // 编辑时回填已有附件，避免清空；后端 nil=不更新
-          attachments: dialogType.value === 'edit' ? (draftForm.attachments || []) : undefined
-        };
-
-        let __response
-        if (!draftData.id) {
-          __response = await emailApi.createDraft(draftData);
-        } else {
-          __response = await emailApi.updateDraft(draftData.id, draftData);
-        }
-
-        ElMessage.success(dialogType.value === 'create' ? '草稿创建成功' : '草稿更新成功');
-        dialogVisible.value = false
-        fetchDrafts();
-      } catch (error) {
-        console.error('保存草稿失败:', error)
-        ElMessage.error(i18n.global.t('保存草稿失败'))
-      }
+const submitDraft = async () => {
+  if (submitting.value || !dialogVisible.value || !draftFormRef.value) return
+  submitting.value = true
+  try {
+    const valid = await draftFormRef.value.validate().catch(() => false)
+    if (!valid || !draftFormRef.value) return
+    const { id, subject, content, attachments } = draftForm
+    if (dialogType.value === 'create') {
+      await emailApi.createDraft({ id, subject, content })
+    } else {
+      await emailApi.updateDraft(id, { id, subject, content, attachments })
     }
-  })
-};
-
-const _handlePreview = (file) => {
-  if (file.url) {
-    window.open(file.url, '_blank')
-  } else {
-    ElMessage.warning(i18n.global.t('附件尚未上传，无法预览'))
+    ElMessage.success(i18n.global.t(dialogType.value === 'create' ? '草稿创建成功' : '草稿更新成功'))
+    dialogVisible.value = false
+    fetchDrafts()
+  } catch (error) {
+    console.error('保存草稿失败:', error)
+    ElMessage.error(i18n.global.t('保存草稿失败'))
+  } finally {
+    submitting.value = false
   }
-};
-
-const _handleRemove = (file, _fileList) => {
-  draftForm.attachments = draftForm.attachments.filter(att => att.uid !== file.uid)
-};
-
-const _beforeRemove = (file, __fileList) => {
-  return ElMessageBox.confirm(`确定要移除 ${file.name}？`)
-};
-
-const handleSend = (draft) => {
-  Object.assign(sendForm, {
-    id: draft.id,
-    subject: draft.subject,
-    content: draft.content,
-    attachments: draft.attachments || [],
-    to: '',
-    smtpId: ''
-  });
-  sendDialogVisible.value = true;
-  if (!smtpList.value.length)
-    fetchSmtpList();
 };
 
 const fetchSmtpList = async () => {
@@ -387,21 +392,17 @@ const fetchSmtpList = async () => {
 };
 
 const submitSend = async () => {
-  if (sendFormRef.value) {
-    try {
-      await sendFormRef.value.validate()
-    } catch {
-      return
-    }
-  }
-  sending.value = true
+  if (submitting.value || !sendDialogVisible.value || !sendFormRef.value) return
+  submitting.value = true
   try {
+    const valid = await sendFormRef.value.validate().catch(() => false)
+    if (!valid || !sendFormRef.value) return
     await emailApi.sendEmail({
       draftId: sendForm.id,
       to: sendForm.to.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean).join(','),
       subject: sendForm.subject,
       content: sendForm.content,
-      attachments: [],
+      attachments: sendForm.attachments,
       smtpId: sendForm.smtpId,
       immediateSend: true
     })
@@ -411,9 +412,13 @@ const submitSend = async () => {
     console.error('发送邮件失败:', error)
     ElMessage.error(i18n.global.t('发送邮件失败'))
   } finally {
-    sending.value = false
+    submitting.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  pendingDetail.value = null
+})
 
 onMounted(() => {
   fetchDrafts()
@@ -449,13 +454,10 @@ onMounted(() => {
     border-radius: 4px;
     overflow: hidden;
   }
-
-  /* 使用全局样式替代深度选择器 */
 }
 </style>
 
 <style>
-/* 全局样式，不使用scoped */
 .email-drafts .el-upload-list__item {
   margin-top: 5px;
 }
