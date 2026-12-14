@@ -718,7 +718,6 @@ const loadList = async () => {
     }
     if (filter.value.category) params.category = filter.value.category
     if (filter.value.status !== '' && filter.value.status !== null && filter.value.status !== undefined) {
-      // 后端 status 是字符串（active / disabled），前端下拉用 1/0，这里做映射
       params.status = filter.value.status === 1 ? 'active' : (filter.value.status === 0 ? 'disabled' : '')
     }
     if (filter.value.keyword) params.keyword = filter.value.keyword
@@ -762,9 +761,6 @@ const resetForm = () => {
 };
 
 const addTranslation = () => {
-  // 默认预选一个未被占用的语言（优先简体中文）：原来新增行语言为空，
-  // 用户只填译法点时会在「存在未填写完整的多语言译法，已自动忽略」和
-  // 「请至少填写一条多语言译法」之间来回，体验等同于保存失败。
   const used = new Set(translationList.value.map((t) => t.lang).filter(Boolean))
   const preferred = languageOptions.find((l) => l.value === 'zh' && !used.has('zh'))
   const fallback = languageOptions.find((l) => !used.has(l.value))
@@ -783,8 +779,8 @@ const openCreateDialog = () => {
 
 const openEditDialog = async (row) => {
   isEdit.value = true
-  editingTermId.value = row.term_id
   resetForm()
+  editingTermId.value = row.term_id
   formDialogVisible.value = true
   formLoading.value = true
   try {
@@ -796,7 +792,6 @@ const openEditDialog = async (row) => {
       category: detail.category || 'brand',
       preserve: !!detail.preserve,
       pattern: detail.pattern || '',
-      // 后端 status 为字符串（active / disabled），弹窗内仍用 1/0
       status: detail.status === 'active' || detail.status === 1 ? 1 : 0,
       translations: {}
     }
@@ -834,11 +829,8 @@ const submitForm = async () => {
     }
   })
   if (hasInvalid && Object.keys(translations).length) {
-    // 只有“部分完整”时才提示忽略，全部为空时下面会只弹一条更明确的提示
     ElMessage.warning(i18n.global.t('存在未填写完整的多语言译法，已自动忽略'))
   }
-  // 后端要求 translations 至少一条：空译法直发只会拿到「term_id、category、translations 均为必填」
-  // 这条看不出到底缺哪项的通用文案，因此在这里先拦下
   if (!Object.keys(translations).length) {
     ElMessage.warning('请至少填写一条多语言译法（语言 + 译法）')
     return
@@ -849,13 +841,10 @@ const submitForm = async () => {
     category: form.value.category,
     preserve: form.value.preserve,
     pattern: form.value.pattern || '',
-    // 后端 Status 是 string（曾因传数字导致 ShouldBindJSON 报 cannot unmarshal number，并回 400 通用文案）
     status: form.value.status === 1 || form.value.status === 'active' ? 'active' : 'disabled',
     translations
   }
 
-  // 更新必须有 term_id：拼不出 id 时 URL 会变成 /api/glossaries/，后端 404，
-  // 用户看到的是「请求地址不存在」，与“保存失败”对不上。
   if (isEdit.value && !editingTermId.value) {
     ElMessage.warning('缺少术语 ID，无法更新')
     return
@@ -880,7 +869,6 @@ const submitForm = async () => {
 }
 
 const onToggleStatus = (row) => {
-  // 后端 status 为字符串：active / disabled；兼容旧数字行数据
   const isActive = row.status === 'active' || row.status === 1
   const next = isActive ? 'disabled' : 'active'
   const action = next === 'active' ? '启用' : '禁用'
@@ -890,8 +878,6 @@ const onToggleStatus = (row) => {
     { type: 'warning', confirmButtonText: i18n.global.t('确认') + action, cancelButtonText: i18n.global.t('取消') }
   ).then(async () => {
     try {
-      // 后端 Update 的必填项是 term_id / category / translations：只传 status 会被 binding 拒绝，
-      // 因此这里把该行已有的分类与译法一起回填（纯状态切换，内容不变）
       await updateGlossary(row.term_id, {
         category: row.category,
         translations: row.translations || {},
