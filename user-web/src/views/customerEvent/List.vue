@@ -20,50 +20,75 @@
       :gutter="20"
       class="stats-row"
     >
-      <el-col :span="6">
+      <el-alert
+        v-if="statsFailed"
+        type="error"
+        :closable="false"
+        :title="$t('加载失败')"
+      >
+        <el-button
+          link
+          @click="loadStats"
+        >
+          {{ $t('重试') }}
+        </el-button>
+      </el-alert>
+      <el-col
+        v-else
+        :span="6"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
               {{ $t('总事件数') }}
             </div>
             <div class="stat-value">
-              {{ stats.total }}
+              {{ stats?.total ?? '—' }}
             </div>
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        v-if="!statsFailed"
+        :span="6"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
               {{ $t('事件类型') }}
             </div>
             <div class="stat-value">
-              {{ stats.typeCount }}
+              {{ stats?.typeCount ?? '—' }}
             </div>
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        v-if="!statsFailed"
+        :span="6"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
               {{ $t('事件来源') }}
             </div>
             <div class="stat-value">
-              {{ stats.sourceCount }}
+              {{ stats?.sourceCount ?? '—' }}
             </div>
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col
+        v-if="!statsFailed"
+        :span="6"
+      >
         <el-card>
           <div class="stat-item">
             <div class="stat-label">
               {{ $t('事件总量') }}
             </div>
             <div class="stat-value">
-              {{ stats.eventTypes }}
+              {{ stats?.eventTypes ?? '—' }}
             </div>
           </div>
         </el-card>
@@ -74,16 +99,16 @@
       <template #header>
         <div class="card-header">
           <span>{{ $t('事件列表') }}</span>
-          <div>
+          <div class="event-filters">
             <el-select
               v-model="filterType"
               :placeholder="$t('事件类型')"
               clearable
-              style="width: 150px; margin-right: 10px"
+              style="width: 180px"
             >
               <el-option
                 :label="$t('浏览')"
-                value="view"
+                value="page_view"
               />
               <el-option
                 :label="$t('点击')"
@@ -91,7 +116,7 @@
               />
               <el-option
                 :label="$t('注册')"
-                value="register"
+                value="signup"
               />
               <el-option
                 :label="$t('购买')"
@@ -100,6 +125,26 @@
               <el-option
                 :label="$t('分享')"
                 value="share"
+              />
+              <el-option
+                :label="$t('登录')"
+                value="login"
+              />
+              <el-option
+                :label="$t('customerEvent.cart')"
+                value="add_to_cart"
+              />
+              <el-option
+                :label="$t('customerEvent.custom')"
+                value="custom"
+              />
+              <el-option
+                :label="`${$t('浏览')} (view)`"
+                value="view"
+              />
+              <el-option
+                :label="`${$t('注册')} (register)`"
+                value="register"
               />
             </el-select>
             <el-date-picker
@@ -110,19 +155,28 @@
               end-placeholder="结束"
               value-format="YYYY-MM-DD"
               style="width: 240px"
-              @change="loadStats"
             />
-            <!-- 统计卡有窗口口径（缺省=上个自然月 1 日至今），列表接口无时间过滤：
-                 列表能看到窗口外的旧事件而统计卡为 0 并不矛盾，这里给出口径提示。 -->
-            <span class="stats-window-hint">统计卡按所选日期范围（缺省本月窗口）</span>
+            <span class="stats-window-hint">{{ $t('customerEvent.statsWindow') }}</span>
           </div>
         </div>
       </template>
       <el-table
         v-loading="loading"
-        :data="filteredEvents"
+        :data="events"
         stripe
       >
+        <template
+          v-if="eventsFailed"
+          #empty
+        >
+          {{ $t('加载失败') }}
+          <el-button
+            link
+            @click="loadEvents"
+          >
+            {{ $t('重试') }}
+          </el-button>
+        </template>
         <el-table-column
           prop="eventType"
           label="事件类型"
@@ -190,6 +244,7 @@
         </el-table-column>
       </el-table>
       <el-pagination
+        v-if="!eventsFailed"
         v-model:current-page="pagination.page"
         v-model:page-size="pagination.size"
         :total="pagination.total"
@@ -203,9 +258,13 @@
       v-model="dialogVisible"
       title="创建自定义事件"
       width="600px"
+      :show-close="!submitting"
+      :close-on-click-modal="!submitting"
+      :close-on-press-escape="!submitting"
     >
       <el-form
         :model="form"
+        :disabled="submitting"
         label-width="100px"
       >
         <el-form-item
@@ -235,15 +294,15 @@
             style="width: 100%"
           >
             <el-option
-              label="浏览"
-              value="view"
+              :label="$t('浏览')"
+              value="page_view"
             />
             <el-option
-              label="点击"
+              :label="$t('点击')"
               value="click"
             />
             <el-option
-              label="自定义"
+              :label="$t('customerEvent.custom')"
               value="custom"
             />
           </el-select>
@@ -257,11 +316,15 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="submitting"
+          @click="dialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
           type="primary"
+          :loading="submitting"
           @click="submitForm"
         >
           创建
@@ -269,7 +332,6 @@
       </template>
     </el-dialog>
 
-    
     <el-dialog
       v-model="detailDialogVisible"
       title="事件详情"
@@ -349,7 +411,7 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getEventStats, trackEvent, getGlobalEvents } from '@/api/customerEvent.js'
@@ -361,68 +423,87 @@ const events = ref([])
 const filterType = ref('')
 const dateRange = ref([])
 const dialogVisible = ref(false)
-const form = ref({ name: '', eventType: 'view', trigger: '', userScope: 'all' })
-const stats = ref({ total: 0, typeCount: 0, sourceCount: 0, eventTypes: 0 })
+const submitting = ref(false)
+const newEventForm = () => ({ customerId: '', name: '', eventType: 'page_view', trigger: '' })
+const form = ref(newEventForm())
+const stats = ref(null)
+const statsFailed = ref(false)
+const eventsFailed = ref(false)
+let eventsRequest = 0
+let statsRequest = 0
 const pagination = ref({ page: 1, size: 20, total: 0 })
 const detailDialogVisible = ref(false)
 const currentEvent = ref(null)
 
-const filteredEvents = computed(() => {
-  let result = events.value
-  if (filterType.value) result = result.filter(e => e.eventType === filterType.value)
-  return result
-})
-
 const getEventTypeTag = (type) => {
-  const map = { view: '', click: 'primary', register: 'success', purchase: 'warning', share: 'info' }
-  return map[type]}
+  if (type === 'signup' || type === 'register') return 'success'
+  if (type === 'purchase' || type === 'add_to_cart') return 'warning'
+  return type === 'click' ? 'primary' : 'info'
+}
 
-const mapEvent = (e) => {
-  let data = {}
+const eventProperties = (raw) => {
   try {
-    data = typeof e.event_data === 'string' ? JSON.parse(e.event_data) : (e.event_data || {})
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
   } catch {
-    // JSON 解析失败时维持初始空对象
+    return {}
   }
+}
+
+const mapEvent = (event) => {
+  const properties = eventProperties(event.event_data)
   return {
-    id: e.id,
-    eventType: e.event_type || '',
-    userId: e.customer_id || '',
-    userName: data.user_name || data.name || e.customer_id || '',
-    action: data.action || e.event_type || '',
-    target: data.target || data.url || data.page || '',
-    source: e.event_source || '',
-    ip: data.ip || '',
-    createdAt: (e.occurred_at || e.created_at || '').toString().replace('T', ' ').slice(0, 19),
-    properties: data
+    id: event.id,
+    eventType: event.event_type || '',
+    userId: event.customer_id || '',
+    userName: properties.user_name || event.customer_id || '',
+    action: properties.action || properties.name || event.event_type || '',
+    target: properties.target || properties.url || properties.page || properties.product_name || '',
+    source: event.event_source || '',
+    ip: properties.ip || '',
+    createdAt: event.occurred_at || event.created_at,
+    properties
   }
-};
+}
+
+const reloadFirstPage = () => {
+  pagination.value.page = 1
+  return loadEvents()
+}
 
 const loadEvents = async () => {
+  const request = ++eventsRequest
   loading.value = true
+  eventsFailed.value = false
+  const params = { page: pagination.value.page, page_size: pagination.value.size }
+  if (filterType.value) params.event_type = filterType.value
   try {
-    const res = await getGlobalEvents({ page: pagination.value.page || 1, page_size: pagination.value.size || 50 });
-    // 注意：列表接口没有时间/类型过滤，类型筛选在 filteredEvents 前端过滤、
-    // 日期范围只联动统计卡窗口（loadStats），两者口径不同是后端契约决定。
+    const res = await getGlobalEvents(params)
+    if (request !== eventsRequest) return
     const raw = Array.isArray(res) ? res : (res?.list || [])
     events.value = raw.map(mapEvent)
     pagination.value.total = res?.total ?? raw.length
+  } catch {
+    if (request !== eventsRequest) return
+    events.value = []
+    eventsFailed.value = true
   } finally {
-    loading.value = false
+    if (request === eventsRequest) loading.value = false
   }
 }
 
 const loadStats = async () => {
+  const request = ++statsRequest
+  statsFailed.value = false
+  stats.value = null
   try {
-    // 与日期范围控件联动：选了区间就按区间查统计，否则用后端缺省窗口。
-    // 注意列表接口（ListGlobal）没有时间过滤，统计卡有窗口口径——列表显示
-    // 窗口外的旧事件、统计卡显示 0 并不矛盾，卡片副标题已注明「（本月窗口）」。
     const params = {}
     if (Array.isArray(dateRange.value) && dateRange.value.length === 2 && dateRange.value[0] && dateRange.value[1]) {
       params.start = dateRange.value[0]
       params.end = dateRange.value[1]
     }
     const res = await getEventStats(params)
+    if (request !== statsRequest) return
     const byType = res?.by_event_type || []
     const bySource = res?.by_event_source || []
     stats.value = {
@@ -431,8 +512,8 @@ const loadStats = async () => {
       sourceCount: bySource.length,
       eventTypes: byType.reduce((s, x) => s + (x.count || 0), 0)
     }
-  } catch (e) {
-    console.error('加载统计失败', e)
+  } catch {
+    if (request === statsRequest) statsFailed.value = true
   }
 }
 
@@ -440,10 +521,6 @@ const customerOptions = ref([])
 const loadCustomerOptions = async () => {
   try {
     const res = await getCustomerList({ page_size: 200 })
-    // /api/customer-360/list 的 list 是「uid -> 客户聚合对象」的 map（basic_info 包着
-    // user_id/user_name/user_phone），不是数组；el-option 直接 v-for 它拿到的 c.name/c.id
-    // 全是 undefined（UI 审计实测下拉 95 个选项全渲染 "undefined"）。
-    // 这里按 customer360/List.vue 的同款逻辑拍平成 {id,name,phone}。
     const raw = res?.list
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       customerOptions.value = Object.entries(raw).map(([uid, c]) => {
@@ -463,25 +540,33 @@ const loadCustomerOptions = async () => {
 }
 
 const showCreateDialog = () => {
-  form.value = { customerId: '', name: '', eventType: 'view', trigger: '' }
+  form.value = newEventForm()
   dialogVisible.value = true
   loadCustomerOptions()
 }
 
 const submitForm = async () => {
+  if (submitting.value) return
   if (!form.value.customerId) {
     ElMessage.warning('请选择关联客户')
     return
   }
-  await trackEvent({
-    customer_id: form.value.customerId,
-    event_type: form.value.eventType,
-    event_source: 'manual',
-    event_data: { name: form.value.name, trigger: form.value.trigger }
-  })
+  submitting.value = true
+  try {
+    await trackEvent({
+      customer_id: form.value.customerId,
+      event_type: form.value.eventType,
+      event_source: 'manual',
+      event_data: { name: form.value.name, trigger: form.value.trigger }
+    })
+  } catch {
+    return
+  } finally {
+    submitting.value = false
+  }
   ElMessage.success(i18n.global.t('事件创建成功'))
   dialogVisible.value = false
-  loadEvents()
+  await Promise.all([reloadFirstPage(), loadStats()])
 }
 
 const viewEvent = (row) => {
@@ -489,15 +574,14 @@ const viewEvent = (row) => {
   detailDialogVisible.value = true
 }
 
-onMounted(() => {
-  loadEvents()
-  loadStats()
-})
+watch(filterType, reloadFirstPage)
+watch(dateRange, loadStats, { immediate: true })
+onMounted(loadEvents)
 </script>
 
 <style scoped lang="scss">
 .customer-event-page { padding: 20px; }
-.stats-window-hint { margin-left: 12px; color: #909399; font-size: 12px; }
+.stats-window-hint { color: var(--el-text-color-regular); font-size: 12px; }
 .header-card {
   margin-bottom: 20px;
   :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; }
@@ -512,7 +596,8 @@ onMounted(() => {
     .stat-value { font-size: 28px; font-weight: bold; }
   }
 }
-.card-header { display: flex; justify-content: space-between; align-items: center; }
+.card-header, .event-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-header { justify-content: space-between; }
 .event-data-json {
   background: #f5f7fa;
   border-radius: 4px;

@@ -3,22 +3,26 @@
     <el-card class="header-card">
       <div>
         <h2>{{ $t('客户旅程大屏') }}</h2>
-        <p class="subtitle">
-          9 阶段实时监控 · 转化漏斗可视化 · 沉睡客户自动检测
+        <p
+          v-if="overview"
+          class="subtitle"
+        >
+          {{ $t('customerJourneyPage.stageCount', { count: stageList.length }) }}
         </p>
       </div>
       <div class="header-actions">
         <el-tag
+          v-if="overview"
           size="large"
           type="info"
           effect="plain"
         >
-          最后更新: {{ lastUpdate }}
+          {{ $t('customerJourneyPage.generatedAt', { time: fmtTime(overview.generated_at) }) }}
         </el-tag>
         <el-switch
           v-model="autoRefresh"
-          active-text="自动刷新"
-          inactive-text="手动"
+          :active-text="$t('customerJourneyPage.auto')"
+          :inactive-text="$t('手动')"
           @change="toggleAutoRefresh"
         />
         <el-button
@@ -33,7 +37,15 @@
     </el-card>
 
     <el-alert
-      v-if="overview && !overview.total_customers"
+      v-if="overviewFailed"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="mb-4"
+      :title="overview ? $t('customerJourneyPage.overviewStale') : $t('customerJourneyPage.overviewError')"
+    />
+    <el-alert
+      v-else-if="overview?.total_customers === 0"
       type="info"
       :closable="false"
       show-icon
@@ -43,6 +55,7 @@
     />
 
     <el-row
+      v-if="overview"
       :gutter="20"
       class="stat-row"
     >
@@ -56,7 +69,7 @@
               {{ $t('客户总数') }}
             </div>
             <div class="stat-value">
-              {{ overview?.total_customers || 0 }}
+              {{ overview.total_customers }}
             </div>
           </div>
         </el-card>
@@ -108,8 +121,10 @@
       </el-col>
     </el-row>
 
-    
-    <el-card class="funnel-card">
+    <el-card
+      v-if="overview"
+      class="funnel-card"
+    >
       <template #header>
         <div class="card-header">
           <span>
@@ -140,10 +155,10 @@
               {{ stage.label }}
             </div>
             <div class="funnel-stage-count">
-              {{ stage.count }} 人
+              {{ $t('customerJourneyPage.customers', { count: stage.count }) }}
             </div>
             <div class="funnel-stage-rate">
-              {{ stage.rate.toFixed(1) }}% · 平均停留 {{ stage.avg_stay_hours.toFixed(0) }}h
+              {{ stage.rate.toFixed(1) }}% · {{ $t('customerJourneyPage.averageStay') }} {{ stage.avg_stay_hours.toFixed(0) }}h
             </div>
           </div>
           <div
@@ -156,42 +171,48 @@
       </div>
     </el-card>
 
-    
     <el-row
       :gutter="20"
       class="detail-row"
     >
-      <el-col :span="12">
+      <el-col :span="overview ? 12 : 24">
         <el-card class="detail-card">
           <template #header>
             <div class="card-header">
-              <span>阶段配置</span>
+              <span>{{ $t('customerJourneyPage.configuration') }}</span>
             </div>
           </template>
+          <el-alert
+            v-if="configFailed"
+            type="warning"
+            :closable="false"
+            :title="stagesMeta ? $t('customerJourneyPage.configStale') : $t('customerJourneyPage.configError')"
+          />
           <el-table
+            v-if="stagesMeta"
             :data="stagesMeta"
             stripe
             max-height="400"
           >
             <el-table-column
               prop="label"
-              label="阶段"
+              :label="$t('customerJourneyPage.stage')"
               width="100"
             />
             <el-table-column
               prop="description"
-              label="说明"
+              :label="$t('customerJourneyPage.description')"
               min-width="160"
               show-overflow-tooltip
             />
             <el-table-column
               prop="default_followup"
-              label="默认跟进"
+              :label="$t('customerJourneyPage.followUp')"
               width="120"
             />
             <el-table-column
               prop="owner_role"
-              label="负责角色"
+              :label="$t('customerJourneyPage.owner')"
               width="100"
               align="center"
             >
@@ -205,7 +226,7 @@
               </template>
             </el-table-column>
             <el-table-column
-              label="AI 接管"
+              :label="$t('customerJourneyPage.aiHandling')"
               width="80"
               align="center"
             >
@@ -215,14 +236,14 @@
                   type="success"
                   size="small"
                 >
-                  允许
+                  {{ $t('customerJourneyPage.allowed') }}
                 </el-tag>
                 <el-tag
                   v-else
                   type="info"
                   size="small"
                 >
-                  仅人工
+                  {{ $t('customerJourneyPage.manualOnly') }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -230,32 +251,35 @@
         </el-card>
       </el-col>
 
-      <el-col :span="12">
+      <el-col
+        v-if="overview"
+        :span="12"
+      >
         <el-card class="detail-card">
           <template #header>
             <div class="card-header">
-              <span>阶段客户分布</span>
+              <span>{{ $t('customerJourneyPage.distribution') }}</span>
             </div>
           </template>
           <div v-loading="loading">
             <el-table
-              :data="overview?.stages || []"
+              :data="stageList"
               stripe
               max-height="400"
             >
               <el-table-column
                 prop="label"
-                label="阶段"
+                :label="$t('customerJourneyPage.stage')"
                 min-width="120"
               />
               <el-table-column
                 prop="count"
-                label="客户数"
+                :label="$t('customerJourneyPage.customerCount')"
                 width="100"
                 align="center"
               />
               <el-table-column
-                label="占比"
+                :label="$t('customerJourneyPage.share')"
                 width="200"
               >
                 <template #default="{ row }">
@@ -267,7 +291,7 @@
                 </template>
               </el-table-column>
               <el-table-column
-                label="平均停留"
+                :label="$t('customerJourneyPage.averageStay')"
                 width="120"
                 align="center"
               >
@@ -281,67 +305,54 @@
       </el-col>
     </el-row>
 
-    
-    <el-card class="events-card">
-      <template #header>
-        <div class="card-header">
-          <span>
-            <el-icon style="color: #10B981"><Bell /></el-icon>
-            实时旅程事件流
-          </span>
-          <span class="card-tip">最近 20 条阶段迁移记录</span>
-        </div>
-      </template>
-      <el-timeline>
-        <el-timeline-item
-          v-for="(event, idx) in recentEvents"
-          :key="idx"
-          :type="event.type === 'stage_transition' ? 'primary' : 'warning'"
-          :timestamp="formatTime(event.timestamp)"
-          placement="top"
-        >
-          <el-card shadow="never">
-            <div class="event-item">
-              <span class="event-customer">
-                <EntityLabel
-                  entity="customer"
-                  :value="event.customer_id"
-                />
-              </span>
-              <span class="event-arrow">
-                <el-tag size="small">{{ event.from_stage }}</el-tag>
-                <el-icon><Right /></el-icon>
-                <el-tag
-                  size="small"
-                  type="success"
-                >{{ event.to_stage }}</el-tag>
-              </span>
-              <span class="event-reason">{{ event.reason || '无原因' }}</span>
-              <span class="event-source">来源: {{ getSourceLabel(event.source || 'manual') }}</span>
-            </div>
-          </el-card>
-        </el-timeline-item>
-        <el-empty
-          v-if="recentEvents.length === 0"
-          description="暂无事件"
-        />
-      </el-timeline>
+    <el-card
+      v-if="overview"
+      class="events-card"
+    >
+      <div class="card-header">
+        <strong>{{ $t('customerJourneyPage.transitions', { count: overview.total_events }) }}</strong>
+        <span class="card-tip">{{ $t('customerJourneyPage.retention') }}</span>
+      </div>
     </el-card>
 
     <el-dialog
       v-model="stageDialog"
-      :title="`${selectedStageLabel} · 客户明细`"
-      width="600px"
+      :title="$t('customerJourneyPage.details', { stage: selectedStage?.label })"
+      width="min(600px, 94vw)"
+      @close="invalidateDetails"
     >
+      <p>
+        {{ $t('customerJourneyPage.scope') }}
+        <span v-if="selectedStage?.stage === 'stranger'">{{ $t('customerJourneyPage.strangerScope') }}</span>
+      </p>
+      <p
+        v-if="stageLoading"
+        role="status"
+      >
+        {{ $t('customerJourneyPage.loading') }}
+      </p>
+      <div
+        v-else-if="stageFailed"
+        role="alert"
+      >
+        {{ $t('customerJourneyPage.detailsError') }}
+        <el-button
+          link
+          type="primary"
+          @click="selectStage(selectedStage)"
+        >
+          {{ $t('重试') }}
+        </el-button>
+      </div>
       <el-table
-        v-loading="stageLoading"
+        v-else
         :data="stageCustomers"
         stripe
         max-height="420"
-        empty-text="该阶段暂无客户"
+        :empty-text="$t('customerJourneyPage.empty')"
       >
         <el-table-column
-          label="客户"
+          :label="$t('客户')"
         >
           <template #default="{ row }">
             <EntityLabel
@@ -362,20 +373,21 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   Refresh, User, CircleCheck, Sunny, Moon,
-  DataLine, Bell, Right
+  DataLine
 } from '@element-plus/icons-vue'
 import {
   getJourneyOverview, listJourneyStages, listByStage
 } from '@/api/customerJourney.js'
-import { getRoleLabel, getRoleTagType } from '@/constants/role';
+import { getRoleLabel, getRoleTagType } from '@/constants/role'
+import { fmtTime } from '@/utils/time'
 import EntityLabel from '@/components/EntityLabel.vue'
 
 const loading = ref(false)
 const autoRefresh = ref(false)
-const lastUpdate = ref('-')
 const overview = ref(null)
-const stagesMeta = ref([])
-const recentEvents = ref([])
+const overviewFailed = ref(false)
+const stagesMeta = ref(null)
+const configFailed = ref(false)
 let refreshTimer = null
 
 const stageList = computed(() => overview.value?.stages || [])
@@ -416,46 +428,74 @@ const getFunnelStyle = (idx) => {
   }
 }
 
-const formatTime = (val) => {
-  if (!val) return '-'
-  const d = new Date(val)
-  if (isNaN(d.getTime())) return '-'
-  return d.toLocaleString('zh-CN', { hour12: false })
-}
-
 const stageDialog = ref(false)
 const stageLoading = ref(false)
+const stageFailed = ref(false)
 const stageCustomers = ref([])
-const selectedStageLabel = ref('')
+const selectedStage = ref(null)
+let detailsRequest = 0
+
+const invalidateDetails = () => {
+  detailsRequest++
+}
+
 const selectStage = async (stage) => {
-  selectedStageLabel.value = stage.label
+  const request = ++detailsRequest
+  selectedStage.value = stage
   stageDialog.value = true
   stageLoading.value = true
+  stageFailed.value = false
   stageCustomers.value = []
   try {
-    const res = await listByStage(stage.stage)
-    const ids = (res && res.customer_ids) || []
-    stageCustomers.value = ids.map((id) => ({ customer_id: id }))
-  } catch (e) {
-    ElMessage.error('加载阶段客户失败：' + (e && e.message ? e.message : ''))
+    const result = await listByStage(stage.stage)
+    if (request !== detailsRequest) return
+    const ids = result?.customer_ids
+    if (result?.stage !== stage.stage || !Array.isArray(ids) || ids.length !== result.count ||
+      !ids.every(id => typeof id === 'string' && id.trim())) {
+      stageFailed.value = true
+      return
+    }
+    stageCustomers.value = ids.map(customer_id => ({ customer_id }))
+  } catch {
+    if (request === detailsRequest) stageFailed.value = true
   } finally {
-    stageLoading.value = false
+    if (request === detailsRequest) stageLoading.value = false
+  }
+}
+
+const validCount = value => Number.isSafeInteger(value) && value >= 0
+const validStage = stage => typeof stage?.stage === 'string' && stage.stage.trim() &&
+  typeof stage.label === 'string' && stage.label.trim()
+
+const refreshOverview = async () => {
+  try {
+    const result = await getJourneyOverview()
+    overviewFailed.value = !validCount(result?.total_customers) || !validCount(result.total_events) ||
+      !Array.isArray(result.stages) || !result.stages.length || !result.stages.every(stage =>
+        validStage(stage) && validCount(stage.count) && Number.isFinite(stage.avg_stay_hours) &&
+        Number.isFinite(stage.rate) && stage.rate >= 0 && stage.rate <= 100)
+    if (!overviewFailed.value) overview.value = result
+  } catch {
+    overviewFailed.value = true
+  }
+}
+
+const refreshConfiguration = async () => {
+  try {
+    const result = await listJourneyStages()
+    const stages = Array.isArray(result) ? result : result?.list
+    configFailed.value = !Array.isArray(stages) || !stages.every(validStage)
+    if (!configFailed.value) stagesMeta.value = stages
+  } catch {
+    configFailed.value = true
   }
 }
 
 const loadOverview = async () => {
+  if (loading.value) return
   loading.value = true
   try {
-    const [overviewRes, stagesRes] = await Promise.all([
-      getJourneyOverview(),
-      listJourneyStages()
-    ])
-    overview.value = overviewRes
-    const stagesData = stagesRes || []
-    stagesMeta.value = Array.isArray(stagesData) ? stagesData : stagesData.list || []
-    lastUpdate.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-  } catch (e) {
-    ElMessage.error('加载总览失败：' + (e?.message || ''))
+    await Promise.all([refreshOverview(), refreshConfiguration()])
   } finally {
     loading.value = false
   }
@@ -481,6 +521,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  invalidateDetails()
   if (refreshTimer) {
     clearInterval(refreshTimer)
     refreshTimer = null
@@ -492,10 +533,10 @@ onUnmounted(() => {
 .journey-dashboard { padding: 20px; }
 .header-card {
   margin-bottom: 20px;
-  :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; }
+  :deep(.el-card__body) { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
   h2 { margin: 0 0 8px 0; }
   .subtitle { color: #909399; margin: 0; }
-  .header-actions { display: flex; align-items: center; gap: 15px; }
+  .header-actions { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
 }
 .stat-row { margin-bottom: 20px; }
 .stat-card {
@@ -569,14 +610,4 @@ onUnmounted(() => {
 .detail-row { margin-bottom: 20px; }
 .detail-card { height: 100%; }
 .events-card { margin-bottom: 20px; }
-.event-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  .event-customer { font-weight: 600; }
-  .event-arrow { display: flex; align-items: center; gap: 4px; color: #909399; }
-  .event-reason { color: #606266; font-size: 13px; }
-  .event-source { color: #909399; font-size: 12px; }
-}
 </style>
