@@ -991,7 +991,7 @@ const loadAssetBundles = async () => {
 
 const loadModelOptions = async () => {
   try {
-    const res = await LlmRoutingApi.getModelList()
+    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
     const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.list) ? res.list : (Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])))
     const seen = new Set()
     modelOptions.value = list

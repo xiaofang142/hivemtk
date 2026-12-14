@@ -30,7 +30,7 @@ import { LlmRoutingApi } from '@/api/llmRouting'
 
 const SelectStub = {
   props: {
-    modelValue: [String, Number],
+    modelValue: [String, Number, Array],
     placeholder: String,
     filterable: Boolean,
     defaultFirstOption: Boolean
@@ -84,10 +84,10 @@ async function save() {
 beforeEach(() => {
   vi.clearAllMocks()
   api.findAgentByCode.mockResolvedValue(null)
-  LlmRoutingApi.getModelList.mockResolvedValue({ list: [
+  LlmRoutingApi.getModelList.mockImplementation(async params => params?.purpose === 'agent' ? [
     { model: 'enabled-model', display_name: 'Enabled model', enabled: true },
     { model: 'disabled-model', display_name: 'Disabled model', enabled: false }
-  ] })
+  ] : [])
   api.createAgent.mockImplementation(async (data) => { api.getAgent.mockResolvedValue({ ...data, id: 7 }); return { id: 7 } })
   api.updateAgent.mockImplementation(async (id, data) => { api.getAgent.mockResolvedValue({ ...data, id: Number(id) }); return { id: Number(id) } })
   vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
