@@ -7,7 +7,7 @@
           <div class="header-actions">
             <el-button
               v-if="single"
-              @click="router.go(-1)"
+              @click="router.push('/douyinCard')"
             >
               {{ $t('返回') }}
             </el-button>
@@ -15,6 +15,7 @@
               <el-date-picker
                 v-model="dateRange"
                 type="daterange"
+                value-format="YYYY-MM-DD"
                 :range-separator="$t('douyinStats.separator')"
                 :start-placeholder="$t('douyinStats.from')"
                 :end-placeholder="$t('douyinStats.to')"
@@ -116,17 +117,14 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import i18n from '@/i18n'
 import { getDouyinCard, getDouyinCardOverallStats, getDouyinCardStats } from '@/api/douyinCard'
-import { safeDispose, safeInit } from '@/utils/echarts'
+import { calendarDay, cardDateRange, useCardViewTrend } from '@/composables/useCardStatistics'
 
 const props = defineProps({ cardId: { type: String, default: null } })
 const router = useRouter()
 const { t } = i18n.global
 const single = computed(() => props.cardId !== null)
 const validId = computed(() => !single.value || (/^[1-9]\d{0,9}$/.test(props.cardId) && isCardId(Number(props.cardId))))
-const today = new Date()
-const firstDay = new Date(today)
-firstDay.setDate(today.getDate() - 6)
-const dateRange = ref([firstDay, today])
+const dateRange = ref(cardDateRange(6))
 const groupBy = ref('day')
 const statistics = shallowRef(null)
 const card = shallowRef(null)
@@ -134,8 +132,7 @@ const cardFailed = ref(false)
 const failed = ref(false)
 const loading = ref(false)
 const cardLoading = ref(false)
-const trendContainer = ref(null)
-let chart = null
+const trendContainer = useCardViewTrend(statistics)
 let cardVersion = 0
 let statsVersion = 0
 
@@ -149,10 +146,6 @@ const metrics = computed(() => {
     { label: t('总浏览量'), value: stats.totalViews }
   ]
 })
-
-function localDate(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
 
 function isCount(value) {
   return Number.isSafeInteger(value) && value >= 0
@@ -187,8 +180,8 @@ async function loadStats() {
   try {
     const params = { groupBy: groupBy.value }
     if (dateRange.value?.length === 2) {
-      params.startDate = localDate(dateRange.value[0])
-      params.endDate = localDate(dateRange.value[1])
+      params.startDate = calendarDay(dateRange.value[0])
+      params.endDate = calendarDay(dateRange.value[1])
     }
     const result = id ? await getDouyinCardStats(id, params) : await getDouyinCardOverallStats(params)
     if (version === statsVersion) statistics.value = normalizeStats(result, id)
@@ -232,26 +225,9 @@ watch(() => props.cardId, () => {
   refresh()
 }, { immediate: true })
 
-watch([trendContainer, statistics, i18n.global.locale], () => {
-  const points = statistics.value?.dailyStats
-  if (!trendContainer.value || !points?.length) {
-    safeDispose(chart)
-    chart = null
-    return
-  }
-  chart ??= safeInit(trendContainer.value)
-  chart?.setOption({
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: points.map(point => point.date) },
-    yAxis: { type: 'value', minInterval: 1 },
-    series: [{ name: t('浏览量'), type: 'line', data: points.map(point => point.view), smooth: true }]
-  }, true)
-}, { flush: 'post' })
-
 onBeforeUnmount(() => {
   cardVersion++
   statsVersion++
-  safeDispose(chart)
 })
 </script>
 

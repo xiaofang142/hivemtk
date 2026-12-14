@@ -40,7 +40,8 @@
             </el-select>
             <el-button
               type="primary"
-              @click="fetchStats"
+              :loading="loading"
+              @click="refreshData"
             >
               {{ $t('刷新') }}
             </el-button>
@@ -50,26 +51,16 @@
 
       
       <el-alert
-        v-if="cardLoadFailed"
+        v-if="errorKey"
         class="stats-alert"
         type="warning"
         show-icon
         :closable="false"
-        title="这张卡片读不到了"
-        description="卡片已被删除，或链接里的 id 不属于当前账号。下方信息栏因此整块隐藏，统计里的 0 与空图是「没读到」，不是「真的没有」。"
-      />
-      <el-alert
-        v-else-if="statsLoadFailed"
-        class="stats-alert"
-        type="error"
-        show-icon
-        :closable="false"
-        title="统计数据读取失败"
-        description="卡片本身还在，但这一轮的统计没读到。下方的 0 与空图是「没读到」，不是「真的没有」——请点「刷新」重试。"
+        :title="$t(errorKey)"
       />
 
       <div
-        v-if="cardInfo"
+        v-if="cardInfo.id"
         class="card-info"
       >
         <el-descriptions
@@ -91,10 +82,10 @@
             {{ fmtTime(cardInfo.created_at) }}
           </el-descriptions-item>
           <el-descriptions-item label="总浏览量">
-            {{ cardInfo.view_count || 0 }}
+            {{ cardInfo.view_count ?? '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="总点击量">
-            {{ cardInfo.click_count || 0 }}
+            {{ cardInfo.click_count ?? '—' }}
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -225,11 +216,6 @@
                 {{ formatPercent(scope.row.click_rate) }}
               </template>
             </el-table-column>
-            <el-table-column
-              prop="unique_visitors"
-              label="独立访客"
-              width="100"
-            />
           </el-table>
           
           
@@ -251,34 +237,14 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { ref, reactive, watch, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import { useCardStatistics } from '@/composables/useCardStatistics'
 import { safeInit, safeDispose } from '@/utils/echarts'
 import { getXianyuCard, getXianyuCardStats } from '@/api/xianyuCard'
 import { fmtTime } from '@/utils/time'
 
 const router = useRouter()
-const route = useRoute()
-const loading = ref(false)
-
-const cardId = ref(route.params.id);
-
-const cardLoadFailed = ref(false)
-const statsLoadFailed = ref(false)
-let latestRequest = 0
-
-const shanghaiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
-const localDate = new Intl.DateTimeFormat('sv-SE')
-const defaultRange = () => {
-  const today = shanghaiDate.format(new Date())
-  const start = new Date(`${today}T00:00:00Z`)
-  start.setUTCDate(start.getUTCDate() - 30)
-  return [start.toISOString().slice(0, 10), today]
-}
-const dateRange = ref(defaultRange())
-const groupBy = ref('day')
-
-const cardInfo = ref(null);
 
 const statsData = ref({})
 
@@ -303,6 +269,7 @@ const viewsChart = ref(null)
 const clicksChart = ref(null)
 
 const formatNumber = (num) => {
+  if (num == null) return '—'
   if (!num) return '0'
   if (num >= 10000) {
     return (num / 10000).toFixed(1) + '万'
@@ -311,6 +278,7 @@ const formatNumber = (num) => {
 };
 
 const formatPercent = (rate) => {
+  if (rate == null) return '—'
   if (!rate) return '0%'
   return (rate * 100).toFixed(2) + '%'
 };
@@ -318,13 +286,13 @@ const formatPercent = (rate) => {
 const toBusinessDate = value => value?.slice(0, 10) || ''
 
 const goBack = () => {
-  router.back()
+  router.push('/xianyuCard')
 };
 
 const initCharts = () => {
   if (!viewsChart.value || !clicksChart.value)
     return;
-  viewsChartInstance = safeInit(viewsChart.value);
+  viewsChartInstance ??= safeInit(viewsChart.value)
   const viewsOption = {
     tooltip: {
       trigger: 'axis'
@@ -349,9 +317,9 @@ const initCharts = () => {
       }
     }]
   }
-  viewsChartInstance.setOption(viewsOption)
+  viewsChartInstance?.setOption(viewsOption)
 
-  clicksChartInstance = safeInit(clicksChart.value);
+  clicksChartInstance ??= safeInit(clicksChart.value)
   const clicksOption = {
     tooltip: {
       trigger: 'axis'
@@ -376,18 +344,24 @@ const initCharts = () => {
       }
     }]
   }
-  clicksChartInstance.setOption(clicksOption)
+  clicksChartInstance?.setOption(clicksOption)
 };
 
-const fetchCardInfo = async () => {
-  try {
-    const res = await getXianyuCard(cardId.value)
-    cardInfo.value = res || null
-    cardLoadFailed.value = !res?.id
-  } catch {
-    cardLoadFailed.value = true
+const { cardInfo, statistics, dateRange, groupBy, errorKey, loading, fetchStats, refreshData } = useCardStatistics({
+  daysBack: 30,
+  readCard: getXianyuCard,
+  resetPage: () => { pagination.page = 1 },
+  async readStatistics(id, filters) {
+    const result = await getXianyuCardStats(id, {
+      ...filters,
+      page: pagination.page,
+      page_size: pagination.page_size
+    })
+    if (!result?.stats || !result.chart || !Array.isArray(result.chart.dates ?? []) ||
+      !Array.isArray(result.details?.list ?? [])) throw new Error('Invalid Xianyu statistics')
+    return result
   }
-};
+})
 
 const showStats = (result) => {
   statsData.value = result?.stats || {}
@@ -399,30 +373,7 @@ const showStats = (result) => {
   initCharts()
 }
 
-const fetchStats = async () => {
-  const request = ++latestRequest
-  loading.value = true
-  if (dateRange.value?.length !== 2) dateRange.value = defaultRange()
-  const [start, end] = dateRange.value.map(date => date instanceof Date ? localDate.format(date) : date)
-  try {
-    const result = await getXianyuCardStats(cardId.value, {
-      start_date: start,
-      end_date: end,
-      group_by: groupBy.value,
-      page: pagination.page,
-      page_size: pagination.page_size
-    })
-    if (request !== latestRequest) return
-    statsLoadFailed.value = !result
-    showStats(result)
-  } catch {
-    if (request !== latestRequest) return
-    statsLoadFailed.value = true
-    showStats(null)
-  } finally {
-    if (request === latestRequest) loading.value = false
-  }
-};
+watch(statistics, showStats, { flush: 'post' })
 
 const resetPageAndFetch = () => {
   pagination.page = 1
@@ -439,26 +390,9 @@ const handleCurrentChange = (page) => {
   fetchStats()
 };
 
-const handleResize = () => {
-  if (viewsChartInstance) {
-    viewsChartInstance.resize()
-  }
-  if (clicksChartInstance) {
-    clicksChartInstance.resize()
-  }
-};
-
-onMounted(() => {
-  fetchCardInfo()
-  fetchStats()
-  window.addEventListener('resize', handleResize);
-})
-
-onUnmounted(() => {
-  latestRequest++
+onBeforeUnmount(() => {
   safeDispose(viewsChartInstance)
   safeDispose(clicksChartInstance)
-  window.removeEventListener('resize', handleResize);
 })
 </script>
 
