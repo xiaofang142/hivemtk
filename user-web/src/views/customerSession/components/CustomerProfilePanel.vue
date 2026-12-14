@@ -18,7 +18,7 @@
       <div class="profile-section">
         <div class="profile-row">
           <span class="label">客户ID</span>
-          <span class="value">{{ currentSession.customerId || currentSession.sessionId }}</span>
+          <span class="value">{{ currentSession.customerId || '—' }}</span>
         </div>
         <div class="profile-row">
           <span class="label">渠道</span>
