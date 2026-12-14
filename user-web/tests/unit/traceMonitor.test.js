@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import ElementPlus from 'element-plus'
@@ -6,7 +6,7 @@ import { createPinia } from 'pinia'
 import { settle } from './settle-helper'
 import zh from '../../src/i18n/locales/zh.json'
 
-const api = vi.hoisted(() => ({ traceTree: vi.fn(), health: vi.fn() }))
+const api = vi.hoisted(() => ({ traceTree: vi.fn(), traces: vi.fn(), health: vi.fn(), anomalies: vi.fn() }))
 vi.mock('@/api/monitor', () => ({ MonitorApi: api }))
 vi.mock('@/api/channelCatalog.js', () => ({
   default: { catalog: vi.fn().mockResolvedValue({ channels: [], accounts: [] }) }
@@ -102,6 +102,127 @@ describe('链路明细真实渲染', () => {
     const card = wrapper.find('.span-card')
     expect(card.find('.el-tag').text()).toBe('失败')
     expect(card.find('.el-tag').classes()).toContain('el-tag--warning')
+  })
+})
+
+describe('异常页签与链路明细的异步查询', () => {
+  let wrapper
+  const emptyGroups = { sync_gap: null, stuck_reachable: [], stuck_unreachable: null, unreachable: [], node_abnormal: null }
+  const oldTree = { trace_id: 'old', spans: [{ id: 1, node: 'ingest', error: '旧链路异常' }] }
+  const newTree = { trace_id: 'new', spans: [{ id: 1, node: 'delivered_ack' }] }
+
+  beforeEach(() => {
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
+    wrapper = mount(TraceMonitor, { global: { plugins: [createPinia(), ElementPlus, i18n] } })
+  })
+  afterEach(() => { wrapper.unmount(); vi.clearAllMocks() })
+
+  async function openAnomalies() {
+    await wrapper.get('#tab-anomalies').trigger('click')
+    await settle(wrapper)
+    return wrapper.get('#pane-anomalies')
+  }
+
+  async function queryTrace(traceId) {
+    await wrapper.get('.trace-query input[placeholder="trace_id"]').setValue(traceId)
+    await wrapper.get('.trace-query button').trigger('click')
+    await settle(wrapper)
+  }
+
+  it('异常慢请求期间切回仍显示加载且只查一次，返回后保留分组和记录', async () => {
+    const pending = Promise.withResolvers()
+    api.anomalies.mockReturnValueOnce(pending.promise)
+    expect(api.anomalies).not.toHaveBeenCalled()
+    const pane = await openAnomalies()
+    expect.soft(pane.text()).not.toContain('暂无异常')
+    await wrapper.get('#tab-trace').trigger('click')
+    await openAnomalies()
+    expect(api.anomalies).toHaveBeenCalledExactlyOnceWith()
+    expect(pane.get('[role="status"]').text()).toContain('加载')
+    pending.resolve({ ...emptyGroups, sync_gap: [{ conversation_id: 'gap-session', message_count: 3 }] })
+    await settle(wrapper)
+    expect(pane.find('[role="status"]').exists()).toBe(false)
+    expect(pane.findAll('.el-collapse-item')).toHaveLength(5)
+    expect(pane.text()).toContain('gap-session')
+    expect(pane.text()).not.toContain('暂无异常')
+  })
+
+  it('异常查询失败后可重试，只有成功返回全空分组才显示并缓存空态', async () => {
+    const retry = Promise.withResolvers()
+    api.anomalies.mockRejectedValueOnce(new Error('timeout')).mockReturnValueOnce(retry.promise)
+    const pane = await openAnomalies()
+    expect(pane.text()).not.toContain('暂无异常')
+    expect(pane.get('.el-alert').text()).toContain('加载失败')
+    await wrapper.get('#tab-trace').trigger('click')
+    await openAnomalies()
+    expect(api.anomalies).toHaveBeenCalledTimes(1)
+    expect(pane.get('.el-alert button').text()).toBe('重试')
+    await pane.get('.el-alert button').trigger('click')
+    await settle(wrapper)
+    expect(pane.find('.el-alert').exists()).toBe(false)
+    expect(pane.text()).toContain('加载')
+    expect(pane.text()).not.toContain('暂无异常')
+    retry.resolve(emptyGroups)
+    await settle(wrapper)
+    expect(pane.text()).toContain('暂无异常')
+    await wrapper.get('#tab-trace').trigger('click')
+    await openAnomalies()
+    expect(api.anomalies).toHaveBeenCalledTimes(2)
+  })
+
+  it('缺失异常分组响应时保留重试入口', async () => {
+    api.anomalies.mockResolvedValueOnce(null)
+    const pane = await openAnomalies()
+    expect(pane.text()).not.toContain('暂无异常')
+    expect(pane.text()).toContain('重试')
+  })
+
+  it('重新查询和失败时清除旧摘要与卡片，重试后同 ID 节点不沿用旧展开状态', async () => {
+    const pending = Promise.withResolvers()
+    api.traceTree.mockResolvedValueOnce(oldTree).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(newTree)
+    await queryTrace('old')
+    expect(wrapper.get('.span-head').attributes('aria-expanded')).toBe('true')
+    await queryTrace('new')
+    expect.soft(wrapper.find('.trace-summary').exists()).toBe(false)
+    pending.reject(new Error('查询超时'))
+    await settle(wrapper)
+    expect(wrapper.get('#pane-trace .el-alert').text()).toContain('查询超时')
+    expect.soft(wrapper.find('.span-card').exists()).toBe(false)
+    await queryTrace('new')
+    expect(wrapper.get('.trace-summary').text()).toContain('Trace: new')
+    expect(wrapper.get('.span-head').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('重置立即恢复查询提示，迟到的链路结果不能回填', async () => {
+    const pending = Promise.withResolvers()
+    api.traceTree.mockReturnValueOnce(pending.promise)
+    await queryTrace('old')
+    await wrapper.get('.trace-query button + button').trigger('click')
+    await settle(wrapper)
+    expect.soft(wrapper.get('#pane-trace').text()).toContain('输入 Trace ID')
+    pending.resolve(oldTree)
+    await settle(wrapper)
+    expect(wrapper.find('.span-card').exists()).toBe(false)
+    expect(wrapper.get('#pane-trace').text()).toContain('输入 Trace ID')
+  })
+
+  it('从列表打开另一条链路后，旧查询失败不能关闭新查询加载态或覆盖新结果', async () => {
+    const previous = Promise.withResolvers()
+    const current = Promise.withResolvers()
+    api.traceTree.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise)
+    api.traces.mockResolvedValueOnce([{ trace_id: 'new' }])
+    await queryTrace('old')
+    await wrapper.get('#tab-traces').trigger('click')
+    await settle(wrapper)
+    await wrapper.get('#pane-traces .el-table__body button').trigger('click')
+    expect(api.traceTree).toHaveBeenLastCalledWith({ trace_id: 'new' })
+    previous.reject(new Error('旧查询超时'))
+    await settle(wrapper)
+    expect.soft(wrapper.find('#pane-trace .el-skeleton').exists()).toBe(true)
+    current.resolve(newTree)
+    await settle(wrapper)
+    expect(wrapper.find('#pane-trace .el-alert').exists()).toBe(false)
+    expect(wrapper.get('.trace-summary').text()).toContain('Trace: new')
   })
 })
 
