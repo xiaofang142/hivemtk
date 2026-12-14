@@ -669,7 +669,6 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		return
 	}
 	rec = current
-	channel := WebhookChannel(rec.Platform)
 	now := time.Now()
 	isRetry := rec.Kind == model.DelayedKindSendRetry
 
@@ -691,33 +690,6 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		}
 	}
 
-	ctx = OutboundCorrelationToContext(ctx, rec.CorrelationID)
-	origin := OutboundOriginAI
-	if rec.Origin == string(OutboundOriginHuman) {
-		origin = OutboundOriginHuman
-	}
-	ctx = OutboundOriginToContext(ctx, origin)
-	ctx = OutboundSessionIDToContext(ctx, rec.SessionID)
-	sourceID, _ := rec.HubExtra["source_message_id"].(string)
-	hubMsg := &model.MessageHub{
-		TenantID:           rec.TenantID,
-		MsgID:              sourceID,
-		Platform:           rec.Platform,
-		AccountID:          rec.AccountID,
-		ConversationID:     rec.ConversationID,
-		SenderID:           rec.SenderID,
-		Direction:          "inbound",
-		MsgType:            "text",
-		IsGroup:            rec.IsGroup,
-		GroupID:            rec.GroupID,
-		Visibility:         rec.Visibility,
-		AudienceJSON:       append(model.JSONStrings{}, rec.AudienceJSON...),
-		VisibilityEvidence: cloneJSONMap(rec.VisibilityEvidence),
-		Extra:              cloneJSONMap(rec.HubExtra),
-		SentAt:             rec.CreatedAt,
-	}
-	p := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
-
 	var cards []model.RichCard
 	if rec.Cards != nil {
 		if raw, ok := rec.Cards["cards"]; ok {
@@ -729,7 +701,7 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		}
 	}
 
-	sent, sendErr := s.sendOutboundWithLease(DelayedReplayToContext(ctx), channel, rec.AccountID, p, rec.Content, hubMsg, cards, rec)
+	sent, sendErr := s.sendClaimedDelayedReply(ctx, rec, cards)
 
 	switch {
 	case sent || errors.Is(sendErr, errDelayedReplySuperseded):
@@ -759,6 +731,32 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		}
 		s.abandonReplay(ctx, rec, reason)
 	}
+}
+
+func (s *WebhookService) sendClaimedDelayedReply(ctx context.Context, rec *DelayedOutboundReply, cards []model.RichCard) (bool, error) {
+	ctx = OutboundCorrelationToContext(ctx, rec.CorrelationID)
+	ctx = OutboundOriginToContext(ctx, OutboundOrigin(rec.Origin))
+	ctx = OutboundSessionIDToContext(ctx, rec.SessionID)
+	sourceID, _ := rec.HubExtra["source_message_id"].(string)
+	source := &model.MessageHub{
+		TenantID:           rec.TenantID,
+		MsgID:              sourceID,
+		Platform:           rec.Platform,
+		AccountID:          rec.AccountID,
+		ConversationID:     rec.ConversationID,
+		SenderID:           rec.SenderID,
+		Direction:          "inbound",
+		MsgType:            model.MsgTypeText,
+		IsGroup:            rec.IsGroup,
+		GroupID:            rec.GroupID,
+		Visibility:         rec.Visibility,
+		AudienceJSON:       append(model.JSONStrings{}, rec.AudienceJSON...),
+		VisibilityEvidence: cloneJSONMap(rec.VisibilityEvidence),
+		Extra:              cloneJSONMap(rec.HubExtra),
+		SentAt:             rec.CreatedAt,
+	}
+	payload := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
+	return s.sendOutboundWithLease(DelayedReplayToContext(ctx), WebhookChannel(rec.Platform), rec.AccountID, payload, rec.Content, source, cards, rec)
 }
 
 // abandonReplay 把重放行收口为终态 failed，并给这条客户消息留最后一次补触发机会：

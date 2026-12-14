@@ -256,13 +256,12 @@ func TestRunAIGenerationReleasesAccountScopedLockWhenContextIsCanceled(t *testin
 // wechat 渠道入站事件必须能通过去重/钩子3 全链路并触发 AI（渠道连通性回归护栏）。
 func TestInboxIngress_WechatChannel_TriggersAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	_ = testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	_mc3 := cache.NewMemoryCache()
-	defer _mc3.Close()
-	ingress := NewInboxIngressService()
-	ingress.cache = _mc3
-	tr := &fakeAITrigger{}
-	ingress.SetAITrigger(tr)
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "wechat", "3", &model.WechatAccount{}, &model.ChannelRouteRule{})
+	account := &model.WechatAccount{ID: 3, TenantID: tenant.DefaultTenantID, AppID: "wx-inbound", Status: "active"}
+	if err := fixture.database.WithContext(fixture.ctx).Create(account).Error; err != nil {
+		t.Fatalf("创建微信入站账号失败，错误 %v", err)
+	}
+	tr := fixture.trigger
 
 	ev := &model.MessageEvent{
 		EventID:        "1000000000000009",
@@ -276,7 +275,7 @@ func TestInboxIngress_WechatChannel_TriggersAI(t *testing.T) {
 		Timestamp:      time.Now(),
 		Extra:          map[string]any{"account_id": "3"},
 	}
-	res, err := ingress.HandleIngressMessage(context.Background(), ev)
+	res, err := fixture.svc.HandleIngressMessage(fixture.ctx, ev)
 	if err != nil {
 		t.Fatalf("HandleIngressMessage error: %v", err)
 	}
@@ -289,6 +288,7 @@ func TestInboxIngress_WechatChannel_TriggersAI(t *testing.T) {
 	if tr.called != 1 {
 		t.Fatalf("期望 AI 触发 1 次，实际 %d", tr.called)
 	}
+	fixture.requireClaim(t, ev.EventID)
 	if tr.lastChannel != "wechat" || tr.lastAccount != "3" {
 		t.Errorf("触发参数不符: channel=%q account=%q", tr.lastChannel, tr.lastAccount)
 	}

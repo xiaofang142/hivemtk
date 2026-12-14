@@ -1,7 +1,3 @@
-// webhook_outbound_lease_recover_test.go D03 服务层回收语义：
-// 派发循环里的 recoverStuckDelayedOutbound 把 sending 悬挂行收敛为
-// superseded（会话已被回复，安全终态）或 unknown（外部结果未知，待人工核对），
-// 绝不自动重发。租约活跃的行不受影响。
 package service
 
 import (
@@ -10,103 +6,64 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 func TestRecoverStuckDelayedOutbound(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &DelayedOutboundReply{})
-	svc := NewWebhookService()
-	defer svc.Stop(context.Background())
+	db := delayedReplayTestDB(t)
+	svc := newOutboundParityService(t, db)
+	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	now := time.Now()
-	baseID := uint(900_000_000 + time.Now().UnixNano()%19_000_000)
+	seedLease := func(conversationID string, until time.Time) *DelayedOutboundReply {
+		t.Helper()
+		claimedAt := now.Add(-2 * time.Minute)
+		task := &DelayedOutboundReply{
+			TenantID: tenant.DefaultTenantID, Platform: "telegram", AccountID: "lease-account",
+			ConversationID: conversationID, CorrelationID: "reply-" + conversationID,
+			SenderID: "customer-" + conversationID, Content: "合成待核对回复",
+			CreatedAt: now.Add(-4 * time.Minute), SendAt: now.Add(-3 * time.Minute),
+			Status: model.DelayedStatusSending, Kind: model.DelayedKindQuietHours,
+			ClaimToken: "claim-" + conversationID, ClaimedAt: &claimedAt, LeaseUntil: &until,
+			HubExtra: model.JSONMap{"account_namespace": AccountNamespaceChannel, "quiet_hours_hold": true},
+		}
+		if err := db.WithContext(ctx).Create(task).Error; err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	expiredReplied := seedLease("conv-recover-replied", now.Add(-time.Minute))
+	expiredUnreplied := seedLease("conv-recover-open", now.Add(-time.Minute))
+	active := seedLease("conv-recover-active", now.Add(time.Minute))
+	seedDeliveredReplayAnswer(t, db, ctx, expiredReplied, expiredReplied.SenderID, now.Add(-30*time.Second))
 
-	// 会话已被回复的租约过期行 → 自动 superseded
-	const convReplied = "conv-recover-replied"
-	if err := db.Create(&model.MessageHub{
-		MsgID: "mh:in-rec-1", Platform: "telegram", Direction: "inbound",
-		MsgType: "text", SenderID: convReplied, Content: "在吗",
-		ConversationID: convReplied, SentAt: now.Add(-10 * time.Minute),
-	}).Error; err != nil {
-		t.Fatalf("seed inbound: %v", err)
-	}
-	if err := db.Create(&model.MessageHub{
-		MsgID: "mh:out-rec-1", Platform: "telegram", Direction: "outbound",
-		MsgType: "text", SenderID: "agent", ReceiverID: convReplied, Content: "人工已回复",
-		ConversationID: convReplied, SentAt: now.Add(-time.Minute),
-	}).Error; err != nil {
-		t.Fatalf("seed outbound: %v", err)
-	}
-	expiredReplied := &DelayedOutboundReply{
-		ID: baseID, Platform: "telegram", ConversationID: convReplied,
-		SenderID: convReplied, Content: "崩溃前的 AI 回复",
-		SendAt: now.Add(-time.Hour), Status: model.DelayedStatusSending,
-		ClaimToken: "tok-replied", Kind: model.DelayedKindQuietHours,
-	}
-	leasePast := now.Add(-time.Minute)
-	expiredReplied.LeaseUntil = &leasePast
-	if err := db.Create(expiredReplied).Error; err != nil {
-		t.Fatalf("seed expired replied: %v", err)
-	}
-
-	// 无人回复的租约过期行 → unknown（不自动重发）
-	expiredUnreplied := &DelayedOutboundReply{
-		ID: baseID + 1, Platform: "telegram", ConversationID: "conv-recover-open",
-		SenderID: "cust-open", Content: "结果未知的 AI 回复",
-		SendAt: now.Add(-time.Hour), Status: model.DelayedStatusSending,
-		ClaimToken: "tok-open", Kind: model.DelayedKindQuietHours,
-	}
-	expiredUnreplied.LeaseUntil = &leasePast
-	if err := db.Create(expiredUnreplied).Error; err != nil {
-		t.Fatalf("seed expired unreplied: %v", err)
-	}
-
-	// 无租约字段的历史悬挂行 → unknown（legacy_unknown）
 	legacy := &DelayedOutboundReply{
-		ID: baseID + 2, Platform: "telegram", ConversationID: "conv-recover-legacy",
+		TenantID: tenant.DefaultTenantID, Platform: "telegram", ConversationID: "conv-recover-legacy",
 		SenderID: "cust-legacy", Content: "历史遗留",
 		SendAt: now.Add(-2 * time.Hour), Status: model.DelayedStatusSending,
 		Kind: model.DelayedKindQuietHours,
 	}
-	if err := db.Create(legacy).Error; err != nil {
+	if err := db.WithContext(ctx).Create(legacy).Error; err != nil {
 		t.Fatalf("seed legacy: %v", err)
 	}
 
-	// 租约活跃的行 → 不回收
-	active := &DelayedOutboundReply{
-		ID: baseID + 3, Platform: "telegram", ConversationID: "conv-recover-active",
-		SenderID: "cust-active", Content: "正在投递",
-		SendAt: now.Add(-time.Minute), Status: model.DelayedStatusSending,
-		ClaimToken: "tok-active", Kind: model.DelayedKindQuietHours,
-	}
-	leaseFuture := now.Add(time.Minute)
-	active.LeaseUntil = &leaseFuture
-	if err := db.Create(active).Error; err != nil {
-		t.Fatalf("seed active: %v", err)
-	}
+	svc.recoverStuckDelayedOutbound(tenant.WithSystemScope(ctx), now)
 
-	svc.recoverStuckDelayedOutbound(context.Background(), now)
-
-	assertStatus := func(id uint, want string, label string) {
+	assertStatus := func(task *DelayedOutboundReply, want string) {
 		t.Helper()
-		var got DelayedOutboundReply
-		if err := db.First(&got, id).Error; err != nil {
-			t.Fatalf("%s: read back %d: %v", label, id, err)
+		got := readDelayed(t, db, task.ID)
+		if got.Status != want || got.SentAt != nil || got.Attempts != 0 || got.Content != task.Content {
+			t.Fatalf("%s 回收状态 %q，期望 %q，成功时间 %v，次数 %d", task.ConversationID, got.Status, want, got.SentAt, got.Attempts)
 		}
-		if got.Status != want {
-			t.Fatalf("%s: status = %q, want %q", label, got.Status, want)
+		if want == model.DelayedStatusSending {
+			if got.LeaseUntil == nil || !got.LeaseUntil.After(now) || got.ClaimToken != task.ClaimToken {
+				t.Fatal("活跃租约不得被回收")
+			}
+		} else if got.LastError == "" || got.LeaseUntil != nil {
+			t.Fatalf("%s 回收后应释放租约并记录原因", task.ConversationID)
 		}
 	}
-	assertStatus(expiredReplied.ID, model.DelayedStatusSuperseded, "会话已被回复的过期租约行应自动 superseded")
-	assertStatus(expiredUnreplied.ID, model.DelayedStatusUnknown, "结果未知的过期租约行应转 unknown")
-	assertStatus(legacy.ID, model.DelayedStatusUnknown, "legacy 悬挂行应转 unknown")
-	assertStatus(active.ID, model.DelayedStatusSending, "活跃租约行不得被回收")
-
-	// unknown 行保留原始内容与原因，人工可核对
-	var unk DelayedOutboundReply
-	if err := db.First(&unk, expiredUnreplied.ID).Error; err != nil {
-		t.Fatalf("read unknown: %v", err)
-	}
-	if unk.LastError == "" {
-		t.Error("unknown 行必须留下原因说明（为什么没有自动重发）")
-	}
+	assertStatus(expiredReplied, model.DelayedStatusSuperseded)
+	assertStatus(expiredUnreplied, model.DelayedStatusUnknown)
+	assertStatus(legacy, model.DelayedStatusUnknown)
+	assertStatus(active, model.DelayedStatusSending)
 }

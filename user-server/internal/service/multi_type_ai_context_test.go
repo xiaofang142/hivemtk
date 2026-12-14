@@ -1,24 +1,17 @@
 package service
 
 import (
-	"context"
 	"testing"
 	"time"
 
-	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
 )
 
 func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	svc := NewInboxIngressService()
-	memory := cache.NewMemoryCache()
-	t.Cleanup(func() { memory.Close() })
-	svc.cache = memory
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	fixture := newReplyIngressFixtureWithDB(t, testutil.NewTestDB, "douyin", "acc1", &model.ChannelRouteRule{})
+	svc, tr, db := fixture.svc, fixture.trigger, fixture.database.WithContext(fixture.ctx)
 
 	imgEv := &model.MessageEvent{
 		EventID:        "mt-ai-1",
@@ -32,7 +25,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	result, err := svc.HandleIngressMessage(context.Background(), imgEv)
+	result, err := svc.HandleIngressMessage(fixture.ctx, imgEv)
 	if err != nil || !result.Accepted || result.QueuedForAI {
 		t.Fatalf("图片应接收落库且不触发 AI: result=%+v error=%v", result, err)
 	}
@@ -55,13 +48,14 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	result, err = svc.HandleIngressMessage(context.Background(), txtEv)
+	result, err = svc.HandleIngressMessage(fixture.ctx, txtEv)
 	if err != nil || !result.Accepted || !result.QueuedForAI || tr.called != 1 {
 		t.Fatalf("文本消息仍须触发一次 AI: result=%+v calls=%d error=%v", result, tr.called, err)
 	}
 	if tr.lastContent != "在吗，看下这个" {
 		t.Fatalf("文本消息 content 必须逐字节不变: %q", tr.lastContent)
 	}
+	fixture.requireClaim(t, txtEv.EventID)
 
 	tr.called = 0
 	noURLEv := &model.MessageEvent{
@@ -75,7 +69,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 		Extra:          map[string]any{"account_id": "acc1"},
 		Timestamp:      time.Now(),
 	}
-	result, err = svc.HandleIngressMessage(context.Background(), noURLEv)
+	result, err = svc.HandleIngressMessage(fixture.ctx, noURLEv)
 	if err != nil || !result.Accepted || result.QueuedForAI || tr.called != 0 {
 		t.Fatalf("无媒体地址的占位消息不得触发 AI: result=%+v calls=%d error=%v", result, tr.called, err)
 	}
@@ -88,7 +82,7 @@ func TestInboundMediaMessagesPersistWithoutAI(t *testing.T) {
 	bridgePlaceholder.ConversationID = "conv-mt-bridge-placeholder"
 	bridgePlaceholder.SessionID = ""
 	bridgePlaceholder.Extra = map[string]any{"account_id": "acc1", "bridge": true}
-	result, err = svc.HandleIngressMessage(context.Background(), &bridgePlaceholder)
+	result, err = svc.HandleIngressMessage(fixture.ctx, &bridgePlaceholder)
 	if err != nil || !result.Accepted || result.QueuedForAI || tr.called != 0 {
 		t.Fatalf("桥接占位消息不得触发 AI: result=%+v calls=%d error=%v", result, tr.called, err)
 	}
