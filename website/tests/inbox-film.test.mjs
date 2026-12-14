@@ -31,7 +31,7 @@ test('home and FAQ show the inquiry and three localized agent controls before pl
         assert.equal(buttons.length, agents.length)
         agents.forEach((agent, index) => assert.ok(buttons[index].includes(agent), `${page} ${locale} ${agent}`))
         if (page === 'HomePage') {
-          assert.ok(html.match(/<h1\b.*?<\/h1>/s)?.[0].includes(headline), locale)
+          assert.ok(html.match(/<h2\b.*?<\/h2>/s)?.[0].includes(headline), locale)
           assert.ok(html.includes(`href="${CLOUD_URL}"`))
           assert.match(html, /00:00 \/ 00:15/)
           assert.equal(html.match(/aria-pressed="true"/g)?.length, 1)
