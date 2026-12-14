@@ -3,22 +3,36 @@
     <el-card class="card">
       <template #header>
         <div class="card-header">
-          <span>钉钉应用账号</span>
+          <span>{{ t('dingAppAudit.title') }}</span>
           <el-button
             type="primary"
             @click="openCreate"
           >
-            新增账号
+            {{ t('dingAppAudit.add') }}
           </el-button>
         </div>
       </template>
 
       <el-table
         v-loading="loading"
-        :data="tableData"
+        :data="visibleAccounts"
+        row-key="id"
         border
         stripe
       >
+        <template #empty>
+          <template v-if="listFailed">
+            {{ t('dingAppAudit.listFailed') }}
+            <el-button
+              link
+              type="primary"
+              @click="loadAccounts"
+            >
+              {{ t('common.refresh') }}
+            </el-button>
+          </template>
+          <span v-else-if="!loading">{{ t('common.noData') }}</span>
+        </template>
         <el-table-column
           prop="id"
           label="ID"
@@ -26,7 +40,7 @@
         />
         <el-table-column
           prop="account_name"
-          label="名称"
+          :label="t('dingAppAudit.name')"
           min-width="120"
         />
         <el-table-column
@@ -42,8 +56,8 @@
           show-overflow-tooltip
         />
         <el-table-column
-          label="启用收消息"
-          width="100"
+          :label="t('dingAppAudit.inbound')"
+          min-width="110"
           align="center"
         >
           <template #default="{ row }">
@@ -51,12 +65,12 @@
               :type="row.inbound_enabled ? 'success' : 'info'"
               size="small"
             >
-              {{ row.inbound_enabled ? '已启用' : '未启用' }}
+              {{ row.inbound_enabled ? t('dingAppAudit.enabled') : t('dingAppAudit.disabled') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
-          label="绑定AI"
+          :label="t('dingAppAudit.bind')"
           min-width="120"
           show-overflow-tooltip
         >
@@ -76,12 +90,12 @@
               type="info"
               size="small"
             >
-              未绑定
+              {{ t('dingAppAudit.unbound') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
-          label="操作"
+          :label="t('dingAppAudit.actions')"
           width="320"
           fixed="right"
         >
@@ -89,71 +103,84 @@
             <el-button
               link
               type="primary"
+              :disabled="deletingIds.has(row.id)"
               @click="openTest(row)"
             >
-              测试
+              {{ t('dingAppAudit.test') }}
             </el-button>
             <el-button
               link
               type="primary"
+              :disabled="deletingIds.has(row.id)"
               @click="openBind(row)"
             >
-              绑定AI
+              {{ t('dingAppAudit.bind') }}
             </el-button>
             <el-button
               link
               type="primary"
               @click="copyCallbackUrl(row)"
             >
-              复制回调URL
+              {{ t('dingAppAudit.copyUrl') }}
             </el-button>
             <el-button
               link
               type="primary"
+              :disabled="deletingIds.has(row.id)"
               @click="openEdit(row)"
             >
-              编辑
+              {{ t('dingAppAudit.edit') }}
             </el-button>
             <el-button
               link
               type="danger"
+              :loading="deletingIds.has(row.id)"
               @click="handleDelete(row)"
             >
-              删除
+              {{ t('dingAppAudit.delete') }}
             </el-button>
           </template>
         </el-table-column>
       </el-table>
 
       <el-pagination
-        v-if="total > pageSize"
+        v-if="accounts.length > pageSize"
         class="pager"
         background
         layout="total, prev, pager, next"
-        :total="total"
+        :total="accounts.length"
         :page-size="pageSize"
         :current-page="page"
-        @current-change="handlePage"
+        @update:current-page="changePage"
       />
     </el-card>
 
-    
     <el-dialog
       v-model="dialogVisible"
-      :title="dialogMode === 'edit' ? '编辑钉钉应用账号' : '新增钉钉应用账号'"
+      :title="editing ? t('dingAppAudit.editTitle') : t('dingAppAudit.addTitle')"
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
+      destroy-on-close
       width="680px"
+      @closed="resetDraft()"
     >
       <el-form
+        ref="accountForm"
         :model="form"
+        :rules="accountRules"
+        :validate-on-rule-change="false"
+        :disabled="saving"
         label-width="150px"
+        @submit.prevent="submit"
       >
         <el-form-item
-          label="名称"
+          :label="t('dingAppAudit.name')"
           prop="account_name"
         >
           <el-input
             v-model="form.account_name"
-            placeholder="账号名称"
+            :placeholder="t('dingAppAudit.namePlaceholder')"
           />
         </el-form-item>
         <el-form-item
@@ -162,7 +189,7 @@
         >
           <el-input
             v-model="form.app_key"
-            placeholder="钉钉应用 AppKey"
+            :placeholder="t('dingAppAudit.keyPlaceholder')"
           />
         </el-form-item>
         <el-form-item
@@ -172,7 +199,7 @@
           <el-input
             v-model="form.app_secret"
             type="text"
-            placeholder="钉钉应用 AppSecret"
+            :placeholder="editing ? t('dingAppAudit.keepOriginal') : t('dingAppAudit.secretPlaceholder')"
           />
         </el-form-item>
         <el-form-item
@@ -181,37 +208,37 @@
         >
           <el-input
             v-model="form.agent_id"
-            placeholder="应用 AgentId（可选）"
+            :placeholder="t('dingAppAudit.agentIdPlaceholder')"
           />
         </el-form-item>
 
         <el-divider content-position="left">
-          回调（接收客户消息 → 智能体自动回复）
+          {{ t('dingAppAudit.callback') }}
         </el-divider>
         <el-form-item
-          label="回调验证 Token"
+          :label="t('dingAppAudit.token')"
           prop="token"
         >
           <el-input
             v-model="form.token"
-            placeholder="事件订阅的「签名Token」"
+            :placeholder="editing ? t('dingAppAudit.keepOriginal') : t('dingAppAudit.tokenPlaceholder')"
           />
           <div class="form-hint">
-            在钉钉「事件订阅」中填写此 Token，用于 GET 验证回调地址。
+            {{ t('dingAppAudit.tokenHint') }}
           </div>
         </el-form-item>
         <el-form-item
-          label="数据加密 Key"
+          :label="t('dingAppAudit.aesKey')"
           prop="aes_key"
         >
           <el-input
             v-model="form.aes_key"
-            placeholder="回调数据加密密钥（可选；填写后消息体 AES 解密）"
+            :placeholder="editing ? t('dingAppAudit.keepOriginal') : t('dingAppAudit.aesPlaceholder')"
           />
         </el-form-item>
         <el-form-item
-          v-if="dialogMode === 'edit'"
-          label="回调 URL"
+          v-if="editing"
+          :label="t('dingAppAudit.callbackUrl')"
         >
           <el-input
             :model-value="callbackUrl(form.id)"
@@ -219,49 +246,51 @@
           >
             <template #append>
               <el-button @click="copyText(callbackUrl(form.id))">
-                复制
+                {{ t('dingAppAudit.copy') }}
               </el-button>
             </template>
           </el-input>
           <div class="form-hint">
-            将此 URL 配置到钉钉「事件订阅」的「请求地址」栏。
+            {{ t('dingAppAudit.urlHint') }}
           </div>
         </el-form-item>
-        <el-form-item label="启用收消息">
+        <el-form-item :label="t('dingAppAudit.inbound')">
           <el-switch v-model="form.inbound_enabled" />
-          <span class="form-hint-inline">开启后接收客户发给应用的消息</span>
+          <span class="form-hint-inline">{{ t('dingAppAudit.inboundHint') }}</span>
         </el-form-item>
-        <el-form-item label="绑定 AI 智能体">
+        <el-form-item :label="t('dingAppAudit.agent')">
           <EntitySelect
             v-model="form.ai_agent_id"
             entity="agent"
-            placeholder="请选择智能体（可选；留空降级默认引擎）"
+            :placeholder="t('dingAppAudit.agentPlaceholder')"
             style="width: 100%"
           />
           <div class="form-hint">
-            也可在列表点击「绑定AI」通过对话框选择。
+            {{ t('dingAppAudit.agentHint') }}
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
-          取消
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
+          {{ t('common.cancel') }}
         </el-button>
         <el-button
           type="primary"
           :loading="saving"
           @click="submit"
         >
-          保存
+          {{ t('common.save') }}
         </el-button>
       </template>
     </el-dialog>
 
-    
     <agent-binding-dialog
       v-model="bindVisible"
       channel-type="dingtalk"
-      :account-id="String(bindRow?.id)"
+      :account-id="String(bindRow?.id ?? '')"
       :account-label="bindRow?.account_name"
       :account-enabled="bindRow?.inbound_enabled !== false"
       @saved="onBindSaved"
@@ -270,7 +299,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AgentBindingDialog from '@/components/AgentBindingDialog.vue'
 import EntitySelect from '@/components/EntitySelect.vue'
@@ -286,26 +316,36 @@ import {
   testDingtalkApp
 } from '@/api/dingtalkApp'
 
+const { t } = useI18n()
 const loading = ref(false)
-const saving = ref(false)
-const tableData = ref([])
-const total = ref(0)
+const listFailed = ref(false)
+const accounts = ref([])
+const deletingIds = ref(new Set())
 const page = ref(1)
-const pageSize = ref(10)
+const pageSize = 10
+const visibleAccounts = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return accounts.value.slice(start, start + pageSize)
+})
+let listRequest = 0
+let editRequest = 0
 
 const dialogVisible = ref(false)
-const dialogMode = ref('create')
-const form = reactive({
-  id: null,
-  account_name: '',
-  app_key: '',
-  app_secret: '',
-  agent_id: '',
-  token: '',
-  aes_key: '',
-  inbound_enabled: false,
-  ai_agent_id: ''
+const saving = ref(false)
+const accountForm = ref(null)
+let originalDraft = accountDraft()
+const form = ref({ ...originalDraft })
+const editing = computed(() => form.value.id !== null)
+const requiredText = message => ({
+  required: true,
+  trigger: 'blur',
+  validator: (_rule, value, callback) => callback(value?.trim() ? undefined : new Error(message))
 })
+const accountRules = computed(() => ({
+  account_name: requiredText(t('dingAppAudit.nameRequired')),
+  app_key: requiredText(t('dingAppAudit.keyRequired')),
+  app_secret: editing.value ? [] : requiredText(t('dingAppAudit.secretRequired'))
+}))
 
 const bindVisible = ref(false)
 const bindRow = ref(null)
@@ -315,131 +355,154 @@ function callbackUrl(id) {
   return `${window.location.origin}/api/webhook/dingtalk/${id}`
 }
 
-async function loadData() {
+async function loadAccounts() {
+  const request = ++listRequest
   loading.value = true
+  listFailed.value = false
   try {
-    const res = await listDingtalkApp({ page: page.value, page_size: pageSize.value })
-    const arr = Array.isArray(res) ? res : (res.data || [])
-    tableData.value = arr
-    total.value = res && res.total != null ? res.total : arr.length
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('加载失败：' + (e.message || e))
+    const result = await listDingtalkApp()
+    if (request !== listRequest) return
+    if (!Array.isArray(result)) throw new TypeError(t('dingAppAudit.listFailed'))
+    accounts.value = result.map(({ id, account_name, app_key, agent_id, inbound_enabled, ai_agent_id }) => ({
+      id, account_name, app_key, agent_id, inbound_enabled, ai_agent_id
+    }))
+    page.value = Math.min(page.value, Math.max(1, Math.ceil(accounts.value.length / pageSize)))
+  } catch {
+    if (request !== listRequest) return
+    accounts.value = []
+    listFailed.value = true
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
-function resetForm() {
-  Object.assign(form, {
-    id: null,
-    account_name: '',
-    app_key: '',
-    app_secret: '',
-    agent_id: '',
-    token: '',
-    aes_key: '',
-    inbound_enabled: false,
-    ai_agent_id: ''
-  })
+function changePage(nextPage) {
+  editRequest++
+  page.value = nextPage
+}
+
+function accountDraft(detail = {}) {
+  return {
+    id: detail.id ?? null,
+    account_name: detail.account_name ?? '',
+    app_key: detail.app_key ?? '',
+    app_secret: detail.app_secret ?? '',
+    agent_id: detail.agent_id ?? '',
+    token: detail.token ?? '',
+    aes_key: detail.aes_key ?? '',
+    inbound_enabled: detail.inbound_enabled === true,
+    ai_agent_id: detail.ai_agent_id ?? ''
+  }
+}
+
+function resetDraft(detail) {
+  originalDraft = accountDraft(detail)
+  form.value = { ...originalDraft }
+  accountForm.value?.clearValidate()
 }
 
 function openCreate() {
-  dialogMode.value = 'create'
-  resetForm()
+  if (saving.value) return
+  editRequest++
+  resetDraft()
   dialogVisible.value = true
 }
 
-async function openEdit(row) {
-  dialogMode.value = 'edit'
-  resetForm()
+async function openEdit({ id }) {
+  if (saving.value) return
+  const request = ++editRequest
   try {
-    const detail = await getDingtalkApp(row.id)
-    Object.assign(form, {
-      id: detail.id,
-      account_name: detail.account_name || '',
-      app_key: detail.app_key || '',
-      app_secret: detail.app_secret || '',
-      agent_id: detail.agent_id || '',
-      token: detail.token || '',
-      aes_key: detail.aes_key || '',
-      inbound_enabled: !!detail.inbound_enabled,
-      ai_agent_id: detail.ai_agent_id || ''
-    })
+    const detail = await getDingtalkApp(id)
+    if (request !== editRequest) return
+    if (!id || detail?.id !== id) throw new Error(t('dingAppAudit.detailFailed'))
+    resetDraft(detail)
     dialogVisible.value = true
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('获取详情失败：' + (e.message || e))
+  } catch (error) {
+    if (request === editRequest && !isUserReportedError(error)) ElMessage.error(t('dingAppAudit.detailFailed'))
   }
 }
 
-async function submit() {
+function accountPayload(draft) {
   const payload = {
-    account_name: form.account_name || undefined,
-    app_key: form.app_key || undefined,
-    app_secret: form.app_secret || undefined,
-    agent_id: form.agent_id || undefined,
-    token: form.token || undefined,
-    aes_key: form.aes_key || undefined,
-    inbound_enabled: form.inbound_enabled,
-    ai_agent_id: form.ai_agent_id || undefined
+    account_name: draft.account_name.trim(),
+    app_key: draft.app_key.trim(),
+    agent_id: draft.agent_id.trim(),
+    inbound_enabled: draft.inbound_enabled,
+    ai_agent_id: String(draft.ai_agent_id ?? '').trim()
   }
+  for (const field of ['app_secret', 'token', 'aes_key']) {
+    const value = draft[field].trim()
+    if (value && draft[field] !== originalDraft[field]) payload[field] = value
+  }
+  return payload
+}
+
+async function submit() {
+  if (saving.value || !dialogVisible.value || !accountForm.value) return
   saving.value = true
   try {
-    if (dialogMode.value === 'edit') {
-      await updateDingtalkApp(form.id, payload)
+    if (!await accountForm.value.validate().catch(() => false)) return
+    const payload = accountPayload(form.value)
+    if (editing.value) {
+      await updateDingtalkApp(form.value.id, payload)
     } else {
       await createDingtalkApp(payload)
+      page.value = 1
     }
-    ElMessage.success('保存成功')
+    ElMessage.success(t('dingAppAudit.saveSuccess'))
     dialogVisible.value = false
-    loadData()
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('保存失败：' + (e.message || e))
+    loadAccounts()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('dingAppAudit.saveFailed'))
   } finally {
     saving.value = false
   }
 }
 
 async function handleDelete(row) {
+  if (deletingIds.value.has(row.id)) return
+  editRequest++
+  deletingIds.value.add(row.id)
   try {
-    await ElMessageBox.confirm(`确认删除账号「${row.account_name}」？`, '提示', { type: 'warning' })
-  } catch {
-    return
-  }
-  try {
+    await ElMessageBox.confirm(t('dingAppAudit.deleteConfirm', { name: row.account_name }), t('common.hint'), { type: 'warning' })
     await deleteDingtalkApp(row.id)
-    ElMessage.success('已删除')
-    loadData()
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('删除失败：' + (e.message || e))
+    ElMessage.success(t('common.deleteSuccess'))
+    await loadAccounts()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('dingAppAudit.deleteFailed'))
+  } finally {
+    deletingIds.value.delete(row.id)
   }
 }
 
 async function openTest(row) {
   try {
-    const res = await testDingtalkApp(row.id)
-    ElMessage.success('配置校验通过：' + (res?.ok ? 'AppKey/AppSecret/Token 齐全' : 'OK'))
-  } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.error('测试失败：' + (e.message || e))
+    const result = await testDingtalkApp(row.id)
+    if (result?.ok === true) ElMessage.success(t('dingAppAudit.testSuccess'))
+    else ElMessage.error(t('dingAppAudit.testFailed'))
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('dingAppAudit.testFailed'))
   }
 }
 
 function openBind(row) {
+  editRequest++
   bindRow.value = row
   bindVisible.value = true
 }
 
 function onBindSaved() {
-  ElMessage.success('AI 绑定已保存')
-  loadData()
+  ElMessage.success(t('dingAppAudit.bindSuccess'))
+  loadAccounts()
 }
 
 async function copyText(text) {
   if (!text) return
   const copied = await copyToClipboard(text)
   if (copied) {
-    ElMessage.success('已复制到剪贴板')
+    ElMessage.success(t('dingAppAudit.copySuccess'))
   } else {
-    ElMessage.error('复制失败，请手动复制')
+    ElMessage.error(t('dingAppAudit.copyFailed'))
   }
 }
 
@@ -447,12 +510,11 @@ function copyCallbackUrl(row) {
   copyText(callbackUrl(row.id))
 }
 
-function handlePage(p) {
-  page.value = p
-  loadData()
-}
-
-onMounted(loadData)
+onMounted(loadAccounts)
+onBeforeUnmount(() => {
+  listRequest++
+  editRequest++
+})
 </script>
 
 <style scoped>
