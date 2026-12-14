@@ -19,6 +19,23 @@
         border
         stripe
       >
+        <template #empty>
+          <span
+            v-if="listFailed"
+            role="alert"
+          >
+            {{ t('加载账号失败') }}
+            <el-button
+              type="primary"
+              link
+              :loading="loading"
+              @click="loadData"
+            >
+              {{ t('重试') }}
+            </el-button>
+          </span>
+          <span v-else>{{ loading ? '' : t('common.noData') }}</span>
+        </template>
         <el-table-column
           prop="id"
           label="ID"
@@ -302,6 +319,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AgentBindingDialog from '@/components/AgentBindingDialog.vue'
 import { copyToClipboard } from '@/utils/clipboard.js'
@@ -315,7 +333,9 @@ import {
   testSendWhatsappCloud
 } from '@/api/whatsappCloud'
 
+const { t } = useI18n()
 const loading = ref(false)
+const listFailed = ref(false)
 const saving = ref(false)
 const testing = ref(false)
 const tableData = ref([])
@@ -359,12 +379,17 @@ function callbackUrl(id, identifyCode) {
 async function loadData() {
   loading.value = true
   try {
-    const res = await listWhatsappCloud({ page: page.value, page_size: pageSize.value })
-    const arr = Array.isArray(res) ? res : (res.data || [])
-    tableData.value = arr
-    total.value = res && res.total != null ? res.total : arr.length
-  } catch (e) {
-    ElMessage.error('加载失败：' + (e.message || e))
+    const result = await listWhatsappCloud({ page: page.value, page_size: pageSize.value })
+    const accounts = Array.isArray(result) ? result : result?.data ?? result?.list
+    if (!Array.isArray(accounts)) throw new TypeError(t('加载账号失败'))
+    tableData.value = accounts
+    total.value = result.total ?? accounts.length
+    listFailed.value = false
+  } catch (error) {
+    tableData.value = []
+    total.value = 0
+    listFailed.value = true
+    if (!isUserReportedError(error)) ElMessage.error(t('加载账号失败'))
   } finally {
     loading.value = false
   }
