@@ -423,27 +423,29 @@ func (s *WebhookService) HandleSlackURLVerification(ctx context.Context, account
 	return env.Challenge, true, nil
 }
 
-// HandleWeComCSVerify 企业微信客服回调 URL 验证（GET）：
-// 验签通过后原样返回 echostr，否则返回空串。
 func (s *WebhookService) HandleWeComCSVerify(ctx context.Context, accountID string, query map[string]string) (string, error) {
 	acc := s.wecomCSAccount(ctx, accountID)
-	if acc == nil || acc.Token == "" {
-		return "", errors.New("wecomcs token 未配置")
+	if acc == nil || acc.Status != 1 || acc.CorpID == "" || !VerifyWeComCS(acc.Token, nil, query) {
+		return "", errors.New("invalid wecomcs challenge")
 	}
-	ts, nonce, sig, echo := "", "", "", ""
-	if query != nil {
-		ts, nonce, sig, echo = query["timestamp"], query["nonce"], query["msg_signature"], query["echostr"]
+	plain, err := wecombot.DecryptWithReceiveID(acc.AESKey, acc.CorpID, query["echostr"])
+	return string(plain), err
+}
+
+func decryptWeComCSNotice(account *model.WeComCSAccount, ciphertext string) (WeComCSCallbackEnvelope, error) {
+	if account == nil || account.Status != 1 || account.CorpID == "" || account.OpenKfID == "" || ciphertext == "" {
+		return WeComCSCallbackEnvelope{}, errors.New("invalid wecomcs account or envelope")
 	}
-	if sig == "" && query != nil {
-		sig = query["signature"]
+	plain, err := wecombot.DecryptWithReceiveID(account.AESKey, account.CorpID, ciphertext)
+	if err != nil {
+		return WeComCSCallbackEnvelope{}, errors.New("cannot decrypt wecomcs notice")
 	}
-	if echo == "" {
-		return "", errors.New("missing echostr")
+	notice := ParseWeComCSEnvelope(plain)
+	if notice.MsgType != "event" || notice.Event != "kf_msg_or_event" || notice.ToUserName != account.CorpID ||
+		notice.OpenKfID != account.OpenKfID || notice.Token == "" || len(notice.Token) > 128 {
+		return WeComCSCallbackEnvelope{}, errors.New("invalid wecomcs notice")
 	}
-	if !wecomcs.VerifySignature(acc.Token, sig, ts, nonce, echo) {
-		return "", errors.New("wecomcs signature mismatch")
-	}
-	return echo, nil
+	return notice, nil
 }
 
 // ── 分发 ──────────────────────────────────────────────────────────────
@@ -686,6 +688,10 @@ func (s *WebhookService) ingressPlatformInbound(ctx context.Context, in *core.In
 		return nil, nil
 	}
 	ev := in.ToMessageEvent(in.AccountID)
+	if in.Platform == model.ChannelWeComCS {
+		ev.SenderType = "customer"
+		ev.SessionID = in.Platform + ":" + in.AccountID + ":" + in.ConversationID
+	}
 	if ev.Extra == nil {
 		ev.Extra = map[string]any{}
 	}

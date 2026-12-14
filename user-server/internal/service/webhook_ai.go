@@ -49,6 +49,9 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 		return false
 	}
 	switch channel {
+	case ChannelWeComCS:
+		account := s.wecomCSAccount(ctx, accountID)
+		return account != nil && account.Status == 1 && account.AIAgentEnabled
 	case ChannelWeCom:
 		if s.wecomRepo == nil {
 			return false
@@ -120,7 +123,7 @@ func (s *WebhookService) shouldTriggerAIForUnifiedIngress(ctx context.Context, c
 
 func channelHasAIAgentSwitch(ch WebhookChannel) bool {
 	switch ch {
-	case ChannelWeCom, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
+	case ChannelWeCom, ChannelWeComCS, ChannelFeishu, ChannelTelegram, ChannelWhatsapp, ChannelQQ,
 		ChannelPersonalWX, ChannelDouyin, ChannelXiaohongshu:
 		return true
 	default:
@@ -360,6 +363,15 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
+	if channel == model.ChannelWeComCS {
+		if meta.MessageID == "" {
+			meta.MessageID = eventID
+		}
+		eventID = tracing.BusinessTurnID(tenant.WriteTenantID(ctx), channel, accountID, conversationID, eventID)
+		if eventID == "" {
+			return
+		}
+	}
 	if eventID != "" && s.isDuplicate(ctx, eventID) {
 		logger.Ctx(ctx).Debug().Str("event_id", eventID).Msg("[Webhook] TriggerInboundAI duplicate, skip")
 		return

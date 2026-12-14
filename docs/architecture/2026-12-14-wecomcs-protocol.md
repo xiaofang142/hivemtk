@@ -35,6 +35,70 @@
 - `errcode=0` 仅表示接口调用成功。保留返回的 `msgid`，用[发送失败事件](https://developer.work.weixin.qq.com/document/path/94670) `msg_send_fail` 的 `event.fail_msgid` 关联原消息，按 `fail_type` 判因。`session_status_change` 的 `change_type` 表示接待人员的操作，不能直接当作 `service_state`。
 - 仅进入会话不触发普通回复额度。符合条件的 `enter_session` 事件可携带 `welcome_code`，填入[事件响应接口](https://developer.work.weixin.qq.com/document/path/95122) `send_msg_on_event` 的 `code`，20 秒内可发 1 条欢迎语。
 
+## 在本项目配置
+
+客户从微信客服入口发起咨询时，选择 `wecomcs`。员工在企微自建应用内收发消息用 `wecom`，群内智能机器人用 `wecombot`。普通外部联系人向员工发的私聊不能通过这套客服接口代回。
+
+| 入口 | 用途与参数 |
+| --- | --- |
+| `/wecomAccount/list`，后端 `/api/wecom/accounts` | 配置企微自建应用。创建时提供 `corp_id`、`corp_secret`，按应用填写 `agent_id`、`agent_secret`、`callback_token`、`encoding_aes_key`、`webhook_path`，按需开启 `webhook_enabled` 和 `ai_agent_enabled`。 |
+| 管理员 `POST /api/wecom/cs-accounts` | 在当前租户创建微信客服账号，同时建立私聊渠道账号及识别码。同一租户内 `corp_id` 和 `open_kfid` 的组合不可重复。 |
+| 管理员 `GET /api/wecom/cs-accounts` | 查当前租户账号、开关、回调路径和 `cursor_updated_at`。响应不含凭据和游标正文。 |
+| 管理员 `PUT /api/wecom/cs-accounts/{id}` | 按需更新 `secret`、`callback_token`、`encoding_aes_key`、`ai_agent_enabled`、`status`。省略的字段保留原值。`status` 取 `1` 启用或 `0` 停用，轮换凭据保留拉取进度。 |
+| `/channels/accounts`，后端 `/api/channel-accounts/{channel_account_id}` | 编辑关联渠道账号，启用账号、选择自动回复智能体、打开私聊回复并设置触发条数。 |
+
+### 接通一个客服账号
+
+1. 在企业微信管理后台的微信客服中开启 API 管理，给应用授予目标客服账号的管理权限。核对企业 ID、允许调用客服接口的应用 Secret 和客服账号 ID。准备平台回调页上的固定 Token 和 EncodingAESKey。
+2. 用当前租户管理员身份向 `POST /api/wecom/cs-accounts` 提交下方 JSON。替换占位符，`encoding_aes_key` 为 43 个字符，Base64 解码后为 32 字节。账号创建时启用，AI 默认关闭。
+
+   ```json
+   {
+     "account_name": "售前咨询",
+     "corp_id": "<企业 CorpID>",
+     "open_kfid": "<微信客服账号 OpenKfId>",
+     "secret": "<获授权应用的 Secret>",
+     "callback_token": "<固定回调 Token>",
+     "encoding_aes_key": "<EncodingAESKey>",
+     "ai_agent_enabled": false
+   }
+   ```
+
+3. 记下返回的 `data.id` 和 `data.channel_account_id`。前者定位客服账号，后者定位回复策略。将本项目对外的 HTTPS 服务地址与 `data.callback_path` 拼接，整段填回企微回调 URL，包括 `/api/webhook/wecomcs/{id}?identify_code=...` 中的查询参数。保存时平台会发 GET 验证。每条回调路径绑定一个客服账号，通知中的 `OpenKfId` 必须与之相符。
+4. 在 `/channels/accounts` 找到 `channel_account_id` 对应的记录，将 `auto_reply_agent_id` 设为可用智能体，开启 `private_reply_enabled`。`private_reply_message_threshold` 默认 `2`，要在首条符合条件的消息后触发就设为 `1`。保存后对客服账号执行 `PUT /api/wecom/cs-accounts/{id}`，请求体为 `{"ai_agent_enabled":true}`。
+5. 暂停自动回复可将 `ai_agent_enabled` 改回 `false`，仍可接收客户消息。停用整个客服账号可将 `status` 设为 `0`，此时回调、补拉与发送都会被限制。
+
+## 消息总线如何工作
+
+| 阶段 | 处理与可观察结果 |
+| --- | --- |
+| 接收通知 | `WebhookController` 用 `identify_code` 绑定租户和平台账号。GET 验签后返回解密明文。POST 验签、解密，核对接收企业、事件类型和客服号，将加密信封写入 `webhook_events`，接受后返回纯文本 `success`。同一账号的重复密文按事件 ID 去重。 |
+| 拉取正文 | 后台任务用应用 `access_token`、客服号、已保存游标和通知中的临时 Token 调用 `sync_msg`。定时补拉或恢复已过期通知时省略临时 Token。进程内同一账号同时只拉一次，每轮最多 50 页，每页最多 1000 条。 |
+| 入站 | `origin=3` 的客户消息经 `InboxIngressService` 写入 `message_hub`。平台账号 ID 对应 `account_id`，客户 `external_userid` 对应私聊 `conversation_id`。系统事件和客服回声不会触发回复。回调任务只负责拉取，由收件箱统一触发 AI。 |
+| 生成回复 | 收件箱对最近 5 分钟内符合条件的未回复文本执行防抖和回复批次认领，再由 `TriggerInboundAI` 校验渠道策略和客服 AI 开关。平台 `msgid` 原样保留，回复尝试按租户、渠道、账号、会话和消息 ID 去重。补拉到的历史消息不会因此获得新的触发时间。 |
+| 下发 | `sendOutbound` 建立出站记录，`outboundWeComCS` 复核账号、收件人、最近来信、额度和平台实时会话状态。只发最多 2048 字节的文本。AI 发送还会复查 AI 开关。人工发送同样受普通回复窗口、额度及会话状态限制。 |
+| 记录结果 | 平台返回 HTTP 200、`errcode=0` 和非空 `msgid` 后记为 `sent`。调用 `send_msg` 后回执无法确认时记为 `unknown`，不自动重发。最近一次来信后的 `sent`、`delivered` 和 `unknown` 都计入本地 5 条额度。最终额度由平台裁定。 |
+
+### 故障定位与恢复
+
+- **URL 验证失败**。检查识别码、路径里的客服账号 ID、固定 Token、EncodingAESKey、企业 ID 和服务器时间。当前验签允许时间戳与服务器相差最多 5 分钟。
+- **已收到通知，收件箱没有消息**。`success` 表示已接收通知。先看 `webhook_events.processed` 和恢复次数，再查 `cursor_updated_at`、`[WeComCS]` 拉取日志及应用授权。每 60 秒按租户扫描启用账号补拉。首次无游标最多回看最近三天。
+- **游标不动**。仅在整页入站成功后保存进度。检查客户消息的 `msgid`、`external_userid`、`open_kfid` 和 `send_time`，以及分页是否返回推进的游标。网关异常、入站失败或游标写入失败时，从上次成功的游标恢复，重复消息由收件箱去重。
+- **收件箱有消息但未回复**。依次检查是否为近期客户文本、是否达到私聊阈值、账号与智能体是否启用、是否已有回复批次或人工接待。生成窗口为 5 分钟，平台的 48 小时窗口只决定普通消息能否发送。仅会话状态 `0`、`1` 放行，状态查询异常时停止发送。
+- **发送结果不明**。从 `GET /api/inbox/outbound-unknown` 查待核实记录，先核对平台侧记录再决定是否人工处理。`sent` 只表示平台已受理。当前流程不消费 `msg_send_fail` 更新最终送达状态，也不使用进入会话事件发送欢迎语。
+
+## 本地验证
+
+本轮使用本地 PostgreSQL 测试库和 `httptest` 平台替身，没有发送真实企业微信消息。最终回归命令覆盖数据库迁移、路由、控制器、仓储、服务及两个企业微信客户端包：
+
+```text
+go test -p 1 ./internal/pkg/db ./internal/router ./internal/controller ./internal/repository ./internal/service ./internal/channelbot/wecomcs ./internal/channelbot/wecombot -run 'WeComCS|FAWecomCS' -count=1 -timeout 180s
+```
+
+结果为 19 项测试、7 个包全部通过；测试输出没有缺表、路由降级或失败记录。覆盖配置权限和租户隔离、回调握手与密文校验、临时 Token、增量拉取、空页续拉、客服回声过滤、消息幂等、游标恢复、48 小时窗口、5 条额度、会话状态、2048 字节限制、未确认发送结果和停用账号保护。修复前 overlay 对照测试复现了跨租户读写、跨会话误去重、未知回执重试和无效消息推进游标四类问题。
+
+受影响 Go 包的 `go build` 和 `go vet` 通过；分层检查扫描 1941 个非测试 Go 文件，跨层违规为 0；变更文件 `gofmt` 和 `git diff --check` 无输出。上述结果均为本地模拟验证，不等同于真实企业授权、生产回调或真实客户收发验收。
+
 ## 证据边界
 
 2026-12-14 通过公开 HTTPS GET 读取上述企业微信开发者中心页面，均返回 HTTP 200 且正文可读。核查限于公开协议，未登录、未调用业务接口、未验证具体企业授权或真实收发。`sync_msg` 参数表未给出省略 `token` 时的具体频率上限，游标隔离和去重方案属于接入建议。

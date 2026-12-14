@@ -255,6 +255,10 @@ func (c *WebhookController) Receive(ctx *gin.Context) {
 	}
 
 	result, _ := c.svc.Receive(reqCtx, req)
+	if channel == service.ChannelWeComCS && result.Accepted {
+		ctx.String(http.StatusOK, "success")
+		return
+	}
 	status := http.StatusOK
 	if result.QueueFull {
 		ctx.Header("Retry-After", "30")
@@ -315,9 +319,16 @@ func (c *WebhookController) ReceiveWithoutAccount(ctx *gin.Context) {
 	}
 
 	result, _ := c.svc.Receive(reqCtx, req)
+	if channel == service.ChannelWeComCS && result.Accepted {
+		ctx.String(http.StatusOK, "success")
+		return
+	}
 	status := http.StatusOK
 	if !result.Accepted {
 		status = http.StatusBadRequest
+		if channel == service.ChannelWeComCS && result.VerifyFail {
+			status = http.StatusUnauthorized
+		}
 	}
 	response.Envelope(ctx, status, result)
 }
@@ -352,10 +363,11 @@ func (c *WebhookController) WeComVerify(ctx *gin.Context) {
 	ctx.String(http.StatusOK, plain)
 }
 
-// WeComCSVerify 企业微信客服回调 URL 验证（GET 挑战）。
-// 路由: GET /api/webhook/wecomcs/{account_id}?msg_signature=...&timestamp=...&nonce=...&echostr=...
 func (c *WebhookController) WeComCSVerify(ctx *gin.Context) {
-	accountID := ctx.Param("account_id")
+	reqCtx, accountID, bound := c.bindCallbackTenant(ctx, ctx.Request.Context(), service.ChannelWeComCS, ctx.Param("account_id"))
+	if !bound {
+		return
+	}
 	query := map[string]string{
 		"msg_signature": ctx.Query("msg_signature"),
 		"timestamp":     ctx.Query("timestamp"),
@@ -366,12 +378,12 @@ func (c *WebhookController) WeComCSVerify(ctx *gin.Context) {
 		ctx.String(http.StatusBadRequest, "missing signature params")
 		return
 	}
-	echo, err := c.svc.HandleWeComCSVerify(ctx.Request.Context(), accountID, query)
+	echo, err := c.svc.HandleWeComCSVerify(reqCtx, accountID, query)
 	if err != nil {
-		ctx.String(http.StatusUnauthorized, err.Error())
+		ctx.String(http.StatusUnauthorized, "verify failed")
 		return
 	}
-	ctx.String(http.StatusOK, echo)
+	ctx.String(http.StatusOK, "%s", echo)
 }
 
 // OneBotWS OneBot v11 反向 WebSocket 入口。
