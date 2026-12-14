@@ -237,7 +237,7 @@
               placeholder="全部层级"
               clearable
               style="width: 130px"
-              @change="handleLayerChange"
+              @change="loadFirstPage"
             >
               <el-option
                 label="种子词"
@@ -258,13 +258,13 @@
             </el-select>
             <el-input
               v-model="listQuery.search"
-              placeholder="搜索关键词 / 类别 / 意图"
+              :placeholder="$t('关键词')"
               clearable
               style="width: 240px"
-              @keyup.enter="loadList"
-              @clear="loadList"
+              @keyup.enter="loadFirstPage"
+              @clear="loadFirstPage"
             />
-            <el-button @click="loadList">
+            <el-button @click="loadFirstPage">
               查询
             </el-button>
           </div>
@@ -427,14 +427,14 @@
 
       <div class="pager">
         <el-pagination
-          v-model:current-page="listQuery.page"
           v-model:page-size="listQuery.limit"
+          :current-page="listQuery.page"
           :total="total"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, sizes, prev, pager, next, jumper"
           background
-          @size-change="loadList"
-          @current-change="loadList"
+          @size-change="loadFirstPage"
+          @update:current-page="changeListPage"
         />
       </div>
     </el-card>
@@ -557,7 +557,6 @@ const sourceTagType = (source) => {
   return map[source] || 'info'
 }
 
-// 数据来源必须一眼可辨：真实下拉接口抓到的 ≠ LLM 估算的。
 const sourceLabel = (source) => {
   if (!source) return '未知'
   if (source.startsWith('suggest_')) return '真实下拉·' + source.slice('suggest_'.length)
@@ -586,20 +585,27 @@ const parseSeeds = () => {
   return seeds
 }
 
+let latestListRequest = 0
+
 const loadList = async () => {
+  const requestId = ++latestListRequest
   loading.value = true
   try {
     const params = { ...listQuery }
     if (!params.layer) delete params.layer
     const res = await geoApi.getKeywordList(params)
+    if (requestId !== latestListRequest) return
     tableData.value = res?.list || res?.items || res || []
-    total.value = res?.total || tableData.value.length
+    total.value = res?.total ?? tableData.value.length
+    if (total.value === 0) listQuery.page = 1
   } catch (e) {
+    if (requestId !== latestListRequest) return
     if (!isUserReportedError(e)) ElMessage.error(e.message || '关键词列表加载失败')
     tableData.value = []
     total.value = 0
+    listQuery.page = 1
   } finally {
-    loading.value = false
+    if (requestId === latestListRequest) loading.value = false
   }
 }
 
@@ -614,8 +620,14 @@ const loadFunnel = async () => {
   }
 }
 
-const handleLayerChange = () => {
+const loadFirstPage = () => {
   listQuery.page = 1
+  loadList()
+}
+
+const changeListPage = (page) => {
+  if (page === listQuery.page) return
+  listQuery.page = page
   loadList()
 }
 
@@ -722,13 +734,13 @@ const handleDelete = (row) => {
 
 onMounted(async () => {
   loadList()
-  // 漏斗卡自己有一个刷新按钮，但进页面时没人点它 ⇒ 四层统计一直显示 0，
-  // 看起来像「库是空的」。进页即拉一次。
   loadFunnel()
   try {
     const cfg = await geoApi.getConfig()
     brandName.value = cfg?.brand_name || ''
-  } catch  { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch {
+    return
+  }
 })
 </script>
 
