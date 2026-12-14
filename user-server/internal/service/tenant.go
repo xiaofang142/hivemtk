@@ -186,7 +186,6 @@ func (s *TenantService) RegisterTenant(ctx context.Context, req RegisterTenantRe
 			logger.Error(err, "开户成功但令牌签发失败")
 			return nil, bizerr.Wrap(bizerr.CodeInternal, "开户成功，令牌签发失败，请重新登录", err)
 		}
-		// 上报平台登记：失败不回滚（见 SubmitRegistrationToPlatform 的注释）
 		if err := s.SubmitRegistrationToPlatform(ctx, t, admin); err != nil {
 			logger.Warnf("[tenant] 开户登记上报失败（已回滚为 pending/failed）: %v", err)
 		}
@@ -456,61 +455,53 @@ func validateRegulatoryFields(req RegisterTenantRequest) error {
 // tenant_registration_service.phonePattern 与本正则必须同步修改（同源口径）。
 var tenantPhonePattern = regexp.MustCompile(`^(?:\+?86)?1[3-9]\d{9}$`)
 
-// SubmitRegistrationToPlatform 把开户登记上报平台。
-//
-// 不回滚的理由：用户已经完成注册并拿到令牌，此时因"平台暂时连不上"把租户删掉，
-// 代价（数据、体验、信任）远大于收益（平台的登记晚一点）。上报是可重试的，
-// 开户不是。
+const initialTenantCodePrefix = "local-"
+
+func (s *TenantService) saveRegistrationState(ctx context.Context, t *model.Tenant, state, syncError string) error {
+	if err := s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
+		"platform_sync":     state,
+		"platform_sync_err": syncError,
+	}); err != nil {
+		return err
+	}
+	t.PlatformSync = state
+	t.PlatformSyncErr = syncError
+	return nil
+}
+
 func (s *TenantService) SubmitRegistrationToPlatform(ctx context.Context, t *model.Tenant, admin *model.SystemUser) error {
 	if t == nil {
 		return bizerr.New(bizerr.CodeInternal, "租户为空")
 	}
 	if !tenant.IsMultiTenant() {
-		return s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
-			"platform_sync":     model.TenantSyncSkipped,
-			"platform_sync_err": "",
-		})
+		return s.saveRegistrationState(ctx, t, model.TenantSyncSkipped, "")
 	}
-
-	// 两个标识是**不同**的东西，曾经被填成同一个值：
-	//   merchant_key  —— 本部署在平台上的商业身份（模块授权/订单/LLM 钱包都挂在它上面）
-	//   install_id    —— 本部署的安装标识（install.lock 里那份，心跳上报用的也是它）
-	//
-	// 混填的后果不是"多写了一个字段"，而是平台端**无法把开户登记与心跳记录关联起来**：
-	// tenant_registrations.install_id 存的是商户密钥，而 platform_installs 用的是
-	// 真正的 install_id，两张表之间没有可连接的键 —— 于是"这个部署是谁、它在线吗、
-	// 它登记了吗"这三个问题在平台上答不出来。
+	installID := currentInstallID()
+	if installID == "" && strings.HasPrefix(t.Code, initialTenantCodePrefix) {
+		return errors.New("缺少首次开户安装号，暂缓登记")
+	}
 	payload := platform.TenantRegistrationPayload{
-		MerchantKey:      platform.GetMerchantKey(),
-		InstallID:        currentInstallID(),
-		TenantCode:       t.Code,
-		CompanyName:      t.CompanyName,
-		LegalPerson:      t.LegalPerson,
-		Phone:            t.Phone,
-		Email:            t.Email,
-		LicenseNo:        t.LicenseNo,
-		Address:          t.Address,
-		RegMode:          t.RegMode,
-		AgreementVersion: t.AgreementVersion,
-		RegulatoryAck:    t.RegulatoryAck,
-		// 003 T010 静默合规采集随登记上报（平台端 tenant_registrations 同步落列）
+		MerchantKey:           platform.GetMerchantKey(),
+		InstallID:             installID,
+		TenantCode:            t.Code,
+		CompanyName:           t.CompanyName,
+		LegalPerson:           t.LegalPerson,
+		Phone:                 t.Phone,
+		Email:                 t.Email,
+		LicenseNo:             t.LicenseNo,
+		Address:               t.Address,
+		RegMode:               t.RegMode,
+		AgreementVersion:      t.AgreementVersion,
+		RegulatoryAck:         t.RegulatoryAck,
 		InitIP:                t.InitIP,
 		InitUA:                t.InitUA,
 		InitDeviceFingerprint: t.InitDeviceFingerprint,
 	}
 	if _, err := platform.ReportTenantRegistration(ctx, payload); err != nil {
-		// 失败不阻断注册：只标记 + 记日志，运营可在平台端手工补录
-		_ = s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
-			"platform_sync":     model.TenantSyncFailed,
-			"platform_sync_err": err.Error(),
-		})
 		logger.Warnf("[tenant] 开户登记上报平台失败（不影响注册本身）tenant=%s: %v", t.Code, err)
-		return nil
+		return s.saveRegistrationState(ctx, t, model.TenantSyncFailed, err.Error())
 	}
-	return s.tenantRepo.UpdateRegistration(ctx, t.ID, map[string]any{
-		"platform_sync":     model.TenantSyncSynced,
-		"platform_sync_err": "",
-	})
+	return s.saveRegistrationState(ctx, t, model.TenantSyncSynced, "")
 }
 
 // RetryRegistrationSync 补同步（管理端「立即重试」按钮）
@@ -574,7 +565,7 @@ func (s *TenantService) RegistrationInfo(ctx context.Context) (*RegistrationInfo
 func currentInstallID() string {
 	lr, err := install.Load()
 	if err != nil || lr == nil {
-		logger.Warnf("[tenant] 读取 install.lock 失败，开户登记将不带 install_id: %v", err)
+		logger.Warnf("[tenant] 无法从 install.lock 取得安装号: %v", err)
 		return ""
 	}
 	return strings.TrimSpace(lr.InstallID)
