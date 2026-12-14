@@ -58,6 +58,7 @@ onUnmounted(() => {
       <nav id="site-links" :class="{ expanded: openMenu === 'links' }" :aria-label="$t('官网导航')">
         <template v-if="route.name === 'Home'">
           <RouterLink to="/#inbox" @click="openMenu = ''">{{ $t('场景体验') }}</RouterLink>
+          <RouterLink to="/#message-bus" @click="openMenu = ''">{{ $t('消息总线') }}</RouterLink>
           <RouterLink to="/#deploy" @click="openMenu = ''">{{ $t('私有化部署') }}</RouterLink>
           <RouterLink to="/faq" @click="openMenu = ''">{{ $t('常见问题') }}</RouterLink>
         </template>
