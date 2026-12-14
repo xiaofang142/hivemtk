@@ -23,23 +23,26 @@ func NewKuaishouCardStatsService(repo repository.KuaishouCardStatsRepository) *K
 	return &KuaishouCardStatsService{repo: repo}
 }
 
-// GetCardStats 获取单个快手卡片的统计数据
+func kuaishouStatsWindow(startDate, endDate string) (time.Time, time.Time) {
+	now := time.Now()
+	start, err := timeutil.ParseBusinessDate(startDate)
+	if err != nil {
+		start = timeutil.TrailingMonthStart(now)
+	}
+	end, err := timeutil.ParseBusinessDate(endDate)
+	if err != nil {
+		return start, now
+	}
+	return start, end.AddDate(0, 0, 1).Add(-time.Microsecond)
+}
+
 func (s *KuaishouCardStatsService) GetCardStats(ctx context.Context, req *dto.KuaishouCardStatsRequest) (*dto.KuaishouCardStatsResponse, error) {
 	card, err := s.repo.GetCardByID(ctx, req.CardID)
 	if err != nil {
 		return nil, fmt.Errorf("卡片不存在: %w", err)
 	}
 
-	startDate, endDate := parseDateRange(req.StartDate, req.EndDate)
-	if startDate.IsZero() {
-		startDate = timeutil.TrailingMonthStart(time.Now())
-	}
-	if endDate.IsZero() {
-		endDate = time.Now()
-	} else {
-		// 日期区间控件给的是当天 00:00；不抬到当天末尾会把结束日整天的浏览切掉。
-		endDate = endDate.Add(24*time.Hour - time.Nanosecond)
-	}
+	startDate, endDate := kuaishouStatsWindow(req.StartDate, req.EndDate)
 
 	if req.GroupBy == "" {
 		req.GroupBy = "day"
@@ -110,13 +113,7 @@ func (s *KuaishouCardStatsService) GetCardStats(ctx context.Context, req *dto.Ku
 
 // GetOverallStats 获取快手卡片总体统计数据
 func (s *KuaishouCardStatsService) GetOverallStats(ctx context.Context, req *dto.KuaishouCardOverallStatsRequest) (*dto.KuaishouCardOverallStatsResponse, error) {
-	startDate, endDate := parseDateRange(req.StartDate, req.EndDate)
-	if startDate.IsZero() {
-		startDate = timeutil.TrailingMonthStart(time.Now())
-	}
-	if endDate.IsZero() {
-		endDate = time.Now()
-	}
+	startDate, endDate := kuaishouStatsWindow(req.StartDate, req.EndDate)
 
 	if req.GroupBy == "" {
 		req.GroupBy = "day"
@@ -152,7 +149,7 @@ func (s *KuaishouCardStatsService) GetOverallStats(ctx context.Context, req *dto
 			ID:        card.ID,
 			Title:     card.Title,
 			ViewCount: card.ViewCount,
-			CreatedAt: card.CreatedAt.Format("2006-01-02"),
+			CreatedAt: timeutil.BusinessDate(card.CreatedAt),
 		})
 	}
 

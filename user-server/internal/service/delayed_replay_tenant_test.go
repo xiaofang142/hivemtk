@@ -3,14 +3,11 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 )
 
 type replayTenantRepoStub struct {
@@ -99,26 +96,13 @@ func TestReplayDelayedOutbound_TenantLookupFailureAbandons(t *testing.T) {
 		{name: "ambiguous", err: tenant.ErrAmbiguousTenantKey},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.DelayedOutboundReply{})
-			svc := NewWebhookService()
-			t.Cleanup(func() { svc.Stop(context.Background()) })
-			svc.bridgeAccountTenantRepo = &replayTenantRepoStub{err: tc.err}
-			now := time.Now()
-			until := now.Add(time.Minute)
-			rec := &model.DelayedOutboundReply{
-				ID: uint(800_000_000 + time.Now().UnixNano()%19_000_000), TenantID: 1,
-				Platform: "douyin", AccountID: "replay-tenant-failure", Content: "待投回复",
-				Kind: model.DelayedKindQuietHours, Status: model.DelayedStatusSending,
-				ClaimToken: fmt.Sprintf("replay-tenant-token-%d", time.Now().UnixNano()),
-				ClaimedAt:  &now, LeaseUntil: &until,
-			}
-			if err := db.WithContext(tenant.WithSystemScope(context.Background())).Create(rec).Error; err != nil {
-				t.Fatalf("写入重放夹具失败: %v", err)
-			}
-			svc.replayDelayedOutbound(context.Background(), rec)
-			var got model.DelayedOutboundReply
-			if err := db.First(&got, rec.ID).Error; err != nil {
-				t.Fatalf("读回重放行失败: %v", err)
+			fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+			lookup := &replayTenantRepoStub{err: tc.err}
+			fixture.service.bridgeAccountTenantRepo = lookup
+			fixture.service.replayDelayedOutbound(context.Background(), fixture.claim)
+			got := fixture.storedTask(t)
+			if lookup.calls != 1 || fixture.sender.calls != 0 || got.SentAt != nil || got.LeaseUntil != nil {
+				t.Fatalf("反查失败后应终止租约且无投递，反查 %d 次，投递 %d 次，发送时间 %v，租约截止 %v", lookup.calls, fixture.sender.calls, got.SentAt, got.LeaseUntil)
 			}
 			if got.Status != model.DelayedStatusFailed {
 				t.Fatalf("租户反查失败必须立即 abandon: status=%s last_error=%s", got.Status, got.LastError)

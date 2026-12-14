@@ -19,7 +19,7 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 
 判定顺序固定，所有渠道共用：
 
-1. 事件 `Extra` 命中拒绝标记列表 → 拒绝，reason `<marker>_notification`（默认 `sagex_notification`）；
+1. 事件 `Extra` 命中拒绝标记列表 → 拒绝，reason `<marker>_notification`（默认 `sagex_notification`）。配置 `sagex` 时，同时识别 `sagex` 键和布尔值为真的 `ctx.sagex`，在合并、补触发和补偿时保留来源。
 2. 事件渠道命中拒绝渠道列表 → 拒绝，reason `channel_policy_disabled`；
 3. 其余放行，继续走账号级策略。
 
@@ -30,7 +30,7 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 | `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔；事件 Extra 出现同名键即拒绝，reason 为 `<marker>_notification` |
 | `AI_AUTO_REPLY_DENIED_CHANNELS` | 空 | 逗号分隔；按 `event.Channel` 匹配，命中即拒绝，reason 为 `channel_policy_disabled` |
 
-显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。
+显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。此配置只控制生成入口。出站认领、发送前提交和延迟重试还会独立检查入站来源，SageX 通知不具备出站资格。
 
 ## 与账号级策略的顺序
 
@@ -51,7 +51,7 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 
 ## 影响范围
 
-- 默认配置下仅影响带 `sagex` 标记的入站链路（个人微信/SageX 通知）。
+- 默认配置对个人微信、QQ、抖音、小红书等渠道的 SageX 通知一律生效。轨迹的 `policy_source` 区分 `marker:sagex` 与 `marker:ctx.sagex`。
 - 抖音、企业微信等非 SageX 渠道仍按账号开关与阈值正常触发 AI。
 - 入站消息、会话、线索分析照常进行，只是不产生 AI 回复。
 

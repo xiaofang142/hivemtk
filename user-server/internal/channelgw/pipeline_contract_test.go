@@ -3,16 +3,13 @@ package channelgw
 import (
 	"context"
 	"encoding/json"
-	"hivemtk-user/internal/capregistry"
 	"reflect"
 	"testing"
 	"time"
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
 )
 
@@ -97,7 +94,7 @@ type contractHooks struct {
 	seedMixedEvents  func(t *testing.T) []*model.MessageEvent
 	programMixed     func(t *testing.T, p IngressPipeline)
 	invokeErr        func(t *testing.T, p IngressPipeline) (any, error)
-	seedPendingEvent func(t *testing.T, p IngressPipeline) string
+	seedPendingEvent func(t *testing.T, ctx context.Context) string
 	commitAndAck     func(t *testing.T, ctx context.Context, row *model.MessageHub) (int, error)
 }
 
@@ -157,7 +154,7 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 		t.Errorf("错误路径不应返回结果: %+v", errRes)
 	}
 
-	msgID := h.seedPendingEvent(t, p)
+	msgID := h.seedPendingEvent(t, ctx)
 	hubs, err := p.ClaimOutbound(ctx, model.ChannelDouyin, contractAccountID, 10)
 	if err != nil || len(hubs) == 0 {
 		t.Fatalf("认领应至少 1 条: err=%v len=%d", err, len(hubs))
@@ -196,11 +193,7 @@ func runIngressPipelineContract(t *testing.T, p IngressPipeline, h contractHooks
 }
 
 func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	db.SetTestDB(database)
-	t.Cleanup(func() { db.SetTestDB(nil) })
-	ingress := service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
-	p := NewPipeline(ingress)
+	p, ingress := newOutboundClaimPipeline(t)
 
 	const conv = "conv-contract-real"
 
@@ -258,9 +251,12 @@ func TestIngressPipeline_Contract_RealAdapter(t *testing.T) {
 			}
 			return rows, err
 		},
-		seedPendingEvent: func(t *testing.T, _ IngressPipeline) string {
+		seedPendingEvent: func(t *testing.T, ctx context.Context) string {
 			t.Helper()
-			return seedOutbound(t, ingress, model.ChannelDouyin, contractAccountID, conv, "contract claim/ack replay")
+			return seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
+				Platform: model.ChannelDouyin, AccountID: contractAccountID, ConversationID: conv,
+				ReceiverID: "cust-contract", Content: "contract claim/ack replay",
+			})
 		},
 	})
 }
@@ -299,7 +295,7 @@ func TestIngressPipeline_Contract_FakeAdapter(t *testing.T) {
 			}
 			return r, err
 		},
-		seedPendingEvent: func(t *testing.T, _ IngressPipeline) string {
+		seedPendingEvent: func(t *testing.T, _ context.Context) string {
 			t.Helper()
 			id := "contract-fake-msg-1"
 			f.claimQue = append(f.claimQue, &model.MessageHub{MsgID: id, Status: "pending"})

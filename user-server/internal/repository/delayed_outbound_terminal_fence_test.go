@@ -28,14 +28,24 @@ func TestDelayedTerminalFence_RequiresCurrentExecution(t *testing.T) {
 			return r.FinishReplay(ctx, id, token, model.DelayedStatusFailed, now, "合成失败")
 		}},
 	} {
-		for _, scenario := range []string{"合法", "未知", "过期", "缺令牌", "缺认领时间", "缺上下文", "系统豁免", "已取消", "默认租户不能读18"} {
+		for _, scenario := range []string{"合法", "未知", "过期", "认领早于创建", "未到发送时间", "缺令牌", "缺认领时间", "缺上下文", "系统豁免", "已取消", "默认租户不能读18"} {
 			t.Run(operation.name+"/"+scenario, func(t *testing.T) {
 				database := testutil.NewTestDB(t, &model.DelayedOutboundReply{})
 				repo := NewDelayedOutboundRepository(database)
-				now := time.Now()
+				now := time.Now().Add(-time.Second)
 				until := now.Add(time.Minute)
-				rec := &model.DelayedOutboundReply{TenantID: 18, Platform: "xiaohongshu", AccountID: "fence-account", ConversationID: "fence-conversation", SenderID: "fence-customer", Content: "合成待投答案", Status: model.DelayedStatusSending, ClaimToken: "fence-token", ClaimedAt: &now, LeaseUntil: &until, Attempts: 2}
+				rec := &model.DelayedOutboundReply{
+					TenantID: 18, Platform: "xiaohongshu", AccountID: "fence-account", ConversationID: "fence-conversation",
+					SenderID: "fence-customer", Content: "合成待投答案", Status: model.DelayedStatusSending,
+					Kind: model.DelayedKindSendRetry, CreatedAt: now.Add(-time.Minute), SendAt: now.Add(-time.Second),
+					ClaimToken: "fence-token", ClaimedAt: &now, LeaseUntil: &until, Attempts: 2,
+				}
 				switch scenario {
+				case "认领早于创建":
+					early := rec.CreatedAt.Add(-time.Second)
+					rec.ClaimedAt = &early
+				case "未到发送时间":
+					rec.SendAt = until
 				case "未知":
 					rec.Status = model.DelayedStatusUnknown
 				case "过期":

@@ -52,13 +52,10 @@ func TestBridgeObservation_ResultExitIsExplicit(t *testing.T) {
 	}
 }
 
-func TestBridgeObservation_EnqueueStartsBeforePersistence(t *testing.T) {
+func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	ws, baseCtx := newBridgeSentTestService(t)
 	t.Cleanup(func() { ws.Stop(baseCtx) })
-	database := ws.eventRepo.GetDB()
-	if err := database.AutoMigrate(&model.MessageTrace{}); err != nil {
-		t.Fatal(err)
-	}
+	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, "douyin", "observation-account")
 	hub := bridgeInboundHub("douyin", accountID, "observation-conversation", "observation-customer")
 	hub.TenantID = c01TenantA
@@ -89,8 +86,9 @@ func TestBridgeObservation_EnqueueStartsBeforePersistence(t *testing.T) {
 	if err := database.Where("node = ? AND msg_id = ?", tracing.NodeOutboundEnqueue, out.MsgID).First(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	if node.StartedAt == nil || node.StartedAt.Before(out.CreatedAt) || !node.DurationMeasured {
-		t.Fatal("入队 span 必须在 canonical 行落库后真实开始并测量耗时，不能早于行冒充同一轮入队")
+	if node.StartedAt == nil || node.StartedAt.Before(out.CreatedAt) || !node.DurationMeasured ||
+		node.CompletedAt == nil || node.CompletedAt.Before(*node.StartedAt) {
+		t.Fatalf("出站入队计时异常 created=%v started=%v completed=%v measured=%t", out.CreatedAt, node.StartedAt, node.CompletedAt, node.DurationMeasured)
 	}
 	if node.TurnID != turnID || node.AnswerAttempt != 1 || out.Extra["turn_id"] != turnID {
 		t.Fatal("同轮身份必须进入trace和出站关联载荷")
@@ -168,10 +166,7 @@ func TestBridgeObservation_IngestPersistsAuthoritativeTurn(t *testing.T) {
 func TestBridgeObservation_RegenerationHasOwnAttempt(t *testing.T) {
 	ws, baseCtx := newBridgeSentTestService(t)
 	t.Cleanup(func() { ws.Stop(baseCtx) })
-	database := ws.eventRepo.GetDB()
-	if err := database.AutoMigrate(&model.MessageTrace{}); err != nil {
-		t.Fatal(err)
-	}
+	database := testutil.NewTestDB(t, &model.MessageTrace{})
 	accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, "douyin", "observation-rerun")
 	hub := bridgeInboundHub("douyin", accountID, "observation-rerun-conv", "observation-customer")
 	hub.TenantID = c01TenantA

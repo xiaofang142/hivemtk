@@ -24,8 +24,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func setupCustomerServiceRoutes(auth *gin.RouterGroup, aiAgentSvc *service.AIAgentService, langResolver *translation.LangConfigResolver, db *gorm.DB) {
-	customerSessionCtrl := controller.NewCustomerSessionController()
+func setupCustomerServiceRoutes(auth *gin.RouterGroup, aiAgentSvc *service.AIAgentService, langResolver *translation.LangConfigResolver, db *gorm.DB, webhookServices ...*service.WebhookService) {
+	customerSessionCtrl := controller.NewCustomerSessionController(webhookServices...)
 	auth.GET("/customer-sessions", customerSessionCtrl.GetSessions)
 	auth.GET("/customer-sessions/pending", customerSessionCtrl.GetPendingSessions)
 	auth.POST("/customer-sessions", customerSessionCtrl.CreateSession)
@@ -158,7 +158,7 @@ func setupCustomerServiceRoutes(auth *gin.RouterGroup, aiAgentSvc *service.AIAge
 
 }
 
-func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.InboxIngressService) {
+func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.InboxIngressService, webhookServices ...*service.WebhookService) {
 	// 消息中心（message-hub）同理：全量跨账号消息读口，仅管理员可用
 	// （菜单 messageHub 本就限 admin/manager，这里把 API 层补上同一道闸）。
 	// 撤回端口（B2）按 db 装配：拿到句柄才装 —— 未装配时端点回 503，
@@ -188,7 +188,7 @@ func setupMessageRoutes(auth *gin.RouterGroup, db *gorm.DB, ingressSvc *service.
 	auth.POST("/inbox/unlock-human/:session_id", inboxIngressCtrl.UnlockHuman)
 
 	// 统一收件箱：会话工作台（列表/详情/已读/置顶/星标/静音/标签/分配/统计/对账/消息线程）
-	inboxCtrl := controller.NewInboxController(service.NewInboxService())
+	inboxCtrl := controller.NewInboxController(service.NewInboxService(), webhookServices...)
 	auth.GET("/inbox/conversations", inboxCtrl.List)
 	auth.GET("/inbox/stats", inboxCtrl.Stats)
 	auth.GET("/inbox/assignments", inboxCtrl.ListAssignments)

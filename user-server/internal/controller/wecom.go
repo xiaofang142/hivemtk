@@ -105,7 +105,7 @@ func (c *WeComController) CreateAccount(ctx *gin.Context) {
 		ctx.Request.Context(), tenantID, "wecom", wecomAccountDisplayName(account), account.ID)
 	if linkErr != nil {
 		_ = c.wecomService.DeleteAccount(ctx.Request.Context(), account.ID)
-		response.Error(ctx, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		response.Error(ctx, http.StatusInternalServerError, "创建失败：平台账号与渠道账号关联失败")
 		return
 	}
 

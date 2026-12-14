@@ -24,6 +24,7 @@ import (
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
+	"hivemtk-user/internal/repository"
 
 	agent_runtime "hivemtk-user/internal/aiagent/agent/runtime"
 
@@ -239,25 +240,125 @@ func bridgeOutboxCapable(channel WebhookChannel) bool {
 	return ok
 }
 
-func (s *WebhookService) enqueueDelayedOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard) bool {
-	if s.delayedRepo == nil {
-		logger.Ctx(ctx).Warn().Str("channel", string(channel)).Msg("[H-3] db 未初始化，quiet hours 延迟入队失败，按原路径直接发送")
+func (s *WebhookService) enqueueDelayedOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, _ string, hubMsg *model.MessageHub, _ []model.RichCard) bool {
+	releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
+	if err := stageQuietHoursReply(ctx, s.delayedRepo, channel, accountID, p, hubMsg, releaseAt); err != nil {
+		logger.Ctx(ctx).Error().Err(err).Str("channel", string(channel)).Msg("[H-3] 延迟入队失败，已阻止直接发送")
 		return false
 	}
-	rec := newDelayedOutboundRecord(ctx, channel, accountID, p, content, hubMsg, cards, model.DelayedKindQuietHours)
-	rec.SendAt = nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
-	if err := s.delayedRepo.CreatePending(ctx, rec); err != nil {
-		logger.Ctx(ctx).Error().Err(err).Str("channel", string(channel)).Msg("[H-3] 延迟入队失败，按原路径直接发送")
-		return false
-	}
-	logger.Ctx(ctx).Info().
-		Str("channel", string(channel)).
-		Str("correlation_id", rec.CorrelationID).
-		Str("conv_id", rec.ConversationID).
-		Time("send_at", rec.SendAt).
-		Msg("[H-3] AI 回复命中 quiet hours(23:00-7:00)，进入延迟队列次日首发")
-	s.startDelayedOutboundDispatch()
 	return true
+}
+
+func stageQuietHoursReply(ctx context.Context, delayed *repository.DelayedOutboundRepository, channel WebhookChannel, accountID string, payload *ParsedPayload, row *model.MessageHub, releaseAt time.Time) error {
+	if delayed == nil || row == nil || row.Direction != "outbound" || row.Extra["quiet_hours_hold"] != true {
+		return errors.New("静默正式出站未隔离或延迟仓储不可用")
+	}
+	correlationID := hubCorrelationID(row.Extra)
+	if correlationID == "" || correlationID != OutboundCorrelationFromContext(ctx) || row.Extra["origin"] != string(OutboundOriginFromContext(ctx)) {
+		return errors.New("静默出站身份未确认")
+	}
+	task := newDelayedOutboundRecord(ctx, channel, accountID, payload, row.Content, row, nil, model.DelayedKindQuietHours)
+	if cards, ok := row.Extra["cards"]; ok {
+		task.Cards = model.JSONMap{"cards": cards}
+	}
+	task.SessionID, _ = row.Extra["session_id"].(string)
+	task.SendAt = releaseAt
+	return delayed.StageQuietHoursReply(ctx, row.ID, task)
+}
+
+func quietHoursSourceTurn(source *model.MessageHub) string {
+	if source == nil || source.Direction != "inbound" || source.IsAIReply || strings.TrimSpace(source.MsgID) == "" {
+		return ""
+	}
+	turnID := tracing.BusinessTurnID(source.TenantID, source.Platform, source.AccountID, source.ConversationID, source.MsgID)
+	if supplied, exists := source.Extra["turn_id"]; exists && supplied != turnID {
+		return ""
+	}
+	return turnID
+}
+
+func quietHoursSourceMatches(row, source *model.MessageHub) bool {
+	turnID := quietHoursSourceTurn(source)
+	if row == nil || turnID == "" || row.TenantID != source.TenantID || row.Platform != source.Platform || row.AccountID != source.AccountID ||
+		row.ConversationID != source.ConversationID || row.IsGroup != source.IsGroup || row.IsGroup && row.GroupID != source.GroupID ||
+		row.ReceiverID != source.SenderID || row.Extra["source_message_id"] != source.MsgID || row.Extra["turn_id"] != turnID {
+		return false
+	}
+	for _, key := range []string{"reply_message_batch_id", "account_namespace"} {
+		if row.Extra[key] == nil && source.Extra[key] == nil {
+			continue
+		}
+		value, ok := row.Extra[key].(string)
+		if !ok || value != source.Extra[key] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, store *repository.MessageHubRepository, request outboundLifecycleRequest, claim *replyMessageBatchClaim) (outboundPreparation, error) {
+	var prepared outboundPreparation
+	var consumed bool
+	var stagingErr error
+	err := store.WithQuietHoursTransaction(ctx, s.delayedRepo, func(messages *repository.MessageHubRepository, delayed *repository.DelayedOutboundRepository, batches repository.ReplyMessageBatchRepository) error {
+		var err error
+		prepared, err = newOutboundLifecycle(messages).prepare(ctx, request)
+		if err != nil || !prepared.deferred {
+			return err
+		}
+		row := prepared.row
+		if !quietHoursSourceMatches(row, request.Source) || row.Extra["origin"] != string(request.Origin) {
+			return errors.New("静默出站与本次回复身份不一致")
+		}
+		if row.Status == OutboundStatusSent || row.Status == "delivered" {
+			return nil
+		}
+		if row.Status != OutboundStatusPending {
+			return errors.New("静默出站不在待发状态")
+		}
+		releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
+		stage := func(_ *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository, claims repository.ReplyMessageBatchRepository) error {
+			if err := stageQuietHoursReply(ctx, tasks, request.Channel, request.AccountID, request.Payload, row, releaseAt); err != nil {
+				return err
+			}
+			if claim == nil || claim.consumed.Load() {
+				return nil
+			}
+			conversationID := row.ConversationID
+			if row.IsGroup {
+				conversationID = row.GroupID
+			}
+			if claim.batch == nil || claim.batch.TenantID != row.TenantID || claim.identity.Platform != row.Platform ||
+				claim.identity.AccountID != row.AccountID || claim.identity.Namespace != row.Extra["account_namespace"] ||
+				claim.identity.IsGroup != row.IsGroup || claim.identity.ConversationID != conversationID || claim.batch.BatchID != row.Extra["reply_message_batch_id"] {
+				return repository.ErrReplyMessageBatchIdentity
+			}
+			if err := claims.Consume(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken); err != nil {
+				return err
+			}
+			consumed = true
+			return nil
+		}
+		if quietHoursHeld(row) {
+			return stage(messages, delayed, batches)
+		}
+		if err := messages.HoldOutboundForQuietHours(ctx, row); err != nil {
+			return err
+		}
+		if prepared.created {
+			return stage(messages, delayed, batches)
+		}
+		stagingErr = messages.WithQuietHoursTransaction(ctx, delayed, stage)
+		return nil
+	})
+	if err != nil || stagingErr != nil {
+		prepared.deferred = prepared.deferred || request.QuietHoursDeferred || loadAIReplyQuietHoursFn()(time.Now())
+		return prepared, errors.Join(err, stagingErr)
+	}
+	if consumed {
+		claim.consumed.Store(true)
+	}
+	return prepared, nil
 }
 
 // newDelayedOutboundRecord 从 canonical 行派生延迟/重试记录，保留同一逻辑身份、
@@ -444,16 +545,9 @@ func (s *WebhookService) dispatchDueDelayedOutbound(ctx context.Context) {
 	if s.delayedRepo == nil {
 		return
 	}
-	// 平台级后台派发循环：reach_delayed_outbound 是租户表，TENANT_MODE=on 时无租户
-	// ctx 的 ExpireStale（update）、CountStuckSending（query）、PickDueForUpdate/
-	// PluckDueIDs/MarkSendingIfPending 与 replayDelayedOutbound 的落库都会被隔离
-	// callback fail-closed（生产日志实证："[H-3] 延迟出站 TTL 判过期失败，本轮跳过判期但
-	// 不阻断重放: [tenant] 表 reach_delayed_outbound 需要租户上下文但 ctx 未绑定（update）"、
-	// "sending 悬挂行观测查询失败: ...（query）"）。消费者由 context.Background() 启动
-	// （startDelayedOutboundDispatch），没有 HTTP 请求 ctx 可绑，走 tenant.WithSystemScope
-	// 这条平台级豁免通道；不放宽任何带请求 ctx 的路径（本函数无 HTTP 调用方）。
 	ctx = tenant.WithSystemScope(ctx)
 	now := time.Now()
+	defer s.recoverStuckDelayedOutbound(ctx, now)
 	if n, err := s.delayedRepo.ExpireStale(ctx, now.Add(-delayedOutboundTTL)); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Msg("[H-3] 延迟出站 TTL 判过期失败，本轮跳过判期但不阻断重放")
 	} else if n > 0 {
@@ -465,30 +559,25 @@ func (s *WebhookService) dispatchDueDelayedOutbound(ctx context.Context) {
 		logger.Ctx(ctx).Warn().Int64("stuck_sending", n).
 			Msg("[H-3] 存在超阈值仍为 sending 的延迟出站行：疑似投递中进程崩溃，需人工核对该会话是否已送达（本日志只观测，未回收）")
 	}
+	if loadAIReplyQuietHoursFn()(now) {
+		return
+	}
 	picked, err := s.delayedRepo.PickDueForUpdate(ctx, now, delayedOutboundBatchSize)
 	if err != nil {
-
-		picked = nil
-		ids, err2 := s.delayedRepo.PluckDueIDs(ctx, now, delayedOutboundBatchSize)
-		if err2 != nil || len(ids) == 0 {
+		logger.Ctx(ctx).Warn().Err(err).Msg("[H-3] 延迟出站批量认领失败，改为按行认领")
+		ids, listErr := s.delayedRepo.PluckDueIDs(ctx, now, delayedOutboundBatchSize)
+		if listErr != nil {
+			logger.Ctx(ctx).Warn().Err(listErr).Msg("[H-3] 延迟出站到期列表查询失败")
 			return
 		}
-		ok, err2 := s.delayedRepo.MarkSendingIfPending(ctx, ids)
-		if err2 != nil || !ok {
-			return
-		}
-		picked, err2 = s.delayedRepo.ClaimSendingRows(ctx, ids, now)
-		if err2 != nil || len(picked) == 0 {
-			return
+		picked, err = s.delayedRepo.ClaimDueByIDs(ctx, ids, now)
+		if err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Msg("[H-3] 延迟出站按行认领中断")
 		}
 	}
 	for i := range picked {
 		s.replayDelayedOutbound(ctx, &picked[i])
 	}
-	// 租约/悬挂回收（D03）：sending 不再是"只观测不处理"的永久悬挂态。
-	// 历史无租约行与租约过期行在此判定：会话已被回复 → superseded；
-	// 无法确认外部结果 → unknown 待人工核对。绝不自动重发（可能双发）。
-	s.recoverStuckDelayedOutbound(ctx, now)
 }
 
 // recoverStuckDelayedOutbound 回收两类 sending 悬挂行（D03）：
@@ -502,7 +591,12 @@ func (s *WebhookService) recoverStuckDelayedOutbound(ctx context.Context, now ti
 		legacy = nil
 	}
 	for i := range legacy {
-		if err := s.delayedRepo.MarkSendingUnknown(ctx, legacy[i].ID, "", "历史 sending 悬挂（无租约字段），核对前不重发"); err != nil {
+		if legacy[i].TenantID == 0 {
+			logger.Ctx(ctx).Warn().Uint("id", legacy[i].ID).Msg("[H-3] legacy sending 行缺租户，保留原状态并阻止重发")
+			continue
+		}
+		legacyCtx := tenant.OnlyTenant(ctx, legacy[i].TenantID)
+		if err := s.delayedRepo.MarkSendingUnknown(legacyCtx, legacy[i].ID, "", "历史 sending 悬挂（无租约字段），核对前不重发"); err != nil {
 			logger.Ctx(ctx).Warn().Err(err).Uint("id", legacy[i].ID).Msg("[H-3] legacy 悬挂行转 unknown 失败")
 			continue
 		}
@@ -517,26 +611,19 @@ func (s *WebhookService) recoverStuckDelayedOutbound(ctx context.Context, now ti
 	}
 	for i := range expired {
 		rec := &expired[i]
-		if s.messageHubRepo != nil && rec.ConversationID != "" {
-			unreplied, _, err := s.messageHubRepo.HasUnrepliedCustomerMessage(ctx, rec.ConversationID, InboxReplyWindow)
-			if err == nil && !unreplied {
-				// 会话已被回复：这条内容无论如何都不该再投（superseded 是安全终态，
-				// 即便外部其实发成功过，也只是"已收到且已被回复"，无双发风险）。
-				if err := s.delayedRepo.MarkSendingUnknown(ctx, rec.ID, rec.ClaimToken, "租约过期且会话已被回复"); err != nil {
-					logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 过期租约行转 unknown 失败")
-					continue
-				}
-				if err := s.delayedRepo.ResolveUnknown(ctx, rec.ID, model.DelayedStatusSuperseded, now, "租约过期且会话已被回复，自动判定不再补投"); err != nil {
-					logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 过期租约行自动改判 superseded 失败")
-					continue
-				}
-				logger.Ctx(ctx).Info().Uint("id", rec.ID).Str("conv_id", rec.ConversationID).
-					Msg("[H-3] 租约过期的延迟出站因会话已被回复改判 superseded")
-				continue
-			}
+		if rec.TenantID == 0 {
+			logger.Ctx(ctx).Warn().Uint("id", rec.ID).Msg("[H-3] 过期租约行缺租户，保留原状态并阻止重发")
+			continue
 		}
-		if err := s.delayedRepo.MarkSendingUnknown(ctx, rec.ID, rec.ClaimToken, "投递租约过期，外部发送结果未知"); err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 租约过期行转 unknown 失败")
+		recoveryCtx := tenant.OnlyTenant(ctx, rec.TenantID)
+		status, err := s.delayedRepo.ResolveExpiredQuietHoursLease(recoveryCtx, rec, now)
+		if err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 租约过期行未能按实际送达证据收口")
+			continue
+		}
+		if status == model.DelayedStatusSuperseded {
+			logger.Ctx(ctx).Info().Uint("id", rec.ID).Str("conv_id", rec.ConversationID).
+				Msg("[H-3] 同账号会话存在新的已送达回复，过期延迟出站已隔离")
 			continue
 		}
 		logger.Ctx(ctx).Warn().Uint("id", rec.ID).Str("conv_id", rec.ConversationID).
@@ -547,7 +634,7 @@ func (s *WebhookService) recoverStuckDelayedOutbound(ctx context.Context, now ti
 // resolveDelayedReplayTenant 统一延迟重放租户仲裁：反查错误/歧义立即返回，绝不回退行值；
 // 只有反查未命中 (0, nil) 才允许使用 rec.TenantID。
 func (s *WebhookService) resolveDelayedReplayTenant(ctx context.Context, rec *DelayedOutboundReply) (context.Context, error) {
-	if tid, ok := tenant.FromContext(ctx); ok && tid != 0 {
+	if tid, ok := tenant.FromContext(ctx); ok && tid != 0 && !tenant.IsSystemScope(ctx) {
 		return ctx, nil
 	}
 	if s == nil || s.bridgeAccountTenantRepo == nil {
@@ -582,7 +669,6 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		return
 	}
 	rec = current
-	channel := WebhookChannel(rec.Platform)
 	now := time.Now()
 	isRetry := rec.Kind == model.DelayedKindSendRetry
 
@@ -590,73 +676,41 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 		s.abandonReplay(ctx, rec, fmt.Sprintf("重投次数用尽（%d 次）", rec.Attempts))
 		return
 	}
-	_, answered, permissionErr := newDelayedReplayPermission(s.delayedRepo, s.ingressSvc).confirm(ctx, rec)
-	if permissionErr != nil {
+	session, answered, permissionErr := newDelayedReplayPermission(s.delayedRepo, s.ingressSvc).confirm(ctx, rec)
+	if permissionErr != nil || session == nil || rec.SessionID != "" && session.SessionID != rec.SessionID {
 		logger.Ctx(ctx).Warn().Uint("id", rec.ID).Msg("[H-3] 延迟回复会话或人工权限未确认，未发起投递")
 		return
 	}
 	if answered {
-		if ferr := s.delayedRepo.FinishReplay(ctx, rec.ID, rec.ClaimToken, model.DelayedStatusSuperseded, time.Now(), ""); ferr != nil {
-			logger.Ctx(ctx).Warn().Uint("id", rec.ID).Msg("[H-3] 旧答案作废回写未完成")
+		if replaced, err := s.delayedRepo.SupersedeIfDelivered(ctx, rec); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 无法确认替代回复，未发起投递")
+			return
+		} else if replaced {
+			return
 		}
-		return
 	}
-
-	correlationID := rec.CorrelationID
-	if correlationID == "" {
-		correlationID = newOutboundCorrelation(channel, rec.AccountID, rec.ConversationID, fmt.Sprintf("delayed-%d", rec.ID))
-	}
-	ctx = OutboundCorrelationToContext(ctx, correlationID)
-	origin := OutboundOriginAI
-	if rec.Origin == string(OutboundOriginHuman) {
-		origin = OutboundOriginHuman
-	}
-	ctx = OutboundOriginToContext(ctx, origin)
-	ctx = OutboundSessionIDToContext(ctx, rec.SessionID)
-	hubMsg := &model.MessageHub{
-		TenantID:           rec.TenantID,
-		Platform:           rec.Platform,
-		AccountID:          rec.AccountID,
-		ConversationID:     rec.ConversationID,
-		SenderID:           rec.SenderID,
-		Direction:          "inbound",
-		MsgType:            "text",
-		IsGroup:            rec.IsGroup,
-		GroupID:            rec.GroupID,
-		Visibility:         rec.Visibility,
-		AudienceJSON:       append(model.JSONStrings{}, rec.AudienceJSON...),
-		VisibilityEvidence: cloneJSONMap(rec.VisibilityEvidence),
-		Extra:              cloneJSONMap(rec.HubExtra),
-		SentAt:             rec.CreatedAt,
-	}
-	p := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
 
 	var cards []model.RichCard
 	if rec.Cards != nil {
 		if raw, ok := rec.Cards["cards"]; ok {
-			if data, err := json.Marshal(raw); err == nil {
-				_ = json.Unmarshal(data, &cards)
+			encodedCards, err := json.Marshal(raw)
+			if err != nil || json.Unmarshal(encodedCards, &cards) != nil {
+				logger.Ctx(ctx).Warn().Uint("id", rec.ID).Msg("[H-3] 延迟回复卡片无法还原，未发起投递")
+				return
 			}
 		}
 	}
 
-	sent, sendErr := s.sendOutbound(DelayedReplayToContext(ctx), channel, rec.AccountID, p, rec.Content, hubMsg, cards)
+	sent, sendErr := s.sendClaimedDelayedReply(ctx, rec, cards)
 
 	switch {
-	case sent:
-		// 只有确实交给下游才按 sent 收口；这仍不代表平台已收件。
-		// 回写带 claim_token 栅栏：租约过期被重认领后，旧 worker 的回写 0 行拒绝。
-		if err := s.delayedRepo.MarkSent(ctx, rec.ID, rec.ClaimToken, time.Now()); err != nil {
-			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 延迟回复状态回写失败")
+	case sent || errors.Is(sendErr, errDelayedReplySuperseded):
+		return
+	case errors.Is(sendErr, errDelayedReplyUnconfirmed) || !sent && sendErr == nil:
+		if err := s.delayedRepo.FinishReplay(ctx, rec.ID, rec.ClaimToken, model.DelayedStatusUnknown, time.Now(), "未取得明确的投递结果，禁止自动重发"); err != nil {
+			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 未知结果回写失败")
 		}
 	case !isRetry:
-		// 免打扰首发仍只尝试一次。失败不能伪报成功，也不补触发新的回答或自动重投。
-		if sendErr == nil {
-			if err := s.delayedRepo.MarkSendingUnknown(ctx, rec.ID, rec.ClaimToken, "首发未取得成功交接事实"); err != nil {
-				logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 首发未知结果回写失败")
-			}
-			return
-		}
 		if err := s.delayedRepo.FinishReplay(ctx, rec.ID, rec.ClaimToken, model.DelayedStatusFailed, now, sendErr.Error()); err != nil {
 			logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 首发失败结果回写失败")
 		}
@@ -679,15 +733,42 @@ func (s *WebhookService) replayDelayedOutbound(ctx context.Context, rec *Delayed
 	}
 }
 
+func (s *WebhookService) sendClaimedDelayedReply(ctx context.Context, rec *DelayedOutboundReply, cards []model.RichCard) (bool, error) {
+	ctx = OutboundCorrelationToContext(ctx, rec.CorrelationID)
+	ctx = OutboundOriginToContext(ctx, OutboundOrigin(rec.Origin))
+	ctx = OutboundSessionIDToContext(ctx, rec.SessionID)
+	sourceID, _ := rec.HubExtra["source_message_id"].(string)
+	source := &model.MessageHub{
+		TenantID:           rec.TenantID,
+		MsgID:              sourceID,
+		Platform:           rec.Platform,
+		AccountID:          rec.AccountID,
+		ConversationID:     rec.ConversationID,
+		SenderID:           rec.SenderID,
+		Direction:          "inbound",
+		MsgType:            model.MsgTypeText,
+		IsGroup:            rec.IsGroup,
+		GroupID:            rec.GroupID,
+		Visibility:         rec.Visibility,
+		AudienceJSON:       append(model.JSONStrings{}, rec.AudienceJSON...),
+		VisibilityEvidence: cloneJSONMap(rec.VisibilityEvidence),
+		Extra:              cloneJSONMap(rec.HubExtra),
+		SentAt:             rec.CreatedAt,
+	}
+	payload := &ParsedPayload{EventID: fmt.Sprintf("delayed-%d-%s", rec.ID, rec.ClaimToken), Sender: rec.SenderID}
+	return s.sendOutboundWithLease(DelayedReplayToContext(ctx), WebhookChannel(rec.Platform), rec.AccountID, payload, rec.Content, source, cards, rec)
+}
+
 // abandonReplay 把重放行收口为终态 failed，并给这条客户消息留最后一次补触发机会：
 // 重试通道放弃后，会话里仍是未回复的入站行，不能就此没人应答。
 func (s *WebhookService) abandonReplay(ctx context.Context, rec *DelayedOutboundReply, reason string) {
 	if err := s.delayedRepo.FinishReplay(ctx, rec.ID, rec.ClaimToken, model.DelayedStatusFailed, time.Now(), reason); err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Uint("id", rec.ID).Msg("[H-3] 重放终态回写失败")
+		return
 	}
 	logger.Ctx(ctx).Error().Uint("id", rec.ID).Str("conv_id", rec.ConversationID).
 		Str("reason", reason).Msg("[H-3] 延迟出站放弃重投，改判 failed")
-	if s.ingressSvc == nil || rec.ConversationID == "" {
+	if s.ingressSvc == nil || rec.ConversationID == "" || rec.Kind != model.DelayedKindSendRetry {
 		return
 	}
 	s.ingressSvc.RecheckUnrepliedAndTrigger(context.WithoutCancel(ctx), rec.ConversationID, "")
@@ -730,14 +811,25 @@ func (s *WebhookService) rejectDuplicateDeliveredReply(ctx context.Context, chan
 	}
 }
 
-// sendOutbound 投递一条 AI 回复。
-//
-// 返回值是投递事实：sent 表示至少有一跳成功；sendErr 是"这一条回复没能交出去"的原因，
-// 前置不满足（缺 sessionWebhook、窗口过期、账号 id 非法、域名非法、渠道不支持）也要构造
-// 一个不可重试的 *ChannelError 带回去 —— 返回 (false, nil) 等于向调用方谎报"没有发生失败"：
-// 重放 worker 只能记一句"无渠道错误"，失败轨迹与类别就此丢失。
-// 调用方据 sendErr 决定是否进入持久化重试通道（只重试 Retryable 的那批）。
+var (
+	errDelayedReplyUnconfirmed = errors.New("延迟回复投递结果未确认")
+	errDelayedReplySuperseded  = errors.New("同一会话已有更新的已送达回复")
+)
+
 func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard) (sent bool, sendErr error) {
+	return s.sendOutboundWithLease(ctx, channel, accountID, p, content, hubMsg, cards, nil)
+}
+
+func (s *WebhookService) sendOutboundWithLease(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, replay *DelayedOutboundReply) (sent bool, sendErr error) {
+	return s.sendOutboundWithEvidence(ctx, channel, accountID, p, content, hubMsg, cards, replay, &outboundEvidence{})
+}
+
+type outboundEvidence struct {
+	enqueued           bool
+	quietHoursDeferred bool
+}
+
+func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, content string, hubMsg *model.MessageHub, cards []model.RichCard, replay *DelayedOutboundReply, evidence *outboundEvidence) (sent bool, sendErr error) {
 	conversationScope := inboxScopeForChannelAccount(string(channel), accountID)
 	sourceHubProvided := hubMsg != nil
 	ctxTenantID, _ := tenant.FromContext(ctx)
@@ -849,16 +941,32 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			Msg("outbound_text_overflow")
 	}
 
-	if !agent_runtime.ClaimReply(p.EventID) {
-		logger.Ctx(ctx).Info().Str("event_id", p.EventID).Msg("skip duplicate outbound (event already replied)")
-
+	eventID := payloadEventID(p)
+	if !agent_runtime.ClaimReply(eventID) {
+		logger.Ctx(ctx).Info().Str("event_id", eventID).Msg("skip duplicate outbound (event already replied)")
+		if replay == nil && !isDelayedReplay(ctx) && s.delayedRepo != nil && hubMsg != nil && OutboundOriginFromContext(ctx) == OutboundOriginAI {
+			turnID := quietHoursSourceTurn(hubMsg)
+			if turnID == "" || hubMsg.Platform != string(channel) || hubMsg.AccountID != accountID {
+				return false, nil
+			}
+			probe := newDelayedOutboundRecord(ctx, channel, accountID, p, content, hubMsg, cards, model.DelayedKindQuietHours)
+			probe.Origin = string(OutboundOriginAI)
+			if probe.HubExtra == nil {
+				probe.HubExtra = model.JSONMap{}
+			}
+			probe.HubExtra["source_message_id"] = hubMsg.MsgID
+			probe.HubExtra["turn_id"] = turnID
+			staged, err := s.delayedRepo.IsQuietHoursReplyStaged(ctx, probe)
+			evidence.quietHoursDeferred = staged && err == nil
+			return staged, err
+		}
 		return false, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, utils.MediumTimeout)
 	defer func() {
 		if !sent {
-			agent_runtime.ReleaseReply(p.EventID)
+			agent_runtime.ReleaseReply(eventID)
 		}
 		cancel()
 	}()
@@ -866,6 +974,8 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	var canonical *model.MessageHub
 	retrySourceHub := hubMsg
 	canRetryPersist := false
+	quietHours := loadAIReplyQuietHoursFn()(time.Now())
+	quietHoursHandled := quietHours
 	// markSendFailed 统一记录真实错误；canonical 行的终态由 lifecycle 在 sender 返回后
 	// 结算一次，避免旧 outboundSendFailed 再另造一条 fail trace。
 	markSendFailed := func(err error) {
@@ -890,7 +1000,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 	//  2. 释放 AI 处理中标记；实时路径补一次「未回复」检查。
 	//     重放路径不做补触发：这条记录本身就是待投回复，重投结果由 replayDelayedOutbound 收口。
 	defer func() {
-		if canRetryPersist && sendErr != nil && !sent && !isDelayedReplay(ctx) {
+		if canRetryPersist && sendErr != nil && !sent && !isDelayedReplay(ctx) && !quietHoursHandled {
 			s.enqueueSendRetry(ctx, channel, accountID, p, content, retrySourceHub, cards, sendErr)
 		}
 		if s.ingressSvc == nil || hubMsg == nil || hubMsg.ConversationID == "" {
@@ -898,7 +1008,7 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 		cleanupCtx := context.WithoutCancel(ctx)
 		s.ingressSvc.ReleaseAIProcessingFlag(cleanupCtx, hubMsg.ConversationID, conversationScope)
-		if isDelayedReplay(ctx) {
+		if isDelayedReplay(ctx) || quietHoursHandled {
 			return
 		}
 		s.mu.Lock()
@@ -913,6 +1023,27 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			s.ingressSvc.RecheckUnrepliedAndTrigger(cleanupCtx, hubMsg.ConversationID, "", conversationScope)
 		})
 	}()
+	if quietHours && isDelayedReplay(ctx) {
+		return false, errDelayedReplyUnconfirmed
+	}
+	if replay == nil && s.delayedRepo != nil {
+		existing, err := s.delayedRepo.FindByCorrelationID(ctx, tenantID, correlationID)
+		if err != nil {
+			quietHoursHandled = true
+			return false, preSendFailure(channel, CategoryBadRequest, "延迟出站状态未确认，已阻止重复投递")
+		}
+		if existing != nil {
+			quietHoursHandled = true
+			if isDelayedReplay(ctx) || existing.Kind != model.DelayedKindQuietHours || existing.HubExtra["quiet_hours_hold"] != true ||
+				existing.Status != model.DelayedStatusPending && existing.Status != model.DelayedStatusSending ||
+				hubMsg == nil || existing.Platform != string(channel) || existing.AccountID != accountID || existing.ConversationID != hubMsg.ConversationID ||
+				existing.SenderID != hubMsg.SenderID || existing.IsGroup != hubMsg.IsGroup || existing.IsGroup && existing.GroupID != hubMsg.GroupID ||
+				existing.Origin != string(OutboundOriginFromContext(ctx)) {
+				return false, preSendFailure(channel, CategoryBadRequest, "同一逻辑回复已有延迟任务，禁止重复投递")
+			}
+			quietHours = true
+		}
+	}
 	// sender 只负责 transport；先确认渠道实现，再建立 canonical pending 行。
 	sender, ok := s.outboundSenderFor(channel)
 	if !ok {
@@ -928,7 +1059,8 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 			recordOutboundSendFailed(channel, sendErr)
 			return false, sendErr
 		}
-		if finder, ok := s.ensureOutboundLifecycleStore().(interface {
+		store := s.ensureOutboundLifecycleStore()
+		if finder, ok := store.(interface {
 			FindConflictingOutboundReply(context.Context, *model.MessageHub) (*model.MessageHub, error)
 		}); ok {
 			duplicate, findErr := finder.FindConflictingOutboundReply(ctx, &model.MessageHub{
@@ -939,7 +1071,19 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 				Direction:      "outbound",
 				Content:        content,
 			})
+			if findErr == nil && duplicate != nil && duplicate.Status == OutboundStatusPending && (quietHours || quietHoursHeld(duplicate) || replay != nil) &&
+				duplicate.MsgID == outboundHubMsgID(channel, correlationID) && hubCorrelationID(duplicate.Extra) == correlationID {
+				quietHoursHandled = true
+				if otherFinder, ok := store.(interface {
+					FindOtherQuietHoursConflict(context.Context, *model.MessageHub) (*model.MessageHub, error)
+				}); ok {
+					duplicate, findErr = otherFinder.FindOtherQuietHoursConflict(ctx, duplicate)
+				}
+			}
 			if findErr != nil {
+				if quietHoursHandled || replay != nil && replay.Kind == model.DelayedKindQuietHours {
+					return false, preSendFailure(channel, CategoryBadRequest, "静默出站查重失败，已阻止投递")
+				}
 				retryErr := &ChannelError{
 					Channel:   string(channel),
 					Category:  CategoryUnknown,
@@ -1007,8 +1151,11 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		}
 	}
 	hubMsg = s.hydrateQQPassiveReplyAnchor(ctx, channel, accountID, hubMsg)
-	lifecycle := newOutboundLifecycle(s.ensureOutboundLifecycleStore())
-	canonical, err := lifecycle.Begin(ctx, outboundLifecycleRequest{
+	store := s.ensureOutboundLifecycleStore()
+	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
+		quietHours, quietHoursHandled = true, true
+	}
+	request := outboundLifecycleRequest{
 		Channel:            channel,
 		AccountID:          accountID,
 		Payload:            p,
@@ -1018,9 +1165,38 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		Origin:             OutboundOriginFromContext(ctx),
 		SessionID:          outboundSessionIDFromContext(ctx),
 		CardsFallbackCount: cardsFallbackCount,
-	})
+		QuietHoursDeferred: quietHours,
+	}
+	lifecycle := newOutboundLifecycle(store)
+	var err error
+	messages, databaseStore := store.(*repository.MessageHubRepository)
+	if replay == nil && !isDelayedReplay(ctx) && databaseStore && s.delayedRepo != nil {
+		prepared, prepareErr := s.prepareOutboundWithQuietHours(ctx, messages, request, replyBatch)
+		if prepared.deferred {
+			quietHoursHandled = true
+			if prepareErr != nil {
+				logger.Ctx(ctx).Error().Err(prepareErr).Str("channel", string(channel)).Msg("静默回复暂存事务失败，已阻止投递")
+				return false, preSendFailure(channel, CategoryBadRequest, "静默回复暂存失败，已阻止网络投递")
+			}
+			evidence.quietHoursDeferred = prepared.row.Status == OutboundStatusPending
+			return request.Origin == OutboundOriginAI || prepared.row.Status == OutboundStatusSent || prepared.row.Status == "delivered", nil
+		}
+		canonical, err = prepared.row, prepareErr
+	} else if replay == nil {
+		canonical, err = lifecycle.Begin(ctx, request)
+	} else {
+		if !databaseStore || replay.TenantID != tenantID || replay.Platform != string(channel) || replay.AccountID != accountID ||
+			replay.ConversationID != convIDOrEmpty(hubMsg) || replay.CorrelationID != correlationID || replay.SessionID != request.SessionID {
+			return false, errDelayedReplyUnconfirmed
+		}
+		rows, lookupErr := messages.GetByMsgIDsInScopeWithConv(ctx, replay.Platform, accountID, replay.ConversationID, []string{outboundHubMsgID(channel, correlationID)})
+		if lookupErr != nil || len(rows) != 1 || rows[0].Status != OutboundStatusPending || hubCorrelationID(rows[0].Extra) != correlationID || !quietHoursSourceMatches(&rows[0], hubMsg) {
+			return false, errors.Join(errDelayedReplyUnconfirmed, lookupErr)
+		}
+		canonical = &rows[0]
+	}
 	if err != nil {
-		if errors.Is(err, errOutboundLifecycleStoreUnavailable) || errors.Is(err, errOutboundLifecycleSourceUnavailable) || errors.Is(err, errOutboundLifecycleTargetUnavailable) {
+		if quietHoursHandled || errors.Is(err, errOutboundLifecycleStoreUnavailable) || errors.Is(err, errOutboundLifecycleSourceUnavailable) || errors.Is(err, errOutboundLifecycleTargetUnavailable) {
 			sendErr = preSendFailure(channel, CategoryBadRequest, "出站持久化失败，未发起网络投递: "+err.Error())
 			recordOutboundSendFailed(channel, sendErr)
 			return false, sendErr
@@ -1043,25 +1219,88 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		canRetryPersist = true
 		return
 	}
-	if replyBatch != nil {
-		if err := replyBatch.consume(ctx); err != nil {
-			sendErr = fmt.Errorf("reply batch consumption failed after outbound persistence: %w", err)
-			recordOutboundSendFailed(channel, sendErr)
-			return false, sendErr
-		}
-	}
 	ctx = outboundCanonicalToContext(ctx, canonical)
 	retrySourceHub = canonical
 	canRetryPersist = canonical.Status == OutboundStatusPending
 	if canonical.Status == OutboundStatusSent || canonical.Status == "delivered" {
 		return true, nil
 	}
-	if canonical.Status == OutboundStatusUnknown {
-		return false, preSendFailure(channel, CategoryUnknown, "同一逻辑回复已是 unknown，禁止自动重发")
+	if canonical.Status == OutboundStatusUnknown || canonical.Status == OutboundStatusPending && !pendingOutboundCanSend(canonical) {
+		canRetryPersist = false
+		quietHoursHandled = true
+		if replay != nil {
+			return false, errDelayedReplyUnconfirmed
+		}
+		if canonical.Status == OutboundStatusUnknown {
+			return false, preSendFailure(channel, CategoryBadRequest, "同一逻辑回复投递结果不明 (unknown)，禁止自动重发")
+		}
+		return false, preSendFailure(channel, CategoryBadRequest, "同一逻辑回复已有投递记录，禁止自动重发")
 	}
-	if !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()) {
-		if s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
-			return false, nil
+	if canonical.Status != OutboundStatusPending {
+		return false, preSendFailure(channel, CategoryBadRequest, "出站非待发状态，禁止重复投递")
+	}
+	if !isDelayedReplay(ctx) && (quietHours || quietHoursHeld(canonical) || loadAIReplyQuietHoursFn()(time.Now())) {
+		quietHoursHandled = true
+		canRetryPersist = false
+		if !quietHoursSourceMatches(canonical, hubMsg) {
+			return false, preSendFailure(channel, CategoryBadRequest, "静默出站与本次回复身份不一致")
+		}
+		if databaseStore && s.delayedRepo != nil {
+			request.QuietHoursDeferred = true
+			prepared, prepareErr := s.prepareOutboundWithQuietHours(ctx, messages, request, replyBatch)
+			if prepareErr != nil {
+				return false, preSendFailure(channel, CategoryBadRequest, "静默回复暂存失败，已阻止网络投递")
+			}
+			evidence.quietHoursDeferred = prepared.row.Status == OutboundStatusPending
+			return request.Origin == OutboundOriginAI || prepared.row.Status == OutboundStatusSent || prepared.row.Status == "delivered", nil
+		}
+		if !quietHoursHeld(canonical) {
+			holdStore, ok := s.ensureOutboundLifecycleStore().(interface {
+				HoldOutboundForQuietHours(context.Context, *model.MessageHub) error
+			})
+			if !ok || holdStore.HoldOutboundForQuietHours(ctx, canonical) != nil {
+				return false, preSendFailure(channel, CategoryBadRequest, "静默出站隔离失败，已阻止网络投递")
+			}
+		}
+		if !s.enqueueDelayedOutbound(ctx, channel, accountID, p, content, canonical, cards) {
+			return false, preSendFailure(channel, CategoryBadRequest, "静默回复任务未确认，已阻止网络投递")
+		}
+		if err := replyBatch.consume(ctx); err != nil {
+			return false, preSendFailure(channel, CategoryBadRequest, "静默回复批次未确认，已阻止网络投递")
+		}
+		evidence.quietHoursDeferred = true
+		return OutboundOriginFromContext(ctx) == OutboundOriginAI, nil
+	}
+	if quietHoursHeld(canonical) && (replay == nil || replay.Kind != model.DelayedKindQuietHours) {
+		return false, errDelayedReplyUnconfirmed
+	}
+	if replyBatch != nil && replay == nil {
+		if err := replyBatch.consume(ctx); err != nil {
+			canRetryPersist = false
+			sendErr = fmt.Errorf("reply batch consumption failed after outbound persistence: %w", err)
+			recordOutboundSendFailed(channel, sendErr)
+			return false, sendErr
+		}
+	}
+	if replay != nil {
+		if replay.Origin == string(OutboundOriginAI) {
+			scope := messagePolicyScope(replay.Platform, replay.AccountID, replay.IsGroup, replay.HubExtra)
+			policyCtx, policyErr := s.accountReplyContext(ctx, scope)
+			if policyErr != nil {
+				return false, errors.Join(errDelayedReplyUnconfirmed, policyErr)
+			}
+			ctx = policyCtx
+		}
+		if replaced, err := s.delayedRepo.SupersedeIfDelivered(ctx, replay); err != nil {
+			return false, errors.Join(errDelayedReplyUnconfirmed, err)
+		} else if replaced {
+			return false, errDelayedReplySuperseded
+		}
+		current, err := s.delayedRepo.ConfirmReplayLease(ctx, replay, time.Now())
+		if err != nil || current == nil || current.Content != content || current.Content != canonical.Content || current.SenderID != canonical.ReceiverID ||
+			current.AccountID != accountID || current.CorrelationID != correlationID || (current.Kind == model.DelayedKindQuietHours) != quietHoursHeld(canonical) ||
+			loadAIReplyQuietHoursFn()(time.Now()) {
+			return false, errors.Join(errDelayedReplyUnconfirmed, err)
 		}
 	}
 	res := sender.Send(ctx, &OutboundRequest{
@@ -1075,24 +1314,65 @@ func (s *WebhookService) sendOutbound(ctx context.Context, channel WebhookChanne
 		Fail:               markSendFailed,
 		FailUntracked:      markSendFailedLogged,
 	})
+	if replay != nil && res != nil && (res.Unknown || res.Partial || sendErr != nil && (res.Sent || res.Queued)) {
+		unconfirmed := *res
+		unconfirmed.Sent, unconfirmed.Queued, unconfirmed.Unknown = false, false, true
+		res = &unconfirmed
+	}
 	if res != nil {
 		sent = res.Sent || res.Queued
+		evidence.enqueued = res.Queued
 	}
 	if !sent && sendErr == nil {
 		if res != nil && res.Unknown {
 			sendErr = unknownDeliveryFailure(channel, "sender reported unknown delivery result")
 		} else {
 			sendErr = unknownDeliveryFailure(channel, "sender reported neither success nor failure")
+			if res == nil {
+				res = &OutboundResult{Unknown: true}
+			} else {
+				unconfirmed := *res
+				unconfirmed.Unknown = true
+				res = &unconfirmed
+			}
 		}
 	}
-	settled, settleErr := lifecycle.Settle(ctx, canonical, res, sendErr)
+	var settled *model.MessageHub
+	var settleErr error
+	if replay == nil {
+		settled, settleErr = lifecycle.Settle(ctx, canonical, res, sendErr)
+	} else {
+		var superseded bool
+		settleErr = s.delayedRepo.WithReplaySettlement(ctx, replay, canonical.ID, func(messages *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository) error {
+			var err error
+			settled, err = newOutboundLifecycle(messages).Settle(ctx, canonical, res, sendErr)
+			if err != nil || !sent {
+				return err
+			}
+			if replay.Kind == model.DelayedKindQuietHours {
+				status, err := tasks.CompleteQuietHoursReplay(ctx, replay, time.Now())
+				superseded = status == model.DelayedStatusSuperseded
+				return err
+			}
+			return tasks.MarkSent(ctx, replay.ID, replay.ClaimToken, time.Now())
+		})
+		if settleErr == nil && superseded {
+			return false, errDelayedReplySuperseded
+		}
+	}
 	if settleErr != nil {
 		canRetryPersist = false
 		sendErr = errors.Join(sendErr, settleErr)
+		if replay != nil {
+			return false, errors.Join(errDelayedReplyUnconfirmed, sendErr)
+		}
 		return sent, sendErr
 	}
 	canonical = settled
 	canRetryPersist = canonical != nil && canonical.Status == OutboundStatusPending
+	if replay != nil && (canonical == nil || canonical.Status == OutboundStatusUnknown || res != nil && res.Unknown) {
+		return false, errors.Join(errDelayedReplyUnconfirmed, sendErr)
+	}
 	return
 }
 
@@ -1117,6 +1397,48 @@ func convIDOrEmpty(h *model.MessageHub) string {
 // 就会在这一点上被文案左右（文案换个说法，重试行为就变了）。
 func preSendFailure(channel WebhookChannel, category ChannelErrorCategory, reason string) *ChannelError {
 	return &ChannelError{Channel: string(channel), Category: category, Retryable: false, Raw: reason}
+}
+
+func quietHoursHeld(row *model.MessageHub) bool {
+	if row == nil {
+		return false
+	}
+	value, present := row.Extra["quiet_hours_hold"]
+	return present && value != false
+}
+
+func pendingOutboundCanSend(row *model.MessageHub) bool {
+	if row.ClaimedAt != nil || row.PushAttempts != 0 || row.PlatformMsgID != "" || row.RecalledAt != nil || row.Extra["delivery_kind"] == "audit" || strings.HasPrefix(row.PushError, "reconciled_unknown:") {
+		return false
+	}
+	switch row.PushError {
+	case "ack_unknown", "outbound_commit_expired", "outbound_push_exhausted", "outbound_stale_expired", "outbound_orphan_expired":
+		return false
+	}
+	for _, key := range []string{"duplicate_of", "outbound_protocol", "original_occurred_at"} {
+		if _, present := row.Extra[key]; present {
+			return false
+		}
+	}
+	for _, key := range []string{"unknown", "partial"} {
+		if value, present := row.Extra[key]; present && value != false {
+			return false
+		}
+	}
+	for _, key := range []string{"history_only", "is_backfill", "backfill", "time_untrusted", "sagex", "ctx.sagex", "event_id_untrusted"} {
+		if value, present := row.Extra[key]; present && value != false && value != "false" {
+			return false
+		}
+	}
+	if direction, ok := row.Extra["direction_observed"].(string); ok && strings.EqualFold(strings.TrimSpace(direction), "unknown") {
+		return false
+	}
+	switch row.Extra["delivery_state"] {
+	case nil, "", OutboundStatusPending, OutboundStatusSendFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 func unknownDeliveryFailure(channel WebhookChannel, reason string) *ChannelError {

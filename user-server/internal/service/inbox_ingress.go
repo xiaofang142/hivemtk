@@ -815,7 +815,7 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	return result, nil
 }
 
-func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event *model.MessageEvent, outcome, reason string) {
+func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event *model.MessageEvent, outcome, reason string, policySource ...string) {
 	if s == nil || event == nil {
 		return
 	}
@@ -828,39 +828,57 @@ func (s *InboxIngressService) recordAITriggerDecision(ctx context.Context, event
 	now := time.Now()
 	status := tracing.StatusOk
 	abnormal := ""
-	if outcome == "skipped" {
+	switch outcome {
+	case "skipped":
 		status = tracing.StatusSkipped
+		abnormal = reason
+	case "failed":
+		status = tracing.StatusAbnormal
 		abnormal = reason
 	}
 	traceID := tracing.NodeTraceID(event.ConversationID, "")
 	turnID := tracing.BusinessTurnID(tenant.WriteTenantID(ctx), event.Channel, accountID, event.ConversationID, event.EventID)
+	output := map[string]any{"outcome": outcome, "reason": reason}
+	if len(policySource) > 0 && policySource[0] != "" {
+		output["policy_source"] = policySource[0]
+	}
 	_ = tracing.RecordNodeContext(ctx, tracing.NodeSpan{
 		TraceID: traceID, TurnID: turnID, ConversationID: event.ConversationID,
 		AccountID: accountID, Channel: event.Channel,
 		Node: tracing.NodeAITriggerDecision, NodeOrder: tracing.NodeOrder(tracing.NodeAITriggerDecision),
 		Direction: "inbound", MsgID: event.EventID,
 		Input:  map[string]any{"event_id": event.EventID, "session_id": event.SessionID},
-		Output: map[string]any{"outcome": outcome, "reason": reason},
+		Output: output,
 		Status: status, Abnormal: abnormal, StartedAt: &now, CompletedAt: &now, DurationMeasured: true,
 	})
 }
 
-// aiTriggerOutcome 是触发 AI 回复的结论，供调用方区分「已启动」「被阈值推迟」「被策略拦下」。
-//
-// 阈值门是策略性推迟而不是失败：攒够条数自然会触发，重试既不会加速也不会改变结论。
-// 恢复 worker 依赖这个区分，否则会把正常的阈值等待误判成触发失败并耗尽重试。
 type aiTriggerOutcome int
 
 const (
-	// aiTriggerNotStarted 表示本次没有启动生成，且原因不是阈值等待（策略关闭、缺配置等）。
 	aiTriggerNotStarted aiTriggerOutcome = iota
-	// aiTriggerStarted 表示已进入生成流程。
 	aiTriggerStarted
-	// aiTriggerThresholdPending 表示消息已登记进批次，等累计到阈值再回复。
 	aiTriggerThresholdPending
+	aiTriggerClaimFailed
+	aiTriggerPolicyDenied
 )
 
 func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
+	outcome := s.attemptAITrigger(ctx, event)
+	if outcome != aiTriggerClaimFailed {
+		return outcome
+	}
+	s.scheduleAIReplyRecovery(tenant.BackgroundWithTenant(ctx), &model.AIReplyRecovery{
+		Platform:       event.Channel,
+		AccountID:      strings.TrimSpace(resolveAccountID(event)),
+		ConversationID: event.ConversationID,
+		OriginKey:      event.EventID,
+		Reason:         aiReplyRecoveryReasonClaimFailed,
+	}, aiReplyRecoveryRetryBase)
+	return aiTriggerNotStarted
+}
+
+func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -868,8 +886,8 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 			Str("reason", decision.Reason).
 			Str("policy_source", decision.Source).
 			Msg("[Inbox] channel policy disabled AI auto-reply")
-		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason)
-		return aiTriggerNotStarted
+		s.recordAITriggerDecision(ctx, event, "skipped", decision.Reason, decision.Source)
+		return aiTriggerPolicyDenied
 	}
 	accountID := ""
 	if event.Extra != nil {
@@ -933,10 +951,11 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	}
 	replyBatch, err := s.claimReplyMessageBatch(ctx, event)
 	if err != nil {
-		logger.Ctx(ctx).Warn().Err(err).Msg("claim reply message batch failed; continue without threshold gating")
-		s.recordAITriggerDecision(ctx, event, "proceed", "reply_message_batch_claim_failed")
+		logger.Ctx(ctx).Warn().Err(err).Msg("[Inbox] 回复批次认领失败，停止本次生成")
+		s.recordAITriggerDecision(ctx, event, "failed", aiReplyRecoveryReasonClaimFailed)
+		return aiTriggerClaimFailed
 	}
-	if err == nil && s.replyMessageBatches != nil && replyBatch == nil {
+	if s.replyMessageBatches != nil && replyBatch == nil {
 		s.recordAITriggerDecision(ctx, event, "skipped", "reply_message_threshold_not_reached")
 		return aiTriggerThresholdPending
 	}
@@ -1257,6 +1276,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		}
 	}
 
+	extra := model.JSONMap{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]}
 	ev := &model.MessageEvent{
 		EventID:        uuid.NewString(),
 		Channel:        last.Platform,
@@ -1270,8 +1290,9 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		IsGroup:        last.IsGroup,
 		GroupID:        last.GroupID,
 		Timestamp:      last.SentAt,
-		Extra:          map[string]any{"account_id": last.AccountID},
+		Extra:          extra,
 	}
+	copySageXSourceMarkers(extra, last.Extra)
 	logger.Ctx(ctx).Info().
 		Str("conv_id", conversationID).
 		Str("event_id", ev.EventID).
@@ -1363,9 +1384,10 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 				Int("merged_content_len", len(mergedEvent.Content)).
 				Msg("[Inbox][Batch] 合并多条 inbound 消息触发一次 AI")
 		}
-		s.triggerAIForEvent(ctx, &mergedEvent)
-		batchResult.TriggeredAI = true
-		batchResult.Reason = fmt.Sprintf("batch: %d messages merged, 1 AI trigger", len(newInboundContents))
+		if s.triggerAIForEvent(ctx, &mergedEvent) == aiTriggerStarted {
+			batchResult.TriggeredAI = true
+			batchResult.Reason = fmt.Sprintf("batch: %d messages merged, 1 AI trigger", len(newInboundContents))
+		}
 	}
 	return batchResult, nil
 }

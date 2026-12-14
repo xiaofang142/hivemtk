@@ -16,6 +16,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
@@ -23,21 +24,59 @@ import (
 	"gorm.io/gorm"
 )
 
+func newOutboundDeliveryTestDB(t *testing.T, ctx context.Context, additionalModels ...any) *gorm.DB {
+	t.Helper()
+	db := testutil.NewTestDB(t, append([]any{&model.MessageHub{}}, additionalModels...)...)
+	outboundfixture.Migrate(t, db.WithContext(ctx))
+	return db
+}
+
 func seedDeliveryPage(t *testing.T, db *gorm.DB, ctx context.Context, account string, count int, msgType string) []model.MessageHub {
 	t.Helper()
-	tenantID, _ := tenant.FromContext(ctx)
-	rows := make([]model.MessageHub, count)
-	for i := range rows {
-		rows[i] = model.MessageHub{TenantID: tenantID, Platform: "douyin_shop", AccountID: account,
-			Direction: "outbound", Status: "pending", MsgType: msgType, MsgID: fmt.Sprintf("%d-%s-%s-%d", tenantID, account, msgType, i)}
+	return seedDeliveryRows(t, db, ctx, account, msgType, make([]model.MessageHub, count))
+}
+
+func seedDeliveryRows(t *testing.T, db *gorm.DB, ctx context.Context, account, msgType string, rows []model.MessageHub) []model.MessageHub {
+	t.Helper()
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		t.Fatal("出站分页夹具需要明确的租户上下文")
 	}
+	for i := range rows {
+		row := &rows[i]
+		row.TenantID = tenantID
+		row.Platform = "douyin_shop"
+		row.AccountID = account
+		row.Direction = "outbound"
+		row.MsgType = msgType
+		row.MsgID = fmt.Sprintf("%d-%s-%s-%d", tenantID, account, msgType, i)
+		if row.Status == "" {
+			row.Status = "pending"
+		}
+	}
+	outboundfixture.HumanReplies(t, db.WithContext(ctx), rows)
 	if err := db.WithContext(ctx).Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.WithContext(ctx).Where("tenant_id = ? AND account_id = ? AND msg_type = ?", tenantID, account, msgType).Order("id").Find(&rows).Error; err != nil {
+	var stored []model.MessageHub
+	if err := db.WithContext(ctx).Where("tenant_id = ? AND account_id = ? AND msg_type = ? AND direction = 'outbound'", tenantID, account, msgType).Order("id").Find(&stored).Error; err != nil {
 		t.Fatal(err)
 	}
-	return rows
+	if len(stored) != len(rows) {
+		t.Fatalf("期望 %d 条出站夹具，实际 %d 条", len(rows), len(stored))
+	}
+	return stored
+}
+
+func seedReclaimableTextReplies(t *testing.T, db *gorm.DB, ctx context.Context, account string) {
+	t.Helper()
+	now := time.Now()
+	expiredClaim := now.Add(-2 * InboxOutboundClaimTimeout)
+	seedDeliveryRows(t, db, ctx, account, "text", []model.MessageHub{
+		{Status: "inflight", ClaimedAt: &expiredClaim, PushAttempts: 1, CreatedAt: expiredClaim.Add(-InboxOutboundClaimTimeout)},
+		{PushAttempts: repository.MaxOutboundPushAttempts},
+		{CreatedAt: now.Add(-2 * OutboundStaleAfterDefault)},
+	})
 }
 
 func assertDeliveryRowUnchanged(t *testing.T, db *gorm.DB, ctx context.Context, want model.MessageHub) {
@@ -54,9 +93,9 @@ func assertDeliveryRowUnchanged(t *testing.T, db *gorm.DB, ctx context.Context, 
 func TestOutboundDelivery_PagesPastDeniedRowsAndHonorsLimit(t *testing.T) {
 	for _, mode := range []string{"poll", "owed"} {
 		t.Run(mode, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.MessageHub{})
-			repo := repository.NewMessageHubRepositoryWithDB(db)
 			ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "page", "text")
+			db := newOutboundDeliveryTestDB(t, ctx)
+			repo := repository.NewMessageHubRepositoryWithDB(db)
 			denied := seedDeliveryPage(t, db, ctx, "page", 127, "image")
 			allowed := seedDeliveryPage(t, db, ctx, "page", 3, "text")
 			other := tenant.WithTenantID(context.Background(), 502)
@@ -113,8 +152,8 @@ func TestOutboundDelivery_PagesPastDeniedRowsAndHonorsLimit(t *testing.T) {
 }
 
 func TestOutboundDelivery_PollReturnsCommittedClaimsOnLaterPageError(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "partial", "text")
+	db := newOutboundDeliveryTestDB(t, ctx)
 	texts := seedDeliveryPage(t, db, ctx, "partial", 1, "text")
 	seedDeliveryPage(t, db, ctx, "partial", 64, "image")
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repository.NewMessageHubRepositoryWithDB(db)}
@@ -156,8 +195,8 @@ func TestOutboundDelivery_AutomaticReclaimStaysDisabled(t *testing.T) {
 func TestOutboundDelivery_PageWriteErrorRollsBack(t *testing.T) {
 	for _, mode := range []string{"poll", "owed"} {
 		t.Run(mode, func(t *testing.T) {
-			db := testutil.NewTestDB(t, &model.MessageHub{})
 			ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "write-error", "text")
+			db := newOutboundDeliveryTestDB(t, ctx)
 			row := seedDeliveryPage(t, db, ctx, "write-error", 1, "text")[0]
 			writeErr := errors.New("page exhaustion write failed")
 			if err := db.Callback().Update().After("gorm:update").Register("test:fail_delivery_page_write", func(tx *gorm.DB) {
@@ -182,24 +221,13 @@ func TestOutboundDelivery_PageWriteErrorRollsBack(t *testing.T) {
 }
 
 func TestOutboundDelivery_ExplicitReclaimProcessesMixedRows(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
 	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "reclaim-mixed", "text")
-	images := seedDeliveryPage(t, db, ctx, "reclaim-mixed", 1, "image")
-	texts := seedDeliveryPage(t, db, ctx, "reclaim-mixed", 3, "text")
+	db := newOutboundDeliveryTestDB(t, ctx)
 	stale := time.Now().Add(-2 * OutboundStaleAfterDefault)
-	for id, update := range map[uint]map[string]any{
-		images[0].ID: {"status": "inflight", "claimed_at": stale, "push_attempts": repository.MaxOutboundPushAttempts, "created_at": stale},
-		texts[0].ID:  {"status": "inflight", "claimed_at": stale, "push_attempts": 1},
-		texts[1].ID:  {"push_attempts": repository.MaxOutboundPushAttempts},
-		texts[2].ID:  {"created_at": stale},
-	} {
-		if err := db.WithContext(ctx).Model(&model.MessageHub{}).Where("id = ?", id).Updates(update).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.WithContext(ctx).First(&images[0], images[0].ID).Error; err != nil {
-		t.Fatal(err)
-	}
+	images := seedDeliveryRows(t, db, ctx, "reclaim-mixed", "image", []model.MessageHub{
+		{Status: "inflight", ClaimedAt: &stale, PushAttempts: repository.MaxOutboundPushAttempts, CreatedAt: stale},
+	})
+	seedReclaimableTextReplies(t, db, ctx, "reclaim-mixed")
 	task := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db), capregistry.AuthorizeBridgeSubmission)
 	r, e, a, err := task.ReclaimOutbound(ctx, InboxOutboundClaimTimeout, OutboundStaleAfterDefault)
 	if err != nil || r != 1 || e != 1 || a != 1 {
@@ -209,10 +237,10 @@ func TestOutboundDelivery_ExplicitReclaimProcessesMixedRows(t *testing.T) {
 }
 
 func TestOutboundDelivery_PollAndSSEHaveSingleClaimWinner(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
+	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "single-winner", "text")
+	db := newOutboundDeliveryTestDB(t, ctx)
 	repo := repository.NewMessageHubRepositoryWithDB(db)
 	svc := &InboxIngressService{outboundAuthorizer: capregistry.AuthorizeBridgeSubmission, hubRepo: repo}
-	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 501), "douyin_shop", "single-winner", "text")
 	seedDeliveryPage(t, db, ctx, "single-winner", 1, "image")
 	row := seedDeliveryPage(t, db, ctx, "single-winner", 1, "text")[0]
 	type result struct {

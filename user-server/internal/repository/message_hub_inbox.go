@@ -62,6 +62,11 @@ func (r *MessageHubRepository) CreateWithStatus(ctx context.Context, hub *model.
 		if err := r.resolveFreeClientSeq(ctx, tx, hub); err != nil {
 			return err
 		}
+		if hub != nil && hub.Direction == "inbound" {
+			if err := setMessageCreationTime(tx, &hub.CreatedAt); err != nil {
+				return err
+			}
+		}
 		return tx.Create(hub).Error
 	})
 	return err == nil, err

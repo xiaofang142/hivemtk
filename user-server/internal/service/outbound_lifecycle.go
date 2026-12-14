@@ -62,6 +62,7 @@ type outboundLifecycleRequest struct {
 	Origin             OutboundOrigin
 	SessionID          string
 	CardsFallbackCount int
+	QuietHoursDeferred bool
 }
 
 type outboundCorrelationCtxKey struct{}
@@ -158,21 +159,32 @@ func outboundHubMsgID(channel WebhookChannel, correlationID string) string {
 }
 
 func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequest) (*model.MessageHub, error) {
+	prepared, err := l.prepare(ctx, req)
+	return prepared.row, err
+}
+
+type outboundPreparation struct {
+	row      *model.MessageHub
+	created  bool
+	deferred bool
+}
+
+func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRequest) (outboundPreparation, error) {
 	if l == nil || l.store == nil {
-		return nil, errOutboundLifecycleStoreUnavailable
+		return outboundPreparation{}, errOutboundLifecycleStoreUnavailable
 	}
 	if req.Source == nil {
-		return nil, errOutboundLifecycleSourceUnavailable
+		return outboundPreparation{}, errOutboundLifecycleSourceUnavailable
 	}
 	if req.Channel == "" || req.AccountID == "" || req.Source.ConversationID == "" {
-		return nil, errOutboundLifecycleTargetUnavailable
+		return outboundPreparation{}, errOutboundLifecycleTargetUnavailable
 	}
 	origin := req.Origin
 	if origin == "" {
 		origin = OutboundOriginAI
 	}
 	if origin != OutboundOriginAI && origin != OutboundOriginHuman {
-		return nil, fmt.Errorf("outbound lifecycle unsupported origin %q", origin)
+		return outboundPreparation{}, fmt.Errorf("outbound lifecycle unsupported origin %q", origin)
 	}
 	correlationID := OutboundCorrelationFromContext(ctx)
 	if correlationID == "" {
@@ -199,9 +211,15 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 	extra["canonical_outbound"] = true
 	extra["source_message_id"] = req.Source.MsgID
 	extra["source_direction"] = req.Source.Direction
+	if req.QuietHoursDeferred {
+		extra["quiet_hours_hold"] = true
+	} else {
+		delete(extra, "quiet_hours_hold")
+	}
 	if req.SessionID != "" {
 		extra["session_id"] = req.SessionID
 	}
+	delete(extra, "cards")
 	if len(req.Cards) > 0 {
 		if raw, err := json.Marshal(req.Cards); err == nil {
 			extra["cards"] = json.RawMessage(raw)
@@ -266,7 +284,7 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 			Direction("outbound").
 			TraceID(traceID).
 			End(map[string]any{"msg_id": row.MsgID, "status": "prepare_failed"}, err)
-		return nil, fmt.Errorf("prepare canonical outbound: %w", err)
+		return outboundPreparation{}, fmt.Errorf("prepare canonical outbound: %w", err)
 	}
 	if persisted == nil || persisted.ID == 0 {
 		err = errors.New("prepare canonical outbound: row identity missing")
@@ -284,7 +302,7 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 			Direction("outbound").
 			TraceID(traceID).
 			End(map[string]any{"msg_id": row.MsgID, "status": "identity_missing"}, err)
-		return nil, err
+		return outboundPreparation{}, err
 	}
 	enqueueSpan := tracing.Start(ctx, tracing.NodeOutboundEnqueue).
 		Input(map[string]any{
@@ -301,15 +319,21 @@ func (l *outboundLifecycle) Begin(ctx context.Context, req outboundLifecycleRequ
 		TraceID(traceID)
 	if err := l.store.AlignOutboundSession(ctx, persisted, nil); err != nil {
 		enqueueSpan.End(map[string]any{"msg_id": persisted.MsgID, "status": "session_align_failed"}, err)
-		return nil, fmt.Errorf("align canonical outbound session: %w", err)
+		return outboundPreparation{}, fmt.Errorf("align canonical outbound session: %w", err)
+	}
+	prepared := outboundPreparation{
+		row:      persisted,
+		created:  row.ID == persisted.ID,
+		deferred: req.QuietHoursDeferred || quietHoursHeld(persisted) || !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()),
 	}
 	enqueueSpan.Output(map[string]any{
-		"msg_id":   persisted.MsgID,
-		"status":   persisted.Status,
-		"id":       persisted.ID,
-		"enqueued": persisted.Status == OutboundStatusPending || persisted.Status == "inflight",
+		"msg_id":           persisted.MsgID,
+		"status":           persisted.Status,
+		"id":               persisted.ID,
+		"enqueued":         !prepared.deferred && (persisted.Status == OutboundStatusPending || persisted.Status == "inflight"),
+		"quiet_hours_hold": quietHoursHeld(persisted),
 	}).End(nil, nil)
-	return persisted, nil
+	return prepared, nil
 }
 
 func (l *outboundLifecycle) Settle(ctx context.Context, row *model.MessageHub, result *OutboundResult, sendErr error) (*model.MessageHub, error) {

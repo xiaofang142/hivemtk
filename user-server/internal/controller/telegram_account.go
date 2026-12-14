@@ -215,7 +215,7 @@ func (ctrl *TelegramAccountController) Create(c *gin.Context) {
 		c.Request.Context(), tenantID, "telegram", created.AccountName, created.ID)
 	if linkErr != nil {
 		_ = ctrl.svc.DeleteAccount(c.Request.Context(), created.ID)
-		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		response.Error(c, http.StatusInternalServerError, "创建失败：平台账号与渠道账号关联失败")
 		return
 	}
 	vo := telegramAccountVOWithCode(c.Request.Context(), created)

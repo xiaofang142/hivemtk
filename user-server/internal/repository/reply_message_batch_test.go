@@ -63,7 +63,7 @@ func TestReplyMessageBatch_FreezesThresholdAndRetriesSameMessages(t *testing.T) 
 	if err != nil || retry == nil || retry.BatchID != first.BatchID || retry.LeaseToken == first.LeaseToken || len(retry.MessageIDs) != 2 {
 		t.Fatalf("retry changed frozen batch: batch=%+v err=%v", retry, err)
 	}
-	if err := repository.Consume(ctx, identity, retry.BatchID, retry.LeaseToken, 700); err != nil {
+	if err := repository.Consume(ctx, identity, retry.BatchID, retry.LeaseToken); err != nil {
 		t.Fatal(err)
 	}
 	var receipts []model.ReplyMessageReceipt
@@ -87,5 +87,88 @@ func TestReplyMessageBatch_RejectsIdentityMismatch(t *testing.T) {
 	wrongIdentity.ConversationID = "other-group"
 	if err := repository.Register(ctx, wrongIdentity, 201); err == nil {
 		t.Fatal("registered an inbound message under another conversation")
+	}
+}
+
+func TestReplyMessageBatch_DeliveryEvidenceUsesOneClock(t *testing.T) {
+	for _, skew := range []time.Duration{-time.Second, time.Second} {
+		t.Run(skew.String(), func(t *testing.T) {
+			database, ctx, identity, _ := replyBatchFixture(t)
+			application := database.Session(&gorm.Session{NowFunc: func() time.Time { return time.Now().Add(skew) }})
+			messages := NewMessageHubRepositoryWithDB(application)
+			batches := NewReplyMessageBatchRepositoryWithDB(application)
+			createReplyBatchMessage(t, ctx, messages, 401, identity)
+			if err := batches.Register(ctx, identity, 401); err != nil {
+				t.Fatal(err)
+			}
+			batch, err := batches.Claim(ctx, identity, 1, time.Minute)
+			if err != nil || batch == nil {
+				t.Fatalf("claim: %v", err)
+			}
+			outbound, err := messages.PrepareOutbound(ctx, &model.MessageHub{
+				Platform: identity.Platform, AccountID: identity.AccountID, ConversationID: identity.ConversationID,
+				Direction: "outbound", MsgID: "qq-out-clock", MsgType: "text", IsAIReply: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := batches.Consume(ctx, identity, batch.BatchID, batch.LeaseToken); err != nil {
+				t.Fatal(err)
+			}
+			var completed model.ReplyMessageBatch
+			var receipt model.ReplyMessageReceipt
+			if err := database.WithContext(ctx).Where("batch_id = ?", batch.BatchID).Take(&completed).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := database.WithContext(ctx).Where("hub_id = ?", 401).Take(&receipt).Error; err != nil {
+				t.Fatal(err)
+			}
+			source, err := messages.GetByID(ctx, 401)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source.CreatedAt.After(receipt.CreatedAt) || receipt.CreatedAt.After(batch.CreatedAt) || batch.CreatedAt.After(outbound.CreatedAt) ||
+				outbound.CreatedAt.UnixMilli() > completed.ConsumedAt || completed.ConsumedAt != completed.LeaseUntil.UnixMilli() {
+				t.Fatalf("inbound=%v receipt=%v batch=%v outbound=%v consumed=%d lease end=%v", source.CreatedAt, receipt.CreatedAt, batch.CreatedAt, outbound.CreatedAt, completed.ConsumedAt, completed.LeaseUntil)
+			}
+		})
+	}
+}
+
+func TestReplyMessageBatch_ExpiredHistoricLeasePreservesReceiptsAndAdvances(t *testing.T) {
+	database, ctx, identity, batches := replyBatchFixture(t)
+	messages := NewMessageHubRepositoryWithDB(database)
+	for _, id := range []int64{301, 302} {
+		createReplyBatchMessage(t, ctx, messages, id, identity)
+		if err := batches.Register(ctx, identity, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := batches.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || first == nil {
+		t.Fatalf("first claim: %v", err)
+	}
+	if err := database.WithContext(ctx).Model(first).Updates(map[string]any{
+		"created_at": time.Now().Add(-time.Hour), "lease_until": time.Now().Add(-time.Minute),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	next, err := batches.Claim(ctx, identity, 1, time.Minute)
+	if err != nil || next == nil || next.BatchID == first.BatchID || len(next.MessageIDs) != 1 || next.MessageIDs[0] != "302" {
+		t.Fatalf("expected fresh batch for 302, got %+v err=%v", next, err)
+	}
+	if err := batches.Consume(ctx, identity, first.BatchID, first.LeaseToken); err != ErrReplyMessageBatchLeaseLost {
+		t.Fatalf("retired lease: %v", err)
+	}
+	var retired model.ReplyMessageBatch
+	if err := database.WithContext(ctx).Where("batch_id = ?", first.BatchID).Take(&retired).Error; err != nil || retired.Status != "expired" || retired.LeaseToken != "" || retired.ConsumedAt != 0 {
+		t.Fatalf("unexpected historic batch: %+v err=%v", retired, err)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := database.WithContext(ctx).Where("hub_id = ?", 301).Take(&receipt).Error; err != nil || receipt.State != "review" || receipt.BatchID != first.BatchID {
+		t.Fatalf("historic evidence: %+v err=%v", receipt, err)
+	}
+	if err := batches.Consume(ctx, identity, next.BatchID, next.LeaseToken); err != nil {
+		t.Fatal(err)
 	}
 }

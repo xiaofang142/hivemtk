@@ -18,19 +18,22 @@ STATE_FILE="${HIVE_DEPLOY_STATE_FILE:-${SCRIPT_DIR}/.api-deploy-state.json}"
 FORCE=0
 DRY_RUN=0
 SKIP_TESTS=0
+HEALTH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --skip-tests) SKIP_TESTS=1 ;;
+    --health-only) HEALTH_ONLY=1 ;;
     -h|--help)
       cat <<'EOF'
 链 A：API 发布线上（user-server → mtk-prod）
-用法：deploy/deploy-api.sh [--force] [--dry-run] [--skip-tests]
+用法：deploy/deploy-api.sh [--force] [--dry-run] [--skip-tests] [--health-only]
   默认            变更驱动，执行 go vet 和完整 make test-go 后发布
   --force         跳过变更门
   --dry-run       执行预检与构建，不上传或重建生产容器
   --skip-tests    跳过测试，不用于正常完整发布验收
+  --health-only   发布后仅发起健康检查，默认口令检查记为未判定
 前置：mtk-prod SSH 免密、本机 Go 与 make、真实 PostgreSQL 测试凭证。
 发布流程与回滚说明：docs/operations/RELEASE-PIPELINE.md
 EOF
@@ -258,7 +261,9 @@ PROBE_SCRIPT="${SCRIPT_DIR}/../scripts/check-admin-default-credential.sh"
 PROBE_URL="${HEALTH_URL_PUBLIC%/api/health}"
 PROBE_STATUS="inconclusive"
 PROBE_OUT=""
-if [ ! -f "${PROBE_SCRIPT}" ]; then
+if [ "${HEALTH_ONLY}" = "1" ]; then
+  warn "本轮仅发起健康检查，默认口令未判定（inconclusive）"
+elif [ ! -f "${PROBE_SCRIPT}" ]; then
   warn "探针脚本缺失：${PROBE_SCRIPT}（台账按 inconclusive 记）"
 else
   PROBE_RC=0

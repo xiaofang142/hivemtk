@@ -9,25 +9,13 @@ import (
 	"hivemtk-user/internal/repository"
 )
 
-// ChannelAccountManageService 管理面账号服务（CH-02/03）。
-//
-// 与 ChannelAccountService 的业务下拉分工：下拉默认仅启用、字段窄；
-// 管理面必须支持启用/停用/全部过滤、准确分页 total、备注完整回读，
-// 且详情加载成功前禁止提交，避免把未加载字段清空。
 type ChannelAccountManageService interface {
-	// ListManaged 管理列表：Status=nil 表示全部，否则按 0/1 过滤；total 与过滤口径一致。
 	ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error)
-	// GetDetail 完整字段回填（含 remark/自他名称/类型），未找到 fail-closed。
 	GetDetail(ctx context.Context, tenantID, id uint) (*dto.ChannelAccountDetail, error)
-	// UpdateManaged 详情完整加载后才允许提交：以当前库行作为基线合并入参，
-	// 未提供的字段保留原值；明确清空用指针/独立标识（见 ChannelAccountManagedSave）。
 	UpdateManaged(ctx context.Context, tenantID, id uint, in *ChannelAccountManagedSave) error
-	// SetStatus 启用/停用（停用账号可在「停用/全部」过滤找回再启用）。
 	SetStatus(ctx context.Context, tenantID, id uint, status int) error
 }
 
-// ChannelAccountManagedSave 管理面编辑入参：指针 nil 表示本次未改（保留库内原值），
-// 非 nil 表示明确写入（含空串=明确清空）。这样「未提交」与「明确清空」可区分。
 type ChannelAccountManagedSave struct {
 	ChannelID                      *uint
 	Name                           *string
@@ -50,25 +38,28 @@ type ChannelAccountManagedSave struct {
 
 type channelAccountManageService struct {
 	repo             repository.ChannelAccountRepository
+	agents           accountBindingStore
 	mgmt             repository.ChannelAccountManageRepository
 	platformMappings repository.PlatformChannelAccountRepository
 }
 
-// NewChannelAccountManageService 创建管理面账号服务（全局 DB 装配）。
 func NewChannelAccountManageService() ChannelAccountManageService {
 	return &channelAccountManageService{
 		repo:             repository.NewChannelAccountRepository(),
+		agents:           repository.NewAIAgentRepository(),
 		mgmt:             repository.NewChannelAccountManageRepository(),
 		platformMappings: repository.NewPlatformChannelAccountRepository(),
 	}
 }
 
-// NewChannelAccountManageServiceWithRepos 用显式仓储构造（测试用）。
 func NewChannelAccountManageServiceWithRepos(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository) ChannelAccountManageService {
-	return &channelAccountManageService{repo: repo, mgmt: mgmt}
+	return NewChannelAccountManageServiceWithRepositories(repo, mgmt, repository.NewAIAgentRepository())
 }
 
-// ListManaged 管理列表：默认「全部」，不套用业务下拉的只启用过滤。
+func NewChannelAccountManageServiceWithRepositories(repo repository.ChannelAccountRepository, mgmt repository.ChannelAccountManageRepository, agents *repository.AIAgentRepository) ChannelAccountManageService {
+	return &channelAccountManageService{repo: repo, mgmt: mgmt, agents: agents}
+}
+
 func (s *channelAccountManageService) ListManaged(ctx context.Context, tenantID uint, q dto.ChannelAccountListQuery) ([]dto.ChannelAccountDetail, int64, error) {
 	if tenantID == 0 {
 		return nil, 0, ErrChannelAccountInvalid
@@ -121,8 +112,6 @@ func (s *channelAccountManageService) GetDetail(ctx context.Context, tenantID, i
 	return &detail, nil
 }
 
-// UpdateManaged 以库内行作为基线：指针字段 nil 表示「本次不改」，非 nil 表示
-// 明确写入（含空串=明确清空）；名称/渠道/类型有值才覆盖，避免详情失败后清空。
 func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantID, id uint, in *ChannelAccountManagedSave) error {
 	if tenantID == 0 || id == 0 || in == nil {
 		return ErrChannelAccountInvalid
@@ -164,8 +153,11 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		}
 		updates["type"] = typ
 	}
-	for key, value := range accountMessagePolicyUpdates(&dto.ChannelAccountSave{
-		GroupReplyEnabled: in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
+	policyInput := &dto.ChannelAccountSave{
+		AutoReplyAgentID:       existing.AutoReplyAgentID,
+		LeadMiningAgentID:      existing.LeadMiningAgentID,
+		CustomerProfileAgentID: existing.CustomerProfileAgentID,
+		GroupReplyEnabled:      in.GroupReplyEnabled, GroupLeadEnabled: in.GroupLeadEnabled,
 		GroupReplyMessageThreshold: in.GroupReplyMessageThreshold,
 		GroupLeadMessageThreshold:  in.GroupLeadMessageThreshold,
 		PrivateReplyEnabled:        in.PrivateReplyEnabled, PrivateLeadEnabled: in.PrivateLeadEnabled,
@@ -175,16 +167,40 @@ func (s *channelAccountManageService) UpdateManaged(ctx context.Context, tenantI
 		GroupProfileMessageThreshold:   in.GroupProfileMessageThreshold,
 		PrivateProfileEnabled:          in.PrivateProfileEnabled,
 		PrivateProfileMessageThreshold: in.PrivateProfileMessageThreshold,
-	}) {
+	}
+	for key, value := range accountMessagePolicyUpdates(policyInput) {
 		updates[key] = value
 	}
 	if len(updates) == 0 {
-		return nil // 详情失败/未提交：不写任何字段
+		return nil
 	}
-	return s.repo.Update(ctx, tenantID, id, updates)
+	var enabled []accountAgentPolicy
+	for _, policy := range accountAgentPolicies(policyInput) {
+		if policy.enabled() {
+			enabled = append(enabled, policy)
+		}
+	}
+	return saveWithAccountBindings(ctx, s.agents, tenantID, enabled, func(txCtx context.Context) error {
+		if err := s.repo.Update(txCtx, tenantID, id, updates); err != nil || len(enabled) == 0 {
+			return err
+		}
+		current, err := s.repo.GetByID(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			return ErrChannelAccountNotFound
+		}
+		bindings := storedAccountBindings(current)
+		for _, policy := range enabled {
+			if bound := bindings[policy.column]; bound == nil || *bound != *policy.agentID {
+				return ErrChannelAccountInvalid
+			}
+		}
+		return nil
+	})
 }
 
-// SetStatus 仅改 status，不触碰备注/名称/自他名称/类型。
 func (s *channelAccountManageService) SetStatus(ctx context.Context, tenantID, id uint, status int) error {
 	if tenantID == 0 || id == 0 || (status != 0 && status != 1) {
 		return ErrChannelAccountInvalid

@@ -2,81 +2,193 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
 )
 
-// TestRecheck_NoHubRepo_SafelySkips 验证 hubRepo==nil 时 RecheckUnrepliedAndTrigger 安全跳过不 panic。
+type replyIngressFixture struct {
+	ctx      context.Context
+	database *gorm.DB
+	svc      *InboxIngressService
+	scope    repository.MessageHubConversationScope
+	trigger  *fakeAITrigger
+	claim    *replyMessageBatchClaim
+}
+
+func newReplyIngressFixture(t *testing.T, platform, accountID string, models ...any) *replyIngressFixture {
+	t.Helper()
+	return newReplyIngressFixtureWithDB(t, testutil.NewTestDBOrSkip, platform, accountID, models...)
+}
+
+func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) *gorm.DB, platform, accountID string, models ...any) *replyIngressFixture {
+	t.Helper()
+	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
+	models = append(models, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{},
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.DelayedOutboundReply{}, &model.FeedbackRecordORM{})
+	if defaultAccountNamespace(platform) == AccountNamespacePlatform {
+		models = append(models, &model.PlatformChannelAccount{})
+	}
+	if platform == "telegram" {
+		models = append(models, &model.TelegramAccount{})
+	}
+	database := openDB(t, models...)
+	memCache := cache.NewMemoryCache()
+	t.Cleanup(memCache.Close)
+	f := &replyIngressFixture{
+		ctx: ctx, database: database, svc: NewInboxIngressService(),
+		scope: inboxScopeForChannelAccount(platform, accountID), trigger: &fakeAITrigger{},
+	}
+	f.addReplyAccount(t, platform, accountID)
+	f.svc.cache = memCache
+	f.svc.SetAITrigger(f)
+	return f
+}
+
+func (f *replyIngressFixture) addReplyAccount(t *testing.T, platform, accountID string) {
+	t.Helper()
+	database, ctx := f.database, f.ctx
+	channel := model.Channel{TenantID: tenant.DefaultTenantID, Name: platform, Code: platform, Enabled: true}
+	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
+		t.Fatalf("创建回复渠道失败，错误 %v", err)
+	}
+	account := model.ChannelAccount{
+		TenantID: channel.TenantID, ChannelID: channel.ID, Name: accountID, IdentifyCode: "cid_" + platform, DataScope: "{}",
+		Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
+		GroupReplyEnabled: true, GroupReplyMessageThreshold: 1,
+	}
+	if id, err := strconv.ParseUint(accountID, 10, 64); err == nil && defaultAccountNamespace(platform) == AccountNamespaceChannel {
+		account.ID = uint(id)
+	}
+	if err := database.WithContext(ctx).Create(&account).Error; err != nil {
+		t.Fatalf("创建自动回复账号失败，错误 %v", err)
+	}
+	if defaultAccountNamespace(platform) == AccountNamespacePlatform {
+		platformID, err := strconv.ParseUint(accountID, 10, 64)
+		if err != nil || platformID == 0 {
+			t.Fatalf("解析 %s 平台账号 %q 失败，错误 %v", platform, accountID, err)
+		}
+		if platform == "telegram" {
+			telegram := model.TelegramAccount{ID: uint(platformID), TenantID: account.TenantID, AccountName: account.Name, Status: 1}
+			if err := database.WithContext(ctx).Create(&telegram).Error; err != nil {
+				t.Fatalf("创建 Telegram 账号失败，错误 %v", err)
+			}
+		}
+		if err := repository.NewPlatformChannelAccountRepositoryWithDB(database).EnsureMapping(ctx, account.TenantID, platform, uint(platformID), account.ID); err != nil {
+			t.Fatalf("建立 %s 渠道账号映射失败，错误 %v", platform, err)
+		}
+	}
+}
+
+func (f *replyIngressFixture) TriggerInboundAI(ctx context.Context, channel, accountID, conversationID, customerID, content, eventID string, opts ...TriggerInboundOption) {
+	f.claim = replyMessageBatchClaimFromContext(ctx)
+	f.trigger.TriggerInboundAI(ctx, channel, accountID, conversationID, customerID, content, eventID, opts...)
+}
+
+func (f *replyIngressFixture) inbound(msgID, conversationID, content string, sentAt time.Time) *model.MessageEvent {
+	return &model.MessageEvent{
+		EventID: msgID, Channel: f.scope.Platform, ConversationID: conversationID,
+		SenderID: "cust1", SenderName: "客户A", SenderType: "customer", MsgType: "text", Content: content,
+		Timestamp: sentAt, Extra: map[string]any{"account_id": f.scope.AccountID},
+	}
+}
+
+func (f *replyIngressFixture) registerInbound(t *testing.T, event *model.MessageEvent) {
+	t.Helper()
+	if err := f.svc.NormalizeEvent(f.ctx, event); err != nil {
+		t.Fatalf("入站消息 %s 归一化失败，错误 %v", event.EventID, err)
+	}
+	result, err := f.svc.handleIngressSingleForBatch(f.ctx, event)
+	if err != nil || result == nil || !result.Accepted || !result.QueuedForAI || result.Duplicate {
+		t.Fatalf("客户消息 %s 应作为新入站等待批次触发，实际 %+v，错误 %v", event.EventID, result, err)
+	}
+}
+
+func (f *replyIngressFixture) requirePendingReceipt(t *testing.T, event *model.MessageEvent) {
+	t.Helper()
+	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, event.Channel, resolveAccountID(event), event.ConversationID, event.EventID)
+	if err != nil {
+		t.Fatalf("查询已登记的入站 %s 失败，错误 %v", event.EventID, err)
+	}
+	var receipt model.ReplyMessageReceipt
+	if err := f.database.WithContext(f.ctx).Where("tenant_id = ? AND hub_id = ?", hub.TenantID, hub.ID).Take(&receipt).Error; err != nil || receipt.State != "pending" {
+		t.Fatalf("入站 %s 应有待认领收据，实际状态 %q，错误 %v", event.EventID, receipt.State, err)
+	}
+}
+
+func (f *replyIngressFixture) persistHistory(t *testing.T, event *model.MessageEvent) {
+	t.Helper()
+	msgID, err := f.svc.PersistBridgeHistoryWithStatus(f.ctx, event, "inbound")
+	if err != nil || msgID != event.EventID {
+		t.Fatalf("历史入站应落库为 %s，实际 %q，错误 %v", event.EventID, msgID, err)
+	}
+}
+
+func (f *replyIngressFixture) requireClaim(t *testing.T, msgID string) *replyMessageBatchClaim {
+	t.Helper()
+	hub, err := f.svc.hubRepo.GetByEventIDInScope(f.ctx, f.trigger.lastChannel, f.trigger.lastAccount, f.trigger.lastConv, msgID)
+	if err != nil {
+		t.Fatalf("查询原入站 %s 失败，错误 %v", msgID, err)
+	}
+	if f.claim == nil || f.claim.batch == nil || len(f.claim.batch.MessageIDs) != 1 ||
+		f.claim.batch.MessageIDs[0] != strconv.FormatUint(uint64(hub.ID), 10) || f.claim.identity.Namespace != hub.Extra["account_namespace"] ||
+		f.claim.identity.Platform != hub.Platform || f.claim.identity.AccountID != hub.AccountID || f.claim.identity.IsGroup != hub.IsGroup {
+		t.Fatalf("触发必须认领原命名空间下的入站 %s，实际批次 %+v", msgID, f.claim)
+	}
+	return f.claim
+}
+
+func (f *replyIngressFixture) seedOutbound(t *testing.T, msgID, conversationID, content string, sentAt time.Time) {
+	t.Helper()
+	if err := f.database.WithContext(f.ctx).Create(&model.MessageHub{
+		TenantID: tenant.DefaultTenantID, MsgID: msgID, Platform: f.scope.Platform, AccountID: f.scope.AccountID,
+		Direction: "outbound", Status: "delivered", MsgType: "text", SenderID: f.scope.AccountID, ReceiverID: "cust1",
+		Content: content, ConversationID: conversationID, IsAIReply: true, AIAgent: "sales_engine", SentAt: sentAt,
+	}).Error; err != nil {
+		t.Fatalf("写入已投递回复 %s 失败，错误 %v", msgID, err)
+	}
+}
+
 func TestRecheck_NoHubRepo_SafelySkips(t *testing.T) {
 	svc := NewInboxIngressService()
 	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv1", "sess1")
 }
 
-// TestRecheck_EmptyConvID_SafelySkips 验证 conversationID 为空时安全跳过。
 func TestRecheck_EmptyConvID_SafelySkips(t *testing.T) {
 	svc := NewInboxIngressService()
 	svc.RecheckUnrepliedAndTrigger(context.Background(), "", "sess1")
 }
 
-// TestRecheck_LastIsOutbound_NoTrigger 验证最后一条是 outbound（AI已回复）时不补触发 AI。
 func TestRecheck_LastIsOutbound_NoTrigger(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	f := newReplyIngressFixture(t, "douyin", "acc1")
 	now := time.Now()
-	db.Create(&model.MessageHub{
-		MsgID: "in1", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "你好", ConversationID: "conv-out", SentAt: now.Add(-10 * time.Second),
-	})
-	db.Create(&model.MessageHub{
-		MsgID: "out1", Platform: "douyin", AccountID: "acc1",
-		Direction: "outbound", MsgType: "text", SenderID: "acc1", ReceiverID: "cust1",
-		Content: "AI回复", ConversationID: "conv-out",
-		IsAIReply: true, AIAgent: "sales_engine", SentAt: now.Add(-1 * time.Second),
-	})
+	f.registerInbound(t, f.inbound("in1", "conv-out", "你好", now.Add(-10*time.Second)))
+	f.seedOutbound(t, "out1", "conv-out", "AI回复", now.Add(-time.Second))
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-out", "", f.scope)
 
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-out", "")
-
-	if tr.called != 0 {
-		t.Fatalf("最后一条是 outbound 时不应补触发 AI，实际调用 %d 次", tr.called)
+	if f.trigger.called != 0 {
+		t.Fatalf("最后一条是 outbound 时不应补触发 AI，实际调用 %d 次", f.trigger.called)
 	}
 }
 
-// TestRecheck_LastInboundWithinWindow_TriggersAI 验证最后一条是 inbound 且在 5min 窗口内时补触发 AI。
 func TestRecheck_LastInboundWithinWindow_TriggersAI(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	now := time.Now()
+	f := newReplyIngressFixture(t, "douyin", "acc1")
 	expectedContent := "我要咨询订单"
-	db.Create(&model.MessageHub{
-		MsgID: "in1", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		SenderName: "客户A", Content: expectedContent,
-		ConversationID: "conv-recheck-1", SentAt: now.Add(-1 * time.Second),
-	})
+	f.registerInbound(t, f.inbound("in1", "conv-recheck-1", expectedContent, time.Now().Add(-time.Second)))
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-recheck-1", "")
 
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-recheck-1", "")
-
+	tr := f.trigger
 	if tr.called != 1 {
 		t.Fatalf("最后一条是 inbound 且在窗口内时应补触发 AI 1 次，实际 %d 次", tr.called)
 	}
@@ -89,332 +201,185 @@ func TestRecheck_LastInboundWithinWindow_TriggersAI(t *testing.T) {
 	if tr.lastChannel != "douyin" {
 		t.Fatalf("补触发 channel 应为 douyin，实际 %q", tr.lastChannel)
 	}
+	f.requireClaim(t, "in1")
 }
 
-// TestRecheck_LastInboundIsBridgeHistory_NoTrigger 验证扩展 history 行（bridge=true 且无
-// ingress_entry）即使方向可信、在窗口内，也不会被 recheck 回锅触发 AI；实时帧行照常补触发。
 func TestRecheck_LastInboundIsBridgeHistory_NoTrigger(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	now := time.Now()
-	db.Create(&model.MessageHub{
-		MsgID: "mh:hist#1", Platform: "xiaohongshu", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		SenderName: "客户A", Content: "能详细介绍吗",
-		ConversationID: "conv-recheck-hist", SentAt: now.Add(-1 * time.Second),
-		Extra: map[string]any{"bridge": true, "sender_type": "customer", "direction_observed": "customer"},
-	})
-	db.Create(&model.MessageHub{
-		MsgID: "mh:live", Platform: "xiaohongshu", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		SenderName: "客户A", Content: "能详细介绍吗",
-		ConversationID: "conv-recheck-live", SentAt: now.Add(-1 * time.Second),
-		Extra: map[string]any{"bridge": true, "ingress_entry": "gateway", "sender_type": "customer", "direction_observed": "customer"},
-	})
+	f := newReplyIngressFixture(t, "xiaohongshu", "acc1")
+	sentAt := time.Now().Add(-time.Second)
+	history := f.inbound("mh:hist#1", "conv-recheck-hist", "能详细介绍吗", sentAt)
+	history.Extra["bridge"] = true
+	history.Extra["sender_type"] = "customer"
+	history.Extra["direction_observed"] = "customer"
+	f.persistHistory(t, history)
+	live := f.inbound("mh:live", "conv-recheck-live", history.Content, sentAt)
+	live.Extra["bridge"] = true
+	live.Extra["sender_type"] = "customer"
+	live.Extra["direction_observed"] = "customer"
+	live.Extra["ingress_entry"] = "gateway"
+	f.registerInbound(t, live)
 
-	mc := cache.NewMemoryCache()
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-recheck-hist", "")
+	tr := f.trigger
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, history.ConversationID, "", f.scope)
 	if tr.called != 0 {
 		t.Fatalf("扩展 history 行不应被 recheck 补触发 AI，实际 %d 次", tr.called)
 	}
 
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-recheck-live", "")
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, live.ConversationID, "", f.scope)
 	if tr.called != 1 {
 		t.Fatalf("实时帧入站行应照常补触发 AI 1 次，实际 %d 次", tr.called)
 	}
 	if tr.lastConv != "conv-recheck-live" {
 		t.Fatalf("补触发 conversationID 应为 conv-recheck-live，实际 %q", tr.lastConv)
 	}
+	f.requireClaim(t, live.EventID)
 }
 
-// TestRecheck_LastInboundOutsideWindow_NoTrigger 验证最后一条 inbound 超 5min 窗口时不补触发。
 func TestRecheck_LastInboundOutsideWindow_NoTrigger(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	db.Create(&model.MessageHub{
-		MsgID: "in-old", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "历史消息", ConversationID: "conv-old",
-		SentAt: time.Now().Add(-6 * time.Minute),
-	})
+	f := newReplyIngressFixture(t, "douyin", "acc1")
+	f.registerInbound(t, f.inbound("in-old", "conv-old", "历史消息", time.Now().Add(-6*time.Minute)))
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-old", "", f.scope)
 
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-old", "")
-
-	if tr.called != 0 {
-		t.Fatalf("最后一条 inbound 超 5min 窗口时不应补触发，实际调用 %d 次", tr.called)
+	if f.trigger.called != 0 {
+		t.Fatalf("最后一条 inbound 超 5min 窗口时不应补触发，实际调用 %d 次", f.trigger.called)
 	}
 }
 
-// TestRecheck_AIProcessingFlagExists_NoTrigger 验证 ai_processing 标记存在（新一轮 AI 已在处理）时不补触发。
 func TestRecheck_AIProcessingFlagExists_NoTrigger(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	now := time.Now()
-	db.Create(&model.MessageHub{
-		MsgID: "in-flag", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "新消息", ConversationID: "conv-flag", SentAt: now,
-	})
-
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	ctx := context.Background()
-	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+"conv-flag")
-	if err := mc.Set(ctx, aiKey, "1", InboxAIProcessingTTL); err != nil {
+	f := newReplyIngressFixture(t, "douyin", "acc1")
+	f.registerInbound(t, f.inbound("in-flag", "conv-flag", "新消息", time.Now()))
+	aiKey := InboxAIProcessingKeyForConversation(f.ctx, "conv-flag", f.scope)
+	if err := f.svc.cache.Set(f.ctx, aiKey, "1", InboxAIProcessingTTL); err != nil {
 		t.Fatalf("设置 ai_processing 标记失败: %v", err)
 	}
 
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-flag", "")
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-flag", "", f.scope)
 
-	if tr.called != 0 {
-		t.Fatalf("ai_processing 标记存在时不应补触发（新一轮 AI 已在处理），实际调用 %d 次", tr.called)
+	if f.trigger.called != 0 {
+		t.Fatalf("ai_processing 标记存在时不应补触发（新一轮 AI 已在处理），实际调用 %d 次", f.trigger.called)
 	}
 }
 
-// TestRecheck_HumanLocked_NoTrigger 验证会话被人工接管时不补触发 AI。
 func TestRecheck_HumanLocked_NoTrigger(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	now := time.Now()
-	db.Create(&model.MessageHub{
-		MsgID: "in-human", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "新消息", ConversationID: "conv-human", SentAt: now,
-	})
-
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
+	f := newReplyIngressFixture(t, "douyin", "acc1")
+	f.registerInbound(t, f.inbound("in-human", "conv-human", "新消息", time.Now()))
 	sessionID := "sess-human"
-	if err := svc.LockSessionForHuman(context.Background(), sessionID, "test"); err != nil {
+	if err := f.svc.LockSessionForHuman(f.ctx, sessionID, "test"); err != nil {
 		t.Fatalf("设置人工接管锁失败: %v", err)
 	}
 
-	svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-human", sessionID)
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-human", sessionID, f.scope)
 
-	if tr.called != 0 {
-		t.Fatalf("会话被人工接管时不应补触发 AI，实际调用 %d 次", tr.called)
+	if f.trigger.called != 0 {
+		t.Fatalf("会话被人工接管时不应补触发 AI，实际调用 %d 次", f.trigger.called)
 	}
 }
 
-// TestRecheck_FullScenario_OrphanMessage 补触发完整极限场景测试：
-//
-// 时序：用户消息1(inbound) → 触发AI（设置标记）→ AI推理中
-//
-//	→ 用户消息2(inbound)入库 → 查最后一条=inbound 但标记存在 → 跳过触发
-//	→ AI回复消息1(outbound) → 释放标记 → 消息2成为"孤儿"
-//	→ RecheckUnrepliedAndTrigger 补触发消息2
-//
-// 验证：补触发后 AI 被调用，且触发内容是消息2（最后一条 inbound）。
 func TestRecheck_FullScenario_OrphanMessage(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	f := newReplyIngressFixture(t, "douyin", "acc1")
 	now := time.Now()
 	convID := "conv-orphan"
-
-	db.Create(&model.MessageHub{
-		MsgID: "in1", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "第一条消息", ConversationID: convID,
-		SentAt: now.Add(-10 * time.Second),
-	})
-
-	mc := cache.NewMemoryCache()
-
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	ctx := context.Background()
-	aiKey := tenant.RedisKey(ctx, InboxAIProcessingKey+convID)
-	if err := mc.Set(ctx, aiKey, "1", InboxAIProcessingTTL); err != nil {
-		t.Fatalf("设置 ai_processing 标记失败: %v", err)
+	first := f.inbound("in1", convID, "第一条消息", now.Add(-10*time.Second))
+	result, err := f.svc.HandleIngressBatch(f.ctx, []*model.MessageEvent{first})
+	if err != nil || result == nil || !result.TriggeredAI || f.trigger.called != 1 {
+		t.Fatalf("首条消息应触发一次 AI，实际 %+v，调用 %d 次，错误 %v", result, f.trigger.called, err)
 	}
+	firstClaim := f.requireClaim(t, first.EventID)
 
 	msg2Content := "第二条消息（遗漏）"
-	db.Create(&model.MessageHub{
-		MsgID: "in2", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: msg2Content, ConversationID: convID,
-		SentAt: now.Add(-1 * time.Second),
-	})
-
-	unreplied, withinWindow, err := svc.hubRepo.HasUnrepliedCustomerMessage(
-		context.Background(), convID, InboxReplyWindow)
+	second := f.inbound("in2", convID, msg2Content, now.Add(-time.Second))
+	result, err = f.svc.HandleIngressBatch(f.ctx, []*model.MessageEvent{second})
+	if err != nil || result == nil || result.TriggeredAI || f.trigger.called != 1 || len(result.PerEvent) != 1 ||
+		result.PerEvent[0] == nil || !result.PerEvent[0].Accepted || !result.PerEvent[0].QueuedForAI {
+		t.Fatalf("生成期间第二条消息应接收入队且不重复触发，实际 %+v，调用 %d 次，错误 %v", result, f.trigger.called, err)
+	}
+	unreplied, withinWindow, err := f.svc.hubRepo.HasUnrepliedCustomerMessage(f.ctx, convID, InboxReplyWindow, f.scope)
 	if err != nil {
 		t.Fatalf("HasUnrepliedCustomerMessage 失败: %v", err)
 	}
 	if !unreplied || !withinWindow {
 		t.Fatalf("期望 unreplied=true withinWindow=true，实际 unreplied=%v withinWindow=%v", unreplied, withinWindow)
 	}
-	flagExists, _ := mc.Exists(context.Background(), aiKey)
-	if !flagExists {
-		t.Fatal("ai_processing 标记应存在")
+	aiKey := InboxAIProcessingKeyForConversation(f.ctx, convID, f.scope)
+	if flagExists, err := f.svc.cache.Exists(f.ctx, aiKey); err != nil || !flagExists {
+		t.Fatalf("ai_processing 标记应存在，实际 %v，错误 %v", flagExists, err)
 	}
-	t.Logf("✓ 模拟 HandleIngressBatch：消息2被 ai_processing 标记跳过（孤儿消息形成）")
-
-	db.Create(&model.MessageHub{
-		MsgID: "out1", Platform: "douyin", AccountID: "acc1",
-		Direction: "outbound", MsgType: "text", SenderID: "acc1", ReceiverID: "cust1",
-		Content: "AI回复消息1", ConversationID: convID,
-		IsAIReply: true, AIAgent: "sales_engine", SentAt: now,
-	})
-	svc.ReleaseAIProcessingFlag(context.Background(), convID)
-
-	db.Where("conversation_id = ?", convID).Delete(&model.MessageHub{})
-
-	db.Create(&model.MessageHub{
-		MsgID: "in1-b", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "第一条消息", ConversationID: convID,
-		SentAt: now.Add(-10 * time.Second),
-	})
-	db.Create(&model.MessageHub{
-		MsgID: "out1-b", Platform: "douyin", AccountID: "acc1",
-		Direction: "outbound", MsgType: "text", SenderID: "acc1", ReceiverID: "cust1",
-		Content: "AI回复", ConversationID: convID,
-		IsAIReply: true, AIAgent: "sales_engine", SentAt: now.Add(-5 * time.Second),
-	})
-	db.Create(&model.MessageHub{
-		MsgID: "in2-b", Platform: "douyin", AccountID: "acc1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: msg2Content, ConversationID: convID,
-		SentAt: now.Add(-1 * time.Second),
-	})
-
-	tr.called = 0
-	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
-
-	if tr.called != 1 {
-		t.Fatalf("AI 回复后用户新发消息应补触发 AI 1 次，实际 %d 次", tr.called)
+	f.seedOutbound(t, "out1", convID, "AI回复消息1", now.Add(-5*time.Second))
+	if err := firstClaim.consume(f.ctx); err != nil {
+		t.Fatalf("消费第一条消息的回复批次失败，错误 %v", err)
 	}
-	if tr.lastContent != msg2Content {
-		t.Fatalf("补触发内容应为最后一条 inbound %q，实际 %q", msg2Content, tr.lastContent)
+	f.svc.ReleaseAIProcessingFlag(f.ctx, convID, f.scope)
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, convID, "", f.scope)
+
+	if f.trigger.called != 2 {
+		t.Fatalf("AI 回复后用户新发消息应补触发 AI 1 次，实际新增 %d 次", f.trigger.called-1)
 	}
-	t.Logf("✓ 极限场景修复验证通过：AI 回复后用户新发消息被正确补触发")
+	if f.trigger.lastContent != msg2Content {
+		t.Fatalf("补触发内容应为最后一条 inbound %q，实际 %q", msg2Content, f.trigger.lastContent)
+	}
+	f.requireClaim(t, second.EventID)
 }
 
-// TestRecheck_PersistentSendFailure_BudgetCapped 复现 2026-09 TG 全链路测试发现的补触发风暴：
-//
-//	AI 回复已生成但出站发送持续失败(retryable 网络错误) → message_hub 无任何出站痕迹 →
-//	sendOutbound 尾部每轮都 ReleaseAIProcessingFlag + go RecheckUnrepliedAndTrigger →
-//	recheck 以全新 uuid event 重触发 AI（绕过 eventID 去重），5min 窗口内单条入站消息烧掉 11 次 LLM 调用。
-//
-// 修复语义：recheck 只负责「补 AI 推理期间遗漏的新消息」，同一条入站消息至多补触发 1 次；
-// 投递失败的重试不是 recheck 的职责。
 func TestRecheck_PersistentSendFailure_BudgetCapped(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
-	db.Create(&model.MessageHub{
-		MsgID: "in-stuck", Platform: "telegram", AccountID: "5",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "这条消息的回复永远投递不出去", ConversationID: "conv-stuck",
-		SentAt: time.Now().Add(-2 * time.Second),
-	})
-
-	mc := cache.NewMemoryCache()
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
+	f := newReplyIngressFixture(t, "telegram", "5")
+	f.registerInbound(t, f.inbound("in-stuck", "conv-stuck", "这条消息的回复永远投递不出去", time.Now().Add(-2*time.Second)))
 
 	for i := 0; i < 3; i++ {
-		svc.RecheckUnrepliedAndTrigger(context.Background(), "conv-stuck", "")
-		// 模拟真实链路：runAIGeneration 结束后 defer 释放 ai_processing 标记，
-		// 使下一轮 recheck 能通过「处理中」守卫、抵达预算判定。
-		svc.ReleaseAIProcessingFlag(context.Background(), "conv-stuck", repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
-	}
-
-	if tr.called > 1 {
-		t.Fatalf("同一条入站消息的补触发应被预算封顶(≤1 次)，实际触发 %d 次——发送失败风暴未被阻断", tr.called)
+		f.svc.RecheckUnrepliedAndTrigger(f.ctx, "conv-stuck", "", f.scope)
+		if f.trigger.called != 1 {
+			t.Fatalf("第 %d 轮后同一条入站消息应累计补触发 1 次，实际 %d 次", i+1, f.trigger.called)
+		}
+		if i == 0 {
+			if err := f.requireClaim(t, "in-stuck").release(f.ctx); err != nil {
+				t.Fatalf("释放投递失败的批次租约失败，错误 %v", err)
+			}
+		}
+		f.svc.ReleaseAIProcessingFlag(f.ctx, "conv-stuck", f.scope)
 	}
 }
 
-// TestRecheck_NewMessageGetsFreshBudget 验证预算按消息粒度计：
-// 前一条消息耗尽预算后，新到达的入站消息仍可正常补触发。
 func TestRecheck_NewMessageGetsFreshBudget(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	f := newReplyIngressFixture(t, "telegram", "5")
 	now := time.Now()
 	convID := "conv-budget"
-	db.Create(&model.MessageHub{
-		MsgID: "in-old", Platform: "telegram", AccountID: "5",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "旧消息已耗尽预算", ConversationID: convID,
-		SentAt: now.Add(-3 * time.Second),
-	})
-
-	mc := cache.NewMemoryCache()
-	defer mc.Close()
-	svc := NewInboxIngressService()
-	svc.cache = mc
-	tr := &fakeAITrigger{}
-	svc.SetAITrigger(tr)
-
-	// 两轮 recheck（中间释放标记模拟真实链路）：第一轮触发（消耗旧消息预算），第二轮被封顶
-	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
-	svc.ReleaseAIProcessingFlag(context.Background(), convID, repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
-	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
-	svc.ReleaseAIProcessingFlag(context.Background(), convID, repository.MessageHubConversationScope{Platform: "telegram", AccountID: "5"})
+	f.registerInbound(t, f.inbound("in-old", convID, "旧消息已耗尽预算", now.Add(-3*time.Second)))
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, convID, "", f.scope)
+	tr := f.trigger
+	if tr.called != 1 {
+		t.Fatalf("旧消息首轮应补触发 1 次，实际 %d 次", tr.called)
+	}
+	if err := f.requireClaim(t, "in-old").consume(f.ctx); err != nil {
+		t.Fatalf("消费旧消息批次失败，错误 %v", err)
+	}
+	f.svc.ReleaseAIProcessingFlag(f.ctx, convID, f.scope)
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, convID, "", f.scope)
+	f.svc.ReleaseAIProcessingFlag(f.ctx, convID, f.scope)
 	first := tr.called
 	if first != 1 {
 		t.Fatalf("旧消息应只补触发 1 次，实际 %d 次", first)
 	}
 
-	// 模拟：旧消息已回复(outbound 落库)，新消息到达成为最后一条 inbound
-	db.Create(&model.MessageHub{
-		MsgID: "out-old", Platform: "telegram", AccountID: "5",
-		Direction: "outbound", MsgType: "text", SenderID: "acc5", ReceiverID: "cust1",
-		Content: "已回复旧消息", ConversationID: convID,
-		IsAIReply: true, AIAgent: "sales_engine", SentAt: now,
-	})
-	db.Create(&model.MessageHub{
-		MsgID: "in-new", Platform: "telegram", AccountID: "5",
-		Direction: "inbound", MsgType: "text", SenderID: "cust1",
-		Content: "推理期间到达的新消息", ConversationID: convID,
-		SentAt: now.Add(time.Second),
-	})
-
-	svc.RecheckUnrepliedAndTrigger(context.Background(), convID, "")
+	f.seedOutbound(t, "out-old", convID, "已回复旧消息", now)
+	f.registerInbound(t, f.inbound("in-new", convID, "推理期间到达的新消息", time.Now()))
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, convID, "", f.scope)
 	if tr.called != first+1 {
 		t.Fatalf("新消息应获得独立预算并补触发，实际总触发 %d 次", tr.called)
 	}
 	if tr.lastContent != "推理期间到达的新消息" {
 		t.Fatalf("补触发内容应为新消息，实际 %q", tr.lastContent)
 	}
+	f.requireClaim(t, "in-new")
 }
 
-// TestRecheck_ContextCanceled_NoBlock 验证 context 取消时 RecheckUnrepliedAndTrigger 不阻塞。
 func TestRecheck_ContextCanceled_NoBlock(t *testing.T) {
 	svc := NewInboxIngressService()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	done := make(chan struct{})
-	go func() {
+	utils.SafeGo(ctx, "recheck-canceled", func(ctx context.Context) {
 		svc.RecheckUnrepliedAndTrigger(ctx, "conv1", "")
 		close(done)
-	}()
+	})
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):

@@ -108,7 +108,7 @@ func TestCustomerProfileTranscript(t *testing.T) {
 	}
 	got := buildProfileTranscript(messages, hub)
 	for _, want := range []string{"群聊名称：甲乙交流群", "张三：这个多少钱", "客服小王（我方）：99 元", "u2：我也想问"} {
-		if !profileContainsAny(got, want) {
+		if !strings.Contains(got, want) {
 			t.Errorf("transcript missing %q:\n%s", want, got)
 		}
 	}
@@ -167,7 +167,7 @@ func TestCustomerProfileJudgeFallback(t *testing.T) {
 	if judge.calls != 2 {
 		t.Fatalf("judge calls=%d want 2", judge.calls)
 	}
-	if !profileContainsAny(judge.prompts[1], "必须输出至少一个") {
+	if !strings.Contains(judge.prompts[1], "必须输出至少一个") {
 		t.Errorf("retry prompt missing mandatory instruction: %q", judge.prompts[1])
 	}
 	if len(tags) == 0 {

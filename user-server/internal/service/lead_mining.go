@@ -178,10 +178,6 @@ func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	}
 	s.sharedContextReader = repository.NewConversationContextRepository()
 	singleton = s
-	// LEAD_MINING_DISABLED=1 时整条线索发掘链路停机：不启 worker、不跑 recovery 扫描。
-	// 用于「线路本身要保留、但暂时不想让它继续消化积压」的场景（如上游 LLM 通道
-	// 吞吐不足导致周期长期跑不完）。关掉后新消息仍正常落库，只是不再标记/领取
-	// analysis_eligible 收据，历史 pending/frozen 也保持原状，重新打开即可续跑。
 	if leadMiningDisabled() {
 		logger.Warnf("[lead-mining] LEAD_MINING_DISABLED 已设置，线索发掘 worker 与 recovery 扫描均不启动")
 		return s
@@ -276,7 +272,8 @@ func leadMiningSkipHub(hub *model.MessageHub) bool {
 		return true
 	}
 	content := strings.TrimSpace(hub.Content)
-	return strings.HasPrefix(content, "[") && strings.HasSuffix(content, "]")
+	_, placeholder := placeholderOnlyContents[content]
+	return placeholder || PlaceholderMsgType(content) != "" || content == "[微信红包]"
 }
 
 func (s *Service) Enqueue(hub *model.MessageHub) {
@@ -293,13 +290,6 @@ func (s *Service) Enqueue(hub *model.MessageHub) {
 	}
 }
 
-// enqueueFresh 入队「刚刚发生」的消息；队列满时挤掉队头（最老的一条）。
-//
-// 为什么不能和 Enqueue 共用一套逻辑：队列满时 Enqueue 直接丢弃新消息，
-// 而恢复扫描往同一个队列里反复推存量，结果队列被 8192 条老积压长期占满，
-// 新消息永远进不去（线上实测：7448/7449 两条测试消息被丢弃后，
-// 恢复扫描连推 20 分钟都没能把它们送进去，线索一条都产不出）。
-// 这里换成「新消息优先」：挤掉队头那条最老的，把位置让给刚来的。
 func (s *Service) enqueueFresh(hub *model.MessageHub) {
 	if s == nil || hub == nil || hub.ID == 0 || hub.TenantID == 0 {
 		return
@@ -309,7 +299,6 @@ func (s *Service) enqueueFresh(hub *model.MessageHub) {
 		return
 	default:
 	}
-	// 队头出队再入队：丢掉最老的一条，保证最新消息一定能被处理。
 	select {
 	case evicted := <-s.queue:
 		if evicted != nil {
@@ -357,10 +346,6 @@ func (s *Service) worker(ctx context.Context) {
 	}
 }
 
-// leadSideEffectsEligible 判断是否执行线索后置副作用（通知、机会转换）。
-//
-// 判定为线索就该通知员工，不再用意向分或证据完整性做二次筛选。
-// 只排除 LLM 降级判定：那种情况下的 is_lead 本身不可信，通知会变成噪音。
 func leadSideEffectsEligible(jd *LeadJudgement) bool {
 	if jd == nil || !jd.IsLead || jd.Degraded {
 		return false
@@ -375,17 +360,6 @@ func (s *Service) process(ctx context.Context, hub *model.MessageHub, force ...b
 	if err := s.processCycle(ctx, hub); err != nil {
 		logger.Warnf("[lead-mining] 持久分析周期未完成: %v", err)
 	}
-}
-
-type leadMiningGate struct {
-	enabled bool
-}
-
-func leadMiningGateFor(rule *model.LeadMiningRule) leadMiningGate {
-	if rule == nil {
-		return leadMiningGate{}
-	}
-	return leadMiningGate{enabled: rule.Enabled}
 }
 
 func (s *Service) resolveProcessRule(ctx context.Context, hub *model.MessageHub) (*model.LeadMiningRule, error) {
@@ -465,6 +439,9 @@ func leadMiningUnifiedIDFor(platform, sourceAccountID, senderID string) string {
 	id := strings.TrimSpace(senderID)
 	if p == "" || id == "" {
 		return ""
+	}
+	if isWebVisitorPlatform(p) {
+		return webVisitorUnifiedID(sourceAccountID, id)
 	}
 	candidate := &model.Customer{Name: id}
 	applyLeadMiningIdentity(candidate, p, id)
@@ -664,8 +641,6 @@ func GetLeadMiningQualityStatsScoped(ctx context.Context, accounts []string, day
 	return repository.NewLeadMiningJudgementRepository().GetQualityStatsScoped(ctx, accounts, days)
 }
 
-// leadMiningDisabled 报告线索发掘是否被显式停机（LEAD_MINING_DISABLED=1/true）。
-// 停机时：不启 worker/recovery、新消息不再打 analysis_eligible、历史收据保持原状。
 func leadMiningDisabled() bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("LEAD_MINING_DISABLED")))
 	return v == "1" || v == "true"

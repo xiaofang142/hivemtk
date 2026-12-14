@@ -84,6 +84,9 @@ func (c *OneBotWSConn) WriteJSON(v any) error {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	if err := c.conn.SetWriteDeadline(time.Now().Add(defaultOneBotWSSendTimeout)); err != nil {
+		return err
+	}
 	return c.conn.WriteJSON(v)
 }
 
@@ -210,7 +213,6 @@ func (m *OneBotWSManager) sendWithReply(ctx context.Context, accountID uint, act
 		unregister()
 		return nil, err
 	}
-	_ = c.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	if err := c.WriteJSON(frame); err != nil {
 		unregister()
 		return nil, fmt.Errorf("onebot ws 写入失败: %w", err)

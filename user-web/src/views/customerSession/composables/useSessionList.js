@@ -1,8 +1,4 @@
-// 客户会话 · 会话列表页核心数据流:选中会话 / 收发消息 / 标签 / 快捷回复 / AI 建议 / 坐席 socket 推送
-// 由 views/customerSession/List.vue 原样迁出(零行为变更拆分)
-// 共享状态(sessions/inputMsg)与跨域动作由容器注入,保持与原实现相同的语义与调用顺序
-// 注意:agentSocketInst 为模块级单例,与原实现一致(该页面路由上单实例)
-import { ref, computed, nextTick, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onUnmounted, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
 import { isUserReportedError } from '@/utils/errorReporting'
@@ -22,10 +18,31 @@ import {
 import AgentSocket from '@/utils/agentSocket'
 import { formatTime, mapSession } from './useSessionFilters'
 
+const replyStatuses = new Set(['local', 'queued', 'delayed', 'platform_confirmed', 'delivered', 'failed', 'no_route'])
+
+function replyStatus(status) {
+  if (status === 'accepted') return 'local'
+  return replyStatuses.has(status) ? status : 'unknown'
+}
+
+function reportDelivery(status) {
+  const text = i18n.global.t('sessionReply.' + status)
+  if (status === 'failed' || status === 'no_route') ElMessage.error(text)
+  else if (status === 'delivered') ElMessage.success(text)
+  else if (status === 'unknown') ElMessage.warning(text)
+  else ElMessage.info(text)
+}
+
 export function useSessionList({ sessions: _sessions, inputMsg, findSession, upsertSession }) {
   const currentSession = ref(null)
   const messages = ref([])
   const messagesRef = ref()
+  const drafts = new Map()
+  const pendingReplies = reactive(new Set())
+  const switchingSessions = reactive(new Set())
+  const awaitingConfirmation = new Map()
+  const replySending = computed(() => pendingReplies.has(currentSession.value?.id))
+  const isSessionClosed = computed(() => ['closed', 'resolved'].includes(currentSession.value?.status))
 
   const currentHandler = computed(() => {
     return currentSession.value?.handlerType === 'human' ? 'human' : 'ai'
@@ -52,16 +69,27 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     if (lcp) loadCustomerProfileHook = lcp
   }
 
-  const mapMessage = (m) => {    const st = m.SenderType ?? m.sender_type
+  const mapMessage = (m) => {
+    const st = m.SenderType ?? m.sender_type
+    const delivery = m.delivery?.delivery_status ?? m.delivery_status
     const isVisitor = st === 'visitor' || st === 'user'
     return {
       id: m.ID ?? m.id,
+      correlationId: m.CorrelationID ?? m.correlation_id,
+      deliveryStatus: st === 'agent' && delivery ? replyStatus(delivery) : '',
       direction: isVisitor ? 'in' : 'out',
       senderType: st,
-      from: m.SenderName ?? (st === 'ai' ? 'AI 助手' : isVisitor ? '访客' : '客服'),
+      from: m.SenderName || m.sender_name || (st === 'ai' ? 'AI 助手' : isVisitor ? '访客' : '客服'),
       content: m.Content ?? m.content,
       createdAt: formatTime(m.CreatedAt ?? m.created_at)
     }
+  }
+
+  const addMessage = (message) => {
+    const existing = messages.value.find(item => (message.id && item.id === message.id) ||
+      (message.correlationId && item.correlationId === message.correlationId && item.senderType === message.senderType))
+    if (!existing) messages.value.push(message)
+    else if (message.deliveryStatus !== 'unknown' && existing.deliveryStatus !== 'delivered') Object.assign(existing, message)
   }
 
   let agentSocketInst = null;
@@ -85,7 +113,7 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     }
     const isCurrent = currentSession.value && currentSession.value.sessionId === sid
     if (isCurrent && msg) {
-      messages.value.push(msg)
+      addMessage(msg)
       nextTick(scrollToBottom)
     } else if (session) {
       session.unread = (session.unread || 0) + 1
@@ -127,6 +155,12 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   let messageRequestVersion = 0
 
   const selectSession = async (session) => {
+    const previous = currentSession.value
+    if (previous?.id !== session.id) {
+      if (previous && inputMsg.value) drafts.set(previous.id, inputMsg.value)
+      inputMsg.value = drafts.get(session.id) || ''
+      drafts.delete(session.id)
+    }
     currentSession.value = session
     messages.value = []
     aiSuggestions.value = []
@@ -141,14 +175,9 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       // 竞态守卫：快速连点会话时，先点会话的慢响应不得覆盖当前会话的消息区
       if (currentSession.value?.id !== sid || messageVersion !== messageRequestVersion) return
       const list = Array.isArray(res) ? res : (res?.list || [])
-      messages.value = list.map((m) => ({
-        id: m.id,
-        direction: m.sender_type === 'user' ? 'in' : 'out',
-        senderType: m.sender_type,
-        from: m.sender_name || (m.sender_type === 'user' ? '访客' : m.sender_type === 'ai' ? 'AI 助手' : '客服'),
-        content: m.content,
-        createdAt: formatTime(m.created_at)
-      }))
+      const arrivedWhileLoading = messages.value
+      messages.value = list.map(mapMessage)
+      arrivedWhileLoading.forEach(addMessage)
       await sidebar
       await nextTick()
       scrollToBottom()
@@ -160,37 +189,49 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   }
 
   const sendMessage = async () => {
-    if (!inputMsg.value.trim() || !currentSession.value) return
+    const content = inputMsg.value.trim()
+    const sid = currentSession.value?.id
+    if (!content || !sid || replySending.value || switchingSessions.has(sid) || isSessionClosed.value) return
     if (currentHandler.value === 'ai') {
-      ElMessage.warning('AI 托管中，请先接管会话')
+      ElMessage.warning(i18n.global.t('sessionReply.takeoverRequired'))
       return
     }
-    const content = inputMsg.value.trim()
-    const sid = currentSession.value.id
-    const version = messageRequestVersion
+    const previous = awaitingConfirmation.get(sid)
+    if (previous?.content === content) {
+      reportDelivery(previous.status)
+      return
+    }
+    const sessionId = currentSession.value.sessionId
+    const isCurrent = () => currentSession.value?.id === sid && currentSession.value.sessionId === sessionId
+    const restoreDraft = () => {
+      if (isCurrent()) {
+        if (!inputMsg.value) inputMsg.value = content
+      } else if (!drafts.has(sid)) drafts.set(sid, content)
+    }
+    pendingReplies.add(sid)
     inputMsg.value = ''
     try {
-      await sendMsg({
-        sessionId: sid,
-        content,
-        sender_type: 'agent',
-        sender_name: '客服',
-        sender_id: String(myAgentId.value || '')
-      })
-      if (currentSession.value?.id !== sid || version !== messageRequestVersion) return
-      messages.value.push({
-        id: Date.now(),
-        direction: 'out',
-        senderType: 'agent',
-        from: 'me',
-        content,
-        createdAt: new Date().toLocaleTimeString()
-      })
+      const requestId = globalThis.crypto.randomUUID?.() || Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4))).join('-')
+      const result = await sendMsg({ sessionId: sid, content, requestId })
+      const message = result?.message ?? result
+      const mismatch = (result?.message && result.session_id != null && String(result.session_id) !== String(sid)) ||
+        (message?.session_id && sessionId && message.session_id !== sessionId)
+      const status = mismatch ? 'unknown' : replyStatus(result?.delivery?.delivery_status ?? result?.delivery_status)
+      if (status === 'failed' || status === 'no_route') restoreDraft()
+      else if (status !== 'delivered') awaitingConfirmation.set(sid, { content, status, id: message?.id })
+      if (!isCurrent()) return
+      reportDelivery(status)
+      if (mismatch || !message?.id || status === 'failed' || status === 'no_route') return
+      addMessage({ ...mapMessage(message), deliveryStatus: status })
       await nextTick()
-      scrollToBottom()
+      if (isCurrent()) scrollToBottom()
     } catch (e) {
-      if (currentSession.value?.id === sid && version === messageRequestVersion && !inputMsg.value) inputMsg.value = content;
-      if (!isUserReportedError(e)) ElMessage.error('发送失败：' + (e?.message || ''))
+      const rejected = e?.status >= 400 && e.status < 500 && e.status !== 408
+      if (rejected) restoreDraft()
+      else awaitingConfirmation.set(sid, { content, status: 'unknown' })
+      if (isCurrent() && (!rejected || !isUserReportedError(e))) reportDelivery(rejected ? 'failed' : 'unknown')
+    } finally {
+      pendingReplies.delete(sid)
     }
   }
 
@@ -316,11 +357,14 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   };
 
   const useAiSuggestion = async (suggestion) => {
-    if (!suggestion || suggestion.is_used) return
+    if (!suggestion || suggestion.is_used || !currentSession.value) return
+    const version = messageRequestVersion
+    const initialDraft = inputMsg.value
     try {
       if (useAISuggestion) {
         await useAISuggestion(suggestion.id)
       }
+      if (version !== messageRequestVersion || inputMsg.value !== initialDraft) return
       inputMsg.value = suggestion.suggestion;
       suggestion.is_used = true
       ElMessage.success(i18n.global.t('已采纳，可直接发送'))
@@ -360,6 +404,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
   };
 
   onUnmounted(() => {
+    currentSession.value = null
+    messageRequestVersion++
     if (agentSocketInst) { agentSocketInst.close(); agentSocketInst = null }
   })
 
@@ -368,6 +414,9 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
     messages,
     messagesRef,
     currentHandler,
+    replySending,
+    switchingSessions,
+    isSessionClosed,
     allTags,
     sessionTags,
     tagToAdd,

@@ -24,6 +24,7 @@ func setupLeadRoutes(auth *gin.RouterGroup) {
 		archiveSvc,
 		service.NewLeadMiningNotifyRouteService(),
 	)
+	ctl.SetNotifySenderOptionsService(service.NewLeadNotifySenderOptionsService())
 
 	g := auth.Group("/manage/leads")
 	{
@@ -35,6 +36,7 @@ func setupLeadRoutes(auth *gin.RouterGroup) {
 
 	admin := auth.Group("/manage/leads", middleware.AdminAuthMiddleware())
 	{
+		admin.GET("/notify-senders", ctl.ListNotifySenders)
 		admin.POST("/notify-routes", ctl.CreateNotifyRoute)
 		admin.DELETE("/notify-routes/:route_id", ctl.DeleteNotifyRoute)
 		admin.POST("/archive", ctl.Archive)

@@ -104,6 +104,9 @@ func (r *MessageHubRepository) PrepareOutbound(ctx context.Context, msg *model.M
 		},
 		DoNothing: true,
 	}
+	if err := setMessageCreationTime(r.db.WithContext(ctx), &msg.CreatedAt); err != nil {
+		return nil, err
+	}
 	created := r.db.WithContext(ctx).Clauses(conflict).Create(msg)
 	if created.Error != nil {
 		return nil, fmt.Errorf("create canonical outbound: %w", created.Error)

@@ -118,7 +118,7 @@ func (c *ChannelEditionController) status(ctx context.Context, tenantID uint) (*
 func (c *ChannelEditionController) respondError(ctx *gin.Context, err error, fallback string) {
 	switch {
 	case errors.Is(err, service.ErrTenantEditionInvalid):
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+		response.Error(ctx, http.StatusBadRequest, "版本类型只能是 opensource 或 custom")
 	default:
 		response.ErrorFromDB(ctx, err, fallback)
 	}

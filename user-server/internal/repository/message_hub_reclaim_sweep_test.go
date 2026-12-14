@@ -9,6 +9,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 )
 
 func TestReclaimOutboundSweep(t *testing.T) {
@@ -19,6 +20,7 @@ func TestReclaimOutboundSweep(t *testing.T) {
 	if database == nil {
 		t.Fatal("测试库不可达：回收语义是否收口无法判定")
 	}
+	outboundfixture.Migrate(t, database)
 	ctx := tenant.WithTenantID(context.Background(), 1)
 	repo := NewMessageHubRepositoryWithDB(database)
 	t.Cleanup(func() {
@@ -54,7 +56,10 @@ func TestReclaimOutboundSweep(t *testing.T) {
 		mk("pending", 30*24*time.Hour, -1, 1, model.JSONMap{"duplicate_of": "mh:orig"}),
 		mk("pending", 30*24*time.Hour, -1, 1, model.JSONMap{"delivery_kind": "audit"}),
 		mk("send_failed", 30*24*time.Hour, -1, 1, nil),
+		mk("inflight", 3*time.Minute, 2*time.Minute, 1, nil),
+		mk("inflight", 3*time.Minute, 2*time.Minute, 2, nil),
 	}
+	outboundfixture.HumanReplies(t, database.WithContext(ctx), seed)
 	for i := range seed {
 		if err := database.Create(&seed[i]).Error; err != nil {
 			t.Fatalf("造样失败[%d]: %v", i, err)
@@ -77,8 +82,16 @@ func TestReclaimOutboundSweep(t *testing.T) {
 
 	var statuses map[string]int
 	var rows []model.MessageHub
-	if err := database.Where("conversation_id = ?", "reclaim-sweep-conv").Find(&rows).Error; err != nil {
+	if err := database.Where("conversation_id = ? AND direction = 'outbound'", "reclaim-sweep-conv").Order("id ASC").Find(&rows).Error; err != nil {
 		t.Fatalf("回读失败: %v", err)
+	}
+	if len(rows) != len(seed) {
+		t.Fatalf("出站行数=%d，期望 %d", len(rows), len(seed))
+	}
+	for index, want := range []string{"inflight", "failed", "failed", "expired", "expired", "pending", "pending", "pending", "send_failed", "pending", "pending"} {
+		if rows[index].ID != seed[index].ID || rows[index].Status != want || (want == "inflight") != (rows[index].ClaimedAt != nil) {
+			t.Errorf("出站行 %d 状态=%s 认领时间=%v，期望 %s", seed[index].ID, rows[index].Status, rows[index].ClaimedAt, want)
+		}
 	}
 	statuses = map[string]int{}
 	for _, r := range rows {
@@ -87,8 +100,8 @@ func TestReclaimOutboundSweep(t *testing.T) {
 			t.Errorf("③ 老化行 push_error 应为 outbound_stale_expired，got %q", r.PushError)
 		}
 	}
-	if statuses["pending"] != 4 {
-		t.Errorf("pending 应 4（①回收+新鲜+两行谓词保护），got %d", statuses["pending"])
+	if statuses["pending"] != 5 {
+		t.Errorf("pending 应 5（两条回收、一条原待发、两条受保护），got %d", statuses["pending"])
 	}
 	for _, r := range rows {
 		if r.Extra != nil {

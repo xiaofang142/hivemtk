@@ -2,15 +2,17 @@ package service
 
 import (
 	"context"
-	"hivemtk-user/internal/capregistry"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
@@ -18,6 +20,7 @@ import (
 func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, content string) *model.MessageHub {
 	t.Helper()
 	h := &model.MessageHub{
+		TenantID:       tenant.DefaultTenantID,
 		MsgID:          ContentHashMsgID(channel, conv, content),
 		Platform:       channel,
 		AccountID:      accountID,
@@ -30,6 +33,7 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 		ConversationID: conv,
 		IsRead:         true,
 	}
+	outboundfixture.HumanReply(t, db, h)
 	if err := db.Create(h).Error; err != nil {
 		t.Fatalf("seed pending outbound 失败: %v", err)
 	}
@@ -38,6 +42,7 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 
 func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -128,6 +133,7 @@ func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_RespectsLimit(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -173,12 +179,13 @@ func TestInboxIngress_ClaimPendingOutbound_RespectsLimit(t *testing.T) {
 }
 
 func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{})
-	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
-		t.Fatalf("清理失败: %v", err)
+	ctx := tenant.ContextWithDefault(context.Background())
+	db := testutil.NewTestDB(t, &model.MessageHub{}).WithContext(ctx)
+	var initialRows int64
+	if err := db.Model(&model.MessageHub{}).Count(&initialRows).Error; err != nil || initialRows != 0 {
+		t.Fatalf("跨会话测试应从空表开始，实际 %d 行，错误 %v", initialRows, err)
 	}
 	svc := NewInboxIngressService()
-	ctx := context.Background()
 
 	const (
 		channel   = "douyin_web"
@@ -188,6 +195,7 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 	msgID := ContentHashMsgID(channel, "conv_x1", content)
 	for _, conv := range []string{"conv_x1", "conv_x2"} {
 		h := &model.MessageHub{
+			TenantID:       tenant.DefaultTenantID,
 			MsgID:          msgID,
 			Platform:       channel,
 			AccountID:      accountID,
@@ -204,8 +212,9 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 			t.Fatalf("插入跨会话行失败: %v", err)
 		}
 	}
-	seedPendingOutbound(t, db, channel, accountID, "conv_other", "另一条内容")
+	otherConversation := seedPendingOutbound(t, db, channel, accountID, "conv_other", "另一条内容")
 	oth := &model.MessageHub{
+		TenantID:       tenant.DefaultTenantID,
 		MsgID:          msgID,
 		Platform:       channel,
 		AccountID:      "acc_xsess_OTHER",
@@ -231,7 +240,7 @@ func TestInboxIngress_AckOutboundDelivered_CrossSession(t *testing.T) {
 	}
 	assertStatus(t, db, channel, accountID, "conv_x1", msgID, "delivered")
 	assertStatus(t, db, channel, accountID, "conv_x2", msgID, "delivered")
-	assertStatus(t, db, channel, accountID, "conv_other", ContentHashMsgID(channel, "conv_other", "另一条内容"), "pending")
+	assertStatus(t, db, channel, accountID, "conv_other", otherConversation.MsgID, "pending")
 
 	var o model.MessageHub
 	if err := db.First(&o, oth.ID).Error; err != nil {
@@ -312,6 +321,7 @@ func TestInboxIngress_AckOutboundDelivered_Idempotent(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_CommitThenAck(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -343,6 +353,7 @@ func TestInboxIngress_ClaimPendingOutbound_CommitThenAck(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_AckReclaimRace(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -423,8 +434,8 @@ func TestInboxIngress_ClaimPendingOutbound_GuardZeroNegative(t *testing.T) {
 func assertStatus(t *testing.T, db *gorm.DB, channel, accountID, conv, msgID, want string) {
 	t.Helper()
 	var h model.MessageHub
-	if err := db.Where("platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
-		channel, accountID, conv, msgID).First(&h).Error; err != nil {
+	if err := db.Where("tenant_id = ? AND direction = 'outbound' AND platform = ? AND account_id = ? AND conversation_id = ? AND msg_id = ?",
+		tenant.DefaultTenantID, channel, accountID, conv, msgID).First(&h).Error; err != nil {
 		t.Fatalf("查行失败(channel=%s conv=%s msg=%s): %v", channel, conv, msgID, err)
 	}
 	if h.Status != want {

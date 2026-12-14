@@ -299,16 +299,14 @@ BASELINE=(
   #   16f 装配点登记全局转换器：摘掉 SetGlobalOpportunityConverter(conv) 这一行，
   #       构造、Available()、全套转换用例照绿，而挖掘那条接缝永远读到 nil ⇒ 一条商机都不建。
   #       defpat 在 internal/service，callpat 只看 internal/app ⇒ 定义自身不会被算成调用。
-  #   16g 挖掘侧那一跳：callpat 特意写全称 `conv := GlobalOpportunityConverter(`，
-  #       因为 `GlobalOpportunityConverter\(` 会先命中它自己的函数定义行（同包，scope 分不开）。
-  #       这一格红 = 线索照写、商机静默不建，是整张卡最坏 also 最安静的一种破坏。
   #   16h 在册名单接的是哪副底座：接错（或漏接）的症状不是报错而是每一单 owner 恒为空，
   #       看起来完全像"这个商户还没配销售"。scope 同样只放装配面。
   #   16i post-migrate 钩子：它是 clue_id 那条部分唯一索引的**唯一**建法（GORM 标签表达不了
   #       WHERE），摘掉之后幂等的库级防线消失，而 service 侧第一层防线照样绿。
   #       callpat 锁带全局句柄的那一次调用（`(DB)` 大写），定义行的 `(db *gorm.DB)` 不进账。
   "16|转换竖的启动登记点（app 装配后全局才有转换器）|func SetGlobalOpportunityConverter|SetGlobalOpportunityConverter\\(conv\\)|internal/app cmd/api|wired"
-  "16|挖掘侧到转换层的接缝（lead_mining 里那一跳）|func GlobalOpportunityConverter|conv := GlobalOpportunityConverter\\(|internal/service|wired"
+  "16|线索分析获取商机转换器|func GlobalOpportunityConverter|:= GlobalOpportunityConverter\\(\\)|internal/service|wired"
+  "16|线索分析调用商机转换器|func \\(s \\*OpportunityConvertService\\) ConvertFromClue|converter\\.ConvertFromClue\\(|internal/service|wired"
   "16|在册销售名单适配器的装配点|func NewSalesEventRoster|NewSalesEventRoster\\(|internal/app cmd/api|wired"
   "16|clue_id 部分唯一索引的启动调用点|func postMigrateOpportunityClueUniqueIndex|postMigrateOpportunityClueUniqueIndex\\(DB\\)|internal/pkg/db|wired"
   # ---- T-P4-06（漏斗接入商机阶段）新增两格 ----------------------------------------
@@ -321,11 +319,8 @@ BASELINE=(
   #     **为什么拆成两格**（反向验证实测出来的，不是设计洁癖）：一个 `wired` 只要求命中 ≥1，
   #     而商机这一格在 service 里有**两个**消费点（BuildFunnel 的第五段、GetStageDetails 的
   #     详情分支）。合写成一行时"把汇总腿删干净"仍报 wired（详情那一处还在），实测 rc=0 ——
-  #     那等于登记了一行永不变红的锁。故按消费点各一行；两行的 callpat 各自锚在赋值左侧的
-  #     局部变量名上（同一包里两次调用文本几乎相同，不锚名字分不开）。代价：改局部变量名
-  #     会让对应行报"未接线" ⇒ 是**变红**而不是变哑，红了回来改这两行即可。
   "17|漏斗汇总腿的商机取数调用点（摘掉即看板少一格真数据、且无声）|func \\(r \\*ConversionFunnelRepository\\) CountOpportunitiesByTimeRange|oppCount, oppErr := s\\.repo\\.CountOpportunitiesByTimeRange|internal/ops/service|wired"
-  "17|漏斗详情腿的商机取数调用点（摘掉即 stage=opportunity 回空名 0 计数、与未知阶段无法区分）|func \\(r \\*ConversionFunnelRepository\\) CountOpportunitiesByTimeRange|count, err := s\\.repo\\.CountOpportunitiesByTimeRange|internal/ops/service|wired"
+  "17|漏斗详情的商机取数调用点|func \\(r \\*ConversionFunnelRepository\\) CountOpportunitiesByTimeRange|return s\\.repo\\.CountOpportunitiesByTimeRange\\(|internal/ops/service|wired"
   # ---- T-P5-01（动态人群圈选）新增三格 --------------------------------------------
   # 这三格各守一把 internal/service 自己的用例看不见（或只看半边）的刀：
   #   18a 调度器的启动入口在 cmd/api。全仓 service 用例都是就地 new 一个调度器再调它，
@@ -346,16 +341,13 @@ BASELINE=(
   #       与 17 同一课：`wired` 只要求命中 ≥1，所以这里刻意不写成 `New.*RepositoryWithDB\(`
   #       那种"三个源一起算一格"的宽式（RFM 那副底座另有 customer_360 的消费点，会永远命中）。
   "18|SOP 调度器的启动入口（摘掉即 auto/schedule 两类 SOP 一起静默停摆、service 包全绿）|func InitSOPScheduler|InitSOPScheduler\\(|cmd/api|wired"
-  "18|圈选器在调度器构造点的注入（摘掉即 audience 型 SOP 永久零开工、只剩一行 Warn）|func NewAudienceSelectorWithSources|audience[[:space:]]*=[[:space:]]*NewAudienceSelectorWithSources\\(|internal/service|wired"
+  "18|SOP 调度器构造人群圈选器|func NewAudienceSelectorWithSources|audSel[[:space:]]*=[[:space:]]*audience\\.NewAudienceSelectorWithSources\\(|internal/service/sop|wired"
+  "18|SOP 调度器注入人群圈选器|func NewSOPScheduler|audience:[[:space:]]*audSel,|internal/service/sop|wired"
   "18|标签条件取数在圈选器里的那一跳（换成就地拼 SQL 即让新仓储读法变成零消费方资产、用例全绿）|func \\(r \\*customerTagAssignmentRepository\\) ListCustomerIDsByTag|ListCustomerIDsByTag\\(|internal/service|wired"
   # ---- T-P5-02（Active 生命周期 + 按 agent_mode 分派）新增六格 ------------------------
-  # 前两格守"入口这一侧"：app 包自己的用例是**直接调** SetupAgentLifecycleRoutes /
-  # NewAgentLifecycleRuntime 的，所以它们证明不了 router.Setup 里还挂着这两跳。
   #   19a 删掉 `app.InitAgentLifecycles(gormDB, engine)`：路由照挂、编译照过、app 用例照绿，
   #       而线上每一次运行都稳定回 503 —— 一个"永远没装配"的端点比没有端点更难被发现，
   #       因为它看起来是在工作的（有响应、有 JSON、有 code）。
-  #   19b 删掉 `app.SetupAgentLifecycleRoutes(auth)`：运行时装配着、没有任何路由指向它，
-  #       双模式重新回到本卡的起点"有实现、零调用方"。
   # 后四格是**本卡刻意没接**的兄弟字段，登记在这里防止下一个读代码的人以为它们活着 ——
   # 尤其现在 Active 真的能跑了，"这一族字段肯定都通了"是最自然的误判。
   #   19c/19d `agent.ModeOf` 与 `agent.IsActive`：唯一"消费"是同文件里 IsActive 调 ModeOf，
@@ -370,7 +362,7 @@ BASELINE=(
   #       （defpat 命中 2 处：dto 与 runtime/types.go 各一份声明，读方 0 处），
   #       所以 Active 的"决策"只能取智能体挂的第一个可解析 SOP（见 active.go 头部）。
   "19|双模式运行时的启动装配点（摘掉即线上每次运行稳定回 503、app 用例全绿）|func InitAgentLifecycles|InitAgentLifecycles\\(|internal/router|wired"
-  "19|双模式运行入口的路由登记点（摘掉即重新回到「有实现、零调用方」）|func SetupAgentLifecycleRoutes|SetupAgentLifecycleRoutes\\(|internal/router|wired"
+  "19|双模式运行入口的路由登记点|func setupAgentLifecycleRoutes|setupAgentLifecycleRoutes\\(auth\\)|internal/router|wired"
   # ---- T-P5-03（外联闸门串联 / reach_send 节点）新增四格 ------------------------------
   # 前两格守"这一族能力在启动路径上真的被接上"：本卡的行为用例全在 internal/service 里
   # 就地 new 调度器、就地 SetSOPReachSender，它们证明不了生产装配点还挂着这两跳。

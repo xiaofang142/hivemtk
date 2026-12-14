@@ -33,32 +33,45 @@ func commitOutboundAckItems(t *testing.T, svc *InboxIngressService, ctx context.
 	return items
 }
 
-func TestInboxOutboundCommit_GrantRechecksAuthorization(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	ctx := tenant.WithTenantID(context.Background(), 1)
-	claimed := time.Now().UTC().Truncate(time.Microsecond)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "grant", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "inflight", ClaimedAt: &claimed, PushAttempts: 1}
-	if err := database.Create(&row).Error; err != nil {
-		t.Fatal(err)
+func queuedBridgeReplyForTest(t *testing.T) claimedReplyFixture {
+	t.Helper()
+	fixture := claimDelayedReplyForTest(t, ChannelDouyin, model.DelayedKindQuietHours)
+	fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+	if task := fixture.storedTask(t); task.Status != model.DelayedStatusSent || fixture.sender.calls != 1 {
+		t.Fatalf("桥接应只受理一次，状态 %s，调用 %d", task.Status, fixture.sender.calls)
 	}
-	allowed := false
+	return fixture
+}
+
+func TestInboxOutboundCommit_GrantRechecksAuthorization(t *testing.T) {
+	fixture := queuedBridgeReplyForTest(t)
+	ctx, row := fixture.ctx, fixture.outbound
+	allowed := true
+	checks := 0
 	authorize := func(context.Context, string, string, string, time.Time) error {
+		checks++
 		if !allowed {
 			return ErrOutboundClaimRejected
 		}
 		return nil
 	}
 	svc := NewInboxIngressService(authorize)
-	svc.hubRepo = repository.NewMessageHubRepositoryWithDB(database)
-	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: claimed, PushAttempts: 1}
-	if err := svc.CommitOutboundClaim(ctx, "douyin", "42", claim); err == nil {
+	svc.hubRepo = fixture.service.messageHubRepo
+	rows, err := svc.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1)
+	if err != nil || len(rows) != 1 || rows[0].ID != row.ID || checks == 0 {
+		t.Fatalf("应授权并认领原出站，取得 %d 条，错误 %v", len(rows), err)
+	}
+	claim := outboundAckClaim(t, rows[0])
+	allowed = false
+	beforeCommit := checks
+	if err := svc.CommitOutboundClaim(ctx, row.Platform, row.AccountID, claim); err == nil || checks == beforeCommit {
 		t.Fatal("授权撤销后不得获得提交许可")
 	}
 	allowed = true
-	if err := svc.CommitOutboundClaim(ctx, "douyin", "42", claim); err != nil {
+	if err := svc.CommitOutboundClaim(ctx, row.Platform, row.AccountID, claim); err != nil {
 		t.Fatalf("有效当前租约应获得提交许可：%v", err)
 	}
-	if err := svc.CommitOutboundClaim(ctx, "douyin", "42", claim); err == nil {
+	if err := svc.CommitOutboundClaim(ctx, row.Platform, row.AccountID, claim); err == nil {
 		t.Fatal("许可响应丢失重试不得再次授予不可逆提交许可")
 	}
 }
@@ -100,12 +113,8 @@ func TestInboxOutboundAck_ValidatesEntireEnvelopeBeforeWriting(t *testing.T) {
 }
 
 func TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	ctx := tenant.WithTenantID(context.Background(), 1)
-	row := model.MessageHub{TenantID: 1, Platform: "douyin", AccountID: "42", MsgID: "lost-permission", ConversationID: "conversation", Direction: "outbound", MsgType: "text", Status: "pending"}
-	if err := database.Create(&row).Error; err != nil {
-		t.Fatal(err)
-	}
+	fixture := queuedBridgeReplyForTest(t)
+	database, ctx, row := fixture.database, fixture.ctx, *fixture.outbound
 	allowed := true
 	authorize := func(context.Context, string, string, string, time.Time) error {
 		if !allowed {
@@ -119,16 +128,16 @@ func TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch(t *testing
 		return svc
 	}
 	svc := newService()
-	rows, err := svc.ClaimPendingOutbound(ctx, "douyin", "42", 1)
-	if err != nil || len(rows) != 1 {
+	rows, err := svc.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1)
+	if err != nil || len(rows) != 1 || rows[0].ID != row.ID {
 		t.Fatalf("恢复夹具应领取一条：rows=%v err=%v", rows, err)
 	}
-	claim := dto.BridgeOutboundClaim{TenantID: 1, Platform: row.Platform, AccountID: row.AccountID, MsgID: row.MsgID, ConversationID: row.ConversationID, ClaimedAt: *rows[0].ClaimedAt, PushAttempts: rows[0].PushAttempts}
-	if err := svc.CommitOutboundClaim(ctx, "douyin", "42", claim); err != nil {
+	claim := outboundAckClaim(t, rows[0])
+	if err := svc.CommitOutboundClaim(ctx, row.Platform, row.AccountID, claim); err != nil {
 		t.Fatal(err)
 	}
 	svc = newService()
-	if err := svc.CommitOutboundClaim(ctx, "douyin", "42", claim); err == nil {
+	if err := svc.CommitOutboundClaim(ctx, row.Platform, row.AccountID, claim); err == nil {
 		t.Fatal("重启后不得重复授予丢失响应的许可")
 	}
 	allowed = false
@@ -143,16 +152,16 @@ func TestInboxOutboundRecovery_LostPermissionResponseCannotRedispatch(t *testing
 		t.Fatalf("许可失联后即使授权已撤销也须安全收敛unknown：status=%s err=%v", row.Status, err)
 	}
 	allowed = true
-	rows, err = svc.ClaimPendingOutbound(ctx, "douyin", "42", 1)
+	rows, err = svc.ClaimPendingOutbound(ctx, row.Platform, row.AccountID, 1)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("恢复授权后unknown不得轮询重发：rows=%d err=%v", len(rows), err)
 	}
-	push, err := NewOutboundDeliveryService(svc.hubRepo, authorize).ClaimOutboundForPush(ctx, uint64(row.ID), "douyin", "42", "text", InboxOutboundClaimTimeout)
+	push, err := NewOutboundDeliveryService(svc.hubRepo, authorize).ClaimOutboundForPush(ctx, uint64(row.ID), row.Platform, row.AccountID, row.MsgType, InboxOutboundClaimTimeout)
 	if err != nil || push {
 		t.Fatalf("恢复授权后unknown不得推送重发：push=%v err=%v", push, err)
 	}
-	result, err := svc.AckOutboundClaims(ctx, "douyin", "42", []dto.BridgeOutboundAckItem{{BridgeOutboundClaim: claim, Status: "delivered"}})
-	if err != nil || result.AffectedCount != 0 || result.Items[0].Status != "stale_claim" || result.Items[0].TerminalStatus != "unknown" {
+	result, err := svc.AckOutboundClaims(ctx, row.Platform, row.AccountID, []dto.BridgeOutboundAckItem{{BridgeOutboundClaim: claim, Status: "delivered"}})
+	if err != nil || result == nil || result.AffectedCount != 0 || len(result.Items) != 1 || result.Items[0].Status != "stale_claim" || result.Items[0].TerminalStatus != "unknown" {
 		t.Fatalf("迟到成功不得覆写unknown：result=%+v err=%v", result, err)
 	}
 }

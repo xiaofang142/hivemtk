@@ -32,7 +32,7 @@ type BridgeAccountView struct {
 type BridgeAccountRepo interface {
 	Upsert(ctx context.Context, u BridgeAccountUpsert) error
 	SetOffline(ctx context.Context, channel, accountID string) error
-	TouchLastSync(ctx context.Context, channel, accountID string) error
+	MarkVerifiedAccountOnline(ctx context.Context, channel, accountID string) error
 	ListForUser(ctx context.Context, userID uint) ([]BridgeAccountView, error)
 	IsOnline(ctx context.Context, channel, accountID string) (bool, error)
 }

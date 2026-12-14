@@ -45,8 +45,10 @@ func (c *MessageRetentionController) Purge(ctx *gin.Context) {
 		Reason:         body.Reason,
 	})
 	switch {
-	case errors.Is(err, service.ErrMessagePurgeTarget), errors.Is(err, service.ErrMessagePurgeReason):
-		response.Error(ctx, http.StatusBadRequest, err.Error())
+	case errors.Is(err, service.ErrMessagePurgeTarget):
+		response.Error(ctx, http.StatusBadRequest, "清理目标必须且只能填写 conversation_id、customer_id、session_id 中的一项")
+	case errors.Is(err, service.ErrMessagePurgeReason):
+		response.Error(ctx, http.StatusBadRequest, "实际清理消息时必须填写原因（reason）")
 	case errors.Is(err, service.ErrMessageRetentionNotReady):
 		response.Error(ctx, http.StatusServiceUnavailable, "消息清理仓储未就绪")
 	case err != nil:

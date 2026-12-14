@@ -2,16 +2,17 @@ package channelgw
 
 import (
 	"context"
-	"hivemtk-user/internal/capregistry"
 	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -24,7 +25,59 @@ func newAckFencePipeline(t *testing.T) (IngressPipeline, *service.InboxIngressSe
 	return NewPipeline(ingress), ingress
 }
 
-func seedOutbound(t *testing.T, ingress *service.InboxIngressService, channel, accountID, conv, content string) string {
+func newOutboundClaimPipeline(t *testing.T) (IngressPipeline, *service.InboxIngressService) {
+	t.Helper()
+	pipeline, ingress := newAckFencePipeline(t)
+	outboundfixture.Migrate(t, db.GetDB())
+	return pipeline, ingress
+}
+
+func seedClaimableHumanReply(
+	t *testing.T,
+	ctx context.Context,
+	ingress *service.InboxIngressService,
+	reply model.MessageHub,
+) string {
+	t.Helper()
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		t.Fatal("人工回复夹具需要明确的普通租户上下文")
+	}
+	reply.TenantID = tenantID
+	reply.MsgID = service.ContentHashMsgID(reply.Platform, reply.ConversationID, reply.Content)
+	reply.Direction = "outbound"
+	reply.Status = "pending"
+	reply.MsgType = "text"
+	reply.IsRead = true
+	outboundfixture.HumanReply(t, db.GetDB().WithContext(ctx), &reply)
+	if err := ingress.DeliverOutbound(ctx, &reply); err != nil {
+		t.Fatalf("可信人工回复入队失败，错误 %v", err)
+	}
+	return reply.MsgID
+}
+
+func requireBareBridgeOutboundUnclaimed(
+	t *testing.T,
+	ctx context.Context,
+	pipeline IngressPipeline,
+	ingress *service.InboxIngressService,
+	channel, accountID string,
+) {
+	t.Helper()
+	claimed, err := pipeline.ClaimOutbound(ctx, channel, accountID, 10)
+	if err != nil || len(claimed) != 0 {
+		t.Fatalf("缺少可信入站来源的桥接记录不得被认领，实际 %d 条，错误 %v", len(claimed), err)
+	}
+	pending, err := ingress.ListPendingOutbound(ctx, channel, accountID)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("无来源记录应保留在待发队列中，实际 %d 条，错误 %v", len(pending), err)
+	}
+	if row := pending[0]; row.ClaimedAt != nil || row.PushAttempts != 0 {
+		t.Fatalf("无来源记录不得取得租约或消耗认领次数，实际 %+v", row)
+	}
+}
+
+func seedLegacyOutbound(t *testing.T, ingress *service.InboxIngressService, channel, accountID, conv, content string) string {
 	t.Helper()
 	h := &model.MessageHub{
 		MsgID:          service.ContentHashMsgID(channel, conv, content),
@@ -39,7 +92,8 @@ func seedOutbound(t *testing.T, ingress *service.InboxIngressService, channel, a
 		ConversationID: conv,
 		IsRead:         true,
 	}
-	if err := ingress.DeliverOutbound(localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), channel, accountID), h); err != nil {
+	ctx := localBridgeSubmitContext(t, tenant.ContextWithDefault(context.Background()), channel, accountID)
+	if err := ingress.DeliverOutbound(ctx, h); err != nil {
 		t.Fatalf("DeliverOutbound 失败: %v", err)
 	}
 	return h.MsgID
@@ -52,7 +106,7 @@ func hubRow(t *testing.T, msgID string) *model.MessageHub {
 		t.Fatal("测试 DB 未就绪")
 	}
 	var hub model.MessageHub
-	if err := gdb.Where("msg_id = ?", msgID).First(&hub).Error; err != nil {
+	if err := gdb.WithContext(tenant.ContextWithDefault(context.Background())).Where("msg_id = ?", msgID).First(&hub).Error; err != nil {
 		t.Fatalf("读行失败 msg_id=%s: %v", msgID, err)
 	}
 	return &hub
@@ -85,7 +139,10 @@ func seedLegacyClaimLeases(t *testing.T, msgIDs ...string) []*model.MessageHub {
 		}
 		claimed := time.Now().UTC().Truncate(time.Microsecond)
 		row.Status, row.ClaimedAt, row.PushAttempts = "inflight", &claimed, row.PushAttempts+1
-		if err := db.GetDB().Model(row).Updates(map[string]any{"status": row.Status, "claimed_at": claimed, "push_attempts": row.PushAttempts}).Error; err != nil {
+		ctx := tenant.ContextWithDefault(context.Background())
+		if err := db.GetDB().WithContext(ctx).Model(row).Updates(map[string]any{
+			"status": row.Status, "claimed_at": claimed, "push_attempts": row.PushAttempts,
+		}).Error; err != nil {
 			t.Fatal(err)
 		}
 		rows = append(rows, row)
@@ -95,16 +152,16 @@ func seedLegacyClaimLeases(t *testing.T, msgIDs ...string) []*model.MessageHub {
 
 func TestPipeline_AckOutboundDetailed_DelegationClassification(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_detailed_1"
 		conv      = "conv_detailed_1"
 	)
-	idA := seedOutbound(t, ingress, channel, accountID, conv, "detailed A")
-	idB := seedOutbound(t, ingress, channel, accountID, conv, "detailed B")
-	idOther := seedOutbound(t, ingress, channel, "acc_detailed_other", conv, "detailed other")
+	idA := seedLegacyOutbound(t, ingress, channel, accountID, conv, "detailed A")
+	idB := seedLegacyOutbound(t, ingress, channel, accountID, conv, "detailed B")
+	idOther := seedLegacyOutbound(t, ingress, channel, "acc_detailed_other", conv, "detailed other")
 	const idGhost = "detail-msg-not-exist"
 
 	hubs := seedLegacyClaimLeases(t, idA, idB)
@@ -153,14 +210,14 @@ func TestPipeline_AckOutboundDetailed_DelegationClassification(t *testing.T) {
 
 func TestPipeline_AckOutboundDetailed_FailedPath(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_detailed_failed"
 		conv      = "conv_detailed_failed"
 	)
-	idF := seedOutbound(t, ingress, channel, accountID, conv, "detailed failed")
+	idF := seedLegacyOutbound(t, ingress, channel, accountID, conv, "detailed failed")
 
 	seedLegacyClaimLeases(t, idF)
 
@@ -177,22 +234,24 @@ func TestPipeline_AckOutboundDetailed_FailedPath(t *testing.T) {
 }
 
 func TestPipeline_ClaimOutbound_ExposesClaimLeaseFields(t *testing.T) {
-	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	p, ingress := newOutboundClaimPipeline(t)
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_lease_1"
 		conv      = "conv_lease_1"
 	)
-	idL := seedOutbound(t, ingress, channel, accountID, conv, "lease row")
+	ctx := localBridgeSubmitContext(t, tenant.ContextWithDefault(context.Background()), channel, accountID)
+	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
+		Platform: channel, AccountID: accountID, ConversationID: conv, Content: "lease row",
+	})
 
-	hubs, err := p.ClaimOutbound(localBridgeSubmitContext(t, tenant.WithTenantID(ctx, 1), channel, accountID), channel, accountID, 10)
+	hubs, err := p.ClaimOutbound(ctx, channel, accountID, 10)
 	if err != nil {
 		t.Fatalf("ClaimOutbound 不应失败: %v", err)
 	}
-	if len(hubs) != 1 || hubs[0].MsgID != idL {
-		t.Fatalf("应认领到 1 条 %s，实际 %+v", idL, hubs)
+	if len(hubs) != 1 || hubs[0].MsgID != msgID {
+		t.Fatalf("应认领到 1 条 %s，实际 %+v", msgID, hubs)
 	}
 	h := hubs[0]
 	if h.ClaimedAt == nil {
@@ -202,43 +261,43 @@ func TestPipeline_ClaimOutbound_ExposesClaimLeaseFields(t *testing.T) {
 		t.Errorf("首次认领 PushAttempts = %d, want 1", h.PushAttempts)
 	}
 
-	if err := ingressRawShiftClaimedAt(t, channel, idL); err != nil {
+	if err := ingressRawShiftClaimedAt(t, ctx, channel, msgID); err != nil {
 		t.Fatalf("拨动 claimed_at 失败: %v", err)
 	}
-	again, err := p.ClaimOutbound(localBridgeSubmitContext(t, tenant.WithTenantID(ctx, 1), channel, accountID), channel, accountID, 10)
-	if err != nil || len(again) != 1 {
-		t.Fatalf("回收重领应取回 1 条, err=%v len=%d", err, len(again))
+	again, err := p.ClaimOutbound(ctx, channel, accountID, 10)
+	if err != nil || len(again) != 1 || again[0].MsgID != msgID {
+		t.Fatalf("回收重领应取回同一条 %s，实际 %+v，错误 %v", msgID, again, err)
 	}
 	if again[0].PushAttempts != 2 {
 		t.Errorf("重领后 PushAttempts = %d, want 2", again[0].PushAttempts)
 	}
-	if h.ClaimedAt != nil && again[0].ClaimedAt != nil && !again[0].ClaimedAt.After(*h.ClaimedAt) {
+	if !mustClaimedAt(t, again[0]).After(mustClaimedAt(t, h)) {
 		t.Error("重领后 claimed_at 应晚于首次认领")
 	}
 }
 
-func ingressRawShiftClaimedAt(t *testing.T, channel, msgID string) error {
+func ingressRawShiftClaimedAt(t *testing.T, ctx context.Context, channel, msgID string) error {
 	t.Helper()
 	database := db.GetDB()
 	if database == nil {
 		t.Fatal("测试 DB 未就绪")
 	}
 	stale := time.Now().Add(-2 * service.InboxOutboundClaimTimeout)
-	return database.Model(&model.MessageHub{}).
+	return database.WithContext(ctx).Model(&model.MessageHub{}).
 		Where("platform = ? AND msg_id = ?", channel, msgID).
 		Update("claimed_at", stale).Error
 }
 
 func TestPipeline_AckOutboundDetailed_Fence_MatchingClaimFlips(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_fence_ok"
 		conv      = "conv_fence_ok"
 	)
-	idM := seedOutbound(t, ingress, channel, accountID, conv, "fence match")
+	idM := seedLegacyOutbound(t, ingress, channel, accountID, conv, "fence match")
 
 	hubs := seedLegacyClaimLeases(t, idM)
 	lease := mustClaimedAt(t, hubs[0])
@@ -258,19 +317,19 @@ func TestPipeline_AckOutboundDetailed_Fence_MatchingClaimFlips(t *testing.T) {
 
 func TestPipeline_AckOutboundDetailed_Fence_StaleClaimedAtNotFlipped(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_fence_stale"
 		conv      = "conv_fence_stale"
 	)
-	idS := seedOutbound(t, ingress, channel, accountID, conv, "fence stale")
+	idS := seedLegacyOutbound(t, ingress, channel, accountID, conv, "fence stale")
 
 	first := seedLegacyClaimLeases(t, idS)
 	staleLease := mustClaimedAt(t, first[0])
 
-	if err := ingressRawShiftClaimedAt(t, channel, idS); err != nil {
+	if err := ingressRawShiftClaimedAt(t, ctx, channel, idS); err != nil {
 		t.Fatalf("拨动 claimed_at 失败: %v", err)
 	}
 	reclaimed := seedLegacyClaimLeases(t, idS)
@@ -313,14 +372,14 @@ func TestPipeline_AckOutboundDetailed_Fence_StaleClaimedAtNotFlipped(t *testing.
 
 func TestPipeline_AckOutboundDetailed_Fence_AbsentLegacyBehavior(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_fence_none"
 		conv      = "conv_fence_none"
 	)
-	idN := seedOutbound(t, ingress, channel, accountID, conv, "fence absent legacy")
+	idN := seedLegacyOutbound(t, ingress, channel, accountID, conv, "fence absent legacy")
 
 	res, err := p.AckOutboundDetailed(ctx, channel, accountID, []string{idN}, "", model.BridgeAckStatusDelivered, nil, nil)
 	if err != nil {
@@ -336,15 +395,15 @@ func TestPipeline_AckOutboundDetailed_Fence_AbsentLegacyBehavior(t *testing.T) {
 
 func TestPipeline_AckOutbound_LegacyZeroBehaviorChange(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_legacy_ack"
 		conv      = "conv_legacy_ack"
 	)
-	idPending := seedOutbound(t, ingress, channel, accountID, conv, "legacy pending")
-	idInflight := seedOutbound(t, ingress, channel, accountID, conv, "legacy inflight")
+	idPending := seedLegacyOutbound(t, ingress, channel, accountID, conv, "legacy pending")
+	idInflight := seedLegacyOutbound(t, ingress, channel, accountID, conv, "legacy inflight")
 
 	seedLegacyClaimLeases(t, idInflight)
 
@@ -370,14 +429,14 @@ func TestPipeline_AckOutbound_LegacyZeroBehaviorChange(t *testing.T) {
 
 func TestPipeline_AckOutboundDetailed_Fence_ConcurrentAckersSingleWinner(t *testing.T) {
 	p, ingress := newAckFencePipeline(t)
-	ctx := context.Background()
+	ctx := tenant.ContextWithDefault(context.Background())
 
 	const (
 		channel   = "douyin"
 		accountID = "acc_fence_race"
 		conv      = "conv_fence_race"
 	)
-	idR := seedOutbound(t, ingress, channel, accountID, conv, "fence race")
+	idR := seedLegacyOutbound(t, ingress, channel, accountID, conv, "fence race")
 
 	hubs := seedLegacyClaimLeases(t, idR)
 	lease := mustClaimedAt(t, hubs[0])
@@ -423,12 +482,14 @@ func TestPipeline_AckOutboundDetailed_Fence_ConcurrentAckersSingleWinner(t *test
 }
 
 func TestPipeline_LegacyAckRejectsProtocol4Claims(t *testing.T) {
-	p, ingress := newAckFencePipeline(t)
+	p, ingress := newOutboundClaimPipeline(t)
 	const channel, accountID, conv = "douyin", "protocol4-account", "protocol4-conversation"
-	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), 1), channel, accountID)
-	msgID := seedOutbound(t, ingress, channel, accountID, conv, "protocol4-legacy-denied")
+	ctx := localBridgeSubmitContext(t, tenant.ContextWithDefault(context.Background()), channel, accountID)
+	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
+		Platform: channel, AccountID: accountID, ConversationID: conv, Content: "protocol4-legacy-denied",
+	})
 	rows, err := p.ClaimOutbound(ctx, channel, accountID, 1)
-	if err != nil || len(rows) != 1 {
+	if err != nil || len(rows) != 1 || rows[0].MsgID != msgID {
 		t.Fatalf("v4领取夹具失败：rows=%+v err=%v", rows, err)
 	}
 	if n, err := p.AckOutbound(ctx, channel, accountID, []string{msgID}); err != nil || n != 0 {

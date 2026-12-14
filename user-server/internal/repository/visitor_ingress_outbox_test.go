@@ -35,7 +35,7 @@ func TestVisitorIngressOutbox_EnqueueIsIdempotentAndClaimIsLeased(t *testing.T) 
 	ctx := tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID)
 	repo := NewVisitorIngressOutboxRepository(database)
 	event := visitorIngressOutboxTestEvent("visitor:sess-outbox-1:42")
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond)
 
 	if err := repo.Enqueue(ctx, event, 3, now); err != nil {
 		t.Fatalf("首次入队失败：%v", err)

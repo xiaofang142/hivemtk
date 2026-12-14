@@ -277,6 +277,63 @@ func NewInboxService() *InboxService {
 	}
 }
 
+func (s *InboxService) ResolveCustomerSessionReplyTarget(ctx context.Context, session *model.CustomerSession) (*model.MessageHub, error) {
+	if s == nil || s.inboxRepo == nil || s.hubRepo == nil || session == nil {
+		return nil, errors.New("外部渠道回复目标无法确认")
+	}
+	channel, supported := mapInboxPlatformToChannel(session.Platform)
+	if !supported || session.AccountID == "" || session.SessionID == "" {
+		return nil, errors.New("外部渠道回复平台或账号无效")
+	}
+	if tenantID := tenant.WriteTenantID(ctx); tenantID == 0 || tenantID != session.TenantID || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("外部渠道回复租户不匹配")
+	}
+	customerIDs := []string{strings.TrimSpace(session.UserID), strings.TrimSpace(session.OneID)}
+	seen := make(map[string]struct{}, len(customerIDs))
+	for _, customerID := range customerIDs {
+		if customerID == "" {
+			continue
+		}
+		if _, exists := seen[customerID]; exists {
+			continue
+		}
+		seen[customerID] = struct{}{}
+		conv, err := s.inboxRepo.FindByPlatformAccountCustomer(ctx, string(session.Platform), session.AccountID, customerID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		if conv == nil || conv.Platform != string(session.Platform) || conv.AccountID != session.AccountID || conv.CustomerID == "" || conv.ConversationID == "" {
+			continue
+		}
+		sessionMatchesConversation := false
+		for _, candidate := range InboxSessionIDCandidates(conv.Platform, conv.AccountID, conv.CustomerID, conv.ConversationID) {
+			if candidate == session.SessionID {
+				sessionMatchesConversation = true
+				break
+			}
+		}
+		if !sessionMatchesConversation {
+			continue
+		}
+		inbound, err := s.hubRepo.GetLastInboundInScope(ctx, string(channel), session.AccountID, conv.ConversationID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		if inbound == nil || inbound.TenantID != session.TenantID || inbound.Platform != string(channel) || inbound.AccountID != session.AccountID || inbound.ConversationID != conv.ConversationID || inbound.Direction != "inbound" || inbound.IsGroup || hubDirectionUnverified(inbound) || hubIsBridgeHistoryRow(inbound) || strings.TrimSpace(inbound.SenderID) == "" || inboxCustomerID(inbound) != conv.CustomerID {
+			continue
+		}
+		target := *inbound
+		return &target, nil
+	}
+	return nil, errors.New("未找到可唯一确认的私聊收件人")
+}
+
 type InboxQuery struct {
 	Platform    string
 	AccountID   string
@@ -469,24 +526,53 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 	}
 	senderName := sanitizeInboundCustomerName(msg.SenderName)
 	platform := strings.ToLower(strings.TrimSpace(msg.Platform))
-	var unifiedID string
-	switch platform {
-	case "web_embed", "web":
-		// 网页客服与 VisitorChatService.ensureVisitorCustomer 共用同一键，避免同一
-		// 访客在 CDP 里出现两条（一条 visitor: 一条 lm:）。
-		unifiedID = "visitor:" + msg.AccountID + ":" + msg.SenderID
-	default:
-		unifiedID = leadMiningUnifiedIDFor(platform, msg.AccountID, msg.SenderID)
-	}
+	unifiedID := leadMiningUnifiedIDFor(platform, msg.AccountID, msg.SenderID)
 	if unifiedID == "" {
 		return
 	}
 	now := time.Now()
-	if msg.TenantID > 0 {
-		ctx = tenant.WithTenantID(ctx, msg.TenantID)
-	}
 	groupContext := inboundGroupContext(msg)
-	if existing, err := s.customerRepo.GetByUnifiedID(ctx, unifiedID); err == nil && existing != nil {
+	cust := &model.Customer{
+		UnifiedID:            unifiedID,
+		Name:                 senderName,
+		SourceChannel:        platform,
+		SourceAccountID:      msg.AccountID,
+		SourceConversationID: msg.ConversationID,
+		SourceMessageID:      msg.MsgID,
+		Tags:                 "[\"inbound\"]",
+		ChurnRisk:            "low",
+		FirstTouchAt:         &now,
+		LastTouchAt:          &now,
+	}
+	if groupContext != nil {
+		cust.CustomAttributes = mergeCustomerCustomAttributes("", groupContext)
+	}
+	var existing *model.Customer
+	var err error
+	if isWebVisitorPlatform(platform) {
+		cust.TenantID = msg.TenantID
+		accountID, resolveErr := inboxVisitorAccountID(ctx, msg)
+		if resolveErr != nil {
+			logger.Warnf("[Inbox] 网页访客账号核对失败: %v", resolveErr)
+			return
+		}
+		var created bool
+		existing, created, err = resolveWebVisitorCustomer(ctx, s.customerRepo, cust, msg.SenderID, accountID)
+		if created {
+			NotifyCustomerCreated(ctx, existing)
+			return
+		}
+	} else {
+		if msg.TenantID > 0 {
+			ctx = tenant.WithTenantID(ctx, msg.TenantID)
+		}
+		existing, err = s.customerRepo.GetByUnifiedID(ctx, unifiedID)
+	}
+	if err != nil {
+		logger.Warnf("[Inbox] 入站客户身份解析失败 unified_id=%s: %v", unifiedID, err)
+		return
+	}
+	if existing != nil {
 		if existing.Name == "" && senderName != "" {
 			existing.Name = senderName
 		}
@@ -507,21 +593,6 @@ func (s *InboxService) ensureCustomerFromHub(ctx context.Context, msg *model.Mes
 			logger.Warnf("[Inbox] 客户档案补全失败 unified_id=%s: %v", unifiedID, uerr)
 		}
 		return
-	}
-	cust := &model.Customer{
-		UnifiedID:            unifiedID,
-		Name:                 senderName,
-		SourceChannel:        platform,
-		SourceAccountID:      msg.AccountID,
-		SourceConversationID: msg.ConversationID,
-		SourceMessageID:      msg.MsgID,
-		Tags:                 "[\"inbound\"]",
-		ChurnRisk:            "low",
-		FirstTouchAt:         &now,
-		LastTouchAt:          &now,
-	}
-	if groupContext != nil {
-		cust.CustomAttributes = mergeCustomerCustomAttributes("", groupContext)
 	}
 	applyLeadMiningIdentity(cust, platform, msg.SenderID)
 	if err := s.customerRepo.Create(ctx, cust); err != nil {

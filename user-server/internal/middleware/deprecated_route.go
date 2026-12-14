@@ -15,6 +15,12 @@ const (
 	deprecationWarningGapSeconds int64 = 60
 )
 
+func DeprecatedRouteWithID(prefix, suffix string) gin.HandlerFunc {
+	return DeprecatedRoute(func(c *gin.Context) string {
+		return prefix + c.Param("id") + suffix
+	})
+}
+
 func DeprecatedRoute(successor func(*gin.Context) string) gin.HandlerFunc {
 	var lastWarningUnix atomic.Int64
 	return func(c *gin.Context) {

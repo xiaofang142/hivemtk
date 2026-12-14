@@ -276,6 +276,66 @@ type HandleResult struct {
 	IntentType        string            `json:"intent_type,omitempty"`
 	GroupReplyBlocked bool              `json:"group_reply_blocked,omitempty"`
 	GroupReplyReasons []string          `json:"group_reply_reasons,omitempty"`
+
+	EffectiveAgentID       uint   `json:"effective_agent_id,omitempty"`
+	MaxAIConsecutive       int    `json:"max_ai_consecutive"`
+	MaxAIConsecutiveSource string `json:"max_ai_consecutive_source,omitempty"`
+	AIReplyCountBefore     int    `json:"ai_reply_count_before"`
+	AIReplyCountAfter      int    `json:"ai_reply_count_after"`
+	AIReplyCountUpdated    bool   `json:"ai_reply_count_updated"`
+	CacheHit               bool   `json:"cache_hit"`
+	CacheReplyUsed         bool   `json:"cache_reply_used"`
+	processingErr          error
+}
+
+func (result *HandleResult) AppendConsecutiveReplyPolicy(output map[string]any) {
+	if result == nil || result.MaxAIConsecutiveSource == "" || output == nil {
+		return
+	}
+	output["effective_agent_id"] = result.EffectiveAgentID
+	output["max_ai_consecutive"] = result.MaxAIConsecutive
+	output["max_ai_consecutive_source"] = result.MaxAIConsecutiveSource
+	output["ai_reply_count_before"] = result.AIReplyCountBefore
+	output["ai_reply_count_after"] = result.AIReplyCountAfter
+	output["ai_reply_count_updated"] = result.AIReplyCountUpdated
+	output["cache_hit"] = result.CacheHit
+	output["cache_reply_used"] = result.CacheReplyUsed
+}
+
+func (o *SmartCSOrchestrator) resolveReplyAgent(ctx context.Context, seatUserID uint, channelAgent *AgentContext) *AgentContext {
+	if seatUserID == 0 || o.csAgentSvc == nil || o.agentRepo == nil {
+		return channelAgent
+	}
+	seat, err := o.agentRepo.GetByAgentID(ctx, seatUserID)
+	if err != nil || seat == nil {
+		logger.Ctx(ctx).Warn().Err(err).Uint("seat_user_id", seatUserID).Msg("[Orchestrator] 无法获取座席状态，沿用渠道智能体")
+		return channelAgent
+	}
+	seatAgent, err := o.csAgentSvc.LoadAgentForSeat(ctx, seat.ID)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Uint("agent_status_id", seat.ID).Msg("[Orchestrator] 加载座席主智能体失败，沿用渠道智能体")
+		return channelAgent
+	}
+	if seatAgent == nil {
+		return channelAgent
+	}
+	return seatAgent
+}
+
+func (o *SmartCSOrchestrator) applyConsecutiveReplyPolicy(ctx context.Context, result *HandleResult, agent *AgentContext, count int) {
+	result.AIReplyCountBefore = count
+	result.AIReplyCountAfter = count
+	result.AIReplyCountUpdated = false
+	if agent != nil {
+		result.EffectiveAgentID = agent.AgentID
+		if agent.MaxAIConsecutive > 0 {
+			result.MaxAIConsecutive = agent.MaxAIConsecutive
+			result.MaxAIConsecutiveSource = "agent"
+			return
+		}
+	}
+	result.MaxAIConsecutive = GlobalConfigParam().GetInt(ctx, "smart_cs", "max_ai_consecutive", o.maxAIConsecutive)
+	result.MaxAIConsecutiveSource = "global"
 }
 
 func (o *SmartCSOrchestrator) HandleIncoming(ctx context.Context, in *IncomingContext) (*HandleResult, error) {
@@ -301,7 +361,12 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		Int("content_len", len(in.Content)).
 		Msg("[1] orchestrator start")
 	defer func() {
+		policy := make(map[string]any, 7)
+		result.AppendConsecutiveReplyPolicy(policy)
 		logger.Ctx(ctx).Info().
+			Str("session_id", result.SessionID).
+			Str("message_id", in.MessageID).
+			Fields(policy).
 			Dur("cost", time.Since(start)).
 			Str("handler", string(result.HandlerType)).
 			Bool("transferred", result.Transferred).
@@ -362,11 +427,28 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		}
 	}
 
-	if o.maxAIConsecutive > 0 && session.AIReplyCount >= o.maxAIConsecutive {
+	if !o.enableAutoReply || !GlobalConfigParam().GetBool(context.Background(), "smart_cs", "enable_auto_reply", true) {
 		result.HandlerType = model.HandlerTypeHuman
 		result.Transferred = true
-		result.TransferReason = fmt.Sprintf("AI 连续回复已达上限 (%d 次)，转人工跟进", o.maxAIConsecutive)
-		utils.WarnErrKV("smartcs.transferToHuman.upperLimit", o.transferToHuman(ctx, session, result.TransferReason, result), "session_id", session.SessionID, "agent_id", strconv.FormatUint(uint64(session.AgentID), 10))
+		result.TransferReason = "自动回复已关闭，转人工跟进"
+		logger.Ctx(ctx).Info().Str("reason", "smart_cs_auto_reply_disabled").Msg("[Orchestrator] 自动回复已关闭，保留客户入站并静默转人工")
+		if session.HandlerType != model.HandlerTypeHuman {
+			if err := o.transferToHuman(ctx, session, result.TransferReason, nil); err != nil {
+				return nil, err
+			}
+		}
+		return result, nil
+	}
+
+	finalAgentCtx := o.resolveReplyAgent(ctx, session.AgentID, agentCtxFromChannel)
+	o.applyConsecutiveReplyPolicy(ctx, result, finalAgentCtx, session.AIReplyCount)
+	if result.MaxAIConsecutive > 0 && session.AIReplyCount >= result.MaxAIConsecutive {
+		result.HandlerType = model.HandlerTypeHuman
+		result.Transferred = true
+		result.TransferReason = fmt.Sprintf("AI 连续回复已达上限 (%d 次)，转人工跟进", result.MaxAIConsecutive)
+		if err := o.transferToHuman(ctx, session, result.TransferReason, result); err != nil {
+			return nil, err
+		}
 		return result, nil
 	}
 
@@ -401,19 +483,6 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 		return result, nil
 	}
 
-	finalAgentCtx := agentCtxFromChannel
-	if session.AgentID > 0 && o.csAgentSvc != nil {
-		seatAgentCtx, err := o.csAgentSvc.LoadAgentForSeat(ctx, session.AgentID)
-		if err != nil {
-			logger.Ctx(ctx).Warn().
-				Err(err).
-				Uint("agent_id", session.AgentID).
-				Msg("[6.1] load seat agent failed, fallback to channel binding")
-		} else if seatAgentCtx != nil {
-			finalAgentCtx = seatAgentCtx
-		}
-	}
-
 	faqKBID, faqVec := "", []float32(nil)
 	var faqSourceKBUpdatedAt *time.Time
 	faqPromptVer, faqKBVersion := "", ""
@@ -434,6 +503,9 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 	}
 	if len(faqVec) > 0 {
 		if res, hit := o.lookupFAQAnswerCacheAtThreshold(ctx, faqKBID, faqPromptVer, faqVec, result, o.answerCacheThreshold(finalAgentCtx)); hit {
+			if res != nil && res.processingErr != nil {
+				return nil, res.processingErr
+			}
 			return res, nil
 		}
 	}
@@ -555,7 +627,12 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 			return nil, fmt.Errorf("save outbound message failed: %w", err)
 		}
 		utils.WarnErrKV("smartcs.markSuggestionUsed", o.markSuggestionUsed(ctx, suggestionID), "session_id", session.SessionID, "suggestion_id", strconv.FormatUint(uint64(suggestionID), 10))
-		utils.WarnErrKV("smartcs.incrementAIReplyCount", o.incrementAIReplyCount(ctx, session), "session_id", session.SessionID, "ai_reply_count", strconv.Itoa(session.AIReplyCount+1))
+		countErr := o.incrementAIReplyCount(ctx, session)
+		utils.WarnErrKV("smartcs.incrementAIReplyCount", countErr, "session_id", session.SessionID, "ai_reply_count", strconv.Itoa(session.AIReplyCount+1))
+		if countErr == nil {
+			result.AIReplyCountAfter = session.AIReplyCount
+			result.AIReplyCountUpdated = true
+		}
 
 		if !inboundCountedByCaller(ctx) {
 			if err := o.sessionRepo.UpdateLastMessage(ctx, session.ID, salesResp.Reply, "ai"); err != nil {
@@ -666,12 +743,34 @@ func (o *SmartCSOrchestrator) lookupFAQAnswerCacheAtThreshold(ctx context.Contex
 			Msg("[ragcache] similarity below confidence threshold, skip cache hit")
 		return nil, false
 	}
+	result.CacheHit = true
 	if o.enableAutoReply {
-		if _, err := o.sessionRepo.AcceptCachedAIReply(ctx, result.SessionID, lr.Answer, o.maxAIConsecutive); err != nil {
+		if result.MaxAIConsecutiveSource == "" {
+			o.applyConsecutiveReplyPolicy(ctx, result, nil, 0)
+		}
+		accepted, err := o.sessionRepo.AcceptCachedAIReply(ctx, result.SessionID, lr.Answer, result.MaxAIConsecutive)
+		if err != nil {
+			if current, readErr := o.sessionRepo.GetByIDString(ctx, result.SessionID); readErr == nil && current != nil &&
+				result.MaxAIConsecutive > 0 && current.AIReplyCount >= result.MaxAIConsecutive {
+				result.AIReplyCountBefore = current.AIReplyCount
+				result.AIReplyCountAfter = current.AIReplyCount
+				result.HandlerType = model.HandlerTypeHuman
+				result.Transferred = true
+				result.TransferReason = fmt.Sprintf("AI 连续回复已达上限 (%d 次)，转人工跟进", result.MaxAIConsecutive)
+				if transferErr := o.transferToHuman(ctx, current, result.TransferReason, result); transferErr != nil {
+					logger.Ctx(ctx).Error().Err(transferErr).Str("session_id", result.SessionID).
+						Msg("[ragcache] 缓存并发记账发现额度耗尽，但转人工状态未能保存")
+					result.processingErr = transferErr
+				}
+				return result, true
+			}
 			logger.Ctx(ctx).Warn().Str("session_id", result.SessionID).
 				Msg("[ragcache] session accounting unconfirmed; continue normal generation")
 			return nil, false
 		}
+		result.AIReplyCountBefore = accepted.AIReplyCount - 1
+		result.AIReplyCountAfter = accepted.AIReplyCount
+		result.AIReplyCountUpdated = true
 	}
 	logger.Ctx(ctx).Info().
 		Str("kb_id", kbID).
@@ -680,6 +779,7 @@ func (o *SmartCSOrchestrator) lookupFAQAnswerCacheAtThreshold(ctx context.Contex
 		Float64("similarity", lr.Similarity).
 		Msg("[ragcache] FAQ answer cache HIT, skip LLM generation")
 	result.HandlerType = model.HandlerTypeAI
+	result.CacheReplyUsed = true
 	result.AIReplied = true
 	result.Reply = lr.Answer
 	result.Confidence = lr.Similarity
@@ -990,6 +1090,10 @@ func (o *SmartCSOrchestrator) transferToHuman(
 	if err := o.sessionRepo.Update(ctx, session); err != nil {
 		logger.Ctx(ctx).Error().Err(err).Msg("[transferToHuman] update session status failed")
 		return err
+	}
+	if result != nil {
+		result.AIReplyCountAfter = session.AIReplyCount
+		result.AIReplyCountUpdated = true
 	}
 
 	sysMsg := &model.SessionMessage{

@@ -10,6 +10,7 @@ import (
 	"hivemtk-user/internal/pkg/db"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -75,17 +76,16 @@ func TestPipeline_PersistHistory_RealService(t *testing.T) {
 // TestPipeline_ClaimAndAck_RealService 覆盖 ClaimOutbound + AckOutbound 的 ingress != nil 分支
 func TestPipeline_ClaimAndAck_RealService(t *testing.T) {
 	p, _ := newRealPipeline(t)
-	ctx := context.Background()
+	outboundfixture.Migrate(t, db.GetDB())
+	ctx := tenant.ContextWithDefault(context.Background())
 
-	hubs, err := p.ClaimOutbound(tenant.WithTenantID(ctx, 1), model.ChannelDouyin, "acc-3", 10)
-	if err != nil {
-		t.Fatalf("ClaimOutbound 不应失败: %v", err)
+	hubs, err := p.ClaimOutbound(ctx, model.ChannelDouyin, "acc-3", 10)
+	if err != nil || len(hubs) != 0 {
+		t.Fatalf("空队列应认领 0 条，实际 %d 条，错误 %v", len(hubs), err)
 	}
-	_ = hubs
 
 	n, err := p.AckOutbound(ctx, model.ChannelDouyin, "acc-3", []string{"p-ack-nope"})
-	if err != nil {
-		t.Fatalf("AckOutbound 不应失败: %v", err)
+	if err != nil || n != 0 {
+		t.Fatalf("确认不存在的消息应影响 0 行，实际 %d 行，错误 %v", n, err)
 	}
-	_ = n
 }
