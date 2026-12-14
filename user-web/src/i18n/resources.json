@@ -8,6 +8,7 @@
     { "namespace": "customerJourneyPage", "locales": ["en", "zh"] },
     { "namespace": "agentStatusPage", "locales": ["en", "zh"] },
     { "namespace": "serviceTools", "locales": ["en", "zh"] },
+    { "namespace": "dialogueMemoryPage", "locales": ["en", "zh"] },
     { "namespace": "workflowNavigation", "locales": ["en", "zh"] },
     { "namespace": "navigationContent", "locales": ["en", "zh"], "root": true },
     { "namespace": "crawlerSource", "locales": ["en", "zh"] },
