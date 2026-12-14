@@ -687,7 +687,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupWeComRoutes(auth, gormDB)
 
-		setupCustomerServiceRoutes(auth, aiAgentSvcGlobal, langResolver, gormDB)
+		setupCustomerServiceRoutes(auth, aiAgentSvcGlobal, langResolver, gormDB, webhookSvc)
 
 		copilotCtrl := controller.NewManageCoPilotController()
 		auth.GET("/manage/co-pilot/config", copilotCtrl.GetConfig)
@@ -796,7 +796,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		setupEventRoutes(auth)
 
-		setupMessageRoutes(auth, gormDB, bridgeIngressSvc)
+		setupMessageRoutes(auth, gormDB, bridgeIngressSvc, webhookSvc)
 
 		setupPlatformAccountRoutes(auth)
 

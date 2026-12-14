@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -64,52 +65,34 @@ func (r *MessageHubRepository) AckOutboundDeliveredBatchReturning(ctx context.Co
 	return updatedIDs, affectedRows, nil
 }
 
-// exhaustOutbound 把重推次数已用尽、此刻仍欠交付的出站行升级成终态 failed。
-// 由各取行路径顺手调用（想取就必须先结算），否则一条路径漏掉那批行就回到永推状态。
-// 落终态时不写 sent_at：这条从没交付出去，而回显检测按 sent_at 筛候选，盖时间戳会让
-// 后续回复被误判成回显而吞掉。桥端主动 ack failed 的路径照旧写 sent_at，两者靠 push_error 分辨。
-func (r *MessageHubRepository) exhaustOutbound(ctx context.Context, channel, accountID string, cutoff time.Time) error {
-	if r == nil || r.db == nil {
-		return nil
-	}
-	return r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND direction = 'outbound' AND push_attempts >= ? "+
-			"AND (status = 'pending' OR (status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?))",
-			channel, accountID, MaxOutboundPushAttempts, cutoff).
-		Where(outboundDeliveryPredicate("")).
+func exhaustOutbound(query *gorm.DB, cutoff time.Time) *gorm.DB {
+	return query.Model(&model.MessageHub{}).
+		Where(outboundDuePredicate, cutoff).
+		Where("push_attempts >= ?", MaxOutboundPushAttempts).
+		Where(outboundQueuePredicate("message_hub")).
 		Updates(map[string]any{
 			"status":     "failed",
 			"push_error": pushExhaustedError,
 			"claimed_at": nil,
-		}).Error
+		})
 }
 
-// pushStaleExpiredError 陈旧老化写在 push_error 上的原因标记（ReclaimOutboundSweep c 步）。
+func reclaimUncommittedOutbound(query *gorm.DB, cutoff time.Time) *gorm.DB {
+	return query.Model(&model.MessageHub{}).
+		Where("status = 'inflight' AND claimed_at < ? AND push_attempts < ?", cutoff, MaxOutboundPushAttempts).
+		Where(outboundDeliveryEligibilityPredicate("message_hub")).
+		Updates(map[string]any{"status": "pending", "claimed_at": nil})
+}
+
 const pushStaleExpiredError = "outbound_stale_expired"
 
-// ReclaimOutboundSweep 全局出站回收巡检（2026-11-19 SSE 租约缺口修复，自立项巡检轮）。
-//
-// 为什么需要它：超时回收原本只活在 ClaimPendingOutbound（拉取路径）里——桥接扩展切
-// SSE 下发后不再调 GET /api/channelbus/outbox，认领超时的行没有任何调用点会回收，
-// 永久 inflight（生产实证：租户 18 xiaohongshu 4 行 inflight 43 分钟无人回收、
-// douyin 7 行自 10-22 挂起；38 条 pending 最早 10-22 至今无人触达）。
-// 认领必须有租约回收，无论下行走哪条通道——本方法做三步**纯回收**（不返回行、
-// 不认领、不改 push_attempts 预算），供后台巡检周期调用，与下行通道形态解耦：
-//
-//	a. 到界行升级终态：push_attempts 耗尽且此刻仍欠交付 → failed + outbound_push_exhausted
-//	  （语义与 exhaustOutbound 同，去 (channel,account) 限定做全表）；
-//	b. 超时 inflight → pending：claimed_at 过 claimTimeout 的行交还给队列，等下一次下发；
-//	c. 陈旧非终态老化：created_at 早于 staleAfter 的 pending/inflight → expired +
-//	  outbound_stale_expired（会话早已离开，回复永远送不出去；挂着只污染待办集合
-//	  与积压观测。send_failed 是扩展端明确拒绝的终态、unknown 是结果不明终态，
-//	  两者都不动）。
-//
-// 全程带 outboundDeliveryPredicate("")：duplicate 占位行（extra.duplicate_of）与
-// 审计行（delivery_kind=audit）永不回收/重发/翻态（CH-37b R2/R6 契约）。
-// 幂等：三步都是条件 UPDATE，重复执行零命中。
 func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTimeout, staleAfter time.Duration) (reclaimed, exhausted, aged int64, err error) {
 	if r == nil || r.db == nil || claimTimeout <= 0 {
 		return 0, 0, 0, nil
+	}
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return 0, 0, 0, err
 	}
 	now := time.Now()
 	claimCutoff := now.Add(-claimTimeout)
@@ -118,37 +101,18 @@ func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTi
 		return 0, 0, 0, err
 	}
 
-	// a. 到界行升级终态（全表；unclaimed 的 pending 也在界内——预算耗尽就是耗尽）
-	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("direction = 'outbound' AND push_attempts >= ? "+
-			"AND (status = 'pending' OR (status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?))",
-			MaxOutboundPushAttempts, claimCutoff).
-		Where(outboundDeliveryPredicate("")).
-		Updates(map[string]any{
-			"status":     "failed",
-			"push_error": pushExhaustedError,
-			"claimed_at": nil,
-		})
+	res := exhaustOutbound(query, claimCutoff)
 	if res.Error != nil {
 		return 0, 0, 0, res.Error
 	}
 	exhausted = res.RowsAffected
 
-	// b. 超时 inflight → pending（全表）
-	res = r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("direction = 'outbound' AND status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?", claimCutoff).
-		Where(outboundDeliveryPredicate("")).
-		Updates(map[string]any{"status": "pending", "claimed_at": nil})
-	if res.Error != nil {
-		return 0, exhausted, 0, res.Error
-	}
-	reclaimed = res.RowsAffected
-
 	if staleAfter > 0 {
 		staleCutoff := now.Add(-staleAfter)
-		res = r.db.WithContext(ctx).Model(&model.MessageHub{}).
-			Where("direction = 'outbound' AND status = 'pending' AND created_at < ?", staleCutoff).
-			Where(outboundDeliveryPredicate("")).
+		res = query.Model(&model.MessageHub{}).
+			Where(outboundDuePredicate, claimCutoff).
+			Where("created_at < ?", staleCutoff).
+			Where(outboundQueuePredicate("message_hub")).
 			Where("push_attempts < ?", MaxOutboundPushAttempts).
 			Updates(map[string]any{
 				"status":     "expired",
@@ -160,7 +124,8 @@ func (r *MessageHubRepository) ReclaimOutboundSweep(ctx context.Context, claimTi
 		}
 		aged += res.RowsAffected
 	}
-	return reclaimed, exhausted, aged, nil
+	res = reclaimUncommittedOutbound(query, claimCutoff)
+	return res.RowsAffected, exhausted, aged, res.Error
 }
 
 // pushExhaustedError 写在行上的失败原因。刻意不带界数字：行上的 push_attempts 就是那个数。
@@ -207,84 +172,66 @@ func (r *MessageHubRepository) CountRecentOutboundClaims(ctx context.Context, ch
 }
 
 func (r *MessageHubRepository) ClaimPendingOutbound(ctx context.Context, channel, accountID string, limit int, claimTimeout time.Duration) ([]model.MessageHub, error) {
-	if r == nil || r.db == nil || limit <= 0 {
+	if r == nil || r.db == nil || limit <= 0 || claimTimeout <= 0 || channel == "" || accountID == "" {
 		return nil, nil
 	}
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query = query.Where("platform = ? AND account_id = ?", channel, accountID).Session(&gorm.Session{})
 	cutoff := time.Now().Add(-claimTimeout)
 
-	if err := r.exhaustOutbound(ctx, channel, accountID, cutoff); err != nil {
+	if err := exhaustOutbound(query, cutoff).Error; err != nil {
 		if r.deliveryPage {
 			return nil, err
 		}
 		logger.Warnf("[ClaimPendingOutbound] 到界行升级终态失败（继续认领）: %v", err)
 	}
 
-	if err := r.db.WithContext(ctx).
-		Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND direction = 'outbound' AND status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?", channel, accountID, cutoff).
-		Where(outboundDeliveryPredicate("")).
-		Updates(map[string]any{"status": "pending", "claimed_at": nil}).Error; err != nil {
+	if err := reclaimUncommittedOutbound(query, cutoff).Error; err != nil {
 		if r.deliveryPage {
 			return nil, err
 		}
 		logger.Warnf("[ClaimPendingOutbound] 回收超时 inflight 失败（继续认领）: %v", err)
 	}
 
-	list := make([]model.MessageHub, 0, limit)
-	// push_attempts 在这里 +1：一次认领就是一次「交给桥端去发」。回收超时 inflight 那一步
-	// 刻意不碰这一列——清零等于每次超时白送一轮预算，上界就成了摆设。
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if e := tx.Model(&model.MessageHub{}).
-			Where("platform = ? AND account_id = ? AND direction = 'outbound' AND status = 'pending' AND push_attempts < ?",
-				channel, accountID, MaxOutboundPushAttempts).
-			Where(outboundDeliveryPredicate("")).
-			Order("id ASC").
-			Limit(limit).
+	var claimed []model.MessageHub
+	err = query.Transaction(func(tx *gorm.DB) error {
+		pending := tx.Where("status = 'pending' AND push_attempts < ?", MaxOutboundPushAttempts).
+			Where(outboundDeliveryEligibilityPredicate("message_hub")).Session(&gorm.Session{})
+		var ids []uint
+		if err := pending.Model(&model.MessageHub{}).Order("id ASC").Limit(limit).
 			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Find(&list).Error; e != nil {
-			return e
+			Pluck("id", &ids).Error; err != nil {
+			return err
 		}
-		if len(list) == 0 {
+		if len(ids) == 0 {
 			return nil
 		}
-		ids := make([]uint, 0, len(list))
-		for i := range list {
-			ids = append(ids, list[i].ID)
-		}
-		return tx.Model(&model.MessageHub{}).
-			Where("id IN ?", ids).
+		return pending.Model(&claimed).Clauses(clause.Returning{}).Where("id IN ?", ids).
 			Updates(reliableOutboundClaimUpdates()).Error
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(list) > 0 {
-		ids := make([]uint, 0, len(list))
-		for i := range list {
-			ids = append(ids, list[i].ID)
-		}
-		if err := r.db.WithContext(ctx).Where("id IN ?", ids).Order("id ASC").Find(&list).Error; err != nil {
-			return nil, err
-		}
-	}
-	return list, nil
+	sort.Slice(claimed, func(i, j int) bool { return claimed[i].ID < claimed[j].ID })
+	return claimed, nil
 }
 
-// ClaimOutboundForPush 单行认领：SSE 即时下推前必须先过这道门。
-// 认领条件与 ClaimPendingOutbound 严格同口径，只是作用域收窄到「刚写入的这一行」：
-// status='pending'（无人认领）或 inflight 且 claimed_at 已超超时（上次下推后没 ack，需重投）。
-// 返回 false = 这一行归别人（已认领/已终态/入站方向）或重推预算已用完，调用方必须放弃推送。
-// 单表单行条件更新，天然互斥，无需额外锁。
 func (r *MessageHubRepository) ClaimOutboundForPush(ctx context.Context, id uint64, claimTimeout time.Duration) (bool, error) {
-	if r == nil || r.db == nil || id == 0 {
+	if r == nil || r.db == nil || id == 0 || claimTimeout <= 0 {
 		return false, nil
 	}
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return false, err
+	}
 	cutoff := time.Now().Add(-claimTimeout)
-	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("id = ? AND direction = 'outbound' AND push_attempts < ? "+
-			"AND (status = 'pending' OR (status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?))",
-			id, MaxOutboundPushAttempts, cutoff).
-		Where(outboundDeliveryPredicate("")).
+	res := query.Model(&model.MessageHub{}).
+		Where("id = ? AND push_attempts < ?", id, MaxOutboundPushAttempts).
+		Where(outboundDuePredicate, cutoff).
+		Where(outboundDeliveryEligibilityPredicate("message_hub")).
 		Updates(reliableOutboundClaimUpdates())
 	if res.Error != nil {
 		return false, res.Error
@@ -292,30 +239,29 @@ func (r *MessageHubRepository) ClaimOutboundForPush(ctx context.Context, id uint
 	return res.RowsAffected > 0, nil
 }
 
-// FetchOutboundUndelivered 列出「此刻仍欠交付」的出站行（重投来源）。
-// 与 FetchOutboundSince 的差别：那个按 id 游标取，游标一过就再也看不见发送失败的行，
-// 出站静默丢失；本函数按状态取（pending 或 inflight 且认领已超时），交付完自然离开集合，收敛且与游标无关。
-// inflight 但 claimed_at IS NULL 不算欠（非认领路径置的状态，无超时可判），宁可漏投一轮也不重复推。
 func (r *MessageHubRepository) FetchOutboundUndelivered(ctx context.Context, channel, accountID string, claimTimeout time.Duration, limit int) ([]model.MessageHub, error) {
-	if r == nil || r.db == nil || channel == "" || accountID == "" {
+	if r == nil || r.db == nil || channel == "" || accountID == "" || claimTimeout <= 0 {
 		return nil, nil
 	}
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query = query.Where("platform = ? AND account_id = ?", channel, accountID).Session(&gorm.Session{})
 	if limit <= 0 || limit > 200 {
 		limit = 200
 	}
 	cutoff := time.Now().Add(-claimTimeout)
-	if err := r.exhaustOutbound(ctx, channel, accountID, cutoff); err != nil {
+	if err := exhaustOutbound(query, cutoff).Error; err != nil {
 		if r.deliveryPage {
 			return nil, err
 		}
 		logger.Warnf("[FetchOutboundUndelivered] 到界行升级终态失败（继续取待推）: %v", err)
 	}
 	var rows []model.MessageHub
-	err := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ? AND direction = 'outbound'", channel, accountID).
-		Where("push_attempts < ?", MaxOutboundPushAttempts).
-		Where(outboundDeliveryPredicate("")).
-		Where("(status = 'pending' OR (status = 'inflight' AND claimed_at IS NOT NULL AND claimed_at < ?))", cutoff).
+	err = query.Where("push_attempts < ?", MaxOutboundPushAttempts).
+		Where(outboundDeliveryEligibilityPredicate("message_hub")).
+		Where(outboundDuePredicate, cutoff).
 		Order("id ASC").Limit(limit).Find(&rows).Error
 	if err != nil {
 		return nil, err
@@ -344,22 +290,22 @@ func (r *MessageHubRepository) PrevInboundCreatedAt(ctx context.Context, platfor
 	return row.CreatedAt, nil
 }
 
-// ReviveSendFailedByConversation 关注事件驱动的限额行复活（2026-11-15）：客户关注
-// 我们后平台私信限制可能解除，该会话 send_failed 行可受控恢复 pending 重投。
-// 保留已用预算，排除审计、耗尽和未知对账来源；其他终态及活跃态不动。
 func (r *MessageHubRepository) ReviveSendFailedByConversation(ctx context.Context, platform, accountID, conversationID string) (int64, error) {
-	if r == nil || r.db == nil {
+	if r == nil || r.db == nil || platform == "" || accountID == "" || conversationID == "" {
 		return 0, nil
 	}
-	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND conversation_id = ? AND direction = 'outbound' AND status = 'send_failed' AND deleted_at IS NULL",
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res := query.Model(&model.MessageHub{}).
+		Where("platform = ? AND account_id = ? AND conversation_id = ? AND status = 'send_failed' AND claimed_at IS NULL",
 			platform, accountID, conversationID).
 		Where("push_attempts < ?", MaxOutboundPushAttempts).
-		Where(outboundDeliveryPredicate("")).
-		Where(outboundRecoverableErrorPredicate("")).
+		Where(outboundDeliveryEligibilityPredicate("message_hub")).
 		Updates(map[string]any{
 			"status":     "pending",
-			"push_error": "", // NOT NULL 列，空串即清空（nil 违反约束）
+			"push_error": "",
 			"claimed_at": nil,
 		})
 	return res.RowsAffected, res.Error
@@ -607,8 +553,12 @@ func (r *MessageHubRepository) ReconcileUnknownOutbound(ctx context.Context, cha
 	trace := pushReconciledUnknownPrefix + operator
 	// push_error varchar(200)：按 rune 边界截断 operator，保住前缀可辨识且不产生非法 UTF-8。
 	trace = truncateUTF8Safe(trace, 200)
-	res := r.db.WithContext(ctx).Model(&model.MessageHub{}).
-		Where("platform = ? AND account_id = ? AND direction = 'outbound' AND id IN ? AND status = ?",
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return 0, err
+	}
+	res := query.Model(&model.MessageHub{}).
+		Where("platform = ? AND account_id = ? AND id IN ? AND status = ?",
 			channel, accountID, ids, model.BridgeAckStatusUnknown).
 		Updates(map[string]any{"status": target, "push_error": trace})
 	return res.RowsAffected, res.Error
@@ -709,16 +659,20 @@ func (r *MessageHubRepository) AnyExistsByMsgIDs(ctx context.Context, channel st
 }
 
 func (r *MessageHubRepository) FetchOutboundSince(ctx context.Context, channel, accountID string, sinceID uint64, limit int) ([]model.MessageHub, error) {
-	if r == nil || r.db == nil {
+	if r == nil || r.db == nil || channel == "" || accountID == "" {
 		return nil, nil
+	}
+	query, err := r.outboundDeliveryQuery(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if limit <= 0 {
 		limit = 200
 	}
 	var rows []model.MessageHub
-	q := r.db.WithContext(ctx).
-		Where("platform = ? AND account_id = ? AND direction = 'outbound'", channel, accountID).
-		Where(outboundDeliveryPredicate(""))
+	q := query.Where("platform = ? AND account_id = ?", channel, accountID).
+		Where("status = 'pending' AND push_attempts < ?", MaxOutboundPushAttempts).
+		Where(outboundDeliveryEligibilityPredicate("message_hub"))
 	if sinceID > 0 {
 		q = q.Where("id > ?", sinceID)
 	}

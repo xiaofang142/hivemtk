@@ -6,22 +6,20 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
-// TestDelayedOutboundRetryLane 投递重试通道的仓储语义：
-// 到期抢占 → 失败原地改排（attempts+1 / 新 send_at / 记 last_error）→ 成功或次数用尽收口，
-// 且「会话是否还有待发」能被上层查到（recheck 用它避免「重试 + 重新生成」双投）。
 func TestDelayedOutboundRetryLane(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.DelayedOutboundReply{})
+	db := quietHoursReplayDB(t)
 	repo := NewDelayedOutboundRepository(db)
-	ctx := context.Background()
+	ctx := tenant.OnlyTenant(context.Background(), 18)
 
 	rec := &model.DelayedOutboundReply{
-		Platform: "telegram", AccountID: "5", ConversationID: "conv-retry-1",
+		TenantID: 18, Platform: "telegram", AccountID: "5", ConversationID: "conv-retry-1", CorrelationID: "retry-lane",
 		SenderID: "cust1", Content: "回复内容", SendAt: time.Now().Add(time.Minute),
 		Status: model.DelayedStatusPending, Kind: model.DelayedKindSendRetry,
 	}
+	seedQuietHoursReplySource(t, db, rec, time.Minute)
 	if err := repo.CreatePending(ctx, rec); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -37,7 +35,6 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 		t.Fatal("待发重试必须可查，否则 recheck 会另生成一份回复造成双投")
 	}
 
-	// 未到期的抢占应为空，避免到点前被顺带投出去。
 	picked, err := repo.PickDueForUpdate(ctx, time.Now(), 10)
 	if err != nil {
 		t.Fatalf("pick early: %v", err)
@@ -46,7 +43,6 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 		t.Fatalf("未到期不得被抢占，实得 %d 条", len(picked))
 	}
 
-	// 执行者改排必须先真实到期认领，不能将未开始的 pending 当作失败执行。
 	if err := db.Model(&model.DelayedOutboundReply{}).Where("id = ?", rec.ID).
 		Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
@@ -72,7 +68,6 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 		t.Fatalf("last_error 未记录: %q", after.LastError)
 	}
 
-	// 下一次认领后才可收口；保留已有 attempts，不以新租约重置预算。
 	if err := db.Model(&model.DelayedOutboundReply{}).Where("id = ?", rec.ID).
 		Update("send_at", time.Now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
@@ -81,8 +76,24 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 	if err != nil || len(picked) != 1 || picked[0].ClaimToken == "" {
 		t.Fatalf("改排后重新认领失败：%v / %d", err, len(picked))
 	}
+	if err := repo.FinishReplay(ctx, rec.ID, picked[0].ClaimToken, model.DelayedStatusSuperseded, time.Now(), "会话已被回复"); err == nil {
+		t.Fatal("没有送达记录时不得将任务标为已替代")
+	}
+	replacement := model.MessageHub{
+		TenantID: rec.TenantID, Platform: rec.Platform, AccountID: rec.AccountID, ConversationID: rec.ConversationID,
+		SenderID: rec.AccountID, ReceiverID: rec.SenderID, Direction: "outbound", MsgType: "text", Content: "人工答复",
+		MsgID: rec.Platform + "-out-replacement", Status: "delivered", SentAt: time.Now(),
+		Extra: model.JSONMap{"account_namespace": rec.HubExtra["account_namespace"], "correlation_id": "replacement", "origin": "human"},
+	}
+	if err := db.WithContext(ctx).Create(&replacement).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := repo.FinishReplay(ctx, rec.ID, picked[0].ClaimToken, model.DelayedStatusSuperseded, time.Now(), "会话已被回复"); err != nil {
 		t.Fatalf("finish: %v", err)
+	}
+	var finished model.DelayedOutboundReply
+	if err := db.First(&finished, rec.ID).Error; err != nil || finished.Status != model.DelayedStatusSuperseded || finished.SentAt != nil || finished.LeaseUntil != nil {
+		t.Fatalf("被替代应释放租约且没有本次发送时间，状态 %s，错误 %v", finished.Status, err)
 	}
 	pending, err = repo.HasPendingByConversation(ctx, "conv-retry-1")
 	if err != nil {
@@ -92,12 +103,14 @@ func TestDelayedOutboundRetryLane(t *testing.T) {
 		t.Fatal("终态行仍是待发，recheck 会被永久压制")
 	}
 
-	// sending（崩溃遗留）不得算待发：否则进程反复重启时 recheck 一直静默。
 	if err := db.Model(&model.DelayedOutboundReply{}).Where("id = ?", rec.ID).
 		Update("status", model.DelayedStatusSending).Error; err != nil {
 		t.Fatalf("force sending: %v", err)
 	}
-	pending, _ = repo.HasPendingByConversation(ctx, "conv-retry-1")
+	pending, err = repo.HasPendingByConversation(ctx, "conv-retry-1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if pending {
 		t.Fatal("sending 悬挂行不应压制 recheck（该轮已无人投递）")
 	}

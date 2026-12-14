@@ -116,7 +116,7 @@ func (r *replyMessageBatchLifecycleStub) Release(context.Context, repository.Rep
 	return nil
 }
 
-func (r *replyMessageBatchLifecycleStub) Consume(_ context.Context, _ repository.ReplyMessageBatchIdentity, _, _ string, _ int64) error {
+func (r *replyMessageBatchLifecycleStub) Consume(_ context.Context, _ repository.ReplyMessageBatchIdentity, _, _ string) error {
 	r.consumeCalls++
 	if len(r.store.rows) == 0 {
 		return errors.New("consume happened before canonical outbound persistence")

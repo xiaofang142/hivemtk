@@ -8,7 +8,6 @@ import (
 	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 
 	"gorm.io/gorm"
@@ -23,7 +22,8 @@ func (persistentQueueProof) VerifyCapabilityProof(_ context.Context, q capregist
 }
 
 func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.CapabilitySourceBinding{})
+	ctx := tenant.WithTenantID(context.Background(), 501)
+	db := newOutboundDeliveryTestDB(t, ctx, &model.CapabilitySourceBinding{})
 	if err := db.Callback().Query().Before("gorm:query").Register("test:missing_capability_source_table", func(tx *gorm.DB) {
 		if tx.Statement.Table == (model.CapabilitySourceBinding{}).TableName() {
 			tx.Statement.Table = "ec01_missing_capability_source_bindings"
@@ -31,7 +31,6 @@ func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ctx := tenant.WithTenantID(context.Background(), 501)
 	row := seedDeliveryPage(t, db, ctx, "local-account", 1, "text")[0]
 	delivery := NewOutboundDeliveryService(repository.NewMessageHubRepositoryWithDB(db))
 
@@ -51,13 +50,14 @@ func TestPersistentOutboundDelivery_UnavailableStoragePreservesQueue(t *testing.
 }
 
 func TestPersistentOutboundDelivery_SingleConnectionAndRevocation(t *testing.T) {
-	db := testutil.NewTestDB(t, &model.MessageHub{}, &model.MerchantConnection{}, &model.CapabilitySourceBinding{}, &model.CapabilityEvidence{})
+	tenantCtx := tenant.WithTenantID(context.Background(), 501)
+	db := newOutboundDeliveryTestDB(t, tenantCtx, &model.MerchantConnection{}, &model.CapabilitySourceBinding{}, &model.CapabilityEvidence{})
 	sqlDB, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	ctx, cancel := context.WithTimeout(tenant.WithTenantID(context.Background(), 501), 5*time.Second)
+	ctx, cancel := context.WithTimeout(tenantCtx, 5*time.Second)
 	defer cancel()
 	expires := time.Now().Add(time.Hour)
 	conn := model.MerchantConnection{TenantID: 501, Provider: "douyin_shop", ShopID: "local-shop", Version: 1, CredentialVersion: 1, ConsentVersion: 1, CredentialContract: "local-contract", Scopes: []string{"message.text.send"}, ExpiresAt: &expires}

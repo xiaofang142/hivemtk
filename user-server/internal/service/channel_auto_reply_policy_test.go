@@ -2,6 +2,7 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"hivemtk-user/internal/model"
 )
@@ -14,6 +15,7 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 		event          *model.MessageEvent
 		wantAllowed    bool
 		wantReason     string
+		wantSource     string
 	}{
 		{
 			name:          "default marker denylist blocks sagex event",
@@ -21,12 +23,41 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 			event:         &model.MessageEvent{Channel: "personal_wx", Extra: model.JSONMap{"sagex": "ctx"}},
 			wantAllowed:   false,
 			wantReason:    "sagex_notification",
+			wantSource:    "marker:sagex",
+		},
+		{
+			name:          "default marker denylist blocks trusted ctx sagex event",
+			deniedMarkers: autoReplyDefaultDeniedMarkers,
+			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
+			wantAllowed:   false,
+			wantReason:    "sagex_notification",
+			wantSource:    "marker:ctx.sagex",
+		},
+		{
+			name:          "false ctx sagex is not a trusted source marker",
+			deniedMarkers: autoReplyDefaultDeniedMarkers,
+			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
+			wantAllowed:   true,
 		},
 		{
 			name:          "default marker denylist allows ordinary douyin event",
 			deniedMarkers: autoReplyDefaultDeniedMarkers,
 			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"account_namespace": "channel"}},
 			wantAllowed:   true,
+		},
+		{
+			name:          "empty marker denylist allows ctx sagex event",
+			deniedMarkers: "",
+			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": true}},
+			wantAllowed:   true,
+		},
+		{
+			name:          "explicit ctx marker policy blocks its presence",
+			deniedMarkers: "ctx.sagex",
+			event:         &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{"ctx.sagex": false}},
+			wantAllowed:   false,
+			wantReason:    "ctx.sagex_notification",
+			wantSource:    "marker:ctx.sagex",
 		},
 		{
 			name:          "empty marker denylist allows sagex event",
@@ -61,7 +92,46 @@ func TestChannelAutoReplyPolicy_DecidesByMarkerAndChannel(t *testing.T) {
 			if tc.wantReason != "" && decision.Reason != tc.wantReason {
 				t.Fatalf("Reason = %q, want %q", decision.Reason, tc.wantReason)
 			}
+			if tc.wantSource != "" && decision.Source != tc.wantSource {
+				t.Fatalf("Source = %q, want %q", decision.Source, tc.wantSource)
+			}
 		})
+	}
+}
+
+func TestChannelAutoReplyPolicy_RecheckPreservesTrustedSource(t *testing.T) {
+	restore := SetChannelAutoReplyPolicyForTest(autoReplyDefaultDeniedMarkers, "")
+	t.Cleanup(restore)
+	f := newReplyIngressFixture(t, "xiaohongshu", "acc-sagex")
+	event := f.inbound("in-recheck-sagex", "conv-recheck-sagex", "请介绍产品", time.Now().Add(-time.Second))
+	event.Extra[autoReplySageXContextMarker] = true
+	event.Extra[autoReplySageXSourcePackage] = "com.example.sagex"
+	f.registerInbound(t, event)
+
+	f.svc.RecheckUnrepliedAndTrigger(f.ctx, event.ConversationID, "", f.scope)
+	if f.trigger.called != 0 {
+		t.Fatalf("SageX 入站在补触发重建事件后仍不得触发 AI，实际调用 %d 次", f.trigger.called)
+	}
+}
+
+func TestChannelAutoReplyPolicy_RecoveryPreservesTrustedSource(t *testing.T) {
+	restore := SetChannelAutoReplyPolicyForTest(autoReplyDefaultDeniedMarkers, "")
+	t.Cleanup(restore)
+	f := newAIReplyRecoveryFixture(t)
+	f.seedInbound(t, "conv-recovery-sagex", time.Now(), model.JSONMap{
+		autoReplySageXContextMarker: true,
+		autoReplySageXSourcePackage: "com.example.sagex",
+	})
+	f.seedTask(t, "conv-recovery-sagex")
+
+	if _, err := f.worker.RunTenant(f.ctx); err != nil {
+		t.Fatalf("SageX 补偿轮次失败：%v", err)
+	}
+	if f.trigger.called != 0 {
+		t.Fatalf("SageX 入站在补偿重建事件后仍不得触发 AI，实际调用 %d 次", f.trigger.called)
+	}
+	if row := f.loadRow(t, "conv-recovery-sagex"); row.Status != model.AIReplyRecoveryDelivered {
+		t.Fatalf("被策略拒绝的补偿任务必须收口，实际状态 %s", row.Status)
 	}
 }
 
@@ -72,10 +142,18 @@ func TestChannelAutoReplyPolicy_ResolveUsesConfiguredPolicy(t *testing.T) {
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		t.Fatalf("空 denylist 应放行，实际 reason=%q source=%q", decision.Reason, decision.Source)
 	}
+	ctxSageXEvent := &model.MessageEvent{Channel: "douyin", Extra: model.JSONMap{autoReplySageXContextMarker: true}}
+	if decision := ResolveChannelAutoReplyPolicy(ctxSageXEvent); !decision.Allowed {
+		t.Fatalf("空 denylist 应放行 ctx.sagex，实际 reason=%q source=%q", decision.Reason, decision.Source)
+	}
 
 	SetChannelAutoReplyPolicyForTest("sagex", "douyin")
 	if decision := ResolveChannelAutoReplyPolicy(event); decision.Allowed || decision.Reason != "sagex_notification" {
 		t.Fatalf("配置后应拒绝 sagex，实际 allowed=%v reason=%q", decision.Allowed, decision.Reason)
+	}
+	if decision := ResolveChannelAutoReplyPolicy(ctxSageXEvent); decision.Allowed ||
+		decision.Reason != "sagex_notification" || decision.Source != "marker:ctx.sagex" {
+		t.Fatalf("配置后应拒绝 ctx.sagex 并保留来源，实际 allowed=%v reason=%q source=%q", decision.Allowed, decision.Reason, decision.Source)
 	}
 	douyin := &model.MessageEvent{Channel: "douyin"}
 	if decision := ResolveChannelAutoReplyPolicy(douyin); decision.Allowed || decision.Reason != autoReplyReasonChannelPolicy {

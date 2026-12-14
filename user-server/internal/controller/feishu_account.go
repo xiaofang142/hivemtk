@@ -91,10 +91,10 @@ func (ctrl *FeishuAccountController) TestSendQuery(c *gin.Context) {
 	content := c.Query("content")
 	if openID == "" || content == "" {
 		response.Success(c, gin.H{
-			"account_id":        acc.ID,
-			"account_name":      acc.AccountName,
-			"app_secret":        acc.AppSecret,
-			"test_send_ready":   true,
+			"account_id":      acc.ID,
+			"account_name":    acc.AccountName,
+			"app_secret":      acc.AppSecret,
+			"test_send_ready": true,
 		}, "测试发送参数缺失，账号校验通过")
 		return
 	}
@@ -230,7 +230,7 @@ func (ctrl *FeishuAccountController) Create(c *gin.Context) {
 		c.Request.Context(), tenantID, "feishu", out.AccountName, out.ID)
 	if linkErr != nil {
 		_ = ctrl.svc.DeleteAccount(c.Request.Context(), out.ID)
-		response.Error(c, http.StatusInternalServerError, "创建飞书账号失败："+linkErr.Error())
+		response.Error(c, http.StatusInternalServerError, "创建飞书账号失败：平台账号与渠道账号关联失败")
 		return
 	}
 	vo := toFeishuVO(out)

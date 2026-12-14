@@ -37,10 +37,11 @@ func TestOutboundAuditSafety_ConflictDoesNotReviveTerminal(t *testing.T) {
 		{name: "失败输入不能恢复失败", status: "failed", incomingStatus: "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := setupConflictRevivalDB(t)
+			g := newDeliveryBarrierTestDB(t)
 			repo := &DelayedOutboundRepository{db: g}
 			seed := auditSafetyRow("mh:audit-conflict", tc.status)
 			seed.Extra, seed.PushAttempts, seed.PushError = tc.extra, tc.attempts, tc.pushError
+			seedHumanReplySource(t, g, seed)
 			if tc.claimed {
 				now := time.Now().Add(-time.Minute)
 				seed.ClaimedAt = &now
@@ -54,8 +55,9 @@ func TestOutboundAuditSafety_ConflictDoesNotReviveTerminal(t *testing.T) {
 				}
 			}
 			incoming := auditSafetyRow(seed.MsgID, tc.incomingStatus)
-			incoming.Content, incoming.Extra = "不应改写的回复", tc.extra
-			got, err := repo.CreateMessageHubIdempotent(context.Background(), incoming)
+			incoming.SenderID, incoming.ReceiverID = seed.SenderID, seed.ReceiverID
+			incoming.Content, incoming.Extra = "不应改写的回复", seed.Extra
+			got, err := repo.CreateMessageHubIdempotent(tenant.WithTenantID(context.Background(), 18), incoming)
 			if err != nil {
 				t.Fatalf("幂等冲突应无错误：%v", err)
 			}
@@ -76,7 +78,7 @@ func TestOutboundAuditSafety_ConflictDoesNotReviveTerminal(t *testing.T) {
 func TestOutboundAuditSafety_AllReadPathsExcludeAudit(t *testing.T) {
 	for _, path := range []string{"轮询认领", "SSE单行认领", "欠交付补拉", "兼容游标补拉", "超时回收"} {
 		t.Run(path, func(t *testing.T) {
-			g := setupConflictRevivalDB(t)
+			g := newDeliveryBarrierTestDB(t)
 			repo := &MessageHubRepository{db: g}
 			audits := []*model.MessageHub{
 				auditSafetyRow("mh:legacy-audit", "pending"),
@@ -87,19 +89,21 @@ func TestOutboundAuditSafety_AllReadPathsExcludeAudit(t *testing.T) {
 			if path == "超时回收" {
 				stale := time.Now().Add(-time.Hour)
 				for _, row := range audits {
-					row.Status, row.ClaimedAt = "inflight", &stale
+					row.Status, row.ClaimedAt, row.PushAttempts = "inflight", &stale, 1
 				}
 			}
 			for _, row := range audits {
+				seedHumanReplySource(t, g, row)
 				if err := g.Create(row).Error; err != nil {
 					t.Fatalf("准备审计行失败：%v", err)
 				}
 			}
 			normal := auditSafetyRow("mh:ordinary", "pending")
+			seedHumanReplySource(t, g, normal)
 			if err := g.Create(normal).Error; err != nil {
 				t.Fatalf("准备普通待投行失败：%v", err)
 			}
-			ctx := context.Background()
+			ctx := tenant.WithTenantID(context.Background(), 18)
 			var rows []model.MessageHub
 			var err error
 			switch path {
@@ -130,7 +134,7 @@ func TestOutboundAuditSafety_AllReadPathsExcludeAudit(t *testing.T) {
 				if err := g.First(&stored, row.ID).Error; err != nil {
 					t.Fatalf("读取审计失败：%v", err)
 				}
-				if stored.Status != row.Status || stored.PushAttempts != 0 {
+				if stored.Status != row.Status || stored.PushAttempts != row.PushAttempts {
 					t.Fatalf("读路径不得认领或回收审计：状态=%s 次数=%d", stored.Status, stored.PushAttempts)
 				}
 			}
@@ -139,8 +143,9 @@ func TestOutboundAuditSafety_AllReadPathsExcludeAudit(t *testing.T) {
 }
 
 func TestOutboundAuditSafety_FollowRecoveryPreservesBudget(t *testing.T) {
-	g := setupConflictRevivalDB(t)
+	g := newDeliveryBarrierTestDB(t)
 	repo := &MessageHubRepository{db: g}
+	var recoverableID uint
 	for i, tc := range []struct {
 		name      string
 		attempts  int
@@ -155,16 +160,20 @@ func TestOutboundAuditSafety_FollowRecoveryPreservesBudget(t *testing.T) {
 	} {
 		row := auditSafetyRow(fmt.Sprintf("mh:follow-safety-%d", i), "send_failed")
 		row.PushAttempts, row.PushError, row.Extra = tc.attempts, tc.pushError, tc.extra
+		seedHumanReplySource(t, g, row)
 		if err := g.Create(row).Error; err != nil {
 			t.Fatalf("准备%s失败：%v", tc.name, err)
 		}
+		if i == 0 {
+			recoverableID = row.ID
+		}
 	}
-	n, err := repo.ReviveSendFailedByConversation(context.Background(), "douyin", "audit-account", "audit-conversation")
+	n, err := repo.ReviveSendFailedByConversation(tenant.WithTenantID(context.Background(), 18), "douyin", "audit-account", "audit-conversation")
 	if err != nil || n != 1 {
 		t.Fatalf("关注仅可恢复一条合法限额失败，实际=%d 错误=%v", n, err)
 	}
 	var normal model.MessageHub
-	if err := g.Where("msg_id = ?", "mh:follow-safety-0").First(&normal).Error; err != nil {
+	if err := g.First(&normal, recoverableID).Error; err != nil {
 		t.Fatalf("读取限额恢复行失败：%v", err)
 	}
 	if normal.Status != "pending" || normal.PushAttempts != 7 {
@@ -173,7 +182,7 @@ func TestOutboundAuditSafety_FollowRecoveryPreservesBudget(t *testing.T) {
 }
 
 func TestOutboundAuditSafety_AuditWriteIsImmutableAndTenantScoped(t *testing.T) {
-	g := setupConflictRevivalDB(t)
+	g := newDeliveryBarrierTestDB(t)
 	repo := &DelayedOutboundRepository{db: g}
 	ctx := context.Background()
 	orphan := auditSafetyRow("mh:audit-orphan", "pending")

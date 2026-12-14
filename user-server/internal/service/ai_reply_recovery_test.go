@@ -7,12 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"gorm.io/gorm"
-
-	"hivemtk-user/internal/cache"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/repository"
 )
 
@@ -127,43 +123,34 @@ func TestAIDebounceWindowSchedulesRecovery(t *testing.T) {
 }
 
 type aiReplyRecoveryFixture struct {
-	worker   *AIReplyRecoveryWorker
-	store    *repository.AIReplyRecoveryRepository
-	svc      *InboxIngressService
-	trigger  *fakeAITrigger
-	database *gorm.DB
-	ctx      context.Context
+	*replyIngressFixture
+	worker *AIReplyRecoveryWorker
+	store  *repository.AIReplyRecoveryRepository
 }
 
 func newAIReplyRecoveryFixture(t *testing.T) *aiReplyRecoveryFixture {
 	t.Helper()
-	database := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.AIReplyRecovery{}, &model.DelayedOutboundReply{}, &model.CustomerSession{})
-	memCache := cache.NewMemoryCache()
-	t.Cleanup(memCache.Close)
-	svc := NewInboxIngressService()
-	svc.cache = memCache
-	trigger := &fakeAITrigger{}
-	svc.SetAITrigger(trigger)
-	store := repository.NewAIReplyRecoveryRepository(database)
+	ingress := newReplyIngressFixture(t, "douyin", "acc-1", &model.AIReplyRecovery{}, &model.CustomerSession{})
+	store := repository.NewAIReplyRecoveryRepository(ingress.database)
 	return &aiReplyRecoveryFixture{
-		worker:   NewAIReplyRecoveryWorker(store, svc),
-		store:    store,
-		svc:      svc,
-		trigger:  trigger,
-		database: database,
-		ctx:      tenant.OnlyTenant(context.Background(), tenant.DefaultTenantID),
+		replyIngressFixture: ingress,
+		worker:              NewAIReplyRecoveryWorker(store, ingress.svc),
+		store:               store,
 	}
 }
 
 func (f *aiReplyRecoveryFixture) seedInbound(t *testing.T, conv string, sentAt time.Time, extra model.JSONMap) {
 	t.Helper()
-	if err := f.database.WithContext(f.ctx).Create(&model.MessageHub{
-		MsgID: "in-" + conv, Platform: "douyin", AccountID: "acc-1",
-		Direction: "inbound", MsgType: "text", SenderID: "cust-1",
-		Content: "还在吗", ConversationID: conv, SentAt: sentAt, Extra: extra,
-	}).Error; err != nil {
-		t.Fatal(err)
+	event := f.inbound("in-"+conv, conv, "还在吗", sentAt)
+	event.SenderID = "cust-1"
+	for key, value := range extra {
+		event.Extra[key] = value
 	}
+	if event.Extra["bridge"] == true && event.Extra["ingress_entry"] == nil {
+		f.persistHistory(t, event)
+		return
+	}
+	f.registerInbound(t, event)
 }
 
 func (f *aiReplyRecoveryFixture) seedHumanLockedSession(t *testing.T, userID, sessionID string) {
@@ -215,6 +202,7 @@ func TestAIReplyRecovery_TriggersAIForUnrepliedInbound(t *testing.T) {
 	if f.trigger.lastConv != "conv-recover-trigger" || f.trigger.lastContent != "还在吗" {
 		t.Fatalf("补触发必须带原会话与内容：%+v", f.trigger)
 	}
+	f.requireClaim(t, "in-conv-recover-trigger")
 	row := f.loadRow(t, "conv-recover-trigger")
 	if row.Status != model.AIReplyRecoveryRetry {
 		t.Fatalf("触发后必须保留验证重试，实际 %s", row.Status)

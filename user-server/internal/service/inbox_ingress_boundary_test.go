@@ -10,7 +10,9 @@ import (
 
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
 )
@@ -18,6 +20,7 @@ import (
 func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, content string) *model.MessageHub {
 	t.Helper()
 	h := &model.MessageHub{
+		TenantID:       tenant.DefaultTenantID,
 		MsgID:          ContentHashMsgID(channel, conv, content),
 		Platform:       channel,
 		AccountID:      accountID,
@@ -30,6 +33,7 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 		ConversationID: conv,
 		IsRead:         true,
 	}
+	outboundfixture.HumanReply(t, db, h)
 	if err := db.Create(h).Error; err != nil {
 		t.Fatalf("seed pending outbound 失败: %v", err)
 	}
@@ -38,6 +42,7 @@ func seedPendingOutbound(t *testing.T, db *gorm.DB, channel, accountID, conv, co
 
 func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -128,6 +133,7 @@ func TestInboxIngress_ClaimPendingOutbound_ConcurrentNoDuplicate(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_RespectsLimit(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -312,6 +318,7 @@ func TestInboxIngress_AckOutboundDelivered_Idempotent(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_CommitThenAck(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -343,6 +350,7 @@ func TestInboxIngress_ClaimPendingOutbound_CommitThenAck(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_AckReclaimRace(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}

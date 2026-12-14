@@ -22,6 +22,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 )
 
 func setupMessageHubTestDB(t *testing.T) *gorm.DB {
@@ -541,11 +542,14 @@ func TestMessageHubRepository_AckOutboundDeliveredBatchReturning_AccountIsolatio
 
 func TestMessageHubRepository_ClaimPendingOutbound(t *testing.T) {
 	db := setupMessageHubTestDB(t)
+	outboundfixture.Migrate(t, db)
 	repo := &MessageHubRepository{db: db}
-	ctx := context.Background()
+	ctx := tenant.WithTenantID(context.Background(), 501)
 
 	for i := 1; i <= 5; i++ {
 		h := newHub("wechat", "claim_acc", fmt.Sprintf("m_claim_%d", i), "outbound", "text", "claim", "pending")
+		h.TenantID = 501
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 		if err := db.Create(h).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -600,20 +604,25 @@ func TestMessageHubRepository_ClaimPendingOutbound_ZeroLimit(t *testing.T) {
 
 func TestMessageHubRepository_ClaimPendingOutbound_TimeoutReclaim(t *testing.T) {
 	db := setupMessageHubTestDB(t)
+	outboundfixture.Migrate(t, db)
 	repo := &MessageHubRepository{db: db}
-	ctx := context.Background()
+	ctx := tenant.WithTenantID(context.Background(), 501)
 
 	oldTime := time.Now().Add(-2 * time.Minute)
 	for i := 1; i <= 2; i++ {
 		h := newHub("wechat", "reclaim_acc", fmt.Sprintf("m_reclaim_%d", i), "outbound", "text",
 			"reclaim", "inflight")
 		h.ClaimedAt = &oldTime
+		h.TenantID, h.PushAttempts = 501, 1
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 		if err := db.Create(h).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	fresh := newHub("wechat", "reclaim_acc", "m_reclaim_fresh", "outbound", "text", "reclaim", "pending")
+	fresh.TenantID = 501
+	outboundfixture.HumanReply(t, db.WithContext(ctx), fresh)
 	if err := db.Create(fresh).Error; err != nil {
 		t.Fatal(err)
 	}

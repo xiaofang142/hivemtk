@@ -38,6 +38,7 @@ func outboundParityDB(t *testing.T) *gorm.DB {
 		&model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.SessionMessage{},
 		&model.InboxConversation{}, &model.WebhookEvent{},
 		&model.IntegrationAccount{}, &DelayedOutboundReply{}, &model.CustomerSession{},
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)
 }
 
@@ -193,7 +194,9 @@ func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 	ctx = OutboundCorrelationToContext(ctx, correlationID)
 	ctx = OutboundSessionIDToContext(ctx, sessionID)
 	source := outboundParitySource(501, ChannelCustom, accountID, "conv-rendered")
-	sent, sendErr := svc.sendOutbound(ctx, ChannelCustom, accountID, &ParsedPayload{EventID: "evt-rendered", Sender: source.SenderID}, "**raw**", source, nil)
+	const eventID = "evt-rendered"
+	releaseReplyClaimForTest(t, eventID)
+	sent, sendErr := svc.sendOutbound(ctx, ChannelCustom, accountID, &ParsedPayload{EventID: eventID, Sender: source.SenderID}, "**raw**", source, nil)
 	if !sent || sendErr != nil {
 		t.Fatalf("发送失败: sent=%v err=%v", sent, sendErr)
 	}
@@ -211,108 +214,30 @@ func TestOutboundLifecycleParity_RawRenderedNotAmbiguous(t *testing.T) {
 }
 
 func TestOutboundLifecycleParity_RetryAndReplayKeepIdentity(t *testing.T) {
-	defer DisableAIQuietHoursForTest(true)()
-	db := outboundParityDB(t)
-	svc := newOutboundParityService(t, db)
-	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-retry")
-	correlationID := "corr-retry-replay"
-	source := outboundParitySource(501, ChannelCustom, accountID, "conv-retry-replay")
-	sender := &lifecycleSenderStub{err: errors.New("connection refused")}
-	svc.senders[ChannelCustom] = sender
-	ctx := tenant.WithTenantID(context.Background(), 501)
-	ctx = OutboundCorrelationToContext(ctx, correlationID)
-
-	sent, sendErr := svc.sendOutbound(ctx, ChannelCustom, accountID, &ParsedPayload{EventID: "evt-retry-replay", Sender: source.SenderID}, "retry body", source, nil)
-	if sent || sendErr == nil {
-		t.Fatalf("首次失败应如实返回: sent=%v err=%v", sent, sendErr)
-	}
-	row := readOutboundParityRow(t, db, ChannelCustom, correlationID)
-	if row.Status != OutboundStatusPending {
-		t.Fatalf("可重试失败应保持 pending，got %q", row.Status)
-	}
-	var rec DelayedOutboundReply
-	if err := db.Where("correlation_id = ?", correlationID).First(&rec).Error; err != nil {
-		t.Fatalf("重试队列应保存 correlation: %v", err)
-	}
-	if rec.CorrelationID != correlationID || rec.Origin != string(OutboundOriginAI) || !rec.IsGroup || rec.GroupID != source.GroupID || rec.HubExtra["custom_extra"] != "preserve" {
-		t.Fatalf("重试记录丢失身份/scope/Extra: %+v", rec)
-	}
-	seedReplayAISession(t, db, ctx, &rec)
-	rec.SendAt = time.Now().Add(-time.Second)
-	if err := db.Model(&rec).Update("send_at", rec.SendAt).Error; err != nil {
-		t.Fatal(err)
-	}
-	claimed, err := svc.delayedRepo.ClaimForReplay(ctx, rec.ID, rec.Platform, rec.AccountID)
-	if err != nil || claimed == nil {
-		t.Fatalf("认领重放行失败: rec=%+v err=%v", claimed, err)
-	}
-	sender.err = nil
-	sender.result = &OutboundResult{Sent: true, PlatformMsgID: "p-replayed"}
-	svc.replayDelayedOutbound(ctx, claimed)
-
-	after := readOutboundParityRow(t, db, ChannelCustom, correlationID)
-	if after.ID != row.ID || after.Status != OutboundStatusSent || after.PlatformMsgID != "p-replayed" {
-		t.Fatalf("重放应结算同一行: before=%+v after=%+v", row, after)
-	}
-	var afterRec DelayedOutboundReply
-	if err := db.First(&afterRec, rec.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if afterRec.Status != model.DelayedStatusSent || afterRec.CorrelationID != correlationID {
-		t.Fatalf("重放队列未同身份收口: %+v", afterRec)
-	}
-	var count int64
-	if err := db.Model(&model.MessageHub{}).Where("platform = ? AND conversation_id = ? AND direction = ?", "custom", source.ConversationID, "outbound").Count(&count).Error; err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("重放不得新建 canonical 行，got %d", count)
-	}
+	verifyDirectReplayIdentity(t, model.DelayedKindSendRetry)
 }
 
 func TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity(t *testing.T) {
-	orig := loadAIReplyQuietHoursFn()
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-	defer func() { storeAIReplyQuietHoursFn(orig) }()
-	db := outboundParityDB(t)
-	svc := newOutboundParityService(t, db)
-	accountID := seedCanonicalOutboundAccount(t, db, 501, "custom", "parity-quiet")
-	correlationID := "corr-quiet-replay"
-	source := outboundParitySource(501, ChannelCustom, accountID, "conv-quiet-replay")
-	sender := &lifecycleSenderStub{result: &OutboundResult{Sent: true, PlatformMsgID: "p-quiet"}}
-	svc.senders[ChannelCustom] = sender
-	ctx := tenant.WithTenantID(context.Background(), 501)
-	ctx = OutboundCorrelationToContext(ctx, correlationID)
+	verifyDirectReplayIdentity(t, model.DelayedKindQuietHours)
+}
 
-	sent, sendErr := svc.sendOutbound(ctx, ChannelCustom, accountID, &ParsedPayload{EventID: "evt-quiet-replay", Sender: source.SenderID}, "quiet body", source, nil)
-	if sent || sendErr != nil || sender.calls != 0 {
-		t.Fatalf("quiet-hours 不得发送或伪报成功: sent=%v err=%v calls=%d", sent, sendErr, sender.calls)
+func verifyDirectReplayIdentity(t *testing.T, kind string) {
+	t.Helper()
+	fixture := claimDelayedReplyForTest(t, ChannelCustom, kind)
+	fixture.sender.result = &OutboundResult{Sent: true, PlatformMsgID: "p-replayed"}
+	fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+	fixture.service.replayDelayedOutbound(fixture.ctx, fixture.claim)
+	task := fixture.storedTask(t)
+	after := readOutboundParityRow(t, fixture.database, ChannelCustom, fixture.claim.CorrelationID)
+	if after.ID != fixture.outbound.ID || after.Status != OutboundStatusSent || after.PlatformMsgID != "p-replayed" || quietHoursHeld(after) || fixture.sender.calls != 1 {
+		t.Fatalf("直发应只结算原行一次，状态 %s，平台回执 %s，次数 %d", after.Status, after.PlatformMsgID, fixture.sender.calls)
 	}
-	row := readOutboundParityRow(t, db, ChannelCustom, correlationID)
-	if row.Status != OutboundStatusPending {
-		t.Fatalf("quiet-hours canonical 行应 pending，got %q", row.Status)
+	if task.Status != model.DelayedStatusSent || task.CorrelationID != fixture.claim.CorrelationID || task.SentAt == nil {
+		t.Fatalf("原任务未按同一身份结案，状态 %s", task.Status)
 	}
-	var rec DelayedOutboundReply
-	if err := db.Where("correlation_id = ?", correlationID).First(&rec).Error; err != nil {
-		t.Fatalf("quiet-hours 应保存 correlation: %v", err)
-	}
-	if rec.Kind != model.DelayedKindQuietHours || rec.CorrelationID != correlationID || rec.HubExtra["custom_extra"] != "preserve" {
-		t.Fatalf("quiet-hours 记录丢失身份/Extra: %+v", rec)
-	}
-	seedReplayAISession(t, db, ctx, &rec)
-	rec.SendAt = time.Now().Add(-time.Second)
-	if err := db.Model(&rec).Update("send_at", rec.SendAt).Error; err != nil {
-		t.Fatal(err)
-	}
-	claimed, err := svc.delayedRepo.ClaimForReplay(ctx, rec.ID, rec.Platform, rec.AccountID)
-	if err != nil || claimed == nil {
-		t.Fatalf("认领 quiet-hours 重放行失败: rec=%+v err=%v", claimed, err)
-	}
-	replayCtx := DelayedReplayToContext(ctx)
-	svc.replayDelayedOutbound(replayCtx, claimed)
-	after := readOutboundParityRow(t, db, ChannelCustom, correlationID)
-	if after.ID != row.ID || after.Status != OutboundStatusSent || sender.calls != 1 {
-		t.Fatalf("quiet-hours 重放应复用同一行且只发送一次: before=%+v after=%+v calls=%d", row, after, sender.calls)
+	var count int64
+	if err := fixture.database.Model(&model.MessageHub{}).Where("direction = 'outbound'").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("重放后应仅有原出站，实际 %d 条，错误 %v", count, err)
 	}
 }
 

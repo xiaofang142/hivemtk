@@ -9,10 +9,12 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 )
 
 func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -24,7 +26,7 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 		accountID = "acc_claim_1"
 	)
 	ctx = localBridgeSubmitContext(t, ctx, channel, accountID, "text")
-	for i, c := range []string{" outbound A", "outbound B"} {
+	for _, c := range []string{" outbound A", "outbound B"} {
 		conv := "conv_claim_1"
 		h := &model.MessageHub{
 			TenantID:       501,
@@ -40,7 +42,7 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 			ConversationID: conv,
 			IsRead:         true,
 		}
-		_ = i
+		outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 		if err := svc.DeliverOutbound(ctx, h); err != nil {
 			t.Fatalf("DeliverOutbound 失败: %v", err)
 		}
@@ -90,6 +92,7 @@ func TestInboxIngress_ClaimPendingOutbound_NoDuplicateForward(t *testing.T) {
 
 func TestInboxIngress_ClaimPendingOutbound_StaleReset(t *testing.T) {
 	db := testutil.NewTestDB(t, &model.MessageHub{})
+	outboundfixture.Migrate(t, db)
 	if err := db.Exec("DELETE FROM message_hub").Error; err != nil {
 		t.Fatalf("清理失败: %v", err)
 	}
@@ -117,6 +120,7 @@ func TestInboxIngress_ClaimPendingOutbound_StaleReset(t *testing.T) {
 		ConversationID: conv,
 		IsRead:         true,
 	}
+	outboundfixture.HumanReply(t, db.WithContext(ctx), h)
 	if err := svc.DeliverOutbound(ctx, h); err != nil {
 		t.Fatalf("DeliverOutbound 失败: %v", err)
 	}

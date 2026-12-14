@@ -52,12 +52,14 @@ func (s *WebhookService) deliverAIResult(
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx = tracing.WithCarrier(ctx, tracing.CarrierFromContext(ctx).WithAnswerAttempt(attempt+1))
 		decisionStarted := time.Now()
+		var evidence outboundEvidence
 		recordDecision := func(outcome, status string, accepted bool, decisionErr error) {
 			completed := time.Now()
 			tracing.RecordNode(ctx, tracing.NodeSpan{Node: tracing.NodeAIResult, Status: status,
 				StartedAt: &decisionStarted, CompletedAt: &completed, DurationMeasured: true,
 				DurationMs: completed.Sub(decisionStarted).Milliseconds(), Error: tracing.ErrStr(decisionErr),
-				Output:   map[string]any{"outcome": outcome, "send_accepted": accepted, "enqueued": accepted && isBridgeChannel(string(req.channel)), "platform_delivery_confirmed": false},
+				Output: map[string]any{"outcome": outcome, "send_accepted": accepted, "enqueued": evidence.enqueued,
+					"quiet_hours_deferred": evidence.quietHoursDeferred, "platform_delivery_confirmed": false},
 				Expected: "每次生成都明确安全出口；决策与平台交付分离"})
 		}
 		if result == nil {
@@ -127,7 +129,7 @@ func (s *WebhookService) deliverAIResult(
 				Bool("has_transfer_notice", strings.TrimSpace(result.TransferNotice) != "").
 				Msg("transferred to human")
 			if result.Transferred && strings.TrimSpace(result.TransferNotice) != "" {
-				accepted, noticeErr := s.sendOutbound(outCtx, req.channel, req.accountID, req.payload, result.TransferNotice, req.hub, nil)
+				accepted, noticeErr := s.sendOutboundWithEvidence(outCtx, req.channel, req.accountID, req.payload, result.TransferNotice, req.hub, nil, nil, &evidence)
 				status := tracing.StatusOk
 				if noticeErr != nil || !accepted {
 					status = tracing.StatusAbnormal
@@ -169,7 +171,7 @@ func (s *WebhookService) deliverAIResult(
 				Msg("发送前复核：会话已被人工接管或锁不可确认，AI 回复静默放弃（防抢答）")
 			return
 		}
-		sent, sendErr := s.sendOutbound(outCtx, req.channel, req.accountID, req.payload, result.Reply, req.hub, result.Cards)
+		sent, sendErr := s.sendOutboundWithEvidence(outCtx, req.channel, req.accountID, req.payload, result.Reply, req.hub, result.Cards, nil, &evidence)
 		isDuplicate := !sent && sendErr != nil && strings.Contains(sendErr.Error(), "duplicate reply")
 		outcome, status := "answer_accepted", tracing.StatusOk
 		if !sent || sendErr != nil {
@@ -208,7 +210,7 @@ func (s *WebhookService) deliverAIResult(
 			failedAt := time.Now()
 			tracing.RecordNode(rerunCtx, tracing.NodeSpan{Node: tracing.NodeAIResult, Status: tracing.StatusAbnormal,
 				StartedAt: &failedAt, CompletedAt: &failedAt, DurationMeasured: true, Error: tracing.ErrStr(generateErr),
-				Output: map[string]any{"outcome": "generation_failed", "enqueued": false, "platform_delivery_confirmed": false}})
+				Output: map[string]any{"outcome": "generation_failed", "send_accepted": false, "enqueued": false, "quiet_hours_deferred": false, "platform_delivery_confirmed": false}})
 			logger.Ctx(ctx).Error().Err(generateErr).Int("answer_attempt", attempt+2).
 				Str("event_id", req.payload.EventID).Msg("AI result exit: regeneration failed; duplicate audit retained")
 			return

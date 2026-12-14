@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -59,9 +60,20 @@ func leadCycleSameMessage(left, right model.MessageHub) bool {
 		left.Direction == right.Direction && left.IsAIReply == right.IsAIReply && left.Visibility == right.Visibility
 }
 
+func leadVerdictUnavailable(judgement *LeadJudgement) bool {
+	if judgement == nil || judgement.Degraded {
+		return true
+	}
+	reactDegraded := judgement.ReactOutcome != nil && judgement.ReactOutcome.Degraded
+	return reactDegraded || slices.Contains(judgement.MissingInfo, leadMissingInfoL2Unavailable)
+}
+
 func leadCycleSubject(result leadCycleResult) *model.MessageHub {
 	judgement := result.Judgement
-	if judgement == nil || !judgement.IsLead {
+	if leadVerdictUnavailable(judgement) {
+		return nil
+	}
+	if !judgement.IsLead {
 		return &result.Hub
 	}
 	if len(judgement.EvidenceMsgIDs) == 0 {

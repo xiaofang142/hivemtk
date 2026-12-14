@@ -127,6 +127,6 @@ func (c *replyBatchReleaseCounter) Release(context.Context, repository.ReplyMess
 	return nil
 }
 
-func (c *replyBatchReleaseCounter) Consume(context.Context, repository.ReplyMessageBatchIdentity, string, string, int64) error {
+func (c *replyBatchReleaseCounter) Consume(context.Context, repository.ReplyMessageBatchIdentity, string, string) error {
 	return nil
 }

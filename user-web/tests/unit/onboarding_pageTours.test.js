@@ -1,25 +1,23 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ElementPlus from 'element-plus'
 import { createPageTours } from '@/config/onboarding/pageTours'
 import { createI18n } from 'vue-i18n'
 import { messages } from '@/i18n/catalog'
+import { usePermissionStore } from '@/stores/permission'
+import agentRoutes from '@/router/modules/aiAgent'
+import leadRoutes from '@/router/modules/leads'
+import customerRoutes from '@/router/modules/customer360'
+import channelRoutes from '@/router/modules/channels'
+import { settle } from './settle-helper'
 
-// 页面导览注册表的不变量（任务六）。
-//
-// 这套引导以前是「写了但没人用」：usePageOnboarding 全仓无人调用，
-// 页面导览的配置永远不执行；即便执行，38 个选择器一个都不在 DOM 里，
-// driver.js 会退化成 0×0 的 dummy element，弹窗落在屏幕正中的空气上。
-// 用户看到的就是「毫无意义的引导」+「关闭按钮按了没反应」。
-//
-// 这里把当时踩到的每个坑都钉成断言：
-//   1. 每条导览至少两步、每步都有 element/title/description；
-//   2. i18n 键必须是**点分键**且每段只含字母数字下划线
-//      —— i18n 门禁只认这个形状，出现连字符或中文会判「解析不到词条」把 CI 打红；
-//   3. 9 个语言包里这些键必须**都存在**（coverage 门要求 100%）；
-//   4. 选择器不能是「条件渲染」的容器 —— 带 v-if 的元素在首屏不存在，
-//      锚在它上面就等于把气泡放到了空气里；
-//   5. 路由模式必须能在 router 里找到，且注册表的 route 与键一致。
+vi.mock('@/utils/request', () => ({
+  http: { get: async () => ({ list: [], channels: [], accounts: [] }) }
+}))
 
 const REPO = path.resolve(__dirname, '../../..')
 const LOCALES_DIR = path.join(REPO, 'user-web/src/i18n/locales')
@@ -30,30 +28,18 @@ const locales = Object.fromEntries(
   LANGS.map((lang) => [lang, JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${lang}.json`), 'utf8'))])
 )
 
-/** 把点分键拆成路径数组 */
 function keyPath(key) {
   return key.split('.')
 }
 
-/** 按点分键取值 */
 function pick(obj, key) {
   return keyPath(key).reduce((acc, part) => (acc == null ? undefined : acc[part]), obj)
 }
 
-// 从组件源码里找出「只在某个条件下才出现」的 class —— 这些元素不能当锚点。
-//
-// 判据：一个 class 如果**只在 v-if 分支里出现**（全文件没有第二处同样的 class），
-// 那它首屏可能压根不存在，锚在它上面就等于把气泡放到了空气里
-//（driver.js 会退化成 0×0 的 dummy element，弹窗落在屏幕正中、没有高亮）。
-//
-// 反过来，如果同一个 class 在 v-else-if / v-else 分支里也有一份
-//（如 browserAutomation/Detail.vue 的 .page：加载成功显示详情、失败显示报错），
-// 那它总会占位，不算条件渲染。
 function conditionalClasses(relPath) {
   const file = path.join(REPO, 'user-web/src', relPath)
   if (!fs.existsSync(file)) return new Set()
   const src = fs.readFileSync(file, 'utf8')
-  // 先统计每个 class 在全文件出现几次
   const all = new Map()
   const re = /<([a-zA-Z][\w-]*)\b([^>]*?)\/?>/g
   let m
@@ -70,24 +56,97 @@ function conditionalClasses(relPath) {
   occurrences.forEach(({ attrs, classes }) => {
     if (!/\bv-if\b/.test(attrs)) return
     classes.forEach((c) => {
-      // 全文件只出现这一次的 = 条件渲染（没有 else 分支兜底）
       if ((all.get(c) || 0) <= 1) out.add(c)
     })
   })
   return out
 }
 
+describe('智能体配置与渠道绑定导览', () => {
+  it.each(['/aiAgent/list', '/leads/mining-agents', '/customer360/profile-agents', '/channels/accounts'])(
+    '%s 空列表且未打开表单时，四步导览都能定位到页面内容', async (route) => {
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [...agentRoutes, ...leadRoutes, ...customerRoutes, ...channelRoutes]
+      })
+      const pinia = createPinia()
+      const permission = usePermissionStore(pinia)
+      permission.menusLoaded = true
+      permission.menus = [{ path: route }]
+      await router.push(route)
+      const page = router.currentRoute.value.matched.at(-1).components.default
+      const i18n = createI18n({ legacy: false, locale: 'zh', messages })
+      const tour = createPageTours(i18n.global.t)[route]
+      expect(tour, route).toBeDefined()
+      expect(tour.steps).toHaveLength(4)
+      const wrapper = mount(page, { global: { plugins: [pinia, router, ElementPlus, i18n] } })
+      try {
+        await settle(wrapper)
+        for (const step of tour.steps) {
+          expect(wrapper.find(step.element).exists(), `${route} 缺少 ${step.element}`).toBe(true)
+        }
+      } finally {
+        wrapper.unmount()
+      }
+    }
+  )
+
+  describe.each(['zh', 'en'])('%s 引导文案', (locale) => {
+    const { t } = createI18n({ legacy: false, locale, messages }).global
+    const tours = createPageTours(t)
+
+    it.each([
+      ['/aiAgent/list', /人设|persona/i, /自动回复|auto-repl/i, 'menu.unifiedInbox'],
+      ['/leads/mining-agents', /关键词|keyword/i, /线索发现|lead discovery/i, 'menu.leadEvidence'],
+      ['/customer360/profile-agents', /画像池|tag pool/i, /客户画像|profiling/i, 'menu.customer360']
+    ])('%s 依次说明配置、账号绑定、触发条件和结果入口', (route, settings, feature, resultKey) => {
+      const tour = tours[route]
+      expect(tour, route).toBeDefined()
+      const [configure, bind, trigger, review] = tour.steps.map(step => step.description)
+      expect(configure).toMatch(settings)
+      expect(configure).toMatch(/模型|model/i)
+      expect(bind).toMatch(/绑定|assign|bind/i)
+      expect(bind).toContain(t('channels.title'))
+      expect(bind).toContain(t('channels.accounts'))
+      expect(bind).toMatch(feature)
+      expect(trigger).toMatch(/群聊|group/i)
+      expect(trigger).toMatch(/单聊|direct/i)
+      expect(trigger).toMatch(/新消息|new messages?/i)
+      if (route === '/customer360/profile-agents') {
+        expect(trigger).not.toMatch(/阈值|条数|累计|threshold|message count/i)
+        expect(review).toMatch(/标签|tags/i)
+      } else {
+        expect(trigger).toMatch(/条数|message count/i)
+      }
+      expect(review).toContain(t(resultKey))
+    })
+
+    it('渠道账号按绑定顺序列出三个配置入口，用同一段测试单聊核对结果', () => {
+      const guide = tours['/channels/accounts'].steps.map(step => step.description).join(' ')
+      const entries = ['menu.aiAgentList', 'menu.leadMiningAgents', 'menu.customerProfileAgents']
+      const positions = entries.map(key => guide.indexOf(t(key)))
+      expect(positions[0]).toBeGreaterThanOrEqual(0)
+      expect(positions[1]).toBeGreaterThan(positions[0])
+      expect(positions[2]).toBeGreaterThan(positions[1])
+      expect(guide).toMatch(/绑定|bind|assign/i)
+      expect(guide).toMatch(/客户画像有新消息|new messages trigger profiling/i)
+      expect(guide).toMatch(/测试单聊|test direct chat/i)
+      for (const key of ['menu.unifiedInbox', 'menu.leadEvidence', 'menu.customer360']) {
+        expect(guide).toContain(t(key))
+      }
+    })
+
+    it('新建回复智能体时先创建再测试', () => {
+      const guide = tours['/aiAgent/create'].steps.map(step => step.description).join(' ')
+      expect(guide).toMatch(/创建后.{0,20}测试|after creat(?:ing|ion).{0,60}test/i)
+      expect(guide).not.toMatch(/保存前.{0,20}测试|test.{0,50}before saving/i)
+    })
+  })
+})
+
 describe('页面导览注册表 · 不变量', () => {
   const tours = createPageTours((k) => k)
 
-  /**
-   * 收集注册表里用到的全部 i18n 键。
-   *
-   * 从**源码**里抓 t('点分键') 的实参，而不是从运行时的对象上取：
-   * 注册表存的是解析后的文案（title/description），键只在源码里以字面量出现。
-   * 从源码抓还有一个好处：能同时证明「键确实被 t() 消费着」——
-   * i18n 门禁的「词条库无人引用」判定也是按这个口径算的。
-   */
   function collectKeys() {
     const src = fs.readFileSync(path.join(REPO, 'user-web/src/config/onboarding/pageTours.ts'), 'utf8')
     const keys = new Set()
@@ -170,11 +229,12 @@ describe('页面导览注册表 · 不变量', () => {
   })
 
   it('选择器不锚在条件渲染的元素上（否则气泡落到空气里）', () => {
-    // 注册表里的选择器 -> 页面组件文件
     const ROUTE_TO_COMPONENT = {
       '/inbox/list': 'views/inbox/List.vue',
       '/crm/list': 'views/crm/List.vue',
       '/leads/mining-agents': 'views/leads/MiningAgents.vue',
+      '/customer360/profile-agents': 'views/customer360/ProfileAgents.vue',
+      '/channels/accounts': 'views/channels/account-manage.vue',
       '/geo-tools/brand-config': 'views/geo/BrandConfig.vue',
       '/messageHub/list': 'views/messageHub/List.vue',
       '/abExperiment/list': 'views/abExperiment/List.vue',
@@ -211,7 +271,6 @@ describe('页面导览注册表 · 不变量', () => {
       if (!rel) return
       const conditional = conditionalClasses(rel)
       tour.steps.forEach((step, i) => {
-        // 取选择器里用到的 class 名（只查最后一段 class，够用了）
         const classes = (step.element.match(/\.[A-Za-z][\w-]*/g) || []).map((c) => c.slice(1))
         classes.forEach((cls) => {
           expect(
@@ -224,10 +283,6 @@ describe('页面导览注册表 · 不变量', () => {
   })
 
   it('文案里不能出现 Vue 模板占位符（会直接把整页编译崩掉）', () => {
-    // vue-i18n 的消息编译器把 {{ }} 当成自己的占位语法，
-    // 「Not allowed nest placeholder」这个编译错误会让**整页白屏**——
-    // 实测「变量写成 {{name}} 这样的形式」这一句就把 user-web 顶掉了。
-    // 引导文案里要写占位符，只能用文字描述，不能写字面的双花括号。
     LANGS.forEach((lang) => {
       const page = pick(locales[lang], 'setup.onboarding.page') || {}
       Object.entries(page).forEach(([pageKey, entry]) => {
@@ -240,29 +295,24 @@ describe('页面导览注册表 · 不变量', () => {
         collect(entry)
         texts.forEach((text) => {
           expect(text, `${lang} 的 ${pageKey} 文案里出现了 {{ }}，会触发 vue-i18n 编译错误`).not.toMatch(/\{\{|\}\}/)
-          // 同理，vue-i18n 把 @ 开头的词当「链接消息」引用（@:key / @.modifier:key），
-          // 「用户 @机器人 就能触发」这一句就报过 "Invalid linked format" 把页面顶掉。
           expect(text, `${lang} 的 ${pageKey} 文案里出现了 @ 引用语法，会触发 vue-i18n 编译错误`).not.toMatch(/@[^\s]/)
         })
       })
     })
   })
 
-  it('路由模式在 router 里真实存在（写错就是永远走不到的一页）', () => {    const routerSrc = [
+  it('路由模式在 router 里真实存在（写错就是永远走不到的一页）', () => {
+    const routerSrc = [
       fs.readFileSync(path.join(REPO, 'user-web/src/router/index.js'), 'utf8'),
       ...fs
         .readdirSync(path.join(REPO, 'user-web/src/router/modules'))
         .filter((f) => f.endsWith('.js'))
         .map((f) => fs.readFileSync(path.join(REPO, 'user-web/src/router/modules', f), 'utf8'))
     ].join('\n')
-    // 收集 router 里出现过的 path 字面量（含相对子路径，父路径单独拼）
     const declared = new Set()
     for (const m of routerSrc.matchAll(/path:\s*'([^']+)'/g)) declared.add(m[1])
 
     Object.keys(tours).forEach((route) => {
-      // 完整路径要么直接声明，要么是「父路径 + 相对子路径」拼出来的。
-      // 子路径本身可能带斜杠和动态段（'tasks/:id/edit'、'sessions/:id'），
-      // 所以要把 route 切成「父 + 子」的所有可能切法逐个试。
       const parts = route.split('/').filter(Boolean)
       let ok = declared.has(route)
       for (let i = 1; i < parts.length && !ok; i++) {

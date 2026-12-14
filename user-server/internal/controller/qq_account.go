@@ -208,7 +208,7 @@ func (ctrl *QQAccountController) Create(c *gin.Context) {
 		c.Request.Context(), tenantID, "qq", acc.AccountName, acc.ID)
 	if linkErr != nil {
 		_ = ctrl.svc.DeleteAccount(c.Request.Context(), acc.ID)
-		response.Error(c, http.StatusInternalServerError, "创建失败："+linkErr.Error())
+		response.Error(c, http.StatusInternalServerError, "创建失败：平台账号与渠道账号关联失败")
 		return
 	}
 	vo := toQQAccountVO(c.Request.Context(), acc)

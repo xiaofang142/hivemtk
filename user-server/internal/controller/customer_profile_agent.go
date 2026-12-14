@@ -30,7 +30,7 @@ type customerProfileAgentRequest struct {
 	SystemPrompt      string   `json:"system_prompt"`
 	Greeting          string   `json:"greeting"`
 	LLMModel          string   `json:"llm_model"`
-	Status            int      `json:"status"`
+	Status            *int     `json:"status"`
 	TagPool           []string `json:"tag_pool"`
 	Keywords          []string `json:"keywords"`
 	SemanticKeywords  []string `json:"semantic_keywords"`
@@ -39,21 +39,18 @@ type customerProfileAgentRequest struct {
 }
 
 func (r *customerProfileAgentRequest) toServiceInput() *service.CustomerProfileAgentInput {
-	ruleEnabled := true
-	if r.RuleEnabled != nil {
-		ruleEnabled = *r.RuleEnabled
-	}
 	return &service.CustomerProfileAgentInput{
 		Agent: &model.AIAgent{
 			ID: r.ID, Name: r.Name, Description: r.Description, Avatar: r.Avatar,
 			AgentMode: r.AgentMode, Persona: r.Persona, SystemPrompt: r.SystemPrompt,
-			Greeting: r.Greeting, LLMModel: r.LLMModel, Status: r.Status,
+			Greeting: r.Greeting, LLMModel: r.LLMModel,
 		},
+		Status:            r.Status,
 		TagPool:           r.TagPool,
 		Keywords:          r.Keywords,
 		SemanticKeywords:  r.SemanticKeywords,
 		SystemDescription: r.SystemDescription,
-		RuleEnabled:       ruleEnabled,
+		RuleEnabled:       r.RuleEnabled,
 	}
 }
 

@@ -22,7 +22,9 @@ import (
 	"hivemtk-user/internal/bridge"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 	"hivemtk-user/internal/service"
 )
 
@@ -44,7 +46,9 @@ type outboundAcceptanceConfig struct {
 
 func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount int) (*gorm.DB, outboundAcceptanceConfig) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
+		WithContext(tenant.WithTenantID(t.Context(), 1))
+	outboundfixture.Migrate(t, database)
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
@@ -71,10 +75,11 @@ func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount in
 			conversation := fmt.Sprintf("029-conversation-%d-%d", accountIndex, messageIndex)
 			rows = append(rows, model.MessageHub{
 				TenantID: 1, Platform: "douyin", AccountID: accountID,
-				MsgID: fmt.Sprintf("029-message-%d-%d", accountIndex, messageIndex), ConversationID: conversation,
+				MsgID: fmt.Sprintf("029-message-%d-%d", accountIndex, messageIndex), ConversationID: conversation, ReceiverID: conversation,
 				Direction: "outbound", MsgType: "text", Content: "029验收消息🙂 " + conversation, Status: "pending",
 			})
 		}
+		outboundfixture.HumanReplies(t, database, rows)
 		if err := database.CreateInBatches(rows, 100).Error; err != nil {
 			t.Fatalf("创建隔离出站消息失败：%v", err)
 		}
@@ -172,7 +177,7 @@ func TestBridgeOutboundAcceptance_ConcurrentHTTP(t *testing.T) {
 	report := runOutboundAcceptanceClient(t, config, "load", directory)
 	runtime.ReadMemStats(&after)
 	var rows []model.MessageHub
-	if err := database.Find(&rows).Error; err != nil {
+	if err := database.Where("direction = ?", "outbound").Find(&rows).Error; err != nil {
 		t.Fatalf("读取承载验收最终消息失败：%v", err)
 	}
 	if len(rows) != config.ExpectedMessages {
@@ -217,7 +222,7 @@ func TestBridgeOutboundAcceptance_HTTPResponseLoss(t *testing.T) {
 			directory := outboundAcceptanceDirectory(t, test.name)
 			runOutboundAcceptanceClient(t, config, test.name, directory)
 			var row model.MessageHub
-			if err := database.First(&row).Error; err != nil {
+			if err := database.Where("direction = ?", "outbound").First(&row).Error; err != nil {
 				t.Fatalf("读取故障验收最终消息失败：%v", err)
 			}
 			if row.Status != test.status || row.PushAttempts != 1 {
@@ -234,14 +239,14 @@ func TestBridgeOutboundAcceptance_ProcessRestart(t *testing.T) {
 	config.ExecutionPath = filepath.Join(directory, "synthetic-executions.json")
 	runOutboundAcceptanceClient(t, config, "crash", directory)
 	var row model.MessageHub
-	if err := database.First(&row).Error; err != nil {
+	if err := database.Where("direction = ?", "outbound").First(&row).Error; err != nil {
 		t.Fatalf("读取进程中断后的消息失败：%v", err)
 	}
 	if row.Status != "committing" || row.PushAttempts != 1 {
 		t.Fatalf("中断必须发生在唯一许可之后：status=%s attempts=%d", row.Status, row.PushAttempts)
 	}
 	runOutboundAcceptanceClient(t, config, "recover", directory)
-	if err := database.First(&row).Error; err != nil {
+	if err := database.Where("direction = ?", "outbound").First(&row, row.ID).Error; err != nil {
 		t.Fatalf("读取新进程恢复后的消息失败：%v", err)
 	}
 	if row.Status != "unknown" || row.PushAttempts != 1 {

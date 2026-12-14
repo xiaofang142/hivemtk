@@ -3,6 +3,7 @@ package channelgw
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -316,7 +317,7 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 
 	ingress := service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	service.SetBridgeChannels([]string{cg06Channel})
-	t.Cleanup(func() { service.SetBridgeChannels(nil) })
+	t.Cleanup(func() { service.SetBridgeChannels(Default.Names()) })
 	service.SetGlobalInboxIngressService(ingress)
 	t.Cleanup(func() { service.SetGlobalInboxIngressService(nil) })
 
@@ -680,7 +681,7 @@ func TestCS06_PipelineSampleC_QuoteApprovalRejected_ZeroSenderCalls(t *testing.T
 	t.Cleanup(func() { db.SetTestDB(nil) })
 	ctx := tenant.WithTenantID(context.Background(), 501)
 	service.SetBridgeChannels([]string{cg06Channel})
-	t.Cleanup(func() { service.SetBridgeChannels(nil) })
+	t.Cleanup(func() { service.SetBridgeChannels(Default.Names()) })
 	service.SetGlobalInboxIngressService(service.NewInboxIngressService())
 	t.Cleanup(func() { service.SetGlobalInboxIngressService(nil) })
 
@@ -902,25 +903,43 @@ func TestCS06_PipelineCrossTenantNegative_TenantBIsolated(t *testing.T) {
 	if err := service.DeliverBridgeOutbound(ctxA, cg06Channel, cg06AccountA1, cg06ConvA, "text", cg06Answer, "cs06-evt-a-xt-out"); err != nil {
 		t.Fatalf("A 获准外发失败: %v", err)
 	}
-	claimedB, err := p.ClaimOutbound(ctxB, cg06Channel, cg06AccountB1, 10)
-	if err != nil {
-		t.Fatalf("B 认领失败: %v", err)
-	}
-	if len(claimedB) != 0 {
-		t.Errorf("B 租户不得认领到 A 的待发行（越租户），实际 %d 条", len(claimedB))
+	requireBareBridgeOutboundUnclaimed(t, ctxA, p, ingress, cg06Channel, cg06AccountA1)
+	msgID := seedClaimableHumanReply(t, ctxA, ingress, model.MessageHub{
+		Platform: cg06Channel, AccountID: cg06AccountA1, ConversationID: cg06ConvA,
+		ReceiverID: cg06CustA, Content: cg06Answer,
+	})
+	for _, accountID := range []string{cg06AccountB1, cg06AccountA1} {
+		claimCtx := localBridgeSubmitContext(t, ctxB, cg06Channel, accountID)
+		claimedB, err := p.ClaimOutbound(claimCtx, cg06Channel, accountID, 10)
+		if err != nil || len(claimedB) != 0 {
+			t.Fatalf("租户 B 使用账号 %s 不得认领租户 A 的回复，实际 %d 条，错误 %v", accountID, len(claimedB), err)
+		}
 	}
 	claimedA, err := p.ClaimOutbound(ctxA, cg06Channel, cg06AccountA1, 10)
-	if err != nil || len(claimedA) != 1 {
-		t.Fatalf("A 自己的待发行应恰 1 条，实际 %d (err=%v)", len(claimedA), err)
+	if err != nil || len(claimedA) != 1 || claimedA[0].TenantID != cg06TenantA || claimedA[0].MsgID != msgID {
+		t.Fatalf("租户 A 应仅认领自己的可信回复 %s，实际 %+v，错误 %v", msgID, claimedA, err)
+	}
+	item := deliveredOutboundClaim(t, claimedA[0])
+	if err := ingress.CommitOutboundClaim(ctxA, cg06Channel, cg06AccountA1, item.BridgeOutboundClaim); err != nil {
+		t.Fatalf("租户 A 提交认领失败，错误 %v", err)
+	}
+	items := []dto.BridgeOutboundAckItem{item}
+	if _, err := ingress.AckOutboundClaims(ctxB, cg06Channel, cg06AccountA1, items); !errors.Is(err, service.ErrOutboundClaimInvalid) {
+		t.Fatalf("租户 B 不得确认租户 A 的租约，实际错误 %v", err)
+	}
+	acked, err := ingress.AckOutboundClaims(ctxA, cg06Channel, cg06AccountA1, items)
+	if err != nil || acked.AffectedCount != 1 || acked.AckedItemsCount != 1 {
+		t.Fatalf("租户 A 应确认自己的唯一回复，实际 %+v，错误 %v", acked, err)
 	}
 
 	if err := service.DeliverBridgeOutbound(context.Background(), cg06Channel, cg06AccountA1, cg06ConvA, "text", "无租户上下文的消息", "cs06-evt-notenant"); err == nil {
 		t.Fatal("无租户 ctx 的外发应被隔离守卫拒绝")
 	}
 	var outB int64
-	d.WithContext(ctxB).Model(&model.MessageHub{}).Where("direction = ?", "outbound").Count(&outB)
+	if err := d.WithContext(ctxB).Model(&model.MessageHub{}).Where("direction = ?", "outbound").Count(&outB).Error; err != nil {
+		t.Fatalf("查询租户 B 出站行失败，错误 %v", err)
+	}
 	if outB != 0 {
 		t.Errorf("B 租户出站行应 0 条，实际 %d", outB)
 	}
-	_ = ingress
 }

@@ -2,14 +2,15 @@ package channelgw
 
 import (
 	"context"
-	"hivemtk-user/internal/capregistry"
 	"sync"
 	"testing"
 	"time"
 
+	"hivemtk-user/internal/capregistry"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
@@ -68,28 +69,45 @@ func cg01SampleFrame(eventID, content string) *IngestMessage {
 		SenderType:     "customer",
 		MsgType:        "text",
 		Content:        content,
-		Timestamp:      time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC).UnixMilli(),
+		Timestamp:      time.Now().UnixMilli(),
 	}
 }
 
-func cg01Pipeline(t *testing.T) (IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
+func cg01Pipeline(t *testing.T) (context.Context, IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	db.SetTestDB(database)
-	t.Cleanup(func() { db.SetTestDB(nil) })
+	return newChannelReplyPipeline(t, cg01Channel, cg01AccountA1)
+}
+
+func newChannelReplyPipeline(
+	t *testing.T,
+	channelCode, accountName string,
+) (context.Context, IngressPipeline, *cg01CountingTrigger, *service.InboxIngressService) {
+	t.Helper()
+	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
+	database := testutil.NewTestDB(t,
+		&model.MessageHub{}, &model.FeedbackRecordORM{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
+		&model.DelayedOutboundReply{},
+	)
+	channel := model.Channel{TenantID: tenant.DefaultTenantID, Name: channelCode, Code: channelCode, Enabled: true}
+	if err := database.WithContext(ctx).Create(&channel).Error; err != nil {
+		t.Fatalf("创建渠道 %s 失败，错误 %v", channelCode, err)
+	}
+	agentID := uint(8)
+	if err := database.WithContext(ctx).Create(&model.ChannelAccount{
+		TenantID: channel.TenantID, ChannelID: channel.ID, Name: accountName, IdentifyCode: "cid_" + accountName, DataScope: "{}",
+		Status: 1, AutoReplyAgentID: &agentID, PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1,
+	}).Error; err != nil {
+		t.Fatalf("创建自动回复账号 %s 失败，错误 %v", accountName, err)
+	}
 	ingress := service.NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	tr := &cg01CountingTrigger{}
 	ingress.SetAITrigger(tr)
-	service.SetBridgeChannels([]string{cg01Channel})
-	t.Cleanup(func() { service.SetBridgeChannels(nil) })
-	service.SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { service.SetGlobalInboxIngressService(nil) })
-	return NewPipeline(ingress), tr, ingress
+	return ctx, NewPipeline(ingress), tr, ingress
 }
 
 func TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract(t *testing.T) {
-	p, tr, _ := cg01Pipeline(t)
-	ctx := context.Background()
+	ctx, p, tr, _ := cg01Pipeline(t)
 
 	res, err := p.IngestBatch(ctx, []*model.MessageEvent{cg01SampleFrame(cg01EventA, "你们的标准版套餐多少钱？").ToEvent("ws")})
 	if err != nil {
@@ -124,17 +142,22 @@ func TestIngressCS01_PipelineDouyinSampleA_BatchPerEventContract(t *testing.T) {
 }
 
 func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) {
-	p, _, ingress := cg01Pipeline(t)
-	ctx := localBridgeSubmitContext(t, tenant.WithTenantID(context.Background(), tenant.DefaultTenantID), cg01Channel, cg01AccountA1)
+	ctx, p, _, ingress := cg01Pipeline(t)
+	service.SetBridgeChannels([]string{cg01Channel})
+	t.Cleanup(func() { service.SetBridgeChannels(Default.Names()) })
+	previous := service.GlobalInboxIngressService()
+	service.SetGlobalInboxIngressService(ingress)
+	t.Cleanup(func() { service.SetGlobalInboxIngressService(previous) })
+	ctx = localBridgeSubmitContext(t, ctx, cg01Channel, cg01AccountA1)
 
 	if err := service.DeliverBridgeOutbound(ctx, cg01Channel, cg01AccountA1, cg01ConvA, "text", cg01Reply, "cs01-evt-a-0009"); err != nil {
 		t.Fatalf("获准外发失败: %v", err)
 	}
-	pending, err := ingress.ListPendingOutbound(ctx, cg01Channel, cg01AccountA1)
-	if err != nil || len(pending) != 1 {
-		t.Fatalf("outbox 应恰 1 条 pending，实际 %d (err=%v)", len(pending), err)
-	}
-	msgID := pending[0].MsgID
+	requireBareBridgeOutboundUnclaimed(t, ctx, p, ingress, cg01Channel, cg01AccountA1)
+	msgID := seedClaimableHumanReply(t, ctx, ingress, model.MessageHub{
+		Platform: cg01Channel, AccountID: cg01AccountA1, ConversationID: cg01ConvA,
+		ReceiverID: cg01CustA, Content: cg01Reply,
+	})
 
 	claimed, err := p.ClaimOutbound(ctx, cg01Channel, cg01AccountA1, 10)
 	if err != nil || len(claimed) != 1 {
@@ -150,8 +173,8 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 	if row.SenderID != cg01AccountA1 {
 		t.Errorf("bridge 单一 sender：SenderID=%q 期望 ≡ accountID", row.SenderID)
 	}
-	if row.MsgID == cg01EventA {
-		t.Error("出站 msg_id 不应复用入站 event_id（两套 ID 各记原平台 ID 与内部 msg_id）")
+	if sourceID, _ := row.Extra["source_message_id"].(string); sourceID == "" || row.MsgID == sourceID {
+		t.Errorf("出站消息必须关联独立入站来源，实际出站 %q，来源 %q", row.MsgID, sourceID)
 	}
 
 	item := deliveredOutboundClaim(t, row)
@@ -177,8 +200,7 @@ func TestPersistBridgeCS01_SampleA_OutboundClaimAckReconciliation(t *testing.T) 
 }
 
 func TestIngressCS01_ReplayNegative_DuplicateReasonWordlist(t *testing.T) {
-	p, tr, ingress := cg01Pipeline(t)
-	ctx := context.Background()
+	ctx, p, tr, _ := cg01Pipeline(t)
 
 	const (
 		replayConv    = "cs01-conv-a1-009"
@@ -215,11 +237,13 @@ func TestIngressCS01_ReplayNegative_DuplicateReasonWordlist(t *testing.T) {
 		t.Errorf("AI 触发应仍为 1 次，实际 %d（不重复触 AI）", tr.count())
 	}
 	var n int64
-	if err := db.GetDB().Model(&model.MessageHub{}).Where("msg_id = ?", cg01EventA).Count(&n).Error; err != nil {
+	if err := db.GetDB().WithContext(ctx).Model(&model.MessageHub{}).Where("msg_id = ?", cg01EventA).Count(&n).Error; err != nil {
 		t.Fatalf("数行失败: %v", err)
 	}
 	if n != 1 {
 		t.Errorf("同 event_id 库内行应仍 1 条（不增有效入站），实际 %d", n)
 	}
-	_ = ingress
+	if err := db.GetDB().WithContext(ctx).Model(&model.ReplyMessageReceipt{}).Where("tenant_id = ?", tenant.DefaultTenantID).Count(&n).Error; err != nil || n != 1 {
+		t.Fatalf("重放后应仍只有一条回复收据，实际 %d 条，错误 %v", n, err)
+	}
 }

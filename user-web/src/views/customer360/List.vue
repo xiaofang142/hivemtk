@@ -740,8 +740,10 @@ onBeforeUnmount(() => {
 
 const toCustomerModel = (raw, fallbackId) => {
   const b = raw?.basic_info || {}
-  const profileTags = Array.isArray(raw?.user_profile?.tags) ? raw.user_profile.tags : []
-  const manualTags = Array.isArray(raw?.tags) ? raw.tags : []
+  const profileTags = Array.isArray(raw?.profile_tags)
+    ? raw.profile_tags
+    : (Array.isArray(raw?.user_profile?.tags) ? raw.user_profile.tags : [])
+  const manualTags = Array.isArray(raw?.manual_tags) ? raw.manual_tags : (Array.isArray(raw?.tags) ? raw.tags : [])
   return {
     id: b.user_id || fallbackId,
     name: b.user_name || b.user_id || fallbackId,

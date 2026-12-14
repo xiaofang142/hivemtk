@@ -26,27 +26,21 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/db"
-	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
 )
 
 // shopChannels 五渠道 canonical 名（与 registry.go/model 常量同源）。
 var shopChannels = []string{"taobao", "douyin_shop", "kuaishou_shop", "shopee", "walmart_us"}
 
-// shopPipeline 真实管道 + 真库 + 可计数触发器（夹具同 cg01Pipeline，白名单换五渠道）。
-func shopPipeline(t *testing.T) (IngressPipeline, *cg01CountingTrigger) {
+func shopPipeline(t *testing.T, channel string) (context.Context, IngressPipeline, *cg01CountingTrigger) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.MessageHub{})
-	db.SetTestDB(database)
-	t.Cleanup(func() { db.SetTestDB(nil) })
-	ingress := service.NewInboxIngressService()
-	tr := &cg01CountingTrigger{}
-	ingress.SetAITrigger(tr)
+	ctx, pipeline, trigger, ingress := newChannelReplyPipeline(t, channel, "shop-acc-"+channel)
 	service.SetBridgeChannels(shopChannels)
-	t.Cleanup(func() { service.SetBridgeChannels(nil) })
+	t.Cleanup(func() { service.SetBridgeChannels(Default.Names()) })
+	previous := service.GlobalInboxIngressService()
 	service.SetGlobalInboxIngressService(ingress)
-	t.Cleanup(func() { service.SetGlobalInboxIngressService(nil) })
-	return NewPipeline(ingress), tr
+	t.Cleanup(func() { service.SetGlobalInboxIngressService(previous) })
+	return ctx, pipeline, trigger
 }
 
 // shopFrame 五渠道合成入站帧（wire 字段与 cs01 样本同形，仅渠道/ID 前缀换）。
@@ -61,7 +55,7 @@ func shopFrame(channel, eventID string) *model.MessageEvent {
 		SenderType:     "customer",
 		MsgType:        "text",
 		Content:        "模拟信号：店铺客服咨询样本（" + channel + "）",
-		Timestamp:      time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC).UnixMilli(),
+		Timestamp:      time.Now().UnixMilli(),
 	}).ToEvent("http")
 }
 
@@ -70,8 +64,7 @@ func shopFrame(channel, eventID string) *model.MessageEvent {
 func TestShopChannels_FiveChannelIngressFullChain(t *testing.T) {
 	for _, ch := range shopChannels {
 		t.Run(ch, func(t *testing.T) {
-			p, tr := shopPipeline(t)
-			ctx := context.Background()
+			ctx, p, tr := shopPipeline(t, ch)
 
 			eventID := "shop-evt-" + ch + "-0001"
 			res, err := p.IngestBatch(ctx, []*model.MessageEvent{shopFrame(ch, eventID)})
@@ -96,7 +89,7 @@ func TestShopChannels_FiveChannelIngressFullChain(t *testing.T) {
 
 			// message_hub 落行：direction=inbound、platform=canonical。
 			var hub model.MessageHub
-			if err := db.GetDB().Where("direction = ? AND platform = ?", "inbound", ch).
+			if err := db.GetDB().WithContext(ctx).Where("direction = ? AND platform = ?", "inbound", ch).
 				Order("id desc").First(&hub).Error; err != nil {
 				t.Fatalf("%s message_hub 入站行缺失（入站能进但轨迹落不了库）: %v", ch, err)
 			}
