@@ -8,6 +8,7 @@
             <el-date-picker
               v-model="dateRange"
               type="daterange"
+              value-format="YYYY-MM-DD"
               range-separator="至"
               start-placeholder="开始日期"
               end-placeholder="结束日期"
@@ -41,8 +42,17 @@
         </div>
       </template>
 
-      
-      <div class="stats-overview">
+      <el-alert
+        v-if="statsLoadFailed"
+        type="error"
+        :title="$t('获取统计数据失败')"
+        :closable="false"
+        show-icon
+      />
+      <div
+        v-show="!statsLoadFailed"
+        class="stats-overview"
+      >
         <el-row :gutter="20">
           <el-col :span="8">
             <el-card class="stats-card">
@@ -75,7 +85,7 @@
                   {{ formatNumber(overallStats.total_views) }}
                 </div>
                 <div class="stats-label">
-                  总浏览量
+                  {{ $t('总浏览量') }} ({{ $t('全部') }})
                 </div>
               </div>
             </el-card>
@@ -84,13 +94,19 @@
       </div>
 
       
-      <div class="charts-section">
+      <div
+        v-loading="loading"
+        class="charts-section"
+      >
         <el-row :gutter="20">
           <el-col :span="24">
             <el-card>
               <template #header>
                 <div class="card-header">
-                  <span>访问趋势</span>
+                  <span>{{ $t('访问趋势') }} (Asia/Shanghai)</span>
+                  <span v-if="!loading && !statsLoadFailed && overallStats.range_views != null && dateRange?.length === 2">
+                    {{ dateRange[0] }} – {{ dateRange[1] }} · {{ $t('浏览量') }} {{ formatNumber(overallStats.range_views) }}
+                  </span>
                 </div>
               </template>
               <div
@@ -103,13 +119,17 @@
       </div>
 
       
-      <div class="bottom-section">
+      <div
+        v-show="!statsLoadFailed"
+        v-loading="loading"
+        class="bottom-section"
+      >
         <el-row :gutter="20">
           <el-col :span="12">
             <el-card>
               <template #header>
                 <div class="card-header">
-                  <span>热门卡片</span>
+                  <span>{{ $t('热门卡片') }} · {{ $t('总浏览量') }}</span>
                 </div>
               </template>
               <el-table
@@ -148,7 +168,7 @@
             <el-card>
               <template #header>
                 <div class="card-header">
-                  <span>最近活动</span>
+                  <span>{{ $t('最近活动') }} (Asia/Shanghai)</span>
                 </div>
               </template>
               <el-table
@@ -180,7 +200,7 @@
                   label="时间"
                 >
                   <template #default="scope">
-                    {{ formatTime(scope.row.created_at ?? scope.row.createdAt) }}
+                    {{ scope.row.created_at ?? scope.row.createdAt }}
                   </template>
                 </el-table-column>
               </el-table>
@@ -193,24 +213,28 @@
 </template>
 
 <script setup>
-import i18n from '@/i18n'
-
-import { ref, reactive, onMounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import * as _echarts from 'echarts'
-import { safeInit } from '@/utils/echarts'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getTikTokCardOverallStats } from '@/api/tiktokCard'
 
 const router = useRouter();
 
 const loading = ref(false);
-const dateRange = ref([])
+const statsLoadFailed = ref(false)
+const defaultDateRange = () => {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const start = new Date(`${today}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - 7)
+  return [start.toISOString().slice(0, 10), today]
+}
+const dateRange = ref(defaultDateRange())
 const groupBy = ref('day')
 const overallStats = reactive({
   total_cards: 0,
   active_cards: 0,
   total_views: 0,
+  range_views: null,
   top_cards: [],
   stats_by_time: [],
   recent_activity: []
@@ -218,40 +242,38 @@ const overallStats = reactive({
 
 const visitTrendChart = ref(null);
 let visitChartInstance = null
+let latestRequest = 0
 
 const fetchOverallStats = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
-    const params = {
-      groupBy: groupBy.value
-    }
-    
-    if (dateRange.value && dateRange.value.length === 2) {
-      params.startDate = formatDate(dateRange.value[0])
-      params.endDate = formatDate(dateRange.value[1])
-    }
-    
-    const res = await getTikTokCardOverallStats(params)
-    const data = res || {};
-    // 后端 StatsOverall 返回 snake_case（total_cards/daily_stats/popular_cards…），
-    // 旧实现只读 camelCase ⇒ 统计卡全 0、列表全空。两种命名都兼容。
+    const [startDate, endDate] = dateRange.value
+    const stats = await getTikTokCardOverallStats({ startDate, endDate, groupBy: groupBy.value })
+    if (request !== latestRequest) return
+    const trend = stats?.daily_stats ?? stats?.dailyStats
+    if (!Array.isArray(trend)) throw new Error('Invalid TikTok trend')
     Object.assign(overallStats, {
-      total_cards: data.total_cards ?? data.totalCards ?? 0,
-      active_cards: data.active_cards ?? data.activeCards ?? 0,
-      total_views: data.total_views ?? data.totalViews ?? 0,
-      top_cards: data.popular_cards ?? data.popularCards ?? [],
-      stats_by_time: data.daily_stats ?? data.dailyStats ?? [],
-      recent_activity: data.recent_activity ?? data.recentActivity ?? []
+      total_cards: stats.total_cards ?? stats.totalCards ?? 0,
+      active_cards: stats.active_cards ?? stats.activeCards ?? 0,
+      total_views: stats.total_views ?? stats.totalViews ?? 0,
+      range_views: stats.range_views ?? stats.rangeViews,
+      top_cards: stats.popular_cards ?? stats.popularCards ?? [],
+      stats_by_time: trend,
+      recent_activity: stats.recent_activity ?? stats.recentActivity ?? []
     })
-
-    nextTick(() => {
-      updateCharts()
-    });
-  } catch (error) {
-    ElMessage.error(i18n.global.t('获取统计数据失败'))
-    console.error(error)
+    statsLoadFailed.value = false
+    await nextTick()
+    if (request === latestRequest) updateCharts()
+  } catch {
+    if (request !== latestRequest) return
+    statsLoadFailed.value = true
+    overallStats.stats_by_time = []
+    overallStats.recent_activity = []
+    safeDispose(visitChartInstance)
+    visitChartInstance = null
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 };
 
@@ -260,6 +282,7 @@ const refreshData = () => {
 };
 
 const handleDateChange = () => {
+  if (dateRange.value?.length !== 2) dateRange.value = defaultDateRange()
   fetchOverallStats()
 };
 
@@ -269,11 +292,8 @@ const handleGroupByChange = () => {
 
 const updateCharts = () => {
   if (visitTrendChart.value) {
-    if (visitChartInstance) {
-      visitChartInstance.dispose()
-    }
-    
-    visitChartInstance = safeInit(visitTrendChart.value)
+    visitChartInstance ??= safeInit(visitTrendChart.value)
+    if (!visitChartInstance) return
     const dates = overallStats.stats_by_time.map(item => item.date)
     const views = overallStats.stats_by_time.map(item => item.view_count ?? item.viewCount ?? 0)
     
@@ -310,45 +330,6 @@ const formatNumber = (num) => {
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 };
 
-const _formatPercent = (active, total) => {
-  if (!total || total === 0) return '0%'
-  return Math.round((active / total) * 100) + '%'
-}
-
-const formatDate = (date) => {
-  if (!date) return ''
-  const d = new Date(date)
-  const year = d.getFullYear()
-  const month = (d.getMonth() + 1).toString().padStart(2, '0')
-  const day = d.getDate().toString().padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const formatTime = (timeStr) => {
-  if (!timeStr) return ''
-  const date = new Date(timeStr)
-  const now = new Date()
-  const diff = now.getTime() - date.getTime()
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-  
-  if (days === 0) {
-    const hours = Math.floor(diff / (1000 * 60 * 60))
-    if (hours === 0) {
-      const minutes = Math.floor(diff / (1000 * 60))
-      return minutes <= 1 ? '刚刚' : `${minutes}分钟前`
-    }
-    return `${hours}小时前`
-  } else if (days === 1) {
-    return '昨天'
-  } else if (days < 7) {
-    return `${days}天前`
-  } else {
-    return formatDate(date)
-  }
-}
-
-// el-tag 的 type 只接受 primary/success/info/warning/danger，传 '' 会触发 Vue prop 校验告警
-// 并回落到 default='primary'。中性动作用 'info'，与 kuaishouCard/CardStats.vue 既有写法一致。
 const getActionType = (action) => {
   const types = {
     view: 'info'
@@ -363,14 +344,11 @@ const getActionText = (action) => {
   return texts[action] || action
 }
 
-onMounted(() => {
-  const endDate = new Date();
-  const startDate = new Date()
-  startDate.setDate(endDate.getDate() - 7)
-  dateRange.value = [startDate, endDate]
-  
-  fetchOverallStats()
-});
+onMounted(fetchOverallStats)
+onBeforeUnmount(() => {
+  latestRequest++
+  safeDispose(visitChartInstance)
+})
 </script>
 
 <style scoped>

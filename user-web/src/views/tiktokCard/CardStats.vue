@@ -11,6 +11,7 @@
             <el-date-picker
               v-model="dateRange"
               type="daterange"
+              value-format="YYYY-MM-DD"
               range-separator="至"
               start-placeholder="开始日期"
               end-placeholder="结束日期"
@@ -106,7 +107,10 @@
       </div>
 
       
-      <div class="stats-overview">
+      <div
+        v-loading="loading"
+        class="stats-overview"
+      >
         <el-row :gutter="20">
           <el-col :span="24">
             <el-card class="stats-card">
@@ -115,7 +119,7 @@
                   {{ formatNumber(cardStats.viewCount) }}
                 </div>
                 <div class="stats-label">
-                  总浏览量
+                  {{ $t('总浏览量') }} ({{ $t('全部') }})
                 </div>
               </div>
             </el-card>
@@ -124,13 +128,19 @@
       </div>
 
       
-      <div class="charts-section">
+      <div
+        v-loading="loading"
+        class="charts-section"
+      >
         <el-row :gutter="20">
           <el-col :span="24">
             <el-card>
               <template #header>
                 <div class="card-header">
-                  <span>访问趋势</span>
+                  <span>{{ $t('访问趋势') }} (Asia/Shanghai)</span>
+                  <span v-if="!loading && !statsLoadFailed && cardStats.rangeViews != null && dateRange?.length === 2">
+                    {{ dateRange[0] }} – {{ dateRange[1] }} · {{ $t('浏览量') }} {{ formatNumber(cardStats.rangeViews) }}
+                  </span>
                 </div>
               </template>
               <div
@@ -143,13 +153,16 @@
       </div>
 
       
-      <div class="bottom-section">
+      <div
+        v-loading="loading"
+        class="bottom-section"
+      >
         <el-row :gutter="20">
           <el-col :span="24">
             <el-card>
               <template #header>
                 <div class="card-header">
-                  <span>最近活动</span>
+                  <span>{{ $t('最近活动') }} (Asia/Shanghai)</span>
                 </div>
               </template>
               <el-table
@@ -179,7 +192,7 @@
                   label="时间"
                 >
                   <template #default="scope">
-                    {{ formatDate(scope.row.created_at) }}
+                    {{ scope.row.created_at }}
                   </template>
                 </el-table-column>
               </el-table>
@@ -194,7 +207,7 @@
 <script setup>
 import { ref, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { safeInit } from '@/utils/echarts'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getTikTokCard, getTikTokCardStats } from '@/api/tiktokCard'
 import { fmtTime } from '@/utils/time'
 
@@ -204,24 +217,29 @@ const router = useRouter()
 const loading = ref(false);
 const cardId = ref(route.params.id)
 const cardInfo = ref({})
-// 表头那句「加载中...」必须有出路：卡片被删后 /api/tiktok-card/:id 回 404，cardInfo 永远是 {}，
-// 只靠 cardInfo.title 判断的话这句话会一直挂着，把"这条不在了"读成"还在转"。
 const cardLoadFailed = ref(false)
-// 两条读口各自失败：卡片在、统计挂了时，"这张卡片读不到了"就是说谎。
 const statsLoadFailed = ref(false)
-const dateRange = ref([])
+const defaultDateRange = () => {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const start = new Date(`${today}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - 7)
+  return [start.toISOString().slice(0, 10), today]
+}
+const dateRange = ref(defaultDateRange())
 const groupBy = ref('day')
 
 const cardStats = reactive({
   cardId: 0,
   title: '',
   viewCount: 0,
+  rangeViews: null,
   dailyStats: [],
   recentActivity: []
 });
 
 const visitTrendChart = ref(null);
 let visitChartInstance = null
+let latestRequest = 0
 
 const fetchCardInfo = async () => {
   try {
@@ -229,52 +247,39 @@ const fetchCardInfo = async () => {
     cardInfo.value = res || {}
     cardLoadFailed.value = !res?.id
   } catch  {
-    // 拦截器已经按状态码弹过一次（404 → 「资源不存在」），这里再弹一条是两句同义 toast。
     cardInfo.value = {}
     cardLoadFailed.value = true
   }
 };
 
 const fetchCardStats = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
-    const params = {
-      groupBy: groupBy.value
-    }
-
-    if (dateRange.value && dateRange.value.length === 2) {
-      params.startDate = formatDate(dateRange.value[0])
-      params.endDate = formatDate(dateRange.value[1])
-    }
-
-    const res = await getTikTokCardStats(cardId.value, params)
-    // 本卡统计口回的是下划线字段（dto/tiktok_card.go: daily_stats / recent_activity / view_count，
-    // 条目里是 view_count 而不是抖音那套 view），而 cardStats 的键是驼峰 ——
-    // 必须逐字段映射，直接 Object.assign 挂上的新键页面不认识，会全部渲染成空/0。
-    cardStats.viewCount = res?.view_count ?? 0
-    cardStats.dailyStats = Array.isArray(res?.daily_stats) ? res.daily_stats : []
-    cardStats.recentActivity = Array.isArray(res?.recent_activity) ? res.recent_activity : []
+    const [startDate, endDate] = dateRange.value
+    const stats = await getTikTokCardStats(cardId.value, { startDate, endDate, groupBy: groupBy.value })
+    if (request !== latestRequest) return
+    if (!Array.isArray(stats?.daily_stats)) throw new Error('Invalid TikTok trend')
+    cardStats.viewCount = stats.view_count ?? 0
+    cardStats.rangeViews = stats.range_views
+    cardStats.dailyStats = stats.daily_stats
+    cardStats.recentActivity = Array.isArray(stats.recent_activity) ? stats.recent_activity : []
     statsLoadFailed.value = false
-
-    nextTick(() => {
-      updateCharts()
-    });
-  } catch  {
-    // 同上：统计读失败时拦截器已经出声，页面把「这一屏的 0 不是真值」常驻说出口。
+    await nextTick()
+    if (request === latestRequest) updateCharts()
+  } catch {
+    if (request !== latestRequest) return
     statsLoadFailed.value = true
+    Object.assign(cardStats, { viewCount: 0, rangeViews: null, dailyStats: [], recentActivity: [] })
+    safeDispose(visitChartInstance)
+    visitChartInstance = null
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 };
 
-// safeInit 在没有容器时回 null（图在告警/卡片信息之后渲染，v-if 关掉时拿不到 dom）。
-// 之前这里不判空直接 .setOption，于是"卡片被删 + 统计回来了"这一格会抛 TypeError。
 const updateCharts = () => {
-  if (visitChartInstance) {
-    visitChartInstance.dispose()
-  }
-
-  visitChartInstance = safeInit(visitTrendChart.value)
+  visitChartInstance ??= safeInit(visitTrendChart.value)
   if (!visitChartInstance) return
   const visitOption = {
     title: {
@@ -303,13 +308,12 @@ const updateCharts = () => {
   visitChartInstance.setOption(visitOption)
 };
 
-// 每次刷新都 addEventListener 一个新的匿名回调 = 监听器只增不减（DOM 只对同一函数引用去重），
-// 离开本页后还在给已 dispose 的实例喊 resize。命名 + 挂一次 + 卸载时摘掉。
 const handleResize = () => {
   if (visitChartInstance && !visitChartInstance.isDisposed()) visitChartInstance.resize()
 };
 
 const handleDateChange = () => {
+  if (dateRange.value?.length !== 2) dateRange.value = defaultDateRange()
   fetchCardStats()
 };
 
@@ -331,20 +335,6 @@ const formatNumber = (num) => {
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 };
 
-const formatDate = (date) => {
-  if (!date) return ''
-  if (typeof date === 'string') return date
-  
-  const d = new Date(date)
-  const year = d.getFullYear()
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  
-  return `${year}-${month}-${day}`
-};
-
-// el-tag 的 type 只接受 primary/success/info/warning/danger，传 '' 会触发 Vue prop 校验告警
-// 并回落到 default='primary'。中性动作用 'info'，与 kuaishouCard/CardStats.vue 既有写法一致。
 const getActionType = (action) => {
   const actionMap = {
     view: 'info'
@@ -360,12 +350,6 @@ const getActionText = (action) => {
 };
 
 onMounted(() => {
-  const endDate = new Date();
-  const startDate = new Date()
-  startDate.setDate(endDate.getDate() - 7)
-  
-  dateRange.value = [startDate, endDate]
-
   window.addEventListener('resize', handleResize)
 
   fetchCardInfo()
@@ -373,8 +357,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  latestRequest++
   window.removeEventListener('resize', handleResize)
-  if (visitChartInstance && !visitChartInstance.isDisposed()) visitChartInstance.dispose()
+  safeDispose(visitChartInstance)
   visitChartInstance = null
 });
 </script>
