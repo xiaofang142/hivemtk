@@ -272,21 +272,14 @@
             data-testid="owner-user-select"
           >
             <el-option
-              v-for="opt in employeeOptions"
+              v-for="opt in ownerOptions"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"
+              :disabled="opt.disabled"
             />
           </el-select>
           <span class="hint">负责人就是该账号线索通知的唯一收件人；其企微/飞书/TG 身份在「人员管理」里配置。历史手填的非员工 ID 会原样保留。</span>
-        </el-form-item>
-        <el-form-item label="数据授权">
-          <el-input
-            v-model="form.dataScope"
-            type="textarea"
-            :rows="2"
-            placeholder="JSON 对象，如 {&quot;visible_industries&quot;:[]}"
-          />
         </el-form-item>
         <el-form-item label="账号状态">
           <el-switch
@@ -623,11 +616,6 @@ const profileAgents = ref([])
 const employees = ref([])
 const filter = reactive({ channel_id: null, keyword: '' })
 
-const employeeOptions = computed(() => employees.value.map((u) => ({
-  value: String(u.id),
-  label: `${u.real_name || u.username || '员工'}（#${u.id}）`
-})))
-
 function mergeOwnerUserIDs(selected) {
   const out = []
   const seen = new Set()
@@ -642,9 +630,16 @@ function mergeOwnerUserIDs(selected) {
 
 async function loadEmployees() {
   try {
-    const res = await listSystemUsers({ page: 1, size: 200 })
-    const list = res?.list || res?.data?.list || []
-    employees.value = Array.isArray(list) ? list : []
+    const size = 100
+    const owners = []
+    for (let page = 1; ; page++) {
+      const response = await listSystemUsers({ page, size })
+      const { list, total } = response?.data ?? response ?? {}
+      if (!Array.isArray(list) || !list.length) break
+      owners.push(...list)
+      if (!total || page * size >= total) break
+    }
+    employees.value = owners
   } catch (e) {
     ElMessage.error(e?.message || '加载员工列表失败')
   }
@@ -682,6 +677,25 @@ const form = reactive({
   customer_profile_agent_id: null,
   ownerUserIDs: [],
   dataScope: ''
+})
+
+const ownerOptions = computed(() => {
+  const employeeIDs = new Set(employees.value.map((employee) => String(employee.id)))
+  const options = employees.value.map((employee) => ({
+    value: String(employee.id),
+    label: `${employee.real_name || employee.username || '员工'}（#${employee.id}）`,
+    disabled: false
+  }))
+  for (const ownerID of mergeOwnerUserIDs(form.ownerUserIDs)) {
+    if (!employeeIDs.has(ownerID)) {
+      options.push({
+        value: ownerID,
+        label: t('channels.historicalOwner', { id: ownerID }),
+        disabled: true
+      })
+    }
+  }
+  return options
 })
 
 const crossRefVisible = ref(false)

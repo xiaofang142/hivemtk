@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -686,6 +687,33 @@ func TestAgentContext_ToSalesEngineConfig(t *testing.T) {
 	}
 	if cfg.Persona != "测试人设" {
 		t.Errorf("Persona 不匹配: %s", cfg.Persona)
+	}
+}
+
+func TestAgentContextToSalesEngineConfigPreservesReplyGenerationParameters(t *testing.T) {
+	ctx := &AgentContext{
+		TopP:             0.8,
+		FrequencyPenalty: 0.3,
+		PresencePenalty:  0.2,
+	}
+
+	encoded, err := json.Marshal(dto.AgentContextToSalesEngineConfig(ctx))
+	if err != nil {
+		t.Fatalf("marshal sales engine config: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatalf("unmarshal sales engine config: %v", err)
+	}
+	for name, want := range map[string]float64{
+		"top_p":             0.8,
+		"frequency_penalty": 0.3,
+		"presence_penalty":  0.2,
+	} {
+		value, ok := got[name].(float64)
+		if !ok || value != want {
+			t.Errorf("%s = %v, want %v", name, got[name], want)
+		}
 	}
 }
 

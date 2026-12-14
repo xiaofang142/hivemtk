@@ -23,6 +23,7 @@
     "title": "渠道",
     "description": "按消息来源管理渠道和账号。同一渠道、同一账号均可接收单聊与群聊，会话类型由每条消息确定。",
     "serviceNote": "QQ、个人微信是渠道；SageX 是为它们提供接入的服务。公司或团队名称用于命名账号。",
+    "historicalOwner": "历史负责人 ID（{id}）",
     "catalog": "渠道",
     "accounts": "账号",
     "identifyCodes": "识别码",
@@ -1543,7 +1544,15 @@
     "resetPasswordSuccess": "密码重置成功",
     "editDialogTitle": "编辑账号",
     "createDialogTitle": "新建账号",
-    "passwordPlaceholder": "请输入密码（至少8位）",
+    "passwordPlaceholder": "请输入 8–64 位且包含大小写字母和数字的密码",
+    "notificationChannels": "线索通知渠道",
+    "notificationHint": "员工成为渠道账号负责人后，线索通知会发到下列地址。只填要用的渠道，Telegram 群聊 ID 可为负数。",
+    "wecomId": "企微 userid",
+    "wecomPlaceholder": "企业微信通讯录成员 userid，如 zhangsan",
+    "feishuId": "飞书 open_id",
+    "feishuPlaceholder": "飞书 open_id，如 ou_xxxx",
+    "telegramPlaceholder": "Telegram chat_id，如 123456789",
+    "telegramInvalid": "请输入非零的 64 位有符号整数，或留空停用 Telegram 通知",
     "usernamePlaceholder": "请输入用户名（3-50个字符）",
     "namePlaceholder": "请输入姓名",
     "rolePlaceholder": "请选择角色",
@@ -1572,7 +1581,7 @@
     "validEmail": "请输入有效的邮箱",
     "cancel": "取消",
     "confirm": "确认",
-    "resetPasswordPlaceholder": "请输入新密码（至少 8 位）"
+    "resetPasswordPlaceholder": "请输入 8–64 位且包含大小写字母和数字的新密码"
   },
   "roleName": {
     "owner": "所有者",

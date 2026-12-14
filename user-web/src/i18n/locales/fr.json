@@ -3,6 +3,7 @@
     "createCustomer": "Ajouter un client"
   },
   "channels": {
+    "historicalOwner": "ID du responsable historique ({id})",
     "title": "Canaux",
     "description": "Chaque canal et compte peut recevoir des messages privés et de groupe. Le type de conversation est déterminé par chaque message.",
     "serviceNote": "QQ et WeChat personnel sont des canaux. SageX fournit la connexion. Les noms de sociétés ou d’équipes désignent les comptes.",
@@ -1537,7 +1538,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Saisissez un mot de passe de 8 à 64 caractères avec une majuscule, une minuscule et un chiffre",
+    "notificationChannels": "Notifications de prospects",
+    "notificationHint": "Lorsque cet employé est responsable d’un compte de canal, les notifications de prospects sont envoyées aux adresses ci-dessous. Renseignez uniquement les canaux utilisés. Les identifiants de groupes Telegram peuvent être négatifs.",
+    "wecomId": "userid WeCom",
+    "wecomPlaceholder": "userid de l’annuaire WeCom, ex. zhangsan",
+    "feishuId": "open_id Feishu",
+    "feishuPlaceholder": "open_id Feishu, ex. ou_xxxx",
+    "telegramPlaceholder": "chat_id Telegram, ex. 123456789",
+    "telegramInvalid": "Saisissez un entier signé non nul sur 64 bits ou laissez vide pour désactiver les notifications Telegram",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1566,7 +1575,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Saisissez un nouveau mot de passe (au moins 8 caractères)"
+    "resetPasswordPlaceholder": "Saisissez un nouveau mot de passe de 8 à 64 caractères avec une majuscule, une minuscule et un chiffre"
   },
   "roleName": {
     "owner": "Owner",

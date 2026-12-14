@@ -3,6 +3,7 @@
     "createCustomer": "Добавить клиента"
   },
   "channels": {
+    "historicalOwner": "ID исторического ответственного ({id})",
     "title": "Каналы",
     "description": "Каждый канал и аккаунт может получать личные и групповые сообщения. Тип беседы определяется для каждого сообщения.",
     "serviceNote": "QQ и личный WeChat — каналы. SageX обеспечивает подключение. Названия компаний и команд используются для аккаунтов.",
@@ -1537,7 +1538,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Введите пароль длиной 8–64 символа с прописной, строчной буквой и цифрой",
+    "notificationChannels": "Уведомления о клиентах",
+    "notificationHint": "Когда этот сотрудник отвечает за аккаунт канала, уведомления о клиентах отправляются по указанным адресам. Заполняйте только используемые каналы. ID групп Telegram могут быть отрицательными.",
+    "wecomId": "userid WeCom",
+    "wecomPlaceholder": "userid сотрудника в каталоге WeCom, например zhangsan",
+    "feishuId": "open_id Feishu",
+    "feishuPlaceholder": "open_id Feishu, например ou_xxxx",
+    "telegramPlaceholder": "chat_id Telegram, например 123456789",
+    "telegramInvalid": "Введите ненулое знаковое 64-битное целое число или оставьте поле пустым, чтобы отключить уведомления Telegram",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1566,7 +1575,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Введите новый пароль (минимум 8 символов)"
+    "resetPasswordPlaceholder": "Введите новый пароль длиной 8–64 символа с прописной, строчной буквой и цифрой"
   },
   "roleName": {
     "owner": "Owner",

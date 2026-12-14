@@ -80,6 +80,9 @@ func salesGeneratePlainDispatchRequest(req *SalesRequest, scenario llm.DispatchS
 	if req.Config != nil {
 		result.MaxTokens = req.Config.MaxTokens
 		result.Temperature = req.Config.Temperature
+		result.TopP = req.Config.TopP
+		result.FrequencyPenalty = req.Config.FrequencyPenalty
+		result.PresencePenalty = req.Config.PresencePenalty
 	}
 	if req.ContextView == nil && strings.TrimSpace(req.BusLLMSessionID) == "" {
 		result.CacheKey = llm.CacheKeyWithSystem(scenario, systemPrompt, prompt)

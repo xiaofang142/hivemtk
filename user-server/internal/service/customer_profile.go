@@ -216,17 +216,8 @@ type dispatcherCustomerProfileJudge struct {
 	dispatcher customerProfileDispatchClient
 }
 
-func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
-	dispatcher := j.dispatcher
-	if dispatcher == nil {
-		global := llm.GetGlobalDispatcher()
-		if global == nil {
-			return nil, errors.New("llm dispatcher 未初始化")
-		}
-		dispatcher = global
-	}
-	var out customerProfileJudgement
-	dispatchReq := llm.DispatchRequest{
+func (req customerProfileJudgeRequest) dispatchRequest() llm.DispatchRequest {
+	return llm.DispatchRequest{
 		Scenario: llm.ScenarioLowCost,
 		Model:    strings.TrimSpace(req.Model),
 		Messages: []llm.ChatMessage{
@@ -237,6 +228,19 @@ func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customer
 		Temperature: 0.3,
 		AgentID:     strconv.FormatUint(uint64(req.AgentID), 10),
 	}
+}
+
+func (j *dispatcherCustomerProfileJudge) Judge(ctx context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
+	dispatcher := j.dispatcher
+	if dispatcher == nil {
+		global := llm.GetGlobalDispatcher()
+		if global == nil {
+			return nil, errors.New("llm dispatcher 未初始化")
+		}
+		dispatcher = global
+	}
+	var out customerProfileJudgement
+	dispatchReq := req.dispatchRequest()
 	result, err := dispatcher.DispatchStructured(ctx, dispatchReq, &out)
 	if result != nil {
 		out.RequestedModel = result.RequestedModel

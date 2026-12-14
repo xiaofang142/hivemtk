@@ -3,6 +3,7 @@
     "createCustomer": "إضافة عميل"
   },
   "channels": {
+    "historicalOwner": "معرّف المالك السابق ({id})",
     "title": "القنوات",
     "description": "يمكن لكل قناة وحساب استقبال الرسائل الفردية والجماعية. يُحدَّد نوع المحادثة من كل رسالة.",
     "serviceNote": "QQ وWeChat الشخصي قنوات. توفر SageX خدمة الاتصال. تُستخدم أسماء الشركات والفرق لتسمية الحسابات.",
@@ -1437,7 +1438,15 @@
     "resetPasswordSuccess": "تم إعادة تعيين كلمة المرور بنجاح",
     "editDialogTitle": "تحرير الحساب",
     "createDialogTitle": "حساب جديد",
-    "passwordPlaceholder": "الرجاء إدخال كلمة المرور (8 أحرف على الأقل)",
+    "passwordPlaceholder": "الرجاء إدخال كلمة مرور من 8 إلى 64 حرفًا تتضمن أحرفًا كبيرة وصغيرة ورقمًا",
+    "notificationChannels": "قنوات إشعارات العملاء المحتملين",
+    "notificationHint": "عندما يكون هذا الموظف مسؤولًا عن حساب قناة، تُرسل إشعارات العملاء المحتملين إلى العناوين أدناه. املأ القنوات التي تستخدمها فقط. يمكن أن تكون معرّفات مجموعات Telegram سالبة.",
+    "wecomId": "معرّف مستخدم WeCom",
+    "wecomPlaceholder": "معرّف المستخدم في دليل WeCom، مثل zhangsan",
+    "feishuId": "معرّف Feishu open_id",
+    "feishuPlaceholder": "معرّف Feishu open_id، مثل ou_xxxx",
+    "telegramPlaceholder": "معرّف دردشة Telegram، مثل 123456789",
+    "telegramInvalid": "أدخل عددًا صحيحًا غير صفري بإشارة ضمن 64 بت، أو اتركه فارغًا لتعطيل إشعارات Telegram",
     "usernamePlaceholder": "الرجاء إدخال اسم المستخدم (3-50 حرفًا)",
     "namePlaceholder": "الرجاء إدخال الاسم",
     "rolePlaceholder": "الرجاء اختيار الدور",
@@ -1466,7 +1475,7 @@
     "validEmail": "الرجاء إدخال بريد إلكتروني صالح",
     "cancel": "إلغاء",
     "confirm": "تأكيد",
-    "resetPasswordPlaceholder": "أدخل كلمة مرور جديدة (٨ أحرف على الأقل)"
+    "resetPasswordPlaceholder": "أدخل كلمة مرور جديدة من 8 إلى 64 حرفًا تتضمن أحرفًا كبيرة وصغيرة ورقمًا"
   },
   "role": {
     "title": "إدارة الأدوار",

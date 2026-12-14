@@ -3,6 +3,7 @@
     "createCustomer": "Kunden hinzufügen"
   },
   "channels": {
+    "historicalOwner": "Historische Inhaber-ID ({id})",
     "title": "Kanäle",
     "description": "Jeder Kanal und jedes Konto kann Einzel- und Gruppennachrichten empfangen. Der Gesprächstyp wird pro Nachricht bestimmt.",
     "serviceNote": "QQ und persönliches WeChat sind Kanäle. SageX stellt die Verbindung bereit. Firmen- und Teamnamen bezeichnen Konten.",
@@ -1537,7 +1538,15 @@
     "resetPasswordSuccess": "Password reset successfully",
     "editDialogTitle": "Edit Account",
     "createDialogTitle": "New Account",
-    "passwordPlaceholder": "Please enter password (at least 8 characters)",
+    "passwordPlaceholder": "Passwort mit 8–64 Zeichen sowie Groß- und Kleinbuchstaben und einer Zahl eingeben",
+    "notificationChannels": "Lead-Benachrichtigungen",
+    "notificationHint": "Wenn dieser Mitarbeiter für ein Kanalkonto zuständig ist, werden Lead-Benachrichtigungen an die folgenden Adressen gesendet. Füllen Sie nur die verwendeten Kanäle aus. Telegram-Gruppen-IDs dürfen negativ sein.",
+    "wecomId": "WeCom-Benutzer-ID",
+    "wecomPlaceholder": "Benutzer-ID im WeCom-Verzeichnis, z. B. zhangsan",
+    "feishuId": "Feishu-open_id",
+    "feishuPlaceholder": "Feishu open_id, z. B. ou_xxxx",
+    "telegramPlaceholder": "Telegram-chat_id, z. B. 123456789",
+    "telegramInvalid": "Geben Sie eine von null verschiedene vorzeichenbehaftete 64-Bit-Ganzzahl ein oder lassen Sie das Feld leer, um Telegram-Benachrichtigungen zu deaktivieren",
     "usernamePlaceholder": "Please enter username (3-50 characters)",
     "namePlaceholder": "Please enter name",
     "rolePlaceholder": "Please select role",
@@ -1566,7 +1575,7 @@
     "validEmail": "Please enter a valid email",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "resetPasswordPlaceholder": "Neues Passwort eingeben (mindestens 8 Zeichen)"
+    "resetPasswordPlaceholder": "Neues Passwort mit 8–64 Zeichen sowie Groß- und Kleinbuchstaben und einer Zahl eingeben"
   },
   "roleName": {
     "owner": "Owner",

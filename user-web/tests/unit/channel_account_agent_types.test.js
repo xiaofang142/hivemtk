@@ -8,6 +8,7 @@ import AccountManage from '@/views/channels/account-manage.vue'
 import channelAccountApi from '@/api/channelAccount'
 import channelCatalogApi from '@/api/channelCatalog'
 import { listAgents } from '@/api/aiAgent'
+import { listSystemUsers } from '@/api/systemUser'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { settle } from './settle-helper'
 
@@ -50,8 +51,8 @@ const AgentSelect = {
   }
 }
 const AgentOption = {
-  props: { value: [String, Number], label: String },
-  setup: props => () => h('option', { value: props.value }, props.label)
+  props: { value: [String, Number], label: String, disabled: Boolean },
+  setup: props => () => h('option', { value: props.value, disabled: props.disabled }, props.label)
 }
 const mountPage = () => mount(AccountManage, {
   global: {
@@ -166,6 +167,45 @@ describe('渠道账号智能体类型边界', () => {
       expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
       expect(ElMessage.warning).toHaveBeenCalledWith(i18n.global.t('请选择智能体'))
       expect(wrapper.get('.el-dialog').isVisible()).toBe(true)
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([
+    ['autoReplyOn', 'auto_reply_agent_id'],
+    ['leadMiningOn', 'lead_mining_agent_id'],
+    ['profileAgentOn', 'customer_profile_agent_id']
+  ])('启用 %s 但未绑定智能体时阻止保存', async (toggle, binding) => {
+    const unboundAccount = { ...account, [binding]: null }
+    channelCatalogApi.managedAccounts.mockResolvedValue({ list: [unboundAccount] })
+    channelAccountApi.getAccount.mockResolvedValue({ ...unboundAccount, owner_user_ids: [] })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      wrapper.vm.form[toggle] = true
+      await clickButton(wrapper, '保存')
+
+      expect(channelAccountApi.updateAccount).not.toHaveBeenCalled()
+      expect(ElMessage.warning).toHaveBeenCalledWith(i18n.global.t('请选择智能体'))
+    } finally { wrapper.unmount() }
+  })
+
+  it('负责人列表翻到第 101 位员工，编辑保留历史收件人和授权', async () => {
+    listSystemUsers.mockResolvedValueOnce({ list: Array.from({ length: 100 }, (_, i) => ({ id: i + 1 })), total: 101 })
+      .mockResolvedValueOnce({ list: [{ id: 101, real_name: '末页员工' }], total: 101 })
+    channelAccountApi.getAccount.mockResolvedValue({ ...account, owner_user_ids: ['legacy', '101'], data_scope: '{"visible_industries":[7]}' })
+    const wrapper = mountPage()
+    try {
+      await settle(wrapper)
+      await clickButton(wrapper, '编辑')
+      expect(listSystemUsers).toHaveBeenLastCalledWith({ page: 2, size: 100 })
+      expect(wrapper.get('[data-testid="owner-user-select"] option[value="101"]').text()).toContain('末页员工')
+      expect(wrapper.get('[data-testid="owner-user-select"] option[value="legacy"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.get('.el-dialog').text()).not.toContain('数据授权')
+      await clickButton(wrapper, '保存')
+      expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(10, expect.objectContaining({
+        owner_user_ids: ['legacy', '101'], data_scope: '{"visible_industries":[7]}'
+      }))
     } finally { wrapper.unmount() }
   })
 
