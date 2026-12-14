@@ -4,6 +4,27 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-14 · 三类智能体共享模型选项（链 D）
+
+- 智能体模型目录 `GET /api/llm/models?purpose=agent` 随 `20:57:12` 的链 A 联合版本 `cee506466` 上线。API 校验和回滚点见同日“按租户上报平台共用 Key 直连用量”记录。
+- `2026-12-14T21:03:22+08:00` 将管理端从 `d27c08208-1797231631380` 更新至 `0bc6157e9-1797249504400`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-210137.tgz` 的 SHA-256 为 `1329655beda2343d97ad131a6ebd47e5e248e32325679efffd3abd0ce8d68097`，解包比对 1125 个文件一致。
+- 增量同步 409 个新资源，校验后依次切换 `manifest.webmanifest`、`index.html`、`sw.js`、`version.json`。远端 699 个构建文件与本地一致，原有 1121 个未替换文件保持原样，包括 `logo-512.png` 和 `embed-sdk-dist/` 下的文件。`.user.ini` 的 SHA-256 保持为 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+
+北京时间 21:04:45 公网核验以下 8 项均返回 HTTP 200，解压后与本地构建一致。
+
+| 公网路径 | `0bc6157e9-1797249504400` 的 SHA-256 |
+| --- | --- |
+| `/` | `92ce77e457601fb3a9560b2c620356ef0172da70659681075c724336a7283da3` |
+| `/version.json` | `adc4ac45e6b344b756f24208df2b21d91435cc13463fe4082b4db10420b349b5` |
+| `/manifest.webmanifest` | `57837d48414840303a4cc2866744f90aa6a8414f26133df128727aa52fc10efb` |
+| `/sw.js` | `1fbb03db415a945ab93f5d4caf6e8d6bf6c607ab95af1e700f44a083d6077a4a` |
+| `/assets/index-zTn0BpfO.js` | `494d8f3f8c554e0980bf441afefd92bc2a577a9fa669bb105a421699f49c4116` |
+| `/assets/Edit-Cavj40n3.js` | `49f066606829990822c0ed78d88dc314bf6aec0a7e1503122ebfb8a66fb6f0de` |
+| `/assets/MiningAgents-B_wuuRS4.js` | `6f1cb1c078cd8fcee8c047e033dda0117d19ffba2d53b89cc9b18c24da236629` |
+| `/assets/ProfileAgents-DR2VkD3M.js` | `30b1cabf75edcb120978e45e2a560a44d296fe145b0b9c8bcc1e4df82b0f69b3` |
+
+随后公网 `/version.json` 返回 `ebaf952fd-1797253452318`。两次构建的 `user-web` 目录树均为 `0aa091cff0804166d030fe6addf4664dea3aa236`，复核公网入口、主脚本和三个表单脚本的哈希均与上表一致。[管理端表单审计](../verification/admin-config-forms-audit.md)记录了三个新增表单、三个编辑表单的共享选项和历史值。
+
 ## 2026-12-14 · 按租户上报平台共用 Key 直连用量（链 A）
 
 ### 发布版本和回滚点
