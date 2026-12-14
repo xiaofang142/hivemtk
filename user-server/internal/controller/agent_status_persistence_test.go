@@ -1,5 +1,3 @@
-//go:build integration
-
 package controller_test
 
 import (
@@ -36,14 +34,18 @@ func TestAgentStatusPersistence_CreateAndEdit(t *testing.T) {
 		agentType model.AgentType
 		create    gin.HandlerFunc
 		update    gin.HandlerFunc
+		get       gin.HandlerFunc
+		list      gin.HandlerFunc
 	}{
-		{"lead-mining-agents", model.AgentTypeLeadMining, leads.Create, leads.Update},
-		{"customer-profile-agents", model.AgentTypeCustomerProfile, profiles.Create, profiles.Update},
+		{"lead-mining-agents", model.AgentTypeLeadMining, leads.Create, leads.Update, leads.Get, leads.List},
+		{"customer-profile-agents", model.AgentTypeCustomerProfile, profiles.Create, profiles.Update, profiles.Get, profiles.List},
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {
 			path := "/api/manage/" + endpoint.name
 			router.POST(path, endpoint.create)
 			router.PUT(path+"/:id", endpoint.update)
+			router.GET(path+"/:id", endpoint.get)
+			router.GET(path, endpoint.list)
 			writeAndRead := func(t *testing.T, id uint, body string, wantStatus int, wantEnabled bool) uint {
 				t.Helper()
 				ctx := tenant.OnlyTenant(t.Context(), 73)
@@ -101,7 +103,37 @@ func TestAgentStatusPersistence_CreateAndEdit(t *testing.T) {
 				writeAndRead(t, 0, `{"name":"关闭规则","rule_enabled":false}`, 1, false)
 			})
 			t.Run("both_disabled", func(t *testing.T) {
-				writeAndRead(t, 0, `{"name":"全部关闭","status":0,"rule_enabled":false}`, 0, false)
+				id := writeAndRead(t, 0, `{"name":"全部关闭","status":0,"rule_enabled":false}`, 0, false)
+				type agentSwitches struct {
+					ID          uint  `json:"id"`
+					Status      *int  `json:"status"`
+					RuleEnabled *bool `json:"rule_enabled"`
+				}
+				read := func(url string, target any) {
+					t.Helper()
+					ctx := tenant.OnlyTenant(t.Context(), 73)
+					recorder := httptest.NewRecorder()
+					router.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodGet, url, nil))
+					if err := json.Unmarshal(recorder.Body.Bytes(), target); err != nil || recorder.Code != http.StatusOK {
+						t.Fatalf("回读 %s 返回 %d，解析错误 %v", url, recorder.Code, err)
+					}
+				}
+				var detail struct {
+					Agent agentSwitches `json:"data"`
+				}
+				var list struct {
+					Agents []agentSwitches `json:"data"`
+				}
+				read(path+"/"+strconv.FormatUint(uint64(id), 10), &detail)
+				read(path+"?keyword=全部关闭", &list)
+				if len(list.Agents) != 1 {
+					t.Fatalf("当前类型应只匹配一个已停用智能体，实际 %d", len(list.Agents))
+				}
+				for _, view := range []agentSwitches{detail.Agent, list.Agents[0]} {
+					if view.ID != id || view.Status == nil || *view.Status != 0 || view.RuleEnabled == nil || *view.RuleEnabled {
+						t.Fatalf("已停用的智能体或规则在重新加载后发生变化 %+v", view)
+					}
+				}
 			})
 			t.Run("defaults_and_independent_edits", func(t *testing.T) {
 				id := writeAndRead(t, 0, `{"name":"默认启用"}`, 1, true)
