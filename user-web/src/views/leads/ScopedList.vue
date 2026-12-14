@@ -95,7 +95,6 @@
         >
           <el-form
             inline
-            label-width="60px"
             @submit.prevent
           >
             <el-form-item label="平台">
