@@ -18,12 +18,12 @@
               start-placeholder="开始日期"
               end-placeholder="结束日期"
               value-format="YYYY-MM-DD"
-              @change="handleDateChange"
+              @change="resetPageAndFetch"
             />
             <el-select
               v-model="groupBy"
               :placeholder="$t('分组方式')"
-              @change="handleGroupByChange"
+              @change="resetPageAndFetch"
             >
               <el-option
                 :label="$t('按天')"
@@ -40,7 +40,7 @@
             </el-select>
             <el-button
               type="primary"
-              @click="refreshData"
+              @click="fetchStats"
             >
               {{ $t('刷新') }}
             </el-button>
@@ -253,7 +253,7 @@
 <script setup>
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { safeInit } from '@/utils/echarts'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getXianyuCard, getXianyuCardStats } from '@/api/xianyuCard'
 import { fmtTime } from '@/utils/time'
 
@@ -263,22 +263,24 @@ const loading = ref(false)
 
 const cardId = ref(route.params.id);
 
-// 这两条原先只在 fetch 的 catch 里弹 toast（和拦截器的那一句重复），
-// 现在改成常驻告警：toast 三秒就没了，整块消失的卡片信息和满屏的 0 会一直留着。
 const cardLoadFailed = ref(false)
 const statsLoadFailed = ref(false)
+let latestRequest = 0
 
-const dateRange = ref([]);
+const shanghaiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+const localDate = new Intl.DateTimeFormat('sv-SE')
+const defaultRange = () => {
+  const today = shanghaiDate.format(new Date())
+  const start = new Date(`${today}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - 30)
+  return [start.toISOString().slice(0, 10), today]
+}
+const dateRange = ref(defaultRange())
 const groupBy = ref('day')
 
 const cardInfo = ref(null);
 
-const statsData = reactive({
-  total_views: 0,
-  total_clicks: 0,
-  total_shares: 0,
-  click_rate: 0
-});
+const statsData = ref({})
 
 const chartData = reactive({
   views: [],
@@ -313,16 +315,7 @@ const formatPercent = (rate) => {
   return (rate * 100).toFixed(2) + '%'
 };
 
-// 接口按业务日（YYYY-MM-DD）解析日期。选择器在没有 value-format 时回的是 Date 对象，
-// axios 会把它序列化成 "2026-08-31T16:00:00.000Z"，后端 ParseBusinessDate 直接失败，
-// 而控制器把这条错误兜成了 200 + 全 0 ⇒ 用户挑完日期整页统计清零，看着像"这张卡没人看过"。
-const toBusinessDate = (value) => {
-  if (!value) return ''
-  if (typeof value === 'string') return value.slice(0, 10)
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-};
+const toBusinessDate = value => value?.slice(0, 10) || ''
 
 const goBack = () => {
   router.back()
@@ -391,64 +384,54 @@ const fetchCardInfo = async () => {
     const res = await getXianyuCard(cardId.value)
     cardInfo.value = res || null
     cardLoadFailed.value = !res?.id
-  } catch (error) {
-    // 拦截器已经按状态码弹过一次，这里不再补第二句同义 toast。
+  } catch {
     cardLoadFailed.value = true
-    console.warn(error)
   }
 };
 
+const showStats = (result) => {
+  statsData.value = result?.stats || {}
+  chartData.dates = (result?.chart?.dates || []).map(toBusinessDate)
+  chartData.views = result?.chart?.views || []
+  chartData.clicks = result?.chart?.clicks || []
+  detailData.value = result?.details?.list || []
+  pagination.total = result?.details?.total || 0
+  initCharts()
+}
+
 const fetchStats = async () => {
+  const request = ++latestRequest
   loading.value = true
+  if (dateRange.value?.length !== 2) dateRange.value = defaultRange()
+  const [start, end] = dateRange.value.map(date => date instanceof Date ? localDate.format(date) : date)
   try {
-    const params = {
-      start_date: toBusinessDate(dateRange.value?.[0]),
-      end_date: toBusinessDate(dateRange.value?.[1]),
+    const result = await getXianyuCardStats(cardId.value, {
+      start_date: start,
+      end_date: end,
       group_by: groupBy.value,
       page: pagination.page,
       page_size: pagination.page_size
-    }
-    
-    const res = await getXianyuCardStats(cardId.value, params)
-    statsLoadFailed.value = false
-    Object.assign(statsData, res.stats || {});
-
-    // 接口回的是完整时间戳，类目轴直接印会是一串 ISO，统一截成业务日。
-    chartData.dates = (res.chart?.dates || []).map(toBusinessDate);
-    chartData.views = res.chart?.views || []
-    chartData.clicks = res.chart?.clicks || []
-
-    detailData.value = res.details?.list || [];
-    pagination.total = res.details?.total || 0
-
-    if (viewsChartInstance && clicksChartInstance) {
-      initCharts()
-    }
-  } catch (error) {
+    })
+    if (request !== latestRequest) return
+    statsLoadFailed.value = !result
+    showStats(result)
+  } catch {
+    if (request !== latestRequest) return
     statsLoadFailed.value = true
-    console.warn(error)
+    showStats(null)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 };
 
-const handleDateChange = () => {
+const resetPageAndFetch = () => {
   pagination.page = 1
-  fetchStats()
-};
-
-const handleGroupByChange = () => {
-  pagination.page = 1
-  fetchStats()
-};
-
-const refreshData = () => {
   fetchStats()
 };
 
 const handleSizeChange = (size) => {
   pagination.page_size = size
-  fetchStats()
+  resetPageAndFetch()
 };
 
 const handleCurrentChange = (page) => {
@@ -466,29 +449,15 @@ const handleResize = () => {
 };
 
 onMounted(() => {
-  const endDate = new Date();
-  const startDate = new Date()
-  startDate.setDate(startDate.getDate() - 30)
-  dateRange.value = [startDate.toISOString().split('T')[0], endDate.toISOString().split('T')[0]]
-  
   fetchCardInfo()
   fetchStats()
-  
-  setTimeout(() => {
-    initCharts()
-  }, 100);
-  
   window.addEventListener('resize', handleResize);
 })
 
 onUnmounted(() => {
-  if (viewsChartInstance) {
-    viewsChartInstance.dispose()
-  }
-  if (clicksChartInstance) {
-    clicksChartInstance.dispose()
-  }
-  
+  latestRequest++
+  safeDispose(viewsChartInstance)
+  safeDispose(clicksChartInstance)
   window.removeEventListener('resize', handleResize);
 })
 </script>

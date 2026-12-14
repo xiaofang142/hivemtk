@@ -3,6 +3,9 @@ package cards
 import (
 	"context"
 	"fmt"
+	"slices"
+	"time"
+
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/pkg/timeutil"
 	"hivemtk-user/internal/repository"
@@ -20,6 +23,43 @@ type XianyuCardStatsService interface {
 
 type xianyuCardStatsService struct {
 	repo repository.XianyuCardStatsRepository
+}
+
+func ParseXianyuStatsDate(value string) (time.Time, error) {
+	if len(value) == len(time.DateOnly) {
+		return timeutil.ParseBusinessDate(value)
+	}
+	instant, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return timeutil.StartOfBusinessDay(instant), nil
+}
+
+func XianyuStatsTrend(newestFirst []dto.StatsByDate, groupBy string) ([]dto.StatsByDate, error) {
+	trend := make([]dto.StatsByDate, 0, len(newestFirst))
+	for _, daily := range slices.Backward(newestFirst) {
+		day, err := ParseXianyuStatsDate(daily.Date)
+		if err != nil {
+			return nil, err
+		}
+		label := timeutil.BusinessDate(day)
+		switch groupBy {
+		case "week":
+			daysSinceMonday := (int(day.Weekday()) + 6) % 7
+			label = timeutil.BusinessDate(day.AddDate(0, 0, -daysSinceMonday))
+		case "month":
+			label = day.Format("2006-01")
+		}
+		if len(trend) == 0 || trend[len(trend)-1].Date != label {
+			trend = append(trend, dto.StatsByDate{Date: label})
+		}
+		period := &trend[len(trend)-1]
+		period.Views += daily.Views
+		period.Clicks += daily.Clicks
+		period.Shares += daily.Shares
+	}
+	return trend, nil
 }
 
 func NewXianyuCardStatsService(db any) XianyuCardStatsService {
