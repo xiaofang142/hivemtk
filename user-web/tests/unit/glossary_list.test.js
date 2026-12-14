@@ -31,6 +31,16 @@ const clickButton = async selector => {
   await settle(wrapper)
 }
 
+const preview = async result => {
+  await openGlossary()
+  http.post.mockResolvedValue(result)
+  await clickButton('.header-actions .el-button--success')
+  await wrapper.get('.el-dialog textarea').setValue('云端 SKU-123456')
+  await clickButton('.el-dialog .el-button--primary')
+  expect(http.post).toHaveBeenCalledWith('/api/glossaries/validate', { lang: 'en', text: '云端 SKU-123456' })
+  return wrapper.get('.el-dialog')
+}
+
 describe('术语表管理', () => {
   it('编辑已加载的译法后以原术语 ID 更新一次并刷新列表', async () => {
     await openGlossary()
@@ -46,5 +56,36 @@ describe('术语表管理', () => {
     })
     expect(http.post).not.toHaveBeenCalled()
     expect(http.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('预览区分译法修正、原样保留和脱敏，保留的内容不计违规', async () => {
+    const dialog = await preview({
+      corrected_text: 'Cloud SKU-123456 [REDACTED]',
+      issues: [
+        { type: 'glossary_corrected', term: '云端', actual: '云端', expected: 'Cloud' },
+        { type: 'pattern_protected', term: 'SKU-123456', actual: 'SKU-123456', expected: 'SKU-123456' },
+        { type: 'pattern_redacted', term: 'internal_pattern', actual: '[REDACTED]', expected: '[REDACTED]' }
+      ]
+    })
+    expect(dialog.findAll('.validate-summary .el-descriptions__content').map(cell => cell.text())).toEqual(['2', '2'])
+    const [hits, violations] = dialog.findAll('.result-section')
+    expect(hits.text()).toContain('云端')
+    expect(hits.text()).toContain('Cloud')
+    expect(hits.text()).toContain('SKU-123456')
+    expect(violations.text()).toContain('云端 → Cloud')
+    expect(violations.text()).toContain('[REDACTED]')
+    expect(violations.text()).not.toContain('SKU-123456')
+    expect(dialog.text()).not.toContain('internal_pattern')
+    expect(dialog.text()).toContain('Cloud SKU-123456 [REDACTED]')
+  })
+
+  it('兼容旧版 items 的命中统计和 violations 的问题描述', async () => {
+    const dialog = await preview({
+      items: [{ term_id: 'brand_cloud', match: '云端', translated: 'Cloud' }],
+      violations: [{ term_id: 'brand_cloud', reason: '译法不一致', context: '云端' }]
+    })
+    expect(dialog.findAll('.validate-summary .el-descriptions__content').map(cell => cell.text())).toEqual(['1', '1'])
+    expect(dialog.get('.violation-text').text()).toBe('译法不一致')
+    expect(dialog.get('.result-section').text()).toContain('brand_cloud')
   })
 })

@@ -464,6 +464,12 @@
         <el-divider content-position="left">
           {{ $t('校验结果') }}
         </el-divider>
+        <p
+          v-if="validateResult.corrected_text"
+          class="corrected-text"
+        >
+          {{ validateResult.corrected_text }}
+        </p>
         <el-descriptions
           :column="2"
           border
@@ -471,7 +477,7 @@
           class="validate-summary"
         >
           <el-descriptions-item :label="$t('命中术语数')">
-            {{ validateResult.hit_count ?? (validateResult.hits?.length || 0) }}
+            {{ validateResult.hit_count ?? validateHits.length }}
           </el-descriptions-item>
           <el-descriptions-item :label="$t('违规项数')">
             <el-tag
@@ -494,6 +500,7 @@
             border
           >
             <el-table-column
+              v-if="validateHits.some(hit => hit.term_id)"
               prop="term_id"
               label="term_id"
               min-width="140"
@@ -558,6 +565,7 @@
             border
           >
             <el-table-column
+              v-if="validateViolations.some(violation => violation.term_id)"
               prop="term_id"
               label="term_id"
               min-width="140"
@@ -666,16 +674,33 @@ const validating = ref(false)
 const validateForm = ref({ lang: 'en', text: '' })
 const validateResult = ref(null)
 
+const validationIssues = computed(() => Array.isArray(validateResult.value?.issues) ? validateResult.value.issues : [])
+
 const validateHits = computed(() => {
-  const r = validateResult.value
-  if (!r) return []
-  return Array.isArray(r.hits) ? r.hits : (Array.isArray(r.items) ? r.items : [])
+  const result = validateResult.value
+  if (Array.isArray(result?.hits)) return result.hits
+  if (Array.isArray(result?.items)) return result.items
+  return validationIssues.value
+    .filter(({ type }) => type === 'glossary_corrected' || type === 'pattern_protected')
+    .map(({ type, actual, term, expected }) => ({
+      matched_text: actual || term,
+      translation: expected,
+      preserve: type === 'pattern_protected'
+    }))
 })
 
 const validateViolations = computed(() => {
-  const r = validateResult.value
-  if (!r) return []
-  return Array.isArray(r.violations) ? r.violations : (Array.isArray(r.issues) ? r.issues : [])
+  if (Array.isArray(validateResult.value?.violations)) return validateResult.value.violations
+  return validationIssues.value
+    .filter(({ type }) => type !== 'pattern_protected')
+    .map(issue => {
+      if (issue.type === 'glossary_corrected') {
+        const original = issue.actual || issue.term
+        return { issue: `${original} → ${issue.expected}`, snippet: original }
+      }
+      if (issue.type === 'pattern_redacted') return { issue: '[REDACTED]', snippet: '[REDACTED]' }
+      return issue
+    })
 })
 
 const normalizeTranslations = (t) => {
@@ -1005,6 +1030,7 @@ onMounted(() => {
   }
 }
 
+.corrected-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 16px; }
 .validate-summary { margin-bottom: 16px; }
 
 .result-section { margin-top: 16px; }
