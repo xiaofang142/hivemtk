@@ -77,7 +77,7 @@ func bindingCtxWithIdentifyCode(t *testing.T, rawQuery, identifyCode string) *gi
 
 func newCanonicalAckHandler(t *testing.T, channel, accountName string) (*gorm.DB, *BridgeIngestHandler, bridgeIdentifyFixture) {
 	t.Helper()
-	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{})
+	database := setupBridgeTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{})
 	outboundfixture.Migrate(t, database)
 	fixture := seedCanonicalBridgeFixture(t, database, 1, channel, accountName)
 	h := NewBridgeIngestHandlerWithMock(nil, nil)

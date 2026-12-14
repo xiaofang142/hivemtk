@@ -56,9 +56,6 @@ func TestOutboxRequiresOnlineStorage(t *testing.T) {
 
 func TestOutboxPersistsOnlineStateBeforeEmptyResponse(t *testing.T) {
 	database, handler, fixture := newCanonicalAckHandler(t, "personal_wx", "outbox-online-success")
-	if err := database.AutoMigrate(&model.BridgeAccount{}); err != nil {
-		t.Fatal(err)
-	}
 	previous := GlobalBridgeAccountRepo
 	RegisterBridgeAccountRepo(NewBridgeAccountRepository(database))
 	t.Cleanup(func() { RegisterBridgeAccountRepo(previous) })

@@ -41,7 +41,7 @@ func (f *recordingBridgeAccountRepo) SetOffline(_ context.Context, channel, acco
 	f.offlineKeys <- channel + ":" + accountID
 	return nil
 }
-func (f *recordingBridgeAccountRepo) TouchLastSync(_ context.Context, channel, accountID string) error {
+func (f *recordingBridgeAccountRepo) MarkVerifiedAccountOnline(_ context.Context, channel, accountID string) error {
 	f.touches.Add(1)
 	f.touchKeys <- channel + ":" + accountID
 	return nil

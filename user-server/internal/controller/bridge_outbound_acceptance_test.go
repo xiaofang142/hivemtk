@@ -46,7 +46,7 @@ type outboundAcceptanceConfig struct {
 
 func outboundAcceptanceFixture(t *testing.T, accountCount, messagesPerAccount int) (*gorm.DB, outboundAcceptanceConfig) {
 	t.Helper()
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}).
+	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.BridgeAccount{}, &model.MessageTrace{}).
 		WithContext(tenant.WithTenantID(t.Context(), 1))
 	outboundfixture.Migrate(t, database)
 	previousEdition := edition.Current()
@@ -176,6 +176,15 @@ func TestBridgeOutboundAcceptance_ConcurrentHTTP(t *testing.T) {
 	started := time.Now()
 	report := runOutboundAcceptanceClient(t, config, "load", directory)
 	runtime.ReadMemStats(&after)
+	var onlineAccounts int64
+	if err := database.Model(&model.BridgeAccount{}).
+		Where("tenant_id = ? AND channel = ? AND status = ? AND last_sync_at IS NOT NULL", 1, "douyin", "online").
+		Count(&onlineAccounts).Error; err != nil {
+		t.Fatalf("读取并发拉取后的账号在线状态失败：%v", err)
+	}
+	if onlineAccounts != int64(len(config.Accounts)) {
+		t.Fatalf("并发拉取未刷新全部账号的在线状态：got=%d want=%d", onlineAccounts, len(config.Accounts))
+	}
 	var rows []model.MessageHub
 	if err := database.Where("direction = ?", "outbound").Find(&rows).Error; err != nil {
 		t.Fatalf("读取承载验收最终消息失败：%v", err)
