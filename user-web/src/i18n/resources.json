@@ -17,6 +17,7 @@
     { "namespace": "crawlerSource", "locales": ["en", "zh"] },
     { "namespace": "businessCopy", "locales": ["en", "zh"] },
     { "namespace": "emailSmtp", "locales": ["en", "zh"] },
+    { "namespace": "faqAudit", "locales": ["en", "zh"] },
     { "namespace": "navigationGuide", "locales": ["en", "zh"] },
     { "namespace": "inboxT10", "locales": ["en", "zh"] },
     { "namespace": "notificationCounts", "locales": ["en", "zh"] },
