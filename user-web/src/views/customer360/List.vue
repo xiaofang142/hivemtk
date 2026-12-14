@@ -811,8 +811,8 @@ const selectCustomer = async (row) => {
     const messages = toList(msgs?.message_history)
     communications.value = messages.map((m) => ({
       time: fmtTime(m.created_at),
-      channel: 'web',
-      direction: m.sender_type === 'user' ? 'in' : 'out',
+      channel: m.platform || current.value.sourceChannel || 'web',
+      direction: ['customer', 'visitor', 'user'].includes(String(m.sender_type || '').toLowerCase()) ? 'in' : 'out',
       content: m.content
     }))
     const requestVersion = ++orderRequestVersion.value
