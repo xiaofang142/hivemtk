@@ -397,7 +397,7 @@ async function remove(row) {
 
 async function loadModelOptions() {
   try {
-    const res = await LlmRoutingApi.getModelList()
+    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
     const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
     const seen = new Set()
     modelOptions.value = list
