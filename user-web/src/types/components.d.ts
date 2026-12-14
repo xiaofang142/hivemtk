@@ -15,6 +15,7 @@ declare module 'vue' {
     ArrowDown: typeof import('@element-plus/icons-vue')['ArrowDown']
     ArrowRight: typeof import('@element-plus/icons-vue')['ArrowRight']
     Breadcrumb: typeof import('./../components/Breadcrumb.vue')['default']
+    CardViewStatistics: typeof import('./../components/CardViewStatistics.vue')['default']
     CashierDialog: typeof import('./../components/CashierDialog.vue')['default']
     ChannelAccountSelect: typeof import('./../components/ChannelAccountSelect.vue')['default']
     ChannelSelect: typeof import('./../components/ChannelSelect.vue')['default']

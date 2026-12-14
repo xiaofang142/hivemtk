@@ -15,7 +15,7 @@ vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '41' } }), useRo
 let wrapper
 let originalLocale
 const initialStats = {
-  total_views: 9876, view_count: 9876, range_views: 12,
+  card_id: 41, total_views: 9876, view_count: 9876, range_views: 12,
   daily_stats: [{ date: '2026-12-08', view_count: 12 }], recent_activity: []
 }
 
