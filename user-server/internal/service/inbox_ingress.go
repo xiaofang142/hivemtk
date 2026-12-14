@@ -105,9 +105,6 @@ type InboxIngressService struct {
 
 	contentDedupTTL time.Duration
 
-	// identitySource 按事件取「本账号在平台上的展示名与头像」，供服务端自他裁决。
-	// 由装配层注入（依赖 channel_accounts），未注入时服务端放弃头像/名称判据，
-	// 方向裁决降级为 unknown，不猜。
 	identitySource func(context.Context, *model.MessageEvent) (selfName, selfAvatar string)
 }
 
@@ -528,9 +525,6 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 	if event == nil {
 		return errors.New("event is nil")
 	}
-	// 自他方向由服务端在实时入站入口裁决，见 HandleIngressMessage 中的
-	// applyServerDirection 调用。此处只做契约归一化：历史回放（PersistBridgeHistory）
-	// 携带显式 direction 参数，是比 DOM 推导更可信的来源，归一化不得覆盖它。
 	NormalizeInboundContract(event)
 	if event.EventID == "" {
 		event.Extra["event_id_untrusted"] = true
@@ -608,10 +602,6 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 	result := &InboxIngressResult{
 		SessionID: event.SessionID,
 	}
-	// 实时入站：服务端权威裁决自他，覆盖前端 DOM 推导的结论。
-	// 必须在 NormalizeEvent 之前跑——归一化会把空值写成 unknown，
-	// 先判定才能让有证据的结论落到最终值上。
-	// 历史回放不走这里：它由 PersistBridgeHistory 的显式 direction 参数决定方向。
 	s.applyServerDirection(ctx, event)
 	if err := s.NormalizeEvent(ctx, event); err != nil {
 		return result, err
@@ -721,8 +711,6 @@ func (s *InboxIngressService) HandleIngressMessage(ctx context.Context, event *m
 
 	if err := s.persistMessageWithLeadEligibility(ctx, event, true); err != nil {
 		s.releaseInboundDedup(ctx, decision)
-		// 碎片丢弃是主动的完整性裁决，不是落库失败：按"已处理"返回，
-		// 避免上层把它当可重试错误再次投递同一条碎片。
 		if errors.Is(err, errInboundFragmentDropped) {
 			result.Accepted = false
 			result.Reason = "outbound fragment dropped"
@@ -859,12 +847,17 @@ const (
 	aiTriggerNotStarted aiTriggerOutcome = iota
 	aiTriggerStarted
 	aiTriggerThresholdPending
+	aiTriggerBatchBusy
 	aiTriggerClaimFailed
 	aiTriggerPolicyDenied
 )
 
 func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
-	outcome := s.attemptAITrigger(ctx, event)
+	return s.triggerAIWithAttempt(ctx, event, event.EventID)
+}
+
+func (s *InboxIngressService) triggerAIWithAttempt(ctx context.Context, event *model.MessageEvent, attemptID string) aiTriggerOutcome {
+	outcome := s.attemptAITrigger(ctx, event, attemptID)
 	if outcome != aiTriggerClaimFailed {
 		return outcome
 	}
@@ -878,7 +871,7 @@ func (s *InboxIngressService) triggerAIForEvent(ctx context.Context, event *mode
 	return aiTriggerNotStarted
 }
 
-func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent) aiTriggerOutcome {
+func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model.MessageEvent, attemptID string) aiTriggerOutcome {
 	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 		logger.Ctx(ctx).Info().
 			Str("channel", event.Channel).
@@ -912,9 +905,6 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		s.recordAITriggerDecision(ctx, event, "skipped", "auto_reply_disabled")
 		return aiTriggerNotStarted
 	}
-	// 账号级群聊开关：上面 autoReplySvc.Enabled 已按 is_group 判定过
-	// channel_accounts.group_reply_enabled，此处复用同一结论作为 @ 之外的 opt-in。
-	// 小红书群聊没有 @ 功能，只能靠这个开关放行，否则群消息永远不回复。
 	accountGroupOptIn := s.autoReplySvc != nil &&
 		s.autoReplySvc.Enabled(ctx, event.Channel, accountID, messagePolicyScope(event.Channel, accountID, true, event.Extra))
 	if !gatewayGroupAIAllowed(event.Channel, event.IsGroup, event.Extra, accountGroupOptIn) {
@@ -950,6 +940,10 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		return aiTriggerNotStarted
 	}
 	replyBatch, err := s.claimReplyMessageBatch(ctx, event)
+	if errors.Is(err, repository.ErrReplyMessageBatchBusy) {
+		s.recordAITriggerDecision(ctx, event, "skipped", aiReplyRecoveryReasonBatchBusy)
+		return aiTriggerBatchBusy
+	}
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Msg("[Inbox] 回复批次认领失败，停止本次生成")
 		s.recordAITriggerDecision(ctx, event, "failed", aiReplyRecoveryReasonClaimFailed)
@@ -1056,7 +1050,7 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		if processingLockClaimed {
 			opts = append(opts, withProcessingLockClaimed())
 		}
-		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, event.EventID, opts...)
+		s.aiTrigger.TriggerInboundAI(ctx, event.Channel, accountID, event.ConversationID, event.SenderID, aiContent, attemptID, opts...)
 		s.recordAITriggerDecision(ctx, event, "queued", "ok")
 		started = aiTriggerStarted
 	}()
@@ -1278,7 +1272,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 
 	extra := model.JSONMap{"account_id": last.AccountID, "account_namespace": last.Extra["account_namespace"]}
 	ev := &model.MessageEvent{
-		EventID:        uuid.NewString(),
+		EventID:        last.MsgID,
 		Channel:        last.Platform,
 		ConversationID: conversationID,
 		SessionID:      sessionID,
@@ -1298,7 +1292,7 @@ func (s *InboxIngressService) RecheckUnrepliedAndTrigger(ctx context.Context, co
 		Str("event_id", ev.EventID).
 		Str("sender", last.SenderID).
 		Msg("[Inbox][Recheck] 检测到 AI 推理期间遗漏的未回复客户消息，补触发 AI")
-	s.triggerAIForEvent(ctx, ev)
+	s.triggerAIWithAttempt(ctx, ev, uuid.NewString())
 }
 
 type InboxIngressBatchResult struct {
@@ -1374,9 +1368,10 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 		}
 
 		mergedEvent := *firstInboundEvent
+		attemptID := mergedEvent.EventID
 		if len(newInboundContents) > 1 {
 			mergedEvent.Content = strings.Join(newInboundContents, "\n")
-			mergedEvent.EventID = uuid.NewString()
+			attemptID = uuid.NewString()
 			logger.Ctx(ctx).Info().
 				Str("channel", mergedEvent.Channel).
 				Str("conv_id", convID).
@@ -1384,7 +1379,7 @@ func (s *InboxIngressService) HandleIngressBatch(ctx context.Context, events []*
 				Int("merged_content_len", len(mergedEvent.Content)).
 				Msg("[Inbox][Batch] 合并多条 inbound 消息触发一次 AI")
 		}
-		if s.triggerAIForEvent(ctx, &mergedEvent) == aiTriggerStarted {
+		if s.triggerAIWithAttempt(ctx, &mergedEvent, attemptID) == aiTriggerStarted {
 			batchResult.TriggeredAI = true
 			batchResult.Reason = fmt.Sprintf("batch: %d messages merged, 1 AI trigger", len(newInboundContents))
 		}
