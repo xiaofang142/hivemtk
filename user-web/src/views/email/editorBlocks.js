@@ -43,47 +43,48 @@ const validColor = value => /^#[\da-f]{6}$/i.test(value)
 
 function blockMarkup({ type, values }, index, t) {
   const invalid = reason => {
-    throw new Error(t('emailEditor.invalidBlock', { index: index + 1, reason: t(`emailEditor.${reason}`) }))
+    throw new Error(t('emailEditor.invalidBlock', { index: index + 1, reason }))
   }
   switch (type) {
     case 'text': {
-      if (!values.content.trim()) invalid('missingText')
+      if (!values.content.trim()) invalid(t('emailEditor.missingText'))
       return `<mj-text>${escapeMarkup(values.content).replace(/\r\n?|\n/g, '<br />')}</mj-text>`
     }
     case 'image': {
       const src = values.src.trim()
-      if (!validLink(src, true)) invalid('invalidImage')
+      if (!validLink(src, true)) invalid(t('emailEditor.invalidImage'))
       return `<mj-image src="${escapeMarkup(src)}" alt="${escapeMarkup(values.alt)}" />`
     }
     case 'button': {
       const url = values.url.trim()
-      if (!values.text.trim()) invalid('missingButton')
-      if (!validLink(url)) invalid('invalidUrl')
-      if (!validColor(values.color)) invalid('invalidColor')
+      if (!values.text.trim()) invalid(t('emailEditor.missingButton'))
+      if (!validLink(url)) invalid(t('emailEditor.invalidUrl'))
+      if (!validColor(values.color)) invalid(t('emailEditor.invalidColor'))
       return `<mj-button href="${escapeMarkup(url)}" background-color="${values.color}">${escapeMarkup(values.text)}</mj-button>`
     }
     case 'divider': {
-      if (!validColor(values.lineColor)) invalid('invalidColor')
+      if (!validColor(values.lineColor)) invalid(t('emailEditor.invalidColor'))
       const thickness = Number(values.thickness)
-      if (!Number.isInteger(thickness) || thickness < 1 || thickness > 10) invalid('invalidThickness')
+      if (!Number.isInteger(thickness) || thickness < 1 || thickness > 10) invalid(t('emailEditor.invalidThickness'))
       return `<mj-divider border-color="${values.lineColor}" border-width="${thickness}px" />`
     }
     case 'social': {
       const links = ['wechat', 'weibo'].filter(network => values[network].trim()).map(network => {
         const url = values[network].trim()
-        if (!validLink(url)) invalid('invalidUrl')
-        return `<a href="${escapeMarkup(url)}">${escapeMarkup(t(`emailEditor.${network}`))}</a>`
+        if (!validLink(url)) invalid(t('emailEditor.invalidUrl'))
+        const label = network === 'wechat' ? t('emailEditor.wechat') : t('emailEditor.weibo')
+        return `<a href="${escapeMarkup(url)}">${escapeMarkup(label)}</a>`
       })
-      if (!links.length) invalid('missingSocial')
+      if (!links.length) invalid(t('emailEditor.missingSocial'))
       return `<mj-text align="center">${links.join(' · ')}</mj-text>`
     }
     case 'coupon': {
       const { code, amount, expires } = values
-      if (!code.trim() || !expires.trim() || !/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) invalid('invalidCoupon')
+      if (!code.trim() || !expires.trim() || !/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) invalid(t('emailEditor.invalidCoupon'))
       return `<mj-text>${escapeMarkup(t('emailEditor.couponText', { code, amount, expires }))}</mj-text>`
     }
     default:
-      invalid('compileFailed')
+      invalid(t('emailEditor.compileFailed'))
   }
 }
 

@@ -194,7 +194,7 @@
     <el-dialog
       v-model="previewVisible"
       :title="previewWidth === 375 ? t('emailEditor.mobile') : t('emailEditor.desktop')"
-      width="min(648px, 96vw)"
+      width="min(688px, 96vw)"
       destroy-on-close
     >
       <div class="preview-viewport">
@@ -224,8 +224,8 @@ import { subjectTooLong } from './draftContent'
 
 const { t } = useI18n()
 const user = useUserStore()
-const blockLabel = type => t(`emailEditor.blocks.${type}`)
-const fieldLabel = key => t(`emailEditor.fields.${key}`)
+const blockLabel = type => t('emailEditor.blocks.' + type)
+const fieldLabel = key => t('emailEditor.fields.' + key)
 const builtinVars = [
   '{{customer.name}}', '{{order.id}}', '{{order.amount}}',
   '{{product.title}}', '{{agent.name}}', '{{coupon.code}}'

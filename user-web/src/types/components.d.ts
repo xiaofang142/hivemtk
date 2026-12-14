@@ -124,7 +124,6 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     Search: typeof import('@element-plus/icons-vue')['Search']
     Setting: typeof import('@element-plus/icons-vue')['Setting']
-    SetUp: typeof import('@element-plus/icons-vue')['SetUp']
     SimpleEditor: typeof import('./../components/SimpleEditor/index.vue')['default']
     SubMenuItem: typeof import('./../components/SubMenuItem.vue')['default']
     SubscriptionBanner: typeof import('./../components/SubscriptionBanner.vue')['default']
