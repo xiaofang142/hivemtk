@@ -47,7 +47,7 @@ describe('运维总览告警计数', () => {
     const card = await alertCard()
     expect(card.get('.status-value').text()).toBe(count)
     expect(card.classes('status-warn')).toBe(warning)
-    expect(card.get('.status-meta').text()).toBe('查看告警中心')
+    expect(card.text()).not.toContain('查看告警中心')
   })
 
   it.each([{}, null, { count: -1 }, { count: 0.5 }, { count: '3' }, { count: Infinity }])('非法或缺失计数 %j 保留未知状态', async response => {
@@ -71,6 +71,7 @@ describe('运维总览告警计数', () => {
     const card = await alertCard()
     expect(card.get('.status-value').text()).toBe('-')
     expect(card.text()).not.toContain('告警加载失败')
+    expect(card.get('.status-meta').text()).toBe('加载中…')
     resolveAlerts({ count: 0 })
     await settle(wrapper)
     expect(card.get('.status-value').text()).toBe('0')
