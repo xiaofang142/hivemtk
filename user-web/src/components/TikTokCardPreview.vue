@@ -18,14 +18,14 @@
       
       <div class="card-content">
         <h3>{{ cardData.title || '标题' }}</h3>
-        <p>{{ cardData.content || '这里是内容预览...' }}</p>
+        <p>{{ (cardData.description ?? cardData.content) || '这里是内容预览...' }}</p>
         
         <div
-          v-if="cardData.media"
+          v-if="imageUrl"
           class="media-container"
         >
           <img
-            :src="cardData.media"
+            :src="imageUrl"
             alt="Media"
             class="media"
           >
@@ -55,9 +55,9 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { defineProps } from 'vue'
+import { computed } from 'vue'
 
-const _props = defineProps({
+const props = defineProps({
   cardData: {
     type: Object,
     default: () => ({
@@ -72,6 +72,7 @@ const _props = defineProps({
     })
   }
 })
+const imageUrl = computed(() => props.cardData.image_url ?? props.cardData.media)
 </script>
 
 <style scoped>
