@@ -194,33 +194,27 @@ func (s *WebhookService) outboundWeComCS(ctx context.Context, req *OutboundReque
 		req.Fail(preSendFailure(req.Channel, CategoryBadRequest, "微信客服账号已关闭自动回复"))
 		return &OutboundResult{}
 	}
-	touser := ""
-	if req.Hub != nil {
-		if req.Hub.Direction == "outbound" {
-			touser = req.Hub.ReceiverID
-		} else {
-			touser = req.Hub.SenderID
-		}
-	}
-	if touser == "" && req.Payload != nil {
-		touser = req.Payload.Sender
-	}
-	if touser == "" {
-		req.Fail(preSendFailure(req.Channel, CategoryBadRequest, "企业微信客服出站缺少 external_userid"))
+	if req.Hub == nil || req.Hub.ID == 0 || req.Hub.ReceiverID == "" || req.Hub.AccountID != req.AccountID || req.Hub.Content != req.Content {
+		req.Fail(preSendFailure(req.Channel, CategoryBadRequest, "微信客服缺少匹配的待发消息"))
 		return &OutboundResult{}
+	}
+	touser := req.Hub.ReceiverID
+	checkWindow := func(latest *model.MessageHub, replies int64) error {
+		if latest == nil || latest.SenderID != touser || latest.SentAt.After(time.Now()) || time.Since(latest.SentAt) >= 48*time.Hour {
+			return preSendFailure(req.Channel, CategoryWindowExpired, "微信客服没有可核实的 48 小时内客户来信")
+		}
+		if replies >= 5 {
+			return preSendFailure(req.Channel, CategoryQuotaExhausted, "微信客服已达 5 条回复上限，需等待客户再次发消息")
+		}
+		return nil
 	}
 	latest, err := s.messageHubRepo.GetLastInboundInScope(ctx, model.ChannelWeComCS, req.AccountID, touser)
-	if err != nil || latest == nil || latest.SenderID != touser || time.Since(latest.SentAt) >= 48*time.Hour {
-		req.Fail(preSendFailure(req.Channel, CategoryWindowExpired, "微信客服没有可核实的 48 小时内客户来信"))
+	if err != nil || latest == nil {
+		req.Fail(checkWindow(nil, 0))
 		return &OutboundResult{}
 	}
-	replies, err := s.messageHubRepo.CountWeComCSRepliesSince(ctx, req.AccountID, touser, latest.SentAt)
-	if err != nil {
+	if err := checkWindow(latest, 0); err != nil {
 		req.Fail(err)
-		return &OutboundResult{}
-	}
-	if replies >= 5 {
-		req.Fail(preSendFailure(req.Channel, CategoryQuotaExhausted, "微信客服已达 5 条回复上限，需等待客户再次发消息"))
 		return &OutboundResult{}
 	}
 	w := s.ensureWeComCS()
@@ -237,6 +231,10 @@ func (s *WebhookService) outboundWeComCS(ctx context.Context, req *OutboundReque
 	}
 	if state != 0 && state != 1 {
 		req.Fail(preSendFailure(req.Channel, CategoryBadRequest, fmt.Sprintf("微信客服会话状态 %d 不允许发送", state)))
+		return &OutboundResult{}
+	}
+	if err := s.messageHubRepo.ReserveWeComCSReply(ctx, req.Hub, checkWindow); err != nil {
+		req.Fail(err)
 		return &OutboundResult{}
 	}
 	msgID, err := client.SendMsg(ctx, token, &wecomcs.SendMsgReq{

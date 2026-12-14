@@ -25,6 +25,7 @@ import (
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tracing"
 
 	"github.com/gorilla/websocket"
 )
@@ -110,9 +111,9 @@ func TestWeComCSAcceptanceSim(t *testing.T) {
 		t.Fatalf("种账号: %v", err)
 	}
 
-	releaseReplyClaimForTest(t, "evt-cs-sim")
 	p, _ := replyFor(model.ChannelWeComCS, "evt-cs-sim", "ext-user-1", "ext-user-1")
 	hub := seedInboundHub(t, dbutil.GetDB(), model.ChannelWeComCS, fmt.Sprint(acc.ID), p.Sender, p.EventID)
+	releaseReplyClaimForTest(t, tracing.BusinessTurnID(hub.TenantID, hub.Platform, hub.AccountID, hub.ConversationID, p.EventID))
 	sentOK, err := svc.sendOutbound(outboundTestContext(), ChannelWeComCS, fmt.Sprint(acc.ID), p, "客服答复", hub, nil)
 	if !sentOK || err != nil {
 		t.Fatalf("sendOutbound = %v, %v", sentOK, err)

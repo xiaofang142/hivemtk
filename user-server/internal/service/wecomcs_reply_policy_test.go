@@ -89,6 +89,7 @@ func TestWeComCSCustomerReplyBatch(t *testing.T) {
 }
 
 func TestWeComCSReplyPolicy(t *testing.T) {
+	quietHoursOffForTest(t)
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	svc.SetSalesEngine(ctx, &SalesEngine{})
@@ -131,10 +132,10 @@ func TestWeComCSReplyPolicy(t *testing.T) {
 	check := func(customer string, allowed bool) {
 		t.Helper()
 		before := sends.Load()
-		var failure error
-		res := svc.outboundWeComCS(ctx, &OutboundRequest{Channel: ChannelWeComCS, AccountID: accountID, Payload: &ParsedPayload{Sender: customer}, Content: "hello", Fail: func(err error) { failure = err }})
-		if res.Sent != allowed || (failure == nil) != allowed || (sends.Load() == before+1) != allowed {
-			t.Errorf("客户 %s 回复结果 %v 错误 %v", customer, res, failure)
+		payload, source := replyFor(model.ChannelWeComCS, "", customer, customer)
+		sent, failure := svc.sendOutbound(ctx, ChannelWeComCS, accountID, payload, "hello", source, nil)
+		if sent != allowed || (failure == nil) != allowed || (sends.Load() == before+1) != allowed {
+			t.Errorf("客户 %s 回复结果 %v 错误 %v", customer, sent, failure)
 		}
 	}
 	if !channelHasAIAgentSwitch(ChannelWeComCS) || svc.shouldTriggerAI(ctx, ChannelWeComCS, accountID) {
@@ -213,6 +214,7 @@ func TestWeComCSRecoveryReplaysExpiredNoticeFromSavedCursor(t *testing.T) {
 }
 
 func TestWeComCSReplyWindowAndQuota(t *testing.T) {
+	quietHoursOffForTest(t)
 	svc := acceptanceDB(t)
 	ctx := outboundTestContext()
 	database := dbutil.GetDB().WithContext(ctx)
@@ -240,10 +242,10 @@ func TestWeComCSReplyWindowAndQuota(t *testing.T) {
 	check := func(allowed bool) {
 		t.Helper()
 		before := sends.Load()
-		var sendErr error
-		result := svc.outboundWeComCS(ctx, &OutboundRequest{Channel: ChannelWeComCS, AccountID: accountID, Payload: &ParsedPayload{Sender: "buyer"}, Content: "答复", Fail: func(err error) { sendErr = err }})
-		if result.Sent != allowed || (sendErr == nil) != allowed || (sends.Load() == before+1) != allowed {
-			t.Errorf("期望允许发送 %t，实际发送 %t，错误 %v", allowed, result.Sent, sendErr)
+		payload, source := replyFor(model.ChannelWeComCS, "", "buyer", "buyer")
+		sent, sendErr := svc.sendOutbound(ctx, ChannelWeComCS, accountID, payload, "答复", source, nil)
+		if sent != allowed || (sendErr == nil) != allowed || (sends.Load() == before+1) != allowed {
+			t.Errorf("期望允许发送 %t，实际发送 %t，错误 %v", allowed, sent, sendErr)
 		}
 	}
 	seedInboundHub(t, database, model.ChannelWeComCS, "other", "buyer", "other-account")

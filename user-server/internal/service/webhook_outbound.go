@@ -942,7 +942,11 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	}
 
 	eventID := payloadEventID(p)
-	if !agent_runtime.ClaimReply(eventID) {
+	claimID := eventID
+	if channel == ChannelWeComCS {
+		claimID = tracing.BusinessTurnID(tenantID, string(channel), accountID, convIDOrEmpty(hubMsg), eventID)
+	}
+	if !agent_runtime.ClaimReply(claimID) {
 		logger.Ctx(ctx).Info().Str("event_id", eventID).Msg("skip duplicate outbound (event already replied)")
 		if replay == nil && !isDelayedReplay(ctx) && s.delayedRepo != nil && hubMsg != nil && OutboundOriginFromContext(ctx) == OutboundOriginAI {
 			turnID := quietHoursSourceTurn(hubMsg)
@@ -966,7 +970,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	ctx, cancel := context.WithTimeout(ctx, utils.MediumTimeout)
 	defer func() {
 		if !sent {
-			agent_runtime.ReleaseReply(eventID)
+			agent_runtime.ReleaseReply(claimID)
 		}
 		cancel()
 	}()
@@ -1408,6 +1412,9 @@ func quietHoursHeld(row *model.MessageHub) bool {
 }
 
 func pendingOutboundCanSend(row *model.MessageHub) bool {
+	if row.Platform == model.ChannelWeComCS && row.Extra[repository.WeComCSReplyReservation] != nil {
+		return false
+	}
 	if row.ClaimedAt != nil || row.PushAttempts != 0 || row.PlatformMsgID != "" || row.RecalledAt != nil || row.Extra["delivery_kind"] == "audit" || strings.HasPrefix(row.PushError, "reconciled_unknown:") {
 		return false
 	}
