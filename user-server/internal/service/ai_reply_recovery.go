@@ -29,6 +29,7 @@ const (
 	aiReplyRecoveryReasonSemaphore      = "reply_semaphore_timeout"
 	aiReplyRecoveryReasonContextCancel  = "context_cancelled"
 	aiReplyRecoveryReasonClaimFailed    = "reply_message_batch_claim_failed"
+	aiReplyRecoveryReasonBatchBusy      = "reply_message_batch_busy"
 
 	aiReplyRecoveryInitialDelay    = time.Minute
 	aiReplyRecoveryVerifyDelay     = 3 * time.Minute
@@ -197,7 +198,10 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if w.sessionHumanLocked(ctx, last) {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
-	outcome := ingress.attemptAITrigger(ctx, aiReplyRecoveryEvent(last))
+	outcome := ingress.attemptAITrigger(ctx, aiReplyRecoveryEvent(last), uuid.NewString())
+	if outcome == aiTriggerBatchBusy {
+		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryRetryBase), aiReplyRecoveryReasonBatchBusy)
+	}
 	if outcome == aiTriggerClaimFailed {
 		return w.finishRetry(ctx, row, now.Add(aiReplyRecoveryBackoff(row.Attempts)), aiReplyRecoveryReasonClaimFailed)
 	}
@@ -294,7 +298,7 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		}
 	}
 	event := &model.MessageEvent{
-		EventID:        uuid.NewString(),
+		EventID:        last.MsgID,
 		Channel:        last.Platform,
 		ConversationID: last.ConversationID,
 		SenderID:       last.SenderID,
