@@ -31,6 +31,8 @@ import (
 	"hivemtk-user/internal/channelbot/wecomcs"
 	"hivemtk-user/internal/model"
 	dbutil "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/edition"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/service"
 
@@ -56,6 +58,9 @@ func newIMPlatformEnv(t *testing.T) *imPlatformEnv {
 		&model.PlatformChannelAccount{},
 		&model.WebhookEvent{},
 		&model.MessageHub{},
+		&model.ReplyMessageScope{},
+		&model.ReplyMessageReceipt{},
+		&model.ReplyMessageBatch{},
 		&model.InboxConversation{},
 		&model.IntegrationAccount{},
 		&model.CustomerSession{},
@@ -274,30 +279,47 @@ func TestWeCombBotFullChain(t *testing.T) {
 	e.waitHub(t, model.ChannelWeCombBot, "wecombot-hi")
 }
 
-// ── 企业微信客服（回调 + 增量拉取） ──────────────────────────────────
-
 func TestWeComCSFullChain(t *testing.T) {
 	e := newIMPlatformEnv(t)
-	acc := &model.WeComCSAccount{AccountName: "wecomcs-sim", CorpID: "corp", Secret: "sec", OpenKfID: "kf1", Token: "cs-t" + "oken", AESKey: base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32)), Status: 1}
-	if err := e.db.Create(acc).Error; err != nil {
+	if err := e.db.Create(&model.WeComCSAccount{TenantID: 7, AccountName: "previous", CorpID: "corp", OpenKfID: "previous"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	identity := seedWebhookIdentifyTenantAccountWithPlatformID(t, e.db, "wecomcs", acc.ID+80, acc.ID, 1, true)
-	base := fmt.Sprintf("/api/webhook/wecomcs/%d?identify_code=%s", acc.ID, identity.IdentifyCode)
+	input := service.WeComCSAccountInput{AccountName: "wecomcs-sim", CorpID: "corp", Secret: "sec", OpenKfID: "kf1", CallbackToken: "cs-sim", EncodingAESKey: base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.g.POST("/api/wecom/cs-accounts", NewWeComCSAccountController(service.NewWeComCSAccountService()).Create)
+	request := httptest.NewRequest(http.MethodPost, "/api/wecom/cs-accounts", bytes.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	ctx := edition.WithContext(tenant.WithTenantID(request.Context(), 7), edition.TypeCustom)
+	response := httptest.NewRecorder()
+	e.g.ServeHTTP(response, request.WithContext(ctx))
+	var created struct {
+		Account service.WeComCSAccountView `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("创建客服账号失败，状态 %d，错误 %v", response.Code, err)
+	}
+	acc := &model.WeComCSAccount{ID: created.Account.ID}
+	base := created.Account.CallbackPath
+	if acc.ID == 0 || created.Account.ChannelAccountID == 0 || acc.ID == created.Account.ChannelAccountID || base == "" {
+		t.Fatal("必须使用不同的客服和渠道账号 ID 及建号返回的回调路径")
+	}
 	signed := func(plain, corp string) (string, []byte) {
 		t.Helper()
-		cipher, err := wecombot.Encrypt(acc.AESKey, corp, []byte(plain))
+		cipher, err := wecombot.Encrypt(input.EncodingAESKey, corp, []byte(plain))
 		if err != nil {
 			t.Fatal(err)
 		}
 		ts, nonce := strconv.FormatInt(time.Now().Unix(), 10), "7"
-		parts := []string{acc.Token, ts, nonce, cipher}
+		parts := []string{input.CallbackToken, ts, nonce, cipher}
 		sort.Strings(parts)
 		sum := sha1.Sum([]byte(strings.Join(parts, "")))
 		path := fmt.Sprintf("%s&msg_signature=%x&timestamp=%s&nonce=%s", base, sum, ts, nonce)
 		return path, []byte(`<xml><Encrypt><![CDATA[` + cipher + `]]></Encrypt></xml>`)
 	}
-	challenge, encrypted := signed("challenge%42", acc.CorpID)
+	challenge, encrypted := signed("challenge%42", input.CorpID)
 	challenge += "&echostr=" + url.QueryEscape(service.ParseWeComCSEnvelope(encrypted).Encrypt)
 	rec := httptest.NewRecorder()
 	e.g.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, challenge, nil))
@@ -305,9 +327,9 @@ func TestWeComCSFullChain(t *testing.T) {
 		t.Errorf("GET 回调握手未返回明文，状态 %d", rec.Code)
 	}
 	event := `<xml><ToUserName>corp</ToUserName><MsgType>event</MsgType><Event>kf_msg_or_event</Event><Token>notice-token</Token><OpenKfId>kf1</OpenKfId></xml>`
-	path, body := signed(event, acc.CorpID)
+	path, body := signed(event, input.CorpID)
 	wrongCorp, wrongBody := signed(event, "other")
-	wrongKf, wrongKfBody := signed(strings.Replace(event, "kf1", "kf2", 1), acc.CorpID)
+	wrongKf, wrongKfBody := signed(strings.Replace(event, "kf1", "kf2", 1), input.CorpID)
 	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/cgi-bin/gettoken":
@@ -339,13 +361,13 @@ func TestWeComCSFullChain(t *testing.T) {
 			t.Fatalf("POST %d %s", got.Code, got.Body.String())
 		}
 	}
-	hub := e.waitHub(t, model.ChannelWeComCS, "wecomcs-hi")
-	if hub.AccountID != fmt.Sprint(acc.ID) || hub.ConversationID != "u1" || hub.IsGroup {
-		t.Fatalf("客服私聊路由错误 %v", hub.ID)
-	}
 	var stored model.WebhookEvent
-	if err := e.db.First(&stored).Error; err != nil || strings.Contains(stored.RawData, "notice-token") {
-		t.Fatalf("回调密文落库错误 %v", err)
+	if err := e.db.First(&stored).Error; err != nil || stored.TenantID != 7 || strings.Contains(stored.RawData, "notice-token") {
+		t.Fatalf("回调密文落库错误，租户 %d，错误 %v", stored.TenantID, err)
+	}
+	hub := e.waitHub(t, model.ChannelWeComCS, "wecomcs-hi")
+	if hub.TenantID != 7 || hub.AccountID != fmt.Sprint(acc.ID) || hub.ConversationID != "u1" || hub.IsGroup {
+		t.Fatalf("客服私聊路由错误 %v", hub.ID)
 	}
 	waitWebhookEventProcessed(t, e.db, stored.EventID)
 	if err := e.db.First(acc, acc.ID).Error; err != nil || acc.SyncCursor != "c2" || acc.CursorUpdated == nil {

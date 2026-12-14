@@ -562,7 +562,7 @@ func (s *InboxIngressService) NormalizeEvent(ctx context.Context, event *model.M
 			event.ConversationID = event.Channel + ":" + accountID
 		}
 	}
-	if event.MsgType == "" || event.MsgType == model.MsgTypeText {
+	if event.Channel != model.ChannelWeComCS && (event.MsgType == "" || event.MsgType == model.MsgTypeText) {
 		if normalized := PlaceholderMsgType(event.Content); normalized != "" {
 			event.MsgType = normalized
 			if event.Extra == nil {

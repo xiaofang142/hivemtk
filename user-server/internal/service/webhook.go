@@ -713,7 +713,12 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, RateLimit: true, Reason: "rate limited"}, nil
 	}
 
+	requestTenantID := tenant.WriteTenantID(ctx)
+	if requestTenantID == 0 {
+		return &ReceiveResult{Accepted: false, Reason: "missing webhook tenant"}, nil
+	}
 	evt := &model.WebhookEvent{
+		TenantID:  requestTenantID,
 		Platform:  string(req.Channel),
 		EventID:   payload.EventID,
 		EventType: payload.EventType,
@@ -738,10 +743,6 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		return &ReceiveResult{Accepted: false, Reason: "persist error: " + err.Error()}, nil
 	}
 
-	jobTenantID := evt.TenantID
-	if jobTenantID == 0 {
-		jobTenantID = tenant.WriteTenantID(ctx)
-	}
 	job := &webhookJob{
 		event:    evt,
 		raw:      req.Body,
@@ -750,7 +751,7 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 		channel:  req.Channel,
 		account:  req.AccountID,
 		payload:  payload,
-		tenantID: jobTenantID,
+		tenantID: requestTenantID,
 	}
 
 	if s.queue == nil {
