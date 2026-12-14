@@ -140,4 +140,20 @@ describe('客户 360 服务端搜索分页和切换', () => {
     expect(wrapper.find('.customer-header').exists()).toBe(false)
     expect(wrapper.text()).toContain('请从左侧选择客户')
   })
+  it('按消息发送者和原始渠道展示沟通记录', async () => {
+    api.messages.mockResolvedValueOnce({ message_history: [
+      { sender_type: 'customer', platform: 'qq', content: '客户发言' },
+      { sender_type: 'agent', platform: 'qq', content: '客服回复' }
+    ] })
+    await page()
+    await wrapper.vm.selectCustomer({ id: '1' })
+    wrapper.vm.activeTab = 'communications'
+    await settle(wrapper)
+    const items = wrapper.findAll('.el-timeline-item')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('QQ - 客户')
+    expect(items[0].text()).toContain('客户发言')
+    expect(items[1].text()).toContain('QQ - 我方')
+    expect(items[1].text()).toContain('客服回复')
+  })
 })
