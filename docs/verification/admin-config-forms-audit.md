@@ -37,6 +37,18 @@
 - 本机默认 lint 工具由 Go 1.27.4 构建。通过独立 `GOBIN` 和 `make lint-install-force` 对齐 Go 1.27.5 与 golangci-lint 2.14.0。将触发 ST1005 的 Telegram 错误提示与前端中文提示对齐后，`make lint` 返回 `0 issues`，`make vet` 退出码 0。重新执行系统用户输入、Telegram 和路由持久化 4 个用例，全部通过。
 - 合并后通过预算包装器执行 `GOMAXPROCS=2 go build -p 1 -trimpath ./...`，退出码 0。第三方 `go-m1cpu` v0.1.6 在 macOS 编译时产生两条 clang 数组常量折叠警告，均在依赖源文件中。
 
+## 生产发布与只读回归
+
+- API 链 A 于 `2026-12-14T15:38:57+08:00` 发布 revision `d27c08208983e7ad47857da755d1d079a6626162`。部署状态中的构建 revision 与提交一致，`vcs.modified=false`；线上二进制 SHA-256 为 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`，发布前回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-150411`。容器内和公网健康检查均通过，`https://workapi.xapptool.cn/api/health` 返回 HTTP 200、`status=ok`。
+- SPA 链 D 使用同一提交构建，公网版本接口 `https://work.xapptool.cn/version.json` 返回 HTTP 200，`buildId=d27c08208-1797231631380`，构建时间为 `2026-12-14T07:00:37.541Z`。部署前快照为 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-153948.tgz`，SHA-256 为 `8ef4fab8643bd2cfcc3d8d268c76628bd1631aac25e61b3d98f2a11362319a8f`；远端发布文件与本地构建产物核对一致，主页、`version.json`、`sw.js` 和入口脚本均可通过公网 HTTP 200 访问。
+- 生产管理端以同一登录态完成五类表单的只读点验：渠道账号验证负责人列表、默认阈值、客户画像新消息触发和历史负责人保留；系统用户验证创建与重置密码的 8–64 位规则及字段；自动回复验证 token、temperature、RAG、连续回复上限和历史模型回显；线索发现验证判定配置、启用开关、人格与模型字段；客户画像验证画像池、判定配置、人格、模型和状态字段。所有弹窗均通过“取消”关闭，未提交生产写入。
+- 生产线索发现编辑表单回显 `deepseek-v4.1-flash-1017（历史值）`，自动回复编辑表单回显 `Qwen2.5-3B-Instruct（历史值）`；两者下拉展开后仅保留对应历史值，未把它们当作当前可选模型。
+
+## 生产模型目录限制
+
+- 生产模型管理页显示“暂无模型数据，请新增模型或检查后端接口”。本轮刷新后的同源访问日志记录 `GET /api/llm/models` 在 `15:46:41`、`15:48:36`、`15:50:07`、`15:50:36` 均为 HTTP 200、响应 20 字节；20 字节与空列表响应 `{"code":0,"data":[]}` 一致。
+- 线索发现和客户画像新建表单的模型选择器均显示“无数据”；自动回复新建表单同样没有可选模型。由于生产模型目录为空，本轮不能验证选择启用模型后的保存与运行时调用，也未为补齐目录而修改生产配置。该项是生产环境数据状态限制，不是本次表单代码发布失败。
+
 ## 覆盖边界
 
 本机执行 `python3 scripts/api_verify_full.py api` 时，缺少 `HIVEMTK_DB_PASSWORD` 和 `HIVEMTK_ADMIN_PASS`，脚本在任何 HTTP 或 SQL 操作前以状态 3 退出。本地 8204 端口也没有运行验收服务。按[隔离 API 验收说明](../operations/API_CRM_ACCEPTANCE.md)注入专用测试账号和测试库配置、确认本地 API 连接同一 8217 测试库后可复验。该脚本未计入通过项。

@@ -4,6 +4,14 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-14 · 管理端配置表单审计发布（链 A + 链 D）
+
+- **链 A（user-server）**：代码 `d27c08208983e7ad47857da755d1d079a6626162`，发布时间 `2026-12-14T15:38:57+08:00`，构建 `vcs.modified=false`；线上二进制 SHA-256 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`，镜像 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580`，容器启动 `2026-12-14T07:38:41.921394959Z`。发布前回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-150411`；message_hub schema SHA-256 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 未变。
+- **链 A 验证**：完整 `make test-go`、vet、Linux 构建和双端 SHA-256 校验通过；容器内健康检查通过，公网 `https://workapi.xapptool.cn/api/health` 返回 HTTP 200、`{"code":0,"message":"ok","data":{"status":"ok"}}`。本轮部署脚本仅执行健康检查，默认口令探针未判定，不计为通过项。
+- **链 D（user-web SPA）**：构建标识 `d27c08208-1797231631380`，构建时间 `2026-12-14T07:00:37.541Z`；部署前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-153948.tgz`，SHA-256 `8ef4fab8643bd2cfcc3d8d268c76628bd1631aac25e61b3d98f2a11362319a8f`。远端发布文件与本地 dist 核对一致，公网版本接口 HTTP 200；受保护的 `.user.ini` 未修改。
+- **生产只读回归**：五类配置表单均完成加载、字段和历史值回显点验，所有弹窗均取消关闭，未写入生产。渠道账号、系统用户、自动回复、线索发现和客户画像的具体证据记录于 `docs/verification/admin-config-forms-audit.md`。自动回复历史模型为 `Qwen2.5-3B-Instruct`，线索发现历史模型为 `deepseek-v4.1-flash-1017`，均按历史值显示。
+- **环境限制**：模型管理页及 `GET /api/llm/models` 当前为空目录；同源 nginx 日志中 `15:46:41`、`15:48:36`、`15:50:07`、`15:50:36` 的请求均为 HTTP 200、20 字节空列表响应。三个相关表单的模型选择器因此无可选项；本轮未修改生产模型配置，启用模型后的选择与保存链路留待目录恢复后复验。
+
 ## 2026-12-05 · MSG-01 收件箱尾主键修复与批准集合回填验收
 
 - API 发布时间：`2026-12-05T19:59:24+08:00`；源码与构建 revision：`9d52b91cd59fdf627010098176bd50e271492ac8`，`vcs.modified=false`。从干净且已推送的实际 master 正常执行未改动的 `bash deploy/deploy-api.sh`，完整 vet、真实 PostgreSQL 全量 `make test-go`、Linux 构建与 VCS 门禁通过，未跳过测试；捕获日志为166个通过包、无失败行，源码执行前后一致。
