@@ -48,7 +48,10 @@
           />
         </el-form-item>
         <el-form-item label="来源渠道">
-          <ChannelSelect v-model="form.source_channel" />
+          <ChannelSelect
+            v-model="form.source_channel"
+            @change="form.source_account_id = ''"
+          />
         </el-form-item>
         <el-form-item label="来源账号">
           <ChannelAccountSelect
@@ -172,7 +175,7 @@ async function submit() {
       identifiers: parseJson(form.identifiers, {}),
       user_info: parseJson(form.user_info, {}),
       source_channel: form.source_channel,
-      source_account_id: form.source_account_id,
+      source_account_id: String(form.source_account_id ?? ''),
       role: form.role,
       source_hit_ids: split(form.source_hit_ids),
       summary: form.summary
