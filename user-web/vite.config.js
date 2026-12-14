@@ -47,6 +47,7 @@ const BUILD_ID = generateBuildId()
 // 发现 buildId 变化 → unregister SW → 清 cache → reload
 const versionJsonPlugin = {
   name: 'generate-version-json',
+  apply: 'build',
   closeBundle() {
     try {
       mkdirSync('dist', { recursive: true })
