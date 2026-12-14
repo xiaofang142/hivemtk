@@ -34,6 +34,19 @@ func (m *CustomerProfileTasksMigration) Up(ctx context.Context) error {
 		return fmt.Errorf("customer profile tasks migration: db is nil")
 	}
 	database := m.db.WithContext(tenant.WithSystemScope(ctx))
+	var usesAgentEnum bool
+	if err := database.Raw(`SELECT EXISTS (
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'ai_agents' AND column_name = 'agent_type'
+		AND udt_schema = 'public' AND udt_name = 'agent_type_enum'
+	)`).Scan(&usesAgentEnum).Error; err != nil {
+		return fmt.Errorf("inspect ai_agents.agent_type: %w", err)
+	}
+	if usesAgentEnum {
+		if err := database.Exec(`ALTER TYPE public.agent_type_enum ADD VALUE IF NOT EXISTS 'customer_profile'`).Error; err != nil {
+			return fmt.Errorf("add customer_profile to agent_type_enum: %w", err)
+		}
+	}
 	if err := database.AutoMigrate(&model.CustomerProfileTask{}); err != nil {
 		return fmt.Errorf("migrate customer_profile_tasks: %w", err)
 	}

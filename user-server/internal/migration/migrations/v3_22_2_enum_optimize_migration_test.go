@@ -10,29 +10,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// v3.22.2（ENUM 化）回归：枚举词表必须覆盖代码常量，且存量行里的新值不能把
-// `ALTER COLUMN ... USING col::text::enum` 打成 22P02（那会让整条迁移链中止）。
-//
-// 判据：
-//
-//	① 复刻存量库形态：v3.22.2 原版词表（3 / 12 值）的 ENUM 已存在，表里已有
-//	   lead_mining / qq / wecomcs / onebot / slack / wecombot / custom 行；
-//	② Up 不报错（修复前 22P02：invalid input value for enum），行值原样保留；
-//	③ 枚举域补齐这 7 个模型常量（agent_type_enum / channel_type_enum）；
-//	④ 幂等重入不重复 ADD VALUE。
-//
-// 测试库是持久实例：先 DROP TABLE + DROP TYPE 取得确定起点（同包无用例
-// t.Parallel），结束时恢复 AutoMigrate 默认形态，不把 ENUM 列留给后续用例。
-func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
-	if testing.Short() {
-		t.Skip("需要测试库")
-	}
+func prepareAgentEnumMigrationDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	database := testutil.NewTestDB(t)
 	if database == nil {
 		t.Fatal("测试库不可达：枚举域覆盖无法判定（不 Skip，跳过等于没锁）")
 	}
-	ctx := context.Background()
-
 	reset := func() {
 		t.Helper()
 		for _, tbl := range []string{"ai_agents", "channel_agent_bindings"} {
@@ -50,11 +33,18 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 	t.Cleanup(func() {
 		reset()
 		if err := database.AutoMigrate(&model.AIAgent{}, &model.ChannelAgentBinding{}); err != nil {
-			t.Logf("恢复 ai_agents / channel_agent_bindings 默认形态失败: %v", err)
+			t.Errorf("恢复 ai_agents / channel_agent_bindings 默认形态失败: %v", err)
 		}
 	})
+	return database
+}
 
-	// ① 存量形态：v3.22.2 原版词表 + 数据行先于迁移存在。
+func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
+	if testing.Short() {
+		t.Skip("需要测试库")
+	}
+	database := prepareAgentEnumMigrationDB(t)
+	ctx := context.Background()
 	frozen := []string{
 		`CREATE TYPE agent_type_enum AS ENUM ('sales', 'customer_service', 'hybrid')`,
 		`CREATE TYPE channel_type_enum AS ENUM ('telegram', 'wecom', 'feishu', 'whatsapp',
@@ -62,7 +52,7 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 		`CREATE TABLE ai_agents (id BIGSERIAL PRIMARY KEY,
 			agent_type VARCHAR(32) DEFAULT 'sales', agent_mode VARCHAR(16) DEFAULT 'passive')`,
 		`CREATE TABLE channel_agent_bindings (id BIGSERIAL PRIMARY KEY, channel_type VARCHAR(32))`,
-		`INSERT INTO ai_agents (agent_type) VALUES ('lead_mining')`,
+		`INSERT INTO ai_agents (agent_type) VALUES ('lead_mining'), ('customer_profile')`,
 		`INSERT INTO channel_agent_bindings (channel_type) VALUES ('qq'), ('wecomcs'),
 			('onebot'), ('slack'), ('wecombot'), ('custom')`,
 	}
@@ -72,18 +62,17 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 		}
 	}
 
-	// ② Up 必须把新 label 补进枚举后再转换列。
 	m := NewEnumOptimizeMigration(database)
 	if err := m.Up(ctx); err != nil {
 		t.Fatalf("② Up 失败（存量新值应被补进枚举而非 22P02）: %v", err)
 	}
 
-	// ③ 行值原样保留 + 模型常量全部在枚举域内。
 	wantAgent := []string{
 		string(model.AgentTypeSales),
 		string(model.AgentTypeCustomerService),
 		string(model.AgentTypeHybrid),
 		string(model.AgentTypeLeadMining),
+		string(model.AgentTypeCustomerProfile),
 	}
 	wantChannel := []string{
 		string(model.ChannelTypeTelegram), string(model.ChannelTypeWeCom),
@@ -99,12 +88,12 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 	assertEnumCovers(t, database, "agent_type_enum", wantAgent)
 	assertEnumCovers(t, database, "channel_type_enum", wantChannel)
 
-	var gotAgent string
-	if err := database.Raw(`SELECT agent_type::text FROM ai_agents LIMIT 1`).Scan(&gotAgent).Error; err != nil {
+	var gotAgents []string
+	if err := database.Raw(`SELECT agent_type::text FROM ai_agents ORDER BY id`).Scan(&gotAgents).Error; err != nil {
 		t.Fatalf("② 读回 agent_type 失败: %v", err)
 	}
-	if gotAgent != string(model.AgentTypeLeadMining) {
-		t.Fatalf("② agent_type 应保留 lead_mining，got %q", gotAgent)
+	if len(gotAgents) != 2 || gotAgents[0] != string(model.AgentTypeLeadMining) || gotAgents[1] != string(model.AgentTypeCustomerProfile) {
+		t.Fatalf("应保留线索发现及客户画像类型，got %q", gotAgents)
 	}
 	var gotChannels []string
 	if err := database.Raw(
@@ -118,7 +107,6 @@ func TestEnumOptimizeMigration_UpCoversModelEnumValues(t *testing.T) {
 		}
 	}
 
-	// ④ 幂等重入：label 数量不变、不重复。
 	before := enumLabelCount(t, database, "agent_type_enum") + enumLabelCount(t, database, "channel_type_enum")
 	if err := m.Up(ctx); err != nil {
 		t.Fatalf("④ 二次 Up 应幂等: %v", err)

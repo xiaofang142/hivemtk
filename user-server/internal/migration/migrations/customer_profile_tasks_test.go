@@ -11,6 +11,46 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 )
 
+func TestCustomerProfileTasksMigrationUpgradesOnlyBoundAgentEnum(t *testing.T) {
+	database := prepareAgentEnumMigrationDB(t)
+	ctx := tenant.WithSystemScope(context.Background())
+	database = database.WithContext(ctx)
+	for _, statement := range []string{
+		`CREATE TYPE agent_type_enum AS ENUM ('sales', 'customer_service', 'hybrid', 'lead_mining')`,
+		`CREATE TABLE ai_agents (agent_type varchar(32))`,
+		`INSERT INTO ai_agents VALUES ('lead_mining')`,
+	} {
+		if err := database.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := NewCustomerProfileTasksMigration(database)
+	if err := entry.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if count := enumLabelCount(t, database, "agent_type_enum"); count != 4 {
+		t.Fatalf("未使用的枚举不应被修改，实际 %d 个值", count)
+	}
+	if err := database.Exec(`ALTER TABLE ai_agents ALTER COLUMN agent_type TYPE agent_type_enum USING agent_type::agent_type_enum`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := entry.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.Exec(`INSERT INTO ai_agents VALUES (?)`, string(model.AgentTypeCustomerProfile)).Error; err != nil {
+		t.Fatal(err)
+	}
+	var agentTypes []string
+	if err := database.Raw(`SELECT agent_type::text FROM ai_agents ORDER BY agent_type::text`).Scan(&agentTypes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(agentTypes) != 2 || agentTypes[0] != "customer_profile" || agentTypes[1] != "lead_mining" {
+		t.Fatalf("升级后智能体类型有误 %v", agentTypes)
+	}
+}
+
 func TestCustomerProfileTasksMigration(t *testing.T) {
 	database := testutil.NewTestDB(t)
 	ctx := tenant.WithSystemScope(context.Background())

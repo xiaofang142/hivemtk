@@ -45,8 +45,8 @@ func (m *TelegramGroupGateMigration) Up(ctx context.Context) error {
 		welcome_msg TEXT DEFAULT '',
 		verify_msg TEXT DEFAULT '',
 		ai_agent_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 		CONSTRAINT uk_tg_gate_account_chat UNIQUE (account_id, chat_id)
 	)`).Error; err != nil {
 		return err
@@ -61,11 +61,11 @@ func (m *TelegramGroupGateMigration) Up(ctx context.Context) error {
 		join_status VARCHAR(32) NOT NULL DEFAULT 'pending',
 		join_mode VARCHAR(32) DEFAULT '',
 		authorized BOOLEAN NOT NULL DEFAULT FALSE,
-		authorized_at TIMESTAMP,
+		authorized_at TIMESTAMPTZ,
 		verify_token VARCHAR(64) DEFAULT '',
-		expires_at TIMESTAMP,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		expires_at TIMESTAMPTZ,
+		created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 		CONSTRAINT uk_tg_gate_member UNIQUE (account_id, chat_id, user_id)
 	)`).Error; err != nil {
 		return err
