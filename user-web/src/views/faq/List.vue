@@ -874,14 +874,9 @@ const runTest = async (sessionId = testSession.value) => {
 }
 
 onMounted(() => {
-  loadAgentOptions()
+  const entry = route.redirectedFrom
+  testDialogVisible.value = entry?.path === route.path && entry.query.match === '1'
   refreshPage()
-  if (route.query.match === '1') {
-    testDialogVisible.value = true
-    const query = { ...route.query }
-    delete query.match
-    router.replace({ path: route.path, query, hash: route.hash })
-  }
 })
 </script>
 
