@@ -9,6 +9,7 @@
       </div>
       <el-button
         type="primary"
+        :disabled="busy"
         @click="openCreate"
       >
         <el-icon><Plus /></el-icon>
@@ -26,12 +27,6 @@
               clearable
               style="width: 180px"
             >
-              <!-- categories 的后端契约是 []string（service/quick_reply.go: GetCategories 返回
-                   []string，实测 /api/quick-replies/categories 返回 ["R2-闭环测试话术", ...]），
-                   这里原先却按对象取 c.code / c.name，两个字段在字符串上都是 undefined，
-                   于是每个选项的 label 与 value 全是 undefined：Vue 每次渲染报
-                   "Invalid prop: type check failed for prop value ... got Undefined"，
-                   且该筛选下拉实际渲染成空白、无法选中任何分类。 -->
               <el-option
                 v-for="c in categories"
                 :key="c"
@@ -49,49 +44,60 @@
         </div>
       </template>
 
+      <el-alert
+        v-if="loadFailed"
+        type="error"
+        :title="$t('加载快捷回复失败')"
+        :closable="false"
+      >
+        <el-button @click="load">
+          {{ $t('重试') }}
+        </el-button>
+      </el-alert>
       <el-table
+        v-else
         v-loading="loading"
         :data="filtered"
         stripe
       >
         <el-table-column
           prop="title"
-          label="标题"
+          :label="$t('serviceTools.replyTitle')"
           min-width="160"
         />
         <el-table-column
           prop="category"
-          label="分类"
+          :label="$t('分类')"
           width="120"
         >
           <template #default="{ row }">
             <el-tag size="small">
-              {{ row.category || '未分类' }}
+              {{ row.category || $t('serviceTools.uncategorized') }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
           prop="content"
-          label="内容"
+          :label="$t('内容')"
           min-width="280"
           show-overflow-tooltip
         />
         <el-table-column
-          label="适用渠道"
+          :label="$t('serviceTools.channel')"
           width="120"
         >
           <template #default="{ row }">
-            {{ catalog.channelLabel(row.channel) || '通用' }}
+            {{ catalog.channelLabel(row.channel) || $t('serviceTools.allChannels') }}
           </template>
         </el-table-column>
         <el-table-column
           prop="sort_order"
-          label="排序"
+          :label="$t('serviceTools.order')"
           width="80"
           align="center"
         />
         <el-table-column
-          label="操作"
+          :label="$t('操作')"
           width="180"
           fixed="right"
         >
@@ -99,16 +105,18 @@
             <el-button
               link
               type="primary"
+              :disabled="busy"
               @click="openEdit(row)"
             >
-              编辑
+              {{ $t('编辑') }}
             </el-button>
             <el-button
               link
               type="danger"
-              @click="handleDelete(row)"
+              :disabled="busy"
+              @click="confirmRemoval(row.id, row.title)"
             >
-              删除
+              {{ $t('删除') }}
             </el-button>
           </template>
         </el-table-column>
@@ -117,27 +125,34 @@
 
     <el-dialog
       v-model="dialogVisible"
-      :title="isEdit ? '编辑快捷回复' : '新增快捷回复'"
+      :title="isEdit ? $t('serviceTools.editReply') : $t('新增快捷回复')"
+      :show-close="!saving"
+      :close-on-click-modal="!saving"
+      :close-on-press-escape="!saving"
       width="560px"
     >
       <el-form
         :model="form"
+        :disabled="saving"
         label-width="100px"
       >
         <el-form-item
-          label="标题"
+          :label="$t('serviceTools.replyTitle')"
           required
         >
           <el-input v-model="form.title" />
         </el-form-item>
-        <el-form-item label="分类">
+        <el-form-item
+          :label="$t('分类')"
+          required
+        >
           <el-input
             v-model="form.category"
-            placeholder="如：问候/报价/跟进"
+            :placeholder="$t('serviceTools.categoryExample')"
           />
         </el-form-item>
         <el-form-item
-          label="内容"
+          :label="$t('内容')"
           required
         >
           <el-input
@@ -146,30 +161,31 @@
             :rows="5"
           />
         </el-form-item>
-        <el-form-item label="适用渠道">
+        <el-form-item :label="$t('serviceTools.channel')">
           <ChannelSelect
             v-model="form.channel"
-            placeholder="不选表示通用"
+            :disabled="saving"
+            :placeholder="$t('serviceTools.channelHint')"
             style="width: 100%"
           />
         </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number
-            v-model="form.sort"
-            :min="0"
-            :max="999"
-          />
+        <el-form-item :label="$t('serviceTools.order')">
+          <el-input-number v-model="form.sort_order" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
-          取消
+        <el-button
+          :disabled="saving"
+          @click="dialogVisible = false"
+        >
+          {{ $t('取消') }}
         </el-button>
         <el-button
           type="primary"
+          :loading="saving"
           @click="submit"
         >
-          保存
+          {{ $t('保存') }}
         </el-button>
       </template>
     </el-dialog>
@@ -180,26 +196,29 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import {
   getQuickReplies,
-  getQuickReplyCategories,
   createQuickReply,
   updateQuickReply,
   deleteQuickReply
 } from '@/api/customerService.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useServiceDirectory } from './useServiceDirectory'
 
 const catalog = useChannelCatalogStore()
-const loading = ref(false)
 const search = ref('')
-const filterCategory = ref('')
-const replies = ref([])
-const categories = ref([])
-
-const dialogVisible = ref(false)
+const { t } = i18n.global
+const {
+  rows: replies, groups: categories, groupFilter: filterCategory,
+  loading, loadFailed, busy, saving, dialogVisible, load, save, confirmRemoval
+} = useServiceDirectory({
+  list: getQuickReplies, create: createQuickReply, update: updateQuickReply, remove: deleteQuickReply,
+  groupField: 'category',
+  fieldLimits: () => ({ title: [t('serviceTools.replyTitle'), 100], category: [t('分类'), 50], channel: [t('serviceTools.channel'), 20] })
+})
 const isEdit = ref(false)
 const form = reactive({
   id: null,
@@ -207,7 +226,7 @@ const form = reactive({
   category: '',
   content: '',
   channel: '',
-  sort: 0
+  sort_order: 0
 })
 
 const filtered = computed(() => {
@@ -222,78 +241,38 @@ const filtered = computed(() => {
   return list
 })
 
-const load = async () => {
-  loading.value = true
-  try {
-    const [rRes, cRes] = await Promise.all([
-      getQuickReplies(),
-      getQuickReplyCategories().catch(() => ({ data: [] }))
-    ])
-    replies.value = Array.isArray(rRes) ? rRes : (rRes?.list || [])
-    const cData = Array.isArray(cRes) ? cRes : (cRes?.list || [])
-    categories.value = cData
-  } catch  {
-    ElMessage.error(i18n.global.t('加载快捷回复失败'))
-    replies.value = []
-  } finally {
-    loading.value = false
-  }
-}
-
 const openCreate = () => {
   isEdit.value = false
-  Object.assign(form, { id: null, title: '', category: '', content: '', channel: '', sort: 0 })
+  Object.assign(form, { id: null, title: '', category: '', content: '', channel: '', sort_order: 0 })
   dialogVisible.value = true
 }
 
 const openEdit = (row) => {
   isEdit.value = true
-  Object.assign(form, { ...row })
+  const { id, title, category, content, channel, sort_order } = row
+  Object.assign(form, { id, title, category, content, channel, sort_order })
   dialogVisible.value = true
 }
 
-const submit = async () => {
-  if (!form.title || !form.content) {
+const submit = () => {
+  if (!form.title?.trim() || !form.content?.trim()) {
     ElMessage.warning(i18n.global.t('请填写标题和内容'))
     return
   }
-  const payload = {
-    title: form.title,
-    category: form.category,
+  if (!form.category?.trim()) {
+    ElMessage.warning(i18n.global.t('请输入分类名称'))
+    return
+  }
+  return save(form.id, {
+    title: form.title.trim(),
+    category: form.category.trim(),
     content: form.content,
-    channel: form.channel,
-    sort_order: form.sort
-  }
-  try {
-    if (isEdit.value) {
-      await updateQuickReply(form.id, payload)
-      ElMessage.success(i18n.global.t('已更新'))
-    } else {
-      await createQuickReply(payload)
-      ElMessage.success(i18n.global.t('已创建'))
-    }
-    dialogVisible.value = false
-    await load()
-  } catch (e) {
-    ElMessage.error(e?.message || '操作失败')
-  }
+    channel: form.channel || '',
+    sort_order: form.sort_order
+  })
 }
 
-const handleDelete = async (row) => {
-  try {
-    await ElMessageBox.confirm(`确定删除 "${row.title}"？`, '确认', { type: 'warning' })
-    await deleteQuickReply(row.id)
-    ElMessage.success(i18n.global.t('删除成功'))
-    await load()
-  } catch (e) {
-    if (e !== 'cancel' && e !== 'close') ElMessage.error(i18n.global.t('删除失败'))
-  }
-}
-
-onMounted(() => {
-  catalog.ensure()
-  load()
-})
+onMounted(() => catalog.ensure())
 </script>
 
 <style scoped lang="scss">
