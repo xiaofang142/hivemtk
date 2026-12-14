@@ -11,6 +11,8 @@ import (
 	"hivemtk-user/internal/pkg/testutil"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 func TestBridgeObservation_ResultExitIsExplicit(t *testing.T) {
@@ -73,6 +75,22 @@ func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	useLegacyBridgeFixture(t)
 	ctx = localBridgeSubmitContextCustomEdition(t, ctx, hub.Platform, hub.AccountID, "text")
 	releaseReplyClaimForTest(t, eventID)
+	var insertedID uint
+	var insertedAt time.Time
+	creates := ws.eventRepo.GetDB().Callback().Create()
+	const observeInsert = "bridge_observation:outbound_insert"
+	if err := creates.After("gorm:create").Register(observeInsert, func(tx *gorm.DB) {
+		row, ok := tx.Statement.Dest.(*model.MessageHub)
+		if !ok || tx.Error != nil || tx.RowsAffected != 1 || row.Direction != "outbound" ||
+			row.AccountID != accountID || row.ConversationID != hub.ConversationID || row.Status != "pending" {
+			return
+		}
+		insertedID = row.ID
+		insertedAt = time.Now()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { creates.Remove(observeInsert) })
 	sent, err := ws.sendOutbound(ctx, ChannelDouyin, hub.AccountID,
 		&ParsedPayload{EventID: eventID, ChatID: hub.ConversationID, Sender: hub.SenderID}, "合成完整答案", hub, nil)
 	if !sent || err != nil {
@@ -86,9 +104,12 @@ func TestBridgeObservation_EnqueueStartsAfterPersistence(t *testing.T) {
 	if err := database.Where("node = ? AND msg_id = ?", tracing.NodeOutboundEnqueue, out.MsgID).First(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	if node.StartedAt == nil || node.StartedAt.Before(out.CreatedAt) || !node.DurationMeasured ||
+	if insertedID != out.ID || insertedAt.IsZero() || out.CreatedAt.IsZero() {
+		t.Fatalf("未观察到目标出站行写入 inserted=%d persisted=%d created=%v", insertedID, out.ID, out.CreatedAt)
+	}
+	if node.StartedAt == nil || node.StartedAt.UnixMicro() < insertedAt.UnixMicro() || !node.DurationMeasured ||
 		node.CompletedAt == nil || node.CompletedAt.Before(*node.StartedAt) {
-		t.Fatalf("出站入队计时异常 created=%v started=%v completed=%v measured=%t", out.CreatedAt, node.StartedAt, node.CompletedAt, node.DurationMeasured)
+		t.Fatalf("出站入队计时异常 inserted=%v started=%v completed=%v measured=%t", insertedAt, node.StartedAt, node.CompletedAt, node.DurationMeasured)
 	}
 	if node.TurnID != turnID || node.AnswerAttempt != 1 || out.Extra["turn_id"] != turnID {
 		t.Fatal("同轮身份必须进入trace和出站关联载荷")
