@@ -58,7 +58,12 @@
         </el-form-item>
       </el-form>
 
-      
+      <el-text
+        v-if="leads.some(lead => !hasPhone(lead))"
+        type="warning"
+      >
+        {{ selectionText('missingPhone') }}
+      </el-text>
       <el-table 
         v-loading="loading" 
         :data="leads" 
@@ -67,6 +72,7 @@
       >
         <el-table-column
           type="selection"
+          :selectable="hasPhone"
           width="55"
         />
         <el-table-column
@@ -200,6 +206,7 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
 import * as clueApi from '@/api/clue'
 import { useRouter } from 'vue-router'
@@ -207,6 +214,20 @@ import { useUserStore } from '@/stores/user'
 import { discardLeadSelection, getLeadPhone, stageLeadSelection } from '@/utils/bulkLeadSelection'
 import { LEAD_STATUS_OPTIONS_SIMPLE, getLeadStatusLabel as _getLeadStatusLabel, getLeadStatusTagType as _getLeadStatusTagType } from '@/constants/leadStatus'
 
+const { t: selectionText } = useI18n({
+  useScope: 'local',
+  messages: {
+    zh: { missingPhone: () => '无可用手机号的线索无法选择。' },
+    en: { missingPhone: () => 'Leads without a valid phone number cannot be selected.' },
+    ja: { missingPhone: () => '有効な電話番号のないリードは選択できません。' },
+    ar: { missingPhone: () => 'لا يمكن تحديد العملاء المحتملين الذين ليس لديهم رقم هاتف صالح.' },
+    es: { missingPhone: () => 'No se pueden seleccionar contactos sin un teléfono válido.' },
+    fr: { missingPhone: () => 'Les prospects sans numéro de téléphone valide ne peuvent pas être sélectionnés.' },
+    de: { missingPhone: () => 'Leads ohne gültige Telefonnummer können nicht ausgewählt werden.' },
+    ru: { missingPhone: () => 'Нельзя выбрать лиды без действительного номера телефона.' },
+    pt: { missingPhone: () => 'Não é possível selecionar leads sem um número de telefone válido.' },
+  },
+})
 const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
@@ -270,11 +291,17 @@ const resetFilters = () => {
   fetchLeads()
 }
 
+const hasPhone = lead => Boolean(lead.phone?.trim())
+
 const handleSelectionChange = (selection) => {
-  selectedLeads.value = selection
+  selectedLeads.value = selection.every(hasPhone) ? selection : []
 }
 
 const proceedToMessaging = async () => {
+  if (!selectedLeads.value.every(hasPhone)) {
+    ElMessage.warning(selectionText('missingPhone'))
+    return
+  }
   const token = stageLeadSelection(selectedLeads.value.map(lead => lead.id), userStore.userInfo)
   if (!token) {
     ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))

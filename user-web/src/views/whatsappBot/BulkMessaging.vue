@@ -28,7 +28,6 @@
                     v-model="sendForm.templateId" 
                     placeholder="请选择消息模板"
                     style="width: 100%"
-                    @change="onTemplateChange"
                   >
                     <el-option
                       v-for="template in templates"
@@ -65,13 +64,15 @@
               prop="leadIds"
             >
               <el-transfer
-                v-model="sendForm.leadIds"
+                :model-value="sendForm.leadIds"
+                :validate-event="false"
                 filterable
                 filter-placeholder="请输入线索姓名或电话"
                 :data="transferData"
                 :titles="['所有线索', '已选择']"
                 :button-texts="['移除', '添加']"
                 style="width: 100%"
+                @update:model-value="selectRecipients"
               />
             </el-form-item>
 
@@ -138,9 +139,9 @@
           <div style="margin-bottom: 20px;">
             <el-button
               type="primary"
-              @click="showTemplateDialog = true"
+              @click="openTemplateDialog()"
             >
-              新建模板
+              {{ bulkText('create') }}
             </el-button>
           </div>
 
@@ -191,7 +192,7 @@
               <template #default="{ row }">
                 <el-button
                   size="small"
-                  @click="editTemplate(row)"
+                  @click="openTemplateDialog(row)"
                 >
                   编辑
                 </el-button>
@@ -304,16 +305,19 @@
       </el-tabs>
     </el-card>
 
-    
     <el-dialog
       v-model="showTemplateDialog"
-      :title="templateDialogTitle"
+      :title="editingTemplateId === null ? bulkText('create') : bulkText('edit')"
+      :close-on-click-modal="!savingTemplate"
+      :close-on-press-escape="!savingTemplate"
+      :show-close="!savingTemplate"
       width="60%"
     >
       <el-form
         ref="templateFormRef"
         :model="templateForm"
         :rules="templateRules"
+        :disabled="savingTemplate"
         label-width="100px"
       >
         <el-form-item
@@ -339,12 +343,12 @@
           />
           <div class="template-help">
             <p><strong>可用变量：</strong></p>
-            <ul>
-              <li><code>{{ name }}</code> - 姓名</li>
-              <li><code>{{ phone }}</code> - 手机号</li>
-              <li><code>{{ email }}</code> - 邮箱</li>
-              <li><code>{{ company }}</code> - 公司</li>
-              <li><code>{{ source }}</code> - 来源</li>
+            <ul v-pre>
+              <li><code>{{name}}</code> - 姓名</li>
+              <li><code>{{phone}}</code> - 手机号</li>
+              <li><code>{{email}}</code> - 邮箱</li>
+              <li><code>{{company}}</code> - 公司</li>
+              <li><code>{{source}}</code> - 来源</li>
             </ul>
           </div>
         </el-form-item>
@@ -395,9 +399,13 @@
       </el-form>
       <template #footer>
         <span class="dialog-footer">
-          <el-button @click="showTemplateDialog = false">取消</el-button>
+          <el-button
+            :disabled="savingTemplate"
+            @click="showTemplateDialog = false"
+          >取消</el-button>
           <el-button
             type="primary"
+            :loading="savingTemplate"
             @click="saveTemplate"
           >确定</el-button>
         </span>
@@ -453,6 +461,7 @@
 import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { routeLocationKey } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { fetchBulkLeads, leadSelectionScope, takeLeadSelection } from '@/utils/bulkLeadSelection'
@@ -464,12 +473,27 @@ import * as whatsappApi from '@/api/whatsapp'
 import { toList } from '@/utils/list'
 import { fmtTime } from '@/utils/time'
 
+const { t: bulkText } = useI18n({
+  useScope: 'local',
+  messages: {
+    zh: { missingPhone: () => '无可用手机号', create: () => '新建模板', edit: () => '编辑模板' },
+    en: { missingPhone: () => 'No valid phone number', create: () => 'New template', edit: () => 'Edit template' },
+    ja: { missingPhone: () => '有効な電話番号なし', create: () => 'テンプレートを作成', edit: () => 'テンプレートを編集' },
+    ar: { missingPhone: () => 'لا يوجد رقم هاتف صالح', create: () => 'قالب جديد', edit: () => 'تعديل القالب' },
+    es: { missingPhone: () => 'Sin teléfono válido', create: () => 'Nueva plantilla', edit: () => 'Editar plantilla' },
+    fr: { missingPhone: () => 'Aucun numéro valide', create: () => 'Nouveau modèle', edit: () => 'Modifier le modèle' },
+    de: { missingPhone: () => 'Keine gültige Telefonnummer', create: () => 'Neue Vorlage', edit: () => 'Vorlage bearbeiten' },
+    ru: { missingPhone: () => 'Нет действительного номера', create: () => 'Новый шаблон', edit: () => 'Изменить шаблон' },
+    pt: { missingPhone: () => 'Sem telefone válido', create: () => 'Novo modelo', edit: () => 'Editar modelo' },
+  },
+})
 const activeTab = ref('send')
 const sending = ref(false)
 const templateLoading = ref(false)
 const recordLoading = ref(false)
 const showTemplateDialog = ref(false)
-const templateDialogTitle = ref('')
+const editingTemplateId = ref(null)
+const savingTemplate = ref(false)
 const sendFormRef = ref()
 const templateFormRef = ref()
 const route = inject(routeLocationKey, null)
@@ -490,17 +514,17 @@ const sendForm = reactive({
 const sendRules = {
   templateId: [{ required: true, message: i18n.global.t('请选择消息模板'), trigger: 'change' }],
   accountId: [{ required: true, message: i18n.global.t('请选择WhatsApp账号'), trigger: 'change' }],
-  leadIds: [{ required: true, message: i18n.global.t('请选择目标线索'), trigger: 'change' }]
+  leadIds: [{ type: 'array', required: true, min: 1, message: i18n.global.t('请选择目标线索'), trigger: 'change' }]
 }
 
-const templateForm = reactive({
-  id: '',
-  name: '',
-  content: '',
-  category: 'marketing',
-  isActive: true,
-  description: ''
-});
+const templateFields = (row = {}) => ({
+  name: row.name ?? '',
+  content: row.content ?? '',
+  category: row.category ?? 'marketing',
+  isActive: row.isActive ?? true,
+  description: row.description ?? '',
+})
+const templateForm = ref(templateFields())
 
 const templateRules = {
   name: [{ required: true, message: i18n.global.t('请输入模板名称'), trigger: 'blur' }],
@@ -511,7 +535,6 @@ const templates = ref([]);
 const accounts = ref([])
 const allLeads = ref([])
 const sendRecords = ref([])
-const renderedContent = ref('')
 
 const templatePagination = reactive({
   currentPage: 1,
@@ -528,15 +551,26 @@ const recordPagination = reactive({
 const transferData = computed(() => {
   return allLeads.value.map(lead => ({
     key: lead.id,
-    label: `${lead.name} (${lead.phone})`,
-    disabled: false
+    label: `${lead.name} (${lead.phone || bulkText('missingPhone')})`,
+    disabled: !lead.phone
   }))
 });
 
+const recipientsById = computed(() => new Map(allLeads.value.filter(lead => lead.phone).map(lead => [lead.id, lead])))
+const selectedRecipients = computed(() => sendForm.leadIds.map(id => recipientsById.value.get(id)).filter(Boolean))
 const canSend = computed(() => {
-  return !preparingSend.value && !sending.value && sendForm.templateId && sendForm.accountId && sendForm.leadIds.length > 0
+  return !preparingSend.value && !sending.value && sendForm.templateId && sendForm.accountId &&
+    sendForm.leadIds.length > 0 && selectedRecipients.value.length === sendForm.leadIds.length
 })
-const selectedRecipients = computed(() => sendForm.leadIds.map(id => allLeads.value.find(lead => lead.id === String(id))).filter(Boolean))
+
+function selectRecipients(ids) {
+  if (ids.some(id => !recipientsById.value.has(id))) {
+    ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
+    return
+  }
+  sendForm.leadIds = ids
+  sendFormRef.value?.clearValidate('leadIds')
+}
 
 onMounted(() => {
   loadTemplates()
@@ -555,7 +589,6 @@ watch(() => route?.query.leadSelection, token => {
 
 watch(() => leadSelectionScope(userStore?.userInfo), () => {
   resetForm()
-  allLeads.value = []
   loadLeads()
 })
 
@@ -563,7 +596,7 @@ const loadTemplates = async () => {
   try {
     templateLoading.value = true
     const response = await bulkMessagingApi.getTemplates()
-    templates.value = toList(response)
+    templates.value = toList(response).map(row => ({ ...row, isActive: row.is_active ?? row.isActive }))
   } catch {
     ElMessage.error(i18n.global.t('加载模板失败'))
   } finally {
@@ -580,16 +613,40 @@ const loadAccounts = async () => {
   }
 }
 
+async function refreshLeads(selectedIds, isCurrent) {
+  let firstPage
+  const list = (page, limit) => {
+    if (page !== 1) return clueApi.clueApi.list(page, limit)
+    firstPage ??= clueApi.clueApi.list(page, limit)
+    return firstPage
+  }
+  try {
+    const leads = await fetchBulkLeads(list, selectedIds)
+    if (!isCurrent()) return
+    allLeads.value = leads
+    return leads
+  } catch (error) {
+    if (!selectedIds.length || error?.message !== 'Selected leads unavailable') throw error
+    const candidates = await fetchBulkLeads(list)
+    if (!isCurrent()) return
+    allLeads.value = candidates
+    sendForm.leadIds = []
+    showSendConfirmation.value = false
+    sendDraft.value = null
+    ElMessage.warning(i18n.global.t('bulkLeadHandoff.unavailable'))
+  }
+}
+
 async function loadLeads(selectedIds = []) {
   const generation = ++loadGeneration
   const scope = leadSelectionScope(userStore?.userInfo)
+  const isCurrent = () => generation === loadGeneration && scope === leadSelectionScope(userStore?.userInfo)
+  allLeads.value = []
   try {
-    const leads = await fetchBulkLeads(clueApi.clueApi.list, selectedIds)
-    if (generation !== loadGeneration || scope !== leadSelectionScope(userStore?.userInfo)) return
-    allLeads.value = leads
-    sendForm.leadIds = [...selectedIds]
+    const leads = await refreshLeads(selectedIds, isCurrent)
+    if (leads && isCurrent()) sendForm.leadIds = [...selectedIds]
   } catch {
-    if (generation !== loadGeneration) return
+    if (!isCurrent()) return
     sendForm.leadIds = []
     ElMessage.error(i18n.global.t('加载线索失败'))
   }
@@ -610,21 +667,20 @@ const loadSendRecords = async () => {
   }
 }
 
-const onTemplateChange = (templateId) => {
-  const template = templates.value.find(t => t.id === templateId)
-  if (template) {
-    const rawHtml = template.content
-      .replace('{{name}}', '张三')
-      .replace('{{phone}}', '13800138000')
-      .replace('{{email}}', 'zhangsan@example.com')
-      .replace('{{company}}', '示例公司')
-      .replace('{{source}}', '网站注册');
-    renderedContent.value = DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
-  }
-}
+const renderedContent = computed(() => {
+  const template = templates.value.find(item => item.id === sendForm.templateId)
+  if (!template?.content) return ''
+  const rawHtml = template.content
+    .replace('{{name}}', '张三')
+    .replace('{{phone}}', '13800138000')
+    .replace('{{email}}', 'zhangsan@example.com')
+    .replace('{{company}}', '示例公司')
+    .replace('{{source}}', '网站注册')
+  return DOMPurify.sanitize(rawHtml, { USE_PROFILES: { html: true } })
+})
 
 const handleSend = async () => {
-  if (preparingSend.value || sending.value) return
+  if (!canSend.value) return
   preparingSend.value = true
   try {
     await sendFormRef.value.validate()
@@ -632,9 +688,10 @@ const handleSend = async () => {
     const scope = leadSelectionScope(userStore?.userInfo)
     const generation = loadGeneration
     if (!scope) throw new Error('Missing user scope')
-    const live = await fetchBulkLeads(clueApi.clueApi.list, form.leadIds)
-    if (generation !== loadGeneration || JSON.stringify(form) !== JSON.stringify(sendForm) || scope !== leadSelectionScope(userStore?.userInfo)) return
-    allLeads.value = live
+    const isCurrent = () => generation === loadGeneration && scope === leadSelectionScope(userStore?.userInfo) &&
+      JSON.stringify(form) === JSON.stringify(sendForm)
+    const live = await refreshLeads(form.leadIds, isCurrent)
+    if (!live || !isCurrent()) return
     sendDraft.value = { form, scope, recipients: form.leadIds.map(id => live.find(lead => lead.id === id)) }
     showSendConfirmation.value = true
   } catch {
@@ -655,10 +712,11 @@ const confirmSend = async () => {
   try {
     sending.value = true
     const generation = loadGeneration
-    const live = await fetchBulkLeads(clueApi.clueApi.list, draft.form.leadIds)
-    if (generation !== loadGeneration || !showSendConfirmation.value || draft.scope !== leadSelectionScope(userStore?.userInfo)) return
+    const isCurrent = () => generation === loadGeneration && showSendConfirmation.value &&
+      draft.scope === leadSelectionScope(userStore?.userInfo) && JSON.stringify(draft.form) === JSON.stringify(sendForm)
+    const live = await refreshLeads(draft.form.leadIds, isCurrent)
+    if (!live || !isCurrent()) return
     const recipients = draft.form.leadIds.map(id => live.find(lead => lead.id === id))
-    allLeads.value = live
     const identity = list => list.map(({ id, name, phone }) => [id, name, phone])
     if (JSON.stringify(identity(recipients)) !== JSON.stringify(identity(draft.recipients))) {
       sendDraft.value = { ...draft, recipients }
@@ -681,15 +739,19 @@ function resetForm() {
   loadGeneration++
   showSendConfirmation.value = false
   sendDraft.value = null
-  sendForm.templateId = ''
-  sendForm.accountId = ''
-  sendForm.leadIds = []
+  sendFormRef.value?.resetFields()
   sendForm.scheduleAt = null
 }
 
-const editTemplate = (row) => {
-  Object.assign(templateForm, row)
-  templateDialogTitle.value = '编辑模板'
+const openTemplateDialog = (row) => {
+  if (savingTemplate.value) return
+  if (row && !row.id) {
+    ElMessage.error(i18n.global.t('操作失败'))
+    return
+  }
+  editingTemplateId.value = row?.id ?? null
+  templateForm.value = templateFields(row)
+  templateFormRef.value?.clearValidate()
   showTemplateDialog.value = true
 }
 
@@ -704,36 +766,31 @@ const deleteTemplate = async (row) => {
     await bulkMessagingApi.deleteTemplate(row.id)
     ElMessage.success(i18n.global.t('模板删除成功'))
     loadTemplates()
-  } catch { /* 忽略：用户取消删除或请求已由统一层处理 */ }
-}
-
-const saveTemplate = async () => {
-  try {
-    await templateFormRef.value.validate()
-    
-    if (templateForm.id) {
-      await bulkMessagingApi.updateTemplate(templateForm.id, templateForm)
-      ElMessage.success(i18n.global.t('模板更新成功'))
-    } else {
-      await bulkMessagingApi.createTemplate(templateForm)
-      ElMessage.success(i18n.global.t('模板创建成功'))
-    }
-    
-    showTemplateDialog.value = false
-    resetTemplateForm()
-    loadTemplates()
   } catch {
-    ElMessage.error(i18n.global.t('操作失败'))
+    return
   }
 }
 
-const resetTemplateForm = () => {
-  templateForm.id = ''
-  templateForm.name = ''
-  templateForm.content = ''
-  templateForm.category = 'marketing'
-  templateForm.isActive = true
-  templateForm.description = ''
+const saveTemplate = async () => {
+  if (savingTemplate.value || !showTemplateDialog.value) return
+  savingTemplate.value = true
+  try {
+    if (!await templateFormRef.value.validate().catch(() => false)) return
+    const fields = { ...templateForm.value }
+    if (editingTemplateId.value !== null) {
+      await bulkMessagingApi.updateTemplate(editingTemplateId.value, fields)
+      ElMessage.success(i18n.global.t('模板更新成功'))
+    } else {
+      await bulkMessagingApi.createTemplate(fields)
+      ElMessage.success(i18n.global.t('模板创建成功'))
+    }
+    showTemplateDialog.value = false
+    loadTemplates()
+  } catch {
+    ElMessage.error(i18n.global.t('操作失败'))
+  } finally {
+    savingTemplate.value = false
+  }
 }
 
 const viewRecordDetails = (row) => {
