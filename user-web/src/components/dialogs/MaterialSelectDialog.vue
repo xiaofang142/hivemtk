@@ -1,12 +1,12 @@
 <template>
   <el-dialog
-    :model-value="visible"
+    v-model="visible"
     :title="$t('素材库选择')"
     width="800px"
     class="material-library-dialog"
-    @update:model-value="$emit('update:visible', $event)"
   >
     <div
+      v-loading="loading"
       class="material-library-content"
       style="display: flex;"
     >
@@ -30,7 +30,7 @@
         </div>
         <div class="material-list">
           <div
-            v-for="category in categorys"
+            v-for="category in categories"
             :key="category.id"
             class="material-item"
             role="button"
@@ -55,39 +55,41 @@
           :placeholder="$t('输入文件名搜索')"
           prefix-icon="Search"
         />
-        <el-checkbox-group v-model="selectedMaterials">
+        <el-empty
+          v-if="!loading && !filteredMaterials.length"
+          :description="loadFailed ? $t('获取素材列表失败') : $t('暂无数据')"
+        />
+        <el-radio-group v-model="selectedMaterialId">
           <div class="material-list">
             <div
               v-for="material in filteredMaterials"
               :key="material.id"
               class="material-item"
             >
-              <el-checkbox
-                :label="material.id"
-                class="material-checkbox"
-              >
+              <el-radio :value="material.id">
                 <div class="material-info">
                   <div class="material-name">
-                    {{ material.filename }}
+                    {{ material.name }}
                   </div>
                   <div class="material-details">
-                    <span class="file-size">{{ material.filesize }}MB</span>
-                    <span class="upload-time">{{ material.upload_time }}</span>
+                    <span class="file-size">{{ formatFileSize(material.size) }}</span>
+                    <span class="upload-time">{{ formatDate(material.created_at) }}</span>
                   </div>
                 </div>
-              </el-checkbox>
+              </el-radio>
             </div>
           </div>
-        </el-checkbox-group>
+        </el-radio-group>
       </div>
     </div>
     <template #footer>
       <div class="dialog-footer">
-        <el-button @click="handleCancel">
+        <el-button @click="visible = false">
           {{ $t('取消') }}
         </el-button>
         <el-button
           type="primary"
+          :disabled="loading || !selectedMaterial"
           @click="handleConfirm"
         >
           {{ $t('确定') }}
@@ -98,65 +100,80 @@
 </template>
 
 <script setup>
-import _i18n from '@/i18n'
+import { computed, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getMaterialSelector } from '@/api/material'
+import i18n from '@/i18n'
+import { isUserReportedError } from '@/utils/errorReporting'
+import { formatDate, formatFileSize } from '@/utils/format'
 
-import { defineProps, defineEmits, ref, computed,reactive as _reactive } from 'vue'
-import { ElMessage as _ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
-import { useAppStore } from '@/stores/app'
+const visible = defineModel('visible', { type: Boolean })
+const emit = defineEmits(['confirm'])
+const loading = ref(false)
+const loadFailed = ref(false)
+const categories = ref([])
+const materials = ref([])
+const searchKeyword = ref('')
+const searchCategoryId = ref(0)
+const selectedMaterialId = ref(null)
 
-const appStore = useAppStore()
-const categorys = computed(() => appStore.categorys)
-
-defineProps({
-  visible: Boolean
-})
-
-const emit = defineEmits(['update:visible', 'confirm'])
-
-const selectedMaterials = ref([])
-
-const handleCancel = () => {
-  emit('update:visible', false)
-}
-
-const handleConfirm = () => {
-  const ids = selectedMaterials.value
-  const list = []
-  if(ids && ids.length > 0){
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const id = ids[i]
-      const material = appStore.materials.find(m => m.id === id)
-      if (material) {
-        list.push(material)
-      }
-    }
+watch(visible, async (open, _, onCleanup) => {
+  if (!open) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  searchKeyword.value = ''
+  searchCategoryId.value = 0
+  selectedMaterialId.value = null
+  categories.value = []
+  materials.value = []
+  loadFailed.value = false
+  loading.value = true
+  try {
+    const selector = await getMaterialSelector({ type: 'image' })
+    if (stale) return
+    categories.value = selector.categories || []
+    materials.value = selector.materials.filter(material => material.type === 'image')
+  } catch (error) {
+    if (stale) return
+    loadFailed.value = true
+    if (!isUserReportedError(error)) ElMessage.error(i18n.global.t('获取素材列表失败'))
+  } finally {
+    if (!stale) loading.value = false
   }
-  emit('confirm', list)
-  emit('update:visible', false)
-  selectedMaterials.value = []
-}
+}, { immediate: true })
 
 const handleCategoryClick = (id) => {
   searchCategoryId.value = id
 }
 
-const searchKeyword = ref('');
-const searchCategoryId = ref(0)
 const filteredMaterials = computed(() => {
-  const keyword = searchKeyword.value.toLowerCase()
-  const categoryid = searchCategoryId.value
-  if (!keyword && categoryid < 1) return appStore.materials
-  return appStore.materials.filter(material => 
-    (categoryid < 1 || (material.category_id == categoryid)) && (!keyword || (material.filename.toLowerCase().includes(keyword)) )
-  );
+  const keyword = searchKeyword.value.trim().toLowerCase()
+  return materials.value.filter(material =>
+    (!searchCategoryId.value || material.category_id === searchCategoryId.value) &&
+    (!keyword || material.name?.toLowerCase().includes(keyword))
+  )
 })
+
+const selectedMaterial = computed(() => filteredMaterials.value.find(material => material.id === selectedMaterialId.value))
+
+const handleConfirm = () => {
+  const material = selectedMaterial.value
+  if (loading.value || !material) return
+  const path = typeof material.url === 'string' ? material.url.trim() : ''
+  const url = /^\/[^/\\]/.test(path) ? window.location.origin + path : path
+  if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+    ElMessage.warning(i18n.global.t('请输入有效的图片URL'))
+    return
+  }
+  emit('confirm', [{ ...material, url }])
+  visible.value = false
+}
 </script>
 
 <style scoped>
 .active{
   background-color: aquamarine;
 }
-/* 样式从原文件迁移 */
 .material-library-content {
   max-height: 400px;
   overflow-y: auto;
