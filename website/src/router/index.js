@@ -112,7 +112,13 @@ const router = createRouter({
   routes,
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
-    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    if (to.hash) {
+      const target = document.getElementById(to.hash.slice(1))
+      if (!target) return false
+      const top = parseFloat(getComputedStyle(target).scrollMarginTop) || 0
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      return { el: target, top, behavior }
+    }
     return { top: 0 }
   },
 })
