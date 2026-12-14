@@ -4,6 +4,30 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-14 · 客户 360 沟通记录修复线上回归（链 D）
+
+### 管理端发布与回滚点
+
+- 链 D 将 `d27c08208-1797231631380` 更新至 `ebaf952fd-1797253452318`，构建时间为 `2026-12-14T13:04:17.205Z`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-210534.tgz` 的 SHA-256 为 `80882f6461d4a1e025e8b65c573fda10958cdb40d324db1f3bce8dbd8abed7d1`，归档完整性检查通过。
+- 先同步静态资源，再切换入口、服务工作线程和版本文件，未删除旧资源。远端 `.user.ini` 的 SHA-256 发布前后均为 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+- 下列公网资源均返回 HTTP 200，SHA-256 与 `user-web/dist` 构建产物逐字节一致。
+
+| 公网路径 | SHA-256 |
+| --- | --- |
+| `/`、`/index.html` | `92ce77e457601fb3a9560b2c620356ef0172da70659681075c724336a7283da3` |
+| `/version.json` | `cb3772327fec71bfc932a3a85626a16abda12e5df4b215d686c0e57882d8744d` |
+| `/sw.js` | `a0aa569ef2a0af34c2aa89cfe86a5afdef30293c9c40ca039abef1f1a5e9f27a` |
+| `/assets/index-zTn0BpfO.js` | `494d8f3f8c554e0980bf441afefd92bc2a577a9fa669bb105a421699f49c4116` |
+| `/assets/customer360-BnWJKFvg.js` | `f3d49fe08d9bf4594e1e38933cc91aa3aaae0f711f84440c142add43455808a5` |
+| `/assets/customer360-C8dJc3Cx.js` | `b7099bc081cbeb0607d202e0ede5a6dcf1859aa95e47a71f24077734dbeb00e3` |
+| `/assets/List-BYr0uotf.js` | `f5d98186c745588d7a30a76f23e69e1ba517c1d89c341ce1377e095a848e530e` |
+
+### Customer360 线上回归
+
+- 复用现有已认证线上会话，打开首位 QQ 客户并逐项进入“沟通记录”。页面真实接口 `GET /api/customer-360/messages?...&limit=50` 返回 HTTP 200、业务码 0、`total=3`；页面显示 3 条消息，发送方均为“QQ - 客户”，与接口 `platform=qq`、`sender_type=customer` 一致。未创建或写入测试客户、未发送消息。
+- `https://workapi.xapptool.cn/api/health` 返回 HTTP 200、`code=0`、`status=ok`。匿名 `GET /api/customer-360/messages` 返回 HTTP 401、`UNAUTHORIZED_2001`，符合鉴权预期。
+- 该页面抽样确认真实线上发言恢复，不代表 CRM 综合验收或全部客户数据的全量回归；凭证预检未通过的综合脚本仍待专用测试账号及隔离 API 环境就绪后补验。API 发布版本、镜像、二进制、容器及回滚点见下方“按租户上报平台共用 Key 直连用量（链 A）”记录，本轮未重复发布 API。
+
 ## 2026-12-14 · 按租户上报平台共用 Key 直连用量（链 A）
 
 ### 发布版本和回滚点
