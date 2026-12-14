@@ -65,5 +65,13 @@
 | `80499d994` | `go test -p 1 -count=1 -v` 定向验证单聊与群聊阈值、桥接积压、租约认领、结果未知对账和暂存状态，25 个顶层用例通过，零跳过 |
 | 集成期间的静态检查 | `make audit` 中覆盖率检查前的 41 项脚本与分层、架构、业务日、资源接线、裸协程自测、发布及回滚脚本共 48 项均退出 0。覆盖率和依赖审计另行核对 |
 | 管理端文件树 `01142373aac67ac7f6e7d8ab203007ee3f334de6` | `npm test -- --maxWorkers=2` 通过 212 个文件、2,036 项用例。`npm run lint:check`、`npm run build` 和 `python3 scripts/check-i18n-coverage.py` 通过 |
+| Go 1.27.5，服务端文件树 `65f61847838fcc1dbc22f9e0a2f87841630fca62` | 七包定向回归包含此前失败的 50 项，共 593 个顶层用例和 829 个子例通过，零跳过。`bf5ddaaf2` 的六个包沿用实测结果，`6b0be050b` 只改仓储测试，该包按相同条件重跑 98 项。使用 `go test -p 1 -tags integration -count=1 -v` 与专用 PostgreSQL 测试库 |
+| 合并 `c80bea9b7` 后的管理端文件树 `b58dcae038064f1aac253cb6c7724950fbc78ec8` | `npm test -- --maxWorkers=2` 通过 215 个文件、2,123 项用例。`npm run lint:check` 通过。`python3 scripts/check-i18n-coverage.py` 检查九种语言和 1,642 个实际使用的键，零缺失、零孤立。API 契约、组件类型、文本编码、资源接线、测试空指针、分层与架构七项复验均通过 |
+
+## 桥接并发与重试时钟
+
+- `TestBridgeOutboundAcceptance_ConcurrentHTTP` 使用 32 个首次登记的合成账号，每个账号并发发起两次拉取，共 2,048 条消息。旧路径先更新再查询、登记，首次并发请求有 9 次在线状态刷新超过两秒。另一次复现出现 3 次拉取 503，实际执行 2,046 条。测试补齐 `message_trace` 表，保留冷启动、请求超时和连接池上限。
+- `bf5ddaaf2` 将已核验账号的在线状态写入改成按租户、渠道和账号的单次插入或更新。`TestHeartbeatRefreshesOnlyTheVerifiedTenantAccount` 在旧实现上复现无租户系统上下文新增记录，修复后验证拒绝无租户写入、跨租户同号隔离和账号归属保留。两次并发复验每次 64 次拉取、2,048 次提交、2,048 次执行和 2,048 次确认，HTTP 请求全部返回 200，32 个账号都有同步时间。使用的桥接客户端提交为 `0ce03b31c`，执行器只处理合成消息。
+- `TestDelayedOutboundRetryRescheduleInvalidatesPreviousLease` 将 GORM 时钟调快一秒时，直接写入的任务创建时间晚于数据库当前时间，首次认领返回空。`6b0be050b` 改用 `CreatePending` 入队，以数据库签发的首次认领时间改排。旧令牌不能确认、改排或结案，新令牌可以完成一次重试。五项延迟任务用例各执行三次，15 次全部通过。
 
 生产版本、健康检查与回滚依据见[生产变更记录](../operations/PROD_TOPOLOGY_CHANGES.md)。
