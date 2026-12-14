@@ -2,11 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type DialogueMemoryRepository interface {
@@ -15,6 +17,7 @@ type DialogueMemoryRepository interface {
 	SaveDialogueMemory(ctx context.Context, mem *model.DialogueMemory) error
 	ListDialogueMemoriesByCustomer(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error)
 	ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error)
+	ListDialogueMemoriesBySessionScope(ctx context.Context, customerID string, agentID *uint, page, pageSize int) ([]*model.DialogueMemory, int64, error)
 
 	ListMessageHubByConversation(ctx context.Context, conversationID string, limit int) ([]model.MessageHub, error)
 }
@@ -24,7 +27,6 @@ type dialogueMemoryRepository struct {
 }
 
 func NewDialogueMemoryRepository() DialogueMemoryRepository {
-	// 全局句柄未装配（早期启动/单测）时返回 nil，保持 service 侧「repo 未装配」旧语义。
 	if db := _db.GetDB(); db != nil {
 		return &dialogueMemoryRepository{db: db}
 	}
@@ -48,9 +50,6 @@ func (r *dialogueMemoryRepository) CreateDialogueMemory(ctx context.Context, mem
 	return r.db.WithContext(ctx).Create(mem).Error
 }
 
-// SaveDialogueMemory 更新已存在的记忆行（新建走 CreateDialogueMemory）
-//
-// 不用 Save：0 行命中会退化成按裸主键 ON CONFLICT，跨租户能把整行搬走/复活。
 func (r *dialogueMemoryRepository) SaveDialogueMemory(ctx context.Context, mem *model.DialogueMemory) error {
 	res := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).
 		Where("id = ?", mem.ID).
@@ -86,23 +85,50 @@ func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomer(ctx context.Co
 	return r.ListDialogueMemoriesByCustomerPaged(ctx, customerID, 1, limit)
 }
 
-// ListDialogueMemoriesByCustomerPaged 按客户分页取记忆。
-// 旧实现只有 Limit 没有 Offset，导致管理端把分页器画出来却永远只能看第一页
-// （翻到第 2 页返回的还是第 1 页数据）。这里补 offset，page 从 1 起。
 func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).Where("customer_id = ?", customerID)
+	return dialogueMemoryPage(query, page, pageSize)
+}
+
+func (r *dialogueMemoryRepository) ListDialogueMemoriesBySessionScope(ctx context.Context, customerID string, agentID *uint, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	tenantID, bound := tenant.FromContext(ctx)
+	if !bound || tenant.IsSystemScope(ctx) {
+		return nil, 0, errors.New("对话记忆列表缺少有效租户")
+	}
+	sessions := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Select("1").
+		Where("customer_sessions.tenant_id = dialogue_memories.tenant_id").
+		Where("customer_sessions.session_id = dialogue_memories.session_id")
+	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).
+		Where("dialogue_memories.tenant_id = ?", tenantID).
+		Where(`dialogue_memories.session_id !~ '(^[[:space:]]|[[:space:]]$|^$)'`)
+	if agentID != nil {
+		sessions = sessions.Where("(agent_id = 0 OR agent_id = ? OR agent_id IS NULL)", *agentID)
+		hiddenCustomers := r.db.WithContext(ctx).Unscoped().Model(&model.Customer{}).Select("1").
+			Where("customers.tenant_id = dialogue_memories.tenant_id AND customers.id = dialogue_memories.customer_id").
+			Where("(customers.deleted_at IS NOT NULL OR customers.owner_agent_id NOT IN (0, ?))", *agentID)
+		query = query.Where("NOT EXISTS (?)", hiddenCustomers)
+	}
+	if customerID != "" {
+		query = query.Where("dialogue_memories.customer_id = ?", customerID)
+	}
+	return dialogueMemoryPage(query.Where("EXISTS (?)", sessions), page, pageSize)
+}
+
+func dialogueMemoryPage(query *gorm.DB, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).Where("customer_id = ?", customerID)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if total == 0 || int64(page-1) > (total-1)/int64(pageSize) {
+		return []*model.DialogueMemory{}, total, nil
+	}
 	var mems []*model.DialogueMemory
-	// 次级排序键 id 防止 updated_at 相同时跨页重复/漏行。
 	if err := query.Order("updated_at DESC, id DESC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&mems).Error; err != nil {
 		return nil, 0, err
