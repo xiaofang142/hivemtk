@@ -118,6 +118,7 @@ export default [
     ignores: [
       'dist/**',
       '**/dist/**',
+      'dist.old-*/**',
       'node_modules/**',
       'public/**',
       'src/types/components.d.ts',
