@@ -6,6 +6,7 @@
     { "namespace": "leadEvidence", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "customerEvent", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "customerJourneyPage", "locales": ["en", "zh"] },
+    { "namespace": "importAudit", "locales": ["en", "zh"] },
     { "namespace": "dingAppAudit", "locales": ["en", "zh"] },
     { "namespace": "agentStatusPage", "locales": ["en", "zh"] },
     { "namespace": "sessionPage", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
