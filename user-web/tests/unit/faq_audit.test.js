@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus, { ElInput, ElMessage, ElPagination, ElSelect } from 'element-plus'
 import FaqIndex from '@/views/faq/Index.vue'
 import FaqList from '@/views/faq/List.vue'
+import ListEditorOutlet from '@/layout/ListEditorOutlet.vue'
 import faqRoutes from '@/router/modules/faq'
 import i18n from '@/i18n'
 import { markUserReported } from '@/utils/errorReporting'
@@ -137,11 +139,23 @@ describe('FAQ 归属和匹配', () => {
   })
 
   it('匹配入口打开弹窗时只移除一次性参数并保留其余路由状态', async () => {
-    await mountPage('/faq/list?match=1&source=knowledge#context')
-    expect(wrapper.get('.el-dialog').isVisible()).toBe(true)
+    router = createRouter({ history: createMemoryHistory(), routes: faqRoutes })
+    await router.push('/faq/list?match=1&source=knowledge#context')
+    wrapper = mount(ListEditorOutlet, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus, createPinia(), i18n, router] }
+    })
+    await settle(wrapper)
     expect(router.currentRoute.value.fullPath).toBe('/faq/list?source=knowledge#context')
+    expect(wrapper.find('.el-dialog').isVisible()).toBe(true)
     expect(fetchAgents).toHaveBeenCalledTimes(1)
+    expect(fetchPage).toHaveBeenCalledTimes(1)
     expect(http.post).not.toHaveBeenCalled()
+    await router.push('/faq')
+    await settle(wrapper)
+    await router.push('/faq/list?source=knowledge#context')
+    await settle(wrapper)
+    expect(wrapper.find('.el-dialog').exists()).toBe(false)
   })
 
   it('入口说明实际支持的逐条操作和编辑归属入口', async () => {
