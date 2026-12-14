@@ -39,6 +39,12 @@ func (f *fakeCustomerImportJobRepo) List(_ context.Context, _, _ int) ([]model.C
 	}
 	return []model.CustomerImportJob{*f.job}, 1, nil
 }
+func (f *fakeCustomerImportJobRepo) ListByCreator(ctx context.Context, creatorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
+	if f.job == nil || f.job.CreatedBy == nil || *f.job.CreatedBy != creatorID {
+		return nil, 0, nil
+	}
+	return f.List(ctx, page, pageSize)
+}
 func (f *fakeCustomerImportJobRepo) UpdateStatus(_ context.Context, _, status string, total, success, failed, skipped, updated int, errReport string) error {
 	f.updateStatusCalls++
 	if f.failUpdateStatus != nil && f.failUpdateStatusAt > 0 && f.updateStatusCalls == f.failUpdateStatusAt {
@@ -55,11 +61,16 @@ func (f *fakeCustomerImportJobRepo) UpdateStatus(_ context.Context, _, status st
 	}
 	return nil
 }
-func (f *fakeCustomerImportJobRepo) Update(_ context.Context, j *model.CustomerImportJob) error {
+func (f *fakeCustomerImportJobRepo) FinishExecution(ctx context.Context, job *model.CustomerImportJob, status string, total, success, failed, skipped, updated int, errReport string) error {
+	return f.UpdateStatus(ctx, job.JobID, status, total, success, failed, skipped, updated, errReport)
+}
+func (f *fakeCustomerImportJobRepo) StartExecution(_ context.Context, j *model.CustomerImportJob) error {
 	if f.failUpdate != nil {
 		return f.failUpdate
 	}
 	f.job = j
+	f.job.Status = "running"
+	f.job.ErrorReport = "[]"
 	return nil
 }
 
@@ -122,12 +133,11 @@ func TestReadCSVAndMapRow(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("rows=%d", len(rows))
 	}
-	headers := normalizeHeaders(rows[0])
-	idx := map[string]int{}
-	for i, h := range headers {
-		idx[h] = i
+	fields, err := importFields(rows, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	rec := mapRow(headers, idx, map[string]string{}, rows[1])
+	rec := mapRow(fields, rows[1])
 	if rec["name"] != "张三" || rec["phone"] != "13800138000" {
 		t.Fatalf("rec=%#v", rec)
 	}
@@ -173,7 +183,7 @@ func TestErrorReportCSV(t *testing.T) {
 func TestImportJobExecute_RunningStatusWriteFailureAborts(t *testing.T) {
 	dbErr := errors.New("db down")
 	repo := &fakeCustomerImportJobRepo{
-		job:        &model.CustomerImportJob{JobID: "imp_run_fail", Status: "pending", FilePath: "/no/such/file.csv"},
+		job:        &model.CustomerImportJob{JobID: "imp_run_fail", Status: "prechecked", FilePath: "/no/such/file.csv"},
 		failUpdate: dbErr,
 	}
 	called := false
@@ -195,7 +205,7 @@ func TestImportJobExecute_RunningStatusWriteFailureAborts(t *testing.T) {
 
 func TestImportJobExecute_ReadFailureStatusWriteFailureKeepsRootError(t *testing.T) {
 	repo := &fakeCustomerImportJobRepo{
-		job: &model.CustomerImportJob{JobID: "imp_read_fail", Status: "pending", FilePath: "/no/such/file.csv", TotalRows: 7},
+		job: &model.CustomerImportJob{JobID: "imp_read_fail", Status: "prechecked", FilePath: "/no/such/file.csv", TotalRows: 7},
 	}
 	repo.failUpdateStatusOn(1, errors.New("status db down"))
 	svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) {
@@ -209,7 +219,7 @@ func TestImportJobExecute_ReadFailureStatusWriteFailureKeepsRootError(t *testing
 
 func TestImportJobExecute_FinalStatusWriteFailureReturnsError(t *testing.T) {
 	repo := &fakeCustomerImportJobRepo{
-		job: &model.CustomerImportJob{JobID: "imp_final_fail", Status: "pending", FilePath: "in-memory", DedupStrategy: "skip"},
+		job: &model.CustomerImportJob{JobID: "imp_final_fail", Status: "prechecked", FilePath: "in-memory", DedupStrategy: "skip"},
 	}
 	repo.failUpdateStatusOn(1, errors.New("final status db down"))
 	svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) {
@@ -226,7 +236,7 @@ func TestImportJobExecute_FinalStatusWriteFailureReturnsError(t *testing.T) {
 
 func TestImportJobExecute_HappyPathStatusTransitions(t *testing.T) {
 	repo := &fakeCustomerImportJobRepo{
-		job: &model.CustomerImportJob{JobID: "imp_ok", Status: "pending", FilePath: "in-memory", DedupStrategy: "skip"},
+		job: &model.CustomerImportJob{JobID: "imp_ok", Status: "prechecked", FilePath: "in-memory", DedupStrategy: "skip"},
 	}
 	svc := &CustomerImportJobService{repo: repo, readCSVFileFn: func(string) ([][]string, error) {
 		return [][]string{{"phone"}}, nil
