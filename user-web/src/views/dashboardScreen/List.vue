@@ -12,13 +12,23 @@
         </el-button>
         <el-button
           type="primary"
+          :aria-busy="switchingFullscreen"
+          :aria-pressed="isFullscreen"
           @click="toggleFullscreen"
+          @keydown.enter.prevent="toggleFullscreen"
         >
           <el-icon><FullScreen /></el-icon>
-          {{ isFullscreen ? '退出全屏' : '全屏' }}
+          {{ translateScreen(isFullscreen ? 'exit' : 'enter') }}
         </el-button>
       </div>
     </div>
+    <p
+      v-if="fullscreenError"
+      class="fullscreen-error"
+      role="alert"
+    >
+      {{ translateScreen(fullscreenError) }}
+    </p>
 
     <el-row
       :gutter="15"
@@ -159,17 +169,18 @@
 </template>
 
 <script setup>
-import _i18n from '@/i18n'
-
-import { ref, markRaw, onMounted, onUnmounted } from 'vue'
-import { FullScreen, User, ShoppingCart, ChatLineRound, Document, Promotion as _Promotion, Bell, Money as _Money } from '@element-plus/icons-vue'
-import * as _echarts from 'echarts'
-import { safeInit } from '@/utils/echarts'
+import { ref, markRaw, onMounted, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { FullScreen, User, ShoppingCart, ChatLineRound, Document, Bell } from '@element-plus/icons-vue'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getDashboardData, getRealtimeActivities } from '@/api/dashboardScreen.js'
 import { fmtTime } from '@/utils/time'
+import { fullscreenMessages } from './fullscreenMessages'
+import { useDashboardFullscreen } from './useDashboardFullscreen'
 
-const currentTime = ref('')
-const isFullscreen = ref(false)
+const { t: translateScreen } = useI18n({ useScope: 'local', messages: fullscreenMessages })
+const { isFullscreen, switchingFullscreen, fullscreenError, toggleFullscreen } = useDashboardFullscreen(resizeCharts)
+const currentTime = ref(Date.now())
 const kpis = ref([])
 const realtimeActivities = ref([])
 const trendChartRef = ref()
@@ -179,23 +190,28 @@ const funnelChartRef = ref()
 const mapChartRef = ref()
 const conversionChartRef = ref()
 
-let timer
-let trendChart, channelChart, sourceChart, funnelChart, mapChart, conversionChart
+let activityTimer
+let loadingActivities = false
+let unmounted = false
+const charts = []
 
-const updateTime = () => {
-  const now = new Date()
-  currentTime.value = now.toLocaleString('zh-CN', { hour12: false })
+function renderChart(element, options) {
+  const chart = safeInit(element)
+  if (!chart) return
+  charts.push(chart)
+  chart.setOption(options)
 }
 
 const loadData = async () => {
+  let dashboard
   try {
-    const res = await getDashboardData()
-    const data = res;
-    kpis.value = data.kpis || []
-    initCharts(data)
+    dashboard = await getDashboardData()
   } catch {
     return
   }
+  if (unmounted || !dashboard) return
+  kpis.value = dashboard.kpis || []
+  initCharts(dashboard)
 }
 
 const activityMeta = {
@@ -208,24 +224,27 @@ const pickIcon = (t) => markRaw(activityMeta[t]?.icon || Bell)
 const pickColor = (t) => (activityMeta[t]?.color) || '#909399'
 
 const loadRealtime = async () => {
+  if (loadingActivities) return
+  loadingActivities = true
   try {
-    const res = await getRealtimeActivities()
-    const list = Array.isArray(res) ? res : [];
-    realtimeActivities.value = list.map((a) => ({
-    text: a.title || a.user_name || '',
-    time: a.created_at ? new Date(a.created_at).toLocaleTimeString('zh-CN', { hour12: false }) : '',
-    color: pickColor(a.type),
-    icon: pickIcon(a.type)
-  }))
+    const activities = await getRealtimeActivities()
+    if (unmounted || !Array.isArray(activities)) return
+    realtimeActivities.value = activities.map(activity => ({
+      text: activity.title || activity.user_name || '',
+      time: fmtTime(activity.created_at, { timeStyle: 'medium' }, ''),
+      color: pickColor(activity.type),
+      icon: pickIcon(activity.type)
+    }))
   } catch {
     return
+  } finally {
+    loadingActivities = false
   }
 }
 
 const initCharts = (data) => {
   if (trendChartRef.value) {
-    trendChart = safeInit(trendChartRef.value)
-    trendChart.setOption({
+    renderChart(trendChartRef.value, {
       tooltip: { trigger: 'axis' },
       legend: { data: ['访问', '线索', '转化'], textStyle: { color: '#fff' } },
       grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
@@ -240,8 +259,7 @@ const initCharts = (data) => {
   }
 
   if (channelChartRef.value) {
-    channelChart = safeInit(channelChartRef.value)
-    channelChart.setOption({
+    renderChart(channelChartRef.value, {
       tooltip: { trigger: 'item' },
       legend: { orient: 'vertical', left: 'left', textStyle: { color: '#fff' } },
       series: [{
@@ -254,8 +272,7 @@ const initCharts = (data) => {
   }
 
   if (sourceChartRef.value) {
-    sourceChart = safeInit(sourceChartRef.value)
-    sourceChart.setOption({
+    renderChart(sourceChartRef.value, {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
       xAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
@@ -265,8 +282,7 @@ const initCharts = (data) => {
   }
 
   if (funnelChartRef.value) {
-    funnelChart = safeInit(funnelChartRef.value)
-    funnelChart.setOption({
+    renderChart(funnelChartRef.value, {
       tooltip: { trigger: 'item', formatter: '{a} <br/>{b}: {c}%' },
       series: [{
         name: '漏斗',
@@ -278,9 +294,8 @@ const initCharts = (data) => {
   }
 
   if (mapChartRef.value) {
-    mapChart = safeInit(mapChartRef.value)
     const regions = Array.isArray(data.regions) ? data.regions : []
-    mapChart.setOption({
+    renderChart(mapChartRef.value, {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
       xAxis: { type: 'value', axisLine: { lineStyle: { color: '#fff' } } },
@@ -298,8 +313,7 @@ const initCharts = (data) => {
   }
 
   if (conversionChartRef.value) {
-    conversionChart = safeInit(conversionChartRef.value)
-    conversionChart.setOption({
+    renderChart(conversionChartRef.value, {
       tooltip: { trigger: 'axis' },
       legend: { data: ['本周', '上周'], textStyle: { color: '#fff' } },
       xAxis: { type: 'category', data: data.conversion?.dates || [], axisLine: { lineStyle: { color: '#fff' } } },
@@ -312,50 +326,26 @@ const initCharts = (data) => {
   }
 }
 
-const syncFullscreenState = () => {
-  isFullscreen.value = Boolean(document.fullscreenElement)
-}
-
-const toggleFullscreen = async () => {
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen()
-    } else {
-      await document.documentElement.requestFullscreen()
-    }
-  } catch {
-    return
-  } finally {
-    syncFullscreenState()
-  }
-}
-
-const handleResize = () => {
-  trendChart?.resize()
-  channelChart?.resize()
-  sourceChart?.resize()
-  funnelChart?.resize()
-  mapChart?.resize()
-  conversionChart?.resize()
+function resizeCharts() {
+  charts.forEach(chart => chart.resize())
 }
 
 onMounted(() => {
-  syncFullscreenState()
-  document.addEventListener('fullscreenchange', syncFullscreenState)
-  updateTime()
   loadData()
   loadRealtime()
-  timer = setInterval(() => {
-    updateTime()
+  activityTimer = setInterval(() => {
+    currentTime.value = Date.now()
     loadRealtime()
   }, 5000)
-  window.addEventListener('resize', handleResize)
+  window.addEventListener('resize', resizeCharts)
 })
 
-onUnmounted(() => {
-  clearInterval(timer)
-  document.removeEventListener('fullscreenchange', syncFullscreenState)
-  window.removeEventListener('resize', handleResize)
+onBeforeUnmount(() => {
+  unmounted = true
+  clearInterval(activityTimer)
+  window.removeEventListener('resize', resizeCharts)
+  charts.forEach(safeDispose)
+  charts.length = 0
 })
 </script>
 
@@ -387,6 +377,10 @@ onUnmounted(() => {
       color: #00f2fe;
     }
   }
+}
+.fullscreen-error {
+  color: #ffd18a;
+  text-align: end;
 }
 .kpi-row {
   margin-bottom: 15px;
