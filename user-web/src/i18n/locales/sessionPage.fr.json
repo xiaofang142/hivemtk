@@ -1,0 +1,6 @@
+{
+  "status": "Filtrer par statut de conversation",
+  "locating": "Recherche de la conversation…",
+  "notFound": "Conversation {id} introuvable. Vérifiez son identifiant ou vos droits d’accès.",
+  "agentRetry": "Impossible de charger votre profil d’agent. Réessayer"
+}
