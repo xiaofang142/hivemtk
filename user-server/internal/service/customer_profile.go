@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime/debug"
 	"sort"
@@ -499,6 +500,13 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 	if conversationID == "" {
 		conversationID = "sender:" + hub.SenderID
 	}
+	if useRunCursor {
+		unlock, ok := s.conversationLock(fmt.Sprintf("%d:%s", decision.Account.ID, conversationID))
+		if !ok {
+			return false, s.currentProfileTime().Add(customerProfileLockRetryDelay), nil
+		}
+		defer unlock()
+	}
 	agent, err := s.agentRepo.GetByID(ctx, decision.AgentID)
 	if err != nil {
 		return false, time.Time{}, err
@@ -531,7 +539,7 @@ func (s *CustomerProfileService) processProfileHub(ctx context.Context, hub *mod
 		if runErr != nil {
 			return false, time.Time{}, runErr
 		}
-		if run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
+		if task == nil && run != nil && run.Status == "failed" && run.LastRunAt != nil && time.Since(*run.LastRunAt) < customerProfileRetryBackoff {
 			return false, run.LastRunAt.Add(customerProfileRetryBackoff), nil
 		}
 		if run != nil {

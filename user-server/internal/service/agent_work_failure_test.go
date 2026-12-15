@@ -186,7 +186,8 @@ func testutilNewAgentWorkProfileDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	return testutil.NewTestDB(t, &model.MessageHub{}, &model.AIAgent{}, &model.CustomerProfileRule{},
 		&model.Customer{}, &model.CustomerProfileRun{}, &model.CustomerTagAssignment{},
-		&model.CustomerProfileTask{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.ProfileTagReceipt{})
+		&model.CustomerProfileTask{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.ProfileTagReceipt{},
+		&model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{})
 }
 
 func TestAgentWorkFailure_LeadParseFailuresBackoffReviewAndSuccessor(t *testing.T) {

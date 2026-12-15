@@ -117,7 +117,8 @@ func TestAgentWorkFailure_RepositoryParseFailuresIsolateAndReleaseSuccessor(t *t
 }
 
 func TestAgentWorkFailure_RepositoryProfileReviewReleasesSameSessionSuccessor(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.CustomerProfileTask{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.ProfileTagReceipt{})
+	database := testutil.NewTestDB(t, &model.CustomerProfileTask{}, &model.AgentWorkFailure{}, &model.AgentQualityReview{}, &model.ProfileTagReceipt{},
+		&model.ProfileSubjectProgress{}, &model.ProfileBatch{}, &model.ProfileBatchMember{})
 	ctx := tenant.WithTenantID(context.Background(), 7)
 	tasks := NewCustomerProfileTaskRepositoryWithDB(database)
 	failures := NewAgentWorkFailureRepositoryWithDB(database)

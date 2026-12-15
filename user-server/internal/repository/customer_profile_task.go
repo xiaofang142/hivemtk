@@ -121,40 +121,77 @@ func (r *CustomerProfileTaskRepository) AcceptProfileHub(ctx context.Context, hu
 }
 
 func (r *CustomerProfileTaskRepository) ClaimHub(ctx context.Context, hubID uint, now time.Time, lease time.Duration) (*model.CustomerProfileTask, error) {
-	batchRepo := NewProfileBatchRepositoryWithDB(r.database)
-	claim, err := batchRepo.ClaimBatchHub(ctx, hubID, now, lease, model.ProfileBatchLimits{})
-	if err != nil || claim == nil {
+	if err := r.ready(); err != nil {
 		return nil, err
 	}
-	for index := range claim.Tasks {
-		if claim.Tasks[index].HubID == hubID {
-			task := claim.Tasks[index]
-			return &task, nil
-		}
+	tenantID, err := customerProfileTaskTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return nil, nil
+	if hubID == 0 || lease <= 0 {
+		return nil, errors.New("customer profile task claim requires hub and lease")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var claimed *model.CustomerProfileTask
+	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var task model.CustomerProfileTask
+		result := runnableCustomerProfileTasks(tx, tenantID, now).
+			Where("hub_id = ?", hubID).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			First(&task)
+		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if result.Error != nil {
+			return result.Error
+		}
+		if err := claimCustomerProfileTask(tx, tenantID, &task, now, lease); err != nil {
+			return err
+		}
+		claimed = &task
+		return nil
+	})
+	return claimed, err
 }
 
 func (r *CustomerProfileTaskRepository) ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]model.CustomerProfileTask, error) {
-	if r == nil || r.database == nil {
-		return nil, ErrCustomerProfileTaskStoreUnavailable
+	if err := r.ready(); err != nil {
+		return nil, err
+	}
+	tenantID, err := customerProfileTaskTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if lease <= 0 {
 		return nil, errors.New("customer profile task claim requires lease")
 	}
+	if now.IsZero() {
+		now = time.Now()
+	}
 	if limit <= 0 || limit > 100 {
 		limit = 100
 	}
-	batchRepo := NewProfileBatchRepositoryWithDB(r.database)
-	claims, err := batchRepo.ClaimBatchDue(ctx, now, lease, model.ProfileBatchLimits{}, limit)
-	if err != nil {
-		return nil, err
-	}
 	claimed := make([]model.CustomerProfileTask, 0, limit)
-	for _, claim := range claims {
-		claimed = append(claimed, claim.Tasks...)
-	}
-	return claimed, nil
+	err = r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var due []model.CustomerProfileTask
+		if err := runnableCustomerProfileTasks(tx, tenantID, now).
+			Order("next_attempt_at ASC, hub_id ASC").
+			Limit(limit).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Find(&due).Error; err != nil {
+			return err
+		}
+		for i := range due {
+			if err := claimCustomerProfileTask(tx, tenantID, &due[i], now, lease); err != nil {
+				return err
+			}
+			claimed = append(claimed, due[i])
+		}
+		return nil
+	})
+	return claimed, err
 }
 
 func (r *CustomerProfileTaskRepository) Complete(ctx context.Context, task *model.CustomerProfileTask, now time.Time) error {
