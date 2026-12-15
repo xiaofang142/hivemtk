@@ -64,6 +64,14 @@
             {{ t('wecomApplication.edit') }}
           </el-button>
           <el-button
+            :loading="refreshingTokenID === application.id"
+            :disabled="application.status !== 1 || refreshingTokenID !== null"
+            :data-testid="`wecom-token-${application.id}`"
+            @click="refreshToken(application)"
+          >
+            {{ t('wecomApplication.refreshToken') }}
+          </el-button>
+          <el-button
             type="primary"
             plain
             :disabled="!application.channel_account_id"
@@ -188,6 +196,7 @@ const visible = ref(false)
 const loading = ref(false)
 const loadFailed = ref(false)
 const saving = ref(false)
+const refreshingTokenID = ref(null)
 const editingID = ref(null)
 const form = ref(null)
 let refreshRevision = 0
@@ -210,6 +219,19 @@ async function refresh() {
     if (revision === refreshRevision) loadFailed.value = true
   } finally {
     if (revision === refreshRevision) loading.value = false
+  }
+}
+
+async function refreshToken(application) {
+  if (application.status !== 1 || refreshingTokenID.value !== null) return
+  refreshingTokenID.value = application.id
+  try {
+    await wecomAccountApi.refreshAccount(application.id)
+    ElMessage.success(t('wecomApplication.tokenRefreshed'))
+  } catch {
+    ElMessage.error(t('wecomApplication.refreshTokenFailed'))
+  } finally {
+    refreshingTokenID.value = null
   }
 }
 

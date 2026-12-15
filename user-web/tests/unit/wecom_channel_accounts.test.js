@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { http } from '@/utils/request'
 import i18n from '@/i18n'
@@ -110,6 +110,22 @@ describe('企业微信自建应用与成员私聊', () => {
     expect(wrapper.text()).toContain('/api/webhook/wecom/23?identify_code=sim%2Ba%2Fb')
     expect(wrapper.find('input[name="agent_secret"]').exists()).toBe(false)
     expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
+  })
+
+  it('只允许刷新启用的应用令牌，保留原有回调地址和策略关联', async () => {
+    const success = vi.spyOn(ElMessage, 'success')
+    http.get.mockImplementation(async path => path === applications ? [application, { id: 24, status: 0 }] : [])
+    http.post.mockResolvedValue({ id: 23, access_token: '****test' })
+    await openPage()
+    await click('[data-testid="wecom-open"]')
+    expect(wrapper.get('[data-testid="wecom-token-24"]').attributes('disabled')).toBeDefined()
+    await click('[data-testid="wecom-token-23"]')
+    expect(http.post).toHaveBeenCalledWith(`${applications}/23/refresh`)
+    expect(success).toHaveBeenCalledWith('应用令牌已刷新')
+    expect(wrapper.text()).not.toContain('****test')
+    expect(wrapper.text()).toContain('/api/webhook/wecom/23?identify_code=sim%2Ba%2Fb')
+    await click('[data-testid="wecom-policy-23"]')
+    expect(channelAccountApi.getAccount).toHaveBeenCalledWith(81)
   })
 
   it('按应用账号更新，保留留空凭据，关闭回调时同步关闭 AI', async () => {

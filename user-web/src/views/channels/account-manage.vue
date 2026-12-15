@@ -382,7 +382,7 @@
             v-model="form.profileAgentOn"
             @change="onProfileToggle"
           />
-          <span class="hint">{{ t(editingManagedChannel ? `${editingManagedChannel.namespace}.profileHint` : 'navigationGuide.pages.channelAccount.profileTrigger') }}</span>
+          <span class="hint">{{ t(editingManagedChannel ? editingManagedChannel.keyPrefix + 'profileHint' : 'navigationGuide.pages.channelAccount.profileTrigger') }}</span>
         </el-form-item>
         <el-form-item
           v-if="form.profileAgentOn"
@@ -403,10 +403,10 @@
           </el-select>
         </el-form-item>
         <el-divider content-position="left">
-          {{ t(editingManagedChannel ? `${editingManagedChannel.namespace}.policy` : 'channels.messagePolicyTitle') }}
+          {{ t(editingManagedChannel ? editingManagedChannel.keyPrefix + 'policy' : 'channels.messagePolicyTitle') }}
         </el-divider>
         <p class="hint">
-          {{ editingManagedChannel ? t(`${editingManagedChannel.namespace}.policyHint`) : messagePolicyHint }}
+          {{ editingManagedChannel ? t(editingManagedChannel.keyPrefix + 'policyHint') : messagePolicyHint }}
         </p>
         <el-form-item
           v-if="!editingManagedChannel"
@@ -662,8 +662,8 @@ const permission = usePermissionStore()
 const serviceDialog = ref(null)
 const applicationDialog = ref(null)
 const managedChannels = new Map([
-  ['wecom', { namespace: 'wecomApplication', dialog: applicationDialog, requiresWebhook: true }],
-  ['wecomcs', { namespace: 'wecomcs', dialog: serviceDialog }]
+  ['wecom', { keyPrefix: 'wecomApplication.', dialog: applicationDialog, requiresWebhook: true }],
+  ['wecomcs', { keyPrefix: 'wecomcs.', dialog: serviceDialog }]
 ])
 const { t } = useI18n()
 const loading = ref(false)
@@ -754,8 +754,8 @@ function selectAccountChannel(channelID) {
     form.channel_id = channelID
     return
   }
-  if (editingId.value) return ElMessage.warning(t(`${managed.namespace}.managed`))
-  if (!permission.isAdmin) return ElMessage.warning(t(`${managed.namespace}.adminOnly`))
+  if (editingId.value) return ElMessage.warning(t(managed.keyPrefix + 'managed'))
+  if (!permission.isAdmin) return ElMessage.warning(t(managed.keyPrefix + 'adminOnly'))
   dialogVisible.value = false
   managed.dialog.value.openCreate(form.name)
 }
@@ -978,7 +978,7 @@ async function onRotateCode(row) {
   const managed = managedChannel(row)
   try {
     await ElMessageBox.confirm(
-      managed ? t(`${managed.namespace}.confirmRotation`, { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      managed ? t(managed.keyPrefix + 'confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
       '提示',
       { type: 'warning' }
     )
@@ -986,7 +986,7 @@ async function onRotateCode(row) {
     const code = res?.code || res?.data?.code || ''
     if (managed) {
       await managed.dialog.value?.refresh()
-      ElMessage.success(t(`${managed.namespace}.rotated`))
+      ElMessage.success(t(managed.keyPrefix + 'rotated'))
     } else {
       ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
     }
