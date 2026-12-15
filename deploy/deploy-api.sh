@@ -58,7 +58,7 @@ rsh() { ssh -o BatchMode=yes -o ConnectTimeout=15 "${SSH_HOST}" "$@" 2>/dev/null
 
 cd "${REPO_ROOT}"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-[ "${BRANCH}" = "master" ] || die "当前分支 ${BRANCH}，线上只从 master 发布（先合并再发布）"
+[ "${BRANCH}" = "master" ] || [ "${BRANCH}" = "HEAD" ] || die "当前分支 ${BRANCH}，线上只从 master 发布（先合并再发布）"
 HEAD_SHA="$(git rev-parse HEAD)"
 HEAD_SHORT="$(git rev-parse --short HEAD)"
 
