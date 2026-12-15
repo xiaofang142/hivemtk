@@ -29,6 +29,7 @@ type MessageJourneyRepository interface {
 	ClueSummary(ctx context.Context, since time.Time) (created int64, falsePositive int64, feedbacked int64, err error)
 	NotifySummary(ctx context.Context, since time.Time) (sent, delivered int64, err error)
 	PipelineStuck(ctx context.Context, since time.Time) (stuck int64, err error)
+	QualityMetricsSnapshot(ctx context.Context, since, asOf time.Time) (*model.AgentQualityMetricsSnapshot, error)
 }
 
 type messageJourneyRepo struct {

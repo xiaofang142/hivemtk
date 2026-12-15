@@ -868,6 +868,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 
 		// 消息旅程监测：接入 → 总线 → 自动回复 → 线索总结 → 通知，五段统一读数。
 		setupMessageJourneyRoutes(auth, gormDB)
+		setupAgentQualityReviewsRoutes(auth, gormDB)
 
 		setupBatchRoutes(auth)
 

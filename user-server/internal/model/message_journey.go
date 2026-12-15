@@ -84,7 +84,8 @@ type JourneyQuality struct {
 	ReplyUnknown   int64   `json:"reply_unknown"`
 	ReplySkipped   int64   `json:"reply_skipped"`
 	// 判定失败的真实原因分布（前若干条），不隐藏失败。
-	FailureReasons []JourneyReasonCount `json:"failure_reasons,omitempty"`
+	FailureReasons []JourneyReasonCount          `json:"failure_reasons,omitempty"`
+	Metrics        map[string]AgentQualityMetric `json:"metrics"`
 }
 
 // JourneyReasonCount 一个原因及其条数。

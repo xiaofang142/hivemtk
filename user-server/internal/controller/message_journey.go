@@ -26,7 +26,7 @@ func NewMessageJourneyController(svc *service.MessageJourneyService) *MessageJou
 // @Router       /api/message-journey [get]
 func (c *MessageJourneyController) Snapshot(ctx *gin.Context) {
 	hours, _ := strconv.Atoi(ctx.DefaultQuery("hours", "24"))
-	view, err := c.svc.Snapshot(ctx.Request.Context(), hours)
+	view, err := c.svc.SnapshotWithModule(ctx.Request.Context(), hours, ctx.Query("module"))
 	if err != nil {
 		response.Error(ctx, http.StatusServiceUnavailable, "消息旅程读数不可用，请稍后重试")
 		return
