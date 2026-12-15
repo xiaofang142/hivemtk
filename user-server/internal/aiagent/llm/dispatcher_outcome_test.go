@@ -136,3 +136,14 @@ func TestDispatcherStructuredKeepsInvalidResponseWhenRetryFails(t *testing.T) {
 		t.Fatalf("应记录首次无效响应及重试限流，实际 %+v", trace.Attempts)
 	}
 }
+
+func TestModelDispatchTrace_RouteFallbacksWithoutPolicy(t *testing.T) {
+	restricted := &ModelDispatchTrace{}
+	if restricted.permits("other", true) {
+		t.Fatal("显式策略版本下未授权备选不得放行")
+	}
+	legacy := &ModelDispatchTrace{AllowRouteFallbacks: true}
+	if !legacy.permits("other", true) {
+		t.Fatal("无策略版本时配置路由备选应可降级")
+	}
+}

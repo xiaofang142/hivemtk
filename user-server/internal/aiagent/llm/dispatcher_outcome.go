@@ -24,11 +24,12 @@ var (
 )
 
 type ModelDispatchTrace struct {
-	AllowedFallbacks []string
-	SelectionReason  string
-	Overridden       bool
-	RetryProvider    string
-	Attempts         []ModelAttempt
+	AllowedFallbacks    []string
+	AllowRouteFallbacks bool
+	SelectionReason     string
+	Overridden          bool
+	RetryProvider       string
+	Attempts            []ModelAttempt
 }
 
 type ModelAttempt struct {
@@ -66,7 +67,7 @@ func ModelDispatchFailure(err error) string {
 }
 
 func (trace *ModelDispatchTrace) permits(model string, fallback bool) bool {
-	return trace == nil || !fallback || slices.Contains(trace.AllowedFallbacks, model)
+	return trace == nil || !fallback || trace.AllowRouteFallbacks || slices.Contains(trace.AllowedFallbacks, model)
 }
 
 func (trace *ModelDispatchTrace) markInvalidResponse() {

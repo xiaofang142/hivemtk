@@ -61,7 +61,10 @@ func (s *ModelDispatchOutcomeService) Dispatch(ctx context.Context, meta ModelDi
 		meta.RequestID = uuid.NewString()
 	}
 	req.Model = strings.TrimSpace(req.Model)
-	req.Trace = &llm.ModelDispatchTrace{AllowedFallbacks: meta.authorizedFallbacks()}
+	req.Trace = &llm.ModelDispatchTrace{
+		AllowedFallbacks:    meta.authorizedFallbacks(),
+		AllowRouteFallbacks: meta.PolicyVersion == 0 && len(meta.AllowedFallbacks) == 0,
+	}
 	outcome := model.ModelDispatchOutcome{TenantID: tenantID, RequestID: meta.RequestID, AccountID: meta.AccountID,
 		AgentID: meta.AgentID, Module: meta.Module, TaskID: meta.TaskID, Stage: meta.Stage, PolicyVersion: meta.PolicyVersion,
 		RequestedModel: req.Model, StartedAt: time.Now()}
@@ -151,7 +154,7 @@ func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.Model
 		outcome.Failure = "global_override"
 		return llm.ErrModelUnavailable
 	}
-	if outcome.IsFallback && !slices.Contains(trace.AllowedFallbacks, outcome.ActualModel) {
+	if outcome.IsFallback && !trace.AllowRouteFallbacks && !slices.Contains(trace.AllowedFallbacks, outcome.ActualModel) {
 		outcome.Failure = "unauthorized_fallback"
 		return llm.ErrModelUnavailable
 	}
