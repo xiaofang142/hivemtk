@@ -193,14 +193,15 @@ func (s *channelService) tenantPresetEnabled(ctx context.Context, tenantID uint,
 	if err != nil {
 		return false, err
 	}
-	if val == "" {
-		return true, nil
-	}
-	return val == ChannelPresetEnabledDefault, nil
+	enabled, _ := ParseEnabledValue(val)
+	return enabled, nil
 }
 
-func isPresetChannelCode(code string) bool {
-	code = strings.ToLower(strings.TrimSpace(code))
+func usesTenantPresetState(channel *model.Channel) bool {
+	if channel.TenantID == repository.ChannelGlobalTenantID {
+		return true
+	}
+	code := strings.TrimSpace(channel.Code)
 	for _, p := range PresetChannelCodes {
 		if strings.EqualFold(strings.TrimSpace(p.Code), code) {
 			return true
@@ -231,15 +232,13 @@ func (s *channelService) IsEnabledForTenant(ctx context.Context, tenantID uint, 
 	if tpl == nil || !tpl.Enabled {
 		return false, nil
 	}
-	if isPresetChannelCode(code) {
+	if tpl.TenantID != repository.ChannelGlobalTenantID && tpl.TenantID != tenantID {
+		return false, nil
+	}
+	if usesTenantPresetState(tpl) {
 		return s.tenantPresetEnabled(ctx, tenantID, code)
 	}
-	// 非预设（自定义）渠道：以租户自己的行状态为准。
-	ch, err := s.repo.GetByTenantAndCode(ctx, tenantID, code)
-	if err != nil {
-		return false, err
-	}
-	return ch != nil && ch.Enabled, nil
+	return true, nil
 }
 
 func (s *channelService) RequireEnabledForTenant(ctx context.Context, tenantID uint, code string) error {
@@ -255,11 +254,18 @@ func (s *channelService) RequireEnabledForTenant(ctx context.Context, tenantID u
 
 func (s *channelService) SetPresetEnabledForTenant(ctx context.Context, tenantID uint, code string, enabled bool) error {
 	code = strings.ToLower(strings.TrimSpace(code))
-	if tenantID == 0 || code == "" || !isPresetChannelCode(code) {
+	if tenantID == 0 || code == "" {
 		return ErrPresetChannelNotFound
 	}
-	if s == nil || s.presetRepo == nil || !s.presetRepo.Available() {
+	if s == nil || s.repo == nil || !s.repo.Available() || s.presetRepo == nil || !s.presetRepo.Available() {
 		return repository.ErrChannelStoreUnavailable
+	}
+	channel, err := s.repo.GetByCode(ctx, code)
+	if err != nil {
+		return err
+	}
+	if channel == nil || (channel.TenantID != repository.ChannelGlobalTenantID && channel.TenantID != tenantID) || !usesTenantPresetState(channel) {
+		return ErrPresetChannelNotFound
 	}
 	value := "0"
 	if enabled {
@@ -293,40 +299,9 @@ func (s *channelService) EnabledOptions(ctx context.Context, tenantID uint) ([]d
 	if err := s.ensureOnDemand(ctx, tenantID); err != nil {
 		return nil, err
 	}
-	out := make([]dto.ChannelOption, 0, len(PresetChannelCodes))
-	// 全局预设模板：逐码读权威行，按该租户 KV 过滤（两租户同预设启停互不影响）。
-	for _, p := range PresetChannelCodes {
-		code := strings.ToLower(strings.TrimSpace(p.Code))
-		if code == "" || (edition.IsDomesticChannel(code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels)) {
-			continue
-		}
-		tpl, err := s.repo.GetByCode(ctx, code)
-		if err != nil {
-			return nil, err
-		}
-		if tpl == nil || !tpl.Enabled {
-			continue
-		}
-		ok, err := s.tenantPresetEnabled(ctx, tenantID, code)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, toChannelOption(tpl))
-		}
-	}
-	// 租户内自定义渠道（非预设码）：按租户列表 + 行 Enabled，不对全局码去重。
-	rows, err := s.repo.List(ctx, repository.ChannelListOptions{TenantID: tenantID})
-	if err != nil {
-		return nil, err
-	}
-	for i := range rows {
-		if !isPresetChannelCode(rows[i].Code) && rows[i].Enabled &&
-			!(edition.IsDomesticChannel(rows[i].Code) && !edition.AllowsContext(ctx, edition.FeatureDomesticChannels)) {
-			out = append(out, toChannelOption(&rows[i]))
-		}
-	}
-	return out, nil
+	enabled := true
+	master := channelMasterService{repo: s.repo, presetRepo: s.presetRepo}
+	return master.List(ctx, tenantID, dto.ChannelListQuery{Enabled: &enabled})
 }
 
 func (s *channelService) IsEnabled(ctx context.Context, code string) (bool, error) {

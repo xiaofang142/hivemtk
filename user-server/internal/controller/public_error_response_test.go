@@ -2,7 +2,6 @@ package controller
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,13 +13,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestPublicErrorResponse_WrappedEditionError(t *testing.T) {
+func TestPublicErrorResponse_EditionManagedByPlatform(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodPut, "/api/channels/edition", nil)
-	err := fmt.Errorf("private edition detail: %w", service.ErrTenantEditionInvalid)
-	NewChannelEditionController(nil).respondError(ctx, err, "更新版本类型失败")
-	assertPublicError(t, recorder, http.StatusBadRequest, utils.ErrorCodeInvalidParameter, "版本类型只能是 opensource 或 custom")
+	ChannelEditionController{}.RejectWrite(ctx)
+	assertPublicError(t, recorder, http.StatusForbidden, utils.ErrorCodeForbidden, "版本类型由平台商户管理统一设置")
 }
 
 func TestPublicErrorResponse_JourneyUnavailable(t *testing.T) {
