@@ -10,6 +10,27 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
+func TestCustomerDedupe_KeepsNamesWithSortedIDs(t *testing.T) {
+	database := setupMultiEntityDedupeDB(t)
+	ctx := tenant.WithTenantID(context.Background(), 1)
+	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	customers := []model.Customer{
+		{TenantID: 1, ID: "pair-a", UnifiedID: "pair-a", Name: "示例公司", CreatedAt: created},
+		{TenantID: 1, ID: "pair-z", UnifiedID: "pair-z", Name: "示例-公司", CreatedAt: created.Add(time.Hour)},
+	}
+	if err := database.WithContext(ctx).Create(&customers).Error; err != nil {
+		t.Fatal(err)
+	}
+	pairs, err := NewCustomerDedupeService().FindDuplicates(ctx, DedupeScanOptions{Scope: CustomerDataScope{AllAccounts: true}, NameThreshold: 100})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("候选数 %d，错误 %v", len(pairs), err)
+	}
+	pair := pairs[0]
+	if pair.LeftID != customers[0].ID || pair.LeftName != customers[0].Name || pair.RightID != customers[1].ID || pair.RightName != customers[1].Name {
+		t.Fatalf("候选名称与编号不匹配 %+v", pair)
+	}
+}
+
 func TestCustomerDedupe_ScansAcrossRepositoryPages(t *testing.T) {
 	database := setupMultiEntityDedupeDB(t)
 	ctx := tenant.WithTenantID(context.Background(), 1)
