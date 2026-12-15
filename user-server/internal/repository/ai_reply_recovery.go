@@ -360,3 +360,39 @@ func (r *AIReplyRecoveryRepository) SkipPendingReplyReceipts(ctx context.Context
 		Update("state", "skipped")
 	return result.RowsAffected, result.Error
 }
+
+func (r *AIReplyRecoveryRepository) ExpireStaleReplyBatches(ctx context.Context, now time.Time, grace time.Duration) (int, error) {
+	if err := r.ready(); err != nil {
+		return 0, err
+	}
+	tenantID, err := aiReplyRecoveryTenantID(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if grace <= 0 {
+		grace = 5 * time.Minute
+	}
+	var scopes []model.ReplyMessageScope
+	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
+		Where("tenant_id = ? AND active_batch_id <> ''", tenantID).Find(&scopes).Error; err != nil {
+		return 0, err
+	}
+	expired := 0
+	for _, scope := range scopes {
+		var batch model.ReplyMessageBatch
+		if err := r.database.WithContext(ctx).Model(&model.ReplyMessageBatch{}).
+			Where("tenant_id = ? AND scope_id = ? AND batch_id = ?", tenantID, scope.ScopeID, scope.ActiveBatchID).Take(&batch).Error; err != nil {
+			continue
+		}
+		if batch.Status != "running" || !batch.LeaseUntil.Before(now.Add(-grace)) {
+			continue
+		}
+		if err := r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return expireReplyBatch(tx, &scope, &batch)
+		}); err != nil {
+			continue
+		}
+		expired++
+	}
+	return expired, nil
+}

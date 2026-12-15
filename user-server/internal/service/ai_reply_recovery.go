@@ -53,6 +53,10 @@ type pendingReplyReceiptSkipper interface {
 	SkipPendingReplyReceipts(ctx context.Context, platform, accountID, conversationID string) (int64, error)
 }
 
+type staleReplyBatchExpirer interface {
+	ExpireStaleReplyBatches(ctx context.Context, now time.Time, grace time.Duration) (int, error)
+}
+
 type AIReplyRecoveryStore interface {
 	AIReplyRecoveryRecorder
 	ReclaimExpired(ctx context.Context, now time.Time) (reclaimed int64, exhausted int64, err error)
@@ -141,6 +145,13 @@ func (w *AIReplyRecoveryWorker) RunTenant(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	now := time.Now()
+	if expirer, ok := w.store.(staleReplyBatchExpirer); ok {
+		if expired, expireErr := expirer.ExpireStaleReplyBatches(ctx, now, 5*time.Minute); expireErr != nil {
+			logger.Ctx(ctx).Warn().Err(expireErr).Msg("[AIReplyRecovery] 过期回复批次清理失败")
+		} else if expired > 0 {
+			logger.Ctx(ctx).Info().Int("expired", expired).Msg("[AIReplyRecovery] 已清理过期回复批次")
+		}
+	}
 	if enqueuer, ok := w.store.(staleReplyReceiptEnqueuer); ok {
 		if queued, enqueueErr := enqueuer.EnqueueStaleReplyReceipts(ctx, now, repository.ReplyBatchPendingTimeout, aiReplyRecoveryBatchSize); enqueueErr != nil {
 			logger.Ctx(ctx).Warn().Err(enqueueErr).Msg("[AIReplyRecovery] 超时 pending 回复收据扫描失败")
