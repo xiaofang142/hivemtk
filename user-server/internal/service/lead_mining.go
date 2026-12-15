@@ -173,9 +173,11 @@ func leadMiningChannelCapable(platform string) bool {
 func NewLeadMiningService(clueRepo repository.ClueRepository) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		queue:              make(chan *model.MessageHub, leadMiningQueueSize),
-		workers:            leadMiningWorkers,
-		judge:              &leadReactDispatcherJudge{},
+		queue:   make(chan *model.MessageHub, leadMiningQueueSize),
+		workers: leadMiningWorkers,
+		judge: &leadReactDispatcherJudge{
+			outcomeService: NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository()),
+		},
 		custRepo:           repository.NewCustomerRepository(),
 		clueRepo:           clueRepo,
 		cfgRepo:            repository.NewLeadMiningConfigRepository(),
@@ -574,7 +576,9 @@ func displayName(c *model.Customer, hub *model.MessageHub) string {
 	return "未知"
 }
 
-type dispatcherJudge struct{}
+type dispatcherJudge struct {
+	outcomeService *ModelDispatchOutcomeService
+}
 
 func (j *dispatcherJudge) Judge(ctx context.Context, cfg *model.LeadMiningConfig, history []llm.ChatMessage) (*LeadJudgement, error) {
 	d := llm.GetGlobalDispatcher()

@@ -178,6 +178,7 @@ type LeadJudgeContext struct {
 	// AgentSnapshot FR-026：本次冻结的线索发现智能体配置（与 gate/判定同版本）。
 	// 智能体的 system_prompt / persona 据此进入判定提示，model 用于计量归因。
 	AgentSnapshot *LeadMiningConfigSnapshot
+	PolicyVersion uint
 	// Scope / ContextView 为不可变上下文快照；存在时判定必须按 audience 过滤历史并绑定 canonical session。
 	Scope              *agentcontext.ConversationScope
 	ContextView        *agentcontext.AgentConversationContext

@@ -122,9 +122,14 @@ func buildLeadAnalysisContext(ctx context.Context, cycleID string, identity repo
 		}
 	}
 	frozenPolicy.Rule.SystemDescription = strings.TrimSpace(frozenPolicy.Rule.SystemDescription + "\n" + leadAnalysisMetadataInstruction)
+	var policyVersion uint
+	if frozenPolicy.Quality != nil {
+		policyVersion = frozenPolicy.Quality.Version
+	}
 	jctx := &LeadJudgeContext{JudgementID: cycleID, Rule: frozenPolicy.Rule, Messages: messages, ChannelAccountID: identity.CanonicalAccountID,
 		AccountID: identity.AccountID, Platform: identity.Platform, IsGroup: identity.IsGroup, GroupID: current.GroupID,
-		Evidence: newLeadAnalysisEvidence(window.Rows), AgentSnapshot: frozenPolicy.Agent, Scope: &view.Scope, ContextView: view,
+		Evidence: newLeadAnalysisEvidence(window.Rows), AgentSnapshot: frozenPolicy.Agent, PolicyVersion: policyVersion,
+		Scope: &view.Scope, ContextView: view,
 		WindowRounds: window.WindowRounds, ConversationRounds: window.ConversationRounds}
 	return jctx, current, nil
 }

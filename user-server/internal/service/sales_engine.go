@@ -90,6 +90,57 @@ type SalesEngine struct {
 
 	glossary   GlossaryRenderer
 	calibrator OutputCalibrator
+
+	outcomeService *ModelDispatchOutcomeService
+}
+
+func (e *SalesEngine) SetModelDispatchOutcomeService(svc *ModelDispatchOutcomeService) {
+	if e != nil {
+		e.outcomeService = svc
+	}
+}
+
+func (e *SalesEngine) replyDispatchOutcomeService() *ModelDispatchOutcomeService {
+	if e != nil && e.outcomeService != nil {
+		return e.outcomeService
+	}
+	return NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository())
+}
+
+func salesReplyDispatchMeta(req *SalesRequest, stage string) ModelDispatchMeta {
+	meta := ModelDispatchMeta{Module: "reply", Stage: stage}
+	if req == nil {
+		return meta
+	}
+	meta.AccountID = req.AccountID
+	if meta.AccountID == 0 && req.ContextView != nil {
+		meta.AccountID = req.ContextView.Scope.ChannelAccountID
+	}
+	meta.AgentID = agentIDFromCtx(req)
+	meta.PolicyVersion = req.PolicyVersion
+	if req.ContextView != nil {
+		meta.TaskID = strings.TrimSpace(req.ContextView.Current.MessageID)
+	}
+	if meta.TaskID == "" {
+		meta.TaskID = strings.TrimSpace(req.MessageID)
+	}
+	if meta.TaskID == "" {
+		meta.TaskID = strings.TrimSpace(req.CorrelationID)
+	}
+	if meta.TaskID == "" {
+		meta.TaskID = strings.TrimSpace(req.SessionID)
+	}
+	return meta
+}
+
+func (e *SalesEngine) dispatchReply(ctx context.Context, req *SalesRequest, dispatchReq llm.DispatchRequest, stage string,
+	invoke func(context.Context, llm.DispatchRequest) (*llm.DispatchResult, error), validate func(*llm.DispatchResult) error) (*llm.DispatchResult, error) {
+	outcomeService := e.replyDispatchOutcomeService()
+	meta := salesReplyDispatchMeta(req, stage)
+	if outcomeService.Ready(ctx) && meta.AccountID > 0 && meta.AgentID > 0 && meta.TaskID != "" {
+		return outcomeService.Dispatch(ctx, meta, dispatchReq, invoke, validate)
+	}
+	return invoke(ctx, dispatchReq)
 }
 
 // SetIntentChainLookup 注入意图→工具调用流绑定层（装配层调用；运行期只读）。

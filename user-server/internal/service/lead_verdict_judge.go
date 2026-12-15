@@ -9,6 +9,7 @@ import (
 	agentcontext "hivemtk-user/internal/aiagent/context"
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/repository"
 )
 
 const leadVerdictMaxTokens = 1024
@@ -18,10 +19,13 @@ type LeadVerdictJudge interface {
 }
 
 func (j *dispatcherJudge) JudgeVerdict(ctx context.Context, jctx *LeadJudgeContext, recall LeadRecallResult) (*LeadVerdict, error) {
+	return judgeLeadVerdict(ctx, llm.GetGlobalDispatcher(), jctx, recall, j.outcomeService)
+}
+
+func judgeLeadVerdict(ctx context.Context, dispatcher *llm.Dispatcher, jctx *LeadJudgeContext, recall LeadRecallResult, outcomeService *ModelDispatchOutcomeService) (*LeadVerdict, error) {
 	if jctx == nil {
 		return nil, fmt.Errorf("两层判定上下文为空")
 	}
-	dispatcher := llm.GetGlobalDispatcher()
 	if dispatcher == nil {
 		return nil, fmt.Errorf("llm dispatcher 未初始化")
 	}
@@ -40,15 +44,55 @@ func (j *dispatcherJudge) JudgeVerdict(ctx context.Context, jctx *LeadJudgeConte
 		return nil, err
 	}
 	var verdict LeadVerdict
-	if _, err := dispatcher.DispatchStructured(ctx, req, &verdict); err != nil {
+	invoke := func(callCtx context.Context, callReq llm.DispatchRequest) (*llm.DispatchResult, error) {
+		return dispatcher.DispatchStructured(callCtx, callReq, &verdict)
+	}
+	validate := func(result *llm.DispatchResult) error {
+		if result == nil || strings.TrimSpace(result.Content) == "" {
+			return llm.ErrLLMOutputInvalid
+		}
+		return nil
+	}
+	if outcomeService == nil {
+		outcomeService = NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepository())
+	}
+	meta := leadVerdictOutcomeMeta(jctx)
+	var err error
+	if outcomeService.Ready(ctx) && meta.AccountID > 0 && meta.AgentID > 0 && meta.TaskID != "" {
+		_, err = outcomeService.Dispatch(ctx, meta, req, invoke, validate)
+	} else {
+		_, err = invoke(ctx, req)
+	}
+	if err != nil {
 		return nil, err
 	}
 	normalized := normalizeLeadVerdict(verdict, allowed)
 	return &normalized, nil
 }
 
+func leadVerdictOutcomeMeta(jctx *LeadJudgeContext) ModelDispatchMeta {
+	meta := ModelDispatchMeta{Module: "lead", Stage: "lead_verdict", TaskID: strings.TrimSpace(jctx.JudgementID)}
+	if jctx.ChannelAccountID > 0 {
+		meta.AccountID = jctx.ChannelAccountID
+	} else if jctx.ContextView != nil && jctx.ContextView.Scope.ChannelAccountID > 0 {
+		meta.AccountID = jctx.ContextView.Scope.ChannelAccountID
+	}
+	if jctx.AgentSnapshot != nil {
+		meta.AgentID = jctx.AgentSnapshot.LeadAgentID
+	}
+	if meta.TaskID == "" && jctx.ContextView != nil {
+		meta.TaskID = strings.TrimSpace(jctx.ContextView.SnapshotID)
+	}
+	meta.PolicyVersion = uint64(jctx.PolicyVersion)
+	return meta
+}
+
 func (j *leadReactDispatcherJudge) JudgeVerdict(ctx context.Context, jctx *LeadJudgeContext, recall LeadRecallResult) (*LeadVerdict, error) {
-	return (&dispatcherJudge{}).JudgeVerdict(ctx, jctx, recall)
+	dispatcher := j.dispatcher
+	if dispatcher == nil {
+		dispatcher = llm.GetGlobalDispatcher()
+	}
+	return judgeLeadVerdict(ctx, dispatcher, jctx, recall, j.outcomeService)
 }
 
 func leadVerdictDispatchRequest(jctx *LeadJudgeContext, recall LeadRecallResult) llm.DispatchRequest {

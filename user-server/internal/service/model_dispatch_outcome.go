@@ -31,6 +31,10 @@ func NewModelDispatchOutcomeService(repo *repository.ModelDispatchOutcomeReposit
 	return &ModelDispatchOutcomeService{repo: repo}
 }
 
+func (s *ModelDispatchOutcomeService) Ready(ctx context.Context) bool {
+	return s != nil && s.repo != nil && s.repo.Ready(ctx)
+}
+
 func (meta ModelDispatchMeta) authorizedFallbacks() []string {
 	var names []string
 	for name, version := range meta.AllowedFallbacks {
@@ -137,9 +141,11 @@ func evaluateModelResponse(outcome *model.ModelDispatchOutcome, trace *llm.Model
 		outcome.Failure = "invalid_response"
 		return llm.ErrLLMOutputInvalid
 	}
-	if _, err := llm.CheckGenerateResult(llm.GenerateResult{Content: result.Content, FinishReason: result.FinishReason}); err != nil {
-		outcome.Failure = "invalid_response"
-		return err
+	if result.FinishReason != "tool_calls" || len(result.ToolCalls) == 0 {
+		if _, err := llm.CheckGenerateResult(llm.GenerateResult{Content: result.Content, FinishReason: result.FinishReason}); err != nil {
+			outcome.Failure = "invalid_response"
+			return err
+		}
 	}
 	if outcome.Overridden {
 		outcome.Failure = "global_override"

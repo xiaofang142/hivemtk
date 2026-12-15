@@ -237,7 +237,8 @@ func salesRequestFromIncomingContext(sessionID, customerID string, in *IncomingC
 	if in == nil {
 		in = &IncomingContext{}
 	}
-	return &dto.SalesRequest{
+	accountID, _ := strconv.ParseUint(strings.TrimSpace(in.AccountID), 10, 64)
+	request := &dto.SalesRequest{
 		SessionID:       sessionID,
 		CustomerID:      customerID,
 		OneID:           in.OneID,
@@ -257,7 +258,12 @@ func salesRequestFromIncomingContext(sessionID, customerID string, in *IncomingC
 		GroupID:         in.GroupID,
 		GroupName:       in.GroupName,
 		ContextView:     in.ContextView,
+		AccountID:       uint(accountID),
 	}
+	if in.ReplyAuthorization != nil {
+		request.PolicyVersion = uint64(in.ReplyAuthorization.PolicyVersion)
+	}
+	return request
 }
 
 type HandleResult struct {

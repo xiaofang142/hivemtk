@@ -325,3 +325,70 @@ func copyMap(source map[string]any) map[string]any {
 	}
 	return copied
 }
+
+func TestAgentQualityReviewControllerListsFailureRecords(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := tenant.OnlyTenant(context.Background(), 7)
+	db := testutil.NewTestDB(t, &model.AgentQualityReview{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisScope{}).WithContext(ctx)
+	now := time.Unix(1700605000, 0).UTC()
+	scope := model.LeadAnalysisScope{ScopeID: "scope-42", TenantID: 7, CanonicalAccountID: 42, Platform: "qq", Module: "lead", ConversationID: "g-42"}
+	if err := db.Create(&scope).Error; err != nil {
+		t.Fatal(err)
+	}
+	cycle := model.LeadAnalysisCycle{CycleID: "cycle-42", TenantID: 7, ScopeID: "scope-42", DeadlineAt: now, LeaseUntil: now, DueAt: now}
+	if err := db.Create(&cycle).Error; err != nil {
+		t.Fatal(err)
+	}
+	review := model.AgentQualityReview{TenantID: 7, WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: "cycle-42",
+		Stage: model.AgentWorkStageAnalyse, ReasonCode: "parse_failures_exhausted",
+		Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending,
+		Reason: "结构连续失败", CheckpointJSON: "{}"}
+	if err := db.Create(&review).Error; err != nil {
+		t.Fatal(err)
+	}
+	resolver := func(_ context.Context, userID uint) (service.CustomerDataScope, error) {
+		if userID == 1 {
+			return service.CustomerDataScope{UserID: 1, AllAccounts: true}, nil
+		}
+		return service.CustomerDataScope{UserID: userID, RestrictedAccounts: true, AccountIDs: []string{"42"}}, nil
+	}
+	reviewService := service.NewAgentQualityReviewService(repository.NewAgentQualitySampleRepository(db), resolver)
+	reviewController := NewAgentQualityReviewController(reviewService)
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		userID, _ := strconv.ParseUint(c.GetHeader("X-Test-User"), 10, 64)
+		c.Set("user_id", uint(userID))
+		c.Request = c.Request.WithContext(tenant.OnlyTenant(c.Request.Context(), 7))
+		c.Next()
+	})
+	engine.GET("/api/agent-quality/reviews", reviewController.List)
+	request := httptest.NewRequest(http.MethodGet, "/api/agent-quality/reviews?kind=failure&module=lead&account_id=42&status=pending&reason=parse_failures_exhausted&limit=10", nil)
+	request.Header.Set("X-Test-User", "2")
+	recorder := httptest.NewRecorder()
+	engine.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("失败复核列表读取失败: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	decoded := map[string]any{}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := decoded["data"].(map[string]any)
+	list, _ := data["list"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("失败复核列表数量错误: %v", decoded)
+	}
+	item, _ := list[0].(map[string]any)
+	if item["kind"] != "failure" || item["id"] != float64(review.ID) || item["account_id"] != float64(42) || item["module"] != "lead" ||
+		item["status"] != "pending" || item["work_type"] != model.AgentWorkTypeLeadAnalysisCycle || item["work_id"] != "cycle-42" ||
+		item["reason_code"] != "parse_failures_exhausted" {
+		t.Fatalf("失败复核条目错误: %v", item)
+	}
+	otherRequest := httptest.NewRequest(http.MethodGet, "/api/agent-quality/reviews?kind=failure&account_id=43", nil)
+	otherRequest.Header.Set("X-Test-User", "2")
+	otherRecorder := httptest.NewRecorder()
+	engine.ServeHTTP(otherRecorder, otherRequest)
+	if otherRecorder.Code != http.StatusForbidden {
+		t.Fatalf("越权账号失败复核应 403: status=%d body=%s", otherRecorder.Code, otherRecorder.Body.String())
+	}
+}

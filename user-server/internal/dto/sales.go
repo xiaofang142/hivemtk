@@ -324,7 +324,9 @@ type SalesRequest struct {
 	// 各执行场景只读取最小必要视图，不得在消息正文里拼接业务备注。
 	ContextView *agentcontext.AgentConversationContext `json:"context_view,omitempty"`
 
-	AgentContext *AgentContext `json:"agent_context,omitempty"`
+	AgentContext  *AgentContext `json:"agent_context,omitempty"`
+	AccountID     uint          `json:"account_id,omitempty"`
+	PolicyVersion uint64        `json:"policy_version,omitempty"`
 
 	// IsFirstTurn 标记是否为会话首条消息（用于行为层拟人 thinking pause 判定），
 	// 由上游 chat_visitor / web_chat 等入口根据 session 消息历史判断后填入
