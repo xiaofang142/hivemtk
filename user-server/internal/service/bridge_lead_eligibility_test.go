@@ -8,7 +8,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
 )
 
@@ -27,7 +27,7 @@ func TestBridgeLead_OnlyTrustedLiveInboundIsEligible(t *testing.T) {
 		{name: "过期消息不触发新主动动作", sender: "customer", old: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.MessageHub{})
+			database := inboundfixture.NewTestDB(t)
 			svc := NewInboxIngressService()
 			svc.hubRepo = repository.NewMessageHubRepositoryWithDB(database)
 			svc.cache = nil

@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 // TestHandleIngress_HumanLock_StillIdempotentByMsgID 守护「人工锁定不得跳过 msg_id 幂等」这条顺序。
@@ -65,7 +66,7 @@ func TestHandleIngress_HumanLock_StillIdempotentByMsgID(t *testing.T) {
 // TestHandleIngress_HumanLock_NewMessagePersistsWithoutAI 保住反方向：锁定会话的**新**消息
 // 仍要落库、但不穿透 AI。幂等判定前移不能把这条既有语义一起改掉。
 func TestHandleIngress_HumanLock_NewMessagePersistsWithoutAI(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

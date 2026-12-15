@@ -24,6 +24,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/tracing"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
@@ -303,12 +304,12 @@ func cg06Setup(t *testing.T, intent service.IntentRecognizerInterface) (IngressP
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
 	t.Cleanup(service.DisableAIQuietHoursForTest(true))
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
+	database := inboundfixture.NewTestDB(t,
+		&model.InboxConversation{},
 		&model.WebhookEvent{}, &model.IntegrationAccount{}, &model.DelayedOutboundReply{},
 		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
-		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},
-		&model.MessageTrace{}, &model.Channel{}, &model.ChannelAccount{},
+		&model.AgentStatus{}, &model.Customer{},
+		&model.MessageTrace{},
 		&model.AIAgent{}, &model.ChannelAgentBinding{}, &model.FAQEntry{},
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
 	)

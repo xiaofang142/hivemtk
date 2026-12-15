@@ -42,7 +42,7 @@ import (
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/testutil/outboundfixture"
 
 	"gorm.io/gorm"
@@ -222,6 +222,15 @@ func c01SetupAI(t *testing.T, rag *fakeRAGSearcher, intent interface {
 	return c01SetupAIForTenant(t, c01TenantA, rag, intent)
 }
 
+func newDouyinReplyTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	return inboundfixture.NewTestDB(t,
+		&model.InboxConversation{}, &model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
+		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
+		&model.AgentStatus{}, &model.Customer{}, &model.AIAgent{},
+	)
+}
+
 func c01SetupAIForTenant(t *testing.T, fixtureTenant uint, rag *fakeRAGSearcher, intent interface {
 	Recognize(ctx context.Context, sessionID, customerID, text string) (*dto.RecognizeResult, error)
 }) (*WebhookService, *SmartCSOrchestrator, *gorm.DB) {
@@ -230,13 +239,7 @@ func c01SetupAIForTenant(t *testing.T, fixtureTenant uint, rag *fakeRAGSearcher,
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
-		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
-		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.AIAgent{},
-	)
+	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, fixtureTenant, c01Channel, "cs01-a1"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}
@@ -493,13 +496,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 	previousEdition := edition.Current()
 	edition.ResetForTest(edition.TypeCustom)
 	t.Cleanup(func() { edition.ResetForTest(previousEdition) })
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{}, &DelayedOutboundReply{},
-		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
-		&model.AgentStatus{}, &model.Customer{}, &model.FeedbackRecordORM{},
-		&model.Channel{}, &model.ChannelAccount{}, &model.AIAgent{},
-	)
+	database := newDouyinReplyTestDB(t)
 	if accountID := seedCanonicalBridgeOutboundAccount(t, database, c01TenantA, c01Channel, "cs01-empty"); accountID != c01AccountA1 {
 		t.Fatalf("CS01 empty canonical 账号 ID=%q，期望 %q", accountID, c01AccountA1)
 	}
@@ -563,7 +560,7 @@ func TestSmartCS01_ModelEmptyReply_FallbackNotMasqueradingAsKnowledgeHit(t *test
 // AI 触发仍 1 次、库内同 msg_id 行仍 1 条。
 func TestHandleIngressCS01_ReplayNegative_SameEventIDNoSecondInbound(t *testing.T) {
 	t.Setenv("AI_DEBOUNCE_SECONDS", "0")
-	database := testutil.NewTestDB(t, &model.MessageHub{}, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
+	database := inboundfixture.NewTestDB(t, &model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{})
 	svc := NewInboxIngressService()
 	svc.autoReplySvc = &AutoReplyService{gate: &AccountMessageGate{resolve: func(context.Context, AccountMessageScope) (*model.ChannelAccount, error) {
 		return &model.ChannelAccount{ID: 1, TenantID: c01TenantA, Status: 1, AutoReplyAgentID: uintPtr(8), PrivateReplyEnabled: true, PrivateReplyMessageThreshold: 1}, nil
@@ -689,7 +686,7 @@ func TestIngressCS01_CrossTenantNegative_TenantBIsolatedNoOutbound(t *testing.T)
 	t.Cleanup(func() { tenant.SetMode(prev) })
 
 	setupBridgeWhitelistForTest(t, c01Channel)
-	database := testutil.NewTestDB(t, &model.MessageHub{})
+	database := inboundfixture.NewTestDB(t)
 	outboundfixture.Migrate(t, database)
 	svc := NewInboxIngressService(capregistry.AuthorizeBridgeSubmission)
 	SetGlobalInboxIngressService(svc)

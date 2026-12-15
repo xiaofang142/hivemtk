@@ -13,6 +13,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/repository"
 )
@@ -34,16 +35,13 @@ func newReplyIngressFixture(t *testing.T, platform, accountID string, models ...
 func newReplyIngressFixtureWithDB(t *testing.T, openDB func(testing.TB, ...any) *gorm.DB, platform, accountID string, models ...any) *replyIngressFixture {
 	t.Helper()
 	ctx := edition.WithContext(tenant.ContextWithDefault(context.Background()), edition.TypeCustom)
-	models = append(models, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{},
+	models = append(models,
 		&model.ReplyMessageScope{}, &model.ReplyMessageReceipt{}, &model.ReplyMessageBatch{},
-		&model.DelayedOutboundReply{}, &model.FeedbackRecordORM{})
-	if defaultAccountNamespace(platform) == AccountNamespacePlatform {
-		models = append(models, &model.PlatformChannelAccount{})
-	}
+		&model.DelayedOutboundReply{})
 	if platform == "telegram" {
 		models = append(models, &model.TelegramAccount{})
 	}
-	database := openDB(t, models...)
+	database := openDB(t, inboundfixture.Models(models...)...)
 	memCache := cache.NewMemoryCache()
 	t.Cleanup(memCache.Close)
 	f := &replyIngressFixture{

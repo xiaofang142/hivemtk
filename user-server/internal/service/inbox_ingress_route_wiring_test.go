@@ -6,6 +6,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
 )
 
@@ -75,7 +76,7 @@ func TestIngress_DiscardRuleStopsPipeline(t *testing.T) {
 }
 
 func TestIngress_RouteRuleIDRecorded(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
+	db := inboundfixture.NewTestDBOrSkip(t, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
 	ctx := context.Background()
 
 	const (
@@ -117,7 +118,7 @@ func TestIngress_RouteRuleIDRecorded(t *testing.T) {
 }
 
 func TestIngress_NoRuleKeepsLegacyBehavior(t *testing.T) {
-	testutil.NewTestDBOrSkip(t, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
+	inboundfixture.NewTestDBOrSkip(t, &model.ChannelRouteRule{}, &model.ChannelEventAudit{})
 	svc := NewInboxIngressService()
 	evt := &model.MessageEvent{
 		EventID:        "route-none-evt-1",

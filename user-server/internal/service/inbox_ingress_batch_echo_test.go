@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"hivemtk-user/internal/model"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 )
 
 // 承诺 18 的批次半边：批次路径 handleIngressSingleForBatch 里那份 Blocked 分支
@@ -28,7 +28,7 @@ import (
 // 判 IsSelfEcho。这里刻意**不**手工塞 Extra["channel_msg_id"]：塞了就是在验夹具而不是验判定。
 
 func TestHandleIngressBatch_SelfEchoPersistsNothingAndDupPersists(t *testing.T) {
-	db := testutil.NewTestDBOrSkip(t, &model.MessageHub{})
+	db := inboundfixture.NewTestDBOrSkip(t)
 	svc := NewInboxIngressService()
 	ctx := context.Background()
 

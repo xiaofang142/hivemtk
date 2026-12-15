@@ -11,7 +11,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -58,7 +58,7 @@ func TestGatewayReport_RejectsNonCanonicalSchemaBeforeIngress(t *testing.T) {
 }
 
 func TestGatewaySageXReport_DuplicateEventsUsePersistedInboxIdentity(t *testing.T) {
-	database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.FeedbackRecordORM{})
+	database := inboundfixture.NewTestDB(t, &model.ChannelRouteRule{})
 	modeOn(t)
 	fixture := seedCanonicalBridgeFixture(t, database, 18, "qq", "duplicate-inbox-identity")
 	handler := NewBridgeIngestHandler(service.NewInboxIngressService())
@@ -93,7 +93,7 @@ func TestGatewaySageXReport_ContentUsesCurrentInboxPolicy(t *testing.T) {
 		{"legacy_multi_image_text", "[3张图片]", "text", "", 1},
 	} {
 		t.Run(contentCase.name, func(t *testing.T) {
-			database := testutil.NewTestDB(t, &model.Channel{}, &model.ChannelAccount{}, &model.MessageHub{}, &model.ChannelRouteRule{}, &model.FeedbackRecordORM{})
+			database := inboundfixture.NewTestDB(t, &model.ChannelRouteRule{})
 			modeOn(t)
 			fixture := seedCanonicalBridgeFixture(t, database, 18, "personal_wx", contentCase.name)
 			handler := NewBridgeIngestHandler(service.NewInboxIngressService())

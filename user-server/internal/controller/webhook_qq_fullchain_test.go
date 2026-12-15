@@ -31,7 +31,7 @@ import (
 	"hivemtk-user/internal/pkg/edition"
 	"hivemtk-user/internal/pkg/featureflag"
 	"hivemtk-user/internal/pkg/tenant"
-	"hivemtk-user/internal/pkg/testutil"
+	"hivemtk-user/internal/pkg/testutil/inboundfixture"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -261,12 +261,8 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 	// 禁用 AI 回复静默时段(23:00-7:00 延迟队列会拦截出站,干扰测试断言)
 	t.Cleanup(service.DisableAIQuietHoursForTest(true)) // 异步回复完成前保留测试装配，结束时恢复。
 
-	database := testutil.NewTestDB(t,
-		&model.Channel{},
-		&model.ChannelAccount{},
-		&model.PlatformChannelAccount{},
+	database := inboundfixture.NewTestDB(t,
 		&model.QQAccount{},
-		&model.MessageHub{},
 		&model.DelayedOutboundReply{},
 		&model.InboxConversation{},
 		&model.WebhookEvent{},
@@ -280,7 +276,6 @@ func setupQQFullchain(t *testing.T) *qqFullchainEnv {
 		&model.Customer{},
 		&model.AIAgent{},
 		&model.ChannelAgentBinding{},
-		&model.FeedbackRecordORM{},
 		&model.ReplyMessageScope{},
 		&model.ChannelRouteRule{},
 		&model.ReplyMessageReceipt{},
