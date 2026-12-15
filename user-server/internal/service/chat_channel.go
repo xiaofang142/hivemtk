@@ -24,11 +24,8 @@ import (
 // ErrChatChannelNotFound 渠道不存在（控制器据此回 404，而不是 400）
 var ErrChatChannelNotFound = errors.New("渠道不存在")
 
-// chatChannelStore 是 ChatChannelService 依赖的仓储契约。
-// 生产装配仍传 *repository.ChatChannelRepository；抽象出来是为了让作用域判据
-// 能在不连库的单元测试里验证"系统作用域绝不走主键读取"。
 type chatChannelStore interface {
-	Create(ctx context.Context, channel *model.ChatChannel) error
+	CreateWithAccount(ctx context.Context, channel *model.ChatChannel, account *model.ChannelAccount) error
 	Updates(ctx context.Context, id uint, updates map[string]any) error
 	UpdateField(ctx context.Context, id uint, field string, value any) error
 	GetByID(ctx context.Context, id uint) (*model.ChatChannel, error)
@@ -237,7 +234,6 @@ type ChannelCreateResult struct {
 	AppSecret string             `json:"app_secret"`
 }
 
-// Create 创建渠道（生成 AppKey + AppSecret）
 func (s *ChatChannelService) Create(ctx context.Context, req *CreateChannelRequest, createdBy uint) (*ChannelCreateResult, error) {
 	if req == nil {
 		return nil, errors.New("请求不能为空")
@@ -248,7 +244,15 @@ func (s *ChatChannelService) Create(ctx context.Context, req *CreateChannelReque
 	if req.AllowedOrigins.IsEmpty() {
 		return nil, errors.New("至少配置一个允许的 origin")
 	}
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || tenant.IsSystemScope(ctx) {
+		return nil, errors.New("创建渠道需要有效的租户上下文")
+	}
 
+	identifyCode, err := generateIdentifyCode()
+	if err != nil {
+		return nil, fmt.Errorf("生成渠道识别码失败: %w", err)
+	}
 	appKey, err := generateAppKey()
 	if err != nil {
 		return nil, fmt.Errorf("生成 AppKey 失败: %w", err)
@@ -259,6 +263,7 @@ func (s *ChatChannelService) Create(ctx context.Context, req *CreateChannelReque
 	}
 
 	channel := &model.ChatChannel{
+		TenantID:            tenantID,
 		ChannelID:           uuid.NewString(),
 		ChannelName:         req.ChannelName,
 		AppKey:              appKey,
@@ -282,26 +287,17 @@ func (s *ChatChannelService) Create(ctx context.Context, req *CreateChannelReque
 		channel.ConfidenceThreshold = *req.ConfidenceThreshold
 	}
 
-	if err := s.repo.Create(ctx, channel); err != nil {
+	account := &model.ChannelAccount{
+		TenantID:     tenantID,
+		Name:         channel.ChannelName,
+		Type:         "dm",
+		Status:       1,
+		DataScope:    "{}",
+		OwnerUserIDs: model.JSONStrings{},
+		IdentifyCode: identifyCode,
+	}
+	if err := s.repo.CreateWithAccount(tenant.WithTenantID(ctx, tenantID), channel, account); err != nil {
 		return nil, fmt.Errorf("保存渠道失败: %w", err)
-	}
-
-	// GORM 的 `default:` 标签会在 INSERT 时把显式零值换成默认值：auto_assign=false 被写成
-	// true、confidence_threshold=0 被写成 0.70。这两个 0 值都是合法配置（关闭自动分配、
-	// 阈值 0 = 始终转人工），创建后必须显式回写，否则前端保存成功但配置静默回弹。
-	zeroFix := map[string]any{}
-	if req.AutoAssign != nil && !*req.AutoAssign {
-		zeroFix["auto_assign"] = false
-		channel.AutoAssign = false
-	}
-	if req.ConfidenceThreshold != nil && *req.ConfidenceThreshold == 0 {
-		zeroFix["confidence_threshold"] = 0.0
-		channel.ConfidenceThreshold = 0
-	}
-	if len(zeroFix) > 0 {
-		if err := s.repo.Updates(ctx, channel.ID, zeroFix); err != nil {
-			return nil, fmt.Errorf("保存渠道配置失败: %w", err)
-		}
 	}
 
 	return &ChannelCreateResult{
