@@ -178,7 +178,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 		return errors.New("ai reply recovery row unavailable")
 	}
 	now := time.Now()
-	if w.replyAlreadyPending(ctx, row) {
+	if row.Reason != "reply_message_threshold_wait" && w.replyAlreadyPending(ctx, row) {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	if w.aiGenerationInFlight(ctx, row) {
