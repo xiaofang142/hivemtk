@@ -11,6 +11,12 @@
 - 线上验收：84003（真实桥接消息）无需新消息自动触发，批次 `09b5bac6…` completed、收据 consumed，出站 84213 quiet-hours 延迟至 07:00；后续真实消息 84256 批次 `e5950577…` completed、收据 consumed、出站 84273 为真实非兜底内容；企业微信联调测试群（chatid `wrj-8IGQAAELKaVRt2jpY9yCTEHEPdLQ`）回调 84266 → AI 回复 84271（is_group=true、真实内容）→ 延迟队列 4274 07:00，`appchat/send` 实测 errcode=0。
 - 说明：安静时段 23:00-07:00 内新出站均按设计进入延迟队列等待 07:00 重放；未修改全局 quiet-hours 参数。
 
+## 2026-12-16 · 移除服务端安静时段逻辑（链 A）
+
+- API 发布 `41776d792` 后续合并提交（见本次发布台账）：`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
+- 代码：AI 回复默认不再进入安静时段延迟/错误顺延，`dispatchDueDelayedOutbound` 不再因安静时段跳过；触达装配 `cfg.QuietHoursEnabled=false`；配置种子与参数中心元数据移除上述 6 项（默认定义 296→290）；服务端不再承担“防止打扰/个性化时段”策略，后续由下发侧实现。
+- 文档与前端：架构图/出站契约/验收说明移除安静时段门；中文延迟提示改为“回复已进入延迟重试队列，稍后重试发送”。历史延迟行仅保留重放兼容，不产生新的安静时段延迟。
+
 ## 2026-12-16 · 回复链路收口、失效模型清理与线上回归（链 A）
 
 - 北京时间 01:26:33 API 发布 `41776d792`（关闭已被回复覆盖的 pending 收据 + `v3.155.0` 从 `low_cost`/`intent_recognize` 路由备选移除鉴权失效的 `deepseek-chat-primary`，保留 `tokenrouter-free-secondary` 与 `minekuai-deepseek-v4-1-flash`）。二进制 sha256 `510b57b7f73a495f…`，回滚点 `user-server.bak-20261216-012534`，容器启动 `2026-12-15T17:26:33.661077154Z`；`v3.154.0`/`v3.155.0` 均 completed，`llm_routing_rules` 备选已无 `deepseek-chat-primary`。

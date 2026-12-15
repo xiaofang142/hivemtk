@@ -327,7 +327,7 @@ func (l *outboundLifecycle) prepare(ctx context.Context, req outboundLifecycleRe
 	prepared := outboundPreparation{
 		row:      persisted,
 		created:  row.ID == persisted.ID,
-		deferred: req.QuietHoursDeferred || quietHoursHeld(persisted) || !isDelayedReplay(ctx) && loadAIReplyQuietHoursFn()(time.Now()),
+		deferred: req.QuietHoursDeferred || quietHoursHeld(persisted),
 	}
 	enqueueSpan.Output(map[string]any{
 		"msg_id":           persisted.MsgID,

@@ -3008,7 +3008,7 @@
   "sessionReply": {
     "local": "回复已保存，等待访客确认收取",
     "queued": "回复已排队，等待渠道发送",
-    "delayed": "回复已排队，将在免打扰时段结束后发送",
+    "delayed": "回复已进入延迟重试队列，稍后重试发送",
     "platform_confirmed": "平台已受理，等待送达回执",
     "delivered": "回复已送达",
     "failed": "回复未送达，请检查渠道状态",

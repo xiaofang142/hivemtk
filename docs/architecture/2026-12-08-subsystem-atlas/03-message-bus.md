@@ -51,7 +51,7 @@ flowchart TB
     OUT["sendOutbound<br/>渲染 / ClaimReply / 生命周期"]
     CANON[("canonical 出站行<br/>pending / sent / send_failed / unknown")]
     RETRY[("延迟出站 / 发送重试表")]
-    DELAY["quiet hours 延迟<br/>30s ticker + token 租约"]
+    DELAY["失败重试延迟<br/>30s ticker + token 租约"]
   end
 
   subgraph EXIT["对外发送出口"]
@@ -152,7 +152,7 @@ sequenceDiagram
   AI->>O: deliverAIResult 接受答案
   O->>O: 人工锁 / 重复话术 / ClaimReply
   O->>DB: lifecycle.Begin 写 canonical pending
-  O->>O: replyBatch.consume / quiet hours
+  O->>O: replyBatch.consume
   alt 官方发送器
     O->>E: sender.Send
     E-->>O: Sent / Queued / 错误

@@ -296,7 +296,7 @@ const statusType = (s) => ({
 }[s] || 'info')
 
 const purposeText = (p) => ({
-  quiet_hours: '静默时段',
+  quiet_hours: '延迟回复',
   compliance: '合规窗口'
 }[p] || p || '-')
 

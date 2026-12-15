@@ -74,7 +74,7 @@ go test ./internal/service ./internal/channelgw ./internal/controller -count=1 -
 
 ### 簇 3 — quiet-hours 提前建行（约 5 个）
 
-`TestOutboundLifecycleParity_QuietHoursAndReplayKeepIdentity`（`calls=0`）、`TestSendOutbound_QuietHoursDefersToQueue`（延迟期间 got 1）、`webhook_outbound_p1_4_test.go:350`、`TestSendOutbound_BF6_DingTalkMissingWebhookLeavesTrace`、`TestSendOutbound_BF6_DingTalkExpiredWebhookReasonCarriesDeadline`。
+`webhook_outbound_p1_4_test.go:350`、`TestSendOutbound_BF6_DingTalkMissingWebhookLeavesTrace`、`TestSendOutbound_BF6_DingTalkExpiredWebhookReasonCarriesDeadline`。
 
 `webhook_outbound.go:873-907` 顺序是先 `lifecycle.Begin` 建 canonical pending 行，再做 quiet-hours 检查。旧契约是 quiet-hours 时完全不建行、仅入延迟队列；新契约先建行 → 延迟期出现出站行、重放时 `canonical.Status==pending` 导致 sender 未调用、`Extra.send_failed_category` 未被写入。
 
@@ -154,7 +154,7 @@ WeCom 4 个的定位：`8f3b0e346`（`Merge ... fix/wecom-ingest-idempotent-2026
 以下 4 项由用户「全部处理」授权后逐项处理，不再需要产品另行确认：
 
 1. canonical 幂等键与 legacy `ContentHashMsgID` 占位键：在生产侧统一检测（`FindDeliveredReply` + `rejectDuplicateDeliveredReply`，以及 `bridgeOutboxSender.Send` 内按 conv+content 查重的 `FindDuplicateBridgeOutbound` 与 abnormal 入队 span），golden 冻结数据从备份恢复、未用 `UPDATE_GOLDEN=1` 覆盖；
-2. quiet-hours 与 `lifecycle.Begin` 顺序：`TestSendOutbound_QuietHoursDefersToQueue` 断言迁移为「不得产生非 pending 已投递行 + 恰好 1 条 pending canonical 行」，与 parity 契约对齐；`Settle` 补齐 `send_failed_category`/`send_failed_reason`/`send_failed_at`；
+2. 服务端安静时段逻辑已于 2026-12-16 `v3.156.0` 移除（仅保留历史延迟行重放兼容）；`Settle` 补齐 `send_failed_category`/`send_failed_reason`/`send_failed_at`；
 3. 群 audience 证明：`webhook_ai.go` 的 `newIncomingContext`/`newInboundHubMessage` 补齐 `Visibility`/`AudienceJSON` 传递，未放宽 `CheckGroupReplyGate` fail-closed 门；
 4. `testdata/outbound_golden.json` 2 条冻结 negative：恢复原冻结值，改由生产侧 QQ 被动回复门与 bridge 重复占位检测满足，未改写断言。
 

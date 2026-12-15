@@ -104,7 +104,6 @@ flowchart TB
     CLAIM["agent_runtime.ClaimReply(eventID)"]
     LC["outboundLifecycle.Begin<br/>canonical pending 行"]
     CONSUME["replyBatch.consume"]
-    QH["quiet hours<br/>enqueueDelayedOutbound"]
     SEL["outboundSenderFor<br/>官方 sender"]
     BRIDGE["桥接 outbox<br/>本地不可达 / 冲突检查"]
     PUSH["sender.Send"]
@@ -285,14 +284,10 @@ sequenceDiagram
   end
   S->>S: 重复话术 / 账号 / 渲染 / ClaimReply
   S->>S: lifecycle.Begin canonical pending
-  S->>S: replyBatch.consume / quiet hours
-  alt 静默时段
-    S->>S: enqueueDelayedOutbound
-  else 立即发送
-    S->>P: sender.Send
-    P-->>S: Sent / Queued / 错误
-    S->>S: lifecycle.Settle
-  end
+  S->>S: replyBatch.consume
+  S->>P: sender.Send
+  P-->>S: Sent / Queued / 错误
+  S->>S: lifecycle.Settle
   alt 桥接 outbox
     P->>P: 客户端认领 inflight
     P->>P: commit 提交 committing
@@ -381,7 +376,6 @@ stateDiagram-v2
 | 25 | 出站幂等 | `outboundLifecycle.Begin` | canonical 行是否已 sent / delivered / unknown | 已终态直接处理；unknown 禁止自动重发 |
 | 26 | 账号授权 | `authorizeOutboundSubmission` | 账号是否有提交权限 | 不可重试失败 |
 | 27 | 渲染 | `RenderForChannel` | 只渲染一次 | 卡片降级文本，overflow 打点 |
-| 28 | 静默时段 | `enqueueDelayedOutbound` | 是否在 quiet hours | 延迟发送，保存最终 canonical 正文 |
 | 29 | 桥接冲突 | `FindConflictingOutboundReply` | 同会话同文案是否已在桥接队列 | 查询失败按可重试入队；重复则写审计并拒绝 |
 
 ---
@@ -453,7 +447,6 @@ stateDiagram-v2
 - [x] `sendOutbound` 的 canonical 状态只有 `pending / sent / send_failed / unknown`
 - [x] 桥接协议是三段式，`inflight` 直接 ack `delivered` 会被拒绝
 - [ ] 未验证：各渠道 sender 的 `Sent` 与 `Queued` 具体实现差异（需要按渠道逐个读 sender）
-- [ ] 未验证：quiet hours 的时区来源与跨天边界（读配置解析处再确认）
 - [ ] 未验证：`webhookMaxRetries` 的实际默认值与总耗时上界（读配置默认值再确认）
 - [ ] 未动态验收：整链在真实渠道上的端到端时延与成功率
 

@@ -49,26 +49,6 @@ const (
 // DelayedOutboundReply 别名（模型已收敛到 model 层，表 reach_delayed_outbound）
 type DelayedOutboundReply = model.DelayedOutboundReply
 
-// aiReplyQuietHoursStart / aiReplyQuietHoursEnd 每请求读参数中心（60s TTL 缓存），
-// 越界（<0 或 >23）回落代码默认。读取点形状：GetInt( 与 group/key 字面量同一行，
-// 满足 check-config-param-readpoints.py 硬闸。scope=全局（config_params 无租户维）。
-// 与 reach.quiet_hours_*（触达管线）是两条不同管道，各一组键，禁止合并。
-func aiReplyQuietHoursStart(ctx context.Context) int {
-	v := GlobalConfigParam().GetInt(ctx, "webhook", "ai_quiet_hours_start", aiReplyQuietStartHour)
-	if v < 0 || v > 23 {
-		return aiReplyQuietStartHour
-	}
-	return v
-}
-
-func aiReplyQuietHoursEnd(ctx context.Context) int {
-	v := GlobalConfigParam().GetInt(ctx, "webhook", "ai_quiet_hours_end", aiReplyQuietEndHour)
-	if v < 0 || v > 23 {
-		return aiReplyQuietEndHour
-	}
-	return v
-}
-
 // WhatsApp 回退模板（B7，2026-11-17）：WHATSAPP_FALLBACK_TEMPLATE(_LANG) 环境变量退役，
 // 入参数中心 channelbot 组（24h 客服窗口外的降级模板名与语言）。
 func whatsappFallbackTemplate(ctx context.Context) string {
@@ -79,64 +59,21 @@ func whatsappFallbackTemplateLang(ctx context.Context) string {
 	return GlobalConfigParam().GetString(ctx, "channelbot", "whatsapp_fallback_template_lang", "")
 }
 
-// AIAQuietHoursDisabledParam 是「AI 回复勿扰总开关」的参数键（agent_llm 组）。
-// SaaS 配置面改造（B8，2026-11-17）：DISABLE_AI_QUIET_HOURS 环境变量退役。
-const AIAQuietHoursDisabledParam = "ai_quiet_hours_disabled"
-
-func aiQuietHoursDisabled(ctx context.Context) bool {
-	return GlobalConfigParam().GetBool(ctx, "agent_llm", AIAQuietHoursDisabledParam, false)
-}
-
-// DisableAIQuietHoursForTest 测试装配口，替代已退役的 DISABLE_AI_QUIET_HOURS 环境变量
-// （仓内 9 处测试曾用它把勿扰窗顶掉）。与 SetGlobalForTest 同一先例：helper 放产码
-// 文件（不 import testing），跨包测试才能装——channelgw / controller 的测试都以
-// `service.DisableAIQuietHoursForTest` 调它，故不能像只被本包测试调用的那 14 扇
-// setter 一样搬进 _test.go（搬进去外部包的测试编译期就看不见了）。它是**导出**符号，
-// golangci `unused`（run.tests:false）只报未导出死代码，留在产码文件不会红。
-//
-// 实现走 aiReplyQuietHoursFn 替换缝而非全局配置桩：配置桩按「无租户前缀」塞缓存键，
-// 而测试（channelgw CS-06 等）跑在 tenant.ModeOn + 租户 ctx 下，getString 查的是
-// `tenant:<id>:agent_llm.…`，桩键必然 miss——勿扰窗照样激活，测试在 23:00–07:00
-// 窗口内必红（2026-11-17 024 B1 收口实测）。判定缝是全租户无关的单点，替换它
-// 对两种租户形态都成立。
-//
-// 体内一律经 storeAIReplyQuietHoursFn / loadAIReplyQuietHoursFn——本函数不得直摸
-// 全局（check-seam-guard.py 判据 3：accessor 之外 0 处直引）。2026-11-19 二次审核收口：
-// 此前直摸 4 处，是并行会话"把函数搬进 _test.go"未遂方案的根因（方向对、落点错——
-// 正解是写侧 accessor 随调用链进产码，见 storeAIReplyQuietHoursFn 注释）。
 func DisableAIQuietHoursForTest(disabled bool) func() {
 	orig := loadAIReplyQuietHoursFn()
 	if disabled {
 		storeAIReplyQuietHoursFn(func(time.Time) bool { return false })
 	} else {
-		storeAIReplyQuietHoursFn(isAIReplyQuietHours)
+		storeAIReplyQuietHoursFn(orig)
 	}
 	return func() {
 		storeAIReplyQuietHoursFn(orig)
 	}
 }
 
-func isAIReplyQuietHours(t time.Time) bool {
-	if aiQuietHoursDisabled(context.Background()) {
-		return false
-	}
-	// 判定在异步排水/重投链上被调用，无请求 ctx 可用，走 context.Background()。
-	// 参数中心 60s TTL 缓存，故不会每条消息打库。
-	// AI 回复免打扰维持 cstZone（J-12 分层：客户时区只进触达管线静默窗口；
-	// 本函数无客户档案上下文，属会话域节奏控制）。
-	return inQuietHoursWindow(t, aiReplyQuietHoursStart(context.Background()), aiReplyQuietHoursEnd(context.Background()), cstZone)
-}
-
-// aiReplyQuietHoursFn 免打扰判定的可换点（测试装替身，生产走 isAIReplyQuietHours）。
-//
-// 读写只走下面那对 accessor（aiReplyQuietHoursMu 守，包内其余位置直读 0 处）：它被两条
-// **异步链**读到 —— 延后出站排水循环在协程里经 nextSendRetryAt 与 sendOutbound 各读一次，
-// 而入站用例排队重投时会换掉它。var 本身在协程前快照挡不住：快照冻的是本地变量，
-// 函数体里那一句读的仍是同一个全局地址。
 var (
 	aiReplyQuietHoursMu sync.RWMutex
-
-	aiReplyQuietHoursFn = isAIReplyQuietHours
+	aiReplyQuietHoursFn = func(time.Time) bool { return false }
 )
 
 func loadAIReplyQuietHoursFn() func(time.Time) bool {
@@ -145,11 +82,6 @@ func loadAIReplyQuietHoursFn() func(time.Time) bool {
 	return aiReplyQuietHoursFn
 }
 
-// storeAIReplyQuietHoursFn 写侧 accessor。按本仓 seam 边界规则（见
-// scripts/check-seam-guard.py 文件头口径边界）"写侧同时被产码调用才留在本家文件"——
-// DisableAIQuietHoursForTest（导出测试缝，产码文件）是它的产码调用方，故它随迁至此，
-// 不再住 seam_guard_setters_test.go（注册表 setter 列已同步改回本家形态）。
-// 竞态不变量不变：同一全局的每一次读写都被 aiReplyQuietHoursMu synchronize。
 func storeAIReplyQuietHoursFn(fn func(time.Time) bool) {
 	aiReplyQuietHoursMu.Lock()
 	defer aiReplyQuietHoursMu.Unlock()
@@ -241,7 +173,7 @@ func bridgeOutboxCapable(channel WebhookChannel) bool {
 }
 
 func (s *WebhookService) enqueueDelayedOutbound(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, _ string, hubMsg *model.MessageHub, _ []model.RichCard) bool {
-	releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
+	releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietEndHour, cstZone)
 	if err := stageQuietHoursReply(ctx, s.delayedRepo, channel, accountID, p, hubMsg, releaseAt); err != nil {
 		logger.Ctx(ctx).Error().Err(err).Str("channel", string(channel)).Msg("[H-3] 延迟入队失败，已阻止直接发送")
 		return false
@@ -316,7 +248,7 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 		if row.Status != OutboundStatusPending {
 			return errors.New("静默出站不在待发状态")
 		}
-		releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
+		releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietEndHour, cstZone)
 		stage := func(messages *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository, claims repository.ReplyMessageBatchRepository) error {
 			if err := stageQuietHoursReply(ctx, tasks, request.Channel, request.AccountID, request.Payload, row, releaseAt); err != nil {
 				return err
@@ -357,7 +289,7 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 		return nil
 	})
 	if err != nil || stagingErr != nil {
-		prepared.deferred = prepared.deferred || request.QuietHoursDeferred || loadAIReplyQuietHoursFn()(time.Now())
+		prepared.deferred = prepared.deferred || request.QuietHoursDeferred
 		return prepared, errors.Join(err, stagingErr)
 	}
 	if consumed {
@@ -478,11 +410,6 @@ func nextSendRetryAt(now time.Time, attempts int, ce *ChannelError) time.Time {
 		delay = ce.RetryAfter
 	}
 	at := now.Add(delay)
-	// 免打扰时段内重投等于在深夜打扰客户，和首发同规则顺延到窗口开放。
-	// 取一次再调用：不在持锁期间跑可换出去的策略（见 loadAIReplyQuietHoursFn）。
-	if loadAIReplyQuietHoursFn()(at) {
-		at = nextQuietHoursRelease(at, aiReplyQuietHoursEnd(context.Background()), cstZone)
-	}
 	return at
 }
 
@@ -563,9 +490,6 @@ func (s *WebhookService) dispatchDueDelayedOutbound(ctx context.Context) {
 	} else if n > 0 {
 		logger.Ctx(ctx).Warn().Int64("stuck_sending", n).
 			Msg("[H-3] 存在超阈值仍为 sending 的延迟出站行：疑似投递中进程崩溃，需人工核对该会话是否已送达（本日志只观测，未回收）")
-	}
-	if loadAIReplyQuietHoursFn()(now) {
-		return
 	}
 	picked, err := s.delayedRepo.PickDueForUpdate(ctx, now, delayedOutboundBatchSize)
 	if err != nil {

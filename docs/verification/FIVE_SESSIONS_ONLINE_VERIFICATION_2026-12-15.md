@@ -29,7 +29,7 @@
   - 生产 `wecom_accounts` 租户 18 应用 4 已启用回调/AI；`webhook_path=/api/webhook/wecom/4?identify_code=...` 已带识别码；关联渠道账号 4。
   - 2026-12-15 19:41 用户扫码恢复企业微信后台登录后，ego-browser 已把应用 4 的接收消息服务器 URL 更新为 `https://workapi.xapptool.cn/api/webhook/wecom/4?identify_code=cid_8pWPgW-irHuVZ5SZU4oUS7N3` 并点击保存，页面显示“保存成功”；服务端日志确认企业微信 GET 握手 `/api/webhook/wecom/4` HTTP 200。
   - 通过已登录线上页面调用 `POST /api/wecom/accounts/4/refresh` 返回 200，`login_state=online`，令牌有效期更新到 `2026-12-15T21:32:50+08:00`，响应已脱敏。
-  - 23:25-23:27 通过企业微信真实签名加密回调解密入口提交 MsgId `9000000000000005`/`9000000000000006`，回调 HTTP 200，入站 hub 83411/83452；AI 回复 hub 83454 生成，出站 `82999` 经 `SendAppMessage` 实际下发并转 `sent`（平台消息号 128 字符）；线索 judgement 12344、画像 run 30386 完成。83454 因 `quiet_hours_hold=true` 按免打扰策略等待 2026-12-16 07:00 窗口，属策略性延后。
+  - 23:25-23:27 通过企业微信真实签名加密回调解密入口提交 MsgId `9000000000000005`/`9000000000000006`，回调 HTTP 200，入站 hub 83411/83452；AI 回复 hub 83454 生成，出站 `82999` 经 `SendAppMessage` 实际下发并转 `sent`（平台消息号 128 字符）；线索 judgement 12344、画像 run 30386 完成。83454 当时曾进入延迟队列；服务端安静时段逻辑已于 2026-12-16 `v3.156.0` 移除。
 
 ## 3. 真实流量与效果监测（生产只读）
 
@@ -47,7 +47,7 @@
 - 线索智能体：personal_wx/QQ/企业微信形成收据→cycle→judgement；小红书/抖音修复后 hub 83589/83591、83592/83593 四条收据全部 `consumed`，cycle `50fa2d47e6304c03a2ed7133d498a09f`、`34ad544b2cb04a9cbbaecd2f4d29c351` 均 `completed`，产出 judgement 13283/13282（matched=t，intent_score=80），修复前 82971/82974 也由旧 cycle 消费。
 - 客户画像：personal_wx run 30716、QQ run 30711 `completed`；小红书/抖音/企业微信新 run 受 provider 429/401 进入 retry，画像调度已改为 pending 新任务优先、私聊优先，待槽位释放和供应商恢复继续。
 - 回复批次：`v3.152.0` 后无永久 running 批次；真实小红书 hub 81559 链路 outbound enqueue 后 batch completed、receipt consumed、`ai_result=ok`。
-- 企业微信出站：`v3.153.0` 加宽 `platform_msg_id` 至 255 后，82999 已 `sent`；83454 为免打扰窗策略延后。
+- 企业微信出站：`v3.153.0` 加宽 `platform_msg_id` 至 255 后，82999 已 `sent`；83454 曾进入延迟队列，安静时段逻辑已移除。
 
 ## 5. SV-04 后续补验（2026-12-15 23:55-2026-12-16 00:05）
 
@@ -55,4 +55,4 @@
 - LLM 路由：`005921832` + `v3.154.0` 已为全部场景追加 `minekuai-deepseek-v4-1-flash` 兜底，日志确认 fallback 成功。
 - 画像智能体：新会话接入后 xiaohongshu run 30965、douyin run 30966、wecom run 30983（成员 `XiaoHuangPeiSv05`，hub 83898/83910）均 `completed`；任务 30298/30299/30359 completed。
 - 企业微信新会话 83898 线索收据已登记（scope `87282818…`，pending，等待同会话第 2 条收据/队列处理）；既有 `wecom-4-XiaoHuangPei` 会话线索收据全部 consumed、cycle completed、judgement 12344/13111 已成立，故 WeCom 线索闭环证据保持有效。
-- 五渠道出站：xiaohongshu/douyin/personal_wx/qq 的 AI 回复为 `is_ai_reply=true` pending（桥接端未在线，属既有桥接下发边界）；WeCom 82999 `sent` 已下发个人，83454 `quiet_hours_hold=true` 延迟至 `2026-12-16 07:00:00+08`。
+- 五渠道出站：xiaohongshu/douyin/personal_wx/qq 的 AI 回复为 `is_ai_reply=true` pending（桥接端未在线，属既有桥接下发边界）；WeCom 82999 `sent` 已下发个人，服务端安静时段逻辑已移除。

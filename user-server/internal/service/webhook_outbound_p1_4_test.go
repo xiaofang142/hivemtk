@@ -197,28 +197,6 @@ func TestSendOutbound_NoCtxResult_StillFillsStableFields_P1_4(t *testing.T) {
 	}
 }
 
-// TestIsAIReplyQuietHours_Boundaries 静默窗口边界：22:59 放行 / 23:00 起 / 06:59 内 / 07:00 放行
-func TestIsAIReplyQuietHours_Boundaries(t *testing.T) {
-	cases := []struct {
-		hour, minute int
-		want         bool
-	}{
-		{22, 59, false},
-		{23, 0, true},
-		{23, 1, true},
-		{0, 0, true},
-		{6, 59, true},
-		{7, 0, false},
-		{12, 0, false},
-	}
-	for _, c := range cases {
-		ts := time.Date(2026, 8, 20, c.hour, c.minute, 0, 0, cstZone)
-		if got := isAIReplyQuietHours(ts); got != c.want {
-			t.Errorf("isAIReplyQuietHours(%02d:%02d CST) = %v, want %v", c.hour, c.minute, got, c.want)
-		}
-	}
-}
-
 func TestEnqueueDelayedOutbound(t *testing.T) {
 	db := delayedReplayTestDB(t)
 	svc := newOutboundParityService(t, db)

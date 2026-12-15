@@ -132,17 +132,7 @@ func newReachSendPipelineWithDB(adapter tooluse.ReachAdapter, db *gorm.DB) toolu
 			return []service.QuotaScopeDef{{Key: "customer:" + who, Limit: limit}}
 		}
 	}
-	// SaaS 配置面改造（B10，2026-11-17）：REACH_DISABLE_QUIET_HOURS 环境变量退役，
-	// 总开关入参数中心 reach.quiet_hours_disabled（true=整条触达管线免打扰窗停用）。
-	//
-	// 开关只决定「命中静默窗时是否延后」（R-4 与 E1 判定，见 runCompliancePolicy：
-	// 停用时合规延后改为立即发送），**不决定延迟队列是否装配**：
-	//   - D04 同意暂停（ConsentStatusPaused）仍需要持久延后；
-	//   - 旧实现把 QuietHoursDeferrer 的装配一起挂在开关里，停用分支没有任何入队器，
-	//     E1 判定 falls back 到 GetGlobalQuietHoursQueue()——那个进程内队列从未 Start，
-	//     消息入队后回执 Success/Deferred 却永远无人派发（S098 F-S098-01 静默丢失）。
-	// 现在无条件装配并启动派发器；派发器内部经 tenant.Fanout 逐租户取到期行。
-	cfg.QuietHoursEnabled = !service.GlobalConfigParam().GetBool(context.Background(), "reach", "quiet_hours_disabled", false)
+	cfg.QuietHoursEnabled = false
 	if db != nil {
 		// D02：生产路径用持久延迟队列，重启不丢队
 		q := service.NewPersistentQuietHoursQueue(repository.NewReachDeferredOutboundRepository(db))

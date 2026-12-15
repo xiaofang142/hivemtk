@@ -217,7 +217,7 @@ describe('收件箱投递结果', () => {
     ['delivered', 'success', '回复已发送'],
     ['accepted', 'warning', '已受理'],
     ['platform_confirmed', 'warning', '平台已受理，等待送达回执'],
-    ['delayed', 'warning', '回复已进入延迟队列，将于免打扰结束后发送']
+    ['delayed', 'warning', '回复已进入延迟队列，稍后重试发送']
   ])('%s 使用对应文字提示且只展示一次回复', async (status, level, label) => {
     http.post.mockResolvedValueOnce(delivered(status))
     await select(0)

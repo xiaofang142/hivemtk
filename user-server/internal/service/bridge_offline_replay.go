@@ -164,7 +164,7 @@ func (s *BridgeOfflineReplayService) ReplayDelayedOutbound(ctx context.Context, 
 	}
 	channel := WebhookChannel(platform)
 	tenantID, bound := tenant.FromContext(ctx)
-	if !bound || tenantID == 0 || !isBridgeChannel(platform) || !isBridgeOutboundChannel(channel) || loadAIReplyQuietHoursFn()(time.Now()) {
+	if !bound || tenantID == 0 || !isBridgeChannel(platform) || !isBridgeOutboundChannel(channel) {
 		return 0, 0
 	}
 	msgs, err := s.repo.ListPendingDelayedOutbound(ctx, platform, accountID, limit)

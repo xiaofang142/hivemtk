@@ -86,14 +86,6 @@ func TestNextSendRetryAt_BackoffAndQuietHours(t *testing.T) {
 		}
 	}
 
-	orig := loadAIReplyQuietHoursFn()
-	storeAIReplyQuietHoursFn(func(time.Time) bool { return true })
-	defer func() { storeAIReplyQuietHoursFn(orig) }()
-
-	at := nextSendRetryAt(now, 0, nil)
-	if at.In(cstZone).Hour() != aiReplyQuietEndHour || at.In(cstZone).Minute() != 0 {
-		t.Errorf("退避点落在免打扰时段时应顺延到 %02d:00，got %s", aiReplyQuietEndHour, at)
-	}
 }
 
 func TestSendOutbound_RetryableFailureEntersRetryLane(t *testing.T) {

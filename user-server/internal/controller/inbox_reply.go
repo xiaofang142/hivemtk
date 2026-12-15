@@ -97,7 +97,7 @@ func replySuccessMessage(status string) string {
 	case service.InboxReplyAccepted:
 		return "回复已受理"
 	case service.InboxReplyDelayed:
-		return "回复已进入延迟队列，将于免打扰结束后发送"
+		return "回复已进入延迟重试队列，稍后重试发送"
 	case service.InboxReplyFailed:
 		return "回复未送达"
 	case service.InboxReplyQueued:
