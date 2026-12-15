@@ -36,11 +36,13 @@ type leadCyclePolicy struct {
 }
 
 type leadCycleResult struct {
-	Judgement     *LeadJudgement            `json:"judgement"`
-	Context       *LeadJudgeContext         `json:"context"`
-	Hub           model.MessageHub          `json:"hub"`
-	Config        *model.LeadMiningConfig   `json:"config"`
-	Qualification leadQualificationDecision `json:"qualification,omitempty"`
+	Judgement        *LeadJudgement                   `json:"judgement"`
+	Context          *LeadJudgeContext                `json:"context"`
+	Hub              model.MessageHub                 `json:"hub"`
+	Config           *model.LeadMiningConfig          `json:"config"`
+	Qualification    leadQualificationDecision        `json:"qualification,omitempty"`
+	Members          []model.LeadSubjectMemberOutcome `json:"members,omitempty"`
+	FrozenMessageIDs model.JSONStrings                `json:"frozen_message_ids,omitempty"`
 }
 
 func withLeadAccountDecision(ctx context.Context, hub *model.MessageHub, decision AccountMessageDecision) context.Context {
@@ -87,19 +89,6 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if hub.IsGroup {
 		identity.ConversationID = hub.GroupID
 	}
-	pending, err := s.cycleRepo.PendingEffects(ctx, identity)
-	if err != nil {
-		return err
-	}
-	for _, cycle := range pending {
-		var result leadCycleResult
-		if err := json.Unmarshal([]byte(cycle.ResultJSON), &result); err != nil {
-			return err
-		}
-		if err := s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result); err != nil {
-			return err
-		}
-	}
 	rule, err := s.resolveProcessRule(ctx, hub)
 	if err != nil {
 		return err
@@ -123,15 +112,28 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	if policy.Quality != nil && policy.Quality.Mode == "paused" {
 		return nil
 	}
+	identity = leadSubjectStreamIdentity(identity, hub, policy.Quality, decision.Threshold)
 	encodedPolicy, err := json.Marshal(policy)
 	if err != nil {
 		return err
 	}
-	if err := s.cycleRepo.Register(ctx, identity, int64(hub.ID)); err != nil {
+	if identity.SubjectStream {
+		if err := s.cycleRepo.RegisterWithPolicy(ctx, identity, int64(hub.ID), string(encodedPolicy)); err != nil {
+			return err
+		}
+	} else if err := s.cycleRepo.Register(ctx, identity, int64(hub.ID)); err != nil {
 		return err
 	}
-	cycle, err := s.cycleRepo.Claim(ctx, identity, decision.Threshold, leadCycleLease, string(encodedPolicy))
-	if err != nil || cycle == nil {
+	if err := s.applyPendingLeadEffects(ctx, identity); err != nil {
+		return err
+	}
+	claim, err := s.claimLeadAnalysisCycle(ctx, identity, decision.Threshold, string(encodedPolicy))
+	if err != nil || claim == nil || claim.Cycle == nil {
+		return err
+	}
+	cycle := claim.Cycle
+	identity = claim.Identity
+	if err := s.applyPendingLeadEffects(ctx, identity); err != nil {
 		return err
 	}
 	completed := false
@@ -245,7 +247,30 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 		applyLeadQualificationDecision(judgement, quality, policy.Quality)
 		judgement.AgentID = policy.AgentID
 	}
+	if identity.SubjectStream && identity.Partition == "history" {
+		leadSubjectHistoryResult(judgement, policy.Quality)
+	}
 	result := leadCycleResult{Judgement: judgement, Context: jctx, Hub: *current, Config: policy.Config, Qualification: quality}
+	if identity.SubjectStream {
+		result.FrozenMessageIDs = leadCycleFrozenIDs(snapshot)
+		result.Members = leadSubjectMemberOutcomes(result.FrozenMessageIDs, current, judgement, jctx)
+		hasReview := false
+		for _, member := range result.Members {
+			if member.Outcome == "review" {
+				hasReview = true
+			}
+		}
+		if hasReview {
+			judgement.Qualification = "review"
+			judgement.EffectStatus = "none"
+			judgement.QualificationPartition = identity.Partition
+			if judgement.QualificationReason == "" {
+				judgement.QualificationReason = "member review required"
+			}
+			result.Qualification.Qualification = "review"
+			result.Qualification.Reason = judgement.QualificationReason
+		}
+	}
 	if err := validateLeadCycleResult(runCtx, identity, cycle.CycleID, result); err != nil {
 		return err
 	}
@@ -265,6 +290,26 @@ func (s *Service) processCycle(ctx context.Context, hub *model.MessageHub) (resu
 	}
 	completed = true
 	return s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result)
+}
+
+func (s *Service) applyPendingLeadEffects(ctx context.Context, identity repository.LeadAnalysisIdentity) error {
+	if s == nil || s.cycleRepo == nil {
+		return nil
+	}
+	pending, err := s.cycleRepo.PendingEffects(ctx, identity)
+	if err != nil {
+		return err
+	}
+	for _, cycle := range pending {
+		var result leadCycleResult
+		if err := json.Unmarshal([]byte(cycle.ResultJSON), &result); err != nil {
+			return err
+		}
+		if err := s.applyLeadCycleResult(ctx, identity, cycle.CycleID, result); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func leadCycleJudgementRecord(tid uint, hub *model.MessageHub, judgement *LeadJudgement, jctx *LeadJudgeContext) (*model.LeadMiningJudgement, error) {
