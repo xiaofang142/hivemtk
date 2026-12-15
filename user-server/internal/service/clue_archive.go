@@ -31,6 +31,9 @@ type ArchiveClueInput struct {
 	IntentScore     int64                `json:"intent_score,omitempty"`
 	MatchedKeywords []string             `json:"matched_keywords,omitempty"`
 	SkipNotify      bool                 `json:"skip_notify,omitempty"`
+	DemandID        string               `json:"demand_id,omitempty"`
+	PolicyVersion   uint                 `json:"policy_version,omitempty"`
+	Qualification   string               `json:"qualification,omitempty"`
 }
 
 type ArchiveClueResult struct {

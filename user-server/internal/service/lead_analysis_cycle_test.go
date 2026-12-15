@@ -46,8 +46,11 @@ func cycleServiceFixture(t *testing.T, extraModels ...any) (*Service, *cycleCapt
 	judge := &cycleCaptureJudge{}
 	svc := &Service{
 		cycleRepo: repository.NewLeadAnalysisCycleRepositoryWithDB(database), judge: judge,
-		hubRepo: repository.NewMessageHubRepositoryWithDB(database),
-		cfgRepo: &fakeCfgRepo{cfg: &model.LeadMiningConfig{MinIntentScore: 50}},
+		hubRepo:            repository.NewMessageHubRepositoryWithDB(database),
+		qualificationRepo:  repository.NewLeadQualificationRepositoryWithDB(database),
+		demandEvidenceRepo: repository.NewLeadDemandEvidenceRepositoryWithDB(database),
+		noticeEventRepo:    repository.NewLeadNoticeEventRepositoryWithDB(database),
+		cfgRepo:            &fakeCfgRepo{cfg: &model.LeadMiningConfig{MinIntentScore: 50}},
 		ruleService: NewLeadRuleServiceWithRepo(&lmRuleRepoStub{rows: map[string]*model.LeadMiningRule{
 			"account": {Scope: "account", ScopeID: 91, Enabled: true, Keywords: model.JSONStrings{"采购"}},
 		}}),

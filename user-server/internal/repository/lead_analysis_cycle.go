@@ -574,8 +574,39 @@ func (r *leadAnalysisCycleRepo) Complete(ctx context.Context, identity LeadAnaly
 			return fmt.Errorf("frozen receipt count changed")
 		}
 		status := "completed"
-		if record.Matched {
+		if record.Matched && (record.PolicyVersion == 0 || record.Qualification == "qualified") {
 			status = "effects_pending"
+		}
+		if record.PolicyVersion > 0 {
+			if record.Qualification == "" || record.QualificationPartition == "" {
+				return ErrLeadAnalysisIdentity
+			}
+			completedAt := time.Now()
+			var frozenPolicy struct {
+				AgentID uint `json:"agent_id"`
+			}
+			if err := json.Unmarshal([]byte(cycle.PolicyJSON), &frozenPolicy); err != nil || frozenPolicy.AgentID == 0 {
+				return ErrLeadAnalysisIdentity
+			}
+			partition := record.QualificationPartition
+			if partition != "fresh" && partition != "history" {
+				return ErrLeadAnalysisIdentity
+			}
+			receipts := make([]model.AgentQualityReceipt, 0, len(cycle.MessageIDs))
+			for _, rawHubID := range cycle.MessageIDs {
+				hubID, parseErr := strconv.ParseUint(rawHubID, 10, 64)
+				if parseErr != nil || hubID == 0 {
+					return ErrLeadAnalysisIdentity
+				}
+				receipts = append(receipts, model.AgentQualityReceipt{TenantID: scope.TenantID, HubID: uint(hubID), Module: "lead",
+					AccountID: scope.CanonicalAccountID, AgentID: frozenPolicy.AgentID, PolicyVersion: record.PolicyVersion,
+					Eligibility: record.Qualification, Partition: partition, ResultCode: record.Qualification,
+					FirstCompletedAt: &completedAt, EffectStatus: record.EffectStatus})
+			}
+			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "hub_id"}, {Name: "module"}},
+				DoUpdates: clause.AssignmentColumns([]string{"policy_version", "eligibility", "partition", "result_code", "first_completed_at", "effect_status"})}).Create(&receipts).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&cycle).Where("tenant_id = ? AND scope_id = ?", scope.TenantID, scope.ScopeID).Updates(map[string]any{"status": status, "result_json": resultJSON, "lease_token": "", "lease_until": time.Now()}).Error; err != nil {
 			return err

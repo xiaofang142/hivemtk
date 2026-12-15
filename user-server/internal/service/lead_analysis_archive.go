@@ -21,6 +21,19 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if s.custRepo == nil || s.clueRepo == nil {
 		return fmt.Errorf("lead archive repositories unavailable")
 	}
+	if result.Judgement.Qualification != "" && result.Judgement.Qualification != "qualified" && result.Judgement.Qualification != "legacy" {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	if result.Judgement.PolicyVersion > 0 {
+		policy, err := s.resolveLeadQualificationPolicy(ctx, tid, identity.CanonicalAccountID, result.Judgement.AgentID, identity.Platform)
+		if err != nil || policy == nil || policy.Mode != "enforce" || policy.Version != result.Judgement.PolicyVersion {
+			return repository.ErrLeadAnalysisIdentity
+		}
+		decision, err := decideLeadQualification(result, policy, currentLeadMinScore(result.Config), time.Now())
+		if err != nil || decision.Qualification != "qualified" || decision.EffectiveMinScore > result.Judgement.EffectiveMinScore {
+			return repository.ErrLeadAnalysisIdentity
+		}
+	}
 	ctx = context.WithValue(ctx, leadHistoryScopeKey{}, &leadHistoryScope{
 		MessageHubHistoryScope: repository.MessageHubHistoryScope{Platform: identity.Platform, AccountIDs: []string{identity.AccountID}, IsGroup: identity.IsGroup},
 		tenantID:               tid, accountID: identity.CanonicalAccountID, sourceRef: identity.AccountID,
@@ -44,6 +57,10 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		}
 	}
 	account := leadCycleArchiveAccount(identity, hub, judgement)
+	demandID := leadDemandIDFor(*hub, hub.SenderID, judgement.EarliestEvidenceHubID)
+	if demandID == "" && judgement.Qualification == "qualified" {
+		return repository.ErrLeadAnalysisIdentity
+	}
 	existing, err := s.clueRepo.FindByTypeAndAccount(ctx, ClueTypeLeadMining, account)
 	if err != nil {
 		return err
@@ -63,13 +80,23 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 		LeadRole: normalizeLeadRole(judgement.LeadRole), Status: status, EvidenceJSON: evidenceJSON, Summary: judgement.Summary,
 		FollowupSuggestion: judgement.FollowupSuggestion, LastJudgedAt: &now, SourceChannel: hub.Platform, SourceAccountID: hub.AccountID,
 		ConversationType: conversationType, CustomerID: customer.ID, UserInfo: leadMiningUserInfoWithKeywords(customer, hub, judgement.MatchedKeywords),
-		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now}
+		SourceHitIDs: leadMiningSourceHitIDs(result.Context), ArchivedAt: &now, DemandID: demandID}
+	if result.Judgement.Qualification != "" {
+		clue.EvidenceJSON = leadDemandEvidenceJSON(result)
+	}
 	notify := clue.Status == "new"
 	if existing == nil {
 		if err := s.clueRepo.Create(ctx, clue); err != nil {
 			return err
 		}
 	} else {
+		if existing.DemandID != "" && demandID != "" && existing.DemandID != demandID {
+			return repository.ErrLeadAnalysisIdentity
+		}
+		if demandID == "" {
+			demandID = existing.DemandID
+			clue.DemandID = demandID
+		}
 		clue.ID = existing.ID
 		clue.Status = promoteStatus(existing.Status, judgement)
 		notify = existing.Status == "candidate" && clue.Status != "candidate"
@@ -78,14 +105,20 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 			"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
 			"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
 			"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
-			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo,
+			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo, "demand_id": clue.DemandID,
 			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
 		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
 			return err
 		}
 	}
 	if !notify {
+		if err := s.persistLeadDemandEvidence(ctx, result, demandID); err != nil {
+			return err
+		}
 		return nil
+	}
+	if err := s.persistLeadDemandEvidence(ctx, result, demandID); err != nil {
+		return err
 	}
 	notifier, ok := s.notifier.(interface {
 		EnqueueOwner(context.Context, ArchiveClueInput, string) error
@@ -93,13 +126,47 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 	if !ok {
 		return fmt.Errorf("durable lead notification enqueue unavailable")
 	}
-	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name,
+	return notifier.EnqueueOwner(ctx, ArchiveClueInput{ClueID: clue.ID, CustomerID: customer.ID, Name: clue.Name, DemandID: demandID,
 		Summary: judgement.Summary, EvidenceJSON: evidenceJSON, SourceAccountID: hub.AccountID, SourceChannel: hub.Platform,
 		Status: clue.Status, LeadRole: clue.LeadRole, IntentScore: clue.IntentScore,
-		MatchedKeywords: judgement.MatchedKeywords}, customer.ID)
+		MatchedKeywords: judgement.MatchedKeywords, PolicyVersion: judgement.PolicyVersion, Qualification: judgement.Qualification}, customer.ID)
+}
+
+func (s *Service) persistLeadDemandEvidence(ctx context.Context, result leadCycleResult, demandID string) error {
+	if s == nil || s.demandEvidenceRepo == nil || demandID == "" || result.Judgement == nil {
+		return nil
+	}
+	rows, _, err := leadQualificationEvidence(result)
+	if err != nil {
+		return repository.ErrLeadAnalysisIdentity
+	}
+	expiresAt := time.Now().Add(24 * time.Hour)
+	if result.Judgement.ExpiresAt != nil {
+		expiresAt = *result.Judgement.ExpiresAt
+	}
+	evidence := make([]model.LeadDemandEvidence, 0, len(rows))
+	for _, row := range rows {
+		evidenceAt := row.CreatedAt
+		if row.OccurredAt != nil {
+			evidenceAt = *row.OccurredAt
+		}
+		judgementID := ""
+		if result.Context != nil {
+			judgementID = result.Context.JudgementID
+		}
+		evidence = append(evidence, model.LeadDemandEvidence{TenantID: row.TenantID, DemandID: demandID, HubID: row.ID,
+			JudgementID: judgementID, Platform: row.Platform, AccountID: row.AccountID,
+			ConversationID: row.ConversationID, SenderID: row.SenderID, SupportKind: "direct", EvidenceAt: evidenceAt, ExpiresAt: expiresAt})
+	}
+	return s.demandEvidenceRepo.CreateMany(ctx, evidence)
 }
 
 func leadCycleArchiveAccount(identity repository.LeadAnalysisIdentity, hub *model.MessageHub, judgement *LeadJudgement) string {
+	if hub != nil && judgement != nil && judgement.PolicyVersion > 0 && judgement.EarliestEvidenceHubID > 0 {
+		if demandID := leadDemandIDFor(*hub, hub.SenderID, judgement.EarliestEvidenceHubID); demandID != "" {
+			return demandID
+		}
+	}
 	return fmt.Sprintf("lead:%d:%s", identity.CanonicalAccountID,
 		leadDemandKeyFor(*hub, hub.SenderID, "", leadRoleOf(judgement)))
 }

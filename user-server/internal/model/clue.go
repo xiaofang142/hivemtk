@@ -20,6 +20,7 @@ type Clue struct {
 	IntentScore    int64  `gorm:"column:intent_score;default:0" json:"intent_score"`
 	IsOpportunity  int64  `gorm:"column:is_opportunity;default:0" json:"is_opportunity"`
 	MessageID      string `gorm:"column:message_id;type:varchar(100)" json:"message_id"`
+	DemandID       string `gorm:"column:demand_id;type:varchar(96);index" json:"demand_id,omitempty"`
 	ConversationID string `gorm:"column:conversation_id;type:varchar(100);index" json:"conversation_id"`
 	OneID          string `gorm:"column:one_id;type:varchar(100);index" json:"one_id"`
 	OwnerAccount   string `gorm:"column:owner_account;type:varchar(255);index" json:"owner_account"`
