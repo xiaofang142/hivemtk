@@ -2,6 +2,7 @@ package router
 
 import (
 	"hivemtk-user/internal/controller"
+	"hivemtk-user/internal/middleware"
 	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 
@@ -65,5 +66,13 @@ func setupCRMRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 
 		// US2 T041 归档对接（客户侧关联 + 负责人推送，本任务只做桩）
 		g.POST("/clue/archive", ctl.ArchiveClue)
+
+		originCtl := controller.NewCustomerOriginController()
+		originAdmin := g.Group("/customer-origin", middleware.RequireAdminMiddleware())
+		originAdmin.GET("/preview", originCtl.Preview)
+		originAdmin.POST("/execute", originCtl.Execute)
+		originAdmin.POST("/rollback", originCtl.Rollback)
+		originAdmin.GET("/batches", originCtl.ListBatches)
+		originAdmin.GET("/batches/:id", originCtl.GetBatch)
 	}
 }
