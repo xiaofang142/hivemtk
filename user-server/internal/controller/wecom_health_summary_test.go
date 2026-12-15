@@ -1,17 +1,5 @@
 package controller
 
-// 契约：GET /api/wecom/health/accounts/summary 的出参不得泄露企微账号密钥。
-//
-// 背景：AccountHealthSummary.RiskAccounts 直接复用 []model.WeComAccount，
-// 而 model 上挂着 corp_secret / agent_secret / access_token / callback_token /
-// encoding_aes_key 五个密钥字段。controller 不掩码就等于把每个风险账号的
-// 应用密钥、回调密钥、AES 密钥原样返回给任何登录用户（路由是 auth 级）。
-//
-// 本测试锁两件事：
-//  1. 响应 JSON 里不出现任何明文密钥；
-//  2. risk_accounts 仍保留 id / corp_id / login_state / risk_level / quota
-//     等健康字段，且列表长度不变（前端只读 length，但运维排障需要身份字段）。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -28,8 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// newWeComSummaryRiskAccount 构造一个带完整明文密钥的风险账号。
-// 密钥后缀取 id，便于断言出参回明文。
 func newWeComSummaryRiskAccount(id uint, corpID, riskLevel, loginState string) *model.WeComAccount {
 	suffix := fmt.Sprintf("%04d", id)
 	return &model.WeComAccount{
@@ -113,8 +99,8 @@ func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
 		warning.CorpSecret, warning.AgentSecret, warning.AccessToken, warning.CallbackToken, warning.EncodingAESKey,
 		banned.CorpSecret, banned.AgentSecret, banned.AccessToken, banned.CallbackToken, banned.EncodingAESKey,
 	} {
-		if !strings.Contains(raw, secret) {
-			t.Fatalf("summary 响应应回明文密钥 %q：%s", secret, raw)
+		if strings.Contains(raw, secret) {
+			t.Fatal("健康摘要包含未脱敏的应用凭据")
 		}
 	}
 
@@ -125,9 +111,8 @@ func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
 	if envelope.Code != 0 {
 		t.Fatalf("expected code 0, got %d", envelope.Code)
 	}
-	// 102 同时是 login_state=banned 与 risk_level=banned，service 会对两处各计一次。
 	if envelope.Data.TotalAccounts != 3 || envelope.Data.WarningCount != 1 ||
-		envelope.Data.CriticalCount != 0 || envelope.Data.BannedCount != 2 {
+		envelope.Data.CriticalCount != 0 || envelope.Data.BannedCount != 1 {
 		t.Errorf("汇总计数不符：%+v", envelope.Data)
 	}
 	if len(envelope.Data.RiskAccounts) != 2 {
@@ -154,16 +139,10 @@ func TestWeComHealthSummaryResponse_MasksRiskAccountSecrets(t *testing.T) {
 			acc.DailyMsgQuota != want.quota || acc.DailyMsgUsed != want.used {
 			t.Errorf("账号 %d 健康/配额字段丢失：%+v", acc.ID, acc)
 		}
-		suffix := fmt.Sprintf("%04d", acc.ID)
-		wantCorp := "plain_corp_secret_" + suffix
-		wantAgent := "plain_agent_secret_" + suffix
-		wantAccess := "plain_access_token_" + suffix
-		wantCallback := "plain_callback_token_" + suffix
-		wantAES := "plain_aes_key_" + suffix
-		if acc.CorpSecret != wantCorp || acc.AgentSecret != wantAgent || acc.AccessToken != wantAccess ||
-			acc.CallbackToken != wantCallback || acc.EncodingAESKey != wantAES {
-			t.Errorf("账号 %d 的密钥应回明文：corp=%q agent=%q access=%q callback=%q aes=%q",
-				acc.ID, acc.CorpSecret, acc.AgentSecret, acc.AccessToken, acc.CallbackToken, acc.EncodingAESKey)
+		masked := fmt.Sprintf("****%04d", acc.ID)
+		if acc.CorpSecret != masked || acc.AgentSecret != masked || acc.AccessToken != masked ||
+			acc.CallbackToken != masked || acc.EncodingAESKey != masked {
+			t.Errorf("账号 %d 的五项凭据均应只保留掩码和末四位", acc.ID)
 		}
 	}
 

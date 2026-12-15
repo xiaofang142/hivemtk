@@ -21,7 +21,19 @@ const ChannelIdentifyCodeGraceEnv = "CHANNEL_IDENTIFY_GRACE_SECONDS"
 const defaultIdentifyGraceSeconds = 60
 
 var ErrIdentifyAccountRequired = errors.New("识别码定位需要明确的账号 ID")
-var ErrWeComCSRotationForbidden = errors.New("仅管理员可重置微信客服识别码")
+var ErrWeComRotationForbidden = errors.New("仅管理员可重置企业微信应用或微信客服识别码")
+
+func MemberIdentifyCodeChannels(ctx context.Context, tenantID uint) map[uint]bool {
+	channels, err := repository.NewChannelRepository().List(ctx, repository.ChannelListOptions{TenantID: tenantID, IncludeGlobal: true})
+	if err != nil {
+		return nil
+	}
+	visible := make(map[uint]bool, len(channels))
+	for _, channel := range channels {
+		visible[channel.ID] = !IsWeComManagedChannel(channel.Code)
+	}
+	return visible
+}
 
 type ChannelIdentifyService interface {
 	List(ctx context.Context, tenantID uint) ([]dto.ChannelIdentifyCodeView, error)
@@ -102,8 +114,8 @@ func (s *channelIdentifyService) RotateForUser(ctx context.Context, tenantID, ch
 		if err != nil {
 			return nil, err
 		}
-		if isWeComCSCode(channel.Code) {
-			return nil, ErrWeComCSRotationForbidden
+		if IsWeComManagedChannel(channel.Code) {
+			return nil, ErrWeComRotationForbidden
 		}
 	}
 	return s.CreateOrRotateForAccount(ctx, tenantID, channelID, accountID)

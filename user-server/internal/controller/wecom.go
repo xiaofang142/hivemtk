@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/pagination"
@@ -96,6 +97,10 @@ func (c *WeComController) CreateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.wecomService.CreateAccount(ctx.Request.Context(), &req)
+	if errors.Is(err, service.ErrWeComConfiguration) {
+		response.Error(ctx, http.StatusBadRequest, "企业微信应用配置无效，请检查企业 ID、应用 ID 和凭据")
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
@@ -182,12 +187,18 @@ func (c *WeComController) UpdateAccount(ctx *gin.Context) {
 	}
 
 	account, err := c.wecomService.UpdateAccount(ctx.Request.Context(), uint(id), &req)
+	if errors.Is(err, service.ErrWeComConfiguration) {
+		response.Error(ctx, http.StatusBadRequest, "企业微信应用配置无效，已关联的应用不能更改企业 ID 或应用 ID")
+		return
+	}
 	if err != nil {
 		response.ErrorFromDB(ctx, err, "操作失败，请稍后重试")
 		return
 	}
 
-	response.Success(ctx, account, "更新成功")
+	maskWeComAccount(account)
+	channelAccountID, identifyCode := channelIdentityFor(ctx.Request.Context(), "wecom", tenantForLink(ctx), account.ID)
+	response.Success(ctx, wecomAccountWithIdentity(account, channelAccountID, identifyCode), "更新成功")
 }
 
 // @Summary      删除企业微信账号

@@ -217,8 +217,8 @@ func validateAccountChannelChange(ctx context.Context, channels ChannelMasterSer
 		if err != nil {
 			return err
 		}
-		if isWeComCSCode(channel.Code) {
-			return errWeComCSManagedIdentity
+		if IsWeComManagedChannel(channel.Code) {
+			return errWeComManagedIdentity
 		}
 		return nil
 	}

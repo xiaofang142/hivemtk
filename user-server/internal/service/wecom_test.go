@@ -19,6 +19,7 @@ import (
 func setupWeComServiceTestDB(t *testing.T) *gorm.DB {
 	database := testutil.NewTestDB(t,
 		&model.WeComAccount{},
+		&model.PlatformChannelAccount{},
 		&model.WeComCustomer{},
 		&model.WeComGroup{},
 		&model.WeComGroupMember{},

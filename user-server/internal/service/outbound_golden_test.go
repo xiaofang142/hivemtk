@@ -13,7 +13,6 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/httpclient"
-	"hivemtk-user/internal/pkg/testutil"
 )
 
 // specs/024 T112 行为冻结对照测试。
@@ -176,22 +175,14 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 	resetQuiet := DisableAIQuietHoursForTest(true)
 	t.Cleanup(resetQuiet)
 
-	database := testutil.NewTestDB(t,
-		&model.MessageHub{}, &model.InboxConversation{}, &model.DelayedOutboundReply{},
-		&model.WebhookEvent{}, &model.IntegrationAccount{},
-		&model.CustomerSession{}, &model.SessionMessage{}, &model.AISuggestion{},
-		&model.AgentStatus{}, &model.Customer{}, &model.MessageTrace{},
-		&model.FeishuAccount{}, &model.FeishuMessage{}, &model.TelegramAccount{},
-		&model.WechatAccount{}, &model.WeComAccount{}, &model.QQAccount{},
-		&model.WhatsAppCloudAccount{}, &model.Channel{}, &model.ChannelAccount{},
-	)
+	database := senderTestDB(t)
 
 	// 渠道凭据行（固定主键，golden 里的账号 id 全部由此而来）。
 	seed := []any{
 		&model.FeishuAccount{ID: 101, TenantID: 1, AccountName: "golden-feishu", AppID: "cli_golden", AppSecret: "sec_golden", Status: 1},
 		&model.TelegramAccount{ID: 102, TenantID: 1, AccountName: "golden-tg", BotToken: "tok-golden-tg", Status: 1},
 		&model.WechatAccount{ID: 103, TenantID: 1, AppID: "wx_golden", AppSecret: "wx-sec-golden", Status: "active"},
-		&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "corp-sec-golden", Status: 1},
+		&model.WeComAccount{ID: 104, TenantID: 1, CorpID: "corp-golden", CorpSecret: "corp-sec-golden", AgentID: 42, WebhookEnabled: true, AIAgentEnabled: true, Status: 1},
 		&model.QQAccount{ID: 105, TenantID: 1, AppID: "qq-golden", AppSecret: "qq-sec-golden"},
 		&model.WhatsAppCloudAccount{ID: 106, TenantID: 1, AccountName: "golden-wa", PhoneNumberID: "phone-golden", AccessToken: "wa-tok-golden", Status: 1},
 	}
@@ -298,9 +289,9 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 					},
 				})
 			case "wecom":
+				t.Setenv("WECOM_ALLOW_OUTBOUND", "1")
+				t.Setenv("WECOM_DISABLE_OUTBOUND", "0")
 				if tc.Sample == "quota_exhausted" {
-					// SelectHealthyAccount 按健康度选号（不看 req.AccountID），
-					// 「账号不存在」测不出失败门；把唯一账号配额清零触发真实配额闸。
 					if err := database.Model(&model.WeComAccount{}).Where("id = ?", 104).
 						Update("daily_msg_quota", 0).Error; err != nil {
 						t.Fatalf("清零企微配额失败: %v", err)
@@ -312,15 +303,13 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 						Updates(map[string]any{"access_token": "", "token_expires": time.Time{}}).Error; err != nil {
 						t.Fatalf("清 wecom token 缓存失败: %v", err)
 					}
-					t.Setenv("WECOM_ALLOW_OUTBOUND", "1")   // IS_TEST_MODE=1 时企微出站被哨兵跳过
-					t.Setenv("WECOM_DISABLE_OUTBOUND", "0") // main_test.go 默认置 1，金样要钉真实 HTTP 形状
 					fake(t, "qyapi.weixin.qq.com", calls, map[string]func(*http.Request) (int, string){
 						"/cgi-bin/gettoken": func(*http.Request) (int, string) {
 							return 200, `{"errcode":0,"access_token":"wecom-token-go` + `lden","expires_in":7200}`
 						},
-						"/cgi-bin/externalcontact/message/send": func(*http.Request) (int, string) {
+						"/cgi-bin/message/send": func(*http.Request) (int, string) {
 							if tc.Sample == "api_err" {
-								return 200, `{"errcode":81013,"errmsg":"invalid external userid"}`
+								return 200, `{"errcode":81013,"errmsg":"invalid userid"}`
 							}
 							return 200, `{"errcode":0,"errmsg":"ok","msgid":"wecom-golden-msg"}`
 						},
@@ -415,10 +404,11 @@ func TestOutboundBehaviorFreezeGolden(t *testing.T) {
 					&ParsedPayload{EventID: "evt-golden-wx-" + tc.Sample, Sender: "openid-golden", Content: "在吗"},
 					"golden 公众号回复正文", nil, cards)
 			case "wecom":
-				releaseReplyClaimForTest(t, "evt-golden-wecom-"+tc.Sample)
+				source := &model.MessageHub{TenantID: 1, Platform: "wecom", AccountID: "104", Direction: "inbound", MsgID: "evt-golden-wecom-" + tc.Sample, SenderID: "staff", ConversationID: "wecom-104-staff", Extra: model.JSONMap{"wecom_member_id": "staff"}}
+				releaseReplyClaimForTest(t, source.MsgID)
 				sent, sendErr = svc.sendOutbound(ctx, ChannelWeCom, "104",
-					&ParsedPayload{EventID: "evt-golden-wecom-" + tc.Sample, Sender: "wo-golden", Content: "在吗"},
-					"golden 企微回复正文", nil, nil)
+					&ParsedPayload{EventID: source.MsgID, Sender: source.SenderID, ChatID: source.ConversationID, Content: "在吗"},
+					"golden 企微回复正文", source, nil)
 			case "whatsapp":
 				accountID := "106"
 				if tc.Sample == "account_missing" {

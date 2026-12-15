@@ -221,7 +221,14 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 }
 
 func (w *AIReplyRecoveryWorker) sessionHumanLocked(ctx context.Context, last *model.MessageHub) bool {
-	if w.ingress == nil || w.ingress.inboxSvc == nil || w.ingress.inboxSvc.sessionRepo == nil || last == nil {
+	if w.ingress == nil || last == nil {
+		return false
+	}
+	if last.Platform == model.ChannelWeCom {
+		locked, _ := w.ingress.IsSessionHumanLocked(ctx, inboxAISessionID(last.Platform, last.AccountID, last.SenderID), last.Content)
+		return locked
+	}
+	if w.ingress.inboxSvc == nil || w.ingress.inboxSvc.sessionRepo == nil {
 		return false
 	}
 	session, err := w.ingress.inboxSvc.sessionRepo.GetActiveByUserID(ctx, last.SenderID)
@@ -311,6 +318,10 @@ func aiReplyRecoveryEvent(last *model.MessageHub) *model.MessageEvent {
 		Timestamp:      last.SentAt,
 		Extra:          extra,
 	}
+	if last.Platform == model.ChannelWeCom {
+		event.SessionID = inboxAISessionID(last.Platform, last.AccountID, last.SenderID)
+	}
+	copyWeComApplicationIdentity(extra, last)
 	copySageXSourceMarkers(extra, last.Extra)
 	return event
 }

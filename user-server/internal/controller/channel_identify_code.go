@@ -33,6 +33,16 @@ func (c *ChannelIdentifyCodeController) List(ctx *gin.Context) {
 		response.ErrorFromDB(ctx, err, "查询识别码失败")
 		return
 	}
+	if !currentUserIsAdmin(ctx) && len(rows) > 0 {
+		visible := service.MemberIdentifyCodeChannels(ctx.Request.Context(), tid)
+		filtered := rows[:0]
+		for _, row := range rows {
+			if visible[row.ChannelID] {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
+	}
 	response.SuccessWithList(ctx, rows, int64(len(rows)))
 }
 
@@ -68,8 +78,8 @@ func (c *ChannelIdentifyCodeController) RotateForAccount(ctx *gin.Context) {
 	}
 	row, err := c.svc.RotateForUser(ctx.Request.Context(), tid, uint(channelID), uint(accountID), currentUserIsAdmin(ctx))
 	if err != nil {
-		if errors.Is(err, service.ErrWeComCSRotationForbidden) {
-			response.Error(ctx, http.StatusForbidden, service.ErrWeComCSRotationForbidden.Error())
+		if errors.Is(err, service.ErrWeComRotationForbidden) {
+			response.Error(ctx, http.StatusForbidden, "仅管理员可重置企业微信应用或微信客服识别码")
 			return
 		}
 		if errors.Is(err, service.ErrIdentifyAccountRequired) {

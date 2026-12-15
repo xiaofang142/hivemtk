@@ -57,10 +57,7 @@ func (s *WebhookService) shouldTriggerAI(ctx context.Context, channel WebhookCha
 			return false
 		}
 		acc, err := s.wecomRepo.GetByID(ctx, uint(accID))
-		if err != nil {
-			return false
-		}
-		return acc.AIAgentEnabled
+		return err == nil && acc != nil && acc.Status == 1 && acc.LoginState != WeComLoginBanned && acc.WebhookEnabled && acc.AIAgentEnabled
 	case ChannelFeishu:
 		if s.feishuRepo == nil {
 			return false
@@ -363,7 +360,10 @@ func (s *WebhookService) TriggerInboundAI(ctx context.Context, channel, accountI
 		return
 	}
 
-	if channel == model.ChannelWeComCS {
+	if channel == model.ChannelWeCom && (meta.IsGroup || meta.AccountNamespace != AccountNamespacePlatform || !validWeComMember(meta.WeComMemberID) || meta.WeComMemberID != customerID || conversationID != "wecom-"+accountID+"-"+customerID) {
+		return
+	}
+	if channel == model.ChannelWeComCS || channel == model.ChannelWeCom {
 		if meta.MessageID == "" {
 			meta.MessageID = eventID
 		}
@@ -458,6 +458,9 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 		direction = "inbound"
 	}
 	extra := model.JSONMap{"sender_name": meta.SenderName}
+	if channel == model.ChannelWeCom && meta.WeComMemberID != "" {
+		extra["wecom_member_id"] = meta.WeComMemberID
+	}
 	if meta.AccountNamespace != "" {
 		extra["account_namespace"] = meta.AccountNamespace
 	}

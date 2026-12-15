@@ -356,12 +356,10 @@
       },
       {
         "method": "POST",
-        "path": "/cgi-bin/externalcontact/message/send?access_token=wecom-token-golden",
+        "path": "/cgi-bin/message/send?access_token=wecom-token-golden",
         "body": {
-          "agentid": 0,
-          "external_userid": [
-            "wo-golden"
-          ],
+          "agentid": 42,
+          "touser": "staff",
           "msgtype": "text",
           "text": {
             "content": "golden 企微回复正文"
@@ -381,12 +379,10 @@
       },
       {
         "method": "POST",
-        "path": "/cgi-bin/externalcontact/message/send?access_token=wecom-token-golden",
+        "path": "/cgi-bin/message/send?access_token=wecom-token-golden",
         "body": {
-          "agentid": 0,
-          "external_userid": [
-            "wo-golden"
-          ],
+          "agentid": 42,
+          "touser": "staff",
           "msgtype": "text",
           "text": {
             "content": "golden 企微回复正文"
@@ -403,8 +399,8 @@
     "sample": "quota_exhausted",
     "calls": [],
     "sent": false,
-    "fail_category": "unknown",
-    "fail_retryable": true
+    "fail_category": "quota_exhausted",
+    "fail_retryable": false
   },
   {
     "channel": "whatsapp",

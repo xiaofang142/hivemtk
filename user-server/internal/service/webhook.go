@@ -683,6 +683,12 @@ func (s *WebhookService) Receive(ctx context.Context, req *ReceiveRequest) (resu
 	if err != nil {
 		return &ReceiveResult{Accepted: false, Reason: "parse error: " + err.Error()}, nil
 	}
+	if req.Channel == ChannelWeCom {
+		payload, err = s.verifiedWeComPayload(ctx, req)
+		if err != nil {
+			return &ReceiveResult{VerifyFail: true, Reason: "invalid wecom callback"}, nil
+		}
+	}
 	if req.Channel == ChannelWeComCS {
 		account := s.wecomCSAccount(ctx, req.AccountID)
 		if account == nil || !VerifyWeComCS(account.Token, req.Body, req.Query) {
@@ -989,7 +995,7 @@ func (s *WebhookService) handleJob(ctx context.Context, job *webhookJob) {
 		}
 		triggerAI = false // /start 网关验证已消费 / 门控群未验证成员发言
 	}
-	if triggerAI && channel != ChannelQQ {
+	if triggerAI && channel != ChannelQQ && channel != ChannelWeCom {
 		// Telegram 群消息：先把 @mention/商机 元信息塞进 ctx → 让 sendOutbound 能 @mention 原发言人
 		aiCtx := ctx
 		if channel == ChannelTelegram && hubMsg.IsGroup && tgExtra != nil {

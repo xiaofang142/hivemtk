@@ -255,7 +255,7 @@ func (c *WebhookController) Receive(ctx *gin.Context) {
 	}
 
 	result, _ := c.svc.Receive(reqCtx, req)
-	if channel == service.ChannelWeComCS && result.Accepted {
+	if (channel == service.ChannelWeComCS || channel == service.ChannelWeCom) && result.Accepted {
 		ctx.String(http.StatusOK, "success")
 		return
 	}
@@ -319,14 +319,14 @@ func (c *WebhookController) ReceiveWithoutAccount(ctx *gin.Context) {
 	}
 
 	result, _ := c.svc.Receive(reqCtx, req)
-	if channel == service.ChannelWeComCS && result.Accepted {
+	if (channel == service.ChannelWeComCS || channel == service.ChannelWeCom) && result.Accepted {
 		ctx.String(http.StatusOK, "success")
 		return
 	}
 	status := http.StatusOK
 	if !result.Accepted {
 		status = http.StatusBadRequest
-		if channel == service.ChannelWeComCS && result.VerifyFail {
+		if (channel == service.ChannelWeComCS || channel == service.ChannelWeCom) && result.VerifyFail {
 			status = http.StatusUnauthorized
 		}
 	}
@@ -339,7 +339,10 @@ func (c *WebhookController) ReceiveWithoutAccount(ctx *gin.Context) {
 // WeComVerify 企微 URL 验证（GET 挑战）
 // 路由: GET /api/webhook/wecom/{account_id}?msg_signature=...&timestamp=...&nonce=...&echostr=...
 func (c *WebhookController) WeComVerify(ctx *gin.Context) {
-	accountID := ctx.Param("account_id")
+	reqCtx, accountID, bound := c.bindCallbackTenant(ctx, ctx.Request.Context(), service.ChannelWeCom, ctx.Param("account_id"))
+	if !bound {
+		return
+	}
 	sig := ctx.Query("msg_signature")
 	ts := ctx.Query("timestamp")
 	nonce := ctx.Query("nonce")
@@ -350,17 +353,12 @@ func (c *WebhookController) WeComVerify(ctx *gin.Context) {
 		return
 	}
 
-	token, aesKey, err := c.svc.GetWeComSecrets(ctx.Request.Context(), accountID)
-	if err != nil || token == "" {
-		ctx.String(http.StatusUnauthorized, "account not found or token missing")
-		return
-	}
-	plain, err := service.VerifyURL(token, aesKey, sig, ts, nonce, echo)
+	plain, err := c.svc.VerifyWeComApplication(reqCtx, accountID, echo, extractQuery(ctx))
 	if err != nil {
-		ctx.String(http.StatusUnauthorized, "verify failed: "+err.Error())
+		ctx.String(http.StatusUnauthorized, "verify failed")
 		return
 	}
-	ctx.String(http.StatusOK, plain)
+	ctx.Data(http.StatusOK, "text/plain; charset=utf-8", plain)
 }
 
 func (c *WebhookController) WeComCSVerify(ctx *gin.Context) {

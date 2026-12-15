@@ -943,7 +943,7 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 
 	eventID := payloadEventID(p)
 	claimID := eventID
-	if channel == ChannelWeComCS {
+	if channel == ChannelWeComCS || channel == ChannelWeCom {
 		claimID = tracing.BusinessTurnID(tenantID, string(channel), accountID, convIDOrEmpty(hubMsg), eventID)
 	}
 	if !agent_runtime.ClaimReply(claimID) {
@@ -1340,6 +1340,11 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 				res = &unconfirmed
 			}
 		}
+	}
+	if channel == ChannelWeCom {
+		var finishSettlement context.CancelFunc
+		ctx, finishSettlement = weComSettlementContext(ctx)
+		defer finishSettlement()
 	}
 	var settled *model.MessageHub
 	var settleErr error

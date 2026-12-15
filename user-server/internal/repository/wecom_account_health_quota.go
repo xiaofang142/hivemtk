@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 // ConsumeQuotaAtomic 原子扣减企微账号日配额。
@@ -27,12 +28,13 @@ func (r *WeComAccountRepository) ConsumeQuotaAtomic(ctx context.Context, id uint
 	if r == nil || r.db == nil {
 		return false, fmt.Errorf("wecom account repo is nil")
 	}
-	if id == 0 || count <= 0 {
+	tenantID := tenant.WriteTenantID(ctx)
+	if id == 0 || count <= 0 || tenantID == 0 {
 		return false, nil
 	}
 	res := r.db.WithContext(ctx).Model(&model.WeComAccount{}).
-		Where("id = ? AND status = 1 AND login_state <> ? AND daily_msg_used + ? <= daily_msg_quota",
-			id, "banned", count).
+		Where("tenant_id = ? AND id = ? AND status = 1 AND login_state <> ? AND daily_msg_used + ? <= daily_msg_quota",
+			tenantID, id, "banned", count).
 		Updates(map[string]any{
 			"daily_msg_used": gorm.Expr("daily_msg_used + ?", count),
 			"total_sent":     gorm.Expr("total_sent + ?", count),
@@ -42,4 +44,17 @@ func (r *WeComAccountRepository) ConsumeQuotaAtomic(ctx context.Context, id uint
 		return false, res.Error
 	}
 	return res.RowsAffected > 0, nil
+}
+
+func (r *WeComAccountRepository) ReleaseApplicationQuota(ctx context.Context, id uint) error {
+	tenantID := tenant.WriteTenantID(ctx)
+	if tenantID == 0 || id == 0 {
+		return ErrPlatformAccountIdentity
+	}
+	return r.db.WithContext(ctx).Model(&model.WeComAccount{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).
+		Updates(map[string]any{
+			"daily_msg_used": gorm.Expr("GREATEST(daily_msg_used - 1, 0)"),
+			"total_sent":     gorm.Expr("GREATEST(total_sent - 1, 0)"),
+		}).Error
 }
