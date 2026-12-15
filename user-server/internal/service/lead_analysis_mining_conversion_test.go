@@ -86,6 +86,30 @@ func TestMiningConvertsExistingClue(t *testing.T) {
 	require.EqualValues(t, 1, count)
 }
 
+func TestMiningRearchiveRefreshesClueAndOpportunityIdentity(t *testing.T) {
+	service, judge, database, ctx := miningConversionFixture(t, "alpha")
+	message := miningConversionMessages(t, service, database, ctx)
+	identity := repository.LeadAnalysisIdentity{CanonicalAccountID: 91}
+	prior := &model.Clue{
+		TenantID: 7, Type: ClueTypeLeadMining, Account: leadCycleArchiveAccount(identity, message, judge.result),
+		Status: "candidate", SourceID: "lead_mining", SourceChannel: message.Platform, SourceAccountID: message.AccountID,
+		CustomerID: "retired-customer", OneID: "retired-identity",
+	}
+	require.NoError(t, service.clueRepo.Create(ctx, prior))
+	require.NoError(t, service.processCycle(ctx, message))
+
+	var customer model.Customer
+	var archived model.Clue
+	var opportunity model.Opportunity
+	require.NoError(t, database.WithContext(ctx).First(&customer).Error)
+	require.NoError(t, database.WithContext(ctx).First(&archived, "id = ?", prior.ID).Error)
+	require.NoError(t, database.WithContext(ctx).First(&opportunity, "clue_id = ?", prior.ID).Error)
+	require.NotEmpty(t, customer.UnifiedID)
+	require.Equal(t, customer.ID, archived.CustomerID)
+	require.Equal(t, customer.ID, opportunity.CustomerID)
+	require.Equal(t, []string{customer.UnifiedID, customer.UnifiedID}, []string{archived.OneID, opportunity.OneID})
+}
+
 func TestMiningRepeatedLeadConvertsOnce(t *testing.T) {
 	svc, judge, database, ctx := miningConversionFixture(t, "alpha")
 	second := miningConversionMessages(t, svc, database, ctx)

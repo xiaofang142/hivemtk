@@ -78,7 +78,7 @@ func (s *Service) archiveLeadCycle(ctx context.Context, identity repository.Lead
 			"is_group": clue.IsGroup, "group_id": clue.GroupID, "group_name": clue.GroupName, "lead_role": clue.LeadRole,
 			"evidence_json": clue.EvidenceJSON, "summary": clue.Summary, "followup_suggestion": clue.FollowupSuggestion,
 			"last_judged_at": now, "source_channel": clue.SourceChannel, "source_account_id": clue.SourceAccountID,
-			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "user_info": clue.UserInfo,
+			"conversation_type": clue.ConversationType, "customer_id": clue.CustomerID, "one_id": clue.OneID, "user_info": clue.UserInfo,
 			"source_hit_ids": clue.SourceHitIDs, "archived_at": clue.ArchivedAt}
 		if err := s.clueRepo.UpdateByID(ctx, clue.ID, updates); err != nil {
 			return err
