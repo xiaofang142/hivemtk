@@ -18,6 +18,7 @@
 - 数据库收口：`v3.157.0` 将遗留 `kind=quiet_hours status=pending` 延迟任务标记 `superseded`（12 条）并清除 `message_hub` 待发出站 `quiet_hours_hold`（12 条）；发布后 `config_params` 安静时段类型 0 条、`quiet_hours pending` 0、hold 标记 0。
 - 文档/前端：架构图、出站契约、验收说明移除安静时段门；中文延迟提示改为“回复已进入延迟重试队列，稍后重试发送”；链 D 发布构建 `422009731-1797377302185`（快照 `user-web.snapshot-20261216-0730.tgz`）。
 - 线上回归：新签名企业微信回调消息 9000000000000014（hub 84943）→ 批处理收据 consumed → AI 生成出站 84964 立即 `sent`（`is_ai_reply=true`、无 `quiet_hours_hold`、无延迟队列记录）；生产 `/api/health` `code=0 status=ok`，`v3.156.0`/`v3.157.0` 均 `completed`。
+- 回归固化：新增 `server_quiet_hours_removed_test.go` 断言深夜 23:30/03:00 默认判定恒 false、重试不跨夜顺延、参数种子不再含 6 个安静时段键；07:34:47 发布 `07460e2fb`（仅测试固化的同构构建，sha256 `961a7023b2949801…`，回滚 `bak-20261216-073422`），健康/口令探针/state 校验通过。
 
 ## 2026-12-16 · 回复链路收口、失效模型清理与线上回归（链 A）
 
