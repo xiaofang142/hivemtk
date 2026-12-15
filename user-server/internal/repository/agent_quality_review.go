@@ -13,8 +13,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-var ErrAgentQualityReviewInvalid = errors.New("agent quality review is invalid")
-
 type AgentQualityReviewRepository interface {
 	Register(ctx context.Context, review *model.AgentQualityReview) (*model.AgentQualityReview, error)
 	GetByIdentity(ctx context.Context, workType, workID, memberID, stage, reasonCode string) (*model.AgentQualityReview, error)
