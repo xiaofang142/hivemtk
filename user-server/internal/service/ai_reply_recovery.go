@@ -193,7 +193,7 @@ func (w *AIReplyRecoveryWorker) recover(ctx context.Context, row *model.AIReplyR
 	if err != nil {
 		return w.scheduleBackoff(ctx, row, err)
 	}
-	if !unreplied || !withinWindow {
+	if !unreplied || row.Reason != "reply_message_threshold_wait" && !withinWindow {
 		return w.store.MarkDelivered(ctx, row, now)
 	}
 	last, err := ingress.hubRepo.GetLastInboundInScope(ctx, row.Platform, row.AccountID, row.ConversationID)
