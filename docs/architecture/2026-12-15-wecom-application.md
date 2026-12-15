@@ -6,8 +6,9 @@
 
 1. 管理员进入 `/channels/accounts`，打开「企业微信应用」，填写 CorpID、AgentID 和应用 Secret。接收回调时还需要 Token 和 43 位 EncodingAESKey。默认打开回调，关闭应用 AI。
 2. 保存后，将公网 HTTPS 域名与显示的回调路径拼接，填到企业微信自建应用的「接收消息」配置中。路径为 `/api/webhook/wecom/{id}?identify_code={编码后的识别码}`。路径里的 `id` 来自应用账号，不能替换成 AgentID 或渠道账号 ID。
-3. 按 `channel_account_id` 打开成员私聊策略，启用渠道账号，选择自动回复智能体并开启单聊回复。默认累计两条消息触发，首条触发需设为 1。确认策略后再打开应用 AI。关闭回调时同时关闭应用 AI。
+3. 按 `channel_account_id` 打开成员私聊策略，启用渠道账号，选择自动回复智能体并开启单聊回复。需要线索分析时，另选线索智能体并启用单聊线索和租户的线索分析。两个模块各自累计消息，默认两条触发，首条触发需设为 1。确认策略后再打开应用 AI。关闭回调时同时关闭应用 AI。
 4. 编辑时空白或掩码凭据保留原值。令牌优先使用应用 Secret，兼容历史 CorpSecret。切换已关联的企业或应用需新建账号。管理员重置识别码后应及时更新企业微信侧的 URL。
+5. 管理员可对已启用的应用点击「刷新应用令牌」，强制向企业微信换取令牌。成功后核对有效期。应用授权、公网回调验证和实际成员收发需要分别验收。
 
 应用配置读取与识别码重置需要管理员权限。健康度、风险和选号响应对凭据脱敏，普通成员查询渠道目录和账号时隐藏回调识别码。通用账号入口可修改私聊策略，禁止把应用关联改为群聊或改绑其他渠道。
 
@@ -42,7 +43,7 @@
 - [服务测试](../../user-server/internal/service/wecom_application_test.go)使用模拟触发器和平台回执，核对成员批次、跨应用会话、接管、取消后的结算、日志和额度。
 - [管理端测试](../../user-web/tests/unit/wecom_channel_accounts.test.js)覆盖应用配置、开关联动、回调路径、识别码、私聊策略和原有微信客服入口。
 
-本地验证使用隔离测试库与模拟平台。真实应用授权、公网 URL 验证和真实成员收发需要另行授权实测。
+本地验证使用隔离测试库与模拟平台。生产结果见[上线记录](../operations/PROD_TOPOLOGY_CHANGES.md)。核对回调和令牌时仅记录状态、时间和计数，不记录凭据、完整 URL 或成员消息正文。
 
 ## 2026-12-15 本地验收结果
 
@@ -67,8 +68,14 @@ GOMAXPROCS=2 GOMEMLIMIT=1100MiB GIN_MODE=release EMBEDDING_ALLOW_FALLBACK=true \
 
 管理端定向测试 85 个通过，全量 Vitest 通过 217 个文件、2,158 个用例。ESLint、`npm run lint:check`、`npm run build` 均通过。分层、架构和裸协程检查通过，严格接口契约检查覆盖 2,162 个后端接口和 1,312 个前端调用，未匹配调用为 0。
 
-### 集成阻塞与日志核对
+### 主干合入后的复核
 
-在 `user-server/` 运行 `bash scripts/check-gorm-only.sh` 仍会失败。提交 `8455bb2a8` 中的[微信客服旧列迁移](../../user-server/internal/pkg/db/wecomcs_columns.go)在第 8、17、22 行使用一次原生列查询和两次列改名，操作对象是 `wecom_cs_accounts`。本轮自建应用改动没有涉及该表。待该迁移单独处理并复跑检查通过后，方可集成。
+`f8122765b` 将[微信客服旧列迁移](../../user-server/internal/pkg/db/wecomcs_columns.go)改为 GORM 列查询与改名。`bash scripts/check-gorm-only.sh` 通过。`TestWeComCSLegacyColumnsPreserveAccountAndCursor` 在隔离库连续执行两次迁移后，账号、同步游标和更新时间均保留。
+
+管理员刷新原先只清空内存对象，服务重新加载账号后仍可能命中数据库缓存，且响应缺少脱敏。现在手动刷新跳过缓存，仍检查租户、账号状态、应用身份和当前凭据，普通取令牌继续复用有效缓存。管理端不使用刷新响应覆盖已关联的渠道账号和回调路径。管理端六个相关文件的 44 个用例通过，严格接口检查匹配 1,311 个前端调用，未匹配数为 0。
+
+线上排查时先从应用查 `platform_channel_accounts`，按租户和渠道核对 `channel_accounts` 的启用状态、`dm` 类型和识别码。应用与渠道账号的主键可能不同。再核对企业微信「接收消息」URL 的查询参数。缺少识别码或映射指向已删除的渠道账号时，回调在写入事件前即被拒绝。
+
+验收时用同一可见成员连续发送达到策略阈值的私聊文本。按租户、应用和时间核对 `webhook_events`、`message_hub` 入站、客服会话、出站状态与平台回执。用入站消息 ID 关联 `lead_analysis_receipts` 和 `lead_analysis_cycles`，再核对 `lead_mining_judgements` 及命中记录。分析完成后是否生成线索取决于内容和评分条件。
 
 本轮日志中的 `42P01` 来自 `TestSetup_WeComRoutes` 在空测试库上初始化完整路由，后台任务访问了未建表。`23505` 来自 `TestOutboundBehaviorFreezeGolden` 的飞书文本和卡片模拟回执共用 `om_golden_feishu`。两项用例均通过。macOS 冷构建的 `-Wgnu-folding-constant` 来自 `go-m1cpu@v0.1.6`，构建退出码为 0。
