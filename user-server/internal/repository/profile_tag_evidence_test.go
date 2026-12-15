@@ -28,6 +28,7 @@ func TestProfileTagEvidenceRepositoryAppliesBothMessageCutoffs(t *testing.T) {
 		{ID: 104, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-104", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "arrived after trigger", SentAt: base.Add(-2 * time.Minute), CreatedAt: base.Add(time.Second)},
 		{ID: 105, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-105", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "higher sequence", SentAt: base, ClientSeq: sequence(4), CreatedAt: base.Add(-time.Minute)},
 		{ID: 106, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-106", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "lower sequence", SentAt: base, ClientSeq: sequence(2), CreatedAt: base.Add(-time.Minute)},
+		{ID: 107, TenantID: 71, Platform: "qq", AccountID: "41", MsgID: "profile-107", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "later hub at same arrival", SentAt: base.Add(-time.Minute), CreatedAt: base},
 	}
 	if err := database.WithContext(ctx).Create(&messages).Error; err != nil {
 		t.Fatal(err)
@@ -46,6 +47,9 @@ func TestProfileTagEvidenceRepositoryAppliesBothMessageCutoffs(t *testing.T) {
 	if _, err := repository.ValidateMessageEvidence(ctx, &messages[2], []uint{102, 103}); err == nil {
 		t.Fatal("自然顺序晚于触发消息的引用必须被拒绝")
 	}
+	if _, err := repository.ValidateMessageEvidence(ctx, &messages[2], []uint{103, 107}); err == nil {
+		t.Fatal("入库时间相同时不能引用后续 Hub")
+	}
 }
 
 func TestProfileTagEvidenceRepositoryDetectsChangedAndDeletedSources(t *testing.T) {
@@ -56,7 +60,7 @@ func TestProfileTagEvidenceRepositoryDetectsChangedAndDeletedSources(t *testing.
 	repository := NewProfileTagEvidenceRepositoryWithDB(database)
 	ctx := tenant.OnlyTenant(context.Background(), 72)
 	createdAt := time.Now().UTC().Truncate(time.Second)
-	trigger := model.MessageHub{ID: 201, TenantID: 72, Platform: "qq", AccountID: "external-account", MsgID: "profile-201", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "source text", SentAt: createdAt, CreatedAt: createdAt}
+	trigger := model.MessageHub{ID: 201, TenantID: 72, Platform: "qq", AccountID: "41", MsgID: "profile-201", ConversationID: "stable", SenderID: "person", Direction: "inbound", Content: "source text", SentAt: createdAt, CreatedAt: createdAt}
 	if err := database.WithContext(ctx).Create(&trigger).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +86,31 @@ func TestProfileTagEvidenceRepositoryDetectsChangedAndDeletedSources(t *testing.
 	valid, err = repository.ValidateStoredEvidence(ctx, []*model.ProfileTagEvidence{evidence})
 	if err != nil || valid[evidence.ID] {
 		t.Fatalf("原文删除后不得展示为已核验证据，结果 %v，错误 %v", valid, err)
+	}
+}
+
+func TestProfileTagEvidenceRepositoryReturnsAllEvidenceRows(t *testing.T) {
+	previousMode := tenant.CurrentMode()
+	tenant.SetMode(tenant.ModeOn)
+	t.Cleanup(func() { tenant.SetMode(previousMode) })
+	database := testutil.NewTestDB(t, &model.ProfileTagEvidence{})
+	repository := NewProfileTagEvidenceRepositoryWithDB(database)
+	ctx := tenant.OnlyTenant(context.Background(), 74)
+	rows := make([]model.ProfileTagEvidence, 501)
+	for index := range rows {
+		rows[index] = model.ProfileTagEvidence{
+			TenantID: 74, CustomerID: "customer-74", Tag: fmt.Sprintf("tag-%d", index), Platform: "qq",
+			AccountID: 41, AgentID: 8, ConversationID: "stable", TriggerHubID: uint(index + 1),
+			EvidenceHubID: uint(index + 1), PolicyVersion: 1, EvidenceSHA256: fmt.Sprintf("%064x", index+1),
+			ProcessedAt: time.Now(),
+		}
+	}
+	if err := database.WithContext(ctx).Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	listed, err := repository.ListEvidenceByCustomer(ctx, "customer-74")
+	if err != nil || len(listed) != len(rows) {
+		t.Fatalf("完整证据接口不得截断来源，返回 %d/%d，错误 %v", len(listed), len(rows), err)
 	}
 }
 

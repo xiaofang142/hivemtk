@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/testutil"
@@ -62,6 +63,7 @@ func TestCustomerProfileJudge_EmptyWithoutExplicitArrayIsInvalid(t *testing.T) {
 }
 
 type profileProcessingFixture struct {
+	database     *gorm.DB
 	ctx          context.Context
 	service      *CustomerProfileService
 	account      *model.ChannelAccount
@@ -123,7 +125,7 @@ func newProfileProcessingFixture(t *testing.T, group bool, judge customerProfile
 		}
 		return messages
 	}
-	return &profileProcessingFixture{ctx: ctx, service: service, account: account, conversation: conversation, inbound: inbound}
+	return &profileProcessingFixture{database: database, ctx: ctx, service: service, account: account, conversation: conversation, inbound: inbound}
 }
 
 func (fixture *profileProcessingFixture) latestRun(t *testing.T) *model.CustomerProfileRun {
@@ -220,6 +222,31 @@ func TestCustomerProfileProcess_NewMessagesOnBothSidesOfLegacyThreshold(t *testi
 				}
 			}
 		})
+	}
+}
+
+func TestCustomerProfileProcess_DoesNotShareGroupNameAsMemberProfile(t *testing.T) {
+	fixture := newProfileProcessingFixture(t, true, &stubCustomerProfileJudge{results: []*customerProfileJudgement{{Tags: []customerProfileTag{{Tag: "关注价格"}}}}})
+	other := &model.Customer{TenantID: 7, Name: "群成员", UnifiedID: "qq:other"}
+	if err := fixture.database.WithContext(fixture.ctx).Create(other).Error; err != nil {
+		t.Fatal(err)
+	}
+	otherMessage := model.MessageHub{
+		TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "other", ConversationID: "profile-chat",
+		IsGroup: true, GroupID: "profile-group", Direction: "inbound", MsgType: model.MsgTypeText,
+		Content: "在吗", SentAt: time.Now().Add(-time.Second), Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel},
+	}
+	if err := fixture.database.WithContext(fixture.ctx).Create(&otherMessage).Error; err != nil {
+		t.Fatal(err)
+	}
+	messages := fixture.inbound(t, 1)
+	messages[0].Extra["group_name"] = "年末成都催婚交友群"
+	if complete, _, err := fixture.service.processWithDisposition(fixture.ctx, &messages[0], nil); err != nil || !complete {
+		t.Fatalf("处理触发者画像失败，完成=%t，错误=%v", complete, err)
+	}
+	assignments, err := fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, other.ID)
+	if err != nil || len(assignments) != 0 {
+		t.Fatalf("群名和群内他人消息不得成为成员个人画像，标签 %v，错误 %v", assignments, err)
 	}
 }
 

@@ -28,7 +28,7 @@ type ProfileTagEvidenceRepository interface {
 	RegisterReceipt(context.Context, *model.ProfileTagReceipt) error
 	SaveReceipt(context.Context, *model.ProfileTagReceipt, time.Time) error
 	CreateEvidence(context.Context, *model.ProfileTagEvidence) error
-	ListEvidenceByCustomer(context.Context, string, int) ([]*model.ProfileTagEvidence, error)
+	ListEvidenceByCustomer(context.Context, string) ([]*model.ProfileTagEvidence, error)
 	ListVocabulary(context.Context, uint, uint) ([]model.ProfileTagVocabulary, error)
 	CreateSuggestion(context.Context, *model.ProfileTagSuggestion) error
 	ListSuggestions(context.Context, uint, string, int) ([]*model.ProfileTagSuggestion, int64, error)
@@ -165,16 +165,13 @@ func (r *profileTagEvidenceRepository) CreateEvidence(ctx context.Context, evide
 	return db.Clauses(clause.OnConflict{DoNothing: true}).Create(evidence).Error
 }
 
-func (r *profileTagEvidenceRepository) ListEvidenceByCustomer(ctx context.Context, customerID string, limit int) ([]*model.ProfileTagEvidence, error) {
+func (r *profileTagEvidenceRepository) ListEvidenceByCustomer(ctx context.Context, customerID string) ([]*model.ProfileTagEvidence, error) {
 	db, tenantID, err := r.scoped(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
 	var rows []*model.ProfileTagEvidence
-	if err := db.Where("tenant_id = ? AND customer_id = ?", tenantID, customerID).Order("processed_at DESC, id DESC").Limit(limit).Find(&rows).Error; err != nil {
+	if err := db.Where("tenant_id = ? AND customer_id = ?", tenantID, customerID).Order("processed_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -255,7 +252,8 @@ func (r *profileTagEvidenceRepository) ValidateStoredEvidence(ctx context.Contex
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
 		source, sourceExists := sourceByID[item.EvidenceHubID]
 		if !triggerExists || !sourceExists || !validPersistedProfileEvidenceSource(&trigger, &source) ||
-			item.Platform != source.Platform || item.ConversationID != persistedProfileEvidenceConversation(&trigger) {
+			item.Platform != source.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
+			item.ConversationID != persistedProfileEvidenceConversation(&trigger) {
 			continue
 		}
 		checksum := sha256.Sum256([]byte(source.Content))
@@ -488,8 +486,8 @@ func (r *profileTagEvidenceRepository) ListMessagesForEvidence(ctx context.Conte
 
 func profileEvidenceSourceQuery(db *gorm.DB, tenantID uint, trigger *model.MessageHub) *gorm.DB {
 	query := db.Model(&model.MessageHub{}).Where(
-		"tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND created_at <= ? AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
-		tenantID, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt,
+		"tenant_id = ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+		tenantID, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
 		profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
 	if trigger.IsGroup {
@@ -526,8 +524,8 @@ func (r *profileTagEvidenceRepository) ValidateMessageEvidence(ctx context.Conte
 		return nil, errors.New("私聊画像证据缺少稳定会话 ID")
 	}
 	query := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where(
-		"tenant_id = ? AND id IN ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND created_at <= ? AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
-		tenantID, evidenceIDs, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt,
+		"tenant_id = ? AND id IN ? AND platform = ? AND account_id = ? AND is_group = ? AND direction = ? AND is_ai_reply = ? AND recalled_at IS NULL AND sender_id = ? AND (created_at, id) <= (?, ?) AND (COALESCE(NULLIF(occurred_at, TIMESTAMP '0001-01-01 00:00:00'), NULLIF(sent_at, TIMESTAMP '0001-01-01 00:00:00'), created_at), COALESCE(client_seq, 0), id) <= (?, ?, ?) AND BTRIM(content) <> '' AND (msg_type = '' OR msg_type = ?)",
+		tenantID, evidenceIDs, trigger.Platform, trigger.AccountID, trigger.IsGroup, "inbound", false, trigger.SenderID, trigger.CreatedAt, trigger.ID,
 		profileNaturalTime(trigger), profileClientSequence(trigger), trigger.ID, model.MsgTypeText,
 	)
 	if trigger.IsGroup {
@@ -714,7 +712,7 @@ func validateProfileEvidenceForPersist(tx *gorm.DB, tenantID uint, evidence []*m
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
 		source, sourceExists := sourceByID[item.EvidenceHubID]
 		if !triggerExists || !sourceExists || !validPersistedProfileEvidenceSource(&trigger, &source) ||
-			item.Platform != source.Platform ||
+			item.Platform != source.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &source) ||
 			item.ConversationID != persistedProfileEvidenceConversation(&trigger) || item.PolicyVersion == 0 {
 			return ErrProfileEvidenceChanged
 		}
@@ -725,7 +723,7 @@ func validateProfileEvidenceForPersist(tx *gorm.DB, tenantID uint, evidence []*m
 	}
 	for _, item := range suggestions {
 		trigger, triggerExists := sourceByID[item.TriggerHubID]
-		if !triggerExists || item.Platform != trigger.Platform ||
+		if !triggerExists || item.Platform != trigger.Platform || !persistedProfileEvidenceAccountMatches(item.AccountID, &trigger) ||
 			item.ConversationID != persistedProfileEvidenceConversation(&trigger) || item.PolicyVersion == 0 {
 			return ErrProfileEvidenceChanged
 		}
@@ -759,6 +757,18 @@ func persistedProfileEvidenceConversation(hub *model.MessageHub) string {
 	return strings.TrimSpace(hub.ConversationID)
 }
 
+func persistedProfileEvidenceAccountMatches(accountID uint, hub *model.MessageHub) bool {
+	parsedAccountID, err := strconv.ParseUint(strings.TrimSpace(hub.AccountID), 10, 64)
+	return err == nil && uint(parsedAccountID) == accountID
+}
+
+func profileEvidenceArrivalAfter(candidate, trigger *model.MessageHub) bool {
+	if candidate.CreatedAt.After(trigger.CreatedAt) {
+		return true
+	}
+	return candidate.CreatedAt.Equal(trigger.CreatedAt) && candidate.ID > trigger.ID
+}
+
 func validPersistedProfileEvidenceSource(trigger, source *model.MessageHub) bool {
 	if trigger == nil || source == nil || trigger.ID == 0 || source.ID == 0 ||
 		trigger.TenantID != source.TenantID || trigger.TenantID == 0 ||
@@ -767,7 +777,7 @@ func validPersistedProfileEvidenceSource(trigger, source *model.MessageHub) bool
 		trigger.Direction != "inbound" || source.Direction != "inbound" ||
 		trigger.IsAIReply || source.IsAIReply || trigger.RecalledAt != nil || source.RecalledAt != nil ||
 		strings.TrimSpace(trigger.Content) == "" || strings.TrimSpace(source.Content) == "" ||
-		trigger.CreatedAt.IsZero() || source.CreatedAt.After(trigger.CreatedAt) ||
+		trigger.CreatedAt.IsZero() || profileEvidenceArrivalAfter(source, trigger) ||
 		naturalProfileEvidenceAfter(source, trigger) {
 		return false
 	}

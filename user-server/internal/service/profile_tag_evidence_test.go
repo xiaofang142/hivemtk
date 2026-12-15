@@ -131,7 +131,7 @@ func TestProfileTagEvidence_RejectsOtherSenderCitation(t *testing.T) {
 func TestProfileTagEvidence_PersistsTagWithItsSupportingMessage(t *testing.T) {
 	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
 	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")
-	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: time.Now().UTC().Add(-2 * time.Hour)}).Error; err != nil {
+	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: messages[0].CreatedAt}).Error; err != nil {
 		t.Fatal(err)
 	}
 	fixture.service.Enqueue(&messages[2])
@@ -166,6 +166,18 @@ func TestProfileTagEvidence_UnknownTagOnlyCreatesSuggestion(t *testing.T) {
 	var suggestion model.ProfileTagSuggestion
 	if err := storage.Where("tenant_id = ? AND customer_id = ?", 7, customer.ID).Take(&suggestion).Error; err != nil || suggestion.Name != "游泳课程意向" || suggestion.Status != "pending" || len(suggestion.EvidenceHubIDs) != 1 || suggestion.EvidenceHubIDs[0] != 103 {
 		t.Fatalf("未知词应进入带证据的建议队列，建议 %+v，错误 %v", suggestion, err)
+	}
+}
+
+func TestResolveProfileVocabularyMergesSynonymEvidence(t *testing.T) {
+	items := []profileTagEvidenceItem{
+		{Name: "游泳课程意向", Category: "interest", Confidence: 0.8, EvidenceHubIDs: []uint{103}},
+		{Name: "想学游泳", Category: "interest", Confidence: 0.9, EvidenceHubIDs: []uint{103, 102}},
+	}
+	words := []model.ProfileTagVocabulary{{Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{"游泳课程意向", "想学游泳"}}}
+	canonical, suggestions := resolveProfileVocabulary(items, words)
+	if len(canonical) != 1 || len(suggestions) != 0 || canonical[0].Name != "游泳意向" || canonical[0].Confidence != 0.9 || len(canonical[0].EvidenceHubIDs) != 2 || canonical[0].EvidenceHubIDs[0] != 103 || canonical[0].EvidenceHubIDs[1] != 102 {
+		t.Fatalf("同义词应合并到规范标签并保留所有不同证据，规范标签 %+v，建议 %+v", canonical, suggestions)
 	}
 }
 
@@ -210,7 +222,7 @@ func TestProfileTagSuggestionVocabularyAppliesOnlyToFutureMessages(t *testing.T)
 func TestProfileTagEvidence_ChangedSourceBeforeCommitDoesNotWriteTag(t *testing.T) {
 	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
 	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")
-	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: time.Now().UTC().Add(-2 * time.Hour)}).Error; err != nil {
+	if err := storage.Create(&model.ProfileTagVocabulary{TenantID: 7, Platform: "qq", AccountID: 41, Version: 1, Name: "游泳意向", Category: "interest", Synonyms: model.JSONStrings{}, CreatedAt: messages[0].CreatedAt}).Error; err != nil {
 		t.Fatal(err)
 	}
 	baseRepository := repository.NewProfileTagEvidenceRepositoryWithDB(storage)
@@ -260,6 +272,7 @@ func TestProfileTagEvidence_TranscriptRequiresBothArrivalAndNaturalOrder(t *test
 		{ID: 101, TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "甲", ConversationID: "room", Direction: "inbound", IsGroup: true, GroupID: "stable", Visibility: model.VisibilityPublic, Content: "同序号之前", CreatedAt: createdAt.Add(-time.Second), SentAt: naturalAt, ClientSeq: sequence(2)},
 		{ID: 102, TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "甲", ConversationID: "room", Direction: "inbound", IsGroup: true, GroupID: "stable", Visibility: model.VisibilityPublic, Content: "自然序号之后", CreatedAt: createdAt, SentAt: naturalAt, ClientSeq: sequence(4)},
 		{ID: 104, TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "甲", ConversationID: "room", Direction: "inbound", IsGroup: true, GroupID: "stable", Visibility: model.VisibilityPublic, Content: "迟到补入", CreatedAt: createdAt.Add(time.Second), SentAt: naturalAt.Add(-time.Minute), ClientSeq: sequence(1)},
+		{ID: 105, TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "甲", ConversationID: "room", Direction: "inbound", IsGroup: true, GroupID: "stable", Visibility: model.VisibilityPublic, Content: "同一入库时间更晚编号", CreatedAt: createdAt, SentAt: naturalAt.Add(-time.Minute)},
 	}
 	_, selected, err := buildProfileEvidenceTranscript(messages, &trigger)
 	if err != nil || len(selected) != 2 {

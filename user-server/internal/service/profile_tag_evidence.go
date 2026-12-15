@@ -394,7 +394,7 @@ func buildProfileEvidenceTranscript(messages []model.MessageHub, trigger *model.
 		if message.TenantID != trigger.TenantID || message.Platform != trigger.Platform || message.AccountID != trigger.AccountID || message.SenderID != trigger.SenderID || message.Direction != "inbound" || message.IsAIReply || message.RecalledAt != nil || strings.TrimSpace(message.Content) == "" {
 			continue
 		}
-		if message.CreatedAt.After(trigger.CreatedAt) || naturalProfileEvidenceMessageAfter(&message, trigger) {
+		if message.CreatedAt.After(trigger.CreatedAt) || (message.CreatedAt.Equal(trigger.CreatedAt) && message.ID > trigger.ID) || naturalProfileEvidenceMessageAfter(&message, trigger) {
 			continue
 		}
 		if trigger.IsGroup {
@@ -584,17 +584,41 @@ func resolveProfileVocabulary(items []profileTagEvidenceItem, words []model.Prof
 		}
 	}
 	canonical := make([]profileTagEvidenceItem, 0, len(items))
+	canonicalIndexes := make(map[string]int, len(items))
 	suggestions := make([]profileTagEvidenceItem, 0, len(items))
 	for _, item := range items {
 		if word, found := byName[strings.ToLower(item.Name)]; found {
 			item.Name = word.Name
 			item.Category = word.Category
-			canonical = append(canonical, item)
+			key := strings.ToLower(strings.TrimSpace(word.Name))
+			if index, exists := canonicalIndexes[key]; exists {
+				merged := &canonical[index]
+				if item.Confidence > merged.Confidence {
+					merged.Confidence = item.Confidence
+				}
+				for _, evidenceID := range item.EvidenceHubIDs {
+					if !containsProfileEvidenceID(merged.EvidenceHubIDs, evidenceID) {
+						merged.EvidenceHubIDs = append(merged.EvidenceHubIDs, evidenceID)
+					}
+				}
+			} else {
+				canonicalIndexes[key] = len(canonical)
+				canonical = append(canonical, item)
+			}
 			continue
 		}
 		suggestions = append(suggestions, item)
 	}
 	return canonical, suggestions
+}
+
+func containsProfileEvidenceID(evidenceIDs []uint, candidate uint) bool {
+	for _, evidenceID := range evidenceIDs {
+		if evidenceID == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func profileTagSuggestionFor(hub *model.MessageHub, policy *model.ProfileEvidencePolicy, item profileTagEvidenceItem) *model.ProfileTagSuggestion {

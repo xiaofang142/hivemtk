@@ -405,7 +405,7 @@ func (s *Customer360Service) CustomerTagEvidenceByKey(ctx context.Context, idKey
 	if err != nil {
 		return nil, err
 	}
-	evidence, err := s.evidenceRepo.ListEvidenceByCustomer(ctx, customer.ID, 500)
+	evidence, err := s.evidenceRepo.ListEvidenceByCustomer(ctx, customer.ID)
 	if err != nil {
 		return nil, err
 	}
