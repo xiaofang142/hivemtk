@@ -201,3 +201,42 @@ func (s *FollowupRecordService) VisiblePlans(ctx context.Context, scope Customer
 	}
 	return visible, nil
 }
+
+func (s *FollowupRecordService) ScheduleScopedAction(ctx context.Context, scope CustomerDataScope, customerID, account string, owner uint, title string, due time.Time, actionKey string) (*Reminder, error) {
+	if due.IsZero() || strings.TrimSpace(title) == "" || strings.TrimSpace(actionKey) == "" {
+		return nil, ErrFollowupInvalid
+	}
+	var plan *Reminder
+	err := repository.NewCustomerRepository().WithTransaction(ctx, func(tx context.Context) error {
+		if reader, ok := s.reminders.(interface {
+			GetByActionKey(context.Context, string) (*model.FollowUpReminder, error)
+		}); ok {
+			existing, err := reader.GetByActionKey(tx, actionKey)
+			if err != nil {
+				return err
+			}
+			if existing != nil {
+				if existing.CustomerID != customerID || existing.OwnerID != fmt.Sprint(owner) {
+					return ErrFollowupForbidden
+				}
+				plan = rowToReminder(existing)
+				return nil
+			}
+		}
+		record := &model.FollowupRecord{CustomerID: customerID, OwnerID: owner, SourceAccountID: account, NextAction: title, NextFollowupAt: &due}
+		if err := s.validateRecord(tx, scope, record); err != nil {
+			return err
+		}
+		planRow := &model.FollowUpReminder{
+			ID: generateReminderID(), CustomerID: customerID, SourceAccountID: record.SourceAccountID,
+			OwnerID: fmt.Sprint(owner), Type: string(ReminderCustom), Title: truncateCRMText(title, 200),
+			Description: title, DueAt: due, Status: "pending", ActionKey: actionKey,
+		}
+		if err := s.reminders.Create(tx, planRow); err != nil {
+			return err
+		}
+		plan = rowToReminder(planRow)
+		return nil
+	})
+	return plan, err
+}

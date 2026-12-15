@@ -41,6 +41,7 @@ type Reminder struct {
 	CustomerID      string           `json:"customer_id"`
 	SourceAccountID string           `json:"source_account_id"`
 	PlanRecordID    string           `json:"plan_record_id"`
+	ActionKey       string           `json:"action_key,omitempty"`
 	OneID           string           `json:"one_id"`
 	OwnerID         string           `json:"owner_id"`
 	Type            ReminderType     `json:"type"`
@@ -91,6 +92,7 @@ func (s *FollowUpService) Schedule(ctx context.Context, customerID, ownerID stri
 		ID:              generateReminderID(),
 		CustomerID:      customerID,
 		SourceAccountID: opts.SourceAccountID,
+		ActionKey:       opts.ActionKey,
 		OneID:           opts.OneID,
 		OwnerID:         ownerID,
 		Type:            rType,
@@ -127,6 +129,7 @@ func (s *FollowUpService) Schedule(ctx context.Context, customerID, ownerID stri
 
 type ScheduleOptions struct {
 	SourceAccountID string
+	ActionKey       string
 	OneID           string
 	Priority        ReminderPriority
 	Title           string
@@ -495,7 +498,7 @@ func (s *FollowUpService) GetWeeklyCalendar(ctx context.Context, ownerID string,
 func reminderToRow(r *Reminder) *model.FollowUpReminder {
 	return &model.FollowUpReminder{
 		TenantID: r.TenantID, ID: r.ID, CustomerID: r.CustomerID, OneID: r.OneID,
-		SourceAccountID: r.SourceAccountID, PlanRecordID: r.PlanRecordID,
+		SourceAccountID: r.SourceAccountID, PlanRecordID: r.PlanRecordID, ActionKey: r.ActionKey,
 		OwnerID: r.OwnerID, Type: string(r.Type), Priority: int(r.Priority),
 		Title: r.Title, Description: r.Description, DueAt: r.DueAt,
 		CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt, Status: r.Status,
@@ -506,7 +509,7 @@ func reminderToRow(r *Reminder) *model.FollowUpReminder {
 func rowToReminder(row *model.FollowUpReminder) *Reminder {
 	return &Reminder{
 		TenantID: row.TenantID, ID: row.ID, CustomerID: row.CustomerID, OneID: row.OneID,
-		SourceAccountID: row.SourceAccountID, PlanRecordID: row.PlanRecordID,
+		SourceAccountID: row.SourceAccountID, PlanRecordID: row.PlanRecordID, ActionKey: row.ActionKey,
 		OwnerID: row.OwnerID, Type: ReminderType(row.Type), Priority: ReminderPriority(row.Priority),
 		Title: row.Title, Description: row.Description, DueAt: row.DueAt,
 		CreatedAt: row.CreatedAt, CompletedAt: row.CompletedAt, Status: row.Status,

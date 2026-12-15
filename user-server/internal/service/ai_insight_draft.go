@@ -16,11 +16,15 @@ import (
 )
 
 type AIInsightDraftService struct {
-	repo repository.AIInsightDraftRepository
+	repo     repository.AIInsightDraftRepository
+	transact func(context.Context, func(context.Context) error) error
 }
 
 func NewAIInsightDraftService() *AIInsightDraftService {
-	return &AIInsightDraftService{repo: repository.NewAIInsightDraftRepository()}
+	return &AIInsightDraftService{
+		repo:     repository.NewAIInsightDraftRepository(),
+		transact: repository.NewCustomerRepository().WithTransaction,
+	}
 }
 
 type aiInsightProposedAction struct {
@@ -30,6 +34,9 @@ type aiInsightProposedAction struct {
 	Title      string   `json:"title,omitempty"`
 	Content    string   `json:"content,omitempty"`
 	DueInHours int      `json:"due_in_hours,omitempty"`
+	OwnerID    uint     `json:"owner_id,omitempty"`
+	DueAt      string   `json:"due_at,omitempty"`
+	ActionKey  string   `json:"action_key,omitempty"`
 }
 
 type aiInsightEvidence struct {
@@ -209,18 +216,25 @@ func (s *AIInsightDraftService) Confirm(ctx context.Context, draftID string, con
 	}
 	applied := map[string]any{"applied": false}
 	status := "confirmed"
-	if hasAction {
-		res, applyErr := s.applyAction(ctx, d, action, confirmedBy)
-		if applyErr != nil {
-			return nil, applyErr
+	run := func(txCtx context.Context) error {
+		if hasAction {
+			res, applyErr := s.applyAction(txCtx, d, action, confirmedBy)
+			if applyErr != nil {
+				return applyErr
+			}
+			applied = res
+			if v, ok := res["applied"].(bool); ok && v {
+				status = "applied"
+			}
 		}
-		applied = res
-		if v, ok := res["applied"].(bool); ok && v {
-			status = "applied"
-		}
+		appliedJSON, _ := json.Marshal(applied)
+		return s.repo.UpdateReview(txCtx, draftID, status, &confirmedBy, reviewNote, string(appliedJSON))
 	}
-	appliedJSON, _ := json.Marshal(applied)
-	if err := s.repo.UpdateReview(ctx, draftID, status, &confirmedBy, reviewNote, string(appliedJSON)); err != nil {
+	if s.transact != nil {
+		if err := s.transact(ctx, run); err != nil {
+			return nil, err
+		}
+	} else if err := run(ctx); err != nil {
 		return nil, err
 	}
 	updated, err := s.repo.GetByDraftID(ctx, draftID)
@@ -267,20 +281,32 @@ func (s *AIInsightDraftService) applyAction(ctx context.Context, d *model.AIInsi
 		if content == "" {
 			content = "来自AI洞察草稿：" + d.DraftID
 		}
-		dueHours := action.DueInHours
-		if dueHours <= 0 {
-			dueHours = 24
-		}
-		ownerID := fmt.Sprintf("%d", confirmedBy)
-		rem, err := NewFollowUpServiceWithStore(nil, repository.NewFollowUpReminderRepository()).Schedule(ctx, customerID, ownerID, ReminderCustom, time.Duration(dueHours)*time.Hour, &ScheduleOptions{
-			Title:       title,
-			Description: content,
-			Priority:    PriorityNormal,
-		})
+		permission := NewCustomerPermissionService()
+		scope, err := permission.Resolve(ctx, confirmedBy)
 		if err != nil {
-			return nil, fmt.Errorf("写回跟进建议失败: %w", err)
+			return nil, ErrFollowupForbidden
 		}
-		return map[string]any{"applied": true, "type": "followup_suggestion", "customer_id": customerID, "reminder_id": rem.ID, "title": title}, nil
+		scope.OperatorName = OperatorFromContext(ctx).Username
+		due := time.Time{}
+		if raw := strings.TrimSpace(action.DueAt); raw != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, raw)
+			if parseErr != nil {
+				return nil, ErrFollowupInvalid
+			}
+			due = parsed
+		}
+		if due.IsZero() {
+			dueHours := action.DueInHours
+			if dueHours <= 0 {
+				dueHours = 24
+			}
+			due = time.Now().Add(time.Duration(dueHours) * time.Hour)
+		}
+		actionKey := strings.TrimSpace(action.ActionKey)
+		if actionKey == "" {
+			actionKey = "ai_insight_draft:" + d.DraftID
+		}
+		return applyCRMFollowupAction(ctx, scope, confirmedBy, customerID, action.OwnerID, title, content, due, actionKey)
 	default:
 		return map[string]any{"applied": false, "type": action.Type, "reason": "unsupported_action"}, nil
 	}

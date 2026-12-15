@@ -18,6 +18,7 @@ type FollowupRecordRepository interface {
 	GetByRecordID(ctx context.Context, recordID string) (*model.FollowupRecord, error)
 	List(ctx context.Context, customerID, reminderID string, ownerID uint, page, pageSize int) ([]model.FollowupRecord, int64, error)
 	ListAccounts(ctx context.Context, customerID, reminderID string, ownerID uint, accounts []string, page, pageSize int) ([]model.FollowupRecord, int64, error)
+	ListByCustomerIDs(ctx context.Context, customerIDs []string) ([]model.FollowupRecord, error)
 }
 
 const (
@@ -163,4 +164,17 @@ func CreateFollowupEvent(ctx context.Context, event *model.SalesEvent) error {
 		return errors.New("缺少租户上下文")
 	}
 	return dbFromCtx(ctx).Create(event).Error
+}
+
+func (r *followupRecordRepository) ListByCustomerIDs(ctx context.Context, customerIDs []string) ([]model.FollowupRecord, error) {
+	if len(customerIDs) == 0 {
+		return []model.FollowupRecord{}, nil
+	}
+	tid := tenant.WriteTenantID(ctx)
+	if tid == 0 {
+		return nil, errors.New("缺少租户上下文")
+	}
+	var items []model.FollowupRecord
+	err := r.db(ctx).Where("tenant_id=? AND deleted_at IS NULL AND customer_id IN ?", tid, customerIDs).Order("created_at DESC, id DESC").Find(&items).Error
+	return items, err
 }

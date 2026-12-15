@@ -50,6 +50,13 @@ func setupCRMRoutes(auth *gin.RouterGroup, gormDB *gorm.DB) {
 		g.GET("/cross-industry", ctl.CrossIndustrySearch)
 		g.POST("/ai/analyze", ctl.AIAnalyze)
 
+		profileReportCtrl := controller.NewProfileReportController()
+		g.POST("/reports/profile", profileReportCtrl.Generate)
+		g.GET("/reports/profile/download", profileReportCtrl.Download)
+		assistantCtrl := controller.NewCRMAssistantController()
+		g.POST("/assistant/ask", assistantCtrl.Ask)
+		g.POST("/assistant/actions/confirm", assistantCtrl.ConfirmAction)
+
 		// 补缺实体（联系人/供应商/服务商 完整 CRUD）
 		g.GET("/contacts", ctl.ListContacts)
 		g.POST("/contacts", ctl.CreateContact)

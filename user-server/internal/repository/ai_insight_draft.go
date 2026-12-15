@@ -85,3 +85,22 @@ func (r *aiInsightDraftRepository) GetByDraftID(ctx context.Context, draftID str
 	}
 	return &d, nil
 }
+
+type AIInsightDraftReportReader interface {
+	ListByEntityIDs(ctx context.Context, entityType string, entityIDs []string) ([]model.AIInsightDraft, error)
+}
+
+func NewAIInsightDraftReportReader() AIInsightDraftReportReader {
+	return &aiInsightDraftRepository{}
+}
+
+func (r *aiInsightDraftRepository) ListByEntityIDs(ctx context.Context, entityType string, entityIDs []string) ([]model.AIInsightDraft, error) {
+	if len(entityIDs) == 0 {
+		return []model.AIInsightDraft{}, nil
+	}
+	tid := tenant.WriteTenantID(ctx)
+	var items []model.AIInsightDraft
+	q := r.db(ctx).Where("tenant_id=? AND entity_type=? AND entity_id IN ? AND deleted_at IS NULL", tid, entityType, entityIDs)
+	err := q.Order("created_at DESC, id DESC").Find(&items).Error
+	return items, err
+}

@@ -41,6 +41,9 @@ type CRMAIDraftConfirmInput struct {
 	Scope           CustomerDataScope
 	ExpectedVersion string
 	EditedContent   string
+	OwnerID         uint
+	DueAt           time.Time
+	ActionKey       string
 }
 
 type crmAIApplyFn func(context.Context, uint, *model.AIInsightDraft) (map[string]any, error)
@@ -53,6 +56,7 @@ type CRMAISuggestionDraftService struct {
 	apply      crmAIApplyFn
 	audit      crmAIAuditFn
 	now        func() time.Time
+	transact   func(context.Context, func(context.Context) error) error
 }
 
 func NewCRMAISuggestionDraftService() *CRMAISuggestionDraftService {
@@ -61,6 +65,7 @@ func NewCRMAISuggestionDraftService() *CRMAISuggestionDraftService {
 		drafts:     repo,
 		permission: NewCustomerPermissionService(),
 		now:        time.Now,
+		transact:   repository.NewCustomerRepository().WithTransaction,
 	}
 }
 
@@ -168,18 +173,33 @@ func (s *CRMAISuggestionDraftService) Confirm(ctx context.Context, draftID strin
 			d.ContentJSON = raw
 		}
 	}
-	apply := s.resolveApply()
-	applied, err := apply(ctx, confirmedBy, d)
-	if err != nil {
-		return nil, fmt.Errorf("业务写入失败: %w", err)
-	}
+	applied := map[string]any{}
 	status := "confirmed"
-	if ok, _ := applied["applied"].(bool); ok {
-		status = "applied"
+	run := func(txCtx context.Context) error {
+		var applyErr error
+		if s.apply != nil {
+			applied, applyErr = s.apply(txCtx, confirmedBy, d)
+		} else {
+			applied, applyErr = s.applyFollowupAction(txCtx, confirmedBy, in, d)
+		}
+		if applyErr != nil {
+			return fmt.Errorf("业务写入失败: %w", applyErr)
+		}
+		if ok, _ := applied["applied"].(bool); ok {
+			status = "applied"
+		}
+		appliedJSON, _ := json.Marshal(applied)
+		if err := s.drafts.UpdateReview(txCtx, draftID, status, &confirmedBy, in.EditedContent, string(appliedJSON)); err != nil {
+			return fmt.Errorf("草稿状态写回失败: %w", err)
+		}
+		return nil
 	}
-	appliedJSON, _ := json.Marshal(applied)
-	if err := s.drafts.UpdateReview(ctx, draftID, status, &confirmedBy, in.EditedContent, string(appliedJSON)); err != nil {
-		return nil, fmt.Errorf("草稿状态写回失败: %w", err)
+	if s.transact != nil {
+		if err := s.transact(ctx, run); err != nil {
+			return nil, err
+		}
+	} else if err := run(ctx); err != nil {
+		return nil, err
 	}
 	updated, err := s.drafts.GetByDraftID(ctx, draftID)
 	if err != nil {
@@ -227,9 +247,13 @@ func (s *CRMAISuggestionDraftService) verifyScopeVersion(ctx context.Context, d 
 	if err != nil || customer == nil {
 		return fmt.Errorf("确认时客户已越权或不存在: %w", err)
 	}
-	// 已确认草稿只回读既有结果，不再次写业务；仍须先通过当前权限检查。
 	if d.Status != "draft" {
 		return nil
+	}
+	if writer, ok := s.permission.(interface {
+		AllowsWrite(CustomerDataScope, string, string, uint) bool
+	}); ok && !writer.AllowsWrite(in.Scope, customer.SourceAccountID, customer.Industry, custOwnerID(0, customer)) {
+		return ErrFollowupForbidden
 	}
 	version := d.UpdatedAt.UTC().Format(time.RFC3339)
 	if d.UpdatedAt.IsZero() {
@@ -241,22 +265,60 @@ func (s *CRMAISuggestionDraftService) verifyScopeVersion(ctx context.Context, d 
 	return nil
 }
 
-func (s *CRMAISuggestionDraftService) resolveApply() crmAIApplyFn {
-	if s.apply != nil {
-		return s.apply
+func (s *CRMAISuggestionDraftService) applyFollowupAction(ctx context.Context, confirmedBy uint, in CRMAIDraftConfirmInput, d *model.AIInsightDraft) (map[string]any, error) {
+	var proposed map[string]any
+	_ = json.Unmarshal(d.ProposedActionJSON, &proposed)
+	title, _ := proposed["title"].(string)
+	if title == "" {
+		title = "AI建议跟进：" + d.EntityID
 	}
-	return func(ctx context.Context, confirmedBy uint, d *model.AIInsightDraft) (map[string]any, error) {
-		ownerID := fmt.Sprintf("%d", confirmedBy)
-		rem, err := NewFollowUpServiceWithStore(nil, repository.NewFollowUpReminderRepository()).Schedule(ctx,
-			d.EntityID, ownerID, ReminderCustom, 24*time.Hour, &ScheduleOptions{
-				Title: "AI建议跟进：" + d.EntityID, Description: "来自已确认的 AI 画像建议草稿 " + d.DraftID,
-				Priority: PriorityNormal,
-			})
-		if err != nil {
-			return nil, err
+	content, _ := proposed["content"].(string)
+	if content == "" {
+		content = "来自已确认的 AI 画像建议草稿 " + d.DraftID
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	due := in.DueAt
+	if due.IsZero() {
+		if raw, ok := proposed["due_at"].(string); ok && raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				return nil, ErrFollowupInvalid
+			}
+			due = parsed
 		}
-		return map[string]any{"applied": true, "type": "followup_suggestion", "reminder_id": rem.ID, "customer_id": d.EntityID}, nil
 	}
+	if due.IsZero() {
+		hours := 24
+		if value, ok := proposed["due_in_hours"].(float64); ok && value > 0 {
+			hours = int(value)
+		}
+		due = now.Add(time.Duration(hours) * time.Hour)
+	}
+	if !due.After(now) {
+		return nil, fmt.Errorf("%w: 截止时间已过期", ErrAssistantVersionConflict)
+	}
+	owner := in.OwnerID
+	if owner == 0 {
+		if value, ok := proposed["owner_id"].(float64); ok && value > 0 {
+			owner = uint(value)
+		}
+	}
+	if owner == 0 {
+		owner = confirmedBy
+	}
+	actionKey := strings.TrimSpace(in.ActionKey)
+	if actionKey == "" {
+		if value, ok := proposed["action_key"].(string); ok {
+			actionKey = strings.TrimSpace(value)
+		}
+	}
+	if actionKey == "" {
+		actionKey = "crm_ai_draft:" + d.DraftID
+	}
+	return applyCRMFollowupAction(ctx, in.Scope, confirmedBy, d.EntityID, owner, title, content, due, actionKey)
 }
 
 // crmAIDraftConfidence 取第一条有据结论的模型自报分数（不回退固定 0.8 常量）。

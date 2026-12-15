@@ -8,6 +8,7 @@ type FollowUpReminder struct {
 	CustomerID      string     `gorm:"type:varchar(128);index" json:"customer_id"`
 	SourceAccountID string     `gorm:"type:varchar(64);not null;default:'';index" json:"source_account_id"`
 	PlanRecordID    string     `gorm:"type:varchar(32);not null;default:'';index" json:"plan_record_id"`
+	ActionKey       string     `gorm:"type:varchar(128);not null;default:'';index" json:"action_key,omitempty"`
 	OneID           string     `gorm:"type:varchar(64)" json:"one_id"`
 	OwnerID         string     `gorm:"type:varchar(64);index:idx_followup_tenant_owner_status,priority:2" json:"owner_id"`
 	Type            string     `gorm:"type:varchar(32)" json:"type"`
