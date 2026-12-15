@@ -223,9 +223,10 @@ type IncomingContext struct {
 	PlatformMsgID   string
 	CorrelationID   string
 
-	ContextView *agentcontext.AgentConversationContext
-	Visibility  agentcontext.Visibility
-	Audience    []string
+	ContextView        *agentcontext.AgentConversationContext
+	Visibility         agentcontext.Visibility
+	Audience           []string
+	ReplyAuthorization *ReplyAuthorizationDecision
 
 	NoFastpath bool
 
@@ -437,6 +438,11 @@ func (o *SmartCSOrchestrator) HandleIncomingWithAgent(ctx context.Context, in *I
 				return nil, err
 			}
 		}
+		return result, nil
+	}
+	if in.ReplyAuthorization != nil && in.ReplyAuthorization.NeedsClarification {
+		result.AIReplied = true
+		result.Reply = replyAuthorizationClarificationText
 		return result, nil
 	}
 

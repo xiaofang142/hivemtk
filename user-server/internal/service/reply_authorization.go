@@ -91,6 +91,12 @@ func (s *replyAuthorizationService) AuthorizeGroupScope(ctx context.Context, sco
 		Enforced: true, Allowed: false, TenantID: tenantID, AccountID: accountDecision.Account.ID,
 		Platform: scope.Platform, GroupID: groupID, AgentID: accountDecision.AgentID, PolicyVersion: policy.Version,
 	}
+	if policy.Mode == "observe" && !scope.IsGroup {
+		decision.Enforced = false
+		decision.Allowed = true
+		decision.Reason = "private_reply_observed"
+		return decision, nil
+	}
 	if policy.TenantID != tenantID || policy.AccountID != accountDecision.Account.ID || policy.Platform != scope.Platform || policy.Module != "reply" || policy.AgentID != accountDecision.AgentID {
 		decision.Reason = "reply_binding_changed"
 		return decision, nil

@@ -213,6 +213,9 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		logger.Infof("[Webhook] transferred to human: %s", resp.TransferReason)
 		return
 	}
+	if hubMsg.IsGroup {
+		return
+	}
 
 	_, _ = s.sendOutbound(ctx, channel, accountID, p, resp.Reply, hubMsg, RichCardsFromDTO(resp.Cards))
 }
@@ -291,6 +294,7 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	}
 
 	in := newIncomingContext(channel, accountID, p, hubMsg)
+	in.ReplyAuthorization = replyAuthorizationDecisionFromHub(hubMsg)
 
 	if p.Extra != nil {
 		if v, ok := p.Extra["sender_name"]; ok {
@@ -343,16 +347,20 @@ func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *mo
 		return ctx, existing, nil
 	}
 	policy, ok := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy)
-	if !ok || policy.decision.Account == nil || source == nil || source.Direction != "inbound" {
+	if !ok || policy.decision.Account == nil || source == nil || source.Direction != "inbound" || s == nil || s.messageHubRepo == nil {
 		return ctx, nil, repository.ErrReplyMessageBatchIdentity
 	}
 	if source.ID == 0 {
+		metadata := cloneJSONMap(source.Extra)
 		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
 		stored, err := s.messageHubRepo.FindInboundReplySource(ctx, probe)
 		if err != nil || stored == nil {
 			return ctx, nil, errors.Join(repository.ErrReplyMessageBatchIdentity, err)
 		}
 		*source = *stored
+		for key, value := range metadata {
+			source.Extra[key] = value
+		}
 	}
 	if source.ID == 0 || source.TenantID != tenant.WriteTenantID(ctx) || source.Platform != policy.scope.Platform || source.AccountID != policy.scope.AccountID || source.IsGroup != policy.scope.IsGroup {
 		return ctx, nil, repository.ErrReplyMessageBatchIdentity
@@ -672,6 +680,22 @@ func newIncomingContext(channel WebhookChannel, accountID string, p *ParsedPaylo
 	return in
 }
 
+func replyAuthorizationDecisionFromHub(hub *model.MessageHub) *ReplyAuthorizationDecision {
+	if hub == nil || !replyMetadataBool(hub.Extra, "reply_authorization_checked") {
+		return nil
+	}
+	return &ReplyAuthorizationDecision{
+		Enforced: true, Allowed: true,
+		AccountID:          replyMetadataUint(hub.Extra, "reply_authorization_account_id"),
+		AgentID:            replyMetadataUint(hub.Extra, "reply_authorization_agent_id"),
+		PolicyVersion:      replyMetadataUint(hub.Extra, "reply_authorization_policy_version"),
+		GrantID:            replyMetadataUint(hub.Extra, "reply_authorization_grant_id"),
+		GrantVersion:       replyMetadataUint(hub.Extra, "reply_authorization_grant_version"),
+		ClarificationKey:   replyMetadataString(hub.Extra, "reply_authorization_clarification_key"),
+		NeedsClarification: replyMetadataBool(hub.Extra, "reply_authorization_clarification"),
+	}
+}
+
 func (s *WebhookService) acquireReplySemaphore(ctx context.Context, timeout time.Duration, replyReason string, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub) bool {
 	select {
 	case s.replySem <- struct{}{}:
@@ -802,6 +826,14 @@ func (s *WebhookService) runAIGeneration(ctx context.Context, channel WebhookCha
 			Str("event_id", p.EventID).
 			Int("attempt", attempt).
 			Msg("orchestrator handle retry")
+	}
+	if replyMetadataBool(hubMsg.Extra, "reply_authorization_clarification") {
+		priorResult := result
+		result = &HandleResult{HandlerType: model.HandlerTypeAI, AIReplied: true, Reply: replyMetadataString(hubMsg.Extra, "reply_authorization_clarification_text")}
+		if priorResult != nil {
+			result.SessionID = priorResult.SessionID
+		}
+		err = nil
 	}
 
 	aiAbnormal := ""
