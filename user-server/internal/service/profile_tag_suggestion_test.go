@@ -106,9 +106,24 @@ func TestProfileTagSuggestionDecisionAllowsAdminScope(t *testing.T) {
 		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
 		vocabularyVersion: 3,
 	}
-	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{scope: BusinessAccountScope{AllAccounts: true}})
+	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{scope: BusinessAccountScope{Role: model.SystemUserRoleAdmin, AllAccounts: true}})
 	_, err := service.Decide(ctx, 9, 41, 12, ProfileTagSuggestionDecision{Action: "reject", RequestID: "request-1", ExpectedVocabularyVersion: 3})
 	if err != nil || repo.decisions != 1 {
 		t.Fatalf("管理员全账号范围应可审核，错误 %v，写入次数 %d", err, repo.decisions)
+	}
+}
+
+func TestProfileTagSuggestionDecisionRejectsNonAdminAllDataScope(t *testing.T) {
+	ctx := tenant.OnlyTenant(t.Context(), 7)
+	repo := &profileTagSuggestionRepositoryStub{
+		suggestion:        &model.ProfileTagSuggestion{TenantID: 7, AccountID: 41, Platform: "qq", Status: "pending"},
+		vocabularyVersion: 3,
+	}
+	service := NewProfileTagSuggestionServiceWithDependencies(repo, profileTagSuggestionPermissionStub{
+		scope: BusinessAccountScope{Role: "staff", DataScope: model.DataScopeAll, AllAccounts: true},
+	})
+	_, err := service.Decide(ctx, 9, 41, 12, ProfileTagSuggestionDecision{Action: "reject", RequestID: "request-1", ExpectedVocabularyVersion: 3})
+	if err != ErrProfileTagSuggestionForbidden || repo.decisions != 0 {
+		t.Fatalf("全量数据权限不得代替管理员角色或账号 manage 授权，错误 %v，写入次数 %d", err, repo.decisions)
 	}
 }

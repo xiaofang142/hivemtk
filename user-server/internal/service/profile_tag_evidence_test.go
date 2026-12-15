@@ -169,6 +169,44 @@ func TestProfileTagEvidence_UnknownTagOnlyCreatesSuggestion(t *testing.T) {
 	}
 }
 
+func TestProfileTagSuggestionVocabularyAppliesOnlyToFutureMessages(t *testing.T) {
+	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳课程意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
+	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")
+	fixture.service.Enqueue(&messages[2])
+	fixture.processQueuedProfile(t, 103)
+	var suggestion model.ProfileTagSuggestion
+	if err := storage.Where("tenant_id = ? AND trigger_hub_id = ?", 7, 103).Take(&suggestion).Error; err != nil {
+		t.Fatal(err)
+	}
+	profileRepository := repository.NewProfileTagEvidenceRepositoryWithDB(storage)
+	if _, err := profileRepository.DecideSuggestion(fixture.ctx, suggestion.ID, 9, "create-canonical-v1", "create", "游泳意向", "interest", 0, time.Now()); err != nil {
+		t.Fatalf("审核后发布词表版本失败：%v", err)
+	}
+	customer, err := fixture.service.custRepo.GetByUnifiedID(fixture.ctx, "qq:甲")
+	if err != nil || customer == nil {
+		t.Fatalf("应保留建议所属客户，客户 %v，错误 %v", customer, err)
+	}
+	assignments, err := fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, customer.ID)
+	if err != nil || len(assignments) != 0 {
+		t.Fatalf("审核词表不得追溯写入原建议的历史画像，标签 %v，错误 %v", assignments, err)
+	}
+	createdAt := time.Now().UTC().Add(time.Second)
+	futureMessage := model.MessageHub{ID: 185, TenantID: 7, Platform: "qq", AccountID: "41", SenderID: "甲", ConversationID: "room", IsGroup: true, GroupID: "stable", Direction: "inbound", Visibility: model.VisibilityPublic, MsgType: model.MsgTypeText, MsgID: "185", Content: "想学游泳，求推荐课程", CreatedAt: createdAt, UpdatedAt: createdAt, SentAt: createdAt, Extra: model.JSONMap{"account_namespace": AccountNamespaceChannel}}
+	if err := storage.Create(&futureMessage).Error; err != nil {
+		t.Fatal(err)
+	}
+	dispatcher.output = `{"hub_id":185,"outcome":"supported","tags":[{"name":"游泳课程意向","category":"interest","confidence":0.9,"evidence_hub_ids":[185]}]}`
+	fixture.service.Enqueue(&futureMessage)
+	fixture.processQueuedProfile(t, 185)
+	assignments, err = fixture.service.assignmentRepo.ListByCustomerID(fixture.ctx, customer.ID)
+	if err != nil || len(assignments) != 1 || assignments[0].Tag != "游泳意向" {
+		t.Fatalf("新词表应只归一化后续入站标签，实际 %v，错误 %v", assignments, err)
+	}
+	if err := storage.Where("tenant_id = ? AND id = ? AND status = ? AND vocabulary_version = ?", 7, suggestion.ID, "decided", 1).Take(&suggestion).Error; err != nil {
+		t.Fatalf("原建议必须保留审核决定和生效版本：%v", err)
+	}
+}
+
 func TestProfileTagEvidence_ChangedSourceBeforeCommitDoesNotWriteTag(t *testing.T) {
 	dispatcher := &profileEvidenceDispatcher{output: `{"hub_id":103,"outcome":"supported","tags":[{"name":"游泳意向","category":"interest","confidence":0.9,"evidence_hub_ids":[103]}]}`}
 	fixture, storage, messages := profileEvidenceFixture(t, dispatcher, "enforce")

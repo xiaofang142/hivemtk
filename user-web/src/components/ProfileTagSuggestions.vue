@@ -203,8 +203,9 @@ async function decide(account, version, row, action, tag = '', category = row.ca
       vocabulary_version: vocabularyVersion.value
     })
     decisionRequestIds.delete(key)
+    if (!interactionIsCurrent(account, version)) return
     ElMessage.success($t('profileTagSuggestions.reviewed'))
-    if (interactionIsCurrent(account, version)) await loadSuggestions()
+    await loadSuggestions()
   } catch (error) {
     if (!interactionIsCurrent(account, version)) return
     if (error?.status === 409) {
@@ -227,13 +228,14 @@ async function mapSuggestion(row) {
     )
     const tag = String(value || '').trim()
     if (!interactionIsCurrent(account, version) || !tag) return
-    if (!vocabulary.value.some(word => word.name === tag)) {
+    const canonicalWord = vocabulary.value.find(word => word.name.toLocaleLowerCase() === tag.toLocaleLowerCase())
+    if (!canonicalWord) {
       ElMessage.warning($t('profileTagSuggestions.chooseVocabulary'))
       return
     }
-    await decide(account, version, row, 'map', tag)
+    await decide(account, version, row, 'map', canonicalWord.name)
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
+    if (interactionIsCurrent(account, version) && !isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
   }
 }
 
@@ -249,7 +251,7 @@ async function createSuggestion(row) {
     const tag = String(value || '').trim()
     if (tag) await decide(account, version, row, 'create', tag)
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
+    if (interactionIsCurrent(account, version) && !isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
   }
 }
 
@@ -261,7 +263,7 @@ async function rejectSuggestion(row) {
     await ElMessageBox.confirm($t('profileTagSuggestions.rejectPrompt'), $t('profileTagSuggestions.reviewTitle'), { type: 'warning' })
     await decide(account, version, row, 'reject')
   } catch (error) {
-    if (!isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
+    if (interactionIsCurrent(account, version) && !isUserReportedError(error)) ElMessage.error(error?.message || $t('profileTagSuggestions.reviewFailed'))
   }
 }
 

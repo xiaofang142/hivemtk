@@ -132,7 +132,7 @@ func (s *ProfileTagSuggestionService) checkAccountManager(ctx context.Context, o
 	if err != nil {
 		return err
 	}
-	if scope.AllAccounts {
+	if scope.Role == model.SystemUserRoleAdmin {
 		return nil
 	}
 	for _, authorization := range scope.Authorizations {

@@ -224,7 +224,7 @@ func (s *CustomerProfileService) enforceProfileEvidence(ctx context.Context, pol
 		}
 		validatedMessages[tag.Name] = messagesByID
 	}
-	vocabularyVersion, err := s.evidenceRepo.CurrentVocabularyVersion(ctx, policy.AccountID)
+	vocabularyVersion, err := s.evidenceRepo.VocabularyVersionAt(ctx, policy.AccountID, hub.Platform, hub.CreatedAt)
 	if err != nil {
 		return false, time.Time{}, err
 	}

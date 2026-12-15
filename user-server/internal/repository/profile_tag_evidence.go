@@ -34,6 +34,7 @@ type ProfileTagEvidenceRepository interface {
 	ListSuggestions(context.Context, uint, string, int) ([]*model.ProfileTagSuggestion, int64, error)
 	GetSuggestion(context.Context, uint) (*model.ProfileTagSuggestion, error)
 	CurrentVocabularyVersion(context.Context, uint) (uint, error)
+	VocabularyVersionAt(context.Context, uint, string, time.Time) (uint, error)
 	ValidateStoredEvidence(context.Context, []*model.ProfileTagEvidence) (map[uint]bool, error)
 	DecideSuggestion(context.Context, uint, uint, string, string, string, string, uint, time.Time) (*model.ProfileTagSuggestion, error)
 	ListMessagesForEvidence(context.Context, *model.MessageHub) ([]model.MessageHub, error)
@@ -202,6 +203,21 @@ func (r *profileTagEvidenceRepository) CurrentVocabularyVersion(ctx context.Cont
 	return version, err
 }
 
+func (r *profileTagEvidenceRepository) VocabularyVersionAt(ctx context.Context, accountID uint, platform string, receivedAt time.Time) (uint, error) {
+	db, tenantID, err := r.scoped(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if receivedAt.IsZero() {
+		return 0, nil
+	}
+	var version uint
+	err = db.Model(&model.ProfileTagVocabulary{}).
+		Where("tenant_id = ? AND account_id = ? AND platform = ? AND created_at <= ?", tenantID, accountID, platform, receivedAt).
+		Select("COALESCE(MAX(version), 0)").Scan(&version).Error
+	return version, err
+}
+
 func (r *profileTagEvidenceRepository) ValidateStoredEvidence(ctx context.Context, evidence []*model.ProfileTagEvidence) (map[uint]bool, error) {
 	db, tenantID, err := r.scoped(ctx)
 	if err != nil {
@@ -350,11 +366,13 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 				}
 			}
 			publishedVersion++
+			publishedAt := time.Now()
 			publishedWords := make([]model.ProfileTagVocabulary, 0, len(currentWords)+1)
 			mapped := false
 			for _, word := range currentWords {
 				word.ID = 0
 				word.Version = publishedVersion
+				word.CreatedAt = publishedAt
 				if decision == "map" && strings.EqualFold(word.Name, canonicalTag) {
 					if !containsProfileTag(word.Synonyms, suggestion.Name) {
 						word.Synonyms = append(word.Synonyms, suggestion.Name)
@@ -370,7 +388,7 @@ func (r *profileTagEvidenceRepository) DecideSuggestion(ctx context.Context, id,
 				return ErrProfileTagSuggestionConflict
 			}
 			if decision == "create" {
-				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, Platform: suggestion.Platform, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: model.JSONStrings{}})
+				publishedWords = append(publishedWords, model.ProfileTagVocabulary{TenantID: tenantID, Platform: suggestion.Platform, AccountID: suggestion.AccountID, Version: publishedVersion, Name: canonicalTag, Category: category, Synonyms: model.JSONStrings{}, CreatedAt: publishedAt})
 			}
 			if err := tx.Create(&publishedWords).Error; err != nil {
 				return err
