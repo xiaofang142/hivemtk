@@ -85,6 +85,9 @@ func (s *InboxIngressService) registerReplyMessage(ctx context.Context, event *m
 	if s == nil || s.replyMessageBatches == nil || !replyMessageEventEligible(event) {
 		return
 	}
+	if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
+		return
+	}
 	identity, decision, err := s.replyMessageBatchIdentity(ctx, event)
 	if err != nil {
 		logger.Ctx(ctx).Warn().Err(err).Str("event_id", event.EventID).Msg("[Inbox] reply message batch registration skipped: policy unresolved")

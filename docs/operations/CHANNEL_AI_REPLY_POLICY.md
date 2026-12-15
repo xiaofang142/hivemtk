@@ -19,7 +19,7 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 
 判定顺序固定，所有渠道共用：
 
-1. 事件 `Extra` 命中拒绝标记列表 → 拒绝，reason `<marker>_notification`（默认 `sagex_notification`）。配置 `sagex` 时，同时识别 `sagex` 键和布尔值为真的 `ctx.sagex`，在合并、补触发和补偿时保留来源。
+1. 事件 `Extra` 命中拒绝标记列表 → 拒绝，reason `<marker>_notification`（默认 `sagex_notification`）。默认只匹配顶层 `sagex` 标记；`ctx.sagex` 是桥接上下文元数据，单独存在时不再触发 `sagex` 拒绝（如确需拒绝 `ctx.sagex`，须显式把 `ctx.sagex` 加入拒绝标记列表）。
 2. 事件渠道命中拒绝渠道列表 → 拒绝，reason `channel_policy_disabled`；
 3. 其余放行，继续走账号级策略。
 
@@ -27,7 +27,7 @@ if decision := ResolveChannelAutoReplyPolicy(event); !decision.Allowed {
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔；事件 Extra 出现同名键即拒绝，reason 为 `<marker>_notification` |
+| `AI_AUTO_REPLY_DENIED_MARKERS` | `sagex` | 逗号分隔；事件 Extra 出现同名键即拒绝，reason 为 `<marker>_notification`；默认 `sagex` 只匹配顶层 `sagex` 键 |
 | `AI_AUTO_REPLY_DENIED_CHANNELS` | 空 | 逗号分隔；按 `event.Channel` 匹配，命中即拒绝，reason 为 `channel_policy_disabled` |
 
 显式设置为空字符串表示清空该列表（例如 `AI_AUTO_REPLY_DENIED_MARKERS=` 会放行 SageX 标记事件）。两个列表均为空时，所有渠道都进入账号级策略。此配置只控制生成入口。出站认领、发送前提交和延迟重试还会独立检查入站来源，SageX 通知不具备出站资格。

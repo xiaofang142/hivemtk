@@ -89,12 +89,6 @@ func (p *channelAutoReplyPolicy) Decide(event *model.MessageEvent) ChannelAutoRe
 		if reason, denied := p.deniedMarkers[marker]; denied {
 			return ChannelAutoReplyDecision{Allowed: false, Reason: reason, Source: "marker:" + marker}
 		}
-		trustedSageXSource, isBoolean := event.Extra[key].(bool)
-		if marker == autoReplySageXContextMarker && isBoolean && trustedSageXSource {
-			if reason, denied := p.deniedMarkers[autoReplySageXMarker]; denied {
-				return ChannelAutoReplyDecision{Allowed: false, Reason: reason, Source: "marker:" + marker}
-			}
-		}
 	}
 	channel := strings.ToLower(strings.TrimSpace(event.Channel))
 	if channel == model.ChannelWeComCS && event.MsgType != model.MsgTypeText {
