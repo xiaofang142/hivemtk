@@ -79,7 +79,7 @@ async function localCatalogs() {
   const { crmFollowupMessages } = await import('../src/i18n/crmFollowupMessages.js');
   const { crmCommerceMessages } = await import('../src/i18n/crmCommerceMessages.js');
   const { crmResourceMessages } = await import('../src/i18n/crmResourceMessages.js');
-  const { crmSearchMessages } = await import('../src/views/crm/crmSearchLocale.js');
+  const { crmSearchMessages } = await import('../src/i18n/crmSearchMessages.js');
   const { crmCompanyMessages } = await import('../src/i18n/crmCompanyMessages.js');
   const { crmCustomerFileMessages } = await import('../src/i18n/crmCustomerFileMessages.js');
   const { crmDedupeMessages } = await import('../src/i18n/crmDedupeMessages.js');
@@ -102,7 +102,7 @@ function localTranslator(source) {
   return source.match(/\bconst\s*\{\s*t\s*(?:,[^}]*)?\}\s*=\s*useI18n\(\{\s*useScope:\s*['"]local['"],\s*messages:\s*(\w+)/)?.[1];
 }
 
-function extractKeysFromVue(file, catalogs, missingLocal) {
+function extractKeysFromVue(file, catalogs, missingLocal, localKeys) {
   const txt = fs.readFileSync(file, 'utf8');
   const name = localTranslator(txt);
   const catalog = catalogs.get(name);
@@ -112,8 +112,10 @@ function extractKeysFromVue(file, catalogs, missingLocal) {
     const [, translator, key] = m;
     if (key.includes('\n') || (key.endsWith('.') && !key.endsWith('...'))) continue;
     if (translator === 't' && catalog && txt[m.index - 1] !== '.') {
+      const relative = path.relative(SRC_DIR, file);
+      (localKeys[relative] ??= new Set()).add(key);
       for (const [locale, entries] of Object.entries(catalog)) {
-        if (!entries.has(key)) missingLocal.add(`${path.relative(SRC_DIR, file)} ${name}.${locale}.${key}`);
+        if (!entries.has(key)) missingLocal.add(`${relative} ${name}.${locale}.${key}`);
       }
     } else {
       keys.add(key);
@@ -142,6 +144,19 @@ function flattenKeys(obj, prefix = '', out = new Set()) {
 
 // ---- 主流程 ----
 async function main() {
+  const vueFiles = walk(SRC_DIR);
+  const usedKeys = new Set();
+  const catalogs = await localCatalogs();
+  const missingLocal = new Set();
+  const localKeys = {};
+  for (const file of vueFiles) {
+    for (const key of extractKeysFromVue(file, catalogs, missingLocal, localKeys)) usedKeys.add(key);
+  }
+  if (args.includes('--local-keys')) {
+    if (missingLocal.size) throw new Error(`缺少组件翻译 ${[...missingLocal].join(', ')}`);
+    process.stdout.write(JSON.stringify(localKeys, (_, value) => value instanceof Set ? [...value] : value));
+    return;
+  }
   _print('============================================================');
   _print('  i18n 翻译完整性提取 (OPT-FE-EXT-1)');
   _print('  基准 locale:', FLAGS.base);
@@ -149,14 +164,7 @@ async function main() {
   _print('============================================================\n');
 
   // 1) 扫描 .vue
-  const vueFiles = walk(SRC_DIR);
   _print(`[1/3] 扫描 ${vueFiles.length} 个 .vue 文件 ...`);
-  const usedKeys = new Set();
-  const catalogs = await localCatalogs();
-  const missingLocal = new Set();
-  for (const f of vueFiles) {
-    for (const key of extractKeysFromVue(f, catalogs, missingLocal)) usedKeys.add(key);
-  }
   _print(`      共提取到 ${usedKeys.size} 个被调用的 key\n`);
 
   // 2) 加载 locales

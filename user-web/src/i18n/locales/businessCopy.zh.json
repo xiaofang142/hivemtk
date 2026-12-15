@@ -32,9 +32,7 @@
   "crm": {
     "contactsSubtitle": "维护客户的联系人资料与关联信息",
     "suppliersSubtitle": "维护客户的供应商资料与关联信息",
-    "serviceProvidersSubtitle": "维护客户的服务商资料与关联信息",
-    "companiesSubtitle": "维护公司档案并关联客户",
-    "profileSubtitle": "查看客户资料、带有证据的 AI 建议及跨账号行业检索结果"
+    "serviceProvidersSubtitle": "维护客户的服务商资料与关联信息"
   },
   "leads": {
     "scopedSubtitle": "查看当前账号获授权的客户和线索数据"
@@ -45,9 +43,6 @@
     "generationDescription": "当前根据已有客户资料生成建议，未使用 AI 模型。缺少可核实证据时，不提供可应用的操作。",
     "existingRecordsSource": "根据已有客户资料生成（未使用 AI 模型）",
     "confirmDescription": "确认后将执行建议动作并更新资料。请先核对证据和动作内容。"
-  },
-  "customerImport": {
-    "subtitle": "上传 CSV、预检数据、确认导入，并查看错误报告"
   },
   "guide": {
     "support": "完成上述 5 步后，即可开始正式营销活动。如需帮助，请联系站点管理员。"
