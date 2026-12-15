@@ -401,3 +401,29 @@ func TestIngressTrustedAnalysis_GroupReceiptsUseCanonicalGroupIdentity(t *testin
 		t.Fatalf("两条真实群消息应分别登记到同一范围，实际 %+v err=%v", rows, err)
 	}
 }
+
+func TestIngressTrustedAnalysis_OutboundAnchorDoesNotMarkBackfill(t *testing.T) {
+	database := setupInboxTestDB(t)
+	ctx := tenant.OnlyTenant(context.Background(), 701)
+	calls := 0
+	svc := &InboxIngressService{hubRepo: repository.NewMessageHubRepositoryWithDB(database),
+		leadDiscoverySvc: &LeadDiscoveryService{gate: trustedAnalysisGate(true, &calls)}}
+	event := trustedAnalysisEvent("outbound-anchor-live")
+	event.OccurredAt = time.Now().Add(-time.Minute)
+	event.Timestamp = event.OccurredAt
+	if err := database.WithContext(ctx).Create(&model.MessageHub{
+		TenantID: 701, Platform: event.Channel, AccountID: "41", ConversationID: event.ConversationID,
+		MsgID: "outbound-placeholder-anchor", Direction: "outbound", Status: "sent", Content: "",
+		SentAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.persistMessageWithLeadEligibility(ctx, event, true); err != nil {
+		t.Fatalf("出站锚点不得阻断实时入站：%v", err)
+	}
+	var stored model.MessageHub
+	if err := database.WithContext(ctx).Where("msg_id = ?", event.EventID).First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	requireTrustedAnalysisMarker(t, stored, true)
+}

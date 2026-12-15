@@ -261,7 +261,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 	_, err := s.withIngestLock(ctx, event.ConversationID, func() error {
 		backfill := hubIsBridgeHistoryRow(hub) || hub.Extra["history_only"] == true || hub.Extra["backfill"] == true || hub.Extra["is_backfill"] == true
 		if s.hubRepo != nil && event.ConversationID != "" {
-			if anchor, aerr := s.hubRepo.GetLastByConversationInScope(ctx, event.Channel, accountID, event.ConversationID); aerr == nil && anchor != nil {
+			if anchor, aerr := s.hubRepo.GetLastInboundInScope(ctx, event.Channel, accountID, event.ConversationID); aerr == nil && anchor != nil {
 				if sentAt.Before(anchor.SentAt) {
 					backfill = true
 					logger.Ctx(ctx).Info().
@@ -270,7 +270,7 @@ func (s *InboxIngressService) persistMessageWithLeadEligibility(ctx context.Cont
 						Str("event_id", event.EventID).
 						Time("msg_timestamp", sentAt).
 						Time("anchor_timestamp", anchor.SentAt).
-						Msg("[Inbox] 时序锚点：消息 timestamp 早于锚点，标记为 backfill 历史堆积")
+						Msg("[Inbox] 时序锚点：消息 timestamp 早于最近入站锚点，标记为 backfill 历史堆积")
 				}
 			}
 		}
