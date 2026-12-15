@@ -188,11 +188,13 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 		return
 	}
 
+	accountNumber, _ := strconv.ParseUint(strings.TrimSpace(accountID), 10, 64)
 	req := &SalesRequest{
 		SessionID:   p.ChatID,
 		UserMessage: p.Content,
 		Platform:    string(channel),
 		Config:      DefaultSalesEngineConfig(),
+		AccountID:   uint(accountNumber),
 	}
 
 	if hubMsg != nil {

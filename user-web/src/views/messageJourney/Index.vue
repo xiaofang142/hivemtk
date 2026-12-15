@@ -46,6 +46,9 @@
           >
             刷新
           </el-button>
+          <el-button @click="openReviews">
+            质量复核
+          </el-button>
         </div>
       </div>
 
@@ -283,6 +286,44 @@
               </el-tag>
             </div>
           </template>
+
+          <template v-if="metricRows.length">
+            <el-divider content-position="left">
+              抽样与时效指标（quality.metrics）
+            </el-divider>
+            <el-table
+              :data="metricRows"
+              size="small"
+              border
+            >
+              <el-table-column
+                prop="name"
+                label="指标"
+                min-width="180"
+              />
+              <el-table-column
+                label="分子/分母"
+                width="110"
+              >
+                <template #default="{ row }">
+                  {{ row.numerator }} / {{ row.denominator }}
+                </template>
+              </el-table-column>
+              <el-table-column
+                label="比例"
+                width="90"
+              >
+                <template #default="{ row }">
+                  {{ formatRate(row.rate_pct) }}
+                </template>
+              </el-table-column>
+              <el-table-column
+                prop="status"
+                label="状态"
+                width="90"
+              />
+            </el-table>
+          </template>
         </el-card>
       </el-col>
     </el-row>
@@ -291,14 +332,23 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getMessageJourney } from '@/api/messageJourney'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
+const router = useRouter()
 const catalog = useChannelCatalogStore()
 const loading = ref(false)
 const hours = ref(24)
 const view = ref({ stages: [], sources: [], quality: {} })
+const metricRows = computed(() => Object.entries(view.value.quality?.metrics || {}).map(([name, metric]) => ({
+  name,
+  numerator: metric?.numerator ?? 0,
+  denominator: metric?.denominator ?? 0,
+  rate_pct: metric?.rate_pct,
+  status: metric?.status || 'insufficient'
+})))
 
 const blockedTitle = computed(() => {
   const stage = (view.value.stages || []).find((s) => s.key === view.value.blocked_at)
@@ -329,6 +379,15 @@ function formatTime(sec) {
   if (Number.isNaN(d.getTime())) return '—'
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function formatRate(rate) {
+  if (rate === null || rate === undefined || Number.isNaN(Number(rate))) return '缺证'
+  return `${Number(rate).toFixed(2)}%`
+}
+
+function openReviews() {
+  router.push('/message-journey/reviews')
 }
 
 async function load() {

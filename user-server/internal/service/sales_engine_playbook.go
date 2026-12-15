@@ -111,7 +111,10 @@ func (e *SalesEngine) generateCandidate(
 	}
 
 	systemPrompt := e.plainDispatchSystemPrompt(ctx, req, targetLang, ragChunks)
-	result, err := e.dispatcher.Dispatch(ctx, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt))
+	result, err := e.dispatchReply(ctx, req, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt), "reply_generate",
+		func(callCtx context.Context, callReq llm.DispatchRequest) (*llm.DispatchResult, error) {
+			return e.dispatcher.Dispatch(callCtx, callReq)
+		}, func(*llm.DispatchResult) error { return nil })
 	if err != nil {
 		return "", nil, nil, err
 	}

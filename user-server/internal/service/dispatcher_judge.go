@@ -14,7 +14,8 @@ import (
 )
 
 type leadReactDispatcherJudge struct {
-	dispatcher *llm.Dispatcher
+	dispatcher     *llm.Dispatcher
+	outcomeService *ModelDispatchOutcomeService
 }
 
 type leadReactJudgeError struct {

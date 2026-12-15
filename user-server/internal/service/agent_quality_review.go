@@ -56,6 +56,18 @@ type AgentQualityReviewItem struct {
 	Status           string                     `json:"status"`
 	EffectiveVerdict *model.AgentReviewVerdict  `json:"effective_verdict,omitempty"`
 	Verdicts         []model.AgentReviewVerdict `json:"verdicts"`
+	WorkType         string                     `json:"work_type,omitempty"`
+	WorkID           string                     `json:"work_id,omitempty"`
+	MemberID         string                     `json:"member_id,omitempty"`
+	Stage            string                     `json:"stage,omitempty"`
+	ReasonCode       string                     `json:"reason_code,omitempty"`
+	Reason           string                     `json:"reason,omitempty"`
+	Source           string                     `json:"source,omitempty"`
+	FailureID        uint64                     `json:"failure_id,omitempty"`
+	InputDigest      string                     `json:"input_digest,omitempty"`
+	StructureVersion string                     `json:"structure_version,omitempty"`
+	CheckpointJSON   string                     `json:"checkpoint_json,omitempty"`
+	UpdatedAt        *time.Time                 `json:"updated_at,omitempty"`
 }
 
 type AgentQualityReviewListResult struct {
@@ -187,6 +199,27 @@ func buildAgentQualityReviewItem(sample model.AgentQualitySample, verdicts []mod
 	}
 }
 
+func buildAgentQualityFailureItem(review model.AgentQualityReview, accountID uint, module string) AgentQualityReviewItem {
+	status := review.Status
+	if status == "" {
+		status = model.AgentQualityReviewStatusPending
+	}
+	updatedAt := review.UpdatedAt
+	item := AgentQualityReviewItem{
+		AgentQualitySample: model.AgentQualitySample{
+			ID: review.ID, TenantID: review.TenantID, Module: module, AccountID: accountID,
+			Scene: review.Stage, CreatedAt: review.CreatedAt,
+		},
+		Kind: "failure", Status: status, Verdicts: []model.AgentReviewVerdict{},
+		WorkType: review.WorkType, WorkID: review.WorkID, MemberID: review.MemberID,
+		Stage: review.Stage, ReasonCode: review.ReasonCode, Reason: review.Reason,
+		Source: review.Source, FailureID: review.FailureID, InputDigest: review.InputDigest,
+		StructureVersion: review.StructureVersion, CheckpointJSON: review.CheckpointJSON,
+		UpdatedAt: &updatedAt,
+	}
+	return item
+}
+
 func (s *AgentQualityReviewService) authorize(ctx context.Context, userID uint) (CustomerDataScope, error) {
 	scope, err := resolveAgentQualityScope(ctx, userID, s.resolve)
 	if err != nil {
@@ -241,7 +274,12 @@ func (s *AgentQualityReviewService) ListReviews(ctx context.Context, userID uint
 	}
 	items := make([]AgentQualityReviewItem, 0, len(records))
 	for _, record := range records {
-		item := buildAgentQualityReviewItem(record.Sample, record.Verdicts)
+		var item AgentQualityReviewItem
+		if record.Failure != nil {
+			item = buildAgentQualityFailureItem(*record.Failure, record.AccountID, record.Module)
+		} else {
+			item = buildAgentQualityReviewItem(record.Sample, record.Verdicts)
+		}
 		if query.Status != "" && item.Status != query.Status {
 			continue
 		}

@@ -51,6 +51,7 @@ func BuildSalesEngine(gormDB *gorm.DB) *service.SalesEngine {
 	)
 
 	engine.SetFeedbackLearner(context.Background(), service.NewFeedbackLearner(repository.NewFeedbackRecordRepository(gormDB)))
+	engine.SetModelDispatchOutcomeService(service.NewModelDispatchOutcomeService(repository.NewModelDispatchOutcomeRepositoryWithDB(gormDB)))
 
 	faqSvc := service.NewFAQService()
 	engine.SetFAQService(faqSvc)

@@ -236,3 +236,79 @@ func TestModelDispatchOutcome_StatusIsScopedAndReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestModelDispatchOutcome_LeadVerdictAndReplyGeneration(t *testing.T) {
+	withTenantMode(t, tenant.ModeOn)
+	database := testutil.NewTestDB(t, &model.LLMProvider{})
+	ctx := tenant.WithTenantID(t.Context(), 7)
+	if err := migrations.NewModelDispatchOutcomesMigration(database).Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewModelDispatchOutcomeRepositoryWithDB(database)
+	outcomeService := NewModelDispatchOutcomeService(repo)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content := "您好，已为您处理。"
+		if strings.Contains(r.URL.Path, "/lead/") {
+			content = `{\"is_lead\":true,\"intent_type\":\"询价\",\"urgency\":\"high\",\"summary\":\"采购咨询\",\"evidence_msg_ids\":[\"hub:1\"],\"missing_info\":[]}`
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"`+content+`"},"finish_reason":"stop"}]}`)
+	}))
+	t.Cleanup(server.Close)
+	dispatcher := llm.NewDispatcher(llm.NewLLMService())
+	for _, p := range dispatcher.GetProviderList() {
+		dispatcher.RemoveProvider(p.Name)
+	}
+	dispatcher.AddProvider(llm.ProviderConfig{Name: "target-provider", Model: "target", Enabled: true, APIKey: "fixture", BaseURL: server.URL + "/lead/v1", AllowPrivateBaseURL: true})
+	dispatcher.SetRoute(llm.ScenarioRoute{Scenario: llm.ScenarioLowCost, Provider: "target-provider"})
+	leadJudge := &leadReactDispatcherJudge{dispatcher: dispatcher, outcomeService: outcomeService}
+	jctx := &LeadJudgeContext{
+		JudgementID: "cycle-1", ChannelAccountID: 21, PolicyVersion: 3,
+		AgentSnapshot: &LeadMiningConfigSnapshot{LeadAgentID: 42, Model: "target"},
+		Messages:      []DetectionMessage{{MessageID: "hub:1", Content: "想采购设备", Role: "user", SenderID: "u1"}},
+	}
+	verdict, err := leadJudge.JudgeVerdict(ctx, jctx, LeadRecallResult{Matched: true})
+	if err != nil || verdict == nil || !verdict.IsLead {
+		t.Fatalf("线索判定走调度记录失败: verdict=%+v err=%v", verdict, err)
+	}
+	var leadOutcome model.ModelDispatchOutcome
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND module = ?", 7, "lead").Take(&leadOutcome).Error; err != nil {
+		t.Fatal(err)
+	}
+	if leadOutcome.RequestID == "" || leadOutcome.TaskID != "cycle-1" || leadOutcome.Stage != "lead_verdict" || leadOutcome.AccountID != 21 || leadOutcome.AgentID != 42 ||
+		leadOutcome.PolicyVersion != 3 || leadOutcome.RequestedModel != "target" || leadOutcome.ActualModel != "target" || !leadOutcome.RequestedSuccess || !leadOutcome.Effective || leadOutcome.FinishedAt == nil || leadOutcome.AttemptCount != 1 {
+		t.Fatalf("线索调度记录不完整: %+v", leadOutcome)
+	}
+	dispatcher.SetRoute(llm.ScenarioRoute{Scenario: llm.ScenarioSOPReply, Provider: "target-provider"})
+	engine := &SalesEngine{dispatcher: dispatcher}
+	engine.SetModelDispatchOutcomeService(outcomeService)
+	replyReq := &SalesRequest{
+		SessionID: "sess-1", MessageID: "msg-1", UserMessage: "你好，请问怎么办理", Platform: "qq",
+		Config: &SalesEngineConfig{MaxTokens: 128}, AccountID: 21, PolicyVersion: 4,
+		AgentContext: &AgentContext{AgentID: 42, LLMModel: "target"},
+	}
+	reply, _, _, err := engine.generateCandidate(ctx, replyReq, nil, nil, nil, "", nil, nil, nil)
+	if err != nil || reply == "" {
+		t.Fatalf("回复生成走调度记录失败: reply=%q err=%v", reply, err)
+	}
+	var replyOutcome model.ModelDispatchOutcome
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND module = ?", 7, "reply").Take(&replyOutcome).Error; err != nil {
+		t.Fatal(err)
+	}
+	if replyOutcome.RequestID == "" || replyOutcome.TaskID != "msg-1" || replyOutcome.Stage != "reply_generate" || replyOutcome.AccountID != 21 || replyOutcome.AgentID != 42 ||
+		replyOutcome.PolicyVersion != 4 || replyOutcome.RequestedModel != "target" || !replyOutcome.RequestedSuccess || !replyOutcome.Effective || replyOutcome.FinishedAt == nil || replyOutcome.AttemptCount != 1 {
+		t.Fatalf("回复调度记录不完整: %+v", replyOutcome)
+	}
+	fallbackReq := *replyReq
+	fallbackReq.MessageID = "msg-2"
+	fallbackReq.AgentContext = &AgentContext{AgentID: 42, LLMModel: "absent"}
+	if _, _, _, err := engine.generateCandidate(ctx, &fallbackReq, nil, nil, nil, "", nil, nil, nil); err == nil {
+		t.Fatal("未授权回退不得生成回复")
+	}
+	var fallbackOutcome model.ModelDispatchOutcome
+	if err := database.WithContext(ctx).Where("tenant_id = ? AND module = ? AND task_id = ?", 7, "reply", "msg-2").Take(&fallbackOutcome).Error; err != nil {
+		t.Fatal(err)
+	}
+	if fallbackOutcome.RequestedModel != "absent" || fallbackOutcome.RequestedSuccess || fallbackOutcome.Effective || fallbackOutcome.Failure == "" || fallbackOutcome.FinishedAt == nil {
+		t.Fatalf("未授权回退必须结算为失败: %+v", fallbackOutcome)
+	}
+}

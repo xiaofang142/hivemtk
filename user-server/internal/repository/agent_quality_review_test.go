@@ -109,3 +109,81 @@ func TestAgentQualitySampleRepositoryRejectsWrongTenant(t *testing.T) {
 		t.Fatalf("跨租户保存应拒绝: %v", err)
 	}
 }
+
+func TestAgentQualityReviewListFailureRecordsFiltersAndPaginates(t *testing.T) {
+	ctx := tenant.OnlyTenant(context.Background(), 7)
+	db := testutil.NewTestDB(t,
+		&model.AgentQualitySample{}, &model.AgentReviewVerdict{},
+		&model.AgentQualityReview{}, &model.LeadAnalysisCycle{}, &model.LeadAnalysisScope{},
+		&model.ProfileTagReceipt{}, &model.CustomerProfileTask{},
+	).WithContext(ctx)
+	now := time.Unix(1700605000, 0).UTC()
+	for _, scope := range []model.LeadAnalysisScope{
+		{ScopeID: "scope-91", TenantID: 7, CanonicalAccountID: 91, Platform: "qq", Module: "lead", ConversationID: "g-91"},
+		{ScopeID: "scope-92", TenantID: 7, CanonicalAccountID: 92, Platform: "qq", Module: "lead", ConversationID: "g-92"},
+	} {
+		if err := db.Create(&scope).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, cycle := range []model.LeadAnalysisCycle{
+		{CycleID: "cycle-1", TenantID: 7, ScopeID: "scope-91", DeadlineAt: now, LeaseUntil: now, DueAt: now},
+		{CycleID: "cycle-2", TenantID: 7, ScopeID: "scope-91", DeadlineAt: now, LeaseUntil: now, DueAt: now},
+		{CycleID: "cycle-3", TenantID: 7, ScopeID: "scope-92", DeadlineAt: now, LeaseUntil: now, DueAt: now},
+	} {
+		if err := db.Create(&cycle).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	receipt := model.ProfileTagReceipt{TenantID: 7, HubID: 901, Module: "profile", AccountID: 91, Platform: "qq", AgentID: 9, Mode: "enforce", Eligibility: "eligible", Partition: "fresh", EffectStatus: "pending", CreatedAt: now}
+	if err := db.Create(&receipt).Error; err != nil {
+		t.Fatal(err)
+	}
+	reviews := []model.AgentQualityReview{
+		{TenantID: 7, WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: "cycle-1", Stage: model.AgentWorkStageAnalyse, ReasonCode: "parse_failures_exhausted", Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending, CheckpointJSON: "{}"},
+		{TenantID: 7, WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: "cycle-2", Stage: model.AgentWorkStageAnalyse, ReasonCode: "parse_failures_exhausted", Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending, CheckpointJSON: "{}"},
+		{TenantID: 7, WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: "cycle-3", Stage: model.AgentWorkStageAnalyse, ReasonCode: "block_budget_exceeded", Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending, CheckpointJSON: "{}"},
+		{TenantID: 7, WorkType: model.AgentWorkTypeProfileTask, WorkID: "901", MemberID: "speaker", Stage: model.AgentWorkStageAnalyse, ReasonCode: "identity_conflict", Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending, CheckpointJSON: "{}"},
+		{TenantID: 8, WorkType: model.AgentWorkTypeLeadAnalysisCycle, WorkID: "cycle-1", Stage: model.AgentWorkStageAnalyse, ReasonCode: "parse_failures_exhausted", Source: model.AgentQualityReviewSourceFailureIsolation, Status: model.AgentQualityReviewStatusPending, CheckpointJSON: "{}"},
+	}
+	for i := range reviews {
+		if err := db.Create(&reviews[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample := reviewTestSample(t, 7)
+	sample.AccountID = 91
+	if err := db.Create(&sample).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewAgentQualitySampleRepository(db)
+	records, total, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "failure", Module: model.AgentQualityModuleLead, AccountID: 91, Reason: "parse_failures_exhausted"})
+	if err != nil || total != 2 || len(records) != 2 {
+		t.Fatalf("失败复核按账号模块原因过滤失败: total=%d len=%d err=%v", total, len(records), err)
+	}
+	for _, record := range records {
+		if record.Kind != "failure" || record.Failure == nil || record.AccountID != 91 || record.Module != model.AgentQualityModuleLead || record.Failure.ReasonCode != "parse_failures_exhausted" {
+			t.Fatalf("失败复核归属错误: %+v", record)
+		}
+	}
+	next, nextTotal, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "failure", Module: model.AgentQualityModuleLead, AccountID: 91, Reason: "parse_failures_exhausted", Cursor: records[0].Failure.ID, Limit: 1})
+	if err != nil || nextTotal != 2 || len(next) != 1 || next[0].Failure.ID != records[1].Failure.ID {
+		t.Fatalf("失败复核游标分页错误: next=%+v total=%d err=%v", next, nextTotal, err)
+	}
+	other, otherTotal, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "failure", AccountID: 92})
+	if err != nil || otherTotal != 1 || len(other) != 1 || other[0].Failure.WorkID != "cycle-3" {
+		t.Fatalf("失败复核账号过滤错误: other=%+v total=%d err=%v", other, otherTotal, err)
+	}
+	profile, profileTotal, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "failure", Module: model.AgentQualityModuleProfile, AccountID: 91, Reason: "identity_conflict"})
+	if err != nil || profileTotal != 1 || len(profile) != 1 || profile[0].Module != model.AgentQualityModuleProfile || profile[0].Failure.WorkID != "901" {
+		t.Fatalf("画像失败复核过滤错误: profile=%+v total=%d err=%v", profile, profileTotal, err)
+	}
+	empty, emptyTotal, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "failure", Module: model.AgentQualityModuleReply})
+	if err != nil || emptyTotal != 0 || len(empty) != 0 {
+		t.Fatalf("无匹配模块应返回空: empty=%+v total=%d err=%v", empty, emptyTotal, err)
+	}
+	sampleRecords, sampleTotal, err := repo.ListReviewRecords(ctx, AgentQualityReviewFilter{Kind: "", AccountID: 91, Limit: 10})
+	if err != nil || sampleTotal != 1 || len(sampleRecords) != 1 || sampleRecords[0].Failure != nil || sampleRecords[0].Sample.ID != sample.ID {
+		t.Fatalf("默认样例列表行为不应改变: records=%+v total=%d err=%v", sampleRecords, sampleTotal, err)
+	}
+}

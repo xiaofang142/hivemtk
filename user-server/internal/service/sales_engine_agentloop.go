@@ -120,7 +120,10 @@ func (e *SalesEngine) runAgentLoop(
 	if len(toolDefs) == 0 {
 
 		systemPrompt := e.plainDispatchSystemPrompt(ctx, req, targetLang, ragChunks)
-		result, err := e.dispatcher.Dispatch(ctx, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt))
+		result, err := e.dispatchReply(ctx, req, salesGeneratePlainDispatchRequest(req, scenario, prompt, systemPrompt), "reply_generate",
+			func(callCtx context.Context, callReq llm.DispatchRequest) (*llm.DispatchResult, error) {
+				return e.dispatcher.Dispatch(callCtx, callReq)
+			}, func(*llm.DispatchResult) error { return nil })
 		if err != nil {
 			return "", nil, nil, err
 		}
@@ -258,7 +261,7 @@ func (e *SalesEngine) runAgentLoop(
 		logger.Infof("[AgentLoop] iter=%d messages=%d tools=%d prompt_len=%d max_tokens=%d used_tokens=%d", iter, len(messages), len(curTools), len(prompt), curMaxTokens, totalTokensUsed)
 		logger.Infof("[AgentLoop] prompt_preview=%s", truncate(prompt, 300))
 		sessionRef, idem := salesGenerateDispatchCallContext(req, fmt.Sprintf("agentloop-%d", iter))
-		result, err := e.dispatcher.Dispatch(iterCtx, llm.DispatchRequest{
+		agentLoopRequest := llm.DispatchRequest{
 			Scenario:              scenario,
 			Model:                 salesGenerateAgentModel(req),
 			Prompt:                prompt,
@@ -274,7 +277,11 @@ func (e *SalesEngine) runAgentLoop(
 			ExecutionScenarioID:   string(agentcontext.ExecutionScenarioSalesGenerate),
 			LLMSessionRef:         sessionRef,
 			RequestIdempotencyKey: idem,
-		})
+		}
+		result, err := e.dispatchReply(iterCtx, req, agentLoopRequest, "reply_generate",
+			func(callCtx context.Context, callReq llm.DispatchRequest) (*llm.DispatchResult, error) {
+				return e.dispatcher.Dispatch(callCtx, callReq)
+			}, func(*llm.DispatchResult) error { return nil })
 		iterCancel()
 		if err != nil {
 

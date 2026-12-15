@@ -43,8 +43,12 @@ type AgentQualityReviewFilter struct {
 }
 
 type AgentQualityReviewRecord struct {
-	Sample   model.AgentQualitySample
-	Verdicts []model.AgentReviewVerdict
+	Kind      string
+	Sample    model.AgentQualitySample
+	Failure   *model.AgentQualityReview
+	AccountID uint
+	Module    string
+	Verdicts  []model.AgentReviewVerdict
 }
 
 func agentQualityTenant(ctx context.Context) (uint, error) {
@@ -207,6 +211,9 @@ func (r *AgentQualitySampleRepository) ListReviewRecords(ctx context.Context, fi
 	if err != nil {
 		return nil, 0, err
 	}
+	if filter.Kind == "failure" {
+		return r.listFailureReviewRecords(ctx, tid, filter)
+	}
 	if filter.Kind != "" && filter.Kind != "sample" {
 		return []AgentQualityReviewRecord{}, 0, nil
 	}
@@ -260,6 +267,213 @@ func (r *AgentQualitySampleRepository) ListReviewRecords(ctx context.Context, fi
 	records := make([]AgentQualityReviewRecord, 0, len(samples))
 	for _, sample := range samples {
 		records = append(records, AgentQualityReviewRecord{Sample: sample, Verdicts: verdicts[sample.ID]})
+	}
+	return records, total, nil
+}
+
+func failureReviewModuleForWorkType(workType string) string {
+	switch workType {
+	case model.AgentWorkTypeLeadAnalysisCycle:
+		return model.AgentQualityModuleLead
+	case model.AgentWorkTypeProfileTask:
+		return model.AgentQualityModuleProfile
+	default:
+		return ""
+	}
+}
+
+func failureReviewAttributionKey(workType, workID string) string {
+	return workType + "\x00" + workID
+}
+
+type failureReviewAttribution struct {
+	AccountID uint
+	Module    string
+}
+
+func effectiveFailureReviewAccountIDs(filter AgentQualityReviewFilter) ([]uint, bool) {
+	if len(filter.AccountIDs) == 0 && filter.AccountID == 0 {
+		return nil, false
+	}
+	if filter.AccountID > 0 {
+		if len(filter.AccountIDs) > 0 && !slicesContainsUint(filter.AccountIDs, filter.AccountID) {
+			return []uint{}, true
+		}
+		return []uint{filter.AccountID}, true
+	}
+	return filter.AccountIDs, true
+}
+
+func slicesContainsUint(values []uint, target uint) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *AgentQualitySampleRepository) failureReviewAccountConditions(ctx context.Context, tid uint, accountIDs []uint) ([]string, []any) {
+	var conditions []string
+	var args []any
+	if r.db.Migrator().HasTable(&model.LeadAnalysisCycle{}) && r.db.Migrator().HasTable(&model.LeadAnalysisScope{}) {
+		conditions = append(conditions, "(agent_quality_reviews.work_type = ? AND EXISTS (SELECT 1 FROM lead_analysis_cycles c JOIN lead_analysis_scopes sc ON sc.scope_id = c.scope_id AND sc.tenant_id = c.tenant_id WHERE c.tenant_id = ? AND c.cycle_id = agent_quality_reviews.work_id AND sc.canonical_account_id IN ?))")
+		args = append(args, model.AgentWorkTypeLeadAnalysisCycle, tid, accountIDs)
+	}
+	if r.db.Migrator().HasTable(&model.ProfileTagReceipt{}) {
+		conditions = append(conditions, "(agent_quality_reviews.work_type = ? AND EXISTS (SELECT 1 FROM agent_quality_receipts pr WHERE pr.tenant_id = ? AND pr.module = ? AND CAST(pr.hub_id AS text) = agent_quality_reviews.work_id AND pr.account_id IN ?))")
+		args = append(args, model.AgentWorkTypeProfileTask, tid, model.AgentQualityModuleProfile, accountIDs)
+	}
+	if r.db.Migrator().HasTable(&model.CustomerProfileTask{}) {
+		conditions = append(conditions, "(agent_quality_reviews.work_type = ? AND EXISTS (SELECT 1 FROM customer_profile_tasks t WHERE t.tenant_id = ? AND CAST(t.hub_id AS text) = agent_quality_reviews.work_id AND t.account_ref ~ '^[0-9]+$' AND CAST(t.account_ref AS bigint) IN ?))")
+		args = append(args, model.AgentWorkTypeProfileTask, tid, accountIDs)
+	}
+	return conditions, args
+}
+
+func (r *AgentQualitySampleRepository) failureReviewAttributions(ctx context.Context, tid uint, reviews []model.AgentQualityReview) (map[string]failureReviewAttribution, error) {
+	attributions := make(map[string]failureReviewAttribution, len(reviews))
+	var leadIDs []string
+	var profileHubIDs []uint
+	for _, review := range reviews {
+		switch review.WorkType {
+		case model.AgentWorkTypeLeadAnalysisCycle:
+			leadIDs = append(leadIDs, review.WorkID)
+		case model.AgentWorkTypeProfileTask:
+			if hubID, err := strconv.ParseUint(review.WorkID, 10, 64); err == nil && hubID > 0 {
+				profileHubIDs = append(profileHubIDs, uint(hubID))
+			}
+		}
+	}
+	if len(leadIDs) > 0 && r.db.Migrator().HasTable(&model.LeadAnalysisCycle{}) && r.db.Migrator().HasTable(&model.LeadAnalysisScope{}) {
+		var rows []struct {
+			CycleID            string
+			CanonicalAccountID uint
+			Module             string
+		}
+		if err := r.db.WithContext(ctx).Table("lead_analysis_cycles AS c").
+			Select("c.cycle_id, sc.canonical_account_id, sc.module").
+			Joins("JOIN lead_analysis_scopes sc ON sc.scope_id = c.scope_id AND sc.tenant_id = c.tenant_id").
+			Where("c.tenant_id = ? AND c.cycle_id IN ?", tid, leadIDs).Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			module := row.Module
+			if module == "" {
+				module = model.AgentQualityModuleLead
+			}
+			attributions[failureReviewAttributionKey(model.AgentWorkTypeLeadAnalysisCycle, row.CycleID)] = failureReviewAttribution{AccountID: row.CanonicalAccountID, Module: module}
+		}
+	}
+	if len(profileHubIDs) > 0 {
+		if r.db.Migrator().HasTable(&model.ProfileTagReceipt{}) {
+			var rows []struct {
+				HubID     uint
+				AccountID uint
+			}
+			if err := r.db.WithContext(ctx).Table("agent_quality_receipts").
+				Select("hub_id, account_id").
+				Where("tenant_id = ? AND module = ? AND hub_id IN ?", tid, model.AgentQualityModuleProfile, profileHubIDs).Scan(&rows).Error; err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				key := failureReviewAttributionKey(model.AgentWorkTypeProfileTask, strconv.FormatUint(uint64(row.HubID), 10))
+				attributions[key] = failureReviewAttribution{AccountID: row.AccountID, Module: model.AgentQualityModuleProfile}
+			}
+		}
+		if r.db.Migrator().HasTable(&model.CustomerProfileTask{}) {
+			var rows []struct {
+				HubID      uint
+				AccountRef string
+			}
+			if err := r.db.WithContext(ctx).Table("customer_profile_tasks").
+				Select("hub_id, account_ref").
+				Where("tenant_id = ? AND hub_id IN ?", tid, profileHubIDs).Scan(&rows).Error; err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				key := failureReviewAttributionKey(model.AgentWorkTypeProfileTask, strconv.FormatUint(uint64(row.HubID), 10))
+				current := attributions[key]
+				if current.AccountID == 0 {
+					if accountID, err := strconv.ParseUint(strings.TrimSpace(row.AccountRef), 10, 64); err == nil && accountID > 0 {
+						current.AccountID = uint(accountID)
+					}
+				}
+				if current.Module == "" {
+					current.Module = model.AgentQualityModuleProfile
+				}
+				attributions[key] = current
+			}
+		}
+	}
+	return attributions, nil
+}
+
+func (r *AgentQualitySampleRepository) listFailureReviewRecords(ctx context.Context, tid uint, filter AgentQualityReviewFilter) ([]AgentQualityReviewRecord, int64, error) {
+	if !r.db.Migrator().HasTable(&model.AgentQualityReview{}) {
+		return []AgentQualityReviewRecord{}, 0, nil
+	}
+	accountIDs, hasAccountFilter := effectiveFailureReviewAccountIDs(filter)
+	base := func() *gorm.DB {
+		query := r.db.WithContext(ctx).Model(&model.AgentQualityReview{}).Where("agent_quality_reviews.tenant_id = ?", tid)
+		if filter.Module != "" {
+			switch filter.Module {
+			case model.AgentQualityModuleLead:
+				query = query.Where("agent_quality_reviews.work_type = ?", model.AgentWorkTypeLeadAnalysisCycle)
+			case model.AgentQualityModuleProfile:
+				query = query.Where("agent_quality_reviews.work_type = ?", model.AgentWorkTypeProfileTask)
+			default:
+				query = query.Where("1 = 0")
+			}
+		}
+		if filter.Reason != "" {
+			query = query.Where("(agent_quality_reviews.reason_code = ? OR agent_quality_reviews.reason = ?)", filter.Reason, filter.Reason)
+		}
+		if hasAccountFilter {
+			conditions, args := r.failureReviewAccountConditions(ctx, tid, accountIDs)
+			if len(accountIDs) == 0 || len(conditions) == 0 {
+				query = query.Where("1 = 0")
+			} else {
+				query = query.Where("("+strings.Join(conditions, " OR ")+")", args...)
+			}
+		}
+		return query
+	}
+	var total int64
+	if err := base().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	query := base()
+	if filter.Cursor > 0 {
+		query = query.Where("agent_quality_reviews.id > ?", filter.Cursor)
+	}
+	var reviews []model.AgentQualityReview
+	if err := query.Order("agent_quality_reviews.id ASC").Limit(limit).Find(&reviews).Error; err != nil {
+		return nil, 0, err
+	}
+	attributions, err := r.failureReviewAttributions(ctx, tid, reviews)
+	if err != nil {
+		return nil, 0, err
+	}
+	records := make([]AgentQualityReviewRecord, 0, len(reviews))
+	for i := range reviews {
+		review := reviews[i]
+		attribution := attributions[failureReviewAttributionKey(review.WorkType, review.WorkID)]
+		module := attribution.Module
+		if module == "" {
+			module = failureReviewModuleForWorkType(review.WorkType)
+		}
+		records = append(records, AgentQualityReviewRecord{
+			Kind: "failure", Failure: &review, AccountID: attribution.AccountID, Module: module,
+			Verdicts: []model.AgentReviewVerdict{},
+		})
 	}
 	return records, total, nil
 }
