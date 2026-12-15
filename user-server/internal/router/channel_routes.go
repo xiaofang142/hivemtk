@@ -16,6 +16,7 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	accountCtl := controller.NewChannelAccountController(service.NewChannelAccountService())
 	identifyCtl := controller.NewChannelIdentifyCodeController(service.NewChannelIdentifyService())
 	opsCtl := controller.NewChannelOperationsController()
+	replyGroupGrantCtl := controller.NewReplyGroupGrantController(service.NewReplyAuthorizationServiceDefault())
 	// T054：共享对话上下文只读口（两智能体交叉引用展示数据源）。
 	ctxCtl := controller.NewConversationContextController(service.NewConversationContextService())
 	editionCtl := controller.NewChannelEditionController(service.GlobalTenantEdition())
@@ -44,6 +45,9 @@ func setupChannelRoutes(auth *gin.RouterGroup) {
 	auth.GET("/channel-accounts/:id/authorizations", opsCtl.AuthorizationList)
 	auth.POST("/channel-accounts/:id/authorizations", opsCtl.AuthorizationSave)
 	auth.DELETE("/channel-accounts/:id/authorizations/:account_id", opsCtl.AuthorizationRevoke)
+	auth.GET("/channel-accounts/:id/reply-group-grants", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.List)
+	auth.POST("/channel-accounts/:id/reply-group-grants", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.Create)
+	auth.DELETE("/channel-accounts/:id/reply-group-grants/:grant_id", middleware.RequireAdminMiddleware(), replyGroupGrantCtl.Revoke)
 	auth.GET("/channel-accounts/:id", accountCtl.Get)
 	auth.PUT("/channel-accounts/:id/managed", opsCtl.ManagedUpdate)
 	auth.PUT("/channel-accounts/:id/status", opsCtl.ManagedSetStatus)

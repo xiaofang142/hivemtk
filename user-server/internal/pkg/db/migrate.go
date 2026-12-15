@@ -200,6 +200,10 @@ func allModels() []any {
 		&model.CustomerProfileRule{},
 		&model.CustomerProfileRun{},
 		&model.CustomerProfileTask{},
+		&model.AgentQualityPolicy{},
+		&model.AgentQualityReceipt{},
+		&model.ReplyGroupGrant{},
+		&model.ReplyDispatchDecision{},
 		&model.LeadMiningHit{},
 		&model.ConversationContext{},
 		// 028 Agent Context/Session：统一上下文与 LLM 续接账本。

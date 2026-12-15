@@ -458,6 +458,7 @@ export function createPageTours(t: (key: string) => string): Record<string, Page
         { element: '[data-testid="channels-tabs"]', title: t('navigationGuide.pages.channelAccount.entriesTitle'), description: t('navigationGuide.pages.channelAccount.entries'), side: 'bottom' },
         { element: '.channel-account-manage .card-header', title: t('navigationGuide.pages.channelAccount.bindTitle'), description: t('navigationGuide.pages.channelAccount.bind'), side: 'bottom' },
         { element: '.account-message-policy-guide', title: t('navigationGuide.pages.channelAccount.messagePolicyTitle'), description: t('navigationGuide.pages.channelAccount.messagePolicyHint'), side: 'bottom' },
+        { element: '.reply-group-grants-guide', title: t('replyAuthorization.groupGrants'), description: t('replyAuthorization.scopeHint'), side: 'bottom' },
         { element: '.channel-account-manage .el-table', title: t('navigationGuide.pages.channelAccount.demoTitle'), description: t('navigationGuide.pages.channelAccount.demo'), side: 'top' }
       ]
     },

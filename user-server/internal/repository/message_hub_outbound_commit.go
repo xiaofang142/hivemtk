@@ -56,17 +56,43 @@ func (r *MessageHubRepository) outboundClaimQuery(ctx context.Context, claim mod
 }
 
 func (r *MessageHubRepository) CommitOutboundClaim(ctx context.Context, claim model.OutboundClaim, cutoff time.Time) (bool, error) {
-	q, err := r.outboundClaimQuery(ctx, claim)
-	if err != nil {
+	if _, err := r.outboundClaimQuery(ctx, claim); err != nil {
 		return false, err
 	}
-	if cutoff.IsZero() {
+	if cutoff.IsZero() || r == nil || r.db == nil {
 		return false, ErrOutboundClaimInvalid
 	}
-	res := q.Where("status = 'inflight' AND claimed_at > ? AND push_attempts <= ?", cutoff, MaxOutboundPushAttempts).
-		Where(outboundDeliveryEligibilityPredicate("message_hub")).
-		Updates(map[string]any{"status": model.OutboundStatusCommitting})
-	return res.RowsAffected == 1, res.Error
+	var applied bool
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q, err := (&MessageHubRepository{db: tx}).outboundClaimQuery(ctx, claim)
+		if err != nil {
+			return err
+		}
+		var row model.MessageHub
+		if err := q.Where("status = 'inflight' AND claimed_at > ? AND push_attempts <= ?", cutoff, MaxOutboundPushAttempts).
+			Where(outboundDeliveryEligibilityPredicate("message_hub")).
+			Clauses(clause.Locking{Strength: "UPDATE"}).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if row.IsAIReply && replyMetadataTrue(row.Extra, "reply_authorization_checked") {
+			authorization := NewReplyAuthorizationRepositoryWithDB(tx)
+			if err := authorization.AuthorizeDispatchHandoff(ctx, &row, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		result := tx.Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ? AND status = 'inflight' AND claimed_at = ? AND push_attempts = ?", row.TenantID, row.ID, row.ClaimedAt, row.PushAttempts).
+			Updates(map[string]any{"status": model.OutboundStatusCommitting})
+		if result.Error != nil {
+			return result.Error
+		}
+		applied = result.RowsAffected == 1
+		return nil
+	})
+	return applied, err
 }
 
 func (r *MessageHubRepository) AckOutboundClaim(ctx context.Context, claim model.OutboundClaim, status string, leaseTimeout time.Duration) (*model.MessageHub, bool, error) {
@@ -103,6 +129,25 @@ func (r *MessageHubRepository) AckOutboundClaim(ctx context.Context, claim model
 		applied = res.RowsAffected == 1
 		if applied {
 			row.Status = status
+			if row.IsAIReply && replyMetadataTrue(row.Extra, "reply_authorization_checked") {
+				deliveryStatus := "unknown"
+				decision := "handed_off"
+				if status == model.BridgeAckStatusDelivered {
+					deliveryStatus = "confirmed"
+					decision = "confirmed"
+				} else if status == model.BridgeAckStatusFailed {
+					deliveryStatus = "failed"
+				}
+				confirmed := tx.Model(&model.ReplyDispatchDecision{}).
+					Where("tenant_id = ? AND outbound_hub_id = ? AND decision = 'handed_off'", claim.TenantID, row.ID).
+					Updates(map[string]any{"decision": decision, "confirmed_at": gorm.Expr("CASE WHEN ? THEN COALESCE(confirmed_at, ?) ELSE confirmed_at END", status == model.BridgeAckStatusDelivered, time.Now().UTC()), "delivery_status": deliveryStatus})
+				if confirmed.Error != nil {
+					return confirmed.Error
+				}
+				if confirmed.RowsAffected != 1 {
+					return ErrOutboundClaimInvalid
+				}
+			}
 		}
 		return nil
 	})

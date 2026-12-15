@@ -317,7 +317,7 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 			return errors.New("静默出站不在待发状态")
 		}
 		releaseAt := nextQuietHoursRelease(time.Now(), aiReplyQuietHoursEnd(ctx), cstZone)
-		stage := func(_ *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository, claims repository.ReplyMessageBatchRepository) error {
+		stage := func(messages *repository.MessageHubRepository, tasks *repository.DelayedOutboundRepository, claims repository.ReplyMessageBatchRepository) error {
 			if err := stageQuietHoursReply(ctx, tasks, request.Channel, request.AccountID, request.Payload, row, releaseAt); err != nil {
 				return err
 			}
@@ -335,6 +335,11 @@ func (s *WebhookService) prepareOutboundWithQuietHours(ctx context.Context, stor
 			}
 			if err := claims.Consume(ctx, claim.identity, claim.batch.BatchID, claim.batch.LeaseToken); err != nil {
 				return err
+			}
+			if s.replyAuthorization != nil {
+				if err := messages.RecordReplyDispatch(ctx, row); err != nil {
+					return err
+				}
 			}
 			consumed = true
 			return nil
@@ -907,6 +912,12 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		recordOutboundSendFailed(channel, err)
 		return false, err
 	}
+	if s.replyAuthorization != nil && hubMsg != nil && OutboundOriginFromContext(ctx) == OutboundOriginAI {
+		if err := s.replyAuthorization.RecheckOutbound(ctx, hubMsg); err != nil {
+			recordOutboundSendFailed(channel, err)
+			return false, err
+		}
+	}
 
 	// 出站渲染只做一次：quiet-hours 与重试队列保存的也是最终 canonical 正文。
 	originalCardCount := len(cards)
@@ -918,6 +929,12 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 	}
 	content = rendered.Text
 	cards = rendered.Cards
+	if s.replyAuthorization != nil && hubMsg != nil && OutboundOriginFromContext(ctx) == OutboundOriginAI {
+		if err := s.replyAuthorization.ValidateReplyOutput(ctx, hubMsg, content); err != nil {
+			recordOutboundSendFailed(channel, err)
+			return false, err
+		}
+	}
 	cardsFallbackCount := 0
 	if originalCardCount > 0 && len(cards) == 0 {
 		cardsFallbackCount = originalCardCount
@@ -1303,6 +1320,16 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 			return false, errors.Join(errDelayedReplyUnconfirmed, err)
 		}
 	}
+	if s.replyAuthorization != nil && canonical.IsAIReply {
+		if err := s.replyAuthorization.RecordOutboundDispatch(ctx, hubMsg, canonical); err != nil {
+			return false, preSendFailure(channel, CategoryBadRequest, "客服回复交接记录失败，已阻止网络投递")
+		}
+		if !isBridgeOutboundChannel(channel) {
+			if err := s.replyAuthorization.AuthorizeDispatchHandoff(ctx, canonical); err != nil {
+				return false, preSendFailure(channel, CategoryBadRequest, "客服授权或版本已变化，已阻止网络投递")
+			}
+		}
+	}
 	res := sender.Send(ctx, &OutboundRequest{
 		Channel:            channel,
 		AccountID:          accountID,
@@ -1369,6 +1396,22 @@ func (s *WebhookService) sendOutboundWithEvidence(ctx context.Context, channel W
 		return sent, sendErr
 	}
 	canonical = settled
+	if s.replyAuthorization != nil && canonical != nil && canonical.IsAIReply && (replyMetadataBool(canonical.Extra, "reply_authorization_checked")) {
+		dispatchStatus := "failed"
+		if res != nil {
+			switch {
+			case res.Unknown || res.Partial:
+				dispatchStatus = "unknown"
+			case res.Queued:
+				dispatchStatus = "accepted"
+			case res.Sent:
+				dispatchStatus = "sent"
+			}
+		}
+		if err := s.replyAuthorization.SettleOutboundDispatch(ctx, canonical.ID, dispatchStatus); err != nil {
+			logger.Ctx(ctx).Error().Err(err).Uint("outbound_hub_id", canonical.ID).Msg("客服出站结果登记失败")
+		}
+	}
 	canRetryPersist = canonical != nil && canonical.Status == OutboundStatusPending
 	if replay != nil && (canonical == nil || canonical.Status == OutboundStatusUnknown || res != nil && res.Unknown) {
 		return false, errors.Join(errDelayedReplyUnconfirmed, sendErr)

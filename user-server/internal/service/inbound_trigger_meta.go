@@ -27,6 +27,8 @@ type TriggerInboundMeta struct {
 	ConversationKey string
 	ReplyToEventID  string
 	ReplyToSeq      int64
+
+	ReplyAuthorization *ReplyAuthorizationDecision
 }
 
 func WithSenderName(name string) TriggerInboundOption {
@@ -39,6 +41,10 @@ func WithGroup(groupID, groupName string) TriggerInboundOption {
 		m.GroupID = groupID
 		m.GroupName = groupName
 	}
+}
+
+func WithReplyAuthorization(decision *ReplyAuthorizationDecision) TriggerInboundOption {
+	return func(m *TriggerInboundMeta) { m.ReplyAuthorization = decision }
 }
 
 func WithSessionWebhook(url string, expiredAt int64) TriggerInboundOption {

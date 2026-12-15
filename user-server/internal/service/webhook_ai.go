@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-
+	"errors"
 	"fmt"
 
 	"strconv"
@@ -133,6 +133,11 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 	if err != nil {
 		return
 	}
+	var authorized bool
+	ctx, authorized = s.authorizeGroupReply(ctx, channel, accountID, p, hubMsg)
+	if !authorized {
+		return
+	}
 
 	{
 		customerID := ""
@@ -149,6 +154,15 @@ func (s *WebhookService) triggerSalesEngine(ctx context.Context, channel Webhook
 	if s.smartOrchestrator != nil {
 		s.triggerSmartOrchestrator(ctx, channel, accountID, p, hubMsg)
 		return
+	}
+	var batch *replyMessageBatchClaim
+	ctx, batch, err = s.ensureReplyMessageBatch(ctx, hubMsg)
+	if err != nil {
+		logger.Ctx(ctx).Warn().Err(err).Str("channel", string(channel)).Str("account_id", accountID).Msg("客服入站消息无法绑定回复批次")
+		return
+	}
+	if batch != nil {
+		defer batch.release(tenant.BackgroundWithTenant(ctx))
 	}
 
 	if s.salesEngine == nil {
@@ -237,7 +251,12 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 	if policyErr != nil {
 		return false
 	}
-	if s.smartOrchestrator == nil {
+	var authorized bool
+	ctx, authorized = s.authorizeGroupReply(ctx, channel, accountID, p, hubMsg)
+	if !authorized {
+		return false
+	}
+	if s.smartOrchestrator == nil || hubMsg == nil {
 		logger.Ctx(ctx).Error().
 			Str("channel", string(channel)).
 			Str("account_id", accountID).
@@ -245,6 +264,15 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 			Str("conv_id", hubMsg.ConversationID).
 			Msg("[Webhook] smartOrchestrator 未注入 — 桥接入站消息不会创建 customer_sessions / 不会生成 AI 回复。请检查 router.Setup() 中 webhookCtrl.SetSmartOrchestrator(orchestrator) 是否先于 bridgeIngressSvc.SetAITrigger(webhookSvc) 执行。")
 		return false
+	}
+	var batch *replyMessageBatchClaim
+	ctx, batch, policyErr = s.ensureReplyMessageBatch(ctx, hubMsg)
+	if policyErr != nil {
+		logger.Ctx(ctx).Warn().Err(policyErr).Str("channel", string(channel)).Str("account_id", accountID).Msg("客服入站消息无法绑定回复批次")
+		return false
+	}
+	if batch != nil {
+		defer batch.release(tenant.BackgroundWithTenant(ctx))
 	}
 	logger.Ctx(ctx).Info().
 		Str("channel", string(channel)).
@@ -289,6 +317,71 @@ func (s *WebhookService) triggerSmartOrchestrator(ctx context.Context, channel W
 		s.runAIGeneration(generationContext, channel, accountID, p, hubMsg, in, agentCtx)
 	})
 	return true
+}
+
+func (s *WebhookService) authorizeGroupReply(ctx context.Context, channel WebhookChannel, accountID string, payload *ParsedPayload, hub *model.MessageHub) (context.Context, bool) {
+	if s == nil || s.replyAuthorization == nil || payload == nil || hub == nil || hub.Direction != "inbound" || hub.MsgID == "" || hub.ConversationID == "" || hub.AccountID != accountID || hub.Platform != string(channel) {
+		return ctx, false
+	}
+	decision, err := s.replyAuthorization.AuthorizeGroupScope(ctx, webhookMessagePolicyScope(channel, accountID, payload, hub), hub.GroupID, payload.Content)
+	if err != nil || decision == nil || decision.Enforced && !decision.Allowed {
+		reason := "group_not_authorized"
+		if decision != nil && decision.Reason != "" {
+			reason = decision.Reason
+		}
+		logger.Ctx(ctx).Info().Str("channel", string(channel)).Str("account_id", accountID).
+			Str("group_id", hub.GroupID).Str("reason", reason).
+			Msg("[Webhook] reply authorization denied — skip AI trigger")
+		return ctx, false
+	}
+	applyReplyAuthorizationMetadata(hub, decision)
+	return ctx, true
+}
+
+func (s *WebhookService) ensureReplyMessageBatch(ctx context.Context, source *model.MessageHub) (context.Context, *replyMessageBatchClaim, error) {
+	if existing := replyMessageBatchClaimFromContext(ctx); existing != nil {
+		return ctx, existing, nil
+	}
+	policy, ok := ctx.Value(accountReplyContextKey{}).(accountReplyPolicy)
+	if !ok || policy.decision.Account == nil || source == nil || source.Direction != "inbound" {
+		return ctx, nil, repository.ErrReplyMessageBatchIdentity
+	}
+	if source.ID == 0 {
+		probe := &model.MessageHub{TenantID: tenant.WriteTenantID(ctx), Platform: source.Platform, AccountID: source.AccountID, ConversationID: source.ConversationID, Extra: model.JSONMap{"source_message_id": source.MsgID}}
+		stored, err := s.messageHubRepo.FindInboundReplySource(ctx, probe)
+		if err != nil || stored == nil {
+			return ctx, nil, errors.Join(repository.ErrReplyMessageBatchIdentity, err)
+		}
+		*source = *stored
+	}
+	if source.ID == 0 || source.TenantID != tenant.WriteTenantID(ctx) || source.Platform != policy.scope.Platform || source.AccountID != policy.scope.AccountID || source.IsGroup != policy.scope.IsGroup {
+		return ctx, nil, repository.ErrReplyMessageBatchIdentity
+	}
+	conversationID := source.ConversationID
+	if source.IsGroup {
+		conversationID = source.GroupID
+	}
+	identity := repository.ReplyMessageBatchIdentity{
+		CanonicalAccountID: policy.decision.Account.ID,
+		Platform:           source.Platform,
+		Namespace:          policy.scope.Namespace,
+		AccountID:          source.AccountID,
+		ConversationID:     conversationID,
+		IsGroup:            source.IsGroup,
+	}
+	batches := repository.NewReplyMessageBatchRepository()
+	if err := batches.Register(ctx, identity, int64(source.ID)); err != nil {
+		return ctx, nil, err
+	}
+	batch, err := batches.Claim(ctx, identity, 1, replyMessageBatchLease(ctx))
+	if err != nil {
+		return ctx, nil, err
+	}
+	if batch == nil {
+		return ctx, nil, repository.ErrReplyMessageBatchBusy
+	}
+	claim := &replyMessageBatchClaim{repository: batches, identity: identity, batch: batch}
+	return context.WithValue(ctx, replyMessageBatchClaimContextKey{}, claim), claim, nil
 }
 
 func (s *WebhookService) verifyReplyAgent(ctx context.Context, channel WebhookChannel, accountID string, p *ParsedPayload, hubMsg *model.MessageHub, expectedAgentID uint) (context.Context, *AgentContext, bool) {
@@ -485,6 +578,7 @@ func newInboundHubMessage(channel, accountID, conversationID, customerID, conten
 			extra["group_name"] = meta.GroupName
 		}
 	}
+	writeReplyAuthorizationMetadata(extra, meta.ReplyAuthorization)
 	visibility := model.VisibilityUnknown
 	audience := model.JSONStrings{}
 	if meta.IsGroup && meta.GroupID != "" {

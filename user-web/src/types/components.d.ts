@@ -119,6 +119,7 @@ declare module 'vue' {
     Plus: typeof import('@element-plus/icons-vue')['Plus']
     Refresh: typeof import('@element-plus/icons-vue')['Refresh']
     RefreshLeft: typeof import('@element-plus/icons-vue')['RefreshLeft']
+    ReplyGroupGrants: typeof import('./../components/ReplyGroupGrants.vue')['default']
     Right: typeof import('@element-plus/icons-vue')['Right']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

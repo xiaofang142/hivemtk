@@ -79,7 +79,54 @@ func outboundReplySourcePredicate(table string) string {
 }
 
 func outboundDeliveryEligibilityPredicate(table string) string {
-	return outboundQueuePredicate(table) + " AND " + outboundReplySourcePredicate(table)
+	return outboundQueuePredicate(table) + " AND " + outboundReplySourcePredicate(table) + " AND " + outboundReplyAuthorizationPredicate(table)
+}
+
+func outboundReplyAuthorizationPredicate(table string) string {
+	qualifier := "message_hub"
+	if table != "" {
+		qualifier = table
+	}
+	extra := "COALESCE(NULLIF(" + qualifier + ".extra, ''), '{}')::jsonb"
+	return "(NOT " + qualifier + ".is_ai_reply OR EXISTS (" +
+		"SELECT 1 FROM reply_message_batches AS reply_batch " +
+		"JOIN reply_message_scopes AS reply_scope ON reply_scope.tenant_id = reply_batch.tenant_id AND reply_scope.scope_id = reply_batch.scope_id " +
+		"JOIN reply_message_receipts AS reply_receipt ON reply_receipt.tenant_id = reply_scope.tenant_id AND reply_receipt.scope_id = reply_scope.scope_id " +
+		"JOIN message_hub AS reply_source ON reply_source.tenant_id = reply_receipt.tenant_id AND reply_source.id = reply_receipt.hub_id " +
+		"JOIN channel_accounts AS reply_account ON reply_account.tenant_id = reply_scope.tenant_id AND reply_account.id = reply_scope.canonical_account_id " +
+		"JOIN channels AS reply_channel ON reply_channel.id = reply_account.channel_id AND reply_channel.tenant_id IN (0, reply_account.tenant_id) " +
+		"WHERE reply_batch.tenant_id = " + qualifier + ".tenant_id AND reply_batch.batch_id = " + extra + "->>'reply_message_batch_id' " +
+		"AND reply_batch.status = 'completed' AND reply_batch.lease_token = '' AND reply_batch.consumed_at > 0 " +
+		"AND reply_receipt.hub_id = reply_source.id AND reply_receipt.state IN ('pending','frozen','consumed') " +
+		"AND reply_source.direction = 'inbound' AND reply_source.status = 'received' AND NOT reply_source.is_ai_reply " +
+		"AND reply_source.deleted_at IS NULL AND reply_source.recalled_at IS NULL " +
+		"AND reply_source.platform = " + qualifier + ".platform AND reply_source.account_id = " + qualifier + ".account_id " +
+		"AND reply_source.conversation_id = " + qualifier + ".conversation_id AND reply_source.is_group = " + qualifier + ".is_group " +
+		"AND (NOT reply_source.is_group OR reply_source.group_id = " + qualifier + ".group_id) " +
+		"AND reply_source.msg_id = " + extra + "->>'source_message_id' AND reply_source.sender_id = " + qualifier + ".receiver_id " +
+		"AND reply_scope.canonical_account_id > 0 AND reply_scope.platform = " + qualifier + ".platform " +
+		"AND reply_scope.account_id = " + qualifier + ".account_id AND reply_scope.namespace = " + extra + "->>'account_namespace' " +
+		"AND reply_scope.is_group = " + qualifier + ".is_group " +
+		"AND reply_scope.conversation_id = CASE WHEN " + qualifier + ".is_group THEN " + qualifier + ".group_id ELSE " + qualifier + ".conversation_id END " +
+		"AND reply_account.status = 1 AND reply_account.auto_reply_agent_id IS NOT NULL " +
+		"AND reply_channel.enabled AND reply_channel.code = reply_scope.platform " +
+		"AND CASE WHEN reply_scope.is_group THEN reply_account.group_reply_enabled ELSE reply_account.private_reply_enabled END " +
+		"AND ((NOT reply_scope.is_group AND COALESCE(" + extra + "->>'reply_authorization_checked', 'false') <> 'true' AND NOT EXISTS (SELECT 1 FROM agent_quality_policies AS active_policy " +
+		"WHERE active_policy.tenant_id = reply_scope.tenant_id AND active_policy.account_id = reply_scope.canonical_account_id " +
+		"AND active_policy.module = 'reply' AND active_policy.mode <> 'observe' AND active_policy.is_current)) OR EXISTS (" +
+		"SELECT 1 FROM agent_quality_policies AS policy WHERE policy.tenant_id = reply_scope.tenant_id " +
+		"AND policy.platform = reply_scope.platform AND policy.account_id = reply_scope.canonical_account_id " +
+		"AND policy.agent_id = reply_account.auto_reply_agent_id AND policy.module = 'reply' AND policy.mode = 'enforce' AND policy.is_current " +
+		"AND COALESCE(" + extra + "->>'reply_authorization_checked', 'false') = 'true' " +
+		"AND policy.version::text = " + extra + "->>'reply_authorization_policy_version' " +
+		"AND policy.account_id::text = " + extra + "->>'reply_authorization_account_id' " +
+		"AND policy.agent_id::text = " + extra + "->>'reply_authorization_agent_id' " +
+		"AND (NOT reply_scope.is_group OR EXISTS (SELECT 1 FROM reply_group_grants AS grant_row " +
+		"WHERE grant_row.tenant_id = policy.tenant_id AND grant_row.account_id = policy.account_id " +
+		"AND grant_row.platform = policy.platform AND grant_row.agent_id = policy.agent_id " +
+		"AND grant_row.group_id = " + qualifier + ".group_id " +
+		"AND grant_row.id::text = " + extra + "->>'reply_authorization_grant_id' " +
+		"AND grant_row.version::text = " + extra + "->>'reply_authorization_grant_version' AND grant_row.revoked_at IS NULL))))))"
 }
 
 func outboundRecoverableErrorPredicate(table string) string {

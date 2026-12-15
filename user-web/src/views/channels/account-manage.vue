@@ -400,6 +400,17 @@
           />
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
+        <el-form-item
+          v-if="userStore.isAdmin && editingId && form.group_reply_enabled && form.autoReplyOn && form.auto_reply_agent_id && replyGrantPlatform"
+          class="reply-group-grants-field"
+          :label="$t('replyAuthorization.groupGrants')"
+        >
+          <ReplyGroupGrants
+            :account-id="editingId"
+            :platform="replyGrantPlatform"
+            :agent-id="form.auto_reply_agent_id"
+          />
+        </el-form-item>
         <el-form-item :label="$t('channels.groupLeadEnabled')">
           <el-switch
             v-model="form.group_lead_enabled"
@@ -602,9 +613,12 @@ import { filterReplyAiAgents } from '@/constants/aiAgentType'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
+import ReplyGroupGrants from '@/components/ReplyGroupGrants.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { useUserStore } from '@/stores/user'
 
 const catalog = useChannelCatalogStore()
+const userStore = useUserStore()
 const { t } = useI18n()
 const loading = ref(false)
 const saving = ref(false)
@@ -662,6 +676,7 @@ const defaultMessagePolicy = {
   private_profile_enabled: false
 }
 const messagePolicyHint = computed(() => t('channels.messagePolicyHint', defaultMessagePolicy))
+const replyGrantPlatform = computed(() => catalog.channelById[Number(form.channel_id)]?.code || '')
 const form = reactive({
   ...defaultMessagePolicy,
   channel_id: null,

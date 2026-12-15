@@ -118,8 +118,9 @@ type WebhookService struct {
 	salesEngine       *SalesEngine
 	smartOrchestrator *SmartCSOrchestrator
 
-	agentBindingSvc *ChannelAgentBindingService
-	messageGate     *AccountMessageGate
+	agentBindingSvc    *ChannelAgentBindingService
+	messageGate        *AccountMessageGate
+	replyAuthorization ReplyAuthorizationService
 
 	mu        sync.Mutex
 	rlMu      sync.Mutex
@@ -219,6 +220,7 @@ func NewWebhookService() *WebhookService {
 		wecombotRepo:            repository.NewWeCombBotAccountRepository(),
 		customRepo:              repository.NewCustomAccountRepository(),
 		messageHubRepo:          messageHubRepo,
+		replyAuthorization:      NewReplyAuthorizationServiceDefault(),
 		inboxConvRepo:           inboxConvRepo,
 		delayedRepo:             repository.NewDelayedOutboundRepositoryDefault(),
 		bridgeAccountTenantRepo: bridgeAccountTenantRepo,
@@ -259,8 +261,18 @@ func NewWebhookService() *WebhookService {
 func (s *WebhookService) SetIngressSvc(ingress *InboxIngressService) {
 	if ingress != nil {
 		s.ingressSvc = ingress
+		ingress.replyAuthorization = s.replyAuthorization
 		if s.leadDiscoverySvc != nil {
 			ingress.SetLeadDiscoveryGate(s.leadDiscoverySvc)
+		}
+	}
+}
+
+func (s *WebhookService) SetReplyAuthorizationService(service ReplyAuthorizationService) {
+	if s != nil && service != nil {
+		s.replyAuthorization = service
+		if s.ingressSvc != nil {
+			s.ingressSvc.replyAuthorization = service
 		}
 	}
 }

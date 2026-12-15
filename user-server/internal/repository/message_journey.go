@@ -11,14 +11,20 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// MessageJourneyRepository 消息旅程的只读聚合口。
-//
-// 每一段都直接读该段自己的表，不读缓存、不读汇总快照：旅程看板的全部价值
-// 就在于「此刻真实卡在哪」，读到过期的汇总量等于给出错误结论。
+type JourneyReplyCounts struct {
+	Generated int64
+	HandedOff int64
+	Confirmed int64
+	Failed    int64
+	Unknown   int64
+	Skipped   int64
+	AvgMs     int64
+}
+
 type MessageJourneyRepository interface {
 	Sources(ctx context.Context, since time.Time) ([]model.JourneyChannelSource, error)
 	BusSummary(ctx context.Context, since time.Time) (inbound, eligible, noReceipt int64, err error)
-	ReplySummary(ctx context.Context, since time.Time) (attempts, ok int64, avgMs int64, err error)
+	ReplySummary(ctx context.Context, since time.Time) (JourneyReplyCounts, error)
 	DiscoverySummary(ctx context.Context, since time.Time) (judged, matched, backlog int64, reasons []model.JourneyReasonCount, err error)
 	ClueSummary(ctx context.Context, since time.Time) (created int64, falsePositive int64, feedbacked int64, err error)
 	NotifySummary(ctx context.Context, since time.Time) (sent, delivered int64, err error)
@@ -121,27 +127,42 @@ func (r *messageJourneyRepo) BusSummary(ctx context.Context, since time.Time) (i
 // 「送达」只认 status='delivered'：pending/send_failed/failed 都是没送出去，
 // 把它们算进成功会让「回复全失败」显示成 100% 成功率。
 // 耗时用 GREATEST 兜住 sent_at 早于 created_at 的脏数据（负值会让平均值失去意义）。
-func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) (attempts, ok int64, avgMs int64, err error) {
+func (r *messageJourneyRepo) ReplySummary(ctx context.Context, since time.Time) (JourneyReplyCounts, error) {
 	q, err := r.scoped(ctx)
 	if err != nil {
-		return 0, 0, 0, err
+		return JourneyReplyCounts{}, err
 	}
-	var row struct {
-		Attempts int64
-		Ok       int64
-		AvgMs    int64
-	}
-	err = q.Table("message_hub").
-		Select(`COALESCE(SUM(CASE WHEN direction='outbound' AND is_ai_reply THEN 1 ELSE 0 END),0) AS attempts,
-			COALESCE(SUM(CASE WHEN direction='outbound' AND is_ai_reply AND status='delivered' THEN 1 ELSE 0 END),0) AS ok,
-			COALESCE(AVG(CASE WHEN direction='outbound' AND is_ai_reply AND sent_at IS NOT NULL
-				THEN EXTRACT(EPOCH FROM GREATEST(sent_at - created_at, interval '0'))*1000 END),0)::bigint AS avg_ms`).
+	var row JourneyReplyCounts
+	err = q.Table("reply_dispatch_decisions").
+		Select(`COALESCE(SUM(CASE WHEN decision = 'authorized' AND delivery_status = 'generated' THEN 1 ELSE 0 END), 0) AS generated,
+			COALESCE(SUM(CASE WHEN decision = 'handed_off' AND delivery_status IN ('handed_off', 'accepted', 'sent') THEN 1 ELSE 0 END), 0) AS handed_off,
+			COALESCE(SUM(CASE WHEN decision = 'confirmed' AND delivery_status = 'confirmed' THEN 1 ELSE 0 END), 0) AS confirmed,
+			COALESCE(SUM(CASE WHEN delivery_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+			COALESCE(SUM(CASE WHEN delivery_status = 'unknown' THEN 1 ELSE 0 END), 0) AS unknown`).
 		Where("created_at >= ?", since).
 		Scan(&row).Error
 	if err != nil {
-		return 0, 0, 0, err
+		return JourneyReplyCounts{}, err
 	}
-	return row.Attempts, row.Ok, row.AvgMs, nil
+	traceQuery, err := r.scoped(ctx)
+	if err != nil {
+		return JourneyReplyCounts{}, err
+	}
+	if err := traceQuery.Table("message_trace").
+		Where("created_at >= ? AND node = ? AND status = ? AND COALESCE(output::jsonb->>'outcome', '') = 'skipped' AND COALESCE(output::jsonb->>'reason', '') IN ('group_not_authorized', 'group_identity_unknown', 'no_actionable_request', 'clarification_already_sent', 'reply_paused', 'reply_binding_changed')", since, "ai_trigger_decision", "skipped").
+		Count(&row.Skipped).Error; err != nil {
+		return JourneyReplyCounts{}, err
+	}
+	averageQuery, err := r.scoped(ctx)
+	if err != nil {
+		return JourneyReplyCounts{}, err
+	}
+	err = averageQuery.Table("message_hub AS outbound").
+		Select("COALESCE(AVG(EXTRACT(EPOCH FROM GREATEST(outbound.sent_at - outbound.created_at, interval '0')) * 1000), 0)::bigint").
+		Joins("JOIN reply_dispatch_decisions AS dispatch ON dispatch.tenant_id = outbound.tenant_id AND dispatch.outbound_hub_id = outbound.id").
+		Where("outbound.created_at >= ? AND outbound.direction = 'outbound' AND outbound.is_ai_reply AND outbound.status = 'delivered' AND dispatch.decision = 'confirmed' AND dispatch.delivery_status = 'confirmed'", since).
+		Scan(&row.AvgMs).Error
+	return row, err
 }
 
 // DiscoverySummary 线索判定读数：判了多少、命中多少、还剩多少没判完，以及卡在哪一步。

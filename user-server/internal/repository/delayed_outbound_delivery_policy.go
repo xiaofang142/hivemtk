@@ -93,6 +93,6 @@ func delayedOutboundReplayPredicate(table string) string {
 			AND saved.metadata->'cards' IS NOT DISTINCT FROM %[1]s.cards->'cards'
 			AND COALESCE(saved.metadata->>'session_id', '') = COALESCE(%[1]s.session_id, '')
 			AND COALESCE(saved.metadata->'quiet_hours_hold', 'false'::jsonb) = COALESCE(%[1]s.hub_extra->'quiet_hours_hold', 'false'::jsonb)
-			AND %[2]s AND %[3]s
-	)`, table, trustedDelayedReplyMetadata("saved.metadata"), outboundReplySourcePredicate("original"))
+			AND %[2]s AND %[3]s AND %[4]s
+		)`, table, trustedDelayedReplyMetadata("saved.metadata"), outboundReplySourcePredicate("original"), outboundReplyAuthorizationPredicate("original"))
 }

@@ -73,10 +73,16 @@ type JourneyQuality struct {
 	FalsePosRate float64 `json:"false_positive_rate"`
 	Feedbacked   int64   `json:"feedbacked"`
 	// 自动回复侧
-	ReplyAttempts int64   `json:"reply_attempts"`
-	ReplyOk       int64   `json:"reply_ok"`
-	ReplyRate     float64 `json:"reply_success_rate"`
-	AvgReplyMs    int64   `json:"avg_reply_latency_ms"`
+	ReplyAttempts  int64   `json:"reply_attempts"`
+	ReplyOk        int64   `json:"reply_ok"`
+	ReplyRate      float64 `json:"reply_success_rate"`
+	AvgReplyMs     int64   `json:"avg_reply_latency_ms"`
+	ReplyGenerated int64   `json:"reply_generated"`
+	ReplyHandedOff int64   `json:"reply_handed_off"`
+	ReplyConfirmed int64   `json:"reply_confirmed"`
+	ReplyFailed    int64   `json:"reply_failed"`
+	ReplyUnknown   int64   `json:"reply_unknown"`
+	ReplySkipped   int64   `json:"reply_skipped"`
 	// 判定失败的真实原因分布（前若干条），不隐藏失败。
 	FailureReasons []JourneyReasonCount `json:"failure_reasons,omitempty"`
 }

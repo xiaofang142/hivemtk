@@ -86,6 +86,7 @@ type InboxIngressService struct {
 	inboxSvc               *InboxService
 	leadMiningSvc          *Service
 	autoReplySvc           *AutoReplyService
+	replyAuthorization     ReplyAuthorizationService
 	leadDiscoverySvc       *LeadDiscoveryService
 	bridgeLeadProcessor    BridgeLeadProcessor
 	outboundAuthorizer     BridgeCapabilityAuthorizer
@@ -152,6 +153,7 @@ func NewInboxIngressService(authorizers ...BridgeCapabilityAuthorizer) *InboxIng
 		routeEngine:         routeEngine,
 		feedbackRepo:        feedbackRepo,
 		pendingOutbound:     pendingOutbound,
+		replyAuthorization:  NewReplyAuthorizationServiceDefault(),
 		cache:               cache.GetGlobalCache(),
 		triggerCh:           make(chan string, 1024),
 	}
@@ -916,6 +918,36 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 		s.recordAITriggerDecision(ctx, event, "skipped", "gateway_group_requires_mention")
 		return aiTriggerNotStarted
 	}
+	var replyDecision *ReplyAuthorizationDecision
+	if s.replyAuthorization != nil {
+		scope := messagePolicyScope(event.Channel, accountID, event.IsGroup, event.Extra)
+		scope.ConversationID, scope.SenderID = event.ConversationID, event.SenderID
+		decision, authErr := s.replyAuthorization.AuthorizeGroupScope(
+			ctx,
+			scope,
+			event.GroupID,
+			event.Content,
+		)
+		if authErr != nil || decision == nil || decision.Enforced && !decision.Allowed {
+			reason := "group_not_authorized"
+			if decision != nil && decision.Reason != "" {
+				reason = decision.Reason
+			}
+			logger.Ctx(ctx).Info().
+				Str("channel", event.Channel).
+				Str("account_id", accountID).
+				Str("group_id", event.GroupID).
+				Str("reason", reason).
+				Msg("[Inbox] reply authorization denied — skip AI trigger")
+			s.recordAITriggerDecision(ctx, event, "skipped", reason)
+			return aiTriggerPolicyDenied
+		}
+		replyDecision = decision
+		if event.Extra == nil {
+			event.Extra = model.JSONMap{}
+		}
+		writeReplyAuthorizationMetadata(event.Extra, decision)
+	}
 	if s.autoReplySvc != nil && (event.ConversationID != "" || (event.IsGroup && event.GroupID != "")) {
 		sharedHub := &model.MessageHub{Platform: event.Channel, AccountID: accountID, ConversationID: event.ConversationID, IsGroup: event.IsGroup, GroupID: event.GroupID}
 		if account, err := (&Service{}).historyScope(ctx, sharedHub); err == nil && account.accountID > 0 {
@@ -962,6 +994,9 @@ func (s *InboxIngressService) attemptAITrigger(ctx context.Context, event *model
 	}
 	if event.IsGroup {
 		opts = append(opts, WithGroup(event.GroupID, groupNameOf(event)))
+	}
+	if replyDecision != nil {
+		opts = append(opts, WithReplyAuthorization(replyDecision))
 	}
 	originalAt := event.Timestamp
 	if !event.OccurredAt.IsZero() {
