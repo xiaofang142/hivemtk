@@ -57,7 +57,7 @@ func (capture *customerProfileDispatchCapture) DispatchStructured(_ context.Cont
 func TestCustomerProfileJudge_PassesModelPreferenceOnFirstAndRetry(t *testing.T) {
 	preferredModel := "preferred-profile-model"
 	capture := &customerProfileDispatchCapture{contents: []string{
-		`{"tags":[],"summary":""}`,
+		`{"tags":[{"tag":"客户"}],"summary":""}`,
 		`{"tags":[{"tag":"关注价格","category":"behavioral","confidence":0.9}],"summary":"关注价格"}`,
 	}}
 	service := &CustomerProfileService{judge: &dispatcherCustomerProfileJudge{dispatcher: capture}}

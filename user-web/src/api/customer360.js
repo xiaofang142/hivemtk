@@ -1,5 +1,12 @@
 import { http } from '@/utils/request'
 
+const suggestionsUrl = accountId => `/api/agent-quality/accounts/${encodeURIComponent(accountId)}/tag-suggestions`
+
+export const listTagSuggestions = (accountId, params) => http.get(suggestionsUrl(accountId), params)
+
+export const decideTagSuggestion = (accountId, suggestionId, decision) =>
+  http.post(`${suggestionsUrl(accountId)}/${encodeURIComponent(suggestionId)}/decision`, decision)
+
 export const getCustomerBasic = (id, signal) =>
   http.get(`/api/customer-360/basic?user_id=${id}`, undefined, { signal });
 
@@ -38,6 +45,7 @@ export const loadCustomer360 = async (id, { signal } = {}) => {
     sessions: sessions.status === 'fulfilled' ? sessions.value : [],
     tags: Array.isArray(tags) ? tags : [],
     profileTags,
+    profileTagEvidence: Array.isArray(tagData?.profile_tag_evidence) ? tagData.profile_tag_evidence : [],
     manualTags,
     orders: orders.status === 'fulfilled' ? orders.value : [],
     errors: results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message)
@@ -71,6 +79,7 @@ export const getCustomerDetail = async (id) => {
     basic_info: basic?.basic_info || basic?.basic_info === null ? (basic?.basic_info ?? basic) : basic,
     tags: Array.isArray(tags) ? tags : [],
     profile_tags: profileTags,
+    profile_tag_evidence: Array.isArray(tagData?.profile_tag_evidence) ? tagData.profile_tag_evidence : [],
     manual_tags: manualTags,
     message_history: []
   }

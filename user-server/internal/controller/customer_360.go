@@ -425,12 +425,18 @@ func (c *Customer360Controller) GetCustomerTags(ctx *gin.Context) {
 	if profileTags == nil {
 		profileTags = []string{}
 	}
+	profileTagEvidence, err := c.customer360Service.CustomerTagEvidenceByKey(ctx.Request.Context(), userID)
+	if err != nil {
+		response.ErrorFromDB(ctx, err, "获取标签证据失败")
+		return
+	}
 
 	response.Success(ctx, gin.H{
-		"user_id":      userID,
-		"tags":         tags,
-		"profile_tags": profileTags,
-		"manual_tags":  manualTags,
+		"user_id":              userID,
+		"tags":                 tags,
+		"profile_tags":         profileTags,
+		"manual_tags":          manualTags,
+		"profile_tag_evidence": profileTagEvidence,
 	}, "获取成功")
 }
 

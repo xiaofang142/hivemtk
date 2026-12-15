@@ -48,11 +48,12 @@ type Customer360Service struct {
 	companyRepo  repository.CompanyRepository
 	permission   customer360PermissionReader
 
-	tagRepo     repository.CustomerTagAssignmentRepository
-	userTagRepo repository.UserTagRepository
-	insightRepo repository.CustomerProfileInsightRepository
-	rfmRepo     repository.CustomerRFMRepository
-	aiTagger    *AITagger
+	tagRepo      repository.CustomerTagAssignmentRepository
+	userTagRepo  repository.UserTagRepository
+	insightRepo  repository.CustomerProfileInsightRepository
+	evidenceRepo repository.ProfileTagEvidenceRepository
+	rfmRepo      repository.CustomerRFMRepository
+	aiTagger     *AITagger
 }
 
 func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...repository.CompanyRepository) *Customer360Service {
@@ -75,6 +76,7 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 		tagRepo:      repository.NewCustomerTagAssignmentRepository(),
 		userTagRepo:  repository.NewUserTagRepository(),
 		insightRepo:  repository.NewCustomerProfileInsightRepository(),
+		evidenceRepo: repository.NewProfileTagEvidenceRepository(),
 		rfmRepo:      repository.NewCustomerRFMRepository(),
 		aiTagger:     NewAITagger(),
 	}
@@ -424,6 +426,95 @@ func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey 
 		}
 	}
 	return mergeTags(profileTags, manualTags), profileTags, manualTags, nil
+}
+
+type CustomerTagEvidenceView struct {
+	Tag            string    `json:"tag"`
+	Category       string    `json:"category"`
+	Source         string    `json:"source"`
+	EvidenceHubIDs []uint    `json:"evidence_hub_ids"`
+	EvidenceAt     time.Time `json:"evidence_at,omitempty"`
+	PolicyVersion  uint      `json:"policy_version,omitempty"`
+	EvidenceStatus string    `json:"evidence_status"`
+}
+
+func (s *Customer360Service) CustomerTagEvidenceByKey(ctx context.Context, idKey string) ([]CustomerTagEvidenceView, error) {
+	key := strings.TrimSpace(idKey)
+	if key == "" || s == nil || s.tagRepo == nil || s.evidenceRepo == nil {
+		return []CustomerTagEvidenceView{}, nil
+	}
+	if ctx == nil || tenant.IsSystemScope(ctx) || tenant.WriteTenantID(ctx) == 0 {
+		return nil, errCustomer360TenantRequired
+	}
+	customer, err := s.customerRepo.GetByID(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if customer == nil {
+		customer, err = s.customerRepo.GetByUnifiedID(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if customer == nil {
+		customer = s.findCustomerByUnifiedSuffix(ctx, key)
+	}
+	if customer == nil {
+		return []CustomerTagEvidenceView{}, nil
+	}
+	assignments, err := s.tagRepo.ListByCustomerID(ctx, customer.ID)
+	if err != nil {
+		return nil, err
+	}
+	evidence, err := s.evidenceRepo.ListEvidenceByCustomer(ctx, customer.ID, 500)
+	if err != nil {
+		return nil, err
+	}
+	validEvidence, err := s.evidenceRepo.ValidateStoredEvidence(ctx, evidence)
+	if err != nil {
+		return nil, err
+	}
+	evidenceByTag := make(map[string][]*model.ProfileTagEvidence)
+	for _, source := range evidence {
+		evidenceByTag[source.Tag] = append(evidenceByTag[source.Tag], source)
+	}
+	result := make([]CustomerTagEvidenceView, 0, len(assignments))
+	for _, assignment := range assignments {
+		if assignment == nil || strings.TrimSpace(assignment.Tag) == "" {
+			continue
+		}
+		view := CustomerTagEvidenceView{Tag: assignment.Tag, Category: assignment.Category, Source: assignment.Source, EvidenceHubIDs: []uint{}, EvidenceStatus: "legacy_evidence_missing"}
+		if assignment.Source == "user" {
+			view.EvidenceStatus = "manual"
+			result = append(result, view)
+			continue
+		}
+		sourceUnavailable := false
+		for _, source := range evidenceByTag[assignment.Tag] {
+			if source.AssignmentID != "" && source.AssignmentID != assignment.ID {
+				continue
+			}
+			if !validEvidence[source.ID] {
+				sourceUnavailable = true
+				continue
+			}
+			view.EvidenceHubIDs = append(view.EvidenceHubIDs, source.EvidenceHubID)
+			if source.ProcessedAt.After(view.EvidenceAt) {
+				view.EvidenceAt = source.ProcessedAt
+			}
+			if source.PolicyVersion > view.PolicyVersion {
+				view.PolicyVersion = source.PolicyVersion
+			}
+		}
+		if sourceUnavailable {
+			view.EvidenceStatus = "source_unavailable"
+		} else if len(view.EvidenceHubIDs) > 0 {
+			sort.Slice(view.EvidenceHubIDs, func(left, right int) bool { return view.EvidenceHubIDs[left] < view.EvidenceHubIDs[right] })
+			view.EvidenceStatus = "verified"
+		}
+		result = append(result, view)
+	}
+	return result, nil
 }
 
 func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {

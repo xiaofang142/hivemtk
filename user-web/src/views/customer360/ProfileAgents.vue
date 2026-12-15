@@ -135,6 +135,8 @@
       </el-table>
     </el-card>
 
+    <ProfileTagSuggestions :accounts="(boundAccounts || []).filter(account => rows.some(agent => Number(agent.id) === Number(account.customer_profile_agent_id)))" />
+
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? '编辑客户画像智能体' : '新增客户画像智能体'"
@@ -265,6 +267,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
+import ProfileTagSuggestions from '@/components/ProfileTagSuggestions.vue'
 import { channelAccountApi } from '@/api/channelAccount'
 import { LlmRoutingApi } from '@/api/llmRouting'
 
