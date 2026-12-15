@@ -11,6 +11,13 @@
 - 线上验收：84003（真实桥接消息）无需新消息自动触发，批次 `09b5bac6…` completed、收据 consumed，出站 84213 quiet-hours 延迟至 07:00；后续真实消息 84256 批次 `e5950577…` completed、收据 consumed、出站 84273 为真实非兜底内容；企业微信联调测试群（chatid `wrj-8IGQAAELKaVRt2jpY9yCTEHEPdLQ`）回调 84266 → AI 回复 84271（is_group=true、真实内容）→ 延迟队列 4274 07:00，`appchat/send` 实测 errcode=0。
 - 说明：安静时段 23:00-07:00 内新出站均按设计进入延迟队列等待 07:00 重放；未修改全局 quiet-hours 参数。
 
+## 2026-12-16 · 回复链路收口、失效模型清理与线上回归（链 A）
+
+- 北京时间 01:26:33 API 发布 `41776d792`（关闭已被回复覆盖的 pending 收据 + `v3.155.0` 从 `low_cost`/`intent_recognize` 路由备选移除鉴权失效的 `deepseek-chat-primary`，保留 `tokenrouter-free-secondary` 与 `minekuai-deepseek-v4-1-flash`）。二进制 sha256 `510b57b7f73a495f…`，回滚点 `user-server.bak-20261216-012534`，容器启动 `2026-12-15T17:26:33.661077154Z`；`v3.154.0`/`v3.155.0` 均 completed，`llm_routing_rules` 备选已无 `deepseek-chat-primary`。
+- 01:31:03 API 发布 `14121566d`（`AIReplyRecoveryWorker` 定期清理超过 5 分钟租约的 running 回复批次，冻结收据转 `review` 并清 `active_batch_id`）。二进制 sha256 `547b207f179fe567…`，回滚点 `user-server.bak-20261216-013010`，容器启动 `2026-12-15T17:31:03.007112605Z`。发布后日志 `[AIReplyRecovery] 已清理过期回复批次 expired=1`，旧批次 `f4d04381…`（hub 83216）转 expired/收据转 review。
+- 发布后只读：`reply_message_receipts` `pending=0`、`frozen=0`，running 批次 `0`；`consumed=18225`、`review=30`、`skipped=44214`。先前的 9 条 pending 收据（82968/82970/83281/83806/83809/83811/83812/84095/84261）均已被后续真实 AI 回复覆盖，按 `skipped` 收口。真实 WeCom 样本 84003/84256/84266 收据均 `consumed`，批次 completed，84273/84271 为真实非兜底回复内容（安静时段延迟至 07:00）。
+- 线上回归（ego-browser 空间 1/p1，逐页显式）：`#/channels/accounts` 编辑 `hivemtk-企业微信客服` 对话框显示“成员/群聊回复策略”“群聊自动回复”且 `group-reply-enabled`=checked、`private-reply-enabled`=checked；`#/message-journey` 与 `#/message-journey/reviews` 正常渲染、无加载失败；生产 `/api/health` localhost 返回 `code=0 status=ok`。此前 01:05 已通过 UI 保存 `channel_accounts id=4 group_reply_enabled=true`。
+
 ## 2026-12-15 · 前端点验修复、LLM 场景兜底与画像/线索验收收口（链 A + 链 D）
 
 - 并发会话提交 `120c7862b`（逐元素点验缺陷：危险操作确认框与空表单校验）与 `d61ab5f42`（补齐其余 locale 文案 key）合并后，北京时间 23:45:48 API 发布 `d61ab5f42`，二进制 sha256 `15be5b1bbd4d467c…`，回滚点 `user-server.bak-20261215-234513`；链 D 以 `d61ab5f42-1797349502431` 重构建并同步 `/www/wwwroot/hivemtk/user-web/`，快照 `user-web.snapshot-20261215-2346.tgz`，保留 `.user.ini`，公网 `version.json` 已核对。
