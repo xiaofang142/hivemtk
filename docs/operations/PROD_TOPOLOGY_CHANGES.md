@@ -11,11 +11,13 @@
 - 线上验收：84003（真实桥接消息）无需新消息自动触发，批次 `09b5bac6…` completed、收据 consumed，出站 84213 quiet-hours 延迟至 07:00；后续真实消息 84256 批次 `e5950577…` completed、收据 consumed、出站 84273 为真实非兜底内容；企业微信联调测试群（chatid `wrj-8IGQAAELKaVRt2jpY9yCTEHEPdLQ`）回调 84266 → AI 回复 84271（is_group=true、真实内容）→ 延迟队列 4274 07:00，`appchat/send` 实测 errcode=0。
 - 说明：安静时段 23:00-07:00 内新出站均按设计进入延迟队列等待 07:00 重放；未修改全局 quiet-hours 参数。
 
-## 2026-12-16 · 移除服务端安静时段逻辑（链 A）
+## 2026-12-16 · 移除服务端安静时段逻辑（链 A + 链 D）
 
-- API 发布 `41776d792` 后续合并提交（见本次发布台账）：`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
+- 最终 API 发布 `422009731`：07:26:11 发布（二进制 sha256 `c58041d14e002f45…`，回滚点 `user-server.bak-20261216-072513`，容器启动 `2026-12-15T23:26:11.278394385Z`）；此前 07:19:10 发布 `def4d8383`（sha256 `b4d9b08963c7107c…`，回滚 `bak-20261216-071751`）。`v3.156.0` 迁移删除 `config_params`/`tenant_config_params` 中 `webhook.ai_quiet_hours_start`、`webhook.ai_quiet_hours_end`、`agent_llm.ai_quiet_hours_disabled`、`reach.quiet_hours_start`、`reach.quiet_hours_end`、`reach.quiet_hours_disabled`，并把历史 `reach_delayed_outbound` 中 `kind=quiet_hours status=pending` 的 `send_at` 置为当前时间以立即重放。
 - 代码：AI 回复默认不再进入安静时段延迟/错误顺延，`dispatchDueDelayedOutbound` 不再因安静时段跳过；触达装配 `cfg.QuietHoursEnabled=false`；配置种子与参数中心元数据移除上述 6 项（默认定义 296→290）；服务端不再承担“防止打扰/个性化时段”策略，后续由下发侧实现。
-- 文档与前端：架构图/出站契约/验收说明移除安静时段门；中文延迟提示改为“回复已进入延迟重试队列，稍后重试发送”。历史延迟行仅保留重放兼容，不产生新的安静时段延迟。
+- 数据库收口：`v3.157.0` 将遗留 `kind=quiet_hours status=pending` 延迟任务标记 `superseded`（12 条）并清除 `message_hub` 待发出站 `quiet_hours_hold`（12 条）；发布后 `config_params` 安静时段类型 0 条、`quiet_hours pending` 0、hold 标记 0。
+- 文档/前端：架构图、出站契约、验收说明移除安静时段门；中文延迟提示改为“回复已进入延迟重试队列，稍后重试发送”；链 D 发布构建 `422009731-1797377302185`（快照 `user-web.snapshot-20261216-0730.tgz`）。
+- 线上回归：新签名企业微信回调消息 9000000000000014（hub 84943）→ 批处理收据 consumed → AI 生成出站 84964 立即 `sent`（`is_ai_reply=true`、无 `quiet_hours_hold`、无延迟队列记录）；生产 `/api/health` `code=0 status=ok`，`v3.156.0`/`v3.157.0` 均 `completed`。
 
 ## 2026-12-16 · 回复链路收口、失效模型清理与线上回归（链 A）
 
