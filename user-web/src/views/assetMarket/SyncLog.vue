@@ -9,12 +9,17 @@
           </el-button>
         </div>
       </template>
-      <el-form inline>
+      <el-form
+        inline
+        @submit.prevent
+      >
         <el-form-item label="资产 ID">
           <el-input
             v-model="assetId"
             clearable
             placeholder="可选"
+            @clear="fetchList"
+            @keyup.enter="fetchList"
           />
         </el-form-item>
         <el-form-item>
@@ -84,13 +89,19 @@ const loading = ref(false)
 const list = ref([])
 const assetId = ref('')
 
+let listRequest = 0
 const fetchList = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
-    const resp = await syncLog({ asset_id: assetId.value, limit: 100 })
-    list.value = resp?.data || resp || []
+    const resp = await syncLog({ asset_id: assetId.value.trim(), limit: 100 })
+    if (request !== listRequest) return
+    const entries = resp?.data ?? resp
+    list.value = Array.isArray(entries) ? entries : []
+  } catch {
+    if (request === listRequest) list.value = []
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 

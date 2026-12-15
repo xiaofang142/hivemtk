@@ -7,7 +7,7 @@
       <div class="status-row">
         <div class="status-left">
           <el-icon
-            v-if="form.status === 'active'"
+            v-if="hosting"
             class="status-icon active"
           >
             <Monitor />
@@ -20,7 +20,8 @@
           </el-icon>
           <div class="status-text">
             <div class="status-title">
-              <span v-if="hosting">🤖 托管中（AI 正在使用该话术包服务独立站和 WhatsApp）</span>
+              <span v-if="hosting === null">{{ editorText('hostingUnknown') }}</span>
+              <span v-else-if="hosting">🤖 托管中（AI 正在使用该话术包服务独立站和 WhatsApp）</span>
               <span v-else>⏸️ 已暂停托管</span>
             </div>
             <div class="status-sub">
@@ -32,6 +33,7 @@
           <el-button
             v-if="hosting"
             type="warning"
+            :disabled="busy || loadFailed"
             @click="handleToggleStatus('pause')"
           >
             ⏸️ 暂停托管
@@ -39,6 +41,7 @@
           <el-button
             v-else
             type="success"
+            :disabled="busy || loadFailed || hosting === null"
             @click="handleToggleStatus('resume')"
           >
             ▶️ 恢复托管
@@ -46,6 +49,7 @@
           <el-button
             type="primary"
             :loading="saving"
+            :disabled="busy || loadFailed"
             @click="handleSave"
           >
             💾 保存配置并立刻热更新到商户本地 AI 引擎
@@ -54,9 +58,17 @@
       </div>
     </el-card>
 
+    <el-alert
+      v-if="loadFailed"
+      type="error"
+      :closable="false"
+      :title="t('assetBundlePage.notFoundTitle')"
+      :description="t('assetBundlePage.notFoundDesc', { aid })"
+    />
     <el-form
       ref="formRef"
       v-loading="loading"
+      :disabled="saving || uploadingCover || loadFailed"
       :model="form"
       label-width="160px"
       class="form-body"
@@ -238,10 +250,10 @@
           <el-col :span="8">
             <el-form-item label="🔵 反审查自由度尺度">
               <el-radio-group v-model="form.censorship_level">
-                <el-radio label="strict">
+                <el-radio value="strict">
                   严苛合规
                 </el-radio>
-                <el-radio label="unlock">
+                <el-radio value="unlock">
                   100% 完全解锁
                 </el-radio>
               </el-radio-group>
@@ -250,13 +262,13 @@
         </el-row>
         <el-form-item label="启用结算意图">
           <el-checkbox-group v-model="form.enabled_intents">
-            <el-checkbox label="faq">
+            <el-checkbox value="faq">
               普通咨询 (faq)
             </el-checkbox>
-            <el-checkbox label="lead_capture">
+            <el-checkbox value="lead_capture">
               留资意向 (lead_capture)
             </el-checkbox>
-            <el-checkbox label="human_transfer">
+            <el-checkbox value="human_transfer">
               转人工 (human_transfer)
             </el-checkbox>
           </el-checkbox-group>
@@ -342,13 +354,13 @@
           <el-col :span="8">
             <el-form-item label="触发意图结算类型">
               <el-radio-group v-model="form.card_config.intent_type">
-                <el-radio label="button_card">
+                <el-radio value="button_card">
                   按钮跳转卡片
                 </el-radio>
-                <el-radio label="coupon">
+                <el-radio value="coupon">
                   优惠券发放表单
                 </el-radio>
-                <el-radio label="handoff">
+                <el-radio value="handoff">
                   转人工提示
                 </el-radio>
               </el-radio-group>
@@ -451,12 +463,14 @@
           type="primary"
           size="large"
           :loading="saving"
+          :disabled="busy || loadFailed"
           @click="handleSave"
         >
           💾 保存配置并立刻热更新到商户本地 AI 引擎
         </el-button>
         <el-button
           size="large"
+          :disabled="saving || uploadingCover"
           @click="close"
         >
           {{ t(returnPath === '/asset-bundle/list' ? '返回列表' : '返回') }}
@@ -468,10 +482,11 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox as _ElMessageBox } from 'element-plus'
-import { Monitor, VideoPause, Goods, Lock, ChatDotRound, Grid } from '@element-plus/icons-vue'
-import { merchantSave, merchantParse, enableBundle, disableBundle, listEnabledBundles, getBundleByAssetID, uploadCover } from '@/api/assetBundle'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Monitor, VideoPause, Goods, Lock, ChatDotRound, Grid, Plus } from '@element-plus/icons-vue'
+import { merchantSave, merchantParse, enableBundle, disableBundle, listEnabledBundles, getBundleByAssetID, updateBundle, uploadCover } from '@/api/assetBundle'
 import { useUserStore } from '@/stores/user'
 import { useListEditor } from '@/composables/useListEditor'
 import i18n from '@/i18n'
@@ -481,22 +496,36 @@ const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const t = i18n.global.t
+const { t: editorText } = useI18n({ useScope: 'local', messages: {
+  zh: { discard: () => '有未保存的修改，确定放弃并离开吗？', hostingUnknown: () => '托管状态未知', coverFailed: () => '配置已保存，封面保存失败。请重试保存。' },
+  en: { discard: () => 'Discard unsaved changes and leave?', hostingUnknown: () => 'Hosting status unknown', coverFailed: () => 'Configuration saved. The cover could not be saved. Please retry.' },
+  ja: { discard: () => '未保存の変更を破棄して移動しますか？', hostingUnknown: () => '稼働状態は不明です', coverFailed: () => '設定は保存されました。表紙の保存に失敗しました。再試行してください。' },
+  de: { discard: () => 'Ungespeicherte Änderungen verwerfen und die Seite verlassen?', hostingUnknown: () => 'Hostingstatus unbekannt', coverFailed: () => 'Einstellungen gespeichert. Titelbild nicht gespeichert. Bitte erneut versuchen.' },
+  ru: { discard: () => 'Выйти без сохранения изменений?', hostingUnknown: () => 'Статус неизвестен', coverFailed: () => 'Настройки сохранены. Не удалось сохранить обложку. Повторите попытку.' },
+  pt: { discard: () => 'Descartar alterações não salvas e sair?', hostingUnknown: () => 'Estado de hospedagem desconhecido', coverFailed: () => 'Configuração salva. Falha ao salvar a capa. Tente novamente.' },
+  fr: { discard: () => 'Quitter sans enregistrer les modifications ?', hostingUnknown: () => 'État d’hébergement inconnu', coverFailed: () => 'Configuration enregistrée. Échec de l’enregistrement de la couverture. Réessayez.' },
+  es: { discard: () => '¿Descartar los cambios sin guardar y salir?', hostingUnknown: () => 'Estado de alojamiento desconocido', coverFailed: () => 'Configuración guardada. No se pudo guardar la portada. Inténtalo de nuevo.' },
+  ar: { discard: () => 'هل تريد تجاهل التغييرات غير المحفوظة والمغادرة؟', hostingUnknown: () => 'حالة الاستضافة غير معروفة', coverFailed: () => 'تم حفظ الإعدادات وتعذر حفظ الغلاف. أعد المحاولة.' }
+} })
 const { returnPath, isEmbedded, close, markChanged } = useListEditor('/asset-bundle/list')
 const formRef = ref(null)
 const loading = ref(false)
 const saving = ref(false)
+const uploadingCover = ref(false)
+const changingHosting = ref(false)
+const loadFailed = ref(false)
+const busy = computed(() => loading.value || saving.value || uploadingCover.value || changingHosting.value)
 
-// 托管开关（热启用 KV）与 DB status 是两个轴：托管态以 enabled/list 为准，
-// 不再把 enable/disable 误写成 form.status（刷新即回退的假状态）
-const hosting = ref(false)
+const hosting = ref(route.params.aid ? null : false)
 const refreshHosting = async () => {
   if (!form.asset_id) return
   try {
     const resp = await listEnabledBundles()
-    const list = resp?.data?.list || resp?.data || resp
-    hosting.value = Array.isArray(list) && list.some(b => b?.asset_id === form.asset_id)
+    const enabled = resp?.data ?? resp
+    const list = enabled?.list ?? enabled
+    hosting.value = Array.isArray(list) ? list.some(b => b?.asset_id === form.asset_id) : null
   } catch {
-    // 查询失败保持当前态，不打断编辑流程
+    hosting.value = null
   }
 }
 
@@ -528,6 +557,20 @@ const form = reactive({
 });
 
 const genCardId = () => `card_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+let savedForm = ''
+const confirmLeave = async () => {
+  if (saving.value || uploadingCover.value) return false
+  if (!savedForm || savedForm === JSON.stringify(form)) return true
+  try {
+    await ElMessageBox.confirm(editorText('discard'), t('返回'), { type: 'warning' })
+    return true
+  } catch {
+    return false
+  }
+}
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate(confirmLeave)
 
 const addQACard = () => {
   form.qa_cards.push({
@@ -565,36 +608,35 @@ const loadBundle = async () => {
   try {
     const detailResp = await getBundleByAssetID(aid.value);
     const detail = detailResp?.data || detailResp
-    if (detail) {
-      form.title = detail.title || ''
-      form.author = detail.author || ''
-      form.version = detail.version || '1.0.0'
-      form.status = detail.status || 'draft'
-    }
+    if (!detail?.id || detail.asset_id !== aid.value) throw new Error(t('assetBundlePage.notFoundTitle'))
+    form.cover_image = detail.cover_image || ''
+    form.title = detail.title || ''
+    form.author = detail.author || ''
+    form.version = detail.version || '1.0.0'
+    form.status = detail.status || 'draft'
     await refreshHosting()
     const parseResp = await merchantParse(aid.value);
     const parsed = parseResp?.data || parseResp
-    if (parsed) {
-      form.shop_name = parsed.shop_name || ''
-      form.campaign_name = parsed.campaign_name || ''
-      form.discount_pct = parsed.discount_pct || ''
-      form.support_contact = parsed.support_contact || ''
-      form.qa_cards = (parsed.qa_cards || []).map(c => ({ ...c, id: c.id || genCardId() }))
-      if (parsed.card_config) {
-        form.card_config = {
-          intent_type: parsed.card_config.intent_type || 'button_card',
-          product_image: parsed.card_config.product_image || '',
-          buttons: parsed.card_config.buttons || []
-        }
+    if (!Array.isArray(parsed?.qa_cards)) throw new Error(t('加载失败'))
+    form.shop_name = parsed.shop_name || ''
+    form.campaign_name = parsed.campaign_name || ''
+    form.discount_pct = parsed.discount_pct || ''
+    form.support_contact = parsed.support_contact || ''
+    form.qa_cards = parsed.qa_cards.map(c => ({ ...c, id: c.id || genCardId() }))
+    if (parsed.card_config) {
+      form.card_config = {
+        intent_type: parsed.card_config.intent_type || 'button_card',
+        product_image: parsed.card_config.product_image || '',
+        buttons: parsed.card_config.buttons || []
       }
-      if (parsed.enabled_intents && parsed.enabled_intents.length) {
-        form.enabled_intents = parsed.enabled_intents
-      }
-      form.crisis_threshold = String(parsed.crisis_threshold ?? '4');
-      form.tone_level = parsed.tone_level || 'medium'
-      form.censorship_level = parsed.censorship_level || 'default'
     }
+    if (parsed.enabled_intents?.length) form.enabled_intents = parsed.enabled_intents
+    form.crisis_threshold = String(parsed.crisis_threshold ?? '4')
+    form.tone_level = parsed.tone_level || 'medium'
+    form.censorship_level = parsed.censorship_level || 'default'
+    savedForm = JSON.stringify(form)
   } catch (e) {
+    loadFailed.value = true
     ElMessage.error('加载资产包失败: ' + (e?.message || e))
   } finally {
     loading.value = false
@@ -602,19 +644,28 @@ const loadBundle = async () => {
 };
 
 const handleCoverUpload = async ({ file }) => {
+  if (busy.value || loadFailed.value) return
+  uploadingCover.value = true
   try {
     const res = await uploadCover(file)
-    form.cover_image = res.data?.url || res.url || res
+    const url = res?.data?.url || res?.url || res
+    if (!url || typeof url !== 'string') throw new Error(t('上传失败'))
+    form.cover_image = url
     ElMessage.success('封面上传成功（保存后生效）')
-  } catch  { /* 忽略：清理/存储/恢复类 best-effort 操作 */ }
+  } catch {
+    ElMessage.error(t('上传失败'))
+  } finally {
+    uploadingCover.value = false
+  }
 };
 
 const handleSave = async () => {
-  if (!form.asset_id) {
+  if (busy.value || loadFailed.value) return
+  if (!form.asset_id.trim()) {
     ElMessage.warning('请填写资产 ID')
     return
   }
-  if (!form.title) {
+  if (!form.title.trim()) {
     ElMessage.warning('请填写资产包名称')
     return
   }
@@ -643,22 +694,30 @@ const handleSave = async () => {
     }
     const resp = await merchantSave(payload)
     const data = resp?.data || resp
-    if (data && data.id) {
+    if (!data?.id || data.asset_id !== form.asset_id) throw new Error(t('保存失败'))
+    if (form.cover_image && form.cover_image !== data.cover_image) {
       try {
-        await enableBundle(data.id)
-        hosting.value = true
-        ElMessage.success('保存并热启用成功')
-      } catch  {
-        ElMessage.warning('保存成功，但热启用失败，请手动启用')
+        await updateBundle(data.id, { cover_image: form.cover_image })
+      } catch {
+        markChanged()
+        ElMessage.warning(editorText('coverFailed'))
+        return
       }
-      if (!embeddedSave && route.fullPath === saveLocation && !isEdit.value && data.asset_id) {
-        router.replace(`/asset-bundle/merchant/${data.asset_id}`)
-      }
-    } else {
-      ElMessage.success('保存成功')
     }
+    savedForm = JSON.stringify(form)
+    try {
+      await enableBundle(data.id)
+      hosting.value = true
+      ElMessage.success('保存并热启用成功')
+    } catch {
+      ElMessage.warning('保存成功，但热启用失败，请手动启用')
+    }
+    saving.value = false
     markChanged()
     if (embeddedSave) close()
+    else if (route.fullPath === saveLocation && !isEdit.value) {
+      router.replace({ name: 'AssetBundleMerchantEdit', params: { aid: data.asset_id } })
+    }
   } catch (e) {
     ElMessage.error('保存失败: ' + (e?.message || e))
   } finally {
@@ -667,10 +726,12 @@ const handleSave = async () => {
 };
 
 const handleToggleStatus = async (action) => {
+  if (busy.value || loadFailed.value || hosting.value === null) return
   if (!aid.value) {
     ElMessage.warning('请先保存资产包')
     return
   }
+  changingHosting.value = true
   try {
     const detailResp = await getBundleByAssetID(aid.value);
     const detail = detailResp?.data || detailResp
@@ -690,6 +751,8 @@ const handleToggleStatus = async (action) => {
     markChanged()
   } catch (e) {
     ElMessage.error('状态切换失败: ' + (e?.message || e))
+  } finally {
+    changingHosting.value = false
   }
 };
 
@@ -699,6 +762,7 @@ onMounted(() => {
     loadBundle()
   } else {
     addQACard();
+    savedForm = JSON.stringify(form)
   }
 })
 </script>
