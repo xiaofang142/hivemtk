@@ -260,7 +260,7 @@ func (r *ProfileBatchRepository) ClaimBatchDue(ctx context.Context, now time.Tim
 		if err := tx.Select("subject_key, session_key, hub_id").
 			Where("tenant_id = ? AND status IN ? AND batch_id IS NULL AND next_attempt_at <= ?",
 				tenantID, []string{model.CustomerProfileTaskPending, model.CustomerProfileTaskRetry}, now).
-			Order("hub_id ASC").Find(&pendingRows).Error; err != nil {
+			Order("hub_id DESC").Find(&pendingRows).Error; err != nil {
 			return err
 		}
 		candidateKeys := make([]string, 0, len(pendingRows))
