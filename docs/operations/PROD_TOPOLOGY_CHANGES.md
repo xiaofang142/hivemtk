@@ -4,6 +4,21 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · 全工作区五会话合并与质量功能上线（链 A + 线上回归）
+
+### 发布与回滚点
+
+- 北京时间 17:33:03，API 从 `18273f504` 更新到 `82a762256`（48 个 user-server 提交，包含五会话分支 `fix/three-journeys-ship`、T1–T3/T5 质量功能、`fix/crm-customer-trust`、`fix/wecomcs-message-bus`、`fix/ui-contract-audit` 及合并修复）。二进制 sha256 `79b0ae07457f6ffd8d4ac7761732be3a583f9b0e99eb6d1bbbae31741a1addc6`，镜像 `sha256:2c4d860d1880621f0c523c54d7d1009812f2d5eeeba1df2e091eeebc83484e67`，容器启动于 `2026-12-15T09:32:48.371079383Z`；回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-173126`；`message_hub` 结构指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 首次发布后线上回归发现三处集成缺口：`v3.142.0`/`v3.143.0`/`v3.145.0` 迁移未注册到 `RegisterMigrations`，`profile_tag_suggestions` 等表未创建导致标签建议接口 500；模型诊断路由未挂载导致 `/api/agent-quality/accounts/:account_id/model-status` 404；未开启群聊客服的渠道账号查询群授权时返回 500。修复提交 `df006c410` 后于 17:41:20 二次发布，API 更新到 `df006c410`；二进制 sha256 `691bbc2a2fc7e608a7039b75bb9afc95a60c97f2732774f6f0a8d9e404688611`，镜像 `sha256:7def8d12df44059c51f67d928ee7046455405c36592771c09fd216e38edbaad8`，容器启动于 `2026-12-15T09:41:05.084937338Z`；回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-174009`；schema 身份仍为 `f587c2ee…`。
+- 两次发布均通过 `go vet`、交叉编译、双端 sha256 校验、容器内与公网 `/api/health`（HTTP 200、`code=0`、`status=ok`）、默认口令探针 GREEN 及部署 state JSON 校验；`make test-go` 因本机未设置 `POSTGRES_TEST_PASSWORD` 仅在 DB 环境门禁失败，按脚本说明记录为未验，未宣称全包通过。提交前在临时 PostgreSQL 上定向运行画像与回复相关 repository/service 用例全部通过；`npm run test -- tests/unit/profile_tag_suggestions.test.js tests/unit/customer360_profile_tags.test.js tests/unit/reply_group_grants.test.js` 28/28 通过；`go build ./...` 通过。
+
+### 线上回归
+
+- 17:41 后生产迁移记录出现 `v3.142.0`、`v3.143.0`、`v3.145.0`，`user_db` 中新建 `lead_demand_evidence`、`lead_notice_events`、`profile_tag_evidence`、`profile_tag_suggestions`、`profile_tag_vocabulary`、`model_dispatch_outcomes`、`model_dispatch_attempts`，与既有 `agent_quality_*`、`reply_*` 共 11 张表齐备；启动日志 `[migration] 同步迁移完成`，最近 8 分钟无 500/缺表错误。
+- 复用 ego lite 已登录线上 admin 会话（TaskSpace `hivemtk-online`）：打开 `/leads/mining-agents` 显示线索发现智能体列表（ID 63）；打开 `/customer360/profile-agents` 显示画像智能体列表（ID 67），点击“编辑”打开编辑对话框（233 字文本含“模型”）后点击“关闭此对话框”关闭成功。
+- 认证页内只读接口回归：`GET /api/agent-quality/accounts/4/model-status?module=profile&agent_id=67` HTTP 200（返回 `registered=0/denominator=0/rate_pct=null` 及加载版本）；`GET /api/agent-quality/accounts/4/tag-suggestions?limit=5` HTTP 200（`list=[]`、`total=0`）；`GET /api/channel-accounts/10/reply-group-grants` HTTP 200（`list=[]`）；`GET /api/channel-accounts/4/reply-group-grants` HTTP 400（群聊客服未开启，不再 500）；`GET /api/manage/customer-profile-agents` 与 `GET /api/message-journey?range=24h` 均 HTTP 200。匿名访问受保护接口仍为 401，公网 `/api/health` 为 200。
+- 本轮仅核验部署健康、迁移、登录页面与上述关键只读接口，未执行真实客户消息发送、重放或线上业务数据改写。
+
 ## 2026-12-15 · 客户画像按空闲名额恢复积压（链 A）
 
 ### 发布与回滚点
