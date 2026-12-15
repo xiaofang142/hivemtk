@@ -15,6 +15,8 @@ import (
 var (
 	ErrProfileTagSuggestionForbidden = errors.New("无权管理此账号的画像标签建议")
 	ErrProfileTagSuggestionInvalid   = errors.New("画像标签建议操作无效")
+	ErrProfileTagSuggestionConflict  = repository.ErrProfileTagSuggestionConflict
+	ErrProfileTagSuggestionNotFound  = repository.ErrProfileTagSuggestionNotFound
 )
 
 type ProfileTagSuggestionService struct {

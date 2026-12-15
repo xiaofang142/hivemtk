@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"hivemtk-user/internal/pkg/utils/response"
-	"hivemtk-user/internal/repository"
 	"hivemtk-user/internal/service"
 )
 
@@ -93,9 +92,9 @@ func writeProfileTagSuggestionError(ctx *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrProfileTagSuggestionForbidden):
 		response.Error(ctx, http.StatusForbidden, response.ErrPermissionDenied)
-	case errors.Is(err, repository.ErrProfileTagSuggestionNotFound):
+	case errors.Is(err, service.ErrProfileTagSuggestionNotFound):
 		response.Error(ctx, http.StatusNotFound, response.ErrResourceNotFound)
-	case errors.Is(err, repository.ErrProfileTagSuggestionConflict):
+	case errors.Is(err, service.ErrProfileTagSuggestionConflict):
 		response.Error(ctx, http.StatusConflict, response.ErrBusinessError)
 	case errors.Is(err, service.ErrProfileTagSuggestionInvalid):
 		response.Error(ctx, http.StatusBadRequest, response.ErrInvalidParams)
