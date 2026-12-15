@@ -824,6 +824,7 @@ func Setup(r *gin.Engine, gormDB *gorm.DB) {
 		// T047 US3 「线索发现智能体」独立注册（列表/新增/改/删，仅映射 + 构造注入）。
 		setupLeadMiningAgentRoutes(auth, gormDB)
 		setupCustomerProfileAgentRoutes(auth, gormDB)
+		setupAgentModelStatusRoutes(auth, gormDB)
 
 		setupReachDeferredRoutes(auth, gormDB)
 

@@ -429,4 +429,7 @@ func RegisterMigrations(registry *migration.MigrationRegistry, db *gorm.DB) {
 	register(NewCustomerProfileTasksMigration(db))
 	register(NewAgentQualityPolicyMigration(db))
 	register(NewReplyAuthorizationMigration(db))
+	register(NewLeadQualificationMigration(db))
+	register(NewProfileEvidenceMigration(db))
+	register(NewModelDispatchOutcomesMigration(db))
 }

@@ -37,6 +37,10 @@ func (c *ReplyGroupGrantController) List(ctx *gin.Context) {
 	}
 	grants, err := c.svc.ListGroupGrants(ctx.Request.Context(), accountID)
 	if err != nil {
+		if errors.Is(err, service.ErrReplyGrantInvalid) {
+			response.Error(ctx, http.StatusBadRequest, "渠道账号未开启群聊客服授权")
+			return
+		}
 		response.ErrorFromDB(ctx, err, "查询客服群授权失败")
 		return
 	}
@@ -81,6 +85,10 @@ func (c *ReplyGroupGrantController) Revoke(ctx *gin.Context) {
 	if err := c.svc.RevokeGroupGrant(ctx.Request.Context(), accountID, uint(grantID)); err != nil {
 		if errors.Is(err, service.ErrReplyGrantNotFound) {
 			response.Error(ctx, http.StatusNotFound, "客服群授权不存在")
+			return
+		}
+		if errors.Is(err, service.ErrReplyGrantInvalid) {
+			response.Error(ctx, http.StatusBadRequest, "渠道账号未开启群聊客服授权")
 			return
 		}
 		response.ErrorFromDB(ctx, err, "撤销客服群授权失败")
