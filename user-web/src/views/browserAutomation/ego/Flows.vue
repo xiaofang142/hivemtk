@@ -23,6 +23,7 @@
     <el-table
       v-loading="loading"
       :data="list"
+      :empty-text="failed ? '流程加载失败，请刷新重试' : undefined"
       border
       @row-click="openEditor"
     >
@@ -120,7 +121,15 @@
       </el-table-column>
     </el-table>
 
-    <!-- 编辑器 -->
+    <el-pagination
+      v-if="total > pageSize"
+      layout="prev, pager, next"
+      :total="total"
+      :page-size="pageSize"
+      :current-page="page"
+      @current-change="changePage"
+    />
+
     <el-dialog
       v-model="editorVisible"
       :title="form.id ? `编辑流程 #${form.id}` : '新建流程'"
@@ -245,7 +254,6 @@
       </template>
     </el-dialog>
 
-    <!-- 试跑 -->
     <el-dialog
       v-model="dryRunVisible"
       title="试跑（下发到你的 ego-runner）"
@@ -323,10 +331,10 @@ import {
   submitEgoFlow
 } from '@/api/egolite'
 import ParamsForm from './ParamsForm.vue'
+import { useRecordPage } from './useRecordPage'
 
-const loading = ref(false)
+const { rows: list, loading, failed, page, pageSize, total, load, changePage } = useRecordPage(listEgoFlows)
 const saving = ref(false)
-const list = ref([])
 const editorVisible = ref(false)
 const scanReport = ref(null)
 const dryRunVisible = ref(false)
@@ -344,7 +352,6 @@ const emptyForm = () => ({
 const form = ref(emptyForm())
 const dryRunForm = ref({ flowId: 0, paramsText: '', params: {}, paramsSchema: null, spaceName: '', timeoutSec: 600 })
 
-// 流程登记了 params_schema ⇒ 表单模式（与资产运行同口径）；否则保持 JSON 文本域
 const dryRunHasSchema = computed(() => {
   const s = dryRunForm.value.paramsSchema
   if (!s) return false
@@ -378,8 +385,6 @@ const domainsText = (domains) => {
   }
 }
 
-// 回填编辑器用：空 → ''（不能用 domainsText + replace('-','') 凑，
-// 域名里本来就有 '-'，会被顺手吃掉一个字符）
 const joinList = (v) => {
   if (!v) return ''
   if (Array.isArray(v)) return v.join(', ')
@@ -388,16 +393,6 @@ const joinList = (v) => {
     return Array.isArray(arr) ? arr.join(', ') : ''
   } catch {
     return ''
-  }
-}
-
-const load = async () => {
-  loading.value = true
-  try {
-    const data = await listEgoFlows({ page: 1, page_size: 100 })
-    list.value = data?.list || []
-  } finally {
-    loading.value = false
   }
 }
 
@@ -415,9 +410,11 @@ const openEditor = (row) => {
       cronText: '',
       script: row.script || ''
     }
-    // 已挂载的定时触发器回填（specs/016：404=未挂载，静默留空）
+    const draft = form.value
     getEgoFlowCron(row.id)
-      .then((tr) => { form.value.cronText = tr?.cron_expr || '' })
+      .then((trigger) => {
+        if (draft === form.value && !draft.cronText) draft.cronText = trigger?.cron_expr || ''
+      })
       .catch(() => {})
   }
   editorVisible.value = true
@@ -433,7 +430,6 @@ const parseJsonOrUndefined = (text) => {
 }
 
 const onSave = async () => {
-  // 后端 SaveRequest 只有服务层校验（返回「flow 名称必填」），空名提交会白打一次 400
   if (!String(form.value.name || '').trim()) {
     ElMessage.warning('请输入流程名称')
     return
@@ -451,7 +447,6 @@ const onSave = async () => {
     const data = await saveEgoFlow(form.value.id, payload)
     scanReport.value = data?.scan_report || null
     form.value.id = data?.flow?.id || form.value.id
-    // 定时触发器随保存同步（specs/016 S10）：填了表达式挂载/更新，清空则摘除
     const cronExpr = String(form.value.cronText || '').trim()
     try {
       if (cronExpr) {
@@ -465,7 +460,6 @@ const onSave = async () => {
     ElMessage.success(data?.scan_report?.passed ? '已保存，扫描通过' : '已保存，但扫描有 block 命中')
     await load()
   } catch (e) {
-    // 拦截器已经弹过后端文案，这里再补一条就是同一个失败的第二次记账
     if (!isUserReportedError(e)) ElMessage.error(e?.message || '保存失败')
   } finally {
     saving.value = false

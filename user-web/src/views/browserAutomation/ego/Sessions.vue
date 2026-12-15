@@ -11,7 +11,7 @@
         </el-button>
         <el-button
           type="primary"
-          @click="createVisible = true"
+          @click="openCreate"
         >
           新建会话
         </el-button>
@@ -29,6 +29,7 @@
     <el-table
       v-loading="loading"
       :data="sessions"
+      :empty-text="failed ? '会话加载失败，请刷新重试' : undefined"
       border
     >
       <el-table-column
@@ -112,10 +113,9 @@
       :total="total"
       :page-size="pageSize"
       :current-page="page"
-      @current-change="(p) => { page = p; load() }"
+      @current-change="changePage"
     />
 
-    <!-- 新建 -->
     <el-dialog
       v-model="createVisible"
       title="新建通用会话"
@@ -180,7 +180,6 @@
       </template>
     </el-dialog>
 
-    <!-- 详情 -->
     <el-drawer
       v-model="detailVisible"
       title="会话详情"
@@ -285,6 +284,7 @@
 
         <el-table
           :data="rounds"
+          :empty-text="detailFailed ? '详情加载失败，请刷新重试' : undefined"
           border
           size="small"
         >
@@ -384,37 +384,31 @@ import {
   runEgoSessionRound, confirmEgoSession, abortEgoSession, finishEgoSession, getEgoSession,
   exportEgoSessionAudit, saveEgoSessionAsFlow
 } from '@/api/egolite'
+import { useRecordPage } from './useRecordPage'
 
-const loading = ref(false)
+const { rows: sessions, page, pageSize, total, loading, failed, load, changePage } = useRecordPage(listEgoSessions, 20)
 const creating = ref(false)
 const acting = ref(false)
-const sessions = ref([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = 20
 
 const createVisible = ref(false)
 const detailVisible = ref(false)
+const detailFailed = ref(false)
+let detailRequest = 0
 const current = ref(null)
 const rounds = ref([])
 const opsText = ref('[{"op":"goto","url":"https://example.com"}]')
 
-const form = ref({ goal: '', domains: '', engine: 'auto', write_confirm: 'require', max_rounds: 30 })
+const emptyDraft = () => ({ goal: '', domains: '', engine: 'auto', write_confirm: 'require', max_rounds: 30 })
+const form = ref(emptyDraft())
 
 const stateType = (s) => ({
   created: 'info', active: 'primary', waiting_confirm: 'warning',
   handed_off: 'warning', finished: 'success', failed: 'danger', stopped: 'info', timeout: 'danger'
 }[s] || 'info')
 
-async function load() {
-  loading.value = true
-  try {
-    const res = await listEgoSessions({ page: page.value, page_size: pageSize })
-    sessions.value = res?.list || res?.data?.list || []
-    total.value = res?.total || res?.data?.total || 0
-  } finally {
-    loading.value = false
-  }
+function openCreate() {
+  form.value = emptyDraft()
+  createVisible.value = true
 }
 
 async function create() {
@@ -438,11 +432,11 @@ async function create() {
 
 async function openDetail(row) {
   current.value = row
+  rounds.value = []
   detailVisible.value = true
   await reloadDetail()
 }
 
-// 会话沉淀为流程（T23）：把已成功轮次编译成一条 flow（后端走「保存即扫描」同一道门）。
 async function saveAsFlow() {
   if (!current.value) return
   try {
@@ -458,7 +452,6 @@ async function saveAsFlow() {
   }
 }
 
-// 审计导出（T22）：会话→轮次→事件→产物 一条链。JSON 直接下载；CSV 后端给 blob。
 async function exportAudit(row, format) {
   try {
     const res = await exportEgoSessionAudit(row.id, format)
@@ -482,13 +475,23 @@ async function exportAudit(row, format) {
 }
 
 async function reloadDetail() {
-  if (!current.value) return
-  const [sess, list] = await Promise.all([
-    getEgoSession(current.value.id),
-    listEgoSessionRounds(current.value.id, { limit: 50 })
-  ])
-  current.value = sess?.data || sess
-  rounds.value = list?.list || list?.data?.list || []
+  if (!current.value || !detailVisible.value) return
+  const request = ++detailRequest
+  const sessionId = current.value.id
+  detailFailed.value = false
+  try {
+    const [session, history] = await Promise.all([
+      getEgoSession(sessionId),
+      listEgoSessionRounds(sessionId, { limit: 50 })
+    ])
+    if (request !== detailRequest || !detailVisible.value) return
+    current.value = session?.data || session
+    rounds.value = history?.list || history?.data?.list || []
+  } catch {
+    if (request !== detailRequest || !detailVisible.value) return
+    rounds.value = []
+    detailFailed.value = true
+  }
 }
 
 async function act() {
