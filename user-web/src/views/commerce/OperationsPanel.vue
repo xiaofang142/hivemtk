@@ -28,7 +28,6 @@
           <el-select
             v-model="target.profile"
             :placeholder="t('commerce.chooseProfile')"
-            @change="selectProfile"
           >
             <el-option
               v-for="profile in profiles"
@@ -49,6 +48,7 @@
           <el-input-number
             v-model="target.order_id"
             :min="1"
+            :max="4294967295"
             :precision="0"
           />
         </el-form-item>
@@ -195,6 +195,11 @@
           show-overflow-tooltip
         />
         <el-table-column
+          prop="order_id"
+          :label="t('commerce.order')"
+          min-width="140"
+        />
+        <el-table-column
           prop="action"
           :label="t('commerce.action')"
           min-width="160"
@@ -248,6 +253,9 @@
           :column="2"
           border
         >
+          <el-descriptions-item :label="t('commerce.order')">
+            {{ selected.order_id ?? '—' }}
+          </el-descriptions-item>
           <el-descriptions-item
             v-for="field in detailFields"
             :key="field"
@@ -337,7 +345,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import * as api from '@/api/commerce'
@@ -350,7 +358,7 @@ const total = ref(0)
 const loading = ref(false)
 const acting = ref('')
 const error = ref('')
-const target = reactive({ profile: '', shop_id: '', order_id: 1 })
+const target = reactive({ profile: '', shop_id: '', order_id: undefined })
 const draft = reactive({ action: '', intent_id: '', revision: 1, expected_version: '' })
 const parameters = reactive({ acknowledgements: [] })
 const evidence = reactive({ reference: '', native_state: '', funds_state: '', outcome: 'processing' })
@@ -361,7 +369,7 @@ const parameterFields = computed(() => {
   const required = selectedAction.value?.required_fields || []
   return fields.filter((field) => required.includes(field) || field === 'reason' || ((draft.action.includes('address')) && ['recipient', 'phone', 'address', 'province', 'city', 'district'].includes(field)) || ((draft.action.includes('refund')) && ['amount_minor', 'currency', 'payment_path', 'case_ref', 'line_id', 'quantity'].includes(field)))
 })
-const canCreate = computed(() => target.profile && target.shop_id && target.order_id && draft.action && draft.intent_id && draft.expected_version)
+const canCreate = computed(() => !acting.value && selectedAction.value && target.shop_id && target.order_id && draft.revision && draft.intent_id && draft.expected_version)
 const detailFields = ['id', 'state', 'native_state', 'mode', 'write_owner', 'approver_id', 'owner_id', 'evidence_level', 'evidence_ref', 'external_ref', 'funds_state', 'manual_state', 'amount_minor', 'currency', 'actual_attempts', 'unknown_since', 'due_at', 'expires_at', 'failure_reason', 'result_summary', 'live_status', 'version', 'preflight_hash']
 const availableTransitions = computed(() => {
   if (!selected.value) return []
@@ -375,29 +383,68 @@ const availableTransitions = computed(() => {
   return result
 })
 
-function selectProfile() {
-  draft.action = ''
-  selected.value = null
-  operations.value = []
+let listVersion = 0
+let targetVersion = 0
+let draftVersion = 0
+
+function resetParameters() {
+  draftVersion++
+  draft.intent_id = ''
+  draft.revision = 1
   Object.keys(parameters).forEach((key) => delete parameters[key])
   parameters.acknowledgements = []
 }
 
-function selectOperation(row) { selected.value = row || null }
+function clearLedger() {
+  selected.value = null
+  operations.value = []
+  total.value = 0
+}
+
+watch(() => target.profile, () => { target.shop_id = '' })
+watch(() => target.shop_id, () => { target.order_id = undefined })
+watch(target, () => {
+  targetVersion++
+  listVersion++
+  loading.value = false
+  error.value = ''
+  clearLedger()
+  draft.action = ''
+  draft.expected_version = ''
+  resetParameters()
+})
+watch(() => draft.action, resetParameters)
+watch(() => selected.value?.id, () => {
+  Object.assign(evidence, { reference: '', native_state: '', funds_state: '', outcome: 'processing' })
+})
+
+function selectOperation(row) {
+  if (!row || operations.value.includes(row)) selected.value = row || null
+}
 
 async function loadOperations() {
+  if (!target.profile || !target.shop_id) return
+  const version = ++listVersion
   loading.value = true
   error.value = ''
   try {
-    const data = await api.listCommerceOperations({ profile: target.profile, shop_id: target.shop_id, order_id: target.order_id })
-    operations.value = Array.isArray(data?.list) ? data.list : []
-    total.value = data?.total ?? operations.value.length
+    const ledger = await api.listCommerceOperations({ profile: target.profile, shop_id: target.shop_id })
+    if (version !== listVersion) return
+    operations.value = Array.isArray(ledger?.list) ? ledger.list : []
+    total.value = ledger?.total ?? operations.value.length
     if (selected.value) selected.value = operations.value.find((item) => item.id === selected.value.id) || null
-  } catch { error.value = t('commerce.loadError') } finally { loading.value = false }
+  } catch {
+    if (version !== listVersion) return
+    clearLedger()
+    error.value = t('commerce.loadError')
+  } finally {
+    if (version === listVersion) loading.value = false
+  }
 }
 
 async function create() {
   if (!canCreate.value) return
+  const version = draftVersion
   acting.value = 'create'
   error.value = ''
   try {
@@ -411,28 +458,44 @@ async function create() {
     }
     values.acknowledgements = [...parameters.acknowledgements]
     const created = await api.createCommerceOperation({ ...target, ...draft, parameters: values })
+    if (version !== draftVersion) return
     await loadOperations()
-    selected.value = created || null
+    if (version !== draftVersion) return
+    selected.value = operations.value.find(row => row.id === created?.id) || null
     for (const field of ['recipient', 'phone', 'address']) parameters[field] = ''
-  } catch { error.value = t('commerce.createError') } finally { acting.value = '' }
+  } catch {
+    if (version === draftVersion) error.value = t('commerce.createError')
+  } finally { acting.value = '' }
 }
 
 async function transition(action) {
-  if (!selected.value) return
+  const operation = selected.value
+  if (!operation || acting.value) return
   if (['approve', 'submit', 'cancel'].includes(action)) {
     try { await ElMessageBox.confirm(t('commerce.confirmTransition'), t('commerce.transitions.' + action), { type: 'warning' }) } catch { return }
+    if (selected.value !== operation || acting.value) return
   }
   const actions = { preflight: api.preflightCommerceOperation, approve: api.approveCommerceOperation, submit: api.submitCommerceOperation, observe: api.observeCommerceOperation, cancel: api.cancelCommerceOperation, claim: api.claimCommerceOperation }
-  acting.value = action
-  error.value = ''
-  try { selected.value = await actions[action](selected.value.id, { expected_version: selected.value.version, preflight_hash: selected.value.preflight_hash }); await loadOperations() } catch { error.value = t('commerce.actionError') } finally { acting.value = '' }
+  await updateOperation(action, operation, { expected_version: operation.version, preflight_hash: operation.preflight_hash }, actions[action])
 }
 
 async function saveEvidence() {
-  if (!selected.value || !evidence.reference) return
-  acting.value = 'evidence'
+  if (!selected.value || !evidence.reference || acting.value) return
+  await updateOperation('evidence', selected.value, { ...evidence, expected_version: selected.value.version }, api.appendCommerceEvidence)
+}
+
+async function updateOperation(action, operation, payload, submit) {
+  const version = targetVersion
+  acting.value = action
   error.value = ''
-  try { selected.value = await api.appendCommerceEvidence(selected.value.id, { ...evidence, expected_version: selected.value.version }); evidence.reference = ''; await loadOperations() } catch { error.value = t('commerce.actionError') } finally { acting.value = '' }
+  try {
+    await submit(operation.id, payload)
+    if (version !== targetVersion) return
+    if (action === 'evidence' && selected.value === operation && payload.reference === evidence.reference) evidence.reference = ''
+    await loadOperations()
+  } catch {
+    if (version === targetVersion) error.value = t('commerce.actionError')
+  } finally { acting.value = '' }
 }
 
 onMounted(async () => {

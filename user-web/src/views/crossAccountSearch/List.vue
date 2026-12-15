@@ -48,6 +48,7 @@
       </el-form>
 
       <el-alert
+        v-if="scope"
         :title="scopeTitle"
         type="info"
         show-icon
@@ -149,8 +150,9 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const errorMsg = ref('')
-const scope = ref({ all_accounts: false, restricted: false, authorized_account_count: 0 })
+const scope = ref(null)
 const filters = reactive({ keyword: '', industry: '' })
+let searchVersion = 0
 
 const scopeTitle = computed(() => {
   if (scope.value?.all_accounts) {
@@ -164,8 +166,10 @@ const scopeTitle = computed(() => {
 })
 
 async function search() {
+  const version = ++searchVersion
   loading.value = true
   errorMsg.value = ''
+  scope.value = null
   try {
     const res = await crossAccountSearchApi.searchCustomers({
       keyword: filters.keyword.trim() || undefined,
@@ -173,6 +177,7 @@ async function search() {
       page: page.value,
       page_size: pageSize.value,
     })
+    if (version !== searchVersion) return
     rows.value = Array.isArray(res?.list) ? res.list : []
     total.value = Number(res?.total || 0)
     if (res?.scope && typeof res.scope === 'object') {
@@ -183,11 +188,12 @@ async function search() {
       }
     }
   } catch (e) {
+    if (version !== searchVersion) return
     rows.value = []
     total.value = 0
     errorMsg.value = e?.message || '检索失败，请稍后重试'
   } finally {
-    loading.value = false
+    if (version === searchVersion) loading.value = false
   }
 }
 

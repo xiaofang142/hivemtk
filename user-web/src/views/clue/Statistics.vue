@@ -20,7 +20,6 @@
             end-placeholder="结束"
             value-format="YYYY-MM-DD"
             style="width: 280px"
-            @change="fetchAll"
           />
           <el-button @click="fetchAll">
             <el-icon><Refresh /></el-icon>刷新
@@ -116,6 +115,7 @@
         </el-card>
       </el-col>
       <el-col
+        v-if="!hasRange"
         :xs="12"
         :sm="6"
       >
@@ -136,7 +136,7 @@
               本月新增
             </div>
             <div class="stat-value">
-              {{ summary.thisMonth || 0 }}
+              {{ summary.thisMonth ?? '—' }}
             </div>
           </div>
         </el-card>
@@ -172,6 +172,7 @@
     
     <el-row :gutter="16">
       <el-col
+        v-show="!hasRange"
         :xs="24"
         :lg="14"
       >
@@ -187,10 +188,10 @@
                 size="small"
                 @change="renderTrend"
               >
-                <el-radio-button label="line">
+                <el-radio-button value="line">
                   折线
                 </el-radio-button>
-                <el-radio-button label="bar">
+                <el-radio-button value="bar">
                   柱状
                 </el-radio-button>
               </el-radio-group>
@@ -204,7 +205,7 @@
       </el-col>
       <el-col
         :xs="24"
-        :lg="10"
+        :lg="hasRange ? 24 : 10"
       >
         <el-card
           class="chart-card"
@@ -318,6 +319,7 @@
           </template>
         </el-table-column>
         <el-table-column
+          v-if="!hasRange"
           prop="today"
           label="今日新增"
           min-width="100"
@@ -329,8 +331,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, nextTick, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import i18n from '@/i18n'
 import { Refresh, DataLine, CircleCheck, Warning, Plus } from '@element-plus/icons-vue'
 import { safeInit } from '@/utils/echarts'
 import { clueApi } from '@/api/clue'
@@ -338,11 +341,12 @@ import { getLeadMiningClueStats } from '@/api/leadMining'
 import { getClueTypeLabel } from '@/constants/cardPlatform';
 
 const dateRange = ref([])
+const hasRange = computed(() => dateRange.value?.length === 2 && dateRange.value.every(Boolean))
+let statisticsVersion = 0
 const loading = ref(false)
 const summary = ref({ total: 0, verified: 0, unverified: 0, verifyRate: 0, thisMonth: 0 })
 const typeStats = ref([])
 const roleStats = ref([])
-const roleTotal = ref(0)
 const roleMeta = [
   { key: 'demand', label: '需求方', color: '#EF4444' },
   { key: 'supply', label: '供货方', color: '#10B981' },
@@ -366,32 +370,22 @@ const charts = new Map()
 
 const getClueType = (t) => getClueTypeLabel(t)
 
-/**
- * 分页拉全量线索行（列表接口单页上限由后端分页决定，固定 limit=1000 会在
- * 数据量超过一页时静默截断，统计随之偏小）。每页 500，最多 20 页；达到上限
- * 时保留已取数据并在控制台留痕，至少不会把「截断」伪装成完整统计。
- */
-const fetchClueRows = async (filters) => {
+const fetchClueRows = async (filters, version) => {
   const pageSize = 500
   const maxPages = 20
   const rows = []
   for (let page = 1; page <= maxPages; page += 1) {
     const res = await clueApi.list(page, pageSize, filters)
+    if (version !== statisticsVersion) return null
     const list = Array.isArray(res?.list) ? res.list : []
     rows.push(...list)
     const total = Number(res?.total || 0)
-    if (list.length < pageSize) return rows
     if (total > 0 && rows.length >= total) return rows
+    if (list.length < pageSize) return total > rows.length ? null : rows
   }
-  console.warn('[clue/statistics] 线索行数超过 10000，统计基于前 10000 行')
-  return rows
+  return null
 }
 
-/**
- * 选了日期区间时，走服务端区间统计接口（/api/clues/statistics/range）。
- * 服务端按 create_time 全量聚合角色/状态/渠道/单群聊六维，不再拉列表在前端
- * 自行聚合——旧实现每页 500、最多 20 页，超过 10000 行会静默截断，统计偏小。
- */
 const fetchRangeStats = async ([startDay, endDay]) => {
   const start = Math.floor(new Date(`${startDay}T00:00:00`).getTime() / 1000)
   const end = Math.floor(new Date(`${endDay}T23:59:59`).getTime() / 1000)
@@ -404,35 +398,38 @@ const fetchRangeStats = async ([startDay, endDay]) => {
   }
 }
 
-/**
- * 「本月新增」等按天统计需要真实数据：拉最近 30 天的线索（list 接口，
- * start=30 天前 0 点），按 create_time 落在哪一天聚合。
- * 返回 { daily: Map<'MM-DD', count>, monthCount }。
- */
-const fetchDailyCounts = async () => {
+const fetchDailyCounts = async (version) => {
   const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  const days30Start = new Date(monthStart.getTime() - 29 * 86400000) // 保证趋势窗口完整覆盖本月
-  const start = Math.floor(new Date(days30Start.getFullYear(), days30Start.getMonth(), days30Start.getDate()).getTime() / 1000)
-  const rows = await fetchClueRows({ start })
+  const trendStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)
+  const start = Math.floor(Math.min(monthStart.getTime(), trendStart.getTime()) / 1000)
+  const rows = await fetchClueRows({ start, end: Math.floor(now.getTime() / 1000) }, version)
+  if (!rows) return null
   const daily = new Map()
+  const todayByType = new Map()
   let monthCount = 0
   for (const row of rows) {
     const d = new Date(Number(row.create_time) * 1000)
     const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     daily.set(key, (daily.get(key) || 0) + 1)
     if (d >= monthStart) monthCount += 1
+    if (d >= today) {
+      const type = String(row.type)
+      todayByType.set(type, (todayByType.get(type) || 0) + 1)
+    }
   }
-  return { daily, monthCount }
+  return { daily, monthCount, todayByType }
 }
 
 const fetchAll = async () => {
+  const version = ++statisticsVersion
   loading.value = true
   try {
-    const hasRange = Array.isArray(dateRange.value) && dateRange.value.length === 2 && dateRange.value[0] && dateRange.value[1]
     let statsList
     let lm
-    if (hasRange) {
+    let counts
+    if (hasRange.value) {
       const ranged = await fetchRangeStats(dateRange.value)
       statsList = ranged.typeStats
       lm = ranged.lmStats
@@ -443,25 +440,18 @@ const fetchAll = async () => {
       ])
       statsList = Array.isArray(statsRes) ? statsRes : (statsRes?.list || [])
       lm = lmStatsRes?.data?.data ?? lmStatsRes?.data ?? lmStatsRes
+      if (version !== statisticsVersion) return
+      counts = await fetchDailyCounts(version).catch(() => null)
     }
+    if (version !== statisticsVersion) return
+    if (!hasRange.value && (!counts || !lm)) ElMessage.warning(i18n.global.t('获取统计数据失败'))
     typeStats.value = statsList.map((it) => ({
       type: it.type,
-      total: it.total || 0,
-      verify_total: it.verify_total || 0,
-      today: it.today || 0
+      total: Number(it.total || 0),
+      verify_total: Number(it.verify_total || 0),
+      today: counts ? counts.todayByType.get(String(it.type)) || 0 : '—'
     }))
     roleStats.value = Array.isArray(lm?.by_lead_role) ? lm.by_lead_role : []
-    roleTotal.value = Number(lm?.total || 0)
-
-    // 「本月新增」「每日趋势」「来源分布」都需要按天的真实数据；
-    // 无日期区间时才拉（有区间时趋势/本月口径与区间无关，保持空态语义更诚实）。
-    let daily = new Map()
-    let monthCount = 0
-    if (!hasRange) {
-      const d = await fetchDailyCounts()
-      daily = d.daily
-      monthCount = d.monthCount
-    }
 
     const total = typeStats.value.reduce((s, x) => s + (x.total || 0), 0);
     const verified = typeStats.value.reduce((s, x) => s + (x.verify_total || 0), 0)
@@ -470,43 +460,39 @@ const fetchAll = async () => {
       verified,
       unverified: total - verified,
       verifyRate: total ? Math.round((verified * 1000) / total) / 10 : 0,
-      thisMonth: monthCount
+      thisMonth: counts?.monthCount
     }
 
-    // 来源分布：线索类型本身就是渠道型枚举（CLUE_TYPE），直接按类型真实聚合，
-    // 不再用固定渠道列表 + Math.sin 编造（旧实现是假数据，已删）。
-    sourceStats.value = typeStats.value.map((x) => ({
-      name: getClueType(x.type),
-      value: x.total || 0
-    }))
-
-    // 每日新增趋势：按 create_time 落天的真实计数，一天一格，无数据的日子就是 0，
-    // 不再用 sin/random 编造曲线（旧实现是假数据，已删）。
-    trendData.value = buildTrend(daily);
+    sourceStats.value = Array.isArray(lm?.by_channel) ? lm.by_channel.map(channel => ({
+      name: channel.source_channel || '—',
+      value: Number(channel.total || 0)
+    })) : []
+    trendData.value = counts ? buildTrend(counts.daily) : {}
 
     await nextTick()
     renderAll()
   } catch {
+    if (version !== statisticsVersion) return
     ElMessage.warning('后端统计接口暂不可用，已使用空数据展示')
-    summary.value = { total: 0, verified: 0, unverified: 0, verifyRate: 0, thisMonth: 0 }
+    summary.value = { total: 0, verified: 0, unverified: 0, verifyRate: 0 }
     typeStats.value = []
+    roleStats.value = []
     sourceStats.value = []
     trendData.value = []
     await nextTick()
     renderAll()
   } finally {
-    loading.value = false
+    if (version === statisticsVersion) loading.value = false
   }
 }
 
 const buildTrend = (daily) => {
-  // 30 天窗口，与图例「每日新增趋势（近 30 天）」一致；daily 是 Map<'MM-DD', count>。
   const days = 30
   const today = new Date()
   const labels = []
   const values = []
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 86400000)
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i)
     const m = String(d.getMonth() + 1).padStart(2, '0')
     const day = String(d.getDate()).padStart(2, '0')
     labels.push(`${m}-${day}`)
@@ -522,11 +508,6 @@ const renderAll = () => {
   renderVerify()
 }
 
-// 注意：这张页有 4 个图，必须按「DOM 元素」分别保存实例。
-// 旧实现用 `const charts = {}` 以元素为 key，JS 对象会把元素强转成字符串
-// "[object HTMLDivElement]"，4 个图共用一个 key —— 第一个图初始化后，后 3 个
-// initChart 直接拿到同一个实例，setOption 互相覆盖，结果页面上只有第一张图
-// 有画布、且显示的是最后一张图（验证状态分布）的饼图。改用 Map 按元素保存。
 const initChart = (refEl) => {
   if (!refEl) return null
   const existing = charts.get(refEl)
@@ -537,6 +518,7 @@ const initChart = (refEl) => {
 }
 
 const renderTrend = () => {
+  if (hasRange.value) return
   const el = trendRef.value
   if (!el) return
   const c = initChart(el)
@@ -626,11 +608,13 @@ const onResize = () => {
   charts.forEach((c) => c && c.resize && c.resize())
 }
 
+watch(dateRange, fetchAll)
 onMounted(() => {
   fetchAll()
   window.addEventListener('resize', onResize)
 })
 onBeforeUnmount(() => {
+  statisticsVersion++
   window.removeEventListener('resize', onResize)
   charts.forEach((c) => c && c.dispose && c.dispose())
   charts.clear()

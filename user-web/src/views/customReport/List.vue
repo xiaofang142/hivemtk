@@ -109,6 +109,7 @@
             <el-button
               link
               type="primary"
+              :disabled="row.data_source === 'orders'"
               @click="viewReport(row)"
             >
               查看
@@ -116,6 +117,7 @@
             <el-button
               link
               type="primary"
+              :disabled="row.data_source === 'orders'"
               @click="exportReport(row)"
             >
               导出
@@ -137,25 +139,41 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination
+        v-if="total > pageSize || page > 1"
+        v-model:current-page="page"
+        :total="total"
+        :page-size="pageSize"
+        layout="total, prev, pager, next"
+        @current-change="refreshData"
+      />
     </el-card>
 
     <el-dialog
       v-model="dialogVisible"
       :title="dialogTitle"
       width="820px"
+      destroy-on-close
+      :close-on-click-modal="!submitting"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+      @open="formRef?.clearValidate()"
     >
       <el-form
         ref="formRef"
         :model="form"
         :rules="formRules"
+        :disabled="submitting"
         label-width="110px"
+        @submit.prevent
       >
         <el-form-item
           label="报表名称"
           prop="name"
         >
           <el-input
-            v-model="form.name"
+            v-model.trim="form.name"
+            maxlength="100"
             placeholder="请输入报表名称"
           />
         </el-form-item>
@@ -166,6 +184,7 @@
           <el-select
             v-model="form.dataSource"
             style="width: 100%"
+            @change="resetSourceFields"
           >
             <el-option
               label="会话数据"
@@ -178,6 +197,7 @@
             <el-option
               label="订单数据"
               value="orders"
+              disabled
             />
             <el-option
               label="线索数据"
@@ -231,33 +251,35 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="维度(多选)">
+        <el-form-item :label="reportText('dimension')">
           <el-select
             v-model="form.dimensions"
             multiple
+            :multiple-limit="1"
             style="width: 100%"
             placeholder="请选择维度"
           >
             <el-option
-              v-for="d in DIM_OPTIONS"
-              :key="d.value"
-              :label="d.label"
-              :value="d.value"
+              v-for="field in sourceFields.dimensions"
+              :key="field"
+              :label="fieldLabel(field)"
+              :value="field"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="指标(多选)">
+        <el-form-item :label="reportText('metric')">
           <el-select
             v-model="form.metrics"
             multiple
+            :multiple-limit="sourceFields.metrics.length"
             style="width: 100%"
             placeholder="请选择指标"
           >
             <el-option
-              v-for="m in METRIC_OPTIONS"
-              :key="m.value"
-              :label="m.label"
-              :value="m.value"
+              v-for="field in sourceFields.metrics"
+              :key="field"
+              :label="fieldLabel(field)"
+              :value="field"
             />
           </el-select>
         </el-form-item>
@@ -268,11 +290,19 @@
               :key="idx"
               class="filter-row"
             >
-              <el-input
+              <el-select
                 v-model="f.field"
                 placeholder="字段"
                 style="width: 140px"
-              />
+                @change="f.operator = 'eq'; f.value = ''"
+              >
+                <el-option
+                  v-for="field in sourceFields.filters"
+                  :key="field"
+                  :label="fieldLabel(field)"
+                  :value="field"
+                />
+              </el-select>
               <el-select
                 v-model="f.operator"
                 style="width: 110px"
@@ -296,6 +326,7 @@
                 <el-option
                   label="包含"
                   value="like"
+                  :disabled="!supportsLike(f.field)"
                 />
               </el-select>
               <el-input
@@ -311,7 +342,10 @@
                 移除
               </el-button>
             </div>
-            <el-button @click="addFilter">
+            <el-button
+              :disabled="!sourceFields.filters.length"
+              @click="addFilter"
+            >
               + 添加筛选
             </el-button>
           </div>
@@ -319,6 +353,7 @@
         <el-form-item label="备注">
           <el-input
             v-model="form.description"
+            maxlength="500"
             type="textarea"
             :rows="2"
           />
@@ -328,7 +363,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">
+        <el-button
+          :disabled="submitting"
+          @click="dialogVisible = false"
+        >
           取消
         </el-button>
         <el-button
@@ -376,7 +414,7 @@
 
 <script setup>
 import i18n from '@/i18n'
-import { ref, onMounted, onActivated } from 'vue'
+import { computed, ref, onMounted, onActivated, onDeactivated } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -390,30 +428,44 @@ import {
   queryReportData,
 } from '@/api/customReport.js'
 import { fmtTime } from '@/utils/time'
+import { isUserReportedError } from '@/utils/errorReporting'
 
-// 维度/指标的显示名。标签是直接渲染给用户看的界面文案，所以走 i18n。
-// 用点分键（customReport.dimension.*）而不是中文字面量：中文字面量键在
-// i18n 门禁里算「中文直传」，而点分键才算「真 i18n 键」。
-// 用 useI18n 的 t 而不是 i18n.global.t：后者在模块初始化时求值一次，
-// 切换语言后不会跟着变。
-const { t } = useI18n()
+const { t } = useI18n({ useScope: 'global' })
+const { t: reportText } = useI18n({ useScope: 'local', messages: {
+  zh: { dimension: () => '维度', metric: () => '指标', is_group: () => '是否群聊', handler_type: () => '处理者类型', avg_response_time: () => '平均响应时间' },
+  en: { dimension: () => 'Dimension', metric: () => 'Metrics', is_group: () => 'Group chat', handler_type: () => 'Handler type', avg_response_time: () => 'Average response time' },
+  ja: { dimension: () => 'ディメンション', metric: () => '指標', is_group: () => 'グループチャット', handler_type: () => '担当者の種類', avg_response_time: () => '平均応答時間' },
+  ar: { dimension: () => 'البُعد', metric: () => 'المقاييس', is_group: () => 'دردشة جماعية', handler_type: () => 'نوع المعالج', avg_response_time: () => 'متوسط وقت الاستجابة' },
+  es: { dimension: () => 'Dimensión', metric: () => 'Métricas', is_group: () => 'Chat grupal', handler_type: () => 'Tipo de responsable', avg_response_time: () => 'Tiempo medio de respuesta' },
+  fr: { dimension: () => 'Dimension', metric: () => 'Indicateurs', is_group: () => 'Discussion de groupe', handler_type: () => 'Type de responsable', avg_response_time: () => 'Temps de réponse moyen' },
+  de: { dimension: () => 'Dimension', metric: () => 'Kennzahlen', is_group: () => 'Gruppenchat', handler_type: () => 'Bearbeitertyp', avg_response_time: () => 'Durchschnittliche Antwortzeit' },
+  ru: { dimension: () => 'Измерение', metric: () => 'Показатели', is_group: () => 'Групповой чат', handler_type: () => 'Тип обработчика', avg_response_time: () => 'Среднее время ответа' },
+  pt: { dimension: () => 'Dimensão', metric: () => 'Métricas', is_group: () => 'Conversa em grupo', handler_type: () => 'Tipo de responsável', avg_response_time: () => 'Tempo médio de resposta' }
+} })
 
-const DIM_MAP = {
-  date: { field: 'date', label: t('customReport.dimension.date'), data_type: 'date', group_by: true },
-  source: { field: 'source', label: t('customReport.dimension.source'), data_type: 'string', group_by: true },
-  platform: { field: 'platform', label: t('customReport.dimension.platform'), data_type: 'string', group_by: true },
-  region: { field: 'region', label: t('customReport.dimension.region'), data_type: 'string', group_by: true },
-  user_type: { field: 'user_type', label: t('customReport.dimension.userType'), data_type: 'string', group_by: true },
+const reportFields = {
+  clues: { dimensions: ['type', 'is_verify', 'level', 'is_group'], metrics: ['count'], filters: ['type', 'is_verify', 'level', 'is_group'] },
+  sessions: { dimensions: ['date', 'agent_name', 'platform', 'status'], metrics: ['session_count', 'message_count'], filters: ['status', 'agent_name', 'platform', 'handler_type'] },
+  messages: { dimensions: ['date', 'platform', 'msg_type'], metrics: ['message_count'], filters: ['platform', 'status'] },
+  users: { dimensions: ['date', 'churn_risk'], metrics: ['count'], filters: ['churn_risk'] },
+  rfm: { dimensions: ['layer'], metrics: ['user_count'], filters: [] },
+  agents: { dimensions: ['agent_name'], metrics: ['session_count', 'avg_response_time'], filters: [] }
 }
-const METRIC_MAP = {
-  count: { field: 'count', label: t('customReport.metric.count'), agg_func: 'count', data_type: 'number' },
-  amount: { field: 'amount', label: t('customReport.metric.amount'), agg_func: 'sum', data_type: 'number' },
-  conversion: { field: 'conversion', label: t('customReport.metric.conversion'), agg_func: 'avg', data_type: 'percent' },
-  click_rate: { field: 'click_rate', label: t('customReport.metric.clickRate'), agg_func: 'avg', data_type: 'percent' },
-  open_rate: { field: 'open_rate', label: t('customReport.metric.openRate'), agg_func: 'avg', data_type: 'percent' },
+const fieldLabels = {
+  date: 'customReport.dimension.date', source: 'customReport.dimension.source', platform: 'customReport.dimension.platform',
+  region: 'customReport.dimension.region', user_type: 'customReport.dimension.userType', count: 'customReport.metric.count',
+  amount: 'customReport.metric.amount', conversion: 'customReport.metric.conversion', click_rate: 'customReport.metric.clickRate',
+  open_rate: 'customReport.metric.openRate', agent_name: '客服', type: '线索类型', status: '状态', is_verify: 'knowledge.crawlerSource.verified',
+  layer: '用户分层 RFM', churn_risk: '流失风险', content_type: '消息类型', msg_type: '消息类型', level: 'notifications.level',
+  created_at: 'customReport.dimension.date',
+  session_count: '会话', message_count: '消息数', clue_count: 'customReport.metric.count', user_count: 'customReport.metric.count'
 }
-const DIM_OPTIONS = Object.entries(DIM_MAP).map(([value, v]) => ({ value, label: v.label }))
-const METRIC_OPTIONS = Object.entries(METRIC_MAP).map(([value, v]) => ({ value, label: v.label }))
+function fieldLabel(field) {
+  if (Object.hasOwn(fieldLabels, field)) return t(fieldLabels[field])
+  if (['is_group', 'handler_type', 'avg_response_time'].includes(field)) return reportText(field)
+  return field
+}
+const supportsLike = field => !['type', 'is_verify', 'is_group'].includes(field)
 const DS_LABELS = {
   sessions: '会话数据', messages: '消息数据', orders: '订单数据', clues: '线索数据',
   users: '用户数据', rfm: 'RFM 数据', agents: '客服数据',
@@ -422,6 +474,11 @@ const CT_LABELS = { table: '表格', line: '折线图', bar: '柱状图', pie: '
 
 const loading = ref(false)
 const reports = ref([])
+const page = ref(1)
+const pageSize = 20
+const total = ref(0)
+let listVersion = 0
+let viewVersion = 0
 const dialogVisible = ref(false)
 const dialogTitle = ref('新建报表')
 const submitting = ref(false)
@@ -433,12 +490,24 @@ const reportData = ref([])
 const reportColumns = ref([])
 
 const form = ref(emptyForm())
+const sourceFields = computed(() => Object.hasOwn(reportFields, form.value.dataSource)
+  ? reportFields[form.value.dataSource] : { dimensions: [], metrics: [], filters: [] })
+
+function resetSourceFields() {
+  form.value.originalColumns = []
+  form.value.filters = []
+  form.value.dimensions = form.value.dataSource === 'rfm' || form.value.dataSource === 'agents' ? [...sourceFields.value.dimensions] : []
+  form.value.metrics = form.value.dataSource === 'agents' ? [...sourceFields.value.metrics] : []
+}
+
 function emptyForm() {
   return {
     id: 0,
     name: '',
     dataSource: 'clues',
     chartType: 'table',
+    chartConfig: null,
+    originalColumns: [],
     dimensions: [],
     metrics: [],
     filters: [],
@@ -448,30 +517,47 @@ function emptyForm() {
 }
 
 const formRules = {
-  name: [{ required: true, message: i18n.global.t('请输入报表名称'), trigger: 'blur' }],
+  name: [{ required: true, whitespace: true, message: i18n.global.t('请输入报表名称'), trigger: 'blur' }],
   dataSource: [{ required: true, message: i18n.global.t('请选择数据源'), trigger: 'change' }],
   chartType: [{ required: true, message: i18n.global.t('请选择图表类型'), trigger: 'change' }],
 }
 
 const dataSourceLabel = (v) => DS_LABELS[v] || v || '-'
 const chartTypeLabel = (v) => CT_LABELS[v] || v || '-'
-const parseDimensions = (raw) => safeParseArray(raw).map((d) => (typeof d === 'string' ? { field: d, label: d } : d)).filter(Boolean)
-const parseMetrics = (raw) => safeParseArray(raw).map((m) => (typeof m === 'string' ? { field: m, label: m } : m)).filter(Boolean)
+const parseDimensions = (raw) => safeParseArray(raw).map(item => {
+  const field = typeof item === 'string' ? item : item.field
+  return { ...(typeof item === 'object' ? item : {}), field, label: item.label || fieldLabel(field) }
+}).filter(item => item.field)
+const parseMetrics = parseDimensions
 function safeParseArray(raw) {
-  if (Array.isArray(raw)) return raw
-  if (typeof raw !== 'string' || !raw) return []
-  try { return JSON.parse(raw) } catch { return [] }
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Array.isArray(parsed) ? parsed.filter(Boolean) : []
+  } catch { return [] }
 }
 
 const refreshData = async () => {
+  const version = ++listVersion
   loading.value = true
   try {
-    const res = await getCustomReports()
-    reports.value = toList(res?.data ?? res)
+    const res = await getCustomReports({ page: page.value, page_size: pageSize })
+    if (version !== listVersion) return
+    const result = res?.data ?? res
+    reports.value = toList(result)
+    total.value = Number(result?.total ?? reports.value.length)
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
+    if (page.value > lastPage) {
+      page.value = lastPage
+      return refreshData()
+    }
   } catch (e) {
-    ElMessage.error('加载失败：' + (e && e.message ? e.message : ''))
+    if (version !== listVersion) return
+    reports.value = []
+    total.value = 0
+    page.value = 1
+    if (!isUserReportedError(e)) ElMessage.error(t('加载失败'))
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
@@ -484,14 +570,35 @@ const showCreateDialog = () => {
 const addFilter = () => form.value.filters.push({ field: '', operator: 'eq', value: '' })
 const removeFilter = (idx) => form.value.filters.splice(idx, 1)
 
+function columnOption(field, source) {
+  if (field === 'created_at') return 'date'
+  if (source === 'messages' && field === 'content_type') return 'msg_type'
+  if (source === 'messages' && field === 'count') return 'message_count'
+  if (source === 'clues' && field === 'clue_count') return 'count'
+  if (source === 'users' && field === 'user_count') return 'count'
+  return field
+}
+
 const editReport = (row) => {
+  const dimensions = parseDimensions(row.dimensions)
+  const metrics = parseMetrics(row.metrics)
+  let chartConfig = row.chart_config || null
+  try {
+    if (typeof chartConfig === 'string') chartConfig = JSON.parse(chartConfig)
+    if (chartConfig !== null && (typeof chartConfig !== 'object' || Array.isArray(chartConfig))) throw new Error('invalid_chart_config')
+  } catch {
+    ElMessage.error(t('加载失败'))
+    return
+  }
   form.value = {
     id: row.id,
     name: row.name || '',
     dataSource: row.data_source || 'clues',
     chartType: row.chart_type || 'table',
-    dimensions: parseDimensions(row.dimensions).map((d) => d.field),
-    metrics: parseMetrics(row.metrics).map((m) => m.field),
+    chartConfig,
+    originalColumns: [...dimensions, ...metrics],
+    dimensions: dimensions.map(column => columnOption(column.field, row.data_source)),
+    metrics: metrics.map(column => columnOption(column.field, row.data_source)),
     filters: safeParseArray(row.filters).map((f) => ({ field: f.field || '', operator: f.operator || 'eq', value: f.value != null ? String(f.value) : '' })),
     description: row.description || '',
     isPublic: !!row.is_public,
@@ -501,16 +608,22 @@ const editReport = (row) => {
 }
 
 const buildPayload = () => {
-  const dimensions = form.value.dimensions.map((v) => DIM_MAP[v]).filter(Boolean)
-  const metrics = form.value.metrics.map((v) => METRIC_MAP[v]).filter(Boolean)
-  const filters = form.value.filters
-    .filter((f) => f.field && f.value !== '' && f.value !== null)
-    .map((f) => ({ field: f.field, operator: f.operator, value: f.value }))
+  const originalColumn = field => form.value.originalColumns.find(column => columnOption(column.field, form.value.dataSource) === field)
+  const dimensions = form.value.dimensions.map(field => ({
+    field, label: fieldLabel(field), data_type: field === 'date' ? 'date' : 'string', group_by: true, ...originalColumn(field)
+  }))
+  const metrics = form.value.metrics.map(field => ({
+    field, label: fieldLabel(field), data_type: 'number',
+    agg_func: field === 'avg_response_time' ? 'avg' : field === 'message_count' && form.value.dataSource === 'sessions' ? 'sum' : 'count',
+    ...originalColumn(field)
+  }))
+  const filters = form.value.filters.map(filter => ({ ...filter, value: filter.value.trim() }))
   return {
-    name: form.value.name,
+    name: form.value.name.trim(),
     description: form.value.description,
     data_source: form.value.dataSource,
     chart_type: form.value.chartType,
+    chart_config: form.value.chartConfig,
     dimensions,
     metrics,
     filters,
@@ -518,10 +631,29 @@ const buildPayload = () => {
   }
 }
 
+function validFilter(filter) {
+  if (!sourceFields.value.filters.includes(filter.field) || !filter.value.trim()) return false
+  if (!['eq', 'ne', 'gt', 'lt', 'like'].includes(filter.operator)) return false
+  if (filter.operator === 'like' && !supportsLike(filter.field)) return false
+  if (filter.field === 'is_group') return /^(true|false)$/i.test(filter.value.trim())
+  if (['type', 'is_verify'].includes(filter.field)) return /^\d+$/.test(filter.value.trim())
+  return true
+}
+
 const submitForm = async () => {
-  if (!formRef.value) return
+  if (!formRef.value || submitting.value) return
+  const draft = form.value
   await formRef.value.validate(async (valid) => {
-    if (!valid) return
+    if (!valid || submitting.value || !dialogVisible.value || draft !== form.value) return
+    const { dimensions, metrics, filters, dataSource } = form.value
+    const allowed = sourceFields.value
+    if (!allowed.dimensions.length || dimensions.length > 1 || dimensions.some(field => !allowed.dimensions.includes(field)) ||
+        (!metrics.length && ['sessions', 'rfm'].includes(dataSource)) || metrics.length > allowed.metrics.length || metrics.some(field => !allowed.metrics.includes(field)) ||
+        (dataSource === 'rfm' && !dimensions.length) ||
+        !filters.every(validFilter)) {
+      ElMessage.warning(t('请完善必填项后再提交'))
+      return
+    }
     submitting.value = true
     try {
       const payload = buildPayload()
@@ -529,12 +661,13 @@ const submitForm = async () => {
         await updateCustomReport(form.value.id, payload)
       } else {
         await createCustomReport(payload)
+        page.value = 1
       }
       ElMessage.success(i18n.global.t('操作成功'))
       dialogVisible.value = false
       await refreshData()
     } catch (e) {
-      ElMessage.error(i18n.global.t('操作失败') + '：' + (e && e.message ? e.message : ''))
+      if (!isUserReportedError(e)) ElMessage.error(t('操作失败') + '：' + (e?.message || ''))
     } finally {
       submitting.value = false
     }
@@ -542,6 +675,7 @@ const submitForm = async () => {
 }
 
 const viewReport = async (row) => {
+  const version = ++viewVersion
   currentReportName.value = row.name
   viewDialogVisible.value = true
   viewLoading.value = true
@@ -549,22 +683,20 @@ const viewReport = async (row) => {
   reportColumns.value = []
   try {
     const res = await queryReportData(row.id)
-    const payload = res?.data ?? res
-    const rows = Array.isArray(payload) ? payload : (payload.data || [])
+    if (version !== viewVersion || !viewDialogVisible.value) return
+    const payload = Array.isArray(res?.data) ? res : res?.data ?? res
+    const rows = Array.isArray(payload) ? payload : (payload?.data || [])
     if (rows.length) {
       const keys = Object.keys(rows[0])
-      // 列头不能直接拿字段名：接口返回的是 date/count 这类内部字段，
-      // 直接渲染等于把技术字段名暴露给用户（旧实现正是这样，表头显示 "count"/"date"）。
-      // 维度/指标表里都有对应的中文标签，按字段名回查一次。
       reportColumns.value = keys.map((k) => ({ key: k, label: fieldLabel(k), minWidth: 120 }))
       reportData.value = rows
     } else if (payload && payload.dimensions) {
       reportColumns.value = (payload.dimensions || []).map((d) => ({ key: d, label: fieldLabel(d), minWidth: 120 }))
     }
   } catch (e) {
-    ElMessage.error(i18n.global.t('获取报表数据失败') + '：' + (e && e.message ? e.message : ''))
+    if (version === viewVersion && viewDialogVisible.value && !isUserReportedError(e)) ElMessage.error(i18n.global.t('获取报表数据失败') + '：' + (e?.message || ''))
   } finally {
-    viewLoading.value = false
+    if (version === viewVersion) viewLoading.value = false
   }
 }
 
@@ -577,8 +709,6 @@ const exportReport = async (row) => {
       ElMessage.warning('没有可导出的数据')
       return
     }
-    // 旧实现只弹了一句「导出成功，共 N 行」，什么文件都没有落盘——
-    // 用户以为拿到了报表，实际磁盘上什么都没有。这里真的生成 CSV 并触发下载。
     downloadCsv(`${row.name || 'report'}.csv`, rows)
     ElMessage.success(`导出成功，共 ${rows.length} 行`)
   } catch (e) {
@@ -586,10 +716,6 @@ const exportReport = async (row) => {
   }
 }
 
-/** 字段名 → 中文标签（维度/指标表里查得到就用标签，查不到原样返回） */
-const fieldLabel = (key) => DIM_MAP[key]?.label || METRIC_MAP[key]?.label || key
-
-/** 把查询结果导出成 CSV（带 BOM，Excel 打开中文不乱码） */
 const downloadCsv = (filename, rows) => {
   const keys = Object.keys(rows[0] || {})
   if (!keys.length) return
@@ -612,12 +738,17 @@ const deleteReport = async (row) => {
     ElMessage.success(i18n.global.t('删除成功'))
     await refreshData()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(i18n.global.t('删除失败'))
+    if (!isUserReportedError(e)) ElMessage.error(i18n.global.t('删除失败'))
   }
 }
 
-onMounted(() => refreshData())
-onActivated(() => refreshData())
+let needsRefresh = false
+onMounted(refreshData)
+onDeactivated(() => { needsRefresh = true })
+onActivated(() => {
+  if (needsRefresh) refreshData()
+  needsRefresh = false
+})
 </script>
 
 <style scoped lang="scss">
