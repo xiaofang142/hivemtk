@@ -70,7 +70,7 @@
       "entriesTitle": "Set up the three agents",
       "entries": "For replies, go to @:{'menu.aiAgent'} → @:{'menu.agentManage'} → @:{'menu.aiAgentList'}. Next, open @:{'menu.leadDiscovery'} → @:{'menu.leadConfigGroup'} → @:{'menu.leadMiningAgents'}. In @:{'menu.customer'}, open @:{'menu.customerProfileAgents'} in the sidebar.",
       "bindTitle": "Assign the agents to one account",
-      "bind": "Return to @:{'menu.channels'} → @:{'channels.accounts'}. Add or edit a test account and enable it. For WeCom, admins can open WeCom Customer Service to add an account, get the callback path and set the direct message policy. Assign an enabled agent to each feature you use.",
+      "bind": "Enable a test account under @:{'menu.channels'} → @:{'channels.accounts'}. In WeCom Apps, admins can add a custom app, set the callback URL and configure member direct messages. For service accounts, open WeCom Customer Service to get the callback path and set the direct message policy. Assign an enabled agent to each feature you use.",
       "messagePolicyTitle": "Set group and direct chat policies",
       "messagePolicyHint": "Group and direct chats have separate switches. For this demo, turn on all three direct chat policies, set the message counts for replies and lead discovery to 2 each, and save. New messages trigger profiling.",
       "demoTitle": "Check the results with two questions",

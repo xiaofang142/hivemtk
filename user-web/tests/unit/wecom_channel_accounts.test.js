@@ -46,7 +46,7 @@ async function click(selector) {
 beforeEach(() => {
   vi.clearAllMocks()
   i18n.global.locale.value = 'zh'
-  vi.spyOn(http, 'get').mockResolvedValue([account])
+  vi.spyOn(http, 'get').mockImplementation(async path => path === endpoint ? [account] : [])
   vi.spyOn(http, 'post').mockResolvedValue(account)
   vi.spyOn(http, 'put').mockResolvedValue({ ...account, ai_agent_enabled: true })
   channelAccountApi.listChannels.mockResolvedValue({ list: [channel] })
@@ -60,6 +60,102 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   vi.restoreAllMocks()
+})
+
+describe('企业微信自建应用与成员私聊', () => {
+  const applications = '/api/wecom/accounts'
+  const applicationChannel = { id: 4, code: 'wecom', name: '企业微信', enabled: true }
+  const application = {
+    id: 23, channel_account_id: 81, corp_id: 'ww-test', agent_id: 1000031,
+    identify_code: 'sim+a/b', status: 1, webhook_enabled: true, ai_agent_enabled: false
+  }
+  const policy = { ...linked, id: 81, channel_id: 4, name: '团队助手' }
+
+  beforeEach(() => {
+    http.get.mockImplementation(async path => path === applications ? [application] : [account])
+    channelCatalogApi.catalog.mockResolvedValue({ channels: [channel, applicationChannel], accounts: [] })
+    channelAccountApi.listChannels.mockResolvedValue({ list: [channel, applicationChannel] })
+    channelCatalogApi.managedAccounts.mockResolvedValue({ list: [linked, policy] })
+    channelAccountApi.getAccount.mockResolvedValue(policy)
+  })
+
+  it('普通成员不加载应用配置和回调地址', async () => {
+    await openPage('member')
+    expect(http.get).not.toHaveBeenCalledWith(applications)
+    expect(wrapper.find('[data-testid="wecom-open"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rotate-81"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('待确认')
+  })
+
+  it('选择企业微信后校验应用 ID 和凭据，保存后展示平台账号的回调路径', async () => {
+    http.get.mockResolvedValue([])
+    http.post.mockResolvedValue(application)
+    await openPage()
+    await click('[data-testid="account-create"]')
+    wrapper.get('.el-dialog').getComponent(ChannelSelect).vm.$emit('change', applicationChannel.id)
+    await settle(wrapper)
+    await wrapper.get('input[name="corp_id"]').setValue('ww-test')
+    await wrapper.get('input[name="agent_id"]').setValue('0')
+    await wrapper.get('input[name="agent_secret"]').setValue('simulated')
+    await wrapper.get('input[name="callback_token"]').setValue('callback')
+    await wrapper.get('input[name="encoding_aes_key"]').setValue('A'.repeat(43))
+    await click('[data-testid="wecom-save"]')
+    expect(http.post).not.toHaveBeenCalled()
+    await wrapper.get('input[name="agent_id"]').setValue('1000031')
+    await click('[data-testid="wecom-save"]')
+    expect(http.post).toHaveBeenCalledWith(applications, {
+      corp_id: 'ww-test', agent_id: 1000031, agent_secret: 'simulated', callback_token: 'callback',
+      encoding_aes_key: 'A'.repeat(43), webhook_enabled: true, ai_agent_enabled: false
+    })
+    expect(wrapper.text()).toContain('/api/webhook/wecom/23?identify_code=sim%2Ba%2Fb')
+    expect(wrapper.find('input[name="agent_secret"]').exists()).toBe(false)
+    expect(channelAccountApi.createAccount).not.toHaveBeenCalled()
+  })
+
+  it('按应用账号更新，保留留空凭据，关闭回调时同步关闭 AI', async () => {
+    http.put.mockResolvedValue({ ...application, ai_agent_enabled: true })
+    await openPage()
+    expect(http.get).toHaveBeenCalledWith(applications)
+    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('关闭')
+    await click('[data-testid="wecom-open"]')
+    await click('[data-testid="wecom-edit-23"]')
+    expect(wrapper.get('input[name="agent_secret"]').element.value).toBe('')
+    await wrapper.get('input[name="agent_secret"]').setValue('rotated')
+    await click('[data-testid="wecom-ai"]')
+    await click('[data-testid="wecom-save"]')
+    expect(http.put).toHaveBeenCalledWith(`${applications}/23`, {
+      corp_id: 'ww-test', agent_id: 1000031, agent_secret: 'rotated', status: 1,
+      webhook_enabled: true, ai_agent_enabled: true
+    })
+    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('启用')
+    expect(wrapper.get('[data-testid="reply-state-67"]').text()).toBe('关闭')
+    http.put.mockResolvedValue({ ...application, status: 0, webhook_enabled: false })
+    await click('[data-testid="wecom-edit-23"]')
+    await click('[data-testid="wecom-webhook"]')
+    await click('[data-testid="wecom-status"]')
+    await click('[data-testid="wecom-save"]')
+    expect(http.put).toHaveBeenLastCalledWith(`${applications}/23`, {
+      corp_id: 'ww-test', agent_id: 1000031, status: 0, webhook_enabled: false, ai_agent_enabled: false
+    })
+    expect(wrapper.get('[data-testid="reply-state-81"]').text()).toBe('关闭')
+  })
+
+  it('按关联渠道账号轮换识别码和编辑成员私聊策略', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+    channelIdentifyCodeApi.rotateForAccount.mockResolvedValue({ code: 'updated' })
+    await openPage()
+    http.get.mockResolvedValue([{ ...application, identify_code: 'updated' }])
+    await click('[data-testid="rotate-81"]')
+    expect(channelIdentifyCodeApi.rotateForAccount).toHaveBeenCalledWith(4, 81)
+    await click('[data-testid="wecom-open"]')
+    expect(wrapper.text()).toContain('/api/webhook/wecom/23?identify_code=updated')
+    await click('[data-testid="wecom-policy-23"]')
+    expect(channelAccountApi.getAccount).toHaveBeenCalledWith(81)
+    expect(wrapper.find('[data-testid="group-reply-enabled"]').exists()).toBe(false)
+    expect(wrapper.get('.el-dialog .el-form').text()).toContain('成员私聊')
+    await click('[data-testid="account-save"]')
+    expect(channelAccountApi.updateAccount).toHaveBeenCalledWith(81, expect.objectContaining({ private_reply_enabled: true, auto_reply_agent_id: 41 }))
+  })
 })
 
 describe('微信客服账号与关联私聊策略', () => {

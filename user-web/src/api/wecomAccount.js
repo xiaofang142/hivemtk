@@ -1,6 +1,10 @@
 import { http } from '@/utils/request'
 
 export const wecomAccountApi = {
+  listApplications() {
+    return http.get('/api/wecom/accounts')
+  },
+
   listAccounts() {
     return http.get('/api/wecom/health/accounts')
   },

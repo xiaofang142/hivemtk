@@ -114,7 +114,7 @@ go vet -p 1 ./internal/router ./internal/controller ./internal/service
 在 `user-web` 下运行账号、策略、导航引导和识别码回归。
 
 ```text
-npm test -- tests/unit/wecomcs_account.test.js tests/unit/channel_account_policy.test.js tests/unit/channel_account_agent_types.test.js tests/unit/channel_semantics.test.js tests/unit/onboarding_pageTours.test.js tests/unit/identify_code_manage.test.js --reporter=dot
+npm test -- tests/unit/wecom_channel_accounts.test.js tests/unit/channel_account_policy.test.js tests/unit/channel_account_agent_types.test.js tests/unit/channel_semantics.test.js tests/unit/onboarding_pageTours.test.js tests/unit/identify_code_manage.test.js --reporter=dot
 ```
 
 前端 6 个文件共 81 项通过，涉及空目录建号、管理员配置、凭据更新、回调路径刷新、详情加载失败、切换账号时迟到的响应和策略保存。浏览器打开本地模拟的管理页，保存客服 AI 后，渠道账号 67 的自动回复从「关闭」变为「启用」。平台账号 9 打开的私聊策略显示负责人 11、绑定的客服智能体和单聊回复阈值 1。
