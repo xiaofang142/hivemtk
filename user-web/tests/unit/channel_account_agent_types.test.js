@@ -117,6 +117,7 @@ describe('渠道账号智能体类型边界', () => {
     ['customer_profile_agent_id', 'private-profile-enabled']
   ])('未绑定 %s 时不能单独开启消息策略', async (binding, policy) => {
     channelCatalogApi.managedAccounts.mockResolvedValueOnce({ list: [{ ...account, [binding]: null }] })
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, [binding]: null })
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -159,6 +160,7 @@ describe('渠道账号智能体类型边界', () => {
     ['customer_profile_agent_id', 63]
   ])('历史 %s 跨类型绑定必须更正后才能保存', async (binding, invalidAgentId) => {
     channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, [binding]: invalidAgentId }] })
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, [binding]: invalidAgentId })
     const wrapper = mountPage()
     try {
       await settle(wrapper)
@@ -211,6 +213,7 @@ describe('渠道账号智能体类型边界', () => {
 
   it('更正画像智能体误绑后提交三类正确绑定', async () => {
     channelCatalogApi.managedAccounts.mockResolvedValue({ list: [{ ...account, auto_reply_agent_id: 67 }] })
+    channelAccountApi.getAccount.mockResolvedValueOnce({ ...account, auto_reply_agent_id: 67 })
     const wrapper = mountPage()
     try {
       await settle(wrapper)

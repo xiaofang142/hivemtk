@@ -4,13 +4,24 @@
       <template #header>
         <div class="card-header">
           <span>渠道账号管理</span>
-          <el-button
-            type="primary"
-            size="small"
-            @click="openCreate"
-          >
-            <el-icon><Plus /></el-icon>新增账号
-          </el-button>
+          <div>
+            <el-button
+              v-if="permission.isAdmin"
+              size="small"
+              data-testid="wecomcs-open"
+              @click="serviceDialog.open()"
+            >
+              {{ t('wecomcs.title') }}
+            </el-button>
+            <el-button
+              type="primary"
+              size="small"
+              data-testid="account-create"
+              @click="openCreate"
+            >
+              <el-icon><Plus /></el-icon>新增账号
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -112,10 +123,11 @@
         >
           <template #default="{ row }">
             <el-tag
-              :type="accountModuleEnabled(row, 'reply') ? 'success' : 'info'"
+              :type="replyState(row) === 'enabled' ? 'success' : 'info'"
+              :data-testid="`reply-state-${row.id}`"
               size="small"
             >
-              {{ accountModuleEnabled(row, 'reply') ? '启用' : '关闭' }}
+              {{ t(`wecomcs.${replyState(row)}`) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -184,9 +196,11 @@
               交叉引用
             </el-button>
             <el-button
+              v-if="!isServiceAccount(row) || permission.isAdmin"
               link
               type="warning"
               size="small"
+              :data-testid="`rotate-${row.id}`"
               :loading="rotatingId === row.id"
               @click="onRotateCode(row)"
             >
@@ -201,6 +215,7 @@
               {{ row.status === 1 ? '停用' : '启用' }}
             </el-button>
             <el-button
+              v-if="!isServiceAccount(row)"
               link
               type="danger"
               size="small"
@@ -221,6 +236,7 @@
     >
       <el-form
         :model="form"
+        :disabled="!detailReady || saving"
         label-width="130px"
         size="small"
       >
@@ -229,10 +245,12 @@
           required
         >
           <ChannelSelect
-            v-model="form.channel_id"
+            :model-value="form.channel_id"
             value-key="id"
+            :disabled="editingServiceAccount"
             placeholder="请选择渠道"
             style="width: 100%"
+            @change="selectAccountChannel"
           />
         </el-form-item>
         <el-form-item
@@ -245,6 +263,7 @@
           />
         </el-form-item>
         <el-form-item
+          v-if="!editingServiceAccount"
           :label="$t('channels.senderNameMark')"
           required
         >
@@ -355,7 +374,7 @@
             v-model="form.profileAgentOn"
             @change="onProfileToggle"
           />
-          <span class="hint">{{ $t('navigationGuide.pages.channelAccount.profileTrigger') }}</span>
+          <span class="hint">{{ t(editingServiceAccount ? 'wecomcs.profileHint' : 'navigationGuide.pages.channelAccount.profileTrigger') }}</span>
         </el-form-item>
         <el-form-item
           v-if="form.profileAgentOn"
@@ -376,19 +395,22 @@
           </el-select>
         </el-form-item>
         <el-divider content-position="left">
-          {{ $t('channels.messagePolicyTitle') }}
+          {{ t(editingServiceAccount ? 'wecomcs.policy' : 'channels.messagePolicyTitle') }}
         </el-divider>
         <p class="hint">
-          {{ messagePolicyHint }}
+          {{ editingServiceAccount ? t('wecomcs.policyHint') : messagePolicyHint }}
         </p>
-        <el-form-item :label="$t('channels.groupReplyEnabled')">
+        <el-form-item
+          v-if="!editingServiceAccount"
+          :label="$t('channels.groupReplyEnabled')"
+        >
           <el-switch
             v-model="form.group_reply_enabled"
             data-testid="group-reply-enabled"
           />
         </el-form-item>
         <el-form-item
-          v-if="form.group_reply_enabled"
+          v-if="!editingServiceAccount && form.group_reply_enabled"
           :label="$t('channels.groupReplyThreshold')"
         >
           <el-input-number
@@ -400,14 +422,17 @@
           />
           <span class="hint">{{ $t('channels.replyThresholdHint') }}</span>
         </el-form-item>
-        <el-form-item :label="$t('channels.groupLeadEnabled')">
+        <el-form-item
+          v-if="!editingServiceAccount"
+          :label="$t('channels.groupLeadEnabled')"
+        >
           <el-switch
             v-model="form.group_lead_enabled"
             data-testid="group-lead-enabled"
           />
         </el-form-item>
         <el-form-item
-          v-if="form.group_lead_enabled"
+          v-if="!editingServiceAccount && form.group_lead_enabled"
           :label="$t('channels.groupLeadThreshold')"
         >
           <el-input-number
@@ -457,7 +482,10 @@
           />
           <span class="hint">{{ $t('channels.messageThresholdHint') }}</span>
         </el-form-item>
-        <el-form-item :label="$t('navigationGuide.pages.channelAccount.groupProfile')">
+        <el-form-item
+          v-if="!editingServiceAccount"
+          :label="$t('navigationGuide.pages.channelAccount.groupProfile')"
+        >
           <el-switch
             v-model="form.group_profile_enabled"
             data-testid="group-profile-enabled"
@@ -478,12 +506,20 @@
           type="primary"
           :loading="saving"
           :disabled="!detailReady"
+          data-testid="account-save"
           @click="onSave"
         >
           保存
         </el-button>
       </template>
     </el-dialog>
+
+    <WeComCSAccounts
+      v-if="permission.isAdmin"
+      ref="serviceDialog"
+      @policy="openEdit({ id: $event })"
+      @created="refreshAccounts"
+    />
 
     <el-dialog
       v-model="crossRefVisible"
@@ -603,8 +639,12 @@ import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { listSystemUsers } from '@/api/systemUser.js'
 import ChannelSelect from '@/components/ChannelSelect.vue'
 import { useChannelCatalogStore } from '@/stores/channelCatalog'
+import { usePermissionStore } from '@/stores/permission'
+import WeComCSAccounts from './WeComCSAccounts.vue'
 
 const catalog = useChannelCatalogStore()
+const permission = usePermissionStore()
+const serviceDialog = ref(null)
 const { t } = useI18n()
 const loading = ref(false)
 const saving = ref(false)
@@ -679,6 +719,35 @@ const form = reactive({
   dataScope: ''
 })
 
+function isServiceAccount(row) {
+  return catalog.channelById[row.channel_id]?.code === 'wecomcs' || !!serviceDialog.value?.linkedAccounts.has(row.id)
+}
+
+const editingServiceAccount = computed(() => isServiceAccount({ id: editingId.value, channel_id: form.channel_id }))
+
+function selectAccountChannel(channelID) {
+  if (editingServiceAccount.value) return
+  if (catalog.channelById[channelID]?.code !== 'wecomcs') {
+    form.channel_id = channelID
+    return
+  }
+  if (editingId.value) return ElMessage.warning(t('wecomcs.managed'))
+  if (!permission.isAdmin) return ElMessage.warning(t('wecomcs.adminOnly'))
+  dialogVisible.value = false
+  serviceDialog.value.openCreate(form.name)
+}
+
+function replyState(row) {
+  if (!isServiceAccount(row)) {
+    if (!catalog.channelById[row.channel_id]) return 'unknown'
+    return accountModuleEnabled(row, 'reply') ? 'enabled' : 'disabled'
+  }
+  if (!row.private_reply_enabled || !row.auto_reply_agent_id || row.status !== 1) return 'disabled'
+  const serviceAccount = serviceDialog.value?.linkedAccounts.get(row.id)
+  if (!serviceAccount) return 'unknown'
+  return serviceAccount.status === 1 && serviceAccount.ai_agent_enabled ? 'enabled' : 'disabled'
+}
+
 const ownerOptions = computed(() => {
   const employeeIDs = new Set(employees.value.map((employee) => String(employee.id)))
   const options = employees.value.map((employee) => ({
@@ -745,14 +814,11 @@ function openCreate() {
   dialogVisible.value = true
 }
 
-async function openEdit(row) {
-  const revision = ++editRevision
-  detailReady.value = false
-  editingId.value = row.id
+function fillAccountForm(row) {
   Object.assign(form, {
     ...messagePolicyFrom(row),
     channel_id: row.channel_id,
-    name: row.name,
+    name: row.name || '',
     remark: row.remark || '',
     self_identify_name: row.self_identify_name || '',
     statusOn: row.status === 1,
@@ -762,21 +828,29 @@ async function openEdit(row) {
     auto_reply_agent_id: row.auto_reply_agent_id || null,
     lead_mining_agent_id: row.lead_mining_agent_id || null,
     customer_profile_agent_id: row.customer_profile_agent_id || null,
-    ownerUserIDs: [], dataScope: ''
+    ownerUserIDs: (row.owner_user_ids || []).map(String), dataScope: row.data_scope || ''
   })
+  if (editingServiceAccount.value) {
+    form.group_reply_enabled = false
+    form.group_lead_enabled = false
+    form.group_profile_enabled = false
+  }
+}
+
+async function openEdit(row) {
+  const revision = ++editRevision
+  detailReady.value = false
+  editingId.value = row.id
+  fillAccountForm(row)
   dialogVisible.value = true
   try {
     const detail = await channelAccountApi.getAccount(row.id)
-    if (revision !== editRevision || editingId.value !== row.id) return
-    if (detail) {
-      Object.assign(form, messagePolicyFrom({ ...row, ...detail }))
-      form.remark = detail.remark || ''
-      form.ownerUserIDs = (detail.owner_user_ids || []).map(String)
-      form.dataScope = detail.data_scope || ''
-      detailReady.value = true
-    }
+    if (revision !== editRevision || !dialogVisible.value) return
+    if (!detail || (detail.id != null && detail.id !== row.id)) throw new Error(t('wecomcs.missingLink'))
+    fillAccountForm({ ...row, ...detail })
+    detailReady.value = true
   } catch (e) {
-    if (revision !== editRevision) return
+    if (revision !== editRevision || !dialogVisible.value) return
     ElMessage.warning('加载账号完整信息失败：' + (e.message || '未知错误'))
   }
 }
@@ -812,7 +886,7 @@ async function onSave() {
     ElMessage.warning('渠道与账号名称必填')
     return
   }
-  if (!form.self_identify_name || !form.self_identify_name.trim()) {
+  if (!editingServiceAccount.value && !form.self_identify_name.trim()) {
     ElMessage.warning(t('channels.senderNameMarkRequired'))
     return
   }
@@ -850,7 +924,7 @@ async function onSave() {
     }
     ElMessage.success('保存成功')
     dialogVisible.value = false
-    await Promise.all([loadList(), catalog.ensure(true)])
+    await refreshAccounts()
   } catch (e) {
     ElMessage.error('保存失败：' + (e.message || '未知错误'))
   } finally {
@@ -858,12 +932,16 @@ async function onSave() {
   }
 }
 
+function refreshAccounts() {
+  return Promise.all([loadList(), catalog.ensure(true)])
+}
+
 async function onToggleStatus(row) {
   const next = row.status === 1 ? 0 : 1
   try {
     await channelCatalogApi.setAccountStatus(row.id, next)
     ElMessage.success(next === 1 ? '已启用' : '已停用')
-    await Promise.all([loadList(), catalog.ensure(true)])
+    await refreshAccounts()
   } catch (e) {
     ElMessage.error('操作失败：' + (e.message || '未知错误'))
   }
@@ -872,16 +950,22 @@ async function onToggleStatus(row) {
 async function onRotateCode(row) {
   if (rotatingId.value != null) return
   rotatingId.value = row.id
+  const serviceAccount = isServiceAccount(row)
   try {
     await ElMessageBox.confirm(
-      `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
+      serviceAccount ? t('wecomcs.confirmRotation', { name: row.name }) : `确认重置账号「${row.name}」的识别码？旧码仅在短暂在途窗口内有效。`,
       '提示',
       { type: 'warning' }
     )
     const res = await channelIdentifyCodeApi.rotateForAccount(row.channel_id, row.id)
     const code = res?.code || res?.data?.code || ''
-    ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
-    await Promise.all([loadList(), catalog.ensure(true)])
+    if (serviceAccount) {
+      await serviceDialog.value?.refresh()
+      ElMessage.success(t('wecomcs.rotated'))
+    } else {
+      ElMessage.success(code ? `已重置，新识别码：${code}` : '已重置识别码')
+    }
+    await refreshAccounts()
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error('重置失败：' + (e.message || '未知错误'))
   } finally {
@@ -945,7 +1029,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.card-header { display: flex; justify-content: space-between; align-items: center; }
+.card-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hint { margin-left: 12px; color: #909399; font-size: 12px; }
 .note-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
 </style>
