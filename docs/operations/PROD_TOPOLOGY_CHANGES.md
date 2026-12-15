@@ -1596,3 +1596,9 @@ follow_user_channels 扩为八渠道（生产库实值已更新）。链 B 从�
 - **部署后验证**：画像 `no JSON content in response` 归零（部署后 20 分钟 0 例，此前每小时 1-3 例）；`tenant_edition_settings` 2 行且租户 18 于 `21:32:42` 写入 `custom`，证明三态接口真实在用。
 - **1 小时监测（21:46→22:46，13 次采样）**：线索判定周期失败 **合计 0**（合并前 37%）；AI 回复前缀泄漏 13 次全 0；标签 19061→20160（+1099）；画像完成 39-43 次/小时、失败 0-1 波动；版本设置表稳定 2 行。
 - **待办**：ReAct `tool_unavailable` 每次 30-48 例仍在，已补工具入口守卫日志（`0896b047f`），需观察日志定位是 `RawFallback`、`SenderID 为空` 还是 task 上下文无效。
+
+### 2026-12-15 11:44 74路由审计分支合入后的 user-server 发布（链 A）
+
+- **链 A（user-server）**：代码 `ee9e899e5`（11 个 user-server 提交，来自 `fix/online-profile-audit` 审计分支合入 master 的服务端变更；本轮 web 修复另经链 D 发布）。线上二进制 sha256 `831188a23a2ab21e…`；容器启动 `2026-12-15T03:44:42Z`（UTC）；回滚点二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-114135`、schema sha256 `f587c2eebcb56fc6…`（未变，自动回滚只允许 schema 精确匹配）；台账 `/Users/xiaofang/Documents/www/go/hivemtk/hivemtk-user/deploy/.api-deploy-state.json`。
+- **验证**：deploy-api.sh 默认流程（go vet + 完整 make test-go）通过后发布；容器内健康检查通过；公网 `https://workapi.xapptool.cn/api/health` 返回 `{"code":0,"message":"ok","data":{"status":"ok"}}`；默认口令探针 GREEN（1 次公开口令尝试 401）；部署 state JSON 校验通过。
+- **范围说明**：本次为合入 master 的既有审计分支服务端改动补发布（此前仅发布了 user-web 链 D）。未包含 embed-sdk 发布。
