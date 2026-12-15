@@ -3,6 +3,13 @@
     <div class="header">
       <h2>执行监控 #{{ sessionId }}</h2>
       <el-space>
+        <el-button
+          link
+          type="primary"
+          @click="router.push(taskPath)"
+        >
+          {{ taskId ? '返回任务详情' : '返回任务列表' }}
+        </el-button>
         <el-tag
           v-if="session"
           :type="{ completed: 'success', failed: 'danger', stopped: 'info', active: 'warning' }[session.status] || 'info'"
@@ -422,6 +429,11 @@ const router = useRouter()
 const goTasks = () => router.push('/browser-automation/tasks')
 const sessionId = computed(() => route.params.id)
 const session = ref(null)
+const taskId = computed(() => {
+  const id = session.value?.task_id
+  return /^[1-9]\d*$/.test(String(id)) && Number.isSafeInteger(Number(id)) ? Number(id) : null
+})
+const taskPath = computed(() => taskId.value ? `/browser-automation/tasks/${taskId.value}` : '/browser-automation/tasks')
 const gate = ref(null)
 const steps = ref([])
 const logs = ref([])
@@ -429,8 +441,6 @@ const logDirection = ref('')
 const loading = ref(false)
 const confirming = ref(false)
 
-// 四个态的文案必须各说各的话：把「闸门挂在别的进程」说成「没有待确认提交点」，
-// 用户会去改编排，而该改的是实例数（服务端 A10 分流的就是这一条）。
 const CONFIRM_COPY = {
   'granted': { type: 'success', text: '已放行，写操作正在提交' },
   'no_gate': { type: 'warning', text: '该会话当前没有待确认的提交点（可能已到期或被放行），已为你刷新状态' },
@@ -451,15 +461,8 @@ const payloadPreview = (p) => {
   return str.length > 160 ? str.slice(0, 160) + '…' : str
 }
 
-// ok 是三态，不是布尔。null = 这一帧不携带结论（下发帧写下时 Host 还没回执；
-// 之后更进一步——那一帧甚至可能根本没上线）。把 null 折进 falsy 分支就等于把每一条
-// 「下发」都画成失败，而旧模板 `row.ok ? '✓' : '✗'` 在服务端改掉常量 true 的同一批就会犯这个错。
-// 未知形状（缺字段/字符串）一律走 '—'：宁可说"这帧没结论"，也不替用户编一个红或绿。
 const outcomeMark = (ok) => (ok === true ? '✓' : ok === false ? '✗' : '—')
 
-// 写台账四态的文案。步的 status 记「这一步跑成什么样」，submit_state 记「这条内容的提交
-// 是否可能发生」，两者在「send 到达但回查未见」时必然分叉（status=failed 而提交已生效）。
-// 所以这一行不许并进状态标签里：把 failed 直接读成「没发出去」就会去重发，而重发＝双发。
 const SUBMIT_COPY = {
   prepared: { type: 'info', text: '文本只进了输入框，提交从未发生——这一步可以安全重跑' },
   sent: { type: 'warning', text: '提交命令已发出，但平台侧结局未确认——不会自动重试，重试即可能双发' },
@@ -472,12 +475,8 @@ const hasExtracted = computed(() => {
   return d && typeof d === 'object' && Object.keys(d).length > 0
 })
 
-// 快照/正文类长字段在 a11y 树里动辄数千字符，默认折起来，展开才给全高。
 const snapshotOpen = ref(false)
 
-// 把 {k: v} 摊成 [{key, kind, text}]：kind=block 走等宽 pre（长文本/数组/对象），
-// kind=inline 走一行短文本。extract 的回包形态（键=选择器名、值=字符串或字符串数组）
-// 与 query/markdown 的标量形态共用这一份渲染，避免出现第二个「JSON 怎么显示」的口径。
 const describeValue = (val) => {
   if (Array.isArray(val)) {
     return { kind: 'block', text: `${val.length} 项\n${val.map((v, i) => `${i + 1}. ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}` }
@@ -497,9 +496,6 @@ const dataEntries = (obj) => {
   return Object.entries(src).map(([key, val]) => ({ key, ...describeValue(val) }))
 }
 
-// 步骤展开面板里的数据组：params 是编排声明的扩展参数（步「想怎么做」），
-// result 是原语回包（步「实际拿到什么」）。两者都要能被看见——只给状态行不给回包，
-// extract/snapshot/query 这类「产出物就是数据」的步骤等于什么都没执行。
 const stepDataGroups = (row) => {
   const groups = []
   const params = dataEntries(row.params)
@@ -522,12 +518,6 @@ let pollTimer = null
 
 const unpack = (res) => res?.data ?? res
 
-// 会话读不到时这一页本来会永远空转：轮询的终止条件写在 session 上，
-// 而 session 正因为读不到才是空的 —— 于是每 2s 两次 404、每轮一条未捕获异常，
-// 页面空白，用户看不出它到底在监控什么。404 的会话不会自己变回来；
-// 网络抖光是暂时的，所以只连续失败若干轮才收，收掉之后还给用户一个「重试」。
-
-// 连续失败上限改由参数中心下发（frontend_ui 组），常量保留为兜底。
 const POLL_FAILURE_LIMIT = 3
 const loadError = ref('')
 let pollFailures = 0
@@ -556,12 +546,8 @@ async function load() {
     loadGate()
     pollFailures = 0
     loadError.value = ''
-    // 终态停止轮询
     if (session.value && ['completed', 'failed', 'stopped'].includes(session.value.status)) stopPolling()
   } catch (e) {
-    // 拦截器已经把服务端原因弹成 toast（同文案 2.5s 内去重），这里只补两件它不做的：
-    // 把「本页当前读不到」写在页面上，以及让空转停下来。异常不再往外抛，
-    // 否则每个轮询周期都在控制台留一条未捕获 rejection。
     loadError.value = String(e?.message || e)
     pollFailures += 1
     if (e?.status === 404 || pollFailures >= rtNum('frontend_ui', 'browser_poll_failure_limit', POLL_FAILURE_LIMIT)) stopPolling()
@@ -570,8 +556,6 @@ async function load() {
   }
 }
 
-// 闸门详情：只在挂起期间取，且取失败一律置空——没有载荷就没有放行入口可点（fail-closed）。
-// 与 load() 并发而不串行：会话详情是主数据，闸门读侧慢/失败都不该把步流水一起拖住。
 async function loadGate() {
   if (!session.value?.confirm_pending) {
     if (gate.value) gate.value = null
@@ -597,21 +581,15 @@ async function onStop() {
     if (data?.stopped) {
       ElMessage.success('停止请求已发送——将在当前步骤执行完成后生效（步边界收敛，最长 ≈ 当前步超时）')
     } else {
-      // 服务端对同一条命令回答的是「没有在跑的执行协程」（200 + stopped:false）。
-      // 把它播报成「请求已发送」，用户就会等一次永远不会来的收口——而这条会话仍按
-      // created/active 占着并发闸（CountRunningByUser），下一次下发会被判「已有任务执行中」。
-      // 既然没有协程在跑，轮询也等不来任何变化，一并停掉。
       stopPolling()
       ElMessage.warning('服务端确认这条会话已不在执行中，未发送停止请求；它停在半途属于残留会话，需要清理后并发闸才会放开')
     }
-  } catch {
-    // 拦截器已经把服务端原因弹成 toast；这里接住它，只为了让停止失败不留下未捕获异常
+  } catch (error) {
+    if (!error?.__reported) ElMessage.error('停止失败')
   }
   load()
 }
 
-// D7：人工放行挂起的写操作提交点。放行绑载荷——只能批准页面正在显示的那一份；
-// 结论按 status 分流（confirmed 只说「闸门认没认」，三种「没放行」必须各说各的原因）。
 async function onConfirm() {
   const hash = gate.value?.payload_hash
   if (!hash) {
@@ -625,14 +603,13 @@ async function onConfirm() {
     try {
       raw = await confirmBrowserSession(sessionId.value, hash)
     } catch (err) {
-      raw = err // 409 的结论同样写在响应体里，与 200 走同一个判读函数
+      raw = err
     }
     const verdict = interpretConfirmResult(raw)
     const copy = CONFIRM_COPY[verdict.status] || CONFIRM_COPY.unknown
     if (copy.type === 'success') ElMessage.success(copy.text)
     else if (copy.type === 'warning') ElMessage.warning(copy.text)
     else ElMessage.error(copy.text)
-    // 载荷不符时服务端把当前挂起的闸门带回，立刻换掉预览：用户下一步是照新内容重批，不是刷新碰运气
     if (verdict.gate) gate.value = verdict.gate
     load()
   } finally {
@@ -640,7 +617,6 @@ async function onConfirm() {
   }
 }
 
-// I5：审计包导出（会话+步+命令流+LLM 成本账）落盘 JSON
 async function onExport() {
   try {
     const res = await exportBrowserSessionAudit(sessionId.value)

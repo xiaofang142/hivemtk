@@ -1,0 +1,8 @@
+{
+  "serverPlaceholder": "Enter the SMTP server address",
+  "portRange": "Enter an integer from 1 to 65535",
+  "limitRange": "Enter an integer from 1 to 9007199254740991",
+  "keepPassword": "Leave blank to keep the current password",
+  "blankPassword": "The password cannot contain only whitespace",
+  "loadFailed": "Failed to load sender accounts"
+}

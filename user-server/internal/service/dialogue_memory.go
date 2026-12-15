@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"hivemtk-user/internal/aiagent/llm"
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
+	"hivemtk-user/internal/pkg/tenant"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -37,9 +39,6 @@ const (
 	summaryJaccardThresh = 0.6
 )
 
-// NewDialogueMemoryService 创建对话记忆服务
-// 句柄由 repository 自取全局库（测试用 db.SetTestDB／testutil 换库）；库未就绪时
-// repo 为 nil，方法内通过 s.repo == nil 防御。
 func NewDialogueMemoryService(dispatcher *llm.Dispatcher) *DialogueMemoryService {
 	svc := &DialogueMemoryService{
 		dispatcher: dispatcher,
@@ -56,7 +55,6 @@ func NewDialogueMemoryService(dispatcher *llm.Dispatcher) *DialogueMemoryService
 	return svc
 }
 
-// GetOrCreateMemory 获取或创建记忆
 func (s *DialogueMemoryService) GetOrCreateMemory(ctx context.Context, sessionID, customerID string) (*model.DialogueMemory, error) {
 	if s.repo == nil {
 		return nil, fmt.Errorf("db is nil")
@@ -65,26 +63,28 @@ func (s *DialogueMemoryService) GetOrCreateMemory(ctx context.Context, sessionID
 	if err == nil {
 		return mem, nil
 	}
-	if err != gorm.ErrRecordNotFound {
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	mem = &model.DialogueMemory{
-		SessionID:    sessionID,
-		CustomerID:   customerID,
-		KeyFacts:     model.JSONMap{},
-		Objections:   model.JSONArray{},
-		IntentTrail:  model.JSONArray{},
-		SOPHistory:   model.JSONArray{},
-		LastActiveAt: time.Now(),
-		MessageCount: 0,
-	}
+	mem = emptyDialogueMemory(sessionID)
+	mem.CustomerID = customerID
+	mem.LastActiveAt = time.Now()
 	if err := s.repo.CreateDialogueMemory(ctx, mem); err != nil {
 		return nil, err
 	}
 	return mem, nil
 }
 
-// AppendMessage 追加消息并更新记忆
+func emptyDialogueMemory(sessionID string) *model.DialogueMemory {
+	return &model.DialogueMemory{
+		SessionID:   sessionID,
+		KeyFacts:    model.JSONMap{},
+		Objections:  model.JSONArray{},
+		IntentTrail: model.JSONArray{},
+		SOPHistory:  model.JSONArray{},
+	}
+}
+
 func (s *DialogueMemoryService) AppendMessage(ctx context.Context, sessionID, customerID string, msg dto.Message) error {
 	mem, err := s.GetOrCreateMemory(ctx, sessionID, customerID)
 	if err != nil {
@@ -112,12 +112,35 @@ func (s *DialogueMemoryService) AppendMessage(ctx context.Context, sessionID, cu
 	return s.repo.SaveDialogueMemory(ctx, mem)
 }
 
-// GetShortTermMemory 获取短期记忆（从 message_hub 取最近 N 条）
+var errDialogueMemoryUnavailable = errors.New("对话记忆仓储未就绪")
+
 func (s *DialogueMemoryService) GetShortTermMemory(ctx context.Context, sessionID string) ([]dto.Message, error) {
 	if s.repo == nil {
-		return nil, nil
+		return nil, errDialogueMemoryUnavailable
 	}
-	records, err := s.repo.ListMessageHubByConversation(ctx, sessionID, shortTermWindow)
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, ErrCustomerSessionNotFound
+	}
+	history, err := s.repo.ListDialogueSessionMessages(ctx, sessionID, shortTermWindow)
+	if err != nil {
+		return nil, err
+	}
+	if len(history) > 0 {
+		messages := make([]dto.Message, len(history))
+		for index, message := range history {
+			role := "user"
+			if message.SenderType == "ai" || message.SenderType == "agent" {
+				role = "ai"
+			}
+			messages[len(history)-1-index] = dto.Message{
+				Role:      role,
+				Content:   truncate(message.Content, shortTermMsgMaxLen),
+				Timestamp: message.CreatedAt,
+			}
+		}
+		return messages, nil
+	}
+	records, err := s.repo.ListDialogueHubMessages(ctx, sessionID, shortTermWindow)
 	if err != nil {
 		return nil, err
 	}
@@ -137,17 +160,40 @@ func (s *DialogueMemoryService) GetShortTermMemory(ctx context.Context, sessionI
 	return msgs, nil
 }
 
-// GetLongTermMemory 获取长期记忆
 func (s *DialogueMemoryService) GetLongTermMemory(ctx context.Context, sessionID string) (*model.DialogueMemory, error) {
-	return s.GetOrCreateMemory(ctx, sessionID, "")
+	if s.repo == nil {
+		return nil, errDialogueMemoryUnavailable
+	}
+	if strings.TrimSpace(sessionID) == "" {
+		return nil, ErrCustomerSessionNotFound
+	}
+	memory, err := s.repo.GetDialogueMemoryBySession(ctx, sessionID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		memory = emptyDialogueMemory(sessionID)
+		memory.TenantID, _ = tenant.FromContext(ctx)
+		return memory, nil
+	}
+	return memory, err
 }
 
-// ListByCustomerID 根据 customerID 获取对话记忆列表
+func (s *DialogueMemoryService) ListVisibleMemories(ctx context.Context, scope SessionScope, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	if s.repo == nil {
+		return nil, 0, errDialogueMemoryUnavailable
+	}
+	if strings.TrimSpace(scope.Role) == "" || scope.UserID == 0 {
+		return nil, 0, ErrSessionForbidden
+	}
+	var agentID *uint
+	if sessionScopeRestricted(scope) {
+		agentID = &scope.UserID
+	}
+	return s.repo.ListVisibleDialogueMemories(ctx, strings.TrimSpace(customerID), agentID, page, pageSize)
+}
+
 func (s *DialogueMemoryService) ListByCustomerID(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error) {
 	return s.ListByCustomerIDPaged(ctx, customerID, 1, limit)
 }
 
-// ListByCustomerIDPaged 分页取记忆。page 从 1 起，pageSize 上限 100。
 func (s *DialogueMemoryService) ListByCustomerIDPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
 	if s.repo == nil {
 		return nil, 0, nil
@@ -220,7 +266,6 @@ func (s *DialogueMemoryService) RecordObjection(ctx context.Context, sessionID, 
 	return nil
 }
 
-// UpdatePurchaseIntent 更新购买意向
 func (s *DialogueMemoryService) UpdatePurchaseIntent(ctx context.Context, sessionID, level string) error {
 	if level != "high" && level != "medium" && level != "low" {
 		level = "low"
@@ -237,7 +282,6 @@ func (s *DialogueMemoryService) UpdatePurchaseIntent(ctx context.Context, sessio
 	return nil
 }
 
-// RecordIntent 记录意图轨迹
 func (s *DialogueMemoryService) RecordIntent(ctx context.Context, sessionID, intentType string) error {
 	mem, err := s.GetOrCreateMemory(ctx, sessionID, "")
 	if err != nil {
@@ -255,7 +299,6 @@ func (s *DialogueMemoryService) RecordIntent(ctx context.Context, sessionID, int
 	return s.repo.SaveDialogueMemory(ctx, mem)
 }
 
-// RecordSOP 记录 SOP 经历
 func (s *DialogueMemoryService) RecordSOP(ctx context.Context, sessionID, sopName string) error {
 	mem, err := s.GetOrCreateMemory(ctx, sessionID, "")
 	if err != nil {
@@ -270,31 +313,41 @@ func (s *DialogueMemoryService) RecordSOP(ctx context.Context, sessionID, sopNam
 	return s.repo.SaveDialogueMemory(ctx, mem)
 }
 
-// BuildContext 构建对话上下文（短期+长期+事实）
-func (s *DialogueMemoryService) BuildContext(ctx context.Context, sessionID, customerID string) (string, error) {
-	short, _ := s.GetShortTermMemory(ctx, sessionID)
-	long, _ := s.GetLongTermMemory(ctx, sessionID)
+func (s *DialogueMemoryService) BuildContext(ctx context.Context, sessionID, _ string) (string, error) {
+	memory, err := s.GetLongTermMemory(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	return s.BuildSessionContext(ctx, memory)
+}
+
+func (s *DialogueMemoryService) BuildSessionContext(ctx context.Context, long *model.DialogueMemory) (string, error) {
+	if long == nil {
+		return "", ErrCustomerSessionNotFound
+	}
+	short, err := s.GetShortTermMemory(ctx, long.SessionID)
+	if err != nil {
+		return "", err
+	}
 	var sb strings.Builder
 	sb.WriteString("【客户长期记忆】\n")
-	if long != nil {
-		if long.CustomerName != "" {
-			sb.WriteString(fmt.Sprintf("客户姓名: %s\n", long.CustomerName))
-		}
-		if long.Budget != "" {
-			sb.WriteString(fmt.Sprintf("预算: %s\n", long.Budget))
-		}
-		if long.Demand != "" {
-			sb.WriteString(fmt.Sprintf("需求: %s\n", long.Demand))
-		}
-		if len(long.Objections) > 0 {
-			sb.WriteString(fmt.Sprintf("历史异议: %v\n", long.Objections))
-		}
-		if long.PurchaseIntent != "" {
-			sb.WriteString(fmt.Sprintf("购买意向: %s\n", long.PurchaseIntent))
-		}
-		if long.Summary != "" {
-			sb.WriteString(fmt.Sprintf("历史摘要: %s\n", long.Summary))
-		}
+	if long.CustomerName != "" {
+		sb.WriteString(fmt.Sprintf("客户姓名: %s\n", long.CustomerName))
+	}
+	if long.Budget != "" {
+		sb.WriteString(fmt.Sprintf("预算: %s\n", long.Budget))
+	}
+	if long.Demand != "" {
+		sb.WriteString(fmt.Sprintf("需求: %s\n", long.Demand))
+	}
+	if len(long.Objections) > 0 {
+		sb.WriteString(fmt.Sprintf("历史异议: %v\n", long.Objections))
+	}
+	if long.PurchaseIntent != "" {
+		sb.WriteString(fmt.Sprintf("购买意向: %s\n", long.PurchaseIntent))
+	}
+	if long.Summary != "" {
+		sb.WriteString(fmt.Sprintf("历史摘要: %s\n", long.Summary))
 	}
 	sb.WriteString("\n【最近对话】\n")
 	for _, m := range short {
@@ -422,10 +475,6 @@ func (s *DialogueMemoryService) updateLongTermSummary(ctx context.Context, mem *
   "next_action_suggestion": "建议下一步动作"
 }`, mem.Summary, mem.KeyFacts, mem.Objections, mem.IntentTrail, strings.Join(lines, "\n"))
 
-	// 500 tokens 装不下「50-150 字摘要 + key_facts + next_action_suggestion」：
-	// 中文一个汉字约 1-2 token，摘要写满 150 字后 key_facts 就被截断，
-	// JSON 不闭合导致 extractBalanced 返回空、整次摘要失败（线上 6 小时 132 次）。
-	// 提到 1200 并降低摘要长度上限，给键值对留出余量。
 	req := llm.DispatchRequest{
 		Scenario:    llm.ScenarioLongSummary,
 		Prompt:      prompt,

@@ -95,7 +95,6 @@
         >
           <el-form
             inline
-            label-width="60px"
             @submit.prevent
           >
             <el-form-item label="平台">
@@ -103,6 +102,7 @@
                 v-model="messageFilters.platform"
                 placeholder="渠道平台"
                 clearable
+                style="width: 160px"
               />
             </el-form-item>
             <el-form-item label="线索角色">
@@ -148,11 +148,15 @@
             empty-text="权限内暂无消息"
           >
             <el-table-column
-              prop="id"
-              label="消息ID"
+              prop="message_id"
+              :label="t('leadEvidence.sourceMessageId')"
               min-width="180"
               show-overflow-tooltip
-            />
+            >
+              <template #default="{ row }">
+                {{ row.message_id || t('leadEvidence.notRecorded') }}
+              </template>
+            </el-table-column>
             <el-table-column
               label="平台"
               min-width="120"
@@ -167,11 +171,15 @@
               min-width="100"
             />
             <el-table-column
-              prop="content"
-              label="内容"
+              prop="summary"
+              :label="t('leadEvidence.summary')"
               min-width="260"
               show-overflow-tooltip
-            />
+            >
+              <template #default="{ row }">
+                {{ row.summary || t('leadEvidence.notRecorded') }}
+              </template>
+            </el-table-column>
             <el-table-column
               label="判定来源"
               min-width="110"

@@ -6,35 +6,34 @@
     >
       <div class="header-content">
         <div>
-          <h2>FAQ 知识库</h2>
+          <h2>{{ t('faqAudit.title') }}</h2>
           <p class="subtitle">
-            Layer1 FAQ 快速匹配知识库：客户消息命中即跳过 LLM 直接返回标准答案
+            {{ t('faqAudit.subtitle') }}
           </p>
         </div>
         <div class="header-actions">
           <el-button
             :loading="loading"
-            @click="loadList"
+            @click="refreshPage"
           >
             <el-icon><Refresh /></el-icon>
-            刷新
+            {{ t('faqAudit.refresh') }}
           </el-button>
           <el-button @click="goTest">
             <el-icon><Aim /></el-icon>
-            匹配测试
+            {{ t('faqAudit.matchTitle') }}
           </el-button>
           <el-button
             type="primary"
             @click="goCreate"
           >
             <el-icon><Plus /></el-icon>
-            新建 FAQ
+            {{ t('faqAudit.create') }}
           </el-button>
         </div>
       </div>
     </el-card>
 
-    
     <el-row
       v-if="stats"
       :gutter="20"
@@ -46,10 +45,10 @@
           class="stat-card"
         >
           <div class="stat-label">
-            总数
+            {{ t('faqAudit.total') }}
           </div>
           <div class="stat-value">
-            {{ stats.total || 0 }}
+            {{ stats.total }}
           </div>
         </el-card>
       </el-col>
@@ -59,10 +58,10 @@
           class="stat-card"
         >
           <div class="stat-label">
-            启用
+            {{ t('faqAudit.enabled') }}
           </div>
           <div class="stat-value text-success">
-            {{ stats.enabled || 0 }}
+            {{ stats.enabled }}
           </div>
         </el-card>
       </el-col>
@@ -72,7 +71,7 @@
           class="stat-card"
         >
           <div class="stat-label">
-            启用率
+            {{ t('faqAudit.enableRate') }}
           </div>
           <div class="stat-value text-primary">
             {{ enableRate }}
@@ -85,7 +84,7 @@
           class="stat-card"
         >
           <div class="stat-label">
-            分类数
+            {{ t('faqAudit.currentPageCategoryCount') }}
           </div>
           <div class="stat-value text-info">
             {{ categoryCount }}
@@ -94,7 +93,6 @@
       </el-col>
     </el-row>
 
-    
     <el-card
       shadow="never"
       class="filter-card"
@@ -104,56 +102,50 @@
         :model="filter"
         @submit.prevent
       >
-        <el-form-item label="关键词">
+        <el-form-item :label="t('faqAudit.keyword')">
           <el-input
             v-model="filter.keyword"
-            placeholder="搜索问题/答案/关键词"
+            :placeholder="t('faqAudit.searchQuestionAnswer')"
             clearable
             style="width: 240px"
             @keyup.enter="onSearch"
             @clear="onSearch"
           />
         </el-form-item>
-        <el-form-item label="分类">
-          <el-select
-            v-model="filter.category"
-            placeholder="全部分类"
-            clearable
-            style="width: 160px"
-            @change="onSearch"
-          >
-            <el-option
-              v-for="c in categoryOptions"
-              :key="c"
-              :label="c"
-              :value="c"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="意图">
+        <el-form-item :label="t('faqAudit.category')">
           <el-input
-            v-model="filter.intent"
-            placeholder="如: shipping, refund"
+            v-model="filter.category"
+            :placeholder="t('faqAudit.searchCategory')"
             clearable
             style="width: 160px"
             @keyup.enter="onSearch"
             @clear="onSearch"
           />
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item :label="t('faqAudit.intent')">
+          <el-input
+            v-model="filter.intent"
+            :placeholder="t('faqAudit.searchIntent')"
+            clearable
+            style="width: 160px"
+            @keyup.enter="onSearch"
+            @clear="onSearch"
+          />
+        </el-form-item>
+        <el-form-item :label="t('faqAudit.status')">
           <el-select
             v-model="filter.enabled"
-            placeholder="全部状态"
+            :placeholder="t('faqAudit.allStatuses')"
             clearable
             style="width: 130px"
             @change="onSearch"
           >
             <el-option
-              label="启用"
+              :label="t('faqAudit.enabled')"
               :value="true"
             />
             <el-option
-              label="禁用"
+              :label="t('faqAudit.disabled')"
               :value="false"
             />
           </el-select>
@@ -164,18 +156,28 @@
             @click="onSearch"
           >
             <el-icon><Search /></el-icon>
-            搜索
+            {{ t('faqAudit.search') }}
           </el-button>
           <el-button @click="resetFilter">
-            重置
+            {{ t('faqAudit.reset') }}
           </el-button>
         </el-form-item>
       </el-form>
     </el-card>
 
-    
     <el-card shadow="never">
+      <el-alert
+        v-if="listFailed"
+        type="error"
+        :closable="false"
+        :title="t('faqAudit.listLoadFailed')"
+      >
+        <el-button @click="loadList">
+          {{ t('faqAudit.retry') }}
+        </el-button>
+      </el-alert>
       <el-table
+        v-else
         v-loading="loading"
         :data="list"
         stripe
@@ -188,7 +190,7 @@
           align="center"
         />
         <el-table-column
-          label="问题"
+          :label="t('faqAudit.question')"
           min-width="280"
           show-overflow-tooltip
         >
@@ -218,7 +220,7 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="答案预览"
+          :label="t('faqAudit.answerPreview')"
           min-width="220"
           show-overflow-tooltip
         >
@@ -227,27 +229,27 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="所属知识库"
+          :label="t('faqAudit.agentOwnership')"
           width="180"
           show-overflow-tooltip
         >
           <template #default="{ row }">
             <el-tag
-              v-if="getKBName(row.kb_id)"
+              v-if="getAgentName(row.agent_id)"
               size="small"
               type="success"
               effect="plain"
             >
-              {{ getKBName(row.kb_id) }}
+              {{ getAgentName(row.agent_id) }}
             </el-tag>
             <span
               v-else
               class="text-muted"
-            >未挂载</span>
+            >{{ getAgentStatus(row.agent_id) }}</span>
           </template>
         </el-table-column>
         <el-table-column
-          label="分类"
+          :label="t('faqAudit.category')"
           width="120"
           align="center"
         >
@@ -263,7 +265,7 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="意图"
+          :label="t('faqAudit.intent')"
           width="120"
           align="center"
         >
@@ -279,7 +281,7 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="置信度"
+          :label="t('faqAudit.confidence')"
           width="100"
           align="center"
         >
@@ -294,7 +296,7 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="命中次数"
+          :label="t('faqAudit.hitCount')"
           width="100"
           align="center"
         >
@@ -308,7 +310,7 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="状态"
+          :label="t('faqAudit.status')"
           width="90"
           align="center"
         >
@@ -321,15 +323,15 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="更新时间"
+          :label="t('faqAudit.updatedAt')"
           width="160"
         >
           <template #default="{ row }">
-            {{ formatTime(row.updated_at) }}
+            {{ fmtTime(row.updated_at) }}
           </template>
         </el-table-column>
         <el-table-column
-          label="操作"
+          :label="t('faqAudit.actions')"
           width="180"
           fixed="right"
         >
@@ -340,15 +342,17 @@
               size="small"
               @click="goEdit(row)"
             >
-              编辑
+              {{ t('faqAudit.edit') }}
             </el-button>
             <el-button
               link
               type="primary"
               size="small"
+              :disabled="loading || agentOptionsLoading || !isAgentAvailable(row.agent_id)"
+              :title="getRowTestDisabledReason(row.agent_id)"
               @click="onTestOne(row)"
             >
-              测试
+              {{ t('faqAudit.testRow') }}
             </el-button>
             <el-button
               link
@@ -356,16 +360,19 @@
               size="small"
               @click="onDelete(row)"
             >
-              删除
+              {{ t('faqAudit.delete') }}
             </el-button>
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="暂无 FAQ 数据" />
+          <el-empty :description="t('faqAudit.noFaq')" />
         </template>
       </el-table>
 
-      <div class="pagination-wrap">
+      <div
+        v-if="!listFailed"
+        class="pagination-wrap"
+      >
         <el-pagination
           v-model:current-page="page"
           v-model:page-size="pageSize"
@@ -378,55 +385,76 @@
       </div>
     </el-card>
 
-    
     <el-dialog
-      v-model="testDialogVisible"
-      title="FAQ 匹配测试"
+      :model-value="testDialogVisible"
+      :title="t('faqAudit.matchTitle')"
       width="640px"
       top="6vh"
+      @close="closeTestDialog"
     >
+      <el-alert
+        v-if="agentOptionsFailed"
+        class="test-feedback"
+        type="error"
+        :closable="false"
+        :title="t('faqAudit.agentLoadFailed')"
+      >
+        <el-button @click="loadAgentOptions">
+          {{ t('faqAudit.retry') }}
+        </el-button>
+      </el-alert>
       <el-form
         :model="testForm"
-        label-width="80px"
+        :label-width="t('faqAudit.matchLabelWidth')"
       >
-        <el-form-item label="智能体">
+        <el-form-item :label="t('faqAudit.agent')">
           <el-select
             v-model="testForm.agent_id"
             filterable
             clearable
-            placeholder="请选择要匹配的智能体"
+            :disabled="rowTestMode"
+            :placeholder="t('faqAudit.selectAgent')"
             style="width: 100%"
+            @change="invalidateTest"
           >
+            <el-option
+              v-if="rowTestMode && testForm.agent_id && !isAgentAvailable(testForm.agent_id)"
+              :label="getAgentStatus(testForm.agent_id)"
+              :value="testForm.agent_id"
+              disabled
+            />
             <el-option
               v-for="a in agentOptions"
               :key="a.id"
-              :label="a.name || a.agent_name || ('智能体 ' + a.id)"
+              :label="a.name || a.agent_name || t('faqAudit.agentFallback', { id: a.id })"
               :value="a.id"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="测试问题">
+        <el-form-item :label="t('faqAudit.testQuestion')">
           <el-input
             v-model="testForm.msg"
             type="textarea"
             :rows="2"
-            placeholder="请输入要匹配的测试问题"
+            :placeholder="t('faqAudit.enterTestQuestion')"
+            @input="invalidateTest"
           />
         </el-form-item>
         <el-form-item>
           <el-button
             type="primary"
             :loading="testLoading"
-            @click="runTest"
+            :disabled="agentOptionsLoading || agentOptionsFailed"
+            @click="runTest()"
           >
             <el-icon><Aim /></el-icon>
-            执行匹配
+            {{ t('faqAudit.runMatch') }}
           </el-button>
         </el-form-item>
       </el-form>
-      <template v-if="testResult.length">
+      <template v-if="testOutcome === 'success' && testResult.length">
         <el-divider content-position="left">
-          匹配结果
+          {{ t('faqAudit.matchResults') }}
         </el-divider>
         <el-table
           :data="testResult"
@@ -436,21 +464,21 @@
         >
           <el-table-column
             type="index"
-            label="排名"
+            :label="t('faqAudit.rank')"
             width="70"
             align="center"
           />
           <el-table-column
-            label="问题"
+            :label="t('faqAudit.question')"
             min-width="200"
             show-overflow-tooltip
           >
             <template #default="{ row }">
-              {{ row.entry?.question }}
+              {{ row.entry?.question || t('faqAudit.notProvided') }}
             </template>
           </el-table-column>
           <el-table-column
-            label="置信度"
+            :label="t('faqAudit.confidence')"
             width="100"
             align="center"
           >
@@ -459,12 +487,12 @@
                 :type="getMatchTagType(row.score)"
                 size="small"
               >
-                {{ Math.min(100, (row.score * 100)).toFixed(0) }}%
+                {{ formatScore(row.score) }}
               </el-tag>
             </template>
           </el-table-column>
           <el-table-column
-            label="匹配类型"
+            :label="t('faqAudit.matchType')"
             width="120"
             align="center"
           >
@@ -479,9 +507,34 @@
           </el-table-column>
         </el-table>
       </template>
+      <el-alert
+        v-else-if="testOutcome === 'error'"
+        class="test-feedback"
+        type="error"
+        :closable="false"
+        :title="testError"
+      >
+        <el-button
+          v-if="agentOptionsFailed || (testForm.msg.trim() && isAgentAvailable(testForm.agent_id))"
+          @click="agentOptionsFailed ? loadAgentOptions(true) : runTest()"
+        >
+          {{ t('faqAudit.retry') }}
+        </el-button>
+      </el-alert>
+      <el-alert
+        v-else-if="testOutcome === 'unavailable'"
+        class="test-feedback"
+        type="warning"
+        :closable="false"
+        :title="testError"
+      >
+        <el-button @click="loadAgentOptions(true)">
+          {{ t('faqAudit.retry') }}
+        </el-button>
+      </el-alert>
       <el-empty
-        v-else-if="!testLoading && testTouched"
-        description="无匹配结果"
+        v-else-if="testOutcome === 'success' && !testResult.length"
+        :description="t('faqAudit.noMatch')"
         :image-size="60"
       />
     </el-dialog>
@@ -489,25 +542,30 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, reactive as _reactive } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Plus, Search, Aim } from '@element-plus/icons-vue'
 import { faqApi } from '@/api/faq'
-import { listKBs } from '@/api/knowledgeBase'
 import { listEnabledAgents } from '@/api/aiAgent'
 import { filterGeneralAiAgents } from '@/constants/aiAgentType'
 import { isUserReportedError } from '@/utils/errorReporting'
+import { fmtTime } from '@/utils/time'
 
 const router = useRouter()
 const route = useRoute()
 
-const loading = ref(false);
+const loading = ref(false)
+const listFailed = ref(false)
+const listRequest = ref(0)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const stats = ref(null)
+const statsRequest = ref(0)
+const { t } = useI18n()
 const filter = ref({
   keyword: '',
   category: '',
@@ -515,38 +573,9 @@ const filter = ref({
   enabled: ''
 })
 
-const kbMap = ref({});
-
-const loadKBMap = async () => {
-  try {
-    const res = await listKBs({ kb_type: 'faq', page: 1, page_size: 200 }).catch(() => null)
-    const items = Array.isArray(res) ? res : res?.list || res?.items || []
-    const map = {}
-    items.forEach((it) => {
-      map[it.id] = { name: it.name, kb_code: it.kb_code }
-    })
-    kbMap.value = map
-  } catch  {
-    kbMap.value = {};
-  }
-};
-
-const getKBName = (kbId) => {
-  if (kbId == null || kbId === '' || kbId === 0) return ''
-  const info = kbMap.value[kbId]
-  if (!info) return ''
-  return info.kb_code ? `[${info.kb_code}] ${info.name}` : info.name
-}
-
-const categoryOptions = computed(() => {
-  const set = new Set()
-  list.value.forEach((it) => { if (it.category) set.add(it.category) })
-  return Array.from(set)
-});
-
 const enableRate = computed(() => {
-  if (!stats.value?.total) return '0%'
-  return `${Math.round((stats.value.enabled / stats.value.total) * 100)}%`
+  if (!stats.value?.total) return `0${t('faqAudit.percent')}`
+  return `${Math.round((stats.value.enabled / stats.value.total) * 100)}${t('faqAudit.percent')}`
 })
 
 const categoryCount = computed(() => {
@@ -557,24 +586,23 @@ const categoryCount = computed(() => {
 
 const testDialogVisible = ref(false);
 const testLoading = ref(false)
-const testTouched = ref(false)
-// 后端 /api/faqs/match 要求 agent_id（FAQ 与智能体 1 对 1），不传必然 400
-const testForm = ref({ msg: '', agent_id: null })
+const testOutcome = ref('idle')
+const testError = ref('')
+const rowTestMode = ref(false)
+const matchRequest = ref(0)
+const agentOptionsLoading = ref(false)
+const agentOptionsFailed = ref(false)
+const agentRequest = ref(0)
+let agentOptionsPromise
+const testForm = reactive({ msg: '', agent_id: null })
 const agentOptions = ref([])
 const testResult = ref([])
+const testSession = ref(0)
 
 const truncate = (text, len) => {
   if (!text) return '-'
   return text.length > len ? text.slice(0, len) + '...' : text
 };
-
-const formatTime = (t) => {
-  if (!t) return '-'
-  const d = new Date(t)
-  if (isNaN(d.getTime())) return '-'
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 const getConfColor = (c) => {
   if (c >= 0.8) return '#67c23a'
@@ -588,8 +616,37 @@ const getMatchTagType = (s) => {
   return 'info'
 }
 
+const formatScore = (score) => `${Math.round(Math.max(0, Math.min(1, Number(score) || 0)) * 100)}%`
+
+const getAgent = (agentId) => agentOptions.value.find(agent => Number(agent.id) === Number(agentId))
+
+const getAgentName = (agentId) => {
+  const agent = getAgent(agentId)
+  if (!agent) return ''
+  return agent.name || agent.agent_name || t('faqAudit.agentFallback', { id: agent.id })
+}
+
+const getAgentStatus = (agentId) => {
+  if (!agentId) return t('faqAudit.unowned')
+  if (agentOptionsLoading.value) return t('faqAudit.agentLoading')
+  if (agentOptionsFailed.value) return t('faqAudit.agentLoadFailed')
+  return t('faqAudit.agentUnavailable', { id: agentId })
+}
+
+const isAgentAvailable = (agentId) => Boolean(agentId && getAgent(agentId))
+
+const getRowTestDisabledReason = (agentId) => {
+  if (!agentId) return t('faqAudit.rowTestUnavailableUnowned')
+  if (agentOptionsLoading.value) return t('faqAudit.agentLoading')
+  if (agentOptionsFailed.value) return t('faqAudit.agentLoadFailed')
+  if (!isAgentAvailable(agentId)) return t('faqAudit.rowTestUnavailable', { id: agentId })
+  return ''
+}
+
 const loadList = async () => {
+  const requestId = ++listRequest.value
   loading.value = true
+  listFailed.value = false
   try {
     const params = {
       page: page.value,
@@ -602,23 +659,39 @@ const loadList = async () => {
       params.enabled = filter.value.enabled
     }
     const res = await faqApi.list(params)
-    list.value = res?.list || []
-    total.value = res?.total || 0
-  } catch (e) {
-    ElMessage.error('加载 FAQ 列表失败：' + (e.message || '未知错误'))
+    if (requestId !== listRequest.value) return
+    if (!Array.isArray(res?.list) || !Number.isSafeInteger(Number(res.total)) || Number(res.total) < 0) {
+      throw new TypeError('Invalid FAQ list response')
+    }
+    list.value = res.list
+    total.value = Number(res.total)
+  } catch {
+    if (requestId !== listRequest.value) return
+    list.value = []
+    total.value = 0
+    listFailed.value = true
   } finally {
-    loading.value = false
-  }
-};
-
-const loadStats = async () => {
-  try {
-    const res = await faqApi.stats()
-    stats.value = res || { total: 0, enabled: 0 }
-  } catch (e) {
-    console.warn('加载 FAQ 统计失败：', e?.message);
+    if (requestId === listRequest.value) loading.value = false
   }
 }
+
+const loadStats = async () => {
+  const requestId = ++statsRequest.value
+  try {
+    const res = await faqApi.stats()
+    if (requestId !== statsRequest.value) return
+    const totalCount = Number(res?.total)
+    const enabledCount = Number(res?.enabled)
+    if (!Number.isSafeInteger(totalCount) || totalCount < 0 || !Number.isSafeInteger(enabledCount) || enabledCount < 0) {
+      throw new TypeError('Invalid FAQ statistics response')
+    }
+    stats.value = { total: totalCount, enabled: enabledCount }
+  } catch {
+    if (requestId === statsRequest.value) stats.value = null
+  }
+}
+
+const refreshPage = async () => Promise.all([loadList(), loadStats(), loadAgentOptions(true)])
 
 const onSearch = () => {
   page.value = 1
@@ -645,108 +718,165 @@ const goEdit = (row) => {
 }
 
 const goTest = () => {
-  testTouched.value = false
+  ++testSession.value
+  rowTestMode.value = false
   testResult.value = []
-  testForm.value = { msg: '', agent_id: testForm.value.agent_id || null }
+  testOutcome.value = 'idle'
+  testError.value = ''
+  testForm.msg = ''
   testDialogVisible.value = true
-  loadAgentOptions()
+  loadAgentOptions(true)
 }
 
-const loadAgentOptions = async () => {
-  if (agentOptions.value.length) return
+const loadAgentOptions = async (force = false) => {
+  if (agentOptionsPromise) return agentOptionsPromise
+  if (!force && agentOptions.value.length) return agentOptions.value
+  const requestId = ++agentRequest.value
+  agentOptionsLoading.value = true
+  agentOptionsFailed.value = false
+  agentOptionsPromise = (async () => {
+    try {
+      const res = await listEnabledAgents()
+      const options = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
+      if (requestId !== agentRequest.value) return agentOptions.value
+      agentOptions.value = options
+      if (!rowTestMode.value && !isAgentAvailable(testForm.agent_id) && options.length) {
+        testForm.agent_id = options[0].id
+      }
+      return options
+    } catch {
+      if (requestId !== agentRequest.value) return agentOptions.value
+      agentOptions.value = []
+      agentOptionsFailed.value = true
+      return []
+    } finally {
+      if (requestId === agentRequest.value) agentOptionsLoading.value = false
+    }
+  })()
   try {
-    const res = await listEnabledAgents()
-    const list = filterGeneralAiAgents(Array.isArray(res) ? res : (res?.list || []))
-    agentOptions.value = list
-    if (!testForm.value.agent_id && list.length) testForm.value.agent_id = list[0].id
-  } catch {
-    agentOptions.value = []
+    return await agentOptionsPromise
+  } finally {
+    agentOptionsPromise = null
   }
 }
 
 const onToggle = async (row, v) => {
   row._toggling = true
   try {
-    // 专用 toggle 端点只收 enabled，避免全量 Update 的 agent_id required 校验
     await faqApi.toggle(row.id, v)
-    ElMessage.success(v ? '已启用' : '已禁用')
-    await loadList()
-    await loadStats()
-  } catch (e) {
-    ElMessage.error('状态切换失败：' + (e.message || '未知错误'))
+    ElMessage.success(v ? t('faqAudit.enabled') : t('faqAudit.disabled'))
+    await refreshPage()
+  } catch (error) {
+    if (!isUserReportedError(error)) ElMessage.error(t('faqAudit.toggleFailed'))
   } finally {
     row._toggling = false
   }
 };
 
-const _stripToPayload = (row) => ({
-  question: row.question,
-  answer: row.answer,
-  keywords: row.keywords || [],
-  category: row.category || '',
-  intent: row.intent || '',
-  confidence: row.confidence || 0
-})
-
 const onDelete = (row) => {
-  ElMessageBox.confirm(`确认删除 FAQ「${truncate(row.question, 30)}」吗？删除后不可恢复。`, '删除确认', {
+  ElMessageBox.confirm(t('faqAudit.deleteConfirm', { question: truncate(row.question, 30) }), t('faqAudit.deleteTitle'), {
     type: 'warning',
-    confirmButtonText: '确认删除',
-    cancelButtonText: '取消'
+    confirmButtonText: t('faqAudit.confirmDelete'),
+    cancelButtonText: t('faqAudit.cancel')
   }).then(async () => {
     try {
       await faqApi.remove(row.id)
-      ElMessage.success('删除成功')
-      await loadList()
-      await loadStats()
-    } catch (e) {
-      ElMessage.error('删除失败：' + (e.message || '未知错误'))
+      ElMessage.success(t('faqAudit.deleteSuccess'))
+      await refreshPage()
+    } catch (error) {
+      if (!isUserReportedError(error)) ElMessage.error(t('faqAudit.deleteFailed'))
     }
   }).catch(() => {})
 };
 
 const onTestOne = (row) => {
-  testTouched.value = true
-  testForm.value.msg = row.question
+  ++testSession.value
+  const sessionId = testSession.value
+  const requestedQuestion = row.question || ''
+  const requestedAgentId = row.agent_id || null
+  rowTestMode.value = true
+  testForm.msg = requestedQuestion
+  testForm.agent_id = requestedAgentId
+  testOutcome.value = 'idle'
+  testError.value = ''
+  testResult.value = []
   testDialogVisible.value = true
-  loadAgentOptions()
-  runTest()
-};
+  loadAgentOptions(true).then((options) => {
+    if (sessionId !== testSession.value || !testDialogVisible.value) return
+    if (testForm.msg !== requestedQuestion || Number(testForm.agent_id || 0) !== Number(requestedAgentId || 0)) return
+    if (agentOptionsFailed.value) {
+      testOutcome.value = 'error'
+      testError.value = t('faqAudit.agentLoadFailed')
+      return
+    }
+    if (!testForm.agent_id || !options.some(agent => Number(agent.id) === Number(testForm.agent_id))) {
+      testOutcome.value = 'unavailable'
+      testError.value = testForm.agent_id
+        ? t('faqAudit.rowTestUnavailable', { id: testForm.agent_id })
+        : t('faqAudit.rowTestUnavailableUnowned')
+      return
+    }
+    runTest(sessionId)
+  })
+}
 
-const runTest = async () => {
-  if (!testForm.value.msg || !testForm.value.msg.trim()) {
-    ElMessage.warning('请输入测试问题')
+const invalidateTest = () => {
+  ++matchRequest.value
+  testLoading.value = false
+  testResult.value = []
+  testOutcome.value = 'idle'
+  testError.value = ''
+}
+
+const closeTestDialog = () => {
+  testDialogVisible.value = false
+  ++testSession.value
+  invalidateTest()
+}
+
+const runTest = async (sessionId = testSession.value) => {
+  const msg = testForm.msg.trim()
+  const agentId = Number(testForm.agent_id)
+  if (!msg) {
+    testOutcome.value = 'error'
+    testError.value = t('faqAudit.enterTestQuestion')
     return
   }
-  if (!testForm.value.agent_id) {
-    ElMessage.warning('请选择智能体')
+  if (!Number.isSafeInteger(agentId) || agentId <= 0) {
+    testOutcome.value = 'unavailable'
+    testError.value = t('faqAudit.selectAgent')
     return
   }
+  if (!isAgentAvailable(agentId)) {
+    testOutcome.value = 'unavailable'
+    testError.value = t('faqAudit.agentUnavailable', { id: agentId })
+    return
+  }
+  const requestId = ++matchRequest.value
   testLoading.value = true
-  testTouched.value = true
+  testOutcome.value = 'idle'
+  testError.value = ''
+  testResult.value = []
   try {
-    const res = await faqApi.match({ msg: testForm.value.msg, top_k: 5, agent_id: testForm.value.agent_id })
+    const res = await faqApi.match({ msg, top_k: 5, agent_id: agentId })
+    if (requestId !== matchRequest.value || sessionId !== testSession.value) return
+    if (res !== null && !Array.isArray(res)) throw new TypeError('Invalid FAQ match response')
     testResult.value = res || []
-  } catch (e) {
+    testOutcome.value = 'success'
+  } catch {
+    if (requestId !== matchRequest.value || sessionId !== testSession.value) return
     testResult.value = []
-    if (!isUserReportedError(e)) ElMessage.error('匹配失败：' + (e.message || '未知错误'))
+    testOutcome.value = 'error'
+    testError.value = t('faqAudit.matchFailed')
   } finally {
-    testLoading.value = false
+    if (requestId === matchRequest.value && sessionId === testSession.value) testLoading.value = false
   }
-};
+}
 
 onMounted(() => {
-  loadAgentOptions()
-  loadKBMap()
-  loadList()
-  loadStats()
-  // 入口页「匹配测试」卡片跳到本页时带 ?match=1，这里直接打开匹配测试弹窗；
-  // 打开后用 history.replaceState 清掉 query（不能走 router.replace：那会让本页
-  // 重新挂载，刚打开的弹窗会在 3 秒内被关掉，2026-11-07 拟人点验实测）。
-  if (route.query.match === '1') {
-    testDialogVisible.value = true
-    window.history.replaceState({ ...window.history.state }, '', '#/faq/list')
-  }
+  const entry = route.redirectedFrom
+  testDialogVisible.value = entry?.path === route.path && entry.query.match === '1'
+  refreshPage()
 })
 </script>
 

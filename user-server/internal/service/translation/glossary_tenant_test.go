@@ -13,20 +13,6 @@ import (
 	"hivemtk-user/internal/pkg/tenant"
 )
 
-// 本文件守住 Glossary 实体本轮修掉的两条多租户缺陷：
-//
-//  1. 缓存键不带租户 ⇒ 租户 A 的术语视图被喂给租户 B 的 LLM 输出后置校准。
-//  2. 术语 CRUD 之后调 cache.Clear 失效缓存，而 Redis 后端的 Clear 是
-//     FLUSHDB（internal/cache/redis.go:201）⇒ 一个租户管理员保存一条术语，
-//     把整台实例所有租户、所有模块的缓存一起掀了。
-//
-// 两条都不是"以后再说"的事：第 1 条是客户直接看到别家品牌名，
-// 第 2 条是跨租户跨模块的服务降级。
-
-// fakeCache 记录 Delete/Clear 调用，并持有一份可读写的键值对。
-//
-// 只实现本用例用到的方法；其余方法靠嵌入的 nil 接口（调用即 panic），
-// 免得用例"恰好没碰到"某个方法就以为它是对的。
 type fakeCache struct {
 	cache.Cache
 	mu      sync.Mutex
@@ -60,7 +46,7 @@ func (f *fakeCache) GetJSON(_ context.Context, key string, dest any) error {
 	defer f.mu.Unlock()
 	raw, ok := f.store[key]
 	if !ok {
-		return context.Canceled // 任何非 nil error 都算"未命中"
+		return context.Canceled
 	}
 	return json.Unmarshal([]byte(raw), dest)
 }
@@ -86,7 +72,6 @@ func (f *fakeCache) keys() map[string]string {
 	return out
 }
 
-// fakeGlossaryRepo 返回固定的一份术语表。
 type fakeGlossaryRepo struct {
 	terms []*model.Glossary
 }
@@ -103,7 +88,7 @@ func (r *fakeGlossaryRepo) Delete(_ context.Context, _ string) error          { 
 func (r *fakeGlossaryRepo) ListByCategory(_ context.Context, _ string) ([]*model.Glossary, error) {
 	return r.terms, nil
 }
-func (r *fakeGlossaryRepo) ListAll(_ context.Context, _, _ string, _, _ int) ([]*model.Glossary, int64, error) {
+func (r *fakeGlossaryRepo) ListAll(_ context.Context, _, _, _ string, _, _ int) ([]*model.Glossary, int64, error) {
 	return r.terms, int64(len(r.terms)), nil
 }
 
@@ -111,7 +96,6 @@ func ctxWithTenant(id uint) context.Context {
 	return tenant.WithTenantID(context.Background(), id)
 }
 
-// TestGlossaryCacheKey_IsolatesTenants 键必须带租户维度。
 func TestGlossaryCacheKey_IsolatesTenants(t *testing.T) {
 	k1 := glossaryCacheKey(ctxWithTenant(1), "en")
 	k2 := glossaryCacheKey(ctxWithTenant(2), "en")
@@ -126,9 +110,6 @@ func TestGlossaryCacheKey_IsolatesTenants(t *testing.T) {
 	}
 }
 
-// TestGlossaryInvalidateAll_DoesNotFlushWholeCache 失效缓存不得调 cache.Clear。
-//
-// 这条是本轮修掉的最高危项：Redis 后端 Clear = FLUSHDB。
 func TestGlossaryInvalidateAll_DoesNotFlushWholeCache(t *testing.T) {
 	fc := newFakeCache()
 	svc := NewGlossaryService(&fakeGlossaryRepo{}, fc)
@@ -148,7 +129,6 @@ func TestGlossaryInvalidateAll_DoesNotFlushWholeCache(t *testing.T) {
 	}
 }
 
-// TestGlossaryInvalidateAll_OnlyTouchesOwnTenant 失效只作用于本租户。
 func TestGlossaryInvalidateAll_OnlyTouchesOwnTenant(t *testing.T) {
 	fc := newFakeCache()
 	other := glossaryCacheKey(ctxWithTenant(2), "en")
@@ -162,7 +142,6 @@ func TestGlossaryInvalidateAll_OnlyTouchesOwnTenant(t *testing.T) {
 	}
 }
 
-// TestGlossaryLoadByLang_DoesNotReuseOtherTenantCache 租户 B 不得命中租户 A 的缓存。
 func TestGlossaryLoadByLang_DoesNotReuseOtherTenantCache(t *testing.T) {
 	fc := newFakeCache()
 	repo := &fakeGlossaryRepo{terms: []*model.Glossary{
@@ -179,7 +158,6 @@ func TestGlossaryLoadByLang_DoesNotReuseOtherTenantCache(t *testing.T) {
 		t.Fatalf("租户 1 术语视图不对: %+v", viewA.Mappings)
 	}
 
-	// 租户 2 的 ctx：必须走库（拿到自己的术语表），不能复用租户 1 的缓存。
 	repo2 := &fakeGlossaryRepo{terms: []*model.Glossary{
 		{TermID: "brand-b", Category: "brand", Status: "active",
 			Translations: model.JSONMap{"zh": "品牌乙", "en": "Brand B"}},

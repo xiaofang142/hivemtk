@@ -24,13 +24,14 @@
       <el-form
         inline
         class="mb-12"
+        @submit.prevent
       >
         <el-form-item label="类型">
           <el-select
             v-model="filter.asset_type"
             clearable
             placeholder="全部"
-            @change="fetchList"
+            @change="searchAssets"
           >
             <el-option
               label="智能体角色"
@@ -59,7 +60,7 @@
             v-model="filter.source"
             clearable
             placeholder="全部"
-            @change="fetchList"
+            @change="searchAssets"
           >
             <el-option
               label="平台购买"
@@ -76,14 +77,14 @@
             v-model="filter.keyword"
             placeholder="搜索名称"
             clearable
-            @clear="fetchList"
-            @keyup.enter="fetchList"
+            @clear="searchAssets"
+            @keyup.enter="searchAssets"
           />
         </el-form-item>
         <el-form-item>
           <el-button
             type="primary"
-            @click="fetchList"
+            @click="searchAssets"
           >
             查询
           </el-button>
@@ -203,12 +204,12 @@
       </el-table>
 
       <el-pagination
-        v-model:current-page="filter.page"
+        :current-page="filter.page"
         class="mt-12"
         :page-size="filter.size"
         :total="total"
         layout="total, prev, pager, next"
-        @current-change="fetchList"
+        @current-change="changePage"
       />
     </el-card>
 
@@ -335,18 +336,34 @@ const detailVisible = ref(false)
 const detailText = ref('')
 const form = ref({ name: '', asset_type: 'agent_persona', industry: '美妆', dataText: '' })
 
-const _sourceLabel = (s) => getSourceLabel(s)
-
+let listRequest = 0
 const fetchList = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
-    const resp = await listLocalAssets(filter.value)
-    const data = resp?.data || resp || {}
-    list.value = Array.isArray(data?.list) ? data.list : (Array.isArray(data) ? data : [])
-    total.value = data.total || 0
+    const resp = await listLocalAssets({ ...filter.value })
+    if (request !== listRequest) return
+    const result = resp?.data ?? resp
+    list.value = Array.isArray(result) ? result : result?.list || []
+    total.value = result?.total || 0
+  } catch {
+    if (request !== listRequest) return
+    list.value = []
+    total.value = 0
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
+}
+
+const searchAssets = () => {
+  filter.value.page = 1
+  return fetchList()
+}
+
+const changePage = page => {
+  if (filter.value.page === page) return
+  filter.value.page = page
+  return fetchList()
 }
 
 const handleSync = async (row) => {

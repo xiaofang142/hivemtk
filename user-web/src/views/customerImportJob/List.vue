@@ -105,6 +105,7 @@
                 accept=".csv,text/csv"
                 :on-change="onFileChange"
                 :on-remove="onFileRemove"
+                :on-exceed="replaceFile"
                 style="width: 100%"
               >
                 <el-button
@@ -113,6 +114,11 @@
                 >
                   选择文件
                 </el-button>
+                <template #tip>
+                  <div class="el-upload__tip">
+                    {{ t('importAudit.fileTip') }}
+                  </div>
+                </template>
               </el-upload>
             </el-form-item>
           </el-col>
@@ -123,8 +129,9 @@
             v-model="uploadForm.mapping_json"
             type="textarea"
             :rows="2"
-            placeholder="可选，JSON 格式，如 {&quot;客户名&quot;:&quot;name&quot;,&quot;手机号&quot;:&quot;phone&quot;}；留空使用模板表头"
+            :placeholder="mappingExample"
           />
+          <span class="muted">{{ t('importAudit.mappingTip', { example: mappingExample }) }}</span>
         </el-form-item>
 
         <el-form-item>
@@ -134,15 +141,15 @@
           <el-button
             type="primary"
             :loading="prechecking"
-            :disabled="!selectedFile"
+            :disabled="!selectedFile || executing"
             @click="doPrecheck"
           >
             预检
           </el-button>
           <el-button
-            v-if="currentJobId"
+            v-if="canExecuteCurrent"
             type="success"
-            :loading="executing"
+            :disabled="executing || loading || prechecking || !jobVersion(precheckReport.updated_at)"
             @click="doExecute(currentJobId)"
           >
             执行导入
@@ -183,38 +190,20 @@
         </el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="statusTag(precheckReport.status)">
-            {{ precheckReport.status || 'prechecked' }}
+            {{ statusText(precheckReport.status) }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="总行数">
           {{ num(precheckReport.total_rows) }}
         </el-descriptions-item>
-        <el-descriptions-item label="有效行">
-          {{ num(precheckReport.valid_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="无效行">
-          {{ num(precheckReport.invalid_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="重复行">
-          {{ num(precheckReport.duplicate_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="成功">
-          {{ num(precheckReport.success_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="失败">
-          {{ num(precheckReport.failed_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="跳过">
-          {{ num(precheckReport.skipped_rows) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="更新">
-          {{ num(precheckReport.updated_rows) }}
+        <el-descriptions-item :label="t('importAudit.rowDetails')">
+          {{ rowSummary(precheckReport, precheckReport) }}
         </el-descriptions-item>
         <el-descriptions-item label="去重策略">
           {{ precheckReport.dedup_strategy || uploadForm.dedup_strategy }}
         </el-descriptions-item>
-        <el-descriptions-item label="完成时间">
-          {{ fmtTime(precheckReport.completed_at || precheckReport.generated_at) }}
+        <el-descriptions-item :label="precheckReport.status === 'prechecked' ? t('importAudit.precheckTime') : t('importAudit.completionTime')">
+          {{ fmtTime(precheckReport.status === 'prechecked' ? precheckReport.generated_at : precheckReport.completed_at) }}
         </el-descriptions-item>
       </el-descriptions>
 
@@ -303,10 +292,7 @@
         >
           <template #default="{ row }">
             <span class="stat">总 {{ num(row.total_rows) }}</span>
-            <span class="stat ok">成 {{ num(row.success_rows) }}</span>
-            <span class="stat bad">败 {{ num(row.failed_rows) }}</span>
-            <span class="stat warn">跳 {{ num(row.skipped_rows) }}</span>
-            <span class="stat">更 {{ num(row.updated_rows) }}</span>
+            {{ rowSummary(row) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -339,10 +325,10 @@
             <el-button
               link
               type="success"
-              :disabled="row.status === 'completed' || row.status === 'running'"
-              @click="doExecute(row.job_id)"
+              :disabled="loading || executing || prechecking || !canExecuteHistory(row)"
+              @click="executeHistory(row)"
             >
-              执行
+              {{ actionLabel(row) }}
             </el-button>
             <el-button
               link
@@ -408,17 +394,8 @@
           <el-descriptions-item label="总行数">
             {{ num(detail.total_rows) }}
           </el-descriptions-item>
-          <el-descriptions-item label="成功">
-            {{ num(detail.success_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="失败">
-            {{ num(detail.failed_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="跳过">
-            {{ num(detail.skipped_rows) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="更新">
-            {{ num(detail.updated_rows) }}
+          <el-descriptions-item :label="t('importAudit.rowDetails')">
+            {{ rowSummary(detail, verifiedPrecheck(detail)) }}
           </el-descriptions-item>
           <el-descriptions-item label="更新时间">
             {{ fmtTime(detail.updated_at) }}
@@ -513,12 +490,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerImportJobApi } from '@/api/customerImportJob'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const loading = ref(false)
 const prechecking = ref(false)
@@ -535,6 +513,16 @@ const detail = ref(null)
 const errorsVisible = ref(false)
 const errorRows = ref([])
 const currentErrorJobId = ref('')
+const mappingExample = computed(() => JSON.stringify(locale.value === 'en' ? { client: 'name', mobile: 'phone' } : { 客户名: 'name', 手机号: 'phone' }))
+const identityFields = new Set(['phone', 'email', 'wechat_open_id', 'douyin_open_id', 'xiaohongshu_id', 'whatsapp_phone', 'telegram_chat_id'])
+const templateFields = new Set([...identityFields, 'name', 'tags', 'profile_tags', 'source_channel', 'source_account_id', 'company_id'])
+const submittedJobs = new Map()
+const conflictingJobs = new Set()
+let formVersion = 0
+let listRequest = 0
+let detailRequest = 0
+let errorsRequest = 0
+let disposed = false
 
 const uploadForm = reactive({
   entity_type: 'customer',
@@ -542,28 +530,52 @@ const uploadForm = reactive({
   mapping_json: '{}',
 })
 
+function invalidatePrecheck() {
+  formVersion++
+  prechecking.value = false
+  precheckReport.value = null
+}
+
+watch([selectedFile, uploadForm], invalidatePrecheck, { flush: 'sync' })
+
 const currentJobId = computed(() => precheckReport.value?.job_id || '')
+const canExecuteCurrent = computed(() => precheckReport.value?.status === 'prechecked' && precheckReport.value.valid_rows > 0)
 const reportErrors = computed(() => normalizeErrors(precheckReport.value?.errors))
 const reportErrorsPreview = computed(() => reportErrors.value.slice(0, 50))
 const activeStep = computed(() => {
   if (!precheckReport.value) return 0
-  if (['completed', 'failed', 'running'].includes(precheckReport.value.status)) return 3
-  return 1
+  if (precheckReport.value.status === 'prechecked') return 1
+  return precheckReport.value.status === 'completed' && !precheckReport.value.failed_rows ? 3 : 2
 })
-const reportSummary = computed(() => {
-  const r = precheckReport.value
-  if (!r) return ''
-  const status = r.status || 'prechecked'
-  return `任务 ${r.job_id || '-'} 状态=${statusText(status)}，总行 ${num(r.total_rows)}，有效 ${num(r.valid_rows)}，无效 ${num(r.invalid_rows)}，重复 ${num(r.duplicate_rows)}，成功 ${num(r.success_rows)}，失败 ${num(r.failed_rows)}，跳过 ${num(r.skipped_rows)}，更新 ${num(r.updated_rows)}`
-})
-const reportAlertType = computed(() => {
-  const r = precheckReport.value
-  if (!r) return 'info'
-  if (r.status === 'failed') return 'error'
-  if (r.status === 'completed') return 'success'
-  if (Number(r.invalid_rows || r.failed_rows || 0) > 0) return 'warning'
+const reportSummary = computed(() => precheckReport.value ? summarize(precheckReport.value) : '')
+const reportAlertType = computed(() => reportType(precheckReport.value))
+
+function rowSummary(job, report = job.checkedReport) {
+  if (job.status === 'prechecked') {
+    if (report?.valid_rows == null) return t('importAudit.unverified')
+    return t('importAudit.checkedCounts', { valid: report.valid_rows, invalid: report.invalid_rows, duplicates: report.duplicate_rows })
+  }
+  if (job.status === 'uncertain') return t('importAudit.checkOutcome')
+  if (!['completed', 'failed'].includes(job.status)) return t('importAudit.waiting')
+  if (!matchesOutcome(job, job)) return t('importAudit.checkOutcome')
+  return t('importAudit.resultCounts', {
+    inserted: job.success_rows - job.skipped_rows - job.updated_rows,
+    updated: job.updated_rows, skipped: job.skipped_rows, failed: job.failed_rows,
+  })
+}
+
+function summarize(report) {
+  return t('importAudit.summary', {
+    id: report.job_id, status: statusText(report.status), total: report.total_rows, counts: rowSummary(report, report),
+  })
+}
+
+function reportType(report) {
+  if (!report || report.status === 'running') return 'info'
+  if (report.status === 'failed') return 'error'
+  if (report.status === 'uncertain' || report.failed_rows || report.invalid_rows || report.valid_rows === 0) return 'warning'
   return 'success'
-})
+}
 
 function num(v) {
   const n = Number(v)
@@ -579,18 +591,19 @@ function fmtTime(v) {
 
 function statusText(status) {
   const map = {
-    pending: '待处理',
-    prechecked: '已预检',
-    running: '执行中',
-    completed: '已完成',
-    failed: '失败',
+    pending: t('importAudit.pending'),
+    prechecked: t('importAudit.checked'),
+    running: t('importAudit.running'),
+    uncertain: t('importAudit.uncertain'),
+    completed: t('importAudit.completed'),
+    failed: t('importAudit.failed'),
   }
-  return map[status] || status || '-'
+  return Object.hasOwn(map, status) ? map[status] : status || '-'
 }
 
 function statusTag(status) {
-  const map = { pending: 'info', prechecked: 'warning', running: 'warning', completed: 'success', failed: 'danger' }
-  return map[status] || 'info'
+  const map = { pending: 'info', prechecked: 'warning', running: 'warning', uncertain: 'warning', completed: 'success', failed: 'danger' }
+  return Object.hasOwn(map, status) ? map[status] : 'info'
 }
 
 function normalizeErrors(raw) {
@@ -626,14 +639,83 @@ function onFileRemove() {
   selectedFile.value = null
 }
 
+function replaceFile(files) {
+  onFileRemove()
+  uploadRef.value.clearFiles()
+  uploadRef.value.handleStart(files[0])
+}
+
+function jobVersion(timestamp) {
+  if (typeof timestamp !== 'string') return null
+  const parts = timestamp.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/)
+  if (!parts) return null
+  const milliseconds = Date.parse(parts[1] + parts[3])
+  if (!(milliseconds > 0)) return null
+  return BigInt(milliseconds) * 1000000n + BigInt((parts[2] || '').padEnd(9, '0'))
+}
+
+function reconcileJob(job) {
+  const submitted = submittedJobs.get(job.job_id)
+  if (!submitted) return job
+  if (submitted.status !== 'completed' && submitted.status !== 'running' && matchesOutcome(job, submitted) &&
+      (job.status === 'completed' || jobVersion(job.updated_at) > jobVersion(submitted.updated_at))) {
+    if (job.status === 'failed') submittedJobs.delete(job.job_id)
+    else submittedJobs.set(job.job_id, job)
+    return job
+  }
+  return { ...job, ...submitted }
+}
+
+function reconcileHistory(records) {
+  const seen = new Set()
+  for (const { job_id: jobId } of records) {
+    if (seen.has(jobId)) conflictingJobs.add(jobId)
+    seen.add(jobId)
+  }
+  rows.value = records.map(record => {
+    const job = reconcileJob(record)
+    return { ...job, checkedReport: conflictingJobs.has(job.job_id) ? null : verifiedPrecheck(job) }
+  })
+  const report = precheckReport.value
+  if (!report || !['prechecked', 'running', 'uncertain'].includes(report.status)) return
+  const current = rows.value.find(row => row.job_id === report.job_id)
+  if (!current) return
+  if (report.status === 'prechecked' && current.status === 'prechecked') {
+    if (!samePrecheck(current.checkedReport, report) ||
+        (Object.hasOwn(report, 'updated_at') && jobVersion(report.updated_at) !== jobVersion(current.updated_at))) {
+      conflictingJobs.add(report.job_id)
+      current.checkedReport = null
+      invalidatePrecheck()
+      ElMessage.warning(t('importAudit.changed'))
+    } else {
+      report.updated_at = current.updated_at
+    }
+    return
+  }
+  if (current.status === 'running' || current.status === 'uncertain' || matchesOutcome(current, report)) {
+    precheckReport.value = { ...current, errors: normalizeErrors(current.errors ?? current.error_report) }
+  } else if (report.status === 'prechecked') {
+    invalidatePrecheck()
+    ElMessage.warning(t('importAudit.changed'))
+  }
+}
+
 async function load() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await customerImportJobApi.list({ page: page.value, page_size: pageSize.value })
-    rows.value = Array.isArray(res?.list) ? res.list : []
-    total.value = Number(res?.total || 0)
+    if (request !== listRequest) return
+    if (!Array.isArray(res?.list) || !Number.isSafeInteger(res.total) || res.total < res.list.length) throw new Error()
+    reconcileHistory(res.list)
+    total.value = res.total
+  } catch (error) {
+    if (request !== listRequest) return
+    rows.value = []
+    total.value = 0
+    if (!isUserReportedError(error)) ElMessage.error(t('importAudit.listFailed'))
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -652,71 +734,253 @@ async function downloadTemplate() {
   }
 }
 
-function validateMappingJson() {
-  const text = (uploadForm.mapping_json || '').trim()
-  if (!text) return '{}'
+function normalizeHeader(header) {
+  return header.trim().toLowerCase().replaceAll(' ', '_')
+}
+
+function csvHeaders(contents) {
+  const text = contents.replace(/^\uFEFF?(?:\r?\n)*/, '')
+  const column = /(?:[^\S\r\n]*"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/y
+  const headers = new Set()
+  while (true) {
+    const match = column.exec(text)
+    if (!match) throw new Error(t('importAudit.badHeader'))
+    const header = normalizeHeader(match[1]?.replaceAll('""', '"').replaceAll('\r\n', '\n') ?? match[2])
+    if (!header || headers.has(header) || header.includes('\uFFFD')) throw new Error(t('importAudit.badHeader'))
+    headers.add(header)
+    if (match[3] !== ',') return headers
+  }
+}
+
+function parseMapping(text) {
+  const parsed = JSON.parse(text)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('importAudit.badMapping'))
+  const mapping = new Map()
+  const targets = new Set()
+  for (const [key, value] of Object.entries(parsed)) {
+    const source = normalizeHeader(key)
+    const target = typeof value === 'string' && value.trim().toLowerCase()
+    if (!source || !target) throw new Error(t('importAudit.badMapping'))
+    if (!templateFields.has(target)) throw new Error(t('importAudit.badTarget', { field: target }))
+    if (mapping.has(source) || targets.has(target)) throw new Error(t('importAudit.duplicateMapping'))
+    if (templateFields.has(source) && source !== target) throw new Error(t('importAudit.fixedColumn', { field: source }))
+    mapping.set(source, target)
+    targets.add(target)
+  }
+  const stringTokens = text.match(/"(?:\\.|[^"\\])*"/g) || []
+  if (stringTokens.length !== mapping.size * 2) throw new Error(t('importAudit.duplicateMapping'))
+  return Object.fromEntries(mapping)
+}
+
+function validateColumns(headers, mapping) {
+  for (const source of Object.keys(mapping)) {
+    if (!headers.has(source)) throw new Error(t('importAudit.badSource', { field: source }))
+  }
+  const targets = new Set()
+  for (const header of headers) {
+    const target = Object.hasOwn(mapping, header) ? mapping[header] : header
+    if (!templateFields.has(target)) throw new Error(t('importAudit.unmapped', { column: targets.size + 1, field: header }))
+    if (targets.has(target)) throw new Error(t('importAudit.duplicateMapping'))
+    targets.add(target)
+  }
+  if (![...targets].some(field => identityFields.has(field))) throw new Error(t('importAudit.missingIdentity'))
+}
+
+function sameMapping(actual, expected) {
+  return actual && typeof actual === 'object' && !Array.isArray(actual) &&
+    Object.keys(actual).length === Object.keys(expected).length &&
+    Object.entries(expected).every(([key, value]) => Object.hasOwn(actual, key) && actual[key] === value)
+}
+
+function validCounts(...counts) {
+  return counts.every(count => Number.isSafeInteger(count) && count >= 0)
+}
+
+function matchesPrecheck(report, expected, mapping) {
+  return typeof report?.job_id === 'string' && report.job_id.trim() && report.job_id === report.job_id.trim() &&
+    (!Object.hasOwn(report, 'status') || report.status === 'prechecked') &&
+    report.entity_type === 'customer' && report.entity_type === expected.entity_type &&
+    typeof report.file_name === 'string' && /\.csv$/i.test(report.file_name) && report.file_name === expected.file_name &&
+    ['skip', 'update', 'error'].includes(report.dedup_strategy) && report.dedup_strategy === expected.dedup_strategy &&
+    sameMapping(report.mapping, mapping) && validCounts(report.total_rows, report.valid_rows, report.invalid_rows, report.duplicate_rows) &&
+    report.total_rows === report.valid_rows + report.invalid_rows && report.duplicate_rows <= report.total_rows
+}
+
+function verifiedPrecheck(job) {
+  if (!['prechecked', 'failed'].includes(job.status) || !jobVersion(job.updated_at)) return null
   try {
-    const parsed = JSON.parse(text)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('mapping_json 必须是 JSON 对象')
-    }
-    return JSON.stringify(parsed)
-  } catch (e) {
-    throw new Error(e?.message || 'mapping_json 格式错误', { cause: e })
+    const report = JSON.parse(job.precheck_report)
+    const mapping = parseMapping(job.mapping_json)
+    if (!matchesPrecheck(report, job, mapping) || report.job_id !== job.job_id || report.total_rows !== job.total_rows) return null
+    if (job.status === 'failed' && !matchesOutcome(job, job)) return null
+    if (job.status === 'prechecked' && (job.failed_rows !== report.invalid_rows || job.success_rows !== 0 || job.updated_rows !== 0 || job.skipped_rows !== 0)) return null
+    return report
+  } catch {
+    return null
   }
 }
 
 async function doPrecheck() {
-  if (!selectedFile.value) {
-    ElMessage.warning('请先选择 CSV 文件')
-    return
-  }
-  let mappingJson
-  try {
-    mappingJson = validateMappingJson()
-  } catch (e) {
-    ElMessage.warning(e.message)
+  if (disposed || prechecking.value || executing.value) return
+  invalidatePrecheck()
+  const version = formVersion
+  const file = selectedFile.value
+  if (!file?.size || file.size > 10 * 1024 * 1024 || !/\.csv$/i.test(file.name)) {
+    ElMessage.warning(t('importAudit.fileTip'))
     return
   }
   prechecking.value = true
+  let mapping
   try {
-    const fd = new FormData()
-    fd.append('file', selectedFile.value)
-    fd.append('entity_type', uploadForm.entity_type)
-    fd.append('dedup_strategy', uploadForm.dedup_strategy)
-    fd.append('mapping_json', mappingJson)
-    const res = await customerImportJobApi.precheck(fd)
-    precheckReport.value = res
-    ElMessage.success('预检完成')
-    await load()
-  } catch (e) {
-    ElMessage.error(e?.message || '预检失败')
-  } finally {
+    mapping = parseMapping(uploadForm.mapping_json.trim() || '{}')
+    const contents = await file.text()
+    if (version !== formVersion) return
+    validateColumns(csvHeaders(contents), mapping)
+  } catch (error) {
+    if (version !== formVersion) return
     prechecking.value = false
+    ElMessage.warning(error instanceof SyntaxError ? t('importAudit.badMapping') : error.message)
+    return
+  }
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('entity_type', uploadForm.entity_type)
+    form.append('dedup_strategy', uploadForm.dedup_strategy)
+    form.append('mapping_json', JSON.stringify(mapping))
+    const report = await customerImportJobApi.precheck(form)
+    if (version !== formVersion) return
+    if (!matchesPrecheck(report, { ...uploadForm, file_name: file.name }, mapping) || submittedJobs.has(report.job_id) || conflictingJobs.has(report.job_id)) {
+      ElMessage.error(t('importAudit.badReport'))
+      return
+    }
+    precheckReport.value = { ...report, status: 'prechecked' }
+    if (report.valid_rows) ElMessage.success(t('importAudit.prechecked'))
+    else ElMessage.warning(t('importAudit.noValidRows'))
+    await load()
+  } catch (error) {
+    if (version === formVersion && !isUserReportedError(error)) ElMessage.error(t('importAudit.precheckFailed'))
+  } finally {
+    if (version === formVersion) prechecking.value = false
   }
 }
 
-async function doExecute(jobId) {
-  if (!jobId) return
+function actionLabel(job) {
+  return job.status === 'failed' ? t('importAudit.retry') : t('importAudit.execute')
+}
+
+function canExecuteHistory(row) {
+  return ['prechecked', 'failed'].includes(row.status) && row.checkedReport?.valid_rows > 0 && !submittedJobs.has(row.job_id)
+}
+
+function executeHistory(row) {
+  if (!rows.value.includes(row) || !canExecuteHistory(row)) return
+  return executeJob(row.checkedReport, row)
+}
+
+function doExecute(jobId) {
+  if (!canExecuteCurrent.value || jobId !== currentJobId.value || !jobVersion(precheckReport.value.updated_at)) return
+  return executeJob(precheckReport.value)
+}
+
+function matchesOutcome(result, job) {
+  if (!result || result.job_id !== job.job_id || result.dedup_strategy !== job.dedup_strategy || result.total_rows !== job.total_rows) return false
+  const { total_rows: total, success_rows: success, failed_rows: failed, updated_rows: updated, skipped_rows: skipped } = result
+  return validCounts(total, success, failed, updated, skipped) && total === success + failed && updated + skipped <= success &&
+    (!updated || job.dedup_strategy === 'update') && (!skipped || job.dedup_strategy === 'skip') &&
+    result.status === (failed && !success ? 'failed' : 'completed')
+}
+
+function samePrecheck(report, selected) {
+  return report && report.job_id === selected.job_id &&
+    report.file_name === selected.file_name && report.dedup_strategy === selected.dedup_strategy &&
+    report.total_rows === selected.total_rows && report.valid_rows === selected.valid_rows &&
+    report.duplicate_rows === selected.duplicate_rows && report.generated_at === selected.generated_at &&
+    sameMapping(report.mapping, selected.mapping)
+}
+
+function matchesSelection(latest, selected, historyRow) {
+  return latest?.status === (historyRow?.status || 'prechecked') &&
+    jobVersion((historyRow || selected).updated_at) === jobVersion(latest.updated_at) && samePrecheck(verifiedPrecheck(latest), selected)
+}
+
+function confirmExecution(selected, historyRow) {
+  const job = historyRow || selected
+  const action = actionLabel(job)
+  const message = t('importAudit.confirm', {
+    action, id: job.job_id, file: job.file_name, total: job.total_rows, strategy: job.dedup_strategy,
+    impact: job.dedup_strategy === 'update' ? t('importAudit.overwrite') : '',
+  })
+  let title = t('importAudit.currentTitle')
+  if (historyRow) title = job.status === 'failed' ? t('importAudit.retryTitle') : t('importAudit.confirmTitle')
+  return ElMessageBox.confirm(message, title, {
+    type: 'warning', confirmButtonText: action, cancelButtonText: t('importAudit.cancel'),
+  })
+}
+
+async function executeJob(selected, historyRow) {
+  const jobId = selected.job_id
+  if (disposed || loading.value || prechecking.value || executing.value || submittedJobs.has(jobId) || conflictingJobs.has(jobId)) return
+  const version = formVersion
+  const listVersion = listRequest
+  const selectionChanged = () => disposed || version !== formVersion || listVersion !== listRequest
   executing.value = true
   try {
-    const res = await customerImportJobApi.execute(jobId)
-    precheckReport.value = res
-    ElMessage.success('导入执行完成')
-    await load()
-  } catch (e) {
-    ElMessage.error(e?.message || '导入执行失败')
+    const decision = await confirmExecution(selected, historyRow)
+    if (decision !== 'confirm' || selectionChanged()) return
+    const latest = await customerImportJobApi.get(jobId)
+    if (selectionChanged()) return
+    if (!latest || !matchesSelection(latest, selected, historyRow)) {
+      ElMessage.warning(t('importAudit.changed'))
+      if (currentJobId.value === jobId) invalidatePrecheck()
+      await load()
+      return
+    }
+    await submitExecution(latest, version)
+  } catch (error) {
+    if (!selectionChanged() && !isUserReportedError(error)) ElMessage.error(t('importAudit.detailFailed'))
   } finally {
     executing.value = false
   }
 }
 
-async function loadDetail(jobId) {
+async function submitExecution(job, version) {
+  const jobId = job.job_id
+  const running = { job_id: jobId, status: 'running', dedup_strategy: job.dedup_strategy, total_rows: job.total_rows, updated_at: job.updated_at }
+  submittedJobs.set(jobId, running)
+  if (currentJobId.value === jobId) precheckReport.value = running
+  const listed = rows.value.find(row => row.job_id === jobId)
+  if (listed) listed.status = 'running'
+  let result
   try {
-    detail.value = await customerImportJobApi.get(jobId)
+    const response = await customerImportJobApi.execute(jobId, {
+      action: job.status === 'failed' ? 'retry' : 'execute',
+      expected_updated_at: job.updated_at,
+    })
+    if (matchesOutcome(response, job)) result = { ...response, updated_at: job.updated_at }
+  } catch {
+    result = null
+  }
+  if (disposed) return
+  const outcome = result || { ...running, status: 'uncertain' }
+  submittedJobs.set(jobId, outcome)
+  if (version === formVersion && currentJobId.value === jobId) precheckReport.value = outcome
+  ElMessage[reportType(outcome)](summarize(outcome))
+  await load()
+}
+
+async function loadDetail(jobId) {
+  const request = ++detailRequest
+  detailVisible.value = false
+  detail.value = null
+  try {
+    const job = await customerImportJobApi.get(jobId)
+    if (request !== detailRequest) return
+    if (job?.job_id !== jobId) throw new Error()
+    detail.value = job
     detailVisible.value = true
-  } catch (e) {
-    ElMessage.error(e?.message || '获取任务详情失败')
+  } catch (error) {
+    if (request === detailRequest && !isUserReportedError(error)) ElMessage.error(t('importAudit.detailFailed'))
   }
 }
 
@@ -741,13 +1005,19 @@ function downloadCsv(filename, rows) {
 }
 
 async function viewErrors(jobId) {
-  currentErrorJobId.value = jobId
+  const request = ++errorsRequest
+  errorsVisible.value = false
+  currentErrorJobId.value = ''
+  errorRows.value = []
   try {
     const res = await customerImportJobApi.errors(jobId)
-    errorRows.value = normalizeErrors(res?.errors)
+    if (request !== errorsRequest) return
+    if (res?.job_id !== jobId) throw new Error()
+    currentErrorJobId.value = jobId
+    errorRows.value = normalizeErrors(res.errors)
     errorsVisible.value = true
-  } catch (e) {
-    ElMessage.error(e?.message || '获取错误报告失败')
+  } catch (error) {
+    if (request === errorsRequest && !isUserReportedError(error)) ElMessage.error(t('importAudit.errorsFailed'))
   }
 }
 
@@ -765,7 +1035,8 @@ async function downloadErrors(jobId) {
   } catch {
     try {
       const res = await customerImportJobApi.errors(jobId)
-      const errs = normalizeErrors(res?.errors)
+      if (res?.job_id !== jobId) throw new Error(t('importAudit.errorsFailed'))
+      const errs = normalizeErrors(res.errors)
       downloadCsv(`customer_import_${jobId}_errors.csv`, errs)
     } catch (e) {
       ElMessage.error(e?.message || '下载错误报告失败')
@@ -774,6 +1045,13 @@ async function downloadErrors(jobId) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+  disposed = true
+  formVersion++
+  listRequest++
+  detailRequest++
+  errorsRequest++
+})
 </script>
 
 <style scoped>
@@ -793,8 +1071,5 @@ onMounted(load)
 .report-json { background: #f6f8fa; border: 1px solid #e5e7eb; padding: 12px; border-radius: 6px; max-height: 360px; overflow: auto; font-size: 12px; line-height: 1.5; margin: 0; }
 .pager { margin-top: 12px; display: flex; justify-content: flex-end; }
 .stat { margin-right: 8px; font-size: 12px; color: var(--el-text-color-regular); }
-.stat.ok { color: var(--el-color-success); }
-.stat.bad { color: var(--el-color-danger); }
-.stat.warn { color: var(--el-color-warning); }
 .upload-form :deep(.el-upload) { width: 100%; }
 </style>

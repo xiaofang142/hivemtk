@@ -43,6 +43,7 @@
               <el-input 
                 v-model="form.account_id" 
                 placeholder="输入平台账号ID"
+                @input="onAccountInput"
               />
             </el-form-item>
           </el-col>
@@ -185,7 +186,7 @@
 <script setup>
 import i18n from '@/i18n'
 
-import { ref, reactive, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ragProductConfigAPI } from '@/api/ragProductConfig'
 import { CARD_PLATFORM_OPTIONS } from '@/constants/cardPlatform';
@@ -194,15 +195,19 @@ const cardPlatformOptions = CARD_PLATFORM_OPTIONS
 
 const formRef = ref()
 
-const form = reactive({
-  platform: '',
-  account_id: '',
-  rag_product_id: '',
-  is_auto_reply_enabled: false,
-  is_rag_enabled: false,
-  max_daily_queries: 1000,
-  reply_rules: []
+const createAccountDraft = (config = {}) => ({
+  platform: config.platform ?? '',
+  account_id: config.account_id ?? '',
+  rag_product_id: config.rag_product_id ?? '',
+  is_auto_reply_enabled: config.is_auto_reply_enabled ?? false,
+  is_rag_enabled: config.is_rag_enabled ?? false,
+  max_daily_queries: config.max_daily_queries ?? 1000,
+  reply_rules: (config.reply_rules || []).map(rule => ({
+    ...rule,
+    keywords_str: Array.isArray(rule.keywords) ? rule.keywords.join(',') : rule.keywords || ''
+  }))
 })
+const form = ref(createAccountDraft())
 
 const rules = {
   platform: [
@@ -223,45 +228,38 @@ onMounted(() => {
 const loadRagProducts = async () => {
   try {
     const response = await ragProductConfigAPI.getRagProducts()
-    // 信封键是 list；只认 items 时这个下拉恒空。
     ragProducts.value = response?.list || response?.items || [];
   } catch (error) {
     ElMessage.error('加载RAG产品失败: ' + error.message)
   }
 }
 
-const onPlatformChange = () => {
-  form.account_id = '';
-  loadCurrentConfig()
+const onPlatformChange = platform => {
+  currentConfig.value = null
+  form.value = createAccountDraft({ platform })
+  formRef.value.clearValidate()
 }
 
-const loadCurrentConfig = async () => {
-  if (!form.account_id || !form.platform) return
-  
+const onAccountInput = accountID => {
+  if (!currentConfig.value || currentConfig.value.account_id === accountID) return
+  currentConfig.value = null
+  form.value = createAccountDraft({ platform: form.value.platform, account_id: accountID })
+}
+
+const loadCurrentConfig = async savedDraft => {
+  const { account_id, platform } = savedDraft
   try {
-    const response = await ragProductConfigAPI.getAccountConfig({
-      account_id: form.account_id,
-      platform: form.platform
-    })
-    
-    const config = response;
-    Object.assign(form, {
-      ...config,
-      rag_product_id: config.rag_product_id || '',
-      reply_rules: (config.reply_rules || []).map(rule => ({
-        ...rule,
-        keywords_str: Array.isArray(rule.keywords) ? rule.keywords.join(',') : rule.keywords || ''
-      }))
-    })
+    const config = await ragProductConfigAPI.getAccountConfig({ account_id, platform })
+    if (form.value !== savedDraft || form.value.account_id !== account_id || !config) return
     currentConfig.value = config
+    form.value = createAccountDraft(config)
   } catch {
-    form.reply_rules = [];
-    currentConfig.value = null
+    return
   }
 }
 
 const addReplyRule = () => {
-  form.reply_rules.push({
+  form.value.reply_rules.push({
     id: Date.now().toString(),
     priority: 1,
     keywords_str: '',
@@ -271,16 +269,17 @@ const addReplyRule = () => {
 }
 
 const removeReplyRule = (index) => {
-  form.reply_rules.splice(index, 1)
+  form.value.reply_rules.splice(index, 1)
 }
 
 const submitForm = async () => {
+  const savedDraft = form.value
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid || form.value !== savedDraft) return
   try {
-    await formRef.value.validate()
-    
     const submitData = {
-      ...form,
-      reply_rules: form.reply_rules.map(rule => ({
+      ...savedDraft,
+      reply_rules: savedDraft.reply_rules.map(rule => ({
         ...rule,
         keywords: rule.keywords_str ? rule.keywords_str.split(',').map(k => k.trim()).filter(k => k) : []
       }))
@@ -289,19 +288,17 @@ const submitForm = async () => {
     await ragProductConfigAPI.updateAccountConfig(submitData)
     ElMessage.success(i18n.global.t('配置保存成功'))
     
-    loadCurrentConfig();
+    if (form.value === savedDraft && savedDraft.account_id === submitData.account_id) {
+      await loadCurrentConfig(savedDraft)
+    }
   } catch (error) {
-    ElMessage.error('保存失败: ' + error.message)
+    ElMessage.error(error?.message || i18n.global.t('保存失败'))
   }
 }
 
 const resetForm = () => {
-  formRef.value.resetFields()
-  if (currentConfig.value) {
-    Object.assign(form, currentConfig.value)
-  } else {
-    form.reply_rules = []
-  }
+  form.value = createAccountDraft(currentConfig.value ?? {})
+  formRef.value.clearValidate()
 }
 </script>
 

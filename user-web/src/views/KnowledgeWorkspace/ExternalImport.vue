@@ -39,24 +39,22 @@
                 v-model="form.source"
                 @change="handleSourceChange"
               >
-                <el-radio-button label="custom">
+                <el-radio-button value="custom">
                   通用 JSON
                 </el-radio-button>
-                <el-radio-button label="feishu">
+                <el-radio-button value="feishu">
                   飞书
                 </el-radio-button>
-                <el-radio-button label="notion">
+                <el-radio-button value="notion">
                   Notion
                 </el-radio-button>
                 <el-radio-button
-                  label="dingtalk"
+                  value="dingtalk"
                   disabled
                 >
                   钉钉（未接入）
                 </el-radio-button>
               </el-radio-group>
-              <!-- 钉钉没有与飞书/Notion 对等的「按 docID 拉正文」接口（需应用凭证 + 文档权限审批），
-                   后端未接入；保留入口但禁用，避免用户填完 DocID 才收到失败。 -->
               <div class="source-hint">
                 钉钉文档自动抓取尚未接入：请改用「通用 JSON」粘贴内容，或由钉钉侧调用 OpenAPI 推送 items。
               </div>
@@ -122,6 +120,7 @@
                 同步返回(否则异步)
               </el-checkbox>
               <el-button
+                v-if="form.source === 'custom'"
                 :icon="Document"
                 style="margin-left: 8px"
                 @click="loadTemplate"
@@ -377,8 +376,6 @@ const form = reactive({
 
 const testMode = ref(false)
 
-// 产品列表里存在同名产品（如「通用电商客服知识库」有 seed 与正式两条），
-// 下拉只显示名字时无法区分，重名时补上产品 ID。
 const duplicatedProductNames = computed(() => {
   const seen = new Map()
   productList.value.forEach((p) => seen.set(p.name, (seen.get(p.name) || 0) + 1))
@@ -461,7 +458,6 @@ const handleImport = async () => {
       loadJobs()
     }
   } catch (e) {
-    // 拦截器已经弹过后端可读文案（如「飞书抓取未配置凭证 …」），这里再弹一次会重复
     if (!isUserReportedError(e)) ElMessage.error('提交失败: ' + (e.message || ''))
   } finally {
     importing.value = false
@@ -491,8 +487,6 @@ const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 onMounted(async () => {
   await loadProducts()
   await loadJobs()
-  // T16：第三方商户 token 只进 sessionStorage（标签页关闭即失效），不再 localStorage 永久持久化。
-  // 已有迁移：sessionStorage 无值而 localStorage 有值时迁移一次，随后清掉 localStorage 旧键。
   if (!sessionStorage.getItem('knowledge_merchant_token')) {
     const legacyToken = localStorage.getItem('knowledge_merchant_token');
     if (legacyToken) {

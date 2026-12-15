@@ -34,7 +34,7 @@
       <el-table
         v-loading="loading"
         :data="rows"
-        empty-text="暂无授权记录"
+        :empty-text="failed ? '授权记录加载失败，请刷新重试' : '暂无授权记录'"
       >
         <el-table-column
           prop="id"
@@ -137,6 +137,7 @@
           <ChannelSelect
             v-model="form.channel"
             placeholder="请选择渠道"
+            @change="form.account_id = ''"
           />
         </el-form-item>
         <el-form-item
@@ -146,6 +147,7 @@
           <ChannelAccountSelect
             v-model="form.account_id"
             :channel="form.channel"
+            :disabled="!form.channel"
             placeholder="请选择账号"
           />
         </el-form-item>
@@ -200,6 +202,8 @@ import { useChannelCatalogStore } from '@/stores/channelCatalog'
 
 const catalog = useChannelCatalogStore()
 const loading = ref(false)
+const failed = ref(false)
+let latestRequest = 0
 const saving = ref(false)
 const rows = ref([])
 const dialogVisible = ref(false)
@@ -237,14 +241,21 @@ function scopeTag(scope) {
 }
 
 async function load() {
+  const request = ++latestRequest
   loading.value = true
+  failed.value = false
   try {
     const params = {}
     if (filters.userId) params.user_id = filters.userId
     const res = await businessAccountAuthApi.list(params)
+    if (request !== latestRequest) return
     rows.value = Array.isArray(res?.list) ? res.list : Array.isArray(res) ? res : []
+  } catch {
+    if (request !== latestRequest) return
+    rows.value = []
+    failed.value = true
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 

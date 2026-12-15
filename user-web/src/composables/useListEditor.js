@@ -24,7 +24,18 @@ export function useListEditor(owner) {
   const openedAt = route?.fullPath
   let left = false
   onScopeDispose(() => { left = true })
-  const returnPath = computed(() => permission.getMenuReturnPath(owner, getNavigationPath(route)))
+  const returnPath = computed(() => {
+    const ownerPath = getNavigationPath({ path: owner })
+    const currentPath = getNavigationPath(route)
+    const resolved = permission.getMenuReturnPath(owner, currentPath)
+    if (ownerPath && ownerPath !== currentPath) {
+      if (resolved === ownerPath) return resolved
+      if (permission.hasGrantedMenuPath(ownerPath)) return ownerPath
+      if (permission.menusLoaded) return ownerPath
+      return resolved
+    }
+    return resolved
+  })
   const isEmbedded = computed(() => !!context && route?.meta?.listEditor === owner && permission.hasGrantedMenuPath(owner))
 
   return {

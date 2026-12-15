@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElInput, ElPagination } from 'element-plus'
+import { mount } from '@vue/test-utils'
+import ElementPlus, { ElInput, ElOption, ElPagination, ElSelect } from 'element-plus'
+import { settle } from './settle-helper'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn((url, params) => Promise.resolve(url === '/api/inbox/conversations'
@@ -18,7 +19,10 @@ vi.mock('@/stores/user', () => ({ useUserStore: () => ({ userInfo: {} }) }))
 vi.mock('@/stores/channelCatalog', () => ({
   useChannelCatalogStore: () => ({
     ensure: vi.fn(),
-    accountOptions: () => [],
+    channels: [{ id: 1, code: 'douyin', label: '抖音' }],
+    accountOptions: (platform) => platform
+      ? [{ value: 12, label: '抖音账号' }]
+      : [{ value: 4, label: '客服账号' }, { value: 12, label: '抖音账号' }],
     channelLabel: (value) => value,
     accountLabel: (value) => value
   })
@@ -35,10 +39,10 @@ beforeEach(async () => {
   wrapper = mount(List, {
     global: {
       plugins: [ElementPlus, i18n],
-      stubs: { ChannelSelect: true, EntityLabel: true }
+      stubs: { EntityLabel: true }
     }
   })
-  await flushPromises()
+  await settle(wrapper)
 })
 
 afterEach(() => wrapper?.unmount())
@@ -50,18 +54,18 @@ async function expectClearRestoresFirstPage(placeholder, field) {
   expect(input).toBeTruthy()
   await input.find('input').setValue('no-matching-customer')
   await input.find('input').trigger('keyup.enter')
-  await flushPromises()
+  await settle(wrapper)
   expect(listRequests().at(-1)[1][field]).toBe('no-matching-customer')
   expect(wrapper.findAll('.conv-item')).toHaveLength(0)
 
   wrapper.findAllComponents(ElPagination)[0].vm.$emit('current-change', 2)
-  await flushPromises()
+  await settle(wrapper)
   expect(listRequests().at(-1)[1].page).toBe(2)
 
   const requestsBeforeClear = listRequests().length
   input.vm.$emit('update:modelValue', '')
   input.vm.$emit('clear')
-  await flushPromises()
+  await settle(wrapper)
 
   expect(listRequests()).toHaveLength(requestsBeforeClear + 1)
   expect(listRequests().at(-1)[1]).toMatchObject({ page: 1, page_size: 20 })
@@ -70,6 +74,53 @@ async function expectClearRestoresFirstPage(placeholder, field) {
 }
 
 describe('收件箱搜索清除', () => {
+  it.each(['切换', '清空'])('%s平台后首次查询就移除旧账号并保留会话类型', async (action) => {
+    const [platform, account, conversationType] = wrapper.findAllComponents(ElSelect)
+    const douyin = platform.findComponent(ElOption)
+    const clearing = action === '清空'
+    if (clearing) {
+      await douyin.trigger('click')
+      await settle(wrapper)
+    }
+    const group = conversationType.findAllComponents(ElOption).find(option => option.props('value') === 'group')
+    await group.trigger('click')
+    await settle(wrapper)
+    await account.findComponent(ElOption).trigger('click')
+    await settle(wrapper)
+    await wrapper.get('.el-pagination .btn-next').trigger('click')
+    await settle(wrapper)
+    expect(listRequests().at(-1)[1]).toMatchObject({ page: 2, account_id: clearing ? 12 : 4, conversation_type: 'group' })
+    mocks.get.mockClear()
+    if (clearing) {
+      await platform.trigger('mouseenter')
+      await platform.get('.el-select__clear').trigger('click')
+    } else {
+      await douyin.trigger('click')
+    }
+    await settle(wrapper)
+    expect(listRequests()).toHaveLength(1)
+    const params = listRequests()[0][1]
+    expect(params).toMatchObject({ page: 1, conversation_type: 'group' })
+    expect(params.platform).toBe(clearing ? undefined : 'douyin')
+    expect(params).not.toHaveProperty('account_id')
+  })
+
+  it('旧账号的查询较迟返回时不覆盖新平台的会话和分页', async () => {
+    const [platform, account] = wrapper.findAllComponents(ElSelect)
+    let resolvePreviousAccount
+    mocks.get.mockReturnValueOnce(new Promise(resolve => { resolvePreviousAccount = resolve }))
+    await account.findComponent(ElOption).trigger('click')
+    await settle(wrapper)
+    expect(listRequests().at(-1)[1].account_id).toBe(4)
+    await platform.findComponent(ElOption).trigger('click')
+    await settle(wrapper)
+    expect(listRequests().at(-1)[1].platform).toBe('douyin')
+    resolvePreviousAccount({ list: [], total: 0 })
+    await settle(wrapper)
+    expect(wrapper.findAll('.conv-item')).toHaveLength(1)
+    expect(wrapper.findComponent(ElPagination).props('total')).toBe(40)
+  })
+
   it('清除昵称筛选后立即恢复第一页会话', async () => {
     await expectClearRestoresFirstPage('用户昵称/客户ID', 'nickname')
   })

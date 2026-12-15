@@ -8,7 +8,6 @@
       </template>
 
       <el-tabs v-model="activeTab">
-        <!-- OpenAPI 工具集（P1-2） -->
         <el-tab-pane
           :label="t('customIntegration.openapiTab')"
           name="openapi"
@@ -106,7 +105,6 @@
           </el-table>
         </el-tab-pane>
 
-        <!-- 外部 MCP 服务（P1-3） -->
         <el-tab-pane
           :label="t('customIntegration.mcpTab')"
           name="mcp"
@@ -246,27 +244,41 @@ const mcpServers = ref([])
 const loadingMcp = ref(false)
 const creating = ref(false)
 const mcpForm = reactive({ name: '', endpoint: '', api_key: '' })
+let toolsVersion = 0
+let serversVersion = 0
 
 async function loadTools() {
+  const version = ++toolsVersion
   loadingTools.value = true
   try {
     const res = await listCustomTools()
-    tools.value = res?.data ?? res ?? []
+    if (version === toolsVersion) tools.value = res?.data ?? res ?? []
   } catch (e) {
-    ElMessage.error(e.message)
+    if (version === toolsVersion) ElMessage.error(e.message)
   } finally {
-    loadingTools.value = false
+    if (version === toolsVersion) loadingTools.value = false
   }
 }
 
 async function doImport() {
-  if (!openapiForm.name || !openapiForm.base_url || !openapiForm.schema_json) {
+  if (importing.value) return
+  const name = openapiForm.name.trim()
+  const baseUrl = openapiForm.base_url.trim()
+  if (!name || !baseUrl || !openapiForm.schema_json.trim()) {
     ElMessage.warning(t('customIntegration.required'))
     return
   }
+  try {
+    const schema = JSON.parse(openapiForm.schema_json)
+    if (!schema?.paths || typeof schema.paths !== 'object' || Array.isArray(schema.paths) || !Object.keys(schema.paths).length) {
+      return ElMessage.warning('OpenAPI 文档缺少可用的 paths')
+    }
+  } catch {
+    return ElMessage.warning('OpenAPI 文档的 JSON 格式不正确')
+  }
   importing.value = true
   try {
-    await importCustomTool({ ...openapiForm })
+    await importCustomTool({ ...openapiForm, name, base_url: baseUrl })
     ElMessage.success(t('customIntegration.saved'))
     Object.assign(openapiForm, { name: '', base_url: '', auth_header: '', auth_value: '', schema_json: '' })
     await loadTools()
@@ -293,25 +305,29 @@ async function removeTool(row) {
 }
 
 async function loadMcp() {
+  const version = ++serversVersion
   loadingMcp.value = true
   try {
     const res = await listMcpServers()
-    mcpServers.value = res?.data ?? res ?? []
+    if (version === serversVersion) mcpServers.value = res?.data ?? res ?? []
   } catch (e) {
-    ElMessage.error(e.message)
+    if (version === serversVersion) ElMessage.error(e.message)
   } finally {
-    loadingMcp.value = false
+    if (version === serversVersion) loadingMcp.value = false
   }
 }
 
 async function doCreateMcp() {
-  if (!mcpForm.name || !mcpForm.endpoint) {
+  if (creating.value) return
+  const name = mcpForm.name.trim()
+  const endpoint = mcpForm.endpoint.trim()
+  if (!name || !endpoint) {
     ElMessage.warning(t('customIntegration.required'))
     return
   }
   creating.value = true
   try {
-    await createMcpServer({ ...mcpForm })
+    await createMcpServer({ ...mcpForm, name, endpoint })
     ElMessage.success(t('customIntegration.saved'))
     Object.assign(mcpForm, { name: '', endpoint: '', api_key: '' })
     await loadMcp()

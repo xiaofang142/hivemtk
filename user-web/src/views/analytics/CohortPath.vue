@@ -15,7 +15,7 @@
             class="cohort-status-alert"
           />
           <el-empty
-            v-if="cohortEmpty"
+            v-if="cohortEmpty && cohortStatus === 'ok'"
             description="暂无留存数据 — 有客户访问后将按周聚合展示"
             :image-size="80"
           />
@@ -31,8 +31,15 @@
         name="path"
       >
         <el-card>
+          <el-alert
+            v-if="pathFailed"
+            type="error"
+            title="行为路径暂不可用，请稍后重试"
+            show-icon
+            :closable="false"
+          />
           <el-empty
-            v-if="pathEmpty"
+            v-else-if="pathEmpty"
             description="暂无行为路径数据 — 需要更多会话行为积累"
             :image-size="80"
           />
@@ -48,8 +55,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick, watch } from 'vue';
-import { safeInit } from '@/utils/echarts'
+import { ref, shallowReactive, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { http } from '@/utils/request'
 
 const activeTab = ref('cohort')
@@ -57,21 +64,23 @@ const cohortChartRef = ref()
 const pathChartRef = ref()
 const cohortEmpty = ref(false)
 const pathEmpty = ref(false)
+const pathFailed = ref(false)
 const cohortStatus = ref('ok')
 const cohortStatusTitle = ref('')
-const options = reactive({ cohort: null, path: null })
+const options = shallowReactive({ cohort: null, path: null })
+const charts = new Map()
 
-// 未激活的页签是 v-show 藏起来的，容器宽高为 0。此时 init，echarts 会把画布宽度回退成
-// 100px，切过来就是一张挤在左侧、标签互相压着读的图。所以数据先存着，只画当前页签，
-// 换页签时再补画。
 async function paint(key) {
   await nextTick()
   if (activeTab.value !== key) return
   const el = key === 'cohort' ? cohortChartRef.value : pathChartRef.value
   const option = options[key]
   if (!el || !option) return
-  const chart = safeInit(el)
-  chart.setOption(option)
+  const chart = charts.get(key) || safeInit(el)
+  if (!charts.has(key)) {
+    charts.set(key, chart)
+    chart.setOption(option)
+  }
   chart.resize()
 }
 
@@ -79,14 +88,13 @@ async function loadCohort() {
   const data = await http.get('/api/analytics/cohort', { period: 'weekly' })
   const days = data.periods || []
   const cohorts = data.cohorts || []
-  // FA-COHORT-01：后端用 null 表达未成熟/查询失败/无样本，不得显示为真实 0%。
   cohortStatus.value = data.status || 'ok'
   cohortStatusTitle.value = cohortStatus.value === 'unavailable'
     ? '留存统计暂不可用：底层查询失败，请稍后重试'
     : cohortStatus.value === 'partial'
       ? '留存统计部分不可用：部分区间查询失败或尚未成熟，未展示为 0%'
       : ''
-  cohortEmpty.value = cohorts.every((c) => !c.size)
+  cohortEmpty.value = cohortStatus.value === 'unavailable' || cohorts.every((c) => !c.size)
   if (cohortEmpty.value) return
   const STATE_LABELS = { immature: '未成熟', error: '查询失败', size_error: '样本数不可用', no_cohort: '无样本' }
   options.cohort = {
@@ -106,7 +114,6 @@ async function loadCohort() {
     visualMap: { min: 0, max: 100, calculable: true, orient: 'vertical', left: 'right' },
     series: [{
       type: 'heatmap',
-      // null 值 ECharts 不绘制点（自然跳过），绝不伪造 0%。
       data: cohorts.flatMap((c) => (c.retention || []).map((r, i) => [i, c.label, r])),
       label: { show: true, formatter: (p) => (p.value[2] == null ? '—' : p.value[2] + '%') }
     }]
@@ -114,24 +121,54 @@ async function loadCohort() {
   await paint('cohort')
 }
 
+function containsCycle(links) {
+  const visiting = new Set()
+  const visited = new Set()
+  function visit(name) {
+    if (visiting.has(name)) return true
+    if (visited.has(name)) return false
+    visiting.add(name)
+    if (links.some(link => link.source === name && visit(link.target))) return true
+    visiting.delete(name)
+    visited.add(name)
+    return false
+  }
+  return links.some(link => visit(link.source))
+}
+
 async function loadPath() {
-  const data = await http.get('/api/analytics/path', { limit: 5 })
-  pathEmpty.value = !(data.nodes || []).length
+  const path = await http.get('/api/analytics/path', { limit: 5 })
+  const links = path.links || []
+  const names = new Set(links.flatMap(link => [link.source, link.target]))
+  const nodes = (path.nodes || []).filter(node => names.has(node.name))
+  pathEmpty.value = !nodes.length
   if (pathEmpty.value) return
+  const layout = containsCycle(links) ? {
+    type: 'graph', layout: 'circular', symbolSize: 26, edgeSymbol: ['none', 'arrow'],
+    label: { show: true, position: 'right' }, lineStyle: { curveness: 0.2 },
+    edgeLabel: { show: true, formatter: '{c}' }
+  } : { type: 'sankey' }
   options.path = {
     tooltip: {},
-    series: [{
-      type: 'sankey',
-      data: data.nodes || [],
-      links: data.links || []
-    }]
+    series: [{ ...layout, data: nodes, links }]
   }
   await paint('path')
 }
 
 onMounted(() => {
-  loadCohort()
-  loadPath()
+  loadCohort().catch(() => {
+    cohortEmpty.value = true
+    cohortStatus.value = 'unavailable'
+    cohortStatusTitle.value = '留存统计暂不可用，请稍后重试'
+  })
+  loadPath().catch(() => {
+    pathEmpty.value = true
+    pathFailed.value = true
+  })
+})
+onBeforeUnmount(() => {
+  charts.forEach(chart => safeDispose(chart))
+  charts.clear()
 })
 watch(activeTab, paint)
 </script>

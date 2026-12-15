@@ -255,7 +255,7 @@ import i18n from '@/i18n'
 
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Check, Lock, CopyDocument } from '@element-plus/icons-vue'
+import { Check, Lock, CopyDocument, Refresh } from '@element-plus/icons-vue'
 import { http } from '@/utils/request'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { TenantApi } from '@/api/tenant'
@@ -291,8 +291,6 @@ const pwdForm = reactive({
   confirmPassword: ''
 })
 
-// 租户信息：登录页「租户代码」要填的那串短码。只在 SaaS 多租户形态下展示——
-// 私域独立部署登录页没有这个输入框，显示短码只会让人去找一个不存在的概念。
 const tenantMode = ref(false)
 const tenantInfo = reactive({
   tenant_id: '',
@@ -312,7 +310,8 @@ const loadTenantInfo = async () => {
     tenantInfo.name = data.name || ''
     tenantInfo.status = data.status ?? ''
   } catch {
-    // 单租户/私有化部署没有对应租户行时后端会报「租户不存在」，属预期情况，静默即可
+    tenantInfo.tenant_code = ''
+    tenantInfo.name = ''
   }
 }
 
@@ -331,7 +330,6 @@ const initial = computed(() => (form.username || '?').charAt(0).toUpperCase())
 
 const roleLabel = computed(() => {
   const r = form.role || userStore.role || ''
-  // 「商户管理员」是 SaaS 形态的称呼；私域独立部署没有商户概念，同一角色叫「管理员」。
   if (r === 'admin') return tenantMode.value ? '商户管理员' : '管理员'
   if (r === 'manager') return '销售主管'
   if (r === 'sales') return '一线销售'
@@ -347,10 +345,6 @@ const roleTagType = computed(() => {
   return 'info'
 })
 
-// 任务五A：手机号/邮箱/名称必填且格式校验（本地部署资料入口，后端"提供即校验"兜底）。
-// 手机号统一为中国大陆手机号（兼容 +86 前缀），与注册/初始化及后端 tenantPhonePattern
-// 同源——旧口径三处不一致（此处 11 位、注册处宽松 6-32）曾导致座机号注册的账号
-// 在本页无法保存原号码，现统一后该冲突消除。
 const rules = {
   real_name: [
     { required: true, message: '请输入姓名', trigger: 'blur' },
@@ -423,6 +417,7 @@ const loadProfile = async () => {
       created_at: data.created_at || data.createdAt || '',
       last_login_at: data.last_login_at || data.lastLoginAt || ''
     })
+    formRef.value?.clearValidate()
     userStore.setUserInfo({
       id: data.id,
       username: data.username,
@@ -441,9 +436,6 @@ const onSave = async () => {
   try {
     await formRef.value.validate()
     saving.value = true
-    // T-P1-0258 / F-S122-01：改用自助写口。旧的管理员专用写口挂在 admin 组，
-    // staff/customer_service/viewer/manager 改自己的资料必得 403。
-    // 用户身份由后端从 JWT 取，body 只带三个白名单字段。
     await http.put('/api/auth/profile', {
       real_name: form.real_name,
       email: form.email,
@@ -484,7 +476,6 @@ const onChangePassword = async () => {
       window.location.href = '/#/login'
     }, 1200)
   } catch (err) {
-    // 拦截器已把后端文案弹给用户（isUserReportedError），这里不再补一条重复 toast
     if (err?.message && !isUserReportedError(err)) {
       ElMessage.error('修改失败：' + err.message)
     }
@@ -556,7 +547,6 @@ onMounted(() => {
   color: #606266;
   font-size: 13px;
 }
-/* 租户代码：等宽字体，短码是一串要照抄的字符，等宽才好核对 */
 .tenant-code {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: 14px;

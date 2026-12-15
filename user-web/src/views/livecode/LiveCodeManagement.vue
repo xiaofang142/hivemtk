@@ -1,5 +1,8 @@
 <template>
-  <div class="livecode-management">
+  <div
+    ref="managementPage"
+    class="livecode-management"
+  >
     <el-card>
       <template #header>
         <div class="card-header">
@@ -71,6 +74,7 @@
         <el-table-column
           prop="name"
           label="活码名称"
+          min-width="120"
         />
         <el-table-column
           prop="short_link"
@@ -123,8 +127,9 @@
         </el-table-column>
         <el-table-column
           label="操作"
+          class-name="livecode-actions"
           width="300"
-          fixed="right"
+          :fixed="compactList ? false : 'right'"
         >
           <template #default="scope">
             <el-button
@@ -172,7 +177,8 @@
           v-model:current-page="pagination.page"
           v-model:page-size="pagination.pageSize"
           :page-sizes="[10, 20, 50, 100]"
-          layout="total, sizes, prev, pager, next, jumper"
+          :layout="compactList ? 'total, sizes, jumper, ->, prev, pager, next' : 'total, sizes, prev, pager, next, jumper'"
+          :pager-count="compactList ? 5 : 7"
           :total="pagination.total"
           @size-change="handleSizeChange"
           @current-change="handleCurrentChange"
@@ -558,7 +564,7 @@
 import i18n from '@/i18n'
 import { isUserReportedError } from '@/utils/errorReporting'
 
-import { ref, reactive, onMounted, nextTick as _nextTick, computed } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, nextTick as _nextTick, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getLiveCodes,
@@ -576,6 +582,9 @@ import { copyToClipboard } from '@/utils/clipboard'
 import { fmtTime } from '@/utils/time'
 import { domainPoolApi } from '@/api/domainPool'
 
+const managementPage = ref(null)
+const compactList = ref(true)
+let pageResizeObserver
 const loading = ref(false);
 const submitLoading = ref(false)
 const qrLoading = ref(false)
@@ -934,9 +943,17 @@ const handleQRFormClose = () => {
 };
 
 onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    pageResizeObserver = new ResizeObserver(([page]) => {
+      compactList.value = page.contentRect.width <= 600
+    })
+    pageResizeObserver.observe(managementPage.value)
+  }
   loadDomainOptions()
   fetchLiveCodeList()
 });
+
+onBeforeUnmount(() => pageResizeObserver?.disconnect())
 </script>
 
 <style scoped>
@@ -975,9 +992,17 @@ onMounted(() => {
   max-width: 100%;
 }
 
+.livecode-management :deep(.livecode-actions .el-button--small) {
+  padding-inline: 8px;
+}
+
 .pagination {
   margin-top: 20px;
-  display: flex;
+}
+
+.pagination .el-pagination {
+  flex-wrap: wrap;
+  row-gap: 8px;
   justify-content: flex-end;
 }
 

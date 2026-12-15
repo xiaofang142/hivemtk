@@ -97,7 +97,15 @@
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>高风险用户列表</span>
+              <span>{{ $t('流失预警') }}</span>
+              <el-button
+                v-if="users.length < predictionTotal"
+                class="load-more"
+                :loading="loadingPred"
+                @click="loadPredictions(true)"
+              >
+                {{ $t('加载') }} · {{ users.length }} / {{ predictionTotal }}
+              </el-button>
               <el-input
                 v-model="searchKeyword"
                 placeholder="搜索用户ID"
@@ -162,7 +170,11 @@
               label="流失原因"
               min-width="200"
               show-overflow-tooltip
-            />
+            >
+              <template #default="{ row }">
+                {{ riskText(row.risk_factors) || '—' }}
+              </template>
+            </el-table-column>
             <el-table-column
               label="操作"
               width="180"
@@ -196,7 +208,7 @@
             :total="filteredUsers.length"
             layout="total, sizes, prev, pager, next"
             background
-            small
+            size="small"
           />
         </el-card>
       </el-tab-pane>
@@ -207,6 +219,14 @@
         name="warnings"
       >
         <el-card>
+          <el-button
+            v-if="warnings.length < warningTotal"
+            class="load-more"
+            :loading="loadingWarn"
+            @click="loadWarnings(true)"
+          >
+            {{ $t('加载') }} · {{ warnings.length }} / {{ warningTotal }}
+          </el-button>
           <el-table
             v-loading="loadingWarn"
             :data="pagedWarnings"
@@ -286,7 +306,7 @@
             :total="warnings.length"
             layout="total, sizes, prev, pager, next"
             background
-            small
+            size="small"
           />
         </el-card>
       </el-tab-pane>
@@ -299,6 +319,7 @@
         <el-card>
           <el-form
             :model="configForm"
+            :disabled="!savedConfig || savingConfig"
             label-width="170px"
             style="max-width: 640px"
           >
@@ -343,6 +364,7 @@
             <el-form-item label="未活跃阈值(天)">
               <el-input-number
                 v-model="configForm.inactive_threshold"
+                :precision="0"
                 :min="1"
                 :max="365"
               />
@@ -350,6 +372,7 @@
             <el-form-item label="未购买阈值(天)">
               <el-input-number
                 v-model="configForm.purchase_threshold"
+                :precision="0"
                 :min="1"
                 :max="365"
               />
@@ -357,14 +380,16 @@
             <el-form-item label="高风险分数">
               <el-input-number
                 v-model="configForm.high_risk_score"
-                :min="0"
+                :min="0.01"
+                :precision="2"
                 :max="100"
               />
             </el-form-item>
             <el-form-item label="极高风险分数">
               <el-input-number
                 v-model="configForm.critical_risk_score"
-                :min="0"
+                :min="0.01"
+                :precision="2"
                 :max="100"
               />
             </el-form-item>
@@ -372,6 +397,7 @@
               <el-button
                 type="primary"
                 :loading="savingConfig"
+                :disabled="!validConfig"
                 @click="saveConfig"
               >
                 保存配置
@@ -438,10 +464,6 @@
     </el-dialog>
 
     
-    <!-- v-loading 不能直接挂在 el-dialog 上：el-dialog 走 teleport 渲染、根节点不是单个
-         元素，Vue 会打 "Runtime directive used on component with non-element root node.
-         The directives will not function as intended."，指令也实际不生效。挂到弹窗体内
-         的普通 div 上才是 Element Plus 的正确用法。 -->
     <el-dialog
       v-model="detailVisible"
       title="用户流失风险详情"
@@ -487,8 +509,8 @@
             流失原因分析
           </el-divider>
           <el-alert
-            v-if="currentUser.risk_factors"
-            :title="currentUser.risk_factors"
+            v-if="riskText(currentUser.risk_factors)"
+            :title="riskText(currentUser.risk_factors)"
             type="warning"
             :closable="false"
             show-icon
@@ -537,7 +559,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onActivated } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onActivated, onDeactivated } from 'vue'
+import i18n from '@/i18n'
+import { isUserReportedError } from '@/utils/errorReporting'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Operation, Refresh } from '@element-plus/icons-vue'
 import {
@@ -563,9 +587,11 @@ const submittingIntervene = ref(false)
 const searchKeyword = ref('')
 const users = ref([])
 const warnings = ref([])
+const predictionTotal = ref(0)
+const warningTotal = ref(0)
 const stats = reactive({ highRisk: 0, mediumRisk: 0, lowRisk: 0, criticalRisk: 0 })
 
-const configForm = reactive({
+const configDefaults = {
   id: 0,
   inactive_days_weight: 0.3,
   purchase_freq_weight: 0.3,
@@ -575,6 +601,20 @@ const configForm = reactive({
   purchase_threshold: 60,
   high_risk_score: 70,
   critical_risk_score: 85,
+}
+const configForm = reactive({ ...configDefaults })
+const configFields = Object.keys(configDefaults).filter(key => key !== 'id')
+const savedConfig = ref(null)
+const validConfig = computed(() => {
+  if (!savedConfig.value) return false
+  const weights = [configForm.inactive_days_weight, configForm.purchase_freq_weight, configForm.order_value_weight, configForm.engagement_weight]
+  const days = [configForm.inactive_threshold, configForm.purchase_threshold]
+  return weights.every(value => Number.isFinite(value) && value >= 0 && value <= 1) && weights.some(value => value > 0) &&
+    days.every(value => Number.isInteger(value) && value >= 1 && value <= 365) &&
+    configForm.high_risk_score > 0 && configForm.critical_risk_score >= configForm.high_risk_score && configForm.critical_risk_score <= 100
+})
+watch(activeTab, (_, previous) => {
+  if (previous === 'config' && savedConfig.value) Object.assign(configForm, savedConfig.value)
 })
 
 const interveneDialogVisible = ref(false)
@@ -583,13 +623,21 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const currentUser = ref(null)
 
+function riskText(raw) {
+  let factors = raw
+  if (typeof raw === 'string') {
+    try { factors = JSON.parse(raw) } catch { return raw }
+  }
+  if (Array.isArray(factors)) return factors.map(item => typeof item === 'string' ? item : item?.factor).filter(Boolean).join('、')
+  return typeof factors === 'string' ? factors : ''
+}
+
 const filteredUsers = computed(() => {
-  if (!searchKeyword.value) return users.value
-  return users.value.filter((u) => (u.user_id || '').includes(searchKeyword.value))
+  const keyword = searchKeyword.value.trim()
+  if (!keyword) return users.value
+  return users.value.filter(user => String(user.user_id ?? '').includes(keyword))
 })
 
-// 预测结果动辄上百条（实测 200 行、DOM 5k+ 节点）：表格只渲染当前页，
-// 否则滚动与筛选都变卡，首屏也无谓地长。
 const userPage = ref(1)
 const userPageSize = ref(20)
 const pagedUsers = computed(() => {
@@ -597,7 +645,6 @@ const pagedUsers = computed(() => {
   return filteredUsers.value.slice(start, start + userPageSize.value)
 })
 
-// 预警列表同样可能上百条，分页口径与上面的用户列表一致。
 const warnPage = ref(1)
 const warnPageSize = ref(20)
 const pagedWarnings = computed(() => {
@@ -605,8 +652,6 @@ const pagedWarnings = computed(() => {
   return warnings.value.slice(start, start + warnPageSize.value)
 })
 
-// 页码收敛：改页大小或「运行预测」后总数可能变少，停在旧页码会是一片空表格。
-// 越界时收到最后一页；搜索是换了一份结果集，直接回第一页。
 function clampPage(pageRef, sizeRef, total) {
   const maxPage = Math.max(1, Math.ceil(total / sizeRef.value))
   if (pageRef.value > maxPage) pageRef.value = maxPage
@@ -644,49 +689,54 @@ const computeStats = (list) => {
   stats.criticalRisk = counts.critical
 }
 
-const loadPredictions = async () => {
-  loadingPred.value = true
-  try {
-    const res = await getChurnPredictions({ page: 1, page_size: 100 })
-    users.value = toList(res?.data ?? res)
-    computeStats(users.value)
-  } catch (e) {
-    ElMessage.error('加载预测失败：' + (e && e.message ? e.message : ''))
-  } finally {
-    loadingPred.value = false
+function createPageLoader(fetchPage, rows, total, loading) {
+  let requestVersion = 0
+  let loadedPage = 0
+  return async (append = false) => {
+    if (append && loading.value) return
+    const version = ++requestVersion
+    const page = append ? loadedPage + 1 : 1
+    loading.value = true
+    try {
+      const response = await fetchPage({ page, page_size: 100 })
+      if (version !== requestVersion) return
+      const result = response?.data ?? response
+      const items = toList(result)
+      rows.value = append ? [...rows.value, ...items] : items
+      total.value = items.length ? Number(result?.total ?? rows.value.length) : rows.value.length
+      loadedPage = page
+    } catch (error) {
+      if (version !== requestVersion) return
+      if (!append) {
+        rows.value = []
+        total.value = 0
+      }
+      if (!isUserReportedError(error)) ElMessage.error(i18n.global.t('加载失败'))
+    } finally {
+      if (version === requestVersion) loading.value = false
+    }
   }
 }
 
-const loadWarnings = async () => {
-  loadingWarn.value = true
-  try {
-    const res = await getChurnWarnings({ page: 1, page_size: 100 })
-    warnings.value = toList(res?.data ?? res)
-  } catch (e) {
-    ElMessage.error('加载预警失败：' + (e && e.message ? e.message : ''))
-  } finally {
-    loadingWarn.value = false
-  }
-}
+const loadPredictions = createPageLoader(getChurnPredictions, users, predictionTotal, loadingPred)
+const loadWarnings = createPageLoader(getChurnWarnings, warnings, warningTotal, loadingWarn)
+watch(users, computeStats)
 
+let configVersion = 0
 const loadConfig = async () => {
+  const version = ++configVersion
+  savedConfig.value = null
+  Object.assign(configForm, configDefaults)
   try {
     const res = await getChurnModelConfig()
+    if (version !== configVersion) return
     const cfg = res?.data ?? res
-    if (cfg && typeof cfg === 'object') {
-      Object.assign(configForm, {
-        id: cfg.id || 0,
-        inactive_days_weight: cfg.inactive_days_weight ?? 0.3,
-        purchase_freq_weight: cfg.purchase_freq_weight ?? 0.3,
-        order_value_weight: cfg.order_value_weight ?? 0.2,
-        engagement_weight: cfg.engagement_weight ?? 0.2,
-        inactive_threshold: cfg.inactive_threshold ?? 30,
-        purchase_threshold: cfg.purchase_threshold ?? 60,
-        high_risk_score: cfg.high_risk_score ?? 70,
-        critical_risk_score: cfg.critical_risk_score ?? 85,
-      })
-    }
-  } catch (e) { console.warn("[request] 后台调用失败(已忽略):", e) }
+    if (!configFields.every(key => Number.isFinite(cfg?.[key]))) throw new Error('invalid_config')
+    for (const key of Object.keys(configDefaults)) configForm[key] = cfg[key] ?? configDefaults[key]
+    savedConfig.value = { ...configForm }
+  } catch (error) {
+    if (version === configVersion && !isUserReportedError(error)) ElMessage.error(i18n.global.t('加载失败'))
+  }
 }
 
 const refreshAll = async () => {
@@ -716,8 +766,6 @@ const intervene = (row) => {
 const confirmIntervene = async () => {
   submittingIntervene.value = true
   try {
-    // 干预按钮在预测列表行上，行里只有 user_id（没有预警 ID）；后端按 user_id
-    // 取该用户最新一条未处理预警。不要把 user_id 当 warning_id 传。
     await interveneUser({
       user_id: interveneForm.userId,
       intervention_type: interveneForm.method,
@@ -732,24 +780,21 @@ const confirmIntervene = async () => {
   }
 }
 
+let detailVersion = 0
 const viewUserDetail = async (row) => {
+  const version = ++detailVersion
+  currentUser.value = null
   detailVisible.value = true
   detailLoading.value = true
   try {
     const res = await getChurnPrediction({ user_id: row.user_id })
-    let data = res?.data ?? res ?? {}
-    if (typeof data.risk_factors === 'string' && data.risk_factors) {
-      try {
-        data.risk_factors = JSON.parse(data.risk_factors)
-      } catch  {
-        data.risk_factors = []
-      }
-    }
-    currentUser.value = data
+    if (version !== detailVersion) return
+    const prediction = res?.data ?? res
+    currentUser.value = prediction?.user_id === row.user_id ? prediction : row
   } catch {
-    currentUser.value = row
+    if (version === detailVersion) currentUser.value = row
   } finally {
-    detailLoading.value = false
+    if (version === detailVersion) detailLoading.value = false
   }
 }
 
@@ -771,9 +816,16 @@ const handleWarning = async (row) => {
 }
 
 const saveConfig = async () => {
+  if (!validConfig.value || savingConfig.value) return
+  const version = configVersion
+  const submitted = { ...configForm }
   savingConfig.value = true
   try {
-    await saveChurnModelConfig({ ...configForm })
+    const result = await saveChurnModelConfig(submitted)
+    if (version !== configVersion) return
+    const saved = result?.data ?? result
+    savedConfig.value = { ...submitted, id: saved?.id ?? submitted.id }
+    Object.assign(configForm, savedConfig.value)
     ElMessage.success('配置已保存')
   } catch (e) {
     ElMessage.error('保存失败：' + (e && e.message ? e.message : ''))
@@ -782,8 +834,13 @@ const saveConfig = async () => {
   }
 }
 
-onMounted(() => refreshAll())
-onActivated(() => refreshAll())
+let needsRefresh = false
+onMounted(refreshAll)
+onDeactivated(() => { needsRefresh = true })
+onActivated(() => {
+  if (needsRefresh) refreshAll()
+  needsRefresh = false
+})
 </script>
 
 <style scoped lang="scss">

@@ -7,6 +7,12 @@ export default [{
   path: '/faq/list',
   name: 'FAQList',
   component: () => import('@/views/faq/List.vue'),
+  beforeEnter(to) {
+    if (to.query.match !== '1') return
+    const query = { ...to.query }
+    delete query.match
+    return { path: to.path, query, hash: to.hash }
+  },
   meta: { title: 'FAQ 列表', group: 'aiAgent', icon: 'List' }
 }, {
   path: '/faq/editor',

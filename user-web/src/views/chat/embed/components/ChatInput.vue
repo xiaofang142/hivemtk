@@ -76,7 +76,7 @@
       >
       <button
         class="action-btn attach"
-        :disabled="sending || uploading"
+        :disabled="!connected || sending || uploading"
         :title="$t('发送附件')"
         :aria-label="$t('发送附件')"
         @click="triggerFileSelect"
@@ -115,8 +115,7 @@ const props = defineProps({
   sending: { type: Boolean, default: false },
   placeholder: { type: String, default: '请输入消息...' },
   maxLength: { type: Number, default: 2000 },
-  // 访客附件上传要用的会话凭证：后端 upload-token 需 session_id/visitor_id +
-  // X-Chat-Visitor-Token，缺一个就 400/403。
+  connected: { type: Boolean, default: false },
   channelId: { type: String, default: 'default' },
   visitorId: { type: String, default: '' },
   visitorToken: { type: String, default: '' },
@@ -135,7 +134,7 @@ const acceptString = '.jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt
 
 const pendingAttachment = ref(null);
 
-const canSend = computed(() => (text.value.trim().length > 0 || pendingAttachment.value) && !props.sending && !uploading.value)
+const canSend = computed(() => props.connected && (text.value.trim().length > 0 || pendingAttachment.value) && !props.sending && !uploading.value)
 
 const onSend = () => {
   if (!canSend.value) return
@@ -157,7 +156,7 @@ const autoResize = () => {
 }
 
 const triggerFileSelect = () => {
-  if (uploading.value) return
+  if (!props.connected || uploading.value) return
   fileInputRef.value?.click()
 }
 
@@ -181,7 +180,7 @@ const getExt = (name) => {
 
 const onFileSelected = async (e) => {
   const file = e.target.files?.[0]
-  if (!file) return
+  if (!file || !props.connected) return
 
   if (file.size > 20 * 1024 * 1024) {
     ElMessage.warning(i18n.global.t('文件不能超过 20MB'))

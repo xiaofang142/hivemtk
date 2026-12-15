@@ -3,7 +3,6 @@
     class="rule-node"
     :style="{ marginLeft: level ? '16px' : '0' }"
   >
-    <!-- and / or 分组节点：可继续嵌套子节点 -->
     <div
       v-if="node.type === 'and' || node.type === 'or'"
       class="rule-group"
@@ -41,7 +40,6 @@
       </el-button>
     </div>
 
-    <!-- 叶子条件节点：field op value 三元组，缺 field 时 compileNode 会返回 null -->
     <div
       v-else
       class="rule-condition"
@@ -68,7 +66,7 @@
       </el-select>
       <el-input
         :model-value="node.value"
-        placeholder="值，如 1000"
+        :placeholder="node.op === 'in' ? '多个值用逗号分隔' : '值，如 1000'"
         style="width: 180px"
         size="small"
         @update:model-value="patch('value', $event)"
@@ -86,7 +84,6 @@
       v-if="node.type === 'and' || node.type === 'or'"
       class="rule-children"
     >
-      <!-- 递归渲染子节点：node 数据结构由 Builder.vue 的 addNode/compileNode 定义 -->
       <RuleNode
         v-for="(child, i) in children"
         :key="i"
@@ -113,12 +110,10 @@ const props = defineProps({
 })
 const emit = defineEmits(['update', 'remove'])
 
-// 操作符集合与 Builder.vue compileNode 产出的 SQL 语义对齐（field op 'value'）
 const OPS = ['=', '!=', '>', '>=', '<', '<=', 'like', 'in']
 
 const children = computed(() => (Array.isArray(props.node.children) ? props.node.children : []))
 
-// 浅拷贝后回传：不直接改 prop 对象，符合单向数据流
 const patch = (key, value) => emit('update', { ...props.node, [key]: value })
 const addChild = (type) => {
   const child = type === 'condition' ? { type: 'condition', field: '', op: '=', value: '' } : { type, children: [] }

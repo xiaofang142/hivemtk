@@ -3,15 +3,16 @@ package cards
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"hivemtk-user/internal/dto"
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/timeutil"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
-	"time"
 )
 
-// TikTokCardService TikTok 卡片服务接口
 type TikTokCardService interface {
 	Create(ctx context.Context, req *dto.TikTokCardCreateRequest) (*dto.TikTokCardResponse, error)
 	Update(ctx context.Context, req *dto.TikTokCardUpdateRequest) (*dto.TikTokCardResponse, error)
@@ -20,8 +21,8 @@ type TikTokCardService interface {
 	GetCardModelByID(ctx context.Context, id uint) (*model.TikTokCard, error)
 	GetList(ctx context.Context, req *dto.TikTokCardListRequest) (*dto.TikTokCardListResponse, error)
 	GenerateShortLink(ctx context.Context, cardID uint) (*dto.TikTokCardResponse, error)
-	StatsOverall(ctx context.Context) (*dto.TikTokCardStatsOverallResponse, error)
-	Stats(ctx context.Context, cardID uint) (*dto.TikTokCardStatsDetailResponse, error)
+	StatsOverall(ctx context.Context, filters ...dto.TikTokCardStatsRequest) (*dto.TikTokCardStatsOverallResponse, error)
+	Stats(ctx context.Context, cardID uint, filters ...dto.TikTokCardStatsRequest) (*dto.TikTokCardStatsDetailResponse, error)
 	RecordView(ctx context.Context, cardID uint, ip, userAgent string) error
 }
 
@@ -31,7 +32,6 @@ type tiktokCardService struct {
 	shortLinkService ShortLinkService
 }
 
-// NewTikTokCardService 创建 TikTok 卡片服务（句柄由仓储 Default 构造自取全局库）
 func NewTikTokCardService() TikTokCardService {
 	return &tiktokCardService{
 		repo:             repository.NewTikTokCardRepositoryDefault(),
@@ -96,10 +96,6 @@ func (s *tiktokCardService) Update(ctx context.Context, req *dto.TikTokCardUpdat
 	card.RedirectURL = redirectURL
 	card.DomainPoolID = req.DomainPoolID
 	card.Tags = req.Tags
-	// ViewCount/LikeCount/ShareCount 不从 req 回写：这三个计数是行为数据
-	// （匿名跳转 IncrementViewCount / 活动流水），不是管理员可编辑的配置。
-	// 旧写法把 req 里的计数（前端表单根本不带这三个字段 ⇒ 恒 0）整行写回，
-	// 每次保存配置都会把真实累计的浏览/点赞/分享数清零。
 	if req.IsActive != nil {
 		card.IsActive = *req.IsActive
 	}
@@ -109,7 +105,6 @@ func (s *tiktokCardService) Update(ctx context.Context, req *dto.TikTokCardUpdat
 		return nil, fmt.Errorf("更新 TikTok 卡片失败: %w", err)
 	}
 
-	// TikTok Update 原本也不碰短链；跳转地址变化时原地同步已有短链目标。
 	if updated.ShortLinkID != 0 && updated.RedirectURL != originalRedirectURL {
 		if err := syncCardShortLinkTarget(ctx, s.shortLinkService, updated.ShortLinkID, updated.RedirectURL); err != nil {
 			logger.Errorf("警告：同步短链跳转地址失败：%v", err)
@@ -176,23 +171,17 @@ func (s *tiktokCardService) GenerateShortLink(ctx context.Context, cardID uint) 
 		return nil, fmt.Errorf("卡片不存在: %w", err)
 	}
 
-	// 跳转地址校验必须在任何写操作之前（D-44）。
 	if card.RedirectURL == "" {
 		return nil, ErrCardRedirectURLRequired
 	}
-	// FA-CARD-01：先记住旧关联，任何失败路径都必须保持它继续可用。
 	oldShortLinkID := card.ShortLinkID
 
-	// 短码由短链服务安全随机生成（带唯一性重试），不再用可预测的确定性短码。
 	genResp, err := s.shortLinkService.GenerateShortCode(ctx, &dto.GenerateShortCodeRequest{Length: 6})
 	if err != nil {
 		return nil, fmt.Errorf("生成短码失败: %w", err)
 	}
 	shortCode := genResp.ShortCode
 
-	// FA-CARD-01：先创建可用候选短链，创建失败前不触碰原关联。
-	// HTTPS 目标校验、域名有效性、短码唯一性统一由 ShortLinkService.Create 保证；
-	// DomainID 恒为 0，不再回退到跨租户的默认域。
 	created, err := s.shortLinkService.Create(ctx, &dto.CreateShortLinkRequest{
 		ShortCode:   shortCode,
 		OriginalURL: card.RedirectURL,
@@ -204,16 +193,12 @@ func (s *tiktokCardService) GenerateShortLink(ctx context.Context, cardID uint) 
 		return nil, fmt.Errorf("创建短链失败: %w", err)
 	}
 
-	// FA-CARD-01：再切换卡片关联；失败则回收刚建的候选短链，
-	// 原 ShortLinkID 保持不动，原链接继续可用。
 	card.ShortLinkID = created.ID
 	if _, err := s.repo.Update(ctx, card); err != nil {
 		_ = s.shortLinkService.Delete(ctx, created.ID)
 		card.ShortLinkID = oldShortLinkID
 		return nil, fmt.Errorf("更新卡片短链ID失败: %w", err)
 	}
-	// FA-CARD-01：仅在卡片关联成功后才回收旧短链；删除失败只忽略，
-	// 不影响本次成功（卡片只关联一个有效目标 created.ID）。
 	if oldShortLinkID != 0 && oldShortLinkID != created.ID {
 		if _, e := s.shortLinkService.GetByID(ctx, oldShortLinkID); e == nil {
 			_ = s.shortLinkService.Delete(ctx, oldShortLinkID)
@@ -223,36 +208,119 @@ func (s *tiktokCardService) GenerateShortLink(ctx context.Context, cardID uint) 
 	return s.toResponse(ctx, card, shortCode), nil
 }
 
-func (s *tiktokCardService) StatsOverall(ctx context.Context) (*dto.TikTokCardStatsOverallResponse, error) {
+type tikTokStatsWindow struct {
+	views  repository.TikTokActivityFilter
+	recent repository.TikTokActivityFilter
+	group  string
+}
+
+func newTikTokStatsWindow(cardID uint, filters []dto.TikTokCardStatsRequest, now time.Time) (tikTokStatsWindow, error) {
+	var filter dto.TikTokCardStatsRequest
+	if len(filters) > 1 {
+		return tikTokStatsWindow{}, utils.ErrInvalidInput
+	}
+	if len(filters) == 1 {
+		filter = filters[0]
+	}
+	switch filter.GroupBy {
+	case "", "day", "week", "month":
+	default:
+		return tikTokStatsWindow{}, utils.ErrInvalidInput
+	}
+	end := timeutil.StartOfBusinessDay(now)
+	var err error
+	if filter.EndDate != "" {
+		end, err = timeutil.ParseBusinessDate(filter.EndDate)
+		if err != nil || end.Year() < 1 {
+			return tikTokStatsWindow{}, utils.ErrInvalidInput
+		}
+	}
+	start := end.AddDate(0, 0, -6)
+	if filter.StartDate != "" {
+		start, err = timeutil.ParseBusinessDate(filter.StartDate)
+		if err != nil {
+			return tikTokStatsWindow{}, utils.ErrInvalidInput
+		}
+	}
+	if start.Year() < 1 || start.After(end) {
+		return tikTokStatsWindow{}, utils.ErrInvalidInput
+	}
+	views := repository.TikTokActivityFilter{CardID: cardID, Start: start, Until: end.AddDate(0, 0, 1)}
+	recent := views
+	if filter.StartDate == "" && filter.EndDate == "" {
+		recent = repository.TikTokActivityFilter{CardID: cardID}
+		if cardID != 0 {
+			recent.Start = now.AddDate(0, 0, -7)
+		}
+	}
+	return tikTokStatsWindow{views: views, recent: recent, group: filter.GroupBy}, nil
+}
+
+func (window tikTokStatsWindow) trend(counts []repository.TikTokDailyViews) ([]dto.TikTokCardDailyStat, int64) {
+	byDate := make(map[string]int64, len(counts))
+	for _, count := range counts {
+		byDate[count.Date] = count.ViewCount
+	}
+	var trend []dto.TikTokCardDailyStat
+	var total int64
+	for day := window.views.Start; day.Before(window.views.Until); day = day.AddDate(0, 0, 1) {
+		date := timeutil.BusinessDate(day)
+		label := date
+		switch window.group {
+		case "week":
+			daysSinceMonday := (int(day.Weekday()) + 6) % 7
+			label = timeutil.BusinessDate(day.AddDate(0, 0, -daysSinceMonday))
+		case "month":
+			label = date[:7]
+		}
+		if len(trend) == 0 || trend[len(trend)-1].Date != label {
+			trend = append(trend, dto.TikTokCardDailyStat{Date: label})
+		}
+		trend[len(trend)-1].ViewCount += byDate[date]
+		total += byDate[date]
+	}
+	return trend, total
+}
+
+func (s *tiktokCardService) activityStats(ctx context.Context, window tikTokStatsWindow, titles map[uint]string, limit int) ([]dto.TikTokCardDailyStat, int64, []dto.TikTokCardActivityItem, error) {
+	counts, err := s.repo.CountViewsByDate(ctx, window.views)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	activities, err := s.repo.ListRecentActivities(ctx, window.recent, limit)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	recent := make([]dto.TikTokCardActivityItem, 0, len(activities))
+	for _, activity := range activities {
+		recent = append(recent, dto.TikTokCardActivityItem{
+			CardTitle: titles[activity.CardID],
+			Action:    activity.ActivityType,
+			Username:  activity.UserID,
+			IPAddress: activity.IPAddress,
+			CreatedAt: activity.CreatedAt.In(window.views.Start.Location()).Format(time.DateTime),
+		})
+	}
+	trend, rangeViews := window.trend(counts)
+	return trend, rangeViews, recent, nil
+}
+
+func (s *tiktokCardService) StatsOverall(ctx context.Context, filters ...dto.TikTokCardStatsRequest) (*dto.TikTokCardStatsOverallResponse, error) {
+	window, err := newTikTokStatsWindow(0, filters, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	totalCards, activeCards, totalViews, popular, err := s.repo.GetOverallStats(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	daily := make([]dto.TikTokCardDailyStat, 0, 7)
-	for i := 6; i >= 0; i-- {
-		// day 既下推给 `DATE(created_at) = ?` 又当图表刻度标签，两处必须同一口径
-		day := timeutil.BusinessDate(time.Now().AddDate(0, 0, -i))
-		dayCount, _ := s.repo.CountDailyView(ctx, day)
-		daily = append(daily, dto.TikTokCardDailyStat{Date: day, ViewCount: dayCount})
+	titles := make(map[uint]string, len(popular))
+	for _, card := range popular {
+		titles[card.ID] = card.Title
 	}
-
-	activities, _ := s.repo.ListRecentActivities(ctx, 10)
-
-	titleMap := make(map[uint]string, len(popular))
-	for _, c := range popular {
-		titleMap[c.ID] = c.Title
-	}
-
-	recent := make([]dto.TikTokCardActivityItem, 0, len(activities))
-	for _, a := range activities {
-		recent = append(recent, dto.TikTokCardActivityItem{
-			CardTitle: titleMap[a.CardID],
-			Action:    a.ActivityType,
-			Username:  a.UserID,
-			IPAddress: a.IPAddress,
-			CreatedAt: a.CreatedAt.Format("2006-01-02 15:04:05"),
-		})
+	trend, rangeViews, recent, err := s.activityStats(ctx, window, titles, 10)
+	if err != nil {
+		return nil, err
 	}
 
 	popularResp := make([]dto.TikTokCardResponse, 0, len(popular))
@@ -264,42 +332,36 @@ func (s *tiktokCardService) StatsOverall(ctx context.Context) (*dto.TikTokCardSt
 		TotalCards:     totalCards,
 		ActiveCards:    activeCards,
 		TotalViews:     totalViews,
+		RangeViews:     rangeViews,
 		PopularCards:   popularResp,
-		DailyStats:     daily,
+		DailyStats:     trend,
 		RecentActivity: recent,
 	}, nil
 }
 
-func (s *tiktokCardService) Stats(ctx context.Context, cardID uint) (*dto.TikTokCardStatsDetailResponse, error) {
-	card, activities, err := s.repo.GetCardStats(ctx, cardID, 7)
+func (s *tiktokCardService) Stats(ctx context.Context, cardID uint, filters ...dto.TikTokCardStatsRequest) (*dto.TikTokCardStatsDetailResponse, error) {
+	if cardID == 0 {
+		return nil, utils.ErrInvalidInput
+	}
+	window, err := newTikTokStatsWindow(cardID, filters, time.Now())
 	if err != nil {
 		return nil, err
 	}
-
-	daily := make([]dto.TikTokCardDailyStat, 0, 7)
-	for i := 6; i >= 0; i-- {
-		// day 既下推给 `DATE(created_at) = ?` 又当图表刻度标签，两处必须同一口径
-		day := timeutil.BusinessDate(time.Now().AddDate(0, 0, -i))
-		dayCount, _ := s.repo.CountCardDailyView(ctx, cardID, day)
-		daily = append(daily, dto.TikTokCardDailyStat{Date: day, ViewCount: dayCount})
+	card, err := s.repo.GetByID(ctx, cardID)
+	if err != nil {
+		return nil, err
 	}
-
-	recent := make([]dto.TikTokCardActivityItem, 0, len(activities))
-	for _, a := range activities {
-		recent = append(recent, dto.TikTokCardActivityItem{
-			CardTitle: card.Title,
-			Action:    a.ActivityType,
-			Username:  a.UserID,
-			IPAddress: a.IPAddress,
-			CreatedAt: a.CreatedAt.Format("2006-01-02 15:04:05"),
-		})
+	trend, rangeViews, recent, err := s.activityStats(ctx, window, map[uint]string{card.ID: card.Title}, 50)
+	if err != nil {
+		return nil, err
 	}
 
 	return &dto.TikTokCardStatsDetailResponse{
 		CardID:         card.ID,
 		Title:          card.Title,
 		ViewCount:      card.ViewCount,
-		DailyStats:     daily,
+		RangeViews:     rangeViews,
+		DailyStats:     trend,
 		RecentActivity: recent,
 	}, nil
 }

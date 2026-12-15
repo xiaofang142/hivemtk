@@ -7,6 +7,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	_db "hivemtk-user/internal/pkg/db"
+	"hivemtk-user/internal/pkg/tenant"
 )
 
 type DialogueMemoryRepository interface {
@@ -16,7 +17,9 @@ type DialogueMemoryRepository interface {
 	ListDialogueMemoriesByCustomer(ctx context.Context, customerID string, limit int) ([]*model.DialogueMemory, int64, error)
 	ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error)
 
-	ListMessageHubByConversation(ctx context.Context, conversationID string, limit int) ([]model.MessageHub, error)
+	ListVisibleDialogueMemories(ctx context.Context, customerID string, agentID *uint, page, pageSize int) ([]*model.DialogueMemory, int64, error)
+	ListDialogueSessionMessages(ctx context.Context, sessionID string, limit int) ([]model.SessionMessage, error)
+	ListDialogueHubMessages(ctx context.Context, sessionID string, limit int) ([]model.MessageHub, error)
 }
 
 type dialogueMemoryRepository struct {
@@ -24,7 +27,6 @@ type dialogueMemoryRepository struct {
 }
 
 func NewDialogueMemoryRepository() DialogueMemoryRepository {
-	// 全局句柄未装配（早期启动/单测）时返回 nil，保持 service 侧「repo 未装配」旧语义。
 	if db := _db.GetDB(); db != nil {
 		return &dialogueMemoryRepository{db: db}
 	}
@@ -37,7 +39,7 @@ func NewDialogueMemoryRepositoryWithDB(db *gorm.DB) DialogueMemoryRepository {
 
 func (r *dialogueMemoryRepository) GetDialogueMemoryBySession(ctx context.Context, sessionID string) (*model.DialogueMemory, error) {
 	var mem model.DialogueMemory
-	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).First(&mem).Error
+	err := r.db.WithContext(ctx).Where("tenant_id = ? AND session_id = ?", tenant.WriteTenantID(ctx), sessionID).First(&mem).Error
 	if err != nil {
 		return nil, err
 	}
@@ -48,9 +50,6 @@ func (r *dialogueMemoryRepository) CreateDialogueMemory(ctx context.Context, mem
 	return r.db.WithContext(ctx).Create(mem).Error
 }
 
-// SaveDialogueMemory 更新已存在的记忆行（新建走 CreateDialogueMemory）
-//
-// 不用 Save：0 行命中会退化成按裸主键 ON CONFLICT，跨租户能把整行搬走/复活。
 func (r *dialogueMemoryRepository) SaveDialogueMemory(ctx context.Context, mem *model.DialogueMemory) error {
 	res := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).
 		Where("id = ?", mem.ID).
@@ -86,23 +85,51 @@ func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomer(ctx context.Co
 	return r.ListDialogueMemoriesByCustomerPaged(ctx, customerID, 1, limit)
 }
 
-// ListDialogueMemoriesByCustomerPaged 按客户分页取记忆。
-// 旧实现只有 Limit 没有 Offset，导致管理端把分页器画出来却永远只能看第一页
-// （翻到第 2 页返回的还是第 1 页数据）。这里补 offset，page 从 1 起。
 func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomerPaged(ctx context.Context, customerID string, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).Where("customer_id = ?", customerID)
+	return dialogueMemoryPage(query, page, pageSize)
+}
+
+func (r *dialogueMemoryRepository) ListVisibleDialogueMemories(ctx context.Context, customerID string, agentID *uint, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
+	tenantID, ok := tenant.FromContext(ctx)
+	if !ok || tenant.IsSystemScope(ctx) {
+		return nil, 0, gorm.ErrInvalidData
+	}
+	sessions := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Select("1").
+		Where("customer_sessions.tenant_id = dialogue_memories.tenant_id").
+		Where("customer_sessions.session_id = dialogue_memories.session_id")
+	if agentID != nil {
+		profiles := r.db.WithContext(ctx).Model(&model.Customer{}).Select("1").
+			Where("customers.tenant_id = dialogue_memories.tenant_id AND customers.id = dialogue_memories.customer_id").
+			Where("(customers.owner_agent_id IS NULL OR customers.owner_agent_id IN ?)", []uint{0, *agentID})
+		sessions = sessions.Where("(customer_sessions.agent_id IS NULL OR customer_sessions.agent_id IN ?)", []uint{0, *agentID}).
+			Where("(dialogue_memories.customer_id IN ('', customer_sessions.user_id, customer_sessions.one_id) OR EXISTS (?))", profiles)
+	}
+	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).
+		Where("tenant_id = ?", tenantID).
+		Where("session_id <> '' AND session_id !~ '^[[:space:]]|[[:space:]]$'").
+		Where("EXISTS (?)", sessions)
+	if customerID != "" {
+		query = query.Where("customer_id = ?", customerID)
+	}
+	return dialogueMemoryPage(query, page, pageSize)
+}
+
+func dialogueMemoryPage(query *gorm.DB, page, pageSize int) ([]*model.DialogueMemory, int64, error) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	query := r.db.WithContext(ctx).Model(&model.DialogueMemory{}).Where("customer_id = ?", customerID)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if total == 0 || int64(page-1) > (total-1)/int64(pageSize) {
+		return []*model.DialogueMemory{}, total, nil
+	}
 	var mems []*model.DialogueMemory
-	// 次级排序键 id 防止 updated_at 相同时跨页重复/漏行。
 	if err := query.Order("updated_at DESC, id DESC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&mems).Error; err != nil {
 		return nil, 0, err
@@ -110,12 +137,24 @@ func (r *dialogueMemoryRepository) ListDialogueMemoriesByCustomerPaged(ctx conte
 	return mems, total, nil
 }
 
-func (r *dialogueMemoryRepository) ListMessageHubByConversation(ctx context.Context, conversationID string, limit int) ([]model.MessageHub, error) {
-	var records []model.MessageHub
-	err := r.db.WithContext(ctx).Where("conversation_id = ?", conversationID).
-		Order("sent_at DESC").Limit(limit).Find(&records).Error
-	if err != nil {
-		return nil, err
-	}
-	return records, nil
+func (r *dialogueMemoryRepository) ListDialogueSessionMessages(ctx context.Context, sessionID string, limit int) ([]model.SessionMessage, error) {
+	var messages []model.SessionMessage
+	err := r.db.WithContext(ctx).Select("sender_type, content, created_at").
+		Where("tenant_id = ? AND session_id = ? AND is_internal = FALSE", tenant.WriteTenantID(ctx), sessionID).
+		Where("sender_type IN ?", []string{"user", "ai", "agent"}).
+		Order("created_at DESC, id DESC").Limit(limit).Find(&messages).Error
+	return messages, err
+}
+
+func (r *dialogueMemoryRepository) ListDialogueHubMessages(ctx context.Context, sessionID string, limit int) ([]model.MessageHub, error) {
+	session := r.db.WithContext(ctx).Model(&model.CustomerSession{}).Select("1").
+		Where("customer_sessions.tenant_id = message_hub.tenant_id AND customer_sessions.session_id = message_hub.conversation_id").
+		Where("customer_sessions.platform = message_hub.platform AND customer_sessions.account_id = message_hub.account_id")
+	var messages []model.MessageHub
+	err := r.db.WithContext(ctx).Select("direction, is_ai_reply, content, sent_at").
+		Where("tenant_id = ? AND conversation_id = ?", tenant.WriteTenantID(ctx), sessionID).
+		Where("platform <> '' AND account_id <> '' AND is_group = FALSE AND recalled_at IS NULL").
+		Where("EXISTS (?)", session).
+		Order("sent_at DESC, id DESC").Limit(limit).Find(&messages).Error
+	return messages, err
 }

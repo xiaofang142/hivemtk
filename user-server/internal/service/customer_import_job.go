@@ -1,17 +1,20 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
@@ -26,16 +29,10 @@ type CustomerImportJobService struct {
 	custRepo       repository.CustomerRepository
 	companyRepo    repository.CompanyRepository
 	assignmentRepo repository.CustomerTagAssignmentRepository
-	readCSVFileFn  func(path string) ([][]string, error) // nil 用生产实现；测试注入故障出口
+	readCSVFileFn  func(path string) ([][]string, error)
 	permission     *CustomerPermissionService
 }
 
-// importRowGuard 单次导入执行/预检的请求级授权上下文（F-S082-02）。
-//
-// 这些值原先挂在 CustomerImportJobService 上，而控制器只构造一个 service 供全进程
-// 复用（router 装配时 New 一次）：两个并发 execute 会互相覆盖 scope/actor，
-// 一个请求的 defer 还能把另一个请求的逐行校验清空，等于跨请求授权旁路。
-// 现在按调用构造、只经参数传递，service 本身在构造完成后不可变。
 type importRowGuard struct {
 	scope       CustomerDataScope
 	permission  *CustomerPermissionService
@@ -43,7 +40,6 @@ type importRowGuard struct {
 	actorID     uint
 }
 
-// checkRow 逐行校验“最终写入值”是否在当前员工范围内。
 func (g *importRowGuard) checkRow(ctx context.Context, rec map[string]string) error {
 	ownerID, _ := cjParseUint(rec["owner_user_id"])
 	if g.permission != nil && !g.permission.AllowsWrite(g.scope, rec["source_account_id"], rec["industry"], ownerID) {
@@ -125,6 +121,12 @@ type ImportPrecheckReport struct {
 	Mapping       map[string]string        `json:"mapping"`
 	Errors        []ImportPrecheckRowError `json:"errors,omitempty"`
 	GeneratedAt   time.Time                `json:"generated_at"`
+	UpdatedAt     time.Time                `json:"updated_at,omitzero"`
+}
+
+type ImportExecutionConfirmation struct {
+	Action            string    `json:"action"`
+	ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
 }
 
 type ImportExecuteReport struct {
@@ -212,7 +214,7 @@ func (s *CustomerImportJobService) TemplateCSV(entityType string) ([]byte, strin
 		headers = append(headers, c.Field)
 	}
 	var b strings.Builder
-	b.WriteString("\xEF\xBB\xBF") // UTF-8 BOM for Excel
+	b.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&b)
 	_ = w.Write(headers)
 	sample := make([]string, 0, len(headers))
@@ -248,9 +250,6 @@ func (s *CustomerImportJobService) Precheck(ctx context.Context, fileName string
 	return s.precheck(ctx, guard, fileName, reader, entityType, dedupStrategy, mappingJSON)
 }
 
-// precheck 预检实现。创建者/授权信息经 guard 按调用传入（guard 为 nil 表示
-// 未登录/系统调用），不写到 receiver 上：作业的 CreatedBy 决定后续 jobOwnedBy
-// 归属，必须与本次请求绑定。
 func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRowGuard, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
 	entityType = strings.ToLower(strings.TrimSpace(entityType))
 	if entityType == "" {
@@ -269,13 +268,9 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 	if err != nil {
 		return nil, fmt.Errorf("解析CSV失败: %w", err)
 	}
-	if len(rows) < 1 {
-		return nil, errors.New("CSV文件为空或缺少表头")
-	}
-	headers := normalizeHeaders(rows[0])
-	headerIndex := make(map[string]int, len(headers))
-	for i, h := range headers {
-		headerIndex[h] = i
+	fields, err := importFields(rows, mapping)
+	if err != nil {
+		return nil, err
 	}
 
 	jobID := fmt.Sprintf("imp_%d", time.Now().UnixNano())
@@ -295,12 +290,12 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 
 	seenKeys := map[string]int{}
 	for i, row := range rows[1:] {
-		rowNum := i + 2 // 1-based, header is row 1
+		rowNum := i + 2
 		if isEmptyRow(row) {
 			continue
 		}
 		report.TotalRows++
-		rec := mapRow(headers, headerIndex, mapping, row)
+		rec := mapRow(fields, row)
 		rowErrs := validateCustomerRow(rec)
 		if len(rowErrs) > 0 {
 			report.InvalidRows++
@@ -362,32 +357,68 @@ func (s *CustomerImportJobService) precheck(ctx context.Context, guard *importRo
 	if err := s.repo.Create(ctx, job); err != nil {
 		return nil, err
 	}
+	report.UpdatedAt = job.UpdatedAt
 	return report, nil
 }
 
-func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, guards ...*importRowGuard) (*ImportExecuteReport, error) {
-	var guard *importRowGuard
-	if len(guards) > 0 {
-		guard = guards[0]
-	}
+func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string) (*ImportExecuteReport, error) {
 	job, err := s.repo.GetByJobID(ctx, jobID)
 	if err != nil {
 		return nil, err
 	}
-	if job.Status == "running" {
-		return nil, errors.New("导入任务正在执行中")
+	return s.executeJob(ctx, job, nil, nil)
+}
+
+func validateImportConfirmation(job *model.CustomerImportJob, confirmation *ImportExecutionConfirmation, mapping map[string]string) error {
+	if confirmation == nil {
+		if job.Status != "prechecked" {
+			return ErrImportJobChanged
+		}
+		if job.PrecheckReport == "" {
+			return nil
+		}
+	} else {
+		if confirmation.ExpectedUpdatedAt.IsZero() || !job.UpdatedAt.Equal(confirmation.ExpectedUpdatedAt) {
+			return ErrImportJobChanged
+		}
+		if !(confirmation.Action == "execute" && job.Status == "prechecked" || confirmation.Action == "retry" && job.Status == "failed") {
+			return ErrImportJobChanged
+		}
 	}
-	if job.Status == "completed" {
-		return nil, errors.New("导入任务已完成，请勿重复执行")
+	var checked ImportPrecheckReport
+	if err := json.Unmarshal([]byte(job.PrecheckReport), &checked); err != nil || checked.JobID != job.JobID || checked.FileName != job.FileName ||
+		checked.EntityType != "customer" || checked.EntityType != job.EntityType || checked.DedupStrategy != job.DedupStrategy ||
+		checked.Mapping == nil || !maps.Equal(checked.Mapping, mapping) || checked.TotalRows != job.TotalRows ||
+		checked.ValidRows <= 0 || checked.InvalidRows < 0 || checked.ValidRows+checked.InvalidRows != checked.TotalRows ||
+		checked.DuplicateRows < 0 || checked.DuplicateRows > checked.TotalRows {
+		return errors.New("导入任务预检报告无效或没有有效行，请重新预检")
 	}
+	expectedFailures := checked.InvalidRows
+	if job.Status == "failed" {
+		expectedFailures = checked.TotalRows
+	}
+	if job.SuccessRows != 0 || job.UpdatedRows != 0 || job.SkippedRows != 0 || job.FailedRows != expectedFailures {
+		return ErrImportJobChanged
+	}
+	return nil
+}
+
+func (s *CustomerImportJobService) executeJob(ctx context.Context, job *model.CustomerImportJob, guard *importRowGuard, confirmation *ImportExecutionConfirmation) (*ImportExecuteReport, error) {
+	jobID := job.JobID
 	if job.FilePath == "" {
 		return nil, errors.New("导入任务缺少文件路径，请重新预检")
 	}
-
-	job.Status = "running"
-	job.ErrorReport = "[]"
-	if err := s.repo.Update(ctx, job); err != nil {
-		// 权威状态写失败即中止：否则作业停在旧状态，用户既拿不到结果也因旧状态无法重试。
+	mapping, err := parseMapping(job.MappingJSON)
+	if err != nil {
+		return nil, fmt.Errorf("任务字段映射无效，请重新预检: %w", err)
+	}
+	if err := validateImportConfirmation(job, confirmation, mapping); err != nil {
+		return nil, err
+	}
+	if err := s.repo.StartExecution(ctx, job); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrImportJobChanged
+		}
 		return nil, fmt.Errorf("标记导入任务执行中失败: %w", err)
 	}
 
@@ -396,24 +427,18 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 		readCSV = s.readCSVFileFn
 	}
 	rows, err := readCSV(job.FilePath)
+	var fields []string
+	if err == nil {
+		fields, err = importFields(rows, mapping)
+	}
 	if err != nil {
-		if statusErr := s.repo.UpdateStatus(ctx, jobID, "failed", job.TotalRows, 0, job.TotalRows, 0, 0, cjMustJSON([]ImportPrecheckRowError{{Row: 0, Message: "读取导入文件失败: " + err.Error()}})); statusErr != nil {
+		readErr := fmt.Errorf("读取导入文件失败: %w", err)
+		report := cjMustJSON([]ImportPrecheckRowError{{Row: 0, Message: readErr.Error()}})
+		if statusErr := s.repo.FinishExecution(ctx, job, "failed", job.TotalRows, 0, job.TotalRows, 0, 0, report); statusErr != nil {
 			logger.Errorf("[ImportJob] job=%s 读取失败后标记 failed 失败: %v（原始错误: %v）", jobID, statusErr, err)
 		}
-		return nil, fmt.Errorf("读取导入文件失败: %w", err)
+		return nil, readErr
 	}
-	if len(rows) < 1 {
-		if statusErr := s.repo.UpdateStatus(ctx, jobID, "failed", 0, 0, 0, 0, 0, cjMustJSON([]ImportPrecheckRowError{{Row: 0, Message: "CSV文件为空"}})); statusErr != nil {
-			logger.Errorf("[ImportJob] job=%s 空 CSV 后标记 failed 失败: %v", jobID, statusErr)
-		}
-		return nil, errors.New("CSV文件为空")
-	}
-	headers := normalizeHeaders(rows[0])
-	headerIndex := make(map[string]int, len(headers))
-	for i, h := range headers {
-		headerIndex[h] = i
-	}
-	mapping, _ := parseMapping(job.MappingJSON)
 	strategy := normalizeDedupStrategy(job.DedupStrategy)
 
 	report := &ImportExecuteReport{
@@ -426,7 +451,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 			continue
 		}
 		report.TotalRows++
-		rec := mapRow(headers, headerIndex, mapping, row)
+		rec := mapRow(fields, row)
 		rowErrs := validateCustomerRow(rec)
 		if len(rowErrs) > 0 {
 			report.FailedRows++
@@ -460,7 +485,6 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 				continue
 			case "update":
 				original := *existing
-				// 先验证旧对象在当前员工范围内，再应用新值并验证最终状态。
 				if guard != nil && guard.permission != nil && !guard.permission.CanAccess(guard.scope, existing) {
 					report.FailedRows++
 					report.Errors = append(report.Errors, ImportPrecheckRowError{Row: rowNum, Message: "无权更新该客户"})
@@ -504,8 +528,7 @@ func (s *CustomerImportJobService) Execute(ctx context.Context, jobID string, gu
 	}
 	report.CompletedAt = time.Now()
 	errJSON := cjMustJSON(report.Errors)
-	if err := s.repo.UpdateStatus(ctx, jobID, report.Status, report.TotalRows, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows, errJSON); err != nil {
-		// 终态写失败不能伪装成成功：report 仍回给调用方参考，但错误必须显式返回。
+	if err := s.repo.FinishExecution(ctx, job, report.Status, report.TotalRows, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows, errJSON); err != nil {
 		logger.Errorf("[ImportJob] job=%s 写入执行结果失败: %v", jobID, err)
 		return report, fmt.Errorf("写入导入结果失败: %w", err)
 	}
@@ -522,7 +545,6 @@ func (s *CustomerImportJobService) ErrorReport(ctx context.Context, jobID string
 	}
 	var errs []ImportPrecheckRowError
 	if err := json.Unmarshal([]byte(job.ErrorReport), &errs); err != nil {
-		// 兼容旧纯文本
 		return []ImportPrecheckRowError{{Row: 0, Message: job.ErrorReport}}, nil
 	}
 	return errs, nil
@@ -585,19 +607,24 @@ func (s *CustomerImportJobService) saveImportFile(jobID, fileName string, rows [
 }
 
 func readCSV(r io.Reader) ([][]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, 10<<20)) // 10MB MVP limit
+	const uploadLimit = 10 << 20
+	contents, err := io.ReadAll(io.LimitReader(r, uploadLimit+1))
 	if err != nil {
 		return nil, err
 	}
-	// strip UTF-8 BOM
-	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
-		data = data[3:]
+	if len(contents) > uploadLimit {
+		return nil, errors.New("CSV 文件大小不能超过 10 MiB")
 	}
-	cr := csv.NewReader(strings.NewReader(string(data)))
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
-	cr.TrimLeadingSpace = true
-	return cr.ReadAll()
+	if !utf8.Valid(contents) {
+		return nil, errors.New("请使用 UTF-8 编码的 CSV 文件")
+	}
+	return parseImportCSV(bytes.NewReader(bytes.TrimPrefix(contents, []byte("\xEF\xBB\xBF"))))
+}
+
+func parseImportCSV(reader io.Reader) ([][]string, error) {
+	parser := csv.NewReader(reader)
+	parser.TrimLeadingSpace = true
+	return parser.ReadAll()
 }
 
 func readCSVFile(path string) (rows [][]string, returnErr error) {
@@ -611,18 +638,21 @@ func readCSVFile(path string) (rows [][]string, returnErr error) {
 			rows = nil
 		}
 	}()
-	return readCSV(f)
+	return parseImportCSV(f)
 }
 
-func normalizeHeaders(headers []string) []string {
-	out := make([]string, len(headers))
-	for i, h := range headers {
-		h = strings.TrimSpace(strings.TrimPrefix(h, "\xEF\xBB\xBF"))
-		h = strings.ToLower(h)
-		h = strings.ReplaceAll(h, " ", "_")
-		out[i] = h
+func normalizeImportHeader(header string) string {
+	header = strings.TrimSpace(strings.TrimPrefix(header, "\xEF\xBB\xBF"))
+	return strings.ReplaceAll(strings.ToLower(header), " ", "_")
+}
+
+func isImportField(field string) bool {
+	for _, column := range customerImportColumns {
+		if column.Field == field {
+			return true
+		}
 	}
-	return out
+	return false
 }
 
 func parseMapping(mappingJSON string) (map[string]string, error) {
@@ -631,56 +661,79 @@ func parseMapping(mappingJSON string) (map[string]string, error) {
 	if mappingJSON == "" || mappingJSON == "{}" {
 		return mapping, nil
 	}
-	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
-		return nil, fmt.Errorf("mapping_json 格式错误: %w", err)
+	if !json.Valid([]byte(mappingJSON)) || mappingJSON[0] != '{' {
+		return nil, errors.New("mapping_json 必须是字段映射对象")
 	}
-	out := make(map[string]string, len(mapping))
-	for k, v := range mapping {
-		k = strings.ToLower(strings.TrimSpace(k))
-		v = strings.ToLower(strings.TrimSpace(v))
-		if k != "" && v != "" {
-			out[k] = v
+	decoder := json.NewDecoder(strings.NewReader(mappingJSON))
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	targets := make(map[string]bool)
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil, err
 		}
+		source := normalizeImportHeader(key.(string))
+		var target string
+		if err := decoder.Decode(&target); err != nil {
+			return nil, errors.New("字段映射目标必须是字符串")
+		}
+		target = strings.ToLower(strings.TrimSpace(target))
+		if source == "" || mapping[source] != "" || targets[target] {
+			return nil, errors.New("字段映射的来源和目标不能为空或重复")
+		}
+		if !isImportField(target) || isImportField(source) && source != target {
+			return nil, fmt.Errorf("字段映射无效: %s → %s", source, target)
+		}
+		mapping[source] = target
+		targets[target] = true
 	}
-	return out, nil
+	return mapping, nil
 }
 
-func mapRow(headers []string, headerIndex map[string]int, mapping map[string]string, row []string) map[string]string {
-	rec := map[string]string{}
-	get := func(name string) string {
-		idx, ok := headerIndex[name]
-		if !ok || idx >= len(row) {
-			return ""
-		}
-		return strings.TrimSpace(row[idx])
+func importFields(rows [][]string, mapping map[string]string) ([]string, error) {
+	if len(rows) == 0 {
+		return nil, errors.New("CSV文件为空或缺少表头")
 	}
-	for _, col := range customerImportColumns {
-		field := col.Field
-		// mapping: source header -> target field
-		src := field
-		for k, v := range mapping {
-			if v == field {
-				src = k
-				break
-			}
+	fields := make([]string, len(rows[0]))
+	sources := make(map[string]bool, len(fields))
+	targets := make(map[string]bool, len(fields))
+	for index, header := range rows[0] {
+		source := normalizeImportHeader(header)
+		if source == "" || sources[source] || strings.ContainsRune(source, utf8.RuneError) {
+			return nil, fmt.Errorf("第 %d 列表头为空、重复或无效", index+1)
 		}
-		val := get(src)
-		if val == "" {
-			val = get(field)
+		sources[source] = true
+		field := source
+		if target, ok := mapping[source]; ok {
+			field = target
 		}
-		rec[field] = val
+		if !isImportField(field) || targets[field] {
+			return nil, fmt.Errorf("第 %d 列没有映射到唯一的模板字段", index+1)
+		}
+		targets[field] = true
+		fields[index] = field
 	}
-	// also include any mapped extra fields directly present
-	for src, target := range mapping {
-		if _, ok := rec[target]; ok && rec[target] != "" {
-			continue
-		}
-		if v := get(src); v != "" {
-			rec[target] = v
+	for source := range mapping {
+		if !sources[source] {
+			return nil, fmt.Errorf("CSV 表头找不到映射来源列 %s", source)
 		}
 	}
-	_ = headerIndex
-	return rec
+	for _, field := range importIdentityFields {
+		if targets[field] {
+			return fields, nil
+		}
+	}
+	return nil, errors.New("CSV 表头缺少客户身份标识")
+}
+
+func mapRow(fields, row []string) map[string]string {
+	record := make(map[string]string, len(fields))
+	for index, field := range fields {
+		record[field] = strings.TrimSpace(row[index])
+	}
+	return record
 }
 
 func isEmptyRow(row []string) bool {
@@ -692,10 +745,11 @@ func isEmptyRow(row []string) bool {
 	return true
 }
 
+var importIdentityFields = []string{"phone", "email", "wechat_open_id", "douyin_open_id", "xiaohongshu_id", "whatsapp_phone", "telegram_chat_id"}
+
 func validateCustomerRow(rec map[string]string) []string {
 	var errs []string
-	hasID := rec["phone"] != "" || rec["email"] != "" || rec["wechat_open_id"] != "" || rec["douyin_open_id"] != "" || rec["xiaohongshu_id"] != "" || rec["whatsapp_phone"] != "" || rec["telegram_chat_id"] != ""
-	if !hasID {
+	if customerDedupKey(rec) == "" {
 		errs = append(errs, "至少需要一个身份标识(phone/email/wechat_open_id/douyin_open_id/xiaohongshu_id/whatsapp_phone/telegram_chat_id)")
 	}
 	if rec["email"] != "" && !strings.Contains(rec["email"], "@") {
@@ -744,7 +798,6 @@ func (s *CustomerImportJobService) customerExists(ctx context.Context, rec map[s
 }
 
 func (s *CustomerImportJobService) findExistingCustomer(ctx context.Context, rec map[string]string) (*model.Customer, error) {
-	// 优先用强标识精确查
 	if rec["phone"] != "" {
 		if c, err := s.custRepo.GetByPhone(ctx, rec["phone"]); err == nil && c != nil {
 			return c, nil
@@ -894,10 +947,9 @@ func cjMustJSON(v any) string {
 	return string(b)
 }
 
-// ErrImportJobForbidden 当前员工无权访问该导入作业。
 var ErrImportJobForbidden = errors.New("无权访问该导入作业")
+var ErrImportJobChanged = errors.New("导入任务状态已变化，请刷新任务列表并重新确认")
 
-// jobOwnedBy 校验作业归属：管理员可访问本租户全部作业，其他员工仅限自己创建的作业。
 func (s *CustomerImportJobService) jobOwnedBy(scope CustomerDataScope, j *model.CustomerImportJob, actorID uint) bool {
 	if j == nil {
 		return false
@@ -908,7 +960,6 @@ func (s *CustomerImportJobService) jobOwnedBy(scope CustomerDataScope, j *model.
 	return actorID > 0 && j.CreatedBy != nil && *j.CreatedBy == actorID
 }
 
-// GetScoped 按员工范围读取作业。
 func (s *CustomerImportJobService) GetScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) (*model.CustomerImportJob, error) {
 	j, err := s.repo.GetByJobID(ctx, jobID)
 	if err != nil {
@@ -920,37 +971,16 @@ func (s *CustomerImportJobService) GetScoped(ctx context.Context, scope Customer
 	return j, nil
 }
 
-// ListScoped 按员工范围列出作业：管理员全部，其他员工仅自己创建。
 func (s *CustomerImportJobService) ListScoped(ctx context.Context, scope CustomerDataScope, actorID uint, page, pageSize int) ([]model.CustomerImportJob, int64, error) {
-	all, _, err := s.repo.List(ctx, 1, 10000)
-	if err != nil {
-		return nil, 0, err
+	if scope.AllAccounts {
+		return s.repo.List(ctx, page, pageSize)
 	}
-	allowed := make([]model.CustomerImportJob, 0, len(all))
-	for _, j := range all {
-		if s.jobOwnedBy(scope, &j, actorID) {
-			allowed = append(allowed, j)
-		}
+	if actorID == 0 {
+		return []model.CustomerImportJob{}, 0, nil
 	}
-	total := int64(len(allowed))
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	start := (page - 1) * pageSize
-	if start >= len(allowed) {
-		return []model.CustomerImportJob{}, total, nil
-	}
-	end := start + pageSize
-	if end > len(allowed) {
-		end = len(allowed)
-	}
-	return allowed[start:end], total, nil
+	return s.repo.ListByCreator(ctx, actorID, page, pageSize)
 }
 
-// ErrorReportScoped 按员工范围读取错误报告。
 func (s *CustomerImportJobService) ErrorReportScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) ([]ImportPrecheckRowError, error) {
 	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
 		return nil, err
@@ -958,7 +988,6 @@ func (s *CustomerImportJobService) ErrorReportScoped(ctx context.Context, scope 
 	return s.ErrorReport(ctx, jobID)
 }
 
-// ErrorReportCSVScoped 按员工范围下载错误报告。
 func (s *CustomerImportJobService) ErrorReportCSVScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) ([]byte, string, error) {
 	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
 		return nil, "", err
@@ -966,20 +995,25 @@ func (s *CustomerImportJobService) ErrorReportCSVScoped(ctx context.Context, sco
 	return s.ErrorReportCSV(ctx, jobID)
 }
 
-// ExecuteScoped 按员工范围执行作业：先校验作业归属，再逐行校验最终写入值权限；
-// 被拒行记为失败而不落库，权限在每行执行前重新读取（当前 scope 由调用方按最新状态构造）。
-func (s *CustomerImportJobService) ExecuteScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string) (*ImportExecuteReport, error) {
-	if _, err := s.GetScoped(ctx, scope, actorID, jobID); err != nil {
+func (s *CustomerImportJobService) ExecuteScoped(ctx context.Context, scope CustomerDataScope, actorID uint, jobID string, confirmations ...ImportExecutionConfirmation) (*ImportExecuteReport, error) {
+	job, err := s.GetScoped(ctx, scope, actorID, jobID)
+	if err != nil {
 		return nil, err
 	}
-	if scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
+	if !scope.AllAccounts && scope.RestrictedAccounts && len(scope.AccountIDs) == 0 {
 		return nil, ErrImportJobForbidden
 	}
 	guard := &importRowGuard{scope: scope, permission: s.permission, companyRepo: s.companyRepo, actorID: actorID}
 	if guard.permission == nil {
 		guard.permission = NewCustomerPermissionService()
 	}
-	return s.Execute(ctx, jobID, guard)
+	if len(confirmations) == 0 && job.PrecheckReport == "" {
+		return s.executeJob(ctx, job, guard, nil)
+	}
+	if len(confirmations) != 1 {
+		return nil, ErrImportJobChanged
+	}
+	return s.executeJob(ctx, job, guard, &confirmations[0])
 }
 
 func cjParseUint(v string) (uint, error) {
@@ -991,7 +1025,6 @@ func cjParseUint(v string) (uint, error) {
 	return uint(n), err
 }
 
-// PrecheckScoped 按员工范围预检：记录作业创建者以便后续归属校验。
 func (s *CustomerImportJobService) PrecheckScoped(ctx context.Context, actorID uint, fileName string, reader io.Reader, entityType, dedupStrategy, mappingJSON string) (*ImportPrecheckReport, error) {
 	guard := &importRowGuard{actorID: actorID, permission: s.permission, companyRepo: s.companyRepo}
 	if guard.permission == nil {
@@ -1000,9 +1033,6 @@ func (s *CustomerImportJobService) PrecheckScoped(ctx context.Context, actorID u
 	return s.Precheck(ctx, fileName, reader, entityType, dedupStrategy, mappingJSON, guard)
 }
 
-// Scope 从可信登录用户解析 CRM 数据范围。
-// 不懒初始化 s.permission：控制器共享同一实例，请求期写字段就是数据竞争；
-// 缺省时构造一个局部实例（Resolve 只读依赖，构造不影响 service 状态）。
 func (s *CustomerImportJobService) Scope(ctx context.Context, userID uint) CustomerDataScope {
 	perm := s.permission
 	if perm == nil {

@@ -6,9 +6,9 @@
     >
       <div class="header-content">
         <div>
-          <h2>FAQ 知识库</h2>
+          <h2>{{ t('faqAudit.title') }}</h2>
           <p class="subtitle">
-            Layer1 FAQ 快速匹配 · 命中即跳过 LLM 直接返回标准答案
+            {{ t('faqAudit.subtitle') }}
           </p>
         </div>
       </div>
@@ -25,16 +25,16 @@
             <el-icon><Notebook /></el-icon>
           </div>
           <div class="entry-title">
-            FAQ 列表
+            {{ t('faqAudit.listTitle') }}
           </div>
           <div class="entry-desc">
-            管理 Layer1 FAQ 知识库，支持 CRUD、批量启用、分类筛选
+            {{ t('faqAudit.listDescription') }}
           </div>
           <el-button
             type="primary"
             plain
           >
-            进入
+            {{ t('faqAudit.enter') }}
             <el-icon class="el-icon--right">
               <ArrowRight />
             </el-icon>
@@ -50,17 +50,17 @@
             <el-icon><Aim /></el-icon>
           </div>
           <div class="entry-title">
-            匹配测试
+            {{ t('faqAudit.matchTitle') }}
           </div>
           <div class="entry-desc">
-            在 FAQ 列表页可对单条或自定义问句执行 Layer1 关键词匹配验证
+            {{ t('faqAudit.matchDescription') }}
           </div>
           <el-button
             type="primary"
             plain
             @click="$router.push({ path: '/faq/list', query: { match: '1' } })"
           >
-            打开
+            {{ t('faqAudit.open') }}
             <el-icon class="el-icon--right">
               <ArrowRight />
             </el-icon>
@@ -76,17 +76,17 @@
             <el-icon><Connection /></el-icon>
           </div>
           <div class="entry-title">
-            智能体绑定
+            {{ t('faqAudit.agentOwnershipTitle') }}
           </div>
           <div class="entry-desc">
-            在 AI 智能体编辑页 → 知识库绑定 → 选择要挂载的 FAQ 范围（可多选）
+            {{ t('faqAudit.agentOwnershipDescription') }}
           </div>
           <el-button
             type="primary"
             plain
-            @click="$router.push('/aiAgent/list')"
+            @click="$router.push('/faq/list')"
           >
-            去绑定
+            {{ t('faqAudit.manageFaq') }}
             <el-icon class="el-icon--right">
               <ArrowRight />
             </el-icon>
@@ -98,7 +98,10 @@
 </template>
 
 <script setup>
+import { useI18n } from 'vue-i18n'
 import { Notebook, Aim, Connection, ArrowRight } from '@element-plus/icons-vue'
+
+const { t } = useI18n()
 </script>
 
 <style scoped>

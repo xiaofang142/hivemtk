@@ -515,7 +515,7 @@
           {{ current.address || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="来源">
-          {{ catalog.channelLabel(current.source_id) || current.source_id || '-' }}
+          {{ catalog.channelLabel(current.source_channel || current.source_id) || current.source_channel || current.source_id || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="验证">
           {{ current.is_verify >= 1 ? '已验证' : '未验证' }}
@@ -655,7 +655,6 @@ const dateRange = ref([])
 const getClueType = (type) => getClueTypeLabel(type)
 const leadRoleLabel = (v) => ({ demand: '需求方', supply: '供货方', resource: '资源方/上下游', broker: '中介', unknown: '未知' })[v] || v || '未知'
 const leadRoleTag = (v) => ({ demand: 'danger', supply: 'success', resource: 'warning', broker: '', unknown: 'info' })[v] || 'info'
-// D11 待审队列：candidate 线索不触发外部通知，人工确认或高分自动转正。
 const statusLabel = (v) => ({ candidate: '待审', new: '新线索', notified: '已通知', following: '跟进中', converted: '已转化', ignored: '已忽略', invalid: '无效' })[v] || v || '-'
 
 const handlePageChange = (val) => {
@@ -670,8 +669,6 @@ const handleSizeChange = (val) => {
   fetchCluelist()
 }
 
-// 筛选必须下推到后端：客户端只能过滤已经加载的那一页，
-// 选中库里真有 29 条的类型也会显示「暂无线索数据」。
 const buildFilterQuery = () => {
   const q = {}
   const kw = (filterForm.keyword || '').trim()
@@ -704,32 +701,36 @@ const resetSearch = () => {
   fetchCluelist()
 }
 
+let listVersion = 0
 const fetchCluelist = async () => {
-  if (loading.value) return
+  const version = ++listVersion
   loading.value = true
   try {
     const res = await clueApi.list(cluepage.value, cluelimit.value, buildFilterQuery())
+    if (version !== listVersion) return
     cluelist.value = res.list || []
     cluetotal.value = res.total || 0
-    refreshStats()
+    refreshStats(version)
+    return version
   } catch (error) {
-    console.error('获取线索列表失败:', error)
+    if (version !== listVersion) return
+    if (!isUserReportedError(error)) ElMessage.error(i18n.global.t('加载失败'))
     cluelist.value = []
     cluetotal.value = 0
+    stats.value = {}
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
-// 统计卡是全局口径（标签写的是「线索总数/已验证/未验证/今日新增」），
-// 不能拿当前这一页（10 条）去数 —— 那样「未验证」永远最多 10。
-const refreshStats = async () => {
+const refreshStats = async (version) => {
   const todayStart = new Date()
   todayStart.setHours(0, 0, 0, 0)
   const [st, today] = await Promise.all([
     clueApi.statistics().catch(() => []),
     clueApi.list(1, 1, { start: Math.floor(todayStart.getTime() / 1000) }).catch(() => null)
   ])
+  if (version !== listVersion) return
   const rows = Array.isArray(st) ? st : (st?.list || [])
   const total = rows.reduce((s, x) => s + (x.total || 0), 0)
   const verified = rows.reduce((s, x) => s + (x.verify_total || 0), 0)
@@ -764,8 +765,6 @@ const viewClue = (row) => {
   current.value = row
   detailVisible.value = true
 }
-// UWA-23：分配/编辑此前只弹 toast（「已触发分配」），没有任何指派或编辑界面。
-// 现在接入真实 PUT /api/clues/:id：编辑改文本字段，分配改跟进人账号。
 const editVisible = ref(false)
 const editSaving = ref(false)
 const editForm = ref({ id: '', name: '', city: '', address: '', desc: '' })
@@ -878,7 +877,6 @@ const submitImport = async () => {
   }
   try {
     const res = await clueApi.import(clues)
-    // 后端返回 snake_case（success_count / skip_count），这里两种写法都兼容
     const successCount = res?.success_count ?? res?.successCount ?? 0
     const skipCount = res?.skip_count ?? res?.skipCount ?? 0
     ElMessage.success(`成功导入 ${successCount} 条线索，跳过 ${skipCount} 条重复数据`)
@@ -901,7 +899,6 @@ const handleTypeChange = (value) => {
 const formatTime = (val) => {
   if (!val) return '-'
   try {
-    // create_time / updated_at 是 unix 秒；直接 new Date(秒) 会落回 1970
     const d = new Date(typeof val === 'number' && val < 1e12 ? val * 1000 : val)
     if (Number.isNaN(d.getTime())) return val
     const pad = (n) => String(n).padStart(2, '0')
@@ -911,24 +908,19 @@ const formatTime = (val) => {
   }
 };
 
-// 从通知短链进入（/clue/list?clue_id=xxx）时，列表加载完自动打开该线索详情。
-// 短链指向的是「列表 + 定位」，不另造详情页：线索详情本来就是列表里的弹窗，
-// 再造一个独立路由会让两处渲染逻辑各写一份、很快漂移。
 const route = useRoute()
 
-async function openClueFromQuery() {
+async function openClueFromQuery(version) {
   const wanted = String(route.query.clue_id || '').trim()
-  if (!wanted) return
-  // 当前页没有这条（可能不在第一页）时，按 ID 精确取回，避免"点了链接却找不到"。
+  if (!wanted || version !== listVersion) return
   const local = cluelist.value.find((row) => String(row.id) === wanted)
   if (local) {
     viewClue(local)
     return
   }
-  // 不在当前页时按 keyword 精确捞一次（列表接口支持关键词），
-  // 不新增「单条详情」接口：线索详情就是列表弹窗，多一条接口就多一份口径。
   try {
     const res = await clueApi.list(1, 50, { keyword: wanted })
+    if (version !== listVersion || detailVisible.value || String(route.query.clue_id || '').trim() !== wanted) return
     const rows = Array.isArray(res) ? res : (res?.list || res?.data?.list || res?.data || [])
     const hit = (Array.isArray(rows) ? rows : []).find((row) => String(row.id) === wanted)
     if (hit) {
@@ -937,7 +929,7 @@ async function openClueFromQuery() {
       ElMessage.warning(i18n.global.t('未找到该线索，可能已被删除'))
     }
   } catch (e) {
-    if (!isUserReportedError(e)) ElMessage.warning(i18n.global.t('未找到该线索，可能已被删除'))
+    if (version === listVersion && !isUserReportedError(e)) ElMessage.warning(i18n.global.t('未找到该线索，可能已被删除'))
   }
 }
 

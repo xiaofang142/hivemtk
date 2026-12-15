@@ -274,6 +274,7 @@
       title="测试智能体"
       width="760px"
       top="6vh"
+      @close="clearTestResult"
     >
       <el-form
         :model="testForm"
@@ -470,6 +471,8 @@ const testing = ref(false)
 const currentAgent = ref(null)
 const testForm = ref({ customer_id: '', message: '' })
 const testResult = ref(null)
+let listVersion = 0
+let testVersion = 0
 
 const typeMap = {
   sales: '销售智能体',
@@ -507,18 +510,19 @@ const formatTime = (t) => {
 }
 
 const loadList = async () => {
+  const version = ++listVersion
   loading.value = true
   try {
     const params = {}
     if (filter.value.type) params.type = filter.value.type
-    if (filter.value.status !== '' && filter.value.status !== null) params.status = filter.value.status
+    if (filter.value.status === 0 || filter.value.status === 1) params.status = filter.value.status
     if (filter.value.keyword) params.keyword = filter.value.keyword
     const res = await listAgents(params)
-    list.value = filterReplyAiAgents(res?.list)
+    if (version === listVersion) list.value = filterReplyAiAgents(res?.list)
   } catch (e) {
-    ElMessage.error('加载智能体列表失败：' + (e.message || '未知错误'))
+    if (version === listVersion) ElMessage.error('加载智能体列表失败：' + (e.message || '未知错误'))
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 };
 
@@ -576,9 +580,9 @@ const onDelete = (row) => {
 };
 
 const openTestDialog = (row) => {
+  clearTestResult()
   currentAgent.value = row
   testForm.value = { customer_id: '', message: '' }
-  testResult.value = null
   testDialogVisible.value = true
 };
 
@@ -587,7 +591,8 @@ const runTest = async () => {
     ElMessage.warning(i18n.global.t('请输入消息内容'))
     return
   }
-  if (!currentAgent.value) return
+  if (!currentAgent.value || testing.value) return
+  const version = ++testVersion
   testing.value = true
   testResult.value = null
   try {
@@ -596,16 +601,19 @@ const runTest = async () => {
       message: testForm.value.message
     }
     const res = await testAgent(currentAgent.value.id, data)
+    if (version !== testVersion) return
     testResult.value = res
     ElMessage.success(i18n.global.t('测试执行完成'))
   } catch (e) {
-    ElMessage.error('测试失败：' + (e.message || '未知错误'))
+    if (version === testVersion) ElMessage.error('测试失败：' + (e.message || '未知错误'))
   } finally {
-    testing.value = false
+    if (version === testVersion) testing.value = false
   }
 }
 
 const clearTestResult = () => {
+  testVersion += 1
+  testing.value = false
   testResult.value = null
   testForm.value.message = ''
 }

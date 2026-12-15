@@ -10,6 +10,7 @@
       <div class="head-right">
         <el-button
           :loading="loading"
+          :disabled="submitting"
           size="small"
           @click="reload"
         >
@@ -28,7 +29,11 @@
       class="head-alert"
     />
 
-    <div class="zone-grid">
+    <div
+      v-else
+      ref="zones"
+      class="zone-grid"
+    >
       <el-card
         v-loading="loading"
         shadow="never"
@@ -61,7 +66,6 @@
         >
           <li
             v-for="r in overdueList"
-            :id="'fu-' + r.id"
             :key="r.id"
             class="fu-item"
             :class="{ 'fu-active': r.id === routeId }"
@@ -83,11 +87,11 @@
               <span class="fu-title">{{ r.title || '（无标题）' }}</span>
             </div>
             <div class="fu-meta">
-              <span class="fu-due overdue">应于 {{ fmtTime(r.dueAt) }}</span>
+              <span class="fu-due overdue">应于 {{ fmtTime(r.due_at) }}</span>
               <span
-                v-if="r.desc"
+                v-if="r.description"
                 class="fu-desc"
-              >{{ r.desc }}</span>
+              >{{ r.description }}</span>
             </div>
             <div class="fu-actions">
               <el-button
@@ -140,7 +144,6 @@
         >
           <li
             v-for="r in todayList"
-            :id="'fu-' + r.id"
             :key="r.id"
             class="fu-item"
             :class="{ 'fu-active': r.id === routeId }"
@@ -162,11 +165,11 @@
               <span class="fu-title">{{ r.title || '（无标题）' }}</span>
             </div>
             <div class="fu-meta">
-              <span class="fu-due">应于 {{ fmtTime(r.dueAt) }}</span>
+              <span class="fu-due">应于 {{ fmtTime(r.due_at) }}</span>
               <span
-                v-if="r.desc"
+                v-if="r.description"
                 class="fu-desc"
-              >{{ r.desc }}</span>
+              >{{ r.description }}</span>
             </div>
             <div class="fu-actions">
               <el-button
@@ -197,7 +200,7 @@
             <el-icon class="zone-icon">
               <List />
             </el-icon>
-            <span class="zone-title">全部待办</span>
+            <span class="zone-title">{{ pendingList.length === pendingLimit ? `前 ${pendingLimit} 条待办` : '全部待办' }}</span>
             <el-tag
               size="small"
               effect="plain"
@@ -218,7 +221,6 @@
         >
           <li
             v-for="r in pendingList"
-            :id="'fu-' + r.id"
             :key="r.id"
             class="fu-item"
             :class="{ 'fu-active': r.id === routeId }"
@@ -243,11 +245,11 @@
               <span
                 class="fu-due"
                 :class="{ overdue: isOverdue(r) }"
-              >应于 {{ fmtTime(r.dueAt) }}</span>
+              >应于 {{ fmtTime(r.due_at) }}</span>
               <span
-                v-if="r.desc"
+                v-if="r.description"
                 class="fu-desc"
-              >{{ r.desc }}</span>
+              >{{ r.description }}</span>
             </div>
             <div class="fu-actions">
               <el-button
@@ -271,11 +273,17 @@
 
     <el-dialog
       v-model="completeVisible"
+      :close-on-click-modal="!submitting"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
       title="完成跟进"
       width="460px"
       append-to-body
     >
-      <el-form label-width="80px">
+      <el-form
+        :disabled="submitting"
+        label-width="80px"
+      >
         <el-form-item label="结果">
           <el-select
             v-model="completeForm.result"
@@ -299,7 +307,10 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="completeVisible = false">
+        <el-button
+          :disabled="submitting"
+          @click="completeVisible = false"
+        >
           取消
         </el-button>
         <el-button
@@ -315,18 +326,19 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, WarningFilled, Calendar, List } from '@element-plus/icons-vue'
 import { followupApi } from '@/api/followup.js'
 import { useUserStore } from '@/stores/user'
+import { isUserReportedError } from '@/utils/errorReporting'
 
-// 今日跟进（A11）：跟进提醒读写口的第一批消费方。
-// 三区并排（逾期/今日/全部待办）— 读口三条端点一一对应，完成/取消动作走
-// 写口。/followups/:id 深链（sales_workbench 聚合待办生成）在此定位高亮。
 const route = useRoute()
 const userStore = useUserStore()
+const zones = ref(null)
+const pendingLimit = 500
+let requestVersion = 0
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -342,15 +354,8 @@ const completeForm = ref({ result: 'contacted', note: '' })
 const activeReminder = ref(null)
 
 const routeId = computed(() => route.params.id || '')
-const todayDate = computed(() => {
-  const d = new Date()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-})
+const todayDate = ref('')
 
-// 与后端 FollowUpResultInfo 键一一对应（后端七枚举，缺一会出现"能选但
-// 后端 400"的半坏选项）。
 const resultOptions = [
   { value: 'contacted', label: '已联系' },
   { value: 'interested', label: '有意向' },
@@ -375,10 +380,8 @@ const fmtTime = (s) => {
   return `${mm}-${dd} ${hh}:${mi}`
 }
 
-const isOverdue = (r) => !!r.dueAt && new Date(r.dueAt).getTime() < Date.now()
+const isOverdue = (r) => !!r.due_at && new Date(r.due_at).getTime() < Date.now()
 
-// HTTP 层状态码措辞分档：503=服务未装配（草稿/旅程运行时 off，不是没数据）、
-// 400=参数、409 已处理透 err.message、其余给原始 message。
 const describeError = (err) => {
   const status = err?.status ?? err?.response?.status
   const msg = err?.message || ''
@@ -389,29 +392,32 @@ const describeError = (err) => {
   return { text: msg || '加载失败', type: 'error' }
 }
 
-// ownerId：后端 owner_id 必带（空串=不过滤全员，读侧按当前登录人隔离）。
-// 没有用户 id 时拿不到三区数据 —— 明确报错，不静默请求（后端 400）。
-// 取数只认 user store：登录时 stores/user.js 把 id 写进 'user_info'，
-// 页面上原先读的 'user'/'userInfo' 两个键全仓无人写，真机每次进本页都会
-// 落到"未识别当前登录用户"的红条并把三区数据清空。
-const currentOwnerId = () => String(userStore.userInfo?.id ?? '')
+const currentOwnerId = () => String(userStore.userInfo?.id ?? '').trim()
 
-const locateRouteId = async () => {
+const locateRouteId = async (version) => {
   if (!routeId.value) return
   await nextTick()
-  const el = document.getElementById(`fu-${routeId.value}`)
+  if (version !== requestVersion) return
+  const el = zones.value?.querySelector('.fu-active')
   if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
     return
   }
-  // 深链 id 不在任何一区：提醒不存在/已处理/非本人 —— 只提示不跳转（与
-  // I11 goTodo 的"无落点不进 NotFound"相反：这里有落点但提醒已不在 pending）。
-  ElMessage.info('该提醒不存在、已处理或不在你的待办中')
+  ElMessage.info(pendingList.value.length === pendingLimit ? '当前列表未找到该提醒，待办最多展示 500 条' : '该提醒不存在、已处理或不在你的待办中')
 }
 
 const reload = async () => {
+  const version = ++requestVersion
   const ownerId = currentOwnerId()
+  submitting.value = false
+  completeVisible.value = false
+  activeReminder.value = null
+  todayList.value = []
+  pendingList.value = []
+  overdueList.value = []
+  todayDate.value = ''
   if (!ownerId) {
+    loading.value = false
     statusError.value = '未识别当前登录用户，无法按 owner 隔离跟进数据'
     statusErrorType.value = 'error'
     return
@@ -421,66 +427,80 @@ const reload = async () => {
   try {
     const [today, pending, overdue] = await Promise.all([
       followupApi.today(ownerId),
-      followupApi.pending(ownerId),
+      followupApi.pending(ownerId, pendingLimit),
       followupApi.overdue(ownerId)
     ])
-    todayList.value = today?.data?.list || []
-    pendingList.value = pending?.data?.list || []
-    overdueList.value = overdue?.data?.list || []
-    await locateRouteId()
+    if (version !== requestVersion) return
+    if (![today, pending, overdue].every(result => Array.isArray(result?.list))) throw new Error('跟进列表格式异常')
+    todayDate.value = today.date
+    todayList.value = today.list
+    pendingList.value = pending.list
+    overdueList.value = overdue.list
+    await locateRouteId(version)
   } catch (err) {
+    if (version !== requestVersion) return
     const e = describeError(err)
     statusError.value = e.text
     statusErrorType.value = e.type
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
 const openComplete = (r) => {
+  if (loading.value || submitting.value) return
   activeReminder.value = r
   completeForm.value = { result: 'contacted', note: '' }
   completeVisible.value = true
 }
 
+const handleActionFailure = async (err) => {
+  const status = err?.status ?? err?.response?.status
+  if (!isUserReportedError(err)) ElMessage.error(describeError(err).text)
+  if (status === 404 || status === 409) await reload()
+}
+
 const doComplete = async () => {
-  if (!activeReminder.value) return
+  if (!activeReminder.value || !completeVisible.value || submitting.value) return
+  const version = requestVersion
   submitting.value = true
   try {
     await followupApi.complete(activeReminder.value.id, completeForm.value.result, completeForm.value.note)
+    if (version !== requestVersion) return
     ElMessage.success('已完成，旅程与销售事件已推进')
     completeVisible.value = false
     await reload()
   } catch (err) {
-    const e = describeError(err)
-    ElMessage.error(e.text)
-    if (err?.status !== 409) completeVisible.value = false
+    if (version === requestVersion) await handleActionFailure(err)
   } finally {
-    submitting.value = false
+    if (version === requestVersion) submitting.value = false
   }
 }
 
 const doCancel = async (r) => {
+  if (loading.value || submitting.value) return
+  const version = requestVersion
+  submitting.value = true
   try {
     await ElMessageBox.confirm(`确认取消「${r.title || r.id}」？取消后不可恢复。`, '取消跟进', {
       type: 'warning',
       confirmButtonText: '确认取消',
       cancelButtonText: '再想想'
     })
-  } catch { return }
-  try {
+    if (version !== requestVersion) return
     await followupApi.cancel(r.id)
+    if (version !== requestVersion) return
     ElMessage.success('已取消')
     await reload()
   } catch (err) {
-    const e = describeError(err)
-    ElMessage.error(e.text)
+    if (version === requestVersion && err !== 'cancel' && err !== 'close') await handleActionFailure(err)
+  } finally {
+    if (version === requestVersion) submitting.value = false
   }
 }
 
-watch(() => route.params.id, async () => { await locateRouteId() })
-
-onMounted(reload)
+watch([currentOwnerId, routeId], reload, { immediate: true })
+onBeforeUnmount(() => { requestVersion++ })
 </script>
 
 <style scoped>

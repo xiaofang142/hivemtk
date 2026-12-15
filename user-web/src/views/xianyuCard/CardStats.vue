@@ -18,12 +18,12 @@
               start-placeholder="开始日期"
               end-placeholder="结束日期"
               value-format="YYYY-MM-DD"
-              @change="handleDateChange"
+              @change="resetPageAndFetch"
             />
             <el-select
               v-model="groupBy"
               :placeholder="$t('分组方式')"
-              @change="handleGroupByChange"
+              @change="resetPageAndFetch"
             >
               <el-option
                 :label="$t('按天')"
@@ -40,6 +40,7 @@
             </el-select>
             <el-button
               type="primary"
+              :loading="loading"
               @click="refreshData"
             >
               {{ $t('刷新') }}
@@ -50,26 +51,16 @@
 
       
       <el-alert
-        v-if="cardLoadFailed"
+        v-if="errorKey"
         class="stats-alert"
         type="warning"
         show-icon
         :closable="false"
-        title="这张卡片读不到了"
-        description="卡片已被删除，或链接里的 id 不属于当前账号。下方信息栏因此整块隐藏，统计里的 0 与空图是「没读到」，不是「真的没有」。"
-      />
-      <el-alert
-        v-else-if="statsLoadFailed"
-        class="stats-alert"
-        type="error"
-        show-icon
-        :closable="false"
-        title="统计数据读取失败"
-        description="卡片本身还在，但这一轮的统计没读到。下方的 0 与空图是「没读到」，不是「真的没有」——请点「刷新」重试。"
+        :title="$t(errorKey)"
       />
 
       <div
-        v-if="cardInfo"
+        v-if="cardInfo.id"
         class="card-info"
       >
         <el-descriptions
@@ -91,10 +82,10 @@
             {{ fmtTime(cardInfo.created_at) }}
           </el-descriptions-item>
           <el-descriptions-item label="总浏览量">
-            {{ cardInfo.view_count || 0 }}
+            {{ cardInfo.view_count ?? '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="总点击量">
-            {{ cardInfo.click_count || 0 }}
+            {{ cardInfo.click_count ?? '—' }}
           </el-descriptions-item>
         </el-descriptions>
       </div>
@@ -225,11 +216,6 @@
                 {{ formatPercent(scope.row.click_rate) }}
               </template>
             </el-table-column>
-            <el-table-column
-              prop="unique_visitors"
-              label="独立访客"
-              width="100"
-            />
           </el-table>
           
           
@@ -251,34 +237,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { safeInit } from '@/utils/echarts'
+import { ref, reactive, watch, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import { useCardStatistics } from '@/composables/useCardStatistics'
+import { safeInit, safeDispose } from '@/utils/echarts'
 import { getXianyuCard, getXianyuCardStats } from '@/api/xianyuCard'
 import { fmtTime } from '@/utils/time'
 
 const router = useRouter()
-const route = useRoute()
-const loading = ref(false)
 
-const cardId = ref(route.params.id);
-
-// 这两条原先只在 fetch 的 catch 里弹 toast（和拦截器的那一句重复），
-// 现在改成常驻告警：toast 三秒就没了，整块消失的卡片信息和满屏的 0 会一直留着。
-const cardLoadFailed = ref(false)
-const statsLoadFailed = ref(false)
-
-const dateRange = ref([]);
-const groupBy = ref('day')
-
-const cardInfo = ref(null);
-
-const statsData = reactive({
-  total_views: 0,
-  total_clicks: 0,
-  total_shares: 0,
-  click_rate: 0
-});
+const statsData = ref({})
 
 const chartData = reactive({
   views: [],
@@ -301,6 +269,7 @@ const viewsChart = ref(null)
 const clicksChart = ref(null)
 
 const formatNumber = (num) => {
+  if (num == null) return '—'
   if (!num) return '0'
   if (num >= 10000) {
     return (num / 10000).toFixed(1) + '万'
@@ -309,29 +278,21 @@ const formatNumber = (num) => {
 };
 
 const formatPercent = (rate) => {
+  if (rate == null) return '—'
   if (!rate) return '0%'
   return (rate * 100).toFixed(2) + '%'
 };
 
-// 接口按业务日（YYYY-MM-DD）解析日期。选择器在没有 value-format 时回的是 Date 对象，
-// axios 会把它序列化成 "2026-08-31T16:00:00.000Z"，后端 ParseBusinessDate 直接失败，
-// 而控制器把这条错误兜成了 200 + 全 0 ⇒ 用户挑完日期整页统计清零，看着像"这张卡没人看过"。
-const toBusinessDate = (value) => {
-  if (!value) return ''
-  if (typeof value === 'string') return value.slice(0, 10)
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-};
+const toBusinessDate = value => value?.slice(0, 10) || ''
 
 const goBack = () => {
-  router.back()
+  router.push('/xianyuCard')
 };
 
 const initCharts = () => {
   if (!viewsChart.value || !clicksChart.value)
     return;
-  viewsChartInstance = safeInit(viewsChart.value);
+  viewsChartInstance ??= safeInit(viewsChart.value)
   const viewsOption = {
     tooltip: {
       trigger: 'axis'
@@ -356,9 +317,9 @@ const initCharts = () => {
       }
     }]
   }
-  viewsChartInstance.setOption(viewsOption)
+  viewsChartInstance?.setOption(viewsOption)
 
-  clicksChartInstance = safeInit(clicksChart.value);
+  clicksChartInstance ??= safeInit(clicksChart.value)
   const clicksOption = {
     tooltip: {
       trigger: 'axis'
@@ -383,72 +344,45 @@ const initCharts = () => {
       }
     }]
   }
-  clicksChartInstance.setOption(clicksOption)
+  clicksChartInstance?.setOption(clicksOption)
 };
 
-const fetchCardInfo = async () => {
-  try {
-    const res = await getXianyuCard(cardId.value)
-    cardInfo.value = res || null
-    cardLoadFailed.value = !res?.id
-  } catch (error) {
-    // 拦截器已经按状态码弹过一次，这里不再补第二句同义 toast。
-    cardLoadFailed.value = true
-    console.warn(error)
-  }
-};
-
-const fetchStats = async () => {
-  loading.value = true
-  try {
-    const params = {
-      start_date: toBusinessDate(dateRange.value?.[0]),
-      end_date: toBusinessDate(dateRange.value?.[1]),
-      group_by: groupBy.value,
+const { cardInfo, statistics, dateRange, groupBy, errorKey, loading, fetchStats, refreshData } = useCardStatistics({
+  daysBack: 30,
+  readCard: getXianyuCard,
+  resetPage: () => { pagination.page = 1 },
+  async readStatistics(id, filters) {
+    const result = await getXianyuCardStats(id, {
+      ...filters,
       page: pagination.page,
       page_size: pagination.page_size
-    }
-    
-    const res = await getXianyuCardStats(cardId.value, params)
-    statsLoadFailed.value = false
-    Object.assign(statsData, res.stats || {});
-
-    // 接口回的是完整时间戳，类目轴直接印会是一串 ISO，统一截成业务日。
-    chartData.dates = (res.chart?.dates || []).map(toBusinessDate);
-    chartData.views = res.chart?.views || []
-    chartData.clicks = res.chart?.clicks || []
-
-    detailData.value = res.details?.list || [];
-    pagination.total = res.details?.total || 0
-
-    if (viewsChartInstance && clicksChartInstance) {
-      initCharts()
-    }
-  } catch (error) {
-    statsLoadFailed.value = true
-    console.warn(error)
-  } finally {
-    loading.value = false
+    })
+    if (!result?.stats || !result.chart || !Array.isArray(result.chart.dates ?? []) ||
+      !Array.isArray(result.details?.list ?? [])) throw new Error('Invalid Xianyu statistics')
+    return result
   }
-};
+})
 
-const handleDateChange = () => {
+const showStats = (result) => {
+  statsData.value = result?.stats || {}
+  chartData.dates = (result?.chart?.dates || []).map(toBusinessDate)
+  chartData.views = result?.chart?.views || []
+  chartData.clicks = result?.chart?.clicks || []
+  detailData.value = result?.details?.list || []
+  pagination.total = result?.details?.total || 0
+  initCharts()
+}
+
+watch(statistics, showStats, { flush: 'post' })
+
+const resetPageAndFetch = () => {
   pagination.page = 1
-  fetchStats()
-};
-
-const handleGroupByChange = () => {
-  pagination.page = 1
-  fetchStats()
-};
-
-const refreshData = () => {
   fetchStats()
 };
 
 const handleSizeChange = (size) => {
   pagination.page_size = size
-  fetchStats()
+  resetPageAndFetch()
 };
 
 const handleCurrentChange = (page) => {
@@ -456,40 +390,9 @@ const handleCurrentChange = (page) => {
   fetchStats()
 };
 
-const handleResize = () => {
-  if (viewsChartInstance) {
-    viewsChartInstance.resize()
-  }
-  if (clicksChartInstance) {
-    clicksChartInstance.resize()
-  }
-};
-
-onMounted(() => {
-  const endDate = new Date();
-  const startDate = new Date()
-  startDate.setDate(startDate.getDate() - 30)
-  dateRange.value = [startDate.toISOString().split('T')[0], endDate.toISOString().split('T')[0]]
-  
-  fetchCardInfo()
-  fetchStats()
-  
-  setTimeout(() => {
-    initCharts()
-  }, 100);
-  
-  window.addEventListener('resize', handleResize);
-})
-
-onUnmounted(() => {
-  if (viewsChartInstance) {
-    viewsChartInstance.dispose()
-  }
-  if (clicksChartInstance) {
-    clicksChartInstance.dispose()
-  }
-  
-  window.removeEventListener('resize', handleResize);
+onBeforeUnmount(() => {
+  safeDispose(viewsChartInstance)
+  safeDispose(clicksChartInstance)
 })
 </script>
 

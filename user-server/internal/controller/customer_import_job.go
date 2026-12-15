@@ -79,13 +79,11 @@ func (ctrl *CustomerImportJobController) recordOp(c *gin.Context, action, resour
 	})
 }
 
-// importScope 从可信登录用户解析 CRM 数据范围。
 func (ctrl *CustomerImportJobController) importScope(c *gin.Context) (service.CustomerDataScope, uint) {
 	uid, _ := ctrl.actor(c)
 	return ctrl.svc.Scope(c.Request.Context(), uid), uid
 }
 
-// importScopeError 把导入作业权限错误映射为 403。
 func (ctrl *CustomerImportJobController) importScopeError(c *gin.Context, err error) bool {
 	if errors.Is(err, service.ErrImportJobForbidden) {
 		response.Error(c, http.StatusForbidden, "无权访问该导入作业")
@@ -138,9 +136,14 @@ func (ctrl *CustomerImportJobController) Precheck(c *gin.Context) {
 }
 
 func (ctrl *CustomerImportJobController) Execute(c *gin.Context) {
+	var confirmation service.ImportExecutionConfirmation
+	if err := c.ShouldBindJSON(&confirmation); err != nil || confirmation.ExpectedUpdatedAt.IsZero() || confirmation.Action == "" {
+		response.Error(c, http.StatusBadRequest, "请确认导入操作和任务版本")
+		return
+	}
 	jobID := c.Param("id")
 	scope, actorID := ctrl.importScope(c)
-	report, err := ctrl.svc.ExecuteScoped(c.Request.Context(), scope, actorID, jobID)
+	report, err := ctrl.svc.ExecuteScoped(c.Request.Context(), scope, actorID, jobID, confirmation)
 	if err != nil {
 		if ctrl.importScopeError(c, err) {
 			return
@@ -148,7 +151,7 @@ func (ctrl *CustomerImportJobController) Execute(c *gin.Context) {
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctrl.recordOp(c, "execute", jobID, fmt.Sprintf("导入执行: status=%s, success=%d, failed=%d, skipped=%d, updated=%d", report.Status, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows))
+	ctrl.recordOp(c, confirmation.Action, jobID, fmt.Sprintf("导入执行: status=%s, success=%d, failed=%d, skipped=%d, updated=%d", report.Status, report.SuccessRows, report.FailedRows, report.SkippedRows, report.UpdatedRows))
 	response.Success(c, report, "导入执行完成")
 }
 
