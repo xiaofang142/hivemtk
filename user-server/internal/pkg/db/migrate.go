@@ -187,6 +187,8 @@ func allModels() []any {
 		&model.Supplier{},
 		&model.ServiceProvider{},
 		&model.CustomerMerge{},
+		&model.CustomerOriginRepairBatch{},
+		&model.CustomerOriginRepairItem{},
 		// CRM PR-4/PR-5/PR-6/PR-7：跟进记录、业务账号授权、导入任务、AI洞察草稿
 		&model.FollowupRecord{},
 		&model.BusinessAccountAuthorization{},
