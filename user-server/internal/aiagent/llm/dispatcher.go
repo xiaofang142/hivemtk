@@ -184,13 +184,24 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	if d == nil {
 		return nil, errors.New("llm dispatcher is nil")
 	}
-	if requestTenantID, _ := tenant.FromContext(ctx); tenant.IsMultiTenant() && requestTenantID == 0 {
+	if requestTenantID, _ := tenant.FromContext(ctx); (tenant.IsMultiTenant() || req.Trace != nil) && requestTenantID == 0 {
 		return nil, errors.New("llm dispatch requires tenant context")
 	}
 	req.Model = strings.TrimSpace(req.Model)
 	override := GetGlobalLLMOverride()
-	defer func() { recordDispatchModelSelection(req.Model, override, result) }()
-	if req.Model != "" {
+	overridden := globalLLMOverrideActive(override)
+	selectionReason := "no_route"
+	defer func() {
+		recordDispatchModelSelection(req.Model, override, result, selectionReason)
+		if req.Trace != nil {
+			req.Trace.Overridden = req.Trace.Overridden || overridden
+			if result != nil && result.ModelSelectionReason != "" {
+				selectionReason = result.ModelSelectionReason
+			}
+			req.Trace.SelectionReason = selectionReason
+		}
+	}()
+	if req.Model != "" || req.Trace != nil {
 		req.CacheKey = ""
 	}
 	if req.JSONMode {
@@ -200,7 +211,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 	route, ok := d.routes[req.Scenario]
 	if !ok {
 		d.mu.RUnlock()
-		return nil, fmt.Errorf("no route for scenario: %s", req.Scenario)
+		return nil, fmt.Errorf("%w: %s", ErrModelNoRoute, req.Scenario)
 	}
 	d.mu.RUnlock()
 
@@ -249,16 +260,22 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 
 	candidates := []string{activeRoute.Provider}
 	candidates = append(candidates, activeRoute.Fallbacks...)
-	candidates = d.modelPreferredCandidates(ctx, req.Model, candidates, override)
+	candidates, selectionReason = d.modelPreferredCandidates(ctx, req.Model, candidates, override)
+	if req.Trace != nil && !overridden && req.Trace.RetryProvider != "" {
+		candidates = d.preferOtherSameModelProviders(ctx, req.Model, req.Trace.RetryProvider, candidates)
+	}
+	if selectionReason == "available" {
+		selectionReason = "unselectable"
+	}
 
-	if req.Model == "" && (req.FanOut == nil || !req.FanOut.Enable) && req.Scenario == ScenarioHighQuality {
+	if req.Trace == nil && req.Model == "" && (req.FanOut == nil || !req.FanOut.Enable) && req.Scenario == ScenarioHighQuality {
 		if fanoutVoteEnabled() {
 			if len(candidates) >= 2 {
 				req.FanOut = &FanOutConfig{Enable: true, Strategy: "vote", Timeout: 8 * time.Second}
 			}
 		}
 	}
-	if req.Model == "" && req.FanOut != nil && req.FanOut.Enable && len(candidates) >= 2 {
+	if req.Trace == nil && req.Model == "" && req.FanOut != nil && req.FanOut.Enable && len(candidates) >= 2 {
 		return d.dispatchFanOut(ctx, req, activeRoute, candidates)
 	}
 
@@ -289,8 +306,16 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			continue
 		}
 		provider := providerWithLLMOverride(registered, override)
+		provider.Model = strings.TrimSpace(provider.Model)
+		fallback := overridden || (req.Model != "" && req.Model != provider.Model) || (req.Model == "" && providerName != activeRoute.Provider)
+		if req.Trace != nil && !overridden && !req.Trace.permits(provider.Model, fallback) {
+			continue
+		}
 		if !provider.Enabled {
 			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=disabled", req.Scenario, providerName)
+			continue
+		}
+		if req.Trace != nil && provider.KeyInvalid {
 			continue
 		}
 		if provider.IsPlatformProvider() && !IsPlatformProxyConfigured() {
@@ -316,6 +341,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 		}
 
 		if !d.allowRequest(providerName, provider.MaxRPM) {
+			if !fallback && attempted == 0 {
+				selectionReason = "rate_limit"
+			}
 			logger.Infof("[LLM] candidate skip scenario=%s provider=%q reason=rpm_limit max_rpm=%d",
 				req.Scenario, providerName, provider.MaxRPM)
 			continue
@@ -330,10 +358,18 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 			}
 		}
 
+		if req.Trace != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		attempted++
+		started := time.Now()
 		result, err := d.callProvider(ctx, provider, req, activeRoute)
+		req.Trace.record(provider, started, fallback, overridden, result, err)
 		if err != nil {
 			lastErr = err
+			if !fallback {
+				selectionReason = ModelDispatchFailure(err)
+			}
 
 			if d.testMode.Load() {
 				continue
@@ -365,7 +401,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 				req.Scenario, providerName, attempted, traceID)
 		}
 
-		result.IsFallback = attempted > 1
+		result.IsFallback = fallback
+		if !fallback && req.Model != "" {
+			selectionReason = "available"
+		}
 		if d.testMode.Load() {
 			return result, nil
 		}
@@ -392,6 +431,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (result 
 		return result, nil
 	}
 
+	if attempted == 0 && req.Trace != nil {
+		return nil, ErrModelUnavailable
+	}
 	if attempted == 0 {
 		if fb := d.pickGatedFallback(ctx, activeRoute); fb != "" {
 			d.mu.RLock()

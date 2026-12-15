@@ -13,6 +13,7 @@
     { "namespace": "emailEditor", "locales": ["en", "zh"] },
     { "namespace": "dingAppAudit", "locales": ["en", "zh"] },
     { "namespace": "agentStatusPage", "locales": ["en", "zh"] },
+    { "namespace": "agentModelStatus", "locales": ["en", "zh"] },
     { "namespace": "sessionPage", "locales": ["ar", "de", "en", "es", "fr", "ja", "pt", "ru", "zh"] },
     { "namespace": "serviceTools", "locales": ["en", "zh"] },
     { "namespace": "dialogueMemoryPage", "locales": ["en", "zh"] },
