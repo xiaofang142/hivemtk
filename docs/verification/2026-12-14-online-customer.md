@@ -709,6 +709,62 @@ FAQ 匹配的生产数据边界已记录：租户 `hivemtk`（18）中智能体 
 
 `catalog-read-scope.json` 记录了与线上抽样构建前缀对应的 `ebaf952fd`、两个候选的原始版本和修改后源码。第 56、58、59、65、69、70、72、73、78 页可能直接或经账号选择器触发 `GET /api/channels/catalog`。服务端在缓存未命中时可按需补入缺失的全局渠道预设和租户配置。线上后端版本及配置未核实，这 9 页需先确认读取路径符合只读条件。第 69 页候选已移除该调用。这项判断来自源码，没有据此认定线上发生过写入。
 
+### 2026-12-15 续检（ego-browser 逐元素只读，resume-5ih87q8o）
+
+在同一 `hivemtk-online` SPA session（space 1，`https://work.xapptool.cn/`，`/version.json` build `ebaf952fd-1797253452318`）继续逐元素显式操作，只读不写：未修改真实记录、未发送消息、未生成内容、未执行工作流、未导入/导出/保存/发布、未推送/合并/替换生产 SPA。证据目录：`/Users/xiaofang/.local/share/hivemtk/verification/user-web-74-resume-5ih87q8o/`（未改旧归档 `user-web-74-20261215`）。
+
+catalog 风险页（56、58、59、65、69、70、72、73、78）实访前确认 `channelCatalog` store 已 `ready:true`（`catalog-session-check.json`）；每页进入前后记录 `performance` 中 `/api/channels/catalog` 请求数均为 `0/0`，按只读路径继续。该观察仅代表本次 SPA session，不能证明后端无条件写入。
+
+本轮新增已实访页面（显式操作证据见同目录 JSON）：
+
+| 页号 | 路由 | 本轮操作（只读） | 观察 |
+| --- | --- | --- | --- |
+| 1 | `/setup` | 打开 | 重定向到 `/login`，提示“系统已初始化，请直接登录”（`01-01`） |
+| 2 | `/login` | 打开 | 登录表单可见（`02-01`） |
+| 3 | `/help-center` | 搜索无命中+Enter+清空 | 无公开文章；搜索后清空恢复（`03-01~04`） |
+| 4 | `/chat/embed/default` | 打开+点“重试” | 缺 identify_code 报错，重试后仍报错（`04-01~02`） |
+| 7 | `/profile` | 打开+点“重置” | 未保存/未改密（`07-01~02`） |
+| 8 | `/notifications` | 打开+点“刷新” | 列表可见，未点“全部标记已读”（`08-01~02`） |
+| 14 | `/abExperiment/list` | 刷新+无命中搜索+重置 | 空态（`14-01~03`） |
+| 15 | `/aiAgent` | 无命中搜索+重置 | 搜索显示“暂无智能体数据”，重置后恢复行；未编辑/禁用/测试/删除（`15-01~03`） |
+| 16 | `/aiAgent/list` | 打开 | 同列表别名页，数据可见（`16-01`） |
+| 19 | `/aiAgent/integrations` | 切换 OpenAPI/MCP tab | 两 tab 可见，未导入/保存（`19-01~02`） |
+| 25 | `/asset-bundle/list` | 打开 | 列表可见，未归档/删除/热启用（`25-01`） |
+| 26 | `/asset-bundle/playground` | 无 aid 直开 | 页面可见（`26-02`） |
+| 27 | `/asset-bundle/playground/:aid` | 从列表点 Playground 进入 | 打开 `bundle-hivemtk-v1`，未运行/未上架（`26-01`、`27-01` 映射） |
+| 28 | `/asset-bundle/merchant-new` | 打开+“返回列表” | 未保存（`28-01~02`） |
+| 36 | `/batchOperation/list` | 打开 | 四类卡片与历史空态可见，未执行（`36-01`） |
+| 37 | `/bridge/extension` | 复制线上地址 | 出现“已复制”提示，未下载安装包（`37-01~02`） |
+| 42 | `/browser-automation/tasks` | 打开 | 空态（`42-01`） |
+| 43 | `/browser-automation/tasks/create` | 新建任务进入+“取消” | 未保存（`43-01~02`） |
+| 47 | `/browser-automation/cron` | 新建触发器弹窗+取消 | 无可选 cron 任务（`47-01~03`） |
+| 48 | `/browser-automation/status` | 刷新 | 无 Host 连接（`48-01~02`） |
+| 49 | `/browser-automation/ego/flows` | 刷新 | 空态（`49-01~02`） |
+| 50 | `/browser-automation/ego/sessions` | 刷新 | 空态（`50-01~02`） |
+| 51 | `/browser-automation/ego/executions` | 刷新 | 未开自动刷新（`51-01~02`） |
+| 52 | `/browser-automation/ego/runner` | 刷新 | 未签发令牌（`52-01~02`） |
+| 53 | `/browser-automation/ego/assets` | 刷新 | 空态（见本轮证据目录） |
+| 54 | `/browser-automation/ego/assets/admin` | 刷新+切换“直接发布脚本包/资产目录”tab | 未发布（`54-01~04`） |
+| 55 | `/browser-automation/ego/telemetry` | 1h/24h/7d/30d 切换+刷新 | 均空（见本轮证据目录） |
+| 56 | `/businessAccountAuth/list` | 刷新 | catalog 0/0（`56-01~02`） |
+| 58 | `/channels/manage` | 无命中查询+重置 | 未触碰租户开关，catalog 0/0（`58-01~03`） |
+| 59 | `/channels/identify-codes` | 复制识别码 | “已复制识别码”，未重置，catalog 0/0（`59-01~02`） |
+| 60 | `/chatChannel/list` | 无命中搜索+重置 | 未新建（`60-01~03`） |
+| 61 | `/chatChannel/create` | 打开+取消 | 未提交创建；取消后跳转 `/inbox/list`（`61-01~02`） |
+| 63 | `/chatChannel/install-guide/:id?` | 无 id 打开+刷新 | 无可用渠道空态，未测试连通性（`63-01~02`） |
+| 65 | `/clue/list` | 查看首行详情并关闭 | 未分配/编辑/删除，catalog 0/0（`65-01~03`） |
+| 69 | `/conversionFunnel/list` | 查询流失分析 | catalog 0/0（`69-01~02`） |
+| 70 | `/crm/list` | 无命中搜索+重置 | catalog 0/0（`70-01~03`） |
+| 72 | `/crm/profile360/` | 无 id 打开+假 ID `999999999` 加载 | 返回“查询 360 视图失败”，未生成 AI 建议，catalog 0/0（`72-01~02`） |
+| 73 | `/crm/import-export` | 只读查看 | 未导入/未导出，catalog 0/0（`73-01`） |
+| 77 | `/crm/companies` | 无命中搜索+清空+新增弹窗+取消 | 未保存（`77-01~04`，含确认弹窗打开的中间证据） |
+| 78 | `/crossAccountSearch/list` | 无命中关键词+Enter+重置 | catalog 0/0（`78-01~03`） |
+| 79 | `/customReport/list` | 打开+新建弹窗+数据源下拉+Esc+取消 | 首次快照 `79-01` 为 SPA 过渡残留（URL 为 customReport 但内容为公司页），`79-01b/79-02` 确认为自定义报表页；未保存（`79-01~06`） |
+
+仍阻塞/未实访（无安全样本或动态参数，不猜测 ID）：5、44、45、46、62、99、115、172、203、230、253、274、277、280（证据见 `*-blocked-no-sample.json`）。其中 274 仍为已知节点显示异常样本但本轮无可用执行 ID。
+
+本轮未回归第 61 页网页渠道创建缺陷的生产修复（本地双候选修复仍未推送/合并/发布）。本节不构成 74 条“整页通过”结论；动态路由仅记录阻塞证据。
+
 ### 第 61 页创建渠道的数据库验证
 
 迁移 108 回填存量关系。原新建流程只写展示配置，未为新记录创建网页账号和设置 `linked_account_id`。显式关闭自动分配或将阈值设为 0 时，修正默认值的更新也在创建事务之外。`channels/create-red-test.log` 记录缺失关联、缺少或停用预设、系统作用域误建的失败，`channels/settings-red-test.log` 记录配置更新失败后仍留有一条展示记录。
