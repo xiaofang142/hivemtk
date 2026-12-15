@@ -11,6 +11,13 @@
       </h2>
       <div>
         <el-button
+          link
+          type="primary"
+          @click="router.push('/browser-automation/tasks')"
+        >
+          返回任务列表
+        </el-button>
+        <el-button
           type="success"
           :disabled="task.status === 'running'"
           @click="onRun"
@@ -338,8 +345,6 @@
     </el-dialog>
   </div>
 
-  <!-- id 来自 URL，用户完全可能带着一条已删任务的链接进来（列表页删掉再后退）。
-       旧写法在这时什么都不渲染：白屏既没说读不到、也没给退路。 -->
   <div
     v-else-if="loadError"
     class="page"
@@ -407,7 +412,6 @@ const hostDialog = reactive({ visible: false })
 
 const unpack = (res) => res?.data ?? res
 
-// 与执行历史/触发器同一条任务状态预算：draft/archived 挂了启用中的触发器也不会产生会话
 const RUNNABLE_STATUS = ['ready', 'paused', 'done', 'failed']
 const cronBlocked = computed(() => !!cron.value?.enabled && !RUNNABLE_STATUS.includes(task.value?.status))
 
@@ -418,20 +422,17 @@ async function load() {
   try {
     res = await getBrowserTask(id)
   } catch (e) {
-    // 主干读不到就没有主干可渲染。旧写法这里直接把异常抛出去：页面停在 v-if="task" 之外，
-    // 于是一片空白、没有原因、也没有退路（id 是从 URL 来的，用户完全可能带着一个已删的 id 进来）。
     loadError.value = String(e?.message || e)
     task.value = null
     return
   }
   task.value = unpack(res)
-  if (!task.value) {
+  if (!task.value || String(task.value.id) !== String(id)) {
+    task.value = null
     loadError.value = '服务端没有返回这条任务'
     return
   }
 
-  // 以下三条是旁支，各自兜住自己的失败：任务详情已经拿到了，任何一条读失败都不该
-  // 再把这一页拖回空白，也不该在控制台留一条未捕获的 rejection。
   try {
     const sRes = await listBrowserTaskSessions(id, { limit: 20 })
     sessions.value = unpack(sRes)?.list || []
@@ -439,8 +440,6 @@ async function load() {
     sessions.value = []
   }
 
-  // 回执读取失败不许拖垮整页：会话历史与触发器是这一页的主干，
-  // 而回执只是验收面——它读不到时应该显示「暂无」而不是白屏。
   try {
     const rRes = await listBrowserTaskReceipts(id)
     const rData = unpack(rRes)
@@ -462,7 +461,6 @@ async function load() {
 async function onRun() {
   try {
     const res = await runBrowserTask(task.value.id)
-    // 点了执行就要看得见执行：直接进这条会话的监控页（放行闸门、步骤流都在那里）
     const sid = unpack(res)?.session_id
     ElMessage.success('已开始执行')
     load()
@@ -491,8 +489,6 @@ async function addCron() {
   } catch (e) { ElMessage.error(String(e?.message || e)) }
 }
 
-// 启停/删除失败时必须回读后端真相：否则开关停在「看起来已经改了」的位置，
-// 用户以为定时器已停用，实际下一个触发点照样会响。
 async function toggleCron() {
   const next = !cron.value.enabled
   try {
@@ -508,7 +504,7 @@ async function toggleCron() {
 async function removeCron() {
   try {
     await ElMessageBox.confirm('确认删除该触发器？', '提示', { type: 'warning' })
-  } catch { return } // 用户取消不是失败
+  } catch { return }
   try {
     await deleteBrowserCron(cron.value.id)
     ElMessage.success('触发器已删除')

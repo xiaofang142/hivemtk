@@ -14,7 +14,7 @@
         </el-button>
         <el-button
           v-if="permissionStore.hasGrantedMenuPath('/browser-automation/tasks/create')"
-          @click="$router.push('/browser-automation/tasks/create')"
+          @click="$router.push({ path: '/browser-automation/tasks/create', query: { task_type: 'cron' } })"
         >
           新建 cron 任务
         </el-button>
@@ -283,9 +283,6 @@ const taskName = (id) => tasks.value.find((t) => t.id === id)?.name || ''
 const taskStatus = (id) => tasks.value.find((t) => t.id === id)?.status || ''
 const carrierKnown = (id) => tasks.value.some((t) => t.id === id)
 
-// 服务端只对 task_type=cron 校验，不校验状态：排程照挂、next_run_at 照推进，
-// 但真正执行时会被「任务状态 X 不可执行（需先 publish）」拒掉——于是触发器看起来在跑，
-// 库里却一条会话都不产生。可执行状态口径与服务端执行入口保持一致。
 const RUNNABLE_STATUS = ['ready', 'paused', 'done', 'failed']
 const taskRunnable = (id) => RUNNABLE_STATUS.includes(taskStatus(id))
 const statusTagType = (s) => ({
@@ -293,8 +290,6 @@ const statusTagType = (s) => ({
   done: 'success', failed: 'danger', archived: 'info',
 }[s] ?? 'info')
 
-// 触发器只认 cron 任务；已占用那条任务的选择项要摘掉——服务端对 task_id 建了唯一索引，
-// 留着选项等于每次都要撞一次 409 才知道不行。
 const cronTasks = computed(() => {
   const taken = new Set(list.value.map((c) => c.task_id))
   return tasks.value.filter((t) => t.task_type === 'cron' && (!taken.has(t.id) || t.id === dialog.value.task_id))
@@ -352,8 +347,7 @@ async function submit() {
     ElMessage.success(d.id ? '触发器已更新' : '触发器已创建')
     d.visible = false
   } catch {
-    // 拒因（表达式第几段不对、该任务已有触发器）由服务端文案给出，拦截器已经弹过一次；
-    // 这里不重复弹，只保证列表回到与后端一致的状态。
+    return
   } finally {
     d.saving = false
     load()
@@ -366,8 +360,7 @@ async function toggle(row) {
     else await enableBrowserCron(row.id)
     ElMessage.success('已更新')
   } catch {
-    // 启停失败（例如表达式这次算不出排程）必须让界面回到后端真相，
-    // 不能把「点了没生效」的旧状态留着让用户再点一次。
+    return
   } finally {
     load()
   }
@@ -377,13 +370,13 @@ async function remove(row) {
   try {
     await ElMessageBox.confirm(`确认删除任务「${taskName(row.task_id) || '#' + row.task_id}」的触发器？删除后该任务不会再被定时唤起。`, '提示', { type: 'warning' })
   } catch {
-    return // 用户取消
+    return
   }
   try {
     await deleteBrowserCron(row.id)
     ElMessage.success('已删除')
   } catch {
-    // 同上：失败原因已由拦截器提示，此处只负责刷新回真相
+    return
   } finally {
     load()
   }
