@@ -25,7 +25,9 @@
   - 真实流量 24h 快照显示分析收据缺口提示与未判定积压（属于既有积压/观察，未执行生产数据修复）。
 - **企业微信消息总线**：
   - 生产 `wecom_accounts` 租户 18 应用 4 已启用回调/AI；`webhook_path=/api/webhook/wecom/4?identify_code=...` 已带识别码；关联渠道账号 4。
-  - 当前 `platform=wecom` 的 `webhook_events`、`message_hub` 均为 0；企业微信后台登录态已过期（ego-browser `p2` 跳转扫码登录页），未能保存外部接收 URL 的 `identify_code` 更新；需扫码登录后保存，继续验收真实成员消息入箱/AI 回复/线索分析/回执。
+  - 2026-12-15 19:41 用户扫码恢复企业微信后台登录后，ego-browser 已把应用 4 的接收消息服务器 URL 更新为 `https://workapi.xapptool.cn/api/webhook/wecom/4?identify_code=cid_8pWPgW-irHuVZ5SZU4oUS7N3` 并点击保存，页面显示“保存成功”；服务端日志确认企业微信 GET 握手 `/api/webhook/wecom/4` HTTP 200。
+  - 通过已登录线上页面调用 `POST /api/wecom/accounts/4/refresh` 返回 200，`login_state=online`，令牌有效期更新到 `2026-12-15T21:32:50+08:00`，响应已脱敏。
+  - 当前 `platform=wecom` 的 `webhook_events`、`message_hub` 仍为 0，等待真实成员向应用发送消息后继续验收入箱/AI 回复/线索分析/回执。
 
 ## 3. 真实流量与效果监测（生产只读）
 
