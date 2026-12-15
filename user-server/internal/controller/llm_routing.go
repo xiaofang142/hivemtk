@@ -33,14 +33,15 @@ func (c *LLMRoutingController) SetFailover(f *service.LLMFailoverService) {
 	c.failoverSvc = f
 }
 
-// @Summary      列出所有 LLM provider
+// @Summary      列出租户管理的服务商或智能体可选模型
 // @Tags      l-l-m-routing
+// @Param     purpose query string false "agent 返回智能体可选模型"
 // @Router    /api/llm/models [get]
-// ListModels 列出所有 LLM provider
-//
-// GET /api/llm/models
-// 返回：[]LLMProviderInfo
 func (c *LLMRoutingController) ListModels(ctx *gin.Context) {
+	if ctx.Query("purpose") == "agent" {
+		response.Success(ctx, c.routingService.ListAgentModels(ctx.Request.Context()), "ok")
+		return
+	}
 	models := c.routingService.ListModels(ctx.Request.Context())
 	response.Envelope(ctx, http.StatusOK, gin.H{"code": 0, "data": models})
 }

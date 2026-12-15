@@ -49,7 +49,7 @@ func TestReplyMessageBatch_FreezesThresholdAndRetriesSameMessages(t *testing.T) 
 	if err != nil || first == nil || len(first.MessageIDs) != 2 {
 		t.Fatalf("claim threshold batch: batch=%+v err=%v", first, err)
 	}
-	if next, err := repository.Claim(ctx, identity, 2, time.Minute); err != nil || next != nil {
+	if next, err := repository.Claim(ctx, identity, 2, time.Minute); err != ErrReplyMessageBatchBusy || next != nil {
 		t.Fatalf("claimed an active batch twice: batch=%+v err=%v", next, err)
 	}
 	createReplyBatchMessage(t, ctx, hubRepository, 104, identity)

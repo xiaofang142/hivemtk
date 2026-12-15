@@ -55,6 +55,7 @@ func leadVerdictDispatchRequest(jctx *LeadJudgeContext, recall LeadRecallResult)
 	sessionRef, idempotencyKey := intentDispatchCallContext(jctx.ContextView, string(agentcontext.ExecutionScenarioLeadJudge), "verdict")
 	return llm.DispatchRequest{
 		Scenario:              llm.ScenarioLowCost,
+		Model:                 jctx.preferredModel(),
 		SystemPrompt:          buildLeadVerdictSystemPrompt(jctx, recall),
 		Messages:              leadJudgeMessagesWithEvidence(jctx),
 		MaxTokens:             leadVerdictMaxTokens,

@@ -22,6 +22,7 @@ import (
 
 var (
 	ErrReplyMessageBatchIdentity  = errors.New("reply message batch identity is invalid")
+	ErrReplyMessageBatchBusy      = errors.New("reply message batch has an active lease")
 	ErrReplyMessageBatchLeaseLost = errors.New("reply message batch lease lost")
 )
 
@@ -174,8 +175,11 @@ func (r *replyMessageBatchRepo) Claim(ctx context.Context, identity ReplyMessage
 				Clauses(clause.Locking{Strength: "UPDATE"}).Take(&batch).Error; err != nil {
 				return err
 			}
-			if batch.Status != "running" || batch.LeaseUntil.After(now) {
-				return nil
+			if batch.Status != "running" {
+				return ErrReplyMessageBatchLeaseLost
+			}
+			if batch.LeaseUntil.After(now) {
+				return ErrReplyMessageBatchBusy
 			}
 			if batch.CreatedAt.After(now.Add(-replyBatchRetryWindow)) {
 				batch.LeaseToken = strings.ReplaceAll(uuid.NewString(), "-", "")

@@ -13,6 +13,7 @@ const bindings = vi.hoisted(() => ({ listByAgent: vi.fn(), replaceAgentKBs: vi.f
 const routing = vi.hoisted(() => ({ route: null, push: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => routing.route, useRouter: () => ({ push: routing.push }) }))
 vi.mock('@/api/aiAgent.js', () => api)
+vi.mock('@/api/llmRouting', () => ({ LlmRoutingApi: { getModelList: async () => [] } }))
 vi.mock('@/api/ragProductConfig', () => ({ ragProductConfigAPI: { getRagProducts: async () => ({ list: [] }) } }))
 vi.mock('@/api/sopAgent.js', () => ({ sopApi: { list: async () => ({ list: [] }) } }))
 vi.mock('@/api/scriptTemplate.js', () => ({ getScriptTemplateList: async () => ({ list: [] }) }))

@@ -11,6 +11,7 @@ import (
 
 	"hivemtk-user/internal/model"
 	"hivemtk-user/internal/pkg/tenant"
+	"hivemtk-user/internal/pkg/utils"
 	"hivemtk-user/internal/pkg/utils/logger"
 	"hivemtk-user/internal/repository"
 )
@@ -18,10 +19,12 @@ import (
 const (
 	customerProfileRecoveryInterval = 15 * time.Second
 	customerProfileTaskClaimLease   = 10 * time.Minute
+	customerProfileSettleTimeout    = 5 * time.Second
 	customerProfileLockRetryDelay   = 30 * time.Second
 	customerProfileTaskRetryBase    = 30 * time.Second
 	customerProfileTaskRetryCap     = 30 * time.Minute
 	customerProfileRecoveryBatch    = 20
+	customerProfileRecoveryWorkers  = 8
 )
 
 func customerProfileSessionKey(hub *model.MessageHub) string {
@@ -89,17 +92,40 @@ func (s *CustomerProfileService) recoverProfileMessages(ctx context.Context, now
 	if s == nil || s.taskRepo == nil {
 		return fmt.Errorf("customer profile task repository unavailable")
 	}
-	tasks, err := s.taskRepo.ClaimDue(ctx, now, customerProfileTaskClaimLease, limit)
-	if err != nil {
-		return err
-	}
-	for i := range tasks {
-		if err := ctx.Err(); err != nil {
-			return err
+	finished := make(chan struct{}, customerProfileRecoveryWorkers)
+	active := 0
+	var claimErr error
+	for limit > 0 && ctx.Err() == nil {
+		if current := time.Now(); current.After(now) {
+			now = current
 		}
-		s.processCustomerProfileTask(ctx, &tasks[i])
+		available := min(limit, customerProfileRecoveryWorkers-active)
+		tasks, err := s.taskRepo.ClaimDue(ctx, now, customerProfileTaskClaimLease, available)
+		if err != nil {
+			claimErr = err
+			break
+		}
+		for i := range tasks {
+			active++
+			utils.SafeGo(ctx, "customer-profile.recover-task", func(ctx context.Context) {
+				defer func() { finished <- struct{}{} }()
+				s.processCustomerProfileTask(ctx, &tasks[i])
+			})
+		}
+		limit -= len(tasks)
+		if active == 0 {
+			break
+		}
+		<-finished
+		active--
 	}
-	return nil
+	for range active {
+		<-finished
+	}
+	if claimErr != nil {
+		return claimErr
+	}
+	return ctx.Err()
 }
 
 func (s *CustomerProfileService) processCustomerProfileTask(ctx context.Context, task *model.CustomerProfileTask) {
@@ -161,13 +187,17 @@ func (s *CustomerProfileService) processCustomerProfileTask(ctx context.Context,
 }
 
 func (s *CustomerProfileService) completeCustomerProfileTask(ctx context.Context, task *model.CustomerProfileTask) {
-	if err := s.taskRepo.Complete(ctx, task, time.Now()); err != nil {
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerProfileSettleTimeout)
+	defer cancel()
+	if err := s.taskRepo.Complete(finishCtx, task, time.Now()); err != nil {
 		logger.Warnf("[customer-profile] 完成持久任务失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, err)
 	}
 }
 
 func (s *CustomerProfileService) scheduleCustomerProfileTaskRetry(ctx context.Context, task *model.CustomerProfileTask, retryAt time.Time, lastError string) {
-	if err := s.taskRepo.ScheduleRetry(ctx, task, retryAt, lastError); err != nil {
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerProfileSettleTimeout)
+	defer cancel()
+	if err := s.taskRepo.ScheduleRetry(finishCtx, task, retryAt, lastError); err != nil {
 		logger.Errorf("[customer-profile] 安排持久任务重试失败 id=%d tenant=%d: %v", task.HubID, task.TenantID, err)
 	}
 }

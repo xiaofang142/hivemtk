@@ -40,6 +40,7 @@ var errCustomer360TenantRequired = errors.New("客户查询缺少租户上下文
 type Customer360Service struct {
 	sessionRepo  customer360SessionReader
 	messageRepo  *repository.SessionMessageRepository
+	hubRepo      *repository.MessageHubRepository
 	clueRepo     repository.ClueRepository
 	orderRepo    repository.OrderRepository
 	customerRepo repository.CustomerRepository
@@ -64,6 +65,7 @@ func NewCustomer360Service(clueRepo repository.ClueRepository, companyRepo ...re
 	return &Customer360Service{
 		sessionRepo:  repository.NewCustomerSessionRepository(),
 		messageRepo:  repository.NewSessionMessageRepository(),
+		hubRepo:      repository.NewMessageHubRepository(),
 		clueRepo:     clueRepo,
 		orderRepo:    repository.NewOrderRepository(),
 		customerRepo: repository.NewCustomerRepository(),
@@ -114,7 +116,7 @@ type CustomerBasicInfo struct {
 	SourceMessageID      string `json:"source_message_id,omitempty"`
 	FirstTouchAt         string `json:"first_touch_at,omitempty"`
 	LastTouchAt          string `json:"last_touch_at,omitempty"`
-	// Tags 客户标签（含画像结论与群语境），列表与详情据此判断客户身份与偏好。
+
 	Tags []string `json:"tags"`
 }
 
@@ -156,6 +158,7 @@ type SessionHistoryItem struct {
 
 type MessageHistoryItem struct {
 	SessionID    string  `json:"session_id"`
+	Platform     string  `json:"platform,omitempty"`
 	Content      string  `json:"content"`
 	SenderType   string  `json:"sender_type"`
 	SenderName   string  `json:"sender_name"`
@@ -227,7 +230,7 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 		if err := s.assertCustomerRecordVisible(ctx, customer, scope.UserID); err != nil {
 			return nil, err
 		}
-		return s.buildCustomerRecordView(ctx, customer)
+		return s.buildCustomerRecordView(ctx, customer, true)
 	}
 	dto := &Customer360DTO{}
 
@@ -250,7 +253,7 @@ func (s *Customer360Service) GetCustomer360(ctx context.Context, userID string, 
 
 	dto.SessionHistory = s.buildSessionHistory(ctx, userSessions)
 
-	dto.MessageHistory, err = s.buildMessageHistory(ctx, userSessions)
+	dto.MessageHistory, err = s.buildMessageHistory(ctx, userSessions, nil)
 	if err != nil {
 
 		logger.Warnf("[customer-360] GetCustomer360: buildMessageHistory failed (user=%s): %v", userID, err)
@@ -298,7 +301,6 @@ func assertSessionsVisible(sessions []*model.CustomerSession, scope SessionScope
 }
 
 func (s *Customer360Service) EnsureCustomerVisibleByKey(ctx context.Context, idKey string, scope SessionScope) error {
-	// 未受限的调用方无需逐条判权，先短路，避免为无权限场景构建服务依赖。
 	if s == nil || !sessionScopeRestricted(scope) {
 		return nil
 	}
@@ -424,10 +426,6 @@ func (s *Customer360Service) CustomerTagSourcesByKey(ctx context.Context, idKey 
 	return mergeTags(profileTags, manualTags), profileTags, manualTags, nil
 }
 
-// findCustomerByUnifiedSuffix 按 unified_id 的「:」后缀找客户。
-//
-// unified_id 统一是 platform:identifier，界面往往只拿到 identifier（昵称或平台 ID），
-// 这里按后缀精确匹配一条，不做模糊搜索，避免同名误配。
 func (s *Customer360Service) findCustomerByUnifiedSuffix(ctx context.Context, identifier string) *model.Customer {
 	suffix := strings.TrimSpace(identifier)
 	if suffix == "" {
@@ -473,7 +471,6 @@ func (s *Customer360Service) assertCustomerRecordVisible(ctx context.Context, cu
 	return nil
 }
 
-// resolveSessionsByKey 按 idKey 语义逐键解析会话集（见 EnsureCustomerVisibleByKey）。
 func (s *Customer360Service) resolveSessionsByKey(ctx context.Context, idKey string) ([]*model.CustomerSession, error) {
 	sessions, err := s.sessionRepo.GetByUserID(ctx, idKey)
 	if err != nil {
@@ -522,10 +519,10 @@ func (s *Customer360Service) getCustomer360ByCustomerID(ctx context.Context, sco
 	if scope != nil && !(&CustomerPermissionService{}).CanAccess(*scope, cust) {
 		return nil, ErrCRMCustomerForbidden
 	}
-	return s.buildCustomerRecordView(ctx, cust)
+	return s.buildCustomerRecordView(ctx, cust, scope != nil)
 }
 
-func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *model.Customer) (*Customer360DTO, error) {
+func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *model.Customer, includeChannelHistory bool) (*Customer360DTO, error) {
 	dto := &Customer360DTO{}
 	sessions, err := s.sessionRepo.GetByOneID(ctx, cust.UnifiedID)
 	if err != nil {
@@ -555,22 +552,19 @@ func (s *Customer360Service) buildCustomerRecordView(ctx context.Context, cust *
 		}
 	}
 
-	if len(sessions) == 0 {
-		dto.SessionStats = &SessionStatistics{}
-		dto.InteractionStats = &InteractionStats{}
-		dto.SessionHistory = []*SessionHistoryItem{}
-		dto.MessageHistory = []*MessageHistoryItem{}
-		dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, cust.ID)
-		mergeCustomerRecordTags(dto.UserProfile, cust)
-		return dto, nil
-	}
-
 	dto.SessionStats = s.buildSessionStats(ctx, sessions)
-
+	if dto.SessionStats == nil {
+		dto.SessionStats = &SessionStatistics{}
+	}
 	dto.SessionHistory = s.buildSessionHistory(ctx, sessions)
-
-	dto.MessageHistory, _ = s.buildMessageHistory(ctx, sessions)
-
+	var channelCustomer *model.Customer
+	if includeChannelHistory {
+		channelCustomer = cust
+	}
+	dto.MessageHistory, err = s.buildMessageHistory(ctx, sessions, channelCustomer)
+	if err != nil {
+		logger.Warnf("[customer-360] buildCustomerRecordView: buildMessageHistory failed: %v", err)
+	}
 	dto.InteractionStats = s.buildInteractionStats(ctx, sessions)
 
 	dto.UserProfile = s.buildUserProfile(ctx, sessions, dto.InteractionStats, dto.OrderInfo, cust.ID)
@@ -802,49 +796,20 @@ func (s *Customer360Service) buildSessionHistory(ctx context.Context, sessions [
 	return history
 }
 
-func (s *Customer360Service) buildMessageHistory(ctx context.Context, sessions []*model.CustomerSession) ([]*MessageHistoryItem, error) {
-	history := make([]*MessageHistoryItem, 0)
-	if len(sessions) == 0 {
-		return history, nil
-	}
-
+func (s *Customer360Service) buildMessageHistory(ctx context.Context, sessions []*model.CustomerSession, customer *model.Customer) ([]*MessageHistoryItem, error) {
 	sessionIDs := make([]string, 0, len(sessions))
-	seen := make(map[string]struct{}, len(sessions))
 	for _, session := range sessions {
-		if session.SessionID == "" {
-			continue
-		}
-		if _, ok := seen[session.SessionID]; ok {
-			continue
-		}
-		seen[session.SessionID] = struct{}{}
-		sessionIDs = append(sessionIDs, session.SessionID)
-	}
-	if len(sessionIDs) == 0 {
-		return history, nil
-	}
-
-	messageMap, err := s.messageRepo.ListBySessionIDsBatch(ctx, sessionIDs, 100)
-	if err != nil {
-		return history, err
-	}
-
-	for _, session := range sessions {
-		messages := messageMap[session.SessionID]
-		for _, msg := range messages {
-			history = append(history, &MessageHistoryItem{
-				SessionID:    msg.SessionID,
-				Content:      msg.Content,
-				SenderType:   msg.SenderType,
-				SenderName:   msg.SenderName,
-				ContentType:  string(msg.ContentType),
-				CreatedAt:    msg.CreatedAt.Format("2006-01-02 15:04:05"),
-				AIConfidence: msg.AIConfidence,
-			})
+		if session.SessionID != "" {
+			sessionIDs = append(sessionIDs, session.SessionID)
 		}
 	}
-
-	return history, nil
+	var messageMap map[string][]*model.SessionMessage
+	var sessionErr error
+	if len(sessionIDs) > 0 {
+		messageMap, sessionErr = s.messageRepo.ListBySessionIDsBatch(ctx, sessionIDs, 100)
+	}
+	sourceMessages, sourceErr := s.customerSourceMessages(ctx, customer)
+	return customerMessageHistory(sessions, messageMap, sourceMessages), errors.Join(sessionErr, sourceErr)
 }
 
 func (s *Customer360Service) buildClueInfo(ctx context.Context, userID string, userSessions []*model.CustomerSession) (*ClueInfo, error) {
@@ -1663,7 +1628,7 @@ func (s *Customer360Service) assembleCustomer360DTO(
 		dto.SessionStats = &SessionStatistics{}
 	}
 	dto.SessionHistory = s.buildSessionHistory(ctx, userSessions)
-	dto.MessageHistory = s.buildMessageHistoryFromMap(userSessions, messageMap)
+	dto.MessageHistory = customerMessageHistory(userSessions, messageMap, nil)
 	dto.ClueInfo = s.buildClueInfoFromMap(userSessions, clueMap)
 	dto.OrderInfo = s.buildOrderInfoFromMap(userSessions, orderMap)
 	dto.InteractionStats = s.buildInteractionStats(ctx, userSessions)
@@ -1698,25 +1663,6 @@ func mergeCustomerRecordTags(profile *UserProfile, customer *model.Customer) {
 			seen[tag] = true
 		}
 	}
-}
-
-func (s *Customer360Service) buildMessageHistoryFromMap(sessions []*model.CustomerSession, messageMap map[string][]*model.SessionMessage) []*MessageHistoryItem {
-	history := make([]*MessageHistoryItem, 0)
-	for _, session := range sessions {
-		messages := messageMap[session.SessionID]
-		for _, msg := range messages {
-			history = append(history, &MessageHistoryItem{
-				SessionID:    msg.SessionID,
-				Content:      msg.Content,
-				SenderType:   msg.SenderType,
-				SenderName:   msg.SenderName,
-				ContentType:  string(msg.ContentType),
-				CreatedAt:    msg.CreatedAt.Format("2006-01-02 15:04:05"),
-				AIConfidence: msg.AIConfidence,
-			})
-		}
-	}
-	return history
 }
 
 func (s *Customer360Service) buildClueInfoFromMap(userSessions []*model.CustomerSession, clueMap map[string][]*model.Clue) *ClueInfo {

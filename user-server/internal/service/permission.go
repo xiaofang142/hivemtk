@@ -81,6 +81,9 @@ func (s *AuthorizationService) ResetPassword(ctx context.Context, actorID, targe
 	if targetID == initialAdminID {
 		return ErrInitialAdminProtected
 	}
+	if len(newPassword) > DefaultPasswordPolicy.MaxLength {
+		return fmt.Errorf("密码长度不能超过 %d 位: %w", DefaultPasswordPolicy.MaxLength, ErrInvalidInput)
+	}
 	if err := validatePassword(newPassword); err != nil {
 		return fmt.Errorf("%w: %s", ErrInvalidInput, err.Error())
 	}

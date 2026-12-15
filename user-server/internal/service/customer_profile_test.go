@@ -12,18 +12,41 @@ import (
 )
 
 type stubCustomerProfileJudge struct {
-	results []*customerProfileJudgement
-	calls   int
-	prompts []string
+	results  []*customerProfileJudgement
+	calls    int
+	prompts  []string
+	requests []customerProfileJudgeRequest
 }
 
 func (s *stubCustomerProfileJudge) Judge(_ context.Context, req customerProfileJudgeRequest) (*customerProfileJudgement, error) {
 	s.calls++
+	s.requests = append(s.requests, req)
 	s.prompts = append(s.prompts, req.SystemPrompt)
 	if s.calls <= len(s.results) {
 		return s.results[s.calls-1], nil
 	}
 	return &customerProfileJudgement{}, nil
+}
+
+func TestCustomerProfileJudgeUsesConfiguredModelForEveryAttempt(t *testing.T) {
+	judge := &stubCustomerProfileJudge{results: []*customerProfileJudgement{
+		{Tags: []customerProfileTag{{Tag: "客户"}}},
+		{Tags: []customerProfileTag{{Tag: "关注价格"}}},
+	}}
+	svc := &CustomerProfileService{judge: judge}
+	agent := &model.AIAgent{ID: 7, Name: "画像智能体", LLMModel: "profile-preferred-model"}
+	_, _, err := svc.judgeWithFallback(context.Background(), agent, &model.CustomerProfileRule{}, &model.Customer{}, &model.MessageHub{}, "多少钱？")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(judge.requests) != 2 {
+		t.Fatalf("judge attempts = %d, want 2", len(judge.requests))
+	}
+	for attempt, request := range judge.requests {
+		if got := request.dispatchRequest().Model; got != "profile-preferred-model" {
+			t.Fatalf("attempt %d model = %q", attempt+1, got)
+		}
+	}
 }
 
 func TestCustomerProfileCleanTag(t *testing.T) {

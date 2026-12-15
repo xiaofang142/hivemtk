@@ -205,22 +205,6 @@
         <el-divider content-position="left">
           模型与人格
         </el-divider>
-        <el-form-item label="模式">
-          <el-select
-            v-model="form.agent_mode"
-            placeholder="被动"
-            style="width: 100%"
-          >
-            <el-option
-              label="被动（只分析，不主动发言）"
-              value="passive"
-            />
-            <el-option
-              label="主动"
-              value="active"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item label="人设">
           <el-input
             v-model="form.persona"
@@ -240,16 +224,16 @@
           <el-select
             v-model="form.llm_model"
             filterable
-            allow-create
             default-first-option
             placeholder="选择模型"
             style="width: 100%"
           >
             <el-option
-              v-for="item in modelOptions"
+              v-for="item in selectableModels"
               :key="item.value"
               :label="item.label"
               :value="item.value"
+              :disabled="item.disabled"
             />
           </el-select>
         </el-form-item>
@@ -278,7 +262,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerProfileAgentApi } from '@/api/customerProfileAgent'
 import { channelAccountApi } from '@/api/channelAccount'
@@ -290,20 +274,25 @@ const loading = ref(false)
 const saving = ref(false)
 const rows = ref([])
 const modelOptions = ref([])
+const selectableModels = computed(() => {
+  const selectedModel = String(form.llm_model || '').trim()
+  if (!selectedModel || modelOptions.value.some(item => item.value === selectedModel)) return modelOptions.value
+  return [...modelOptions.value, { value: selectedModel, label: `${selectedModel}（历史值）`, disabled: true }]
+})
 const keyword = ref('')
 const dialogVisible = ref(false)
 const editing = ref(false)
 const currentId = ref(0)
 
 const form = reactive({
-  name: '', description: '', agent_mode: 'passive', persona: '', system_prompt: '',
+  name: '', description: '', agent_mode: 'passive', avatar: '', greeting: '', persona: '', system_prompt: '',
   llm_model: '', status: 1,
   tag_pool: '', keywords: '', semantic_keywords: '', system_description: '', rule_enabled: true
 })
 
 function emptyForm() {
   Object.assign(form, {
-    name: '', description: '', agent_mode: 'passive', persona: '', system_prompt: '',
+    name: '', description: '', agent_mode: 'passive', avatar: '', greeting: '', persona: '', system_prompt: '',
     llm_model: '', status: 1,
     tag_pool: '', keywords: '', semantic_keywords: '', system_description: '', rule_enabled: true
   })
@@ -367,6 +356,8 @@ function openEdit(row) {
     name: row.name || '',
     description: row.description || '',
     agent_mode: row.agent_mode || 'passive',
+    avatar: row.avatar || '',
+    greeting: row.greeting || '',
     persona: row.persona || '',
     system_prompt: row.system_prompt || '',
     llm_model: row.llm_model || '',
@@ -390,6 +381,8 @@ async function save() {
     name: form.name,
     description: form.description,
     agent_mode: form.agent_mode,
+    avatar: form.avatar,
+    greeting: form.greeting,
     persona: form.persona,
     system_prompt: form.system_prompt,
     llm_model: form.llm_model,
@@ -433,11 +426,11 @@ async function remove(row) {
 
 async function loadModelOptions() {
   try {
-    const res = await LlmRoutingApi.getModelList()
+    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
     const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
     const seen = new Set()
     modelOptions.value = list
-      .filter((m) => m && m.model)
+      .filter((m) => m && m.enabled && m.model)
       .reduce((acc, m) => {
         const value = String(m.model).trim()
         if (!value || seen.has(value)) return acc

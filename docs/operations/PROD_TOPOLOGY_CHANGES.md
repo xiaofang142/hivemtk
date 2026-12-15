@@ -4,6 +4,141 @@
 > 否则换机 / 重建部署时会静默丢失（2026-11-04 二次审核发现：`deploy/` 目录
 > 不入库，上传卷与 nginx 分流改完只存在于当前机器）。
 
+## 2026-12-15 · 客户画像按空闲名额恢复积压（链 A）
+
+### 发布与回滚点
+
+- 北京时间 01:03:55，API 从 `d235ce7530e1b1d434cf66eada6bec1db876e4c1` 更新到 `434c1672f1649e00a226d199b95da05e935e2326`。生产代码变更为 `3451a54af`，恢复扫描最多同时处理 8 个独立会话，每轮最多 20 条。服务停止时，已领取任务的完成或退避写入有独立的 5 秒期限。
+- `bash deploy/deploy-api.sh --health-only` 在 `go vet`、专用 PostgreSQL 全包禁缓存串行 `make test-go` 通过后构建 Linux amd64 二进制。内嵌提交与发布版本一致，`vcs.modified=false`。本地、线上宿主和运行中容器的 `/proc/1/exe` 三处 SHA-256 均为 `37e83561e6b2a31a7884437f8da1d2f83c5718a0c480e69cd650ed9fd725654c`。
+- `mtk-user-server` 于 `2026-12-14T17:03:40.997146301Z` 启动，镜像为 `sha256:115b9935f972b83f5437a54fb05f552a1ed8db51e0e039778d6a41a205789b02`。核对时运行中，重启 0 次，`AI_AUTO_REPLY_DENIED_MARKERS=sagex`。内网和公网 `/api/health` 均为 HTTP 200、`code=0`、`status=ok`。默认口令探针未执行，记为 `inconclusive`。
+- 回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261215-003343` 的 SHA-256 为 `1e44740f1467bd358c9aadcd6a00405a3553802bdcb27c62b65eea68514ff085`，与上一版一致。发布前后 `message_hub` 结构指纹均为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。自动回滚前须复核结构指纹及备份哈希。
+
+### 切换影响
+
+北京时间 01:03:20 至 01:05:00，公网访问日志中共 3 次 5xx，均为 `POST /api/channelbus/gateway` 在 01:03:42、01:03:46、01:03:51 返回 502。对应的 Nginx 错误日志均为上游连接重置。01:03:56 恢复 200。同期小米真机记录到 QQ 两次、小红书一次临时失败，随后两者都收到可解析的回执。批次号随打包重建，无法逐条确认三个失败批次中的事件是否补齐。详见[三条旅程回归记录](../verification/2026-12-14-three-journeys.md)。
+
+以容器启动时刻为界，租户 18 在前后各 15 分钟内分别完成 67 和 285 个画像任务。后 15 分钟新增 55 个，积压从 7,063 降至 6,833。切换时遗留的 8 个画像任务中，6 个在窗口内完成，另 2 个在窗口结束后完成，最晚于 01:24:08 完成。公网日志按秒统计，01:03:41 至 01:18:41 前的 77 次 OkHttp 网关请求中，最初 3 次返回 502，随后 74 次均返回 200。
+
+## 2026-12-14 · 自动回复保留入站来源，批次占用时延后恢复（链 A）
+
+### 发布与回滚点
+
+- 北京时间 21:48:27，API 从 `cee506466` 更新到 `d235ce7530e1b1d434cf66eada6bec1db876e4c1`。修复 `9b19ab252` 将合并入站、补触发和恢复任务的原消息号与生成尝试号分开。批次租约有效时，实时入口跳过生成，恢复任务延后 30 秒重试。计数批次仍按 FIFO 消费，触发消息可以在该批次之外。
+- 专用 PostgreSQL 上 69 个定向用例通过，含上述三条路径和有效租约回归。`ebaf952fd` 的 `go vet` 和禁缓存串行 `make test-go` 通过。期间主干推进，首次构建因版本号变化在上传前停止。对比至 `d235ce753` 仅文档变更，服务端文件树均为 `9db3a8ca713b5aa37331ffe117bff14bffef1963`。重跑 `./deploy/deploy-api.sh --health-only --skip-tests` 复用全包结果，重新执行 `go vet`、编译和版本校验，内嵌提交与发布版本一致，`vcs.modified=false`。
+- 本地、线上宿主和容器内二进制 SHA-256 均为 `1e44740f1467bd358c9aadcd6a00405a3553802bdcb27c62b65eea68514ff085`。镜像 `sha256:919a610e9282a7167fbf5b5c19002960e49c55e2296dda1612856e1448685113`，容器启动于 `2026-12-14T13:48:12.334691358Z`。内网与公网 `/api/health` 均为 HTTP 200、`code=0`、`status=ok`。默认口令探针未执行。
+- 回滚二进制 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-214742` 的 SHA-256 为 `e108bcfb8b3cc6e9ff6467b3e812c842c700ba263e159d18efc7e5a8a319a4fc`，与上一版一致。发布前后 `message_hub` 结构指纹均为 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。回滚时须核对结构指纹和备份哈希，再用旧二进制重建服务。
+
+### 租户 18 自然流量与真机回归（北京时间）
+
+- 生产 `user_db` 只读复核。启动后首五分钟 `[21:48:12.334692, 21:53:12.334692)` 有 171 条入站，全部有回复登记收据。满足 `analysis_eligible` 的 159 条均有线索收据。按决策时间另计，129 条 `sagex_notification` 均能关联同一入站和业务轮次，其中 2 条来源早于启动。另有 30 条占位消息和 3 条中间件拦截记录。
+- 截至 22:06:26，微信 195 条、QQ 361 条入站均有登记收据，全带 [SageX 标记](CHANNEL_AI_REPLY_POLICY.md)。新出站、下发拉取、成功送达回执和变更的回复批次均为 0。恢复任务快照为 8 条 `delivered`、2 条 `pending`，无 `reply_message_batch_busy`。需有符合回复条件的自然入站才能核对真实来源、轮次、批次消费和平台回执，遇到有效租约才能核验 30 秒重试。
+- 对照 21:37:26 发布前的固定历史集合，10 条仍为 `inflight`，累计 87 次尝试，平台消息号和成功送达回执均为 0。未重放历史消息或发送测试消息。
+- 启动至 21:52:27 新建的 9 个线索周期，截至 22:06:26 完成 5 个，4 个仍在等待重试。按周期关联的日志出现 `tool_unavailable` 和 `invalid_response`，重试间隔 300 秒。21:55:06 的画像快照中，新增任务完成 3 个，227 个等待同会话旧任务，9 个队首的处理租约均有效。期间另有 30 个旧任务完成。
+- 小米 Android 13 真机请求公网健康接口得到 HTTP 200、`code=0`、`status=ok`。微信、QQ、抖音、小红书的 SageX 1.0.0 通知监听服务均在运行。21:53:51 至 22:04:29 的设备日志样本中，微信 99 批、QQ 116 批均收到 HTTP 200 且网关回执可解析。两份 APK 与本地构建哈希一致，R8 映射 `735e903`、`048d119` 均将 `H` 对应到 `UploadResult.Confirmed`。采集快照号与上传事件 UUID 独立，无法据此逐条核实入库或平台送达。抖音、小红书无上报样本。
+- Mac 真机在管理端 `ebaf952fd-1797253452318` 打开运维总览，已登录页面快照可见“链路追踪”和“工具成功率（真实工具调用）”。随后浏览器结束 `hivemtk-online` 空间任务，需恢复该空间授权后再逐页核验客服、线索和画像智能体。iPhone、iPad 当时均不可用。
+
+## 2026-12-14 · 三类智能体共享模型选项（链 D）
+
+- 智能体模型目录 `GET /api/llm/models?purpose=agent` 随 `20:57:12` 的链 A 联合版本 `cee506466` 上线。API 校验和回滚点见同日“按租户上报平台共用 Key 直连用量”记录。
+- `2026-12-14T21:03:22+08:00` 将管理端从 `d27c08208-1797231631380` 更新至 `0bc6157e9-1797249504400`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-210137.tgz` 的 SHA-256 为 `1329655beda2343d97ad131a6ebd47e5e248e32325679efffd3abd0ce8d68097`，解包比对 1125 个文件一致。
+- 增量同步 409 个新资源，校验后依次切换 `manifest.webmanifest`、`index.html`、`sw.js`、`version.json`。远端 699 个构建文件与本地一致，原有 1121 个未替换文件保持原样，包括 `logo-512.png` 和 `embed-sdk-dist/` 下的文件。`.user.ini` 的 SHA-256 保持为 `f0d5eb4565cdbe8217417b4dddf52acdf1de3c75f356f9b4a2ec5002f67f52b7`。
+
+北京时间 21:04:45 公网核验以下 8 项均返回 HTTP 200，解压后与本地构建一致。
+
+| 公网路径 | `0bc6157e9-1797249504400` 的 SHA-256 |
+| --- | --- |
+| `/` | `92ce77e457601fb3a9560b2c620356ef0172da70659681075c724336a7283da3` |
+| `/version.json` | `adc4ac45e6b344b756f24208df2b21d91435cc13463fe4082b4db10420b349b5` |
+| `/manifest.webmanifest` | `57837d48414840303a4cc2866744f90aa6a8414f26133df128727aa52fc10efb` |
+| `/sw.js` | `1fbb03db415a945ab93f5d4caf6e8d6bf6c607ab95af1e700f44a083d6077a4a` |
+| `/assets/index-zTn0BpfO.js` | `494d8f3f8c554e0980bf441afefd92bc2a577a9fa669bb105a421699f49c4116` |
+| `/assets/Edit-Cavj40n3.js` | `49f066606829990822c0ed78d88dc314bf6aec0a7e1503122ebfb8a66fb6f0de` |
+| `/assets/MiningAgents-B_wuuRS4.js` | `6f1cb1c078cd8fcee8c047e033dda0117d19ffba2d53b89cc9b18c24da236629` |
+| `/assets/ProfileAgents-DR2VkD3M.js` | `30b1cabf75edcb120978e45e2a560a44d296fe145b0b9c8bcc1e4df82b0f69b3` |
+
+随后公网 `/version.json` 返回 `ebaf952fd-1797253452318`。两次构建的 `user-web` 目录树均为 `0aa091cff0804166d030fe6addf4664dea3aa236`，复核公网入口、主脚本和三个表单脚本的哈希均与上表一致。[管理端表单审计](../verification/admin-config-forms-audit.md)记录了三个新增表单、三个编辑表单的共享选项和历史值。
+
+## 2026-12-14 · 按租户上报平台共用 Key 直连用量（链 A）
+
+### 发布版本和回滚点
+
+- `2026-12-14T20:57:12+08:00` 执行 `./deploy/deploy-api.sh --health-only` 完成发布，用户端从 `d27c08208983e7ad47857da755d1d079a6626162` 更新至 `cee5064663a6dd56cfd35c8e6d52774278cdc64f`。本批次共 10 个涉及 `user-server` 的提交，包含共用 Key 用量上报、首租户登记、智能体模型选项及客户沟通记录修复。
+- 本地和远端二进制 SHA-256 均为 `e108bcfb8b3cc6e9ff6467b3e812c842c700ba263e159d18efc7e5a8a319a4fc`。镜像为 `sha256:910107a864d534f242e47c1c735e19804b5e54fb34835553ae7a3e3dfed5e4a6`，容器启动于 `2026-12-14T12:56:57.90694014Z`。
+- 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-202645`，SHA-256 为 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`。自动回滚要求 `message_hub` 结构指纹与发布前的 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 一致。
+- 首次全量测试中，开户用例留下的模块过滤器使管理员菜单从预期的 9 项变成 8 项。`cee506466` 在菜单测试中显式开启全部模块并在结束时恢复原过滤器。17 个相关用例、`go vet`、专用 PostgreSQL 全包无缓存串行 `make test-go`、构建及版本校验均通过。容器内和公网健康检查通过，默认口令探针记为 `inconclusive`。发布日志为 `$TMPDIR/opencode/shared-key-user-release-20261214-202645.log`。
+
+### 首次 SaaS 租户登记验证（北京时间）
+
+- `a23599383` 修复了 SaaS 通过 `POST /api/system/init-admin` 创建首租户时跳过登记的问题。首租户和管理员在同一事务中创建，提交后发起登记。缺安装号时保留 `pending`，上报失败时记录 `failed`，两者均由已有任务重试。离线部署继续跳过登记。
+- 21:46:00 真实浏览器中的商户管理显示「共 22 条」。随后点击「租户管理」，页面显示「登记总数 115」「同步失败待处理 0」，同步态为「全部」，首页有 20 个不同租户码。
+- 22:16:23 只读核对 `platform_db`，115 条有效登记均为 `saas/synced`，对应 115 个租户码、109 个公司名称，全部关联同一商户和安装号。按 `created_at DESC LIMIT 20` 复算首页得到 20 个不同公司名称。最新登记创建于 18:04:15。
+- 22 个有效商户中，2 个为 `active`，其中 1 个有关联登记。另 20 个为 `unclaimed`，对应 20 个安装号，3 个标为离线、1 个标为 SaaS、16 个未填模式。按商户标识、安装号和安装绑定的商户标识分别匹配，均未找到这 20 个商户的登记。仅凭安装记录无法判断独立实例是否已开户。
+- 21:46:01 只读核对自营 `user_db`，有 113 条 `saas/synced`、1 条 `offline/skipped`。两库各自取样时均未发现 20:57:12 发布后新增的租户或登记。开户及补偿已在专用 PostgreSQL 和模拟平台验证，生产未执行开户或历史补录。
+- 21:48:27 上线的 `d235ce753` 仍包含该修复。复核线上二进制哈希与发布记录一致，公网 `/api/health` 和 `/api/system/init-status` 均返回 HTTP 200，分别为 `status=ok` 和 `initialized=true,state=INITIALIZED`。
+
+### 平台接收与线上对账（北京时间）
+
+- 平台 `01506a700b9bbe6b61496fe954a4873a5c551129` 后端于 18:02 上线，`platform_db` 已建 `llm_shared_key_usage` 表及索引。平台前端于 20:59 发布，55 个测试通过。公网入口和用量页资源与构建产物一致。平台发布前的服务端、迁移文件及前端归档为 `/root/llm-usage-20261214.MX2WxwZA/platform.tar`，SHA-256 为 `3f729a1a33e5722429534558bd21461ddfb04883a6470a594b6bc1a32227567a`。
+- `SyncSharedKeyUsage` 每 5 分钟向 `POST /merchant-api/llm/shared-usage` 上报各组累计值，每次启动及每天首次成功同步覆盖含当天的近 30 天，其余轮次覆盖当天和前一天。仅归集可匹配平台共用 Key 的成功、非缓存直连请求，不扣钱包余额。历史路由改名或删除可能导致归属无法还原。
+- 21:00:30 首报与 21:05:30 增量均返回 HTTP 200。首报覆盖 11 月 28 日至 12 月 14 日有记录的 3 个租户、36 组，共 169,708 次调用、503,128,807 个 Token。第二轮增至 169,758 次、503,257,544 个 Token。按各轮最新调用时间截取用户库日志，两次分组摘要分别与平台库的 `eaac6da3ba4dd28ced2f239499e57dfd`、`7ec8f940d1c3639150ffa018c4253b17` 一致。
+- 12 月 5 日至 13 日的固定窗口内，两库均为 29 组、151,672 次调用，输入 414,948,413、输出 39,007,464，合计 453,955,877 个 Token。含最近调用时间的摘要与发布前基线 `b1e74d420dc4d7a3a3b7194fedc85208` 一致。平台原代理计费记录仍为 10,161 条。
+- 21:00:30 至 23:30:30 每 5 分钟上报一次，共 31 次，全部返回 HTTP 200，无缺漏或重复。期间用户端更新到 `d235ce753`，上报逻辑未变。按 23:30:29.532784 截止，两库均为 3 个租户、36 组、170,875 次调用、506,036,608 个 Token，含最近调用时间的分组摘要均为 `470e6363e553d5c3485eb4dd7e75cbd2`。
+- 首次访问[平台用量看板](https://manage.xapptool.cn/#/platform/llm-usage)时 `GET /api/user` 返回 HTTP 401。23:31 使用已有管理员会话复验时返回 HTTP 200，默认租户汇总与 23:30 两库快照一致。选取 12 月 5 日至 13 日后，各租户用量及最近调用时间与基线一致。按租户筛选并刷新仍为 197 次、488,330 个 Token，清空后恢复 3 条。
+- 按日明细第一页 20 组、第二页 9 组，分别为 409,155,984 和 44,799,893 个 Token，逐页与平台库一致。从第二页筛选 `deepseek-chat` 自动回到第一页，显示 2 组、4,682 次调用。清空模型和日期后恢复 36 组。代理计费明细保留 10,161 条，最新时间为 12 月 4 日 11:39:08。切回租户汇总显示 170,915 次、506,131,871 个 Token，与 23:35 平台库一致。三个页签的查询均返回 HTTP 200。
+
+## 2026-12-14 · 管理端配置表单审计发布（链 A + 链 D）
+
+### API 发布与回滚点
+
+- 链 A 于 `2026-12-14T15:38:57+08:00` 将 `82516dac4` 更新至 `d27c08208983e7ad47857da755d1d079a6626162`。构建记录为 `vcs.modified=false`。本地与远端二进制 SHA-256 均为 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478`。镜像为 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580`，容器启动于 `2026-12-14T07:38:41.921394959Z`。
+- 回滚二进制为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-150411`，SHA-256 为 `cdab7c8a6bd8b25a0cb98ae55afd5f717a6c01cfdbd832a58edb15a26b440d88`。自动回滚要求 `message_hub` 结构指纹与发布前的 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456` 一致。
+- `go vet`、专用 PostgreSQL 全量 `make test-go`、Linux 构建和双端 SHA-256 校验均通过。容器内健康检查通过，公网 `/api/health` 返回 HTTP 200、`code=0`、`status=ok`。部署使用 `--health-only`，默认口令探针记为 `inconclusive`。
+
+### 管理端发布与回滚点
+
+- 链 D 将 `f43a3350f-1797221709321` 更新至 `d27c08208-1797231631380`，构建时间为 `2026-12-14T07:00:37.541Z`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-153948.tgz` 的 SHA-256 为 `8ef4fab8643bd2cfcc3d8d268c76628bd1631aac25e61b3d98f2a11362319a8f`。归档完整性检查通过，包含旧版入口、版本文件及 `.user.ini`。
+- 先上传静态资源，再切换入口、服务工作线程和版本文件。远端 699 个发布文件与本地构建产物逐项匹配，受保护的 `.user.ini` 哈希保持原值，共核对 700 项。下列公网资源均返回 HTTP 200，SHA-256 与本地一致。
+
+| 公网路径 | 本轮发布时的 SHA-256 |
+| --- | --- |
+| `/` | `8ea85fe5181d0f0d400cb647630b4811ccdc7c8ab69d6dfca1401d16b8ad43e3` |
+| `/version.json` | `72bce3aa83e1a096165b8ed8a4924b269722b1441cce4d83282ada493a9d6a9a` |
+| `/sw.js` | `00c31622eeeabe92ef140904b00cc501b32026b34851c36d9d18f8da3761f0d7` |
+| `/assets/index-BrWzcDRD.js` | `75edac142ce48b5ca291cb1ef4c752ed91fc5cfaaef913e1bd883262eff161ce` |
+
+### 表单只读回归
+
+[五类配置表单审计](../verification/admin-config-forms-audit.md)记录了逐页结果。所有表单均取消退出，未提交生产写入。自动回复与线索发现编辑页仅回显各自的历史模型。当前账号刷新模型目录后仍无数据，四次同源 `GET /api/llm/models` 均返回 HTTP 200、20 字节。启用模型的选择需待该账号可见模型后复验，本轮未调整模型配置。
+
+## 2026-12-14 · 自动回复、线索发现与客户画像发布
+
+本轮 API 于 14:38 发布，管理端于 14:52 开始切换。以下时间均为北京时间。16:08 复查时，线上已由后续发布更新至 `d27c08208`，本轮产物及回滚点仅对应各自的发布时刻。
+
+### API 与生产配置
+
+- 从已推送的 `master` 执行 `bash deploy/deploy-api.sh --health-only`，部署时间 `2026-12-14T14:38:43+08:00`。源码与二进制 revision 均为 `82516dac43f952ae5276aadcc8d2110e49d8de15`，`vcs.modified=false`。相对上次发布包含 22 个服务端提交。`go vet`、专用 PostgreSQL 全量 `make test-go` 和 Linux amd64 构建通过。容器内健康检查通过，公网 `/api/health` 返回 HTTP 200、`code=0`、`status=ok`。本次未发起默认凭据登录探针，台账记为 `inconclusive`。
+- 容器启动于 `2026-12-14T06:38:27.256224167Z`，镜像为 `sha256:1d1570262a64e8a673b6521e64cdd2779e7125d5ecb28e2e1a73cb0ae1c4d9f3`。本地与线上二进制 SHA-256 均为 `cdab7c8a6bd8b25a0cb98ae55afd5f717a6c01cfdbd832a58edb15a26b440d88`。发布前二进制备份为 `/www/wwwroot/hivemtk/user-server/user-server.bak-20261214-140708`，SHA-256 为 `e8542745c0c31a2f2fbf7e99d5c067594619d7f1f5a5b9c353b74c86da19f15a`。`message_hub` 结构指纹保持 `f587c2eebcb56fc692f8f964d17918247c13dc8c9e5153003d23217f95b26456`。
+- 生产 `user-server/.env` 中仅将 `AI_AUTO_REPLY_DENIED_MARKERS` 从空值恢复为 `sagex`。其余字节逐一比对一致，重建后容器内实读为 `sagex`。换机时需保留此值，规则见[渠道自动回复策略](CHANNEL_AI_REPLY_POLICY.md)。
+- 服务启动迁移 `v3.139.0` 于 14:38:38 完成。只读核对 `customer_profile_tasks` 的 `requested_model`、`model`、`model_fallback_reason` 三列和 `customer_profile_tasks_pkey`、`idx_customer_profile_task_due`、`idx_customer_profile_task_session`、`uq_customer_profile_task_hub` 四个索引均存在。
+
+### 管理端 SPA
+
+- 链 D 将 `c80bea9b7-1797213342235` 更新为 `f43a3350f-1797221709321`。从构建提交 `f43a3350f` 到 API 发布提交 `82516dac4`，`user-web` 仅改动 `eslint.config.mjs`。发布前快照 `/www/wwwroot/hivemtk/user-web.snapshot-20261214-145200.tgz` 的 SHA-256 为 `ab2e311eb84dbfdb632e40d4ecd3362e0aa136130a73e9dbe9bd10b8d265d32f`，归档中 703 个文件与切换前线上逐项一致。
+- 先上传 422 个新资源，再切换入口文件并同步移除 422 个旧资源。`/www/wwwroot/hivemtk/user-web/` 内 700 个构建文件的哈希与本地一致。`.user.ini`、`logo-512.png` 和两处 `embed-sdk-dist/` 的哈希均保持原值。Logo 同时存在于构建清单和保护清单中，管理端线上共 703 个文件。本轮未发布扩展或 SDK。
+- 公网 `version.json` 与 `manifest.webmanifest` 的 buildId 一致。下列五个资源均返回 HTTP 200，SHA-256 与本地逐项匹配。
+
+| 公网路径 | 本轮发布时的 SHA-256 |
+| --- | --- |
+| `/version.json` | `5e97c163208e1bf00121fca8609a17f5d3ac90d2603c30b14f11682fc78e0832` |
+| `/manifest.webmanifest` | `31a1d1138c5c4e0ba47662d7d62636a63b0542de85e2bcba84de4809c589ede1` |
+| `/index.html` | `67cb7eedb119d2d302398b4452e4ea8ef1db500d5883214784108dc3bd234abb` |
+| `/sw.js` | `4ac0760493fd138923fbb14a7e6288ca53516dfc76218e9836f05c41be09dd2a` |
+| `/assets/index-D2FkaRWP.js` | `5687bd49def1da6d99af4a5a110ec9b8db4bd65dc631a55eb0848d34766c8bd4` |
+
+### 后续版本复查
+
+主仓 `deploy/.api-deploy-state.json` 记录后续发布于 15:38:57 完成，revision 为 `d27c08208983e7ad47857da755d1d079a6626162`。运行容器启动时间 `2026-12-14T07:38:41.921394959Z`、镜像 `sha256:4f409b1978d5332c15099c7c312ec9398f6353295943bbcb1cf246abaeac4580` 和 `/proc/1/exe` 的 SHA-256 `3a7ed7307639665510e02c31f877fdaa0168d77ef06e4c64ff989c84477bf478` 均与该记录一致。公网 API 健康返回 HTTP 200，容器内标记仍为 `sagex`。公网管理端版本文件与 manifest 均为 `d27c08208-1797231631380`。两次版本切换前后的业务证据和页面验收范围见[三条旅程回归记录](../verification/2026-12-14-three-journeys.md)。
+
 ## 2026-12-05 · MSG-01 收件箱尾主键修复与批准集合回填验收
 
 - API 发布时间：`2026-12-05T19:59:24+08:00`；源码与构建 revision：`9d52b91cd59fdf627010098176bd50e271492ac8`，`vcs.modified=false`。从干净且已推送的实际 master 正常执行未改动的 `bash deploy/deploy-api.sh`，完整 vet、真实 PostgreSQL 全量 `make test-go`、Linux 构建与 VCS 门禁通过，未跳过测试；捕获日志为166个通过包、无失败行，源码执行前后一致。

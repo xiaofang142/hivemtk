@@ -446,39 +446,17 @@
             <el-form-item label="LLM模型">
               <el-select
                 v-model="form.llm_model"
+                filterable
+                default-first-option
+                placeholder="选择已启用的模型"
                 style="width: 100%"
               >
                 <el-option
-                  label="gpt-4o-mini"
-                  value="gpt-4o-mini"
-                />
-                <el-option
-                  label="gpt-4o"
-                  value="gpt-4o"
-                />
-                <el-option
-                  label="gpt-4.1-mini"
-                  value="gpt-4.1-mini"
-                />
-                <el-option
-                  label="gpt-4.1"
-                  value="gpt-4.1"
-                />
-                <el-option
-                  label="claude-3-5-sonnet"
-                  value="claude-3-5-sonnet"
-                />
-                <el-option
-                  label="claude-3-5-haiku"
-                  value="claude-3-5-haiku"
-                />
-                <el-option
-                  label="deepseek-chat"
-                  value="deepseek-chat"
-                />
-                <el-option
-                  label="qwen-plus"
-                  value="qwen-plus"
+                  v-for="item in selectableModels"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                  :disabled="item.disabled"
                 />
               </el-select>
             </el-form-item>
@@ -830,6 +808,7 @@ import { listByType as listKBByType } from '@/api/knowledgeBase'
 import { listByAgent as listAgentKBs, replaceAgentKBs } from '@/api/agentKBBinding'
 import { listBundles } from '@/api/assetBundle'
 import { listLocalAssets } from '@/api/assetMarket'
+import { LlmRoutingApi } from '@/api/llmRouting'
 import { INTERNAL_LANGUAGE_OPTIONS, TARGET_LANGUAGE_OPTIONS } from '@/constants/languages'
 import { isUserReportedError } from '@/utils/errorReporting'
 import { useListEditor } from '@/composables/useListEditor'
@@ -875,6 +854,7 @@ const scriptOptions = ref([])
 const faqOptions = ref([])
 const sopTemplateOptions = ref([])
 const assetBundleOptions = ref([])
+const modelOptions = ref([])
 
 const kbTree = ref([]);
 const loadingKB = ref(false)
@@ -899,7 +879,7 @@ const getDefaultForm = () => ({
   sop_template_ids: [],
   sop_ids: [],
   script_library_ids: [],
-  llm_model: 'gpt-4o-mini',
+  llm_model: '',
   temperature: 0.7,
   // 2048（迁移 059）：800 token≈200 汉字，长回答必被生成端掐断（BUG-10）
   max_tokens: 2048,
@@ -918,6 +898,11 @@ const getDefaultForm = () => ({
 });
 
 const form = reactive(getDefaultForm())
+const selectableModels = computed(() => {
+  const selectedModel = String(form.llm_model || '').trim()
+  if (!selectedModel || modelOptions.value.some(item => item.value === selectedModel)) return modelOptions.value
+  return [...modelOptions.value, { value: selectedModel, label: `${selectedModel}（历史值）`, disabled: true }]
+})
 
 const rules = {
   agent_code: [
@@ -1001,6 +986,28 @@ const loadAssetBundles = async () => {
     })
   } catch (e) {
     console.warn('加载资产包列表失败：', e?.message)
+  }
+}
+
+const loadModelOptions = async () => {
+  try {
+    const res = await LlmRoutingApi.getModelList({ purpose: 'agent' })
+    const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.list) ? res.list : (Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])))
+    const seen = new Set()
+    modelOptions.value = list
+      .filter((item) => item && item.enabled && item.model)
+      .reduce((options, item) => {
+        const value = String(item.model).trim()
+        if (!value || seen.has(value)) return options
+        seen.add(value)
+        options.push({ value, label: item.display_name ? `${value}（${item.display_name}）` : value })
+        return options
+      }, [])
+    if (!isEdit.value && !form.llm_model && modelOptions.value.length > 0) {
+      form.llm_model = modelOptions.value[0].value
+    }
+  } catch {
+    modelOptions.value = []
   }
 }
 
@@ -1291,6 +1298,7 @@ const runTest = async () => {
   }
 }
 
+onMounted(loadModelOptions)
 onMounted(async () => {
   await Promise.all([loadRagProducts(), loadSopOptions(), loadScriptOptions(), loadAssetBundles()])
   if (isEdit.value) {
