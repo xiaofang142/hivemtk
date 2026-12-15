@@ -276,21 +276,28 @@ func (r *AIReplyRecoveryRepository) EnqueueStaleReplyReceipts(ctx context.Contex
 	if limit > 100 {
 		limit = 100
 	}
-	var rows []staleReplyReceiptRow
-	cutoff := now.Add(-olderThan)
-	err = r.database.WithContext(ctx).Raw(`
-		SELECT s.platform, s.account_id, h.conversation_id, h.msg_id
-		FROM reply_message_receipts r
-		JOIN reply_message_scopes s ON s.tenant_id = r.tenant_id AND s.scope_id = r.scope_id
-		JOIN message_hub h ON h.tenant_id = r.tenant_id AND h.id = r.hub_id
-		WHERE r.tenant_id = ? AND r.state = 'pending' AND r.batch_id = '' AND r.created_at <= ?
-		ORDER BY r.created_at ASC, r.hub_id ASC
-		LIMIT ?`, tenantID, cutoff, limit).Scan(&rows).Error
-	if err != nil {
+	var receipts []model.ReplyMessageReceipt
+	if err := r.database.WithContext(ctx).Model(&model.ReplyMessageReceipt{}).
+		Where("tenant_id = ? AND state = ? AND batch_id = ? AND created_at <= ?", tenantID, "pending", "", now.Add(-olderThan)).
+		Order("created_at ASC, hub_id ASC").Limit(limit).Find(&receipts).Error; err != nil {
 		return 0, err
 	}
 	enqueued := 0
-	for _, row := range rows {
+	for _, receipt := range receipts {
+		var scope model.ReplyMessageScope
+		if err := r.database.WithContext(ctx).Model(&model.ReplyMessageScope{}).
+			Where("tenant_id = ? AND scope_id = ?", tenantID, receipt.ScopeID).Take(&scope).Error; err != nil {
+			continue
+		}
+		var hub model.MessageHub
+		if err := r.database.WithContext(ctx).Model(&model.MessageHub{}).
+			Where("tenant_id = ? AND id = ?", tenantID, receipt.HubID).Take(&hub).Error; err != nil {
+			continue
+		}
+		row := staleReplyReceiptRow{
+			Platform: scope.Platform, AccountID: scope.AccountID,
+			ConversationID: hub.ConversationID, MsgID: hub.MsgID,
+		}
 		if strings.TrimSpace(row.ConversationID) == "" || strings.TrimSpace(row.Platform) == "" || strings.TrimSpace(row.AccountID) == "" {
 			continue
 		}
