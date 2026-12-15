@@ -143,14 +143,17 @@ async function onSave(graph) {
   const validation = validateReachPipelineGraph(graph)
   if (!validation.valid) {
     editorError.value = translateValidationError(validation)
+    ElMessage.warning(editorError.value)
     return
   }
   if (!pipelineForm.name.trim()) {
     editorError.value = globalTranslate('reachPipeline.nameRequired')
+    ElMessage.warning(globalTranslate('reachPipeline.nameRequired'))
     return
   }
   if (!supportedChannels.has(pipelineForm.channel)) {
     editorError.value = pipelineForm.channel ? translateEditor('pipelineEditor.invalidChannel') : globalTranslate('reachPipeline.channelPlaceholder')
+    ElMessage.warning(editorError.value)
     return
   }
   const payload = {

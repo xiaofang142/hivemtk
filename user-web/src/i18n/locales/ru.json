@@ -311,6 +311,7 @@
     "description": "Description",
     "filterByAction": "Filter by Action",
     "passwordMismatch": "The two passwords do not match",
+    "passwordTooShort": "Пароль должен содержать не менее 6 символов",
     "operationSuccess": "Operation successful",
     "operationFailed": "Operation failed",
     "confirmToggle": "Are you sure to {enabled} this account?",

@@ -142,6 +142,8 @@ type OneIDCustomer struct {
 	XiaohongshuID string  `json:"xiaohongshu_id"`
 	IdentityCount int     `json:"identity_count"`
 	MatchScore    float64 `json:"match_score"`
+	RFMScore      int     `json:"rfm_score"`
+	ChurnRisk     string  `json:"churn_risk"`
 	CreatedAt     string  `json:"created_at"`
 	UpdatedAt     string  `json:"updated_at"`
 }
@@ -167,6 +169,8 @@ func ListOneIDCustomers(ctx context.Context, repo repository.CustomerRepository,
 			WechatOpenID:  c.WechatOpenID,
 			DouyinOpenID:  c.DouyinOpenID,
 			XiaohongshuID: c.XiaohongshuID,
+			RFMScore:      c.RFMScore,
+			ChurnRisk:     c.ChurnRisk,
 			CreatedAt:     c.CreatedAt.Format("2006-01-02 15:04:05"),
 			UpdatedAt:     c.UpdatedAt.Format("2006-01-02 15:04:05"),
 		}

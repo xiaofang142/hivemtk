@@ -311,6 +311,7 @@
     "description": "描述",
     "filterByAction": "按动作过滤",
     "passwordMismatch": "两次输入的密码不一致",
+    "passwordTooShort": "密码长度至少 6 位",
     "operationSuccess": "操作成功",
     "operationFailed": "操作失败",
     "confirmToggle": "确认要 {enabled} 该账号吗？",

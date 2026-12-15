@@ -381,6 +381,8 @@ type CustomerView struct {
 	WechatOpenID  string `json:"wechat_open_id"`
 	DouyinOpenID  string `json:"douyin_open_id"`
 	XiaohongshuID string `json:"xiaohongshu_id"`
+	RFMScore      int    `json:"rfm_score"`
+	ChurnRisk     string `json:"churn_risk"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
 }
@@ -415,6 +417,8 @@ func (s *CustomerQueryService) GetCustomerByID(ctx context.Context, id string, a
 		WechatOpenID:  customer.WechatOpenID,
 		DouyinOpenID:  customer.DouyinOpenID,
 		XiaohongshuID: customer.XiaohongshuID,
+		RFMScore:      customer.RFMScore,
+		ChurnRisk:     customer.ChurnRisk,
 		CreatedAt:     customer.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:     customer.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}, nil
@@ -481,6 +485,8 @@ func customerModelsToViews(list []*model.Customer) []*CustomerView {
 			WechatOpenID:  c.WechatOpenID,
 			DouyinOpenID:  c.DouyinOpenID,
 			XiaohongshuID: c.XiaohongshuID,
+			RFMScore:      c.RFMScore,
+			ChurnRisk:     c.ChurnRisk,
 			CreatedAt:     c.CreatedAt.Format("2006-01-02 15:04:05"),
 			UpdatedAt:     c.UpdatedAt.Format("2006-01-02 15:04:05"),
 		}

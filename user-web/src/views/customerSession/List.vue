@@ -384,7 +384,7 @@
                   {{ msg.content }}
                 </div>
                 <div class="time">
-                  {{ fmtTime(msg.createdAt) }}
+                  {{ fmtTime(msg.rawCreatedAt || msg.createdAt) }}
                   <span v-if="msg.deliveryStatus"> · {{ $t(`sessionReply.${msg.deliveryStatus}`) }}</span>
                 </div>
               </div>

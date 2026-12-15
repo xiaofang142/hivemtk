@@ -88,6 +88,14 @@ func (h *AssetMarketController) ListMarket(c *gin.Context) {
 // MarketDetail GET /api/v1/asset-market/detail/:asset_id
 func (h *AssetMarketController) MarketDetail(c *gin.Context) {
 	assetID := c.Param("asset_id")
+	// 平台资产标识是 ast-* 形态的字符串；URL 段若为纯数字，说明调用方误传了本地
+	// 主键 id（如详情页拿到列表旧数据）。先用数字 id 从本地库反查真实 asset_id，
+	// 反查不到时保持原值走平台链路，由后续 not found 兜底。
+	if numericAssetKey, parseErr := strconv.ParseInt(assetID, 10, 64); parseErr == nil && h.localSvc != nil {
+		if la, _, err := h.localSvc.Get(c.Request.Context(), numericAssetKey); err == nil && la != nil {
+			assetID = la.AssetID
+		}
+	}
 	detail, err := h.marketSvc.GetMarketAssetDetail(c.Request.Context(), assetID)
 	// 平台未接入时 service 可能返回 (空 map, nil)：空壳同样回落本地，否则页面只能报不存在。
 	if err != nil || len(detail) == 0 {

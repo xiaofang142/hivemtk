@@ -233,6 +233,20 @@ const formRules = {
   userId: [
     { required: true, message: () => t('permission.targetUserId'), trigger: 'blur' },
     { type: 'number', min: 1, message: () => t('common.pleaseInput'), trigger: 'blur' }
+  ],
+  password: [
+    { required: true, message: () => t('permission.newPassword'), trigger: 'blur' },
+    { min: 6, message: () => t('permission.passwordTooShort'), trigger: 'blur' }
+  ],
+  confirmPassword: [
+    { required: true, message: () => t('permission.confirmPassword'), trigger: 'blur' },
+    {
+      validator: (_rule, value, callback) => {
+        if (value !== form.password) callback(new Error(t('permission.passwordMismatch')))
+        else callback()
+      },
+      trigger: 'blur'
+    }
   ]
 }
 
@@ -278,16 +292,9 @@ async function handleToggleEnabled() {
 }
 
 async function handleResetPassword() {
-  if (!form.userId) {
-    ElMessage.warning(t('permission.targetUserId'))
-    return
-  }
-  if (!form.password) {
-    ElMessage.warning(t('permission.newPassword'))
-    return
-  }
-  if (form.password !== form.confirmPassword) {
-    ElMessage.warning(t('permission.passwordMismatch'))
+  try {
+    await formRef.value?.validate()
+  } catch {
     return
   }
   try {

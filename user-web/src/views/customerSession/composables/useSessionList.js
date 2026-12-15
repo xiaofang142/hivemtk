@@ -81,7 +81,8 @@ export function useSessionList({ sessions: _sessions, inputMsg, findSession, ups
       senderType: st,
       from: m.SenderName || m.sender_name || (st === 'ai' ? 'AI 助手' : isVisitor ? '访客' : '客服'),
       content: m.Content ?? m.content,
-      createdAt: formatTime(m.CreatedAt ?? m.created_at)
+      createdAt: formatTime(m.CreatedAt ?? m.created_at),
+      rawCreatedAt: m.CreatedAt ?? m.created_at ?? ''
     }
   }
 
